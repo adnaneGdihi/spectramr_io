@@ -31,6 +31,23 @@ Layout: `crates/spectramr_native/` (PyO3 + rust-numpy, abi3-py312) · `profile/`
 - **FFT, coil maps, losses:** stay in torch (cuFFT/cuBLAS/MKL, autograd). `fft2c` remains the one
   owner of the centering/normalisation semantics (non-negotiable 2).
 
+## Poisson-disc rep masks (UNWIRED)
+
+`poisson_masks[_into]` ports the per-item draw `_draw_poisson` (`data/transforms/rep_mask_patterns.py`),
+and `poisson_disc[_into]` ports its core, `variable_density_poisson_disc`. Each call draws one batch,
+runs rayon across the samples and writes one `(B, H, W)` bool buffer. Sample `b` uses Philox4x32-10
+keyed by `(seed, first_index + b)`, so the output does not depend on the thread count. The contract
+and the points where this port differs from Python are listed in `src/poisson.rs`.
+
+The masks match Python **in distribution only**, because the generator is Philox and not torch.
+`tests/test_poisson.py` compares the count, density profile and achieved R over many seeds. The
+q-map is the only output that is bitwise identical. **Nothing in `src/` calls this kernel yet.**
+Wiring it into `_draw_poisson` is a later phase, and it would change every Poisson rep mask that is
+already drawn. `profile/poisson_mask.py` has not been run yet.
+
+The loop stamps discs one at a time in a random order, and its memory access is scattered. It has no
+`multiversion` SIMD variant. Its speed is not measured yet.
+
 ## GPU (not built yet)
 
 The `cuda` cargo feature is off. When a profile shows a host-side step that belongs on the device,
