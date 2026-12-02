@@ -1,0 +1,68 @@
+"""Differential and planted-violation tests for spectramr_native (run: make -C native test)."""
+
+import numpy as np
+import pytest
+import torch
+
+native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+
+CHUNK = 16 * 1024  # mirrors abs_kernel::CHUNK; the ragged sizes below straddle it
+
+
+def _z(shape, seed=0):
+    r = np.random.default_rng(seed)
+    return (r.standard_normal(shape) + 1j * r.standard_normal(shape)).astype(np.complex64)
+
+
+@pytest.mark.parametrize(
+    "shape", [(0,), (1,), (37,), (CHUNK * 2 + 37,), (3, 5, 129), (2, 8, 64, 65)]
+)
+def test_magnitude_matches_numpy_and_torch(shape):
+    x = _z(shape)
+    got = native.magnitude(x)
+    assert got.dtype == np.float32 and got.shape == x.shape
+    np.testing.assert_allclose(got, np.abs(x), rtol=1e-6, atol=0)
+    np.testing.assert_allclose(got, torch.from_numpy(x).abs().numpy(), rtol=1e-6, atol=0)
+
+
+def test_magnitude_into_fills_the_callers_buffer_without_copying():
+    x = _z((4, CHUNK + 5))
+    buf = torch.empty(x.shape, dtype=torch.float32)  # torch owns the memory, Rust fills it
+    ptr = buf.data_ptr()
+    native.magnitude_into(x, buf.numpy())
+    assert buf.data_ptr() == ptr
+    np.testing.assert_allclose(buf.numpy(), np.abs(x), rtol=1e-6, atol=0)
+
+
+# Planted violations: each rejected shape must raise, never degrade to a copy or a default.
+def test_non_contiguous_input_raises():
+    with pytest.raises(ValueError, match="C-contiguous"):
+        native.magnitude(_z((8, 8))[:, ::2])
+
+
+def test_non_contiguous_output_raises():
+    out = np.zeros((8, 16), dtype=np.float32)[:, ::2]
+    with pytest.raises(ValueError, match="C-contiguous"):
+        native.magnitude_into(_z((8, 8)), out)
+
+
+def test_shape_mismatch_raises():
+    with pytest.raises(ValueError, match="shape mismatch"):
+        native.magnitude_into(_z((8, 8)), np.zeros((8, 9), dtype=np.float32))
+
+
+@pytest.mark.parametrize("dtype", [np.complex128, np.float32])
+def test_wrong_input_dtype_raises(dtype):
+    with pytest.raises(TypeError):
+        native.magnitude(np.zeros((4, 4), dtype=dtype))
+
+
+def test_resizing_an_initialised_pool_raises_instead_of_keeping_the_old_size():
+    native.magnitude(_z((8,)))  # the first parallel call initialises the global pool
+    with pytest.raises(RuntimeError, match="already initialised"):
+        native.set_num_threads(3)
+
+
+def test_cpu_features_lists_a_baseline_last():
+    feats = native.cpu_features()
+    assert feats[-1] == "baseline" and native.num_threads() >= 1

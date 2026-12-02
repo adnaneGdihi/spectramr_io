@@ -1,0 +1,15 @@
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "spectramr-native"
+version = "0.0.1"
+description = "Rust data-plane kernels for spectramr (loader manipulations, async writers)"
+requires-python = ">=3.12"
+dependencies = ["numpy>=1.26"]
+
+[tool.maturin]
+manifest-path = "crates/spectramr_native/Cargo.toml"
+module-name = "spectramr_native"
+features = ["pyo3/extension-module"]

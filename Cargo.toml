@@ -1,0 +1,12 @@
+[workspace]
+members = ["crates/spectramr_native"]
+resolver = "3"
+
+# Release profile for kernels: fat LTO + one codegen unit lets LLVM inline across the
+# rayon/numpy boundary; panic=abort keeps unwinding tables out of the hot code.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = "line-tables-only"

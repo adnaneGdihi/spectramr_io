@@ -1,0 +1,6 @@
+extend = "../pyproject.toml"
+
+[lint]
+# Each benchmark lambda is called inside the loop iteration that defines it (bench() runs it
+# synchronously), so late binding cannot occur. Wrapping every one in partial() adds noise.
+extend-ignore = ["B023"]
