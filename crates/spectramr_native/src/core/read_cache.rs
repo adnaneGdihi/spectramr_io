@@ -12,6 +12,9 @@
 //! - Fork: `pthread_atfork` takes the lock before `fork`, and the child empties both maps through
 //!   the parked guard, so a child never inherits a held lock or the parent's handles and blocks.
 //!   The pid check catches a child created without the handlers.
+//!
+//! Equivalence: bitwise against the uncached read, cold and warm, for every HDF5 layout and NIfTI
+//! fixture of the reader tests (native/tests/test_read_cache.py).
 
 use super::error::{Error, Result};
 use super::read_cache_store::Inner;

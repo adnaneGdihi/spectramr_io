@@ -91,6 +91,8 @@ off / on):
   32.9 / 42.8 (+30%): the stream is inflated into the cache, then copied into a second buffer.
 - Loader over the column file, epoch 2, slices/s: 1 worker 11.8 / 277; 4 workers 40 / 699. Each
   worker's peak RSS rises by its 36 MiB resident.
+- With an 8 MiB budget under the 36 MiB working set, the scan evicts every chunk before reuse:
+  no hits, 11.6 vs 12.0 slices/s, and the worker's peak RSS rises by 8 MiB, the budget.
 
 ## GPU (not built yet)
 
