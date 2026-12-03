@@ -38,7 +38,7 @@ and `poisson_disc[_into]` ports its core, `variable_density_poisson_disc`. Each 
 runs rayon across the samples and writes one `(B, H, W)` bool buffer. Sample `b` uses Philox4x32-10
 keyed by `(seed, first_index + b)`, so the output does not depend on the thread count. A batch of
 one runs inline and never starts the rayon pool. The contract and the points where this port differs
-from Python are listed in `src/poisson.rs`.
+from Python are listed in `src/core/poisson.rs`.
 
 `SPECTRAMR_POISSON_MASK_BACKEND` selects the saturation, read once at import by
 `infrastructure/physics/sampling/mask_generator/poisson_backend.py`: `python` (default, the oracle)

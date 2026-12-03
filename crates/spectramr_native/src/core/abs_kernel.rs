@@ -2,7 +2,7 @@
 //! (run-time SIMD dispatch, cache-sized chunks, thread-parallel, caller-owned output).
 
 use multiversion::multiversion;
-use numpy::Complex32;
+use num_complex::Complex32;
 use rayon::prelude::*;
 
 /// Elements per rayon task. 16 Ki complex64 (128 KiB in) + 16 Ki f32 (64 KiB out) = 192 KiB,

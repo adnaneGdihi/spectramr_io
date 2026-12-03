@@ -5,7 +5,7 @@
 
 use super::hdf5_index;
 pub use super::hdf5_open::{close_all, max_open, open, open_count};
-pub use super::hdf5_types::{Elem, elem_of};
+pub use super::hdf5_types::{DType, elem_of};
 use hdf5_reader::chunk_index::ChunkEntry;
 use hdf5_reader::error::Error as H5Error;
 use hdf5_reader::messages::HdfMessage;
@@ -15,16 +15,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::sync::{Arc, Mutex, OnceLock};
 
-#[derive(Debug)]
-pub enum Error {
-    Index(String),
-    Key(String),
-    Value(String),
-    Unsupported(String),
-    Io(String),
-}
-
-pub type Result<T> = std::result::Result<T, Error>;
+pub use super::error::{Error, Result};
 
 pub fn fmt_err(e: impl std::fmt::Display) -> Error {
     Error::Io(e.to_string())
@@ -44,7 +35,7 @@ pub enum Layout {
 pub struct Plan {
     pub name: String,
     pub shape: Vec<u64>,
-    pub elem: Elem,
+    pub elem: DType,
     pub layout: Layout,
     /// (filter id, client data) in the order they were applied on write.
     pub filters: Vec<(u16, Vec<u32>)>,

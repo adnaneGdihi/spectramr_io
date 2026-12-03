@@ -1,8 +1,9 @@
-//! Byte-swap and scale kernels of the NIfTI reader, compiled per instruction set (`multiversion`)
-//! and run sequentially (see `nifti_data.rs` for why there is no rayon). Scaling is
+//! Sample conversion shared by the readers: byte swap (NIfTI, npy, 16-bit PNG) and the NIfTI
+//! scale to float32, compiled per instruction set (`multiversion`) and run sequentially (readers
+//! run inside forked DataLoader workers; see `scoped_par.rs`). Scaling is
 //! `f32(f64(x) * slope + inter)`: two separately rounded f64 ops, never `mul_add`, as `decode`.
 
-use super::nifti::DType;
+use super::dtype::DType;
 use multiversion::multiversion;
 
 #[multiversion(targets("x86_64+avx512f+avx512bw", "x86_64+avx2"))]
@@ -81,6 +82,7 @@ pub fn scale_into(dt: DType, src: &[u8], swap: bool, slope: f64, inter: f64, dst
         DType::U64 => scale_u64,
         DType::F32 => scale_f32,
         DType::F64 => scale_f64,
+        DType::Bool | DType::C64 | DType::C128 => unreachable!("no scaled {dt:?} sample type"),
     };
     f(src, swap, slope, inter, dst)
 }

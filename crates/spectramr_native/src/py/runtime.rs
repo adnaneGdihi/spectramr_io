@@ -1,7 +1,7 @@
 //! Thread pool and CPU-feature introspection, so profiles can stamp what actually ran and the
 //! rayon pool can be sized to share cores with torch/MKL instead of oversubscribing them.
 
-use super::scoped_par::env_threads;
+use super::core::scoped_par::env_threads;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 

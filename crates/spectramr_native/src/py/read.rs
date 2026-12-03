@@ -1,0 +1,200 @@
+//! The one binding mechanism of every reader: the Python index to a core `Selector`, the core
+//! `Error` to its Python exception, `Attrs` to a dict, and a `Reader` driven into a fresh
+//! numpy array or a caller's array with the GIL released for open and decode.
+
+use super::alloc::{as_bytes, with_dtype, zeros};
+use super::core::dtype::DType;
+use super::core::error::Error;
+use super::core::reader::{Attr, Attrs, Layout, Order, Reader};
+use super::core::select::{Ax, Form, Selector};
+use numpy::{PyArrayDyn, PyArrayMethods, PyUntypedArrayMethods};
+use pyo3::exceptions::{
+    PyIndexError, PyKeyError, PyNotImplementedError, PyOSError, PyTypeError, PyValueError,
+};
+use pyo3::prelude::*;
+use pyo3::types::{PyBool, PyBytes, PyDict, PyEllipsis, PyList, PySlice, PyString, PyTuple};
+use std::path::Path;
+
+/// `(array, attrs)`, what every `read_*` returns.
+pub type Record<'py> = (Bound<'py, PyAny>, Bound<'py, PyDict>);
+
+fn repr(o: &Bound<'_, PyAny>) -> String {
+    o.repr().map_or_else(|_| "?".into(), |r| r.to_string())
+}
+
+fn ax(item: &Bound<'_, PyAny>) -> Ax {
+    if item.is(PyEllipsis::get(item.py())) {
+        return Ax::Ellipsis;
+    }
+    if item.is_instance_of::<PyBool>() {
+        return Ax::Bad(repr(item));
+    }
+    if let Ok(s) = item.cast::<PySlice>() {
+        let part = |n: &str| s.getattr(n)?.extract::<Option<i64>>();
+        return match (part("start"), part("stop"), part("step")) {
+            (Ok(a), Ok(b), Ok(c)) => Ax::Slice(a, b, c),
+            _ => Ax::Bad(repr(item)),
+        };
+    }
+    item.extract::<i64>()
+        .map_or_else(|_| Ax::Bad(repr(item)), Ax::Int)
+}
+
+/// The caller's index as a `Selector`. Never raises: a malformed entry stays `Ax::Bad`, and
+/// each format rejects it with its own exception.
+pub fn selector(obj: Option<&Bound<'_, PyAny>>, key: Option<&str>) -> Selector {
+    let key = key.map(str::to_owned);
+    let Some(o) = obj.filter(|o| !o.is_none()) else {
+        return Selector {
+            key,
+            ..Selector::all()
+        };
+    };
+    let (items, form) = match o.cast::<PyTuple>() {
+        Ok(t) => (t.iter().map(|i| ax(&i)).collect(), Form::Tuple),
+        Err(_) => (vec![ax(o)], Form::Bare),
+    };
+    Selector {
+        items,
+        form,
+        repr: repr(o),
+        key,
+    }
+}
+
+pub fn to_py(format: &str, e: Error) -> PyErr {
+    match e {
+        Error::Io(m) => PyOSError::new_err(m),
+        Error::Value(m) => PyValueError::new_err(m),
+        Error::Index(m) => PyIndexError::new_err(m),
+        Error::Key(m) => PyKeyError::new_err(m),
+        Error::Type(m) => PyTypeError::new_err(m),
+        Error::Unsupported(m) => {
+            PyNotImplementedError::new_err(format!("native {format} reader: {m}"))
+        }
+    }
+}
+
+fn array<'py>(
+    py: Python<'py>,
+    dt: DType,
+    shape: &[usize],
+    bytes: &[u8],
+) -> PyResult<Bound<'py, PyAny>> {
+    with_dtype!(dt, T => {
+        let a = zeros::<T>(py, shape, false)?;
+        // SAFETY: a fresh C-ordered array no other reference sees yet.
+        as_bytes(unsafe { a.as_slice_mut() }?).copy_from_slice(bytes);
+        Ok(a.into_any())
+    })
+}
+
+fn attr<'py>(py: Python<'py>, a: &Attr) -> PyResult<Bound<'py, PyAny>> {
+    let all = |v: &[Attr]| v.iter().map(|x| attr(py, x)).collect::<PyResult<Vec<_>>>();
+    Ok(match a {
+        Attr::None => py.None().into_bound(py),
+        Attr::Bool(b) => PyBool::new(py, *b).to_owned().into_any(),
+        Attr::Int(i) => i.into_pyobject(py)?.into_any(),
+        Attr::Float(f) => f.into_pyobject(py)?.into_any(),
+        Attr::Str(s) => PyString::new(py, s).into_any(),
+        Attr::Bytes(b) => PyBytes::new(py, b).into_any(),
+        Attr::Dtype(s) => py.import("numpy")?.getattr("dtype")?.call1((s,))?,
+        Attr::Tuple(v) => PyTuple::new(py, all(v)?)?.into_any(),
+        Attr::List(v) => PyList::new(py, all(v)?)?.into_any(),
+        Attr::Array(dt, shape, bytes) => array(py, *dt, shape, bytes)?,
+        Attr::Scalar(dt, bytes) => array(py, *dt, &[], bytes)?.call_method0("item")?,
+        Attr::Dict(d) => dict(py, d)?.into_any(),
+    })
+}
+
+pub fn dict<'py>(py: Python<'py>, attrs: &Attrs) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    for (k, v) in attrs {
+        d.set_item(k, attr(py, v)?)?;
+    }
+    Ok(d)
+}
+
+/// A fresh zero-filled array of `layout`, written by `fill` with the GIL released.
+pub fn fill_new<'py>(
+    py: Python<'py>,
+    format: &str,
+    layout: &Layout,
+    fill: impl FnOnce(&mut [u8]) -> Result<(), Error> + Send,
+) -> PyResult<Bound<'py, PyAny>> {
+    with_dtype!(layout.dtype, T => {
+        let a = zeros::<T>(py, &layout.shape, layout.order == Order::F)?;
+        {
+            let mut rw = a.try_readwrite().map_err(|e| PyValueError::new_err(e.to_string()))?;
+            let s = rw.as_slice_mut().map_err(|e| PyValueError::new_err(e.to_string()))?;
+            let bytes = as_bytes(s);
+            py.detach(|| fill(bytes)).map_err(|e| to_py(format, e))?;
+        }
+        Ok(a.into_any())
+    })
+}
+
+/// `(array, attrs)` of an opened source.
+pub fn record<'py, R: Reader>(py: Python<'py>, src: R) -> PyResult<Record<'py>> {
+    let attrs = dict(py, &src.attrs().map_err(|e| to_py(R::FORMAT, e))?)?;
+    let array = fill_new(py, R::FORMAT, &src.layout(), |out| src.read_into(out))?;
+    Ok((array, attrs))
+}
+
+pub fn read_new<'py, R: Reader>(
+    py: Python<'py>,
+    path: &Path,
+    sel: &Selector,
+) -> PyResult<Record<'py>> {
+    let src = py
+        .detach(|| R::open(path, sel))
+        .map_err(|e| to_py(R::FORMAT, e))?;
+    record(py, src)
+}
+
+/// Decode into `out`, which must have the selection's shape, dtype and memory order and be
+/// writeable; returns the attrs. `dtype_err` is the exception a wrong dtype raises.
+pub fn read_out<'py, R: Reader>(
+    py: Python<'py>,
+    path: &Path,
+    sel: &Selector,
+    out: &Bound<'py, PyAny>,
+    dtype_err: fn(String) -> PyErr,
+) -> PyResult<Bound<'py, PyDict>> {
+    let src = py
+        .detach(|| R::open(path, sel))
+        .map_err(|e| to_py(R::FORMAT, e))?;
+    let attrs = dict(py, &src.attrs().map_err(|e| to_py(R::FORMAT, e))?)?;
+    let lay = src.layout();
+    let order = if lay.order == Order::F {
+        "Fortran"
+    } else {
+        "C"
+    };
+    let want = format!(
+        "out must be a writeable {order}-contiguous {} array of shape {:?}",
+        lay.dtype.name(),
+        lay.shape
+    );
+    let bad = |got: String| PyValueError::new_err(format!("{want}; got {got}"));
+    with_dtype!(lay.dtype, T => {
+        let a = out.cast::<PyArrayDyn<T>>().map_err(|_| {
+            let got = out.getattr("dtype").map_or_else(|_| repr(out), |d| d.to_string());
+            dtype_err(format!("{want}; got dtype {got}"))
+        })?;
+        if a.shape() != lay.shape.as_slice() {
+            return Err(bad(format!("shape {:?}", a.shape())));
+        }
+        let contiguous = match lay.order {
+            Order::C => a.is_c_contiguous(),
+            Order::F => a.is_fortran_contiguous(),
+        };
+        if !contiguous {
+            return Err(bad("a non-contiguous array".into()));
+        }
+        let mut rw = a.try_readwrite().map_err(|e| bad(e.to_string()))?;
+        let bytes = as_bytes(rw.as_slice_mut().map_err(|e| bad(e.to_string()))?);
+        py.detach(|| src.read_into(bytes)).map_err(|e| to_py(R::FORMAT, e))?;
+    });
+    Ok(attrs)
+}

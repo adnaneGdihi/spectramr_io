@@ -1,6 +1,6 @@
 //! Pure-Rust checks of the HDF5 data path; the h5py oracle tests are native/tests/test_hdf5.py.
 
-use super::hdf5::{Elem, Error, Layout, Plan, elem_of, storage};
+use super::hdf5::{DType, Error, Layout, Plan, elem_of, storage};
 use super::hdf5_data::{Dim, read};
 use super::hdf5_filters::unshuffle;
 use hdf5_reader::messages::HdfMessage;
@@ -63,13 +63,13 @@ fn complex(names: [&str; 2], offs: [u64; 2], w: u8, size: u32) -> Datatype {
 fn h5py_complex_compounds_are_admitted() {
     assert_eq!(
         elem_of(&complex(["r", "i"], [0, 4], 4, 8)).unwrap(),
-        Elem::C64
+        DType::C64
     );
     assert_eq!(
         elem_of(&complex(["r", "i"], [0, 8], 8, 16)).unwrap(),
-        Elem::C128
+        DType::C128
     );
-    assert_eq!(elem_of(&f(4, ByteOrder::LittleEndian)).unwrap(), Elem::F32);
+    assert_eq!(elem_of(&f(4, ByteOrder::LittleEndian)).unwrap(), DType::F32);
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn compact(shape: Vec<u64>) -> Plan {
     Plan {
         name: "/x".into(),
         shape,
-        elem: Elem::U16,
+        elem: DType::U16,
         layout: Layout::Compact((0..n as u16).flat_map(|v| v.to_le_bytes()).collect()),
         filters: vec![],
         fill: vec![0, 0],

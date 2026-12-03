@@ -14,6 +14,10 @@ crate-type = ["cdylib", "rlib"]
 # Off by default: GPU kernels need nvcc, which this machine lacks, and an sm_60/70/75/89
 # build matrix. See native/README.md.
 cuda = []
+# The PyO3 binding layer (`src/py/`). `cargo test --no-default-features` builds and tests the
+# pure-Rust core (`src/core/`) alone, which proves it holds no Python types.
+default = ["python"]
+python = ["dep:pyo3", "dep:numpy"]
 
 [dependencies]
 dicom-core = "0.10.1"
@@ -24,7 +28,8 @@ libc = "0.2"
 libdeflate-sys = "1.26.1"
 libdeflater = "1.26.1"
 multiversion = "0.9.2"
-numpy = "0.30.0"
+num-complex = "0.4.6"
+numpy = { version = "0.30.0", optional = true }
 png = "0.18.1"
-pyo3 = { version = "0.30.1", features = ["abi3-py312"] }
+pyo3 = { version = "0.30.1", features = ["abi3-py312"], optional = true }
 rayon = "1.12.0"

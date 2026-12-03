@@ -1,7 +1,7 @@
+use super::super::convert::{scale_into, swap_in_place};
 use super::super::nifti_affine::quat_to_rotation;
 use super::super::nifti_data::{Opened, Select, open, read_input};
 use super::super::nifti_gzip::{inflate, inflate_into, isize_hint};
-use super::super::nifti_kernels::{scale_into, swap_in_place};
 use super::*;
 use libdeflater::{CompressionLvl, Compressor};
 
@@ -167,11 +167,11 @@ fn slices_index_the_last_axis_and_reject_out_of_range() {
         }
         assert!(matches!(
             open_path(p, Select::Last(5)),
-            Err(NiftiError::Index(_))
+            Err(Error::Index(_))
         ));
         assert!(matches!(
             open_path(p, Select::Last(-6)),
-            Err(NiftiError::Index(_))
+            Err(Error::Index(_))
         ));
     }
     std::fs::write(&raw, &file[..file.len() - 1]).unwrap();
@@ -285,7 +285,7 @@ fn vox_offset_beyond_the_data_raises_instead_of_wrapping() {
             for sel in [Select::All, Select::Last(4)] {
                 let err = open_path(p, sel).err().expect("must raise");
                 assert!(
-                    matches!(err, NiftiError::Format(ref m) if m.contains("vox_offset")),
+                    matches!(err, Error::Value(ref m) if m.contains("vox_offset")),
                     "{off} {p:?} {sel:?}: {err}"
                 );
             }

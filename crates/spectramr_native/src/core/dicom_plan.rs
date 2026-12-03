@@ -1,125 +1,15 @@
 //! What a DICOM read selects and returns: basic indexing, the facade's geometry, and the parallel
 //! decode of the picked slices into one buffer.
 
-use super::dicom::{
-    Ax, Error, Header, Kind, is_dicom_file, pixel_bytes, read_header, series_headers,
-};
-use super::dicom_pixels::{Sample, decode, gather};
+use super::dicom::{Error, Header, Kind, is_dicom_file, pixel_bytes, read_header, series_headers};
+use super::dicom_pixels::{Sample, decode};
+use super::dtype::DType;
+use super::reader::{Attr, Attrs, Layout, Order, Reader, cast_mut, f64_array, shape_attr};
 use super::scoped_par;
+use super::select::{Ax, Dim, Form, Selector, gather, resolve};
 use std::path::Path;
 
 type Res<T> = Result<T, Error>;
-
-/// The indices one axis keeps; `keep` is false for an integer index (the axis is dropped).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Dim {
-    pub idx: Vec<usize>,
-    pub keep: bool,
-}
-
-impl Dim {
-    fn full(len: usize) -> Self {
-        Dim {
-            idx: (0..len).collect(),
-            keep: true,
-        }
-    }
-}
-
-/// CPython's `slice.indices(len)` followed by `range(...)`.
-fn slice_indices(
-    len: usize,
-    start: Option<isize>,
-    stop: Option<isize>,
-    step: Option<isize>,
-) -> Res<Vec<usize>> {
-    let (n, step) = (len as isize, step.unwrap_or(1));
-    if step == 0 {
-        return Err(Error::Value("slice step cannot be zero".into()));
-    }
-    let clamp = |v: isize| match v {
-        v if v < 0 && v + n < 0 => {
-            if step < 0 {
-                -1
-            } else {
-                0
-            }
-        }
-        v if v < 0 => v + n,
-        v if v >= n => {
-            if step < 0 {
-                n - 1
-            } else {
-                n
-            }
-        }
-        v => v,
-    };
-    let lo = start.map_or(if step < 0 { n - 1 } else { 0 }, clamp);
-    let hi = stop.map_or(if step < 0 { -1 } else { n }, clamp);
-    let mut out = Vec::new();
-    let mut i = lo;
-    while (step > 0 && i < hi) || (step < 0 && i > hi) {
-        out.push(i as usize);
-        let Some(next) = i.checked_add(step) else {
-            break;
-        };
-        i = next;
-    }
-    Ok(out)
-}
-
-/// NumPy basic indexing (ints, slices, one Ellipsis) of an array of `shape`, axis by axis.
-pub fn resolve(index: &[Ax], shape: &[usize]) -> Res<Vec<Dim>> {
-    let ellipses = index.iter().filter(|a| matches!(a, Ax::Ellipsis)).count();
-    if ellipses > 1 {
-        return Err(Error::Index(
-            "an index can only have a single ellipsis ('...')".into(),
-        ));
-    }
-    let given = index.len() - ellipses;
-    if given > shape.len() {
-        return Err(Error::Index(format!(
-            "too many indices for array: array is {}-dimensional, but {given} were indexed",
-            shape.len()
-        )));
-    }
-    let mut dims = Vec::with_capacity(shape.len());
-    for ax in index {
-        match *ax {
-            Ax::Ellipsis => {
-                let at = dims.len();
-                dims.extend(
-                    shape[at..at + shape.len() - given]
-                        .iter()
-                        .map(|&n| Dim::full(n)),
-                );
-            }
-            Ax::Int(i) => {
-                let len = shape[dims.len()];
-                let j = if i < 0 { i + len as isize } else { i };
-                if j < 0 || j >= len as isize {
-                    return Err(Error::Index(format!(
-                        "index {i} is out of bounds for axis {} with size {len}",
-                        dims.len()
-                    )));
-                }
-                dims.push(Dim {
-                    idx: vec![j as usize],
-                    keep: false,
-                });
-            }
-            Ax::Slice(a, b, c) => dims.push(Dim {
-                idx: slice_indices(shape[dims.len()], a, b, c)?,
-                keep: true,
-            }),
-        }
-    }
-    while dims.len() < shape.len() {
-        dims.push(Dim::full(shape[dims.len()]));
-    }
-    Ok(dims)
-}
 
 /// `spacing` holds (row, column, slice); the slice entry is None when no slice spacing is known.
 pub type Spacing = (f64, f64, Option<f64>);
@@ -189,7 +79,7 @@ pub fn plan(path: &Path, index: &[Ax]) -> Res<Plan> {
         }
         let all = series_headers(path)?;
         let lead = resolve(&index[..index.len().min(1)], &[all.len()])?.remove(0);
-        let picked: Vec<Header> = lead.idx.iter().map(|&i| all[i].clone()).collect();
+        let picked: Vec<Header> = lead.indices().map(|i| all[i].clone()).collect();
         let Some(first) = picked.first() else {
             return Err(Error::Value(format!(
                 "{}: the selector picks no slice",
@@ -232,7 +122,7 @@ pub fn plan(path: &Path, index: &[Ax]) -> Res<Plan> {
         (vec![h], false, rest, None, on_disk)
     };
     let mut out_shape = if lead_keep { vec![files.len()] } else { vec![] };
-    out_shape.extend(rest.iter().filter(|d| d.keep).map(|d| d.idx.len()));
+    out_shape.extend(rest.iter().filter(|d| d.keep).map(|d| d.count));
     let rescaled = files.iter().any(|h| h.rescale().is_some());
     let out = if rescaled {
         OutKind::F64
@@ -253,13 +143,13 @@ pub fn plan(path: &Path, index: &[Ax]) -> Res<Plan> {
 
 /// Decode every picked file into its slab of `out` on scoped threads (fork-safe); errors name the file.
 pub fn fill<T: Sample>(plan: &Plan, out: &mut [T]) -> Res<()> {
-    let slab: usize = plan.rest.iter().map(|d| d.idx.len()).product();
+    let slab: usize = plan.rest.iter().map(|d| d.count).product();
     // Identity on every axis, not just full length: a reversed slice must go through `gather`.
     let whole = plan
         .rest
         .iter()
         .zip(plan.reference().shape())
-        .all(|(d, n)| d.keep && d.idx.len() == n && d.idx.iter().enumerate().all(|(k, &i)| k == i));
+        .all(|(d, n)| d.is_full(n));
     let one = |h: &Header, dst: &mut [T]| -> Res<()> {
         let bytes = pixel_bytes(h)?;
         if whole {
@@ -272,6 +162,86 @@ pub fn fill<T: Sample>(plan: &Plan, out: &mut [T]) -> Res<()> {
         Ok(())
     };
     scoped_par::try_for_each_slab(out, slab, &plan.files, one)
+}
+
+fn dtype_str(Kind(size, signed): Kind, big: bool) -> String {
+    let order = if big { '>' } else { '<' };
+    format!("{order}{}{size}", if signed { 'i' } else { 'u' })
+}
+
+/// A DICOM file or a series directory ordered by InstanceNumber, as pydicom's `pixel_array`
+/// after `apply_rescale` (float64 when any slice is rescaled), indexed by ints and slices.
+impl Reader for Plan {
+    const FORMAT: &'static str = "dicom";
+
+    fn open(path: &Path, sel: &Selector) -> Res<Self> {
+        if sel.form == Form::Bare {
+            return Err(Error::Type(format!(
+                "a DICOM selector is a tuple of ints and slices; got {}",
+                sel.repr
+            )));
+        }
+        plan(path, &sel.items)
+    }
+
+    fn layout(&self) -> Layout {
+        let dtype = match self.out {
+            OutKind::F64 => DType::F64,
+            OutKind::Raw(Kind(1, false)) => DType::U8,
+            OutKind::Raw(Kind(1, true)) => DType::I8,
+            OutKind::Raw(Kind(2, false)) => DType::U16,
+            OutKind::Raw(Kind(2, true)) => DType::I16,
+            OutKind::Raw(Kind(_, false)) => DType::U32,
+            OutKind::Raw(Kind(_, true)) => DType::I32,
+        };
+        Layout {
+            dtype,
+            shape: self.out_shape.clone(),
+            order: Order::C,
+        }
+    }
+
+    /// The facade's `RawRecord.attrs`; the reference dataset is the first picked file.
+    fn attrs(&self) -> Res<Attrs> {
+        let r = self.reference();
+        let (slope, inter) = (r.slope.unwrap_or(1.0), r.inter.unwrap_or(0.0));
+        let affine = self
+            .affine
+            .map(|a| f64_array(&[4, 4], a.into_iter().flatten()));
+        let spacing = self
+            .spacing
+            .map(|(row, col, slice)| Attr::Tuple(vec![row.into(), col.into(), slice.into()]));
+        Ok(vec![
+            ("source_format".into(), "dicom".into()),
+            ("shape_on_disk".into(), shape_attr(&self.shape_on_disk)),
+            (
+                "disk_dtype".into(),
+                Attr::Dtype(dtype_str(r.kind(), r.big_endian())),
+            ),
+            ("affine".into(), affine.unwrap_or(Attr::None)),
+            ("spacing".into(), spacing.unwrap_or(Attr::None)),
+            ("scl_slope".into(), slope.into()),
+            ("scl_inter".into(), inter.into()),
+            (
+                "scaling_applied".into(),
+                ((slope, inter) != (1.0, 0.0)).into(),
+            ),
+            ("series_instance_uid".into(), r.series_uid.as_str().into()),
+        ])
+    }
+
+    fn read_into(self, out: &mut [u8]) -> Res<()> {
+        let n = self.out_shape.iter().product();
+        match self.layout().dtype {
+            DType::F64 => fill(&self, cast_mut::<f64>(out, n)?),
+            DType::U8 => fill(&self, cast_mut::<u8>(out, n)?),
+            DType::I8 => fill(&self, cast_mut::<i8>(out, n)?),
+            DType::U16 => fill(&self, cast_mut::<u16>(out, n)?),
+            DType::I16 => fill(&self, cast_mut::<i16>(out, n)?),
+            DType::U32 => fill(&self, cast_mut::<u32>(out, n)?),
+            _ => fill(&self, cast_mut::<i32>(out, n)?),
+        }
+    }
 }
 
 #[cfg(test)]

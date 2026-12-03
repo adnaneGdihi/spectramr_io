@@ -6,10 +6,11 @@
 //! parent touched the rayon pool inherits a pool without threads, so `par_iter` would hang.
 //! The conversion loops are `multiversion` SIMD and sequential; inflate is sequential anyway.
 
-use super::nifti::{DType, Header, NiftiError, Result, fmt_err, header_len, parse_header};
+use super::convert::{scale_into, swap_in_place};
+use super::nifti::{DType, Error, Header, Result, fmt_err, header_len, parse_header};
 use super::nifti_gzip::inflate;
 pub use super::nifti_gzip::{inflate_into, isize_hint};
-use super::nifti_kernels::{scale_into, swap_in_place};
+use super::reader::cast_mut;
 use std::fs::File;
 use std::io::Read;
 use std::os::unix::fs::FileExt;
@@ -67,14 +68,14 @@ fn select(dims: &[usize], sel: Select) -> Result<(usize, usize, Vec<usize>)> {
     let total = dims
         .iter()
         .try_fold(1usize, |a, &d| a.checked_mul(d))
-        .ok_or_else(|| NiftiError::Format(format!("shape {dims:?} overflows")))?;
+        .ok_or_else(|| Error::Value(format!("shape {dims:?} overflows")))?;
     let Select::Last(k) = sel else {
         return Ok((0, total, dims.to_vec()));
     };
     let (&last, rest) = dims.split_last().expect("ndim >= 1");
     let idx = if k < 0 { k + last as i64 } else { k };
     if idx < 0 || idx >= last as i64 {
-        return Err(NiftiError::Index(format!(
+        return Err(Error::Index(format!(
             "slice index {k} out of range for last axis of size {last} (shape {dims:?})"
         )));
     }
@@ -143,8 +144,7 @@ fn check_extent(p: &Opened, have: u64, what: &str) -> Result<()> {
 /// The plan for an inflated stream (header at byte 0); the caller keeps the bytes.
 pub fn plan_stream(stream: &[u8], sel: Select) -> Result<Opened> {
     let len = header_len(stream).filter(|&l| stream.len() >= l);
-    let len =
-        len.ok_or_else(|| NiftiError::Format("stream ends inside the NIfTI header".into()))?;
+    let len = len.ok_or_else(|| Error::Value("stream ends inside the NIfTI header".into()))?;
     let p = plan(
         parse_header(&stream[..len])?,
         sel,
@@ -242,17 +242,8 @@ impl Opened {
     fn decode(&self, src: &[u8], out: &mut [u8]) -> Result<()> {
         let (slope, inter) = self.scaling.expect("decode is the scaled path");
         let swap = self.header.big_endian == cfg!(target_endian = "little");
-        let dst: &mut [f32] = bytemuck_f32(out, self.n_elems)?;
+        let dst = cast_mut::<f32>(out, self.n_elems)?;
         scale_into(self.header.dtype, src, swap, slope, inter, dst);
         Ok(())
     }
-}
-
-fn bytemuck_f32(out: &mut [u8], n: usize) -> Result<&mut [f32]> {
-    // SAFETY: f32 has no invalid bit patterns; prefix/suffix are checked empty below.
-    let (pre, mid, _) = unsafe { out.align_to_mut::<f32>() };
-    if !pre.is_empty() || mid.len() < n {
-        return fmt_err("output buffer is not an aligned float32 buffer of the right size");
-    }
-    Ok(&mut mid[..n])
 }

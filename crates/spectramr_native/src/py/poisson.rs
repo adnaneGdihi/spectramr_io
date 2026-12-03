@@ -1,8 +1,8 @@
 //! Python bindings of the batched Poisson-disc masks (see `poisson.rs` for the contract).
 //! Every array is C-contiguous bool; sample `b` of a call is drawn from `(seed, first_index + b)`.
 
-use super::poisson::{self, Geometry, MaskProblem};
-use super::py_alloc::zeros;
+use super::alloc::zeros;
+use super::core::poisson::{self, Geometry, MaskProblem};
 use numpy::{
     PyArray1, PyArray2, PyArray3, PyArrayMethods, PyReadonlyArray2, PyReadwriteArray3,
     PyUntypedArrayMethods,

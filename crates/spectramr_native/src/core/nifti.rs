@@ -2,94 +2,36 @@
 //! `data/readers/nifti.py`: the header fixes nibabel applies on load (pixdim 0 -> 1 and |pixdim|
 //! for axes 1-3, qfac not +-1 -> 1, unknown form codes -> 0), its slope/intercept rules and its
 //! `get_best_affine` (sform, else qform, else the Analyze base affine with x flipped).
-//! The affine is in `nifti_affine.rs`, voxel decoding in `nifti_data.rs`, Python in `nifti_py.rs`.
+//! The affine is in `nifti_affine.rs`, voxel decoding in `nifti_data.rs`, the `Reader` in `nifti_data.rs`.
 
-use std::fmt;
-
-#[derive(Debug)]
-pub enum NiftiError {
-    Io(std::io::Error),
-    /// The file is not a NIfTI this reader supports, or its header is inconsistent.
-    Format(String),
-    /// The selector names a slice outside the volume.
-    Index(String),
-}
-
-impl fmt::Display for NiftiError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Io(e) => write!(f, "{e}"),
-            Self::Format(m) | Self::Index(m) => f.write_str(m),
-        }
-    }
-}
-
-impl From<std::io::Error> for NiftiError {
-    fn from(e: std::io::Error) -> Self {
-        Self::Io(e)
-    }
-}
-
-pub type Result<T> = std::result::Result<T, NiftiError>;
+pub use super::dtype::DType;
+pub use super::error::{Error, Result};
 
 pub fn fmt_err<T>(msg: impl Into<String>) -> Result<T> {
-    Err(NiftiError::Format(msg.into()))
+    Err(Error::Value(msg.into()))
 }
 
-/// Stored voxel types the reader decodes; every other NIfTI datatype code raises.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DType {
-    U8,
-    I8,
-    I16,
-    U16,
-    I32,
-    U32,
-    I64,
-    U64,
-    F32,
-    F64,
-}
-
-/// `(datatype code, dtype, bytes, numpy name)`: the one table the three lookups read.
-const DTYPES: [(i16, DType, usize, &str); 10] = [
-    (2, DType::U8, 1, "uint8"),
-    (4, DType::I16, 2, "int16"),
-    (8, DType::I32, 4, "int32"),
-    (16, DType::F32, 4, "float32"),
-    (64, DType::F64, 8, "float64"),
-    (256, DType::I8, 1, "int8"),
-    (512, DType::U16, 2, "uint16"),
-    (768, DType::U32, 4, "uint32"),
-    (1024, DType::I64, 8, "int64"),
-    (1280, DType::U64, 8, "uint64"),
+/// NIfTI datatype code to stored voxel type; every other code raises.
+const DTYPES: [(i16, DType); 10] = [
+    (2, DType::U8),
+    (4, DType::I16),
+    (8, DType::I32),
+    (16, DType::F32),
+    (64, DType::F64),
+    (256, DType::I8),
+    (512, DType::U16),
+    (768, DType::U32),
+    (1024, DType::I64),
+    (1280, DType::U64),
 ];
 
-impl DType {
-    pub fn from_code(code: i16) -> Result<Self> {
-        match DTYPES.iter().find(|r| r.0 == code) {
-            Some(r) => Ok(r.1),
-            None => fmt_err(format!(
-                "unsupported NIfTI datatype code {code} (supported: 2 uint8, 4 int16, 8 int32, \
-                 16 float32, 64 float64, 256 int8, 512 uint16, 768 uint32, 1024 int64, 1280 uint64)"
-            )),
-        }
-    }
-
-    fn row(self) -> &'static (i16, DType, usize, &'static str) {
-        DTYPES
-            .iter()
-            .find(|r| r.1 == self)
-            .expect("every DType is in DTYPES")
-    }
-
-    pub fn size(self) -> usize {
-        self.row().2
-    }
-
-    /// The numpy name, without byte order (the array is always returned native-endian).
-    pub fn name(self) -> &'static str {
-        self.row().3
+pub fn dtype_from_code(code: i16) -> Result<DType> {
+    match DTYPES.iter().find(|r| r.0 == code) {
+        Some(r) => Ok(r.1),
+        None => fmt_err(format!(
+            "unsupported NIfTI datatype code {code} (supported: 2 uint8, 4 int16, 8 int32, \
+             16 float32, 64 float64, 256 int8, 512 uint16, 768 uint32, 1024 int64, 1280 uint64)"
+        )),
     }
 }
 
@@ -172,8 +114,7 @@ pub fn header_len(head: &[u8]) -> Option<usize> {
 }
 
 pub fn parse_header(b: &[u8]) -> Result<Header> {
-    let size =
-        header_len(b).ok_or_else(|| NiftiError::Format("file shorter than 4 bytes".into()))?;
+    let size = header_len(b).ok_or_else(|| Error::Value("file shorter than 4 bytes".into()))?;
     if b.len() < size {
         return fmt_err(format!("file ends inside the {size}-byte NIfTI header"));
     }
@@ -212,9 +153,9 @@ pub fn parse_header(b: &[u8]) -> Result<Header> {
     let mut dims = Vec::with_capacity(ndim as usize);
     for i in 1..=ndim as usize {
         let d = int(0, i);
-        dims.push(usize::try_from(d).map_err(|_| NiftiError::Format(format!("dim[{i}] = {d}")))?);
+        dims.push(usize::try_from(d).map_err(|_| Error::Value(format!("dim[{i}] = {d}")))?);
     }
-    let dtype = DType::from_code(f.i16(l.at[1]) as i16)?;
+    let dtype = dtype_from_code(f.i16(l.at[1]) as i16)?;
     let mut pixdim = [0.0; 8];
     for (i, p) in pixdim.iter_mut().enumerate() {
         *p = float(2, i);

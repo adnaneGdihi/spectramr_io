@@ -1,8 +1,6 @@
-//! Stored samples to output samples: bit masking, sign extension, rescale, and the strided copy
-//! of a selection out of one decoded file.
+//! Stored samples to output samples: bit masking, sign extension and rescale.
 
 use super::dicom::Header;
-use super::dicom_plan::Dim;
 
 /// An output sample: the stored integer itself, or `x * slope + inter` in float64.
 pub trait Sample: Copy + Send + Sync + Default {
@@ -49,29 +47,5 @@ fn decode_n<T: Sample, const N: usize, const BIG: bool>(h: &Header, bytes: &[u8]
             v as i64
         };
         *d = T::put(v, r);
-    }
-}
-
-/// Copy the `dims` selection of `src` (C order, `shape`) into `dst`.
-pub fn gather<T: Copy>(src: &[T], shape: &[usize], dims: &[Dim], dst: &mut [T]) {
-    let mut strides = vec![1usize; shape.len()];
-    for k in (0..shape.len().saturating_sub(1)).rev() {
-        strides[k] = strides[k + 1] * shape[k + 1];
-    }
-    let mut pos = vec![0usize; dims.len()];
-    for d in dst.iter_mut() {
-        *d = src[pos
-            .iter()
-            .zip(dims)
-            .zip(&strides)
-            .map(|((&p, dim), s)| dim.idx[p] * s)
-            .sum::<usize>()];
-        for k in (0..dims.len()).rev() {
-            pos[k] += 1;
-            if pos[k] < dims[k].idx.len() {
-                break;
-            }
-            pos[k] = 0;
-        }
     }
 }

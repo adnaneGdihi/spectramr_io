@@ -1,7 +1,6 @@
 //! DICOM file or series to one array; reproduces `spectramr.data.readers.dicom` (pydicom
 //! `pixel_array` + `apply_rescale`). Only native (uncompressed) transfer syntaxes decode here.
 
-use super::scoped_par;
 use dicom_core::Tag;
 use dicom_core::value::{PrimitiveValue, Value};
 use dicom_dictionary_std::tags;
@@ -14,27 +13,11 @@ pub const NATIVE_SYNTAXES: [&str; 3] = [
     "1.2.840.10008.1.2.2", // explicit VR big endian
 ];
 
-#[derive(Debug)]
-pub enum Error {
-    Index(String),
-    Value(String),
-}
+pub use super::error::Error;
+use super::scoped_par;
 type Res<T> = Result<T, Error>;
-impl From<scoped_par::BadThreads> for Error {
-    fn from(e: scoped_par::BadThreads) -> Self {
-        Error::Value(e.0)
-    }
-}
 fn bad<T>(msg: String) -> Res<T> {
     Err(Error::Value(msg))
-}
-
-/// One basic-index entry, as Python passed it.
-#[derive(Clone, Copy, Debug)]
-pub enum Ax {
-    Int(isize),
-    Slice(Option<isize>, Option<isize>, Option<isize>),
-    Ellipsis,
 }
 
 /// Stored sample type: (bytes, signed). The output is this, or f64 once any slice is rescaled.

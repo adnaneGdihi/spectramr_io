@@ -837,6 +837,7 @@ dependencies = [
  "libdeflate-sys",
  "libdeflater",
  "multiversion",
+ "num-complex",
  "numpy",
  "png",
  "pyo3",
