@@ -87,7 +87,7 @@ def raw_header(path):
 
 def python_oracle(path, sel):
     rec = python_read(path, Selector(index=sel or ()), None)
-    return rec.kspace.numpy(), rec.attrs
+    return rec.array.numpy(), rec.attrs
 
 
 def decoded_reference(path, sel):

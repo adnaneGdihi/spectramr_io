@@ -49,7 +49,7 @@ def _rows(rec, native, path: Path, sel, what: str, tag: str, kw: dict) -> None:
     if native is None:
         return
     got, _ = native.read_nifti(str(path), sel)
-    want = py().kspace.numpy()
+    want = py().array.numpy()
     assert got.tobytes(order="F") == np.asfortranarray(want).tobytes(order="F")
     rec.add(f"native {what}", tag, bench(lambda: native.read_nifti(str(path), sel), **kw))
     out = np.empty(got.shape, got.dtype, order="F")

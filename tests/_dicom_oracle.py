@@ -103,7 +103,7 @@ def native_read(path, index=()):
 
 def facade(path, index=()):
     rec = facade_read(Path(path), Selector(index=tuple(index)), None)
-    return rec.kspace.numpy(), dict(rec.attrs)
+    return rec.array.numpy(), dict(rec.attrs)
 
 
 def bits(a: np.ndarray) -> bytes:

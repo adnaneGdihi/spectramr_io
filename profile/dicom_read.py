@@ -76,7 +76,7 @@ def main() -> None:
     ]:
         folder = write_series(RESULTS / "_scratch" / f"dicom_{name}", dtype, rescale)
         tag = f"{name} {N_SLICES}x{SHAPE[0]}x{SHAPE[1]}"
-        ref = facade_read(folder, Selector(), None).kspace.numpy()
+        ref = facade_read(folder, Selector(), None).array.numpy()
         arr, _ = native.read_dicom(str(folder))
         assert arr.dtype == ref.dtype and np.array_equal(arr, ref), "native != facade"
         size = arr.nbytes
