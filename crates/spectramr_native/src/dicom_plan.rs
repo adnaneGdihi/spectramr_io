@@ -5,7 +5,7 @@ use super::dicom::{
     Ax, Error, Header, Kind, is_dicom_file, pixel_bytes, read_header, series_headers,
 };
 use super::dicom_pixels::{Sample, decode, gather};
-use rayon::prelude::*;
+use super::scoped_par;
 use std::path::Path;
 
 type Res<T> = Result<T, Error>;
@@ -248,7 +248,7 @@ pub fn plan(path: &Path, index: &[Ax]) -> Res<Plan> {
     })
 }
 
-/// Decode every picked file into its slab of `out` in parallel; errors name the file.
+/// Decode every picked file into its slab of `out` on scoped threads (fork-safe); errors name the file.
 pub fn fill<T: Sample>(plan: &Plan, out: &mut [T]) -> Res<()> {
     let slab: usize = plan.rest.iter().map(|d| d.idx.len()).product();
     // Identity on every axis, not just full length: a reversed slice must go through `gather`.
@@ -268,12 +268,7 @@ pub fn fill<T: Sample>(plan: &Plan, out: &mut [T]) -> Res<()> {
         }
         Ok(())
     };
-    if slab == 0 {
-        return plan.files.par_iter().try_for_each(|h| one(h, &mut []));
-    }
-    out.par_chunks_mut(slab)
-        .zip(plan.files.par_iter())
-        .try_for_each(|(dst, h)| one(h, dst))
+    scoped_par::try_for_each_slab(out, slab, &plan.files, one)
 }
 
 #[cfg(test)]

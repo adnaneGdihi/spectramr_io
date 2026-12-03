@@ -2,7 +2,7 @@
 
 import numpy as np
 import pytest
-from _dicom_oracle import check, ds, pydicom, rotation, write, write_series
+from _dicom_oracle import check, ds, native_read, pydicom, rotation, write, write_series
 
 SERIES_INDEXES = [
     (),
@@ -60,3 +60,21 @@ def test_series_spacing_from_positions_beats_slice_thickness(tmp_path):
     folder = write_series(tmp_path / "s", oblique=True, seed=11, SliceThickness=ds(9))
     _, attrs = check(folder)
     assert attrs["spacing"][2] != 9.0
+
+
+def test_series_read_in_forked_child_after_parent_used_threads(tmp_path):
+    """A forked DataLoader worker must not deadlock on a thread pool inherited from the parent."""
+    import os
+    import signal
+
+    folder = write_series(tmp_path / "s", n=6)
+    native_read(folder)  # the parent has run the multi-threaded path before forking
+    pid = os.fork()
+    if pid == 0:
+        signal.alarm(30)
+        try:
+            ok = native_read(folder)[0].shape[0] == 6
+        finally:
+            os._exit(0 if ok else 1)
+    _, status = os.waitpid(pid, 0)
+    assert os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0, f"child status {status}"

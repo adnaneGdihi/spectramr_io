@@ -69,7 +69,7 @@ def main() -> None:
 
     rec = Recorder("dicom_read", device)
     kw = {"on_cuda": False, "warmup": args.warmup, "reps": args.reps}
-    nthreads = f"rayon={native.num_threads()}"
+    nthreads = f"threads={native.num_threads()}"
     for name, dtype, rescale in [
         ("ct_int16_rescaled", np.int16, True),
         ("mr_uint16", np.uint16, False),

@@ -1,11 +1,11 @@
 //! DICOM file or series to one array; reproduces `spectramr.data.readers.dicom` (pydicom
 //! `pixel_array` + `apply_rescale`). Only native (uncompressed) transfer syntaxes decode here.
 
+use super::scoped_par;
 use dicom_core::Tag;
 use dicom_core::value::{PrimitiveValue, Value};
 use dicom_dictionary_std::tags;
 use dicom_object::{DefaultDicomObject, OpenFileOptions};
-use rayon::prelude::*;
 use std::path::{Path, PathBuf};
 
 pub const NATIVE_SYNTAXES: [&str; 3] = [
@@ -213,10 +213,7 @@ pub fn series_headers(dir: &Path) -> Res<Vec<Header>> {
     if files.is_empty() {
         return bad(format!("{} holds no DICOM file", dir.display()));
     }
-    let mut hs: Vec<Header> = files
-        .par_iter()
-        .map(|f| read_header(f))
-        .collect::<Res<_>>()?;
+    let mut hs: Vec<Header> = scoped_par::try_map(&files, |f| read_header(f))?;
     let missing: Vec<String> = hs
         .iter()
         .filter(|h| h.instance.is_none())

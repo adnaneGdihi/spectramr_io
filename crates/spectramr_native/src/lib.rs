@@ -29,6 +29,7 @@ mod png_writer;
 mod poisson;
 mod poisson_py;
 mod runtime;
+mod scoped_par;
 
 use numpy::{
     Complex32, PyArrayDyn, PyArrayMethods, PyReadonlyArrayDyn, PyReadwriteArrayDyn,
