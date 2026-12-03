@@ -5,8 +5,13 @@
 pub mod abs_kernel;
 pub mod convert;
 pub mod dicom;
+mod dicom_acq;
+mod dicom_attrs;
+pub mod dicom_geometry;
 mod dicom_pixels;
 pub mod dicom_plan;
+mod dicom_slices;
+mod dicom_tags;
 pub mod dtype;
 pub mod error;
 pub mod gzip_writer;

@@ -1,9 +1,12 @@
-//! DICOM file or series to one array; reproduces `spectramr.data.readers.dicom` (pydicom
-//! `pixel_array` + `apply_rescale`). Only native (uncompressed) transfer syntaxes decode here.
+//! One DICOM file's header and stored samples. Only native (uncompressed) transfer syntaxes
+//! decode here; a compressed one raises naming its UID. Geometry and series ordering are in
+//! `dicom_geometry.rs`, the selection and decode in `dicom_plan.rs`.
 
-use dicom_core::Tag;
+use super::dicom_acq::{Acq, acquisition};
+use super::dicom_tags::{Plane, err_at, mosaic, one, planes, text, uint};
 use dicom_core::value::{PrimitiveValue, Value};
 use dicom_dictionary_std::tags;
+use dicom_object::file::ReadPreamble;
 use dicom_object::{DefaultDicomObject, OpenFileOptions};
 use std::path::{Path, PathBuf};
 
@@ -34,50 +37,14 @@ pub struct Header {
     pub frames: usize,
     pub bits_alloc: u32,
     pub bits_stored: u32,
+    pub high_bit: Option<u32>,
     pub signed: bool,
-    pub ipp: Option<Vec<f64>>,
-    pub iop: Option<Vec<f64>>,
-    pub pixel_spacing: Option<Vec<f64>>,
+    pub photometric: Option<String>,
     pub thickness: Option<f64>,
-    pub slope: Option<f64>,
-    pub inter: Option<f64>,
     pub series_uid: String,
-    pub has_lut: bool,
-}
-
-fn err_at(path: &Path, e: impl std::fmt::Display) -> Error {
-    Error::Value(format!("{}: {e}", path.display()))
-}
-
-fn floats(obj: &DefaultDicomObject, tag: Tag, path: &Path) -> Res<Option<Vec<f64>>> {
-    let Some(el) = obj.get(tag) else {
-        return Ok(None);
-    };
-    if let Value::Primitive(PrimitiveValue::F64(v)) = el.value() {
-        return Ok(Some(v.to_vec()));
-    }
-    let strs = el.value().to_multi_str().map_err(|e| err_at(path, e))?;
-    let parsed: Result<Vec<f64>, _> = strs.iter().map(|s| s.trim().parse::<f64>()).collect();
-    let v = parsed.map_err(|e| err_at(path, format!("tag {tag}: {e}")))?;
-    Ok(if v.is_empty() { None } else { Some(v) })
-}
-
-fn one(obj: &DefaultDicomObject, tag: Tag, path: &Path) -> Res<Option<f64>> {
-    Ok(floats(obj, tag, path)?.map(|v| v[0]))
-}
-
-/// A count or code: an integer in `0..=u32::MAX`, anything else raises.
-fn uint(obj: &DefaultDicomObject, tag: Tag, path: &Path) -> Res<Option<usize>> {
-    match one(obj, tag, path)? {
-        Some(x) if x.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&x) => {
-            Ok(Some(x as usize))
-        }
-        Some(x) => Err(err_at(
-            path,
-            format!("tag {tag}: {x} is not an integer in 0..={}", u32::MAX),
-        )),
-        None => Ok(None),
-    }
+    /// One per frame: position, orientation, pixel spacing and rescale (`dicom_tags::planes`).
+    pub planes: Vec<Plane>,
+    pub acq: Acq,
 }
 
 fn header_of(obj: &DefaultDicomObject, path: &Path) -> Res<Header> {
@@ -85,7 +52,7 @@ fn header_of(obj: &DefaultDicomObject, path: &Path) -> Res<Header> {
         uint(obj, tag, path)?.ok_or_else(|| err_at(path, format!("{name} is missing")))
     };
     let instance = match one(obj, tags::INSTANCE_NUMBER, path)? {
-        Some(v) if v.fract() == 0.0 => Some(v as i64),
+        Some(v) if v.fract() == 0.0 && v.abs() < 9.0e15 => Some(v as i64),
         Some(v) => {
             return bad(format!(
                 "{}: InstanceNumber {v} is not an integer",
@@ -94,42 +61,51 @@ fn header_of(obj: &DefaultDicomObject, path: &Path) -> Res<Header> {
         }
         None => None,
     };
+    if obj.get(tags::MODALITY_LUT_SEQUENCE).is_some() {
+        return Err(err_at(
+            path,
+            "a Modality LUT Sequence is not supported natively",
+        ));
+    }
+    if let Some(why) = mosaic(obj) {
+        return Err(err_at(
+            path,
+            format!("{why}; a mosaic is not unpacked natively"),
+        ));
+    }
+    let samples = uint(obj, tags::SAMPLES_PER_PIXEL, path)?.unwrap_or(1);
+    if samples != 1 {
+        return Err(err_at(
+            path,
+            format!("SamplesPerPixel {samples}; only one sample per pixel"),
+        ));
+    }
     let bits_alloc = need(tags::BITS_ALLOCATED, "BitsAllocated")? as u32;
+    let frames = uint(obj, tags::NUMBER_OF_FRAMES, path)?.unwrap_or(1).max(1);
     Header {
         path: path.to_path_buf(),
         ts: obj.meta().transfer_syntax().to_string(),
         instance,
         rows: need(tags::ROWS, "Rows")?,
         cols: need(tags::COLUMNS, "Columns")?,
-        frames: uint(obj, tags::NUMBER_OF_FRAMES, path)?.unwrap_or(1),
+        frames,
         bits_alloc,
         bits_stored: uint(obj, tags::BITS_STORED, path)?.map_or(bits_alloc, |b| b as u32),
+        high_bit: uint(obj, tags::HIGH_BIT, path)?.map(|b| b as u32),
         signed: need(tags::PIXEL_REPRESENTATION, "PixelRepresentation")? == 1,
-        ipp: floats(obj, tags::IMAGE_POSITION_PATIENT, path)?,
-        iop: floats(obj, tags::IMAGE_ORIENTATION_PATIENT, path)?,
-        pixel_spacing: floats(obj, tags::PIXEL_SPACING, path)?,
+        photometric: text(obj, tags::PHOTOMETRIC_INTERPRETATION),
         thickness: one(obj, tags::SLICE_THICKNESS, path)?,
-        slope: one(obj, tags::RESCALE_SLOPE, path)?,
-        inter: one(obj, tags::RESCALE_INTERCEPT, path)?,
-        series_uid: obj
-            .get(tags::SERIES_INSTANCE_UID)
-            .map_or(String::new(), |e| {
-                e.to_str()
-                    .map_or(String::new(), |s| s.trim_end_matches(['\0', ' ']).into())
-            }),
-        has_lut: obj.get(tags::MODALITY_LUT_SEQUENCE).is_some(),
+        series_uid: text(obj, tags::SERIES_INSTANCE_UID).unwrap_or_default(),
+        planes: planes(obj, frames, path)?,
+        acq: acquisition(obj, path)?,
     }
-    .checked(uint(obj, tags::SAMPLES_PER_PIXEL, path)?.unwrap_or(1))
+    .checked()
 }
 
 impl Header {
-    fn checked(self, samples: usize) -> Res<Self> {
+    /// The image pixel module rules (PS3.3 C.7.6.3) this reader relies on.
+    fn checked(self) -> Res<Self> {
         let p = self.path.display();
-        if samples != 1 {
-            return bad(format!(
-                "{p}: SamplesPerPixel {samples}; only one sample per pixel"
-            ));
-        }
         if ![8, 16, 32].contains(&self.bits_alloc) {
             return bad(format!(
                 "{p}: BitsAllocated {} unsupported",
@@ -139,28 +115,20 @@ impl Header {
         if self.bits_stored == 0 || self.bits_stored > self.bits_alloc {
             return bad(format!("{p}: BitsStored {} invalid", self.bits_stored));
         }
-        if self.has_lut {
-            return bad(format!(
-                "{p}: a Modality LUT Sequence is not supported natively"
-            ));
-        }
-        if let Some(v) = &self.iop
-            && v.len() != 6
+        if let Some(hb) = self.high_bit
+            && hb + 1 != self.bits_stored
         {
             return bad(format!(
-                "{p}: ImageOrientationPatient has {} values",
-                v.len()
+                "{p}: HighBit {hb} with BitsStored {}; only HighBit = BitsStored - 1 is defined",
+                self.bits_stored
             ));
         }
-        for (name, v, n) in [
-            ("ImagePositionPatient", &self.ipp, 3),
-            ("PixelSpacing", &self.pixel_spacing, 2),
-        ] {
-            if v.as_ref().is_some_and(|v| v.len() != n) {
-                return bad(format!("{p}: {name} needs {n} values"));
-            }
+        match self.photometric.as_deref() {
+            None | Some("MONOCHROME1" | "MONOCHROME2") => Ok(self),
+            Some(other) => bad(format!(
+                "{p}: PhotometricInterpretation {other}; only MONOCHROME1/2 are read"
+            )),
         }
-        Ok(self)
     }
     pub fn kind(&self) -> Kind {
         Kind(self.bits_alloc as usize / 8, self.signed)
@@ -168,47 +136,44 @@ impl Header {
     pub fn big_endian(&self) -> bool {
         self.ts == NATIVE_SYNTAXES[2]
     }
-    /// `pixel_array.shape`: frames are a leading axis only when there is more than one.
-    pub fn shape(&self) -> Vec<usize> {
-        let mut s = if self.frames > 1 {
-            vec![self.frames]
-        } else {
-            vec![]
-        };
-        s.extend([self.rows, self.cols]);
-        s
-    }
-    /// Bytes of stored samples the header declares; `None` when the product overflows.
-    pub fn pixel_len(&self) -> Option<usize> {
-        [self.frames.max(1), self.rows, self.cols, self.kind().0]
+    /// Bytes of one frame's stored samples; `None` when the product overflows.
+    pub fn frame_len(&self) -> Option<usize> {
+        [self.rows, self.cols, self.kind().0]
             .iter()
             .try_fold(1usize, |a, &n| a.checked_mul(n))
     }
-    /// pydicom rescales only when both tags are present (`apply_rescale`).
-    pub fn rescale(&self) -> Option<(f64, f64)> {
-        self.slope.zip(self.inter)
+    /// Bytes of stored samples the header declares; `None` when the product overflows.
+    pub fn pixel_len(&self) -> Option<usize> {
+        self.frame_len()?.checked_mul(self.frames)
     }
 }
 
-pub fn is_dicom_file(path: &Path) -> bool {
+/// The file opened once, when it has the Part 10 preamble and `DICM` magic; None otherwise.
+fn open_part10(path: &Path) -> Option<std::fs::File> {
     use std::io::{Read, Seek, SeekFrom};
-    let mut magic = [0u8; 4];
-    path.is_file()
-        && std::fs::File::open(path).is_ok_and(|mut f| {
-            f.seek(SeekFrom::Start(128)).is_ok() && f.read_exact(&mut magic).is_ok()
-        })
-        && &magic == b"DICM"
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut head = [0u8; 132];
+    f.read_exact(&mut head).ok()?;
+    (&head[128..] == b"DICM" && f.seek(SeekFrom::Start(0)).is_ok()).then_some(f)
 }
 
 pub fn read_header(path: &Path) -> Res<Header> {
+    let f = open_part10(path)
+        .ok_or_else(|| err_at(path, "not a DICOM Part 10 file (no DICM magic)"))?;
+    header_from(f, path)
+}
+
+/// Parse up to PixelData from the one open handle, then bound the declared size by its length.
+fn header_from(f: std::fs::File, path: &Path) -> Res<Header> {
+    let have = f.metadata().map_err(|e| err_at(path, e))?.len();
     let obj = OpenFileOptions::new()
+        .read_preamble(ReadPreamble::Always)
         .read_until(tags::PIXEL_DATA)
-        .open_file(path)
+        .from_reader(f)
         .map_err(|e| err_at(path, e))?;
+    check_syntax(path, obj.meta().transfer_syntax())?;
     let h = header_of(&obj, path)?;
-    check_syntax(&h)?;
     // PixelData is not read yet: the file length bounds every allocation sized from the header.
-    let have = std::fs::metadata(path).map_err(|e| err_at(path, e))?.len();
     match h.pixel_len() {
         Some(need) if need as u64 <= have => Ok(h),
         need => bad(format!(
@@ -220,74 +185,62 @@ pub fn read_header(path: &Path) -> Res<Header> {
     }
 }
 
-/// Headers of a series directory ordered by InstanceNumber; raises like the facade does.
+/// Headers of every DICOM file in a directory, in file-name order; other files are skipped and
+/// each file is opened once. Ordering is geometry's job.
 pub fn series_headers(dir: &Path) -> Res<Vec<Header>> {
     let listing = std::fs::read_dir(dir).map_err(|e| err_at(dir, e))?;
     let mut files: Vec<PathBuf> = listing.filter_map(|e| e.ok().map(|e| e.path())).collect();
-    files.retain(|f| is_dicom_file(f));
+    files.retain(|f| f.is_file());
     files.sort();
-    if files.is_empty() {
+    let hs = scoped_par::try_map(&files, |f| {
+        open_part10(f).map(|h| header_from(h, f)).transpose()
+    })?;
+    let hs: Vec<Header> = hs.into_iter().flatten().collect();
+    if hs.is_empty() {
         return bad(format!("{} holds no DICOM file", dir.display()));
-    }
-    let mut hs: Vec<Header> = scoped_par::try_map(&files, |f| read_header(f))?;
-    let missing: Vec<String> = hs
-        .iter()
-        .filter(|h| h.instance.is_none())
-        .map(|h| {
-            h.path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    if !missing.is_empty() {
-        let d = dir.display();
-        return bad(format!(
-            "{d}: InstanceNumber missing on {missing:?}; cannot order the series"
-        ));
-    }
-    hs.sort_by_key(|h| h.instance);
-    if hs.windows(2).any(|w| w[0].instance == w[1].instance) {
-        return bad(format!(
-            "{}: duplicate InstanceNumber; the folder mixes series",
-            dir.display()
-        ));
     }
     Ok(hs)
 }
 
 /// Only native syntaxes decode here. Checked before the size bound, which a compressed file
 /// fails by design, so the error names the syntax.
-pub fn check_syntax(h: &Header) -> Res<()> {
-    if !NATIVE_SYNTAXES.contains(&h.ts.as_str()) {
+pub fn check_syntax(path: &Path, ts: &str) -> Res<()> {
+    let ts = ts.trim_end_matches(['\0', ' ']);
+    if !NATIVE_SYNTAXES.contains(&ts) {
         return bad(format!(
-            "{}: transfer syntax {} is compressed or not native; this reader decodes only {:?}",
-            h.path.display(),
-            h.ts,
+            "{}: transfer syntax {ts} is compressed or not native; this reader decodes only {:?}",
+            path.display(),
             NATIVE_SYNTAXES
         ));
     }
     Ok(())
 }
 
-/// Stored samples of one file whose header [`read_header`] accepted, as its raw byte stream.
-pub fn pixel_bytes(h: &Header) -> Res<Vec<u8>> {
-    let obj = dicom_object::open_file(&h.path).map_err(|e| err_at(&h.path, e))?;
+/// The stored samples of one file as the parser hands them over, never copied.
+pub enum Samples {
+    /// OB: bytes in the transfer syntax's byte order.
+    Bytes(Vec<u8>),
+    /// OW: 16-bit words already in host order (the parser byte-swapped them).
+    Words(Vec<u16>),
+}
+
+/// The PixelData element of a file whose header [`read_header`] accepted; its length is checked.
+pub fn pixel_samples(h: &Header) -> Res<Samples> {
+    let mut obj = dicom_object::open_file(&h.path).map_err(|e| err_at(&h.path, e))?;
     let el = obj
-        .get(tags::PIXEL_DATA)
-        .ok_or_else(|| err_at(&h.path, "no PixelData (7FE0,0010)"))?;
+        .take_element(tags::PIXEL_DATA)
+        .map_err(|_| err_at(&h.path, "no PixelData (7FE0,0010)"))?;
     let need = h
         .pixel_len()
         .ok_or_else(|| err_at(&h.path, "the declared image size overflows"))?;
-    let mut bytes = match el.value() {
-        Value::Primitive(PrimitiveValue::U8(b)) => b.to_vec(),
-        // OW arrives decoded to u16 words; re-encode in the file's byte order.
-        Value::Primitive(PrimitiveValue::U16(w)) if h.big_endian() => {
-            w.iter().flat_map(|v| v.to_be_bytes()).collect()
+    let (s, have) = match el.into_value() {
+        Value::Primitive(PrimitiveValue::U8(b)) => {
+            let n = b.len();
+            (Samples::Bytes(b.into_vec()), n)
         }
         Value::Primitive(PrimitiveValue::U16(w)) => {
-            w.iter().flat_map(|v| v.to_le_bytes()).collect()
+            let n = w.len().saturating_mul(2);
+            (Samples::Words(w.into_vec()), n)
         }
         _ => {
             return bad(format!(
@@ -296,12 +249,11 @@ pub fn pixel_bytes(h: &Header) -> Res<Vec<u8>> {
             ));
         }
     };
-    if bytes.len() < need {
-        let (p, n) = (h.path.display(), bytes.len());
+    if have < need {
+        let p = h.path.display();
         return bad(format!(
-            "{p}: PixelData holds {n} bytes, the header needs {need}"
+            "{p}: PixelData holds {have} bytes, the header needs {need}"
         ));
     }
-    bytes.truncate(need);
-    Ok(bytes)
+    Ok(s)
 }

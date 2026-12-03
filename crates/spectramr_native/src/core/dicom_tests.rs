@@ -1,5 +1,7 @@
 use super::super::dicom::{Error, Header, Kind, NATIVE_SYNTAXES};
-use super::super::dicom_pixels::decode;
+use super::super::dicom_geometry::volume;
+use super::super::dicom_pixels::{Frame, decode};
+use super::super::dicom_tags::Plane;
 use super::*;
 use dicom_core::value::PrimitiveValue;
 use dicom_core::{DataElement, VR};
@@ -27,14 +29,16 @@ fn twelve_bit_samples_are_masked_or_sign_extended() {
     let mut s = [0i16; 2];
     decode(
         &header(16, 12, true, NATIVE_SYNTAXES[1]),
-        &le([0x0FFF, 0xF805]),
+        Frame::Bytes(&le([0x0FFF, 0xF805])),
+        None,
         &mut s,
     );
     assert_eq!(s, [-1, -2043]);
     let mut u = [0u16; 2];
     decode(
         &header(16, 12, false, NATIVE_SYNTAXES[0]),
-        &le([0xF00F, 0x0FFF]),
+        Frame::Bytes(&le([0xF00F, 0x0FFF])),
+        None,
         &mut u,
     );
     assert_eq!(u, [15, 4095]);
@@ -42,40 +46,83 @@ fn twelve_bit_samples_are_masked_or_sign_extended() {
         .iter()
         .flat_map(|v| v.to_be_bytes())
         .collect();
-    decode(&header(16, 16, false, NATIVE_SYNTAXES[2]), &be, &mut u);
+    decode(
+        &header(16, 16, false, NATIVE_SYNTAXES[2]),
+        Frame::Bytes(&be),
+        None,
+        &mut u,
+    );
     assert_eq!(u, [300, 65535]);
+    // OW words arrive in host order whatever the file's byte order.
+    decode(
+        &header(16, 12, true, NATIVE_SYNTAXES[2]),
+        Frame::Words(&[0x0FFF, 0xF805]),
+        None,
+        &mut s,
+    );
+    assert_eq!(s, [-1, -2043]);
 }
 
 #[test]
 fn rescale_is_two_roundings_in_float64() {
-    let mut h = header(16, 16, true, NATIVE_SYNTAXES[1]);
-    h.slope = Some(0.1);
-    h.inter = Some(-1024.0);
+    let h = header(16, 16, true, NATIVE_SYNTAXES[1]);
     let mut out = [0f64; 2];
-    decode(&h, &[7, 0, 0xFF, 0xFF], &mut out);
+    decode(
+        &h,
+        Frame::Bytes(&[7, 0, 0xFF, 0xFF]),
+        Some((0.1, -1024.0)),
+        &mut out,
+    );
     assert_eq!(out, [7.0 * 0.1 + -1024.0, -0.1 + -1024.0]);
-    h.inter = None; // pydicom needs both tags; one alone leaves the samples raw
-    decode(&h, &[7, 0, 0xFF, 0xFF], &mut out);
+    decode(&h, Frame::Bytes(&[7, 0, 0xFF, 0xFF]), None, &mut out);
     assert_eq!(out, [7.0, -1.0]);
 }
 
-#[test]
-fn axial_geometry_and_missing_slice_spacing() {
+fn slice_at(z: f64, instance: i64) -> Header {
     let mut h = header(16, 16, false, NATIVE_SYNTAXES[1]);
-    h.iop = Some(vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
-    h.ipp = Some(vec![-10.0, 5.0, 2.0]);
-    h.pixel_spacing = Some(vec![0.5, 0.75]);
-    assert_eq!(geometry(&h, None), (None, Some((0.5, 0.75, None))));
-    let (a, s) = geometry(&h, Some(3.0));
+    h.instance = Some(instance);
+    h.path = PathBuf::from(format!("f{instance}.dcm"));
+    h.planes = vec![Plane {
+        ipp: Some([-10.0, 5.0, z]),
+        iop: Some([1.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
+        ps: Some([0.5, 0.75]),
+        rescale: None,
+    }];
+    h
+}
+
+#[test]
+fn axial_stack_orders_by_position_and_measures_the_gap() {
+    // InstanceNumber runs against +z; the volume still ascends along row x col = +z.
+    let files = [slice_at(8.0, 1), slice_at(2.0, 3), slice_at(5.0, 2)];
+    let v = volume(&files, true).unwrap();
+    let order: Vec<usize> = v.slices.iter().map(|s| s.file).collect();
+    assert_eq!(order, [1, 2, 0]);
     let want = [
         [0.0, 0.75, 0.0, -10.0],
         [0.5, 0.0, 0.0, 5.0],
         [0.0, 0.0, 3.0, 2.0],
         [0.0, 0.0, 0.0, 1.0],
     ];
-    assert_eq!((a, s), (Some(want), Some((0.5, 0.75, Some(3.0)))));
-    h.pixel_spacing = None;
-    assert_eq!(geometry(&h, Some(3.0)), (None, None));
+    assert_eq!(
+        (v.affine, v.spacing),
+        (Some(want), Some((0.5, 0.75, Some(3.0))))
+    );
+    // One slice has no gap: SliceThickness, else no slice spacing and no affine.
+    let mut one = slice_at(2.0, 1);
+    assert_eq!(
+        volume(std::slice::from_ref(&one), false).unwrap().spacing,
+        Some((0.5, 0.75, None))
+    );
+    one.thickness = Some(1.5);
+    assert_eq!(
+        volume(&[one], false).unwrap().spacing,
+        Some((0.5, 0.75, Some(1.5)))
+    );
+    let uneven = [slice_at(0.0, 1), slice_at(3.0, 2), slice_at(7.0, 3)];
+    assert!(matches!(volume(&uneven, true), Err(Error::Value(m)) if m.contains("not uniform")));
+    let nan = [slice_at(0.0, 1), slice_at(f64::NAN, 2)];
+    assert!(volume(&nan, true).is_err());
 }
 
 fn write(dir: &std::path::Path, name: &str, instance: Option<i32>, ts: &str) -> PathBuf {
@@ -160,7 +207,7 @@ fn missing_or_duplicate_instance_number_raises_naming_the_file() {
     let Err(Error::Value(m)) = plan(&d, &[]) else {
         panic!("must raise")
     };
-    assert!(m.contains("duplicate InstanceNumber"), "{m}");
+    assert!(m.contains("share InstanceNumber"), "{m}");
     std::fs::remove_dir_all(&d).unwrap();
 }
 
@@ -168,9 +215,8 @@ fn missing_or_duplicate_instance_number_raises_naming_the_file() {
 fn compressed_syntax_raises_with_its_uid() {
     let d = scratch("ts");
     let f = write(&d, "a.dcm", Some(1), NATIVE_SYNTAXES[1]);
-    let mut h = super::super::dicom::read_header(&f).unwrap();
-    h.ts = "1.2.840.10008.1.2.4.50".into();
-    let Err(Error::Value(m)) = super::super::dicom::check_syntax(&h) else {
+    let Err(Error::Value(m)) = super::super::dicom::check_syntax(&f, "1.2.840.10008.1.2.4.50")
+    else {
         panic!("must raise")
     };
     assert!(
@@ -209,6 +255,7 @@ fn header_counts_must_be_integers_the_file_can_hold() {
         "{err:?}"
     );
     let p = write_with(&dir, "h.dcm", frames, VR::IS, "1");
-    assert_eq!(read_header(&p).unwrap().shape(), vec![2, 3]);
+    let h = read_header(&p).unwrap();
+    assert_eq!((h.frames, h.rows, h.cols), (1, 2, 3));
     std::fs::remove_dir_all(&dir).unwrap();
 }
