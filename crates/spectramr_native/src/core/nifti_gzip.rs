@@ -8,6 +8,8 @@ use libdeflate_sys as sys;
 struct Inflater(*mut sys::libdeflate_decompressor);
 impl Drop for Inflater {
     fn drop(&mut self) {
+        // SAFETY: `self.0` came from `libdeflate_alloc_decompressor`, is non-null (checked at
+        // construction) and is freed exactly once, here.
         unsafe { sys::libdeflate_free_decompressor(self.0) }
     }
 }
@@ -15,14 +17,16 @@ impl Drop for Inflater {
 /// Inflate concatenated gzip members until `want(prefix)` (asked until it returns a size) is
 /// covered or the input ends. Zero padding after the last member is accepted, other bytes raise.
 pub fn inflate(gz: &[u8], mut want: impl FnMut(&[u8]) -> Result<Option<usize>>) -> Result<Vec<u8>> {
+    // SAFETY: allocation has no preconditions; a null result is checked before any use.
     let d = Inflater(unsafe { sys::libdeflate_alloc_decompressor() });
     if d.0.is_null() {
         return fmt_err("libdeflate could not allocate a decompressor");
     }
     // ISIZE of the last member: exact for a single member < 4 GiB, a first guess otherwise.
-    let hint = gz.len().checked_sub(4).map_or(0, |i| {
-        u32::from_le_bytes(gz[i..].try_into().unwrap()) as usize
-    });
+    let hint = match gz {
+        [.., a, b, c, d] => u32::from_le_bytes([*a, *b, *c, *d]) as usize,
+        _ => 0,
+    };
     // DEFLATE expands at most 1032:1, so no stream inflates beyond this.
     let bound = gz.len().saturating_mul(1032);
     let first = hint.min(bound).max(1 << 16);
@@ -52,6 +56,7 @@ pub fn inflate(gz: &[u8], mut want: impl FnMut(&[u8]) -> Result<Option<usize>>) 
         };
         match r {
             sys::libdeflate_result_LIBDEFLATE_SUCCESS => {
+                // SAFETY: libdeflate initialised `wrote` (<= spare) bytes past the old length.
                 unsafe { out.set_len(out.len() + wrote) };
                 inp += used;
             }
@@ -90,6 +95,7 @@ pub fn isize_hint(gz: &[u8]) -> usize {
 /// Inflate every member into `out`; `Ok(None)` when they do not fit (multi-member stream or a
 /// wrong ISIZE), so the caller can fall back to [`inflate`]. Returns the bytes written.
 pub fn inflate_into(gz: &[u8], out: &mut [u8]) -> Result<Option<usize>> {
+    // SAFETY: allocation has no preconditions; a null result is checked before any use.
     let d = Inflater(unsafe { sys::libdeflate_alloc_decompressor() });
     if d.0.is_null() {
         return fmt_err("libdeflate could not allocate a decompressor");

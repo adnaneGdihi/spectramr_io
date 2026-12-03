@@ -4,6 +4,8 @@
 use super::core::dicom_plan::Plan as Dicom;
 use super::core::hdf5;
 use super::core::hdf5_source::Hdf5Source;
+use super::core::npy::Npy;
+use super::core::png_read::Png;
 use super::read::{Record, read_new, read_out, selector};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -76,6 +78,44 @@ fn hdf5_open_files() -> usize {
     hdf5::open_count()
 }
 
+/// `(array, attrs)` of a `.npy`, or of array `key` of a `.npz` (its only array when `None`);
+/// native-endian, in the file's C or Fortran order. Object arrays and exotic dtypes raise.
+#[pyfunction]
+#[pyo3(signature = (path, key=None, selector=None))]
+fn read_npy<'py>(
+    py: Python<'py>,
+    path: PathBuf,
+    key: Option<&str>,
+    selector: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Record<'py>> {
+    read_new::<Npy>(py, &path, &self::selector(selector, key))
+}
+
+/// [`read_npy`] straight into `out` (exact shape and dtype, the file's memory order).
+#[pyfunction]
+#[pyo3(signature = (path, key, out, selector=None))]
+fn read_npy_into<'py>(
+    py: Python<'py>,
+    path: PathBuf,
+    key: Option<&str>,
+    out: &Bound<'py, PyAny>,
+    selector: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let sel = self::selector(selector, key);
+    read_out::<Npy>(py, &path, &sel, out, PyValueError::new_err)
+}
+
+/// `(array, attrs)` of a PNG: `(H, W)` or `(H, W, C)` uint8/uint16, palettes expanded.
+#[pyfunction]
+#[pyo3(signature = (path, selector=None))]
+fn read_png<'py>(
+    py: Python<'py>,
+    path: PathBuf,
+    selector: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Record<'py>> {
+    read_new::<Png>(py, &path, &self::selector(selector, None))
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(read_dicom, m)?)?;
     m.add_function(wrap_pyfunction!(read_dicom_into, m)?)?;
@@ -83,5 +123,8 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(read_hdf5_into, m)?)?;
     m.add_function(wrap_pyfunction!(hdf5_close_all, m)?)?;
     m.add_function(wrap_pyfunction!(hdf5_open_files, m)?)?;
+    m.add_function(wrap_pyfunction!(read_npy, m)?)?;
+    m.add_function(wrap_pyfunction!(read_npy_into, m)?)?;
+    m.add_function(wrap_pyfunction!(read_png, m)?)?;
     m.add("HDF5_MAX_OPEN_FILES", hdf5::max_open())
 }

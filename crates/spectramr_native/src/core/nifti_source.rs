@@ -1,5 +1,16 @@
 //! NIfTI as a `Reader`: the volume or one index of its last axis, in on-disk axis order and
 //! Fortran layout, native-endian; float32 when the header scales it, else the stored dtype.
+//!
+//! Peak memory: `.nii` unscaled = output; `.nii` scaled = output + the selection's stored bytes;
+//! `.nii.gz` = compressed file + the inflated stream up to the selection's end (gzip has no
+//! random access); the whole unscaled `.nii.gz` returns a view of that stream, so no output
+//! copy. No threads; byte swap and scaling are `multiversion` SIMD over contiguous runs.
+//!
+//! Equivalence: bitwise against `readers/nifti.py` (nibabel + `decode`), data and attrs
+//! (native/tests/test_nifti.py). Differences from nibabel, each pinned:
+//! - big-endian files come back native-endian (`test_big_endian`);
+//! - only `None`, `()` and `(Ellipsis, k)` select; anything else raises (`test_errors`);
+//! - every member of a multi-member gzip is read (`test_nifti2_extension_and_multimember_gzip`).
 
 use super::error::{Error, Result};
 use super::nifti_data::{self, Opened, Select};

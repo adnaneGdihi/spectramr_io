@@ -1,5 +1,15 @@
 //! What a DICOM read selects and returns: basic indexing, the facade's geometry, and the parallel
 //! decode of the picked slices into one buffer.
+//!
+//! Peak memory: output + per thread one file's pixel bytes (+ one decoded slice when the
+//! selection is a part of each slice). Picked files decode on scoped threads (`scoped_par`,
+//! fork-safe, `RAYON_NUM_THREADS` sized); each writes its own slab, so the bytes do not depend
+//! on the thread count. The sample loop masks bits per element and has no SIMD variant.
+//!
+//! Equivalence: bitwise against `readers/dicom.py` (pydicom `pixel_array` + `apply_rescale`)
+//! (native/tests/test_dicom_*.py). Differences from pydicom, each pinned:
+//! - compressed transfer syntaxes raise naming the UID (`test_compressed_syntax_raises_naming_the_uid`);
+//! - a bad index raises with the shared selector's message (`test_bad_selectors_raise`).
 
 use super::dicom::{Error, Header, Kind, is_dicom_file, pixel_bytes, read_header, series_headers};
 use super::dicom_pixels::{Sample, decode};

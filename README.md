@@ -17,8 +17,17 @@ phantom), `normalization_ops`, `writers_real` (checkpoint, `OutputWriter`, snaps
 starts only around the timed repetitions (`SPECTRAMR_SCALENE=1`), and `_scalene_top.py` drops the
 constant `threading.py` row (~75%, idle threads) before ranking.
 
-Layout: `crates/spectramr_native/` (PyO3 + rust-numpy, abi3-py312) · `profile/` (scenarios +
-`_harness.py`, results in gitignored `profile/results/`) · `tests/` · `Makefile`.
+Layout: `crates/spectramr_native/` (abi3-py312) · `profile/` (scenarios + `_harness.py`, results in
+gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two layers:
+
+- `src/core/`: pure Rust, no PyO3 or numpy types (`cargo test --no-default-features` builds and
+  tests it alone). Every reader (NIfTI, DICOM, HDF5, npy/npz, PNG) implements `reader::Reader`
+  (`open(path, &Selector)`, `layout`, `attrs`, `read_into(&mut [u8])`) over the one
+  `select::Selector` (a NumPy basic index plus a member key); byte swap and scaling live in
+  `convert.rs`, the strided copy of a selection in `select.rs`.
+- `src/py/` (cargo feature `python`, on by default): the PyO3 layer. `read.rs` converts the
+  selector, releases the GIL, maps `core::error::Error` to the Python exception and turns `Attrs`
+  into a dict for every reader; each `read_*` function is a shim over it.
 
 ## Rules the code follows
 

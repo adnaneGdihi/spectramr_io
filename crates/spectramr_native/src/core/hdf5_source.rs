@@ -1,5 +1,17 @@
 //! HDF5 as a `Reader`: a unit-step box of one dataset, and the record of `readers/hdf5.py`
-//! with attributes as h5py hands them back. h5py stays the oracle (native/tests/test_hdf5.py).
+//! with attributes as h5py hands them back.
+//!
+//! Peak memory: output + one compressed and one decoded chunk buffer, reused across the chunks
+//! the box touches (a chunk the box covers whole decodes straight into the output); contiguous
+//! data is pread straight into the output. No threads.
+//!
+//! Equivalence: bitwise against h5py, data and record (native/tests/test_hdf5.py). Differences
+//! from h5py, each pinned:
+//! - a stepped slice raises instead of reading (`test_planted_selection_violations_raise`);
+//! - types and filters without an exact native read raise `NotImplementedError`
+//!   (`test_planted_unsupported_types_and_filters_raise`, `test_hdf5_virtual_dataset_raises`);
+//! - numpy integer scalars index like ints (h5py too; the old binding refused them)
+//!   (native/tests/test_selector.py).
 
 use super::hdf5::{self, Error, Open, Plan, Result};
 use super::hdf5_data::{self, Dim};
