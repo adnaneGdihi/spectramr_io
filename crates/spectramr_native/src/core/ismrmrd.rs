@@ -16,13 +16,22 @@
 //! `Unsupported("ragged ismrmrd acquisitions ...")`; nothing is padded or dropped.
 //! ACQ_COMPRESSION1-4 (53-56) on a kept line raise `Unsupported`. Waveforms are not read.
 //!
-//! Peak memory: `out + N_rows × record + traj_out + 2 × largest heap collection touched`, where
-//! `record` is the table row (~340 B), `out = 8 × acq × channel × sample` of the selection and
-//! `traj_out = 4 × acq × sample × td`. Out and the table are bounded by the file length before
-//! allocation. Cost: the whole head table is parsed on every call, even for one acquisition.
+//! Peak memory: `out + N_rows × record + 3 × traj_out + 2 × largest heap collection touched`,
+//! where `record` is the table row (372 B from ismrmrd-python), `out = 8 × acq × channel ×
+//! sample` of the selection and `traj_out = 4 × acq × sample × td` (held as a Vec, its attr bytes
+//! and the numpy copy). Out and the table are bounded by the file length before allocation.
+//! Measured: out + ~2 MiB for a 31 and a 77.5 MiB read (native/profile/ismrmrd_read.py, td = 0;
+//! the trajectory term is unmeasured). Payload collections are dropped with the call; the xml is
+//! read through hdf5-reader, whose per-handle heap cache keeps its collection. Cost: the whole
+//! head table is parsed on every call, even for one acquisition.
 //! No threads: the result cannot depend on a thread count, and a forked worker is safe.
 //!
-//! Equivalence: bitwise against ismrmrd-python on the same acquisitions (native/tests/test_ismrmrd.py).
+//! Equivalence: bitwise against ismrmrd-python on the same acquisitions and against a numpy flag
+//! filter (native/tests/test_ismrmrd.py). Differences from ismrmrd-python, each pinned there:
+//! - a channel mask whose popcount differs from active_channels raises, including the all-zero
+//!   mask `Acquisition.from_array` leaves when `setChannelActive` is never called
+//!   (`test_zero_mask_from_ismrmrd_python_raises`);
+//! - acquisitions are filtered and cropped; ismrmrd-python hands back every row uncropped.
 
 use super::dtype::DType;
 use super::error::{Error, Result};

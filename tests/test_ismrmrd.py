@@ -9,6 +9,7 @@ must raise and stay under 400 MiB peak RSS.
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -211,10 +212,10 @@ def test_read_into_writes_the_caller_buffer(mixed):
     path, acq = mixed
     _, k, _ = expected(*acq)
     out = np.full(k.shape, np.nan, np.complex64)
-    native.read_ismrmrd_into(str(path), out)
+    native.read_ismrmrd_into(str(path), None, out)
     assert same_bits(out, k)
     with pytest.raises(ValueError, match="shape"):
-        native.read_ismrmrd_into(str(path), np.zeros((1, 3, 20), np.complex64))
+        native.read_ismrmrd_into(str(path), "dataset", np.zeros((1, 3, 20), np.complex64))
 
 
 def test_unknown_include_raises(mixed):
@@ -278,6 +279,23 @@ def test_matches_ismrmrd_python_written_and_read(tmp_path):
     assert same_bits(out, np.stack(want))
 
 
+def test_zero_mask_from_ismrmrd_python_raises(tmp_path):
+    """`Acquisition.from_array` leaves channel_mask zero; ismrmrd-python reads such a file, the
+    native reader refuses it (popcount 0 != active_channels). Pinned difference."""
+    ismrmrd = pytest.importorskip("ismrmrd")
+    _, data, _ = acquisitions(rows=[((), 0, 0)])
+    path = tmp_path / "z.h5"
+    ds = ismrmrd.Dataset(str(path), "dataset", create_if_needed=True)
+    ds.write_xml_header(XML)
+    ds.append_acquisition(ismrmrd.Acquisition.from_array(data[0]))
+    ds.close()
+    ds = ismrmrd.Dataset(str(path), "dataset", create_if_needed=False)
+    assert same_bits(ds.read_acquisition(0).data, data[0])
+    ds.close()
+    with pytest.raises(ValueError, match="sets 0 channels"):
+        native.read_ismrmrd(str(path))
+
+
 def test_shepp_logan_generator_matches_ismrmrd_python(tmp_path):
     tool = shutil.which("ismrmrd_generate_cartesian_shepp_logan")
     if tool is None:
@@ -320,10 +338,10 @@ def _raises_small(path, exc, match=""):
     assert int(hwm) < RSS_LIMIT_KIB, f"peak RSS {int(hwm) // 1024} MiB: {out}"
 
 
-def _patched(tmp_path, name, **fields):
+def _patched(tmp_path, name, ns=NS, **fields):
     """A one-acquisition contiguous file whose row 0 head fields (and data vlen count) are
     overwritten in place on disk, after h5py wrote a valid file."""
-    acq = acquisitions(rows=[((), 0, 0)], td=0)
+    acq = acquisitions(rows=[((), 0, 0)], ns=ns, td=0)
     path = write(tmp_path / f"{name}.h5", *acq)
     with h5py.File(path, "r") as f:
         ds = f["dataset/data"]
@@ -375,6 +393,24 @@ def test_zero_active_channels_raises(tmp_path):
 
 def test_vlen_count_disagreeing_with_the_header_raises(tmp_path):
     _raises_small(_patched(tmp_path, "cnt", data_count=7), "ValueError", "differ")
+
+
+def test_heap_object_shorter_than_its_reference_raises(tmp_path):
+    # Header and count agree on 48 samples and fit the file, but the stored object holds 24.
+    path = _patched(tmp_path, "short", number_of_samples=48, data_count=2 * 48 * NC)
+    _raises_small(path, "OSError", "holds")
+
+
+def test_heap_collection_beyond_the_file_raises(tmp_path):
+    # 512 samples x 3 channels (12 KiB) sit in their own collection, apart from the xml's.
+    path = _patched(tmp_path, "gcol", ns=512)
+    raw = bytearray(path.read_bytes())
+    at = [m.start() for m in re.finditer(b"GCOL", raw)]
+    big = [a for a in at if int.from_bytes(raw[a + 8 : a + 16], "little") > 8 * 1024]
+    assert len(big) == 1, at
+    raw[big[0] + 8 : big[0] + 16] = (1 << 40).to_bytes(8, "little")
+    path.write_bytes(bytes(raw))
+    _raises_small(path, "OSError", "declares")
 
 
 def test_missing_xml_raises(tmp_path):

@@ -37,14 +37,15 @@ fn read_ismrmrd<'py>(
     record(py, src)
 }
 
-/// [`read_ismrmrd`] decoded into `out` (C-contiguous complex64 of the selection's shape).
+/// [`read_ismrmrd`] decoded into `out` (C-contiguous complex64 of the selection's shape); the
+/// group comes before `out`, as the key does in `read_hdf5_into`.
 #[pyfunction]
-#[pyo3(signature = (path, out, group=None, selector=None, include=None))]
+#[pyo3(signature = (path, group, out, selector=None, include=None))]
 fn read_ismrmrd_into<'py>(
     py: Python<'py>,
     path: PathBuf,
-    out: &Bound<'py, PyAny>,
     group: Option<&str>,
+    out: &Bound<'py, PyAny>,
     selector: Option<&Bound<'py, PyAny>>,
     include: Option<Vec<String>>,
 ) -> PyResult<Bound<'py, PyDict>> {
