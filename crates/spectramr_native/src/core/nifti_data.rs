@@ -10,6 +10,7 @@ use super::convert::{scale_into, swap_in_place};
 use super::nifti::{DType, Error, Header, Result, fmt_err, header_len, parse_header};
 use super::nifti_gzip::inflate;
 pub use super::nifti_gzip::{inflate_into, isize_hint};
+use super::read_cache::{self, Block, BlockKey, FileId};
 use super::reader::cast_mut;
 use std::fs::File;
 use std::io::Read;
@@ -27,6 +28,8 @@ enum Source {
     File(File),
     /// The inflated stream from byte 0 (header included), at least up to the selection's end.
     Memory(Vec<u8>),
+    /// The whole inflated stream, shared with the reader cache.
+    Shared(Block),
 }
 
 pub struct Opened {
@@ -108,20 +111,33 @@ fn plan(header: Header, sel: Select, source: Source) -> Result<Opened> {
 }
 
 /// A file as read from disk: the whole compressed stream for gzip (by magic), else the handle.
+/// With the reader cache on, gzip is the whole inflated stream, cached under the file's identity,
+/// so a hit reads no compressed byte.
 pub enum Input {
     Gz(Vec<u8>),
     File(File),
+    Inflated(Block),
 }
 
 pub fn read_input(path: &Path) -> Result<Input> {
     let mut file = File::open(path)?;
     let mut head = [0u8; 2];
-    if file.read_at(&mut head, 0)? == 2 && head == [0x1f, 0x8b] {
-        let mut gz = Vec::new();
-        file.read_to_end(&mut gz)?;
-        return Ok(Input::Gz(gz));
+    if file.read_at(&mut head, 0)? != 2 || head != [0x1f, 0x8b] {
+        return Ok(Input::File(file));
     }
-    Ok(Input::File(file))
+    if read_cache::enabled() {
+        let id = FileId::of(&file)?;
+        read_cache::note_path(path, id);
+        let block = read_cache::decoded(BlockKey::Inflated(id), || {
+            let mut gz = Vec::new();
+            file.read_to_end(&mut gz)?;
+            inflate(&gz, |_| Ok(None))
+        })?;
+        return Ok(Input::Inflated(block));
+    }
+    let mut gz = Vec::new();
+    file.read_to_end(&mut gz)?;
+    Ok(Input::Gz(gz))
 }
 
 /// Raise unless the selection lies inside the `have` bytes of the file or inflated stream.
@@ -158,6 +174,11 @@ pub fn plan_stream(stream: &[u8], sel: Select) -> Result<Opened> {
 pub fn open(input: Input, sel: Select) -> Result<Opened> {
     let file = match input {
         Input::File(f) => f,
+        Input::Inflated(block) => {
+            let mut p = plan_stream(&block, sel)?;
+            p.source = Source::Shared(block);
+            return Ok(p);
+        }
         Input::Gz(gz) => {
             let mut end = None;
             let buf = inflate(&gz, |b| {
@@ -211,6 +232,7 @@ impl Opened {
         let range = self.byte_range();
         match &self.source {
             Source::Memory(m) => self.fill_from(m, out),
+            Source::Shared(m) => self.fill_from(m, out),
             Source::File(f) if self.scaling.is_none() => {
                 f.read_exact_at(&mut out[..range.len()], range.start as u64)?;
                 if self.swap_needed() {

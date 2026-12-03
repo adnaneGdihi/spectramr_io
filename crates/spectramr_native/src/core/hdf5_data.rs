@@ -1,11 +1,16 @@
 //! The raw-data half of the HDF5 reader: a box selection read straight into the caller's bytes.
 //! Contiguous data is one pread per contiguous run; a chunk is pread, inflated by libdeflate,
 //! unshuffled, and decoded directly into the output when the selection covers it whole.
+//! With the reader cache on, a filtered chunk the selection uses partly is decoded once into
+//! `read_cache` and copied from there on later reads. A chunk used whole never touches the cache:
+//! a lookup gained under 2x on a full read (native/profile/read_cache.py), so it was dropped.
 
 use super::hdf5::{Error, Layout, Plan, Result};
 use super::hdf5_filters::decode_chunk;
+use super::read_cache::{self, BlockKey, FileId};
 use std::fs::File;
 use std::os::unix::fs::FileExt;
+use std::sync::Arc;
 
 /// One axis of a selection: `count` elements from `start`, unit stride.
 #[derive(Clone, Copy, Debug)]
@@ -80,7 +85,8 @@ fn fill(out: &mut [u8], pattern: &[u8]) {
 }
 
 /// Reads the box `sel` of `plan`'s dataset into `out`, which holds exactly that box, C-ordered.
-pub fn read(file: &File, plan: &Plan, sel: &[Dim], out: &mut [u8]) -> Result<()> {
+/// `id` is `file`'s identity, the key its decoded chunks are cached under.
+pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -> Result<()> {
     let shape = &plan.shape;
     let es = plan.elem.size() as u64;
     if sel.len() != shape.len() {
@@ -159,6 +165,23 @@ pub fn read(file: &File, plan: &Plan, sel: &[Dim], out: &mut [u8]) -> Result<()>
                 .collect();
             let mut c = first.clone();
             let mut buf = Vec::new();
+            // Unfiltered chunks are plain file bytes: the page cache holds them already.
+            let name: Option<Arc<str>> = (!plan.filters.is_empty() && read_cache::enabled())
+                .then(|| plan.name.as_str().into());
+            let key = |addr: u64| {
+                name.as_ref()
+                    .map(|n| BlockKey::H5Chunk(id, n.clone(), addr))
+            };
+            let sized = |b: read_cache::Block| {
+                if b.len() == chunk_bytes {
+                    Ok(b)
+                } else {
+                    Err(Error::Io(format!(
+                        "cached chunk holds {} bytes, expected {chunk_bytes}",
+                        b.len()
+                    )))
+                }
+            };
             loop {
                 let origin: Vec<u64> = c.iter().zip(dims).map(|(i, d)| i * d).collect();
                 let lo: Vec<u64> = (0..dims.len()).map(|k| start[k].max(origin[k])).collect();
@@ -179,10 +202,28 @@ pub fn read(file: &File, plan: &Plan, sel: &[Dim], out: &mut [u8]) -> Result<()>
                         decode_chunk(file, file_len, plan, e, &mut out[t0..t0 + chunk_bytes])?
                     }
                     Some(e) => {
-                        buf.resize(chunk_bytes, 0);
-                        decode_chunk(file, file_len, plan, e, &mut buf)?;
+                        // Only a chunk the selection uses partly goes through the cache: a later
+                        // selection reuses the rest of it. One used whole decodes as uncached.
+                        let blk = match key(e.address) {
+                            Some(k) if ext != *dims => {
+                                Some(sized(read_cache::decoded(k, || {
+                                    let mut v = vec![0u8; chunk_bytes];
+                                    decode_chunk(file, file_len, plan, e, &mut v)?;
+                                    Ok(v)
+                                })?)?)
+                            }
+                            _ => None,
+                        };
+                        let src: &[u8] = match &blk {
+                            Some(b) => b.as_slice(),
+                            None => {
+                                buf.resize(chunk_bytes, 0);
+                                decode_chunk(file, file_len, plan, e, &mut buf)?;
+                                &buf
+                            }
+                        };
                         runs(dims, &src_o, &count, &dst_o, &ext, |s, t, n| {
-                            out[b(t)..b(t + n)].copy_from_slice(&buf[b(s)..b(s + n)]);
+                            out[b(t)..b(t + n)].copy_from_slice(&src[b(s)..b(s + n)]);
                             Ok(())
                         })?
                     }

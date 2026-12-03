@@ -1,0 +1,166 @@
+//! The reader cache's store: file identity, block keys, and the byte-budgeted LRU of decoded
+//! blocks next to the open-handle map. No locking here; `read_cache` owns the one lock and fork.
+
+use super::error::Result;
+use std::any::Any;
+use std::collections::{BTreeMap, HashMap};
+use std::fs::{File, Metadata};
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// What a file is, from one `stat`: a rewrite in place changes `ctime` even when the writer puts
+/// size and `mtime` back, and a rename over the path changes `ino`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct FileId {
+    pub dev: u64,
+    pub ino: u64,
+    pub size: u64,
+    pub mtime_ns: i128,
+    pub ctime_ns: i128,
+}
+
+impl FileId {
+    pub fn of_meta(m: &Metadata) -> Self {
+        let ns = |s: i64, n: i64| i128::from(s) * 1_000_000_000 + i128::from(n);
+        FileId {
+            dev: m.dev(),
+            ino: m.ino(),
+            size: m.size(),
+            mtime_ns: ns(m.mtime(), m.mtime_nsec()),
+            ctime_ns: ns(m.ctime(), m.ctime_nsec()),
+        }
+    }
+
+    /// The identity of the open descriptor (`fstat`), so it describes the bytes that are read.
+    pub fn of(file: &File) -> Result<Self> {
+        Ok(Self::of_meta(&file.metadata()?))
+    }
+
+    pub fn stat(path: &Path) -> Result<Self> {
+        Ok(Self::of_meta(&std::fs::metadata(path)?))
+    }
+}
+
+/// A decoded block: keyed by the resolved storage address, never by the caller's selector.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum BlockKey {
+    /// A filtered chunk of dataset `name` at file address `addr`, decoded.
+    H5Chunk(FileId, Arc<str>, u64),
+    /// A whole `.nii.gz` stream, inflated.
+    Inflated(FileId),
+}
+
+impl BlockKey {
+    fn file(&self) -> FileId {
+        match self {
+            BlockKey::H5Chunk(id, ..) | BlockKey::Inflated(id) => *id,
+        }
+    }
+}
+
+pub type Block = Arc<Vec<u8>>;
+pub type Handle = Arc<dyn Any + Send + Sync>;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stats {
+    pub hits: u64,
+    pub misses: u64,
+    pub inserts: u64,
+    pub evictions: u64,
+    pub oversize: u64,
+    pub bytes_resident: u64,
+    pub budget_bytes: u64,
+}
+
+pub struct Inner {
+    pub pid: u32,
+    tick: u64,
+    blocks: HashMap<BlockKey, (Block, u64)>,
+    /// LRU order: tick of last use -> block.
+    pub order: BTreeMap<u64, BlockKey>,
+    pub bytes: u64,
+    pub handles: HashMap<FileId, (Handle, u64)>,
+    pub by_path: HashMap<PathBuf, FileId>,
+    pub stats: Stats,
+}
+
+impl Inner {
+    pub fn new() -> Self {
+        Inner {
+            pid: std::process::id(),
+            tick: 0,
+            blocks: HashMap::new(),
+            order: BTreeMap::new(),
+            bytes: 0,
+            handles: HashMap::new(),
+            by_path: HashMap::new(),
+            stats: Stats::default(),
+        }
+    }
+
+    pub fn next(&mut self) -> u64 {
+        self.tick += 1;
+        self.tick
+    }
+
+    pub fn touch(&mut self, key: &BlockKey) -> Option<Block> {
+        let t = self.next();
+        let (b, at) = self.blocks.get_mut(key)?;
+        let (b, old) = (b.clone(), std::mem::replace(at, t));
+        self.order.remove(&old);
+        self.order.insert(t, key.clone());
+        Some(b)
+    }
+
+    pub fn insert(&mut self, key: BlockKey, b: Block, budget: u64) {
+        let n = b.len() as u64;
+        if self.blocks.contains_key(&key) {
+            return;
+        }
+        if n > budget {
+            self.stats.oversize += 1;
+            return;
+        }
+        let t = self.next();
+        self.order.insert(t, key.clone());
+        self.blocks.insert(key, (b, t));
+        self.bytes += n;
+        self.stats.inserts += 1;
+        while self.bytes > budget {
+            let Some((_, k)) = self.order.pop_first() else {
+                break;
+            };
+            if let Some((b, _)) = self.blocks.remove(&k) {
+                self.bytes -= b.len() as u64;
+                self.stats.evictions += 1;
+            }
+        }
+    }
+
+    /// Forget every block and the handle of `id`.
+    pub fn drop_file(&mut self, id: FileId) {
+        self.handles.remove(&id);
+        let gone: Vec<(BlockKey, u64)> = self
+            .blocks
+            .iter()
+            .filter(|(k, _)| k.file() == id)
+            .map(|(k, (_, t))| (k.clone(), *t))
+            .collect();
+        for (k, t) in gone {
+            self.order.remove(&t);
+            if let Some((b, _)) = self.blocks.remove(&k) {
+                self.bytes -= b.len() as u64;
+            }
+        }
+    }
+
+    /// `path` now names `id`; what an earlier version of the file left behind is dropped.
+    pub fn note_path(&mut self, path: &Path, id: FileId) {
+        if let Some(old) = self.by_path.insert(path.to_path_buf(), id)
+            && old != id
+        {
+            self.drop_file(old);
+        }
+    }
+}

@@ -6,6 +6,7 @@
 use super::hdf5_index;
 pub use super::hdf5_open::{close_all, max_open, open, open_count};
 pub use super::hdf5_types::{DType, elem_of};
+use super::read_cache::FileId;
 use hdf5_reader::chunk_index::ChunkEntry;
 use hdf5_reader::error::Error as H5Error;
 use hdf5_reader::messages::HdfMessage;
@@ -45,15 +46,18 @@ pub struct Plan {
 
 pub struct Open {
     pub file: Arc<File>,
+    /// The identity of `file` when it was opened; decoded chunks are cached under it.
+    pub id: FileId,
     h5: Hdf5File,
     plans: Mutex<HashMap<String, Arc<Plan>>>,
     root_attrs: OnceLock<Vec<Attribute>>,
 }
 
 impl Open {
-    pub fn new(file: Arc<File>, h5: Hdf5File) -> Self {
+    pub fn new(file: Arc<File>, h5: Hdf5File, id: FileId) -> Self {
         Open {
             file,
+            id,
             h5,
             plans: Mutex::new(HashMap::new()),
             root_attrs: OnceLock::new(),
