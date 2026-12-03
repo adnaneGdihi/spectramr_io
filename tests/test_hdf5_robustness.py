@@ -1,8 +1,8 @@
 """Native HDF5 reader on damaged and changing files: no abort, no misread, no stale handle.
 
-A corrupt file must surface as a Python exception (the release profile is panic=abort, so a Rust
-panic would kill the interpreter or the DataLoader worker), and whenever the native reader does
-return data it must be h5py's answer or the uncorrupted original. Shared helpers come from
+A corrupt file must surface as a Python exception: a Rust panic becomes pyo3's PanicException, a
+BaseException the fuzz does not catch, and a failed allocation aborts. Whenever the native reader
+does return data it must be h5py's answer or the uncorrupted original. Shared helpers come from
 test_hdf5.py.
 """
 
@@ -20,7 +20,7 @@ from test_hdf5 import LAYOUTS, LIBVERS, _data, _oracle, _same, _write  # noqa: E
 
 # Overwrites random metadata bytes and classifies each read. Native may raise, or return exactly
 # what h5py returns, or exactly the uncorrupted data (h5py then raised or itself misread); any
-# other array is a misread. The run is a subprocess so an abort (panic=abort) fails the test.
+# other array is a misread. The run is a subprocess so an abort or an uncaught panic fails the test.
 _FUZZ = textwrap.dedent(
     """
     import sys, h5py, numpy as np, spectramr_native as n

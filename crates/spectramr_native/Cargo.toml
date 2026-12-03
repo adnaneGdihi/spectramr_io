@@ -2,6 +2,8 @@
 name = "spectramr_native"
 version = "0.0.1"
 edition = "2024"
+# let-chains and `<[T]>::as_chunks` are stable from 1.88.
+rust-version = "1.88"
 description = "Rust data-plane kernels for spectramr"
 
 [lib]

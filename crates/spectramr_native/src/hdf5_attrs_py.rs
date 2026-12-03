@@ -1,9 +1,10 @@
-//! Python values for the HDF5 reader: the element-type dispatch, a fallible array allocation,
-//! attributes as h5py hands them back, and the record dict of `readers/hdf5.py`.
+//! Python values for the HDF5 reader: the element-type dispatch, attributes as h5py hands them
+//! back, and the record dict of `readers/hdf5.py`.
 
 use super::hdf5::{self, Elem, Plan};
+use super::py_alloc::{as_bytes, zeros};
 use hdf5_reader::{Attribute, Datatype, StringSize, VarLenKind};
-use numpy::{Complex32, Complex64, PyArrayDyn, PyArrayMethods};
+use numpy::{Complex32, Complex64, PyArrayMethods};
 use pyo3::exceptions::{PyNotImplementedError, PyOSError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyTuple};
@@ -69,25 +70,6 @@ macro_rules! with_elem {
 }
 pub(super) use with_elem;
 
-/// `numpy.zeros`, which raises (ValueError, MemoryError) where `PyArray::new` would abort. Its
-/// calloc'd pages fault in under pread at half the cost of `numpy.empty`'s reused heap pages
-/// (whole 36 MiB volume: 24 against 43 ms, measured 2026-12-02), matching h5py.
-pub(super) fn empty<'py, T: numpy::Element>(
-    py: Python<'py>,
-    shape: &[usize],
-) -> PyResult<Bound<'py, PyArrayDyn<T>>> {
-    let arr = py
-        .import("numpy")?
-        .getattr("zeros")?
-        .call1((PyTuple::new(py, shape)?, numpy::dtype::<T>(py)))?;
-    Ok(arr.cast_into::<PyArrayDyn<T>>()?)
-}
-
-pub(super) fn as_bytes<T>(s: &mut [T]) -> &mut [u8] {
-    // SAFETY: every element type above is plain old data; the byte view covers the same memory.
-    unsafe { std::slice::from_raw_parts_mut(s.as_mut_ptr().cast(), std::mem::size_of_val(s)) }
-}
-
 fn string_value<'py>(py: Python<'py>, a: &Attribute) -> PyResult<Bound<'py, PyAny>> {
     let fixed = matches!(
         a.datatype,
@@ -142,7 +124,7 @@ fn attr_value<'py>(py: Python<'py>, a: &Attribute) -> PyResult<Bound<'py, PyAny>
         )));
     }
     let arr = with_elem!(elem, T => {
-        let arr = empty::<T>(py, &shape)?;
+        let arr = zeros::<T>(py, &shape, false)?;
         as_bytes(unsafe { arr.as_slice_mut() }?).copy_from_slice(&a.raw_data[..want]);
         arr.into_any()
     });

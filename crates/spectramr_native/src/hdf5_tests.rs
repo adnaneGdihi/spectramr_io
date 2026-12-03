@@ -1,8 +1,11 @@
 //! Pure-Rust checks of the HDF5 data path; the h5py oracle tests are native/tests/test_hdf5.py.
 
-use super::hdf5::{Elem, Error, Layout, Plan, elem_of};
+use super::hdf5::{Elem, Error, Layout, Plan, elem_of, storage};
 use super::hdf5_data::{Dim, read};
 use super::hdf5_filters::unshuffle;
+use hdf5_reader::messages::HdfMessage;
+use hdf5_reader::messages::external_files::ExternalFilesMessage;
+use hdf5_reader::messages::shared::SharedMessage;
 use hdf5_reader::{ByteOrder, CompoundField, Datatype};
 use std::collections::HashMap;
 
@@ -161,4 +164,38 @@ fn unallocated_chunks_read_as_the_fill_value() {
     let sel = [Dim { start: 1, count: 3 }, Dim { start: 0, count: 3 }];
     read(&file, &plan, &sel, &mut out).unwrap();
     assert_eq!(values(&out), vec![7u16; 9]);
+}
+
+#[test]
+fn storage_messages_the_reader_cannot_honour_raise() {
+    let external = HdfMessage::ExternalFiles(ExternalFilesMessage {
+        heap_address: 0,
+        slots: Vec::new(),
+    });
+    let shared_filters = HdfMessage::Shared(SharedMessage::SharedInOhdr {
+        message_type: 0x0B,
+        address: 64,
+    });
+    let unknown = HdfMessage::Unknown {
+        type_id: 0x30,
+        data: Vec::new(),
+    };
+    for m in [external, shared_filters, unknown] {
+        let what = format!("{m:?}");
+        assert!(
+            matches!(storage("d", &[m], 4), Err(Error::Unsupported(_))),
+            "{what} must raise"
+        );
+    }
+    let inert = [
+        HdfMessage::Nil,
+        HdfMessage::Comment("c".into()),
+        HdfMessage::ReferenceCount(1),
+        HdfMessage::Unknown {
+            type_id: 0x14,
+            data: Vec::new(),
+        },
+    ];
+    let (layout, filters, fill) = storage("d", &inert, 4).unwrap();
+    assert!(layout.is_none() && filters.is_empty() && fill == [0; 4]);
 }

@@ -1,13 +1,18 @@
 //! Thread pool and CPU-feature introspection, so profiles can stamp what actually ran and the
 //! rayon pool can be sized to share cores with torch/MKL instead of oversubscribing them.
 
-use pyo3::exceptions::PyRuntimeError;
+use super::scoped_par::env_threads;
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 
-/// Size the global rayon pool. Only the first call can succeed; a second raises instead of
-/// silently keeping the old size.
+/// Size the global rayon pool; 0 lets rayon choose (`RAYON_NUM_THREADS`, else all cores), as
+/// rayon documents. Only the first call can succeed; a second raises instead of silently keeping
+/// the old size, and so does a `RAYON_NUM_THREADS` rayon would ignore.
 #[pyfunction]
 fn set_num_threads(n: usize) -> PyResult<()> {
+    if n == 0 {
+        env_threads().map_err(|e| PyValueError::new_err(e.0))?;
+    }
     rayon::ThreadPoolBuilder::new()
         .num_threads(n)
         .build_global()

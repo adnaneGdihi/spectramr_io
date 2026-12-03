@@ -4,7 +4,8 @@
 use super::dicom::{Ax, Error, Kind};
 use super::dicom_pixels::Sample;
 use super::dicom_plan::{OutKind, Plan, fill, plan};
-use numpy::{Element, PyArrayDyn, PyArrayMethods, PyReadwriteArrayDyn, PyUntypedArrayMethods};
+use super::py_alloc::zeros;
+use numpy::{Element, PyArrayMethods, PyReadwriteArrayDyn, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyIndexError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyEllipsis, PySlice, PyTuple};
@@ -87,8 +88,7 @@ fn attrs<'py>(py: Python<'py>, p: &Plan) -> PyResult<Bound<'py, PyDict>> {
 }
 
 fn new_filled<'py, T: Sample + Element>(py: Python<'py>, p: &Plan) -> PyResult<Bound<'py, PyAny>> {
-    // SAFETY: `fill` writes every element before the array is returned; on error it is dropped.
-    let arr = unsafe { PyArrayDyn::<T>::new(py, p.out_shape.as_slice(), false) };
+    let arr = zeros::<T>(py, &p.out_shape, false)?;
     {
         let mut w = arr.readwrite();
         let dst = w

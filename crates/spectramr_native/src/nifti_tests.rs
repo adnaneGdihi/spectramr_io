@@ -264,3 +264,45 @@ fn inflate_into_fills_a_caller_buffer_or_declines() {
     assert_eq!(inflate_into(&two, &mut big).unwrap(), Some(8000));
     assert_eq!(big, [a, b].concat());
 }
+
+#[test]
+fn vox_offset_beyond_the_data_raises_instead_of_wrapping() {
+    let dir = std::env::temp_dir().join(format!("nifti_rs_off_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = vec![7u8; 60 * 2];
+    let mut gz = Compressor::new(CompressionLvl::new(1).unwrap());
+    // f32::MAX saturates to u64::MAX; 1e6 is finite but past the end of the file.
+    for off in [f32::MAX, 1.8446744e19, 1.0e6, 472.0] {
+        let h = header1(&[3, 4, 5], 512, false, |h, be| set_f32(h, 108, off, be));
+        let file = [h, data.clone()].concat();
+        let raw = dir.join("o.nii");
+        std::fs::write(&raw, &file).unwrap();
+        let mut z = vec![0u8; gz.gzip_compress_bound(file.len())];
+        let n = gz.gzip_compress(&file, &mut z).unwrap();
+        let zp = dir.join("o.nii.gz");
+        std::fs::write(&zp, &z[..n]).unwrap();
+        for p in [&raw, &zp] {
+            for sel in [Select::All, Select::Last(4)] {
+                let err = open_path(p, sel).err().expect("must raise");
+                assert!(
+                    matches!(err, NiftiError::Format(ref m) if m.contains("vox_offset")),
+                    "{off} {p:?} {sel:?}: {err}"
+                );
+            }
+        }
+        let plan = super::super::nifti_data::plan_stream(&file, Select::All);
+        assert!(plan.is_err(), "{off}: plan_stream must raise");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn inflate_bounds_a_header_driven_target() {
+    let mut gz = Compressor::new(CompressionLvl::new(1).unwrap());
+    let src = vec![3u8; 5000];
+    let mut z = vec![0u8; gz.gzip_compress_bound(src.len())];
+    let n = gz.gzip_compress(&src, &mut z).unwrap();
+    // A target no stream can reach inflates what there is instead of reserving it.
+    let got = inflate(&z[..n], |_| Ok(Some(usize::MAX))).unwrap();
+    assert_eq!(got, src);
+}

@@ -40,8 +40,10 @@ def test_duplicate_instance_number_and_empty_folder_raise(tmp_path):
                 reader(path)
 
 
-def test_compressed_syntax_raises_naming_the_uid(tmp_path):
-    f = write(tmp_path / "j.dcm", np.zeros((8, 8), np.uint8), ts=JPEGBaseline8Bit)
+# 256 x 256 declares more pixel bytes than the compressed file holds, as a real JPEG does.
+@pytest.mark.parametrize("shape", [(8, 8), (256, 256)])
+def test_compressed_syntax_raises_naming_the_uid(tmp_path, shape):
+    f = write(tmp_path / "j.dcm", np.zeros(shape, np.uint8), ts=JPEGBaseline8Bit)
     with pytest.raises(ValueError, match=rf"{JPEGBaseline8Bit}.*compressed"):
         native_read(f)
 

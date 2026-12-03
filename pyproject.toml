@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "spectramr-native"
 version = "0.0.1"
-description = "Rust data-plane kernels for spectramr (loader manipulations, async writers)"
+description = "Rust data-plane kernels for spectramr (NIfTI, DICOM and HDF5 readers, loader manipulations, synchronous gzip and PNG writers)"
 requires-python = ">=3.12"
 dependencies = ["numpy>=1.26"]
 

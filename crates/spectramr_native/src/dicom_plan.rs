@@ -61,7 +61,10 @@ fn slice_indices(
     let mut i = lo;
     while (step > 0 && i < hi) || (step < 0 && i > hi) {
         out.push(i as usize);
-        i += step;
+        let Some(next) = i.checked_add(step) else {
+            break;
+        };
+        i = next;
     }
     Ok(out)
 }
@@ -83,7 +86,6 @@ pub fn resolve(index: &[Ax], shape: &[usize]) -> Res<Vec<Dim>> {
     }
     let mut dims = Vec::with_capacity(shape.len());
     for ax in index {
-        let len = shape[dims.len()];
         match *ax {
             Ax::Ellipsis => {
                 let at = dims.len();
@@ -94,6 +96,7 @@ pub fn resolve(index: &[Ax], shape: &[usize]) -> Res<Vec<Dim>> {
                 );
             }
             Ax::Int(i) => {
+                let len = shape[dims.len()];
                 let j = if i < 0 { i + len as isize } else { i };
                 if j < 0 || j >= len as isize {
                     return Err(Error::Index(format!(
@@ -107,7 +110,7 @@ pub fn resolve(index: &[Ax], shape: &[usize]) -> Res<Vec<Dim>> {
                 });
             }
             Ax::Slice(a, b, c) => dims.push(Dim {
-                idx: slice_indices(len, a, b, c)?,
+                idx: slice_indices(shape[dims.len()], a, b, c)?,
                 keep: true,
             }),
         }

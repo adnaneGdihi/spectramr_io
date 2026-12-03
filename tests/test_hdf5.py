@@ -5,7 +5,7 @@ latest, which switch the chunk index from a v1 B-tree to fixed/extensible arrays
 fastMRI-style contiguous, the released M4Raw column chunks (gzip 4), the rechunked one-chunk-per-
 slice tree (gzip 1 + shuffle), edge chunks and never-written chunks. Anything the native reader
 cannot read exactly must raise, never return approximate data, and a corrupt file must surface as
-a Python exception rather than abort the interpreter (the release profile is panic=abort).
+a Python exception rather than abort the interpreter.
 """
 
 import numpy as np

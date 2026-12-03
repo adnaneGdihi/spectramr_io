@@ -28,6 +28,7 @@ mod philox;
 mod png_writer;
 mod poisson;
 mod poisson_py;
+mod py_alloc;
 mod runtime;
 mod scoped_par;
 
@@ -50,7 +51,7 @@ fn magnitude<'py>(
     x: PyReadonlyArrayDyn<'py, Complex32>,
 ) -> PyResult<Bound<'py, PyArrayDyn<f32>>> {
     let src = contiguous(&x)?;
-    let out = PyArrayDyn::<f32>::zeros(py, x.shape(), false);
+    let out = py_alloc::zeros::<f32>(py, x.shape(), false)?;
     {
         let mut w = out.readwrite();
         let dst = w
