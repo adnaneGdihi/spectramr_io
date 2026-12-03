@@ -8,22 +8,38 @@
 //! its own slab, so the bytes do not depend on the thread count. The sample loop masks bits per
 //! element and has no SIMD variant.
 //!
+//! Cost: `plan` opens and parses every file of a series once, up to PixelData, whatever the
+//! selection. `fill` parses each picked file a second time to reach PixelData, because
+//! dicom-object 0.10 exposes no PixelData offset to seek to.
+//!
 //! Equivalence: the standard (PS3.3 C.7.6.2, C.7.6.3, C.7.6.16, C.11.1.1.2), checked per voxel
 //! against each source file's own IPP and pixels (native/tests/test_dicom_geometry.py,
 //! test_dicom_standard.py): pixels bitwise, affine to 1e-6 mm. Differences from the retiring
-//! pydicom reader (`readers/dicom.py`), each pinned by a test:
+//! pydicom reader (`readers/dicom.py`), each pinned by a test in those files or in
+//! test_dicom_errors.py / test_dicom_scaling.py:
 //! - slices are ordered by IPP along row x col, not by InstanceNumber; InstanceNumber is needed
-//!   only without positions (`test_order_differs_from_the_library_reader`);
+//!   only without positions, and a duplicate is then no error
+//!   (`test_order_differs_from_the_library_reader`,
+//!   `test_duplicate_instance_number_is_no_error_when_positions_order`);
 //! - the slice spacing is the mean IPP gap along the normal, required uniform, not the distance
 //!   between the first two files (`test_inconsistent_series_raise_naming_the_value`);
+//! - several volumes in one folder or one Enhanced file (multi-echo, multi-b DWI, fMRI: slices
+//!   sharing a position) raise; so does a folder of multi-frame files
+//!   (`coincident`, `test_a_folder_of_multiframe_files_raises`);
 //! - the affine describes the on-disk volume, not the first picked file
 //!   (`test_selection_does_not_move_the_affine`);
+//! - a legacy multi-frame file (no functional groups) has no per-frame position, so no affine
+//!   (`test_legacy_multiframe_has_no_per_frame_position`); PixelSpacing without position still
+//!   gives the in-plane spacing (`test_pixel_spacing_without_position_keeps_the_in_plane_spacing`);
 //! - Enhanced MR is rescaled and positioned from its functional groups, and its frames are
 //!   ordered along the normal (`test_enhanced_mr_per_frame_rescale`);
 //! - the output is float64 when any slice of the volume is rescaled, not only a picked one
-//!   (`test_dtype_follows_the_volume_not_the_selection`);
+//!   (`test_dtype_follows_the_volume_not_the_selection`); a lone RescaleSlope is not applied
+//!   and the attrs say so: `scl_slope` 1.0, `scaling_applied` False
+//!   (`test_slope_without_intercept_leaves_samples_raw`);
 //! - attrs add `frame: "LPS"`, `photometric` and the MR acquisition parameters
-//!   (`test_mr_acquisition_attrs`); HighBit, mosaic, palette and mixed series raise;
+//!   (`test_mr_acquisition_attrs`); an absent or wrong HighBit, mosaics, palette images and
+//!   mixed series raise;
 //! - compressed transfer syntaxes raise naming the UID (`test_compressed_syntax_raises_naming_the_uid`).
 
 use super::dicom::{Error, Header, Kind, Samples, pixel_samples, read_header, series_headers};

@@ -162,3 +162,88 @@ def test_enhanced_mr_nibabel_cross_check(tmp_path):
     flip[2, 2], flip[2, 3] = -1.0, len(vol) - 1
     assert np.abs(attrs["affine"] - w.affine @ flip).max() <= 1e-6
     np.testing.assert_array_equal(arr, vol[::-1])
+
+
+def test_samples_per_pixel_above_one_raises(tmp_path):
+    f = write(tmp_path / "a.dcm", np.zeros((4, 4), np.uint8), SamplesPerPixel=3)
+    with pytest.raises(ValueError, match="SamplesPerPixel 3"):
+        native_read(f)
+
+
+def test_bytes_do_not_depend_on_the_thread_count(tmp_path):
+    """The shared-samples multi-frame path and the per-file series path, at 1 and 4 threads."""
+    import hashlib
+    import os
+    import subprocess
+    import sys
+
+    paths = [
+        enhanced(tmp_path / "e.dcm", n=9, order=[4, 0, 8, 2, 6, 1, 7, 3, 5], shared_rescale=(2, 1)),
+        stack(tmp_path / "s", n=9, instances=[9, 1, 8, 2, 7, 3, 6, 4, 5]),
+    ]
+    code = (
+        "import hashlib, sys, spectramr_native as n\n"
+        "for p in sys.argv[1:]:\n"
+        "    a, m = n.read_dicom(p)\n"
+        "    print(hashlib.sha256(a.tobytes() + m['affine'].tobytes()).hexdigest())\n"
+    )
+    digests = {}
+    for threads in ("1", "4"):
+        env = {**os.environ, "RAYON_NUM_THREADS": threads}
+        out = subprocess.run(
+            [sys.executable, "-c", code, *map(str, paths)],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        digests[threads] = out.stdout.split()
+    assert digests["1"] == digests["4"] and len(digests["1"]) == 2
+    here = [native_read(p) for p in paths]
+    assert digests["1"] == [
+        hashlib.sha256(a.tobytes() + m["affine"].tobytes()).hexdigest() for a, m in here
+    ]
+
+
+def test_legacy_multiframe_has_no_per_frame_position(tmp_path):
+    """Top-level IPP describes frame 0 only, so no slice axis is invented (the library reader
+    builds one from SliceThickness)."""
+    px = np.arange(3 * 4 * 5, dtype=np.uint16).reshape(3, 4, 5)
+    geo = {
+        "ImageOrientationPatient": [ds(v) for v in (1, 0, 0, 0, 1, 0)],
+        "ImagePositionPatient": [ds(0), ds(0), ds(0)],
+        "PixelSpacing": [ds(0.5), ds(0.6)],
+        "SliceThickness": ds(2),
+    }
+    arr, attrs = native_read(write(tmp_path / "mf.dcm", px, **geo))
+    np.testing.assert_array_equal(arr, px)
+    assert attrs["affine"] is None and attrs["spacing"] == (0.5, 0.6, None)
+
+
+def test_pixel_spacing_without_position_keeps_the_in_plane_spacing(tmp_path):
+    f = write(tmp_path / "a.dcm", np.zeros((3, 3), np.uint16), PixelSpacing=[ds(0.5), ds(0.6)])
+    _, attrs = native_read(f)
+    assert attrs["affine"] is None and attrs["spacing"] == (0.5, 0.6, None)
+
+
+def test_a_folder_of_multiframe_files_raises(tmp_path):
+    (tmp_path / "s").mkdir()
+    for k in range(2):
+        write(tmp_path / "s" / f"{k}.dcm", np.zeros((2, 3, 3), np.uint16), instance=k + 1)
+    with pytest.raises(ValueError, match="multi-frame files"):
+        native_read(tmp_path / "s")
+
+
+def test_duplicate_instance_number_is_no_error_when_positions_order(tmp_path):
+    f = stack(tmp_path / "s", n=4, instances=[1, 2, 2, 3])
+    arr, attrs = native_read(f)
+    check_world(arr, attrs["affine"], sources(f))
+
+
+def test_missing_high_bit_raises(tmp_path):
+    f = write(tmp_path / "a.dcm", np.zeros((3, 3), np.uint16))
+    d = pydicom.dcmread(f)
+    del d.HighBit
+    d.save_as(f)
+    with pytest.raises(ValueError, match="HighBit absent"):
+        native_read(f)

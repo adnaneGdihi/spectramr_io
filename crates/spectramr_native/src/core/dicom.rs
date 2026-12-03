@@ -47,7 +47,8 @@ pub struct Header {
     pub acq: Acq,
 }
 
-fn header_of(obj: &DefaultDicomObject, path: &Path) -> Res<Header> {
+/// `have` is the file's length: it bounds the declared frames before anything is sized by them.
+fn header_of(obj: &DefaultDicomObject, path: &Path, have: u64) -> Res<Header> {
     let need = |tag, name: &str| {
         uint(obj, tag, path)?.ok_or_else(|| err_at(path, format!("{name} is missing")))
     };
@@ -82,12 +83,26 @@ fn header_of(obj: &DefaultDicomObject, path: &Path) -> Res<Header> {
     }
     let bits_alloc = need(tags::BITS_ALLOCATED, "BitsAllocated")? as u32;
     let frames = uint(obj, tags::NUMBER_OF_FRAMES, path)?.unwrap_or(1).max(1);
+    let (rows, cols) = (need(tags::ROWS, "Rows")?, need(tags::COLUMNS, "Columns")?);
+    // PixelData is not read yet: the file length bounds every allocation sized from the header,
+    // the per-frame planes included.
+    let declared = [rows, cols, frames, bits_alloc.div_ceil(8) as usize]
+        .iter()
+        .try_fold(1usize, |a, &n| a.checked_mul(n));
+    if !declared.is_some_and(|n| n as u64 <= have) {
+        return bad(format!(
+            "{}: Rows x Columns x NumberOfFrames x BitsAllocated/8 = {} bytes exceeds the \
+             file's {have} bytes",
+            path.display(),
+            declared.map_or("an overflowing number of".into(), |n| n.to_string())
+        ));
+    }
     Header {
         path: path.to_path_buf(),
         ts: obj.meta().transfer_syntax().to_string(),
         instance,
-        rows: need(tags::ROWS, "Rows")?,
-        cols: need(tags::COLUMNS, "Columns")?,
+        rows,
+        cols,
         frames,
         bits_alloc,
         bits_stored: uint(obj, tags::BITS_STORED, path)?.map_or(bits_alloc, |b| b as u32),
@@ -115,9 +130,9 @@ impl Header {
         if self.bits_stored == 0 || self.bits_stored > self.bits_alloc {
             return bad(format!("{p}: BitsStored {} invalid", self.bits_stored));
         }
-        if let Some(hb) = self.high_bit
-            && hb + 1 != self.bits_stored
-        {
+        // HighBit is Type 1 (PS3.3 C.7.6.3): absent is as malformed as wrong.
+        if self.high_bit != Some(self.bits_stored - 1) {
+            let hb = self.high_bit.map_or("absent".into(), |h| h.to_string());
             return bad(format!(
                 "{p}: HighBit {hb} with BitsStored {}; only HighBit = BitsStored - 1 is defined",
                 self.bits_stored
@@ -172,17 +187,7 @@ fn header_from(f: std::fs::File, path: &Path) -> Res<Header> {
         .from_reader(f)
         .map_err(|e| err_at(path, e))?;
     check_syntax(path, obj.meta().transfer_syntax())?;
-    let h = header_of(&obj, path)?;
-    // PixelData is not read yet: the file length bounds every allocation sized from the header.
-    match h.pixel_len() {
-        Some(need) if need as u64 <= have => Ok(h),
-        need => bad(format!(
-            "{}: Rows x Columns x NumberOfFrames x BitsAllocated/8 = {} bytes exceeds the \
-             file's {have} bytes",
-            path.display(),
-            need.map_or("an overflowing number of".into(), |n| n.to_string())
-        )),
-    }
+    header_of(&obj, path, have)
 }
 
 /// Headers of every DICOM file in a directory, in file-name order; other files are skipped and

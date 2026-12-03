@@ -3,7 +3,7 @@ use super::super::dicom_geometry::volume;
 use super::super::dicom_pixels::{Frame, decode};
 use super::super::dicom_tags::Plane;
 use super::*;
-use dicom_core::value::PrimitiveValue;
+use dicom_core::value::{DataSetSequence, PrimitiveValue};
 use dicom_core::{DataElement, VR};
 use dicom_dictionary_std::tags;
 use dicom_object::{FileMetaTableBuilder, InMemDicomObject};
@@ -132,6 +132,7 @@ fn write(dir: &std::path::Path, name: &str, instance: Option<i32>, ts: &str) -> 
     obj.put(DataElement::new(tags::COLUMNS, VR::US, us(3)));
     obj.put(DataElement::new(tags::BITS_ALLOCATED, VR::US, us(16)));
     obj.put(DataElement::new(tags::BITS_STORED, VR::US, us(16)));
+    obj.put(DataElement::new(tags::HIGH_BIT, VR::US, us(15)));
     obj.put(DataElement::new(tags::PIXEL_REPRESENTATION, VR::US, us(0)));
     obj.put(DataElement::new(tags::SAMPLES_PER_PIXEL, VR::US, us(1)));
     if let Some(i) = instance {
@@ -247,13 +248,29 @@ fn header_counts_must_be_integers_the_file_can_hold() {
             "{v}: {err:?}"
         );
     }
-    // Finite and integral, but 1000 frames of 2x3 uint16 do not fit in the file.
-    let p = write_with(&dir, "g.dcm", frames, VR::IS, "1000");
-    let err = read_header(&p).expect_err("must raise");
-    assert!(
-        matches!(err, Error::Value(ref m) if m.contains("exceeds the file")),
-        "{err:?}"
-    );
+    // Finite and integral, but too many frames of 2x3 uint16 for the file: refused before the
+    // per-frame planes are sized, with and without functional groups.
+    for v in ["1000", "4294967295"] {
+        let p = write_with(&dir, "g.dcm", frames, VR::IS, v);
+        let err = read_header(&p).expect_err("must raise");
+        assert!(
+            matches!(err, Error::Value(ref m) if m.contains("exceeds the file")),
+            "{v}: {err:?}"
+        );
+        let mut obj = dicom_object::open_file(&p).unwrap();
+        let empty = DataSetSequence::from(vec![InMemDicomObject::new_empty()]);
+        obj.put(DataElement::new(
+            tags::SHARED_FUNCTIONAL_GROUPS_SEQUENCE,
+            VR::SQ,
+            empty,
+        ));
+        obj.write_to_file(&p).unwrap();
+        let err = read_header(&p).expect_err("must raise");
+        assert!(
+            matches!(err, Error::Value(ref m) if m.contains("exceeds the file")),
+            "{v} with groups: {err:?}"
+        );
+    }
     let p = write_with(&dir, "h.dcm", frames, VR::IS, "1");
     let h = read_header(&p).unwrap();
     assert_eq!((h.frames, h.rows, h.cols), (1, 2, 3));
