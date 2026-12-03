@@ -2,7 +2,9 @@
 //! host-side work (loader manipulations, writers) and hands results back as numpy/torch buffers.
 
 mod abs_kernel;
+mod gzip_writer;
 mod philox;
+mod png_writer;
 mod poisson;
 mod poisson_py;
 mod runtime;
@@ -64,5 +66,7 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(magnitude, m)?)?;
     m.add_function(wrap_pyfunction!(magnitude_into, m)?)?;
     poisson_py::register(m)?;
+    gzip_writer::register(m)?;
+    png_writer::register(m)?;
     runtime::register(m)
 }
