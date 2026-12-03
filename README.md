@@ -72,6 +72,26 @@ what a loader worker sees); Rust per-item calls 497; Rust batched by 8 1548, by 
 The loop stamps discs one at a time in a random order with scattered memory access, so it has no
 `multiversion` SIMD variant.
 
+## Reader cache (`data.caching.strategy: ram`, default off)
+
+`core/read_cache.rs` keeps, per process, up to `ram_budget_mb` of decoded compressed blocks: filtered
+HDF5 chunks a selection uses partly, and whole inflated `.nii.gz` streams. Keys are the file's
+identity from `fstat` (dev, inode, size, mtime, ctime), so a rewrite in place or a rename is read
+again. A hit is a copy. It also holds the HDF5 open handles and owns fork safety for both. Each
+DataLoader worker configures its own budget through `ReaderCacheInit` in its `worker_init_fn`, so the
+bound is `(workers + 1) x ram_budget_mb`. Bitwise identical to the uncached read
+(`tests/test_read_cache.py`).
+
+`profile/read_cache.py`, one niced process on the i5-1145G7, median of 21, warm-up discarded (ms,
+off / on):
+- M4Raw column chunks (18, 4, 256, 1) gzip 4: warm slice 83.4 / 3.5 (24x); cold full 171.5 / 171.8;
+  cold slice 83.4 / 95.0, because the chunks are allocated anew to be kept.
+- Rechunked one-chunk-per-slice: not cached, since a slice uses its chunk whole; 1.0x.
+- `.nii.gz` (256, 256, 96) int16: warm slice 33.1 / 0.013; warm full 32.9 / 1.25 (26x); cold full
+  32.9 / 42.8 (+30%): the stream is inflated into the cache, then copied into a second buffer.
+- Loader over the column file, epoch 2, slices/s: 1 worker 11.8 / 277; 4 workers 40 / 699. Each
+  worker's peak RSS rises by its 36 MiB resident.
+
 ## GPU (not built yet)
 
 The `cuda` cargo feature is off. When a profile shows a host-side step that belongs on the device,
