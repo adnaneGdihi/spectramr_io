@@ -1,4 +1,4 @@
-//! Python bindings of the HDF5 reader. The record dict mirrors `readers/hdf5.py`'s `Record.attrs`;
+//! Python bindings of the HDF5 reader. The record dict mirrors `readers/hdf5.py`'s `RawRecord.attrs`;
 //! h5py stays the oracle (native/tests/test_hdf5.py).
 
 use super::hdf5::{self, Elem, Error, Plan};

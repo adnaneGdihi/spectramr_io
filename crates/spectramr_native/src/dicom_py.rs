@@ -57,7 +57,7 @@ fn out_dtype(p: &Plan) -> String {
     }
 }
 
-/// The facade's `Record.attrs`, reference dataset = first picked file.
+/// The facade's `RawRecord.attrs`, reference dataset = first picked file.
 fn attrs<'py>(py: Python<'py>, p: &Plan) -> PyResult<Bound<'py, PyDict>> {
     let np = py.import("numpy")?;
     let r = p.reference();
