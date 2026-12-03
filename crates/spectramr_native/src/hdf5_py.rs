@@ -2,8 +2,9 @@
 //! h5py stays the oracle (native/tests/test_hdf5.py).
 
 use super::hdf5::{self, Elem, Error, Plan};
-use super::hdf5_attrs_py::{as_bytes, empty, record, with_elem};
+use super::hdf5_attrs_py::{record, with_elem};
 use super::hdf5_data::{self, Dim};
+use super::py_alloc::{as_bytes, zeros};
 use hdf5_reader::Attribute;
 use numpy::{Complex32, Complex64, PyArrayDyn, PyArrayMethods, PyUntypedArrayMethods};
 use pyo3::exceptions::{
@@ -134,7 +135,7 @@ fn read_hdf5<'py>(
     let (dims, shape) = selection(selector.as_ref(), &plan.shape)?;
     let arr = with_elem!(plan.elem, T => {
         // `read` writes every byte of the array or fails, and a failure drops it unread.
-        let arr = empty::<T>(py, &shape)?;
+        let arr = zeros::<T>(py, &shape, false)?;
         let bytes = as_bytes(unsafe { arr.as_slice_mut() }?);
         py.detach(|| hdf5_data::read(&open.file, &plan, &dims, bytes)).map_err(py_err)?;
         arr.into_any()

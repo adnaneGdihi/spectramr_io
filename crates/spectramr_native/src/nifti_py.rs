@@ -5,6 +5,7 @@
 use super::nifti::{DType, NiftiError};
 use super::nifti_data::{self, Input, Opened, Select};
 use super::nifti_kernels::swap_in_place;
+use super::py_alloc::{as_bytes, zeros};
 use numpy::{PyArray1, PyArrayDyn, PyArrayMethods, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyIndexError, PyOSError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -109,14 +110,22 @@ fn metadata<'py>(py: Python<'py>, o: &Opened) -> PyResult<Bound<'py, PyDict>> {
     Ok(d)
 }
 
-/// A fresh, uninitialised Fortran array and its bytes; the caller must write every byte.
-fn alloc<'py>(py: Python<'py>, dt: DType, shape: &[usize]) -> (Bound<'py, PyAny>, &'py mut [u8]) {
+/// A fresh Fortran array of `dt` and `shape`, written by `fill` with the GIL released.
+fn new_filled<'py>(
+    py: Python<'py>,
+    dt: DType,
+    shape: &[usize],
+    fill: impl FnOnce(&mut [u8]) -> Result<(), NiftiError> + Send,
+) -> PyResult<Bound<'py, PyAny>> {
     with_dtype!(dt, T => {
-        // SAFETY: a fresh, unshared array; the caller fills all of it before handing it out.
-        let a = unsafe { PyArrayDyn::<T>::new(py, shape, true) };
-        let n = a.len() * std::mem::size_of::<T>();
-        let bytes = unsafe { std::slice::from_raw_parts_mut(a.data().cast::<u8>(), n) };
-        (a.into_any(), bytes)
+        let a = zeros::<T>(py, shape, true)?;
+        {
+            let mut rw = a.try_readwrite().map_err(|e| PyValueError::new_err(e.to_string()))?;
+            let s = rw.as_slice_mut().map_err(|e| PyValueError::new_err(e.to_string()))?;
+            let bytes = as_bytes(s);
+            py.detach(|| fill(bytes)).map_err(to_py)?;
+        }
+        Ok(a.into_any())
     })
 }
 
@@ -130,12 +139,13 @@ fn read_gz<'py>(
     gz: &[u8],
     sel: Select,
 ) -> PyResult<Option<(Bound<'py, PyAny>, Bound<'py, PyDict>)>> {
+    // ISIZE is file-controlled; DEFLATE expands at most 1032:1, so a larger claim is corrupt.
     let n = nifti_data::isize_hint(gz);
-    if n < 348 {
+    if n < 348 || n > gz.len().saturating_mul(1032) {
         return Ok(None);
     }
-    // SAFETY: fresh and unshared; only the `wrote` bytes libdeflate initialised are read.
-    let buf = unsafe { PyArray1::<u8>::new(py, [n], false) };
+    let buf = zeros::<u8>(py, &[n], false)?;
+    // SAFETY: a fresh, zero-filled array no other reference sees while `bytes` is live.
     let bytes = unsafe { std::slice::from_raw_parts_mut(buf.data(), n) };
     let Some(wrote) = py
         .detach(|| nifti_data::inflate_into(gz, bytes))
@@ -171,9 +181,10 @@ fn read_gz<'py>(
             )?;
         return Ok(Some((view, meta)));
     }
-    let (array, out) = alloc(py, opened.out_dtype(), &opened.out_shape);
     let stream = &bytes[..wrote];
-    py.detach(|| opened.fill_from(stream, out)).map_err(to_py)?;
+    let array = new_filled(py, opened.out_dtype(), &opened.out_shape, |out| {
+        opened.fill_from(stream, out)
+    })?;
     Ok(Some((array, meta)))
 }
 
@@ -196,8 +207,8 @@ fn read_nifti<'py>(
     }
     let opened = py.detach(|| nifti_data::open(input, sel)).map_err(to_py)?;
     let meta = metadata(py, &opened)?;
-    let (array, bytes) = alloc(py, opened.out_dtype(), &opened.out_shape.clone());
-    py.detach(|| opened.fill(bytes)).map_err(to_py)?;
+    let (dt, shape) = (opened.out_dtype(), opened.out_shape.clone());
+    let array = new_filled(py, dt, &shape, |out| opened.fill(out))?;
     Ok((array, meta))
 }
 
@@ -234,10 +245,7 @@ fn read_nifti_into<'py>(
         }
         let mut rw = a.try_readwrite().map_err(|e| PyValueError::new_err(format!("out: {e}")))?;
         let s = rw.as_slice_mut().map_err(|e| PyValueError::new_err(e.to_string()))?;
-        // SAFETY: reinterpreting a plain-old-data slice as bytes of the same length.
-        let bytes = unsafe {
-            std::slice::from_raw_parts_mut(s.as_mut_ptr().cast::<u8>(), std::mem::size_of_val(s))
-        };
+        let bytes = as_bytes(s);
         py.detach(|| opened.fill(bytes)).map_err(to_py)?;
     });
     Ok(meta)

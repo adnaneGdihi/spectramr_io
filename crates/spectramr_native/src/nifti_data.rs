@@ -34,6 +34,8 @@ pub struct Opened {
     pub out_shape: Vec<usize>,
     pub n_elems: usize,
     byte_start: usize,
+    /// `n_elems` stored elements in bytes; `byte_start + byte_len` fits in `usize`.
+    byte_len: usize,
     source: Source,
 }
 
@@ -45,9 +47,19 @@ impl Opened {
             self.header.dtype
         }
     }
-    fn byte_len(&self) -> usize {
-        self.n_elems * self.header.dtype.size()
+    /// One past the selection's last stored byte.
+    fn byte_end(&self) -> usize {
+        self.byte_start + self.byte_len
     }
+}
+
+fn overflow<T>(h: &Header) -> Result<T> {
+    fmt_err(format!(
+        "vox_offset {} with shape {:?} of {} overflows the address space",
+        h.vox_offset,
+        h.dims,
+        h.dtype.name()
+    ))
 }
 
 /// Element range `(start, count)` and output shape for `sel`; `Err(Index)` when out of range.
@@ -66,20 +78,30 @@ fn select(dims: &[usize], sel: Select) -> Result<(usize, usize, Vec<usize>)> {
             "slice index {k} out of range for last axis of size {last} (shape {dims:?})"
         )));
     }
-    let n: usize = rest.iter().product();
+    let n = total / last;
     Ok((idx as usize * n, n, rest.to_vec()))
 }
 
 fn plan(header: Header, sel: Select, source: Source) -> Result<Opened> {
     let scaling = header.scaling()?;
     let (start, n_elems, out_shape) = select(&header.dims, sel)?;
-    let byte_start = header.vox_offset as usize + start * header.dtype.size();
+    let size = header.dtype.size();
+    let offset = usize::try_from(header.vox_offset).ok();
+    let byte_start = offset.and_then(|o| start.checked_mul(size)?.checked_add(o));
+    let byte_len = n_elems.checked_mul(size);
+    let (Some(byte_start), Some(byte_len)) = (byte_start, byte_len) else {
+        return overflow(&header);
+    };
+    if byte_start.checked_add(byte_len).is_none() {
+        return overflow(&header);
+    }
     Ok(Opened {
         header,
         scaling,
         out_shape,
         n_elems,
         byte_start,
+        byte_len,
         source,
     })
 }
@@ -101,10 +123,21 @@ pub fn read_input(path: &Path) -> Result<Input> {
     Ok(Input::File(file))
 }
 
-fn truncated<T>(need: usize, have: u64) -> Result<T> {
-    fmt_err(format!(
-        "truncated: data needs {need} bytes, file has {have}"
-    ))
+/// Raise unless the selection lies inside the `have` bytes of the file or inflated stream.
+fn check_extent(p: &Opened, have: u64, what: &str) -> Result<()> {
+    let off = p.header.vox_offset;
+    if off > have || (off == have && p.byte_len > 0) {
+        return fmt_err(format!(
+            "vox_offset {off} is at or beyond the end of the {what} ({have} bytes)"
+        ));
+    }
+    let need = p.byte_end();
+    if have < need as u64 {
+        return fmt_err(format!(
+            "truncated: data needs {need} bytes, {what} has {have}"
+        ));
+    }
+    Ok(())
 }
 
 /// The plan for an inflated stream (header at byte 0); the caller keeps the bytes.
@@ -117,10 +150,7 @@ pub fn plan_stream(stream: &[u8], sel: Select) -> Result<Opened> {
         sel,
         Source::Memory(Vec::new()),
     )?;
-    let need = p.byte_start + p.byte_len();
-    if stream.len() < need {
-        return truncated(need, stream.len() as u64);
-    }
+    check_extent(&p, stream.len() as u64, "inflated stream")?;
     Ok(p)
 }
 
@@ -135,7 +165,7 @@ pub fn open(input: Input, sel: Select) -> Result<Opened> {
                     return Ok(None);
                 };
                 let p = plan(parse_header(&b[..len])?, sel, Source::Memory(Vec::new()))?;
-                end = Some(p.byte_start + p.byte_len());
+                end = Some(p.byte_end());
                 Ok(end)
             })?;
             let mut p = plan_stream(&buf, sel)?;
@@ -149,10 +179,8 @@ pub fn open(input: Input, sel: Select) -> Result<Opened> {
     let Source::File(f) = &p.source else {
         unreachable!()
     };
-    let (need, have) = (p.byte_start + p.byte_len(), f.metadata()?.len());
-    if have < need as u64 {
-        return truncated(need, have);
-    }
+    let have = f.metadata()?.len();
+    check_extent(&p, have, "file")?;
     Ok(p)
 }
 
@@ -169,7 +197,7 @@ fn read_up_to(f: &File, buf: &mut [u8]) -> std::io::Result<usize> {
 
 impl Opened {
     pub fn byte_range(&self) -> std::ops::Range<usize> {
-        self.byte_start..self.byte_start + self.byte_len()
+        self.byte_start..self.byte_end()
     }
 
     /// Whether the stored byte order differs from this machine's.
@@ -177,7 +205,7 @@ impl Opened {
         self.header.big_endian == cfg!(target_endian = "little") && self.header.dtype.size() > 1
     }
 
-    /// Write the selection into `out`: `byte_len()` bytes of the stored dtype when unscaled, else
+    /// Write the selection into `out`: `byte_len` bytes of the stored dtype when unscaled, else
     /// `n_elems` float32 values (as bytes). The caller has checked dtype and length.
     pub fn fill(self, out: &mut [u8]) -> Result<()> {
         let range = self.byte_range();

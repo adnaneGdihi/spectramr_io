@@ -23,7 +23,13 @@ pub fn inflate(gz: &[u8], mut want: impl FnMut(&[u8]) -> Result<Option<usize>>) 
     let hint = gz.len().checked_sub(4).map_or(0, |i| {
         u32::from_le_bytes(gz[i..].try_into().unwrap()) as usize
     });
-    let mut out: Vec<u8> = Vec::with_capacity(hint.max(1 << 16));
+    // DEFLATE expands at most 1032:1, so no stream inflates beyond this.
+    let bound = gz.len().saturating_mul(1032);
+    let first = hint.min(bound).max(1 << 16);
+    let mut out: Vec<u8> = Vec::new();
+    if out.try_reserve(first).is_err() {
+        return fmt_err(format!("cannot allocate {first} bytes to inflate"));
+    }
     let (mut inp, mut target) = (0usize, None::<usize>);
     while inp < gz.len() && target.is_none_or(|t| out.len() < t) {
         if gz[inp..].iter().all(|&b| b == 0) {
@@ -52,16 +58,21 @@ pub fn inflate(gz: &[u8], mut want: impl FnMut(&[u8]) -> Result<Option<usize>>) 
             sys::libdeflate_result_LIBDEFLATE_INSUFFICIENT_SPACE => {
                 // `reserve(n)` guarantees room for `len + n`: ask for the room already held plus a
                 // doubling, or a buffer shorter than one member never grows and the loop spins.
-                let short = target.map_or(0, |t| t.saturating_sub(out.len()));
-                out.reserve(spare + out.capacity().max(short).max(1 << 16));
+                let short = target.map_or(0, |t| t.saturating_sub(out.len())).min(bound);
+                let grow = spare + out.capacity().max(short).max(1 << 16);
+                if out.try_reserve(grow).is_err() {
+                    return fmt_err(format!("cannot allocate {grow} more bytes to inflate"));
+                }
                 continue;
             }
             _ => return fmt_err(format!("corrupt gzip member at compressed byte {inp}")),
         }
         if target.is_none() {
             target = want(&out)?;
+            // The target comes from header fields: reserve it only up to what the input can
+            // inflate to, so a corrupt vox_offset ends in the truncation check, not an abort.
             if let Some(t) = target {
-                out.reserve(t.saturating_sub(out.len()));
+                let _ = out.try_reserve(t.saturating_sub(out.len()).min(bound));
             }
         }
     }

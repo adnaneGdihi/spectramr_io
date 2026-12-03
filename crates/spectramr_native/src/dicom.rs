@@ -20,6 +20,11 @@ pub enum Error {
     Value(String),
 }
 type Res<T> = Result<T, Error>;
+impl From<scoped_par::BadThreads> for Error {
+    fn from(e: scoped_par::BadThreads) -> Self {
+        Error::Value(e.0)
+    }
+}
 fn bad<T>(msg: String) -> Res<T> {
     Err(Error::Value(msg))
 }
@@ -78,8 +83,18 @@ fn one(obj: &DefaultDicomObject, tag: Tag, path: &Path) -> Res<Option<f64>> {
     Ok(floats(obj, tag, path)?.map(|v| v[0]))
 }
 
+/// A count or code: an integer in `0..=u32::MAX`, anything else raises.
 fn uint(obj: &DefaultDicomObject, tag: Tag, path: &Path) -> Res<Option<usize>> {
-    one(obj, tag, path).map(|v| v.map(|x| x as usize))
+    match one(obj, tag, path)? {
+        Some(x) if x.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&x) => {
+            Ok(Some(x as usize))
+        }
+        Some(x) => Err(err_at(
+            path,
+            format!("tag {tag}: {x} is not an integer in 0..={}", u32::MAX),
+        )),
+        None => Ok(None),
+    }
 }
 
 fn header_of(obj: &DefaultDicomObject, path: &Path) -> Res<Header> {
@@ -180,6 +195,12 @@ impl Header {
         s.extend([self.rows, self.cols]);
         s
     }
+    /// Bytes of stored samples the header declares; `None` when the product overflows.
+    pub fn pixel_len(&self) -> Option<usize> {
+        [self.frames.max(1), self.rows, self.cols, self.kind().0]
+            .iter()
+            .try_fold(1usize, |a, &n| a.checked_mul(n))
+    }
     /// pydicom rescales only when both tags are present (`apply_rescale`).
     pub fn rescale(&self) -> Option<(f64, f64)> {
         self.slope.zip(self.inter)
@@ -201,7 +222,19 @@ pub fn read_header(path: &Path) -> Res<Header> {
         .read_until(tags::PIXEL_DATA)
         .open_file(path)
         .map_err(|e| err_at(path, e))?;
-    header_of(&obj, path)
+    let h = header_of(&obj, path)?;
+    check_syntax(&h)?;
+    // PixelData is not read yet: the file length bounds every allocation sized from the header.
+    let have = std::fs::metadata(path).map_err(|e| err_at(path, e))?.len();
+    match h.pixel_len() {
+        Some(need) if need as u64 <= have => Ok(h),
+        need => bad(format!(
+            "{}: Rows x Columns x NumberOfFrames x BitsAllocated/8 = {} bytes exceeds the \
+             file's {have} bytes",
+            path.display(),
+            need.map_or("an overflowing number of".into(), |n| n.to_string())
+        )),
+    }
 }
 
 /// Headers of a series directory ordered by InstanceNumber; raises like the facade does.
@@ -241,8 +274,9 @@ pub fn series_headers(dir: &Path) -> Res<Vec<Header>> {
     Ok(hs)
 }
 
-/// Stored samples of one file, as the file's raw byte stream (native syntaxes only).
-pub fn pixel_bytes(h: &Header) -> Res<Vec<u8>> {
+/// Only native syntaxes decode here. Checked before the size bound, which a compressed file
+/// fails by design, so the error names the syntax.
+pub fn check_syntax(h: &Header) -> Res<()> {
     if !NATIVE_SYNTAXES.contains(&h.ts.as_str()) {
         return bad(format!(
             "{}: transfer syntax {} is compressed or not native; this reader decodes only {:?}",
@@ -251,11 +285,18 @@ pub fn pixel_bytes(h: &Header) -> Res<Vec<u8>> {
             NATIVE_SYNTAXES
         ));
     }
+    Ok(())
+}
+
+/// Stored samples of one file whose header [`read_header`] accepted, as its raw byte stream.
+pub fn pixel_bytes(h: &Header) -> Res<Vec<u8>> {
     let obj = dicom_object::open_file(&h.path).map_err(|e| err_at(&h.path, e))?;
     let el = obj
         .get(tags::PIXEL_DATA)
         .ok_or_else(|| err_at(&h.path, "no PixelData (7FE0,0010)"))?;
-    let need = h.shape().iter().product::<usize>() * h.kind().0;
+    let need = h
+        .pixel_len()
+        .ok_or_else(|| err_at(&h.path, "the declared image size overflows"))?;
     let mut bytes = match el.value() {
         Value::Primitive(PrimitiveValue::U8(b)) => b.to_vec(),
         // OW arrives decoded to u16 words; re-encode in the file's byte order.

@@ -2,6 +2,7 @@
 //! Every array is C-contiguous bool; sample `b` of a call is drawn from `(seed, first_index + b)`.
 
 use super::poisson::{self, Geometry, MaskProblem};
+use super::py_alloc::zeros;
 use numpy::{
     PyArray1, PyArray2, PyArray3, PyArrayMethods, PyReadonlyArray2, PyReadwriteArray3,
     PyUntypedArrayMethods,
@@ -85,7 +86,7 @@ fn poisson_disc<'py>(
     density_slope: f64,
 ) -> PyResult<Bound<'py, PyArray3<bool>>> {
     let shape = [batch, allowed.shape()[0], allowed.shape()[1]];
-    let out = PyArray3::<bool>::zeros(py, shape, false);
+    let out = zeros::<bool>(py, &shape, false)?.cast_into::<PyArray3<bool>>()?;
     poisson_disc_into(
         py,
         allowed,
@@ -148,7 +149,7 @@ fn poisson_masks<'py>(
     density_slope: f64,
 ) -> PyResult<MasksAndTopups<'py>> {
     let shape = [batch, support.shape()[0], support.shape()[1]];
-    let out = PyArray3::<bool>::zeros(py, shape, false);
+    let out = zeros::<bool>(py, &shape, false)?.cast_into::<PyArray3<bool>>()?;
     let t = poisson_masks_into(
         py,
         support,
@@ -194,6 +195,14 @@ fn poisson_quantised_radius<'py>(
     density_slope: f64,
 ) -> PyResult<Bound<'py, PyArray2<i32>>> {
     poisson::check_params(radius, density_slope).map_err(err)?;
+    if height
+        .checked_mul(width)
+        .is_none_or(|n| n > u32::MAX as usize)
+    {
+        return Err(err(format!(
+            "height x width must fit the mask grid limit, got {height}x{width}"
+        )));
+    }
     let q = poisson::quantised_radius(height, width, radius, density_slope);
     PyArray1::from_vec(py, q).reshape([height, width])
 }

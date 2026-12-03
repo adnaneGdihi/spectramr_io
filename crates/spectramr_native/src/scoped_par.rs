@@ -6,21 +6,46 @@
 
 use std::thread;
 
-/// Threads one call may use: `RAYON_NUM_THREADS` when set and positive, else the logical cores.
-pub fn threads() -> usize {
-    std::env::var("RAYON_NUM_THREADS")
-        .ok()
-        .and_then(|v| v.parse::<usize>().ok())
-        .filter(|&n| n > 0)
-        .unwrap_or_else(|| thread::available_parallelism().map_or(1, |n| n.get()))
+/// `RAYON_NUM_THREADS` that is set but not a non-negative integer.
+#[derive(Debug)]
+pub struct BadThreads(pub String);
+
+/// `RAYON_NUM_THREADS` parsed as rayon parses it, except that a value rayon would silently
+/// replace by its default is an error. Unset or 0 is `None`: rayon documents 0 as its default.
+pub fn env_threads() -> Result<Option<usize>, BadThreads> {
+    parse_threads(std::env::var_os("RAYON_NUM_THREADS").as_deref())
+}
+
+fn parse_threads(v: Option<&std::ffi::OsStr>) -> Result<Option<usize>, BadThreads> {
+    let Some(v) = v else {
+        return Ok(None);
+    };
+    let s = v.to_string_lossy();
+    match s.parse::<usize>() {
+        Ok(0) => Ok(None),
+        Ok(n) => Ok(Some(n)),
+        Err(_) => Err(BadThreads(format!(
+            "RAYON_NUM_THREADS={s:?} is not a thread count (a non-negative integer; 0 means all cores)"
+        ))),
+    }
+}
+
+/// Threads one call may use: `RAYON_NUM_THREADS` when positive, else the logical cores.
+pub fn threads() -> Result<usize, BadThreads> {
+    Ok(env_threads()?.unwrap_or_else(|| thread::available_parallelism().map_or(1, |n| n.get())))
+}
+
+/// A worker's panic, re-raised on the calling thread with its original payload.
+fn joined<T>(r: thread::Result<T>) -> T {
+    r.unwrap_or_else(|p| std::panic::resume_unwind(p))
 }
 
 /// `f` over every item in order, split into contiguous runs; the first error in item order wins.
-pub fn try_map<I: Sync, O: Send, E: Send>(
+pub fn try_map<I: Sync, O: Send, E: Send + From<BadThreads>>(
     items: &[I],
     f: impl Fn(&I) -> Result<O, E> + Sync,
 ) -> Result<Vec<O>, E> {
-    let n = threads().min(items.len()).max(1);
+    let n = threads()?.min(items.len()).max(1);
     if n == 1 {
         return items.iter().map(&f).collect();
     }
@@ -30,9 +55,7 @@ pub fn try_map<I: Sync, O: Send, E: Send>(
             .chunks(run)
             .map(|c| s.spawn(|| c.iter().map(&f).collect::<Result<Vec<O>, E>>()))
             .collect();
-        hs.into_iter()
-            .map(|h| h.join().expect("reader thread panicked"))
-            .collect()
+        hs.into_iter().map(|h| joined(h.join())).collect()
     });
     let mut out = Vec::with_capacity(items.len());
     for p in parts {
@@ -42,13 +65,13 @@ pub fn try_map<I: Sync, O: Send, E: Send>(
 }
 
 /// `f(item, slab)` where `slab` is the item's `slab`-long window of `out`; `slab == 0` passes `&mut []`.
-pub fn try_for_each_slab<T: Send, I: Sync, E: Send>(
+pub fn try_for_each_slab<T: Send, I: Sync, E: Send + From<BadThreads>>(
     out: &mut [T],
     slab: usize,
     items: &[I],
     f: impl Fn(&I, &mut [T]) -> Result<(), E> + Sync,
 ) -> Result<(), E> {
-    let n = threads().min(items.len()).max(1);
+    let n = threads()?.min(items.len()).max(1);
     let run = items.len().div_ceil(n).max(1);
     let work = |is: &[I], dst: &mut [T]| -> Result<(), E> {
         for (k, it) in is.iter().enumerate() {
@@ -78,10 +101,7 @@ pub fn try_for_each_slab<T: Send, I: Sync, E: Send>(
                 s.spawn(|| work(c, dst))
             })
             .collect();
-        results.extend(
-            hs.into_iter()
-                .map(|h| h.join().expect("reader thread panicked")),
-        );
+        results.extend(hs.into_iter().map(|h| joined(h.join())));
     });
     results.into_iter().collect()
 }

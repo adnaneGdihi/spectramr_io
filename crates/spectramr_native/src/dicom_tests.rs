@@ -54,6 +54,23 @@ fn ints_drop_axes_and_out_of_range_raises_index_error() {
 }
 
 #[test]
+fn trailing_ellipsis_after_every_axis_expands_to_nothing() {
+    let d = resolve(&[Ax::Int(0), Ax::Int(0), Ax::Ellipsis], &[3, 4]).unwrap();
+    assert_eq!(d.len(), 2);
+    assert!(d.iter().all(|d| !d.keep && d.idx == [0]));
+    let d = resolve(&[sl(None, None, None), Ax::Ellipsis], &[3]).unwrap();
+    assert_eq!(d[0].idx, [0, 1, 2]);
+}
+
+#[test]
+fn a_step_past_isize_max_stops_after_one_index() {
+    let d = resolve(&[sl(Some(1), None, Some(isize::MAX))], &[5]).unwrap();
+    assert_eq!(d[0].idx, [1]);
+    let d = resolve(&[sl(Some(3), None, Some(isize::MIN))], &[5]).unwrap();
+    assert_eq!(d[0].idx, [3]);
+}
+
+#[test]
 fn ellipsis_expands_once() {
     let d = resolve(&[Ax::Ellipsis, Ax::Int(1)], &[2, 3, 4]).unwrap();
     assert_eq!(
@@ -239,7 +256,7 @@ fn compressed_syntax_raises_with_its_uid() {
     let f = write(&d, "a.dcm", Some(1), NATIVE_SYNTAXES[1]);
     let mut h = super::super::dicom::read_header(&f).unwrap();
     h.ts = "1.2.840.10008.1.2.4.50".into();
-    let Err(Error::Value(m)) = super::super::dicom::pixel_bytes(&h) else {
+    let Err(Error::Value(m)) = super::super::dicom::check_syntax(&h) else {
         panic!("must raise")
     };
     assert!(
@@ -247,4 +264,37 @@ fn compressed_syntax_raises_with_its_uid() {
         "{m}"
     );
     std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// `write` with one element's value replaced by an IS/US string as a corrupt file stores it.
+fn write_with(dir: &std::path::Path, name: &str, tag: dicom_core::Tag, vr: VR, v: &str) -> PathBuf {
+    let path = write(dir, name, Some(1), NATIVE_SYNTAXES[1]);
+    let mut obj = dicom_object::open_file(&path).unwrap();
+    obj.put(DataElement::new(tag, vr, PrimitiveValue::from(v)));
+    obj.write_to_file(&path).unwrap();
+    path
+}
+
+#[test]
+fn header_counts_must_be_integers_the_file_can_hold() {
+    let dir = scratch("counts");
+    let frames = tags::NUMBER_OF_FRAMES;
+    for v in ["1e300", "inf", "1.5", "-1", "4294967296"] {
+        let p = write_with(&dir, "f.dcm", frames, VR::IS, v);
+        let err = read_header(&p).expect_err("must raise");
+        assert!(
+            matches!(err, Error::Value(ref m) if m.contains("not an integer")),
+            "{v}: {err:?}"
+        );
+    }
+    // Finite and integral, but 1000 frames of 2x3 uint16 do not fit in the file.
+    let p = write_with(&dir, "g.dcm", frames, VR::IS, "1000");
+    let err = read_header(&p).expect_err("must raise");
+    assert!(
+        matches!(err, Error::Value(ref m) if m.contains("exceeds the file")),
+        "{err:?}"
+    );
+    let p = write_with(&dir, "h.dcm", frames, VR::IS, "1");
+    assert_eq!(read_header(&p).unwrap().shape(), vec![2, 3]);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

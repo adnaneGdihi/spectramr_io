@@ -50,11 +50,55 @@ fn zero_slab_runs_every_item_with_an_empty_window() {
 fn slab_error_names_the_failing_item() {
     let items: Vec<usize> = (0..9).collect();
     let mut out = vec![0u8; 9];
-    let r = try_for_each_slab(
-        &mut out,
-        1,
-        &items,
-        |&i, _| if i == 7 { Err(i) } else { Ok(()) },
-    );
-    assert_eq!(r, Err(7));
+    let r = try_for_each_slab(&mut out, 1, &items, |&i, _| {
+        if i == 7 {
+            Err(format!("item {i}"))
+        } else {
+            Ok(())
+        }
+    });
+    assert_eq!(r, Err("item 7".to_string()));
+}
+
+impl From<BadThreads> for String {
+    fn from(e: BadThreads) -> Self {
+        e.0
+    }
+}
+
+#[test]
+fn thread_env_accepts_counts_and_zero_and_rejects_the_rest() {
+    let cases: [(Option<&str>, Option<Option<usize>>); 7] = [
+        (None, Some(None)),
+        (Some("3"), Some(Some(3))),
+        (Some("0"), Some(None)),
+        (Some("abc"), None),
+        (Some(""), None),
+        (Some(" 2"), None),
+        (Some("-1"), None),
+    ];
+    for (v, want) in cases {
+        let got = parse_threads(v.map(std::ffi::OsStr::new));
+        assert_eq!(got.as_ref().ok().copied(), want, "RAYON_NUM_THREADS={v:?}");
+        if let Err(e) = got {
+            assert!(e.0.contains("RAYON_NUM_THREADS"), "{}", e.0);
+        }
+    }
+}
+
+#[test]
+fn a_worker_panic_reaches_the_caller_with_its_message() {
+    let items: Vec<u32> = (0..64).collect();
+    let r = std::panic::catch_unwind(|| {
+        let _ = try_map(&items, |&i| {
+            assert!(i != 63, "planted panic in item {i}");
+            Ok::<_, String>(i)
+        });
+    });
+    let payload = r.expect_err("the panic must propagate");
+    let msg = payload
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .unwrap_or_default();
+    assert!(msg.contains("planted panic in item 63"), "{msg:?}");
 }

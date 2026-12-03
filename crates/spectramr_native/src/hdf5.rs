@@ -7,6 +7,7 @@ use super::hdf5_index;
 pub use super::hdf5_open::{close_all, max_open, open, open_count};
 pub use super::hdf5_types::{Elem, elem_of};
 use hdf5_reader::chunk_index::ChunkEntry;
+use hdf5_reader::error::Error as H5Error;
 use hdf5_reader::messages::HdfMessage;
 use hdf5_reader::messages::layout::DataLayout;
 use hdf5_reader::{Attribute, Hdf5File};
@@ -83,6 +84,79 @@ fn dataset_names(h5: &Hdf5File) -> Result<Vec<String>> {
     Ok(names)
 }
 
+fn root(e: &H5Error) -> &H5Error {
+    match e {
+        H5Error::Context { source, .. } => root(source),
+        e => e,
+    }
+}
+
+fn not_found(e: &H5Error) -> bool {
+    matches!(
+        root(e),
+        H5Error::DatasetNotFound(_) | H5Error::GroupNotFound(_)
+    )
+}
+
+/// A file feature the library declines (a virtual dataset is layout class 3), not corruption.
+fn unsupported(e: &H5Error) -> bool {
+    matches!(
+        root(e),
+        H5Error::UnsupportedLayoutClass(_)
+            | H5Error::UnsupportedDatatypeClass(_)
+            | H5Error::UnsupportedFilter(_)
+            | H5Error::UnsupportedEncoding(_)
+    )
+}
+
+/// Message types with no bearing on a dataset's values: Bogus (0x09), Driver Info (0x14) and
+/// File Space Info (0x17). Every other type the library does not parse raises.
+const INERT_UNKNOWN: [u16; 3] = [0x09, 0x14, 0x17];
+
+/// A dataset's layout message, filter pipeline and fill value.
+pub type Storage = (Option<DataLayout>, Vec<(u16, Vec<u32>)>, Vec<u8>);
+
+/// `(layout, filters, fill)` from a dataset's header messages. A message that moves or
+/// transforms the stored values and is not implemented here raises, so the dataset is never
+/// read as its fill value or as still-filtered bytes.
+pub fn storage(name: &str, messages: &[HdfMessage], elem_size: usize) -> Result<Storage> {
+    let (mut layout, mut filters, mut fill) = (None, Vec::new(), vec![0u8; elem_size]);
+    for m in messages {
+        match m {
+            HdfMessage::DataLayout(l) => layout = Some(l.layout.clone()),
+            HdfMessage::FilterPipeline(p) => {
+                filters = p
+                    .filters
+                    .iter()
+                    .map(|f| (f.id, f.client_data.clone()))
+                    .collect()
+            }
+            HdfMessage::FillValue(f) => {
+                if let Some(v) = f.value.as_ref().filter(|v| v.len() == elem_size) {
+                    fill.clone_from(v);
+                }
+            }
+            HdfMessage::ExternalFiles(_) => {
+                return Err(Error::Unsupported(format!(
+                    "{name}: raw data stored in external files"
+                )));
+            }
+            HdfMessage::Shared(s) => {
+                return Err(Error::Unsupported(format!(
+                    "{name}: shared header message that could not be resolved: {s:?}"
+                )));
+            }
+            HdfMessage::Unknown { type_id, .. } if !INERT_UNKNOWN.contains(type_id) => {
+                return Err(Error::Unsupported(format!(
+                    "{name}: header message type {type_id:#06x} is not understood"
+                )));
+            }
+            _ => {}
+        }
+    }
+    Ok((layout, filters, fill))
+}
+
 impl Open {
     /// The root group's attributes (fastMRI keeps `acquisition`, `max`, `norm` there).
     pub fn file_attrs(&self) -> Result<Vec<Attribute>> {
@@ -125,10 +199,12 @@ impl Open {
     fn build(&self, path: &str, name: &str) -> Result<Plan> {
         let ds = self.h5.dataset(name).map_err(|e| {
             let names = dataset_names(&self.h5).unwrap_or_default();
-            if names.iter().any(|n| n == name) {
-                return Error::Unsupported(format!(
-                    "{path}: dataset '{name}' cannot be opened: {e}"
-                ));
+            let msg = format!("{path}: dataset '{name}' cannot be opened: {e}");
+            if names.iter().any(|n| n == name) || unsupported(&e) {
+                return Error::Unsupported(msg);
+            }
+            if !not_found(&e) {
+                return Error::Io(msg);
             }
             Error::Key(format!(
                 "{path} has no dataset '{name}'; datasets: {names:?}"
@@ -137,25 +213,7 @@ impl Open {
         let elem = elem_of(ds.dtype())?;
         let header = self.h5.get_or_parse_header(ds.address()).map_err(fmt_err)?;
         let sb = self.h5.superblock();
-        let (mut layout, mut filters, mut fill) = (None, Vec::new(), vec![0u8; elem.size()]);
-        for m in &header.messages {
-            match m {
-                HdfMessage::DataLayout(l) => layout = Some(l.layout.clone()),
-                HdfMessage::FilterPipeline(p) => {
-                    filters = p
-                        .filters
-                        .iter()
-                        .map(|f| (f.id, f.client_data.clone()))
-                        .collect()
-                }
-                HdfMessage::FillValue(f) => {
-                    if let Some(v) = f.value.as_ref().filter(|v| v.len() == elem.size()) {
-                        fill.clone_from(v);
-                    }
-                }
-                _ => {}
-            }
-        }
+        let (layout, filters, fill) = storage(name, &header.messages, elem.size())?;
         let shape = ds.shape().to_vec();
         // As libhdf5: a dimension above its stored maximum is a corrupt dataspace.
         let max = ds.max_dims().filter(|m| m.len() == shape.len());

@@ -22,7 +22,12 @@ fn le(b: &[u8]) -> u64 {
 
 /// `block` is the checksummed bytes followed by the stored lookup3 checksum.
 fn check(block: &[u8], what: &str) -> Result<()> {
-    let (body, sum) = block.split_at(block.len() - 4);
+    let Some(at) = block.len().checked_sub(4) else {
+        return Err(Error::Io(format!(
+            "fixed-array chunk index: {what} shorter than its checksum"
+        )));
+    };
+    let (body, sum) = block.split_at(at);
     if jenkins_lookup3(body) != le(sum) as u32 {
         return Err(Error::Io(format!(
             "fixed-array chunk index: incorrect {what} checksum (corrupt file)"
@@ -52,12 +57,16 @@ pub fn verify_fixed_array(h5: &Hdf5File, at: u64) -> Result<()> {
             .and_then(|b| b.checked_add(4))
             .ok_or_else(|| Error::Io("fixed-array size overflows".into()))
     };
+    let sum = |a: u64, b: u64| {
+        a.checked_add(b)
+            .ok_or_else(|| Error::Io("fixed-array size overflows".into()))
+    };
     let per_page = 1u64.checked_shl(bits).filter(|&p| bits > 0 && n > p);
     let Some(pp) = per_page else {
-        return check(&read(h5, dblk, prefix + run(n)?)?, "data block");
+        return check(&read(h5, dblk, sum(prefix, run(n)?)?)?, "data block");
     };
     let pages = n.div_ceil(pp);
-    let head = read(h5, dblk, prefix + pages.div_ceil(8) + 4)?;
+    let head = read(h5, dblk, sum(prefix, sum(pages.div_ceil(8), 4)?)?)?;
     check(&head, "data block prefix")?;
     let bitmap = &head[prefix as usize..head.len() - 4];
     let mut pos = dblk + head.len() as u64;
