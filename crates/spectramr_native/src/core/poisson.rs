@@ -1,7 +1,9 @@
 //! Variable-density Poisson-disc masks, batched. Port of `variable_density_poisson_disc`
 //! (`infrastructure/physics/sampling/mask_generator/poisson.py`) and of the per-item draw
 //! `_draw_poisson` (`data/transforms/rep_mask_patterns.py`). `src/` calls `poisson_disc` (batch 1,
-//! inline, no rayon pool) under `SPECTRAMR_POISSON_MASK_BACKEND=native_philox`; default `python`.
+//! inline) under `SPECTRAMR_POISSON_MASK_BACKEND=native_philox`; default `python`. A batch runs
+//! on scoped threads (`scoped_par`, sized by `RAYON_NUM_THREADS`), never the global rayon pool:
+//! masks are drawn in DataLoader workers, and a pool inherited across `fork` has no threads.
 //! Contract kept from Python:
 //! - Inputs: `(H, W)` bool grids; masks are `(H, W)` bool, one per sample.
 //! - Density: `rho = min(1, hypot((y - H//2)/(H/2), (x - W//2)/(W/2)))`; each bin carries the
@@ -20,8 +22,11 @@
 //! masks match Python in distribution only. Python validates nothing; here a bad radius or slope,
 //! `calib` outside `support`, `count <= |calib|` and `count > |support|` raise.
 
+use super::error::Error;
 use super::philox::Philox;
-use rayon::prelude::*;
+use super::scoped_par;
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 const ORDER_STREAM: u32 = 0;
 const TRIM_STREAM: u32 = 1;
@@ -159,20 +164,42 @@ struct Scratch {
     picked: Vec<u32>,
 }
 
-/// Saturated sets for samples `first_index..first_index + B` into `out` (`B * h * w`).
-pub fn saturate_batch_into(g: &Geometry, seed: u64, first_index: u64, out: &mut [bool]) {
-    if out.len() == g.h * g.w {
-        // One sample (the per-item loader draw) runs inline and never starts the rayon pool.
-        let mut s = Scratch::default();
-        let mut rng = Philox::new(seed, ORDER_STREAM, first_index);
-        return g.saturate(&mut rng, &mut s.order, &mut s.blocked, out);
+thread_local! {
+    /// Per-thread scratch, reused by every sample the thread draws.
+    static SCRATCH: RefCell<Scratch> = RefCell::default();
+}
+
+/// `f(sample, slab)` for every `h * w` slab of `out`, on scoped threads (inline for one sample).
+/// Sample `b` is keyed by its index alone, so the bytes do not depend on the thread count.
+fn for_each_sample(
+    out: &mut [bool],
+    hw: usize,
+    f: impl Fn(u64, &mut Scratch, &mut [bool]) + Sync,
+) -> Result<(), String> {
+    if out.len() == hw {
+        // One sample (the per-item loader draw) runs inline and never fixes the thread count.
+        SCRATCH.with_borrow_mut(|s| f(0, s, out));
+        return Ok(());
     }
-    out.par_chunks_mut(g.h * g.w)
-        .enumerate()
-        .for_each_init(Scratch::default, |s, (b, kept)| {
-            let mut rng = Philox::new(seed, ORDER_STREAM, first_index + b as u64);
-            g.saturate(&mut rng, &mut s.order, &mut s.blocked, kept);
-        });
+    let samples: Vec<u64> = (0..(out.len() / hw.max(1)) as u64).collect();
+    scoped_par::try_for_each_slab(out, hw, &samples, |&b, slab| {
+        SCRATCH.with_borrow_mut(|s| f(b, s, slab));
+        Ok::<(), Error>(())
+    })
+    .map_err(|e| e.to_string())
+}
+
+/// Saturated sets for samples `first_index..first_index + B` into `out` (`B * h * w`).
+pub fn saturate_batch_into(
+    g: &Geometry,
+    seed: u64,
+    first_index: u64,
+    out: &mut [bool],
+) -> Result<(), String> {
+    for_each_sample(out, g.h * g.w, |b, s, kept| {
+        let mut rng = Philox::new(seed, ORDER_STREAM, first_index + b);
+        g.saturate(&mut rng, &mut s.order, &mut s.blocked, kept);
+    })
 }
 
 /// The full `_draw_poisson` problem: geometry on `support & !calib` plus the centre region.
@@ -257,17 +284,16 @@ pub fn draw_batch_into(
     first_index: u64,
     out: &mut [bool],
     topups: &mut [u32],
-) {
-    if out.len() == p.geom.h * p.geom.w {
-        topups[0] = p.draw(seed, first_index, &mut Scratch::default(), out);
-        return;
+) -> Result<(), String> {
+    let counts: Vec<AtomicU32> = topups.iter().map(|_| AtomicU32::new(0)).collect();
+    for_each_sample(out, p.geom.h * p.geom.w, |b, s, mask| {
+        let t = p.draw(seed, first_index + b, s, mask);
+        counts[b as usize].store(t, Ordering::Relaxed);
+    })?;
+    for (t, c) in topups.iter_mut().zip(counts) {
+        *t = c.into_inner();
     }
-    out.par_chunks_mut(p.geom.h * p.geom.w)
-        .zip(topups.par_iter_mut())
-        .enumerate()
-        .for_each_init(Scratch::default, |s, (b, (mask, t))| {
-            *t = p.draw(seed, first_index + b as u64, s, mask);
-        });
+    Ok(())
 }
 
 /// Largest radius (14 bisection steps on `[0, max(h, w)]`) whose saturated set holds `need` bins.

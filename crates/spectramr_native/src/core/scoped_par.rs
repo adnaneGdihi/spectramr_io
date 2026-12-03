@@ -3,8 +3,27 @@
 //! A forked DataLoader worker inherits a rayon pool whose threads did not survive the fork, so
 //! `par_iter` hangs in the child. Scoped threads are created and joined inside the call, so there is
 //! no pool state to inherit. Workers set `RAYON_NUM_THREADS=1`, which this honours, so they run inline.
+//! Every parallel kernel of the library runs here; none uses the global rayon pool.
 
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
+
+/// The count `set_threads` chose (0: `RAYON_NUM_THREADS`, else all cores), and whether a
+/// parallel call has run, after which the count is fixed for the process.
+static CHOSEN: AtomicUsize = AtomicUsize::new(0);
+static FIXED: AtomicBool = AtomicBool::new(false);
+
+/// Fix the thread count of every later call (0: `RAYON_NUM_THREADS`, else all cores). Only
+/// before the first parallel call, and only once: a later call raises instead of resizing.
+pub fn set_threads(n: usize) -> Result<(), String> {
+    if FIXED.swap(true, Ordering::SeqCst) {
+        return Err(
+            "thread count already initialised by an earlier call; set it once, first".into(),
+        );
+    }
+    CHOSEN.store(n, Ordering::SeqCst);
+    Ok(())
+}
 
 /// `RAYON_NUM_THREADS` that is set but not a non-negative integer.
 #[derive(Debug)]
@@ -30,9 +49,20 @@ fn parse_threads(v: Option<&std::ffi::OsStr>) -> Result<Option<usize>, BadThread
     }
 }
 
-/// Threads one call may use: `RAYON_NUM_THREADS` when positive, else the logical cores.
+/// Threads one call may use: the `set_threads` count, else `RAYON_NUM_THREADS` when positive,
+/// else the logical cores. The first call fixes the choice.
 pub fn threads() -> Result<usize, BadThreads> {
-    Ok(env_threads()?.unwrap_or_else(|| thread::available_parallelism().map_or(1, |n| n.get())))
+    FIXED.store(true, Ordering::SeqCst);
+    current()
+}
+
+/// [`threads`] without fixing the choice (for reporting it).
+pub fn current() -> Result<usize, BadThreads> {
+    match CHOSEN.load(Ordering::SeqCst) {
+        0 => Ok(env_threads()?
+            .unwrap_or_else(|| thread::available_parallelism().map_or(1, |n| n.get()))),
+        n => Ok(n),
+    }
 }
 
 /// A worker's panic, re-raised on the calling thread with its original payload.

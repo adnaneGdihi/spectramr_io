@@ -282,3 +282,26 @@ def test_planted_wrong_density_slope_fails_the_comparison(reference, slope):
     rs_core = native.poisson_disc(support & ~calib, radius, SEEDS, seed=1234, density_slope=slope)
     with pytest.raises(AssertionError, match="density profile"):
         _assert_same_mean(_band_profile(py_core), _band_profile(rs_core), "core density profile")
+
+
+def test_fork_after_parent_ran():
+    """A DataLoader worker forked after the parent drew a batch must draw again, not hang."""
+    import os
+    import signal
+
+    allowed = np.ones((64, 64), bool)
+    out = np.zeros((4, 64, 64), bool)
+    native.poisson_disc_into(allowed, 3.0, out, 7)  # the parent runs the batched path first
+    want = out.copy()
+    pid = os.fork()
+    if pid == 0:
+        signal.alarm(30)
+        ok = False
+        try:
+            again = np.zeros_like(out)
+            native.poisson_disc_into(allowed, 3.0, again, 7)
+            ok = bool((again == want).all())
+        finally:
+            os._exit(0 if ok else 1)
+    _, status = os.waitpid(pid, 0)
+    assert os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0, f"child status {status}"

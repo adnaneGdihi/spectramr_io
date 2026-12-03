@@ -1,27 +1,25 @@
 //! Thread pool and CPU-feature introspection, so profiles can stamp what actually ran and the
-//! rayon pool can be sized to share cores with torch/MKL instead of oversubscribing them.
+//! native thread count can be fixed to share cores with torch/MKL instead of oversubscribing them.
 
-use super::core::scoped_par::env_threads;
+use super::core::scoped_par::{current, env_threads, set_threads};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 
-/// Size the global rayon pool; 0 lets rayon choose (`RAYON_NUM_THREADS`, else all cores), as
-/// rayon documents. Only the first call can succeed; a second raises instead of silently keeping
-/// the old size, and so does a `RAYON_NUM_THREADS` rayon would ignore.
+/// Fix the thread count of every native parallel call (0: `RAYON_NUM_THREADS`, else all cores),
+/// sharing cores with torch/MKL. Only before the first parallel call: a later call raises instead
+/// of silently keeping the old size, and so does a `RAYON_NUM_THREADS` that is not a count.
 #[pyfunction]
 fn set_num_threads(n: usize) -> PyResult<()> {
     if n == 0 {
         env_threads().map_err(|e| PyValueError::new_err(e.0))?;
     }
-    rayon::ThreadPoolBuilder::new()
-        .num_threads(n)
-        .build_global()
-        .map_err(|e| PyRuntimeError::new_err(format!("rayon pool already initialised: {e}")))
+    set_threads(n).map_err(PyRuntimeError::new_err)
 }
 
+/// Threads a native parallel call uses.
 #[pyfunction]
-fn num_threads() -> usize {
-    rayon::current_num_threads()
+fn num_threads() -> PyResult<usize> {
+    current().map_err(|e| PyValueError::new_err(e.0))
 }
 
 /// Instruction sets the kernels can dispatch to on this CPU, widest first.

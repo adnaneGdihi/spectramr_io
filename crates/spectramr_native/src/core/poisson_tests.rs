@@ -44,7 +44,7 @@ fn saturated_sets_obey_the_distance_rule_and_stay_in_allowed() {
     let g = Geometry::new(&support, H, W, 1.3, SLOPE);
     let q = quantised_radius(H, W, 1.3, SLOPE);
     let mut out = vec![false; 6 * H * W];
-    saturate_batch_into(&g, 11, 0, &mut out);
+    saturate_batch_into(&g, 11, 0, &mut out).unwrap();
     for kept in out.chunks(H * W) {
         assert!(kept.iter().zip(&support).all(|(&k, &s)| !k || s));
         assert!(distance_rule_holds(kept, &q));
@@ -71,7 +71,7 @@ fn masks_hold_the_exact_count_and_the_whole_centre() {
     let q = quantised_radius(H, W, radius, SLOPE);
     let mut out = vec![false; 16 * H * W];
     let mut topups = vec![0u32; 16];
-    draw_batch_into(&p, 5, 0, &mut out, &mut topups);
+    draw_batch_into(&p, 5, 0, &mut out, &mut topups).unwrap();
     for (mask, &t) in out.chunks(H * W).zip(&topups) {
         assert_eq!(mask.iter().filter(|&&m| m).count(), count);
         assert!(calib.iter().zip(mask).all(|(&c, &m)| !c || m));
@@ -85,18 +85,20 @@ fn masks_hold_the_exact_count_and_the_whole_centre() {
 
 #[test]
 fn output_does_not_depend_on_the_thread_count() {
+    // The batch runs on every core's scoped thread; one sample per call runs inline.
     let p = problem(300, 1.1);
-    let run = |threads| {
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(threads)
-            .build()
-            .unwrap();
-        let mut out = vec![false; 24 * H * W];
-        let mut topups = vec![0u32; 24];
-        pool.install(|| draw_batch_into(&p, 99, 7, &mut out, &mut topups));
-        (out, topups)
-    };
-    assert_eq!(run(1), run(4));
+    let mut batched = (vec![false; 24 * H * W], vec![0u32; 24]);
+    draw_batch_into(&p, 99, 7, &mut batched.0, &mut batched.1).unwrap();
+    let mut inline = (vec![false; 24 * H * W], vec![0u32; 24]);
+    for (b, (mask, t)) in inline
+        .0
+        .chunks_mut(H * W)
+        .zip(inline.1.chunks_mut(1))
+        .enumerate()
+    {
+        draw_batch_into(&p, 99, 7 + b as u64, mask, t).unwrap();
+    }
+    assert_eq!(batched, inline);
 }
 
 #[test]
@@ -104,12 +106,12 @@ fn a_split_batch_equals_the_whole_batch() {
     let p = problem(300, 1.1);
     let mut whole = vec![false; 8 * H * W];
     let mut t = vec![0u32; 8];
-    draw_batch_into(&p, 3, 0, &mut whole, &mut t);
+    draw_batch_into(&p, 3, 0, &mut whole, &mut t).unwrap();
     let mut parts = vec![false; 8 * H * W];
     let (a, b) = parts.split_at_mut(4 * H * W);
     let (ta, tb) = t.split_at_mut(4);
-    draw_batch_into(&p, 3, 0, a, ta);
-    draw_batch_into(&p, 3, 4, b, tb);
+    draw_batch_into(&p, 3, 0, a, ta).unwrap();
+    draw_batch_into(&p, 3, 4, b, tb).unwrap();
     assert_eq!(whole, parts);
 }
 
@@ -118,7 +120,7 @@ fn seeds_and_samples_change_the_mask() {
     let p = problem(300, 1.1);
     let draw = |seed| {
         let mut out = vec![false; 2 * H * W];
-        draw_batch_into(&p, seed, 0, &mut out, &mut [0u32; 2]);
+        draw_batch_into(&p, seed, 0, &mut out, &mut [0u32; 2]).unwrap();
         out
     };
     let (a, b) = (draw(1), draw(2));
@@ -149,6 +151,6 @@ fn a_zero_radius_keeps_every_allowed_bin() {
     let (support, _) = grids();
     let g = Geometry::new(&support, H, W, 0.0, SLOPE);
     let mut out = vec![false; H * W];
-    saturate_batch_into(&g, 0, 0, &mut out);
+    saturate_batch_into(&g, 0, 0, &mut out).unwrap();
     assert_eq!(out, support);
 }

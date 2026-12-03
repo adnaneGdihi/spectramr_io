@@ -68,9 +68,9 @@ fn poisson_disc_into(
     let (dst, _) = batch_out(&mut out, h, w, first_index)?;
     py.detach(|| {
         let g = Geometry::new(a, h, w, radius, density_slope);
-        poisson::saturate_batch_into(&g, seed, first_index, dst);
-    });
-    Ok(())
+        poisson::saturate_batch_into(&g, seed, first_index, dst)
+    })
+    .map_err(err)
 }
 
 /// Allocating form of [`poisson_disc_into`]: returns `(batch, H, W)` bool.
@@ -126,8 +126,7 @@ fn poisson_masks_into<'py>(
     let mut topups = vec![0u32; batch];
     py.detach(|| -> Result<(), String> {
         let p = MaskProblem::new(s, c, (h, w), count, radius, density_slope)?;
-        poisson::draw_batch_into(&p, seed, first_index, dst, &mut topups);
-        Ok(())
+        poisson::draw_batch_into(&p, seed, first_index, dst, &mut topups)
     })
     .map_err(err)?;
     Ok(PyArray1::from_vec(py, topups))

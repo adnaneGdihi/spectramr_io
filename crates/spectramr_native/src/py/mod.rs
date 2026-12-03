@@ -36,7 +36,8 @@ fn magnitude<'py>(
         let dst = w
             .as_slice_mut()
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
-        py.detach(|| abs_kernel::magnitude_into(src, dst));
+        py.detach(|| abs_kernel::magnitude_into(src, dst))
+            .map_err(PyValueError::new_err)?;
     }
     Ok(out)
 }
@@ -59,7 +60,8 @@ fn magnitude_into(
     let dst = out
         .as_slice_mut()
         .map_err(|_| PyValueError::new_err("out must be C-contiguous"))?;
-    py.detach(|| abs_kernel::magnitude_into(src, dst));
+    py.detach(|| abs_kernel::magnitude_into(src, dst))
+        .map_err(PyValueError::new_err)?;
     Ok(())
 }
 

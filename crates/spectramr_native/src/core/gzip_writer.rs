@@ -2,8 +2,9 @@
 //! so one thread gives reproducible bytes. Writers write exactly the path given; publishing
 //! atomically belongs to `shared.utils.safe_io.atomic_publish`.
 
+use super::error::Error;
+use super::scoped_par;
 use libdeflater::{CompressionLvl, Compressor};
-use rayon::prelude::*;
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
@@ -30,7 +31,7 @@ fn member(lvl: CompressionLvl, data: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 /// Block length for `threads`: the whole input for one thread, else >= MIN_BLOCK. The output
-/// depends on `(data, level, threads)` only, never on the size of the rayon pool.
+/// depends on `(data, level, threads)` only, never on how many threads compress it.
 pub fn block_len(len: usize, threads: usize) -> usize {
     if threads <= 1 {
         len.max(1)
@@ -49,10 +50,10 @@ pub fn compress(data: &[u8], level: i64, threads: usize) -> Result<Vec<u8>, Stri
     if data.len() <= block {
         return member(lvl, data);
     }
-    let parts: Vec<Vec<u8>> = data
-        .par_chunks(block)
-        .map(|chunk| member(lvl, chunk))
-        .collect::<Result<_, _>>()?;
+    // Scoped threads, not the global rayon pool: a pool inherited across `fork` has no threads.
+    let blocks: Vec<&[u8]> = data.chunks(block).collect();
+    let parts = scoped_par::try_map(&blocks, |chunk| member(lvl, chunk).map_err(Error::Value))
+        .map_err(|e| e.to_string())?;
     Ok(parts.concat())
 }
 

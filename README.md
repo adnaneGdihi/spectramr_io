@@ -36,7 +36,9 @@ gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two la
 - **Cache:** parallel work is split in 192 KiB chunks (in+out). That assumes a >=256 KiB L2 on the
   cluster CPUs, which has not been checked there; confirm with `lscpu` and resize `CHUNK` if not.
 - **Zero copy:** torch allocates (pinned) memory; Rust fills it through `*_into` functions.
-- **Threads:** `set_num_threads` sizes rayon to share cores with torch/MKL; resizing raises.
+- **Threads:** every parallel kernel runs on scoped threads (`core/scoped_par.rs`), never a global
+  rayon pool, which does not survive `fork` into a DataLoader worker. `set_num_threads` (else
+  `RAYON_NUM_THREADS`, else all cores) fixes the count before the first parallel call; resizing raises.
 - **FFT, coil maps, losses:** stay in torch (cuFFT/cuBLAS/MKL, autograd). `fft2c` remains the one
   owner of the centering/normalisation semantics (non-negotiable 2).
 
@@ -44,9 +46,9 @@ gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two la
 
 `poisson_masks[_into]` ports the per-item draw `_draw_poisson` (`data/transforms/rep_mask_patterns.py`),
 and `poisson_disc[_into]` ports its core, `variable_density_poisson_disc`. Each call draws one batch,
-runs rayon across the samples and writes one `(B, H, W)` bool buffer. Sample `b` uses Philox4x32-10
+runs scoped threads across the samples and writes one `(B, H, W)` bool buffer. Sample `b` uses Philox4x32-10
 keyed by `(seed, first_index + b)`, so the output does not depend on the thread count. A batch of
-one runs inline and never starts the rayon pool. The contract and the points where this port differs
+one runs inline and never fixes the thread count. The contract and the points where this port differs
 from Python are listed in `src/core/poisson.rs`.
 
 `SPECTRAMR_POISSON_MASK_BACKEND` selects the saturation, read once at import by
