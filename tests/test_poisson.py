@@ -200,6 +200,7 @@ def test_planted_wrong_acceleration_fails(delta):
 # Python against Rust: same parameters, many seeds, compare distributions.
 from spectramr.data.transforms import rep_mask_patterns as rmp  # noqa: E402
 from spectramr.infrastructure.physics.sampling import MaskGenerator  # noqa: E402
+from spectramr.infrastructure.physics.sampling.mask_generator import poisson_backend  # noqa: E402
 
 CH, CW, SEEDS, R = 64, 56, 48, 4.0
 
@@ -237,12 +238,15 @@ def reference():
     support, calib = _comparison_grids()
     count = round(int(support.sum()) / R)
     allowed = torch.from_numpy(support & ~calib)
-    radius = rmp._poisson_radius(allowed, count - int(calib.sum()))
-    core = [
-        MaskGenerator.variable_density_poisson_disc(allowed, radius, _gen(s)) for s in range(SEEDS)
-    ]
-    s_t, c_t = torch.from_numpy(support), torch.from_numpy(calib)
-    masks = [rmp._draw_poisson(s_t, c_t, count, _gen(SEEDS + s)) for s in range(SEEDS)]
+    with pytest.MonkeyPatch.context() as mp:  # the oracle, whatever the run selected
+        mp.setattr(poisson_backend, "POISSON_BACKEND", "python")
+        radius = rmp._poisson_radius(allowed, count - int(calib.sum()))
+        core = [
+            MaskGenerator.variable_density_poisson_disc(allowed, radius, _gen(s))
+            for s in range(SEEDS)
+        ]
+        s_t, c_t = torch.from_numpy(support), torch.from_numpy(calib)
+        masks = [rmp._draw_poisson(s_t, c_t, count, _gen(SEEDS + s)) for s in range(SEEDS)]
     return support, calib, count, radius, np.stack(core), np.stack(masks)
 
 

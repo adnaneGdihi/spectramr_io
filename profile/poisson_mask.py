@@ -3,13 +3,18 @@
 The Python draw (`rep_mask_patterns._draw_poisson`) is a sequential per-bin loop and took ~30%
 of per-item loader time in a Scalene profile. The radius bisection is memoised in Python and
 passed to Rust, so every variant times the per-item draw only. Masks agree in distribution,
-not bit for bit (Philox vs torch RNG): see native/tests/test_poisson.py.
+not bit for bit (Philox vs torch RNG): see native/tests/test_poisson.py. "wired" is the loader's
+own path, `_draw_poisson` under SPECTRAMR_POISSON_MASK_BACKEND=native_philox: one seed draw, the
+B=1 kernel and the torch trim; the python rows pin the oracle whatever the variable says.
 """
 
 import torch
 from _harness import Recorder, bench, load_native, parse_args, resolve_device
 from spectramr.data.transforms import rep_mask_patterns as rmp
 from spectramr.infrastructure.physics.sampling import MaskGenerator
+from spectramr.infrastructure.physics.sampling.mask_generator import poisson_backend
+
+poisson_backend.POISSON_BACKEND = "python"
 
 H, W, EDGE, R, CENTER_FRACTION = 256, 256, 30, 4.0, 0.08  # ~24% zero-filled columns, as M4Raw
 
@@ -34,6 +39,14 @@ def python_core_loop(batch: int, support, calib, radius) -> torch.Tensor:
     return torch.stack(
         [MaskGenerator.variable_density_poisson_disc(allowed, radius, g) for g in gens]
     )
+
+
+def wired_native_loop(batch: int, support, calib, count) -> torch.Tensor:
+    poisson_backend.POISSON_BACKEND = "native_philox"
+    try:
+        return python_loop(batch, support, calib, count)
+    finally:
+        poisson_backend.POISSON_BACKEND = "python"
 
 
 def main() -> None:
@@ -70,6 +83,16 @@ def main() -> None:
             )
         if native is None:
             continue
+        rec.add(
+            "wired _draw_poisson native",
+            tag,
+            bench(
+                lambda: wired_native_loop(batch, support, calib, count),
+                on_cuda=False,
+                items=batch,
+                **kw,
+            ),
+        )
         rec.add(
             "rust per-item calls",
             tag,

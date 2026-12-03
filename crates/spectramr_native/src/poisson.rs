@@ -1,13 +1,12 @@
 //! Variable-density Poisson-disc masks, batched. Port of `variable_density_poisson_disc`
 //! (`infrastructure/physics/sampling/mask_generator/poisson.py`) and of the per-item draw
-//! `_draw_poisson` (`data/transforms/rep_mask_patterns.py`). UNWIRED: nothing in `src/` calls it.
-//!
+//! `_draw_poisson` (`data/transforms/rep_mask_patterns.py`). `src/` calls `poisson_disc` (batch 1,
+//! inline, no rayon pool) under `SPECTRAMR_POISSON_MASK_BACKEND=native_philox`; default `python`.
 //! Contract kept from Python:
 //! - Inputs: `(H, W)` bool grids; masks are `(H, W)` bool, one per sample.
 //! - Density: `rho = min(1, hypot((y - H//2)/(H/2), (x - W//2)/(W/2)))`; each bin carries the
 //!   quarter-bin radius `q = round_half_even(4 * radius * (1 + slope * rho))`, so the exclusion
-//!   radius grows from `radius` at DC to `radius * (1 + slope)` at the edge and the density
-//!   falls like `1/r^2`.
+//!   radius grows from `radius` at DC to `radius * (1 + slope)` at the edge, density ~ `1/r^2`.
 //! - Distance rule (random sequential adsorption to saturation): bins are visited once in a
 //!   uniform random order; a bin is kept unless it lies inside the disc `16 d^2 < q_j^2` of an
 //!   earlier kept bin `j`. Order-free consequence: every kept pair has `16 d^2 >= min(q_i, q_j)^2`.
@@ -15,15 +14,11 @@
 //!   saturated set is trimmed to a uniform `need`-subset or, when short, topped up uniformly
 //!   from `allowed` (top-up bins ignore the discs), then `calib` is added. So `|mask| == count`
 //!   exactly, `calib` is fully sampled and the achieved R is `|support| / count`.
-//! - `radius` is the caller's (Python bisects it once per support and memoises it);
-//!   [`bisect_radius`] is the same bisection with a fixed Philox stream.
+//! - `radius` is the caller's; [`bisect_radius`] is Python's bisection on a fixed Philox stream.
 //!
 //! Where this differs: the RNG is Philox4x32-10 keyed by `(seed, sample_index)`, not torch, so
-//! masks match Python in distribution only. The Python core and `_draw_poisson` validate nothing
-//! (`draw_rep_masks_2d` checks `count <= |calib|` and R afterwards); here a non-finite or
-//! negative radius or slope, `calib` outside `support`, `count <= |calib|` and
-//! `count > |support|` raise (Python returns a short mask for the last one). The Python
-//! docstring's "radius below 1 keeps every visited bin" holds only near DC when slope > 0.
+//! masks match Python in distribution only. Python validates nothing; here a bad radius or slope,
+//! `calib` outside `support`, `count <= |calib|` and `count > |support|` raise.
 
 use super::philox::Philox;
 use rayon::prelude::*;
@@ -166,6 +161,12 @@ struct Scratch {
 
 /// Saturated sets for samples `first_index..first_index + B` into `out` (`B * h * w`).
 pub fn saturate_batch_into(g: &Geometry, seed: u64, first_index: u64, out: &mut [bool]) {
+    if out.len() == g.h * g.w {
+        // One sample (the per-item loader draw) runs inline and never starts the rayon pool.
+        let mut s = Scratch::default();
+        let mut rng = Philox::new(seed, ORDER_STREAM, first_index);
+        return g.saturate(&mut rng, &mut s.order, &mut s.blocked, out);
+    }
     out.par_chunks_mut(g.h * g.w)
         .enumerate()
         .for_each_init(Scratch::default, |s, (b, kept)| {
@@ -257,6 +258,10 @@ pub fn draw_batch_into(
     out: &mut [bool],
     topups: &mut [u32],
 ) {
+    if out.len() == p.geom.h * p.geom.w {
+        topups[0] = p.draw(seed, first_index, &mut Scratch::default(), out);
+        return;
+    }
     out.par_chunks_mut(p.geom.h * p.geom.w)
         .zip(topups.par_iter_mut())
         .enumerate()
