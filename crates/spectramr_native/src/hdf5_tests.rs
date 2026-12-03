@@ -1,0 +1,164 @@
+//! Pure-Rust checks of the HDF5 data path; the h5py oracle tests are native/tests/test_hdf5.py.
+
+use super::hdf5::{Elem, Error, Layout, Plan, elem_of};
+use super::hdf5_data::{Dim, read};
+use super::hdf5_filters::unshuffle;
+use hdf5_reader::{ByteOrder, CompoundField, Datatype};
+use std::collections::HashMap;
+
+fn shuffle(src: &[u8], es: usize) -> Vec<u8> {
+    let n = src.len() / es;
+    let mut out = src.to_vec();
+    for i in 0..n {
+        for b in 0..es {
+            out[b * n + i] = src[i * es + b];
+        }
+    }
+    out
+}
+
+#[test]
+fn unshuffle_inverts_shuffle_for_every_width_and_tail() {
+    for es in [1usize, 2, 3, 4, 8, 16] {
+        for n in [0usize, 1, 31, 32, 33, 1000] {
+            let data: Vec<u8> = (0..n * es + 3).map(|i| (i * 37 % 251) as u8).collect();
+            let mut back = vec![0u8; data.len()];
+            unshuffle(&shuffle(&data, es), &mut back, es);
+            assert_eq!(back, data, "es={es} n={n}");
+        }
+    }
+}
+
+#[test]
+fn planted_unshuffle_with_wrong_width_differs() {
+    let data: Vec<u8> = (0..800u32).map(|i| (i % 251) as u8).collect();
+    let mut back = vec![0u8; data.len()];
+    unshuffle(&shuffle(&data, 8), &mut back, 4);
+    assert_ne!(back, data);
+}
+
+fn f(size: u8, order: ByteOrder) -> Datatype {
+    Datatype::FloatingPoint {
+        size,
+        byte_order: order,
+    }
+}
+
+fn complex(names: [&str; 2], offs: [u64; 2], w: u8, size: u32) -> Datatype {
+    let field = |k: usize| CompoundField {
+        name: names[k].into(),
+        byte_offset: offs[k] as u32,
+        datatype: f(w, ByteOrder::LittleEndian),
+    };
+    Datatype::Compound {
+        size,
+        fields: vec![field(0), field(1)],
+    }
+}
+
+#[test]
+fn h5py_complex_compounds_are_admitted() {
+    assert_eq!(
+        elem_of(&complex(["r", "i"], [0, 4], 4, 8)).unwrap(),
+        Elem::C64
+    );
+    assert_eq!(
+        elem_of(&complex(["r", "i"], [0, 8], 8, 16)).unwrap(),
+        Elem::C128
+    );
+    assert_eq!(elem_of(&f(4, ByteOrder::LittleEndian)).unwrap(), Elem::F32);
+}
+
+#[test]
+fn planted_compound_and_byte_order_violations_raise() {
+    let planted = [
+        complex(["i", "r"], [0, 4], 4, 8),   // swapped field order
+        complex(["r", "i"], [4, 0], 4, 8),   // swapped offsets
+        complex(["r", "i"], [0, 4], 4, 12),  // padded compound
+        complex(["re", "im"], [0, 4], 4, 8), // other names
+        f(4, ByteOrder::BigEndian),
+        f(2, ByteOrder::LittleEndian),
+    ];
+    for dt in planted {
+        assert!(
+            matches!(elem_of(&dt), Err(Error::Unsupported(_))),
+            "{dt:?} was admitted"
+        );
+    }
+}
+
+fn compact(shape: Vec<u64>) -> Plan {
+    let n: u64 = shape.iter().product();
+    Plan {
+        name: "/x".into(),
+        shape,
+        elem: Elem::U16,
+        layout: Layout::Compact((0..n as u16).flat_map(|v| v.to_le_bytes()).collect()),
+        filters: vec![],
+        fill: vec![0, 0],
+        attrs: vec![],
+    }
+}
+
+fn values(b: &[u8]) -> Vec<u16> {
+    b.as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes(*c))
+        .collect()
+}
+
+#[test]
+fn box_selection_matches_index_arithmetic() {
+    let plan = compact(vec![3, 4, 5]);
+    let sel = [
+        Dim { start: 1, count: 2 },
+        Dim { start: 1, count: 2 },
+        Dim { start: 2, count: 3 },
+    ];
+    let mut out = vec![0u8; 2 * 2 * 3 * 2];
+    let file = std::fs::File::open("/dev/null").unwrap();
+    read(&file, &plan, &sel, &mut out).unwrap();
+    let want: Vec<u16> = (1..3)
+        .flat_map(|a| (1..3).flat_map(move |b| (2..5).map(move |c| (a * 20 + b * 5 + c) as u16)))
+        .collect();
+    assert_eq!(values(&out), want);
+}
+
+#[test]
+fn planted_out_of_bounds_and_size_mismatch_raise() {
+    let plan = compact(vec![3, 4]);
+    let file = std::fs::File::open("/dev/null").unwrap();
+    let mut out = vec![0u8; 8];
+    let over = [Dim { start: 3, count: 1 }, Dim { start: 0, count: 4 }];
+    assert!(matches!(
+        read(&file, &plan, &over, &mut out),
+        Err(Error::Index(_))
+    ));
+    let rank = [Dim { start: 0, count: 1 }];
+    assert!(matches!(
+        read(&file, &plan, &rank, &mut out),
+        Err(Error::Index(_))
+    ));
+    let mut small = vec![0u8; 6];
+    let row = [Dim { start: 0, count: 1 }, Dim { start: 0, count: 4 }];
+    assert!(matches!(
+        read(&file, &plan, &row, &mut small),
+        Err(Error::Value(_))
+    ));
+}
+
+#[test]
+fn unallocated_chunks_read_as_the_fill_value() {
+    let mut plan = compact(vec![4, 4]);
+    plan.layout = Layout::Chunked {
+        dims: vec![2, 2],
+        entries: HashMap::new(),
+    };
+    plan.fill = 7u16.to_le_bytes().to_vec();
+    let file = std::fs::File::open("/dev/null").unwrap();
+    let mut out = vec![0u8; 3 * 3 * 2];
+    let sel = [Dim { start: 1, count: 3 }, Dim { start: 0, count: 3 }];
+    read(&file, &plan, &sel, &mut out).unwrap();
+    assert_eq!(values(&out), vec![7u16; 9]);
+}

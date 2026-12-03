@@ -2,7 +2,28 @@
 //! host-side work (loader manipulations, writers) and hands results back as numpy/torch buffers.
 
 mod abs_kernel;
+mod dicom;
+mod dicom_pixels;
+mod dicom_plan;
+mod dicom_py;
 mod gzip_writer;
+mod hdf5;
+mod hdf5_attrs_py;
+mod hdf5_data;
+mod hdf5_filters;
+mod hdf5_index;
+mod hdf5_open;
+mod hdf5_py;
+#[cfg(test)]
+mod hdf5_tests;
+mod hdf5_types;
+mod nifti;
+mod nifti_affine;
+mod nifti_data;
+mod nifti_gzip;
+mod nifti_kernels;
+mod nifti_py;
+mod nifti_x87;
 mod philox;
 mod png_writer;
 mod poisson;
@@ -66,6 +87,9 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(magnitude, m)?)?;
     m.add_function(wrap_pyfunction!(magnitude_into, m)?)?;
     poisson_py::register(m)?;
+    dicom_py::register(m)?;
+    nifti_py::register(m)?;
+    hdf5_py::register(m)?;
     gzip_writer::register(m)?;
     png_writer::register(m)?;
     runtime::register(m)

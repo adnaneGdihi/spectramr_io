@@ -1,0 +1,145 @@
+//! Chunk decoding for the HDF5 reader: pread, libdeflate inflate and a blocked unshuffle,
+//! the last stage writing straight into the destination. Filters other than deflate and
+//! shuffle raise.
+
+use super::hdf5::Result;
+use super::hdf5::{Error, Plan};
+use hdf5_reader::chunk_index::ChunkEntry;
+use std::cell::RefCell;
+use std::fs::File;
+use std::os::unix::fs::FileExt;
+
+const DEFLATE: u16 = 1;
+const SHUFFLE: u16 = 2;
+
+fn unshuffle_n<const E: usize>(src: &[u8], dst: &mut [u8], n: usize) {
+    const B: usize = 32;
+    let blocks = n / B;
+    for blk in 0..blocks {
+        let mut tile = [[0u8; E]; B];
+        for b in 0..E {
+            let plane = &src[b * n + blk * B..b * n + blk * B + B];
+            for j in 0..B {
+                tile[j][b] = plane[j];
+            }
+        }
+        dst[blk * B * E..(blk + 1) * B * E].copy_from_slice(tile.as_flattened());
+    }
+    for i in blocks * B..n {
+        for b in 0..E {
+            dst[i * E + b] = src[b * n + i];
+        }
+    }
+}
+
+/// Inverse of the HDF5 byte shuffle; trailing bytes past the last whole element are not shuffled.
+pub fn unshuffle(src: &[u8], dst: &mut [u8], es: usize) {
+    let n = if es > 1 { src.len() / es } else { 0 };
+    match es {
+        2 => unshuffle_n::<2>(src, dst, n),
+        4 => unshuffle_n::<4>(src, dst, n),
+        8 => unshuffle_n::<8>(src, dst, n),
+        16 => unshuffle_n::<16>(src, dst, n),
+        _ => (0..n * es).for_each(|o| dst[o] = src[(o % es) * n + o / es]),
+    }
+    dst[n * es..].copy_from_slice(&src[n * es..]);
+}
+
+struct Scratch {
+    a: Vec<u8>,
+    b: Vec<u8>,
+    inflate: libdeflater::Decompressor,
+}
+
+thread_local! {
+    static SCRATCH: RefCell<Scratch> = RefCell::new(Scratch {
+        a: Vec::new(), b: Vec::new(), inflate: libdeflater::Decompressor::new(),
+    });
+}
+
+fn stage(
+    id: u16,
+    cd: &[u32],
+    es: usize,
+    inflate: &mut libdeflater::Decompressor,
+    src: &[u8],
+    dst: &mut [u8],
+) -> Result<()> {
+    match id {
+        DEFLATE => match inflate.zlib_decompress(src, dst) {
+            Ok(n) if n == dst.len() => Ok(()),
+            Ok(n) => Err(Error::Io(format!(
+                "chunk inflates to {n} bytes, expected {}",
+                dst.len()
+            ))),
+            Err(e) => Err(Error::Io(format!("corrupt deflate chunk: {e}"))),
+        },
+        SHUFFLE if src.len() == dst.len() => {
+            unshuffle(src, dst, cd.first().map_or(es, |&v| v as usize).max(1));
+            Ok(())
+        }
+        SHUFFLE => Err(Error::Io("shuffle stage length mismatch".into())),
+        _ => Err(Error::Unsupported(format!(
+            "HDF5 filter id {id} (deflate and shuffle only)"
+        ))),
+    }
+}
+
+/// The chunk at `e`, every active filter undone, written into `dst` (one whole chunk of bytes).
+pub fn decode_chunk(
+    file: &File,
+    file_len: u64,
+    plan: &Plan,
+    e: &ChunkEntry,
+    dst: &mut [u8],
+) -> Result<()> {
+    // Indexes of unfiltered datasets may store no chunk size; the chunk is then exactly `dst`.
+    let size = if plan.filters.is_empty() {
+        dst.len() as u64
+    } else {
+        e.size
+    };
+    if e.address.checked_add(size).is_none_or(|end| end > file_len) {
+        return Err(Error::Io(format!(
+            "chunk at {} of {size} bytes lies past EOF {file_len}",
+            e.address
+        )));
+    }
+    let active: Vec<_> = plan
+        .filters
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i >= 32 || e.filter_mask & (1 << i) == 0)
+        .map(|(_, f)| f)
+        .collect();
+    let io = |r: std::io::Result<()>| r.map_err(|x| Error::Io(format!("chunk read: {x}")));
+    if active.is_empty() {
+        if size != dst.len() as u64 {
+            return Err(Error::Io(format!(
+                "unfiltered chunk holds {size} bytes, expected {}",
+                dst.len()
+            )));
+        }
+        return io(file.read_exact_at(dst, e.address));
+    }
+    SCRATCH.with(|cell| {
+        let s = &mut *cell.borrow_mut();
+        let (mut cur, mut spare) = (std::mem::take(&mut s.a), std::mem::take(&mut s.b));
+        cur.resize(size as usize, 0);
+        let mut r = io(file.read_exact_at(&mut cur, e.address));
+        for (i, (id, cd)) in active.iter().rev().enumerate() {
+            if r.is_err() {
+                break;
+            }
+            if i + 1 == active.len() {
+                r = stage(*id, cd, plan.elem.size(), &mut s.inflate, &cur, dst);
+            } else {
+                spare.resize(dst.len(), 0);
+                r = stage(*id, cd, plan.elem.size(), &mut s.inflate, &cur, &mut spare);
+                std::mem::swap(&mut cur, &mut spare);
+            }
+        }
+        (s.a, s.b) = (cur, spare);
+        r
+    })
+}

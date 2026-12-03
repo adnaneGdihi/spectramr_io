@@ -1,0 +1,245 @@
+//! Read-only HDF5 for k-space files: `hdf5-reader` (pure Rust) parses the metadata, and
+//! `hdf5_data` reads the raw data straight into the caller's buffer. Element types are the
+//! little-endian numerics, h5py's bool enum and h5py's `{r, i}` complex compounds; filters are
+//! deflate and shuffle. Anything else raises instead of being read approximately.
+
+use super::hdf5_index;
+pub use super::hdf5_open::{close_all, max_open, open, open_count};
+pub use super::hdf5_types::{Elem, elem_of};
+use hdf5_reader::chunk_index::ChunkEntry;
+use hdf5_reader::messages::HdfMessage;
+use hdf5_reader::messages::layout::DataLayout;
+use hdf5_reader::{Attribute, Hdf5File};
+use std::collections::HashMap;
+use std::fs::File;
+use std::sync::{Arc, Mutex, OnceLock};
+
+#[derive(Debug)]
+pub enum Error {
+    Index(String),
+    Key(String),
+    Value(String),
+    Unsupported(String),
+    Io(String),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+pub fn fmt_err(e: impl std::fmt::Display) -> Error {
+    Error::Io(e.to_string())
+}
+
+pub enum Layout {
+    Compact(Vec<u8>),
+    /// File offset of the data (`None` when never written) and its stored byte length.
+    Contiguous(Option<u64>, u64),
+    Chunked {
+        dims: Vec<u64>,
+        entries: HashMap<Vec<u64>, ChunkEntry>,
+    },
+}
+
+/// Everything a read needs, parsed once per open file and dataset.
+pub struct Plan {
+    pub name: String,
+    pub shape: Vec<u64>,
+    pub elem: Elem,
+    pub layout: Layout,
+    /// (filter id, client data) in the order they were applied on write.
+    pub filters: Vec<(u16, Vec<u32>)>,
+    pub fill: Vec<u8>,
+    pub attrs: Vec<Attribute>,
+}
+
+pub struct Open {
+    pub file: Arc<File>,
+    h5: Hdf5File,
+    plans: Mutex<HashMap<String, Arc<Plan>>>,
+    root_attrs: OnceLock<Vec<Attribute>>,
+}
+
+impl Open {
+    pub fn new(file: Arc<File>, h5: Hdf5File) -> Self {
+        Open {
+            file,
+            h5,
+            plans: Mutex::new(HashMap::new()),
+            root_attrs: OnceLock::new(),
+        }
+    }
+}
+
+fn dataset_names(h5: &Hdf5File) -> Result<Vec<String>> {
+    let mut names = Vec::new();
+    let mut stack = vec![(String::new(), h5.root_group().map_err(fmt_err)?)];
+    while let Some((prefix, group)) = stack.pop() {
+        let (groups, datasets) = group.member_names().map_err(fmt_err)?;
+        names.extend(datasets.iter().map(|d| format!("{prefix}{d}")));
+        for g in groups {
+            stack.push((format!("{prefix}{g}/"), group.group(&g).map_err(fmt_err)?));
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
+impl Open {
+    /// The root group's attributes (fastMRI keeps `acquisition`, `max`, `norm` there).
+    pub fn file_attrs(&self) -> Result<Vec<Attribute>> {
+        if let Some(a) = self.root_attrs.get() {
+            return Ok(a.clone());
+        }
+        let a = self
+            .h5
+            .root_group()
+            .and_then(|g| g.attributes())
+            .map_err(fmt_err)?;
+        Ok(self.root_attrs.get_or_init(|| a).clone())
+    }
+
+    /// The plan for `key`, or for the file's only dataset when `key` is `None` (as `readers/hdf5.py`).
+    pub fn plan(&self, path: &str, key: Option<&str>) -> Result<Arc<Plan>> {
+        let wanted = key.unwrap_or("").trim_start_matches('/').to_string();
+        if let Some(p) = self.plans.lock().map_err(fmt_err)?.get(&wanted) {
+            return Ok(p.clone());
+        }
+        let name = match key {
+            Some(_) => wanted.clone(),
+            None => match dataset_names(&self.h5)?.as_slice() {
+                [only] => only.clone(),
+                names => {
+                    return Err(Error::Value(format!(
+                        "{path} holds datasets {names:?}; name one with Selector(key=...)"
+                    )));
+                }
+            },
+        };
+        let plan = Arc::new(self.build(path, &name)?);
+        self.plans
+            .lock()
+            .map_err(fmt_err)?
+            .insert(wanted, plan.clone());
+        Ok(plan)
+    }
+
+    fn build(&self, path: &str, name: &str) -> Result<Plan> {
+        let ds = self.h5.dataset(name).map_err(|e| {
+            let names = dataset_names(&self.h5).unwrap_or_default();
+            if names.iter().any(|n| n == name) {
+                return Error::Unsupported(format!(
+                    "{path}: dataset '{name}' cannot be opened: {e}"
+                ));
+            }
+            Error::Key(format!(
+                "{path} has no dataset '{name}'; datasets: {names:?}"
+            ))
+        })?;
+        let elem = elem_of(ds.dtype())?;
+        let header = self.h5.get_or_parse_header(ds.address()).map_err(fmt_err)?;
+        let sb = self.h5.superblock();
+        let (mut layout, mut filters, mut fill) = (None, Vec::new(), vec![0u8; elem.size()]);
+        for m in &header.messages {
+            match m {
+                HdfMessage::DataLayout(l) => layout = Some(l.layout.clone()),
+                HdfMessage::FilterPipeline(p) => {
+                    filters = p
+                        .filters
+                        .iter()
+                        .map(|f| (f.id, f.client_data.clone()))
+                        .collect()
+                }
+                HdfMessage::FillValue(f) => {
+                    if let Some(v) = f.value.as_ref().filter(|v| v.len() == elem.size()) {
+                        fill.clone_from(v);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let shape = ds.shape().to_vec();
+        // As libhdf5: a dimension above its stored maximum is a corrupt dataspace.
+        let max = ds.max_dims().filter(|m| m.len() == shape.len());
+        if let Some(k) =
+            max.and_then(|m| (0..shape.len()).find(|&k| m[k] != u64::MAX && shape[k] > m[k]))
+        {
+            return Err(Error::Io(format!(
+                "{name}: dataspace dim {k} size {} exceeds its maximum",
+                shape[k]
+            )));
+        }
+        let undefined = |a: u64| a == u64::MAX >> (64 - 8 * u32::from(sb.offset_size));
+        let layout = match layout.ok_or_else(|| Error::Io(format!("{name}: no layout message")))? {
+            DataLayout::Compact { data } => Layout::Compact(data),
+            DataLayout::Contiguous { address, size } => Layout::Contiguous(
+                (!undefined(address)).then_some(sb.base_address.saturating_add(address)),
+                size,
+            ),
+            DataLayout::Chunked {
+                address,
+                dims,
+                chunk_indexing,
+                ..
+            } => {
+                let ndim = shape.len();
+                // Layout v4 keeps the element size as a trailing chunk dimension.
+                let trailing = dims.len() == ndim + 1 && dims[ndim] as usize == elem.size();
+                let cdims = dims[..if trailing { ndim } else { dims.len() }].to_vec();
+                if cdims.len() != ndim || cdims.contains(&0) {
+                    return Err(Error::Io(format!(
+                        "{name}: chunk dims {dims:?} do not fit shape {shape:?}"
+                    )));
+                }
+                let found = if undefined(address) {
+                    Vec::new()
+                } else {
+                    hdf5_index::chunk_entries(
+                        &self.h5,
+                        address,
+                        &shape,
+                        &cdims,
+                        elem.size(),
+                        chunk_indexing.as_ref(),
+                    )?
+                };
+                let mut entries = HashMap::with_capacity(found.len());
+                for mut e in found {
+                    e.offsets.truncate(ndim);
+                    e.address = e.address.saturating_add(sb.base_address);
+                    // As libhdf5: a key off the chunk grid is corrupt; one past the extent is stale.
+                    if e.offsets
+                        .iter()
+                        .zip(&cdims)
+                        .any(|(&o, &c)| o % u64::from(c) != 0)
+                    {
+                        return Err(Error::Io(format!(
+                            "{name}: bad chunk coordinate {:?}",
+                            e.offsets
+                        )));
+                    }
+                    if e.offsets.iter().zip(&shape).any(|(&o, &n)| o >= n) {
+                        continue;
+                    }
+                    if let Some(dup) = entries.insert(e.offsets.clone(), e) {
+                        return Err(Error::Io(format!(
+                            "{name}: chunk {:?} indexed twice",
+                            dup.offsets
+                        )));
+                    }
+                }
+                Layout::Chunked {
+                    dims: cdims.iter().map(|&d| u64::from(d)).collect(),
+                    entries,
+                }
+            }
+        };
+        Ok(Plan {
+            name: format!("/{name}"),
+            shape,
+            elem,
+            layout,
+            filters,
+            fill,
+            attrs: ds.attributes(),
+        })
+    }
+}

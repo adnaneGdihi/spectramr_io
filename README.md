@@ -31,22 +31,35 @@ Layout: `crates/spectramr_native/` (PyO3 + rust-numpy, abi3-py312) · `profile/`
 - **FFT, coil maps, losses:** stay in torch (cuFFT/cuBLAS/MKL, autograd). `fft2c` remains the one
   owner of the centering/normalisation semantics (non-negotiable 2).
 
-## Poisson-disc rep masks (UNWIRED)
+## Poisson-disc rep masks (wired behind a setting, default Python)
 
 `poisson_masks[_into]` ports the per-item draw `_draw_poisson` (`data/transforms/rep_mask_patterns.py`),
 and `poisson_disc[_into]` ports its core, `variable_density_poisson_disc`. Each call draws one batch,
 runs rayon across the samples and writes one `(B, H, W)` bool buffer. Sample `b` uses Philox4x32-10
-keyed by `(seed, first_index + b)`, so the output does not depend on the thread count. The contract
-and the points where this port differs from Python are listed in `src/poisson.rs`.
+keyed by `(seed, first_index + b)`, so the output does not depend on the thread count. A batch of
+one runs inline and never starts the rayon pool. The contract and the points where this port differs
+from Python are listed in `src/poisson.rs`.
+
+`SPECTRAMR_POISSON_MASK_BACKEND` selects the saturation, read once at import by
+`infrastructure/physics/sampling/mask_generator/poisson_backend.py`: `python` (default, the oracle)
+or `native_philox`. Selecting `native_philox` without the extension raises. The one seam is
+`variable_density_poisson_disc`, so the radius bisection and `_draw_poisson` both follow it. The
+native path draws one 63-bit seed from the caller's torch generator and calls `poisson_disc` with
+batch 1; the trim and top-up stay in torch. Train and infer provenance stamp the backend, its RNG and
+`equivalence_to_python: distribution-only`. DataLoader workers set `RAYON_NUM_THREADS=1`
+(`core/dataloader_workers.py`).
 
 The masks match Python **in distribution only**, because the generator is Philox and not torch.
-`tests/test_poisson.py` compares the count, density profile and achieved R over many seeds. The
-q-map is the only output that is bitwise identical. **Nothing in `src/` calls this kernel yet.**
-Wiring it into `_draw_poisson` is a later phase, and it would change every Poisson rep mask that is
-already drawn. `profile/poisson_mask.py` has not been run yet.
+Selecting `native_philox` changes every Poisson rep mask a run draws. `tests/test_poisson.py` and
+`tests/unit/infrastructure/physics/sampling/mask_generator/test_poisson.py` compare the count,
+distance rule, density profile and achieved R over many seeds. The q-map is the only output that is
+bitwise identical.
 
-The loop stamps discs one at a time in a random order, and its memory access is scattered. It has no
-`multiversion` SIMD variant. Measured on a shared laptop (256x256, R=4): the Python draw takes about 34 ms per mask; Rust takes 1.65 ms called once per mask, 0.44 ms per mask batched by 8, 0.27 ms batched by 64. The masks agree in distribution with Python's, not bit for bit.
+`profile/poisson_mask.py`, 256x256, R=4, one niced process on a shared i5-1145G7, median of 20
+reps (masks/s): Python `_draw_poisson` 15.8; wired `_draw_poisson` on `native_philox` 380 (per item,
+what a loader worker sees); Rust per-item calls 497; Rust batched by 8 1548, by 64 1749.
+The loop stamps discs one at a time in a random order with scattered memory access, so it has no
+`multiversion` SIMD variant.
 
 ## GPU (not built yet)
 

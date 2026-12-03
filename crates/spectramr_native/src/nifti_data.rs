@@ -1,0 +1,230 @@
+//! NIfTI voxel decoding: locate the selected bytes (seek for `.nii`, inflate for `.nii.gz`), then
+//! byte-swap or scale them into the caller's buffer. Scaling is `f32(f64(x) * slope + inter)`,
+//! two separately rounded f64 operations (never `mul_add`), as `volumes/encodings.py::decode`.
+//!
+//! No rayon here: the reader runs inside forked DataLoader workers, and a child forked after the
+//! parent touched the rayon pool inherits a pool without threads, so `par_iter` would hang.
+//! The conversion loops are `multiversion` SIMD and sequential; inflate is sequential anyway.
+
+use super::nifti::{DType, Header, NiftiError, Result, fmt_err, header_len, parse_header};
+use super::nifti_gzip::inflate;
+pub use super::nifti_gzip::{inflate_into, isize_hint};
+use super::nifti_kernels::{scale_into, swap_in_place};
+use std::fs::File;
+use std::io::Read;
+use std::os::unix::fs::FileExt;
+use std::path::Path;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Select {
+    All,
+    /// `(Ellipsis, k)`: one index on the last on-disk axis (negative counts from the end).
+    Last(i64),
+}
+
+enum Source {
+    File(File),
+    /// The inflated stream from byte 0 (header included), at least up to the selection's end.
+    Memory(Vec<u8>),
+}
+
+pub struct Opened {
+    pub header: Header,
+    pub scaling: Option<(f64, f64)>,
+    pub out_shape: Vec<usize>,
+    pub n_elems: usize,
+    byte_start: usize,
+    source: Source,
+}
+
+impl Opened {
+    pub fn out_dtype(&self) -> DType {
+        if self.scaling.is_some() {
+            DType::F32
+        } else {
+            self.header.dtype
+        }
+    }
+    fn byte_len(&self) -> usize {
+        self.n_elems * self.header.dtype.size()
+    }
+}
+
+/// Element range `(start, count)` and output shape for `sel`; `Err(Index)` when out of range.
+fn select(dims: &[usize], sel: Select) -> Result<(usize, usize, Vec<usize>)> {
+    let total = dims
+        .iter()
+        .try_fold(1usize, |a, &d| a.checked_mul(d))
+        .ok_or_else(|| NiftiError::Format(format!("shape {dims:?} overflows")))?;
+    let Select::Last(k) = sel else {
+        return Ok((0, total, dims.to_vec()));
+    };
+    let (&last, rest) = dims.split_last().expect("ndim >= 1");
+    let idx = if k < 0 { k + last as i64 } else { k };
+    if idx < 0 || idx >= last as i64 {
+        return Err(NiftiError::Index(format!(
+            "slice index {k} out of range for last axis of size {last} (shape {dims:?})"
+        )));
+    }
+    let n: usize = rest.iter().product();
+    Ok((idx as usize * n, n, rest.to_vec()))
+}
+
+fn plan(header: Header, sel: Select, source: Source) -> Result<Opened> {
+    let scaling = header.scaling()?;
+    let (start, n_elems, out_shape) = select(&header.dims, sel)?;
+    let byte_start = header.vox_offset as usize + start * header.dtype.size();
+    Ok(Opened {
+        header,
+        scaling,
+        out_shape,
+        n_elems,
+        byte_start,
+        source,
+    })
+}
+
+/// A file as read from disk: the whole compressed stream for gzip (by magic), else the handle.
+pub enum Input {
+    Gz(Vec<u8>),
+    File(File),
+}
+
+pub fn read_input(path: &Path) -> Result<Input> {
+    let mut file = File::open(path)?;
+    let mut head = [0u8; 2];
+    if file.read_at(&mut head, 0)? == 2 && head == [0x1f, 0x8b] {
+        let mut gz = Vec::new();
+        file.read_to_end(&mut gz)?;
+        return Ok(Input::Gz(gz));
+    }
+    Ok(Input::File(file))
+}
+
+fn truncated<T>(need: usize, have: u64) -> Result<T> {
+    fmt_err(format!(
+        "truncated: data needs {need} bytes, file has {have}"
+    ))
+}
+
+/// The plan for an inflated stream (header at byte 0); the caller keeps the bytes.
+pub fn plan_stream(stream: &[u8], sel: Select) -> Result<Opened> {
+    let len = header_len(stream).filter(|&l| stream.len() >= l);
+    let len =
+        len.ok_or_else(|| NiftiError::Format("stream ends inside the NIfTI header".into()))?;
+    let p = plan(
+        parse_header(&stream[..len])?,
+        sel,
+        Source::Memory(Vec::new()),
+    )?;
+    let need = p.byte_start + p.byte_len();
+    if stream.len() < need {
+        return truncated(need, stream.len() as u64);
+    }
+    Ok(p)
+}
+
+/// Parse the header and position on the selection; gzip is inflated up to the selection's end.
+pub fn open(input: Input, sel: Select) -> Result<Opened> {
+    let file = match input {
+        Input::File(f) => f,
+        Input::Gz(gz) => {
+            let mut end = None;
+            let buf = inflate(&gz, |b| {
+                let Some(len) = header_len(b).filter(|&l| b.len() >= l) else {
+                    return Ok(None);
+                };
+                let p = plan(parse_header(&b[..len])?, sel, Source::Memory(Vec::new()))?;
+                end = Some(p.byte_start + p.byte_len());
+                Ok(end)
+            })?;
+            let mut p = plan_stream(&buf, sel)?;
+            p.source = Source::Memory(buf);
+            return Ok(p);
+        }
+    };
+    let mut hdr = vec![0u8; 540];
+    let got = read_up_to(&file, &mut hdr)?;
+    let p = plan(parse_header(&hdr[..got])?, sel, Source::File(file))?;
+    let Source::File(f) = &p.source else {
+        unreachable!()
+    };
+    let (need, have) = (p.byte_start + p.byte_len(), f.metadata()?.len());
+    if have < need as u64 {
+        return truncated(need, have);
+    }
+    Ok(p)
+}
+
+fn read_up_to(f: &File, buf: &mut [u8]) -> std::io::Result<usize> {
+    let mut got = 0;
+    while got < buf.len() {
+        match f.read_at(&mut buf[got..], got as u64)? {
+            0 => break,
+            n => got += n,
+        }
+    }
+    Ok(got)
+}
+
+impl Opened {
+    pub fn byte_range(&self) -> std::ops::Range<usize> {
+        self.byte_start..self.byte_start + self.byte_len()
+    }
+
+    /// Whether the stored byte order differs from this machine's.
+    pub fn swap_needed(&self) -> bool {
+        self.header.big_endian == cfg!(target_endian = "little") && self.header.dtype.size() > 1
+    }
+
+    /// Write the selection into `out`: `byte_len()` bytes of the stored dtype when unscaled, else
+    /// `n_elems` float32 values (as bytes). The caller has checked dtype and length.
+    pub fn fill(self, out: &mut [u8]) -> Result<()> {
+        let range = self.byte_range();
+        match &self.source {
+            Source::Memory(m) => self.fill_from(m, out),
+            Source::File(f) if self.scaling.is_none() => {
+                f.read_exact_at(&mut out[..range.len()], range.start as u64)?;
+                if self.swap_needed() {
+                    swap_in_place(&mut out[..range.len()], self.header.dtype.size());
+                }
+                Ok(())
+            }
+            Source::File(f) => {
+                let mut raw = vec![0u8; range.len()];
+                f.read_exact_at(&mut raw, range.start as u64)?;
+                self.decode(&raw, out)
+            }
+        }
+    }
+
+    /// [`Opened::fill`] from an inflated stream that starts at the header.
+    pub fn fill_from(&self, stream: &[u8], out: &mut [u8]) -> Result<()> {
+        let src = &stream[self.byte_range()];
+        if self.scaling.is_none() {
+            out[..src.len()].copy_from_slice(src);
+            if self.swap_needed() {
+                swap_in_place(&mut out[..src.len()], self.header.dtype.size());
+            }
+            return Ok(());
+        }
+        self.decode(src, out)
+    }
+
+    fn decode(&self, src: &[u8], out: &mut [u8]) -> Result<()> {
+        let (slope, inter) = self.scaling.expect("decode is the scaled path");
+        let swap = self.header.big_endian == cfg!(target_endian = "little");
+        let dst: &mut [f32] = bytemuck_f32(out, self.n_elems)?;
+        scale_into(self.header.dtype, src, swap, slope, inter, dst);
+        Ok(())
+    }
+}
+
+fn bytemuck_f32(out: &mut [u8], n: usize) -> Result<&mut [f32]> {
+    // SAFETY: f32 has no invalid bit patterns; prefix/suffix are checked empty below.
+    let (pre, mid, _) = unsafe { out.align_to_mut::<f32>() };
+    if !pre.is_empty() || mid.len() < n {
+        return fmt_err("output buffer is not an aligned float32 buffer of the right size");
+    }
+    Ok(&mut mid[..n])
+}
