@@ -34,3 +34,4 @@ pub mod poisson;
 pub mod reader;
 pub mod scoped_par;
 pub mod select;
+pub mod uninit;

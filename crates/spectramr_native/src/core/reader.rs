@@ -5,6 +5,8 @@
 use super::dtype::DType;
 use super::error::{Error, Result};
 use super::select::Selector;
+use super::uninit;
+use std::mem::MaybeUninit;
 use std::path::Path;
 
 /// Memory order of the returned array: C, or Fortran for formats stored column-major (NIfTI).
@@ -99,6 +101,14 @@ pub trait Reader: Sized + Send {
 
     /// Decode the selection into `out`, exactly `layout().nbytes()` bytes in `layout().order`.
     fn read_into(self, out: &mut [u8]) -> Result<()>;
+
+    /// [`Reader::read_into`] over the binding's `numpy.empty` buffer. The default zero-fills and
+    /// decodes; a format that writes each byte once overrides it and skips the fill.
+    fn read_into_uninit(self, out: &mut [MaybeUninit<u8>]) -> Result<()> {
+        out.fill(MaybeUninit::new(0));
+        // SAFETY: the fill above initialised every byte.
+        self.read_into(unsafe { uninit::assume_init(out) })
+    }
 }
 
 /// `out` as `n` values of `T`. The binding allocates typed arrays, so a misaligned buffer is a bug.

@@ -36,6 +36,8 @@ gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two la
 - **Cache:** parallel work is split in 192 KiB chunks (in+out). That assumes a >=256 KiB L2 on the
   cluster CPUs, which has not been checked there; confirm with `lscpu` and resize `CHUNK` if not.
 - **Zero copy:** torch allocates (pinned) memory; Rust fills it through `*_into` functions.
+- **Uninitialised decode:** `read_*` allocates with `numpy.empty` and a reader that writes each byte once
+  overrides `Reader::read_into_uninit` (npy, pread per run); others zero-fill first. `core/uninit.rs` holds the only `MaybeUninit` views.
 - **Threads:** every parallel kernel runs on scoped threads (`core/scoped_par.rs`), never a global
   rayon pool, which does not survive `fork` into a DataLoader worker. `set_num_threads` (else
   `RAYON_NUM_THREADS`, else all cores) fixes the count before the first parallel call; resizing raises.

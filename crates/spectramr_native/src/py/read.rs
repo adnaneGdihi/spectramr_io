@@ -2,7 +2,7 @@
 //! `Error` to its Python exception, `Attrs` to a dict, and a `Reader` driven into a fresh
 //! numpy array or a caller's array with the GIL released for open and decode.
 
-use super::alloc::{as_bytes, with_dtype, zeros};
+use super::alloc::{as_bytes, as_uninit_bytes, empty, with_dtype, zeros};
 use super::core::dtype::DType;
 use super::core::error::Error;
 use super::core::reader::{Attr, Attrs, Layout, Order, Reader};
@@ -13,6 +13,7 @@ use pyo3::exceptions::{
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyEllipsis, PyList, PySlice, PyString, PyTuple};
+use std::mem::MaybeUninit;
 use std::path::Path;
 
 /// `(array, attrs)`, what every `read_*` returns.
@@ -134,10 +135,31 @@ pub fn fill_new<'py>(
     })
 }
 
+/// [`fill_new`] over a `numpy.empty` array: `fill` must write every byte, and the array is
+/// returned only when it does.
+pub fn fill_new_uninit<'py>(
+    py: Python<'py>,
+    format: &str,
+    layout: &Layout,
+    fill: impl FnOnce(&mut [MaybeUninit<u8>]) -> Result<(), Error> + Send,
+) -> PyResult<Bound<'py, PyAny>> {
+    with_dtype!(layout.dtype, T => {
+        let a = empty::<T>(py, &layout.shape, layout.order == Order::F)?;
+        {
+            let mut rw = a.try_readwrite().map_err(|e| PyValueError::new_err(e.to_string()))?;
+            let s = rw.as_slice_mut().map_err(|e| PyValueError::new_err(e.to_string()))?;
+            py.detach(|| fill(as_uninit_bytes(s))).map_err(|e| to_py(format, e))?;
+        }
+        Ok(a.into_any())
+    })
+}
+
 /// `(array, attrs)` of an opened source.
 pub fn record<'py, R: Reader>(py: Python<'py>, src: R) -> PyResult<Record<'py>> {
     let attrs = dict(py, &src.attrs().map_err(|e| to_py(R::FORMAT, e))?)?;
-    let array = fill_new(py, R::FORMAT, &src.layout(), |out| src.read_into(out))?;
+    let array = fill_new_uninit(py, R::FORMAT, &src.layout(), |out| {
+        src.read_into_uninit(out)
+    })?;
     Ok((array, attrs))
 }
 
