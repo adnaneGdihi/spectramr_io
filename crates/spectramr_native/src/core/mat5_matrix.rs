@@ -39,10 +39,21 @@ pub(super) fn sub(b: &mut Bytes, at: u64, big: bool, stop: u64) -> Result<Tag> {
     Ok(t)
 }
 
+/// Flags, dims, a variable name or a struct's field-name table: 16 MiB is 250,000 fields.
+const HEADER_FIELD_MAX: u64 = 16 << 20;
+
 /// The data bytes of `t`: inline for a small element, else read from its position.
 pub(super) fn read_vec(b: &mut Bytes, t: &Tag) -> Result<Vec<u8>> {
     if t.small {
         return Ok(t.inline[..t.n as usize].to_vec());
+    }
+    // Only headers come through here (flags, dims, names); a compressed element may declare
+    // any length for them.
+    if t.n > HEADER_FIELD_MAX {
+        return Err(Error::Value(format!(
+            "MAT header field of {} bytes (limit {HEADER_FIELD_MAX})",
+            t.n
+        )));
     }
     let mut v = vec![0u8; t.n as usize];
     b.read(t.data, &mut v)?;
@@ -120,7 +131,8 @@ fn struct_fields(b: &mut Bytes, m: &mut Matrix, p: u64, big: bool, stop: u64) ->
     let nn = sub(b, nl.end, big, stop)?;
     let names = read_vec(b, &nn)?;
     let mut p = nn.end;
-    if namelen == 0 {
+    // A struct array with no element stores the names and no field matrix.
+    if namelen == 0 || m.dims.contains(&0) {
         return Ok(());
     }
     if names.len() % namelen != 0 {
