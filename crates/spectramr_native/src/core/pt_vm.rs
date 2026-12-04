@@ -71,7 +71,13 @@ impl super::pt_pickle::Vm<'_> {
     }
 
     pub(super) fn mark(&mut self) -> Result<usize> {
-        self.marks.pop().ok_or_else(|| bad("no MARK"))
+        let m = self.marks.pop().ok_or_else(|| bad("no MARK"))?;
+        // POP and the reducing opcodes can take the stack below an open MARK; the mark is then
+        // past the end and `split_off` would panic on file content.
+        if m > self.stack.len() {
+            return Err(bad("the stack was popped below its MARK"));
+        }
+        Ok(m)
     }
 
     pub(super) fn put(&mut self, idx: u32, v: Val) -> Result<()> {

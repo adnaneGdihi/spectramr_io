@@ -163,3 +163,16 @@ fn tensor_checks_use_checked_arithmetic() {
     assert!(!ok(0, vec![2], vec![1, 1]));
     assert!(!ok(0, vec![5], vec![1]));
 }
+
+#[test]
+fn a_stack_popped_below_its_mark_is_refused_not_a_panic() {
+    // NONE, MARK, POP, then TUPLE / APPENDS / SETITEMS: the mark points past the stack.
+    for tail in [&b"N(0t."[..], &b"](0e."[..], &b"}(0u."[..]] {
+        let mut d = vec![0x80, 2];
+        d.extend_from_slice(tail);
+        match load(&d) {
+            Err(Error::Value(m)) => assert!(m.contains("below its MARK"), "{m}"),
+            other => panic!("{tail:?}: expected a refusal, got {:?}", other.is_ok()),
+        }
+    }
+}
