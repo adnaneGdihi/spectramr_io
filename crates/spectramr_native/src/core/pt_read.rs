@@ -5,8 +5,9 @@
 //!
 //! Peak memory: output + the parsed pickle (at most 64 MiB) + one of: the storage span of a strided
 //! selection when that span is at most 64 MiB (read once, gathered from memory), or else one 64 KiB
-//! window per strided run. A contiguous run is read in place into the output. A deflated member is
-//! inflated whole (`npz::read_member`), so its peak is the storage size. Storage bytes are checked
+//! window per strided run. A contiguous run is read in place into the output; outer dims that
+//! continue it in storage are folded in, so a whole C-contiguous tensor is one read. A deflated
+//! member is inflated whole (`npz::read_member`), so its peak is the storage size. Storage bytes are checked
 //! against the declared size before any read. No threads: the reader is fork-safe by construction.
 //!
 //! Equivalence: bitwise against `torch.load(weights_only=True)` on the same file
@@ -228,8 +229,8 @@ impl Reader for PtTensor {
         }
         // The run is the innermost dim with more than one entry; the dims after it are single.
         let run = self.dims.iter().rposition(|d| d.count > 1);
-        let outer = run.unwrap_or(0);
-        let (run_count, run_step) = match run {
+        let mut outer = run.unwrap_or(0);
+        let (mut run_count, run_step) = match run {
             Some(r) => {
                 let step = i64::try_from(self.dims[r].step as i128 * self.strides[r] as i128)
                     .map_err(|_| Error::Value("stride overflows".into()))?;
@@ -237,6 +238,16 @@ impl Reader for PtTensor {
             }
             None => (1, 0),
         };
+        // An outer dim joins the run when its step lands where the run ends (a C-contiguous block).
+        while run.is_some() && outer > 0 {
+            let d = &self.dims[outer - 1];
+            let step = d.step as i128 * self.strides[outer - 1] as i128;
+            if d.count != 1 && step != run_step as i128 * run_count as i128 {
+                break;
+            }
+            run_count *= d.count;
+            outer -= 1;
+        }
         let mut pos = vec![0usize; outer];
         let mut scratch = Vec::new();
         let cache = self.span_cache(run_step, esize)?;
