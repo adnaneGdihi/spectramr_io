@@ -117,8 +117,9 @@ fn header_of(obj: &DefaultDicomObject, path: &Path, have: u64) -> Res<Header> {
     if plane_bytes as u64 > have.max(PLANES_FLOOR) {
         return bad(format!(
             "{}: {frames} frames need {plane_bytes} bytes of per-frame geometry, more than the \
-             file's {have} bytes",
-            path.display()
+             {} allowed for a file of {have} bytes",
+            path.display(),
+            have.max(PLANES_FLOOR)
         ));
     }
     Header {
