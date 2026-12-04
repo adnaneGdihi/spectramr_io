@@ -1,7 +1,10 @@
-"""Shared oracle for the Rust DICOM reader tests: pydicom writers and the bit-exact comparison
+"""Shared oracle for the Rust DICOM reader tests: pydicom writers and the comparison.
 
-Every test writes a synthetic file or series with pydicom and asserts the native array, its dtype
-and every facade attr (`spectramr.data.readers.dicom`) are bit-for-bit the facade's.
+Every test writes a synthetic file or series with pydicom. The native array and dtype must be
+bit-for-bit the library reader's (`spectramr.data.readers.dicom`) wherever its InstanceNumber
+order agrees with the slice-normal order, as these series are written. The affine is NOT
+compared with the library reader, which does no geometry ordering: it is checked per voxel
+against each source file's own IPP (`_dicom_synth.check_world`, PS3.3 C.7.6.2.1.1).
 """
 
 from pathlib import Path
@@ -111,22 +114,50 @@ def bits(a: np.ndarray) -> bytes:
     return a.astype(a.dtype.newbyteorder("=")).tobytes()
 
 
-def assert_same(arr, attrs, ref_arr, ref_attrs):
-    """Bit-exact equality of the array, its dtype and every facade attr."""
+EXTRA_KEYS = {
+    "frame",
+    "photometric",
+    "repetition_time",
+    "echo_time",
+    "flip_angle",
+    "magnetic_field_strength",
+    "phase_encode_direction",
+    "diffusion_b_value",
+    "diffusion_gradient_orientation",
+}
+
+
+def assert_same(arr, attrs, ref_arr, ref_attrs, path, full=True):
+    """Array and non-geometry attrs equal the library reader's; geometry equals the standard's.
+
+    `full` reads (no selector) have their affine checked voxel by voxel against the sources."""
+    from _dicom_synth import check_world, sources
+
     assert arr.dtype == ref_arr.dtype.newbyteorder("="), f"dtype {arr.dtype} vs {ref_arr.dtype}"
     assert arr.shape == ref_arr.shape, f"shape {arr.shape} vs {ref_arr.shape}"
     assert bits(arr) == bits(ref_arr), "array values differ"
-    assert set(attrs) == set(ref_attrs), f"keys {sorted(attrs)} vs {sorted(ref_attrs)}"
+    assert set(attrs) == set(ref_attrs) | EXTRA_KEYS, f"keys {sorted(attrs)} vs {sorted(ref_attrs)}"
+    assert attrs["frame"] == "LPS"
     a, b = attrs["affine"], ref_attrs["affine"]
     assert (a is None) == (b is None), f"affine {a} vs {b}"
     if a is not None:
-        assert a.dtype == b.dtype == np.float64 and bits(a) == bits(b), f"affine\n{a}\nvs\n{b}"
-    for k in sorted(set(attrs) - {"affine"}):
+        assert a.dtype == np.float64
+        if full:
+            check_world(arr, a, sources(Path(path)))
+    s, t = attrs["spacing"], ref_attrs["spacing"]
+    assert (s is None) == (t is None) and (s is None or s[:2] == t[:2]), f"spacing {s} vs {t}"
+    if s is not None:
+        assert (s[2] is None) == (t[2] is None) and (s[2] is None or abs(s[2] - t[2]) < 1e-9)
+    skip = {"affine", "spacing"} | EXTRA_KEYS
+    for k in sorted(set(ref_attrs) - skip):
         assert attrs[k] == ref_attrs[k], f"{k}: {attrs[k]!r} vs {ref_attrs[k]!r}"
         assert type(attrs[k]) is type(ref_attrs[k]) or k == "disk_dtype", k
 
 
 def check(path, index=()):
     arr, attrs = native_read(path, index)
-    assert_same(arr, attrs, *facade(path, index))
+    assert_same(arr, attrs, *facade(path, index), path, full=not index)
+    if index:  # the affine describes the on-disk volume, whatever the selection
+        whole = native_read(path)[1]["affine"]
+        assert (whole is None and attrs["affine"] is None) or bits(whole) == bits(attrs["affine"])
     return arr, attrs

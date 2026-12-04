@@ -12,6 +12,7 @@ from _dicom_oracle import (
     ds,
     facade,
     native,
+    native_read,
     pydicom,
     write,
     write_series,
@@ -28,9 +29,26 @@ def test_per_slice_rescale_is_applied_per_file(tmp_path):
 
 
 def test_slope_without_intercept_leaves_samples_raw(tmp_path):
+    """Both readers leave the samples raw; only the native attrs say so (the library reports
+    scl_slope 2.0 and scaling_applied True for a rescale it did not apply)."""
     f = write(tmp_path / "a.dcm", np.arange(12, dtype=np.int16).reshape(3, 4), RescaleSlope=ds(2))
-    arr, attrs = check(f)
-    assert arr.dtype == np.int16 and attrs["scaling_applied"]  # the facade's attrs say otherwise
+    arr, attrs = native_read(f)
+    ref, ref_attrs = facade(f)
+    assert arr.dtype == ref.dtype == np.int16 and np.array_equal(arr, ref)
+    assert (attrs["scl_slope"], attrs["scaling_applied"]) == (1.0, False)
+    assert (ref_attrs["scl_slope"], ref_attrs["scaling_applied"]) == (2.0, True)
+
+
+def test_dtype_follows_the_volume_not_the_selection(tmp_path):
+    """One rescaled file makes the whole series float64, so every slice of it reads alike; the
+    library reader returns int16 for a picked file that carries no rescale."""
+    folder = write_series(
+        tmp_path / "s",
+        n=4,
+        per_slice=lambda k: {"RescaleSlope": ds(2), "RescaleIntercept": ds(0)} if k == 3 else {},
+    )
+    arr, _ = native_read(folder, (0,))
+    assert arr.dtype == np.float64 and facade(folder, (0,))[0].dtype == np.int16
 
 
 @pytest.mark.parametrize(
@@ -88,7 +106,7 @@ def test_read_into_fills_the_buffer_in_place(tmp_path):
     ref, ref_attrs = facade(folder, (slice(1, 5),))
     out = torch.empty(ref.shape, dtype=torch.float64)
     attrs = native.read_dicom_into(str(folder), out.numpy(), (slice(1, 5),))
-    assert_same(out.numpy(), attrs, ref, ref_attrs)
+    assert_same(out.numpy(), attrs, ref, ref_attrs, folder, full=False)
 
 
 @pytest.mark.parametrize(

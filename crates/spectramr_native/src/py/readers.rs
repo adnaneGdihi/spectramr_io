@@ -12,10 +12,11 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use std::path::PathBuf;
 
-/// `(array, attrs)` for a DICOM file or a series directory ordered by InstanceNumber.
+/// `(array, attrs)` for a DICOM file or a series directory ordered along the slice normal.
 ///
-/// The array is pydicom's `pixel_array` after `apply_rescale` (float64 when RescaleSlope and
-/// RescaleIntercept are both present), indexed by `selector` (ints, slices; Ellipsis on a file).
+/// The stored samples, rescaled to float64 when any slice carries both RescaleSlope and
+/// RescaleIntercept (per frame for Enhanced MR), indexed by `selector` (ints, slices; Ellipsis
+/// on a file). `attrs["affine"]` is LPS (`attrs["frame"]`); see `core/dicom_geometry.rs`.
 #[pyfunction]
 #[pyo3(signature = (path, selector=None))]
 fn read_dicom<'py>(

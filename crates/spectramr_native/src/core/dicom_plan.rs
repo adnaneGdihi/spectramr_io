@@ -1,60 +1,57 @@
-//! What a DICOM read selects and returns: basic indexing, the facade's geometry, and the parallel
-//! decode of the picked slices into one buffer.
+//! What a DICOM read selects and returns: the volume in slice-normal order
+//! (`dicom_geometry.rs`), basic indexing over it, and the parallel decode into one buffer.
 //!
-//! Peak memory: output + per thread one file's pixel bytes (+ one decoded slice when the
-//! selection is a part of each slice). Picked files decode on scoped threads (`scoped_par`,
-//! fork-safe, `RAYON_NUM_THREADS` sized); each writes its own slab, so the bytes do not depend
-//! on the thread count. The sample loop masks bits per element and has no SIMD variant.
+//! Peak memory: output + per thread one file's pixel samples (+ one decoded frame when the
+//! selection is a part of each frame). A multi-frame file holds its samples once, shared by the
+//! threads. The PixelData element is moved out of the parsed object, not copied. Picked slices
+//! decode on scoped threads (`scoped_par`, fork-safe, `RAYON_NUM_THREADS` sized); each writes
+//! its own slab, so the bytes do not depend on the thread count. The sample loop masks bits per
+//! element and has no SIMD variant.
 //!
-//! Equivalence: bitwise against `readers/dicom.py` (pydicom `pixel_array` + `apply_rescale`)
-//! (native/tests/test_dicom_*.py). Differences from pydicom, each pinned:
-//! - compressed transfer syntaxes raise naming the UID (`test_compressed_syntax_raises_naming_the_uid`);
-//! - a bad index raises with the shared selector's message (`test_bad_selectors_raise`).
+//! Cost: `plan` opens and parses every file of a series once, up to PixelData, whatever the
+//! selection. `fill` parses each picked file a second time to reach PixelData, because
+//! dicom-object 0.10 exposes no PixelData offset to seek to.
+//!
+//! Equivalence: the standard (PS3.3 C.7.6.2, C.7.6.3, C.7.6.16, C.11.1.1.2), checked per voxel
+//! against each source file's own IPP and pixels (native/tests/test_dicom_geometry.py,
+//! test_dicom_standard.py): pixels bitwise, affine to 1e-6 mm. Differences from the retiring
+//! pydicom reader (`readers/dicom.py`), each pinned by a test in those files or in
+//! test_dicom_errors.py / test_dicom_scaling.py:
+//! - slices are ordered by IPP along row x col, not by InstanceNumber; InstanceNumber is needed
+//!   only without positions, and a duplicate is then no error
+//!   (`test_order_differs_from_the_library_reader`,
+//!   `test_duplicate_instance_number_is_no_error_when_positions_order`);
+//! - the slice spacing is the mean IPP gap along the normal, required uniform, not the distance
+//!   between the first two files (`test_inconsistent_series_raise_naming_the_value`);
+//! - several volumes in one folder or one Enhanced file (multi-echo, multi-b DWI, fMRI: slices
+//!   sharing a position) raise; so does a folder of multi-frame files
+//!   (`coincident`, `test_a_folder_of_multiframe_files_raises`);
+//! - the affine describes the on-disk volume, not the first picked file
+//!   (`test_selection_does_not_move_the_affine`);
+//! - a legacy multi-frame file (no functional groups) has no per-frame position, so no affine
+//!   (`test_legacy_multiframe_has_no_per_frame_position`); PixelSpacing without position still
+//!   gives the in-plane spacing (`test_pixel_spacing_without_position_keeps_the_in_plane_spacing`);
+//! - Enhanced MR is rescaled and positioned from its functional groups, and its frames are
+//!   ordered along the normal (`test_enhanced_mr_per_frame_rescale`);
+//! - the output is float64 when any slice of the volume is rescaled, not only a picked one
+//!   (`test_dtype_follows_the_volume_not_the_selection`); a lone RescaleSlope is not applied
+//!   and the attrs say so: `scl_slope` 1.0, `scaling_applied` False
+//!   (`test_slope_without_intercept_leaves_samples_raw`);
+//! - attrs add `frame: "LPS"`, `photometric` and the MR acquisition parameters
+//!   (`test_mr_acquisition_attrs`); an absent or wrong HighBit, mosaics, palette images and
+//!   mixed series raise;
+//! - compressed transfer syntaxes raise naming the UID (`test_compressed_syntax_raises_naming_the_uid`).
 
-use super::dicom::{Error, Header, Kind, is_dicom_file, pixel_bytes, read_header, series_headers};
+use super::dicom::{Error, Header, Kind, Samples, pixel_samples, read_header, series_headers};
+use super::dicom_geometry::{Affine, Slice, Spacing, volume};
 use super::dicom_pixels::{Sample, decode};
 use super::dtype::DType;
-use super::reader::{Attr, Attrs, Layout, Order, Reader, cast_mut, f64_array, shape_attr};
+use super::reader::{Attrs, Layout, Order, Reader, cast_mut};
 use super::scoped_par;
 use super::select::{Ax, Dim, Form, Selector, gather, resolve};
 use std::path::Path;
 
 type Res<T> = Result<T, Error>;
-
-/// `spacing` holds (row, column, slice); the slice entry is None when no slice spacing is known.
-pub type Spacing = (f64, f64, Option<f64>);
-
-/// `readers/dicom.py::_geometry`: LPS affine in (row, column, slice) index order, nothing defaulted.
-pub fn geometry(
-    h: &Header,
-    slice_spacing: Option<f64>,
-) -> (Option<[[f64; 4]; 4]>, Option<Spacing>) {
-    let (Some(iop), Some(ipp), Some(ps)) = (&h.iop, &h.ipp, &h.pixel_spacing) else {
-        return (None, None);
-    };
-    let (r, c, d_row, d_col) = (&iop[0..3], &iop[3..6], ps[0], ps[1]);
-    let Some(d_slice) = slice_spacing.or(h.thickness) else {
-        return (None, Some((d_row, d_col, None)));
-    };
-    // np.cross: a1*b2 - a2*b1 and so on, each product rounded separately.
-    let n = [
-        r[1] * c[2] - r[2] * c[1],
-        r[2] * c[0] - r[0] * c[2],
-        r[0] * c[1] - r[1] * c[0],
-    ];
-    let mut a = [[0.0; 4]; 4];
-    for k in 0..3 {
-        a[k] = [c[k] * d_row, r[k] * d_col, n[k] * d_slice, ipp[k]];
-    }
-    a[3][3] = 1.0;
-    (Some(a), Some((d_row, d_col, Some(d_slice))))
-}
-
-/// `np.linalg.norm(p1 - p0)`; numpy's BLAS ddot accumulates with FMA, so this does too.
-fn distance(p0: &[f64], p1: &[f64]) -> f64 {
-    let d: Vec<f64> = p1.iter().zip(p0).map(|(b, a)| b - a).collect();
-    d[2].mul_add(d[2], d[1].mul_add(d[1], d[0] * d[0])).sqrt()
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OutKind {
@@ -64,123 +61,122 @@ pub enum OutKind {
 
 pub struct Plan {
     pub files: Vec<Header>,
+    pub picked: Vec<Slice>,
     pub rest: Vec<Dim>,
     pub out_shape: Vec<usize>,
     pub out: OutKind,
-    pub affine: Option<[[f64; 4]; 4]>,
+    pub affine: Option<Affine>,
     pub spacing: Option<Spacing>,
     pub shape_on_disk: Vec<usize>,
+    /// The first picked slice, else the volume's first: the source of per-slice attrs.
+    pub reference: Slice,
 }
 
-impl Plan {
-    /// The facade's reference dataset: the first picked file.
-    pub fn reference(&self) -> &Header {
-        &self.files[0]
+fn no_ellipsis(index: &[Ax]) -> Res<()> {
+    if index.iter().any(|a| matches!(a, Ax::Ellipsis)) {
+        return Err(Error::Value(
+            "a DICOM series selector indexes (slice, row, col) explicitly; no Ellipsis".into(),
+        ));
     }
+    Ok(())
 }
 
-/// Read headers, pick files, and fix the output shape and dtype; decodes no pixel data.
+/// Read headers, order the volume, pick slices, and fix the output shape and dtype.
 pub fn plan(path: &Path, index: &[Ax]) -> Res<Plan> {
-    let (files, lead_keep, rest, spacing, on_disk) = if path.is_dir() {
-        if index.iter().any(|a| matches!(a, Ax::Ellipsis)) {
-            return Err(Error::Value(
-                "a DICOM series selector indexes (slice, row, col) explicitly; no Ellipsis".into(),
-            ));
-        }
-        let all = series_headers(path)?;
-        let lead = resolve(&index[..index.len().min(1)], &[all.len()])?.remove(0);
-        let picked: Vec<Header> = lead.indices().map(|i| all[i].clone()).collect();
-        let Some(first) = picked.first() else {
-            return Err(Error::Value(format!(
-                "{}: the selector picks no slice",
-                path.display()
-            )));
-        };
-        for h in &picked[1..] {
-            if h.shape() != first.shape() || h.kind() != first.kind() {
-                return Err(Error::Value(format!(
-                    "{}: shape {:?}/{:?} differs from {} ({:?}/{:?}); cannot stack the series",
-                    h.path.display(),
-                    h.shape(),
-                    h.kind(),
-                    first.path.display(),
-                    first.shape(),
-                    first.kind()
-                )));
-            }
-        }
-        let rest = resolve(&index[index.len().min(1)..], &first.shape())?;
-        let gap = match (
-            &all.first().and_then(|h| h.ipp.clone()),
-            all.get(1).and_then(|h| h.ipp.clone()),
-        ) {
-            (Some(p0), Some(p1)) => Some(distance(p0, &p1)),
-            _ => None,
-        };
-        let on_disk = vec![all.len(), first.rows, first.cols];
-        (picked, lead.keep, rest, gap, on_disk)
+    let series = path.is_dir();
+    let files = if series {
+        no_ellipsis(index)?;
+        series_headers(path)?
     } else {
-        if !is_dicom_file(path) {
-            return Err(Error::Value(format!(
-                "{} is not a DICOM Part 10 file",
-                path.display()
-            )));
-        }
-        let h = read_header(path)?;
-        let rest = resolve(index, &h.shape())?;
-        let on_disk = h.shape();
-        (vec![h], false, rest, None, on_disk)
+        vec![read_header(path)?]
     };
-    let mut out_shape = if lead_keep { vec![files.len()] } else { vec![] };
+    let vol = volume(&files, series)?;
+    let (rows, cols, n) = (files[0].rows, files[0].cols, vol.slices.len());
+    let (lead, rest, on_disk) = if series {
+        let k = index.len().min(1);
+        let lead = resolve(&index[..k], &[n])?.remove(0);
+        (
+            lead,
+            resolve(&index[k..], &[rows, cols])?,
+            vec![n, rows, cols],
+        )
+    } else if files[0].frames > 1 {
+        let mut dims = resolve(index, &[n, rows, cols])?;
+        (dims.remove(0), dims, vec![n, rows, cols])
+    } else {
+        let one = Dim {
+            keep: false,
+            ..Dim::full(1)
+        };
+        (one, resolve(index, &[rows, cols])?, vec![rows, cols])
+    };
+    let picked: Vec<Slice> = lead.indices().map(|i| vol.slices[i]).collect();
+    if series && picked.is_empty() {
+        return Err(Error::Value(format!(
+            "{}: the selector picks no slice",
+            path.display()
+        )));
+    }
+    let mut out_shape = if lead.keep {
+        vec![picked.len()]
+    } else {
+        vec![]
+    };
     out_shape.extend(rest.iter().filter(|d| d.keep).map(|d| d.count));
-    let rescaled = files.iter().any(|h| h.rescale().is_some());
-    let out = if rescaled {
+    let out = if vol.slices.iter().any(|s| s.plane.rescale.is_some()) {
         OutKind::F64
     } else {
         OutKind::Raw(files[0].kind())
     };
-    let (affine, spacing) = geometry(&files[0], spacing);
     Ok(Plan {
+        reference: picked.first().copied().unwrap_or(vol.slices[0]),
         files,
+        picked,
         rest,
         out_shape,
         out,
-        affine,
-        spacing,
+        affine: vol.affine,
+        spacing: vol.spacing,
         shape_on_disk: on_disk,
     })
 }
 
-/// Decode every picked file into its slab of `out` on scoped threads (fork-safe); errors name the file.
+/// Decode every picked slice into its slab of `out` on scoped threads (fork-safe); errors name
+/// the file. A single file's samples are read once and shared by the threads.
 pub fn fill<T: Sample>(plan: &Plan, out: &mut [T]) -> Res<()> {
     let slab: usize = plan.rest.iter().map(|d| d.count).product();
-    // Identity on every axis, not just full length: a reversed slice must go through `gather`.
-    let whole = plan
-        .rest
-        .iter()
-        .zip(plan.reference().shape())
-        .all(|(d, n)| d.is_full(n));
-    let one = |h: &Header, dst: &mut [T]| -> Res<()> {
-        let bytes = pixel_bytes(h)?;
+    let h0 = &plan.files[0];
+    let frame_shape = [h0.rows, h0.cols];
+    // Identity on both axes, not just full length: a reversed slice must go through `gather`.
+    let whole = plan.rest.iter().zip(frame_shape).all(|(d, n)| d.is_full(n));
+    let one = |h: &Header, s: &Slice, samples: &Samples, dst: &mut [T]| -> Res<()> {
+        let src = samples.frame(h, s.frame)?;
         if whole {
-            decode(h, &bytes, dst);
+            decode(h, src, s.plane.rescale, dst);
         } else {
-            let mut full = vec![T::default(); h.shape().iter().product()];
-            decode(h, &bytes, &mut full);
-            gather(&full, &h.shape(), &plan.rest, dst);
+            let mut full = vec![T::default(); h.rows * h.cols];
+            decode(h, src, s.plane.rescale, &mut full);
+            gather(&full, &frame_shape, &plan.rest, dst);
         }
         Ok(())
     };
-    scoped_par::try_for_each_slab(out, slab, &plan.files, one)
+    if plan.files.len() == 1 {
+        if plan.picked.is_empty() {
+            return Ok(());
+        }
+        let samples = pixel_samples(h0)?.for_header(h0);
+        return scoped_par::try_for_each_slab(out, slab, &plan.picked, |s, dst| {
+            one(h0, s, &samples, dst)
+        });
+    }
+    scoped_par::try_for_each_slab(out, slab, &plan.picked, |s, dst| {
+        let h = &plan.files[s.file];
+        one(h, s, &pixel_samples(h)?.for_header(h), dst)
+    })
 }
 
-fn dtype_str(Kind(size, signed): Kind, big: bool) -> String {
-    let order = if big { '>' } else { '<' };
-    format!("{order}{}{size}", if signed { 'i' } else { 'u' })
-}
-
-/// A DICOM file or a series directory ordered by InstanceNumber, as pydicom's `pixel_array`
-/// after `apply_rescale` (float64 when any slice is rescaled), indexed by ints and slices.
+/// A DICOM file or a series directory as one array in slice-normal order, rescaled to float64
+/// when any slice is, indexed by ints and slices.
 impl Reader for Plan {
     const FORMAT: &'static str = "dicom";
 
@@ -211,33 +207,8 @@ impl Reader for Plan {
         }
     }
 
-    /// The facade's `RawRecord.attrs`; the reference dataset is the first picked file.
     fn attrs(&self) -> Res<Attrs> {
-        let r = self.reference();
-        let (slope, inter) = (r.slope.unwrap_or(1.0), r.inter.unwrap_or(0.0));
-        let affine = self
-            .affine
-            .map(|a| f64_array(&[4, 4], a.into_iter().flatten()));
-        let spacing = self
-            .spacing
-            .map(|(row, col, slice)| Attr::Tuple(vec![row.into(), col.into(), slice.into()]));
-        Ok(vec![
-            ("source_format".into(), "dicom".into()),
-            ("shape_on_disk".into(), shape_attr(&self.shape_on_disk)),
-            (
-                "disk_dtype".into(),
-                Attr::Dtype(dtype_str(r.kind(), r.big_endian())),
-            ),
-            ("affine".into(), affine.unwrap_or(Attr::None)),
-            ("spacing".into(), spacing.unwrap_or(Attr::None)),
-            ("scl_slope".into(), slope.into()),
-            ("scl_inter".into(), inter.into()),
-            (
-                "scaling_applied".into(),
-                ((slope, inter) != (1.0, 0.0)).into(),
-            ),
-            ("series_instance_uid".into(), r.series_uid.as_str().into()),
-        ])
+        Ok(super::dicom_attrs::attrs(self))
     }
 
     fn read_into(self, out: &mut [u8]) -> Res<()> {

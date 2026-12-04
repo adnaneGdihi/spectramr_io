@@ -33,7 +33,7 @@ def test_mr_uint16_oblique_series(tmp_path, index):
     assert not np.allclose(attrs["affine"][:3, :3], np.diag(np.diag(attrs["affine"][:3, :3])))
 
 
-def test_series_order_follows_instance_number_not_file_names(tmp_path):
+def test_series_order_does_not_follow_file_names(tmp_path):
     folder = write_series(tmp_path / "s", n=5)
     arr, _ = check(folder)
     files = sorted(folder.iterdir(), key=lambda f: int(pydicom.dcmread(f).InstanceNumber))
