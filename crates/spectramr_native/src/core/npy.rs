@@ -4,10 +4,9 @@
 //! from this machine's. Object arrays need pickle and are refused, as is every dtype without an
 //! exact native element type.
 //!
-//! Peak memory: `.npy` and stored `.npz` = output; deflated `.npz` = output + the inflated member
-//! (zip has no random access into a deflate stream). Sizes are checked against the file length
-//! before allocation. No threads; the byte swap is `multiversion` SIMD over the output.
-//!
+//! Peak memory: `.npy` and stored `.npz` = output; deflated `.npz` = output + the inflated member.
+//! Sizes are checked against the file length before allocation. No threads; the byte swap is
+//! `multiversion` SIMD over the output.
 //! Equivalence: bitwise against `np.load` (native/tests/test_npy.py). Differences, each pinned:
 //! - the array is native-endian; `disk_dtype` keeps the stored order (`test_npy_matches_np_load`);
 //! - object, string, datetime, float16 and structured dtypes raise `NotImplementedError`
@@ -270,25 +269,26 @@ impl Reader for Npy {
     fn read_into(self, out: &mut [u8]) -> Result<()> {
         self.read_into_uninit(uninit::as_uninit(out))
     }
-    /// One `pread` per run straight into `out`, then the byte swap.
+    /// One `pread` per run straight into `out` (Fortran: the C array of the reversed shape), then
+    /// the byte swap. Every byte of `out` is written or the read fails: the buffer is `numpy.empty`.
     fn read_into_uninit(self, out: &mut [MaybeUninit<u8>]) -> Result<()> {
         let size = self.dtype.size();
-        // Fortran output: the C array of the reversed shape.
         let (mut shape, mut dims) = (self.shape.clone(), self.dims.clone());
         if self.fortran {
             shape.reverse();
             dims.reverse();
         }
-        let mut at = 0;
+        let mut at = 0usize;
         for_each_run(&shape, &dims, |s, n| {
-            let dst = &mut out[at..at + n * size];
+            let (dst, end) = uninit::slot(out, at, n * size)?;
             match &self.data {
                 Data::File(f, base) => uninit::pread_exact(f, dst, base + (s * size) as u64)?,
                 Data::Memory(m) => uninit::copy_from(dst, &m[s * size..(s + n) * size]),
             }
-            at += n * size;
+            at = end;
             Ok::<(), Error>(())
         })?;
+        uninit::ensure_filled(at, out.len())?;
         if self.swap {
             // SAFETY: the runs above wrote every byte of `out[..at]`.
             let done = unsafe { uninit::assume_init(&mut out[..at]) };
