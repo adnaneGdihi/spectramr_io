@@ -16,15 +16,14 @@
 //! REFLECT (EPI) is returned as stored, not reversed, and no cut-off or centre column is applied;
 //! `line_flags` carries the mask for the caller to do both.
 //!
-//! Peak memory: `out + one line` (the line is read in one pread into scratch of
+//! Peak memory: `out + one line` (each selected line is read in one pread into scratch of
 //! `UsedChannels x (chan_header + 8 x samples) [+ 192 for VD]` bytes), plus the imaging index
 //! (about 60 bytes per imaging line) and the protocol text. `out` is `8 x selected lines x
 //! channels x samples`, bounded by the file size because every imaging line exists in the file.
-//! Attrs add the per-line record of the selected lines and one 2-byte read per selected channel
-//! header. No threads: a forked DataLoader worker reads the same bytes.
+//! The channel ids sit inside those lines, so `read_with_attrs` takes them from the samples' read:
+//! one read per line. No threads: a forked DataLoader worker reads the same bytes.
 //!
-//! Equivalence: bitwise against twixtools `read_twix` on the same imaging lines (test_twix.py).
-//! Not verified: a real Siemens file (none is available here).
+//! Equivalence: bitwise against twixtools (test_twix.py). Not verified on a real Siemens file.
 
 use super::dtype::DType;
 use super::error::{Error, Result};
@@ -119,6 +118,102 @@ impl Reader for Twix {
     }
 
     fn attrs(&self) -> Result<Attrs> {
+        let ids = self.pass(None)?;
+        self.attrs_of(ids)
+    }
+
+    fn read_into(self, out: &mut [u8]) -> Result<()> {
+        self.pass(Some(out)).map(drop)
+    }
+
+    fn read_with_attrs(self, out: &mut [u8]) -> Result<Attrs> {
+        let ids = self.pass(Some(out))?;
+        self.attrs_of(ids)
+    }
+}
+
+impl Twix {
+    fn stride(&self) -> Result<u64> {
+        self.fmt
+            .stride(self.samples)
+            .ok_or_else(|| Error::Value("TWIX channel stride overflows".into()))
+    }
+
+    /// Each selected line read once: its samples into `out` when given, and every channel id of
+    /// the line, in channel order, appended to the returned native-endian u16 bytes.
+    fn pass(&self, mut out: Option<&mut [u8]>) -> Result<Vec<u8>> {
+        if !cfg!(target_endian = "little") {
+            return Err(Error::Unsupported("big-endian host".into()));
+        }
+        let (dl, dc, ds) = (self.dims[0], self.dims[1], self.dims[2]);
+        let per = dc.count * ds.count * 8;
+        if out.as_deref().is_some_and(|o| o.len() != per * dl.count) {
+            return Err(Error::Value("output buffer has the wrong size".into()));
+        }
+        let line_len = self
+            .fmt
+            .line_bytes(self.samples, self.channels)
+            .ok_or_else(|| Error::Value("TWIX line size overflows".into()))?;
+        let mut scratch = vec![0u8; line_len as usize];
+        let stride = self.stride()?;
+        let ncha = usize::from(self.channels);
+        let mut ids = Vec::with_capacity(dl.count * ncha * 2);
+        for (q, li) in dl.indices().enumerate() {
+            let line = self
+                .scan
+                .lines
+                .get(li)
+                .ok_or_else(|| Error::Index(format!("imaging line {li} is not indexed")))?;
+            pread(&self.file, line.off, &mut scratch)?;
+            for c in 0..ncha {
+                let at = self.id_at(c, stride);
+                ids.extend_from_slice(
+                    scratch
+                        .get(at..at + 2)
+                        .ok_or_else(|| Error::Value("channel id outside its line".into()))?,
+                );
+            }
+            if let (Some(out), true) = (out.as_deref_mut(), per > 0) {
+                let dst = out
+                    .get_mut(q * per..(q + 1) * per)
+                    .ok_or_else(|| Error::Value("output index outside its line".into()))?;
+                self.copy_samples(&scratch, stride, (dc, ds), dst)?;
+            }
+        }
+        Ok(ids)
+    }
+
+    /// Byte offset in a line of channel `c`'s ChannelId.
+    fn id_at(&self, c: usize, stride: u64) -> usize {
+        self.fmt.lead() as usize + c * stride as usize + self.fmt.chan_id_at() as usize
+    }
+
+    fn copy_samples(
+        &self,
+        scratch: &[u8],
+        stride: u64,
+        (dc, ds): (Dim, Dim),
+        dst: &mut [u8],
+    ) -> Result<()> {
+        for (q, c) in dc.indices().enumerate() {
+            let base =
+                self.fmt.lead() as usize + c * stride as usize + self.fmt.chan_header() as usize;
+            for (r, s) in ds.indices().enumerate() {
+                let at = base + 8 * s;
+                let src = scratch
+                    .get(at..at + 8)
+                    .ok_or_else(|| Error::Value("sample outside its line".into()))?;
+                let o = (q * ds.count + r) * 8;
+                dst.get_mut(o..o + 8)
+                    .ok_or_else(|| Error::Value("output index outside its line".into()))?
+                    .copy_from_slice(src);
+            }
+        }
+        Ok(())
+    }
+
+    /// The attrs of the selected lines; `ids` is the channel-id bytes `pass` collected for them.
+    fn attrs_of(&self, ids: Vec<u8>) -> Result<Attrs> {
         let picked: Vec<usize> = self.dims[0].indices().collect();
         let k = picked.len();
         let ncha = usize::from(self.channels);
@@ -127,8 +222,6 @@ impl Reader for Twix {
         let mut scan_counter = Vec::with_capacity(k * 4);
         let mut stamp = Vec::with_capacity(k * 4);
         let mut index = Vec::with_capacity(k * 8);
-        let mut ids = Vec::with_capacity(k * ncha * 2);
-        let stride = self.stride()?;
         for &li in &picked {
             let line = self
                 .scan
@@ -142,12 +235,6 @@ impl Reader for Twix {
             scan_counter.extend_from_slice(&line.head.scan_counter.to_ne_bytes());
             stamp.extend_from_slice(&line.head.timestamp.to_ne_bytes());
             index.extend_from_slice(&(li as i64).to_ne_bytes());
-            for c in 0..ncha {
-                let at = line.off + self.fmt.lead() + c as u64 * stride + self.fmt.chan_id_at();
-                let mut id = [0u8; 2];
-                pread(&self.file, at, &mut id)?;
-                ids.extend_from_slice(&id);
-            }
         }
         let counts = self
             .scan
@@ -193,55 +280,6 @@ impl Reader for Twix {
                 array(DType::U16, &[k, ncha], ids),
             ),
         ])
-    }
-
-    fn read_into(self, out: &mut [u8]) -> Result<()> {
-        if !cfg!(target_endian = "little") {
-            return Err(Error::Unsupported("big-endian host".into()));
-        }
-        let (dl, dc, ds) = (self.dims[0], self.dims[1], self.dims[2]);
-        let per = dc.count * ds.count * 8;
-        if out.len() != per * dl.count {
-            return Err(Error::Value("output buffer has the wrong size".into()));
-        }
-        let line_len = self
-            .fmt
-            .line_bytes(self.samples, self.channels)
-            .ok_or_else(|| Error::Value("TWIX line size overflows".into()))?;
-        let mut scratch = vec![0u8; line_len as usize];
-        let stride = self.stride()?;
-        for (dst, li) in out.chunks_exact_mut(per.max(1)).zip(dl.indices()) {
-            let line = self
-                .scan
-                .lines
-                .get(li)
-                .ok_or_else(|| Error::Index(format!("imaging line {li} is not indexed")))?;
-            pread(&self.file, line.off, &mut scratch)?;
-            for (q, c) in dc.indices().enumerate() {
-                let base = self.fmt.lead() as usize
-                    + c * stride as usize
-                    + self.fmt.chan_header() as usize;
-                for (r, s) in ds.indices().enumerate() {
-                    let at = base + 8 * s;
-                    let src = scratch
-                        .get(at..at + 8)
-                        .ok_or_else(|| Error::Value("sample outside its line".into()))?;
-                    let o = (q * ds.count + r) * 8;
-                    dst.get_mut(o..o + 8)
-                        .ok_or_else(|| Error::Value("output index outside its line".into()))?
-                        .copy_from_slice(src);
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-impl Twix {
-    fn stride(&self) -> Result<u64> {
-        self.fmt
-            .stride(self.samples)
-            .ok_or_else(|| Error::Value("TWIX channel stride overflows".into()))
     }
 }
 

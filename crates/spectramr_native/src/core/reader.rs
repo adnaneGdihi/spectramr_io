@@ -99,6 +99,14 @@ pub trait Reader: Sized + Send {
 
     /// Decode the selection into `out`, exactly `layout().nbytes()` bytes in `layout().order`.
     fn read_into(self, out: &mut [u8]) -> Result<()>;
+
+    /// The decoded array and the attrs, for the binding's one detached call. A reader whose attrs
+    /// come from bytes it also decodes overrides this to read each byte once.
+    fn read_with_attrs(self, out: &mut [u8]) -> Result<Attrs> {
+        let attrs = self.attrs()?;
+        self.read_into(out)?;
+        Ok(attrs)
+    }
 }
 
 /// `out` as `n` values of `T`. The binding allocates typed arrays, so a misaligned buffer is a bug.

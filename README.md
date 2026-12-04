@@ -94,6 +94,23 @@ off / on):
 - With an 8 MiB budget under the 36 MiB working set, the scan evicts every chunk before reuse:
   no hits, 11.6 vs 12.0 slices/s, and the worker's peak RSS rises by 8 MiB, the budget.
 
+## TWIX reader (`read_twix`, Siemens `.dat`, VB and VD/VE)
+
+`profile/twix_read.py`: a 49.8 MiB synthetic VD file (16,000 imaging lines x 32 channels x 8 samples,
+output 31.2 MiB complex64), one niced process per build on the i5-1145G7 (laptop, 2.60 GHz),
+`RAYON_NUM_THREADS=1`, one warm-up, median of 9 calls, each call `read_twix(path)` (attrs and samples).
+`syscr` is the read-syscall count of one call from `/proc/self/io`.
+
+| build | median per call | read syscalls per call | child VmHWM |
+|---|---|---|---|
+| before: review branch (attrs and samples collected in one GIL release, attrs read 2 bytes per channel header) | 135 ms (173, 206 and 132 ms in earlier runs) | 544,008 | 67.3 MiB |
+| after: one read per line, attrs from the samples' read | 24.4 ms (26.5, 30.5 and 38.8 ms in other runs) | 32,008 | 66.7 MiB |
+
+The import-only floor is 14.1 to 14.5 MiB. Above it, the read peaks at 52 to 53 MiB for a 31.2 MiB output;
+the module doc's `out + one line + index` formula does not yet account for the other ~20 MiB, which
+is not investigated. The original author's figures (53 ms, 79 MiB on 50 MB VD) are not in the
+repository, so they are not quoted here; the numbers above are the re-measurement.
+
 ## GPU (not built yet)
 
 The `cuda` cargo feature is off. When a profile shows a host-side step that belongs on the device,
