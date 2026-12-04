@@ -166,15 +166,15 @@ pub fn read_out<'py, R: Reader>(
     out: &Bound<'py, PyAny>,
     dtype_err: fn(String) -> PyErr,
 ) -> PyResult<Bound<'py, PyDict>> {
-    let src = py
-        .detach(|| R::open(path, sel))
-        .map_err(|e| to_py(R::FORMAT, e))?;
     // Collecting attrs can read the file (TWIX reads every selected channel header).
-    let (src, attrs) = py.detach(move || {
-        let attrs = src.attrs();
-        (src, attrs)
-    });
-    let attrs = dict(py, &attrs.map_err(|e| to_py(R::FORMAT, e))?)?;
+    let (src, attrs) = py
+        .detach(|| {
+            let src = R::open(path, sel)?;
+            let attrs = src.attrs()?;
+            Ok((src, attrs))
+        })
+        .map_err(|e: Error| to_py(R::FORMAT, e))?;
+    let attrs = dict(py, &attrs)?;
     let lay = src.layout();
     let order = if lay.order == Order::F {
         "Fortran"
