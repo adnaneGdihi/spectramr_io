@@ -2,6 +2,7 @@
 //! over `core`. Readers share one mechanism (`read.rs`); each Python function is a shim.
 
 mod alloc;
+mod bart;
 mod nifti;
 mod poisson;
 mod read;
@@ -73,6 +74,7 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     poisson::register(m)?;
     nifti::register(m)?;
     readers::register(m)?;
+    bart::register(m)?;
     read_cache::register(m)?;
     writers::register(m)?;
     runtime::register(m)
