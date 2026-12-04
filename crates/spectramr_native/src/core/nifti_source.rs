@@ -55,7 +55,7 @@ impl Reader for Opened {
             ("scaling_applied".into(), self.scaling.is_some().into()),
             ("shape_on_disk".into(), shape_attr(&h.dims)),
         ];
-        out.extend(header_attrs(h, &self.extensions)?);
+        out.extend(header_attrs(h, &self.extensions));
         Ok(out)
     }
 

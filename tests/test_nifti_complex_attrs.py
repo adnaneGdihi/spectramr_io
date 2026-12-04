@@ -172,3 +172,15 @@ def test_gzip_attrs_match_plain(tmp_path):
     _, packed = native.read_nifti(str(gz))
     for key in ("intent_name", "xyzt_units", "dim_info", "tr", "extensions", "qform_code"):
         assert plain[key] == packed[key], key
+
+
+def test_unknown_xyzt_unit_is_reported_and_the_data_still_reads(tmp_path):
+    data = np.arange(24, dtype=np.float32).reshape(2, 3, 4)
+    path = write(tmp_path / "u.nii", data, version=1)
+    raw = bytearray(path.read_bytes())
+    raw[123] = 4  # xyzt_units: spatial code 4 is not in NIfTI's table
+    path.write_bytes(bytes(raw))
+    assert np.array_equal(np.asarray(nib.load(str(path)).dataobj), data)
+    arr, meta = native.read_nifti(str(path))
+    assert np.array_equal(np.asarray(arr), data)
+    assert tuple(meta["xyzt_units"]) == (4, "unknown")
