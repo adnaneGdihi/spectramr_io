@@ -41,12 +41,24 @@ pub fn select(dims: &[usize], sel: Select) -> Result<(usize, usize, Vec<usize>)>
             "an array with no axes has no last axis".into(),
         ));
     };
-    let idx = if k < 0 { k + last as i64 } else { k };
-    if last == 0 || idx < 0 || idx >= last as i64 {
+    // i128: `last` can exceed i64::MAX, and `k + last` must not overflow for a negative k.
+    let idx = if k < 0 {
+        i128::from(k) + last as i128
+    } else {
+        i128::from(k)
+    };
+    if last == 0 || idx < 0 || idx >= last as i128 {
         return Err(Error::Index(format!(
             "slice index {k} out of range for last axis of size {last} (shape {dims:?})"
         )));
     }
     let n = total / last;
-    Ok((idx as usize * n, n, rest.to_vec()))
+    let start = (idx as usize)
+        .checked_mul(n)
+        .ok_or_else(|| Error::Index(format!("slice start overflows (shape {dims:?})")))?;
+    Ok((start, n, rest.to_vec()))
 }
+
+#[cfg(test)]
+#[path = "volume_select_tests.rs"]
+mod tests;
