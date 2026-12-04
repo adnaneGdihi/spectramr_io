@@ -37,11 +37,11 @@ mod nifti_x87;
 pub mod npy;
 mod npy_read;
 mod npz;
+mod npz_stream;
 pub mod nrrd;
 mod nrrd_header;
 #[cfg(test)]
 mod nrrd_tests;
-mod npz_stream;
 pub mod philox;
 pub mod png_read;
 pub mod png_writer;

@@ -13,7 +13,7 @@
 //! - only `None`, `()` and `(Ellipsis, k)` select; anything else raises (`test_errors`);
 //! - every member of a multi-member gzip is read (`test_nifti2_extension_and_multimember_gzip`).
 
-use super::error::{Error, Result};
+use super::error::Result;
 use super::nifti_attrs::header_attrs;
 use super::nifti_data::{self, Opened};
 use super::reader::{Attr, Attrs, Layout, Order, Reader, f64_array, shape_attr};
