@@ -39,6 +39,33 @@ pub fn pread_exact(file: &File, out: &mut [MaybeUninit<u8>], mut offset: u64) ->
     Ok(())
 }
 
+/// The `len` bytes of `out` at `at`, and the offset just past them; an error when they do not fit.
+pub fn slot(
+    out: &mut [MaybeUninit<u8>],
+    at: usize,
+    len: usize,
+) -> io::Result<(&mut [MaybeUninit<u8>], usize)> {
+    let end = at.checked_add(len);
+    match end.and_then(|e| Some((out.get_mut(at..e)?, e))) {
+        Some(slot) => Ok(slot),
+        None => Err(io::Error::new(
+            ErrorKind::InvalidInput,
+            "selection is larger than the output",
+        )),
+    }
+}
+
+/// Every byte of an output of `len` bytes was written, the guard before it is read as data.
+pub fn ensure_filled(written: usize, len: usize) -> io::Result<()> {
+    if written == len {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        ErrorKind::InvalidInput,
+        "selection does not fill the output",
+    ))
+}
+
 /// Copies `src` into `out`, which must have the same length.
 pub fn copy_from(out: &mut [MaybeUninit<u8>], src: &[u8]) {
     assert_eq!(out.len(), src.len(), "copy_from: length mismatch");
