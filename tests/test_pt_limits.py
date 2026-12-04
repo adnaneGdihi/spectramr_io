@@ -142,3 +142,15 @@ def test_list_pt_lets_other_threads_run_while_it_parses(tmp_path):
     finally:
         sys.setswitchinterval(previous)
     assert overlapped > 1000, overlapped
+
+
+@pytest.mark.parametrize(
+    "pkl",
+    [b"\x80\x02N(0t.", b"\x80\x02](0e.", b"\x80\x02}(0u."],
+    ids=["tuple", "appends", "setitems"],
+)
+def test_a_stack_popped_below_its_mark_is_a_value_error(tmp_path, pkl):
+    # Raised as PanicException before the MARK check; that is a BaseException, not a ValueError.
+    path = _zip(tmp_path / "mark.pt", pkl)
+    with pytest.raises(ValueError, match="below its MARK"):
+        native.read_pt(path)
