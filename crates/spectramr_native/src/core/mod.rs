@@ -45,3 +45,4 @@ mod read_cache_tests;
 pub mod reader;
 pub mod scoped_par;
 pub mod select;
+pub mod uninit;

@@ -1,18 +1,15 @@
 //! `.npy`, and `.npz` members (a zip of `.npy`), as a `Reader`: format versions 1-3, either byte
-//! order, C or Fortran order, plain numeric dtypes. The selection is pread straight into the
-//! caller's buffer (one read for a whole array) and swapped in place when the file's byte order
-//! is not this machine's. Object arrays would need pickle and are refused, as is every dtype
-//! without an exact native element type.
+//! order, C or Fortran order, plain numeric dtypes. The selection is pread into the caller's
+//! buffer (one read for a whole array) and byte-swapped in place when the file's order differs
+//! from this machine's. Object arrays need pickle and are refused, as is every dtype without an
+//! exact native element type.
 //!
-//! Peak memory: `.npy` and stored `.npz` = output (the selection is pread run by run; a whole
-//! array is one pread); deflated `.npz` = output + the inflated member (zip has no random
-//! access into a deflate stream). Sizes from the header and the zip directory are checked
-//! against the file length before anything is allocated. No threads; the byte swap is
-//! `multiversion` SIMD over the contiguous output.
+//! Peak memory: `.npy` and stored `.npz` = output; deflated `.npz` = output + the inflated member
+//! (zip has no random access into a deflate stream). Sizes are checked against the file length
+//! before allocation. No threads; the byte swap is `multiversion` SIMD over the output.
 //!
 //! Equivalence: bitwise against `np.load` (native/tests/test_npy.py). Differences, each pinned:
-//! - the array comes back native-endian; `disk_dtype` keeps the stored order
-//!   (`test_npy_matches_np_load`);
+//! - the array is native-endian; `disk_dtype` keeps the stored order (`test_npy_matches_np_load`);
 //! - object, string, datetime, float16 and structured dtypes raise `NotImplementedError`
 //!   instead of unpickling or converting (`test_planted_violations_raise`).
 
@@ -22,7 +19,9 @@ use super::error::{Error, Result};
 use super::npz::{self, Member};
 use super::reader::{Attr, Attrs, Layout, Order, Reader, shape_attr};
 use super::select::{Dim, Selector, for_each_run, out_shape, resolve};
+use super::uninit;
 use std::fs::File;
+use std::mem::MaybeUninit;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 
@@ -269,8 +268,12 @@ impl Reader for Npy {
     }
 
     fn read_into(self, out: &mut [u8]) -> Result<()> {
+        self.read_into_uninit(uninit::as_uninit(out))
+    }
+    /// One `pread` per run straight into `out`, then the byte swap.
+    fn read_into_uninit(self, out: &mut [MaybeUninit<u8>]) -> Result<()> {
         let size = self.dtype.size();
-        // A Fortran array is the C array of the reversed shape; its output is Fortran too.
+        // Fortran output: the C array of the reversed shape.
         let (mut shape, mut dims) = (self.shape.clone(), self.dims.clone());
         if self.fortran {
             shape.reverse();
@@ -280,14 +283,16 @@ impl Reader for Npy {
         for_each_run(&shape, &dims, |s, n| {
             let dst = &mut out[at..at + n * size];
             match &self.data {
-                Data::File(f, base) => f.read_exact_at(dst, base + (s * size) as u64)?,
-                Data::Memory(m) => dst.copy_from_slice(&m[s * size..(s + n) * size]),
+                Data::File(f, base) => uninit::pread_exact(f, dst, base + (s * size) as u64)?,
+                Data::Memory(m) => uninit::copy_from(dst, &m[s * size..(s + n) * size]),
             }
             at += n * size;
             Ok::<(), Error>(())
         })?;
         if self.swap {
-            swap_in_place(&mut out[..at], self.dtype.swap_unit());
+            // SAFETY: the runs above wrote every byte of `out[..at]`.
+            let done = unsafe { uninit::assume_init(&mut out[..at]) };
+            swap_in_place(done, self.dtype.swap_unit());
         }
         Ok(())
     }
