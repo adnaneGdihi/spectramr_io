@@ -114,17 +114,7 @@ def bits(a: np.ndarray) -> bytes:
     return a.astype(a.dtype.newbyteorder("=")).tobytes()
 
 
-EXTRA_KEYS = {
-    "frame",
-    "photometric",
-    "repetition_time",
-    "echo_time",
-    "flip_angle",
-    "magnetic_field_strength",
-    "phase_encode_direction",
-    "diffusion_b_value",
-    "diffusion_gradient_orientation",
-}
+EXTRA_KEYS = {"frame", "photometric", "acquisition"}
 
 
 def assert_same(arr, attrs, ref_arr, ref_attrs, path, full=True):
