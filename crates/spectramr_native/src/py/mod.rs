@@ -9,6 +9,7 @@ mod read;
 mod read_cache;
 mod readers;
 mod runtime;
+mod twix;
 mod writers;
 
 use super::core;
@@ -74,6 +75,7 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     poisson::register(m)?;
     nifti::register(m)?;
     readers::register(m)?;
+    twix::register(m)?;
     read_cache::register(m)?;
     ismrmrd::register(m)?;
     writers::register(m)?;
