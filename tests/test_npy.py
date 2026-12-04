@@ -13,6 +13,14 @@ native = pytest.importorskip("spectramr_native", reason="build it first: make -C
 DTYPES = ["?", "i1", "u1", "<i2", ">i2", "<u2", ">u4", "<i8", ">u8", "<f4", ">f4", ">f8"]
 DTYPES += ["<c8", ">c8", "<c16", ">c16"]
 SELECTIONS = [None, (), 1, -1, (Ellipsis, 2), (slice(None, None, -1), 0), (slice(1, 3), Ellipsis)]
+# Short runs that span several 64 KiB read windows of a (64, 48, 40) array, either direction.
+WINDOWED = [
+    (Ellipsis, 3),
+    (slice(None), 5, slice(None, None, 3)),
+    (slice(None, None, 7), Ellipsis, 1),
+    (Ellipsis, slice(None, None, -1)),
+    (slice(None, None, -1), Ellipsis, 2),
+]
 
 
 def _data(dtype, shape=(3, 4, 5)) -> np.ndarray:
@@ -58,6 +66,17 @@ def test_selections_match_numpy_indexing(tmp_path, sel, order):
     got, _ = native.read_npy(str(path), None, sel)
     oracle = np.load(path, mmap_mode="r")
     _same(got, np.asarray(oracle[sel] if sel is not None else oracle))
+
+
+@pytest.mark.parametrize("sel", WINDOWED, ids=str)
+@pytest.mark.parametrize("order", ["C", "F"])
+@pytest.mark.parametrize("dtype", ["<f4", ">c8"])
+def test_short_runs_across_read_windows_match_numpy(tmp_path, sel, order, dtype):
+    want = np.asarray(_data(dtype, (64, 48, 40)), order=order)
+    path = tmp_path / "w.npy"
+    np.save(path, want)
+    got, _ = native.read_npy(str(path), None, sel)
+    _same(got, want[sel])
 
 
 @pytest.mark.parametrize("version", [(1, 0), (2, 0), (3, 0)])

@@ -15,7 +15,7 @@
 
 use super::hdf5::{self, Error, Open, Plan, Result};
 use super::hdf5_data::{self, Dim};
-use super::reader::{Attr, Attrs, Layout, Order, Reader, shape_attr};
+use super::reader::{Attr, Attrs, Layout, Order, Reader, no_geometry, shape_attr};
 use super::select::{Selector, out_shape, resolve};
 use hdf5_reader::{Attribute, Datatype, StringSize, VarLenKind};
 use std::path::Path;
@@ -142,19 +142,16 @@ impl Reader for Hdf5Source {
 
     fn attrs(&self) -> Result<Attrs> {
         let p = &self.plan;
-        Ok(vec![
+        let mut a: Attrs = vec![
             ("source_format".into(), "hdf5".into()),
             ("key".into(), p.name.as_str().into()),
             ("shape_on_disk".into(), shape_attr(&p.shape)),
             ("disk_dtype".into(), Attr::Dtype(p.elem.name().into())),
-            ("affine".into(), Attr::None),
-            ("spacing".into(), Attr::None),
-            ("scl_slope".into(), 1.0.into()),
-            ("scl_inter".into(), 0.0.into()),
-            ("scaling_applied".into(), false.into()),
-            ("h5_attrs".into(), attr_dict(&p.attrs)?),
-            ("file_attrs".into(), attr_dict(&self.file_attrs)?),
-        ])
+        ];
+        a.extend(no_geometry());
+        a.push(("h5_attrs".into(), attr_dict(&p.attrs)?));
+        a.push(("file_attrs".into(), attr_dict(&self.file_attrs)?));
+        Ok(a)
     }
 
     /// Writes every byte of `out` or fails.

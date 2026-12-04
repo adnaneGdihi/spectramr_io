@@ -4,8 +4,9 @@
 //! is not this machine's. Object arrays would need pickle and are refused, as is every dtype
 //! without an exact native element type.
 //!
-//! Peak memory: `.npy` and stored `.npz` = output (the selection is pread run by run; a whole
-//! array is one pread); deflated `.npz` = output + the inflated member (zip has no random
+//! Peak memory: `.npy` and stored `.npz` = output + one 64 KiB window (the selection is pread run
+//! by run, a whole array in one pread; ascending runs under 4 KiB that start within 4 KiB of the
+//! previous one are served from one 64 KiB window read instead); deflated `.npz` = output + the inflated member (zip has no random
 //! access into a deflate stream). Sizes from the header and the zip directory are checked
 //! against the file length before anything is allocated. No threads; the byte swap is
 //! `multiversion` SIMD over the contiguous output.
@@ -20,13 +21,17 @@ use super::convert::swap_in_place;
 use super::dtype::DType;
 use super::error::{Error, Result};
 use super::npz::{self, Member};
-use super::reader::{Attr, Attrs, Layout, Order, Reader, shape_attr};
+use super::reader::{Attr, Attrs, Layout, Order, Reader, no_geometry, shape_attr};
 use super::select::{Dim, Selector, for_each_run, out_shape, resolve};
 use std::fs::File;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 const MAGIC: &[u8] = b"\x93NUMPY";
+/// Bytes of one window read shared by short runs.
+const WINDOW: usize = 64 << 10;
+/// Runs shorter than this that start within this of the previous run share a window.
+const SMALL_RUN: usize = 4 << 10;
 
 enum Data {
     /// The file and the offset of the first element.
@@ -202,9 +207,9 @@ impl Npy {
         })
     }
 
-    fn from_member(path: &Path, m: Member, sel: &Selector) -> Result<Self> {
+    fn from_member(file: File, m: Member, sel: &Selector) -> Result<Self> {
         let key = Some(m.key.clone());
-        match npz::read_member(path, &m)? {
+        match npz::read_member(file, &m)? {
             npz::Bytes::Stored(file, offset) => {
                 let head = read_head(&file, offset, m.size)?;
                 Self::new(Data::File(file, offset), &head, m.size, sel, key)
@@ -230,7 +235,7 @@ impl Reader for Npy {
         let got = file.read_at(&mut magic, 0)?;
         if magic[..got].starts_with(b"PK") {
             let m = npz::member(&file, path, sel.key.as_deref())?;
-            return Self::from_member(path, m, sel);
+            return Self::from_member(file, m, sel);
         }
         if sel.key.is_some() {
             return Err(Error::Value(format!(
@@ -256,12 +261,8 @@ impl Reader for Npy {
             ("source_format".into(), "npy".into()),
             ("shape_on_disk".into(), shape_attr(&self.shape)),
             ("disk_dtype".into(), Attr::Dtype(self.descr.clone())),
-            ("affine".into(), Attr::None),
-            ("spacing".into(), Attr::None),
-            ("scl_slope".into(), 1.0.into()),
-            ("scl_inter".into(), 0.0.into()),
-            ("scaling_applied".into(), false.into()),
         ];
+        a.extend(no_geometry());
         if let Some(k) = &self.key {
             a.push(("key".into(), k.as_str().into()));
         }
@@ -276,14 +277,32 @@ impl Reader for Npy {
             shape.reverse();
             dims.reverse();
         }
-        let mut at = 0;
+        let total = shape.iter().product::<usize>() * size;
+        let (mut at, mut prev) = (0, None::<usize>);
+        let (mut win_at, mut win) = (0usize, Vec::new());
         for_each_run(&shape, &dims, |s, n| {
-            let dst = &mut out[at..at + n * size];
+            let (lo, len) = (s * size, n * size);
+            let dst = &mut out[at..at + len];
             match &self.data {
-                Data::File(f, base) => f.read_exact_at(dst, base + (s * size) as u64)?,
-                Data::Memory(m) => dst.copy_from_slice(&m[s * size..(s + n) * size]),
+                Data::File(f, base) => {
+                    let held = |w: &[u8], w_at: usize| lo >= w_at && lo + len <= w_at + w.len();
+                    // Short ascending runs close together are served from one window read.
+                    let near = prev.is_some_and(|p| lo > p && lo - p <= SMALL_RUN);
+                    if len < SMALL_RUN && near && !held(&win, win_at) {
+                        win.resize(total.min(lo + WINDOW) - lo, 0);
+                        f.read_exact_at(&mut win, base + lo as u64)?;
+                        win_at = lo;
+                    }
+                    if held(&win, win_at) {
+                        dst.copy_from_slice(&win[lo - win_at..lo - win_at + len]);
+                    } else {
+                        f.read_exact_at(dst, base + lo as u64)?;
+                    }
+                    prev = Some(lo);
+                }
+                Data::Memory(m) => dst.copy_from_slice(&m[lo..lo + len]),
             }
-            at += n * size;
+            at += len;
             Ok::<(), Error>(())
         })?;
         if self.swap {
