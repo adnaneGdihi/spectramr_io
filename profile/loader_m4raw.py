@@ -62,6 +62,9 @@ def main() -> None:
         samples_per_volume=1,
         patch_size=(vols.HEIGHT, vols.WIDTH, 1),
         batch_size=BATCH,
+        num_workers=0,
+        pin_memory=False,
+        persistent_workers=False,
         dataset_type="m4raw",
     )
     _, queue_loader = TorchIOQueueBuilder.build_train_queue(ds, config)
