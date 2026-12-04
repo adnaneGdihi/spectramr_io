@@ -12,7 +12,9 @@
 //! noise-adjust, phase-correction, PAT reference-only, phase-stabilisation and noname60 lines are
 //! not imaging. The imaging lines must share one channel count and one sample count, else
 //! `NotImplementedError("ragged twix imaging lines ...")`. PackBit / packed readouts are refused.
-//! VD and VE are not told apart (the layouts are identical in both oracles).
+//! VD and VE are not told apart (the layouts are identical in both oracles). A line flagged
+//! REFLECT (EPI) is returned as stored, not reversed, and no cut-off or centre column is applied;
+//! `line_flags` carries the mask for the caller to do both.
 //!
 //! Peak memory: `out + one line` (the line is read in one pread into scratch of
 //! `UsedChannels x (chan_header + 8 x samples) [+ 192 for VD]` bytes), plus the imaging index

@@ -136,7 +136,12 @@ pub fn fill_new<'py>(
 
 /// `(array, attrs)` of an opened source.
 pub fn record<'py, R: Reader>(py: Python<'py>, src: R) -> PyResult<Record<'py>> {
-    let attrs = dict(py, &src.attrs().map_err(|e| to_py(R::FORMAT, e))?)?;
+    // Collecting attrs can read the file (TWIX reads every selected channel header).
+    let (src, attrs) = py.detach(move || {
+        let attrs = src.attrs();
+        (src, attrs)
+    });
+    let attrs = dict(py, &attrs.map_err(|e| to_py(R::FORMAT, e))?)?;
     let array = fill_new(py, R::FORMAT, &src.layout(), |out| src.read_into(out))?;
     Ok((array, attrs))
 }
@@ -164,7 +169,12 @@ pub fn read_out<'py, R: Reader>(
     let src = py
         .detach(|| R::open(path, sel))
         .map_err(|e| to_py(R::FORMAT, e))?;
-    let attrs = dict(py, &src.attrs().map_err(|e| to_py(R::FORMAT, e))?)?;
+    // Collecting attrs can read the file (TWIX reads every selected channel header).
+    let (src, attrs) = py.detach(move || {
+        let attrs = src.attrs();
+        (src, attrs)
+    });
+    let attrs = dict(py, &attrs.map_err(|e| to_py(R::FORMAT, e))?)?;
     let lay = src.layout();
     let order = if lay.order == Order::F {
         "Fortran"
