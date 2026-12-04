@@ -99,3 +99,17 @@ def test_a_self_appending_list_is_refused_as_a_cycle(tmp_path):
         native.read_pt(path)
     with pytest.raises(ValueError, match="cycle"):
         native.list_pt(path)
+
+
+def test_a_shared_dag_within_the_budget_lists_every_path(tmp_path):
+    path = _zip(tmp_path / "dag.pt", _pickled(_dag(10)))
+    rows = native.list_pt(path)
+    assert len(rows) == 1 << 10
+    assert len({r[0] for r in rows}) == 1 << 10
+
+
+def test_a_shared_dag_over_the_entry_budget_is_refused(tmp_path):
+    # 2**19 paths from a 1 KB pickle: refused at the entry budget, not listed.
+    path = _zip(tmp_path / "wide.pt", _pickled(_dag(19)))
+    with pytest.raises(ValueError, match="entries"):
+        native.list_pt(path)

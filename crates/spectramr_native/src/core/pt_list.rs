@@ -13,6 +13,8 @@ pub const MAX_DEPTH: usize = 64;
 /// Values visited at most. A container shared through the memo is walked once per path to it, so
 /// 60 levels of `[x, x]` are 2^60 visits from a kilobyte of pickle.
 const MAX_VISITS: usize = 1 << 22;
+/// Tensors listed at most: each entry owns its path, so this bounds the listing's memory.
+const MAX_ENTRIES: usize = 1 << 18;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -64,6 +66,11 @@ fn walk(v: &Val, path: String, depth: usize, out: &mut Vec<Entry>, seen: &mut Se
     }
     match v {
         Val::Tensor(t) => {
+            if out.len() >= MAX_ENTRIES {
+                return Err(Error::Value(format!(
+                    "the archive lists more than {MAX_ENTRIES} entries (shared containers)"
+                )));
+            }
             if !seen.paths.insert(path.clone()) {
                 return Err(Error::Key(format!("two entries share the path {path:?}")));
             }
