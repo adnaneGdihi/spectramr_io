@@ -178,9 +178,13 @@ pub fn fill_new_uninit<'py>(
 /// `(array, attrs)` of an opened source.
 pub fn record<'py, R: Reader>(py: Python<'py>, src: R) -> PyResult<Record<'py>> {
     let attrs = dict(py, &src.attrs().map_err(|e| to_py(R::FORMAT, e))?)?;
-    let array = fill_new_uninit(py, R::FORMAT, &src.layout(), |out| {
-        src.read_into_uninit(out)
-    })?;
+    let array = if R::WRITES_EVERY_BYTE {
+        fill_new_uninit(py, R::FORMAT, &src.layout(), |out| {
+            src.read_into_uninit(out)
+        })?
+    } else {
+        fill_new(py, R::FORMAT, &src.layout(), |out| src.read_into(out))?
+    };
     Ok((array, attrs))
 }
 
