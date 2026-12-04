@@ -1,10 +1,14 @@
 //! The selected bytes of an `.npy` array into the caller's buffer. A file is read a run at a time
-//! (`pread`). A deflated member is one forward pass; a selection whose negative step leaves storage
-//! order collects its runs (24 bytes each), sorts them and still makes one pass, never a restart.
+//! (`pread`). A deflated member is one forward pass: a selection whose runs leave storage order
+//! visits them in storage order and writes each to its output place (`for_each_run_sorted`), so
+//! it needs no run table and never restarts the decoder.
+//!
+//! Peak memory, for one selection: the output + the decoder's window and tables + a fixed skip
+//! scratch. No term grows with the selection's run count.
 
 use super::error::{Error, Result};
 use super::npy::Data;
-use super::select::{Dim, for_each_run};
+use super::select::{Dim, for_each_run, for_each_run_sorted};
 use std::os::unix::fs::FileExt;
 
 /// Writes the selection, returning the bytes written and the stored byte the last run ends at.
@@ -25,14 +29,14 @@ pub fn read_selection(
     if let Data::Stream(st, base) = data
         && !in_order
     {
-        let (base, mut runs) = (*base, Vec::new());
-        for_each_run(shape, dims, |s, n| {
-            runs.push((base + (s * size) as u64, at, n * size));
-            at += n * size;
+        let base = *base;
+        for_each_run_sorted(shape, dims, |s, o, n| {
+            let (dst, len) = (&mut out[o * size..(o + n) * size], n * size);
+            st.read_exact_at(base + (s * size) as u64, dst, key)?;
+            at += len;
             stored_end = stored_end.max((s + n) * size);
             Ok::<(), Error>(())
         })?;
-        st.read_runs(&mut runs, out, key)?;
         return Ok((at, stored_end));
     }
     for_each_run(shape, dims, |s, n| {

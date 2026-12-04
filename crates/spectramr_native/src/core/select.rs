@@ -170,19 +170,22 @@ pub fn out_shape(dims: &[Dim]) -> Vec<usize> {
     dims.iter().filter(|d| d.keep).map(|d| d.count).collect()
 }
 
-/// Calls `run(src, len)` for each contiguous run of the selection of a C-ordered array of
-/// `shape`, in output order, with element offsets. A whole array is one run, so a file read
-/// of it is one `pread`.
-pub fn for_each_run<E>(
-    shape: &[usize],
-    dims: &[Dim],
-    mut run: impl FnMut(usize, usize) -> std::result::Result<(), E>,
-) -> std::result::Result<(), E> {
+/// The run layout of a selection: the outer axes that index runs (`outer`), the run length in
+/// elements (`len`), the element offset of the first run (`base`) and the C strides.
+struct Plan {
+    strides: Vec<usize>,
+    outer: usize,
+    len: usize,
+    base: usize,
+}
+
+/// `None` when the selection is empty. Axes from the first whole tail on are one run, and the
+/// axis before them joins it when unit-step.
+fn plan(shape: &[usize], dims: &[Dim]) -> Option<Plan> {
     let mut strides = vec![1usize; shape.len()];
     for k in (0..shape.len().saturating_sub(1)).rev() {
         strides[k] = strides[k + 1] * shape[k + 1];
     }
-    // Axes from `tail` on are whole; the axis before them joins the run when unit-step.
     let mut tail = dims.len();
     while tail > 0 && dims[tail - 1].is_full(shape[tail - 1]) {
         tail -= 1;
@@ -197,17 +200,71 @@ pub fn for_each_run<E>(
         .filter(|_| outer < tail)
         .map_or(0, |d| d.start * strides[outer]);
     if len == 0 || dims[..outer].iter().any(|d| d.count == 0) {
-        return Ok(());
+        return None;
     }
-    let mut pos = vec![0usize; outer];
+    Some(Plan {
+        strides,
+        outer,
+        len,
+        base,
+    })
+}
+
+/// Calls `run(src, len)` for each contiguous run of the selection of a C-ordered array of
+/// `shape`, in output order, with element offsets. A whole array is one run, so a file read
+/// of it is one `pread`.
+pub fn for_each_run<E>(
+    shape: &[usize],
+    dims: &[Dim],
+    mut run: impl FnMut(usize, usize) -> std::result::Result<(), E>,
+) -> std::result::Result<(), E> {
+    let Some(p) = plan(shape, dims) else {
+        return Ok(());
+    };
+    let mut pos = vec![0usize; p.outer];
     loop {
-        let off: usize = (0..outer).map(|k| dims[k].at(pos[k]) * strides[k]).sum();
-        run(base + off, len)?;
-        let Some(k) = (0..outer).rev().find(|&k| pos[k] + 1 < dims[k].count) else {
+        let off: usize = (0..p.outer)
+            .map(|k| dims[k].at(pos[k]) * p.strides[k])
+            .sum();
+        run(p.base + off, p.len)?;
+        let Some(k) = (0..p.outer).rev().find(|&k| pos[k] + 1 < dims[k].count) else {
             return Ok(());
         };
         pos[k] += 1;
-        pos[k + 1..].iter_mut().for_each(|p| *p = 0);
+        pos[k + 1..].iter_mut().for_each(|x| *x = 0);
+    }
+}
+
+/// Calls `run(src, dst, len)` for the same runs as `for_each_run`, but in ascending order of
+/// `src`, with `dst` the run's element offset in the output. The order is a mixed-radix walk over
+/// the outer axes' stored indices, so the state is one counter per axis: a selection whose runs
+/// leave storage order costs no run table, whatever its length.
+pub fn for_each_run_sorted<E>(
+    shape: &[usize],
+    dims: &[Dim],
+    mut run: impl FnMut(usize, usize, usize) -> std::result::Result<(), E>,
+) -> std::result::Result<(), E> {
+    let Some(p) = plan(shape, dims) else {
+        return Ok(());
+    };
+    let mut q = vec![0usize; p.outer];
+    loop {
+        let (mut src, mut dst) = (p.base, 0);
+        for k in 0..p.outer {
+            let pos = if dims[k].step > 0 {
+                q[k]
+            } else {
+                dims[k].count - 1 - q[k]
+            };
+            src += dims[k].at(pos) * p.strides[k];
+            dst = dst * dims[k].count + pos;
+        }
+        run(src, dst * p.len, p.len)?;
+        let Some(k) = (0..p.outer).rev().find(|&k| q[k] + 1 < dims[k].count) else {
+            return Ok(());
+        };
+        q[k] += 1;
+        q[k + 1..].iter_mut().for_each(|x| *x = 0);
     }
 }
 
