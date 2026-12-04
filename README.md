@@ -94,6 +94,29 @@ off / on):
 - With an 8 MiB budget under the 36 MiB working set, the scan evicts every chunk before reuse:
   no hits, 11.6 vs 12.0 slices/s, and the worker's peak RSS rises by 8 MiB, the budget.
 
+## Deflated `.npz` members (`read_npy`, streamed)
+
+`npz_stream.rs` decodes a deflated member forward into the output; a reversed selection visits its
+runs in storage order with no run table. Measured on the i5-1145G7 with a `(256, 256, 96)` int16
+member (12 MiB, `np.savez_compressed`), one niced process per call, a fresh child per rep: 11 reps
+per back end, the first dropped, medians with IQR, peak RSS growth from `VmHWM` after a reset of the
+high-water mark. Back ends: `np.load(p)[key][sel]` (inflates the whole member), `4fc865b` (the
+streamed commit, whose reversed path kept a 24-byte run table), and this HEAD. The 1-minute load
+average stayed between 5 and 7 on 8 threads.
+
+| selection | `np.load` time (IQR) / peak | `4fc865b` time (IQR) / peak | HEAD time (IQR) / peak |
+|---|---|---|---|
+| `[:, :, :]`, forward | 118.6 ms (32.4) / 25.8 MiB | 65.0 ms (11.3) / 12.9 MiB | 62.1 ms (5.7) / 12.8 MiB |
+| `[:, :, 10:20]`, forward | 104.0 ms (11.5) / 15.1 MiB | 71.6 ms (17.4) / 2.1 MiB | 62.1 ms (8.1) / 2.1 MiB |
+| `[::-1, :, :]`, reversed outer | 108.4 ms (9.2) / 25.9 MiB | 63.8 ms (12.5) / 12.9 MiB | 64.3 ms (9.4) / 12.9 MiB |
+| `[:, :, ::-1]`, reversed inner | 111.8 ms (30.4) / 25.8 MiB | 619.8 ms (169.5) / 156.9 MiB | 224.6 ms (96.1) / 12.9 MiB |
+
+The 4fc865b row shows the run table: the reversed inner axis is 6.3 M one-element runs at 24 bytes
+each, about 150 MB over a 12 MiB output. HEAD holds the output and nothing per run. The reversed inner
+selection is still about 2x `np.load` in time, because each element is one decoder call; a row
+reversal (read the stored row forward, reverse it in place) would close that gap and is not done.
+Not measured: other CPUs, the cluster, cold disk reads.
+
 ## MetaImage and NRRD (`read_metaimage`, `read_nrrd`)
 
 `core/metaimage*.rs` and `core/nrrd*.rs` read `.mha`, `.mhd` (raw or zraw data) and NRRD 1 to 5
