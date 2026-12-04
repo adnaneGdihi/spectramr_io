@@ -19,7 +19,8 @@ from pathlib import Path
 
 import torch
 
-RESULTS = Path(__file__).resolve().parent / "results"
+# SPECTRAMR_PROFILE_RESULTS lets a cluster job keep each node family in its own directory.
+RESULTS = Path(os.environ.get("SPECTRAMR_PROFILE_RESULTS") or Path(__file__).resolve().parent / "results")
 
 
 def parse_args(description: str) -> argparse.Namespace:
