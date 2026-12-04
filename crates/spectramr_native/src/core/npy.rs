@@ -1,38 +1,37 @@
 //! `.npy`, and `.npz` members (a zip of `.npy`), as a `Reader`: format versions 1-3, either byte
 //! order, C or Fortran order, plain numeric dtypes. The selection is pread straight into the
-//! caller's buffer (one read for a whole array) and swapped in place when the file's byte order
-//! is not this machine's. Object arrays would need pickle and are refused, as is every dtype
-//! without an exact native element type.
+//! caller's buffer and swapped in place when the file's byte order differs. Object arrays need
+//! pickle and are refused, as is every dtype without an exact native element type.
 //!
-//! Peak memory: `.npy` and stored `.npz` = output (the selection is pread run by run; a whole
-//! array is one pread); deflated `.npz` = output + the inflated member (zip has no random
-//! access into a deflate stream). Sizes from the header and the zip directory are checked
-//! against the file length before anything is allocated. No threads; the byte swap is
-//! `multiversion` SIMD over the contiguous output.
+//! Peak memory: `.npy` and stored `.npz` = output (pread run by run; a whole array is one pread);
+//! deflated `.npz` = output + ~45 KiB of decoder state (the member is streamed, `npz_stream.rs`).
+//! Sizes from the header and the zip directory are checked against the file length before anything
+//! is allocated. No threads; the byte swap is `multiversion` SIMD over the contiguous output.
 //!
 //! Equivalence: bitwise against `np.load` (native/tests/test_npy.py). Differences, each pinned:
-//! - the array comes back native-endian; `disk_dtype` keeps the stored order
-//!   (`test_npy_matches_np_load`);
+//! - the array comes back native-endian; `disk_dtype` keeps the stored order (`test_npy_matches_np_load`);
 //! - object, string, datetime, float16 and structured dtypes raise `NotImplementedError`
 //!   instead of unpickling or converting (`test_planted_violations_raise`).
 
 use super::convert::swap_in_place;
 use super::dtype::DType;
 use super::error::{Error, Result};
+use super::npy_read::read_selection;
 use super::npz::{self, Member};
+use super::npz_stream::Stream;
 use super::reader::{Attr, Attrs, Layout, Order, Reader, shape_attr};
-use super::select::{Dim, Selector, for_each_run, out_shape, resolve};
+use super::select::{Dim, Selector, out_shape, resolve};
 use std::fs::File;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 const MAGIC: &[u8] = b"\x93NUMPY";
 
-enum Data {
+pub(super) enum Data {
     /// The file and the offset of the first element.
     File(File, u64),
-    /// An inflated npz member, from its first element.
-    Memory(Vec<u8>),
+    /// A deflated npz member and the member offset of its first element.
+    Stream(Stream, u64),
 }
 
 pub struct Npy {
@@ -188,7 +187,7 @@ impl Npy {
         }
         let data = match data {
             Data::File(f, base) => Data::File(f, base + start as u64),
-            Data::Memory(mut m) => Data::Memory(m.split_off(start)),
+            Data::Stream(s, _) => Data::Stream(s, start as u64),
         };
         Ok(Npy {
             data,
@@ -209,11 +208,9 @@ impl Npy {
                 let head = read_head(&file, offset, m.size)?;
                 Self::new(Data::File(file, offset), &head, m.size, sel, key)
             }
-            npz::Bytes::Inflated(buf) => {
-                let head = buf[..buf.len().min(12)].to_vec();
-                let head = buf[..header_end(&head)?.min(buf.len())].to_vec();
-                let have = buf.len() as u64;
-                Self::new(Data::Memory(buf), &head, have, sel, key)
+            npz::Bytes::Deflated(mut st) => {
+                let head = st.head(m.size, &m.key, header_end)?;
+                Self::new(Data::Stream(st, 0), &head, m.size, sel, key)
             }
         }
     }
@@ -268,24 +265,22 @@ impl Reader for Npy {
         Ok(a)
     }
 
-    fn read_into(self, out: &mut [u8]) -> Result<()> {
+    fn read_into(mut self, out: &mut [u8]) -> Result<()> {
         let size = self.dtype.size();
+        let key = self.key.clone().unwrap_or_default();
         // A Fortran array is the C array of the reversed shape; its output is Fortran too.
         let (mut shape, mut dims) = (self.shape.clone(), self.dims.clone());
         if self.fortran {
             shape.reverse();
             dims.reverse();
         }
-        let mut at = 0;
-        for_each_run(&shape, &dims, |s, n| {
-            let dst = &mut out[at..at + n * size];
-            match &self.data {
-                Data::File(f, base) => f.read_exact_at(dst, base + (s * size) as u64)?,
-                Data::Memory(m) => dst.copy_from_slice(&m[s * size..(s + n) * size]),
-            }
-            at += n * size;
-            Ok::<(), Error>(())
-        })?;
+        let (at, stored_end) = read_selection(&mut self.data, &key, &shape, &dims, size, out)?;
+        let whole = shape.iter().product::<usize>() * size;
+        if let Data::Stream(st, _) = &mut self.data
+            && stored_end == whole
+        {
+            st.finish(&key)?;
+        }
         if self.swap {
             swap_in_place(&mut out[..at], self.dtype.swap_unit());
         }

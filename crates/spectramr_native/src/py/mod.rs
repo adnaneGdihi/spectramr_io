@@ -13,6 +13,7 @@ mod read_cache;
 mod readers;
 mod runtime;
 mod twix;
+mod volumes;
 mod writers;
 
 use super::core;
@@ -85,5 +86,6 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     read_cache::register(m)?;
     ismrmrd::register(m)?;
     writers::register(m)?;
+    volumes::register(m)?;
     runtime::register(m)
 }

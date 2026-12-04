@@ -21,7 +21,7 @@ Layout: `crates/spectramr_native/` (abi3-py312) · `profile/` (scenarios + `_har
 gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two layers:
 
 - `src/core/`: pure Rust, no PyO3 or numpy types (`cargo test --no-default-features` builds and
-  tests it alone). Every reader (NIfTI, DICOM, HDF5, npy/npz, PNG) implements `reader::Reader`
+  tests it alone). Every reader (NIfTI, DICOM, HDF5, npy/npz, PNG, MetaImage, NRRD) implements `reader::Reader`
   (`open(path, &Selector)`, `layout`, `attrs`, `read_into(&mut [u8])`) over the one
   `select::Selector` (a NumPy basic index plus a member key); byte swap and scaling live in
   `convert.rs`, the strided copy of a selection in `select.rs`.
@@ -93,6 +93,38 @@ off / on):
   worker's peak RSS rises by its 36 MiB resident.
 - With an 8 MiB budget under the 36 MiB working set, the scan evicts every chunk before reuse:
   no hits, 11.6 vs 12.0 slices/s, and the worker's peak RSS rises by 8 MiB, the budget.
+
+## MetaImage and NRRD (`read_metaimage`, `read_nrrd`)
+
+`core/metaimage*.rs` and `core/nrrd*.rs` read `.mha`, `.mhd` (raw or zraw data) and NRRD 1 to 5
+(inline or detached, raw or gzip). Output is in file axis order (x first) in Fortran layout. The affine
+is in LPS for MetaImage and for NRRD `left-posterior-superior`, and in RAS for NRRD
+`right-anterior-superior`; `affine_frame` says which. Data is bit-exact against SimpleITK 2.5.8 and
+pynrrd; the affine agrees within 1e-9 (`tests/test_metaimage.py`, `tests/test_nrrd.py`). Corrupt
+input raises in a child process capped by `RLIMIT_AS` (`tests/test_volume_corrupt.py`).
+
+Peak memory is the output plus a 32 KiB decoder window, a 64 KiB read buffer and at most 64 KiB of
+header; a compressed slice skips its leading bytes through an 8 KiB scratch. There are no threads, so
+the readers are fork-safe and the result cannot depend on a thread count.
+
+Measured with `profile/volume_read.py` on an 11th Gen i5-1145G7 (AVX-512), 256x256x96 uint16 (12 MiB),
+release build, one niced process. Peak RSS growth over the imported interpreter, 5 runs, from
+`ru_maxrss`:
+
+| file | native | SimpleITK |
+|---|---|---|
+| raw `.mha` | 12.7 MiB | 27.3 MiB |
+| zlib `.mha` | 12.8 MiB | 27.3 MiB |
+| zraw `.mhd` | 12.8 MiB | 27.4 MiB |
+| raw `.nrrd` | 12.7 MiB | 27.3 MiB |
+| gzip `.nrrd` | 12.8 MiB | 27.6 MiB |
+
+Throughput is not claimed. Two runs on the same machine disagreed on the raw `.mha` path (6.1 ms against
+28.4 ms in one, 17.6 ms against 4.8 ms in another), with IQRs of the same size as the medians, and the
+load average moved between 8 and 28. The compressed paths are within the same noise of SimpleITK
+(about 55 to 65 ms, zlib-backed on that side). The compressed bodies use flate2's default backend
+(miniz_oxide); a zlib-rs or libdeflate backend was not tried. Not measured: other CPUs, the cluster, cold
+disk reads.
 
 ## GPU (not built yet)
 

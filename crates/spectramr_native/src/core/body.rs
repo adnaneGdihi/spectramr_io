@@ -1,0 +1,209 @@
+//! The sample bytes of a volume file, shared by MetaImage and NRRD: raw bytes read in place with
+//! `pread`, or a zlib (MetaImage) or gzip (NRRD) body streamed into the caller's buffer.
+//!
+//! Peak memory of a read is the output plus the decoder's window (flate2: 32 KiB of history and
+//! a 32 KiB input buffer) plus an 8 KiB scratch that skips a slice's leading bytes; no decoded
+//! copy of the stream is kept. A full read must end where the header says: no element beyond the
+//! declared count, and for zlib exactly the declared compressed length. Declared sizes are
+//! checked against the file before any byte is decoded. No threads, no `unsafe`.
+
+use super::convert::swap_in_place;
+use super::error::{Error, Result};
+use flate2::read::{MultiGzDecoder, ZlibDecoder};
+use std::fs::File;
+use std::io::{self, ErrorKind, Read, Seek, SeekFrom};
+use std::os::unix::fs::FileExt;
+use std::path::{Component, Path, PathBuf};
+
+/// DEFLATE expands at most 1032:1, so a declared size above that cannot be a valid stream.
+const DEFLATE_MAX_RATIO: u64 = 1032;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Encoding {
+    Raw,
+    Zlib,
+    Gzip,
+}
+
+/// Where and how the stored elements are laid out.
+#[derive(Clone, Copy, Debug)]
+pub struct Stored {
+    /// Byte offset of element 0 in the file.
+    pub start: u64,
+    pub encoding: Encoding,
+    /// Compressed bytes from `start`; `None` means the rest of the file.
+    pub packed: Option<u64>,
+    /// Bytes per element.
+    pub elem: usize,
+    pub big_endian: bool,
+    /// Elements in the whole stored array.
+    pub total: usize,
+    /// Decoded bytes to discard before the first element of a compressed body (NRRD `byte skip`
+    /// on gzip counts decompressed bytes, as pynrrd and SimpleITK read it). Zero for raw bodies.
+    pub decoded_skip: u64,
+}
+
+pub struct Body {
+    file: File,
+    stored: Stored,
+    packed: u64,
+    first: usize,
+    count: usize,
+}
+
+impl Body {
+    /// The selection of `count` elements from element `first`, checked against the file.
+    pub fn open(file: File, stored: Stored, first: usize, count: usize) -> Result<Self> {
+        let raw = (stored.total as u64)
+            .checked_mul(stored.elem as u64)
+            .ok_or_else(|| Error::Value("data size overflows".into()))?;
+        if stored.encoding == Encoding::Raw && stored.decoded_skip != 0 {
+            return Err(Error::Value(
+                "a decoded skip applies to compressed bodies only".into(),
+            ));
+        }
+        if first
+            .checked_add(count)
+            .is_none_or(|end| end > stored.total)
+        {
+            return Err(Error::Index(format!(
+                "selection {first}+{count} outside {} stored elements",
+                stored.total
+            )));
+        }
+        let len = file.metadata()?.len();
+        let start = stored.start;
+        let packed = match stored.encoding {
+            Encoding::Raw => {
+                if start.checked_add(raw).is_none_or(|end| end > len) {
+                    return Err(Error::Value(format!(
+                        "the header declares {raw} data bytes from byte {start}, but the file has {len} bytes"
+                    )));
+                }
+                0
+            }
+            _ => {
+                let p = stored.packed.unwrap_or(len.saturating_sub(start));
+                if start.checked_add(p).is_none_or(|end| end > len) {
+                    return Err(Error::Value(format!(
+                        "the compressed body ({p} bytes) runs past the end of the file ({len} bytes)"
+                    )));
+                }
+                let decoded = raw.saturating_add(stored.decoded_skip);
+                if decoded > p.saturating_mul(DEFLATE_MAX_RATIO).saturating_add(64) {
+                    return Err(Error::Value(format!(
+                        "the header declares {decoded} bytes from {p} compressed bytes, beyond DEFLATE's {DEFLATE_MAX_RATIO}:1 limit"
+                    )));
+                }
+                p
+            }
+        };
+        Ok(Body {
+            file,
+            stored,
+            packed,
+            first,
+            count,
+        })
+    }
+
+    /// Decode the selection into `out`, exactly `count * elem` bytes, native byte order.
+    pub fn read_into(self, out: &mut [u8]) -> Result<()> {
+        let Body {
+            mut file,
+            stored,
+            packed,
+            first,
+            count,
+        } = self;
+        let elem = stored.elem;
+        let want = count
+            .checked_mul(elem)
+            .ok_or_else(|| Error::Value("selection size overflows".into()))?;
+        if out.len() != want {
+            return Err(Error::Value(format!(
+                "output buffer holds {} bytes, the selection needs {want}",
+                out.len()
+            )));
+        }
+        let skip = first as u64 * elem as u64;
+        let whole = first == 0 && count == stored.total;
+        match stored.encoding {
+            Encoding::Raw => file.read_exact_at(out, stored.start + skip)?,
+            Encoding::Zlib => {
+                file.seek(SeekFrom::Start(stored.start))?;
+                let mut z = ZlibDecoder::new(file.take(packed));
+                fill(&mut z, stored.decoded_skip + skip, out)?;
+                if whole {
+                    finish(&mut z)?;
+                    let used = z.total_in();
+                    if used != packed {
+                        return Err(Error::Value(format!(
+                            "the zlib stream uses {used} of its {packed} declared compressed bytes"
+                        )));
+                    }
+                }
+            }
+            Encoding::Gzip => {
+                file.seek(SeekFrom::Start(stored.start))?;
+                let mut g = MultiGzDecoder::new(file.take(packed));
+                fill(&mut g, stored.decoded_skip + skip, out)?;
+                if whole {
+                    finish(&mut g)?;
+                }
+            }
+        }
+        if stored.big_endian && elem > 1 {
+            swap_in_place(out, elem);
+        }
+        Ok(())
+    }
+}
+
+/// Discard `skip` decoded bytes, then fill `out` exactly.
+fn fill<R: Read>(d: &mut R, skip: u64, out: &mut [u8]) -> Result<()> {
+    let n = io::copy(&mut d.by_ref().take(skip), &mut io::sink()).map_err(corrupt)?;
+    if n != skip {
+        return Err(Error::Value(
+            "the compressed stream ends inside the selection".into(),
+        ));
+    }
+    d.read_exact(out).map_err(|e| match e.kind() {
+        ErrorKind::UnexpectedEof => Error::Value(
+            "the compressed stream ends before the elements the header declares".into(),
+        ),
+        _ => corrupt(e),
+    })
+}
+
+/// The stream must end here: one more byte is more data than the header declares.
+fn finish<R: Read>(d: &mut R) -> Result<()> {
+    let mut probe = [0u8; 1];
+    match d.read(&mut probe).map_err(corrupt)? {
+        0 => Ok(()),
+        _ => Err(Error::Value(
+            "the compressed stream holds more elements than the header declares".into(),
+        )),
+    }
+}
+
+/// Every error while decoding is a data error: flate2 reports corrupt input as an `Other` I/O
+/// error, and a failing disk is named in the message too. Raw reads keep their `Io` error.
+fn corrupt(e: io::Error) -> Error {
+    Error::Value(format!("corrupt compressed data: {e}"))
+}
+
+/// `name` resolved against the directory of `header`. Absolute paths, `..` and an empty name
+/// raise, so a header cannot point a reader outside its own directory.
+pub fn sibling_path(header: &Path, name: &str) -> Result<PathBuf> {
+    let rel = Path::new(name);
+    let normal = rel
+        .components()
+        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+    if !normal || rel.components().next().is_none() {
+        return Err(Error::Value(format!(
+            "data file {name:?} must be a relative path below the header's directory (no `..`, no absolute path)"
+        )));
+    }
+    Ok(header.parent().unwrap_or(Path::new("")).join(rel))
+}

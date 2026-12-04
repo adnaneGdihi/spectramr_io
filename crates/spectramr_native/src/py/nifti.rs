@@ -5,8 +5,8 @@ use super::alloc::zeros;
 use super::core::convert::swap_in_place;
 use super::core::error::Error;
 use super::core::nifti_data::{self, Input, Opened, Select};
-use super::core::nifti_source::nifti_select;
 use super::core::reader::Reader;
+use super::core::volume_select::from_selector;
 use super::read::{Record, dict, fill_new, read_out, record, selector, to_py};
 use numpy::PyArrayMethods;
 use pyo3::exceptions::PyTypeError;
@@ -47,7 +47,8 @@ fn read_gz<'py>(py: Python<'py>, gz: &[u8], sel: Select) -> PyResult<Option<Reco
         && (buf.data() as usize + range.start).is_multiple_of(size)
     {
         if opened.swap_needed() {
-            py.detach(|| swap_in_place(&mut bytes[range.clone()], size));
+            let unit = opened.header.dtype.swap_unit();
+            py.detach(|| swap_in_place(&mut bytes[range.clone()], unit));
         }
         let kw = PyDict::new(py);
         kw.set_item("order", "F")?;
@@ -83,7 +84,7 @@ fn read_nifti<'py>(
     path: PathBuf,
     selector: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Record<'py>> {
-    let sel = nifti_select(&self::selector(selector, None)).map_err(err)?;
+    let sel = from_selector(&self::selector(selector, None)).map_err(err)?;
     let input = py.detach(|| nifti_data::read_input(&path)).map_err(err)?;
     if let Input::Gz(gz) = &input
         && let Some(found) = read_gz(py, gz, sel)?

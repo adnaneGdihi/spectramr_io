@@ -106,7 +106,7 @@ fn scaling_follows_nibabel_rules() {
 #[test]
 fn unsupported_inputs_raise_with_the_reason() {
     let msg = |b: Vec<u8>| parse_header(&b).unwrap_err().to_string();
-    assert!(msg(header1(&[2], 32, false, |_, _| ())).contains("datatype code 32"));
+    assert!(msg(header1(&[2], 2048, false, |_, _| ())).contains("complex256"));
     assert!(msg(header1(&[2], 128, false, |_, _| ())).contains("datatype code 128"));
     let mut pair = header1(&[2], 4, false, |_, _| ());
     pair[344..348].copy_from_slice(b"ni1\0");

@@ -1,0 +1,54 @@
+//! Line reading for the text headers of MetaImage and NRRD. Bounded: a line is at most 4 KiB and
+//! the header at most 64 KiB, so a header that never ends raises instead of growing a buffer.
+//! Peak memory is one line (<= 4 KiB) plus the reader's own buffer.
+
+use super::error::{Error, Result};
+use std::io::BufRead;
+
+pub const LINE_MAX: usize = 4096;
+pub const HEADER_MAX: usize = 64 * 1024;
+
+/// The next line without its terminator (`\n` or `\r\n`), or `None` at end of file. `consumed`
+/// counts every byte read, terminators included, so it is the header length once parsed.
+pub fn read_line<R: BufRead>(r: &mut R, consumed: &mut usize) -> Result<Option<Vec<u8>>> {
+    let mut line = Vec::new();
+    let mut started = false;
+    loop {
+        let buf = r.fill_buf()?;
+        if buf.is_empty() {
+            return Ok(started.then_some(line));
+        }
+        started = true;
+        let (take, end) = match buf.iter().position(|&b| b == b'\n') {
+            Some(i) => (i + 1, true),
+            None => (buf.len(), false),
+        };
+        if line.len() + take > LINE_MAX + 2 {
+            return Err(Error::Value(format!(
+                "header line longer than {LINE_MAX} bytes"
+            )));
+        }
+        line.extend_from_slice(&buf[..take]);
+        r.consume(take);
+        *consumed += take;
+        if *consumed > HEADER_MAX {
+            return Err(Error::Value(format!(
+                "header longer than {HEADER_MAX} bytes"
+            )));
+        }
+        if end {
+            if line.last() == Some(&b'\n') {
+                line.pop();
+            }
+            if line.last() == Some(&b'\r') {
+                line.pop();
+            }
+            return Ok(Some(line));
+        }
+    }
+}
+
+/// A header line as text; binary bytes in a header raise.
+pub fn text(line: &[u8]) -> Result<&str> {
+    std::str::from_utf8(line).map_err(|_| Error::Value("header line is not text".into()))
+}

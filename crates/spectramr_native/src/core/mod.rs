@@ -4,6 +4,7 @@
 
 pub mod abs_kernel;
 pub mod cfl;
+pub mod body;
 pub mod convert;
 pub mod dicom;
 mod dicom_acq;
@@ -15,6 +16,7 @@ mod dicom_slices;
 mod dicom_tags;
 pub mod dtype;
 pub mod error;
+pub mod geometry;
 pub mod gzip_writer;
 pub mod hdf5;
 pub mod hdf5_data;
@@ -37,14 +39,27 @@ mod mat5_decode;
 mod mat5_matrix;
 mod mat5_stream;
 mod mat73;
+pub mod metaimage;
+mod metaimage_header;
+#[cfg(test)]
+mod metaimage_tests;
 pub mod nifti;
 mod nifti_affine;
+mod nifti_attrs;
+mod nifti_complex;
 pub mod nifti_data;
+mod nifti_ext;
 mod nifti_gzip;
 pub mod nifti_source;
 mod nifti_x87;
 pub mod npy;
+mod npy_read;
 mod npz;
+mod npz_stream;
+pub mod nrrd;
+mod nrrd_header;
+#[cfg(test)]
+mod nrrd_tests;
 pub mod philox;
 pub mod png_read;
 pub mod png_writer;
@@ -72,3 +87,5 @@ mod twix_meas;
 #[cfg(test)]
 mod twix_tests;
 mod twix_walk;
+mod text_header;
+pub mod volume_select;
