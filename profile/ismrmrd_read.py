@@ -24,13 +24,13 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
-import test_ismrmrd as T
+import ismrmrd_helpers as T
 
 _PATHS = {
     "native": "import numpy as np, spectramr_native as n\ndef read(p):\n    return n.read_ismrmrd(p)[0]\n",
     "ismrmrd-python": (
         "import numpy as np, ismrmrd\n"
-        "from test_ismrmrd import oracle_keeps\n"
+        "from ismrmrd_helpers import oracle_keeps\n"
         "def read(p):\n"
         "    ds = ismrmrd.Dataset(p, 'dataset', create_if_needed=False)\n"
         "    out = [a.data[:, a.discard_pre : a.number_of_samples - a.discard_post]\n"

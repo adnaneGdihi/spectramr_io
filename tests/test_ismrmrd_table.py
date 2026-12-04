@@ -17,7 +17,7 @@ native = pytest.importorskip("spectramr_native", reason="build it first: make -C
 if not hasattr(native, "read_ismrmrd"):
     pytest.skip("spectramr_native predates read_ismrmrd", allow_module_level=True)
 
-import test_ismrmrd as T  # noqa: E402
+import ismrmrd_helpers as T  # noqa: E402
 
 MiB = 2**20
 
