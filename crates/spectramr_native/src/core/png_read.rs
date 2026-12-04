@@ -17,6 +17,7 @@
 use super::convert::swap_in_place;
 use super::dtype::DType;
 use super::error::{Error, Result};
+use super::limits::inflate_bound;
 use super::reader::{Attr, Attrs, Layout, Order, Reader, shape_attr};
 use super::select::{Dim, Selector, gather, out_shape, resolve};
 use png::{BitDepth, ColorType, Decoder, Transformations};
@@ -47,9 +48,7 @@ impl Reader for Png {
         let file = File::open(path)?;
         // DEFLATE expands at most 1032:1, so no image decodes past this from a file this long;
         // the decoder's own allocation limit is set to it instead of its fixed 64 MiB default.
-        let bound = usize::try_from(file.metadata()?.len())
-            .unwrap_or(usize::MAX)
-            .saturating_mul(1032);
+        let bound = usize::try_from(inflate_bound(file.metadata()?.len())).unwrap_or(usize::MAX);
         let limits = png::Limits {
             bytes: bound.max(1 << 20),
         };

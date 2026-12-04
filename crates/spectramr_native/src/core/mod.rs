@@ -19,6 +19,7 @@ pub mod hdf5_source;
 #[cfg(test)]
 mod hdf5_tests;
 mod hdf5_types;
+pub mod limits;
 pub mod nifti;
 mod nifti_affine;
 pub mod nifti_data;

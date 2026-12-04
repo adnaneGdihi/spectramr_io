@@ -12,6 +12,7 @@
 //! The conversion loops are `multiversion` SIMD and sequential; inflate is sequential anyway.
 
 use super::convert::{scale_into, swap_in_place};
+use super::limits::{inflate_bound, try_zeroed};
 use super::nifti::{DType, Error, Header, Result, fmt_err, header_len, parse_header};
 use super::nifti_gzip::{At, Stream};
 pub use super::nifti_gzip::{inflate_into, isize_hint};
@@ -151,13 +152,7 @@ pub fn read_input(path: &Path) -> Result<Input> {
 
 /// The inflated stream up to `end` (the header-declared end), its last member verified.
 fn inflate_all(gz: &File, end: usize) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
-    if out.try_reserve_exact(end).is_err() {
-        return fmt_err(format!(
-            "cannot allocate {end} bytes for the inflated stream"
-        ));
-    }
-    out.resize(end, 0);
+    let mut out = try_zeroed(end, "the inflated stream")?;
     let mut s = Stream::of_file(gz);
     let got = s.read_up_to(&mut out)?;
     if got < end {
@@ -209,11 +204,6 @@ pub fn plan_stream(stream: &[u8], sel: Select) -> Result<Opened> {
     Ok(p)
 }
 
-/// DEFLATE expands at most 1032:1, so a selection ending beyond this cannot be in the stream.
-fn inflate_bound(gz: &File) -> Result<u64> {
-    Ok(gz.metadata()?.len().saturating_mul(1032))
-}
-
 /// The plan read from the first inflated bytes of `gz`: only the header is inflated.
 fn plan_gz(gz: &File, sel: Select) -> Result<Opened> {
     let mut head = [0u8; 540];
@@ -224,7 +214,7 @@ fn plan_gz(gz: &File, sel: Select) -> Result<Opened> {
     // Refuse before the caller sizes an output from header fields the file cannot back.
     check_extent(
         &p,
-        inflate_bound(gz)?.max(got as u64),
+        inflate_bound(gz.metadata()?.len()).max(got as u64),
         "largest stream this file can inflate to",
     )?;
     Ok(p)
