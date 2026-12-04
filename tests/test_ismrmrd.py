@@ -388,7 +388,8 @@ def test_an_unset_channel_mask_reads_as_all_active_channels(tmp_path):
     want, want_attrs = native.read_ismrmrd(str(set_path))
     got, attrs = native.read_ismrmrd(str(zero_path))
     assert same_bits(got, want)
-    assert list(attrs["channel_ids"]) == list(want_attrs["channel_ids"])
+    # The fixture's own mask names channels with a gap; an unset one counts from zero.
+    assert list(attrs["channel_ids"]) == list(range(len(want_attrs["channel_ids"])))
 
 
 def test_a_mask_that_disagrees_with_active_channels_raises(tmp_path):
