@@ -158,7 +158,7 @@ fn write(dir: &std::path::Path, name: &str, instance: Option<i32>, ts: &str) -> 
     path
 }
 
-fn scratch(tag: &str) -> PathBuf {
+pub(super) fn scratch(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("spectramr_dicom_{tag}_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
@@ -228,7 +228,13 @@ fn compressed_syntax_raises_with_its_uid() {
 }
 
 /// `write` with one element's value replaced by an IS/US string as a corrupt file stores it.
-fn write_with(dir: &std::path::Path, name: &str, tag: dicom_core::Tag, vr: VR, v: &str) -> PathBuf {
+pub(super) fn write_with(
+    dir: &std::path::Path,
+    name: &str,
+    tag: dicom_core::Tag,
+    vr: VR,
+    v: &str,
+) -> PathBuf {
     let path = write(dir, name, Some(1), NATIVE_SYNTAXES[1]);
     let mut obj = dicom_object::open_file(&path).unwrap();
     obj.put(DataElement::new(tag, vr, PrimitiveValue::from(v)));
