@@ -19,7 +19,9 @@
 //! Peak memory: `out + N_rows × record + 3 × traj_out + 2 × largest heap collection touched`,
 //! where `record` is the table row (372 B from ismrmrd-python), `out = 8 × acq × channel ×
 //! sample` of the selection and `traj_out = 4 × acq × sample × td` (held as a Vec, its attr bytes
-//! and the numpy copy). Out and the table are bounded by the file length before allocation.
+//! and the numpy copy). The table is bounded by what the file stores, before it is allocated
+//! (`ismrmrd_bound.rs`): every chunk covering the declared rows must be stored, and a filtered
+//! table may be at most 1032 times their stored bytes; a contiguous table at most the file length.
 //! Measured: out + ~2 MiB for a 31 and a 77.5 MiB read (native/profile/ismrmrd_read.py, td = 0;
 //! the trajectory term is unmeasured). Payload collections are dropped with the call; the xml is
 //! read through hdf5-reader, whose per-handle heap cache keeps its collection. Cost: the whole
@@ -36,16 +38,14 @@
 use super::dtype::DType;
 use super::error::{Error, Result};
 use super::hdf5::{self, Open};
-use super::ismrmrd_flags::{check, exclusion, is_kept, ragged};
+use super::ismrmrd_bound;
+use super::ismrmrd_flags::{check, exclusion, fill_unset_mask, is_kept, ragged};
 use super::ismrmrd_head::{Acq, Table};
 use super::ismrmrd_heap::Heap;
 use super::reader::{Attrs, Layout, Order, Reader};
 use super::select::{Dim, Selector, gather, out_shape, resolve};
 use std::path::Path;
 use std::sync::Arc;
-
-/// DEFLATE's largest expansion ratio, the bound on a filtered table's decoded size.
-const DEFLATE_MAX_RATIO: u64 = 1032;
 
 pub struct Ismrmrd {
     pub(super) open: Arc<Open>,
@@ -119,27 +119,29 @@ impl Ismrmrd {
         let header = h5
             .get_or_parse_header(ds.address())
             .map_err(hdf5::fmt_err)?;
-        let (_, filters, _) = hdf5::storage(&group, &header.messages, table.rec)?;
-        let ratio = if filters.is_empty() {
-            1
-        } else {
-            DEFLATE_MAX_RATIO
-        };
+        let (layout, filters, _) = hdf5::storage(&group, &header.messages, table.rec)?;
         let rows = ds.num_elements().map_err(hdf5::fmt_err)?;
-        let need = rows
-            .checked_mul(table.rec as u64)
-            .filter(|&n| n <= file_len.saturating_mul(ratio))
-            .ok_or_else(|| {
-                Error::Io(format!(
-                    "{p}: corrupt ISMRMRD file: {rows} acquisitions of {} bytes exceed the file ({file_len} bytes)",
-                    table.rec
-                ))
-            })?;
-        let mut raw = vec![0u8; need as usize];
+        let need = ismrmrd_bound::table_bytes(
+            &open,
+            layout,
+            !filters.is_empty(),
+            (rows, table.rec as u64),
+            file_len,
+            p,
+        )?;
+        // Fallible: a deflated table may claim up to `DEFLATE_MAX_RATIO` times the stored bytes.
+        let mut raw = Vec::new();
+        if raw.try_reserve_exact(need as usize).is_err() {
+            return Err(Error::Io(format!(
+                "{p}: cannot allocate {need} bytes for {rows} acquisition headers"
+            )));
+        }
+        raw.resize(need as usize, 0);
         ds.read_raw_bytes_into(&mut raw).map_err(hdf5::fmt_err)?;
         let mut kept = Vec::new();
         for (row, rec) in raw.chunks_exact(table.rec).enumerate() {
-            let a = table.decode(row, rec)?;
+            let mut a = table.decode(row, rec)?;
+            fill_unset_mask(&mut a);
             if is_kept(a.flags, excluded) {
                 check(&a, p)?;
                 kept.push(a);
