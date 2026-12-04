@@ -5,6 +5,9 @@ or a hang fails the test by itself."""
 
 import io
 import pickle
+import sys
+import threading
+import time
 import zipfile
 
 import pytest
@@ -113,3 +116,29 @@ def test_a_shared_dag_over_the_entry_budget_is_refused(tmp_path):
     path = _zip(tmp_path / "wide.pt", _pickled(_dag(19)))
     with pytest.raises(ValueError, match="entries"):
         native.list_pt(path)
+
+
+def test_list_pt_lets_other_threads_run_while_it_parses(tmp_path):
+    # With the GIL held, the main thread cannot run until the listing returns. The switch interval
+    # is raised so the interpreter does not hand the GIL over between "start" and the call.
+    path = _zip(tmp_path / "gil.pt", _pickled(_dag(17)))
+    box = {}
+
+    def work():
+        box["start"] = time.perf_counter()
+        native.list_pt(path)
+        box["end"] = time.perf_counter()
+
+    previous = sys.getswitchinterval()
+    sys.setswitchinterval(1.0)
+    try:
+        worker = threading.Thread(target=work)
+        worker.start()
+        overlapped = 0
+        while worker.is_alive():
+            if "start" in box and "end" not in box:
+                overlapped += 1
+        worker.join()
+    finally:
+        sys.setswitchinterval(previous)
+    assert overlapped > 1000, overlapped
