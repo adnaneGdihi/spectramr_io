@@ -153,6 +153,11 @@ pub fn storage(name: &str, messages: &[HdfMessage], elem_size: usize) -> Result<
 }
 
 impl Open {
+    /// The parsed file, for readers of datasets `plan` refuses (ISMRMRD's vlen compound table).
+    pub(super) fn h5(&self) -> &Hdf5File {
+        &self.h5
+    }
+
     /// The root group's attributes (fastMRI keeps `acquisition`, `max`, `norm` there).
     pub fn file_attrs(&self) -> Result<Vec<Attribute>> {
         if let Some(a) = self.root_attrs.get() {

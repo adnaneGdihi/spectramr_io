@@ -164,6 +164,16 @@ pub fn read_out<'py, R: Reader>(
     let src = py
         .detach(|| R::open(path, sel))
         .map_err(|e| to_py(R::FORMAT, e))?;
+    read_src_out(py, src, out, dtype_err)
+}
+
+/// [`read_out`] for a source the caller already opened (a reader with options beyond a `Selector`).
+pub fn read_src_out<'py, R: Reader>(
+    py: Python<'py>,
+    src: R,
+    out: &Bound<'py, PyAny>,
+    dtype_err: fn(String) -> PyErr,
+) -> PyResult<Bound<'py, PyDict>> {
     let attrs = dict(py, &src.attrs().map_err(|e| to_py(R::FORMAT, e))?)?;
     let lay = src.layout();
     let order = if lay.order == Order::F {
