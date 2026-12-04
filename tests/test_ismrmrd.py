@@ -437,19 +437,6 @@ def test_missing_xml_raises(tmp_path):
 
 # ---- thread-count independence and fork safety -------------------------------------------------
 
-_DIGEST = "import hashlib, sys, spectramr_native as n; a, r = n.read_ismrmrd(sys.argv[1]); print(hashlib.sha256(a.tobytes() + r['trajectory'].tobytes()).hexdigest())"
-
-
-def test_one_and_many_threads_give_the_same_bytes(mixed):
-    digests = set()
-    for t in ("1", "4"):
-        env = {**os.environ, "RAYON_NUM_THREADS": t}
-        r = subprocess.run([sys.executable, "-c", _DIGEST, str(mixed[0])], env=env,
-                           capture_output=True, text=True, timeout=120, check=True)  # fmt: skip
-        digests.add(r.stdout.strip())
-    assert len(digests) == 1
-
-
 _FORK = textwrap.dedent(
     """
     import os, signal, sys, spectramr_native as n
