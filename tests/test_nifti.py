@@ -319,3 +319,25 @@ def test_plant_dropped_swap(tmp_path):
         assert_same(got.byteswap(), decoded_reference(p, None))
     with pytest.raises(AssertionError):
         assert_same(got.view(got.dtype.newbyteorder(">")), decoded_reference(p, None))
+
+
+def test_a_whole_read_of_a_multi_member_file_checks_the_last_member(tmp_path):
+    data = np.random.default_rng(4).integers(-3000, 3000, (16, 16, 8), dtype=np.int16)
+    p = tmp_path / "m.nii.gz"
+    write(p, data, gz="members")
+    np.testing.assert_array_equal(native.read_nifti(str(p))[0], data)
+    raw = bytearray(p.read_bytes())
+    raw[-6] ^= 0x55  # the last member's CRC
+    p.write_bytes(bytes(raw))
+    with pytest.raises(ValueError, match="gzip"):
+        native.read_nifti(str(p))
+
+
+def test_zero_padding_after_the_stream_is_accepted_even_for_a_tiny_volume(tmp_path):
+    # 352 + 64 inflated bytes, fewer than the 540 the header probe asks for.
+    data = np.arange(64, dtype=np.uint8).reshape(4, 4, 4)
+    p = tmp_path / "t.nii.gz"
+    write(p, data, gz="zlib")
+    p.write_bytes(p.read_bytes() + bytes(8))
+    np.testing.assert_array_equal(native.read_nifti(str(p))[0], data)
+    np.testing.assert_array_equal(native.read_nifti(str(p), (Ellipsis, 1))[0], data[..., 1])

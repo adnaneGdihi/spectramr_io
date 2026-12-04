@@ -26,13 +26,16 @@ fn err(e: Error) -> PyErr {
 /// the size the header declares (so the file never sizes the buffer on its own word) and the
 /// stream is one member of that size; the caller then takes the streaming path.
 fn read_gz<'py>(py: Python<'py>, file: &File, sel: Select) -> PyResult<Option<Record<'py>>> {
-    let (end, gz) = py
-        .detach(|| Ok((nifti_data::gz_end(file, sel)?, nifti_data::read_all(file)?)))
+    // Decided from the header and the last four bytes, before the file is read: a multi-member
+    // or padded file fails this test and must not pay for a whole read it then discards.
+    let (end, n) = py
+        .detach(|| Ok((nifti_data::gz_end(file, sel)?, nifti_data::gz_isize(file)?)))
         .map_err(err)?;
-    let (n, gz) = (nifti_data::isize_hint(&gz), gz.as_slice());
     if end != n {
         return Ok(None);
     }
+    let gz = py.detach(|| nifti_data::read_all(file)).map_err(err)?;
+    let gz = gz.as_slice();
     let buf = zeros::<u8>(py, &[n], false)?;
     // SAFETY: a fresh, zero-filled array no other reference sees while `bytes` is live.
     let bytes = unsafe { std::slice::from_raw_parts_mut(buf.data(), n) };
