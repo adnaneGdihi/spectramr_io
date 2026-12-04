@@ -86,3 +86,7 @@ impl Reader for MatSource {
 #[cfg(test)]
 #[path = "mat_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "mat_bound_tests.rs"]
+mod bound_tests;

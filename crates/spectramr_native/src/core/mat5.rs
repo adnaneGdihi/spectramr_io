@@ -237,7 +237,13 @@ fn descend(file: &File, found: Found, var: &str, f: &str, big: bool) -> Result<F
             "MAT '{var}' is not a struct; cannot name field {f:?}"
         )));
     }
-    if found.m.dims.iter().product::<usize>() != 1 {
+    let elems = found
+        .m
+        .dims
+        .iter()
+        .try_fold(1usize, |a, &d| a.checked_mul(d))
+        .ok_or_else(|| Error::Value(format!("MAT struct {var:?} dims product overflows")))?;
+    if elems != 1 {
         return Err(Error::Unsupported(format!("MAT struct array {var:?}")));
     }
     let pos = found
