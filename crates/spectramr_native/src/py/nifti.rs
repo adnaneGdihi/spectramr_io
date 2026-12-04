@@ -68,7 +68,7 @@ fn read_gz<'py>(py: Python<'py>, gz: &[u8], sel: Select) -> PyResult<Option<Reco
         return Ok(Some((view, meta)));
     }
     let stream = &bytes[..wrote];
-    let array = fill_new(py, Opened::FORMAT, &opened.layout(), |out| {
+    let (array, ()) = fill_new(py, Opened::FORMAT, &opened.layout(), |out| {
         opened.fill_from(stream, out)
     })?;
     Ok(Some((array, meta)))

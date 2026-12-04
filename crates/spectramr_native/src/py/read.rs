@@ -116,29 +116,29 @@ pub fn dict<'py>(py: Python<'py>, attrs: &Attrs) -> PyResult<Bound<'py, PyDict>>
 }
 
 /// A fresh zero-filled array of `layout`, written by `fill` with the GIL released.
-pub fn fill_new<'py>(
+pub fn fill_new<'py, Out: Send>(
     py: Python<'py>,
     format: &str,
     layout: &Layout,
-    fill: impl FnOnce(&mut [u8]) -> Result<(), Error> + Send,
-) -> PyResult<Bound<'py, PyAny>> {
+    fill: impl FnOnce(&mut [u8]) -> Result<Out, Error> + Send,
+) -> PyResult<(Bound<'py, PyAny>, Out)> {
     with_dtype!(layout.dtype, T => {
         let a = zeros::<T>(py, &layout.shape, layout.order == Order::F)?;
-        {
+        let out = {
             let mut rw = a.try_readwrite().map_err(|e| PyValueError::new_err(e.to_string()))?;
             let s = rw.as_slice_mut().map_err(|e| PyValueError::new_err(e.to_string()))?;
             let bytes = as_bytes(s);
-            py.detach(|| fill(bytes)).map_err(|e| to_py(format, e))?;
-        }
-        Ok(a.into_any())
+            py.detach(|| fill(bytes)).map_err(|e| to_py(format, e))?
+        };
+        Ok((a.into_any(), out))
     })
 }
 
-/// `(array, attrs)` of an opened source.
+/// `(array, attrs)` of an opened source: the array and the attrs come from one GIL release,
+/// since TWIX takes its channel ids from the same reads as the samples.
 pub fn record<'py, R: Reader>(py: Python<'py>, src: R) -> PyResult<Record<'py>> {
-    let attrs = dict(py, &src.attrs().map_err(|e| to_py(R::FORMAT, e))?)?;
-    let array = fill_new(py, R::FORMAT, &src.layout(), |out| src.read_into(out))?;
-    Ok((array, attrs))
+    let (array, attrs) = fill_new(py, R::FORMAT, &src.layout(), |out| src.read_with_attrs(out))?;
+    Ok((array, dict(py, &attrs)?))
 }
 
 pub fn read_new<'py, R: Reader>(
@@ -174,7 +174,6 @@ pub fn read_src_out<'py, R: Reader>(
     out: &Bound<'py, PyAny>,
     dtype_err: fn(String) -> PyErr,
 ) -> PyResult<Bound<'py, PyDict>> {
-    let attrs = dict(py, &src.attrs().map_err(|e| to_py(R::FORMAT, e))?)?;
     let lay = src.layout();
     let order = if lay.order == Order::F {
         "Fortran"
@@ -204,7 +203,9 @@ pub fn read_src_out<'py, R: Reader>(
         }
         let mut rw = a.try_readwrite().map_err(|e| bad(e.to_string()))?;
         let bytes = as_bytes(rw.as_slice_mut().map_err(|e| bad(e.to_string()))?);
-        py.detach(|| src.read_into(bytes)).map_err(|e| to_py(R::FORMAT, e))?;
-    });
-    Ok(attrs)
+        let attrs = py
+            .detach(|| src.read_with_attrs(bytes))
+            .map_err(|e| to_py(R::FORMAT, e))?;
+        dict(py, &attrs)
+    })
 }

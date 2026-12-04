@@ -165,14 +165,14 @@ def test_selection_matches_numpy_indexing(vd_file):
 def test_read_into_matches_read(vd_file):
     want, _ = native.read_twix(str(vd_file), selector=(slice(0, 3),))
     out = np.empty(want.shape, np.complex64)
-    attrs = native.read_twix_into(str(vd_file), out, selector=(slice(0, 3),))
+    attrs = native.read_twix_into(str(vd_file), None, out, selector=(slice(0, 3),))
     assert np.array_equal(out, want)
     assert attrs["format"] == "VD/VE"
 
 
 def test_read_into_rejects_wrong_shape(vd_file):
     with pytest.raises(ValueError, match="out must be"):
-        native.read_twix_into(str(vd_file), np.empty((4, 4, 31), np.complex64))
+        native.read_twix_into(str(vd_file), None, np.empty((4, 4, 31), np.complex64))
 
 
 def test_ragged_imaging_lines_raise(tmp_path):
