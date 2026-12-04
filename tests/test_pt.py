@@ -193,6 +193,31 @@ def test_deflated_storage_matches_torch(tmp_path):
     _assert_same(got, _numpy(torch.load(dst, weights_only=True))[3:9])
 
 
+def test_deflated_storage_reads_into_the_caller_buffer(tmp_path):
+    t = torch.randn(64, 33)[:, ::2]
+    src, dst = tmp_path / "s.pt", tmp_path / "z.pt"
+    torch.save(t, src)
+    _rewrite(src, dst, deflate=True)
+    expect = _numpy(torch.load(dst, weights_only=True))
+    out = np.zeros((6, 17), dtype=np.float32)
+    native.read_pt_into(str(dst), None, out, (slice(3, 9), Ellipsis))
+    _assert_same(out, expect[3:9])
+    whole = np.zeros(expect.shape, dtype=np.float32)
+    native.read_pt_into(str(dst), None, whole)
+    _assert_same(whole, expect)
+
+
+@pytest.mark.parametrize("out_dtype, out_shape", [(np.float64, (6, 17)), (np.float32, (5, 17))])
+def test_deflated_into_rejects_a_wrong_dtype_or_shape(tmp_path, out_dtype, out_shape):
+    src, dst = tmp_path / "s.pt", tmp_path / "z.pt"
+    torch.save(torch.randn(64, 33)[:, ::2], src)
+    _rewrite(src, dst, deflate=True)
+    with pytest.raises(ValueError):
+        native.read_pt_into(
+            str(dst), None, np.zeros(out_shape, dtype=out_dtype), (slice(3, 9), Ellipsis)
+        )
+
+
 def test_big_endian_storage_and_legacy_files_raise(tmp_path):
     t = torch.arange(4, dtype=torch.int32)
     src, dst = tmp_path / "b.pt", tmp_path / "be.pt"
