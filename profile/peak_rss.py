@@ -10,6 +10,8 @@ device).
 """
 
 import gzip
+import json
+import os
 import shutil
 import subprocess
 import sys
@@ -107,6 +109,7 @@ def main() -> None:
     try:
         files = _fixtures(tmp)
         print(f"{'case':<18} {'output MiB':>10} {'library +MiB':>13} {'native +MiB':>12}")
+        rows = []
         for name, file, lib_imports, lib_read, nat_read in CASES:
             if sys.argv[1:] and not name.startswith(tuple(sys.argv[1:])):
                 continue
@@ -117,6 +120,9 @@ def main() -> None:
             assert nat_bytes == nbytes, (name, nat_bytes, nbytes)
             lib_mib, nat_mib = (lib - floor) / 1024, (nat - floor) / 1024
             print(f"{name:<18} {nbytes / 2**20:>10.1f} {lib_mib:>13.1f} {nat_mib:>12.1f}")
+            rows.append({"case": name, "output_mib": nbytes / 2**20, "library_mib": lib_mib, "native_mib": nat_mib})
+        if os.environ.get("PEAK_RSS_JSON"):  # machine-readable copy for the cluster collector
+            Path(os.environ["PEAK_RSS_JSON"]).write_text(json.dumps({"rows": rows}, indent=2), encoding="utf-8")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
