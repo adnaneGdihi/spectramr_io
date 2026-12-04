@@ -47,6 +47,9 @@ pub struct Header {
     pub acq: Acq,
 }
 
+/// Per-frame geometry a file of any size may always declare.
+const PLANES_FLOOR: u64 = 1 << 20;
+
 /// `have` is the file's length: it bounds the declared frames before anything is sized by them.
 fn header_of(obj: &DefaultDicomObject, path: &Path, have: u64) -> Res<Header> {
     let need = |tag, name: &str| {
@@ -84,8 +87,20 @@ fn header_of(obj: &DefaultDicomObject, path: &Path, have: u64) -> Res<Header> {
     let bits_alloc = need(tags::BITS_ALLOCATED, "BitsAllocated")? as u32;
     let frames = uint(obj, tags::NUMBER_OF_FRAMES, path)?.unwrap_or(1).max(1);
     let (rows, cols) = (need(tags::ROWS, "Rows")?, need(tags::COLUMNS, "Columns")?);
-    // PixelData is not read yet: the file length bounds every allocation sized from the header,
-    // the per-frame planes included.
+    // A zero factor would make the product below 0 and admit any frame count.
+    if rows == 0 || cols == 0 {
+        return bad(format!(
+            "{}: Rows x Columns is {rows} x {cols}; both must be positive",
+            path.display()
+        ));
+    }
+    if ![8, 16, 32].contains(&bits_alloc) {
+        return bad(format!(
+            "{}: BitsAllocated {bits_alloc} unsupported",
+            path.display()
+        ));
+    }
+    // PixelData is not read yet: the file length bounds every allocation sized from the header.
     let declared = [rows, cols, frames, bits_alloc.div_ceil(8) as usize]
         .iter()
         .try_fold(1usize, |a, &n| a.checked_mul(n));
@@ -95,6 +110,15 @@ fn header_of(obj: &DefaultDicomObject, path: &Path, have: u64) -> Res<Header> {
              file's {have} bytes",
             path.display(),
             declared.map_or("an overflowing number of".into(), |n| n.to_string())
+        ));
+    }
+    // One-pixel frames would still let the per-frame planes outgrow the file many times over.
+    let plane_bytes = frames.saturating_mul(std::mem::size_of::<Plane>());
+    if plane_bytes as u64 > have.max(PLANES_FLOOR) {
+        return bad(format!(
+            "{}: {frames} frames need {plane_bytes} bytes of per-frame geometry, more than the \
+             file's {have} bytes",
+            path.display()
         ));
     }
     Header {
@@ -121,12 +145,6 @@ impl Header {
     /// The image pixel module rules (PS3.3 C.7.6.3) this reader relies on.
     fn checked(self) -> Res<Self> {
         let p = self.path.display();
-        if ![8, 16, 32].contains(&self.bits_alloc) {
-            return bad(format!(
-                "{p}: BitsAllocated {} unsupported",
-                self.bits_alloc
-            ));
-        }
         if self.bits_stored == 0 || self.bits_stored > self.bits_alloc {
             return bad(format!("{p}: BitsStored {} invalid", self.bits_stored));
         }
@@ -163,17 +181,27 @@ impl Header {
     }
 }
 
-/// The file opened once, when it has the Part 10 preamble and `DICM` magic; None otherwise.
-fn open_part10(path: &Path) -> Option<std::fs::File> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut f = std::fs::File::open(path).ok()?;
+/// The file opened once, when it has the Part 10 preamble and `DICM` magic; `None` for a file
+/// that is readable and is not one. A file that cannot be opened or read raises: skipping it
+/// would return a series one slice short with a consistent affine.
+fn open_part10(path: &Path) -> Res<Option<std::fs::File>> {
+    use std::io::{ErrorKind, Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).map_err(|e| err_at(path, e))?;
     let mut head = [0u8; 132];
-    f.read_exact(&mut head).ok()?;
-    (&head[128..] == b"DICM" && f.seek(SeekFrom::Start(0)).is_ok()).then_some(f)
+    match f.read_exact(&mut head) {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::UnexpectedEof => return Ok(None),
+        Err(e) => return Err(err_at(path, e)),
+    }
+    if &head[128..] != b"DICM" {
+        return Ok(None);
+    }
+    f.seek(SeekFrom::Start(0)).map_err(|e| err_at(path, e))?;
+    Ok(Some(f))
 }
 
 pub fn read_header(path: &Path) -> Res<Header> {
-    let f = open_part10(path)
+    let f = open_part10(path)?
         .ok_or_else(|| err_at(path, "not a DICOM Part 10 file (no DICM magic)"))?;
     header_from(f, path)
 }
@@ -198,7 +226,7 @@ pub fn series_headers(dir: &Path) -> Res<Vec<Header>> {
     files.retain(|f| f.is_file());
     files.sort();
     let hs = scoped_par::try_map(&files, |f| {
-        open_part10(f).map(|h| header_from(h, f)).transpose()
+        open_part10(f)?.map(|h| header_from(h, f)).transpose()
     })?;
     let hs: Vec<Header> = hs.into_iter().flatten().collect();
     if hs.is_empty() {
