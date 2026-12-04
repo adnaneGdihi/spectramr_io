@@ -229,3 +229,41 @@ def test_an_expanded_view_larger_than_its_storage_is_capped(tmp_path):
     got = native.read_pt(str(p), None, (0, slice(0, 5)))[0]
     np.testing.assert_array_equal(got, np.full(5, 3.0, np.float32))
     assert native.list_pt(str(p))[0][2] == (1 << 17, 1 << 17)
+
+
+def test_every_listed_path_reads_back_its_tensor_under_str_int_key_forms(tmp_path):
+    a, b, c, d, e = (torch.full((2,), float(i)) for i in range(5))
+    obj = {
+        "1": a,
+        1: "data",
+        "01": b,
+        2: {"x": c},
+        -3: d,
+        "meta": {"1": "s", 1: "t"},
+        "n": [{"k": (e,)}],
+    }
+    path = tmp_path / "keys.pt"
+    torch.save(obj, path)
+    listed = [r[0] for r in native.list_pt(str(path))]
+    assert listed == ["1", "01", "2/x", "-3", "n/0/k/0"]
+    for p, want in zip(listed, (a, b, c, d, e), strict=True):
+        _assert_same(native.read_pt(str(path), p)[0], _numpy(want))
+    with pytest.raises(KeyError, match="missing"):
+        native.read_pt(str(path), "02")
+
+
+def test_an_int_key_is_not_reached_by_another_rendering(tmp_path):
+    path = tmp_path / "k.pt"
+    torch.save({"01": torch.zeros(2), 1: torch.ones(2)}, path)
+    assert [r[0] for r in native.list_pt(str(path))] == ["01", "1"]
+    _assert_same(native.read_pt(str(path), "01")[0], np.zeros(2, np.float32))
+    _assert_same(native.read_pt(str(path), "1")[0], np.ones(2, np.float32))
+    torch.save({1: torch.ones(2)}, path)
+    for key in ("01", "+1"):
+        with pytest.raises(KeyError, match="missing"):
+            native.read_pt(str(path), key)
+    torch.save({"1": torch.zeros(2), 1: torch.ones(2)}, path)
+    with pytest.raises(KeyError, match="share the path"):
+        native.list_pt(str(path))
+    with pytest.raises(KeyError, match="share the path"):
+        native.read_pt(str(path), "1")

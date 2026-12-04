@@ -1,11 +1,14 @@
 //! The entries of a `.pt` file, read from the pickle alone (no storage is touched), and the lookup
 //! of one entry by its path. A path joins the keys and list or tuple indices from the root with
 //! `/`; the root tensor of a bare `.pt` has the empty path. A dict key that contains `/` or is
-//! empty cannot be addressed, so the listing refuses it rather than hiding the tensor.
+//! empty cannot be addressed, so the listing refuses it rather than hiding the tensor. A path
+//! segment names an int key only when it is that int's rendering (`1`, not `01` or `+1`). A str
+//! key and an int key that render alike are refused only when both lead to a tensor; otherwise the
+//! one that does owns the path, in the listing and in the lookup alike.
 
 use super::error::{Error, Result};
 use super::pt_value::{Key, Tensor, Val};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// Containers nest this deep at most in a listing or a key path; deeper structures are refused.
@@ -79,17 +82,24 @@ fn walk(v: &Val, path: String, depth: usize, out: &mut Vec<Entry>, seen: &mut Se
         }
         Val::Dict(d) => {
             let d = d.borrow();
-            let mut segs = HashSet::with_capacity(d.entries.len());
+            // Rendered segment -> whether the first key with it listed a tensor.
+            let mut segs = HashMap::with_capacity(d.entries.len());
             for (k, val) in &d.entries {
                 let seg = match k {
                     Key::Str(s) => s.to_string(),
                     Key::Int(i) => i.to_string(),
                 };
                 let at = child(&path, &seg)?;
-                if !segs.insert(seg) {
-                    return Err(shared(&at));
+                let before = out.len();
+                walk(val, at.clone(), depth + 1, out, seen)?;
+                let listed = out.len() > before;
+                match segs.get(&seg) {
+                    Some(&first) if first && listed => return Err(shared(&at)),
+                    Some(_) => {}
+                    None => {
+                        segs.insert(seg, listed);
+                    }
                 }
-                walk(val, at, depth + 1, out, seen)?;
             }
             Ok(())
         }
@@ -159,15 +169,67 @@ fn step(cur: &Val, seg: &str, path: &str) -> Result<Val> {
         Val::Dict(d) => {
             let d = d.borrow();
             let by_str = d.get(&Key::Str(Rc::from(seg)));
-            let by_int = seg.parse::<i64>().ok().and_then(|i| d.get(&Key::Int(i)));
-            if by_str.is_some() && by_int.is_some() {
-                return Err(shared(path));
+            let by_int = seg
+                .parse::<i64>()
+                .ok()
+                .filter(|i| i.to_string() == seg)
+                .and_then(|i| d.get(&Key::Int(i)));
+            match (by_str, by_int) {
+                (Some(s), Some(i)) => match (holds_tensor(s, 0)?, holds_tensor(i, 0)?) {
+                    (true, true) => Err(shared(path)),
+                    (false, true) => Ok(i.clone()),
+                    _ => Ok(s.clone()),
+                },
+                (s, i) => s.or(i).cloned().ok_or_else(missing),
             }
-            by_str.or(by_int).cloned().ok_or_else(missing)
         }
         Val::List(l) => index(&l.borrow(), seg).ok_or_else(missing),
         Val::Tuple(t) => index(t, seg).ok_or_else(missing),
         _ => Err(missing()),
+    }
+}
+
+/// Whether any tensor lies under `v`, so a lookup resolves a str/int clash as the listing does.
+/// Bounded like the listing walk; the clash is rare, so the subtree is not cached.
+fn holds_tensor(v: &Val, depth: usize) -> Result<bool> {
+    let mut visits = 0;
+    holds(v, depth, &mut visits)
+}
+
+fn holds(v: &Val, depth: usize, visits: &mut usize) -> Result<bool> {
+    if depth > MAX_DEPTH {
+        return Err(Error::Value(format!(
+            "containers nest deeper than {MAX_DEPTH} or are cyclic"
+        )));
+    }
+    *visits += 1;
+    if *visits > MAX_VISITS {
+        return Err(Error::Value(format!(
+            "shared containers expand to more than {MAX_VISITS} values"
+        )));
+    }
+    let any = |items: &[Val], visits: &mut usize| -> Result<bool> {
+        for x in items {
+            if holds(x, depth + 1, visits)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    };
+    match v {
+        Val::Tensor(_) => Ok(true),
+        Val::Dict(d) => {
+            let d = d.borrow();
+            for (_, x) in &d.entries {
+                if holds(x, depth + 1, visits)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        Val::List(l) => any(&l.borrow(), visits),
+        Val::Tuple(t) => any(t, visits),
+        _ => Ok(false),
     }
 }
 

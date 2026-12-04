@@ -242,3 +242,106 @@ fn a_path_shared_by_a_str_and_an_int_key_is_refused_by_listing_and_lookup() {
         assert!(matches!(resolve(&root, "1"), Err(Error::Key(m)) if m.contains("share the path")));
     }
 }
+
+/// A tensor's pickle body (no protocol header, no STOP), told apart by its storage offset.
+fn body(offset: u8) -> Vec<u8> {
+    let t = rebuild(8, offset, &[4], &[1]);
+    t[2..t.len() - 1].to_vec()
+}
+
+/// `{k: v, ...}` from pre-encoded key and value bodies, as a whole pickle.
+fn dict(items: &[(Vec<u8>, Vec<u8>)]) -> Vec<u8> {
+    let mut d = vec![0x80, 2];
+    d.extend(dict_body(items));
+    d.push(b'.');
+    d
+}
+
+fn dict_body(items: &[(Vec<u8>, Vec<u8>)]) -> Vec<u8> {
+    let mut d = vec![b'}', b'('];
+    for (k, v) in items {
+        d.extend_from_slice(k);
+        d.extend_from_slice(v);
+    }
+    d.push(b'u');
+    d
+}
+
+fn int_key(i: i32) -> Vec<u8> {
+    let mut k = vec![b'J'];
+    k.extend(i.to_le_bytes());
+    k
+}
+
+fn offset_at(root: &Val, path: &str) -> usize {
+    resolve(root, path)
+        .unwrap_or_else(|e| panic!("{path:?}: {e}"))
+        .offset
+}
+
+#[test]
+fn an_int_key_answers_only_its_own_rendering() {
+    // {"01": t0, 1: t1}: two distinct paths; "01" must not reach int 1.
+    let root = load(&dict(&[(short("01"), body(0)), (int_key(1), body(1))])).unwrap();
+    let paths: Vec<_> = entries(&root)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.path)
+        .collect();
+    assert_eq!(paths, ["01", "1"]);
+    assert_eq!(offset_at(&root, "01"), 0);
+    assert_eq!(offset_at(&root, "1"), 1);
+    // {1: t1} alone: "01", "+1" and "1 " are not its rendering.
+    let root = load(&dict(&[(int_key(1), body(1))])).unwrap();
+    for seg in ["01", "+1", "1 "] {
+        assert!(
+            matches!(resolve(&root, seg), Err(Error::Key(m)) if m.contains("missing")),
+            "{seg:?}"
+        );
+    }
+    let root = load(&dict(&[(int_key(0), body(1))])).unwrap();
+    assert!(matches!(resolve(&root, "-0"), Err(Error::Key(m)) if m.contains("missing")));
+    assert!(matches!(resolve(&root, "00"), Err(Error::Key(m)) if m.contains("missing")));
+}
+
+#[test]
+fn a_str_int_clash_is_refused_only_when_both_sides_hold_a_tensor() {
+    let s = short;
+    // {"meta": {"1": "a", 1: "b"}, "w": t}: no tensor under the clash, the file lists.
+    let meta = dict_body(&[(short("1"), s("a")), (int_key(1), s("b"))]);
+    let root = load(&dict(&[(short("meta"), meta), (short("w"), body(2))])).unwrap();
+    let paths: Vec<_> = entries(&root)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.path)
+        .collect();
+    assert_eq!(paths, ["w"]);
+    assert_eq!(offset_at(&root, "w"), 2);
+    // One side a tensor (or a container holding one), the other data: list and resolve that one.
+    let nested = dict_body(&[(short("x"), body(3))]);
+    for (str_side, int_side, want) in [
+        (body(1), s("b"), ("1", 1)),
+        (s("a"), body(1), ("1", 1)),
+        (nested.clone(), s("b"), ("1/x", 3)),
+        (s("a"), nested.clone(), ("1/x", 3)),
+    ] {
+        let root = load(&dict(&[(short("1"), str_side), (int_key(1), int_side)])).unwrap();
+        let paths: Vec<_> = entries(&root)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.path)
+            .collect();
+        assert_eq!(paths, [want.0]);
+        assert_eq!(offset_at(&root, want.0), want.1);
+    }
+    // Both sides hold a tensor, at the same or at different paths below: refused by both.
+    for (a, b) in [
+        (body(1), body(2)),
+        (nested.clone(), body(2)),
+        (dict_body(&[(short("y"), body(1))]), nested.clone()),
+    ] {
+        let root = load(&dict(&[(short("1"), a), (int_key(1), b)])).unwrap();
+        assert!(matches!(entries(&root), Err(Error::Key(m)) if m.contains("share the path")));
+        assert!(matches!(resolve(&root, "1"), Err(Error::Key(m)) if m.contains("share the path")));
+    }
+}
