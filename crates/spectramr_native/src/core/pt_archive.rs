@@ -9,7 +9,7 @@
 use super::error::{Error, Result};
 use super::npz::{self, Bytes, Member};
 use super::pt_pickle::{self, MAX_PICKLE_BYTES};
-use super::pt_value::{Val, dismantle};
+use super::pt_value::Val;
 use std::fs::File;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
@@ -19,12 +19,6 @@ pub struct Archive {
     pub root: Val,
     members: Vec<Member>,
     prefix: String,
-}
-
-impl Drop for Archive {
-    fn drop(&mut self) {
-        dismantle([std::mem::replace(&mut self.root, Val::None)]);
-    }
 }
 
 /// `size` bytes of a member, refused above `cap` before any allocation.

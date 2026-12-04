@@ -54,7 +54,15 @@ impl super::pt_pickle::Vm<'_> {
         Ok(())
     }
 
+    /// Values above the innermost open MARK are the only ones an opcode may take.
+    pub(super) fn floor(&self) -> usize {
+        self.marks.last().copied().unwrap_or(0)
+    }
+
     pub(super) fn pop(&mut self) -> Result<Val> {
+        if !self.marks.is_empty() && self.stack.len() <= self.floor() {
+            return Err(bad("the stack was popped below its MARK"));
+        }
         self.stack.pop().ok_or_else(|| bad("stack underflow"))
     }
 
@@ -71,13 +79,7 @@ impl super::pt_pickle::Vm<'_> {
     }
 
     pub(super) fn mark(&mut self) -> Result<usize> {
-        let m = self.marks.pop().ok_or_else(|| bad("no MARK"))?;
-        // POP and the reducing opcodes can take the stack below an open MARK; the mark is then
-        // past the end and `split_off` would panic on file content.
-        if m > self.stack.len() {
-            return Err(bad("the stack was popped below its MARK"));
-        }
-        Ok(m)
+        self.marks.pop().ok_or_else(|| bad("no MARK"))
     }
 
     pub(super) fn put(&mut self, idx: u32, v: Val) -> Result<()> {

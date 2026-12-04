@@ -82,7 +82,7 @@ fn walk(v: &Val, path: String, depth: usize, out: &mut Vec<Entry>, seen: &mut Se
             Ok(())
         }
         Val::List(l) => {
-            let items: Vec<Val> = l.borrow().clone();
+            let items: Vec<Val> = l.borrow().to_vec();
             children(&items, &path, depth, out, seen)
         }
         Val::Tuple(t) => children(t, &path, depth, out, seen),

@@ -5,7 +5,7 @@
 //! capped by the caller (`pt_archive`).
 
 use super::error::{Error, Result};
-use super::pt_value::{Dict, Val, build_check, dismantle, persistent, reduce};
+use super::pt_value::{Dict, Items, Val, build_check, persistent, reduce};
 use super::pt_vm::{MAX_STACK, bad};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -39,16 +39,6 @@ pub fn load(data: &[u8]) -> Result<Val> {
         items: 0,
     };
     vm.run()
-}
-
-impl Drop for Vm<'_> {
-    fn drop(&mut self) {
-        dismantle(
-            self.stack
-                .drain(..)
-                .chain(self.memo.drain().map(|(_, v)| v)),
-        );
-    }
 }
 
 impl Vm<'_> {
@@ -168,7 +158,7 @@ impl Vm<'_> {
                     let m = self.mark()?;
                     let items = self.stack.split_off(m);
                     self.count(items.len())?;
-                    self.push(Val::Tuple(Rc::new(items)))?;
+                    self.push(Val::Tuple(Rc::new(Items(items))))?;
                 }
                 0x85..=0x87 => {
                     let n = usize::from(op - 0x84);
@@ -176,10 +166,11 @@ impl Vm<'_> {
                         .stack
                         .len()
                         .checked_sub(n)
+                        .filter(|&at| at >= self.floor())
                         .ok_or_else(|| bad("stack underflow"))?;
                     let items = self.stack.split_off(at);
                     self.count(n)?;
-                    self.push(Val::Tuple(Rc::new(items)))?;
+                    self.push(Val::Tuple(Rc::new(Items(items))))?;
                 }
                 b'q' => {
                     let i = self.arr::<1>()?[0];

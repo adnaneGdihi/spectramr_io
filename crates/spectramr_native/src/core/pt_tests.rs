@@ -5,7 +5,7 @@ use super::error::Error;
 use super::pt_list::entries;
 use super::pt_pickle::load;
 use super::pt_rebuild::tensor;
-use super::pt_value::{StorageRef, Val, dismantle, storage_elem};
+use super::pt_value::{StorageRef, Val, storage_elem};
 use std::rc::Rc;
 
 fn glob(module: &str, name: &str) -> Vec<u8> {
@@ -167,8 +167,8 @@ fn tensor_checks_use_checked_arithmetic() {
 
 #[test]
 fn a_stack_popped_below_its_mark_is_refused_not_a_panic() {
-    // NONE, MARK, POP, then TUPLE / APPENDS / SETITEMS: the mark points past the stack.
-    for tail in [&b"N(0t."[..], &b"](0e."[..], &b"}(0u."[..]] {
+    // NONE, MARK, POP: the pop itself is refused, so refilling the stack cannot hide it.
+    for tail in [&b"N(0t."[..], &b"](0e."[..], &b"}(0u."[..], &b"N(0Nt."[..]] {
         let mut d = vec![0x80, 2];
         d.extend_from_slice(tail);
         match load(&d) {
@@ -190,11 +190,15 @@ fn nested(depth: usize) -> Vec<u8> {
 
 #[test]
 fn a_million_nested_lists_are_dropped_without_recursion() {
-    // The derived drop used one stack frame per level and overflowed the thread's stack.
+    // Every place a value can die: the returned root, the machine's stack and memo when a pickle
+    // ends early, and mid-run when POP and a memo overwrite release the last holders.
     let deep = nested(1_000_000);
-    dismantle([load(&deep).unwrap()]);
-    // The same tree left on the machine's stack by a pickle that ends early.
-    assert!(load(&deep[..deep.len() - 1]).is_err());
+    drop(load(&deep).unwrap());
+    let body = &deep[..deep.len() - 1];
+    assert!(load(body).is_err());
+    let mut released = body.to_vec();
+    released.extend_from_slice(b"0Nq\x00.");
+    assert!(matches!(load(&released), Ok(Val::None)));
 }
 
 #[test]
