@@ -30,8 +30,6 @@ mod sampler;
 pub use batch::{draw_batch_into, saturate_batch_into};
 pub use mask::MaskProblem;
 pub use radius::bisect_radius;
-#[cfg(test)]
-use sampler::half_width;
 pub use sampler::{Geometry, check_params, quantised_radius};
 
 #[cfg(test)]

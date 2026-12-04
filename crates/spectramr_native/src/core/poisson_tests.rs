@@ -1,3 +1,4 @@
+use super::sampler::half_width;
 use super::*;
 
 const H: usize = 40;
@@ -192,7 +193,7 @@ fn a_radius_far_beyond_an_anisotropic_grid_keeps_one_bin_quickly() {
     saturate_batch_into(&g, 1, 0, &mut out).unwrap();
     assert_eq!(out.iter().filter(|&&k| k).count(), 1);
     assert!(
-        started.elapsed().as_millis() < 3000, // 4.8 s before; loose for debug builds
+        started.elapsed().as_millis() < 3000, // loose for debug builds
         "{:?}",
         started.elapsed()
     );

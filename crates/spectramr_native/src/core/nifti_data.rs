@@ -1,6 +1,10 @@
 //! NIfTI voxel decoding: locate the selected bytes (seek for `.nii`, a forward inflate that stops
 //! at the selection's end for `.nii.gz`), then
-//! byte-swap or scale them into the caller's buffer. Scaling is `f32(f64(x) * slope + inter)`,
+//! byte-swap or scale them into the caller's buffer. With the reader cache on, a `.nii.gz` whose
+//! header-declared stream fits the budget is inflated whole once and served from the cache.
+//! Peak memory: the output, plus the selection's raw bytes when it is scaled, plus one inflated
+//! stream (at most the cache budget) while a cached file is filled; nothing else grows with the
+//! file. Scaling is `f32(f64(x) * slope + inter)`,
 //! two separately rounded f64 operations (never `mul_add`), as `volumes/encodings.py::decode`.
 //!
 //! No rayon here: the reader runs inside forked DataLoader workers, and a child forked after the
@@ -156,7 +160,11 @@ fn inflate_all(gz: &File, end: usize) -> Result<Vec<u8>> {
     out.resize(end, 0);
     let mut s = Stream::of_file(gz);
     let got = s.read_up_to(&mut out)?;
-    out.truncate(got);
+    if got < end {
+        // A short stream keeps its `end` bytes of capacity, which the cache does not count.
+        out.truncate(got);
+        out.shrink_to_fit();
+    }
     s.verify_if_ended()?;
     Ok(out)
 }
@@ -230,7 +238,7 @@ pub fn gz_isize(gz: &File) -> Result<usize> {
         return Ok(0);
     }
     gz.read_exact_at(&mut tail, len - 4)?;
-    Ok(u32::from_le_bytes(tail) as usize)
+    Ok(isize_hint(&tail))
 }
 
 /// One past the last inflated byte a `.nii.gz` read of `sel` needs, from the header alone.
