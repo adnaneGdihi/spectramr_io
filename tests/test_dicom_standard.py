@@ -99,13 +99,15 @@ def test_mr_acquisition_attrs(tmp_path):
         DiffusionGradientOrientation=[0.0, 0.6, 0.8],
     )
     _, a = native_read(f)
-    assert (a["repetition_time"], a["echo_time"], a["flip_angle"]) == (2000.0, 30.0, 90.0)
-    assert a["magnetic_field_strength"] == 3.0 and a["phase_encode_direction"] == "ROW"
-    assert a["diffusion_b_value"] == 1000.0
-    assert a["diffusion_gradient_orientation"] == (0.0, 0.6, 0.8)
+    q = a["acquisition"]
+    assert (q["repetition_time"], q["echo_time"], q["flip_angle"]) == (2000.0, 30.0, 90.0)
+    assert q["magnetic_field_strength"] == 3.0 and q["phase_encode_direction"] == "ROW"
+    assert q["diffusion_b_value"] == 1000.0
+    assert q["diffusion_gradient_orientation"] == (0.0, 0.6, 0.8)
     assert a["frame"] == "LPS" and a["photometric"] == "MONOCHROME2"
     _, b = native_read(stack(tmp_path / "t", n=2))
-    assert b["repetition_time"] is None and b["diffusion_gradient_orientation"] is None
+    q = b["acquisition"]
+    assert q["repetition_time"] is None and q["diffusion_gradient_orientation"] is None
 
 
 def test_differing_acquisition_parameters_raise(tmp_path):

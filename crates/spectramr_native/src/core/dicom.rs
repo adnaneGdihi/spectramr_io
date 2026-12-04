@@ -114,12 +114,12 @@ fn header_of(obj: &DefaultDicomObject, path: &Path, have: u64) -> Res<Header> {
     }
     // One-pixel frames would still let the per-frame planes outgrow the file many times over.
     let plane_bytes = frames.saturating_mul(std::mem::size_of::<Plane>());
-    if plane_bytes as u64 > have.max(PLANES_FLOOR) {
+    let cap = have.max(PLANES_FLOOR);
+    if plane_bytes as u64 > cap {
         return bad(format!(
             "{}: {frames} frames need {plane_bytes} bytes of per-frame geometry, more than the \
-             {} allowed for a file of {have} bytes",
-            path.display(),
-            have.max(PLANES_FLOOR)
+             {cap} allowed for a file of {have} bytes",
+            path.display()
         ));
     }
     Header {
