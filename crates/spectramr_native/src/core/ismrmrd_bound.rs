@@ -2,17 +2,15 @@
 //! HDF5 reads a chunk that was never written as the fill value, so a declared extent says nothing
 //! about the file: every chunk covering the declared rows must be stored, and every index entry
 //! must lie inside the file, because the sizes it declares are the file's own claims. A filtered
-//! table may then be `DEFLATE_MAX_RATIO` times the stored bytes of those chunks, DEFLATE's largest
+//! table may then be `limits::inflate_bound` of the stored bytes of those chunks, DEFLATE's largest
 //! expansion. An unfiltered table cannot be larger than the file.
 
 use super::error::{Error, Result};
 use super::hdf5::Open;
 use super::hdf5_index;
+use super::limits::inflate_bound;
 use hdf5_reader::messages::layout::DataLayout;
 use std::collections::BTreeMap;
-
-/// DEFLATE's largest expansion ratio, the bound on a filtered table's decoded size.
-pub const DEFLATE_MAX_RATIO: u64 = 1032;
 
 fn corrupt(path: &str, why: String) -> Error {
     Error::Io(format!("{path}: corrupt ISMRMRD file: {why}"))
@@ -122,8 +120,8 @@ pub fn table_bytes(
         .values()
         .fold(0u64, |s, &n| s.saturating_add(n))
         .min(file_len);
-    let ratio = if filtered { DEFLATE_MAX_RATIO } else { 1 };
-    if need > held.saturating_mul(ratio) || (!filtered && need > file_len) {
+    let cap = if filtered { inflate_bound(held) } else { held };
+    if need > cap || (!filtered && need > file_len) {
         return Err(corrupt(
             path,
             format!("{rows} acquisitions need {need} bytes; the stored chunks hold {held} bytes"),

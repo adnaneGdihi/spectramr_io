@@ -43,6 +43,7 @@ use super::ismrmrd_bound;
 use super::ismrmrd_flags::{check, exclusion, fill_unset_mask, is_kept, ragged};
 use super::ismrmrd_head::{Acq, Table};
 use super::ismrmrd_heap::Heap;
+use super::limits::try_zeroed;
 use super::reader::{Attrs, Layout, Order, Reader};
 use super::select::{Dim, Selector, gather, out_shape, resolve};
 use std::path::Path;
@@ -130,14 +131,12 @@ impl Ismrmrd {
             file_len,
             p,
         )?;
-        // Fallible: a deflated table may claim up to `DEFLATE_MAX_RATIO` times the stored bytes.
-        let mut raw = Vec::new();
-        if raw.try_reserve_exact(need as usize).is_err() {
-            return Err(Error::Io(format!(
+        // A deflated table may claim up to the bound; its pages are committed only as rows land.
+        let mut raw = try_zeroed(need as usize, "acquisition headers").map_err(|_| {
+            Error::Io(format!(
                 "{p}: cannot allocate {need} bytes for {rows} acquisition headers"
-            )));
-        }
-        raw.resize(need as usize, 0);
+            ))
+        })?;
         ds.read_raw_bytes_into(&mut raw).map_err(hdf5::fmt_err)?;
         let mut kept = Vec::new();
         for (row, rec) in raw.chunks_exact(table.rec).enumerate() {
