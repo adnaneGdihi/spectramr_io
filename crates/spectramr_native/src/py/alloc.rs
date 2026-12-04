@@ -7,7 +7,6 @@
 use numpy::{Element, PyArrayDyn};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
-use std::mem::MaybeUninit;
 
 /// A zero-filled array of `shape`, Fortran-ordered when `fortran`.
 pub fn zeros<'py, T: Element>(
@@ -42,14 +41,12 @@ fn new_with<'py, T: Element>(
     Ok(arr.cast_into::<PyArrayDyn<T>>()?)
 }
 
-pub fn as_bytes<T>(s: &mut [T]) -> &mut [u8] {
-    // SAFETY: the element types here are plain old data; the byte view covers the same memory.
-    unsafe { std::slice::from_raw_parts_mut(s.as_mut_ptr().cast(), std::mem::size_of_val(s)) }
-}
-
-/// [`as_bytes`] for an array the decode has not written yet.
-pub fn as_uninit_bytes<T>(s: &mut [T]) -> &mut [MaybeUninit<u8>] {
-    // SAFETY: as in `as_bytes`; `MaybeUninit<u8>` makes no claim about the bytes.
+/// The bytes of a numpy array's elements.
+///
+/// # Safety
+/// Every byte written through the view must leave a valid `T` (a `bool` may only hold 0 or 1).
+pub unsafe fn as_bytes<T>(s: &mut [T]) -> &mut [u8] {
+    // SAFETY: the byte view covers exactly the memory of `s`, which the caller keeps valid.
     unsafe { std::slice::from_raw_parts_mut(s.as_mut_ptr().cast(), std::mem::size_of_val(s)) }
 }
 

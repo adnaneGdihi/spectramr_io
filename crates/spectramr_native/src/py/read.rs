@@ -2,11 +2,12 @@
 //! `Error` to its Python exception, `Attrs` to a dict, and a `Reader` driven into a fresh
 //! numpy array or a caller's array with the GIL released for open and decode.
 
-use super::alloc::{as_bytes, as_uninit_bytes, empty, with_dtype, zeros};
+use super::alloc::{as_bytes, empty, with_dtype, zeros};
 use super::core::dtype::DType;
 use super::core::error::Error;
 use super::core::reader::{Attr, Attrs, Layout, Order, Reader};
 use super::core::select::{Ax, Form, Selector};
+use super::core::uninit;
 use numpy::{PyArrayDyn, PyArrayMethods, PyUntypedArrayMethods};
 use pyo3::exceptions::{
     PyIndexError, PyKeyError, PyNotImplementedError, PyOSError, PyTypeError, PyValueError,
@@ -84,8 +85,9 @@ fn array<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     with_dtype!(dt, T => {
         let a = zeros::<T>(py, shape, false)?;
-        // SAFETY: a fresh C-ordered array no other reference sees yet.
-        as_bytes(unsafe { a.as_slice_mut() }?).copy_from_slice(bytes);
+        // SAFETY: a fresh array no other reference sees; `bytes` are elements of `T`, so the copy
+        // leaves every byte of the array valid.
+        unsafe { as_bytes(a.as_slice_mut()?) }.copy_from_slice(bytes);
         Ok(a.into_any())
     })
 }
@@ -116,6 +118,16 @@ pub fn dict<'py>(py: Python<'py>, attrs: &Attrs) -> PyResult<Bound<'py, PyDict>>
     Ok(d)
 }
 
+/// A bool array must hold 0 or 1 in every byte; a file byte of 2 is not a `bool`.
+fn ensure_bool(dtype: DType, bytes: &[u8]) -> Result<(), Error> {
+    if dtype == DType::Bool && bytes.iter().any(|&b| b > 1) {
+        return Err(Error::Value(
+            "bool array holds a byte other than 0 or 1".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// A fresh zero-filled array of `layout`, written by `fill` with the GIL released.
 pub fn fill_new<'py>(
     py: Python<'py>,
@@ -128,8 +140,10 @@ pub fn fill_new<'py>(
         {
             let mut rw = a.try_readwrite().map_err(|e| PyValueError::new_err(e.to_string()))?;
             let s = rw.as_slice_mut().map_err(|e| PyValueError::new_err(e.to_string()))?;
-            let bytes = as_bytes(s);
-            py.detach(|| fill(bytes)).map_err(|e| to_py(format, e))?;
+            // SAFETY: the Reader contract: `fill` writes only valid elements of `T`.
+            let bytes = unsafe { as_bytes(s) };
+            py.detach(|| fill(&mut *bytes)).map_err(|e| to_py(format, e))?;
+            ensure_bool(layout.dtype, bytes).map_err(|e| to_py(format, e))?;
         }
         Ok(a.into_any())
     })
@@ -145,11 +159,18 @@ pub fn fill_new_uninit<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     with_dtype!(layout.dtype, T => {
         let a = empty::<T>(py, &layout.shape, layout.order == Order::F)?;
-        {
-            let mut rw = a.try_readwrite().map_err(|e| PyValueError::new_err(e.to_string()))?;
-            let s = rw.as_slice_mut().map_err(|e| PyValueError::new_err(e.to_string()))?;
-            py.detach(|| fill(as_uninit_bytes(s))).map_err(|e| to_py(format, e))?;
-        }
+        // SAFETY: `a` is a fresh contiguous numpy.empty array no other reference sees, so its data
+        // pointer covers `len` elements of `T`. The view is built from the raw pointer, never as a
+        // `&mut [T]`, because the elements (bool, floats) are not yet valid values.
+        let bytes = unsafe {
+            std::slice::from_raw_parts_mut(
+                a.data().cast::<MaybeUninit<u8>>(),
+                a.len() * std::mem::size_of::<T>(),
+            )
+        };
+        py.detach(|| fill(&mut *bytes)).map_err(|e| to_py(format, e))?;
+        // SAFETY: `fill` returned Ok, so it wrote every byte (the Reader contract).
+        ensure_bool(layout.dtype, unsafe { uninit::assume_init(bytes) }).map_err(|e| to_py(format, e))?;
         Ok(a.into_any())
     })
 }
@@ -215,8 +236,10 @@ pub fn read_out<'py, R: Reader>(
             return Err(bad("a non-contiguous array".into()));
         }
         let mut rw = a.try_readwrite().map_err(|e| bad(e.to_string()))?;
-        let bytes = as_bytes(rw.as_slice_mut().map_err(|e| bad(e.to_string()))?);
-        py.detach(|| src.read_into(bytes)).map_err(|e| to_py(R::FORMAT, e))?;
+        // SAFETY: the Reader contract: `read_into` writes only valid elements of `T`.
+        let bytes = unsafe { as_bytes(rw.as_slice_mut().map_err(|e| bad(e.to_string()))?) };
+        py.detach(|| src.read_into(&mut *bytes)).map_err(|e| to_py(R::FORMAT, e))?;
+        ensure_bool(lay.dtype, bytes).map_err(|e| to_py(R::FORMAT, e))?;
     });
     Ok(attrs)
 }

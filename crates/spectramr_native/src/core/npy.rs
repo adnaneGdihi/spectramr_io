@@ -208,8 +208,7 @@ impl Npy {
                 Self::new(Data::File(file, offset), &head, m.size, sel, key)
             }
             npz::Bytes::Inflated(buf) => {
-                let head = buf[..buf.len().min(12)].to_vec();
-                let head = buf[..header_end(&head)?.min(buf.len())].to_vec();
+                let head = buf[..header_end(&buf[..buf.len().min(12)])?.min(buf.len())].to_vec();
                 let have = buf.len() as u64;
                 Self::new(Data::Memory(buf), &head, have, sel, key)
             }
@@ -267,10 +266,10 @@ impl Reader for Npy {
     }
 
     fn read_into(self, out: &mut [u8]) -> Result<()> {
-        self.read_into_uninit(uninit::as_uninit(out))
+        // SAFETY: read_into_uninit stores only pread and copied bytes, so `out` stays initialised.
+        self.read_into_uninit(unsafe { uninit::as_uninit(out) })
     }
-    /// One `pread` per run straight into `out` (Fortran: the C array of the reversed shape), then
-    /// the byte swap. Every byte of `out` is written or the read fails: the buffer is `numpy.empty`.
+    /// One `pread` per run into `out` (Fortran: reversed shape), then the byte swap.
     fn read_into_uninit(self, out: &mut [MaybeUninit<u8>]) -> Result<()> {
         let size = self.dtype.size();
         let (mut shape, mut dims) = (self.shape.clone(), self.dims.clone());
