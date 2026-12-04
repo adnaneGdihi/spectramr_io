@@ -98,7 +98,7 @@ fn compact(shape: Vec<u64>) -> Plan {
         elem: DType::U16,
         layout: Layout::Compact((0..n as u16).flat_map(|v| v.to_le_bytes()).collect()),
         filters: vec![],
-        fill: vec![0, 0],
+        fill: Some(vec![0, 0]),
         attrs: vec![],
     }
 }
@@ -158,7 +158,7 @@ fn unallocated_chunks_read_as_the_fill_value() {
         dims: vec![2, 2],
         entries: HashMap::new(),
     };
-    plan.fill = 7u16.to_le_bytes().to_vec();
+    plan.fill = Some(7u16.to_le_bytes().to_vec());
     let file = std::fs::File::open("/dev/null").unwrap();
     let mut out = vec![0u8; 3 * 3 * 2];
     let sel = [Dim { start: 1, count: 3 }, Dim { start: 0, count: 3 }];
@@ -197,5 +197,19 @@ fn storage_messages_the_reader_cannot_honour_raise() {
         },
     ];
     let (layout, filters, fill) = storage("d", &inert, 4).unwrap();
-    assert!(layout.is_none() && filters.is_empty() && fill == [0; 4]);
+    assert!(layout.is_none() && filters.is_empty() && fill == Some(vec![0; 4]));
+}
+
+#[test]
+fn unwritten_storage_without_a_defined_value_raises() {
+    let mut plan = compact(vec![4, 4]);
+    plan.layout = Layout::Chunked {
+        dims: vec![2, 2],
+        entries: HashMap::new(),
+    };
+    plan.fill = None; // fill_time=never
+    let file = std::fs::File::open("/dev/null").unwrap();
+    let sel = [Dim { start: 0, count: 2 }, Dim { start: 0, count: 2 }];
+    let err = read(&file, &plan, &sel, &mut [0u8; 8]).unwrap_err();
+    assert!(matches!(err, Error::Unsupported(ref m) if m.contains("fill_time=never")));
 }

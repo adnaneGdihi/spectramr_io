@@ -252,3 +252,35 @@ def test_planted_extensible_array_index_raises(tmp_path):
     )
     with pytest.raises(NotImplementedError, match="extensible-array"):
         native.read_hdf5(path, "kspace", 0)
+
+
+def _never_filled(path):
+    """A 4x4 float32 dataset in 2x2 chunks with fill_time=never; only the first chunk is written."""
+    with h5py.File(path, "w") as f:
+        dcpl = h5py.h5p.create(h5py.h5p.DATASET_CREATE)
+        dcpl.set_chunk((2, 2))
+        dcpl.set_fill_time(h5py.h5d.FILL_TIME_NEVER)
+        dcpl.set_fill_value(np.array(5.0, dtype="f4"))
+        space = h5py.h5s.create_simple((4, 4))
+        h5py.h5d.create(f.id, b"x", h5py.h5t.NATIVE_FLOAT, space, dcpl)
+        f["x"][0:2, 0:2] = 1.0
+
+
+def test_unwritten_chunks_under_fill_time_never_raise_instead_of_returning_the_fill_value(tmp_path):
+    path = tmp_path / "never.h5"
+    _never_filled(path)
+    written, _ = native.read_hdf5(str(path), "x", (slice(0, 2), slice(0, 2)))
+    np.testing.assert_array_equal(written, np.ones((2, 2), dtype="f4"))
+    # h5py leaves the caller's buffer untouched there, so no value is the right one to return.
+    with pytest.raises(NotImplementedError, match="fill_time=never"):
+        native.read_hdf5(str(path), "x")
+
+
+def test_numpy_integer_indices_select_like_python_ints(tmp_path):
+    path = tmp_path / "k.h5"
+    data = np.arange(24, dtype="f4").reshape(4, 6)
+    with h5py.File(path, "w") as f:
+        f.create_dataset("k", data=data)
+    for index in (np.int64(1), (np.int64(1),), (np.int32(-1), slice(None))):
+        got, _ = native.read_hdf5(str(path), "k", index)
+        np.testing.assert_array_equal(got, data[index])

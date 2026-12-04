@@ -209,6 +209,28 @@ def test_affine_paths_match_nibabel(tmp_path):
     check(tmp_path / "z.nii")
 
 
+@pytest.mark.parametrize("quat", [(-0.0, 0.5, 0.0), (0.0, -0.0, 0.6), (0.3, -0.0, 0.0)])
+def test_a_zero_quaternion_component_gives_nibabels_positive_zero(tmp_path, quat):
+    # nibabel sums dot(R, diag(vox)) from +0, so a -0 product must not reach the affine bytes.
+    write(tmp_path / "z.nii", _data((4, 5, 6), np.int16), quat=quat)
+    check(tmp_path / "z.nii")
+
+
+def test_a_gz_slice_read_inflates_only_up_to_the_slice(tmp_path):
+    # Incompressible voxels, so cutting the file in half cuts the volume near its middle.
+    data = np.random.default_rng(3).integers(-3000, 3000, (32, 32, 64), dtype=np.int16)
+    p = tmp_path / "v.nii.gz"
+    write(p, data, gz="zlib")
+    whole = p.read_bytes()
+    p.write_bytes(whole[: len(whole) // 2])
+    first, _ = native.read_nifti(str(p), (Ellipsis, 0))
+    np.testing.assert_array_equal(first, data[..., 0])
+    with pytest.raises(ValueError, match=r"gzip|truncated"):
+        native.read_nifti(str(p), (Ellipsis, 63))
+    with pytest.raises(ValueError, match=r"gzip|truncated"):
+        native.read_nifti(str(p))
+
+
 @pytest.mark.parametrize("w2", [0.0, 1e-8, 2e-7, 1e-6])
 def test_near_unit_quaternions(tmp_path, w2):
     b, c = np.float32(0.6), np.float32(0.5)

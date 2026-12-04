@@ -5,6 +5,7 @@
 //! no pool state to inherit. Workers set `RAYON_NUM_THREADS=1`, which this honours, so they run inline.
 //! Every parallel kernel of the library runs here; none uses the global rayon pool.
 
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 
@@ -59,10 +60,16 @@ pub fn threads() -> Result<usize, BadThreads> {
 /// [`threads`] without fixing the choice (for reporting it).
 pub fn current() -> Result<usize, BadThreads> {
     match CHOSEN.load(Ordering::SeqCst) {
-        0 => Ok(env_threads()?
-            .unwrap_or_else(|| thread::available_parallelism().map_or(1, |n| n.get()))),
+        0 => Ok(env_threads()?.unwrap_or_else(cores)),
         n => Ok(n),
     }
+}
+
+/// Logical cores, read once: `available_parallelism` re-reads the cgroup files on every call
+/// (about 20 us), which is several times a small kernel call.
+fn cores() -> usize {
+    static CORES: OnceLock<usize> = OnceLock::new();
+    *CORES.get_or_init(|| thread::available_parallelism().map_or(1, |n| n.get()))
 }
 
 /// A worker's panic, re-raised on the calling thread with its original payload.
