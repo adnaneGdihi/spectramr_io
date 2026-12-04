@@ -32,9 +32,11 @@ pub mod png_read;
 pub mod png_writer;
 pub mod poisson;
 pub mod pt_archive;
+pub mod pt_elem;
 #[cfg(test)]
 mod pt_limit_tests;
 pub mod pt_list;
+pub mod pt_ops;
 pub mod pt_pickle;
 pub mod pt_read;
 pub mod pt_rebuild;
