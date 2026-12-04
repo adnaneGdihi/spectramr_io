@@ -13,29 +13,18 @@
 //! - only `None`, `()` and `(Ellipsis, k)` select; anything else raises (`test_errors`);
 //! - every member of a multi-member gzip is read (`test_nifti2_extension_and_multimember_gzip`).
 
-use super::error::{Error, Result};
-use super::nifti_data::{self, Opened, Select};
+use super::error::Result;
+use super::nifti_data::{self, Opened};
 use super::reader::{Attr, Attrs, Layout, Order, Reader, f64_array, shape_attr};
-use super::select::{Ax, Form, Selector};
+use super::select::Selector;
+use super::volume_select::from_selector;
 use std::path::Path;
-
-/// `None` or `()` reads the volume; `(Ellipsis, k)` reads index `k` of the last axis.
-pub fn nifti_select(sel: &Selector) -> Result<Select> {
-    match (sel.form, sel.items.as_slice()) {
-        (Form::None, _) | (Form::Tuple, []) => Ok(Select::All),
-        (Form::Tuple, [Ax::Ellipsis, Ax::Int(k)]) => Ok(Select::Last(*k)),
-        _ => Err(Error::Value(format!(
-            "selector must be None, () or (Ellipsis, int); got {}",
-            sel.repr
-        ))),
-    }
-}
 
 impl Reader for Opened {
     const FORMAT: &'static str = "nifti";
 
     fn open(path: &Path, sel: &Selector) -> Result<Self> {
-        let sel = nifti_select(sel)?;
+        let sel = from_selector(sel)?;
         nifti_data::open(nifti_data::read_input(path)?, sel)
     }
 

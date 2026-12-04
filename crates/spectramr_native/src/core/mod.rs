@@ -3,12 +3,14 @@
 //! `select::Selector`; `py/` turns them into Python functions.
 
 pub mod abs_kernel;
+pub mod body;
 pub mod convert;
 pub mod dicom;
 mod dicom_pixels;
 pub mod dicom_plan;
 pub mod dtype;
 pub mod error;
+pub mod geometry;
 pub mod gzip_writer;
 pub mod hdf5;
 pub mod hdf5_data;
@@ -19,6 +21,10 @@ pub mod hdf5_source;
 #[cfg(test)]
 mod hdf5_tests;
 mod hdf5_types;
+pub mod metaimage;
+mod metaimage_header;
+#[cfg(test)]
+mod metaimage_tests;
 pub mod nifti;
 mod nifti_affine;
 pub mod nifti_data;
@@ -38,3 +44,5 @@ mod read_cache_tests;
 pub mod reader;
 pub mod scoped_par;
 pub mod select;
+mod text_header;
+pub mod volume_select;

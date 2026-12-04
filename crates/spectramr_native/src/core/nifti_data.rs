@@ -12,17 +12,12 @@ use super::nifti_gzip::inflate;
 pub use super::nifti_gzip::{inflate_into, isize_hint};
 use super::read_cache::{self, Block, BlockKey, FileId};
 use super::reader::cast_mut;
+pub use super::volume_select::Select;
+use super::volume_select::select;
 use std::fs::File;
 use std::io::Read;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Select {
-    All,
-    /// `(Ellipsis, k)`: one index on the last on-disk axis (negative counts from the end).
-    Last(i64),
-}
 
 enum Source {
     File(File),
@@ -64,26 +59,6 @@ fn overflow<T>(h: &Header) -> Result<T> {
         h.dims,
         h.dtype.name()
     ))
-}
-
-/// Element range `(start, count)` and output shape for `sel`; `Err(Index)` when out of range.
-fn select(dims: &[usize], sel: Select) -> Result<(usize, usize, Vec<usize>)> {
-    let total = dims
-        .iter()
-        .try_fold(1usize, |a, &d| a.checked_mul(d))
-        .ok_or_else(|| Error::Value(format!("shape {dims:?} overflows")))?;
-    let Select::Last(k) = sel else {
-        return Ok((0, total, dims.to_vec()));
-    };
-    let (&last, rest) = dims.split_last().expect("ndim >= 1");
-    let idx = if k < 0 { k + last as i64 } else { k };
-    if idx < 0 || idx >= last as i64 {
-        return Err(Error::Index(format!(
-            "slice index {k} out of range for last axis of size {last} (shape {dims:?})"
-        )));
-    }
-    let n = total / last;
-    Ok((idx as usize * n, n, rest.to_vec()))
 }
 
 fn plan(header: Header, sel: Select, source: Source) -> Result<Opened> {
