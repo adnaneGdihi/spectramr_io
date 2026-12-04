@@ -109,7 +109,7 @@ fn zip64(extra: &[u8], fields: [&mut u64; 3]) -> Result<()> {
     Ok(())
 }
 
-fn members(file: &File) -> Result<Vec<Member>> {
+pub fn members(file: &File) -> Result<Vec<Member>> {
     let (n, size, off) = directory(file, file.metadata()?.len())?;
     let cd = read(file, off, size)?;
     let mut out = Vec::new();
