@@ -1,9 +1,9 @@
 //! The zip container of `.npz`: the central directory (ZIP64 included, since `numpy.savez` forces
-//! ZIP64 records), one member by name, its data stored (read in place) or deflated (inflated by
-//! libdeflate). Encryption and every other compression method raise.
+//! ZIP64 records), one member by name, its data stored (read in place) or deflated (decoded as a
+//! forward stream, `npz_stream.rs`). Encryption and every other compression method raise.
 
 use super::error::{Error, Result};
-use libdeflater::Decompressor;
+use super::npz_stream::Stream;
 use std::fs::File;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
@@ -20,7 +20,7 @@ pub struct Member {
 pub enum Bytes {
     /// Stored: the file and the offset of the member's first byte.
     Stored(File, u64),
-    Inflated(Vec<u8>),
+    Deflated(Stream),
 }
 
 /// `N` bytes at `i`, zeros past the end: every caller reads inside a record whose length it
@@ -187,7 +187,6 @@ pub fn read_member(path: &Path, m: &Member) -> Result<Bytes> {
         return Err(corrupt("local header signature"));
     }
     let data = m.local + 30 + u64::from(u16_at(&head, 26)) + u64::from(u16_at(&head, 28));
-    let size = usize::try_from(m.size).map_err(|_| corrupt("member size"))?;
     match m.method {
         0 if m.packed == m.size => {
             let len = file.metadata()?.len();
@@ -200,7 +199,6 @@ pub fn read_member(path: &Path, m: &Member) -> Result<Bytes> {
             Ok(Bytes::Stored(file, data))
         }
         8 => {
-            let packed = read(&file, data, m.packed)?;
             // DEFLATE expands at most 1032:1: a larger declared size is corrupt, not allocated.
             if m.size > m.packed.saturating_mul(1032) {
                 return Err(corrupt(&format!(
@@ -208,17 +206,14 @@ pub fn read_member(path: &Path, m: &Member) -> Result<Bytes> {
                     m.key, m.size, m.packed
                 )));
             }
-            let mut out = vec![0u8; size];
-            let got = Decompressor::new()
-                .deflate_decompress(&packed, &mut out)
-                .map_err(|e| corrupt(&format!("member {:?} does not inflate: {e}", m.key)))?;
-            if got != size {
+            let len = file.metadata()?.len();
+            if data.checked_add(m.packed).is_none_or(|end| end > len) {
                 return Err(corrupt(&format!(
-                    "member {:?} inflates to {got} of {size} bytes",
+                    "member {:?} runs past the end of the file",
                     m.key
                 )));
             }
-            Ok(Bytes::Inflated(out))
+            Ok(Bytes::Deflated(Stream::new(file, data, m.packed, m.size)?))
         }
         0 => Err(corrupt("stored member whose sizes differ")),
         other => Err(Error::Unsupported(format!(

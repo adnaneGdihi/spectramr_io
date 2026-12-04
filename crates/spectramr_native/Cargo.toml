@@ -23,7 +23,8 @@ python = ["dep:pyo3", "dep:numpy"]
 dicom-core = "0.10.1"
 dicom-dictionary-std = "0.10.1"
 dicom-object = "0.10.1"
-flate2 = "1.1.11"
+# Raw DEFLATE for npz members (zip method 8), streamed; the rust backend, no zlib-ng.
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 hdf5-reader = { version = "0.13.0", default-features = false }
 libc = "0.2"
 libdeflate-sys = "1.26.1"
