@@ -1,0 +1,165 @@
+//! The restricted pickle machine and the tensor checks, on hand-built pickles: each refusal names
+//! its callable or limit, and nothing is imported or called.
+
+use super::error::Error;
+use super::pt_pickle::load;
+use super::pt_rebuild::tensor;
+use super::pt_value::{StorageRef, Val, storage_elem};
+use std::rc::Rc;
+
+fn glob(module: &str, name: &str) -> Vec<u8> {
+    let mut v = vec![b'c'];
+    v.extend(module.as_bytes());
+    v.push(b'\n');
+    v.extend(name.as_bytes());
+    v.push(b'\n');
+    v
+}
+
+fn short(s: &str) -> Vec<u8> {
+    let mut v = vec![0x8c, s.len() as u8];
+    v.extend(s.as_bytes());
+    v
+}
+
+/// A tuple of small ints, written as `(`, `K n`..., `t`.
+fn ints(v: &[u8]) -> Vec<u8> {
+    let mut o = vec![b'('];
+    for x in v {
+        o.extend([b'K', *x]);
+    }
+    o.push(b't');
+    o
+}
+
+/// `('storage', torch.FloatStorage, '0', 'cpu', numel)` followed by BINPERSID.
+fn float_storage(numel: u8) -> Vec<u8> {
+    let mut o = vec![b'('];
+    o.extend(short("storage"));
+    o.extend(glob("torch", "FloatStorage"));
+    o.extend(short("0"));
+    o.extend(short("cpu"));
+    o.extend([b'K', numel, b't', b'Q']);
+    o
+}
+
+/// `_rebuild_tensor_v2(storage, offset, size, stride, False, None)` on a float storage of `numel`.
+fn rebuild(numel: u8, offset: u8, size: &[u8], stride: &[u8]) -> Vec<u8> {
+    let mut o = vec![0x80, 2];
+    o.extend(glob("torch._utils", "_rebuild_tensor_v2"));
+    o.push(b'(');
+    o.extend(float_storage(numel));
+    o.extend([b'K', offset]);
+    o.extend(ints(size));
+    o.extend(ints(stride));
+    o.extend([0x89, b'N', b't', b'R', b'.']);
+    o
+}
+
+fn refusal(data: &[u8]) -> String {
+    match load(data) {
+        Err(Error::Value(m)) => m,
+        Err(e) => panic!("expected a ValueError, got {e}"),
+        Ok(_) => panic!("expected a refusal"),
+    }
+}
+
+#[test]
+fn refuses_a_global_and_names_it() {
+    let mut d = vec![0x80, 2];
+    d.extend(glob("os", "system"));
+    d.extend_from_slice(b".");
+    let m = refusal(&d);
+    assert!(m.contains("refused pickle global os.system"), "{m}");
+}
+
+#[test]
+fn refuses_stack_global_with_protocol_four_framing() {
+    let mut d = vec![0x80, 4];
+    d.extend(short("posix"));
+    d.extend(short("system"));
+    d.extend([0x93, b'.']);
+    assert!(refusal(&d).contains("posix.system"));
+}
+
+#[test]
+fn refuses_object_construction_and_build_on_plain_dicts() {
+    assert!(refusal(&[0x80, 2, b'}', 0x81, b'.']).contains("0x81"));
+    assert!(refusal(&[0x80, 2, b'}', b'}', b'b', b'.']).contains("BUILD"));
+}
+
+#[test]
+fn accepts_an_ordered_dict_built_by_reduce() {
+    let mut d = vec![0x80, 2];
+    d.extend(glob("collections", "OrderedDict"));
+    d.extend_from_slice(b")R.");
+    assert!(matches!(load(&d), Ok(Val::Dict(_))));
+}
+
+#[test]
+fn reduce_of_a_non_tensor_callable_is_refused_by_the_reduce_path() {
+    let mut d = vec![0x80, 2];
+    d.extend(glob("torch", "FloatStorage"));
+    d.extend_from_slice(b")R.");
+    assert!(refusal(&d).contains("torch.FloatStorage"));
+}
+
+#[test]
+fn rebuilds_a_contiguous_tensor_and_a_view() {
+    match load(&rebuild(12, 0, &[3, 4], &[4, 1])) {
+        Ok(Val::Tensor(t)) => assert_eq!(
+            (t.shape.as_slice(), t.strides.as_slice()),
+            (&[3, 4][..], &[4, 1][..])
+        ),
+        _ => panic!("contiguous tensor did not build"),
+    }
+    assert!(matches!(
+        load(&rebuild(12, 2, &[2, 3], &[4, 1])),
+        Ok(Val::Tensor(_))
+    ));
+}
+
+#[test]
+fn refuses_a_tensor_that_reaches_past_its_storage() {
+    assert!(refusal(&rebuild(11, 0, &[3, 4], &[4, 1])).contains("reaches element 11"));
+    assert!(refusal(&rebuild(4, 0, &[5], &[1])).contains("reaches element 4"));
+}
+
+#[test]
+fn refuses_a_wrong_persistent_tag_and_bad_integers() {
+    let mut d = vec![0x80, 2, b'('];
+    d.extend(short("module"));
+    d.extend(glob("torch", "FloatStorage"));
+    d.extend_from_slice(b"tQ.");
+    assert!(refusal(&d).contains("\"module\""));
+    let big = vec![0x80, 2, 0x8a, 9, 0, 0, 0, 0, 0, 0, 0, 0, 1, b'.'];
+    assert!(refusal(&big).contains("integer of 9 bytes"));
+}
+
+#[test]
+fn refuses_memo_misses_trailing_bytes_and_stack_overflow() {
+    assert!(refusal(&[0x80, 2, b'h', 0, b'.']).contains("empty memo slot 0"));
+    assert!(refusal(&[0x80, 2, b'N', b'.', 0]).contains("after STOP"));
+    let mut deep = vec![0x80, 2];
+    deep.extend(vec![b']'; 5000]);
+    deep.push(b'.');
+    assert!(refusal(&deep).contains("stack deeper"));
+    assert!(refusal(&[0x80, 6, b'N', b'.']).contains("protocol 6"));
+}
+
+#[test]
+fn tensor_checks_use_checked_arithmetic() {
+    let elem = storage_elem("FloatStorage").expect("float storage");
+    let st = Rc::new(StorageRef {
+        typed: Some(elem),
+        key: "0".into(),
+        nbytes: 16,
+        location: "cpu".into(),
+    });
+    let ok = |o, s: Vec<usize>, t: Vec<usize>| tensor(&st, elem, o, s, t, false).is_ok();
+    assert!(!ok(usize::MAX, vec![2], vec![1]));
+    assert!(!ok(0, vec![usize::MAX, 2], vec![1, 1]));
+    assert!(ok(0, vec![2, 2], vec![2, 1]));
+    assert!(!ok(0, vec![2], vec![1, 1]));
+    assert!(!ok(0, vec![5], vec![1]));
+}

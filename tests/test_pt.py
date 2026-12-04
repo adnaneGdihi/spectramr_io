@@ -1,0 +1,216 @@
+"""Native ``.pt`` tensor reader against ``torch.load(weights_only=True)``: bit-exact values.
+
+Every file is written by ``torch.save`` in the test, so the oracle is torch's own read of the same
+bytes. Float16 and bfloat16 come back as raw 16-bit words (the oracle is viewed as uint16 too);
+``attrs["torch_dtype"]`` names the float. Selections are checked against NumPy indexing of the
+oracle, which is what the reader implements. Deflated members and big-endian storage are built by
+rewriting a torch file, since ``torch.save`` never writes them.
+"""
+
+import zipfile
+
+import numpy as np
+import pytest
+
+torch = pytest.importorskip("torch")
+native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+
+DTYPES = [
+    torch.float32,
+    torch.float64,
+    torch.float16,
+    torch.bfloat16,
+    torch.int8,
+    torch.uint8,
+    torch.int16,
+    torch.int32,
+    torch.int64,
+    torch.bool,
+    torch.complex64,
+    torch.complex128,
+    torch.uint16,
+    torch.uint32,
+    torch.uint64,
+]
+SELECTIONS = [
+    None,
+    (),
+    1,
+    -1,
+    (Ellipsis, 2),
+    (slice(None, None, -1), 0),
+    (slice(1, 3), Ellipsis),
+    (slice(None), slice(None, None, 2)),
+]
+
+
+def _base(dtype, shape=(3, 4, 5)):
+    g = torch.Generator().manual_seed(0)
+    if dtype.is_complex:
+        return torch.randn(shape, generator=g, dtype=torch.float32).to(dtype) * (1 + 1j)
+    if dtype == torch.bool:
+        return torch.rand(shape, generator=g) > 0.5
+    if dtype.is_floating_point:
+        return (torch.randn(shape, generator=g) * 100).to(dtype)
+    return (
+        torch.randint(-100, 100, shape, generator=g).to(dtype)
+        if dtype.is_signed
+        else (torch.randint(0, 200, shape, generator=g).to(dtype))
+    )
+
+
+def _numpy(t: torch.Tensor) -> np.ndarray:
+    """The oracle as NumPy, with 16-bit floats as their raw words (what the reader returns)."""
+    t = t.detach()
+    if t.dtype in (torch.float16, torch.bfloat16):
+        t = t.view(torch.uint16)
+    return t.numpy()
+
+
+def _get(obj, path: str):
+    for seg in path.split("/") if path else []:
+        obj = obj[int(seg)] if isinstance(obj, (list, tuple)) else obj[seg]
+    return obj
+
+
+def _assert_same(got: np.ndarray, want: np.ndarray) -> None:
+    want = np.asarray(want)
+    assert got.dtype == want.dtype, (got.dtype, want.dtype)
+    assert got.shape == want.shape
+    assert got.tobytes() == np.ascontiguousarray(want).tobytes()
+
+
+@pytest.mark.parametrize("dtype", DTYPES, ids=lambda d: str(d).split(".")[-1])
+@pytest.mark.parametrize("sel", SELECTIONS, ids=str)
+def test_dtype_and_selection_match_torch(tmp_path, dtype, sel):
+    t = _base(dtype)
+    path = tmp_path / "t.pt"
+    torch.save(t, path)
+    got, attrs = native.read_pt(str(path), None, sel)
+    oracle = _numpy(torch.load(path, weights_only=True))
+    _assert_same(got, oracle[sel] if sel is not None else oracle)
+    assert attrs["torch_dtype"] == str(dtype).split(".")[-1]
+    assert attrs["raw_bits"] == (dtype in (torch.float16, torch.bfloat16))
+    assert attrs["source_format"] == "torch_pt"
+
+
+@pytest.mark.parametrize("shape", [(), (0, 3), (7,), (2, 0, 4)], ids=str)
+def test_zero_dim_and_empty_shapes(tmp_path, shape):
+    t = _base(torch.float32, shape)
+    torch.save(t, tmp_path / "e.pt")
+    got, _ = native.read_pt(str(tmp_path / "e.pt"))
+    _assert_same(got, _numpy(t))
+
+
+def _views():
+    base = torch.arange(60, dtype=torch.float32).reshape(6, 10)
+    return {
+        "transposed": base.t(),
+        "strided": base[1:5, ::3],
+        "expanded": torch.arange(4.0).reshape(4, 1).expand(4, 6),
+        "narrow": base.narrow(1, 4, 5),
+        "big_transposed": torch.randn(300, 257, dtype=torch.float64).t(),
+    }
+
+
+@pytest.mark.parametrize("name", list(_views()))
+def test_views_are_gathered_like_torch(tmp_path, name):
+    t = _views()[name]
+    path = tmp_path / "v.pt"
+    torch.save(t, path)
+    got, _ = native.read_pt(str(path))
+    _assert_same(got, _numpy(torch.load(path, weights_only=True)))
+    got, _ = native.read_pt(str(path), None, (slice(None, None, -2), Ellipsis))
+    _assert_same(got, _numpy(torch.load(path, weights_only=True))[::-2])
+
+
+def test_shared_storage_dict_and_nested_containers(tmp_path):
+    s = torch.arange(10, dtype=torch.int64)
+    obj = {"a": s[2:6], "b": s[::3], "c": [s[:2], (s[7:], torch.tensor(1.5))], "tag": "x", "n": 3}
+    path = tmp_path / "d.pt"
+    torch.save(obj, path)
+    oracle = torch.load(path, weights_only=True)
+    names = {r[0]: r for r in native.list_pt(str(path))}
+    assert names["a"][1:3] == ("int64", (4,)) and names["b"][3] == (3,)
+    for p in ["a", "b", "c/0", "c/1/0", "c/1/1"]:
+        got, _ = native.read_pt(str(path), p)
+        _assert_same(got, _numpy(_get(oracle, p)))
+
+
+def test_strided_window_over_a_large_storage(tmp_path):
+    t = torch.randn(512, 512)[::7, 3::5]
+    path = tmp_path / "w.pt"
+    torch.save(t, path)
+    got, _ = native.read_pt(str(path), None, (slice(10, 40), slice(None, None, -3)))
+    _assert_same(got, _numpy(torch.load(path, weights_only=True))[10:40, ::-3])
+
+
+def test_parameter_and_state_dict_match_torch(tmp_path):
+    lin = torch.nn.Linear(3, 2)
+    path = tmp_path / "sd.pt"
+    torch.save(lin.state_dict(), path)
+    oracle = torch.load(path, weights_only=True)
+    for k in oracle:
+        got, attrs = native.read_pt(str(path), k)
+        _assert_same(got, _numpy(oracle[k]))
+        assert attrs["requires_grad"] is False
+    p = tmp_path / "param.pt"
+    torch.save(torch.nn.Parameter(torch.randn(2, 2)), p)
+    got, attrs = native.read_pt(str(p))
+    _assert_same(got, _numpy(torch.load(p, weights_only=True)))
+    assert native.list_pt(str(p)) == [("", "float32", (2, 2), (2, 1))]
+
+
+def test_into_writes_the_caller_buffer(tmp_path):
+    t = torch.randn(4, 6, dtype=torch.float32).t()
+    path = tmp_path / "i.pt"
+    torch.save(t, path)
+    out = np.zeros((4, 4), dtype=np.float32)
+    native.read_pt_into(str(path), None, out, (slice(1, 5), Ellipsis))
+    _assert_same(out, _numpy(torch.load(path, weights_only=True))[1:5])
+
+
+def _rewrite(src, dst, *, deflate=False, edit=None):
+    with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w") as zout:
+        for info in zin.infolist():
+            data = zin.read(info.filename)
+            if edit and info.filename.endswith(edit[0]):
+                data = edit[1](data)
+            kind = (
+                zipfile.ZIP_DEFLATED
+                if deflate and "/data/" in info.filename
+                else zipfile.ZIP_STORED
+            )
+            zout.writestr(info.filename, data, compress_type=kind)
+
+
+def test_deflated_storage_matches_torch(tmp_path):
+    t = torch.randn(64, 33)[:, ::2]
+    src, dst = tmp_path / "s.pt", tmp_path / "z.pt"
+    torch.save(t, src)
+    _rewrite(src, dst, deflate=True)
+    got, _ = native.read_pt(str(dst), None, (slice(3, 9), Ellipsis))
+    _assert_same(got, _numpy(torch.load(dst, weights_only=True))[3:9])
+
+
+def test_big_endian_storage_and_legacy_files_raise(tmp_path):
+    t = torch.arange(4, dtype=torch.int32)
+    src, dst = tmp_path / "b.pt", tmp_path / "be.pt"
+    torch.save(t, src)
+    _rewrite(src, dst, edit=("/byteorder", lambda _: b"big"))
+    with pytest.raises(NotImplementedError, match="big"):
+        native.read_pt(str(dst))
+    legacy = tmp_path / "legacy.pt"
+    torch.save(t, legacy, _use_new_zipfile_serialization=False)
+    with pytest.raises(NotImplementedError, match="legacy"):
+        native.read_pt(str(legacy))
+
+
+def test_rejects_a_missing_key_and_a_non_tensor_leaf(tmp_path):
+    path = tmp_path / "k.pt"
+    torch.save({"a": torch.zeros(2), "x": 1}, path)
+    with pytest.raises(KeyError, match="missing"):
+        native.read_pt(str(path), "b")
+    with pytest.raises(KeyError, match="not a tensor"):
+        native.read_pt(str(path), "x")
+    assert [r[0] for r in native.list_pt(str(path))] == ["a"]
