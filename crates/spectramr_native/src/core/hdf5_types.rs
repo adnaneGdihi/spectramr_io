@@ -16,8 +16,15 @@ fn float_of(dt: &Datatype) -> Option<u8> {
     }
 }
 
-/// The element type, or `Unsupported` naming the HDF5 type that has no exact native read.
+/// The element type with h5py's complex field names (`r`, `i`).
 pub fn elem_of(dt: &Datatype) -> Result<DType> {
+    elem_of_named(dt, ("r", "i"))
+}
+
+/// The element type, or `Unsupported` naming the HDF5 type that has no exact native read. A
+/// two-field compound is complex when its fields are named `pair` (`("r", "i")` for h5py,
+/// `("real", "imag")` for MATLAB v7.3).
+pub fn elem_of_named(dt: &Datatype, pair: (&str, &str)) -> Result<DType> {
     let e = match dt {
         Datatype::FixedPoint {
             size,
@@ -40,8 +47,8 @@ pub fn elem_of(dt: &Datatype) -> Result<DType> {
         Datatype::Compound { size, fields } if fields.len() == 2 => {
             let (r, i) = (&fields[0], &fields[1]);
             let w = float_of(&r.datatype).unwrap_or(0);
-            let ok = r.name == "r"
-                && i.name == "i"
+            let ok = r.name == pair.0
+                && i.name == pair.1
                 && r.byte_offset == 0
                 && float_of(&i.datatype) == Some(w)
                 && i.byte_offset == u32::from(w)

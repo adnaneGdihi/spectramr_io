@@ -20,6 +20,12 @@ pub mod hdf5_source;
 #[cfg(test)]
 mod hdf5_tests;
 mod hdf5_types;
+pub mod mat;
+mod mat5;
+mod mat5_decode;
+mod mat5_matrix;
+mod mat5_stream;
+mod mat73;
 pub mod nifti;
 mod nifti_affine;
 pub mod nifti_data;
