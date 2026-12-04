@@ -2,7 +2,7 @@
 //! its callable or limit, and nothing is imported or called.
 
 use super::error::Error;
-use super::pt_list::entries;
+use super::pt_list::{entries, resolve};
 use super::pt_pickle::load;
 use super::pt_rebuild::tensor;
 use super::pt_value::{StorageRef, Val, storage_elem};
@@ -213,5 +213,32 @@ fn a_shared_container_cannot_make_the_listing_walk_exponential() {
     match entries(&root) {
         Err(Error::Value(m)) => assert!(m.contains("shared containers"), "{m}"),
         other => panic!("expected a refusal, got {:?}", other.map(|e| e.len())),
+    }
+}
+
+/// `{"1": a, 1: b}` with `b` given: both keys render as the path `1`.
+fn str_and_int_keys(b: &[u8]) -> Vec<u8> {
+    let t = rebuild(4, 0, &[4], &[1]);
+    let mut d = vec![0x80, 2, b'}', b'('];
+    d.extend(short("1"));
+    d.extend_from_slice(&t[2..t.len() - 1]);
+    d.extend([b'K', 1]);
+    d.extend_from_slice(b);
+    d.extend_from_slice(b"u.");
+    d
+}
+
+#[test]
+fn a_path_shared_by_a_str_and_an_int_key_is_refused_by_listing_and_lookup() {
+    let t = rebuild(4, 0, &[4], &[1]);
+    let tensor = &t[2..t.len() - 1];
+    let mut nested = vec![b'}', b'('];
+    nested.extend(short("x"));
+    nested.extend_from_slice(tensor);
+    nested.push(b'u');
+    for b in [tensor, &nested[..]] {
+        let root = load(&str_and_int_keys(b)).unwrap();
+        assert!(matches!(entries(&root), Err(Error::Key(m)) if m.contains("share the path")));
+        assert!(matches!(resolve(&root, "1"), Err(Error::Key(m)) if m.contains("share the path")));
     }
 }

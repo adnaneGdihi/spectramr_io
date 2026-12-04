@@ -41,6 +41,10 @@ SELECTIONS = [
     (slice(None, None, -1), 0),
     (slice(1, 3), Ellipsis),
     (slice(None), slice(None, None, 2)),
+    (slice(None, None, -1), Ellipsis),
+    (1, slice(1, 3), Ellipsis),
+    (slice(None), 2, slice(None)),
+    (Ellipsis, slice(1, 4)),
 ]
 
 

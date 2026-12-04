@@ -72,26 +72,28 @@ fn walk(v: &Val, path: String, depth: usize, out: &mut Vec<Entry>, seen: &mut Se
                 )));
             }
             if !seen.paths.insert(path.clone()) {
-                return Err(Error::Key(format!("two entries share the path {path:?}")));
+                return Err(shared(&path));
             }
             out.push(entry(&path, t));
             Ok(())
         }
         Val::Dict(d) => {
-            let items: Vec<(Key, Val)> = d.borrow().entries.clone();
-            for (k, val) in items {
+            let d = d.borrow();
+            let mut segs = HashSet::with_capacity(d.entries.len());
+            for (k, val) in &d.entries {
                 let seg = match k {
                     Key::Str(s) => s.to_string(),
                     Key::Int(i) => i.to_string(),
                 };
-                walk(&val, child(&path, &seg)?, depth + 1, out, seen)?;
+                let at = child(&path, &seg)?;
+                if !segs.insert(seg) {
+                    return Err(shared(&at));
+                }
+                walk(val, at, depth + 1, out, seen)?;
             }
             Ok(())
         }
-        Val::List(l) => {
-            let items: Vec<Val> = l.borrow().to_vec();
-            children(&items, &path, depth, out, seen)
-        }
+        Val::List(l) => children(&l.borrow(), &path, depth, out, seen),
         Val::Tuple(t) => children(t, &path, depth, out, seen),
         Val::Storage(_) | Val::Callable(_) => Err(Error::Value(format!(
             "a {} value under {path:?} is not part of a tensor container",
@@ -99,6 +101,10 @@ fn walk(v: &Val, path: String, depth: usize, out: &mut Vec<Entry>, seen: &mut Se
         ))),
         _ => Ok(()),
     }
+}
+
+fn shared(path: &str) -> Error {
+    Error::Key(format!("two entries share the path {path:?}"))
 }
 
 fn children(
@@ -154,6 +160,9 @@ fn step(cur: &Val, seg: &str, path: &str) -> Result<Val> {
             let d = d.borrow();
             let by_str = d.get(&Key::Str(Rc::from(seg)));
             let by_int = seg.parse::<i64>().ok().and_then(|i| d.get(&Key::Int(i)));
+            if by_str.is_some() && by_int.is_some() {
+                return Err(shared(path));
+            }
             by_str.or(by_int).cloned().ok_or_else(missing)
         }
         Val::List(l) => index(&l.borrow(), seg).ok_or_else(missing),
