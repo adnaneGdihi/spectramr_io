@@ -123,6 +123,9 @@ def _attr_image(tmp_path, version):
     h["qform_code"] = 1
     h["sform_code"] = 2
     img.header.extensions.append(nib.nifti1.Nifti1Extension(4, b"hello"))
+    # The third record starts past the 544 header bytes the reader already holds.
+    img.header.extensions.append(nib.nifti1.Nifti1Extension(6, b"x" * 300))
+    img.header.extensions.append(nib.nifti1.Nifti1Extension(4, b"tail"))
     path = tmp_path / f"attrs{version}.nii"
     img.to_filename(str(path))
     return path
