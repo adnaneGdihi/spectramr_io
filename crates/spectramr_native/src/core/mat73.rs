@@ -54,6 +54,13 @@ impl V73 {
             ),
             None => None,
         };
+        // An empty variable is stored as a uint64 vector of its dims, flagged `MATLAB_empty`;
+        // read as data it would be the dims themselves.
+        if plan.attrs.iter().any(|a| a.name == "MATLAB_empty") {
+            return Err(Error::Unsupported(format!(
+                "MAT v7.3 empty variable {key:?} (MATLAB_empty)"
+            )));
+        }
         let dtype = match class.as_deref() {
             None => plan.elem,
             Some("logical") if matches!(plan.elem, DType::U8 | DType::Bool) => plan.elem,

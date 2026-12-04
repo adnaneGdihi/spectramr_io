@@ -243,3 +243,23 @@ def test_v73_struct_field_by_name(tmp_path):
     path.write_bytes(bytes(raw))
     got, _ = native.read_mat(str(path), "s/kb")
     assert np.array_equal(got, arr)
+
+
+@pytest.mark.parametrize("compress", [False, True])
+def test_a_variable_stored_after_an_empty_struct_is_read(tmp_path, compress):
+    # A 0x0 struct stores its field names and no field matrix; parsing one anyway ran into the
+    # next variable and failed every read past it.
+    empty = np.empty((0, 0), dtype=[("f", "O")])
+    path = _v5(tmp_path, "es", {"a": empty, "x": np.arange(3.0)}, compress)
+    want = sio.loadmat(str(path))["x"]
+    got, _ = native.read_mat(str(path), "x")
+    assert np.array_equal(got, want)
+
+
+def test_v73_empty_variable_is_refused_not_returned_as_its_dims(tmp_path):
+    # MATLAB stores zeros(0, 5) as the uint64 vector [0, 5] flagged MATLAB_empty.
+    path = _v73(tmp_path, "empty", {"x": (np.array([0, 5], np.uint64), "double")})
+    with h5py.File(str(path), "r+") as f:
+        f["x"].attrs["MATLAB_empty"] = np.uint8(1)
+    with pytest.raises(NotImplementedError, match="MATLAB_empty"):
+        native.read_mat(str(path), "x")

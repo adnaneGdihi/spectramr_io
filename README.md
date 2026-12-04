@@ -144,6 +144,22 @@ the module doc's `out + one line + index` formula does not yet account for the o
 is not investigated. The original author's figures (53 ms, 79 MiB on 50 MB VD) are not in the
 repository, so they are not quoted here; the numbers above are the re-measurement.
 
+
+## BART `.cfl` and MATLAB v5 readers (vs numpy, scipy)
+
+`profile/cfl_mat_vs_python.py`, one niced process on an Intel i5-1145G7 laptop (8 MiB cache, shared
+with other builds: load average 4.5 to 8.6 during the runs). Each case runs in a fresh child; peak RSS
+is VmHWM minus the import-only floor (50 MiB). Medians of 9 and 15 timed reads after warm-up, two
+separate invocations:
+- BART pair, 256x256x32 complex64 (16 MiB), whole array: `np.fromfile` 2.7 to 5.7 ms (2.8 to 5.8
+  GiB/s); `read_cfl` 3.2 to 7.0 ms (2.3 to 5.0 GiB/s); peak +32 MiB for both, which is the output.
+  The Rust path is no faster here, probably because its zeroed allocation adds a pass that
+  `read_cfl_into` would skip (not benchmarked).
+- MATLAB v5, zlib-compressed float32 256x256x64, one slice along the last axis (0.25 MiB output):
+  `scipy.io.loadmat` 74 to 87 ms, peak +33 MiB (it inflates the whole variable); `read_mat` 4.6 to
+  4.9 ms (51 to 54 MiB/s of output, 16 to 18x), peak +1.2 to 1.4 MiB.
+- Not measured: the v7.3 path, other machines, and a warm cluster node.
+
 ## GPU (not built yet)
 
 The `cuda` cargo feature is off. When a profile shows a host-side step that belongs on the device,

@@ -135,3 +135,16 @@ fn missing_pair_raises() {
     let base = std::env::temp_dir().join("spectramr_cfl_no_such_pair");
     assert!(Cfl::open(&base, &sel(vec![])).is_err());
 }
+
+#[test]
+fn an_oversized_header_is_refused_before_it_is_read_whole() {
+    // A BART .hdr is one dims line and comments; 64 KiB of them is not a header.
+    let base = pair("big_hdr", "1 2", &payload(&[1, 2], value));
+    fs::write(
+        base.with_extension("hdr"),
+        format!("1 2\n{}", "#".repeat(70 * 1024)),
+    )
+    .unwrap();
+    let err = decode(&base, &sel(vec![])).err().unwrap();
+    assert!(err.to_string().contains("65536"), "{err}");
+}

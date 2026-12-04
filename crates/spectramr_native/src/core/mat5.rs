@@ -237,7 +237,7 @@ fn descend(file: &File, found: Found, var: &str, f: &str, big: bool) -> Result<F
             "MAT '{var}' is not a struct; cannot name field {f:?}"
         )));
     }
-    if found.m.dims.iter().product::<usize>() != 1 {
+    if found.m.dims.iter().any(|&d| d != 1) {
         return Err(Error::Unsupported(format!("MAT struct array {var:?}")));
     }
     let pos = found

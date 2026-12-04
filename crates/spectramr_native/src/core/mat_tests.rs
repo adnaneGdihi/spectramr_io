@@ -18,7 +18,7 @@ fn put_u32(out: &mut Vec<u8>, v: u32, big: bool) {
 }
 
 /// A standard data element: tag, bytes, padding to 8.
-fn elem(mi: u32, data: &[u8], big: bool) -> Vec<u8> {
+pub(super) fn elem(mi: u32, data: &[u8], big: bool) -> Vec<u8> {
     let mut out = Vec::new();
     put_u32(&mut out, mi, big);
     put_u32(&mut out, data.len() as u32, big);
@@ -30,7 +30,7 @@ fn elem(mi: u32, data: &[u8], big: bool) -> Vec<u8> {
 }
 
 /// A `miMATRIX` with flags, dims, name and the given content elements.
-fn matrix(
+pub(super) fn matrix(
     class: u8,
     complex: bool,
     dims: &[i32],
@@ -68,7 +68,7 @@ fn f64s(v: &[f64], big: bool) -> Vec<u8> {
 }
 
 /// A v5 file: header, then the top-level elements.
-fn file(elements: &[Vec<u8>], big: bool) -> Vec<u8> {
+pub(super) fn file(elements: &[Vec<u8>], big: bool) -> Vec<u8> {
     let mut h = "MATLAB 5.0 MAT-file, synthetic".to_string().into_bytes();
     h.resize(116, b' ');
     h.extend_from_slice(&[0; 8]);
@@ -87,7 +87,7 @@ fn compressed(m: &[u8], big: bool) -> Vec<u8> {
     elem(15, &z.finish().unwrap(), big)
 }
 
-fn write(tag: &str, bytes: &[u8]) -> PathBuf {
+pub(super) fn write(tag: &str, bytes: &[u8]) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("spectramr_mat_{tag}_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let p = dir.join("v.mat");
@@ -95,7 +95,7 @@ fn write(tag: &str, bytes: &[u8]) -> PathBuf {
     p
 }
 
-fn sel(key: &str, items: Vec<Ax>) -> Selector {
+pub(super) fn sel(key: &str, items: Vec<Ax>) -> Selector {
     Selector {
         items,
         form: Form::Tuple,
@@ -104,7 +104,7 @@ fn sel(key: &str, items: Vec<Ax>) -> Selector {
     }
 }
 
-fn read(p: &Path, s: &Selector) -> super::super::error::Result<(Vec<usize>, Vec<u8>)> {
+pub(super) fn read(p: &Path, s: &Selector) -> super::super::error::Result<(Vec<usize>, Vec<u8>)> {
     let src = MatSource::open(p, s)?;
     let layout = src.layout();
     let mut out = vec![0u8; layout.nbytes()];
