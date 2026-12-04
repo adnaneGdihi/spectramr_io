@@ -22,12 +22,15 @@ use super::dtype::DType;
 use super::error::{Error, Result};
 use super::reader::{Attr, Attrs, Layout, Order, Reader, shape_attr};
 use super::select::{Dim, Selector, for_each_run, out_shape, resolve};
-use std::fs::{self, File};
+use std::fs::File;
+use std::io::Read;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
 /// BART's `DIMS`: the most dimensions a `.hdr` may list.
 const MAX_DIMS: usize = 16;
+/// Largest `.hdr` read: a dims line and comments fit in far less.
+const MAX_HDR_BYTES: u64 = 64 * 1024;
 /// Bytes per `complex64` element.
 const ELEM: usize = 8;
 
@@ -64,6 +67,24 @@ pub fn parse_dims(text: &str) -> Result<Vec<usize>> {
     Ok(dims)
 }
 
+/// The `.hdr` text, read through a bounded reader: more than `MAX_HDR_BYTES` is refused.
+fn read_hdr(hdr: &Path) -> Result<String> {
+    let io = |e: std::io::Error| Error::Io(format!("BART header {}: {e}", hdr.display()));
+    let mut text = String::new();
+    File::open(hdr)
+        .map_err(io)?
+        .take(MAX_HDR_BYTES + 1)
+        .read_to_string(&mut text)
+        .map_err(io)?;
+    if text.len() as u64 > MAX_HDR_BYTES {
+        return Err(Error::Value(format!(
+            "BART header {} is over {MAX_HDR_BYTES} bytes; a header is one dims line",
+            hdr.display()
+        )));
+    }
+    Ok(text)
+}
+
 /// The element count of `dims`, or `Value` when the product overflows.
 fn element_count(dims: &[usize]) -> Result<u64> {
     dims.iter()
@@ -91,8 +112,7 @@ impl Reader for Cfl {
             )));
         }
         let (hdr, cfl) = pair(path);
-        let text = fs::read_to_string(&hdr)
-            .map_err(|e| Error::Io(format!("BART header {}: {e}", hdr.display())))?;
+        let text = read_hdr(&hdr)?;
         let dims = parse_dims(&text)?;
         let file = File::open(&cfl)
             .map_err(|e| Error::Io(format!("BART payload {}: {e}", cfl.display())))?;
