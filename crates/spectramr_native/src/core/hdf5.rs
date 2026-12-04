@@ -5,7 +5,7 @@
 
 use super::hdf5_index;
 pub use super::hdf5_open::{close_all, max_open, open, open_count};
-pub use super::hdf5_types::{DType, elem_of};
+pub use super::hdf5_types::{DType, elem_of, elem_of_named};
 use super::read_cache::FileId;
 use hdf5_reader::chunk_index::ChunkEntry;
 use hdf5_reader::error::Error as H5Error;
@@ -173,12 +173,23 @@ impl Open {
 
     /// The plan for `key`, or for the file's only dataset when `key` is `None` (as `readers/hdf5.py`).
     pub fn plan(&self, path: &str, key: Option<&str>) -> Result<Arc<Plan>> {
-        let wanted = key.unwrap_or("").trim_start_matches('/').to_string();
+        self.plan_named(path, key, ("r", "i"))
+    }
+
+    /// [`Open::plan`] with the complex compound's field names given (`elem_of_named`).
+    pub fn plan_named(
+        &self,
+        path: &str,
+        key: Option<&str>,
+        complex: (&str, &str),
+    ) -> Result<Arc<Plan>> {
+        let name_key = key.unwrap_or("").trim_start_matches('/');
+        let wanted = format!("{name_key}\0{}\0{}", complex.0, complex.1);
         if let Some(p) = self.plans.lock().map_err(fmt_err)?.get(&wanted) {
             return Ok(p.clone());
         }
         let name = match key {
-            Some(_) => wanted.clone(),
+            Some(_) => name_key.to_string(),
             None => match dataset_names(&self.h5)?.as_slice() {
                 [only] => only.clone(),
                 names => {
@@ -188,7 +199,7 @@ impl Open {
                 }
             },
         };
-        let plan = Arc::new(self.build(path, &name)?);
+        let plan = Arc::new(self.build(path, &name, complex)?);
         self.plans
             .lock()
             .map_err(fmt_err)?
@@ -196,7 +207,7 @@ impl Open {
         Ok(plan)
     }
 
-    fn build(&self, path: &str, name: &str) -> Result<Plan> {
+    fn build(&self, path: &str, name: &str, complex: (&str, &str)) -> Result<Plan> {
         let ds = self.h5.dataset(name).map_err(|e| {
             let names = dataset_names(&self.h5).unwrap_or_default();
             let msg = format!("{path}: dataset '{name}' cannot be opened: {e}");
@@ -210,7 +221,7 @@ impl Open {
                 "{path} has no dataset '{name}'; datasets: {names:?}"
             ))
         })?;
-        let elem = elem_of(ds.dtype())?;
+        let elem = elem_of_named(ds.dtype(), complex)?;
         let header = self.h5.get_or_parse_header(ds.address()).map_err(fmt_err)?;
         let sb = self.h5.superblock();
         let (layout, filters, fill) = storage(name, &header.messages, elem.size())?;

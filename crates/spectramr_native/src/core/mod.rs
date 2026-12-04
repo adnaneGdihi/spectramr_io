@@ -3,6 +3,7 @@
 //! `select::Selector`; `py/` turns them into Python functions.
 
 pub mod abs_kernel;
+pub mod cfl;
 pub mod convert;
 pub mod dicom;
 mod dicom_acq;
@@ -30,6 +31,12 @@ mod ismrmrd_flags;
 mod ismrmrd_head;
 mod ismrmrd_heap;
 mod ismrmrd_xml;
+pub mod mat;
+mod mat5;
+mod mat5_decode;
+mod mat5_matrix;
+mod mat5_stream;
+mod mat73;
 pub mod nifti;
 mod nifti_affine;
 pub mod nifti_data;

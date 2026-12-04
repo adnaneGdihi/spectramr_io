@@ -3,6 +3,8 @@
 
 mod alloc;
 mod ismrmrd;
+mod bart;
+mod mat;
 mod nifti;
 mod poisson;
 mod pt;
@@ -78,6 +80,8 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     readers::register(m)?;
     twix::register(m)?;
     pt::register(m)?;
+    bart::register(m)?;
+    mat::register(m)?;
     read_cache::register(m)?;
     ismrmrd::register(m)?;
     writers::register(m)?;

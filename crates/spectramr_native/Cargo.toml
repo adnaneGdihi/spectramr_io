@@ -21,6 +21,7 @@ python = ["dep:pyo3", "dep:numpy"]
 
 [dependencies]
 dicom-core = "0.10.1"
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 dicom-dictionary-std = "0.10.1"
 dicom-object = "0.10.1"
 hdf5-reader = { version = "0.13.0", default-features = false }

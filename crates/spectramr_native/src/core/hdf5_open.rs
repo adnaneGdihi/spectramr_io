@@ -67,12 +67,13 @@ pub fn open(path: &str) -> Result<Arc<Open>> {
     let h5 = Hdf5File::from_storage_with_options(storage, opts)
         .map_err(|e| Error::Io(format!("{path}: not a readable HDF5 file: {e}")))?;
     let sb = h5.superblock();
-    // h5py refuses a file shorter than the end-of-file address its superblock records.
-    if sb.base_address.saturating_add(sb.eof_address) > meta.size() {
+    // h5py refuses a file shorter than the end-of-file address its superblock records. That
+    // address is absolute, also behind a userblock (h5py and MATLAB v7.3 write it so).
+    if sb.eof_address > meta.size() {
         return Err(Error::Io(format!(
             "{path}: truncated file: size {} < stored eof {}",
             meta.size(),
-            sb.base_address.saturating_add(sb.eof_address)
+            sb.eof_address
         )));
     }
     let id = FileId::of_meta(&meta);
