@@ -1,13 +1,14 @@
 //! One deflated `.npz` member decoded as a forward stream into the caller's buffer. Deflate has
 //! no random access, so `Stream` decodes from the member's first byte and skips forward to each
 //! read. A read before the decoder's position restarts it, which only a caller that breaks the
-//! order does; `read_runs` sorts a negative-step selection's runs, so the reader never restarts.
+//! order does; a negative-step selection visits its runs in storage order (`select.rs`), so it
+//! never restarts.
 //! The input is a bounded span of the file, never more than the member's packed length, and the
 //! output never passes the declared size.
 //!
 //! Peak memory, for one selection: the caller's output + the decoder's window and tables (about
-//! 45 KiB, flate2's rust backend) + an 8 KiB skip scratch + 24 bytes per run of an out-of-order
-//! selection (`npy_read.rs`). No term grows with the member; the member is never inflated whole.
+//! 45 KiB, flate2's rust backend) + an 8 KiB skip scratch. No term grows with the member or with
+//! the number of runs; the member is never inflated whole.
 //!
 //! Corrupt input: a stream that ends before the declared size, or has more output, raises. The
 //! tail is checked only when a read reaches the member's end; a selection that stops earlier does
@@ -134,21 +135,6 @@ impl Stream {
         self.at = end;
         if end == self.size {
             self.finish(key)?;
-        }
-        Ok(())
-    }
-
-    /// Read `runs` (`(member byte, output byte, length)`) into `out` in member order, sorting
-    /// them in place: one forward pass, never a restart per run.
-    pub fn read_runs(
-        &mut self,
-        runs: &mut [(u64, usize, usize)],
-        out: &mut [u8],
-        key: &str,
-    ) -> Result<()> {
-        runs.sort_unstable();
-        for &(at, o, n) in runs.iter() {
-            self.read_exact_at(at, &mut out[o..o + n], key)?;
         }
         Ok(())
     }

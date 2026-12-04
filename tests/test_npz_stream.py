@@ -112,3 +112,94 @@ def test_stored_member_still_reads_in_place(tmp_path, volume):
     path = _npz(tmp_path / "s.npz", {"vol": _member(volume)}, method=zipfile.ZIP_STORED)
     arr, _ = native.read_npy(str(path), key="vol", selector=(slice(1, 3),))
     assert np.array_equal(np.asarray(arr), np.load(path)["vol"][1:3])
+
+
+# Peak memory of a streamed selection is the output plus fixed scratch (native/README.md). A reversed
+# selection used to hold 24 bytes of run table per run, so a run of one element cost 24x the output.
+_BOMB_CHILD = """
+import resource, sys
+import numpy as np
+import spectramr_native as n
+path, key, cap_mb = sys.argv[1], sys.argv[2], int(sys.argv[3])
+sel = eval(sys.argv[4])
+vm = int(open("/proc/self/status").read().split("VmSize:")[1].split()[0]) * 1024
+resource.setrlimit(resource.RLIMIT_AS, (vm + cap_mb * 1024 * 1024,) * 2)
+before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+arr, _ = n.read_npy(path, key=key, selector=sel)
+after = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+want = np.zeros(np.asarray(arr).shape, np.uint8)
+print("OK" if np.array_equal(np.asarray(arr), want) else "WRONG", arr.nbytes)
+print("RSS_GROWTH_KB", after - before)
+"""
+
+
+@pytest.mark.parametrize(
+    "shape, sel",
+    [
+        ((1 << 24,), (slice(None, None, -1),)),
+        ((1 << 12, 1 << 12), (slice(None), slice(None, None, -1))),
+        ((1 << 23, 2), (slice(None, None, -1), slice(None))),
+    ],
+)
+def test_reversed_deflated_read_fits_the_output_not_the_run_table(tmp_path, shape, sel):
+    """Zeros deflate to about 1 MiB at 2**30 bytes, so the crafted size passes the 1032x bound."""
+    import subprocess
+    import sys
+
+    path = _npz(tmp_path / "bomb.npz", {"a": _member(np.zeros(shape, np.uint8))})
+    cap_mb = 160
+    r = subprocess.run(
+        [sys.executable, "-c", _BOMB_CHILD, str(path), "a", str(cap_mb), repr(sel)],
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert r.returncode == 0, f"child died ({r.returncode}): {r.stderr[-400:]}"
+    lines = dict(x.split(" ", 1) for x in r.stdout.strip().splitlines())
+    assert r.stdout.startswith("OK "), r.stdout
+    out = int(np.prod(shape))
+    assert int(lines["RSS_GROWTH_KB"]) < (out + 32 * 1024 * 1024) // 1024, r.stdout
+
+
+_SHAPES = {1: (37,), 2: (7, 11), 3: (4, 6, 9)}
+_SELECTIONS = {
+    1: [
+        (slice(None, None, -1),),
+        (slice(30, 2, -3),),
+        (slice(None, None, -5),),
+        (slice(-1, None, -2),),
+        (slice(None, None, -37),),
+    ],
+    2: [
+        (slice(None, None, -1), slice(None)),
+        (slice(None), slice(None, None, -1)),
+        (slice(None, None, -2), slice(None, None, -3)),
+        (slice(None, None, -1), slice(None, None, -1)),
+        (3, slice(None, None, -4)),
+        (slice(2, 6), slice(9, 1, -2)),
+    ],
+    3: [
+        (slice(None, None, -1), slice(None), slice(None)),
+        (slice(None), slice(None, None, -1), slice(None, None, -2)),
+        (slice(None), slice(None), slice(None, None, -1)),
+        (slice(None, None, -2), slice(5, None, -2), slice(None, None, -3)),
+        (Ellipsis, slice(None, None, -1)),
+        (1, slice(None, None, -1), 2),
+    ],
+}
+
+
+@pytest.mark.parametrize("dtype", [np.uint8, np.float32, np.float64])
+@pytest.mark.parametrize(
+    "ndim, sel",
+    [(nd, s) for nd in _SELECTIONS for s in _SELECTIONS[nd]],
+)
+def test_reversed_and_strided_selections_are_bit_identical(tmp_path, dtype, ndim, sel):
+    shape = _SHAPES[ndim]
+    arr = (np.random.default_rng(ndim).standard_normal(shape) * 97).astype(dtype)
+    path = _npz(tmp_path / "b.npz", {"a": _member(arr)})
+    want = np.load(path)["a"][sel]
+    got, _ = native.read_npy(str(path), key="a", selector=sel)
+    got = np.asarray(got)
+    assert got.dtype == want.dtype and got.shape == want.shape
+    assert got.tobytes() == want.tobytes()

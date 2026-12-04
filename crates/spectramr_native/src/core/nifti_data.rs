@@ -190,7 +190,13 @@ pub fn open(input: Input, sel: Select) -> Result<Opened> {
     };
     let have = f.metadata()?.len();
     check_extent(&p, have, "file")?;
+    let head = &hdr[..got];
+    // The flag and the first records usually sit inside the header bytes already read.
     p.extensions = nifti_ext::extensions_of(&p.header, have, |at, n| {
+        let s = usize::try_from(at).unwrap_or(usize::MAX);
+        if let Some(b) = head.get(s..s.saturating_add(n)) {
+            return Ok(b.to_vec());
+        }
         let mut b = vec![0u8; n];
         f.read_exact_at(&mut b, at)?;
         Ok(b)

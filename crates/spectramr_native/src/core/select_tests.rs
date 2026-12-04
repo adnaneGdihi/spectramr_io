@@ -134,3 +134,41 @@ fn runs_coalesce_whole_tails_and_match_an_elementwise_walk() {
         assert_eq!(got, want, "{items:?}");
     }
 }
+
+#[test]
+fn sorted_runs_are_storage_ordered_and_fill_the_same_output() {
+    let shape = [3, 4, 5];
+    let src: Vec<u32> = (0..60).collect();
+    for items in [
+        vec![sl(None, None, Some(-1))],
+        vec![Ax::Ellipsis, sl(None, None, Some(-1))],
+        vec![
+            sl(None, None, Some(-2)),
+            sl(None, None, Some(-1)),
+            Ax::Int(0),
+        ],
+        vec![
+            sl(None, None, Some(-1)),
+            Ax::Ellipsis,
+            sl(Some(4), None, Some(-2)),
+        ],
+    ] {
+        let dims = resolve(&items, &shape).unwrap();
+        let n: usize = dims.iter().map(|d| d.count).product();
+        let mut want = vec![0u32; n];
+        gather(&src, &shape, &dims, &mut want);
+        let mut got = vec![0u32; n];
+        let mut last_src = None;
+        for_each_run_sorted::<()>(&shape, &dims, |s, o, len| {
+            assert!(
+                last_src.is_none_or(|l| s > l),
+                "{items:?} visits {s} after {last_src:?}"
+            );
+            last_src = Some(s);
+            got[o..o + len].copy_from_slice(&src[s..s + len]);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(got, want, "{items:?}");
+    }
+}
