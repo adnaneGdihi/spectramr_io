@@ -8,8 +8,13 @@ use super::pt_value::{Key, Tensor, Val};
 use std::collections::HashSet;
 use std::rc::Rc;
 
-/// Containers nest this deep at most; deeper or cyclic structures are refused.
-const MAX_DEPTH: usize = 64;
+/// Containers nest this deep at most in a listing or a key path; deeper structures are refused.
+pub const MAX_DEPTH: usize = 64;
+/// Values visited at most. A container shared through the memo is walked once per path to it, so
+/// 60 levels of `[x, x]` are 2^60 visits from a kilobyte of pickle.
+const MAX_VISITS: usize = 1 << 22;
+/// Tensors listed at most: each entry owns its path, so this bounds the listing's memory.
+const MAX_ENTRIES: usize = 1 << 18;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -23,9 +28,15 @@ pub struct Entry {
 /// with no tensor in them and are skipped; a storage or a callable as a value is refused.
 pub fn entries(root: &Val) -> Result<Vec<Entry>> {
     let mut out = Vec::new();
-    let mut seen = HashSet::new();
+    let mut seen = Seen::default();
     walk(root, String::new(), 0, &mut out, &mut seen)?;
     Ok(out)
+}
+
+#[derive(Default)]
+struct Seen {
+    paths: HashSet<String>,
+    visits: usize,
 }
 
 fn child(path: &str, seg: &str) -> Result<String> {
@@ -41,21 +52,26 @@ fn child(path: &str, seg: &str) -> Result<String> {
     })
 }
 
-fn walk(
-    v: &Val,
-    path: String,
-    depth: usize,
-    out: &mut Vec<Entry>,
-    seen: &mut HashSet<String>,
-) -> Result<()> {
+fn walk(v: &Val, path: String, depth: usize, out: &mut Vec<Entry>, seen: &mut Seen) -> Result<()> {
     if depth > MAX_DEPTH {
         return Err(Error::Value(format!(
             "containers nest deeper than {MAX_DEPTH} or are cyclic"
         )));
     }
+    seen.visits += 1;
+    if seen.visits > MAX_VISITS {
+        return Err(Error::Value(format!(
+            "shared containers expand to more than {MAX_VISITS} values"
+        )));
+    }
     match v {
         Val::Tensor(t) => {
-            if !seen.insert(path.clone()) {
+            if out.len() >= MAX_ENTRIES {
+                return Err(Error::Value(format!(
+                    "the archive lists more than {MAX_ENTRIES} entries (shared containers)"
+                )));
+            }
+            if !seen.paths.insert(path.clone()) {
                 return Err(Error::Key(format!("two entries share the path {path:?}")));
             }
             out.push(entry(&path, t));
@@ -73,7 +89,7 @@ fn walk(
             Ok(())
         }
         Val::List(l) => {
-            let items: Vec<Val> = l.borrow().clone();
+            let items: Vec<Val> = l.borrow().to_vec();
             children(&items, &path, depth, out, seen)
         }
         Val::Tuple(t) => children(t, &path, depth, out, seen),
@@ -90,7 +106,7 @@ fn children(
     path: &str,
     depth: usize,
     out: &mut Vec<Entry>,
-    seen: &mut HashSet<String>,
+    seen: &mut Seen,
 ) -> Result<()> {
     for (i, val) in items.iter().enumerate() {
         walk(val, child(path, &i.to_string())?, depth + 1, out, seen)?;
@@ -112,6 +128,12 @@ fn entry(path: &str, t: &Tensor) -> Entry {
 pub fn resolve(root: &Val, path: &str) -> Result<Rc<Tensor>> {
     let mut cur = root.clone();
     if !path.is_empty() {
+        let segments = path.split('/').count();
+        if segments > MAX_DEPTH {
+            return Err(Error::Value(format!(
+                "the path has {segments} segments; containers nest deeper than {MAX_DEPTH}"
+            )));
+        }
         for seg in path.split('/') {
             cur = step(&cur, seg, path)?;
         }

@@ -28,6 +28,9 @@ use std::path::Path;
 const WINDOW: usize = 64 << 10;
 /// A strided selection whose storage span fits here is read once and gathered from memory.
 const SPAN_CAP: usize = 64 << 20;
+/// A selection larger than the storage it views (zero or overlapping strides, as `expand()`
+/// makes) is decoded up to this size; a kilobyte file could otherwise ask for any output.
+const EXPANDED_CAP: u64 = 1 << 30;
 
 /// The tensor's fields the reader needs, copied out of the tree (the `Reader` trait is `Send`).
 pub struct PtTensor {
@@ -151,6 +154,16 @@ impl Reader for PtTensor {
         let t = pt_list::resolve(&archive.root, &key)?;
         let dims = resolve(&sel.items, &t.shape)?;
         let elem = t.elem;
+        let out_bytes = dims.iter().try_fold(elem.dtype.size() as u64, |n, d| {
+            n.checked_mul(d.count as u64)
+        });
+        if out_bytes.is_none_or(|n| n > t.storage.nbytes.max(EXPANDED_CAP)) {
+            return Err(Error::Value(format!(
+                "selection of {key:?} expands a {}-byte storage past {EXPANDED_CAP} bytes; \
+                 select fewer elements of this expanded view",
+                t.storage.nbytes
+            )));
+        }
         let member = archive.storage(&t.storage.key)?;
         if member.size < t.storage.nbytes {
             return Err(Error::Value(format!(

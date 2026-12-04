@@ -160,6 +160,25 @@ separate invocations:
   4.9 ms (51 to 54 MiB/s of output, 16 to 18x), peak +1.2 to 1.4 MiB.
 - Not measured: the v7.3 path, other machines, and a warm cluster node.
 
+
+## torch `.pt` reader vs `torch.load(weights_only=True)`
+
+`core/pt_read.rs` reads one tensor of a zip `.pt` file; the numbers are for reading every tensor of a
+121 MiB state dict (float32 x7, float16, int64), bitwise equal to `torch.load`. `profile/pt_read.py`,
+release build (fat LTO), one niced process on the i5-1145G7 with the load average at 5 to 9 from
+other jobs, each variant in a fresh child, peak = child `VmHWM` above an import-only child:
+
+| reader | median s (3 runs) | MB/s | peak MiB |
+|---|---|---|---|
+| `torch.load(weights_only=True)` | 0.037 to 0.074 | 1640 to 3260 | 282 to 298 |
+| native, keeps every tensor | 0.075 to 0.109 | 1110 to 1620 | 122 to 129 |
+| native, one tensor at a time | 0.029 to 0.035 | 3480 to 4190 | 17 |
+
+Throughput is measured warm (page cache) and is not a clean win on this laptop: the native reader
+re-parses the zip and pickle on every tensor read (10 parses here), and its wall time moved with the
+load. Memory is the stable result: keeping every tensor peaks at about 0.45x of `torch.load`, and
+streaming peaks at one tensor.
+
 ## GPU (not built yet)
 
 The `cuda` cargo feature is off. When a profile shows a host-side step that belongs on the device,

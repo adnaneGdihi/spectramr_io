@@ -153,14 +153,18 @@ def test_inconsistent_tensors_raise(tmp_path, name):
         native.read_pt(path)
 
 
-def test_oversized_pickle_and_deep_nesting_are_refused(tmp_path):
+def test_oversized_pickle_is_refused(tmp_path):
     # Deflated, so the 65 MiB pickle costs little disk; the cap is checked on the declared size.
     big = _zip(tmp_path / "big.pt", b"\x80\x02" + b"N" * (65 << 20), compress=zipfile.ZIP_DEFLATED)
     with pytest.raises(ValueError, match="limit"):
         native.read_pt(big)
-    deep = _zip(tmp_path / "deep.pt", b"\x80\x02" + b"]" * 5000 + b".")
-    with pytest.raises(ValueError, match="stack deeper"):
-        native.read_pt(deep)
+
+
+def test_the_value_stack_is_capped_at_4096(tmp_path):
+    # 4097 empty lists left on the stack: the push that exceeds the cap is refused, not stored.
+    stack = _zip(tmp_path / "stack.pt", b"\x80\x02" + b"]" * 4097 + b".")
+    with pytest.raises(ValueError, match="stack deeper than 4096"):
+        native.read_pt(stack)
 
 
 def test_big_endian_archives_are_refused(tmp_path):

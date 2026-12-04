@@ -3,6 +3,8 @@
 
 use super::error::{Error, Result};
 use super::pt_value::{Key, Val, global};
+use std::collections::HashSet;
+use std::rc::Rc;
 
 pub const MAX_STACK: usize = 4096;
 pub const MAX_MEMO: usize = 1 << 20;
@@ -54,7 +56,15 @@ impl super::pt_pickle::Vm<'_> {
         Ok(())
     }
 
+    /// Values above the innermost open MARK are the only ones an opcode may take.
+    pub(super) fn floor(&self) -> usize {
+        self.marks.last().copied().unwrap_or(0)
+    }
+
     pub(super) fn pop(&mut self) -> Result<Val> {
+        if !self.marks.is_empty() && self.stack.len() <= self.floor() {
+            return Err(bad("the stack was popped below its MARK"));
+        }
         self.stack.pop().ok_or_else(|| bad("stack underflow"))
     }
 
@@ -123,10 +133,73 @@ impl super::pt_pickle::Vm<'_> {
             other => return Err(bad(&format!("dict key of type {}", other.kind()))),
         };
         self.count(1)?;
-        let Val::Dict(d) = self.top()? else {
+        let target = self.top()?.clone();
+        let Val::Dict(d) = &target else {
             return Err(bad("SETITEM on a non-dict"));
         };
+        self.link(&target, &v)?;
         d.borrow_mut().set(key, v);
+        Ok(())
+    }
+
+    /// Refuses `child` as an element of `target` when it would close a cycle: refcounting never
+    /// frees one, so each read would leak it. A container that no value holds yet cannot be
+    /// reached from another value, so the walk runs only for a held target; a bottom-up chain
+    /// (each new list holds the previous one) therefore costs O(1) per insert. Then records the
+    /// child as held.
+    pub(super) fn link(&mut self, target: &Val, child: &Val) -> Result<()> {
+        let Some(c) = identity(child) else {
+            return Ok(());
+        };
+        let Some(goal) = identity(target) else {
+            return Ok(());
+        };
+        if c == goal {
+            return Err(cycle());
+        }
+        if self.held.contains(&goal) {
+            self.reaches(child, goal)?;
+        }
+        self.held.insert(c);
+        Ok(())
+    }
+
+    /// Holds the containers of a new tuple: each is now reachable from another value.
+    pub(super) fn hold(&mut self, items: &[Val]) {
+        self.held.extend(items.iter().filter_map(identity));
+    }
+
+    /// Whether `goal` is reachable from `from`, each container visited once, counted in the budget.
+    fn reaches(&mut self, from: &Val, goal: *const ()) -> Result<()> {
+        let mut todo = vec![from.clone()];
+        let mut seen = HashSet::new();
+        while let Some(v) = todo.pop() {
+            let Some(id) = identity(&v) else { continue };
+            if id == goal {
+                return Err(cycle());
+            }
+            if !seen.insert(id) {
+                continue;
+            }
+            self.count(1)?;
+            match &v {
+                Val::Tuple(items) => {
+                    self.count(items.len())?;
+                    todo.extend(items.iter().cloned());
+                }
+                Val::List(l) => {
+                    let l = l.borrow();
+                    self.count(l.len())?;
+                    todo.extend(l.iter().cloned());
+                }
+                Val::Dict(d) => {
+                    let d = d.borrow();
+                    self.count(d.entries.len())?;
+                    todo.extend(d.entries.iter().map(|(_, x)| x.clone()));
+                }
+                _ => {}
+            }
+        }
         Ok(())
     }
 
@@ -139,4 +212,18 @@ impl super::pt_pickle::Vm<'_> {
         }
         self.stack.pop().ok_or_else(|| bad("empty stack"))
     }
+}
+
+/// The address of a container: what a cycle is made of. Scalars, strings and tensors have none.
+pub(super) fn identity(v: &Val) -> Option<*const ()> {
+    match v {
+        Val::Tuple(t) => Some(Rc::as_ptr(t).cast()),
+        Val::List(l) => Some(Rc::as_ptr(l).cast()),
+        Val::Dict(d) => Some(Rc::as_ptr(d).cast()),
+        _ => None,
+    }
+}
+
+fn cycle() -> Error {
+    bad("a container that holds itself (a reference cycle)")
 }

@@ -2,6 +2,7 @@
 //! its callable or limit, and nothing is imported or called.
 
 use super::error::Error;
+use super::pt_list::entries;
 use super::pt_pickle::load;
 use super::pt_rebuild::tensor;
 use super::pt_value::{StorageRef, Val, storage_elem};
@@ -162,4 +163,55 @@ fn tensor_checks_use_checked_arithmetic() {
     assert!(ok(0, vec![2, 2], vec![2, 1]));
     assert!(!ok(0, vec![2], vec![1, 1]));
     assert!(!ok(0, vec![5], vec![1]));
+}
+
+#[test]
+fn a_stack_popped_below_its_mark_is_refused_not_a_panic() {
+    // NONE, MARK, POP: the pop itself is refused, so refilling the stack cannot hide it.
+    for tail in [&b"N(0t."[..], &b"](0e."[..], &b"}(0u."[..], &b"N(0Nt."[..]] {
+        let mut d = vec![0x80, 2];
+        d.extend_from_slice(tail);
+        match load(&d) {
+            Err(Error::Value(m)) => assert!(m.contains("below its MARK"), "{m}"),
+            other => panic!("{tail:?}: expected a refusal, got {:?}", other.is_ok()),
+        }
+    }
+}
+
+/// `depth` lists, each holding the previous one, built with a stack two values deep.
+fn nested(depth: usize) -> Vec<u8> {
+    let mut d = vec![0x80, 2, b']'];
+    for _ in 0..depth {
+        d.extend_from_slice(b"q\x000]h\x00a");
+    }
+    d.push(b'.');
+    d
+}
+
+#[test]
+fn a_million_nested_lists_are_dropped_without_recursion() {
+    // Every place a value can die: the returned root, the machine's stack and memo when a pickle
+    // ends early, and mid-run when POP and a memo overwrite release the last holders.
+    let deep = nested(1_000_000);
+    drop(load(&deep).unwrap());
+    let body = &deep[..deep.len() - 1];
+    assert!(load(body).is_err());
+    let mut released = body.to_vec();
+    released.extend_from_slice(b"0Nq\x00.");
+    assert!(matches!(load(&released), Ok(Val::None)));
+}
+
+#[test]
+fn a_shared_container_cannot_make_the_listing_walk_exponential() {
+    // 30 levels of `[x, x]`: 2^30 paths from 300 bytes.
+    let mut d = vec![0x80, 2, b']'];
+    for _ in 0..30 {
+        d.extend_from_slice(b"q\x000](h\x00h\x00e");
+    }
+    d.push(b'.');
+    let root = load(&d).unwrap();
+    match entries(&root) {
+        Err(Error::Value(m)) => assert!(m.contains("shared containers"), "{m}"),
+        other => panic!("expected a refusal, got {:?}", other.map(|e| e.len())),
+    }
 }

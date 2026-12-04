@@ -148,15 +148,79 @@ pub enum Val {
     Float(f64),
     Str(Rc<str>),
     Bytes(Rc<[u8]>),
-    Tuple(Rc<Vec<Val>>),
-    List(Rc<RefCell<Vec<Val>>>),
+    Tuple(Rc<Items>),
+    List(Rc<RefCell<Items>>),
     Dict(Rc<RefCell<Dict>>),
     Storage(Rc<StorageRef>),
     Tensor(Rc<Tensor>),
     Callable(Callable),
 }
 
+/// The children of a tuple or list. Its drop is a loop: the derived drop descends one stack frame
+/// per nesting level, and a pickle can nest a million levels in a few megabytes.
+#[derive(Clone, Default)]
+pub struct Items(pub Vec<Val>);
+
+impl std::ops::Deref for Items {
+    type Target = Vec<Val>;
+    fn deref(&self) -> &Vec<Val> {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Items {
+    fn deref_mut(&mut self) -> &mut Vec<Val> {
+        &mut self.0
+    }
+}
+
+impl Drop for Items {
+    fn drop(&mut self) {
+        dismantle(&mut self.0);
+    }
+}
+
+impl Drop for Dict {
+    fn drop(&mut self) {
+        if self.entries.iter().any(|(_, v)| v.is_container()) {
+            dismantle(&mut self.entries.drain(..).map(|(_, v)| v).collect());
+        }
+    }
+}
+
+/// Empty `work` without recursing: a container whose last holder this is hands its children to
+/// the list, so its own drop finds nothing. Leaves (the usual case) start no loop.
+fn dismantle(work: &mut Vec<Val>) {
+    if !work.iter().any(Val::is_container) {
+        return;
+    }
+    while let Some(v) = work.pop() {
+        match v {
+            Val::Tuple(t) => {
+                if let Ok(mut items) = Rc::try_unwrap(t) {
+                    work.append(&mut items.0);
+                }
+            }
+            Val::List(l) => {
+                if let Ok(cell) = Rc::try_unwrap(l) {
+                    work.append(&mut cell.into_inner().0);
+                }
+            }
+            Val::Dict(d) => {
+                if let Ok(cell) = Rc::try_unwrap(d) {
+                    work.extend(cell.into_inner().entries.drain(..).map(|(_, v)| v));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 impl Val {
+    fn is_container(&self) -> bool {
+        matches!(self, Self::Tuple(_) | Self::List(_) | Self::Dict(_))
+    }
+
     pub fn kind(&self) -> &'static str {
         match self {
             Self::None => "None",
@@ -212,10 +276,11 @@ pub fn reduce(callable: &Val, args: &Val) -> Result<Val> {
         Callable::RebuildV2 => rebuild_tensor(a),
         Callable::RebuildV3 => rebuild_tensor_v3(a),
         Callable::RebuildParam => rebuild_param(a),
-        Callable::OrderedDict if a.is_empty() => Ok(Val::Dict(Rc::new(RefCell::new(Dict {
-            ordered: true,
-            ..Dict::default()
-        })))),
+        Callable::OrderedDict if a.is_empty() => {
+            let mut d = Dict::default();
+            d.ordered = true;
+            Ok(Val::Dict(Rc::new(RefCell::new(d))))
+        }
         Callable::OrderedDict => Err(refuse("OrderedDict with arguments")),
         Callable::Storage(_) | Callable::Untyped | Callable::Dtype(_) => {
             Err(refuse(&format!("REDUCE of {}", c.name())))
