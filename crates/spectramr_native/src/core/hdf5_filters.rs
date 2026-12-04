@@ -57,6 +57,18 @@ thread_local! {
     });
 }
 
+/// Scratch capacity a thread always keeps.
+const KEEP: usize = 4 << 20;
+
+/// Free `v` when it is far larger than the chunk just decoded needed: one outsized chunk must
+/// not pin its size in every worker for the life of the process. A steady stream of equal
+/// chunks keeps its buffer, so there is no allocation per chunk.
+fn release_outlier(v: &mut Vec<u8>, used: usize) {
+    if v.capacity() > KEEP.max(used.saturating_mul(4)) {
+        *v = Vec::new();
+    }
+}
+
 fn stage(
     id: u16,
     cd: &[u32],
@@ -139,7 +151,29 @@ pub fn decode_chunk(
                 std::mem::swap(&mut cur, &mut spare);
             }
         }
+        let used = (size as usize).max(dst.len());
+        release_outlier(&mut cur, used);
+        release_outlier(&mut spare, used);
         (s.a, s.b) = (cur, spare);
         r
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scratch_is_kept_for_equal_chunks_and_freed_after_an_outlier() {
+        let mut v = vec![0u8; 64 << 20];
+        release_outlier(&mut v, 64 << 20); // the chunk that needed it
+        assert_eq!(v.capacity(), 64 << 20);
+        release_outlier(&mut v, 20 << 20); // within 4x: kept, no churn
+        assert_eq!(v.capacity(), 64 << 20);
+        release_outlier(&mut v, 1 << 20); // 64x the need: freed
+        assert_eq!(v.capacity(), 0);
+        let mut small = vec![0u8; KEEP];
+        release_outlier(&mut small, 16); // under the floor: kept
+        assert_eq!(small.capacity(), KEEP);
+    }
 }

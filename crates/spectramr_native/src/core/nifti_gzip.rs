@@ -4,10 +4,10 @@
 //! are read in full.
 
 use super::nifti::{Result, fmt_err};
-use flate2::read::MultiGzDecoder;
+use flate2::bufread::GzDecoder;
 use libdeflate_sys as sys;
 use std::fs::File;
-use std::io::{BufReader, ErrorKind, Read};
+use std::io::{BufRead, BufReader, ErrorKind, Read};
 use std::os::unix::fs::FileExt;
 
 struct Inflater(*mut sys::libdeflate_decompressor);
@@ -21,12 +21,69 @@ impl Drop for Inflater {
 
 /// The inflated stream of concatenated gzip members, read forward. Time and memory follow the
 /// bytes asked for, so a slice near the start of a volume does not pay for the volume, and a
-/// file cannot make the reader hold more than the header declares. A read that stops before the
-/// end of a member does not reach its CRC, so only a read to the end verifies it.
+/// file cannot make the reader hold more than the header declares. A member's CRC is checked
+/// when a read reaches its end ([`Stream::verify_if_ended`]); a read that stops inside a member
+/// does not reach it.
 pub struct Stream<R: Read> {
-    inner: MultiGzDecoder<BufReader<R>>,
+    inner: Members<R>,
     /// Inflated bytes consumed so far.
     pub pos: usize,
+}
+
+/// The members one after another. Zero bytes after the last member are padding (tar and some
+/// writers add them); any other byte there raises.
+struct Members<R: Read> {
+    /// `None` once the last member and its padding are consumed.
+    member: Option<GzDecoder<BufReader<R>>>,
+}
+
+/// Position `r` on the next member; `false` at the end of the input or of its zero padding.
+fn next_member(r: &mut impl BufRead) -> std::io::Result<bool> {
+    let mut padded = false;
+    loop {
+        let buf = match r.fill_buf() {
+            Ok(b) => b,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        match buf.iter().position(|&b| b != 0) {
+            None if buf.is_empty() => return Ok(false),
+            None => {
+                let n = buf.len();
+                r.consume(n);
+                padded = true;
+            }
+            Some(0) if !padded => return Ok(true),
+            Some(_) => {
+                return Err(std::io::Error::new(
+                    ErrorKind::InvalidData,
+                    "bytes other than zero padding after a gzip member",
+                ));
+            }
+        }
+    }
+}
+
+impl<R: Read> Read for Members<R> {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        if out.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            let Some(m) = self.member.as_mut() else {
+                return Ok(0);
+            };
+            match m.read(out) {
+                Ok(0) => {}
+                other => return other,
+            }
+            // The member ended and flate2 has checked its CRC and length.
+            let mut rest = self.member.take().expect("checked above").into_inner();
+            if next_member(&mut rest)? {
+                self.member = Some(GzDecoder::new(rest));
+            }
+        }
+    }
 }
 
 /// A file read forward with `pread`: no shared offset, so a forked worker or a second reader of
@@ -60,7 +117,9 @@ impl<'a> Stream<At<'a>> {
 impl<R: Read> Stream<R> {
     pub fn new(gz: R) -> Self {
         Self {
-            inner: MultiGzDecoder::new(BufReader::with_capacity(256 << 10, gz)),
+            inner: Members {
+                member: Some(GzDecoder::new(BufReader::with_capacity(256 << 10, gz))),
+            },
             pos: 0,
         }
     }
@@ -78,6 +137,22 @@ impl<R: Read> Stream<R> {
         }
         self.pos += got;
         Ok(got)
+    }
+
+    /// When the bytes read so far end a member, check that member's CRC and what follows it.
+    /// flate2 verifies a member only on the read after its last byte, so a read that stops
+    /// exactly there has not verified it yet. Costs at most one inflated byte.
+    pub fn verify_if_ended(&mut self) -> Result<()> {
+        let mut probe = [0u8; 1];
+        loop {
+            match self.inner.read(&mut probe) {
+                // One more byte exists (not consumed from `pos`'s point of view) or the stream
+                // ended cleanly: either way every member that ended has been checked.
+                Ok(_) => return Ok(()),
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) => return corrupt(self.pos, &e),
+            }
+        }
     }
 
     /// Discard `n` bytes; a short count means the stream ended.

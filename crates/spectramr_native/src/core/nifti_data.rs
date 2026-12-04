@@ -186,6 +186,17 @@ fn plan_gz(gz: &File, sel: Select) -> Result<Opened> {
     Ok(p)
 }
 
+/// ISIZE of the file's last four bytes (the last member's length mod 2^32); 0 for a shorter file.
+pub fn gz_isize(gz: &File) -> Result<usize> {
+    let len = gz.metadata()?.len();
+    let mut tail = [0u8; 4];
+    if len < 4 {
+        return Ok(0);
+    }
+    gz.read_exact_at(&mut tail, len - 4)?;
+    Ok(u32::from_le_bytes(tail) as usize)
+}
+
 /// One past the last inflated byte a `.nii.gz` read of `sel` needs, from the header alone.
 pub fn gz_end(gz: &File, sel: Select) -> Result<usize> {
     Ok(plan_gz(gz, sel)?.byte_end())
@@ -274,7 +285,9 @@ impl Opened {
         if s.skip(self.byte_start)? == self.byte_start {
             s.read_up_to(raw)?;
         }
-        check_extent(self, s.pos as u64, "inflated stream")
+        check_extent(self, s.pos as u64, "inflated stream")?;
+        // A whole-volume read ends on the last member's last byte: verify it before returning.
+        s.verify_if_ended()
     }
 
     /// [`Opened::fill`] from an inflated stream that starts at the header.
