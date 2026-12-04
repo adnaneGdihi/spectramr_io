@@ -39,8 +39,10 @@ fn read_pt_into<'py>(
 /// `[(path, torch_dtype, shape, strides), ...]` of every tensor, from the pickle only.
 #[pyfunction]
 fn list_pt(py: Python<'_>, path: PathBuf) -> PyResult<Bound<'_, PyList>> {
-    let archive = pt_archive::open(&path).map_err(|e| to_py("pt", e))?;
-    let entries = pt_list::entries(&archive.root).map_err(|e| to_py("pt", e))?;
+    // The tree is not `Send`; it is built, walked and dropped inside the detached section.
+    let entries = py
+        .detach(|| pt_list::entries(&pt_archive::open(&path)?.root))
+        .map_err(|e| to_py("pt", e))?;
     let rows = entries
         .into_iter()
         .map(|e| {

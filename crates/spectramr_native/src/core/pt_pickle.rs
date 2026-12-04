@@ -5,7 +5,7 @@
 //! capped by the caller (`pt_archive`).
 
 use super::error::{Error, Result};
-use super::pt_value::{Dict, Val, build_check, persistent, reduce};
+use super::pt_value::{Dict, Val, build_check, dismantle, persistent, reduce};
 use super::pt_vm::{MAX_STACK, bad};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -39,6 +39,16 @@ pub fn load(data: &[u8]) -> Result<Val> {
         items: 0,
     };
     vm.run()
+}
+
+impl Drop for Vm<'_> {
+    fn drop(&mut self) {
+        dismantle(
+            self.stack
+                .drain(..)
+                .chain(self.memo.drain().map(|(_, v)| v)),
+        );
+    }
 }
 
 impl Vm<'_> {

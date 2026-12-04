@@ -214,3 +214,14 @@ def test_rejects_a_missing_key_and_a_non_tensor_leaf(tmp_path):
     with pytest.raises(KeyError, match="not a tensor"):
         native.read_pt(str(path), "x")
     assert [r[0] for r in native.list_pt(str(path))] == ["a"]
+
+
+def test_an_expanded_view_larger_than_its_storage_is_capped(tmp_path):
+    # One stored element viewed as 2^17 x 2^17 float32: a 1 KB file asking for 64 GiB.
+    p = tmp_path / "huge.pt"
+    torch.save(torch.full((1,), 3.0).expand(1 << 17, 1 << 17), p)
+    with pytest.raises(ValueError, match="expands a 4-byte storage"):
+        native.read_pt(str(p), None)
+    got = native.read_pt(str(p), None, (0, slice(0, 5)))[0]
+    np.testing.assert_array_equal(got, np.full(5, 3.0, np.float32))
+    assert native.list_pt(str(p))[0][2] == (1 << 17, 1 << 17)

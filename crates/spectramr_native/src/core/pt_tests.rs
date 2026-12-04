@@ -2,9 +2,10 @@
 //! its callable or limit, and nothing is imported or called.
 
 use super::error::Error;
+use super::pt_list::entries;
 use super::pt_pickle::load;
 use super::pt_rebuild::tensor;
-use super::pt_value::{StorageRef, Val, storage_elem};
+use super::pt_value::{StorageRef, Val, dismantle, storage_elem};
 use std::rc::Rc;
 
 fn glob(module: &str, name: &str) -> Vec<u8> {
@@ -174,5 +175,39 @@ fn a_stack_popped_below_its_mark_is_refused_not_a_panic() {
             Err(Error::Value(m)) => assert!(m.contains("below its MARK"), "{m}"),
             other => panic!("{tail:?}: expected a refusal, got {:?}", other.is_ok()),
         }
+    }
+}
+
+/// `depth` lists, each holding the previous one, built with a stack two values deep.
+fn nested(depth: usize) -> Vec<u8> {
+    let mut d = vec![0x80, 2, b']'];
+    for _ in 0..depth {
+        d.extend_from_slice(b"q\x000]h\x00a");
+    }
+    d.push(b'.');
+    d
+}
+
+#[test]
+fn a_million_nested_lists_are_dropped_without_recursion() {
+    // The derived drop used one stack frame per level and overflowed the thread's stack.
+    let deep = nested(1_000_000);
+    dismantle([load(&deep).unwrap()]);
+    // The same tree left on the machine's stack by a pickle that ends early.
+    assert!(load(&deep[..deep.len() - 1]).is_err());
+}
+
+#[test]
+fn a_shared_container_cannot_make_the_listing_walk_exponential() {
+    // 30 levels of `[x, x]`: 2^30 paths from 300 bytes.
+    let mut d = vec![0x80, 2, b']'];
+    for _ in 0..30 {
+        d.extend_from_slice(b"q\x000](h\x00h\x00e");
+    }
+    d.push(b'.');
+    let root = load(&d).unwrap();
+    match entries(&root) {
+        Err(Error::Value(m)) => assert!(m.contains("shared containers"), "{m}"),
+        other => panic!("expected a refusal, got {:?}", other.map(|e| e.len())),
     }
 }

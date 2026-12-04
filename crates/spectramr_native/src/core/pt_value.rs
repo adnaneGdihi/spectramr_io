@@ -156,6 +156,30 @@ pub enum Val {
     Callable(Callable),
 }
 
+/// Drop `roots` without recursing. The derived drop descends one stack frame per nesting level,
+/// and a pickle can nest a million levels in a few megabytes, which overflows the stack.
+pub fn dismantle(roots: impl IntoIterator<Item = Val>) {
+    let mut work: Vec<Val> = roots.into_iter().collect();
+    while let Some(v) = work.pop() {
+        // A container someone else still holds is only released here; its last holder is a
+        // value of the same graph, so it reaches this loop too.
+        match v {
+            Val::Tuple(t) => work.extend(Rc::try_unwrap(t).unwrap_or_default()),
+            Val::List(l) => {
+                if let Ok(cell) = Rc::try_unwrap(l) {
+                    work.extend(cell.into_inner());
+                }
+            }
+            Val::Dict(d) => {
+                if let Ok(cell) = Rc::try_unwrap(d) {
+                    work.extend(cell.into_inner().entries.into_iter().map(|(_, v)| v));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 impl Val {
     pub fn kind(&self) -> &'static str {
         match self {
