@@ -35,6 +35,12 @@ def parse_args(description: str) -> argparse.Namespace:
     return p.parse_args()
 
 
+def pin_one_thread() -> None:
+    """One torch thread and one Rayon thread, as the one-thread training processes run."""
+    os.environ["RAYON_NUM_THREADS"] = "1"
+    torch.set_num_threads(1)
+
+
 def resolve_device(requested: str) -> torch.device:
     """Accelerator or raise; CPU only when the user dictates it (non-negotiable 9b)."""
     from spectramr.core.compute_device import resolve_torch_device

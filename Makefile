@@ -17,7 +17,7 @@ DEVICE ?= auto
 REPS   ?= 150
 SCEN   := $(basename $(notdir $(filter-out profile/_%.py,$(wildcard profile/*.py))))
 
-.PHONY: help doctor env setup develop develop-native build test lint fmt check-simd profile profile-% scalene-% clean
+.PHONY: help coverage doctor env setup develop develop-native build test lint fmt check-simd profile profile-% scalene-% clean
 
 help:
 	@echo "make doctor         - what this machine can build/run: toolchain, nvcc, MKL in torch, CPU/GPU (exit 1 if a required tool is missing)"
@@ -29,6 +29,7 @@ help:
 	@echo "make test           - cargo test + pytest native/tests"
 	@echo "make lint           - clippy -D warnings, rustfmt --check, ruff on native/"
 	@echo "make check-simd     - count zmm/ymm instructions in the built .so (proves vectorization)"
+	@echo "make coverage       - static matrix: which data-layer feature runs on torchio / python / Rust, and what is unwired"
 	@echo "make profile        - every scenario in profile/ (DEVICE=auto|cuda|cpu, one process, niced)"
 	@echo "make profile-<name> - one scenario, e.g. make profile-kspace_magnitude"
 	@echo "make scalene-<name> - Scalene (CPU, Python/native/system split) on one scenario -> profile/results/scalene/"
@@ -71,6 +72,9 @@ fmt:
 check-simd:
 	@test -n "$(SO)" || { echo "build first: make develop"; exit 1; }
 	@echo "$(SO)"; for r in zmm ymm xmm; do printf "%s: " $$r; objdump -d --no-show-raw-insn "$(SO)" | grep -c $$r; done
+
+coverage:
+	@$(PY) profile/coverage_matrix.py
 
 profile:
 	@for s in $(SCEN); do $(MAKE) --no-print-directory profile-$$s || exit $$?; done

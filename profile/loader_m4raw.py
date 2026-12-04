@@ -63,6 +63,9 @@ def main() -> None:
         patch_size=(vols.HEIGHT, vols.WIDTH, 1),
         batch_size=BATCH,
         dataset_type="m4raw",
+        num_workers=0,
+        pin_memory=False,
+        persistent_workers=False,
     )
     _, queue_loader = TorchIOQueueBuilder.build_train_queue(ds, config)
     collate = queue_loader.collate_fn
