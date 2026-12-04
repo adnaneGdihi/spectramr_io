@@ -35,7 +35,11 @@ pub fn read_capped(path: &Path, m: &Member, cap: u64) -> Result<Vec<u8>> {
             file.read_exact_at(&mut buf, at)?;
             Ok(buf)
         }
-        Bytes::Inflated(buf) => Ok(buf),
+        Bytes::Deflated(mut st) => {
+            let mut buf = vec![0u8; m.size as usize];
+            st.read_exact_at(0, &mut buf, &m.key)?;
+            Ok(buf)
+        }
     }
 }
 

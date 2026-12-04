@@ -160,7 +160,11 @@ impl Reader for PtTensor {
         }
         let src = match npz::read_member(path, member)? {
             npz::Bytes::Stored(file, at) => Source::File(file, at),
-            npz::Bytes::Inflated(buf) => Source::Memory(buf),
+            npz::Bytes::Deflated(mut st) => {
+                let mut buf = vec![0u8; member.size as usize];
+                st.read_exact_at(0, &mut buf, &member.key)?;
+                Source::Memory(buf)
+            }
         };
         Ok(PtTensor {
             src,

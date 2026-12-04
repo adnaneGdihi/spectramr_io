@@ -3,8 +3,8 @@
 //! `select::Selector`; `py/` turns them into Python functions.
 
 pub mod abs_kernel;
-pub mod cfl;
 pub mod body;
+pub mod cfl;
 pub mod convert;
 pub mod dicom;
 mod dicom_acq;
@@ -81,11 +81,11 @@ mod read_cache_tests;
 pub mod reader;
 pub mod scoped_par;
 pub mod select;
+mod text_header;
 pub mod twix;
 mod twix_mdh;
 mod twix_meas;
 #[cfg(test)]
 mod twix_tests;
 mod twix_walk;
-mod text_header;
 pub mod volume_select;

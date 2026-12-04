@@ -2,8 +2,8 @@
 //! over `core`. Readers share one mechanism (`read.rs`); each Python function is a shim.
 
 mod alloc;
-mod ismrmrd;
 mod bart;
+mod ismrmrd;
 mod mat;
 mod nifti;
 mod poisson;
