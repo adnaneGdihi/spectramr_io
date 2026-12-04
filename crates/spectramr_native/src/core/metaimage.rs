@@ -65,12 +65,18 @@ impl Reader for MetaImage {
                 let f = File::open(sibling_path(path, name)?)?;
                 let start = match header.header_size.unwrap_or(0) {
                     -1 => {
-                        let raw = element_count(&header.dims)? as u64 * header.dtype.size() as u64;
+                        let raw = element_count(&header.dims)?
+                            .checked_mul(header.dtype.size())
+                            .and_then(|b| u64::try_from(b).ok())
+                            .ok_or_else(|| {
+                                Error::Value(format!("shape {:?} overflows", header.dims))
+                            })?;
                         f.metadata()?.len().checked_sub(raw).ok_or_else(|| {
                             Error::Value("the data file is shorter than its declared data".into())
                         })?
                     }
-                    n => n as u64,
+                    n => u64::try_from(n)
+                        .map_err(|_| Error::Value(format!("HeaderSize {n} is negative")))?,
                 };
                 (f, start)
             }

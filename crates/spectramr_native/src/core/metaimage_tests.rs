@@ -197,3 +197,28 @@ fn external_data_file_path_is_refused_outside_the_directory() {
     }
     assert!(sibling_path(&h, "sub/data.zraw").is_ok());
 }
+
+/// `HeaderSize = -1` sizes the data from the element count times the element width. A count of
+/// `u64::MAX` at eight bytes overflows `u64`: a refusal, not a panic or a wrapped start.
+#[test]
+fn header_size_minus_one_refuses_a_byte_count_that_overflows() {
+    let dir = Scratch::new();
+    let head = "ObjectType = Image\nNDims = 1\nDimSize = 18446744073709551615\n\
+                ElementType = MET_DOUBLE\nHeaderSize = -1\nElementDataFile = data.raw\n";
+    write_mha(&dir, "data.raw", "", &[0u8; 64]);
+    let p = write_mha(&dir, "v.mha", head, b"");
+    match MetaImage::open(&p, &Selector::all()) {
+        Err(Error::Value(_)) => {}
+        Err(e) => panic!("wanted a ValueError, got {e}"),
+        Ok(_) => panic!("an overflowing byte count was accepted"),
+    }
+}
+
+#[test]
+fn a_repeated_header_key_raises() {
+    let dir = Scratch::new();
+    let head = header("2 2 2", "DimSize = 2 2 2\n", "LOCAL");
+    let p = write_mha(&dir, "dup.mha", &head, &[0; 8]);
+    let err = MetaImage::open(&p, &Selector::all()).err().unwrap();
+    assert!(format!("{err}").contains("repeats dimsize"), "{err}");
+}
