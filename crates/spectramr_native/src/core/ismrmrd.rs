@@ -28,12 +28,13 @@
 //! head table is parsed on every call, even for one acquisition.
 //! No threads: the result cannot depend on a thread count, and a forked worker is safe.
 //!
-//! Equivalence: bitwise against ismrmrd-python on the same acquisitions and against a numpy flag
-//! filter (native/tests/test_ismrmrd.py). Differences from ismrmrd-python, each pinned there:
-//! - a channel mask whose popcount differs from active_channels raises, including the all-zero
-//!   mask `Acquisition.from_array` leaves when `setChannelActive` is never called
-//!   (`test_zero_mask_from_ismrmrd_python_raises`);
-//! - acquisitions are filtered and cropped; ismrmrd-python hands back every row uncropped.
+//! Equivalence: bitwise against ismrmrd-python and a numpy flag filter
+//! (native/tests/test_ismrmrd.py). Differences from ismrmrd-python, each pinned there: a mask that
+//! disagrees with active_channels raises (`test_a_mask_that_disagrees_with_active_channels_raises`);
+//! an all-zero mask reads as all active channels
+//! (`test_zero_mask_from_ismrmrd_python_reads_as_all_active_channels`); rows are filtered and
+//! cropped, where ismrmrd-python returns them uncropped
+//! (`test_python_reader_keeps_noise_and_calibration_lines`).
 
 use super::dtype::DType;
 use super::error::{Error, Result};
