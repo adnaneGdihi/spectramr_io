@@ -33,6 +33,10 @@ pub mod nifti_source;
 mod nifti_x87;
 pub mod npy;
 mod npz;
+pub mod nrrd;
+mod nrrd_header;
+#[cfg(test)]
+mod nrrd_tests;
 pub mod philox;
 pub mod png_read;
 pub mod png_writer;
