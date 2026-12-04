@@ -1,13 +1,14 @@
-//! The per-process cache of open HDF5 files, keyed like `h5_handle_cache` (path, inode, mtime,
-//! size) so a rewritten file is reopened, and dropped wholesale in a forked worker.
+//! Opening an HDF5 file: one descriptor, its metadata parsed once and kept in `read_cache` under
+//! the file's identity (from `fstat` on that descriptor), so a rewritten file is reopened.
 
-use super::hdf5::{Error, Open, Result, fmt_err};
+use super::hdf5::{Error, Open, Result};
+use super::read_cache::{self, FileId};
 use hdf5_reader::storage::{Storage, StorageBuffer};
 use hdf5_reader::{Hdf5File, OpenOptions};
-use std::collections::HashMap;
 use std::fs::File;
 use std::os::unix::fs::{FileExt, MetadataExt};
-use std::sync::{Arc, Mutex};
+use std::path::Path;
+use std::sync::Arc;
 
 /// One fd per open file: the library reads metadata through it, `hdf5_data` reads data with pread.
 struct Pread(Arc<File>, u64);
@@ -32,16 +33,6 @@ impl Storage for Pread {
     }
 }
 
-type Key = (String, u64, i64, u64);
-
-struct Cache {
-    pid: u32,
-    tick: u64,
-    map: HashMap<Key, (Arc<Open>, u64)>,
-}
-
-static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
-
 /// Handles kept per process, sized like `h5_handle_cache.MAX_OPEN_FILES` (soft RLIMIT_NOFILE / 8).
 pub fn max_open() -> usize {
     let mut lim = libc::rlimit {
@@ -57,37 +48,20 @@ pub fn max_open() -> usize {
     }
 }
 
-/// The open file for `path`, reused per process while its inode, mtime and size are unchanged.
+/// The open file for `path`, reused per process while the file's identity is unchanged.
 pub fn open(path: &str) -> Result<Arc<Open>> {
-    let meta = std::fs::metadata(path).map_err(|e| Error::Io(format!("{path}: {e}")))?;
-    let key = (
-        path.to_string(),
-        meta.ino(),
-        meta.mtime() * 1_000_000_000 + meta.mtime_nsec(),
-        meta.size(),
-    );
-    let mut guard = CACHE.lock().map_err(fmt_err)?;
-    let pid = std::process::id();
-    // A forked worker drops what it inherited: those handles belong to the parent.
-    let cache = guard.get_or_insert_with(|| Cache {
-        pid,
-        tick: 0,
-        map: HashMap::new(),
-    });
-    if cache.pid != pid {
-        *cache = Cache {
-            pid,
-            tick: 0,
-            map: HashMap::new(),
-        };
+    let p = Path::new(path);
+    if let Ok(id) = FileId::stat(p)
+        && let Some(h) = read_cache::handle(&id)
+        && let Ok(open) = h.downcast::<Open>()
+    {
+        return Ok(open);
     }
-    cache.tick += 1;
-    let tick = cache.tick;
-    if let Some((h, t)) = cache.map.get_mut(&key) {
-        *t = tick;
-        return Ok(h.clone());
-    }
-    let file = Arc::new(File::open(path).map_err(|e| Error::Io(format!("{path}: {e}")))?);
+    let file = File::open(path).map_err(|e| Error::Io(format!("{path}: {e}")))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| Error::Io(format!("{path}: {e}")))?;
+    let file = Arc::new(file);
     let storage = Arc::new(Pread(file.clone(), meta.size()));
     let opts = OpenOptions::default().with_chunk_cache_bytes(0);
     let h5 = Hdf5File::from_storage_with_options(storage, opts)
@@ -101,30 +75,16 @@ pub fn open(path: &str) -> Result<Arc<Open>> {
             sb.base_address.saturating_add(sb.eof_address)
         )));
     }
-    let handle = Arc::new(Open::new(file, h5));
-    cache.map.insert(key, (handle.clone(), tick));
-    if cache.map.len() > max_open() {
-        let oldest = cache
-            .map
-            .iter()
-            .min_by_key(|(_, (_, t))| *t)
-            .map(|(k, _)| k.clone());
-        oldest.map(|k| cache.map.remove(&k));
-    }
-    Ok(handle)
+    let id = FileId::of_meta(&meta);
+    let fresh = Arc::new(Open::new(file, h5, id));
+    let kept = read_cache::put_handle(p, id, fresh.clone(), max_open());
+    Ok(kept.downcast::<Open>().unwrap_or(fresh))
 }
 
 pub fn close_all() {
-    if let Ok(mut g) = CACHE.lock() {
-        *g = None;
-    }
+    read_cache::close_handles();
 }
 
 pub fn open_count() -> usize {
-    let pid = std::process::id();
-    CACHE
-        .lock()
-        .ok()
-        .and_then(|g| g.as_ref().filter(|c| c.pid == pid).map(|c| c.map.len()))
-        .unwrap_or(0)
+    read_cache::open_handles()
 }

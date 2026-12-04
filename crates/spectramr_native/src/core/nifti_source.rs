@@ -4,7 +4,8 @@
 //! Peak memory: `.nii` unscaled = output; `.nii` scaled = output + the selection's stored bytes;
 //! `.nii.gz` = compressed file + the inflated stream up to the selection's end (gzip has no
 //! random access); the whole unscaled `.nii.gz` returns a view of that stream, so no output
-//! copy. No threads; byte swap and scaling are `multiversion` SIMD over contiguous runs.
+//! copy. With the reader cache on, `.nii.gz` = output + the whole inflated stream, kept in the
+//! cache and copied from on every read (a cold slice inflates the whole stream once). No threads; byte swap and scaling are `multiversion` SIMD over contiguous runs.
 //!
 //! Equivalence: bitwise against `readers/nifti.py` (nibabel + `decode`), data and attrs
 //! (native/tests/test_nifti.py). Differences from nibabel, each pinned:

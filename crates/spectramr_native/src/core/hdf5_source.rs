@@ -159,6 +159,6 @@ impl Reader for Hdf5Source {
 
     /// Writes every byte of `out` or fails.
     fn read_into(self, out: &mut [u8]) -> Result<()> {
-        hdf5_data::read(&self.open.file, &self.plan, &self.dims, out)
+        hdf5_data::read(&self.open.file, self.open.id, &self.plan, &self.dims, out)
     }
 }

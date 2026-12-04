@@ -1,0 +1,193 @@
+//! The per-process reader cache: a byte-budgeted LRU of decoded compressed blocks (filtered HDF5
+//! chunks a selection uses partly, the inflated `.nii.gz` stream) and the open-file handles, both
+//! keyed by the file's identity. This module is the one owner of fork safety for reader state.
+//!
+//! - Uncompressed data is never cached: the OS page cache already holds it.
+//! - A hit is a copy into the caller's buffer, never a view: the arrays handed to Python stay
+//!   writeable and private, so a caller that mutates one cannot change the next read.
+//! - Peak memory per process: output + `budget` + one block being decoded per reading thread.
+//!   A block larger than the budget is decoded, used and dropped (`oversize`).
+//! - The lock is held for map operations only; decoding runs outside it, so two threads that
+//!   miss the same block both decode it and the first insert wins.
+//! - Fork: `pthread_atfork` takes the lock before `fork`, and the child empties both maps through
+//!   the parked guard, so a child never inherits a held lock or the parent's handles and blocks.
+//!   The pid check catches a child created without the handlers.
+//!
+//! Equivalence: bitwise against the uncached read, cold and warm, for every HDF5 layout and NIfTI
+//! fixture of the reader tests (native/tests/test_read_cache.py).
+
+use super::error::{Error, Result};
+use super::read_cache_store::Inner;
+pub use super::read_cache_store::{Block, BlockKey, FileId, Handle, Stats};
+use std::cell::RefCell;
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
+
+static STATE: Mutex<Option<Inner>> = Mutex::new(None);
+const UNSET: u64 = u64::MAX;
+static BUDGET: AtomicU64 = AtomicU64::new(UNSET);
+static ATFORK: Once = Once::new();
+
+thread_local! {
+    static PARKED: RefCell<Option<MutexGuard<'static, Option<Inner>>>> = const { RefCell::new(None) };
+}
+
+extern "C" fn prepare() {
+    let g = STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    PARKED.with(|p| *p.borrow_mut() = Some(g));
+}
+
+extern "C" fn parent() {
+    PARKED.with(|p| drop(p.borrow_mut().take()));
+}
+
+extern "C" fn child() {
+    PARKED.with(|p| {
+        if let Some(mut g) = p.borrow_mut().take() {
+            *g = None;
+        }
+    });
+}
+
+/// The state of this process, emptied first when it was inherited across a fork.
+fn with<R>(f: impl FnOnce(&mut Inner) -> R) -> R {
+    ATFORK.call_once(|| {
+        // SAFETY: the handlers only lock, clear and unlock `STATE`; registering them has no
+        // other precondition. A failed registration leaves the pid check below as the guard.
+        unsafe { libc::pthread_atfork(Some(prepare), Some(parent), Some(child)) };
+    });
+    let mut g = STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let pid = std::process::id();
+    let inner = g.get_or_insert_with(Inner::new);
+    if inner.pid != pid {
+        *inner = Inner::new();
+    }
+    f(inner)
+}
+
+/// Set this process's budget in bytes (0 = off). The first call wins; a different value later
+/// raises instead of silently keeping the first. A forked child inherits its parent's value.
+pub fn configure(budget_bytes: u64) -> Result<()> {
+    if budget_bytes == UNSET {
+        return Err(Error::Value("reader cache budget is out of range".into()));
+    }
+    match BUDGET.compare_exchange(UNSET, budget_bytes, Ordering::SeqCst, Ordering::SeqCst) {
+        Ok(_) => Ok(()),
+        Err(cur) if cur == budget_bytes => Ok(()),
+        Err(cur) => Err(Error::Value(format!(
+            "reader cache of pid {} is already configured with {cur} bytes; \
+             it cannot change to {budget_bytes} within a process",
+            std::process::id()
+        ))),
+    }
+}
+
+pub fn budget() -> u64 {
+    match BUDGET.load(Ordering::Relaxed) {
+        UNSET => 0,
+        b => b,
+    }
+}
+
+pub fn enabled() -> bool {
+    budget() > 0
+}
+
+/// A cached block, counted as a hit; `None` when absent or the cache is off.
+pub fn lookup(key: &BlockKey) -> Option<Block> {
+    if !enabled() {
+        return None;
+    }
+    with(|i| {
+        let b = i.touch(key)?;
+        i.stats.hits += 1;
+        Some(b)
+    })
+}
+
+/// The block for `key`: cached, or decoded outside the lock and kept within the budget. Only a
+/// block the caller will read again belongs here (a chunk used partly, a whole gzip stream).
+pub fn decoded(key: BlockKey, decode: impl FnOnce() -> Result<Vec<u8>>) -> Result<Block> {
+    if let Some(b) = lookup(&key) {
+        return Ok(b);
+    }
+    let on = enabled();
+    if on {
+        with(|i| i.stats.misses += 1);
+    }
+    let b = Arc::new(decode()?);
+    if on {
+        let budget = budget();
+        with(|i| i.insert(key, b.clone(), budget));
+    }
+    Ok(b)
+}
+
+/// Drop every block and handle of the file at `path`, whatever version of it was read.
+pub fn invalidate(path: &Path) {
+    let now = FileId::stat(path).ok();
+    with(|i| {
+        if let Some(old) = i.by_path.remove(path) {
+            i.drop_file(old);
+        }
+        if let Some(id) = now {
+            i.drop_file(id);
+        }
+    });
+}
+
+/// The cached handle of file `id`.
+pub fn handle(id: &FileId) -> Option<Handle> {
+    with(|i| {
+        let t = i.next();
+        let (h, at) = i.handles.get_mut(id)?;
+        *at = t;
+        Some(h.clone())
+    })
+}
+
+/// Keep `h` as the handle of `id` (read from `path`) unless one is there already, which wins and
+/// is returned. At most `max_open` handles stay open; the least recently used is closed.
+pub fn put_handle(path: &Path, id: FileId, h: Handle, max_open: usize) -> Handle {
+    with(|i| {
+        i.note_path(path, id);
+        let t = i.next();
+        let kept = i.handles.entry(id).or_insert((h, t)).0.clone();
+        if i.handles.len() > max_open {
+            let oldest = i
+                .handles
+                .iter()
+                .min_by_key(|(_, (_, t))| *t)
+                .map(|(k, _)| *k);
+            oldest.map(|k| i.handles.remove(&k));
+        }
+        kept
+    })
+}
+
+/// Record that `path` now names `id`, dropping what an older version of it left.
+pub fn note_path(path: &Path, id: FileId) {
+    with(|i| i.note_path(path, id));
+}
+
+pub fn close_handles() {
+    with(|i| i.handles.clear());
+}
+
+pub fn open_handles() -> usize {
+    with(|i| i.handles.len())
+}
+
+pub fn stats() -> Stats {
+    with(|i| Stats {
+        bytes_resident: i.bytes,
+        budget_bytes: budget(),
+        ..i.stats
+    })
+}
+
+/// Empty the state when this process is a fork child that has not touched it yet.
+pub fn reset_if_forked() {
+    with(|_| ());
+}

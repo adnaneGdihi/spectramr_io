@@ -31,6 +31,10 @@ pub mod philox;
 pub mod png_read;
 pub mod png_writer;
 pub mod poisson;
+pub mod read_cache;
+mod read_cache_store;
+#[cfg(test)]
+mod read_cache_tests;
 pub mod reader;
 pub mod scoped_par;
 pub mod select;
