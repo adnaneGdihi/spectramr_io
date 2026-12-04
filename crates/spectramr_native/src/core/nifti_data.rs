@@ -11,6 +11,7 @@ use super::convert::{scale_into, swap_in_place};
 use super::nifti::{DType, Error, Header, Result, fmt_err, header_len, parse_header};
 use super::nifti_gzip::{At, Stream};
 pub use super::nifti_gzip::{inflate_into, isize_hint};
+use super::read_cache::{self, Block, BlockKey, FileId};
 use super::reader::cast_mut;
 use std::fs::File;
 use std::io::Read;
@@ -30,6 +31,8 @@ enum Source {
     Gz(File),
     /// The caller holds the inflated stream and decodes with `fill_from`.
     Caller,
+    /// The inflated stream up to the header-declared end, shared with the reader cache.
+    Shared(Block),
 }
 
 pub struct Opened {
@@ -110,19 +113,52 @@ fn plan(header: Header, sel: Select, source: Source) -> Result<Opened> {
     })
 }
 
-/// An opened file, told apart by the gzip magic. Nothing is read beyond the two magic bytes.
+/// An opened file, told apart by the gzip magic. With the reader cache on, a gzip file whose
+/// inflated stream fits the budget is that stream, cached under the file's identity, so a hit
+/// reads no compressed byte; a larger one is read forward like an uncached file.
 pub enum Input {
     Gz(File),
     File(File),
+    Inflated(Block),
 }
 
 pub fn read_input(path: &Path) -> Result<Input> {
     let file = File::open(path)?;
     let mut head = [0u8; 2];
-    if file.read_at(&mut head, 0)? == 2 && head == [0x1f, 0x8b] {
-        return Ok(Input::Gz(file));
+    if file.read_at(&mut head, 0)? != 2 || head != [0x1f, 0x8b] {
+        return Ok(Input::File(file));
     }
-    Ok(Input::File(file))
+    if read_cache::enabled() {
+        let id = FileId::of(&file)?;
+        read_cache::note_path(path, id);
+        let key = BlockKey::Inflated(id);
+        if let Some(block) = read_cache::lookup(&key) {
+            return Ok(Input::Inflated(block));
+        }
+        // A stream the budget cannot hold would be inflated whole on every read and dropped.
+        let end = gz_end(&file, Select::All)?;
+        if end as u64 <= read_cache::budget() {
+            let block = read_cache::decoded(key, || inflate_all(&file, end))?;
+            return Ok(Input::Inflated(block));
+        }
+    }
+    Ok(Input::Gz(file))
+}
+
+/// The inflated stream up to `end` (the header-declared end), its last member verified.
+fn inflate_all(gz: &File, end: usize) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    if out.try_reserve_exact(end).is_err() {
+        return fmt_err(format!(
+            "cannot allocate {end} bytes for the inflated stream"
+        ));
+    }
+    out.resize(end, 0);
+    let mut s = Stream::of_file(gz);
+    let got = s.read_up_to(&mut out)?;
+    out.truncate(got);
+    s.verify_if_ended()?;
+    Ok(out)
 }
 
 /// The whole compressed file, for the one-shot whole-volume inflate.
@@ -207,6 +243,11 @@ pub fn gz_end(gz: &File, sel: Select) -> Result<usize> {
 pub fn open(input: Input, sel: Select) -> Result<Opened> {
     let file = match input {
         Input::File(f) => f,
+        Input::Inflated(block) => {
+            let mut p = plan_stream(&block, sel)?;
+            p.source = Source::Shared(block);
+            return Ok(p);
+        }
         Input::Gz(gz) => {
             let mut p = plan_gz(&gz, sel)?;
             p.source = Source::Gz(gz);
@@ -251,6 +292,7 @@ impl Opened {
         let range = self.byte_range();
         match &self.source {
             Source::Caller => fmt_err("this plan has no source; decode it with fill_from"),
+            Source::Shared(m) => self.fill_from(m, out),
             Source::Gz(gz) if self.scaling.is_none() => {
                 self.inflate_selection(gz, &mut out[..range.len()])?;
                 if self.swap_needed() {

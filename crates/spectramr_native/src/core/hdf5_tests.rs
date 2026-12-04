@@ -3,6 +3,7 @@
 use super::hdf5::{DType, Error, Layout, Plan, elem_of, storage};
 use super::hdf5_data::{Dim, read};
 use super::hdf5_filters::unshuffle;
+use super::read_cache::FileId;
 use hdf5_reader::messages::HdfMessage;
 use hdf5_reader::messages::external_files::ExternalFilesMessage;
 use hdf5_reader::messages::shared::SharedMessage;
@@ -121,7 +122,7 @@ fn box_selection_matches_index_arithmetic() {
     ];
     let mut out = vec![0u8; 2 * 2 * 3 * 2];
     let file = std::fs::File::open("/dev/null").unwrap();
-    read(&file, &plan, &sel, &mut out).unwrap();
+    read(&file, FileId::of(&file).unwrap(), &plan, &sel, &mut out).unwrap();
     let want: Vec<u16> = (1..3)
         .flat_map(|a| (1..3).flat_map(move |b| (2..5).map(move |c| (a * 20 + b * 5 + c) as u16)))
         .collect();
@@ -135,18 +136,18 @@ fn planted_out_of_bounds_and_size_mismatch_raise() {
     let mut out = vec![0u8; 8];
     let over = [Dim { start: 3, count: 1 }, Dim { start: 0, count: 4 }];
     assert!(matches!(
-        read(&file, &plan, &over, &mut out),
+        read(&file, FileId::of(&file).unwrap(), &plan, &over, &mut out),
         Err(Error::Index(_))
     ));
     let rank = [Dim { start: 0, count: 1 }];
     assert!(matches!(
-        read(&file, &plan, &rank, &mut out),
+        read(&file, FileId::of(&file).unwrap(), &plan, &rank, &mut out),
         Err(Error::Index(_))
     ));
     let mut small = vec![0u8; 6];
     let row = [Dim { start: 0, count: 1 }, Dim { start: 0, count: 4 }];
     assert!(matches!(
-        read(&file, &plan, &row, &mut small),
+        read(&file, FileId::of(&file).unwrap(), &plan, &row, &mut small),
         Err(Error::Value(_))
     ));
 }
@@ -162,7 +163,7 @@ fn unallocated_chunks_read_as_the_fill_value() {
     let file = std::fs::File::open("/dev/null").unwrap();
     let mut out = vec![0u8; 3 * 3 * 2];
     let sel = [Dim { start: 1, count: 3 }, Dim { start: 0, count: 3 }];
-    read(&file, &plan, &sel, &mut out).unwrap();
+    read(&file, FileId::of(&file).unwrap(), &plan, &sel, &mut out).unwrap();
     assert_eq!(values(&out), vec![7u16; 9]);
 }
 
@@ -210,6 +211,13 @@ fn unwritten_storage_without_a_defined_value_raises() {
     plan.fill = None; // fill_time=never
     let file = std::fs::File::open("/dev/null").unwrap();
     let sel = [Dim { start: 0, count: 2 }, Dim { start: 0, count: 2 }];
-    let err = read(&file, &plan, &sel, &mut [0u8; 8]).unwrap_err();
+    let err = read(
+        &file,
+        FileId::of(&file).unwrap(),
+        &plan,
+        &sel,
+        &mut [0u8; 8],
+    )
+    .unwrap_err();
     assert!(matches!(err, Error::Unsupported(ref m) if m.contains("fill_time=never")));
 }
