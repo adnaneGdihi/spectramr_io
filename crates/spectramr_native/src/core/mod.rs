@@ -25,6 +25,7 @@ mod ismrmrd_flags;
 mod ismrmrd_head;
 mod ismrmrd_heap;
 mod ismrmrd_xml;
+pub mod limits;
 pub mod nifti;
 mod nifti_affine;
 pub mod nifti_data;

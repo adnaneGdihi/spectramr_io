@@ -39,13 +39,11 @@ use super::hdf5::{self, Open};
 use super::ismrmrd_flags::{check, exclusion, fill_unset_mask, is_kept, ragged};
 use super::ismrmrd_head::{Acq, Table};
 use super::ismrmrd_heap::Heap;
+use super::limits::{inflate_bound, try_zeroed};
 use super::reader::{Attrs, Layout, Order, Reader};
 use super::select::{Dim, Selector, gather, out_shape, resolve};
 use std::path::Path;
 use std::sync::Arc;
-
-/// DEFLATE's largest expansion ratio, the bound on a filtered table's decoded size.
-const DEFLATE_MAX_RATIO: u64 = 1032;
 
 pub struct Ismrmrd {
     pub(super) open: Arc<Open>,
@@ -120,29 +118,27 @@ impl Ismrmrd {
             .get_or_parse_header(ds.address())
             .map_err(hdf5::fmt_err)?;
         let (_, filters, _) = hdf5::storage(&group, &header.messages, table.rec)?;
-        let ratio = if filters.is_empty() {
-            1
+        let bound = if filters.is_empty() {
+            file_len
         } else {
-            DEFLATE_MAX_RATIO
+            inflate_bound(file_len)
         };
         let rows = ds.num_elements().map_err(hdf5::fmt_err)?;
         let need = rows
             .checked_mul(table.rec as u64)
-            .filter(|&n| n <= file_len.saturating_mul(ratio))
+            .filter(|&n| n <= bound)
             .ok_or_else(|| {
                 Error::Io(format!(
                     "{p}: corrupt ISMRMRD file: {rows} acquisitions of {} bytes exceed the file ({file_len} bytes)",
                     table.rec
                 ))
             })?;
-        // Fallible: a deflated table may claim up to `DEFLATE_MAX_RATIO` times the file.
-        let mut raw = Vec::new();
-        if raw.try_reserve_exact(need as usize).is_err() {
-            return Err(Error::Io(format!(
+        // A deflated table may claim up to the bound; its pages are committed only as rows land.
+        let mut raw = try_zeroed(need as usize, "acquisition headers").map_err(|_| {
+            Error::Io(format!(
                 "{p}: cannot allocate {need} bytes for {rows} acquisition headers"
-            )));
-        }
-        raw.resize(need as usize, 0);
+            ))
+        })?;
         ds.read_raw_bytes_into(&mut raw).map_err(hdf5::fmt_err)?;
         let mut kept = Vec::new();
         for (row, rec) in raw.chunks_exact(table.rec).enumerate() {
