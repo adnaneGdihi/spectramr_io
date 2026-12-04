@@ -54,7 +54,7 @@ from Python are listed in `src/core/poisson.rs`.
 `SPECTRAMR_POISSON_MASK_BACKEND` selects the saturation, read once at import by
 `infrastructure/physics/sampling/mask_generator/poisson_backend.py`: `python` (default, the oracle)
 or `native_philox`. Selecting `native_philox` without the extension raises. Each backend owns its whole
-draw (`_RADIUS_SEARCH` and `_POISSON_DRAWS` in `data/transforms/rep_mask_patterns.py`): under
+draw (its record in `BACKENDS` of that module: radius, saturated set and trimmed mask): under
 `native_philox` the radius comes from `poisson_radius` and the mask from `poisson_masks` with batch
 1, seeded by one 63-bit draw from the caller's torch generator, so the saturation, the trim and the
 top-up all run in Rust. Train and infer provenance stamp the backend, its RNG,
