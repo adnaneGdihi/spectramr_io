@@ -134,6 +134,7 @@ pub fn parse<R: BufRead>(r: &mut R) -> Result<Header> {
         }
     };
     let mut fields: Vec<(String, String)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     loop {
         let Some(line) = read_line(r, &mut consumed)? else {
             return Err(Error::Value(
@@ -156,7 +157,7 @@ pub fn parse<R: BufRead>(r: &mut R) -> Result<Header> {
             continue;
         }
         let key = k.trim().to_ascii_lowercase();
-        if fields.iter().any(|(x, _)| *x == key) {
+        if !seen.insert(key.clone()) {
             return Err(Error::Value(format!("NRRD header repeats {key}")));
         }
         fields.push((key, v.trim().to_string()));

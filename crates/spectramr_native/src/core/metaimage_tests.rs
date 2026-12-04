@@ -213,3 +213,12 @@ fn header_size_minus_one_refuses_a_byte_count_that_overflows() {
         Ok(_) => panic!("an overflowing byte count was accepted"),
     }
 }
+
+#[test]
+fn a_repeated_header_key_raises() {
+    let dir = Scratch::new();
+    let head = header("2 2 2", "DimSize = 2 2 2\n", "LOCAL");
+    let p = write_mha(&dir, "dup.mha", &head, &[0; 8]);
+    let err = MetaImage::open(&p, &Selector::all()).err().unwrap();
+    assert!(format!("{err}").contains("repeats dimsize"), "{err}");
+}
