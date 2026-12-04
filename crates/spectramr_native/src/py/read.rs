@@ -134,9 +134,20 @@ pub fn fill_new<'py>(
     })
 }
 
+/// The attrs of `src`, computed with the GIL released: some read the file (the ISMRMRD
+/// trajectory). Only the Python objects are built under the GIL.
+fn detached_attrs<'py, R: Reader>(py: Python<'py>, src: R) -> PyResult<(R, Bound<'py, PyDict>)> {
+    let (src, attrs) = py.detach(move || {
+        let attrs = src.attrs();
+        (src, attrs)
+    });
+    let attrs = dict(py, &attrs.map_err(|e| to_py(R::FORMAT, e))?)?;
+    Ok((src, attrs))
+}
+
 /// `(array, attrs)` of an opened source.
 pub fn record<'py, R: Reader>(py: Python<'py>, src: R) -> PyResult<Record<'py>> {
-    let attrs = dict(py, &src.attrs().map_err(|e| to_py(R::FORMAT, e))?)?;
+    let (src, attrs) = detached_attrs(py, src)?;
     let array = fill_new(py, R::FORMAT, &src.layout(), |out| src.read_into(out))?;
     Ok((array, attrs))
 }
@@ -174,7 +185,7 @@ pub fn read_src_out<'py, R: Reader>(
     out: &Bound<'py, PyAny>,
     dtype_err: fn(String) -> PyErr,
 ) -> PyResult<Bound<'py, PyDict>> {
-    let attrs = dict(py, &src.attrs().map_err(|e| to_py(R::FORMAT, e))?)?;
+    let (src, attrs) = detached_attrs(py, src)?;
     let lay = src.layout();
     let order = if lay.order == Order::F {
         "Fortran"

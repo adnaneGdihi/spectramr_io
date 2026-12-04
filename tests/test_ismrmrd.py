@@ -426,6 +426,25 @@ def test_heap_collection_beyond_the_file_raises(tmp_path):
     _raises_small(path, "OSError", "declares")
 
 
+def test_a_corrupt_trajectory_raises_before_the_output_is_written(tmp_path):
+    path = write(tmp_path / "traj.h5", *acquisitions(rows=[((), 0, 0)]))
+    shape = native.read_ismrmrd(str(path))[0].shape
+    with h5py.File(path, "r") as f:
+        ds = f["dataset/data"]
+        base, ftype = ds.id.get_offset(), ds.id.get_type()
+        names = [ftype.get_member_name(i).decode() for i in range(ftype.get_nmembers())]
+        traj_off = ftype.get_member_offset(names.index("traj"))
+    raw = bytearray(path.read_bytes())
+    # The trajectory's vlen is (count u32, collection address u64, object index u32).
+    at = base + traj_off + 12
+    raw[at : at + 4] = np.uint32(60000).tobytes()
+    path.write_bytes(bytes(raw))
+    out = np.full(shape, complex(np.nan, np.nan), np.complex64)
+    with pytest.raises(OSError, match="heap object 60000"):
+        native.read_ismrmrd_into(str(path), None, out)
+    assert np.isnan(out.view(np.float32)).all()
+
+
 def test_missing_xml_raises(tmp_path):
     path = write(tmp_path / "noxml.h5", *acquisitions(), xml=None)
     _raises_small(path, "ValueError")
