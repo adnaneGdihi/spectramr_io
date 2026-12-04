@@ -4,10 +4,14 @@
 //! is not this machine's. Object arrays would need pickle and are refused, as is every dtype
 //! without an exact native element type.
 //!
-//! Peak memory: `.npy` and stored `.npz` = output + one 64 KiB window (the selection is pread run
-//! by run, a whole array in one pread; ascending runs under 4 KiB that start within 4 KiB of the
-//! previous one are served from one 64 KiB window read instead); deflated `.npz` = output + the inflated member (zip has no random
-//! access into a deflate stream). Sizes from the header and the zip directory are checked
+//! Runs: the selection is pread run by run, a whole array in one pread. Consecutive runs under
+//! 4 KiB, each starting after and within 4 KiB of the previous run's end, form a group whose span
+//! is at most 64 KiB and which holds at most 4096 runs. A group of three or more runs is one pread
+//! of exactly its span; a group of one or two is read run by run, so a pair never costs a window.
+//!
+//! Peak memory: `.npy` and stored `.npz` = output + min(64 KiB, group span) + 16 KiB of run
+//! offsets; deflated `.npz` = output + the inflated member (zip has no random access into a
+//! deflate stream). Sizes from the header and the zip directory are checked
 //! against the file length before anything is allocated. No threads; the byte swap is
 //! `multiversion` SIMD over the contiguous output.
 //!
@@ -28,10 +32,62 @@ use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 const MAGIC: &[u8] = b"\x93NUMPY";
-/// Bytes of one window read shared by short runs.
+/// Largest span of one group read shared by short runs.
 const WINDOW: usize = 64 << 10;
-/// Runs shorter than this that start within this of the previous run share a window.
+/// Runs shorter than this that start within this of the previous run's end join its group.
 const SMALL_RUN: usize = 4 << 10;
+/// Runs one group holds at most.
+const MAX_GROUP: usize = 4096;
+/// A group is read as one span only from this many runs on.
+const MIN_GROUP: usize = 3;
+
+/// Short runs collected for one read of their span; `at` is where the first lands in the output.
+#[derive(Default)]
+struct Group {
+    lo: usize,
+    len: usize,
+    at: usize,
+    offs: Vec<u32>,
+    buf: Vec<u8>,
+}
+
+impl Group {
+    fn end(&self) -> usize {
+        self.lo + self.offs.last().map_or(0, |&o| o as usize) + self.len
+    }
+
+    /// Whether the run `(lo, len)` extends this group.
+    fn takes(&self, lo: usize, len: usize) -> bool {
+        !self.offs.is_empty()
+            && len == self.len
+            && len < SMALL_RUN
+            && self.offs.len() < MAX_GROUP
+            && lo >= self.end()
+            && lo - self.end() <= SMALL_RUN
+            && lo + len - self.lo <= WINDOW
+    }
+
+    /// Reads the group's runs into `out` (its runs are consecutive there) and empties it.
+    fn flush(&mut self, f: &File, base: u64, out: &mut [u8]) -> Result<()> {
+        let n = self.offs.len();
+        if n >= MIN_GROUP {
+            self.buf.resize(self.end() - self.lo, 0);
+            f.read_exact_at(&mut self.buf, base + self.lo as u64)?;
+            for (i, &o) in self.offs.iter().enumerate() {
+                let (o, at) = (o as usize, self.at + i * self.len);
+                out[at..at + self.len].copy_from_slice(&self.buf[o..o + self.len]);
+            }
+        } else {
+            for (i, &o) in self.offs.iter().enumerate() {
+                let at = self.at + i * self.len;
+                let src = base + (self.lo + o as usize) as u64;
+                f.read_exact_at(&mut out[at..at + self.len], src)?;
+            }
+        }
+        self.offs.clear();
+        Ok(())
+    }
+}
 
 enum Data {
     /// The file and the offset of the first element.
@@ -277,34 +333,27 @@ impl Reader for Npy {
             shape.reverse();
             dims.reverse();
         }
-        let total = shape.iter().product::<usize>() * size;
-        let (mut at, mut prev) = (0, None::<usize>);
-        let (mut win_at, mut win) = (0usize, Vec::new());
+        let mut at = 0;
+        let mut group = Group::default();
         for_each_run(&shape, &dims, |s, n| {
             let (lo, len) = (s * size, n * size);
-            let dst = &mut out[at..at + len];
             match &self.data {
                 Data::File(f, base) => {
-                    let held = |w: &[u8], w_at: usize| lo >= w_at && lo + len <= w_at + w.len();
-                    // Short ascending runs close together are served from one window read.
-                    let near = prev.is_some_and(|p| lo > p && lo - p <= SMALL_RUN);
-                    if len < SMALL_RUN && near && !held(&win, win_at) {
-                        win.resize(total.min(lo + WINDOW) - lo, 0);
-                        f.read_exact_at(&mut win, base + lo as u64)?;
-                        win_at = lo;
+                    if !group.takes(lo, len) {
+                        group.flush(f, *base, out)?;
+                        (group.lo, group.len, group.at) = (lo, len, at);
                     }
-                    if held(&win, win_at) {
-                        dst.copy_from_slice(&win[lo - win_at..lo - win_at + len]);
-                    } else {
-                        f.read_exact_at(dst, base + lo as u64)?;
-                    }
-                    prev = Some(lo);
+                    // `takes` bounds the offset by WINDOW, so it fits.
+                    group.offs.push((lo - group.lo) as u32);
                 }
-                Data::Memory(m) => dst.copy_from_slice(&m[lo..lo + len]),
+                Data::Memory(m) => out[at..at + len].copy_from_slice(&m[lo..lo + len]),
             }
             at += len;
             Ok::<(), Error>(())
         })?;
+        if let Data::File(f, base) = &self.data {
+            group.flush(f, *base, out)?;
+        }
         if self.swap {
             swap_in_place(&mut out[..at], self.dtype.swap_unit());
         }

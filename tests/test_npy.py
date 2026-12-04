@@ -5,6 +5,8 @@ returned array is native-endian (torch has no other byte order); ``disk_dtype`` 
 one. Object arrays and dtypes without an exact native element type must raise, never fall back.
 """
 
+import os
+
 import numpy as np
 import pytest
 
@@ -77,6 +79,36 @@ def test_short_runs_across_read_windows_match_numpy(tmp_path, sel, order, dtype)
     np.save(path, want)
     got, _ = native.read_npy(str(path), None, sel)
     _same(got, want[sel])
+
+
+def _io() -> dict[str, int]:
+    with open("/proc/self/io") as f:
+        return {k: int(v) for k, v in (line.split(":") for line in f)}
+
+
+# (shape, selection, bytes read per byte delivered, read syscalls at most): sparse near pairs,
+# descending pairs, and a dense stride whose windows must stay (65,540 reads without them).
+READ_VOLUME = [
+    ((4096, 2, 512), (slice(None, None, 100), slice(None), 0), 4, 200),
+    ((4096, 2, 512), (slice(None, None, -1), slice(None), 0), 4, 8300),
+    ((256, 256, 16), (Ellipsis, 5), 16, 200),
+]
+
+
+@pytest.mark.skipif(not os.path.exists("/proc/self/io"), reason="needs /proc/self/io")
+@pytest.mark.parametrize(("shape", "sel", "ratio", "max_reads"), READ_VOLUME, ids=str)
+def test_short_runs_read_little_more_than_they_deliver(tmp_path, shape, sel, ratio, max_reads):
+    want = _data("<f4", shape)
+    path = tmp_path / "v.npy"
+    np.save(path, want)
+    before = _io()
+    got, _ = native.read_npy(str(path), None, sel)
+    after = _io()
+    _same(got, want[sel])
+    read, calls = after["rchar"] - before["rchar"], after["syscr"] - before["syscr"]
+    # The header, the delivered bytes with their gaps, and one 64 KiB window of slack.
+    assert read <= 4096 + ratio * got.nbytes + (64 << 10), (read, got.nbytes)
+    assert calls <= max_reads, calls
 
 
 @pytest.mark.parametrize("version", [(1, 0), (2, 0), (3, 0)])
