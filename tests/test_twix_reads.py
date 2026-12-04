@@ -49,7 +49,7 @@ def _call(path, n_lines, ncol, into):
     if not into:
         return lambda: native.read_twix(str(path))
     out = np.empty((n_lines, NCHA, ncol), np.complex64)
-    return lambda: native.read_twix_into(str(path), out)
+    return lambda: native.read_twix_into(str(path), None, out)
 
 
 @pytest.mark.parametrize("into", [False, True], ids=["read_twix", "read_twix_into"])

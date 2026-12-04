@@ -22,12 +22,12 @@ fn read_twix<'py>(
 
 /// [`read_twix`] decoded straight into `out` (C-contiguous complex64 of the selection's shape).
 #[pyfunction]
-#[pyo3(signature = (path, out, key=None, selector=None))]
+#[pyo3(signature = (path, key, out, selector=None))]
 fn read_twix_into<'py>(
     py: Python<'py>,
     path: PathBuf,
-    out: &Bound<'py, PyAny>,
     key: Option<&str>,
+    out: &Bound<'py, PyAny>,
     selector: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let sel = self::selector(selector, key);

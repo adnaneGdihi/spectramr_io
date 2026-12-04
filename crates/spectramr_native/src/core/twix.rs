@@ -198,6 +198,16 @@ impl Twix {
         for (q, c) in dc.indices().enumerate() {
             let base =
                 self.fmt.lead() as usize + c * stride as usize + self.fmt.chan_header() as usize;
+            if ds.is_unit() {
+                let (at, n) = (base + 8 * ds.start, 8 * ds.count);
+                let src = scratch
+                    .get(at..at + n)
+                    .ok_or_else(|| Error::Value("sample outside its line".into()))?;
+                dst.get_mut(q * n..(q + 1) * n)
+                    .ok_or_else(|| Error::Value("output index outside its line".into()))?
+                    .copy_from_slice(src);
+                continue;
+            }
             for (r, s) in ds.indices().enumerate() {
                 let at = base + 8 * s;
                 let src = scratch
