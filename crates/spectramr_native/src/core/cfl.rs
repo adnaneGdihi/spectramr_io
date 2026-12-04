@@ -162,7 +162,8 @@ impl Reader for Cfl {
     }
 
     fn read_into(self, out: &mut [u8]) -> Result<()> {
-        self.read_into_uninit(uninit::as_uninit(out))
+        // SAFETY: read_into_uninit stores only pread bytes, so `out` stays initialised.
+        self.read_into_uninit(unsafe { uninit::as_uninit(out) })
     }
 
     /// Decodes runs of the selection in order, one `pread` each, straight into `out`. The file is

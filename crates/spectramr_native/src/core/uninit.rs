@@ -84,7 +84,11 @@ pub unsafe fn assume_init(out: &mut [MaybeUninit<u8>]) -> &mut [u8] {
 }
 
 /// An initialised byte buffer viewed as possibly-uninitialised, for the shared decode path.
-pub fn as_uninit(out: &mut [u8]) -> &mut [MaybeUninit<u8>] {
+///
+/// # Safety
+/// Writes through the view must store initialised bytes. Safe code could otherwise store
+/// `MaybeUninit::uninit()` and leave `out` holding uninitialised bytes it still reads as `u8`.
+pub unsafe fn as_uninit(out: &mut [u8]) -> &mut [MaybeUninit<u8>] {
     // SAFETY: a `u8` is a valid `MaybeUninit<u8>`, and the view keeps the same length and lifetime.
     unsafe { &mut *(out as *mut [u8] as *mut [MaybeUninit<u8>]) }
 }
