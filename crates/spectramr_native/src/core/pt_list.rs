@@ -8,8 +8,8 @@ use super::pt_value::{Key, Tensor, Val};
 use std::collections::HashSet;
 use std::rc::Rc;
 
-/// Containers nest this deep at most; deeper or cyclic structures are refused.
-const MAX_DEPTH: usize = 64;
+/// Containers nest this deep at most in a listing or a key path; deeper structures are refused.
+pub const MAX_DEPTH: usize = 64;
 /// Values visited at most. A container shared through the memo is walked once per path to it, so
 /// 60 levels of `[x, x]` are 2^60 visits from a kilobyte of pickle.
 const MAX_VISITS: usize = 1 << 22;
@@ -121,6 +121,12 @@ fn entry(path: &str, t: &Tensor) -> Entry {
 pub fn resolve(root: &Val, path: &str) -> Result<Rc<Tensor>> {
     let mut cur = root.clone();
     if !path.is_empty() {
+        let segments = path.split('/').count();
+        if segments > MAX_DEPTH {
+            return Err(Error::Value(format!(
+                "the path has {segments} segments; containers nest deeper than {MAX_DEPTH}"
+            )));
+        }
         for seg in path.split('/') {
             cur = step(&cur, seg, path)?;
         }
