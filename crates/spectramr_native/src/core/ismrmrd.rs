@@ -20,8 +20,9 @@
 //! where `record` is the table row (372 B from ismrmrd-python), `out = 8 × acq × channel ×
 //! sample` of the selection and `traj_out = 4 × acq × sample × td` (held as a Vec, its attr bytes
 //! and the numpy copy). The table is bounded by what the file stores, before it is allocated
-//! (`ismrmrd_bound.rs`): every chunk covering the declared rows must be stored, and a filtered
-//! table may be at most 1032 times their stored bytes; a contiguous table at most the file length.
+//! (`ismrmrd_bound.rs`): every chunk covering the declared rows must be stored, every index entry
+//! must lie in the file, and a filtered table may be at most 1032 times their stored bytes; an
+//! unfiltered one at most the file length.
 //! Measured: out + ~2 MiB for a 31 and a 77.5 MiB read (native/profile/ismrmrd_read.py, td = 0;
 //! the trajectory term is unmeasured). Payload collections are dropped with the call; the xml is
 //! read through hdf5-reader, whose per-handle heap cache keeps its collection. Cost: the whole

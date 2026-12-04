@@ -256,6 +256,7 @@ impl Open {
                         &shape,
                         &cdims,
                         elem.size(),
+                        !filters.is_empty(),
                         chunk_indexing.as_ref(),
                     )?
                 };

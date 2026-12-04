@@ -94,6 +94,21 @@ off / on):
 - With an 8 MiB budget under the 36 MiB working set, the scan evicts every chunk before reuse:
   no hits, 11.6 vs 12.0 slices/s, and the worker's peak RSS rises by 8 MiB, the budget.
 
+## ISMRMRD read: header-table bound and attrs (`read_ismrmrd`)
+
+`profile/ismrmrd_read.py` times the 77 MiB-out read and the h5py path; the two rows below come from
+the same file (616 imaging acquisitions and 5 others, 32 coils, 512 samples kept, 80.3 MiB on disk) on the i5-1145G7 laptop, one
+niced process at a time, load average 4.1-4.5 (1 min) during the runs. Per-read costs are timed inside
+the call (`Instant` around `table_bytes` and `attrs`, in a scratch build that is not shipped): median of
+40 reads, warm-up discarded. The chunk index has 156 entries (621 rows in chunks of 4).
+
+- Bound check (`table_bytes`, index walk included): median 48.5 us (min 36.8, max 116.4), 0.05% of a read.
+- Attrs, GIL released inside the same detached call: median 137 us (min 124, max 291), 0.13% of a read.
+- Whole read in a child process, 27 timed reads: median 105.8 ms (min 79.8); the host was shared, so
+  wall medians from runs with and without either check (143-156 ms) do not separate the two costs.
+- Peak: child `VmHWM` 107.1 MiB against 28.0 MiB for an import-only child, so the read adds 79.1 MiB,
+  which is the 77.0 MiB output plus 2 MiB.
+
 ## GPU (not built yet)
 
 The `cuda` cargo feature is off. When a profile shows a host-side step that belongs on the device,

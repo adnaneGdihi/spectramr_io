@@ -1,8 +1,9 @@
 //! How many header-table bytes an ISMRMRD dataset may allocate, judged by what the file stores.
 //! HDF5 reads a chunk that was never written as the fill value, so a declared extent says nothing
-//! about the file: every chunk covering the declared rows must be stored. A filtered table may
-//! then be `DEFLATE_MAX_RATIO` times the stored bytes of those chunks, DEFLATE's largest
-//! expansion. An unfiltered contiguous table cannot be larger than the file.
+//! about the file: every chunk covering the declared rows must be stored, and every index entry
+//! must lie inside the file, because the sizes it declares are the file's own claims. A filtered
+//! table may then be `DEFLATE_MAX_RATIO` times the stored bytes of those chunks, DEFLATE's largest
+//! expansion. An unfiltered table cannot be larger than the file.
 
 use super::error::{Error, Result};
 use super::hdf5::Open;
@@ -72,11 +73,25 @@ pub fn table_bytes(
             &[rows],
             &[cdim as u32],
             rec as usize,
+            filtered,
             chunk_indexing.as_ref(),
         )?
     };
     let mut stored = BTreeMap::new();
     for e in found {
+        let end = sb
+            .base_address
+            .checked_add(e.address)
+            .and_then(|a| a.checked_add(e.size));
+        if end.is_none_or(|end| end > file_len) {
+            return Err(corrupt(
+                path,
+                format!(
+                    "a chunk of {} bytes at {} lies outside the file",
+                    e.size, e.address
+                ),
+            ));
+        }
         let off = *e
             .offsets
             .first()
@@ -102,9 +117,13 @@ pub fn table_bytes(
             ),
         ));
     }
+    // Entries may overlap in a corrupt file, so the sum is capped at the file length.
+    let held = stored
+        .values()
+        .fold(0u64, |s, &n| s.saturating_add(n))
+        .min(file_len);
     let ratio = if filtered { DEFLATE_MAX_RATIO } else { 1 };
-    let held: u64 = stored.values().fold(0, |s, &n| s.saturating_add(n));
-    if need > held.saturating_mul(ratio) {
+    if need > held.saturating_mul(ratio) || (!filtered && need > file_len) {
         return Err(corrupt(
             path,
             format!("{rows} acquisitions need {need} bytes; the stored chunks hold {held} bytes"),

@@ -87,12 +87,24 @@ pub fn verify_fixed_array(h5: &Hdf5File, at: u64) -> Result<()> {
     Ok(())
 }
 
+/// Bytes of one unfiltered chunk with dims `cdims` and element size `es`.
+fn unfiltered_chunk_bytes(cdims: &[u32], es: usize) -> Result<u64> {
+    let es = u64::try_from(es).map_err(|_| Error::Io("element size overflows".into()))?;
+    cdims
+        .iter()
+        .try_fold(es, |acc, &c| acc.checked_mul(u64::from(c)))
+        .ok_or_else(|| Error::Io("single chunk size overflows".into()))
+}
+
+/// The chunk index entries of a dataset whose layout starts at `at`. `filtered` says whether the
+/// dataset has a filter pipeline; an unfiltered single chunk stores no size, so it is its extent.
 pub fn chunk_entries(
     h5: &Hdf5File,
     at: u64,
     shape: &[u64],
     cdims: &[u32],
     es: usize,
+    filtered: bool,
     idx: Option<&ChunkIndexing>,
 ) -> Result<Vec<ChunkEntry>> {
     let st = h5.storage();
@@ -130,12 +142,16 @@ pub fn chunk_entries(
         Some(ChunkIndexing::SingleChunk {
             filtered_size,
             filters,
-        }) => Ok(vec![chunk_index::single_chunk_entry(
-            at,
-            *filtered_size,
-            *filters,
-            ndim,
-        )]),
+        }) => {
+            let size = if filtered {
+                *filtered_size
+            } else {
+                unfiltered_chunk_bytes(cdims, es)?
+            };
+            return Ok(vec![chunk_index::single_chunk_entry(
+                at, size, *filters, ndim,
+            )]);
+        }
         Some(ChunkIndexing::BTreeV2) => {
             chunk_index::collect_v2_chunk_entries_storage(st, at, o, l, ndim as u32, cdims, None)
         }
