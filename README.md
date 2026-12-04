@@ -37,7 +37,8 @@ gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two la
   cluster CPUs, which has not been checked there; confirm with `lscpu` and resize `CHUNK` if not.
 - **Zero copy:** torch allocates (pinned) memory; Rust fills it through `*_into` functions.
 - **Uninitialised decode:** `read_*` allocates with `numpy.empty` and a reader that writes each byte once
-  overrides `Reader::read_into_uninit` (npy, pread per run); others zero-fill first. `core/uninit.rs` holds the only `MaybeUninit` views.
+  overrides `Reader::read_into_uninit` (npy, BART `.cfl`; pread per run); others zero-fill first.
+  `core/uninit.rs` holds the only `MaybeUninit` views.
 - **Threads:** every parallel kernel runs on scoped threads (`core/scoped_par.rs`), never a global
   rayon pool, which does not survive `fork` into a DataLoader worker. `set_num_threads` (else
   `RAYON_NUM_THREADS`, else all cores) fixes the count before the first parallel call; resizing raises.
@@ -104,8 +105,9 @@ is VmHWM minus the import-only floor (50 MiB). Medians of 9 and 15 timed reads a
 separate invocations:
 - BART pair, 256x256x32 complex64 (16 MiB), whole array: `np.fromfile` 2.7 to 5.7 ms (2.8 to 5.8
   GiB/s); `read_cfl` 3.2 to 7.0 ms (2.3 to 5.0 GiB/s); peak +32 MiB for both, which is the output.
-  The Rust path is no faster here, probably because its zeroed allocation adds a pass that
-  `read_cfl_into` would skip (not benchmarked).
+  The zeroed allocation was the gap. With the uninitialised decode (2026-12-03, same laptop, load
+  average 11 to 16, 60 interleaved reps in one process): `np.fromfile` into a zeroed buffer 3.8 ms,
+  into an empty buffer 3.1 ms, `read_cfl` 2.9 ms (min 2.4 ms). The rest is the page-cache copy.
 - MATLAB v5, zlib-compressed float32 256x256x64, one slice along the last axis (0.25 MiB output):
   `scipy.io.loadmat` 74 to 87 ms, peak +33 MiB (it inflates the whole variable); `read_mat` 4.6 to
   4.9 ms (51 to 54 MiB/s of output, 16 to 18x), peak +1.2 to 1.4 MiB.

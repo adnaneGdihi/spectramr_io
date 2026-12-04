@@ -22,9 +22,10 @@ use super::dtype::DType;
 use super::error::{Error, Result};
 use super::reader::{Attr, Attrs, Layout, Order, Reader, shape_attr};
 use super::select::{Dim, Selector, for_each_run, out_shape, resolve};
+use super::uninit;
 use std::fs::File;
 use std::io::Read;
-use std::os::unix::fs::FileExt;
+use std::mem::MaybeUninit;
 use std::path::{Path, PathBuf};
 
 /// BART's `DIMS`: the most dimensions a `.hdr` may list.
@@ -160,10 +161,13 @@ impl Reader for Cfl {
         ])
     }
 
-    /// Decodes runs of the selection in order. The file is column-major, so the selection's
-    /// Fortran order is the C order of the reversed shape and dims: `for_each_run` on the
-    /// reversed view yields each run in the output's memory order.
     fn read_into(self, out: &mut [u8]) -> Result<()> {
+        self.read_into_uninit(uninit::as_uninit(out))
+    }
+
+    /// Decodes runs of the selection in order, one `pread` each, straight into `out`. The file is
+    /// column-major, so the selection's Fortran order is the C order of the reversed shape and dims.
+    fn read_into_uninit(self, out: &mut [MaybeUninit<u8>]) -> Result<()> {
         let shape: Vec<usize> = self.dims.iter().rev().copied().collect();
         let dims: Vec<Dim> = self.sel.iter().rev().copied().collect();
         let mut at = 0usize;
@@ -180,7 +184,7 @@ impl Reader for Cfl {
             let offset = (src as u64)
                 .checked_mul(ELEM as u64)
                 .ok_or_else(|| Error::Value("selection offset overflows".into()))?;
-            self.file.read_exact_at(dst, offset)?;
+            uninit::pread_exact(&self.file, dst, offset)?;
             at = end;
             Ok(())
         })?;
