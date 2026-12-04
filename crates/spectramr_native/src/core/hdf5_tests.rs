@@ -221,3 +221,15 @@ fn unwritten_storage_without_a_defined_value_raises() {
     .unwrap_err();
     assert!(matches!(err, Error::Unsupported(ref m) if m.contains("fill_time=never")));
 }
+
+#[test]
+fn a_chunk_larger_than_its_file_can_back_is_refused_before_it_is_allocated() {
+    use super::hdf5_filters::chunk_fits;
+    // Unfiltered: the decoded bytes are file bytes.
+    assert!(chunk_fits(4096, false, 1024, 0, 3072).is_ok());
+    assert!(chunk_fits(4096, false, 1024, 0, 3073).is_err());
+    assert!(chunk_fits(4096, false, u64::MAX, 0, 1).is_err());
+    // Filtered: 100 stored bytes inflate to at most 103200.
+    assert!(chunk_fits(4096, true, 1024, 100, 103_200).is_ok());
+    assert!(chunk_fits(4096, true, 1024, 100, 1 << 30).is_err());
+}

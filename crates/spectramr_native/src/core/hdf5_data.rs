@@ -6,7 +6,8 @@
 //! a lookup gained under 2x on a full read (native/profile/read_cache.py), so it was dropped.
 
 use super::hdf5::{Error, Layout, Plan, Result};
-use super::hdf5_filters::decode_chunk;
+use super::hdf5_filters::{chunk_fits, decode_chunk};
+use super::limits::try_zeroed;
 use super::read_cache::{self, BlockKey, FileId};
 use std::fs::File;
 use std::os::unix::fs::FileExt;
@@ -215,12 +216,14 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
                         decode_chunk(file, file_len, plan, e, &mut out[t0..t0 + chunk_bytes])?
                     }
                     Some(e) => {
+                        let filtered = !plan.filters.is_empty();
+                        chunk_fits(file_len, filtered, e.address, e.size, chunk_bytes)?;
                         // Only a chunk the selection uses partly goes through the cache: a later
                         // selection reuses the rest of it. One used whole decodes as uncached.
                         let blk = match key(e.address) {
                             Some(k) if ext != *dims => {
                                 Some(sized(read_cache::decoded(k, || {
-                                    let mut v = vec![0u8; chunk_bytes];
+                                    let mut v = try_zeroed(chunk_bytes, "an HDF5 chunk")?;
                                     decode_chunk(file, file_len, plan, e, &mut v)?;
                                     Ok(v)
                                 })?)?)

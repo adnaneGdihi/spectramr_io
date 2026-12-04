@@ -4,6 +4,7 @@
 
 use super::hdf5::Result;
 use super::hdf5::{Error, Plan};
+use super::limits::inflate_bound;
 use hdf5_reader::chunk_index::ChunkEntry;
 use std::cell::RefCell;
 use std::fs::File;
@@ -95,6 +96,35 @@ fn stage(
             "HDF5 filter id {id} (deflate and shuffle only)"
         ))),
     }
+}
+
+/// Refuse a chunk whose decoded size the file cannot back, before a buffer of that size exists:
+/// an unfiltered chunk is `want` file bytes, a filtered one inflates at most 1032:1.
+pub fn chunk_fits(
+    file_len: u64,
+    filtered: bool,
+    address: u64,
+    stored: u64,
+    want: usize,
+) -> Result<()> {
+    let want = want as u64;
+    let fits = if filtered {
+        want <= inflate_bound(stored)
+    } else {
+        address.checked_add(want).is_some_and(|end| end <= file_len)
+    };
+    if fits {
+        return Ok(());
+    }
+    Err(Error::Io(format!(
+        "chunk at {address} declares {want} decoded bytes, more than its {} bytes in a file of \
+         {file_len} can hold",
+        if filtered {
+            stored
+        } else {
+            file_len.saturating_sub(address)
+        }
+    )))
 }
 
 /// The chunk at `e`, every active filter undone, written into `dst` (one whole chunk of bytes).
