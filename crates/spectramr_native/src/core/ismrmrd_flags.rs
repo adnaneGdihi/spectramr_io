@@ -49,6 +49,17 @@ pub fn is_kept(flags: u64, excluded: u64) -> bool {
     hit == 0
 }
 
+/// An all-zero channel mask means "channels `0..active`": ismrmrd-python's
+/// `Acquisition.from_array` and several converters never set the mask, and the reference
+/// library reads such files.
+pub fn fill_unset_mask(a: &mut Acq) {
+    if a.mask.iter().all(|&w| w == 0) {
+        for c in 0..usize::from(a.active).min(64 * a.mask.len()) {
+            a.mask[c / 64] |= 1 << (c % 64);
+        }
+    }
+}
+
 pub fn check(a: &Acq, path: &str) -> Result<()> {
     let row = a.row;
     let err = |m: String| Err(Error::Value(format!("{path}: acquisition {row}: {m}")));

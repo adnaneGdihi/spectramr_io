@@ -36,7 +36,7 @@
 use super::dtype::DType;
 use super::error::{Error, Result};
 use super::hdf5::{self, Open};
-use super::ismrmrd_flags::{check, exclusion, is_kept, ragged};
+use super::ismrmrd_flags::{check, exclusion, fill_unset_mask, is_kept, ragged};
 use super::ismrmrd_head::{Acq, Table};
 use super::ismrmrd_heap::Heap;
 use super::reader::{Attrs, Layout, Order, Reader};
@@ -135,11 +135,19 @@ impl Ismrmrd {
                     table.rec
                 ))
             })?;
-        let mut raw = vec![0u8; need as usize];
+        // Fallible: a deflated table may claim up to `DEFLATE_MAX_RATIO` times the file.
+        let mut raw = Vec::new();
+        if raw.try_reserve_exact(need as usize).is_err() {
+            return Err(Error::Io(format!(
+                "{p}: cannot allocate {need} bytes for {rows} acquisition headers"
+            )));
+        }
+        raw.resize(need as usize, 0);
         ds.read_raw_bytes_into(&mut raw).map_err(hdf5::fmt_err)?;
         let mut kept = Vec::new();
         for (row, rec) in raw.chunks_exact(table.rec).enumerate() {
-            let a = table.decode(row, rec)?;
+            let mut a = table.decode(row, rec)?;
+            fill_unset_mask(&mut a);
             if is_kept(a.flags, excluded) {
                 check(&a, p)?;
                 kept.push(a);

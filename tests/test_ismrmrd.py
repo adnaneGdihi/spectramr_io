@@ -279,9 +279,9 @@ def test_matches_ismrmrd_python_written_and_read(tmp_path):
     assert same_bits(out, np.stack(want))
 
 
-def test_zero_mask_from_ismrmrd_python_raises(tmp_path):
-    """`Acquisition.from_array` leaves channel_mask zero; ismrmrd-python reads such a file, the
-    native reader refuses it (popcount 0 != active_channels). Pinned difference."""
+def test_zero_mask_from_ismrmrd_python_reads_as_all_active_channels(tmp_path):
+    """`Acquisition.from_array` leaves channel_mask zero; ismrmrd-python reads such a file and
+    so does the native reader, taking the mask as channels ``0..active_channels``."""
     ismrmrd = pytest.importorskip("ismrmrd")
     _, data, _ = acquisitions(rows=[((), 0, 0)])
     path = tmp_path / "z.h5"
@@ -292,8 +292,9 @@ def test_zero_mask_from_ismrmrd_python_raises(tmp_path):
     ds = ismrmrd.Dataset(str(path), "dataset", create_if_needed=False)
     assert same_bits(ds.read_acquisition(0).data, data[0])
     ds.close()
-    with pytest.raises(ValueError, match="sets 0 channels"):
-        native.read_ismrmrd(str(path))
+    got, attrs = native.read_ismrmrd(str(path))
+    assert same_bits(got[0], data[0])
+    assert list(attrs["channel_ids"]) == list(range(data[0].shape[0]))
 
 
 def test_shepp_logan_generator_matches_ismrmrd_python(tmp_path):
@@ -381,9 +382,20 @@ def test_samples_times_channels_beyond_the_mask_raises(tmp_path):
     _raises_small(path, "ValueError", "channel mask")
 
 
-def test_zero_channel_mask_raises(tmp_path):
-    path = _patched(tmp_path, "mask0", channel_mask=np.zeros(16, np.uint64))
-    _raises_small(path, "ValueError", "sets 0 channels")
+def test_an_unset_channel_mask_reads_as_all_active_channels(tmp_path):
+    set_path = _patched(tmp_path, "mask_set")
+    zero_path = _patched(tmp_path, "mask0", channel_mask=np.zeros(16, np.uint64))
+    want, want_attrs = native.read_ismrmrd(str(set_path))
+    got, attrs = native.read_ismrmrd(str(zero_path))
+    assert same_bits(got, want)
+    assert list(attrs["channel_ids"]) == list(want_attrs["channel_ids"])
+
+
+def test_a_mask_that_disagrees_with_active_channels_raises(tmp_path):
+    one = np.zeros(16, np.uint64)
+    one[0] = 1
+    path = _patched(tmp_path, "mask1", channel_mask=one)
+    _raises_small(path, "ValueError", "sets 1 channels")
 
 
 def test_zero_active_channels_raises(tmp_path):
