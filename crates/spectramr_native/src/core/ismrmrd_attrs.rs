@@ -9,22 +9,18 @@ use super::ismrmrd_head::{Acq, IDX_NAMES};
 use super::ismrmrd_xml::header_attrs;
 use super::reader::{Attr, Attrs};
 
-/// The trajectory `(acq, sample, td)` of the selection, cropped like the samples.
-pub fn read_traj(src: &Ismrmrd) -> Result<Vec<f32>> {
+/// The trajectory `(acq, sample, td)` of the selection, cropped like the samples, as the stored
+/// little-endian float32 bytes (the attr's own buffer, so it is held once).
+fn read_traj(src: &Ismrmrd) -> Result<Vec<u8>> {
     let td = src.geom.2;
     let sd = src.dims[2];
-    let mut out = Vec::with_capacity(src.dims[0].count * sd.count * td);
+    let mut out = Vec::with_capacity(src.dims[0].count * sd.count * td * 4);
     let mut heap = src.heap();
     for a in src.selected() {
         let raw = heap.object(&a.traj, 4 * usize::from(a.ns) * td)?;
-        let (vals, _) = raw.as_chunks::<4>();
         // `check` bounded discard_pre + samples after discard by number_of_samples.
         for s in sd.indices().map(|s| s + usize::from(a.pre)) {
-            out.extend(
-                vals[s * td..(s + 1) * td]
-                    .iter()
-                    .map(|b| f32::from_le_bytes(*b)),
-            );
+            out.extend_from_slice(&raw[4 * s * td..4 * (s + 1) * td]);
         }
     }
     Ok(out)
@@ -48,21 +44,17 @@ fn vec3(acqs: &[&Acq], k: usize) -> Attr {
     Attr::Array(DType::F32, vec![acqs.len(), 3], b)
 }
 
-fn traj_attr(src: &Ismrmrd) -> Attr {
-    let Some(t) = &src.traj else {
-        return Attr::None;
-    };
+fn traj_attr(src: &Ismrmrd) -> Result<Attr> {
+    if src.geom.2 == 0 {
+        return Ok(Attr::None);
+    }
     let mut shape: Vec<usize> = [0, 2]
         .iter()
         .filter(|&&k| src.dims[k].keep)
         .map(|&k| src.dims[k].count)
         .collect();
     shape.push(src.geom.2);
-    Attr::Array(
-        DType::F32,
-        shape,
-        t.iter().flat_map(|v| v.to_le_bytes()).collect(),
-    )
+    Ok(Attr::Array(DType::F32, shape, read_traj(src)?))
 }
 
 pub fn attrs(src: &Ismrmrd) -> Result<Attrs> {
@@ -131,7 +123,7 @@ pub fn attrs(src: &Ismrmrd) -> Result<Attrs> {
         ("read_dir".into(), vec3(&acqs, 1)),
         ("phase_dir".into(), vec3(&acqs, 2)),
         ("slice_dir".into(), vec3(&acqs, 3)),
-        ("trajectory".into(), traj_attr(src)),
+        ("trajectory".into(), traj_attr(src)?),
     ];
     for (k, name) in IDX_NAMES.iter().enumerate() {
         out.push((

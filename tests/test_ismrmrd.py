@@ -210,10 +210,10 @@ def test_selector_indexes_acquisitions_channels_and_samples(mixed):
 
 def test_read_into_writes_the_caller_buffer(mixed):
     path, acq = mixed
-    _, k, _ = expected(*acq)
+    _, k, t = expected(*acq)
     out = np.full(k.shape, np.nan, np.complex64)
-    native.read_ismrmrd_into(str(path), None, out)
-    assert same_bits(out, k)
+    rec = native.read_ismrmrd_into(str(path), None, out)
+    assert same_bits(out, k) and same_bits(rec["trajectory"], t)
     with pytest.raises(ValueError, match="shape"):
         native.read_ismrmrd_into(str(path), "dataset", np.zeros((1, 3, 20), np.complex64))
 

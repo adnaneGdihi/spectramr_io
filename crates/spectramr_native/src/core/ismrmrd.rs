@@ -16,10 +16,10 @@
 //! `Unsupported("ragged ismrmrd acquisitions ...")`; nothing is padded or dropped.
 //! ACQ_COMPRESSION1-4 (53-56) on a kept line raise `Unsupported`. Waveforms are not read.
 //!
-//! Peak memory: `out + N_rows × record + 3 × traj_out + 2 × largest heap collection touched`,
+//! Peak memory: `out + N_rows × record + 2 × traj_out + 2 × largest heap collection touched`,
 //! where `record` is the table row (372 B from ismrmrd-python), `out = 8 × acq × channel ×
-//! sample` of the selection and `traj_out = 4 × acq × sample × td` (held as a Vec, its attr bytes
-//! and the numpy copy). Out and the table are bounded by the file length before allocation.
+//! sample` of the selection and `traj_out = 4 × acq × sample × td` (read by `attrs` into the attr
+//! bytes, and the numpy copy). Out and the table are bounded by the file length before allocation.
 //! Measured: out + ~2 MiB for a 31 and a 77.5 MiB read (native/profile/ismrmrd_read.py, td = 0;
 //! the trajectory term is unmeasured). Payload collections are dropped with the call; the xml is
 //! read through hdf5-reader, whose per-handle heap cache keeps its collection. Cost: the whole
@@ -56,7 +56,6 @@ pub struct Ismrmrd {
     pub(super) shape: Vec<usize>,
     /// (channels, cropped samples, trajectory width).
     pub(super) geom: (usize, usize, usize),
-    pub(super) traj: Option<Vec<f32>>,
     pub(super) file_len: u64,
 }
 
@@ -167,7 +166,7 @@ impl Ismrmrd {
         }
         let dims = resolve(&sel.items, &[kept.len(), nc, ns])?;
         let shape = out_shape(&dims);
-        let mut src = Ismrmrd {
+        Ok(Ismrmrd {
             open: open.clone(),
             group,
             include: include.to_vec(),
@@ -177,13 +176,8 @@ impl Ismrmrd {
             dims,
             shape,
             geom: (nc, ns, td),
-            traj: None,
             file_len,
-        };
-        if td > 0 {
-            src.traj = Some(super::ismrmrd_attrs::read_traj(&src)?);
-        }
-        Ok(src)
+        })
     }
 
     pub(super) fn heap(&self) -> Heap<'_> {
