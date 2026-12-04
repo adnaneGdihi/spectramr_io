@@ -47,7 +47,8 @@ fn read_gz<'py>(py: Python<'py>, gz: &[u8], sel: Select) -> PyResult<Option<Reco
         && (buf.data() as usize + range.start).is_multiple_of(size)
     {
         if opened.swap_needed() {
-            py.detach(|| swap_in_place(&mut bytes[range.clone()], size));
+            let unit = opened.header.dtype.swap_unit();
+            py.detach(|| swap_in_place(&mut bytes[range.clone()], unit));
         }
         let kw = PyDict::new(py);
         kw.set_item("order", "F")?;

@@ -237,9 +237,9 @@ def test_errors(tmp_path):
     with pytest.raises(OSError):
         native.read_nifti(str(tmp_path / "missing.nii"))
     raw = bytearray(p.read_bytes())
-    raw[70:72] = np.int16(32).tobytes()  # complex64
+    raw[70:72] = np.int16(2048).tobytes()  # complex256: refused, complex64/128 are read
     (tmp_path / "c.nii").write_bytes(bytes(raw))
-    with pytest.raises(ValueError, match="datatype code 32"):
+    with pytest.raises(ValueError, match="complex256"):
         native.read_nifti(str(tmp_path / "c.nii"))
     write(tmp_path / "n.nii", _data((4, 5, 6), np.int16), slope=2.0, inter=math.nan)
     with pytest.raises(ValueError, match="scl_inter"):

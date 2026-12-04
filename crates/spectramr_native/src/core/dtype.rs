@@ -47,6 +47,10 @@ impl DType {
         }
     }
 
+    pub fn is_complex(self) -> bool {
+        matches!(self, DType::C64 | DType::C128)
+    }
+
     /// Bytes per byte-swapped unit: a complex number swaps each of its two parts.
     pub fn swap_unit(self) -> usize {
         match self {

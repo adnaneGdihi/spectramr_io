@@ -8,6 +8,8 @@
 
 use super::convert::{scale_into, swap_in_place};
 use super::nifti::{DType, Error, Header, Result, fmt_err, header_len, parse_header};
+use super::nifti_complex::scale_complex_into;
+use super::nifti_ext;
 use super::nifti_gzip::inflate;
 pub use super::nifti_gzip::{inflate_into, isize_hint};
 use super::read_cache::{self, Block, BlockKey, FileId};
@@ -32,6 +34,8 @@ pub struct Opened {
     pub scaling: Option<(f64, f64)>,
     pub out_shape: Vec<usize>,
     pub n_elems: usize,
+    /// `(ecode, esize)` of each header extension, contents unread.
+    pub extensions: Vec<(i64, i64)>,
     byte_start: usize,
     /// `n_elems` stored elements in bytes; `byte_start + byte_len` fits in `usize`.
     byte_len: usize,
@@ -39,11 +43,12 @@ pub struct Opened {
 }
 
 impl Opened {
+    /// Scaled real data is float32, scaled complex is complex128 (nibabel's dtype), else stored.
     pub fn out_dtype(&self) -> DType {
-        if self.scaling.is_some() {
-            DType::F32
-        } else {
-            self.header.dtype
+        match (self.scaling, self.header.dtype.is_complex()) {
+            (None, _) => self.header.dtype,
+            (Some(_), true) => DType::C128,
+            (Some(_), false) => DType::F32,
         }
     }
     /// One past the selection's last stored byte.
@@ -79,6 +84,7 @@ fn plan(header: Header, sel: Select, source: Source) -> Result<Opened> {
         scaling,
         out_shape,
         n_elems,
+        extensions: Vec::new(),
         byte_start,
         byte_len,
         source,
@@ -136,12 +142,19 @@ fn check_extent(p: &Opened, have: u64, what: &str) -> Result<()> {
 pub fn plan_stream(stream: &[u8], sel: Select) -> Result<Opened> {
     let len = header_len(stream).filter(|&l| stream.len() >= l);
     let len = len.ok_or_else(|| Error::Value("stream ends inside the NIfTI header".into()))?;
-    let p = plan(
+    let mut p = plan(
         parse_header(&stream[..len])?,
         sel,
         Source::Memory(Vec::new()),
     )?;
     check_extent(&p, stream.len() as u64, "inflated stream")?;
+    p.extensions = nifti_ext::extensions_of(&p.header, stream.len() as u64, |at, n| {
+        let s = usize::try_from(at).unwrap_or(usize::MAX);
+        stream
+            .get(s..s.saturating_add(n))
+            .map(<[u8]>::to_vec)
+            .ok_or_else(|| Error::Value("stream ends inside a header extension".into()))
+    })?;
     Ok(p)
 }
 
@@ -169,14 +182,19 @@ pub fn open(input: Input, sel: Select) -> Result<Opened> {
             return Ok(p);
         }
     };
-    let mut hdr = vec![0u8; 540];
+    let mut hdr = vec![0u8; 544];
     let got = read_up_to(&file, &mut hdr)?;
-    let p = plan(parse_header(&hdr[..got])?, sel, Source::File(file))?;
+    let mut p = plan(parse_header(&hdr[..got])?, sel, Source::File(file))?;
     let Source::File(f) = &p.source else {
         unreachable!()
     };
     let have = f.metadata()?.len();
     check_extent(&p, have, "file")?;
+    p.extensions = nifti_ext::extensions_of(&p.header, have, |at, n| {
+        let mut b = vec![0u8; n];
+        f.read_exact_at(&mut b, at)?;
+        Ok(b)
+    })?;
     Ok(p)
 }
 
@@ -211,7 +229,7 @@ impl Opened {
             Source::File(f) if self.scaling.is_none() => {
                 f.read_exact_at(&mut out[..range.len()], range.start as u64)?;
                 if self.swap_needed() {
-                    swap_in_place(&mut out[..range.len()], self.header.dtype.size());
+                    swap_in_place(&mut out[..range.len()], self.header.dtype.swap_unit());
                 }
                 Ok(())
             }
@@ -229,7 +247,7 @@ impl Opened {
         if self.scaling.is_none() {
             out[..src.len()].copy_from_slice(src);
             if self.swap_needed() {
-                swap_in_place(&mut out[..src.len()], self.header.dtype.size());
+                swap_in_place(&mut out[..src.len()], self.header.dtype.swap_unit());
             }
             return Ok(());
         }
@@ -239,6 +257,10 @@ impl Opened {
     fn decode(&self, src: &[u8], out: &mut [u8]) -> Result<()> {
         let (slope, inter) = self.scaling.expect("decode is the scaled path");
         let swap = self.header.big_endian == cfg!(target_endian = "little");
+        if self.header.dtype.is_complex() {
+            let dst = cast_mut::<[f64; 2]>(out, self.n_elems)?;
+            return scale_complex_into(self.header.dtype, src, swap, slope, inter, dst);
+        }
         let dst = cast_mut::<f32>(out, self.n_elems)?;
         scale_into(self.header.dtype, src, swap, slope, inter, dst);
         Ok(())

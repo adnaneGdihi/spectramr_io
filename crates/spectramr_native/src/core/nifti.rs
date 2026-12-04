@@ -12,25 +12,34 @@ pub fn fmt_err<T>(msg: impl Into<String>) -> Result<T> {
 }
 
 /// NIfTI datatype code to stored voxel type; every other code raises.
-const DTYPES: [(i16, DType); 10] = [
+const DTYPES: [(i16, DType); 12] = [
     (2, DType::U8),
     (4, DType::I16),
     (8, DType::I32),
     (16, DType::F32),
+    (32, DType::C64),
     (64, DType::F64),
     (256, DType::I8),
     (512, DType::U16),
     (768, DType::U32),
     (1024, DType::I64),
     (1280, DType::U64),
+    (1792, DType::C128),
 ];
 
+/// NIfTI's complex256 (2048): numpy has no complex256 array, so it is refused by name.
+const COMPLEX256: i16 = 2048;
+
 pub fn dtype_from_code(code: i16) -> Result<DType> {
+    if code == COMPLEX256 {
+        return fmt_err("NIfTI datatype 2048 is complex256, which numpy cannot represent");
+    }
     match DTYPES.iter().find(|r| r.0 == code) {
         Some(r) => Ok(r.1),
         None => fmt_err(format!(
             "unsupported NIfTI datatype code {code} (supported: 2 uint8, 4 int16, 8 int32, \
-             16 float32, 64 float64, 256 int8, 512 uint16, 768 uint32, 1024 int64, 1280 uint64)"
+             16 float32, 32 complex64, 64 float64, 256 int8, 512 uint16, 768 uint32, \
+             1024 int64, 1280 uint64, 1792 complex128)"
         )),
     }
 }
@@ -52,6 +61,16 @@ pub struct Header {
     pub quatern: [f64; 3],
     pub qoffset: [f64; 3],
     pub srow: [[f64; 4]; 3],
+    /// The raw form codes as stored (`qform_code`/`sform_code` above are clamped for the affine).
+    pub qform_raw: i64,
+    pub sform_raw: i64,
+    pub intent_code: i64,
+    /// Up to the first NUL, Latin-1, as nibabel's `get_intent` reads it.
+    pub intent_name: String,
+    pub slice_code: i64,
+    pub slice_duration: f64,
+    pub xyzt_units: i64,
+    pub dim_info: u8,
 }
 
 struct Fields<'a> {
@@ -82,6 +101,17 @@ impl Fields<'_> {
     fn f64(&self, at: usize) -> f64 {
         f64::from_le_bytes(self.arr(at))
     }
+    fn u8(&self, at: usize) -> u8 {
+        self.b[at]
+    }
+    /// `n` bytes at `at` up to the first NUL, as Latin-1 characters.
+    fn name(&self, at: usize, n: usize) -> String {
+        self.b[at..at + n]
+            .iter()
+            .take_while(|&&c| c != 0)
+            .map(|&c| char::from(c))
+            .collect()
+    }
 }
 
 /// NIfTI-1 (348 bytes, float32 fields) or NIfTI-2 (540 bytes, float64/int64 fields).
@@ -92,17 +122,21 @@ struct Layout {
     // dim, datatype, pixdim, vox_offset, scl_slope, scl_inter, qform_code, sform_code,
     // quatern_b, qoffset_x, srow_x
     at: [usize; 11],
+    // intent_code, intent_name, slice_code, slice_duration, xyzt_units, dim_info
+    misc: [usize; 6],
 }
 
 const NIFTI1: Layout = Layout {
     version: 1,
     wide: 4,
     at: [40, 70, 76, 108, 112, 116, 252, 254, 256, 268, 280],
+    misc: [68, 328, 122, 132, 123, 39],
 };
 const NIFTI2: Layout = Layout {
     version: 2,
     wide: 8,
     at: [16, 12, 104, 168, 176, 184, 344, 348, 352, 376, 400],
+    misc: [504, 508, 496, 208, 500, 524],
 };
 
 /// Whether `head` holds enough bytes to parse; `None` until the size is known.
@@ -137,6 +171,13 @@ pub fn parse_header(b: &[u8]) -> Result<Header> {
         } else {
             format!("not a single-file NIfTI-{v}: magic {magic:?}")
         });
+    }
+    // NIfTI-2's EOL check (bytes 8..12) catches newline conversion; nibabel refuses the same bytes.
+    if v == 2 && b[8..12] != [13, 10, 26, 10] && b[8..12] != [0; 4] {
+        return fmt_err(format!(
+            "NIfTI-2 EOL check {:?} is neither 0D 0A 1A 0A nor zero: the file was corrupted by newline conversion",
+            &b[8..12]
+        ));
     }
     let int = |k: usize, i: usize| match v {
         1 => f.i16(l.at[k] + i * 2),
@@ -173,13 +214,27 @@ pub fn parse_header(b: &[u8]) -> Result<Header> {
             "vox_offset {raw_offset} is inside the header (single-file NIfTI-{v} needs >= {min_offset})"
         ));
     }
-    let code = |k: usize| {
-        let c = if v == 1 {
+    let raw = |k: usize| {
+        if v == 1 {
             f.i16(l.at[k])
         } else {
             f.i32(l.at[k])
-        };
+        }
+    };
+    let code = |k: usize| {
+        let c = raw(k);
         if (0..=5).contains(&c) { c } else { 0 }
+    };
+    let m = l.misc;
+    let (intent_code, slice_code, xyzt_units, slice_duration) = if v == 1 {
+        (
+            f.i16(m[0]),
+            i64::from(f.u8(m[2])),
+            i64::from(f.u8(m[4])),
+            f.f32(m[3]),
+        )
+    } else {
+        (f.i32(m[0]), f.i32(m[2]), f.i32(m[4]), f.f64(m[3]))
     };
     let mut srow = [[0.0; 4]; 3];
     for (r, row) in srow.iter_mut().enumerate() {
@@ -201,6 +256,14 @@ pub fn parse_header(b: &[u8]) -> Result<Header> {
         quatern: [float(8, 0), float(8, 1), float(8, 2)],
         qoffset: [float(9, 0), float(9, 1), float(9, 2)],
         srow,
+        qform_raw: raw(6),
+        sform_raw: raw(7),
+        intent_code,
+        intent_name: f.name(m[1], 16),
+        slice_code,
+        slice_duration,
+        xyzt_units,
+        dim_info: f.u8(m[5]),
     })
 }
 
