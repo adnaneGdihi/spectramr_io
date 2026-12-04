@@ -39,6 +39,17 @@ fn repeated_field_and_missing_blank_line_raise() {
 }
 
 #[test]
+fn detached_header_may_end_at_eof() {
+    let t = "NRRD0004\ntype: uchar\ndimension: 1\nsizes: 2\nencoding: raw\ndata file: v.raw\n";
+    let h = head(t).unwrap();
+    assert_eq!(
+        h.data,
+        super::nrrd_header::DataFile::Detached("v.raw".into())
+    );
+    assert_eq!(h.header_len, t.len() as u64);
+}
+
+#[test]
 fn affine_uses_directions_in_the_declared_frame() {
     let t = "NRRD0004\ntype: uchar\ndimension: 3\nspace: left-posterior-superior\nsizes: 6 5 4\n\
              space directions: (0,-0.5,0) (0.7,0,0) (0,0,2)\nspace origin: (10,-20,30)\nencoding: raw\n\n";
