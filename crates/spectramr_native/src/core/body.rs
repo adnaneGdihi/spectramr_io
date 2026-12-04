@@ -12,7 +12,7 @@
 
 use super::convert::swap_in_place;
 use super::error::{Error, Result};
-use super::read_cache::{self, BlockKey, FileId};
+use super::read_cache::{self, BlockKey, BodyKey, FileId};
 use flate2::read::{MultiGzDecoder, ZlibDecoder};
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom};
@@ -22,7 +22,7 @@ use std::path::{Component, Path, PathBuf};
 /// DEFLATE expands at most 1032:1, so a declared size above that cannot be a valid stream.
 const DEFLATE_MAX_RATIO: u64 = 1032;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Encoding {
     Raw,
     Zlib,
@@ -141,7 +141,14 @@ impl Body {
         } else {
             // A part of a stream is reached only by decoding what precedes it: decode the whole
             // body once into the cache, so each later plane is a copy.
-            let key = BlockKey::Body(FileId::of(&file)?, stored.start);
+            let key = BodyKey {
+                start: stored.start,
+                encoding: stored.encoding,
+                packed,
+                decoded_skip: stored.decoded_skip,
+                raw_len,
+            };
+            let key = BlockKey::Body(FileId::of(&file)?, key);
             let block = read_cache::decoded(key, || {
                 let mut all = vec![0u8; raw_len as usize];
                 inflate(&mut file, &stored, packed, 0, &mut all, false)?;

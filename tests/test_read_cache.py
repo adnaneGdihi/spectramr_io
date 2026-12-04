@@ -263,6 +263,70 @@ def test_compressed_volume_planes_inflate_the_body_once(tmp_path, fmt):
     assert got == {"planes": want, "misses": 1, "hits": 3}
 
 
+def _nhdr(path, data, shape, skip, encoding="gzip") -> str:
+    head = "NRRD0004\ntype: short\ndimension: 3\nsizes: {} {} {}\nendian: big\n".format(*shape)
+    path.write_text(head + f"encoding: {encoding}\nbyte skip: {skip}\ndata file: {data}\n")
+    return str(path)
+
+
+def test_headers_over_one_compressed_body_never_share_a_stale_block(tmp_path):
+    # Two volumes in one gzip stream, addressed by headers that differ in byte skip or sizes.
+    a, b = _mha_data((6, 5, 4), "int16"), _mha_data((6, 5, 4), "int16", seed=1)
+    raw = a.astype(">i2").tobytes(order="F") + b.astype(">i2").tobytes(order="F")
+    (tmp_path / "d.gz").write_bytes(gzip.compress(raw, mtime=0))
+    paths = [
+        _nhdr(tmp_path / "v0.nhdr", "d.gz", (6, 5, 4), 0),
+        _nhdr(tmp_path / "v1.nhdr", "d.gz", (6, 5, 4), a.nbytes),
+        _nhdr(tmp_path / "both.nhdr", "d.gz", (6, 5, 8), 0),
+    ]
+    planes = [(p, k) for p in paths for k in range(8 if "both" in p else 4)]
+    want = [_digest(native.read_nrrd(p, (Ellipsis, k))[0]) for p, k in planes]
+    got = _child(
+        """
+        native.reader_cache_configure(1 << 20)
+        out = []
+        for p, k in ARGS:
+            try:
+                out.append(digest(native.read_nrrd(p, (Ellipsis, k))[0]))
+            except ValueError as e:
+                out.append(str(e))
+        print(json.dumps(out))
+        """,
+        planes,
+    )
+    for (p, k), w, g in zip(planes, want, got, strict=True):
+        assert g == w, (os.path.basename(p), k, g)
+
+
+def test_a_zlib_read_is_never_served_a_gzip_block(tmp_path):
+    arr = _mha_data((6, 5, 4), "int16")
+    body = gzip.compress(arr.astype(">i2").tobytes(order="F"), mtime=0)
+    (tmp_path / "d.gz").write_bytes(body)
+    nhdr = _nhdr(tmp_path / "v.nhdr", "d.gz", arr.shape, 0)
+    mhd = tmp_path / "v.mhd"
+    mhd.write_text(
+        "NDims = 3\nDimSize = 6 5 4\nElementType = MET_SHORT\nBinaryDataByteOrderMSB = True\n"
+        f"CompressedData = True\nCompressedDataSize = {len(body)}\nElementDataFile = d.gz\n"
+    )
+    with pytest.raises(ValueError, match="corrupt compressed data"):
+        native.read_metaimage(str(mhd), (Ellipsis, 1))
+    got = _child(
+        """
+        nhdr, mhd = ARGS
+        native.reader_cache_configure(1 << 20)
+        native.read_nrrd(nhdr, (Ellipsis, 0))
+        try:
+            native.read_metaimage(mhd, (Ellipsis, 1))
+            out = "returned"
+        except ValueError as e:
+            out = str(e)
+        print(json.dumps(out))
+        """,
+        (nhdr, str(mhd)),
+    )
+    assert "corrupt compressed data" in got
+
+
 def test_configure_keeps_the_first_budget_and_refuses_a_change():
     got = _child(
         """

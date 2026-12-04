@@ -15,11 +15,12 @@
 //!   The pid check catches a child created without the handlers.
 //!
 //! Equivalence: bitwise against the uncached read, cold and warm, for every HDF5 layout and NIfTI
-//! fixture of the reader tests (native/tests/test_read_cache.py).
+//! fixture of the reader tests (native/tests/test_read_cache.py). One exception: a compressed
+//! MetaImage/NRRD body truncated after the selected plane raises cached, where uncached returns it.
 
 use super::error::{Error, Result};
 use super::read_cache_store::Inner;
-pub use super::read_cache_store::{Block, BlockKey, FileId, Handle, Stats};
+pub use super::read_cache_store::{Block, BlockKey, BodyKey, FileId, Handle, Stats};
 use std::cell::RefCell;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};

@@ -137,11 +137,15 @@ pub fn parse<R: BufRead>(r: &mut R) -> Result<Header> {
     };
     let mut fields: Vec<(String, String)> = Vec::new();
     let mut at_eof = false;
+    // A line ended in its terminator when read_line consumed more bytes than it returned.
+    let mut ended = true;
     loop {
+        let before = consumed;
         let Some(line) = read_line(r, &mut consumed)? else {
             at_eof = true;
             break;
         };
+        ended = consumed - before > line.len();
         let s = text(&line)?;
         if s.is_empty() {
             break;
@@ -222,6 +226,11 @@ pub fn parse<R: BufRead>(r: &mut R) -> Result<Header> {
     if at_eof && data == DataFile::Inline {
         return Err(Error::Value(
             "NRRD header ends without the blank line that closes it".into(),
+        ));
+    }
+    if at_eof && !ended {
+        return Err(Error::Value(
+            "NRRD header ends inside a line (truncated)".into(),
         ));
     }
     let space = get("space").and_then(frame);
