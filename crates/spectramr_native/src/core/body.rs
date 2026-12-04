@@ -2,13 +2,17 @@
 //! `pread`, or a zlib (MetaImage) or gzip (NRRD) body streamed into the caller's buffer.
 //!
 //! Peak memory of a read is the output plus the decoder's window (flate2: 32 KiB of history and
-//! a 32 KiB input buffer) plus an 8 KiB scratch that skips a slice's leading bytes; no decoded
-//! copy of the stream is kept. A full read must end where the header says: no element beyond the
+//! a 32 KiB input buffer) plus an 8 KiB scratch that skips a slice's leading bytes. With the
+//! reader cache on, a partial read of a body that fits the budget inflates the whole body once
+//! into the cache, so later planes are copies rather than a re-decode of every byte before them.
+//! That read needs the whole declared body, so a stream truncated after the plane raises there
+//! and not uncached; the end-of-stream checks stay with full reads either way. A full read must end where the header says: no element beyond the
 //! declared count, and for zlib exactly the declared compressed length. Declared sizes are
 //! checked against the file before any byte is decoded. No threads, no `unsafe`.
 
 use super::convert::swap_in_place;
 use super::error::{Error, Result};
+use super::read_cache::{self, BlockKey, FileId};
 use flate2::read::{MultiGzDecoder, ZlibDecoder};
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom};
@@ -127,37 +131,66 @@ impl Body {
             )));
         }
         let skip = first as u64 * elem as u64;
+        // Checked against the file in `open`.
+        let raw_len = stored.total as u64 * elem as u64;
         let whole = first == 0 && count == stored.total;
-        match stored.encoding {
-            Encoding::Raw => file.read_exact_at(out, stored.start + skip)?,
-            Encoding::Zlib => {
-                file.seek(SeekFrom::Start(stored.start))?;
-                let mut z = ZlibDecoder::new(file.take(packed));
-                fill(&mut z, stored.decoded_skip + skip, out)?;
-                if whole {
-                    finish(&mut z)?;
-                    let used = z.total_in();
-                    if used != packed {
-                        return Err(Error::Value(format!(
-                            "the zlib stream uses {used} of its {packed} declared compressed bytes"
-                        )));
-                    }
-                }
-            }
-            Encoding::Gzip => {
-                file.seek(SeekFrom::Start(stored.start))?;
-                let mut g = MultiGzDecoder::new(file.take(packed));
-                fill(&mut g, stored.decoded_skip + skip, out)?;
-                if whole {
-                    finish(&mut g)?;
-                }
-            }
+        if stored.encoding == Encoding::Raw {
+            file.read_exact_at(out, stored.start + skip)?;
+        } else if whole || raw_len > read_cache::budget() {
+            inflate(&mut file, &stored, packed, skip, out, whole)?;
+        } else {
+            // A part of a stream is reached only by decoding what precedes it: decode the whole
+            // body once into the cache, so each later plane is a copy.
+            let key = BlockKey::Body(FileId::of(&file)?, stored.start);
+            let block = read_cache::decoded(key, || {
+                let mut all = vec![0u8; raw_len as usize];
+                inflate(&mut file, &stored, packed, 0, &mut all, false)?;
+                Ok(all)
+            })?;
+            let part = usize::try_from(skip)
+                .ok()
+                .and_then(|at| block.get(at..at.checked_add(want)?))
+                .ok_or_else(|| Error::Value("selection lies outside the decoded body".into()))?;
+            out.copy_from_slice(part);
         }
         if stored.big_endian && elem > 1 {
             swap_in_place(out, elem);
         }
         Ok(())
     }
+}
+
+/// Decode the compressed body from element byte `skip` into `out`; `whole` also checks the end.
+fn inflate(
+    file: &mut File,
+    stored: &Stored,
+    packed: u64,
+    skip: u64,
+    out: &mut [u8],
+    whole: bool,
+) -> Result<()> {
+    file.seek(SeekFrom::Start(stored.start))?;
+    let body = file.take(packed);
+    if stored.encoding == Encoding::Zlib {
+        let mut z = ZlibDecoder::new(body);
+        fill(&mut z, stored.decoded_skip + skip, out)?;
+        if whole {
+            finish(&mut z)?;
+            let used = z.total_in();
+            if used != packed {
+                return Err(Error::Value(format!(
+                    "the zlib stream uses {used} of its {packed} declared compressed bytes"
+                )));
+            }
+        }
+    } else {
+        let mut g = MultiGzDecoder::new(body);
+        fill(&mut g, stored.decoded_skip + skip, out)?;
+        if whole {
+            finish(&mut g)?;
+        }
+    }
+    Ok(())
 }
 
 /// Discard `skip` decoded bytes, then fill `out` exactly.

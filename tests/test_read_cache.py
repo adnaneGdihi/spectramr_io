@@ -6,6 +6,7 @@ a fresh interpreter; this process never configures and reads with the cache off.
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import os
@@ -21,6 +22,8 @@ h5py = pytest.importorskip("h5py")
 native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
 
 from test_hdf5 import LAYOUTS, SELECTIONS, _data, _write  # noqa: E402
+from test_metaimage import _data as _mha_data  # noqa: E402
+from test_metaimage import write_mha  # noqa: E402
 from test_nifti import _data as _nifti_data  # noqa: E402
 from test_nifti import write as _write_nifti  # noqa: E402
 
@@ -224,6 +227,40 @@ def test_a_mutated_result_does_not_change_the_next_read(tmp_path):
         path,
     )
     assert got == {"same": True, "writeable": True, "hits": 2}
+
+
+def _gzip_nrrd(path, arr) -> str:
+    # Big-endian int16, gzip, and a byte skip that counts decoded bytes.
+    head = "NRRD0004\ntype: short\ndimension: 3\nsizes: {} {} {}\nendian: big\nencoding: gzip\n"
+    head = head.format(*arr.shape) + "byte skip: 8\n\n"
+    body = gzip.compress(b"JUNKJUNK" + arr.astype(">i2").tobytes(order="F"), mtime=0)
+    path.write_bytes(head.encode() + body)
+    return str(path)
+
+
+@pytest.mark.parametrize("fmt", ["mha", "nrrd"])
+def test_compressed_volume_planes_inflate_the_body_once(tmp_path, fmt):
+    # Each plane of a zlib or gzip body used to re-decode every byte before it; now one miss.
+    if fmt == "mha":
+        arr = _mha_data((6, 5, 4), "float32")
+        path = str(write_mha(tmp_path / "v.mha", arr, big=True, compress=True))
+        reader = "read_metaimage"
+    else:
+        arr = _mha_data((6, 5, 4), "int16")
+        path, reader = _gzip_nrrd(tmp_path / "v.nrrd", arr), "read_nrrd"
+    want = [_digest(getattr(native, reader)(path, (Ellipsis, k))[0]) for k in range(4)]
+    got = _child(
+        """
+        path, reader = ARGS
+        native.reader_cache_configure(1 << 20)
+        read = getattr(native, reader)
+        planes = [digest(read(path, (Ellipsis, k))[0]) for k in range(4)]
+        s = native.reader_cache_stats()
+        print(json.dumps({"planes": planes, "misses": s["misses"], "hits": s["hits"]}))
+        """,
+        (path, reader),
+    )
+    assert got == {"planes": want, "misses": 1, "hits": 3}
 
 
 def test_configure_keeps_the_first_budget_and_refuses_a_change():

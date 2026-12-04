@@ -49,12 +49,14 @@ pub enum BlockKey {
     H5Chunk(FileId, Arc<str>, u64),
     /// A whole `.nii.gz` stream, inflated.
     Inflated(FileId),
+    /// A MetaImage or NRRD compressed body starting at byte `start`, inflated.
+    Body(FileId, u64),
 }
 
 impl BlockKey {
     fn file(&self) -> FileId {
         match self {
-            BlockKey::H5Chunk(id, ..) | BlockKey::Inflated(id) => *id,
+            BlockKey::H5Chunk(id, ..) | BlockKey::Inflated(id) | BlockKey::Body(id, _) => *id,
         }
     }
 }

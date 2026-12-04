@@ -1,5 +1,6 @@
 //! The per-process reader cache: a byte-budgeted LRU of decoded compressed blocks (filtered HDF5
-//! chunks a selection uses partly, the inflated `.nii.gz` stream) and the open-file handles, both
+//! chunks a selection uses partly, the inflated `.nii.gz` stream, a compressed MetaImage or NRRD
+//! body a selection uses partly) and the open-file handles, both
 //! keyed by the file's identity. This module is the one owner of fork safety for reader state.
 //!
 //! - Uncompressed data is never cached: the OS page cache already holds it.
