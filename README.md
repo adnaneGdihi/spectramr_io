@@ -413,10 +413,12 @@ different operation.
 
 | operation | threads | native | existing path |
 |---|---|---|---|
-| linear resample 1×128×128×64 → 192×192×96 | 1 | 101.6 / 99.8 | sitk filter 68.3 / 68.6; owner `Resample` 80.1 / 88.6; torch 130.2 / 136.2 |
-| same | 4 | 27.2 / 26.8 | sitk filter 18.5 / 24.1; owner `Resample` 39.3 / 39.3; torch 73.2 / 68.9 |
-| Gaussian σ = 1.5, 128×128×64 float32 | 1 | 25.4 / 24.5 | scipy 18.1 / 18.0 |
-| same | 4 | 8.6 / 7.9 | scipy 17.6 / 17.9 |
+| linear resample 1×128×128×64 → 192×192×96 | 1 | 65.5 / 65.5 (was 81.2 on this machine) | sitk filter 62.0 / 62.5; owner `Resample` 80.1 / 88.6; torch 130.2 / 136.2 |
+| same | 4 | 18.9 / 19.1 (was 23.2) | sitk filter 17.6 / 17.4; owner `Resample` 39.3 / 39.3; torch 73.2 / 68.9 |
+| Gaussian σ = 1.5, 128×128×64 float32 | 1 | 6.0 / 6.0 | scipy 15.7 / 15.7 |
+| same | 4 | 1.7 / 1.8 | scipy 15.8 / 15.7 |
+| `Blur((1, 1, 1))` 1×256×256×64, spacing 0.9×0.9×2 | 1 | 21.5 / 21.7 (was 72.0) | owner 62.6 / 62.8 |
+| same | 4 | 9.1 / 9.0 (was 21.2) | owner 59.6 / 59.9 |
 | `robust_quantile(q=0.995)`, 8×256×256 float32 (native is single-threaded) | 1 | 1.13 / 1.15 | 9.72 / 9.50 (`host_select` 3.81 / 3.77) |
 | same | 4 | 1.24 / 1.16 | 3.92 / 3.46 (`host_select` 1.03 / 0.98) |
 | `np.percentile((0.5, 99.5))`, same input | 1 | 3.02 / 3.09 | 7.65 / 8.10 |

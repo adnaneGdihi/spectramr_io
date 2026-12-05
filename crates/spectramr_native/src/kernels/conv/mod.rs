@@ -34,7 +34,8 @@ mod tests_recursive;
 use super::super::core::{scoped_par, shape};
 use super::math::Real;
 pub use boundary::{ExtendMode, extension, mode_of};
-use lines::{Geom, for_each_line};
+use lines::{Geom, LANES, for_each_line};
+use multiversion::multiversion;
 
 /// NumPy's pairwise sum (`pairwise_sum`, unroll 8, block 128) in the element type, as its
 /// float32 and float64 `add.reduce` loops accumulate.
@@ -149,6 +150,11 @@ fn correlate_tile(
     sym: i32,
 ) {
     let s2 = w.len() - s1 - 1;
+    if lanes == LANES {
+        let (t, _) = t.as_chunks::<LANES>();
+        let (o, _) = out.as_chunks_mut::<LANES>();
+        return correlate_full(t, &mut o[..n], w, s1, sym);
+    }
     for l in 0..n {
         let c = l + s1;
         let o = &mut out[l * lanes..(l + 1) * lanes];
@@ -178,6 +184,57 @@ fn correlate_tile(
                 }
             }
         }
+    }
+}
+
+/// [`correlate_tile`] on a full bundle: the same operations in the same order on fixed-width rows,
+/// so each tap is one vector multiply and add per lane group.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2"))]
+fn correlate_full(t: &[[f64; LANES]], out: &mut [[f64; LANES]], w: &[f64], s1: usize, sym: i32) {
+    let s2 = w.len() - s1 - 1;
+    match sym {
+        1 => rows(out, s1, |o, c| {
+            let mut acc = mul(&t[c], w[s1]);
+            for j in (1..=s1).rev() {
+                let (lo, hi) = (&t[c - j], &t[c + j]);
+                for k in 0..LANES {
+                    acc[k] += (lo[k] + hi[k]) * w[s1 - j];
+                }
+            }
+            *o = acc;
+        }),
+        -1 => rows(out, s1, |o, c| {
+            let mut acc = mul(&t[c], w[s1]);
+            for j in (1..=s1).rev() {
+                let (lo, hi) = (&t[c - j], &t[c + j]);
+                for k in 0..LANES {
+                    acc[k] += (lo[k] - hi[k]) * w[s1 - j];
+                }
+            }
+            *o = acc;
+        }),
+        _ => rows(out, s1, |o, c| {
+            let mut acc = mul(&t[c + s2], w[s1 + s2]);
+            for (i, &wk) in w[..s1 + s2].iter().enumerate() {
+                let r = &t[c - s1 + i];
+                for k in 0..LANES {
+                    acc[k] += r[k] * wk;
+                }
+            }
+            *o = acc;
+        }),
+    }
+}
+
+#[inline(always)]
+fn mul(r: &[f64; LANES], w: f64) -> [f64; LANES] {
+    r.map(|v| v * w)
+}
+
+#[inline(always)]
+fn rows(out: &mut [[f64; LANES]], s1: usize, f: impl Fn(&mut [f64; LANES], usize)) {
+    for (l, o) in out.iter_mut().enumerate() {
+        f(o, l + s1);
     }
 }
 

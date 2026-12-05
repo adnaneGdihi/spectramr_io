@@ -77,25 +77,75 @@ pub fn for_each_line<S: Real, T: Real>(
         for &b in part.iter() {
             let first = b * LANES;
             let lanes = LANES.min(lines - first);
-            for lane in 0..lanes {
-                let base = g.base(first + lane);
-                for p in 0..g.n {
+            let base = g.base(first);
+            // The bundle's lines sit side by side in memory: copy whole rows rather than walk each
+            // line down a large stride (which thrashes one cache set per lane).
+            let side = g.inner > 1 && first % g.inner + lanes <= g.inner;
+            if side {
+                for (p, row) in tile[pad.0 * lanes..(pad.0 + g.n) * lanes]
+                    .chunks_exact_mut(lanes)
+                    .enumerate()
+                {
                     let at = base + p * g.inner;
-                    // SAFETY: `at` indexes this bundle's own line inside the buffer (checked
-                    // shape), read before this bundle writes it.
-                    let v = match src {
-                        Some(s) => s[at].to_f64(),
-                        None => unsafe { *out.at(at) }.to_f64(),
-                    };
-                    tile[(pad.0 + p) * lanes + lane] = v;
+                    match src {
+                        Some(s) => {
+                            for (v, x) in row.iter_mut().zip(&s[at..at + lanes]) {
+                                *v = x.to_f64();
+                            }
+                        }
+                        None => {
+                            for (k, v) in row.iter_mut().enumerate() {
+                                // SAFETY: this bundle's own lines, read before it writes them.
+                                *v = unsafe { *out.at(at + k) }.to_f64();
+                            }
+                        }
+                    }
+                }
+            } else {
+                let mut bases = [0usize; LANES];
+                for (lane, b) in bases[..lanes].iter_mut().enumerate() {
+                    *b = g.base(first + lane);
+                }
+                for (p, row) in tile[pad.0 * lanes..(pad.0 + g.n) * lanes]
+                    .chunks_exact_mut(lanes)
+                    .enumerate()
+                {
+                    let off = p * g.inner;
+                    match src {
+                        Some(s) => {
+                            for (v, &b) in row.iter_mut().zip(&bases) {
+                                *v = s[b + off].to_f64();
+                            }
+                        }
+                        // SAFETY: the index is this bundle's own line inside the buffer (checked
+                        // shape), read before this bundle writes it.
+                        None => {
+                            for (v, &b) in row.iter_mut().zip(&bases) {
+                                *v = unsafe { *out.at(b + off) }.to_f64();
+                            }
+                        }
+                    }
                 }
             }
             op(&mut tile[..rows * lanes], lanes, &mut res[..g.n * lanes]);
-            for lane in 0..lanes {
-                let base = g.base(first + lane);
-                for p in 0..g.n {
-                    // SAFETY: as above; no other bundle writes this line.
-                    unsafe { *out.at(base + p * g.inner) = T::from_f64(res[p * lanes + lane]) };
+            if side {
+                for (p, row) in res[..g.n * lanes].chunks_exact(lanes).enumerate() {
+                    let at = base + p * g.inner;
+                    for (k, &v) in row.iter().enumerate() {
+                        // SAFETY: as above; no other bundle writes these lines.
+                        unsafe { *out.at(at + k) = T::from_f64(v) };
+                    }
+                }
+            } else {
+                let mut bases = [0usize; LANES];
+                for (lane, b) in bases[..lanes].iter_mut().enumerate() {
+                    *b = g.base(first + lane);
+                }
+                for (p, row) in res[..g.n * lanes].chunks_exact(lanes).enumerate() {
+                    for (&v, &b) in row.iter().zip(&bases) {
+                        // SAFETY: as above; no other bundle writes this line.
+                        unsafe { *out.at(b + p * g.inner) = T::from_f64(v) };
+                    }
                 }
             }
         }

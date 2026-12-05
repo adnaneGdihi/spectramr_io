@@ -49,8 +49,18 @@ pub fn linear<T: Pixel>(v: &Vol<'_, T>, ci: [f64; 3]) -> f64 {
         b[a] = (base as usize).min(v.size[a] - 1);
         has[a] = d[a] > 0.0 && b[a] + 1 < v.size[a];
     }
-    let g =
-        |di: usize, dj: usize, dk: usize| -> f64 { v.at(b[0] + di, b[1] + dj, b[2] + dk).to_f64() };
+    let base = (b[0] * v.size[1] + b[1]) * v.size[2] + b[2];
+    let step = [v.size[1] * v.size[2], v.size[2], 1];
+    debug_assert!(base < v.data.len());
+    let g = |di: usize, dj: usize, dk: usize| -> f64 {
+        // SAFETY: `b < size` on every axis, and a `+ 1` is taken only where `has` holds, i.e.
+        // `b + 1 < size`, so the index is inside the volume.
+        unsafe {
+            *v.data
+                .get_unchecked(base + di * step[0] + dj * step[1] + dk * step[2])
+        }
+        .to_f64()
+    };
     let lerp = |a: f64, b: f64, t: f64| a + (b - a) * t;
     let x = |dj: usize, dk: usize| {
         if has[0] {

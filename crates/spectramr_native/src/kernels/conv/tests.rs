@@ -56,10 +56,15 @@ fn reference_line(x: &[f64], w: &[f64], mode: ExtendMode) -> Vec<f64> {
     (0..n)
         .map(|l| {
             let c = l + s1;
-            if sym > 0 {
+            if sym != 0 {
                 let mut v = e[c] * w[s1];
                 for j in (1..=s1).rev() {
-                    v += (e[c - j] + e[c + j]) * w[s1 - j];
+                    let pair = if sym > 0 {
+                        e[c - j] + e[c + j]
+                    } else {
+                        e[c - j] - e[c + j]
+                    };
+                    v += pair * w[s1 - j];
                 }
                 v
             } else {
@@ -75,11 +80,19 @@ fn reference_line(x: &[f64], w: &[f64], mode: ExtendMode) -> Vec<f64> {
 
 #[test]
 fn correlate1d_matches_the_per_line_reference_on_every_axis() {
-    let shape = [5usize, 19, 3];
+    // Full, partial and boundary-crossing bundles; symmetric, antisymmetric and asymmetric taps.
+    for shape in [[5usize, 19, 3], [3, 40, 32]] {
+        each_case(shape);
+    }
+}
+
+fn each_case(shape: [usize; 3]) {
     let x = vol(shape.iter().product(), 3);
     let weights = [
         gaussian_weights(1.3, 4.0).unwrap(),
         vec![0.2, -0.5, 1.0, 0.25],
+        vec![-0.5, 0.0, 0.5],
+        vec![0.1, 0.3, 1.0, -0.2, 0.4],
     ];
     for w in &weights {
         for mode in [
