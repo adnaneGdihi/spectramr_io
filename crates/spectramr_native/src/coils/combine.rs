@@ -16,7 +16,7 @@
 //! reals for the root.
 
 use super::super::core::error::{Error, Result};
-use super::super::core::scoped_par::{self, PAR_MIN_BYTES};
+use super::super::core::scoped_par;
 use super::super::kernels::math::Real;
 use super::super::kernels::math::reduce::{Magnitude, rss_eps_threads};
 use num_complex::Complex;
@@ -59,11 +59,7 @@ pub fn unit_coil_rss_threads<M: OverRoot>(
     if post == 0 || c == 0 {
         return Ok(());
     }
-    let t = if 2 * std::mem::size_of_val(maps) < PAR_MIN_BYTES {
-        1
-    } else {
-        threads
-    };
+    let t = scoped_par::threads_for(2 * std::mem::size_of_val(maps), threads);
     scoped_par::try_for_each_run(out, post, t, |first, run| -> Result<()> {
         for (k, row) in run.chunks_exact_mut(post).enumerate() {
             let r = first + k;
@@ -100,11 +96,7 @@ pub fn sense_threads<T: Real>(
     if post == 0 {
         return Ok(());
     }
-    let t = if 3 * std::mem::size_of_val(img) < PAR_MIN_BYTES {
-        1
-    } else {
-        threads
-    };
+    let t = scoped_par::threads_for(3 * std::mem::size_of_val(img), threads);
     scoped_par::try_for_each_run(out, post, t, |first, run| -> Result<()> {
         for (k, row) in run.chunks_exact_mut(post).enumerate() {
             let p = first + k;

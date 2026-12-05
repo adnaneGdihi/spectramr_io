@@ -34,11 +34,7 @@ fn map_indexed<T: Real>(
 ) -> Result<()> {
     same(x.len(), out.len(), "output")?;
     // Below the threshold a call runs inline: starting threads costs more than the work.
-    let threads = if std::mem::size_of_val(out) < scoped_par::PAR_MIN_BYTES {
-        1
-    } else {
-        threads
-    };
+    let threads = scoped_par::threads_for(std::mem::size_of_val(out), threads);
     scoped_par::try_for_each_run(out, CHUNK, threads, |first, run| -> Result<()> {
         let base = first * CHUNK;
         for (k, o) in run.iter_mut().enumerate() {
@@ -107,11 +103,7 @@ pub fn add_noise<T: Real>(
     threads: usize,
 ) -> Result<()> {
     same(x.len(), out.len(), "output")?;
-    let threads = if std::mem::size_of_val(out) < scoped_par::PAR_MIN_BYTES {
-        1
-    } else {
-        threads
-    };
+    let threads = scoped_par::threads_for(std::mem::size_of_val(out), threads);
     scoped_par::try_for_each_run(out, CHUNK, threads, |first, run| -> Result<()> {
         let mut z = vec![0f32; run.len().min(CHUNK)];
         for (k, o) in run.chunks_mut(CHUNK).enumerate() {

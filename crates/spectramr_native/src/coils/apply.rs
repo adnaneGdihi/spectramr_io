@@ -15,7 +15,7 @@
 //! result does not depend on the thread count. No scratch.
 
 use super::super::core::error::{Error, Result};
-use super::super::core::scoped_par::{self, PAR_MIN_BYTES};
+use super::super::core::scoped_par;
 use super::super::kernels::math::elementwise::mul_real;
 use num_complex::Complex;
 
@@ -101,7 +101,7 @@ pub fn zero_coils_threads<E: CoilElem>(
         .map(|d| d.iter().any(|&v| v))
         .collect();
     let bytes = 2 * std::mem::size_of_val(x);
-    let t = if bytes < PAR_MIN_BYTES { 1 } else { threads };
+    let t = scoped_par::threads_for(bytes, threads);
     scoped_par::try_for_each_run(out, post, t, |first, run| -> Result<()> {
         for (k, row) in run.chunks_exact_mut(post).enumerate() {
             let r = first + k;

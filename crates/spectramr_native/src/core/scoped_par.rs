@@ -80,6 +80,16 @@ fn joined<T>(r: thread::Result<T>) -> T {
 /// Below this many bytes of work a call runs inline; threads cost ~20 us to start.
 pub const PAR_MIN_BYTES: usize = 1 << 20;
 
+/// The threads a call touching `bytes` of memory should use: 1 below [`PAR_MIN_BYTES`], else
+/// `threads` (at least 1).
+pub fn threads_for(bytes: usize, threads: usize) -> usize {
+    if bytes < PAR_MIN_BYTES {
+        1
+    } else {
+        threads.max(1)
+    }
+}
+
 /// `f` over `x` cut into at most `n` contiguous runs, results in run order.
 pub fn map_runs<I: Sync, O: Send>(x: &[I], n: usize, f: impl Fn(&[I]) -> O + Sync) -> Vec<O> {
     let n = n.min(x.len()).max(1);
