@@ -1100,7 +1100,7 @@ side of `data/volumes/encodings.py`) and per direct file write elsewhere under `
 Parity: L1 = read back by the original library (and the Rust reader where one exists) gives
 bitwise arrays, dtype, shape, affine and the fields the owner sets; L2 = byte-identical file.
 
-Counts: 37 rows; exists 2, written 9, to write 19, Python by design 7.
+Counts: 37 rows; exists 2, written 11, to write 17, Python by design 7.
 
 | # | feature (owner file:line) | status | Rust owner | parity target |
 |---|---|---|---|---|
@@ -1109,10 +1109,10 @@ Counts: 37 rows; exists 2, written 9, to write 19, Python by design 7.
 | 3 | NIfTI dtypes: nibabel's set (u8 i8 i16 u16 i32 u32 f32 f64 c64 c128); bool, f16 refused; i64/u64 refused without an explicit dtype | written | `core/nifti_writer.rs` | same accept/refuse set |
 | 4 | NIfTI geometry: sform from the affine (code 2), qform code 0 with nibabel's quaternion and pixdim from column norms, `set_zooms`, `set_xyzt_units` (service.py:80) | written | `core/nifti_writer.rs` | L1 affine; L2 except quaternion ulps |
 | 5 | `encodings.write_nifti` recipe: qform code 1, sform 0, `(X,Y,Z,1,C)` vector intent for C > 1 (encodings.py:117; callers `plane/image.py:136`, `volumes/image.py:248`) | written (`recipe="scanner"`) | `core/nifti_writer.rs` (same builder, other recipe) | L1 |
-| 6 | PNG encoder `python_png`/`native_png` (python_encoders.py:38, native_encoders.py:69) | exists (encoder); publishing goes through the non-atomic `write_png`, not yet `core/publish.rs` | `core/png_writer.rs` | L1 (pixels via Pillow) |
+| 6 | PNG encoder `python_png`/`native_png` (python_encoders.py:38, native_encoders.py:69) | exists (encoder); `write_png` publishes through `core/publish.rs` | `core/png_writer.rs` | L1 (pixels via Pillow) |
 | 7 | PNG grid `python_png_grid`/`native_png_grid` (`make_grid`, `*255+0.5`, clamp) (native_encoders.py:76) | to write | grid layout in Rust; encode `core/png_writer.rs` | L1 pixels |
-| 8 | HDF5 encoder `python_h5`: one contiguous dataset per key (python_encoders.py:53) | to write (owner decision, below) | `core/hdf5_writer*.rs` | L1 (h5py + `hdf5-reader`) |
-| 9 | HDF5 chunked + gzip (+shuffle), complex `{r,i}` compound, bool enum, vlen UTF-8 string attributes (kspace_export.py:71, h5_kspace_layout.py:26) | to write (owner decision, below) | `core/hdf5_writer*.rs`, type conventions from `core/hdf5_types.rs` | L1 |
+| 8 | HDF5 encoder `python_h5`: one contiguous dataset per key (python_encoders.py:53) | written (`write_h5`) | `core/hdf5_writer*.rs` | L1 (h5py + `read_hdf5`); datatype messages L2 |
+| 9 | HDF5 chunked + gzip (+shuffle), complex `{r,i}` compound, bool enum, vlen UTF-8 string attributes (kspace_export.py:71, h5_kspace_layout.py:26) | written (`write_h5(compression="gzip", compression_opts, shuffle, chunks, attrs)`) | `core/hdf5_writer*.rs`, type conventions from `core/hdf5_types.rs` | L1 |
 | 10 | `.npy` encoder `python_npy` (python_encoders.py:62) | written (`write_npy`) | `core/npy_writer.rs` (descr table shared with `core/npy.rs`) | L2 |
 | 11 | `.npz` deflated `python_npz` (`np.savez_compressed`) (python_encoders.py:70) | written (`write_npz`) | `core/npz_writer.rs` | L1 (zip dates, deflate bytes and sizes differ; members inflate to row 10's bytes) |
 | 12 | `.npz` stored (`np.savez`; no owner caller) | written (`compressed=False`) | `core/npz_writer.rs` | L2 bar the zip dates |
@@ -1181,6 +1181,12 @@ load ~1.7, page cache warm, `~/.cache` on NVMe:
 | 320x320x32 float32 `.npy` | 941 / 995 | 989 / 1043 | 634 | 73 |
 | (16, 320, 320) complex64 `.npy` | 976 / 1011 | 1026 / 1033 | 634 | 86 |
 | (16, 320, 320) complex64 `.npz` (deflated) | 30 | 51 | 670 | 86 |
+| (16, 320, 320) complex64 `.h5` contiguous (`write_arrays`) | 913 / 957 / 862 | 185 / 966 / 898 | 638 | 87 |
+| `write_kspace_volume` (pred, target (16, 320, 320, 1) complex64, mask uint8, gzip 1, 3 attrs) | 21 / 20 / 20 | 58 / 57 / 55 | 672 | 87 |
+
+The two HDF5 rows ran three times (2026-12-05, load 1.5 to 2.7); the plane's first `.h5` run
+(185) is an outlier the two repeats and a direct timing (20 ms, as `write_npy`) do not show.
+`write_kspace_volume` MiB/s counts one of the two complex volumes; the plane ran one thread.
 
 Peak RSS is `ru_maxrss` of the child and is dominated by imports: the owner's module imports torch
 (about 560 MiB more than the plane's process). The writes themselves were not isolated: the
@@ -1188,20 +1194,37 @@ high-water mark before the first write already holds the float64/complex128 temp
 the input (26 to 52 MiB), so a writer's own peak below that does not show. The one visible case is
 the owner's `.npz`, 36 MiB above it (zipfile buffering); the plane's bound is its module docs'
 formula (one 1 MiB gather chunk plus the gzip or deflate state). `.npy` is bound by the write and
-fsync, so both sides are close. The benchmark script is not in the tree (it ran from the agent's
-scratch directory). Not measured: cold cache, the cluster's file systems, gzip
+fsync, so both sides are close. Reproduce with `python native/profile/writers_bench.py --out DIR`.
+Not measured: cold cache, the cluster's file systems, gzip
 threads > 1.
 
-### HDF5 (rows 8, 9, 26, 27, 34, 35): the plan
+### HDF5 (rows 8, 9): `write_h5`
 
-The library reads HDF5 through `hdf5-reader` (read-only). The writer is to be hand-written as the
-subset the owners use, in `core/hdf5_writer*.rs` (files under 300 lines): superblock, object
-headers, contiguous and chunked (v1 B-tree) layouts, the deflate and shuffle filters, the `{r, i}`
-compound and the bool enum from the conventions in `core/hdf5_types.rs`, and variable-length UTF-8
-string attributes (a global heap), so that h5py returns `str` for the attributes
-`KSpaceVolumeExporter` stamps. Oracles: h5py and `hdf5-reader`. Adopting `rust-hdf5` 0.7.16 (pure
-Rust, read and write) instead would be a second HDF5 implementation beside `hdf5-reader` unless
-the readers moved to it too, which is an owner decision, not part of this plan.
+`write_h5(path, arrays, *, compression=None, compression_opts=None, shuffle=False, chunks=None,
+attrs=None, threads=1)` is h5py's `create_dataset(key, data=a, ...)` per array plus
+`f.attrs[k] = str` per attribute. It is hand-written on the reader's definitions: `hdf5_types.rs`
+owns both directions of the element types (`elem_of` reads, `type_message` writes),
+`hdf5_filters.rs` owns the shuffle both ways, and checksums and filter ids come from
+`hdf5-reader`. No second HDF5 library. The file is superblock v2, object headers v2, compact links
+in the root group, contiguous or chunked layout (v3, v1 B-tree, every node at libhdf5's full 2K =
+64-entry size), shuffle and zlib deflate (libdeflate, levels 0-9), and one global heap for the
+string attributes. `chunks=None` with a filter on takes h5py's `guess_chunk` (ported, pinned on
+the owners' shapes); `chunks=True` guesses without a filter; a dict gives shapes per key.
+
+| what | level | pinned by (`test_writers_h5.py`, `core/hdf5_*_tests.rs`) |
+|---|---|---|
+| arrays, every dtype bar float16, C/F/strided/reversed/0-d/empty, contiguous or chunked | L1: h5py and `read_hdf5` return them bitwise with their dtype | `test_every_dtype_and_layout_reads_back_as_h5py_writes_it` (13 dtypes x 5 option sets) |
+| datatype message per dtype, including the `{r, i}` compound and the bool enum | L2: the bytes h5py's own file holds | the same test (`get_type().encode()`), `every_message_is_the_one_h5py_writes` |
+| chunk shape, filter ids, flags and client data, fill time, allocation time, fill value | equal to an h5py-written oracle | `_plists` in the same test |
+| `str` attributes | variable-length UTF-8, as h5py writes them; values equal, `''` included | `test_the_kspace_export_volume_matches_the_owner` |
+| multi-level chunk B-trees | random single-element and slice reads through libhdf5's B-tree lookup | `test_multi_level_chunk_trees_serve_random_reads` (9100 chunks, 3 levels) |
+| the file as a whole | not L2: h5py writes superblock v0 with symbol-table groups and its own allocation order, and zlib's deflate stream | — |
+
+Refused, each naming itself: float16 (`NotImplementedError`; neither `read_hdf5` nor the npy
+reader reads it yet, row-level decision pending with the npy round trip), big-endian arrays
+(the reader reads little-endian only), names with `/` (h5py would create groups), compression
+other than gzip, attribute values that are not `str`. Not covered: rows 34 and 35 copy arbitrary
+groups and attributes of any type from a source file, which is wider than this subset.
 
 ## Duplicates removed at the switch
 

@@ -3,7 +3,8 @@
 Each (case, side) runs in its own child process, so ``ru_maxrss`` is that writer's peak alone
 (the owner's includes its torch import). MiB/s is input bytes over the median wall time of
 ``--reps`` writes after one warm-up. Inputs: a 320x320x32 float32 volume and a (16, 320, 320)
-complex64 k-space volume. Writes go to ``--out`` (not /tmp, which is a small tmpfs here).
+complex64 k-space volume (``k_export``: written twice, as pred and target, plus a uint8 mask; the
+MiB/s counts one copy). Writes go to ``--out`` (not /tmp, which is a small tmpfs here).
 
 usage: python native/profile/writers_bench.py --out DIR [--reps 7] [--cases vol_nii,...]
 """
@@ -27,6 +28,8 @@ SUFFIX = {
     "vol_npy": ".npy",
     "k_npy": ".npy",
     "k_npz": ".npz",
+    "k_h5": ".h5",
+    "k_export": ".h5",
 }
 
 
@@ -38,19 +41,40 @@ def _input(case: str) -> np.ndarray:
     return (r.standard_normal(shape) + 1j * r.standard_normal(shape)).astype(np.complex64)
 
 
+def _export(side: str, path: Path, a: np.ndarray):
+    """``write_kspace_volume``: pred and target (C, H, W, 1) complex64, mask (H, W, 1), gzip 1."""
+    pred = a[..., None]
+    mask = (np.abs(a[0]) > 1).astype(np.uint8)[..., None]
+    attrs = {"rung": "R4", "file_id": "f", "applied": "{}"}
+    if side == "owner":
+        from spectramr.data.writers.kspace_export import write_kspace_volume
+
+        return lambda: write_kspace_volume(path, pred, pred, mask, attrs)
+    import spectramr_native as native
+
+    arrays = {"pred": pred, "target": pred, "mask": mask}
+    return lambda: native.write_h5(
+        path, arrays, compression="gzip", compression_opts=1, attrs=attrs
+    )
+
+
 def _call(case: str, side: str, path: Path, a: np.ndarray):
     suffix = SUFFIX[case]
+    if case == "k_export":
+        return _export(side, path, a)
     if side == "owner":
         from spectramr.data.writers.service import WriterService
 
         w = WriterService("python")
-        if suffix in (".npy", ".npz"):
+        if suffix in (".npy", ".npz", ".h5"):
             return lambda: w.write_arrays(path, {"data": a})
         return lambda: w.write_volume(path, a, np.eye(4))
     import spectramr_native as native
 
     if suffix == ".npz":
         return lambda: native.write_npz(path, {"data": a})
+    if suffix == ".h5":
+        return lambda: native.write_h5(path, {"data": a})
     if suffix == ".npy":
         return lambda: native.write_npy(path, a)
     level = 1 if suffix == ".nii.gz" else None
