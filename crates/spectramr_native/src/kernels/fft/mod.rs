@@ -24,6 +24,7 @@
 //! SIMD: rustfft's own run-time dispatch (AVX/SSE/scalar); the copies are plain loops.
 
 use super::super::core::error::{Error, Result};
+mod column;
 mod pass;
 mod plan;
 #[cfg(test)]
@@ -121,8 +122,14 @@ pub fn transform_threads<T: FftReal>(
     if dst.is_empty() {
         return Ok(());
     }
-    let a0 = axes[0];
+    let (a0, last) = (axes[0], axes[axes.len() - 1]);
     let inner: Vec<usize> = axes.iter().map(|&a| a - a0).collect();
+    let lead: usize = shape[..a0].iter().product();
+    let tail: usize = shape[last + 1..].iter().product();
+    if column::wanted(lead, tail, std::mem::size_of_val(dst), threads) {
+        let sub = &shape[a0..=last];
+        return column::by_column(src, dst, sub, &inner, tail, dir, conv, threads);
+    }
     let plan = UnitPlan::new(&shape[a0..], &inner, dir, conv);
     let unit_len = plan.len();
     scoped_par::try_for_each_run(dst, unit_len, threads, |first, run| {
