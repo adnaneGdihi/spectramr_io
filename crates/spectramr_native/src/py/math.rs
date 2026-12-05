@@ -3,12 +3,13 @@
 //! same dtype, not overlapping), checks `out`'s shape against the one the op produces, and runs
 //! with the GIL released. They exist for the parity tests; production wiring is a later phase.
 
+use super::super::core::error::Error;
 use super::super::core::reader::{Sample, as_bytes, as_bytes_mut};
 use super::super::kernels::math::crop_or_pad::Plan;
 use super::super::kernels::math::fill::{Fill, fill_for};
 use super::super::kernels::math::pad::{PadMode, crop_maps, flip_maps, pad_maps};
 use super::super::kernels::math::permute::{permute_into, permuted_shape};
-use super::super::kernels::math::stack::stack_into;
+use super::super::kernels::math::stack::stack_threads;
 use super::super::transforms::spatial;
 use super::plane::{
     Six, by_dtype, err, mode_of, no_overlap, pairs, same_dtype, shape_of, threads_of, with_io,
@@ -136,6 +137,35 @@ fn permute_into_py(
     }))
 }
 
+/// Why a stack was refused: entry `k`'s shape is not entry 0's, `out` is not the stacked shape,
+/// or the kernel failed.
+pub(super) enum StackError {
+    Entry(usize),
+    Out(Vec<usize>),
+    Kernel(Error),
+}
+
+/// `torch.stack` over the elements' bytes into `dst` of shape `dst_shape`: the one body of
+/// `stack_into` (numpy, the caller's `out`) and `plane_stack` (torch, a new tensor). The
+/// entries check the dtypes, which they read differently.
+pub(super) fn stack_bytes(
+    shapes: &[Vec<usize>],
+    items: &[&[u8]],
+    dst_shape: &[usize],
+    dst: &mut [u8],
+    threads: usize,
+) -> Result<(), StackError> {
+    if let Some(k) = shapes.iter().position(|s| *s != shapes[0]) {
+        return Err(StackError::Entry(k));
+    }
+    let mut want = vec![shapes.len()];
+    want.extend_from_slice(&shapes[0]);
+    if dst_shape != want {
+        return Err(StackError::Out(want));
+    }
+    stack_threads(items, dst, threads).map_err(StackError::Kernel)
+}
+
 /// `torch.stack(xs)` into `out` (shape `(len(xs), *xs[0].shape)`), parallel over items.
 #[pyfunction]
 #[pyo3(name = "stack_into")]
@@ -147,26 +177,27 @@ fn stack_into_py(
     let first = xs
         .first()
         .ok_or_else(|| PyValueError::new_err("stack expects a non-empty list"))?;
-    let shape = shape_of(first)?;
-    for (k, x) in xs.iter().enumerate() {
+    let shapes = xs.iter().map(shape_of).collect::<PyResult<Vec<_>>>()?;
+    for x in &xs {
         no_overlap(py, x, out)?;
         same_dtype(py, x, out)?;
-        if shape_of(x)? != shape {
-            return Err(PyValueError::new_err(format!(
-                "stack expects each array to be equal size, but got {shape:?} at entry 0 and {:?} at entry {k}",
-                shape_of(x)?
-            )));
-        }
     }
-    let mut want = vec![xs.len()];
-    want.extend_from_slice(&shape);
-    want_shape(&shape_of(out)?, &want)?;
+    let out_shape = shape_of(out)?;
     by_dtype!(same_dtype(py, first, out)?, T => {
         let rs = xs.iter().map(|x| x.extract::<numpy::PyReadonlyArrayDyn<'_, T>>()).collect::<PyResult<Vec<_>>>()?;
-        let srcs = rs.iter().map(|r| super::c_slice("xs[i]", r)).collect::<PyResult<Vec<&[T]>>>()?;
+        let srcs = rs.iter().map(|r| super::c_slice("xs[i]", r).map(as_bytes)).collect::<PyResult<Vec<&[u8]>>>()?;
         let mut ow: numpy::PyReadwriteArrayDyn<'_, T> = out.extract()?;
-        let dst = super::c_slice_mut("out", &mut ow)?;
-        py.detach(|| stack_into(&srcs, dst)).map_err(err)
+        let dst = as_bytes_mut(super::c_slice_mut("out", &mut ow)?);
+        let t = threads_of(None)?;
+        match py.detach(|| stack_bytes(&shapes, &srcs, &out_shape, dst, t)) {
+            Ok(()) => Ok(()),
+            Err(StackError::Entry(k)) => Err(PyValueError::new_err(format!(
+                "stack expects each array to be equal size, but got {:?} at entry 0 and {:?} at entry {k}",
+                shapes[0], shapes[k]
+            ))),
+            Err(StackError::Out(want)) => want_shape(&out_shape, &want),
+            Err(StackError::Kernel(e)) => Err(err(e)),
+        }
     })
 }
 
