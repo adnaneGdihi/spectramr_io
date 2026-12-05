@@ -89,13 +89,14 @@ fn every_interpolator_is_bitwise_across_thread_counts() {
 }
 
 #[test]
-fn labels_resample_by_nearest_only_and_keep_their_values() {
+fn integer_images_keep_their_values_on_their_own_grid() {
     let g = grid([5, 6, 4], [1.0; 3], [0.0; 3], false);
     let src: Vec<i16> = (0..120).map(|i| (i % 7) as i16 - 3).collect();
-    let mut dst = vec![0i16; 120];
-    resample_threads(&src, &g, &mut dst, &g, 1, &[], Interp::Nearest, 0.0, 2).unwrap();
-    assert_eq!(src, dst);
-    assert!(resample_threads(&src, &g, &mut dst, &g, 1, &[], Interp::Linear, 0.0, 2).is_err());
+    for interp in [Interp::Nearest, Interp::Linear] {
+        let mut dst = vec![0i16; 120];
+        resample_threads(&src, &g, &mut dst, &g, 1, &[], interp, 0.0, 2).unwrap();
+        assert_eq!(src, dst, "{interp:?}");
+    }
 }
 
 #[test]

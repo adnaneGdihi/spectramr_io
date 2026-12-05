@@ -33,7 +33,11 @@ pub fn origin(a: &Affine) -> [f64; 3] {
 /// The FMA order is OpenBLAS's 3-wide dot product in numpy's `pts @ rzs.T`, found by search and
 /// bitwise on 1,800 random elements; `mul_add` is a correctly rounded FMA on every target.
 pub fn apply(a: &Affine, v: [i64; 3]) -> [f64; 3] {
-    let p = v.map(|x| x as f64);
+    apply_point(a, v.map(|x| x as f64))
+}
+
+/// [`apply`] for one real point (`image_center`'s half-integer centre index).
+pub fn apply_point(a: &Affine, p: [f64; 3]) -> [f64; 3] {
     [0, 1, 2].map(|i| p[2].mul_add(a[i][2], p[0].mul_add(a[i][0], p[1] * a[i][1])) + a[i][3])
 }
 

@@ -10,6 +10,7 @@ pub mod batch;
 pub mod cast;
 pub mod geometry;
 pub mod image;
+pub mod itk_grid;
 pub mod layout;
 pub mod precision;
 pub mod subject;
