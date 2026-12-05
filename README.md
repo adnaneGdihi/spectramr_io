@@ -536,6 +536,46 @@ after the flip:
 The `lam` loader at 4 workers is about 10% slower: each Python step hands the subject back,
 runs it and lifts it again.
 
+Every stock operation, `RandomGamma` included (its log-gamma draws go through libm `exp`), is a
+Rust stage. A queue visit with a stock `UniformSampler`, `WeightedSampler` or `LabelSampler` runs
+on the item path; the weighted ones read their map with the GIL held once per visit and draw
+centres from `sampling::weighted`'s table (the frozen `queue+` digests are unchanged).
+
+## Project transforms (`transforms/project`, `spectramr.data.plane.project`, not wired)
+
+The project's `data/transforms/` classes, built beside their owners under the same names (the
+checkpoint signature hashes class names); nothing is registered or used by a chain builder yet.
+A Rust stage is a composition of existing kernels; a Python step runs the owner's
+`apply_transform`. Tensor entries that are not images (`coil_keep`, `noise_covariance`,
+`acquired_extent`) are lifted and handed back when a stage writes them; an image a stage builds
+shares its source's tensor and is materialised by a copying call like any copy-on-write image.
+Parity tests run each owner on its backend's subjects (torchio and `data/volumes`) and compare
+keys in order, image classes, data bytes, affines, tensor entries and history
+(`tests/unit/data/plane/project/`); the `project[...]` digests freeze the plane's outputs.
+
+| owner | here | parity |
+|---|---|---|
+| `StampAcquiredExtent`, `RefuseSpatialAugmentationOfPaddedSlice` | `project::bookkeeping` | bitwise; same error text |
+| `_NoOpTransform`, `_SyncSubjectAttributes`, `_KSpaceToInputTransform` | `project::bookkeeping` | bitwise (the owner's debug line for a subject without k-space is not logged) |
+| `EnsureSpatialConsistency` | `project::bookkeeping` | bitwise |
+| `_ValDebugStats`, `LoadAcquisitionMetadata`, `LoadDWIMetadata` | Python steps (the Python logger; sidecar reads) | the owner's code |
+| `CoilSubset` | `project::coils` on `coils::{dropout, apply, combine}` | bitwise; unit-RSS maps 2 float32 ulp |
+| `CoilDropout` | same, keep set from the `"CoilDropout"` stream | bitwise given the owner's keep set; draws by distribution |
+
+Three chains on a subject of 16-coil `(16, 320, 320, 1)` complex64 `input` and `target`, maps,
+magnitude maps and a 16x16 covariance, each call on a fresh subject with the default copy;
+owner = `data/volumes` `Compose` of the owner classes. Median of 10 after 2 warm-ups, two runs,
+i5-1145G7, one niced process per thread count (ms, owner / plane):
+
+| chain | 1 thread | 4 threads |
+|---|---|---|
+| `CoilSubset(keep=8 of 16)` (full reference) | 43.7 / 21.0, 43.3 / 17.7 | 23.7 / 19.4, 23.2 / 18.8 |
+| `EnsureSpatialConsistency`, `StampAcquiredExtent`, `CoilSubset(subset)`, `_SyncSubjectAttributes` | 36.7 / 12.7, 37.1 / 12.3 | 22.0 / 11.7, 22.5 / 10.8 |
+| `CoilDropout(p=0.99, min_coils=4)`, `_SyncSubjectAttributes` | 37.2 / 11.3, 37.5 / 11.0 | 21.2 / 11.0, 21.3 / 12.7 |
+
+The plane gains little from four threads: the per-call copy-on-write copy and its
+materialisation are serial and were not profiled. Not measured: the cluster, file-backed subjects.
+
 ## k-space masks (`masks/`, not wired)
 
 Pure kernels on caller-owned u8 planes (`(h, w)`, phase-encode lines on the owner's `line_axis`).
