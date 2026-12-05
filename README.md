@@ -747,7 +747,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 47 | registry | adc_clipping (D47) | i | k | FFT, per-sample peak, clamp | none | ported |
 | 48 | registry | adc_quantization (D48) | i | k | FFT, per-sample peak, round half-even | none | ported |
 | 49 | registry | antialias_rolloff (D49) | ii | k | FFT, readout filter | none | planned |
-| 50 | registry | coil_dropout (D50) | v | k | `coils/dropout.rs` (`d50_*`, `ZeroRule::Select`) | ctl: C + 1 uniforms per sample | planned (multicoil; kernels exist) |
+| 50 | registry | coil_dropout (D50) | v | k | `coils/dropout.rs` (`d50_*`), per-plane FFT for `partial` | ctl: C + 1 uniforms per sample | ported (multicoil) |
 | 51 | registry | b1_transmit (D51) | iv | img | field | gen | planned |
 | 52 | registry | dielectric_b1 (D52) | iv | img | field | none | planned |
 | 53 | registry | imperfect_fat_sat (D53) | vii | img | signal model | gen | planned |
@@ -781,7 +781,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 For the planned rows the primitives and draws columns come from the inventory's static scan and a
 grep of the RNG calls per kernel module, not from reading each kernel: check a row before relying on it.
 
-Totals: 11 ported, 76 planned (14 of them twin stages), 5 refused, 0 out of scope.
+Totals: 12 ported, 75 planned (14 of them twin stages), 5 refused, 0 out of scope.
 
 ### Parity of the ported pairs (`tests/test_degrade_signal.py`)
 
@@ -812,6 +812,19 @@ and `gamma`'s `(g - 1) / θ` are constant; `adc_clipping`'s clipped k-space set 
 subset of the higher one's; `receiver_gain_drift` steps the same lines with the same sign at every
 θ. Rust unit tests: thread counts 1, 3, 4, 7 bitwise; a sample's result does not depend on the
 batch; NaN, ±inf and NaN θ never panic; scalar references for rician and core gaussian.
+
+### Parity of the k-space families (`tests/test_degrade_kspace.py`)
+
+Same protocol on `(2, 4, 8, 6)` (four coils), `goldens/gen_degrade_kspace_golden.py`; a case
+carries its axis kwargs (`variant`). Worst error measured on the golden:
+
+| op | complex input | real input | bound |
+|---|---|---|---|
+| coil_dropout `full` | bitwise | bitwise | bitwise (a select; NaN/inf inputs too) |
+| coil_dropout `partial` | 5.9e-8 of max | 3.5e-8 of max | 1e-6 of max (per-plane FFT); θ = 0 bitwise |
+
+Native draws: the dead set equals `d50_dead_into` with the call's seed and the sample index, and
+is nested in θ, as are the zeroed lines of `partial`.
 
 ### Throughput (`degrade_into` vs the owner through its binder)
 

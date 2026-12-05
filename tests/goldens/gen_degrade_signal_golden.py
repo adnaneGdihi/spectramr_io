@@ -62,12 +62,12 @@ def recorded(module, name, log):
         setattr(module, name, real)
 
 
-def inputs():
+def inputs(shape=SHAPE):
     g = torch.Generator().manual_seed(5)
-    z = torch.complex(torch.randn(SHAPE, generator=g), torch.randn(SHAPE, generator=g)) * 3
+    z = torch.complex(torch.randn(shape, generator=g), torch.randn(shape, generator=g)) * 3
     z.view(-1)[0] = complex(-0.0, 0.0)
     z.view(-1)[5] = 0
-    r = torch.randn(SHAPE, generator=g).abs() * 4
+    r = torch.randn(shape, generator=g).abs() * 4
     r.view(-1)[7] = -1.5  # a signed entry: the loader warns but passes it
     bad = z.clone()
     bad.view(-1)[3] = complex(float("nan"), 1.0)

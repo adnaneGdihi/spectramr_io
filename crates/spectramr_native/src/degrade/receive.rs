@@ -84,8 +84,8 @@ fn per_part(
 }
 
 pub(super) fn gain_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let drift = ctx.theta * positive("drift_max", ctx.opt("drift_max", 0.05))?;
-    let step_exp = ctx.theta * positive("step_max_db", ctx.opt("step_max_db", 6.0))? / 6.0;
+    let drift = ctx.theta * positive("drift_max", ctx.opt("drift_max", 0.05)?)?;
+    let step_exp = ctx.theta * positive("step_max_db", ctx.opt("step_max_db", 6.0)?)? / 6.0;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Identity);
     }
@@ -118,7 +118,7 @@ pub(super) fn gain_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
 }
 
 pub(super) fn clipping(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let (mut depth, min_clip) = (ctx.opt("depth", 0.9), ctx.opt("min_clip_level", 0.1));
+    let (mut depth, min_clip) = (ctx.opt("depth", 0.9)?, ctx.opt("min_clip_level", 0.1)?);
     if min_clip != 0.1 {
         if depth != 0.9 {
             return Err(Error::Value(format!(
@@ -158,7 +158,7 @@ pub(super) fn clipping(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
 }
 
 pub(super) fn quantization(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let min_enob = ctx.opt("min_enob", 4.0);
+    let min_enob = ctx.opt("min_enob", 4.0)?;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Identity);
     }

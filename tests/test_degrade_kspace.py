@@ -1,0 +1,109 @@
+"""The k-space families against the owners (``goldens/degrade_kspace_golden.npz``).
+
+Parity is given the owners' recorded draws at θ in {0, 0.37, 0.7, 1}, on complex and real inputs
+and, where no FFT spreads it, on non-finite ones (NaN and inf positions must agree). Levels:
+
+- bitwise: D50 ``coil_dropout`` ``full`` (a select), and every op at θ = 0.
+- ``FFT_RTOL`` (of the output's max): every op through ``fft2c``/``ifft2c``.
+
+Native draws: D50 reads ``coils/dropout.rs``'s per-sample stream (``d50_dead_into`` with the
+call's seed reproduces the dead set); the tests check it is nested in θ.
+"""
+
+from __future__ import annotations
+
+import json
+from itertools import pairwise
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+native = pytest.importorskip("spectramr_native")
+Z = np.load(Path(__file__).parent / "goldens" / "degrade_kspace_golden.npz")
+MASTER = int(Z["meta__master"])
+FFT_RTOL = 1e-6
+BITWISE = {("coil_dropout", "full")}
+
+
+def cases():
+    for key in Z.files:
+        if key.startswith("out__"):
+            _, source, axis, variant, kind, theta = key.split("__")
+            yield source, axis, variant, kind, float(theta)
+
+
+def degrade(source, axis, x, theta, master=MASTER, **kw):
+    out = np.empty_like(x)
+    native.degrade_into(source, axis, x, out, theta, master, **kw)
+    return out
+
+
+@pytest.mark.parametrize("source, axis, variant, kind, theta", sorted(cases()))
+def test_parity_given_the_owner_draws(source, axis, variant, kind, theta):
+    case = f"{source}__{axis}__{variant}__{kind}__{theta}"
+    draws = {k.rsplit("__", 1)[1]: Z[k] for k in Z.files if k.startswith(f"draw__{case}__")}
+    opts = json.loads(str(Z[f"opts__{axis}__{variant}"]))
+    x, want = Z[f"x__{kind}"], Z[f"out__{case}"]
+    got = degrade(source, axis, x, theta, options=opts, draws=draws or None)
+    assert got.dtype == want.dtype and got.shape == want.shape
+    a, b = got.view(got.real.dtype), want.view(want.real.dtype)
+    assert np.array_equal(np.isnan(a), np.isnan(b))
+    assert np.array_equal(a[np.isinf(b)], b[np.isinf(b)])
+    f = np.isfinite(b)
+    if (axis, variant) in BITWISE or theta == 0:
+        assert np.array_equal(a[f], b[f])
+    else:
+        assert np.abs(a[f] - b[f]).max() <= FFT_RTOL * np.abs(b[f]).max()
+
+
+RNG = np.random.default_rng(4)
+X = (RNG.standard_normal((3, 8, 10, 6)) + 1j * RNG.standard_normal((3, 8, 10, 6))).astype(
+    np.complex64
+)
+
+
+def dead_planes(y):
+    return np.all(y == 0, axis=(-2, -1))
+
+
+@pytest.mark.parametrize("theta", [0.2, 0.37, 0.7, 1.0])
+def test_native_dead_coils_are_the_stream_dead_set(theta):
+    seed = native.degrade_seed("physics_registry", "coil_dropout", MASTER)
+    want = np.zeros((X.shape[0], X.shape[1]), bool)
+    for b in range(X.shape[0]):
+        native.d50_dead_into(want[b], theta, lines=X.shape[2], seed=seed, index=b)
+    got = degrade("physics_registry", "coil_dropout", X, theta, options={"mode": "full"})
+    np.testing.assert_array_equal(dead_planes(got), want)
+    np.testing.assert_array_equal(got[~want], X[~want])
+
+
+def test_native_dead_coils_and_lines_are_nested_in_theta():
+    full = [dead_planes(degrade("physics_registry", "coil_dropout", X, t)) for t in (0.2, 0.5, 1.0)]
+    assert full[0].any() and all((a <= b).all() for a, b in pairwise(full))
+    k = np.fft.fftshift(
+        np.fft.fft2(np.fft.ifftshift(X, axes=(-2, -1)), norm="ortho"), axes=(-2, -1)
+    )
+    zeroed = []
+    for t in (0.2, 0.5, 1.0):
+        y = degrade("physics_registry", "coil_dropout", X, t, options={"mode": "partial"})
+        ky = np.fft.fftshift(
+            np.fft.fft2(np.fft.ifftshift(y, axes=(-2, -1)), norm="ortho"), axes=(-2, -1)
+        )
+        zeroed.append((np.abs(ky) < 1e-6 * np.abs(k).max()).all(axis=-1))
+    assert zeroed[0].any() and all((a <= b).all() for a, b in pairwise(zeroed))
+
+
+def test_zero_theta_is_identity_and_options_are_the_owners():
+    for mode in ("full", "partial"):
+        for x in (X, np.abs(X) - 1.0):
+            y = degrade("physics_registry", "coil_dropout", x, 0.0, options={"mode": mode})
+            np.testing.assert_array_equal(y, x)
+    for opts, match in [
+        ({"mode": "half"}, "mode must be one of"),
+        ({"n_coils": 3}, "declares n_coils=3"),
+        ({"max_fraction": 0.6}, "<= 0.5"),
+    ]:
+        with pytest.raises(ValueError, match=match):
+            degrade("physics_registry", "coil_dropout", X, 0.5, options=opts)
+    degrade("physics_registry", "coil_dropout", X, 0.5, options={"n_coils": None})

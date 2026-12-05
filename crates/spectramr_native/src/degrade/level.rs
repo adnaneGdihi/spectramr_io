@@ -25,7 +25,7 @@ use super::{Applied, C32, Ctx, DataMut};
 use std::f32::consts::PI;
 
 pub(super) fn bias(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let max_log_b = ctx.opt("max_log_b", 1.2);
+    let max_log_b = ctx.opt("max_log_b", 1.2)?;
     let [s, _, h, w] = ctx.shape;
     let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, s, 4, 4, 0)?;
     let (xs, ys) = (linspace_f32(-1.0, 1.0, w), linspace_f32(-1.0, 1.0, h));

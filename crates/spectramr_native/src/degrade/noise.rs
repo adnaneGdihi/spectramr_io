@@ -67,8 +67,8 @@ fn add_noise(
 }
 
 pub(super) fn complex_gaussian(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let snr_max = ctx.opt("snr_max_db", 40.0);
-    let snr_min = ctx.opt("snr_min_db", 2.0);
+    let snr_max = ctx.opt("snr_max_db", 40.0)?;
+    let snr_min = ctx.opt("snr_min_db", 2.0)?;
     let snr_db = snr_max + (snr_min - snr_max) * ctx.theta;
     let [s, c, h, w] = ctx.shape;
     let n = ctx.per_sample();
@@ -109,7 +109,7 @@ pub(super) fn complex_gaussian(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
 }
 
 pub(super) fn rician(ctx: &Ctx, mag: &mut [f32]) -> Result<Applied> {
-    let sigma_max = ctx.opt("sigma_max", 0.3);
+    let sigma_max = ctx.opt("sigma_max", 0.3)?;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Identity);
     }

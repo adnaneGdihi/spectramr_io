@@ -4,13 +4,14 @@
 use super::tests::run;
 use super::*;
 
-const REGISTRY: [&str; 6] = [
+const REGISTRY: [&str; 7] = [
     "complex_gaussian",
     "rician",
     "bias",
     "receiver_gain_drift",
     "adc_clipping",
     "adc_quantization",
+    "coil_dropout",
 ];
 const CORE: [&str; 5] = [
     "gaussian_noise",
@@ -113,7 +114,7 @@ fn non_finite_input_never_panics() {
     for (s, name) in all_ops() {
         for theta in [0.0, 0.5, 1.0, f64::NAN] {
             for input in [Data::Complex(&x), Data::Real(&xr)] {
-                run(s, name, [2, 1, 12, 10], theta, input, &[], &d, 2).unwrap();
+                run(s, name, [1, 2, 12, 10], theta, input, &[], &d, 2).unwrap();
             }
         }
     }

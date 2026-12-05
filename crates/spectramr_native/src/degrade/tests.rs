@@ -11,7 +11,7 @@ pub(super) fn run(
     shape: [usize; 4],
     theta: f64,
     x: Data,
-    opts: &[(String, f64)],
+    opts: &[(String, Opt)],
     draws: &Draws,
     threads: usize,
 ) -> Result<Data<'static>> {
@@ -115,7 +115,7 @@ fn names_refusals_and_planned() {
             })
             .sum()
     };
-    assert_eq!(of(|s| s == Status::Ported), 11);
+    assert_eq!(of(|s| s == Status::Ported), 12);
     assert_eq!(of(|s| s == Status::Refused), 5);
 }
 
@@ -123,7 +123,7 @@ fn names_refusals_and_planned() {
 fn options_and_draws_are_checked() {
     let x = real(32);
     let d = Draws::default();
-    let bad = [("nope".to_owned(), 1.0)];
+    let bad = [("nope".to_owned(), Opt::Num(1.0))];
     let r = run(
         Source::Registry,
         "rician",
@@ -135,7 +135,7 @@ fn options_and_draws_are_checked() {
         1,
     );
     assert!(matches!(r, Err(Error::Type(_))));
-    let any = [("sigma_max".to_owned(), 1.0)];
+    let any = [("sigma_max".to_owned(), Opt::Num(1.0))];
     let r = run(
         Source::Core,
         "gamma",
@@ -198,7 +198,7 @@ fn validation_precedes_the_zero_shortcut() {
         ("receiver_gain_drift", "drift_max", -1.0),
         ("receiver_gain_drift", "step_max_db", f64::NAN),
     ] {
-        let o = [(key.to_owned(), v)];
+        let o = [(key.to_owned(), Opt::Num(v))];
         let r = run(
             Source::Registry,
             name,

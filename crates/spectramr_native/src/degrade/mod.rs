@@ -14,6 +14,7 @@
 //! Equivalence and draws: per kernel module. Peak memory: the output, plus one complex copy of
 //! the input when a registry op runs on a real input, plus what the kernel states.
 
+mod coils;
 mod domain;
 mod draws;
 mod level;
@@ -22,6 +23,8 @@ mod receive;
 mod table;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_coils;
 #[cfg(test)]
 mod tests_ops;
 
@@ -65,23 +68,58 @@ pub struct Call<'a> {
     pub threads: usize,
 }
 
+/// An axis kwarg's value: a number, a string (an enumerated option) or Python's `None`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Opt {
+    Num(f64),
+    Str(String),
+    Null,
+}
+
 /// What a kernel reads: geometry, θ, its options and its draws.
 pub struct Ctx<'a> {
     pub shape: [usize; 4],
     pub theta: f64,
     pub stream: Stream,
     pub threads: usize,
-    opts: &'a [(String, f64)],
+    opts: &'a [(String, Opt)],
     pub draws: &'a Draws,
 }
 
 impl Ctx<'_> {
-    /// The option `name`, or the owner's default.
-    pub fn opt(&self, name: &str, default: f64) -> f64 {
-        self.opts
-            .iter()
-            .find(|(k, _)| k == name)
-            .map_or(default, |(_, v)| *v)
+    fn find(&self, name: &str) -> Option<&Opt> {
+        self.opts.iter().find(|(k, _)| k == name).map(|(_, v)| v)
+    }
+
+    fn wrong(name: &str, want: &str, v: &Opt) -> Error {
+        Error::Type(format!("option {name:?} must be {want}, got {v:?}"))
+    }
+
+    /// The number `name`, or the owner's default.
+    pub fn opt(&self, name: &str, default: f64) -> Result<f64> {
+        match self.find(name) {
+            None => Ok(default),
+            Some(Opt::Num(v)) => Ok(*v),
+            Some(v) => Err(Self::wrong(name, "a number", v)),
+        }
+    }
+
+    /// The string `name`, or the owner's default.
+    pub fn opt_str<'s>(&'s self, name: &str, default: &'s str) -> Result<&'s str> {
+        match self.find(name) {
+            None => Ok(default),
+            Some(Opt::Str(v)) => Ok(v),
+            Some(v) => Err(Self::wrong(name, "a string", v)),
+        }
+    }
+
+    /// The count `name` (a non-negative integer), `None` when absent or `None`.
+    pub fn opt_count(&self, name: &str) -> Result<Option<usize>> {
+        match self.find(name) {
+            None | Some(Opt::Null) => Ok(None),
+            Some(Opt::Num(v)) if *v >= 0.0 && v.fract() == 0.0 => Ok(Some(*v as usize)),
+            Some(v) => Err(Self::wrong(name, "a non-negative integer or None", v)),
+        }
     }
 
     /// Elements of one sample, `C * H * W`.
@@ -135,7 +173,7 @@ pub fn apply(
     call: &Call,
     x: Data,
     out: DataMut,
-    opts: &[(String, f64)],
+    opts: &[(String, Opt)],
     draws: &Draws,
 ) -> Result<()> {
     let op = table::lookup(call.source, call.name)?;

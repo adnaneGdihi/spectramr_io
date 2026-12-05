@@ -133,7 +133,7 @@ pub fn subset_keep(indices: &[usize], keep: &mut [bool]) -> Result<()> {
 pub fn d50_n_drop(theta: f64, max_fraction: f64, coils: usize) -> Result<usize> {
     if !(max_fraction.is_finite() && max_fraction > 0.0) {
         return Err(Error::Value(format!(
-            "max_fraction must be finite and > 0, got {max_fraction}"
+            "max_fraction must be a finite number > 0, got {max_fraction:?}"
         )));
     }
     if max_fraction > 0.5 {

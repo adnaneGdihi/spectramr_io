@@ -56,7 +56,7 @@ impl Draws {
         }
     }
 
-    fn take(&self, name: &str) -> Option<&[f32]> {
+    pub(super) fn take(&self, name: &str) -> Option<&[f32]> {
         let i = self.given.iter().position(|(k, _)| k == name)?;
         self.used[i].store(true, Ordering::Relaxed);
         Some(&self.given[i].1)

@@ -5,7 +5,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::{Applied, C32, Ctx, DataMut};
-use super::{level, noise, receive};
+use super::{coils, level, noise, receive};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -114,7 +114,9 @@ const REGISTRY: [(&str, Entry); 70] = [
     ("receiver_gain_drift", op(Kernel::Complex(receive::gain_drift), &["drift_max", "step_max_db"], &["rand"])),
     ("adc_clipping", op(Kernel::Complex(receive::clipping), &["depth", "min_clip_level"], &[])),
     ("adc_quantization", op(Kernel::Complex(receive::quantization), &["min_enob"], &[])),
-    ("antialias_rolloff", P("ii")), ("coil_dropout", P("v")), ("b1_transmit", P("iv")),
+    ("antialias_rolloff", P("ii")),
+    ("coil_dropout", Entry::Ported(Op { kernel: Kernel::Complex(coils::coil_dropout), opts: &["mode", "n_coils", "max_fraction"], draws: &["rand"], multicoil: true })),
+    ("b1_transmit", P("iv")),
     ("dielectric_b1", P("iv")), ("imperfect_fat_sat", P("vii")), ("imperfect_inversion", P("vii")),
     ("sar_limited_flip", P("vii")), ("fov_foldover", P("ii")), ("tse_t2_blur", P("vii")),
     ("t1_shot_blur", P("vii")), ("offres_blur_noncartesian", P("iv")),
