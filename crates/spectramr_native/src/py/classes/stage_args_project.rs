@@ -10,6 +10,7 @@ use super::super::super::transforms::project::bookkeeping::{
 use super::super::super::transforms::project::coils::{CoilKeep, Rule};
 use super::super::super::transforms::project::combine::{CoilCombine, Method, RealInput};
 use super::super::super::transforms::project::compress::SvdCompression;
+use super::super::super::transforms::project::noise_gate::NoiseGate;
 use super::super::super::transforms::project::normalize::{
     ImageNormalization, Magnitude, Strategy, ZeroStd,
 };
@@ -164,6 +165,11 @@ pub fn stage<'py>(
                 magnitude,
             })
         }
+        "NoiseGateTransform" => Box::new(NoiseGate {
+            keys: op.getattr("keys")?.extract()?,
+            percentile: op.getattr("threshold_percentile")?.extract()?,
+            mask_value: op.getattr("mask_value")?.extract()?,
+        }),
         "RetrospectiveImageUndersampling" => {
             let mask_type: String = op.getattr("mask_type")?.getattr("value")?.extract()?;
             if mask_type != "cartesian_lines" {

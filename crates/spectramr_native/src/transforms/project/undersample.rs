@@ -7,15 +7,21 @@
 //! stream of seed 42, also fixed per shape (one mask for every subject, as the owner's), so the
 //! geometry matches the owner's in distribution only; `lines` replaces the draw with the owner's
 //! (parity). Only `cartesian_lines` is ported; another mask type raises naming it.
-//! FFTs agree with torch to float32 rounding. Peak memory: two complex copies of `input`.
+//! float32 and float64 images are undersampled in their precision (complex64 / complex128
+//! k-space, as `fft2c`). FFTs agree with torch to rounding. The image is moved to `(C, S, H, W)` first, since
+//! `kernels::fft` runs one unit per thread and `(C, H, W, S)` is `C` units (one, for a magnitude
+//! image). Peak memory: one complex copy of `input` and two real ones.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
-use super::super::super::kernels::fft::{Conv, Dir, transform_threads};
+use super::super::super::kernels::fft::{Conv, Dir, FftReal, transform_threads};
+use super::super::super::kernels::math::Real;
+use super::super::super::kernels::math::permute::permute_threads;
 use super::super::super::masks::line_sets::LinePlan;
 use super::super::super::masks::rules::set_line;
 use super::super::super::rng::Stream;
-use super::super::super::sample::array::Array;
+use super::super::super::sample::array::{Array, PlaneElem};
+use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::Subject;
 use super::super::stage::{Stage, StageCtx, put};
 use num_complex::Complex;
@@ -49,6 +55,56 @@ impl ImageUndersampling {
         }
         Ok(mask)
     }
+
+    fn run<T: Real + FftReal + PlaneElem>(
+        &self,
+        src: &[T],
+        sh: &[usize],
+        t: usize,
+    ) -> Result<Array<'static>> {
+        let (c, h, w, d) = (sh[0], sh[1], sh[2], sh[3]);
+        let mask = self.mask(h, w)?;
+        let mut moved = vec![T::ZERO; src.len()];
+        if d == 1 {
+            moved.copy_from_slice(src);
+        } else {
+            permute_threads(src, sh, &[0, 3, 1, 2], &mut moved, t)?;
+        }
+        let mut k: Vec<Complex<T>> = moved.iter().map(|&v| Complex::new(v, T::ZERO)).collect();
+        let units = [c, d, h, w];
+        transform_threads(
+            None,
+            &mut k,
+            &units,
+            &[2, 3],
+            Dir::Forward,
+            Conv::Centred,
+            t,
+        )?;
+        for (plane, z) in k.iter_mut().enumerate() {
+            if mask[plane % (h * w)] == 0 {
+                *z = Complex::new(T::ZERO, T::ZERO);
+            }
+        }
+        transform_threads(
+            None,
+            &mut k,
+            &units,
+            &[2, 3],
+            Dir::Inverse,
+            Conv::Centred,
+            t,
+        )?;
+        for (m, z) in moved.iter_mut().zip(&k) {
+            *m = <T as Real>::hypot(z.re, z.im);
+        }
+        if d == 1 {
+            return Array::owned(sh, moved);
+        }
+        let mut back = vec![T::ZERO; moved.len()];
+        permute_threads(&moved, &units, &[0, 2, 3, 1], &mut back, t)?;
+        Array::owned(sh, back)
+    }
 }
 
 impl Stage for ImageUndersampling {
@@ -56,55 +112,27 @@ impl Stage for ImageUndersampling {
         if !s.contains(&self.image_key) {
             let mut keys: Vec<String> = s.keys().map(str::to_string).collect();
             keys.sort();
-            let shown: Vec<String> = keys.iter().map(|k| format!("'{k}'")).collect();
             return Err(Error::Key(format!(
-                "RetrospectiveImageUndersampling: subject has no '{}' key to undersample (keys: [{}])",
+                "RetrospectiveImageUndersampling: subject has no '{}' key to undersample (keys: {})",
                 self.image_key,
-                shown.join(", ")
+                pyrepr::list(&keys)
             )));
         }
         if self.acceleration == 1.0 {
             return Ok(());
         }
         let x = s.image(&self.image_key)?.data();
-        if x.dtype() != DType::F32 {
-            return Err(Error::Type(format!(
-                "RetrospectiveImageUndersampling reads a float32 magnitude image, not {}",
-                x.dtype().name()
-            )));
-        }
-        let sh = x.shape().to_vec();
-        let (h, w, d) = (sh[1], sh[2], sh[3]);
-        let mask = self.mask(h, w)?;
-        let mut k: Vec<Complex<f32>> = x
-            .view::<f32>()?
-            .iter()
-            .map(|&v| Complex::new(v, 0.0))
-            .collect();
-        transform_threads(
-            None,
-            &mut k,
-            &sh,
-            &[1, 2],
-            Dir::Forward,
-            Conv::Centred,
-            ctx.threads,
-        )?;
-        for (i, z) in k.iter_mut().enumerate() {
-            if mask[(i / d) % (h * w)] == 0 {
-                *z = Complex::new(0.0, 0.0);
+        let out = match x.dtype() {
+            DType::F32 => self.run(x.view::<f32>()?, x.shape(), ctx.threads)?,
+            DType::F64 => self.run(x.view::<f64>()?, x.shape(), ctx.threads)?,
+            d => {
+                return Err(Error::Type(format!(
+                    "RetrospectiveImageUndersampling on the plane reads a float32 or float64 \
+                     magnitude image, not {}",
+                    d.name()
+                )));
             }
-        }
-        transform_threads(
-            None,
-            &mut k,
-            &sh,
-            &[1, 2],
-            Dir::Inverse,
-            Conv::Centred,
-            ctx.threads,
-        )?;
-        let out: Vec<f32> = k.iter().map(|z| z.norm()).collect();
-        put(s, &self.image_key, Array::owned(&sh, out)?)
+        };
+        put(s, &self.image_key, out)
     }
 }

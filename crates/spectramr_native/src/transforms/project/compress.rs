@@ -35,11 +35,6 @@ pub struct SvdCompression {
     pub non_coil: Vec<String>,
 }
 
-fn py_list(items: &[String]) -> String {
-    let quoted: Vec<String> = items.iter().map(|s| format!("'{s}'")).collect();
-    format!("[{}]", quoted.join(", "))
-}
-
 /// `_slices`: `x` `(Ch, H, W, S)` as `(S, Ch, H, W)`; borrowed when `S == 1`.
 fn slices<'a, E: Copy + Send + Sync>(x: &'a [E], sh: &[usize], t: usize) -> Result<Cow<'a, [E]>> {
     if sh[3] == 1 {
@@ -165,7 +160,7 @@ impl Stage for SvdCompression {
             return Err(Error::Value(format!(
                 "svd_coil_compression fits its basis on one of ('input', 'kspace') and the \
                  subject has neither; present keys: {}.",
-                py_list(&names)
+                pyrepr::list(&names)
             )));
         };
         let physical: Vec<String> = (PHYSICAL.iter().filter(|k| s.contains(k)))
@@ -176,7 +171,7 @@ impl Stage for SvdCompression {
                 "svd_coil_compression found {}, which describe the physical coils and would not \
                  match the compressed array. A virtual-coil arm declares no coil maps \
                  (data.coil_maps_root, espirit_sensitivity).",
-                py_list(&physical)
+                pyrepr::list(&physical)
             )));
         }
         let data = s.image(fit)?.data();

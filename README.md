@@ -565,7 +565,7 @@ compose, and the two NUFFT rows need one new gridding kernel.
 |---|---|---|---|---|
 | 1 bookkeeping, guards, metadata | 6 | 3 | 1 | 0 |
 | 2 coils | 5 | 0 | 1 | 0 |
-| 3 normalization | 1 | 0 | 4 | 0 |
+| 3 normalization | 2 | 0 | 3 | 0 |
 | 4 masks, undersampling, conversion | 1 | 0 | 9 | 0 |
 | 5 layout and shape | 0 | 0 | 8 | 0 |
 | 6 augmentations and physics | 0 | 0 | 22 | 0 |
@@ -588,15 +588,15 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 14 | `SVDCoilCompressionOnInput` | `svd_coil_compression.py:121` | 2 | Rust stage | `coils::compress`, `kernels::math::permute` | equal up to one phase (svd) or sign (eigh) per virtual coil and slice; projector at float32 rounding; stamp bitwise |
 | 15 | `CoilCombineTransform` | `kspace_coil_transforms.py:115` | 2 | Rust stage | `coils::combine::sense`, `kernels::math::reduce::rss`, `kernels::fft` | float32 rounding (FFT, sums); even real channels read as Re/Im pairs named `_real_input` |
 | 16 | `ESPIRiTSensitivityTransform` | `espirit_sensitivity.py:84` | 2 | planned | `coils::espirit` | — |
-| 17 | `ImageNormalizationTransform` | `normalization.py:1678` | 3 | Rust stage | `kernels::norm::{zscore, minmax, quantile_scale, divide, stats}` | min-max and percentile of `\|x\|` bitwise; paired layouts 1e-6 (torch's CPU float32 `sqrt` is not correctly rounded); z-score 8 eps |
+| 17 | `ImageNormalizationTransform` | `normalization.py:1678` | 3 | Rust stage | `kernels::norm::{zscore, minmax, quantile_scale, divide, stats}` | min-max and percentile of `\|x\|` bitwise; paired layouts 1e-6 (torch's CPU float32 `sqrt` is not correctly rounded); z-score 8 eps; float64 and complex128 too (complex128 1e-12: torch's `abs` is not IEEE `hypot`) |
 | 18 | `KSpaceNormalizationTransform` | `normalization.py:1192` | 3 | planned | `kernels::norm`, `kernels::select::quantile`, `kernels::fft`, `masks::rules::acs_*` | — |
-| 19 | `NoiseGateTransform` | `ulf_noise_gate.py:78` | 3 | planned | `kernels::select::quantile` | — |
+| 19 | `NoiseGateTransform` | `ulf_noise_gate.py:78` | 3 | Rust stage | `kernels::select::order::kth`, `sample::cast` | bitwise (float32, float64, integers lifted to float32; NaN, ties, signed zeros) |
 | 20 | `NormalizeTransform` | `transforms.py:11` | 3 | planned | `kernels::norm::map` (no caller; an `nn.Module` on a tensor, owner ruled port) | — |
 | 21 | `ForegroundMaskExtractor` | `foreground_mask_extractor.py:69` | 3 | planned | `kernels::select::quantile` | — |
 | 22 | `PhysicsInformedMasking` | `tio_physics.py:78` | 4 | planned | `masks::{lines, rules, rank}`, `core::poisson` | — |
 | 23 | `AcquiredMeasurement` | `acquired_measurement.py:51` | 4 | planned | `masks::rules` | — |
 | 24 | `ComplementaryRepMasking` | `complementary_rep_masking.py:186` | 4 | planned | `masks::rep` | — |
-| 25 | `RetrospectiveImageUndersampling` | `image_undersampling.py:32` | 4 | Rust stage | `kernels::fft`, `masks::line_sets::cartesian_lines` | 2e-6 given the owner's lines; native lines (Philox, seed 42) by distribution; `cartesian_lines` only |
+| 25 | `RetrospectiveImageUndersampling` | `image_undersampling.py:32` | 4 | Rust stage | `kernels::fft`, `masks::line_sets::cartesian_lines` | 2e-6 given the owner's lines (float64 1e-12); native lines (Philox, seed 42) by distribution; `cartesian_lines` only |
 | 26 | `KSpaceTruncation` | `kspace_truncation.py:65` | 4 | planned | `kernels::fft`, `kernels::math::crop_or_pad` | — |
 | 27 | `PhysicsSynchronization` | `physics_sync.py:19` | 4 | planned | `kernels::fft` | — |
 | 28 | `KeptMeasurementCheck` | `kept_measurement.py:163` | 4 | planned | `kernels::fft` (a guard) | — |

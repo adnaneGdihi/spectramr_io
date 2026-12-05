@@ -174,7 +174,6 @@ impl Lifted {
                 "path".into(),
                 Meta::Str(v.getattr("path")?.str()?.to_string()),
             ));
-            // Text attributes a stage may read (`complex_layout`), never written back.
             if let Some(layout) = v
                 .cast::<pyo3::types::PyDict>()?
                 .get_item("complex_layout")?

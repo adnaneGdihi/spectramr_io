@@ -12,16 +12,22 @@
 //!   `(C, H, W, S)` image when `H == 2`), else `shape[0] == 2` one pair, else an even `shape[0]`
 //!   consecutive channel pairs, else `|x|`. [`Magnitude::Abs`] reads every real image as `|x|`.
 //!
-//! Parity: the percentile map and its quantile are bitwise; min-max is bitwise; z-score is within
+//! float32/complex64 and float64/complex128 images are normalised in their precision; the
+//! percentile is taken in float32 as the owner's `magnitude.flatten().float()` and widened.
+//! A complex image under `clamp` raises as `torch.clamp` does on complex data.
+//! Parity: min-max and the percentile of `|x|` are bitwise; paired real layouts within one float32
+//! ulp of the magnitude (torch's CPU float32 `sqrt` is not correctly rounded); z-score within
 //! 8 eps (float64 statistics, `kernels::norm`). Peak memory: one output and, for the percentile,
 //! one magnitude array per image.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
+use super::super::super::kernels::math::Real;
 use super::super::super::kernels::math::elementwise::magnitude_threads;
 use super::super::super::kernels::norm::stats::stacked_magnitude;
 use super::super::super::kernels::norm::{divide, minmax, quantile_scale, zscore};
-use super::super::super::sample::array::Array;
+use super::super::super::kernels::select::order::Ordered;
+use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::stage::{Stage, StageCtx, put};
 use num_complex::Complex;
@@ -68,16 +74,16 @@ pub struct ImageNormalization {
 }
 
 /// `compute_magnitude(x, eps)` of a real `x` of `shape`, flattened.
-fn real_magnitude(
-    x: &[f32],
+fn real_magnitude<T: Real>(
+    x: &[T],
     shape: &[usize],
     eps: f64,
     rule: Magnitude,
     t: usize,
-) -> Result<Vec<f32>> {
+) -> Result<Vec<T>> {
     let n = x.len();
-    let pairs = |pre: usize| -> Result<Vec<f32>> {
-        let mut m = vec![0f32; n / 2];
+    let pairs = |pre: usize| -> Result<Vec<T>> {
+        let mut m = vec![T::ZERO; n / 2];
         stacked_magnitude(x, pre, n / (2 * pre.max(1)), eps, &mut m, t)?;
         Ok(m)
     };
@@ -93,87 +99,96 @@ fn real_magnitude(
     }
 }
 
+/// A complex slice as its interleaved real pairs.
+fn pairs_of<T>(z: &[Complex<T>]) -> &[T] {
+    // SAFETY: `Complex<T>` is `repr(C)` of two `T`, so the slice is `2 len` values of `T`.
+    unsafe { std::slice::from_raw_parts(z.as_ptr().cast::<T>(), 2 * z.len()) }
+}
+
 impl ImageNormalization {
-    fn normalize(&self, x: &Array<'_>, t: usize) -> Result<Array<'static>> {
+    fn run<T: Real + Ordered + PlaneElem>(&self, x: &Array<'_>, t: usize) -> Result<Array<'static>>
+    where
+        Complex<T>: PlaneElem,
+    {
         let sh = x.shape().to_vec();
-        let modulus = |x: &Array<'_>| -> Result<Vec<f32>> {
-            let mut m = vec![0f32; x.len()];
-            magnitude_threads(x.view::<Complex<f32>>()?, &mut m, t)?;
+        let complex = x.dtype().is_complex();
+        let modulus = || -> Result<Vec<T>> {
+            let mut m = vec![T::ZERO; x.len()];
+            magnitude_threads(x.view::<Complex<T>>()?, &mut m, t)?;
             Ok(m)
         };
-        match (self.strategy, x.dtype()) {
-            (Strategy::Zscore { eps }, d) => {
-                let v = if d == DType::C64 {
-                    modulus(x)?
-                } else {
-                    x.view::<f32>()?.to_vec()
-                };
-                let mut out = vec![0f32; v.len()];
+        let real = || -> Result<Vec<T>> {
+            if complex {
+                modulus()
+            } else {
+                Ok(x.view::<T>()?.to_vec())
+            }
+        };
+        match self.strategy {
+            Strategy::None => Ok(x.clone().into_owned()),
+            Strategy::Zscore { eps } => {
+                let v = real()?;
+                let mut out = vec![T::ZERO; v.len()];
                 let e = (self.zero_std == ZeroStd::AddEps).then_some(eps);
                 if zscore(&v, None, e, &mut out, t)?.is_none() {
                     out = v;
                 }
                 Array::owned(&sh, out)
             }
-            (Strategy::Minmax { out_range, eps }, d) => {
-                let v = if d == DType::C64 {
-                    modulus(x)?
-                } else {
-                    x.view::<f32>()?.to_vec()
-                };
-                let mut out = vec![0f32; v.len()];
+            Strategy::Minmax { out_range, eps } => {
+                let v = real()?;
+                let mut out = vec![T::ZERO; v.len()];
                 minmax(&v, out_range, eps, &mut out, t)?;
                 Array::owned(&sh, out)
             }
-            (
-                Strategy::Percentile {
-                    q,
-                    eps,
-                    out_range,
-                    clamp,
-                    min_scale,
-                },
-                DType::F32,
-            ) => {
-                let v = x.view::<f32>()?;
-                let m = real_magnitude(v, &sh, eps, self.magnitude, t)?;
-                let scale = quantile_scale(&m, q, eps.max(min_scale), t)?;
-                let mut out = vec![0f32; v.len()];
-                divide(v, scale, false, out_range, clamp, true, &mut out, t)?;
-                Array::owned(&sh, out)
+            Strategy::Percentile {
+                q,
+                eps,
+                out_range,
+                clamp,
+                min_scale,
+            } => {
+                if complex && clamp {
+                    return Err(Error::Unsupported(
+                        "clamp is not supported for complex types".into(),
+                    ));
+                }
+                let m = if complex {
+                    modulus()?
+                } else {
+                    real_magnitude(x.view::<T>()?, &sh, eps, self.magnitude, t)?
+                };
+                let m32: Vec<f32> = m.iter().map(|v| v.to_f64() as f32).collect();
+                let scale = quantile_scale(&m32, q, eps.max(min_scale), t)?;
+                let scale = T::from_f64(f64::from(scale));
+                if complex {
+                    let pairs = pairs_of(x.view::<Complex<T>>()?);
+                    let mut out = vec![T::ZERO; pairs.len()];
+                    divide(pairs, scale, true, out_range, clamp, true, &mut out, t)?;
+                    let z: Vec<Complex<T>> = (out.as_chunks::<2>().0.iter())
+                        .map(|&[re, im]| Complex::new(re, im))
+                        .collect();
+                    Array::owned(&sh, z)
+                } else {
+                    let v = x.view::<T>()?;
+                    let mut out = vec![T::ZERO; v.len()];
+                    divide(v, scale, false, out_range, clamp, true, &mut out, t)?;
+                    Array::owned(&sh, out)
+                }
             }
-            (
-                Strategy::Percentile {
-                    q,
-                    eps,
-                    out_range,
-                    clamp,
-                    min_scale,
-                },
-                DType::C64,
-            ) => {
-                let m = modulus(x)?;
-                let scale = quantile_scale(&m, q, eps.max(min_scale), t)?;
-                let pairs: &[f32] = bytemuck_pairs(x.view::<Complex<f32>>()?);
-                let mut out = vec![0f32; pairs.len()];
-                divide(pairs, scale, true, out_range, clamp, true, &mut out, t)?;
-                let z: Vec<Complex<f32>> = (out.as_chunks::<2>().0.iter())
-                    .map(|&[re, im]| Complex::new(re, im))
-                    .collect();
-                Array::owned(&sh, z)
-            }
-            (_, d) => Err(Error::Type(format!(
-                "image normalization reads float32 or complex64 images, not {}",
+        }
+    }
+
+    fn normalize(&self, x: &Array<'_>, t: usize) -> Result<Array<'static>> {
+        match x.dtype() {
+            DType::F32 | DType::C64 => self.run::<f32>(x, t),
+            DType::F64 | DType::C128 => self.run::<f64>(x, t),
+            d => Err(Error::Type(format!(
+                "image normalization on the plane reads float or complex images, not {}",
                 d.name()
             ))),
         }
     }
-}
-
-/// A complex64 slice as its interleaved float32 pairs.
-fn bytemuck_pairs(z: &[Complex<f32>]) -> &[f32] {
-    // SAFETY: `Complex<f32>` is `repr(C)` of two `f32`, so the slice is `2 len` floats.
-    unsafe { std::slice::from_raw_parts(z.as_ptr().cast::<f32>(), 2 * z.len()) }
 }
 
 impl Stage for ImageNormalization {

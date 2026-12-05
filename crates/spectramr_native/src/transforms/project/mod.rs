@@ -8,6 +8,7 @@ pub mod bookkeeping;
 pub mod coils;
 pub mod combine;
 pub mod compress;
+pub mod noise_gate;
 pub mod normalize;
 pub mod undersample;
 pub mod whiten;

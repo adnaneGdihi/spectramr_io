@@ -123,6 +123,13 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
                 )));
             }
         }
+        "NoiseGateTransform" => {
+            if !get(options, "keys")?.is_truthy()? {
+                return Err(PyValueError::new_err(
+                    "NoiseGateTransform needs at least one image key to gate.",
+                ));
+            }
+        }
         "RetrospectiveImageUndersampling" => {
             let r = get(options, "acceleration")?;
             if r.lt(1.0)? {
