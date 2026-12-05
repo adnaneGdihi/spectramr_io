@@ -586,7 +586,7 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 12 | `CoilSubset` | `coil_subset.py:198` | 2 | Rust stage | same | bitwise; unit-RSS maps 2 float32 ulp |
 | 13 | `CoilWhitening` | `coil_whitening.py:115` | 2 | Rust stage | `kernels::linalg::{zca, mix}`, `coils::combine` (unit-RSS maps) | outputs at the rounding of a C-term sum (owner: MKL `cgemm`); identity covariance, unwhitener and record bitwise |
 | 14 | `SVDCoilCompressionOnInput` | `svd_coil_compression.py:121` | 2 | Rust stage | `coils::compress`, `kernels::math::permute` | equal up to one phase (svd) or sign (eigh) per virtual coil and slice; projector at float32 rounding; stamp bitwise |
-| 15 | `CoilCombineTransform` | `kspace_coil_transforms.py:115` | 2 | Rust stage | `coils::combine::sense`, `kernels::math::reduce::rss`, `kernels::fft` | float32 rounding (FFT, sums); even real channels read as Re/Im pairs named `_real_input` |
+| 15 | `CoilCombineTransform` | `kspace_coil_transforms.py:115` | 2 | Rust stage | `coils::kspace` (shared with the dataset coil modes), `coils::combine::sense`, `kernels::math::reduce::rss` | float32 rounding (FFT, sums); even real channels read as Re/Im pairs named `_real_input`; `rss` on an even slice count pairs adjacent slices as the owner's `fft2c` (S = 2, 3, 4 tested), named `_rss_volume_pairing` |
 | 16 | `ESPIRiTSensitivityTransform` | `espirit_sensitivity.py:84` | 2 | planned | `coils::espirit` | — |
 | 17 | `ImageNormalizationTransform` | `normalization.py:1678` | 3 | Rust stage | `kernels::norm::{zscore, minmax, quantile_scale, divide, stats}` | min-max and percentile of `\|x\|` bitwise; paired layouts 1e-6 (torch's CPU float32 `sqrt` is not correctly rounded); z-score 8 eps; float64 and complex128 too (complex128 1e-12: torch's `abs` is not IEEE `hypot`) |
 | 18 | `KSpaceNormalizationTransform` | `normalization.py:1192` | 3 | Rust stage | `kernels::norm::{scale::image_scale, stats::crop2, quantile_scale, divide, map::log_rescale}`, `masks::rules::{acs_lines, acs_window}` | `kspace` scale of complex k-space bitwise; interleaved and log 1e-5 (torch's float32 `sqrt`); image domains 1e-5 (FFT); stamps as the owner's; owner's magnitude-shape centre patch named `_patch_dims` |
@@ -807,6 +807,7 @@ Bindings: `coil_dropout_keep_into`, `coil_subset_keep_into`, `d50_dead_into`, `z
 | 14 | Cholesky noise factor (`coil_noise_model.coil_noise_factor`) | — | not ported: SSDU noise injection, not the data layer; the data-layer whitener is ZCA (row 9) |
 | 15 | `coil_plan` resolver, layout mode table, `ComplexToReal` | — | not ported: configuration / layout only |
 | 16 | `estimate_csm_espirit(return_subspace=True)` (null projector, two leading eigenvalues) | — | not ported; the per-pixel `Eigh` already has them |
+| 17 | the k-space RSS chain (`ifft2c`, coil RSS, `fft2c` of the real RSS) of `CoilCombineTransform` `rss` and the fastMRI coil modes | `kspace::{fft_hw, coil_rss, rss_to_kspace, kspace_rss}`, the one owner the stage (`transforms/project/combine.rs`) and the dataset (`datasets/coil.rs`, `coil_plan.rs`) call | as row 6; the even-slice rule of row 6 is one `Pairing` argument (`slice_interleave`, the owner's, or `zero_imag`) |
 
 Phase and sign: a singular vector is defined up to a unit factor. Native vectors have their first
 component above `1e-12 max abs(v)` real and positive (`linalg::fix_phase`). LAPACK's `eigh` vectors
@@ -1238,6 +1239,17 @@ consumed, and one item under construction per thread. For the realistic item tha
 1 thread (measured 173) and 633 MiB at 4 (measured 404 to 424). Each owner worker's `ru_maxrss` is about 765 MiB,
 which counts pages shared with the parent after fork; PSS was not measured. Not measured: cold
 page cache, network filesystems, the cluster.
+
+### Owner decisions (dataset classes)
+
+Behaviour of the Python owners that looks like a defect, reproduced as the default and listed here
+for a ruling:
+
+- **Real RSS through `fft2c`.** `kspace_coil_transforms.py:346` and the fastMRI `rss` coil mode
+  hand a real RSS to `fft2c`, whose `_to_complex` (`fft_ops.py:69`) reads an even slice count as
+  re/im pairs of adjacent slices: a volume of D slices comes back with D / 2. The correct rule
+  (`zero_imag`) is available on the dataset (`rss_volume_pairing=`) and the stage
+  (`_rss_volume_pairing`); both call `coils::kspace::rss_to_kspace`.
 
 ## Duplicates removed at the switch
 

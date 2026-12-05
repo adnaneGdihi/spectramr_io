@@ -6,7 +6,8 @@
 //! `get(i, ...)` reads and builds item `i` with the GIL released and hands it back as one plane
 //! `Subject` (`datasets_item`).
 
-use super::super::datasets::coil::{CoilMode, Pairing};
+use super::super::coils::kspace::Pairing;
+use super::super::datasets::coil::CoilMode;
 use super::super::datasets::coil_plan::Plan;
 use super::super::datasets::index::{Entry, Index};
 use super::super::datasets::kspace_h5;

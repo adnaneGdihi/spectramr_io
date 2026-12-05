@@ -1,8 +1,9 @@
 //! `CoilCombineTransform` (`data/transforms/kspace_coil_transforms.py:115`): each named k-space
-//! image `(C, H, W, S)` to one combined image, through `kernels::fft` (centred, axes H and W),
-//! `kernels::math::reduce::rss_threads` and `coils::combine::sense_threads`.
+//! image `(C, H, W, S)` to one combined image, through `coils::kspace` (centred FFT over H and W,
+//! coil RSS, RSS back to k-space), `math::reduce::rss_threads` and `coils::combine::sense_threads`.
 //!
-//! - `rss`: `fft2c(sqrt(sum |ifft2c(k)|^2))` as `(2, H, W, S)` [Re, Im].
+//! - `rss`: `fft2c(sqrt(sum |ifft2c(k)|^2))` as `(2, H, W, S')` [Re, Im], `S'` under the stage's
+//!   `Pairing` (the owner's `fft2c` fuses adjacent slices of an even S, `S' = S / 2`).
 //! - `rss_image`: `sqrt(sum |ifft2c(k)|^2)` per contiguous coil group, `(groups, H, W, S)`.
 //! - `rss_per_channel`: the RSS of the real parts and of the imaginary parts as one complex
 //!   image, then `fft2c`, `(2, H, W, S)`.
@@ -17,15 +18,19 @@
 //! Peak memory: the coil images of one key and its output.
 
 use super::super::super::coils::combine::sense_threads;
+use super::super::super::coils::kspace::{Pairing, fft_hw, kspace_rss};
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
-use super::super::super::kernels::fft::{Conv, Dir, transform_threads};
+use super::super::super::kernels::fft::Dir;
 use super::super::super::kernels::math::reduce::rss_threads;
 use super::super::super::sample::array::Array;
+use super::super::super::sample::cast::cast_complex;
+use super::super::super::sample::layout::{complex_to_channel_stacked, join_pairs, plane_after};
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::sample::{Domain, Image, Kind};
 use super::super::stage::{Stage, StageCtx};
 use num_complex::Complex;
+use std::borrow::Cow;
 
 type C32 = Complex<f32>;
 
@@ -52,37 +57,37 @@ pub struct CoilCombine {
     pub sensitivity_key: String,
     pub groups: usize,
     pub real_input: RealInput,
+    pub pairing: Pairing,
 }
 
 /// `x` as complex64 coils, or `None` when the owner passes it through.
-fn coils(x: &Array<'_>, name: &str, real_input: RealInput) -> Result<Option<Vec<C32>>> {
+fn coils<'a>(
+    x: &'a Array<'_>,
+    name: &str,
+    real_input: RealInput,
+) -> Result<Option<Cow<'a, [C32]>>> {
     let ch = x.shape()[0];
-    let pairs = |re: &dyn Fn(usize) -> f32| -> Vec<C32> {
-        let plane = x.len() / ch;
-        (0..ch / 2)
-            .flat_map(|c| (0..plane).map(move |q| (c, q)))
-            .map(|(c, q)| C32::new(re((2 * c) * plane + q), re((2 * c + 1) * plane + q)))
-            .collect()
-    };
+    let pairs = real_input == RealInput::EvenChannelsArePairs && ch.is_multiple_of(2);
+    let half = || vec![C32::new(0.0, 0.0); x.len() / 2];
     Ok(Some(match x.dtype() {
-        DType::C64 => x.view::<C32>()?.to_vec(),
+        DType::C64 => Cow::Borrowed(x.view::<C32>()?),
         DType::C128 => {
-            let v = x.view::<Complex<f64>>()?;
-            v.iter()
-                .map(|z| C32::new(z.re as f32, z.im as f32))
-                .collect()
+            let mut z = vec![C32::new(0.0, 0.0); x.len()];
+            cast_complex(x.view::<Complex<f64>>()?, &mut z)?;
+            Cow::Owned(z)
         }
         _ if ch == 1 || ch == 2 => return Ok(None),
-        DType::F32 | DType::F64
-            if ch.is_multiple_of(2) && real_input == RealInput::EvenChannelsArePairs =>
-        {
-            if x.dtype() == DType::F32 {
-                let v = x.view::<f32>()?;
-                pairs(&|i| v[i])
-            } else {
-                let v = x.view::<f64>()?;
-                pairs(&|i| v[i] as f32)
-            }
+        DType::F32 if pairs => {
+            let mut z = half();
+            join_pairs(x.view::<f32>()?, plane_after(x.shape(), 0), &mut z, |v| v);
+            Cow::Owned(z)
+        }
+        DType::F64 if pairs => {
+            let mut z = half();
+            join_pairs(x.view::<f64>()?, plane_after(x.shape(), 0), &mut z, |v| {
+                v as f32
+            });
+            Cow::Owned(z)
         }
         _ => {
             return Err(Error::Value(format!(
@@ -95,15 +100,11 @@ fn coils(x: &Array<'_>, name: &str, real_input: RealInput) -> Result<Option<Vec<
     }))
 }
 
-fn fft(x: &mut [C32], shape: &[usize], dir: Dir, t: usize) -> Result<()> {
-    transform_threads(None, x, shape, &[1, 2], dir, Conv::Centred, t)
-}
-
 /// `(1, H, W, S)` complex as `(2, H, W, S)` [Re, Im] (`complex_to_channel_stacked_dim0`).
 fn stacked(z: &[C32], shape: &[usize]) -> Result<Array<'static>> {
-    let mut out: Vec<f32> = z.iter().map(|v| v.re).collect();
-    out.extend(z.iter().map(|v| v.im));
-    Array::owned(&[2, shape[1], shape[2], shape[3]], out)
+    let mut out = vec![0f32; 2 * z.len()];
+    let s = complex_to_channel_stacked(z, shape, 0, &mut out)?;
+    Array::owned(&s, out)
 }
 
 impl CoilCombine {
@@ -143,21 +144,30 @@ impl CoilCombine {
                 self.sensitivity_key
             )));
         }
-        Ok(coils(m, &self.sensitivity_key, RealInput::EvenChannelsArePairs)?.unwrap_or_default())
+        let maps = coils(m, &self.sensitivity_key, RealInput::EvenChannelsArePairs)?;
+        Ok(maps.map(Cow::into_owned).unwrap_or_default())
     }
 
     fn combine(
         &self,
-        mut img: Vec<C32>,
+        k: &[C32],
         sh: &[usize],
         maps: Option<&Array<'_>>,
         t: usize,
     ) -> Result<Array<'static>> {
         let c = sh[0];
-        let post = img.len() / c;
+        let post = k.len() / c;
         let one = [1, sh[1], sh[2], sh[3]];
-        fft(&mut img, sh, Dir::Inverse, t)?;
+        let image = || -> Result<Vec<C32>> {
+            let mut img = vec![C32::new(0.0, 0.0); k.len()];
+            fft_hw(Some(k), &mut img, sh, Dir::Inverse, t)?;
+            Ok(img)
+        };
         let mut out = match self.method {
+            Method::Rss => {
+                let (z, shape) = kspace_rss(k, [c, sh[1], sh[2], sh[3]], self.pairing, t)?;
+                return stacked(&z, &shape);
+            }
             Method::RssImage => {
                 if !c.is_multiple_of(self.groups) {
                     return Err(Error::Value(format!(
@@ -165,16 +175,13 @@ impl CoilCombine {
                         self.groups
                     )));
                 }
+                let img = image()?;
                 let mut r = vec![0f32; self.groups * post];
                 rss_threads(&img, &[self.groups, c / self.groups, post], 1, &mut r, t)?;
                 return Array::owned(&[self.groups, sh[1], sh[2], sh[3]], r);
             }
-            Method::Rss => {
-                let mut r = vec![0f32; post];
-                rss_threads(&img, &[1, c, post], 1, &mut r, t)?;
-                r.into_iter().map(|v| C32::new(v, 0.0)).collect::<Vec<_>>()
-            }
             Method::RssPerChannel => {
+                let img = image()?;
                 let flat: Vec<f32> = img.iter().flat_map(|z| [z.re, z.im]).collect();
                 let mut r = vec![0f32; 2 * post];
                 rss_threads(&flat, &[1, c, 2 * post], 1, &mut r, t)?;
@@ -186,6 +193,7 @@ impl CoilCombine {
             }
             Method::Sense => {
                 let m = self.sense_maps(maps, c)?;
+                let img = image()?;
                 if m.len() != img.len() {
                     return Err(Error::Value(format!(
                         "[CoilCombine] sense maps of {} values for coil images of {}",
@@ -198,7 +206,7 @@ impl CoilCombine {
                 r
             }
         };
-        fft(&mut out, &one, Dir::Forward, t)?;
+        fft_hw(None, &mut out, &one, Dir::Forward, t)?;
         stacked(&out, &one)
     }
 }
@@ -220,7 +228,7 @@ impl Stage for CoilCombine {
             if !image.data().dtype().is_complex() {
                 sh[0] /= 2;
             }
-            let out = self.combine(z, &sh, maps.as_ref(), ctx.threads)?;
+            let out = self.combine(&z, &sh, maps.as_ref(), ctx.threads)?;
             let new = Image::held(out, affine, Kind::Scalar, Domain::Image)?;
             s.insert(name, Entry::Image(new));
         }

@@ -1,0 +1,99 @@
+//! Coil combinations that start and end in k-space, on `(C, H, W, D)` complex data: the one owner
+//! of the steps `CoilCombineTransform` (`transforms::project::combine`) and the fastMRI dataset
+//! coil modes (`datasets::coil`) both chain.
+//!
+//! - [`fft_hw`]: the centred 2-D transform over H and W (`fft2c`/`ifft2c`), `kernels::fft`.
+//! - [`coil_rss`]: `sqrt(sum_c |x_c|^2 + eps)` over axis 0, `math::reduce::rss_eps_threads`
+//!   (bitwise torch's outer-dimension sum).
+//! - [`rss_to_kspace`]: a real RSS `(1, H, W, D)` back to k-space under a [`Pairing`]: the owners
+//!   hand the real RSS to `fft2c`, whose `_to_complex` (`fft_ops.py:69`) reads an even slice
+//!   count as interleaved re/im (`SliceInterleave`, `D' = D / 2`); `ZeroImag` keeps `D' = D`.
+//!   They agree when D is odd, which includes every slice record.
+//!
+//! Elementwise over the image plane, so results do not depend on the thread count. Peak memory:
+//! the coil images plus the combined output.
+
+use super::super::core::error::{Error, Result};
+use super::super::kernels::fft::{Conv, Dir, FftReal, transform_threads};
+use super::super::kernels::math::Real;
+use super::super::kernels::math::reduce::{Magnitude, rss_eps_threads};
+use super::super::sample::layout::join_pairs;
+use num_complex::Complex;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pairing {
+    SliceInterleave,
+    ZeroImag,
+}
+
+impl Pairing {
+    pub fn parse(s: &str) -> Result<Pairing> {
+        match s {
+            "slice_interleave" => Ok(Pairing::SliceInterleave),
+            "zero_imag" => Ok(Pairing::ZeroImag),
+            _ => Err(Error::Value(format!(
+                "rss_volume_pairing {s:?}: one of 'slice_interleave' (the owner's), 'zero_imag'"
+            ))),
+        }
+    }
+}
+
+/// The centred transform over axes 1 and 2 of `shape` (`(C, H, W, D)`), from `src` or in place.
+pub fn fft_hw<T: FftReal>(
+    src: Option<&[Complex<T>]>,
+    dst: &mut [Complex<T>],
+    shape: &[usize],
+    dir: Dir,
+    threads: usize,
+) -> Result<()> {
+    transform_threads(src, dst, shape, &[1, 2], dir, Conv::Centred, threads)
+}
+
+/// `sqrt(sum_c |x_c|^2 + eps)` of `c` coils of `post` values each, coil-major.
+pub fn coil_rss<M: Magnitude>(src: &[M], c: usize, eps: M::R, threads: usize) -> Result<Vec<M::R>> {
+    let post = src.len().checked_div(c).unwrap_or(0);
+    let mut out = vec![M::R::ZERO; post];
+    rss_eps_threads(src, &[c, post], 0, eps, &mut out, threads)?;
+    Ok(out)
+}
+
+/// The real RSS `r` of shape `(1, H, W, D)` in k-space: `(1, H, W, D')` complex under `pairing`.
+pub fn rss_to_kspace<T: FftReal + Real>(
+    r: Vec<T>,
+    s: [usize; 4],
+    pairing: Pairing,
+    threads: usize,
+) -> Result<(Vec<Complex<T>>, [usize; 4])> {
+    let (mut z, d) = if pairing == Pairing::SliceInterleave && s[3].is_multiple_of(2) {
+        if s[2] == 2 {
+            return Err(Error::Unsupported(
+                "rss with the owner's pairing on W = 2 (read as a trailing re/im pair)".into(),
+            ));
+        }
+        let mut z = vec![Complex::new(T::ZERO, T::ZERO); r.len() / 2];
+        join_pairs(&r, 1, &mut z, |v| v);
+        (z, s[3] / 2)
+    } else {
+        let z = r.into_iter().map(|v| Complex::new(v, T::ZERO)).collect();
+        (z, s[3])
+    };
+    let shape = [1, s[1], s[2], d];
+    fft_hw(None, &mut z, &shape, Dir::Forward, threads)?;
+    Ok((z, shape))
+}
+
+/// k-space `(C, H, W, D)` to its coil RSS back in k-space: `ifft2c`, RSS, [`rss_to_kspace`].
+pub fn kspace_rss<T: FftReal + Real>(
+    k: &[Complex<T>],
+    s: [usize; 4],
+    pairing: Pairing,
+    threads: usize,
+) -> Result<(Vec<Complex<T>>, [usize; 4])>
+where
+    Complex<T>: Magnitude<R = T>,
+{
+    let mut img = vec![Complex::new(T::ZERO, T::ZERO); k.len()];
+    fft_hw(Some(k), &mut img, &s, Dir::Inverse, threads)?;
+    let r = coil_rss(&img, s[0], T::ZERO, threads)?;
+    rss_to_kspace(r, s, pairing, threads)
+}

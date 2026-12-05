@@ -1,13 +1,11 @@
-//! `FastMRISubjectBuilder._apply_coil_processing` on a `(C, H, W, D)` array, through the crate's
-//! kernels: `kernels::math::reduce::rss_threads` (the coil RSS), `kernels::fft` with
-//! `Conv::Centred` (`fft2c`/`ifft2c` over H and W), `sample::layout` (re/im stacking).
+//! `FastMRISubjectBuilder._apply_coil_processing` on a `(C, H, W, D)` array, through
+//! `coils::kspace` (the centred FFT over H and W, the coil RSS, the RSS back to k-space) and
+//! `sample::layout` (re/im stacking).
 //!
 //! - `none` passes; `flatten` stacks `[Re c0, Im c0, ..]` in `float_dtype`.
-//! - `rss`: k-space -> image -> RSS -> k-space -> `(2, H, W, D')` real. The owner hands a real
-//!   RSS to `fft2c`, whose `_to_complex` reads an even slice count as interleaved re/im
-//!   (`D' = D / 2`, adjacent slices fused); [`Pairing`] names that rule (`SliceInterleave`, the
-//!   owner's) against a zero imaginary part (`ZeroImag`, `D' = D`). They agree when D is odd,
-//!   which includes every slice record (D = 1). Image domain: RSS, `as_float`.
+//! - `rss`: k-space -> image -> RSS -> k-space -> `(2, H, W, D')` real, the even-slice rule a
+//!   `coils::kspace::Pairing` (the owner's `SliceInterleave`, or `ZeroImag`). Image domain: RSS,
+//!   `as_float`.
 //! - `rss_image`: k-space -> image first; RSS; `as_float`. `magnitude`: RSS, dtype kept.
 //! - `svd`: k-space passes (chain-owned); a complex image is RSS-collapsed, `as_float`.
 //! - Real input to `rss`/`rss_image`/`magnitude` with C >= 2: an even C is `[R0, I0, ..]`
@@ -19,35 +17,18 @@
 //! input plus the FFT output plus the RSS (1/C of
 //! the input), one item at a time on one thread.
 
+use super::super::coils::kspace::{Pairing, coil_rss, fft_hw, rss_to_kspace};
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
-use super::super::kernels::fft::{Conv, Dir, FftReal, transform_threads};
+use super::super::kernels::fft::{Dir, FftReal};
 use super::super::kernels::math::Real;
-use super::super::kernels::math::reduce::{Magnitude, rss_threads};
+use super::super::kernels::math::reduce::Magnitude;
 use super::super::sample::Array;
 use super::super::sample::array::PlaneElem;
 use super::super::sample::layout::{complex_to_channel_stacked, join_pairs, plane_after};
 use super::super::sample::precision::PrecisionPlan;
 use super::held::held;
 use num_complex::Complex;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Pairing {
-    SliceInterleave,
-    ZeroImag,
-}
-
-impl Pairing {
-    pub fn parse(s: &str) -> Result<Pairing> {
-        match s {
-            "slice_interleave" => Ok(Pairing::SliceInterleave),
-            "zero_imag" => Ok(Pairing::ZeroImag),
-            _ => Err(Error::Value(format!(
-                "rss_volume_pairing {s:?}: one of 'slice_interleave' (the owner's), 'zero_imag'"
-            ))),
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CoilMode {
@@ -88,24 +69,6 @@ pub(super) fn dims(a: &Array<'_>) -> Result<[usize; 4]> {
     })
 }
 
-/// `sqrt(sum_c |x_c|^2)` over axis 0, kept as `(1, H, W, D)`.
-pub(super) fn rss<M: Magnitude>(src: &[M], s: [usize; 4]) -> Result<Vec<M::R>> {
-    let mut out = vec![M::R::ZERO; s[1] * s[2] * s[3]];
-    rss_threads(src, &[s[0], s[1] * s[2] * s[3]], 0, &mut out, 1)?;
-    Ok(out)
-}
-
-/// The centred 2-D transform over H and W of a `(C, H, W, D)` complex buffer.
-pub(super) fn fft_hw<T: FftReal + Real>(
-    src: &[Complex<T>],
-    s: [usize; 4],
-    dir: Dir,
-) -> Result<Vec<Complex<T>>> {
-    let mut out = vec![Complex::new(T::ZERO, T::ZERO); src.len()];
-    transform_threads(Some(src), &mut out, &s, &[1, 2], dir, Conv::Centred, 1)?;
-    Ok(out)
-}
-
 pub(super) fn as_float(a: Array<'static>, plan: &PrecisionPlan) -> Result<Array<'static>> {
     let to = plan.as_float(a.dtype())?;
     held(a, to)
@@ -115,7 +78,7 @@ pub(super) fn one(s: [usize; 4]) -> [usize; 4] {
     [1, s[1], s[2], s[3]]
 }
 
-/// The coil RSS of complex data, an inverse FFT first when `image` asks for it.
+/// The coil RSS `(1, H, W, D)` of complex data, an inverse FFT first when `image` asks for it.
 pub(super) fn complex_rss<T: FftReal + Real>(
     z: &[Complex<T>],
     s: [usize; 4],
@@ -124,34 +87,12 @@ pub(super) fn complex_rss<T: FftReal + Real>(
 where
     Complex<T>: Magnitude<R = T>,
 {
-    if image {
-        rss(&fft_hw(z, s, Dir::Inverse)?, s)
-    } else {
-        rss(z, s)
+    if !image {
+        return coil_rss(z, s[0], T::ZERO, 1);
     }
-}
-
-/// The real RSS `(1, H, W, D)` back in k-space: `(1, H, W, D')` complex under `pairing`.
-pub(super) fn back_to_kspace<T: FftReal + Real>(
-    r: Vec<T>,
-    s: [usize; 4],
-    pairing: Pairing,
-) -> Result<(Vec<Complex<T>>, [usize; 4])> {
-    let (z, d) = if pairing == Pairing::SliceInterleave && s[3].is_multiple_of(2) {
-        if s[2] == 2 {
-            return Err(Error::Unsupported(
-                "rss with the owner's pairing on W = 2 (read as a trailing re/im pair)".into(),
-            ));
-        }
-        let mut z = vec![Complex::new(T::ZERO, T::ZERO); r.len() / 2];
-        join_pairs(&r, 1, &mut z, |v| v);
-        (z, s[3] / 2)
-    } else {
-        let z = r.into_iter().map(|v| Complex::new(v, T::ZERO)).collect();
-        (z, s[3])
-    };
-    let shape = [1, s[1], s[2], d];
-    Ok((fft_hw(&z, shape, Dir::Forward)?, shape))
+    let mut img = vec![Complex::new(T::ZERO, T::ZERO); z.len()];
+    fft_hw(Some(z), &mut img, &s, Dir::Inverse, 1)?;
+    coil_rss(&img, s[0], T::ZERO, 1)
 }
 
 /// `[Re c0, Im c0, ..]` on axis 0 of a `(C, H, W, D)` complex buffer.
@@ -189,8 +130,8 @@ pub fn apply(
         if s[0] % 2 == 1 {
             let a = as_float(a, plan)?;
             return match a.dtype() {
-                DType::F32 => Array::owned(&one(s), rss(a.view::<f32>()?, s)?),
-                DType::F64 => Array::owned(&one(s), rss(a.view::<f64>()?, s)?),
+                DType::F32 => Array::owned(&one(s), coil_rss(a.view::<f32>()?, s[0], 0.0, 1)?),
+                DType::F64 => Array::owned(&one(s), coil_rss(a.view::<f64>()?, s[0], 0.0, 1)?),
                 d => Err(Error::Unsupported(format!("coil RSS of {}", d.name()))),
             };
         }
@@ -227,7 +168,7 @@ pub fn apply(
             let z = a.view::<Complex<$T>>()?;
             match mode {
                 CoilMode::Rss(p) if is_kspace => {
-                    let (k, shape) = back_to_kspace(complex_rss(z, s, true)?, s, p)?;
+                    let (k, shape) = rss_to_kspace(complex_rss(z, s, true)?, one(s), p, 1)?;
                     return stacked(&k, shape);
                 }
                 CoilMode::RssImage => Array::owned(&one(s), complex_rss(z, s, is_kspace)?)?,

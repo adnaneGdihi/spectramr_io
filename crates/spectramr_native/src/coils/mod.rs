@@ -1,6 +1,7 @@
 //! Coil operations of the data layer as pure kernels (inventory section 6): coil subset and coil
 //! dropout (`dropout`, `apply`), noise whitening (`kernels::linalg::zca` with `linalg::mix`), SVD
-//! coil compression (`compress`), coil combinations and map normalisation (`combine`) and the
+//! coil compression (`compress`), coil combinations and map normalisation (`combine`), the combines that start and end in
+//! k-space (`kspace`) and the
 //! ESPIRiT map estimate (`espirit`). Decisions (which keys, when to run) stay with the transform
 //! layer; these take arrays and write caller-owned outputs.
 //!
@@ -12,6 +13,7 @@ pub mod combine;
 pub mod compress;
 pub mod dropout;
 pub mod espirit;
+pub mod kspace;
 
 #[cfg(test)]
 mod tests;
@@ -19,3 +21,5 @@ mod tests;
 mod tests_dropout;
 #[cfg(test)]
 mod tests_espirit;
+#[cfg(test)]
+mod tests_kspace;

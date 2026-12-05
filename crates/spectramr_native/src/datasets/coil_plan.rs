@@ -7,7 +7,7 @@
 //! - Compression: only `none` reaches here (the owner's `svd` and `gcc` refusals are the Python
 //!   class's, at construction).
 //! - Combine `rss` in the `source` domain (as stored), the `image` domain (an inverse FFT first
-//!   for k-space), or back in `kspace` (the real RSS through [`Pairing`], as `coil.rs`); `none`
+//!   for k-space), or back in `kspace` (the real RSS through `coils::kspace::rss_to_kspace` and its `Pairing`); `none`
 //!   (and `sense`, kept for the recon stage) keeps the coils.
 //! - Channels: `complex` as is; `real_interleaved` stacked `[Re c0, Im c0, ..]` in `float_dtype`;
 //!   `magnitude` |x| (hypot) then `as_float`.
@@ -15,6 +15,7 @@
 //! Equivalence: allclose against the owner (`hypot` against torch's complex `abs`; FFTs where
 //! the domain asks). Peak memory: the input, one complex copy of it, one FFT output.
 
+use super::super::coils::kspace::{Pairing, coil_rss, rss_to_kspace};
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::FftReal;
@@ -24,7 +25,7 @@ use super::super::sample::Array;
 use super::super::sample::array::PlaneElem;
 use super::super::sample::layout::{join_pairs, plane_after};
 use super::super::sample::precision::PrecisionPlan;
-use super::coil::{Pairing, as_float, back_to_kspace, complex_rss, dims, one, rss, stacked};
+use super::coil::{as_float, complex_rss, dims, one, stacked};
 use super::held::held;
 use num_complex::Complex;
 
@@ -100,7 +101,7 @@ where
         Combined::Real(_, _) if is_kspace => Err(Error::Unsupported(
             "a coil plan's image-domain combine of real k-space (the owner reinterprets it)".into(),
         )),
-        Combined::Real(r, s) => rss(r, *s),
+        Combined::Real(r, s) => coil_rss(r, s[0], T::ZERO, 1),
     }
 }
 
@@ -119,12 +120,12 @@ where
     let combined = match p.combine {
         CombineIn::Keep => x,
         CombineIn::Source => match &x {
-            Combined::Complex(z, _) => Combined::Real(rss(z, s)?, one(s)),
-            Combined::Real(r, _) => Combined::Real(rss(r, s)?, one(s)),
+            Combined::Complex(z, _) => Combined::Real(coil_rss(z, s[0], T::ZERO, 1)?, one(s)),
+            Combined::Real(r, _) => Combined::Real(coil_rss(r, s[0], T::ZERO, 1)?, one(s)),
         },
         CombineIn::Image => Combined::Real(combined_rss(&x, is_kspace)?, one(s)),
         CombineIn::KSpace => {
-            let (k, shape) = back_to_kspace(combined_rss(&x, is_kspace)?, one(s), p.pairing)?;
+            let (k, shape) = rss_to_kspace(combined_rss(&x, is_kspace)?, one(s), p.pairing, 1)?;
             Combined::Complex(k, shape)
         }
     };
