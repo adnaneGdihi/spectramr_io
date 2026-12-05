@@ -119,7 +119,9 @@ pub fn correlate1d_threads<T: Real>(
                 };
             }
         }
-        correlate_tile(tile, lanes, out, g.n, weights, s1, sym);
+        let (t, _) = tile.as_chunks::<LANES>();
+        let (o, _) = out.as_chunks_mut::<LANES>();
+        correlate(t, o, weights, s1, sym);
     });
     Ok(())
 }
@@ -139,58 +141,10 @@ fn symmetry(w: &[f64]) -> i32 {
     0
 }
 
-/// `NI_Correlate1D`'s three loops over each lane, centre at tile row `l + s1`.
-fn correlate_tile(
-    t: &[f64],
-    lanes: usize,
-    out: &mut [f64],
-    n: usize,
-    w: &[f64],
-    s1: usize,
-    sym: i32,
-) {
-    let s2 = w.len() - s1 - 1;
-    if lanes == LANES {
-        let (t, _) = t.as_chunks::<LANES>();
-        let (o, _) = out.as_chunks_mut::<LANES>();
-        return correlate_full(t, &mut o[..n], w, s1, sym);
-    }
-    for l in 0..n {
-        let c = l + s1;
-        let o = &mut out[l * lanes..(l + 1) * lanes];
-        if sym != 0 {
-            for (lane, v) in o.iter_mut().enumerate() {
-                *v = t[c * lanes + lane] * w[s1];
-            }
-            for j in (1..=s1).rev() {
-                let (wj, lo, hi) = (w[s1 - j], (c - j) * lanes, (c + j) * lanes);
-                for (lane, v) in o.iter_mut().enumerate() {
-                    let pair = if sym > 0 {
-                        t[lo + lane] + t[hi + lane]
-                    } else {
-                        t[lo + lane] - t[hi + lane]
-                    };
-                    *v += pair * wj;
-                }
-            }
-        } else {
-            for (lane, v) in o.iter_mut().enumerate() {
-                *v = t[(c + s2) * lanes + lane] * w[s1 + s2];
-            }
-            for (k, &wk) in w[..s1 + s2].iter().enumerate() {
-                let row = (c - s1 + k) * lanes;
-                for (lane, v) in o.iter_mut().enumerate() {
-                    *v += t[row + lane] * wk;
-                }
-            }
-        }
-    }
-}
-
-/// [`correlate_tile`] on a full bundle: the same operations in the same order on fixed-width rows,
-/// so each tap is one vector multiply and add per lane group.
+/// `NI_Correlate1D`'s three loops (symmetric, antisymmetric, general) on a bundle of `LANES`
+/// lines, centre at tile row `l + s1`; fixed-width rows make each tap one vector multiply-add.
 #[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2"))]
-fn correlate_full(t: &[[f64; LANES]], out: &mut [[f64; LANES]], w: &[f64], s1: usize, sym: i32) {
+fn correlate(t: &[[f64; LANES]], out: &mut [[f64; LANES]], w: &[f64], s1: usize, sym: i32) {
     let s2 = w.len() - s1 - 1;
     match sym {
         1 => rows(out, s1, |o, c| {
