@@ -565,7 +565,7 @@ compose, and the two NUFFT rows need one new gridding kernel.
 |---|---|---|---|---|
 | 1 bookkeeping, guards, metadata | 6 | 3 | 1 | 0 |
 | 2 coils | 5 | 0 | 1 | 0 |
-| 3 normalization | 2 | 0 | 3 | 0 |
+| 3 normalization | 3 | 0 | 2 | 0 |
 | 4 masks, undersampling, conversion | 1 | 0 | 9 | 0 |
 | 5 layout and shape | 0 | 0 | 8 | 0 |
 | 6 augmentations and physics | 0 | 0 | 22 | 0 |
@@ -589,7 +589,7 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 15 | `CoilCombineTransform` | `kspace_coil_transforms.py:115` | 2 | Rust stage | `coils::combine::sense`, `kernels::math::reduce::rss`, `kernels::fft` | float32 rounding (FFT, sums); even real channels read as Re/Im pairs named `_real_input` |
 | 16 | `ESPIRiTSensitivityTransform` | `espirit_sensitivity.py:84` | 2 | planned | `coils::espirit` | — |
 | 17 | `ImageNormalizationTransform` | `normalization.py:1678` | 3 | Rust stage | `kernels::norm::{zscore, minmax, quantile_scale, divide, stats}` | min-max and percentile of `\|x\|` bitwise; paired layouts 1e-6 (torch's CPU float32 `sqrt` is not correctly rounded); z-score 8 eps; float64 and complex128 too (complex128 1e-12: torch's `abs` is not IEEE `hypot`) |
-| 18 | `KSpaceNormalizationTransform` | `normalization.py:1192` | 3 | planned | `kernels::norm`, `kernels::select::quantile`, `kernels::fft`, `masks::rules::acs_*` | — |
+| 18 | `KSpaceNormalizationTransform` | `normalization.py:1192` | 3 | Rust stage | `kernels::norm::{scale::image_scale, stats::crop2, quantile_scale, divide, map::log_rescale}`, `masks::rules::{acs_lines, acs_window}` | `kspace` scale of complex k-space bitwise; interleaved and log 1e-5 (torch's float32 `sqrt`); image domains 1e-5 (FFT); stamps as the owner's; owner's magnitude-shape centre patch named `_patch_dims` |
 | 19 | `NoiseGateTransform` | `ulf_noise_gate.py:78` | 3 | Rust stage | `kernels::select::order::kth`, `sample::cast` | bitwise (float32, float64, integers lifted to float32; NaN, ties, signed zeros) |
 | 20 | `NormalizeTransform` | `transforms.py:11` | 3 | planned | `kernels::norm::map` (no caller; an `nn.Module` on a tensor, owner ruled port) | — |
 | 21 | `ForegroundMaskExtractor` | `foreground_mask_extractor.py:69` | 3 | planned | `kernels::select::quantile` | — |
@@ -718,7 +718,7 @@ both vocabularies: `transforms/intensity.rs` (`znorm`, torchio `ZNormalization`)
 | 4 | `normalize_zscore` | `norm::zscore` (`eps = Some`) | output within 8 eps of its range, stats 4 eps (float64 accumulation) |
 | 5 | `normalize_minmax` | `norm::minmax` | bitwise; constant input returned unchanged |
 | 6 | `normalize_tensor` dispatcher | — | not ported: dispatch over rows 2, 4, 5 |
-| 7 | `compute_magnitude` | `magnitude_threads`, `stats::stacked_magnitude`, `Unary::Abs` | bitwise; layout given explicitly (`pairs`). Owner decision: the owner pairs any real tensor with an even first dim as Re/Im, a multi-channel magnitude image included (reached from `ImageNormalizationTransform`) |
+| 7 | `compute_magnitude` | `magnitude_threads`, `stats::stacked_magnitude`, `Unary::Abs` | within one ulp, not bitwise: torch's CPU float32 `sqrt` is not correctly rounded (bits 1059425356 give 1062067552, IEEE 1062067553) and its complex128 `abs` is not IEEE `hypot`, while the native library rounds correctly; layout given explicitly (`pairs`). Owner decision: the owner pairs any real tensor with an even first dim as Re/Im, a multi-channel magnitude image included (reached from `ImageNormalizationTransform`) |
 | 8 | `compress_kspace_log` / `decompress_kspace_log` | `map::log_rescale` | 4 ulp (libm against SLEEF, then a divide and two products) |
 | 9 | `compress_magnitude_log` / `decompress_magnitude_log` | existing `unary_into` (`log1p`; `clamp` then `expm1`) | 1 ulp; no new binding |
 | 10 | `_log_magnitude_rescale` | `map::log_rescale` | as row 8 |

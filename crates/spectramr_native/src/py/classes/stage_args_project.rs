@@ -10,6 +10,8 @@ use super::super::super::transforms::project::bookkeeping::{
 use super::super::super::transforms::project::coils::{CoilKeep, Rule};
 use super::super::super::transforms::project::combine::{CoilCombine, Method, RealInput};
 use super::super::super::transforms::project::compress::SvdCompression;
+use super::super::super::transforms::project::kspace_norm::KSpaceNormalization;
+use super::super::super::transforms::project::kspace_scale::{Domain, PatchDims, ScaleSpec};
 use super::super::super::transforms::project::noise_gate::NoiseGate;
 use super::super::super::transforms::project::normalize::{
     ImageNormalization, Magnitude, Strategy, ZeroStd,
@@ -163,6 +165,35 @@ pub fn stage<'py>(
                 source: op.getattr("spec")?.getattr("source")?.extract()?,
                 zero_std,
                 magnitude,
+            })
+        }
+        "KSpaceNormalizationTransform" => {
+            let spec = op.getattr("spec")?;
+            let pe: Option<i64> = spec.getattr("phase_encode_axis")?.extract()?;
+            let domain = match spec.getattr("scale_domain")?.extract::<String>()?.as_str() {
+                "kspace" => Domain::Kspace,
+                "image" => Domain::Image,
+                "acs" => Domain::Acs {
+                    rows: pe == Some(-2),
+                },
+                "acs_window" => Domain::AcsWindow,
+                other => return Err(PyValueError::new_err(format!("scale_domain {other:?}"))),
+            };
+            let patch = match op.getattr("_patch_dims")?.extract::<String>()?.as_str() {
+                "owner_magnitude_shape" => PatchDims::OwnerMagnitudeShape,
+                "spatial" => PatchDims::Spatial,
+                other => return Err(PyValueError::new_err(format!("_patch_dims {other:?}"))),
+            };
+            Box::new(KSpaceNormalization {
+                scale: ScaleSpec {
+                    percentile: spec.getattr("percentile")?.extract()?,
+                    eps: spec.getattr("eps")?.extract()?,
+                    log_scaling: spec.getattr("log_scaling")?.extract()?,
+                    center_fraction: spec.getattr("center_fraction")?.extract()?,
+                    domain,
+                    patch,
+                },
+                input_reference: spec.getattr("scale_reference")?.extract::<String>()? == "input",
             })
         }
         "NoiseGateTransform" => Box::new(NoiseGate {

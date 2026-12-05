@@ -14,19 +14,49 @@ use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::Entry;
 use super::super::super::sample::subject::Meta;
 use super::super::super::sample::{Image, Kind};
+use super::super::plane::{err, torch_dtype};
 use super::image::ImageCore;
-use super::lift::borrow_tensor;
 use super::subject::{SubjectCore, dict};
-use super::tensor::{from_array, torch};
+use super::tensor::{from_array, readable, torch, view};
 use numpy::PyArrayMethods;
+use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
 
+/// A tensor a borrowed array views, with the address, shape and item size it was read at.
+pub struct Held {
+    pub t: Py<PyAny>,
+    pub ptr: usize,
+    pub shape: Vec<usize>,
+    pub itemsize: usize,
+}
+
+/// `t` (a tensor) as a borrowed array whose memory `held` keeps alive.
+pub fn borrow_tensor(
+    t: &Bound<'_, PyAny>,
+    what: &str,
+    held: &mut Vec<Held>,
+) -> PyResult<Array<'static>> {
+    let t = readable(t, what)?;
+    let v = view(&t)?;
+    let name = t.getattr("dtype")?.str()?.to_string();
+    let dt = torch_dtype(&name)
+        .ok_or_else(|| PyTypeError::new_err(format!("{what}: the plane holds no {name}")))?;
+    // SAFETY: `t` goes into `held`, which the caller keeps for as long as the array lives, and
+    // nothing resizes a tensor's storage while a stage reads it.
+    let bytes: &'static [u8] = unsafe { v.bytes() };
+    let a = Array::view_bytes(dt, &v.shape, bytes).map_err(err)?;
+    held.push(Held {
+        t: t.unbind(),
+        ptr: v.ptr,
+        shape: v.shape,
+        itemsize: v.itemsize,
+    });
+    Ok(a)
+}
+
 /// `v` as an `Entry::Array` when it is a torch tensor (its memory kept alive by `held`).
-pub fn lift_array(
-    v: &Bound<'_, PyAny>,
-    held: &mut Vec<Py<PyAny>>,
-) -> PyResult<Option<Entry<'static>>> {
+pub fn lift_array(v: &Bound<'_, PyAny>, held: &mut Vec<Held>) -> PyResult<Option<Entry<'static>>> {
     let torch = torch(v.py())?;
     if !v.is_instance(&torch.getattr("Tensor")?)? {
         return Ok(None);
@@ -56,22 +86,16 @@ pub fn lift_meta(v: &Bound<'_, PyAny>) -> PyResult<Option<Meta>> {
 fn lifted<'py>(
     py: Python<'py>,
     a: &Array<'_>,
-    held: &[Py<PyAny>],
+    held: &[Held],
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
     if !a.is_borrowed() || a.nbytes() == 0 {
         return Ok(None);
     }
     let ptr = a.bytes().as_ptr() as usize;
-    for t in held {
-        let t = t.bind(py);
-        let same = t.call_method0("data_ptr")?.extract::<usize>()? == ptr
-            && t.getattr("shape")?.extract::<Vec<usize>>()? == a.shape()
-            && t.call_method0("element_size")?.extract::<usize>()? == a.itemsize();
-        if same {
-            return Ok(Some(t.clone()));
-        }
-    }
-    Ok(None)
+    Ok(held
+        .iter()
+        .find(|h| h.ptr == ptr && h.shape == a.shape() && h.itemsize == a.itemsize())
+        .map(|h| h.t.bind(py).clone()))
 }
 
 /// `a` as a tensor: the lifted one it borrows, else a new tensor over its moved buffer.
@@ -79,7 +103,7 @@ fn tensor<'py>(
     py: Python<'py>,
     a: Array<'static>,
     bool: bool,
-    held: &[Py<PyAny>],
+    held: &[Held],
 ) -> PyResult<Bound<'py, PyAny>> {
     if let Some(t) = lifted(py, &a, held)? {
         return Ok(t);
@@ -97,7 +121,7 @@ pub fn put(
     core: &Bound<'_, SubjectCore>,
     name: &str,
     entry: Entry<'static>,
-    held: &[Py<PyAny>],
+    held: &[Held],
     shared: &[usize],
 ) -> PyResult<()> {
     let py = core.py();
@@ -112,7 +136,7 @@ pub fn put(
 fn new_image<'py>(
     py: Python<'py>,
     image: Image<'static>,
-    held: &[Py<PyAny>],
+    held: &[Held],
     shared: &[usize],
 ) -> PyResult<Bound<'py, PyAny>> {
     let d = image.data();

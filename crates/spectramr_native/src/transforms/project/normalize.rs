@@ -74,7 +74,7 @@ pub struct ImageNormalization {
 }
 
 /// `compute_magnitude(x, eps)` of a real `x` of `shape`, flattened.
-fn real_magnitude<T: Real>(
+pub(super) fn real_magnitude<T: Real>(
     x: &[T],
     shape: &[usize],
     eps: f64,
@@ -99,8 +99,20 @@ fn real_magnitude<T: Real>(
     }
 }
 
+/// `m` as float32 (the owner's `.float()`), moved without a copy when it already is.
+pub(super) fn into_f32<T: Real>(m: Vec<T>) -> Vec<f32> {
+    let any: Box<dyn std::any::Any> = Box::new(m);
+    match any.downcast::<Vec<f32>>() {
+        Ok(v) => *v,
+        Err(any) => (any
+            .downcast::<Vec<T>>()
+            .map(|v| v.iter().map(|x| x.to_f64() as f32).collect()))
+        .unwrap_or_default(),
+    }
+}
+
 /// A complex slice as its interleaved real pairs.
-fn pairs_of<T>(z: &[Complex<T>]) -> &[T] {
+pub(super) fn pairs_of<T>(z: &[Complex<T>]) -> &[T] {
     // SAFETY: `Complex<T>` is `repr(C)` of two `T`, so the slice is `2 len` values of `T`.
     unsafe { std::slice::from_raw_parts(z.as_ptr().cast::<T>(), 2 * z.len()) }
 }
@@ -158,8 +170,7 @@ impl ImageNormalization {
                 } else {
                     real_magnitude(x.view::<T>()?, &sh, eps, self.magnitude, t)?
                 };
-                let m32: Vec<f32> = m.iter().map(|v| v.to_f64() as f32).collect();
-                let scale = quantile_scale(&m32, q, eps.max(min_scale), t)?;
+                let scale = quantile_scale(&into_f32(m), q, eps.max(min_scale), t)?;
                 let scale = T::from_f64(f64::from(scale));
                 if complex {
                     let pairs = pairs_of(x.view::<Complex<T>>()?);

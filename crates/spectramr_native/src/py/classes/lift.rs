@@ -15,15 +15,16 @@
 //! Peak memory: the stage outputs, nothing else.
 
 use super::super::super::core::geometry::Affine;
-use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Meta, Stage as Record, Subject};
 use super::super::super::sample::{Domain, Image, Kind};
-use super::super::plane::{err, torch_dtype};
+use super::super::plane::err;
 use super::image::{ImageCore, affine_of};
-use super::lift_entries::{affine_array, lift_array, lift_meta, meta_object, put};
+use super::lift_entries::{
+    Held, affine_array, borrow_tensor, lift_array, lift_meta, meta_object, put,
+};
 use super::subject::{SubjectCore, dict};
 use super::subject_items::SCALAR;
-use super::tensor::{from_array, readable, view};
+use super::tensor::from_array;
 
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
@@ -32,7 +33,7 @@ use pyo3::types::PyList;
 pub struct Lifted {
     pub subject: Subject<'static>,
     /// The tensors the borrowed arrays view, alive as long as the subject.
-    held: Vec<Py<PyAny>>,
+    held: Vec<Held>,
     /// Each lifted image's name and input affine (to tell which affines a stage changed).
     affines: Vec<(String, Affine)>,
     /// Each lifted image's sources, for a re-lift after a Python step (`Kept`).
@@ -59,6 +60,12 @@ struct Source {
 struct Layout(usize, Vec<usize>, Vec<isize>, bool);
 
 impl Layout {
+    /// The layout of `h` as read: no grad (`readable` refuses it); only the strides are asked.
+    fn read(h: &Held, py: Python<'_>) -> PyResult<Layout> {
+        let stride = h.t.bind(py).call_method0("stride")?.extract()?;
+        Ok(Layout(h.ptr, h.shape.clone(), stride, false))
+    }
+
     fn of(t: &Bound<'_, PyAny>) -> PyResult<Layout> {
         Ok(Layout(
             t.call_method0("data_ptr")?.extract()?,
@@ -75,27 +82,7 @@ impl Layout {
 #[derive(Default)]
 pub struct Kept {
     images: Vec<(Source, Image<'static>)>,
-    held: Vec<Py<PyAny>>,
-}
-
-/// `t` (a tensor) as a borrowed array whose memory `held` keeps alive.
-pub fn borrow_tensor(
-    t: &Bound<'_, PyAny>,
-    what: &str,
-    held: &mut Vec<Py<PyAny>>,
-) -> PyResult<Array<'static>> {
-    let t = readable(t, what)?;
-    let v = view(&t)?;
-    let name = t.getattr("dtype")?.str()?.to_string();
-    let dt = torch_dtype(&name)
-        .ok_or_else(|| PyTypeError::new_err(format!("{what}: the plane holds no {name}")))?;
-    // SAFETY: `t` goes into `held`, which the caller keeps for as long as the array lives, and
-    // nothing resizes a tensor's storage while a stage reads it.
-    let bytes: &'static [u8] = unsafe { std::slice::from_raw_parts(v.ptr as *const u8, v.nbytes) };
-    let bytes = if v.nbytes == 0 { &[][..] } else { bytes };
-    let a = Array::view_bytes(dt, &v.shape, bytes).map_err(err)?;
-    held.push(t.unbind());
-    Ok(a)
+    held: Vec<Held>,
 }
 
 impl Lifted {
@@ -157,12 +144,9 @@ impl Lifted {
             }
             let data = borrow_tensor(&data_obj, "image data", &mut held)?;
             // The tensor read (`readable`: the data, or its contiguous copy) is the one kept.
-            let data_obj = held
-                .last()
-                .expect("borrow_tensor holds what it read")
-                .bind(py)
-                .clone();
-            let layout = Layout::of(&data_obj)?;
+            let last = held.last().expect("borrow_tensor holds what it read");
+            let data_obj = last.t.bind(py).clone();
+            let layout = Layout::read(last, py)?;
             let affine = affine_of(&affine_obj)?;
             let kind = if v.is_instance(scalar)? {
                 Kind::Scalar

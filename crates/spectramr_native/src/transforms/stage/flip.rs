@@ -7,25 +7,14 @@
 use super::super::super::core::error::Result;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Meta, Subject};
-use super::super::spatial::{flip, gather_bytes, out_shape};
+use super::super::spatial::flip;
+use super::crop_pad::gathered;
 use super::{Select, Stage, StageCtx, put};
 
 /// `x` reversed along spatial `axes` (0, 1, 2), in a new buffer of its dtype.
 pub fn flipped(x: &Array<'_>, axes: &[usize], threads: usize) -> Result<Array<'static>> {
-    let maps = flip(x.shape(), axes)?;
-    let shape = out_shape(&maps);
-    let mut out = Array::zeros_of(x.dtype(), &shape)?;
     let fill = vec![0u8; x.itemsize()];
-    gather_bytes(
-        x.bytes(),
-        x.itemsize(),
-        x.shape(),
-        &maps,
-        &fill,
-        out.bytes_mut()?,
-        threads,
-    )?;
-    Ok(out)
+    gathered(x, flip(x.shape(), axes)?, &fill, threads)
 }
 
 pub struct Flip {

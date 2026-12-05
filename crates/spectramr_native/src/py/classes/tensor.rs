@@ -43,9 +43,10 @@ pub struct View {
 }
 
 impl View {
-    /// SAFETY: the caller holds a strong reference to the tensor that produced this view, and
-    /// nothing resizes its storage during the call (torch only does so on `resize_`/`set_`).
-    pub unsafe fn bytes(&self) -> &[u8] {
+    /// SAFETY: the caller holds a strong reference to the tensor that produced this view for as
+    /// long as the slice lives, and nothing resizes its storage meanwhile (torch only does so on
+    /// `resize_`/`set_`). An empty tensor may have a null `data_ptr`, so it is never read.
+    pub unsafe fn bytes<'a>(&self) -> &'a [u8] {
         if self.nbytes == 0 {
             return &[];
         }

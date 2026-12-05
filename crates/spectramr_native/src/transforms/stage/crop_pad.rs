@@ -23,7 +23,12 @@ pub fn six(p: [(usize, usize); 3]) -> Six {
     [p[0].0, p[0].1, p[1].0, p[1].1, p[2].0, p[2].1]
 }
 
-fn gathered(x: &Array<'_>, maps: Vec<Vec<isize>>, fill: &[u8], t: usize) -> Result<Array<'static>> {
+pub(super) fn gathered(
+    x: &Array<'_>,
+    maps: Vec<Vec<isize>>,
+    fill: &[u8],
+    t: usize,
+) -> Result<Array<'static>> {
     let mut out = Array::zeros_of(x.dtype(), &out_shape(&maps))?;
     let (b, n, s) = (x.bytes(), x.itemsize(), x.shape());
     gather_bytes(b, n, s, &maps, fill, out.bytes_mut()?, t)?;
