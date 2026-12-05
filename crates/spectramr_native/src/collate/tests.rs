@@ -1,9 +1,6 @@
 use super::super::core::dtype::DType;
 use super::super::core::reader::as_bytes;
-use super::super::sample::array::Array;
-use super::super::sample::image::{Domain, Image, Kind};
 use super::super::sample::precision::{Mode, PrecisionPlan};
-use super::super::sample::subject::{Entry, Meta, Subject};
 use super::column::{Column, prefix_mask, write};
 use super::finite::{Bad, count};
 use super::image::{ImageOptions, KeyPlan, check_finite, plan_key};
@@ -221,24 +218,31 @@ fn guard_checks_payloads_against_the_plan() {
 }
 
 #[test]
-fn subjects_take_the_same_plan_and_writer() {
-    let mk = |shape: [usize; 4], seed: f32| {
-        let n = shape.iter().product();
-        let a = Array::owned(&shape, ramp(n, seed)).unwrap();
-        let im = Image::new(a, None, Kind::Scalar, Domain::Image).unwrap();
-        let id = Entry::Meta(Meta::Str(format!("{seed}")));
-        Subject::new(vec![("x".into(), Entry::Image(im)), ("id".into(), id)]).unwrap()
-    };
-    let (a, b) = (mk([1, 4, 4, 1], 0.0), mk([1, 6, 4, 1], 1.0));
-    let o = ImageOptions::new("zeros", 0.0, "pad").unwrap();
-    let batch = super::subjects::collate_image(&[&a, &b], &["x"], &o, 2).unwrap();
-    let x = batch.get("x").unwrap();
-    assert_eq!(x.shape(), &[2, 1, 6, 4, 1]);
-    let first = x.view::<f32>().unwrap();
-    assert_eq!((&first[..4], first[4]), (&[0.0; 4][..], 0.0));
-    assert_eq!(
-        batch.padding[0].1,
-        vec![Some(vec![(0, 0), (1, 1), (0, 0), (0, 0)]), None]
-    );
-    assert_eq!(batch.samples.len(), 2);
+fn the_scan_finds_one_special_value_in_the_last_run_at_every_thread_count() {
+    let n = 3 * (1 << 18) + 5; // 3 MiB of f32, above the parallel threshold
+    for (bad, want) in [
+        (
+            f32::NAN,
+            Bad {
+                nonfinite: 1,
+                nan: 1,
+            },
+        ),
+        (
+            f32::NEG_INFINITY,
+            Bad {
+                nonfinite: 1,
+                nan: 0,
+            },
+        ),
+        (1.0, Bad::default()),
+    ] {
+        let mut v = ramp(n, 0.5);
+        v[n - 1] = bad;
+        for t in [1, 2, 4, 7] {
+            assert_eq!(count(DType::F32, as_bytes(&v), t), Some(want), "t={t}");
+        }
+        let c: Vec<f32> = v.iter().flat_map(|&x| [1.0, x]).collect();
+        assert_eq!(count(DType::C64, as_bytes(&c), 4), Some(want));
+    }
 }

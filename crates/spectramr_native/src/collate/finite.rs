@@ -3,6 +3,7 @@
 //! owner's message. A complex element is finite when both parts are and NaN when either is, as
 //! `torch.isfinite` / `torch.isnan` decide. Counts are integer sums over runs, so they do not
 //! depend on the thread count. Peak memory: none beyond one count per thread.
+//! Equivalence: the owner's counts and message.
 
 use super::super::core::dtype::DType;
 use super::super::core::error::Error;

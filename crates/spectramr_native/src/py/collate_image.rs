@@ -1,6 +1,8 @@
 //! `collate_image` (strategies `image` and `slab`) and `collate_layout`: the dict walks of
 //! `ImageCollateStrategy.collate` and `SlabCollateStrategy.collate` over the plans of
 //! `collate::{image, slab}`; the layout covers `collate_sequence` too.
+//! Equivalence: bitwise with the owner (tests/unit/data/plane/collation). Peak memory: the output
+//! tensors; items are borrowed views.
 
 use super::super::collate::column::{fill_bytes, write};
 use super::super::collate::image::{ImageOptions, KeyPlan, check_finite, plan_key, repeat_records};

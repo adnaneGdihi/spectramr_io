@@ -2,14 +2,18 @@
 //! batch maximum (`F.pad(mode="constant", value)`), record `<key>_padding`, then squeeze a
 //! trailing depth of 1 or fold depth into the batch axis (`flatten_3d_to_2d`), and refuse
 //! non-finite values. Plans only; [`super::column::write`] moves the bytes.
+//! Equivalence: bitwise with the owner (tests/unit/data/plane/collation). Peak memory: one pad map
+//! per padded item and axis (an `isize` per output index).
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
-pub use super::super::sample::batch::PadRecord;
 use super::super::sample::batch::{Stacked, stackable};
 use super::super::sample::pyrepr;
 use super::column::{Column, Place, fill_bytes, identity, pad_maps};
 use super::finite::{self, Bad};
+
+/// `(before, after)` per axis of one padded item; `None` for an item already at the maximum.
+pub type PadRecord = Vec<Option<Vec<(usize, usize)>>>;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImageOptions {

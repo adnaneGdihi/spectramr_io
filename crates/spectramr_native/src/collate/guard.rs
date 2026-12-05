@@ -3,6 +3,7 @@
 //! kind in (`PrecisionPlan::check`, the one check). It only reads dtypes: narrowing and the
 //! float16 pairs under `half` happen per item at the chain exit (`chain_precision.narrow`),
 //! before collation, so the collate stacks the pairs as they come. `header` mode is not checked.
+//! Equivalence: the owner's pass or raise and message. Peak memory: none.
 
 use super::super::core::dtype::DType;
 use super::super::core::error::Result;

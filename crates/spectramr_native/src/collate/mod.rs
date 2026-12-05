@@ -24,7 +24,6 @@ pub mod image;
 pub mod physics;
 pub mod sequence;
 pub mod slab;
-pub mod subjects;
 
 #[cfg(test)]
 mod tests;

@@ -1,5 +1,7 @@
 //! The leaves the Python strategies call: the physics tensor rule, the graph collate's flat
 //! arrays, and the batch-exit precision check.
+//! Equivalence: bitwise with the owner (tests/unit/data/plane/collation). Peak memory: the output
+//! tensors; items are borrowed views.
 
 use super::super::collate::column::{Column, prefix_mask, write};
 use super::super::collate::{graph, guard, physics};

@@ -1,4 +1,6 @@
 //! `collate_sequence`: the walk of `SequenceCollateStrategy.collate` over `collate::sequence`.
+//! Equivalence: bitwise with the owner (tests/unit/data/plane/collation). Peak memory: the output
+//! tensors; items are borrowed views.
 
 use super::super::collate::column::{fill_bytes, prefix_mask, write};
 use super::super::collate::non_empty;

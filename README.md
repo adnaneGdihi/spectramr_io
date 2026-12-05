@@ -928,7 +928,7 @@ pad records, error classes and messages.
 | Inventory row (`data/collation/`) | Rust / plane entry | Parity |
 |---|---|---|
 | `CollateStrategy` (ABC) | not ported: an interface, no behaviour | — |
-| `ImageCollateStrategy` | `collate::image`, `collate_image("image", ...)`; `collate::subjects` for `sample::Subject` items | bitwise; f32, f64, c64, f16, ragged, squeeze, flatten, variable shapes, NaN/inf refusal |
+| `ImageCollateStrategy` | `collate::image`, `collate_image("image", ...)` | bitwise; f32, f64, c64, f16, ragged, squeeze, flatten, variable shapes, NaN/inf refusal |
 | `SlabCollateStrategy` | `collate::slab`, `collate_image("slab", ...)` | bitwise; `middle` target is contiguous (owner: strided view) |
 | `GraphCollateStrategy` | `collate::graph`, `graph_cat`, `graph_batch_vector` | bitwise on attributes, `batch`, `ptr`, `_slice_dict`, `_inc_dict`, `follow_batch`, `to_data_list`; homogeneous `Data`, tensor attributes only |
 | `SequenceCollateStrategy` | `collate::sequence`, `collate_sequence` | bitwise; zeros and repeat, truncation, f32, i64, c64 |
@@ -959,7 +959,7 @@ graph, sequence, physics and mixed 0. Measured: image, robust, slab.
 `native/profile/collate_strategies.py`: 8 items of `(16, 320, 320)` complex64 (105 MB per
 batch), `image_ragged` with every other item 312 columns wide; median of 20 after 3 warm-ups, each
 side in a fresh child; peak is `VmHWM` above a child that only built the items. Two runs on an
-i5-1145G7 (4 cores, AVX-512), milliseconds, run 1 / run 2:
+i5-1145G7 (4 cores, AVX-512), milliseconds, run 1 / run 2 (`slab_d5`: two later runs):
 
 | Case | Threads | Owner ms | Plane ms | Owner peak MiB | Plane peak MiB |
 |---|---|---|---|---|---|
@@ -970,18 +970,23 @@ i5-1145G7 (4 cores, AVX-512), milliseconds, run 1 / run 2:
 | robust | 1 | 36.0 / 33.2 | 36.0 / 45.8 | 233 / 214 | 238 / 229 |
 | robust | 4 | 14.8 / 19.6 | 13.3 / 16.7 | 220 / 214 | 236 / 236 |
 | slab | 1 | 42.0 / 53.1 | 43.3 / 46.3 | 236 / 236 | 251 / 251 |
-| slab | 4 | 18.1 / 19.4 | 18.7 / 20.3 | 223 / 223 | 239 / 239 |
+| slab, depth 1 | 1 | 42.0 / 53.1 | 43.3 / 46.3 | 236 / 236 | 251 / 251 |
+| slab, depth 1 | 4 | 18.1 / 19.4 | 18.7 / 20.3 | 223 / 223 | 239 / 239 |
+| slab, `(4, 320, 320, 5)` | 1 | 113.6 / 111.3 | 52.9 / 53.2 | 383 / 383 | 273 / 273 |
+| slab, `(4, 320, 320, 5)` | 4 | 61.9 / 56.9 | 23.4 / 24.2 | 368 / 368 | 257 / 258 |
 
 Equal shapes are level: both sides make one copy into a freshly allocated batch, and the page
 faults of that allocation dominate (the same collate into a caller-owned `out` buffer is 6.6 ms
 on one thread). Where the owner pads (`F.pad` per item, then `torch.stack`), the plane writes each
 item once into its padded slot: 1.3x to 1.5x faster on one thread, about 1.15x on four, and 60 to
-110 MiB less peak. On equal shapes the plane's peak is 11 to 18 MiB higher (the extension and its
-pad maps). Robust on one thread was level in run 1 and 1.4x slower in run 2; the plane walk is
-torch's with the same single copy, so this reads as noise, not settled. Before the fast non-finite
+110 MiB less peak. A slab with depth (the fold transposes) is 2.1x faster on one thread, 2.4x on
+four, with 110 MiB less peak. On equal shapes the plane's peak is 11 to 18 MiB higher (the
+extension and its pad maps). Robust on one thread was 1.4x slower in one run of four and level in
+the other three (35.8 vs 34.7 and 35.6 vs 35.9 ms in two later runs). Before the fast non-finite
 scan (an OR over exponent bits, the counterpart of the owner's `sum()` test) the plane image
-collate was 2.1x slower; before the permute kernel merged source-adjacent axes, slab was 1.4x
-slower. Not measured: other CPUs, the cluster, graph, sequence and physics.
+collate was 2.1x slower; before the permute kernel merged source-adjacent axes, the depth-1 slab
+(the only slab arm, `patch_size: [256, 256, 1]`) was 1.4x slower. Not measured: other CPUs, the
+cluster, graph, sequence and physics.
 
 ## Duplicates removed at the switch
 

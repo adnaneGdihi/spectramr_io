@@ -1,7 +1,8 @@
 """Throughput and peak memory of the plane collates against the owners (``data/collation``).
 
 Batch: 8 items of (16, 320, 320) complex64 (13.1 MB each, 105 MB per batch); ``ragged`` gives
-every other item 312 columns so the image collate pads. One niced process per (case, side,
+every other item 312 columns so the image collate pads; ``slab_d5`` is (4, 320, 320, 5), so
+the depth fold transposes. One niced process per (case, side,
 threads): the parent runs each in a fresh child and reads its ``VmHWM`` after the timed calls,
 minus a child that only built the items. Median of ``--reps`` after ``--warmup`` calls.
 
@@ -18,7 +19,8 @@ import subprocess
 import sys
 import time
 
-CASES = ("image", "image_ragged", "robust", "slab")
+CASES = ("image", "image_ragged", "robust", "slab", "slab_d5")
+SHAPES = {"slab": (16, 320, 320, 1), "slab_d5": (4, 320, 320, 5)}
 
 
 def _items(case: str):
@@ -28,9 +30,9 @@ def _items(case: str):
     out = []
     for k in range(8):
         cols = 312 if case == "image_ragged" and k % 2 else 320
-        shape = (16, 320, cols, 1) if case == "slab" else (16, 320, cols)
+        shape = SHAPES.get(case, (16, 320, cols))
         z = torch.complex(torch.randn(shape, generator=g), torch.randn(shape, generator=g))
-        key = "input" if case == "slab" else "kspace"
+        key = "input" if case in SHAPES else "kspace"
         out.append({key: z, "id": f"s{k}", "slice": k})
     return out
 
@@ -44,6 +46,7 @@ def _collate(case: str, side: str, threads: int):
             "image_ragged": s.ImageCollateStrategy().collate,
             "robust": s.RobustCollateStrategy().collate,
             "slab": s.SlabCollateStrategy().collate,
+            "slab_d5": s.SlabCollateStrategy().collate,
         }[case]
     from spectramr.data.plane import collation as p
 
@@ -52,6 +55,7 @@ def _collate(case: str, side: str, threads: int):
         "image_ragged": p.ImageCollateStrategy(threads=threads).collate,
         "robust": p.RobustCollateStrategy().collate,
         "slab": p.SlabCollateStrategy(threads=threads).collate,
+        "slab_d5": p.SlabCollateStrategy(threads=threads).collate,
     }[case]
 
 
@@ -103,13 +107,14 @@ def main() -> None:
     ap.add_argument("--reps", type=int, default=20)
     ap.add_argument("--warmup", type=int, default=3)
     ap.add_argument("--threads", type=int, nargs="+", default=[1, 4])
+    ap.add_argument("--cases", nargs="+", default=list(CASES))
     args = ap.parse_args()
     if args.child:
         case, side, t = args.child
         child(case, side, int(t), args.reps, args.warmup)
         return
     print("case,threads,side,median_ms,peak_mib_above_items")
-    for case in CASES:
+    for case in args.cases:
         for t in args.threads:
             base = _run(args, case, "base", t)["hwm_kb"]
             for side in ("owner", "plane"):

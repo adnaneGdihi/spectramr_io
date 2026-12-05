@@ -7,6 +7,7 @@
 //! `collate_layout` returns the planned shapes and dtypes first. Items are read where they lie
 //! (`tensor::readable`: CPU, no autograd; a non-contiguous item is made contiguous once).
 //! Peak memory: the batch, beside the items.
+//! Equivalence: the plan writes the bytes; nothing here changes them.
 
 use super::super::core::dtype::DType;
 use super::super::core::error::Result as CoreResult;

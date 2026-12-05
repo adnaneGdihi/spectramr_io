@@ -3,6 +3,8 @@
 //! 2-D items (axis 0 first), the last axis of anything else -- with a `(B, max)` mask of the
 //! valid entries. Items that still differ off that axis raise the stack's message on the
 //! padded shapes, as the owner's `torch.stack` does.
+//! Equivalence: bitwise with the owner (tests/unit/data/plane/collation). Peak memory: one pad map
+//! per padded item.
 
 use super::super::core::error::Result;
 use super::super::sample::batch::{Stacked, stackable};

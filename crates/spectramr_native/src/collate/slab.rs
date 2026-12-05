@@ -4,6 +4,8 @@
 //! permutation, or the last axis's map cut to one index), so no stacked slab is materialised;
 //! the owner's centre slice is a strided view of the whole slab, this one a contiguous tensor
 //! of the same values.
+//! Equivalence: bitwise with the owner (tests/unit/data/plane/collation). The `middle` target is
+//! contiguous where the owner returns a strided view. Peak memory: plans only.
 
 use super::super::core::error::{Error, Result};
 use super::super::sample::pyrepr;

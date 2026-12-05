@@ -2,6 +2,8 @@
 //! the end to the batch's longest, with `pad_token_id` (`zeros`) or the last kept token
 //! (`repeat`); an attention mask of the kept positions; `lengths` as the items carried them
 //! (before truncation, as the owner reports them). One gather per item into its slot.
+//! Equivalence: bitwise with the owner (tests/unit/data/plane/collation). Peak memory: one row map
+//! per item.
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::gather::FILL;

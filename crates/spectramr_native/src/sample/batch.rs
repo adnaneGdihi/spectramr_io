@@ -54,17 +54,11 @@ pub fn torch_name(dt: DType) -> String {
     format!("torch.{}", dt.name())
 }
 
-/// Per sample of one key, `(before, after)` per axis of a padding collate; `None` where the
-/// sample was already at the maximum.
-pub type PadRecord = Vec<Option<Vec<(usize, usize)>>>;
-
 #[derive(Clone, Debug, Default)]
 pub struct Batch {
     fields: Vec<(String, Array<'static>)>,
     /// One entry per sample: that subject's metadata, in its insertion order.
     pub samples: Vec<Vec<(String, Meta)>>,
-    /// `<key>_padding` of a padding collate (`collate::image`).
-    pub padding: Vec<(String, PadRecord)>,
 }
 
 fn stack_typed<T: PlaneElem + Copy>(
@@ -106,13 +100,6 @@ impl Batch {
                 else return Err(Error::Type(format!("{key}: {} is not a plane dtype", dt.name()))));
             fields.push((key.to_owned(), out));
         }
-        let mut batch = Batch::of_metadata(subjects);
-        batch.fields = fields;
-        Ok(batch)
-    }
-
-    /// A batch with no fields yet and each subject's metadata.
-    pub fn of_metadata(subjects: &[&Subject<'_>]) -> Batch {
         let samples = subjects
             .iter()
             .map(|s| {
@@ -122,15 +109,7 @@ impl Batch {
                     .collect()
             })
             .collect();
-        Batch {
-            samples,
-            ..Batch::default()
-        }
-    }
-
-    /// Add the stacked field `key` (a collate's output).
-    pub fn insert(&mut self, key: &str, a: Array<'static>) {
-        self.fields.push((key.to_owned(), a));
+        Ok(Batch { fields, samples })
     }
 
     pub fn get(&self, key: &str) -> Option<&Array<'static>> {
