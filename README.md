@@ -1076,32 +1076,55 @@ built in Rust (`py/datasets_item.rs`, through `_plane_rebuild`, no `__init__`). 
 (`tests/unit/data/plane/datasets/test_universal.py`); a slice item reads its slice only
 (`native/tests/test_datasets_index.py`, read-syscall bytes).
 
-Throughput, `profile/dataset_universal.py`: 8 files of `(16, 4, 64, 64)` complex64, one record
-per slice (128 items), batches of 4 returned as lists, one pass = every item once. Owner through
-`DataLoader` with persistent worker processes, on h5py (default) and on the Rust reader
-(`SPECTRAMR_READER_BACKEND=native`); plane through `SubjectsLoader` threads. Median of 5 passes
-after a warm-up, fresh child per row, two runs, i5-1145G7, load average about 4:
+Throughput, `profile/dataset_universal.py`: one pass = every item once, batches returned as lists,
+median of 5 passes after a warm-up, fresh child per row, two runs (run 1 / run 2), i5-1145G7, warm
+page cache. Owner: `DataLoader` in-process (0) or with persistent worker processes, on h5py (default)
+or the Rust reader (`SPECTRAMR_READER_BACKEND=native`); plane: `SubjectsLoader` in-process or with
+threads. "peak" is the main process's VmHWM above its post-import level.
 
-| side | workers | ms per pass | items/s | main peak MiB |
+Small: 8 files of `(16, 4, 64, 64)` complex64, 128 slice items of 128 KiB, batch 4.
+
+| side | workers | ms per pass | items/s | peak MiB |
 |---|---|---|---|---|
-| owner (h5py) | 1 | 291.9 / 289.5 | 439 / 442 | 1.6 |
-| owner (h5py) | 4 | 150.9 / 150.7 | 848 / 849 | 1.8 |
-| owner (Rust reader) | 1 | 240.2 / 283.9 | 533 / 451 | 1.6 |
-| owner (Rust reader) | 4 | 134.1 / 139.0 | 955 / 921 | 1.9 |
-| plane | 1 | 8.5 / 8.8 | 15024 / 14617 | 2.2 |
-| plane | 4 | 8.7 / 8.5 | 14700 / 15138 | 10.6 to 10.8 |
+| owner (h5py) | 0 | 103.7 / 103.7 | 1235 / 1235 | 5.1 |
+| owner (h5py) | 1 | 229.4 / 235.3 | 558 / 544 | 1.6 |
+| owner (h5py) | 4 | 121.2 / 127.5 | 1056 / 1004 | 1.9 |
+| owner (Rust reader) | 0 | 64.1 / 68.6 | 1997 / 1866 | 10.8 |
+| owner (Rust reader) | 4 | 113.5 / 115.9 | 1128 / 1105 | 1.9 |
+| plane | 0 | 5.0 / 6.5 | 25827 / 19571 | 1.7 |
+| plane | 1 | 6.0 / 5.9 | 21453 / 21626 | 2.4 to 2.6 |
+| plane | 4 | 5.5 / 5.8 | 23436 / 22114 | 11.0 to 11.2 |
 
-The owner pays, per item, an HDF5 open, a header XML parse, the unused `reconstruction_rss` read,
-a torchio subject and the pickling of every batch back from the worker; the plane parses the header
-once per file at construction and reads only the slice. That construction pass costs 13.5 ms for 64
-files and 1024 records (median of 5, warm page cache) against about 0 ms for the owner, which
-defers it to the items; on a network filesystem it is one header read per file at startup. Where
-the plane is not better: four threads
-are no faster than one, because a 32 KiB item is dominated by GIL-held Python (plane images and the
-subject), and the plane's main-process peak at four threads is 8 MiB higher (items in flight). Each
-owner worker's `ru_maxrss` is about 765 MiB, but that counts the pages it shares with its parent
-after the fork; PSS was not measured. Not measured: real fastMRI sizes, cold page cache, the
-cluster.
+Realistic slice: 2 files of `(8, 16, 640, 368)` complex64, 16 slice items of 28.75 MiB, batch 2.
+
+| side | workers | ms per pass | items/s | peak MiB |
+|---|---|---|---|---|
+| owner (h5py) | 0 | 148.9 / 136.1 | 107 / 118 | 119 |
+| owner (h5py) | 1 | 241.5 / 241.8 | 66 / 66 | 1.7 |
+| owner (h5py) | 4 | 169.5 / 169.6 | 94 / 94 | 1.9 |
+| owner (Rust reader) | 0 | 122.5 / 110.6 | 131 / 145 | 150 |
+| owner (Rust reader) | 4 | 168.7 / 156.3 | 95 / 102 | 1.9 |
+| plane | 0 | 121.1 / 120.2 | 132 / 133 | 115 |
+| plane | 1 | 82.0 / 90.0 | 195 / 178 | 173 |
+| plane | 4 | 79.3 / 82.6 | 202 / 194 | 404 to 424 |
+
+Against the owner in-process, which carries no worker IPC, the plane is about 20 times faster on
+small items. That gain is per-item Python: a header parse, a torchio subject and a
+`reconstruction_rss` read per item, against the plane's construction-time header pass and a
+`Subject` built in Rust. On realistic slices the plane in-process ties the owner on the Rust reader
+(120 against 111 to 123 ms), because the read dominates. Where the plane is not better: four
+threads are no faster than one at either size. On small items the remaining GIL-held object
+creation, about 40 µs per item, dominates. On realistic items one thread already moves about
+5.8 GB/s, an allocation zero-fill plus a copy from the page cache; whether memory bandwidth or a
+per-file handle lock in the read cache caps it is not diagnosed. Construction costs 13.5 ms for 64
+files and 1024 records against about 0 ms for the owner, which defers that work to the items.
+
+Main-process peak with threads: at most `(workers * prefetch_factor + 1) * batch * item_bytes`
+(the loader's in-flight window, `loader.py:183`, plus the batch being consumed) plus one item's
+read selection per thread. That is 172.5 MiB at 1 thread (measured 173) and 517.5 MiB at 4
+(measured 404 to 424) for the realistic item. Each owner worker's `ru_maxrss` is about 765 MiB,
+which counts pages shared with the parent after fork; PSS was not measured. Not measured: cold
+page cache, network filesystems, the cluster.
 
 ## Duplicates removed at the switch
 
