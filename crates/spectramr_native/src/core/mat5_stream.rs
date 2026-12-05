@@ -36,7 +36,7 @@ pub enum Bytes<'f> {
     Plain(&'f File),
     /// The inflated body; `at` is the logical position the decoder has reached.
     Zlib {
-        dec: ZlibDecoder<Span<'f>>,
+        dec: Box<ZlibDecoder<Span<'f>>>,
         at: u64,
     },
 }
@@ -50,7 +50,7 @@ impl<'f> Bytes<'f> {
             end: start.saturating_add(len),
         };
         Bytes::Zlib {
-            dec: ZlibDecoder::new(span),
+            dec: Box::new(ZlibDecoder::new(span)),
             at: 0,
         }
     }

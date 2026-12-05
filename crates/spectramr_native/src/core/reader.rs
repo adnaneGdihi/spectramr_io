@@ -153,7 +153,7 @@ mod sealed {
     macro_rules! sample {
         ($($t:ty),*) => { $(impl Sealed for $t {} impl super::Sample for $t {})* };
     }
-    sample!(u8, i8, u16, i16, u32, i32, u64, i64, f32, f64);
+    sample!(u8, i8, u16, i16, u32, i32, u64, i64, f32, f64, [f64; 2]);
 }
 
 /// `out` as `n` values of `T`. The binding allocates typed arrays, so a misaligned buffer is a bug.

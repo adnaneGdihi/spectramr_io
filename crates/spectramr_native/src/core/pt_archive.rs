@@ -29,7 +29,7 @@ pub fn read_capped(path: &Path, m: &Member, cap: u64) -> Result<Vec<u8>> {
             m.key, m.size
         )));
     }
-    match npz::read_member(path, m)? {
+    match npz::read_member(File::open(path)?, m)? {
         Bytes::Stored(file, at) => {
             let mut buf = vec![0u8; m.size as usize];
             file.read_exact_at(&mut buf, at)?;
