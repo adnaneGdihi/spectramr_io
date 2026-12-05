@@ -14,7 +14,7 @@ fn vol(n: usize, seed: u64) -> Vec<f32> {
         .collect()
 }
 
-fn ext_pattern(n: usize, before: usize, after: usize, mode: Mode) -> String {
+fn ext_pattern(n: usize, before: usize, after: usize, mode: ExtendMode) -> String {
     let abc = b"abcdefgh";
     extension(n, before, after, mode)
         .iter()
@@ -25,22 +25,29 @@ fn ext_pattern(n: usize, before: usize, after: usize, mode: Mode) -> String {
 #[test]
 fn boundary_extensions_follow_scipy_patterns() {
     // The patterns in `ni_support.c`'s comments, extended past one period.
-    assert_eq!(ext_pattern(4, 4, 4, Mode::Reflect), "dcbaabcddcba");
-    assert_eq!(ext_pattern(4, 8, 8, Mode::Reflect), "abcddcbaabcddcbaabcd");
-    assert_eq!(ext_pattern(4, 3, 3, Mode::Mirror), "dcbabcdcba");
-    assert_eq!(ext_pattern(4, 6, 6, Mode::Mirror), "abcdcbabcdcbabcd");
-    assert_eq!(ext_pattern(4, 5, 5, Mode::Wrap), "dabcdabcdabcda");
-    assert_eq!(ext_pattern(4, 2, 2, Mode::Nearest), "aaabcddd");
-    assert_eq!(ext_pattern(4, 2, 2, Mode::Constant(0.0)), "kkabcdkk");
-    assert_eq!(ext_pattern(1, 3, 3, Mode::Reflect), "aaaaaaa");
-    assert_eq!(ext_pattern(1, 3, 3, Mode::Mirror), "aaaaaaa");
+    assert_eq!(ext_pattern(4, 4, 4, ExtendMode::Reflect), "dcbaabcddcba");
+    assert_eq!(
+        ext_pattern(4, 8, 8, ExtendMode::Reflect),
+        "abcddcbaabcddcbaabcd"
+    );
+    assert_eq!(ext_pattern(4, 3, 3, ExtendMode::Mirror), "dcbabcdcba");
+    assert_eq!(ext_pattern(4, 6, 6, ExtendMode::Mirror), "abcdcbabcdcbabcd");
+    assert_eq!(ext_pattern(4, 5, 5, ExtendMode::Wrap), "dabcdabcdabcda");
+    assert_eq!(ext_pattern(4, 2, 2, ExtendMode::Nearest), "aaabcddd");
+    assert_eq!(ext_pattern(4, 2, 2, ExtendMode::Constant(0.0)), "kkabcdkk");
+    assert_eq!(ext_pattern(1, 3, 3, ExtendMode::Reflect), "aaaaaaa");
+    assert_eq!(ext_pattern(1, 3, 3, ExtendMode::Mirror), "aaaaaaa");
 }
 
 /// `correlate1d` restated per element on one line, straight from `NI_Correlate1D`.
-fn reference_line(x: &[f64], w: &[f64], mode: Mode) -> Vec<f64> {
+fn reference_line(x: &[f64], w: &[f64], mode: ExtendMode) -> Vec<f64> {
     let (s1, n) = (w.len() / 2, x.len());
     let s2 = w.len() - s1 - 1;
-    let cval = if let Mode::Constant(c) = mode { c } else { 0.0 };
+    let cval = if let ExtendMode::Constant(c) = mode {
+        c
+    } else {
+        0.0
+    };
     let e: Vec<f64> = extension(n, s1, s2, mode)
         .iter()
         .map(|v| v.map_or(cval, |i| x[i]))
@@ -76,11 +83,11 @@ fn correlate1d_matches_the_per_line_reference_on_every_axis() {
     ];
     for w in &weights {
         for mode in [
-            Mode::Reflect,
-            Mode::Mirror,
-            Mode::Nearest,
-            Mode::Wrap,
-            Mode::Constant(0.5),
+            ExtendMode::Reflect,
+            ExtendMode::Mirror,
+            ExtendMode::Nearest,
+            ExtendMode::Wrap,
+            ExtendMode::Constant(0.5),
         ] {
             for axis in 0..3 {
                 let mut got = vec![0f32; x.len()];
@@ -116,7 +123,7 @@ fn gaussian_is_bitwise_across_thread_counts_and_in_place_passes_round_to_f32() {
         &shape,
         &[1.5, 0.7, 2.2],
         4.0,
-        Mode::Reflect,
+        ExtendMode::Reflect,
         1,
     )
     .unwrap();
@@ -128,7 +135,7 @@ fn gaussian_is_bitwise_across_thread_counts_and_in_place_passes_round_to_f32() {
             &shape,
             &[1.5, 0.7, 2.2],
             4.0,
-            Mode::Reflect,
+            ExtendMode::Reflect,
             t,
         )
         .unwrap();
@@ -148,7 +155,7 @@ fn gaussian_is_bitwise_across_thread_counts_and_in_place_passes_round_to_f32() {
         &shape,
         0,
         &gaussian_weights(1.5, 4.0).unwrap(),
-        Mode::Reflect,
+        ExtendMode::Reflect,
         1,
     )
     .unwrap();
@@ -158,7 +165,7 @@ fn gaussian_is_bitwise_across_thread_counts_and_in_place_passes_round_to_f32() {
         &shape,
         1,
         &gaussian_weights(0.7, 4.0).unwrap(),
-        Mode::Reflect,
+        ExtendMode::Reflect,
         1,
     )
     .unwrap();
@@ -168,7 +175,7 @@ fn gaussian_is_bitwise_across_thread_counts_and_in_place_passes_round_to_f32() {
         &shape,
         2,
         &gaussian_weights(2.2, 4.0).unwrap(),
-        Mode::Reflect,
+        ExtendMode::Reflect,
         1,
     )
     .unwrap();
@@ -182,18 +189,46 @@ fn degenerate_shapes_and_skipped_axes() {
     let shape = [4usize, 5, 1];
     let x = vol(20, 1);
     let mut y = vec![0f32; 20];
-    gaussian_filter_threads(&x, &mut y, &shape, &[0.0, 0.0, 1.5], 4.0, Mode::Reflect, 2).unwrap();
+    gaussian_filter_threads(
+        &x,
+        &mut y,
+        &shape,
+        &[0.0, 0.0, 1.5],
+        4.0,
+        ExtendMode::Reflect,
+        2,
+    )
+    .unwrap();
     assert!(
         x.iter()
             .zip(&y)
             .all(|(a, b)| (a - b).abs() <= 1e-6 * a.abs().max(1.0))
     );
-    gaussian_filter_threads(&x, &mut y, &shape, &[0.0, 0.0, 0.0], 4.0, Mode::Reflect, 2).unwrap();
+    gaussian_filter_threads(
+        &x,
+        &mut y,
+        &shape,
+        &[0.0, 0.0, 0.0],
+        4.0,
+        ExtendMode::Reflect,
+        2,
+    )
+    .unwrap();
     assert_eq!(x, y);
     let mut e: Vec<f64> = vec![];
-    gaussian_filter_threads::<f64>(&[], &mut e, &[0, 3], &[1.0, 1.0], 4.0, Mode::Reflect, 2)
-        .unwrap();
-    assert!(gaussian_filter_threads(&x, &mut y, &shape, &[1.0], 4.0, Mode::Reflect, 1).is_err());
+    gaussian_filter_threads::<f64>(
+        &[],
+        &mut e,
+        &[0, 3],
+        &[1.0, 1.0],
+        4.0,
+        ExtendMode::Reflect,
+        2,
+    )
+    .unwrap();
+    assert!(
+        gaussian_filter_threads(&x, &mut y, &shape, &[1.0], 4.0, ExtendMode::Reflect, 1).is_err()
+    );
     assert!(gaussian_weights(-1.0, 4.0).is_err());
     assert!(mode_of("bogus", 0.0).is_err());
 }
@@ -217,13 +252,13 @@ fn non_finite_values_propagate_as_in_the_reference() {
     let same = |a: f32, b: f32| a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan());
     for axis in 0..3 {
         let mut got = vec![0f32; x.len()];
-        correlate1d_threads(Some(&x), &mut got, &shape, axis, &w, Mode::Reflect, 1).unwrap();
+        correlate1d_threads(Some(&x), &mut got, &shape, axis, &w, ExtendMode::Reflect, 1).unwrap();
         let g = lines::Geom::of(&shape, axis);
         for o in 0..g.outer {
             for i in 0..g.inner {
                 let at = |p: usize| o * g.n * g.inner + p * g.inner + i;
                 let line: Vec<f64> = (0..g.n).map(|p| x[at(p)] as f64).collect();
-                let want = reference_line(&line, &w, Mode::Reflect);
+                let want = reference_line(&line, &w, ExtendMode::Reflect);
                 for p in 0..g.n {
                     assert!(same(got[at(p)], want[p] as f32), "axis {axis}");
                 }
@@ -231,7 +266,16 @@ fn non_finite_values_propagate_as_in_the_reference() {
         }
         assert!(got.iter().any(|v| v.is_nan()) && got.iter().any(|v| v.is_finite()));
         let mut four = vec![0f32; x.len()];
-        correlate1d_threads(Some(&x), &mut four, &shape, axis, &w, Mode::Reflect, 4).unwrap();
+        correlate1d_threads(
+            Some(&x),
+            &mut four,
+            &shape,
+            axis,
+            &w,
+            ExtendMode::Reflect,
+            4,
+        )
+        .unwrap();
         assert!(
             got.iter()
                 .zip(&four)

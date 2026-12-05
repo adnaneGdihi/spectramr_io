@@ -8,7 +8,7 @@ use super::batch::Batch;
 use super::geometry::{IDENTITY, orientation, shift, spacing};
 use super::image::{Domain, Image, Kind};
 use super::layout::{
-    Layout, PeAxis, channel_stacked_to_complex, channels_first, complex_to_channel_stacked,
+    PeAxis, TensorLayout, channel_stacked_to_complex, channels_first, complex_to_channel_stacked,
     convert_threads,
 };
 use super::precision::{Mode, PrecisionPlan, hold_as_pair, paired_keys, rebuild_from_pair};
@@ -94,8 +94,8 @@ fn layouts_round_trip_and_match_the_declared_permutation() {
         let cs = convert_threads(
             &src,
             &shape,
-            Layout::Tio,
-            Layout::Canonical,
+            TensorLayout::Tio,
+            TensorLayout::Canonical,
             pe,
             &mut canon,
             2,
@@ -111,8 +111,8 @@ fn layouts_round_trip_and_match_the_declared_permutation() {
         let bs = convert_threads(
             &canon,
             &cs,
-            Layout::Canonical,
-            Layout::Tio,
+            TensorLayout::Canonical,
+            TensorLayout::Tio,
             pe,
             &mut back,
             1,

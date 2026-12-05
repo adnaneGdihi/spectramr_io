@@ -25,12 +25,12 @@ pub struct Grid {
 
 /// `p -> m p + offset` (`MatrixOffsetTransformBase::TransformPoint`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Affine {
+pub struct PointMap {
     pub m: M3,
     pub offset: [f64; 3],
 }
 
-impl Affine {
+impl PointMap {
     #[inline]
     pub fn apply(&self, p: [f64; 3]) -> [f64; 3] {
         let mut q = [0.0; 3];
@@ -192,7 +192,7 @@ pub fn itk_round(x: f64) -> i64 {
     even(2.0 * x + 0.5) >> 1
 }
 
-/// The output-to-input map of `data/volumes/affine.py::Affine` (centre `c` in LPS):
+/// The output-to-input map of `data/volumes/affine.py::PointMap` (centre `c` in LPS):
 /// `Composite([Scale(s, c), Euler(rad, t, c)]).GetInverse()`, i.e. `q = E^-1(S^-1(p))` with
 /// `E(p) = R (p - c) + c + t`, `R = Rz Rx Ry` (ITK `Euler3DTransform`, ZXY), `S(p) = s (p - c) + c`.
 /// Angles in radians and translation already in LPS. Composed in float64 here, so allclose
@@ -202,7 +202,7 @@ pub fn affine_py_inverse(
     radians: [f64; 3],
     translation: [f64; 3],
     c: [f64; 3],
-) -> Affine {
+) -> PointMap {
     let (sx, cx) = radians[0].sin_cos();
     let (sy, cy) = radians[1].sin_cos();
     let (sz, cz) = radians[2].sin_cos();
@@ -223,7 +223,7 @@ pub fn affine_py_inverse(
         let a_c: f64 = (0..3).map(|j| a[i][j] * c[j]).sum();
         *o = c[i] - rt_t - a_c;
     }
-    Affine { m: a, offset }
+    PointMap { m: a, offset }
 }
 
 fn mul(a: &M3, b: &M3) -> M3 {

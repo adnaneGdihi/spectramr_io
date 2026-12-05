@@ -8,13 +8,13 @@
 //!   way in), transformed as `tw` rows, and scattered back (rolled and scaled on the way out).
 //!   A tile is `tw * n` elements, sized to stay in L2 (`tile_width`).
 
-use super::plan::Real;
+use super::plan::FftReal;
 use num_complex::Complex;
 use rustfft::Fft;
 use std::sync::Arc;
 
 /// One transformed axis inside a unit: `outer` slabs of `n x inner` elements.
-pub(super) struct Axis<T: Real> {
+pub(super) struct Axis<T: FftReal> {
     pub n: usize,
     pub outer: usize,
     pub inner: usize,
@@ -38,7 +38,7 @@ fn roll_copy<T: Copy>(src: &[T], dst: &mut [T], s: usize) {
 }
 
 /// Every pass of one unit, in `axes` order. The first reads `src` when given; the last scales.
-pub(super) fn unit<T: Real>(
+pub(super) fn unit<T: FftReal>(
     axes: &[Axis<T>],
     src: Option<&[Complex<T>]>,
     buf: &mut [Complex<T>],
@@ -59,7 +59,7 @@ pub(super) fn unit<T: Real>(
     }
 }
 
-fn rows<T: Real>(
+fn rows<T: FftReal>(
     ax: &Axis<T>,
     src: Option<&[Complex<T>]>,
     buf: &mut [Complex<T>],
@@ -87,7 +87,7 @@ fn rows<T: Real>(
     }
 }
 
-fn tiles<T: Real>(
+fn tiles<T: FftReal>(
     ax: &Axis<T>,
     src: Option<&[Complex<T>]>,
     buf: &mut [Complex<T>],

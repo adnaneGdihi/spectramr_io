@@ -11,7 +11,7 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::half::F16;
-use super::super::select::{Elem, min_max_by_threads};
+use super::super::select::{Ordered, min_max_by_threads};
 use super::pad::PadMode;
 use super::reduce;
 use num_complex::Complex;
@@ -29,7 +29,7 @@ fn empty(want_max: bool) -> Error {
 }
 
 /// The whole image's maximum or minimum under the crate's one extremum rule (`select::min_max_by`).
-fn stat_by<T: Copy + Send + Sync, K: Elem>(
+fn stat_by<T: Copy + Send + Sync, K: Ordered>(
     x: &[T],
     want_max: bool,
     threads: usize,

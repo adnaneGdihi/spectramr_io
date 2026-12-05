@@ -1,7 +1,7 @@
 //! Resampling a 3-D volume onto another grid, SimpleITK's `ResampleImageFilter` semantics.
 //!
 //! Owners (`data/volumes/`): `Resample`/`Resize`/`RandomAnisotropy` (`resample.py`, grid to
-//! grid, identity transform), `Affine`/`RandomAffine` (`affine.py`, an affine chain about the
+//! grid, identity transform), `PointMap`/`RandomAffine` (`affine.py`, an affine chain about the
 //! image centre, [`grid::affine_py_inverse`]) and `ElasticDeformation`/`RandomElasticDeformation`
 //! (`elastic.py`, a cubic B-spline transform, [`bspline_field`]). SimpleITK is their default
 //! path, so its sample positions are reproduced: ITK index `(i, j, k)` is array element
@@ -17,7 +17,7 @@
 //! Equivalence (measured in `native/README.md`): grid-to-grid nearest and linear are bitwise on
 //! axis-aligned grids (the scanline rule and ITK's SSE2 floor/round are reproduced); B-spline
 //! and the elastic field follow ITK's operation order, so they differ only where an `exp`/`ln`
-//! /`pow` or the SVD inverse of an oblique grid differs. Affine transforms are composed in
+//! /`pow` or the SVD inverse of an oblique grid differs. PointMap transforms are composed in
 //! float64 here while ITK chains vnl-inverted sub-transforms: allclose.
 //! Not reproduced: `Resample(antialias=True)`'s `SmoothingRecursiveGaussianImageFilter` (an IIR
 //! filter, not `kernels/conv`); the caller must raise for it until it is ported.
@@ -36,7 +36,7 @@ pub mod sample;
 mod tests;
 
 use super::super::core::scoped_par;
-pub use grid::{Affine, Grid};
+pub use grid::{Grid, PointMap};
 
 /// The interpolators this kernel provides.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,7 +147,7 @@ pub fn resample_threads<T: Pixel>(
     dst: &mut [T],
     dst_grid: &Grid,
     channels: usize,
-    chain: &[Affine],
+    chain: &[PointMap],
     interp: Interp,
     default: f64,
     threads: usize,
@@ -175,7 +175,7 @@ pub fn resample_into<T: Pixel>(
     dst: &mut [T],
     dst_grid: &Grid,
     channels: usize,
-    chain: &[Affine],
+    chain: &[PointMap],
     interp: Interp,
     default: f64,
 ) -> Result<()> {

@@ -5,7 +5,7 @@
 //! (9, row-major) -- `[*img.GetSize(), *img.GetOrigin(), *img.GetSpacing(), *img.GetDirection()]`.
 //! An affine is 12 floats: the 3x3 matrix row-major, then the offset (`q = m p + offset`).
 
-use super::super::kernels::interp::{self, Affine, Grid, Pixel, bspline_field, grid};
+use super::super::kernels::interp::{self, Grid, Pixel, PointMap, bspline_field, grid};
 use super::kernels_args::{dispatch, dtype_name, no_alias, shape_of, threads_of};
 use super::plane::err;
 use numpy::{Element, PyReadonlyArrayDyn, PyReadwriteArrayDyn, PyUntypedArrayMethods};
@@ -49,13 +49,13 @@ fn flat(g: &Grid) -> Vec<f64> {
     v
 }
 
-fn affine_of(a: &[f64]) -> PyResult<Affine> {
+fn affine_of(a: &[f64]) -> PyResult<PointMap> {
     if a.len() != 12 {
         return Err(bad(
             "an affine must hold 12 floats (3x3 matrix, offset)".into()
         ));
     }
-    Ok(Affine {
+    Ok(PointMap {
         m: [[a[0], a[1], a[2]], [a[3], a[4], a[5]], [a[6], a[7], a[8]]],
         offset: [a[9], a[10], a[11]],
     })
@@ -84,7 +84,7 @@ fn channels(
 }
 
 enum Job<'a> {
-    Resample { chain: &'a [Affine] },
+    Resample { chain: &'a [PointMap] },
     Warp { control: Grid, coef: &'a [f64] },
 }
 
@@ -161,7 +161,7 @@ fn resample_into(
         grid_of("src_grid", &src_grid)?,
         grid_of("dst_grid", &dst_grid)?,
     );
-    let chain: Vec<Affine> = chain
+    let chain: Vec<PointMap> = chain
         .iter()
         .map(|a| affine_of(a))
         .collect::<PyResult<_>>()?;
@@ -209,7 +209,7 @@ fn bspline_control_grid(grid: Vec<f64>, mesh: [usize; 3]) -> PyResult<Vec<f64>> 
     Ok(flat(&bspline_field::control_grid(&g, mesh).map_err(err)?))
 }
 
-/// `data/volumes/affine.py::Affine`'s output-to-input map as 12 floats (LPS radians,
+/// `data/volumes/affine.py::PointMap`'s output-to-input map as 12 floats (LPS radians,
 /// translation and centre): `Composite([Scale, Euler3D]).GetInverse()` composed in float64.
 #[pyfunction]
 fn affine_py_inverse(

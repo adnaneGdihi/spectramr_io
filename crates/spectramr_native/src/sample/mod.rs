@@ -17,7 +17,7 @@ pub mod subject;
 #[cfg(test)]
 mod tests;
 
-pub use array::{Array, Elem};
+pub use array::{Array, PlaneElem};
 pub use batch::Batch;
 pub use image::{Domain, Image, Kind};
 pub use subject::{Entry, Meta, Subject};

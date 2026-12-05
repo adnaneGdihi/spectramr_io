@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 /// The two precisions the kernels run in (complex64 and complex128).
-pub trait Real: FftNum {
+pub trait FftReal: FftNum {
     fn of(x: f64) -> Self;
     fn plan(n: usize, dir: FftDirection) -> Arc<dyn Fft<Self>>;
 }
@@ -30,7 +30,7 @@ fn cached<T: FftNum>(
     }
 }
 
-impl Real for f32 {
+impl FftReal for f32 {
     fn of(x: f64) -> Self {
         x as f32
     }
@@ -39,7 +39,7 @@ impl Real for f32 {
     }
 }
 
-impl Real for f64 {
+impl FftReal for f64 {
     fn of(x: f64) -> Self {
         x
     }

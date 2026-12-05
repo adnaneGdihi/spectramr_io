@@ -29,7 +29,7 @@ pub enum Data<'a> {
 }
 
 /// An element type of the plane. Sealed through `Sample`: every bit pattern is a valid value.
-pub trait Elem: Sample + Default + Send + Sync + 'static {
+pub trait PlaneElem: Sample + Default + Send + Sync + 'static {
     const DTYPE: DType;
     fn wrap(c: Cow<'_, [Self]>) -> Data<'_>;
     fn peek<'s>(d: &'s Data<'_>) -> Option<&'s [Self]>;
@@ -38,7 +38,7 @@ pub trait Elem: Sample + Default + Send + Sync + 'static {
 
 macro_rules! elem {
     ($($t:ty => $v:ident),* $(,)?) => {$(
-        impl Elem for $t {
+        impl PlaneElem for $t {
             const DTYPE: DType = DType::$v;
             fn wrap(c: Cow<'_, [Self]>) -> Data<'_> {
                 Data::$v(c)
@@ -78,7 +78,7 @@ macro_rules! each {
     };
 }
 
-fn dtype_of<T: Elem>(_: &[T]) -> DType {
+fn dtype_of<T: PlaneElem>(_: &[T]) -> DType {
     T::DTYPE
 }
 
@@ -138,7 +138,7 @@ pub struct Array<'a> {
 
 impl<'a> Array<'a> {
     /// `values` as an array of `shape`; their count must equal the shape's.
-    pub fn from_cow<T: Elem>(shape: &[usize], values: Cow<'a, [T]>) -> Result<Self> {
+    pub fn from_cow<T: PlaneElem>(shape: &[usize], values: Cow<'a, [T]>) -> Result<Self> {
         let n = numel(shape, T::DTYPE.size())?;
         if values.len() != n {
             return Err(Error::Value(format!(
@@ -152,16 +152,16 @@ impl<'a> Array<'a> {
         })
     }
 
-    pub fn borrowed<T: Elem>(shape: &[usize], values: &'a [T]) -> Result<Self> {
+    pub fn borrowed<T: PlaneElem>(shape: &[usize], values: &'a [T]) -> Result<Self> {
         Self::from_cow(shape, Cow::Borrowed(values))
     }
 
-    pub fn owned<T: Elem>(shape: &[usize], values: Vec<T>) -> Result<Array<'static>> {
+    pub fn owned<T: PlaneElem>(shape: &[usize], values: Vec<T>) -> Result<Array<'static>> {
         Array::from_cow(shape, Cow::Owned(values))
     }
 
     /// Zero-filled (every element type's `Default` is all-zero bits).
-    pub fn zeros<T: Elem>(shape: &[usize]) -> Result<Array<'static>> {
+    pub fn zeros<T: PlaneElem>(shape: &[usize]) -> Result<Array<'static>> {
         let n = numel(shape, T::DTYPE.size())?;
         let mut v = Vec::new();
         v.try_reserve_exact(n)
@@ -212,12 +212,12 @@ impl<'a> Array<'a> {
     }
 
     /// The elements as `T`; a TypeError when the dtype is another.
-    pub fn view<T: Elem>(&self) -> Result<&[T]> {
+    pub fn view<T: PlaneElem>(&self) -> Result<&[T]> {
         T::peek(&self.data).ok_or_else(|| self.wrong(T::DTYPE))
     }
 
     /// Mutable elements of an owned array; a borrowed one is read-only and refuses.
-    pub fn view_mut<T: Elem>(&mut self) -> Result<&mut [T]> {
+    pub fn view_mut<T: PlaneElem>(&mut self) -> Result<&mut [T]> {
         let dt = self.dtype();
         match T::peek_mut(&mut self.data) {
             Some(Cow::Owned(v)) => Ok(v.as_mut_slice()),
@@ -244,7 +244,7 @@ impl<'a> Array<'a> {
 
     /// An owned copy (a borrowed array is copied once; an owned one moves).
     pub fn into_owned(self) -> Array<'static> {
-        let data = each!(self.data, c => Elem::wrap(Cow::Owned(c.into_owned())));
+        let data = each!(self.data, c => PlaneElem::wrap(Cow::Owned(c.into_owned())));
         Array {
             shape: self.shape,
             data,

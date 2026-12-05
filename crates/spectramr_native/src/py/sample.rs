@@ -9,7 +9,7 @@ use super::super::kernels::math::permute::permute_into;
 use super::super::sample::array::Array;
 use super::super::sample::geometry;
 use super::super::sample::image::{Domain, Image, Kind};
-use super::super::sample::layout::{self, Layout, PeAxis};
+use super::super::sample::layout::{self, PeAxis, TensorLayout};
 use super::plane::{by_dtype, dtype_of, err, no_overlap, same_dtype, shape_of, with_io};
 use num_complex::Complex;
 use numpy::{Element, PyArray2, PyArrayMethods, PyReadonlyArray2, PyReadonlyArrayDyn};
@@ -17,10 +17,10 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-fn layout_of(s: &str) -> PyResult<Layout> {
+fn layout_of(s: &str) -> PyResult<TensorLayout> {
     match s {
-        "tio" => Ok(Layout::Tio),
-        "canonical" => Ok(Layout::Canonical),
+        "tio" => Ok(TensorLayout::Tio),
+        "canonical" => Ok(TensorLayout::Canonical),
         _ => Err(PyValueError::new_err(format!(
             "layout must be 'tio' or 'canonical', got {s:?}"
         ))),

@@ -28,8 +28,9 @@ pub mod lines;
 mod tests;
 
 use super::super::core::{scoped_par, shape};
-pub use boundary::{Mode, extension, mode_of};
-use lines::{Geom, Sample, for_each_line};
+use super::math::Real;
+pub use boundary::{ExtendMode, extension, mode_of};
+use lines::{Geom, for_each_line};
 
 /// NumPy's pairwise float64 sum (`pairwise_sum`, unroll 8, block 128).
 pub fn pairwise_sum(a: &[f64]) -> f64 {
@@ -75,13 +76,13 @@ pub fn gaussian_weights(sigma: f64, truncate: f64) -> Result<Vec<f64>> {
 }
 
 /// `ndi.correlate1d(src, weights, axis, mode=mode, origin=0)` into `dst` (in place when `src` is None).
-pub fn correlate1d_threads<T: Sample>(
+pub fn correlate1d_threads<T: Real>(
     src: Option<&[T]>,
     dst: &mut [T],
     shape: &[usize],
     axis: usize,
     weights: &[f64],
-    mode: Mode,
+    mode: ExtendMode,
     threads: usize,
 ) -> Result<()> {
     check(shape, dst.len(), src.map(<[T]>::len))?;
@@ -95,7 +96,11 @@ pub fn correlate1d_threads<T: Sample>(
     let sym = symmetry(weights);
     let g = Geom::of(shape, axis);
     let ext = extension(g.n, s1, s2, mode);
-    let cval = if let Mode::Constant(c) = mode { c } else { 0.0 };
+    let cval = if let ExtendMode::Constant(c) = mode {
+        c
+    } else {
+        0.0
+    };
     for_each_line(src, dst, g, (s1, s2), threads, |tile, lanes, out| {
         for (p, e) in ext.iter().enumerate() {
             if p >= s1 && p < s1 + g.n {
@@ -172,13 +177,13 @@ fn correlate_tile(
 }
 
 /// `ndi.gaussian_filter(src, sigmas, mode=mode, truncate=truncate)` into `dst`, on `threads`.
-pub fn gaussian_filter_threads<T: Sample>(
+pub fn gaussian_filter_threads<T: Real>(
     src: &[T],
     dst: &mut [T],
     shape: &[usize],
     sigmas: &[f64],
     truncate: f64,
-    mode: Mode,
+    mode: ExtendMode,
     threads: usize,
 ) -> Result<()> {
     check(shape, dst.len(), Some(src.len()))?;
@@ -206,13 +211,13 @@ pub fn gaussian_filter_threads<T: Sample>(
 }
 
 /// [`gaussian_filter_threads`] on the library's thread count.
-pub fn gaussian_filter_into<T: Sample>(
+pub fn gaussian_filter_into<T: Real>(
     src: &[T],
     dst: &mut [T],
     shape: &[usize],
     sigmas: &[f64],
     truncate: f64,
-    mode: Mode,
+    mode: ExtendMode,
 ) -> Result<()> {
     let t = scoped_par::threads()?;
     gaussian_filter_threads(src, dst, shape, sigmas, truncate, mode, t)

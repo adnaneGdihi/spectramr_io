@@ -16,7 +16,7 @@ impl Gen {
     }
 }
 
-fn sorted<T: Elem>(x: &[T]) -> Vec<T> {
+fn sorted<T: Ordered>(x: &[T]) -> Vec<T> {
     let mut s = x.to_vec();
     s.sort_by(|a, b| cmp(*a, *b));
     s

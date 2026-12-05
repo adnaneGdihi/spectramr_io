@@ -6,38 +6,12 @@
 //! the same engine. Peak memory: `threads * LANES * (n + pad) * 8` bytes of tile.
 
 use super::super::super::core::scoped_par;
+use super::super::math::Real;
 
 /// Lines per bundle: one 64-byte cache line of float32 per position when the axis is strided.
 pub const LANES: usize = 16;
 
 /// The element types the engine reads and writes (computation is in float64).
-pub trait Sample: Copy + Send + Sync + 'static {
-    fn to_f64(self) -> f64;
-    fn from_f64(v: f64) -> Self;
-}
-
-impl Sample for f32 {
-    #[inline]
-    fn to_f64(self) -> f64 {
-        self as f64
-    }
-    #[inline]
-    fn from_f64(v: f64) -> Self {
-        v as f32
-    }
-}
-
-impl Sample for f64 {
-    #[inline]
-    fn to_f64(self) -> f64 {
-        self
-    }
-    #[inline]
-    fn from_f64(v: f64) -> Self {
-        v
-    }
-}
-
 /// `shape` split around `axis`: `outer` lines-groups, the axis length `n`, the `inner` stride.
 #[derive(Clone, Copy, Debug)]
 pub struct Geom {
@@ -82,7 +56,7 @@ impl<T> Shared<T> {
 /// For every line along the axis: gather it (from `src`, else from `dst` in place) into the tile
 /// rows `pad_before..pad_before + n`, call `op(tile, lanes, out)` with `out` of `n * lanes`
 /// float64, and write `out` back into `dst`. `op` fills the padding rows itself.
-pub fn for_each_line<T: Sample>(
+pub fn for_each_line<T: Real>(
     src: Option<&[T]>,
     dst: &mut [T],
     g: Geom,

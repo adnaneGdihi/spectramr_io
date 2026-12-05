@@ -14,24 +14,24 @@ use super::super::super::core::scoped_par;
 use super::Interp;
 use super::Pixel;
 use super::bspline_field::Field;
-use super::grid::{Affine, Maps};
+use super::grid::{Maps, PointMap};
 use super::prefilter;
 use super::sample::{Vol, bspline, linear, nearest};
 
 /// How an output point becomes an input point.
 pub enum Map<'a> {
     /// An affine chain applied in order (empty: identity).
-    Chain(&'a [Affine]),
+    Chain(&'a [PointMap]),
     /// A B-spline transform.
     BSpline(&'a Field<'a>),
 }
 
-fn chain(t: &[Affine], p: [f64; 3]) -> [f64; 3] {
+fn chain(t: &[PointMap], p: [f64; 3]) -> [f64; 3] {
     t.iter().fold(p, |q, a| a.apply(q))
 }
 
 /// Per-scanline `(start, end - start)` for a linear chain.
-fn scanlines(input: &Maps, output: &Maps, t: &[Affine]) -> Vec<[f64; 6]> {
+fn scanlines(input: &Maps, output: &Maps, t: &[PointMap]) -> Vec<[f64; 6]> {
     let [n0, ny, nz] = output.size;
     let mut lines = Vec::with_capacity(ny * nz);
     for j in 0..ny {

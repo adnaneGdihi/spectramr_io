@@ -1,8 +1,8 @@
 //! The two volume layouts in use and the explicit conversions between them, plus the complex
 //! encodings of `data/volumes/types.py` and the on-disk -> TorchIO rule of `encodings.py`.
 //!
-//! - [`Layout::Tio`] `(C, W, H, D)`: what a `Subject` image holds.
-//! - [`Layout::Canonical`] `(S, C, PE, RO)`: the degradation simulator's per-subject layout, as
+//! - [`TensorLayout::Tio`] `(C, W, H, D)`: what a `Subject` image holds.
+//! - [`TensorLayout::Canonical`] `(S, C, PE, RO)`: the degradation simulator's per-subject layout, as
 //!   production builds it: `tio_to_canonical(t, pe)[0].transpose(0, 1)` (`sim2rank_degradation.py`,
 //!   `operator_consistent_augmentation.py`). Which of `W`/`H` is phase-encode is DECLARED
 //!   (`pe_axis`), never inferred (`data/transforms/layout.py`).
@@ -15,7 +15,7 @@ use super::super::kernels::math::permute::{permute_threads, permuted_shape};
 use num_complex::Complex;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Layout {
+pub enum TensorLayout {
     Tio,
     Canonical,
 }
@@ -39,14 +39,14 @@ impl PeAxis {
 }
 
 /// The permutation taking a `from` array to `to`.
-pub fn perm(from: Layout, to: Layout, pe: PeAxis) -> [usize; 4] {
+pub fn perm(from: TensorLayout, to: TensorLayout, pe: PeAxis) -> [usize; 4] {
     let fwd = match pe {
         PeAxis::W => [3, 0, 1, 2],
         PeAxis::H => [3, 0, 2, 1],
     };
     match (from, to) {
-        (Layout::Tio, Layout::Canonical) => fwd,
-        (Layout::Canonical, Layout::Tio) => {
+        (TensorLayout::Tio, TensorLayout::Canonical) => fwd,
+        (TensorLayout::Canonical, TensorLayout::Tio) => {
             let mut inv = [0; 4];
             for (i, &p) in fwd.iter().enumerate() {
                 inv[p] = i;
@@ -61,8 +61,8 @@ pub fn perm(from: Layout, to: Layout, pe: PeAxis) -> [usize; 4] {
 pub fn convert_threads<T: Copy + Send + Sync>(
     src: &[T],
     shape: &[usize],
-    from: Layout,
-    to: Layout,
+    from: TensorLayout,
+    to: TensorLayout,
     pe: PeAxis,
     dst: &mut [T],
     threads: usize,

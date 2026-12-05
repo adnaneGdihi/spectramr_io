@@ -1,7 +1,8 @@
 //! Python bindings of `kernels/conv` (scipy.ndimage semantics): C-contiguous float32/float64
 //! arrays borrowed in, the caller's array out, GIL released, an overlapping output refused.
 
-use super::super::kernels::conv::{self, lines::Sample};
+use super::super::kernels::conv;
+use super::super::kernels::math::Real;
 use super::kernels_args::{dispatch, dtype_name, no_alias, shape_of, threads_of};
 use super::plane::err;
 use numpy::{Element, PyReadonlyArrayDyn, PyReadwriteArrayDyn, PyUntypedArrayMethods};
@@ -14,12 +15,12 @@ enum Op<'a> {
     Correlate { weights: &'a [f64], axis: usize },
 }
 
-fn run_t<T: Sample + Element>(
+fn run_t<T: Real + Element>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,
     op: Op<'_>,
-    mode: conv::Mode,
+    mode: conv::ExtendMode,
     threads: usize,
 ) -> PyResult<()> {
     let a: PyReadonlyArrayDyn<'_, T> = x.extract()?;

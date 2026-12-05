@@ -31,7 +31,7 @@ mod tests;
 #[cfg(test)]
 mod tests_ref;
 
-pub use plan::Real;
+pub use plan::FftReal;
 
 use super::super::core::{scoped_par, shape};
 use num_complex::Complex;
@@ -51,7 +51,7 @@ pub enum Conv {
 }
 
 /// The transform of `src` (shape `shape`) over `axes`, written into `dst`.
-pub fn transform_into<T: Real>(
+pub fn transform_into<T: FftReal>(
     src: &[Complex<T>],
     dst: &mut [Complex<T>],
     shape: &[usize],
@@ -64,7 +64,7 @@ pub fn transform_into<T: Real>(
 }
 
 /// The transform of `buf` over `axes`, in place.
-pub fn transform_inplace<T: Real>(
+pub fn transform_inplace<T: FftReal>(
     buf: &mut [Complex<T>],
     shape: &[usize],
     axes: &[usize],
@@ -99,7 +99,7 @@ pub fn check(shape: &[usize], axes: &[usize], len: usize) -> Result<()> {
 }
 
 /// [`transform_into`] (`src` given) or [`transform_inplace`] on exactly `threads` threads.
-pub fn transform_threads<T: Real>(
+pub fn transform_threads<T: FftReal>(
     src: Option<&[Complex<T>]>,
     dst: &mut [Complex<T>],
     shape: &[usize],

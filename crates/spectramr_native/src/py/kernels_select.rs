@@ -1,14 +1,14 @@
 //! Python bindings of `kernels/select`: any C-contiguous numpy array is read flattened and
 //! borrowed; top-k and argsort write caller-owned outputs. The GIL is released around the work.
 
-use super::super::kernels::select::{self, Elem, Real};
+use super::super::kernels::select::{self, Ordered, RankReal};
 use super::kernels_args::{dispatch, dtype_name, no_alias};
 use super::plane::err;
 use numpy::{Element, PyReadonlyArrayDyn, PyReadwriteArrayDyn};
 use pyo3::conversion::IntoPyObjectExt;
 use pyo3::prelude::*;
 
-fn kth_t<'py, T: Elem + Element + IntoPyObjectExt<'py>>(
+fn kth_t<'py, T: Ordered + Element + IntoPyObjectExt<'py>>(
     py: Python<'py>,
     x: &Bound<'py, PyAny>,
     k: usize,
@@ -37,7 +37,7 @@ fn kth_value(py: Python<'_>, x: &Bound<'_, PyAny>, k: usize) -> PyResult<Py<PyAn
     ])
 }
 
-fn quantile_t<T: Real + Element>(
+fn quantile_t<T: RankReal + Element>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
     q: f64,
@@ -47,7 +47,7 @@ fn quantile_t<T: Real + Element>(
     let s = super::c_slice("x", &a)?;
     py.detach(|| {
         let mut scratch = vec![T::of(0.0); select::decimated_len(s.len(), m.max(1))];
-        select::quantile_torch(s, q, m, &mut scratch).map(Real::to_f64)
+        select::quantile_torch(s, q, m, &mut scratch).map(RankReal::to_f64)
     })
     .map_err(err)
 }
@@ -62,7 +62,7 @@ fn quantile_torch(py: Python<'_>, x: &Bound<'_, PyAny>, q: f64, max_elems: usize
     ])
 }
 
-fn percentile_t<T: Real + Element>(
+fn percentile_t<T: RankReal + Element>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
     p: &[f64],
@@ -90,7 +90,7 @@ fn percentile_numpy(
     ])
 }
 
-fn min_max_t<'py, T: Elem + Element + IntoPyObjectExt<'py>>(
+fn min_max_t<'py, T: Ordered + Element + IntoPyObjectExt<'py>>(
     py: Python<'py>,
     x: &Bound<'py, PyAny>,
 ) -> PyResult<(Py<PyAny>, Py<PyAny>)> {
@@ -110,7 +110,7 @@ fn min_max(py: Python<'_>, x: &Bound<'_, PyAny>) -> PyResult<(Py<PyAny>, Py<PyAn
     ])
 }
 
-fn topk_t<T: Elem + Element>(
+fn topk_t<T: Ordered + Element>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
     values: &Bound<'_, PyAny>,
@@ -152,7 +152,7 @@ fn topk_into(
     ])
 }
 
-fn argsort_t<T: Elem + Element>(
+fn argsort_t<T: Ordered + Element>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,

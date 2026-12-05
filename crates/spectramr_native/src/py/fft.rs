@@ -3,7 +3,7 @@
 //! `fft2c`/`ifft2c` are the owner's convention over the last two axes; `fftc_into` /
 //! `fftc_inplace` take any strictly increasing axes and `convention` = "centred" | "torchio".
 
-use super::super::kernels::fft::{self, Conv, Dir, Real};
+use super::super::kernels::fft::{self, Conv, Dir, FftReal};
 use super::alloc;
 use super::plane::err;
 use num_complex::Complex;
@@ -68,7 +68,7 @@ fn width(py: Python<'_>, name: &str, a: &Bound<'_, PyAny>) -> PyResult<u8> {
     }
 }
 
-fn run_into<T: Real>(
+fn run_into<T: FftReal>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,
@@ -124,7 +124,12 @@ fn dispatch_into(
     }
 }
 
-fn run_inplace<T: Real>(x: &Bound<'_, PyAny>, axes: &[isize], dir: Dir, conv: Conv) -> PyResult<()>
+fn run_inplace<T: FftReal>(
+    x: &Bound<'_, PyAny>,
+    axes: &[isize],
+    dir: Dir,
+    conv: Conv,
+) -> PyResult<()>
 where
     Complex<T>: Element,
 {

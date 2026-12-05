@@ -25,15 +25,15 @@ mod tests;
 #[cfg(test)]
 mod tests_extrema;
 
-pub use order::{Elem, cmp, kth};
-pub use quantile::{QUANTILE_MAX_ELEMS, Real, decimated_len, percentile_numpy, quantile_torch};
+pub use order::{Ordered, cmp, kth};
+pub use quantile::{QUANTILE_MAX_ELEMS, RankReal, decimated_len, percentile_numpy, quantile_torch};
 
 use std::cmp::Ordering;
 
 /// `(min, max)` of `x` ordered by `key`: once a key is NaN that element is both results (the
 /// first NaN wins), and the first of equal extrema wins, so `-0.0` and `0.0` keep their order.
 /// `None` for an empty `x`. This is the one whole-array extremum rule of the library.
-pub fn min_max_by<T: Copy, K: Elem>(x: &[T], key: impl Fn(T) -> K) -> Option<(T, T)> {
+pub fn min_max_by<T: Copy, K: Ordered>(x: &[T], key: impl Fn(T) -> K) -> Option<(T, T)> {
     let (&first, rest) = x.split_first()?;
     let (mut lo, mut hi) = ((first, key(first)), (first, key(first)));
     let mut nan = lo.1.is_nan();
@@ -57,7 +57,7 @@ pub fn min_max_by<T: Copy, K: Elem>(x: &[T], key: impl Fn(T) -> K) -> Option<(T,
 
 /// [`min_max_by`] over `threads` contiguous runs, merged in run order; the result does not
 /// depend on `threads`.
-pub fn min_max_by_threads<T: Copy + Send + Sync, K: Elem>(
+pub fn min_max_by_threads<T: Copy + Send + Sync, K: Ordered>(
     x: &[T],
     threads: usize,
     key: impl Fn(T) -> K + Sync,
@@ -80,13 +80,13 @@ pub fn min_max_by_threads<T: Copy + Send + Sync, K: Elem>(
 }
 
 /// `(min, max)` of `x` ([`min_max_by`] on the values themselves).
-pub fn min_max<T: Elem>(x: &[T]) -> Result<(T, T)> {
+pub fn min_max<T: Ordered>(x: &[T]) -> Result<(T, T)> {
     min_max_by(x, |v| v).ok_or_else(|| Error::Value("min/max of an empty array".into()))
 }
 
 /// The `k` largest (`largest`) or smallest values of `x` in sorted order, and their indices.
 /// `scratch` holds `x.len()` indices.
-pub fn topk_into<T: Elem>(
+pub fn topk_into<T: Ordered>(
     x: &[T],
     k: usize,
     largest: bool,
@@ -129,7 +129,7 @@ pub fn topk_into<T: Elem>(
 }
 
 /// Stable ascending argsort of `x` into `out` (NaN last, the two zeros equal).
-pub fn argsort_into<T: Elem>(x: &[T], out: &mut [i64]) -> Result<()> {
+pub fn argsort_into<T: Ordered>(x: &[T], out: &mut [i64]) -> Result<()> {
     if out.len() != x.len() {
         return Err(Error::Value(format!(
             "out has {} elements, x {}",

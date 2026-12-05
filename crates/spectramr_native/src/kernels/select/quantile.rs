@@ -17,10 +17,10 @@
 //! Scratch: one copy of the (decimated) input, `n` elements; peak memory `n * size_of::<T>()`.
 
 use super::super::super::core::error::{Error, Result};
-use super::order::{Elem, any_nan, stats_at};
+use super::order::{Ordered, any_nan, stats_at};
 
 /// torch's float dtypes, with the dtype-rounded arithmetic the rank rule needs.
-pub trait Real: Elem + std::ops::Sub<Output = Self> {
+pub trait RankReal: Ordered + std::ops::Sub<Output = Self> {
     fn of(v: f64) -> Self;
     fn to_f64(self) -> f64;
     fn floor(self) -> Self;
@@ -33,7 +33,7 @@ pub trait Real: Elem + std::ops::Sub<Output = Self> {
 
 macro_rules! real {
     ($t:ty) => {
-        impl Real for $t {
+        impl RankReal for $t {
             #[inline]
             fn of(v: f64) -> Self {
                 v as $t
@@ -74,7 +74,7 @@ pub const QUANTILE_MAX_ELEMS: usize = 1 << 24;
 
 /// torch's CPU `lerp(lo, hi, w)` (fused form).
 #[inline]
-pub fn lerp_torch<T: Real>(lo: T, hi: T, w: T) -> T {
+pub fn lerp_torch<T: RankReal>(lo: T, hi: T, w: T) -> T {
     let d = hi - lo;
     if w.abs() < T::of(0.5) {
         w.fma(d, lo)
@@ -93,7 +93,12 @@ pub fn decimated_len(n: usize, max_elems: usize) -> usize {
 }
 
 /// `robust_quantile(x, q, max_elems=max_elems)`; `scratch` holds `decimated_len(x.len(), max_elems)`.
-pub fn quantile_torch<T: Real>(x: &[T], q: f64, max_elems: usize, scratch: &mut [T]) -> Result<T> {
+pub fn quantile_torch<T: RankReal>(
+    x: &[T],
+    q: f64,
+    max_elems: usize,
+    scratch: &mut [T],
+) -> Result<T> {
     if x.is_empty() {
         return Err(Error::Value(
             "quantile() input tensor must be non-empty".into(),
@@ -141,7 +146,7 @@ pub fn quantile_torch<T: Real>(x: &[T], q: f64, max_elems: usize, scratch: &mut 
 
 /// `np.percentile(values, percentiles)` (linear) into `out` (float64, one per percentile).
 /// `scratch` holds `values.len()` elements.
-pub fn percentile_numpy<T: Real>(
+pub fn percentile_numpy<T: RankReal>(
     values: &[T],
     percentiles: &[f64],
     scratch: &mut [T],
