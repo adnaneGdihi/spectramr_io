@@ -1,0 +1,182 @@
+//! `plane_project_check`: the project shells' construction-time validation, so a bad knob raises
+//! where and as the owner's constructor raises it (messages print the value as given), and an
+//! unknown option name is refused.
+
+use super::stage_args::int;
+use pyo3::exceptions::{PyKeyError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::PyDict;
+
+/// `EVAL_KEEP_REFERENCES` (`data.coils.eval_keep_reference`).
+const EVAL_KEEP_REFERENCES: [&str; 2] = ["full", "subset"];
+
+fn knobs<'py>(kind: &str, given: &Bound<'py, PyDict>, allowed: &[&str]) -> PyResult<()> {
+    for k in given.keys() {
+        let k: String = k.extract()?;
+        if !allowed.contains(&k.as_str()) {
+            return Err(PyValueError::new_err(format!(
+                "{kind} has no option {k:?}; its options are {allowed:?}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn get<'py>(d: &Bound<'py, PyDict>, k: &str) -> PyResult<Bound<'py, PyAny>> {
+    d.get_item(k)?
+        .ok_or_else(|| PyKeyError::new_err(k.to_owned()))
+}
+
+/// The owner constructor's checks of `kind`'s `options` (unknown options refused).
+#[pyfunction]
+fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> {
+    let builtins = options.py().import("builtins")?;
+    match kind {
+        "CoilDropout" => {
+            knobs(kind, options, &["probability", "min_coils"])?;
+            let (p, m) = (get(options, "probability")?, get(options, "min_coils")?);
+            let pf: f64 = builtins.getattr("float")?.call1((&p,))?.extract()?;
+            if !(0.0..1.0).contains(&pf) {
+                return Err(PyValueError::new_err(format!(
+                    "coil_dropout probability must be in [0, 1), got {}.",
+                    p.str()?
+                )));
+            }
+            if int(&m)? < 1 {
+                return Err(PyValueError::new_err(format!(
+                    "coil_dropout min_coils must be >= 1, got {}.",
+                    m.str()?
+                )));
+            }
+        }
+        "CoilSubset" => {
+            knobs(kind, options, &["keep", "reference"])?;
+            let keep = get(options, "keep")?;
+            let indices: Vec<i64> = keep
+                .try_iter()?
+                .map(|i| int(&i?))
+                .collect::<PyResult<_>>()?;
+            let unique = indices
+                .iter()
+                .enumerate()
+                .all(|(i, v)| !indices[..i].contains(v));
+            if indices.is_empty() || indices.iter().any(|&i| i < 0) || !unique {
+                let shown = builtins.getattr("list")?.call1((&keep,))?;
+                return Err(PyValueError::new_err(format!(
+                    "coil_subset keep must be unique indices >= 0, got {}.",
+                    shown.str()?
+                )));
+            }
+            let reference = get(options, "reference")?;
+            let known = match reference.extract::<String>() {
+                Ok(r) => EVAL_KEEP_REFERENCES.contains(&r.as_str()),
+                Err(_) => false,
+            };
+            if !known {
+                return Err(PyValueError::new_err(format!(
+                    "coil_subset reference must be one of ['full', 'subset'], got {}.",
+                    reference.repr()?
+                )));
+            }
+        }
+        "CoilWhitening" => {
+            knobs(kind, options, &["source", "dataset_type", "m4raw"])?;
+            let source = get(options, "source")?;
+            let s: Option<String> = source.extract().ok();
+            if !matches!(s.as_deref(), Some("committed" | "scan")) {
+                return Err(PyValueError::new_err(format!(
+                    "coil_whitening source must be one of ['committed', 'scan'], got {}.",
+                    source.repr()?
+                )));
+            }
+            let dataset = get(options, "dataset_type")?;
+            let m4raw = get(options, "m4raw")?;
+            if s.as_deref() == Some("committed") && !m4raw.contains(&dataset)? {
+                return Err(PyValueError::new_err(format!(
+                    "data.coils.whitening.source: committed whitens with the M4Raw noise \
+                     covariance; data.dataset_type is {}, not one of {}. Use source: scan with a \
+                     noise_covariance store.",
+                    dataset.repr()?,
+                    m4raw.repr()?
+                )));
+            }
+        }
+        "CoilCombineTransform" => {
+            knobs(
+                kind,
+                options,
+                &["method", "keys", "sensitivity_key", "channel_groups"],
+            )?;
+            let groups = get(options, "channel_groups")?;
+            let method = get(options, "method")?;
+            if groups.lt(1)? {
+                return Err(PyValueError::new_err(format!(
+                    "channel_groups must be >= 1, got {}.",
+                    groups.str()?
+                )));
+            }
+            if groups.gt(1)? && method.extract::<String>().ok().as_deref() != Some("rss_image") {
+                return Err(PyValueError::new_err(format!(
+                    "channel_groups={} is implemented for method='rss_image' only, got method={}.",
+                    groups.str()?,
+                    method.repr()?
+                )));
+            }
+        }
+        "RetrospectiveImageUndersampling" => {
+            let r = get(options, "acceleration")?;
+            if r.lt(1.0)? {
+                return Err(PyValueError::new_err(format!(
+                    "acceleration must be >= 1, got {}",
+                    r.str()?
+                )));
+            }
+            let cf = get(options, "center_fraction")?;
+            if !(cf.gt(0.0)? && cf.le(1.0)?) {
+                return Err(PyValueError::new_err(format!(
+                    "center_fraction must be in (0, 1], got {}",
+                    cf.str()?
+                )));
+            }
+        }
+        "SVDCoilCompressionOnInput" => {
+            knobs(
+                kind,
+                options,
+                &["num_virtual_coils", "calibration_lines", "basis_solver"],
+            )?;
+            let solver = get(options, "basis_solver")?;
+            let s: Option<String> = solver.extract().ok();
+            if !matches!(s.as_deref(), Some("svd" | "eigh")) {
+                return Err(PyValueError::new_err(format!(
+                    "basis_solver must be one of ('svd', 'eigh'), got {}.",
+                    solver.repr()?
+                )));
+            }
+            let k = get(options, "num_virtual_coils")?;
+            if int(&k)? < 1 {
+                return Err(PyValueError::new_err(format!(
+                    "num_virtual_coils must be >= 1, got {}.",
+                    k.repr()?
+                )));
+            }
+            let lines = get(options, "calibration_lines")?;
+            if !lines.is_none() && int(&lines)? < 1 {
+                return Err(PyValueError::new_err(format!(
+                    "calibration_lines must be >= 1 or None, got {}.",
+                    lines.repr()?
+                )));
+            }
+        }
+        other => {
+            return Err(PyKeyError::new_err(format!(
+                "no project stage checks options for {other:?}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(plane_project_check, m)?)
+}

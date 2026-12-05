@@ -36,6 +36,22 @@ pub fn lift_array(
     Ok(Some(Entry::Array { data, bool }))
 }
 
+/// `v` as an `Entry::Meta` when it is exactly a `str`, `bool`, `int` (64-bit) or `float`.
+pub fn lift_meta(v: &Bound<'_, PyAny>) -> PyResult<Option<Meta>> {
+    use pyo3::types::{PyBool, PyFloat, PyInt, PyString};
+    Ok(if v.is_exact_instance_of::<PyString>() {
+        Some(Meta::Str(v.extract()?))
+    } else if v.is_exact_instance_of::<PyBool>() {
+        Some(Meta::Bool(v.extract()?))
+    } else if v.is_exact_instance_of::<PyInt>() {
+        v.extract::<i64>().ok().map(Meta::Int)
+    } else if v.is_exact_instance_of::<PyFloat>() {
+        Some(Meta::Float(v.extract()?))
+    } else {
+        None
+    })
+}
+
 /// The lifted tensor whose memory `a` still borrows, if any.
 fn lifted<'py>(
     py: Python<'py>,

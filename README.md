@@ -547,7 +547,8 @@ The project's `data/transforms/` classes, built beside their owners under the sa
 checkpoint signature hashes class names); nothing is registered or used by a chain builder yet.
 A Rust stage is a composition of existing kernels; a Python step runs the owner's
 `apply_transform`. Tensor entries that are not images (`coil_keep`, `noise_covariance`,
-`acquired_extent`) are lifted and handed back when a stage writes them; an image a stage builds
+`acquired_extent`) and `str`/`bool`/`int`/`float` entries (stamps such as
+`coil_compression`) are lifted and handed back when a stage writes them; an image a stage builds
 shares its source's tensor and is materialised by a copying call like any copy-on-write image.
 Parity tests run each owner on its backend's subjects (torchio and `data/volumes`) and compare
 keys in order, image classes, data bytes, affines, tensor entries and history
@@ -563,9 +564,9 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | family | Rust stage | Python step | planned | not portable |
 |---|---|---|---|---|
 | 1 bookkeeping, guards, metadata | 6 | 3 | 1 | 0 |
-| 2 coils | 2 | 0 | 4 | 0 |
-| 3 normalization | 0 | 0 | 5 | 0 |
-| 4 masks, undersampling, conversion | 0 | 0 | 10 | 0 |
+| 2 coils | 5 | 0 | 1 | 0 |
+| 3 normalization | 1 | 0 | 4 | 0 |
+| 4 masks, undersampling, conversion | 1 | 0 | 9 | 0 |
 | 5 layout and shape | 0 | 0 | 8 | 0 |
 | 6 augmentations and physics | 0 | 0 | 22 | 0 |
 
@@ -583,11 +584,11 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 10 | `TracedCompose` | `traced_compose.py:63` | 1 | planned | a container: the plane `Compose` plus per-member timing records | — |
 | 11 | `CoilDropout` | `coil_subset.py:150` | 2 | Rust stage | `coils::{dropout, apply, combine}`, `magnitude_threads` | bitwise given the owner's keep set; draws by distribution |
 | 12 | `CoilSubset` | `coil_subset.py:198` | 2 | Rust stage | same | bitwise; unit-RSS maps 2 float32 ulp |
-| 13 | `CoilWhitening` | `coil_whitening.py:115` | 2 | planned | `kernels::linalg::{zca, mix}` | — |
-| 14 | `SVDCoilCompressionOnInput` | `svd_coil_compression.py:121` | 2 | planned | `coils::compress`, `kernels::linalg::eigh` | — |
-| 15 | `CoilCombineTransform` | `kspace_coil_transforms.py:115` | 2 | planned | `coils::combine` (RSS, SENSE), `kernels::fft` | — |
+| 13 | `CoilWhitening` | `coil_whitening.py:115` | 2 | Rust stage | `kernels::linalg::{zca, mix}`, `coils::combine` (unit-RSS maps) | outputs at the rounding of a C-term sum (owner: MKL `cgemm`); identity covariance, unwhitener and record bitwise |
+| 14 | `SVDCoilCompressionOnInput` | `svd_coil_compression.py:121` | 2 | Rust stage | `coils::compress`, `kernels::math::permute` | equal up to one phase (svd) or sign (eigh) per virtual coil and slice; projector at float32 rounding; stamp bitwise |
+| 15 | `CoilCombineTransform` | `kspace_coil_transforms.py:115` | 2 | Rust stage | `coils::combine::sense`, `kernels::math::reduce::rss`, `kernels::fft` | float32 rounding (FFT, sums); even real channels read as Re/Im pairs named `_real_input` |
 | 16 | `ESPIRiTSensitivityTransform` | `espirit_sensitivity.py:84` | 2 | planned | `coils::espirit` | — |
-| 17 | `ImageNormalizationTransform` | `normalization.py:1678` | 3 | planned | `kernels::norm::{stats, map, scale}`, `kernels::select` | — |
+| 17 | `ImageNormalizationTransform` | `normalization.py:1678` | 3 | Rust stage | `kernels::norm::{zscore, minmax, quantile_scale, divide, stats}` | min-max and percentile of `\|x\|` bitwise; paired layouts 1e-6 (torch's CPU float32 `sqrt` is not correctly rounded); z-score 8 eps |
 | 18 | `KSpaceNormalizationTransform` | `normalization.py:1192` | 3 | planned | `kernels::norm`, `kernels::select::quantile`, `kernels::fft`, `masks::rules::acs_*` | — |
 | 19 | `NoiseGateTransform` | `ulf_noise_gate.py:78` | 3 | planned | `kernels::select::quantile` | — |
 | 20 | `NormalizeTransform` | `transforms.py:11` | 3 | planned | `kernels::norm::map` (no caller; an `nn.Module` on a tensor, owner ruled port) | — |
@@ -595,7 +596,7 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 22 | `PhysicsInformedMasking` | `tio_physics.py:78` | 4 | planned | `masks::{lines, rules, rank}`, `core::poisson` | — |
 | 23 | `AcquiredMeasurement` | `acquired_measurement.py:51` | 4 | planned | `masks::rules` | — |
 | 24 | `ComplementaryRepMasking` | `complementary_rep_masking.py:186` | 4 | planned | `masks::rep` | — |
-| 25 | `RetrospectiveImageUndersampling` | `image_undersampling.py:32` | 4 | planned | `kernels::fft`, `masks::lines` | — |
+| 25 | `RetrospectiveImageUndersampling` | `image_undersampling.py:32` | 4 | Rust stage | `kernels::fft`, `masks::line_sets::cartesian_lines` | 2e-6 given the owner's lines; native lines (Philox, seed 42) by distribution; `cartesian_lines` only |
 | 26 | `KSpaceTruncation` | `kspace_truncation.py:65` | 4 | planned | `kernels::fft`, `kernels::math::crop_or_pad` | — |
 | 27 | `PhysicsSynchronization` | `physics_sync.py:19` | 4 | planned | `kernels::fft` | — |
 | 28 | `KeptMeasurementCheck` | `kept_measurement.py:163` | 4 | planned | `kernels::fft` (a guard) | — |

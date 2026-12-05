@@ -1,22 +1,25 @@
-//! The project transforms' stages (`transforms::project`), by class name or registry name, and
-//! `plane_project_check`, the construction-time validation the Python shells call so a bad knob
-//! raises where and as the owner's constructor raises it (messages print the value as given).
-//! Peak memory: the stage arguments.
+//! The project transforms' stages (`transforms::project`), by class name or registry name; their
+//! construction-time checks are `stage_args_project_check`. Peak memory: the stage arguments.
 
+use super::super::super::coils::compress::Solver;
+use super::super::super::kernels::linalg::C64;
 use super::super::super::transforms::project::bookkeeping::{
     EnsureSpatialConsistency, KSpaceToInput, NoOp, RefuseSpatialAugmentationOfPaddedSlice,
     StampAcquiredExtent, SyncSubjectAttributes,
 };
 use super::super::super::transforms::project::coils::{CoilKeep, Rule};
+use super::super::super::transforms::project::combine::{CoilCombine, Method, RealInput};
+use super::super::super::transforms::project::compress::SvdCompression;
+use super::super::super::transforms::project::normalize::{
+    ImageNormalization, Magnitude, Strategy, ZeroStd,
+};
+use super::super::super::transforms::project::undersample::ImageUndersampling;
+use super::super::super::transforms::project::whiten::CoilWhitening;
 use super::super::super::transforms::stage::Stage;
-use super::stage_args::int;
 use super::stages::{Plan, over};
 use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-
-/// `EVAL_KEEP_REFERENCES` (`data.coils.eval_keep_reference`).
-const EVAL_KEEP_REFERENCES: [&str; 2] = ["full", "subset"];
 
 /// The stage `kind` names for project transform `op`.
 pub fn stage<'py>(
@@ -68,92 +71,131 @@ pub fn stage<'py>(
                 given,
             })
         }
+        "CoilWhitening" | "coil_whitening" => {
+            let cov = op.getattr("_committed_cov")?;
+            let committed = if cov.is_none() {
+                None
+            } else {
+                let torch = op.py().import("torch")?;
+                let pairs: Vec<f64> = torch
+                    .call_method1("view_as_real", (cov,))?
+                    .call_method0("flatten")?
+                    .call_method0("tolist")?
+                    .extract()?;
+                Some(
+                    pairs
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|&[re, im]| C64::new(re, im))
+                        .collect(),
+                )
+            };
+            Box::new(CoilWhitening {
+                committed,
+                source: op.getattr("source")?.extract()?,
+                non_coil: op.getattr("_non_coil_keys")?.extract()?,
+            })
+        }
+        "CoilCombineTransform" => {
+            let method: String = op.getattr("method")?.extract()?;
+            let method = match method.as_str() {
+                "rss" => Method::Rss,
+                "rss_image" => Method::RssImage,
+                "rss_per_channel" => Method::RssPerChannel,
+                "sense" => Method::Sense,
+                other => return Err(PyValueError::new_err(format!("Unknown method: {other}"))),
+            };
+            let real: String = op.getattr("_real_input")?.extract()?;
+            let real_input = match real.as_str() {
+                "even_channels_are_pairs" => RealInput::EvenChannelsArePairs,
+                "refuse" => RealInput::Refuse,
+                other => {
+                    return Err(PyValueError::new_err(format!(
+                        "CoilCombineTransform _real_input must be 'even_channels_are_pairs' or \
+                         'refuse', got {other:?}"
+                    )));
+                }
+            };
+            Box::new(CoilCombine {
+                method,
+                keys: op.getattr("keys")?.extract()?,
+                sensitivity_key: op.getattr("sensitivity_key")?.extract()?,
+                groups: op.getattr("channel_groups")?.extract()?,
+                real_input,
+            })
+        }
+        "ImageNormalizationTransform" => {
+            let c = op.getattr("spec")?.getattr("config")?;
+            let name: String = c.getattr("strategy")?.getattr("value")?.extract()?;
+            let eps: f64 = c.getattr("eps")?.extract()?;
+            let out_range: (f64, f64) = c.getattr("out_range")?.extract()?;
+            let strategy = match name.as_str() {
+                "none" => Strategy::None,
+                "percentile" => Strategy::Percentile {
+                    q: c.getattr("percentile")?.extract()?,
+                    eps,
+                    out_range,
+                    clamp: c.getattr("clamp")?.extract()?,
+                    min_scale: c.getattr("min_scale")?.extract()?,
+                },
+                "zscore" => Strategy::Zscore { eps },
+                "minmax" => Strategy::Minmax { out_range, eps },
+                other => {
+                    return Err(PyValueError::new_err(format!(
+                        "Unknown normalization strategy: {other}"
+                    )));
+                }
+            };
+            let zero_std = match op.getattr("_zero_std")?.extract::<String>()?.as_str() {
+                "add_eps" => ZeroStd::AddEps,
+                "refuse" => ZeroStd::Refuse,
+                other => return Err(PyValueError::new_err(format!("_zero_std {other:?}"))),
+            };
+            let magnitude = match op.getattr("_magnitude")?.extract::<String>()?.as_str() {
+                "owner_layouts" => Magnitude::OwnerLayouts,
+                "abs" => Magnitude::Abs,
+                other => return Err(PyValueError::new_err(format!("_magnitude {other:?}"))),
+            };
+            Box::new(ImageNormalization {
+                strategy,
+                source: op.getattr("spec")?.getattr("source")?.extract()?,
+                zero_std,
+                magnitude,
+            })
+        }
+        "RetrospectiveImageUndersampling" => {
+            let mask_type: String = op.getattr("mask_type")?.getattr("value")?.extract()?;
+            if mask_type != "cartesian_lines" {
+                return Err(PyValueError::new_err(format!(
+                    "RetrospectiveImageUndersampling on the plane builds the cartesian_lines mask \
+                     only; mask_type {mask_type:?} is not ported"
+                )));
+            }
+            let lines = over(o, "lines")?
+                .map(|l| l.call_method0("tolist")?.extract::<Vec<i64>>())
+                .transpose()?;
+            Box::new(ImageUndersampling {
+                acceleration: op.getattr("acceleration")?.extract()?,
+                center_fraction: op.getattr("center_fraction")?.extract()?,
+                decay_power: 2.0,
+                image_key: op.getattr("image_key")?.extract()?,
+                lines,
+            })
+        }
+        "SVDCoilCompressionOnInput" | "svd_coil_compression" => {
+            let solver: String = op.getattr("basis_solver")?.extract()?;
+            Box::new(SvdCompression {
+                k: op.getattr("num_virtual_coils")?.extract()?,
+                lines: op.getattr("calibration_lines")?.extract()?,
+                solver: Solver::parse(&solver).map_err(|e| PyValueError::new_err(e.to_string()))?,
+                non_coil: op.getattr("_non_coil_keys")?.extract()?,
+            })
+        }
         other => {
             return Err(PyKeyError::new_err(format!(
                 "no plane stage is registered as {other:?}"
             )));
         }
     })
-}
-
-fn knobs<'py>(kind: &str, given: &Bound<'py, PyDict>, allowed: &[&str]) -> PyResult<()> {
-    for k in given.keys() {
-        let k: String = k.extract()?;
-        if !allowed.contains(&k.as_str()) {
-            return Err(PyValueError::new_err(format!(
-                "{kind} has no option {k:?}; its options are {allowed:?}"
-            )));
-        }
-    }
-    Ok(())
-}
-
-fn get<'py>(d: &Bound<'py, PyDict>, k: &str) -> PyResult<Bound<'py, PyAny>> {
-    d.get_item(k)?
-        .ok_or_else(|| PyKeyError::new_err(k.to_owned()))
-}
-
-/// The owner constructor's checks of `kind`'s `options` (unknown options refused).
-#[pyfunction]
-fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> {
-    let builtins = options.py().import("builtins")?;
-    match kind {
-        "CoilDropout" => {
-            knobs(kind, options, &["probability", "min_coils"])?;
-            let (p, m) = (get(options, "probability")?, get(options, "min_coils")?);
-            let pf: f64 = builtins.getattr("float")?.call1((&p,))?.extract()?;
-            if !(0.0..1.0).contains(&pf) {
-                return Err(PyValueError::new_err(format!(
-                    "coil_dropout probability must be in [0, 1), got {}.",
-                    p.str()?
-                )));
-            }
-            if int(&m)? < 1 {
-                return Err(PyValueError::new_err(format!(
-                    "coil_dropout min_coils must be >= 1, got {}.",
-                    m.str()?
-                )));
-            }
-        }
-        "CoilSubset" => {
-            knobs(kind, options, &["keep", "reference"])?;
-            let keep = get(options, "keep")?;
-            let indices: Vec<i64> = keep
-                .try_iter()?
-                .map(|i| int(&i?))
-                .collect::<PyResult<_>>()?;
-            let unique = indices
-                .iter()
-                .enumerate()
-                .all(|(i, v)| !indices[..i].contains(v));
-            if indices.is_empty() || indices.iter().any(|&i| i < 0) || !unique {
-                let shown = builtins.getattr("list")?.call1((&keep,))?;
-                return Err(PyValueError::new_err(format!(
-                    "coil_subset keep must be unique indices >= 0, got {}.",
-                    shown.str()?
-                )));
-            }
-            let reference = get(options, "reference")?;
-            let known = match reference.extract::<String>() {
-                Ok(r) => EVAL_KEEP_REFERENCES.contains(&r.as_str()),
-                Err(_) => false,
-            };
-            if !known {
-                return Err(PyValueError::new_err(format!(
-                    "coil_subset reference must be one of ['full', 'subset'], got {}.",
-                    reference.repr()?
-                )));
-            }
-        }
-        other => {
-            return Err(PyKeyError::new_err(format!(
-                "no project stage checks options for {other:?}"
-            )));
-        }
-    }
-    Ok(())
-}
-
-pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(plane_project_check, m)?)
 }

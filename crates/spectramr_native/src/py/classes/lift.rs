@@ -6,7 +6,7 @@
 //! tensor it views, so the views stay valid while the stages run with the GIL released. Scalar
 //! images are the `ScalarImage` instances (the plane's `intensity_only` rule); an image's
 //! `path` text rides in its metadata for the stages' error messages. Tensor entries that are not
-//! images are lifted too (`lift_entries`); other metadata is not.
+//! images are lifted too, and so are `str`, `bool`, `int` and `float` entries (`lift_entries`).
 //! Hand back: an image whose array a stage replaced gets it as a tensor over the moved `Vec`
 //! (`tensor::from_array`, no copy) through `set_data`, as the Python operations did; an affine
 //! that changed is set; each history entry becomes `(name, arguments)` through its node's
@@ -20,7 +20,7 @@ use super::super::super::sample::subject::{Entry, Meta, Stage as Record, Subject
 use super::super::super::sample::{Domain, Image, Kind};
 use super::super::plane::{err, torch_dtype};
 use super::image::{ImageCore, affine_of};
-use super::lift_entries::{affine_array, lift_array, put};
+use super::lift_entries::{affine_array, lift_array, lift_meta, meta_object, put};
 use super::subject::{SubjectCore, dict};
 use super::subject_items::SCALAR;
 use super::tensor::{from_array, readable, view};
@@ -39,6 +39,8 @@ pub struct Lifted {
     sources: Vec<Source>,
     /// The names of the lifted tensor entries that are not images.
     arrays: Vec<String>,
+    /// The lifted scalar and text entries, as lifted (to tell which a stage wrote).
+    metas: Vec<(String, Meta)>,
 }
 
 /// The Python objects an image was lifted from: the image, its data tensor (as read), its affine
@@ -106,6 +108,7 @@ impl Lifted {
             affines: self.affines.clone(),
             sources: Vec::new(),
             arrays: self.arrays.clone(),
+            metas: self.metas.clone(),
         }
     }
 
@@ -123,13 +126,17 @@ impl Lifted {
         let core = subject.cast::<SubjectCore>()?;
         let mut held = std::mem::take(&mut kept.held);
         let (mut entries, mut affines, mut sources) = (Vec::new(), Vec::new(), Vec::new());
-        let mut arrays = Vec::new();
+        let (mut arrays, mut metas) = (Vec::new(), Vec::new());
         for (k, v) in dict(core)?.iter() {
             if !v.is_instance_of::<ImageCore>() {
                 if let Some(e) = lift_array(&v, &mut held)? {
                     let name: String = k.extract()?;
                     arrays.push(name.clone());
                     entries.push((name, e));
+                } else if let Some(m) = lift_meta(&v)? {
+                    let name: String = k.extract()?;
+                    metas.push((name.clone(), m.clone()));
+                    entries.push((name, Entry::Meta(m)));
                 }
                 continue;
             }
@@ -167,6 +174,14 @@ impl Lifted {
                 "path".into(),
                 Meta::Str(v.getattr("path")?.str()?.to_string()),
             ));
+            // Text attributes a stage may read (`complex_layout`), never written back.
+            if let Some(layout) = v
+                .cast::<pyo3::types::PyDict>()?
+                .get_item("complex_layout")?
+                && let Ok(text) = layout.extract::<String>()
+            {
+                image.meta.push(("complex_layout".into(), Meta::Str(text)));
+            }
             affines.push((name.clone(), affine));
             sources.push(Source {
                 name: name.clone(),
@@ -184,6 +199,7 @@ impl Lifted {
             affines,
             sources,
             arrays,
+            metas,
         })
     }
 
@@ -203,6 +219,7 @@ impl Lifted {
         let (entries, history) = self.subject.into_parts();
         let lifted: Vec<String> = (self.affines.iter().map(|(n, _)| n.clone()))
             .chain(self.arrays.iter().cloned())
+            .chain(self.metas.iter().map(|(n, _)| n.clone()))
             .collect();
         for name in &lifted {
             if !entries.iter().any(|(n, _)| n == name) {
@@ -231,7 +248,12 @@ impl Lifted {
                 {
                     continue;
                 }
-                Entry::Meta(_) => continue,
+                Entry::Meta(m) => {
+                    if !self.metas.iter().any(|(n, v)| *n == name && *v == m) {
+                        dict(core)?.set_item(&name, meta_object(py, &m)?)?;
+                    }
+                    continue;
+                }
                 other => {
                     put(core, &name, other, &self.held, &shared)?;
                     continue;

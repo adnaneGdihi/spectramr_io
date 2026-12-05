@@ -1,0 +1,229 @@
+//! `CoilCombineTransform` (`data/transforms/kspace_coil_transforms.py:115`): each named k-space
+//! image `(C, H, W, S)` to one combined image, through `kernels::fft` (centred, axes H and W),
+//! `kernels::math::reduce::rss_threads` and `coils::combine::sense_threads`.
+//!
+//! - `rss`: `fft2c(sqrt(sum |ifft2c(k)|^2))` as `(2, H, W, S)` [Re, Im].
+//! - `rss_image`: `sqrt(sum |ifft2c(k)|^2)` per contiguous coil group, `(groups, H, W, S)`.
+//! - `rss_per_channel`: the RSS of the real parts and of the imaginary parts as one complex
+//!   image, then `fft2c`, `(2, H, W, S)`.
+//! - `sense`: `fft2c(sum conj(S) x / (sum |S|^2 + 1e-8))`, `(2, H, W, S)`.
+//!
+//! A combined image is a new `ScalarImage` with the source's affine (the owner's
+//! `subject[name] = ScalarImage(...)`). Real input: one or two channels pass through; an even
+//! count is read as interleaved coil pairs only under [`RealInput::EvenChannelsArePairs`], the
+//! owner's choice (F2/E10), which the caller names explicitly; an odd count is refused with the
+//! owner's message. Data are complex64 (the owner's `ifft2c` casts), so complex128 is narrowed.
+//! FFTs and sums agree with torch to float32 rounding, not bitwise.
+//! Peak memory: the coil images of one key and its output.
+
+use super::super::super::coils::combine::sense_threads;
+use super::super::super::core::dtype::DType;
+use super::super::super::core::error::{Error, Result};
+use super::super::super::kernels::fft::{Conv, Dir, transform_threads};
+use super::super::super::kernels::math::reduce::rss_threads;
+use super::super::super::sample::array::Array;
+use super::super::super::sample::subject::{Entry, Meta, Subject};
+use super::super::super::sample::{Domain, Image, Kind};
+use super::super::stage::{Stage, StageCtx};
+use num_complex::Complex;
+
+type C32 = Complex<f32>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Method {
+    Rss,
+    RssImage,
+    RssPerChannel,
+    Sense,
+}
+
+/// How a real image with an even channel count above two is read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RealInput {
+    /// Consecutive channels are (Re, Im) of one coil (the owner, `kspace_coil_transforms.py:244`).
+    EvenChannelsArePairs,
+    /// Refused, as an odd count is.
+    Refuse,
+}
+
+pub struct CoilCombine {
+    pub method: Method,
+    pub keys: Vec<String>,
+    pub sensitivity_key: String,
+    pub groups: usize,
+    pub real_input: RealInput,
+}
+
+/// `x` as complex64 coils, or `None` when the owner passes it through.
+fn coils(x: &Array<'_>, name: &str, real_input: RealInput) -> Result<Option<Vec<C32>>> {
+    let ch = x.shape()[0];
+    let pairs = |re: &dyn Fn(usize) -> f32| -> Vec<C32> {
+        let plane = x.len() / ch;
+        (0..ch / 2)
+            .flat_map(|c| (0..plane).map(move |q| (c, q)))
+            .map(|(c, q)| C32::new(re((2 * c) * plane + q), re((2 * c + 1) * plane + q)))
+            .collect()
+    };
+    Ok(Some(match x.dtype() {
+        DType::C64 => x.view::<C32>()?.to_vec(),
+        DType::C128 => {
+            let v = x.view::<Complex<f64>>()?;
+            v.iter()
+                .map(|z| C32::new(z.re as f32, z.im as f32))
+                .collect()
+        }
+        _ if ch == 1 || ch == 2 => return Ok(None),
+        DType::F32 | DType::F64
+            if ch.is_multiple_of(2) && real_input == RealInput::EvenChannelsArePairs =>
+        {
+            if x.dtype() == DType::F32 {
+                let v = x.view::<f32>()?;
+                pairs(&|i| v[i])
+            } else {
+                let v = x.view::<f64>()?;
+                pairs(&|i| v[i] as f32)
+            }
+        }
+        _ => {
+            return Err(Error::Value(format!(
+                "[CoilCombine] {name} is real with {ch} channels — odd channel count is genuinely \
+                 ambiguous (multi-contrast vs interleaved coils). Either (a) pass complex tensors, \
+                 (b) cast to 1-channel magnitude before this transform, or (c) unmount \
+                 CoilCombineTransform when coil_processing_mode != 'multi_coil'."
+            )));
+        }
+    }))
+}
+
+fn fft(x: &mut [C32], shape: &[usize], dir: Dir, t: usize) -> Result<()> {
+    transform_threads(None, x, shape, &[1, 2], dir, Conv::Centred, t)
+}
+
+/// `(1, H, W, S)` complex as `(2, H, W, S)` [Re, Im] (`complex_to_channel_stacked_dim0`).
+fn stacked(z: &[C32], shape: &[usize]) -> Result<Array<'static>> {
+    let mut out: Vec<f32> = z.iter().map(|v| v.re).collect();
+    out.extend(z.iter().map(|v| v.im));
+    Array::owned(&[2, shape[1], shape[2], shape[3]], out)
+}
+
+impl CoilCombine {
+    fn maps(&self, s: &Subject<'_>) -> Result<Option<Array<'static>>> {
+        if self.method != Method::Sense || !s.contains(&self.sensitivity_key) {
+            return Ok(None);
+        }
+        let maps = s.image(&self.sensitivity_key)?;
+        let block = (maps.meta.iter())
+            .any(|(k, v)| k == "complex_layout" && *v == Meta::Str("block".into()));
+        if block {
+            return Err(Error::Value(format!(
+                "[CoilCombine] method='sense' reads '{}' in the 'block' complex layout [Re c0..cN, \
+                 Im c0..cN]; SENSE accepts only the canonical 'interleaved' layout [Re c0, Im c0, \
+                 Re c1, ...] (ComplexToRealTransform(interleave=True)).",
+                self.sensitivity_key
+            )));
+        }
+        Ok(Some(maps.data().clone().into_owned()))
+    }
+
+    fn sense_maps(&self, maps: Option<&Array<'_>>, c: usize) -> Result<Vec<C32>> {
+        let Some(m) = maps else {
+            return Err(Error::Value(format!(
+                "[CoilCombine] method='sense' requires sensitivity maps but none were found under \
+                 '{}' in the subject. Either supply sensitivity maps or choose \
+                 method='rss'/'rss_image'. (CLAUDE.md pitfall #9)",
+                self.sensitivity_key
+            )));
+        };
+        if !m.dtype().is_complex() && m.shape()[0] != 2 * c {
+            return Err(Error::Value(format!(
+                "[CoilCombine] method='sense' needs complex sensitivity maps; got real maps with {} \
+                 channels for {c} coils under '{}'. Provide complex ESPIRiT maps under that key, \
+                 or 2*coils interleaved real channels [Re c0, Im c0, ...].",
+                m.shape()[0],
+                self.sensitivity_key
+            )));
+        }
+        Ok(coils(m, &self.sensitivity_key, RealInput::EvenChannelsArePairs)?.unwrap_or_default())
+    }
+
+    fn combine(
+        &self,
+        mut img: Vec<C32>,
+        sh: &[usize],
+        maps: Option<&Array<'_>>,
+        t: usize,
+    ) -> Result<Array<'static>> {
+        let c = sh[0];
+        let post = img.len() / c;
+        let one = [1, sh[1], sh[2], sh[3]];
+        fft(&mut img, sh, Dir::Inverse, t)?;
+        let mut out = match self.method {
+            Method::RssImage => {
+                if !c.is_multiple_of(self.groups) {
+                    return Err(Error::Value(format!(
+                        "[CoilCombine] {c} coils do not split into channel_groups={} equal groups.",
+                        self.groups
+                    )));
+                }
+                let mut r = vec![0f32; self.groups * post];
+                rss_threads(&img, &[self.groups, c / self.groups, post], 1, &mut r, t)?;
+                return Array::owned(&[self.groups, sh[1], sh[2], sh[3]], r);
+            }
+            Method::Rss => {
+                let mut r = vec![0f32; post];
+                rss_threads(&img, &[1, c, post], 1, &mut r, t)?;
+                r.into_iter().map(|v| C32::new(v, 0.0)).collect::<Vec<_>>()
+            }
+            Method::RssPerChannel => {
+                let flat: Vec<f32> = img.iter().flat_map(|z| [z.re, z.im]).collect();
+                let mut r = vec![0f32; 2 * post];
+                rss_threads(&flat, &[1, c, 2 * post], 1, &mut r, t)?;
+                r.as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|&[re, im]| C32::new(re, im))
+                    .collect()
+            }
+            Method::Sense => {
+                let m = self.sense_maps(maps, c)?;
+                if m.len() != img.len() {
+                    return Err(Error::Value(format!(
+                        "[CoilCombine] sense maps of {} values for coil images of {}",
+                        m.len(),
+                        img.len()
+                    )));
+                }
+                let mut r = vec![C32::new(0.0, 0.0); post];
+                sense_threads(&img, &m, (1, c, post), 1e-8, &mut r, t)?;
+                r
+            }
+        };
+        fft(&mut out, &one, Dir::Forward, t)?;
+        stacked(&out, &one)
+    }
+}
+
+impl Stage for CoilCombine {
+    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
+        let maps = self.maps(s)?;
+        let names: Vec<String> = (s.images(false).iter())
+            .map(|(n, _)| n.to_string())
+            .filter(|n| self.keys.contains(n))
+            .collect();
+        for name in names {
+            let image = s.image(&name)?;
+            let affine = *image.affine();
+            let Some(z) = coils(image.data(), &name, self.real_input)? else {
+                continue;
+            };
+            let mut sh = image.data().shape().to_vec();
+            if !image.data().dtype().is_complex() {
+                sh[0] /= 2;
+            }
+            let out = self.combine(z, &sh, maps.as_ref(), ctx.threads)?;
+            let new = Image::held(out, affine, Kind::Scalar, Domain::Image)?;
+            s.insert(name, Entry::Image(new));
+        }
+        Ok(())
+    }
+}

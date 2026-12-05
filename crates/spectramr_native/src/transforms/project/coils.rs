@@ -27,9 +27,9 @@ use num_complex::Complex;
 
 pub const COIL_KEEP_KEY: &str = "coil_keep";
 pub const FULL_COIL_REFERENCE_KEY: &str = "target_full_coil";
-const MAPS: &str = "sensitivity_complex";
-const MAGNITUDE_MAPS: &str = "sensitivity";
-const NOISE: &str = "noise_covariance";
+pub(super) const MAPS: &str = "sensitivity_complex";
+pub(super) const MAGNITUDE_MAPS: &str = "sensitivity";
+pub(super) const NOISE: &str = "noise_covariance";
 const WHITENED: [&str; 2] = ["coil_whitening_record", "coil_unwhitener"];
 
 pub enum Rule {
@@ -117,18 +117,7 @@ impl CoilKeep {
             let maps = [MAPS, MAGNITUDE_MAPS].into_iter().find(|k| s.contains(k));
             if let Some(key) = maps {
                 let unit = unit_rss(&masked(s.image(key)?.data(), keep, key, threads)?, threads)?;
-                let magnitude = (key == MAPS && s.contains(MAGNITUDE_MAPS))
-                    .then(|| {
-                        s.image(MAGNITUDE_MAPS)
-                            .map(|m| m.data().dtype().is_complex())
-                    })
-                    .transpose()?;
-                match magnitude {
-                    Some(true) => put(s, MAGNITUDE_MAPS, unit.clone())?,
-                    Some(false) => put(s, MAGNITUDE_MAPS, abs(&unit, threads)?)?,
-                    None => {}
-                }
-                put(s, key, unit)?;
+                set_coil_maps(s, key, unit, threads)?;
             }
             if let Some((cov, false)) = s.array(NOISE) {
                 let out = covariance(cov, keep)?;
@@ -147,6 +136,28 @@ impl CoilKeep {
         }
         Ok(())
     }
+}
+
+/// `set_coil_maps`: `unit` under `key`; with `key` the complex maps, `sensitivity` follows in the
+/// representation it arrived in (complex, else the modulus).
+pub(super) fn set_coil_maps(
+    s: &mut Subject<'_>,
+    key: &str,
+    unit: Array<'static>,
+    threads: usize,
+) -> Result<()> {
+    let magnitude = (key == MAPS && s.contains(MAGNITUDE_MAPS))
+        .then(|| {
+            s.image(MAGNITUDE_MAPS)
+                .map(|m| m.data().dtype().is_complex())
+        })
+        .transpose()?;
+    match magnitude {
+        Some(true) => put(s, MAGNITUDE_MAPS, unit.clone())?,
+        Some(false) => put(s, MAGNITUDE_MAPS, abs(&unit, threads)?)?,
+        None => {}
+    }
+    put(s, key, unit)
 }
 
 /// `x` (one of the four float dtypes) as `$T`, through `$f`.
@@ -217,7 +228,7 @@ fn masked(x: &Array<'_>, keep: &[bool], name: &str, threads: usize) -> Result<Ar
 }
 
 /// `unit_coil_rss(maps, coil_dim=0)` (eps 1e-8 in the maps' real dtype).
-fn unit_rss(maps: &Array<'_>, threads: usize) -> Result<Array<'static>> {
+pub(super) fn unit_rss(maps: &Array<'_>, threads: usize) -> Result<Array<'static>> {
     let sh = maps.shape();
     let shape = (1, sh[0], sh[1..].iter().product());
     by_float!(maps, "maps", |T| {
