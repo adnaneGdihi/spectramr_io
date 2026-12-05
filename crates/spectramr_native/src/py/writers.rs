@@ -26,7 +26,7 @@ pub fn int_arg(name: &str, obj: Option<&Bound<'_, PyAny>>, default: i64) -> PyRe
     obj.extract::<i64>()
 }
 
-fn threads_arg(obj: Option<&Bound<'_, PyAny>>) -> PyResult<usize> {
+pub(super) fn threads_arg(obj: Option<&Bound<'_, PyAny>>) -> PyResult<usize> {
     let t = int_arg("threads", obj, 1)?;
     usize::try_from(t)
         .ok()

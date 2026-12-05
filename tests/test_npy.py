@@ -157,7 +157,7 @@ def test_planted_violations_raise(tmp_path):
     np.save(tmp_path / "o.npy", np.array([{"a": 1}], dtype=object), allow_pickle=True)
     with pytest.raises(NotImplementedError, match="pickle"):
         native.read_npy(str(tmp_path / "o.npy"))
-    for dtype, feature in [("<f2", "float16"), ("<U3", "unicode"), ("<M8[s]", "datetime")]:
+    for dtype, feature in [("<U3", "unicode"), ("<M8[s]", "datetime")]:
         np.save(tmp_path / "x.npy", np.zeros(3, dtype))
         with pytest.raises(NotImplementedError, match=feature):
             native.read_npy(str(tmp_path / "x.npy"))

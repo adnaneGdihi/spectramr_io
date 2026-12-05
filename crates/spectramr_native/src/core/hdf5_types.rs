@@ -1,5 +1,5 @@
-//! Element types the native HDF5 reader admits: little-endian numerics, h5py's bool enum and
-//! h5py's `{r, i}` complex compounds. Any other HDF5 type is `Unsupported`, never approximated.
+//! Element types the native HDF5 reader admits: little-endian numerics (float16 included), h5py's
+//! bool enum and h5py's `{r, i}` complex compounds. Any other HDF5 type is `Unsupported`, never approximated.
 //! The writer's direction lives here too: `type_message` encodes exactly those types as libhdf5
 //! does for h5py (the bytes of `h5t.py_create(dtype).encode()` after its 2-byte prefix).
 
@@ -43,6 +43,7 @@ pub fn elem_of_named(dt: &Datatype, pair: (&str, &str)) -> Result<DType> {
             (8, false) => DType::U64,
             _ => return Err(Error::Unsupported(format!("integer type {dt:?}"))),
         },
+        Datatype::FloatingPoint { size: 2, .. } if float_of(dt).is_some() => DType::F16,
         Datatype::FloatingPoint { size: 4, .. } if float_of(dt).is_some() => DType::F32,
         Datatype::FloatingPoint { size: 8, .. } if float_of(dt).is_some() => DType::F64,
         Datatype::Enum { base, members } if h5py_bool(base, members) => DType::Bool,
@@ -131,6 +132,7 @@ pub fn type_message(dtype: DType) -> Result<Vec<u8>> {
     let m = match dtype {
         DType::I8 | DType::I16 | DType::I32 | DType::I64 => int_message(dtype.size() as u32, true),
         DType::U8 | DType::U16 | DType::U32 | DType::U64 => int_message(dtype.size() as u32, false),
+        DType::F16 => float_message(2, 5, 10),
         DType::F32 => float_message(4, 8, 23),
         DType::F64 => float_message(8, 11, 52),
         DType::C64 => complex_message(float_message(4, 8, 23), 4),

@@ -6,7 +6,7 @@
 use super::core::hdf5_writer::{self, Dataset, Filters, Storage};
 use super::core::publish::publish;
 use super::plane::err;
-use super::writers::int_arg;
+use super::writers::{int_arg, threads_arg};
 use super::writers_files::borrow;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -125,10 +125,7 @@ fn write_h5(
 ) -> PyResult<()> {
     let f = filters(compression, compression_opts, shuffle)?;
     check_chunks(chunks, arrays)?;
-    let threads = usize::try_from(int_arg("threads", threads, 1)?)
-        .ok()
-        .filter(|&t| t >= 1)
-        .ok_or_else(|| PyValueError::new_err("threads must be >= 1"))?;
+    let threads = threads_arg(threads)?;
     let items: Vec<(String, Bound<'_, PyAny>)> = arrays
         .iter()
         .map(|(k, v)| Ok((k.extract::<String>()?, v)))

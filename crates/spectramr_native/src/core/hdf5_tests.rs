@@ -71,6 +71,7 @@ fn h5py_complex_compounds_are_admitted() {
         DType::C128
     );
     assert_eq!(elem_of(&f(4, ByteOrder::LittleEndian)).unwrap(), DType::F32);
+    assert_eq!(elem_of(&f(2, ByteOrder::LittleEndian)).unwrap(), DType::F16);
 }
 
 #[test]
@@ -81,7 +82,8 @@ fn planted_compound_and_byte_order_violations_raise() {
         complex(["r", "i"], [0, 4], 4, 12),  // padded compound
         complex(["re", "im"], [0, 4], 4, 8), // other names
         f(4, ByteOrder::BigEndian),
-        f(2, ByteOrder::LittleEndian),
+        f(2, ByteOrder::BigEndian),
+        complex(["r", "i"], [0, 2], 2, 4), // half-precision complex: no numpy dtype
     ];
     for dt in planted {
         assert!(

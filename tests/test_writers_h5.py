@@ -11,7 +11,6 @@ from _writer_checks import DTYPES, assert_releases_the_gil, failing_write, layou
 
 native = pytest.importorskip("spectramr_native", reason="build it first")
 
-WRITABLE = [d for d in DTYPES if d != "f2"]
 OPTIONS = {
     "contiguous": {},
     "gzip1": {"compression": "gzip", "compression_opts": 1},
@@ -53,7 +52,7 @@ def _assert_like_h5py(tmp_path, arrays, attrs=None, **opts):
                 t[k].compression_opts,
                 t[k].shuffle,
             )
-        assert dict(m.attrs) == dict(t.attrs)
+        assert len(m.attrs) == len(t.attrs) and dict(m.attrs) == dict(t.attrs)
         for k in m.attrs:
             mt, tt = m.attrs.get_id(k).get_type(), t.attrs.get_id(k).get_type()
             assert (mt.is_variable_str(), mt.get_cset()) == (tt.is_variable_str(), tt.get_cset())
@@ -64,7 +63,7 @@ def _assert_like_h5py(tmp_path, arrays, attrs=None, **opts):
 
 
 @pytest.mark.parametrize("option", list(OPTIONS))
-@pytest.mark.parametrize("dtype", WRITABLE)
+@pytest.mark.parametrize("dtype", DTYPES)
 def test_every_dtype_and_layout_reads_back_as_h5py_writes_it(tmp_path, dtype, option):
     opts = OPTIONS[option]
     arrays = {k: a for k, a in layouts(dtype).items() if k != "big_endian"}
@@ -127,7 +126,6 @@ def test_data_past_the_stream_buffer_and_chunk_grid_reads_back(tmp_path):
 @pytest.mark.parametrize(
     "call,exc",
     [
-        (lambda p: native.write_h5(p, {"a": np.zeros(2, "f2")}), NotImplementedError),
         (lambda p: native.write_h5(p, {"a": np.zeros(2, ">f4")}), ValueError),
         (lambda p: native.write_h5(p, {"a/b": np.zeros(2)}), ValueError),
         (lambda p: native.write_h5(p, {"a": np.zeros(2)}, compression="lzf"), ValueError),
@@ -171,3 +169,26 @@ def test_call_releases_the_gil(tmp_path):
     assert_releases_the_gil(
         lambda: native.write_h5(tmp_path / "g.h5", {"k": a}, compression="gzip", compression_opts=1)
     )
+
+
+def test_many_attributes_and_a_value_past_64_kib_read_back(tmp_path):
+    attrs = {f"provenance_{i:02d}": f"value {i} é" for i in range(40)}
+    attrs["applied"] = '{"k": "' + "x" * (70 << 10) + '"}'
+    _assert_like_h5py(tmp_path, {"a": np.arange(6, dtype="f4")}, attrs)
+    with h5py.File(tmp_path / "native.h5") as f:
+        assert len(f.attrs) == 41 and f.attrs["applied"] == attrs["applied"]
+
+
+def test_guessed_chunks_equal_h5py_over_random_shapes(tmp_path):
+    r = np.random.default_rng(7)
+    arrays = {}
+    while len(arrays) < 150:
+        dtype = np.dtype(["u1", "i2", "f4", "f8", "c16"][len(arrays) % 5])
+        shape = tuple(int(n) for n in r.integers(0, 300, r.integers(1, 5)))
+        if np.prod(shape) * dtype.itemsize <= 4 << 20:  # zero strides, but every chunk is written
+            arrays[f"d{len(arrays)}"] = np.broadcast_to(np.zeros((), dtype), shape)
+    native.write_h5(tmp_path / "n.h5", arrays, compression="gzip", compression_opts=1)
+    with h5py.File(tmp_path / "n.h5") as n, h5py.File(tmp_path / "o.h5", "w") as o:
+        for k, a in arrays.items():
+            d = o.create_dataset(k, shape=a.shape, dtype=a.dtype, compression="gzip")
+            assert n[k].chunks == d.chunks, (k, a.shape, a.dtype)

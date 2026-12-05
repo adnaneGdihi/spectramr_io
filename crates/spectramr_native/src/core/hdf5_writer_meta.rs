@@ -21,6 +21,7 @@ const LAYOUT: u8 = 8;
 const GROUP_INFO: u8 = 10;
 const PIPELINE: u8 = 11;
 const ATTRIBUTE: u8 = 12;
+const ATTRIBUTE_INFO: u8 = 21;
 
 fn u16_len(n: usize, what: &str) -> Result<u16> {
     u16::try_from(n).map_err(|_| Error::Value(format!("{what}: {n} bytes exceeds 65535")))
@@ -68,14 +69,19 @@ impl Header {
         Ok(h)
     }
 
-    /// A group stored compactly: link info, group info, then one hard link per member.
-    pub fn group(links: &[(&str, u64)]) -> Result<Self> {
+    /// A group stored compactly: link info, group info, then one hard link per member. With
+    /// `attrs`, an attribute info message too: libhdf5 counts a v2 header's attributes from it
+    /// and reports none without it, even with attribute messages present.
+    pub fn group(links: &[(&str, u64)], attrs: bool) -> Result<Self> {
         let mut h = Header::default();
         let mut info = vec![0u8, 0];
         info.extend(UNDEF.to_le_bytes());
         info.extend(UNDEF.to_le_bytes());
         h.msg(LINK_INFO, 0, &info)?;
         h.msg(GROUP_INFO, 0, &[0, 0])?;
+        if attrs {
+            h.msg(ATTRIBUTE_INFO, 0, &info)?;
+        }
         for (name, addr) in links {
             h.msg(LINK, 0, &link(name, *addr)?)?;
         }

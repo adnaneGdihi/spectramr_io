@@ -1153,7 +1153,7 @@ failure). The plane `WriterService` over these (`plane/writers/`) is not written
 
 | writer | level | what differs from the owner (pinned by) |
 |---|---|---|
-| npy | L2, every dtype numpy saves, C/F/strided/negative strides/0-d/empty/big-endian | object, str, datetime arrays raise `TypeError` where `np.save` pickles or stores them (`test_writers_npy.py`) |
+| npy | L2, every dtype numpy saves, C/F/strided/negative strides/0-d/empty/big-endian; `read_npy` reads every one back, float16 included | object, str, datetime arrays raise `TypeError` where `np.save` pickles or stores them (`test_writers_npy.py`) |
 | npz stored | L2 bar the member date | date fixed at 1980-01-01; numpy stamps local time (`test_stored_archive_equals_numpy_savez_but_for_the_dates`) |
 | npz deflated | L1 | date as above; deflate bytes and compressed size (zlib-rs, not CPython's zlib 1.3.2); every other record field equal (`test_deflated_records_match_zipfile_but_for_dates_and_sizes`) |
 | `.nii` image recipe | L2 for identity, permutation and 90-degree affines, all 10 dtypes, every layout | oblique affines: the f32 quaternion (bytes 256..268) may differ by < 2e-7, the rest is equal; nothing read back uses it under sform code 2 (`test_oblique_affines_differ_at_most_in_the_quaternion`, 40 random rotations) |
@@ -1213,17 +1213,20 @@ the owners' shapes); `chunks=True` guesses without a filter; a dict gives shapes
 
 | what | level | pinned by (`test_writers_h5.py`, `core/hdf5_*_tests.rs`) |
 |---|---|---|
-| arrays, every dtype bar float16, C/F/strided/reversed/0-d/empty, contiguous or chunked | L1: h5py and `read_hdf5` return them bitwise with their dtype | `test_every_dtype_and_layout_reads_back_as_h5py_writes_it` (13 dtypes x 5 option sets) |
+| arrays, every dtype `np.save` takes bar object/str/datetime (float16 included), C/F/strided/reversed/0-d/empty, contiguous or chunked | L1: h5py and `read_hdf5` return them bitwise with their dtype | `test_every_dtype_and_layout_reads_back_as_h5py_writes_it` (14 dtypes x 5 option sets) |
+| `str` attributes in number and size (41, one past 64 KiB) | values and `len(attrs)` equal through h5py (the root header carries libhdf5's attribute info message, without which h5py counts none) | `test_many_attributes_and_a_value_past_64_kib_read_back` |
+| `guess_chunk` port | equal chunks to h5py on 300 random shapes, item sizes 1 to 16 | `test_guessed_chunks_equal_h5py_over_random_shapes` |
 | datatype message per dtype, including the `{r, i}` compound and the bool enum | L2: the bytes h5py's own file holds | the same test (`get_type().encode()`), `every_message_is_the_one_h5py_writes` |
 | chunk shape, filter ids, flags and client data, fill time, allocation time, fill value | equal to an h5py-written oracle | `_plists` in the same test |
 | `str` attributes | variable-length UTF-8, as h5py writes them; values equal, `''` included | `test_the_kspace_export_volume_matches_the_owner` |
 | multi-level chunk B-trees | random single-element and slice reads through libhdf5's B-tree lookup | `test_multi_level_chunk_trees_serve_random_reads` (9100 chunks, 3 levels) |
 | the file as a whole | not L2: h5py writes superblock v0 with symbol-table groups and its own allocation order, and zlib's deflate stream | — |
 
-Refused, each naming itself: float16 (`NotImplementedError`; neither `read_hdf5` nor the npy
-reader reads it yet, row-level decision pending with the npy round trip), big-endian arrays
-(the reader reads little-endian only), names with `/` (h5py would create groups), compression
-other than gzip, attribute values that are not `str`. Not covered: rows 34 and 35 copy arbitrary
+float16, which the owners write to `.h5` and `.npy` (`OUTPUT_DTYPES`), round-trips: the writer
+emits h5py's IEEE half type, and `read_hdf5` and `read_npy` now read float16 (both refused it
+before). Refused, each naming itself, and each a divergence from the owner, who writes them:
+big-endian arrays (h5py stores a big-endian type; the reader reads little-endian only), names
+with `/` (h5py creates groups), compression other than gzip, attribute values that are not `str`. Not covered: rows 34 and 35 copy arbitrary
 groups and attributes of any type from a source file, which is wider than this subset.
 
 ## Duplicates removed at the switch

@@ -43,9 +43,8 @@ def test_members_are_numpy_save_bytes_and_load_back(tmp_path, dtype, compressed)
     with np.load(path) as got:
         for k, a in arrays.items():
             assert got[k].dtype == a.dtype and got[k].tobytes() == np.ascontiguousarray(a).tobytes()
-            if dtype != "f2":
-                arr, _ = native.read_npy(path, key=k)
-                assert arr.tobytes() == np.ascontiguousarray(a, a.dtype.newbyteorder("=")).tobytes()
+            arr, _ = native.read_npy(path, key=k)
+            assert arr.tobytes() == np.ascontiguousarray(a, a.dtype.newbyteorder("=")).tobytes()
 
 
 def _dated(raw: bytes) -> bytes:

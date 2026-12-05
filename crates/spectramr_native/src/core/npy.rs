@@ -17,7 +17,7 @@
 //! `multiversion` SIMD over the output.
 //! Equivalence: bitwise against `np.load` (native/tests/test_npy.py). Differences, each pinned:
 //! - the array comes back native-endian; `disk_dtype` keeps the stored order (`test_npy_matches_np_load`);
-//! - object, string, datetime, float16 and structured dtypes raise `NotImplementedError`
+//! - object, string, datetime and structured dtypes raise `NotImplementedError`
 //!   instead of unpickling or converting (`test_planted_violations_raise`).
 
 use super::convert::swap_in_place;
@@ -65,8 +65,7 @@ fn parse_descr(descr: &str) -> Result<(DType, bool)> {
         .iter()
         .find(|r| r.0 == code || (code == "?" && r.1 == DType::Bool));
     let dtype = match found.map(|r| r.1) {
-        // float16 is written (`npy_writer.rs`) but not read; see the module doc.
-        Some(d) if d != DType::F16 => d,
+        Some(d) => d,
         _ => {
             let what = match code.as_bytes().first() {
                 Some(b'O') => "object arrays need pickle, which this reader never runs",
@@ -74,7 +73,7 @@ fn parse_descr(descr: &str) -> Result<(DType, bool)> {
                 Some(b'S' | b'a') => "byte strings",
                 Some(b'V') => "void/structured records",
                 Some(b'M' | b'm') => "datetime64/timedelta64",
-                Some(b'f' | b'c' | b'g') => "this float width (float16, longdouble)",
+                Some(b'f' | b'c' | b'g') => "this float width (longdouble)",
                 _ => "this dtype",
             };
             return Err(Error::Unsupported(format!("dtype {descr:?}: {what}")));

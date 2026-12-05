@@ -138,7 +138,7 @@ fn bad_requests_raise_before_any_byte_is_written() {
             ds("a", DType::F32, Storage::Contiguous),
             ds("a", DType::F32, Storage::Contiguous),
         ],
-        vec![ds("a", DType::F16, Storage::Contiguous)],
+        vec![ds("a", DType::BF16, Storage::Contiguous)],
         vec![ds("a", DType::F32, chunked(Some(vec![5]), false, None))],
         vec![ds("a", DType::F32, chunked(Some(vec![0]), false, None))],
         vec![ds("a", DType::F32, chunked(Some(vec![1, 1]), false, None))],

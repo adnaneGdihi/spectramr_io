@@ -182,7 +182,7 @@ pub fn write<W: Write + Seek>(
         links.push((d.name, c.pos));
         c.write_all(&h.finish()?).map_err(io("object header"))?;
     }
-    let mut root = Header::group(&links)?;
+    let mut root = Header::group(&links, !attrs.is_empty())?;
     let vtype = vlen_utf8_message();
     let mut index = 0u32;
     for (name, v) in attrs {

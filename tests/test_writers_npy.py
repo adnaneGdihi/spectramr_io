@@ -26,10 +26,10 @@ def test_bytes_equal_numpy_save_for_every_layout(tmp_path, dtype):
         back = np.load(path)
         assert back.dtype == a.dtype and back.shape == a.shape
         assert back.tobytes() == np.ascontiguousarray(a).tobytes(), name
-        if dtype != "f2":  # the Rust reader refuses float16 (core/npy.rs)
-            got, attrs = native.read_npy(path)
-            assert got.tobytes() == np.ascontiguousarray(a, a.dtype.newbyteorder("=")).tobytes()
-            assert attrs["shape_on_disk"] == a.shape
+        got, attrs = native.read_npy(path)
+        assert got.dtype == a.dtype.newbyteorder("=")
+        assert got.tobytes() == np.ascontiguousarray(a, a.dtype.newbyteorder("=")).tobytes()
+        assert attrs["shape_on_disk"] == a.shape
 
 
 def test_a_large_strided_array_crosses_the_gather_chunk(tmp_path):

@@ -7,7 +7,7 @@ fn hex(b: &[u8]) -> String {
 }
 
 // `h5t.py_create(np.dtype(...)).encode()[2:]`, h5py 3.16 on HDF5 2.0.0.
-const H5PY: [(DType, &str); 11] = [
+const H5PY: [(DType, &str); 12] = [
     (DType::I8, "100800000100000000000800"),
     (DType::U8, "100000000100000000000800"),
     (DType::I16, "100800000200000000001000"),
@@ -16,6 +16,7 @@ const H5PY: [(DType, &str); 11] = [
     (DType::U32, "100000000400000000002000"),
     (DType::I64, "100800000800000000004000"),
     (DType::U64, "100000000800000000004000"),
+    (DType::F16, "11200f0002000000000010000a05000a0f000000"),
     (DType::F32, "11201f000400000000002000170800177f000000"),
     (DType::F64, "11203f000800000000004000340b0034ff030000"),
     (
@@ -73,7 +74,8 @@ fn every_message_parses_back_to_its_element_type() {
 
 #[test]
 fn types_the_reader_refuses_are_refused() {
-    for dt in [DType::F16, DType::BF16] {
-        assert!(matches!(type_message(dt), Err(Error::Unsupported(_))));
-    }
+    assert!(matches!(
+        type_message(DType::BF16),
+        Err(Error::Unsupported(_))
+    ));
 }
