@@ -110,7 +110,7 @@ fn non_finite_input_never_panics_and_nan_repair_matches_nan_to_num() {
     let mut out = [0f32; 6];
     let _ = zscore(&x, None, Some(1e-8), &mut out, 1);
     let _ = minmax(&x, (0.0, 1.0), 1e-8, &mut out, 1);
-    let _ = quantile_scale(&x, 0.99, 1e-8);
+    let _ = quantile_scale(&x, 0.99, 1e-8, 3);
     divide(&x, 2.0, false, (0.0, 1.0), false, true, &mut out, 1).unwrap();
     assert_eq!(out, [0.5, 0.0, f32::MAX, f32::MIN, -1.0, 0.0]);
     let mut lr = [0f32; 6];

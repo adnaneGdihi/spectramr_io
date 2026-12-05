@@ -45,11 +45,8 @@ fn quantile_t<T: RankReal + Element>(
 ) -> PyResult<f64> {
     let a: PyReadonlyArrayDyn<'_, T> = x.extract()?;
     let s = super::c_slice("x", &a)?;
-    py.detach(|| {
-        let mut scratch = vec![T::of(0.0); select::decimated_len(s.len(), m.max(1))];
-        select::quantile_torch(s, q, m, &mut scratch).map(RankReal::to_f64)
-    })
-    .map_err(err)
+    py.detach(|| select::quantile_torch_threads(s, q, m, 1).map(RankReal::to_f64))
+        .map_err(err)
 }
 
 /// `core/quantile.py::robust_quantile(x, q, max_elems=max_elems)` (float32/float64), as a float.

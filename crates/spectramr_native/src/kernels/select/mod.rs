@@ -1,7 +1,8 @@
 //! Selection kernels: k-th value, the two owners' quantile rules, min/max, top-k, stable argsort.
 //!
-//! Owners matched (all bitwise, sequential, so trivially independent of the thread count):
-//! - `torch.kthvalue` ([`kth`]) and `core/quantile.py::robust_quantile` ([`quantile_torch`]);
+//! Owners matched (all bitwise and independent of the thread count):
+//! - `torch.kthvalue` ([`kth`]) and `core/quantile.py::robust_quantile` ([`quantile_torch`],
+//!   [`quantile_torch_threads`]);
 //! - `np.percentile` as `data/volumes/rescale.py::RescaleIntensity` calls it ([`percentile_numpy`]);
 //! - `torch.min`/`max` and `np.min`/`max` over a whole array ([`min_max`]): NaN propagates;
 //! - `torch.topk(largest, sorted=True)` ([`topk_into`]): NaN counts as the largest value, ties
@@ -10,7 +11,8 @@
 //!
 //! Order rule and the zero caveat: `order.rs`. Selection is `select_nth_unstable_by` (O(n) worst
 //! case); no full sort except in argsort and on the k selected by top-k.
-//! Scratch: kth and the quantiles take one copy of the input (`n` elements of `T`); top-k takes
+//! Scratch: kth, `quantile_torch` and the percentile take one copy of the input (`n` elements of
+//! `T`); `quantile_torch_threads` copies only the elements near its ranks (`bracket.rs`); top-k takes
 //! `n` indices (`8 n` bytes); argsort sorts its own output and allocates nothing besides the
 //! standard library's merge buffer (`<= n / 2` indices).
 //! Dtypes: f32, f64 everywhere; the integer dtypes for kth, min/max, top-k and argsort (torch's
@@ -18,6 +20,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par::{self, PAR_MIN_BYTES};
+pub mod bracket;
 pub mod order;
 pub mod quantile;
 #[cfg(test)]
@@ -28,7 +31,10 @@ mod tests_extrema;
 mod tests_radix;
 
 pub use order::{Ordered, cmp, kth};
-pub use quantile::{QUANTILE_MAX_ELEMS, RankReal, decimated_len, percentile_numpy, quantile_torch};
+pub use quantile::{
+    QUANTILE_MAX_ELEMS, RankReal, decimated_len, percentile_numpy, quantile_torch,
+    quantile_torch_threads,
+};
 
 use std::cmp::Ordering;
 

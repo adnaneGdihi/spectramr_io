@@ -394,7 +394,9 @@ skipped, passes along axes 0, 1, 2 with float32 intermediates, and float64 line 
   the benchmark volume.
 
 **Peak memory.**
-- `quantile_torch`: `min(n, 2^24)` elements of scratch.
+- `quantile_torch`: `min(n, 2^24)` elements of scratch. `quantile_torch_threads` (the
+  normalization scale): no copy of x up to `2^24` elements; a `~n^(2/3)` sample and the elements
+  bracketing the two ranks (`kernels/select/bracket.rs`), plus 1024 elements per thread.
 - `kth_value`: one copy of x. `percentile_numpy`: a 16-bit key histogram and a copy of the
   buckets that hold its ranks (radix select, `kernels/select/order.rs::stats_of`).
 - `topk_into`: `8n` bytes.
@@ -567,21 +569,24 @@ torch threads = native threads. Times in ms.
 | | 4 | 112.4-112.9 | 17.9-18.2 | 6.2x |
 | zscore 16x320^2 f32 | 1 | 3.32-5.68 | 2.80-2.81 | 1.2-2.0x |
 | | 4 | 1.70 | 1.08-1.09 | 1.6x |
-| percentile (q 0.99, clamp) 16x320^2 f32 (owner pairs it as 8 Re/Im planes; native given `pairs`) | 1 | 4.96-8.27 | 7.83-7.98 | **0.63-1.04x** |
-| | 4 | 4.15-4.19 | 6.32-6.37 | **0.66x (slower)** |
-| percentile (q 0.99, clamp) 15x320^2 f32, plain `abs` | 1 | 4.82-7.53 | 10.9 | **0.44-0.69x (slower)** |
-| | 4 | 4.23-4.27 | 9.45-9.52 | **0.44x (slower)** |
+| percentile (q 0.99, clamp) 16x320^2 f32 (owner pairs it as 8 Re/Im planes; native given `pairs`) | 1 | 4.96-8.35 | 5.27-6.15 (was 7.83-7.98) | **0.94-1.36x** |
+| | 4 | 4.11-4.20 | 2.91-3.00 (was 6.32-6.37) | 1.4x |
+| percentile (q 0.99, clamp) 15x320^2 f32, plain `abs` | 1 | 4.73-7.56 | 6.26-6.28 (was 10.9) | **0.76-1.21x** |
+| | 4 | 4.25-4.29 | 3.52-3.54 (was 9.45-9.52) | 1.2x |
 | `RescaleIntensity` percentiles (0.5, 99.5) 16x320^2 f32 (`plane_rescale`, its default threads) | 1 | 9.88-11.3 | 8.33-8.42 | 1.2-1.35x |
 | | 4 | 8.81-8.93 | 8.43 | 1.04-1.06x |
-| kspace robust (q 0.99) 16x320^2 c64 | 1 | 11.8-12.0 | 10.6-10.8 | 1.1x |
-| | 4 | 6.42-6.44 | 9.93-9.95 | **0.65x (slower)** |
-| kspace robust + log 16x320^2 c64 | 1 | 37.2-37.4 | 29.0-29.2 | 1.3x |
-| | 4 | 19.8 | 16.2-16.4 | 1.2x |
+| kspace robust (q 0.99) 16x320^2 c64 | 1 | 12.0-12.5 | 6.17-6.21 (was 10.6-10.8) | 1.9-2.0x |
+| | 4 | 8.09-8.26 | 3.50-5.30 (was 9.93-9.95) | 1.5-2.4x |
+| kspace robust + log 16x320^2 c64 | 1 | 37.2-37.7 | 24.7-24.9 (was 29.0-29.2) | 1.5x |
+| | 4 | 19.7-20.2 | 9.58-10.4 (was 16.2-16.4) | 1.9-2.1x |
 
-Where native is slower: (1) the quantile. `select::quantile_torch` copies the 1.6 M magnitudes and
-radix-selects them on one thread (7.6 ms with the magnitude pass for 1.6 M values) where the
-owner's `robust_quantile(host_select=True)` takes 2.25 ms; that select owns the percentile and
-k-space robust rows. (2) The owners cache a ranking or ladder per shape, and the native kernels are
+Where native is slower: (1) the two percentile rows on one thread when the owner runs in its fast
+mode (its single-thread time is bimodal, 4.7-5.0 or 7.5-8.3 ms between runs). The scale no longer
+copies: `quantile_torch_threads` brackets the two ranks from a sample and selects only the elements
+between them, one threaded read, bitwise the copying select at any thread count (was: a copy and a
+single-thread radix select). On 15x320^2 the select alone is 2.19 ms against the owner's
+`robust_quantile(host_select=True)` 3.02 ms; the rest of the native row is the magnitude pass and
+the clamped divide. (2) The owners cache a ranking or ladder per shape, and the native kernels are
 pure, so a cached owner call beats a native fresh draw; a caller can cache `trajectory_bins`
 the same way. "Per-slice max" has no normalization owner under `src/spectramr/data/` (an
 `abs().max()` / `amax` grep finds only the synthetic marker, spike artefacts and `inspect`); the

@@ -115,7 +115,9 @@ fn percentile_into(
     no_overlap(py, x, out)?;
     let t = threads_of(threads)?;
     let mag = magnitude(py, x, pairs, eps, t)?;
-    let scale = norm::quantile_scale(&mag, percentile, eps.max(min_scale)).map_err(err)?;
+    let scale = py
+        .detach(|| norm::quantile_scale(&mag, percentile, eps.max(min_scale), t))
+        .map_err(err)?;
     let (xv, ov, complex) = real_views(x, out)?;
     with_io!(f32, xv, ov, |s, d, _shape| {
         py.detach(|| norm::divide(s, scale, complex, out_range, clamp, true, d, t))
@@ -146,7 +148,9 @@ fn kspace_normalize_into(
     let scale = match scale {
         Some(s) => s,
         None => {
-            norm::quantile_scale(&magnitude(py, x, pairs, eps, t)?, percentile, eps).map_err(err)?
+            let mag = magnitude(py, x, pairs, eps, t)?;
+            py.detach(|| norm::quantile_scale(&mag, percentile, eps, t))
+                .map_err(err)?
         }
     };
     let (xv, ov, complex) = real_views(x, out)?;

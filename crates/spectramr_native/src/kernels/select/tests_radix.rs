@@ -61,3 +61,39 @@ fn radix_selection_equals_the_sorted_reference() {
     check(lcg(n, 9).map(|v| v << 11).collect::<Vec<u64>>());
     check(vec![2.5f32; n]);
 }
+
+#[test]
+fn bracketed_quantile_is_bitwise_the_copying_one_at_any_thread_count() {
+    use super::{QUANTILE_MAX_ELEMS, quantile_torch, quantile_torch_threads};
+    let mut s = 0x9e37_79b9_u64;
+    let mut next = || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        s
+    };
+    let n = 300_000;
+    let mut x: Vec<f32> = (0..n).map(|_| (next() % 2001) as f32 - 1000.0).collect();
+    x[7] = -0.0;
+    let sorted: Vec<f32> = (0..n).map(|i| (i as f32 / n as f32).powi(8)).collect();
+    let skew: Vec<f32> = (0..n)
+        .map(|i| if i % 3 == 0 { 0.0 } else { -0.0 })
+        .collect();
+    for data in [&x, &sorted, &skew] {
+        for q in [0.0, 0.001, 0.5, 0.99, 0.995, 1.0] {
+            let mut scratch = data.clone();
+            let want = quantile_torch(data, q, QUANTILE_MAX_ELEMS, &mut scratch).unwrap();
+            for t in [1, 2, 4, 7] {
+                let got = quantile_torch_threads(data, q, QUANTILE_MAX_ELEMS, t).unwrap();
+                assert_eq!(got.to_bits(), want.to_bits(), "q {q} threads {t}");
+            }
+        }
+    }
+    x[n / 2] = f32::NAN;
+    assert!(
+        quantile_torch_threads(&x, 0.5, QUANTILE_MAX_ELEMS, 4)
+            .unwrap()
+            .is_nan()
+    );
+    assert!(quantile_torch_threads(&x[..10], 0.5, 3, 4).is_ok());
+}

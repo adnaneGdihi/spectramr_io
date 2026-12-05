@@ -80,5 +80,5 @@ pub fn image_scale(
     } else {
         magnitude_threads(&buf, &mut rss, threads)?;
     }
-    quantile_scale(&rss, q, eps)
+    quantile_scale(&rss, q, eps, threads)
 }

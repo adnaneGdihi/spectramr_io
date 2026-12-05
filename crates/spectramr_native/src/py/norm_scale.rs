@@ -62,7 +62,9 @@ fn kspace_scale(
             }
             _ => mag,
         };
-        return norm::quantile_scale(&sample, percentile, eps).map_err(err);
+        return py
+            .detach(|| norm::quantile_scale(&sample, percentile, eps, t))
+            .map_err(err);
     }
     let a: PyReadonlyArrayDyn<'_, Complex32> = x.extract()?;
     let s = a.shape().to_vec();
