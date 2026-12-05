@@ -1,9 +1,11 @@
 """Rust DICOM reader vs the standard (PS3.3 C.7.6.2): slice order, slice axis, spacing and the
 consistency checks. The oracle is per voxel (`_dicom_synth.check_world`); nibabel cross-checks."""
 
+import os
+
 import numpy as np
 import pytest
-from _dicom_oracle import ds, native_read, pydicom, write
+from _dicom_oracle import ds, native_read, pydicom, rotation, write
 from _dicom_synth import check_world, sources, stack
 
 
@@ -131,3 +133,41 @@ def test_nibabel_cross_check(tmp_path):
     vol = vol[::-1]
     assert np.abs(attrs["affine"] - nib).max() <= 1e-6, f"\n{attrs['affine']}\n{nib}"
     np.testing.assert_array_equal(arr, vol)
+
+
+@pytest.mark.parametrize("step", [1.0, 0.5])
+def test_positions_rounded_to_three_decimals_are_still_a_uniform_stack(tmp_path, step):
+    # Scanners write ImagePositionPatient as short decimals; on an oblique stack the rounding
+    # alone exceeds a tolerance relative to a 1 mm gap, and the series raised "gantry tilt".
+    rot = rotation(0)
+    normal = np.cross(rot[0], rot[1])
+    origin = np.array([-120.5, 33.25, 7.0])
+    f = stack(
+        tmp_path / "s",
+        n=40,
+        step=step,
+        per_file=lambda k: {"_pos": np.round(origin + step * k * normal, 3)},
+    )
+    arr, meta = native_read(f)
+    assert arr.shape[-1] == 40 or arr.shape[0] == 40
+    assert meta["spacing"][2] == pytest.approx(step, abs=1e-3)
+
+
+def test_an_unreadable_slice_raises_instead_of_shortening_the_series(tmp_path):
+    f = stack(tmp_path / "s", n=6)
+    victim = sorted(f.iterdir())[0]
+    victim.chmod(0)
+    try:
+        if os.access(victim, os.R_OK):
+            pytest.skip("running as a user that ignores file modes")
+        with pytest.raises(ValueError, match=victim.name):
+            native_read(f)
+    finally:
+        victim.chmod(0o644)
+
+
+def test_a_non_dicom_file_in_the_folder_is_still_skipped(tmp_path):
+    f = stack(tmp_path / "s", n=4)
+    (f / "notes.txt").write_text("not dicom")
+    (f / "long.bin").write_bytes(bytes(4096))
+    assert 4 in native_read(f)[0].shape

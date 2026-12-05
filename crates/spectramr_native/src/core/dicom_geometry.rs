@@ -37,6 +37,9 @@ pub struct Volume {
 }
 
 const GAP_RTOL: f64 = 1e-3;
+/// Positions are decimal strings, often written to 3 places: rounding alone moves a gap or an
+/// in-plane step of an oblique stack by up to about 2e-3 mm, more than `GAP_RTOL` of a 1 mm gap.
+const GAP_ATOL_MM: f64 = 5e-3;
 const SAME_POS_MM: f64 = 1e-4;
 
 fn bad<T>(m: String) -> Res<T> {
@@ -146,11 +149,12 @@ fn stack_gap(files: &[Header], s: &[Slice], n: &[f64; 3]) -> Res<f64> {
     let mut sorted = gaps.clone();
     sorted.sort_by(f64::total_cmp);
     let med = sorted[sorted.len() / 2];
+    let tol = (GAP_RTOL * med).max(GAP_ATOL_MM);
     for (i, g) in gaps.iter().enumerate() {
-        if (g - med).abs() > GAP_RTOL * med {
+        if (g - med).abs() > tol {
             return bad(format!(
                 "slice gaps are not uniform: {} are {g} mm apart, the median gap is {med} mm \
-                 (tolerance {GAP_RTOL} of the median)",
+                 (tolerance {tol} mm)",
                 pair(i)
             ));
         }
@@ -158,7 +162,7 @@ fn stack_gap(files: &[Header], s: &[Slice], n: &[f64; 3]) -> Res<f64> {
             .map(|k| ipp[i + 1][k] - ipp[i][k] - g * n[k])
             .collect();
         let off = dot(&step, &step).sqrt();
-        if off > GAP_RTOL * med {
+        if off > tol {
             return bad(format!(
                 "the ImagePositionPatient step between {} leaves the slice normal by {off} mm \
                  (gantry tilt or a sheared stack)",

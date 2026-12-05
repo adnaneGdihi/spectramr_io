@@ -276,3 +276,26 @@ fn header_counts_must_be_integers_the_file_can_hold() {
     assert_eq!((h.frames, h.rows, h.cols), (1, 2, 3));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_zero_dimension_cannot_hide_a_frame_count_from_the_size_bound() {
+    // Rows = 0 made Rows x Columns x frames x bytes = 0, so 4294967295 frames passed the bound
+    // and the per-frame planes were sized from them (about 580 GB).
+    let dir = scratch("zero_dims");
+    for (tag, name) in [
+        (tags::ROWS, "Rows x Columns"),
+        (tags::COLUMNS, "Rows x Columns"),
+        (tags::BITS_ALLOCATED, "BitsAllocated"),
+    ] {
+        let p = write_with(&dir, "z.dcm", tags::NUMBER_OF_FRAMES, VR::IS, "4294967295");
+        let mut obj = dicom_object::open_file(&p).unwrap();
+        obj.put(DataElement::new(tag, VR::US, PrimitiveValue::from(0u16)));
+        obj.write_to_file(&p).unwrap();
+        let err = read_header(&p).expect_err("must raise");
+        assert!(
+            matches!(err, Error::Value(ref m) if m.contains(name)),
+            "{tag}: {err:?}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
