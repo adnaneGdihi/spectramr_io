@@ -1008,7 +1008,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 
 | # | dataset | file | fam | formats | item contract | pairing | status |
 |---|---|---|---|---|---|---|---|
-| 1 | BartKspaceDataset | bart_dataset.py:120 | G | `.cfl`/`.hdr` | file: `input`/`target` recon (1,H,W,1), `kspace` re/im, opt. `b0_map`/`b1_map` | target = input (clone) | planned (G); the radial recon waits on `kernels/nufft` (raises naming it until then) |
+| 1 | BartKspaceDataset | bart_dataset.py:120 | G | `.cfl`/`.hdr` | file: `input`/`target` recon (1,H,W,1), `kspace` re/im, opt. `b0_map`/`b1_map` | target = input (clone) | planned (G, not started); the radial recon waits on `kernels/nufft` and will raise naming it |
 | 2 | BidsPairedDataset | bids_paired_dataset.py:144 | C | NIfTI | pair: `input` LF, `target` HF (1,X,Y,Z), `subject_id`, `contrast` | BIDS (subject, suffix) across fields | planned (C) |
 | 3 | CineMRIDataset | cine_dataset.py:119 | D | NIfTI, npy, pt | file: frames in channels (T,·,·,·), `frame_order`, `n_frames` | sibling by suffix, or self | planned (D) |
 | 4 | ContrastAwareSubjectBuilder | contrast_aware.py:67 | C | via IO strategy | builder of #5, #38 | record paths, swap | planned with #5 |
@@ -1020,7 +1020,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 10 | FlowSyntheticDataset | flow_synthetic_dataset.py:35 | F | synthetic | readout slice: `input`/`target` c64 (C,E,T,H,W), `mask`, `coil_maps`, `velocity` | input = target * mask | planned (F); seeded per (split, subject) |
 | 11 | FMRIBoldSeriesDataset | fmri_bold_series_dataset.py:38 | D | NIfTI, npy | file: `input`/`target` (T,H,W,D), `tr`, `phase_encode_axis` | sibling by suffix | planned (D) |
 | 12 | FMRIVolumeDataset | fmri_volume_dataset.py:65 | D | NIfTI, npy | dict `image` (T,H,W,D), `tr` | none | planned (D) if kept; no route |
-| 13 | IsmrmrdKspaceDataset | ismrmrd_dataset.py:78 | G | ISMRMRD | file: NUFFT RSS recon, `kspace`, `trajectory` | nominal sibling by glob | planned (G): index and k-space/trajectory read now; the adjoint waits on `kernels/nufft` (raises naming it) |
+| 13 | IsmrmrdKspaceDataset | ismrmrd_dataset.py:78 | G | ISMRMRD | file: NUFFT RSS recon, `kspace`, `trajectory` | nominal sibling by glob | planned (G): the index and the k-space/trajectory read are portable now (not started); the adjoint waits on `kernels/nufft` and will raise naming it |
 | 14 | KspaceVolume / HeaderVoxel | kspace_volume_stack.py:169,97 | B | HDF5 | NEX-merged coil volume, voxel mm | content's repetitions | planned (B) for I/O; ESPIRiT/SENSE stay torch |
 | 15 | CoilMapSource | m4raw_coil_map_source.py:36 | B | `.pt` | store: maps per group | group key | planned (B) read; estimation stays Python |
 | 16 | M4RawRepetitionDataset | m4raw_dataset.py:791 | B | HDF5 | group or group x slice: `input`/`measured_kspace` (2C,H,W,S), NEX `target`, ids, `contrast_idx` | repetition groups; cross-contrast | planned (B): index + rep-0/NEX read first |
@@ -1044,7 +1044,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 34 | RecordedSubjectsDataset | recorded_subjects.py:18 | I | in memory | base item + `split_records()` | — | Python by design: routing, returns the base dataset's item untouched |
 | 35 | SliceDataset | slice_dataset.py:80 | C | npy (2,H,W) | slice: `input` ULF, `target` HF (1,H,W,1) | channels of one file | planned (C) |
 | 36 | SliceVolumeDataset | slice_dataset.py:255 | I | wraps a volume dataset | K-slice window | (base, start) map | planned (I): the window is a selection on the base read |
-| 37 | UniversalMRIDataset | universal_dataset.py:133 | A | HDF5 (also NIfTI/DICOM routes) | record (file or slice), below | target = input | **ported** for `fastmri_h5`, every coil mode and the composable plan; crop-or-pad, coil-map source, sensitivity load raise; nifti routes planned (D), dicom route (E) |
+| 37 | UniversalMRIDataset | universal_dataset.py:133 | A | HDF5 (also NIfTI/DICOM routes) | record (file or slice), below | target = input | **ported** for `fastmri_h5`, every coil mode and the composable plan; raises kept: crop-or-pad (its line-support remap stage does not exist in Rust yet; FFT and crop do), `coil_map_source` (waits on the row-15 store reader), a loaded `sensitivity_path` (an HDF5 read the Rust readers cover; not done); nifti routes planned (D), dicom route (E) |
 | 38 | UnpairedDomainDataset | unpaired_domain_pair.py:28 | C | NIfTI | `input` A, `target` B | random B draw | planned (C), keyed draw |
 | 39 | VendorTaggedDataset | vendor_tagging.py:47 | I | wraps M4Raw | base + `vendor_id` | path → vendor | planned (I): `vendor_id` becomes an index stamp of the M4Raw core |
 | 40 | route table | registry.py:52, dataset_instantiator.py:83 | H | — | — | — | Python by design: routing, picks a class from configuration |
@@ -1115,14 +1115,15 @@ small items. That gain is per-item Python: a header parse, a torchio subject and
 (120 against 111 to 123 ms), because the read dominates. Where the plane is not better: four
 threads are no faster than one at either size. On small items the remaining GIL-held object
 creation, about 40 µs per item, dominates. On realistic items one thread already moves about
-5.8 GB/s, an allocation zero-fill plus a copy from the page cache; whether memory bandwidth or a
-per-file handle lock in the read cache caps it is not diagnosed. Construction costs 13.5 ms for 64
+5.8 GB/s, an allocation zero-fill plus a copy from the page cache. The same 16 items over 8
+files instead of 2 give 125.4 / 87.2 / 74.3 ms at 0 / 1 / 4 workers, so a per-file handle lock is
+not the cap; memory bandwidth is the likely one, though that is not measured directly. Construction costs 13.5 ms for 64
 files and 1024 records against about 0 ms for the owner, which defers that work to the items.
 
-Main-process peak with threads: at most `(workers * prefetch_factor + 1) * batch * item_bytes`
-(the loader's in-flight window, `loader.py:183`, plus the batch being consumed) plus one item's
-read selection per thread. That is 172.5 MiB at 1 thread (measured 173) and 517.5 MiB at 4
-(measured 404 to 424) for the realistic item. Each owner worker's `ru_maxrss` is about 765 MiB,
+Main-process peak with threads: at most `((workers * prefetch_factor + 1) * batch + workers) *
+item_bytes`. The terms are the loader's in-flight window (`loader.py:183`), the batch being
+consumed, and one item under construction per thread. For the realistic item that is 201 MiB at
+1 thread (measured 173) and 633 MiB at 4 (measured 404 to 424). Each owner worker's `ru_maxrss` is about 765 MiB,
 which counts pages shared with the parent after fork; PSS was not measured. Not measured: cold
 page cache, network filesystems, the cluster.
 

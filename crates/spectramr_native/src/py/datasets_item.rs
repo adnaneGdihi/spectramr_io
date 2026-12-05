@@ -7,7 +7,8 @@
 //!
 //! Stamps go out by one convention: text stays `str`; ints become int64 and float arrays
 //! float32/float64 tensors without a copy (`tensor::from_array`), bools a torch bool tensor.
-//! Peak memory: the item's arrays, moved into tensors.
+//! Equivalence: bitwise the `Subject(**fields)` the Python class built before (entries, order,
+//! aliasing, image state, attributes). Peak memory: the item's arrays, moved into tensors.
 
 use super::super::core::error::Error;
 use super::super::datasets::item::Item;
