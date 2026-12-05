@@ -1,0 +1,59 @@
+//! `torch.stack(items)`: N equal-shape arrays into one `(N, *shape)` destination, the collate
+//! primitive. The destination is any caller-owned buffer (a pinned torch tensor's memory).
+//!
+//! Parallel over items in fixed order: thread `k` copies a contiguous run of whole items into
+//! its own window of `dst`, so the bytes do not depend on the thread count. A single item, or a
+//! batch under `gather::PAR_MIN_BYTES`, runs inline. Peak memory: the output only.
+
+use super::super::super::core::error::{Error, Result};
+use super::super::super::core::scoped_par;
+use super::gather::PAR_MIN_BYTES;
+
+pub fn stack_threads<T: Copy + Send + Sync>(
+    items: &[&[T]],
+    dst: &mut [T],
+    threads: usize,
+) -> Result<()> {
+    let Some(first) = items.first() else {
+        return Err(Error::Value(
+            "stack expects a non-empty list of arrays".into(),
+        ));
+    };
+    let len = first.len();
+    if let Some((k, it)) = items.iter().enumerate().find(|(_, it)| it.len() != len) {
+        return Err(Error::Value(format!(
+            "stack expects each array to be equal size, but item 0 has {len} elements and item {k} \
+             has {}",
+            it.len()
+        )));
+    }
+    let total = len
+        .checked_mul(items.len())
+        .ok_or_else(|| Error::Value("stacked size overflows".into()))?;
+    if dst.len() != total {
+        return Err(Error::Value(format!(
+            "output holds {} elements, {} items of {len} need {total}",
+            dst.len(),
+            items.len()
+        )));
+    }
+    if len == 0 {
+        return Ok(());
+    }
+    let t = if std::mem::size_of_val(dst) < PAR_MIN_BYTES {
+        1
+    } else {
+        threads
+    };
+    scoped_par::try_for_each_run(dst, len, t, |first, run| -> Result<()> {
+        for (k, slot) in run.chunks_exact_mut(len).enumerate() {
+            slot.copy_from_slice(items[first + k]);
+        }
+        Ok(())
+    })
+}
+
+pub fn stack_into<T: Copy + Send + Sync>(items: &[&[T]], dst: &mut [T]) -> Result<()> {
+    let t = scoped_par::threads()?;
+    stack_threads(items, dst, t)
+}

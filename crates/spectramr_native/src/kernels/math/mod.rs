@@ -1,0 +1,131 @@
+//! Array kernels of the data plane (SPEC-DATA-PLANE-001 §4 `kernels/math`), pure Rust on slices.
+//!
+//! - `gather`: the one separable index gather behind `pad` (crop, every pad mode, flip) and
+//!   `crop_or_pad`; `permute`; `stack` (collate). Pure data movement: bitwise by construction.
+//! - `elementwise`, `reduce`: float32 / float64 arithmetic; equivalence per op in each module.
+//!
+//! Every entry point has a `*_threads` form taking an explicit thread count (tests pin 1..7) and a
+//! `*_into` form using `scoped_par::threads()`. Threads are scoped, never the global rayon pool,
+//! so every kernel is fork-safe. Inputs are slices; outputs are caller-owned slices; no kernel
+//! allocates more than its stated peak (in each module doc).
+
+pub mod crop_or_pad;
+pub mod elementwise;
+pub mod fill;
+pub mod gather;
+pub mod pad;
+pub mod permute;
+pub mod reduce;
+pub mod stack;
+
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod tests_reduce;
+
+use std::ops::{Add, Div, Mul, Sub};
+
+/// float32 and float64, the two compute precisions.
+pub trait Real:
+    Copy
+    + Send
+    + Sync
+    + PartialOrd
+    + Add<Output = Self>
+    + Sub<Output = Self>
+    + Mul<Output = Self>
+    + Div<Output = Self>
+    + 'static
+{
+    const ZERO: Self;
+    const MAX: Self;
+    const LOWEST: Self;
+    const INFINITY: Self;
+    const NEG_INFINITY: Self;
+    fn from_f64(v: f64) -> Self;
+    fn to_f64(self) -> f64;
+    fn is_nan(self) -> bool;
+    fn abs(self) -> Self;
+    fn sqrt(self) -> Self;
+    fn exp(self) -> Self;
+    fn ln_1p(self) -> Self;
+    fn exp_m1(self) -> Self;
+    fn powf(self, e: Self) -> Self;
+    /// torch's complex `abs`.
+    fn hypot(a: Self, b: Self) -> Self;
+}
+
+macro_rules! real {
+    ($t:ty) => {
+        const ZERO: Self = 0.0;
+        const MAX: Self = <$t>::MAX;
+        const LOWEST: Self = <$t>::MIN;
+        const INFINITY: Self = <$t>::INFINITY;
+        const NEG_INFINITY: Self = <$t>::NEG_INFINITY;
+        #[inline(always)]
+        fn is_nan(self) -> bool {
+            <$t>::is_nan(self)
+        }
+        #[inline(always)]
+        fn abs(self) -> Self {
+            <$t>::abs(self)
+        }
+        #[inline(always)]
+        fn sqrt(self) -> Self {
+            <$t>::sqrt(self)
+        }
+        #[inline(always)]
+        fn exp(self) -> Self {
+            <$t>::exp(self)
+        }
+        #[inline(always)]
+        fn ln_1p(self) -> Self {
+            <$t>::ln_1p(self)
+        }
+        #[inline(always)]
+        fn exp_m1(self) -> Self {
+            <$t>::exp_m1(self)
+        }
+        #[inline(always)]
+        fn powf(self, e: Self) -> Self {
+            <$t>::powf(self, e)
+        }
+    };
+}
+
+impl Real for f32 {
+    real!(f32);
+    #[inline(always)]
+    fn from_f64(v: f64) -> Self {
+        v as f32
+    }
+    #[inline(always)]
+    fn to_f64(self) -> f64 {
+        f64::from(self)
+    }
+    /// glibc `hypotf` is the float64 `sqrt(a^2 + b^2)` rounded once; that form vectorises.
+    #[inline(always)]
+    fn hypot(a: f32, b: f32) -> f32 {
+        if a.is_infinite() || b.is_infinite() {
+            return f32::INFINITY;
+        }
+        let (a, b) = (f64::from(a), f64::from(b));
+        (a * a + b * b).sqrt() as f32
+    }
+}
+
+impl Real for f64 {
+    real!(f64);
+    #[inline(always)]
+    fn from_f64(v: f64) -> Self {
+        v
+    }
+    #[inline(always)]
+    fn to_f64(self) -> f64 {
+        self
+    }
+    #[inline(always)]
+    fn hypot(a: f64, b: f64) -> f64 {
+        a.hypot(b)
+    }
+}

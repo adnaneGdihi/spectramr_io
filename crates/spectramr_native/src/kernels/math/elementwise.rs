@@ -1,0 +1,205 @@
+//! Elementwise ops over real float32 / float64, and |z| of complex: the intensity primitives the
+//! inventory lists (summary (a)). float16 is refused by the binding, as `compute_real` refuses it.
+//!
+//! Equivalence to torch 2.13 CPU on AVX-512 (measured by `test_math.py`):
+//! - bitwise: `abs`, `sign` (`(0 < x) - (x < 0)`, so NaN and -0.0 give +0, as torch),
+//!   `scale_offset` (`x * a` then `+ b`, two roundings, never fused), `clamp` (NaN propagates;
+//!   `lo > hi` gives `hi` everywhere), `nan_to_num`, `pow` at torch's fast paths (2, 3, -0.5, -1,
+//!   -2), and complex64 `magnitude` (the float64 `sqrt(re^2 + im^2)` rounded once, which is
+//!   glibc `hypotf` and torch's complex64 `abs`).
+//! - within 1 ulp, bound asserted: `sqrt` and `pow(0.5)` (torch's vector sqrt is SLEEF's, not
+//!   correctly rounded; this one is IEEE), `exp`, `log1p`, `expm1`, other `pow` (SLEEF against
+//!   the platform libm), complex128 `magnitude` (libm `hypot`).
+//!
+//! Parallel over [`CHUNK`]-element pieces; each element depends on its input only, so the result
+//! is independent of the thread count. SIMD: the arithmetic loops are compiled per instruction set
+//! (`multiversion`); libm calls stay scalar. Peak memory: the output only.
+
+use super::super::super::core::error::{Error, Result};
+use super::super::super::core::scoped_par;
+use super::Real;
+use multiversion::multiversion;
+use num_complex::Complex;
+
+/// 16 Ki elements: 128 KiB in and out at float64, inside a 256 KiB L2.
+pub const CHUNK: usize = 16 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Unary {
+    Abs,
+    Sqrt,
+    Sign,
+    Exp,
+    Log1p,
+    Expm1,
+    ScaleOffset {
+        scale: f64,
+        offset: f64,
+    },
+    Clamp {
+        lo: Option<f64>,
+        hi: Option<f64>,
+    },
+    Pow {
+        p: f64,
+    },
+    NanToNum {
+        nan: f64,
+        posinf: Option<f64>,
+        neginf: Option<f64>,
+    },
+}
+
+impl Unary {
+    pub fn parse(name: &str, a: Option<f64>, b: Option<f64>, c: Option<f64>) -> Result<Unary> {
+        let need = |v: Option<f64>, what: &str| {
+            v.ok_or_else(|| Error::Value(format!("op {name:?} needs {what}")))
+        };
+        Ok(match name {
+            "abs" => Unary::Abs,
+            "sqrt" => Unary::Sqrt,
+            "sign" => Unary::Sign,
+            "exp" => Unary::Exp,
+            "log1p" => Unary::Log1p,
+            "expm1" => Unary::Expm1,
+            "scale_offset" => Unary::ScaleOffset {
+                scale: need(a, "a (scale)")?,
+                offset: b.unwrap_or(0.0),
+            },
+            "clamp" => Unary::Clamp { lo: a, hi: b },
+            "pow" => Unary::Pow {
+                p: need(a, "a (exponent)")?,
+            },
+            "nan_to_num" => Unary::NanToNum {
+                nan: a.unwrap_or(0.0),
+                posinf: b,
+                neginf: c,
+            },
+            _ => {
+                return Err(Error::Value(format!(
+                    "unknown op {name:?}; one of abs, sqrt, sign, exp, log1p, expm1, \
+                     scale_offset, clamp, pow, nan_to_num"
+                )));
+            }
+        })
+    }
+}
+
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+fn map<T: Real, F: Fn(T) -> T>(src: &[T], dst: &mut [T], f: F) {
+    for (o, &x) in dst.iter_mut().zip(src) {
+        *o = f(x);
+    }
+}
+
+fn clamp<T: Real>(x: T, lo: Option<T>, hi: Option<T>) -> T {
+    if x.is_nan() {
+        return x;
+    }
+    let y = match lo {
+        Some(l) if x < l => l,
+        _ => x,
+    };
+    match hi {
+        Some(h) if y > h => h,
+        _ => y,
+    }
+}
+
+fn chunk<T: Real>(op: Unary, src: &[T], dst: &mut [T]) {
+    let one = T::from_f64(1.0);
+    match op {
+        Unary::Abs => map(src, dst, |x| x.abs()),
+        Unary::Sqrt => map(src, dst, |x| x.sqrt()),
+        Unary::Sign => map(src, dst, |x| {
+            T::from_f64(f64::from(u8::from(T::ZERO < x)) - f64::from(u8::from(x < T::ZERO)))
+        }),
+        Unary::Exp => map(src, dst, |x| x.exp()),
+        Unary::Log1p => map(src, dst, |x| x.ln_1p()),
+        Unary::Expm1 => map(src, dst, |x| x.exp_m1()),
+        Unary::ScaleOffset { scale, offset } => {
+            let (a, b) = (T::from_f64(scale), T::from_f64(offset));
+            map(src, dst, |x| x * a + b)
+        }
+        Unary::Clamp { lo, hi } => {
+            let (l, h) = (lo.map(T::from_f64), hi.map(T::from_f64));
+            map(src, dst, |x| clamp(x, l, h))
+        }
+        Unary::Pow { p: 2.0 } => map(src, dst, |x| x * x),
+        Unary::Pow { p: 3.0 } => map(src, dst, |x| x * x * x),
+        // torch's pow(x, 0.5) is its sqrt: sqrt(-inf) = NaN and sqrt(-0) = -0, unlike C pow.
+        Unary::Pow { p: 0.5 } => map(src, dst, |x| x.sqrt()),
+        Unary::Pow { p: -0.5 } => map(src, dst, |x| one / x.sqrt()),
+        Unary::Pow { p: -1.0 } => map(src, dst, |x| one / x),
+        Unary::Pow { p: -2.0 } => map(src, dst, |x| one / (x * x)),
+        Unary::Pow { p } => {
+            let e = T::from_f64(p);
+            map(src, dst, |x| x.powf(e))
+        }
+        Unary::NanToNum {
+            nan,
+            posinf,
+            neginf,
+        } => {
+            let n = T::from_f64(nan);
+            let pi = posinf.map_or(T::MAX, T::from_f64);
+            let ni = neginf.map_or(T::LOWEST, T::from_f64);
+            map(src, dst, |x| {
+                if x.is_nan() {
+                    n
+                } else if x == T::INFINITY {
+                    pi
+                } else if x == T::NEG_INFINITY {
+                    ni
+                } else {
+                    x
+                }
+            })
+        }
+    }
+}
+
+fn check(a: usize, b: usize) -> Result<()> {
+    if a != b {
+        return Err(Error::Value(format!("input has {a} elements, output {b}")));
+    }
+    Ok(())
+}
+
+pub fn unary_threads<T: Real>(op: Unary, src: &[T], dst: &mut [T], threads: usize) -> Result<()> {
+    check(src.len(), dst.len())?;
+    scoped_par::try_for_each_run(dst, CHUNK, threads, |first, run| -> Result<()> {
+        let s = &src[first * CHUNK..first * CHUNK + run.len()];
+        for (d, s) in run.chunks_mut(CHUNK).zip(s.chunks(CHUNK)) {
+            chunk(op, s, d);
+        }
+        Ok(())
+    })
+}
+
+pub fn unary_into<T: Real>(op: Unary, src: &[T], dst: &mut [T]) -> Result<()> {
+    unary_threads(op, src, dst, scoped_par::threads()?)
+}
+
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+fn magnitude_chunk<T: Real>(src: &[Complex<T>], dst: &mut [T]) {
+    for (o, z) in dst.iter_mut().zip(src) {
+        *o = T::hypot(z.re, z.im);
+    }
+}
+
+/// `|z|` as torch's complex `abs` (hypot semantics: overflow-free, `hypot(inf, nan) = inf`).
+pub fn magnitude_threads<T: Real>(src: &[Complex<T>], dst: &mut [T], threads: usize) -> Result<()> {
+    check(src.len(), dst.len())?;
+    scoped_par::try_for_each_run(dst, CHUNK, threads, |first, run| -> Result<()> {
+        let s = &src[first * CHUNK..first * CHUNK + run.len()];
+        for (d, s) in run.chunks_mut(CHUNK).zip(s.chunks(CHUNK)) {
+            magnitude_chunk(s, d);
+        }
+        Ok(())
+    })
+}
+
+pub fn magnitude_into<T: Real>(src: &[Complex<T>], dst: &mut [T]) -> Result<()> {
+    magnitude_threads(src, dst, scoped_par::threads()?)
+}

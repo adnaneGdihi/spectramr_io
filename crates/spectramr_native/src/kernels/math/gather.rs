@@ -1,0 +1,245 @@
+//! One separable gather: `dst[i0, .., ik] = src[m0[i0], .., mk[ik]]`, or `fill` where any map
+//! entry is [`FILL`]. Crop, pad (every index mode), flip and crop-or-pad are this kernel with
+//! different per-axis maps, so they share one tested copy loop.
+//!
+//! Trailing axes whose map is the identity over the whole source axis are merged into one
+//! contiguous block (a `(C, W, H, 1)` volume copies `H` elements per row, not one). The innermost
+//! non-identity map is compiled once per call into segments (copy, reversed copy, fill, single
+//! element), so a row is a few `copy_from_slice` calls. Parallel over output rows with
+//! `scoped_par::try_for_each_run` above [`PAR_MIN_BYTES`]; each element is written by exactly one
+//! thread from the same source element, so the result is bitwise independent of the thread count.
+//! Peak memory: the output plus `sum(out dims)` map entries; no per-thread scratch.
+
+use super::super::super::core::error::{Error, Result};
+use super::super::super::core::scoped_par;
+use super::super::super::sample::array::numel;
+
+/// A map entry that writes the fill value.
+pub const FILL: isize = -1;
+
+/// Below this output size a call runs inline; threads cost ~20 us to start.
+pub const PAR_MIN_BYTES: usize = 1 << 20;
+
+#[derive(Clone, Copy, Debug)]
+enum Seg {
+    Copy {
+        dst: usize,
+        src: usize,
+        len: usize,
+    },
+    Rev {
+        dst: usize,
+        src_last: usize,
+        len: usize,
+    },
+    Fill {
+        dst: usize,
+        len: usize,
+    },
+}
+
+/// Validates `maps` against the shapes; returns the output shape.
+fn check(
+    src_shape: &[usize],
+    maps: &[Vec<isize>],
+    src_len: usize,
+    dst_len: usize,
+) -> Result<Vec<usize>> {
+    if maps.len() != src_shape.len() {
+        return Err(Error::Value(format!(
+            "{} axis maps for a {}-D array",
+            maps.len(),
+            src_shape.len()
+        )));
+    }
+    let n_src = numel(src_shape, 1)?;
+    if n_src != src_len {
+        return Err(Error::Value(format!(
+            "shape {src_shape:?} holds {n_src} elements, the input has {src_len}"
+        )));
+    }
+    let out: Vec<usize> = maps.iter().map(Vec::len).collect();
+    let n_out = numel(&out, 1)?;
+    if n_out != dst_len {
+        return Err(Error::Value(format!(
+            "output shape {out:?} holds {n_out} elements, the output has {dst_len}"
+        )));
+    }
+    for (ax, (m, &n)) in maps.iter().zip(src_shape).enumerate() {
+        if let Some(&bad) = m.iter().find(|&&i| i != FILL && (i < 0 || i as usize >= n)) {
+            return Err(Error::Index(format!(
+                "axis {ax}: index {bad} outside 0..{n}"
+            )));
+        }
+    }
+    Ok(out)
+}
+
+fn is_identity(m: &[isize], n: usize) -> bool {
+    m.len() == n && m.iter().enumerate().all(|(i, &v)| v == i as isize)
+}
+
+/// Segments of one row: the map `m` over `block`-element units.
+fn segments(m: &[isize], block: usize) -> Vec<Seg> {
+    let mut segs: Vec<Seg> = Vec::new();
+    let mut i = 0;
+    while i < m.len() {
+        let start = i;
+        let v = m[i];
+        i += 1;
+        if v == FILL {
+            while i < m.len() && m[i] == FILL {
+                i += 1;
+            }
+            segs.push(Seg::Fill {
+                dst: start * block,
+                len: (i - start) * block,
+            });
+        } else if i < m.len() && m[i] == v + 1 {
+            while i < m.len() && m[i] == m[i - 1] + 1 {
+                i += 1;
+            }
+            let len = (i - start) * block;
+            segs.push(Seg::Copy {
+                dst: start * block,
+                src: v as usize * block,
+                len,
+            });
+        } else if block == 1 && i < m.len() && m[i] == v - 1 && m[i] >= 0 {
+            while i < m.len() && m[i] == m[i - 1] - 1 && m[i] >= 0 {
+                i += 1;
+            }
+            segs.push(Seg::Rev {
+                dst: start,
+                src_last: v as usize,
+                len: i - start,
+            });
+        } else {
+            segs.push(Seg::Copy {
+                dst: start * block,
+                src: v as usize * block,
+                len: block,
+            });
+        }
+    }
+    segs
+}
+
+fn fill_row<T: Copy>(src_row: &[T], dst_row: &mut [T], segs: &[Seg], fill: T) {
+    for s in segs {
+        match *s {
+            Seg::Copy { dst, src, len } => {
+                dst_row[dst..dst + len].copy_from_slice(&src_row[src..src + len]);
+            }
+            Seg::Rev { dst, src_last, len } => {
+                let from = &src_row[src_last + 1 - len..=src_last];
+                for (o, v) in dst_row[dst..dst + len].iter_mut().zip(from.iter().rev()) {
+                    *o = *v;
+                }
+            }
+            Seg::Fill { dst, len } => dst_row[dst..dst + len].fill(fill),
+        }
+    }
+}
+
+/// The gather on exactly `threads` threads (1 runs inline).
+pub fn gather_threads<T: Copy + Send + Sync>(
+    src: &[T],
+    src_shape: &[usize],
+    maps: &[Vec<isize>],
+    fill: T,
+    dst: &mut [T],
+    threads: usize,
+) -> Result<()> {
+    let out = check(src_shape, maps, src.len(), dst.len())?;
+    if dst.is_empty() {
+        return Ok(());
+    }
+    if src_shape.is_empty() {
+        dst[0] = src[0];
+        return Ok(());
+    }
+    // Merge trailing identity axes into a block; `k` is the innermost axis that is not merged.
+    let mut k = src_shape.len();
+    let mut block = 1usize;
+    while k > 1 && is_identity(&maps[k - 1], src_shape[k - 1]) {
+        k -= 1;
+        block *= src_shape[k];
+    }
+    let k = k - 1;
+    let segs = segments(&maps[k], block);
+    let row_out = out[k] * block;
+    let row_src = src_shape[k] * block;
+    let lead = &maps[..k];
+    let lead_src = &src_shape[..k];
+    let mut src_strides = vec![row_src; k];
+    for a in (0..k.saturating_sub(1)).rev() {
+        src_strides[a] = src_strides[a + 1] * lead_src[a + 1];
+    }
+    let rows = |first: usize, run: &mut [T]| -> Result<()> {
+        let mut idx = unravel(first, &out[..k]);
+        for dst_row in run.chunks_exact_mut(row_out) {
+            let mut off = Some(0usize);
+            for (a, &i) in idx.iter().enumerate() {
+                let v = lead[a][i];
+                off = if v == FILL {
+                    None
+                } else {
+                    off.map(|o| o + v as usize * src_strides[a])
+                };
+            }
+            match off {
+                Some(o) => fill_row(&src[o..o + row_src], dst_row, &segs, fill),
+                None => dst_row.fill(fill),
+            }
+            advance(&mut idx, &out[..k]);
+        }
+        Ok(())
+    };
+    let t = if std::mem::size_of_val(dst) < PAR_MIN_BYTES {
+        1
+    } else {
+        threads
+    };
+    scoped_par::try_for_each_run(dst, row_out, t, rows)
+}
+
+/// [`gather_threads`] on the library's thread count.
+pub fn gather_into<T: Copy + Send + Sync>(
+    src: &[T],
+    src_shape: &[usize],
+    maps: &[Vec<isize>],
+    fill: T,
+    dst: &mut [T],
+) -> Result<()> {
+    let t = scoped_par::threads()?;
+    gather_threads(src, src_shape, maps, fill, dst, t)
+}
+
+/// Row-major multi-index of `flat` within `dims`.
+pub fn unravel(mut flat: usize, dims: &[usize]) -> Vec<usize> {
+    let mut idx = vec![0; dims.len()];
+    for a in (0..dims.len()).rev() {
+        if dims[a] > 0 {
+            idx[a] = flat % dims[a];
+            flat /= dims[a];
+        }
+    }
+    idx
+}
+
+/// The next row-major multi-index (wraps to zero after the last).
+pub fn advance(idx: &mut [usize], dims: &[usize]) {
+    for a in (0..dims.len()).rev() {
+        idx[a] += 1;
+        if idx[a] < dims[a] {
+            return;
+        }
+        idx[a] = 0;
+    }
+}
+
+/// Identity maps of `shape`.
+pub fn identity_maps(shape: &[usize]) -> Vec<Vec<isize>> {
+    shape.iter().map(|&n| (0..n as isize).collect()).collect()
+}

@@ -270,6 +270,162 @@ reads after warm-up, two invocations:
   for PixelData, because dicom-object exposes no PixelData offset). Not measured.
 - Not measured: compressed transfer syntaxes, enhanced multi-frame objects, cold cache, other CPUs.
 
+## Seeds and random streams (`rng/`, not wired)
+
+`derive_seed(root, name, scope_items)` is byte-identical to `spectramr.core.seeding._hash`
+(blake2b-64, person `spectramr-seed`); `rng/seed_golden_tests.rs` checks all 1,056 rows of
+`tests/goldens/seed_golden.tsv` (`gen_seed_golden.py`: big and negative ints, unicode, empty scope,
+and `SeedPlan.stream` for every non-verbatim declared stream). Name and scope-arity validation stay
+in Python. A `Stream` is Philox4x32-10 keyed by that seed; draw `i` of each kind is a pure function
+of (key, kind, i), so fills are chunk- and thread-independent. The counter layout and the bit
+constructions are in `rng/stream.rs`; bounded integers (Lemire), permutations (Fisher–Yates) and
+weighted k-of-n without replacement (exponential race) in `rng/draw.rs`. Equivalence:
+distribution-only against torch/NumPy. Normals use the platform libm, so they are bitwise per
+platform only. Bindings: `derive_seed`, `stream_fill_uniform`, `stream_fill_normal`.
+
+## Centred FFT (`kernels/fft`, rustfft 6.4.1, not wired)
+
+`fft2c`/`ifft2c`/`fft2c_into`/`ifft2c_into` follow `fft_ops.fft2c`; `fftc_into` and
+`fftc_inplace` take any axes and `convention="centred"` (`fft2c`, `fftnc`, `fft1c`) or
+`"torchio"` (upstream torchio `fftshift(fftn(x))`, inverse `ifftn(ifftshift(k))`). Inputs are
+C-contiguous complex64 or complex128 arrays. The GIL is released and an overlapping `out` is refused.
+The shifts are exact index rolls in the copies, and odd lengths are included. Peak memory:
+`out + threads × (tile + rustfft scratch)`. The tile is about 128 KiB, and at least 4 columns of
+the longest non-last axis. The rustfft scratch is 0 to n for the measured lengths (17, 31, 97, 256,
+320) and 4.3 n for the prime 4099. Parallel over the leading-axis units with `scoped_par`; one
+image runs inline. Results are bitwise equal at 1, 4 and 7 threads. Differences from the owner:
+complex128 stays complex128, and real or real/imag-stacked input raises (`_to_complex` reinterprets
+it). SIMD is rustfft's run-time dispatch; the copy loops are not `multiversion`.
+
+Error is `max|a-b| / max|b|` against the goldens from the owner (`tests/goldens/gen_fft_golden.py`).
+For complex64 the measured error is 3.2e-7 and the bound is 1.3e-6. For complex128, against torch's
+float64 sequence (`fft2c` always returns complex64), it is 8.8e-16 with a bound of 4e-15. Torchio's
+convention measures 1.6e-7 in complex64 and 3.2e-16 in complex128. At 2×4×256×320 the native
+result is 1.7e-7 from a float64 truth, and torch's `fft2c` is 1.6e-7.
+
+Throughput on an i5-1145G7 (`profile/_bench_fft.py`), complex64, full centred op. Each value is the
+median of 20 calls after 3 warm-up calls, in Melem/s, from two runs. Torch ran with `set_num_threads` equal to the native thread count; NumPy is
+single-threaded:
+
+| shape | threads | native `fft2c_into` | torch `fft2c` | numpy shift-fft2-shift |
+|---|---|---|---|---|
+| 16×256×256 | 1 | 169 / 173 | 215 / 218 | 92 / 94 |
+| 16×320×320 | 1 | 221 / 212 | 198 / 202 | 95 / 96 |
+| 16×256×256 | 4 | 520 / 507 | 258 / 261 | 92 / 94 (1 thread) |
+| 16×320×320 | 4 | 495 / 508 | 236 / 231 | 96 / 94 (1 thread) |
+
+On one thread at 256², torch is about 25% faster: it uses a sign pattern on even sizes, and torch
+reports MKL available and AVX512 dispatch. At 320² the two are level. On 4 threads native is about
+2× faster than torch on 4 threads, and 2.4–2.5× faster than torch on 1 thread.
+
+## Selection, Gaussian and resampling kernels (`kernels/{select,conv,interp}`, not wired)
+
+These are the numeric cores for the torchio-named operations; the operations themselves are not
+built yet. Bindings: `kth_value`, `quantile_torch`, `percentile_numpy`, `min_max`, `topk_into`,
+`argsort_into`, `gaussian_filter_into`, `correlate1d_into`, `gaussian_weights`, `resample_into`,
+`warp_bspline_into`, `bspline_control_grid`, `affine_py_inverse`. Inputs are borrowed C-contiguous
+arrays and outputs are caller-owned. An overlapping `out` is refused, and the GIL is released.
+The Gaussian and resampling kernels take a thread count and are bitwise equal at 1, 3, 4, 7 and 8
+threads (tested); the selection kernels are single-threaded. Goldens come from the owners
+(`tests/goldens/gen_{select,conv,interp}_golden.py`); tests are `tests/test_{select,conv,interp}.py`.
+
+**Selection.**
+- `quantile_torch` is `core/quantile.py::robust_quantile`. It ranks in the data dtype, as torch 2.13
+  does (`pos = q·(n−1)`), uses torch's fused CPU `lerp` (an `fma` from the nearer end), and decimates
+  by stride above 2^24. torch 2.14 ranks in float64, so its goldens would need regenerating.
+- `percentile_numpy` is `np.percentile(x, tuple(p))` as `RescaleIntensity` calls it. It returns float64,
+  subtracts in the data dtype, and lerps from the nearer end. At `p = 100` it does the index −1 dance,
+  so an infinite maximum gives NaN, as in NumPy.
+- Both are **bitwise** on all 9 golden cases (ties, ±inf, NaN, float64, decimation).
+- `kth_value`, `min_max`, `topk_into` and `argsort_into` (stable) are bitwise against torch and NumPy
+  for float32, float64 and the integer dtypes.
+- Selection is O(n) through `select_nth_unstable` on one scratch copy.
+
+**Gaussian.** `gaussian_filter_into` and `correlate1d_into` follow `scipy.ndimage` exactly as
+`data/volumes/noise.py::blur` calls it: reflect mode, `truncate=4`, an axis with σ ≤ 1e-15
+skipped, passes along axes 0, 1, 2 with float32 intermediates, and float64 line sums in
+`NI_Correlate1D`'s symmetric order. The other boundary modes (`mirror`, `nearest`, `wrap`,
+`constant`) replay `NI_ExtendLine`'s loops, so a radius longer than the line matches scipy too.
+- With scipy's weights injected the result is **bitwise** on all 6 golden cases.
+- With this kernel's own weights (libm `exp`) the results were float32 bitwise on 5 of 5 cases and
+  float64 at 2.6e-16 relative (53 of 720 voxels differ by one ulp). The tests bound float32 at 1 ulp
+  and float64 at 1e-14 relative.
+- Bitwise output cannot be guaranteed with computed weights. NumPy's AVX-512 `exp` differs from libm
+  by an ulp on 868 of 17,600 taps tried; the operation layer can pass NumPy's weights when bitwise
+  output is required.
+
+**Resampling.**
+- `resample_into` follows SimpleITK's `ResampleImageFilter` with an optional chain of affines.
+- `warp_bspline_into` with `bspline_control_grid` is `ElasticDeformation`: `BSplineTransformInitializer`,
+  then an order-3 `BSplineTransform`.
+- Reachable from production: `nearest`, `linear` and `bspline`. `cubic` maps to `bspline`.
+  `gaussian`, `label_gaussian`, `hamming`, `cosine`, `welch`, `lanczos` and `blackman` raise
+  "not implemented"; any other name raises.
+- Ported ITK 5.4 conventions:
+  - the linear-transform scanline rule: voxel i samples at `start + (i/N)(end − start)`;
+  - the SSE2 `Floor` and `RoundHalfIntegerUp`;
+  - the `[-0.5, n-0.5)` inside test;
+  - linear interpolation's skipped lerps;
+  - the float32 clamp to ±FLT_MAX on output;
+  - the B-spline decomposition (horizon 18, `pow` loop on short lines);
+  - mirror boundaries;
+  - the initializer's 1/8-voxel margin and float32 corner points;
+  - the transform's valid region with its 6-ulp nudge.
+- Measured against SimpleITK 2.5.6 on 24 golden cases. Every axis-aligned case is **bitwise**:
+  resample, `Affine` (scale, Euler, translation, `default_pad_value="minimum"`) and elastic; nearest,
+  linear and B-spline; float32, float64 and int16 labels; depth-1 slices; 2 channels. The elastic
+  control grid equals `GetFixedParameters()` exactly.
+- On the oblique (20°) grid, linear reaches 9.4e-8 relative and B-spline is bitwise. Nearest differs
+  on 10 of 1430 voxels, each at a half-integer tie (asserted). The cause is ITK inverting
+  index-to-point with vnl's SVD, which is not replicated here.
+- `affine_py_inverse` matches `TransformPoint` to 3e-14.
+- Label maps use nearest and are bitwise **on axis-aligned grids**. On an oblique grid a voxel whose
+  index sits on a half-integer tie can take the neighbouring label, because ITK's index comes from
+  vnl's SVD inverse. Closing that needs a port of netlib `dsvdc` (behind `vnl_svd`); how many
+  production volumes are oblique was not checked. Integer input with linear or B-spline raises.
+- The torch axis-aligned path from `5761b826eb` (`resample_torch.py`) is 4.8e-7 from SimpleITK on
+  the benchmark volume.
+
+**Peak memory.**
+- `quantile_torch`: `min(n, 2^24)` elements of scratch.
+- `percentile_numpy`, `kth_value`: one copy of x.
+- `topk_into`: `8n` bytes.
+- `argsort_into`: `out` plus the stable sort's ≤ `4n`-byte buffer.
+- Gaussian: `out + threads·16·(n_axis + 2r)·8` bytes.
+- Resample: `out + Ny·Nz·48` bytes of scanlines, plus `N_in·8` bytes of float64 coefficients for
+  B-spline (one channel at a time) and `threads·16·n_axis·8` bytes while prefiltering.
+
+**Throughput** on an i5-1145G7 (AVX-512, 8 threads), measured with a scratch script that is not
+committed. Each value is the median of 20 calls after 3 warm-up calls, in ms, from two runs.
+SimpleITK and torch ran with the native thread count; scipy and NumPy are single-threaded. "1.5×
+grid" is read as spacing ÷ 1.5 (1×1×2 mm → 192×192×96), an upsample, so the owner `Resample`
+never reaches its anti-aliasing path here; torchio's `Resample(1.5)` (a 1.5 mm target) is a
+different operation.
+
+| operation | threads | native | existing path |
+|---|---|---|---|
+| linear resample 1×128×128×64 → 192×192×96 | 1 | 101.6 / 99.8 | sitk filter 68.3 / 68.6; owner `Resample` 80.1 / 88.6; torch 130.2 / 136.2 |
+| same | 4 | 27.2 / 26.8 | sitk filter 18.5 / 24.1; owner `Resample` 39.3 / 39.3; torch 73.2 / 68.9 |
+| Gaussian σ = 1.5, 128×128×64 float32 | 1 | 25.4 / 24.5 | scipy 18.1 / 18.0 |
+| same | 4 | 8.6 / 7.9 | scipy 17.6 / 17.9 |
+| `robust_quantile(q=0.995)`, 8×256×256 float32 (native is single-threaded) | 1 | 1.13 / 1.15 | 9.72 / 9.50 (`host_select` 3.81 / 3.77) |
+| same | 4 | 1.24 / 1.16 | 3.92 / 3.46 (`host_select` 1.03 / 0.98) |
+| `np.percentile((0.5, 99.5))`, same input | 1 | 3.02 / 3.09 | 7.65 / 8.10 |
+
+Where the existing path is faster:
+- The SimpleITK filter beats the native resample by about 1.45× on one thread and 1.1–1.5× on four.
+  The per-voxel interpolation is generic over the three cases and has not been specialised.
+- scipy beats the native Gaussian by about 1.4× on one thread. The native kernel gathers lines into
+  a float64 tile, which scipy does not; it pulls ahead only from 2 threads.
+- On four threads, `robust_quantile(host_select=True)` is level with the native quantile.
+
+**Not done.**
+- The anti-aliasing IIR (`SmoothingRecursiveGaussianImageFilter`) on the downsampling `Resample`
+  default. The operation layer must raise for it until it is ported.
+- The `default_pad_value` modes `mean` and `otsu`, which belong to the operation layer.
+- The windowed-sinc and Gaussian interpolators.
+- The torch elastic path (`elastic_torch.py` imports a module that no longer exists).
+
 ## GPU (not built yet)
 
 The `cuda` cargo feature is off. When a profile shows a host-side step that belongs on the device,

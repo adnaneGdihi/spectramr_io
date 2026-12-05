@@ -1,8 +1,8 @@
 //! Short `.npy` runs collected for one read of their span.
 
 use super::error::Result;
-use std::fs::File;
 use super::uninit;
+use std::fs::File;
 use std::mem::MaybeUninit;
 use std::os::unix::fs::FileExt;
 

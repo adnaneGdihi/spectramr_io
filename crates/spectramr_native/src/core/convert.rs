@@ -82,7 +82,7 @@ pub fn scale_into(dt: DType, src: &[u8], swap: bool, slope: f64, inter: f64, dst
         DType::U64 => scale_u64,
         DType::F32 => scale_f32,
         DType::F64 => scale_f64,
-        DType::Bool | DType::C64 | DType::C128 => unreachable!("no scaled {dt:?} sample type"),
+        DType::Bool | DType::F16 | DType::C64 | DType::C128 => unreachable!("no scaled {dt:?} sample type"),
     };
     f(src, swap, slope, inter, dst)
 }

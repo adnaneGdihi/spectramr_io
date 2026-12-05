@@ -2,16 +2,28 @@
 //! over `core`. Readers share one mechanism (`read.rs`); each Python function is a shim.
 
 mod alloc;
+mod arith;
 mod bart;
+mod classes;
+mod fft;
 mod ismrmrd;
+mod kernels_args;
+mod kernels_conv;
+mod kernels_resample;
+mod kernels_select;
 mod mat;
+mod math;
 mod nifti;
+mod plane;
 mod poisson;
+mod precision;
 mod pt;
 mod read;
 mod read_cache;
 mod readers;
+mod rng;
 mod runtime;
+mod sample;
 mod twix;
 mod volumes;
 mod writers;
@@ -110,5 +122,15 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     ismrmrd::register(m)?;
     writers::register(m)?;
     volumes::register(m)?;
+    fft::register(m)?;
+    kernels_select::register(m)?;
+    kernels_conv::register(m)?;
+    kernels_resample::register(m)?;
+    rng::register(m)?;
+    math::register(m)?;
+    arith::register(m)?;
+    sample::register(m)?;
+    classes::register(m)?;
+    precision::register(m)?;
     runtime::register(m)
 }

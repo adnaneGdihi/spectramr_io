@@ -172,7 +172,7 @@ impl Reader for PtTensor {
                 t.storage.key, member.size, t.storage.nbytes
             )));
         }
-        let src = match npz::read_member(path, member)? {
+        let src = match npz::read_member(std::fs::File::open(path)?, member)? {
             npz::Bytes::Stored(file, at) => Source::File(file, at),
             npz::Bytes::Deflated(mut st) => {
                 let mut buf = vec![0u8; member.size as usize];

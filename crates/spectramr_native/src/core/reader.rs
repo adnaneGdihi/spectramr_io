@@ -153,7 +153,13 @@ mod sealed {
     macro_rules! sample {
         ($($t:ty),*) => { $(impl Sealed for $t {} impl super::Sample for $t {})* };
     }
-    sample!(u8, i8, u16, i16, u32, i32, u64, i64, f32, f64);
+    sample!(u8, i8, u16, i16, u32, i32, u64, i64, f32, f64, [f64; 2]);
+    // The data plane's element types: every bit pattern is a valid value of each.
+    sample!(
+        num_complex::Complex<f32>,
+        num_complex::Complex<f64>,
+        super::super::super::sample::half::F16
+    );
 }
 
 /// `out` as `n` values of `T`. The binding allocates typed arrays, so a misaligned buffer is a bug.

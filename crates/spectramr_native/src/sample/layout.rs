@@ -1,0 +1,191 @@
+//! The two volume layouts in use and the explicit conversions between them, plus the complex
+//! encodings of `data/volumes/types.py` and the on-disk -> TorchIO rule of `encodings.py`.
+//!
+//! - [`Layout::Tio`] `(C, W, H, D)`: what a `Subject` image holds.
+//! - [`Layout::Canonical`] `(S, C, PE, RO)`: the degradation simulator's per-subject layout, as
+//!   production builds it: `tio_to_canonical(t, pe)[0].transpose(0, 1)` (`sim2rank_degradation.py`,
+//!   `operator_consistent_augmentation.py`). Which of `W`/`H` is phase-encode is DECLARED
+//!   (`pe_axis`), never inferred (`data/transforms/layout.py`).
+//!
+//! All conversions are pure index moves: bitwise against the Python owners (goldens).
+
+use super::super::core::error::{Error, Result};
+use super::super::kernels::math::Real;
+use super::super::kernels::math::permute::{permute_threads, permuted_shape};
+use num_complex::Complex;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    Tio,
+    Canonical,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeAxis {
+    W,
+    H,
+}
+
+impl PeAxis {
+    pub fn parse(s: &str) -> Result<PeAxis> {
+        match s {
+            "W" => Ok(PeAxis::W),
+            "H" => Ok(PeAxis::H),
+            _ => Err(Error::Value(format!(
+                "pe_axis must be one of ['W', 'H'], got {s:?}"
+            ))),
+        }
+    }
+}
+
+/// The permutation taking a `from` array to `to`.
+pub fn perm(from: Layout, to: Layout, pe: PeAxis) -> [usize; 4] {
+    let fwd = match pe {
+        PeAxis::W => [3, 0, 1, 2],
+        PeAxis::H => [3, 0, 2, 1],
+    };
+    match (from, to) {
+        (Layout::Tio, Layout::Canonical) => fwd,
+        (Layout::Canonical, Layout::Tio) => {
+            let mut inv = [0; 4];
+            for (i, &p) in fwd.iter().enumerate() {
+                inv[p] = i;
+            }
+            inv
+        }
+        _ => [0, 1, 2, 3],
+    }
+}
+
+/// `src` (4-D, in `from`) written in `to`; returns the output shape.
+pub fn convert_threads<T: Copy + Send + Sync>(
+    src: &[T],
+    shape: &[usize],
+    from: Layout,
+    to: Layout,
+    pe: PeAxis,
+    dst: &mut [T],
+    threads: usize,
+) -> Result<Vec<usize>> {
+    if shape.len() != 4 {
+        return Err(Error::Value(format!(
+            "a {from:?} volume is 4-D, got shape {shape:?}"
+        )));
+    }
+    let p = perm(from, to, pe);
+    permute_threads(src, shape, &p, dst, threads)?;
+    permuted_shape(shape, &p)
+}
+
+fn axis_of(dim: isize, ndim: usize) -> Result<usize> {
+    let d = if dim < 0 { dim + ndim as isize } else { dim };
+    if d < 0 || d as usize + 3 > ndim {
+        return Err(Error::Value(format!(
+            "channel axis {dim} needs two axes after it in {ndim} dims"
+        )));
+    }
+    Ok(d as usize)
+}
+
+/// `complex_to_channel_stacked(x, dim)`: `(.., C, ..)` complex -> `(.., 2C, ..)` real with
+/// `[Re c0, Im c0, Re c1, ..]`. Returns the output shape.
+pub fn complex_to_channel_stacked<T: Real>(
+    src: &[Complex<T>],
+    shape: &[usize],
+    dim: isize,
+    dst: &mut [T],
+) -> Result<Vec<usize>> {
+    if shape.len() < 3 {
+        return Err(Error::Value(format!(
+            "channel-stacked layout needs (..., C, H, W), got {shape:?}"
+        )));
+    }
+    let c = axis_of(dim, shape.len())?;
+    let n = super::array::numel(shape, 16)?;
+    if src.len() != n || dst.len() != 2 * n {
+        return Err(Error::Value(format!(
+            "shape {shape:?}: input {}, output {}",
+            src.len(),
+            dst.len()
+        )));
+    }
+    let post: usize = shape[c + 1..].iter().product();
+    for (k, z) in src.chunks(post.max(1)).enumerate() {
+        let o = 2 * k * post;
+        for (j, v) in z.iter().enumerate() {
+            dst[o + j] = v.re;
+            dst[o + post + j] = v.im;
+        }
+    }
+    let mut out = shape.to_vec();
+    out[c] *= 2;
+    Ok(out)
+}
+
+/// `channel_stacked_to_complex(x)`: `(.., 2C, H, W)` real -> `(.., C, H, W)` complex (axis -3).
+pub fn channel_stacked_to_complex<T: Real>(
+    src: &[T],
+    shape: &[usize],
+    dst: &mut [Complex<T>],
+) -> Result<Vec<usize>> {
+    let nd = shape.len();
+    if nd < 3 || !shape[nd - 3].is_multiple_of(2) {
+        return Err(Error::Value(format!(
+            "channel-stacked layout needs an even channel dim, got {shape:?}"
+        )));
+    }
+    let n = super::array::numel(shape, 8)?;
+    if src.len() != n || 2 * dst.len() != n {
+        return Err(Error::Value(format!(
+            "shape {shape:?}: input {}, output {}",
+            src.len(),
+            dst.len()
+        )));
+    }
+    let post = shape[nd - 2] * shape[nd - 1];
+    if post > 0 {
+        for (pair, out) in src.chunks_exact(2 * post).zip(dst.chunks_exact_mut(post)) {
+            let (re, im) = pair.split_at(post);
+            for ((o, &r), &i) in out.iter_mut().zip(re).zip(im) {
+                *o = Complex::new(r, i);
+            }
+        }
+    }
+    let mut out = shape.to_vec();
+    out[nd - 3] /= 2;
+    Ok(out)
+}
+
+/// `encodings._to_channels_first`: the `(C, X, Y, Z)` shape of an on-disk array and the
+/// permutation that reads it (applied to the disk array viewed as `view`).
+pub struct ChannelsFirst {
+    pub view: [usize; 4],
+    pub perm: [usize; 4],
+}
+
+pub fn channels_first(disk: &[usize]) -> Result<ChannelsFirst> {
+    Ok(match *disk {
+        [x, y] => ChannelsFirst {
+            view: [1, x, y, 1],
+            perm: [0, 1, 2, 3],
+        },
+        [x, y, z] => ChannelsFirst {
+            view: [1, x, y, z],
+            perm: [0, 1, 2, 3],
+        },
+        [x, y, z, c] => ChannelsFirst {
+            view: [x, y, z, c],
+            perm: [3, 0, 1, 2],
+        },
+        [x, y, z, 1, c] => ChannelsFirst {
+            view: [x, y, z, c],
+            perm: [3, 0, 1, 2],
+        },
+        _ => {
+            return Err(Error::Value(format!(
+                "cannot read a {}-D array with shape {disk:?} as (C,X,Y,Z)",
+                disk.len()
+            )));
+        }
+    })
+}

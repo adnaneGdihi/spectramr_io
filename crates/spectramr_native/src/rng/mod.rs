@@ -1,0 +1,24 @@
+//! Seeds and random streams of the data plane (SPEC-DATA-PLANE-001 §6).
+//!
+//! `seed`: the one seed derivation, byte-identical to `spectramr.core.seeding._hash`.
+//! `stream`: a named counter-based Philox stream and its bulk distributions.
+//! `draw`: bounded integers, permutations and weighted sampling without replacement.
+//!
+//! Equivalence: `derive_seed` is bitwise to Python. The draws are distribution-only against
+//! torch/NumPy generators; their own layout is fixed (documented in `stream.rs`, pinned by tests).
+//! Nothing here allocates per draw except weighted sampling (one key table per call) and nothing
+//! starts a thread: callers parallelise by splitting the draw range, which cannot change a value.
+
+pub mod draw;
+pub mod seed;
+pub mod stream;
+
+pub use seed::{Item, derive_seed};
+pub use stream::Stream;
+
+#[cfg(test)]
+mod seed_golden_tests;
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod tests_dist;

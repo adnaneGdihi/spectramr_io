@@ -1,0 +1,135 @@
+//! Shared plumbing of the data-plane bindings (`math.rs`, `arith.rs`, `sample.rs`,
+//! `precision.rs`): numpy float16 as an element type, dtype detection, error mapping and the
+//! aliasing check every `*_into` runs. Inputs are borrowed C-contiguous arrays, outputs are the
+//! caller's arrays; the kernels run with the GIL released.
+
+use super::super::core::dtype::DType;
+use super::super::core::error::Error;
+use super::super::sample::half::F16;
+use numpy::{
+    Complex32, Complex64, Element, PyArrayDescr, PyArrayDescrMethods, PyUntypedArray,
+    PyUntypedArrayMethods,
+};
+use pyo3::exceptions::{
+    PyIndexError, PyKeyError, PyNotImplementedError, PyTypeError, PyValueError,
+};
+use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
+
+// SAFETY: `F16` is `repr(transparent)` over `u16`, the layout of numpy's float16; any bits are
+// a valid value, and it holds no Python reference.
+unsafe impl Element for F16 {
+    const IS_COPY: bool = true;
+
+    fn get_dtype(py: Python<'_>) -> Bound<'_, PyArrayDescr> {
+        static DTYPE: PyOnceLock<Py<PyArrayDescr>> = PyOnceLock::new();
+        DTYPE
+            .get_or_try_init(py, || PyArrayDescr::new(py, "float16").map(Bound::unbind))
+            .map(|d| d.bind(py).clone())
+            // numpy always defines float16; the fallback keeps this path free of panics.
+            .unwrap_or_else(|_| numpy::dtype::<u16>(py))
+    }
+
+    fn clone_ref(&self, _py: Python<'_>) -> Self {
+        *self
+    }
+}
+
+/// The plane dtype of a numpy array; anything else is a TypeError naming it.
+pub fn dtype_of(py: Python<'_>, name: &str, a: &Bound<'_, PyAny>) -> PyResult<DType> {
+    let arr = a
+        .cast::<PyUntypedArray>()
+        .map_err(|_| PyTypeError::new_err(format!("{name} must be a numpy array")))?;
+    let dt = arr.dtype();
+    let table: [(DType, Bound<'_, PyArrayDescr>); 9] = [
+        (DType::U8, numpy::dtype::<u8>(py)),
+        (DType::I16, numpy::dtype::<i16>(py)),
+        (DType::U16, numpy::dtype::<u16>(py)),
+        (DType::I32, numpy::dtype::<i32>(py)),
+        (DType::F16, F16::get_dtype(py)),
+        (DType::F32, numpy::dtype::<f32>(py)),
+        (DType::F64, numpy::dtype::<f64>(py)),
+        (DType::C64, numpy::dtype::<Complex32>(py)),
+        (DType::C128, numpy::dtype::<Complex64>(py)),
+    ];
+    table
+        .into_iter()
+        .find(|(_, d)| dt.is_equiv_to(d))
+        .map(|(k, _)| k)
+        .ok_or_else(|| {
+            PyTypeError::new_err(format!(
+                "{name} has dtype {dt}; the plane holds uint8, int16, uint16, int32, float16, \
+                 float32, float64, complex64, complex128"
+            ))
+        })
+}
+
+pub fn shape_of(a: &Bound<'_, PyAny>) -> PyResult<Vec<usize>> {
+    Ok(a.cast::<PyUntypedArray>()?.shape().to_vec())
+}
+
+/// Refuses an output that may share memory with an input (`numpy.may_share_memory`).
+pub fn no_overlap(py: Python<'_>, x: &Bound<'_, PyAny>, out: &Bound<'_, PyAny>) -> PyResult<()> {
+    let shares = py
+        .import("numpy")?
+        .getattr("may_share_memory")?
+        .call1((x, out))?;
+    if shares.is_truthy()? {
+        return Err(PyValueError::new_err("out must not overlap an input"));
+    }
+    Ok(())
+}
+
+/// `out` must have the dtype of `x`.
+pub fn same_dtype(py: Python<'_>, x: &Bound<'_, PyAny>, out: &Bound<'_, PyAny>) -> PyResult<DType> {
+    let dt = dtype_of(py, "x", x)?;
+    let od = dtype_of(py, "out", out)?;
+    if od != dt {
+        return Err(PyTypeError::new_err(format!(
+            "out is {}, x is {}",
+            od.name(),
+            dt.name()
+        )));
+    }
+    Ok(dt)
+}
+
+/// A core error as its Python exception.
+pub fn err(e: Error) -> PyErr {
+    match e {
+        Error::Io(m) => pyo3::exceptions::PyOSError::new_err(m),
+        Error::Value(m) => PyValueError::new_err(m),
+        Error::Index(m) => PyIndexError::new_err(m),
+        Error::Key(m) => PyKeyError::new_err(m),
+        Error::Type(m) => PyTypeError::new_err(m),
+        Error::Unsupported(m) => PyNotImplementedError::new_err(m),
+    }
+}
+
+/// Run `$body` with `$T` bound to the element type of `$dt` (one of the nine plane dtypes).
+macro_rules! by_dtype {
+    ($dt:expr, $T:ident => $body:expr) => {{
+        use super::super::core::dtype::DType;
+        use super::super::sample::half::F16;
+        super::super::sample::array::plane_dtype!($dt, $T => $body,
+            else Err(pyo3::exceptions::PyTypeError::new_err(format!("{:?} is not a plane dtype", $dt))))
+    }};
+}
+pub(super) use by_dtype;
+
+/// Borrow `x` read-only and `out` writable as typed C-contiguous slices, then run `$body`
+/// with them bound to `$s` and `$d`.
+macro_rules! with_io {
+    ($T:ty, $x:expr, $out:expr, |$s:ident, $d:ident, $xs:ident| $body:expr) => {{
+        let xr: numpy::PyReadonlyArrayDyn<'_, $T> = $x.extract()?;
+        let mut ow: numpy::PyReadwriteArrayDyn<'_, $T> = $out.extract()?;
+        let $xs: Vec<usize> = {
+            use numpy::PyUntypedArrayMethods as _;
+            xr.shape().to_vec()
+        };
+        let $s = super::c_slice("x", &xr)?;
+        let $d = super::c_slice_mut("out", &mut ow)?;
+        $body
+    }};
+}
+pub(super) use with_io;

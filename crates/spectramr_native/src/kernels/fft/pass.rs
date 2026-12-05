@@ -1,0 +1,141 @@
+//! One axis pass over one unit: roll the axis by `pre`, FFT along it, roll by `post`, scale.
+//! The rolls are index arithmetic in the copies the pass makes anyway, so they are exact
+//! permutations: the same values `numpy.fft.ifftshift` / `fftshift` would move.
+//!
+//! - Last axis (`inner == 1`): rows are contiguous; roll in place (or in the copy from `src`), one
+//!   rustfft call over all rows of the unit, roll and scale in place.
+//! - Any other axis: `tw` columns at a time are gathered into a contiguous tile (rolled on the
+//!   way in), transformed as `tw` rows, and scattered back (rolled and scaled on the way out).
+//!   A tile is `tw * n` elements, sized to stay in L2 (`tile_width`).
+
+use super::plan::Real;
+use num_complex::Complex;
+use rustfft::Fft;
+use std::sync::Arc;
+
+/// One transformed axis inside a unit: `outer` slabs of `n x inner` elements.
+pub(super) struct Axis<T: Real> {
+    pub n: usize,
+    pub outer: usize,
+    pub inner: usize,
+    pub pre: usize,
+    pub post: usize,
+    pub fft: Arc<dyn Fft<T>>,
+}
+
+/// Columns per tile: about 128 KiB of tile, between 4 and 64 columns.
+pub(super) fn tile_width<T>(n: usize, inner: usize) -> usize {
+    let per_col = n.max(1) * size_of::<Complex<T>>();
+    ((128 << 10) / per_col).clamp(4, 64).min(inner.max(1))
+}
+
+/// `dst` = `src` rolled by `s` (`dst[(i + s) % n] = src[i]`); `s < n`.
+#[inline]
+fn roll_copy<T: Copy>(src: &[T], dst: &mut [T], s: usize) {
+    let n = src.len();
+    dst[s..].copy_from_slice(&src[..n - s]);
+    dst[..s].copy_from_slice(&src[n - s..]);
+}
+
+/// Every pass of one unit, in `axes` order. The first reads `src` when given; the last scales.
+pub(super) fn unit<T: Real>(
+    axes: &[Axis<T>],
+    src: Option<&[Complex<T>]>,
+    buf: &mut [Complex<T>],
+    scale: Option<T>,
+    tile: &mut [Complex<T>],
+    fft_scratch: &mut [Complex<T>],
+) {
+    let last = axes.len().saturating_sub(1);
+    for (k, ax) in axes.iter().enumerate() {
+        let from = if k == 0 { src } else { None };
+        let s = if k == last { scale } else { None };
+        let fs = &mut fft_scratch[..ax.fft.get_inplace_scratch_len()];
+        if ax.inner == 1 {
+            rows(ax, from, buf, s, fs);
+        } else {
+            tiles(ax, from, buf, s, tile, fs);
+        }
+    }
+}
+
+fn rows<T: Real>(
+    ax: &Axis<T>,
+    src: Option<&[Complex<T>]>,
+    buf: &mut [Complex<T>],
+    scale: Option<T>,
+    fs: &mut [Complex<T>],
+) {
+    let n = ax.n;
+    match src {
+        Some(s) => {
+            for (d, r) in buf.chunks_exact_mut(n).zip(s.chunks_exact(n)) {
+                roll_copy(r, d, ax.pre);
+            }
+        }
+        None if ax.pre != 0 => buf.chunks_exact_mut(n).for_each(|d| d.rotate_right(ax.pre)),
+        None => {}
+    }
+    ax.fft.process_with_scratch(buf, fs);
+    for d in buf.chunks_exact_mut(n) {
+        if ax.post != 0 {
+            d.rotate_right(ax.post);
+        }
+        if let Some(c) = scale {
+            d.iter_mut().for_each(|v| *v = *v * c);
+        }
+    }
+}
+
+fn tiles<T: Real>(
+    ax: &Axis<T>,
+    src: Option<&[Complex<T>]>,
+    buf: &mut [Complex<T>],
+    scale: Option<T>,
+    tile: &mut [Complex<T>],
+    fs: &mut [Complex<T>],
+) {
+    let (n, inner) = (ax.n, ax.inner);
+    let slab = n * inner;
+    let tw = tile_width::<T>(n, inner);
+    for o in 0..ax.outer {
+        let base = o * slab;
+        let mut c0 = 0;
+        while c0 < inner {
+            let w = tw.min(inner - c0);
+            let t = &mut tile[..w * n];
+            {
+                let from = match src {
+                    Some(s) => &s[base..base + slab],
+                    None => &buf[base..base + slab],
+                };
+                let mut dr = ax.pre;
+                for r in 0..n {
+                    let row = &from[r * inner + c0..r * inner + c0 + w];
+                    for (k, v) in row.iter().enumerate() {
+                        t[k * n + dr] = *v;
+                    }
+                    dr = if dr + 1 == n { 0 } else { dr + 1 };
+                }
+            }
+            ax.fft.process_with_scratch(t, fs);
+            let to = &mut buf[base..base + slab];
+            let mut dr = ax.post;
+            for r in 0..n {
+                let row = &mut to[dr * inner + c0..dr * inner + c0 + w];
+                match scale {
+                    Some(c) => row
+                        .iter_mut()
+                        .enumerate()
+                        .for_each(|(k, v)| *v = t[k * n + r] * c),
+                    None => row
+                        .iter_mut()
+                        .enumerate()
+                        .for_each(|(k, v)| *v = t[k * n + r]),
+                }
+                dr = if dr + 1 == n { 0 } else { dr + 1 };
+            }
+            c0 += w;
+        }
+    }
+}

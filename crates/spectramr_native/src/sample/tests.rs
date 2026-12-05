@@ -1,0 +1,254 @@
+//! Sample types: construction rules, layouts, geometry, subject semantics, precision plan.
+
+use super::super::core::dtype::DType;
+use super::array::{Array, numel};
+use super::batch::Batch;
+use super::geometry::{IDENTITY, orientation, shift, spacing};
+use super::half::F16;
+use super::image::{Domain, Image, Kind};
+use super::layout::{
+    Layout, PeAxis, channel_stacked_to_complex, channels_first, complex_to_channel_stacked,
+    convert_threads,
+};
+use super::precision::{Mode, PrecisionPlan, hold_as_pair, paired_keys, rebuild_from_pair};
+use super::subject::{Entry, Meta, Subject};
+use num_complex::Complex;
+
+fn img(shape: [usize; 4], fill: f32, affine: Option<[[f64; 4]; 4]>) -> Image<'static> {
+    let n = shape.iter().product();
+    Image::new(
+        Array::owned(&shape, vec![fill; n]).unwrap(),
+        affine,
+        Kind::Scalar,
+        Domain::Image,
+    )
+    .unwrap()
+}
+
+#[test]
+fn arrays_check_shapes_dtypes_and_ownership() {
+    assert!(numel(&[usize::MAX, 2], 1).is_err());
+    assert!(numel(&[1 << 62], 4).is_err()); // bytes beyond isize::MAX
+    assert!(Array::owned(&[2, 3], vec![0f32; 5]).is_err());
+    let v = [1.0f32, 2.0, 3.0, 4.0];
+    let mut a = Array::borrowed(&[2, 2], &v).unwrap();
+    assert!(a.is_borrowed() && a.view::<f64>().is_err() && a.view_mut::<f32>().is_err());
+    assert_eq!(
+        (a.strides(), a.nbytes(), a.dtype()),
+        (vec![2, 1], 16, DType::F32)
+    );
+    let mut o = a.clone().into_owned();
+    o.view_mut::<f32>().unwrap()[0] = 9.0;
+    assert_eq!(a.view::<f32>().unwrap()[0], 1.0);
+    a = a.reshaped(&[4]).unwrap();
+    assert!(a.reshaped(&[3]).is_err());
+}
+
+#[test]
+fn image_keeps_the_owners_constructor_rules() {
+    let three = Array::owned(&[2, 2, 2], vec![0f32; 8]).unwrap();
+    assert!(Image::new(three, None, Kind::Scalar, Domain::Image).is_err());
+    let u16s = Array::owned(&[1, 2, 1, 1], vec![65535u16, 7]).unwrap();
+    let i = Image::new(u16s, None, Kind::Label, Domain::Image).unwrap();
+    assert_eq!(
+        (i.data().dtype(), i.data().view::<i32>().unwrap()),
+        (DType::I32, &[65535, 7][..])
+    );
+    let real = Array::owned(&[1, 1, 1, 1], vec![0f32]).unwrap();
+    assert!(Image::new(real, None, Kind::Scalar, Domain::KSpace).is_err());
+    let i = img([3, 4, 5, 1], 0.0, None);
+    assert_eq!(
+        (i.spatial_shape(), i.num_channels(), i.is_2d(), i.memory()),
+        ([4, 5, 1], 3, true, 240)
+    );
+    assert_eq!(i.orientation().unwrap(), [Some('R'), Some('A'), Some('S')]);
+}
+
+#[test]
+fn geometry_follows_nibabel_on_flips_permutations_and_degenerate_columns() {
+    let mut a = IDENTITY;
+    a[0][0] = -2.0; // x flipped, 2 mm
+    a[1][1] = 0.0;
+    a[1][2] = 3.0; // y and z swapped
+    a[2][1] = 1.5;
+    a[2][2] = 0.0;
+    assert_eq!(spacing(&a), [2.0, 1.5, 3.0]);
+    assert_eq!(orientation(&a).unwrap(), [Some('L'), Some('S'), Some('A')]);
+    let mut z = IDENTITY;
+    z[2][2] = 0.0; // a zero column is dropped
+    assert_eq!(orientation(&z).unwrap(), [Some('R'), Some('A'), None]);
+    let mut nan = IDENTITY;
+    nan[0][0] = f64::NAN;
+    assert!(orientation(&nan).is_err());
+    let s = shift(&a, [1, -2, 3]);
+    assert_eq!([s[0][3], s[1][3], s[2][3]], [-2.0, 9.0, -3.0]);
+}
+
+#[test]
+fn layouts_round_trip_and_match_the_declared_permutation() {
+    let shape = [2usize, 3, 4, 5]; // (C, W, H, D)
+    let src: Vec<u32> = (0..120).collect();
+    for pe in [PeAxis::W, PeAxis::H] {
+        let mut canon = vec![0; 120];
+        let cs = convert_threads(
+            &src,
+            &shape,
+            Layout::Tio,
+            Layout::Canonical,
+            pe,
+            &mut canon,
+            2,
+        )
+        .unwrap();
+        let (w, h) = if pe == PeAxis::W {
+            (cs[2], cs[3])
+        } else {
+            (cs[3], cs[2])
+        };
+        assert_eq!((cs[0], cs[1], w, h), (5, 2, 3, 4));
+        let mut back = vec![0; 120];
+        let bs = convert_threads(
+            &canon,
+            &cs,
+            Layout::Canonical,
+            Layout::Tio,
+            pe,
+            &mut back,
+            1,
+        )
+        .unwrap();
+        assert_eq!((bs, &back), (shape.to_vec(), &src));
+    }
+    assert!(PeAxis::parse("X").is_err());
+    let z: Vec<Complex<f32>> = (0..24)
+        .map(|i| Complex::new(i as f32, -(i as f32)))
+        .collect();
+    let mut stacked = vec![0f32; 48];
+    let s = complex_to_channel_stacked(&z, &[2, 3, 2, 2], -3, &mut stacked).unwrap();
+    assert_eq!(
+        (s, &stacked[..6]),
+        (vec![2, 6, 2, 2], &[0.0, 1.0, 2.0, 3.0, -0.0, -1.0][..])
+    );
+    let mut back = vec![Complex::new(0f32, 0.0); 24];
+    channel_stacked_to_complex(&stacked, &[2, 6, 2, 2], &mut back).unwrap();
+    assert_eq!(back, z);
+    assert!(complex_to_channel_stacked(&z, &[2, 3, 2, 2], -2, &mut stacked).is_err());
+    assert!(channel_stacked_to_complex(&stacked, &[2, 3, 4, 2], &mut back).is_err());
+    assert_eq!(channels_first(&[4, 5]).unwrap().view, [1, 4, 5, 1]);
+    assert_eq!(channels_first(&[4, 5, 6, 1, 3]).unwrap().perm, [3, 0, 1, 2]);
+    assert!(channels_first(&[4, 5, 6, 2, 3]).is_err() && channels_first(&[4]).is_err());
+}
+
+#[test]
+fn subjects_need_an_image_keep_order_and_check_consistency() {
+    assert!(Subject::new(vec![("age".into(), Entry::Meta(Meta::Int(3)))]).is_err());
+    let mut s = Subject::new(vec![
+        ("t1".into(), Entry::Image(img([1, 4, 4, 2], 1.0, None))),
+        ("id".into(), Entry::Meta(Meta::Str("a".into()))),
+        ("seg".into(), Entry::Image(img([2, 4, 4, 2], 0.0, None))),
+    ])
+    .unwrap();
+    s.insert("t1".into(), Entry::Image(img([1, 4, 4, 2], 2.0, None)));
+    assert_eq!(s.keys().collect::<Vec<_>>(), ["t1", "id", "seg"]);
+    assert_eq!(s.spatial_shape().unwrap(), [4, 4, 2]);
+    assert!(s.shape().is_err()); // channels differ
+    let mut a = IDENTITY;
+    a[0][0] = 1.0 + 1e-7; // within np.allclose's 1e-6
+    s.insert("t2".into(), Entry::Image(img([1, 4, 4, 2], 0.0, Some(a))));
+    assert!(s.spacing().is_ok() && s.check_consistent_affine().is_ok());
+    a[0][0] = 1.1;
+    s.insert("t2".into(), Entry::Image(img([1, 4, 4, 2], 0.0, Some(a))));
+    assert!(s.spacing().is_err());
+    s.add_stage(
+        "Flip",
+        vec![("axes".into(), Meta::List(vec![Meta::Int(0)]))],
+    );
+    assert_eq!(s.history()[0].name, "Flip");
+    s.remove("t2").unwrap();
+    s.remove("seg").unwrap();
+    assert!(s.remove("t1").is_err()); // the last image stays
+}
+
+#[test]
+fn batch_stacks_images_and_keeps_per_sample_metadata() {
+    let mk = |v: f32, id: &str| {
+        Subject::new(vec![
+            ("x".into(), Entry::Image(img([1, 2, 2, 1], v, None))),
+            ("id".into(), Entry::Meta(Meta::Str(id.into()))),
+        ])
+        .unwrap()
+    };
+    let (a, b) = (mk(1.0, "a"), mk(2.0, "b"));
+    let batch = Batch::collate(&[&a, &b], &["x"], 2).unwrap();
+    let x = batch.get("x").unwrap();
+    assert_eq!(
+        (x.shape(), x.view::<f32>().unwrap()[4]),
+        (&[2, 1, 2, 2, 1][..], 2.0)
+    );
+    assert_eq!(
+        batch.samples[1],
+        vec![("id".to_owned(), Meta::Str("b".into()))]
+    );
+    let c = Subject::new(vec![(
+        "x".into(),
+        Entry::Image(img([1, 3, 2, 1], 0.0, None)),
+    )])
+    .unwrap();
+    assert!(Batch::collate(&[&a, &c], &["x"], 1).is_err());
+    assert!(Batch::collate(&[&a], &["id"], 1).is_err());
+}
+
+#[test]
+fn precision_plan_answers_as_the_owner() {
+    let half = PrecisionPlan::new(Mode::Half, None).unwrap();
+    assert_eq!(
+        (
+            half.target(DType::F64),
+            half.target(DType::C128),
+            half.target(DType::I16)
+        ),
+        (DType::F16, DType::C64, DType::I16)
+    );
+    assert_eq!(half.as_float(DType::U8).unwrap(), DType::F16);
+    assert!(half.as_float(DType::C64).is_err());
+    let dbl = PrecisionPlan::new(Mode::Double, Some(DType::F32)).unwrap();
+    assert!(
+        dbl.casts_down_at_entry()
+            && dbl.served(DType::F32) == DType::F32
+            && dbl.served(DType::C64) == DType::C64
+    );
+    assert!(dbl.check(DType::F64, DType::F32, "here").is_err());
+    let hdr = PrecisionPlan::new(Mode::Header, None).unwrap();
+    assert_eq!(
+        (
+            hdr.target(DType::F16),
+            hdr.float_dtype(DType::I32),
+            hdr.coordinate_dtype(DType::F16)
+        ),
+        (DType::F16, DType::F32, DType::F32)
+    );
+    assert!(
+        PrecisionPlan::new(Mode::Single, Some(DType::F16)).is_err() && Mode::parse("quad").is_err()
+    );
+    let z: Vec<Complex<f64>> = (0..12)
+        .map(|i| Complex::new(i as f64 * 0.1, 1.0 + 2f64.powi(-11) + 2f64.powi(-40)))
+        .collect();
+    let mut pair = vec![F16::ZERO; 24];
+    assert_eq!(
+        hold_as_pair(&z, &[2, 3, 2], &mut pair).unwrap(),
+        vec![4, 3, 2]
+    );
+    assert_eq!(pair[6].0, 0x3c00); // imag of channel 0: double rounding -> 1.0
+    let mut back = vec![Complex::new(0f32, 0.0); 12];
+    assert_eq!(
+        rebuild_from_pair(&pair, &[1, 4, 3, 2], &mut back).unwrap(),
+        vec![1, 2, 3, 2]
+    );
+    assert_eq!(back[7], Complex::new(F16::from_f64(0.7).to_f32(), 1.0));
+    assert!(rebuild_from_pair(&pair, &[1, 3, 8], &mut back).is_err());
+    assert_eq!(
+        paired_keys(&["kspace,input", "input,kspace"]).unwrap(),
+        ["input", "kspace"]
+    );
+    assert!(paired_keys(&["kspace", "input"]).is_err() && paired_keys(&[]).is_err());
+}

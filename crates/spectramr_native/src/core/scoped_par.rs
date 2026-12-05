@@ -143,6 +143,36 @@ pub fn try_for_each_slab<T: Send, I: Sync, E: Send + From<BadThreads>>(
     results.into_iter().collect()
 }
 
+/// `f(first, run)` over `out` cut into at most `threads` contiguous runs of whole `unit`-long
+/// pieces (`first` = index of the run's first piece), for a kernel that wants one scratch per
+/// thread. The cut depends on `threads` but each piece's work must not; the first error in run
+/// order wins. A trailing partial piece goes to the last run; `unit == 0` is one run.
+pub fn try_for_each_run<T: Send, E: Send>(
+    out: &mut [T],
+    unit: usize,
+    threads: usize,
+    f: impl Fn(usize, &mut [T]) -> Result<(), E> + Sync,
+) -> Result<(), E> {
+    let pieces = out.len().checked_div(unit).unwrap_or(1);
+    let n = threads.min(pieces).max(1);
+    if n == 1 {
+        return f(0, out);
+    }
+    let run = pieces.div_ceil(n);
+    thread::scope(|s| {
+        let hs: Vec<_> = out
+            .chunks_mut(run * unit)
+            .enumerate()
+            .map(|(k, c)| {
+                let f = &f;
+                s.spawn(move || f(k * run, c))
+            })
+            .collect();
+        let results: Vec<Result<(), E>> = hs.into_iter().map(|h| joined(h.join())).collect();
+        results.into_iter().collect()
+    })
+}
+
 #[cfg(test)]
 #[path = "scoped_par_tests.rs"]
 mod tests;
