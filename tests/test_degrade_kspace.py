@@ -1,7 +1,8 @@
 """The k-space families against the owners (``goldens/degrade_*_golden.npz``, one per family).
 
 Parity is given the owners' recorded draws at θ in {0, 0.37, 0.7, 1}, on complex and real inputs
-and, where no FFT spreads it, on non-finite ones (NaN and inf positions must agree). Levels:
+and on non-finite ones (NaN and inf positions must agree, or where the owner's arithmetic spreads
+them and native's does not, native's positions are pinned). Levels:
 
 - bitwise: D50 ``coil_dropout`` ``full`` (a select); at θ = 0 every op whose owner returns ``x``
   (``IDENTITY_AT_ZERO``).
@@ -46,7 +47,7 @@ BITWISE = {("coil_dropout", "full")}
 FFT_AT_ZERO = {("antialias_rolloff", "noise")}
 #: Owners that round-trip a multiplier of one through the FFT pair at θ = 0, smearing a NaN over
 #: the plane; native returns ``x`` there (finding 4), which the test pins.
-NATIVE_SKIPS_FFT_AT_ZERO = {"gibbs", "emi"}
+NATIVE_SKIPS_FFT_AT_ZERO = {"gibbs", "emi", "nyquist_ghost", "partial_fourier", "spike"}
 IDENTITY_AT_ZERO = {
     "coil_dropout",
     "cartesian_undersamp",
