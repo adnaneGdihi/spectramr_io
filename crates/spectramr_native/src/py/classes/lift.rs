@@ -37,18 +37,34 @@ pub struct Lifted {
 }
 
 /// The Python objects an image was lifted from: the image, its data tensor (as read), its affine
-/// and the data's address.
+/// and the data's layout.
 struct Source {
     name: String,
     image: Py<PyAny>,
     data: Py<PyAny>,
     affine: Py<PyAny>,
-    ptr: usize,
+    layout: Layout,
+}
+
+/// What an in-place step can change on a tensor at the same address (address, shape, strides,
+/// whether it requires grad): any change sends the image through `readable` again.
+#[derive(PartialEq)]
+struct Layout(usize, Vec<usize>, Vec<isize>, bool);
+
+impl Layout {
+    fn of(t: &Bound<'_, PyAny>) -> PyResult<Layout> {
+        Ok(Layout(
+            t.call_method0("data_ptr")?.extract()?,
+            t.getattr("shape")?.extract()?,
+            t.call_method0("stride")?.extract()?,
+            t.getattr("requires_grad")?.is_truthy()?,
+        ))
+    }
 }
 
 /// What a hand-back left as it was lifted (data still the lifted tensor, affine unchanged): a
 /// re-lift after a Python step reuses such an image when the step left its image, tensor,
-/// affine and data address in place, and reads every other image afresh.
+/// affine and the tensor's layout in place, and reads every other image afresh.
 #[derive(Default)]
 pub struct Kept {
     images: Vec<(Source, Image<'static>)>,
@@ -113,8 +129,7 @@ impl Lifted {
             });
             if let Some(at) = reuse {
                 let (source, image) = kept.images.swap_remove(at);
-                let ptr: usize = data_obj.call_method0("data_ptr")?.extract()?;
-                if ptr == source.ptr {
+                if Layout::of(&data_obj)? == source.layout {
                     affines.push((name.clone(), *image.affine()));
                     sources.push(source);
                     entries.push((name, Entry::Image(image)));
@@ -128,7 +143,7 @@ impl Lifted {
                 .expect("borrow_tensor holds what it read")
                 .bind(py)
                 .clone();
-            let ptr = data.bytes().as_ptr() as usize;
+            let layout = Layout::of(&data_obj)?;
             let affine = affine_of(&affine_obj)?;
             let kind = if v.is_instance(scalar)? {
                 Kind::Scalar
@@ -146,7 +161,7 @@ impl Lifted {
                 image: v.clone().unbind(),
                 data: data_obj.unbind(),
                 affine: affine_obj.unbind(),
-                ptr,
+                layout,
             });
             entries.push((name, Entry::Image(image)));
         }
