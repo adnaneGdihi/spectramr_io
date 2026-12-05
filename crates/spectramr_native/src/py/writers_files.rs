@@ -9,7 +9,7 @@ use super::core::npy_writer;
 use super::core::npz_writer::{self, Member};
 use super::core::publish::{publish, write_err};
 use super::core::strided::View;
-use super::plane::{affine_of, err};
+use super::plane::{affine_of, elem_of_descr, err};
 use super::writers::int_arg;
 use numpy::{PyArrayDescrMethods, PyReadonlyArray2, PyUntypedArray, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -25,27 +25,6 @@ pub struct Borrowed<'a> {
     pub big: bool,
 }
 
-fn dtype_of(kind: u8, size: usize) -> Option<DType> {
-    use DType::*;
-    Some(match (kind, size) {
-        (b'b', 1) => Bool,
-        (b'i', 1) => I8,
-        (b'u', 1) => U8,
-        (b'i', 2) => I16,
-        (b'u', 2) => U16,
-        (b'i', 4) => I32,
-        (b'u', 4) => U32,
-        (b'i', 8) => I64,
-        (b'u', 8) => U64,
-        (b'f', 2) => F16,
-        (b'f', 4) => F32,
-        (b'f', 8) => F64,
-        (b'c', 8) => C64,
-        (b'c', 16) => C128,
-        _ => return None,
-    })
-}
-
 /// Borrow `obj` (a numpy array) without copying; the caller keeps `obj` alive.
 pub fn borrow<'a>(name: &str, obj: &'a Bound<'_, PyAny>) -> PyResult<Borrowed<'a>> {
     let a = obj
@@ -53,7 +32,7 @@ pub fn borrow<'a>(name: &str, obj: &'a Bound<'_, PyAny>) -> PyResult<Borrowed<'a
         .map_err(|_| PyTypeError::new_err(format!("{name} must be a numpy array")))?;
     let descr = a.dtype();
     let item = descr.itemsize();
-    let dtype = dtype_of(descr.kind(), item).ok_or_else(|| {
+    let dtype = elem_of_descr(&descr).ok_or_else(|| {
         PyTypeError::new_err(format!(
             "{name} has dtype {descr}; the writers take bool and numeric dtypes only"
         ))

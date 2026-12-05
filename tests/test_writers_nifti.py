@@ -120,6 +120,10 @@ def test_a_volume_bigger_than_the_chunk_and_gzip_block(tmp_path):
     assert (tmp_path / "b.nii").read_bytes() == _owner(a, PERM)
     native.write_nifti(tmp_path / "b.nii.gz", a, PERM, gzip_level=1, threads=3)
     assert gzip.decompress((tmp_path / "b.nii.gz").read_bytes()) == _owner(a, PERM)
+    # 13 gzip members: both readers must walk past the first member's ISIZE.
+    assert np.array_equal(np.asanyarray(nib.load(tmp_path / "b.nii.gz").dataobj), a, equal_nan=True)
+    got, _ = native.read_nifti(tmp_path / "b.nii.gz")
+    assert np.array_equal(got.reshape(a.shape), a, equal_nan=True)
 
 
 def test_bad_affine_and_recipe_raise(tmp_path):

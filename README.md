@@ -1108,8 +1108,8 @@ Counts: 37 rows; exists 2, written 9, to write 19, Python by design 7.
 | 2 | `.nii.gz` encoder `python_nifti_gz`/`native_nifti_gz` (python_encoders.py:32, native_encoders.py:59) | written (`write_nifti(gzip_level=1)`) | `core/nifti_writer.rs` over `gzip_writer::Members` | L1 (libdeflate is not zlib); inflated bytes = row 1 |
 | 3 | NIfTI dtypes: nibabel's set (u8 i8 i16 u16 i32 u32 f32 f64 c64 c128); bool, f16 refused; i64/u64 refused without an explicit dtype | written | `core/nifti_writer.rs` | same accept/refuse set |
 | 4 | NIfTI geometry: sform from the affine (code 2), qform code 0 with nibabel's quaternion and pixdim from column norms, `set_zooms`, `set_xyzt_units` (service.py:80) | written | `core/nifti_writer.rs` | L1 affine; L2 except quaternion ulps |
-| 5 | `encodings.write_nifti` recipe: qform code 1, sform 0, `(X,Y,Z,1,C)` vector intent for C > 1 (encodings.py:117) | written (`recipe="scanner"`) | `core/nifti_writer.rs` (same builder, other recipe) | L1 |
-| 6 | PNG encoder `python_png`/`native_png` (python_encoders.py:38, native_encoders.py:69) | exists | `core/png_writer.rs` | L1 (pixels via Pillow) |
+| 5 | `encodings.write_nifti` recipe: qform code 1, sform 0, `(X,Y,Z,1,C)` vector intent for C > 1 (encodings.py:117; callers `plane/image.py:136`, `volumes/image.py:248`) | written (`recipe="scanner"`) | `core/nifti_writer.rs` (same builder, other recipe) | L1 |
+| 6 | PNG encoder `python_png`/`native_png` (python_encoders.py:38, native_encoders.py:69) | exists (encoder); publishing goes through the non-atomic `write_png`, not yet `core/publish.rs` | `core/png_writer.rs` | L1 (pixels via Pillow) |
 | 7 | PNG grid `python_png_grid`/`native_png_grid` (`make_grid`, `*255+0.5`, clamp) (native_encoders.py:76) | to write | grid layout in Rust; encode `core/png_writer.rs` | L1 pixels |
 | 8 | HDF5 encoder `python_h5`: one contiguous dataset per key (python_encoders.py:53) | to write (owner decision, below) | `core/hdf5_writer*.rs` | L1 (h5py + `hdf5-reader`) |
 | 9 | HDF5 chunked + gzip (+shuffle), complex `{r,i}` compound, bool enum, vlen UTF-8 string attributes (kspace_export.py:71, h5_kspace_layout.py:26) | to write (owner decision, below) | `core/hdf5_writer*.rs`, type conventions from `core/hdf5_types.rs` | L1 |
@@ -1183,23 +1183,25 @@ load ~1.7, page cache warm, `~/.cache` on NVMe:
 | (16, 320, 320) complex64 `.npz` (deflated) | 30 | 51 | 670 | 86 |
 
 Peak RSS is `ru_maxrss` of the child and is dominated by imports: the owner's module imports torch
-(about 560 MiB more than the plane's process). Above the high-water mark of imports plus input creation, the owner's `.npz`
-adds 36 MiB (zipfile buffering) and every other row adds under 2 MiB; the plane adds none, as its
-module docs state (one 1 MiB gather chunk; gzip and deflate state). `.npy` is bound by the write
-and fsync, so both sides are close. Not measured: cold cache, the cluster's file systems, gzip
+(about 560 MiB more than the plane's process). The writes themselves were not isolated: the
+high-water mark before the first write already holds the float64/complex128 temporaries that built
+the input (26 to 52 MiB), so a writer's own peak below that does not show. The one visible case is
+the owner's `.npz`, 36 MiB above it (zipfile buffering); the plane's bound is its module docs'
+formula (one 1 MiB gather chunk plus the gzip or deflate state). `.npy` is bound by the write and
+fsync, so both sides are close. The benchmark script is not in the tree (it ran from the agent's
+scratch directory). Not measured: cold cache, the cluster's file systems, gzip
 threads > 1.
 
-### HDF5 (rows 8, 9, 27, 34, 35): owner decision before code
+### HDF5 (rows 8, 9, 26, 27, 34, 35): the plan
 
-The library reads HDF5 through `hdf5-reader` (read-only). Writing needs superblock, object
+The library reads HDF5 through `hdf5-reader` (read-only). The writer is to be hand-written as the
+subset the owners use, in `core/hdf5_writer*.rs` (files under 300 lines): superblock, object
 headers, contiguous and chunked (v1 B-tree) layouts, the deflate and shuffle filters, the `{r, i}`
-compound and the bool enum, and variable-length UTF-8 string attributes (a global heap), so that
-h5py returns `str` for the attributes `KSpaceVolumeExporter` stamps. Two ways, each with a cost:
-
-- hand-write the subset in `core/hdf5_writer*.rs` (estimated 800 to 1000 lines in files under 300),
-  with `hdf5-reader` and h5py as the read-back oracles; or
-- adopt `rust-hdf5` 0.7.16 (pure Rust, read and write, 4.2 MiB of source), which would make it a
-  second HDF5 implementation beside `hdf5-reader` unless the readers move to it too (one owner).
+compound and the bool enum from the conventions in `core/hdf5_types.rs`, and variable-length UTF-8
+string attributes (a global heap), so that h5py returns `str` for the attributes
+`KSpaceVolumeExporter` stamps. Oracles: h5py and `hdf5-reader`. Adopting `rust-hdf5` 0.7.16 (pure
+Rust, read and write) instead would be a second HDF5 implementation beside `hdf5-reader` unless
+the readers moved to it too, which is an owner decision, not part of this plan.
 
 ## Duplicates removed at the switch
 

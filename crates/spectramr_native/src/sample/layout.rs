@@ -10,8 +10,9 @@
 //! All conversions are pure index moves: bitwise against the Python owners (goldens).
 
 use super::super::core::error::{Error, Result};
+use super::super::core::shape::permuted_shape;
 use super::super::kernels::math::Real;
-use super::super::kernels::math::permute::{permute_threads, permuted_shape};
+use super::super::kernels::math::permute::permute_threads;
 use num_complex::Complex;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

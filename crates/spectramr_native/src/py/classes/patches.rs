@@ -4,7 +4,7 @@
 
 use super::super::super::core::half::F16;
 use super::super::super::core::reader::as_bytes;
-use super::super::super::kernels::math::gather::unravel;
+use super::super::super::core::shape::unravel;
 use super::super::super::rng::Stream;
 use super::super::super::sampling::{aggregate, grid, weighted};
 use super::super::alloc;

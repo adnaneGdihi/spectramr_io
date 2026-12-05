@@ -6,6 +6,7 @@
 //! Peak memory: one chunk (`publish::BUF`). No threads.
 
 use super::error::{Error, Result};
+use super::shape::{advance, c_strides, permuted_shape, unravel};
 use std::io::Write;
 
 #[derive(Clone, Debug)]
@@ -59,7 +60,7 @@ impl<'a> View<'a> {
 
     /// A C-contiguous view of `bytes`.
     pub fn contiguous(bytes: &'a [u8], shape: Vec<usize>, item: usize) -> Result<Self> {
-        let strides = c_strides(&shape, item);
+        let strides = byte_strides(&shape, item);
         View::new(bytes, 0, shape, strides, item)
     }
 
@@ -91,19 +92,8 @@ impl<'a> View<'a> {
 
     /// `np.transpose(view, axes)`: axis `k` of the result is axis `axes[k]` of this view.
     pub fn permuted(&self, axes: &[usize]) -> Result<Self> {
-        let mut seen = vec![false; self.shape.len()];
-        let ok = axes.len() == seen.len()
-            && axes
-                .iter()
-                .all(|&a| a < seen.len() && !std::mem::replace(&mut seen[a], true));
-        if !ok {
-            return Err(Error::Value(format!(
-                "axes {axes:?} are not a permutation of {} axes",
-                seen.len()
-            )));
-        }
         Ok(View {
-            shape: axes.iter().map(|&a| self.shape[a]).collect(),
+            shape: permuted_shape(&self.shape, axes)?,
             strides: axes.iter().map(|&a| self.strides[a]).collect(),
             ..self.clone()
         })
@@ -135,12 +125,7 @@ impl<'a> View<'a> {
             out[..item].copy_from_slice(&self.bytes[self.origin..self.origin + item]);
             return;
         }
-        let mut idx = vec![0usize; nd];
-        let mut rest = start;
-        for k in (0..nd).rev() {
-            idx[k] = rest % self.shape[k];
-            rest /= self.shape[k];
-        }
+        let mut idx = unravel(start, &self.shape);
         let (last, step) = (self.shape[nd - 1], self.strides[nd - 1]);
         let mut done = 0;
         while done < n {
@@ -153,12 +138,9 @@ impl<'a> View<'a> {
             copy_run(self.bytes, at, step, item, dst);
             done += run;
             idx[nd - 1] += run;
-            for k in (1..nd).rev() {
-                if idx[k] < self.shape[k] {
-                    break;
-                }
-                idx[k] = 0;
-                idx[k - 1] += 1;
+            if idx[nd - 1] == last {
+                idx[nd - 1] = 0;
+                advance(&mut idx[..nd - 1], &self.shape[..nd - 1]);
             }
         }
     }
@@ -187,14 +169,11 @@ impl<'a> View<'a> {
 }
 
 /// Row-major byte strides of `shape`.
-pub fn c_strides(shape: &[usize], item: usize) -> Vec<isize> {
-    let mut s = vec![0isize; shape.len()];
-    let mut acc = item as isize;
-    for k in (0..shape.len()).rev() {
-        s[k] = acc;
-        acc = acc.saturating_mul(shape[k].max(1) as isize);
-    }
-    s
+fn byte_strides(shape: &[usize], item: usize) -> Vec<isize> {
+    c_strides(shape)
+        .iter()
+        .map(|&s| (s * item) as isize)
+        .collect()
 }
 
 fn contiguous<'s>(axes: impl Iterator<Item = (&'s usize, &'s isize)>, item: usize) -> bool {
