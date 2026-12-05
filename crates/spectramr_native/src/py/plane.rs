@@ -215,6 +215,7 @@ pub fn err(e: Error) -> PyErr {
         Error::Type(m) => PyTypeError::new_err(m),
         Error::Unsupported(m) => PyNotImplementedError::new_err(m),
         Error::Runtime(m) => pyo3::exceptions::PyRuntimeError::new_err(m),
+        Error::Overflow(m) => pyo3::exceptions::PyOverflowError::new_err(m),
     }
 }
 

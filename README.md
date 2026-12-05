@@ -1100,7 +1100,7 @@ side of `data/volumes/encodings.py`) and per direct file write elsewhere under `
 Parity: L1 = read back by the original library (and the Rust reader where one exists) gives
 bitwise arrays, dtype, shape, affine and the fields the owner sets; L2 = byte-identical file.
 
-Counts: 37 rows; exists 2, written 11, to write 17, Python by design 7.
+Counts: 37 rows; exists 2, written 12, to write 16, Python by design 7.
 
 | # | feature (owner file:line) | status | Rust owner | parity target |
 |---|---|---|---|---|
@@ -1121,7 +1121,7 @@ Counts: 37 rows; exists 2, written 11, to write 17, Python by design 7.
 | 15 | `VolumeLayout.AS_GIVEN` (service.py:59) | to write | strided gather in `core/strided.rs` | as row 1 |
 | 16 | `VolumeLayout.SLICE_LAST` (array and affine columns permuted) (service.py:67) | to write | `core/strided.rs` + affine column permutation | L2 |
 | 17 | `VolumeLayout.CHANNEL_LAST` (a `moveaxis` view, affine kept) (service.py:77) | to write | `core/strided.rs` | L2 |
-| 18 | `WriterService.cast`: `OUTPUT_DTYPES`, round half to even then clip for integers, complex refused (service.py:127) | to write | `core/` cast kernel | bitwise |
+| 18 | `WriterService.cast`: `OUTPUT_DTYPES`, round half to even then clip for integers, complex refused (service.py:127) | written (`cast_output`, NaN rule explicit) | `sample/cast_output.rs`, f16 via `core/half.rs` | bitwise, layout (`order="K"`) included |
 | 19 | `write_image` mode check `(dtype, channels)` -> PNG mode (service.py:171) | to write | `plane/writers/service.py` | same errors |
 | 20 | writer registry names `nifti`, `nifti_gz`, `png`, `png_grid`, `h5`, `npy`, `npz` (registry.py:20) | to write | `plane/writers/service.py` (closed table, native only) | same names |
 | 21 | `OutputWriter` channel transform: f64 `x * scale + offset`, then `cast` (output_writer.py:45) | to write | cast kernel (row 18) | bitwise |
