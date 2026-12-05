@@ -16,10 +16,10 @@
 //! `Unsupported("ragged ismrmrd acquisitions ...")`; nothing is padded or dropped.
 //! ACQ_COMPRESSION1-4 (53-56) on a kept line raise `Unsupported`. Waveforms are not read.
 //!
-//! Peak memory: `out + N_rows × record + 3 × traj_out + 2 × largest heap collection touched`,
+//! Peak memory: `out + N_rows × record + 2 × traj_out + 2 × largest heap collection touched`,
 //! where `record` is the table row (372 B from ismrmrd-python), `out = 8 × acq × channel ×
-//! sample` of the selection and `traj_out = 4 × acq × sample × td` (held as a Vec, its attr bytes
-//! and the numpy copy). The table is bounded by what the file stores, before it is allocated
+//! sample` of the selection and `traj_out = 4 × acq × sample × td` (read by `attrs` into the attr
+//! bytes, and the numpy copy). The table is bounded by what the file stores, before it is allocated
 //! (`ismrmrd_bound.rs`): every chunk covering the declared rows must be stored, every index entry
 //! must lie in the file, and a filtered table may be at most 1032 times their stored bytes; an
 //! unfiltered one at most the file length.
@@ -61,7 +61,6 @@ pub struct Ismrmrd {
     pub(super) shape: Vec<usize>,
     /// (channels, cropped samples, trajectory width).
     pub(super) geom: (usize, usize, usize),
-    pub(super) traj: Option<Vec<f32>>,
     pub(super) file_len: u64,
 }
 
@@ -166,7 +165,7 @@ impl Ismrmrd {
         }
         let dims = resolve(&sel.items, &[kept.len(), nc, ns])?;
         let shape = out_shape(&dims);
-        let mut src = Ismrmrd {
+        Ok(Ismrmrd {
             open: open.clone(),
             group,
             include: include.to_vec(),
@@ -176,13 +175,8 @@ impl Ismrmrd {
             dims,
             shape,
             geom: (nc, ns, td),
-            traj: None,
             file_len,
-        };
-        if td > 0 {
-            src.traj = Some(super::ismrmrd_attrs::read_traj(&src)?);
-        }
-        Ok(src)
+        })
     }
 
     pub(super) fn heap(&self) -> Heap<'_> {
