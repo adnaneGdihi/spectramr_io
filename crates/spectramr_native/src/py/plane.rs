@@ -8,6 +8,7 @@ use super::super::core::error::Error;
 use super::super::core::geometry::Affine;
 use super::super::core::half::F16;
 use super::super::core::scoped_par;
+use super::super::kernels::math::pad::PadMode;
 use numpy::{
     Complex32, Complex64, Element, PyArrayDescr, PyArrayDescrMethods, PyReadonlyArray2,
     PyUntypedArray, PyUntypedArrayMethods,
@@ -17,6 +18,7 @@ use pyo3::exceptions::{
 };
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
+use pyo3::types::{PyFloat, PyInt, PyString};
 
 // SAFETY: `F16` is `repr(transparent)` over `u16`, the layout of numpy's float16; any bits are
 // a valid value, and it holds no Python reference.
@@ -103,6 +105,31 @@ pub fn six(v: Option<[(usize, usize); 3]>) -> Option<Six> {
 
 pub fn pairs(v: Option<Six>) -> Option<[(usize, usize); 3]> {
     v.map(|s| [(s.0, s.1), (s.2, s.3), (s.4, s.5)])
+}
+
+/// A Python padding mode: a name, or a number (a constant fill).
+pub fn mode_of(mode: &Bound<'_, PyAny>, value: f64) -> PyResult<(PadMode, f64)> {
+    if mode.is_instance_of::<PyString>() {
+        let m = PadMode::parse(&mode.extract::<String>()?).map_err(err)?;
+        // The string "constant" is numpy's default fill, 0, whatever `value` says.
+        return Ok((m, if m == PadMode::Constant { 0.0 } else { value }));
+    }
+    if mode.is_instance_of::<PyFloat>() || mode.is_instance_of::<PyInt>() {
+        return Ok((PadMode::Constant, mode.extract::<f64>()?));
+    }
+    if mode.is_callable() {
+        return Err(pyo3::exceptions::PyNotImplementedError::new_err(
+            "a callable padding mode runs Python per call; it is not implemented natively",
+        ));
+    }
+    // Other numbers (numpy scalars) are constant fills, as `numbers.Number` admits them.
+    if let Ok(v) = mode.extract::<f64>() {
+        return Ok((PadMode::Constant, v));
+    }
+    Err(PyTypeError::new_err(format!(
+        "padding mode must be a name or a number, got {}",
+        mode.repr()?
+    )))
 }
 
 /// A `(4, 4)` float64 numpy affine as the plane's `Affine`.

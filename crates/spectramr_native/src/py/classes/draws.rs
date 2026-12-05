@@ -2,9 +2,11 @@
 //! and `kernels::math::crop_or_pad` (nothing reimplemented): the seed comes from the seed plan
 //! (`spectramr.data.plane.draws`), draw `i` is a pure function of (seed, kind, i).
 
-use super::super::super::kernels::math::crop_or_pad::{Plan, target_voxels};
+use super::super::super::kernels::math::crop_or_pad::{Plan, bounding_box, target_voxels};
 use super::super::super::rng::Stream;
 use super::super::plane::{Six, err, six};
+use super::tensor::{readable, view};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 /// `n` uniforms in `[low, high)` (53 random bits) of the stream keyed by `seed`.
@@ -58,6 +60,39 @@ fn plane_crop_or_pad_plan(
     Ok((six(plan.padding), six(plan.cropping)))
 }
 
+/// `CropOrPad(mask_name=...)`'s `(padding, cropping)`: `target` (in `units`; the mask's bounding
+/// box when None) centred on the box of the non-zero voxels of the mask's first channel. None when
+/// the mask is empty, for the caller's centred fallback.
+#[pyfunction]
+#[pyo3(signature = (mask, target, units, spacing))]
+fn plane_mask_crop_or_pad_plan(
+    mask: &Bound<'_, PyAny>,
+    target: Option<[Option<f64>; 3]>,
+    units: &str,
+    spacing: [f64; 3],
+) -> PyResult<Option<(Option<Six>, Option<Six>)>> {
+    let mask = readable(mask, "mask")?;
+    let v = view(&mask)?;
+    if v.itemsize != 1 || v.shape.len() != 4 || v.shape[0] == 0 {
+        return Err(PyValueError::new_err(format!(
+            "the mask must be a (C, X, Y, Z) bool tensor, got shape {:?} of {}-byte elements",
+            v.shape, v.itemsize
+        )));
+    }
+    let src = [v.shape[1], v.shape[2], v.shape[3]];
+    let target = target
+        .map(|t| target_voxels(t, units, spacing, src))
+        .transpose()
+        .map_err(err)?;
+    // SAFETY: `mask` is held for the whole call; the first channel is its first X*Y*Z bytes.
+    let first = unsafe { &v.bytes()[..src.iter().product::<usize>()] };
+    let Some((lo, hi)) = bounding_box(first, src).map_err(err)? else {
+        return Ok(None);
+    };
+    let plan = Plan::around_box(src, lo, hi, target);
+    Ok(Some((six(plan.padding), six(plan.cropping))))
+}
+
 /// `n` integers uniform in `[0, bound)` of the stream keyed by `seed`.
 #[pyfunction]
 fn plane_below(seed: u64, bound: u64, n: usize) -> PyResult<Vec<u64>> {
@@ -72,5 +107,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(plane_uniform, m)?)?;
     m.add_function(wrap_pyfunction!(plane_choose, m)?)?;
     m.add_function(wrap_pyfunction!(plane_crop_or_pad_plan, m)?)?;
+    m.add_function(wrap_pyfunction!(plane_mask_crop_or_pad_plan, m)?)?;
     m.add_function(wrap_pyfunction!(plane_below, m)?)
 }

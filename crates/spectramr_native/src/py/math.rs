@@ -11,11 +11,10 @@ use super::super::kernels::math::permute::{permute_into, permuted_shape};
 use super::super::kernels::math::stack::stack_into;
 use super::super::transforms::spatial;
 use super::plane::{
-    Six, by_dtype, err, no_overlap, pairs, same_dtype, shape_of, threads_of, with_io,
+    Six, by_dtype, err, mode_of, no_overlap, pairs, same_dtype, shape_of, threads_of, with_io,
 };
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyFloat, PyInt, PyString};
 
 fn want_shape(out: &[usize], want: &[usize]) -> PyResult<()> {
     if out != want {
@@ -59,27 +58,6 @@ fn crop_into(
     by_dtype!(same_dtype(py, x, out)?, T => gather::<T>(py, x, out, |shape, _| {
         Ok((crop_maps(shape, &start, &size).map_err(err)?, T::default()))
     }))
-}
-
-/// A Python padding mode: a name, or a number (a constant fill).
-fn mode_of(mode: &Bound<'_, PyAny>, value: f64) -> PyResult<(PadMode, f64)> {
-    if mode.is_instance_of::<PyString>() {
-        let m = PadMode::parse(&mode.extract::<String>()?).map_err(err)?;
-        // The string "constant" is numpy's default fill, 0, whatever `value` says.
-        return Ok((m, if m == PadMode::Constant { 0.0 } else { value }));
-    }
-    if mode.is_instance_of::<PyFloat>() || mode.is_instance_of::<PyInt>() {
-        return Ok((PadMode::Constant, mode.extract::<f64>()?));
-    }
-    if mode.is_callable() {
-        return Err(pyo3::exceptions::PyNotImplementedError::new_err(
-            "a callable padding mode runs Python per call; it is not implemented natively",
-        ));
-    }
-    Err(PyTypeError::new_err(format!(
-        "padding mode must be a name or a number, got {}",
-        mode.repr()?
-    )))
 }
 
 fn fill_of<T: Fill>(mode: PadMode, value: f64, src: &[T]) -> PyResult<T> {

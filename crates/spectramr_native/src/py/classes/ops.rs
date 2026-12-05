@@ -4,11 +4,10 @@
 
 use super::super::super::core::error::Result;
 use super::super::super::core::reader::{Sample, cast_mut};
-use super::super::super::kernels::math::pad::PadMode;
 use super::super::super::rng::Stream;
 use super::super::super::sample::geometry::shift;
 use super::super::super::transforms::{intensity, spatial};
-use super::super::plane::{affine_of, err, threads_of};
+use super::super::plane::{affine_of, err, mode_of, threads_of};
 use super::fill::fill_bytes;
 use super::tensor::{alloc, readable, torch, view};
 use super::working::{Work, working};
@@ -69,12 +68,11 @@ fn plane_flip<'py>(x: &Bound<'py, PyAny>, axes: Vec<usize>) -> PyResult<Bound<'p
 fn plane_pad<'py>(
     x: &Bound<'py, PyAny>,
     bounds: [usize; 6],
-    mode: &str,
-    value: f64,
+    mode: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let x = readable(x, "image data")?;
     let v = view(&x)?;
-    let mode = PadMode::parse(mode).map_err(err)?;
+    let (mode, value) = mode_of(mode, 0.0)?;
     let maps = spatial::pad(&v.shape, bounds, mode).map_err(err)?;
     let dtype = x.getattr("dtype")?.str()?.to_string();
     // SAFETY: `x` is held for the whole call.

@@ -6,7 +6,7 @@
 //! (`_get_six_bounds_parameters`). `location="random"` draws the crop start from torch's global
 //! generator; here the start is injected ([`Plan::with_crop_start`]) and only the placement is
 //! bitwise. `only_crop` / `only_pad` drop the other half as the owner does. The mask-centred mode
-//! (`mask_name`) is not implemented.
+//! (`mask_name`) is [`Plan::around_box`] on the mask's [`bounding_box`].
 
 use super::super::super::core::error::{Error, Result};
 use super::gather::FILL;
@@ -70,6 +70,44 @@ impl Plan {
             }
         }
         Ok(self)
+    }
+
+    /// The owner's mask-centred plan (`_compute_mask_center_crop_or_pad`): `target` (the box's own
+    /// size when None) centred on the box `[lo, hi)` of `src`, the centre moved back half a voxel
+    /// when its parity differs from the target's. Every bound is a whole voxel, so the owner's
+    /// float arithmetic is exact here in doubled integers.
+    pub fn around_box(
+        src: [usize; 3],
+        lo: [usize; 3],
+        hi: [usize; 3],
+        target: Option<[usize; 3]>,
+    ) -> Plan {
+        let target = target.unwrap_or([0, 1, 2].map(|a| hi[a] - lo[a]));
+        let (mut pad, mut crop) = ([(0, 0); 3], [(0, 0); 3]);
+        for a in 0..3 {
+            let (t, s2) = (target[a] as i128, 2 * src[a] as i128);
+            let mut c2 = (lo[a] + hi[a]) as i128;
+            if (t % 2 == 0) != (c2 % 2 == 0) {
+                c2 -= 1;
+            }
+            let (begin2, end2) = (c2 - t, c2 + t);
+            let half = |v: i128| (v / 2) as usize;
+            if begin2 >= 0 {
+                crop[a].0 = half(begin2);
+            } else {
+                pad[a].0 = half(-begin2);
+            }
+            if end2 <= s2 {
+                crop[a].1 = half(s2 - end2);
+            } else {
+                pad[a].1 = half(end2 - s2);
+            }
+        }
+        let some = |p: [(usize, usize); 3]| (p != [(0, 0); 3]).then_some(p);
+        Plan {
+            padding: some(pad),
+            cropping: some(crop),
+        }
     }
 
     /// Spatial shape after the plan is applied to `src`.
@@ -146,6 +184,27 @@ pub fn target_voxels(
         out[a] = v as usize;
     }
     Ok(out)
+}
+
+/// `([lo], [hi])`, the half-open box of the non-zero bytes of the `(X, Y, Z)` mask
+/// (`_bbox_mask`); None when the mask is all zero.
+pub fn bounding_box(mask: &[u8], shape: [usize; 3]) -> Result<Option<([usize; 3], [usize; 3])>> {
+    if mask.len() != shape.iter().product::<usize>() {
+        return Err(Error::Value(format!(
+            "a mask of {} voxels is not {shape:?}",
+            mask.len()
+        )));
+    }
+    let (mut lo, mut hi) = (shape, [0usize; 3]);
+    let (ny, nz) = (shape[1], shape[2]);
+    for (flat, _) in mask.iter().enumerate().filter(|(_, b)| **b != 0) {
+        let at = [flat / (ny * nz), flat / nz % ny, flat % nz];
+        for a in 0..3 {
+            lo[a] = lo[a].min(at[a]);
+            hi[a] = hi[a].max(at[a] + 1);
+        }
+    }
+    Ok((hi != [0; 3]).then_some((lo, hi)))
 }
 
 /// True when every map entry of `maps` is a source index (no fill written).

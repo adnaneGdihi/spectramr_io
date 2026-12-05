@@ -21,6 +21,8 @@ pub mod stack;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_box;
+#[cfg(test)]
 mod tests_reduce;
 
 use std::ops::{Add, Div, Mul, Sub};
