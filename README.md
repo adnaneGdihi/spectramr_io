@@ -1142,6 +1142,65 @@ Counts: 37 rows; exists 2, written 9, to write 19, Python by design 7.
 | 36 | `regions.mask_cache.write_volume_cache` `np.savez_compressed` with an object array (mask_cache.py:322) | Python by design until the owner stores `qc_keys` as a string array: object arrays need pickle | row 11 for the numeric members | — |
 | 37 | `torch.save` stores (`lazy_encode.py:164`, `m4raw_coil_maps.py:204`, `hardware_warp_pose_set_builder.py:203`) and JSON/text writes | Python by design: pickle archives and text; the plane reads `.pt` only | — | — |
 
+### Parity, behaviour and throughput of the written rows
+
+Python surface (`py/writers_files.rs`): `write_npy(path, array)`, `write_npz(path, arrays,
+compressed=True)`, `write_nifti(path, array, affine, *, zooms, units, recipe="image"|"scanner",
+vector, gzip_level=None, threads=1)`. Arrays of any strides, either byte order, are borrowed as a
+`core/strided.rs` view and gathered a chunk at a time; nothing is copied before the encode. Every
+file goes through `core/publish.rs` (hidden sibling keeping the suffix, fsync, rename, removed on
+failure). The plane `WriterService` over these (`plane/writers/`) is not written yet.
+
+| writer | level | what differs from the owner (pinned by) |
+|---|---|---|
+| npy | L2, every dtype numpy saves, C/F/strided/negative strides/0-d/empty/big-endian | object, str, datetime arrays raise `TypeError` where `np.save` pickles or stores them (`test_writers_npy.py`) |
+| npz stored | L2 bar the member date | date fixed at 1980-01-01; numpy stamps local time (`test_stored_archive_equals_numpy_savez_but_for_the_dates`) |
+| npz deflated | L1 | date as above; deflate bytes and compressed size (zlib-rs, not CPython's zlib 1.3.2); every other record field equal (`test_deflated_records_match_zipfile_but_for_dates_and_sizes`) |
+| `.nii` image recipe | L2 for identity, permutation and 90-degree affines, all 10 dtypes, every layout | oblique affines: the f32 quaternion (bytes 256..268) may differ by < 2e-7, the rest is equal; nothing read back uses it under sform code 2 (`test_oblique_affines_differ_at_most_in_the_quaternion`, 40 random rotations) |
+| `.nii` scanner recipe | L2 bar the quaternion | as above (`test_scanner_recipe_matches_encodings_write_nifti`) |
+| `.nii.gz` | L1 | inflates to the `.nii` bytes; members of `gzip_writer::MIN_BLOCK`, libdeflate level 1 |
+
+Owner behaviour reproduced: nibabel refuses bool and float16 and refuses int64/uint64 without an
+explicit dtype; a 0-d array gets pixdim[1:] = 1 (nibabel reads `dim[0] = 0` back as shape `(0,)`
+and re-sets the shape on save); `set_zooms` values are written even when they disagree with the
+affine; the scanner recipe silently becomes sform code 2 / qform code 0 whenever the f32
+quaternion does not read back `np.allclose` to the affine, which includes a plain 90-degree
+in-plane turn, not only shears (`encodings.write_nifti` does this today). Refused where nibabel
+writes something odd: a temporal unit passed as the spatial one (`units="sec"` gives xyzt 8),
+and FreeSurfer's `(N > 32767, 1, 1)` shape hacks.
+
+Throughput, `numpy` input already in memory, owner = `WriterService("python")` (nibabel,
+`np.save`, `np.savez_compressed`) through `atomic_publish`, plane = the functions above; median of
+7 after a warm-up, one child process per row, two runs (both shown when they differ), i5-1145G7,
+load ~1.7, page cache warm, `~/.cache` on NVMe:
+
+| case | owner MiB/s | plane MiB/s | owner peak MiB | plane peak MiB |
+|---|---|---|---|---|
+| 320x320x32 float32 `.nii` | 245 / 238 | 375 / 385 | 635 | 73 |
+| 320x320x32 float32 `.nii.gz` (level 1) | 31 | 98 | 636 | 73 |
+| 320x320x32 float32 `.npy` | 941 / 995 | 989 / 1043 | 634 | 73 |
+| (16, 320, 320) complex64 `.npy` | 976 / 1011 | 1026 / 1033 | 634 | 86 |
+| (16, 320, 320) complex64 `.npz` (deflated) | 30 | 51 | 670 | 86 |
+
+Peak RSS is `ru_maxrss` of the child and is dominated by imports: the owner's module imports torch
+(about 560 MiB more than the plane's process). Above the high-water mark of imports plus input creation, the owner's `.npz`
+adds 36 MiB (zipfile buffering) and every other row adds under 2 MiB; the plane adds none, as its
+module docs state (one 1 MiB gather chunk; gzip and deflate state). `.npy` is bound by the write
+and fsync, so both sides are close. Not measured: cold cache, the cluster's file systems, gzip
+threads > 1.
+
+### HDF5 (rows 8, 9, 27, 34, 35): owner decision before code
+
+The library reads HDF5 through `hdf5-reader` (read-only). Writing needs superblock, object
+headers, contiguous and chunked (v1 B-tree) layouts, the deflate and shuffle filters, the `{r, i}`
+compound and the bool enum, and variable-length UTF-8 string attributes (a global heap), so that
+h5py returns `str` for the attributes `KSpaceVolumeExporter` stamps. Two ways, each with a cost:
+
+- hand-write the subset in `core/hdf5_writer*.rs` (estimated 800 to 1000 lines in files under 300),
+  with `hdf5-reader` and h5py as the read-back oracles; or
+- adopt `rust-hdf5` 0.7.16 (pure Rust, read and write, 4.2 MiB of source), which would make it a
+  second HDF5 implementation beside `hdf5-reader` unless the readers move to it too (one owner).
+
 ## Duplicates removed at the switch
 
 Each item below exists twice today, once in the path that runs and once in the plane. The owner
