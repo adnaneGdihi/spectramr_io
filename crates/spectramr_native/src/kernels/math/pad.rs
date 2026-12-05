@@ -83,35 +83,48 @@ pub fn pad_map(
             "can't extend empty axis {axis} using modes other than 'constant' or 'empty'"
         )));
     }
-    let (n_i, b_i) = (n as isize, before as isize);
+    let b_i = before as isize;
     let mut m = Vec::new();
     m.try_reserve_exact(total)
         .map_err(|_| Error::Value(format!("axis {axis}: cannot allocate {total} map entries")))?;
-    for i in 0..total as isize {
-        let j = i - b_i;
-        let v = if (0..n_i).contains(&j) {
-            j
-        } else {
-            match mode {
-                PadMode::Constant | PadMode::Maximum | PadMode::Minimum => FILL,
-                PadMode::Edge => j.clamp(0, n_i - 1),
-                PadMode::Reflect if n == 1 => 0,
-                PadMode::Reflect => {
-                    let p = 2 * (n_i - 1);
-                    let r = j.rem_euclid(p);
-                    if r >= n_i { p - r } else { r }
-                }
-                PadMode::Symmetric => {
-                    let p = 2 * n_i;
-                    let r = j.rem_euclid(p);
-                    if r >= n_i { p - 1 - r } else { r }
-                }
-                PadMode::Wrap => j.rem_euclid(n_i),
-            }
-        };
-        m.push(v);
-    }
+    m.extend((0..total as isize).map(|i| source_index(i - b_i, n, mode)));
     Ok(m)
+}
+
+/// The source of position `j` (counted from the axis start, negative before it) of an axis of
+/// `n > 0` elements under `mode`, or [`FILL`]. This is the one boundary rule of the library:
+/// scipy's `NI_ExtendLine` and ITK's mirror are this rule under a name map (`conv::boundary`).
+#[inline]
+pub fn source_index(j: isize, n: usize, mode: PadMode) -> isize {
+    let n_i = n as isize;
+    if (0..n_i).contains(&j) {
+        return j;
+    }
+    match mode {
+        PadMode::Constant | PadMode::Maximum | PadMode::Minimum => FILL,
+        PadMode::Edge => j.clamp(0, n_i - 1),
+        PadMode::Reflect => reflect_index(j, n),
+        PadMode::Symmetric => {
+            let p = 2 * n_i;
+            let r = j.rem_euclid(p);
+            if r >= n_i { p - 1 - r } else { r }
+        }
+        PadMode::Wrap => j.rem_euclid(n_i),
+    }
+}
+
+/// numpy's `reflect` (the edge is not repeated; period `2(n-1)`, a size-1 axis replicated).
+#[inline]
+pub fn reflect_index(j: isize, n: usize) -> isize {
+    if (0..n as isize).contains(&j) {
+        return j;
+    }
+    if n == 1 {
+        return 0;
+    }
+    let p = 2 * (n as isize - 1);
+    let r = j.rem_euclid(p);
+    if r >= n as isize { p - r } else { r }
 }
 
 /// Maps for a pad of `shape` by `(before, after)` per axis.

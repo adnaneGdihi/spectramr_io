@@ -12,6 +12,7 @@
 //!   (`prefilter.rs`). ITK's single mirror step reads outside the image for a length-2 axis at
 //!   `ci >= 1`; here the mirror repeats until the index is inside (a defined value where ITK's is not).
 
+use super::super::math::pad::reflect_index;
 use super::Pixel;
 use super::grid::{itk_floor, itk_round};
 
@@ -68,24 +69,10 @@ pub fn linear<T: Pixel>(v: &Vol<'_, T>, ci: [f64; 3]) -> f64 {
     if has[2] { lerp(y(0), y(1), d[2]) } else { y(0) }
 }
 
-/// Mirror an index into `[0, n)` (ITK's mirror step, repeated).
+/// Mirror an index into `[0, n)`: ITK's mirror step is numpy's `reflect` (`kernels/tests_boundary.rs`).
 #[inline]
-fn mirror(mut i: i64, n: usize) -> usize {
-    if n == 1 {
-        return 0;
-    }
-    let end = n as i64 - 1;
-    loop {
-        if i < 0 {
-            i = -i;
-        }
-        if i > end {
-            i = 2 * end - i;
-        }
-        if (0..=end).contains(&i) {
-            return i as usize;
-        }
-    }
+fn mirror(i: i64, n: usize) -> usize {
+    reflect_index(i as isize, n) as usize
 }
 
 /// ITK's order-3 weights and mirrored support for one axis.
