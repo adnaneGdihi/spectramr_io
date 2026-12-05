@@ -32,6 +32,27 @@ pub struct Lifted {
     held: Vec<Py<PyAny>>,
     /// Each lifted image's name and input affine (to tell which affines a stage changed).
     affines: Vec<(String, Affine)>,
+    /// Each lifted image's sources, for a re-lift after a Python step (`Kept`).
+    sources: Vec<Source>,
+}
+
+/// The Python objects an image was lifted from: the image, its data tensor (as read), its affine
+/// and the data's address.
+struct Source {
+    name: String,
+    image: Py<PyAny>,
+    data: Py<PyAny>,
+    affine: Py<PyAny>,
+    ptr: usize,
+}
+
+/// What a hand-back left as it was lifted (data still the lifted tensor, affine unchanged): a
+/// re-lift after a Python step reuses such an image when the step left its image, tensor,
+/// affine and data address in place, and reads every other image afresh.
+#[derive(Default)]
+pub struct Kept {
+    images: Vec<(Source, Image<'static>)>,
+    held: Vec<Py<PyAny>>,
 }
 
 /// `t` (a tensor) as a borrowed array whose memory `held` keeps alive.
@@ -62,24 +83,53 @@ impl Lifted {
             subject,
             held: Vec::new(),
             affines: self.affines.clone(),
+            sources: Vec::new(),
         }
     }
 
     pub fn new(subject: &Bound<'_, PyAny>) -> PyResult<Lifted> {
+        Lifted::relift(subject, Kept::default())
+    }
+
+    /// The lift of `subject`, reusing the images of `kept` a Python step left in place.
+    pub fn relift(subject: &Bound<'_, PyAny>, mut kept: Kept) -> PyResult<Lifted> {
         let py = subject.py();
         let scalar = SCALAR
             .get(py)
             .ok_or_else(|| PyTypeError::new_err("spectramr.data.plane is not imported"))?
             .bind(py);
         let core = subject.cast::<SubjectCore>()?;
-        let (mut held, mut entries, mut affines) = (Vec::new(), Vec::new(), Vec::new());
+        let mut held = std::mem::take(&mut kept.held);
+        let (mut entries, mut affines, mut sources) = (Vec::new(), Vec::new(), Vec::new());
         for (k, v) in dict(core)?.iter() {
             if !v.is_instance_of::<ImageCore>() {
                 continue;
             }
             let name: String = k.extract()?;
-            let data = borrow_tensor(&v.getattr("data")?, "image data", &mut held)?;
-            let affine = affine_of(&v.getattr("affine")?)?;
+            let data_obj = v.getattr("data")?;
+            let affine_obj = v.getattr("affine")?;
+            let reuse = kept.images.iter().position(|(s, _)| {
+                s.name == name && s.image.is(&v) && s.data.is(&data_obj) && s.affine.is(&affine_obj)
+            });
+            if let Some(at) = reuse {
+                let (source, image) = kept.images.swap_remove(at);
+                let ptr: usize = data_obj.call_method0("data_ptr")?.extract()?;
+                if ptr == source.ptr {
+                    affines.push((name.clone(), *image.affine()));
+                    sources.push(source);
+                    entries.push((name, Entry::Image(image)));
+                    continue;
+                }
+            }
+            let data = borrow_tensor(&data_obj, "image data", &mut held)?;
+            // The tensor read (`readable`: the data, or its contiguous copy) is the one kept.
+            let data_obj = held
+                .last()
+                .expect("borrow_tensor holds what it read")
+                .bind(py)
+                .clone();
+            let ptr = data.bytes().as_ptr() as usize;
+            let affine = affine_of(&affine_obj)?;
             let kind = if v.is_instance(scalar)? {
                 Kind::Scalar
             } else {
@@ -91,6 +141,13 @@ impl Lifted {
                 Meta::Str(v.getattr("path")?.str()?.to_string()),
             ));
             affines.push((name.clone(), affine));
+            sources.push(Source {
+                name: name.clone(),
+                image: v.clone().unbind(),
+                data: data_obj.unbind(),
+                affine: affine_obj.unbind(),
+                ptr,
+            });
             entries.push((name, Entry::Image(image)));
         }
         let subject = Subject::new(entries).map_err(err)?;
@@ -98,21 +155,24 @@ impl Lifted {
             subject,
             held,
             affines,
+            sources,
         })
     }
 
     /// Write the stages' results into `target` (a subject holding images of the same names):
-    /// replaced data, changed affines, history entries, the draw counter.
+    /// replaced data, changed affines, history entries, the draw counter. What was left as
+    /// lifted comes back for a re-lift (`Kept`).
     pub fn hand_back<'py>(
-        self,
+        mut self,
         target: &Bound<'py, PyAny>,
         draws: u64,
         owners: &[u32],
         record: &dyn Fn(u32, &Record) -> PyResult<Bound<'py, PyAny>>,
-    ) -> PyResult<()> {
+    ) -> PyResult<Kept> {
         let py = target.py();
         let core = target.cast::<SubjectCore>()?;
         let (entries, history) = self.subject.into_parts();
+        let mut kept = Kept::default();
         for (name, entry) in entries {
             let Entry::Image(image) = entry else { continue };
             let changed_affine = self
@@ -120,6 +180,12 @@ impl Lifted {
                 .iter()
                 .find(|(n, _)| *n == name)
                 .is_none_or(|(_, a)| a != image.affine());
+            if !changed_affine && image.data().is_borrowed() {
+                if let Some(at) = self.sources.iter().position(|s| s.name == name) {
+                    kept.images.push((self.sources.swap_remove(at), image));
+                }
+                continue;
+            }
             let affine = *image.affine();
             let data = image.into_data();
             let py_image = dict(core)?
@@ -141,8 +207,8 @@ impl Lifted {
             }
         }
         core.get().set_draws(draws);
-        drop(self.held);
-        Ok(())
+        kept.held = self.held;
+        Ok(kept)
     }
 }
 

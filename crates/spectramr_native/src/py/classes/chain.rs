@@ -13,7 +13,7 @@ use super::super::super::sample::subject::Subject;
 use super::super::super::transforms::stage::chain::passes;
 use super::super::super::transforms::stage::{DrawKey, Gate, Host, Missing, Node, StageCtx};
 use super::super::plane::err;
-use super::lift::{Lifted, meta_object};
+use super::lift::{Kept, Lifted, meta_object};
 use super::stages::{self, Plan};
 use super::subject::SubjectCore;
 use pyo3::exceptions::PyTypeError;
@@ -100,6 +100,8 @@ pub struct PyHost<'p> {
     pub error: Option<PyErr>,
     pub copy_first: bool,
     pub scope: Option<Py<PyAny>>,
+    /// What the last hand-back left as lifted, for the re-lift after a Python step.
+    kept: Kept,
 }
 
 impl<'p> PyHost<'p> {
@@ -111,13 +113,14 @@ impl<'p> PyHost<'p> {
             error: None,
             copy_first: false,
             scope: None,
+            kept: Kept::default(),
         }
     }
 
     pub fn hand_back(&mut self, py: Python<'_>, ctx: &mut StageCtx) -> PyResult<()> {
         if let Some(l) = self.lifted.take() {
             let plan = self.plan;
-            l.hand_back(self.work.bind(py), ctx.draws, &ctx.owners, &|o, r| {
+            self.kept = l.hand_back(self.work.bind(py), ctx.draws, &ctx.owners, &|o, r| {
                 record(py, plan, o, r)
             })?;
             ctx.owners.clear();
@@ -159,7 +162,7 @@ impl<'p> PyHost<'p> {
             ))
         })?;
         ctx.draws = core.get().draws();
-        self.lifted = Some(Lifted::new(&out)?);
+        self.lifted = Some(Lifted::relift(&out, std::mem::take(&mut self.kept))?);
         self.work = out.unbind();
         Ok(())
     }
