@@ -17,6 +17,8 @@ pub enum Error {
     Type(String),
     /// `NotImplementedError` naming the feature this reader refuses instead of approximating.
     Unsupported(String),
+    /// `RuntimeError`: the inputs are each valid but disagree (a subject's images).
+    Runtime(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -29,7 +31,8 @@ impl fmt::Display for Error {
             | Self::Index(m)
             | Self::Key(m)
             | Self::Type(m)
-            | Self::Unsupported(m) => f.write_str(m),
+            | Self::Unsupported(m)
+            | Self::Runtime(m) => f.write_str(m),
         }
     }
 }

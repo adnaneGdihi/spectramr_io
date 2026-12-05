@@ -5,6 +5,7 @@
 //! same formula), or by equality for non-numeric values (orientation codes); a mismatch raises
 //! RuntimeError naming the attribute and the two values.
 
+use super::super::super::sample::subject::allclose;
 use super::image::{ImageCore, affine_of};
 use super::subject::{SubjectCore, dict};
 use super::subject_items::images;
@@ -22,16 +23,9 @@ fn numbers(v: &Bound<'_, PyAny>) -> Option<Vec<f64>> {
         .map(|a| a.iter().flatten().copied().collect())
 }
 
-fn close(a: &[f64], b: &[f64], rtol: f64, atol: f64) -> bool {
-    a.len() == b.len()
-        && a.iter()
-            .zip(b)
-            .all(|(&x, &y)| (x - y).abs() <= atol + rtol * y.abs())
-}
-
 fn same(a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>, rtol: f64, atol: f64) -> PyResult<bool> {
     if let (Some(x), Some(y)) = (numbers(a), numbers(b)) {
-        return Ok(close(&x, &y, rtol, atol));
+        return Ok(allclose(&x, &y, rtol, atol));
     }
     let np = a.py().import("numpy")?;
     match np.call_method1("allclose", (a, b, rtol, atol)) {

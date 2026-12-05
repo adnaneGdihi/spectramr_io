@@ -46,12 +46,7 @@ impl<'a> Image<'a> {
         kind: Kind,
         domain: Domain,
     ) -> Result<Self> {
-        if data.ndim() != 4 {
-            return Err(Error::Value(format!(
-                "Input tensor must be 4D, but it is {}D",
-                data.ndim()
-            )));
-        }
+        check_ndim(data.ndim())?;
         if domain == Domain::KSpace && !data.dtype().is_complex() {
             return Err(Error::Value(format!(
                 "expected a complex tensor, got {}",
@@ -59,10 +54,10 @@ impl<'a> Image<'a> {
             )));
         }
         let affine = affine.unwrap_or(IDENTITY);
-        let data = if data.dtype() == DType::U16 {
-            widen_u16(&data)?
-        } else {
+        let data = if stored_dtype(data.dtype()) == data.dtype() {
             data
+        } else {
+            widen_u16(&data)?
         };
         Ok(Image {
             data,
@@ -130,6 +125,26 @@ impl<'a> Image<'a> {
     /// Bytes of the data (the owner's float `memory`).
     pub fn memory(&self) -> usize {
         self.data.nbytes()
+    }
+}
+
+/// An image holds `(C, X, Y, Z)` data.
+pub fn check_ndim(ndim: usize) -> Result<()> {
+    if ndim != 4 {
+        return Err(Error::Value(format!(
+            "Input tensor must be 4D, but it is {ndim}D"
+        )));
+    }
+    Ok(())
+}
+
+/// The dtype an image stores for data of `d`: uint16 widens to int32 (torch has no usable
+/// uint16) and bool is held as its uint8 bytes; the rest are kept.
+pub fn stored_dtype(d: DType) -> DType {
+    match d {
+        DType::U16 => DType::I32,
+        DType::Bool => DType::U8,
+        d => d,
     }
 }
 

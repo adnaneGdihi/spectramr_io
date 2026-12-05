@@ -40,7 +40,7 @@ pub struct Subject<'a> {
 }
 
 /// `np.allclose(value, first, rtol, atol)` over equal-length vectors (b is the reference).
-fn allclose(a: &[f64], b: &[f64], rtol: f64, atol: f64) -> bool {
+pub fn allclose(a: &[f64], b: &[f64], rtol: f64, atol: f64) -> bool {
     a.len() == b.len()
         && a.iter()
             .zip(b)
@@ -148,7 +148,7 @@ impl<'a> Subject<'a> {
         for (name, img) in &imgs[1..] {
             let v = f(img);
             if !allclose(&v, &first, 1e-6, 1e-6) {
-                return Err(Error::Value(format!(
+                return Err(Error::Runtime(format!(
                     "More than one value for \"{attr}\" found: {n0}: {first:?}, {name}: {v:?}"
                 )));
             }
@@ -181,7 +181,7 @@ impl<'a> Subject<'a> {
         let first = self.first().orientation()?;
         for (name, img) in self.images(false) {
             if img.orientation()? != first {
-                return Err(Error::Value(format!(
+                return Err(Error::Runtime(format!(
                     "More than one value for \"orientation\" found ({name})"
                 )));
             }

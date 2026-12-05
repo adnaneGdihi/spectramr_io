@@ -79,23 +79,10 @@ pub fn dtype_name(name: &str, a: &Bound<'_, PyAny>) -> PyResult<String> {
     arr.dtype().getattr("name")?.extract::<String>()
 }
 
-/// The `DType` of a torch dtype's `str` (`"torch.float32"`); `None` for one the plane does not
-/// name (bfloat16, the unsigned words).
+/// The `DType` of a torch dtype's `str` (`"torch.float32"`); `None` for one numpy does not name
+/// (bfloat16). Callers match the dtypes they hold and treat the rest as unsupported.
 pub fn torch_dtype(name: &str) -> Option<DType> {
-    Some(match name {
-        "torch.bool" => DType::Bool,
-        "torch.int8" => DType::I8,
-        "torch.uint8" => DType::U8,
-        "torch.int16" => DType::I16,
-        "torch.int32" => DType::I32,
-        "torch.int64" => DType::I64,
-        "torch.float16" => DType::F16,
-        "torch.float32" => DType::F32,
-        "torch.float64" => DType::F64,
-        "torch.complex64" => DType::C64,
-        "torch.complex128" => DType::C128,
-        _ => return None,
-    })
+    name.strip_prefix("torch.").and_then(DType::from_name)
 }
 
 /// The thread count of one call: `threads`, else the library's (`set_num_threads`, `RAYON_NUM_THREADS`).
@@ -171,6 +158,7 @@ pub fn err(e: Error) -> PyErr {
         Error::Key(m) => PyKeyError::new_err(m),
         Error::Type(m) => PyTypeError::new_err(m),
         Error::Unsupported(m) => PyNotImplementedError::new_err(m),
+        Error::Runtime(m) => pyo3::exceptions::PyRuntimeError::new_err(m),
     }
 }
 

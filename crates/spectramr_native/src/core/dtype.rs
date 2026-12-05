@@ -55,6 +55,16 @@ impl DType {
         }
     }
 
+    /// The dtype named `name` (a numpy name, as [`DType::name`] spells it).
+    pub fn from_name(name: &str) -> Option<DType> {
+        use DType::*;
+        [
+            Bool, I8, U8, I16, U16, I32, U32, I64, U64, F16, F32, F64, C64, C128,
+        ]
+        .into_iter()
+        .find(|d| d.name() == name)
+    }
+
     pub fn is_complex(self) -> bool {
         matches!(self, DType::C64 | DType::C128)
     }

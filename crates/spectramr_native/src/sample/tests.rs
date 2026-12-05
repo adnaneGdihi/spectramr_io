@@ -1,6 +1,7 @@
 //! Sample types: construction rules, layouts, geometry, subject semantics, precision plan.
 
 use super::super::core::dtype::DType;
+use super::super::core::error::Error;
 use super::super::core::half::F16;
 use super::super::core::shape::numel;
 use super::array::Array;
@@ -152,7 +153,7 @@ fn subjects_need_an_image_keep_order_and_check_consistency() {
     s.insert("t1".into(), Entry::Image(img([1, 4, 4, 2], 2.0, None)));
     assert_eq!(s.keys().collect::<Vec<_>>(), ["t1", "id", "seg"]);
     assert_eq!(s.spatial_shape().unwrap(), [4, 4, 2]);
-    assert!(s.shape().is_err()); // channels differ
+    assert!(matches!(s.shape(), Err(Error::Runtime(_)))); // channels differ: RuntimeError
     let mut a = IDENTITY;
     a[0][0] = 1.0 + 1e-7; // within np.allclose's 1e-6
     s.insert("t2".into(), Entry::Image(img([1, 4, 4, 2], 0.0, Some(a))));

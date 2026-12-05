@@ -1,8 +1,10 @@
 //! The bodies behind `ImageCore`'s data, affine and copy methods: input checks, the affine
 //! matrix, the clone that the subject's copy-on-write and deep copies share.
 
+use super::super::super::core::dtype::DType;
 use super::super::super::core::geometry::Affine;
-use super::super::plane;
+use super::super::super::sample::image::{check_ndim, stored_dtype};
+use super::super::plane::{self, err};
 use super::image::{ImageCore, PROTECTED, dict};
 use super::ops::clone_tensor;
 use super::tensor::torch;
@@ -33,10 +35,11 @@ pub fn checked_tensor<'py>(
     let py = image.py();
     let t = torch(py)?;
     let mut v = if let Ok(a) = tensor.cast::<PyUntypedArray>() {
-        let a = if a.dtype().str()?.to_string().ends_with("u2") {
-            a.call_method1("astype", ("int32",))?
-        } else {
-            a.clone().into_any()
+        // numpy uint16 widens as the owner does; torch's own uint16 is left to torch.
+        let name: String = a.dtype().getattr("name")?.extract()?;
+        let a = match DType::from_name(&name) {
+            Some(d @ DType::U16) => a.call_method1("astype", (stored_dtype(d).name(),))?,
+            _ => a.clone().into_any(),
         };
         t.call_method1("as_tensor", (a,))?
     } else if tensor.is_instance(&t.getattr("Tensor")?)? {
@@ -47,14 +50,9 @@ pub fn checked_tensor<'py>(
             tensor.get_type()
         )));
     };
-    let ndim: usize = v.getattr("ndim")?.extract()?;
-    if ndim != 4 {
-        return Err(PyValueError::new_err(format!(
-            "Input tensor must be 4D, but it is {ndim}D"
-        )));
-    }
+    check_ndim(v.getattr("ndim")?.extract()?).map_err(err)?;
     if v.getattr("dtype")?.is(&t.getattr("bool")?) {
-        v = v.call_method1("to", (t.getattr("uint8")?,))?;
+        v = v.call_method1("to", (t.getattr(stored_dtype(DType::Bool).name())?,))?;
     }
     let check = image
         .getattr("check_nans")

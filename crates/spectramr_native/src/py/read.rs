@@ -9,9 +9,7 @@ use super::core::reader::{Attr, Attrs, Layout, Order, Reader};
 use super::core::select::{Ax, Form, Selector};
 use super::core::uninit;
 use numpy::{PyArrayDyn, PyArrayMethods, PyUntypedArrayMethods};
-use pyo3::exceptions::{
-    PyIndexError, PyKeyError, PyNotImplementedError, PyOSError, PyTypeError, PyValueError,
-};
+use pyo3::exceptions::{PyNotImplementedError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyEllipsis, PyList, PySlice, PyString, PyTuple};
 use std::mem::MaybeUninit;
@@ -64,16 +62,13 @@ pub fn selector(obj: Option<&Bound<'_, PyAny>>, key: Option<&str>) -> Selector {
     }
 }
 
+/// `plane::err`, with the reader named on a refused feature.
 pub fn to_py(format: &str, e: Error) -> PyErr {
     match e {
-        Error::Io(m) => PyOSError::new_err(m),
-        Error::Value(m) => PyValueError::new_err(m),
-        Error::Index(m) => PyIndexError::new_err(m),
-        Error::Key(m) => PyKeyError::new_err(m),
-        Error::Type(m) => PyTypeError::new_err(m),
         Error::Unsupported(m) => {
             PyNotImplementedError::new_err(format!("native {format} reader: {m}"))
         }
+        e => super::plane::err(e),
     }
 }
 
