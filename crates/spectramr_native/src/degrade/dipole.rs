@@ -16,6 +16,7 @@ use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::interp::bicubic::bicubic;
 use super::draws::{Kind, Src};
+use super::geometric::peak_abs;
 use super::kspace::{Mul, Per, centred_freqs, fft2c, scale};
 use super::{Applied, C32, Ctx};
 
@@ -92,14 +93,7 @@ pub(super) fn susceptibility(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let c_drop = (-8.0 * ctx.theta * drop_pct) as f32;
     let (mut ph, mut keep) = (Vec::with_capacity(b * n), Vec::with_capacity(b * n));
     for plane in k.chunks_exact(n) {
-        let top = plane.iter().fold(0f32, |m, v| {
-            if m.is_nan() || v.re.is_nan() {
-                f32::NAN
-            } else {
-                m.max(v.re.abs())
-            }
-        });
-        let top = if top.is_nan() { top } else { top.max(1e-8) };
+        let top = peak_abs(plane, |v| v.re);
         for v in plane {
             let db = v.re / top;
             let (sn, cs) = (c_phase * db).sin_cos();

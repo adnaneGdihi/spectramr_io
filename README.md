@@ -904,10 +904,11 @@ float64 uniforms). Worst error over the four θ, of the output's max, given the 
 NaN and inf positions agree with the owner on every recorded non-finite case (no new pinned rows).
 `kernels/interp/bicubic.rs` (`F.interpolate(mode="bicubic")`, `tests/test_bicubic.py`) is bitwise
 against torch 2.13 CPU on up-, down- and same-size, odd sizes, one-pixel axes, NaN/inf, both
-align_corners, 1 and 3 threads: the FMA contractions of torch's AVX2/AVX-512 build (source index,
-two of the three Horner steps of each polynomial, three of the four products of each tap sum) were
-identified on delta inputs and are reproduced with `mul_add`; a torch build without contraction is
-a tolerance of an ulp or two. Native draws equal the stream at each module's documented layout;
+align_corners, 1 and 3 threads, with torch dispatched to AVX-512 or AVX2 (both checked through
+`ATEN_CPU_CAPABILITY`): the FMA contractions of those kernels (source index, two of the three
+Horner steps of each polynomial, three of the four products of each tap sum) were identified on
+delta inputs and are reproduced with `mul_add`. torch's `DEFAULT` (no-SIMD) kernel does not fuse
+and differs by an ulp or two (15 596 of the golden's values). Native draws equal the stream at each module's documented layout;
 D34's moved lines are one block that grows with θ, D33's shift-only line phase satisfies
 `r(2θ) = r(θ)^2`, and susceptibility's phase is linear in θ.
 
@@ -987,6 +988,23 @@ Families ii-v, same protocol, one run each:
 Not scaling on four threads, cause not profiled: `gibbs`; `iq_ghost` (its mirror-add loop is
 serial) and `emi` (its tone sum per row is serial) are the likely costs there. Slower: `coil_miscal` builds its map with four libm `cos` per pixel
 serially, where the owner's are vectorised SLEEF. Not measured: other CPUs, the cluster.
+
+Session 5 (families iii and iv), same protocol, one run (2026-12-05):
+
+| pair | t=1 owner | t=1 native | speed | t=4 owner | t=4 native | speed |
+|---|---|---|---|---|---|---|
+| respiratory_motion | 274.4 | 466.7 | **0.59x (slower)** | 228.1 | 158.7 | 1.4x |
+| local_intermittent_motion | 66.9 | 78.9 | **0.85x (slower)** | 53.0 | 30.7 | 1.7x |
+| b0_geometric_distortion | 14.9 | 45.2 | **0.33x (slower)** | 14.5 | 19.7 | **0.74x (slower)** |
+| chemical_shift | 30.0 | 14.4 | 2.1x | 19.7 | 6.4 | 3.1x |
+| susceptibility | 9.5 | 9.4 | 1.0x | 5.1 | 9.0 | **0.56x (slower)** |
+| b0_drift | 31.0 | 14.4 | 2.2x | 17.7 | 6.4 | 2.8x |
+
+Slower, cause not profiled: the three warps run native `grid_sample` (scalar, bitwise with torch's
+FMA order) on the real and imaginary parts as two passes, with one `warp_slab` per used breathing
+level for `respiratory_motion`, where torch's vectorised kernel samples the `2C` channels at once;
+`susceptibility` upsamples and transforms one plane per sample and builds its factors serially, so
+four threads do not help.
 
 `coil_dropout` transforms only the dead coils' planes (5 of 16 here), where the owner transforms
 all 16; its planes run one after another, so four threads do not help (one plane is too small to

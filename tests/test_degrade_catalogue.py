@@ -172,3 +172,30 @@ def test_susceptibility_phase_is_linear_in_theta():
     r2 = degrade("susceptibility", X, 0.4) / X
     np.testing.assert_allclose(np.angle(r1) / 0.2, np.angle(r2) / 0.4, atol=1e-4)
     assert (np.abs(r2) <= np.abs(r1) + 1e-6).all()
+
+
+@pytest.mark.parametrize(
+    "axis, opts, ff",
+    [
+        ("b0_drift", {}, None),
+        ("b0_drift", {"sequence": "epi", "esp_s": 0.0007}, None),
+        ("chemical_shift", {"fat_fraction": 0.5}, 0.5),
+    ],
+)
+def test_line_shifts_are_linear_in_theta(axis, opts, ff):
+    # The k-space factor is exp(-2πi f d θ): r(2θ) = r(θ)^2 (chemical_shift: its fat part).
+    k0 = fft2c(X)
+
+    def r(t):
+        q = fft2c(degrade(axis, X, t, options=opts)) / k0
+        return q if ff is None else (q - (1 - ff)) / ff
+
+    np.testing.assert_allclose(r(0.6), r(0.3) ** 2, atol=5e-4)
+
+
+def test_b0_geometric_displacement_grows_with_theta():
+    base = degrade("b0_geometric_distortion", X, 0.0)
+    moved = [
+        np.linalg.norm(degrade("b0_geometric_distortion", X, t) - base) for t in (0.2, 0.5, 1.0)
+    ]
+    assert moved[0] > 0 and all(a < b for a, b in pairwise(moved))

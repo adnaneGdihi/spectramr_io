@@ -12,12 +12,12 @@
 //! `cc2(x) = ((A x - 5A) x + 8A) x - 4A`. The value is `Σ_y w_y (Σ_x w_x v)`, rows inside, each
 //! four-term sum in torch's written order.
 //!
-//! Equivalence: bitwise against torch 2.13 CPU on an x86-64 build whose `UpSampleKernel.cpp` is
-//! compiled with FMA contraction (its AVX2/AVX-512 kernels): the source index, the first two
-//! Horner steps of each polynomial and three of the four products of each sum are fused, found
-//! by matching torch's taps on delta inputs and reproduced with `mul_add` (the same bits on
-//! every CPU); a torch build that does not contract differs by an ulp or two. Parallel over planes, bitwise independent of the thread
-//! count. Peak memory: the two axes' tap tables beyond `dst`.
+//! Equivalence: bitwise against torch 2.13 CPU dispatched to its AVX-512 or AVX2 kernel (checked
+//! under `ATEN_CPU_CAPABILITY=avx512` and `=avx2`): the source index, the first two Horner steps
+//! of each polynomial and three of the four products of each sum are fused there, found on delta
+//! inputs and reproduced with `mul_add` (the same bits on every CPU). torch's `DEFAULT` kernel
+//! does not fuse and differs by an ulp or two. Parallel over planes, bitwise independent of the
+//! thread count. Peak memory: the two axes' tap tables beyond `dst`.
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par::try_for_each_run;

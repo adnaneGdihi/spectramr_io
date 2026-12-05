@@ -1,7 +1,7 @@
 """``kernels/interp/bicubic.rs`` against ``F.interpolate(mode="bicubic")`` on CPU (bitwise).
 
-The bitwise claim holds for a torch build whose ``UpSampleKernel.cpp`` runs its AVX2 code with
-FMA contraction (the x86-64 wheels); see the module doc.
+The golden is torch dispatched to AVX-512; AVX2 gives the same bits, torch's ``DEFAULT``
+kernel does not fuse and differs by an ulp or two (see the module doc).
 """
 
 from __future__ import annotations

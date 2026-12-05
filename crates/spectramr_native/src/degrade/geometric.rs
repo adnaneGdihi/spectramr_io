@@ -22,20 +22,16 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::interp::bicubic::bicubic;
 use super::super::kernels::interp::grid_sample::{Padding, grid_sample_2d};
+use super::super::kernels::select::min_max_by;
 use super::super::masks::traj::linspace_f32;
 use super::draws::{Kind, Src};
 use super::field_maps::{Mono, poly2};
 use super::{Applied, C32, Ctx};
 
-/// `x.abs().amax().clamp(min=1e-8)`, a NaN kept.
-fn peak_abs(x: &[f32]) -> f32 {
-    let m = x.iter().fold(0f32, |m, &v| {
-        if m.is_nan() || v.is_nan() {
-            f32::NAN
-        } else {
-            m.max(v.abs())
-        }
-    });
+/// `key(x).abs().amax().clamp(min=1e-8)` over `x` ([`min_max_by`]'s rule), a NaN kept.
+pub(super) fn peak_abs<T: Copy>(x: &[T], key: impl Fn(T) -> f32) -> f32 {
+    let mag = |v: T| key(v).abs();
+    let m = min_max_by(x, mag).map_or(0.0, |(_, hi)| mag(hi));
     if m.is_nan() { m } else { m.max(1e-8) }
 }
 
@@ -55,11 +51,11 @@ fn halbach_field(r: &[f32], h: usize, w: usize, peak: f32, threads: usize) -> Re
     );
     let mean = (f.iter().map(|&v| v as f64).sum::<f64>() / (h * w) as f64) as f32;
     f.iter_mut().for_each(|v| *v -= mean);
-    let top = peak_abs(&f);
+    let top = peak_abs(&f, |v| v);
     let (hl, wl) = ((h / 16).max(2), (w / 16).max(2));
     let mut n = vec![0f32; h * w];
     bicubic(&r[6..], [1, hl, wl], [h, w], &mut n, false, threads)?;
-    let ntop = peak_abs(&n);
+    let ntop = peak_abs(&n, |v| v);
     Ok(f.iter()
         .zip(&n)
         .map(|(&a, &b)| a / top * peak * 0.8 + b / ntop * peak * 0.2)
