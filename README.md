@@ -778,12 +778,15 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 78 | core | contrast | i | either | mean, scale about it | gen: 1 uniform | ported |
 | 79-92 | twin | motion, noise, b0, b1, undersampling, gibbs, chemical_shift, eddy_current, spike_noise, rf_zipper, rf_crosstalk, b0_distortion, gradient_nonlinearity, magic_angle | tw | k / img | the `DigitalTwinSimulator` forward pass with one stage on | seeded per call | planned: the isolated twin forward is not characterised yet |
 
+For the planned rows the primitives and draws columns come from the inventory's static scan and a
+grep of the RNG calls per kernel module, not from reading each kernel: check a row before relying on it.
+
 Totals: 11 ported, 76 planned (14 of them twin stages), 5 refused, 0 out of scope.
 
 ### Parity of the ported pairs (`tests/test_degrade_signal.py`)
 
 Given the owners' recorded draws (`goldens/gen_degrade_signal_golden.py`, through the loader's
-binder), at θ in {0, 0.37, 1}, complex and real inputs, plus NaN/inf inputs for the ops no FFT
+binder), at θ in {0, 0.37, 0.7, 1}, complex and real inputs, plus NaN/inf inputs for the ops no FFT
 spreads them through. NaN and inf positions agree in every case. Worst error measured on the
 golden, and the bound the test holds:
 

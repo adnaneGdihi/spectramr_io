@@ -25,7 +25,7 @@ from spectramr.infrastructure.physics.degradations.slice2d import fields, noise
 HERE = Path(__file__).parent
 MASTER = 20261205
 SHAPE = (2, 2, 9, 6)
-THETAS = (0.0, 0.37, 1.0)
+THETAS = (0.0, 0.37, 0.7, 1.0)
 GEOM = AcquisitionGeometry(mode=AcquisitionMode.SLICE_2D, voxel_mm=None)
 #: (source, axis, where its draws are made, the attribute, the draw names in call order)
 OPS = (

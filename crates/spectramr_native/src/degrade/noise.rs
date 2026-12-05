@@ -24,12 +24,9 @@ use super::super::core::error::Result;
 use super::super::kernels::fft::{Conv, Dir, transform_threads};
 use super::super::kernels::math::elementwise::sign;
 use super::super::kernels::math::reduce::{Ddof, std, sum_sq_f64};
-use super::super::kernels::select::quantile::quantile_torch_threads;
+use super::super::kernels::select::quantile::{QUANTILE_MAX_ELEMS, quantile_torch_threads};
 use super::draws::{CHUNK, Kind, Src, for_chunks, segments};
 use super::{Applied, C32, Ctx, DataMut};
-
-/// `torch.quantile`'s cap, above which `robust_quantile` decimates.
-const QUANTILE_MAX_ELEMS: usize = 1 << 24;
 
 /// The two normal fields of a call, `n` values per sample each, in the owner's order.
 fn normal_pair<'a>(ctx: &Ctx<'a>, a: &str, b: &str) -> Result<(Src<'a>, Src<'a>)> {
