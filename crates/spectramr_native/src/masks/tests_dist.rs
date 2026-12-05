@@ -1,10 +1,10 @@
 //! The Stream draws in distribution: exact budgets and ACS over many draws, uniform peripheries
 //! by chi-square, and weighted first picks proportional to the owner's density.
 
+use super::super::rng::Stream;
 use super::family::Family;
 use super::line_sets::LinePlan;
 use super::rules::{AcsRule, acs_lines, budget, center_patch};
-use super::super::rng::Stream;
 
 /// Pearson's statistic below a generous bound for `dof` (mean `dof`, sd `sqrt(2 dof)`).
 fn chi2_ok(obs: &[f64], exp: &[f64]) -> bool {

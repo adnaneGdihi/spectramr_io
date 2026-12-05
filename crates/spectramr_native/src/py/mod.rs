@@ -16,6 +16,8 @@ mod masks_traj;
 mod mat;
 mod math;
 mod nifti;
+mod norm;
+mod norm_scale;
 mod plane;
 mod poisson;
 mod precision;
@@ -69,6 +71,7 @@ fn c_slice_mut<'a, T: Element, D: Dimension>(
 fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     poisson::register(m)?;
     masks::register(m)?;
+    norm::register(m)?;
     nifti::register(m)?;
     readers::register(m)?;
     twix::register(m)?;

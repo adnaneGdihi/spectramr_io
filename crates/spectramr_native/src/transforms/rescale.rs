@@ -5,12 +5,12 @@
 //! percentile_numpy`, float64); `np.clip` runs in float64 and rounds back to the dtype; the
 //! input range is the clipped array's min and max (`kernels::select::min_max`) or the given
 //! `in_min_max`; then `-= in_min`, `/= in_range`, `*= out_max - out_min`, `+= out_min`, each one
-//! rounding in the dtype with the scalar cast to it (numpy's weak Python scalars). Bitwise.
+//! rounding in the dtype with the scalar cast to it (numpy's weak Python scalars). Bitwise. The
+//! clip and the four steps run on `kernels::norm::map`, the one normalization pass.
 
 use super::super::core::error::{Error, Result};
-use super::super::core::scoped_par;
 use super::super::kernels::math::Real;
-use super::super::kernels::math::elementwise::{CHUNK, map_chunks};
+use super::super::kernels::norm::{Step, map, stats};
 use super::super::kernels::select::{Ordered, RankReal, min_max_by_threads, percentile_numpy};
 
 /// Why a rescale left the image unchanged (the owner warns and returns the input).
@@ -42,70 +42,43 @@ pub fn rescale<T: Real + RankReal + Ordered>(
             mask.map(<[u8]>::len)
         )));
     }
-    let masked: Vec<T>;
-    let values = match mask {
-        None => x,
-        Some(m) => {
-            masked = x
-                .iter()
-                .zip(m)
-                .filter(|(_, k)| **k != 0)
-                .map(|(v, _)| *v)
-                .collect();
-            &masked
-        }
-    };
+    let values = stats::selected(x, mask)?;
     if values.is_empty() {
         return Ok(Rescaled::EmptyMask);
     }
     let mut cut = [0.0; 2];
-    percentile_numpy(values, &percentiles, &mut cut)?;
-    // np.clip in float64, NaN of the value or of either bound propagating, rounded to the dtype.
-    let clip = |v: T| {
-        let v = <T as Real>::to_f64(v);
-        <T as Real>::from_f64(if v.is_nan() || cut[0].is_nan() || cut[1].is_nan() {
-            f64::NAN
-        } else {
-            v.max(cut[0]).min(cut[1])
-        })
+    percentile_numpy(&values, &percentiles, &mut cut)?;
+    let clip = Step::ClipF64(cut[0], cut[1]);
+    let tail = |lo: f64, range: f64| {
+        [
+            Step::Sub(lo),
+            Step::Div(range),
+            Step::Mul(out_min_max.1 - out_min_max.0),
+            Step::Add(out_min_max.0),
+        ]
     };
-    let threads = if std::mem::size_of_val(out) < scoped_par::PAR_MIN_BYTES {
-        1
-    } else {
-        threads
-    };
-    let (in_min, in_range) = match in_min_max {
-        Some((lo, hi)) => (<T as Real>::from_f64(lo), <T as Real>::from_f64(hi - lo)),
+    match in_min_max {
+        Some((lo, hi)) => {
+            if <T as Real>::from_f64(hi - lo) == <T as Real>::ZERO {
+                return Ok(Rescaled::Constant);
+            }
+            let steps: Vec<Step> = std::iter::once(clip).chain(tail(lo, hi - lo)).collect();
+            map::apply(x, out, &steps, threads)?;
+        }
         None => {
-            map_chunks(x, out, threads, |s, d| {
-                for (d, &s) in d.iter_mut().zip(s) {
-                    *d = clip(s);
-                }
-            })?;
+            map::apply(x, out, &[clip], threads)?;
             let (lo, hi) = min_max_by_threads(out, threads, |v| v)
                 .ok_or_else(|| Error::Value("min/max of an empty array".into()))?;
-            (lo, hi - lo)
+            let range = hi - lo;
+            if range == <T as Real>::ZERO {
+                return Ok(Rescaled::Constant);
+            }
+            map::apply_inplace(
+                out,
+                &tail(<T as Real>::to_f64(lo), <T as Real>::to_f64(range)),
+                threads,
+            )?;
         }
-    };
-    if in_range == <T as Real>::ZERO {
-        return Ok(Rescaled::Constant);
-    }
-    let scale = <T as Real>::from_f64(out_min_max.1 - out_min_max.0);
-    let shift = <T as Real>::from_f64(out_min_max.0);
-    let map = |o: T| ((o - in_min) / in_range) * scale + shift;
-    if in_min_max.is_some() {
-        map_chunks(x, out, threads, |s, d| {
-            for (d, &s) in d.iter_mut().zip(s) {
-                *d = map(clip(s));
-            }
-        })?;
-    } else {
-        scoped_par::try_for_each_run(out, CHUNK, threads, |_, run| -> Result<()> {
-            for o in run.iter_mut() {
-                *o = map(*o);
-            }
-            Ok(())
-        })?;
     }
     Ok(Rescaled::Done)
 }

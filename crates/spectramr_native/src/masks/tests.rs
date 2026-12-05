@@ -1,12 +1,12 @@
 //! Scalar references for the shared rules, the geometry on hand-checked planes, thread-count
 //! independence of a batch, and non-finite parameters (an error or a mask, never a panic).
 
+use super::super::rng::Stream;
 use super::family::{Draws, Family};
 use super::line_sets::LinePlan;
 use super::rank::{Ladder, ensure_budget, first_drop};
 use super::rules::{AcsRule, acs_lines, acs_window, center_patch, py_round};
 use super::{batch_into, sle, traj};
-use super::super::rng::Stream;
 
 #[test]
 fn python_rounding_and_the_acs_rules() {

@@ -180,6 +180,18 @@ pub fn rss_threads<M: Magnitude>(
     dst: &mut [M::R],
     threads: usize,
 ) -> Result<()> {
+    rss_eps_threads(src, shape, axis, M::R::ZERO, dst, threads)
+}
+
+/// [`rss_threads`] with `eps` added under the root, `sqrt(sum + eps)`; `eps = 0` is bitwise it.
+pub fn rss_eps_threads<M: Magnitude>(
+    src: &[M],
+    shape: &[usize],
+    axis: usize,
+    eps: M::R,
+    dst: &mut [M::R],
+    threads: usize,
+) -> Result<()> {
     if axis >= shape.len() {
         return Err(Error::Value(format!(
             "axis {axis} out of range for {} dims",
@@ -228,7 +240,7 @@ pub fn rss_threads<M: Magnitude>(
                 }
             }
             for a in acc.iter_mut() {
-                *a = a.sqrt();
+                *a = (*a + eps).sqrt();
             }
             f += len;
         }
