@@ -4,6 +4,7 @@
 
 use super::super::super::core::half::F16;
 use super::super::super::core::reader::as_bytes;
+use super::super::super::kernels::math::gather::unravel;
 use super::super::super::rng::Stream;
 use super::super::super::sampling::{aggregate, grid, weighted};
 use super::super::alloc;
@@ -46,6 +47,12 @@ fn plane_weighted_cdf<'py>(
     patch: [usize; 3],
     name: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
+    let cdf = weighted_cdf(map, patch, name)?;
+    Ok(numpy::PyArray1::from_vec(map.py(), cdf).into_any())
+}
+
+/// [`plane_weighted_cdf`] as a vector (the queue visit's table).
+pub fn weighted_cdf(map: &Bound<'_, PyAny>, patch: [usize; 3], name: &str) -> PyResult<Vec<f64>> {
     let py = map.py();
     let map = readable(map, "probability map")?;
     let v = view(&map)?;
@@ -54,12 +61,9 @@ fn plane_weighted_cdf<'py>(
     let dtype = map.getattr("dtype")?.str()?.to_string();
     // SAFETY: `map` is held for the whole call.
     let work = working(&dtype, unsafe { v.bytes() }, true)?;
-    let out = alloc::zeros::<f64>(py, &[n], false)?;
+    let mut out = vec![0.0f64; n];
     {
-        let mut w = out.readwrite();
-        let cdf = w
-            .as_slice_mut()
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let cdf = &mut out[..];
         let (negative, total) = py
             .detach(|| {
                 let negative = match &work {
@@ -90,7 +94,7 @@ fn plane_weighted_cdf<'py>(
             )));
         }
     }
-    Ok(out.into_any())
+    Ok(out)
 }
 
 /// The voxel `(i, j, k)` a draw keyed by `seed` picks from cumulative weights over `shape`.
@@ -111,11 +115,8 @@ fn plane_sample_cdf(
     let k = py
         .detach(|| Stream::from_seed(seed).sample_cdf(0, c))
         .map_err(err)?;
-    Ok([
-        k / (shape[1] * shape[2]),
-        k / shape[2] % shape[1],
-        k % shape[2],
-    ])
+    let v = unravel(k, &shape);
+    Ok([v[0], v[1], v[2]])
 }
 
 /// `clear_probability_borders` on a float `(X, Y, Z)` numpy map, in place.
