@@ -553,14 +553,85 @@ Parity tests run each owner on its backend's subjects (torchio and `data/volumes
 keys in order, image classes, data bytes, affines, tensor entries and history
 (`tests/unit/data/plane/project/`); the `project[...]` digests freeze the plane's outputs.
 
-| owner | here | parity |
-|---|---|---|
-| `StampAcquiredExtent`, `RefuseSpatialAugmentationOfPaddedSlice` | `project::bookkeeping` | bitwise; same error text |
-| `_NoOpTransform`, `_SyncSubjectAttributes`, `_KSpaceToInputTransform` | `project::bookkeeping` | bitwise (the owner's debug line for a subject without k-space is not logged) |
-| `EnsureSpatialConsistency` | `project::bookkeeping` | bitwise |
-| `_ValDebugStats`, `LoadAcquisitionMetadata`, `LoadDWIMetadata` | Python steps (the Python logger; sidecar reads) | the owner's code |
-| `CoilSubset` | `project::coils` on `coils::{dropout, apply, combine}` | bitwise; unit-RSS maps 2 float32 ulp |
-| `CoilDropout` | same, keep set from the `"CoilDropout"` stream | bitwise given the owner's keep set; draws by distribution |
+All 61 rows of the inventory (`~/.cache/plane_design/inventory.md`, section 3): the 59
+`Transform` subclasses under `data/transforms/`, `TracedCompose` and `NormalizeTransform`.
+`SimulateULFFromHF` (inventory row) was deleted with the ULF/VLF simulators; files are under
+`src/spectramr/data/transforms/`. Status: Rust stage, Python step by design (reason), planned,
+or not portable (reason). No row is not portable: each needs only kernels the native library has or can
+compose, and the two NUFFT rows need one new gridding kernel.
+
+| family | Rust stage | Python step | planned | not portable |
+|---|---|---|---|---|
+| 1 bookkeeping, guards, metadata | 6 | 3 | 1 | 0 |
+| 2 coils | 2 | 0 | 4 | 0 |
+| 3 normalization | 0 | 0 | 5 | 0 |
+| 4 masks, undersampling, conversion | 0 | 0 | 10 | 0 |
+| 5 layout and shape | 0 | 0 | 8 | 0 |
+| 6 augmentations and physics | 0 | 0 | 22 | 0 |
+
+| # | transform | file | family | status | composes / reason | parity |
+|---|---|---|---|---|---|---|
+| 1 | `StampAcquiredExtent` | `acquired_extent.py:20` | 1 | Rust stage | `project::bookkeeping` | bitwise |
+| 2 | `RefuseSpatialAugmentationOfPaddedSlice` | `acquired_extent.py:44` | 1 | Rust stage | `project::bookkeeping` | bitwise; same error text |
+| 3 | `_NoOpTransform` | `chain_bookkeeping.py:15` | 1 | Rust stage | `project::bookkeeping` | bitwise |
+| 4 | `_SyncSubjectAttributes` | `chain_bookkeeping.py:27` | 1 | Rust stage | `project::bookkeeping` (a sync) | bitwise |
+| 5 | `_ValDebugStats` | `chain_bookkeeping.py:82` | 1 | Python step | writes to the Python logger only | the owner's code |
+| 6 | `_KSpaceToInputTransform` | `chain_bookkeeping.py:122` | 1 | Rust stage | `project::bookkeeping` (aliases) | bitwise (owner's debug line not logged) |
+| 7 | `LoadAcquisitionMetadata` | `acquisition_metadata.py:108` | 1 | Python step | sidecar json/yaml/h5 reads into the Python schema | the owner's code |
+| 8 | `LoadDWIMetadata` | `dwi_metadata.py:154` | 1 | Python step | `.bval`/`.bvec` sidecar reads | the owner's code |
+| 9 | `EnsureSpatialConsistency` | `geometric.py:10` | 1 | Rust stage | `project::bookkeeping` (aliases) | bitwise |
+| 10 | `TracedCompose` | `traced_compose.py:63` | 1 | planned | a container: the plane `Compose` plus per-member timing records | — |
+| 11 | `CoilDropout` | `coil_subset.py:150` | 2 | Rust stage | `coils::{dropout, apply, combine}`, `magnitude_threads` | bitwise given the owner's keep set; draws by distribution |
+| 12 | `CoilSubset` | `coil_subset.py:198` | 2 | Rust stage | same | bitwise; unit-RSS maps 2 float32 ulp |
+| 13 | `CoilWhitening` | `coil_whitening.py:115` | 2 | planned | `kernels::linalg::{zca, mix}` | — |
+| 14 | `SVDCoilCompressionOnInput` | `svd_coil_compression.py:121` | 2 | planned | `coils::compress`, `kernels::linalg::eigh` | — |
+| 15 | `CoilCombineTransform` | `kspace_coil_transforms.py:115` | 2 | planned | `coils::combine` (RSS, SENSE), `kernels::fft` | — |
+| 16 | `ESPIRiTSensitivityTransform` | `espirit_sensitivity.py:84` | 2 | planned | `coils::espirit` | — |
+| 17 | `ImageNormalizationTransform` | `normalization.py:1678` | 3 | planned | `kernels::norm::{stats, map, scale}`, `kernels::select` | — |
+| 18 | `KSpaceNormalizationTransform` | `normalization.py:1192` | 3 | planned | `kernels::norm`, `kernels::select::quantile`, `kernels::fft`, `masks::rules::acs_*` | — |
+| 19 | `NoiseGateTransform` | `ulf_noise_gate.py:78` | 3 | planned | `kernels::select::quantile` | — |
+| 20 | `NormalizeTransform` | `transforms.py:11` | 3 | planned | `kernels::norm::map` (no caller; an `nn.Module` on a tensor, owner ruled port) | — |
+| 21 | `ForegroundMaskExtractor` | `foreground_mask_extractor.py:69` | 3 | planned | `kernels::select::quantile` | — |
+| 22 | `PhysicsInformedMasking` | `tio_physics.py:78` | 4 | planned | `masks::{lines, rules, rank}`, `core::poisson` | — |
+| 23 | `AcquiredMeasurement` | `acquired_measurement.py:51` | 4 | planned | `masks::rules` | — |
+| 24 | `ComplementaryRepMasking` | `complementary_rep_masking.py:186` | 4 | planned | `masks::rep` | — |
+| 25 | `RetrospectiveImageUndersampling` | `image_undersampling.py:32` | 4 | planned | `kernels::fft`, `masks::lines` | — |
+| 26 | `KSpaceTruncation` | `kspace_truncation.py:65` | 4 | planned | `kernels::fft`, `kernels::math::crop_or_pad` | — |
+| 27 | `PhysicsSynchronization` | `physics_sync.py:19` | 4 | planned | `kernels::fft` | — |
+| 28 | `KeptMeasurementCheck` | `kept_measurement.py:163` | 4 | planned | `kernels::fft` (a guard) | — |
+| 29 | `ScoutAcquisitionTransform` | `scout_acquisition.py:44` | 4 | planned | `kernels::fft`, `kernels::math::crop_or_pad` | — |
+| 30 | `NonCartesianSimulationTransform` | `non_cartesian.py:41` | 4 | planned | `masks::traj`; needs a NUFFT (gridding) kernel that does not exist yet | — |
+| 31 | `MRFSpiralTrajectorySimulation` | `spiral_trajectory_sim.py:101` | 4 | planned | `masks::traj::spiral`; needs NUFFT and DCF iterations | — |
+| 32 | `ComplexToRealTransform` | `kspace_coil_transforms.py:42` | 5 | planned | `kernels::math::permute` | — |
+| 33 | `SlabToChannel` | `slab_transforms.py:10` | 5 | planned | `kernels::math::permute` | — |
+| 34 | `SelectMiddleSlice` | `slab_transforms.py:71` | 5 | planned | `kernels::math::gather` | — |
+| 35 | `BundleMultiEcho` | `multi_echo.py:54` | 5 | planned | `kernels::math::stack` | — |
+| 36 | `_EnsureMinimumSpatialSize` | `minimum_spatial_size.py:11` | 5 | planned | `kernels::math::pad` | — |
+| 37 | `_ResampleToReferenceTransform` | `resample_to_reference.py:10` | 5 | planned | `transforms::stage::resample` (SimpleITK-matched tolerance) | — |
+| 38 | `SmartGeometricStandardization` | `geometric.py:53` | 5 | planned | `kernels::interp` (no caller; owner ruled port) | — |
+| 39 | `CoordinateGridTransform` | `coordinate_grid.py:49` | 5 | planned | `kernels::math::fill` | — |
+| 40 | `RandomBrightness` | `intensity_augmentation.py:55` | 6 | planned | `kernels::math::elementwise` | — |
+| 41 | `RandomContrast` | `intensity_augmentation.py:81` | 6 | planned | `kernels::math::{reduce, elementwise}` | — |
+| 42 | `RandomRicianNoise` | `intensity_augmentation.py:108` | 6 | planned | `rng` normal streams, `magnitude_threads` | — |
+| 43 | `RandomMotionBlur` | `intensity_augmentation.py:135` | 6 | planned | `kernels::conv` | — |
+| 44 | `JointKSpaceImageRotation` | `joint_rotation.py:144` | 6 | planned | `kernels::{fft, interp}` | — |
+| 45 | `OperatorConsistentAugmentation` | `operator_consistent_augmentation.py:102` | 6 | planned | `kernels::fft`, phase ramp | — |
+| 46 | `RandomB0Distortion` | `realistic_degradations.py:72` | 6 | planned | `kernels::{interp, conv}` | — |
+| 47 | `ResolutionDegradation` | `resolution_degradation.py:49` | 6 | planned | `kernels::fft`, `SliceProfileTransform` | — |
+| 48 | `SliceProfileTransform` | `slice_profile.py:100` | 6 | planned | `kernels::conv::lines` | — |
+| 49 | `SyntheticLesionTransform` | `synthetic_lesion.py:77` | 6 | planned | Bloch signal equations of `MultiPhysicsBlochLayer` (eval mode, no trained weights) as a kernel | — |
+| 50 | `SyntheticMarkerTransform` | `synthetic_marker.py:27` | 6 | planned | Gaussian blobs, `rng` streams | — |
+| 51 | `PhaseShiftTransform` | `temporal_aug.py:31` | 6 | planned | `kernels::math::elementwise` (no caller; owner ruled port) | — |
+| 52 | `TemporalFlipTransform` | `temporal_aug.py:79` | 6 | planned | `transforms::stage::flip` (no caller; owner ruled port) | — |
+| 53 | `FrameDropoutTransform` | `temporal_aug.py:113` | 6 | planned | `kernels::math::fill` (no caller; owner ruled port) | — |
+| 54 | `HomomorphicBiasFieldDecomposition` | `homomorphic_bias_field.py:49` | 6 | planned | `kernels::conv` | — |
+| 55 | `HomomorphicBiasFieldCorrection` | `homomorphic_bias_field.py:223` | 6 | planned | `kernels::conv` | — |
+| 56 | `PhaseResidualTransform` | `phase_residual.py:48` | 6 | planned | `kernels::conv` | — |
+| 57 | `HardwareUnwarp` | `hardware_unwarp.py:59` | 6 | planned | `core::pt_*` artefact read, `kernels::interp` | — |
+| 58 | `GraphEncodingTransform` | `graph_transform.py:21` | 6 | planned | `kernels::select` (kNN) | — |
+| 59 | `SimulateULFFromQMaps` | `qmap_ulf_operator_transform.py:67` | 6 | planned | `kernels::{fft, conv}` | — |
+| 60 | `Sim2RankDegradationTransform` | `sim2rank_degradation.py:62` | 6 | planned | dispatches to `degrade/` (another branch) once those stages land | — |
+| 61 | `DigitalTwinDegradation` | `tio_physics.py:501` | 6 | planned | dispatches to `degrade/` (another branch) once those stages land | — |
 
 Three chains on a subject of 16-coil `(16, 320, 320, 1)` complex64 `input` and `target`, maps,
 magnitude maps and a 16x16 covariance, each call on a fresh subject with the default copy;
