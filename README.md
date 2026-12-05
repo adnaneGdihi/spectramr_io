@@ -1092,6 +1092,56 @@ owner worker's `ru_maxrss` is about 765 MiB, but that counts the pages it shares
 after the fork; PSS was not measured. Not measured: real fastMRI sizes, cold page cache, the
 cluster.
 
+## Writers (`core/*_writer.rs`, `py/writers*.rs`, `plane/writers/`, not wired)
+
+One row per feature the Python owners offer (`data/writers/`, `data/nifti_export.py`, the write
+side of `data/volumes/encodings.py`) and per direct file write elsewhere under `data/`. Status:
+**exists** (Rust code serving it is in the library), **to write**, **Python by design** (reason).
+Parity: L1 = read back by the original library (and the Rust reader where one exists) gives
+bitwise arrays, dtype, shape, affine and the fields the owner sets; L2 = byte-identical file.
+
+Counts: 37 rows; exists 2, to write 28, Python by design 7.
+
+| # | feature (owner file:line) | status | Rust owner | parity target |
+|---|---|---|---|---|
+| 1 | `.nii` encoder `python_nifti` (python_encoders.py:24) | to write | `core/nifti_writer.rs` (header offsets and datatype codes from `core/nifti.rs`) | L2 bar quaternion ulps |
+| 2 | `.nii.gz` encoder `python_nifti_gz`/`native_nifti_gz` (python_encoders.py:32, native_encoders.py:59) | to write (header and voxels); gzip exists | `core/nifti_writer.rs` over `core/gzip_writer.rs` | L1 (libdeflate is not zlib); inflated bytes = row 1 |
+| 3 | NIfTI dtypes: nibabel's set (u8 i8 i16 u16 i32 u32 f32 f64 c64 c128); bool, f16 refused; i64/u64 refused without an explicit dtype | to write | `core/nifti_writer.rs` | same accept/refuse set |
+| 4 | NIfTI geometry: sform from the affine (code 2), qform code 0 with nibabel's quaternion and pixdim from column norms, `set_zooms`, `set_xyzt_units` (service.py:80) | to write | `core/nifti_writer.rs` | L1 affine; L2 except quaternion ulps |
+| 5 | `encodings.write_nifti` recipe: qform code 1, sform 0, `(X,Y,Z,1,C)` vector intent for C > 1 (encodings.py:117) | to write | `core/nifti_writer.rs` (same builder, other recipe) | L1 |
+| 6 | PNG encoder `python_png`/`native_png` (python_encoders.py:38, native_encoders.py:69) | exists | `core/png_writer.rs` | L1 (pixels via Pillow) |
+| 7 | PNG grid `python_png_grid`/`native_png_grid` (`make_grid`, `*255+0.5`, clamp) (native_encoders.py:76) | to write | grid layout in Rust; encode `core/png_writer.rs` | L1 pixels |
+| 8 | HDF5 encoder `python_h5`: one contiguous dataset per key (python_encoders.py:53) | to write | `core/hdf5_writer*.rs` | L1 (h5py + `hdf5-reader`) |
+| 9 | HDF5 chunked + gzip (+shuffle), complex `{r,i}` compound, bool enum, vlen UTF-8 string attributes (kspace_export.py:71, h5_kspace_layout.py:26) | to write | `core/hdf5_writer*.rs`, type conventions from `core/hdf5_types.rs` | L1 |
+| 10 | `.npy` encoder `python_npy` (python_encoders.py:62) | to write | `core/npy_writer.rs` (descr table shared with `core/npy.rs`) | L2 |
+| 11 | `.npz` deflated `python_npz` (`np.savez_compressed`) (python_encoders.py:70) | to write | `core/npz_writer.rs` | L1 (zip dates and zlib bytes differ) |
+| 12 | `.npz` stored (`np.savez`; no owner caller) | to write | `core/npz_writer.rs` | L2 bar the zip dates |
+| 13 | atomic publish: temp sibling keeping the suffix, fsync, rename, temp removed on failure (safe_io.py:93) | to write | `core/publish.rs` | same visible behaviour |
+| 14 | `format_for` suffix table (service.py:107) | to write | `plane/writers/service.py` (closed table) | same names and errors |
+| 15 | `VolumeLayout.AS_GIVEN` (service.py:59) | to write | strided gather in `core/strided.rs` | as row 1 |
+| 16 | `VolumeLayout.SLICE_LAST` (array and affine columns permuted) (service.py:67) | to write | `core/strided.rs` + affine column permutation | L2 |
+| 17 | `VolumeLayout.CHANNEL_LAST` (a `moveaxis` view, affine kept) (service.py:77) | to write | `core/strided.rs` | L2 |
+| 18 | `WriterService.cast`: `OUTPUT_DTYPES`, round half to even then clip for integers, complex refused (service.py:127) | to write | `core/` cast kernel | bitwise |
+| 19 | `write_image` mode check `(dtype, channels)` -> PNG mode (service.py:171) | to write | `plane/writers/service.py` | same errors |
+| 20 | writer registry names `nifti`, `nifti_gz`, `png`, `png_grid`, `h5`, `npy`, `npz` (registry.py:20) | to write | `plane/writers/service.py` (closed table, native only) | same names |
+| 21 | `OutputWriter` channel transform: f64 `x * scale + offset`, then `cast` (output_writer.py:45) | to write | cast kernel (row 18) | bitwise |
+| 22 | `OutputWriter` frame order restore and frame-axis permutation (output_writer.py:59,70) | to write | `core/strided.rs` (a permuted view, no copy) | bitwise |
+| 23 | `OutputWriter` filename template and extension (output_writer.py:222) | Python by design: `str.format` over config placeholders | — | — |
+| 24 | `OutputWriter._to_numpy` (torch -> numpy) (output_writer.py:52) | Python by design: a torch detach at the boundary | — | — |
+| 25 | `VolumeAssembler` / `assemble_volume`: slices per `file_id`, gap/repeat refused, each volume written once (volume_assembler.py:19,47) | to write | Rust assembler | bitwise |
+| 26 | `KSpaceVolumeExporter`: slices per rung and volume, flush on the next `file_id`, manifest (kspace_export.py:101) | to write | Rust exporter over rows 9, 25 | L1 |
+| 27 | `write_kspace_volume` (kspace_export.py:48) | to write | rows 9, 13 | L1 |
+| 28 | `read_kspace_volume` (kspace_export.py:81) | exists (`read_hdf5`) | `core/hdf5.rs` | bitwise |
+| 29 | `is_kspace_export_dir` and the export manifest JSON (kspace_export.py:96,154) | Python by design: a path test and a JSON text file | — | — |
+| 30 | `nifti_export.write_slice_first_nifti` / `write_slice_last_nifti` (nifti_export.py:322,362) | to write (served by the plane `write_volume`) | rows 2, 4, 16 | L1 |
+| 31 | `nifti_export` geometry parse and read-back checks (nifti_export.py:215,395-595) | Python by design: XML header parsing and verification, no file write | — | — |
+| 32 | `writer_backend_provenance` (service.py:200) | to write | plane provenance (encoder settings, formats) | same keys |
+| 33 | `resolve_writer_backend` / `require_native` (native_encoders.py:36,41) | Python by design: the selector retires at the switch | — | — |
+| 34 | `h5_kspace_layout.rechunk_file` (h5py `w`, `src.copy`) (h5_kspace_layout.py:44) | to write (row 9 writes the datasets; copying arbitrary groups is wider than the subset) | `core/hdf5_writer*.rs` | L1 |
+| 35 | `contrast_registration.write_kspace_copy` (h5py `w`) (contrast_registration.py:140) | to write (as row 34) | `core/hdf5_writer*.rs` | L1 |
+| 36 | `regions.mask_cache.write_volume_cache` `np.savez_compressed` with an object array (mask_cache.py:322) | Python by design until the owner stores `qc_keys` as a string array: object arrays need pickle | row 11 for the numeric members | — |
+| 37 | `torch.save` stores (`lazy_encode.py:164`, `m4raw_coil_maps.py:204`, `hardware_warp_pose_set_builder.py:203`) and JSON/text writes | Python by design: pickle archives and text; the plane reads `.pt` only | — | — |
+
 ## Duplicates removed at the switch
 
 Each item below exists twice today, once in the path that runs and once in the plane. The owner
