@@ -257,9 +257,17 @@ case runs in a fresh child; peak RSS is VmHWM minus the import-only floor (45 Mi
 reads after warm-up, two invocations:
 - Whole series (12 MiB output): `pydicom.dcmread` per file, stacked, 58 to 64 ms (187 to 207 MiB/s),
   peak +36 MiB; `read_dicom` 4.1 to 9.5 ms (1.3 to 2.9 GiB/s), peak +27 MiB. 6x to 15x faster.
-- One slice (0.12 MiB output): pydicom 0.6 to 0.7 ms, peak +0.5 MiB; `read_dicom` with a one-slice
-  selector 1.3 to 1.8 ms, peak +2.0 to 2.2 MiB. The Rust single-slice read is slower here. Not
-  investigated; a likely cause is that it indexes the whole directory before selecting.
+- One slice of the same series (0.12 MiB output), selector `(48,)`: `read_dicom` 1.3 to 1.8 ms with
+  8 threads and 2.3 ms with one (2026-12-03 re-run, 9 reps, load average 10 to 12: 1.4 ms and 2.3 ms).
+  Peak +2 MiB over the numpy import floor. The earlier pydicom "0.6 to 0.7 ms" was one file read
+  with `dcmread`, not an ordered series read. The library facade reads every header to order the
+  series (`stop_before_pixels` on all 96 files), which is 40 ms here, so the Rust series read is
+  about 20x faster than the facade. Its cost is the header scan: all 96 headers are needed for the
+  IPP order and the spacing, so a series read cannot skip files.
+- One file (256x256 uint16, not in a series folder): `read_dicom` 0.17 ms against
+  `pydicom.dcmread(...).pixel_array` 0.9 ms. A file path never indexes its folder. Not done: a
+  single-parse path for one file (the picked file is opened twice, once for the header and once
+  for PixelData, because dicom-object exposes no PixelData offset). Not measured.
 - Not measured: compressed transfer syntaxes, enhanced multi-frame objects, cold cache, other CPUs.
 
 ## GPU (not built yet)
