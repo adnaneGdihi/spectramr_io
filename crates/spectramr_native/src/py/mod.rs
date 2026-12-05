@@ -5,11 +5,14 @@ mod alloc;
 mod arith;
 mod bart;
 mod classes;
+mod coils;
+mod coils_maps;
 mod fft;
 mod ismrmrd;
 mod kernels_conv;
 mod kernels_resample;
 mod kernels_select;
+mod linalg;
 mod masks;
 mod masks_rep;
 mod masks_traj;
@@ -92,5 +95,8 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     sample::register(m)?;
     classes::register(m)?;
     precision::register(m)?;
+    coils::register(m)?;
+    coils_maps::register(m)?;
+    linalg::register(m)?;
     runtime::register(m)
 }

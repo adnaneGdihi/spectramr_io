@@ -587,6 +587,79 @@ the same way. "Per-slice max" has no normalization owner under `src/spectramr/da
 `abs().max()` / `amax` grep finds only the synthetic marker, spike artefacts and `inspect`); the
 k-space robust rows stand in for it. Owner single-thread times moved between runs (ranges shown).
 
+## Coil operations (`coils/`, `kernels/linalg/`, not wired)
+
+Pure kernels on caller-owned outputs (inventory section 6); the transform layer keeps the
+decisions. One float64 Gram (`linalg::gram`, fixed 2048-column leaves, bitwise at any thread
+count), one Hermitian eigensolver (`linalg::Eigh`: Householder to a real tridiagonal, implicit QL;
+the first component of every vector real, as LAPACK `zheevd`), one coil mix (`linalg::mix`,
+`y = M x` in the data dtype) serve the noise covariance, whitening, compression and ESPIRiT.
+Bindings: `coil_dropout_keep_into`, `coil_subset_keep_into`, `d50_dead_into`, `zero_coils_into`,
+`mask_covariance_into`, `unit_coil_rss_into`, `sense_combine_into`, `fit_coil_bases_into`,
+`apply_coil_bases_into`, `espirit_maps_into`, `eigh_into`, `coil_gram_into`, `coil_mix_into`,
+`zca_whitener_into`; RSS reuses the existing `rss_into`. GIL released, overlap refused.
+
+| # | inventory row / owner | Rust | parity (worst measured) |
+|---|---|---|---|
+| 1 | `CoilDropout` keep set (`coil_subset.py:150`) | `dropout::dropout_keep_from` (owner's draws), `dropout_keep_stream` (`rng::Stream`) | bitwise given the draws; stream draws by distribution (fire rate) |
+| 2 | `CoilSubset` keep set | `dropout::subset_keep` | bitwise |
+| 3 | coil zeroing, `coil_keep`, Σ mask | `apply::{zero_coils_threads (ZeroRule::Multiply), mask_covariance}` | bitwise, NaN/inf/−0 included |
+| 4 | Sim2Rank D50 `coil_dropout` (`receive_adc.py:181`) | `dropout::{d50_n_drop, d50_dead_from, d50_dead_stream}`, `ZeroRule::Select` | `full` bitwise given the uniforms; `partial` through `fftc_into`: un-dropped coils bitwise, dropped 2e-6 rel |
+| 5 | `unit_coil_rss` (maps after a drop) | `combine::unit_coil_rss_threads` on `rss_eps_threads` | 2 ulp (torch's outer sum orders its last `post % (4 x vector width)` columns differently) |
+| 6 | `CoilCombineTransform` RSS / `rss_image` steps | existing `rss_into` | bitwise; `rss_per_channel` and `channel_groups` 1 ulp. Owner decision: `_rss_combine` (`kspace_coil_transforms.py:346`) gives `fft2c` a real RSS, and `_to_complex` (`fft_ops.py:69`) reads an even slice count as Re/Im pairs, so D = 2 returns one channel |
+| 7 | `CoilCombineTransform` `sense` step (`sum conj(S) x / (sum abs(S)^2 + eps)`, no solve) | `combine::sense_threads` | bitwise |
+| 8 | noise covariance (`m4raw_noise._coil_covariance`) | `linalg::gram` (masked, pooled) | 1e-14 rel (float64 owner) |
+| 9 | `CoilWhitening` whitener (`coil_basis.zca_whitener`, `coil_whitening._Basis`) | `linalg::zca` | 2 float32 ulp of `max abs(W)`; condition 1e-12 rel; refusals and messages the owner's |
+| 10 | whitening apply (`whiten_coils`) | `linalg::mix` | 1e-6 rel (float32 coil sum, both sides) |
+| 11 | SVD compression fit (`fit_svd_bases`, `svd` and `eigh`, calibration band, interleaved) | `compress::fit_bases_threads` | basis 2.4e-5 (bound 5e-5: the owner fits in complex64) after one sign (eigh) / phase (svd) per vector; projector likewise; energy per virtual coil 1e-5 |
+| 12 | SVD compression apply (`apply_svd_bases`) | `compress::apply_bases_threads` (`mix` with `B^H`) | 5e-5 rel given aligned bases |
+| 13 | ESPIRiT maps (`estimate_csm_espirit`, `espirit_sensitivity.py`) | `espirit::espirit_threads` | 1e-4 abs on unit-norm maps |
+| 14 | Cholesky noise factor (`coil_noise_model.coil_noise_factor`) | — | not ported: SSDU noise injection, not the data layer; the data-layer whitener is ZCA (row 9) |
+| 15 | `coil_plan` resolver, layout mode table, `ComplexToReal` | — | not ported: configuration / layout only |
+| 16 | `estimate_csm_espirit(return_subspace=True)` (null projector, two leading eigenvalues) | — | not ported; the per-pixel `Eigh` already has them |
+
+Phase and sign: a singular vector is defined up to a unit factor. Native vectors have their first
+component above `1e-12 max abs(v)` real and positive (`linalg::fix_phase`). LAPACK's `eigh` vectors
+have a real first component of unspecified sign, so the eigh basis matches the owner's up to one
+sign per vector; `svd` (`gesdd`) states no convention, so up to one phase. `B B^H` and the
+compressed energy do not depend on it. ESPIRiT maps are phase-referenced to a coil by both
+implementations, so they compare elementwise.
+
+Peak memory beyond the output: the Gram leaves (`S x ceil(N / 2048) x C (C + 1) / 2` complex128,
+1.7 MB for 16 slices of 16 coils at 320^2); `Eigh` `n^2 + 3 n` complex128; whitening and
+compression `(C + K) x 64` complex values per thread. ESPIRiT holds
+`A^T` (`k^2 C x patches`), `P` (`(k^2 C)^2` complex128, 5.3 MB at 16 coils, kernel 6), the
+correlation and a pixel-major copy of the output; the owner holds a `(keep, C, H, W)` image stack
+and the `(H W, C, C)` Gram (about 1 GB at 16 coils, 320^2, 100 kept vectors, complex64).
+
+### Throughput (coil kernels vs the Python owners)
+
+Median of 20 calls after 3 warm-ups, run twice (ranges span both runs), this host (AVX-512), torch
+threads = native threads (`threads=`; `RAYON_NUM_THREADS` for `rss_into`, one process per count).
+Synthetic rank-8 data plus noise, complex64. Times in ms. ESPIRiT: median of 5 after 1 warm-up, one
+run, default settings (kernel 6, ACS 24, 48 vectors kept), max abs error against the owner 1.1e-5.
+
+| case | threads | owner | native | native / owner speed |
+|---|---|---|---|---|
+| compression fit 16 -> 8 coils, 16 x 16 x 320^2 (`fit_svd_bases`, svd) | 1 | 1403-1411 | 214 | 6.6x |
+| | 4 | 927-933 | 64 | 14.5x |
+| compression apply 16 -> 8 (`apply_svd_bases`) | 1 | 45.8-46.2 | 44.7-45.9 | 1.0x |
+| | 4 | 24.7-24.9 | 16.6 | 1.5x |
+| whitener fit (`zca_whitener`, 16 x 16) | 1 | 0.12 | 0.035 | 3.4x |
+| | 4 | 0.15 | 0.04 | 3.6x |
+| whitening apply 16 x 320^2 (`whiten_coils`) | 1 | 2.25-2.27 | 4.85-5.04 | **0.45x (slower)** |
+| | 4 | 1.73-2.00 | 1.74-1.77 | 0.97-1.15x |
+| RSS 16 x 320^2 (`sqrt(sum abs(x)^2)`) | 1 | 7.19-7.20 | 1.31-1.40 | 5.1-5.5x |
+| | 4 | 2.94-4.30 | 0.69 | 4.3-6.2x |
+| ESPIRiT maps 8 x 128^2 (`estimate_csm_espirit`) | 1 | 201 | 167 | 1.2x |
+| | 4 | 149 | 115 | 1.3x |
+
+Where native is slower: whitening on one thread. The owner is one MKL `cgemm`
+(16 x 16 by 16 x 102400, about 47 GFLOP/s); `linalg::mix` blocks 4 outputs by 16 columns in
+registers in the data dtype with no FMA (so the sum order is fixed and thread-independent) and
+reaches about half of that. Blocking it cut the single-thread time from 9.0 ms to 4.9 ms; on four
+threads it is level.
+
 ## Duplicates removed at the switch
 
 Each item below exists twice today, once in the path that runs and once in the plane. The owner
