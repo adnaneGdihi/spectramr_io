@@ -843,6 +843,38 @@ uniforms injected at the `n + 2Cn` layout, and its hits at a lower θ are a subs
 gain) equals a scalar broadcast at 1, 2 and 7 threads; moving D46 onto it left every non-NaN
 output bit unchanged (a NaN's sign bit may differ: the row loop vectorises).
 
+Families ii-v (`degrade_{windows,sampling,blur,motion,phase,fields,emi,receive,fold}_golden.npz`,
+`(2, 4, 8, 6)` except blur `(1, 2, 16, 14)` and fold `(2, 3, 16, 6)`), worst error over the four
+θ, of the output's max, given the owner's draws; bound `FFT_RTOL = 1e-6` unless stated:
+
+| op | complex | real | note |
+|---|---|---|---|
+| gibbs, t2star_blur, zero_fill_interp, recon_apodization (3 windows) | 2.0e-7 | 2.0e-7 | per-point window |
+| resolution_snr, antialias_rolloff (`noise`) | 2.1e-7 | 2.0e-7 | antialias without noise is bitwise |
+| vd_cartesian, vd_undersamp, core kspace_undersample | 1.6e-7 | 2.1e-7 | the owner's line draws |
+| core gaussian_blur | 3.3e-7 | 4.0e-7 | separable `kernels::conv`, float64 taps |
+| translation_drift, sudden/random_motion, core motion, mechanical_vibration | 2.1e-7 | 2.0e-7 | `kspace::ramp` |
+| stimulated_echo, eddy, gradient_delay | 1.6e-7 | 2.0e-7 | |
+| iq_ghost, concomitant_phase | bitwise | bitwise | no FFT |
+| coil_miscal | 4.3e-8 | 4.2e-8 | no FFT; libm `cos` |
+| emi, emi_burst, correlated_coil_noise | 1.9e-7 | 1.7e-7 | |
+| fov_foldover | 2.2e-7 | 1.9e-7 | PE-only FFT on a `3 H` pad |
+
+At a larger plane (`degrade_large_golden.npz`, `(1, 2, 40, 33)`, odd W): resolution_snr 2.7e-7,
+vd_undersamp 2.8e-7, emi 2.9e-7. Non-finite inputs: NaN and inf positions agree with the owner
+for every op whose non-finite case is recorded, except where the owner's arithmetic spreads them
+and native's does not, which the test pins instead: `gibbs` and `emi` at θ = 0 return `x` where
+the owner smears a NaN over the plane through the FFT pair, and `gaussian_blur`'s non-finite set
+is the input's dilated by the kernel (through the reflect pad), a subset of torch's (its conv turns
+an inf's neighbours into NaN). Complex additions follow torch's `a + alpha b` form
+(`elementwise::add_alpha`), so an infinite part makes its partner NaN as in torch.
+
+Native draws (`tests/test_degrade_native_draws.py`): each op's output equals its output with the
+stream's values injected at the documented layout; the readout phase of the motion ops satisfies
+`r(2θ) = r(θ)^2`; `coil_miscal`'s and `emi`'s deviations are linear in θ; vd_cartesian's and core
+kspace_undersample's kept lines shrink with θ; core motion's moved lines and `emi_burst`'s burst
+lines at a lower θ are a subset of the higher θ's, with the same values.
+
 ### Throughput (`degrade_into` vs the owner through its binder)
 
 Input `(1, 16, 320, 320)` complex64: one slice with 16 coils (`rician` on its magnitude), θ = 0.6,
@@ -876,6 +908,34 @@ The k-space families, same protocol (θ = 0.6, `coil_dropout` in `partial` mode)
 | | 4 | 15.6-15.7 | 5.91-5.94 | 2.6-2.7x |
 | spike | 1 | 109.0-109.1 | 19.6-19.9 | 5.5-5.6x |
 | | 4 | 59.5-60.5 | 10.5-13.8 | 4.4-5.6x |
+
+Families ii-v, same protocol, one run each:
+
+| pair | t=1 owner | t=1 native | speed | t=4 owner | t=4 native | speed |
+|---|---|---|---|---|---|---|
+| gibbs | 32.2 | 17.8 | 1.8x | 17.2 | 16.4 | 1.04x |
+| recon_apodization | 32.8 | 17.8 | 1.9x | 21.9 | 8.7 | 2.5x |
+| resolution_snr | 59.6 | 38.4 | 1.6x | 47.8 | 22.4 | 2.1x |
+| vd_cartesian | 29.9 | 15.5 | 1.9x | 21.5 | 9.9 | 2.2x |
+| core gaussian_blur | 76.0 | 20.2 | 3.8x | 60.3 | 12.4 | 4.9x |
+| core kspace_undersample | 36.7 | 16.4 | 2.2x | 20.6 | 7.6 | 2.7x |
+| translation_drift | 39.9 | 17.1 | 2.3x | 22.2 | 8.5 | 2.6x |
+| random_motion | 21.6 | 16.8 | 1.3x | 23.5 | 8.6 | 2.7x |
+| mechanical_vibration | 35.0 | 16.8 | 2.1x | 22.8 | 8.1 | 2.8x |
+| eddy | 30.2 | 15.9 | 1.9x | 20.3 | 7.6 | 2.7x |
+| iq_ghost | 35.5 | 13.1 | 2.7x | 22.5 | 12.7 | 1.8x |
+| coil_miscal | 3.5 | 4.5 | **0.78x (slower)** | 2.7 | 4.2 | **0.64x (slower)** |
+| core motion | 39.5 | 16.4 | 2.4x | 25.1 | 7.5 | 3.3x |
+| emi | 48.8 | 25.6 | 1.9x | 29.8 | 15.4 | 1.9x |
+| emi_burst | 49.8 | 21.9 | 2.3x | 31.9 | 11.3 | 2.8x |
+| correlated_coil_noise | 77.3 | 46.8 | 1.7x | 52.6 | 19.7 | 2.7x |
+| fov_foldover | 132.2 | 59.6 | 2.2x | 71.7 | 40.5 | 1.8x |
+| stimulated_echo | 40.5 | 16.1 | 2.5x | 25.3 | 7.9 | 3.2x |
+| gradient_delay | 40.7 | 13.6 | 3.0x | 26.5 | 7.4 | 3.6x |
+
+Not scaling on four threads, cause not profiled: `gibbs`; `iq_ghost` (its mirror-add loop is
+serial) and `emi` (its tone sum per row is serial) are the likely costs there. Slower: `coil_miscal` builds its map with four libm `cos` per pixel
+serially, where the owner's are vectorised SLEEF. Not measured: other CPUs, the cluster.
 
 `coil_dropout` transforms only the dead coils' planes (5 of 16 here), where the owner transforms
 all 16; its planes run one after another, so four threads do not help (one plane is too small to
