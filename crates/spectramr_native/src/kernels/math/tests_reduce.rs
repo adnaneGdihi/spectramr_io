@@ -1,7 +1,7 @@
 //! Arithmetic kernels: scalar references across chunk boundaries, bitwise thread independence.
 
 use super::elementwise::{CHUNK, Unary, magnitude_threads, unary_threads};
-use super::reduce::{BLOCK, Ddof, max, mean, min, rss_threads, std, sum, sum_f64};
+use super::reduce::{BLOCK, Ddof, max, mean, mean_complex, min, rss_threads, std, sum, sum_f64};
 use num_complex::Complex;
 
 const THREADS: [usize; 5] = [1, 2, 3, 4, 7];
@@ -222,4 +222,23 @@ fn rss_sums_coils_in_order_and_is_thread_independent() {
     assert!(rss_threads(&z[..8], &[2, 4], 2, &mut out, 1).is_err());
     assert!(rss_threads(&z[..8], &[2, 4], 1, &mut out[..3], 1).is_err());
     assert!(rss_threads(&z[..8], &[usize::MAX, 4], 1, &mut out, 1).is_err());
+}
+
+#[test]
+fn complex_mean_is_the_real_mean_of_each_part_at_every_thread_count() {
+    let re = data(BLOCK * 3 + 11);
+    let im: Vec<f32> = re.iter().rev().map(|v| -v).collect();
+    let z: Vec<Complex<f32>> = re
+        .iter()
+        .zip(&im)
+        .map(|(&a, &b)| Complex::new(a, b))
+        .collect();
+    let want = (mean(&re, 1).unwrap(), mean(&im, 1).unwrap());
+    for t in THREADS {
+        let m = mean_complex(&z, t).unwrap();
+        assert_eq!(
+            (m.re.to_bits(), m.im.to_bits()),
+            (want.0.to_bits(), want.1.to_bits())
+        );
+    }
 }

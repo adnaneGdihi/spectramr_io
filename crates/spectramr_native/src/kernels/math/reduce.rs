@@ -23,12 +23,14 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::limits::try_zeroed;
+use super::super::super::core::reader::Sample;
 use super::super::super::core::scoped_par;
 use super::super::select;
 use super::Real;
 use super::elementwise::CHUNK;
 use multiversion::multiversion;
 use num_complex::Complex;
+use std::ops::Add;
 
 /// Leaf size: 32 KiB of float64, an L1-resident unit.
 pub const BLOCK: usize = 4096;
@@ -58,8 +60,17 @@ fn leaf_sum<T: Real>(x: &[T], center: f64, square: bool) -> f64 {
     ((l[0] + l[1]) + (l[2] + l[3])) + ((l[4] + l[5]) + (l[6] + l[7]))
 }
 
+/// [`leaf_sum`]'s lanes and lane combination on complex values, Re and Im each in float64.
+fn leaf_sum_complex<T: Real>(x: &[Complex<T>]) -> Complex<f64> {
+    let mut l = [Complex::<f64>::default(); 8];
+    for (i, z) in x.iter().enumerate() {
+        l[i % 8] += Complex::new(z.re.to_f64(), z.im.to_f64());
+    }
+    ((l[0] + l[1]) + (l[2] + l[3])) + ((l[4] + l[5]) + (l[6] + l[7]))
+}
+
 /// Pairwise, level by level, in place.
-fn combine(p: &mut Vec<f64>) -> f64 {
+fn combine<A: Copy + Default + Add<Output = A>>(p: &mut Vec<A>) -> A {
     while p.len() > 1 {
         let half = p.len().div_ceil(2);
         for i in 0..half {
@@ -71,11 +82,15 @@ fn combine(p: &mut Vec<f64>) -> f64 {
         }
         p.truncate(half);
     }
-    p.first().copied().unwrap_or(0.0)
+    p.first().copied().unwrap_or_default()
 }
 
-fn leaves<T: Sync>(x: &[T], threads: usize, f: impl Fn(&[T]) -> f64 + Sync) -> Result<Vec<f64>> {
-    let mut p = try_zeroed::<f64>(x.len().div_ceil(BLOCK), "the leaf sums")?;
+fn leaves<T: Sync, A: Sample + Send>(
+    x: &[T],
+    threads: usize,
+    f: impl Fn(&[T]) -> A + Sync,
+) -> Result<Vec<A>> {
+    let mut p = try_zeroed::<A>(x.len().div_ceil(BLOCK), "the leaf sums")?;
     scoped_par::try_for_each_run(&mut p, 1, threads, |first, run| -> Result<()> {
         for (k, o) in run.iter_mut().enumerate() {
             let s = (first + k) * BLOCK;
@@ -109,6 +124,12 @@ pub fn sum<T: Real>(x: &[T], threads: usize) -> Result<T> {
 
 pub fn mean<T: Real>(x: &[T], threads: usize) -> Result<T> {
     Ok(T::from_f64(sum_f64(x, threads)? / x.len() as f64))
+}
+
+/// Complex mean: Re and Im summed in float64 with the fixed tree, each rounded once.
+pub fn mean_complex<T: Real>(x: &[Complex<T>], threads: usize) -> Result<Complex<T>> {
+    let s = combine(&mut leaves(x, threads, leaf_sum_complex)?) / x.len() as f64;
+    Ok(Complex::new(T::from_f64(s.re), T::from_f64(s.im)))
 }
 
 pub fn std<T: Real>(x: &[T], ddof: Ddof, threads: usize) -> Result<T> {
@@ -179,7 +200,7 @@ fn accumulate<M: Magnitude>(acc: &mut [M::R], src: &[M]) {
 
 /// torch's outer-dimension sum: rows in groups of 16 summed in order, the group sums added in
 /// order (bitwise against `torch.sum(dim=0)` from 1 to 100 coils).
-const COIL_GROUP: usize = 16;
+pub const COIL_GROUP: usize = 16;
 
 /// `dst[pre, post] = sqrt(sum_c |src[pre, c, post]|^2)` for `shape = (pre, c, post)` around
 /// `axis`; `dst` holds `pre * post` elements (keepdim is a reshape the caller makes).

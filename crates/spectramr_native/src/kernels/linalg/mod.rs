@@ -1,5 +1,6 @@
 //! Dense complex linear algebra of the coil operations (SPEC-DATA-PLANE-001 §4, "dense LA").
 //!
+//! - [`chol::cholesky`]: the lower Cholesky factor of a small real SPD matrix.
 //! - [`eigh::Eigh`]: the one Hermitian eigendecomposition (Householder + implicit QL, float64).
 //! - [`gram`]: `x x^H / count` over coil rows, float64 accumulation in a fixed leaf order.
 //! - [`mix`]: a `K x C` coil mixing `y = M x` along the coil axis (whitening and compression).
@@ -11,6 +12,7 @@
 //! bitwise ITK) and `sample/geometry.rs` (a 3x3 Jacobi matched to nibabel) stay separate: a general
 //! routine cannot reproduce their rounding, which their goldens pin.
 
+pub mod chol;
 pub mod eigh;
 pub mod gram;
 pub mod mix;

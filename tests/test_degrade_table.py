@@ -71,7 +71,7 @@ def test_unknown_planned_and_bad_calls_raise():
     with pytest.raises(ValueError, match="unknown source"):
         native.degrade_into("elsewhere", "rician", x, out, 0.5, 1)
     with pytest.raises(NotImplementedError, match="planned"):
-        native.degrade_into("physics_registry", "spike", x, out, 0.5, 1)
+        native.degrade_into("physics_registry", "b0", x, out, 0.5, 1)
     with pytest.raises(NotImplementedError, match="planned"):
         native.degrade_into("twin_native", "noise", x, out, 0.5, 1)
     with pytest.raises(TypeError, match="unexpected keyword"):
@@ -103,7 +103,8 @@ def test_theta_is_clamped_as_the_owner_clamps_it():
 
     def run(theta, source="physics_registry", axis="rician"):
         out = np.empty_like(x)
-        native.degrade_into(source, axis, x, out, theta, 7)
+        pool = "call" if axis == "contrast" else None
+        native.degrade_into(source, axis, x, out, theta, 7, pool=pool)
         return out
 
     np.testing.assert_array_equal(run(float("nan")), run(1.0))

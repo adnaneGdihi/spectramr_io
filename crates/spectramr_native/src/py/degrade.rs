@@ -2,7 +2,7 @@
 //! `degrade_table`. `x` is the loader's canonical `(slices, C, PE, RO)`, complex64 or float32;
 //! `out` has its shape and dtype and does not overlap it. The GIL is released around the kernel.
 
-use super::super::degrade::{self, Call, Data, DataMut, Draws, Source, Status};
+use super::super::degrade::{self, Call, Data, DataMut, Draws, Opt, Pool, Source, Status};
 use super::plane::{dtype_name, err, no_overlap, shape_of, threads_of};
 use num_complex::Complex;
 use numpy::{PyReadonlyArrayDyn, PyReadwriteArrayDyn};
@@ -11,10 +11,12 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 /// `(source, axis)` at severity `theta` on `x` into `out`, seeded from `master_seed` as the owner
-/// seeds it. `options` are the axis kwargs (floats); `draws` maps a draw name to the owner's
-/// recorded float32 values (parity); without it the draws come from the native stream.
+/// seeds it. `options` are the axis kwargs (numbers, strings or `None`); `draws` maps a draw name
+/// to the owner's recorded float32 values (parity); without it the draws come from the native
+/// stream. `pool` (`"call"` or `"sample"`) is required by, and only accepted for, the
+/// core-library ops that pool a statistic (`gaussian_noise`, `rician_noise`, `contrast`).
 #[pyfunction]
-#[pyo3(signature = (source, axis, x, out, theta, master_seed, options=None, draws=None, threads=None))]
+#[pyo3(signature = (source, axis, x, out, theta, master_seed, options=None, draws=None, threads=None, pool=None))]
 #[allow(clippy::too_many_arguments)]
 fn degrade_into(
     py: Python<'_>,
@@ -27,6 +29,7 @@ fn degrade_into(
     options: Option<&Bound<'_, PyDict>>,
     draws: Option<&Bound<'_, PyDict>>,
     threads: Option<usize>,
+    pool: Option<&str>,
 ) -> PyResult<()> {
     let src = Source::parse(source).map_err(err)?;
     degrade::check_name(src, axis).map_err(err)?;
@@ -42,7 +45,14 @@ fn degrade_into(
     }
     let mut opts = Vec::new();
     for (k, v) in options.into_iter().flat_map(|d| d.iter()) {
-        opts.push((k.extract::<String>()?, v.extract::<f64>()?));
+        let v = if v.is_none() {
+            Opt::Null
+        } else if let Ok(s) = v.extract::<String>() {
+            Opt::Str(s)
+        } else {
+            Opt::Num(v.extract::<f64>()?)
+        };
+        opts.push((k.extract::<String>()?, v));
     }
     let mut given = Vec::new();
     for (k, v) in draws.into_iter().flat_map(|d| d.iter()) {
@@ -60,6 +70,16 @@ fn degrade_into(
         theta,
         master_seed,
         threads: threads_of(threads)?,
+        pool: match pool {
+            None => None,
+            Some("call") => Some(Pool::Call),
+            Some("sample") => Some(Pool::Sample),
+            Some(p) => {
+                return Err(PyValueError::new_err(format!(
+                    "pool must be 'call' or 'sample', got {p:?}"
+                )));
+            }
+        },
     };
     let (dx, dy) = (dtype_name("x", x)?, dtype_name("out", out)?);
     if dx != dy {

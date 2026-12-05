@@ -11,7 +11,7 @@
 //! per 4 outputs. Scratch per thread: `(C + K) x TILE` complex values (16 KiB at 16 coils).
 
 use super::super::super::core::error::{Error, Result};
-use super::super::super::core::scoped_par::{self, PAR_MIN_BYTES};
+use super::super::super::core::scoped_par;
 use super::super::math::Real;
 use super::{Planes, PlanesMut};
 use multiversion::multiversion;
@@ -81,11 +81,7 @@ pub fn mix_threads<T: Real>(
         return Ok(());
     }
     let bytes = pre * (c + k) * post * 2 * std::mem::size_of::<T>();
-    let t = if bytes < PAR_MIN_BYTES {
-        1
-    } else {
-        threads.max(1)
-    };
+    let t = scoped_par::threads_for(bytes, threads);
     let span = post.div_ceil(t).div_ceil(TILE).max(1) * TILE;
     let parts = post.div_ceil(span);
     // Every output row cut at the same column boundaries; part `j` gets segment `j` of every row.

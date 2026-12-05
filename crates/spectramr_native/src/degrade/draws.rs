@@ -7,14 +7,12 @@
 //! only its own counters: its realisation does not depend on the batch, the chunking or the
 //! thread count, and it does not depend on θ (the seed does not), so a corruption that scales a
 //! draw by θ is nested in θ.
+//! Kernels whose draws are a selection keep their own layout and say so: D50 the sub-streams of
+//! `coils/dropout.rs`, D3 one stream permutation per call.
 
 use super::super::core::error::{Error, Result};
-use super::super::core::scoped_par;
 use super::super::rng::Stream;
 use std::sync::atomic::{AtomicBool, Ordering};
-
-/// Elements per piece of a parallel loop (64 KiB of complex64).
-pub const CHUNK: usize = 8192;
 
 /// The owner's draws by name, each in the owner's layout; empty for native draws.
 #[derive(Default)]
@@ -60,7 +58,7 @@ impl Draws {
         }
     }
 
-    fn take(&self, name: &str) -> Option<&[f32]> {
+    pub(super) fn take(&self, name: &str) -> Option<&[f32]> {
         let i = self.given.iter().position(|(k, _)| k == name)?;
         self.used[i].store(true, Ordering::Relaxed);
         Some(&self.given[i].1)
@@ -157,21 +155,6 @@ impl<'a> Src<'a> {
         self.fill(b * self.per, &mut v)?;
         Ok(v)
     }
-}
-
-/// `f(start, piece)` over `buf` cut into `CHUNK` pieces, the pieces split across `threads`; a
-/// piece's work must depend only on `start`, so the result does not depend on the thread count.
-pub fn for_chunks<T: Send>(
-    buf: &mut [T],
-    threads: usize,
-    f: impl Fn(usize, &mut [T]) -> Result<()> + Sync,
-) -> Result<()> {
-    scoped_par::try_for_each_run(buf, CHUNK, threads, |first, run| {
-        for (k, piece) in run.chunks_mut(CHUNK).enumerate() {
-            f((first + k) * CHUNK, piece)?;
-        }
-        Ok(())
-    })
 }
 
 /// `(sample, offset in piece, len)` for each run of one sample in `[start, start + len)`.

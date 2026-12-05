@@ -14,16 +14,34 @@
 //! Equivalence and draws: per kernel module. Peak memory: the output, plus one complex copy of
 //! the input when a registry op runs on a real input, plus what the kernel states.
 
+mod blur;
+mod burst;
+mod coils;
 mod domain;
 mod draws;
+mod fields;
+mod fold;
+mod interference;
+mod kspace;
 mod level;
+mod lines;
+mod motion;
 mod noise;
+mod phase;
 mod receive;
 mod table;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_coils;
+#[cfg(test)]
+mod tests_lines;
+#[cfg(test)]
 mod tests_ops;
+#[cfg(test)]
+mod tests_pool;
+mod undersample;
+mod windows;
 
 use super::core::error::{Error, Result};
 use super::rng::{Item, Stream, derive_seed};
@@ -54,8 +72,16 @@ pub enum Applied {
     Identity,
 }
 
+/// What a core-library statistic (the noise ops' σ, `contrast`'s mean) is taken over: the whole
+/// call, as the owner does (`simulator.py`), or each sample alone. No default: the caller picks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pool {
+    Call,
+    Sample,
+}
+
 /// One call. `shape` is `(B, C, H, W)`; `threads` bounds the parallel loops (the result does not
-/// depend on it).
+/// depend on it). `pool` is required by, and only read by, the ops that pool a statistic.
 pub struct Call<'a> {
     pub source: Source,
     pub name: &'a str,
@@ -63,6 +89,15 @@ pub struct Call<'a> {
     pub theta: f64,
     pub master_seed: i128,
     pub threads: usize,
+    pub pool: Option<Pool>,
+}
+
+/// An axis kwarg's value: a number, a string (an enumerated option) or Python's `None`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Opt {
+    Num(f64),
+    Str(String),
+    Null,
 }
 
 /// What a kernel reads: geometry, θ, its options and its draws.
@@ -71,17 +106,69 @@ pub struct Ctx<'a> {
     pub theta: f64,
     pub stream: Stream,
     pub threads: usize,
-    opts: &'a [(String, f64)],
+    pub pool: Pool,
+    opts: &'a [(String, Opt)],
     pub draws: &'a Draws,
 }
 
 impl Ctx<'_> {
-    /// The option `name`, or the owner's default.
-    pub fn opt(&self, name: &str, default: f64) -> f64 {
-        self.opts
-            .iter()
-            .find(|(k, _)| k == name)
-            .map_or(default, |(_, v)| *v)
+    fn find(&self, name: &str) -> Option<&Opt> {
+        self.opts.iter().find(|(k, _)| k == name).map(|(_, v)| v)
+    }
+
+    fn wrong(name: &str, want: &str, v: &Opt) -> Error {
+        Error::Type(format!("option {name:?} must be {want}, got {v:?}"))
+    }
+
+    /// The number `name` when given.
+    pub fn opt_given(&self, name: &str) -> Result<Option<f64>> {
+        match self.find(name) {
+            None => Ok(None),
+            Some(Opt::Num(v)) => Ok(Some(*v)),
+            Some(v) => Err(Self::wrong(name, "a number", v)),
+        }
+    }
+
+    /// The number `name`, or the owner's default.
+    pub fn opt(&self, name: &str, default: f64) -> Result<f64> {
+        Ok(self.opt_given(name)?.unwrap_or(default))
+    }
+
+    /// The string `name`, or the owner's default.
+    pub fn opt_str<'s>(&'s self, name: &str, default: &'s str) -> Result<&'s str> {
+        match self.find(name) {
+            None => Ok(default),
+            Some(Opt::Str(v)) => Ok(v),
+            Some(v) => Err(Self::wrong(name, "a string", v)),
+        }
+    }
+
+    /// The count `name` (a non-negative integer), `None` when absent or `None`.
+    pub fn opt_count(&self, name: &str) -> Result<Option<usize>> {
+        match self.find(name) {
+            None | Some(Opt::Null) => Ok(None),
+            Some(Opt::Num(v)) if *v >= 0.0 && v.fract() == 0.0 => Ok(Some(*v as usize)),
+            Some(v) => Err(Self::wrong(name, "a non-negative integer or None", v)),
+        }
+    }
+
+    /// `(override, endpoint)`: the θ-scaled `over` when given, and the θ = 1 `endpoint` (default
+    /// `default`); both given with a changed endpoint raises, as `reject_override_with_endpoint`.
+    pub fn endpoint_override(
+        &self,
+        axis: &str,
+        over: &str,
+        endpoint: &str,
+        default: f64,
+    ) -> Result<(Option<f64>, f64)> {
+        let (given, value) = (self.opt_given(over)?, self.opt(endpoint, default)?);
+        if given.is_some() && value != default {
+            return Err(Error::Value(format!(
+                "{axis}: {over} (the theta-scaled value itself) and {endpoint}={value:?} \
+                 (a non-default theta=1 endpoint) cannot be combined; pass one"
+            )));
+        }
+        Ok((given, value))
     }
 
     /// Elements of one sample, `C * H * W`.
@@ -125,6 +212,11 @@ fn check_io(shape: [usize; 4], x: &Data, out: &DataMut) -> Result<()> {
     Ok(())
 }
 
+/// Whether `name` pools a statistic, so a call to it must state its [`Pool`].
+pub fn pools(source: Source, name: &str) -> Result<bool> {
+    table::lookup(source, name).map(|op| op.pooled)
+}
+
 /// The checks [`apply`] makes on the name alone (unknown, refused, not ported).
 pub fn check_name(source: Source, name: &str) -> Result<()> {
     table::lookup(source, name).map(|_| ())
@@ -135,7 +227,7 @@ pub fn apply(
     call: &Call,
     x: Data,
     out: DataMut,
-    opts: &[(String, f64)],
+    opts: &[(String, Opt)],
     draws: &Draws,
 ) -> Result<()> {
     let op = table::lookup(call.source, call.name)?;
@@ -160,6 +252,23 @@ pub fn apply(
             )));
         }
     }
+    let pool = match (op.pooled, call.pool) {
+        (true, Some(p)) => p,
+        (false, None) => Pool::Call,
+        (true, None) => {
+            return Err(Error::Value(format!(
+                "{:?} pools a statistic: pass pool 'call' (over the whole call, as the owner) or \
+                 'sample' (each sample alone)",
+                call.name
+            )));
+        }
+        (false, Some(_)) => {
+            return Err(Error::Value(format!(
+                "{:?} pools no statistic, so pool is not read",
+                call.name
+            )));
+        }
+    };
     draws.check(op.draws)?;
     let theta = match call.source {
         Source::Registry => clamp_theta(call.theta),
@@ -170,6 +279,7 @@ pub fn apply(
         theta,
         stream: Stream::from_seed(axis_seed(call.source, call.name, call.master_seed)?),
         threads: call.threads.max(1),
+        pool,
         opts,
         draws,
     };
