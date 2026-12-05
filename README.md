@@ -426,6 +426,28 @@ Where the existing path is faster:
 - The windowed-sinc and Gaussian interpolators.
 - The torch elastic path (`elastic_torch.py` imports a module that no longer exists).
 
+## Goldens from the retired Python readers (DICOM, MAT, PNG)
+
+The Python data path is being deleted, so where a Rust reader differed from it, the Rust reader now
+returns the old result. The oracle is a frozen golden, not a live Python reader:
+`tests/goldens/{dicom,mat,png}_strategy.npz` hold each case's input file bytes and the Python output,
+with the library versions; `tests/goldens/make_*_golden.py` regenerate them while the Python path
+still exists (`PYTHONPATH=src python native/tests/goldens/make_dicom_golden.py`).
+
+- **DICOM** (`read_dicom(..., float_dtype="float32" | "float64")`): bitwise `DicomStrategy` in
+  single and double precision. A lone RescaleSlope or RescaleIntercept is applied with the other at
+  its identity; float32 rescales as NumPy does (`f32(x) * f32(slope)`, then `+ f32(inter)`, each
+  rounded), so the route casts nothing. Slice order, affine and Enhanced MR frames still differ
+  (`core/dicom_plan.rs`); that is an open owner decision.
+- **MAT v7.3**: the HDF5 dataspace's axes in C order, as h5py and `MatStrategy` returned them
+  (MATLAB's dims stay in `attrs["matlab_dims"]`), read as the HDF5 box with no transpose. Bitwise for
+  real, complex, integer and logical data, 1-D to 4-D, except where `MatStrategy` built complex values
+  as `real + 1j * imag`: an infinite or NaN imaginary part gave a NaN real part, and -0.0 became +0.0.
+  `tests/test_mat_golden.py` pins exactly those cases.
+- **PNG** (`read_png(path, mode="L")`, `core/png_luma.rs`): bitwise Pillow 13 `convert("L")` for every
+  kind (grey 1-16 bit, grey+alpha, RGB, RGBA, palette, tRNS, Adam7). The as-stored `read_png` is
+  unchanged.
+
 ## GPU (not built yet)
 
 The `cuda` cargo feature is off. When a profile shows a host-side step that belongs on the device,

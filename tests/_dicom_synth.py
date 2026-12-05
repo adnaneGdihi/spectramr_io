@@ -145,7 +145,12 @@ def _planes(path: Path):
         ps = find("PixelMeasuresSequence" if fg else None, "PixelSpacing")
         tr = "PixelValueTransformationSequence" if fg else None
         slope, inter = find(tr, "RescaleSlope"), find(tr, "RescaleIntercept")
-        resc = None if slope is None or inter is None else (float(slope), float(inter))
+        # A lone tag rescales with the other at its identity, as the native reader applies it.
+        resc = (
+            None
+            if slope is None and inter is None
+            else (float(1 if slope is None else slope), float(0 if inter is None else inter))
+        )
         out.append((raw[k], np.array(ipp, float), iop[:3], iop[3:], np.array(ps, float), resc))
     return out
 

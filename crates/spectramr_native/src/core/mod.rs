@@ -65,6 +65,7 @@ mod nrrd_header;
 #[cfg(test)]
 mod nrrd_tests;
 pub mod philox;
+pub mod png_luma;
 pub mod png_read;
 pub mod png_writer;
 pub mod poisson;

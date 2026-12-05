@@ -21,7 +21,7 @@ pub struct Member {
 pub enum Bytes {
     /// Stored: the file and the offset of the member's first byte.
     Stored(File, u64),
-    Deflated(Stream),
+    Deflated(Box<Stream>),
 }
 
 /// `N` bytes at `i`, zeros past the end: every caller reads inside a record whose length it
@@ -213,7 +213,9 @@ pub fn read_member(file: File, m: &Member) -> Result<Bytes> {
                     m.key
                 )));
             }
-            Ok(Bytes::Deflated(Stream::new(file, data, m.packed, m.size)?))
+            Ok(Bytes::Deflated(Box::new(Stream::new(
+                file, data, m.packed, m.size,
+            )?)))
         }
         0 => Err(corrupt("stored member whose sizes differ")),
         other => Err(Error::Unsupported(format!(

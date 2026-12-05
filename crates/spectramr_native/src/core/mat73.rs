@@ -1,12 +1,11 @@
 //! MATLAB v7.3 `.mat` variables: an HDF5 dataset read by the native HDF5 reader, with MATLAB's
 //! complex compound (`real`, `imag`) and its `MATLAB_class` attribute.
 //!
-//! Axis convention: MATLAB stores column-major, and HDF5 is row-major with the dims reversed. A
-//! MATLAB array of dims `(m, n)` is an HDF5 dataset of shape `(n, m)`, and its bytes are the
-//! Fortran layout of `(m, n)`. So the result has MATLAB's dims with `Order::F`, and the box is
-//! read with the selection's axes reversed: no transpose, no copy. The result's logical index is
-//! therefore MATLAB's, which equals scipy's for the same file; h5py's `[()]` gives the reversed
-//! shape and `.T` of this array.
+//! Axis convention: the HDF5 dataspace's, C order, as h5py's `[()]` and the retired
+//! `MatStrategy` hand it over. MATLAB writes its column-major `(m, n)` as an HDF5 dataset of
+//! shape `(n, m)`, so the result is MATLAB's array transposed (scipy's `.T` for the same
+//! variable), and `attrs["matlab_dims"]` keeps MATLAB's dims. The selection indexes the
+//! dataspace axes and is read as the HDF5 box itself: no transpose, no copy.
 //!
 //! Peak memory: output only; the HDF5 reader's chunk buffers as for any `read_hdf5`.
 //!
@@ -34,7 +33,7 @@ pub struct V73 {
     matlab: Vec<usize>,
     dtype: DType,
     dims: Vec<Dim>,
-    /// The selection on the reversed axes, as the HDF5 box.
+    /// The selection as the HDF5 box.
     hbox: Vec<HDim>,
 }
 
@@ -69,8 +68,9 @@ impl V73 {
                 return Err(Error::Unsupported(format!("MAT v7.3 {c} variable {key:?}")));
             }
         };
-        let matlab: Vec<usize> = plan.shape.iter().rev().map(|&n| n as usize).collect();
-        let dims = resolve(&sel.items, &matlab)?;
+        let shape: Vec<usize> = plan.shape.iter().map(|&n| n as usize).collect();
+        let matlab: Vec<usize> = shape.iter().rev().copied().collect();
+        let dims = resolve(&sel.items, &shape)?;
         if let Some((k, _)) = dims.iter().enumerate().find(|(_, d)| !d.is_unit()) {
             return Err(Error::Value(format!(
                 "axis {k}: only unit-step slices are read natively"
@@ -78,7 +78,6 @@ impl V73 {
         }
         let hbox = dims
             .iter()
-            .rev()
             .map(|d| HDim {
                 start: d.start as u64,
                 count: d.count as u64,
@@ -100,7 +99,7 @@ impl V73 {
         Layout {
             dtype: self.dtype,
             shape: out_shape(&self.dims),
-            order: Order::F,
+            order: Order::C,
         }
     }
 

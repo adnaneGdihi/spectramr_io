@@ -1,14 +1,17 @@
-//! MATLAB `.mat` as a `Reader`: one variable, or a field of a 1x1 struct (`key="var/field"`), in
-//! MATLAB's dims and memory order (`Order::F`), so a v5 and a v7.3 file of the same variable
-//! give the same shape. The version is read from the header text: `MATLAB 5.0` is the v5 path
-//! (`mat5`, `mat5_decode`), `MATLAB 7.3` is HDF5 (`mat73`).
+//! MATLAB `.mat` as a `Reader`: one variable, or a field of a 1x1 struct (`key="var/field"`),
+//! with the axes the retired `MatStrategy` returned: v5 in MATLAB's dims and memory order
+//! (`Order::F`, as scipy), v7.3 in the HDF5 dataspace's (`Order::C`, as h5py), so the same
+//! variable comes back transposed between the two versions; `attrs["matlab_dims"]` gives
+//! MATLAB's dims for v7.3. The version is read from the header text: `MATLAB 5.0` is the v5
+//! path (`mat5`, `mat5_decode`), `MATLAB 7.3` is HDF5 (`mat73`).
 //!
 //! Peak memory: output + one selection run's stored bytes (v5) or the HDF5 reader's chunk
 //! buffers (v7.3). A compressed v5 variable streams: no whole-variable inflate, and the output is
 //! bounded by deflate's 1032:1 expansion of the compressed length. No threads.
 //!
-//! Equivalence: bitwise against `scipy.io.loadmat` for v5 and against h5py for v7.3 (values,
-//! with the axes reversed); native/tests/test_mat.py. Differences, each pinned:
+//! Equivalence: bitwise against `scipy.io.loadmat` for v5 and against h5py's `[()]` for v7.3
+//! (shape, axis order and values); native/tests/test_mat.py, and against the retired
+//! `MatStrategy` in native/tests/goldens/mat_strategy.npz. Differences, each pinned:
 //! - only unit-step slices, as the other readers; a field path reaches 1x1 structs only;
 //! - cell, object, sparse, char and multi-element struct variables raise `NotImplementedError`;
 //! - logicals are uint8 0/1, as loadmat and h5py return them;

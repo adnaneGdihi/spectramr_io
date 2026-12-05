@@ -34,25 +34,32 @@ pub struct Png {
     nbytes: usize,
 }
 
-fn decode_err(e: png::DecodingError) -> Error {
+pub(super) fn decode_err(e: png::DecodingError) -> Error {
     match e {
         png::DecodingError::IoError(e) if e.kind() != std::io::ErrorKind::UnexpectedEof => e.into(),
         e => Error::Value(format!("PNG does not decode: {e}")),
     }
 }
 
+/// A decoder whose allocation limit is `bound`, the most a file this long can decode to:
+/// DEFLATE expands at most 1032:1, so this replaces the decoder's fixed 64 MiB default.
+pub(super) fn decoder(path: &Path) -> Result<(Decoder<BufReader<File>>, usize)> {
+    let file = File::open(path)?;
+    let bound = usize::try_from(inflate_bound(file.metadata()?.len())).unwrap_or(usize::MAX);
+    let limits = png::Limits {
+        bytes: bound.max(1 << 20),
+    };
+    Ok((
+        Decoder::new_with_limits(BufReader::new(file), limits),
+        bound,
+    ))
+}
+
 impl Reader for Png {
     const FORMAT: &'static str = "png";
 
     fn open(path: &Path, sel: &Selector) -> Result<Self> {
-        let file = File::open(path)?;
-        // DEFLATE expands at most 1032:1, so no image decodes past this from a file this long;
-        // the decoder's own allocation limit is set to it instead of its fixed 64 MiB default.
-        let bound = usize::try_from(inflate_bound(file.metadata()?.len())).unwrap_or(usize::MAX);
-        let limits = png::Limits {
-            bytes: bound.max(1 << 20),
-        };
-        let mut decoder = Decoder::new_with_limits(BufReader::new(file), limits);
+        let (mut decoder, bound) = decoder(path)?;
         let header = decoder.read_header_info().map_err(decode_err)?;
         let (colour, depth) = (header.color_type, header.bit_depth);
         if colour == ColorType::Grayscale && (depth as u8) < 8 {

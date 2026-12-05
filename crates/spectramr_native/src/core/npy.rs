@@ -40,7 +40,7 @@ pub(super) enum Data {
     /// The file and the offset of the first element.
     File(File, u64),
     /// A deflated npz member and the member offset of its first element.
-    Stream(Stream, u64),
+    Stream(Box<Stream>, u64),
 }
 
 pub struct Npy {
