@@ -2,6 +2,7 @@
 
 use super::super::core::error::Error;
 use super::super::rng::{Item, derive_seed};
+use super::inputs::{Input, Values};
 use super::*;
 
 #[allow(clippy::too_many_arguments)]
@@ -24,15 +25,23 @@ pub(super) fn run(
         threads,
         pool: pools(source, name).unwrap_or(false).then_some(Pool::Call),
     };
+    // An op reading voxel_mm is run as the owners' unknown voxel.
+    let voxel = table::lookup(source, name).is_ok_and(|o| o.inputs.contains(&"voxel_mm"));
+    let none = Input {
+        name: "voxel_mm".into(),
+        shape: vec![],
+        values: Values::None,
+    };
+    let inputs = Inputs::new(if voxel { vec![none] } else { vec![] })?;
     match x {
         Data::Complex(s) => {
             let mut o = vec![C32::new(0.0, 0.0); s.len()];
-            apply(&call, x, DataMut::Complex(&mut o), opts, draws)?;
+            apply(&call, x, DataMut::Complex(&mut o), opts, draws, &inputs)?;
             Ok(Data::Complex(Box::leak(o.into_boxed_slice())))
         }
         Data::Real(s) => {
             let mut o = vec![0f32; s.len()];
-            apply(&call, x, DataMut::Real(&mut o), opts, draws)?;
+            apply(&call, x, DataMut::Real(&mut o), opts, draws, &inputs)?;
             Ok(Data::Real(Box::leak(o.into_boxed_slice())))
         }
     }
@@ -89,7 +98,7 @@ fn names_refusals_and_planned() {
         );
     }
     assert!(matches!(
-        err_of(Source::Registry, "b0"),
+        err_of(Source::Registry, "metal_artifact"),
         Error::Unsupported(_)
     ));
     assert!(matches!(
@@ -116,7 +125,7 @@ fn names_refusals_and_planned() {
             })
             .sum()
     };
-    assert_eq!(of(|s| s == Status::Ported), 41);
+    assert_eq!(of(|s| s == Status::Ported), 54);
     assert_eq!(of(|s| s == Status::Refused), 5);
 }
 

@@ -34,6 +34,7 @@ use super::super::kernels::math::elementwise::{add_alpha, mul_real};
 use super::super::kernels::select::min_max_by_threads;
 use super::super::masks::traj::linspace_f32;
 use super::draws::{Kind, Src};
+use super::inputs::voxel_mm;
 use super::kspace::{
     Mul, Per, Steps, abs, centred_freqs, cis, in_kspace, planes, ramp, scale, scale_plane,
     through_kspace, unit_freqs,
@@ -143,6 +144,8 @@ pub(super) fn eddy(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
 }
 
 pub(super) fn gradient_delay(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    // The owner takes the geometry's voxel size and does not read it; required as every voxel op.
+    voxel_mm(ctx, "gradient_delay")?;
     let max = ctx.opt("max_delay_dwell", 0.5)?;
     if max.is_nan() || max < 0.0 {
         return Err(Error::Value(format!(

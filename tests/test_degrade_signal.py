@@ -24,6 +24,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from _degrade_inputs import with_voxel
 
 native = pytest.importorskip("spectramr_native")
 Z = np.load(Path(__file__).parent / "goldens" / "degrade_signal_golden.npz")
@@ -55,7 +56,7 @@ def degrade(source, axis, x, theta, master=MASTER, **kw):
     out = np.empty_like(x)
     if axis in POOLED:
         kw.setdefault("pool", "call")
-    native.degrade_into(source, axis, x, out, theta, master, **kw)
+    native.degrade_into(source, axis, x, out, theta, master, **with_voxel(axis, kw))
     return out
 
 

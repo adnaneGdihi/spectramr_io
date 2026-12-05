@@ -71,7 +71,7 @@ def test_unknown_planned_and_bad_calls_raise():
     with pytest.raises(ValueError, match="unknown source"):
         native.degrade_into("elsewhere", "rician", x, out, 0.5, 1)
     with pytest.raises(NotImplementedError, match="planned"):
-        native.degrade_into("physics_registry", "b0", x, out, 0.5, 1)
+        native.degrade_into("physics_registry", "metal_artifact", x, out, 0.5, 1)
     with pytest.raises(NotImplementedError, match="planned"):
         native.degrade_into("twin_native", "noise", x, out, 0.5, 1)
     with pytest.raises(TypeError, match="unexpected keyword"):

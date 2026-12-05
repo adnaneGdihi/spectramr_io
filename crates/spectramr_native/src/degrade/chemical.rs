@@ -1,0 +1,80 @@
+//! D16 `chemical_shift` (`slice2d/fields.py::_delegate_chemical_shift` ->
+//! `digital_twin/kspace_phase.py::simulate_chemical_shift`, scalar fat fraction; family iv): in
+//! k-space the water part `k (1 - ff)` plus the fat part `(k e^{-2πi kx d}) ff` displaced by `d`
+//! px along readout, `d = θ max_shift_pixels` (or `shift_pixels`), or `θ γ̄ B0 σ / BW` when both
+//! `b0_T` and `bw_per_pixel_hz` are given (`chemical_shift_pixels`). The owner's option checks
+//! and their order are kept. No draws. No θ shortcut (the owner's FFT pair runs at θ = 0). A
+//! `fat_fraction_map` input (broadcast to the input, overriding `fat_fraction`) partitions in
+//! image space: `x (1 - ff) + ifft2c(r fft2c(x ff))` (the owner's water FFT pair is linear, so
+//! it is skipped; one complex copy more).
+//!
+//! Equivalence: the two parts are folded into one factor per `(ky, kx)` (`(1 - ff) + r ff`),
+//! a rounding apart from the owner's sum of two products; the ramp `(cos, sin)` libm against
+//! SLEEF; the FFT pair `FFT_RTOL`. Peak memory: in place plus one `H W` complex factor table.
+
+use super::super::core::error::{Error, Result};
+use super::super::kernels::fft::Dir;
+use super::kspace::{Mul, Per, centred_freqs, fft2c, ramp, scale, through_kspace};
+use super::{Applied, C32, Ctx};
+
+/// `kspace_phase.GAMMA_BAR_HZ_PER_T`.
+const GAMMA_BAR: f64 = 42.577e6;
+
+pub(super) fn chemical_shift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (b0, bw) = (ctx.opt_given("b0_T")?, ctx.opt_given("bw_per_pixel_hz")?);
+    if b0.is_some() != bw.is_some() {
+        return Err(Error::Value(
+            "chemical_shift needs both b0_T and bw_per_pixel_hz, or neither.".into(),
+        ));
+    }
+    let (over, max) =
+        ctx.endpoint_override("chemical_shift", "shift_pixels", "max_shift_pixels", 14.0)?;
+    if b0.is_some() && max != 14.0 {
+        return Err(Error::Value(format!(
+            "chemical_shift: max_shift_pixels={max:?} is ignored when b0_T and bw_per_pixel_hz \
+             set the physical shift; pass one"
+        )));
+    }
+    if over.is_some() && b0.is_some() {
+        return Err(Error::Value(
+            "chemical_shift takes shift_pixels or b0_T/bw_per_pixel_hz, not both.".into(),
+        ));
+    }
+    let sigma = ctx.opt("sigma_cs_ppm", 3.5)?;
+    let shift = match (b0, bw) {
+        (Some(b0), Some(bw)) => {
+            if bw <= 0.0 {
+                return Err(Error::Value(format!(
+                    "bw_per_pixel_hz must be > 0; got {bw:?}."
+                )));
+            }
+            ctx.theta * (GAMMA_BAR * b0 * (sigma * 1e-6) / bw)
+        }
+        _ => over.unwrap_or(ctx.theta * max),
+    };
+    let ff64 = ctx.opt("fat_fraction", 0.15)?;
+    let ff = ff64 as f32;
+    let [_, _, h, w] = ctx.shape;
+    let kx = centred_freqs(w);
+    let (cst, d) = ((-std::f64::consts::TAU) as f32, shift as f32);
+    let mut m = ramp(h, w, |_, x| cst * kx[x] * d, ctx.threads)?;
+    if let Some(a) = ctx.inputs.get("fat_fraction_map") {
+        let f = a.broadcast("chemical_shift", ctx.shape)?;
+        let mut fat: Vec<C32> = buf.iter().zip(&f).map(|(z, &v)| z * v).collect();
+        buf.iter_mut().zip(&f).for_each(|(z, &v)| *z *= 1.0 - v);
+        fft2c(&mut fat, h, w, Dir::Forward, ctx.threads)?;
+        scale(
+            &mut fat,
+            ctx.shape,
+            Mul::Complex(&m),
+            Per::Point,
+            ctx.threads,
+        )?;
+        fft2c(&mut fat, h, w, Dir::Inverse, ctx.threads)?;
+        buf.iter_mut().zip(&fat).for_each(|(z, q)| *z += *q);
+        return Ok(Applied::Done);
+    }
+    let water = C32::new((1.0 - ff64) as f32, 0.0);
+    m.iter_mut().for_each(|r| *r = water + *r * ff);
+    through_kspace(ctx, buf, Mul::Complex(&m), Per::Point)
+}

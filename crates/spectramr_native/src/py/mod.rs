@@ -8,6 +8,7 @@ mod classes;
 mod coils;
 mod coils_maps;
 mod degrade;
+mod degrade_inputs;
 mod fft;
 mod ismrmrd;
 mod kernels_conv;

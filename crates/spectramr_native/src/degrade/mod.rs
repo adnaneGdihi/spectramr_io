@@ -16,19 +16,35 @@
 
 mod blur;
 mod burst;
+mod chemical;
 mod coils;
+mod covariance;
+mod dipole;
 mod domain;
 mod draws;
+mod drift;
+mod fat_water;
+mod field_maps;
 mod fields;
+mod flow;
 mod fold;
+mod geometric;
+pub mod inputs;
 mod interference;
 mod kspace;
 mod level;
 mod lines;
+mod magic;
 mod motion;
 mod noise;
 mod phase;
 mod receive;
+mod regional;
+mod respiratory;
+mod slab;
+mod smooth;
+mod spokes;
+mod support;
 mod table;
 #[cfg(test)]
 mod tests;
@@ -40,7 +56,9 @@ mod tests_lines;
 mod tests_ops;
 #[cfg(test)]
 mod tests_pool;
+mod timing;
 mod undersample;
+mod warp;
 mod windows;
 
 use super::core::error::{Error, Result};
@@ -48,6 +66,7 @@ use super::rng::{Item, Stream, derive_seed};
 use num_complex::Complex;
 
 pub use draws::Draws;
+pub use inputs::Inputs;
 pub use table::{Source, Status, names, status};
 
 pub type C32 = Complex<f32>;
@@ -96,8 +115,23 @@ pub struct Call<'a> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Opt {
     Num(f64),
+    /// A Python `int` (bool included), kept apart for the owners' `isinstance(v, int)` checks.
+    Int(i64),
     Str(String),
     Null,
+}
+
+impl Opt {
+    /// Python's `repr` of the value, for messages that quote the owner's.
+    pub fn py_repr(&self) -> String {
+        match self {
+            Opt::Num(v) if v.is_finite() && v.fract() == 0.0 => format!("{v:.1}"),
+            Opt::Num(v) => format!("{v}"),
+            Opt::Int(v) => format!("{v}"),
+            Opt::Str(v) => format!("{v:?}").replace('"', "'"),
+            Opt::Null => "None".to_owned(),
+        }
+    }
 }
 
 /// What a kernel reads: geometry, θ, its options and its draws.
@@ -109,6 +143,7 @@ pub struct Ctx<'a> {
     pub pool: Pool,
     opts: &'a [(String, Opt)],
     pub draws: &'a Draws,
+    pub inputs: &'a Inputs,
 }
 
 impl Ctx<'_> {
@@ -125,6 +160,7 @@ impl Ctx<'_> {
         match self.find(name) {
             None => Ok(None),
             Some(Opt::Num(v)) => Ok(Some(*v)),
+            Some(Opt::Int(v)) => Ok(Some(*v as f64)),
             Some(v) => Err(Self::wrong(name, "a number", v)),
         }
     }
@@ -132,6 +168,23 @@ impl Ctx<'_> {
     /// The number `name`, or the owner's default.
     pub fn opt(&self, name: &str, default: f64) -> Result<f64> {
         Ok(self.opt_given(name)?.unwrap_or(default))
+    }
+
+    /// The number `name`, or the owner's default when absent or `None`.
+    pub fn opt_or_none(&self, name: &str, default: f64) -> Result<f64> {
+        match self.find(name) {
+            Some(Opt::Null) => Ok(default),
+            _ => self.opt(name, default),
+        }
+    }
+
+    /// The Python `int` `name` (default when absent); `Err(value)` when given as anything else.
+    pub fn opt_int(&self, name: &str, default: i64) -> std::result::Result<i64, &Opt> {
+        match self.find(name) {
+            None => Ok(default),
+            Some(Opt::Int(v)) => Ok(*v),
+            Some(v) => Err(v),
+        }
     }
 
     /// The string `name`, or the owner's default.
@@ -143,11 +196,20 @@ impl Ctx<'_> {
         }
     }
 
+    /// The string `name`, or the owner's default when absent or `None`.
+    pub fn opt_name<'s>(&'s self, name: &str, default: &'s str) -> Result<&'s str> {
+        match self.find(name) {
+            Some(Opt::Null) => Ok(default),
+            _ => self.opt_str(name, default),
+        }
+    }
+
     /// The count `name` (a non-negative integer), `None` when absent or `None`.
     pub fn opt_count(&self, name: &str) -> Result<Option<usize>> {
         match self.find(name) {
             None | Some(Opt::Null) => Ok(None),
             Some(Opt::Num(v)) if *v >= 0.0 && v.fract() == 0.0 => Ok(Some(*v as usize)),
+            Some(Opt::Int(v)) if *v >= 0 => Ok(Some(*v as usize)),
             Some(v) => Err(Self::wrong(name, "a non-negative integer or None", v)),
         }
     }
@@ -229,6 +291,7 @@ pub fn apply(
     out: DataMut,
     opts: &[(String, Opt)],
     draws: &Draws,
+    inputs: &Inputs,
 ) -> Result<()> {
     let op = table::lookup(call.source, call.name)?;
     check_io(call.shape, &x, &out)?;
@@ -270,6 +333,7 @@ pub fn apply(
         }
     };
     draws.check(op.draws)?;
+    inputs.check(call.name, op.inputs)?;
     let theta = match call.source {
         Source::Registry => clamp_theta(call.theta),
         _ => call.theta,
@@ -282,6 +346,7 @@ pub fn apply(
         pool,
         opts,
         draws,
+        inputs,
     };
     match op.kernel {
         table::Kernel::Complex(f) => domain::run_complex(&ctx, f, x, out),

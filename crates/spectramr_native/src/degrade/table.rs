@@ -6,8 +6,9 @@
 use super::super::core::error::{Error, Result};
 use super::{Applied, C32, Ctx, DataMut};
 use super::{
-    blur, burst, coils, fields, fold, interference, level, lines, motion, noise, phase, receive,
-    undersample, windows,
+    blur, burst, chemical, coils, dipole, drift, fat_water, field_maps, fields, flow, fold,
+    geometric, interference, level, lines, magic, motion, noise, phase, receive, regional,
+    respiratory, spokes, undersample, warp, windows,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +66,8 @@ pub struct Op {
     pub kernel: Kernel,
     pub opts: &'static [&'static str],
     pub draws: &'static [&'static str],
+    /// The named inputs it reads ([`super::inputs`]).
+    pub inputs: &'static [&'static str],
     pub multicoil: bool,
     /// Reads [`super::Pool`]: a statistic over the call or per sample.
     pub pooled: bool,
@@ -87,9 +90,18 @@ const fn op(
         kernel,
         opts,
         draws,
+        inputs: &[],
         multicoil: false,
         pooled: false,
     })
+}
+
+/// `e` reading the named inputs `inputs`.
+const fn needs(e: Entry, inputs: &'static [&'static str]) -> Entry {
+    match e {
+        Entry::Ported(o) => Entry::Ported(Op { inputs, ..o }),
+        other => other,
+    }
 }
 
 /// `e` with its statistic pooled as the call states.
@@ -112,31 +124,31 @@ const REGISTRY: [(&str, Entry); 70] = [
     ("emi", op(Kernel::Complex(interference::emi), &["n_tones", "max_amp_ratio"], &["pos", "amp", "rows"])),
     ("cartesian_undersamp", op(Kernel::Complex(undersample::cartesian), &["R_max", "center_fraction"], &["perm"])),
     ("vd_undersamp", op(Kernel::Complex(undersample::vd_2d), &["R_max", "alpha"], &["rand"])),
-    ("vd_cartesian", op(Kernel::Complex(undersample::vd_cartesian), &["R_max", "alpha", "center_fraction"], &["lines"])), ("radial_undersamp", P("ii")), ("rigid_motion", P("iii")),
-    ("pulsatile_motion", P("iii")), ("translation_drift", op(Kernel::Complex(motion::translation_drift), &["max_drift_px"], &[])), ("sudden_motion", op(Kernel::Complex(motion::sudden), &["max_shift_px"], &[])),
+    ("vd_cartesian", op(Kernel::Complex(undersample::vd_cartesian), &["R_max", "alpha", "center_fraction"], &["lines"])), ("radial_undersamp", op(Kernel::Complex(spokes::radial), &["R_max"], &["rand"])), ("rigid_motion", op(Kernel::Complex(warp::rigid), &["max_translation", "max_translation_px", "max_rotation"], &["rand"])),
+    ("pulsatile_motion", op(Kernel::Complex(warp::pulsatile), &["max_amplitude_px", "base_freq_hz", "tr_s", "n_phase_bins"], &["rand"])), ("translation_drift", op(Kernel::Complex(motion::translation_drift), &["max_drift_px"], &[])), ("sudden_motion", op(Kernel::Complex(motion::sudden), &["max_shift_px"], &[])),
     ("random_motion", op(Kernel::Complex(motion::random), &["max_shift_px"], &["rand"])),
     ("nyquist_ghost", op(Kernel::Complex(lines::nyquist_ghost), &["max_phase_rad"], &[])),
-    ("gibbs", op(Kernel::Complex(windows::gibbs), &["min_truncation_radius", "truncation_fraction"], &[])), ("b0", P("iv")),
-    ("b0_geometric_distortion", P("iv")),
+    ("gibbs", op(Kernel::Complex(windows::gibbs), &["min_truncation_radius", "truncation_fraction"], &[])), ("b0", op(Kernel::Complex(field_maps::b0), &["strength", "max_strength"], &["randn"])),
+    ("b0_geometric_distortion", op(Kernel::Complex(geometric::b0_geometric), &["max_b0_strength", "b0_strength", "dwell_time", "sequence"], &["randn"])),
     ("bias", op(Kernel::Complex(level::bias), &["max_log_b"], &["rand"])),
     ("t2star_blur", op(Kernel::Complex(windows::t2star), &["max_readout_over_t2", "echo"], &[])), ("slice_pve", P("vii")), ("eddy", op(Kernel::Complex(phase::eddy), &["linear_phase_scale", "strength"], &["randn"])),
     ("spike", op(Kernel::Complex(interference::spike_noise), &["max_probability", "probability"], &["rand"])),
-    ("chemical_shift", P("iv")), ("susceptibility", P("iv")), ("coil_miscal", op(Kernel::Complex(fields::coil_miscal), &["max_relative_error"], &["rand"])),
-    ("geometric_warp", P("vi")), ("gradient_nonlinearity", P("vi")), ("magic_angle", P("iv")),
+    ("chemical_shift", needs(op(Kernel::Complex(chemical::chemical_shift), &["max_shift_pixels", "shift_pixels", "b0_T", "bw_per_pixel_hz", "sigma_cs_ppm", "fat_fraction"], &[]), &["fat_fraction_map"])), ("susceptibility", op(Kernel::Complex(dipole::susceptibility), &["max_dropout_pct", "b0_axis", "slice_plane"], &["randn"])), ("coil_miscal", op(Kernel::Complex(fields::coil_miscal), &["max_relative_error"], &["rand"])),
+    ("geometric_warp", P("vi")), ("gradient_nonlinearity", P("vi")), ("magic_angle", needs(op(Kernel::Complex(magic::magic_angle), &["te", "t2_base", "t2_magic", "collagen_fraction", "tissue_class"], &["rand"]), &["foreground_mask"])),
     ("concomitant_phase", op(Kernel::Complex(phase::concomitant), &["b0_T", "max_gradient_mT_per_m", "voxel_size_mm", "duration_ms"], &[])),
     ("partial_fourier", op(Kernel::Complex(lines::partial_fourier), &["min_fraction"], &[])),
     ("iq_ghost", op(Kernel::Complex(phase::iq_ghost), &["max_dc_offset", "max_iq_imbalance"], &["rand"])),
-    ("stimulated_echo", op(Kernel::Complex(phase::stimulated_echo), &["max_amp", "max_shift_px"], &["rand"])), ("resolution_snr", op(Kernel::Complex(windows::resolution_snr), &["fwhm_max_px", "snr_floor_db"], &["re", "im"])), ("respiratory_motion", P("iii")),
-    ("local_intermittent_motion", P("iii")), ("metal_artifact", P("iv")),
-    ("chemical_shift_phase", P("iv")), ("flow_ghosts", P("iii")), ("flow_voids", P("vii")),
+    ("stimulated_echo", op(Kernel::Complex(phase::stimulated_echo), &["max_amp", "max_shift_px"], &["rand"])), ("resolution_snr", op(Kernel::Complex(windows::resolution_snr), &["fwhm_max_px", "snr_floor_db"], &["re", "im"])), ("respiratory_motion", needs(op(Kernel::Complex(respiratory::respiratory), &["si_axis", "ap_axis", "peak_si_mm", "peak_ap_scale", "trace", "reference", "period_s", "tr_s", "n_states"], &["t0"]), &["voxel_mm"])),
+    ("local_intermittent_motion", needs(op(Kernel::Complex(regional::local_intermittent), &["peak_mm", "max_block_fraction", "tr_s"], &["block", "rand"]), &["voxel_mm"])), ("metal_artifact", P("iv")),
+    ("chemical_shift_phase", needs(op(Kernel::Magnitude(fat_water::chemical_shift_phase), &["b0_T", "fat_fraction", "sigma_ppm", "max_te_sweep"], &["rand"]), &["fat_map"])), ("flow_ghosts", needs(op(Kernel::Complex(flow::flow_ghosts), &["tr_ms", "t_card_ms", "max_depth"], &["rand"]), &["vessel_map"])), ("flow_voids", P("vii")),
     ("inflow_enhancement", Entry::Refused(MS_VOL, NO_DEPTH)),
-    ("b0_drift", P("iv")), ("gradient_delay", op(Kernel::Complex(phase::gradient_delay), &["max_delay_dwell"], &[])), ("gradient_scaling_drift", P("vi")),
-    ("mechanical_vibration", op(Kernel::Complex(motion::vibration), &["max_amplitude_mm", "frequency_hz", "tr_s"], &["rand"])), ("correlated_coil_noise", op(Kernel::Complex(coils::correlated_coil_noise), &["n_coils", "sigma_max"], &["re", "im"])), ("emi_burst", op(Kernel::Complex(burst::emi_burst), &["sigma_max", "frac_max"], &["re", "im", "start"])),
+    ("b0_drift", needs(op(Kernel::Complex(drift::b0_drift), &["max_offset_hz", "bw_hz_per_px", "sequence", "esp_s"], &[]), &["voxel_mm"])), ("gradient_delay", needs(op(Kernel::Complex(phase::gradient_delay), &["max_delay_dwell"], &[]), &["voxel_mm"])), ("gradient_scaling_drift", P("vi")),
+    ("mechanical_vibration", needs(op(Kernel::Complex(motion::vibration), &["max_amplitude_mm", "frequency_hz", "tr_s"], &["rand"]), &["voxel_mm"])), ("correlated_coil_noise", needs(op(Kernel::Complex(coils::correlated_coil_noise), &["n_coils", "sigma_max"], &["re", "im"]), &["coil_covariance"])), ("emi_burst", op(Kernel::Complex(burst::emi_burst), &["sigma_max", "frac_max"], &["re", "im", "start"])),
     ("receiver_gain_drift", op(Kernel::Complex(receive::gain_drift), &["drift_max", "step_max_db"], &["rand"])),
     ("adc_clipping", op(Kernel::Complex(receive::clipping), &["depth", "min_clip_level"], &[])),
     ("adc_quantization", op(Kernel::Complex(receive::quantization), &["min_enob"], &[])),
     ("antialias_rolloff", op(Kernel::Complex(windows::antialias), &["noise_sigma", "max_inverse_cutoff"], &["re", "im"])),
-    ("coil_dropout", Entry::Ported(Op { kernel: Kernel::Complex(coils::coil_dropout), opts: &["mode", "n_coils", "max_fraction"], draws: &["rand"], multicoil: true, pooled: false })),
+    ("coil_dropout", Entry::Ported(Op { kernel: Kernel::Complex(coils::coil_dropout), opts: &["mode", "n_coils", "max_fraction"], draws: &["rand"], inputs: &[], multicoil: true, pooled: false })),
     ("b1_transmit", P("iv")),
     ("dielectric_b1", P("iv")), ("imperfect_fat_sat", P("vii")), ("imperfect_inversion", P("vii")),
     ("sar_limited_flip", P("vii")), ("fov_foldover", op(Kernel::Core(fold::fov_foldover), &["axes", "max_reduction"], &[])), ("tse_t2_blur", P("vii")),
