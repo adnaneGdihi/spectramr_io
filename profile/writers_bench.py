@@ -4,7 +4,8 @@ Each (case, side) runs in its own child process, so ``ru_maxrss`` is that writer
 (the owner's includes its torch import). MiB/s is input bytes over the median wall time of
 ``--reps`` writes after one warm-up. Inputs: a 320x320x32 float32 volume and a (16, 320, 320)
 complex64 k-space volume (``k_export``: written twice, as pred and target, plus a uint8 mask; the
-MiB/s counts one copy). Writes go to ``--out`` (not /tmp, which is a small tmpfs here).
+MiB/s counts one copy); ``cast_*`` is ``WriterService.cast`` of the volume (no file). Writes go to
+``--out`` (not /tmp, which is a small tmpfs here).
 
 usage: python native/profile/writers_bench.py --out DIR [--reps 7] [--cases vol_nii,...]
 """
@@ -30,6 +31,8 @@ SUFFIX = {
     "k_npz": ".npz",
     "k_h5": ".h5",
     "k_export": ".h5",
+    "cast_i16": "",
+    "cast_f16": "",
 }
 
 
@@ -62,6 +65,15 @@ def _call(case: str, side: str, path: Path, a: np.ndarray):
     suffix = SUFFIX[case]
     if case == "k_export":
         return _export(side, path, a)
+    if case.startswith("cast"):
+        dtype = {"cast_i16": "int16", "cast_f16": "float16"}[case]
+        if side == "owner":
+            from spectramr.data.writers.service import WriterService
+
+            return lambda: WriterService.cast(a, dtype)
+        import spectramr_native as native
+
+        return lambda: native.cast_output(a, dtype)
     if side == "owner":
         from spectramr.data.writers.service import WriterService
 
@@ -95,7 +107,7 @@ def _child(case: str, side: str, out: Path, reps: int) -> None:
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
     print(
         f"{case:10s} {side:6s} {a.nbytes / 2**20 / med:7.0f} MiB/s {med * 1e3:8.1f} ms "
-        f"peak {rss:5.0f} MiB size {path.stat().st_size}"
+        f"peak {rss:5.0f} MiB size {path.stat().st_size if path.exists() else 0}"
     )
 
 

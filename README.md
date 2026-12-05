@@ -1100,7 +1100,7 @@ side of `data/volumes/encodings.py`) and per direct file write elsewhere under `
 Parity: L1 = read back by the original library (and the Rust reader where one exists) gives
 bitwise arrays, dtype, shape, affine and the fields the owner sets; L2 = byte-identical file.
 
-Counts: 37 rows; exists 2, written 12, to write 16, Python by design 7.
+Counts: 37 rows; exists 2, written 20, to write 8, Python by design 7.
 
 | # | feature (owner file:line) | status | Rust owner | parity target |
 |---|---|---|---|---|
@@ -1117,13 +1117,13 @@ Counts: 37 rows; exists 2, written 12, to write 16, Python by design 7.
 | 11 | `.npz` deflated `python_npz` (`np.savez_compressed`) (python_encoders.py:70) | written (`write_npz`) | `core/npz_writer.rs` | L1 (zip dates, deflate bytes and sizes differ; members inflate to row 10's bytes) |
 | 12 | `.npz` stored (`np.savez`; no owner caller) | written (`compressed=False`) | `core/npz_writer.rs` | L2 bar the zip dates |
 | 13 | atomic publish: temp sibling keeping the suffix, fsync, rename, temp removed on failure (safe_io.py:93) | written | `core/publish.rs` | same visible behaviour |
-| 14 | `format_for` suffix table (service.py:107) | to write | `plane/writers/service.py` (closed table) | same names and errors |
-| 15 | `VolumeLayout.AS_GIVEN` (service.py:59) | to write | strided gather in `core/strided.rs` | as row 1 |
-| 16 | `VolumeLayout.SLICE_LAST` (array and affine columns permuted) (service.py:67) | to write | `core/strided.rs` + affine column permutation | L2 |
-| 17 | `VolumeLayout.CHANNEL_LAST` (a `moveaxis` view, affine kept) (service.py:77) | to write | `core/strided.rs` | L2 |
+| 14 | `format_for` suffix table (service.py:107) | written | `plane/writers/service.py` (closed table) | same names and errors |
+| 15 | `VolumeLayout.AS_GIVEN` (service.py:59) | written | strided gather in `core/strided.rs` | as rows 1, 8, 10 |
+| 16 | `VolumeLayout.SLICE_LAST` (array and affine columns permuted) (service.py:67) | written (a transposed view; copied only where the owner's `.npy` header needs C order) | `core/strided.rs` + affine column permutation | L2 `.nii`, `.npy` |
+| 17 | `VolumeLayout.CHANNEL_LAST` (a `moveaxis` view, affine kept) (service.py:77) | written | `core/strided.rs` | L2 `.nii`, `.npy` |
 | 18 | `WriterService.cast`: `OUTPUT_DTYPES`, round half to even then clip for integers, complex refused (service.py:127) | written (`cast_output`, NaN rule explicit) | `sample/cast_output.rs`, f16 via `core/half.rs` | bitwise, layout (`order="K"`) included |
-| 19 | `write_image` mode check `(dtype, channels)` -> PNG mode (service.py:171) | to write | `plane/writers/service.py` | same errors |
-| 20 | writer registry names `nifti`, `nifti_gz`, `png`, `png_grid`, `h5`, `npy`, `npz` (registry.py:20) | to write | `plane/writers/service.py` (closed table, native only) | same names |
+| 19 | `write_image` mode check `(dtype, channels)` -> PNG mode (service.py:171) | written | `plane/writers/service.py` | same errors |
+| 20 | writer registry names `nifti`, `nifti_gz`, `png`, `png_grid`, `h5`, `npy`, `npz` (registry.py:20) | written | `plane/writers/registry.py`, `encoders.py` (one encoder per format, no backend) | same names |
 | 21 | `OutputWriter` channel transform: f64 `x * scale + offset`, then `cast` (output_writer.py:45) | to write | cast kernel (row 18) | bitwise |
 | 22 | `OutputWriter` frame order restore and frame-axis permutation (output_writer.py:59,70) | to write | `core/strided.rs` (a permuted view, no copy) | bitwise |
 | 23 | `OutputWriter` filename template and extension (output_writer.py:222) | Python by design: `str.format` over config placeholders | — | — |
@@ -1135,7 +1135,7 @@ Counts: 37 rows; exists 2, written 12, to write 16, Python by design 7.
 | 29 | `is_kspace_export_dir` and the export manifest JSON (kspace_export.py:96,154) | Python by design: a path test and a JSON text file | — | — |
 | 30 | `nifti_export.write_slice_first_nifti` / `write_slice_last_nifti` (nifti_export.py:322,362) | to write (served by the plane `write_volume`) | rows 2, 4, 16 | L1 |
 | 31 | `nifti_export` geometry parse and read-back checks (nifti_export.py:215,395-595) | Python by design: XML header parsing and verification, no file write | — | — |
-| 32 | `writer_backend_provenance` (service.py:200) | to write | plane provenance (encoder settings, formats) | same keys |
+| 32 | `writer_backend_provenance` (service.py:200) | written | plane provenance (encoder settings, formats) | same keys |
 | 33 | `resolve_writer_backend` / `require_native` (native_encoders.py:36,41) | Python by design: the selector retires at the switch | — | — |
 | 34 | `h5_kspace_layout.rechunk_file` (h5py `w`, `src.copy`) (h5_kspace_layout.py:44) | to write (row 9 writes the datasets; copying arbitrary groups is wider than the subset) | `core/hdf5_writer*.rs` | L1 |
 | 35 | `contrast_registration.write_kspace_copy` (h5py `w`) (contrast_registration.py:140) | to write (as row 34) | `core/hdf5_writer*.rs` | L1 |
