@@ -78,6 +78,24 @@ fn rescale_is_two_roundings_in_float64() {
     assert_eq!(out, [7.0, -1.0]);
 }
 
+#[test]
+fn rescale_in_float32_rounds_after_each_float32_op() {
+    let h = header(16, 16, true, NATIVE_SYNTAXES[1]);
+    let mut out = [0f32; 2];
+    decode(
+        &h,
+        Frame::Bytes(&[1, 0, 0xFF, 0xFF]),
+        Some((0.1, -0.3)),
+        &mut out,
+    );
+    let (s, i) = (0.1f32, -0.3f32);
+    assert_eq!(out, [s + i, -s + i]);
+    // Not the float64 result cast once: the recipes differ on x = 1 (-0.20000002 vs -0.2).
+    assert_ne!(out[0], (0.1f64 + -0.3) as f32);
+    decode(&h, Frame::Bytes(&[1, 0, 0xFF, 0xFF]), None, &mut out);
+    assert_eq!(out, [1.0, -1.0]);
+}
+
 fn slice_at(z: f64, instance: i64) -> Header {
     let mut h = header(16, 16, false, NATIVE_SYNTAXES[1]);
     h.instance = Some(instance);
@@ -172,7 +190,7 @@ fn series_orders_by_instance_number_and_decodes_each_syntax() {
     write(&d, "b.dcm", Some(1), NATIVE_SYNTAXES[1]);
     write(&d, "c.dcm", Some(2), NATIVE_SYNTAXES[2]);
     std::fs::write(d.join("notes.txt"), b"not dicom").unwrap();
-    let p = plan(&d, &[]).unwrap();
+    let p = plan(&d, &[], None).unwrap();
     assert_eq!(p.out_shape, vec![3, 2, 3]);
     assert_eq!(p.out, OutKind::Raw(Kind(2, false)));
     let mut out = vec![0u16; 18];
@@ -182,12 +200,15 @@ fn series_orders_by_instance_number_and_decodes_each_syntax() {
         .flat_map(|b| (0..6).map(move |k| b + k))
         .collect();
     assert_eq!(out, want);
-    let one = plan(&d, &[Ax::Int(-1), Ax::Int(1)]).unwrap();
+    let one = plan(&d, &[Ax::Int(-1), Ax::Int(1)], None).unwrap();
     assert_eq!(one.out_shape, vec![3]);
     let mut row = vec![0u16; 3];
     fill(&one, &mut row).unwrap();
     assert_eq!(row, [303, 304, 305]);
-    assert!(matches!(plan(&d, &[Ax::Ellipsis]), Err(Error::Value(_))));
+    assert!(matches!(
+        plan(&d, &[Ax::Ellipsis], None),
+        Err(Error::Value(_))
+    ));
     std::fs::remove_dir_all(&d).unwrap();
 }
 
@@ -196,7 +217,7 @@ fn missing_or_duplicate_instance_number_raises_naming_the_file() {
     let d = scratch("missing");
     write(&d, "a.dcm", Some(1), NATIVE_SYNTAXES[1]);
     write(&d, "nonum.dcm", None, NATIVE_SYNTAXES[1]);
-    let Err(Error::Value(m)) = plan(&d, &[]) else {
+    let Err(Error::Value(m)) = plan(&d, &[], None) else {
         panic!("must raise")
     };
     assert!(
@@ -205,7 +226,7 @@ fn missing_or_duplicate_instance_number_raises_naming_the_file() {
     );
     std::fs::remove_file(d.join("nonum.dcm")).unwrap();
     write(&d, "dup.dcm", Some(1), NATIVE_SYNTAXES[1]);
-    let Err(Error::Value(m)) = plan(&d, &[]) else {
+    let Err(Error::Value(m)) = plan(&d, &[], None) else {
         panic!("must raise")
     };
     assert!(m.contains("share InstanceNumber"), "{m}");

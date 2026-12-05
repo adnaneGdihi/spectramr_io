@@ -1,9 +1,9 @@
-"""MATLAB `.mat` native reader (v5 and v7.3) against scipy.io.loadmat and h5py.
+"""MATLAB `.mat` native reader against scipy.io.loadmat (v5) and h5py's `[()]` (v7.3).
 
 Fixtures are written by scipy (v5, compressed and not) and h5py (v7.3 with a 512-byte MATLAB
-userblock). Results are compared on MATLAB's dims: native arrays are F-ordered with those dims,
-as loadmat returns them. Corrupt inputs run in a child process under an address-space cap, so an
-allocation sized from a corrupt header cannot pass.
+userblock). v5 results are compared on MATLAB's dims, F-ordered as loadmat returns them; v7.3
+results on the HDF5 dataspace's dims, C-ordered as h5py returns them. Corrupt inputs run in a child
+process under an address-space cap, so an allocation sized from a corrupt header cannot pass.
 """
 
 import os
@@ -128,16 +128,17 @@ def _v73(tmp_path, name, mats):
     "dtype, cls",
     [("float64", "double"), ("float32", "single"), ("int16", "int16"), ("uint8", "uint8")],
 )
-def test_v73_matches_h5py_with_reversed_axes(tmp_path, dtype, cls):
+def test_v73_matches_h5py_shape_and_order(tmp_path, dtype, cls):
     arr = _data((4, 5, 3), dtype, seed=4)
     path = _v73(tmp_path, "h", {"x": (arr, cls)})
     with h5py.File(str(path), "r") as f:
         h5 = f["x"][()]
     got, attrs = native.read_mat(str(path), "x")
-    assert got.shape == (4, 5, 3) == tuple(reversed(h5.shape))
+    assert got.shape == h5.shape == (3, 5, 4) and got.flags.c_contiguous
     assert got.dtype == h5.dtype
-    assert np.array_equal(got, h5.T)
+    assert np.array_equal(got, h5)
     assert attrs["source_format"] == "mat_v73"
+    assert attrs["matlab_dims"] == (4, 5, 3)
 
 
 def test_v73_complex_compound_and_logical(tmp_path):
@@ -145,19 +146,20 @@ def test_v73_complex_compound_and_logical(tmp_path):
     flags = _data((3, 4), "bool", seed=6)
     path = _v73(tmp_path, "c", {"z": (arr, "double"), "b": (flags.astype(np.uint8), "logical")})
     got, _ = native.read_mat(str(path), "z")
-    assert got.dtype == np.complex128 and np.array_equal(got, arr)
+    assert got.dtype == np.complex128 and np.array_equal(got, arr.T)
     got, _ = native.read_mat(str(path), "b")
-    assert got.dtype == np.uint8 and np.array_equal(got, flags)
+    assert got.dtype == np.uint8 and np.array_equal(got, flags.T)
 
 
-def test_v5_and_v73_agree_on_matlab_dims(tmp_path):
+def test_v73_is_the_v5_array_transposed(tmp_path):
+    """v5 keeps MATLAB's dims (scipy), v7.3 the dataspace's (h5py), as MatStrategy did."""
     arr = _data((5, 2), "float64", seed=7)
     v5 = _v5(tmp_path, "a", {"x": arr}, True)
     v73 = _v73(tmp_path, "b", {"x": (arr, "double")})
     a, _ = native.read_mat(str(v5), "x")
-    b, _ = native.read_mat(str(v73), "x")
-    assert a.shape == b.shape == (5, 2)
-    assert np.array_equal(a, b)
+    b, attrs = native.read_mat(str(v73), "x")
+    assert a.shape == attrs["matlab_dims"] == (5, 2) and b.shape == (2, 5)
+    assert np.array_equal(a, b.T)
 
 
 _PROBE = """
@@ -224,8 +226,8 @@ def test_v73_selection_matches_h5py(tmp_path):
     arr = _data((6, 7, 4), "float64", seed=8)
     path = _v73(tmp_path, "sel73", {"x": (arr, "double")})
     with h5py.File(str(path), "r") as f:
-        want = f["x"][()].T
-    for sel in [(slice(1, 4), 2), (slice(None), slice(2, 5), 3), (5,)]:
+        want = f["x"][()]
+    for sel in [(slice(1, 4), 2), (slice(None), slice(2, 5), 3), (3,), (-1, slice(None), 5)]:
         got, _ = native.read_mat(str(path), "x", sel)
         assert np.array_equal(got, want[sel]), sel
 
@@ -242,7 +244,7 @@ def test_v73_struct_field_by_name(tmp_path):
     raw[: len(head)] = head
     path.write_bytes(bytes(raw))
     got, _ = native.read_mat(str(path), "s/kb")
-    assert np.array_equal(got, arr)
+    assert np.array_equal(got, arr.T)
 
 
 @pytest.mark.parametrize("compress", [False, True])

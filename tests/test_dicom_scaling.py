@@ -28,14 +28,17 @@ def test_per_slice_rescale_is_applied_per_file(tmp_path):
     check(folder)
 
 
-def test_slope_without_intercept_leaves_samples_raw(tmp_path):
-    """Both readers leave the samples raw; only the native attrs say so (the library reports
-    scl_slope 2.0 and scaling_applied True for a rescale it did not apply)."""
-    f = write(tmp_path / "a.dcm", np.arange(12, dtype=np.int16).reshape(3, 4), RescaleSlope=ds(2))
+def test_lone_rescale_tag_differs_from_the_library_reader(tmp_path):
+    """The native reader applies a lone RescaleSlope (as the retired DicomStrategy did, frozen in
+    goldens/dicom_strategy.npz); `apply_rescale` needs both tags, so the library reader leaves
+    the samples raw while its attrs still report scl_slope 2.0 and scaling_applied True."""
+    px = np.arange(12, dtype=np.int16).reshape(3, 4)
+    f = write(tmp_path / "a.dcm", px, RescaleSlope=ds(2))
     arr, attrs = native_read(f)
     ref, ref_attrs = facade(f)
-    assert arr.dtype == ref.dtype == np.int16 and np.array_equal(arr, ref)
-    assert (attrs["scl_slope"], attrs["scaling_applied"]) == (1.0, False)
+    assert arr.dtype == np.float64 and np.array_equal(arr, px * 2.0)
+    assert ref.dtype == np.int16 and np.array_equal(ref, px)
+    assert (attrs["scl_slope"], attrs["scaling_applied"]) == (2.0, True)
     assert (ref_attrs["scl_slope"], ref_attrs["scaling_applied"]) == (2.0, True)
 
 

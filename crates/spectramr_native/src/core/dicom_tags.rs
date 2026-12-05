@@ -83,11 +83,16 @@ pub struct Plane {
     pub rescale: Option<(f64, f64)>,
 }
 
-/// Rescale only when both tags exist (PS3.3 C.11.1.1.2); a non-finite value raises.
+/// Rescale when either tag exists, the absent one at its identity (slope 1, intercept 0), as
+/// the pydicom-era `DicomStrategy` applied it (PS3.3 C.11.1.1.2 requires both); a non-finite
+/// value raises.
 fn rescale(obj: &Obj, path: &Path) -> Res<Option<(f64, f64)>> {
     let s = fixed::<1>(obj, tags::RESCALE_SLOPE, "RescaleSlope", path)?;
     let i = fixed::<1>(obj, tags::RESCALE_INTERCEPT, "RescaleIntercept", path)?;
-    Ok(s.zip(i).map(|(s, i)| (s[0], i[0])))
+    Ok(match (s, i) {
+        (None, None) => None,
+        (s, i) => Some((s.map_or(1.0, |s| s[0]), i.map_or(0.0, |i| i[0]))),
+    })
 }
 
 fn top_plane(obj: &Obj, path: &Path) -> Res<Plane> {

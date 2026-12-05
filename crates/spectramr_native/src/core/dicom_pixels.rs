@@ -2,7 +2,7 @@
 
 use super::dicom::{Error, Header, Samples};
 
-/// An output sample: the stored integer itself, or `x * slope + inter` in float64.
+/// An output sample: the stored integer itself, or `x * slope + inter` in float32 or float64.
 pub trait Sample: Copy + Send + Sync + Default {
     fn put(v: i64, rescale: Option<(f64, f64)>) -> Self;
 }
@@ -12,6 +12,13 @@ macro_rules! int_sample {
     })*};
 }
 int_sample!(u8, i8, u16, i16, u32, i32);
+impl Sample for f32 {
+    fn put(v: i64, rescale: Option<(f64, f64)>) -> Self {
+        // NumPy's float32 recipe, no FMA: `float32(x) * float32(slope)`, then `+ float32(inter)`.
+        let x = v as f32;
+        rescale.map_or(x, |(s, i)| x * s as f32 + i as f32)
+    }
+}
 impl Sample for f64 {
     fn put(v: i64, rescale: Option<(f64, f64)>) -> Self {
         // Two roundings, no FMA: `float64(x) * slope`, then `+ intercept` (PS3.3 C.11.1.1.2).

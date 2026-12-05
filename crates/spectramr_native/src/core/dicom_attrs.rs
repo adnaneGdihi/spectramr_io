@@ -33,7 +33,7 @@ pub fn attrs(p: &Plan) -> Attrs {
         ("spacing".into(), spacing.unwrap_or(Attr::None)),
         ("scl_slope".into(), slope.into()),
         ("scl_inter".into(), inter.into()),
-        // Only a rescale that was applied counts; a lone RescaleSlope is not applied.
+        // A lone tag is applied with the other at its identity, so these are the applied values.
         (
             "scaling_applied".into(),
             ((slope, inter) != (1.0, 0.0)).into(),

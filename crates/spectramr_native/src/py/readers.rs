@@ -1,12 +1,13 @@
 //! Python shims of the readers other than NIfTI: each converts its arguments and hands the
 //! core `Reader` to the shared mechanism in `read.rs`.
 
-use super::core::dicom_plan::Plan as Dicom;
+use super::core::dicom_plan::{Float, Plan as Dicom};
 use super::core::hdf5;
 use super::core::hdf5_source::Hdf5Source;
 use super::core::npy::Npy;
+use super::core::png_luma::PngLuma;
 use super::core::png_read::Png;
-use super::read::{Record, read_new, read_out, selector};
+use super::read::{Record, read_new, read_out, read_src_out, record, selector, to_py};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -14,31 +15,51 @@ use std::path::PathBuf;
 
 /// `(array, attrs)` for a DICOM file or a series directory ordered along the slice normal.
 ///
-/// The stored samples, rescaled to float64 when any slice carries both RescaleSlope and
-/// RescaleIntercept (per frame for Enhanced MR), indexed by `selector` (ints, slices; Ellipsis
-/// on a file). `attrs["affine"]` is LPS (`attrs["frame"]`); see `core/dicom_geometry.rs`.
+/// The stored samples, indexed by `selector` (ints, slices; Ellipsis on a file), rescaled where
+/// RescaleSlope or RescaleIntercept is present (per frame for Enhanced MR; a lone tag with the
+/// other at its identity). `float_dtype=None` keeps the samples raw unless some slice is
+/// rescaled, then float64; `"float32"` / `"float64"` return every sample in that float,
+/// computed as NumPy does in it. `attrs["affine"]` is LPS (`attrs["frame"]`); see
+/// `core/dicom_geometry.rs`.
 #[pyfunction]
-#[pyo3(signature = (path, selector=None))]
+#[pyo3(signature = (path, selector=None, float_dtype=None))]
 fn read_dicom<'py>(
     py: Python<'py>,
     path: PathBuf,
     selector: Option<&Bound<'py, PyAny>>,
+    float_dtype: Option<&str>,
 ) -> PyResult<Record<'py>> {
-    read_new::<Dicom>(py, &path, &self::selector(selector, None))
+    let float = float_dtype
+        .map(Float::parse)
+        .transpose()
+        .map_err(|e| to_py("dicom", e))?;
+    let sel = self::selector(selector, None);
+    let src = py
+        .detach(|| Dicom::open_as(&path, &sel, float))
+        .map_err(|e| to_py("dicom", e))?;
+    record(py, src)
 }
 
 /// [`read_dicom`] decoded straight into `out`, which must already have the selection's shape
 /// and dtype; returns the attrs.
 #[pyfunction]
-#[pyo3(signature = (path, out, selector=None))]
+#[pyo3(signature = (path, out, selector=None, float_dtype=None))]
 fn read_dicom_into<'py>(
     py: Python<'py>,
     path: PathBuf,
     out: &Bound<'py, PyAny>,
     selector: Option<&Bound<'py, PyAny>>,
+    float_dtype: Option<&str>,
 ) -> PyResult<Bound<'py, PyDict>> {
+    let float = float_dtype
+        .map(Float::parse)
+        .transpose()
+        .map_err(|e| to_py("dicom", e))?;
     let sel = self::selector(selector, None);
-    read_out::<Dicom>(py, &path, &sel, out, PyValueError::new_err)
+    let src = py
+        .detach(|| Dicom::open_as(&path, &sel, float))
+        .map_err(|e| to_py("dicom", e))?;
+    read_src_out(py, src, out, PyValueError::new_err)
 }
 
 /// `(array, record)`: the selection of `dataset` (the file's only dataset when `None`).
@@ -106,15 +127,25 @@ fn read_npy_into<'py>(
     read_out::<Npy>(py, &path, &sel, out, PyValueError::new_err)
 }
 
-/// `(array, attrs)` of a PNG: `(H, W)` or `(H, W, C)` uint8/uint16, palettes expanded.
+/// `(array, attrs)` of a PNG. `mode=None`: as stored, `(H, W)` or `(H, W, C)` uint8/uint16,
+/// palettes expanded. `mode="L"`: Pillow's `convert("L")`, `(H, W)` uint8, for every kind
+/// (`core/png_luma.rs`). Any other mode raises.
 #[pyfunction]
-#[pyo3(signature = (path, selector=None))]
+#[pyo3(signature = (path, selector=None, mode=None))]
 fn read_png<'py>(
     py: Python<'py>,
     path: PathBuf,
     selector: Option<&Bound<'py, PyAny>>,
+    mode: Option<&str>,
 ) -> PyResult<Record<'py>> {
-    read_new::<Png>(py, &path, &self::selector(selector, None))
+    let sel = self::selector(selector, None);
+    match mode {
+        None => read_new::<Png>(py, &path, &sel),
+        Some("L") => read_new::<PngLuma>(py, &path, &sel),
+        Some(m) => Err(PyValueError::new_err(format!(
+            "read_png mode is None or 'L'; got {m:?}"
+        ))),
+    }
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

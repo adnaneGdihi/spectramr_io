@@ -33,14 +33,21 @@
 //!   gives the in-plane spacing (`test_pixel_spacing_without_position_keeps_the_in_plane_spacing`);
 //! - Enhanced MR is rescaled and positioned from its functional groups, and its frames are
 //!   ordered along the normal (`test_enhanced_mr_per_frame_rescale`);
-//! - the output is float64 when any slice of the volume is rescaled, not only a picked one
-//!   (`test_dtype_follows_the_volume_not_the_selection`); a lone RescaleSlope is not applied
-//!   and the attrs say so: `scl_slope` 1.0, `scaling_applied` False
-//!   (`test_slope_without_intercept_leaves_samples_raw`);
+//! - without a float option the output is float64 when any slice of the volume is rescaled,
+//!   not only a picked one (`test_dtype_follows_the_volume_not_the_selection`);
+//! - a lone RescaleSlope or RescaleIntercept is applied with the other at its identity, where
+//!   `apply_rescale` needs both (`test_dicom_golden.py::test_lone_rescale_tag_is_applied_and_reported`,
+//!   `test_dicom_scaling.py::test_lone_rescale_tag_differs_from_the_library_reader`);
 //! - attrs add `frame: "LPS"`, `photometric` and the MR acquisition parameters
 //!   (`test_mr_acquisition_attrs`); an absent or wrong HighBit, mosaics, palette images and
 //!   mixed series raise;
 //! - compressed transfer syntaxes raise naming the UID (`test_compressed_syntax_raises_naming_the_uid`).
+//!
+//! The float option (`Float`) returns what the retired `DicomStrategy` pydicom path returned,
+//! bitwise (frozen in native/tests/goldens/dicom_strategy.npz): every sample as float32 or
+//! float64, rescaled where a tag is present; float32 as NumPy computes it, `f32(x) * f32(slope)`
+//! then `+ f32(inter)`, each rounded. The output is the caller's float, so the route casts
+//! nothing.
 
 use super::dicom::{Error, Header, Kind, Samples, pixel_samples, read_header, series_headers};
 use super::dicom_geometry::{Affine, Slice, Spacing, volume};
@@ -56,7 +63,29 @@ type Res<T> = Result<T, Error>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OutKind {
     Raw(Kind),
+    F32,
     F64,
+}
+
+/// The float a caller asks every sample in: `F32` / `F64` decode straight into it, rescaled or
+/// not. Without one, the samples are raw unless some slice is rescaled, then float64.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Float {
+    F32,
+    F64,
+}
+
+impl Float {
+    /// `"float32"` or `"float64"`; anything else raises.
+    pub fn parse(name: &str) -> Res<Float> {
+        match name {
+            "float32" => Ok(Float::F32),
+            "float64" => Ok(Float::F64),
+            _ => Err(Error::Value(format!(
+                "float_dtype is 'float32' or 'float64'; got {name:?}"
+            ))),
+        }
+    }
 }
 
 pub struct Plan {
@@ -82,7 +111,7 @@ fn no_ellipsis(index: &[Ax]) -> Res<()> {
 }
 
 /// Read headers, order the volume, pick slices, and fix the output shape and dtype.
-pub fn plan(path: &Path, index: &[Ax]) -> Res<Plan> {
+pub fn plan(path: &Path, index: &[Ax], float: Option<Float>) -> Res<Plan> {
     let series = path.is_dir();
     let files = if series {
         no_ellipsis(index)?;
@@ -123,10 +152,11 @@ pub fn plan(path: &Path, index: &[Ax]) -> Res<Plan> {
         vec![]
     };
     out_shape.extend(rest.iter().filter(|d| d.keep).map(|d| d.count));
-    let out = if vol.slices.iter().any(|s| s.plane.rescale.is_some()) {
-        OutKind::F64
-    } else {
-        OutKind::Raw(files[0].kind())
+    let out = match float {
+        Some(Float::F32) => OutKind::F32,
+        Some(Float::F64) => OutKind::F64,
+        None if vol.slices.iter().any(|s| s.plane.rescale.is_some()) => OutKind::F64,
+        None => OutKind::Raw(files[0].kind()),
     };
     Ok(Plan {
         reference: picked.first().copied().unwrap_or(vol.slices[0]),
@@ -175,23 +205,31 @@ pub fn fill<T: Sample>(plan: &Plan, out: &mut [T]) -> Res<()> {
     })
 }
 
-/// A DICOM file or a series directory as one array in slice-normal order, rescaled to float64
-/// when any slice is, indexed by ints and slices.
-impl Reader for Plan {
-    const FORMAT: &'static str = "dicom";
-
-    fn open(path: &Path, sel: &Selector) -> Res<Self> {
+impl Plan {
+    /// [`Reader::open`] with every sample in `float` when given.
+    pub fn open_as(path: &Path, sel: &Selector, float: Option<Float>) -> Res<Self> {
         if sel.form == Form::Bare {
             return Err(Error::Type(format!(
                 "a DICOM selector is a tuple of ints and slices; got {}",
                 sel.repr
             )));
         }
-        plan(path, &sel.items)
+        plan(path, &sel.items, float)
+    }
+}
+
+/// A DICOM file or a series directory as one array in slice-normal order, rescaled to float64
+/// when any slice is, indexed by ints and slices.
+impl Reader for Plan {
+    const FORMAT: &'static str = "dicom";
+
+    fn open(path: &Path, sel: &Selector) -> Res<Self> {
+        Plan::open_as(path, sel, None)
     }
 
     fn layout(&self) -> Layout {
         let dtype = match self.out {
+            OutKind::F32 => DType::F32,
             OutKind::F64 => DType::F64,
             OutKind::Raw(Kind(1, false)) => DType::U8,
             OutKind::Raw(Kind(1, true)) => DType::I8,
@@ -214,6 +252,7 @@ impl Reader for Plan {
     fn read_into(self, out: &mut [u8]) -> Res<()> {
         let n = self.out_shape.iter().product();
         match self.layout().dtype {
+            DType::F32 => fill(&self, cast_mut::<f32>(out, n)?),
             DType::F64 => fill(&self, cast_mut::<f64>(out, n)?),
             DType::U8 => fill(&self, cast_mut::<u8>(out, n)?),
             DType::I8 => fill(&self, cast_mut::<i8>(out, n)?),
