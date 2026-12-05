@@ -223,7 +223,8 @@ fn affine_py_inverse(
 }
 
 /// `torch.nn.functional.grid_sample(x, grid, "bilinear", padding_mode, align_corners)` of float32
-/// `x` `[N, C, H, W]` and `grid` `[N, Ho, Wo, 2]` into `out` `[N, C, Ho, Wo]`.
+/// `x` `[N, C, H, W]` with `grid` `[N, Ho, Wo, 2]`, or `x` `[N, C, D, H, W]` with `grid`
+/// `[N, Do, Ho, Wo, 3]`, into `out` `[N, C, *grid.shape[1:-1]]`.
 #[pyfunction]
 #[pyo3(signature = (x, grid, out, padding_mode="zeros", align_corners=false, threads=None))]
 fn grid_sample_into(
@@ -240,10 +241,23 @@ fn grid_sample_into(
         grid.shape().to_vec(),
         out.shape().to_vec(),
     );
-    if xs.len() != 4 || gs.len() != 4 || gs[3] != 2 || os != [xs[0], xs[1], gs[1], gs[2]] {
+    let k = xs.len().saturating_sub(2);
+    let want: Vec<usize> = [
+        xs.first().copied().unwrap_or(0),
+        xs.get(1).copied().unwrap_or(0),
+    ]
+    .into_iter()
+    .chain(
+        gs.get(1..gs.len().saturating_sub(1))
+            .unwrap_or(&[])
+            .iter()
+            .copied(),
+    )
+    .collect();
+    if !(k == 2 || k == 3) || gs.len() != k + 2 || gs[k + 1] != k || gs[0] != xs[0] || os != want {
         return Err(bad(format!(
-            "grid_sample_into wants x [N, C, H, W], grid [N, Ho, Wo, 2], out [N, C, Ho, Wo]; got \
-             {xs:?}, {gs:?}, {os:?}"
+            "grid_sample_into wants x [N, C, (D,) H, W], grid [N, (Do,) Ho, Wo, 2 or 3], out \
+             [N, C, (Do,) Ho, Wo]; got {xs:?}, {gs:?}, {os:?}"
         )));
     }
     let pad = interp::grid_sample::Padding::parse(padding_mode).map_err(err)?;
@@ -251,16 +265,29 @@ fn grid_sample_into(
     let (s, g) = (super::c_slice("x", &x)?, super::c_slice("grid", &grid)?);
     let d = super::c_slice_mut("out", &mut out)?;
     py.detach(|| {
-        interp::grid_sample::grid_sample_2d(
-            s,
-            [xs[0], xs[1], xs[2], xs[3]],
-            g,
-            [gs[1], gs[2]],
-            d,
-            pad,
-            align_corners,
-            t,
-        )
+        if k == 2 {
+            interp::grid_sample::grid_sample_2d(
+                s,
+                [xs[0], xs[1], xs[2], xs[3]],
+                g,
+                [gs[1], gs[2]],
+                d,
+                pad,
+                align_corners,
+                t,
+            )
+        } else {
+            interp::grid_sample::grid_sample_3d(
+                s,
+                [xs[0], xs[1], xs[2], xs[3], xs[4]],
+                g,
+                [gs[1], gs[2], gs[3]],
+                d,
+                pad,
+                align_corners,
+                t,
+            )
+        }
     })
     .map_err(err)
 }

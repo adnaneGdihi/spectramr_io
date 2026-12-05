@@ -864,15 +864,27 @@ Session 4 (`degrade_{warp,radial,flow,fieldmaps}_golden.npz`), same bound: rigid
 (rotation poses; translation-only 2.3e-7), pulsatile_motion 2.9e-7, radial_undersamp 2.3e-7
 (the spoke mask itself is bitwise), flow_ghosts 9.2e-8, b0 3.2e-7. The `grid_sample` primitive
 (`kernels/interp/grid_sample.rs`, `tests/test_grid_sample.py`) is bitwise against torch 2.13 CPU
-for zeros and border padding with align_corners true and false, odd and even sizes, taps outside
+built with FMA (its AVX2/AVX-512 path; a torch build without FMA is a tolerance of an ulp or two,
+while native's explicit `mul_add` gives the same bits on every CPU) for zeros and border padding. Its 3-D trilinear path
+(`grid_sample_3d`, torch's scalar 5-D kernel, no FMA) is bitwise on a volume and on the `D = 1` slab a
+slice becomes, same cases. It covers with align_corners true and false, odd and even sizes, taps outside
 the image and a NaN coordinate, at 1 and 3 threads: torch fuses `fmadd(g + 1, s, -0.5)` (align
 false) and the four-tap sum into an FMA chain, which the primitive reproduces with `mul_add`.
-`b0` multiplies in image space where the owner rounds through the FFT pair, so a NaN stays on its
-pixel instead of filling the plane (pinned); `rigid_motion` and `b0` at a multiplier of one
-return `x` (pinned). Native draws: each new op equals its output with the stream injected at the
+Where native's non-finite behaviour is pinned instead of matching the owner's (for the owner to
+rule on once):
+
+| op | input | owner | native (pinned by `tests/test_degrade_kspace.py`) |
+|---|---|---|---|
+| gibbs, emi, nyquist_ghost, partial_fourier, spike, rigid_motion, b0 | NaN/inf, θ = 0 | rounds through the FFT pair: NaN over the whole plane | returns `x` (`|x|` for a real input) |
+| b0 | NaN/inf, θ > 0 | image-space factor between an FFT pair: NaN over the plane | multiplies in image space: only the input's non-finite pixels |
+| core gaussian_blur | NaN/inf | depthwise conv turns an inf's neighbours into NaN | the input's non-finite set dilated by the kernel (a subset of the owner's) | Native draws: each new op equals its output with the stream injected at the
 documented layout; radial's kept cells grow as θ falls; flow_ghosts' ghost field is linear in θ;
-rigid translation satisfies `r(2θ) = r(θ)^2`. Throughput of these five: not measured (the shared
-heavy lock was saturated by other agents' builds this session).
+rigid translation satisfies `r(2θ) = r(θ)^2`. Throughput of these five (same protocol as below, one run, ms,
+owner / native): rigid_motion 357 / 393 (0.91x, slower) at 1 thread and 153 / 130 (1.2x) at 4;
+pulsatile_motion 563 / 236 (2.4x) and 233 / 84 (2.8x); radial_undersamp 26.2 / 33.5 (0.78x,
+slower) and 11.2 / 13.1 (0.86x, slower), because the owner `lru_cache`s the spoke cover per
+(H, W, seed) and native recomputes it each call; flow_ghosts 30.2 / 18.8 (1.6x) and 19.7 / 11.1
+(1.8x); b0 48.7 / 5.3 (9.2x) and 30.1 / 4.6 (6.5x), native skipping the owner's FFT round trip.
 
 At a larger plane (`degrade_large_golden.npz`, `(1, 2, 40, 33)`, odd W): resolution_snr 2.7e-7,
 vd_undersamp 2.8e-7, emi 2.9e-7. Non-finite inputs: NaN and inf positions agree with the owner

@@ -35,6 +35,20 @@ def main() -> None:
                     arrays[f"gridnan__{key}"] = gg.numpy()
                 y = F.grid_sample(x, gg, mode="bilinear", padding_mode=pad, align_corners=ac)
                 arrays[f"out__{key}__{pad}__{int(ac)}"] = y.numpy()
+    # 3-D (trilinear, torch's scalar kernel): a small volume, and the D = 1 slab a slice becomes.
+    for shape, out in (((1, 2, 3, 5, 4), (2, 4, 3)), ((2, 1, 1, 6, 5), (1, 6, 5))):
+        x = torch.randn(shape, generator=g)
+        grid = (torch.rand((shape[0], *out, 3), generator=g) * 2.8 - 1.4).contiguous()
+        if shape[2] == 1:
+            grid[..., 2] = 0.0
+        key = "x".join(map(str, shape))
+        arrays[f"x__{key}"] = x.numpy()
+        arrays[f"grid__{key}"] = grid.numpy()
+        arrays[f"gridnan__{key}"] = grid.numpy()
+        for pad in ("zeros", "border"):
+            for ac in (False, True):
+                y = F.grid_sample(x, grid, mode="bilinear", padding_mode=pad, align_corners=ac)
+                arrays[f"out__{key}__{pad}__{int(ac)}"] = y.numpy()
     np.savez(HERE / "grid_sample_golden.npz", **arrays)
 
 
