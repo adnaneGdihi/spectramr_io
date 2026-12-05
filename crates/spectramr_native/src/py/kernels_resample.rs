@@ -222,7 +222,51 @@ fn affine_py_inverse(
     a.m.iter().flatten().copied().chain(a.offset).collect()
 }
 
+/// `torch.nn.functional.grid_sample(x, grid, "bilinear", padding_mode, align_corners)` of float32
+/// `x` `[N, C, H, W]` and `grid` `[N, Ho, Wo, 2]` into `out` `[N, C, Ho, Wo]`.
+#[pyfunction]
+#[pyo3(signature = (x, grid, out, padding_mode="zeros", align_corners=false, threads=None))]
+fn grid_sample_into(
+    py: Python<'_>,
+    x: PyReadonlyArrayDyn<'_, f32>,
+    grid: PyReadonlyArrayDyn<'_, f32>,
+    mut out: PyReadwriteArrayDyn<'_, f32>,
+    padding_mode: &str,
+    align_corners: bool,
+    threads: Option<usize>,
+) -> PyResult<()> {
+    let (xs, gs, os) = (
+        x.shape().to_vec(),
+        grid.shape().to_vec(),
+        out.shape().to_vec(),
+    );
+    if xs.len() != 4 || gs.len() != 4 || gs[3] != 2 || os != [xs[0], xs[1], gs[1], gs[2]] {
+        return Err(bad(format!(
+            "grid_sample_into wants x [N, C, H, W], grid [N, Ho, Wo, 2], out [N, C, Ho, Wo]; got \
+             {xs:?}, {gs:?}, {os:?}"
+        )));
+    }
+    let pad = interp::grid_sample::Padding::parse(padding_mode).map_err(err)?;
+    let t = threads_of(threads)?;
+    let (s, g) = (super::c_slice("x", &x)?, super::c_slice("grid", &grid)?);
+    let d = super::c_slice_mut("out", &mut out)?;
+    py.detach(|| {
+        interp::grid_sample::grid_sample_2d(
+            s,
+            [xs[0], xs[1], xs[2], xs[3]],
+            g,
+            [gs[1], gs[2]],
+            d,
+            pad,
+            align_corners,
+            t,
+        )
+    })
+    .map_err(err)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(grid_sample_into, m)?)?;
     m.add_function(wrap_pyfunction!(resample_into, m)?)?;
     m.add_function(wrap_pyfunction!(warp_bspline_into, m)?)?;
     m.add_function(wrap_pyfunction!(bspline_control_grid, m)?)?;

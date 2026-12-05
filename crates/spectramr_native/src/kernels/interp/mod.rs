@@ -25,10 +25,13 @@
 //! Parallel over output planes on scoped threads; bitwise independent of the thread count.
 //! Peak memory: `dst + 48 * Y_out * Z_out` bytes (scanline table, linear maps) `+ 8 * voxels_in`
 //! (B-spline coefficients, one channel at a time) `+ threads * 16 * n * 8` (prefilter tiles).
+//!
+//! [`grid_sample`] is a sibling with torch's `grid_sample` rule (2-D bilinear), not ITK's.
 
 use super::super::core::error::{Error, Result};
 pub mod bspline_field;
 pub mod grid;
+pub mod grid_sample;
 mod netlib;
 pub mod prefilter;
 pub mod run;
