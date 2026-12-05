@@ -29,6 +29,7 @@
 use super::super::core::error::{Error, Result};
 pub mod bspline_field;
 pub mod grid;
+mod netlib;
 pub mod prefilter;
 pub mod run;
 pub mod sample;
