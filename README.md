@@ -862,6 +862,26 @@ one niced process, torch threads = native threads. Owner = `SOURCES[source].bind
 | core gaussian_noise | 1 | 23.3-23.4 | 21.0-21.1 | 1.1x |
 | | 4 | 22.8-23.1 | 9.8-9.9 | 2.3x |
 
+The k-space families, same protocol (θ = 0.6, `coil_dropout` in `partial` mode):
+
+| pair | threads | owner | native | native / owner speed |
+|---|---|---|---|---|
+| coil_dropout (partial) | 1 | 34.6-34.7 | 4.16-4.23 | 8.2-8.3x |
+| | 4 | 20.0-20.2 | 4.10-4.17 | 4.8-4.9x |
+| nyquist_ghost | 1 | 25.5-25.6 | 13.3-13.4 | 1.9x |
+| | 4 | 15.5-16.8 | 5.89-5.90 | 2.6-2.9x |
+| partial_fourier | 1 | 31.0-31.1 | 13.4-13.8 | 2.2-2.3x |
+| | 4 | 18.0-20.0 | 5.86-5.89 | 3.1-3.4x |
+| cartesian_undersamp | 1 | 25.7 | 13.3-13.8 | 1.9x |
+| | 4 | 15.6-15.7 | 5.91-5.94 | 2.6-2.7x |
+| spike | 1 | 109.0-109.1 | 19.6-19.9 | 5.5-5.6x |
+| | 4 | 59.5-60.5 | 10.5-13.8 | 4.4-5.6x |
+
+`coil_dropout` transforms only the dead coils' planes (5 of 16 here), where the owner transforms
+all 16; its planes run one after another, so four threads do not help (one plane is too small to
+split well). `spike` reads `u1`, `u2` only at hit positions, where the owner draws and transforms
+all `2 C H W`; its hit loop is serial. The line ops are FFT-bound: two transforms and one pass.
+
 `complex_gaussian` needs no FFT with native draws (unitary noise, see `noise.rs`); `rician`'s
 owner pays `torch.quantile(dim=1)`, a full sort. Where native is slower: `bias` on four threads.
 The op is 102,400 `exp` plus one complex multiply per element; the owner's SLEEF `exp` and AVX
