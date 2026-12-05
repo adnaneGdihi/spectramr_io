@@ -564,9 +564,9 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | family | Rust stage | Python step | planned | not portable |
 |---|---|---|---|---|
 | 1 bookkeeping, guards, metadata | 6 | 3 | 1 | 0 |
-| 2 coils | 5 | 0 | 1 | 0 |
+| 2 coils | 6 | 0 | 0 | 0 |
 | 3 normalization | 3 | 0 | 2 | 0 |
-| 4 masks, undersampling, conversion | 1 | 0 | 9 | 0 |
+| 4 masks, undersampling, conversion | 7 | 0 | 3 | 0 |
 | 5 layout and shape | 0 | 0 | 8 | 0 |
 | 6 augmentations and physics | 0 | 0 | 22 | 0 |
 
@@ -587,20 +587,20 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 13 | `CoilWhitening` | `coil_whitening.py:115` | 2 | Rust stage | `kernels::linalg::{zca, mix}`, `coils::combine` (unit-RSS maps) | outputs at the rounding of a C-term sum (owner: MKL `cgemm`); identity covariance, unwhitener and record bitwise |
 | 14 | `SVDCoilCompressionOnInput` | `svd_coil_compression.py:121` | 2 | Rust stage | `coils::compress`, `kernels::math::permute` | equal up to one phase (svd) or sign (eigh) per virtual coil and slice; projector at float32 rounding; stamp bitwise |
 | 15 | `CoilCombineTransform` | `kspace_coil_transforms.py:115` | 2 | Rust stage | `coils::combine::sense`, `kernels::math::reduce::rss`, `kernels::fft` | float32 rounding (FFT, sums); even real channels read as Re/Im pairs named `_real_input` |
-| 16 | `ESPIRiTSensitivityTransform` | `espirit_sensitivity.py:84` | 2 | planned | `coils::espirit` | — |
+| 16 | `ESPIRiTSensitivityTransform` | `espirit_sensitivity.py:84` | 2 | Rust stage | `coils::espirit::espirit_threads` per slice, `kernels::math::elementwise::magnitude_threads`; per-instance byte-budgeted map cache (`EspiritCacheCore`) | maps 1e-4 against the owner on complex128 sources; on complex64 sources 5e-3 against the owner's complex64 run, which is itself 3e-3 off its complex128 one, while the plane's complex64 maps are 4e-8 from it (estimate accumulates in f64); stamps bitwise; owner's ACS refusals and messages; published-map mismatch raised as `ValueError` (owner: its subclass `CoilMapMismatchError`) |
 | 17 | `ImageNormalizationTransform` | `normalization.py:1678` | 3 | Rust stage | `kernels::norm::{zscore, minmax, quantile_scale, divide, stats}` | min-max and percentile of `\|x\|` bitwise; paired layouts 1e-6 (torch's CPU float32 `sqrt` is not correctly rounded); z-score 8 eps; float64 and complex128 too (complex128 1e-12: torch's `abs` is not IEEE `hypot`) |
 | 18 | `KSpaceNormalizationTransform` | `normalization.py:1192` | 3 | Rust stage | `kernels::norm::{scale::image_scale, stats::crop2, quantile_scale, divide, map::log_rescale}`, `masks::rules::{acs_lines, acs_window}` | `kspace` scale of complex k-space bitwise; interleaved and log 1e-5 (torch's float32 `sqrt`); image domains 1e-5 (FFT); stamps as the owner's; owner's magnitude-shape centre patch named `_patch_dims` |
 | 19 | `NoiseGateTransform` | `ulf_noise_gate.py:78` | 3 | Rust stage | `kernels::select::order::kth`, `sample::cast` | bitwise (float32, float64, integers lifted to float32; NaN, ties, signed zeros) |
 | 20 | `NormalizeTransform` | `transforms.py:11` | 3 | planned | `kernels::norm::map` (no caller; an `nn.Module` on a tensor, owner ruled port) | — |
 | 21 | `ForegroundMaskExtractor` | `foreground_mask_extractor.py:69` | 3 | planned | `kernels::select::quantile` | — |
-| 22 | `PhysicsInformedMasking` | `tio_physics.py:78` | 4 | planned | `masks::{lines, rules, rank}`, `core::poisson` | — |
-| 23 | `AcquiredMeasurement` | `acquired_measurement.py:51` | 4 | planned | `masks::rules` | — |
+| 22 | `PhysicsInformedMasking` | `tio_physics.py:78` | 4 | Rust stage | `masks::line_sets::LinePlan::loader`, `masks::sle::budget_mask` (via `project::mask_gen::sle_budget`); per-instance mask cache (`LoaderMaskCore`, picklable) | every output bitwise given the owner's mask (3 patterns, both line axes, float32/float64, real/complex/absent target); native band, budget and realised acceleration equal; outer draws Philox (seed `line_mask + n_lines`) by distribution |
+| 23 | `AcquiredMeasurement` | `acquired_measurement.py:51` | 4 | Rust stage | line support per slice in the data's precision | bitwise (interleaved/complex, float32/float64, both axes, NaN lines); both guards and messages |
 | 24 | `ComplementaryRepMasking` | `complementary_rep_masking.py:186` | 4 | planned | `masks::rep` | — |
-| 25 | `RetrospectiveImageUndersampling` | `image_undersampling.py:32` | 4 | Rust stage | `kernels::fft`, `masks::line_sets::cartesian_lines` | 2e-6 given the owner's lines (float64 1e-12); native lines (Philox, seed 42) by distribution; `cartesian_lines` only |
-| 26 | `KSpaceTruncation` | `kspace_truncation.py:65` | 4 | planned | `kernels::fft`, `kernels::math::crop_or_pad` | — |
-| 27 | `PhysicsSynchronization` | `physics_sync.py:19` | 4 | planned | `kernels::fft` | — |
-| 28 | `KeptMeasurementCheck` | `kept_measurement.py:163` | 4 | planned | `kernels::fft` (a guard) | — |
-| 29 | `ScoutAcquisitionTransform` | `scout_acquisition.py:44` | 4 | planned | `kernels::fft`, `kernels::math::crop_or_pad` | — |
+| 25 | `RetrospectiveImageUndersampling` | `image_undersampling.py:32` | 4 | Rust stage | `kernels::fft`, `project::mask_gen` over every `MaskType` (`masks::{line_sets, line_draw, traj, sle}`) | 2e-6 given the owner's mask, every `MaskType` (float64 1e-12); equispaced, peripheral, radial and spiral equal natively; random types Philox (seed 42) by distribution |
+| 26 | `KSpaceTruncation` | `kspace_truncation.py:65` | 4 | Rust stage | `stage::crop_pad::cropped`, `project::planes` (`kernels::fft`) | k-space window bitwise; image domain 2e-6 (float64 1e-12); affines, `native_matrix`, `voxel_spacing_mm` bitwise; integer/float16 images and >1-d spacing refused |
+| 27 | `PhysicsSynchronization` | `physics_sync.py:19` | 4 | Rust stage | `project::planes` (`kernels::fft`) | 2e-6 (float64 1e-12) for complex, float and integer sources |
+| 28 | `KeptMeasurementCheck` | `kept_measurement.py:163` | 4 | Rust stage | a guard | every refusal's type and message equal; a valid subject unchanged |
+| 29 | `ScoutAcquisitionTransform` | `scout_acquisition.py:44` | 4 | Rust stage | byte window copy, `project::planes` (`kernels::fft`) | k-space scout bitwise in any dtype; image scout 2e-6 (float64 1e-12) |
 | 30 | `NonCartesianSimulationTransform` | `non_cartesian.py:41` | 4 | planned | `masks::traj`; needs a NUFFT (gridding) kernel that does not exist yet | — |
 | 31 | `MRFSpiralTrajectorySimulation` | `spiral_trajectory_sim.py:101` | 4 | planned | `masks::traj::spiral`; needs NUFFT and DCF iterations | — |
 | 32 | `ComplexToRealTransform` | `kspace_coil_transforms.py:42` | 5 | planned | `kernels::math::permute` | — |

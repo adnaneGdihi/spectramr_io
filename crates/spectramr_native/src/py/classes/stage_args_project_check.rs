@@ -84,6 +84,18 @@ fn get<'py>(d: &Bound<'py, PyDict>, k: &str) -> PyResult<Bound<'py, PyAny>> {
 fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> {
     let builtins = options.py().import("builtins")?;
     match kind {
+        "AcquiredMeasurement" => {
+            knobs(kind, options, &["phase_encode_axis"])?;
+            let pe = get(options, "phase_encode_axis")?;
+            if !pyo3::types::PyTuple::new(options.py(), [-1i64, -2])?.contains(&pe)? {
+                return Err(PyValueError::new_err(format!(
+                    "input_sampling='acquired' with data.coils.keep_measurement reads the mask \
+                     off the file along the phase-encode axis; declare \
+                     data.acquisition.phase_encode_axis (-1 or -2), got {}.",
+                    pe.repr()?
+                )));
+            }
+        }
         "CoilDropout" => {
             knobs(kind, options, &["probability", "min_coils"])?;
             let (p, m) = (get(options, "probability")?, get(options, "min_coils")?);
@@ -186,6 +198,23 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
                 ));
             }
         }
+        "PhysicsSynchronization" => {
+            knobs(kind, options, &["source_key", "kspace_key", "fft_norm"])?;
+            let norm = get(options, "fft_norm")?;
+            if !norm.eq("ortho")? {
+                return Err(PyValueError::new_err(format!(
+                    "PhysicsSynchronization.fft_norm must be 'ortho' — fft2c from \
+                     infrastructure.physics.fft_ops is always ortho-normalised; got {}. \
+                     (CLAUDE.md pitfall #15)",
+                    norm.repr()?
+                )));
+            }
+            if !get(options, "source_key")?.is_truthy()? {
+                return Err(PyValueError::new_err(
+                    "PhysicsSynchronization needs an explicit source_key.",
+                ));
+            }
+        }
         "RetrospectiveImageUndersampling" => {
             let r = get(options, "acceleration")?;
             if r.lt(1.0)? {
@@ -199,6 +228,26 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
                 return Err(PyValueError::new_err(format!(
                     "center_fraction must be in (0, 1], got {}",
                     cf.str()?
+                )));
+            }
+        }
+        "ScoutAcquisitionTransform" => {
+            knobs(kind, options, &["scout_resolution", "domain"])?;
+            let domain = get(options, "domain")?;
+            if !(domain.eq("kspace")? || domain.eq("image")?) {
+                return Err(PyValueError::new_err(format!(
+                    "domain must be 'kspace' or 'image'; got {}",
+                    domain.repr()?
+                )));
+            }
+            let res = get(options, "scout_resolution")?;
+            if res
+                .try_iter()?
+                .any(|v| v.and_then(|v| v.le(0)).unwrap_or(true))
+            {
+                return Err(PyValueError::new_err(format!(
+                    "scout_resolution components must be > 0; got {}",
+                    res.str()?
                 )));
             }
         }

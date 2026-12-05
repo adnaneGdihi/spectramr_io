@@ -3,6 +3,7 @@
 
 use super::super::super::coils::compress::Solver;
 use super::super::super::kernels::linalg::C64;
+use super::super::super::transforms::project::acquired::AcquiredMeasurement;
 use super::super::super::transforms::project::bookkeeping::{
     EnsureSpatialConsistency, KSpaceToInput, NoOp, RefuseSpatialAugmentationOfPaddedSlice,
     StampAcquiredExtent, SyncSubjectAttributes,
@@ -10,15 +11,23 @@ use super::super::super::transforms::project::bookkeeping::{
 use super::super::super::transforms::project::coils::{CoilKeep, Rule};
 use super::super::super::transforms::project::combine::{CoilCombine, Method, RealInput};
 use super::super::super::transforms::project::compress::SvdCompression;
+use super::super::super::transforms::project::espirit_stage::EspiritSensitivity;
+use super::super::super::transforms::project::kept::KeptMeasurementCheck;
 use super::super::super::transforms::project::kspace_norm::KSpaceNormalization;
 use super::super::super::transforms::project::kspace_scale::{Domain, PatchDims, ScaleSpec};
 use super::super::super::transforms::project::noise_gate::NoiseGate;
 use super::super::super::transforms::project::normalize::{
     ImageNormalization, Magnitude, Strategy, ZeroStd,
 };
+use super::super::super::transforms::project::physics_mask::PhysicsMasking;
+use super::super::super::transforms::project::scout::ScoutAcquisition;
+use super::super::super::transforms::project::sync::PhysicsSynchronization;
+use super::super::super::transforms::project::truncation::KSpaceTruncation;
 use super::super::super::transforms::project::undersample::ImageUndersampling;
 use super::super::super::transforms::project::whiten::CoilWhitening;
 use super::super::super::transforms::stage::Stage;
+use super::espirit_py::EspiritCacheCore;
+use super::loader_mask_py::LoaderMaskCore;
 use super::stages::{Plan, over};
 use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
@@ -202,24 +211,67 @@ pub fn stage<'py>(
             mask_value: op.getattr("mask_value")?.extract()?,
         }),
         "RetrospectiveImageUndersampling" => {
-            let mask_type: String = op.getattr("mask_type")?.getattr("value")?.extract()?;
-            if mask_type != "cartesian_lines" {
-                return Err(PyValueError::new_err(format!(
-                    "RetrospectiveImageUndersampling on the plane builds the cartesian_lines mask \
-                     only; mask_type {mask_type:?} is not ported"
-                )));
-            }
-            let lines = over(o, "lines")?
-                .map(|l| l.call_method0("tolist")?.extract::<Vec<i64>>())
+            let given = over(o, "mask")?
+                .map(|m| {
+                    let flat = m.call_method0("flatten")?.call_method0("tolist")?;
+                    let v: Vec<f64> = flat.extract()?;
+                    Ok::<_, PyErr>(v.iter().map(|&x| u8::from(x != 0.0)).collect::<Vec<u8>>())
+                })
                 .transpose()?;
             Box::new(ImageUndersampling {
                 acceleration: op.getattr("acceleration")?.extract()?,
                 center_fraction: op.getattr("center_fraction")?.extract()?,
-                decay_power: 2.0,
+                mask_type: op.getattr("mask_type")?.getattr("value")?.extract()?,
                 image_key: op.getattr("image_key")?.extract()?,
-                lines,
+                given,
             })
         }
+        "AcquiredMeasurement" => {
+            let pe_last = op.getattr("phase_encode_axis")?.eq(-1)?;
+            Box::new(AcquiredMeasurement { pe_last })
+        }
+        "ESPIRiTSensitivityTransform" => {
+            let core: PyRef<'_, EspiritCacheCore> = op.getattr("_native_cache")?.extract()?;
+            Box::new(EspiritSensitivity {
+                acs_size: op.getattr("acs_size")?.extract()?,
+                kernel_size: op.getattr("kernel_size")?.extract()?,
+                eigen_threshold: op.getattr("eigen_threshold")?.extract()?,
+                keys: op.getattr("keys")?.extract()?,
+                strict: op.getattr("strict")?.extract()?,
+                cache: core.cache.clone(),
+            })
+        }
+        "KeptMeasurementCheck" => Box::new(KeptMeasurementCheck),
+        "KSpaceTruncation" => {
+            let size: (usize, usize) = op.getattr("size")?.extract()?;
+            Box::new(KSpaceTruncation {
+                size,
+                kspace_dataset: op.getattr("kspace_dataset")?.extract()?,
+            })
+        }
+        "PhysicsInformedMasking" => {
+            let core: PyRef<'_, LoaderMaskCore> = op.getattr("_native_mask")?.extract()?;
+            let given = over(o, "mask")?
+                .map(|m| {
+                    m.call_method0("flatten")?
+                        .call_method0("tolist")?
+                        .extract::<Vec<f32>>()
+                })
+                .transpose()?;
+            Box::new(PhysicsMasking {
+                mask: core.inner.clone(),
+                given,
+            })
+        }
+        "PhysicsSynchronization" => Box::new(PhysicsSynchronization {
+            source_key: op.getattr("source_key")?.extract()?,
+            kspace_key: op.getattr("kspace_key")?.extract()?,
+        }),
+        "ScoutAcquisitionTransform" => Box::new(ScoutAcquisition {
+            resolution: op.getattr("scout_resolution")?.extract()?,
+            image_domain: op.getattr("domain")?.eq("image")?,
+            keys: op.getattr("keys")?.extract()?,
+        }),
         "SVDCoilCompressionOnInput" | "svd_coil_compression" => {
             let solver: String = op.getattr("basis_solver")?.extract()?;
             Box::new(SvdCompression {
