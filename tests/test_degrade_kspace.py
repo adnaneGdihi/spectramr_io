@@ -3,8 +3,10 @@
 Parity is given the owners' recorded draws at θ in {0, 0.37, 0.7, 1}, on complex and real inputs
 and, where no FFT spreads it, on non-finite ones (NaN and inf positions must agree). Levels:
 
-- bitwise: D50 ``coil_dropout`` ``full`` (a select), and every op at θ = 0.
-- ``FFT_RTOL`` (of the output's max): every op through ``fft2c``/``ifft2c``.
+- bitwise: D50 ``coil_dropout`` ``full`` (a select); at θ = 0 every op whose owner returns ``x``
+  (``IDENTITY_AT_ZERO``).
+- ``FFT_RTOL`` (of the output's max): every op through ``fft2c``/``ifft2c``, including the line
+  ops at θ = 0, whose owners return ``ifft2c(fft2c(x))`` where native returns ``x``.
 
 Native draws: D50 reads ``coils/dropout.rs``'s per-sample stream (``d50_dead_into`` with the
 call's seed reproduces the dead set); the tests check it is nested in θ.
@@ -24,6 +26,7 @@ Z = np.load(Path(__file__).parent / "goldens" / "degrade_kspace_golden.npz")
 MASTER = int(Z["meta__master"])
 FFT_RTOL = 1e-6
 BITWISE = {("coil_dropout", "full")}
+IDENTITY_AT_ZERO = {"coil_dropout", "cartesian_undersamp"}
 
 
 def cases():
@@ -51,7 +54,7 @@ def test_parity_given_the_owner_draws(source, axis, variant, kind, theta):
     assert np.array_equal(np.isnan(a), np.isnan(b))
     assert np.array_equal(a[np.isinf(b)], b[np.isinf(b)])
     f = np.isfinite(b)
-    if (axis, variant) in BITWISE or theta == 0:
+    if (axis, variant) in BITWISE or (theta == 0 and axis in IDENTITY_AT_ZERO):
         assert np.array_equal(a[f], b[f])
     else:
         assert np.abs(a[f] - b[f]).max() <= FFT_RTOL * np.abs(b[f]).max()
@@ -107,3 +110,44 @@ def test_zero_theta_is_identity_and_options_are_the_owners():
         with pytest.raises(ValueError, match=match):
             degrade("physics_registry", "coil_dropout", X, 0.5, options=opts)
     degrade("physics_registry", "coil_dropout", X, 0.5, options={"n_coils": None})
+
+
+def test_line_ops_are_nested_in_theta():
+    k = np.fft.fftshift(
+        np.fft.fft2(np.fft.ifftshift(X, axes=(-2, -1)), norm="ortho"), axes=(-2, -1)
+    )
+
+    def kspace(y):
+        return np.fft.fftshift(
+            np.fft.fft2(np.fft.ifftshift(y, axes=(-2, -1)), norm="ortho"), axes=(-2, -1)
+        )
+
+    phase = [
+        np.angle(
+            kspace(degrade("physics_registry", "nyquist_ghost", X, t))[:, :, 1::2] / k[:, :, 1::2]
+        )
+        / t
+        for t in (0.2, 0.5, 0.9)
+    ]
+    for p in phase:
+        np.testing.assert_allclose(p, np.pi, atol=1e-3)
+    for axis in ("partial_fourier", "cartesian_undersamp"):
+        kept = [
+            (np.abs(kspace(degrade("physics_registry", axis, X, t))) > 1e-6 * np.abs(k).max()).any(
+                axis=(0, 1, 3)
+            )
+            for t in (0.3, 0.6, 1.0)
+        ]
+        assert (~kept[-1]).any() and all((a >= b).all() for a, b in pairwise(kept)), axis
+
+
+@pytest.mark.parametrize("theta", [0.37, 0.7, 1.0])
+def test_native_cartesian_keeps_the_owners_line_count(theta):
+    h = X.shape[2]
+    r = 1.0 + 7.0 * theta
+    n_center = min(max(1, int(h * 0.08)), max(1, round(h / r)))
+    want = max(n_center, round(h / r))
+    y = degrade("physics_registry", "cartesian_undersamp", X, theta)
+    k = np.fft.fft2(y, norm="ortho")  # line count only: centring does not change it
+    kept = (np.abs(np.fft.fftshift(k, axes=(-2,))) > 1e-6).any(axis=(0, 1, 3))
+    assert kept.sum() == want

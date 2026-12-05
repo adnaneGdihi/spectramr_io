@@ -5,7 +5,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::{Applied, C32, Ctx, DataMut};
-use super::{coils, level, noise, receive};
+use super::{coils, level, lines, noise, receive, undersample};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -95,16 +95,22 @@ const MS_VOL: &str = "['multislice_2d', 'volume_3d']";
 const REGISTRY: [(&str, Entry); 70] = [
     ("complex_gaussian", op(Kernel::Complex(noise::complex_gaussian), &["snr_max_db", "snr_min_db"], &["re", "im"])),
     ("rician", op(Kernel::Magnitude(noise::rician), &["sigma_max"], &["eta1", "eta2"])),
-    ("emi", P("ii")), ("cartesian_undersamp", P("ii")), ("vd_undersamp", P("ii")),
+    ("emi", P("ii")),
+    ("cartesian_undersamp", op(Kernel::Complex(undersample::cartesian), &["R_max", "center_fraction"], &["perm"])),
+    ("vd_undersamp", P("ii")),
     ("vd_cartesian", P("ii")), ("radial_undersamp", P("ii")), ("rigid_motion", P("iii")),
     ("pulsatile_motion", P("iii")), ("translation_drift", P("iii")), ("sudden_motion", P("iii")),
-    ("random_motion", P("iii")), ("nyquist_ghost", P("ii")), ("gibbs", P("ii")), ("b0", P("iv")),
+    ("random_motion", P("iii")),
+    ("nyquist_ghost", op(Kernel::Complex(lines::nyquist_ghost), &["max_phase_rad"], &[])),
+    ("gibbs", P("ii")), ("b0", P("iv")),
     ("b0_geometric_distortion", P("iv")),
     ("bias", op(Kernel::Complex(level::bias), &["max_log_b"], &["rand"])),
     ("t2star_blur", P("ii")), ("slice_pve", P("vii")), ("eddy", P("iii")), ("spike", P("ii")),
     ("chemical_shift", P("iv")), ("susceptibility", P("iv")), ("coil_miscal", P("iv")),
     ("geometric_warp", P("vi")), ("gradient_nonlinearity", P("vi")), ("magic_angle", P("iv")),
-    ("concomitant_phase", P("iii")), ("partial_fourier", P("ii")), ("iq_ghost", P("ii")),
+    ("concomitant_phase", P("iii")),
+    ("partial_fourier", op(Kernel::Complex(lines::partial_fourier), &["min_fraction"], &[])),
+    ("iq_ghost", P("ii")),
     ("stimulated_echo", P("ii")), ("resolution_snr", P("ii")), ("respiratory_motion", P("iii")),
     ("local_intermittent_motion", P("iii")), ("metal_artifact", P("iv")),
     ("chemical_shift_phase", P("iv")), ("flow_ghosts", P("iii")), ("flow_voids", P("vii")),

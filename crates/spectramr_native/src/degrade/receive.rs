@@ -15,24 +15,15 @@
 //! libm here and SLEEF in torch. Peak memory: in place, plus the FFT's per-thread tiles.
 
 use super::super::core::error::{Error, Result};
-use super::super::kernels::fft::{Conv, Dir, transform_threads};
+use super::super::kernels::fft::Dir;
 use super::super::kernels::math::elementwise::try_for_chunks;
 use super::super::kernels::select::min_max_by_threads;
-use super::domain::mul_real;
 use super::draws::{Kind, Src, segments};
+use super::kspace::{Mul, fft2c, scale_lines};
 use super::{Applied, C32, Ctx};
 
 fn fft(ctx: &Ctx, buf: &mut [C32], dir: Dir) -> Result<()> {
-    let [s, c, h, w] = ctx.shape;
-    transform_threads(
-        None,
-        buf,
-        &[s * c, h, w],
-        &[1, 2],
-        dir,
-        Conv::Centred,
-        ctx.threads,
-    )
+    fft2c(buf, ctx.shape[2], ctx.shape[3], dir, ctx.threads)
 }
 
 /// `positive(name, value)`: finite and > 0, else the owner's message.
@@ -89,7 +80,7 @@ pub(super) fn gain_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     if ctx.theta <= 0.0 {
         return Ok(Applied::Identity);
     }
-    let [s, c, h, w] = ctx.shape;
+    let [s, _, h, _] = ctx.shape;
     let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, s, 2, 2, 0)?;
     let tau: Vec<f32> = (0..h).map(|ky| ky as f32 / h as f32).collect();
     let (drift, step_exp) = (drift as f32, step_exp as f32);
@@ -105,14 +96,7 @@ pub(super) fn gain_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         gain.iter_mut().for_each(|g| *g /= centre);
     }
     fft(ctx, buf, Dir::Forward)?;
-    let plane = h * w;
-    try_for_chunks(buf, ctx.threads, |start, piece| {
-        for (k, z) in piece.iter_mut().enumerate() {
-            let i = start + k;
-            *z = mul_real(*z, gains[(i / (c * plane)) * h + (i % plane) / w]);
-        }
-        Ok(())
-    })?;
+    scale_lines(buf, ctx.shape, Mul::Real(&gains), ctx.threads)?;
     fft(ctx, buf, Dir::Inverse)?;
     Ok(Applied::Done)
 }

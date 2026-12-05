@@ -4,7 +4,7 @@
 use super::tests::run;
 use super::*;
 
-const REGISTRY: [&str; 7] = [
+const REGISTRY: [&str; 10] = [
     "complex_gaussian",
     "rician",
     "bias",
@@ -12,6 +12,9 @@ const REGISTRY: [&str; 7] = [
     "adc_clipping",
     "adc_quantization",
     "coil_dropout",
+    "nyquist_ghost",
+    "partial_fourier",
+    "cartesian_undersamp",
 ];
 const CORE: [&str; 5] = [
     "gaussian_noise",

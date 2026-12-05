@@ -26,6 +26,10 @@ OPS = (
      "per_sample_rand", ("rand",), ("complex", "real", "nonfinite", "nonfinite_real")),
     ("physics_registry", "coil_dropout", "partial", {"mode": "partial"}, receive_adc,
      "per_sample_rand", ("rand",), ("complex", "real")),
+    ("physics_registry", "nyquist_ghost", "default", {}, None, None, (), ("complex", "real")),
+    ("physics_registry", "partial_fourier", "default", {}, None, None, (), ("complex", "real")),
+    ("physics_registry", "cartesian_undersamp", "default", {}, torch, "randperm", ("perm",),
+     ("complex", "real")),
 )  # fmt: skip
 
 

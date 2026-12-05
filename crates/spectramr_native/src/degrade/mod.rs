@@ -17,7 +17,9 @@
 mod coils;
 mod domain;
 mod draws;
+mod kspace;
 mod level;
+mod lines;
 mod noise;
 mod receive;
 mod table;
@@ -26,7 +28,10 @@ mod tests;
 #[cfg(test)]
 mod tests_coils;
 #[cfg(test)]
+mod tests_lines;
+#[cfg(test)]
 mod tests_ops;
+mod undersample;
 
 use super::core::error::{Error, Result};
 use super::rng::{Item, Stream, derive_seed};

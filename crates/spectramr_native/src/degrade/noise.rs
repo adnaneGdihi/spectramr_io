@@ -21,11 +21,12 @@
 //! magnitude; core one float32 magnitude copy for the std.
 
 use super::super::core::error::Result;
-use super::super::kernels::fft::{Conv, Dir, transform_threads};
+use super::super::kernels::fft::Dir;
 use super::super::kernels::math::elementwise::{CHUNK, sign, try_for_chunks};
 use super::super::kernels::math::reduce::{Ddof, std, sum_sq_f64};
 use super::super::kernels::select::quantile::{QUANTILE_MAX_ELEMS, quantile_torch_threads};
 use super::draws::{Kind, Src, segments};
+use super::kspace::fft2c;
 use super::{Applied, C32, Ctx, DataMut};
 
 /// The two normal fields of a call, `n` values per sample each, in the owner's order.
@@ -70,7 +71,7 @@ pub(super) fn complex_gaussian(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let snr_max = ctx.opt("snr_max_db", 40.0)?;
     let snr_min = ctx.opt("snr_min_db", 2.0)?;
     let snr_db = snr_max + (snr_min - snr_max) * ctx.theta;
-    let [s, c, h, w] = ctx.shape;
+    let [s, _, h, w] = ctx.shape;
     let n = ctx.per_sample();
     let (re, im) = normal_pair(ctx, "re", "im")?;
     let (den, root2) = (10f64.powf(snr_db / 20.0) as f32, 2f64.sqrt() as f32);
@@ -91,15 +92,7 @@ pub(super) fn complex_gaussian(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     for ((z, a), b) in noise.iter_mut().zip(&r).zip(&i) {
         *z = C32::new(*a, *b);
     }
-    transform_threads(
-        None,
-        &mut noise,
-        &[s * c, h, w],
-        &[1, 2],
-        Dir::Inverse,
-        Conv::Centred,
-        ctx.threads,
-    )?;
+    fft2c(&mut noise, h, w, Dir::Inverse, ctx.threads)?;
     for (b, (dst, src)) in buf.chunks_mut(n).zip(noise.chunks(n)).enumerate() {
         for (d, z) in dst.iter_mut().zip(src) {
             *d += super::domain::mul_real(*z, sigma[b]);

@@ -7,6 +7,8 @@
 //! only its own counters: its realisation does not depend on the batch, the chunking or the
 //! thread count, and it does not depend on θ (the seed does not), so a corruption that scales a
 //! draw by θ is nested in θ.
+//! Kernels whose draws are a selection keep their own layout and say so: D50 the sub-streams of
+//! `coils/dropout.rs`, D3 one stream permutation per call.
 
 use super::super::core::error::{Error, Result};
 use super::super::rng::Stream;

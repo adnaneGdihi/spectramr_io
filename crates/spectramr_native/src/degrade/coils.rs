@@ -16,20 +16,9 @@
 
 use super::super::coils::dropout::{d50_dead_from, d50_dead_stream, d50_n_drop};
 use super::super::core::error::{Error, Result};
-use super::super::kernels::fft::{Conv, Dir, transform_threads};
+use super::super::kernels::fft::Dir;
+use super::kspace::fft2c;
 use super::{Applied, C32, Ctx};
-
-fn plane_fft(plane: &mut [C32], h: usize, w: usize, dir: Dir, threads: usize) -> Result<()> {
-    transform_threads(
-        None,
-        plane,
-        &[1, h, w],
-        &[1, 2],
-        dir,
-        Conv::Centred,
-        threads,
-    )
-}
 
 pub(super) fn coil_dropout(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let partial = match ctx.opt_str("mode", "full")? {
@@ -75,9 +64,9 @@ pub(super) fn coil_dropout(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
                 p.fill(C32::new(0.0, 0.0));
                 continue;
             }
-            plane_fft(p, h, w, Dir::Forward, ctx.threads)?;
+            fft2c(p, h, w, Dir::Forward, ctx.threads)?;
             p[first.min(h) * w..].fill(C32::new(0.0, 0.0));
-            plane_fft(p, h, w, Dir::Inverse, ctx.threads)?;
+            fft2c(p, h, w, Dir::Inverse, ctx.threads)?;
         }
     }
     Ok(Applied::Done)

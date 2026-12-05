@@ -701,7 +701,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 1 | registry | complex_gaussian (D1) | i | k | per-sample RMS, complex normals (unitary: added in image space) | gen: 2 x N normals per sample | ported |
 | 2 | registry | rician (D2) | i | img | per-sample p99 (`quantile_torch_threads`), normals, polar re-attach | gen: 2 x N normals per sample | ported |
 | 3 | registry | emi (D32) | ii | k | FFT, readout tones, per-line phase | gen (`emi_degradation`) | planned |
-| 4 | registry | cartesian_undersamp (D3) | ii | k | FFT, line mask (`masks/`) | gen: permutation | planned |
+| 4 | registry | cartesian_undersamp (D3) | ii | k | FFT, 0/1 line mask (`kspace::scale_lines`), `masks::rules::py_round` | gen: one permutation per call | ported |
 | 5 | registry | vd_undersamp (D4) | ii | k | FFT, VD 2-D Bernoulli, calibrated scale | gen: uniforms | planned |
 | 6 | registry | vd_cartesian (D4b) | ii | k | FFT, VD 1-D lines (`masks/`) | gen | planned |
 | 7 | registry | radial_undersamp (D5) | ii | k | FFT, radial raster (`masks/traj`) | gen | planned |
@@ -710,7 +710,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 10 | registry | translation_drift (D29) | iii | k | FFT, per-line linear phase schedule | gen | planned |
 | 11 | registry | sudden_motion (D30) | iii | k | as 10 | gen | planned |
 | 12 | registry | random_motion (D31) | iii | k | as 10 | gen | planned |
-| 13 | registry | nyquist_ghost (D8) | ii | k | FFT, odd/even line phase (vs `transforms/kspace.rs::ghosting`) | gen | planned |
+| 13 | registry | nyquist_ghost (D8) | ii | k | FFT, odd-line phase (`kspace::scale_lines`); not torchio's ghosting | none | ported |
 | 14 | registry | gibbs (D9) | ii | k | FFT, truncation | global | planned |
 | 15 | registry | b0 (D10) | iv | img | FFT, off-resonance phase / warp | global | planned |
 | 16 | registry | b0_geometric_distortion (D10b) | iv | img | warp (`kernels/interp`) | global | planned |
@@ -726,7 +726,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 26 | registry | gradient_nonlinearity (D21) | vi | img | warp | global | planned |
 | 27 | registry | magic_angle (D22) | iv | img | elementwise | global | planned |
 | 28 | registry | concomitant_phase (D23) | iii | k | phase | none | planned |
-| 29 | registry | partial_fourier (D24) | ii | k | FFT, line zeroing | gen | planned |
+| 29 | registry | partial_fourier (D24) | ii | k | FFT, last lines zeroed (`kspace::scale_lines`); `ky` only (the loader cannot pass `axis`) | none | ported |
 | 30 | registry | iq_ghost (D25) | ii | k | FFT, conjugate mirror | gen | planned |
 | 31 | registry | stimulated_echo (D26) | ii | k | FFT, line phase | gen | planned |
 | 32 | registry | resolution_snr (D28) | ii | k | FFT, window, noise | gen | planned |
@@ -781,7 +781,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 For the planned rows the primitives and draws columns come from the inventory's static scan and a
 grep of the RNG calls per kernel module, not from reading each kernel: check a row before relying on it.
 
-Totals: 12 ported, 75 planned (14 of them twin stages), 5 refused, 0 out of scope.
+Totals: 15 ported, 72 planned (14 of them twin stages), 5 refused, 0 out of scope.
 
 ### Parity of the ported pairs (`tests/test_degrade_signal.py`)
 
@@ -822,9 +822,16 @@ carries its axis kwargs (`variant`). Worst error measured on the golden:
 |---|---|---|---|
 | coil_dropout `full` | bitwise | bitwise | bitwise (a select; NaN/inf inputs too) |
 | coil_dropout `partial` | 5.9e-8 of max | 3.5e-8 of max | 1e-6 of max (per-plane FFT); θ = 0 bitwise |
+| nyquist_ghost | 1.9e-7 of max | 1.6e-7 of max | 1e-6 of max; θ = 0 returns `x` where the owner rounds through the FFT pair |
+| partial_fourier | 1.5e-7 of max | 1.5e-7 of max | as nyquist_ghost |
+| cartesian_undersamp | 2.1e-7 of max | 1.5e-7 of max | 1e-6 of max given the owner's `randperm`; θ = 0 bitwise |
 
 Native draws: the dead set equals `d50_dead_into` with the call's seed and the sample index, and
-is nested in θ, as are the zeroed lines of `partial`.
+is nested in θ, as are the zeroed lines of `partial`; `cartesian_undersamp` keeps the owner's line
+count and its kept lines shrink with θ, as do `partial_fourier`'s; `nyquist_ghost`'s odd-line
+phase divided by θ is π at every θ. The per-line multiplier (`degrade/kspace.rs`, also D46's
+gain) equals a scalar broadcast at 1, 2 and 7 threads; moving D46 onto it left every non-NaN
+output bit unchanged (a NaN's sign bit may differ: the row loop vectorises).
 
 ### Throughput (`degrade_into` vs the owner through its binder)
 
