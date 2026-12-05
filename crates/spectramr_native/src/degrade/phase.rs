@@ -30,11 +30,14 @@
 //! (per pixel for D23) and the FFT's per-thread tiles.
 
 use super::super::core::error::{Error, Result};
-use super::super::kernels::fft::Dir;
 use super::super::kernels::math::elementwise::{add_alpha, mul_real};
+use super::super::kernels::select::min_max_by_threads;
 use super::super::masks::traj::linspace_f32;
 use super::draws::{Kind, Src};
-use super::kspace::{Mul, Per, centred_freqs, fftc, ramp, scale, through_kspace};
+use super::kspace::{
+    Mul, Per, Steps, abs, centred_freqs, cis, in_kspace, planes, ramp, scale, scale_plane,
+    through_kspace, unit_freqs,
+};
 use super::{Applied, C32, Ctx};
 
 const TWO_PI: f32 = std::f64::consts::TAU as f32;
@@ -51,10 +54,7 @@ pub(super) fn stimulated_echo(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let s = (ctx.theta * shift) as f32 * (0.7 + 0.3 * r[0]);
     let m: Vec<C32> = centred_freqs(ctx.shape[2])
         .iter()
-        .map(|&ky| {
-            let (sn, cs) = (-TWO_PI * ky * s).sin_cos();
-            C32::new(1.0, 0.0) + mul_real(C32::new(cs, sn), a)
-        })
+        .map(|&ky| C32::new(1.0, 0.0) + mul_real(cis(-TWO_PI * ky * s), a))
         .collect();
     through_kspace(ctx, buf, Mul::Complex(&m), Per::Line)
 }
@@ -76,22 +76,21 @@ pub(super) fn iq_ghost(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         (0..n).map(|i| (n + s - 1 - i) % n).collect()
     };
     let (my, mx) = (mirror(h), mirror(w));
-    let mut src = vec![C32::new(0.0, 0.0); h * w];
-    for plane in buf.chunks_exact_mut(h * w) {
-        src.copy_from_slice(plane);
+    planes(ctx, buf, &[], None, Steps::Image, |_, plane, tmp| {
+        tmp.c.clear();
+        tmp.c.extend_from_slice(plane);
+        let src = &tmp.c;
         for (i, z) in plane.iter_mut().enumerate() {
             *z = add_alpha(src[i], mul_real(src[my[i / w] * w + mx[i % w]].conj(), iq));
         }
-    }
-    for sample in buf.chunks_exact_mut(c * h * w) {
-        let peak = sample.iter().fold(0f32, |p, z| {
-            let a = z.re.hypot(z.im);
-            if p.is_nan() || a.is_nan() {
-                f32::NAN
-            } else {
-                p.max(a)
-            }
-        });
+        Ok(())
+    })?;
+    for sample in buf.chunks_exact_mut((c * h * w).max(1)) {
+        let peak = match min_max_by_threads(sample, ctx.threads, abs) {
+            Some((_, z)) if abs(z).is_nan() => f32::NAN,
+            Some((_, z)) => abs(z),
+            None => 0.0,
+        };
         // torch adds the real `dc p` as `(dc p, 0)` through `add_alpha`: an infinite peak makes
         // the imaginary part NaN, and a -0.0 imaginary part becomes +0.0.
         let add = C32::new(dc * peak, 0.0);
@@ -119,12 +118,7 @@ pub(super) fn concomitant(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let gamma = std::f64::consts::TAU * 42.577e6;
     let gt = g * 1e-3;
     let coef = ((gamma * gt.powi(2) * (dur * 1e-3)) / (8.0 * b0)) as f32;
-    let m: Vec<C32> = (0..h * w)
-        .map(|i| {
-            let (s, c) = (coef * (x[i % w] * x[i % w] + y[i / w] * y[i / w])).sin_cos();
-            C32::new(c, s)
-        })
-        .collect();
+    let m = ramp(h, w, |r, q| coef * (x[q] * x[q] + y[r] * y[r]), ctx.threads)?;
     scale(buf, ctx.shape, Mul::Complex(&m), Per::Point, ctx.threads)?;
     Ok(Applied::Done)
 }
@@ -137,16 +131,13 @@ pub(super) fn eddy(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     if s == 0.0 {
         return Ok(Applied::Done);
     }
-    let u: Vec<f32> = centred_freqs(h).iter().map(|f| 2.0 * f).collect();
+    let u = unit_freqs(h);
     let pi = std::f32::consts::PI;
     let mut m = Vec::with_capacity(b * h);
     for k in 0..b {
         let ab = n.sample(k)?;
         let (alpha, beta) = (ab[0] * s, ab[1] * s * 0.5);
-        m.extend(u.iter().map(|&v| {
-            let (sn, cs) = (pi * (alpha * v + beta * (v * v))).sin_cos();
-            C32::new(cs, sn)
-        }));
+        m.extend(u.iter().map(|&v| cis(pi * (alpha * v + beta * (v * v)))));
     }
     through_kspace(ctx, buf, Mul::Complex(&m), Per::Line)
 }
@@ -173,8 +164,9 @@ pub(super) fn gradient_delay(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         },
         ctx.threads,
     )?;
-    fftc(buf, h, w, &[1], Dir::Forward, ctx.threads)?;
-    scale(buf, ctx.shape, Mul::Complex(&t), Per::Point, ctx.threads)?;
-    fftc(buf, h, w, &[1], Dir::Inverse, ctx.threads)?;
+    in_kspace(ctx, buf, &[1], None, |p, plane, _| {
+        scale_plane(ctx, plane, p, Mul::Complex(&t), Per::Point);
+        Ok(())
+    })?;
     Ok(Applied::Done)
 }

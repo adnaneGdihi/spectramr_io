@@ -29,27 +29,17 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
 use super::super::masks::rules::py_round;
-use super::kspace::{Mul, Per, centred_freqs, fft2c, scale, through_kspace};
+use super::kspace::{
+    Mul, Per, Steps, centred_freqs, fft2c, grid, planes, scale, scale_plane,
+    through_kspace_unless_one, unit_freqs,
+};
 use super::lines::finite;
-use super::noise::{add_noise, normal_pair, sample_rms};
+use super::noise::{add_noise_at, normal_pair, sample_rms};
 use super::{Applied, C32, Ctx};
 
-/// The outer product `f(y, x)` over the `H x W` grid.
-fn grid(h: usize, w: usize, f: impl Fn(usize, usize) -> f32) -> Vec<f32> {
-    (0..h * w).map(|i| f(i / w, i % w)).collect()
-}
-
-/// `2 centred_freqs(n)`, the `[-1, 1)` grid.
-fn unit_freqs(n: usize) -> Vec<f32> {
-    centred_freqs(n).iter().map(|f| 2.0 * f).collect()
-}
-
-/// `through_kspace` unless every factor is one.
+/// The multiplier through k-space unless every factor is one.
 fn window(ctx: &Ctx, buf: &mut [C32], m: &[f32]) -> Result<Applied> {
-    if m.iter().all(|&v| v == 1.0) {
-        return Ok(Applied::Done);
-    }
-    through_kspace(ctx, buf, Mul::Real(m), Per::Point)
+    through_kspace_unless_one(ctx, buf, Mul::Real(m), Per::Point)
 }
 
 pub(super) fn gibbs(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
@@ -66,10 +56,10 @@ pub(super) fn gibbs(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let [_, _, h, w] = ctx.shape;
     let (ky, kx, t) = (unit_freqs(h), unit_freqs(w), t as f32);
     let root2 = std::f64::consts::SQRT_2 as f32;
-    let m = grid(h, w, |y, x| {
+    let m = grid(h, w, ctx.threads, |y, x| {
         let r = (kx[x] * kx[x] + ky[y] * ky[y]).sqrt() / root2;
         if r <= t { 1.0 } else { 0.0 }
-    });
+    })?;
     window(ctx, buf, &m)
 }
 
@@ -95,7 +85,7 @@ pub(super) fn apodization(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let [_, _, h, w] = ctx.shape;
     let rho = |n| -> Vec<f32> { centred_freqs(n).iter().map(|f| w1(2.0 * f.abs())).collect() };
     let (wy, wx, a) = (rho(h), rho(w), (ctx.theta * s) as f32);
-    let m = grid(h, w, |y, x| 1.0 - a * (1.0 - wy[y] * wx[x]));
+    let m = grid(h, w, ctx.threads, |y, x| 1.0 - a * (1.0 - wy[y] * wx[x]))?;
     window(ctx, buf, &m)
 }
 
@@ -120,7 +110,12 @@ pub(super) fn zero_fill(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     };
     let [_, _, h, w] = ctx.shape;
     let (ky, kx) = (keep(h)?, keep(w)?);
-    let m = grid(h, w, |y, x| if ky[y] && kx[x] { 1.0 } else { 0.0 });
+    let m = grid(
+        h,
+        w,
+        ctx.threads,
+        |y, x| if ky[y] && kx[x] { 1.0 } else { 0.0 },
+    )?;
     window(ctx, buf, &m)
 }
 
@@ -139,13 +134,13 @@ pub(super) fn t2star(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     if r.is_nan() || r <= 0.0 {
         return Ok(Applied::Identity);
     }
-    let [_, _, h, w] = ctx.shape;
+    let w = ctx.shape[3];
     let nr = -r as f32;
     let col: Vec<f32> = centred_freqs(w)
         .iter()
         .map(|&f| (nr * if spin { f.abs() } else { f }).exp())
         .collect();
-    window(ctx, buf, &grid(h, w, |_, x| col[x]))
+    through_kspace_unless_one(ctx, buf, Mul::Real(&col), Per::Column)
 }
 
 pub(super) fn resolution_snr(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
@@ -161,21 +156,29 @@ pub(super) fn resolution_snr(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     fft2c(buf, h, w, Dir::Forward, ctx.threads)?;
     let rms = sample_rms(buf, n, ctx.threads)?;
     let fwhm = t * fwhm_max;
-    if fwhm > 1e-6 {
+    let m = if fwhm > 1e-6 {
         let sx = fwhm / 2.35482;
         let c = (-2.0 * std::f64::consts::PI.powi(2) * (sx * sx)) as f32;
         let (fy, fx) = (centred_freqs(h), centred_freqs(w));
-        let m = grid(h, w, |y, x| (c * (fy[y] * fy[y] + fx[x] * fx[x])).exp());
-        scale(buf, ctx.shape, Mul::Real(&m), Per::Point, ctx.threads)?;
-    }
+        grid(h, w, ctx.threads, |y, x| {
+            (c * (fy[y] * fy[y] + fx[x] * fx[x])).exp()
+        })?
+    } else {
+        Vec::new()
+    };
     let (tf, den, root2) = (
         t as f32,
         10f64.powf(snr_floor / 20.0) as f32,
         std::f64::consts::SQRT_2 as f32,
     );
     let sigma: Vec<f32> = rms.iter().map(|r| tf * r / den / root2).collect();
-    add_noise(buf, n, &sigma, &re, &im, None, ctx.threads)?;
-    fft2c(buf, h, w, Dir::Inverse, ctx.threads)?;
+    let hw = h * w;
+    planes(ctx, buf, &[1, 2], None, Steps::Inverse, |p, plane, _| {
+        if !m.is_empty() {
+            scale_plane(ctx, plane, p, Mul::Real(&m), Per::Point);
+        }
+        add_noise_at(plane, p * hw, n, &sigma, &re, &im, None)
+    })?;
     Ok(Applied::Done)
 }
 
@@ -200,8 +203,9 @@ pub(super) fn antialias(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             .map(|r| ns as f32 * r)
             .collect();
         let unit = Some(std::f64::consts::FRAC_1_SQRT_2 as f32);
-        add_noise(buf, n, &sigma, &re, &im, unit, ctx.threads)?;
-        fft2c(buf, h, w, Dir::Inverse, ctx.threads)?;
+        planes(ctx, buf, &[1, 2], None, Steps::Inverse, |p, plane, _| {
+            add_noise_at(plane, p * h * w, n, &sigma, &re, &im, unit)
+        })?;
     }
     if ctx.theta <= 0.0 {
         return Ok(Applied::Done);
@@ -211,7 +215,6 @@ pub(super) fn antialias(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         .iter()
         .map(|nu| 1.0 / (1.0 + (nu.abs() / cutoff).powf(8.0)).sqrt())
         .collect();
-    let m = grid(h, w, |_, x| gain[x]);
-    scale(buf, ctx.shape, Mul::Real(&m), Per::Point, ctx.threads)?;
+    scale(buf, ctx.shape, Mul::Real(&gain), Per::Column, ctx.threads)?;
     Ok(Applied::Done)
 }

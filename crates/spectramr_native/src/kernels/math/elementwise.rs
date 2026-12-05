@@ -178,6 +178,64 @@ pub fn mul_real<T: Real>(z: Complex<T>, r: T) -> Complex<T> {
     Complex::new(z.re * r - z.im * T::ZERO, z.re * T::ZERO + z.im * r)
 }
 
+/// An element times a float32 factor as torch multiplies it: a real in its own dtype, a complex
+/// by `(f, 0)` ([`mul_real`]).
+pub trait TimesReal: Copy + Send + Sync {
+    fn times(self, f: f32) -> Self;
+}
+
+impl<T: Real> TimesReal for T {
+    #[inline(always)]
+    fn times(self, f: f32) -> Self {
+        self * T::from_f64(f64::from(f))
+    }
+}
+
+impl TimesReal for Complex<f32> {
+    #[inline(always)]
+    fn times(self, f: f32) -> Self {
+        mul_real(self, f)
+    }
+}
+
+/// `out = x * field`, the `field` broadcast over every `field.len()`-long plane of `x`, plane by
+/// plane (`x = None`: in place).
+pub fn mul_field_threads<E: TimesReal>(
+    x: Option<&[E]>,
+    field: &[f32],
+    out: &mut [E],
+    threads: usize,
+) -> Result<()> {
+    let n = field.len();
+    if let Some(x) = x {
+        same_len(x.len(), out.len())?;
+    }
+    if n == 0 || !out.len().is_multiple_of(n) {
+        return Err(Error::Value(format!(
+            "field of {n} elements for {} values",
+            out.len()
+        )));
+    }
+    let t = scoped_par::threads_for(std::mem::size_of_val(out), threads);
+    scoped_par::try_for_each_run(out, n, t, |first, run| -> Result<()> {
+        for (k, plane) in run.chunks_exact_mut(n).enumerate() {
+            match x {
+                Some(x) => {
+                    let src = &x[(first + k) * n..(first + k + 1) * n];
+                    for ((o, &v), &f) in plane.iter_mut().zip(src).zip(field) {
+                        *o = v.times(f);
+                    }
+                }
+                None => plane
+                    .iter_mut()
+                    .zip(field)
+                    .for_each(|(o, &f)| *o = o.times(f)),
+            }
+        }
+        Ok(())
+    })
+}
+
 /// `a + b` as torch adds complex tensors: `a + alpha b` with `alpha = (1, 0)` multiplied out, so
 /// an infinite part of `b` turns its other part into NaN (`(1 + 2j) + inf` is `inf + nanj`).
 #[inline(always)]

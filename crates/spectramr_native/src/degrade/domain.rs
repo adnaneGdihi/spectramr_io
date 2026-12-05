@@ -9,33 +9,40 @@
 //! Peak memory: one complex (8 B/element) or float32 (4 B/element) copy for a lifted input.
 
 use super::super::core::error::Result;
-use super::super::kernels::math::elementwise::try_for_chunks;
+use super::super::kernels::math::elementwise::{magnitude_threads, map_chunks, try_for_chunks};
 use super::table::{ComplexOp, CoreOp, MagOp};
 use super::{Applied, C32, Ctx, Data, DataMut};
 
-fn lift(x: &[f32]) -> Vec<C32> {
-    x.iter().map(|&v| C32::new(v, 0.0)).collect()
+/// `dst = src`, chunk-parallel.
+fn copy<T: Copy + Send + Sync>(src: &[T], dst: &mut [T], threads: usize) -> Result<()> {
+    map_chunks(src, dst, threads, |s, d| d.copy_from_slice(s))
+}
+
+fn lift(x: &[f32], threads: usize) -> Result<Vec<C32>> {
+    let mut z = vec![C32::new(0.0, 0.0); x.len()];
+    map_chunks(x, &mut z, threads, |s, d| {
+        for (o, &v) in d.iter_mut().zip(s) {
+            *o = C32::new(v, 0.0);
+        }
+    })?;
+    Ok(z)
 }
 
 pub(super) fn run_complex(ctx: &Ctx, f: ComplexOp, x: Data, out: DataMut) -> Result<()> {
+    let t = ctx.threads;
     match (x, out) {
         (Data::Complex(x), DataMut::Complex(out)) => {
-            out.copy_from_slice(x);
+            copy(x, out, t)?;
             if f(ctx, out)? == Applied::Identity {
-                out.copy_from_slice(x);
+                copy(x, out, t)?;
             }
         }
         (Data::Real(x), DataMut::Real(out)) => {
-            let mut work = lift(x);
+            let mut work = lift(x, t)?;
             if f(ctx, &mut work)? == Applied::Identity {
-                out.copy_from_slice(x);
+                copy(x, out, t)?;
             } else {
-                try_for_chunks(out, ctx.threads, |start, piece| {
-                    for (o, z) in piece.iter_mut().zip(&work[start..]) {
-                        *o = z.re.hypot(z.im);
-                    }
-                    Ok(())
-                })?;
+                magnitude_threads(&work, out, t)?;
             }
         }
         _ => unreachable!("dtypes checked by apply"),
@@ -44,14 +51,15 @@ pub(super) fn run_complex(ctx: &Ctx, f: ComplexOp, x: Data, out: DataMut) -> Res
 }
 
 pub(super) fn run_magnitude(ctx: &Ctx, f: MagOp, x: Data, out: DataMut) -> Result<()> {
+    let t = ctx.threads;
     match (x, out) {
         (Data::Complex(x), DataMut::Complex(out)) => {
-            let mut mag: Vec<f32> = x.iter().map(|z| z.re.hypot(z.im)).collect();
+            let mut mag = vec![0f32; x.len()];
+            magnitude_threads(x, &mut mag, t)?;
             if f(ctx, &mut mag)? == Applied::Identity {
-                out.copy_from_slice(x);
-                return Ok(());
+                return copy(x, out, t);
             }
-            try_for_chunks(out, ctx.threads, |start, piece| {
+            try_for_chunks(out, t, |start, piece| {
                 for ((o, z), &m) in piece.iter_mut().zip(&x[start..]).zip(&mag[start..]) {
                     let a = z.im.atan2(z.re);
                     *o = C32::new(m * a.cos(), m * a.sin());
@@ -60,9 +68,9 @@ pub(super) fn run_magnitude(ctx: &Ctx, f: MagOp, x: Data, out: DataMut) -> Resul
             })
         }
         (Data::Real(x), DataMut::Real(out)) => {
-            out.copy_from_slice(x);
+            copy(x, out, t)?;
             if f(ctx, out)? == Applied::Identity {
-                out.copy_from_slice(x);
+                copy(x, out, t)?;
             }
             Ok(())
         }
@@ -72,8 +80,8 @@ pub(super) fn run_magnitude(ctx: &Ctx, f: MagOp, x: Data, out: DataMut) -> Resul
 
 pub(super) fn run_core(ctx: &Ctx, f: CoreOp, x: Data, mut out: DataMut) -> Result<()> {
     match (&x, &mut out) {
-        (Data::Complex(x), DataMut::Complex(o)) => o.copy_from_slice(x),
-        (Data::Real(x), DataMut::Real(o)) => o.copy_from_slice(x),
+        (Data::Complex(x), DataMut::Complex(o)) => copy(x, o, ctx.threads)?,
+        (Data::Real(x), DataMut::Real(o)) => copy(x, o, ctx.threads)?,
         _ => unreachable!("dtypes checked by apply"),
     }
     f(ctx, out).map(|_| ())

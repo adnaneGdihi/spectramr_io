@@ -15,10 +15,9 @@
 
 use super::super::core::error::{Error, Result, positive};
 use super::super::kernels::fft::Dir;
-use super::super::kernels::math::elementwise::mul_real;
 use super::draws::{Kind, Src};
-use super::kspace::fft2c;
-use super::noise::sample_rms;
+use super::kspace::{Steps, fft2c, planes};
+use super::noise::{add_scaled, sample_rms};
 use super::{Applied, C32, Ctx};
 
 pub(super) fn emi_burst(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
@@ -67,22 +66,24 @@ pub(super) fn emi_burst(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let g = (ctx.theta * sigma_max) as f32;
     let rms = sample_rms(buf, n, ctx.threads)?;
     let unit = std::f64::consts::FRAC_1_SQRT_2 as f32;
-    let (mut r, mut i) = (vec![0f32; w], vec![0f32; w]);
-    for (s, k) in buf.chunks_mut(n).enumerate() {
-        let start = (u.sample(s)?[0] * (h - n_max + 1) as f32).floor() as usize;
+    let starts = (0..b)
+        .map(|s| Ok((u.sample(s)?[0] * (h - n_max + 1) as f32).floor() as usize))
+        .collect::<Result<Vec<usize>>>()?;
+    planes(ctx, buf, &[1, 2], None, Steps::Inverse, |p, plane, tmp| {
+        let (s, coil) = (p / c, p % c);
         let sigma = g * rms[s];
-        for coil in 0..c {
-            for t in 0..n_burst {
-                let from = s * per + coil * span * w + t * w;
-                re.fill(from, &mut r)?;
-                im.fill(from, &mut i)?;
-                let row = &mut k[coil * h * w + (start + t) * w..][..w];
-                for ((z, &a), &bb) in row.iter_mut().zip(&r).zip(&i) {
-                    *z += mul_real(mul_real(C32::new(a, bb), unit), sigma);
-                }
+        tmp.f.resize(w, 0.0);
+        tmp.g.resize(w, 0.0);
+        for t in 0..n_burst {
+            let from = s * per + coil * span * w + t * w;
+            re.fill(from, &mut tmp.f)?;
+            im.fill(from, &mut tmp.g)?;
+            let row = &mut plane[(starts[s] + t) * w..][..w];
+            for ((z, &a), &bb) in row.iter_mut().zip(&tmp.f).zip(&tmp.g) {
+                add_scaled(z, C32::new(a, bb), Some(unit), sigma);
             }
         }
-    }
-    fft2c(buf, h, w, Dir::Inverse, ctx.threads)?;
+        Ok(())
+    })?;
     Ok(Applied::Done)
 }

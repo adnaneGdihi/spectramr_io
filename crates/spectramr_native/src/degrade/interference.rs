@@ -21,10 +21,9 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::math::elementwise::mul_real;
-use super::super::kernels::math::reduce::sum_sq_f64;
 use super::draws::{Kind, Src};
-use super::kspace::{centred_freqs, fft2c};
-use super::noise::{floor_at, sample_rms};
+use super::kspace::{Steps, centred_freqs, cis, fft2c, planes};
+use super::noise::{add_scaled, floor_at, sample_rms, sample_rms_floor};
 use super::{Applied, C32, Ctx};
 
 const AMPLITUDE: f32 = 5.0;
@@ -50,24 +49,26 @@ pub(super) fn spike_noise(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         std::f64::consts::TAU as f32,
         std::f64::consts::SQRT_2 as f32,
     );
-    let mut one = [0f32; 1];
-    for (s, (k, at)) in buf.chunks_mut(c * n).zip(&hits).enumerate() {
-        if at.is_empty() {
-            continue;
-        }
-        let scale = sample_rms(k, c * n, ctx.threads)?[0] * AMPLITUDE;
-        for coil in 0..c {
-            for &i in at {
-                u.fill(s * per + n + coil * n + i, &mut one)?;
-                let u1 = floor_at(one[0], 1e-12);
-                u.fill(s * per + n + (c + coil) * n + i, &mut one)?;
-                let t = one[0] * two_pi;
-                let v = mul_real(C32::new(t.cos(), t.sin()), (-2.0 * u1.ln()).sqrt()) / root2;
-                k[coil * n + i] += mul_real(v, scale);
-            }
+    let mut scales = vec![0f32; b];
+    for (s, (k, at)) in buf.chunks(c * n).zip(&hits).enumerate() {
+        if !at.is_empty() {
+            scales[s] = sample_rms(k, c * n, ctx.threads)?[0] * AMPLITUDE;
         }
     }
-    fft2c(buf, h, w, Dir::Inverse, ctx.threads)?;
+    // Planes in parallel: the hit loop of one plane is sparse and reads its draws by counter.
+    planes(ctx, buf, &[1, 2], None, Steps::Inverse, |p, k, _| {
+        let (s, coil) = (p / c, p % c);
+        let mut one = [0f32; 1];
+        for &i in &hits[s] {
+            u.fill(s * per + n + coil * n + i, &mut one)?;
+            let u1 = floor_at(one[0], 1e-12);
+            u.fill(s * per + n + (c + coil) * n + i, &mut one)?;
+            let t = one[0] * two_pi;
+            let v = mul_real(cis(t), (-2.0 * u1.ln()).sqrt()) / root2;
+            add_scaled(&mut k[i], v, None, scales[s]);
+        }
+        Ok(())
+    })?;
     Ok(Applied::Done)
 }
 
@@ -121,38 +122,41 @@ pub(super) fn emi(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         .iter()
         .flat_map(|&pj| {
             let c0 = -two_pi * ((pj - 0.5) * span);
-            kx.iter().map(move |&f| {
-                let (sn, cs) = (c0 * f).sin_cos();
-                C32::new(cs, sn)
-            })
+            kx.iter().map(move |&f| cis(c0 * f))
         })
         .collect();
     let n = h * w;
     fft2c(buf, h, w, Dir::Forward, ctx.threads)?;
-    for (s, k) in buf.chunks_mut(c * n).enumerate() {
-        let rms = ((sum_sq_f64(k, ctx.threads)? / (c * n) as f64).sqrt()) as f32;
-        let g = ratio as f32 * rms;
-        let r = u.sample(s)?;
-        for coil in 0..c {
-            for ky in 0..h {
-                let wts: Vec<C32> = (0..j)
-                    .map(|t| {
-                        let ph = r[ky * j + t] * two_pi + r[h * j + coil * j + t] * two_pi;
-                        let (sn, cs) = ph.sin_cos();
-                        mul_real(C32::new(cs, sn), a[t])
-                    })
-                    .collect();
-                let row = &mut k[coil * n + ky * w..coil * n + (ky + 1) * w];
-                for (x, z) in row.iter_mut().enumerate() {
-                    let f = wts
-                        .iter()
-                        .enumerate()
-                        .fold(C32::new(0.0, 0.0), |acc, (t, &v)| acc + v * tone[t * w + x]);
-                    *z += mul_real(f, g);
-                }
+    // The draws and the RMS per sample, in order; the tone sum per plane in parallel.
+    let mut gains = Vec::with_capacity(b);
+    let mut rows = Vec::with_capacity(b);
+    for (s, rms) in sample_rms_floor(buf, c * n, None, ctx.threads)?
+        .iter()
+        .enumerate()
+    {
+        gains.push(ratio as f32 * rms);
+        rows.push(u.sample(s)?);
+    }
+    planes(ctx, buf, &[1, 2], None, Steps::Inverse, |p, k, tmp| {
+        let (s, coil) = (p / c, p % c);
+        let (g, r) = (gains[s], &rows[s]);
+        for ky in 0..h {
+            tmp.c.clear();
+            tmp.c.extend((0..j).map(|t| {
+                let ph = r[ky * j + t] * two_pi + r[h * j + coil * j + t] * two_pi;
+                mul_real(cis(ph), a[t])
+            }));
+            let row = &mut k[ky * w..(ky + 1) * w];
+            for (x, z) in row.iter_mut().enumerate() {
+                let f = tmp
+                    .c
+                    .iter()
+                    .enumerate()
+                    .fold(C32::new(0.0, 0.0), |acc, (t, &v)| acc + v * tone[t * w + x]);
+                add_scaled(z, f, None, g);
             }
         }
-    }
-    fft2c(buf, h, w, Dir::Inverse, ctx.threads)?;
+        Ok(())
+    })?;
     Ok(Applied::Done)
 }

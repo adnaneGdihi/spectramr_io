@@ -18,10 +18,11 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::math::elementwise::mul_real;
-use super::super::kernels::math::elementwise::{sign, try_for_chunks};
+use super::super::kernels::math::elementwise::{clamp, mul_field_threads, sign, try_for_chunks};
 use super::super::kernels::math::reduce::{mean, mean_complex};
 use super::super::masks::traj::linspace_f32;
 use super::draws::{Kind, Src, segments};
+use super::kspace::{abs, grid};
 use super::{Applied, C32, Ctx, DataMut, Pool};
 use std::f32::consts::PI;
 
@@ -31,36 +32,29 @@ pub(super) fn bias(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, s, 4, 4, 0)?;
     let (xs, ys) = (linspace_f32(-1.0, 1.0, w), linspace_f32(-1.0, 1.0, h));
     let scale = (ctx.theta * max_log_b) as f32;
-    let n = ctx.per_sample();
-    let mut field = vec![0f32; h * w];
-    for (b, sample) in buf.chunks_mut(n).enumerate() {
+    // One field for the call: the `cos` of each column and row per sample, then `exp` per pixel.
+    let (mut cx, mut cy) = (Vec::with_capacity(s * w), Vec::with_capacity(s * h));
+    for b in 0..s {
         let r = u.sample(b)?;
         let (fx, fy, px, py) = (r[0] * 2.0, r[1] * 2.0, r[2] * 2.0 * PI, r[3] * 2.0 * PI);
-        let cx: Vec<f32> = xs.iter().map(|&x| (fx * PI * x + px).cos()).collect();
-        scoped_par::try_for_each_run(&mut field, w, ctx.threads, |first, rows| -> Result<()> {
-            for (row, &y) in rows.chunks_mut(w).zip(&ys[first..]) {
-                let cy = (fy * PI * y + py).cos();
-                for (f, &c) in row.iter_mut().zip(&cx) {
-                    *f = (scale * c * cy).exp();
-                }
-            }
-            Ok(())
-        })?;
-        scale_by_field(sample, &field, ctx.threads)?;
+        cx.extend(xs.iter().map(|&x| (fx * PI * x + px).cos()));
+        cy.extend(ys.iter().map(|&y| (fy * PI * y + py).cos()));
     }
-    Ok(Applied::Done)
-}
-
-/// Each `H x W` plane of `buf` times `field` (complex multiply by `(f, 0)`), plane by plane.
-fn scale_by_field(buf: &mut [C32], field: &[f32], threads: usize) -> Result<()> {
-    scoped_par::try_for_each_run(buf, field.len(), threads, |_, planes| -> Result<()> {
-        for plane in planes.chunks_mut(field.len()) {
-            for (z, &f) in plane.iter_mut().zip(field) {
+    let field = grid(s * h, w, ctx.threads, |line, x| {
+        (scale * cx[line / h * w + x] * cy[line]).exp()
+    })?;
+    // Plane by plane, as each sample's field was applied before: the codegen keeps NaN signs.
+    let (c, hw) = (ctx.shape[1], (h * w).max(1));
+    scoped_par::try_for_each_run(buf, hw, ctx.threads, |first, planes| -> Result<()> {
+        for (k, plane) in planes.chunks_mut(hw).enumerate() {
+            let f = &field[(first + k) / c * hw..];
+            for (z, &f) in plane.iter_mut().zip(f) {
                 *z = mul_real(*z, f);
             }
         }
         Ok(())
-    })
+    })?;
+    Ok(Applied::Done)
 }
 
 /// The first `k` uniforms of the call (core ops draw a few scalars per call).
@@ -70,17 +64,9 @@ fn uniforms(ctx: &Ctx, k: usize) -> Result<Vec<f32>> {
 
 /// `x * v[i % v.len()]` in the output's dtype.
 fn scale_planes(ctx: &Ctx, mut out: DataMut, field: &[f32]) -> Result<Applied> {
-    let hw = field.len();
     match &mut out {
-        DataMut::Complex(z) => scale_by_field(z, field, ctx.threads),
-        DataMut::Real(x) => scoped_par::try_for_each_run(x, hw, ctx.threads, |_, planes| {
-            for plane in planes.chunks_mut(hw) {
-                for (v, &f) in plane.iter_mut().zip(field) {
-                    *v *= f;
-                }
-            }
-            Ok(())
-        }),
+        DataMut::Complex(z) => mul_field_threads(None, field, z, ctx.threads),
+        DataMut::Real(x) => mul_field_threads(None, field, x, ctx.threads),
     }?;
     Ok(Applied::Done)
 }
@@ -106,11 +92,11 @@ pub(super) fn core_gamma(ctx: &Ctx, mut out: DataMut) -> Result<Applied> {
     let offset = (f64::from(r[0]) - 0.5) * 2.0;
     let g = (1.0 + 0.4 * ctx.theta * offset) as f32;
     let eps = 1e-6f32;
-    let clamp = |m: f32| if m < eps { eps } else { m };
+    let clamp = |m: f32| clamp(m, Some(eps), None);
     match &mut out {
         DataMut::Complex(z) => try_for_chunks(z, ctx.threads, |_, piece| {
             for v in piece.iter_mut() {
-                let m = clamp(v.re.hypot(v.im));
+                let m = clamp(abs(*v));
                 *v = mul_real(C32::new(v.re / m, v.im / m), m.powf(g));
             }
             Ok(())

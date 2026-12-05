@@ -18,7 +18,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::math::Real;
-use super::super::kernels::math::reduce::{Magnitude, rss_eps_threads};
+use super::super::kernels::math::reduce::{COIL_GROUP, Magnitude, rss_eps_threads};
 use num_complex::Complex;
 
 /// The owner's division of a map element by its (real) coil root.
@@ -72,8 +72,6 @@ pub fn unit_coil_rss_threads<M: OverRoot>(
     })
 }
 
-const GROUP: usize = 16;
-
 /// `CoilCombineTransform._sense_combine`'s image step: `(pre, C, post)` images and maps into the
 /// `(pre, post)` combined image.
 pub fn sense_threads<T: Real>(
@@ -102,9 +100,9 @@ pub fn sense_threads<T: Real>(
             let p = first + k;
             for (q, o) in row.iter_mut().enumerate() {
                 let (mut num, mut den) = (Complex::new(T::ZERO, T::ZERO), T::ZERO);
-                for g in (0..c).step_by(GROUP) {
+                for g in (0..c).step_by(COIL_GROUP) {
                     let (mut gn, mut gd) = (Complex::new(T::ZERO, T::ZERO), T::ZERO);
-                    for ch in g..(g + GROUP).min(c) {
+                    for ch in g..(g + COIL_GROUP).min(c) {
                         let i = (p * c + ch) * post + q;
                         let (s, x) = (maps[i], img[i]);
                         gn.re = gn.re + (s.re * x.re + s.im * x.im);

@@ -13,7 +13,9 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::math::Real;
-use super::super::kernels::math::elementwise::{CHUNK, Unary, sign, unary_threads};
+use super::super::kernels::math::elementwise::{
+    CHUNK, Unary, mul_field_threads, same_len, sign, try_for_chunks, unary_threads,
+};
 use super::super::kernels::math::reduce;
 use super::super::kernels::norm;
 use super::super::rng::Stream;
@@ -23,25 +25,6 @@ fn same(a: usize, b: usize, what: &str) -> Result<()> {
         return Err(Error::Value(format!("{what}: {a} elements against {b}")));
     }
     Ok(())
-}
-
-/// `out[i] = f(i, x[i])` over pieces of `CHUNK` elements.
-fn map_indexed<T: Real>(
-    x: &[T],
-    out: &mut [T],
-    threads: usize,
-    f: impl Fn(usize, T) -> T + Sync,
-) -> Result<()> {
-    same(x.len(), out.len(), "output")?;
-    // Below the threshold a call runs inline: starting threads costs more than the work.
-    let threads = scoped_par::threads_for(std::mem::size_of_val(out), threads);
-    scoped_par::try_for_each_run(out, CHUNK, threads, |first, run| -> Result<()> {
-        let base = first * CHUNK;
-        for (k, o) in run.iter_mut().enumerate() {
-            *o = f(base + k, x[base + k]);
-        }
-        Ok(())
-    })
 }
 
 /// `(x - mean) / std`; `Ok(false)` (out untouched) when the std is exactly zero. The statistics
@@ -59,7 +42,7 @@ pub fn gamma<T: Real>(
     out: &mut [T],
     threads: usize,
 ) -> Result<()> {
-    same(x.len(), out.len(), "output")?;
+    same_len(x.len(), out.len())?;
     same(channels, gammas.len(), "gammas per channel")?;
     if channels == 0 || !x.len().is_multiple_of(channels) {
         return Err(Error::Value(format!(
@@ -102,18 +85,15 @@ pub fn add_noise<T: Real>(
     out: &mut [T],
     threads: usize,
 ) -> Result<()> {
-    same(x.len(), out.len(), "output")?;
+    same_len(x.len(), out.len())?;
     let threads = scoped_par::threads_for(std::mem::size_of_val(out), threads);
-    scoped_par::try_for_each_run(out, CHUNK, threads, |first, run| -> Result<()> {
-        let mut z = vec![0f32; run.len().min(CHUNK)];
-        for (k, o) in run.chunks_mut(CHUNK).enumerate() {
-            let (at, len) = (first * CHUNK + k * CHUNK, o.len());
-            let z = &mut z[..len];
-            noise.fill_normal_f32(at as u64, z)?;
-            for ((o, &v), &z) in o.iter_mut().zip(&x[at..at + len]).zip(z.iter()) {
-                let n = z * std + mean;
-                *o = v + T::from_f64(f64::from(if negate { -n } else { n }));
-            }
+    try_for_chunks(out, threads, |at, o| {
+        let mut z = [0f32; CHUNK];
+        let (z, len) = (&mut z[..o.len()], o.len());
+        noise.fill_normal_f32(at as u64, z)?;
+        for ((o, &v), &z) in o.iter_mut().zip(&x[at..at + len]).zip(z.iter()) {
+            let n = z * std + mean;
+            *o = v + T::from_f64(f64::from(if negate { -n } else { n }));
         }
         Ok(())
     })
@@ -194,8 +174,5 @@ pub fn multiply_field<T: Real>(
             x.len()
         )));
     }
-    let n = field.len();
-    map_indexed(x, out, threads, |i, v| {
-        v * T::from_f64(f64::from(field[i % n]))
-    })
+    mul_field_threads(Some(x), field, out, threads)
 }
