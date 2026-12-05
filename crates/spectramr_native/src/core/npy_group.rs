@@ -2,6 +2,8 @@
 
 use super::error::Result;
 use std::fs::File;
+use super::uninit;
+use std::mem::MaybeUninit;
 use std::os::unix::fs::FileExt;
 
 /// Largest span of one group read shared by short runs.
@@ -40,20 +42,20 @@ impl Group {
     }
 
     /// Reads the group's runs into `out` (its runs are consecutive there) and empties it.
-    pub fn flush(&mut self, f: &File, base: u64, out: &mut [u8]) -> Result<()> {
+    pub fn flush(&mut self, f: &File, base: u64, out: &mut [MaybeUninit<u8>]) -> Result<()> {
         let n = self.offs.len();
         if n >= MIN_GROUP {
             self.buf.resize(self.end() - self.lo, 0);
             f.read_exact_at(&mut self.buf, base + self.lo as u64)?;
             for (i, &o) in self.offs.iter().enumerate() {
                 let (o, at) = (o as usize, self.at + i * self.len);
-                out[at..at + self.len].copy_from_slice(&self.buf[o..o + self.len]);
+                uninit::copy_from(&mut out[at..at + self.len], &self.buf[o..o + self.len]);
             }
         } else {
             for (i, &o) in self.offs.iter().enumerate() {
                 let at = self.at + i * self.len;
                 let src = base + (self.lo + o as usize) as u64;
-                f.read_exact_at(&mut out[at..at + self.len], src)?;
+                uninit::pread_exact(f, &mut out[at..at + self.len], src)?;
             }
         }
         self.offs.clear();

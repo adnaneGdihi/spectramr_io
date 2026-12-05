@@ -5,6 +5,8 @@
 use super::dtype::DType;
 use super::error::{Error, Result};
 use super::select::Selector;
+use super::uninit;
+use std::mem::MaybeUninit;
 use std::path::Path;
 
 /// Memory order of the returned array: C, or Fortran for formats stored column-major (NIfTI).
@@ -119,12 +121,41 @@ pub trait Reader: Sized + Send {
         self.read_into(out)?;
         Ok(attrs)
     }
+
+    /// [`Reader::read_into`] over `numpy.empty` memory. A decoder must write each output byte
+    /// exactly once and never read `out`; it may not `assume_init` the buffer to feed another
+    /// decoder. The default zero-fills and decodes.
+    fn read_into_uninit(self, out: &mut [MaybeUninit<u8>]) -> Result<()> {
+        out.fill(MaybeUninit::new(0));
+        // SAFETY: the fill above initialised every byte.
+        self.read_into(unsafe { uninit::assume_init(out) })
+    }
+
+    /// [`Reader::read_with_attrs`] over `numpy.empty` memory. The default zero-fills and decodes;
+    /// a reader that writes each output byte exactly once overrides it.
+    fn read_with_attrs_uninit(self, out: &mut [MaybeUninit<u8>]) -> Result<Attrs> {
+        out.fill(MaybeUninit::new(0));
+        // SAFETY: the fill above initialised every byte.
+        self.read_with_attrs(unsafe { uninit::assume_init(out) })
+    }
+}
+
+/// Element types a reader decodes into. Every bit pattern is a valid value, so a byte buffer may
+/// be viewed as them; `bool` is excluded.
+pub trait Sample: Copy + sealed::Sealed {}
+
+mod sealed {
+    pub trait Sealed {}
+    macro_rules! sample {
+        ($($t:ty),*) => { $(impl Sealed for $t {} impl super::Sample for $t {})* };
+    }
+    sample!(u8, i8, u16, i16, u32, i32, u64, i64, f32, f64);
 }
 
 /// `out` as `n` values of `T`. The binding allocates typed arrays, so a misaligned buffer is a bug.
-pub fn cast_mut<T: Copy>(out: &mut [u8], n: usize) -> Result<&mut [T]> {
-    // SAFETY: the readers' sample types (ints, floats) have no invalid bit patterns, and the
-    // prefix and length are checked before the slice is used.
+pub fn cast_mut<T: Sample>(out: &mut [u8], n: usize) -> Result<&mut [T]> {
+    // SAFETY: `T` is a `Sample`, so any bytes form a valid value; the prefix and length are
+    // checked before the slice is used.
     let (pre, mid, _) = unsafe { out.align_to_mut::<T>() };
     if !pre.is_empty() || mid.len() < n {
         return Err(Error::Value(format!(

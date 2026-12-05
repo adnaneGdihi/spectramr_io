@@ -2,17 +2,19 @@
 //! `Error` to its Python exception, `Attrs` to a dict, and a `Reader` driven into a fresh
 //! numpy array or a caller's array with the GIL released for open and decode.
 
-use super::alloc::{as_bytes, with_dtype, zeros};
+use super::alloc::{as_bytes, empty, with_dtype, zeros};
 use super::core::dtype::DType;
 use super::core::error::Error;
 use super::core::reader::{Attr, Attrs, Layout, Order, Reader};
 use super::core::select::{Ax, Form, Selector};
+use super::core::uninit;
 use numpy::{PyArrayDyn, PyArrayMethods, PyUntypedArrayMethods};
 use pyo3::exceptions::{
     PyIndexError, PyKeyError, PyNotImplementedError, PyOSError, PyTypeError, PyValueError,
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyEllipsis, PyList, PySlice, PyString, PyTuple};
+use std::mem::MaybeUninit;
 use std::path::Path;
 
 /// `(array, attrs)`, what every `read_*` returns.
@@ -83,8 +85,9 @@ fn array<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     with_dtype!(dt, T => {
         let a = zeros::<T>(py, shape, false)?;
-        // SAFETY: a fresh C-ordered array no other reference sees yet.
-        as_bytes(unsafe { a.as_slice_mut() }?).copy_from_slice(bytes);
+        // SAFETY: a fresh array no other reference sees; `bytes` are elements of `T`, so the copy
+        // leaves every byte of the array valid.
+        unsafe { as_bytes(a.as_slice_mut()?) }.copy_from_slice(bytes);
         Ok(a.into_any())
     })
 }
@@ -115,6 +118,16 @@ pub fn dict<'py>(py: Python<'py>, attrs: &Attrs) -> PyResult<Bound<'py, PyDict>>
     Ok(d)
 }
 
+/// A bool array must hold 0 or 1 in every byte; a file byte of 2 is not a `bool`.
+fn ensure_bool(dtype: DType, bytes: &[u8]) -> Result<(), Error> {
+    if dtype == DType::Bool && bytes.iter().any(|&b| b > 1) {
+        return Err(Error::Value(
+            "bool array holds a byte other than 0 or 1".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// A fresh zero-filled array of `layout`, written by `fill` with the GIL released.
 pub fn fill_new<'py, Out: Send>(
     py: Python<'py>,
@@ -127,9 +140,38 @@ pub fn fill_new<'py, Out: Send>(
         let out = {
             let mut rw = a.try_readwrite().map_err(|e| PyValueError::new_err(e.to_string()))?;
             let s = rw.as_slice_mut().map_err(|e| PyValueError::new_err(e.to_string()))?;
-            let bytes = as_bytes(s);
-            py.detach(|| fill(bytes)).map_err(|e| to_py(format, e))?
+            // SAFETY: the Reader contract: `fill` writes only valid elements of `T`.
+            let bytes = unsafe { as_bytes(s) };
+            let out = py.detach(|| fill(&mut *bytes)).map_err(|e| to_py(format, e))?;
+            ensure_bool(layout.dtype, bytes).map_err(|e| to_py(format, e))?;
+            out
         };
+        Ok((a.into_any(), out))
+    })
+}
+
+/// [`fill_new`] over a `numpy.empty` array: `fill` must write every byte, and the array is
+/// returned only when it does.
+pub fn fill_new_uninit<'py, Out: Send>(
+    py: Python<'py>,
+    format: &str,
+    layout: &Layout,
+    fill: impl FnOnce(&mut [MaybeUninit<u8>]) -> Result<Out, Error> + Send,
+) -> PyResult<(Bound<'py, PyAny>, Out)> {
+    with_dtype!(layout.dtype, T => {
+        let a = empty::<T>(py, &layout.shape, layout.order == Order::F)?;
+        // SAFETY: `a` is a fresh contiguous numpy.empty array no other reference sees, so its data
+        // pointer covers `len` elements of `T`. The view is built from the raw pointer, never as a
+        // `&mut [T]`, because the elements (bool, floats) are not yet valid values.
+        let bytes = unsafe {
+            std::slice::from_raw_parts_mut(
+                a.data().cast::<MaybeUninit<u8>>(),
+                a.len() * std::mem::size_of::<T>(),
+            )
+        };
+        let out = py.detach(|| fill(&mut *bytes)).map_err(|e| to_py(format, e))?;
+        // SAFETY: `fill` returned Ok, so it wrote every byte (the Reader contract).
+        ensure_bool(layout.dtype, unsafe { uninit::assume_init(bytes) }).map_err(|e| to_py(format, e))?;
         Ok((a.into_any(), out))
     })
 }
@@ -137,7 +179,9 @@ pub fn fill_new<'py, Out: Send>(
 /// `(array, attrs)` of an opened source: the array and the attrs come from one GIL release,
 /// since TWIX takes its channel ids from the same reads as the samples.
 pub fn record<'py, R: Reader>(py: Python<'py>, src: R) -> PyResult<Record<'py>> {
-    let (array, attrs) = fill_new(py, R::FORMAT, &src.layout(), |out| src.read_with_attrs(out))?;
+    let (array, attrs) = fill_new_uninit(py, R::FORMAT, &src.layout(), |out| {
+        src.read_with_attrs_uninit(out)
+    })?;
     Ok((array, dict(py, &attrs)?))
 }
 
@@ -202,10 +246,12 @@ pub fn read_src_out<'py, R: Reader>(
             return Err(bad("a non-contiguous array".into()));
         }
         let mut rw = a.try_readwrite().map_err(|e| bad(e.to_string()))?;
-        let bytes = as_bytes(rw.as_slice_mut().map_err(|e| bad(e.to_string()))?);
+        // SAFETY: the Reader contract: `read_with_attrs` writes only valid elements of `T`.
+        let bytes = unsafe { as_bytes(rw.as_slice_mut().map_err(|e| bad(e.to_string()))?) };
         let attrs = py
-            .detach(|| src.read_with_attrs(bytes))
+            .detach(|| src.read_with_attrs(&mut *bytes))
             .map_err(|e| to_py(R::FORMAT, e))?;
+        ensure_bool(lay.dtype, bytes).map_err(|e| to_py(R::FORMAT, e))?;
         dict(py, &attrs)
     })
 }

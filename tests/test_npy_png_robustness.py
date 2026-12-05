@@ -85,6 +85,11 @@ def test_corrupt_npy_raises(tmp_path):
     _raises(f"n.read_npy({str(tmp_path / 'short.npy')!r})", "ValueError", "magic")
 
 
+def test_bool_byte_other_than_zero_or_one_raises(tmp_path):
+    flags = "{'descr': '|b1', 'fortran_order': False, 'shape': (4,), }"
+    _raises(_npy(tmp_path, "flags.npy", flags, bytes([0, 1, 2, 0])), "ValueError", "0 or 1")
+
+
 def _patched_npz(tmp_path, name: str, patch) -> str:
     good = tmp_path / "good.npz"
     np.savez_compressed(good, a=np.arange(1000, dtype="<f8"))

@@ -25,7 +25,9 @@ use super::npz::{self, Member};
 use super::npz_stream::Stream;
 use super::reader::{Attr, Attrs, Layout, Order, Reader, no_geometry, shape_attr};
 use super::select::{Dim, Selector, out_shape, resolve};
+use super::uninit;
 use std::fs::File;
+use std::mem::MaybeUninit;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 
@@ -265,7 +267,13 @@ impl Reader for Npy {
         Ok(a)
     }
 
-    fn read_into(mut self, out: &mut [u8]) -> Result<()> {
+    fn read_into(self, out: &mut [u8]) -> Result<()> {
+        // SAFETY: read_into_uninit stores only decoded bytes, so `out` stays initialised.
+        self.read_into_uninit(unsafe { uninit::as_uninit(out) })
+    }
+
+    /// One `pread` per run into `out` (Fortran: reversed shape), then the byte swap.
+    fn read_into_uninit(mut self, out: &mut [MaybeUninit<u8>]) -> Result<()> {
         let size = self.dtype.size();
         let key = self.key.clone().unwrap_or_default();
         // A Fortran array is the C array of the reversed shape; its output is Fortran too.
@@ -281,8 +289,11 @@ impl Reader for Npy {
         {
             st.finish(&key)?;
         }
+        uninit::ensure_filled(at, out.len())?;
         if self.swap {
-            swap_in_place(&mut out[..at], self.dtype.swap_unit());
+            // SAFETY: the runs above wrote every byte of `out[..at]`.
+            let done = unsafe { uninit::assume_init(&mut out[..at]) };
+            swap_in_place(done, self.dtype.swap_unit());
         }
         Ok(())
     }

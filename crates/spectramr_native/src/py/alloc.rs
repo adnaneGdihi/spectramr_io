@@ -14,17 +14,39 @@ pub fn zeros<'py, T: Element>(
     shape: &[usize],
     fortran: bool,
 ) -> PyResult<Bound<'py, PyArrayDyn<T>>> {
+    new_with::<T>(py, "zeros", shape, fortran)
+}
+
+/// An uninitialised array, for a decode that writes every element before anything reads it.
+pub fn empty<'py, T: Element>(
+    py: Python<'py>,
+    shape: &[usize],
+    fortran: bool,
+) -> PyResult<Bound<'py, PyArrayDyn<T>>> {
+    new_with::<T>(py, "empty", shape, fortran)
+}
+
+fn new_with<'py, T: Element>(
+    py: Python<'py>,
+    ctor: &str,
+    shape: &[usize],
+    fortran: bool,
+) -> PyResult<Bound<'py, PyArrayDyn<T>>> {
     let kw = PyDict::new(py);
     kw.set_item("order", if fortran { "F" } else { "C" })?;
     let arr = py
         .import("numpy")?
-        .getattr("zeros")?
+        .getattr(ctor)?
         .call((PyTuple::new(py, shape)?, numpy::dtype::<T>(py)), Some(&kw))?;
     Ok(arr.cast_into::<PyArrayDyn<T>>()?)
 }
 
-pub fn as_bytes<T>(s: &mut [T]) -> &mut [u8] {
-    // SAFETY: the element types here are plain old data; the byte view covers the same memory.
+/// The bytes of a numpy array's elements.
+///
+/// # Safety
+/// Every byte written through the view must leave a valid `T` (a `bool` may only hold 0 or 1).
+pub unsafe fn as_bytes<T>(s: &mut [T]) -> &mut [u8] {
+    // SAFETY: the byte view covers exactly the memory of `s`, which the caller keeps valid.
     unsafe { std::slice::from_raw_parts_mut(s.as_mut_ptr().cast(), std::mem::size_of_val(s)) }
 }
 

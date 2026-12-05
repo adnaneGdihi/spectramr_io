@@ -36,6 +36,10 @@ gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two la
 - **Cache:** parallel work is split in 192 KiB chunks (in+out). That assumes a >=256 KiB L2 on the
   cluster CPUs, which has not been checked there; confirm with `lscpu` and resize `CHUNK` if not.
 - **Zero copy:** torch allocates (pinned) memory; Rust fills it through `*_into` functions.
+- **Uninitialised decode:** `read_*` allocates with `numpy.empty`. A reader that overrides
+  `Reader::read_into_uninit` (npy, pread per run) writes each byte once; any other reader zero-fills
+  first in the default method. A decoder never reads its output buffer. The `MaybeUninit` views are
+  in `core/uninit.rs` and `py/read.rs::fill_new_uninit`; `as_uninit` and `as_bytes` are `unsafe`.
 - **Threads:** every parallel kernel runs on scoped threads (`core/scoped_par.rs`), never a global
   rayon pool, which does not survive `fork` into a DataLoader worker. `set_num_threads` (else
   `RAYON_NUM_THREADS`, else all cores) fixes the count before the first parallel call; resizing raises.
@@ -219,6 +223,24 @@ the call (`Instant` around `table_bytes` and `attrs`, in a scratch build that is
   wall medians from runs with and without either check (143-156 ms) do not separate the two costs.
 - Peak: child `VmHWM` 107.1 MiB against 28.0 MiB for an import-only child, so the read adds 79.1 MiB,
   which is the 77.0 MiB output plus 2 MiB.
+
+## npy whole-array read and the zero-fill question (vs numpy)
+
+Measured 2026-12-03 on an Intel i5-1145G7 laptop, one niced process per call, shared box (load
+average 3.7 to 6.4). Median of 31 interleaved reps after one warm-up, rotating order; VmHWM is the
+peak above the value after `import numpy` and `spectramr_native`.
+
+- npy 16 MiB float32, whole array: `np.load` 20.1 ms (IQR 16.6 to 36.6), VmHWM +16.1 MiB; native
+  base (`numpy.zeros`) 22.1 ms (19.3 to 32.2), +16.6 MiB; native final (`numpy.empty`) 22.1 ms
+  (17.7 to 34.2), +16.6 MiB. The spread overlaps: no speed-up is claimed.
+- npy 819 KB float32, whole array: `np.load` 0.79 ms (0.61 to 1.04), VmHWM +0.9 MiB; native base
+  0.82 ms (0.56 to 1.06), +1.4 MiB; native final 0.73 ms (0.57 to 0.89), +1.3 MiB.
+- Zero fill for readers without `read_into_uninit` (NIfTI, HDF5, PNG), `numpy.zeros` (calloc, base
+  commit) against `numpy.empty` + fill(0) (current): 16 and 64 MiB outputs, wall time interleaved over
+  31 reps, differences of -6 to +1 ms with IQRs of 10 to 70 ms. CPU time (user + sys, 21 reps): the
+  fill adds +1.2 ms on NIfTI 16 MiB (IQR -6 to +6) and -2.6 ms on HDF5 16 MiB, inside the noise;
+  minor faults are identical, since every page is touched either way. No measurable regression, so
+  readers without an override keep the `numpy.empty` path.
 
 ## GPU (not built yet)
 
