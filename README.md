@@ -988,6 +988,110 @@ collate was 2.1x slower; before the permute kernel merged source-adjacent axes, 
 (the only slab arm, `patch_size: [256, 256, 1]`) was 1.4x slower. Not measured: other CPUs, the
 cluster, graph, sequence and physics.
 
+## Dataset classes (`datasets/`, `py/datasets.rs`, `plane/datasets/`, not wired)
+
+A dataset core is a `DatasetIndex`: entries in item order (file, leading-axis slice or whole
+array, group, linked files by role, values derived from the file at build, values stamped per
+item), built once from the records of one split. The split stays with its Python owner, which
+passes the selected records in; nothing here re-splits or re-orders. The index has one canonical
+byte form (`datasets/codec.rs`), so `digest()` (blake2b-256, hex) names it for provenance and
+`pickle` ships it to a worker as bytes. `get(i)` reads through the `core` readers with the entry's
+selection, GIL released, and returns a `sample::Subject` plus the owner's aliases and key order;
+the thin Python class of the owner's name wraps it in plane images (`plane/datasets/`).
+
+Families (rows share index and item logic): **A** fastMRI-style k-space HDF5; **B** M4Raw
+(repetitions, triplets, pair draws, stores); **C** paired low/high field and cross-field; **D**
+NIfTI/ITK volumes (field maps, quantitative, cine, bSSFP, fMRI); **E** DICOM series; **F** synthetic
+generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, staging, routes;
+**I** wrappers and derived outputs. Inventory section 9, checked against the code 2026-12-05
+(line numbers corrected; FlowSynthetic, Burgers/Darcy and the repetition triplet are reached).
+
+| # | dataset | file | fam | formats | item contract | pairing | status |
+|---|---|---|---|---|---|---|---|
+| 1 | BartKspaceDataset | bart_dataset.py:120 | G | `.cfl`/`.hdr` | file: `input`/`target` recon (1,H,W,1), `kspace` re/im, opt. `b0_map`/`b1_map` | target = input (clone) | planned (G); radial recon not portable (NUFFT) |
+| 2 | BidsPairedDataset | bids_paired_dataset.py:144 | C | NIfTI | pair: `input` LF, `target` HF (1,X,Y,Z), `subject_id`, `contrast` | BIDS (subject, suffix) across fields | planned (C) |
+| 3 | CineMRIDataset | cine_dataset.py:119 | D | NIfTI, npy, pt | file: frames in channels (T,·,·,·), `frame_order`, `n_frames` | sibling by suffix, or self | planned (D) |
+| 4 | ContrastAwareSubjectBuilder | contrast_aware.py:67 | C | via IO strategy | builder of #5, #38 | record paths, swap | planned with #5 |
+| 5 | ContrastAwarePairedDataset | contrast_aware.py:271 | C | NIfTI | record: `input`, `target`, `has_target`, field pair | manifest; bidirectional swap | planned (C) |
+| 6 | ContrastGrid / ContentKey | contrast_grid.py:132,110 | H | filenames | no item (Sim2Rank reference grid) | (subject, contrast) | Python by design: provenance index |
+| 7 | CorticalSurfaceDataset | cortical_surface_dataset.py:64 | D | npy, GIFTI/CIFTI/curv | #12 dict + flatten grid | sibling grid file | not portable: GIFTI/CIFTI/curv are nibabel-only; no route builds it |
+| 8 | FieldRefDataset | field_ref_dataset.py:79 | D | NIfTI | file: `input`/`target` anatomy, `b0_map`, `b1_map` | shared field maps | planned (D) |
+| 9 | FlowSample | flow_sample.py:24 | F | — | TypedDict of #10 | — | Python by design: type contract |
+| 10 | FlowSyntheticDataset | flow_synthetic_dataset.py:35 | F | synthetic | readout slice: `input`/`target` c64 (C,E,T,H,W), `mask`, `coil_maps`, `velocity` | input = target * mask | planned (F); seeded per (split, subject) |
+| 11 | FMRIBoldSeriesDataset | fmri_bold_series_dataset.py:38 | D | NIfTI, npy | file: `input`/`target` (T,H,W,D), `tr`, `phase_encode_axis` | sibling by suffix | planned (D) |
+| 12 | FMRIVolumeDataset | fmri_volume_dataset.py:65 | D | NIfTI, npy | dict `image` (T,H,W,D), `tr` | none | planned (D) if kept; no route |
+| 13 | IsmrmrdKspaceDataset | ismrmrd_dataset.py:78 | G | ISMRMRD | file: NUFFT RSS recon, `kspace`, `trajectory` | nominal sibling by glob | not portable: NUFFT adjoint; index portable |
+| 14 | KspaceVolume / HeaderVoxel | kspace_volume_stack.py:169,97 | B | HDF5 | NEX-merged coil volume, voxel mm | content's repetitions | planned (B) for I/O; ESPIRiT/SENSE stay torch |
+| 15 | CoilMapSource | m4raw_coil_map_source.py:36 | B | `.pt` | store: maps per group | group key | planned (B) read; estimation stays Python |
+| 16 | M4RawRepetitionDataset | m4raw_dataset.py:791 | B | HDF5 | group or group x slice: `input`/`measured_kspace` (2C,H,W,S), NEX `target`, ids, `contrast_idx` | repetition groups; cross-contrast | planned (B): index + rep-0/NEX read first |
+| 17 | InputRepetitionDraw | m4raw_input_repetition.py:89 | B | — | draw for #16 | — | planned (B), keyed on (seed, pass, item) |
+| 18 | NexShiftStore | m4raw_nex_shift_store.py:96 | B | npz | store for #16 | shift key | planned (B) |
+| 19 | NoiseCovarianceStore | m4raw_noise_covariance_store.py:119 | B | Σn file | store for #16 | covariance key | planned (B) |
+| 20 | OrderedPairDraw | m4raw_pair_draw.py:63 | B | — | draw for #16 | — | planned (B) |
+| 21 | M4RawRepetitionTripletDataset | m4raw_repetition_triplet.py:56 | B | HDF5 | (subject, slice): (3,H,W,1) noise-unit RSS | two reps per contrast | planned (B) |
+| 22 | ContrastiveViews | m4raw_triplet_dataset.py:99 | B | — | draw for #23 | — | planned (B), keyed draw |
+| 23 | M4RawTripletDataset | m4raw_triplet_dataset.py:128 | B | HDF5 | slice: `input`/`target` (3,H,W,1), views | T1/T2/FLAIR by name | planned (B) |
+| 24 | MetaEvalCleanRefsDataset | meta_eval_clean_refs.py:28 | I | `.pt` | `(stem, float[C,H,W])` | none | planned (I), low priority |
+| 25 | MetaLearningDataset | meta_learning_dataset.py:24 | I | wraps a dataset | support/query stacks | sampled from base | Python by design: task sampler (and defective, below) |
+| 26 | MRIxFieldsPairedDataset | mrixfields_dataset.py:438 | C | NIfTI | slice/pair dict `input` (1,H,W), `target`, `field_strength`, `contrast_id` | pairing groups, 7 policies | planned (C) |
+| 27 | _VolumeLRU | mrixfields_dataset.py:229 | C | — | cache for #26 | — | planned (C), byte-bounded |
+| 28 | OracleBssfpDataset | oracle_bssfp_dataset.py:70 | D | NIfTI | stack (2N,H,W,1), `b0_map` | shared B0 | planned (D) |
+| 29 | BurgersDataset | pde_synthetic.py:219 | F | synthetic | (1,N,1,1) u0 / uT | IC → solution | planned (F), owner ruling |
+| 30 | DarcyDataset | pde_synthetic.py:273 | F | synthetic | (1,H,W,1) a / u | a → u | planned (F), owner ruling |
+| 31 | PngPairedDataset | png_paired_dataset.py:85 | C | PNG | pair (1,H,W,1), opt. lesion | common name | planned (C) |
+| 32 | PreprocessedMRIDataset | preprocessed_dataset.py:89 | I | pt, npy, NIfTI | `input`/`graph`, `target` | stem ids | Python by design for now: owns a split inside the dataset |
+| 33 | QuantitativeMapDataset | quantitative_dataset.py:137 | D | NIfTI, npy, pt, DICOM dirs | record: contrasts, maps | inputs → maps | planned (D; DICOM branch E) |
+| 34 | RecordedSubjectsDataset | recorded_subjects.py:18 | I | in memory | base item + `split_records()` | — | Python by design: wrapper |
+| 35 | SliceDataset | slice_dataset.py:80 | C | npy (2,H,W) | slice: `input` ULF, `target` HF (1,H,W,1) | channels of one file | planned (C) |
+| 36 | SliceVolumeDataset | slice_dataset.py:255 | I | wraps a volume dataset | K-slice window | (base, start) map | Python by design: above the transform chain |
+| 37 | UniversalMRIDataset | universal_dataset.py:133 | A | HDF5 (also NIfTI/DICOM routes) | record (file or slice), below | target = input | **ported** for `fastmri_h5` (coil `none`/`svd`/`flatten`); nifti routes planned (D), dicom route (E) |
+| 38 | UnpairedDomainDataset | unpaired_domain_pair.py:28 | C | NIfTI | `input` A, `target` B | random B draw | planned (C), keyed draw |
+| 39 | VendorTaggedDataset | vendor_tagging.py:47 | I | wraps M4Raw | base + `vendor_id` | path → vendor | Python by design: one metadata key |
+| 40 | route table | registry.py:52, dataset_instantiator.py:83 | H | — | — | — | Python by design: configuration |
+| 41 | index builders | index/*.py | H | manifests | records | pairing rules | planned (H), with the dataset each serves |
+| 42 | split modules | splits/*.py | H | — | — | — | Python by design: split decisions and leakage audit |
+| 43 | staging | staging/*.py | H | filesystem | — | — | Python by design: filesystem orchestration |
+
+Counts: ported 1 (partial), planned 30, Python by design 10, not portable 2 (rows 7 and 13; row 1's
+radial recon too).
+
+**Row 37, `fastmri_h5`** (`datasets/kspace_h5.rs`, `spacing.rs`). Item keys in the owner's order:
+`kspace_scale` float32 0-d (1.0); `kspace` (or `image` for a file without k-space, with `kspace` a
+second image over the same tensor); `input` (the same image object); `target` (a new image over
+the same tensor); `voxel_spacing_mm` float32 (2,) when the ISMRMRD header pins it; `physics`
+float32 (6,); `source_path`; `has_target` bool; `path`; `file_id`; `subject_id`; `contrast_idx`/
+`contrast_id` int64; `field_strength_target`, `field_strength` float32. Images are `(C, H, W, D)`
+with D = slices of a volume or 1 for a slice record; complex64 (complex128 under `double`), or
+float32 `(2C, H, W, D)` under `flatten`. Phase encode is the stored last axis, dim 2 of the item
+(from the code; synthetic fixtures cannot measure it). Voxel spacing is read at construction, once
+per file; the owner parses the header per item. Bitwise against the owner
+(`tests/unit/data/plane/datasets/test_universal.py`); a slice item reads its slice only
+(`native/tests/test_datasets_index.py`, read-syscall bytes).
+
+Throughput, `profile/dataset_universal.py`: 8 files of `(16, 4, 64, 64)` complex64, one record
+per slice (128 items), batches of 4 returned as lists, one pass = every item once. Owner through
+`DataLoader` with persistent worker processes, on h5py (default) and on the Rust reader
+(`SPECTRAMR_READER_BACKEND=native`); plane through `SubjectsLoader` threads. Median of 5 passes
+after a warm-up, fresh child per row, two runs, i5-1145G7, load average about 4:
+
+| side | workers | ms per pass | items/s | main peak MiB |
+|---|---|---|---|---|
+| owner (h5py) | 1 | 291.9 / 289.5 | 439 / 442 | 1.6 |
+| owner (h5py) | 4 | 150.9 / 150.7 | 848 / 849 | 1.8 |
+| owner (Rust reader) | 1 | 240.2 / 283.9 | 533 / 451 | 1.6 |
+| owner (Rust reader) | 4 | 134.1 / 139.0 | 955 / 921 | 1.9 |
+| plane | 1 | 8.5 / 8.8 | 15024 / 14617 | 2.2 |
+| plane | 4 | 8.7 / 8.5 | 14700 / 15138 | 10.6 to 10.8 |
+
+The owner pays, per item, an HDF5 open, a header XML parse, the unused `reconstruction_rss` read,
+a torchio subject and the pickling of every batch back from the worker; the plane parses the header
+once per file at construction and reads only the slice. Where the plane is not better: four threads
+are no faster than one, because a 32 KiB item is dominated by GIL-held Python (plane images and the
+subject), and the plane's main-process peak at four threads is 8 MiB higher (items in flight). Each
+owner worker's `ru_maxrss` is about 765 MiB, but that counts the pages it shares with its parent
+after the fork; PSS was not measured. Not measured: real fastMRI sizes, cold page cache, the
+cluster.
+
 ## Duplicates removed at the switch
 
 Each item below exists twice today, once in the path that runs and once in the plane. The owner

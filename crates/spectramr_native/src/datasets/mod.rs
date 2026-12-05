@@ -1,0 +1,20 @@
+//! Dataset cores of the data plane (inventory section 9): each dataset's index, pairing and item
+//! logic, beside the Python owners in `data/datasets/` (not wired). The Python owner of the split
+//! hands in the records of one split; this layer never re-splits or re-orders them.
+//!
+//! - `index`, `codec`: the entries, their canonical bytes and digest.
+//! - `item`: a `sample::Subject` plus the owner's aliases and key order.
+//! - `kspace_h5`, `held`, `spacing`: `UniversalMRIDataset` on `fastmri_h5` (family A).
+//!
+//! File decoding goes through the `core` readers with the entry's selection; nothing here
+//! decodes a format.
+
+pub mod codec;
+pub mod held;
+pub mod index;
+pub mod item;
+pub mod kspace_h5;
+pub mod spacing;
+
+#[cfg(test)]
+mod tests;

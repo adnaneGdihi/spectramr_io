@@ -10,7 +10,7 @@ mod draws;
 mod image;
 mod image_ops;
 mod item_pass;
-mod lift;
+pub(super) mod lift;
 pub(super) mod loader;
 mod ops;
 mod patches;

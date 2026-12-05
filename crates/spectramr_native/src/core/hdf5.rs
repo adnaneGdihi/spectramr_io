@@ -167,6 +167,15 @@ impl Open {
         &self.h5
     }
 
+    /// The first string of dataset `name` (fixed or variable length), `None` when it is absent.
+    pub fn string_dataset(&self, name: &str) -> Result<Option<String>> {
+        match self.h5.dataset(name) {
+            Ok(ds) => Ok(ds.read_strings().map_err(fmt_err)?.into_iter().next()),
+            Err(e) if not_found(&e) => Ok(None),
+            Err(e) => Err(fmt_err(e)),
+        }
+    }
+
     /// The root group's attributes (fastMRI keeps `acquisition`, `max`, `norm` there).
     pub fn file_attrs(&self) -> Result<Vec<Attribute>> {
         if let Some(a) = self.root_attrs.get() {
