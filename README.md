@@ -392,6 +392,7 @@ skipped, passes along axes 0, 1, 2 with float32 intermediates, and float64 line 
 - `topk_into`: `8n` bytes.
 - `argsort_into`: `out` plus the stable sort's ≤ `4n`-byte buffer.
 - Gaussian: `out + threads·16·(n_axis + 2r)·8` bytes.
+- Anti-aliased resample: `out`, one float32 and one float64 copy of a channel, and the line tiles.
 - Resample: `out + Ny·Nz·48` bytes of scanlines, plus `N_in·8` bytes of float64 coefficients for
   B-spline (one channel at a time) and `threads·16·n_axis·8` bytes while prefiltering.
 
@@ -411,6 +412,8 @@ different operation.
 | `robust_quantile(q=0.995)`, 8×256×256 float32 (native is single-threaded) | 1 | 1.13 / 1.15 | 9.72 / 9.50 (`host_select` 3.81 / 3.77) |
 | same | 4 | 1.24 / 1.16 | 3.92 / 3.46 (`host_select` 1.03 / 0.98) |
 | `np.percentile((0.5, 99.5))`, same input | 1 | 3.02 / 3.09 | 7.65 / 8.10 |
+| `Resample(2, antialias=True)` 1×256×256×64 float32 (ITK recursive Gaussian, then linear) | 1 | 99.9 / 101.4 | owner `Resample` 281.4 / 287.3 |
+| same | 4 | 36.2 / 36.1 | owner `Resample` 123.2 / 125.0 |
 
 Where the existing path is faster:
 - The SimpleITK filter beats the native resample by about 1.45× on one thread and 1.1–1.5× on four.
@@ -420,8 +423,6 @@ Where the existing path is faster:
 - On four threads, `robust_quantile(host_select=True)` is level with the native quantile.
 
 **Not done.**
-- The anti-aliasing IIR (`SmoothingRecursiveGaussianImageFilter`) on the downsampling `Resample`
-  default. The operation layer must raise for it until it is ported.
 - The `default_pad_value` modes `mean` and `otsu`, which belong to the operation layer.
 - The windowed-sinc and Gaussian interpolators.
 - The torch elastic path (`elastic_torch.py` imports a module that no longer exists).

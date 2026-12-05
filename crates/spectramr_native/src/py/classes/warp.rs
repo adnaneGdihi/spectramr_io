@@ -14,7 +14,8 @@ use super::super::super::rng::Stream;
 use super::super::super::sample::itk_grid::{affine_of as ras_of, grid_of};
 use super::super::super::transforms::pad_value::{Source, borders, borders_mean};
 use super::super::super::transforms::warp::{
-    AffineParams, Target, affine_map, coarse_field, elastic_coefficients, resample_grids,
+    AffineParams, Target, affine_map, coarse_field, elastic_coefficients, resample_antialiased,
+    resample_grids,
 };
 use super::super::plane::{affine_of, err, threads_of, torch_dtype};
 use super::tensor::{alloc, readable, torch, view};
@@ -62,9 +63,10 @@ fn resample_t<T: Pixel + Sample>(
 }
 
 /// `Resample` of `x` `(C, X, Y, Z)` with RAS `affine` onto a spacing or a `(shape, affine)`
-/// grid; returns the resampled tensor (same dtype) and its affine.
+/// grid; returns the resampled tensor (same dtype, float32 when `antialias`) and its affine.
 #[pyfunction]
-#[pyo3(signature = (x, affine, interpolation, spacing=None, shape=None, target_affine=None))]
+#[pyo3(signature = (x, affine, interpolation, spacing=None, shape=None, target_affine=None, antialias=false))]
+#[allow(clippy::too_many_arguments)]
 fn plane_resample<'py>(
     x: &Bound<'py, PyAny>,
     affine: PyReadonlyArray2<'py, f64>,
@@ -72,6 +74,7 @@ fn plane_resample<'py>(
     spacing: Option<[f64; 3]>,
     shape: Option<[usize; 3]>,
     target_affine: Option<PyReadonlyArray2<'py, f64>>,
+    antialias: bool,
 ) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyArray2<f64>>)> {
     let py = x.py();
     let x = readable(x, "image data")?;
@@ -94,11 +97,20 @@ fn plane_resample<'py>(
     let out_shape = [channels, dst.size[0], dst.size[1], dst.size[2]];
     // SAFETY: `x` is held for the whole call.
     let bytes = unsafe { v.bytes() };
+    let f32_dtype = torch(py)?.getattr("float32")?;
+    let n_in = channels * src.len().unwrap_or(0);
     macro_rules! go {
         ($T:ty) => {
-            alloc(py, &dtype, &out_shape, |o| {
-                resample_t::<$T>(bytes, o, channels, &src, &dst, &[], it, 0.0, t)
-            })?
+            if antialias {
+                alloc(py, &f32_dtype, &out_shape, |o| {
+                    let d = cast_mut::<f32>(o, o.len() / 4)?;
+                    resample_antialiased(cast::<$T>(bytes, n_in)?, &src, d, &dst, channels, it, t)
+                })?
+            } else {
+                alloc(py, &dtype, &out_shape, |o| {
+                    resample_t::<$T>(bytes, o, channels, &src, &dst, &[], it, 0.0, t)
+                })?
+            }
         };
     }
     let out = match torch_dtype(&name) {

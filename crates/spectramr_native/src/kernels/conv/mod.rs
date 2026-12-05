@@ -1,4 +1,5 @@
 //! Separable correlation with `scipy.ndimage` semantics: `correlate1d` and `gaussian_filter`.
+//! ITK's recursive Gaussian, a different filter, is `recursive`.
 //!
 //! Owner: `data/volumes/noise.py::blur` (Blur, RandomBlur), `ndi.gaussian_filter(data, std_voxel)`
 //! on one 3-D channel with the defaults `mode="reflect"`, `truncate=4.0`, `order=0`; `std_voxel`
@@ -24,8 +25,11 @@
 use super::super::core::error::{Error, Result};
 mod boundary;
 pub mod lines;
+pub mod recursive;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_recursive;
 
 use super::super::core::{scoped_par, shape};
 use super::math::Real;

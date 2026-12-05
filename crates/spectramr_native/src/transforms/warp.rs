@@ -10,8 +10,9 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::geometry::Affine;
+use super::super::kernels::conv::recursive::smoothing_recursive_gaussian_threads as smooth;
 use super::super::kernels::interp::grid::{affine_py_forward, affine_py_inverse};
-use super::super::kernels::interp::{Grid, PointMap};
+use super::super::kernels::interp::{self, Grid, Interp, Pixel, PointMap};
 use super::super::sample::itk_grid::{centre_lps, grid_of, spacing_reference};
 
 /// What `Resample` resamples onto.
@@ -30,6 +31,53 @@ pub fn resample_grids(a: &Affine, size: [usize; 3], target: &Target) -> Result<(
         Target::Grid(shape, affine) => grid_of(affine, *shape),
     };
     Ok((src, dst))
+}
+
+/// `Resample._get_sigmas(_get_downsampling_factor(...), spacing)` with `_smooth`'s 1e-9 for an
+/// axis that does not shrink: the anti-aliasing sigmas (mm, ITK's x, y, z) from `src` to `dst`.
+pub fn antialias_sigmas(src: &Grid, dst: &Grid) -> [f64; 3] {
+    let fwhm = (2.0 * (2.0 * std::f64::consts::LN_2).sqrt()).powf(-2.0);
+    [0, 1, 2].map(|a| {
+        let f = dst.spacing[a] / src.spacing[a];
+        if f > 1.0 {
+            src.spacing[a] * ((f * f - 1.0) * fwhm).sqrt()
+        } else {
+            1e-9
+        }
+    })
+}
+
+/// `Resample(antialias=True)` of an intensity image: each channel smoothed with
+/// [`antialias_sigmas`] into float32, then resampled; the output is float32 whatever `T` is.
+pub fn resample_antialiased<T: Pixel>(
+    x: &[T],
+    src: &Grid,
+    out: &mut [f32],
+    dst: &Grid,
+    channels: usize,
+    it: Interp,
+    threads: usize,
+) -> Result<()> {
+    let (n_in, n_out) = (src.len().unwrap_or(0), dst.len().unwrap_or(0));
+    if x.len() != channels * n_in || out.len() != channels * n_out || n_in == 0 || n_out == 0 {
+        return Err(Error::Value(format!(
+            "{channels} channels of {:?} and {:?} do not match buffers of {} and {}",
+            src.size,
+            dst.size,
+            x.len(),
+            out.len()
+        )));
+    }
+    let sigma = antialias_sigmas(src, dst);
+    let mut smoothed = vec![0f32; n_in];
+    let mut wide = Vec::with_capacity(n_in);
+    for (c, o) in x.chunks_exact(n_in).zip(out.chunks_exact_mut(n_out)) {
+        wide.clear();
+        wide.extend(c.iter().map(|v| v.to_f64()));
+        smooth(&wide, &mut smoothed, src.size, src.spacing, sigma, threads)?;
+        interp::resample_threads(&smoothed, src, o, dst, 1, &[], it, 0.0, threads)?;
+    }
+    Ok(())
 }
 
 /// `Affine`'s parameters as the owner holds them (degrees, RAS translation).

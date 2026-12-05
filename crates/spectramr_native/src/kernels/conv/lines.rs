@@ -56,8 +56,8 @@ impl<T> Shared<T> {
 /// For every line along the axis: gather it (from `src`, else from `dst` in place) into the tile
 /// rows `pad_before..pad_before + n`, call `op(tile, lanes, out)` with `out` of `n * lanes`
 /// float64, and write `out` back into `dst`. `op` fills the padding rows itself.
-pub fn for_each_line<T: Real>(
-    src: Option<&[T]>,
+pub fn for_each_line<S: Real, T: Real>(
+    src: Option<&[S]>,
     dst: &mut [T],
     g: Geom,
     pad: (usize, usize),
@@ -84,10 +84,10 @@ pub fn for_each_line<T: Real>(
                     // SAFETY: `at` indexes this bundle's own line inside the buffer (checked
                     // shape), read before this bundle writes it.
                     let v = match src {
-                        Some(s) => s[at],
-                        None => unsafe { *out.at(at) },
+                        Some(s) => s[at].to_f64(),
+                        None => unsafe { *out.at(at) }.to_f64(),
                     };
-                    tile[(pad.0 + p) * lanes + lane] = v.to_f64();
+                    tile[(pad.0 + p) * lanes + lane] = v;
                 }
             }
             op(&mut tile[..rows * lanes], lanes, &mut res[..g.n * lanes]);
