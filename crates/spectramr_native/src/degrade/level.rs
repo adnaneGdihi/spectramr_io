@@ -15,6 +15,7 @@
 //! sample in flight, core once).
 
 use super::super::core::error::{Error, Result};
+use super::super::core::scoped_par;
 use super::super::kernels::math::elementwise::sign;
 use super::super::kernels::math::reduce::mean;
 use super::super::masks::traj::linspace_f32;
@@ -35,23 +36,27 @@ pub(super) fn bias(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         let r = u.sample(b)?;
         let (fx, fy, px, py) = (r[0] * 2.0, r[1] * 2.0, r[2] * 2.0 * PI, r[3] * 2.0 * PI);
         let cx: Vec<f32> = xs.iter().map(|&x| (fx * PI * x + px).cos()).collect();
-        for (row, &y) in field.chunks_mut(w).zip(&ys) {
-            let cy = (fy * PI * y + py).cos();
-            for (f, &c) in row.iter_mut().zip(&cx) {
-                *f = (scale * c * cy).exp();
+        scoped_par::try_for_each_run(&mut field, w, ctx.threads, |first, rows| -> Result<()> {
+            for (row, &y) in rows.chunks_mut(w).zip(&ys[first..]) {
+                let cy = (fy * PI * y + py).cos();
+                for (f, &c) in row.iter_mut().zip(&cx) {
+                    *f = (scale * c * cy).exp();
+                }
             }
-        }
+            Ok(())
+        })?;
         scale_by_field(sample, &field, ctx.threads)?;
     }
     Ok(Applied::Done)
 }
 
-/// Each `H x W` plane of `buf` times `field` (complex multiply by `(f, 0)`).
+/// Each `H x W` plane of `buf` times `field` (complex multiply by `(f, 0)`), plane by plane.
 fn scale_by_field(buf: &mut [C32], field: &[f32], threads: usize) -> Result<()> {
-    let hw = field.len();
-    for_chunks(buf, threads, |start, piece| {
-        for (k, z) in piece.iter_mut().enumerate() {
-            *z = mul_real(*z, field[(start + k) % hw]);
+    scoped_par::try_for_each_run(buf, field.len(), threads, |_, planes| -> Result<()> {
+        for plane in planes.chunks_mut(field.len()) {
+            for (z, &f) in plane.iter_mut().zip(field) {
+                *z = mul_real(*z, f);
+            }
         }
         Ok(())
     })
@@ -67,9 +72,11 @@ fn scale_planes(ctx: &Ctx, mut out: DataMut, field: &[f32]) -> Result<Applied> {
     let hw = field.len();
     match &mut out {
         DataMut::Complex(z) => scale_by_field(z, field, ctx.threads),
-        DataMut::Real(x) => for_chunks(x, ctx.threads, |start, piece| {
-            for (k, v) in piece.iter_mut().enumerate() {
-                *v *= field[(start + k) % hw];
+        DataMut::Real(x) => scoped_par::try_for_each_run(x, hw, ctx.threads, |_, planes| {
+            for plane in planes.chunks_mut(hw) {
+                for (v, &f) in plane.iter_mut().zip(field) {
+                    *v *= f;
+                }
             }
             Ok(())
         }),

@@ -780,6 +780,63 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 
 Totals: 11 ported, 76 planned (14 of them twin stages), 5 refused, 0 out of scope.
 
+### Parity of the ported pairs (`tests/test_degrade_signal.py`)
+
+Given the owners' recorded draws (`goldens/gen_degrade_signal_golden.py`, through the loader's
+binder), at θ in {0, 0.37, 1}, complex and real inputs, plus NaN/inf inputs for the ops no FFT
+spreads them through. NaN and inf positions agree in every case. Worst error measured on the
+golden, and the bound the test holds:
+
+| op | complex input | real input | bound |
+|---|---|---|---|
+| complex_gaussian | 1.7e-7 of max | same | 1e-6 of max (FFT; θ = 0 adds noise as the owner does) |
+| rician | 3 ulp (phase via `atan2`/`cos`/`sin`) | 1 ulp | 4 / 2 ulp; θ = 0 bitwise `x` |
+| bias | 2 ulp | 2 ulp | 2 ulp (torch's `cos`, `exp` are SLEEF) |
+| receiver_gain_drift | 1.5e-7 of max | same | 1e-6 of max; θ = 0 bitwise |
+| adc_clipping | 1.9e-7 of max | same | 1e-6 of max; θ = 0 bitwise |
+| adc_quantization | 2.1e-7 of max | same | 1e-6 of max; θ = 0 bitwise |
+| core gaussian_noise | bitwise | bitwise | bitwise |
+| core rician_noise | bitwise | 1 ulp (torch's `sqrt` is SLEEF, a midpoint case) | 2 ulp |
+| core bias_field | bitwise | bitwise | bitwise |
+| core gamma | 3 ulp (torch's scaled complex division, `pow`) | 1 ulp | 4 / 2 ulp |
+| core contrast | 7e-8 of max | same | 5e-7 of max (float64 mean against torch's float32 cascade) |
+
+Native draws: each op's output equals its output with the stream's values injected at the
+documented layout (`draws.rs`), at every θ tested, so one realisation serves every severity.
+Nested in θ, with native draws: `complex_gaussian`'s `(y - x) / sigma(θ)` is one field (and white:
+moments within 5/sqrt(N)); `bias`'s `log|y/x| / θ`, `contrast`'s and `bias_field`'s gain per θ
+and `gamma`'s `(g - 1) / θ` are constant; `adc_clipping`'s clipped k-space set at a lower θ is a
+subset of the higher one's; `receiver_gain_drift` steps the same lines with the same sign at every
+θ. Rust unit tests: thread counts 1, 3, 4, 7 bitwise; a sample's result does not depend on the
+batch; NaN, ±inf and NaN θ never panic; scalar references for rician and core gaussian.
+
+### Throughput (`degrade_into` vs the owner through its binder)
+
+Input `(1, 16, 320, 320)` complex64: one slice with 16 coils (`rician` on its magnitude), θ = 0.6,
+native draws. Median of 20 calls after 3 warm-ups, ms, two runs (ranges span both). i5-1145G7,
+one niced process, torch threads = native threads. Owner = `SOURCES[source].bind(axis).run`.
+
+| pair | threads | owner | native | native / owner speed |
+|---|---|---|---|---|
+| complex_gaussian | 1 | 51.4-52.6 | 19.8 | 2.6x |
+| | 4 | 36.1-36.4 | 6.4-6.5 | 5.6x |
+| rician | 1 | 134.8-135.4 | 18.4 | 7.3x |
+| | 4 | 134.9-135.3 | 6.0-6.2 | 22x |
+| bias | 1 | 2.32-2.34 | 2.17-2.20 | 1.07x |
+| | 4 | 1.73-1.87 | 2.22-2.24 | **0.77-0.85x (slower)** |
+| adc_quantization | 1 | 35.6-36.8 | 19.0 | 1.9x |
+| | 4 | 23.0-23.6 | 12.1-12.2 | 1.9x |
+| core gaussian_noise | 1 | 23.3-23.4 | 21.0-21.1 | 1.1x |
+| | 4 | 22.8-23.1 | 9.8-9.9 | 2.3x |
+
+`complex_gaussian` needs no FFT with native draws (unitary noise, see `noise.rs`); `rician`'s
+owner pays `torch.quantile(dim=1)`, a full sort. Where native is slower: `bias` on four threads.
+The op is 102,400 `exp` plus one complex multiply per element; the owner's SLEEF `exp` and AVX
+complex multiply beat libm `exp` here, and the native field (one sample) and multiply (16 planes)
+each start their own threads. A first version that indexed the field modulo the plane size per
+element was 0.65x on one thread; the plane-wise multiply brought it level. Not measured: other
+CPUs, the cluster, the batch layout `(16, 1, 320, 320)`.
+
 ## Duplicates removed at the switch
 
 Each item below exists twice today, once in the path that runs and once in the plane. The owner
