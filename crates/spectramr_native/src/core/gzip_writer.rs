@@ -1,6 +1,8 @@
 //! gzip encoding for the NIfTI writer: libdeflate members with a fixed header (MTIME 0, no name),
-//! so one thread gives reproducible bytes. Writers write exactly the path given; publishing
-//! atomically belongs to `shared.utils.safe_io.atomic_publish`.
+//! so one thread gives reproducible bytes. `compress`/`write_file` write exactly the path given
+//! (publishing belongs to `shared.utils.safe_io.atomic_publish`); `Members` streams a writer's
+//! bytes as fixed `MIN_BLOCK` members, so its output depends on the data and level only and
+//! memory stays at `threads` blocks in and out.
 
 use super::error::Error;
 use super::scoped_par;
@@ -55,6 +57,73 @@ pub fn compress(data: &[u8], level: i64, threads: usize) -> Result<Vec<u8>, Stri
     let parts = scoped_par::try_map(&blocks, |chunk| member(lvl, chunk).map_err(Error::Value))
         .map_err(|e| e.to_string())?;
     Ok(parts.concat())
+}
+
+/// A `Write` that gzips into `out` as one member per `MIN_BLOCK` of input, `threads` blocks
+/// compressed at a time. `finish` writes the last member (an empty one for empty input).
+pub struct Members<W: Write> {
+    out: W,
+    lvl: CompressionLvl,
+    threads: usize,
+    buf: Vec<u8>,
+    members: usize,
+}
+
+impl<W: Write> Members<W> {
+    pub fn new(out: W, level: i64, threads: usize) -> Result<Self, String> {
+        if threads == 0 {
+            return Err("threads must be >= 1, got 0".into());
+        }
+        Ok(Members {
+            out,
+            lvl: check_level(level)?,
+            threads,
+            buf: Vec::new(),
+            members: 0,
+        })
+    }
+
+    /// Compress and write the whole blocks held, and the tail too when `last`.
+    fn drain(&mut self, last: bool) -> io::Result<()> {
+        let whole = self.buf.len() / MIN_BLOCK * MIN_BLOCK;
+        let end = if last { self.buf.len() } else { whole };
+        if end > 0 || (last && self.members == 0) {
+            let blocks: Vec<&[u8]> = match end {
+                0 => vec![&[]],
+                n => self.buf[..n].chunks(MIN_BLOCK).collect(),
+            };
+            let lvl = self.lvl;
+            let parts = scoped_par::try_map(&blocks, |b| member(lvl, b).map_err(Error::Value))
+                .map_err(|e| io::Error::other(e.to_string()))?;
+            for p in &parts {
+                self.out.write_all(p)?;
+            }
+            self.members += parts.len();
+            self.buf.drain(..end);
+        }
+        Ok(())
+    }
+
+    pub fn finish(mut self) -> io::Result<W> {
+        self.drain(true)?;
+        Ok(self.out)
+    }
+}
+
+impl<W: Write> Write for Members<W> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let room = self.threads * MIN_BLOCK - self.buf.len();
+        let n = data.len().min(room);
+        self.buf.extend_from_slice(&data[..n]);
+        if self.buf.len() == self.threads * MIN_BLOCK {
+            self.drain(false)?;
+        }
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
+    }
 }
 
 /// Create or truncate `path`, write `bytes` and fsync the file. Atomic publication is the

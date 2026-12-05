@@ -30,6 +30,11 @@ const DTYPES: [(i16, DType); 12] = [
 /// NIfTI's complex256 (2048): numpy has no complex256 array, so it is refused by name.
 const COMPLEX256: i16 = 2048;
 
+/// The NIfTI datatype code of `dtype`, the inverse of [`dtype_from_code`].
+pub fn code_of(dtype: DType) -> Option<i16> {
+    DTYPES.iter().find(|r| r.1 == dtype).map(|r| r.0)
+}
+
 pub fn dtype_from_code(code: i16) -> Result<DType> {
     if code == COMPLEX256 {
         return fmt_err("NIfTI datatype 2048 is complex256, which numpy cannot represent");
@@ -115,18 +120,21 @@ impl Fields<'_> {
 }
 
 /// NIfTI-1 (348 bytes, float32 fields) or NIfTI-2 (540 bytes, float64/int64 fields).
-struct Layout {
+pub(super) struct Layout {
     version: u8,
     /// Stride of the float arrays (pixdim, quatern, srow).
     wide: usize,
     // dim, datatype, pixdim, vox_offset, scl_slope, scl_inter, qform_code, sform_code,
     // quatern_b, qoffset_x, srow_x
-    at: [usize; 11],
+    pub(super) at: [usize; 11],
     // intent_code, intent_name, slice_code, slice_duration, xyzt_units, dim_info
-    misc: [usize; 6],
+    pub(super) misc: [usize; 6],
 }
 
-const NIFTI1: Layout = Layout {
+/// Offset of NIfTI-1's `magic` (`n+1\0` single file); `nifti_writer.rs` writes the same layout.
+pub(super) const MAGIC1: usize = 344;
+
+pub(super) const NIFTI1: Layout = Layout {
     version: 1,
     wide: 4,
     at: [40, 70, 76, 108, 112, 116, 252, 254, 256, 268, 280],
@@ -156,7 +164,7 @@ pub fn parse_header(b: &[u8]) -> Result<Header> {
     let be = sizeof != 348 && sizeof != 540;
     let f = Fields { b, be };
     let (l, magic) = match f.i32(0) {
-        348 => (&NIFTI1, &b[344..348]),
+        348 => (&NIFTI1, &b[MAGIC1..MAGIC1 + 4]),
         540 => (&NIFTI2, &b[4..8]),
         n => {
             return fmt_err(format!(

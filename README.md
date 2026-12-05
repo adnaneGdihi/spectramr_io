@@ -1100,23 +1100,23 @@ side of `data/volumes/encodings.py`) and per direct file write elsewhere under `
 Parity: L1 = read back by the original library (and the Rust reader where one exists) gives
 bitwise arrays, dtype, shape, affine and the fields the owner sets; L2 = byte-identical file.
 
-Counts: 37 rows; exists 2, to write 28, Python by design 7.
+Counts: 37 rows; exists 2, written 9, to write 19, Python by design 7.
 
 | # | feature (owner file:line) | status | Rust owner | parity target |
 |---|---|---|---|---|
-| 1 | `.nii` encoder `python_nifti` (python_encoders.py:24) | to write | `core/nifti_writer.rs` (header offsets and datatype codes from `core/nifti.rs`) | L2 bar quaternion ulps |
-| 2 | `.nii.gz` encoder `python_nifti_gz`/`native_nifti_gz` (python_encoders.py:32, native_encoders.py:59) | to write (header and voxels); gzip exists | `core/nifti_writer.rs` over `core/gzip_writer.rs` | L1 (libdeflate is not zlib); inflated bytes = row 1 |
-| 3 | NIfTI dtypes: nibabel's set (u8 i8 i16 u16 i32 u32 f32 f64 c64 c128); bool, f16 refused; i64/u64 refused without an explicit dtype | to write | `core/nifti_writer.rs` | same accept/refuse set |
-| 4 | NIfTI geometry: sform from the affine (code 2), qform code 0 with nibabel's quaternion and pixdim from column norms, `set_zooms`, `set_xyzt_units` (service.py:80) | to write | `core/nifti_writer.rs` | L1 affine; L2 except quaternion ulps |
-| 5 | `encodings.write_nifti` recipe: qform code 1, sform 0, `(X,Y,Z,1,C)` vector intent for C > 1 (encodings.py:117) | to write | `core/nifti_writer.rs` (same builder, other recipe) | L1 |
+| 1 | `.nii` encoder `python_nifti` (python_encoders.py:24) | written (`write_nifti`) | `core/nifti_writer.rs` (header offsets and datatype codes from `core/nifti.rs`) | L2 for axis-aligned affines; oblique: L2 bar the f32 quaternion (bytes 256..268) |
+| 2 | `.nii.gz` encoder `python_nifti_gz`/`native_nifti_gz` (python_encoders.py:32, native_encoders.py:59) | written (`write_nifti(gzip_level=1)`) | `core/nifti_writer.rs` over `gzip_writer::Members` | L1 (libdeflate is not zlib); inflated bytes = row 1 |
+| 3 | NIfTI dtypes: nibabel's set (u8 i8 i16 u16 i32 u32 f32 f64 c64 c128); bool, f16 refused; i64/u64 refused without an explicit dtype | written | `core/nifti_writer.rs` | same accept/refuse set |
+| 4 | NIfTI geometry: sform from the affine (code 2), qform code 0 with nibabel's quaternion and pixdim from column norms, `set_zooms`, `set_xyzt_units` (service.py:80) | written | `core/nifti_writer.rs` | L1 affine; L2 except quaternion ulps |
+| 5 | `encodings.write_nifti` recipe: qform code 1, sform 0, `(X,Y,Z,1,C)` vector intent for C > 1 (encodings.py:117) | written (`recipe="scanner"`) | `core/nifti_writer.rs` (same builder, other recipe) | L1 |
 | 6 | PNG encoder `python_png`/`native_png` (python_encoders.py:38, native_encoders.py:69) | exists | `core/png_writer.rs` | L1 (pixels via Pillow) |
 | 7 | PNG grid `python_png_grid`/`native_png_grid` (`make_grid`, `*255+0.5`, clamp) (native_encoders.py:76) | to write | grid layout in Rust; encode `core/png_writer.rs` | L1 pixels |
-| 8 | HDF5 encoder `python_h5`: one contiguous dataset per key (python_encoders.py:53) | to write | `core/hdf5_writer*.rs` | L1 (h5py + `hdf5-reader`) |
-| 9 | HDF5 chunked + gzip (+shuffle), complex `{r,i}` compound, bool enum, vlen UTF-8 string attributes (kspace_export.py:71, h5_kspace_layout.py:26) | to write | `core/hdf5_writer*.rs`, type conventions from `core/hdf5_types.rs` | L1 |
-| 10 | `.npy` encoder `python_npy` (python_encoders.py:62) | to write | `core/npy_writer.rs` (descr table shared with `core/npy.rs`) | L2 |
-| 11 | `.npz` deflated `python_npz` (`np.savez_compressed`) (python_encoders.py:70) | to write | `core/npz_writer.rs` | L1 (zip dates and zlib bytes differ) |
-| 12 | `.npz` stored (`np.savez`; no owner caller) | to write | `core/npz_writer.rs` | L2 bar the zip dates |
-| 13 | atomic publish: temp sibling keeping the suffix, fsync, rename, temp removed on failure (safe_io.py:93) | to write | `core/publish.rs` | same visible behaviour |
+| 8 | HDF5 encoder `python_h5`: one contiguous dataset per key (python_encoders.py:53) | to write (owner decision, below) | `core/hdf5_writer*.rs` | L1 (h5py + `hdf5-reader`) |
+| 9 | HDF5 chunked + gzip (+shuffle), complex `{r,i}` compound, bool enum, vlen UTF-8 string attributes (kspace_export.py:71, h5_kspace_layout.py:26) | to write (owner decision, below) | `core/hdf5_writer*.rs`, type conventions from `core/hdf5_types.rs` | L1 |
+| 10 | `.npy` encoder `python_npy` (python_encoders.py:62) | written (`write_npy`) | `core/npy_writer.rs` (descr table shared with `core/npy.rs`) | L2 |
+| 11 | `.npz` deflated `python_npz` (`np.savez_compressed`) (python_encoders.py:70) | written (`write_npz`) | `core/npz_writer.rs` | L1 (zip dates, deflate bytes and sizes differ; members inflate to row 10's bytes) |
+| 12 | `.npz` stored (`np.savez`; no owner caller) | written (`compressed=False`) | `core/npz_writer.rs` | L2 bar the zip dates |
+| 13 | atomic publish: temp sibling keeping the suffix, fsync, rename, temp removed on failure (safe_io.py:93) | written | `core/publish.rs` | same visible behaviour |
 | 14 | `format_for` suffix table (service.py:107) | to write | `plane/writers/service.py` (closed table) | same names and errors |
 | 15 | `VolumeLayout.AS_GIVEN` (service.py:59) | to write | strided gather in `core/strided.rs` | as row 1 |
 | 16 | `VolumeLayout.SLICE_LAST` (array and affine columns permuted) (service.py:67) | to write | `core/strided.rs` + affine column permutation | L2 |
