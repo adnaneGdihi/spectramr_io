@@ -527,13 +527,13 @@ both vocabularies: `transforms/intensity.rs` (`znorm`, torchio `ZNormalization`)
 |---|---|---|---|
 | 1 | `NormalizationStrategy` enum and aliases | — | not ported: configuration |
 | 2 | `normalize_percentile` | `norm::{quantile_scale, divide}` | bitwise (output and scale) |
-| 3 | `denormalize_percentile` | `map::apply` (`Step::Mul`) | bitwise |
+| 3 | `denormalize_percentile` | `kspace_denormalize_into` (`Step::Mul`) | bitwise |
 | 4 | `normalize_zscore` | `norm::zscore` (`eps = Some`) | output within 8 eps of its range, stats 4 eps (float64 accumulation) |
 | 5 | `normalize_minmax` | `norm::minmax` | bitwise; constant input returned unchanged |
 | 6 | `normalize_tensor` dispatcher | — | not ported: dispatch over rows 2, 4, 5 |
-| 7 | `compute_magnitude` | `magnitude_threads`, `stats::stacked_magnitude`, `Unary::Abs` | bitwise; layout given explicitly (`pairs`) |
+| 7 | `compute_magnitude` | `magnitude_threads`, `stats::stacked_magnitude`, `Unary::Abs` | bitwise; layout given explicitly (`pairs`). Owner decision: the owner pairs any real tensor with an even first dim as Re/Im, a multi-channel magnitude image included (reached from `ImageNormalizationTransform`) |
 | 8 | `compress_kspace_log` / `decompress_kspace_log` | `map::log_rescale` | 4 ulp (libm against SLEEF, then a divide and two products) |
-| 9 | `compress_magnitude_log` / `decompress_magnitude_log` | existing `unary_into` (`log1p`, `clamp`, `expm1`) | 1 ulp; no new binding |
+| 9 | `compress_magnitude_log` / `decompress_magnitude_log` | existing `unary_into` (`log1p`; `clamp` then `expm1`) | 1 ulp; no new binding |
 | 10 | `_log_magnitude_rescale` | `map::log_rescale` | as row 8 |
 | 11 | `kspace_image_domain_scale` | `scale::image_scale` (`Keep::All`) | rtol 1e-5 (FFT) |
 | 12 | `normalize_kspace_robust` | `kspace_normalize_into` | 4 ulp (bitwise without log) |
@@ -567,20 +567,25 @@ torch threads = native threads. Times in ms.
 | | 4 | 112.4-112.9 | 17.9-18.2 | 6.2x |
 | zscore 16x320^2 f32 | 1 | 3.32-5.68 | 2.80-2.81 | 1.2-2.0x |
 | | 4 | 1.70 | 1.08-1.09 | 1.6x |
-| percentile (q 0.99, clamp) 16x320^2 f32 | 1 | 5.02-8.22 | 11.5-13.6 | **0.4-0.6x (slower)** |
-| | 4 | 4.35-4.56 | 10.0-10.1 | **0.43x (slower)** |
+| percentile (q 0.99, clamp) 16x320^2 f32 (owner pairs it as 8 Re/Im planes; native given `pairs`) | 1 | 4.96-8.27 | 7.83-7.98 | **0.63-1.04x** |
+| | 4 | 4.15-4.19 | 6.32-6.37 | **0.66x (slower)** |
+| percentile (q 0.99, clamp) 15x320^2 f32, plain `abs` | 1 | 4.82-7.53 | 10.9 | **0.44-0.69x (slower)** |
+| | 4 | 4.23-4.27 | 9.45-9.52 | **0.44x (slower)** |
+| `RescaleIntensity` percentiles (0.5, 99.5) 16x320^2 f32 (`plane_rescale`, its default threads) | 1 | 9.88-11.3 | 8.33-8.42 | 1.2-1.35x |
+| | 4 | 8.81-8.93 | 8.43 | 1.04-1.06x |
 | kspace robust (q 0.99) 16x320^2 c64 | 1 | 11.8-12.0 | 10.6-10.8 | 1.1x |
 | | 4 | 6.42-6.44 | 9.93-9.95 | **0.65x (slower)** |
 | kspace robust + log 16x320^2 c64 | 1 | 37.2-37.4 | 29.0-29.2 | 1.3x |
 | | 4 | 19.8 | 16.2-16.4 | 1.2x |
 
 Where native is slower: (1) the quantile. `select::quantile_torch` copies the 1.6 M magnitudes and
-radix-selects them on one thread (7.6 ms with the magnitude pass) where the owner's
-`robust_quantile(host_select=True)` takes 2.25 ms; that select owns the percentile and k-space
-robust rows. (2) The owners cache a ranking or ladder per shape, and the native kernels are
+radix-selects them on one thread (7.6 ms with the magnitude pass for 1.6 M values) where the
+owner's `robust_quantile(host_select=True)` takes 2.25 ms; that select owns the percentile and
+k-space robust rows. (2) The owners cache a ranking or ladder per shape, and the native kernels are
 pure, so a cached owner call beats a native fresh draw; a caller can cache `trajectory_bins`
-the same way. The brief's "per-slice max" has no owner in `normalization.py`; the k-space
-robust rows stand in for it.
+the same way. "Per-slice max" has no normalization owner under `src/spectramr/data/` (an
+`abs().max()` / `amax` grep finds only the synthetic marker, spike artefacts and `inspect`); the
+k-space robust rows stand in for it. Owner single-thread times moved between runs (ranges shown).
 
 ## Duplicates removed at the switch
 

@@ -49,6 +49,18 @@ def cases():
     a = _real(4, 12, 10).abs()
     out, s = nz.normalize_percentile(a)
     yield "percentile_into", a, {"pairs": (2, 120)}, out, _stat(s)
+    out, s = nz.normalize_percentile(a)
+    yield (
+        "kspace_denormalize_into",
+        out,
+        {"scale": float(s)},
+        nz.denormalize_percentile(out, s),
+        (_stat(s)),
+    )
+    m = _real(3, 12, 10).abs()
+    yield "unary_into", m, {"op": "log1p"}, nz.compress_magnitude_log(m), _stat()
+    big = m * 20
+    yield "decompress_magnitude", big, {}, nz.decompress_magnitude_log(big), _stat()
     z = _complex(3, 12, 10)
     out, s = nz.normalize_percentile(z, percentile=0.95, clamp=False)
     yield "percentile_into", z, {"percentile": 0.95, "clamp": False}, out, _stat(s)

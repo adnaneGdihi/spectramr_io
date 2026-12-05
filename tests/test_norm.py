@@ -22,7 +22,12 @@ CASES = [
     {k.split("_", 1)[1]: GOLD[k] for k in GOLD.files if k.split("_", 1)[0] == str(i)}
     for i in range(len({k.split("_", 1)[0] for k in GOLD.files}))
 ]
-ULP = {"kspace_normalize_into": 4, "kspace_denormalize_into": 4}
+ULP = {
+    "kspace_normalize_into": 4,
+    "kspace_denormalize_into": 4,
+    "unary_into": 1,
+    "decompress_magnitude": 1,
+}
 
 
 def _real(a):
@@ -42,6 +47,13 @@ def _call(c):
     if op == "kspace_scale":
         return native.kspace_scale(x, **kw), None
     out = np.empty_like(x)
+    if op == "decompress_magnitude":
+        native.unary_into(x, out, "clamp", b=30.0)
+        native.unary_into(out.copy(), out, "expm1")
+        return (), out
+    if op == "unary_into":
+        native.unary_into(x, out, kw.pop("op"), **kw)
+        return (), out
     return getattr(native, op)(x, out, **kw), out
 
 
@@ -63,13 +75,13 @@ def test_native_normalization_matches_the_owner(c):
         np.testing.assert_allclose(out, c["out"], rtol=0, atol=8 * eps * np.abs(c["out"]).max())
         np.testing.assert_allclose(stat, c["stat"], rtol=4 * eps)
         return
-    if op in ULP:
+    if op in ULP and json.loads(str(c["kw"])).get("log_scaling", "kspace" not in op):
         np.testing.assert_array_max_ulp(_real(out), _real(c["out"]), maxulp=ULP[op])
         return
     np.testing.assert_array_equal(out, c["out"])
-    np.testing.assert_array_equal(
-        stat.astype(c["x"].real.dtype), c["stat"].astype(c["x"].real.dtype)
-    )
+    if got is not None:  # the inverses take the scale and return nothing
+        dt = c["x"].real.dtype
+        np.testing.assert_array_equal(stat.astype(dt), c["stat"].astype(dt))
 
 
 def test_zscore_without_eps_refuses_constant_input_and_leaves_out_untouched():
