@@ -1,7 +1,9 @@
 use super::super::rng::Stream;
 use super::aggregate::{accumulate, crop_box, paste};
 use super::grid::locations;
-use super::weighted::{admissible, clear_borders, cumulative, label_probability};
+use super::weighted::{
+    admissible, clear_borders, cumulative, label_probability, normalised_cumulative,
+};
 
 #[test]
 fn admissible_centres_are_the_owners_cleared_borders() {
@@ -37,6 +39,14 @@ fn cumulative_weights_skip_the_borders_and_draws_never_pick_a_zero() {
         assert!((b[2].0..b[2].1).contains(&z));
     }
     assert!(total > 0.0 && cdf[124] == total);
+}
+
+#[test]
+fn normalised_cumulative_ends_at_one_and_checks_lengths() {
+    let mut out = [0.0; 4];
+    normalised_cumulative(&[1.0, 0.0, 2.0, 1.0], &mut out).unwrap();
+    assert_eq!(out, [0.25, 0.25, 0.75, 1.0]);
+    assert!(normalised_cumulative(&[1.0], &mut out).is_err());
 }
 
 #[test]

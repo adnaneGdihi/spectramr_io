@@ -144,12 +144,7 @@ fn plane_normalised_cdf<'py>(map: PyReadonlyArrayDyn<'py, f64>) -> PyResult<Boun
         let o = w
             .as_slice_mut()
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
-        let total: f64 = x.iter().sum();
-        let mut acc = 0.0;
-        for (o, &v) in o.iter_mut().zip(x) {
-            acc += v / total;
-            *o = acc;
-        }
+        weighted::normalised_cumulative(x, o).map_err(err)?;
     }
     Ok(out.into_any())
 }

@@ -78,6 +78,24 @@ pub fn cumulative<T: Copy + Into<f64>>(
     Ok(acc)
 }
 
+/// `cumsum(x / x.sum())` of a whole map into `out` (`get_cumulative_distribution_function`).
+pub fn normalised_cumulative(x: &[f64], out: &mut [f64]) -> Result<()> {
+    if out.len() != x.len() {
+        return Err(Error::Value(format!(
+            "{} outputs for {} weights",
+            out.len(),
+            x.len()
+        )));
+    }
+    let total: f64 = x.iter().sum();
+    let mut acc = 0.0;
+    for (o, &v) in out.iter_mut().zip(x) {
+        acc += v / total;
+        *o = acc;
+    }
+    Ok(())
+}
+
 /// `LabelSampler.get_probabilities_from_label_map` on a float32 `(C, X, Y, Z)` label map:
 /// `labels` pairs each label with its normalised probability. One channel: every interior voxel
 /// equal to a label gets `p / count`. Several channels: label `L` names channel `L`, whose interior
