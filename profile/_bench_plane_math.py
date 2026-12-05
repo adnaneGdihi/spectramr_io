@@ -94,7 +94,9 @@ def main() -> None:
     # 3. centred crop-or-pad (4, 320, 230, 1) -> (4, 256, 256, 1), reflect, as CropOrPad
     v = rng.standard_normal((4, 320, 230, 1)).astype(np.float32)
     target = (256, 256, 1)
-    plan = native.crop_or_pad_plan(v.shape[1:], target)
+    plan = native.plane_crop_or_pad_plan(
+        v.shape[1:], [float(t) for t in target], "voxels", (1.0, 1.0, 1.0), False, False
+    )
     cout = np.empty((4, *target), np.float32)
     owner = CropOrPad(target, padding_mode="reflect")
     subj = Subject(t=ScalarImage(tensor=v.copy()))

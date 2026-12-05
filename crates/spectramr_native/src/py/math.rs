@@ -3,14 +3,16 @@
 //! same dtype, not overlapping), checks `out`'s shape against the one the op produces, and runs
 //! with the GIL released. They exist for the parity tests; production wiring is a later phase.
 
-use super::super::core::scoped_par;
+use super::super::core::reader::{Sample, as_bytes, as_bytes_mut};
 use super::super::kernels::math::crop_or_pad::Plan;
 use super::super::kernels::math::fill::{Fill, fill_for};
-use super::super::kernels::math::gather::gather_into;
 use super::super::kernels::math::pad::{PadMode, crop_maps, flip_maps, pad_maps};
 use super::super::kernels::math::permute::{permute_into, permuted_shape};
 use super::super::kernels::math::stack::stack_into;
-use super::plane::{by_dtype, err, no_overlap, same_dtype, shape_of, with_io};
+use super::super::transforms::spatial;
+use super::plane::{
+    Six, by_dtype, err, no_overlap, pairs, same_dtype, shape_of, threads_of, with_io,
+};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyFloat, PyInt, PyString};
@@ -24,7 +26,9 @@ fn want_shape(out: &[usize], want: &[usize]) -> PyResult<()> {
     Ok(())
 }
 
-fn gather<T: Copy + Send + Sync + numpy::Element>(
+/// The movement ops' one body: `out = gather(x, maps)` over the elements' bytes
+/// (`transforms::spatial::gather_bytes`, which the tensor entries `plane_*` run too).
+fn gather<T: Sample + numpy::Element>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,
@@ -32,9 +36,12 @@ fn gather<T: Copy + Send + Sync + numpy::Element>(
 ) -> PyResult<()> {
     with_io!(T, x, out, |src, dst, shape| {
         let (maps, fill) = maps(&shape, src)?;
-        let produced: Vec<usize> = maps.iter().map(Vec::len).collect();
-        want_shape(&shape_of(out)?, &produced)?;
-        py.detach(|| gather_into(src, &shape, &maps, fill, dst))
+        want_shape(&shape_of(out)?, &spatial::out_shape(&maps))?;
+        let t = threads_of(None)?;
+        let size = std::mem::size_of::<T>();
+        let fill = as_bytes(std::slice::from_ref(&fill)).to_vec();
+        let (s, d) = (as_bytes(src), as_bytes_mut(dst));
+        py.detach(|| spatial::gather_bytes(s, size, &shape, &maps, &fill, d, t))
             .map_err(err)
     })
 }
@@ -76,7 +83,7 @@ fn mode_of(mode: &Bound<'_, PyAny>, value: f64) -> PyResult<(PadMode, f64)> {
 }
 
 fn fill_of<T: Fill>(mode: PadMode, value: f64, src: &[T]) -> PyResult<T> {
-    let t = scoped_par::threads().map_err(|e| PyValueError::new_err(e.0))?;
+    let t = super::plane::threads_of(None)?;
     fill_for(mode, value, src, t).map_err(err)
 }
 
@@ -110,34 +117,6 @@ fn flip_into(
     by_dtype!(same_dtype(py, x, out)?, T => gather::<T>(py, x, out, |shape, _| {
         Ok((flip_maps(shape, &axes).map_err(err)?, T::default()))
     }))
-}
-
-type Six = (usize, usize, usize, usize, usize, usize);
-
-fn pairs(v: Option<Six>) -> Option<[(usize, usize); 3]> {
-    v.map(|s| [(s.0, s.1), (s.2, s.3), (s.4, s.5)])
-}
-
-fn six(v: Option<[(usize, usize); 3]>) -> Option<Six> {
-    v.map(|p| (p[0].0, p[0].1, p[1].0, p[1].1, p[2].0, p[2].1))
-}
-
-/// The owner's `(padding_params, cropping_params)` of a centred `CropOrPad`; `crop_start`
-/// injects a random placement's drawn crop starts.
-#[pyfunction]
-#[pyo3(signature = (src_shape, target_shape, only_crop=false, only_pad=false, crop_start=None))]
-fn crop_or_pad_plan(
-    src_shape: [usize; 3],
-    target_shape: [usize; 3],
-    only_crop: bool,
-    only_pad: bool,
-    crop_start: Option<[usize; 3]>,
-) -> PyResult<(Option<Six>, Option<Six>)> {
-    let mut p = Plan::centred(src_shape, target_shape, only_crop, only_pad).map_err(err)?;
-    if let Some(s) = crop_start {
-        p = p.with_crop_start(s).map_err(err)?;
-    }
-    Ok((six(p.padding), six(p.cropping)))
 }
 
 /// Apply a plan (pad, then crop) to a `(C, W, H, D)` volume in one pass, into `out`.
@@ -217,7 +196,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(crop_into, m)?)?;
     m.add_function(wrap_pyfunction!(pad_into, m)?)?;
     m.add_function(wrap_pyfunction!(flip_into, m)?)?;
-    m.add_function(wrap_pyfunction!(crop_or_pad_plan, m)?)?;
     m.add_function(wrap_pyfunction!(crop_or_pad_into, m)?)?;
     m.add_function(wrap_pyfunction!(permute_into_py, m)?)?;
     m.add_function(wrap_pyfunction!(stack_into_py, m)?)

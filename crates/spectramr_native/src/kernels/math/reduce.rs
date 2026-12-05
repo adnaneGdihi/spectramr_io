@@ -22,6 +22,7 @@
 //! 0.05 % of a float32 input); RSS holds nothing beyond its output.
 
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::limits::try_zeroed;
 use super::super::super::core::scoped_par;
 use super::super::select;
 use super::Real;
@@ -74,10 +75,7 @@ fn combine(p: &mut Vec<f64>) -> f64 {
 }
 
 fn leaves<T: Real>(x: &[T], threads: usize, f: impl Fn(&[T]) -> f64 + Sync) -> Result<Vec<f64>> {
-    let mut p = Vec::new();
-    p.try_reserve_exact(x.len().div_ceil(BLOCK))
-        .map_err(|_| Error::Value("cannot allocate the leaf sums".into()))?;
-    p.resize(x.len().div_ceil(BLOCK), 0.0);
+    let mut p = try_zeroed::<f64>(x.len().div_ceil(BLOCK), "the leaf sums")?;
     scoped_par::try_for_each_run(&mut p, 1, threads, |first, run| -> Result<()> {
         for (k, o) in run.iter_mut().enumerate() {
             let s = (first + k) * BLOCK;

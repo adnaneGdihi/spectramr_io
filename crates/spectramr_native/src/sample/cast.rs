@@ -3,6 +3,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::half::F16;
+use super::super::kernels::math::elementwise::same_len;
 use super::layout::{join_pairs, plane_after, split_pairs};
 use super::precision::PAIR_MARKER;
 use num_complex::Complex;
@@ -77,13 +78,6 @@ impl FromFloat for f64 {
     fn cast<S: ToFloat>(s: S) -> Self {
         s.f64()
     }
-}
-
-fn same_len(a: usize, b: usize) -> Result<()> {
-    if a != b {
-        return Err(Error::Value(format!("input has {a} elements, output {b}")));
-    }
-    Ok(())
 }
 
 /// Real -> float cast (`as_float`, the plan's `cast` of real data).

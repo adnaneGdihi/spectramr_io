@@ -7,7 +7,6 @@ mod bart;
 mod classes;
 mod fft;
 mod ismrmrd;
-mod kernels_args;
 mod kernels_conv;
 mod kernels_resample;
 mod kernels_select;

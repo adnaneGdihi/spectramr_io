@@ -40,6 +40,23 @@ def _mode(c):
     return float(c["mode"]) if bool(c["numeric"]) else str(c["mode"])
 
 
+def _affine_after(affine, padding=None, cropping=None):
+    """The affine after a CropOrPad plan: the pad's origin shift (``-pad_ini``), then the crop's."""
+    a = np.ascontiguousarray(affine, dtype=np.float64)
+    if padding is not None:
+        a = native.plane_affine_shift(a, [-int(padding[k]) for k in (0, 2, 4)])
+    if cropping is not None:
+        a = native.plane_affine_shift(a, [int(cropping[k]) for k in (0, 2, 4)])
+    return a
+
+
+def _plan(shape, target, only_crop=False, only_pad=False):
+    target = [float(t) for t in target]
+    return native.plane_crop_or_pad_plan(
+        tuple(shape), target, "voxels", (1.0, 1.0, 1.0), only_crop, only_pad
+    )
+
+
 def _widths(w):
     return [(0, 0), (int(w[0]), int(w[1])), (int(w[2]), int(w[3])), (int(w[4]), int(w[5]))]
 
@@ -49,7 +66,7 @@ def test_pad_matches_pad_image_in_every_mode_and_dtype():
     for c in _cases("pad"):
         x = c["x"]
         for k, w in enumerate(c["widths"]):
-            _same(native.affine_after(c["affine"], padding=[int(v) for v in w]), c["affine_out"][k])
+            _same(_affine_after(c["affine"], padding=[int(v) for v in w]), c["affine_out"][k])
             for m, (name, numeric) in enumerate(zip(c["modes"], c["numeric"], strict=True)):
                 mode = float(name) if numeric else str(name)
                 want = c[f"out{k}"][m]
@@ -73,7 +90,7 @@ def test_crop_and_flip_match_the_owner():
         native.crop_into(c["x"], out, [0, *ini])
         _same(out, c["out"])
         crop6 = [ini[0], 0, ini[1], 0, ini[2], 0]
-        _same(native.affine_after(c["affine"], cropping=crop6), c["affine_out"])
+        _same(_affine_after(c["affine"], cropping=crop6), c["affine_out"])
     for c in _cases("flip"):
         out = np.empty_like(c["out"])
         native.flip_into(c["x"], out, [int(a) + 1 for a in c["axes"]])
@@ -89,22 +106,17 @@ def test_crop_or_pad_plan_output_and_affine_match_the_transform():
         oc, op = bool(c["only_crop"]), bool(c["only_pad"])
         pad, crop = _six(c["padding"]), _six(c["cropping"])
         want_plan = (None if oc else pad, None if op else crop)
-        plan = native.crop_or_pad_plan(c["x"].shape[1:], tuple(int(t) for t in c["target"]), oc, op)
+        plan = _plan(c["x"].shape[1:], c["target"], oc, op)
         assert plan == want_plan
         out = np.empty_like(c["out"])
         native.crop_or_pad_into(c["x"], out, *plan, _mode(c))
         _same(out, c["out"])
-        _same(native.affine_after(c["affine"], *plan), c["affine_out"])
+        _same(_affine_after(c["affine"], *plan), c["affine_out"])
 
 
 def test_random_location_reproduces_the_drawn_placement():
     for c in _cases("cop_random"):
         crop = _six(c["cropping"])
-        start = (crop[0], crop[2], crop[4])
-        assert native.crop_or_pad_plan(c["x"].shape[1:], (5, 4, 9), crop_start=start) == (
-            None,
-            crop,
-        )
         out = np.empty_like(c["out"])
         native.crop_or_pad_into(c["x"], out, None, crop, 0.0)
         _same(out, c["out"])

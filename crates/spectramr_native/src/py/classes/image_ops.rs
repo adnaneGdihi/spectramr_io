@@ -2,6 +2,7 @@
 //! matrix, the clone that the subject's copy-on-write and deep copies share.
 
 use super::super::super::core::geometry::Affine;
+use super::super::plane;
 use super::image::{ImageCore, PROTECTED, dict};
 use super::ops::clone_tensor;
 use super::tensor::torch;
@@ -20,20 +21,7 @@ pub fn affine_of(a: &Bound<'_, PyAny>) -> PyResult<Affine> {
             .call_method1("asarray", (a, "float64"))?
             .extract()?,
     };
-    let v = arr.as_array();
-    if v.shape() != [4, 4] {
-        return Err(PyValueError::new_err(format!(
-            "Affine shape must be (4, 4), not {:?}",
-            v.shape()
-        )));
-    }
-    let mut m = [[0.0; 4]; 4];
-    for (i, row) in m.iter_mut().enumerate() {
-        for (j, x) in row.iter_mut().enumerate() {
-            *x = v[[i, j]];
-        }
-    }
-    Ok(m)
+    plane::affine_of(&arr)
 }
 
 /// `tensor` checked and converted for adoption as an image's voxels (4-D, bool as uint8,

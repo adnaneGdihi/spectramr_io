@@ -2,8 +2,8 @@
 //! borrowed; top-k and argsort write caller-owned outputs. The GIL is released around the work.
 
 use super::super::kernels::select::{self, Ordered, RankReal};
-use super::kernels_args::{dispatch, dtype_name, no_alias};
 use super::plane::err;
+use super::plane::{dispatch, dtype_name, no_overlap};
 use numpy::{Element, PyReadonlyArrayDyn, PyReadwriteArrayDyn};
 use pyo3::conversion::IntoPyObjectExt;
 use pyo3::prelude::*;
@@ -117,9 +117,9 @@ fn topk_t<T: Ordered + Element>(
     indices: &Bound<'_, PyAny>,
     largest: bool,
 ) -> PyResult<()> {
-    no_alias(py, x, values)?;
-    no_alias(py, x, indices)?;
-    no_alias(py, values, indices)?;
+    no_overlap(py, x, values)?;
+    no_overlap(py, x, indices)?;
+    no_overlap(py, values, indices)?;
     let a: PyReadonlyArrayDyn<'_, T> = x.extract()?;
     let mut v: PyReadwriteArrayDyn<'_, T> = values.extract()?;
     let mut i: PyReadwriteArrayDyn<'_, i64> = indices.extract()?;
@@ -157,7 +157,7 @@ fn argsort_t<T: Ordered + Element>(
     x: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,
 ) -> PyResult<()> {
-    no_alias(py, x, out)?;
+    no_overlap(py, x, out)?;
     let a: PyReadonlyArrayDyn<'_, T> = x.extract()?;
     let mut o: PyReadwriteArrayDyn<'_, i64> = out.extract()?;
     let s = super::c_slice("x", &a)?;

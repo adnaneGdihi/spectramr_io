@@ -158,8 +158,34 @@ mod sealed {
     sample!(
         num_complex::Complex<f32>,
         num_complex::Complex<f64>,
-        super::super::half::F16
+        super::super::half::F16,
+        super::super::dtype::BoolByte
     );
+}
+
+/// `bytes` as `n` values of `T`, read-only (the twin of [`cast_mut`]).
+pub fn cast<T: Sample>(bytes: &[u8], n: usize) -> Result<&[T]> {
+    // SAFETY: as in `cast_mut`.
+    let (pre, mid, _) = unsafe { bytes.align_to::<T>() };
+    if !pre.is_empty() || mid.len() < n {
+        return Err(Error::Value(format!(
+            "buffer is not an aligned {} buffer of {n} elements",
+            std::any::type_name::<T>()
+        )));
+    }
+    Ok(&mid[..n])
+}
+
+/// The bytes of `v`; a `Sample` has no padding.
+pub fn as_bytes<T: Sample>(v: &[T]) -> &[u8] {
+    // SAFETY: the view covers exactly the initialised memory of `v`.
+    unsafe { std::slice::from_raw_parts(v.as_ptr().cast(), std::mem::size_of_val(v)) }
+}
+
+/// The bytes of `v`, writable: any bytes written leave a valid `T` (a `Sample`).
+pub fn as_bytes_mut<T: Sample>(v: &mut [T]) -> &mut [u8] {
+    // SAFETY: as `as_bytes`; every bit pattern is a valid `T`.
+    unsafe { std::slice::from_raw_parts_mut(v.as_mut_ptr().cast(), std::mem::size_of_val(v)) }
 }
 
 /// `out` as `n` values of `T`. The binding allocates typed arrays, so a misaligned buffer is a bug.

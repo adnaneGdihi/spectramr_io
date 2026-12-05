@@ -6,8 +6,8 @@
 //! An affine is 12 floats: the 3x3 matrix row-major, then the offset (`q = m p + offset`).
 
 use super::super::kernels::interp::{self, Grid, Pixel, PointMap, bspline_field, grid};
-use super::kernels_args::{dispatch, dtype_name, no_alias, shape_of, threads_of};
 use super::plane::err;
+use super::plane::{dispatch, dtype_name, no_overlap, shape_of, threads_of};
 use numpy::{Element, PyReadonlyArrayDyn, PyReadwriteArrayDyn, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -132,7 +132,7 @@ fn dispatch_job(
     if dtype_name("out", out)? != d {
         return Err(PyTypeError::new_err("out must have the dtype of x"));
     }
-    no_alias(py, x, out)?;
+    no_overlap(py, x, out)?;
     let it = interp::interp_of(interpolation).map_err(err)?;
     let t = threads_of(threads)?;
     dispatch!(d, "resampling", |T| run_t::<T>(py, x, out, src, dst, job, it, default, t), [
@@ -194,7 +194,7 @@ fn warp_bspline_into(
             control.size
         )));
     }
-    no_alias(py, coef.as_any(), out)?;
+    no_overlap(py, coef.as_any(), out)?;
     let job = Job::Warp {
         control,
         coef: super::c_slice("coef", &coef)?,

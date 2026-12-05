@@ -9,6 +9,7 @@
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::half::F16;
+use super::super::core::limits::try_zeroed;
 use super::super::core::reader::Sample;
 use super::super::core::shape::{c_strides, numel};
 use num_complex::Complex;
@@ -163,10 +164,7 @@ impl<'a> Array<'a> {
     /// Zero-filled (every element type's `Default` is all-zero bits).
     pub fn zeros<T: PlaneElem>(shape: &[usize]) -> Result<Array<'static>> {
         let n = numel(shape, T::DTYPE.size())?;
-        let mut v = Vec::new();
-        v.try_reserve_exact(n)
-            .map_err(|_| Error::Value(format!("cannot allocate {shape:?} {:?}", T::DTYPE)))?;
-        v.resize(n, T::default());
+        let v = try_zeroed::<T>(n, &format!("{shape:?} {:?}", T::DTYPE))?;
         Array::owned(shape, v)
     }
 

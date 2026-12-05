@@ -111,9 +111,7 @@ fn chunk<T: Real>(op: Unary, src: &[T], dst: &mut [T]) {
     match op {
         Unary::Abs => map(src, dst, |x| x.abs()),
         Unary::Sqrt => map(src, dst, |x| x.sqrt()),
-        Unary::Sign => map(src, dst, |x| {
-            T::from_f64(f64::from(u8::from(T::ZERO < x)) - f64::from(u8::from(x < T::ZERO)))
-        }),
+        Unary::Sign => map(src, dst, sign),
         Unary::Exp => map(src, dst, |x| x.exp()),
         Unary::Log1p => map(src, dst, |x| x.ln_1p()),
         Unary::Expm1 => map(src, dst, |x| x.exp_m1()),
@@ -159,22 +157,39 @@ fn chunk<T: Real>(op: Unary, src: &[T], dst: &mut [T]) {
     }
 }
 
-fn check(a: usize, b: usize) -> Result<()> {
+/// torch's `sign`: `(0 < x) - (x < 0)`, so NaN and -0.0 give +0.
+#[inline]
+pub fn sign<T: Real>(x: T) -> T {
+    T::from_f64(f64::from(u8::from(T::ZERO < x)) - f64::from(u8::from(x < T::ZERO)))
+}
+
+/// An elementwise op's input and output hold as many elements.
+pub fn same_len(a: usize, b: usize) -> Result<()> {
     if a != b {
         return Err(Error::Value(format!("input has {a} elements, output {b}")));
     }
     Ok(())
 }
 
-pub fn unary_threads<T: Real>(op: Unary, src: &[T], dst: &mut [T], threads: usize) -> Result<()> {
-    check(src.len(), dst.len())?;
+/// `f` over matching `CHUNK`-element pieces of `src` and `dst`, in runs across `threads`.
+pub fn map_chunks<S: Sync, D: Send>(
+    src: &[S],
+    dst: &mut [D],
+    threads: usize,
+    f: impl Fn(&[S], &mut [D]) + Sync,
+) -> Result<()> {
+    same_len(src.len(), dst.len())?;
     scoped_par::try_for_each_run(dst, CHUNK, threads, |first, run| -> Result<()> {
         let s = &src[first * CHUNK..first * CHUNK + run.len()];
         for (d, s) in run.chunks_mut(CHUNK).zip(s.chunks(CHUNK)) {
-            chunk(op, s, d);
+            f(s, d);
         }
         Ok(())
     })
+}
+
+pub fn unary_threads<T: Real>(op: Unary, src: &[T], dst: &mut [T], threads: usize) -> Result<()> {
+    map_chunks(src, dst, threads, |s, d| chunk(op, s, d))
 }
 
 pub fn unary_into<T: Real>(op: Unary, src: &[T], dst: &mut [T]) -> Result<()> {
@@ -190,14 +205,7 @@ fn magnitude_chunk<T: Real>(src: &[Complex<T>], dst: &mut [T]) {
 
 /// `|z|` as torch's complex `abs` (hypot semantics: overflow-free, `hypot(inf, nan) = inf`).
 pub fn magnitude_threads<T: Real>(src: &[Complex<T>], dst: &mut [T], threads: usize) -> Result<()> {
-    check(src.len(), dst.len())?;
-    scoped_par::try_for_each_run(dst, CHUNK, threads, |first, run| -> Result<()> {
-        let s = &src[first * CHUNK..first * CHUNK + run.len()];
-        for (d, s) in run.chunks_mut(CHUNK).zip(s.chunks(CHUNK)) {
-            magnitude_chunk(s, d);
-        }
-        Ok(())
-    })
+    map_chunks(src, dst, threads, magnitude_chunk)
 }
 
 pub fn magnitude_into<T: Real>(src: &[Complex<T>], dst: &mut [T]) -> Result<()> {

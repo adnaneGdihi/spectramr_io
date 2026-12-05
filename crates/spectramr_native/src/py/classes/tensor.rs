@@ -11,13 +11,15 @@
 //! dtypes numpy lacks (bfloat16, bool as its bytes) are allocated as unsigned words of their size
 //! and re-viewed with `Tensor.view(dtype)`, again without a copy.
 
+use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::half::F16;
+use super::super::super::core::reader::{Sample, as_bytes_mut};
 use super::super::super::core::shape::numel;
-use super::super::plane::err;
+use super::super::alloc;
+use super::super::plane::{err, torch_dtype};
 use num_complex::Complex;
-use numpy::ndarray::{ArrayD, IxDyn};
-use numpy::{Element, IntoPyArray};
+use numpy::{Element, PyArrayMethods};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -90,28 +92,22 @@ pub fn view(t: &Bound<'_, PyAny>) -> PyResult<View> {
     })
 }
 
-fn bytes_of<W>(v: &mut [W]) -> &mut [u8] {
-    let n = std::mem::size_of_val(v);
-    // SAFETY: every W used here is a plain number type without padding or invalid bit patterns,
-    // so its storage is n initialised bytes; u8 has alignment 1.
-    unsafe { std::slice::from_raw_parts_mut(v.as_mut_ptr().cast::<u8>(), n) }
-}
-
-fn make<'py, W: Element + Copy + Default + Send>(
+fn make<'py, W: Element + Sample>(
     py: Python<'py>,
     shape: &[usize],
     fill: impl FnOnce(&mut [u8]) -> Result<()> + Send,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let n = numel(shape, std::mem::size_of::<W>()).map_err(err)?;
-    let mut v: Vec<W> = Vec::new();
-    v.try_reserve_exact(n).map_err(|_| {
-        PyValueError::new_err(format!("cannot allocate an output of shape {shape:?}"))
-    })?;
-    v.resize(n, W::default());
-    py.detach(|| fill(bytes_of(&mut v))).map_err(err)?;
-    let arr = ArrayD::from_shape_vec(IxDyn(shape), v)
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
-    torch(py)?.call_method1("from_numpy", (arr.into_pyarray(py),))
+    numel(shape, std::mem::size_of::<W>()).map_err(err)?;
+    let arr = alloc::zeros::<W>(py, shape, false)?;
+    {
+        let mut w = arr.readwrite();
+        let dst = w
+            .as_slice_mut()
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let bytes = as_bytes_mut(dst);
+        py.detach(|| fill(bytes)).map_err(err)?;
+    }
+    torch(py)?.call_method1("from_numpy", (arr,))
 }
 
 /// A new tensor of `dtype` (a torch dtype) and `shape`, its bytes written by `fill` with the GIL
@@ -123,17 +119,17 @@ pub fn alloc<'py>(
     fill: impl FnOnce(&mut [u8]) -> Result<()> + Send,
 ) -> PyResult<Bound<'py, PyAny>> {
     let name = dtype.str()?.to_string();
-    let t = match name.as_str() {
-        "torch.float32" => make::<f32>(py, shape, fill)?,
-        "torch.float64" => make::<f64>(py, shape, fill)?,
-        "torch.complex64" => make::<Complex<f32>>(py, shape, fill)?,
-        "torch.complex128" => make::<Complex<f64>>(py, shape, fill)?,
-        "torch.float16" => make::<F16>(py, shape, fill)?,
-        "torch.int64" => make::<i64>(py, shape, fill)?,
-        "torch.int32" => make::<i32>(py, shape, fill)?,
-        "torch.int16" => make::<i16>(py, shape, fill)?,
-        "torch.int8" => make::<i8>(py, shape, fill)?,
-        "torch.uint8" => make::<u8>(py, shape, fill)?,
+    let t = match torch_dtype(&name) {
+        Some(DType::F32) => make::<f32>(py, shape, fill)?,
+        Some(DType::F64) => make::<f64>(py, shape, fill)?,
+        Some(DType::C64) => make::<Complex<f32>>(py, shape, fill)?,
+        Some(DType::C128) => make::<Complex<f64>>(py, shape, fill)?,
+        Some(DType::F16) => make::<F16>(py, shape, fill)?,
+        Some(DType::I64) => make::<i64>(py, shape, fill)?,
+        Some(DType::I32) => make::<i32>(py, shape, fill)?,
+        Some(DType::I16) => make::<i16>(py, shape, fill)?,
+        Some(DType::I8) => make::<i8>(py, shape, fill)?,
+        Some(DType::U8) => make::<u8>(py, shape, fill)?,
         _ => {
             let size: usize = dtype.getattr("itemsize")?.extract()?;
             let raw = match size {

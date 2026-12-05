@@ -201,18 +201,6 @@ pub fn gather_threads<T: Copy + Send + Sync>(
     scoped_par::try_for_each_run(dst, row_out, t, rows)
 }
 
-/// [`gather_threads`] on the library's thread count.
-pub fn gather_into<T: Copy + Send + Sync>(
-    src: &[T],
-    src_shape: &[usize],
-    maps: &[Vec<isize>],
-    fill: T,
-    dst: &mut [T],
-) -> Result<()> {
-    let t = scoped_par::threads()?;
-    gather_threads(src, src_shape, maps, fill, dst, t)
-}
-
 /// Row-major multi-index of `flat` within `dims`.
 pub fn unravel(mut flat: usize, dims: &[usize]) -> Vec<usize> {
     let mut idx = vec![0; dims.len()];

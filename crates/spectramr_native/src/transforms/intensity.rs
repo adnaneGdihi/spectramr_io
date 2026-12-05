@@ -13,7 +13,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::math::Real;
-use super::super::kernels::math::elementwise::{CHUNK, Unary, unary_threads};
+use super::super::kernels::math::elementwise::{CHUNK, Unary, sign, unary_threads};
 use super::super::kernels::math::reduce::{self, Ddof};
 
 fn same(a: usize, b: usize, what: &str) -> Result<()> {
@@ -31,8 +31,8 @@ fn map_indexed<T: Real>(
     f: impl Fn(usize, T) -> T + Sync,
 ) -> Result<()> {
     same(x.len(), out.len(), "output")?;
-    // Below a megabyte a call runs inline: starting threads costs more than the work.
-    let threads = if std::mem::size_of_val(out) < 1 << 20 {
+    // Below the threshold a call runs inline: starting threads costs more than the work.
+    let threads = if std::mem::size_of_val(out) < scoped_par::PAR_MIN_BYTES {
         1
     } else {
         threads
@@ -104,9 +104,6 @@ pub fn gamma<T: Real>(
         if negative {
             let abs: Vec<T> = xs.iter().map(|v| v.abs()).collect();
             unary_threads(Unary::Pow { p: g }, &abs, os, threads)?;
-            let sign = |v: T| {
-                T::from_f64(f64::from(u8::from(T::ZERO < v)) - f64::from(u8::from(v < T::ZERO)))
-            };
             for (o, &v) in os.iter_mut().zip(xs) {
                 *o = sign(v) * *o;
             }

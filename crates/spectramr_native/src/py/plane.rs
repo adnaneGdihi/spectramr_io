@@ -5,10 +5,12 @@
 
 use super::super::core::dtype::DType;
 use super::super::core::error::Error;
+use super::super::core::geometry::Affine;
 use super::super::core::half::F16;
+use super::super::core::scoped_par;
 use numpy::{
-    Complex32, Complex64, Element, PyArrayDescr, PyArrayDescrMethods, PyUntypedArray,
-    PyUntypedArrayMethods,
+    Complex32, Complex64, Element, PyArrayDescr, PyArrayDescrMethods, PyReadonlyArray2,
+    PyUntypedArray, PyUntypedArrayMethods,
 };
 use pyo3::exceptions::{
     PyIndexError, PyKeyError, PyNotImplementedError, PyTypeError, PyValueError,
@@ -66,6 +68,72 @@ pub fn dtype_of(py: Python<'_>, name: &str, a: &Bound<'_, PyAny>) -> PyResult<DT
 
 pub fn shape_of(a: &Bound<'_, PyAny>) -> PyResult<Vec<usize>> {
     Ok(a.cast::<PyUntypedArray>()?.shape().to_vec())
+}
+
+/// The dtype of a numpy array as its `str` (`"float32"`, `"int16"`, ...), for the kernels that
+/// accept dtypes outside the plane's nine (`dispatch!`).
+pub fn dtype_name(name: &str, a: &Bound<'_, PyAny>) -> PyResult<String> {
+    let arr = a
+        .cast::<PyUntypedArray>()
+        .map_err(|_| PyTypeError::new_err(format!("{name} must be a numpy array")))?;
+    arr.dtype().getattr("name")?.extract::<String>()
+}
+
+/// The `DType` of a torch dtype's `str` (`"torch.float32"`); `None` for one the plane does not
+/// name (bfloat16, the unsigned words).
+pub fn torch_dtype(name: &str) -> Option<DType> {
+    Some(match name {
+        "torch.bool" => DType::Bool,
+        "torch.int8" => DType::I8,
+        "torch.uint8" => DType::U8,
+        "torch.int16" => DType::I16,
+        "torch.int32" => DType::I32,
+        "torch.int64" => DType::I64,
+        "torch.float16" => DType::F16,
+        "torch.float32" => DType::F32,
+        "torch.float64" => DType::F64,
+        "torch.complex64" => DType::C64,
+        "torch.complex128" => DType::C128,
+        _ => return None,
+    })
+}
+
+/// The thread count of one call: `threads`, else the library's (`set_num_threads`, `RAYON_NUM_THREADS`).
+pub fn threads_of(threads: Option<usize>) -> PyResult<usize> {
+    match threads {
+        Some(0) => Err(PyValueError::new_err("threads must be positive")),
+        Some(n) => Ok(n),
+        None => scoped_par::threads().map_err(|e| PyValueError::new_err(e.0)),
+    }
+}
+
+/// A CropOrPad plan's per-axis `(ini, fin)` pairs as the owner's flat 6-tuple.
+pub type Six = (usize, usize, usize, usize, usize, usize);
+
+pub fn six(v: Option<[(usize, usize); 3]>) -> Option<Six> {
+    v.map(|p| (p[0].0, p[0].1, p[1].0, p[1].1, p[2].0, p[2].1))
+}
+
+pub fn pairs(v: Option<Six>) -> Option<[(usize, usize); 3]> {
+    v.map(|s| [(s.0, s.1), (s.2, s.3), (s.4, s.5)])
+}
+
+/// A `(4, 4)` float64 numpy affine as the plane's `Affine`.
+pub fn affine_of(a: &PyReadonlyArray2<'_, f64>) -> PyResult<Affine> {
+    let v = a.as_array();
+    if v.shape() != [4, 4] {
+        return Err(PyValueError::new_err(format!(
+            "Affine shape must be (4, 4), not {:?}",
+            v.shape()
+        )));
+    }
+    let mut out = [[0.0; 4]; 4];
+    for (i, row) in out.iter_mut().enumerate() {
+        for (j, x) in row.iter_mut().enumerate() {
+            *x = v[[i, j]];
+        }
+    }
+    Ok(out)
 }
 
 /// Refuses an output that may share memory with an input (`numpy.may_share_memory`).
@@ -133,3 +201,16 @@ macro_rules! with_io {
     }};
 }
 pub(super) use with_io;
+
+/// Run `$body` with `$t` bound to the Rust type of numpy dtype string `$d`, over the listed types.
+macro_rules! dispatch {
+    ($d:expr, $what:expr, |$t:ident| $body:expr, [$($ty:ty => $n:literal),* $(,)?]) => {{
+        match $d.as_str() {
+            $($n => { type $t = $ty; $body })*
+            other => Err(pyo3::exceptions::PyTypeError::new_err(format!(
+                "{} does not accept dtype {other}", $what
+            ))),
+        }
+    }};
+}
+pub(super) use dispatch;

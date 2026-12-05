@@ -4,10 +4,8 @@
 
 use super::super::super::kernels::math::crop_or_pad::{Plan, target_voxels};
 use super::super::super::rng::Stream;
-use super::super::plane::err;
+use super::super::plane::{Six, err, six};
 use pyo3::prelude::*;
-
-type Six = (usize, usize, usize, usize, usize, usize);
 
 /// `n` uniforms in `[low, high)` (53 random bits) of the stream keyed by `seed`.
 #[pyfunction]
@@ -57,9 +55,6 @@ fn plane_crop_or_pad_plan(
         }
         plan = plan.with_crop_start(start).map_err(err)?;
     }
-    let six = |v: Option<[(usize, usize); 3]>| {
-        v.map(|p| (p[0].0, p[0].1, p[1].0, p[1].1, p[2].0, p[2].1))
-    };
     Ok((six(plan.padding), six(plan.cropping)))
 }
 

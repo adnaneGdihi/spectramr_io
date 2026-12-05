@@ -1,5 +1,10 @@
 //! The element types a reader can return, shared by every format and by the binding layer.
 
+/// The storage byte of a torch bool (`DType::Bool`): any byte reads, 0 is false.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct BoolByte(pub u8);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DType {
     Bool,

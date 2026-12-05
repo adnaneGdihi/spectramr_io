@@ -3,8 +3,8 @@
 
 use super::super::kernels::conv;
 use super::super::kernels::math::Real;
-use super::kernels_args::{dispatch, dtype_name, no_alias, shape_of, threads_of};
 use super::plane::err;
+use super::plane::{dispatch, dtype_name, no_overlap, shape_of, threads_of};
 use numpy::{Element, PyReadonlyArrayDyn, PyReadwriteArrayDyn, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -55,7 +55,7 @@ fn dispatch_op(
     if shape_of(x)? != shape_of(out)? {
         return Err(PyValueError::new_err("out must have the shape of x"));
     }
-    no_alias(py, x, out)?;
+    no_overlap(py, x, out)?;
     let mode = conv::mode_of(mode, cval).map_err(err)?;
     let t = threads_of(threads)?;
     dispatch!(d, "the Gaussian filter", |T| run_t::<T>(py, x, out, op, mode, t), [

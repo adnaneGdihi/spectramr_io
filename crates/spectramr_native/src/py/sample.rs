@@ -2,17 +2,15 @@
 //! image geometry and the `Image` constructor rules, for the parity tests.
 
 use super::super::core::dtype::DType;
-use super::super::core::geometry::Affine;
-use super::super::core::scoped_par;
 use super::super::kernels::math::Real;
 use super::super::kernels::math::permute::permute_into;
 use super::super::sample::array::Array;
 use super::super::sample::geometry;
 use super::super::sample::image::{Domain, Image, Kind};
 use super::super::sample::layout::{self, PeAxis, TensorLayout};
-use super::plane::{by_dtype, dtype_of, err, no_overlap, same_dtype, shape_of, with_io};
+use super::plane::{affine_of, by_dtype, dtype_of, err, no_overlap, same_dtype, shape_of, with_io};
 use num_complex::Complex;
-use numpy::{Element, PyArray2, PyArrayMethods, PyReadonlyArray2, PyReadonlyArrayDyn};
+use numpy::{Element, PyReadonlyArray2, PyReadonlyArrayDyn};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -63,7 +61,7 @@ fn layout_into(
     let p = layout::perm(from, to, pe);
     check_out(out, &p.map(|a| shape[a]))?;
     by_dtype!(same_dtype(py, x, out)?, T => with_io!(T, x, out, |s, d, sh| {
-        let t = scoped_par::threads().map_err(|e| PyValueError::new_err(e.0))?;
+        let t = super::plane::threads_of(None)?;
         py.detach(|| layout::convert_threads(s, &sh, from, to, pe, d, t)).map(|_| ()).map_err(err)
     }))
 }
@@ -168,23 +166,6 @@ fn channels_first_into(
     }))
 }
 
-fn affine_of(a: &PyReadonlyArray2<'_, f64>) -> PyResult<Affine> {
-    let v = a.as_array();
-    if v.shape() != [4, 4] {
-        return Err(PyValueError::new_err(format!(
-            "Affine shape must be (4, 4), not {:?}",
-            v.shape()
-        )));
-    }
-    let mut out = [[0.0; 4]; 4];
-    for (i, row) in out.iter_mut().enumerate() {
-        for (j, x) in row.iter_mut().enumerate() {
-            *x = v[[i, j]];
-        }
-    }
-    Ok(out)
-}
-
 /// `{spacing, origin, orientation}` of an affine, as `Image` derives them.
 #[pyfunction]
 fn geometry_of<'py>(
@@ -202,35 +183,6 @@ fn geometry_of<'py>(
         .collect();
     d.set_item("orientation", codes)?;
     Ok(d)
-}
-
-/// The affine after a CropOrPad plan: the pad's origin shift (`-pad_ini`), then the crop's.
-#[pyfunction]
-#[pyo3(signature = (affine, padding=None, cropping=None))]
-fn affine_after<'py>(
-    py: Python<'py>,
-    affine: PyReadonlyArray2<'py, f64>,
-    padding: Option<[i64; 6]>,
-    cropping: Option<[i64; 6]>,
-) -> PyResult<Bound<'py, PyArray2<f64>>> {
-    let mut a = affine_of(&affine)?;
-    if let Some(p) = padding {
-        a = geometry::shift(&a, [-p[0], -p[2], -p[4]]);
-    }
-    if let Some(c) = cropping {
-        a = geometry::shift(&a, [c[0], c[2], c[4]]);
-    }
-    let out = PyArray2::<f64>::zeros(py, [4, 4], false);
-    {
-        let mut w = out.readwrite();
-        let mut v = w.as_array_mut();
-        for i in 0..4 {
-            for j in 0..4 {
-                v[[i, j]] = a[i][j];
-            }
-        }
-    }
-    Ok(out)
 }
 
 /// What `Image(tensor=x, affine=affine, type=kind)` reports: the held dtype after the
@@ -287,6 +239,5 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(channel_stacked_to_complex_into, m)?)?;
     m.add_function(wrap_pyfunction!(channels_first_into, m)?)?;
     m.add_function(wrap_pyfunction!(geometry_of, m)?)?;
-    m.add_function(wrap_pyfunction!(affine_after, m)?)?;
     m.add_function(wrap_pyfunction!(image_info, m)?)
 }

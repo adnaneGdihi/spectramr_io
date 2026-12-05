@@ -2,22 +2,18 @@
 //! (`tensor::readable`), runs a `transforms::` kernel with the GIL released and returns a new
 //! tensor over a Rust buffer (`tensor::alloc`). Nothing is written into an input.
 
-use super::super::super::core::error::{Error, Result};
-use super::super::super::core::geometry::Affine;
-use super::super::super::core::scoped_par;
+use super::super::super::core::dtype::DType;
+use super::super::super::core::error::Result;
+use super::super::super::core::reader::{Sample, cast, cast_mut};
 use super::super::super::kernels::math::pad::PadMode;
 use super::super::super::sample::geometry::shift;
 use super::super::super::transforms::{intensity, spatial};
-use super::super::plane::err;
+use super::super::plane::{affine_of, err, threads_of, torch_dtype};
 use super::fill::fill_bytes;
 use super::tensor::{alloc, readable, view};
 use numpy::{PyArray2, PyReadonlyArray2};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-
-fn threads() -> PyResult<usize> {
-    scoped_par::threads().map_err(|e| PyValueError::new_err(e.0))
-}
 
 /// `x` gathered through `maps` (fill bytes for padded positions).
 fn gathered<'py>(
@@ -28,7 +24,7 @@ fn gathered<'py>(
     let py = x.py();
     let v = view(x)?;
     let out = spatial::out_shape(&maps);
-    let t = threads()?;
+    let t = threads_of(None)?;
     alloc(py, &x.getattr("dtype")?, &out, |dst| {
         // SAFETY: `x` is held by the caller's frame for the whole call.
         let src = unsafe { v.bytes() };
@@ -107,20 +103,7 @@ fn plane_affine_shift<'py>(
     affine: PyReadonlyArray2<'py, f64>,
     v: [i64; 3],
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-    let a = affine.as_array();
-    if a.shape() != [4, 4] {
-        return Err(PyValueError::new_err(format!(
-            "Affine shape must be (4, 4), not {:?}",
-            a.shape()
-        )));
-    }
-    let mut m: Affine = [[0.0; 4]; 4];
-    for (i, row) in m.iter_mut().enumerate() {
-        for (j, x) in row.iter_mut().enumerate() {
-            *x = a[[i, j]];
-        }
-    }
-    let s = shift(&m, v);
+    let s = shift(&affine_of(&affine)?, v);
     let rows: Vec<Vec<f64>> = s.iter().map(|r| r.to_vec()).collect();
     PyArray2::from_vec2(affine.py(), &rows).map_err(|e| PyValueError::new_err(e.to_string()))
 }
@@ -128,43 +111,30 @@ fn plane_affine_shift<'py>(
 /// Runs `$body` with `$T` bound to f32 or f64 after the dtype of `$x`.
 macro_rules! real {
     ($x:expr, $T:ident => $body:expr) => {{
-        match $x.getattr("dtype")?.str()?.to_string().as_str() {
-            "torch.float32" => {
+        let name = $x.getattr("dtype")?.str()?.to_string();
+        match torch_dtype(&name) {
+            Some(DType::F32) => {
                 type $T = f32;
                 $body
             }
-            "torch.float64" => {
+            Some(DType::F64) => {
                 type $T = f64;
                 $body
             }
-            other => Err(PyTypeError::new_err(format!(
-                "this operation runs on float32 or float64 data, got {other}"
+            _ => Err(PyTypeError::new_err(format!(
+                "this operation runs on float32 or float64 data, got {name}"
             ))),
         }
     }};
 }
 
-fn typed<T: Copy>(b: &[u8]) -> Result<&[T]> {
-    // SAFETY: the bytes come from a contiguous torch tensor of element type T, so they are
-    // aligned for T and a whole number of T.
-    let (pre, mid, post) = unsafe { b.align_to::<T>() };
-    if !pre.is_empty() || !post.is_empty() {
-        return Err(Error::Value(
-            "tensor memory is not aligned for its dtype".into(),
-        ));
-    }
-    Ok(mid)
+fn typed<T: Sample>(b: &[u8]) -> Result<&[T]> {
+    cast(b, b.len() / std::mem::size_of::<T>())
 }
 
-fn typed_mut<T: Copy>(b: &mut [u8]) -> Result<&mut [T]> {
-    // SAFETY: as `typed`; the output Vec has T's alignment.
-    let (pre, mid, post) = unsafe { b.align_to_mut::<T>() };
-    if !pre.is_empty() || !post.is_empty() {
-        return Err(Error::Value(
-            "output memory is not aligned for its dtype".into(),
-        ));
-    }
-    Ok(mid)
+fn typed_mut<T: Sample>(b: &mut [u8]) -> Result<&mut [T]> {
+    let n = b.len() / std::mem::size_of::<T>();
+    cast_mut(b, n)
 }
 
 /// `(x - mean) / std` over all voxels or the non-zero voxels of `mask`; None when std is 0.
@@ -186,7 +156,7 @@ fn plane_znorm<'py>(
             "the mask must be a bool tensor of the image's shape",
         ));
     }
-    let t = threads()?;
+    let t = threads_of(None)?;
     let mut ok = true;
     let out = real!(x, T => alloc(x.py(), &x.getattr("dtype")?, &v.shape, |dst| {
         // SAFETY: `x` and the mask are held for the whole call.
@@ -206,7 +176,7 @@ fn plane_gamma<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let x = readable(x, "image data")?;
     let v = view(&x)?;
-    let t = threads()?;
+    let t = threads_of(None)?;
     let channels = v.shape.first().copied().unwrap_or(0);
     real!(x, T => alloc(x.py(), &x.getattr("dtype")?, &v.shape, |dst| {
         // SAFETY: `x` is held for the whole call.
@@ -231,7 +201,7 @@ fn plane_noise<'py>(
             "the noise must be float32 of the image's shape",
         ));
     }
-    let t = threads()?;
+    let t = threads_of(None)?;
     real!(x, T => alloc(x.py(), &x.getattr("dtype")?, &v.shape, |dst| {
         // SAFETY: `x` and `z` are held for the whole call.
         let (src, zs) = unsafe { (v.bytes(), zv.bytes()) };
@@ -255,7 +225,7 @@ fn plane_bias<'py>(
             "a volume is (C, X, Y, Z), got {s:?}"
         )));
     }
-    let t = threads()?;
+    let t = threads_of(None)?;
     let spatial_shape = [s[1], s[2], s[3]];
     real!(x, T => alloc(x.py(), &x.getattr("dtype")?, &v.shape, |dst| {
         let field = intensity::bias_field(spatial_shape, order, &coefficients, invert)?;

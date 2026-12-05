@@ -3,7 +3,6 @@
 //! (a held precision is lifted before anything computes on it).
 
 use super::super::core::dtype::DType;
-use super::super::core::scoped_par;
 use super::super::kernels::math::Real;
 use super::super::kernels::math::elementwise::{Unary, magnitude_into, unary_into};
 use super::super::kernels::math::reduce::{self, Ddof, Magnitude, rss_into};
@@ -112,7 +111,7 @@ fn reduce_typed<T: Real + Element>(
 ) -> PyResult<f64> {
     let xr: numpy::PyReadonlyArrayDyn<'_, T> = x.extract()?;
     let src = super::c_slice("x", &xr)?;
-    let t = scoped_par::threads().map_err(|e| PyValueError::new_err(e.0))?;
+    let t = super::plane::threads_of(None)?;
     let r = py.detach(|| match op {
         "sum" => reduce::sum(src, t),
         "mean" => reduce::mean(src, t),

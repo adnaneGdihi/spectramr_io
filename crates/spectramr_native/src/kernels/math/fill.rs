@@ -9,6 +9,7 @@
 //! - `maximum` / `minimum`: the whole image's statistic (all channels), NaN when one is present;
 //!   complex raises as torch's `max` does, and an empty image raises.
 
+use super::super::super::core::dtype::BoolByte;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::half::F16;
 use super::super::select::{Ordered, min_max_by_threads};
@@ -57,11 +58,7 @@ macro_rules! int_fill {
 }
 int_fill!(u8 => "u8", i16 => "i16", u16 => "u16", i32 => "i32", i8 => "int8", i64 => "int64");
 
-/// A torch bool element: a constant is `v != 0`, and the statistic is normalised to 0 or 1.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(transparent)]
-pub struct BoolByte(pub u8);
-
+/// A torch bool: a constant is `v != 0`, and the statistic is normalised to 0 or 1.
 impl Fill for BoolByte {
     fn constant(v: f64) -> Result<Self> {
         Ok(BoolByte(u8::from(v != 0.0)))
