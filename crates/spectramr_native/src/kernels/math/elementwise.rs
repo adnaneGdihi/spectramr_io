@@ -198,38 +198,45 @@ impl TimesReal for Complex<f32> {
     }
 }
 
-/// `out = x * field`, the `field` broadcast over every `field.len()`-long plane of `x`, plane by
-/// plane (`x = None`: in place).
+/// `out = x * field` plane by plane (`x = None`: in place). `field` holds `g` planes of `n`
+/// elements and `out` a multiple of `g` planes; consecutive equal runs of `out`'s planes share one
+/// field plane (`g = 1`: one field broadcast over every plane).
 pub fn mul_field_threads<E: TimesReal>(
     x: Option<&[E]>,
     field: &[f32],
+    n: usize,
     out: &mut [E],
     threads: usize,
 ) -> Result<()> {
-    let n = field.len();
     if let Some(x) = x {
         same_len(x.len(), out.len())?;
     }
-    if n == 0 || !out.len().is_multiple_of(n) {
+    let g = if n > 0 && field.len().is_multiple_of(n) {
+        field.len() / n
+    } else {
+        0
+    };
+    if g == 0 || !out.len().is_multiple_of(n) || !(out.len() / n).is_multiple_of(g) {
         return Err(Error::Value(format!(
-            "field of {n} elements for {} values",
+            "field of {} elements in planes of {n} for {} values",
+            field.len(),
             out.len()
         )));
     }
+    let per = out.len() / n / g;
     let t = scoped_par::threads_for(std::mem::size_of_val(out), threads);
     scoped_par::try_for_each_run(out, n, t, |first, run| -> Result<()> {
         for (k, plane) in run.chunks_exact_mut(n).enumerate() {
+            let p = first + k;
+            let f = &field[p / per * n..(p / per + 1) * n];
             match x {
                 Some(x) => {
-                    let src = &x[(first + k) * n..(first + k + 1) * n];
-                    for ((o, &v), &f) in plane.iter_mut().zip(src).zip(field) {
+                    let src = &x[p * n..(p + 1) * n];
+                    for ((o, &v), &f) in plane.iter_mut().zip(src).zip(f) {
                         *o = v.times(f);
                     }
                 }
-                None => plane
-                    .iter_mut()
-                    .zip(field)
-                    .for_each(|(o, &f)| *o = o.times(f)),
+                None => plane.iter_mut().zip(f).for_each(|(o, &f)| *o = o.times(f)),
             }
         }
         Ok(())

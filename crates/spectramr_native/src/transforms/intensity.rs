@@ -174,5 +174,5 @@ pub fn multiply_field<T: Real>(
             x.len()
         )));
     }
-    mul_field_threads(Some(x), field, out, threads)
+    mul_field_threads(Some(x), field, field.len(), out, threads)
 }

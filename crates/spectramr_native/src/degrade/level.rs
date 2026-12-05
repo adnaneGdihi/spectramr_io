@@ -16,13 +16,12 @@
 //! sample in flight, core once).
 
 use super::super::core::error::{Error, Result};
-use super::super::core::scoped_par;
 use super::super::kernels::math::elementwise::mul_real;
 use super::super::kernels::math::elementwise::{clamp, mul_field_threads, sign, try_for_chunks};
 use super::super::kernels::math::reduce::{mean, mean_complex};
 use super::super::masks::traj::linspace_f32;
 use super::draws::{Kind, Src, segments};
-use super::kspace::{abs, grid};
+use super::kspace::{abs, table};
 use super::{Applied, C32, Ctx, DataMut, Pool};
 use std::f32::consts::PI;
 
@@ -40,20 +39,15 @@ pub(super) fn bias(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         cx.extend(xs.iter().map(|&x| (fx * PI * x + px).cos()));
         cy.extend(ys.iter().map(|&y| (fy * PI * y + py).cos()));
     }
-    let field = grid(s * h, w, ctx.threads, |line, x| {
-        (scale * cx[line / h * w + x] * cy[line]).exp()
-    })?;
-    // Plane by plane, as each sample's field was applied before: the codegen keeps NaN signs.
-    let (c, hw) = (ctx.shape[1], (h * w).max(1));
-    scoped_par::try_for_each_run(buf, hw, ctx.threads, |first, planes| -> Result<()> {
-        for (k, plane) in planes.chunks_mut(hw).enumerate() {
-            let f = &field[(first + k) / c * hw..];
-            for (z, &f) in plane.iter_mut().zip(f) {
-                *z = mul_real(*z, f);
-            }
+    let field = table(s * h, w, ctx.threads, |line, row| {
+        let (cx, cy) = (&cx[line / h * w..], cy[line]);
+        for (f, &c) in row.iter_mut().zip(cx) {
+            *f = (scale * c * cy).exp();
         }
-        Ok(())
     })?;
+    if !buf.is_empty() {
+        mul_field_threads(None, &field, h * w, buf, ctx.threads)?;
+    }
     Ok(Applied::Done)
 }
 
@@ -65,8 +59,8 @@ fn uniforms(ctx: &Ctx, k: usize) -> Result<Vec<f32>> {
 /// `x * v[i % v.len()]` in the output's dtype.
 fn scale_planes(ctx: &Ctx, mut out: DataMut, field: &[f32]) -> Result<Applied> {
     match &mut out {
-        DataMut::Complex(z) => mul_field_threads(None, field, z, ctx.threads),
-        DataMut::Real(x) => mul_field_threads(None, field, x, ctx.threads),
+        DataMut::Complex(z) => mul_field_threads(None, field, field.len(), z, ctx.threads),
+        DataMut::Real(x) => mul_field_threads(None, field, field.len(), x, ctx.threads),
     }?;
     Ok(Applied::Done)
 }

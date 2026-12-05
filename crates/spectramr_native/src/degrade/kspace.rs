@@ -91,6 +91,30 @@ pub(super) fn rows<T: Send>(
     })
 }
 
+/// Elements from which a table's build runs on threads: it is libm-bound, not memory-bound.
+const TABLE_PAR_MIN: usize = 1 << 14;
+
+/// The `lines x w` table, each row filled by `fill(line, row)`, row-parallel.
+pub(super) fn table<T: Copy + Default + Send>(
+    lines: usize,
+    w: usize,
+    threads: usize,
+    fill: impl Fn(usize, &mut [T]) + Sync,
+) -> Result<Vec<T>> {
+    let mut t = vec![T::default(); lines * w];
+    if w == 0 || t.is_empty() {
+        return Ok(t);
+    }
+    let threads = if t.len() < TABLE_PAR_MIN { 1 } else { threads };
+    scoped_par::try_for_each_run(&mut t, w, threads, |first, run| -> Result<()> {
+        for (j, row) in run.chunks_exact_mut(w).enumerate() {
+            fill(first + j, row);
+        }
+        Ok(())
+    })?;
+    Ok(t)
+}
+
 /// The `lines x w` table `f(line, x)`, row-parallel.
 pub(super) fn grid<T: Copy + Default + Send>(
     lines: usize,
@@ -98,14 +122,11 @@ pub(super) fn grid<T: Copy + Default + Send>(
     threads: usize,
     f: impl Fn(usize, usize) -> T + Sync,
 ) -> Result<Vec<T>> {
-    let mut t = vec![T::default(); lines * w];
-    rows(&mut t, w, threads, |y, row| {
+    table(lines, w, threads, |y, row| {
         for (x, v) in row.iter_mut().enumerate() {
             *v = f(y, x);
         }
-        Ok(())
-    })?;
-    Ok(t)
+    })
 }
 
 /// The factors: `n` values shared by every sample, or `B * n`, sample-major (`n` per [`Per`]).
