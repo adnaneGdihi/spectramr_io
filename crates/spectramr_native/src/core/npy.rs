@@ -12,6 +12,9 @@
 //! length before anything is allocated. No threads; the byte swap is `multiversion` SIMD over the
 //! contiguous output.
 //!
+//! Peak memory: `.npy` and stored `.npz` = output; deflated `.npz` = output + the inflated member.
+//! Sizes are checked against the file length before allocation. No threads; the byte swap is
+//! `multiversion` SIMD over the output.
 //! Equivalence: bitwise against `np.load` (native/tests/test_npy.py). Differences, each pinned:
 //! - the array comes back native-endian; `disk_dtype` keeps the stored order (`test_npy_matches_np_load`);
 //! - object, string, datetime, float16 and structured dtypes raise `NotImplementedError`

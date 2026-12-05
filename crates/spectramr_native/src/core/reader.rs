@@ -177,14 +177,15 @@ mod tests {
     /// Only a reader that overrides `read_into_uninit` may get `numpy.empty`; the others keep
     /// `numpy.zeros`, which skips the zero-fill pass (3x slower at 96 MiB, measured 2026-12-04).
     #[test]
-    fn only_npy_writes_every_byte() {
+    fn only_npy_and_cfl_write_every_byte() {
         let got = [
             <super::super::npy::Npy as Reader>::WRITES_EVERY_BYTE,
+            <super::super::cfl::Cfl as Reader>::WRITES_EVERY_BYTE,
             <super::super::hdf5_source::Hdf5Source as Reader>::WRITES_EVERY_BYTE,
             <super::super::nifti_data::Opened as Reader>::WRITES_EVERY_BYTE,
             <super::super::png_read::Png as Reader>::WRITES_EVERY_BYTE,
             <super::super::dicom_plan::Plan as Reader>::WRITES_EVERY_BYTE,
         ];
-        assert_eq!(got, [true, false, false, false, false]);
+        assert_eq!(got, [true, true, false, false, false, false]);
     }
 }
