@@ -448,6 +448,36 @@ still exists (`PYTHONPATH=src python native/tests/goldens/make_dicom_golden.py`)
   kind (grey 1-16 bit, grey+alpha, RGB, RGBA, palette, tRNS, Adam7). The as-stored `read_png` is
   unchanged.
 
+## Patch samplers, grid aggregator, Queue and loader (`sampling/`, `py/classes/{patches,loader}.rs`, not wired)
+
+`spectramr.data.plane` exports torchio's `UniformSampler`, `WeightedSampler`, `LabelSampler`,
+`GridSampler`, `GridAggregator`, `Queue`, `SubjectsDataset` and `SubjectsLoader`. The loader's
+`num_workers` are threads of `core/scoped_par::Ordered` (one pass, index-ordered, at most
+`workers x prefetch_factor` batches ahead); each job takes the GIL for the Python dataset item and
+collate, and the kernels they call release it. Every sample runs in `draw_scope(index,
+pass_index=pass)`, so a pass is bitwise the same at 1 and 4 threads (tested). Bitwise against
+`data/volumes`: admissible centres, label probabilities, grid locations, patches given their
+location, every aggregator voxel. Distribution-only: which corner or centre is drawn, the subject
+and patch shuffles.
+
+Queue pass (8 subjects 1x128x128x64 float32 in memory, patch 64^3, 8 patches per volume,
+`max_length=32`, batch 4, no transform), one niced process per configuration on the i5-1145G7,
+median of 5 passes after one warm-up, two runs; peak is the sampled RSS of the process and its
+workers above the post-import, post-data level:
+
+| implementation | workers | ms per pass | patches/s | peak above base |
+|---|---|---|---|---|
+| plane (threads) | 1 | 33 / 32 | 1919 / 2025 | 96 / 80 MiB |
+| plane (threads) | 4 | 32 / 39 | 1973 / 1640 | 96 / 93 MiB |
+| `data/volumes` (processes) | 1 | 85 / 82 | 755 / 777 | 513 / 507 MiB |
+| `data/volumes` (processes) | 4 | 115 / 116 | 556 / 553 | 1891 / 1895 MiB |
+| torchio 1.2.1 (processes) | 1 | 87 / 86 | 739 / 748 | 477 / 475 MiB |
+| torchio 1.2.1 (processes) | 4 | 108 / 114 | 592 / 562 | 1737 / 1733 MiB |
+
+Four threads are no faster than one here: with in-memory subjects and no transform the pass is
+Python orchestration under the GIL, not kernel time. Not measured: file-backed subjects, heavy
+transforms (where the released GIL should matter), the cluster.
+
 ## Duplicates removed at the switch
 
 Each item below exists twice today, once in the path that runs and once in the plane. The owner
