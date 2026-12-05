@@ -89,7 +89,7 @@ fn names_refusals_and_planned() {
         );
     }
     assert!(matches!(
-        err_of(Source::Registry, "gibbs"),
+        err_of(Source::Registry, "b0"),
         Error::Unsupported(_)
     ));
     assert!(matches!(
@@ -116,7 +116,7 @@ fn names_refusals_and_planned() {
             })
             .sum()
     };
-    assert_eq!(of(|s| s == Status::Ported), 16);
+    assert_eq!(of(|s| s == Status::Ported), 41);
     assert_eq!(of(|s| s == Status::Refused), 5);
 }
 

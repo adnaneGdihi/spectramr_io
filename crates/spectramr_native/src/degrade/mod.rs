@@ -14,14 +14,20 @@
 //! Equivalence and draws: per kernel module. Peak memory: the output, plus one complex copy of
 //! the input when a registry op runs on a real input, plus what the kernel states.
 
+mod blur;
+mod burst;
 mod coils;
 mod domain;
 mod draws;
+mod fields;
+mod fold;
 mod interference;
 mod kspace;
 mod level;
 mod lines;
+mod motion;
 mod noise;
+mod phase;
 mod receive;
 mod table;
 #[cfg(test)]
@@ -35,6 +41,7 @@ mod tests_ops;
 #[cfg(test)]
 mod tests_pool;
 mod undersample;
+mod windows;
 
 use super::core::error::{Error, Result};
 use super::rng::{Item, Stream, derive_seed};
@@ -143,6 +150,25 @@ impl Ctx<'_> {
             Some(Opt::Num(v)) if *v >= 0.0 && v.fract() == 0.0 => Ok(Some(*v as usize)),
             Some(v) => Err(Self::wrong(name, "a non-negative integer or None", v)),
         }
+    }
+
+    /// `(override, endpoint)`: the θ-scaled `over` when given, and the θ = 1 `endpoint` (default
+    /// `default`); both given with a changed endpoint raises, as `reject_override_with_endpoint`.
+    pub fn endpoint_override(
+        &self,
+        axis: &str,
+        over: &str,
+        endpoint: &str,
+        default: f64,
+    ) -> Result<(Option<f64>, f64)> {
+        let (given, value) = (self.opt_given(over)?, self.opt(endpoint, default)?);
+        if given.is_some() && value != default {
+            return Err(Error::Value(format!(
+                "{axis}: {over} (the theta-scaled value itself) and {endpoint}={value:?} \
+                 (a non-default theta=1 endpoint) cannot be combined; pass one"
+            )));
+        }
+        Ok((given, value))
     }
 
     /// Elements of one sample, `C * H * W`.

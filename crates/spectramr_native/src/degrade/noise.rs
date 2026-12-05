@@ -31,7 +31,7 @@ use super::kspace::fft2c;
 use super::{Applied, C32, Ctx, DataMut, Pool};
 
 /// The two normal fields of a call, `n` values per sample each, in the owner's order.
-fn normal_pair<'a>(ctx: &Ctx<'a>, a: &str, b: &str) -> Result<(Src<'a>, Src<'a>)> {
+pub(super) fn normal_pair<'a>(ctx: &Ctx<'a>, a: &str, b: &str) -> Result<(Src<'a>, Src<'a>)> {
     let (s, n) = (ctx.shape[0], ctx.per_sample());
     Ok((
         Src::new(ctx.draws, ctx.stream, a, Kind::Normal, s, n, 2 * n, 0)?,
@@ -56,13 +56,15 @@ pub(super) fn sample_rms(buf: &[C32], per: usize, threads: usize) -> Result<Vec<
         .collect()
 }
 
-/// `buf += sigma[sample] * w`, `w` complex with parts from `re`, `im` (`mul_real` order).
-fn add_noise(
+/// `buf += sigma[sample] * w`, `w` complex with parts from `re`, `im`, first times `unit` when
+/// given (`mul_real` order).
+pub(super) fn add_noise(
     buf: &mut [C32],
     n: usize,
     sigma: &[f32],
     re: &Src,
     im: &Src,
+    unit: Option<f32>,
     threads: usize,
 ) -> Result<()> {
     try_for_chunks(buf, threads, |start, piece| {
@@ -72,7 +74,11 @@ fn add_noise(
         for (s, at, len) in segments(start, piece.len(), n) {
             let g = sigma[s];
             for k in at..at + len {
-                let w = mul_real(C32::new(r[k], i[k]), g);
+                let mut w = C32::new(r[k], i[k]);
+                if let Some(u) = unit {
+                    w = mul_real(w, u);
+                }
+                let w = mul_real(w, g);
                 piece[k] += w;
             }
         }
@@ -93,7 +99,7 @@ pub(super) fn complex_gaussian(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         .map(|rms| rms / den / root2)
         .collect();
     if !re.is_given() {
-        return add_noise(buf, n, &sigma, &re, &im, ctx.threads).map(|_| Applied::Done);
+        return add_noise(buf, n, &sigma, &re, &im, None, ctx.threads).map(|_| Applied::Done);
     }
     // The owner's draws are k-space noise: bring them to the image as ifft2c(n_re + i n_im).
     let mut noise = vec![C32::new(0.0, 0.0); buf.len()];

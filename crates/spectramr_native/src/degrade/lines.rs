@@ -1,5 +1,5 @@
 //! k-space line axes on 2-D slices (family ii), each one per-line multiplier between `fft2c` and
-//! `ifft2c` ([`kspace::scale_lines`]):
+//! `ifft2c` ([`kspace::scale`]):
 //!
 //! - D8 `nyquist_ghost` (`slice2d/kspace_phase.py`): odd PE lines times `exp(i φ)`,
 //!   `φ = f32(θ max_phase_rad)`, even lines times `1`. Deterministic. This is the EPI N/2 ghost,
@@ -18,19 +18,9 @@
 //! plus one factor per line and the FFT's per-thread tiles.
 
 use super::super::core::error::{Error, Result};
-use super::super::kernels::fft::Dir;
 use super::super::masks::rules::{py_round, py_slice};
-use super::kspace::{Mul, fft2c, scale_lines};
+use super::kspace::{Mul, Per, through_kspace};
 use super::{Applied, C32, Ctx};
-
-/// `fft2c`, the multiplier, `ifft2c`.
-pub(super) fn through_kspace(ctx: &Ctx, buf: &mut [C32], m: Mul) -> Result<Applied> {
-    let [_, _, h, w] = ctx.shape;
-    fft2c(buf, h, w, Dir::Forward, ctx.threads)?;
-    scale_lines(buf, ctx.shape, m, ctx.threads)?;
-    fft2c(buf, h, w, Dir::Inverse, ctx.threads)?;
-    Ok(Applied::Done)
-}
 
 pub(super) fn nyquist_ghost(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let phi = (ctx.theta * ctx.opt("max_phase_rad", std::f64::consts::PI)?) as f32;
@@ -41,7 +31,7 @@ pub(super) fn nyquist_ghost(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let m: Vec<C32> = (0..ctx.shape[2])
         .map(|ky| if ky % 2 == 1 { odd } else { C32::new(1.0, 0.0) })
         .collect();
-    through_kspace(ctx, buf, Mul::Complex(&m))
+    through_kspace(ctx, buf, Mul::Complex(&m), Per::Line)
 }
 
 /// `v` when finite, else the error Python's `int(v)` / `round(v)` raises.
@@ -70,5 +60,5 @@ pub(super) fn partial_fourier(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     }
     let mut m = vec![1f32; h];
     m[zeroed].fill(0.0);
-    through_kspace(ctx, buf, Mul::Real(&m))
+    through_kspace(ctx, buf, Mul::Real(&m), Per::Line)
 }

@@ -4,7 +4,7 @@
 use super::tests::run;
 use super::*;
 
-const REGISTRY: [&str; 11] = [
+const REGISTRY: &[&str] = &[
     "complex_gaussian",
     "rician",
     "bias",
@@ -16,13 +16,38 @@ const REGISTRY: [&str; 11] = [
     "partial_fourier",
     "cartesian_undersamp",
     "spike",
+    "gibbs",
+    "t2star_blur",
+    "resolution_snr",
+    "antialias_rolloff",
+    "recon_apodization",
+    "zero_fill_interp",
+    "vd_cartesian",
+    "translation_drift",
+    "sudden_motion",
+    "random_motion",
+    "stimulated_echo",
+    "iq_ghost",
+    "concomitant_phase",
+    "eddy",
+    "gradient_delay",
+    "coil_miscal",
+    "mechanical_vibration",
+    "emi",
+    "vd_undersamp",
+    "correlated_coil_noise",
+    "emi_burst",
+    "fov_foldover",
 ];
-const CORE: [&str; 5] = [
+const CORE: &[&str] = &[
     "gaussian_noise",
     "rician_noise",
     "bias_field",
     "gamma",
     "contrast",
+    "kspace_undersample",
+    "gaussian_blur",
+    "motion",
 ];
 
 fn cplx(n: usize) -> Vec<C32> {
@@ -76,7 +101,7 @@ fn thread_count_does_not_change_a_bit() {
 fn a_sample_does_not_depend_on_the_batch() {
     let x = cplx(2 * 2 * 12 * 10);
     let d = Draws::default();
-    for name in REGISTRY {
+    for &name in REGISTRY {
         let two = bits(
             run(
                 Source::Registry,
@@ -109,7 +134,7 @@ fn a_sample_does_not_depend_on_the_batch() {
 
 #[test]
 fn non_finite_input_never_panics() {
-    let mut x = cplx(240);
+    let mut x = cplx(448);
     x[3] = C32::new(f32::NAN, 1.0);
     x[7] = C32::new(f32::INFINITY, -0.0);
     x[100] = C32::new(-0.0, f32::NEG_INFINITY);
@@ -118,7 +143,11 @@ fn non_finite_input_never_panics() {
     for (s, name) in all_ops() {
         for theta in [0.0, 0.5, 1.0, f64::NAN] {
             for input in [Data::Complex(&x), Data::Real(&xr)] {
-                run(s, name, [1, 2, 12, 10], theta, input, &[], &d, 2).unwrap();
+                // 14 x 16 planes: gaussian_blur's radius at θ = 1 (13) stays below both sides.
+                // core θ is not clamped: a NaN θ raises where the owner's int(round(.)) does.
+                if let Err(e) = run(s, name, [1, 2, 16, 14], theta, input, &[], &d, 2) {
+                    assert!(s == Source::Core && theta.is_nan(), "{name} {e:?}");
+                }
             }
         }
     }

@@ -1,7 +1,7 @@
 //! The per-line multiplier against a scalar loop, and the line ops' θ = 0 and option rules.
 
 use super::super::core::error::Error;
-use super::kspace::{Mul, scale_lines};
+use super::kspace::{Mul, Per, scale};
 use super::tests::run;
 use super::*;
 
@@ -29,13 +29,13 @@ fn scale_lines_is_the_scalar_broadcast_at_every_thread_count() {
             }
             for t in [1, 2, 7] {
                 let mut got = k.clone();
-                scale_lines(&mut got, shape, m, t).unwrap();
+                scale(&mut got, shape, m, Per::Line, t).unwrap();
                 assert_eq!(got, want, "per {per} threads {t}");
             }
         }
     }
     let mut k = z(8);
-    let bad = scale_lines(&mut k, [1, 1, 2, 4], Mul::Real(&[1.0; 3]), 1);
+    let bad = scale(&mut k, [1, 1, 2, 4], Mul::Real(&[1.0; 3]), Per::Line, 1);
     assert!(matches!(bad, Err(Error::Value(_))));
 }
 
@@ -113,4 +113,23 @@ fn line_op_options_are_the_loaders() {
         vec![6.0, 0.0, 2.0, 3.0, 4.0, 5.0, 1.0],
     )]);
     go("cartesian_undersamp", 1.0, &[], &ok).unwrap();
+}
+
+#[test]
+fn scale_per_point_is_the_scalar_broadcast_at_every_thread_count() {
+    let shape = [3, 2, 5, 4];
+    let k = z(3 * 2 * 5 * 4);
+    for per in [1, 3] {
+        let real: Vec<f32> = (0..per * 20).map(|i| i as f32 * 0.25 - 2.0).collect();
+        let mut want = k.clone();
+        for (i, v) in want.iter_mut().enumerate() {
+            let j = if per == 3 { i / 40 * 20 } else { 0 } + i % 20;
+            *v = C32::new(v.re * real[j] - v.im * 0.0, v.re * 0.0 + v.im * real[j]);
+        }
+        for t in [1, 2, 7] {
+            let mut got = k.clone();
+            scale(&mut got, shape, Mul::Real(&real), Per::Point, t).unwrap();
+            assert_eq!(got, want, "per {per} threads {t}");
+        }
+    }
 }

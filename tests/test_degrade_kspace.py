@@ -1,4 +1,4 @@
-"""The k-space families against the owners (``goldens/degrade_kspace_golden.npz``).
+"""The k-space families against the owners (``goldens/degrade_*_golden.npz``, one per family).
 
 Parity is given the owners' recorded draws at θ in {0, 0.37, 0.7, 1}, on complex and real inputs
 and, where no FFT spreads it, on non-finite ones (NaN and inf positions must agree). Levels:
@@ -22,18 +22,46 @@ import numpy as np
 import pytest
 
 native = pytest.importorskip("spectramr_native")
-Z = np.load(Path(__file__).parent / "goldens" / "degrade_kspace_golden.npz")
+GOLDENS = Path(__file__).parent / "goldens"
+Z = np.load(GOLDENS / "degrade_kspace_golden.npz")
+FILES = {"kspace": Z} | {
+    f: np.load(GOLDENS / f"degrade_{f}_golden.npz")
+    for f in (
+        "windows",
+        "sampling",
+        "blur",
+        "motion",
+        "phase",
+        "fields",
+        "emi",
+        "receive",
+        "fold",
+        "large",
+    )
+}
 MASTER = int(Z["meta__master"])
 FFT_RTOL = 1e-6
 BITWISE = {("coil_dropout", "full")}
-IDENTITY_AT_ZERO = {"coil_dropout", "cartesian_undersamp"}
+#: Variants whose owner still runs the FFT pair at θ = 0 (noise of fixed sigma), so not bitwise.
+FFT_AT_ZERO = {("antialias_rolloff", "noise")}
+#: Owners that round-trip a multiplier of one through the FFT pair at θ = 0, smearing a NaN over
+#: the plane; native returns ``x`` there (finding 4), which the test pins.
+NATIVE_SKIPS_FFT_AT_ZERO = {"gibbs", "emi"}
+IDENTITY_AT_ZERO = {
+    "coil_dropout",
+    "cartesian_undersamp",
+    "t2star_blur",
+    "antialias_rolloff",
+    "correlated_coil_noise",
+}
 
 
 def cases():
-    for key in Z.files:
-        if key.startswith("out__"):
-            _, source, axis, variant, kind, theta = key.split("__")
-            yield source, axis, variant, kind, float(theta)
+    for file, z in FILES.items():
+        for key in z.files:
+            if key.startswith("out__"):
+                _, source, axis, variant, kind, theta = key.split("__")
+                yield file, source, axis, variant, kind, float(theta)
 
 
 def degrade(source, axis, x, theta, master=MASTER, **kw):
@@ -42,22 +70,53 @@ def degrade(source, axis, x, theta, master=MASTER, **kw):
     return out
 
 
-@pytest.mark.parametrize("source, axis, variant, kind, theta", sorted(cases()))
-def test_parity_given_the_owner_draws(source, axis, variant, kind, theta):
+@pytest.mark.parametrize("file, source, axis, variant, kind, theta", sorted(cases()))
+def test_parity_given_the_owner_draws(file, source, axis, variant, kind, theta):
+    z = FILES[file]
     case = f"{source}__{axis}__{variant}__{kind}__{theta}"
-    draws = {k.rsplit("__", 1)[1]: Z[k] for k in Z.files if k.startswith(f"draw__{case}__")}
-    opts = json.loads(str(Z[f"opts__{axis}__{variant}"]))
-    x, want = Z[f"x__{kind}"], Z[f"out__{case}"]
+    draws = {k.rsplit("__", 1)[1]: z[k] for k in z.files if k.startswith(f"draw__{case}__")}
+    opts = json.loads(str(z[f"opts__{axis}__{variant}"]))
+    x, want = z[f"x__{kind}"], z[f"out__{case}"]
     got = degrade(source, axis, x, theta, options=opts, draws=draws or None)
     assert got.dtype == want.dtype and got.shape == want.shape
     a, b = got.view(got.real.dtype), want.view(want.real.dtype)
+    if "nonfinite" in kind and theta == 0 and axis in NATIVE_SKIPS_FFT_AT_ZERO:
+        # A real input comes back as |y|, as through the loader.
+        np.testing.assert_array_equal(got, x if np.iscomplexobj(x) else np.abs(x))
+        return
+    if "nonfinite" in kind and axis == "gaussian_blur":
+        # torch's depthwise conv spreads an inf further as NaN; native's non-finite set is the
+        # input's, dilated by the kernel through the reflect padding, inside the owner's.
+        r = max(int(np.ceil(3 * (4 * theta + 1e-3))), 1)
+        assert np.array_equal(~np.isfinite(a), spread(~np.isfinite(x.view(a.dtype)), r, got))
+        assert not (~np.isfinite(a) & np.isfinite(b)).any()
+        f = np.isfinite(a) & np.isfinite(b)
+        assert np.abs(a[f] - b[f]).max() <= FFT_RTOL * np.abs(b[f]).max()
+        return
     assert np.array_equal(np.isnan(a), np.isnan(b))
     assert np.array_equal(a[np.isinf(b)], b[np.isinf(b)])
     f = np.isfinite(b)
-    if (axis, variant) in BITWISE or (theta == 0 and axis in IDENTITY_AT_ZERO):
+    zero_id = theta == 0 and axis in IDENTITY_AT_ZERO and (axis, variant) not in FFT_AT_ZERO
+    if (axis, variant) in BITWISE or zero_id:
         assert np.array_equal(a[f], b[f])
     else:
         assert np.abs(a[f] - b[f]).max() <= FFT_RTOL * np.abs(b[f]).max()
+
+
+def spread(bad, r, got):
+    """``bad`` (the float view) dilated by ``r`` along W then H through reflect padding."""
+    m = bad.reshape(got.shape + ((2,) if np.iscomplexobj(got) else ()))
+    if m.ndim == 5:
+        m = np.moveaxis(m, -1, 0)
+    for ax in (-1, -2):
+        n = m.shape[ax]
+        idx = np.abs(np.arange(-r, n + r))
+        idx = np.where(idx >= n, 2 * (n - 1) - idx, idx)
+        p = np.take(m, idx, axis=ax)
+        m = np.any([np.take(p, range(k, k + n), axis=ax) for k in range(2 * r + 1)], axis=0)
+    if np.iscomplexobj(got):
+        m = np.moveaxis(m, 0, -1)
+    return m.reshape(bad.shape)
 
 
 RNG = np.random.default_rng(4)

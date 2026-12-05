@@ -48,18 +48,24 @@ def recorded(module, name, log):
     if module is None:
         yield
         return
-    real = getattr(module, name)
+    names = (name,) if isinstance(name, str) else name
+    reals = {n: getattr(module, n) for n in names}
 
-    def wrap(*a, **k):
-        r = real(*a, **k)
-        log.extend(r if isinstance(r, tuple) else (r,))
-        return r
+    def wrapper(real):
+        def wrap(*a, **k):
+            r = real(*a, **k)
+            log.extend(r if isinstance(r, tuple) else (r,))
+            return r
 
-    setattr(module, name, wrap)
+        return wrap
+
+    for n, real in reals.items():
+        setattr(module, n, wrapper(real))
     try:
         yield
     finally:
-        setattr(module, name, real)
+        for n, real in reals.items():
+            setattr(module, n, real)
 
 
 def inputs(shape=SHAPE):

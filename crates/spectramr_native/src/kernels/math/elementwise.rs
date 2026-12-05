@@ -178,6 +178,16 @@ pub fn mul_real<T: Real>(z: Complex<T>, r: T) -> Complex<T> {
     Complex::new(z.re * r - z.im * T::ZERO, z.re * T::ZERO + z.im * r)
 }
 
+/// `a + b` as torch adds complex tensors: `a + alpha b` with `alpha = (1, 0)` multiplied out, so
+/// an infinite part of `b` turns its other part into NaN (`(1 + 2j) + inf` is `inf + nanj`).
+#[inline(always)]
+pub fn add_alpha<T: Real>(a: Complex<T>, b: Complex<T>) -> Complex<T> {
+    Complex::new(
+        a.re + (b.re - b.im * T::ZERO),
+        a.im + (b.re * T::ZERO + b.im),
+    )
+}
+
 /// `f(start, piece)` over `buf` cut into `CHUNK`-element pieces at fixed offsets (`start` is the
 /// piece's first index), the pieces split across `threads`. A piece's work that depends only on
 /// `start` gives a result independent of the thread count.

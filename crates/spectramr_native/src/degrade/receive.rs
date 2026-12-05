@@ -19,8 +19,7 @@ use super::super::kernels::fft::Dir;
 use super::super::kernels::math::elementwise::try_for_chunks;
 use super::super::kernels::select::min_max_by_threads;
 use super::draws::{Kind, Src, segments};
-use super::kspace::{Mul, fft2c};
-use super::lines::through_kspace;
+use super::kspace::{Mul, Per, fft2c, through_kspace};
 use super::{Applied, C32, Ctx};
 
 fn fft(ctx: &Ctx, buf: &mut [C32], dir: Dir) -> Result<()> {
@@ -85,7 +84,7 @@ pub(super) fn gain_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         let centre = gain[h / 2];
         gain.iter_mut().for_each(|g| *g /= centre);
     }
-    through_kspace(ctx, buf, Mul::Real(&gains))
+    through_kspace(ctx, buf, Mul::Real(&gains), Per::Line)
 }
 
 pub(super) fn clipping(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
