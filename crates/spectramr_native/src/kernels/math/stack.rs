@@ -53,6 +53,33 @@ pub fn stack_threads<T: Copy + Send + Sync>(
     })
 }
 
+/// `torch.cat` of items viewed as `(outer, len_k)` rows: row `o` of `dst` is row `o` of every
+/// item in turn (`outer = 1` concatenates flat). Inline; the graph collate's node and edge lists.
+pub fn concat_rows<T: Copy>(items: &[&[T]], outer: usize, dst: &mut [T]) -> Result<()> {
+    if outer == 0 || items.iter().any(|it| !it.len().is_multiple_of(outer)) {
+        return Err(Error::Value(format!(
+            "items of {:?} elements are not {outer} rows each",
+            items.iter().map(|it| it.len()).collect::<Vec<_>>()
+        )));
+    }
+    let total: usize = items.iter().map(|it| it.len()).sum();
+    if dst.len() != total {
+        return Err(Error::Value(format!(
+            "output holds {} elements, the items {total}",
+            dst.len()
+        )));
+    }
+    let mut at = 0;
+    for o in 0..outer {
+        for it in items {
+            let w = it.len() / outer;
+            dst[at..at + w].copy_from_slice(&it[o * w..(o + 1) * w]);
+            at += w;
+        }
+    }
+    Ok(())
+}
+
 pub fn stack_into<T: Copy + Send + Sync>(items: &[&[T]], dst: &mut [T]) -> Result<()> {
     let t = scoped_par::threads()?;
     stack_threads(items, dst, t)

@@ -5,6 +5,7 @@
 //! the PyO3 binding layer over them.
 
 pub mod coils;
+pub mod collate;
 pub mod core;
 pub mod degrade;
 pub mod kernels;

@@ -7,6 +7,10 @@ mod bart;
 mod classes;
 mod coils;
 mod coils_maps;
+mod collate;
+mod collate_image;
+mod collate_leaf;
+mod collate_sequence;
 mod degrade;
 mod fft;
 mod ismrmrd;
@@ -100,5 +104,6 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     coils_maps::register(m)?;
     linalg::register(m)?;
     degrade::register(m)?;
+    collate::register(m)?;
     runtime::register(m)
 }
