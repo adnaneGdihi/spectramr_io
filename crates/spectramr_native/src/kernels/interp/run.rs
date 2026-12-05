@@ -68,11 +68,6 @@ pub fn run<T: Pixel>(
             output.size
         )));
     }
-    if interp != Interp::Nearest && !T::FLOAT {
-        return Err(Error::Value(format!(
-            "{interp:?} interpolation needs a float32 or float64 image"
-        )));
-    }
     if n_out == 0 {
         return Ok(());
     }
@@ -106,37 +101,75 @@ pub fn run<T: Pixel>(
             size: input.size,
         };
         let out = &mut dst[c * n_out..(c + 1) * n_out];
-        scoped_par::try_for_each_run(out, plane, threads, |first, run| -> Result<()> {
+        let job = Job {
+            input,
+            fill,
+            n0,
+            plane,
+            threads,
+        };
+        match (&lines, &map) {
+            (Some(l), _) => job.by_interp(out, interp, &vol, &cv, |_, alpha, jk| {
+                let v = &l[jk];
+                [
+                    v[0] + alpha * v[3],
+                    v[1] + alpha * v[4],
+                    v[2] + alpha * v[5],
+                ]
+            })?,
+            (None, Map::BSpline(f)) => job.by_interp(out, interp, &vol, &cv, |i, _, jk| {
+                let idx = [i as f64, (jk / nz) as f64, (jk % nz) as f64];
+                input.cindex(f.map(output.point(idx)))
+            })?,
+            (None, Map::Chain(_)) => unreachable!("a chain always has its scanlines"),
+        }
+    }
+    Ok(())
+}
+
+/// One channel's output loop, compiled once per (index map, interpolator) pair so that no
+/// per-voxel branch picks either; the arithmetic is the generic loop's, operation for operation.
+struct Job<'a, T> {
+    input: &'a Maps,
+    fill: T,
+    n0: usize,
+    plane: usize,
+    threads: usize,
+}
+
+impl<T: Pixel> Job<'_, T> {
+    fn by_interp(
+        &self,
+        out: &mut [T],
+        interp: Interp,
+        vol: &Vol<'_, T>,
+        cv: &Vol<'_, f64>,
+        index: impl Fn(usize, f64, usize) -> [f64; 3] + Sync,
+    ) -> Result<()> {
+        match interp {
+            Interp::Nearest => self.fill(out, index, |ci| nearest(vol, ci).nearest_out()),
+            Interp::Linear => self.fill(out, index, |ci| T::from_interp(linear(vol, ci))),
+            Interp::BSpline => self.fill(out, index, |ci| T::from_interp(bspline(cv, ci))),
+        }
+    }
+
+    fn fill(
+        &self,
+        out: &mut [T],
+        index: impl Fn(usize, f64, usize) -> [f64; 3] + Sync,
+        value: impl Fn([f64; 3]) -> T + Sync,
+    ) -> Result<()> {
+        let (input, fill, plane) = (self.input, self.fill, self.plane);
+        scoped_par::try_for_each_run(out, plane, self.threads, |first, run| -> Result<()> {
             for (di, row) in run.chunks_mut(plane).enumerate() {
                 let i = first + di;
+                let alpha = i as f64 / self.n0 as f64;
                 for (jk, o) in row.iter_mut().enumerate() {
-                    let ci = if let Some(l) = &lines {
-                        let v = &l[jk];
-                        let alpha = i as f64 / n0 as f64;
-                        [
-                            v[0] + alpha * v[3],
-                            v[1] + alpha * v[4],
-                            v[2] + alpha * v[5],
-                        ]
-                    } else if let Map::BSpline(f) = &map {
-                        let idx = [i as f64, (jk / nz) as f64, (jk % nz) as f64];
-                        input.cindex(f.map(output.point(idx)))
-                    } else {
-                        [f64::NAN; 3]
-                    };
-                    *o = if !input.inside(ci) {
-                        fill
-                    } else {
-                        match interp {
-                            Interp::Nearest => nearest(&vol, ci).nearest_out(),
-                            Interp::Linear => T::from_interp(linear(&vol, ci)),
-                            Interp::BSpline => T::from_interp(bspline(&cv, ci)),
-                        }
-                    };
+                    let ci = index(i, alpha, jk);
+                    *o = if input.inside(ci) { value(ci) } else { fill };
                 }
             }
             Ok(())
-        })?;
+        })
     }
-    Ok(())
 }

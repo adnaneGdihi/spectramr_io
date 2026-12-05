@@ -12,7 +12,8 @@
 //! Interpolators ([`interp_of`]): production configs reach `nearest`, `linear` and `bspline`
 //! (`config/schemas/data/geometry.py` `Interpolation`, and the defaults linear/nearest of every
 //! owner); `cubic` is SimpleITK's same order-3 B-spline. `gaussian`, `label_gaussian`, `hamming`,
-//! `cosine`, `welch`, `lanczos` and `blackman` raise by name. Labels use nearest: bitwise.
+//! `cosine`, `welch`, `lanczos` and `blackman` raise `Unsupported` by name. Labels use nearest:
+//! bitwise. Integer images take every interpolator, cast back as ITK does (clamp, truncate).
 //!
 //! Equivalence (measured in `native/README.md`): grid-to-grid nearest and linear are bitwise on
 //! axis-aligned grids (the scanline rule and ITK's SSE2 floor/round are reproduced); B-spline
@@ -53,7 +54,7 @@ pub fn interp_of(name: &str) -> Result<Interp> {
         "linear" => Ok(Interp::Linear),
         "bspline" | "cubic" => Ok(Interp::BSpline),
         "gaussian" | "label_gaussian" | "hamming" | "cosine" | "welch" | "lanczos" | "blackman" => {
-            Err(Error::Value(format!(
+            Err(Error::Unsupported(format!(
                 "interpolation {name:?} is not implemented by the native resampler \
                  (implemented: nearest, linear, bspline, cubic)"
             )))

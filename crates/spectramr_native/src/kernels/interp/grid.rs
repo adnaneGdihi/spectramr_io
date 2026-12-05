@@ -203,13 +203,7 @@ pub fn affine_py_inverse(
     translation: [f64; 3],
     c: [f64; 3],
 ) -> PointMap {
-    let (sx, cx) = radians[0].sin_cos();
-    let (sy, cy) = radians[1].sin_cos();
-    let (sz, cz) = radians[2].sin_cos();
-    let rx = [[1.0, 0.0, 0.0], [0.0, cx, -sx], [0.0, sx, cx]];
-    let ry = [[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]];
-    let rz = [[cz, -sz, 0.0], [sz, cz, 0.0], [0.0, 0.0, 1.0]];
-    let r = mul(&mul(&rz, &rx), &ry);
+    let r = euler_zxy(radians);
     // q = R^T ((p - c) / s - t) + c  =  A p + (c - R^T t - A c),  A = R^T diag(1/s).
     let mut a = [[0.0; 3]; 3];
     for (i, row) in a.iter_mut().enumerate() {
@@ -224,6 +218,40 @@ pub fn affine_py_inverse(
         *o = c[i] - rt_t - a_c;
     }
     PointMap { m: a, offset }
+}
+
+/// The input-to-output map the same chain describes, `q = S(E(p)) = s (R (p - c) + t) + c`: the
+/// map `Affine(invert_transform=True)` resamples through (ITK inverts the inverse; allclose).
+pub fn affine_py_forward(
+    scales: [f64; 3],
+    radians: [f64; 3],
+    translation: [f64; 3],
+    c: [f64; 3],
+) -> PointMap {
+    let r = euler_zxy(radians);
+    let mut m = [[0.0; 3]; 3];
+    for (i, row) in m.iter_mut().enumerate() {
+        for (j, v) in row.iter_mut().enumerate() {
+            *v = scales[i] * r[i][j];
+        }
+    }
+    let mut offset = [0.0; 3];
+    for (i, o) in offset.iter_mut().enumerate() {
+        let m_c: f64 = (0..3).map(|j| m[i][j] * c[j]).sum();
+        *o = scales[i] * translation[i] + c[i] - m_c;
+    }
+    PointMap { m, offset }
+}
+
+/// ITK `Euler3DTransform`'s rotation, `Rz Rx Ry`.
+fn euler_zxy(radians: [f64; 3]) -> M3 {
+    let (sx, cx) = radians[0].sin_cos();
+    let (sy, cy) = radians[1].sin_cos();
+    let (sz, cz) = radians[2].sin_cos();
+    let rx = [[1.0, 0.0, 0.0], [0.0, cx, -sx], [0.0, sx, cx]];
+    let ry = [[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]];
+    let rz = [[cz, -sz, 0.0], [sz, cz, 0.0], [0.0, 0.0, 1.0]];
+    mul(&mul(&rz, &rx), &ry)
 }
 
 fn mul(a: &M3, b: &M3) -> M3 {

@@ -6,6 +6,7 @@
 
 mod draws;
 mod fill;
+mod filters;
 mod image;
 mod image_ops;
 mod loader;
@@ -16,6 +17,7 @@ mod subject_geom;
 mod subject_items;
 mod tensor;
 mod transform;
+mod warp;
 mod working;
 
 use pyo3::prelude::*;
@@ -28,5 +30,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     ops::register(m)?;
     loader::register(m)?;
     patches::register(m)?;
+    warp::register(m)?;
+    filters::register(m)?;
     draws::register(m)
 }

@@ -32,25 +32,26 @@ use super::math::Real;
 pub use boundary::{ExtendMode, extension, mode_of};
 use lines::{Geom, for_each_line};
 
-/// NumPy's pairwise float64 sum (`pairwise_sum`, unroll 8, block 128).
-pub fn pairwise_sum(a: &[f64]) -> f64 {
+/// NumPy's pairwise sum (`pairwise_sum`, unroll 8, block 128) in the element type, as its
+/// float32 and float64 `add.reduce` loops accumulate.
+pub fn pairwise_sum<T: Real>(a: &[T]) -> T {
     let n = a.len();
     if n < 8 {
-        return a.iter().fold(0.0, |s, v| s + v);
+        return a.iter().fold(T::ZERO, |s, &v| s + v);
     }
     if n <= 128 {
-        let mut r = [0f64; 8];
+        let mut r = [T::ZERO; 8];
         r.copy_from_slice(&a[..8]);
         let mut i = 8;
         while i < n - n % 8 {
             for j in 0..8 {
-                r[j] += a[i + j];
+                r[j] = r[j] + a[i + j];
             }
             i += 8;
         }
         let mut res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
-        for v in &a[i..] {
-            res += v;
+        for &v in &a[i..] {
+            res = res + v;
         }
         return res;
     }

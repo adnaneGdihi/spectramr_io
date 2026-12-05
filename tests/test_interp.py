@@ -109,15 +109,12 @@ def test_refusals():
     g = [4, 5, 6, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1]
     x = np.zeros((1, 4, 5, 6), np.float32)
     for name in ("lanczos", "gaussian", "label_gaussian"):
-        with pytest.raises(ValueError, match="not implemented"):
+        with pytest.raises(NotImplementedError, match="not implemented"):
             native.resample_into(x, np.empty_like(x), g, g, name)
     with pytest.raises(ValueError, match="not one of"):
         native.resample_into(x, np.empty_like(x), g, g, "Linear")
     with pytest.raises(ValueError, match="overlap"):
         native.resample_into(x, x, g, g, "linear")
-    with pytest.raises(ValueError, match="float32 or float64"):
-        lab = np.zeros((1, 4, 5, 6), np.int16)
-        native.resample_into(lab, np.empty_like(lab), g, g, "linear")
     with pytest.raises(ValueError, match="src size"):
         native.resample_into(x, np.empty((1, 4, 5, 5), np.float32), g, g, "linear")
     with pytest.raises(ValueError, match="spacing"):
