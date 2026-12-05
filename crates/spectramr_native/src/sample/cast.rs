@@ -3,6 +3,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::half::F16;
+use super::layout::{join_pairs, plane_after, split_pairs};
 use super::precision::PAIR_MARKER;
 use num_complex::Complex;
 
@@ -120,16 +121,7 @@ pub fn hold_as_pair<S: ToFloat>(
     let n = super::super::core::shape::numel(shape, 16)?;
     same_len(2 * n, dst.len())?;
     same_len(n, src.len())?;
-    let plane: usize = shape[1..].iter().product();
-    if plane > 0 {
-        for (z, out) in src.chunks_exact(plane).zip(dst.chunks_exact_mut(2 * plane)) {
-            let (re, im) = out.split_at_mut(plane);
-            for ((r, i), v) in re.iter_mut().zip(im.iter_mut()).zip(z) {
-                *r = v.re.f16();
-                *i = v.im.f16();
-            }
-        }
-    }
+    split_pairs(src, plane_after(shape, 0), dst, |v: S| v.f16());
     let mut out = shape.to_vec();
     out[0] *= 2;
     Ok(out)
@@ -154,15 +146,7 @@ pub fn rebuild_from_pair<D: FromFloat>(
     let n = super::super::core::shape::numel(shape, 8)?;
     same_len(n, src.len())?;
     same_len(n, 2 * dst.len())?;
-    let plane: usize = shape[2..].iter().product();
-    if plane > 0 {
-        for (pair, out) in src.chunks_exact(2 * plane).zip(dst.chunks_exact_mut(plane)) {
-            let (re, im) = pair.split_at(plane);
-            for ((o, &r), &i) in out.iter_mut().zip(re).zip(im) {
-                *o = Complex::new(D::cast(r), D::cast(i));
-            }
-        }
-    }
+    join_pairs(src, plane_after(shape, 1), dst, D::cast);
     let mut out = shape.to_vec();
     out[1] /= 2;
     Ok(out)

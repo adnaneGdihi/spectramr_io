@@ -87,6 +87,45 @@ fn axis_of(dim: isize, ndim: usize) -> Result<usize> {
     Ok(d as usize)
 }
 
+/// The element count of one channel's plane: the product of the axes after `axis`.
+pub fn plane_after(shape: &[usize], axis: usize) -> usize {
+    shape[axis + 1..].iter().product()
+}
+
+/// Every `plane`-long run of complex `src` becomes a real run then an imaginary run of `dst`,
+/// each element through `f`. The caller checks `dst.len() == 2 * src.len()`.
+pub fn split_pairs<S: Copy, D>(
+    src: &[Complex<S>],
+    plane: usize,
+    dst: &mut [D],
+    f: impl Fn(S) -> D,
+) {
+    if plane == 0 {
+        return;
+    }
+    for (z, out) in src.chunks_exact(plane).zip(dst.chunks_exact_mut(2 * plane)) {
+        let (re, im) = out.split_at_mut(plane);
+        for ((r, i), v) in re.iter_mut().zip(im.iter_mut()).zip(z) {
+            *r = f(v.re);
+            *i = f(v.im);
+        }
+    }
+}
+
+/// The inverse of [`split_pairs`]: each real run and the imaginary run after it form one complex
+/// run of `dst`. The caller checks `src.len() == 2 * dst.len()`.
+pub fn join_pairs<S: Copy, D>(src: &[S], plane: usize, dst: &mut [Complex<D>], f: impl Fn(S) -> D) {
+    if plane == 0 {
+        return;
+    }
+    for (pair, out) in src.chunks_exact(2 * plane).zip(dst.chunks_exact_mut(plane)) {
+        let (re, im) = pair.split_at(plane);
+        for ((o, &r), &i) in out.iter_mut().zip(re).zip(im) {
+            *o = Complex::new(f(r), f(i));
+        }
+    }
+}
+
 /// `complex_to_channel_stacked(x, dim)`: `(.., C, ..)` complex -> `(.., 2C, ..)` real with
 /// `[Re c0, Im c0, Re c1, ..]`. Returns the output shape.
 pub fn complex_to_channel_stacked<T: Real>(
@@ -109,14 +148,7 @@ pub fn complex_to_channel_stacked<T: Real>(
             dst.len()
         )));
     }
-    let post: usize = shape[c + 1..].iter().product();
-    for (k, z) in src.chunks(post.max(1)).enumerate() {
-        let o = 2 * k * post;
-        for (j, v) in z.iter().enumerate() {
-            dst[o + j] = v.re;
-            dst[o + post + j] = v.im;
-        }
-    }
+    split_pairs(src, plane_after(shape, c), dst, |v| v);
     let mut out = shape.to_vec();
     out[c] *= 2;
     Ok(out)
@@ -142,15 +174,7 @@ pub fn channel_stacked_to_complex<T: Real>(
             dst.len()
         )));
     }
-    let post = shape[nd - 2] * shape[nd - 1];
-    if post > 0 {
-        for (pair, out) in src.chunks_exact(2 * post).zip(dst.chunks_exact_mut(post)) {
-            let (re, im) = pair.split_at(post);
-            for ((o, &r), &i) in out.iter_mut().zip(re).zip(im) {
-                *o = Complex::new(r, i);
-            }
-        }
-    }
+    join_pairs(src, plane_after(shape, nd - 3), dst, |v| v);
     let mut out = shape.to_vec();
     out[nd - 3] /= 2;
     Ok(out)
