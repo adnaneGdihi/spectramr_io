@@ -461,6 +461,127 @@ still exists (`PYTHONPATH=src python native/tests/goldens/make_dicom_golden.py`)
   kind (grey 1-16 bit, grey+alpha, RGB, RGBA, palette, tRNS, Adam7). The as-stored `read_png` is
   unchanged.
 
+## k-space masks (`masks/`, not wired)
+
+Pure kernels on caller-owned u8 planes (`(h, w)`, phase-encode lines on the owner's `line_axis`).
+Each geometry takes its random draws as arguments: given the owner's draws it is **bitwise** the
+owner's mask (goldens record the draws by wrapping the torch/numpy RNG calls around the real
+owners, `native/tests/goldens/gen_masks_golden*.py`). Without draws the native ones come from
+`rng::Stream` (Philox, keyed by `(seed, index)`; sub-stream `4 index + slot`), equal to the owner
+**in distribution only**: tests check the exact budget and ACS on every draw and a two-sample
+chi-square of line frequencies against 2000 owner seeds. Python's `round` (half-even), `int`
+(truncation) and slice clipping are reproduced (`rules.rs`); tied sort keys break by index.
+
+Bindings: `mask_into` / `mask_batch_into` (registry families), `line_mask_into` (MaskGenerator and
+loader lines), `trajectory_bins` / `trajectory_mask_into`, `sle_traces` / `sle_budget_mask_into`,
+`rep_pair_1d_into`, `rep_grid_2d_into`, `rep_trajectory_m1_into`, `rep_m2_2d_into`,
+`first_drop_into`. GIL released; unknown family, kind, draw key or parameter raises.
+
+| # | inventory row | Rust | parity |
+|---|---|---|---|
+| 1 | `nested` | `Family::Nested`, `points::nested` | bitwise given `perm` |
+| 2 | `density_nested` | `Family::DensityNested`, `lines::density_nested` | bitwise given `ranking` |
+| 3 | `linear` | `Family::Linear`, `points::linear` | bitwise given `perm` |
+| 4 | `radial`, `golden_angle` | `traj::radial`, `traj::golden_radial_ordering`, `rank::Ladder` | ladder and raster bitwise given the owner's bins; native bins agree on >= 99.5 % (libm against SLEEF `cos`/`sin`) |
+| 5 | `variable_density` | `Family::VariableDensity`, `points::variable_density` | bitwise given `ranking` |
+| 6 | `fractional_variable_density` | same family (subclass differs in schedule only) | bitwise given `ranking` |
+| 7 | `spiral` | `traj::spiral`, `traj::golden_spiral_ordering`, `rank::Ladder` | as row 4 |
+| 8 | `random_cartesian` | `Family::RandomCartesian`, `points::random_cartesian` | bitwise given `ranking` |
+| 9 | `poisson_disk` | existing `core::poisson` | not ported here: already native |
+| 10 | `uniform_cartesian`, `equispaced` | `Family::UniformCartesian`, `lines::uniform_cartesian` | bitwise given `perm`, `budget` |
+| 11 | `variable_density_cava`, VD 1-D, VD 2-D Gaussian | `Family::{Cava, VdCartesian1d, Vd2dGaussian}`, `lines::vd_cartesian_1d`, `points::{cava, vd_2d_gaussian}` | bitwise given `ranking`, `budget` |
+| 12 | CAVA helper | `family_draw::cava_order`, `points::patch_ranked` | bitwise |
+| 13 | `learned_pattern` | `Family::LearnedFallback` (`points::learned_fallback`) | fallback bitwise; stored-file resample not ported: reads a pickled `.pt`, a reader concern |
+| 14 | `low_pass` | `Family::LowPass` | bitwise |
+| 15 | budget helper | `rank::ensure_budget`, `rules::budget` | bitwise given `budget` |
+| 16 | `ColdDiffusionAccelerator` | dispatch stays Python; nesting via `rank::first_drop` | first-drop map bitwise |
+| 17 | `first_drop` | `rank::first_drop` (`first_drop_into`) | bitwise |
+| 18 | trajectory helpers | `traj::{rotated, bin_indices, raster_into}`, `rank::Ladder` | as row 4 |
+| 19 | `KSpaceAccelerator` base | `rules::{center_patch, acs_lines, radius_grid}` | bitwise |
+| 20 | `MaskGenerator` | dispatch stays Python; kernels rows 21-29 | — |
+| 21 | cartesian peripheral, line, equispaced | `LinePlan::{peripheral, cartesian_lines, equispaced}` | bitwise given `lines` |
+| 22 | gaussian, random, variable_density generators | `LinePlan::{gaussian, random, variable_density}`, `line_draw::random_gap_lines` | bitwise given `lines` / `shuffled`, `extra` |
+| 23 | PDF helpers | `line_sets::{gaussian_weights, variable_density_weights, linspace_pm1}` | bitwise (through the masks) |
+| 24 | `variable_density_poisson_disc` (Python) | existing `core::poisson` | not ported here: already native |
+| 25 | `poisson_disc_native_philox` | existing `core::poisson` | already native |
+| 26 | `poisson_backend` selector | — | not ported: a Python selector |
+| 27 | `sle_kappa` | `sle::{traces, raster, budget_mask}` | traces atol 2e-6 (complex sqrt order); budget mask bitwise given traces |
+| 28 | trajectory raster | `traj::{bin_indices, raster_into}` | bitwise given coordinates |
+| 29 | `TrajectoryFactory` | `traj::{radial, spiral, linspace_f32}` | coordinates to SLEEF tolerance (row 4) |
+| 30 | `PhysicsInformedMasking` loader patterns | `LinePlan::loader`; `sle_kappa` via row 27 | bitwise given `chosen` |
+| 31 | `kwarg_vocabulary` | — | not ported: configuration, stays Python |
+| 32 | ranking, schedule, timestep_inverse, center_floor | `rank`, `rules::center_patch` | ranking/centre bitwise; schedule and inverse not ported: scalar arithmetic, kernels take the resolved fraction |
+| 33 | complementary rep mask patterns | `rep::{pair_1d, grid_2d, trajectory_m1, count_2d, m2_2d}` | 1-D bitwise; 2-D M2 bitwise, M1 >= 99 % (row 4) |
+| 34 | `dc_mask` | — | not ported: a channel-layout rule inside model layers, not a mask |
+| 35 | `MaskType` enums and specs | — | not ported: configuration, stays Python |
+
+## Normalization (`kernels/norm/`, not wired)
+
+One elementwise pass (`map::apply`, a `Step` sequence of Sub/Div/Mul/Add/Clamp/ClipF64) behind
+both vocabularies: `transforms/intensity.rs` (`znorm`, torchio `ZNormalization`) and
+`transforms/rescale.rs` (`RescaleIntensity`) now delegate to it with unchanged signatures. Every
+`*_into` returns the statistics it used. Bindings: `zscore_into`, `minmax_into`,
+`percentile_into`, `kspace_normalize_into`, `kspace_denormalize_into`, `kspace_scale`.
+
+| # | inventory row | Rust | parity |
+|---|---|---|---|
+| 1 | `NormalizationStrategy` enum and aliases | — | not ported: configuration |
+| 2 | `normalize_percentile` | `norm::{quantile_scale, divide}` | bitwise (output and scale) |
+| 3 | `denormalize_percentile` | `map::apply` (`Step::Mul`) | bitwise |
+| 4 | `normalize_zscore` | `norm::zscore` (`eps = Some`) | output within 8 eps of its range, stats 4 eps (float64 accumulation) |
+| 5 | `normalize_minmax` | `norm::minmax` | bitwise; constant input returned unchanged |
+| 6 | `normalize_tensor` dispatcher | — | not ported: dispatch over rows 2, 4, 5 |
+| 7 | `compute_magnitude` | `magnitude_threads`, `stats::stacked_magnitude`, `Unary::Abs` | bitwise; layout given explicitly (`pairs`) |
+| 8 | `compress_kspace_log` / `decompress_kspace_log` | `map::log_rescale` | 4 ulp (libm against SLEEF, then a divide and two products) |
+| 9 | `compress_magnitude_log` / `decompress_magnitude_log` | existing `unary_into` (`log1p`, `clamp`, `expm1`) | 1 ulp; no new binding |
+| 10 | `_log_magnitude_rescale` | `map::log_rescale` | as row 8 |
+| 11 | `kspace_image_domain_scale` | `scale::image_scale` (`Keep::All`) | rtol 1e-5 (FFT) |
+| 12 | `normalize_kspace_robust` | `kspace_normalize_into` | 4 ulp (bitwise without log) |
+| 13 | `denormalize_kspace_robust` | `kspace_denormalize_into` | 4 ulp (bitwise without log) |
+| 14 | `acs_band_rows` / `acs_window` | `masks::rules::{acs_lines (RoundOnDc), acs_window}` | bitwise |
+| 15 | the four scale domains | `kspace_scale` (`stats::crop2`, `Keep::{All, Rows, Cols, Window}`) | `kspace` bitwise; others rtol 1e-5 |
+| 16 | `_read_declared_knobs` | — | not ported: configuration |
+| 17 | `KSpaceNormalizationSpec` | — | not ported: a frozen spec; kernels take its fields |
+| 18 | `loader_normalization` | — | not ported: provenance classification |
+| 19 | `ImageNormalizationSpec` / `resolve_image_normalization` | — | not ported: configuration |
+| 20 | `ImageNormalizationTransform` | — | stage belongs to the transform chain (other agent); kernels rows 2, 4, 5 |
+| 21 | `NormalizationPlan` | — | not ported: the decider stays Python |
+| 22 | `ZNormalization`, `RescaleIntensity` | `transforms::{intensity::znorm, rescale::rescale}` on `norm::{zscore, map}` | unchanged (existing parity tests) |
+
+### Throughput (masks and normalization vs the Python owners)
+
+Median of 20 calls after 3 warm-ups, run twice (ranges span both runs), this host (AVX-512),
+torch threads = native threads. Times in ms.
+
+| case | threads | owner | native | native / owner speed |
+|---|---|---|---|---|
+| random_cartesian 320^2, fresh draw | 1 | 6.64-6.66 | 3.90-3.91 | 1.7x |
+| | 4 | 6.99-7.02 | 3.86 | 1.8x |
+| variable_density 2-D 320^2, fresh draw | 1 | 7.04-7.07 | 5.16-5.17 | 1.4x |
+| | 4 | 7.21-7.85 | 5.17-5.18 | 1.4-1.5x |
+| variable_density, owner's cached ranking | 1 / 4 | 0.17 / 0.23 | (no cache) | owner faster |
+| golden radial 320^2, ordering + ladder | 1 | 18.0-18.2 | 3.81-3.87 | 4.7x |
+| | 4 | 8.97-9.36 | 3.88-3.90 | 2.3-2.4x |
+| golden radial, owner's cached ladder | 1 / 4 | 0.06 / 0.02 | (no cache) | owner faster |
+| random_cartesian 16 x 320^2 batch | 1 | 106.7-108.2 | 61.7-65.9 | 1.6-1.8x |
+| | 4 | 112.4-112.9 | 17.9-18.2 | 6.2x |
+| zscore 16x320^2 f32 | 1 | 3.32-5.68 | 2.80-2.81 | 1.2-2.0x |
+| | 4 | 1.70 | 1.08-1.09 | 1.6x |
+| percentile (q 0.99, clamp) 16x320^2 f32 | 1 | 5.02-8.22 | 11.5-13.6 | **0.4-0.6x (slower)** |
+| | 4 | 4.35-4.56 | 10.0-10.1 | **0.43x (slower)** |
+| kspace robust (q 0.99) 16x320^2 c64 | 1 | 11.8-12.0 | 10.6-10.8 | 1.1x |
+| | 4 | 6.42-6.44 | 9.93-9.95 | **0.65x (slower)** |
+| kspace robust + log 16x320^2 c64 | 1 | 37.2-37.4 | 29.0-29.2 | 1.3x |
+| | 4 | 19.8 | 16.2-16.4 | 1.2x |
+
+Where native is slower: (1) the quantile. `select::quantile_torch` copies the 1.6 M magnitudes and
+radix-selects them on one thread (7.6 ms with the magnitude pass) where the owner's
+`robust_quantile(host_select=True)` takes 2.25 ms; that select owns the percentile and k-space
+robust rows. (2) The owners cache a ranking or ladder per shape, and the native kernels are
+pure, so a cached owner call beats a native fresh draw; a caller can cache `trajectory_bins`
+the same way. The brief's "per-slice max" has no owner in `normalization.py`; the k-space
+robust rows stand in for it.
+
 ## Duplicates removed at the switch
 
 Each item below exists twice today, once in the path that runs and once in the plane. The owner
