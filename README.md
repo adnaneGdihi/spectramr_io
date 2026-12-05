@@ -395,7 +395,8 @@ skipped, passes along axes 0, 1, 2 with float32 intermediates, and float64 line 
 
 **Peak memory.**
 - `quantile_torch`: `min(n, 2^24)` elements of scratch.
-- `percentile_numpy`, `kth_value`: one copy of x.
+- `kth_value`: one copy of x. `percentile_numpy`: a 16-bit key histogram and a copy of the
+  buckets that hold its ranks (radix select, `kernels/select/order.rs::stats_of`).
 - `topk_into`: `8n` bytes.
 - `argsort_into`: `out` plus the stable sort's ≤ `4n`-byte buffer.
 - Gaussian: `out + threads·16·(n_axis + 2r)·8` bytes.
@@ -419,6 +420,8 @@ different operation.
 | `robust_quantile(q=0.995)`, 8×256×256 float32 (native is single-threaded) | 1 | 1.13 / 1.15 | 9.72 / 9.50 (`host_select` 3.81 / 3.77) |
 | same | 4 | 1.24 / 1.16 | 3.92 / 3.46 (`host_select` 1.03 / 0.98) |
 | `np.percentile((0.5, 99.5))`, same input | 1 | 3.02 / 3.09 | 7.65 / 8.10 |
+| `RescaleIntensity(percentiles=(0.5, 99.5))` 1×256×256×64 float32 (N(500, 100)) | 1 | 25.6 / 25.6 (was 46.6) | owner 35.2 / 35.0 |
+| same | 4 | 19.6 / 19.6 (was 46.5) | owner 32.2 / 33.3 |
 | `Resample(2, antialias=True)` 1×256×256×64 float32 (ITK recursive Gaussian, then linear) | 1 | 99.9 / 101.4 | owner `Resample` 281.4 / 287.3 |
 | same | 4 | 36.2 / 36.1 | owner `Resample` 123.2 / 125.0 |
 

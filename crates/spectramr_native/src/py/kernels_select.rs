@@ -70,9 +70,8 @@ fn percentile_t<T: RankReal + Element>(
     let a: PyReadonlyArrayDyn<'_, T> = x.extract()?;
     let s = super::c_slice("x", &a)?;
     py.detach(|| {
-        let mut scratch = s.to_vec();
         let mut out = vec![0.0; p.len()];
-        select::percentile_numpy(s, p, &mut scratch, &mut out).map(|_| out)
+        select::percentile_numpy(s, p, &mut out).map(|_| out)
     })
     .map_err(err)
 }

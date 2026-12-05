@@ -24,6 +24,8 @@ pub mod quantile;
 mod tests;
 #[cfg(test)]
 mod tests_extrema;
+#[cfg(test)]
+mod tests_radix;
 
 pub use order::{Ordered, cmp, kth};
 pub use quantile::{QUANTILE_MAX_ELEMS, RankReal, decimated_len, percentile_numpy, quantile_torch};

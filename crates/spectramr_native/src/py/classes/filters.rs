@@ -103,8 +103,9 @@ fn plane_rescale<'py>(
     // SAFETY: the mask is held for the whole call.
     let mb = unsafe { mv.as_ref().map(|m| m.bytes()) };
     let mut status = Rescaled::Done;
+    let t = threads_of(None)?;
     let out = on_float!(x, |src, dst: T| {
-        status = rescale::<T>(src, mb, percentiles, in_min_max, out_min_max, dst)?;
+        status = rescale::<T>(src, mb, percentiles, in_min_max, out_min_max, dst, t)?;
         Ok(())
     })?;
     Ok(match status {

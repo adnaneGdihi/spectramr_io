@@ -14,10 +14,11 @@
 //!
 //! Both return NaN when any element is NaN. Equivalence: bitwise, except that when `-0.0` and
 //! `0.0` tie at a selected rank either sign may be returned (the owners leave it unspecified too).
-//! Scratch: one copy of the (decimated) input, `n` elements; peak memory `n * size_of::<T>()`.
+//! Scratch: `quantile_torch` takes one copy of the (decimated) input, `n` elements;
+//! `percentile_numpy` copies only the histogram buckets that hold its ranks.
 
 use super::super::super::core::error::{Error, Result};
-use super::order::{Ordered, any_nan, stats_at};
+use super::order::{Ordered, any_nan, stats_at, stats_of};
 
 /// torch's float dtypes, with the dtype-rounded arithmetic the rank rule needs.
 pub trait RankReal: Ordered + std::ops::Sub<Output = Self> {
@@ -145,20 +146,19 @@ pub fn quantile_torch<T: RankReal>(
 }
 
 /// `np.percentile(values, percentiles)` (linear) into `out` (float64, one per percentile).
-/// `scratch` holds `values.len()` elements.
+/// `values` is read, not reordered ([`stats_of`]).
 pub fn percentile_numpy<T: RankReal>(
     values: &[T],
     percentiles: &[f64],
-    scratch: &mut [T],
     out: &mut [f64],
 ) -> Result<()> {
     let n = values.len();
     if n == 0 {
         return Err(Error::Value("percentile of an empty array".into()));
     }
-    if out.len() != percentiles.len() || scratch.len() != n {
+    if out.len() != percentiles.len() {
         return Err(Error::Value(
-            "percentile: out must match percentiles and scratch must match values".into(),
+            "percentile: out must match percentiles".into(),
         ));
     }
     if percentiles.iter().any(|p| !(0.0..=100.0).contains(p)) {
@@ -166,8 +166,7 @@ pub fn percentile_numpy<T: RankReal>(
             "Percentiles must be in the range [0, 100]".into(),
         ));
     }
-    scratch.copy_from_slice(values);
-    if any_nan(scratch) {
+    if any_nan(values) {
         out.fill(f64::NAN);
         return Ok(());
     }
@@ -196,8 +195,8 @@ pub fn percentile_numpy<T: RankReal>(
     let mut ranks: Vec<usize> = plan.iter().flat_map(|&(a, b, _)| [a, b]).collect();
     ranks.sort_unstable();
     ranks.dedup();
-    let mut stats = vec![scratch[0]; ranks.len()];
-    stats_at(scratch, &ranks, &mut stats);
+    let mut stats = vec![values[0]; ranks.len()];
+    stats_of(values, &ranks, &mut stats);
     let at = |k: usize| stats[ranks.partition_point(|&r| r < k)];
     for (o, &(prev, next, t)) in out.iter_mut().zip(&plan) {
         let (a, b) = (at(prev), at(next));

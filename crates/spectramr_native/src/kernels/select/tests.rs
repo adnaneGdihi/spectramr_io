@@ -48,7 +48,7 @@ fn nan_sorts_last_and_propagates_through_the_quantiles() {
             .is_nan()
     );
     let mut out = [0.0; 2];
-    percentile_numpy(&x, &[1.0, 50.0], &mut s, &mut out).unwrap();
+    percentile_numpy(&x, &[1.0, 50.0], &mut out).unwrap();
     assert!(out.iter().all(|v| v.is_nan()));
     let (lo, hi) = min_max(&x).unwrap();
     assert!(lo.is_nan() && hi.is_nan());
@@ -88,18 +88,16 @@ fn decimation_keeps_every_step_th_element() {
 #[test]
 fn numpy_percentile_interpolates_in_float64_from_a_float32_difference() {
     let x = [0.1f32, 0.7, 0.3, 0.9, 0.5];
-    let mut s = [0f32; 5];
     let mut out = [0.0; 3];
-    percentile_numpy(&x, &[0.0, 37.5, 100.0], &mut s, &mut out).unwrap();
+    percentile_numpy(&x, &[0.0, 37.5, 100.0], &mut out).unwrap();
     // virtual = 4 * 0.375 = 1.5: t >= 0.5, so b - (b - a) * (1 - t) with b - a rounded in f32.
     let (a, b) = (0.3f32, 0.5f32);
     let want = b as f64 - ((b - a) as f64) * 0.5;
     assert_eq!(out, [0.1f32 as f64, want, 0.9f32 as f64]);
     // An infinite maximum interpolates with itself: NaN, as NumPy.
     let y = [1.0f32, f32::INFINITY];
-    let mut s2 = [0f32; 2];
     let mut o2 = [0.0; 1];
-    percentile_numpy(&y, &[100.0], &mut s2, &mut o2).unwrap();
+    percentile_numpy(&y, &[100.0], &mut o2).unwrap();
     assert!(o2[0].is_nan());
 }
 
