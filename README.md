@@ -454,7 +454,8 @@ still exists (`PYTHONPATH=src python native/tests/goldens/make_dicom_golden.py`)
 `GridSampler`, `GridAggregator`, `Queue`, `SubjectsDataset` and `SubjectsLoader`. The loader's
 `num_workers` are threads of `core/scoped_par::Ordered` (one pass, index-ordered, at most
 `workers x prefetch_factor` batches ahead); each job takes the GIL for the Python dataset item and
-collate, and the kernels they call release it. Every sample runs in `draw_scope(index,
+collate, and the kernels they call release it. The Queue's workers also draw each visit's patches,
+so the consumer only fills, shuffles and pops. Every sample runs in `draw_scope(index,
 pass_index=pass)`, so a pass is bitwise the same at 1 and 4 threads (tested). Bitwise against
 `data/volumes`: admissible centres, label probabilities, grid locations, patches given their
 location, every aggregator voxel. Distribution-only: which corner or centre is drawn, the subject
@@ -477,9 +478,27 @@ copy-on-write pages a forked worker shares with its parent; summed RSS would cou
 | torchio 1.2.1 (processes) | 1 | 87 / 86 | 739 / 748 | 97 / 100 MiB |
 | torchio 1.2.1 (processes) | 4 | 108 / 114 | 592 / 562 | 129 / 130 MiB |
 
-Four threads are no faster than one here: with in-memory subjects and no transform the pass is
-Python orchestration under the GIL, not kernel time. Not measured: file-backed subjects, heavy
-transforms (where the released GIL should matter), the cluster.
+Four threads are no faster than one here because in this measurement the workers only copied
+subjects: every patch was cropped on the consumer thread. Since the workers draw the patches the
+plane takes 42-46 ms at 1 thread and 34-36 ms at 4 (PSS-sampled runs, peak 91-112 and 125-129 MiB).
+
+With the native chain `Compose([RandomFlip(axes=(0, 1, 2)), ZNormalization(), RandomNoise(std=0.1)])`
+on the same 8 subjects (ms per pass, median of 5, two runs; `loader` is
+`SubjectsLoader(dataset, batch_size=2)` alone, `queue` the Queue pass above end to end):
+
+| implementation | mode | 1 worker | 4 workers |
+|---|---|---|---|
+| plane (threads) | loader | 204 / 205 | 70 / 72 |
+| plane (threads) | queue | 237 / 239 | 89 / 89 |
+| `data/volumes` (processes) | loader | 132 / 131 | 125 / 111 |
+| `data/volumes` (processes) | queue | 129 / 129 | 161 / 145 |
+| torchio 1.2.1 (processes) | loader | 325 / 327 | 177 / 173 |
+| torchio 1.2.1 (processes) | queue | 357 / 348 | 204 / 212 |
+
+The plane scales 2.9x on four threads. Its one-thread time is kernel time: with kernels on one
+thread, as inside a pool worker, `RandomNoise` takes 22.0 ms per subject (torch's `randn`
+8.8 ms), flip 0.6 and z-normalisation 1.0, which is 191 of the 205 ms; the GIL-held Python is the
+remaining ~7%. Not measured: file-backed subjects, the cluster.
 
 ## Duplicates removed at the switch
 
