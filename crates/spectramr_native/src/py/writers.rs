@@ -1,8 +1,11 @@
 //! Python surface of the writers: argument checks, buffer borrowing and the GIL release around
-//! the core encoders (`core/gzip_writer.rs`, `core/png_writer.rs`).
+//! the core encoders (`core/gzip_writer.rs`, `core/png_writer.rs`); files are published
+//! atomically through `core/publish.rs`.
 
-use super::core::gzip_writer::{MIN_BLOCK, check_level, compress, write_file};
+use super::core::gzip_writer::{MIN_BLOCK, check_level, compress};
 use super::core::png_writer::{Pixels, compression, encode, filter};
+use super::core::publish::{publish, put};
+use super::plane::err;
 use numpy::{PyReadonlyArrayDyn, PyUntypedArrayMethods};
 use pyo3::buffer::PyUntypedBuffer;
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -72,7 +75,7 @@ fn gzip_compress<'py>(
     Ok(PyBytes::new(py, &out))
 }
 
-/// [`gzip_compress`], then write and fsync `path` (no temp, no rename).
+/// [`gzip_compress`], then publish `path` atomically.
 #[pyfunction]
 #[pyo3(signature = (path, data, level=None, threads=None))]
 fn write_gzip(
@@ -83,8 +86,8 @@ fn write_gzip(
     threads: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<()> {
     let out = compress_buffer(py, data, level, threads)?;
-    py.detach(|| write_file(&path, &out))?;
-    Ok(())
+    py.detach(|| publish(&path, |f| put(f, &out, "file")))
+        .map_err(err)
 }
 
 fn register_gzip(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -131,7 +134,7 @@ fn png_encode<'py>(
     Ok(PyBytes::new(py, &out))
 }
 
-/// [`png_encode`], then write and fsync `path` (no temp, no rename).
+/// [`png_encode`], then publish `path` atomically.
 #[pyfunction]
 #[pyo3(signature = (path, array, compression="fast", filter="adaptive"))]
 fn write_png(
@@ -142,8 +145,8 @@ fn write_png(
     filter: &str,
 ) -> PyResult<()> {
     let out = encode_array(py, array, compression, filter)?;
-    py.detach(|| write_file(&path, &out))?;
-    Ok(())
+    py.detach(|| publish(&path, |f| put(f, &out, "file")))
+        .map_err(err)
 }
 
 fn register_png(m: &Bound<'_, PyModule>) -> PyResult<()> {

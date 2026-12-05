@@ -95,15 +95,15 @@ def test_bad_thread_counts_raise(bad):
         native.gzip_compress(b"x", 6, bad)
 
 
-def test_write_gzip_writes_exactly_the_given_path_and_gzip_tools_accept_it(tmp_path):
+def test_write_gzip_publishes_the_given_path_and_gzip_tools_accept_it(tmp_path):
     data = _payload(MIB + 3)
     path = tmp_path / "v.nii.gz"
-    path.write_bytes(b"x" * (4 * MIB))  # an existing longer file is truncated, not overlaid
+    path.write_bytes(b"x" * (4 * MIB))  # an existing longer file is replaced, not overlaid
     native.write_gzip(path, data, 6, 2)
     assert_gzip_holds(path.read_bytes(), data.tobytes())
     if shutil.which("gzip"):
         subprocess.run(["gzip", "-t", str(path)], check=True)
-    assert [p.name for p in tmp_path.iterdir()] == ["v.nii.gz"]  # no temp, no rename
+    assert [p.name for p in tmp_path.iterdir()] == ["v.nii.gz"]  # the temp sibling was renamed
 
 
 @pytest.mark.parametrize(
@@ -113,12 +113,18 @@ def test_write_gzip_writes_exactly_the_given_path_and_gzip_tools_accept_it(tmp_p
         lambda p: native.write_png(p, np.zeros((2, 2), np.uint8)),
     ],
 )
-def test_an_unwritable_path_raises_and_creates_nothing(tmp_path, write):
+def test_an_unwritable_path_raises_and_leaves_no_temp(tmp_path, write):
+    (tmp_path / "file").write_bytes(b"")
     with pytest.raises(OSError):
-        write(tmp_path / "missing_dir" / "x")  # parents are the publisher's job, not created here
+        write(tmp_path / "file" / "x")  # a parent that is a file
     with pytest.raises(OSError):
         write(tmp_path)  # a directory
-    assert not list(tmp_path.iterdir())
+    assert [p.name for p in tmp_path.iterdir()] == ["file"]
+
+
+def test_missing_parents_are_created_as_atomic_publish_does(tmp_path):
+    native.write_png(tmp_path / "a" / "b.png", np.zeros((2, 2), np.uint8))
+    assert [p.name for p in (tmp_path / "a").iterdir()] == ["b.png"]
 
 
 def test_a_rejected_argument_leaves_the_existing_target_untouched(tmp_path):

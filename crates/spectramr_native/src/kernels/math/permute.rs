@@ -7,6 +7,8 @@
 //! Parallel over output slabs (rows, or tile rows of `q`) above `scoped_par::PAR_MIN_BYTES`; each
 //! element is written once from one source element, so the result is independent of threads.
 //! Peak memory: the output plus O(ndim) indices.
+//! Not `core::strided`: that streams a borrowed view to a writer in bounded chunks, this fills a
+//! whole output buffer in parallel tiles; both walk indices through `core::shape`.
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par;

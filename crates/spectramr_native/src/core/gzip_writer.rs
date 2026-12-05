@@ -1,15 +1,12 @@
 //! gzip encoding for the NIfTI writer: libdeflate members with a fixed header (MTIME 0, no name),
-//! so one thread gives reproducible bytes. `compress`/`write_file` write exactly the path given
-//! (publishing belongs to `shared.utils.safe_io.atomic_publish`); `Members` streams a writer's
-//! bytes as fixed `MIN_BLOCK` members, so its output depends on the data and level only and
-//! memory stays at `threads` blocks in and out.
+//! so one thread gives reproducible bytes. `Members` streams a writer's bytes as fixed `MIN_BLOCK`
+//! members, so its output depends on the data and level only and memory stays at `threads`
+//! blocks in and out.
 
 use super::error::Error;
 use super::scoped_par;
 use libdeflater::{CompressionLvl, Compressor};
-use std::fs;
 use std::io::{self, Write};
-use std::path::Path;
 
 /// Smallest block of a multi-member stream; smaller blocks cost ratio for no speed.
 pub const MIN_BLOCK: usize = 1 << 20;
@@ -128,12 +125,6 @@ impl<W: Write> Write for Members<W> {
 
 /// Create or truncate `path`, write `bytes` and fsync the file. Atomic publication is the
 /// caller's job (`shared.utils.safe_io.atomic_publish` passes its temp path here).
-pub fn write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut file = fs::File::create(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
-}
-
 #[cfg(test)]
 #[path = "gzip_writer_tests.rs"]
 mod tests;

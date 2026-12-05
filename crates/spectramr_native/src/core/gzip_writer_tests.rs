@@ -63,19 +63,6 @@ fn levels_outside_1_to_12_and_zero_threads_are_rejected() {
     }
 }
 
-#[test]
-fn write_file_creates_then_truncates_the_given_path() {
-    let d = std::env::temp_dir().join(format!("spectramr_native_wf_{}", std::process::id()));
-    fs::create_dir_all(&d).unwrap();
-    let target = d.join("x.nii.gz");
-    write_file(&target, b"a longer payload").unwrap();
-    write_file(&target, b"short").unwrap();
-    assert_eq!(fs::read(&target).unwrap(), b"short");
-    assert_eq!(fs::read_dir(&d).unwrap().count(), 1);
-    assert!(write_file(&d.join("missing").join("y"), b"z").is_err());
-    fs::remove_dir_all(d).unwrap();
-}
-
 fn gunzip_all(gz: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     std::io::Read::read_to_end(&mut flate2::read::MultiGzDecoder::new(gz), &mut out).unwrap();
