@@ -74,7 +74,7 @@ fn combine(p: &mut Vec<f64>) -> f64 {
     p.first().copied().unwrap_or(0.0)
 }
 
-fn leaves<T: Real>(x: &[T], threads: usize, f: impl Fn(&[T]) -> f64 + Sync) -> Result<Vec<f64>> {
+fn leaves<T: Sync>(x: &[T], threads: usize, f: impl Fn(&[T]) -> f64 + Sync) -> Result<Vec<f64>> {
     let mut p = try_zeroed::<f64>(x.len().div_ceil(BLOCK), "the leaf sums")?;
     scoped_par::try_for_each_run(&mut p, 1, threads, |first, run| -> Result<()> {
         for (k, o) in run.iter_mut().enumerate() {
@@ -90,6 +90,16 @@ fn leaves<T: Real>(x: &[T], threads: usize, f: impl Fn(&[T]) -> f64 + Sync) -> R
 pub fn sum_f64<T: Real>(x: &[T], threads: usize) -> Result<f64> {
     Ok(combine(&mut leaves(x, threads, |b| {
         leaf_sum(b, 0.0, false)
+    })?))
+}
+
+/// Sum of `|x|^2` in float64 with the fixed tree (`|x|` as [`Magnitude`], squared in float64).
+pub fn sum_sq_f64<M: Magnitude>(x: &[M], threads: usize) -> Result<f64> {
+    Ok(combine(&mut leaves(x, threads, |b| {
+        b.iter().fold(0.0, |s, z| {
+            let m = z.magnitude().to_f64();
+            s + m * m
+        })
     })?))
 }
 
@@ -180,6 +190,18 @@ pub fn rss_threads<M: Magnitude>(
     dst: &mut [M::R],
     threads: usize,
 ) -> Result<()> {
+    rss_eps_threads(src, shape, axis, M::R::ZERO, dst, threads)
+}
+
+/// [`rss_threads`] with `eps` added under the root, `sqrt(sum + eps)`; `eps = 0` is bitwise it.
+pub fn rss_eps_threads<M: Magnitude>(
+    src: &[M],
+    shape: &[usize],
+    axis: usize,
+    eps: M::R,
+    dst: &mut [M::R],
+    threads: usize,
+) -> Result<()> {
     if axis >= shape.len() {
         return Err(Error::Value(format!(
             "axis {axis} out of range for {} dims",
@@ -228,7 +250,7 @@ pub fn rss_threads<M: Magnitude>(
                 }
             }
             for a in acc.iter_mut() {
-                *a = a.sqrt();
+                *a = (*a + eps).sqrt();
             }
             f += len;
         }

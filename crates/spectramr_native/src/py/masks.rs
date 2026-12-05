@@ -1,0 +1,259 @@
+//! Python bindings of `masks/` (accelerator families, line sets, first-drop map). Masks are
+//! C-contiguous `uint8` (1 sampled), written into the caller's array with the GIL released.
+//! `draws` injects the owner's random draws (bitwise parity); without it the draw is `(seed,
+//! index)` of a `rng::Stream`. An unknown family, kind or parameter raises.
+
+use super::super::masks::family::{Draws, Family};
+use super::super::masks::line_draw::random_gap_lines;
+use super::super::masks::line_sets::LinePlan;
+use super::super::masks::{self, rank};
+use super::super::rng::Stream;
+use super::plane::{Params, err, no_overlap, threads_of};
+use super::{c_slice, c_slice_mut};
+use numpy::{
+    PyReadonlyArray1, PyReadonlyArray3, PyReadwriteArray1, PyReadwriteArray2, PyReadwriteArray3,
+    PyUntypedArrayMethods,
+};
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+use pyo3::types::PyDict;
+
+fn family(name: &str, params: Option<&Bound<'_, PyDict>>) -> PyResult<Family> {
+    let mut p = Params::new(params);
+    let rows = |p: &mut Params| p.axis("line_axis", true).map(|a| a.unwrap_or(true));
+    let f = match name {
+        "random_cartesian" => Family::RandomCartesian {
+            core_fraction: p.f("core_fraction")?,
+            fraction: p.f("fraction")?,
+        },
+        "linear" => Family::Linear {
+            core_fraction: p.f("core_fraction")?,
+            fraction: p.f("fraction")?,
+        },
+        "nested" => Family::Nested {
+            core_fraction: p.f("core_fraction")?,
+            fraction: p.f("fraction")?,
+        },
+        "uniform_cartesian" | "equispaced" => Family::UniformCartesian {
+            rows: rows(&mut p)?,
+            center_fraction: p.f("center_fraction")?,
+            fraction: p.f("fraction")?,
+        },
+        "variable_density_1d" => Family::VdCartesian1d {
+            rows: rows(&mut p)?,
+            center_fraction: p.f("center_fraction")?,
+            current_center_fraction: p.f("current_center_fraction")?,
+            fraction: p.f("fraction")?,
+            density_power: p.f("density_power")?,
+        },
+        "variable_density_2d_gaussian" => Family::Vd2dGaussian {
+            core_fraction: p.f("core_fraction")?,
+            fraction: p.f("fraction")?,
+            sigma_scaling: p.f("sigma_scaling")?,
+        },
+        "variable_density" => Family::VariableDensity {
+            core_fraction: p.f("core_fraction")?,
+            fraction: p.f("fraction")?,
+            density_power: p.f("density_power")?,
+        },
+        "density_nested" => Family::DensityNested {
+            line_rows: p.axis("line_axis", false)?,
+            core_fraction: p.f("core_fraction")?,
+            fraction: p.f("fraction")?,
+            density_power: p.f("density_power")?,
+        },
+        "variable_density_cava" => Family::Cava {
+            center_fraction: p.f("center_fraction")?,
+            fraction: p.f("fraction")?,
+        },
+        "partial_fourier" => Family::PartialFourier {
+            rows: rows(&mut p)?,
+            pf_fraction: p.f("pf_fraction")?,
+            center_fraction: p.f("center_fraction")?,
+        },
+        "low_pass" => Family::LowPass {
+            fraction: p.f("fraction")?,
+        },
+        "learned_pattern" => Family::LearnedFallback {
+            fraction: p.f("fraction")?,
+        },
+        _ => {
+            return Err(PyValueError::new_err(format!(
+                "unknown mask family {name:?}"
+            )));
+        }
+    };
+    p.done()?;
+    Ok(f)
+}
+
+fn ints(d: &Bound<'_, PyDict>, k: &str) -> PyResult<Vec<i64>> {
+    match d.get_item(k)? {
+        Some(v) => Ok(c_slice(k, &v.extract::<PyReadonlyArray1<'_, i64>>()?)?.to_vec()),
+        None => Ok(Vec::new()),
+    }
+}
+
+fn draws(d: &Bound<'_, PyDict>, keys: &[&str]) -> PyResult<Vec<Vec<i64>>> {
+    for k in d.keys() {
+        let k: String = k.extract()?;
+        if !keys.contains(&k.as_str()) {
+            return Err(PyValueError::new_err(format!(
+                "unknown draw {k:?}; one of {keys:?}"
+            )));
+        }
+    }
+    keys.iter().map(|k| ints(d, k)).collect()
+}
+
+/// One `(H, W)` mask of `family`: from the injected `draws` (`ranking`, `perm`, `budget`, int64)
+/// when given, else draw `index` of `Stream(seed)`.
+#[pyfunction]
+#[pyo3(signature = (family_name, params, out, draws=None, seed=0, index=0))]
+fn mask_into(
+    py: Python<'_>,
+    family_name: &str,
+    params: Option<Bound<'_, PyDict>>,
+    mut out: PyReadwriteArray2<'_, u8>,
+    draws: Option<Bound<'_, PyDict>>,
+    seed: u64,
+    index: u64,
+) -> PyResult<()> {
+    let f = family(family_name, params.as_ref())?;
+    let (h, w) = (out.shape()[0], out.shape()[1]);
+    let given = match &draws {
+        Some(d) => {
+            let mut v = self::draws(d, &["ranking", "perm", "budget"])?.into_iter();
+            let mut next = || v.next().unwrap_or_default();
+            Some(Draws {
+                ranking: next(),
+                perm: next(),
+                budget: next(),
+            })
+        }
+        None => None,
+    };
+    let dst = c_slice_mut("out", &mut out)?;
+    py.detach(|| {
+        let d = match given {
+            Some(d) => d,
+            None => f.draw(h, w, &Stream::from_seed(seed), index)?,
+        };
+        f.mask_into(h, w, &d, dst)
+    })
+    .map_err(err)
+}
+
+/// `out` `(B, H, W)`: item `b` is draw `first_index + b` of `Stream(seed)`, on scoped threads.
+#[pyfunction]
+#[pyo3(signature = (family_name, params, out, seed, first_index=0, threads=None))]
+fn mask_batch_into(
+    py: Python<'_>,
+    family_name: &str,
+    params: Option<Bound<'_, PyDict>>,
+    mut out: PyReadwriteArray3<'_, u8>,
+    seed: u64,
+    first_index: u64,
+    threads: Option<usize>,
+) -> PyResult<()> {
+    let f = family(family_name, params.as_ref())?;
+    let (h, w, n) = (out.shape()[1], out.shape()[2], threads_of(threads)?);
+    let dst = c_slice_mut("out", &mut out)?;
+    py.detach(|| masks::batch_into(&f, h, w, &Stream::from_seed(seed), first_index, dst, n))
+        .map_err(err)
+}
+
+fn plan(kind: &str, n: usize, params: Option<&Bound<'_, PyDict>>) -> PyResult<(LinePlan, i64)> {
+    let mut p = Params::new(params);
+    let r = p.f("acceleration")?;
+    let mut gap = 0;
+    let plan = match kind {
+        "peripheral" => LinePlan::peripheral(n, p.f("center_skip_fraction")?, r),
+        "loader" => LinePlan::loader(n, p.f("center_fraction")?, r, p.opt("density_power")?),
+        _ => {
+            let cf = p.f("center_fraction")?;
+            match kind {
+                "cartesian" => LinePlan::cartesian_lines(n, cf, r, p.f("decay_power")?),
+                "equispaced" => LinePlan::equispaced(n, cf, r),
+                "gaussian" => LinePlan::gaussian(n, cf, r, p.f("std_scale")?),
+                "random" => {
+                    gap = p.f("min_gap")? as i64;
+                    LinePlan::random(n, cf, r)
+                }
+                "variable_density" => LinePlan::variable_density(n, cf, r, p.f("density_power")?),
+                _ => return Err(PyValueError::new_err(format!("unknown line kind {kind:?}"))),
+            }
+        }
+    };
+    p.done()?;
+    Ok((plan, gap))
+}
+
+/// A `(n,)` line mask of `kind` (`MaskGenerator` line patterns, the loader's lines). Injected
+/// `draws`: `chosen` (candidate positions in the owner's draw order), `lines` (the line numbers
+/// the owner drew) or, for `random`, `shuffled` and `extra` (line numbers). Returns the count.
+#[pyfunction]
+#[pyo3(signature = (kind, params, out, draws=None, seed=0, index=0))]
+fn line_mask_into(
+    py: Python<'_>,
+    kind: &str,
+    params: Option<Bound<'_, PyDict>>,
+    mut out: PyReadwriteArray1<'_, u8>,
+    draws: Option<Bound<'_, PyDict>>,
+    seed: u64,
+    index: u64,
+) -> PyResult<usize> {
+    let n = out.len();
+    let (plan, gap) = plan(kind, n, params.as_ref())?;
+    let given = match &draws {
+        Some(d) => Some(self::draws(d, &["chosen", "lines", "shuffled", "extra"])?),
+        None => None,
+    };
+    let dst = c_slice_mut("out", &mut out)?;
+    py.detach(|| {
+        dst.fill(0);
+        let s = Stream::from_seed(seed);
+        match (kind, given) {
+            ("random", Some(g)) => {
+                plan.lines_with(&random_gap_lines(&g[2], plan.count, gap, &g[3]), dst)
+            }
+            ("random", None) => plan.lines_with(
+                &masks::line_draw::random_gap_draw(&plan, gap, &s, index)?,
+                dst,
+            ),
+            (_, Some(g)) if g[0].is_empty() => plan.lines_with(&g[1], dst),
+            (_, Some(g)) => plan.lines_into(&g[0], dst),
+            (_, None) => plan.lines_into(&plan.draw(&s, index)?, dst),
+        }?;
+        // `_generate_variable_density` keeps the DC line when nothing else was sampled.
+        if kind == "variable_density" && dst.iter().all(|&v| v == 0) {
+            dst[n / 2] = 1;
+        }
+        Ok(dst.iter().filter(|&&v| v != 0).count())
+    })
+    .map_err(err)
+}
+
+/// `ColdDiffusionAccelerator._first_drop_map`: per bin, the first step of `masks` `(T, H, W)`
+/// that drops it (`T` when none does), written into `out` `(H, W)` int16.
+#[pyfunction]
+fn first_drop_into(
+    py: Python<'_>,
+    masks: PyReadonlyArray3<'_, u8>,
+    mut out: PyReadwriteArray2<'_, i16>,
+) -> PyResult<()> {
+    no_overlap(py, masks.as_any(), out.as_any())?;
+    let (t, h, w) = (masks.shape()[0], masks.shape()[1], masks.shape()[2]);
+    let src = c_slice("masks", &masks)?;
+    let dst = c_slice_mut("out", &mut out)?;
+    py.detach(|| rank::first_drop(src, t, h, w, dst))
+        .map_err(err)
+}
+
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(mask_into, m)?)?;
+    m.add_function(wrap_pyfunction!(mask_batch_into, m)?)?;
+    m.add_function(wrap_pyfunction!(line_mask_into, m)?)?;
+    m.add_function(wrap_pyfunction!(first_drop_into, m)?)?;
+    super::masks_traj::register(m)
+}

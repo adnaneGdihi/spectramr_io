@@ -3,7 +3,9 @@
 pub mod conv;
 pub mod fft;
 pub mod interp;
+pub mod linalg;
 pub mod math;
+pub mod norm;
 pub mod select;
 
 #[cfg(test)]

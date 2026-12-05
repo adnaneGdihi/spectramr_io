@@ -394,7 +394,9 @@ skipped, passes along axes 0, 1, 2 with float32 intermediates, and float64 line 
   the benchmark volume.
 
 **Peak memory.**
-- `quantile_torch`: `min(n, 2^24)` elements of scratch.
+- `quantile_torch`: `min(n, 2^24)` elements of scratch. `quantile_torch_threads` (the
+  normalization scale): no copy of x up to `2^24` elements; a `~n^(2/3)` sample and the elements
+  bracketing the two ranks (`kernels/select/bracket.rs`), plus 1024 elements per thread.
 - `kth_value`: one copy of x. `percentile_numpy`: a 16-bit key histogram and a copy of the
   buckets that hold its ranks (radix select, `kernels/select/order.rs::stats_of`).
 - `topk_into`: `8n` bytes.
@@ -533,6 +535,383 @@ after the flip:
 
 The `lam` loader at 4 workers is about 10% slower: each Python step hands the subject back,
 runs it and lifts it again.
+
+## k-space masks (`masks/`, not wired)
+
+Pure kernels on caller-owned u8 planes (`(h, w)`, phase-encode lines on the owner's `line_axis`).
+Each geometry takes its random draws as arguments: given the owner's draws it is **bitwise** the
+owner's mask (goldens record the draws by wrapping the torch/numpy RNG calls around the real
+owners, `native/tests/goldens/gen_masks_golden*.py`). Without draws the native ones come from
+`rng::Stream` (Philox, keyed by `(seed, index)`; sub-stream `4 index + slot`), equal to the owner
+**in distribution only**: tests check the exact budget and ACS on every draw and a two-sample
+chi-square of line frequencies against 2000 owner seeds. Python's `round` (half-even), `int`
+(truncation) and slice clipping are reproduced (`rules.rs`); tied sort keys break by index.
+
+Bindings: `mask_into` / `mask_batch_into` (registry families), `line_mask_into` (MaskGenerator and
+loader lines), `trajectory_bins` / `trajectory_mask_into`, `sle_traces` / `sle_budget_mask_into`,
+`rep_pair_1d_into`, `rep_grid_2d_into`, `rep_trajectory_m1_into`, `rep_m2_2d_into`,
+`first_drop_into`. GIL released; unknown family, kind, draw key or parameter raises.
+
+| # | inventory row | Rust | parity |
+|---|---|---|---|
+| 1 | `nested` | `Family::Nested`, `points::nested` | bitwise given `perm` |
+| 2 | `density_nested` | `Family::DensityNested`, `lines::density_nested` | bitwise given `ranking` |
+| 3 | `linear` | `Family::Linear`, `points::linear` | bitwise given `perm` |
+| 4 | `radial`, `golden_angle` | `traj::radial`, `traj::golden_radial_ordering`, `rank::Ladder` | ladder and raster bitwise given the owner's bins; native bins agree on >= 99.5 % (libm against SLEEF `cos`/`sin`) |
+| 5 | `variable_density` | `Family::VariableDensity`, `points::variable_density` | bitwise given `ranking` |
+| 6 | `fractional_variable_density` | same family (subclass differs in schedule only) | bitwise given `ranking` |
+| 7 | `spiral` | `traj::spiral`, `traj::golden_spiral_ordering`, `rank::Ladder` | as row 4 |
+| 8 | `random_cartesian` | `Family::RandomCartesian`, `points::random_cartesian` | bitwise given `ranking` |
+| 9 | `poisson_disk` | existing `core::poisson` | not ported here: already native |
+| 10 | `uniform_cartesian`, `equispaced` | `Family::UniformCartesian`, `lines::uniform_cartesian` | bitwise given `perm`, `budget` |
+| 11 | `variable_density_cava`, VD 1-D, VD 2-D Gaussian | `Family::{Cava, VdCartesian1d, Vd2dGaussian}`, `lines::vd_cartesian_1d`, `points::{cava, vd_2d_gaussian}` | bitwise given `ranking`, `budget` |
+| 12 | CAVA helper | `family_draw::cava_order`, `points::patch_ranked` | bitwise |
+| 13 | `learned_pattern` | `Family::LearnedFallback` (`points::learned_fallback`) | fallback bitwise; stored-file resample not ported: reads a pickled `.pt`, a reader concern |
+| 14 | `low_pass` | `Family::LowPass` | bitwise |
+| 15 | budget helper | `rank::ensure_budget`, `rules::budget` | bitwise given `budget` |
+| 16 | `ColdDiffusionAccelerator` | dispatch stays Python; nesting via `rank::first_drop` | first-drop map bitwise |
+| 17 | `first_drop` | `rank::first_drop` (`first_drop_into`) | bitwise |
+| 18 | trajectory helpers | `traj::{rotated, bin_indices, raster_into}`, `rank::Ladder` | as row 4 |
+| 19 | `KSpaceAccelerator` base | `rules::{center_patch, acs_lines, radius_grid}` | bitwise |
+| 20 | `MaskGenerator` | dispatch stays Python; kernels rows 21-29 | — |
+| 21 | cartesian peripheral, line, equispaced | `LinePlan::{peripheral, cartesian_lines, equispaced}` | bitwise given `lines` |
+| 22 | gaussian, random, variable_density generators | `LinePlan::{gaussian, random, variable_density}`, `line_draw::random_gap_lines` | bitwise given `lines` / `shuffled`, `extra` |
+| 23 | PDF helpers | `line_sets::{gaussian_weights, variable_density_weights, linspace_pm1}` | bitwise (through the masks) |
+| 24 | `variable_density_poisson_disc` (Python) | existing `core::poisson` | not ported here: already native |
+| 25 | `poisson_disc_native_philox` | existing `core::poisson` | already native |
+| 26 | `poisson_backend` selector | — | not ported: a Python selector |
+| 27 | `sle_kappa` | `sle::{traces, raster, budget_mask}` | traces atol 2e-6 (complex sqrt order); budget mask bitwise given traces |
+| 28 | trajectory raster | `traj::{bin_indices, raster_into}` | bitwise given coordinates |
+| 29 | `TrajectoryFactory` | `traj::{radial, spiral, linspace_f32}` | coordinates to SLEEF tolerance (row 4) |
+| 30 | `PhysicsInformedMasking` loader patterns | `LinePlan::loader`; `sle_kappa` via row 27 | bitwise given `chosen` |
+| 31 | `kwarg_vocabulary` | — | not ported: configuration, stays Python |
+| 32 | ranking, schedule, timestep_inverse, center_floor | `rank`, `rules::center_patch` | ranking/centre bitwise; schedule and inverse not ported: scalar arithmetic, kernels take the resolved fraction |
+| 33 | complementary rep mask patterns | `rep::{pair_1d, grid_2d, trajectory_m1, count_2d, m2_2d}` | 1-D bitwise; 2-D M2 bitwise, M1 >= 99 % (row 4) |
+| 34 | `dc_mask` | — | not ported: a channel-layout rule inside model layers, not a mask |
+| 35 | `MaskType` enums and specs | — | not ported: configuration, stays Python |
+
+## Normalization (`kernels/norm/`, not wired)
+
+One elementwise pass (`map::apply`, a `Step` sequence of Sub/Div/Mul/Add/Clamp/ClipF64) behind
+both vocabularies: `transforms/intensity.rs` (`znorm`, torchio `ZNormalization`) and
+`transforms/rescale.rs` (`RescaleIntensity`) now delegate to it with unchanged signatures. Every
+`*_into` returns the statistics it used. Bindings: `zscore_into`, `minmax_into`,
+`percentile_into`, `kspace_normalize_into`, `kspace_denormalize_into`, `kspace_scale`.
+
+| # | inventory row | Rust | parity |
+|---|---|---|---|
+| 1 | `NormalizationStrategy` enum and aliases | — | not ported: configuration |
+| 2 | `normalize_percentile` | `norm::{quantile_scale, divide}` | bitwise (output and scale) |
+| 3 | `denormalize_percentile` | `kspace_denormalize_into` (`Step::Mul`) | bitwise |
+| 4 | `normalize_zscore` | `norm::zscore` (`eps = Some`) | output within 8 eps of its range, stats 4 eps (float64 accumulation) |
+| 5 | `normalize_minmax` | `norm::minmax` | bitwise; constant input returned unchanged |
+| 6 | `normalize_tensor` dispatcher | — | not ported: dispatch over rows 2, 4, 5 |
+| 7 | `compute_magnitude` | `magnitude_threads`, `stats::stacked_magnitude`, `Unary::Abs` | bitwise; layout given explicitly (`pairs`). Owner decision: the owner pairs any real tensor with an even first dim as Re/Im, a multi-channel magnitude image included (reached from `ImageNormalizationTransform`) |
+| 8 | `compress_kspace_log` / `decompress_kspace_log` | `map::log_rescale` | 4 ulp (libm against SLEEF, then a divide and two products) |
+| 9 | `compress_magnitude_log` / `decompress_magnitude_log` | existing `unary_into` (`log1p`; `clamp` then `expm1`) | 1 ulp; no new binding |
+| 10 | `_log_magnitude_rescale` | `map::log_rescale` | as row 8 |
+| 11 | `kspace_image_domain_scale` | `scale::image_scale` (`Keep::All`) | rtol 1e-5 (FFT) |
+| 12 | `normalize_kspace_robust` | `kspace_normalize_into` | 4 ulp (bitwise without log) |
+| 13 | `denormalize_kspace_robust` | `kspace_denormalize_into` | 4 ulp (bitwise without log) |
+| 14 | `acs_band_rows` / `acs_window` | `masks::rules::{acs_lines (RoundOnDc), acs_window}` | bitwise |
+| 15 | the four scale domains | `kspace_scale` (`stats::crop2`, `Keep::{All, Rows, Cols, Window}`) | `kspace` bitwise; others rtol 1e-5 |
+| 16 | `_read_declared_knobs` | — | not ported: configuration |
+| 17 | `KSpaceNormalizationSpec` | — | not ported: a frozen spec; kernels take its fields |
+| 18 | `loader_normalization` | — | not ported: provenance classification |
+| 19 | `ImageNormalizationSpec` / `resolve_image_normalization` | — | not ported: configuration |
+| 20 | `ImageNormalizationTransform` | — | stage belongs to the transform chain (other agent); kernels rows 2, 4, 5 |
+| 21 | `NormalizationPlan` | — | not ported: the decider stays Python |
+| 22 | `ZNormalization`, `RescaleIntensity` | `transforms::{intensity::znorm, rescale::rescale}` on `norm::{zscore, map}` | unchanged (existing parity tests) |
+
+### Throughput (masks and normalization vs the Python owners)
+
+Median of 20 calls after 3 warm-ups, run twice (ranges span both runs), this host (AVX-512),
+torch threads = native threads. Times in ms.
+
+| case | threads | owner | native | native / owner speed |
+|---|---|---|---|---|
+| random_cartesian 320^2, fresh draw | 1 | 6.64-6.66 | 3.90-3.91 | 1.7x |
+| | 4 | 6.99-7.02 | 3.86 | 1.8x |
+| variable_density 2-D 320^2, fresh draw | 1 | 7.04-7.07 | 5.16-5.17 | 1.4x |
+| | 4 | 7.21-7.85 | 5.17-5.18 | 1.4-1.5x |
+| variable_density, owner's cached ranking | 1 / 4 | 0.17 / 0.23 | (no cache) | owner faster |
+| golden radial 320^2, ordering + ladder | 1 | 18.0-18.2 | 3.81-3.87 | 4.7x |
+| | 4 | 8.97-9.36 | 3.88-3.90 | 2.3-2.4x |
+| golden radial, owner's cached ladder | 1 / 4 | 0.06 / 0.02 | (no cache) | owner faster |
+| random_cartesian 16 x 320^2 batch | 1 | 106.7-108.2 | 61.7-65.9 | 1.6-1.8x |
+| | 4 | 112.4-112.9 | 17.9-18.2 | 6.2x |
+| zscore 16x320^2 f32 | 1 | 3.32-5.68 | 2.80-2.81 | 1.2-2.0x |
+| | 4 | 1.70 | 1.08-1.09 | 1.6x |
+| percentile (q 0.99, clamp) 16x320^2 f32 (owner pairs it as 8 Re/Im planes; native given `pairs`) | 1 | 4.96-8.35 | 5.27-6.15 (was 7.83-7.98) | **0.94-1.36x** |
+| | 4 | 4.11-4.20 | 2.91-3.00 (was 6.32-6.37) | 1.4x |
+| percentile (q 0.99, clamp) 15x320^2 f32, plain `abs` | 1 | 4.73-7.56 | 6.26-6.28 (was 10.9) | **0.76-1.21x** |
+| | 4 | 4.25-4.29 | 3.52-3.54 (was 9.45-9.52) | 1.2x |
+| `RescaleIntensity` percentiles (0.5, 99.5) 16x320^2 f32 (`plane_rescale`, its default threads) | 1 | 9.88-11.3 | 8.33-8.42 | 1.2-1.35x |
+| | 4 | 8.81-8.93 | 8.43 | 1.04-1.06x |
+| kspace robust (q 0.99) 16x320^2 c64 | 1 | 12.0-12.5 | 6.17-6.21 (was 10.6-10.8) | 1.9-2.0x |
+| | 4 | 8.09-8.26 | 3.50-5.30 (was 9.93-9.95) | 1.5-2.4x |
+| kspace robust + log 16x320^2 c64 | 1 | 37.2-37.7 | 24.7-24.9 (was 29.0-29.2) | 1.5x |
+| | 4 | 19.7-20.2 | 9.58-10.4 (was 16.2-16.4) | 1.9-2.1x |
+
+Where native is slower: (1) the two percentile rows on one thread when the owner runs in its fast
+mode (its single-thread time is bimodal, 4.7-5.0 or 7.5-8.3 ms between runs). The scale no longer
+copies: `quantile_torch_threads` brackets the two ranks from a sample and selects only the elements
+between them, one threaded read, bitwise the copying select at any thread count (was: a copy and a
+single-thread radix select). On 15x320^2 the select alone is 2.19 ms against the owner's
+`robust_quantile(host_select=True)` 3.02 ms; the rest of the native row is the magnitude pass and
+the clamped divide. (2) The owners cache a ranking or ladder per shape, and the native kernels are
+pure, so a cached owner call beats a native fresh draw; a caller can cache `trajectory_bins`
+the same way. "Per-slice max" has no normalization owner under `src/spectramr/data/` (an
+`abs().max()` / `amax` grep finds only the synthetic marker, spike artefacts and `inspect`); the
+k-space robust rows stand in for it. Owner single-thread times moved between runs (ranges shown).
+
+## Coil operations (`coils/`, `kernels/linalg/`, not wired)
+
+Pure kernels on caller-owned outputs (inventory section 6); the transform layer keeps the
+decisions. One float64 Gram (`linalg::gram`, fixed 2048-column leaves, bitwise at any thread
+count), one Hermitian eigensolver (`linalg::Eigh`: Householder to a real tridiagonal, implicit QL;
+the first component of every vector real, as LAPACK `zheevd`), one coil mix (`linalg::mix`,
+`y = M x` in the data dtype) serve the noise covariance, whitening, compression and ESPIRiT.
+Bindings: `coil_dropout_keep_into`, `coil_subset_keep_into`, `d50_dead_into`, `zero_coils_into`,
+`mask_covariance_into`, `unit_coil_rss_into`, `sense_combine_into`, `fit_coil_bases_into`,
+`apply_coil_bases_into`, `espirit_maps_into`, `eigh_into`, `coil_gram_into`, `coil_mix_into`,
+`zca_whitener_into`; RSS reuses the existing `rss_into`. GIL released, overlap refused.
+
+| # | inventory row / owner | Rust | parity (worst measured) |
+|---|---|---|---|
+| 1 | `CoilDropout` keep set (`coil_subset.py:150`) | `dropout::dropout_keep_from` (owner's draws), `dropout_keep_stream` (`rng::Stream`) | bitwise given the draws; stream draws by distribution (fire rate) |
+| 2 | `CoilSubset` keep set | `dropout::subset_keep` | bitwise |
+| 3 | coil zeroing, `coil_keep`, Σ mask | `apply::{zero_coils_threads (ZeroRule::Multiply), mask_covariance}` | bitwise, NaN/inf/−0 included |
+| 4 | Sim2Rank D50 `coil_dropout` (`receive_adc.py:181`) | `dropout::{d50_n_drop, d50_dead_from, d50_dead_stream}`, `ZeroRule::Select` | `full` bitwise given the uniforms; `partial` through `fftc_into`: un-dropped coils bitwise, dropped 2e-6 rel |
+| 5 | `unit_coil_rss` (maps after a drop) | `combine::unit_coil_rss_threads` on `rss_eps_threads` | 2 ulp (torch's outer sum orders its last `post % (4 x vector width)` columns differently) |
+| 6 | `CoilCombineTransform` RSS / `rss_image` steps | existing `rss_into` | bitwise; `rss_per_channel` and `channel_groups` 1 ulp. Owner decision: `_rss_combine` (`kspace_coil_transforms.py:346`) gives `fft2c` a real RSS, and `_to_complex` (`fft_ops.py:69`) reads an even slice count as Re/Im pairs, so D = 2 returns one channel |
+| 7 | `CoilCombineTransform` `sense` step (`sum conj(S) x / (sum abs(S)^2 + eps)`, no solve) | `combine::sense_threads` | bitwise |
+| 8 | noise covariance (`m4raw_noise._coil_covariance`) | `linalg::gram` (masked, pooled) | 1e-14 rel (float64 owner) |
+| 9 | `CoilWhitening` whitener (`coil_basis.zca_whitener`, `coil_whitening._Basis`) | `linalg::zca` | 2 float32 ulp of `max abs(W)`; condition 1e-12 rel; refusals and messages the owner's |
+| 10 | whitening apply (`whiten_coils`) | `linalg::mix` | 1e-6 rel (float32 coil sum, both sides) |
+| 11 | SVD compression fit (`fit_svd_bases`, `svd` and `eigh`, calibration band, interleaved) | `compress::fit_bases_threads` | basis 2.4e-5 (bound 5e-5: the owner fits in complex64) after one sign (eigh) / phase (svd) per vector; projector likewise; energy per virtual coil 1e-5 |
+| 12 | SVD compression apply (`apply_svd_bases`) | `compress::apply_bases_threads` (`mix` with `B^H`) | 5e-5 rel given aligned bases |
+| 13 | ESPIRiT maps (`estimate_csm_espirit`, `espirit_sensitivity.py`) | `espirit::espirit_threads` | 1e-4 abs on unit-norm maps |
+| 14 | Cholesky noise factor (`coil_noise_model.coil_noise_factor`) | — | not ported: SSDU noise injection, not the data layer; the data-layer whitener is ZCA (row 9) |
+| 15 | `coil_plan` resolver, layout mode table, `ComplexToReal` | — | not ported: configuration / layout only |
+| 16 | `estimate_csm_espirit(return_subspace=True)` (null projector, two leading eigenvalues) | — | not ported; the per-pixel `Eigh` already has them |
+
+Phase and sign: a singular vector is defined up to a unit factor. Native vectors have their first
+component above `1e-12 max abs(v)` real and positive (`linalg::fix_phase`). LAPACK's `eigh` vectors
+have a real first component of unspecified sign, so the eigh basis matches the owner's up to one
+sign per vector; `svd` (`gesdd`) states no convention, so up to one phase. `B B^H` and the
+compressed energy do not depend on it. ESPIRiT maps are phase-referenced to a coil by both
+implementations, so they compare elementwise.
+
+Peak memory beyond the output: the Gram leaves (`S x ceil(N / 2048) x C (C + 1) / 2` complex128,
+1.7 MB for 16 slices of 16 coils at 320^2); `Eigh` `n^2 + 3 n` complex128; whitening and
+compression `(C + K) x 64` complex values per thread. ESPIRiT holds
+`A^T` (`k^2 C x patches`), `P` (`(k^2 C)^2` complex128, 5.3 MB at 16 coils, kernel 6), the
+correlation and a pixel-major copy of the output; the owner holds a `(keep, C, H, W)` image stack
+and the `(H W, C, C)` Gram (about 1 GB at 16 coils, 320^2, 100 kept vectors, complex64).
+
+### Throughput (coil kernels vs the Python owners)
+
+Median of 20 calls after 3 warm-ups, run twice (ranges span both runs), this host (AVX-512), torch
+threads = native threads (`threads=`; `RAYON_NUM_THREADS` for `rss_into`, one process per count).
+Synthetic rank-8 data plus noise, complex64. Times in ms. ESPIRiT: median of 5 after 1 warm-up, one
+run, default settings (kernel 6, ACS 24, 48 vectors kept), max abs error against the owner 1.1e-5.
+
+| case | threads | owner | native | native / owner speed |
+|---|---|---|---|---|
+| compression fit 16 -> 8 coils, 16 x 16 x 320^2 (`fit_svd_bases`, svd) | 1 | 1403-1411 | 214 | 6.6x |
+| | 4 | 927-933 | 64 | 14.5x |
+| compression apply 16 -> 8 (`apply_svd_bases`) | 1 | 45.8-46.2 | 44.7-45.9 | 1.0x |
+| | 4 | 24.7-24.9 | 16.6 | 1.5x |
+| whitener fit (`zca_whitener`, 16 x 16) | 1 | 0.12 | 0.035 | 3.4x |
+| | 4 | 0.15 | 0.04 | 3.6x |
+| whitening apply 16 x 320^2 (`whiten_coils`) | 1 | 2.25-2.27 | 4.85-5.04 | **0.45x (slower)** |
+| | 4 | 1.73-2.00 | 1.74-1.77 | 0.97-1.15x |
+| RSS 16 x 320^2 (`sqrt(sum abs(x)^2)`) | 1 | 7.19-7.20 | 1.31-1.40 | 5.1-5.5x |
+| | 4 | 2.94-4.30 | 0.69 | 4.3-6.2x |
+| ESPIRiT maps 8 x 128^2 (`estimate_csm_espirit`) | 1 | 201 | 167 | 1.2x |
+| | 4 | 149 | 115 | 1.3x |
+
+Where native is slower: whitening on one thread. The owner is one MKL `cgemm`
+(16 x 16 by 16 x 102400, about 47 GFLOP/s); `linalg::mix` blocks 4 outputs by 16 columns in
+registers in the data dtype with no FMA (so the sum order is fixed and thread-independent) and
+reaches about half of that. Blocking it cut the single-thread time from 9.0 ms to 4.9 ms; on four
+threads it is level.
+
+## Sim2Rank degradations (`degrade/`, not wired)
+
+Owner ruling (2026-12-05): the loader's degradations are Rust; the torch owners stay only for
+GPU and in-model callers (digital twin, one training strategy, one generator, the Sim2Rank
+metric tools), each tied to its Rust twin by a parity test. One entry point, `degrade::apply`
+(binding `degrade_into`), mirrors `apply_registry_axis` for the three loader sources of
+`data/transforms/sim2rank_sources.py`: name → kernel, θ clamped as the owner clamps it
+(`max(0, min(1, θ))`, so NaN is 1), the per-call seed `derive_seed(master, "degradation_axis",
+(scope,))` with scope `axis`, `core_library/<axis>` or `twin_native/<axis>`, then the output in the
+input's domain (`match_input_domain` for the registry, `real_input_domain` for the others). Input
+is the loader's canonical `(slices, C, PE, RO)`, complex64 or float32: a 4-D tensor is
+`SLICE_2D`, the only mode the loader binder accepts. An unknown name raises `KeyError`; a known
+name not yet ported raises `NotImplementedError` naming its planned family; the five refused
+pairs raise `ValueError` with the owner's reason. Scanner profiles (`condition`) are not taken:
+the loader binder never passes one.
+
+Draws: a kernel takes its random numbers as arguments. `degrade_into(..., draws={...})` injects
+the owner's recorded torch draws (parity); without them they come from `rng::Stream` keyed by the
+call's seed, sample `b` at its own counter offset, so a sample's draw does not depend on the batch
+or the thread count. The seed does not depend on θ, so every op whose corruption scales one draw
+by θ is nested in θ with native draws as with the owner's.
+
+Port families: (i) noise and signal level, (ii) k-space lines and sampling, (iii) motion and
+phase errors, (iv) field effects, (v) coil and receive, (vi) geometry (resampling), (vii)
+sequence, contrast and reconstruction, (tw) twin stages. Domain `k`: the op acts on `fft2c(x)`
+and returns `ifft2c`; `img`: on the image. No op of the three sources needs a network or a
+gradient (no `nn.Module`, no `requires_grad` under `degradations/`); "subject input" rows need a
+map the loader must supply (`input_keys`), "multicoil" rows need C > 1. RNG: `gen` is the
+per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global` a
+`rng_scope`-seeded global generator.
+
+| # | source | op (code) | fam | domain | primitives | owner draws | status |
+|---|---|---|---|---|---|---|---|
+| 1 | registry | complex_gaussian (D1) | i | k | per-sample RMS, complex normals (unitary: added in image space) | gen: 2 x N normals per sample | ported |
+| 2 | registry | rician (D2) | i | img | per-sample p99 (`quantile_torch_threads`), normals, polar re-attach | gen: 2 x N normals per sample | ported |
+| 3 | registry | emi (D32) | ii | k | FFT, readout tones, per-line phase | gen (`emi_degradation`) | planned |
+| 4 | registry | cartesian_undersamp (D3) | ii | k | FFT, line mask (`masks/`) | gen: permutation | planned |
+| 5 | registry | vd_undersamp (D4) | ii | k | FFT, VD 2-D Bernoulli, calibrated scale | gen: uniforms | planned |
+| 6 | registry | vd_cartesian (D4b) | ii | k | FFT, VD 1-D lines (`masks/`) | gen | planned |
+| 7 | registry | radial_undersamp (D5) | ii | k | FFT, radial raster (`masks/traj`) | gen | planned |
+| 8 | registry | rigid_motion (D6) | iii | k | FFT, per-line linear phase, rotation (`kernels/interp`) | gen | planned |
+| 9 | registry | pulsatile_motion (D7) | iii | k | FFT, per-line phase | gen | planned |
+| 10 | registry | translation_drift (D29) | iii | k | FFT, per-line linear phase schedule | gen | planned |
+| 11 | registry | sudden_motion (D30) | iii | k | as 10 | gen | planned |
+| 12 | registry | random_motion (D31) | iii | k | as 10 | gen | planned |
+| 13 | registry | nyquist_ghost (D8) | ii | k | FFT, odd/even line phase (vs `transforms/kspace.rs::ghosting`) | gen | planned |
+| 14 | registry | gibbs (D9) | ii | k | FFT, truncation | global | planned |
+| 15 | registry | b0 (D10) | iv | img | FFT, off-resonance phase / warp | global | planned |
+| 16 | registry | b0_geometric_distortion (D10b) | iv | img | warp (`kernels/interp`) | global | planned |
+| 17 | registry | bias (D11) | i | img | smooth log field (`cos`, `exp`), `linspace` | gen: 4 uniforms per sample | ported |
+| 18 | registry | t2star_blur (D12) | ii | k | FFT, exponential k-space filter | gen | planned |
+| 19 | registry | slice_pve (D13) | vii | img | readout blur (`kernels/conv`) | none | planned |
+| 20 | registry | eddy (D14) | iii | k | FFT, phase | global | planned |
+| 21 | registry | spike (D15) | ii | k | FFT, spikes (vs `transforms/kspace.rs::spike`) | global | planned |
+| 22 | registry | chemical_shift (D16) | iv | img | shift, fat map optional | global | planned |
+| 23 | registry | susceptibility (D17) | iv | img | warp | gen | planned |
+| 24 | registry | coil_miscal (D18) | iv | img | smooth ratio map (`cos`), `linspace` | gen: 12 uniforms per sample | planned |
+| 25 | registry | geometric_warp (D20) | vi | img | warp | gen | planned |
+| 26 | registry | gradient_nonlinearity (D21) | vi | img | warp | global | planned |
+| 27 | registry | magic_angle (D22) | iv | img | elementwise | global | planned |
+| 28 | registry | concomitant_phase (D23) | iii | k | phase | none | planned |
+| 29 | registry | partial_fourier (D24) | ii | k | FFT, line zeroing | gen | planned |
+| 30 | registry | iq_ghost (D25) | ii | k | FFT, conjugate mirror | gen | planned |
+| 31 | registry | stimulated_echo (D26) | ii | k | FFT, line phase | gen | planned |
+| 32 | registry | resolution_snr (D28) | ii | k | FFT, window, noise | gen | planned |
+| 33 | registry | respiratory_motion (D33) | iii | k | FFT, per-line phase | gen | planned |
+| 34 | registry | local_intermittent_motion (D34) | iii | k | FFT, masked motion | gen | planned |
+| 35 | registry | metal_artifact (D35) | iv | img | field, warp | gen | planned |
+| 36 | registry | chemical_shift_phase (D36) | iv | k | phase | gen | planned |
+| 37 | registry | flow_ghosts (D37) | iii | k | FFT, per-line phase | none | planned |
+| 38 | registry | flow_voids (D38) | vii | img | vessel mask | gen | planned |
+| 39 | registry | inflow_enhancement (D39) | — | — | — | — | refused: no 2-D slice implementation ("a single slice has no entry depth") |
+| 40 | registry | b0_drift (D40) | iv | k | FFT, per-line phase | none | planned |
+| 41 | registry | gradient_delay (D41) | iii | k | FFT, readout shift | none | planned |
+| 42 | registry | gradient_scaling_drift (D42) | vi | k | FFT, scaling | gen | planned |
+| 43 | registry | mechanical_vibration (D43) | iii | k | FFT, per-line phase | gen | planned |
+| 44 | registry | correlated_coil_noise (D44) | v | k | coil covariance factor, normals | gen | planned (multicoil) |
+| 45 | registry | emi_burst (D45) | ii | k | FFT, burst noise | gen | planned |
+| 46 | registry | receiver_gain_drift (D46) | i | k | FFT, per-line gain, `exp2` | ctl: 2 uniforms per sample | ported |
+| 47 | registry | adc_clipping (D47) | i | k | FFT, per-sample peak, clamp | none | ported |
+| 48 | registry | adc_quantization (D48) | i | k | FFT, per-sample peak, round half-even | none | ported |
+| 49 | registry | antialias_rolloff (D49) | ii | k | FFT, readout filter | none | planned |
+| 50 | registry | coil_dropout (D50) | v | k | `coils/dropout.rs` (`d50_*`, `ZeroRule::Select`) | ctl: C + 1 uniforms per sample | planned (multicoil; kernels exist) |
+| 51 | registry | b1_transmit (D51) | iv | img | field | gen | planned |
+| 52 | registry | dielectric_b1 (D52) | iv | img | field | none | planned |
+| 53 | registry | imperfect_fat_sat (D53) | vii | img | signal model | gen | planned |
+| 54 | registry | imperfect_inversion (D54) | vii | img | signal model | gen | planned (subject input: qmaps) |
+| 55 | registry | sar_limited_flip (D55) | vii | img | signal model | none | planned |
+| 56 | registry | fov_foldover (D56) | ii | k | FFT, fold | none | planned |
+| 57 | registry | tse_t2_blur (D57) | vii | img | echo-train k-space filter | none | planned |
+| 58 | registry | t1_shot_blur (D58) | vii | img | shot k-space filter | none | planned |
+| 59 | registry | offres_blur_noncartesian (D59) | iv | img | FFT, blur | gen | planned |
+| 60 | registry | slice_crosstalk (D60) | — | — | — | — | refused: no 2-D slice implementation ("no neighbouring slice") |
+| 61 | registry | through_plane_pve (D61) | — | — | — | — | refused: no 2-D slice implementation ("needs the slice axis D") |
+| 62 | registry | spin_history (D62) | — | — | — | — | refused: no 2-D slice implementation ("needs the slice axis") |
+| 63 | registry | off_resonance_slice_shift (D63) | — | — | — | — | refused: no 2-D slice implementation ("needs the slice axis") |
+| 64 | registry | gfactor_noise (D64) | v | img | g-factor map (`kernels/linalg`), normals | gen | planned |
+| 65 | registry | pi_residual_aliasing (D65) | v | img | SENSE (`kernels/linalg`) | gen | planned (multicoil) |
+| 66 | registry | cs_recon_artifacts (D66) | vii | img | FFT, iterative soft threshold | gen | planned |
+| 67 | registry | recon_apodization (D67) | ii | k | FFT, window | none | planned |
+| 68 | registry | zero_fill_interp (D68) | ii | k | FFT, crop and zero-fill | none | planned |
+| 69 | registry | gradwarp_residual (D69) | vi | img | warp, blur | none | planned |
+| 70 | registry | field_contrast (D70) | vii | img | signal model | none | planned (subject input: qmaps) |
+| 71 | core | gaussian_noise | i | either | std (unbiased) of the magnitude, normals | gen: N (real) or 2 x N (complex) normals, whole tensor | ported |
+| 72 | core | rician_noise | i | either | as 71, `sqrt`, `sign` | gen: 2 x N normals, whole tensor | ported |
+| 73 | core | gaussian_blur | ii | img | separable reflect-pad Gaussian | none | planned |
+| 74 | core | kspace_undersample | ii | k | FFT, line mask | gen: permutation | planned |
+| 75 | core | motion | iii | k | FFT, per-line constant phase | gen: permutation, uniforms | planned |
+| 76 | core | bias_field | i | either | linear field, `linspace` | gen: 2 uniforms | ported |
+| 77 | core | gamma | i | either | `pow` on the magnitude | gen: 1 uniform | ported |
+| 78 | core | contrast | i | either | mean, scale about it | gen: 1 uniform | ported |
+| 79-92 | twin | motion, noise, b0, b1, undersampling, gibbs, chemical_shift, eddy_current, spike_noise, rf_zipper, rf_crosstalk, b0_distortion, gradient_nonlinearity, magic_angle | tw | k / img | the `DigitalTwinSimulator` forward pass with one stage on | seeded per call | planned: the isolated twin forward is not characterised yet |
+
+For the planned rows the primitives and draws columns come from the inventory's static scan and a
+grep of the RNG calls per kernel module, not from reading each kernel: check a row before relying on it.
+
+Totals: 11 ported, 76 planned (14 of them twin stages), 5 refused, 0 out of scope.
+
+### Parity of the ported pairs (`tests/test_degrade_signal.py`)
+
+Given the owners' recorded draws (`goldens/gen_degrade_signal_golden.py`, through the loader's
+binder), at θ in {0, 0.37, 0.7, 1}, complex and real inputs, plus NaN/inf inputs for the ops no FFT
+spreads them through. NaN and inf positions agree in every case. Worst error measured on the
+golden, and the bound the test holds:
+
+| op | complex input | real input | bound |
+|---|---|---|---|
+| complex_gaussian | 1.7e-7 of max | same | 1e-6 of max (FFT; θ = 0 adds noise as the owner does) |
+| rician | 3 ulp (phase via `atan2`/`cos`/`sin`) | 1 ulp | 4 / 2 ulp; θ = 0 bitwise `x` |
+| bias | 2 ulp | 2 ulp | 2 ulp (torch's `cos`, `exp` are SLEEF) |
+| receiver_gain_drift | 1.5e-7 of max | same | 1e-6 of max; θ = 0 bitwise |
+| adc_clipping | 1.9e-7 of max | same | 1e-6 of max; θ = 0 bitwise |
+| adc_quantization | 2.1e-7 of max | same | 1e-6 of max; θ = 0 bitwise |
+| core gaussian_noise | bitwise | bitwise | bitwise |
+| core rician_noise | bitwise | 1 ulp (torch's `sqrt` is SLEEF, a midpoint case) | 2 ulp |
+| core bias_field | bitwise | bitwise | bitwise |
+| core gamma | 3 ulp (torch's scaled complex division, `pow`) | 1 ulp | 4 / 2 ulp |
+| core contrast | 7e-8 of max | same | 5e-7 of max (float64 mean against torch's float32 cascade) |
+
+Native draws: each op's output equals its output with the stream's values injected at the
+documented layout (`draws.rs`), at every θ tested, so one realisation serves every severity.
+Nested in θ, with native draws: `complex_gaussian`'s `(y - x) / sigma(θ)` is one field (and white:
+moments within 5/sqrt(N)); `bias`'s `log|y/x| / θ`, `contrast`'s and `bias_field`'s gain per θ
+and `gamma`'s `(g - 1) / θ` are constant; `adc_clipping`'s clipped k-space set at a lower θ is a
+subset of the higher one's; `receiver_gain_drift` steps the same lines with the same sign at every
+θ. Rust unit tests: thread counts 1, 3, 4, 7 bitwise; a sample's result does not depend on the
+batch; NaN, ±inf and NaN θ never panic; scalar references for rician and core gaussian.
+
+### Throughput (`degrade_into` vs the owner through its binder)
+
+Input `(1, 16, 320, 320)` complex64: one slice with 16 coils (`rician` on its magnitude), θ = 0.6,
+native draws. Median of 20 calls after 3 warm-ups, ms, two runs (ranges span both). i5-1145G7,
+one niced process, torch threads = native threads. Owner = `SOURCES[source].bind(axis).run`.
+
+| pair | threads | owner | native | native / owner speed |
+|---|---|---|---|---|
+| complex_gaussian | 1 | 51.4-52.6 | 19.8 | 2.6x |
+| | 4 | 36.1-36.4 | 6.4-6.5 | 5.6x |
+| rician | 1 | 134.8-135.4 | 18.4 | 7.3x |
+| | 4 | 134.9-135.3 | 6.0-6.2 | 22x |
+| bias | 1 | 2.32-2.34 | 2.17-2.20 | 1.07x |
+| | 4 | 1.73-1.87 | 2.22-2.24 | **0.77-0.85x (slower)** |
+| adc_quantization | 1 | 35.6-36.8 | 19.0 | 1.9x |
+| | 4 | 23.0-23.6 | 12.1-12.2 | 1.9x |
+| core gaussian_noise | 1 | 23.3-23.4 | 21.0-21.1 | 1.1x |
+| | 4 | 22.8-23.1 | 9.8-9.9 | 2.3x |
+
+`complex_gaussian` needs no FFT with native draws (unitary noise, see `noise.rs`); `rician`'s
+owner pays `torch.quantile(dim=1)`, a full sort. Where native is slower: `bias` on four threads.
+The op is 102,400 `exp` plus one complex multiply per element; the owner's SLEEF `exp` and AVX
+complex multiply beat libm `exp` here, and the native field (one sample) and multiply (16 planes)
+each start their own threads. A first version that indexed the field modulo the plane size per
+element was 0.65x on one thread; the plane-wise multiply brought it level. Not measured: other
+CPUs, the cluster, the batch layout `(16, 1, 320, 320)`.
 
 ## Duplicates removed at the switch
 

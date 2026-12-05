@@ -92,7 +92,7 @@ fn map<T: Real, F: Fn(T) -> T>(src: &[T], dst: &mut [T], f: F) {
     }
 }
 
-fn clamp<T: Real>(x: T, lo: Option<T>, hi: Option<T>) -> T {
+pub fn clamp<T: Real>(x: T, lo: Option<T>, hi: Option<T>) -> T {
     if x.is_nan() {
         return x;
     }

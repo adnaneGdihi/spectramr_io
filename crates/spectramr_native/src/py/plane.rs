@@ -19,7 +19,7 @@ use pyo3::exceptions::{
 };
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyFloat, PyInt, PyString};
+use pyo3::types::{PyDict, PyFloat, PyInt, PyString};
 
 // SAFETY: `F16` is `repr(transparent)` over `u16`, the layout of numpy's float16; any bits are
 // a valid value, and it holds no Python reference.
@@ -234,3 +234,56 @@ macro_rules! dispatch {
     }};
 }
 pub(super) use dispatch;
+
+/// A parameter dict read key by key; [`Params::done`] refuses any key nothing read.
+pub struct Params<'a, 'py> {
+    d: Option<&'a Bound<'py, PyDict>>,
+    used: Vec<&'static str>,
+}
+
+impl<'a, 'py> Params<'a, 'py> {
+    pub fn new(d: Option<&'a Bound<'py, PyDict>>) -> Self {
+        Self {
+            d,
+            used: Vec::new(),
+        }
+    }
+
+    pub fn opt<T: for<'b> FromPyObject<'b, 'py>>(
+        &mut self,
+        k: &'static str,
+    ) -> PyResult<Option<T>> {
+        self.used.push(k);
+        match self.d.map(|d| d.get_item(k)).transpose()?.flatten() {
+            Some(v) if !v.is_none() => v.extract().map(Some).map_err(Into::into),
+            _ => Ok(None),
+        }
+    }
+
+    pub fn f(&mut self, k: &'static str) -> PyResult<f64> {
+        self.opt(k)?
+            .ok_or_else(|| PyKeyError::new_err(format!("missing parameter {k:?}")))
+    }
+
+    /// `line_axis`: `"y"` (lines along dim -2) is `Some(true)`, `"x"` `Some(false)`.
+    pub fn axis(&mut self, k: &'static str, required: bool) -> PyResult<Option<bool>> {
+        match self.opt::<String>(k)?.as_deref() {
+            Some("y") => Ok(Some(true)),
+            Some("x") => Ok(Some(false)),
+            None if !required => Ok(None),
+            other => Err(PyValueError::new_err(format!(
+                "{k} must be 'y' or 'x', got {other:?}"
+            ))),
+        }
+    }
+
+    pub fn done(self) -> PyResult<()> {
+        for k in self.d.into_iter().flat_map(|d| d.keys()) {
+            let k: String = k.extract()?;
+            if !self.used.contains(&k.as_str()) {
+                return Err(PyValueError::new_err(format!("unknown parameter {k:?}")));
+            }
+        }
+        Ok(())
+    }
+}

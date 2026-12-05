@@ -18,6 +18,7 @@
 //! `percentile_numpy` copies only the histogram buckets that hold its ranks.
 
 use super::super::super::core::error::{Error, Result};
+use super::bracket::{Bracket, stats_bracketed};
 use super::order::{Ordered, any_nan, stats_at, stats_of};
 
 /// torch's float dtypes, with the dtype-rounded arithmetic the rank rule needs.
@@ -93,14 +94,8 @@ pub fn decimated_len(n: usize, max_elems: usize) -> usize {
     }
 }
 
-/// `robust_quantile(x, q, max_elems=max_elems)`; `scratch` holds `decimated_len(x.len(), max_elems)`.
-pub fn quantile_torch<T: RankReal>(
-    x: &[T],
-    q: f64,
-    max_elems: usize,
-    scratch: &mut [T],
-) -> Result<T> {
-    if x.is_empty() {
+fn check_quantile(n: usize, q: f64, max_elems: usize) -> Result<()> {
+    if n == 0 {
         return Err(Error::Value(
             "quantile() input tensor must be non-empty".into(),
         ));
@@ -113,6 +108,25 @@ pub fn quantile_torch<T: RankReal>(
     if max_elems == 0 {
         return Err(Error::Value("max_elems must be positive".into()));
     }
+    Ok(())
+}
+
+/// The two ranks and the weight of `robust_quantile` over `m` elements: the rank is computed in
+/// the data dtype, `f32(q) * f32(m - 1)`, exact for `m - 1 < 2^24`.
+fn ranks_of<T: RankReal>(q: f64, m: usize) -> (usize, usize, T) {
+    let pos = T::of(q).mul(T::of((m - 1) as f64));
+    let (lo, hi) = (pos.floor().to_f64() as usize, pos.ceil().to_f64() as usize);
+    (lo, hi, pos - pos.floor())
+}
+
+/// `robust_quantile(x, q, max_elems=max_elems)`; `scratch` holds `decimated_len(x.len(), max_elems)`.
+pub fn quantile_torch<T: RankReal>(
+    x: &[T],
+    q: f64,
+    max_elems: usize,
+    scratch: &mut [T],
+) -> Result<T> {
+    check_quantile(x.len(), q, max_elems)?;
     let m = decimated_len(x.len(), max_elems);
     if scratch.len() != m {
         return Err(Error::Value(format!(
@@ -131,16 +145,39 @@ pub fn quantile_torch<T: RankReal>(
     if any_nan(scratch) {
         return Ok(T::NAN);
     }
-    // The rank in the data dtype: f32(q) * f32(n - 1), exact for n - 1 < 2^24.
-    let pos = T::of(q).mul(T::of((m - 1) as f64));
-    let (lo_i, hi_i) = (pos.floor().to_f64() as usize, pos.ceil().to_f64() as usize);
-    let w = pos - pos.floor();
+    let (lo_i, hi_i, w) = ranks_of::<T>(q, m);
     let mut v = [scratch[0]; 2];
     if lo_i == hi_i {
         stats_at(scratch, &[lo_i], &mut v[..1]);
         v[1] = v[0];
     } else {
         stats_at(scratch, &[lo_i, hi_i], &mut v);
+    }
+    Ok(lerp_torch(v[0], v[1], w))
+}
+
+/// [`quantile_torch`] without copying `x` when it is not decimated (`x.len() <= max_elems`): the
+/// two ranks are bracketed and selected in one threaded read ([`stats_bracketed`]); bitwise the
+/// same value at any thread count. A decimated `x` takes the copying path (`max_elems` elements).
+pub fn quantile_torch_threads<T: RankReal>(
+    x: &[T],
+    q: f64,
+    max_elems: usize,
+    threads: usize,
+) -> Result<T> {
+    check_quantile(x.len(), q, max_elems)?;
+    if x.len() > max_elems {
+        let mut scratch = vec![x[0]; decimated_len(x.len(), max_elems)];
+        return quantile_torch(x, q, max_elems, &mut scratch);
+    }
+    let (lo_i, hi_i, w) = ranks_of::<T>(q, x.len());
+    let mut v = [x[0]; 2];
+    let ranks: &[usize] = if lo_i == hi_i { &[lo_i] } else { &[lo_i, hi_i] };
+    if stats_bracketed(x, ranks, &mut v[..ranks.len()], threads) == Bracket::Nan {
+        return Ok(T::NAN);
+    }
+    if lo_i == hi_i {
+        v[1] = v[0];
     }
     Ok(lerp_torch(v[0], v[1], w))
 }

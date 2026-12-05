@@ -1,0 +1,127 @@
+//! Python bindings of `degrade/`: `degrade_into` (the entry point), `degrade_seed` and
+//! `degrade_table`. `x` is the loader's canonical `(slices, C, PE, RO)`, complex64 or float32;
+//! `out` has its shape and dtype and does not overlap it. The GIL is released around the kernel.
+
+use super::super::degrade::{self, Call, Data, DataMut, Draws, Source, Status};
+use super::plane::{dtype_name, err, no_overlap, shape_of, threads_of};
+use num_complex::Complex;
+use numpy::{PyReadonlyArrayDyn, PyReadwriteArrayDyn};
+use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::PyDict;
+
+/// `(source, axis)` at severity `theta` on `x` into `out`, seeded from `master_seed` as the owner
+/// seeds it. `options` are the axis kwargs (floats); `draws` maps a draw name to the owner's
+/// recorded float32 values (parity); without it the draws come from the native stream.
+#[pyfunction]
+#[pyo3(signature = (source, axis, x, out, theta, master_seed, options=None, draws=None, threads=None))]
+#[allow(clippy::too_many_arguments)]
+fn degrade_into(
+    py: Python<'_>,
+    source: &str,
+    axis: &str,
+    x: &Bound<'_, PyAny>,
+    out: &Bound<'_, PyAny>,
+    theta: f64,
+    master_seed: i128,
+    options: Option<&Bound<'_, PyDict>>,
+    draws: Option<&Bound<'_, PyDict>>,
+    threads: Option<usize>,
+) -> PyResult<()> {
+    let src = Source::parse(source).map_err(err)?;
+    degrade::check_name(src, axis).map_err(err)?;
+    no_overlap(py, x, out)?;
+    let shape = shape_of(x)?;
+    let shape: [usize; 4] = shape.as_slice().try_into().map_err(|_| {
+        PyValueError::new_err(format!(
+            "x must be 4-D (slices, C, PE, RO), got shape {shape:?}"
+        ))
+    })?;
+    if shape_of(out)? != shape {
+        return Err(PyValueError::new_err("out must have the shape of x"));
+    }
+    let mut opts = Vec::new();
+    for (k, v) in options.into_iter().flat_map(|d| d.iter()) {
+        opts.push((k.extract::<String>()?, v.extract::<f64>()?));
+    }
+    let mut given = Vec::new();
+    for (k, v) in draws.into_iter().flat_map(|d| d.iter()) {
+        let a: PyReadonlyArrayDyn<'_, f32> = v.extract()?;
+        given.push((
+            k.extract::<String>()?,
+            a.as_array().iter().copied().collect(),
+        ));
+    }
+    let draws = Draws::new(given);
+    let call = Call {
+        source: src,
+        name: axis,
+        shape,
+        theta,
+        master_seed,
+        threads: threads_of(threads)?,
+    };
+    let (dx, dy) = (dtype_name("x", x)?, dtype_name("out", out)?);
+    if dx != dy {
+        return Err(PyTypeError::new_err(format!("out is {dy}, x is {dx}")));
+    }
+    match dx.as_str() {
+        "complex64" => {
+            let xr: PyReadonlyArrayDyn<'_, Complex<f32>> = x.extract()?;
+            let mut ow: PyReadwriteArrayDyn<'_, Complex<f32>> = out.extract()?;
+            let (s, d) = (
+                super::c_slice("x", &xr)?,
+                super::c_slice_mut("out", &mut ow)?,
+            );
+            py.detach(|| {
+                degrade::apply(&call, Data::Complex(s), DataMut::Complex(d), &opts, &draws)
+            })
+        }
+        "float32" => {
+            let xr: PyReadonlyArrayDyn<'_, f32> = x.extract()?;
+            let mut ow: PyReadwriteArrayDyn<'_, f32> = out.extract()?;
+            let (s, d) = (
+                super::c_slice("x", &xr)?,
+                super::c_slice_mut("out", &mut ow)?,
+            );
+            py.detach(|| degrade::apply(&call, Data::Real(s), DataMut::Real(d), &opts, &draws))
+        }
+        other => {
+            return Err(PyTypeError::new_err(format!(
+                "degrade_into takes complex64 or float32, got {other}"
+            )));
+        }
+    }
+    .map_err(err)
+}
+
+/// The call seed `derive_seed(master, "degradation_axis", (scope,))` of `(source, axis)`.
+#[pyfunction]
+fn degrade_seed(source: &str, axis: &str, master_seed: i128) -> PyResult<u64> {
+    degrade::axis_seed(Source::parse(source).map_err(err)?, axis, master_seed).map_err(err)
+}
+
+/// Every `(source, axis, status)`, status `"ported"`, `"refused"` or `"planned:<family>"`.
+#[pyfunction]
+fn degrade_table() -> Vec<(&'static str, &'static str, String)> {
+    [Source::Registry, Source::Core, Source::Twin]
+        .into_iter()
+        .flat_map(|s| {
+            degrade::names(s).into_iter().map(move |n| {
+                let st = match degrade::status(s, n) {
+                    Some(Status::Ported) => "ported".to_owned(),
+                    Some(Status::Refused) => "refused".to_owned(),
+                    Some(Status::Planned(f)) => format!("planned:{f}"),
+                    None => unreachable!("names come from the table"),
+                };
+                (s.label(), n, st)
+            })
+        })
+        .collect()
+}
+
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(degrade_into, m)?)?;
+    m.add_function(wrap_pyfunction!(degrade_seed, m)?)?;
+    m.add_function(wrap_pyfunction!(degrade_table, m)?)
+}

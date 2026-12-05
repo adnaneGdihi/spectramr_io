@@ -14,7 +14,8 @@ use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::math::Real;
 use super::super::kernels::math::elementwise::{CHUNK, Unary, sign, unary_threads};
-use super::super::kernels::math::reduce::{self, Ddof};
+use super::super::kernels::math::reduce;
+use super::super::kernels::norm;
 use super::super::rng::Stream;
 
 fn same(a: usize, b: usize, what: &str) -> Result<()> {
@@ -47,37 +48,10 @@ fn map_indexed<T: Real>(
     })
 }
 
-/// Mean and unbiased std of `x`, or of the elements where `mask` is non-zero.
-pub fn masked_stats<T: Real>(x: &[T], mask: Option<&[u8]>, threads: usize) -> Result<(T, T)> {
-    match mask {
-        None => Ok((
-            reduce::mean(x, threads)?,
-            reduce::std(x, Ddof::Unbiased, threads)?,
-        )),
-        Some(m) => {
-            same(x.len(), m.len(), "mask")?;
-            let values: Vec<T> = x
-                .iter()
-                .zip(m)
-                .filter(|(_, k)| **k != 0)
-                .map(|(v, _)| *v)
-                .collect();
-            Ok((
-                reduce::mean(&values, threads)?,
-                reduce::std(&values, Ddof::Unbiased, threads)?,
-            ))
-        }
-    }
-}
-
-/// `(x - mean) / std`; `Ok(false)` (out untouched) when the std is exactly zero.
+/// `(x - mean) / std`; `Ok(false)` (out untouched) when the std is exactly zero. The statistics
+/// and the pass are `kernels::norm::zscore`, the one normalization kernel.
 pub fn znorm<T: Real>(x: &[T], mask: Option<&[u8]>, out: &mut [T], threads: usize) -> Result<bool> {
-    let (mean, std) = masked_stats(x, mask, threads)?;
-    if std == T::ZERO {
-        return Ok(false);
-    }
-    map_indexed(x, out, threads, |_, v| (v - mean) / std)?;
-    Ok(true)
+    Ok(norm::zscore(x, mask, None, out, threads)?.is_some())
 }
 
 /// Per-channel gamma; `gammas[c]` for channel `c`. `invert` gives `x * power(x, 1 - g)`.

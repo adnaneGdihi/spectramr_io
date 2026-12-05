@@ -5,14 +5,23 @@ mod alloc;
 mod arith;
 mod bart;
 mod classes;
+mod coils;
+mod coils_maps;
+mod degrade;
 mod fft;
 mod ismrmrd;
 mod kernels_conv;
 mod kernels_resample;
 mod kernels_select;
+mod linalg;
+mod masks;
+mod masks_rep;
+mod masks_traj;
 mod mat;
 mod math;
 mod nifti;
+mod norm;
+mod norm_scale;
 mod plane;
 mod poisson;
 mod precision;
@@ -65,6 +74,8 @@ fn c_slice_mut<'a, T: Element, D: Dimension>(
 #[pymodule]
 fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     poisson::register(m)?;
+    masks::register(m)?;
+    norm::register(m)?;
     nifti::register(m)?;
     readers::register(m)?;
     twix::register(m)?;
@@ -85,5 +96,9 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     sample::register(m)?;
     classes::register(m)?;
     precision::register(m)?;
+    coils::register(m)?;
+    coils_maps::register(m)?;
+    linalg::register(m)?;
+    degrade::register(m)?;
     runtime::register(m)
 }

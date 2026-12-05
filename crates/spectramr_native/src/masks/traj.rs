@@ -1,0 +1,163 @@
+//! Non-Cartesian orderings rasterised onto the grid: `TrajectoryFactory.get_radial_trajectory`,
+//! `get_spiral_trajectory`, `trajectory_ladder.golden_*_ordering` and
+//! `trajectory_raster.trajectory_bin_indices`, all in float32 in the owner's operation order.
+//!
+//! Equivalence: the raster is bitwise given the owner's coordinates (`bin_indices`). The
+//! coordinates follow torch's float32 `linspace` exactly, but use libm `cosf`/`sinf` where torch
+//! uses SLEEF, so a coordinate can differ by an ulp and move a sample across a bin edge;
+//! `native/README.md` states the measured bin differences. Peak memory: the trajectory (8 bytes
+//! per sample) and its bins (16 bytes per sample).
+
+use super::super::core::error::{Error, Result};
+
+const PI32: f32 = std::f32::consts::PI;
+
+/// `torch.linspace(start, end, steps)` in float32: torch 2.13's CPU kernel contracts
+/// `start + step * i` (and `end - step * j` past the half) into one fused multiply-add.
+pub fn linspace_f32(start: f32, end: f32, steps: usize) -> Vec<f32> {
+    if steps == 1 {
+        return vec![start];
+    }
+    let step = (end - start) / steps.saturating_sub(1) as f32;
+    let half = steps / 2;
+    (0..steps)
+        .map(|i| {
+            if i < half {
+                step.mul_add(i as f32, start)
+            } else {
+                (-step).mul_add((steps - i - 1) as f32, end)
+            }
+        })
+        .collect()
+}
+
+/// A `(2, N)` float32 trajectory in `[-pi, pi]`, `kx` then `ky`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Trajectory {
+    pub kx: Vec<f32>,
+    pub ky: Vec<f32>,
+}
+
+/// `get_radial_trajectory(num_spokes, samples_per_spoke, golden_angle)` (the owner's default
+/// `samples_per_spoke` is `max(im_size)`).
+pub fn radial(per_spoke: usize, spokes: usize, golden: bool) -> Trajectory {
+    let r = linspace_f32(-0.5, 0.5, per_spoke);
+    let ga = (std::f64::consts::PI * (5f64.sqrt() - 1.0) / 2.0) as f32;
+    let mut t = Trajectory::default();
+    for s in 0..spokes {
+        let a = if golden {
+            s as f32 * ga
+        } else {
+            s as f32 * PI32 / spokes as f32
+        };
+        let (sn, cs) = (a.sin(), a.cos());
+        t.kx.extend(r.iter().map(|&v| v * cs * 2.0 * PI32));
+        t.ky.extend(r.iter().map(|&v| v * sn * 2.0 * PI32));
+    }
+    t
+}
+
+/// `get_spiral_trajectory(im_size=(h, w), num_arms, num_turns, samples_per_arm,
+/// variable_density=True, golden_angle)` with the default gradient limits.
+pub fn spiral(arms: usize, turns: f64, per_arm: usize, golden: bool) -> Trajectory {
+    let t = linspace_f32(0.0, 1.0, per_arm);
+    // int(T_s / dt) with T_s = 40e-3 / 150 and dt = 4e-6: Python's float arithmetic.
+    let n_tr = ((40.0 * 1e-3 / 150.0) / 4e-6) as usize;
+    let n_tr = n_tr.min(per_arm / 4).max(1);
+    let t_tr = n_tr as f64 / per_arm as f64;
+    let (tt, half, lin) = (t_tr as f32, (t_tr * 0.5) as f32, (0.5 - t_tr * 0.5) as f32);
+    let one_m = (1.0 - t_tr) as f32;
+    let r: Vec<f32> = t
+        .iter()
+        .map(|&v| {
+            if v < tt {
+                let q = v / tt;
+                q * q * tt * 0.5
+            } else {
+                (v - tt) / one_m * lin + half
+            }
+        })
+        .collect();
+    let turns = turns as f32;
+    let theta: Vec<f32> = t.iter().map(|&v| v * 2.0 * PI32 * turns).collect();
+    let golden_step = std::f64::consts::PI * (3.0 - 5f64.sqrt());
+    let mut out = Trajectory::default();
+    for a in 0..arms {
+        let angle = if golden {
+            a as f64 * golden_step
+        } else {
+            a as f64 * 2.0 * std::f64::consts::PI / arms as f64
+        } as f32;
+        for (&rv, &th) in r.iter().zip(&theta) {
+            let p = th + angle;
+            out.kx.push(rv * p.cos() * 2.0 * PI32);
+            out.ky.push(rv * p.sin() * 2.0 * PI32);
+        }
+    }
+    out
+}
+
+/// `golden_radial_ordering(h, w)`: `4 max(h, w)` golden-angle spokes; quantum one spoke.
+pub fn golden_radial_ordering(h: usize, w: usize) -> (Trajectory, usize) {
+    (radial(h.max(w), 4 * h.max(w), true), h.max(w))
+}
+
+/// `golden_spiral_ordering(h, w)`: `ceil(8 h w / per_arm)` golden interleaves; quantum one sample.
+pub fn golden_spiral_ordering(
+    h: usize,
+    w: usize,
+    turns: f64,
+    per_arm: usize,
+) -> Result<(Trajectory, usize)> {
+    if per_arm == 0 || turns <= 0.0 {
+        return Err(Error::Value(format!(
+            "num_turns and samples_per_arm must be positive, got {turns}, {per_arm}"
+        )));
+    }
+    let arms = (8.0 * (h * w) as f64 / per_arm as f64).ceil().max(1.0) as usize;
+    Ok((spiral(arms, turns, per_arm, true), 1))
+}
+
+/// `_rotated(traj, offset)`: `[[c, -s], [s, c]] @ traj` in float32 (identity at 0).
+pub fn rotated(t: &Trajectory, offset: f64) -> Trajectory {
+    if offset == 0.0 {
+        return t.clone();
+    }
+    let (c, s) = (offset.cos() as f32, offset.sin() as f32);
+    let kx =
+        t.kx.iter()
+            .zip(&t.ky)
+            .map(|(&x, &y)| c * x + -s * y)
+            .collect();
+    let ky =
+        t.kx.iter()
+            .zip(&t.ky)
+            .map(|(&x, &y)| s * x + c * y)
+            .collect();
+    Trajectory { kx, ky }
+}
+
+/// `trajectory_bin_indices`: `round((k / 2pi + 0.5) n)` (half to even), clamped to the grid.
+pub fn bin_indices(t: &Trajectory, h: usize, w: usize) -> (Vec<i64>, Vec<i64>) {
+    let two_pi = (2.0 * std::f64::consts::PI) as f32;
+    let bin = |k: f32, n: usize| {
+        ((k / two_pi + 0.5) * n as f32)
+            .round_ties_even()
+            .clamp(0.0, (n - 1) as f32) as i64
+    };
+    let rows = t.ky.iter().map(|&k| bin(k, h)).collect();
+    let cols = t.kx.iter().map(|&k| bin(k, w)).collect();
+    (rows, cols)
+}
+
+/// `MaskGenerator._rasterize_trajectory` on one `(h, w)` plane.
+pub fn raster_into(rows: &[i64], cols: &[i64], h: usize, w: usize, out: &mut [u8]) -> Result<()> {
+    super::rules::plane(out, h, w)?;
+    for (&r, &c) in rows.iter().zip(cols) {
+        if !(0..h as i64).contains(&r) || !(0..w as i64).contains(&c) {
+            return Err(Error::Index(format!("bin ({r}, {c}) outside {h}x{w}")));
+        }
+        out[r as usize * w + c as usize] = 1;
+    }
+    Ok(())
+}
