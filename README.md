@@ -462,17 +462,20 @@ and patch shuffles.
 
 Queue pass (8 subjects 1x128x128x64 float32 in memory, patch 64^3, 8 patches per volume,
 `max_length=32`, batch 4, no transform), one niced process per configuration on the i5-1145G7,
-median of 5 passes after one warm-up, two runs; peak is the sampled RSS of the process and its
-workers above the post-import, post-data level:
+median of 5 passes after one warm-up, two runs each. Time is from runs that sampled RSS (cheap);
+memory is the peak PSS of the process plus its workers above the post-import, post-data level,
+from runs that sampled `smaps_rollup` (which slows every pass by about 20%). PSS splits the
+copy-on-write pages a forked worker shares with its parent; summed RSS would count the parent's
+600 MiB once per worker.
 
-| implementation | workers | ms per pass | patches/s | peak above base |
+| implementation | workers | ms per pass | patches/s | peak PSS above base |
 |---|---|---|---|---|
-| plane (threads) | 1 | 33 / 32 | 1919 / 2025 | 96 / 80 MiB |
-| plane (threads) | 4 | 32 / 39 | 1973 / 1640 | 96 / 93 MiB |
-| `data/volumes` (processes) | 1 | 85 / 82 | 755 / 777 | 513 / 507 MiB |
-| `data/volumes` (processes) | 4 | 115 / 116 | 556 / 553 | 1891 / 1895 MiB |
-| torchio 1.2.1 (processes) | 1 | 87 / 86 | 739 / 748 | 477 / 475 MiB |
-| torchio 1.2.1 (processes) | 4 | 108 / 114 | 592 / 562 | 1737 / 1733 MiB |
+| plane (threads) | 1 | 33 / 32 | 1919 / 2025 | 89 / 89 MiB |
+| plane (threads) | 4 | 32 / 39 | 1973 / 1640 | 85 / 93 MiB |
+| `data/volumes` (processes) | 1 | 85 / 82 | 755 / 777 | 104 / 103 MiB |
+| `data/volumes` (processes) | 4 | 115 / 116 | 556 / 553 | 147 / 129 MiB |
+| torchio 1.2.1 (processes) | 1 | 87 / 86 | 739 / 748 | 97 / 100 MiB |
+| torchio 1.2.1 (processes) | 4 | 108 / 114 | 592 / 562 | 129 / 130 MiB |
 
 Four threads are no faster than one here: with in-memory subjects and no transform the pass is
 Python orchestration under the GIL, not kernel time. Not measured: file-backed subjects, heavy
