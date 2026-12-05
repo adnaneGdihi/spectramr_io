@@ -2,7 +2,7 @@
 
 A rayon global pool does not survive ``fork``; the library runs all parallel work on scoped
 threads instead, so a child forked from a parent that already ran a kernel must not hang.
-The gzip writer and ``magnitude`` run in the main process today; this keeps them safe if a
+The gzip writer and ``complex_abs_into`` run in the main process today; this keeps them safe if a
 forked worker ever calls them. Poisson has its own probe in ``test_poisson.py``.
 """
 
@@ -19,14 +19,20 @@ DATA = np.random.default_rng(0).integers(0, 50, 3 << 20, dtype=np.uint8)  # 3 bl
 Z = (np.arange(1 << 18) * (1 + 1j)).astype(np.complex64)  # 16 chunks
 
 
+def _abs(z):
+    out = np.empty(z.shape, np.float32)
+    native.complex_abs_into(z, out)
+    return out
+
+
 def _calls():
     return (
         gzip.decompress(native.gzip_compress(DATA, 1, 4)) == DATA.tobytes(),
-        bool(np.allclose(native.magnitude(Z), np.abs(Z), rtol=1e-6)),
+        bool(np.allclose(_abs(Z), np.abs(Z), rtol=1e-6)),
     )
 
 
-@pytest.mark.parametrize("call", [0, 1], ids=["gzip_compress", "magnitude"])
+@pytest.mark.parametrize("call", [0, 1], ids=["gzip_compress", "complex_abs_into"])
 def test_kernel_runs_in_a_forked_child_after_the_parent_ran_it(call):
     assert _calls()[call]
     pid = os.fork()

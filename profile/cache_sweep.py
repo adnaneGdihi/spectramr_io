@@ -30,9 +30,9 @@ def main() -> None:
         if native is not None:
             out = np.empty(n, dtype=np.float32)
             rec.add(
-                "rust magnitude_into (1 thr)",
+                "rust complex_abs_into (1 thr)",
                 tag,
-                bench(lambda: native.magnitude_into(x, out), **kw),
+                bench(lambda: native.complex_abs_into(x, out), **kw),
             )
         s = x[::2]  # strided view: half the cache-line utilisation per byte fetched
         rec.add(

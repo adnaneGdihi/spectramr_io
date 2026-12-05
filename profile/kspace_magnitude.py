@@ -53,15 +53,13 @@ def main() -> None:
         if native is not None:
             out = np.empty(shape, dtype=np.float32)
             rec.add(
-                f"rust magnitude (alloc, {native.num_threads()} thr)",
-                tag,
-                bench(lambda: native.magnitude(xn), on_cuda=False, bytes_moved=moved, **kw),
-            )
-            rec.add(
-                f"rust magnitude_into ({native.num_threads()} thr)",
+                f"rust complex_abs_into ({native.num_threads()} thr)",
                 tag,
                 bench(
-                    lambda: native.magnitude_into(xn, out), on_cuda=False, bytes_moved=moved, **kw
+                    lambda: native.complex_abs_into(xn, out),
+                    on_cuda=False,
+                    bytes_moved=moved,
+                    **kw,
                 ),
             )
 

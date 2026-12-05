@@ -29,12 +29,8 @@ mod volumes;
 mod writers;
 
 use super::core;
-use super::core::abs_kernel;
 use numpy::ndarray::Dimension;
-use numpy::{
-    Complex32, Element, PyArrayDyn, PyArrayMethods, PyReadonlyArray, PyReadonlyArrayDyn,
-    PyReadwriteArray, PyReadwriteArrayDyn, PyUntypedArrayMethods,
-};
+use numpy::{Element, PyReadonlyArray, PyReadwriteArray, PyUntypedArrayMethods};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -67,50 +63,8 @@ fn c_slice_mut<'a, T: Element, D: Dimension>(
     a.as_slice_mut().map_err(|_| not_c_order(name))
 }
 
-/// |x| for a complex64 array, returned as a new float32 array of the same shape.
-#[pyfunction]
-fn magnitude<'py>(
-    py: Python<'py>,
-    x: PyReadonlyArrayDyn<'py, Complex32>,
-) -> PyResult<Bound<'py, PyArrayDyn<f32>>> {
-    let src = c_slice("x", &x)?;
-    let out = alloc::zeros::<f32>(py, x.shape(), false)?;
-    {
-        let mut w = out.readwrite();
-        let dst = w
-            .as_slice_mut()
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
-        py.detach(|| abs_kernel::magnitude_into(src, dst))
-            .map_err(PyValueError::new_err)?;
-    }
-    Ok(out)
-}
-
-/// |x| written into a caller-owned float32 buffer (e.g. a torch pinned tensor's `.numpy()`).
-#[pyfunction]
-fn magnitude_into(
-    py: Python<'_>,
-    x: PyReadonlyArrayDyn<'_, Complex32>,
-    mut out: PyReadwriteArrayDyn<'_, f32>,
-) -> PyResult<()> {
-    let src = c_slice("x", &x)?;
-    if x.shape() != out.shape() {
-        return Err(PyValueError::new_err(format!(
-            "shape mismatch: x {:?} vs out {:?}",
-            x.shape(),
-            out.shape()
-        )));
-    }
-    let dst = c_slice_mut("out", &mut out)?;
-    py.detach(|| abs_kernel::magnitude_into(src, dst))
-        .map_err(PyValueError::new_err)?;
-    Ok(())
-}
-
 #[pymodule]
 fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(magnitude, m)?)?;
-    m.add_function(wrap_pyfunction!(magnitude_into, m)?)?;
     poisson::register(m)?;
     nifti::register(m)?;
     readers::register(m)?;
