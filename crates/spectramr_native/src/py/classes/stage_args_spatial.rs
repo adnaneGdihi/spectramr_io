@@ -15,7 +15,6 @@ use super::super::plane::pad_spec;
 use super::image::affine_of;
 use super::stage_args::int;
 use super::stages::{Plan, arg, over, select};
-use pyo3::exceptions::PyKeyError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString};
 
@@ -286,11 +285,7 @@ pub fn stage<'py>(
             twin: elastic(op, [0; 4], Vec::new(), false)?,
             record,
         }),
-        other => {
-            return Err(PyKeyError::new_err(format!(
-                "no plane stage is registered as {other:?}"
-            )));
-        }
+        other => return super::stage_args_project::stage(other, op, o, _plan).map(Some),
     };
     Ok(Some(s))
 }

@@ -5,35 +5,43 @@
 //! contiguous) and viewed as a borrowed `Array`; [`Lifted`] holds a strong reference to every
 //! tensor it views, so the views stay valid while the stages run with the GIL released. Scalar
 //! images are the `ScalarImage` instances (the plane's `intensity_only` rule); an image's
-//! `path` text rides in its metadata for the stages' error messages. Metadata entries are not
-//! lifted: no stage reads them.
+//! `path` text rides in its metadata for the stages' error messages. Tensor entries that are not
+//! images are lifted too, and so are `str`, `bool`, `int` and `float` entries (`lift_entries`).
 //! Hand back: an image whose array a stage replaced gets it as a tensor over the moved `Vec`
 //! (`tensor::from_array`, no copy) through `set_data`, as the Python operations did; an affine
 //! that changed is set; each history entry becomes `(name, arguments)` through its node's
-//! template; the draw counter is written back. Peak memory: the stage outputs, nothing else.
+//! template; the draw counter is written back; entries a stage added, replaced or removed are
+//! written or deleted (`lift_entries`), and `update_attributes` runs when a stage asked for it.
+//! Peak memory: the stage outputs, nothing else.
 
 use super::super::super::core::geometry::Affine;
-use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Meta, Stage as Record, Subject};
 use super::super::super::sample::{Domain, Image, Kind};
-use super::super::plane::{err, torch_dtype};
+use super::super::plane::err;
 use super::image::{ImageCore, affine_of};
+use super::lift_entries::{
+    Held, affine_array, borrow_tensor, lift_array, lift_meta, meta_object, put,
+};
 use super::subject::{SubjectCore, dict};
 use super::subject_items::SCALAR;
-use super::tensor::{from_array, readable, view};
-use numpy::PyArrayMethods;
+use super::tensor::from_array;
+
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyTuple};
+use pyo3::types::PyList;
 
 pub struct Lifted {
     pub subject: Subject<'static>,
     /// The tensors the borrowed arrays view, alive as long as the subject.
-    held: Vec<Py<PyAny>>,
+    held: Vec<Held>,
     /// Each lifted image's name and input affine (to tell which affines a stage changed).
     affines: Vec<(String, Affine)>,
     /// Each lifted image's sources, for a re-lift after a Python step (`Kept`).
     sources: Vec<Source>,
+    /// The names of the lifted tensor entries that are not images.
+    arrays: Vec<String>,
+    /// The lifted scalar and text entries, as lifted (to tell which a stage wrote).
+    metas: Vec<(String, Meta)>,
 }
 
 /// The Python objects an image was lifted from: the image, its data tensor (as read), its affine
@@ -52,6 +60,12 @@ struct Source {
 struct Layout(usize, Vec<usize>, Vec<isize>, bool);
 
 impl Layout {
+    /// The layout of `h` as read: no grad (`readable` refuses it); only the strides are asked.
+    fn read(h: &Held, py: Python<'_>) -> PyResult<Layout> {
+        let stride = h.t.bind(py).call_method0("stride")?.extract()?;
+        Ok(Layout(h.ptr, h.shape.clone(), stride, false))
+    }
+
     fn of(t: &Bound<'_, PyAny>) -> PyResult<Layout> {
         Ok(Layout(
             t.call_method0("data_ptr")?.extract()?,
@@ -68,27 +82,7 @@ impl Layout {
 #[derive(Default)]
 pub struct Kept {
     images: Vec<(Source, Image<'static>)>,
-    held: Vec<Py<PyAny>>,
-}
-
-/// `t` (a tensor) as a borrowed array whose memory `held` keeps alive.
-pub fn borrow_tensor(
-    t: &Bound<'_, PyAny>,
-    what: &str,
-    held: &mut Vec<Py<PyAny>>,
-) -> PyResult<Array<'static>> {
-    let t = readable(t, what)?;
-    let v = view(&t)?;
-    let name = t.getattr("dtype")?.str()?.to_string();
-    let dt = torch_dtype(&name)
-        .ok_or_else(|| PyTypeError::new_err(format!("{what}: the plane holds no {name}")))?;
-    // SAFETY: `t` goes into `held`, which the caller keeps for as long as the array lives, and
-    // nothing resizes a tensor's storage while a stage reads it.
-    let bytes: &'static [u8] = unsafe { std::slice::from_raw_parts(v.ptr as *const u8, v.nbytes) };
-    let bytes = if v.nbytes == 0 { &[][..] } else { bytes };
-    let a = Array::view_bytes(dt, &v.shape, bytes).map_err(err)?;
-    held.push(t.unbind());
-    Ok(a)
+    held: Vec<Held>,
 }
 
 impl Lifted {
@@ -100,6 +94,8 @@ impl Lifted {
             held: Vec::new(),
             affines: self.affines.clone(),
             sources: Vec::new(),
+            arrays: self.arrays.clone(),
+            metas: self.metas.clone(),
         }
     }
 
@@ -117,8 +113,18 @@ impl Lifted {
         let core = subject.cast::<SubjectCore>()?;
         let mut held = std::mem::take(&mut kept.held);
         let (mut entries, mut affines, mut sources) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut arrays, mut metas) = (Vec::new(), Vec::new());
         for (k, v) in dict(core)?.iter() {
             if !v.is_instance_of::<ImageCore>() {
+                if let Some(e) = lift_array(&v, &mut held)? {
+                    let name: String = k.extract()?;
+                    arrays.push(name.clone());
+                    entries.push((name, e));
+                } else if let Some(m) = lift_meta(&v)? {
+                    let name: String = k.extract()?;
+                    metas.push((name.clone(), m.clone()));
+                    entries.push((name, Entry::Meta(m)));
+                }
                 continue;
             }
             let name: String = k.extract()?;
@@ -138,12 +144,9 @@ impl Lifted {
             }
             let data = borrow_tensor(&data_obj, "image data", &mut held)?;
             // The tensor read (`readable`: the data, or its contiguous copy) is the one kept.
-            let data_obj = held
-                .last()
-                .expect("borrow_tensor holds what it read")
-                .bind(py)
-                .clone();
-            let layout = Layout::of(&data_obj)?;
+            let last = held.last().expect("borrow_tensor holds what it read");
+            let data_obj = last.t.bind(py).clone();
+            let layout = Layout::read(last, py)?;
             let affine = affine_of(&affine_obj)?;
             let kind = if v.is_instance(scalar)? {
                 Kind::Scalar
@@ -155,6 +158,13 @@ impl Lifted {
                 "path".into(),
                 Meta::Str(v.getattr("path")?.str()?.to_string()),
             ));
+            if let Some(layout) = v
+                .cast::<pyo3::types::PyDict>()?
+                .get_item("complex_layout")?
+                && let Ok(text) = layout.extract::<String>()
+            {
+                image.meta.push(("complex_layout".into(), Meta::Str(text)));
+            }
             affines.push((name.clone(), affine));
             sources.push(Source {
                 name: name.clone(),
@@ -171,6 +181,8 @@ impl Lifted {
             held,
             affines,
             sources,
+            arrays,
+            metas,
         })
     }
 
@@ -186,10 +198,50 @@ impl Lifted {
     ) -> PyResult<Kept> {
         let py = target.py();
         let core = target.cast::<SubjectCore>()?;
+        let sync = self.subject.wants_sync();
         let (entries, history) = self.subject.into_parts();
+        let lifted: Vec<String> = (self.affines.iter().map(|(n, _)| n.clone()))
+            .chain(self.arrays.iter().cloned())
+            .chain(self.metas.iter().map(|(n, _)| n.clone()))
+            .collect();
+        for name in &lifted {
+            if !entries.iter().any(|(n, _)| n == name) {
+                dict(core)?.del_item(name)?;
+            }
+        }
+        let mut shared = Vec::new();
+        for src in &self.sources {
+            if src.image.bind(py).cast::<ImageCore>()?.get().is_shared() {
+                shared.push(src.layout.0);
+            }
+        }
         let mut kept = Kept::default();
         for (name, entry) in entries {
-            let Entry::Image(image) = entry else { continue };
+            let image = match entry {
+                // A lifted image keeps the `path` the lift gave it; one a stage built replaces
+                // the Python image object (`put`).
+                Entry::Image(image)
+                    if self.affines.iter().any(|(n, _)| *n == name)
+                        && image.meta.iter().any(|(k, _)| k == "path") =>
+                {
+                    image
+                }
+                Entry::Array { ref data, .. }
+                    if data.is_borrowed() && self.arrays.contains(&name) =>
+                {
+                    continue;
+                }
+                Entry::Meta(m) => {
+                    if !self.metas.iter().any(|(n, v)| *n == name && *v == m) {
+                        dict(core)?.set_item(&name, meta_object(py, &m)?)?;
+                    }
+                    continue;
+                }
+                other => {
+                    put(core, &name, other, &self.held, &shared)?;
+                    continue;
+                }
+            };
             let changed_affine = self
                 .affines
                 .iter()
@@ -222,58 +274,10 @@ impl Lifted {
             }
         }
         core.get().set_draws(draws);
+        if sync {
+            target.call_method0("update_attributes")?;
+        }
         kept.held = self.held;
         Ok(kept)
     }
-}
-
-pub fn affine_array<'py>(py: Python<'py>, a: &Affine) -> PyResult<Bound<'py, PyAny>> {
-    let rows: Vec<Vec<f64>> = a.iter().map(|r| r.to_vec()).collect();
-    Ok(numpy::PyArray2::from_vec2(py, &rows)
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?
-        .into_any())
-}
-
-/// A history value as the Python object a transform's constructor takes back.
-pub fn meta_object<'py>(py: Python<'py>, m: &Meta) -> PyResult<Bound<'py, PyAny>> {
-    Ok(match m {
-        Meta::Int(v) => v.into_pyobject(py)?.into_any(),
-        Meta::Float(v) => v.into_pyobject(py)?.into_any(),
-        Meta::Str(v) => v.into_pyobject(py)?.into_any(),
-        Meta::Bool(v) => pyo3::types::PyBool::new(py, *v).to_owned().into_any(),
-        Meta::None => py.None().into_bound(py),
-        Meta::List(v) => PyList::new(
-            py,
-            v.iter()
-                .map(|x| meta_object(py, x))
-                .collect::<PyResult<Vec<_>>>()?,
-        )?
-        .into_any(),
-        Meta::Tuple(v) => PyTuple::new(
-            py,
-            v.iter()
-                .map(|x| meta_object(py, x))
-                .collect::<PyResult<Vec<_>>>()?,
-        )?
-        .into_any(),
-        Meta::Floats { shape, values, f32 } => {
-            if *f32 {
-                let v: Vec<f32> = values.iter().map(|&x| x as f32).collect();
-                numpy::PyArray1::from_vec(py, v)
-                    .reshape(shape.clone())?
-                    .into_any()
-            } else {
-                numpy::PyArray1::from_vec(py, values.clone())
-                    .reshape(shape.clone())?
-                    .into_any()
-            }
-        }
-        Meta::Map(v) => {
-            let d = PyDict::new(py);
-            for (k, x) in v {
-                d.set_item(k, meta_object(py, x)?)?;
-            }
-            d.into_any()
-        }
-    })
 }

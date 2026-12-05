@@ -60,6 +60,12 @@ pub fn string(s: &str) -> String {
     format!("'{s}'")
 }
 
+/// `repr(list)` of names without quotes or backslashes in them.
+pub fn list<S: AsRef<str>>(items: &[S]) -> String {
+    let quoted: Vec<String> = items.iter().map(|s| string(s.as_ref())).collect();
+    format!("[{}]", quoted.join(", "))
+}
+
 /// `pprint.pformat({a: x, b: y})` of two short entries: keys sorted, one line up to 80 columns.
 pub fn pair_dict<'s>(a: &'s str, x: &'s str, b: &'s str, y: &'s str) -> String {
     let ((a, x), (b, y)) = if b < a {

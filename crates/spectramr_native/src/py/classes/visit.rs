@@ -139,14 +139,7 @@ pub fn patches(
     threads: usize,
 ) -> PyResult<Py<PyAny>> {
     let (base, count, draws, cdf) = Python::attach(|py| -> PyResult<_> {
-        if std::mem::take(&mut host.copy_first) {
-            host.work = host
-                .work
-                .bind(py)
-                .call_method1("_plane_copy", (false,))?
-                .unbind();
-        }
-        host.hand_back(py, ctx)?;
+        host.settle(py, ctx)?;
         let work = host.work.bind(py);
         let getattr = py.import("builtins")?.getattr("getattr")?;
         let count: usize = getattr

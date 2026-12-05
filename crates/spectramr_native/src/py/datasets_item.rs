@@ -13,7 +13,7 @@
 use super::super::core::error::Error;
 use super::super::datasets::item::Item;
 use super::super::sample::{Array, Entry as Slot, Meta};
-use super::classes::lift::affine_array;
+use super::classes::lift_entries::affine_array;
 use super::classes::tensor::{from_array, torch};
 use super::plane::err;
 use pyo3::exceptions::PyTypeError;
@@ -105,6 +105,14 @@ pub fn subject<'py>(py: Python<'py>, item: Item, c: &Classes<'py>) -> PyResult<B
                 image(c, &from_array(py, img.into_data())?, affine)?
             }
             Slot::Meta(m) => meta_out(py, &m)?,
+            Slot::Array { data, bool } => {
+                let t = from_array(py, data)?;
+                if bool {
+                    t.call_method1("view", (torch(py)?.getattr("bool")?,))?
+                } else {
+                    t
+                }
+            }
         };
         fields.set_item(name, value)?;
     }
