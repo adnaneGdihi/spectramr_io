@@ -23,6 +23,7 @@
 //! a real or real/imag-stacked input raises instead of being reinterpreted by `_to_complex`.
 //! SIMD: rustfft's own run-time dispatch (AVX/SSE/scalar); the copies are plain loops.
 
+use super::super::core::error::{Error, Result};
 mod pass;
 mod plan;
 #[cfg(test)]
@@ -57,8 +58,8 @@ pub fn transform_into<T: Real>(
     axes: &[usize],
     dir: Dir,
     conv: Conv,
-) -> Result<(), String> {
-    let t = scoped_par::threads().map_err(|e| e.0)?;
+) -> Result<()> {
+    let t = scoped_par::threads()?;
     transform_threads(Some(src), dst, shape, axes, dir, conv, t)
 }
 
@@ -69,29 +70,30 @@ pub fn transform_inplace<T: Real>(
     axes: &[usize],
     dir: Dir,
     conv: Conv,
-) -> Result<(), String> {
-    let t = scoped_par::threads().map_err(|e| e.0)?;
+) -> Result<()> {
+    let t = scoped_par::threads()?;
     transform_threads(None, buf, shape, axes, dir, conv, t)
 }
 
 /// Checks `shape` against the buffers and `axes` (non-empty, strictly increasing, in range).
-pub fn check(shape: &[usize], axes: &[usize], len: usize) -> Result<(), String> {
-    let total = shape::count(shape).ok_or_else(|| format!("shape {shape:?} overflows usize"))?;
+pub fn check(shape: &[usize], axes: &[usize], len: usize) -> Result<()> {
+    let total = shape::count(shape)
+        .ok_or_else(|| Error::Value(format!("shape {shape:?} overflows usize")))?;
     if total != len {
-        return Err(format!(
+        return Err(Error::Value(format!(
             "shape {shape:?} holds {total} elements, buffer has {len}"
-        ));
+        )));
     }
     if axes.is_empty() || axes.windows(2).any(|w| w[0] >= w[1]) {
-        return Err(format!(
+        return Err(Error::Value(format!(
             "axes {axes:?} must be non-empty and strictly increasing"
-        ));
+        )));
     }
     if axes[axes.len() - 1] >= shape.len() {
-        return Err(format!(
+        return Err(Error::Value(format!(
             "axes {axes:?} out of range for {} dims",
             shape.len()
-        ));
+        )));
     }
     Ok(())
 }
@@ -105,16 +107,16 @@ pub fn transform_threads<T: Real>(
     dir: Dir,
     conv: Conv,
     threads: usize,
-) -> Result<(), String> {
+) -> Result<()> {
     check(shape, axes, dst.len())?;
     if let Some(s) = src
         && s.len() != dst.len()
     {
-        return Err(format!(
+        return Err(Error::Value(format!(
             "input has {} elements, output {}",
             s.len(),
             dst.len()
-        ));
+        )));
     }
     if dst.is_empty() {
         return Ok(());

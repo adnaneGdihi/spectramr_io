@@ -26,6 +26,7 @@
 //! Peak memory: `dst + 48 * Y_out * Z_out` bytes (scanline table, linear maps) `+ 8 * voxels_in`
 //! (B-spline coefficients, one channel at a time) `+ threads * 16 * n * 8` (prefilter tiles).
 
+use super::super::core::error::{Error, Result};
 pub mod bspline_field;
 pub mod grid;
 pub mod prefilter;
@@ -46,21 +47,21 @@ pub enum Interp {
 }
 
 /// An owner's interpolation name (`sitk_bridge.Interpolation`, lower case).
-pub fn interp_of(name: &str) -> Result<Interp, String> {
+pub fn interp_of(name: &str) -> Result<Interp> {
     match name {
         "nearest" => Ok(Interp::Nearest),
         "linear" => Ok(Interp::Linear),
         "bspline" | "cubic" => Ok(Interp::BSpline),
         "gaussian" | "label_gaussian" | "hamming" | "cosine" | "welch" | "lanczos" | "blackman" => {
-            Err(format!(
+            Err(Error::Value(format!(
                 "interpolation {name:?} is not implemented by the native resampler \
                  (implemented: nearest, linear, bspline, cubic)"
-            ))
+            )))
         }
-        _ => Err(format!(
+        _ => Err(Error::Value(format!(
             "interpolation {name:?} is not one of nearest, linear, bspline, cubic, gaussian, \
              label_gaussian, hamming, cosine, welch, lanczos, blackman"
-        )),
+        ))),
     }
 }
 
@@ -129,10 +130,10 @@ macro_rules! int_pixel {
 }
 int_pixel!(u8, i8, u16, i16, u32, i32, u64, i64);
 
-fn sizes(src: &Grid, dst: &Grid) -> Result<(), String> {
+fn sizes(src: &Grid, dst: &Grid) -> Result<()> {
     for g in [src, dst] {
         g.len()
-            .ok_or_else(|| format!("grid {:?} overflows", g.size))?;
+            .ok_or_else(|| Error::Value(format!("grid {:?} overflows", g.size)))?;
     }
     Ok(())
 }
@@ -150,7 +151,7 @@ pub fn resample_threads<T: Pixel>(
     interp: Interp,
     default: f64,
     threads: usize,
-) -> Result<(), String> {
+) -> Result<()> {
     sizes(src_grid, dst_grid)?;
     let (i, o) = (src_grid.maps()?, dst_grid.maps()?);
     run::run(
@@ -177,8 +178,8 @@ pub fn resample_into<T: Pixel>(
     chain: &[Affine],
     interp: Interp,
     default: f64,
-) -> Result<(), String> {
-    let t = scoped_par::threads().map_err(|e| e.0)?;
+) -> Result<()> {
+    let t = scoped_par::threads()?;
     resample_threads(
         src, src_grid, dst, dst_grid, channels, chain, interp, default, t,
     )
@@ -197,7 +198,7 @@ pub fn warp_bspline_threads<T: Pixel>(
     interp: Interp,
     default: f64,
     threads: usize,
-) -> Result<(), String> {
+) -> Result<()> {
     sizes(grid, control)?;
     let field = bspline_field::Field::new(control, coef)?;
     let m = grid.maps()?;

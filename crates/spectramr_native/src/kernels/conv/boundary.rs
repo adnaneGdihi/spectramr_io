@@ -1,6 +1,7 @@
 //! scipy.ndimage boundary modes and `NI_ExtendLine`'s index pattern for each (`ni_support.c`).
 
 /// scipy's boundary modes (`grid-wrap`/`grid-constant` are the same loops as `wrap`/`constant`).
+use super::super::super::core::error::{Error, Result};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mode {
     Reflect,
@@ -11,7 +12,7 @@ pub enum Mode {
 }
 
 /// A scipy mode name; an unknown name raises.
-pub fn mode_of(name: &str, cval: f64) -> Result<Mode, String> {
+pub fn mode_of(name: &str, cval: f64) -> Result<Mode> {
     Ok(match name {
         "reflect" | "grid-mirror" => Mode::Reflect,
         "mirror" => Mode::Mirror,
@@ -19,9 +20,9 @@ pub fn mode_of(name: &str, cval: f64) -> Result<Mode, String> {
         "wrap" | "grid-wrap" => Mode::Wrap,
         "constant" | "grid-constant" => Mode::Constant(cval),
         _ => {
-            return Err(format!(
+            return Err(Error::Value(format!(
                 "mode {name:?} is not one of ['reflect', 'mirror', 'nearest', 'wrap', 'constant']"
-            ));
+            )));
         }
     })
 }

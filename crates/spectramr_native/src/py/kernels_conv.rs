@@ -3,6 +3,7 @@
 
 use super::super::kernels::conv::{self, lines::Sample};
 use super::kernels_args::{dispatch, dtype_name, no_alias, shape_of, threads_of};
+use super::plane::err;
 use numpy::{Element, PyReadonlyArrayDyn, PyReadwriteArrayDyn, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -34,7 +35,7 @@ fn run_t<T: Sample + Element>(
             conv::correlate1d_threads(Some(s), d, &shape, axis, weights, mode, threads)
         }
     })
-    .map_err(PyValueError::new_err)
+    .map_err(err)
 }
 
 fn dispatch_op(
@@ -54,7 +55,7 @@ fn dispatch_op(
         return Err(PyValueError::new_err("out must have the shape of x"));
     }
     no_alias(py, x, out)?;
-    let mode = conv::mode_of(mode, cval).map_err(PyValueError::new_err)?;
+    let mode = conv::mode_of(mode, cval).map_err(err)?;
     let t = threads_of(threads)?;
     dispatch!(d, "the Gaussian filter", |T| run_t::<T>(py, x, out, op, mode, t), [
         f32 => "float32", f64 => "float64",
@@ -115,7 +116,7 @@ fn correlate1d_into(
 #[pyfunction]
 #[pyo3(signature = (sigma, truncate=4.0))]
 fn gaussian_weights(sigma: f64, truncate: f64) -> PyResult<Vec<f64>> {
-    conv::gaussian_weights(sigma, truncate).map_err(PyValueError::new_err)
+    conv::gaussian_weights(sigma, truncate).map_err(err)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

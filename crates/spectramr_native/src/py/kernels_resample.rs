@@ -7,6 +7,7 @@
 
 use super::super::kernels::interp::{self, Affine, Grid, Pixel, bspline_field, grid};
 use super::kernels_args::{dispatch, dtype_name, no_alias, shape_of, threads_of};
+use super::plane::err;
 use numpy::{Element, PyReadonlyArrayDyn, PyReadwriteArrayDyn, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -112,7 +113,7 @@ fn run_t<T: Pixel + Element>(
             interp::warp_bspline_threads(s, src, d, c, &control, coef, it, default, threads)
         }
     })
-    .map_err(bad)
+    .map_err(err)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -132,7 +133,7 @@ fn dispatch_job(
         return Err(PyTypeError::new_err("out must have the dtype of x"));
     }
     no_alias(py, x, out)?;
-    let it = interp::interp_of(interpolation).map_err(bad)?;
+    let it = interp::interp_of(interpolation).map_err(err)?;
     let t = threads_of(threads)?;
     dispatch!(d, "resampling", |T| run_t::<T>(py, x, out, src, dst, job, it, default, t), [
         f32 => "float32", f64 => "float64", i8 => "int8", i16 => "int16", i32 => "int32",
@@ -205,7 +206,7 @@ fn warp_bspline_into(
 #[pyfunction]
 fn bspline_control_grid(grid: Vec<f64>, mesh: [usize; 3]) -> PyResult<Vec<f64>> {
     let g = grid_of("grid", &grid)?;
-    Ok(flat(&bspline_field::control_grid(&g, mesh).map_err(bad)?))
+    Ok(flat(&bspline_field::control_grid(&g, mesh).map_err(err)?))
 }
 
 /// `data/volumes/affine.py::Affine`'s output-to-input map as 12 floats (LPS radians,

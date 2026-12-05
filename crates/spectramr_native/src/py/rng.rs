@@ -2,8 +2,9 @@
 //! Items follow `seeding._encode`: int (any size, through `str(int)`) or str; bool is refused.
 
 use super::super::rng::{Item, Stream, derive_seed as derive};
+use super::plane::err;
 use numpy::{PyArrayDescrMethods, PyReadwriteArrayDyn, PyUntypedArray, PyUntypedArrayMethods};
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyInt, PyString};
 
@@ -42,7 +43,7 @@ fn stream_of(root: &Bound<'_, PyAny>, name: &str, scope: &[Bound<'_, PyAny>]) ->
     let r = owned(root)?;
     let items = scope.iter().map(owned).collect::<PyResult<Vec<Owned>>>()?;
     let scope: Vec<Item<'_>> = items.iter().map(Owned::item).collect();
-    let seed = derive(r.item(), name, &scope).map_err(PyValueError::new_err)?;
+    let seed = derive(r.item(), name, &scope).map_err(err)?;
     Ok(Stream::from_seed(seed))
 }
 
@@ -80,7 +81,7 @@ fn fill(
             Kind::Uniform => st.fill_uniform_f32(start, s),
             Kind::Normal => st.fill_normal_f32(start, s),
         })
-        .map_err(PyValueError::new_err)
+        .map_err(err)
     } else if arr.dtype().is_equiv_to(&numpy::dtype::<f64>(py)) {
         let mut w: PyReadwriteArrayDyn<'_, f64> = out.extract()?;
         let s = super::c_slice_mut("out", &mut w)?;
@@ -88,7 +89,7 @@ fn fill(
             Kind::Uniform => st.fill_uniform_f64(start, s),
             Kind::Normal => st.fill_normal_f64(start, s),
         })
-        .map_err(PyValueError::new_err)
+        .map_err(err)
     } else {
         Err(wrong())
     }

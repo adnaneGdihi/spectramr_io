@@ -11,6 +11,7 @@
 //!   `(0, 1]`; the k smallest `e_m`, ascending (ties by index), are the sample in draw order.
 //!   Zero-weight items are never taken. Scratch: `16 * (#positive weights)` bytes per call.
 
+use super::super::core::error::{Error, Result};
 use super::stream::{Stream, end_of, pair, unit53_open0};
 
 pub(super) const D_BELOW: u32 = 6;
@@ -63,9 +64,9 @@ impl Sub {
 
 impl Stream {
     /// `out[k]` uniform in `[0, n)`, draw `start + k`.
-    pub fn fill_below(&self, n: u64, start: u64, out: &mut [u64]) -> Result<(), String> {
+    pub fn fill_below(&self, n: u64, start: u64, out: &mut [u64]) -> Result<()> {
         if n == 0 {
-            return Err("below(n) needs n >= 1".into());
+            return Err(Error::Value("below(n) needs n >= 1".into()));
         }
         end_of(start, out.len())?;
         for (k, o) in out.iter_mut().enumerate() {
@@ -75,9 +76,12 @@ impl Stream {
     }
 
     /// Permutation number `index` of `0..out.len()`, written into `out`.
-    pub fn permutation_into(&self, index: u64, out: &mut [u64]) -> Result<(), String> {
+    pub fn permutation_into(&self, index: u64, out: &mut [u64]) -> Result<()> {
         if u32::try_from(out.len()).is_err() {
-            return Err(format!("permutation of {} items exceeds 2^32", out.len()));
+            return Err(Error::Value(format!(
+                "permutation of {} items exceeds 2^32",
+                out.len()
+            )));
         }
         for (t, o) in out.iter_mut().enumerate() {
             *o = t as u64;
@@ -91,17 +95,12 @@ impl Stream {
     }
 
     /// Sample number `index`: `out.len()` distinct indices of `weights`, in draw order.
-    pub fn sample_weighted_into(
-        &self,
-        index: u64,
-        weights: &[f64],
-        out: &mut [u64],
-    ) -> Result<(), String> {
+    pub fn sample_weighted_into(&self, index: u64, weights: &[f64], out: &mut [u64]) -> Result<()> {
         if let Some(m) = weights.iter().position(|w| !(w.is_finite() && *w >= 0.0)) {
-            return Err(format!(
+            return Err(Error::Value(format!(
                 "weight {m} is {}: weights must be finite and >= 0",
                 weights[m]
-            ));
+            )));
         }
         let k = out.len();
         let mut sub = Sub::new(*self, D_WEIGHTED, index);
@@ -113,10 +112,10 @@ impl Stream {
             }
         }
         if k > keys.len() {
-            return Err(format!(
+            return Err(Error::Value(format!(
                 "cannot take {k} items without replacement: {} have positive weight",
                 keys.len()
-            ));
+            )));
         }
         if k == 0 {
             return Ok(());

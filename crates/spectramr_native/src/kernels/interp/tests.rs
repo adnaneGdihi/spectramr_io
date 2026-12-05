@@ -54,6 +54,7 @@ fn names_raise_for_the_unported_interpolators() {
     assert!(
         interp_of("lanczos")
             .unwrap_err()
+            .to_string()
             .contains("not implemented")
     );
     assert!(interp_of("Linear").is_err());

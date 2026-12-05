@@ -9,6 +9,7 @@
 //! Each output voxel depends only on its own index, so the result is bitwise independent of the
 //! thread count and the plane split.
 
+use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par;
 use super::Interp;
 use super::Pixel;
@@ -55,22 +56,22 @@ pub fn run<T: Pixel>(
     interp: Interp,
     default: f64,
     threads: usize,
-) -> Result<(), String> {
+) -> Result<()> {
     let n_in: usize = input.size.iter().product();
     let n_out: usize = output.size.iter().product();
     if src.len() != channels * n_in || dst.len() != channels * n_out {
-        return Err(format!(
+        return Err(Error::Value(format!(
             "buffers of {} and {} elements do not hold {channels} channels of {:?} and {:?}",
             src.len(),
             dst.len(),
             input.size,
             output.size
-        ));
+        )));
     }
     if interp != Interp::Nearest && !T::FLOAT {
-        return Err(format!(
+        return Err(Error::Value(format!(
             "{interp:?} interpolation needs a float32 or float64 image"
-        ));
+        )));
     }
     if n_out == 0 {
         return Ok(());
@@ -105,7 +106,7 @@ pub fn run<T: Pixel>(
             size: input.size,
         };
         let out = &mut dst[c * n_out..(c + 1) * n_out];
-        scoped_par::try_for_each_run(out, plane, threads, |first, run| -> Result<(), String> {
+        scoped_par::try_for_each_run(out, plane, threads, |first, run| -> Result<()> {
             for (di, row) in run.chunks_mut(plane).enumerate() {
                 let i = first + di;
                 for (jk, o) in row.iter_mut().enumerate() {

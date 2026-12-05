@@ -16,6 +16,7 @@
 //! Dtypes: f32, f64 everywhere; the integer dtypes for kth, min/max, top-k and argsort (torch's
 //! quantile rejects integers and `RescaleIntensity` casts to float32 first).
 
+use super::super::core::error::{Error, Result};
 pub mod order;
 pub mod quantile;
 #[cfg(test)]
@@ -27,9 +28,9 @@ pub use quantile::{QUANTILE_MAX_ELEMS, Real, decimated_len, percentile_numpy, qu
 use std::cmp::Ordering;
 
 /// `(min, max)` of `x`; both NaN when any element is NaN. The first of equal extrema wins.
-pub fn min_max<T: Elem>(x: &[T]) -> Result<(T, T), String> {
+pub fn min_max<T: Elem>(x: &[T]) -> Result<(T, T)> {
     let Some(&first) = x.first() else {
-        return Err("min/max of an empty array".into());
+        return Err(Error::Value("min/max of an empty array".into()));
     };
     if first.is_nan() {
         return Ok((first, first));
@@ -58,15 +59,17 @@ pub fn topk_into<T: Elem>(
     values: &mut [T],
     indices: &mut [i64],
     scratch: &mut [usize],
-) -> Result<(), String> {
+) -> Result<()> {
     let n = x.len();
     if k > n {
-        return Err(format!(
+        return Err(Error::Value(format!(
             "selected index k = {k} out of range for {n} elements"
-        ));
+        )));
     }
     if values.len() != k || indices.len() != k || scratch.len() != n {
-        return Err("topk: values and indices must hold k, scratch n".into());
+        return Err(Error::Value(
+            "topk: values and indices must hold k, scratch n".into(),
+        ));
     }
     if k == 0 {
         return Ok(());
@@ -92,12 +95,16 @@ pub fn topk_into<T: Elem>(
 }
 
 /// Stable ascending argsort of `x` into `out` (NaN last, the two zeros equal).
-pub fn argsort_into<T: Elem>(x: &[T], out: &mut [i64]) -> Result<(), String> {
+pub fn argsort_into<T: Elem>(x: &[T], out: &mut [i64]) -> Result<()> {
     if out.len() != x.len() {
-        return Err(format!("out has {} elements, x {}", out.len(), x.len()));
+        return Err(Error::Value(format!(
+            "out has {} elements, x {}",
+            out.len(),
+            x.len()
+        )));
     }
     if i64::try_from(x.len()).is_err() {
-        return Err("array too long for int64 indices".into());
+        return Err(Error::Value("array too long for int64 indices".into()));
     }
     for (i, o) in out.iter_mut().enumerate() {
         *o = i as i64;

@@ -19,6 +19,7 @@
 //! Kinds that consume a variable number of words (bounded integers, permutations, weighted
 //! sampling) read a sub-stream `[i_lo, i_hi, domain, j]`, `j = 0, 1, ...`: see `draw.rs`.
 
+use super::super::core::error::{Error, Result};
 use super::super::core::philox::philox4x32_10;
 use super::seed::{Item, derive_seed};
 
@@ -39,7 +40,7 @@ pub struct Stream {
 
 impl Stream {
     /// The stream `name` under `root` with `scope`, keyed by [`derive_seed`].
-    pub fn new(root: Item<'_>, name: &str, scope: &[Item<'_>]) -> Result<Self, String> {
+    pub fn new(root: Item<'_>, name: &str, scope: &[Item<'_>]) -> Result<Self> {
         Ok(Self::from_seed(derive_seed(root, name, scope)?))
     }
 
@@ -67,7 +68,7 @@ impl Stream {
         out: &mut [T],
         decode: impl Fn(&[u32; 4]) -> D,
         pick: impl Fn(&D, usize) -> T,
-    ) -> Result<(), String> {
+    ) -> Result<()> {
         end_of(start, out.len())?;
         let mut cached: Option<(u64, D)> = None;
         for (k, o) in out.iter_mut().enumerate() {
@@ -86,16 +87,16 @@ impl Stream {
         Ok(())
     }
 
-    pub fn fill_u32(&self, start: u64, out: &mut [u32]) -> Result<(), String> {
+    pub fn fill_u32(&self, start: u64, out: &mut [u32]) -> Result<()> {
         self.fill(D_U32, 4, start, out, |w| *w, |w, l| w[l])
     }
 
-    pub fn fill_u64(&self, start: u64, out: &mut [u64]) -> Result<(), String> {
+    pub fn fill_u64(&self, start: u64, out: &mut [u64]) -> Result<()> {
         self.fill(D_U64, 2, start, out, |w| *w, pair)
     }
 
     /// Uniform in `[0, 1)` with 24 random bits.
-    pub fn fill_uniform_f32(&self, start: u64, out: &mut [f32]) -> Result<(), String> {
+    pub fn fill_uniform_f32(&self, start: u64, out: &mut [f32]) -> Result<()> {
         self.fill(
             D_F32,
             4,
@@ -107,27 +108,31 @@ impl Stream {
     }
 
     /// Uniform in `[0, 1)` with 53 random bits.
-    pub fn fill_uniform_f64(&self, start: u64, out: &mut [f64]) -> Result<(), String> {
+    pub fn fill_uniform_f64(&self, start: u64, out: &mut [f64]) -> Result<()> {
         self.fill(D_F64, 2, start, out, |w| *w, |w, l| unit53(pair(w, l)))
     }
 
     /// Standard normal (Box–Muller, both outputs used).
-    pub fn fill_normal_f64(&self, start: u64, out: &mut [f64]) -> Result<(), String> {
+    pub fn fill_normal_f64(&self, start: u64, out: &mut [f64]) -> Result<()> {
         self.fill(D_NORMAL, 2, start, out, box_muller, |z, l| z[l])
     }
 
     /// The f64 normal of the same draw, rounded to f32.
-    pub fn fill_normal_f32(&self, start: u64, out: &mut [f32]) -> Result<(), String> {
+    pub fn fill_normal_f32(&self, start: u64, out: &mut [f32]) -> Result<()> {
         self.fill(D_NORMAL, 2, start, out, box_muller, |z, l| z[l] as f32)
     }
 }
 
 /// `start + len` as the end of a draw range, refused when it passes `u64::MAX`.
-pub(super) fn end_of(start: u64, len: usize) -> Result<u64, String> {
+pub(super) fn end_of(start: u64, len: usize) -> Result<u64> {
     u64::try_from(len)
         .ok()
         .and_then(|n| start.checked_add(n))
-        .ok_or_else(|| format!("draw range {start} + {len} overflows the 64-bit counter"))
+        .ok_or_else(|| {
+            Error::Value(format!(
+                "draw range {start} + {len} overflows the 64-bit counter"
+            ))
+        })
 }
 
 #[inline]

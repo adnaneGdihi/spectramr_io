@@ -4,6 +4,7 @@
 //! both place NaN last), `-0.0 == 0.0` (both libraries compare with `<`). Not `total_cmp`, which
 //! puts `-0.0` before `0.0` and negative-signed NaNs first.
 
+use super::super::super::core::error::{Error, Result};
 use std::cmp::Ordering;
 
 /// An element the selection kernels accept: the float and integer dtypes of the owners.
@@ -90,16 +91,19 @@ pub fn stats_at<T: Elem>(buf: &mut [T], ranks: &[usize], out: &mut [T]) {
 }
 
 /// The `k`-th smallest (0-based) of `x`, selected on `scratch` (a copy of `x`, `x.len()` long).
-pub fn kth<T: Elem>(x: &[T], k: usize, scratch: &mut [T]) -> Result<T, String> {
+pub fn kth<T: Elem>(x: &[T], k: usize, scratch: &mut [T]) -> Result<T> {
     if k >= x.len() {
-        return Err(format!("k = {k} out of range for {} elements", x.len()));
+        return Err(Error::Value(format!(
+            "k = {k} out of range for {} elements",
+            x.len()
+        )));
     }
     if scratch.len() != x.len() {
-        return Err(format!(
+        return Err(Error::Value(format!(
             "scratch has {} elements, need {}",
             scratch.len(),
             x.len()
-        ));
+        )));
     }
     scratch.copy_from_slice(x);
     let mut v = [x[0]];

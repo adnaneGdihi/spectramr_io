@@ -10,6 +10,7 @@
 //! axis-aligned grid, including torchio's LPS flip) and a cofactor inverse otherwise, which can
 //! differ from vnl's by an ulp (oblique grids are allclose, not bitwise).
 
+use super::super::super::core::error::{Error, Result};
 use super::super::super::core::shape;
 
 pub type M3 = [[f64; 3]; 3];
@@ -61,12 +62,12 @@ impl Grid {
         self.size.contains(&0)
     }
 
-    pub fn maps(&self) -> Result<Maps, String> {
+    pub fn maps(&self) -> Result<Maps> {
         if !self.spacing.iter().all(|s| s.is_finite() && *s > 0.0) {
-            return Err(format!(
+            return Err(Error::Value(format!(
                 "spacing {:?} must be finite and positive",
                 self.spacing
-            ));
+            )));
         }
         if !self
             .origin
@@ -74,7 +75,7 @@ impl Grid {
             .chain(self.direction.iter().flatten())
             .all(|v| v.is_finite())
         {
-            return Err("origin and direction must be finite".into());
+            return Err(Error::Value("origin and direction must be finite".into()));
         }
         let mut m = [[0.0; 3]; 3];
         for (r, row) in m.iter_mut().enumerate() {
@@ -129,7 +130,7 @@ impl Maps {
 }
 
 /// `M^-1`: exact reciprocals for a signed-permutation pattern, else the cofactor formula.
-pub fn inverse(m: &M3) -> Result<M3, String> {
+pub fn inverse(m: &M3) -> Result<M3> {
     let nonzero = |r: usize| (0..3).filter(|&c| m[r][c] != 0.0).collect::<Vec<_>>();
     let mut perm = [usize::MAX; 3];
     let mut is_perm = true;
@@ -152,7 +153,7 @@ pub fn inverse(m: &M3) -> Result<M3, String> {
         |r0: usize, r1: usize, c0: usize, c1: usize| m[r0][c0] * m[r1][c1] - m[r0][c1] * m[r1][c0];
     let det = m[0][0] * cof(1, 2, 1, 2) - m[0][1] * cof(1, 2, 0, 2) + m[0][2] * cof(1, 2, 0, 1);
     if det == 0.0 || !det.is_finite() {
-        return Err("Singular matrix. Determinant is 0.".into());
+        return Err(Error::Value("Singular matrix. Determinant is 0.".into()));
     }
     Ok([
         [

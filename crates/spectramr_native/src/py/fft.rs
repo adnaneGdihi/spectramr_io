@@ -5,6 +5,7 @@
 
 use super::super::kernels::fft::{self, Conv, Dir, Real};
 use super::alloc;
+use super::plane::err;
 use num_complex::Complex;
 use numpy::{
     Element, PyArrayDescrMethods, PyReadonlyArrayDyn, PyReadwriteArrayDyn, PyUntypedArray,
@@ -101,7 +102,7 @@ where
     let src = super::c_slice("x", &xr)?;
     let dst = super::c_slice_mut("out", &mut ow)?;
     py.detach(|| fft::transform_into(src, dst, &shape, &ax, dir, conv))
-        .map_err(PyValueError::new_err)
+        .map_err(err)
 }
 
 fn dispatch_into(
@@ -133,7 +134,7 @@ where
     let buf = super::c_slice_mut("x", &mut w)?;
     x.py()
         .detach(|| fft::transform_inplace(buf, &shape, &ax, dir, conv))
-        .map_err(PyValueError::new_err)
+        .map_err(err)
 }
 
 fn alloc_like<'py>(py: Python<'py>, x: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {

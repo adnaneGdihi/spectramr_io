@@ -3,14 +3,10 @@
 
 use super::super::kernels::select::{self, Elem, Real};
 use super::kernels_args::{dispatch, dtype_name, no_alias};
+use super::plane::err;
 use numpy::{Element, PyReadonlyArrayDyn, PyReadwriteArrayDyn};
 use pyo3::conversion::IntoPyObjectExt;
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-
-fn err(e: String) -> PyErr {
-    PyValueError::new_err(e)
-}
 
 fn kth_t<'py, T: Elem + Element + IntoPyObjectExt<'py>>(
     py: Python<'py>,
@@ -20,7 +16,9 @@ fn kth_t<'py, T: Elem + Element + IntoPyObjectExt<'py>>(
     let a: PyReadonlyArrayDyn<'_, T> = x.extract()?;
     let s = super::c_slice("x", &a)?;
     if k == 0 {
-        return Err(err("k is 1-based (torch.kthvalue)".into()));
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "k is 1-based (torch.kthvalue)",
+        ));
     }
     let v = py.detach(|| {
         let mut scratch = s.to_vec();

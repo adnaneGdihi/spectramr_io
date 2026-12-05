@@ -8,6 +8,7 @@
 //! the hash alone. Verbatim streams (`StreamSpec.verbatim`) are not hashed and not covered here.
 
 /// The formula tag hashed first; changing it changes every derived seed.
+use super::super::core::error::{Error, Result};
 pub const SEED_FORMULA: &str = "spectramr-seed/1";
 /// blake2b personalisation (zero-padded to 16 bytes, as `hashlib` does).
 pub const PERSON: &[u8] = b"spectramr-seed";
@@ -36,12 +37,14 @@ fn frame(state: &mut blake2b_simd::State, tag: u8, payload: &[u8]) {
     state.update(payload);
 }
 
-fn feed(state: &mut blake2b_simd::State, item: Item<'_>) -> Result<(), String> {
+fn feed(state: &mut blake2b_simd::State, item: Item<'_>) -> Result<()> {
     match item {
         Item::Int(v) => frame(state, b'i', v.to_string().as_bytes()),
         Item::Dec(t) => {
             if !is_canonical_decimal(t) {
-                return Err(format!("{t:?} is not a canonical decimal integer"));
+                return Err(Error::Value(format!(
+                    "{t:?} is not a canonical decimal integer"
+                )));
             }
             frame(state, b'i', t.as_bytes());
         }
@@ -51,7 +54,7 @@ fn feed(state: &mut blake2b_simd::State, item: Item<'_>) -> Result<(), String> {
 }
 
 /// The 63-bit seed of stream `name` under `root` with `scope` (Python `_hash(root, name, scope)`).
-pub fn derive_seed(root: Item<'_>, name: &str, scope: &[Item<'_>]) -> Result<u64, String> {
+pub fn derive_seed(root: Item<'_>, name: &str, scope: &[Item<'_>]) -> Result<u64> {
     let mut state = blake2b_simd::Params::new()
         .hash_length(8)
         .personal(PERSON)

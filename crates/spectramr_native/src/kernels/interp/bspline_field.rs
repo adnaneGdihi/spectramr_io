@@ -13,6 +13,7 @@
 //! maps to itself. Coefficients are `elastic.py`'s `control_points` array `(nx, ny, nz, 3)`,
 //! C-contiguous, physical (LPS) displacements: SimpleITK's `flatten(order="F")` parameters.
 
+use super::super::super::core::error::{Error, Result};
 use super::grid::{Grid, Maps, itk_floor};
 
 /// A B-spline transform: control grid geometry and its coefficients.
@@ -22,20 +23,22 @@ pub struct Field<'a> {
 }
 
 impl<'a> Field<'a> {
-    pub fn new(grid: &Grid, coef: &'a [f64]) -> Result<Self, String> {
-        let n = grid.len().ok_or("control grid size overflows")?;
+    pub fn new(grid: &Grid, coef: &'a [f64]) -> Result<Self> {
+        let n = grid
+            .len()
+            .ok_or_else(|| Error::Value("control grid size overflows".into()))?;
         if grid.size.iter().any(|&s| s < 4) {
-            return Err(format!(
+            return Err(Error::Value(format!(
                 "control grid {:?} needs at least 4 points per axis",
                 grid.size
-            ));
+            )));
         }
         if coef.len() != n * 3 {
-            return Err(format!(
+            return Err(Error::Value(format!(
                 "{} coefficients for a {:?} grid of 3-vectors",
                 coef.len(),
                 grid.size
-            ));
+            )));
         }
         Ok(Field {
             maps: grid.maps()?,
@@ -137,9 +140,9 @@ fn norm(v: [f64; 3]) -> f64 {
 }
 
 /// The control grid `BSplineTransformInitializer(image, mesh)` builds (spline order 3).
-pub fn control_grid(image: &Grid, mesh: [usize; 3]) -> Result<Grid, String> {
+pub fn control_grid(image: &Grid, mesh: [usize; 3]) -> Result<Grid> {
     if mesh.contains(&0) {
-        return Err(format!("mesh size {mesh:?} must be positive"));
+        return Err(Error::Value(format!("mesh size {mesh:?} must be positive")));
     }
     let maps = image.maps()?;
     let eps = 0.125;
@@ -204,7 +207,9 @@ pub fn control_grid(image: &Grid, mesh: [usize; 3]) -> Result<Grid, String> {
     let mut phys = [0f64; 3];
     for d in 0..3 {
         if chosen[d] == usize::MAX {
-            return Err("degenerate image geometry for the B-spline domain".into());
+            return Err(Error::Value(
+                "degenerate image geometry for the B-spline domain".into(),
+            ));
         }
         let v = vec_to(chosen[d]);
         phys[d] = norm(v);

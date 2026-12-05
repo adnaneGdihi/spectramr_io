@@ -16,6 +16,7 @@
 //! `0.0` tie at a selected rank either sign may be returned (the owners leave it unspecified too).
 //! Scratch: one copy of the (decimated) input, `n` elements; peak memory `n * size_of::<T>()`.
 
+use super::super::super::core::error::{Error, Result};
 use super::order::{Elem, any_nan, stats_at};
 
 /// torch's float dtypes, with the dtype-rounded arithmetic the rank rule needs.
@@ -92,26 +93,26 @@ pub fn decimated_len(n: usize, max_elems: usize) -> usize {
 }
 
 /// `robust_quantile(x, q, max_elems=max_elems)`; `scratch` holds `decimated_len(x.len(), max_elems)`.
-pub fn quantile_torch<T: Real>(
-    x: &[T],
-    q: f64,
-    max_elems: usize,
-    scratch: &mut [T],
-) -> Result<T, String> {
+pub fn quantile_torch<T: Real>(x: &[T], q: f64, max_elems: usize, scratch: &mut [T]) -> Result<T> {
     if x.is_empty() {
-        return Err("quantile() input tensor must be non-empty".into());
-    }
-    if !(0.0..=1.0).contains(&q) {
-        return Err(format!(
-            "quantile() q must be in the range [0, 1] but got {q}"
+        return Err(Error::Value(
+            "quantile() input tensor must be non-empty".into(),
         ));
     }
+    if !(0.0..=1.0).contains(&q) {
+        return Err(Error::Value(format!(
+            "quantile() q must be in the range [0, 1] but got {q}"
+        )));
+    }
     if max_elems == 0 {
-        return Err("max_elems must be positive".into());
+        return Err(Error::Value("max_elems must be positive".into()));
     }
     let m = decimated_len(x.len(), max_elems);
     if scratch.len() != m {
-        return Err(format!("scratch has {} elements, need {m}", scratch.len()));
+        return Err(Error::Value(format!(
+            "scratch has {} elements, need {m}",
+            scratch.len()
+        )));
     }
     let step = if x.len() > max_elems {
         x.len().div_ceil(max_elems)
@@ -145,16 +146,20 @@ pub fn percentile_numpy<T: Real>(
     percentiles: &[f64],
     scratch: &mut [T],
     out: &mut [f64],
-) -> Result<(), String> {
+) -> Result<()> {
     let n = values.len();
     if n == 0 {
-        return Err("percentile of an empty array".into());
+        return Err(Error::Value("percentile of an empty array".into()));
     }
     if out.len() != percentiles.len() || scratch.len() != n {
-        return Err("percentile: out must match percentiles and scratch must match values".into());
+        return Err(Error::Value(
+            "percentile: out must match percentiles and scratch must match values".into(),
+        ));
     }
     if percentiles.iter().any(|p| !(0.0..=100.0).contains(p)) {
-        return Err("Percentiles must be in the range [0, 100]".into());
+        return Err(Error::Value(
+            "Percentiles must be in the range [0, 100]".into(),
+        ));
     }
     scratch.copy_from_slice(values);
     if any_nan(scratch) {

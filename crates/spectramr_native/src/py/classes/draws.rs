@@ -5,7 +5,6 @@
 use super::super::super::kernels::math::crop_or_pad::{Plan, target_voxels};
 use super::super::super::rng::Stream;
 use super::super::plane::err;
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 type Six = (usize, usize, usize, usize, usize, usize);
@@ -17,7 +16,7 @@ fn plane_uniform(seed: u64, n: usize, low: f64, high: f64) -> PyResult<Vec<f64>>
     let mut out = vec![0.0; n];
     Stream::from_seed(seed)
         .fill_uniform_f64(0, &mut out)
-        .map_err(PyValueError::new_err)?;
+        .map_err(err)?;
     Ok(out.into_iter().map(|u| low + (high - low) * u).collect())
 }
 
@@ -27,7 +26,7 @@ fn plane_choose(seed: u64, weights: Vec<f64>) -> PyResult<u64> {
     let mut out = [0u64; 1];
     Stream::from_seed(seed)
         .sample_weighted_into(0, &weights, &mut out)
-        .map_err(PyValueError::new_err)?;
+        .map_err(err)?;
     Ok(out[0])
 }
 
@@ -53,7 +52,7 @@ fn plane_crop_or_pad_plan(
             let mut s = [0u64; 1];
             stream
                 .fill_below((b + e + 1) as u64, a as u64, &mut s)
-                .map_err(PyValueError::new_err)?;
+                .map_err(err)?;
             start[a] = s[0] as usize;
         }
         plan = plan.with_crop_start(start).map_err(err)?;
@@ -70,7 +69,7 @@ fn plane_below(seed: u64, bound: u64, n: usize) -> PyResult<Vec<u64>> {
     let mut out = vec![0; n];
     Stream::from_seed(seed)
         .fill_below(bound, 0, &mut out)
-        .map_err(PyValueError::new_err)?;
+        .map_err(err)?;
     Ok(out)
 }
 

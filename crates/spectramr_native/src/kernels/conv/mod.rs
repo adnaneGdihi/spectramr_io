@@ -21,6 +21,7 @@
 //! Parallel over bundles of lines (`lines.rs`), bitwise independent of the thread count.
 //! Peak memory: `out + threads * 16 * (n + 2 r) * 8` bytes. Only `origin = 0` is provided.
 
+use super::super::core::error::{Error, Result};
 mod boundary;
 pub mod lines;
 #[cfg(test)]
@@ -57,15 +58,15 @@ pub fn pairwise_sum(a: &[f64]) -> f64 {
 }
 
 /// scipy's `_gaussian_kernel1d(sigma, 0, int(truncate * sigma + 0.5))`.
-pub fn gaussian_weights(sigma: f64, truncate: f64) -> Result<Vec<f64>, String> {
+pub fn gaussian_weights(sigma: f64, truncate: f64) -> Result<Vec<f64>> {
     if !(sigma.is_finite() && sigma >= 0.0 && truncate.is_finite() && truncate >= 0.0) {
-        return Err(format!(
+        return Err(Error::Value(format!(
             "sigma {sigma} and truncate {truncate} must be finite and >= 0"
-        ));
+        )));
     }
     let r = (truncate * sigma + 0.5) as i64;
     if r > 1 << 20 {
-        return Err(format!("kernel radius {r} is too large"));
+        return Err(Error::Value(format!("kernel radius {r} is too large")));
     }
     let c = -0.5 / (sigma * sigma);
     let phi: Vec<f64> = (-r..=r).map(|x| (c * (x * x) as f64).exp()).collect();
@@ -82,10 +83,12 @@ pub fn correlate1d_threads<T: Sample>(
     weights: &[f64],
     mode: Mode,
     threads: usize,
-) -> Result<(), String> {
+) -> Result<()> {
     check(shape, dst.len(), src.map(<[T]>::len))?;
     if axis >= shape.len() || weights.is_empty() {
-        return Err(format!("axis {axis} out of range or empty weights"));
+        return Err(Error::Value(format!(
+            "axis {axis} out of range or empty weights"
+        )));
     }
     let (len, s1) = (weights.len(), weights.len() / 2);
     let s2 = len - s1 - 1;
@@ -177,10 +180,14 @@ pub fn gaussian_filter_threads<T: Sample>(
     truncate: f64,
     mode: Mode,
     threads: usize,
-) -> Result<(), String> {
+) -> Result<()> {
     check(shape, dst.len(), Some(src.len()))?;
     if sigmas.len() != shape.len() {
-        return Err(format!("{} sigmas for {} axes", sigmas.len(), shape.len()));
+        return Err(Error::Value(format!(
+            "{} sigmas for {} axes",
+            sigmas.len(),
+            shape.len()
+        )));
     }
     let mut first = true;
     for (axis, &s) in sigmas.iter().enumerate() {
@@ -206,17 +213,17 @@ pub fn gaussian_filter_into<T: Sample>(
     sigmas: &[f64],
     truncate: f64,
     mode: Mode,
-) -> Result<(), String> {
-    let t = scoped_par::threads().map_err(|e| e.0)?;
+) -> Result<()> {
+    let t = scoped_par::threads()?;
     gaussian_filter_threads(src, dst, shape, sigmas, truncate, mode, t)
 }
 
-fn check(shape: &[usize], len: usize, src: Option<usize>) -> Result<(), String> {
+fn check(shape: &[usize], len: usize, src: Option<usize>) -> Result<()> {
     let total = shape::count(shape);
     match total {
         Some(t) if t == len && src.is_none_or(|s| s == len) => Ok(()),
-        _ => Err(format!(
+        _ => Err(Error::Value(format!(
             "shape {shape:?} does not match buffers of {len} and {src:?} elements"
-        )),
+        ))),
     }
 }
