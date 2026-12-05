@@ -10,6 +10,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::image::{Image, Kind};
+use super::pyrepr;
 
 /// A metadata value: the types a `Subject` carries besides images.
 #[derive(Clone, Debug, PartialEq)]
@@ -23,6 +24,12 @@ pub enum Meta {
     None,
     Tuple(Vec<Meta>),
     Map(Vec<(String, Meta)>),
+    /// A float64 (or, `f32`, float32) numpy array; float32 values are held exactly.
+    Floats {
+        shape: Vec<usize>,
+        values: Vec<f64>,
+        f32: bool,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -146,14 +153,23 @@ impl<'a> Subject<'a> {
         self.images(false)[0].1
     }
 
+    /// The owner's `check_consistent_attribute` and its message (shape and spacing tuples
+    /// print as Python does; an affine prints as its 16 numbers).
     fn consistent(&self, attr: &str, f: impl Fn(&Image<'a>) -> Vec<f64>) -> Result<()> {
         let imgs = self.images(false);
         let (n0, first) = (imgs[0].0, f(imgs[0].1));
+        let ints = attr != "spacing" && attr != "affine";
         for (name, img) in &imgs[1..] {
             let v = f(img);
             if !allclose(&v, &first, 1e-6, 1e-6) {
+                let shown = pyrepr::pair_dict(
+                    n0,
+                    &pyrepr::tuple(&first, ints),
+                    name,
+                    &pyrepr::tuple(&v, ints),
+                );
                 return Err(Error::Runtime(format!(
-                    "More than one value for \"{attr}\" found: {n0}: {first:?}, {name}: {v:?}"
+                    "More than one value for \"{attr}\" found:\n{shown}"
                 )));
             }
         }

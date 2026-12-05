@@ -1,74 +1,12 @@
-//! The pixel work of the stock operations: each function reads its input tensors in place
-//! (`tensor::readable`), runs a `transforms::` kernel with the GIL released and returns a new
-//! tensor over a Rust buffer (`tensor::alloc`). Nothing is written into an input.
+//! The tensor helpers left outside the stages: the copy-on-write materialisation and the affine
+//! origin shift. The stock operations' voxel work is `transforms::stage`.
 
-use super::super::super::core::error::Result;
-use super::super::super::core::reader::{Sample, cast_mut};
 use super::super::super::sample::geometry::shift;
-use super::super::super::transforms::{intensity, spatial};
-use super::super::plane::{affine_of, err, mode_of, threads_of};
-use super::fill::fill_bytes;
-use super::tensor::{alloc, readable, torch, view};
-use super::working::{Work, working};
+use super::super::plane::affine_of;
+use super::tensor::{alloc, readable, view};
 use numpy::{PyArray2, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-
-/// `x` gathered through `maps` (fill bytes for padded positions).
-fn gathered<'py>(
-    x: &Bound<'py, PyAny>,
-    maps: Vec<Vec<isize>>,
-    fill: Vec<u8>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let py = x.py();
-    let v = view(x)?;
-    let out = spatial::out_shape(&maps);
-    let t = threads_of(None)?;
-    alloc(py, &x.getattr("dtype")?, &out, |dst| {
-        // SAFETY: `x` is held by the caller's frame for the whole call.
-        let src = unsafe { v.bytes() };
-        spatial::gather_bytes(src, v.itemsize, &v.shape, &maps, &fill, dst, t)
-    })
-}
-
-fn zero(itemsize: usize) -> Vec<u8> {
-    vec![0; itemsize]
-}
-
-/// `x` without `bounds = (w0, w1, h0, h1, d0, d1)` voxels at the start/end of each spatial axis.
-#[pyfunction]
-fn plane_crop<'py>(x: &Bound<'py, PyAny>, bounds: [usize; 6]) -> PyResult<Bound<'py, PyAny>> {
-    let x = readable(x, "image data")?;
-    let v = view(&x)?;
-    let ini = [bounds[0], bounds[2], bounds[4]];
-    let mut fin = [0usize; 3];
-    for a in 0..3 {
-        fin[a] = v.shape[a + 1]
-            .checked_sub(bounds[2 * a + 1])
-            .ok_or_else(|| {
-                PyValueError::new_err(format!("crop {bounds:?} exceeds shape {:?}", v.shape))
-            })?;
-    }
-    let maps = spatial::crop(&v.shape, ini, fin).map_err(err)?;
-    gathered(&x, maps, zero(v.itemsize))
-}
-
-/// `x` padded by `bounds` with `mode` (a numpy mode name; `value` is the constant).
-#[pyfunction]
-fn plane_pad<'py>(
-    x: &Bound<'py, PyAny>,
-    bounds: [usize; 6],
-    mode: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let x = readable(x, "image data")?;
-    let v = view(&x)?;
-    let (mode, value) = mode_of(mode, 0.0)?;
-    let maps = spatial::pad(&v.shape, bounds, mode).map_err(err)?;
-    let dtype = x.getattr("dtype")?.str()?.to_string();
-    // SAFETY: `x` is held for the whole call.
-    let fill = fill_bytes(&dtype, v.itemsize, mode, value, unsafe { v.bytes() }).map_err(err)?;
-    gathered(&x, maps, fill)
-}
 
 /// A copy of `x` in a new Rust buffer (the copy-on-write materialisation).
 #[pyfunction]
@@ -97,78 +35,7 @@ fn plane_affine_shift<'py>(
     PyArray2::from_vec2(affine.py(), &rows).map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
-/// A new tensor of `$x`'s working float (`working::working`), filled by the `|dst|` closure
-/// `$fill`, which sees the promoted voxels as `$s: &[$T]`.
-macro_rules! on_work {
-    ($x:expr, $v:expr, $keep_f64:expr, |$s:ident: $T:ident| $fill:expr) => {{
-        let name = $x.getattr("dtype")?.str()?.to_string();
-        let py = $x.py();
-        // SAFETY: `x` is held for the whole call.
-        match working(&name, unsafe { $v.bytes() }, $keep_f64)? {
-            Work::F32(held) => {
-                type $T = f32;
-                let $s: &[f32] = &held;
-                alloc(py, &torch(py)?.getattr("float32")?, &$v.shape, $fill)
-            }
-            Work::F64(held) => {
-                type $T = f64;
-                let $s: &[f64] = held;
-                alloc(py, &torch(py)?.getattr("float64")?, &$v.shape, $fill)
-            }
-        }
-    }};
-}
-
-fn typed_mut<T: Sample>(b: &mut [u8]) -> Result<&mut [T]> {
-    let n = b.len() / std::mem::size_of::<T>();
-    cast_mut(b, n)
-}
-
-/// Per-channel gamma (`gammas[c]`), or its inverse.
-#[pyfunction]
-fn plane_gamma<'py>(
-    x: &Bound<'py, PyAny>,
-    gammas: Vec<f64>,
-    invert: bool,
-) -> PyResult<Bound<'py, PyAny>> {
-    let x = readable(x, "image data")?;
-    let v = view(&x)?;
-    let t = threads_of(None)?;
-    let channels = v.shape.first().copied().unwrap_or(0);
-    on_work!(x, v, false, |src: T| |dst| {
-        intensity::gamma(src, channels, &gammas, invert, typed_mut::<T>(dst)?, t)
-    })
-}
-
-/// `x * exp(polynomial)` (or divided by it), the field broadcast over channels.
-#[pyfunction]
-fn plane_bias<'py>(
-    x: &Bound<'py, PyAny>,
-    order: usize,
-    coefficients: Vec<f64>,
-    invert: bool,
-) -> PyResult<Bound<'py, PyAny>> {
-    let x = readable(x, "image data")?;
-    let v = view(&x)?;
-    let s = &v.shape;
-    if s.len() != 4 {
-        return Err(PyValueError::new_err(format!(
-            "a volume is (C, X, Y, Z), got {s:?}"
-        )));
-    }
-    let t = threads_of(None)?;
-    let spatial_shape = [s[1], s[2], s[3]];
-    on_work!(x, v, true, |src: T| |dst| {
-        let field = intensity::bias_field(spatial_shape, order, &coefficients, invert)?;
-        intensity::multiply_field(src, &field, typed_mut::<T>(dst)?, t)
-    })
-}
-
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(plane_crop, m)?)?;
-    m.add_function(wrap_pyfunction!(plane_pad, m)?)?;
     m.add_function(wrap_pyfunction!(plane_clone, m)?)?;
-    m.add_function(wrap_pyfunction!(plane_affine_shift, m)?)?;
-    m.add_function(wrap_pyfunction!(plane_gamma, m)?)?;
-    m.add_function(wrap_pyfunction!(plane_bias, m)?)
+    m.add_function(wrap_pyfunction!(plane_affine_shift, m)?)
 }

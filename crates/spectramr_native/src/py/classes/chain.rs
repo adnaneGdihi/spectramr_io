@@ -14,7 +14,7 @@ use super::super::super::transforms::stage::chain::passes;
 use super::super::super::transforms::stage::{DrawKey, Gate, Host, Missing, Node, StageCtx};
 use super::super::plane::err;
 use super::lift::{Lifted, meta_object};
-use super::stages::{self, Plan, Template};
+use super::stages::{self, Plan};
 use super::subject::SubjectCore;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
@@ -61,17 +61,18 @@ pub fn record<'py>(
     owner: u32,
     r: &Record,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let d = match &plan.templates[owner as usize] {
-        Template::Own(d) | Template::Twin(d) => d.bind(py).copy()?,
-    };
+    let entry = plan.templates[owner as usize]
+        .bind(py)
+        .get_item(&r.name)?
+        .ok_or_else(|| {
+            PyTypeError::new_err(format!("no history template is tagged {:?}", r.name))
+        })?;
+    let (name, args): (Bound<'py, PyAny>, Bound<'py, PyDict>) = entry.extract()?;
+    let d = args.copy()?;
     for (k, v) in &r.params {
         d.set_item(k, meta_object(py, v)?)?;
     }
-    Ok(PyTuple::new(
-        py,
-        [r.name.clone().into_pyobject(py)?.into_any(), d.into_any()],
-    )?
-    .into_any())
+    Ok(PyTuple::new(py, [name, d.into_any()])?.into_any())
 }
 
 pub fn warn(py: Python<'_>, ctx: &mut StageCtx) -> PyResult<()> {
@@ -227,53 +228,4 @@ pub fn gate_passes(op: &Bound<'_, PyAny>, subject: &Bound<'_, SubjectCore>) -> P
     let pass = passes(&g, &mut ctx).map_err(err)?;
     subject.get().set_draws(ctx.draws);
     Ok(pass)
-}
-
-/// `apply_transform` of a stock operation: its stage on `subject`, in place, with the inputs
-/// Python derived (`overrides`); no gate and no record of its own.
-#[pyfunction]
-#[pyo3(signature = (op, subject, overrides=None))]
-fn plane_stage_apply<'py>(
-    op: &Bound<'py, PyAny>,
-    subject: &Bound<'py, PyAny>,
-    overrides: Option<&Bound<'py, PyDict>>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let mut plan = Plan::default();
-    let kind: String = op.getattr("_plane_stage")?.extract()?;
-    let stage = stages::stage(&kind, op, overrides, &mut plan)?.ok_or_else(|| {
-        PyTypeError::new_err(format!(
-            "{kind}: its Python inputs were not given to the stage"
-        ))
-    })?;
-    let base = PyDict::new(op.py());
-    for k in ["include", "exclude", "copy"] {
-        base.set_item(k, op.getattr(k)?)?;
-    }
-    plan.templates.push(Template::Twin(base.unbind()));
-    let node = Node::Stage {
-        gate: Gate { p: 1.0, name: kind },
-        stage,
-        records: false,
-        id: 0,
-    };
-    run(&plan, &node, subject, true)
-}
-
-/// `Compose.apply_transform`: the members as one chain on `subject`, which the caller owns.
-#[pyfunction]
-fn plane_chain_apply<'py>(
-    op: &Bound<'py, PyAny>,
-    subject: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
-    match plan_of(op)? {
-        Some((plan, node)) => run(&plan, &node, subject, true),
-        None => Err(PyTypeError::new_err(
-            "only a Compose or OneOf runs as a chain",
-        )),
-    }
-}
-
-pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(plane_stage_apply, m)?)?;
-    m.add_function(wrap_pyfunction!(plane_chain_apply, m)?)
 }

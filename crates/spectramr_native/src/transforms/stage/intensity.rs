@@ -10,7 +10,7 @@ use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Meta, Subject};
 use super::super::intensity::{add_noise, znorm};
 use super::super::promote::{Work, working};
-use super::{PerImage, Select, Stage, StageCtx, per_image, put};
+use super::{PerImage, Select, Stage, StageCtx, mask_of, per_image, put};
 
 /// A new float array of `x`'s shape (float32, or float64 when `keep_f64` keeps it) filled by
 /// `f32_fill` or `f64_fill` over the promoted voxels, with the fill's result.
@@ -45,22 +45,7 @@ impl Stage for ZNormalization {
         for name in self.select.names(s, true) {
             let image = s.image(&name)?;
             let x = image.data();
-            let mask = match &self.masks {
-                None => None,
-                Some(m) => {
-                    let m = &m
-                        .iter()
-                        .find(|(k, _)| *k == name)
-                        .ok_or_else(|| Error::Key(name.clone()))?
-                        .1;
-                    if m.itemsize() != 1 || m.shape() != x.shape() {
-                        return Err(Error::Value(
-                            "the mask must be a bool tensor of the image's shape".into(),
-                        ));
-                    }
-                    Some(m.bytes())
-                }
-            };
+            let mask = mask_of(&self.masks, &name, x.shape())?;
             let t = ctx.threads;
             let (out, ok) = on_work(
                 x,

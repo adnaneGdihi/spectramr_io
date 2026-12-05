@@ -81,6 +81,7 @@ pub fn resample_antialiased<T: Pixel>(
 }
 
 /// `Affine`'s parameters as the owner holds them (degrees, RAS translation).
+#[derive(Clone, Copy, Debug)]
 pub struct AffineParams {
     pub scales: [f64; 3],
     pub degrees: [f64; 3],

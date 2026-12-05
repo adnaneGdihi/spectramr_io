@@ -21,6 +21,7 @@ use super::image::{ImageCore, affine_of};
 use super::subject::{SubjectCore, dict};
 use super::subject_items::SCALAR;
 use super::tensor::{from_array, readable, view};
+use numpy::PyArrayMethods;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
@@ -164,6 +165,18 @@ pub fn meta_object<'py>(py: Python<'py>, m: &Meta) -> PyResult<Bound<'py, PyAny>
                 .collect::<PyResult<Vec<_>>>()?,
         )?
         .into_any(),
+        Meta::Floats { shape, values, f32 } => {
+            if *f32 {
+                let v: Vec<f32> = values.iter().map(|&x| x as f32).collect();
+                numpy::PyArray1::from_vec(py, v)
+                    .reshape(shape.clone())?
+                    .into_any()
+            } else {
+                numpy::PyArray1::from_vec(py, values.clone())
+                    .reshape(shape.clone())?
+                    .into_any()
+            }
+        }
         Meta::Map(v) => {
             let d = PyDict::new(py);
             for (k, x) in v {

@@ -4,8 +4,11 @@
 
 use super::super::super::kernels::math::crop_or_pad::{Plan, bounding_box, target_voxels};
 use super::super::super::rng::Stream;
+use super::super::super::transforms::stage::crop_pad::placement;
+use super::super::super::transforms::stage::warp::coarse_points;
 use super::super::plane::{Six, err, six};
 use super::tensor::{readable, view};
+use numpy::{PyArray1, PyArrayDyn, PyArrayMethods};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -43,20 +46,17 @@ fn plane_crop_or_pad_plan(
     only_pad: bool,
     seed: Option<u64>,
 ) -> PyResult<(Option<Six>, Option<Six>)> {
-    let target = target_voxels(target, units, spacing, src).map_err(err)?;
-    let mut plan = Plan::centred(src, target, only_crop, only_pad).map_err(err)?;
-    if let (Some(seed), Some(c)) = (seed, plan.cropping) {
-        let stream = Stream::from_seed(seed);
-        let mut start = [0usize; 3];
-        for (a, (b, e)) in c.iter().enumerate() {
-            let mut s = [0u64; 1];
-            stream
-                .fill_below((b + e + 1) as u64, a as u64, &mut s)
-                .map_err(err)?;
-            start[a] = s[0] as usize;
-        }
-        plan = plan.with_crop_start(start).map_err(err)?;
-    }
+    let stream = seed.map(Stream::from_seed);
+    let plan = placement(
+        src,
+        target,
+        units,
+        spacing,
+        only_crop,
+        only_pad,
+        stream.as_ref(),
+    )
+    .map_err(err)?;
     Ok((six(plan.padding), six(plan.cropping)))
 }
 
@@ -103,7 +103,23 @@ fn plane_below(seed: u64, bound: u64, n: usize) -> PyResult<Vec<u64>> {
     Ok(out)
 }
 
+/// `RandomElasticDeformation.get_params`'s float32 coarse field `(nx, ny, nz, 3)` from the stream
+/// keyed by `seed` (the stage's own draw).
+#[pyfunction]
+fn plane_coarse_field<'py>(
+    py: Python<'py>,
+    seed: u64,
+    shape: [usize; 3],
+    max_displacement: [f64; 3],
+    locked: usize,
+) -> PyResult<Bound<'py, PyArrayDyn<f32>>> {
+    let u =
+        coarse_points(&Stream::from_seed(seed), shape, max_displacement, locked).map_err(err)?;
+    PyArray1::from_vec(py, u).reshape(vec![shape[0], shape[1], shape[2], 3])
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(plane_coarse_field, m)?)?;
     m.add_function(wrap_pyfunction!(plane_uniform, m)?)?;
     m.add_function(wrap_pyfunction!(plane_choose, m)?)?;
     m.add_function(wrap_pyfunction!(plane_crop_or_pad_plan, m)?)?;

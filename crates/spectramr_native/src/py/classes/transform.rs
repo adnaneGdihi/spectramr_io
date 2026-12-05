@@ -98,7 +98,11 @@ fn call<'py>(
         if p < 1.0 && !chain::gate_passes(slf.as_any(), core)? {
             return Ok(data.clone());
         }
-        let copied = !owned && slf.getattr("copy")?.is_truthy()?;
+        // `Crop` copies its patch itself (`_copy_patch`) and runs with the base copy off.
+        let copy_patch = slf
+            .getattr("_copy_patch")
+            .is_ok_and(|v| v.is_truthy().unwrap_or(false));
+        let copied = !owned && (copy_patch || slf.getattr("copy")?.is_truthy()?);
         let work = if copied {
             subject.call_method1("_plane_copy", (false,))?
         } else {

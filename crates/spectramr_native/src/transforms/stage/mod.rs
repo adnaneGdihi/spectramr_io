@@ -11,9 +11,15 @@
 //! subject's draw counter, which every draw advances, as `spectramr.data.plane.draws` keys it.
 //! Peak memory: the stages' own (one output per image at a time); the context holds only keys.
 
+pub mod artifacts;
 pub mod chain;
+pub mod crop_pad;
+pub mod filters;
 pub mod flip;
+pub mod gamma_bias;
 pub mod intensity;
+pub mod resample;
+pub mod warp;
 
 #[cfg(test)]
 mod tests;
@@ -175,6 +181,26 @@ pub fn put(
     data: super::super::sample::Array<'static>,
 ) -> Result<()> {
     s.image_mut(name)?.replace_data(data)
+}
+
+/// Image `name`'s bool mask (its bytes) among `masks`, which must have the image's shape.
+pub fn mask_of<'m>(
+    masks: &'m Option<Vec<(String, super::super::sample::Array<'static>)>>,
+    name: &str,
+    shape: &[usize],
+) -> Result<Option<&'m [u8]>> {
+    let Some(m) = masks else { return Ok(None) };
+    let m = &m
+        .iter()
+        .find(|(k, _)| k == name)
+        .ok_or_else(|| Error::Key(name.to_owned()))?
+        .1;
+    if m.itemsize() != 1 || m.shape() != shape {
+        return Err(Error::Value(
+            "the mask must be a bool tensor of the image's shape".into(),
+        ));
+    }
+    Ok(Some(m.bytes()))
 }
 
 pub fn is_scalar(i: &Image<'_>) -> bool {
