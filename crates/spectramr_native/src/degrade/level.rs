@@ -16,11 +16,11 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
-use super::super::kernels::math::elementwise::sign;
-use super::super::kernels::math::reduce::mean;
+use super::super::kernels::math::elementwise::{sign, try_for_chunks};
+use super::super::kernels::math::reduce::{mean, mean_complex};
 use super::super::masks::traj::linspace_f32;
 use super::domain::mul_real;
-use super::draws::{Kind, Src, for_chunks};
+use super::draws::{Kind, Src};
 use super::{Applied, C32, Ctx, DataMut};
 use std::f32::consts::PI;
 
@@ -107,14 +107,14 @@ pub(super) fn core_gamma(ctx: &Ctx, mut out: DataMut) -> Result<Applied> {
     let eps = 1e-6f32;
     let clamp = |m: f32| if m < eps { eps } else { m };
     match &mut out {
-        DataMut::Complex(z) => for_chunks(z, ctx.threads, |_, piece| {
+        DataMut::Complex(z) => try_for_chunks(z, ctx.threads, |_, piece| {
             for v in piece.iter_mut() {
                 let m = clamp(v.re.hypot(v.im));
                 *v = mul_real(C32::new(v.re / m, v.im / m), m.powf(g));
             }
             Ok(())
         }),
-        DataMut::Real(x) => for_chunks(x, ctx.threads, |_, piece| {
+        DataMut::Real(x) => try_for_chunks(x, ctx.threads, |_, piece| {
             for v in piece.iter_mut() {
                 *v = sign(*v) * clamp(v.abs()).powf(g);
             }
@@ -136,11 +136,8 @@ pub(super) fn core_contrast(ctx: &Ctx, mut out: DataMut) -> Result<Applied> {
     }
     match &mut out {
         DataMut::Complex(z) => {
-            let (sr, si) = z.iter().fold((0f64, 0f64), |(a, b), v| {
-                (a + f64::from(v.re), b + f64::from(v.im))
-            });
-            let m = C32::new((sr / len as f64) as f32, (si / len as f64) as f32);
-            for_chunks(z, ctx.threads, |_, piece| {
+            let m = mean_complex(z, ctx.threads)?;
+            try_for_chunks(z, ctx.threads, |_, piece| {
                 for v in piece.iter_mut() {
                     *v = mul_real(*v - m, s) + m;
                 }
@@ -149,7 +146,7 @@ pub(super) fn core_contrast(ctx: &Ctx, mut out: DataMut) -> Result<Applied> {
         }
         DataMut::Real(x) => {
             let m = mean(x, ctx.threads)?;
-            for_chunks(x, ctx.threads, |_, piece| {
+            try_for_chunks(x, ctx.threads, |_, piece| {
                 for v in piece.iter_mut() {
                     *v = (*v - m) * s + m;
                 }

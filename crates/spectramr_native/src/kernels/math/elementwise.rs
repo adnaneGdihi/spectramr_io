@@ -171,6 +171,22 @@ pub fn same_len(a: usize, b: usize) -> Result<()> {
     Ok(())
 }
 
+/// `f(start, piece)` over `buf` cut into `CHUNK`-element pieces at fixed offsets (`start` is the
+/// piece's first index), the pieces split across `threads`. A piece's work that depends only on
+/// `start` gives a result independent of the thread count.
+pub fn try_for_chunks<T: Send>(
+    buf: &mut [T],
+    threads: usize,
+    f: impl Fn(usize, &mut [T]) -> Result<()> + Sync,
+) -> Result<()> {
+    scoped_par::try_for_each_run(buf, CHUNK, threads, |first, run| {
+        for (k, piece) in run.chunks_mut(CHUNK).enumerate() {
+            f((first + k) * CHUNK, piece)?;
+        }
+        Ok(())
+    })
+}
+
 /// `f` over matching `CHUNK`-element pieces of `src` and `dst`, in runs across `threads`.
 pub fn map_chunks<S: Sync, D: Send>(
     src: &[S],
@@ -179,11 +195,8 @@ pub fn map_chunks<S: Sync, D: Send>(
     f: impl Fn(&[S], &mut [D]) + Sync,
 ) -> Result<()> {
     same_len(src.len(), dst.len())?;
-    scoped_par::try_for_each_run(dst, CHUNK, threads, |first, run| -> Result<()> {
-        let s = &src[first * CHUNK..first * CHUNK + run.len()];
-        for (d, s) in run.chunks_mut(CHUNK).zip(s.chunks(CHUNK)) {
-            f(s, d);
-        }
+    try_for_chunks(dst, threads, |start, d| {
+        f(&src[start..start + d.len()], d);
         Ok(())
     })
 }

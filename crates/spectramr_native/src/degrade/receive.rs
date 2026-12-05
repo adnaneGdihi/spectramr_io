@@ -16,8 +16,10 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::{Conv, Dir, transform_threads};
+use super::super::kernels::math::elementwise::try_for_chunks;
+use super::super::kernels::select::min_max_by_threads;
 use super::domain::mul_real;
-use super::draws::{Kind, Src, for_chunks, segments};
+use super::draws::{Kind, Src, segments};
 use super::{Applied, C32, Ctx};
 
 fn fft(ctx: &Ctx, buf: &mut [C32], dir: Dir) -> Result<()> {
@@ -44,22 +46,16 @@ fn positive(name: &str, v: f64) -> Result<f64> {
     }
 }
 
-/// NaN-propagating maximum, as `torch.maximum` / `amax`.
-fn nan_max(a: f32, b: f32) -> f32 {
-    if a.is_nan() || b.is_nan() {
-        f32::NAN
-    } else {
-        a.max(b)
-    }
-}
-
-/// `subject_peak`: per sample, `max(amax |Re|, amax |Im|)` floored at `f32::MIN_POSITIVE`.
+/// `subject_peak`: per sample, `max(amax |Re|, amax |Im|)` floored at `f32::MIN_POSITIVE`; a NaN
+/// anywhere in the sample makes it NaN, as `amax` does.
 fn peaks(ctx: &Ctx, k: &[C32]) -> Vec<f32> {
+    let key = |z: C32| {
+        let (a, b) = (z.re.abs(), z.im.abs());
+        if b.is_nan() || b > a { b } else { a }
+    };
     k.chunks(ctx.per_sample())
         .map(|s| {
-            let p = s
-                .iter()
-                .fold(0f32, |m, z| nan_max(nan_max(m, z.re.abs()), z.im.abs()));
+            let p = min_max_by_threads(s, ctx.threads, key).map_or(0.0, |(_, hi)| key(hi));
             if p < f32::MIN_POSITIVE {
                 f32::MIN_POSITIVE
             } else {
@@ -77,7 +73,7 @@ fn per_part(
     f: impl Fn(f32, f32) -> f32 + Sync,
 ) -> Result<()> {
     let n = ctx.per_sample();
-    for_chunks(buf, ctx.threads, |start, piece| {
+    try_for_chunks(buf, ctx.threads, |start, piece| {
         for (s, at, len) in segments(start, piece.len(), n) {
             for z in &mut piece[at..at + len] {
                 *z = C32::new(f(z.re, scalar[s]), f(z.im, scalar[s]));
@@ -110,7 +106,7 @@ pub(super) fn gain_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     }
     fft(ctx, buf, Dir::Forward)?;
     let plane = h * w;
-    for_chunks(buf, ctx.threads, |start, piece| {
+    try_for_chunks(buf, ctx.threads, |start, piece| {
         for (k, z) in piece.iter_mut().enumerate() {
             let i = start + k;
             *z = mul_real(*z, gains[(i / (c * plane)) * h + (i % plane) / w]);

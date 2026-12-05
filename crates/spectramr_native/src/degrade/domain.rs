@@ -9,7 +9,7 @@
 //! Peak memory: one complex (8 B/element) or float32 (4 B/element) copy for a lifted input.
 
 use super::super::core::error::Result;
-use super::draws::for_chunks;
+use super::super::kernels::math::elementwise::try_for_chunks;
 use super::table::{ComplexOp, CoreOp, MagOp};
 use super::{Applied, C32, Ctx, Data, DataMut};
 
@@ -30,7 +30,7 @@ pub(super) fn run_complex(ctx: &Ctx, f: ComplexOp, x: Data, out: DataMut) -> Res
             if f(ctx, &mut work)? == Applied::Identity {
                 out.copy_from_slice(x);
             } else {
-                for_chunks(out, ctx.threads, |start, piece| {
+                try_for_chunks(out, ctx.threads, |start, piece| {
                     for (o, z) in piece.iter_mut().zip(&work[start..]) {
                         *o = z.re.hypot(z.im);
                     }
@@ -51,7 +51,7 @@ pub(super) fn run_magnitude(ctx: &Ctx, f: MagOp, x: Data, out: DataMut) -> Resul
                 out.copy_from_slice(x);
                 return Ok(());
             }
-            for_chunks(out, ctx.threads, |start, piece| {
+            try_for_chunks(out, ctx.threads, |start, piece| {
                 for ((o, z), &m) in piece.iter_mut().zip(&x[start..]).zip(&mag[start..]) {
                     let a = z.im.atan2(z.re);
                     *o = C32::new(m * a.cos(), m * a.sin());

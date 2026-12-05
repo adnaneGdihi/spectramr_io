@@ -48,9 +48,9 @@ fn bits(d: Data) -> Vec<u32> {
 
 #[test]
 fn thread_count_does_not_change_a_bit() {
-    // 2 x 2 x 48 x 64 = 12288 elements: more than one CHUNK, so threads split the work.
-    let shape = [2, 2, 48, 64];
-    let x = cplx(12288);
+    // 2 x 2 x 96 x 128 = 49152 elements: three CHUNKs, so threads split the work.
+    let shape = [2, 2, 96, 128];
+    let x = cplx(49152);
     let xr: Vec<f32> = x.iter().map(|z| z.re).collect();
     let d = Draws::default();
     for (s, name) in all_ops() {

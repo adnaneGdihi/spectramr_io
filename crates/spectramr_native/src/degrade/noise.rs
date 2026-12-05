@@ -22,10 +22,10 @@
 
 use super::super::core::error::Result;
 use super::super::kernels::fft::{Conv, Dir, transform_threads};
-use super::super::kernels::math::elementwise::sign;
+use super::super::kernels::math::elementwise::{CHUNK, sign, try_for_chunks};
 use super::super::kernels::math::reduce::{Ddof, std, sum_sq_f64};
 use super::super::kernels::select::quantile::{QUANTILE_MAX_ELEMS, quantile_torch_threads};
-use super::draws::{CHUNK, Kind, Src, for_chunks, segments};
+use super::draws::{Kind, Src, segments};
 use super::{Applied, C32, Ctx, DataMut};
 
 /// The two normal fields of a call, `n` values per sample each, in the owner's order.
@@ -51,7 +51,7 @@ fn add_noise(
     im: &Src,
     threads: usize,
 ) -> Result<()> {
-    for_chunks(buf, threads, |start, piece| {
+    try_for_chunks(buf, threads, |start, piece| {
         let (mut r, mut i) = ([0f32; CHUNK], [0f32; CHUNK]);
         re.fill(start, &mut r[..piece.len()])?;
         im.fill(start, &mut i[..piece.len()])?;
@@ -123,7 +123,7 @@ pub(super) fn rician(ctx: &Ctx, mag: &mut [f32]) -> Result<Applied> {
         })
         .collect::<Result<Vec<f32>>>()?;
     let (e1, e2) = normal_pair(ctx, "eta1", "eta2")?;
-    for_chunks(mag, ctx.threads, |start, piece| {
+    try_for_chunks(mag, ctx.threads, |start, piece| {
         let (mut a, mut b) = ([0f32; CHUNK], [0f32; CHUNK]);
         e1.fill(start, &mut a[..piece.len()])?;
         e2.fill(start, &mut b[..piece.len()])?;
@@ -179,7 +179,7 @@ fn core_apply(ctx: &Ctx, mut out: DataMut, rician: bool) -> Result<Applied> {
         Ok((a, b))
     };
     match &mut out {
-        DataMut::Complex(z) => for_chunks(z, ctx.threads, |start, piece| {
+        DataMut::Complex(z) => try_for_chunks(z, ctx.threads, |start, piece| {
             let (a, b) = draw(start, piece.len())?;
             for (k, v) in piece.iter_mut().enumerate() {
                 *v += if rician {
@@ -190,7 +190,7 @@ fn core_apply(ctx: &Ctx, mut out: DataMut, rician: bool) -> Result<Applied> {
             }
             Ok(())
         }),
-        DataMut::Real(x) => for_chunks(x, ctx.threads, |start, piece| {
+        DataMut::Real(x) => try_for_chunks(x, ctx.threads, |start, piece| {
             let (a, b) = draw(start, piece.len())?;
             for (k, v) in piece.iter_mut().enumerate() {
                 *v = if rician {
