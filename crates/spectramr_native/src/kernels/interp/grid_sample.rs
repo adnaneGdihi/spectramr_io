@@ -141,8 +141,9 @@ fn sample(p: &[f32], w: usize, ax: Axis, ay: Axis, gx: f32, gy: f32) -> f32 {
 /// `dst[n, c] = grid_sample(src[n, c], grid[n])` in 3-D (trilinear): `src` `[N, C, D, H, W]`,
 /// `grid` `[N, Do, Ho, Wo, 3]` holding `(x, y, z)`, `dst` `[N, C, Do, Ho, Wo]`. torch's 3-D CPU
 /// kernel is scalar (no FMA): weights `(x1 - x)(y1 - y)(z1 - z)` and so on as float32 products in
-/// its order, the eight taps added to 0 in torch's corner order (top-north-west first, x fastest, then y, then z; t/b
-/// along z, n/s along y, w/e along x), a tap outside the volume skipped. Same padding and bounds
+/// its order, the eight taps added to 0 in torch's corner order (top-north-west first, x
+/// fastest, then y, then z; t/b along z, n/s along y, w/e along x), a tap outside the volume
+/// skipped. Same padding and bounds
 /// rule as the 2-D path ([`Axis::at`]).
 #[allow(clippy::too_many_arguments)]
 pub fn grid_sample_3d(
