@@ -14,11 +14,17 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
+use super::super::kernels::math::elementwise::{add_alpha, mul_real};
 use super::kspace::{Mul, Per, centred_freqs, fft2c, ramp, scale, through_kspace};
 use super::{Applied, C32, Ctx};
 
-/// `kspace_phase.GAMMA_BAR_HZ_PER_T`.
-const GAMMA_BAR: f64 = 42.577e6;
+/// `kspace_phase.GAMMA_BAR_HZ_PER_T`, the one native copy.
+pub(super) const GAMMA_BAR: f64 = 42.577e6;
+
+/// `kspace_phase.chemical_shift_pixels`: `γ̄ B0 σ / BW` px (Hz at `bw = 1`), in its float64 order.
+pub(super) fn chemical_shift_pixels(b0: f64, bw: f64, sigma_ppm: f64) -> f64 {
+    GAMMA_BAR * b0 * (sigma_ppm * 1e-6) / bw
+}
 
 pub(super) fn chemical_shift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let (b0, bw) = (ctx.opt_given("b0_T")?, ctx.opt_given("bw_per_pixel_hz")?);
@@ -48,7 +54,7 @@ pub(super) fn chemical_shift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
                     "bw_per_pixel_hz must be > 0; got {bw:?}."
                 )));
             }
-            ctx.theta * (GAMMA_BAR * b0 * (sigma * 1e-6) / bw)
+            ctx.theta * chemical_shift_pixels(b0, bw, sigma)
         }
         _ => over.unwrap_or(ctx.theta * max),
     };
@@ -60,8 +66,10 @@ pub(super) fn chemical_shift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let mut m = ramp(h, w, |_, x| cst * kx[x] * d, ctx.threads)?;
     if let Some(a) = ctx.inputs.get("fat_fraction_map") {
         let f = a.broadcast("chemical_shift", ctx.shape)?;
-        let mut fat: Vec<C32> = buf.iter().zip(&f).map(|(z, &v)| z * v).collect();
-        buf.iter_mut().zip(&f).for_each(|(z, &v)| *z *= 1.0 - v);
+        let mut fat: Vec<C32> = buf.iter().zip(&f).map(|(z, &v)| mul_real(*z, v)).collect();
+        buf.iter_mut()
+            .zip(&f)
+            .for_each(|(z, &v)| *z = mul_real(*z, 1.0 - v));
         fft2c(&mut fat, h, w, Dir::Forward, ctx.threads)?;
         scale(
             &mut fat,
@@ -71,7 +79,9 @@ pub(super) fn chemical_shift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             ctx.threads,
         )?;
         fft2c(&mut fat, h, w, Dir::Inverse, ctx.threads)?;
-        buf.iter_mut().zip(&fat).for_each(|(z, q)| *z += *q);
+        buf.iter_mut()
+            .zip(&fat)
+            .for_each(|(z, q)| *z = add_alpha(*z, *q));
         return Ok(Applied::Done);
     }
     let water = C32::new((1.0 - ff64) as f32, 0.0);

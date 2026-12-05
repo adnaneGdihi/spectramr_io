@@ -18,6 +18,7 @@ use super::super::kernels::fft::Dir;
 use super::super::kernels::math::elementwise::{add_alpha, mul_real};
 use super::draws::{Kind, Src};
 use super::kspace::{Mul, Per, fft2c, scale};
+use super::timing::line_times;
 use super::{Applied, C32, Ctx};
 
 fn positive(name: &str, v: f64) -> Result<f64> {
@@ -65,8 +66,9 @@ pub(super) fn flow_ghosts(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         return Ok(Applied::Done);
     }
     let (a, two_pi) = ((ctx.theta * depth) as f32, std::f64::consts::TAU as f32);
-    let cycles: Vec<f32> = (0..h)
-        .map(|ky| ((f64::from((ky as f64 * (tr * 1e-3)) as f32) / (tc * 1e-3)) % 1.0) as f32)
+    let cycles: Vec<f32> = line_times(h, tr * 1e-3)
+        .iter()
+        .map(|&t| ((t / (tc * 1e-3)) % 1.0) as f32)
         .collect();
     let (n, plane) = (c * h * w, h * w);
     let given = match ctx.inputs.get("vessel_map") {

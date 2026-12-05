@@ -4,30 +4,35 @@
 //! sample's peak (floored at `floor`). A NaN anywhere makes the sample's peak NaN and its support
 //! empty, as torch's `amax`. Returns `B H W` zeros and ones.
 
+use super::super::kernels::select::peak_abs;
+
 /// `SUPPORT_FRACTION` of both owners.
 const FRACTION: f32 = 0.05;
 
-fn nan_max(m: f32, v: f32) -> f32 {
-    if m.is_nan() || v.is_nan() {
-        f32::NAN
-    } else {
-        m.max(v)
-    }
+pub(super) fn object_support(x: &[super::C32], shape: [usize; 4], floor: f32) -> Vec<f32> {
+    object_support_by(|i| x[i].norm(), shape, floor)
 }
 
-pub(super) fn object_support(x: &[super::C32], [b, c, h, w]: [usize; 4], floor: f32) -> Vec<f32> {
+/// [`object_support`] of the magnitudes `mag(i)` at flat index `i` (a real input's `|x|`).
+pub(super) fn object_support_by(
+    mag: impl Fn(usize) -> f32,
+    [b, c, h, w]: [usize; 4],
+    floor: f32,
+) -> Vec<f32> {
     let n = h * w;
     let mut s = Vec::with_capacity(b * n);
-    for sample in x.chunks(c * n).take(b) {
+    for at in (0..b).map(|i| i * c * n) {
+        let mut coils = vec![0f32; c];
         let mag: Vec<f32> = (0..n)
             .map(|p| {
-                (0..c).fold(f32::NEG_INFINITY, |m, k| {
-                    nan_max(m, sample[k * n + p].norm())
-                })
+                coils
+                    .iter_mut()
+                    .enumerate()
+                    .for_each(|(k, v)| *v = mag(at + k * n + p));
+                peak_abs(&coils, |v| v, 0.0)
             })
             .collect();
-        let peak = mag.iter().fold(f32::NEG_INFINITY, |m, &v| nan_max(m, v));
-        let peak = if peak.is_nan() { peak } else { peak.max(floor) };
+        let peak = peak_abs(&mag, |v| v, floor);
         let cut = FRACTION * peak;
         s.extend(mag.iter().map(|&m| f32::from(u8::from(m > cut))));
     }

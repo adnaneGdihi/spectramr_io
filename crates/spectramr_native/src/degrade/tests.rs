@@ -98,7 +98,7 @@ fn names_refusals_and_planned() {
         );
     }
     assert!(matches!(
-        err_of(Source::Registry, "metal_artifact"),
+        err_of(Source::Registry, "gfactor_noise"),
         Error::Unsupported(_)
     ));
     assert!(matches!(
@@ -125,7 +125,7 @@ fn names_refusals_and_planned() {
             })
             .sum()
     };
-    assert_eq!(of(|s| s == Status::Ported), 54);
+    assert_eq!(of(|s| s == Status::Ported), 58);
     assert_eq!(of(|s| s == Status::Refused), 5);
 }
 

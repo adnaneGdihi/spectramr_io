@@ -260,6 +260,8 @@ fn grid_sample_into(
              [N, C, (Do,) Ho, Wo]; got {xs:?}, {gs:?}, {os:?}"
         )));
     }
+    no_overlap(py, x.as_any(), out.as_any())?;
+    no_overlap(py, grid.as_any(), out.as_any())?;
     let pad = interp::grid_sample::Padding::parse(padding_mode).map_err(err)?;
     let t = threads_of(threads)?;
     let (s, g) = (super::c_slice("x", &x)?, super::c_slice("grid", &grid)?);
@@ -309,6 +311,7 @@ fn interpolate_bicubic_into(
             "interpolate_bicubic_into wants x [N, C, H, W], out [N, C, Ho, Wo]; got {xs:?}, {os:?}"
         )));
     }
+    no_overlap(py, x.as_any(), out.as_any())?;
     let t = threads_of(threads)?;
     let s = super::c_slice("x", &x)?;
     let d = super::c_slice_mut("out", &mut out)?;

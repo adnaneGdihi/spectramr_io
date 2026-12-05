@@ -20,7 +20,11 @@ import torch
 from gen_degrade_signal_golden import MASTER, THETAS, inputs
 from spectramr.data.transforms.sim2rank_sources import SOURCES
 from spectramr.infrastructure.physics.degradations.blocks import volume_fields
-from spectramr.infrastructure.physics.degradations.catalogue import flow_vessels, receive_common
+from spectramr.infrastructure.physics.degradations.catalogue import (
+    flow_vessels,
+    metal_chemistry,
+    receive_common,
+)
 from spectramr.infrastructure.physics.degradations.geometry import (
     AcquisitionGeometry,
     AcquisitionMode,
@@ -132,6 +136,66 @@ def field_inputs() -> dict:
     }
 
 
+#: Family iv's transmit ops (``degrade_catalogue_transmit_golden.npz``).
+TRANSMIT = (
+    ("physics_registry", "b1_transmit", "default", {}, volume_fields, "per_sample_rand", ("rand",),
+     ALL),
+    ("physics_registry", "b1_transmit", "vox", {}, volume_fields, "per_sample_rand", ("rand",), TWO),
+    ("physics_registry", "b1_transmit", "gre", {"sequence": "gre", "fa_deg": 30.0}, volume_fields,
+     "per_sample_rand", ("rand",), ("complex",)),
+    ("physics_registry", "b1_transmit", "ernst", {"sequence": "spoiled_gre", "fa_deg": 60.0,
+     "tr_ms": 20.0, "t1_ms": 800.0}, volume_fields, "per_sample_rand", ("rand",), ("complex",)),
+    ("physics_registry", "b1_transmit", "tse", {"sequence": "tse", "kappa_peak": 0.3},
+     volume_fields, "per_sample_rand", ("rand",), ("complex",)),
+    ("physics_registry", "b1_transmit", "kmap", {}, None, None, (), ("complex", "real",
+     "nonfinite")),
+    ("physics_registry", "b1_transmit", "kmap_c", {"sequence": "gre", "fa_deg": 70.0}, None, None,
+     (), ("complex",)),
+    ("physics_registry", "metal_artifact", "default", {}, metal_chemistry, "per_sample_rand",
+     ("rand", "z0"), ALL),
+    ("physics_registry", "metal_artifact", "vox", {}, metal_chemistry, "per_sample_rand",
+     ("rand", "z0"), TWO),
+    ("physics_registry", "metal_artifact", "gre", {"gradient_echo": True, "te_ms": 20.0},
+     metal_chemistry, "per_sample_rand", ("rand", "z0"), TWO),
+    ("physics_registry", "metal_artifact", "strong", {"b0_T": 7.0, "readout_bw_hz_per_px": 100.0,
+     "rf_bandwidth_hz": 400.0, "max_radius_mm": 3.0}, metal_chemistry, "per_sample_rand",
+     ("rand", "z0"), ("complex",)),
+    ("physics_registry", "dielectric_b1", "default", {}, None, None, (), ALL),
+    ("physics_registry", "dielectric_b1", "vox", {"b0_T": 7.0}, None, None, (), TWO),
+    ("physics_registry", "dielectric_b1", "gre", {"b0_T": 7.0, "eps_r": 80.0, "sequence": "gre",
+     "fa_deg": 45.0, "standing_wave_amplitude": 0.3}, None, None, (), ("complex",)),
+)  # fmt: skip
+TRANSMIT_SHAPE = (2, 2, 12, 10)
+TRANSMIT_VOXEL = {
+    ("b1_transmit", "vox"): (3.0, 1.2, 0.9),
+    ("dielectric_b1", "vox"): (5.0, 8.0, 9.0),
+    ("metal_artifact", "vox"): (2.0, 0.8, 0.9),
+    ("dielectric_b1", "gre"): (2.0, 6.0, 7.0),
+}
+
+
+def transmit_inputs() -> dict:
+    rng = np.random.default_rng(7)
+    b, c, h, w = TRANSMIT_SHAPE
+    return {
+        ("b1_transmit", "kmap"): {
+            "kappa_map": rng.uniform(0.6, 1.4, (b, 1, h, w)).astype(np.float32)
+        },
+        ("b1_transmit", "kmap_c"): {
+            "kappa_map": rng.uniform(0.6, 1.4, (1, c, h, w)).astype(np.float32)
+        },
+    }
+
+
+#: Family vi (``degrade_catalogue_geometry_golden.npz``).
+GEOMETRY = (
+    ("physics_registry", "geometric_warp", "default", {}, torch, "rand", ("rand",), ALL),
+    ("physics_registry", "geometric_warp", "m3", {"n_modes": 3, "max_amplitude_px": 3.0}, torch,
+     "rand", ("rand",), TWO),
+)  # fmt: skip
+GEOMETRY_SHAPE = (2, 2, 14, 11)
+
+
 HELPER_FILES = {"degrade_catalogue_fieldwarp_golden.npz": (FIELD_WARPS, (2, 1, 20, 12))}
 
 
@@ -192,3 +256,11 @@ if __name__ == "__main__":
         kspace.write(file, ops, shape)
     kspace.write("degrade_catalogue_inputs_golden.npz", INPUT_OPS, INPUT_SHAPE, given_inputs())
     kspace.write("degrade_catalogue_field_golden.npz", FIELD, FIELD_SHAPE, field_inputs())
+    kspace.write("degrade_catalogue_geometry_golden.npz", GEOMETRY, GEOMETRY_SHAPE)
+    kspace.write(
+        "degrade_catalogue_transmit_golden.npz",
+        TRANSMIT,
+        TRANSMIT_SHAPE,
+        transmit_inputs(),
+        TRANSMIT_VOXEL,
+    )

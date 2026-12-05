@@ -20,18 +20,27 @@ native = pytest.importorskip("spectramr_native")
 GOLDENS = Path(__file__).parent / "goldens"
 FILES = {
     f: np.load(GOLDENS / f"degrade_catalogue_{f}_golden.npz")
-    for f in ("motion", "fieldwarp", "inputs", "field")
+    for f in ("motion", "fieldwarp", "inputs", "field", "transmit", "geometry")
 }
 FFT_RTOL = 1e-6
 #: Owners that return ``x`` at θ = 0 (bitwise there); the others run their arithmetic.
-IDENTITY_AT_ZERO = {"respiratory_motion", "local_intermittent_motion", "b0_drift"}
+IDENTITY_AT_ZERO = {
+    "respiratory_motion",
+    "local_intermittent_motion",
+    "b0_drift",
+    "b1_transmit",
+    "dielectric_b1",
+    "metal_artifact",
+}
 
 
-# The two exceptions to FFT_RTOL, owner decisions pending (README "Session 5").
+# The three exceptions to FFT_RTOL, owner decisions pending (README "Session 5").
 # The field's FFT-pair error enters the output as the phase 2πθ ΔB0.
 SUSCEPTIBILITY_RTOL_PER_PHASE = FFT_RTOL
 # The field's float32 mean follows torch's CPU-dispatched summation order; EPI moves it 8x further.
 B0_GEOMETRIC_RTOL = 4 * FFT_RTOL
+# The mode sum's tail follows torch's dispatched outer-reduction order; the field moves pixels by it.
+GEOMETRIC_WARP_RTOL = 2 * FFT_RTOL
 
 
 def bound(axis, theta):
@@ -40,6 +49,8 @@ def bound(axis, theta):
         return SUSCEPTIBILITY_RTOL_PER_PHASE * (1 + 2 * np.pi * theta)
     if axis == "b0_geometric_distortion":
         return B0_GEOMETRIC_RTOL
+    if axis == "geometric_warp":
+        return GEOMETRIC_WARP_RTOL
     return FFT_RTOL
 
 
@@ -113,6 +124,14 @@ LAYOUTS = {
     # per_sample_rand(B, 4, 4) and torch.rand(B, 2 + 3 * 64).
     "chemical_shift_phase": lambda: {"rand": uniform("chemical_shift_phase", 16 * B, np.float32)},
     "magic_angle": lambda: {"rand": uniform("magic_angle", 194 * B, np.float32)},
+    "b1_transmit": lambda: {"rand": uniform("b1_transmit", 16 * B, np.float32)},
+    # torch.rand(3, n_modes, 1, 1) once per call.
+    "geometric_warp": lambda: {"rand": uniform("geometric_warp", 15, np.float32)},
+    # Stride 4: the centre's three uniforms, then z0.
+    "metal_artifact": lambda: {
+        "rand": uniform("metal_artifact", 4 * B, np.float32).reshape(B, 4)[:, :3].ravel(),
+        "z0": uniform("metal_artifact", 4 * B, np.float32).reshape(B, 4)[:, 3].copy(),
+    },
 }
 
 
@@ -170,6 +189,7 @@ def test_respiratory_shift_is_a_line_phase_linear_in_theta():
         ({"peak_ap_scale": 1.0}, "peak_ap_scale"),
         ({"n_states": 1}, "n_states must be an int >= 2; got 1$"),
         ({"n_states": 16.0}, "n_states must be an int >= 2; got 16.0$"),
+        ({"n_states": 2**60}, "n_states must be <= "),
     ],
 )
 def test_respiratory_options_raise_as_the_owner(opts, match):
@@ -235,7 +255,8 @@ def test_an_input_the_op_does_not_read_raises():
 
 
 def test_the_unit_voxel_given_is_the_unknown_voxel():
-    for axis in sorted(VOXEL_AXES):
+    # b1_transmit's owner grid is per-FOV without a voxel size and isotropic mm with one.
+    for axis in sorted(VOXEL_AXES - {"b1_transmit"}):
         np.testing.assert_array_equal(
             degrade(axis, X, 0.7), degrade(axis, X, 0.7, inputs={"voxel_mm": [1.0, 1.0, 1.0]})
         )
@@ -316,3 +337,56 @@ def test_every_ported_voxel_op_requires_voxel_mm():
         out = np.empty_like(X)
         with pytest.raises(ValueError, match="voxel_mm"):
             native.degrade_into("physics_registry", axis, X, out, 0.5, MASTER)
+
+
+def test_spin_echo_transmit_loss_grows_with_theta_inside_the_support_only():
+    # sin³(κ 90°) <= 1 with equality at κ = 1, and |κ - 1| is θ times a fixed map.
+    m = np.abs(X).max(axis=1, keepdims=True)
+    inside = np.broadcast_to(m > 0.05 * m.max(axis=(2, 3), keepdims=True), X.shape)
+    for axis in ("b1_transmit", "dielectric_b1"):
+        opts = {"b0_T": 7.0} if axis == "dielectric_b1" else {}
+        kw = {"options": opts, "inputs": {"voxel_mm": (2.0, 6.0, 7.0)}}
+        gains = [np.abs(degrade(axis, X, t, **kw)) / np.abs(X) for t in (0.2, 0.5, 1.0)]
+        for g in gains:
+            assert (g[inside] <= 1 + 1e-6).all()
+            np.testing.assert_array_equal(g[~inside], 1.0)
+        for lo, hi in pairwise(gains):
+            assert (hi[inside] <= lo[inside] + 1e-6).all()
+        assert (gains[-1][inside] < 1 - 1e-3).any()
+
+
+def test_metal_void_is_nested_in_theta():
+    # Huge bandwidths leave a negligible shift, so the output is x times the void mask.
+    opts = {"readout_bw_hz_per_px": 1e12, "rf_bandwidth_hz": 1e12}
+    tiny = 1e-6 * np.abs(X).max()
+    voids = [np.abs(degrade("metal_artifact", X, t, options=opts)) <= tiny for t in (0.3, 0.6, 1.0)]
+    for lo, hi in pairwise(voids):
+        assert not (lo & ~hi).any()
+    assert voids[-1].sum() > voids[0].sum() > 0
+
+
+@pytest.mark.parametrize(
+    "axis, opts, match",
+    [
+        ("b1_transmit", {"sequence": "gre"}, "needs fa_deg"),
+        ("b1_transmit", {"sequence": "gre", "fa_deg": 130.0}, "fa_deg must be in"),
+        ("b1_transmit", {"fa_deg": 30.0}, "would be ignored"),
+        ("b1_transmit", {"sequence": "epi"}, "no transmit signal model"),
+        ("dielectric_b1", {"eps_r": 0.0}, "must be positive"),
+        ("metal_artifact", {"te_ms": 0.0}, "te_ms must be > 0"),
+        ("metal_artifact", {"delta_chi_ppm": 0.0}, "finite and non-zero"),
+    ],
+)
+def test_transmit_and_metal_options_raise_as_the_owner(axis, opts, match):
+    with pytest.raises(ValueError, match=match):
+        degrade(axis, X, 0.5, options=opts)
+
+
+def test_geometric_warp_peak_displacement_is_linear_in_theta():
+    # One field per call: the warp of a ramp image moves by θ amp at the peak, never more.
+    w = X.shape[3]
+    ramp = np.ascontiguousarray(np.broadcast_to(np.arange(w, dtype=np.complex64), X.shape))
+    moved = [np.abs(degrade("geometric_warp", ramp, t) - ramp).real for t in (0.05, 0.1)]
+    for t, m in zip((0.05, 0.1), moved, strict=True):
+        assert m.max() <= t * 16.0 + 1e-4
+    assert (moved[1] >= moved[0] - 1e-4).all() and moved[1].max() > moved[0].max()

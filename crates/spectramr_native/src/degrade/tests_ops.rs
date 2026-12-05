@@ -49,6 +49,10 @@ const REGISTRY: &[&str] = &[
     "chemical_shift",
     "b0_drift",
     "susceptibility",
+    "b1_transmit",
+    "dielectric_b1",
+    "metal_artifact",
+    "geometric_warp",
 ];
 const CORE: &[&str] = &[
     "gaussian_noise",
@@ -272,4 +276,24 @@ fn gain_drift_keeps_the_centre_line() {
         (ratio - (1.0 + 0.05 / 12.0) / (2.0 * (1.0 + 0.05 * 0.5))).abs() < 1e-4,
         "{ratio}"
     );
+}
+
+#[test]
+fn a_zero_dimension_is_rejected() {
+    let d = Draws::default();
+    for shape in [[0, 1, 4, 4], [1, 0, 4, 4], [1, 1, 0, 4], [1, 1, 4, 0]] {
+        for name in ["b0_drift", "susceptibility", "gibbs"] {
+            let e = run(
+                Source::Registry,
+                name,
+                shape,
+                0.5,
+                Data::Complex(&[]),
+                &[],
+                &d,
+                1,
+            );
+            assert!(matches!(e, Err(Error::Value(_))), "{name} {shape:?}");
+        }
+    }
 }

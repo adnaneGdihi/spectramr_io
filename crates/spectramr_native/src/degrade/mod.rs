@@ -29,12 +29,15 @@ mod fields;
 mod flow;
 mod fold;
 mod geometric;
+mod geowarp;
+mod grid;
 pub mod inputs;
 mod interference;
 mod kspace;
 mod level;
 mod lines;
 mod magic;
+mod metal;
 mod motion;
 mod noise;
 mod phase;
@@ -57,6 +60,8 @@ mod tests_ops;
 #[cfg(test)]
 mod tests_pool;
 mod timing;
+mod transmit;
+mod transmit_signal;
 mod undersample;
 mod warp;
 mod windows;
@@ -170,6 +175,14 @@ impl Ctx<'_> {
         Ok(self.opt_given(name)?.unwrap_or(default))
     }
 
+    /// The number `name`, `None` when absent or given as `None`.
+    pub fn opt_nullable(&self, name: &str) -> Result<Option<f64>> {
+        match self.find(name) {
+            Some(Opt::Null) => Ok(None),
+            _ => self.opt_given(name),
+        }
+    }
+
     /// The number `name`, or the owner's default when absent or `None`.
     pub fn opt_or_none(&self, name: &str, default: f64) -> Result<f64> {
         match self.find(name) {
@@ -265,6 +278,12 @@ fn check_io(shape: [usize; 4], x: &Data, out: &DataMut) -> Result<()> {
     };
     if !same {
         return Err(Error::Type("x and out must have the same dtype".into()));
+    }
+    if shape.contains(&0) {
+        return Err(Error::Value(format!(
+            "shape {shape:?} has a zero dimension; a degradation needs at least one sample, \
+             coil and pixel"
+        )));
     }
     if n != Some(xl) || xl != ol {
         return Err(Error::Value(format!(

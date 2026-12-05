@@ -5,14 +5,13 @@
 //! floored at the float32 `tiny`). Every step in the owner's float32 order (a Python scalar is a
 //! float32 factor); `cos` is libm against SLEEF.
 
-use super::geometric::peak_abs;
-use super::kspace::centred_freqs;
+use super::super::kernels::select::peak_abs;
+use super::grid::unit_axis;
 
 /// One sample's field, `H W`, from its `4 n_modes` draws `r` (mode-major, as `per_sample_rand(B,
 /// n_modes, 4)`).
 pub(super) fn smooth_field(r: &[f32], max_cycles: f32, h: usize, w: usize) -> Vec<f32> {
-    let grid = |n: usize| -> Vec<f32> { centred_freqs(n).iter().map(|v| 2.0 * v).collect() };
-    let (ys, xs) = (grid(h), grid(w));
+    let (ys, xs) = (unit_axis(h), unit_axis(w));
     let pi = std::f64::consts::PI as f32;
     let two_pi = (2.0 * std::f64::consts::PI) as f32;
     let mut f = vec![0f32; h * w];

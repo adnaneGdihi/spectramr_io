@@ -63,6 +63,14 @@ pub fn min_max_by<T: Copy, K: Ordered>(x: &[T], key: impl Fn(T) -> K) -> Option<
     Some((lo.0, hi.0))
 }
 
+/// `key(x).abs().amax().clamp(min=floor)` over `x` ([`min_max_by`]'s rule, so a NaN is kept):
+/// torch's peak magnitude, the one owner for the degrade kernels. 0 then `floor` when empty.
+pub fn peak_abs<T: Copy>(x: &[T], key: impl Fn(T) -> f32, floor: f32) -> f32 {
+    let mag = |v: T| key(v).abs();
+    let m = min_max_by(x, mag).map_or(0.0, |(_, hi)| mag(hi));
+    if m.is_nan() { m } else { m.max(floor) }
+}
+
 /// [`min_max_by`] over `threads` contiguous runs, merged in run order; the result does not
 /// depend on `threads`.
 pub fn min_max_by_threads<T: Copy + Send + Sync, K: Ordered>(

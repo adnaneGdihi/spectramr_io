@@ -11,6 +11,9 @@ VOXEL_AXES = frozenset(
         "b0_drift",
         "gradient_delay",
         "mechanical_vibration",
+        "b1_transmit",
+        "dielectric_b1",
+        "metal_artifact",
     }
 )
 

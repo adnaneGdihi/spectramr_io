@@ -14,13 +14,12 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::select::min_max_by;
+use super::chemical::chemical_shift_pixels;
 use super::draws::{Kind, Src};
 use super::smooth::smooth_field;
 use super::{Applied, Ctx};
 
 const AXIS: &str = "chemical_shift_phase";
-/// `kspace_phase.GAMMA_BAR_HZ_PER_T`.
-const GAMMA_BAR: f64 = 42.577e6;
 
 /// The `fat_map` input as `B` planes, checked as the owner (its 5-D shapes in the messages).
 fn fat_map(ctx: &Ctx) -> Result<Option<Vec<f32>>> {
@@ -86,7 +85,7 @@ pub(super) fn chemical_shift_phase(ctx: &Ctx, buf: &mut [f32]) -> Result<Applied
     if ctx.theta <= 0.0 {
         return Ok(Applied::Identity);
     }
-    let df = -(GAMMA_BAR * b0 * (sigma * 1e-6) / 1.0);
+    let df = -chemical_shift_pixels(b0, 1.0, sigma);
     let te_ms = 1e3 * (1.0 / df.abs()) * (1.0 + 0.5 * ctx.theta * sweep);
     let phi = 2.0 * std::f64::consts::PI * df * te_ms * 1e-3;
     let (cs, sn) = (phi.cos() as f32, phi.sin() as f32);

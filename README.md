@@ -676,7 +676,7 @@ metric tools), each tied to its Rust twin by a parity test. One entry point, `de
 (scope,))` with scope `axis`, `core_library/<axis>` or `twin_native/<axis>`, then the output in the
 input's domain (`match_input_domain` for the registry, `real_input_domain` for the others). Input
 is the loader's canonical `(slices, C, PE, RO)`, complex64 or float32: a 4-D tensor is
-`SLICE_2D`, the only mode the loader binder accepts. An unknown name raises `KeyError`; a known
+`SLICE_2D`, the only mode the loader binder accepts; a zero dimension raises. `respiratory_motion` refuses `n_states` above 2^52 (native only: the owner would allocate per state). An unknown name raises `KeyError`; a known
 name not yet ported raises `NotImplementedError` naming its planned family; the five refused
 pairs raise `ValueError` with the owner's reason. Scanner profiles (`condition`) are not taken:
 the loader binder never passes one.
@@ -698,10 +698,11 @@ the affine (`sim2rank_degradation.py:203`), so a production caller passes it. Re
 
 | input | op | owner | shape |
 |---|---|---|---|
-| `voxel_mm` | every op whose owner is a `VoxelSliceKernel` (`spec.py:126`): read by respiratory_motion, local_intermittent_motion, mechanical_vibration; required and unread (as the owner) by b0_drift, gradient_delay | the loader geometry | `(slice, pe, ro)` mm, or `None` |
+| `voxel_mm` | every op whose owner is a `VoxelSliceKernel` (`spec.py:126`): read by respiratory_motion, local_intermittent_motion, mechanical_vibration, b1_transmit (`None` is the per-FOV grid, not the unit voxel), dielectric_b1, metal_artifact; required and unread (as the owner) by b0_drift, gradient_delay | the loader geometry | `(slice, pe, ro)` mm, or `None` |
 | `vessel_map` | flow_ghosts | `flow_vessels.resolve_vessels` | rank 4, broadcast, clamped to [0, 1] |
 | `coil_covariance` | correlated_coil_noise | `receive_noise.coil_noise_factor` | `C x C` Hermitian PD, any units |
 | `fat_fraction_map` | chemical_shift | `kspace_phase.simulate_chemical_shift` | broadcast to the input |
+| `kappa_map` | b1_transmit | `transmit.b1_transmit_volume` (`lift_maps`) | rank 4 as the input; 5-D with a slice axis of 1; rank <= 3 against `(1, H, W)` |
 
 `external_b0_field` is refused on b0 and b0_geometric_distortion: neither owner delegate
 (`slice2d/fields.py:187` `_delegate_b0`, `:198` `_delegate_b0_geometric`) forwards it and their
@@ -751,7 +752,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 22 | registry | chemical_shift (D16) | iv | k | FFT, water + shifted fat per kx (`kspace::ramp`, `degrade/chemical.rs`); scalar fat fraction only | none | ported |
 | 23 | registry | susceptibility (D17) | iv | img | `bicubic` χ map, dipole kernel through an FFT pair, phase + dropout (`degrade/dipole.rs`) | gen: (H//16+1)(W//16+1) normals per sample | ported |
 | 24 | registry | coil_miscal (D18) | iv | img | smooth ratio map (`cos`), torch `linspace` (`masks::traj::linspace_f32`) | gen: 12 uniforms per sample | ported |
-| 25 | registry | geometric_warp (D20) | vi | img | warp | gen | planned |
+| 25 | registry | geometric_warp (D20) | vi | img | Fourier-mode displacement on torch `linspace`, `grid_sample` (border, align_corners true) of the parts (`degrade/geowarp.rs`) | gen: `3 n_modes` uniforms per call | ported |
 | 26 | registry | gradient_nonlinearity (D21) | vi | img | warp | global | planned |
 | 27 | registry | magic_angle (D22) | iv | img | object support (`degrade/support.rs`), collagen ellipses on its float64 CDF, T2 gain (`degrade/magic.rs`); `foreground_mask` input | global: 194 uniforms per sample | ported |
 | 28 | registry | concomitant_phase (D23) | iii | img | quadratic phase map, torch `linspace` | none | ported |
@@ -761,7 +762,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 32 | registry | resolution_snr (D28) | ii | k | FFT, Gaussian window, per-sample RMS, complex normals | gen: 2 x N normals per sample | ported |
 | 33 | registry | respiratory_motion (D33) | iii | k | line times + breathing trace (`degrade/timing.rs`), AP scale on quantised levels by `warp_slab` (`degrade/slab.rs`, `grid_sample_3d`) gathered per line (`warp::pose_lines_by`), SI line phase (`kspace::ramp`) | gen: 1 float64 uniform per call | ported |
 | 34 | registry | local_intermittent_motion (D34) | iii | k | regional bump field, `warp_slab` (border) for the moved block, `warp::pose_lines_by` (`degrade/regional.rs`) | gen: 1 float64 uniform per call, 8 uniforms per sample | ported |
-| 35 | registry | metal_artifact (D35) | iv | img | field, warp | gen | planned |
+| 35 | registry | metal_artifact (D35) | iv | img | dipole field, GRE `sinc` dephasing, bilinear forward splat in `scatter_add_` order (`degrade/metal.rs`) | gen: 3 + 1 uniforms per sample (second generator `seed + 1`) | ported |
 | 36 | registry | chemical_shift_phase (D36) | iv | img | smooth random field (`degrade/smooth.rs`), fat-water gain (`degrade/fat_water.rs`); `fat_map` input | gen: 16 uniforms per sample | ported |
 | 37 | registry | flow_ghosts (D37) | iii | k | seeded disc vessel map, FFT, per-line modulation | gen: 11 uniforms per sample | ported |
 | 38 | registry | flow_voids (D38) | vii | img | vessel mask | gen | planned |
@@ -777,8 +778,8 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 48 | registry | adc_quantization (D48) | i | k | FFT, per-sample peak, round half-even | none | ported |
 | 49 | registry | antialias_rolloff (D49) | ii | img | Butterworth readout gain; optional k-space noise (FFT) | gen: 2 x N normals per sample (with `noise_sigma`) | ported |
 | 50 | registry | coil_dropout (D50) | v | k | `coils/dropout.rs` (`d50_*`), per-plane FFT for `partial` | ctl: C + 1 uniforms per sample | ported (multicoil) |
-| 51 | registry | b1_transmit (D51) | iv | img | field | gen | planned |
-| 52 | registry | dielectric_b1 (D52) | iv | img | field | none | planned |
+| 51 | registry | b1_transmit (D51) | iv | img | centre-bright + `smooth_field` map on `field_coords` (`degrade/grid.rs`), `object_support`, calibration and signal ratio (`degrade/transmit_signal.rs`); `kappa_map` input | gen: 16 uniforms per sample | ported |
+| 52 | registry | dielectric_b1 (D52) | iv | img | standing wave on the mm grid, calibration and signal ratio (`degrade/transmit.rs`) | none | ported |
 | 53 | registry | imperfect_fat_sat (D53) | vii | img | signal model | gen | planned |
 | 54 | registry | imperfect_inversion (D54) | vii | img | signal model | gen | planned (subject input: qmaps) |
 | 55 | registry | sar_limited_flip (D55) | vii | img | signal model | none | planned |
@@ -810,7 +811,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 For the planned rows the primitives and draws columns come from the inventory's static scan and a
 grep of the RNG calls per kernel module, not from reading each kernel: check a row before relying on it.
 
-Totals: 54 ported, 33 planned (14 of them twin stages), 5 refused, 0 out of scope.
+Totals: 58 ported, 29 planned (14 of them twin stages), 5 refused, 0 out of scope.
 
 ### Parity of the ported pairs (`tests/test_degrade_signal.py`)
 
@@ -923,7 +924,7 @@ float64 uniforms). Worst error over the four θ, of the output's max, given the 
 | b0_geometric_distortion (3) | 1.7e-6 (epi) | 2.1e-6 (epi) | **exception**: `B0_GEOMETRIC_RTOL = 4 FFT_RTOL` | spin_warp < 1e-6; the field's float32 mean (torch's cascade, float64 here) moves an EPI pixel 8x further |
 | susceptibility (2) | 1.4e-6 | 5.7e-7 | **exception**: `SUSCEPTIBILITY_RTOL_PER_PHASE (1 + 2π θ)` | the field's FFT-pair error enters as the phase |
 
-The two **exceptions** to the 1e-6 bound are named constants in the test and wait on the owner:
+The **exceptions** to the 1e-6 bound (two here, `GEOMETRIC_WARP_RTOL` in session 7) are named constants in the test and wait on the owner:
 torch's float32 mean follows its CPU-dispatched summation order, which native does not chase.
 Options the owner's `**kw` delegates swallow (`slice2d/fields.py:187` b0, `:198` b0_geometric,
 `:221` chemical_shift, `:264` magic_angle) raise here: native has no silent fallback.
@@ -949,6 +950,25 @@ from outside [0, 1]), correlated_coil_noise with a complex `coil_covariance` in 
 `fat_map`, real: bitwise), magic_angle 6.8e-7 (`tissue_class="brain"` bitwise). Native draws
 equal the stream at the documented layouts; chemical_shift_phase's gain falls and magic_angle's
 rises monotonically in θ. NaN and inf positions agree on every non-finite case.
+
+Session 7 (`degrade_catalogue_{transmit,geometry}_golden.npz`, `(2, 2, 12, 10)` and `(2, 2, 14,
+11)`; voxel sizes per variant recorded as `voxel__` keys, `kappa_map` as `input__`). Worst error
+over the four θ, of the output's max, given the owner's draws; θ = 0 bitwise for all four (the
+owners return `x`): b1_transmit 3.6e-7 (default, GRE, Ernst with TR, TSE, voxel grid, `kappa_map`
+per sample and per coil), dielectric_b1 2.8e-7 (unit voxel, 7 T with mm voxels, GRE), metal_artifact
+2.5e-7 (spin and gradient echo, mm voxels, a strong field; the splat is in `scatter_add_` order),
+all under `FFT_RTOL`; geometric_warp 1.07e-6, a third **exception**: `GEOMETRIC_WARP_RTOL = 2
+FFT_RTOL`, because torch's `sum(0)` over the modes is sequential for the first 128 pixels and takes
+another, undetermined order for the tail (17 of 26 tail pixels differ by an ulp), and the field
+moves pixels by up to 16 px. NaN and inf positions agree on every non-finite case (metal's
+out-of-FOV sources add `NaN 0` to the clamped edge pixel, as the owner's). Native draws equal the
+stream at the documented layouts (metal: stride 4, `rand` at 0, `z0` at 3). Properties: the
+spin-echo gain of b1_transmit and dielectric_b1 is at most 1 and non-increasing in θ inside the
+support and exactly 1 outside; metal's void is nested in θ; geometric_warp's displacement of a ramp
+is at most `θ max_amplitude_px` and grows with θ. Owner semantics kept on purpose: b1_transmit's
+`voxel_mm=None` is the per-FOV unit grid, not the 1 mm voxel (they differ on a non-square plane).
+Native differences: `t1_ms` is a number only (a T1 map raises), and `kappa_map` keeps the input's
+dtype where a float64 map promotes the owner's output to float64.
 
 At a larger plane (`degrade_large_golden.npz`, `(1, 2, 40, 33)`, odd W): resolution_snr 2.7e-7,
 vd_undersamp 2.8e-7, emi 2.9e-7. Non-finite inputs: NaN and inf positions agree with the owner

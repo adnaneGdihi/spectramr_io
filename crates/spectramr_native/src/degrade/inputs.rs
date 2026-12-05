@@ -1,12 +1,13 @@
 //! Named auxiliary inputs of a degradation (`degrade_into(inputs=...)`): what an owner takes as a
 //! kernel kwarg besides `x` and its options. The acquisition geometry's `voxel_mm`, a subject
 //! image the transform reads through `input_keys` (`vessel_map`, `fat_map`, `qmaps.t1`/`t2`/`pd`)
-//! and a caller's array (`coil_covariance`, `external_b0_field`, `fat_fraction_map`) all arrive
-//! here, one mechanism: an op declares the names it reads (`table::needs`) and any other name
+//! and a caller's array (`coil_covariance`, `fat_fraction_map`, `kappa_map`) all arrive here,
+//! one mechanism: an op declares the names it reads (`table::needs`) and any other name
 //! raises. Values are kept in float64 (complex128 when complex), from which every owner's
 //! `.to(dtype)` rounds exactly. Peak memory: the inputs once, in float64.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::shape::c_strides;
 use super::super::kernels::linalg::eigh::C64;
 use super::Ctx;
 
@@ -112,12 +113,10 @@ impl Input {
         }
         let mut dims = [1usize; 4];
         dims[4 - r..].copy_from_slice(&self.shape);
-        let mut stride = [0usize; 4];
-        let mut acc = 1;
-        for d in (0..4).rev() {
-            stride[d] = if dims[d] == 1 { 0 } else { acc };
-            acc *= dims[d];
-        }
+        let full = c_strides(&dims);
+        let stride: Vec<usize> = (0..4)
+            .map(|d| if dims[d] == 1 { 0 } else { full[d] })
+            .collect();
         let [b, c, h, w] = shape;
         let mut out = Vec::with_capacity(b * c * h * w);
         for i in 0..b {
@@ -136,9 +135,14 @@ impl Input {
 /// silently taken as 1 mm; `None` is the owners' unknown voxel (`voxel_mm_or_unit`, unit sizes).
 /// Three positive finite sizes or it raises, as `mm_to_px`.
 pub(super) fn voxel_mm(ctx: &Ctx, axis: &str) -> Result<[f64; 3]> {
+    Ok(voxel_mm_or_none(ctx, axis)?.unwrap_or([1.0; 3]))
+}
+
+/// [`voxel_mm`] keeping `None` apart, for an owner whose grid differs without a voxel size.
+pub(super) fn voxel_mm_or_none(ctx: &Ctx, axis: &str) -> Result<Option<[f64; 3]>> {
     let Some(a) = ctx.inputs.get("voxel_mm") else {
         if ctx.inputs.stated("voxel_mm") {
-            return Ok([1.0; 3]);
+            return Ok(None);
         }
         return Err(Error::Value(format!(
             "{axis} reads the acquisition geometry's voxel_mm: pass inputs={{'voxel_mm': \
@@ -147,7 +151,7 @@ pub(super) fn voxel_mm(ctx: &Ctx, axis: &str) -> Result<[f64; 3]> {
     };
     let v = a.real()?;
     match <[f64; 3]>::try_from(v) {
-        Ok(s) if s.iter().all(|x| x.is_finite() && *x > 0.0) => Ok(s),
+        Ok(s) if s.iter().all(|x| x.is_finite() && *x > 0.0) => Ok(Some(s)),
         _ => Err(Error::Value(format!(
             "voxel_mm must be three positive sizes (slice, pe, ro); got {v:?}"
         ))),

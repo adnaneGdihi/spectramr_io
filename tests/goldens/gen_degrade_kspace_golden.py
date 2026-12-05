@@ -24,6 +24,10 @@ from spectramr.infrastructure.physics.degradations.catalogue import (
     receive_common,
     receive_noise,
 )
+from spectramr.infrastructure.physics.degradations.geometry import (
+    AcquisitionGeometry,
+    AcquisitionMode,
+)
 from spectramr.infrastructure.physics.degradations.slice2d import blur, fields, sampling_vd_radial
 from spectramr.infrastructure.physics.digital_twin import fields as twin_fields
 from spectramr.infrastructure.physics.digital_twin import kspace_phase, rf_interference
@@ -181,8 +185,9 @@ FILES = {
 }
 
 
-def write(file: str, ops, shape, given=None) -> None:
-    """``given``: ``(axis, variant) -> {input name: array}``, recorded as ``input__`` keys."""
+def write(file: str, ops, shape, given=None, voxel=None) -> None:
+    """``given``: ``(axis, variant) -> {input name: array}``, recorded as ``input__`` keys;
+    ``voxel``: ``(axis, variant) -> voxel_mm``, every case of ``voxel``'s axes recorded."""
     xs = inputs(shape)
     arrays: dict[str, np.ndarray] = {
         "meta__torch": np.array(torch.__version__),
@@ -194,6 +199,11 @@ def write(file: str, ops, shape, given=None) -> None:
         extra = (given or {}).get((axis, variant), {})
         arrays.update({f"input__{axis}__{variant}__{k}": v for k, v in extra.items()})
         bound = SOURCES[source].bind(axis, dict(kwargs), {})
+        geom = GEOM
+        if voxel is not None and axis in {a for a, _ in voxel}:
+            vox = voxel.get((axis, variant))
+            arrays[f"voxel__{axis}__{variant}"] = np.array(json.dumps(vox))
+            geom = AcquisitionGeometry(mode=AcquisitionMode.SLICE_2D, voxel_mm=vox)
         for kind in kinds:
             for theta in THETAS:
                 log: list[torch.Tensor] = []
@@ -204,7 +214,7 @@ def write(file: str, ops, shape, given=None) -> None:
                     for m, a in pairs:
                         stack.enter_context(recorded(m, a, log))
                     kw = {k: torch.from_numpy(v) for k, v in extra.items()}
-                    out = bound.run(xs[kind].clone(), theta, MASTER, geometry=GEOM, inputs=kw)
+                    out = bound.run(xs[kind].clone(), theta, MASTER, geometry=geom, inputs=kw)
                 case = f"{source}__{axis}__{variant}__{kind}__{theta}"
                 arrays[f"out__{case}"] = out.numpy()
                 if len(log) > len(names) and not (names and names[-1] in MERGED):

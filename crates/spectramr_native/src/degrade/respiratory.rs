@@ -47,6 +47,9 @@ fn axis_is_pe(ctx: &Ctx, key: &str, default: &str) -> Result<bool> {
     }
 }
 
+/// Breathing levels above this are not distinguishable in the float64 trace (native-only bound).
+const MAX_STATES: i64 = 1 << 52;
+
 pub(super) fn respiratory(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let (si_pe, ap_pe) = (
         axis_is_pe(ctx, "si_axis", "pe")?,
@@ -87,6 +90,12 @@ pub(super) fn respiratory(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         return bad("tr_s must be > 0", tr);
     }
     let states = match ctx.opt_int("n_states", 16) {
+        Ok(n) if n > MAX_STATES => {
+            return Err(Error::Value(format!(
+                "{AXIS}: n_states must be <= {MAX_STATES} (a level finer than float64 resolves); \
+                 got {n}"
+            )));
+        }
         Ok(n) if n >= 2 => n as f64,
         Ok(n) => {
             return Err(Error::Value(format!(
@@ -121,10 +130,14 @@ pub(super) fn respiratory(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             .map(|&v| (v * top).round_ties_even() as usize)
             .collect();
         let n = if ap_pe { h } else { w };
-        let grids: Vec<Option<Vec<f32>>> = (0..states as usize)
-            .map(|p| {
+        let mut used = level.clone();
+        used.sort_unstable();
+        used.dedup();
+        let grids: Vec<Option<Vec<f32>>> = used
+            .iter()
+            .map(|&p| {
                 let lv = p as f64 / top - u_ref;
-                (lv != 0.0 && level.contains(&p)).then(|| {
+                (lv != 0.0).then(|| {
                     let f = (1.0 / (1.0 + s * lv) - 1.0) as f32;
                     slab_grid(h, w, |i| {
                         let at = if ap_pe { i / w } else { i % w };
@@ -139,7 +152,9 @@ pub(super) fn respiratory(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             buf,
             |_| level.clone(),
             |_, p, src, dst| {
-                let Some(g) = &grids[p] else { return Ok(false) };
+                let Some(g) = used.binary_search(&p).ok().and_then(|i| grids[i].as_ref()) else {
+                    return Ok(false);
+                };
                 warp_slab(g, [c, h, w], src, dst, Padding::Zeros, ctx.threads)?;
                 Ok(true)
             },

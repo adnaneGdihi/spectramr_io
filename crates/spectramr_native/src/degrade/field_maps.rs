@@ -9,7 +9,7 @@
 //!   `exp(-4 strength g / max(max g, 1e-12))`, `g` the squared forward differences (zero past the
 //!   last row and column). Draw `randn`, six normals per sample (the owner's `per_sample_randn`
 //!   under `rng_scope(seed)`); natively the call's stream, so the map is linear in θ. The
-//!   `external_b0_field` seam is not offered (it needs a kernel input). Strength 0 returns the
+//!   `external_b0_field` input is refused (the owner's delegate drops it). Strength 0 returns the
 //!   complexified `x` where the owner rounds through the FFT pair.
 //!
 //! Equivalence given the owner's draws: the map in the owner's float32 order (bitwise), `exp`,
@@ -17,6 +17,7 @@
 //! place, plus one complex and one float32 factor per `(sample, pixel)`.
 
 use super::super::core::error::Result;
+use super::super::kernels::select::peak_abs;
 use super::super::masks::traj::linspace_f32;
 use super::draws::{Kind, Src};
 use super::kspace::{Mul, Per, scale};
@@ -99,14 +100,7 @@ pub(super) fn b0(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
                 gy * gy + gx * gx
             })
             .collect();
-        let top = g.iter().fold(f32::NEG_INFINITY, |m, &v| {
-            if m.is_nan() || v.is_nan() {
-                f32::NAN
-            } else {
-                m.max(v)
-            }
-        });
-        let den = if top.is_nan() { top } else { top.max(1e-12) };
+        let den = peak_abs(&g, |v| v, 1e-12);
         let k = -(4.0 * strength_d) as f32;
         drop.extend(g.iter().map(|&v| (k * (v / den)).exp()));
     }
