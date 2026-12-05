@@ -8,6 +8,7 @@ use super::super::core::error::Result;
 use super::super::core::half::F16;
 use super::super::sample::Array;
 use super::super::sample::cast::{cast_complex, cast_real};
+use super::super::sample::layout::join_pairs;
 use super::super::sample::precision::PrecisionPlan;
 use num_complex::Complex;
 
@@ -59,24 +60,19 @@ pub fn held_kspace(a: Array<'static>, plan: &PrecisionPlan) -> Result<Array<'sta
     };
     let shape = a.shape()[..a.ndim() - 1].to_vec();
     let a = held(a, f)?;
+    // An interleaved (re, im) pair is `join_pairs` with a plane of one element.
     Ok(match f {
         DType::F64 => {
-            let v = a
-                .view::<f64>()?
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|p| Complex::new(p[0], p[1]));
-            Array::owned(&shape, v.collect())?
+            let src = a.view::<f64>()?;
+            let mut out = vec![Complex::new(0.0, 0.0); src.len() / 2];
+            join_pairs(src, 1, &mut out, |v| v);
+            Array::owned(&shape, out)?
         }
         _ => {
-            let v = a
-                .view::<f32>()?
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|p| Complex::new(p[0], p[1]));
-            Array::owned(&shape, v.collect())?
+            let src = a.view::<f32>()?;
+            let mut out = vec![Complex::new(0.0f32, 0.0); src.len() / 2];
+            join_pairs(src, 1, &mut out, |v| v);
+            Array::owned(&shape, out)?
         }
     })
 }

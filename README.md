@@ -1085,7 +1085,10 @@ after a warm-up, fresh child per row, two runs, i5-1145G7, load average about 4:
 
 The owner pays, per item, an HDF5 open, a header XML parse, the unused `reconstruction_rss` read,
 a torchio subject and the pickling of every batch back from the worker; the plane parses the header
-once per file at construction and reads only the slice. Where the plane is not better: four threads
+once per file at construction and reads only the slice. That construction pass costs 13.5 ms for 64
+files and 1024 records (median of 5, warm page cache) against about 0 ms for the owner, which
+defers it to the items; on a network filesystem it is one header read per file at startup. Where
+the plane is not better: four threads
 are no faster than one, because a 32 KiB item is dominated by GIL-held Python (plane images and the
 subject), and the plane's main-process peak at four threads is 8 MiB higher (items in flight). Each
 owner worker's `ru_maxrss` is about 765 MiB, but that counts the pages it shares with its parent
