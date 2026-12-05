@@ -23,9 +23,7 @@ fn grid<'a>(name: &str, a: &'a PyReadonlyArray2<'_, bool>) -> PyResult<(&'a [boo
             "{name} must be a non-empty (H, W) grid, got {h}x{w}"
         )));
     }
-    let s = a
-        .as_slice()
-        .map_err(|_| err(format!("{name} must be C-contiguous")))?;
+    let s = super::c_slice(name, a)?;
     Ok((s, h, w))
 }
 
@@ -45,9 +43,7 @@ fn batch_out<'a>(
     if first_index.checked_add(shape[0] as u64).is_none() {
         return Err(err("first_index + batch overflows u64"));
     }
-    let s = out
-        .as_slice_mut()
-        .map_err(|_| err("out must be C-contiguous"))?;
+    let s = super::c_slice_mut("out", out)?;
     Ok((s, shape[0]))
 }
 

@@ -1,5 +1,10 @@
-//! NIfTI voxel decoding: locate the selected bytes (seek for `.nii`, inflate for `.nii.gz`), then
-//! byte-swap or scale them into the caller's buffer. Scaling is `f32(f64(x) * slope + inter)`,
+//! NIfTI voxel decoding: locate the selected bytes (seek for `.nii`, a forward inflate that stops
+//! at the selection's end for `.nii.gz`), then
+//! byte-swap or scale them into the caller's buffer. With the reader cache on, a `.nii.gz` whose
+//! header-declared stream fits the budget is inflated whole once and served from the cache.
+//! Peak memory: the output, plus the selection's raw bytes when it is scaled, plus one inflated
+//! stream (at most the cache budget) while a cached file is filled; nothing else grows with the
+//! file. Scaling is `f32(f64(x) * slope + inter)`,
 //! two separately rounded f64 operations (never `mul_add`), as `volumes/encodings.py::decode`.
 //!
 //! No rayon here: the reader runs inside forked DataLoader workers, and a child forked after the
@@ -7,15 +12,17 @@
 //! The conversion loops are `multiversion` SIMD and sequential; inflate is sequential anyway.
 
 use super::convert::{scale_into, swap_in_place};
+use super::limits::{inflate_bound, try_zeroed};
 use super::nifti::{DType, Error, Header, Result, fmt_err, header_len, parse_header};
 use super::nifti_complex::scale_complex_into;
 use super::nifti_ext;
-use super::nifti_gzip::inflate;
+use super::nifti_gzip::{At, Stream};
 pub use super::nifti_gzip::{inflate_into, isize_hint};
 use super::read_cache::{self, Block, BlockKey, FileId};
 use super::reader::cast_mut;
 pub use super::volume_select::Select;
 use super::volume_select::select;
+use std::cell::RefCell;
 use std::fs::File;
 use std::io::Read;
 use std::os::unix::fs::FileExt;
@@ -23,9 +30,11 @@ use std::path::Path;
 
 enum Source {
     File(File),
-    /// The inflated stream from byte 0 (header included), at least up to the selection's end.
-    Memory(Vec<u8>),
-    /// The whole inflated stream, shared with the reader cache.
+    /// The compressed file; `fill` inflates forward to the selection and stops at its end.
+    Gz(File),
+    /// The caller holds the inflated stream and decodes with `fill_from`.
+    Caller,
+    /// The inflated stream up to the header-declared end, shared with the reader cache.
     Shared(Block),
 }
 
@@ -91,17 +100,17 @@ fn plan(header: Header, sel: Select, source: Source) -> Result<Opened> {
     })
 }
 
-/// A file as read from disk: the whole compressed stream for gzip (by magic), else the handle.
-/// With the reader cache on, gzip is the whole inflated stream, cached under the file's identity,
-/// so a hit reads no compressed byte.
+/// An opened file, told apart by the gzip magic. With the reader cache on, a gzip file whose
+/// inflated stream fits the budget is that stream, cached under the file's identity, so a hit
+/// reads no compressed byte; a larger one is read forward like an uncached file.
 pub enum Input {
-    Gz(Vec<u8>),
+    Gz(File),
     File(File),
     Inflated(Block),
 }
 
 pub fn read_input(path: &Path) -> Result<Input> {
-    let mut file = File::open(path)?;
+    let file = File::open(path)?;
     let mut head = [0u8; 2];
     if file.read_at(&mut head, 0)? != 2 || head != [0x1f, 0x8b] {
         return Ok(Input::File(file));
@@ -109,16 +118,46 @@ pub fn read_input(path: &Path) -> Result<Input> {
     if read_cache::enabled() {
         let id = FileId::of(&file)?;
         read_cache::note_path(path, id);
-        let block = read_cache::decoded(BlockKey::Inflated(id), || {
-            let mut gz = Vec::new();
-            file.read_to_end(&mut gz)?;
-            inflate(&gz, |_| Ok(None))
-        })?;
-        return Ok(Input::Inflated(block));
+        let key = BlockKey::Inflated(id);
+        if let Some(block) = read_cache::lookup(&key) {
+            return Ok(Input::Inflated(block));
+        }
+        // A stream the budget cannot hold would be inflated whole on every read and dropped.
+        let end = gz_end(&file, Select::All)?;
+        if end as u64 <= read_cache::budget() {
+            let block = read_cache::decoded(key, || inflate_all(&file, end))?;
+            return Ok(Input::Inflated(block));
+        }
     }
+    Ok(Input::Gz(file))
+}
+
+/// The inflated stream up to `end` (the header-declared end), its last member verified.
+fn inflate_all(gz: &File, end: usize) -> Result<Vec<u8>> {
+    let mut out = try_zeroed(end, "the inflated stream")?;
+    let mut s = Stream::of_file(gz);
+    let got = s.read_up_to(&mut out)?;
+    if got < end {
+        // A short stream keeps its `end` bytes of capacity, which the cache does not count.
+        out.truncate(got);
+        out.shrink_to_fit();
+    }
+    s.verify_if_ended()?;
+    Ok(out)
+}
+
+/// The whole compressed file, for the one-shot whole-volume inflate.
+pub fn read_all(file: &File) -> Result<Vec<u8>> {
+    // Sized once from the file length: a growing `Vec` would peak at up to twice the file.
+    let len = usize::try_from(file.metadata()?.len()).unwrap_or(usize::MAX);
     let mut gz = Vec::new();
-    file.read_to_end(&mut gz)?;
-    Ok(Input::Gz(gz))
+    if gz.try_reserve_exact(len).is_err() {
+        return fmt_err(format!(
+            "cannot allocate {len} bytes for the compressed file"
+        ));
+    }
+    At::new(file).read_to_end(&mut gz)?;
+    Ok(gz)
 }
 
 /// Raise unless the selection lies inside the `have` bytes of the file or inflated stream.
@@ -142,11 +181,7 @@ fn check_extent(p: &Opened, have: u64, what: &str) -> Result<()> {
 pub fn plan_stream(stream: &[u8], sel: Select) -> Result<Opened> {
     let len = header_len(stream).filter(|&l| stream.len() >= l);
     let len = len.ok_or_else(|| Error::Value("stream ends inside the NIfTI header".into()))?;
-    let mut p = plan(
-        parse_header(&stream[..len])?,
-        sel,
-        Source::Memory(Vec::new()),
-    )?;
+    let mut p = plan(parse_header(&stream[..len])?, sel, Source::Caller)?;
     check_extent(&p, stream.len() as u64, "inflated stream")?;
     p.extensions = nifti_ext::extensions_of(&p.header, stream.len() as u64, |at, n| {
         let s = usize::try_from(at).unwrap_or(usize::MAX);
@@ -158,7 +193,61 @@ pub fn plan_stream(stream: &[u8], sel: Select) -> Result<Opened> {
     Ok(p)
 }
 
-/// Parse the header and position on the selection; gzip is inflated up to the selection's end.
+/// The plan read from the first inflated bytes of `gz`: only the header is inflated.
+fn plan_gz(gz: &File, sel: Select) -> Result<Opened> {
+    let mut head = [0u8; 540];
+    let got = Stream::of_file(gz).read_up_to(&mut head)?;
+    let len = header_len(&head[..got]).filter(|&l| got >= l);
+    let len = len.ok_or_else(|| Error::Value("stream ends inside the NIfTI header".into()))?;
+    let p = plan(parse_header(&head[..len])?, sel, Source::Caller)?;
+    // Refuse before the caller sizes an output from header fields the file cannot back.
+    check_extent(
+        &p,
+        inflate_bound(gz.metadata()?.len()).max(got as u64),
+        "largest stream this file can inflate to",
+    )?;
+    Ok(p)
+}
+
+/// The header extensions of a `.nii.gz`, walked forward through the inflated stream: only the
+/// flag and the record words are read, the contents are skipped.
+fn gz_extensions(gz: &File, p: &Opened) -> Result<Vec<(i64, i64)>> {
+    let s = RefCell::new(Stream::of_file(gz));
+    let have = inflate_bound(gz.metadata()?.len());
+    nifti_ext::extensions_of(&p.header, have, |at, n| {
+        let mut s = s.borrow_mut();
+        let pos = s.pos as u64;
+        let short = || Error::Value("stream ends inside a header extension".into());
+        let skip = usize::try_from(at.checked_sub(pos).ok_or_else(short)?).map_err(|_| short())?;
+        if s.skip(skip)? != skip {
+            return Err(short());
+        }
+        let mut b = vec![0u8; n];
+        if s.read_up_to(&mut b)? != n {
+            return Err(short());
+        }
+        Ok(b)
+    })
+}
+
+/// ISIZE of the file's last four bytes (the last member's length mod 2^32); 0 for a shorter file.
+pub fn gz_isize(gz: &File) -> Result<usize> {
+    let len = gz.metadata()?.len();
+    let mut tail = [0u8; 4];
+    if len < 4 {
+        return Ok(0);
+    }
+    gz.read_exact_at(&mut tail, len - 4)?;
+    Ok(isize_hint(&tail))
+}
+
+/// One past the last inflated byte a `.nii.gz` read of `sel` needs, from the header alone.
+pub fn gz_end(gz: &File, sel: Select) -> Result<usize> {
+    Ok(plan_gz(gz, sel)?.byte_end())
+}
+
+/// Parse the header and position on the selection. Nothing beyond a gzip header is inflated
+/// here; `fill` inflates forward and stops at the selection's end.
 pub fn open(input: Input, sel: Select) -> Result<Opened> {
     let file = match input {
         Input::File(f) => f,
@@ -168,17 +257,9 @@ pub fn open(input: Input, sel: Select) -> Result<Opened> {
             return Ok(p);
         }
         Input::Gz(gz) => {
-            let mut end = None;
-            let buf = inflate(&gz, |b| {
-                let Some(len) = header_len(b).filter(|&l| b.len() >= l) else {
-                    return Ok(None);
-                };
-                let p = plan(parse_header(&b[..len])?, sel, Source::Memory(Vec::new()))?;
-                end = Some(p.byte_end());
-                Ok(end)
-            })?;
-            let mut p = plan_stream(&buf, sel)?;
-            p.source = Source::Memory(buf);
+            let mut p = plan_gz(&gz, sel)?;
+            p.extensions = gz_extensions(&gz, &p)?;
+            p.source = Source::Gz(gz);
             return Ok(p);
         }
     };
@@ -230,8 +311,20 @@ impl Opened {
     pub fn fill(self, out: &mut [u8]) -> Result<()> {
         let range = self.byte_range();
         match &self.source {
-            Source::Memory(m) => self.fill_from(m, out),
+            Source::Caller => fmt_err("this plan has no source; decode it with fill_from"),
             Source::Shared(m) => self.fill_from(m, out),
+            Source::Gz(gz) if self.scaling.is_none() => {
+                self.inflate_selection(gz, &mut out[..range.len()])?;
+                if self.swap_needed() {
+                    swap_in_place(&mut out[..range.len()], self.header.dtype.swap_unit());
+                }
+                Ok(())
+            }
+            Source::Gz(gz) => {
+                let mut raw = vec![0u8; range.len()];
+                self.inflate_selection(gz, &mut raw)?;
+                self.decode(&raw, out)
+            }
             Source::File(f) if self.scaling.is_none() => {
                 f.read_exact_at(&mut out[..range.len()], range.start as u64)?;
                 if self.swap_needed() {
@@ -245,6 +338,18 @@ impl Opened {
                 self.decode(&raw, out)
             }
         }
+    }
+
+    /// The selection's stored bytes into `raw`: skip to its start, read it, stop. Peak memory
+    /// is the inflater's window, whatever the volume or the stream holds beyond the selection.
+    fn inflate_selection(&self, gz: &File, raw: &mut [u8]) -> Result<()> {
+        let mut s = Stream::of_file(gz);
+        if s.skip(self.byte_start)? == self.byte_start {
+            s.read_up_to(raw)?;
+        }
+        check_extent(self, s.pos as u64, "inflated stream")?;
+        // A whole-volume read ends on the last member's last byte: verify it before returning.
+        s.verify_if_ended()
     }
 
     /// [`Opened::fill`] from an inflated stream that starts at the header.

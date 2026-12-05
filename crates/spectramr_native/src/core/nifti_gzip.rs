@@ -1,9 +1,14 @@
-//! gzip inflate for the NIfTI reader through libdeflate's `_ex` API, which reports the bytes each
-//! member consumed, so concatenated members (the native gzip writer's multi-thread output) are
-//! read in full. `libdeflater` alone stops after the first member.
+//! gzip inflate for the NIfTI reader. [`Stream`] reads forward and stops where the selection
+//! ends; [`inflate_into`] is the one-shot libdeflate path for a whole volume whose size is known,
+//! through the `_ex` API so concatenated members (the native gzip writer's multi-thread output)
+//! are read in full.
 
 use super::nifti::{Result, fmt_err};
+use flate2::bufread::GzDecoder;
 use libdeflate_sys as sys;
+use std::fs::File;
+use std::io::{BufRead, BufReader, ErrorKind, Read};
+use std::os::unix::fs::FileExt;
 
 struct Inflater(*mut sys::libdeflate_decompressor);
 impl Drop for Inflater {
@@ -14,74 +19,154 @@ impl Drop for Inflater {
     }
 }
 
-/// Inflate concatenated gzip members until `want(prefix)` (asked until it returns a size) is
-/// covered or the input ends. Zero padding after the last member is accepted, other bytes raise.
-pub fn inflate(gz: &[u8], mut want: impl FnMut(&[u8]) -> Result<Option<usize>>) -> Result<Vec<u8>> {
-    // SAFETY: allocation has no preconditions; a null result is checked before any use.
-    let d = Inflater(unsafe { sys::libdeflate_alloc_decompressor() });
-    if d.0.is_null() {
-        return fmt_err("libdeflate could not allocate a decompressor");
-    }
-    // ISIZE of the last member: exact for a single member < 4 GiB, a first guess otherwise.
-    let hint = match gz {
-        [.., a, b, c, d] => u32::from_le_bytes([*a, *b, *c, *d]) as usize,
-        _ => 0,
-    };
-    // DEFLATE expands at most 1032:1, so no stream inflates beyond this.
-    let bound = gz.len().saturating_mul(1032);
-    let first = hint.min(bound).max(1 << 16);
-    let mut out: Vec<u8> = Vec::new();
-    if out.try_reserve(first).is_err() {
-        return fmt_err(format!("cannot allocate {first} bytes to inflate"));
-    }
-    let (mut inp, mut target) = (0usize, None::<usize>);
-    while inp < gz.len() && target.is_none_or(|t| out.len() < t) {
-        if gz[inp..].iter().all(|&b| b == 0) {
-            break;
-        }
-        let (mut used, mut wrote) = (0usize, 0usize);
-        let spare = out.capacity() - out.len();
-        // SAFETY: libdeflate reads `gz[inp..]` and writes at most `spare` bytes of `out`'s spare
-        // capacity; `wrote` of them are initialised on success.
-        let r = unsafe {
-            sys::libdeflate_gzip_decompress_ex(
-                d.0,
-                gz[inp..].as_ptr().cast(),
-                gz.len() - inp,
-                out.as_mut_ptr().add(out.len()).cast(),
-                spare,
-                &mut used,
-                &mut wrote,
-            )
+/// The inflated stream of concatenated gzip members, read forward. Time and memory follow the
+/// bytes asked for, so a slice near the start of a volume does not pay for the volume, and a
+/// file cannot make the reader hold more than the header declares. A member's CRC is checked
+/// when a read reaches its end ([`Stream::verify_if_ended`]); a read that stops inside a member
+/// does not reach it.
+pub struct Stream<R: Read> {
+    inner: Members<R>,
+    /// Inflated bytes consumed so far.
+    pub pos: usize,
+}
+
+/// The members one after another. Zero bytes after the last member are padding (tar and some
+/// writers add them); any other byte there raises.
+struct Members<R: Read> {
+    /// `None` once the last member and its padding are consumed.
+    member: Option<GzDecoder<BufReader<R>>>,
+}
+
+/// Position `r` on the next member; `false` at the end of the input or of its zero padding.
+fn next_member(r: &mut impl BufRead) -> std::io::Result<bool> {
+    let mut padded = false;
+    loop {
+        let buf = match r.fill_buf() {
+            Ok(b) => b,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
         };
-        match r {
-            sys::libdeflate_result_LIBDEFLATE_SUCCESS => {
-                // SAFETY: libdeflate initialised `wrote` (<= spare) bytes past the old length.
-                unsafe { out.set_len(out.len() + wrote) };
-                inp += used;
+        match buf.iter().position(|&b| b != 0) {
+            None if buf.is_empty() => return Ok(false),
+            None => {
+                let n = buf.len();
+                r.consume(n);
+                padded = true;
             }
-            sys::libdeflate_result_LIBDEFLATE_INSUFFICIENT_SPACE => {
-                // `reserve(n)` guarantees room for `len + n`: ask for the room already held plus a
-                // doubling, or a buffer shorter than one member never grows and the loop spins.
-                let short = target.map_or(0, |t| t.saturating_sub(out.len())).min(bound);
-                let grow = spare + out.capacity().max(short).max(1 << 16);
-                if out.try_reserve(grow).is_err() {
-                    return fmt_err(format!("cannot allocate {grow} more bytes to inflate"));
-                }
-                continue;
-            }
-            _ => return fmt_err(format!("corrupt gzip member at compressed byte {inp}")),
-        }
-        if target.is_none() {
-            target = want(&out)?;
-            // The target comes from header fields: reserve it only up to what the input can
-            // inflate to, so a corrupt vox_offset ends in the truncation check, not an abort.
-            if let Some(t) = target {
-                let _ = out.try_reserve(t.saturating_sub(out.len()).min(bound));
+            Some(0) if !padded => return Ok(true),
+            Some(_) => {
+                return Err(std::io::Error::new(
+                    ErrorKind::InvalidData,
+                    "bytes other than zero padding after a gzip member",
+                ));
             }
         }
     }
-    Ok(out)
+}
+
+impl<R: Read> Read for Members<R> {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        if out.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            let Some(m) = self.member.as_mut() else {
+                return Ok(0);
+            };
+            match m.read(out) {
+                Ok(0) => {}
+                other => return other,
+            }
+            // The member ended and flate2 has checked its CRC and length.
+            let mut rest = self.member.take().expect("checked above").into_inner();
+            if next_member(&mut rest)? {
+                self.member = Some(GzDecoder::new(rest));
+            }
+        }
+    }
+}
+
+/// A file read forward with `pread`: no shared offset, so a forked worker or a second reader of
+/// the same handle cannot move it.
+pub struct At<'a> {
+    file: &'a File,
+    pos: u64,
+}
+
+impl<'a> At<'a> {
+    pub fn new(file: &'a File) -> Self {
+        Self { file, pos: 0 }
+    }
+}
+
+impl Read for At<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.file.read_at(buf, self.pos)?;
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
+impl<'a> Stream<At<'a>> {
+    /// The compressed bytes are read as the inflater asks for them, 256 KiB at a time.
+    pub fn of_file(file: &'a File) -> Self {
+        Self::new(At::new(file))
+    }
+}
+
+impl<R: Read> Stream<R> {
+    pub fn new(gz: R) -> Self {
+        Self {
+            inner: Members {
+                member: Some(GzDecoder::new(BufReader::with_capacity(256 << 10, gz))),
+            },
+            pos: 0,
+        }
+    }
+
+    /// Fill `out` from the stream; a short count means the stream ended.
+    pub fn read_up_to(&mut self, out: &mut [u8]) -> Result<usize> {
+        let mut got = 0;
+        while got < out.len() {
+            match self.inner.read(&mut out[got..]) {
+                Ok(0) => break,
+                Ok(n) => got += n,
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) => return corrupt(self.pos + got, &e),
+            }
+        }
+        self.pos += got;
+        Ok(got)
+    }
+
+    /// When the bytes read so far end a member, check that member's CRC and what follows it.
+    /// flate2 verifies a member only on the read after its last byte, so a read that stops
+    /// exactly there has not verified it yet. Costs at most one inflated byte.
+    pub fn verify_if_ended(&mut self) -> Result<()> {
+        let mut probe = [0u8; 1];
+        loop {
+            match self.inner.read(&mut probe) {
+                // One more byte exists (not consumed from `pos`'s point of view) or the stream
+                // ended cleanly: either way every member that ended has been checked.
+                Ok(_) => return Ok(()),
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) => return corrupt(self.pos, &e),
+            }
+        }
+    }
+
+    /// Discard `n` bytes; a short count means the stream ended.
+    pub fn skip(&mut self, n: usize) -> Result<usize> {
+        let at = self.pos;
+        let got = std::io::copy(&mut (&mut self.inner).take(n as u64), &mut std::io::sink())
+            .or_else(|e| corrupt(at, &e))? as usize;
+        self.pos += got;
+        Ok(got)
+    }
+}
+
+fn corrupt<T>(at: usize, e: &std::io::Error) -> Result<T> {
+    fmt_err(format!("corrupt gzip stream near inflated byte {at}: {e}"))
 }
 
 /// ISIZE of the last gzip member: the inflated size of a single-member stream below 4 GiB.

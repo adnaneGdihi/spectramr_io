@@ -12,23 +12,30 @@ use numpy::PyArrayMethods;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PySlice, PyTuple};
+use std::fs::File;
 use std::path::PathBuf;
 
 fn err(e: Error) -> PyErr {
     to_py(Opened::FORMAT, e)
 }
 
-/// gzip fast path: inflate straight into one numpy byte buffer sized by ISIZE, then return a
-/// typed view of the voxels (unscaled whole volume) or decode the selection from it. A fresh
+/// Whole-volume gzip fast path: libdeflate inflates straight into one numpy byte buffer, then a
+/// typed view of the voxels is returned (unscaled) or the volume is decoded from it. A fresh
 /// temporary plus a fresh output costs two buffers of first-touch page faults per call; one
-/// buffer, reused by the allocator call after call, costs none. `None` when ISIZE is not the
-/// stream's size (multi-member), so the caller takes the growing-buffer path.
-fn read_gz<'py>(py: Python<'py>, gz: &[u8], sel: Select) -> PyResult<Option<Record<'py>>> {
-    // ISIZE is file-controlled; DEFLATE expands at most 1032:1, so a larger claim is corrupt.
-    let n = nifti_data::isize_hint(gz);
-    if n < 348 || n > gz.len().saturating_mul(1032) {
+/// buffer, reused by the allocator call after call, costs none. `None` unless ISIZE is exactly
+/// the size the header declares (so the file never sizes the buffer on its own word) and the
+/// stream is one member of that size; the caller then takes the streaming path.
+fn read_gz<'py>(py: Python<'py>, file: &File, sel: Select) -> PyResult<Option<Record<'py>>> {
+    // Decided from the header and the last four bytes, before the file is read: a multi-member
+    // or padded file fails this test and must not pay for a whole read it then discards.
+    let (end, n) = py
+        .detach(|| Ok((nifti_data::gz_end(file, sel)?, nifti_data::gz_isize(file)?)))
+        .map_err(err)?;
+    if end != n {
         return Ok(None);
     }
+    let gz = py.detach(|| nifti_data::read_all(file)).map_err(err)?;
+    let gz = gz.as_slice();
     let buf = zeros::<u8>(py, &[n], false)?;
     // SAFETY: a fresh, zero-filled array no other reference sees while `bytes` is live.
     let bytes = unsafe { std::slice::from_raw_parts_mut(buf.data(), n) };
@@ -87,6 +94,7 @@ fn read_nifti<'py>(
     let sel = from_selector(&self::selector(selector, None)).map_err(err)?;
     let input = py.detach(|| nifti_data::read_input(&path)).map_err(err)?;
     if let Input::Gz(gz) = &input
+        && sel == Select::All
         && let Some(found) = read_gz(py, gz, sel)?
     {
         return Ok(found);

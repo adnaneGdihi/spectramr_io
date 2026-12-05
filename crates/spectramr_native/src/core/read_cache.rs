@@ -95,7 +95,7 @@ pub fn enabled() -> bool {
 }
 
 /// A cached block, counted as a hit; `None` when absent or the cache is off.
-fn lookup(key: &BlockKey) -> Option<Block> {
+pub fn lookup(key: &BlockKey) -> Option<Block> {
     if !enabled() {
         return None;
     }

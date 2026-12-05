@@ -102,13 +102,12 @@ fn encode_array(
 ) -> PyResult<Vec<u8>> {
     let comp = compression(compression_name).map_err(PyValueError::new_err)?;
     let filt = filter(filter_name).map_err(PyValueError::new_err)?;
-    let not_contiguous = |_| PyValueError::new_err("array must be C-contiguous");
     if let Ok(a) = array.extract::<PyReadonlyArrayDyn<'_, u8>>() {
-        let s = a.as_slice().map_err(not_contiguous)?;
+        let s = super::c_slice("array", &a)?;
         let shape = a.shape().to_vec();
         py.detach(|| encode(Pixels::U8(s), &shape, comp, filt))
     } else if let Ok(a) = array.extract::<PyReadonlyArrayDyn<'_, u16>>() {
-        let s = a.as_slice().map_err(not_contiguous)?;
+        let s = super::c_slice("array", &a)?;
         let shape = a.shape().to_vec();
         py.detach(|| encode(Pixels::U16(s), &shape, comp, filt))
     } else {

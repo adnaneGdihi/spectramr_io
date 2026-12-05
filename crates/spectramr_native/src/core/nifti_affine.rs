@@ -44,7 +44,9 @@ impl Header {
             vox[2] *= self.pixdim[0];
             for i in 0..3 {
                 for j in 0..3 {
-                    a[i][j] = r[i][j].mul(F80::from_f64(vox[j])).to_f64();
+                    // nibabel forms `dot(R, diag(vox))`, whose sum starts at +0: `-0 + 0 = +0`.
+                    let scaled = r[i][j].mul(F80::from_f64(vox[j]));
+                    a[i][j] = scaled.add(F80::from_f64(0.0)).to_f64();
                 }
                 a[i][3] = self.qoffset[i];
             }

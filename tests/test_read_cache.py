@@ -301,3 +301,22 @@ def test_forking_while_another_thread_reads_never_deadlocks_the_child(tmp_path):
     )
     assert got["resident"] >= 360
     assert got["codes"] == [0] * 60, "a child deadlocked (alarm: -14) or read wrong bytes"
+
+
+def test_a_gzip_volume_larger_than_the_budget_streams_and_is_never_inflated_whole(tmp_path):
+    data = _nifti_data((17, 23, 9), np.int16, seed=5)
+    path = str(_write_nifti(tmp_path / "big.nii.gz", data, slope=1.0, gz="zlib"))
+    want = [_digest(native.read_nifti(path, (Ellipsis, k))[0]) for k in range(3)]
+    body = """
+        native.reader_cache_configure(ARGS[1])
+        got = [digest(native.read_nifti(ARGS[0], (Ellipsis, k))[0]) for k in range(3)]
+        print(json.dumps({"got": got, "stats": native.reader_cache_stats()}))
+    """
+    # Under the stream's size: nothing is decoded for the cache, so nothing is rejected by it.
+    small = _child(body, (path, data.nbytes // 2))
+    assert small["got"] == want
+    assert (small["stats"]["oversize"], small["stats"]["inserts"]) == (0, 0)
+    # With room for it: one inflate, then hits.
+    roomy = _child(body, (path, data.nbytes * 2))
+    assert roomy["got"] == want
+    assert (roomy["stats"]["inserts"], roomy["stats"]["hits"]) == (1, 2)

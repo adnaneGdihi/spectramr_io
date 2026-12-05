@@ -66,3 +66,22 @@ def test_resizing_an_initialised_pool_raises_instead_of_keeping_the_old_size():
 def test_cpu_features_lists_a_baseline_last():
     feats = native.cpu_features()
     assert feats[-1] == "baseline" and native.num_threads() >= 1
+
+
+@pytest.mark.parametrize("order", ["fortran", "transposed"])
+def test_fortran_ordered_arrays_raise_instead_of_being_read_in_memory_order(order):
+    x = (np.arange(54) + 1j * np.arange(54)[::-1]).astype(np.complex64).reshape(6, 9)
+    bad = np.asfortranarray(x) if order == "fortran" else x.T
+    with pytest.raises(ValueError, match="C-contiguous"):
+        native.magnitude(bad)
+    out = np.zeros(bad.shape, dtype=np.float32, order="F")
+    with pytest.raises(ValueError, match="C-contiguous"):
+        native.magnitude_into(np.ascontiguousarray(bad), out)
+    with pytest.raises(ValueError, match="C-contiguous"):
+        native.png_encode(np.asfortranarray(np.arange(12, dtype=np.uint8).reshape(3, 4)))
+    with pytest.raises(ValueError, match="C-contiguous"):
+        native.poisson_disc(np.asfortranarray(np.ones((8, 6), dtype=bool)), 1.0, 1, 1)
+    with pytest.raises(ValueError, match="C-contiguous"):
+        native.poisson_disc_into(
+            np.ones((8, 6), dtype=bool), 1.0, np.zeros((2, 8, 6), dtype=bool, order="F"), 1
+        )

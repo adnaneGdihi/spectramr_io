@@ -1,3 +1,4 @@
+use super::sampler::half_width;
 use super::*;
 
 const H: usize = 40;
@@ -153,4 +154,47 @@ fn a_zero_radius_keeps_every_allowed_bin() {
     let mut out = vec![false; H * W];
     saturate_batch_into(&g, 0, 0, &mut out).unwrap();
     assert_eq!(out, support);
+}
+
+/// The table the linear search built before the closed form, kept as the oracle.
+fn searched_half_width(q: i64, dy: i64, cap: i64) -> i64 {
+    let mut hw = -1i64;
+    while hw < cap && 16 * (dy * dy + (hw + 1) * (hw + 1)) < q * q {
+        hw += 1;
+    }
+    hw
+}
+
+#[test]
+fn closed_form_half_width_equals_the_linear_search() {
+    for q in 0..=260 {
+        for dy in 0..=70 {
+            assert_eq!(
+                half_width(q, dy),
+                searched_half_width(q, dy, i64::MAX),
+                "q={q} dy={dy}"
+            );
+        }
+    }
+    // The largest admitted `q` (`check_params` caps it at 1e9) must not overflow.
+    let q = 1_000_000_000i64;
+    let hw = half_width(q, 3);
+    assert!(16 * (9 + hw * hw) < q * q && 16 * (9 + (hw + 1) * (hw + 1)) >= q * q);
+}
+
+#[test]
+fn a_radius_far_beyond_an_anisotropic_grid_keeps_one_bin_quickly() {
+    // 32 x 1024 at radius 512 took 4.8 s when every disc row was searched up to max(h, w).
+    let (h, w) = (32, 1024);
+    let allowed = vec![true; h * w];
+    let started = std::time::Instant::now();
+    let g = Geometry::new(&allowed, h, w, 512.0, 3.0);
+    let mut out = vec![false; h * w];
+    saturate_batch_into(&g, 1, 0, &mut out).unwrap();
+    assert_eq!(out.iter().filter(|&&k| k).count(), 1);
+    assert!(
+        started.elapsed().as_millis() < 3000, // loose for debug builds
+        "{:?}",
+        started.elapsed()
+    );
 }

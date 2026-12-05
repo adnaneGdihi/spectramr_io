@@ -3,6 +3,7 @@
 //! forward stream, `npz_stream.rs`). Encryption and every other compression method raise.
 
 use super::error::{Error, Result};
+use super::limits::inflate_bound;
 use super::npz_stream::Stream;
 use std::fs::File;
 use std::os::unix::fs::FileExt;
@@ -200,7 +201,7 @@ pub fn read_member(path: &Path, m: &Member) -> Result<Bytes> {
         }
         8 => {
             // DEFLATE expands at most 1032:1: a larger declared size is corrupt, not allocated.
-            if m.size > m.packed.saturating_mul(1032) {
+            if m.size > inflate_bound(m.packed) {
                 return Err(corrupt(&format!(
                     "member {:?} declares {} bytes from {}",
                     m.key, m.size, m.packed

@@ -6,7 +6,8 @@
 //! a lookup gained under 2x on a full read (native/profile/read_cache.py), so it was dropped.
 
 use super::hdf5::{Error, Layout, Plan, Result};
-use super::hdf5_filters::decode_chunk;
+use super::hdf5_filters::{chunk_fits, decode_chunk};
+use super::limits::try_zeroed;
 use super::read_cache::{self, BlockKey, FileId};
 use std::fs::File;
 use std::os::unix::fs::FileExt;
@@ -29,7 +30,7 @@ fn strides(shape: &[u64]) -> Vec<u64> {
 
 /// The first axis that is part of the innermost contiguous run of box `ext` in both arrays.
 fn run_axis(ss: &[u64], ds: &[u64], ext: &[u64]) -> usize {
-    let mut d = ext.len() - 1;
+    let mut d = ext.len().saturating_sub(1);
     while d > 0 && ext[d] == ss[d] && ext[d] == ds[d] {
         d -= 1;
     }
@@ -78,6 +79,16 @@ fn runs(
     }
 }
 
+/// The value of storage that was never written, or a refusal when the file defines none.
+fn unwritten(plan: &Plan) -> Result<&[u8]> {
+    plan.fill.as_deref().ok_or_else(|| {
+        Error::Unsupported(format!(
+            "{}: the selection covers unwritten storage of a dataset with fill_time=never, which has no defined value",
+            plan.name
+        ))
+    })
+}
+
 fn fill(out: &mut [u8], pattern: &[u8]) {
     for c in out.chunks_exact_mut(pattern.len()) {
         c.copy_from_slice(pattern);
@@ -121,7 +132,7 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
     let total = bytes_of(shape)?;
     let b = |x: u64| x as usize * es as usize;
     match &plan.layout {
-        Layout::Contiguous(None, _) => fill(out, &plan.fill),
+        Layout::Contiguous(None, _) => fill(out, unwritten(plan)?),
         Layout::Compact(data) => {
             if (data.len() as u64) < total {
                 return Err(Error::Io(format!(
@@ -193,21 +204,26 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
                 let whole =
                     ext == *dims && ext[..run_axis(dims, &count, &ext)].iter().all(|&x| x == 1);
                 match entries.get(&origin) {
-                    None => runs(dims, &src_o, &count, &dst_o, &ext, |_, t, n| {
-                        fill(&mut out[b(t)..b(t + n)], &plan.fill);
-                        Ok(())
-                    })?,
+                    None => {
+                        let pattern = unwritten(plan)?;
+                        runs(dims, &src_o, &count, &dst_o, &ext, |_, t, n| {
+                            fill(&mut out[b(t)..b(t + n)], pattern);
+                            Ok(())
+                        })?
+                    }
                     Some(e) if whole => {
                         let t0 = b(dst_o.iter().zip(strides(&count)).map(|(o, s)| o * s).sum());
                         decode_chunk(file, file_len, plan, e, &mut out[t0..t0 + chunk_bytes])?
                     }
                     Some(e) => {
+                        let filtered = !plan.filters.is_empty();
+                        chunk_fits(file_len, filtered, e.address, e.size, chunk_bytes)?;
                         // Only a chunk the selection uses partly goes through the cache: a later
                         // selection reuses the rest of it. One used whole decodes as uncached.
                         let blk = match key(e.address) {
                             Some(k) if ext != *dims => {
                                 Some(sized(read_cache::decoded(k, || {
-                                    let mut v = vec![0u8; chunk_bytes];
+                                    let mut v = try_zeroed(chunk_bytes, "an HDF5 chunk")?;
                                     decode_chunk(file, file_len, plan, e, &mut v)?;
                                     Ok(v)
                                 })?)?)

@@ -60,7 +60,12 @@ fn vox_offset_beyond_the_data_raises_instead_of_wrapping() {
         std::fs::write(&zp, &z[..n]).unwrap();
         for p in [&raw, &zp] {
             for sel in [Select::All, Select::Last(4)] {
-                let err = open_path(p, sel).err().expect("must raise");
+                // A `.nii.gz` learns its stream length only by inflating, so it raises in `fill`.
+                let read = open_path(p, sel).and_then(|o| {
+                    let mut out = vec![0u8; o.n_elems * 2];
+                    o.fill(&mut out)
+                });
+                let err = read.expect_err("must raise");
                 assert!(
                     matches!(err, Error::Value(ref m) if m.contains("vox_offset")),
                     "{off} {p:?} {sel:?}: {err}"

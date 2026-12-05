@@ -10,6 +10,7 @@ use super::read_cache::FileId;
 use hdf5_reader::chunk_index::ChunkEntry;
 use hdf5_reader::error::Error as H5Error;
 use hdf5_reader::messages::HdfMessage;
+use hdf5_reader::messages::fill_value::FillTime;
 use hdf5_reader::messages::layout::DataLayout;
 use hdf5_reader::{Attribute, Hdf5File};
 use std::collections::HashMap;
@@ -40,7 +41,9 @@ pub struct Plan {
     pub layout: Layout,
     /// (filter id, client data) in the order they were applied on write.
     pub filters: Vec<(u16, Vec<u32>)>,
-    pub fill: Vec<u8>,
+    /// What unwritten storage reads as; `None` under `fill_time=never`, where libhdf5 leaves
+    /// the caller's buffer untouched, so there is no value to return.
+    pub fill: Option<Vec<u8>>,
     pub attrs: Vec<Attribute>,
 }
 
@@ -109,13 +112,14 @@ fn unsupported(e: &H5Error) -> bool {
 const INERT_UNKNOWN: [u16; 3] = [0x09, 0x14, 0x17];
 
 /// A dataset's layout message, filter pipeline and fill value.
-pub type Storage = (Option<DataLayout>, Vec<(u16, Vec<u32>)>, Vec<u8>);
+pub type Storage = (Option<DataLayout>, Vec<(u16, Vec<u32>)>, Option<Vec<u8>>);
 
 /// `(layout, filters, fill)` from a dataset's header messages. A message that moves or
 /// transforms the stored values and is not implemented here raises, so the dataset is never
 /// read as its fill value or as still-filtered bytes.
 pub fn storage(name: &str, messages: &[HdfMessage], elem_size: usize) -> Result<Storage> {
-    let (mut layout, mut filters, mut fill) = (None, Vec::new(), vec![0u8; elem_size]);
+    let (mut layout, mut filters, mut fill) = (None, Vec::new(), Some(vec![0u8; elem_size]));
+    let mut never = false;
     for m in messages {
         match m {
             HdfMessage::DataLayout(l) => layout = Some(l.layout.clone()),
@@ -127,8 +131,13 @@ pub fn storage(name: &str, messages: &[HdfMessage], elem_size: usize) -> Result<
                     .collect()
             }
             HdfMessage::FillValue(f) => {
+                // The format stores 0 = on allocation, 1 = never, 2 = if set; hdf5-reader 0.13
+                // names value 1 `Always`. `native/tests/test_hdf5.py` pins this with an h5py
+                // file. A file can carry both fill messages and only the new one records the
+                // time, so the flag must survive the other message.
+                never |= matches!(f.fill_time, FillTime::Always);
                 if let Some(v) = f.value.as_ref().filter(|v| v.len() == elem_size) {
-                    fill.clone_from(v);
+                    fill = Some(v.clone());
                 }
             }
             HdfMessage::ExternalFiles(_) => {
@@ -149,7 +158,7 @@ pub fn storage(name: &str, messages: &[HdfMessage], elem_size: usize) -> Result<
             _ => {}
         }
     }
-    Ok((layout, filters, fill))
+    Ok((layout, filters, fill.filter(|_| !never)))
 }
 
 impl Open {
@@ -253,6 +262,12 @@ impl Open {
                 // Layout v4 keeps the element size as a trailing chunk dimension.
                 let trailing = dims.len() == ndim + 1 && dims[ndim] as usize == elem.size();
                 let cdims = dims[..if trailing { ndim } else { dims.len() }].to_vec();
+                if ndim == 0 {
+                    // As libhdf5: a scalar dataspace cannot be chunked.
+                    return Err(Error::Io(format!(
+                        "{name}: chunked layout on a scalar dataspace"
+                    )));
+                }
                 if cdims.len() != ndim || cdims.contains(&0) {
                     return Err(Error::Io(format!(
                         "{name}: chunk dims {dims:?} do not fit shape {shape:?}"

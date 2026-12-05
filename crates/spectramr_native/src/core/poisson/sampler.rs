@@ -50,6 +50,15 @@ pub fn quantised_radius(h: usize, w: usize, radius: f64, slope: f64) -> Vec<i32>
     q
 }
 
+/// Largest `hw` with `16 (dy^2 + hw^2) < q^2`, or -1 when the row at `dy` misses the disc.
+pub(super) fn half_width(q: i64, dy: i64) -> i64 {
+    let room = q * q - 16 * dy * dy; // `16 hw^2 < room`
+    if room <= 0 {
+        return -1;
+    }
+    ((room - 1) / 16).isqrt()
+}
+
 impl Geometry {
     /// `allowed` is `(h, w)` row-major; the caller has checked `radius`/`slope`.
     pub fn new(allowed: &[bool], h: usize, w: usize, radius: f64, slope: f64) -> Self {
@@ -57,18 +66,16 @@ impl Geometry {
         let mut distinct = q.clone();
         distinct.sort_unstable();
         distinct.dedup();
-        let cap = h.max(w) as i64; // offsets beyond the grid never land in it
+        // Offsets beyond the grid never land in it, so rows stop at `h - 1` and columns at
+        // `w - 1`: the table costs `distinct * min(reach, h)` whatever the radius.
+        let (row_cap, col_cap) = ((h as i64 - 1).max(0), (w as i64 - 1).max(0));
         let (mut discs, mut spans) = (Vec::new(), Vec::new());
         for &qv in &distinct {
             let qv = i64::from(qv);
-            let reach = (((qv + 3).div_euclid(4)) - 1).clamp(0, cap) as usize;
+            let reach = (((qv + 3).div_euclid(4)) - 1).clamp(0, row_cap) as usize;
             discs.push((reach, spans.len()));
             for dy in -(reach as i64)..=(reach as i64) {
-                let mut hw = -1i64;
-                while hw < cap && 16 * (dy * dy + (hw + 1) * (hw + 1)) < qv * qv {
-                    hw += 1;
-                }
-                spans.push(hw as i32);
+                spans.push(half_width(qv, dy).min(col_cap) as i32);
             }
         }
         let disc_of = q
