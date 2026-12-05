@@ -79,7 +79,13 @@ impl ItemPass {
         Python::attach(|py| -> PyResult<()> {
             let draws = py.import("spectramr.data.plane.draws")?;
             for &i in idx {
+                // Without `load_getitem` the Python path reads a file when the chain first
+                // lifts the image, so a read error is the 'transform' stage's.
+                let mut stage = "load";
                 let lifted = self.source(py, i).and_then(|(s, shared)| {
+                    if !self.load {
+                        stage = "transform";
+                    }
                     let lifted = Lifted::new(&s)?;
                     let mut host = PyHost::new(&self.plan, &s, lifted);
                     host.copy_first = shared;
@@ -96,7 +102,7 @@ impl ItemPass {
                         py,
                         e,
                         format!(
-                            "spectramr.data.plane loader: sample {i}, pass {pass}, stage 'load'"
+                            "spectramr.data.plane loader: sample {i}, pass {pass}, stage '{stage}'"
                         ),
                     )
                 })?;
