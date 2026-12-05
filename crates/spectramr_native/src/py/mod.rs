@@ -10,6 +10,9 @@ mod ismrmrd;
 mod kernels_conv;
 mod kernels_resample;
 mod kernels_select;
+mod masks;
+mod masks_rep;
+mod masks_traj;
 mod mat;
 mod math;
 mod nifti;
@@ -65,6 +68,7 @@ fn c_slice_mut<'a, T: Element, D: Dimension>(
 #[pymodule]
 fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     poisson::register(m)?;
+    masks::register(m)?;
     nifti::register(m)?;
     readers::register(m)?;
     twix::register(m)?;

@@ -6,6 +6,7 @@
 
 pub mod core;
 pub mod kernels;
+pub mod masks;
 #[cfg(feature = "python")]
 mod py;
 pub mod rng;
