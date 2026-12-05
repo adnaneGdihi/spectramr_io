@@ -11,11 +11,13 @@ mod image;
 mod image_ops;
 mod item_pass;
 mod lift;
+mod lift_entries;
 mod loader;
 mod ops;
 mod patches;
 mod queue;
 mod stage_args;
+mod stage_args_project;
 mod stage_args_spatial;
 mod stages;
 mod subject;
@@ -40,5 +42,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     chain_api::register(m)?;
     collate::register(m)?;
     item_pass::register(m)?;
+    stage_args_project::register(m)?;
     draws::register(m)
 }

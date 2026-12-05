@@ -18,6 +18,7 @@ pub mod fill;
 pub mod intensity;
 pub mod kspace;
 pub mod pad_value;
+pub mod project;
 pub mod promote;
 pub mod rescale;
 pub mod spatial;

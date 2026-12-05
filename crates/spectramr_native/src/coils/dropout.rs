@@ -47,7 +47,8 @@ pub fn check_dropout(probability: f64, min_coils: usize) -> Result<()> {
     Ok(())
 }
 
-fn check_served(min_coils: usize, coils: usize) -> Result<()> {
+/// `_checked_count` for `CoilDropout`: `min_coils` below the served coil count.
+pub fn check_served(min_coils: usize, coils: usize) -> Result<()> {
     if min_coils >= coils {
         return Err(Error::Value(format!(
             "data.coils.dropout.min_coils={min_coils} is not below the {coils} coils the subject serves."
