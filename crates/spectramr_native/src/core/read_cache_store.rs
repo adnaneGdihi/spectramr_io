@@ -1,6 +1,7 @@
 //! The reader cache's store: file identity, block keys, and the byte-budgeted LRU of decoded
 //! blocks next to the open-handle map. No locking here; `read_cache` owns the one lock and fork.
 
+use super::body::Encoding;
 use super::error::Result;
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
@@ -49,12 +50,25 @@ pub enum BlockKey {
     H5Chunk(FileId, Arc<str>, u64),
     /// A whole `.nii.gz` stream, inflated.
     Inflated(FileId),
+    /// A MetaImage or NRRD compressed body, inflated: every field that decides its bytes.
+    Body(FileId, BodyKey),
+}
+
+/// What decides a cached body's bytes besides the file: where the stream starts, how it is
+/// encoded and how long it is, and which decoded range the header selects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct BodyKey {
+    pub start: u64,
+    pub encoding: Encoding,
+    pub packed: u64,
+    pub decoded_skip: u64,
+    pub raw_len: u64,
 }
 
 impl BlockKey {
     fn file(&self) -> FileId {
         match self {
-            BlockKey::H5Chunk(id, ..) | BlockKey::Inflated(id) => *id,
+            BlockKey::H5Chunk(id, ..) | BlockKey::Inflated(id) | BlockKey::Body(id, _) => *id,
         }
     }
 }

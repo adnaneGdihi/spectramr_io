@@ -1,8 +1,10 @@
 //! NRRD header (NRRD0001 to NRRD0005): a magic line, `field: value` lines, `#` comments, and a
-//! blank line that ends the header. `key:=value` pairs carry no geometry and are skipped. Fields
-//! are case-insensitive, and a repeated field raises. Refused rather than approximated: the
-//! bzip2, hex and ascii encodings, `data file` lists and printf patterns, and any `space` other
-//! than LPS or RAS. Fields this reader does not use (`kinds`, `measurement frame`, ...) are ignored.
+//! blank line that ends the header; a detached header (`data file`) may end at EOF instead, as
+//! the format allows. `key:=value` pairs carry no geometry and are skipped. Fields are
+//! case-insensitive, and a repeated field raises. Refused rather than approximated: the bzip2,
+//! hex and ascii encodings, and `data file` lists and printf patterns. A `space` other than LPS
+//! or RAS gives no frame, so no affine. Fields this reader does not use (`kinds`,
+//! `measurement frame`, ...) are ignored.
 
 use super::body::Encoding;
 use super::dtype::DType;
@@ -135,12 +137,16 @@ pub fn parse<R: BufRead>(r: &mut R) -> Result<Header> {
     };
     let mut fields: Vec<(String, String)> = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    let mut at_eof = false;
+    // A line ended in its terminator when read_line consumed more bytes than it returned.
+    let mut ended = true;
     loop {
+        let before = consumed;
         let Some(line) = read_line(r, &mut consumed)? else {
-            return Err(Error::Value(
-                "NRRD header ends without the blank line that closes it".into(),
-            ));
+            at_eof = true;
+            break;
         };
+        ended = consumed - before > line.len();
         let s = text(&line)?;
         if s.is_empty() {
             break;
@@ -218,6 +224,16 @@ pub fn parse<R: BufRead>(r: &mut R) -> Result<Header> {
         Some(v) => DataFile::Detached(v.to_string()),
         None => DataFile::Inline,
     };
+    if at_eof && data == DataFile::Inline {
+        return Err(Error::Value(
+            "NRRD header ends without the blank line that closes it".into(),
+        ));
+    }
+    if at_eof && !ended {
+        return Err(Error::Value(
+            "NRRD header ends inside a line (truncated)".into(),
+        ));
+    }
     let space = get("space").and_then(frame);
     let directions = match get("space directions") {
         Some(v) => {

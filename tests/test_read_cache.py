@@ -6,6 +6,7 @@ a fresh interpreter; this process never configures and reads with the cache off.
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import os
@@ -21,6 +22,8 @@ h5py = pytest.importorskip("h5py")
 native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
 
 from test_hdf5 import LAYOUTS, SELECTIONS, _data, _write  # noqa: E402
+from test_metaimage import _data as _mha_data  # noqa: E402
+from test_metaimage import write_mha  # noqa: E402
 from test_nifti import _data as _nifti_data  # noqa: E402
 from test_nifti import write as _write_nifti  # noqa: E402
 
@@ -224,6 +227,104 @@ def test_a_mutated_result_does_not_change_the_next_read(tmp_path):
         path,
     )
     assert got == {"same": True, "writeable": True, "hits": 2}
+
+
+def _gzip_nrrd(path, arr) -> str:
+    # Big-endian int16, gzip, and a byte skip that counts decoded bytes.
+    head = "NRRD0004\ntype: short\ndimension: 3\nsizes: {} {} {}\nendian: big\nencoding: gzip\n"
+    head = head.format(*arr.shape) + "byte skip: 8\n\n"
+    body = gzip.compress(b"JUNKJUNK" + arr.astype(">i2").tobytes(order="F"), mtime=0)
+    path.write_bytes(head.encode() + body)
+    return str(path)
+
+
+@pytest.mark.parametrize("fmt", ["mha", "nrrd"])
+def test_compressed_volume_planes_inflate_the_body_once(tmp_path, fmt):
+    # Each plane of a zlib or gzip body used to re-decode every byte before it; now one miss.
+    if fmt == "mha":
+        arr = _mha_data((6, 5, 4), "float32")
+        path = str(write_mha(tmp_path / "v.mha", arr, big=True, compress=True))
+        reader = "read_metaimage"
+    else:
+        arr = _mha_data((6, 5, 4), "int16")
+        path, reader = _gzip_nrrd(tmp_path / "v.nrrd", arr), "read_nrrd"
+    want = [_digest(getattr(native, reader)(path, (Ellipsis, k))[0]) for k in range(4)]
+    got = _child(
+        """
+        path, reader = ARGS
+        native.reader_cache_configure(1 << 20)
+        read = getattr(native, reader)
+        planes = [digest(read(path, (Ellipsis, k))[0]) for k in range(4)]
+        s = native.reader_cache_stats()
+        print(json.dumps({"planes": planes, "misses": s["misses"], "hits": s["hits"]}))
+        """,
+        (path, reader),
+    )
+    assert got == {"planes": want, "misses": 1, "hits": 3}
+
+
+def _nhdr(path, data, shape, skip, encoding="gzip") -> str:
+    head = "NRRD0004\ntype: short\ndimension: 3\nsizes: {} {} {}\nendian: big\n".format(*shape)
+    path.write_text(head + f"encoding: {encoding}\nbyte skip: {skip}\ndata file: {data}\n")
+    return str(path)
+
+
+def test_headers_over_one_compressed_body_never_share_a_stale_block(tmp_path):
+    # Two volumes in one gzip stream, addressed by headers that differ in byte skip or sizes.
+    a, b = _mha_data((6, 5, 4), "int16"), _mha_data((6, 5, 4), "int16", seed=1)
+    raw = a.astype(">i2").tobytes(order="F") + b.astype(">i2").tobytes(order="F")
+    (tmp_path / "d.gz").write_bytes(gzip.compress(raw, mtime=0))
+    paths = [
+        _nhdr(tmp_path / "v0.nhdr", "d.gz", (6, 5, 4), 0),
+        _nhdr(tmp_path / "v1.nhdr", "d.gz", (6, 5, 4), a.nbytes),
+        _nhdr(tmp_path / "both.nhdr", "d.gz", (6, 5, 8), 0),
+    ]
+    planes = [(p, k) for p in paths for k in range(8 if "both" in p else 4)]
+    want = [_digest(native.read_nrrd(p, (Ellipsis, k))[0]) for p, k in planes]
+    got = _child(
+        """
+        native.reader_cache_configure(1 << 20)
+        out = []
+        for p, k in ARGS:
+            try:
+                out.append(digest(native.read_nrrd(p, (Ellipsis, k))[0]))
+            except ValueError as e:
+                out.append(str(e))
+        print(json.dumps(out))
+        """,
+        planes,
+    )
+    for (p, k), w, g in zip(planes, want, got, strict=True):
+        assert g == w, (os.path.basename(p), k, g)
+
+
+def test_a_zlib_read_is_never_served_a_gzip_block(tmp_path):
+    arr = _mha_data((6, 5, 4), "int16")
+    body = gzip.compress(arr.astype(">i2").tobytes(order="F"), mtime=0)
+    (tmp_path / "d.gz").write_bytes(body)
+    nhdr = _nhdr(tmp_path / "v.nhdr", "d.gz", arr.shape, 0)
+    mhd = tmp_path / "v.mhd"
+    mhd.write_text(
+        "NDims = 3\nDimSize = 6 5 4\nElementType = MET_SHORT\nBinaryDataByteOrderMSB = True\n"
+        f"CompressedData = True\nCompressedDataSize = {len(body)}\nElementDataFile = d.gz\n"
+    )
+    with pytest.raises(ValueError, match="corrupt compressed data"):
+        native.read_metaimage(str(mhd), (Ellipsis, 1))
+    got = _child(
+        """
+        nhdr, mhd = ARGS
+        native.reader_cache_configure(1 << 20)
+        native.read_nrrd(nhdr, (Ellipsis, 0))
+        try:
+            native.read_metaimage(mhd, (Ellipsis, 1))
+            out = "returned"
+        except ValueError as e:
+            out = str(e)
+        print(json.dumps(out))
+        """,
+        (nhdr, str(mhd)),
+    )
+    assert "corrupt compressed data" in got
 
 
 def test_configure_keeps_the_first_budget_and_refuses_a_change():
