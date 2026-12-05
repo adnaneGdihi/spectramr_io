@@ -3,10 +3,14 @@
 //! caller's buffer and swapped in place when the file's byte order differs. Object arrays need
 //! pickle and are refused, as is every dtype without an exact native element type.
 //!
-//! Peak memory: `.npy` and stored `.npz` = output (pread run by run; a whole array is one pread);
-//! deflated `.npz` = output + ~45 KiB of decoder state (the member is streamed, `npz_stream.rs`).
-//! Sizes from the header and the zip directory are checked against the file length before anything
-//! is allocated. No threads; the byte swap is `multiversion` SIMD over the contiguous output.
+//! Runs: a file is pread run by run, a whole array in one pread; short runs close together are
+//! grouped into one window read (`npy_group.rs`).
+//!
+//! Peak memory: `.npy` and stored `.npz` = output + min(64 KiB, group span) + 16 KiB of run
+//! offsets; deflated `.npz` = output + ~45 KiB of decoder state (the member is streamed,
+//! `npz_stream.rs`). Sizes from the header and the zip directory are checked against the file
+//! length before anything is allocated. No threads; the byte swap is `multiversion` SIMD over the
+//! contiguous output.
 //!
 //! Equivalence: bitwise against `np.load` (native/tests/test_npy.py). Differences, each pinned:
 //! - the array comes back native-endian; `disk_dtype` keeps the stored order (`test_npy_matches_np_load`);
@@ -19,7 +23,7 @@ use super::error::{Error, Result};
 use super::npy_read::read_selection;
 use super::npz::{self, Member};
 use super::npz_stream::Stream;
-use super::reader::{Attr, Attrs, Layout, Order, Reader, shape_attr};
+use super::reader::{Attr, Attrs, Layout, Order, Reader, no_geometry, shape_attr};
 use super::select::{Dim, Selector, out_shape, resolve};
 use std::fs::File;
 use std::os::unix::fs::FileExt;
@@ -201,9 +205,9 @@ impl Npy {
         })
     }
 
-    fn from_member(path: &Path, m: Member, sel: &Selector) -> Result<Self> {
+    fn from_member(file: File, m: Member, sel: &Selector) -> Result<Self> {
         let key = Some(m.key.clone());
-        match npz::read_member(path, &m)? {
+        match npz::read_member(file, &m)? {
             npz::Bytes::Stored(file, offset) => {
                 let head = read_head(&file, offset, m.size)?;
                 Self::new(Data::File(file, offset), &head, m.size, sel, key)
@@ -227,7 +231,7 @@ impl Reader for Npy {
         let got = file.read_at(&mut magic, 0)?;
         if magic[..got].starts_with(b"PK") {
             let m = npz::member(&file, path, sel.key.as_deref())?;
-            return Self::from_member(path, m, sel);
+            return Self::from_member(file, m, sel);
         }
         if sel.key.is_some() {
             return Err(Error::Value(format!(
@@ -253,12 +257,8 @@ impl Reader for Npy {
             ("source_format".into(), "npy".into()),
             ("shape_on_disk".into(), shape_attr(&self.shape)),
             ("disk_dtype".into(), Attr::Dtype(self.descr.clone())),
-            ("affine".into(), Attr::None),
-            ("spacing".into(), Attr::None),
-            ("scl_slope".into(), 1.0.into()),
-            ("scl_inter".into(), 0.0.into()),
-            ("scaling_applied".into(), false.into()),
         ];
+        a.extend(no_geometry());
         if let Some(k) = &self.key {
             a.push(("key".into(), k.as_str().into()));
         }

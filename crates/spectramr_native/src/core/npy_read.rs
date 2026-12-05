@@ -8,8 +8,8 @@
 
 use super::error::{Error, Result};
 use super::npy::Data;
+use super::npy_group::Group;
 use super::select::{Dim, for_each_run, for_each_run_sorted};
-use std::os::unix::fs::FileExt;
 
 /// Writes the selection, returning the bytes written and the stored byte the last run ends at.
 pub fn read_selection(
@@ -39,15 +39,28 @@ pub fn read_selection(
         })?;
         return Ok((at, stored_end));
     }
+    let mut group = Group::default();
     for_each_run(shape, dims, |s, n| {
-        let dst = &mut out[at..at + n * size];
+        let (lo, len) = (s * size, n * size);
         match data {
-            Data::File(f, base) => f.read_exact_at(dst, *base + (s * size) as u64)?,
-            Data::Stream(st, base) => st.read_exact_at(*base + (s * size) as u64, dst, key)?,
+            Data::File(f, base) => {
+                if !group.takes(lo, len) {
+                    group.flush(f, *base, out)?;
+                    (group.lo, group.len, group.at) = (lo, len, at);
+                }
+                // `takes` bounds the offset by WINDOW, so it fits.
+                group.offs.push((lo - group.lo) as u32);
+            }
+            Data::Stream(st, base) => {
+                st.read_exact_at(*base + lo as u64, &mut out[at..at + len], key)?
+            }
         }
-        at += n * size;
-        stored_end = stored_end.max((s + n) * size);
+        at += len;
+        stored_end = stored_end.max(lo + len);
         Ok::<(), Error>(())
     })?;
+    if let Data::File(f, base) = data {
+        group.flush(f, *base, out)?;
+    }
     Ok((at, stored_end))
 }

@@ -71,6 +71,18 @@ impl<T: Into<Attr>> From<Option<T>> for Attr {
     }
 }
 
+/// The geometry and scaling keys of a format that has neither: no affine, no spacing, identity
+/// scaling, nothing applied.
+pub fn no_geometry() -> [(String, Attr); 5] {
+    [
+        ("affine".into(), Attr::None),
+        ("spacing".into(), Attr::None),
+        ("scl_slope".into(), 1.0.into()),
+        ("scl_inter".into(), 0.0.into()),
+        ("scaling_applied".into(), false.into()),
+    ]
+}
+
 /// A shape as a tuple of ints.
 pub fn shape_attr<T: Copy + TryInto<i64>>(dims: &[T]) -> Attr {
     Attr::Tuple(

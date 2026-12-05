@@ -5,6 +5,8 @@ returned array is native-endian (torch has no other byte order); ``disk_dtype`` 
 one. Object arrays and dtypes without an exact native element type must raise, never fall back.
 """
 
+import os
+
 import numpy as np
 import pytest
 
@@ -13,6 +15,14 @@ native = pytest.importorskip("spectramr_native", reason="build it first: make -C
 DTYPES = ["?", "i1", "u1", "<i2", ">i2", "<u2", ">u4", "<i8", ">u8", "<f4", ">f4", ">f8"]
 DTYPES += ["<c8", ">c8", "<c16", ">c16"]
 SELECTIONS = [None, (), 1, -1, (Ellipsis, 2), (slice(None, None, -1), 0), (slice(1, 3), Ellipsis)]
+# Short runs that span several 64 KiB read windows of a (64, 48, 40) array, either direction.
+WINDOWED = [
+    (Ellipsis, 3),
+    (slice(None), 5, slice(None, None, 3)),
+    (slice(None, None, 7), Ellipsis, 1),
+    (Ellipsis, slice(None, None, -1)),
+    (slice(None, None, -1), Ellipsis, 2),
+]
 
 
 def _data(dtype, shape=(3, 4, 5)) -> np.ndarray:
@@ -58,6 +68,47 @@ def test_selections_match_numpy_indexing(tmp_path, sel, order):
     got, _ = native.read_npy(str(path), None, sel)
     oracle = np.load(path, mmap_mode="r")
     _same(got, np.asarray(oracle[sel] if sel is not None else oracle))
+
+
+@pytest.mark.parametrize("sel", WINDOWED, ids=str)
+@pytest.mark.parametrize("order", ["C", "F"])
+@pytest.mark.parametrize("dtype", ["<f4", ">c8"])
+def test_short_runs_across_read_windows_match_numpy(tmp_path, sel, order, dtype):
+    want = np.asarray(_data(dtype, (64, 48, 40)), order=order)
+    path = tmp_path / "w.npy"
+    np.save(path, want)
+    got, _ = native.read_npy(str(path), None, sel)
+    _same(got, want[sel])
+
+
+def _io() -> dict[str, int]:
+    with open("/proc/self/io") as f:
+        return {k: int(v) for k, v in (line.split(":") for line in f)}
+
+
+# (shape, selection, bytes read per byte delivered, read syscalls at most): sparse near pairs,
+# descending pairs, and a dense stride whose windows must stay (65,540 reads without them).
+READ_VOLUME = [
+    ((4096, 2, 512), (slice(None, None, 100), slice(None), 0), 4, 200),
+    ((4096, 2, 512), (slice(None, None, -1), slice(None), 0), 4, 8300),
+    ((256, 256, 16), (Ellipsis, 5), 16, 200),
+]
+
+
+@pytest.mark.skipif(not os.path.exists("/proc/self/io"), reason="needs /proc/self/io")
+@pytest.mark.parametrize(("shape", "sel", "ratio", "max_reads"), READ_VOLUME, ids=str)
+def test_short_runs_read_little_more_than_they_deliver(tmp_path, shape, sel, ratio, max_reads):
+    want = _data("<f4", shape)
+    path = tmp_path / "v.npy"
+    np.save(path, want)
+    before = _io()
+    got, _ = native.read_npy(str(path), None, sel)
+    after = _io()
+    _same(got, want[sel])
+    read, calls = after["rchar"] - before["rchar"], after["syscr"] - before["syscr"]
+    # The header, the delivered bytes with their gaps, and one 64 KiB window of slack.
+    assert read <= 4096 + ratio * got.nbytes + (64 << 10), (read, got.nbytes)
+    assert calls <= max_reads, calls
 
 
 @pytest.mark.parametrize("version", [(1, 0), (2, 0), (3, 0)])

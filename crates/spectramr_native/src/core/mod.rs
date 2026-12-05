@@ -56,6 +56,7 @@ mod nifti_gzip;
 pub mod nifti_source;
 mod nifti_x87;
 pub mod npy;
+mod npy_group;
 mod npy_read;
 mod npz;
 mod npz_stream;

@@ -18,7 +18,7 @@ use super::convert::swap_in_place;
 use super::dtype::DType;
 use super::error::{Error, Result};
 use super::limits::inflate_bound;
-use super::reader::{Attr, Attrs, Layout, Order, Reader, shape_attr};
+use super::reader::{Attr, Attrs, Layout, Order, Reader, no_geometry, shape_attr};
 use super::select::{Dim, Selector, gather, out_shape, resolve};
 use png::{BitDepth, ColorType, Decoder, Transformations};
 use std::fs::File;
@@ -115,16 +115,13 @@ impl Reader for Png {
         } else {
             "|u1"
         };
-        Ok(vec![
+        let mut a: Attrs = vec![
             ("source_format".into(), "png".into()),
             ("shape_on_disk".into(), shape_attr(&self.shape)),
             ("disk_dtype".into(), Attr::Dtype(disk.into())),
-            ("affine".into(), Attr::None),
-            ("spacing".into(), Attr::None),
-            ("scl_slope".into(), 1.0.into()),
-            ("scl_inter".into(), 0.0.into()),
-            ("scaling_applied".into(), false.into()),
-        ])
+        ];
+        a.extend(no_geometry());
+        Ok(a)
     }
 
     /// Decodes into `out` directly for the whole image, else into a scratch image and gathers.
@@ -143,20 +140,25 @@ impl Reader for Png {
             &mut scratch
         };
         self.reader.next_frame(image).map_err(decode_err)?;
-        if size == 2 && cfg!(target_endian = "little") {
-            swap_in_place(image, 2);
-        }
-        if !whole {
-            let (src, dst) = (scratch.as_slice(), out);
-            match size {
-                2 => gather(
-                    src.as_chunks::<2>().0,
-                    &self.shape,
-                    &self.dims,
-                    dst.as_chunks_mut::<2>().0,
-                ),
-                _ => gather(src, &self.shape, &self.dims, dst),
+        let swap = size == 2 && cfg!(target_endian = "little");
+        if whole {
+            if swap {
+                swap_in_place(out, 2);
             }
+            return Ok(());
+        }
+        match size {
+            2 => gather(
+                scratch.as_chunks::<2>().0,
+                &self.shape,
+                &self.dims,
+                out.as_chunks_mut::<2>().0,
+            ),
+            _ => gather(&scratch, &self.shape, &self.dims, out),
+        }
+        // The gather moves whole words, so the selection is swapped instead of the image.
+        if swap {
+            swap_in_place(out, 2);
         }
         Ok(())
     }

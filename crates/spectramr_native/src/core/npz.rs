@@ -45,9 +45,8 @@ fn corrupt(what: &str) -> Error {
     Error::Value(format!("corrupt .npz (zip): {what}"))
 }
 
-/// `n` bytes at `at`, refused before allocating when they run past the end of the file.
-fn read(file: &File, at: u64, n: u64) -> Result<Vec<u8>> {
-    let len = file.metadata()?.len();
+/// `n` bytes at `at`, refused before allocating when they run past `len`, the file's length.
+fn read(file: &File, len: u64, at: u64, n: u64) -> Result<Vec<u8>> {
     if at.checked_add(n).is_none_or(|end| end > len) {
         return Err(corrupt(&format!(
             "{n} bytes at {at} run past the end ({len} bytes)"
@@ -61,7 +60,7 @@ fn read(file: &File, at: u64, n: u64) -> Result<Vec<u8>> {
 /// `(entries, size, offset)` of the central directory, from the end records.
 fn directory(file: &File, len: u64) -> Result<(u64, u64, u64)> {
     let tail_len = len.min(22 + 65535);
-    let tail = read(file, len - tail_len, tail_len)?;
+    let tail = read(file, len, len - tail_len, tail_len)?;
     let at = (0..tail.len().saturating_sub(21))
         .rev()
         .find(|&i| u32_at(&tail, i) == 0x0605_4b50)
@@ -75,11 +74,11 @@ fn directory(file: &File, len: u64) -> Result<(u64, u64, u64)> {
     let locator = (len - tail_len + at as u64)
         .checked_sub(20)
         .ok_or_else(|| corrupt("no ZIP64 locator"))?;
-    let l = read(file, locator, 20)?;
+    let l = read(file, len, locator, 20)?;
     if u32_at(&l, 0) != 0x0706_4b50 {
         return Err(corrupt("no ZIP64 locator"));
     }
-    let z = read(file, u64_at(&l, 8), 56)?;
+    let z = read(file, len, u64_at(&l, 8), 56)?;
     if u32_at(&z, 0) != 0x0606_4b50 {
         return Err(corrupt("no ZIP64 end record"));
     }
@@ -111,8 +110,9 @@ fn zip64(extra: &[u8], fields: [&mut u64; 3]) -> Result<()> {
 }
 
 pub fn members(file: &File) -> Result<Vec<Member>> {
-    let (n, size, off) = directory(file, file.metadata()?.len())?;
-    let cd = read(file, off, size)?;
+    let len = file.metadata()?.len();
+    let (n, size, off) = directory(file, len)?;
+    let cd = read(file, len, off, size)?;
     let mut out = Vec::new();
     let mut i = 0;
     for _ in 0..n {
@@ -180,17 +180,17 @@ pub fn member(file: &File, path: &Path, key: Option<&str>) -> Result<Member> {
     Ok(all.swap_remove(pick))
 }
 
-/// The member's bytes: in place when stored, inflated when deflated.
-pub fn read_member(path: &Path, m: &Member) -> Result<Bytes> {
-    let file = File::open(path)?;
-    let head = read(&file, m.local, 30)?;
+/// The member's bytes in `file` (the archive, already open): in place when stored, inflated when
+/// deflated.
+pub fn read_member(file: File, m: &Member) -> Result<Bytes> {
+    let len = file.metadata()?.len();
+    let head = read(&file, len, m.local, 30)?;
     if u32_at(&head, 0) != 0x0403_4b50 {
         return Err(corrupt("local header signature"));
     }
     let data = m.local + 30 + u64::from(u16_at(&head, 26)) + u64::from(u16_at(&head, 28));
     match m.method {
         0 if m.packed == m.size => {
-            let len = file.metadata()?.len();
             if data.checked_add(m.size).is_none_or(|end| end > len) {
                 return Err(corrupt(&format!(
                     "member {:?} runs past the end of the file",
@@ -207,7 +207,6 @@ pub fn read_member(path: &Path, m: &Member) -> Result<Bytes> {
                     m.key, m.size, m.packed
                 )));
             }
-            let len = file.metadata()?.len();
             if data.checked_add(m.packed).is_none_or(|end| end > len) {
                 return Err(corrupt(&format!(
                     "member {:?} runs past the end of the file",
