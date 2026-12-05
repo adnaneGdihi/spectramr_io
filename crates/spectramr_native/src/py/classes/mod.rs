@@ -6,6 +6,7 @@
 
 mod draws;
 mod fill;
+mod filters;
 mod image;
 mod image_ops;
 mod ops;
@@ -14,6 +15,7 @@ mod subject_geom;
 mod subject_items;
 mod tensor;
 mod transform;
+mod warp;
 mod working;
 
 use pyo3::prelude::*;
@@ -24,5 +26,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<transform::TransformCore>()?;
     m.add_function(wrap_pyfunction!(subject_items::_plane_bind, m)?)?;
     ops::register(m)?;
+    warp::register(m)?;
+    filters::register(m)?;
     draws::register(m)
 }
