@@ -913,6 +913,76 @@ each start their own threads. A first version that indexed the field modulo the 
 element was 0.65x on one thread; the plane-wise multiply brought it level. Not measured: other
 CPUs, the cluster, the batch layout `(16, 1, 320, 320)`.
 
+## Collate strategies (`collate/`, `py/collate*.rs`, not wired)
+
+`src/spectramr/data/plane/collation/` gives each strategy of `data/collation/strategies.py` the
+owner's signature, plus `threads=` and `out=` (caller-owned tensors, shapes from `layout(batch)`).
+Rust plans each key (stack, centre-pad, squeeze, depth fold, slab fold, sequence pad or truncate,
+physics end-pad, graph concatenation) and moves the bytes with the one stack, gather and permute
+kernels, GIL released. Python keeps the walk over item containers: torch's own `default_collate`
+walk with the tensor leaf on `plane_stack`, and the PyG `Batch` object around the flat arrays from
+`graph_cat` and `graph_batch_vector` (owner ruling). Parity is bitwise against the owner
+(`tests/unit/data/plane/collation/`): same keys in the same order, dtypes, shapes, bytes, lists,
+pad records, error classes and messages.
+
+| Inventory row (`data/collation/`) | Rust / plane entry | Parity |
+|---|---|---|
+| `CollateStrategy` (ABC) | not ported: an interface, no behaviour | — |
+| `ImageCollateStrategy` | `collate::image`, `collate_image("image", ...)`; `collate::subjects` for `sample::Subject` items | bitwise; f32, f64, c64, f16, ragged, squeeze, flatten, variable shapes, NaN/inf refusal |
+| `SlabCollateStrategy` | `collate::slab`, `collate_image("slab", ...)` | bitwise; `middle` target is contiguous (owner: strided view) |
+| `GraphCollateStrategy` | `collate::graph`, `graph_cat`, `graph_batch_vector` | bitwise on attributes, `batch`, `ptr`, `_slice_dict`, `_inc_dict`, `follow_batch`, `to_data_list`; homogeneous `Data`, tensor attributes only |
+| `SequenceCollateStrategy` | `collate::sequence`, `collate_sequence` | bitwise; zeros and repeat, truncation, f32, i64, c64 |
+| `MixedModalityCollateStrategy` | Python composition over plane strategies | bitwise |
+| `RobustCollateStrategy` | torch walk, `plane_stack` leaf | bitwise |
+| `FlowCollateStrategy` | key check, torch walk, `plane_stack` leaf | bitwise |
+| `PhysicsCollateStrategy` | `collate::physics`, `collate_physics_column` | bitwise; dict, tuple, tensor, 1-D, 2-D, N-D |
+| `CollateStrategyFactory` | `factory.create`, name check `collate_strategy` | same names, same message |
+| `CollationStrategySelector` | not ported: config-to-kwargs mapping, no data work | — |
+| `remove_padding` / `split_padded_batch(es)` | not ported: slicing returns views, nothing to move | — |
+| `hold_as_pair` / `rebuild_from_pair` / `lift_on_device` | `hold_as_pair_into`, `rebuild_from_pair_into` (earlier); `lift_on_device` not ported: a device copy | bitwise (pair rebuilt after a plane collate) |
+| `check_batch_precision` / `PrecisionGuardedCollate` / `guard_collate` | `collate::guard`, `collate_check_precision` | same pass or raise, same message, for single, double, double/f32 compute, half, header |
+
+Differences from the owner, all refusals rather than other values: items of mixed dtypes raise
+(`torch.stack` promotes); unknown options raise at construction (the owner raises at the first
+batch or never); items must be CPU tensors without grad; `padding_mode` reflect, replicate and
+circular raise `NotImplementedError` with torch's text, as the owner's `F.pad` call does.
+
+Peak memory: the batch, plus the per-key pad maps (one `isize` per output index per axis).
+
+### Throughput (the three most used strategies vs the owner)
+
+Strategy census over `experiments/` (2026-12-05, through `CollationStrategySelector.AUTO_SELECT_MAP`):
+image serves nearly every arm (472 name it explicitly, and every image-family `dataset_type`
+selects it), robust 8 (`m4raw_triplet`), slab 1 (`enable_slab_mode`), flow 1 (`flow_synthetic`);
+graph, sequence, physics and mixed 0. Measured: image, robust, slab.
+
+`native/profile/collate_strategies.py`: 8 items of `(16, 320, 320)` complex64 (105 MB per
+batch), `image_ragged` with every other item 312 columns wide; median of 20 after 3 warm-ups, each
+side in a fresh child; peak is `VmHWM` above a child that only built the items. Two runs on an
+i5-1145G7 (4 cores, AVX-512), milliseconds, run 1 / run 2:
+
+| Case | Threads | Owner ms | Plane ms | Owner peak MiB | Plane peak MiB |
+|---|---|---|---|---|---|
+| image (stack) | 1 | 41.1 / 40.3 | 43.6 / 38.9 | 217 / 224 | 235 / 235 |
+| image (stack) | 4 | 19.1 / 15.0 | 17.9 / 14.8 | 218 / 218 | 235 / 236 |
+| image (ragged, pad) | 1 | 67.0 / 54.5 | 44.1 / 37.4 | 348 / 336 | 238 / 238 |
+| image (ragged, pad) | 4 | 35.4 / 32.1 | 30.2 / 27.6 | 310 / 298 | 238 / 238 |
+| robust | 1 | 36.0 / 33.2 | 36.0 / 45.8 | 233 / 214 | 238 / 229 |
+| robust | 4 | 14.8 / 19.6 | 13.3 / 16.7 | 220 / 214 | 236 / 236 |
+| slab | 1 | 42.0 / 53.1 | 43.3 / 46.3 | 236 / 236 | 251 / 251 |
+| slab | 4 | 18.1 / 19.4 | 18.7 / 20.3 | 223 / 223 | 239 / 239 |
+
+Equal shapes are level: both sides make one copy into a freshly allocated batch, and the page
+faults of that allocation dominate (the same collate into a caller-owned `out` buffer is 6.6 ms
+on one thread). Where the owner pads (`F.pad` per item, then `torch.stack`), the plane writes each
+item once into its padded slot: 1.3x to 1.5x faster on one thread, about 1.15x on four, and 60 to
+110 MiB less peak. On equal shapes the plane's peak is 11 to 18 MiB higher (the extension and its
+pad maps). Robust on one thread was level in run 1 and 1.4x slower in run 2; the plane walk is
+torch's with the same single copy, so this reads as noise, not settled. Before the fast non-finite
+scan (an OR over exponent bits, the counterpart of the owner's `sum()` test) the plane image
+collate was 2.1x slower; before the permute kernel merged source-adjacent axes, slab was 1.4x
+slower. Not measured: other CPUs, the cluster, graph, sequence and physics.
+
 ## Duplicates removed at the switch
 
 Each item below exists twice today, once in the path that runs and once in the plane. The owner
