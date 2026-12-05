@@ -21,6 +21,7 @@ mod mat;
 mod math;
 mod nifti;
 mod norm;
+mod norm_map;
 mod norm_scale;
 mod plane;
 mod poisson;
@@ -76,6 +77,7 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     poisson::register(m)?;
     masks::register(m)?;
     norm::register(m)?;
+    norm_map::register(m)?;
     nifti::register(m)?;
     readers::register(m)?;
     twix::register(m)?;

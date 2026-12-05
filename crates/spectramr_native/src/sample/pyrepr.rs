@@ -37,6 +37,30 @@ pub fn float(v: f64) -> String {
     format!("{sign}{m}e{es}{:02}", exp.abs())
 }
 
+/// `format(v, f".{p}g")` (`:g` is `p = 6`): `p` significant digits, trailing zeros dropped,
+/// exponent form outside `-4 <= e < p`.
+pub fn general(v: f64, p: usize) -> String {
+    if !v.is_finite() {
+        return float(v);
+    }
+    let p = p.max(1);
+    let sci = format!("{v:.*e}", p - 1);
+    let (mant, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
+    let exp: i32 = exp.parse().unwrap_or(0);
+    let trim = |s: String| -> String {
+        if s.contains('.') {
+            s.trim_end_matches('0').trim_end_matches('.').to_string()
+        } else {
+            s
+        }
+    };
+    if (-4..p as i32).contains(&exp) {
+        return trim(format!("{v:.*}", (p as i32 - 1 - exp).max(0) as usize));
+    }
+    let es = if exp < 0 { '-' } else { '+' };
+    format!("{}e{es}{:02}", trim(mant.to_string()), exp.abs())
+}
+
 /// `repr(tuple(v))` of ints (`ints`) or floats.
 pub fn tuple(v: &[f64], ints: bool) -> String {
     let items: Vec<String> = v
@@ -97,5 +121,18 @@ mod tests {
             assert_eq!(super::float(v), s);
         }
         assert_eq!(super::tuple(&[24.0, 20.0, 16.0], true), "(24, 20, 16)");
+        for (v, p, s) in [
+            (2.0, 6, "2"),
+            (2.5, 6, "2.5"),
+            (1e-5, 6, "1e-05"),
+            (1234567.0, 6, "1.23457e+06"),
+            (1.23456, 3, "1.23"),
+            (99.96, 3, "100"),
+            (1000.0, 3, "1e+03"),
+            (0.000123456, 3, "0.000123"),
+            (-0.0, 6, "-0"),
+        ] {
+            assert_eq!(super::general(v, p), s);
+        }
     }
 }

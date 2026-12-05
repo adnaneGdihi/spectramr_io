@@ -90,6 +90,12 @@ impl<'a> Subject<'a> {
         }
     }
 
+    /// Replace `name` and move it last (`remove_image` then `add_image`).
+    pub fn reinsert(&mut self, name: &str, value: Entry<'a>) {
+        self.entries.retain(|(k, _)| k != name);
+        self.entries.push((name.to_owned(), value));
+    }
+
     pub fn get(&self, name: &str) -> Option<&Entry<'a>> {
         self.entries.iter().find(|(k, _)| k == name).map(|(_, v)| v)
     }

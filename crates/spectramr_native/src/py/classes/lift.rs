@@ -22,6 +22,7 @@ use super::image::{ImageCore, affine_of};
 use super::lift_entries::{
     Held, affine_array, borrow_tensor, lift_array, lift_meta, meta_object, put,
 };
+use super::lift_sync::{reorder, sync_layout};
 use super::subject::{SubjectCore, dict};
 use super::subject_items::SCALAR;
 use super::tensor::from_array;
@@ -215,6 +216,7 @@ impl Lifted {
                 shared.push(src.layout.0);
             }
         }
+        let order: Vec<String> = entries.iter().map(|(n, _)| n.clone()).collect();
         let mut kept = Kept::default();
         for (name, entry) in entries {
             let image = match entry {
@@ -242,6 +244,7 @@ impl Lifted {
                     continue;
                 }
             };
+            sync_layout(dict(core)?, &name, &image.meta)?;
             let changed_affine = self
                 .affines
                 .iter()
@@ -265,6 +268,7 @@ impl Lifted {
                 py_image.setattr("affine", affine_array(py, &affine)?)?;
             }
         }
+        reorder(dict(core)?, &order)?;
         if !history.is_empty() {
             let list = target
                 .getattr("applied_transforms")?

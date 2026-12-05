@@ -62,7 +62,7 @@ fn kspace_spec(o: &Bound<'_, PyDict>) -> PyResult<()> {
 /// `EVAL_KEEP_REFERENCES` (`data.coils.eval_keep_reference`).
 const EVAL_KEEP_REFERENCES: [&str; 2] = ["full", "subset"];
 
-fn knobs<'py>(kind: &str, given: &Bound<'py, PyDict>, allowed: &[&str]) -> PyResult<()> {
+pub(super) fn knobs<'py>(kind: &str, given: &Bound<'py, PyDict>, allowed: &[&str]) -> PyResult<()> {
     for k in given.keys() {
         let k: String = k.extract()?;
         if !allowed.contains(&k.as_str()) {
@@ -74,7 +74,7 @@ fn knobs<'py>(kind: &str, given: &Bound<'py, PyDict>, allowed: &[&str]) -> PyRes
     Ok(())
 }
 
-fn get<'py>(d: &Bound<'py, PyDict>, k: &str) -> PyResult<Bound<'py, PyAny>> {
+pub(super) fn get<'py>(d: &Bound<'py, PyDict>, k: &str) -> PyResult<Bound<'py, PyAny>> {
     d.get_item(k)?
         .ok_or_else(|| PyKeyError::new_err(k.to_owned()))
 }
@@ -280,11 +280,7 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
                 )));
             }
         }
-        other => {
-            return Err(PyKeyError::new_err(format!(
-                "no project stage checks options for {other:?}"
-            )));
-        }
+        other => return super::stage_args_project_b::check(other, options),
     }
     Ok(())
 }

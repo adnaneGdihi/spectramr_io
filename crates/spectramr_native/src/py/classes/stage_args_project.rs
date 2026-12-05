@@ -29,7 +29,7 @@ use super::super::super::transforms::stage::Stage;
 use super::espirit_py::EspiritCacheCore;
 use super::loader_mask_py::LoaderMaskCore;
 use super::stages::{Plan, over};
-use pyo3::exceptions::{PyKeyError, PyValueError};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -281,10 +281,6 @@ pub fn stage<'py>(
                 non_coil: op.getattr("_non_coil_keys")?.extract()?,
             })
         }
-        other => {
-            return Err(PyKeyError::new_err(format!(
-                "no plane stage is registered as {other:?}"
-            )));
-        }
+        other => return super::stage_args_project_b::stage(other, op, o, _plan),
     })
 }
