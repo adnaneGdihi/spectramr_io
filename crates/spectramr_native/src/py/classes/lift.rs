@@ -55,6 +55,16 @@ pub fn borrow_tensor(
 }
 
 impl Lifted {
+    /// This lift's images replaced by `subject`'s own (owned) arrays: handing it back compares
+    /// affines with this lift's inputs, as a stage run on this lift would.
+    pub fn derive(&self, subject: Subject<'static>) -> Lifted {
+        Lifted {
+            subject,
+            held: Vec::new(),
+            affines: self.affines.clone(),
+        }
+    }
+
     pub fn new(subject: &Bound<'_, PyAny>) -> PyResult<Lifted> {
         let py = subject.py();
         let scalar = SCALAR

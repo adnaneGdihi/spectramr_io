@@ -10,6 +10,7 @@
 //! is deep-copied and loaded first, as the Python path does. Errors carry the Python path's note
 //! (`sample i, pass p, stage 'load' | 'transform'`, or the batch's `'collate'`). Peak memory per
 //! worker: the stage outputs of one batch plus the stacked batch (about twice the batch).
+//! A queue's pass runs each subject's visit instead of the collate (`visit`).
 
 use super::super::super::transforms::stage::{DrawKey, Missing, Node, StageCtx};
 use super::chain::{PyHost, warn};
@@ -19,6 +20,7 @@ use super::lift::Lifted;
 use super::loader::PlanePass;
 use super::stages::{self, Plan};
 use super::subject::{SubjectCore, dict};
+use super::visit::{Visit, patches};
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 use std::sync::Arc;
@@ -32,6 +34,8 @@ struct ItemPass {
     pass: i64,
     seed: Py<PyAny>,
     load: bool,
+    /// A queue's visit: each job is one subject, sampled into patches instead of collated.
+    visit: Option<Visit>,
 }
 
 fn note(py: Python<'_>, e: PyErr, text: String) -> PyErr {
@@ -128,6 +132,22 @@ impl ItemPass {
                 });
             }
         }
+        if let Some(v) = &self.visit {
+            let i = idx[0];
+            let key = self.root.clone().map(|root| DrawKey {
+                root,
+                pass,
+                sample: format!("patch:{i}"),
+            });
+            return patches(v, &mut hosts[0], &mut ctxs[0], key, threads).map_err(|e| {
+                Python::attach(|py| {
+                    let text = format!(
+                        "spectramr.data.plane loader: sample {i}, pass {pass}, stage 'sample'"
+                    );
+                    note(py, e, text)
+                })
+            });
+        }
         Python::attach(|py| {
             for ctx in &mut ctxs {
                 warn(py, ctx)?;
@@ -147,6 +167,7 @@ impl ItemPass {
 
 /// A loader pass whose items run as Rust chains (see the module doc).
 #[pyfunction]
+#[pyo3(signature = (subjects, transform, batches, pass, seed, load, workers, window, visit=None))]
 #[allow(clippy::too_many_arguments)]
 fn plane_item_pass(
     py: Python<'_>,
@@ -158,7 +179,11 @@ fn plane_item_pass(
     load: bool,
     workers: usize,
     window: usize,
+    visit: Option<(Bound<'_, PyAny>, usize, usize)>,
 ) -> PyResult<PlanePass> {
+    let visit = visit
+        .map(|(sampler, per_volume, max_length)| Visit::new(&sampler, per_volume, max_length))
+        .transpose()?;
     let mut plan = Plan::default();
     let node = if transform.is_none() {
         Node::Compose {
@@ -186,6 +211,7 @@ fn plane_item_pass(
         pass,
         seed,
         load,
+        visit,
     });
     PlanePass::of(jobs, workers, window, move |k| pass_.batch(k))
 }

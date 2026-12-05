@@ -14,6 +14,7 @@ mod lift;
 mod loader;
 mod ops;
 mod patches;
+mod queue;
 mod stage_args;
 mod stage_args_spatial;
 mod stages;
@@ -22,6 +23,7 @@ mod subject_geom;
 mod subject_items;
 mod tensor;
 mod transform;
+mod visit;
 mod working;
 
 use pyo3::prelude::*;
@@ -34,6 +36,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     ops::register(m)?;
     loader::register(m)?;
     patches::register(m)?;
+    queue::register(m)?;
     chain_api::register(m)?;
     collate::register(m)?;
     item_pass::register(m)?;

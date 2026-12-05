@@ -90,6 +90,12 @@ impl StageCtx {
         }
         let k = self.draws;
         self.draws += 1;
+        self.seed_of(op, &k.to_string())
+    }
+
+    /// The seed of draw `k` of `op` in this key's scope (`k` is the subject's counter, or
+    /// `s<n>` for the scope's own `n`-th draw when there is no subject).
+    pub fn seed_of(&self, op: &str, k: &str) -> Result<u64> {
         let key = self.key.as_ref().map_err(|_| {
             Error::Runtime(format!(
                 "{op} draws random parameters, the draw scope gives no seed and no SeedPlan is \
