@@ -11,7 +11,7 @@ use super::super::super::transforms::stage::artifacts::{
 };
 use super::super::super::transforms::stage::filters::{Blur, RandomBlur, RescaleIntensity};
 use super::super::super::transforms::stage::gamma_bias::{
-    BiasField, Channels, Gamma, RandomBiasField,
+    BiasField, Channels, Gamma, RandomBiasField, RandomGamma,
 };
 use super::super::super::transforms::stage::intensity::{Noise, RandomNoise, ZNormalization};
 use super::stage_args_spatial as spatial;
@@ -127,6 +127,11 @@ pub fn stage<'py>(
             gamma: per_image(&op.getattr("gamma")?, channels)?,
             invert: invert()?,
             select: select(op)?,
+        }),
+        "RandomGamma" => Box::new(RandomGamma {
+            log_range: range(&op.getattr("log_gamma_range")?)?,
+            select: select(op)?,
+            record,
         }),
         "BiasField" => Box::new(BiasField {
             coefficients: per_image(&op.getattr("coefficients")?, floats)?,
