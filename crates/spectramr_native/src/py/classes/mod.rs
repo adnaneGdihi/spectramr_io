@@ -8,7 +8,9 @@ mod draws;
 mod fill;
 mod image;
 mod image_ops;
+mod loader;
 mod ops;
+mod patches;
 mod subject;
 mod subject_geom;
 mod subject_items;
@@ -24,5 +26,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<transform::TransformCore>()?;
     m.add_function(wrap_pyfunction!(subject_items::_plane_bind, m)?)?;
     ops::register(m)?;
+    loader::register(m)?;
+    patches::register(m)?;
     draws::register(m)
 }
