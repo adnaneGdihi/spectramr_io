@@ -22,6 +22,7 @@ pub(super) fn run(
         theta,
         master_seed: 1234,
         threads,
+        pool: pools(source, name).unwrap_or(false).then_some(Pool::Call),
     };
     match x {
         Data::Complex(s) => {

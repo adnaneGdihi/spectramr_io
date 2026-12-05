@@ -687,6 +687,13 @@ call's seed, sample `b` at its own counter offset, so a sample's draw does not d
 or the thread count. The seed does not depend on θ, so every op whose corruption scales one draw
 by θ is nested in θ with native draws as with the owner's.
 
+Pooled statistics: the core library's `gaussian_noise` and `rician_noise` take σ from the std of
+the whole call's magnitude and `contrast` its mean over the whole call (`simulator.py:92`, `:288`),
+so one slice's degradation depends on the other slices in the call. `degrade_into(...,
+pool="call" | "sample")` makes that a stated choice for these three ops: `"call"` is the owner's
+(parity runs it), `"sample"` takes each sample's own statistic. It has no default (a missing
+`pool` raises) and is refused on every other op.
+
 Port families: (i) noise and signal level, (ii) k-space lines and sampling, (iii) motion and
 phase errors, (iv) field effects, (v) coil and receive, (vi) geometry (resampling), (vii)
 sequence, contrast and reconstruction, (tw) twin stages. Domain `k`: the op acts on `fft2c(x)`

@@ -103,7 +103,8 @@ def test_theta_is_clamped_as_the_owner_clamps_it():
 
     def run(theta, source="physics_registry", axis="rician"):
         out = np.empty_like(x)
-        native.degrade_into(source, axis, x, out, theta, 7)
+        pool = "call" if axis == "contrast" else None
+        native.degrade_into(source, axis, x, out, theta, 7, pool=pool)
         return out
 
     np.testing.assert_array_equal(run(float("nan")), run(1.0))

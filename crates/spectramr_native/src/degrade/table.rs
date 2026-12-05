@@ -63,6 +63,8 @@ pub struct Op {
     pub opts: &'static [&'static str],
     pub draws: &'static [&'static str],
     pub multicoil: bool,
+    /// Reads [`super::Pool`]: a statistic over the call or per sample.
+    pub pooled: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -83,7 +85,16 @@ const fn op(
         opts,
         draws,
         multicoil: false,
+        pooled: false,
     })
+}
+
+/// `e` with its statistic pooled as the call states.
+const fn pooled(e: Entry) -> Entry {
+    match e {
+        Entry::Ported(o) => Entry::Ported(Op { pooled: true, ..o }),
+        other => other,
+    }
 }
 
 use Entry::Planned as P;
@@ -121,7 +132,7 @@ const REGISTRY: [(&str, Entry); 70] = [
     ("adc_clipping", op(Kernel::Complex(receive::clipping), &["depth", "min_clip_level"], &[])),
     ("adc_quantization", op(Kernel::Complex(receive::quantization), &["min_enob"], &[])),
     ("antialias_rolloff", P("ii")),
-    ("coil_dropout", Entry::Ported(Op { kernel: Kernel::Complex(coils::coil_dropout), opts: &["mode", "n_coils", "max_fraction"], draws: &["rand"], multicoil: true })),
+    ("coil_dropout", Entry::Ported(Op { kernel: Kernel::Complex(coils::coil_dropout), opts: &["mode", "n_coils", "max_fraction"], draws: &["rand"], multicoil: true, pooled: false })),
     ("b1_transmit", P("iv")),
     ("dielectric_b1", P("iv")), ("imperfect_fat_sat", P("vii")), ("imperfect_inversion", P("vii")),
     ("sar_limited_flip", P("vii")), ("fov_foldover", P("ii")), ("tse_t2_blur", P("vii")),
@@ -137,14 +148,14 @@ const REGISTRY: [(&str, Entry); 70] = [
 
 #[rustfmt::skip]
 const CORE: [(&str, Entry); 8] = [
-    ("gaussian_noise", op(Kernel::Core(noise::core_gaussian), &[], &["re", "im"])),
-    ("rician_noise", op(Kernel::Core(noise::core_rician), &[], &["re", "im"])),
+    ("gaussian_noise", pooled(op(Kernel::Core(noise::core_gaussian), &[], &["re", "im"]))),
+    ("rician_noise", pooled(op(Kernel::Core(noise::core_rician), &[], &["re", "im"]))),
     ("gaussian_blur", P("ii")),
     ("kspace_undersample", P("ii")),
     ("motion", P("iii")),
     ("bias_field", op(Kernel::Core(level::core_bias_field), &[], &["rand"])),
     ("gamma", op(Kernel::Core(level::core_gamma), &[], &["rand"])),
-    ("contrast", op(Kernel::Core(level::core_contrast), &[], &["rand"])),
+    ("contrast", pooled(op(Kernel::Core(level::core_contrast), &[], &["rand"]))),
 ];
 
 #[rustfmt::skip]

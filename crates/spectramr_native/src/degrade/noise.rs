@@ -9,7 +9,8 @@
 //!   no FFT of the image. θ = 0 still adds noise at `snr_max` (the owner's endpoint).
 //! - D2: `sqrt((m + sigma e1)^2 + (sigma e2)^2)` on the magnitude, `sigma = f32(θ sigma_max) p99`
 //!   with `p99` the sample's `robust_quantile(q = 0.99)` floored at 1e-12; θ = 0 returns `x`.
-//! - core: `sigma = max(0.3 θ std(|x|), 0.05 θ)` over the whole call (unbiased std); gaussian adds
+//! - core: `sigma = max(0.3 θ std(|x|), 0.05 θ)`, the unbiased std over the whole call (the
+//!   owner's) or each sample, as the call's `Pool` states; gaussian adds
 //!   `sigma n` (complex: `sigma (n_re + i n_im)`); rician on a real input is
 //!   `sign(x) sqrt((|x| + sigma n1)^2 + (sigma n2)^2)`, on a complex one `x + sigma (n1 + i n2)`.
 //!
@@ -27,7 +28,7 @@ use super::super::kernels::math::reduce::{Ddof, std, sum_sq_f64};
 use super::super::kernels::select::quantile::{QUANTILE_MAX_ELEMS, quantile_torch_threads};
 use super::draws::{Kind, Src, segments};
 use super::kspace::fft2c;
-use super::{Applied, C32, Ctx, DataMut};
+use super::{Applied, C32, Ctx, DataMut, Pool};
 
 /// The two normal fields of a call, `n` values per sample each, in the owner's order.
 fn normal_pair<'a>(ctx: &Ctx<'a>, a: &str, b: &str) -> Result<(Src<'a>, Src<'a>)> {
@@ -131,20 +132,35 @@ pub(super) fn rician(ctx: &Ctx, mag: &mut [f32]) -> Result<Applied> {
     Ok(Applied::Done)
 }
 
-/// `_noise_sigma`: `max(0.3 θ std, 0.05 θ)` with Python's `max` (a NaN std stays NaN).
-fn core_sigma(ctx: &Ctx, out: &DataMut) -> Result<f64> {
+/// `_noise_sigma` per sample: `max(0.3 θ std(|x|), 0.05 θ)` with Python's `max` (a NaN std
+/// stays NaN), the std over the whole call or each sample (`Pool`).
+fn core_sigma(ctx: &Ctx, out: &DataMut) -> Result<Vec<f32>> {
     let mag: Vec<f32> = match out {
         DataMut::Complex(z) => z.iter().map(|z| z.re.hypot(z.im)).collect(),
         DataMut::Real(x) => x.to_vec(),
     };
-    let sd = f64::from(std(&mag, Ddof::Unbiased, ctx.threads)?);
-    let (a, b) = (0.3 * ctx.theta * sd, 0.05 * ctx.theta);
-    Ok(if b > a { b } else { a })
+    let samples = ctx.shape[0];
+    let group = match ctx.pool {
+        Pool::Call => mag.len(),
+        Pool::Sample => ctx.per_sample(),
+    };
+    let sigma = mag
+        .chunks(group.max(1))
+        .map(|g| {
+            let sd = f64::from(std(g, Ddof::Unbiased, ctx.threads)?);
+            let (a, b) = (0.3 * ctx.theta * sd, 0.05 * ctx.theta);
+            Ok((if b > a { b } else { a }) as f32)
+        })
+        .collect::<Result<Vec<f32>>>()?;
+    Ok(match ctx.pool {
+        Pool::Call => vec![sigma.first().copied().unwrap_or(0.0); samples],
+        Pool::Sample => sigma,
+    })
 }
 
 /// Core noise on `out`: `f(x, n1 sigma, n2 sigma)` per element, the draws laid out per sample.
 fn core_apply(ctx: &Ctx, mut out: DataMut, rician: bool) -> Result<Applied> {
-    let sigma = core_sigma(ctx, &out)? as f32;
+    let sigma = core_sigma(ctx, &out)?;
     let n = ctx.per_sample();
     let real = matches!(out, DataMut::Real(_));
     let (re, im) = if real && !rician {
@@ -174,24 +190,32 @@ fn core_apply(ctx: &Ctx, mut out: DataMut, rician: bool) -> Result<Applied> {
     match &mut out {
         DataMut::Complex(z) => try_for_chunks(z, ctx.threads, |start, piece| {
             let (a, b) = draw(start, piece.len())?;
-            for (k, v) in piece.iter_mut().enumerate() {
-                *v += if rician {
-                    C32::new(a[k] * sigma, b[k] * sigma)
-                } else {
-                    super::domain::mul_real(C32::new(a[k], b[k]), sigma)
-                };
+            for (smp, at, len) in segments(start, piece.len(), n) {
+                let sigma = sigma[smp];
+                for k in at..at + len {
+                    let v = &mut piece[k];
+                    *v += if rician {
+                        C32::new(a[k] * sigma, b[k] * sigma)
+                    } else {
+                        super::domain::mul_real(C32::new(a[k], b[k]), sigma)
+                    };
+                }
             }
             Ok(())
         }),
         DataMut::Real(x) => try_for_chunks(x, ctx.threads, |start, piece| {
             let (a, b) = draw(start, piece.len())?;
-            for (k, v) in piece.iter_mut().enumerate() {
-                *v = if rician {
-                    let (u, w) = (v.abs() + a[k] * sigma, b[k] * sigma);
-                    sign(*v) * (u * u + w * w).sqrt()
-                } else {
-                    *v + sigma * a[k]
-                };
+            for (smp, at, len) in segments(start, piece.len(), n) {
+                let sigma = sigma[smp];
+                for k in at..at + len {
+                    let v = &mut piece[k];
+                    *v = if rician {
+                        let (u, w) = (v.abs() + a[k] * sigma, b[k] * sigma);
+                        sign(*v) * (u * u + w * w).sqrt()
+                    } else {
+                        *v + sigma * a[k]
+                    };
+                }
             }
             Ok(())
         }),

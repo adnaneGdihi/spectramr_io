@@ -7,7 +7,8 @@
 //!   uniforms per call (one field for every slice).
 //! - core `gamma`: `sign(x) max(|x|, 1e-6)^g` (complex: `max(|x|, 1e-6)^g x / max(|x|, 1e-6)`),
 //!   `g = 1 + 0.4 θ 2 (u - 0.5)` from one uniform per call.
-//! - core `contrast`: `(x - mean) s + mean`, `s = 1 + θ 0.6 (u - 0.5)`, one uniform per call.
+//! - core `contrast`: `(x - mean) s + mean`, `s = 1 + θ 0.6 (u - 0.5)`, one uniform per call; the
+//!   mean over the whole call (the owner's) or each sample, as the call's `Pool` states.
 //!
 //! Equivalence given the owner's draws: the arithmetic follows the owner's float32 order;
 //! `cos`, `exp` and `pow` are libm here and SLEEF in torch (`LEVEL_ULP` in the tests), the mean
@@ -20,8 +21,8 @@ use super::super::kernels::math::elementwise::{sign, try_for_chunks};
 use super::super::kernels::math::reduce::{mean, mean_complex};
 use super::super::masks::traj::linspace_f32;
 use super::domain::mul_real;
-use super::draws::{Kind, Src};
-use super::{Applied, C32, Ctx, DataMut};
+use super::draws::{Kind, Src, segments};
+use super::{Applied, C32, Ctx, DataMut, Pool};
 use std::f32::consts::PI;
 
 pub(super) fn bias(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
@@ -134,21 +135,36 @@ pub(super) fn core_contrast(ctx: &Ctx, mut out: DataMut) -> Result<Applied> {
     if len == 0 {
         return Err(Error::Value("contrast of an empty input".into()));
     }
+    // One mean per group of `group` elements: the whole call, or each sample.
+    let group = match ctx.pool {
+        Pool::Call => len,
+        Pool::Sample => ctx.per_sample(),
+    };
     match &mut out {
         DataMut::Complex(z) => {
-            let m = mean_complex(z, ctx.threads)?;
-            try_for_chunks(z, ctx.threads, |_, piece| {
-                for v in piece.iter_mut() {
-                    *v = mul_real(*v - m, s) + m;
+            let m = z
+                .chunks(group)
+                .map(|g| mean_complex(g, ctx.threads))
+                .collect::<Result<Vec<C32>>>()?;
+            try_for_chunks(z, ctx.threads, |start, piece| {
+                for (g, at, n) in segments(start, piece.len(), group) {
+                    for v in &mut piece[at..at + n] {
+                        *v = mul_real(*v - m[g], s) + m[g];
+                    }
                 }
                 Ok(())
             })
         }
         DataMut::Real(x) => {
-            let m = mean(x, ctx.threads)?;
-            try_for_chunks(x, ctx.threads, |_, piece| {
-                for v in piece.iter_mut() {
-                    *v = (*v - m) * s + m;
+            let m = x
+                .chunks(group)
+                .map(|g| mean(g, ctx.threads))
+                .collect::<Result<Vec<f32>>>()?;
+            try_for_chunks(x, ctx.threads, |start, piece| {
+                for (g, at, n) in segments(start, piece.len(), group) {
+                    for v in &mut piece[at..at + n] {
+                        *v = (*v - m[g]) * s + m[g];
+                    }
                 }
                 Ok(())
             })

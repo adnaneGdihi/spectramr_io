@@ -31,6 +31,8 @@ mod tests_coils;
 mod tests_lines;
 #[cfg(test)]
 mod tests_ops;
+#[cfg(test)]
+mod tests_pool;
 mod undersample;
 
 use super::core::error::{Error, Result};
@@ -62,8 +64,16 @@ pub enum Applied {
     Identity,
 }
 
+/// What a core-library statistic (the noise ops' σ, `contrast`'s mean) is taken over: the whole
+/// call, as the owner does (`simulator.py`), or each sample alone. No default: the caller picks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pool {
+    Call,
+    Sample,
+}
+
 /// One call. `shape` is `(B, C, H, W)`; `threads` bounds the parallel loops (the result does not
-/// depend on it).
+/// depend on it). `pool` is required by, and only read by, the ops that pool a statistic.
 pub struct Call<'a> {
     pub source: Source,
     pub name: &'a str,
@@ -71,6 +81,7 @@ pub struct Call<'a> {
     pub theta: f64,
     pub master_seed: i128,
     pub threads: usize,
+    pub pool: Option<Pool>,
 }
 
 /// An axis kwarg's value: a number, a string (an enumerated option) or Python's `None`.
@@ -87,6 +98,7 @@ pub struct Ctx<'a> {
     pub theta: f64,
     pub stream: Stream,
     pub threads: usize,
+    pub pool: Pool,
     opts: &'a [(String, Opt)],
     pub draws: &'a Draws,
 }
@@ -168,6 +180,11 @@ fn check_io(shape: [usize; 4], x: &Data, out: &DataMut) -> Result<()> {
     Ok(())
 }
 
+/// Whether `name` pools a statistic, so a call to it must state its [`Pool`].
+pub fn pools(source: Source, name: &str) -> Result<bool> {
+    table::lookup(source, name).map(|op| op.pooled)
+}
+
 /// The checks [`apply`] makes on the name alone (unknown, refused, not ported).
 pub fn check_name(source: Source, name: &str) -> Result<()> {
     table::lookup(source, name).map(|_| ())
@@ -203,6 +220,23 @@ pub fn apply(
             )));
         }
     }
+    let pool = match (op.pooled, call.pool) {
+        (true, Some(p)) => p,
+        (false, None) => Pool::Call,
+        (true, None) => {
+            return Err(Error::Value(format!(
+                "{:?} pools a statistic: pass pool 'call' (over the whole call, as the owner) or \
+                 'sample' (each sample alone)",
+                call.name
+            )));
+        }
+        (false, Some(_)) => {
+            return Err(Error::Value(format!(
+                "{:?} pools no statistic, so pool is not read",
+                call.name
+            )));
+        }
+    };
     draws.check(op.draws)?;
     let theta = match call.source {
         Source::Registry => clamp_theta(call.theta),
@@ -213,6 +247,7 @@ pub fn apply(
         theta,
         stream: Stream::from_seed(axis_seed(call.source, call.name, call.master_seed)?),
         threads: call.threads.max(1),
+        pool,
         opts,
         draws,
     };
