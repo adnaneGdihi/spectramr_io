@@ -1,5 +1,6 @@
 //! Movement kernels against naive references, across the parallel threshold, at 1..7 threads.
 
+use super::super::super::core::shape::c_strides;
 use super::crop_or_pad::{Plan, target_voxels};
 use super::gather::{PAR_MIN_BYTES, gather_threads};
 use super::pad::{PadMode, crop_maps, flip_maps, pad_map, pad_maps};
@@ -14,19 +15,11 @@ fn ramp(n: usize) -> Vec<u64> {
         .collect()
 }
 
-fn strides(s: &[usize]) -> Vec<usize> {
-    let mut st = vec![1; s.len()];
-    for i in (0..s.len().saturating_sub(1)).rev() {
-        st[i] = st[i + 1] * s[i + 1];
-    }
-    st
-}
-
 /// Naive gather: every output element through the maps, one at a time.
 fn naive(src: &[u64], shape: &[usize], maps: &[Vec<isize>], fill: u64) -> Vec<u64> {
     let out: Vec<usize> = maps.iter().map(Vec::len).collect();
-    let (st, n) = (strides(shape), out.iter().product::<usize>());
-    let ost = strides(&out);
+    let (st, n) = (c_strides(shape), out.iter().product::<usize>());
+    let ost = c_strides(&out);
     (0..n)
         .map(|f| {
             let mut off = 0usize;
@@ -228,10 +221,10 @@ fn permute_matches_naive_for_every_4d_permutation() {
         [64, 40, 33, 2],
     ] {
         let src = ramp(shape.iter().product());
-        let st = strides(&shape);
+        let st = c_strides(&shape);
         for p in &perms {
             let out: Vec<usize> = p.iter().map(|&a| shape[a]).collect();
-            let ost = strides(&out);
+            let ost = c_strides(&out);
             let want: Vec<u64> = (0..src.len())
                 .map(|f| {
                     src[(0..4)

@@ -3,9 +3,10 @@
 //! tensor over a Rust buffer (`tensor::alloc`). Nothing is written into an input.
 
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::geometry::Affine;
 use super::super::super::core::scoped_par;
 use super::super::super::kernels::math::pad::PadMode;
-use super::super::super::sample::geometry::{Affine, shift};
+use super::super::super::sample::geometry::shift;
 use super::super::super::transforms::{intensity, spatial};
 use super::super::plane::err;
 use super::fill::fill_bytes;

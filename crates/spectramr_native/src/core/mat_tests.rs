@@ -107,7 +107,7 @@ pub(super) fn sel(key: &str, items: Vec<Ax>) -> Selector {
 pub(super) fn read(p: &Path, s: &Selector) -> super::super::error::Result<(Vec<usize>, Vec<u8>)> {
     let src = MatSource::open(p, s)?;
     let layout = src.layout();
-    let mut out = vec![0u8; layout.nbytes()];
+    let mut out = vec![0u8; layout.nbytes().unwrap()];
     src.read_into(&mut out)?;
     Ok((layout.shape, out))
 }

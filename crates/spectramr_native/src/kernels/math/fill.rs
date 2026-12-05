@@ -10,7 +10,7 @@
 //!   complex raises as torch's `max` does, and an empty image raises.
 
 use super::super::super::core::error::{Error, Result};
-use super::super::super::sample::half::F16;
+use super::super::super::core::half::F16;
 use super::pad::PadMode;
 use super::reduce;
 use num_complex::Complex;

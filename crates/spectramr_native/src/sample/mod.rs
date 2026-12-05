@@ -9,7 +9,6 @@ pub mod array;
 pub mod batch;
 mod cast;
 pub mod geometry;
-pub mod half;
 pub mod image;
 pub mod layout;
 pub mod precision;
@@ -20,6 +19,5 @@ mod tests;
 
 pub use array::{Array, Elem};
 pub use batch::Batch;
-pub use half::F16;
 pub use image::{Domain, Image, Kind};
 pub use subject::{Entry, Meta, Subject};

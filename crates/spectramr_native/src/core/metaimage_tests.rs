@@ -58,7 +58,7 @@ fn last_axis(k: i64) -> Selector {
 fn read_all<R: Reader>(p: &Path, sel: &Selector) -> (super::reader::Layout, Vec<u8>) {
     let src = R::open(p, sel).unwrap();
     let lay = src.layout();
-    let mut out = vec![0u8; lay.nbytes()];
+    let mut out = vec![0u8; lay.nbytes().unwrap()];
     src.read_into(&mut out).unwrap();
     (lay, out)
 }
@@ -106,7 +106,7 @@ fn zlib_body_round_trips_and_a_wrong_declared_size_raises() {
     let p = write_mha(&dir, "zlib_long.mha", &long, &bytes);
     let err = MetaImage::open(&p, &Selector::all())
         .and_then(|s| {
-            let mut out = vec![0u8; s.layout().nbytes()];
+            let mut out = vec![0u8; s.layout().nbytes().unwrap()];
             s.read_into(&mut out)
         })
         .unwrap_err();

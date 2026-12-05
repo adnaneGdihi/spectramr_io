@@ -11,7 +11,7 @@ pub enum DType {
     U32,
     I64,
     U64,
-    /// IEEE binary16 (`sample::half::F16`): a held precision only, never computed in.
+    /// IEEE binary16 (`core::half::F16`): a held precision only, never computed in.
     F16,
     F32,
     F64,

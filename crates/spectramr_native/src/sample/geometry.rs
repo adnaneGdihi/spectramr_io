@@ -12,8 +12,7 @@
 //! The crop / pad origin shift is nibabel's `apply_affine(A, v)`; see [`shift`].
 
 use super::super::core::error::{Error, Result};
-
-pub type Affine = [[f64; 4]; 4];
+use super::super::core::geometry::Affine;
 
 pub const IDENTITY: Affine = [
     [1.0, 0.0, 0.0, 0.0],

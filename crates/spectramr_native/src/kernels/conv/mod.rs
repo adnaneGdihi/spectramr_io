@@ -26,7 +26,7 @@ pub mod lines;
 #[cfg(test)]
 mod tests;
 
-use super::super::core::scoped_par;
+use super::super::core::{scoped_par, shape};
 pub use boundary::{Mode, extension, mode_of};
 use lines::{Geom, Sample, for_each_line};
 
@@ -212,7 +212,7 @@ pub fn gaussian_filter_into<T: Sample>(
 }
 
 fn check(shape: &[usize], len: usize, src: Option<usize>) -> Result<(), String> {
-    let total = shape.iter().try_fold(1usize, |a, &d| a.checked_mul(d));
+    let total = shape::count(shape);
     match total {
         Some(t) if t == len && src.is_none_or(|s| s == len) => Ok(()),
         _ => Err(format!(

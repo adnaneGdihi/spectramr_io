@@ -2,7 +2,7 @@
 //! encoding, for parity against `data/precision.py` and `data/collation/device_lift.py`.
 
 use super::super::core::dtype::DType;
-use super::super::sample::half::F16;
+use super::super::core::half::F16;
 use super::super::sample::precision::{
     self, FromFloat, Mode, PrecisionPlan, ToFloat, cast_complex, cast_real, hold_as_pair,
     rebuild_from_pair,

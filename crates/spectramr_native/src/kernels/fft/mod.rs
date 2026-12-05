@@ -32,7 +32,7 @@ mod tests_ref;
 
 pub use plan::Real;
 
-use super::super::core::scoped_par;
+use super::super::core::{scoped_par, shape};
 use num_complex::Complex;
 use pass::{Axis, tile_width};
 use rustfft::FftDirection;
@@ -76,10 +76,7 @@ pub fn transform_inplace<T: Real>(
 
 /// Checks `shape` against the buffers and `axes` (non-empty, strictly increasing, in range).
 pub fn check(shape: &[usize], axes: &[usize], len: usize) -> Result<(), String> {
-    let total = shape
-        .iter()
-        .try_fold(1usize, |a, &d| a.checked_mul(d))
-        .ok_or_else(|| format!("shape {shape:?} overflows usize"))?;
+    let total = shape::count(shape).ok_or_else(|| format!("shape {shape:?} overflows usize"))?;
     if total != len {
         return Err(format!(
             "shape {shape:?} holds {total} elements, buffer has {len}"

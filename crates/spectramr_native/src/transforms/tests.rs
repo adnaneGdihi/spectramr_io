@@ -11,8 +11,10 @@ fn bytes(v: &[f32]) -> Vec<u8> {
 }
 
 fn floats(b: &[u8]) -> Vec<f32> {
-    b.chunks_exact(4)
-        .map(|c| f32::from_ne_bytes([c[0], c[1], c[2], c[3]]))
+    b.as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| f32::from_ne_bytes(*c))
         .collect()
 }
 
@@ -73,8 +75,10 @@ fn gather_is_independent_of_the_thread_count_and_of_element_size() {
     let mut out = vec![0u8; wide.len()];
     gather_bytes(&wide, 8, &shape, &maps, &[0; 8], &mut out, 3).unwrap();
     let back: Vec<f32> = out
-        .chunks_exact(8)
-        .map(|c| f64::from_ne_bytes(c.try_into().unwrap()) as f32)
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|c| f64::from_ne_bytes(*c) as f32)
         .collect();
     assert_eq!(back, run(&maps, &shape, &src, 1));
     assert!(gather_bytes(&wide, 3, &shape, &maps, &[0; 3], &mut out, 1).is_err());

@@ -17,9 +17,9 @@
 use super::dicom::{Error, Header};
 use super::dicom_slices::{label, order_by_instance, same_files, same_planes};
 use super::dicom_tags::Plane;
+use super::geometry::Affine;
 
 type Res<T> = Result<T, Error>;
-pub type Affine = [[f64; 4]; 4];
 /// (row, column, slice) spacing in mm; the slice entry is None when no slice spacing is known.
 pub type Spacing = (f64, f64, Option<f64>);
 

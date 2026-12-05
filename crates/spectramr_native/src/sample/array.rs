@@ -8,8 +8,9 @@
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
+use super::super::core::half::F16;
 use super::super::core::reader::Sample;
-use super::half::F16;
+use super::super::core::shape::{c_strides, numel};
 use num_complex::Complex;
 use std::borrow::Cow;
 
@@ -128,29 +129,6 @@ macro_rules! plane_dtype {
     }};
 }
 pub(in super::super) use plane_dtype;
-
-/// The element count of `shape`, checked, and refused when its bytes exceed `isize::MAX`.
-pub fn numel(shape: &[usize], itemsize: usize) -> Result<usize> {
-    let n = shape
-        .iter()
-        .try_fold(1usize, |a, &d| a.checked_mul(d))
-        .ok_or_else(|| Error::Value(format!("shape {shape:?} overflows the address space")))?;
-    match n.checked_mul(itemsize) {
-        Some(b) if b <= isize::MAX as usize => Ok(n),
-        _ => Err(Error::Value(format!(
-            "shape {shape:?} of {itemsize}-byte elements exceeds the address space"
-        ))),
-    }
-}
-
-/// Row-major element strides of `shape`.
-pub fn c_strides(shape: &[usize]) -> Vec<usize> {
-    let mut s = vec![1usize; shape.len()];
-    for i in (0..shape.len().saturating_sub(1)).rev() {
-        s[i] = s[i + 1] * shape[i + 1]; // bounded by numel, checked at construction
-    }
-    s
-}
 
 #[derive(Clone, Debug)]
 pub struct Array<'a> {

@@ -5,7 +5,7 @@
 
 use super::super::core::dtype::DType;
 use super::super::core::error::Error;
-use super::super::sample::half::F16;
+use super::super::core::half::F16;
 use numpy::{
     Complex32, Complex64, Element, PyArrayDescr, PyArrayDescrMethods, PyUntypedArray,
     PyUntypedArrayMethods,
@@ -110,7 +110,7 @@ pub fn err(e: Error) -> PyErr {
 macro_rules! by_dtype {
     ($dt:expr, $T:ident => $body:expr) => {{
         use super::super::core::dtype::DType;
-        use super::super::sample::half::F16;
+        use super::super::core::half::F16;
         super::super::sample::array::plane_dtype!($dt, $T => $body,
             else Err(pyo3::exceptions::PyTypeError::new_err(format!("{:?} is not a plane dtype", $dt))))
     }};

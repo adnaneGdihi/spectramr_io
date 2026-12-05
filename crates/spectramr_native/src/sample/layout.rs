@@ -101,7 +101,7 @@ pub fn complex_to_channel_stacked<T: Real>(
         )));
     }
     let c = axis_of(dim, shape.len())?;
-    let n = super::array::numel(shape, 16)?;
+    let n = super::super::core::shape::numel(shape, 16)?;
     if src.len() != n || dst.len() != 2 * n {
         return Err(Error::Value(format!(
             "shape {shape:?}: input {}, output {}",
@@ -134,7 +134,7 @@ pub fn channel_stacked_to_complex<T: Real>(
             "channel-stacked layout needs an even channel dim, got {shape:?}"
         )));
     }
-    let n = super::array::numel(shape, 8)?;
+    let n = super::super::core::shape::numel(shape, 8)?;
     if src.len() != n || 2 * dst.len() != n {
         return Err(Error::Value(format!(
             "shape {shape:?}: input {}, output {}",

@@ -1,7 +1,7 @@
 //! The bodies behind `ImageCore`'s data, affine and copy methods: input checks, the affine
 //! matrix, the clone that the subject's copy-on-write and deep copies share.
 
-use super::super::super::sample::geometry::Affine;
+use super::super::super::core::geometry::Affine;
 use super::image::{ImageCore, PROTECTED, dict};
 use super::ops::clone_tensor;
 use super::tensor::torch;

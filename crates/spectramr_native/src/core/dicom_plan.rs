@@ -50,9 +50,10 @@
 //! nothing.
 
 use super::dicom::{Error, Header, Kind, Samples, pixel_samples, read_header, series_headers};
-use super::dicom_geometry::{Affine, Slice, Spacing, volume};
+use super::dicom_geometry::{Slice, Spacing, volume};
 use super::dicom_pixels::{Sample, decode};
 use super::dtype::DType;
+use super::geometry::Affine;
 use super::reader::{Attrs, Layout, Order, Reader, cast_mut};
 use super::scoped_par;
 use super::select::{Ax, Dim, Form, Selector, gather, resolve};

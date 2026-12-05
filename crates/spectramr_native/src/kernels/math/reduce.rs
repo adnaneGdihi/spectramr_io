@@ -197,7 +197,7 @@ pub fn rss_threads<M: Magnitude>(
             shape.len()
         )));
     }
-    let n = super::super::super::sample::array::numel(shape, 1)?;
+    let n = super::super::super::core::shape::numel(shape, 1)?;
     let (pre, c) = (shape[..axis].iter().product::<usize>(), shape[axis]);
     let post: usize = shape[axis + 1..].iter().product();
     if src.len() != n || dst.len() != pre * post {

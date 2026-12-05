@@ -72,7 +72,7 @@ impl Reader for MatSource {
     }
 
     fn read_into(self, out: &mut [u8]) -> Result<()> {
-        let want = self.layout().nbytes();
+        let want = self.layout().nbytes()?;
         if out.len() != want {
             return Err(Error::Value(format!(
                 "output buffer holds {} bytes; the selection is {want}",

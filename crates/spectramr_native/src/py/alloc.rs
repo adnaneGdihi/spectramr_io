@@ -92,7 +92,7 @@ macro_rules! with_dtype {
                 $body
             }
             DType::F16 => {
-                type $T = super::super::sample::half::F16;
+                type $T = super::super::core::half::F16;
                 $body
             }
             DType::F32 => {

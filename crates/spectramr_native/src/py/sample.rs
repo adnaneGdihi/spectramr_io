@@ -2,11 +2,12 @@
 //! image geometry and the `Image` constructor rules, for the parity tests.
 
 use super::super::core::dtype::DType;
+use super::super::core::geometry::Affine;
 use super::super::core::scoped_par;
 use super::super::kernels::math::Real;
 use super::super::kernels::math::permute::permute_into;
 use super::super::sample::array::Array;
-use super::super::sample::geometry::{self, Affine};
+use super::super::sample::geometry;
 use super::super::sample::image::{Domain, Image, Kind};
 use super::super::sample::layout::{self, Layout, PeAxis};
 use super::plane::{by_dtype, dtype_of, err, no_overlap, same_dtype, shape_of, with_io};

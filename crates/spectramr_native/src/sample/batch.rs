@@ -7,9 +7,9 @@
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
+use super::super::core::half::F16;
 use super::super::kernels::math::stack::stack_threads;
 use super::array::{Array, Elem, plane_dtype};
-use super::half::F16;
 use super::subject::{Meta, Subject};
 
 #[derive(Clone, Debug, Default)]

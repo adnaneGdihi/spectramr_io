@@ -5,9 +5,9 @@
 //! numpy, the owner's path, cannot pad), are refused by name.
 
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::half::F16;
 use super::super::super::kernels::math::fill::{Fill, fill_for};
 use super::super::super::kernels::math::pad::PadMode;
-use super::super::super::sample::half::F16;
 use num_complex::Complex;
 
 fn of<T: Fill>(mode: PadMode, value: f64, src: &[u8]) -> Result<Vec<u8>> {

@@ -2,7 +2,7 @@
 //! (`hold_as_pair`, `rebuild_from_pair`, `_paired_keys`). float64 -> float16 goes through float32.
 
 use super::super::core::error::{Error, Result};
-use super::half::F16;
+use super::super::core::half::F16;
 use super::precision::PAIR_MARKER;
 use num_complex::Complex;
 
@@ -117,7 +117,7 @@ pub fn hold_as_pair<S: ToFloat>(
             "a held pair needs (C, *spatial), got {shape:?}"
         )));
     }
-    let n = super::array::numel(shape, 16)?;
+    let n = super::super::core::shape::numel(shape, 16)?;
     same_len(2 * n, dst.len())?;
     same_len(n, src.len())?;
     let plane: usize = shape[1..].iter().product();
@@ -151,7 +151,7 @@ pub fn rebuild_from_pair<D: FromFloat>(
             "channel-stacked layout needs an even channel dim, got {shape:?}"
         )));
     }
-    let n = super::array::numel(shape, 8)?;
+    let n = super::super::core::shape::numel(shape, 8)?;
     same_len(n, src.len())?;
     same_len(n, 2 * dst.len())?;
     let plane: usize = shape[2..].iter().product();

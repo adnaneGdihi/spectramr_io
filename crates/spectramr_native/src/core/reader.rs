@@ -25,8 +25,8 @@ pub struct Layout {
 }
 
 impl Layout {
-    pub fn nbytes(&self) -> usize {
-        self.shape.iter().product::<usize>() * self.dtype.size()
+    pub fn nbytes(&self) -> Result<usize> {
+        Ok(super::shape::numel(&self.shape, self.dtype.size())? * self.dtype.size())
     }
 }
 
@@ -158,7 +158,7 @@ mod sealed {
     sample!(
         num_complex::Complex<f32>,
         num_complex::Complex<f64>,
-        super::super::super::sample::half::F16
+        super::super::half::F16
     );
 }
 

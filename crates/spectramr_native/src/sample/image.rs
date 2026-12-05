@@ -10,8 +10,9 @@
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
+use super::super::core::geometry::Affine;
 use super::array::Array;
-use super::geometry::{self, Affine, IDENTITY};
+use super::geometry::{self, IDENTITY};
 use super::subject::Meta;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

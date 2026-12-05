@@ -10,7 +10,7 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par;
-use super::super::super::sample::array::{c_strides, numel};
+use super::super::super::core::shape::{c_strides, numel};
 use super::gather::{PAR_MIN_BYTES, advance, unravel};
 
 /// Tile edge of the transpose: 32 x 32 x 16 B = 16 KiB per tile side, inside L1.

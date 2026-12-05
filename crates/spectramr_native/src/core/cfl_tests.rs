@@ -67,7 +67,7 @@ fn sel(items: Vec<Ax>) -> Selector {
 fn decode(base: &Path, s: &Selector) -> super::super::error::Result<(Vec<usize>, Vec<u8>)> {
     let r = Cfl::open(base, s)?;
     let shape = r.layout().shape;
-    let mut out = vec![0u8; r.layout().nbytes()];
+    let mut out = vec![0u8; r.layout().nbytes().unwrap()];
     r.read_into(&mut out)?;
     Ok((shape, out))
 }

@@ -12,7 +12,8 @@
 //! and re-viewed with `Tensor.view(dtype)`, again without a copy.
 
 use super::super::super::core::error::{Error, Result};
-use super::super::super::sample::half::F16;
+use super::super::super::core::half::F16;
+use super::super::super::core::shape::numel;
 use super::super::plane::err;
 use num_complex::Complex;
 use numpy::ndarray::{ArrayD, IxDyn};
@@ -80,7 +81,7 @@ pub fn readable<'py>(t: &Bound<'py, PyAny>, what: &str) -> PyResult<Bound<'py, P
 pub fn view(t: &Bound<'_, PyAny>) -> PyResult<View> {
     let shape: Vec<usize> = t.getattr("shape")?.extract()?;
     let itemsize: usize = t.call_method0("element_size")?.extract()?;
-    let n: usize = shape.iter().product();
+    let n = numel(&shape, itemsize).map_err(err)?;
     Ok(View {
         ptr: t.call_method0("data_ptr")?.extract()?,
         nbytes: n * itemsize,
@@ -101,7 +102,7 @@ fn make<'py, W: Element + Copy + Default + Send>(
     shape: &[usize],
     fill: impl FnOnce(&mut [u8]) -> Result<()> + Send,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let n: usize = shape.iter().product();
+    let n = numel(shape, std::mem::size_of::<W>()).map_err(err)?;
     let mut v: Vec<W> = Vec::new();
     v.try_reserve_exact(n).map_err(|_| {
         PyValueError::new_err(format!("cannot allocate an output of shape {shape:?}"))

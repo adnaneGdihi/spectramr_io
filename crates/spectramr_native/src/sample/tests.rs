@@ -1,10 +1,11 @@
 //! Sample types: construction rules, layouts, geometry, subject semantics, precision plan.
 
 use super::super::core::dtype::DType;
-use super::array::{Array, numel};
+use super::super::core::half::F16;
+use super::super::core::shape::numel;
+use super::array::Array;
 use super::batch::Batch;
 use super::geometry::{IDENTITY, orientation, shift, spacing};
-use super::half::F16;
 use super::image::{Domain, Image, Kind};
 use super::layout::{
     Layout, PeAxis, channel_stacked_to_complex, channels_first, complex_to_channel_stacked,

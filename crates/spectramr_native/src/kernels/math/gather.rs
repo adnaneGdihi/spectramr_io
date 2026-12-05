@@ -12,7 +12,7 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par;
-use super::super::super::sample::array::numel;
+use super::super::super::core::shape::numel;
 
 /// A map entry that writes the fill value.
 pub const FILL: isize = -1;

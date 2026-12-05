@@ -10,6 +10,8 @@
 //! axis-aligned grid, including torchio's LPS flip) and a cofactor inverse otherwise, which can
 //! differ from vnl's by an ulp (oblique grids are allclose, not bitwise).
 
+use super::super::super::core::shape;
+
 pub type M3 = [[f64; 3]; 3];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,7 +55,7 @@ pub struct Maps {
 
 impl Grid {
     pub fn len(&self) -> Option<usize> {
-        self.size.iter().try_fold(1usize, |a, &d| a.checked_mul(d))
+        shape::count(&self.size)
     }
     pub fn is_empty(&self) -> bool {
         self.size.contains(&0)
