@@ -1136,7 +1136,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 13 | IsmrmrdKspaceDataset | ismrmrd_dataset.py:78 | G | ISMRMRD | file: NUFFT RSS recon, `kspace`, `trajectory` | nominal sibling by glob | planned (G): the index and the k-space/trajectory read are portable now (not started); the adjoint waits on `kernels/nufft` and will raise naming it |
 | 14 | KspaceVolume / HeaderVoxel | kspace_volume_stack.py:169,97 | B | HDF5 | NEX-merged coil volume, voxel mm | content's repetitions | planned (B) for I/O; ESPIRiT/SENSE stay torch |
 | 15 | CoilMapSource | m4raw_coil_map_source.py:36 | B | `.pt` | store: maps per group | group key | planned (B) read; estimation stays Python |
-| 16 | M4RawRepetitionDataset | m4raw_dataset.py:791 | B | HDF5 | group or group x slice: `input`/`measured_kspace` (2C,H,W,S), NEX `target`, ids, `contrast_idx` | repetition groups; cross-contrast | planned (B): index + rep-0/NEX read first |
+| 16 | M4RawRepetitionDataset | m4raw_dataset.py:791 | B | HDF5 | group or group x slice: `input`/`measured_kspace` (2C,H,W,S), NEX `target`, ids, `contrast_idx` | repetition groups; cross-contrast | **ported** (partial) for the single-contrast route, group and slice records, below; raises kept: the cross-contrast route, `r2r`/`nullspace_r2r`, a drawn `input_repetition`, `nex_registration`, the coil-map and noise-covariance stores, `phase_encode_axis` under `rss`, `substitute_unreadable_groups` |
 | 17 | InputRepetitionDraw | m4raw_input_repetition.py:89 | B | — | draw for #16 | — | planned (B), keyed on (seed, pass, item) |
 | 18 | NexShiftStore | m4raw_nex_shift_store.py:96 | B | npz | store for #16 | shift key | planned (B) |
 | 19 | NoiseCovarianceStore | m4raw_noise_covariance_store.py:119 | B | Σn file | store for #16 | covariance key | planned (B) |
@@ -1165,7 +1165,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 42 | split modules | splits/*.py | H | — | — | — | Python by design: configuration, decides which records each split holds; serves no item |
 | 43 | staging | staging/*.py | H | filesystem | — | — | Python by design: copies files before the run; serves no item |
 
-Counts: ported 1 (row 37, partial), planned 36, Python by design 6 (rows 6, 9, 34, 40, 42, 43:
+Counts: ported 2 (rows 16 and 37, partial), planned 35, Python by design 6 (rows 6, 9, 34, 40, 42, 43:
 configuration, routing or a type, with no per-item data work), not portable 0. Rows 1 and 13 wait
 on `kernels/nufft` for their adjoint only.
 
@@ -1233,6 +1233,48 @@ files instead of 2 give 125.4 / 87.2 / 74.3 ms at 0 / 1 / 4 workers, so a per-fi
 not the cap; memory bandwidth is the likely one, though that is not measured directly. Construction costs 13.5 ms for 64
 files and 1024 records against about 0 ms for the owner, which defers that work to the items.
 
+**Row 16, `M4RawRepetitionDataset` single-contrast route** (`datasets/m4raw.rs`,
+`m4raw_target.rs`, `nex.rs`; the combine is `coils::kspace::phase_reference_rss`). The owner
+constructs the record list, the groups and its refusals (`open_files=False`); the index has one
+entry per group or per (group, slice), group = patient id, links = the repetition files in the
+owner's order. Item keys in the owner's order: `input` (`(2C, H, W, S)` float32 `[Re c0, Im c0, ..]`
+from repetition 0; `(2, H, W, S)` under `rss`), `measured_kspace` (a new image over the same
+tensor), then `target` and `kspace` (one image, two names) or `kspace_reps` under the n2n stack,
+the optional `input_alt`, `heldout_a`/`heldout_b`/`heldout_b_present`, `target_alt`/
+`target_alt_present`; stamps `contrast_idx` int64, `file_id`, `subject_id`, `repetition_group`,
+`repetition_index`, `source_path`, `contrast`, `kspace_scale` float32 0-d 1.0, `kspace_normalized`
+(a Python bool), `slice_index` int64 on slice records. Identity affine. Targets: `complex_mean`
+(sequential sum times `1/n`, bitwise torch's `mean(0)`), `phase_aligned_mean` and `rep_pair`
+(`nex::phase_align`, the angle summed in float64), `same_repetition`, leave-one-out with the
+owner's fallback and refusal texts, the partial-load warning and the unreadable-group
+`RuntimeError` texts. No draws: a drawn `input_repetition` raises. Parity: 11 option sets x
+group/slice records, bitwise without a phase rotation or `rss`, otherwise allclose at
+`2e-5 * max|want|` (`tests/unit/data/plane/datasets/test_m4raw.py`, 35 cases). Evidence
+(`test_m4raw_evidence.py`): a slice item of 3 repetitions of `(18, 4, 256, 256)` complex64 reads
+6 291 582 bytes for 6 291 456 of its own (owner identical); a split grouped on the index keeps
+each patient on one side; batches through a plane chain and `SubjectsLoader` (0, 2 threads) are
+identical to Python-rebuilt subjects.
+
+Throughput, `profile/dataset_m4raw.py`: 4 T1 groups of 3 repetitions of `(18, 4, 256, 256)`
+complex64, 72 slice items, batch 4, i5-1145G7, warm page cache; method as above.
+
+| side | mode | workers | ms per pass | items/s | peak MiB |
+|---|---|---|---|---|---|
+| owner | none | 0 | 302.8 / 302.5 | 238 / 238 | 119 / 122 |
+| owner | none | 1 | 437.9 / 415.1 | 164 / 173 | 1.6 |
+| owner | none | 4 | 313.0 / 293.5 | 230 / 245 | 1.8 |
+| plane | none | 0 | 242.3 / 231.1 | 297 / 312 | 45 / 47 |
+| plane | none | 1 | 237.5 / 248.0 | 303 / 290 | 45 |
+| plane | none | 4 | 255.3 / 260.8 | 282 / 276 | 151 / 138 |
+| owner | rss, phase-aligned | 0 / 1 / 4 | 1451.6 / 1627.3 / 768.7 | 50 / 44 / 94 | 59 / 1.6 / 1.8 |
+| plane | rss, phase-aligned | 0 / 1 / 4 | 1254.9 / 1252.5 / 451.4 | 57 / 57 / 160 | 25 / 27 / 86 |
+
+The `rss` rows are one run. With `none` the item is a 6 MiB read and a mean, and the plane is
+1.25 times faster in-process; threads do not help, the same memory-bandwidth limit as row 37. With
+`rss` the per-item FFTs dominate: 4 threads are 2.8 times faster than one and 1.7 times faster
+than 4 owner worker processes. Where the plane is not better: `none` with threads, and the
+phase reference, which runs its FFTs on one thread per item.
+
 Main-process peak with threads: at most `((workers * prefetch_factor + 1) * batch + workers) *
 item_bytes`. The terms are the loader's in-flight window (`loader.py:183`), the batch being
 consumed, and one item under construction per thread. For the realistic item that is 201 MiB at
@@ -1250,6 +1292,18 @@ for a ruling:
   re/im pairs of adjacent slices: a volume of D slices comes back with D / 2. The correct rule
   (`zero_imag`) is available on the dataset (`rss_volume_pairing=`) and the stage
   (`_rss_volume_pairing`); both call `coils::kspace::rss_to_kspace`.
+
+- **M4Raw reference coil per tensor.** `_rss_combine` (`m4raw_dataset.py:713`) picks the
+  reference coil as the largest mean magnitude over every slice of the tensor it is given, so the
+  input and each target repetition can carry different phase frames, and a slice record can pick
+  a different coil from its group record. Reproduced (`coils::kspace::phase_reference_rss`); no
+  alternative is offered yet, as the correct frame (one coil per group) needs a ruling.
+- **M4Raw `dry_iter` file id.** On single-contrast records the owner yields `file_id` "unknown"
+  (`m4raw_dataset.py:2615`); reproduced.
+- **M4Raw split key.** `record_split_key` (`splits/split_utils.py:74`) keys an M4Raw file on its
+  own name (no `sub-` label), so a split keyed on it would put one patient's T1 and FLAIR on different
+  sides; the plane index groups by patient id. Not changed here (the split stays with its owner).
+- **Contrast-less file names.** The plane refuses one at construction; the owner at the item.
 
 ## Duplicates removed at the switch
 

@@ -48,7 +48,7 @@ fn selector(slice: Option<i64>, key: &str) -> Selector {
 }
 
 /// The dataset `key` (the entry's slice of it) as an owned array, or `None` when absent.
-fn read(path: &str, slice: Option<i64>, key: &str) -> Result<Option<Array<'static>>> {
+pub(super) fn read(path: &str, slice: Option<i64>, key: &str) -> Result<Option<Array<'static>>> {
     let src = match Hdf5Source::open(Path::new(path), &selector(slice, key)) {
         Ok(s) => s,
         Err(Error::Key(_)) => return Ok(None),
@@ -116,6 +116,19 @@ fn header_text(path: &str) -> Result<Option<String>> {
         .iter()
         .find(|a| a.name == "ismrmrd_header")
         .and_then(|a| a.read_string().ok()))
+}
+
+/// `_read_kspace_shape`: the `kspace` shape with a trailing real/imaginary axis of 2 dropped,
+/// `None` when the file, the dataset or a 2-D shape is missing (header only).
+pub fn kspace_shape(path: &str) -> Option<Vec<usize>> {
+    let lay = Hdf5Source::open(Path::new(path), &selector(None, "kspace"))
+        .ok()?
+        .layout();
+    let mut shape = lay.shape;
+    if !lay.dtype.is_complex() && shape.last() == Some(&2) {
+        shape.pop();
+    }
+    (shape.len() >= 2).then_some(shape)
 }
 
 /// The voxel spacing an entry's item is stamped with, from the file header and the array shape
@@ -207,5 +220,7 @@ pub fn item(e: &Entry, mode: CoilMode, plan: &PrecisionPlan) -> Result<Item> {
         subject: Subject::new(slots)?,
         links,
         order,
+        plain: Vec::new(),
+        notes: Vec::new(),
     })
 }

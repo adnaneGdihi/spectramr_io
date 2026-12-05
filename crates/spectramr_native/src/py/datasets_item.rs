@@ -13,7 +13,7 @@
 use super::super::core::error::Error;
 use super::super::datasets::item::Item;
 use super::super::sample::{Array, Entry as Slot, Meta};
-use super::classes::lift_entries::affine_array;
+use super::classes::lift_entries::{affine_array, meta_object};
 use super::classes::tensor::{from_array, torch};
 use super::plane::err;
 use pyo3::exceptions::PyTypeError;
@@ -104,6 +104,7 @@ pub fn subject<'py>(py: Python<'py>, item: Item, c: &Classes<'py>) -> PyResult<B
                 let affine = affine_array(py, img.affine())?;
                 image(c, &from_array(py, img.into_data())?, affine)?
             }
+            Slot::Meta(m) if item.plain.contains(name) => meta_object(py, &m)?,
             Slot::Meta(m) => meta_out(py, &m)?,
             Slot::Array { data, bool } => {
                 let t = from_array(py, data)?;

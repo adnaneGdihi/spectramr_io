@@ -1,6 +1,6 @@
 //! Coil combinations that start and end in k-space, on `(C, H, W, D)` complex data: the one owner
 //! of the steps `CoilCombineTransform` (`transforms::project::combine`) and the fastMRI dataset
-//! coil modes (`datasets::coil`) both chain.
+//! coil modes (`datasets::coil`) both chain, and of the M4Raw phase-reference combine.
 //!
 //! - [`fft_hw`]: the centred 2-D transform over H and W (`fft2c`/`ifft2c`), `kernels::fft`.
 //! - [`coil_rss`]: `sqrt(sum_c |x_c|^2 + eps)` over axis 0, `math::reduce::rss_eps_threads`
@@ -9,6 +9,8 @@
 //!   hand the real RSS to `fft2c`, whose `_to_complex` (`fft_ops.py:69`) reads an even slice
 //!   count as interleaved re/im (`SliceInterleave`, `D' = D / 2`); `ZeroImag` keeps `D' = D`.
 //!   They agree when D is odd, which includes every slice record.
+//! - [`phase_reference_rss`]: `m4raw_dataset._rss_combine`, `rss * exp(j angle(I_ref))` with the
+//!   reference the coil of largest mean magnitude over every slice of the tensor.
 //!
 //! Elementwise over the image plane, so results do not depend on the thread count. Peak memory:
 //! the coil images plus the combined output.
@@ -96,4 +98,42 @@ where
     fft_hw(Some(k), &mut img, &s, Dir::Inverse, threads)?;
     let r = coil_rss(&img, s[0], T::ZERO, threads)?;
     rss_to_kspace(r, s, pairing, threads)
+}
+
+/// `m4raw_dataset._rss_combine` of `(S, C, H, W)` k-space: `(S, H, W)` single-coil k-space. The
+/// reference coil's phase is taken in float64 (the owner: float32 `angle`, `exp`).
+pub fn phase_reference_rss<T: FftReal + Real>(
+    k: &[Complex<T>],
+    s: [usize; 4],
+    threads: usize,
+) -> Result<Vec<Complex<T>>>
+where
+    Complex<T>: Magnitude<R = T>,
+{
+    let [n, c, h, w] = s;
+    let plane = h * w;
+    let mut img = vec![Complex::new(T::ZERO, T::ZERO); k.len()];
+    fft_hw(Some(k), &mut img, &[n * c, h, w], Dir::Inverse, threads)?;
+    let mut energy = vec![0f64; c];
+    for (i, z) in img.iter().enumerate() {
+        energy[(i / plane) % c] += z.magnitude().to_f64();
+    }
+    let ref_coil = (0..c).fold(0, |best, i| if energy[i] > energy[best] { i } else { best });
+    let eps = <T as Real>::from_f64(1e-12);
+    let mut out = vec![Complex::new(T::ZERO, T::ZERO); n * plane];
+    for (sl, row) in out.chunks_exact_mut(plane).enumerate() {
+        let coils = &img[sl * c * plane..(sl + 1) * c * plane];
+        let mag = coil_rss(coils, c, eps, 1)?;
+        let reference = &coils[ref_coil * plane..(ref_coil + 1) * plane];
+        for ((o, &m), z) in row.iter_mut().zip(&mag).zip(reference) {
+            let phase = z.im.to_f64().atan2(z.re.to_f64());
+            let m = m.to_f64();
+            *o = Complex::new(
+                <T as Real>::from_f64(m * phase.cos()),
+                <T as Real>::from_f64(m * phase.sin()),
+            );
+        }
+    }
+    fft_hw(None, &mut out, &[n, h, w], Dir::Forward, threads)?;
+    Ok(out)
 }

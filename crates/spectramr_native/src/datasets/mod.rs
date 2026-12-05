@@ -5,6 +5,7 @@
 //! - `index`, `codec`: the entries, their canonical bytes and digest.
 //! - `item`: a `sample::Subject` plus the owner's aliases and key order.
 //! - `kspace_h5`, `coil`, `coil_plan`, `held`, `spacing`: `UniversalMRIDataset` on `fastmri_h5` (family A).
+//! - `m4raw`, `m4raw_target`, `nex`: `M4RawRepetitionDataset`'s single-contrast route (family B).
 //!
 //! File decoding goes through the `core` readers with the entry's selection; nothing here
 //! decodes a format.
@@ -16,6 +17,9 @@ pub mod held;
 pub mod index;
 pub mod item;
 pub mod kspace_h5;
+pub mod m4raw;
+pub mod m4raw_target;
+pub mod nex;
 pub mod spacing;
 
 #[cfg(test)]

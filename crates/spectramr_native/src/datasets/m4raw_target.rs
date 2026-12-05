@@ -1,0 +1,296 @@
+//! The NEX target and the extra repetitions of an M4Raw item, input fixed at repetition 0
+//! (`_nex_target`, `_average_reps`, `_in_input_frame` and the `emit_*` blocks of `_load_item`).
+//!
+//! - `complex_mean`: the mean of the kept repetitions (`nex::mean`); `phase_aligned_mean`: the
+//!   mean of each aligned onto the input (`nex::phase_align`); `rep_pair`: repetition 1 aligned
+//!   onto the input; `same_repetition`, `use_repetitions=False` or one repetition: repetition 0.
+//! - Leave-one-out drops the input when at least 3 (`rep_pair`: 2) repetitions loaded; otherwise
+//!   `nex_fallback` refuses (`error`, and always under `rep_pair`) or notes the all-reps average.
+//! - Extras, each aligned onto the input: `input_alt` (repetition 1), `target_alt` (repetition 2,
+//!   zeros with `target_alt_present` False on 2 repetitions), `heldout_a` (the last), `heldout_b`
+//!   (repetition 1, zeros with `heldout_b_present` False on 2), the n2n stack (every other).
+
+use super::super::core::error::{Error, Result};
+use super::super::kernels::math::Real;
+use super::super::sample::{Array, Meta};
+use super::index::Index;
+use super::m4raw::skip;
+use super::nex::{mean, phase_align};
+use num_complex::Complex;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TargetMode {
+    ComplexMean,
+    PhaseAlignedMean,
+    RepPair,
+    SameRepetition,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Options {
+    pub use_repetitions: bool,
+    pub target: TargetMode,
+    pub loo: bool,
+    pub fallback_all_reps: bool,
+    pub rss: bool,
+    pub alt: bool,
+    pub heldout: bool,
+    pub target_alt: bool,
+    pub stack: bool,
+}
+
+impl Options {
+    pub fn from_index(ix: &Index) -> Result<Options> {
+        let flag = |k: &str| match ix.option(k) {
+            Some(Meta::Bool(b)) => Ok(*b),
+            v => Err(Error::Value(format!(
+                "M4Raw option {k}: {v:?} is not a bool"
+            ))),
+        };
+        let text = |k: &str| match ix.option(k) {
+            Some(Meta::Str(s)) => Ok(s.as_str()),
+            v => Err(Error::Value(format!("M4Raw option {k}: {v:?} is not text"))),
+        };
+        let target = match text("target_mode")? {
+            "complex_mean" => TargetMode::ComplexMean,
+            "phase_aligned_mean" => TargetMode::PhaseAlignedMean,
+            "rep_pair" => TargetMode::RepPair,
+            "same_repetition" => TargetMode::SameRepetition,
+            m => return Err(Error::Unsupported(format!("M4Raw target_mode={m:?}"))),
+        };
+        let rss = match text("coil_processing_mode")? {
+            "rss" => true,
+            "none" | "flatten" => false,
+            m => {
+                return Err(Error::Unsupported(format!(
+                    "M4Raw coil_processing_mode={m:?}"
+                )));
+            }
+        };
+        Ok(Options {
+            use_repetitions: flag("use_repetitions")?,
+            target,
+            loo: flag("nex_target_exclude_input")?,
+            fallback_all_reps: text("nex_fallback")? == "all_reps",
+            rss,
+            alt: flag("emit_alternate_input")?,
+            heldout: flag("emit_heldout_repetitions")?,
+            target_alt: flag("emit_target_alt")?,
+            stack: flag("repetition_stack")?,
+        })
+    }
+}
+
+/// The loaded repetitions of one group, `(S, C, H, W)` or `(S, H, W)` each.
+pub struct Reps<T> {
+    pub reps: Vec<Vec<Complex<T>>>,
+    pub shape: Vec<usize>,
+    pub coils: Option<usize>,
+    pub loaded: Vec<usize>,
+    pub n_paths: usize,
+    pub context: String,
+}
+
+impl<T: Real + 'static> Reps<T>
+where
+    Complex<T>: super::super::sample::array::PlaneElem,
+{
+    pub fn new(
+        arrays: Vec<Array<'static>>,
+        loaded: Vec<usize>,
+        n_paths: usize,
+        context: String,
+    ) -> Result<Self> {
+        let shape = arrays[0].shape().to_vec();
+        if arrays.iter().any(|a| a.shape() != shape.as_slice()) || !(3..=4).contains(&shape.len()) {
+            return Err(Error::Value(format!(
+                "[M4Raw] {context}: repetitions of unequal or non-volume shape"
+            )));
+        }
+        let reps = arrays
+            .iter()
+            .map(|a| Ok(a.view::<Complex<T>>()?.to_vec()))
+            .collect::<Result<_>>()?;
+        let coils = (shape.len() == 4).then(|| shape[1]);
+        Ok(Reps {
+            reps,
+            shape,
+            coils,
+            loaded,
+            n_paths,
+            context,
+        })
+    }
+
+    /// `(S, C, H, W)` with `C = 1` for a coil-less volume.
+    pub fn shape4(&self) -> [usize; 4] {
+        let s = &self.shape;
+        let n = s.len();
+        [s[0], self.coils.unwrap_or(1), s[n - 2], s[n - 1]]
+    }
+
+    pub fn input(&self) -> &[Complex<T>] {
+        &self.reps[0]
+    }
+
+    fn aligned(&self, j: usize) -> Result<Vec<Complex<T>>> {
+        let s = self.shape4();
+        phase_align(&self.reps[j], &self.reps[0], s[2] * s[3])
+    }
+}
+
+/// The target (`None` under the n2n stack) and the repetition count a declined leave-one-out saw.
+type Target<T> = (Option<Vec<Complex<T>>>, Option<usize>);
+
+pub fn target<T: Real + 'static>(r: &Reps<T>, o: &Options, idx: usize) -> Result<Target<T>>
+where
+    Complex<T>: super::super::sample::array::PlaneElem,
+{
+    let n = r.reps.len();
+    let ctx = &r.context;
+    if o.use_repetitions && o.target != TargetMode::SameRepetition && n < 2 {
+        return Err(skip(
+            idx,
+            format!(
+                "[M4Raw] {ctx}: only {n} of {} repetitions loaded. The NEX target would be the input \
+             itself (SNR boost sqrt(1)=1.0), so the sample teaches the identity rather than \
+             denoising. Fix the unreadable file(s), or set data.use_repetitions: false to declare \
+             that intent.",
+                r.n_paths
+            ),
+        ));
+    }
+    if r.loaded.first() != Some(&0) {
+        return Err(skip(
+            idx,
+            format!(
+                "[M4Raw] {ctx}: repetition 0 did not load, so the fixed input (repetition 0) cannot be served."
+            ),
+        ));
+    }
+    if o.stack {
+        return Ok((None, None));
+    }
+    if o.target == TargetMode::SameRepetition || !(o.use_repetitions && n > 1) {
+        return Ok((Some(r.reps[0].clone()), None));
+    }
+    let min = if o.target == TargetMode::RepPair {
+        2
+    } else {
+        3
+    };
+    let exclude = o.loo && n >= min;
+    let mut declined = None;
+    if o.loo && !exclude {
+        if !o.fallback_all_reps || o.target == TargetMode::RepPair {
+            return Err(Error::Value(format!(
+                "[M4Raw] {ctx}: leave-one-out NEX target requested but only {n} repetition(s) \
+                 loaded (needs >= {min}); data.nex_fallback='error' refuses the correlated \
+                 all-reps reference. Declare data.nex_fallback: all_reps to accept it."
+            )));
+        }
+        declined = Some(n);
+    }
+    let kept = if exclude { 1..n } else { 0..n };
+    let value = match o.target {
+        TargetMode::RepPair if !exclude => {
+            return Err(Error::Value(
+                "[M4Raw] target_mode='rep_pair' needs the input repetition's index (exclude_index) \
+                 so the pair never contains it."
+                    .into(),
+            ));
+        }
+        TargetMode::RepPair => r.aligned(1)?,
+        TargetMode::ComplexMean if kept.len() == 1 => r.reps[kept.start].clone(),
+        TargetMode::ComplexMean => {
+            let views: Vec<&[Complex<T>]> = kept.map(|j| r.reps[j].as_slice()).collect();
+            mean(&views)?
+        }
+        _ => {
+            let aligned = kept.map(|j| r.aligned(j)).collect::<Result<Vec<_>>>()?;
+            mean(&aligned.iter().map(Vec::as_slice).collect::<Vec<_>>())?
+        }
+    };
+    Ok((Some(value), declined))
+}
+
+pub struct Extras<T> {
+    pub stack: Option<Vec<Vec<Complex<T>>>>,
+    pub images: Vec<(String, Vec<Complex<T>>)>,
+    /// `(after image, key, value)`: a presence flag stamped right after its image.
+    pub flags: Vec<(String, String, bool)>,
+}
+
+pub fn extras<T: Real + 'static>(
+    r: &Reps<T>,
+    o: &Options,
+    idx: usize,
+    target: Option<&[Complex<T>]>,
+) -> Result<Extras<T>>
+where
+    Complex<T>: super::super::sample::array::PlaneElem,
+{
+    let n = r.reps.len();
+    let zeros = |len: usize| vec![Complex::new(T::ZERO, T::ZERO); len];
+    let stack = if o.stack {
+        Some((1..n).map(|j| r.aligned(j)).collect::<Result<_>>()?)
+    } else {
+        None
+    };
+    let mut images = Vec::new();
+    let mut flags = Vec::new();
+    if o.alt {
+        images.push(("input_alt".to_owned(), r.aligned(1 % n)?));
+    }
+    let mut target_alt = None;
+    if o.target_alt {
+        if r.loaded.len() != r.n_paths {
+            return Err(skip(
+                idx,
+                format!(
+                    "[M4Raw] {}: {} of {} repetitions loaded; all_other_reps scores against every one of them.",
+                    r.context,
+                    r.loaded.len(),
+                    r.n_paths
+                ),
+            ));
+        }
+        let len = target.map_or(r.reps[0].len(), <[_]>::len);
+        target_alt = Some(if n >= 3 { r.aligned(2)? } else { zeros(len) });
+    }
+    if o.heldout {
+        if n < 2 {
+            return Err(Error::Value(format!(
+                "[M4Raw] {}: only the input repetition loaded; emit_heldout_repetitions has nothing \
+                 held out to publish.",
+                r.context
+            )));
+        }
+        let a = r.aligned(n - 1)?;
+        let b = if n >= 3 {
+            r.aligned(1)?
+        } else {
+            zeros(a.len())
+        };
+        images.push(("heldout_a".to_owned(), a));
+        images.push(("heldout_b".to_owned(), b));
+        flags.push((
+            "heldout_b".to_owned(),
+            "heldout_b_present".to_owned(),
+            n >= 3,
+        ));
+    }
+    if let Some(t) = target_alt {
+        images.push(("target_alt".to_owned(), t));
+        flags.push((
+            "target_alt".to_owned(),
+            "target_alt_present".to_owned(),
+            n >= 3,
+        ));
+    }
+    Ok(Extras {
+        stack,
+        images,
+        flags,
+    })
+}

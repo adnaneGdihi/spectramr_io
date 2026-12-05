@@ -1,5 +1,6 @@
 //! One dataset item: a `sample::Subject` holding each image once, plus the names under which the
-//! owner serves an image again. `order` is the owner's key order over both.
+//! owner serves an image again. `order` is the owner's key order over both; `plain` names the
+//! stamps served as Python values and `notes` carries the owner's warnings.
 
 use super::super::sample::Subject;
 
@@ -35,4 +36,8 @@ pub struct Item {
     pub subject: Subject<'static>,
     pub links: Vec<Link>,
     pub order: Vec<String>,
+    /// Stamps the owner serves as plain Python values, not tensors.
+    pub plain: Vec<String>,
+    /// What the owner logs while building the item, for the Python class to log.
+    pub notes: Vec<String>,
 }
