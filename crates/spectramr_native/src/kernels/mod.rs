@@ -5,3 +5,6 @@ pub mod fft;
 pub mod interp;
 pub mod math;
 pub mod select;
+
+#[cfg(test)]
+mod tests_boundary;
