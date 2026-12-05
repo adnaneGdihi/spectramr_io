@@ -267,6 +267,8 @@ impl Reader for Npy {
         Ok(a)
     }
 
+    const WRITES_EVERY_BYTE: bool = true;
+
     fn read_into(self, out: &mut [u8]) -> Result<()> {
         // SAFETY: read_into_uninit stores only decoded bytes, so `out` stays initialised.
         self.read_into_uninit(unsafe { uninit::as_uninit(out) })

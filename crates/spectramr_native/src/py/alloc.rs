@@ -1,8 +1,8 @@
-//! Output arrays this extension hands to Python. They come from `numpy.zeros`, which raises
-//! (ValueError for an impossible shape, MemoryError) where `PyArray::new`/`PyArray::zeros` get
-//! NULL back and panic. Its calloc'd pages fault in under pread at half the cost of
-//! `numpy.empty`'s reused heap pages (whole 36 MiB volume: 24 against 43 ms, measured
-//! 2026-12-02), and no Rust slice ever covers uninitialised memory.
+//! Output arrays this extension hands to Python. They come from `numpy.zeros`, or `numpy.empty`
+//! for a reader that writes every byte (`Reader::WRITES_EVERY_BYTE`); both raise (ValueError for
+//! an impossible shape, MemoryError) where `PyArray::new`/`PyArray::zeros` get NULL back and panic.
+//! `numpy.zeros`' calloc'd pages fault in under the decode with no fill pass. An uninitialised
+//! array is only ever viewed as `MaybeUninit<u8>` (`py/read.rs::fill_new_uninit`).
 
 use numpy::{Element, PyArrayDyn};
 use pyo3::prelude::*;

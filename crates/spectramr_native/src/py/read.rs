@@ -179,9 +179,13 @@ pub fn fill_new_uninit<'py, Out: Send>(
 /// `(array, attrs)` of an opened source: the array and the attrs come from one GIL release,
 /// since TWIX takes its channel ids from the same reads as the samples.
 pub fn record<'py, R: Reader>(py: Python<'py>, src: R) -> PyResult<Record<'py>> {
-    let (array, attrs) = fill_new_uninit(py, R::FORMAT, &src.layout(), |out| {
-        src.read_with_attrs_uninit(out)
-    })?;
+    let (array, attrs) = if R::WRITES_EVERY_BYTE {
+        fill_new_uninit(py, R::FORMAT, &src.layout(), |out| {
+            src.read_with_attrs_uninit(out)
+        })?
+    } else {
+        fill_new(py, R::FORMAT, &src.layout(), |out| src.read_with_attrs(out))?
+    };
     Ok((array, dict(py, &attrs)?))
 }
 

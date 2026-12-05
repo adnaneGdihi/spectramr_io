@@ -36,10 +36,11 @@ gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two la
 - **Cache:** parallel work is split in 192 KiB chunks (in+out). That assumes a >=256 KiB L2 on the
   cluster CPUs, which has not been checked there; confirm with `lscpu` and resize `CHUNK` if not.
 - **Zero copy:** torch allocates (pinned) memory; Rust fills it through `*_into` functions.
-- **Uninitialised decode:** `read_*` allocates with `numpy.empty`. A reader that overrides
-  `Reader::read_into_uninit` (npy, pread per run) writes each byte once; any other reader zero-fills
-  first in the default method. A decoder never reads its output buffer. The `MaybeUninit` views are
-  in `core/uninit.rs` and `py/read.rs::fill_new_uninit`; `as_uninit` and `as_bytes` are `unsafe`.
+- **Uninitialised decode:** a reader that overrides `Reader::read_into_uninit` and sets
+  `Reader::WRITES_EVERY_BYTE` (npy, pread per run) gets a `numpy.empty` output and writes each byte
+  once; every other reader gets `numpy.zeros` and `read_into`. A decoder never reads its output
+  buffer. The `MaybeUninit` views are in `core/uninit.rs` and `py/read.rs::fill_new_uninit`;
+  `as_uninit` and `as_bytes` are `unsafe`.
 - **Threads:** every parallel kernel runs on scoped threads (`core/scoped_par.rs`), never a global
   rayon pool, which does not survive `fork` into a DataLoader worker. `set_num_threads` (else
   `RAYON_NUM_THREADS`, else all cores) fixes the count before the first parallel call; resizing raises.
@@ -235,12 +236,17 @@ peak above the value after `import numpy` and `spectramr_native`.
   (17.7 to 34.2), +16.6 MiB. The spread overlaps: no speed-up is claimed.
 - npy 819 KB float32, whole array: `np.load` 0.79 ms (0.61 to 1.04), VmHWM +0.9 MiB; native base
   0.82 ms (0.56 to 1.06), +1.4 MiB; native final 0.73 ms (0.57 to 0.89), +1.3 MiB.
-- Zero fill for readers without `read_into_uninit` (NIfTI, HDF5, PNG), `numpy.zeros` (calloc, base
-  commit) against `numpy.empty` + fill(0) (current): 16 and 64 MiB outputs, wall time interleaved over
-  31 reps, differences of -6 to +1 ms with IQRs of 10 to 70 ms. CPU time (user + sys, 21 reps): the
-  fill adds +1.2 ms on NIfTI 16 MiB (IQR -6 to +6) and -2.6 ms on HDF5 16 MiB, inside the noise;
-  minor faults are identical, since every page is touched either way. No measurable regression, so
-  readers without an override keep the `numpy.empty` path.
+- Zero fill for readers without `read_into_uninit` (NIfTI, HDF5), `numpy.zeros` (base commit)
+  against `numpy.empty` + fill(0): 32 interleaved reps per case, 2026-12-04, same laptop (THP
+  `always`, defrag `madvise`). 16 MiB: within noise (HDF5 3.00 vs 3.02 ms, NIfTI 2.76 vs 2.65 ms).
+  96 MiB: HDF5 43.4 vs 115.2 ms, NIfTI 41.6 vs 119.4 ms. Readers without an override therefore keep
+  `numpy.zeros` (`WRITES_EVERY_BYTE = false`); with that, 96 MiB HDF5 44.6 vs 43.4 ms and NIfTI 45.7
+  vs 43.0 ms against the base.
+- The same run, npy whole array: 16 MiB base 3.18 ms, `numpy.empty` 2.46 ms; 96 MiB base 36.4 ms,
+  `numpy.empty` 116.9 ms. numpy madvises its `empty` allocations for huge pages, and faulting them
+  in compacts memory: a numpy-only copy into 96 MiB takes 34.9 ms (`zeros`) against 77.3 ms
+  (`empty`), and 42.4 against 40.0 ms with `NUMPY_MADVISE_HUGEPAGE=0`. Not measured on the cluster
+  nodes, whose THP settings are unknown.
 
 ## GPU (not built yet)
 
