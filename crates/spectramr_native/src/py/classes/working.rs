@@ -3,8 +3,8 @@
 //!
 //! float32 is read in place; float64 is read in place where the owner keeps it (bias field,
 //! noise) and rounded to float32 where it calls `.float()` (z-normalisation, gamma); every other
-//! real dtype is cast to float32 with torch's conversion (`sample::cast::ToFloat`). Complex data
-//! is refused by name.
+//! real dtype torch can `.float()` is cast to float32 with torch's conversion
+//! (`sample::cast::ToFloat`; bfloat16 by widening its bits). Complex data is refused by name.
 
 use super::super::super::core::dtype::{BoolByte, DType};
 use super::super::super::core::error::Result;
@@ -45,7 +45,19 @@ pub fn working<'a>(name: &str, bytes: &'a [u8], keep_f64: bool) -> PyResult<Work
         Some(DType::I8) => Work::F32(up::<i8>(bytes).map_err(err)?),
         Some(DType::I16) => Work::F32(up::<i16>(bytes).map_err(err)?),
         Some(DType::I32) => Work::F32(up::<i32>(bytes).map_err(err)?),
+        Some(DType::U16) => Work::F32(up::<u16>(bytes).map_err(err)?),
+        Some(DType::U32) => Work::F32(up::<u32>(bytes).map_err(err)?),
         Some(DType::I64) => Work::F32(up::<i64>(bytes).map_err(err)?),
+        Some(DType::U64) => Work::F32(up::<u64>(bytes).map_err(err)?),
+        // bfloat16 is the high half of a float32: the promotion is exact.
+        None if name == "torch.bfloat16" => {
+            let b = all::<u16>(bytes).map_err(err)?;
+            Work::F32(Cow::Owned(
+                b.iter()
+                    .map(|&h| f32::from_bits(u32::from(h) << 16))
+                    .collect(),
+            ))
+        }
         _ => {
             return Err(PyTypeError::new_err(format!(
                 "the plane's intensity operations take real data, got {name}"

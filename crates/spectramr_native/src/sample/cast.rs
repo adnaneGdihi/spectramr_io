@@ -26,7 +26,7 @@ macro_rules! int_to_float {
     )*};
 }
 // `as` rounds once to nearest-even, as torch's `static_cast` (int64 included: no float64 detour).
-int_to_float!(u8, i8, i16, u16, i32, i64);
+int_to_float!(u8, i8, i16, u16, i32, u32, i64, u64);
 
 /// torch's bool: any non-zero byte is 1.
 impl ToFloat for BoolByte {
