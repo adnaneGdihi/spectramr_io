@@ -89,6 +89,9 @@ pub fn warn(py: Python<'_>, ctx: &mut StageCtx) -> PyResult<()> {
 /// The host of one subject's chain. `copy_first`: `work` is not the caller's to write (a
 /// dataset's subject), so the first Python step copies it (copy-on-write) before handing back.
 /// `scope`: a `DrawScope` re-entered around each Python step (the loader's per-sample scope).
+static CALL_OWNED: pyo3::sync::PyOnceLock<Py<PyAny>> = pyo3::sync::PyOnceLock::new();
+static REENTER: pyo3::sync::PyOnceLock<Py<PyAny>> = pyo3::sync::PyOnceLock::new();
+
 pub struct PyHost<'p> {
     pub lifted: Option<Lifted>,
     pub work: Py<PyAny>,
@@ -130,16 +133,14 @@ impl<'p> PyHost<'p> {
                 .unbind();
         }
         self.hand_back(py, ctx)?;
-        let call_owned = py
-            .import("spectramr.data.plane.compose")?
-            .getattr("call_owned")?;
+        let call_owned = CALL_OWNED.import(py, "spectramr.data.plane.compose", "call_owned")?;
         let f = self.plan.python[id as usize].bind(py);
         let out = match &self.scope {
             None => call_owned.call1((f, self.work.bind(py)))?,
             Some(scope) => {
-                let cm = py
-                    .import("spectramr.data.plane.draws")?
-                    .call_method1("reenter", (scope,))?;
+                let cm = REENTER
+                    .import(py, "spectramr.data.plane.draws", "reenter")?
+                    .call1((scope,))?;
                 cm.call_method0("__enter__")?;
                 let r = call_owned.call1((f, self.work.bind(py)));
                 let none = py.None();

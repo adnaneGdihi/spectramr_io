@@ -513,6 +513,27 @@ thread, as inside a pool worker, `RandomNoise` takes 22.0 ms per subject (torch'
 8.8 ms), flip 0.6 and z-normalisation 1.0, which is 191 of the 205 ms; the GIL-held Python is the
 remaining ~7%. Not measured: file-backed subjects, the cluster.
 
+Stage chain (`transforms/stage`, `py/classes/{chain,item_pass,collate}.rs`): `Flip`, `RandomFlip`,
+`ZNormalization`, `Noise` and `RandomNoise` are Rust stages that draw, gate and record history
+themselves; a `Compose`/`OneOf` tree is one chain run without the GIL, and a Python step takes it
+for that step only. A stock `SubjectsDataset` with the default collate runs each batch as lift,
+chain and a Rust collate. Peak memory per worker is the stage outputs of one batch plus the
+stacked batch. Same chain and subjects as above, base = the merged `feat/native-plane` wheel
+(Noise already on the f32 stream), ms per pass, median of 5, two runs, `lam` adds a `Lambda`
+after the flip:
+
+| path | mode | 1 worker | 4 workers |
+|---|---|---|---|
+| base | loader | 70.6 / 73.9 | 35.3 / 39.9 |
+| stage chain | loader | 65.0 / 63.1 | 28.7 / 37.3 |
+| base | loader, lam | 74.4 / 76.2 | 37.8 / 38.6 |
+| stage chain | loader, lam | 76.2 / 77.0 | 43.1 / 41.2 |
+| base | queue | 94.8 / 94.6 | 61.7 / 54.8 |
+| stage chain (queue not ported) | queue | 101.6 | 54.6 |
+
+The `lam` loader at 4 workers is about 10% slower: each Python step hands the subject back,
+runs it and lifts it again.
+
 ## Duplicates removed at the switch
 
 Each item below exists twice today, once in the path that runs and once in the plane. The owner

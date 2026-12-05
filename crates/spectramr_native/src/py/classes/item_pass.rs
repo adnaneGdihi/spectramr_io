@@ -9,7 +9,7 @@
 //! `DrawScope` of the sample that persists across steps); a subject with an image not yet loaded
 //! is deep-copied and loaded first, as the Python path does. Errors carry the Python path's note
 //! (`sample i, pass p, stage 'load' | 'transform'`, or the batch's `'collate'`). Peak memory per
-//! worker: the stage outputs of one batch, then the batch.
+//! worker: the stage outputs of one batch plus the stacked batch (about twice the batch).
 
 use super::super::super::transforms::stage::{DrawKey, Missing, Node, StageCtx};
 use super::chain::{PyHost, warn};

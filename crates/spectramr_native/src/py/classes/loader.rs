@@ -157,13 +157,24 @@ pub fn plane_stack<'py>(tensors: Vec<Bound<'py, PyAny>>) -> PyResult<Bound<'py, 
         }
     }
     let shapes: Vec<Vec<usize>> = views.iter().map(|v| v.shape.clone()).collect();
-    let mut shape = vec![views.len()];
+    // SAFETY: every tensor in `held` is alive for the whole call.
+    let items: Vec<&[u8]> = views.iter().map(|v| unsafe { v.bytes() }).collect();
+    stack_new(py, &dtype, &shapes, &items)
+}
+
+/// `items` (C-contiguous, of `shapes`) stacked into a new tensor of `dtype` with the GIL
+/// released, with `torch.stack`'s size message.
+pub fn stack_new<'py>(
+    py: Python<'py>,
+    dtype: &Bound<'py, PyAny>,
+    shapes: &[Vec<usize>],
+    items: &[&[u8]],
+) -> PyResult<Bound<'py, PyAny>> {
+    let mut shape = vec![items.len()];
     shape.extend_from_slice(&shapes[0]);
     let t = threads_of(None)?;
-    new_tensor(py, &dtype, &shape, |dst| {
-        // SAFETY: every tensor in `held` is alive for the whole call.
-        let items: Vec<&[u8]> = views.iter().map(|v| unsafe { v.bytes() }).collect();
-        stack_bytes(&shapes, &items, &shape, dst, t).map_err(|e| match e {
+    new_tensor(py, dtype, &shape, |dst| {
+        stack_bytes(shapes, items, &shape, dst, t).map_err(|e| match e {
             StackError::Entry(k) => Error::Runtime(format!(
                 "stack expects each tensor to be equal size, but got {:?} at entry 0 and {:?} at \
                  entry {k}",

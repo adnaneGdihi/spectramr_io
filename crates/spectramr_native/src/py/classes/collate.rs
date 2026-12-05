@@ -5,15 +5,14 @@
 //! `torch.tensor`, anything else a list. When the items come from the stages (`Lifted`), an
 //! image's `data` and `affine` are the stages' arrays, stacked into one new tensor with the GIL
 //! released, and the subject supplies only the other keys (deep-copied, as the item copy the
-//! Python path makes). Peak memory: the batch.
+//! Python path makes). Peak memory: the stacked batch, beside the stage outputs it is read from.
 
 use super::super::super::core::error::Error;
 use super::super::super::sample::subject::Subject;
-use super::super::math::{StackError, stack_bytes};
-use super::super::plane::{err, threads_of};
+use super::super::plane::err;
 use super::image::ImageCore;
-use super::loader::plane_stack;
-use super::tensor::{alloc, torch};
+use super::loader::{plane_stack, stack_new};
+use super::tensor::torch;
 use numpy::{PyArrayMethods, PyUntypedArray};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -79,22 +78,8 @@ fn stacked_data<'py>(
         )));
     }
     let shapes: Vec<Vec<usize>> = arrays.iter().map(|a| a.shape().to_vec()).collect();
-    let mut shape = vec![arrays.len()];
-    shape.extend_from_slice(&shapes[0]);
-    let dtype = torch(py)?.getattr(dt.name())?;
-    let t = threads_of(None)?;
-    alloc(py, &dtype, &shape, |dst| {
-        let bytes: Vec<&[u8]> = arrays.iter().map(|a| a.bytes()).collect();
-        stack_bytes(&shapes, &bytes, &shape, dst, t).map_err(|e| match e {
-            StackError::Entry(k) => Error::Runtime(format!(
-                "stack expects each tensor to be equal size, but got {:?} at entry 0 and {:?} at \
-                 entry {k}",
-                shapes[0], shapes[k]
-            )),
-            StackError::Out(want) => Error::Runtime(format!("stacked shape {want:?}")),
-            StackError::Kernel(e) => e,
-        })
-    })
+    let bytes: Vec<&[u8]> = arrays.iter().map(|a| a.bytes()).collect();
+    stack_new(py, &torch(py)?.getattr(dt.name())?, &shapes, &bytes)
 }
 
 fn stacked_affines<'py>(
