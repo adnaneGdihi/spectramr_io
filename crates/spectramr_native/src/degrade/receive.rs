@@ -14,27 +14,17 @@
 //! k-space); the FFT pair is `kernels/fft` against torch's (`FFT_RTOL` in the tests); `exp2` is
 //! libm here and SLEEF in torch. Peak memory: in place, plus the FFT's per-thread tiles.
 
-use super::super::core::error::{Error, Result};
+use super::super::core::error::{Error, Result, positive};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::math::elementwise::try_for_chunks;
 use super::super::kernels::select::min_max_by_threads;
 use super::draws::{Kind, Src, segments};
-use super::kspace::{Mul, fft2c, scale_lines};
+use super::kspace::{Mul, fft2c};
+use super::lines::through_kspace;
 use super::{Applied, C32, Ctx};
 
 fn fft(ctx: &Ctx, buf: &mut [C32], dir: Dir) -> Result<()> {
     fft2c(buf, ctx.shape[2], ctx.shape[3], dir, ctx.threads)
-}
-
-/// `positive(name, value)`: finite and > 0, else the owner's message.
-fn positive(name: &str, v: f64) -> Result<f64> {
-    if v.is_finite() && v > 0.0 {
-        Ok(v)
-    } else {
-        Err(Error::Value(format!(
-            "{name} must be a finite number > 0, got {v:?}"
-        )))
-    }
 }
 
 /// `subject_peak`: per sample, `max(amax |Re|, amax |Im|)` floored at `f32::MIN_POSITIVE`; a NaN
@@ -95,10 +85,7 @@ pub(super) fn gain_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         let centre = gain[h / 2];
         gain.iter_mut().for_each(|g| *g /= centre);
     }
-    fft(ctx, buf, Dir::Forward)?;
-    scale_lines(buf, ctx.shape, Mul::Real(&gains), ctx.threads)?;
-    fft(ctx, buf, Dir::Inverse)?;
-    Ok(Applied::Done)
+    through_kspace(ctx, buf, Mul::Real(&gains))
 }
 
 pub(super) fn clipping(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {

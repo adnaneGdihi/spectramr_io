@@ -13,7 +13,7 @@
 //! `(seed, index)` with sub-streams `4 index + slot` (slot 0 the firing uniform, 1 the count or
 //! first line, 2 the permutation): equal in distribution only.
 
-use super::super::core::error::{Error, Result};
+use super::super::core::error::{Error, Result, positive};
 use super::super::rng::Stream;
 
 /// `out[order[..k]] = true`, every other entry false.
@@ -131,11 +131,7 @@ pub fn subset_keep(indices: &[usize], keep: &mut [bool]) -> Result<()> {
 
 /// D50's `n_drop` for severity `theta`, with its checks on `max_fraction`.
 pub fn d50_n_drop(theta: f64, max_fraction: f64, coils: usize) -> Result<usize> {
-    if !(max_fraction.is_finite() && max_fraction > 0.0) {
-        return Err(Error::Value(format!(
-            "max_fraction must be a finite number > 0, got {max_fraction:?}"
-        )));
-    }
+    positive("max_fraction", max_fraction)?;
     if max_fraction > 0.5 {
         return Err(Error::Value(format!(
             "max_fraction must be <= 0.5, got {max_fraction}"

@@ -19,11 +19,10 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
-use super::super::kernels::math::reduce::sum_sq_f64;
-use super::domain::mul_real;
+use super::super::kernels::math::elementwise::mul_real;
 use super::draws::{Kind, Src};
 use super::kspace::fft2c;
-use super::noise::floor_at;
+use super::noise::{floor_at, sample_rms};
 use super::{Applied, C32, Ctx};
 
 const AMPLITUDE: f32 = 5.0;
@@ -61,11 +60,7 @@ pub(super) fn spike_noise(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         if at.is_empty() {
             continue;
         }
-        let rms = floor_at(
-            (sum_sq_f64(k, ctx.threads)? / (c * n) as f64).sqrt() as f32,
-            1e-8,
-        );
-        let scale = rms * AMPLITUDE;
+        let scale = sample_rms(k, c * n, ctx.threads)?[0] * AMPLITUDE;
         for coil in 0..c {
             for &i in at {
                 u.fill(s * per + n + coil * n + i, &mut one)?;

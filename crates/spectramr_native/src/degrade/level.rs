@@ -17,10 +17,10 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
+use super::super::kernels::math::elementwise::mul_real;
 use super::super::kernels::math::elementwise::{sign, try_for_chunks};
 use super::super::kernels::math::reduce::{mean, mean_complex};
 use super::super::masks::traj::linspace_f32;
-use super::domain::mul_real;
 use super::draws::{Kind, Src, segments};
 use super::{Applied, C32, Ctx, DataMut, Pool};
 use std::f32::consts::PI;

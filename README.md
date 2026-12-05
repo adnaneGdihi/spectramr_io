@@ -857,8 +857,8 @@ one niced process, torch threads = native threads. Owner = `SOURCES[source].bind
 | | 4 | 134.9-135.3 | 6.0-6.2 | 22x |
 | bias | 1 | 2.32-2.34 | 2.17-2.20 | 1.07x |
 | | 4 | 1.73-1.87 | 2.22-2.24 | **0.77-0.85x (slower)** |
-| adc_quantization | 1 | 35.6-36.8 | 19.0 | 1.9x |
-| | 4 | 23.0-23.6 | 12.1-12.2 | 1.9x |
+| adc_quantization | 1 | 35.6-36.8 | 16.0 (19.0 before the peak moved to `min_max_by_threads`) | 2.2x |
+| | 4 | 22.2-24.6 | 6.5-6.6 (12.1-12.2 before) | 3.4-3.7x |
 | core gaussian_noise | 1 | 23.3-23.4 | 21.0-21.1 | 1.1x |
 | | 4 | 22.8-23.1 | 9.8-9.9 | 2.3x |
 
@@ -881,6 +881,11 @@ The k-space families, same protocol (θ = 0.6, `coil_dropout` in `partial` mode)
 all 16; its planes run one after another, so four threads do not help (one plane is too small to
 split well). `spike` reads `u1`, `u2` only at hit positions, where the owner draws and transforms
 all `2 C H W`; its hit loop is serial. The line ops are FFT-bound: two transforms and one pass.
+
+Re-measured after the degrade loops moved onto `elementwise::try_for_chunks` (16 Ki chunks, was
+8 Ki) and the receive peak onto `select::min_max_by_threads`: `adc_quantization` gained from the
+parallel peak; the other four pairs are within the run-to-run spread of the table (one run of
+core `gaussian_noise` on four threads read 13.1 ms, the repeat 9.6 ms).
 
 `complex_gaussian` needs no FFT with native draws (unitary noise, see `noise.rs`); `rician`'s
 owner pays `torch.quantile(dim=1)`, a full sort. Where native is slower: `bias` on four threads.

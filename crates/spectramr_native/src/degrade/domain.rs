@@ -78,10 +78,3 @@ pub(super) fn run_core(ctx: &Ctx, f: CoreOp, x: Data, mut out: DataMut) -> Resul
     }
     f(ctx, out).map(|_| ())
 }
-
-/// `z * complex(r, 0)` as torch's complex multiply: `(a r - b 0, a 0 + b r)`, so an infinite
-/// part turns the other into NaN exactly as the owner's does.
-#[inline]
-pub fn mul_real(z: C32, r: f32) -> C32 {
-    C32::new(z.re * r - z.im * 0.0, z.re * 0.0 + z.im * r)
-}

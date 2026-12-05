@@ -16,6 +16,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par::{self, PAR_MIN_BYTES};
+use super::super::kernels::math::elementwise::mul_real;
 use num_complex::Complex;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,8 +44,7 @@ macro_rules! real_elem {
         impl CoilElem for Complex<$t> {
             #[inline(always)]
             fn times(self, keep: bool) -> Self {
-                let w: $t = if keep { 1.0 } else { 0.0 };
-                Complex::new(self.re * w - self.im * 0.0, self.re * 0.0 + self.im * w)
+                mul_real(self, if keep { 1.0 } else { 0.0 })
             }
             const ZERO: Self = Complex::new(0.0, 0.0);
         }

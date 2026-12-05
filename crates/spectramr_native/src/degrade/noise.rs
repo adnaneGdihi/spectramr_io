@@ -23,7 +23,7 @@
 
 use super::super::core::error::Result;
 use super::super::kernels::fft::Dir;
-use super::super::kernels::math::elementwise::{CHUNK, sign, try_for_chunks};
+use super::super::kernels::math::elementwise::{CHUNK, mul_real, sign, try_for_chunks};
 use super::super::kernels::math::reduce::{Ddof, std, sum_sq_f64};
 use super::super::kernels::select::quantile::{QUANTILE_MAX_ELEMS, quantile_torch_threads};
 use super::draws::{Kind, Src, segments};
@@ -44,6 +44,18 @@ pub(super) fn floor_at(v: f32, lo: f32) -> f32 {
     if v < lo { lo } else { v }
 }
 
+/// Each sample's RMS, `sqrt(sum |x|^2 / per)` in float64, rounded once, floored at 1e-8.
+pub(super) fn sample_rms(buf: &[C32], per: usize, threads: usize) -> Result<Vec<f32>> {
+    buf.chunks(per.max(1))
+        .map(|s| {
+            Ok(floor_at(
+                (sum_sq_f64(s, threads)? / per as f64).sqrt() as f32,
+                1e-8,
+            ))
+        })
+        .collect()
+}
+
 /// `buf += sigma[sample] * w`, `w` complex with parts from `re`, `im` (`mul_real` order).
 fn add_noise(
     buf: &mut [C32],
@@ -60,7 +72,7 @@ fn add_noise(
         for (s, at, len) in segments(start, piece.len(), n) {
             let g = sigma[s];
             for k in at..at + len {
-                let w = super::domain::mul_real(C32::new(r[k], i[k]), g);
+                let w = mul_real(C32::new(r[k], i[k]), g);
                 piece[k] += w;
             }
         }
@@ -72,16 +84,14 @@ pub(super) fn complex_gaussian(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let snr_max = ctx.opt("snr_max_db", 40.0)?;
     let snr_min = ctx.opt("snr_min_db", 2.0)?;
     let snr_db = snr_max + (snr_min - snr_max) * ctx.theta;
-    let [s, _, h, w] = ctx.shape;
+    let [_, _, h, w] = ctx.shape;
     let n = ctx.per_sample();
     let (re, im) = normal_pair(ctx, "re", "im")?;
     let (den, root2) = (10f64.powf(snr_db / 20.0) as f32, 2f64.sqrt() as f32);
-    let sigma = (0..s)
-        .map(|b| {
-            let rms = (sum_sq_f64(&buf[b * n..(b + 1) * n], ctx.threads)? / n as f64).sqrt();
-            Ok(floor_at(rms as f32, 1e-8) / den / root2)
-        })
-        .collect::<Result<Vec<f32>>>()?;
+    let sigma: Vec<f32> = sample_rms(buf, n, ctx.threads)?
+        .iter()
+        .map(|rms| rms / den / root2)
+        .collect();
     if !re.is_given() {
         return add_noise(buf, n, &sigma, &re, &im, ctx.threads).map(|_| Applied::Done);
     }
@@ -96,7 +106,7 @@ pub(super) fn complex_gaussian(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     fft2c(&mut noise, h, w, Dir::Inverse, ctx.threads)?;
     for (b, (dst, src)) in buf.chunks_mut(n).zip(noise.chunks(n)).enumerate() {
         for (d, z) in dst.iter_mut().zip(src) {
-            *d += super::domain::mul_real(*z, sigma[b]);
+            *d += mul_real(*z, sigma[b]);
         }
     }
     Ok(Applied::Done)
@@ -197,7 +207,7 @@ fn core_apply(ctx: &Ctx, mut out: DataMut, rician: bool) -> Result<Applied> {
                     *v += if rician {
                         C32::new(a[k] * sigma, b[k] * sigma)
                     } else {
-                        super::domain::mul_real(C32::new(a[k], b[k]), sigma)
+                        mul_real(C32::new(a[k], b[k]), sigma)
                     };
                 }
             }

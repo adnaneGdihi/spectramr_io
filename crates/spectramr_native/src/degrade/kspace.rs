@@ -9,8 +9,8 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::fft::{Conv, Dir, transform_threads};
+use super::super::kernels::math::elementwise::mul_real;
 use super::C32;
-use super::domain::mul_real;
 
 /// The centred FFT (`dir`) of each `h x w` plane of `planes`.
 pub(super) fn fft2c(

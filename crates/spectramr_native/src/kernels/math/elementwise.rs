@@ -171,6 +171,13 @@ pub fn same_len(a: usize, b: usize) -> Result<()> {
     Ok(())
 }
 
+/// `z * r` as torch multiplies a complex by a real: the complex product with `(r, 0)`,
+/// `(a r - b 0, a 0 + b r)`, so an infinite part turns the other into NaN as torch's does.
+#[inline(always)]
+pub fn mul_real<T: Real>(z: Complex<T>, r: T) -> Complex<T> {
+    Complex::new(z.re * r - z.im * T::ZERO, z.re * T::ZERO + z.im * r)
+}
+
 /// `f(start, piece)` over `buf` cut into `CHUNK`-element pieces at fixed offsets (`start` is the
 /// piece's first index), the pieces split across `threads`. A piece's work that depends only on
 /// `start` gives a result independent of the thread count.
