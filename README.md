@@ -448,6 +448,18 @@ still exists (`PYTHONPATH=src python native/tests/goldens/make_dicom_golden.py`)
   kind (grey 1-16 bit, grey+alpha, RGB, RGBA, palette, tRNS, Adam7). The as-stored `read_png` is
   unchanged.
 
+## Duplicates removed at the switch
+
+Each item below exists twice today, once in the path that runs and once in the plane. The owner
+ruled (2026-12-04) that each goes when production switches to the plane, not before:
+
+- **Poisson-disc draws.** `core/philox.rs` (`Philox`, used by `core/poisson*`) duplicates the
+  Philox stream of `rng/stream.rs` and `rng/draw.rs`. The masks move to `rng::Stream` at the switch.
+- **Precision plan.** `src/spectramr/data/precision.py` and `sample/precision.rs` with
+  `py/precision.rs` both decide the held and computed dtypes.
+- **Seed derivation.** `spectramr.core.seeding._hash` and `rng/seed.rs::derive_seed` both derive
+  stream seeds; `rng/seed_golden_tests.rs` keeps them byte-identical until one goes.
+
 ## GPU (not built yet)
 
 The `cuda` cargo feature is off. When a profile shows a host-side step that belongs on the device,

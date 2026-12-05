@@ -26,6 +26,7 @@ pub fn philox4x32_10(mut ctr: [u32; 4], mut key: [u32; 2]) -> [u32; 4] {
     ctr
 }
 
+// duplicate of rng::draw; removed at the switch (owner ruling 2026-12-04)
 /// One stream: key = seed, counter = (block, stream, index_lo, index_hi).
 pub struct Philox {
     key: [u32; 2],
