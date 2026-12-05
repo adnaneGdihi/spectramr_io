@@ -77,6 +77,24 @@ fn joined<T>(r: thread::Result<T>) -> T {
     r.unwrap_or_else(|p| std::panic::resume_unwind(p))
 }
 
+/// Below this many bytes of work a call runs inline; threads cost ~20 us to start.
+pub const PAR_MIN_BYTES: usize = 1 << 20;
+
+/// `f` over `x` cut into at most `n` contiguous runs, results in run order.
+pub fn map_runs<I: Sync, O: Send>(x: &[I], n: usize, f: impl Fn(&[I]) -> O + Sync) -> Vec<O> {
+    let n = n.min(x.len()).max(1);
+    if n == 1 {
+        return vec![f(x)];
+    }
+    thread::scope(|s| {
+        let hs: Vec<_> = x
+            .chunks(x.len().div_ceil(n))
+            .map(|c| s.spawn(|| f(c)))
+            .collect();
+        hs.into_iter().map(|h| joined(h.join())).collect()
+    })
+}
+
 /// `f` over every item in order, split into contiguous runs; the first error in item order wins.
 pub fn try_map<I: Sync, O: Send, E: Send + From<BadThreads>>(
     items: &[I],

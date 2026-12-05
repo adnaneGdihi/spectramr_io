@@ -23,6 +23,7 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par;
+use super::super::select;
 use super::Real;
 use super::elementwise::CHUNK;
 use multiversion::multiversion;
@@ -123,19 +124,9 @@ fn extreme<T: Real>(x: &[T], threads: usize, want_max: bool) -> Result<T> {
             "{name}(): Expected reduction dim to be specified for input.numel() == 0"
         )));
     }
-    let pick = |a: f64, b: f64| -> f64 {
-        if a.is_nan() || b.is_nan() {
-            f64::NAN
-        } else if (b > a) == want_max && b != a {
-            b
-        } else {
-            a
-        }
-    };
-    let p = leaves(x, threads, |b| {
-        b.iter().fold(b[0].to_f64(), |a, &v| pick(a, v.to_f64()))
-    })?;
-    Ok(T::from_f64(p.iter().skip(1).fold(p[0], |a, &v| pick(a, v))))
+    let (lo, hi) =
+        select::min_max_by_threads(x, threads, |v: T| v.to_f64()).expect("x is not empty");
+    Ok(if want_max { hi } else { lo })
 }
 
 pub fn min<T: Real>(x: &[T], threads: usize) -> Result<T> {

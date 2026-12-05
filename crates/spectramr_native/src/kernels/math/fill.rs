@@ -11,6 +11,7 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::half::F16;
+use super::super::select::{Elem, min_max_by_threads};
 use super::pad::PadMode;
 use super::reduce;
 use num_complex::Complex;
@@ -27,69 +28,70 @@ fn empty(want_max: bool) -> Error {
     ))
 }
 
+/// The whole image's maximum or minimum under the crate's one extremum rule (`select::min_max_by`).
+fn stat_by<T: Copy + Send + Sync, K: Elem>(
+    x: &[T],
+    want_max: bool,
+    threads: usize,
+    key: impl Fn(T) -> K + Sync,
+) -> Result<T> {
+    let (lo, hi) = min_max_by_threads(x, threads, key).ok_or_else(|| empty(want_max))?;
+    Ok(if want_max { hi } else { lo })
+}
+
 macro_rules! int_fill {
-    ($($t:ty),*) => {$(
+    ($($t:ty => $name:literal),*) => {$(
         impl Fill for $t {
             fn constant(v: f64) -> Result<Self> {
                 let t = v.trunc();
                 if !(t >= <$t>::MIN as f64 && t <= <$t>::MAX as f64) {
-                    return Err(Error::Value(format!(
-                        "pad constant {v} does not fit {}", stringify!($t)
-                    )));
+                    return Err(Error::Value(format!("pad constant {v} does not fit {}", $name)));
                 }
                 Ok(t as $t)
             }
-            fn stat(x: &[Self], want_max: bool, _threads: usize) -> Result<Self> {
-                let it = x.iter().copied();
-                if want_max { it.max() } else { it.min() }.ok_or_else(|| empty(want_max))
+            fn stat(x: &[Self], want_max: bool, threads: usize) -> Result<Self> {
+                stat_by(x, want_max, threads, |v| v)
             }
         }
     )*};
 }
-int_fill!(u8, i16, u16, i32);
+int_fill!(u8 => "u8", i16 => "i16", u16 => "u16", i32 => "i32", i8 => "int8", i64 => "int64");
 
-impl Fill for f32 {
+/// A torch bool element: a constant is `v != 0`, and the statistic is normalised to 0 or 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct BoolByte(pub u8);
+
+impl Fill for BoolByte {
     fn constant(v: f64) -> Result<Self> {
-        Ok(v as f32)
+        Ok(BoolByte(u8::from(v != 0.0)))
     }
     fn stat(x: &[Self], want_max: bool, threads: usize) -> Result<Self> {
-        if want_max {
-            reduce::max(x, threads)
-        } else {
-            reduce::min(x, threads)
-        }
+        let b = stat_by(x, want_max, threads, |v: BoolByte| v.0)?;
+        Ok(BoolByte(u8::from(b.0 != 0)))
     }
 }
 
-impl Fill for f64 {
-    fn constant(v: f64) -> Result<Self> {
-        Ok(v)
-    }
-    fn stat(x: &[Self], want_max: bool, threads: usize) -> Result<Self> {
-        if want_max {
-            reduce::max(x, threads)
-        } else {
-            reduce::min(x, threads)
+macro_rules! float_fill {
+    ($($t:ty),*) => {$(
+        impl Fill for $t {
+            fn constant(v: f64) -> Result<Self> {
+                Ok(v as $t)
+            }
+            fn stat(x: &[Self], want_max: bool, threads: usize) -> Result<Self> {
+                if want_max { reduce::max(x, threads) } else { reduce::min(x, threads) }
+            }
         }
-    }
+    )*};
 }
+float_fill!(f32, f64);
 
 impl Fill for F16 {
     fn constant(v: f64) -> Result<Self> {
         Ok(F16::from_f64(v))
     }
-    fn stat(x: &[Self], want_max: bool, _threads: usize) -> Result<Self> {
-        let mut best: Option<F16> = None;
-        for &v in x {
-            if v.is_nan() {
-                return Ok(v);
-            }
-            best = Some(match best {
-                Some(b) if (v.to_f32() > b.to_f32()) != want_max || v.to_f32() == b.to_f32() => b,
-                _ => v,
-            });
-        }
-        best.ok_or_else(|| empty(want_max))
+    fn stat(x: &[Self], want_max: bool, threads: usize) -> Result<Self> {
+        stat_by(x, want_max, threads, F16::to_f32)
     }
 }
 

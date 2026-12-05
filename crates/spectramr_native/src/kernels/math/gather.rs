@@ -6,19 +6,16 @@
 //! contiguous block (a `(C, W, H, 1)` volume copies `H` elements per row, not one). The innermost
 //! non-identity map is compiled once per call into segments (copy, reversed copy, fill, single
 //! element), so a row is a few `copy_from_slice` calls. Parallel over output rows with
-//! `scoped_par::try_for_each_run` above [`PAR_MIN_BYTES`]; each element is written by exactly one
+//! `scoped_par::try_for_each_run` above [`scoped_par::PAR_MIN_BYTES`]; each element is written by exactly one
 //! thread from the same source element, so the result is bitwise independent of the thread count.
 //! Peak memory: the output plus `sum(out dims)` map entries; no per-thread scratch.
 
 use super::super::super::core::error::{Error, Result};
-use super::super::super::core::scoped_par;
+use super::super::super::core::scoped_par::{self, PAR_MIN_BYTES};
 use super::super::super::core::shape::numel;
 
 /// A map entry that writes the fill value.
 pub const FILL: isize = -1;
-
-/// Below this output size a call runs inline; threads cost ~20 us to start.
-pub const PAR_MIN_BYTES: usize = 1 << 20;
 
 #[derive(Clone, Copy, Debug)]
 enum Seg {

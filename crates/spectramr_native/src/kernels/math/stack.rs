@@ -3,11 +3,11 @@
 //!
 //! Parallel over items in fixed order: thread `k` copies a contiguous run of whole items into
 //! its own window of `dst`, so the bytes do not depend on the thread count. A single item, or a
-//! batch under `gather::PAR_MIN_BYTES`, runs inline. Peak memory: the output only.
+//! batch under `scoped_par::PAR_MIN_BYTES`, runs inline. Peak memory: the output only.
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par;
-use super::gather::PAR_MIN_BYTES;
+use super::super::super::core::scoped_par::PAR_MIN_BYTES;
 
 pub fn stack_threads<T: Copy + Send + Sync>(
     items: &[&[T]],

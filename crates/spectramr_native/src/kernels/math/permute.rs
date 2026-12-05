@@ -4,14 +4,15 @@
 //! conversion of a `D == 1` slice is a `memcpy`. When the source's innermost axis stays innermost
 //! the kernel copies rows. Otherwise it is a transpose of the source-innermost axis `q` with the
 //! output-innermost axis, done in [`TILE`] x [`TILE`] tiles so both sides stream cache lines.
-//! Parallel over output slabs (rows, or tile rows of `q`) above `gather::PAR_MIN_BYTES`; each
+//! Parallel over output slabs (rows, or tile rows of `q`) above `scoped_par::PAR_MIN_BYTES`; each
 //! element is written once from one source element, so the result is independent of threads.
 //! Peak memory: the output plus O(ndim) indices.
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par;
+use super::super::super::core::scoped_par::PAR_MIN_BYTES;
 use super::super::super::core::shape::{c_strides, numel};
-use super::gather::{PAR_MIN_BYTES, advance, unravel};
+use super::gather::{advance, unravel};
 
 /// Tile edge of the transpose: 32 x 32 x 16 B = 16 KiB per tile side, inside L1.
 pub const TILE: usize = 32;

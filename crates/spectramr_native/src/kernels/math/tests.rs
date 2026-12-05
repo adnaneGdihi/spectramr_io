@@ -1,8 +1,9 @@
 //! Movement kernels against naive references, across the parallel threshold, at 1..7 threads.
 
+use super::super::super::core::scoped_par::PAR_MIN_BYTES;
 use super::super::super::core::shape::c_strides;
 use super::crop_or_pad::{Plan, target_voxels};
-use super::gather::{PAR_MIN_BYTES, gather_threads};
+use super::gather::gather_threads;
 use super::pad::{PadMode, crop_maps, flip_maps, pad_map, pad_maps};
 use super::permute::permute_threads;
 use super::stack::stack_threads;

@@ -17,37 +17,71 @@
 //! quantile rejects integers and `RescaleIntensity` casts to float32 first).
 
 use super::super::core::error::{Error, Result};
+use super::super::core::scoped_par::{self, PAR_MIN_BYTES};
 pub mod order;
 pub mod quantile;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_extrema;
 
 pub use order::{Elem, cmp, kth};
 pub use quantile::{QUANTILE_MAX_ELEMS, Real, decimated_len, percentile_numpy, quantile_torch};
 
 use std::cmp::Ordering;
 
-/// `(min, max)` of `x`; both NaN when any element is NaN. The first of equal extrema wins.
+/// `(min, max)` of `x` ordered by `key`: once a key is NaN that element is both results (the
+/// first NaN wins), and the first of equal extrema wins, so `-0.0` and `0.0` keep their order.
+/// `None` for an empty `x`. This is the one whole-array extremum rule of the library.
+pub fn min_max_by<T: Copy, K: Elem>(x: &[T], key: impl Fn(T) -> K) -> Option<(T, T)> {
+    let (&first, rest) = x.split_first()?;
+    let (mut lo, mut hi) = ((first, key(first)), (first, key(first)));
+    let mut nan = lo.1.is_nan();
+    // A NaN key compares false, so it never moves lo or hi; the first one is found afterwards.
+    for &v in rest {
+        let k = key(v);
+        nan |= k.is_nan();
+        if k < lo.1 {
+            lo = (v, k);
+        }
+        if k > hi.1 {
+            hi = (v, k);
+        }
+    }
+    if nan {
+        let v = *x.iter().find(|&&v| key(v).is_nan())?;
+        return Some((v, v));
+    }
+    Some((lo.0, hi.0))
+}
+
+/// [`min_max_by`] over `threads` contiguous runs, merged in run order; the result does not
+/// depend on `threads`.
+pub fn min_max_by_threads<T: Copy + Send + Sync, K: Elem>(
+    x: &[T],
+    threads: usize,
+    key: impl Fn(T) -> K + Sync,
+) -> Option<(T, T)> {
+    let n = threads.min(std::mem::size_of_val(x) / PAR_MIN_BYTES).max(1);
+    let parts = scoped_par::map_runs(x, n, |c| min_max_by(c, &key));
+    let mut acc: Option<(T, T)> = None;
+    for (lo, hi) in parts.into_iter().flatten() {
+        acc = Some(match acc {
+            None => (lo, hi),
+            Some((a, _)) if key(a).is_nan() => return acc,
+            Some(_) if key(lo).is_nan() => return Some((lo, hi)),
+            Some((a, b)) => (
+                if key(lo) < key(a) { lo } else { a },
+                if key(hi) > key(b) { hi } else { b },
+            ),
+        });
+    }
+    acc
+}
+
+/// `(min, max)` of `x` ([`min_max_by`] on the values themselves).
 pub fn min_max<T: Elem>(x: &[T]) -> Result<(T, T)> {
-    let Some(&first) = x.first() else {
-        return Err(Error::Value("min/max of an empty array".into()));
-    };
-    if first.is_nan() {
-        return Ok((first, first));
-    }
-    let (mut lo, mut hi) = (first, first);
-    for &v in &x[1..] {
-        if v.is_nan() {
-            return Ok((v, v));
-        }
-        if v < lo {
-            lo = v;
-        }
-        if v > hi {
-            hi = v;
-        }
-    }
-    Ok((lo, hi))
+    min_max_by(x, |v| v).ok_or_else(|| Error::Value("min/max of an empty array".into()))
 }
 
 /// The `k` largest (`largest`) or smallest values of `x` in sorted order, and their indices.
