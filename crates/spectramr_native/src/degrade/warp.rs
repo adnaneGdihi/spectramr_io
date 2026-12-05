@@ -46,6 +46,37 @@ fn pose_lines(
     padding: Padding,
     align_corners: bool,
 ) -> Result<Vec<C32>> {
+    let [_, c, h, w] = ctx.shape;
+    pose_lines_by(ctx, buf, pose, |s, p, src, dst| {
+        let g = grid(s, p);
+        for (src, dst) in src.into_iter().zip(dst) {
+            grid_sample_2d(
+                src,
+                [1, c, h, w],
+                &g,
+                [h, w],
+                dst,
+                padding,
+                align_corners,
+                ctx.threads,
+            )?;
+        }
+        Ok(true)
+    })
+}
+
+/// The `(re, im)` planes a render reads, and the two it writes.
+pub(super) type Parts<'a> = [&'a [f32]; 2];
+pub(super) type PartsMut<'a> = [&'a mut [f32]; 2];
+
+/// [`pose_lines`] with any renderer: `render(s, p, src, dst)` writes pose `p` of sample `s` from
+/// its `(re, im)` parts, or returns `false` for a pose that is the image itself.
+pub(super) fn pose_lines_by(
+    ctx: &Ctx,
+    buf: &[C32],
+    pose: impl Fn(usize) -> Vec<usize>,
+    render: impl Fn(usize, usize, Parts, PartsMut) -> Result<bool>,
+) -> Result<Vec<C32>> {
     let [b, c, h, w] = ctx.shape;
     let n = c * h * w;
     let mut out = vec![C32::new(0.0, 0.0); b * n];
@@ -53,7 +84,8 @@ fn pose_lines(
     let (mut rr, mut ri) = (vec![0f32; n], vec![0f32; n]);
     let mut z = vec![C32::new(0.0, 0.0); n];
     for s in 0..b {
-        for (k, v) in buf[s * n..][..n].iter().enumerate() {
+        let x = &buf[s * n..][..n];
+        for (k, v) in x.iter().enumerate() {
             (re[k], im[k]) = (v.re, v.im);
         }
         let lines = pose(s);
@@ -61,21 +93,12 @@ fn pose_lines(
         used.sort_unstable();
         used.dedup();
         for p in used {
-            let g = grid(s, p);
-            for (src, dst) in [(&re, &mut rr), (&im, &mut ri)] {
-                grid_sample_2d(
-                    src,
-                    [1, c, h, w],
-                    &g,
-                    [h, w],
-                    dst,
-                    padding,
-                    align_corners,
-                    ctx.threads,
-                )?;
-            }
-            for (k, v) in z.iter_mut().enumerate() {
-                *v = C32::new(rr[k], ri[k]);
+            if render(s, p, [&re, &im], [&mut rr, &mut ri])? {
+                for (k, v) in z.iter_mut().enumerate() {
+                    *v = C32::new(rr[k], ri[k]);
+                }
+            } else {
+                z.copy_from_slice(x);
             }
             fft2c(&mut z, h, w, Dir::Forward, ctx.threads)?;
             for coil in 0..c {

@@ -720,14 +720,14 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 13 | registry | nyquist_ghost (D8) | ii | k | FFT, odd-line phase (`kspace::scale`); not torchio's ghosting | none | ported |
 | 14 | registry | gibbs (D9) | ii | k | FFT, radial truncation (`kspace::scale`, per point) | none | ported |
 | 15 | registry | b0 (D10) | iv | img | polynomial field map (`degrade/field_maps.rs::poly2`), phase + dropout | gen: 6 normals per sample | ported |
-| 16 | registry | b0_geometric_distortion (D10b) | iv | img | warp (`kernels/interp`) | global | planned |
+| 16 | registry | b0_geometric_distortion (D10b) | iv | img | `poly2` field + `kernels::interp::bicubic` perturbation, `grid_sample_2d` (border, align_corners true) (`degrade/geometric.rs`) | global: 6 + h w normals per sample | ported |
 | 17 | registry | bias (D11) | i | img | smooth log field (`cos`, `exp`), `linspace` | gen: 4 uniforms per sample | ported |
 | 18 | registry | t2star_blur (D12) | ii | k | FFT, exponential readout window | none | ported |
 | 19 | registry | slice_pve (D13) | vii | img | readout blur (`kernels/conv`) | none | planned |
 | 20 | registry | eddy (D14) | iii | k | FFT, per-line phase per sample | global: 2 normals per sample | ported |
 | 21 | registry | spike (D15) | ii | k | FFT, Bernoulli hits shared by coils, Box-Muller values (`interference::spike_noise`; not torchio's `Spike`) | global: n + 2Cn uniforms per sample | ported |
-| 22 | registry | chemical_shift (D16) | iv | img | shift, fat map optional | global | planned |
-| 23 | registry | susceptibility (D17) | iv | img | warp | gen | planned |
+| 22 | registry | chemical_shift (D16) | iv | k | FFT, water + shifted fat per kx (`kspace::ramp`, `degrade/chemical.rs`); scalar fat fraction only | none | ported |
+| 23 | registry | susceptibility (D17) | iv | img | `bicubic` χ map, dipole kernel through an FFT pair, phase + dropout (`degrade/dipole.rs`) | gen: (H//16+1)(W//16+1) normals per sample | ported |
 | 24 | registry | coil_miscal (D18) | iv | img | smooth ratio map (`cos`), torch `linspace` (`masks::traj::linspace_f32`) | gen: 12 uniforms per sample | ported |
 | 25 | registry | geometric_warp (D20) | vi | img | warp | gen | planned |
 | 26 | registry | gradient_nonlinearity (D21) | vi | img | warp | global | planned |
@@ -737,14 +737,14 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 30 | registry | iq_ghost (D25) | ii | img | conjugate mirror, per-sample peak | gen: 2 uniforms per call | ported |
 | 31 | registry | stimulated_echo (D26) | ii | k | FFT, line factor `1 + a e^{iφ}` | gen: 1 uniform per call | ported |
 | 32 | registry | resolution_snr (D28) | ii | k | FFT, Gaussian window, per-sample RMS, complex normals | gen: 2 x N normals per sample | ported |
-| 33 | registry | respiratory_motion (D33) | iii | k | FFT, per-line phase | gen | planned |
-| 34 | registry | local_intermittent_motion (D34) | iii | k | FFT, masked motion | gen | planned |
+| 33 | registry | respiratory_motion (D33) | iii | k | line times + breathing trace (`degrade/timing.rs`), AP scale on quantised levels by `warp_slab` (`degrade/slab.rs`, `grid_sample_3d`) gathered per line (`warp::pose_lines_by`), SI line phase (`kspace::ramp`) | gen: 1 float64 uniform per call | ported |
+| 34 | registry | local_intermittent_motion (D34) | iii | k | regional bump field, `warp_slab` (border) for the moved block, `warp::pose_lines_by` (`degrade/regional.rs`) | gen: 1 float64 uniform per call, 8 uniforms per sample | ported |
 | 35 | registry | metal_artifact (D35) | iv | img | field, warp | gen | planned |
 | 36 | registry | chemical_shift_phase (D36) | iv | k | phase | gen | planned |
 | 37 | registry | flow_ghosts (D37) | iii | k | seeded disc vessel map, FFT, per-line modulation | gen: 11 uniforms per sample | ported |
 | 38 | registry | flow_voids (D38) | vii | img | vessel mask | gen | planned |
 | 39 | registry | inflow_enhancement (D39) | — | — | — | — | refused: no 2-D slice implementation ("a single slice has no entry depth") |
-| 40 | registry | b0_drift (D40) | iv | k | FFT, per-line phase | none | planned |
+| 40 | registry | b0_drift (D40) | iv | k | line times, readout line shift (`motion::shift_lines`) or EPI PE shift (`degrade/drift.rs`) | none | ported |
 | 41 | registry | gradient_delay (D41) | iii | k | PE-only FFT (`kspace::fftc`), odd/even readout ramp | none | ported |
 | 42 | registry | gradient_scaling_drift (D42) | vi | k | FFT, scaling | gen | planned |
 | 43 | registry | mechanical_vibration (D43) | iii | k | FFT, per-line shift ramp per sample (`kspace::ramp`) | gen: 2 uniforms per sample | ported |
@@ -788,7 +788,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 For the planned rows the primitives and draws columns come from the inventory's static scan and a
 grep of the RNG calls per kernel module, not from reading each kernel: check a row before relying on it.
 
-Totals: 46 ported, 41 planned (14 of them twin stages), 5 refused, 0 out of scope.
+Totals: 52 ported, 35 planned (14 of them twin stages), 5 refused, 0 out of scope.
 
 ### Parity of the ported pairs (`tests/test_degrade_signal.py`)
 
@@ -885,6 +885,31 @@ pulsatile_motion 563 / 236 (2.4x) and 233 / 84 (2.8x); radial_undersamp 26.2 / 3
 slower) and 11.2 / 13.1 (0.86x, slower), because the owner `lru_cache`s the spoke cover per
 (H, W, seed) and native recomputes it each call; flow_ghosts 30.2 / 18.8 (1.6x) and 19.7 / 11.1
 (1.8x); b0 48.7 / 5.3 (9.2x) and 30.1 / 4.6 (6.5x), native skipping the owner's FFT round trip.
+
+Session 5 (`tests/test_degrade_catalogue.py`, `degrade_catalogue_{motion,fieldwarp}_golden.npz`,
+`(2, 2, 16, 12)` and `(2, 1, 20, 12)`; `goldens/gen_degrade_catalogue_golden.py`). Float64 owner
+draws (`torch.rand(..., dtype=float64)`: D33's `t0`, D34's `block`) are injected as float64
+(`degrade_into(draws=...)` takes a float64 array for them; natively variate 0 of the stream's
+float64 uniforms). Worst error over the four θ, of the output's max, given the owner's draws:
+
+| op | complex | real | bound | note |
+|---|---|---|---|---|
+| respiratory_motion (5 variants) | 2.3e-7 | 2.5e-7 | `FFT_RTOL`; θ = 0 bitwise | warp bitwise given the levels |
+| local_intermittent_motion (2) | 2.8e-7 | 1.9e-7 | `FFT_RTOL`; θ = 0 bitwise | |
+| b0_drift (spin_warp, epi) | 2.4e-7 | 2.3e-7 | `FFT_RTOL`; θ = 0 bitwise | |
+| chemical_shift (2) | 3.4e-7 | 2.2e-7 | `FFT_RTOL` (θ = 0 too: the owner's FFT pair runs) | |
+| b0_geometric_distortion (3) | 1.7e-6 (epi) | 2.1e-6 (epi) | `4 FFT_RTOL` | spin_warp < 1e-6; the field's float32 mean (torch's cascade, float64 here) moves an EPI pixel 8x further |
+| susceptibility (2) | 1.4e-6 | 5.7e-7 | `FFT_RTOL (1 + 2π θ)` | the field's FFT-pair error enters as the phase |
+
+NaN and inf positions agree with the owner on every recorded non-finite case (no new pinned rows).
+`kernels/interp/bicubic.rs` (`F.interpolate(mode="bicubic")`, `tests/test_bicubic.py`) is bitwise
+against torch 2.13 CPU on up-, down- and same-size, odd sizes, one-pixel axes, NaN/inf, both
+align_corners, 1 and 3 threads: the FMA contractions of torch's AVX2/AVX-512 build (source index,
+two of the three Horner steps of each polynomial, three of the four products of each tap sum) were
+identified on delta inputs and are reproduced with `mul_add`; a torch build without contraction is
+a tolerance of an ulp or two. Native draws equal the stream at each module's documented layout;
+D34's moved lines are one block that grows with θ, D33's shift-only line phase satisfies
+`r(2θ) = r(θ)^2`, and susceptibility's phase is linear in θ.
 
 At a larger plane (`degrade_large_golden.npz`, `(1, 2, 40, 33)`, odd W): resolution_snr 2.7e-7,
 vd_undersamp 2.8e-7, emi 2.9e-7. Non-finite inputs: NaN and inf positions agree with the owner

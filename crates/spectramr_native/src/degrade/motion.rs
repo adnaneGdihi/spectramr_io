@@ -38,7 +38,7 @@ use super::undersample::permutation;
 use super::{Applied, C32, Ctx};
 
 /// `exp(-2πi kx d(ky))` through k-space, `d` one shift per line.
-fn shift_lines(ctx: &Ctx, buf: &mut [C32], d: &[f32]) -> Result<Applied> {
+pub(super) fn shift_lines(ctx: &Ctx, buf: &mut [C32], d: &[f32]) -> Result<Applied> {
     let [_, _, h, w] = ctx.shape;
     let kx = centred_freqs(w);
     let c = (-std::f64::consts::TAU) as f32;

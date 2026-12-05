@@ -19,26 +19,39 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub struct Draws {
     given: Vec<(String, Vec<f32>)>,
     used: Vec<AtomicBool>,
+    given64: Vec<(String, Vec<f64>)>,
+    used64: Vec<AtomicBool>,
 }
 
 impl Draws {
     pub fn new(given: Vec<(String, Vec<f32>)>) -> Self {
         let used = given.iter().map(|_| AtomicBool::new(false)).collect();
-        Self { given, used }
+        Self {
+            given,
+            used,
+            ..Self::default()
+        }
+    }
+
+    /// These draws plus the owner's float64 ones (a `torch.rand(..., dtype=float64)`).
+    pub fn with_f64(mut self, given64: Vec<(String, Vec<f64>)>) -> Self {
+        self.used64 = given64.iter().map(|_| AtomicBool::new(false)).collect();
+        self.given64 = given64;
+        self
     }
 
     pub fn is_native(&self) -> bool {
-        self.given.is_empty()
+        self.given.is_empty() && self.given64.is_empty()
     }
 
     /// Every given name is one the kernel declares.
     pub(super) fn check(&self, declared: &[&str]) -> Result<()> {
-        match self
-            .given
-            .iter()
-            .find(|(k, _)| !declared.contains(&k.as_str()))
+        let names = self.given.iter().map(|(k, _)| k);
+        match names
+            .chain(self.given64.iter().map(|(k, _)| k))
+            .find(|k| !declared.contains(&k.as_str()))
         {
-            Some((k, _)) => Err(Error::Value(format!(
+            Some(k) => Err(Error::Value(format!(
                 "unknown draw {k:?}; this op draws {declared:?}"
             ))),
             None => Ok(()),
@@ -47,13 +60,12 @@ impl Draws {
 
     /// Every given draw was read (a draw the call never needed is a caller error).
     pub(super) fn check_used(&self) -> Result<()> {
-        match self
-            .given
-            .iter()
-            .zip(&self.used)
+        let names = self.given.iter().map(|(k, _)| k).zip(&self.used);
+        match names
+            .chain(self.given64.iter().map(|(k, _)| k).zip(&self.used64))
             .find(|(_, u)| !u.load(Ordering::Relaxed))
         {
-            Some(((k, _), _)) => Err(Error::Value(format!("draw {k:?} was given but not used"))),
+            Some((k, _)) => Err(Error::Value(format!("draw {k:?} was given but not used"))),
             None => Ok(()),
         }
     }
@@ -173,4 +185,27 @@ pub fn segments(
             seg
         })
     })
+}
+
+/// One call-level float64 uniform `name`: the injected value, else variate `index` of the
+/// stream's f64 uniform kind (its own counter domain, so it never meets the float32 draws).
+pub fn call_uniform_f64(draws: &Draws, stream: Stream, name: &str, index: u64) -> Result<f64> {
+    if draws.is_native() {
+        let mut v = [0f64];
+        stream.fill_uniform_f64(index, &mut v)?;
+        return Ok(v[0]);
+    }
+    let i = draws
+        .given64
+        .iter()
+        .position(|(k, _)| k == name)
+        .ok_or_else(|| Error::Value(format!("draws were given without the float64 {name:?}")))?;
+    draws.used64[i].store(true, Ordering::Relaxed);
+    match draws.given64[i].1.as_slice() {
+        [v] => Ok(*v),
+        g => Err(Error::Value(format!(
+            "draw {name:?} has {} values, the call needs 1",
+            g.len()
+        ))),
+    }
 }

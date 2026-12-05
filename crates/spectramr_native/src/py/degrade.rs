@@ -12,7 +12,7 @@ use pyo3::types::PyDict;
 
 /// `(source, axis)` at severity `theta` on `x` into `out`, seeded from `master_seed` as the owner
 /// seeds it. `options` are the axis kwargs (numbers, strings or `None`); `draws` maps a draw name
-/// to the owner's recorded float32 values (parity); without it the draws come from the native
+/// to the owner's recorded float32 values, or float64 for a float64 draw (parity); without it the draws come from the native
 /// stream. `pool` (`"call"` or `"sample"`) is required by, and only accepted for, the
 /// core-library ops that pool a statistic (`gaussian_noise`, `rician_noise`, `contrast`).
 #[pyfunction]
@@ -54,15 +54,17 @@ fn degrade_into(
         };
         opts.push((k.extract::<String>()?, v));
     }
-    let mut given = Vec::new();
+    let (mut given, mut given64) = (Vec::new(), Vec::new());
     for (k, v) in draws.into_iter().flat_map(|d| d.iter()) {
+        let name = k.extract::<String>()?;
+        if let Ok(a) = v.extract::<PyReadonlyArrayDyn<'_, f64>>() {
+            given64.push((name, a.as_array().iter().copied().collect()));
+            continue;
+        }
         let a: PyReadonlyArrayDyn<'_, f32> = v.extract()?;
-        given.push((
-            k.extract::<String>()?,
-            a.as_array().iter().copied().collect(),
-        ));
+        given.push((name, a.as_array().iter().copied().collect()));
     }
-    let draws = Draws::new(given);
+    let draws = Draws::new(given).with_f64(given64);
     let call = Call {
         source: src,
         name: axis,

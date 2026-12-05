@@ -16,13 +16,17 @@
 
 mod blur;
 mod burst;
+mod chemical;
 mod coils;
+mod dipole;
 mod domain;
 mod draws;
+mod drift;
 mod field_maps;
 mod fields;
 mod flow;
 mod fold;
+mod geometric;
 mod interference;
 mod kspace;
 mod level;
@@ -31,6 +35,9 @@ mod motion;
 mod noise;
 mod phase;
 mod receive;
+mod regional;
+mod respiratory;
+mod slab;
 mod spokes;
 mod table;
 #[cfg(test)]
@@ -43,6 +50,7 @@ mod tests_lines;
 mod tests_ops;
 #[cfg(test)]
 mod tests_pool;
+mod timing;
 mod undersample;
 mod warp;
 mod windows;
@@ -144,6 +152,14 @@ impl Ctx<'_> {
             None => Ok(default),
             Some(Opt::Str(v)) => Ok(v),
             Some(v) => Err(Self::wrong(name, "a string", v)),
+        }
+    }
+
+    /// The string `name`, or the owner's default when absent or `None`.
+    pub fn opt_name<'s>(&'s self, name: &str, default: &'s str) -> Result<&'s str> {
+        match self.find(name) {
+            Some(Opt::Null) => Ok(default),
+            _ => self.opt_str(name, default),
         }
     }
 

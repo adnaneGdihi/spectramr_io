@@ -6,8 +6,9 @@
 use super::super::core::error::{Error, Result};
 use super::{Applied, C32, Ctx, DataMut};
 use super::{
-    blur, burst, coils, field_maps, fields, flow, fold, interference, level, lines, motion, noise,
-    phase, receive, spokes, undersample, warp, windows,
+    blur, burst, chemical, coils, dipole, drift, field_maps, fields, flow, fold, geometric,
+    interference, level, lines, motion, noise, phase, receive, regional, respiratory, spokes,
+    undersample, warp, windows,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,20 +118,20 @@ const REGISTRY: [(&str, Entry); 70] = [
     ("random_motion", op(Kernel::Complex(motion::random), &["max_shift_px"], &["rand"])),
     ("nyquist_ghost", op(Kernel::Complex(lines::nyquist_ghost), &["max_phase_rad"], &[])),
     ("gibbs", op(Kernel::Complex(windows::gibbs), &["min_truncation_radius", "truncation_fraction"], &[])), ("b0", op(Kernel::Complex(field_maps::b0), &["strength", "max_strength"], &["randn"])),
-    ("b0_geometric_distortion", P("iv")),
+    ("b0_geometric_distortion", op(Kernel::Complex(geometric::b0_geometric), &["max_b0_strength", "b0_strength", "dwell_time", "sequence"], &["randn"])),
     ("bias", op(Kernel::Complex(level::bias), &["max_log_b"], &["rand"])),
     ("t2star_blur", op(Kernel::Complex(windows::t2star), &["max_readout_over_t2", "echo"], &[])), ("slice_pve", P("vii")), ("eddy", op(Kernel::Complex(phase::eddy), &["linear_phase_scale", "strength"], &["randn"])),
     ("spike", op(Kernel::Complex(interference::spike_noise), &["max_probability", "probability"], &["rand"])),
-    ("chemical_shift", P("iv")), ("susceptibility", P("iv")), ("coil_miscal", op(Kernel::Complex(fields::coil_miscal), &["max_relative_error"], &["rand"])),
+    ("chemical_shift", op(Kernel::Complex(chemical::chemical_shift), &["max_shift_pixels", "shift_pixels", "b0_T", "bw_per_pixel_hz", "sigma_cs_ppm", "fat_fraction"], &[])), ("susceptibility", op(Kernel::Complex(dipole::susceptibility), &["max_dropout_pct", "b0_axis", "slice_plane"], &["randn"])), ("coil_miscal", op(Kernel::Complex(fields::coil_miscal), &["max_relative_error"], &["rand"])),
     ("geometric_warp", P("vi")), ("gradient_nonlinearity", P("vi")), ("magic_angle", P("iv")),
     ("concomitant_phase", op(Kernel::Complex(phase::concomitant), &["b0_T", "max_gradient_mT_per_m", "voxel_size_mm", "duration_ms"], &[])),
     ("partial_fourier", op(Kernel::Complex(lines::partial_fourier), &["min_fraction"], &[])),
     ("iq_ghost", op(Kernel::Complex(phase::iq_ghost), &["max_dc_offset", "max_iq_imbalance"], &["rand"])),
-    ("stimulated_echo", op(Kernel::Complex(phase::stimulated_echo), &["max_amp", "max_shift_px"], &["rand"])), ("resolution_snr", op(Kernel::Complex(windows::resolution_snr), &["fwhm_max_px", "snr_floor_db"], &["re", "im"])), ("respiratory_motion", P("iii")),
-    ("local_intermittent_motion", P("iii")), ("metal_artifact", P("iv")),
+    ("stimulated_echo", op(Kernel::Complex(phase::stimulated_echo), &["max_amp", "max_shift_px"], &["rand"])), ("resolution_snr", op(Kernel::Complex(windows::resolution_snr), &["fwhm_max_px", "snr_floor_db"], &["re", "im"])), ("respiratory_motion", op(Kernel::Complex(respiratory::respiratory), &["si_axis", "ap_axis", "peak_si_mm", "peak_ap_scale", "trace", "reference", "period_s", "tr_s", "n_states"], &["t0"])),
+    ("local_intermittent_motion", op(Kernel::Complex(regional::local_intermittent), &["peak_mm", "max_block_fraction", "tr_s"], &["block", "rand"])), ("metal_artifact", P("iv")),
     ("chemical_shift_phase", P("iv")), ("flow_ghosts", op(Kernel::Complex(flow::flow_ghosts), &["tr_ms", "t_card_ms", "max_depth"], &["rand"])), ("flow_voids", P("vii")),
     ("inflow_enhancement", Entry::Refused(MS_VOL, NO_DEPTH)),
-    ("b0_drift", P("iv")), ("gradient_delay", op(Kernel::Complex(phase::gradient_delay), &["max_delay_dwell"], &[])), ("gradient_scaling_drift", P("vi")),
+    ("b0_drift", op(Kernel::Complex(drift::b0_drift), &["max_offset_hz", "bw_hz_per_px", "sequence", "esp_s"], &[])), ("gradient_delay", op(Kernel::Complex(phase::gradient_delay), &["max_delay_dwell"], &[])), ("gradient_scaling_drift", P("vi")),
     ("mechanical_vibration", op(Kernel::Complex(motion::vibration), &["max_amplitude_mm", "frequency_hz", "tr_s"], &["rand"])), ("correlated_coil_noise", op(Kernel::Complex(coils::correlated_coil_noise), &["n_coils", "sigma_max"], &["re", "im"])), ("emi_burst", op(Kernel::Complex(burst::emi_burst), &["sigma_max", "frac_max"], &["re", "im", "start"])),
     ("receiver_gain_drift", op(Kernel::Complex(receive::gain_drift), &["drift_max", "step_max_db"], &["rand"])),
     ("adc_clipping", op(Kernel::Complex(receive::clipping), &["depth", "min_clip_level"], &[])),
