@@ -17,8 +17,14 @@ from pathlib import Path
 import gen_degrade_kspace_golden as kspace
 import numpy as np
 import torch
-from gen_degrade_signal_golden import GEOM, MASTER, THETAS, inputs
+from gen_degrade_signal_golden import MASTER, THETAS, inputs
 from spectramr.data.transforms.sim2rank_sources import SOURCES
+from spectramr.infrastructure.physics.degradations.blocks import volume_fields
+from spectramr.infrastructure.physics.degradations.catalogue import flow_vessels, receive_common
+from spectramr.infrastructure.physics.degradations.geometry import (
+    AcquisitionGeometry,
+    AcquisitionMode,
+)
 from spectramr.infrastructure.physics.degradations.slice2d import fields
 from spectramr.infrastructure.physics.digital_twin import image_geometry
 
@@ -34,7 +40,16 @@ MOTION = (
     ("respiratory_motion", "sinus", {"trace": "sinusoid", "n_states": 4, "period_s": 3.0}, ("t0",), ("complex",)),
     ("local_intermittent_motion", "default", {}, ("block", "rand"), ALL),
     ("local_intermittent_motion", "wide", {"max_block_fraction": 1.0, "peak_mm": 4.0}, ("block", "rand"), TWO),
+    ("respiratory_motion", "vox", {}, ("t0",), TWO),
+    ("respiratory_motion", "vox_ro", {"si_axis": "ro", "ap_axis": "pe"}, ("t0",), ("complex",)),
+    ("local_intermittent_motion", "vox", {}, ("block", "rand"), TWO),
 )  # fmt: skip
+#: (axis, variant) -> the geometry's voxel_mm (slice, pe, ro); the others run with None.
+VOXEL = {
+    ("respiratory_motion", "vox"): (3.0, 1.5, 0.8),
+    ("respiratory_motion", "vox_ro"): (3.0, 1.5, 0.8),
+    ("local_intermittent_motion", "vox"): (3.0, 0.7, 1.3),
+}
 FILES = {"degrade_catalogue_motion_golden.npz": (MOTION, (2, 2, 16, 12))}
 #: Ops whose draws a named helper makes: ``gen_degrade_kspace_golden.write``'s tuples.
 FIELD_WARPS = (
@@ -55,6 +70,68 @@ FIELD_WARPS = (
     ("physics_registry", "susceptibility", "axial", {"slice_plane": "axial", "b0_axis": "x"},
      fields, "per_sample_randn", ("randn",), TWO),
 )  # fmt: skip
+#: Ops reading a named input (``degrade_into(inputs=...)``), each array recorded in the golden.
+INPUT_OPS = (
+    ("physics_registry", "flow_ghosts", "vmap_b", {}, flow_vessels, "per_sample_rand", ("rand",),
+     ALL),
+    ("physics_registry", "flow_ghosts", "vmap_c", {}, flow_vessels, "per_sample_rand", ("rand",),
+     TWO),
+    ("physics_registry", "correlated_coil_noise", "cov", {}, receive_common,
+     "per_sample_normal_pair", ("re", "im"), TWO),
+    ("physics_registry", "chemical_shift", "ffmap", {}, None, None, (), ALL),
+)  # fmt: skip
+INPUT_SHAPE = (2, 3, 16, 12)
+
+
+def given_inputs() -> dict:
+    rng = np.random.default_rng(5)
+    b, c, h, w = INPUT_SHAPE
+    a = rng.standard_normal((c, c)) + 1j * rng.standard_normal((c, c))
+    return {
+        ("flow_ghosts", "vmap_b"): {
+            "vessel_map": rng.uniform(-0.2, 1.2, (b, 1, h, w)).astype(np.float32)
+        },
+        ("flow_ghosts", "vmap_c"): {
+            "vessel_map": rng.uniform(0.0, 1.0, (1, c, h, w)).astype(np.float32)
+        },
+        ("correlated_coil_noise", "cov"): {
+            "coil_covariance": 5.0 * (a @ a.conj().T + c * np.eye(c))
+        },
+        ("chemical_shift", "ffmap"): {
+            "fat_fraction_map": rng.uniform(0.0, 1.0, (b, 1, h, w)).astype(np.float32)
+        },
+    }
+
+
+#: The rest of family iv (``degrade_catalogue_field_golden.npz``), inputs as ``given_inputs``.
+FIELD = (
+    ("physics_registry", "chemical_shift_phase", "default", {}, volume_fields, "per_sample_rand",
+     ("rand",), ALL),
+    ("physics_registry", "chemical_shift_phase", "low", {"b0_T": 1.5, "fat_fraction": 0.4,
+     "sigma_ppm": None, "max_te_sweep": 0.5}, volume_fields, "per_sample_rand", ("rand",), TWO),
+    ("physics_registry", "chemical_shift_phase", "fmap", {}, None, None, (), TWO),
+    ("physics_registry", "magic_angle", "default", {}, torch, "rand", ("rand",), ALL),
+    ("physics_registry", "magic_angle", "wide", {"collagen_fraction": 0.6, "te": 30.0,
+     "t2_magic": 50.0}, torch, "rand", ("rand",), TWO),
+    ("physics_registry", "magic_angle", "brain", {"tissue_class": "brain"}, None, None, (), TWO),
+    ("physics_registry", "magic_angle", "fg", {}, torch, "rand", ("rand",), TWO),
+)  # fmt: skip
+FIELD_SHAPE = (2, 2, 16, 12)
+
+
+def field_inputs() -> dict:
+    rng = np.random.default_rng(6)
+    b, _, h, w = FIELD_SHAPE
+    return {
+        ("magic_angle", "fg"): {
+            "foreground_mask": (rng.uniform(0.0, 1.0, (b, 1, h, w)) > 0.3).astype(np.float32)
+        },
+        ("chemical_shift_phase", "fmap"): {
+            "fat_map": rng.uniform(0.0, 1.0, (b, 1, h, w)).astype(np.float32)
+        },
+    }
+
+
 HELPER_FILES = {"degrade_catalogue_fieldwarp_golden.npz": (FIELD_WARPS, (2, 1, 20, 12))}
 
 
@@ -83,12 +160,15 @@ def write(file: str, ops, shape) -> None:
     arrays.update({f"x__{k}": v.numpy() for k, v in xs.items()})
     for axis, variant, kwargs, names, kinds in ops:
         arrays[f"opts__{axis}__{variant}"] = np.array(json.dumps(kwargs))
+        voxel = VOXEL.get((axis, variant))
+        arrays[f"voxel__{axis}__{variant}"] = np.array(json.dumps(voxel))
+        geometry = AcquisitionGeometry(mode=AcquisitionMode.SLICE_2D, voxel_mm=voxel)
         bound = SOURCES["physics_registry"].bind(axis, dict(kwargs), {})
         for kind in kinds:
             for theta in THETAS:
                 log: list[torch.Tensor] = []
                 with recorded_rand(log), torch.no_grad():
-                    out = bound.run(xs[kind].clone(), theta, MASTER, geometry=GEOM, inputs={})
+                    out = bound.run(xs[kind].clone(), theta, MASTER, geometry=geometry, inputs={})
                 case = f"physics_registry__{axis}__{variant}__{kind}__{theta}"
                 arrays[f"out__{case}"] = out.numpy()
                 if len(log) > len(names):
@@ -110,3 +190,5 @@ if __name__ == "__main__":
         write(file, ops, shape)
     for file, (ops, shape) in HELPER_FILES.items():
         kspace.write(file, ops, shape)
+    kspace.write("degrade_catalogue_inputs_golden.npz", INPUT_OPS, INPUT_SHAPE, given_inputs())
+    kspace.write("degrade_catalogue_field_golden.npz", FIELD, FIELD_SHAPE, field_inputs())

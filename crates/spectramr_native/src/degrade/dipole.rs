@@ -93,7 +93,7 @@ pub(super) fn susceptibility(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let c_drop = (-8.0 * ctx.theta * drop_pct) as f32;
     let (mut ph, mut keep) = (Vec::with_capacity(b * n), Vec::with_capacity(b * n));
     for plane in k.chunks_exact(n) {
-        let top = peak_abs(plane, |v| v.re);
+        let top = peak_abs(plane, |v| v.re, 1e-8);
         for v in plane {
             let db = v.re / top;
             let (sn, cs) = (c_phase * db).sin_cos();

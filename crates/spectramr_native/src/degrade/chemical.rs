@@ -3,15 +3,18 @@
 //! k-space the water part `k (1 - ff)` plus the fat part `(k e^{-2πi kx d}) ff` displaced by `d`
 //! px along readout, `d = θ max_shift_pixels` (or `shift_pixels`), or `θ γ̄ B0 σ / BW` when both
 //! `b0_T` and `bw_per_pixel_hz` are given (`chemical_shift_pixels`). The owner's option checks
-//! and their order are kept. No draws. No θ shortcut (the owner's FFT pair runs at θ = 0). The
-//! `fat_fraction_map` subject input is not offered (it needs a kernel input).
+//! and their order are kept. No draws. No θ shortcut (the owner's FFT pair runs at θ = 0). A
+//! `fat_fraction_map` input (broadcast to the input, overriding `fat_fraction`) partitions in
+//! image space: `x (1 - ff) + ifft2c(r fft2c(x ff))` (the owner's water FFT pair is linear, so
+//! it is skipped; one complex copy more).
 //!
 //! Equivalence: the two parts are folded into one factor per `(ky, kx)` (`(1 - ff) + r ff`),
 //! a rounding apart from the owner's sum of two products; the ramp `(cos, sin)` libm against
 //! SLEEF; the FFT pair `FFT_RTOL`. Peak memory: in place plus one `H W` complex factor table.
 
 use super::super::core::error::{Error, Result};
-use super::kspace::{Mul, Per, centred_freqs, ramp, through_kspace};
+use super::super::kernels::fft::Dir;
+use super::kspace::{Mul, Per, centred_freqs, fft2c, ramp, scale, through_kspace};
 use super::{Applied, C32, Ctx};
 
 /// `kspace_phase.GAMMA_BAR_HZ_PER_T`.
@@ -55,6 +58,22 @@ pub(super) fn chemical_shift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let kx = centred_freqs(w);
     let (cst, d) = ((-std::f64::consts::TAU) as f32, shift as f32);
     let mut m = ramp(h, w, |_, x| cst * kx[x] * d, ctx.threads)?;
+    if let Some(a) = ctx.inputs.get("fat_fraction_map") {
+        let f = a.broadcast("chemical_shift", ctx.shape)?;
+        let mut fat: Vec<C32> = buf.iter().zip(&f).map(|(z, &v)| z * v).collect();
+        buf.iter_mut().zip(&f).for_each(|(z, &v)| *z *= 1.0 - v);
+        fft2c(&mut fat, h, w, Dir::Forward, ctx.threads)?;
+        scale(
+            &mut fat,
+            ctx.shape,
+            Mul::Complex(&m),
+            Per::Point,
+            ctx.threads,
+        )?;
+        fft2c(&mut fat, h, w, Dir::Inverse, ctx.threads)?;
+        buf.iter_mut().zip(&fat).for_each(|(z, q)| *z += *q);
+        return Ok(Applied::Done);
+    }
     let water = C32::new((1.0 - ff64) as f32, 0.0);
     m.iter_mut().for_each(|r| *r = water + *r * ff);
     through_kspace(ctx, buf, Mul::Complex(&m), Per::Point)

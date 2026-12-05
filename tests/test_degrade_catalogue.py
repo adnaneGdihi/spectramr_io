@@ -14,23 +14,32 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from _degrade_inputs import VOXEL_AXES, with_voxel
 
 native = pytest.importorskip("spectramr_native")
 GOLDENS = Path(__file__).parent / "goldens"
-FILES = {f: np.load(GOLDENS / f"degrade_catalogue_{f}_golden.npz") for f in ("motion", "fieldwarp")}
+FILES = {
+    f: np.load(GOLDENS / f"degrade_catalogue_{f}_golden.npz")
+    for f in ("motion", "fieldwarp", "inputs", "field")
+}
 FFT_RTOL = 1e-6
 #: Owners that return ``x`` at θ = 0 (bitwise there); the others run their arithmetic.
 IDENTITY_AT_ZERO = {"respiratory_motion", "local_intermittent_motion", "b0_drift"}
 
 
+# The two exceptions to FFT_RTOL, owner decisions pending (README "Session 5").
+# The field's FFT-pair error enters the output as the phase 2πθ ΔB0.
+SUSCEPTIBILITY_RTOL_PER_PHASE = FFT_RTOL
+# The field's float32 mean follows torch's CPU-dispatched summation order; EPI moves it 8x further.
+B0_GEOMETRIC_RTOL = 4 * FFT_RTOL
+
+
 def bound(axis, theta):
     """The parity bound, of the output's max."""
     if axis == "susceptibility":
-        # The field's FFT-pair error enters as the phase 2πθ ΔB0.
-        return FFT_RTOL * (1 + 2 * np.pi * theta)
+        return SUSCEPTIBILITY_RTOL_PER_PHASE * (1 + 2 * np.pi * theta)
     if axis == "b0_geometric_distortion":
-        # The field's float32 mean (torch's cascade order, f64 here) moves an EPI pixel 8x further.
-        return 4 * FFT_RTOL
+        return B0_GEOMETRIC_RTOL
     return FFT_RTOL
 
 
@@ -52,7 +61,7 @@ def cases():
 
 def degrade(axis, x, theta, master=MASTER, **kw):
     out = np.empty_like(x)
-    native.degrade_into("physics_registry", axis, x, out, theta, master, **kw)
+    native.degrade_into("physics_registry", axis, x, out, theta, master, **with_voxel(axis, kw))
     return out
 
 
@@ -62,8 +71,13 @@ def test_parity_given_the_owner_draws(file, source, axis, variant, kind, theta):
     case = f"{source}__{axis}__{variant}__{kind}__{theta}"
     draws = {k.rsplit("__", 1)[1]: z[k] for k in z.files if k.startswith(f"draw__{case}__")}
     opts = json.loads(str(z[f"opts__{axis}__{variant}"]))
+    voxel = f"voxel__{axis}__{variant}"
+    inputs = {"voxel_mm": json.loads(str(z[voxel]))} if voxel in z.files else {}
+    pre = f"input__{axis}__{variant}__"
+    inputs |= {k.removeprefix(pre): z[k] for k in z.files if k.startswith(pre)}
     x, want = z[f"x__{kind}"], z[f"out__{case}"]
-    got = degrade(axis, x, theta, int(z["meta__master"]), options=opts, draws=draws or None)
+    kw = {"options": opts, "draws": draws or None} | ({"inputs": inputs} if inputs else {})
+    got = degrade(axis, x, theta, int(z["meta__master"]), **kw)
     assert got.dtype == want.dtype and got.shape == want.shape
     a, b = got.view(got.real.dtype), want.view(want.real.dtype)
     assert np.array_equal(np.isnan(a), np.isnan(b))
@@ -96,6 +110,9 @@ LAYOUTS = {
     # (6 + max(2, H // 16) max(2, W // 16)) and (H // 16 + 1)(W // 16 + 1) normals per sample.
     "b0_geometric_distortion": lambda: {"randn": normal("b0_geometric_distortion", 10 * B)},
     "susceptibility": lambda: {"randn": normal("susceptibility", 2 * B)},
+    # per_sample_rand(B, 4, 4) and torch.rand(B, 2 + 3 * 64).
+    "chemical_shift_phase": lambda: {"rand": uniform("chemical_shift_phase", 16 * B, np.float32)},
+    "magic_angle": lambda: {"rand": uniform("magic_angle", 194 * B, np.float32)},
 }
 
 
@@ -151,7 +168,8 @@ def test_respiratory_shift_is_a_line_phase_linear_in_theta():
         ({"trace": "square"}, "trace must be"),
         ({"reference": "inhale"}, "reference must be"),
         ({"peak_ap_scale": 1.0}, "peak_ap_scale"),
-        ({"n_states": 1}, "n_states"),
+        ({"n_states": 1}, "n_states must be an int >= 2; got 1$"),
+        ({"n_states": 16.0}, "n_states must be an int >= 2; got 16.0$"),
     ],
 )
 def test_respiratory_options_raise_as_the_owner(opts, match):
@@ -199,3 +217,102 @@ def test_b0_geometric_displacement_grows_with_theta():
         np.linalg.norm(degrade("b0_geometric_distortion", X, t) - base) for t in (0.2, 0.5, 1.0)
     ]
     assert moved[0] > 0 and all(a < b for a, b in pairwise(moved))
+
+
+@pytest.mark.parametrize("axis", sorted(VOXEL_AXES))
+def test_voxel_mm_is_required_never_assumed(axis):
+    with pytest.raises(ValueError, match="voxel_mm"):
+        degrade(axis, X, 0.5, inputs={})
+    with pytest.raises(ValueError, match="three positive sizes"):
+        degrade(axis, X, 0.5, inputs={"voxel_mm": (1.0, 0.0, 1.0)})
+
+
+def test_an_input_the_op_does_not_read_raises():
+    with pytest.raises(TypeError, match='takes no input "vessel_map"'):
+        degrade("respiratory_motion", X, 0.5, inputs={"voxel_mm": None, "vessel_map": X.real})
+    with pytest.raises(TypeError, match='takes no input "voxel_mm"'):
+        degrade("chemical_shift", X, 0.5, inputs={"voxel_mm": (1.0, 1.0, 1.0)})
+
+
+def test_the_unit_voxel_given_is_the_unknown_voxel():
+    for axis in sorted(VOXEL_AXES):
+        np.testing.assert_array_equal(
+            degrade(axis, X, 0.7), degrade(axis, X, 0.7, inputs={"voxel_mm": [1.0, 1.0, 1.0]})
+        )
+
+
+C3 = (RNG.standard_normal((2, 3, 16, 12)) + 1j * RNG.standard_normal((2, 3, 16, 12))).astype(
+    np.complex64
+)
+
+
+@pytest.mark.parametrize(
+    "cov, match",
+    [
+        (np.eye(2), "must be 3 x 3 for 3 coils"),
+        (np.array([[2, 1, 0], [0, 2, 0], [0, 0, 2]], float), "must be Hermitian"),
+        (np.diag([1.0, -1.0, 1.0]), "must be positive definite"),
+    ],
+)
+def test_coil_covariance_is_checked_as_the_owner(cov, match):
+    with pytest.raises(ValueError, match=match):
+        degrade("correlated_coil_noise", C3, 0.5, inputs={"coil_covariance": cov})
+
+
+def test_coil_covariance_in_any_units_is_one_factor():
+    cov = np.array([[2.0, 0.5j, 0], [-0.5j, 2.0, 0.3], [0, 0.3, 2.0]])
+    np.testing.assert_array_equal(
+        degrade("correlated_coil_noise", C3, 0.5, inputs={"coil_covariance": cov}),
+        degrade("correlated_coil_noise", C3, 0.5, inputs={"coil_covariance": 7.0 * cov}),
+    )
+
+
+def test_a_vessel_map_must_have_the_input_rank():
+    with pytest.raises(ValueError, match="rank 4 like the input; got rank 2"):
+        degrade("flow_ghosts", X, 0.5, inputs={"vessel_map": np.ones((16, 12), np.float32)})
+    with pytest.raises(ValueError, match="does not broadcast"):
+        degrade("flow_ghosts", X, 0.5, inputs={"vessel_map": np.ones((2, 1, 16, 12), np.float32)})
+
+
+def test_a_zero_fat_map_is_the_water_image():
+    zero = np.zeros((1, 1, 16, 12), np.float32)
+    np.testing.assert_array_equal(
+        degrade("chemical_shift", X, 0.6, inputs={"fat_fraction_map": zero}), X
+    )
+
+
+def test_external_b0_field_is_refused_as_the_owner_drops_it():
+    # _delegate_b0_geometric swallows it in **kw and runs the synthetic field.
+    with pytest.raises(TypeError, match='takes no input "external_b0_field"'):
+        degrade("b0_geometric_distortion", X, 0.5, inputs={"external_b0_field": X.real})
+
+
+@pytest.mark.parametrize("axis, sign", [("chemical_shift_phase", -1), ("magic_angle", 1)])
+def test_the_gain_is_monotone_in_theta(axis, sign):
+    # Neither field depends on θ: fat-water moves from in- to opposed-phase, T2_magic grows.
+    mags = [np.abs(degrade(axis, X, t)) for t in (0.0, 0.3, 0.6, 1.0)]
+    for lo, hi in pairwise(mags):
+        assert (sign * (hi - lo) >= -1e-6).all()
+    assert (np.abs(mags[-1] - mags[0]) > 1e-3).any()
+
+
+def test_every_ported_voxel_op_requires_voxel_mm():
+    # The owners' VoxelSliceKernel set: a geometry's voxel size must never default to 1 mm.
+    spec = pytest.importorskip("spectramr.infrastructure.physics.degradations.spec")
+    registry = pytest.importorskip("spectramr.infrastructure.physics.degradations")
+    geometry = pytest.importorskip("spectramr.infrastructure.physics.degradations.geometry")
+    ported = {
+        a for s, a, st in native.degrade_table() if s == "physics_registry" and st == "ported"
+    }
+    voxel = {
+        name
+        for name, d in registry.DEGRADATION_REGISTRY.items()
+        if isinstance(
+            d.implementations.get(geometry.AcquisitionMode.SLICE_2D), spec.VoxelSliceKernel
+        )
+    }
+    assert voxel & ported == VOXEL_AXES & ported
+    for axis in sorted(voxel & ported):
+        out = np.empty_like(X)
+        with pytest.raises(ValueError, match="voxel_mm"):
+            native.degrade_into("physics_registry", axis, X, out, 0.5, MASTER)

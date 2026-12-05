@@ -21,6 +21,7 @@ use super::super::kernels::linalg::chol::cholesky;
 use super::super::kernels::linalg::mix::mix_threads;
 use super::super::kernels::linalg::{Planes, PlanesMut};
 use super::super::kernels::math::elementwise::mul_real;
+use super::covariance::coil_noise_factor;
 use super::kspace::fft2c;
 use super::noise::{add_noise, normal_pair, sample_rms};
 use super::{Applied, C32, Ctx};
@@ -85,7 +86,7 @@ pub(super) fn coil_dropout(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
 /// white (`(n_re + i n_im) sqrt(0.5)`, draws `re`, `im` in `per_sample_normal_pair`'s layout),
 /// `L` the Cholesky factor of the synthetic coil correlation `0.3^|i - j|` (diagonal mean one),
 /// `s = f32(θ sigma_max) rms`, `rms` the sample's k-space RMS floored at 1e-8. The owner's
-/// `coil_covariance` (a matrix) is not offered. θ <= 0 returns `x` untouched, after the options
+/// `coil_covariance` is the named input ([`coil_noise_factor`]), else `Σ_ij = 0.3^|i-j|`. θ <= 0 returns `x` untouched, after the options
 /// are checked. The coil mixing is `kernels::linalg::mix` (coil-order sums where the owner runs a
 /// complex `einsum`): `FFT_RTOL` given the owner's draws; natively one white field at every θ,
 /// scaled by θ (nested). Peak memory: two complex copies (`w`, `L w`) plus the FFT tiles.
@@ -97,10 +98,13 @@ pub(super) fn correlated_coil_noise(ctx: &Ctx, buf: &mut [C32]) -> Result<Applie
     let rho: Vec<f64> = (0..c * c)
         .map(|i| 0.3f64.powi((i / c).abs_diff(i % c) as i32))
         .collect();
-    let l: Vec<C32> = cholesky(&rho, c)?
-        .iter()
-        .map(|&v| C32::new(v as f32, 0.0))
-        .collect();
+    let l: Vec<C32> = match ctx.inputs.get("coil_covariance") {
+        Some(a) => coil_noise_factor(a, c)?,
+        None => cholesky(&rho, c)?
+            .iter()
+            .map(|&v| C32::new(v as f32, 0.0))
+            .collect(),
+    };
     if ctx.theta <= 0.0 {
         return Ok(Applied::Identity);
     }

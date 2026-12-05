@@ -13,12 +13,15 @@
 //! `FFT_RTOL`. Peak memory: in place plus one `H W` complex factor table.
 
 use super::super::core::error::{Error, Result};
+use super::inputs::voxel_mm;
 use super::kspace::{Mul, Per, centred_freqs, ramp, through_kspace};
 use super::motion::shift_lines;
 use super::timing::line_times;
 use super::{Applied, C32, Ctx};
 
 pub(super) fn b0_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    // The owner takes the geometry's voxel size and does not read it; required as every voxel op.
+    voxel_mm(ctx, "b0_drift")?;
     let bw = ctx.opt("bw_hz_per_px", 250.0)?;
     if bw.is_nan() || bw <= 0.0 {
         return Err(Error::Value(format!("bw_hz_per_px must be > 0, got {bw}")));

@@ -32,6 +32,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::masks::rules::py_round;
 use super::draws::{Kind, Src};
+use super::inputs::voxel_mm;
 use super::kspace::{Mul, Per, centred_freqs, ramp, through_kspace};
 use super::lines::finite;
 use super::undersample::permutation;
@@ -116,16 +117,18 @@ pub(super) fn vibration(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     }
     let [b, _, h, w] = ctx.shape;
     let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, b, 2, 2, 0)?;
+    let vox = voxel_mm(ctx, "mechanical_vibration")?;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Done);
     }
-    let a = f64::from((ctx.theta * amp) as f32);
+    let a_of = |i: usize| f64::from((ctx.theta * amp / vox[i]) as f32);
     let tau = std::f64::consts::TAU;
     // (pe, ro) shift of each (sample, line).
     let mut shift = Vec::with_capacity(b * h);
     for s in 0..b {
         let r = u.sample(s)?;
         let ro = (r[0] * 2.0).floor() >= 1.0;
+        let a = a_of(if ro { 2 } else { 1 });
         let phase = tau * f64::from(r[1]);
         shift.extend((0..h).map(|ky| {
             let t = f64::from((ky as f64 * tr) as f32);

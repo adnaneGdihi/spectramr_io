@@ -3,8 +3,8 @@
 //! breathing state `u` ([`breathing_state`], origin `t0` one uniform per call); relative to
 //! `u_ref` (the lines' mean, or 0 for `reference="exhale"`) the object is scaled along AP by
 //! `1 + s (u - u_ref)` about the FFT centre and shifted along SI by `A (u - u_ref)` px, with
-//! `s = θ peak_ap_scale`, `A = θ peak_si_mm` (1 mm pixels: the loader's geometry carries no voxel
-//! size here, so a geometry with one is not served).
+//! `s = θ peak_ap_scale`, `A = θ peak_si_mm / voxel_mm[si]` (the required `voxel_mm` input,
+//! [`voxel_mm`]; `None` is the owner's unit voxel).
 //!
 //! The scaling is rendered on the quantised levels `round_half_even(u (n_states - 1))` actually
 //! used, each by [`warp_slab`] (zeros padding) and gathered per line by [`pose_lines_by`] (a level
@@ -24,6 +24,7 @@ use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::interp::grid_sample::Padding;
 use super::draws::call_uniform_f64;
+use super::inputs::voxel_mm;
 use super::kspace::{Mul, Per, centred_freqs, fft2c, ramp, scale};
 use super::slab::{slab_grid, warp_slab};
 use super::timing::{Trace, breathing_state, line_times};
@@ -72,7 +73,6 @@ pub(super) fn respiratory(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         ctx.opt("peak_ap_scale", 0.04)?,
     );
     let (period, tr) = (ctx.opt("period_s", 4.0)?, ctx.opt("tr_s", 0.5)?);
-    let states = ctx.opt("n_states", 16.0)?;
     let bad = |what: &str, v: f64| Err(Error::Value(format!("{AXIS}: {what}; got {v}")));
     if si_mm.is_nan() || si_mm < 0.0 {
         return bad("peak_si_mm must be >= 0", si_mm);
@@ -86,9 +86,21 @@ pub(super) fn respiratory(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     if tr.is_nan() || tr <= 0.0 {
         return bad("tr_s must be > 0", tr);
     }
-    if !(states >= 2.0 && states.fract() == 0.0) {
-        return bad("n_states must be an int >= 2", states);
-    }
+    let states = match ctx.opt_int("n_states", 16) {
+        Ok(n) if n >= 2 => n as f64,
+        Ok(n) => {
+            return Err(Error::Value(format!(
+                "{AXIS}: n_states must be an int >= 2; got {n}"
+            )));
+        }
+        Err(v) => {
+            let got = v.py_repr();
+            return Err(Error::Value(format!(
+                "{AXIS}: n_states must be an int >= 2; got {got}"
+            )));
+        }
+    };
+    let vox = voxel_mm(ctx, AXIS)?;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Done);
     }
@@ -100,7 +112,7 @@ pub(super) fn respiratory(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     } else {
         u.iter().sum::<f64>() / h as f64
     };
-    let shift_px = ctx.theta * si_mm;
+    let shift_px = ctx.theta * si_mm / vox[if si_pe { 1 } else { 2 }];
     let s = ctx.theta * ap_scale;
     let mut k = if s > 0.0 {
         let top = states - 1.0;

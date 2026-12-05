@@ -7,6 +7,7 @@ from itertools import pairwise
 
 import numpy as np
 import pytest
+from _degrade_inputs import with_voxel
 
 native = pytest.importorskip("spectramr_native")
 MASTER = 20260412
@@ -20,7 +21,7 @@ N = C * H * W
 
 def degrade(source, axis, x, theta, **kw):
     out = np.empty_like(x)
-    native.degrade_into(source, axis, x, out, theta, MASTER, **kw)
+    native.degrade_into(source, axis, x, out, theta, MASTER, **with_voxel(axis, kw))
     return out
 
 

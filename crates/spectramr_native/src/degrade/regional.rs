@@ -3,8 +3,8 @@
 //! `n = round_half_even(θ max_block_fraction H)` and `start = floor(v (H - n))` (`motion_block`;
 //! on a slice the acquisition order is `ky`), see sample `b`'s region displaced, every other line
 //! sees the image at rest ([`pose_lines_by`], state 0 the image itself). The displacement
-//! (`regional_displacement_mm`, planar) is `θ peak_mm (1 - ρ²)²₊ (sin φ, cos φ)` px along
-//! `(y, x)` (1 mm pixels, as [`super::respiratory`]), `ρ` the elliptical radius about a centre
+//! (`regional_displacement_mm`, planar) is `θ peak_mm (1 - ρ²)²₊ (sin φ, cos φ)` along
+//! `(y, x)` in mm, divided by the required `voxel_mm` input's `(pe, ro)` sizes ([`voxel_mm`]), `ρ` the elliptical radius about a centre
 //! voxel in the central half of each axis with semi-axes `0.2 + 0.2 u`; it is applied by
 //! [`warp_slab`] with border padding (`warp_volume`'s default), all in the owner's float32 order.
 //!
@@ -20,6 +20,7 @@ use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::interp::grid_sample::Padding;
 use super::draws::{Kind, Src, call_uniform_f64};
+use super::inputs::voxel_mm;
 use super::kspace::{centred_freqs, fft2c};
 use super::slab::{slab_grid, warp_slab};
 use super::warp::pose_lines_by;
@@ -66,6 +67,7 @@ pub(super) fn local_intermittent(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> 
     if tr.is_nan() || tr <= 0.0 {
         return Err(Error::Value(format!("{AXIS}: tr_s must be > 0; got {tr}")));
     }
+    let vox = voxel_mm(ctx, AXIS)?;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Done);
     }
@@ -77,6 +79,7 @@ pub(super) fn local_intermittent(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> 
         return Ok(Applied::Done);
     }
     let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, b, 8, 8, 0)?;
+    let (vy, vx) = (vox[1] as f32, vox[2] as f32);
     let peak = (ctx.theta * peak_mm) as f32;
     let mut grids = Vec::with_capacity(b);
     for s in 0..b {
@@ -89,7 +92,7 @@ pub(super) fn local_intermittent(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> 
             let one = 1.0 - rho2;
             let bump = if one < 0.0 { 0.0 } else { one };
             let m = bump * bump * peak;
-            (m * sn, m * cs)
+            (m * sn / vy, m * cs / vx)
         }));
     }
     let lines: Vec<usize> = (0..h)

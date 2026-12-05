@@ -181,7 +181,8 @@ FILES = {
 }
 
 
-def write(file: str, ops, shape) -> None:
+def write(file: str, ops, shape, given=None) -> None:
+    """``given``: ``(axis, variant) -> {input name: array}``, recorded as ``input__`` keys."""
     xs = inputs(shape)
     arrays: dict[str, np.ndarray] = {
         "meta__torch": np.array(torch.__version__),
@@ -190,6 +191,8 @@ def write(file: str, ops, shape) -> None:
     arrays.update({f"x__{k}": v.numpy() for k, v in xs.items()})
     for source, axis, variant, kwargs, module, attr, names, kinds in ops:
         arrays[f"opts__{axis}__{variant}"] = np.array(json.dumps(kwargs))
+        extra = (given or {}).get((axis, variant), {})
+        arrays.update({f"input__{axis}__{variant}__{k}": v for k, v in extra.items()})
         bound = SOURCES[source].bind(axis, dict(kwargs), {})
         for kind in kinds:
             for theta in THETAS:
@@ -200,7 +203,8 @@ def write(file: str, ops, shape) -> None:
                 with ExitStack() as stack, torch.no_grad():
                     for m, a in pairs:
                         stack.enter_context(recorded(m, a, log))
-                    out = bound.run(xs[kind].clone(), theta, MASTER, geometry=GEOM, inputs={})
+                    kw = {k: torch.from_numpy(v) for k, v in extra.items()}
+                    out = bound.run(xs[kind].clone(), theta, MASTER, geometry=GEOM, inputs=kw)
                 case = f"{source}__{axis}__{variant}__{kind}__{theta}"
                 arrays[f"out__{case}"] = out.numpy()
                 if len(log) > len(names) and not (names and names[-1] in MERGED):

@@ -7,7 +7,7 @@
 //!
 //! Draw `rand`: eleven uniforms per sample (`per_sample_rand(B, 11)`: `n`, three `(cy, cx, r)`
 //! slots, `φ0`); natively the call's stream, so the vessels and phase do not depend on θ and the
-//! ghost field is linear in θ. `vessel_map` is not offered (a caller map needs a kernel input);
+//! ghost field is linear in θ. A `vessel_map` input (rank 4, broadcast, clamped to [0, 1]) replaces the discs;
 //! `tr_ms` and `t_card_ms` must be finite and > 0. θ <= 0 returns the complexified `x`.
 //! Equivalence given the owner's draws: `cos` libm (SLEEF in torch), the FFT pair, `FFT_RTOL`;
 //! `x + ghosts` adds as torch's `a + alpha b` (`elementwise::add_alpha`). Peak memory: one complex
@@ -69,17 +69,34 @@ pub(super) fn flow_ghosts(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         .map(|ky| ((f64::from((ky as f64 * (tr * 1e-3)) as f32) / (tc * 1e-3)) % 1.0) as f32)
         .collect();
     let (n, plane) = (c * h * w, h * w);
+    let given = match ctx.inputs.get("vessel_map") {
+        Some(a) if a.shape.len() != 4 => {
+            return Err(Error::Value(format!(
+                "flow_ghosts: vessel_map must be a tensor of rank 4 like the input; got rank {}",
+                a.shape.len()
+            )));
+        }
+        Some(a) => Some(a.broadcast("flow_ghosts", ctx.shape)?),
+        None => None,
+    };
     let mut g = vec![C32::new(0.0, 0.0); b * n];
     let mut m = Vec::with_capacity(b * h);
     for s in 0..b {
         let us = u.sample(s)?;
-        let v = discs(&us, h, w);
+        let own;
+        let (v, per) = match &given {
+            Some(m) => (&m[s * n..][..n], n),
+            None => {
+                own = discs(&us, h, w);
+                (&own[..], plane)
+            }
+        };
         for (k, (o, &z)) in g[s * n..][..n]
             .iter_mut()
             .zip(&buf[s * n..][..n])
             .enumerate()
         {
-            *o = mul_real(z, v[k % plane]);
+            *o = mul_real(z, v[k % per].clamp(0.0, 1.0));
         }
         m.extend(cycles.iter().map(|&cy| a * (two_pi * (cy + us[10])).cos()));
     }

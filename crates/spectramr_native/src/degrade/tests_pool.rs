@@ -58,6 +58,7 @@ fn a_per_sample_statistic_is_that_samples_own() {
             DataMut::Real(&mut batch),
             &[],
             &d,
+            &Inputs::default(),
         )
         .unwrap();
         for s in 0..b {
@@ -70,6 +71,7 @@ fn a_per_sample_statistic_is_that_samples_own() {
                 DataMut::Real(&mut one),
                 &[],
                 &d,
+                &Inputs::default(),
             )
             .unwrap();
             assert_eq!(&batch[s * n..(s + 1) * n], &one[..], "{name} sample {s}");
@@ -81,6 +83,7 @@ fn a_per_sample_statistic_is_that_samples_own() {
             DataMut::Real(&mut pooled),
             &[],
             &d,
+            &Inputs::default(),
         )
         .unwrap();
         assert_ne!(
@@ -95,6 +98,7 @@ fn a_per_sample_statistic_is_that_samples_own() {
                 DataMut::Real(&mut again),
                 &[],
                 &d,
+                &Inputs::default(),
             )
             .unwrap();
             assert_eq!(again, batch, "{name} threads {t}");
@@ -114,6 +118,7 @@ fn pool_is_required_where_read_and_refused_elsewhere() {
         DataMut::Real(&mut o),
         &[],
         &d,
+        &Inputs::default(),
     );
     assert!(matches!(r, Err(Error::Value(m)) if m.contains("pools a statistic")));
     let r = apply(
@@ -122,6 +127,7 @@ fn pool_is_required_where_read_and_refused_elsewhere() {
         DataMut::Real(&mut o),
         &[],
         &d,
+        &Inputs::default(),
     );
     assert!(matches!(r, Err(Error::Value(m)) if m.contains("pools no statistic")));
     assert!(pools(Source::Core, "gaussian_noise").unwrap());
