@@ -1008,19 +1008,19 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 
 | # | dataset | file | fam | formats | item contract | pairing | status |
 |---|---|---|---|---|---|---|---|
-| 1 | BartKspaceDataset | bart_dataset.py:120 | G | `.cfl`/`.hdr` | file: `input`/`target` recon (1,H,W,1), `kspace` re/im, opt. `b0_map`/`b1_map` | target = input (clone) | planned (G); radial recon not portable (NUFFT) |
+| 1 | BartKspaceDataset | bart_dataset.py:120 | G | `.cfl`/`.hdr` | file: `input`/`target` recon (1,H,W,1), `kspace` re/im, opt. `b0_map`/`b1_map` | target = input (clone) | planned (G); the radial recon waits on `kernels/nufft` (raises naming it until then) |
 | 2 | BidsPairedDataset | bids_paired_dataset.py:144 | C | NIfTI | pair: `input` LF, `target` HF (1,X,Y,Z), `subject_id`, `contrast` | BIDS (subject, suffix) across fields | planned (C) |
 | 3 | CineMRIDataset | cine_dataset.py:119 | D | NIfTI, npy, pt | file: frames in channels (T,·,·,·), `frame_order`, `n_frames` | sibling by suffix, or self | planned (D) |
 | 4 | ContrastAwareSubjectBuilder | contrast_aware.py:67 | C | via IO strategy | builder of #5, #38 | record paths, swap | planned with #5 |
 | 5 | ContrastAwarePairedDataset | contrast_aware.py:271 | C | NIfTI | record: `input`, `target`, `has_target`, field pair | manifest; bidirectional swap | planned (C) |
-| 6 | ContrastGrid / ContentKey | contrast_grid.py:132,110 | H | filenames | no item (Sim2Rank reference grid) | (subject, contrast) | Python by design: provenance index |
-| 7 | CorticalSurfaceDataset | cortical_surface_dataset.py:64 | D | npy, GIFTI/CIFTI/curv | #12 dict + flatten grid | sibling grid file | not portable: GIFTI/CIFTI/curv are nibabel-only; no route builds it |
+| 6 | ContrastGrid / ContentKey | contrast_grid.py:132,110 | H | filenames | no item (Sim2Rank reference grid) | (subject, contrast) | Python by design: configuration, a filename lookup for Sim2Rank; serves no item and reads no sample |
+| 7 | CorticalSurfaceDataset | cortical_surface_dataset.py:64 | D | npy, GIFTI/CIFTI/curv | #12 dict + flatten grid | sibling grid file | planned (last): Rust readers under `core/` behind `reader::Reader` (CIFTI on the NIfTI-2 header code; GIFTI on the existing gzip/base64/XML pieces; FreeSurfer curv) |
 | 8 | FieldRefDataset | field_ref_dataset.py:79 | D | NIfTI | file: `input`/`target` anatomy, `b0_map`, `b1_map` | shared field maps | planned (D) |
-| 9 | FlowSample | flow_sample.py:24 | F | — | TypedDict of #10 | — | Python by design: type contract |
+| 9 | FlowSample | flow_sample.py:24 | F | — | TypedDict of #10 | — | Python by design: a type declaration, no code runs per item |
 | 10 | FlowSyntheticDataset | flow_synthetic_dataset.py:35 | F | synthetic | readout slice: `input`/`target` c64 (C,E,T,H,W), `mask`, `coil_maps`, `velocity` | input = target * mask | planned (F); seeded per (split, subject) |
 | 11 | FMRIBoldSeriesDataset | fmri_bold_series_dataset.py:38 | D | NIfTI, npy | file: `input`/`target` (T,H,W,D), `tr`, `phase_encode_axis` | sibling by suffix | planned (D) |
 | 12 | FMRIVolumeDataset | fmri_volume_dataset.py:65 | D | NIfTI, npy | dict `image` (T,H,W,D), `tr` | none | planned (D) if kept; no route |
-| 13 | IsmrmrdKspaceDataset | ismrmrd_dataset.py:78 | G | ISMRMRD | file: NUFFT RSS recon, `kspace`, `trajectory` | nominal sibling by glob | not portable: NUFFT adjoint; index portable |
+| 13 | IsmrmrdKspaceDataset | ismrmrd_dataset.py:78 | G | ISMRMRD | file: NUFFT RSS recon, `kspace`, `trajectory` | nominal sibling by glob | planned (G): index and k-space/trajectory read now; the adjoint waits on `kernels/nufft` (raises naming it) |
 | 14 | KspaceVolume / HeaderVoxel | kspace_volume_stack.py:169,97 | B | HDF5 | NEX-merged coil volume, voxel mm | content's repetitions | planned (B) for I/O; ESPIRiT/SENSE stay torch |
 | 15 | CoilMapSource | m4raw_coil_map_source.py:36 | B | `.pt` | store: maps per group | group key | planned (B) read; estimation stays Python |
 | 16 | M4RawRepetitionDataset | m4raw_dataset.py:791 | B | HDF5 | group or group x slice: `input`/`measured_kspace` (2C,H,W,S), NEX `target`, ids, `contrast_idx` | repetition groups; cross-contrast | planned (B): index + rep-0/NEX read first |
@@ -1032,28 +1032,29 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 22 | ContrastiveViews | m4raw_triplet_dataset.py:99 | B | — | draw for #23 | — | planned (B), keyed draw |
 | 23 | M4RawTripletDataset | m4raw_triplet_dataset.py:128 | B | HDF5 | slice: `input`/`target` (3,H,W,1), views | T1/T2/FLAIR by name | planned (B) |
 | 24 | MetaEvalCleanRefsDataset | meta_eval_clean_refs.py:28 | I | `.pt` | `(stem, float[C,H,W])` | none | planned (I), low priority |
-| 25 | MetaLearningDataset | meta_learning_dataset.py:24 | I | wraps a dataset | support/query stacks | sampled from base | Python by design: task sampler (and defective, below) |
+| 25 | MetaLearningDataset | meta_learning_dataset.py:24 | I | wraps a dataset | support/query stacks | sampled from base | planned (I): the task draw is keyed, the stacking is per-item data work (owner defective, below) |
 | 26 | MRIxFieldsPairedDataset | mrixfields_dataset.py:438 | C | NIfTI | slice/pair dict `input` (1,H,W), `target`, `field_strength`, `contrast_id` | pairing groups, 7 policies | planned (C) |
 | 27 | _VolumeLRU | mrixfields_dataset.py:229 | C | — | cache for #26 | — | planned (C), byte-bounded |
 | 28 | OracleBssfpDataset | oracle_bssfp_dataset.py:70 | D | NIfTI | stack (2N,H,W,1), `b0_map` | shared B0 | planned (D) |
 | 29 | BurgersDataset | pde_synthetic.py:219 | F | synthetic | (1,N,1,1) u0 / uT | IC → solution | planned (F), owner ruling |
 | 30 | DarcyDataset | pde_synthetic.py:273 | F | synthetic | (1,H,W,1) a / u | a → u | planned (F), owner ruling |
 | 31 | PngPairedDataset | png_paired_dataset.py:85 | C | PNG | pair (1,H,W,1), opt. lesion | common name | planned (C) |
-| 32 | PreprocessedMRIDataset | preprocessed_dataset.py:89 | I | pt, npy, NIfTI | `input`/`graph`, `target` | stem ids | Python by design for now: owns a split inside the dataset |
+| 32 | PreprocessedMRIDataset | preprocessed_dataset.py:89 | I | pt, npy, NIfTI | `input`/`graph`, `target` | stem ids | planned (I): reads samples per item; its internal split stays Python (owner decision) |
 | 33 | QuantitativeMapDataset | quantitative_dataset.py:137 | D | NIfTI, npy, pt, DICOM dirs | record: contrasts, maps | inputs → maps | planned (D; DICOM branch E) |
-| 34 | RecordedSubjectsDataset | recorded_subjects.py:18 | I | in memory | base item + `split_records()` | — | Python by design: wrapper |
+| 34 | RecordedSubjectsDataset | recorded_subjects.py:18 | I | in memory | base item + `split_records()` | — | Python by design: routing, returns the base dataset's item untouched |
 | 35 | SliceDataset | slice_dataset.py:80 | C | npy (2,H,W) | slice: `input` ULF, `target` HF (1,H,W,1) | channels of one file | planned (C) |
-| 36 | SliceVolumeDataset | slice_dataset.py:255 | I | wraps a volume dataset | K-slice window | (base, start) map | Python by design: above the transform chain |
-| 37 | UniversalMRIDataset | universal_dataset.py:133 | A | HDF5 (also NIfTI/DICOM routes) | record (file or slice), below | target = input | **ported** for `fastmri_h5` (coil `none`/`svd`/`flatten`); nifti routes planned (D), dicom route (E) |
+| 36 | SliceVolumeDataset | slice_dataset.py:255 | I | wraps a volume dataset | K-slice window | (base, start) map | planned (I): the window is a selection on the base read |
+| 37 | UniversalMRIDataset | universal_dataset.py:133 | A | HDF5 (also NIfTI/DICOM routes) | record (file or slice), below | target = input | **ported** for `fastmri_h5`, every coil mode and the composable plan; crop-or-pad, coil-map source, sensitivity load raise; nifti routes planned (D), dicom route (E) |
 | 38 | UnpairedDomainDataset | unpaired_domain_pair.py:28 | C | NIfTI | `input` A, `target` B | random B draw | planned (C), keyed draw |
-| 39 | VendorTaggedDataset | vendor_tagging.py:47 | I | wraps M4Raw | base + `vendor_id` | path → vendor | Python by design: one metadata key |
-| 40 | route table | registry.py:52, dataset_instantiator.py:83 | H | — | — | — | Python by design: configuration |
+| 39 | VendorTaggedDataset | vendor_tagging.py:47 | I | wraps M4Raw | base + `vendor_id` | path → vendor | planned (I): `vendor_id` becomes an index stamp of the M4Raw core |
+| 40 | route table | registry.py:52, dataset_instantiator.py:83 | H | — | — | — | Python by design: routing, picks a class from configuration |
 | 41 | index builders | index/*.py | H | manifests | records | pairing rules | planned (H), with the dataset each serves |
-| 42 | split modules | splits/*.py | H | — | — | — | Python by design: split decisions and leakage audit |
-| 43 | staging | staging/*.py | H | filesystem | — | — | Python by design: filesystem orchestration |
+| 42 | split modules | splits/*.py | H | — | — | — | Python by design: configuration, decides which records each split holds; serves no item |
+| 43 | staging | staging/*.py | H | filesystem | — | — | Python by design: copies files before the run; serves no item |
 
-Counts: ported 1 (partial), planned 30, Python by design 10, not portable 2 (rows 7 and 13; row 1's
-radial recon too).
+Counts: ported 1 (row 37, partial), planned 36, Python by design 6 (rows 6, 9, 34, 40, 42, 43:
+configuration, routing or a type, with no per-item data work), not portable 0. Rows 1 and 13 wait
+on `kernels/nufft` for their adjoint only.
 
 **Row 37, `fastmri_h5`** (`datasets/kspace_h5.rs`, `spacing.rs`). Item keys in the owner's order:
 `kspace_scale` float32 0-d (1.0); `kspace` (or `image` for a file without k-space, with `kspace` a
@@ -1062,9 +1063,16 @@ the same tensor); `voxel_spacing_mm` float32 (2,) when the ISMRMRD header pins i
 float32 (6,); `source_path`; `has_target` bool; `path`; `file_id`; `subject_id`; `contrast_idx`/
 `contrast_id` int64; `field_strength_target`, `field_strength` float32. Images are `(C, H, W, D)`
 with D = slices of a volume or 1 for a slice record; complex64 (complex128 under `double`), or
-float32 `(2C, H, W, D)` under `flatten`. Phase encode is the stored last axis, dim 2 of the item
+float32 `(2C, H, W, D)` under `flatten`; `rss` gives float32 `(2, H, W, D')`, `rss_image` and
+`magnitude` float32 `(1, H, W, D)` (`datasets/coil.rs`, `coil_plan.rs`, on `rss_threads` and the
+centred FFT). `rss` on a whole volume follows `rss_volume_pairing`: the owner's
+`"slice_interleave"` (`fft2c` reads the real RSS of an even slice count as re/im pairs of
+adjacent slices, `D' = D / 2`, `fft_ops.py:69`) or `"zero_imag"` (`D' = D`); they agree on slice
+records. Phase encode is the stored last axis, dim 2 of the item
 (from the code; synthetic fixtures cannot measure it). Voxel spacing is read at construction, once
-per file; the owner parses the header per item. Bitwise against the owner
+per file; the owner parses the header per item. The item, its images and the `Subject` are
+built in Rust (`py/datasets_item.rs`, through `_plane_rebuild`, no `__init__`). Bitwise against the owner
+(allclose where a coil mode runs an FFT)
 (`tests/unit/data/plane/datasets/test_universal.py`); a slice item reads its slice only
 (`native/tests/test_datasets_index.py`, read-syscall bytes).
 

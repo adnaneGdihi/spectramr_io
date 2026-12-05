@@ -1,0 +1,114 @@
+//! A dataset item handed to Python as one plane `Subject`, built here: each image through
+//! `ScalarImage._plane_rebuild` (the state a `ScalarImage(tensor=, affine=)` holds: empty path and
+//! stem, type `intensity`, `check_nans` off, the default reader), the subject through
+//! `Subject._plane_rebuild` (its entries as attributes, an empty history, draw counter 0), so no
+//! Python `__init__` runs per item. `same` links reuse the image object, `shared` links get a new
+//! image over the same tensor.
+//!
+//! Stamps go out by one convention: text stays `str`; ints become int64 and float arrays
+//! float32/float64 tensors without a copy (`tensor::from_array`), bools a torch bool tensor.
+//! Peak memory: the item's arrays, moved into tensors.
+
+use super::super::core::error::Error;
+use super::super::datasets::item::Item;
+use super::super::sample::{Array, Entry as Slot, Meta};
+use super::classes::lift::affine_array;
+use super::classes::tensor::{from_array, torch};
+use super::plane::err;
+use pyo3::exceptions::PyTypeError;
+use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyList, PyTuple};
+
+/// The plane classes and the default reader, passed by the thin Python class.
+pub struct Classes<'py> {
+    pub image: Bound<'py, PyAny>,
+    pub subject: Bound<'py, PyAny>,
+    pub reader: Bound<'py, PyAny>,
+}
+
+pub fn meta_out<'py>(py: Python<'py>, m: &Meta) -> PyResult<Bound<'py, PyAny>> {
+    Ok(match m {
+        Meta::Str(s) => s.into_pyobject(py)?.into_any(),
+        Meta::None => py.None().into_bound(py),
+        Meta::Bool(b) => torch(py)?.call_method1("tensor", (*b,))?,
+        Meta::Int(i) => from_array(py, Array::owned::<i64>(&[], vec![*i]).map_err(err)?)?,
+        Meta::Floats { shape, values, f32 } => {
+            let a = if *f32 {
+                Array::owned(shape, values.iter().map(|&x| x as f32).collect())
+            } else {
+                Array::owned(shape, values.clone())
+            };
+            from_array(py, a.map_err(err)?)?
+        }
+        other => {
+            return Err(PyTypeError::new_err(format!(
+                "a dataset stamps no {other:?} value"
+            )));
+        }
+    })
+}
+
+fn image<'py>(
+    c: &Classes<'py>,
+    tensor: &Bound<'py, PyAny>,
+    affine: Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = tensor.py();
+    let items = PyList::new(
+        py,
+        [
+            PyTuple::new(py, ["path".into_pyobject(py)?, "".into_pyobject(py)?])?,
+            PyTuple::new(py, ["stem".into_pyobject(py)?, "".into_pyobject(py)?])?,
+            PyTuple::new(
+                py,
+                ["type".into_pyobject(py)?, "intensity".into_pyobject(py)?],
+            )?,
+            PyTuple::new(py, ["data".into_pyobject(py)?.into_any(), tensor.clone()])?,
+            PyTuple::new(py, ["affine".into_pyobject(py)?.into_any(), affine])?,
+        ],
+    )?;
+    let attrs = PyDict::new(py);
+    attrs.set_item("check_nans", false)?;
+    attrs.set_item("reader", &c.reader)?;
+    attrs.set_item("path", py.None())?;
+    c.image.call_method1("_plane_rebuild", (items, attrs, true))
+}
+
+/// The item as a plane `Subject`, entries in `item.order`.
+pub fn subject<'py>(py: Python<'py>, item: Item, c: &Classes<'py>) -> PyResult<Bound<'py, PyAny>> {
+    let (slots, _) = item.subject.into_parts();
+    let mut slots: Vec<(String, Option<Slot<'static>>)> =
+        slots.into_iter().map(|(k, v)| (k, Some(v))).collect();
+    let fields = PyDict::new(py);
+    for name in &item.order {
+        if let Some(l) = item.links.iter().find(|l| l.name == *name) {
+            let of = fields
+                .get_item(&l.of)?
+                .ok_or_else(|| err(Error::Key(l.of.clone())))?;
+            let value = if l.same_object {
+                of
+            } else {
+                image(c, &of.getattr("data")?, of.getattr("affine")?)?
+            };
+            fields.set_item(name, value)?;
+            continue;
+        }
+        let slot = slots
+            .iter_mut()
+            .find(|(k, _)| k == name)
+            .and_then(|(_, v)| v.take())
+            .ok_or_else(|| err(Error::Key(name.clone())))?;
+        let value = match slot {
+            Slot::Image(img) => {
+                let affine = affine_array(py, img.affine())?;
+                image(c, &from_array(py, img.into_data())?, affine)?
+            }
+            Slot::Meta(m) => meta_out(py, &m)?,
+        };
+        fields.set_item(name, value)?;
+    }
+    let attrs = fields.copy()?;
+    attrs.set_item("applied_transforms", PyList::empty(py))?;
+    c.subject
+        .call_method1("_plane_rebuild", (fields.items(), attrs, 0u64))
+}

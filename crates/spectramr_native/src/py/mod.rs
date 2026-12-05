@@ -12,6 +12,7 @@ mod collate_image;
 mod collate_leaf;
 mod collate_sequence;
 mod datasets;
+mod datasets_item;
 mod degrade;
 mod fft;
 mod ismrmrd;

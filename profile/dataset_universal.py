@@ -30,7 +30,7 @@ def _vmhwm_mib() -> float:
     return kb / 1024
 
 
-def _write(root: Path, files: int, slices: int) -> list[dict]:
+def _write(root: Path, files: int, slices: int, coils: int, h: int, w: int) -> list[dict]:
     import h5py
     import numpy as np
 
@@ -40,7 +40,7 @@ def _write(root: Path, files: int, slices: int) -> list[dict]:
     records = []
     g = np.random.default_rng(0)
     for i in range(files):
-        shape = (slices, 4, 64, 64)
+        shape = (slices, coils, h, w)
         k = (g.standard_normal(shape) + 1j * g.standard_normal(shape)).astype(np.complex64)
         path = root / f"file_{i}.h5"
         with h5py.File(path, "w") as f:
@@ -50,10 +50,10 @@ def _write(root: Path, files: int, slices: int) -> list[dict]:
     return records
 
 
-def child(side: str, workers: int, records: list[dict]) -> dict:
+def child(side: str, workers: int, batch: int, records: list[dict]) -> dict:
     import torch
 
-    kw = {"batch_size": 4, "num_workers": workers, "collate_fn": list}
+    kw = {"batch_size": batch, "num_workers": workers, "collate_fn": list}
     if side.startswith("owner"):
         from spectramr.data.datasets.universal_dataset import UniversalMRIDataset
         from torch.utils.data import DataLoader
@@ -89,24 +89,28 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--files", type=int, default=8)
     ap.add_argument("--slices", type=int, default=16)
-    ap.add_argument("--child", nargs=3)
+    ap.add_argument("--coils", type=int, default=4)
+    ap.add_argument("--size", type=int, nargs=2, default=(64, 64))
+    ap.add_argument("--batch", type=int, default=4)
+    ap.add_argument("--child", nargs=4)
     a = ap.parse_args()
     if a.child:
-        side, workers, path = a.child
+        side, workers, batch, path = a.child
         records = json.loads(Path(path).read_text())
-        print(json.dumps(child(side, int(workers), records)))
+        print(json.dumps(child(side, int(workers), int(batch), records)))
         return
     root = Path(tempfile.mkdtemp(prefix="ds_universal_", dir=os.environ.get("SCRATCH")))
     try:
-        records = _write(root, a.files, a.slices)
+        records = _write(root, a.files, a.slices, a.coils, *a.size)
         rec_path = root / "records.json"
         rec_path.write_text(json.dumps(records))
         for side in ("owner", "owner_native", "plane"):
             env = dict(os.environ)
             if side == "owner_native":  # the owner on the Rust HDF5 reader
                 env["SPECTRAMR_READER_BACKEND"] = "native"
-            for workers in (1, 4):
-                cmd = [sys.executable, __file__, "--child", side, str(workers), str(rec_path)]
+            for workers in (0, 1, 4):
+                args = [side, str(workers), str(a.batch), str(rec_path)]
+                cmd = [sys.executable, __file__, "--child", *args]
                 run = subprocess.run(cmd, check=True, capture_output=True, text=True, env=env)
                 out = run.stdout
                 print(out.strip().splitlines()[-1], flush=True)

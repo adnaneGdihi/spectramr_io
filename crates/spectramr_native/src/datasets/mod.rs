@@ -4,12 +4,14 @@
 //!
 //! - `index`, `codec`: the entries, their canonical bytes and digest.
 //! - `item`: a `sample::Subject` plus the owner's aliases and key order.
-//! - `kspace_h5`, `held`, `spacing`: `UniversalMRIDataset` on `fastmri_h5` (family A).
+//! - `kspace_h5`, `coil`, `coil_plan`, `held`, `spacing`: `UniversalMRIDataset` on `fastmri_h5` (family A).
 //!
 //! File decoding goes through the `core` readers with the entry's selection; nothing here
 //! decodes a format.
 
 pub mod codec;
+pub mod coil;
+pub mod coil_plan;
 pub mod held;
 pub mod index;
 pub mod item;

@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 native = pytest.importorskip("spectramr_native")
+plane = pytest.importorskip("spectramr.data.plane", exc_type=ImportError)
 
 FAMILY = "universal_fastmri_h5"
 
@@ -52,7 +53,13 @@ def test_corrupt_bytes_and_unknown_values_raise(volume):
     with pytest.raises(TypeError):
         native.DatasetIndex(FAMILY, [(str(volume[0]), 0, "g", [], [("x", 1.5)])], [])
     with pytest.raises(IndexError):
-        native.DatasetIndex(FAMILY, _entries(volume[0]), []).get(3)
+        _get(native.DatasetIndex(FAMILY, _entries(volume[0]), []), 3)
+
+
+def _get(idx, i):
+    from spectramr.data.volumes.encodings import read_nifti
+
+    return idx.get(i, plane.ScalarImage, plane.Subject, read_nifti)
 
 
 def _rchar() -> int:
@@ -64,14 +71,14 @@ def test_a_slice_item_reads_its_slice_only(volume):
     path, k = volume
     idx = native.DatasetIndex(FAMILY, [(str(path), 17, "g", [], [])], [], derive=False)
     whole = native.DatasetIndex(FAMILY, [(str(path), None, "g", [], [])], [], derive=False)
-    idx.get(0)
-    whole.get(0)  # warm the handle cache, so only sample reads are counted below
+    _get(idx, 0)
+    _get(whole, 0)  # warm the handle cache, so only sample reads are counted below
     before = _rchar()
-    rows = idx.get(0)
+    item = _get(idx, 0)
     sliced = _rchar() - before
     before = _rchar()
-    whole.get(0)
+    _get(whole, 0)
     full = _rchar() - before
     assert sliced <= 2 * k[17].nbytes < k.nbytes <= full
-    tensor = {n: v for n, kind, v in rows if kind == "image"}["kspace"][0]
-    assert np.array_equal(tensor.numpy(), k[17][..., None])
+    assert np.array_equal(item["kspace"].data.numpy(), k[17][..., None])
+    assert item["input"] is item["kspace"] and item["target"] is not item["kspace"]

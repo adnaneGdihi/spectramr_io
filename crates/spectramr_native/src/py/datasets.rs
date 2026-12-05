@@ -2,24 +2,22 @@
 //! from the split's records, picklable through its canonical bytes, and read item by item with
 //! the GIL released.
 //!
-//! Entry values come in as Python values (bool, int, str, None, float32/float64 numpy arrays) and
-//! go out by one convention: text stays `str`; bool, int and arrays become torch tensors (bool,
-//! int64, float32/float64), as the owners stamp them. `get(i)` returns `(name, kind, value)` in
-//! the owner's key order: `image` -> `(tensor, affine)`, `same`/`shared` -> the image name it
-//! serves again, `meta` -> the value.
+//! Entry values come in as Python values (bool, int, str, None, float32/float64 numpy arrays);
+//! `get(i, ...)` reads and builds item `i` with the GIL released and hands it back as one plane
+//! `Subject` (`datasets_item`).
 
-use super::super::core::error::Error;
+use super::super::datasets::coil::{CoilMode, Pairing};
+use super::super::datasets::coil_plan::Plan;
 use super::super::datasets::index::{Entry, Index};
-use super::super::datasets::kspace_h5::{self, CoilMode};
+use super::super::datasets::kspace_h5;
+use super::super::sample::Meta;
 use super::super::sample::precision::{Mode, PrecisionPlan};
-use super::super::sample::{Array, Entry as Slot, Meta};
-use super::classes::lift::affine_array;
-use super::classes::tensor::{from_array, torch};
+use super::datasets_item::{Classes, subject};
 use super::plane::{err, torch_dtype};
 use numpy::{PyReadonlyArrayDyn, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyTuple};
+use pyo3::types::{PyBool, PyBytes, PyTuple};
 
 const FAMILIES: [&str; 1] = ["universal_fastmri_h5"];
 
@@ -56,33 +54,6 @@ fn meta_in(v: &Bound<'_, PyAny>) -> PyResult<Meta> {
         "a dataset entry value is bool, int, str, None or a float32/float64 array, got {}",
         v.get_type().name()?
     )))
-}
-
-fn meta_out<'py>(py: Python<'py>, m: &Meta) -> PyResult<Bound<'py, PyAny>> {
-    let t = torch(py)?;
-    Ok(match m {
-        Meta::Str(s) => s.into_pyobject(py)?.into_any(),
-        Meta::None => py.None().into_bound(py),
-        Meta::Bool(b) => t.call_method1("tensor", (*b,))?,
-        Meta::Int(i) => {
-            let kw = PyDict::new(py);
-            kw.set_item("dtype", t.getattr("int64")?)?;
-            t.call_method("tensor", (*i,), Some(&kw))?
-        }
-        Meta::Floats { shape, values, f32 } => {
-            let a = if *f32 {
-                Array::owned(shape, values.iter().map(|&x| x as f32).collect())
-            } else {
-                Array::owned(shape, values.clone())
-            };
-            from_array(py, a.map_err(err)?)?
-        }
-        other => {
-            return Err(PyTypeError::new_err(format!(
-                "a dataset stamps no {other:?} value"
-            )));
-        }
-    })
 }
 
 fn pairs_in<T>(
@@ -122,8 +93,22 @@ impl DatasetIndex {
                 "option {k}: {v:?} is not text"
             ))),
         };
-        let coil = CoilMode::parse(&text("coil_processing_mode")?.unwrap_or("none".into()))
-            .map_err(err)?;
+        let pairing = text("rss_volume_pairing")?.unwrap_or("slice_interleave".into());
+        let pairing = Pairing::parse(&pairing).map_err(err)?;
+        let coil = match text("coil_processing_mode")?.as_deref().unwrap_or("none") {
+            "composable" => {
+                let axis = |k: &str| {
+                    text(k)?.ok_or_else(|| PyValueError::new_err(format!("coil plan: {k} missing")))
+                };
+                let (c, d, ch) = (
+                    axis("coil_combine")?,
+                    axis("coil_domain")?,
+                    axis("coil_channels")?,
+                );
+                CoilMode::Plan(Plan::parse(&c, &d, &ch, pairing).map_err(err)?)
+            }
+            mode => CoilMode::parse(mode, pairing).map_err(err)?,
+        };
         let mode = Mode::parse(&text("precision")?.unwrap_or("single".into())).map_err(err)?;
         let compute = match text("compute")? {
             None => None,
@@ -225,36 +210,25 @@ impl DatasetIndex {
         Ok((e.path.clone(), e.slice))
     }
 
-    fn get<'py>(&self, py: Python<'py>, i: usize) -> PyResult<Bound<'py, PyList>> {
+    /// Item `i` as a plane `Subject` of `subject_cls` with `image_cls` images (`datasets_item`).
+    fn get<'py>(
+        &self,
+        py: Python<'py>,
+        i: usize,
+        image_cls: Bound<'py, PyAny>,
+        subject_cls: Bound<'py, PyAny>,
+        reader: Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
         let e = self.index.entry(i).map_err(err)?;
         let item = py
             .detach(|| kspace_h5::item(e, self.coil, &self.plan))
             .map_err(err)?;
-        let (slots, _) = item.subject.into_parts();
-        let mut slots: Vec<(String, Option<Slot<'static>>)> =
-            slots.into_iter().map(|(k, v)| (k, Some(v))).collect();
-        let out = PyList::empty(py);
-        for name in &item.order {
-            if let Some(l) = item.links.iter().find(|l| l.name == *name) {
-                let kind = if l.same_object { "same" } else { "shared" };
-                out.append((name, kind, &l.of))?;
-                continue;
-            }
-            let slot = slots
-                .iter_mut()
-                .find(|(k, _)| k == name)
-                .and_then(|(_, v)| v.take())
-                .ok_or_else(|| err(Error::Key(name.clone())))?;
-            match slot {
-                Slot::Image(img) => {
-                    let affine = affine_array(py, img.affine())?;
-                    let tensor = from_array(py, img.into_data())?;
-                    out.append((name, "image", (tensor, affine)))?;
-                }
-                Slot::Meta(m) => out.append((name, "meta", meta_out(py, &m)?))?,
-            }
-        }
-        Ok(out)
+        let classes = Classes {
+            image: image_cls,
+            subject: subject_cls,
+            reader,
+        };
+        subject(py, item, &classes)
     }
 }
 

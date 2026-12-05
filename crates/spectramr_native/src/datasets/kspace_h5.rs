@@ -24,37 +24,15 @@ use super::super::core::hdf5_source::Hdf5Source;
 use super::super::core::reader::Reader;
 use super::super::core::select::{Ax, Form, Selector};
 use super::super::kernels::math::permute::permute_threads;
-use super::super::sample::layout::complex_to_channel_stacked;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
+use super::coil::{self, CoilMode};
 use super::held::{held, held_kspace};
 use super::index::Entry;
 use super::item::{Item, Link};
 use super::spacing::inplane_spacing;
 use num_complex::Complex;
 use std::path::Path;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CoilMode {
-    Keep,
-    Flatten,
-}
-
-impl CoilMode {
-    pub fn parse(s: &str) -> Result<CoilMode> {
-        match s {
-            "none" | "svd" => Ok(CoilMode::Keep),
-            "flatten" => Ok(CoilMode::Flatten),
-            "rss" | "rss_image" | "magnitude" => Err(Error::Unsupported(format!(
-                "coil_processing_mode {s:?} is not ported to the plane yet (planned: FFT + RSS)"
-            ))),
-            _ => Err(Error::Value(format!(
-                "[COIL] Unknown coil_processing_mode: {s}. Valid modes are: 'flatten', 'rss', \
-                 'rss_image', 'svd', 'magnitude'."
-            ))),
-        }
-    }
-}
 
 fn selector(slice: Option<i64>, key: &str) -> Selector {
     let (items, form, repr) = match slice {
@@ -128,27 +106,6 @@ fn to_tio(a: Array<'static>, single_slice: bool) -> Result<Array<'static>> {
     Ok(out)
 }
 
-fn flatten(a: Array<'static>, plan: &PrecisionPlan) -> Result<Array<'static>> {
-    let shape = a.shape().to_vec();
-    let mut stacked = shape.clone();
-    stacked[0] *= 2;
-    let out = match a.dtype() {
-        DType::C64 => {
-            let mut o = Array::zeros::<f32>(&stacked)?;
-            complex_to_channel_stacked(a.view::<Complex<f32>>()?, &shape, 0, o.view_mut()?)?;
-            o
-        }
-        DType::C128 => {
-            let mut o = Array::zeros::<f64>(&stacked)?;
-            complex_to_channel_stacked(a.view::<Complex<f64>>()?, &shape, 0, o.view_mut()?)?;
-            o
-        }
-        _ => return Ok(a),
-    };
-    let to = plan.float_dtype(out.dtype());
-    held(out, to)
-}
-
 fn header_text(path: &str) -> Result<Option<String>> {
     let open = hdf5::open(path)?;
     if let Some(s) = open.string_dataset("ismrmrd_header")? {
@@ -192,7 +149,7 @@ pub fn derive(path: &str, slice: Option<i64>) -> Vec<(String, Meta)> {
 
 /// One item: the subject in the owner's key order, with `input` the primary image and `target`
 /// (and, for an image, `kspace`) the same tensor under another image.
-pub fn item(e: &Entry, coil: CoilMode, plan: &PrecisionPlan) -> Result<Item> {
+pub fn item(e: &Entry, mode: CoilMode, plan: &PrecisionPlan) -> Result<Item> {
     let single = e.slice.is_some();
     let (primary, is_kspace) = match read(&e.path, e.slice, "kspace")? {
         Some(k) => (k, true),
@@ -219,10 +176,7 @@ pub fn item(e: &Entry, coil: CoilMode, plan: &PrecisionPlan) -> Result<Item> {
     } else {
         primary
     };
-    let mut primary = to_tio(primary, single)?;
-    if coil == CoilMode::Flatten {
-        primary = flatten(primary, plan)?;
-    }
+    let primary = coil::apply(to_tio(primary, single)?, mode, is_kspace, plan)?;
     let domain = if primary.dtype().is_complex() {
         Domain::KSpace
     } else {
