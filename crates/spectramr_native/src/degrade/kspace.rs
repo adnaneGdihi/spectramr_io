@@ -72,25 +72,6 @@ pub(super) fn unit_freqs(n: usize) -> Vec<f32> {
     centred_freqs(n).iter().map(|f| 2.0 * f).collect()
 }
 
-/// `f(row, row slice)` over `buf` cut into `w`-long rows, row-parallel.
-pub(super) fn rows<T: Send>(
-    buf: &mut [T],
-    w: usize,
-    threads: usize,
-    f: impl Fn(usize, &mut [T]) -> Result<()> + Sync,
-) -> Result<()> {
-    if w == 0 || buf.is_empty() {
-        return Ok(());
-    }
-    let t = scoped_par::threads_for(std::mem::size_of_val(buf), threads);
-    scoped_par::try_for_each_run(buf, w, t, |first, run| -> Result<()> {
-        for (j, row) in run.chunks_exact_mut(w).enumerate() {
-            f(first + j, row)?;
-        }
-        Ok(())
-    })
-}
-
 /// Elements from which a table's build runs on threads: it is libm-bound, not memory-bound.
 const TABLE_PAR_MIN: usize = 1 << 14;
 
