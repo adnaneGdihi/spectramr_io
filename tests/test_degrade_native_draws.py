@@ -61,6 +61,20 @@ LAYOUTS = {
         {},
         lambda: {"rand": stream("physics_registry", "mechanical_vibration", "u", 2 * B)},
     ),
+    "rigid_motion": (
+        {},
+        lambda: {"rand": stream("physics_registry", "rigid_motion", "u", B * (2 * H + 8))},
+    ),
+    "pulsatile_motion": (
+        {},
+        lambda: {"rand": stream("physics_registry", "pulsatile_motion", "u", 1)},
+    ),
+    "radial_undersamp": (
+        {},
+        lambda: {"rand": stream("physics_registry", "radial_undersamp", "u", 1)},
+    ),
+    "flow_ghosts": ({}, lambda: {"rand": stream("physics_registry", "flow_ghosts", "u", 11 * B)}),
+    "b0": ({}, lambda: {"randn": stream("physics_registry", "b0", "normal", 6 * B)}),
 }
 
 
@@ -144,3 +158,25 @@ def test_emi_burst_lines_and_values_are_nested_in_theta():
     for a, b in pairwise(add):
         on = hit[0][:, None, :, None] & np.ones(a.shape, bool)
         np.testing.assert_allclose(a[on], b[on], atol=1e-4 * np.abs(K).max())
+
+
+def test_radial_kept_cells_grow_as_theta_falls():
+    kept = [
+        np.abs(kspace(degrade("physics_registry", "radial_undersamp", X, t))) > 1e-5
+        for t in (1.0, 0.6, 0.3)
+    ]
+    assert all((a <= b).all() for a, b in pairwise(kept)) and kept[0].sum() < kept[-1].sum()
+
+
+@pytest.mark.parametrize("axis", ["flow_ghosts", "rigid_motion"])
+def test_ghost_field_or_line_shift_is_linear_in_theta(axis):
+    opts = {"max_rotation": 0.0} if axis == "rigid_motion" else {}
+    if axis == "flow_ghosts":
+        g = [(degrade("physics_registry", axis, X, t) - X) / t for t in (0.3, 0.9)]
+        np.testing.assert_allclose(g[0], g[1], atol=1e-5 * np.abs(X).max())
+    else:
+        r = [
+            kspace(degrade("physics_registry", axis, X, t, options=opts)) / kspace(X)
+            for t in (0.25, 0.5)
+        ]
+        np.testing.assert_allclose(r[1], r[0] ** 2, atol=2e-3)

@@ -38,6 +38,10 @@ FILES = {"kspace": Z} | {
         "receive",
         "fold",
         "large",
+        "warp",
+        "radial",
+        "flow",
+        "fieldmaps",
     )
 }
 MASTER = int(Z["meta__master"])
@@ -47,7 +51,17 @@ BITWISE = {("coil_dropout", "full")}
 FFT_AT_ZERO = {("antialias_rolloff", "noise")}
 #: Owners that round-trip a multiplier of one through the FFT pair at θ = 0, smearing a NaN over
 #: the plane; native returns ``x`` there (finding 4), which the test pins.
-NATIVE_SKIPS_FFT_AT_ZERO = {"gibbs", "emi", "nyquist_ghost", "partial_fourier", "spike"}
+NATIVE_SKIPS_FFT_AT_ZERO = {
+    "gibbs",
+    "emi",
+    "nyquist_ghost",
+    "partial_fourier",
+    "spike",
+    "rigid_motion",
+    "b0",
+}
+#: Ops native applies in image space where the owner rounds through the FFT pair (finding 4).
+IMAGE_DOMAIN = {"b0"}
 IDENTITY_AT_ZERO = {
     "coil_dropout",
     "cartesian_undersamp",
@@ -85,6 +99,11 @@ def test_parity_given_the_owner_draws(file, source, axis, variant, kind, theta):
         # A real input comes back as |y|, as through the loader.
         np.testing.assert_array_equal(got, x if np.iscomplexobj(x) else np.abs(x))
         return
+    if "nonfinite" in kind and axis in IMAGE_DOMAIN:
+        # The owner rounds through the FFT pair and smears a NaN over the plane; native
+        # multiplies in place, so exactly the input's non-finite pixels stay non-finite.
+        assert np.array_equal(bad_pixels(got), bad_pixels(x))
+        return
     if "nonfinite" in kind and axis == "gaussian_blur":
         # torch's depthwise conv spreads an inf further as NaN; native's non-finite set is the
         # input's, dilated by the kernel through the reflect padding, inside the owner's.
@@ -102,6 +121,11 @@ def test_parity_given_the_owner_draws(file, source, axis, variant, kind, theta):
         assert np.array_equal(a[f], b[f])
     else:
         assert np.abs(a[f] - b[f]).max() <= FFT_RTOL * np.abs(b[f]).max()
+
+
+def bad_pixels(v):
+    """Pixels with a non-finite part."""
+    return ~np.isfinite(v.view(v.real.dtype).reshape((*v.shape, -1))).all(-1)
 
 
 def spread(bad, r, got):

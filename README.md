@@ -711,15 +711,15 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 4 | registry | cartesian_undersamp (D3) | ii | k | FFT, 0/1 line mask (`kspace::scale`), `masks::rules::py_round` | gen: one permutation per call | ported |
 | 5 | registry | vd_undersamp (D4) | ii | k | FFT, VD 2-D Bernoulli, float32 bisection for the scale, 5 x 5 DC block | gen: H W uniforms per call | ported |
 | 6 | registry | vd_cartesian (D4b) | ii | k | FFT, D3's band and count, weighted outer order (`Stream::sample_weighted_into`); not `masks::vd_cartesian_1d`'s rule | gen: `multinomial`, one per call | ported |
-| 7 | registry | radial_undersamp (D5) | ii | k | FFT, radial raster (`masks/traj`) | gen | planned |
-| 8 | registry | rigid_motion (D6) | iii | k | FFT, per-line linear phase, rotation (`kernels/interp`) | gen | planned |
-| 9 | registry | pulsatile_motion (D7) | iii | k | FFT, per-line phase | gen | planned |
+| 7 | registry | radial_undersamp (D5) | ii | k | FFT, golden-angle spoke cover (`degrade/spokes.rs::spoke_cover`, not `masks::traj::radial`) | gen: 1 uniform per call | ported |
+| 8 | registry | rigid_motion (D6) | iii | k | FFT, `kernels::interp::grid_sample` (zeros, align_corners false) per pose, per-line pose gather, `kspace::ramp` | gen: 2 H + min(8, H) uniforms per sample | ported |
+| 9 | registry | pulsatile_motion (D7) | iii | k | FFT, `kernels::interp::grid_sample` (border, align_corners true) per used bin, per-line bin gather | gen: 1 uniform per call | ported |
 | 10 | registry | translation_drift (D29) | iii | k | FFT, readout phase ramp per line (`kspace::ramp`) | none | ported |
 | 11 | registry | sudden_motion (D30) | iii | k | as 10 | none | ported |
 | 12 | registry | random_motion (D31) | iii | k | as 10 | gen: H uniforms per call | ported |
 | 13 | registry | nyquist_ghost (D8) | ii | k | FFT, odd-line phase (`kspace::scale`); not torchio's ghosting | none | ported |
 | 14 | registry | gibbs (D9) | ii | k | FFT, radial truncation (`kspace::scale`, per point) | none | ported |
-| 15 | registry | b0 (D10) | iv | img | FFT, off-resonance phase / warp | global | planned |
+| 15 | registry | b0 (D10) | iv | img | polynomial field map (`degrade/field_maps.rs::poly2`), phase + dropout | gen: 6 normals per sample | ported |
 | 16 | registry | b0_geometric_distortion (D10b) | iv | img | warp (`kernels/interp`) | global | planned |
 | 17 | registry | bias (D11) | i | img | smooth log field (`cos`, `exp`), `linspace` | gen: 4 uniforms per sample | ported |
 | 18 | registry | t2star_blur (D12) | ii | k | FFT, exponential readout window | none | ported |
@@ -741,7 +741,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 34 | registry | local_intermittent_motion (D34) | iii | k | FFT, masked motion | gen | planned |
 | 35 | registry | metal_artifact (D35) | iv | img | field, warp | gen | planned |
 | 36 | registry | chemical_shift_phase (D36) | iv | k | phase | gen | planned |
-| 37 | registry | flow_ghosts (D37) | iii | k | FFT, per-line phase | none | planned |
+| 37 | registry | flow_ghosts (D37) | iii | k | seeded disc vessel map, FFT, per-line modulation | gen: 11 uniforms per sample | ported |
 | 38 | registry | flow_voids (D38) | vii | img | vessel mask | gen | planned |
 | 39 | registry | inflow_enhancement (D39) | — | — | — | — | refused: no 2-D slice implementation ("a single slice has no entry depth") |
 | 40 | registry | b0_drift (D40) | iv | k | FFT, per-line phase | none | planned |
@@ -788,7 +788,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 For the planned rows the primitives and draws columns come from the inventory's static scan and a
 grep of the RNG calls per kernel module, not from reading each kernel: check a row before relying on it.
 
-Totals: 41 ported, 46 planned (14 of them twin stages), 5 refused, 0 out of scope.
+Totals: 46 ported, 41 planned (14 of them twin stages), 5 refused, 0 out of scope.
 
 ### Parity of the ported pairs (`tests/test_degrade_signal.py`)
 
@@ -859,6 +859,20 @@ Families ii-v (`degrade_{windows,sampling,blur,motion,phase,fields,emi,receive,f
 | coil_miscal | 4.3e-8 | 4.2e-8 | no FFT; libm `cos` |
 | emi, emi_burst, correlated_coil_noise | 1.9e-7 | 1.7e-7 | |
 | fov_foldover | 2.2e-7 | 1.9e-7 | PE-only FFT on a `3 H` pad |
+
+Session 4 (`degrade_{warp,radial,flow,fieldmaps}_golden.npz`), same bound: rigid_motion 5.1e-7
+(rotation poses; translation-only 2.3e-7), pulsatile_motion 2.9e-7, radial_undersamp 2.3e-7
+(the spoke mask itself is bitwise), flow_ghosts 9.2e-8, b0 3.2e-7. The `grid_sample` primitive
+(`kernels/interp/grid_sample.rs`, `tests/test_grid_sample.py`) is bitwise against torch 2.13 CPU
+for zeros and border padding with align_corners true and false, odd and even sizes, taps outside
+the image and a NaN coordinate, at 1 and 3 threads: torch fuses `fmadd(g + 1, s, -0.5)` (align
+false) and the four-tap sum into an FMA chain, which the primitive reproduces with `mul_add`.
+`b0` multiplies in image space where the owner rounds through the FFT pair, so a NaN stays on its
+pixel instead of filling the plane (pinned); `rigid_motion` and `b0` at a multiplier of one
+return `x` (pinned). Native draws: each new op equals its output with the stream injected at the
+documented layout; radial's kept cells grow as θ falls; flow_ghosts' ghost field is linear in θ;
+rigid translation satisfies `r(2θ) = r(θ)^2`. Throughput of these five: not measured (the shared
+heavy lock was saturated by other agents' builds this session).
 
 At a larger plane (`degrade_large_golden.npz`, `(1, 2, 40, 33)`, odd W): resolution_snr 2.7e-7,
 vd_undersamp 2.8e-7, emi 2.9e-7. Non-finite inputs: NaN and inf positions agree with the owner

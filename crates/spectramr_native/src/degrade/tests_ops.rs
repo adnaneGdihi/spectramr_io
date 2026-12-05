@@ -38,6 +38,11 @@ const REGISTRY: &[&str] = &[
     "correlated_coil_noise",
     "emi_burst",
     "fov_foldover",
+    "rigid_motion",
+    "pulsatile_motion",
+    "radial_undersamp",
+    "flow_ghosts",
+    "b0",
 ];
 const CORE: &[&str] = &[
     "gaussian_noise",

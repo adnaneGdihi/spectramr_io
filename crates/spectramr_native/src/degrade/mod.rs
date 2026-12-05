@@ -19,7 +19,9 @@ mod burst;
 mod coils;
 mod domain;
 mod draws;
+mod field_maps;
 mod fields;
+mod flow;
 mod fold;
 mod interference;
 mod kspace;
@@ -29,6 +31,7 @@ mod motion;
 mod noise;
 mod phase;
 mod receive;
+mod spokes;
 mod table;
 #[cfg(test)]
 mod tests;
@@ -41,6 +44,7 @@ mod tests_ops;
 #[cfg(test)]
 mod tests_pool;
 mod undersample;
+mod warp;
 mod windows;
 
 use super::core::error::{Error, Result};
