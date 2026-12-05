@@ -79,3 +79,21 @@ fn stream_crosses_chunk_boundaries() {
     v.gather(0, &mut whole);
     assert_eq!(out, whole);
 }
+
+#[test]
+fn a_clipped_block_is_padded_with_zeros_at_its_origin() {
+    let b = bytes(12);
+    let v = View::contiguous(&b, vec![3, 4], 4).unwrap();
+    let edge = v.block(&[2, 3], &[2, 2]).unwrap();
+    assert_eq!(edge.shape(), [1, 1]);
+    let mut out = vec![0u8; 4 * 4];
+    edge.gather_padded(&mut out, &[2, 2]);
+    let got: Vec<u32> = out
+        .chunks(4)
+        .map(|c| u32::from_le_bytes(c.try_into().unwrap()))
+        .collect();
+    assert_eq!(got, [11, 0, 0, 0]);
+    let t = v.reversed().block(&[1, 0], &[2, 2]).unwrap();
+    assert_eq!(gather_all(&t), [1, 5, 2, 6]);
+    assert!(v.block(&[0], &[1]).is_err());
+}

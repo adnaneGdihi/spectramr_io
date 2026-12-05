@@ -1,0 +1,173 @@
+"""``write_h5`` against h5py's ``create_dataset`` and ``attrs[k] = str``: h5py and the Rust
+reader read back every array bitwise with its dtype; each dataset's datatype encodes to the bytes
+h5py's own file holds; chunk shape, filters (ids, flags, client data), fill value and the
+attribute string type match an h5py-written oracle. The files differ in layout (superblock v2
+with compact links here, v0 with symbol tables in h5py) and in the deflate stream."""
+
+import h5py
+import numpy as np
+import pytest
+from _writer_checks import DTYPES, assert_releases_the_gil, failing_write, layouts, values
+
+native = pytest.importorskip("spectramr_native", reason="build it first")
+
+WRITABLE = [d for d in DTYPES if d != "f2"]
+OPTIONS = {
+    "contiguous": {},
+    "gzip1": {"compression": "gzip", "compression_opts": 1},
+    "gzip_shuffle": {"compression": "gzip", "compression_opts": 1, "shuffle": True},
+    "shuffle": {"shuffle": True},
+    "guessed": {"chunks": True},
+}
+
+
+def _oracle(path, arrays, attrs=None, **opts):
+    chunks = opts.pop("chunks", None)
+    with h5py.File(path, "w") as f:
+        for k, a in arrays.items():
+            c = chunks.get(k) if isinstance(chunks, dict) else chunks
+            f.create_dataset(k, data=a, chunks=c, **opts)
+        for k, v in (attrs or {}).items():
+            f.attrs[k] = v
+
+
+def _plists(d):
+    p = d.id.get_create_plist()
+    filters = [p.get_filter(i)[:3] for i in range(p.get_nfilters())]
+    return (d.chunks, filters, p.get_fill_time(), p.get_alloc_time(), p.fill_value_defined())
+
+
+def _assert_like_h5py(tmp_path, arrays, attrs=None, **opts):
+    mine, theirs = tmp_path / "native.h5", tmp_path / "h5py.h5"
+    native.write_h5(mine, arrays, attrs=attrs, **opts)
+    _oracle(theirs, arrays, attrs, **dict(opts))
+    with h5py.File(mine) as m, h5py.File(theirs) as t:
+        assert list(m) == list(t)
+        for k, a in arrays.items():
+            assert m[k].dtype == a.dtype and m[k].shape == a.shape
+            assert m[k][()].tobytes() == np.ascontiguousarray(a).tobytes()
+            assert m[k].id.get_type().encode() == t[k].id.get_type().encode()
+            assert _plists(m[k]) == _plists(t[k])
+            assert (m[k].compression, m[k].compression_opts, m[k].shuffle) == (
+                t[k].compression,
+                t[k].compression_opts,
+                t[k].shuffle,
+            )
+        assert dict(m.attrs) == dict(t.attrs)
+        for k in m.attrs:
+            mt, tt = m.attrs.get_id(k).get_type(), t.attrs.get_id(k).get_type()
+            assert (mt.is_variable_str(), mt.get_cset()) == (tt.is_variable_str(), tt.get_cset())
+    for k, a in arrays.items():
+        if a.size:
+            got, _ = native.read_hdf5(mine, dataset=k)
+            assert got.dtype == a.dtype and got.tobytes() == np.ascontiguousarray(a).tobytes()
+
+
+@pytest.mark.parametrize("option", list(OPTIONS))
+@pytest.mark.parametrize("dtype", WRITABLE)
+def test_every_dtype_and_layout_reads_back_as_h5py_writes_it(tmp_path, dtype, option):
+    opts = OPTIONS[option]
+    arrays = {k: a for k, a in layouts(dtype).items() if k != "big_endian"}
+    if opts:
+        arrays.pop("scalar")  # h5py: "Chunks not allowed for scalar datasets."
+    _assert_like_h5py(tmp_path, arrays, **opts)
+
+
+def test_the_kspace_export_volume_matches_the_owner(tmp_path):
+    from spectramr.data.writers.kspace_export import read_kspace_volume, write_kspace_volume
+
+    shape = (4, 64, 48, 3)
+    pred = values(shape, "c8", 1)
+    target = values(shape, "c8", 2)
+    mask = (values(shape[1:], "u1", 3) % 2).astype(np.uint8)
+    attrs = {"rung": "R8", "file_id": "file_brain_001", "applied": '{"a": 1}', "empty": ""}
+    write_kspace_volume(tmp_path / "owner.h5", pred, target, mask, attrs)
+    arrays = {"pred": pred, "target": target, "mask": mask}
+    native.write_h5(
+        tmp_path / "plane.h5", arrays, compression="gzip", compression_opts=1, attrs=attrs
+    )
+    owner, plane = (
+        read_kspace_volume(tmp_path / "owner.h5"),
+        read_kspace_volume(tmp_path / "plane.h5"),
+    )
+    for k in arrays:
+        assert plane[k].dtype == owner[k].dtype and plane[k].tobytes() == owner[k].tobytes()
+    _assert_like_h5py(tmp_path, arrays, attrs, compression="gzip", compression_opts=1)
+
+
+def test_slice_chunks_with_shuffle_as_the_layout_helper_gives(tmp_path):
+    from spectramr.data.h5_kspace_layout import slice_chunked_kwargs
+
+    a = values((5, 8, 33, 17), "c8")
+    kw = slice_chunked_kwargs(a.shape)
+    chunks = {"kspace": kw.pop("chunks")}
+    _assert_like_h5py(tmp_path, {"kspace": a}, chunks=chunks, **kw)
+
+
+@pytest.mark.parametrize("shape,chunks", [((130, 70), (1, 1)), ((300, 33), (7, 5))])
+def test_multi_level_chunk_trees_serve_random_reads(tmp_path, shape, chunks):
+    a = values(shape, "f4")
+    path = tmp_path / "t.h5"
+    native.write_h5(path, {"x": a}, chunks={"x": chunks}, compression="gzip", compression_opts=0)
+    r = np.random.default_rng(0)
+    with h5py.File(path) as f:
+        assert f["x"][()].tobytes() == a.tobytes()
+        for _ in range(50):
+            i, j = r.integers(0, shape[0]), r.integers(0, shape[1])
+            assert f["x"][i, j].tobytes() == a[i, j].tobytes()
+            assert f["x"][i:, j : j + 3].tobytes() == a[i:, j : j + 3].tobytes()
+
+
+def test_data_past_the_stream_buffer_and_chunk_grid_reads_back(tmp_path):
+    a = values((3, 700, 701), "f8")
+    _assert_like_h5py(tmp_path, {"big": a})
+    _assert_like_h5py(tmp_path, {"big": a}, compression="gzip", compression_opts=1, shuffle=True)
+
+
+@pytest.mark.parametrize(
+    "call,exc",
+    [
+        (lambda p: native.write_h5(p, {"a": np.zeros(2, "f2")}), NotImplementedError),
+        (lambda p: native.write_h5(p, {"a": np.zeros(2, ">f4")}), ValueError),
+        (lambda p: native.write_h5(p, {"a/b": np.zeros(2)}), ValueError),
+        (lambda p: native.write_h5(p, {"a": np.zeros(2)}, compression="lzf"), ValueError),
+        (lambda p: native.write_h5(p, {"a": np.zeros(2)}, compression_opts=1), TypeError),
+        (
+            lambda p: native.write_h5(
+                p, {"a": np.zeros(2)}, compression="gzip", compression_opts=10
+            ),
+            ValueError,
+        ),
+        (lambda p: native.write_h5(p, {"a": np.zeros(2)}, chunks={"a": (3,)}), ValueError),
+        (lambda p: native.write_h5(p, {"a": np.zeros(2)}, chunks={"b": (1,)}), ValueError),
+        (lambda p: native.write_h5(p, {"a": np.zeros(2)}, chunks=False), ValueError),
+        (lambda p: native.write_h5(p, {"a": np.asarray(np.float32(1))}, chunks=True), ValueError),
+        (lambda p: native.write_h5(p, {"a": np.zeros(2)}, attrs={"n": 1}), TypeError),
+        (lambda p: native.write_h5(p, {"a": np.zeros(2, object)}), TypeError),
+    ],
+)
+def test_refused_requests_raise_and_write_nothing(tmp_path, call, exc):
+    with pytest.raises(exc):
+        call(tmp_path / "sub" / "x.h5")
+    assert not list(tmp_path.iterdir())
+
+
+def test_unwritable_destination_raises_os_error(tmp_path):
+    (tmp_path / "file").write_text("x")
+    with pytest.raises(OSError):
+        native.write_h5(tmp_path / "file" / "x.h5", {"a": np.zeros(2)})
+
+
+def test_a_failure_mid_write_leaves_no_partial_file(tmp_path):
+    dest = tmp_path / "f.h5"
+    call = "native.write_h5(dest, {'a': np.random.rand(1 << 18)})"
+    done = failing_write(call, str(dest), 1 << 20)
+    assert "OSError" in done.stdout, done.stdout + done.stderr
+    assert not list(tmp_path.iterdir())
+
+
+def test_call_releases_the_gil(tmp_path):
+    a = np.ones((64, 256, 256), np.complex64)
+    assert_releases_the_gil(
+        lambda: native.write_h5(tmp_path / "g.h5", {"k": a}, compression="gzip", compression_opts=1)
+    )

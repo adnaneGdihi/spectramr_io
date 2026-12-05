@@ -4,6 +4,8 @@
 //! never a copy. Construction checks that every reachable element lies inside the buffer.
 //!
 //! Peak memory: one chunk (`publish::BUF`). No threads.
+//! Not `kernels::math::permute`: that fills a whole output buffer in parallel tiles, this streams
+//! a borrowed view in bounded chunks; both walk indices through `core::shape`.
 
 use super::error::{Error, Result};
 use super::shape::{advance, c_strides, permuted_shape, unravel};
@@ -103,6 +105,49 @@ impl<'a> View<'a> {
     pub fn reversed(&self) -> Self {
         let axes: Vec<usize> = (0..self.shape.len()).rev().collect();
         self.permuted(&axes).unwrap_or_else(|_| self.clone())
+    }
+
+    /// `view[start_0 : start_0 + shape_0, ...]`, each extent clipped to the view's edge.
+    pub fn block(&self, start: &[usize], shape: &[usize]) -> Result<Self> {
+        if start.len() != self.shape.len() || shape.len() != self.shape.len() {
+            return Err(Error::Value(format!(
+                "block {start:?}+{shape:?} of a {}-d view",
+                self.shape.len()
+            )));
+        }
+        let mut origin = self.origin as isize;
+        let mut clipped = Vec::with_capacity(shape.len());
+        for k in 0..shape.len() {
+            let s = start[k].min(self.shape[k]);
+            origin += s as isize * self.strides[k];
+            clipped.push(shape[k].min(self.shape[k] - s));
+        }
+        let origin = if clipped.contains(&0) {
+            self.origin
+        } else {
+            origin as usize
+        };
+        View::new(self.bytes, origin, clipped, self.strides.clone(), self.item)
+    }
+
+    /// Fill `out`, a zeroed C-order buffer of shape `padded` (each extent >= this view's), with
+    /// this view at its origin; the rest stays zero.
+    pub fn gather_padded(&self, out: &mut [u8], padded: &[usize]) {
+        if padded == self.shape.as_slice() {
+            return self.gather(0, out);
+        }
+        let nd = self.shape.len();
+        if self.is_empty() {
+            return;
+        }
+        let (row, item) = (self.shape[nd - 1], self.item);
+        let pstrides = c_strides(padded);
+        let mut idx = vec![0; nd - 1];
+        for r in 0..self.len() / row {
+            let at: usize = idx.iter().zip(&pstrides).map(|(i, s)| i * s).sum::<usize>() * item;
+            self.gather(r * row, &mut out[at..at + row * item]);
+            advance(&mut idx, &self.shape[..nd - 1]);
+        }
     }
 
     /// The bytes in C order when the view is C-contiguous with positive strides.

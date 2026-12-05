@@ -1,5 +1,7 @@
 //! Element types the native HDF5 reader admits: little-endian numerics, h5py's bool enum and
 //! h5py's `{r, i}` complex compounds. Any other HDF5 type is `Unsupported`, never approximated.
+//! The writer's direction lives here too: `type_message` encodes exactly those types as libhdf5
+//! does for h5py (the bytes of `h5t.py_create(dtype).encode()` after its 2-byte prefix).
 
 pub use super::dtype::DType;
 use super::hdf5::{Error, Result};
@@ -72,3 +74,85 @@ fn h5py_bool(base: &Datatype, members: &[hdf5_reader::EnumMember]) -> bool {
         .collect();
     byte && names == [("FALSE", &[0u8][..]), ("TRUE", &[1u8][..])]
 }
+
+/// Datatype message (version 1) of a little-endian integer.
+fn int_message(size: u32, signed: bool) -> Vec<u8> {
+    let mut m = vec![0x10, if signed { 0x08 } else { 0 }, 0, 0];
+    m.extend(size.to_le_bytes());
+    m.extend(0u16.to_le_bytes());
+    m.extend((size as u16 * 8).to_le_bytes());
+    m
+}
+
+/// Datatype message of an IEEE little-endian float: (size, exponent bits, mantissa bits).
+fn float_message(size: u32, exp: u8, mant: u8) -> Vec<u8> {
+    let bits = size as u16 * 8;
+    let mut m = vec![0x11, 0x20, (bits - 1) as u8, 0];
+    m.extend(size.to_le_bytes());
+    m.extend(0u16.to_le_bytes());
+    m.extend(bits.to_le_bytes());
+    m.extend([mant, exp, 0, mant]);
+    m.extend(((1u32 << (exp - 1)) - 1).to_le_bytes());
+    m
+}
+
+/// A NUL-terminated name padded to a multiple of 8 bytes (version-1 compound and enum names).
+fn name8(m: &mut Vec<u8>, name: &str) {
+    m.extend(name.as_bytes());
+    m.resize(m.len() + 8 - name.len() % 8, 0);
+}
+
+/// h5py's complex: a version-1 compound of fields `r` and `i`, each a `part` float.
+fn complex_message(part: Vec<u8>, width: u32) -> Vec<u8> {
+    let mut m = vec![0x16, 2, 0, 0];
+    m.extend((2 * width).to_le_bytes());
+    for (name, offset) in [("r", 0), ("i", width)] {
+        name8(&mut m, name);
+        m.extend(offset.to_le_bytes());
+        m.extend([0u8; 28]);
+        m.extend(&part);
+    }
+    m
+}
+
+/// h5py's bool: an enum over int8 with members `FALSE` = 0 and `TRUE` = 1.
+fn bool_message() -> Vec<u8> {
+    let mut m = vec![0x18, 2, 0, 0];
+    m.extend(1u32.to_le_bytes());
+    m.extend(int_message(1, true));
+    name8(&mut m, "FALSE");
+    name8(&mut m, "TRUE");
+    m.extend([0, 1]);
+    m
+}
+
+/// The datatype message h5py writes for `dtype`; a type the reader refuses is refused here too.
+pub fn type_message(dtype: DType) -> Result<Vec<u8>> {
+    let m = match dtype {
+        DType::I8 | DType::I16 | DType::I32 | DType::I64 => int_message(dtype.size() as u32, true),
+        DType::U8 | DType::U16 | DType::U32 | DType::U64 => int_message(dtype.size() as u32, false),
+        DType::F32 => float_message(4, 8, 23),
+        DType::F64 => float_message(8, 11, 52),
+        DType::C64 => complex_message(float_message(4, 8, 23), 4),
+        DType::C128 => complex_message(float_message(8, 11, 52), 8),
+        DType::Bool => bool_message(),
+        other => {
+            return Err(Error::Unsupported(format!(
+                "{other:?}: the native HDF5 reader has no exact read of it"
+            )));
+        }
+    };
+    Ok(m)
+}
+
+/// The datatype message of h5py's `str` attribute: a variable-length UTF-8 string.
+pub fn vlen_utf8_message() -> Vec<u8> {
+    let mut m = vec![0x19, 0x01, 0x01, 0];
+    m.extend(16u32.to_le_bytes());
+    m.extend(int_message(1, false));
+    m
+}
+
+#[cfg(test)]
+#[path = "hdf5_types_tests.rs"]
+mod tests;

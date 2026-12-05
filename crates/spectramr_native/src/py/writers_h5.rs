@@ -1,0 +1,180 @@
+//! Python surface of the HDF5 writer (`core/hdf5_writer.rs`): h5py's `create_dataset` options
+//! the owners pass (`compression="gzip"`, `compression_opts`, `shuffle`, `chunks`) and `str`
+//! root attributes. Arrays are borrowed, never copied; the GIL is released for the write and the
+//! file is published atomically.
+
+use super::core::hdf5_writer::{self, Dataset, Filters, Storage};
+use super::core::publish::publish;
+use super::plane::err;
+use super::writers::int_arg;
+use super::writers_files::borrow;
+use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::{PyBool, PyDict, PyString};
+use std::path::PathBuf;
+
+/// h5py's `DEFAULT_GZIP`.
+const DEFAULT_GZIP: i64 = 4;
+
+/// `(compression, compression_opts, shuffle)` as h5py's `fill_dcpl` reads them.
+fn filters(
+    compression: Option<&str>,
+    opts: Option<&Bound<'_, PyAny>>,
+    shuffle: bool,
+) -> PyResult<Option<Filters>> {
+    let opts = opts.filter(|o| !o.is_none());
+    let deflate = match (compression, opts) {
+        (None, None) => None,
+        (None, Some(_)) => {
+            return Err(PyTypeError::new_err("Compression method must be specified"));
+        }
+        (Some("gzip"), o) => {
+            let level = int_arg("compression_opts", o, DEFAULT_GZIP)?;
+            if !(0..=9).contains(&level) {
+                return Err(PyValueError::new_err(format!(
+                    "GZIP setting must be an integer from 0-9, not {level}"
+                )));
+            }
+            Some(level as u32)
+        }
+        (Some(other), _) => {
+            return Err(PyValueError::new_err(format!(
+                "Compression filter \"{other}\" is unavailable natively; only \"gzip\" is written"
+            )));
+        }
+    };
+    Ok((shuffle || deflate.is_some()).then_some(Filters { shuffle, deflate }))
+}
+
+/// The chunk request of `key`: `chunks=True` guesses for every dataset, a dict gives the shapes
+/// of the keys it names, and the rest are chunked (guessed) only when a filter is on.
+fn storage(key: &str, chunks: Option<&Bound<'_, PyAny>>, f: Option<Filters>) -> PyResult<Storage> {
+    let none = Filters {
+        shuffle: false,
+        deflate: None,
+    };
+    let given: Option<Vec<usize>> = match chunks {
+        Some(c) if c.is_instance_of::<PyDict>() => match c.cast::<PyDict>()?.get_item(key)? {
+            Some(shape) => Some(shape.extract()?),
+            None => None,
+        },
+        _ => None,
+    };
+    let guess_all =
+        chunks.is_some_and(|c| c.is_instance_of::<PyBool>() && c.is_truthy().unwrap_or(false));
+    Ok(match (given, f) {
+        (Some(c), f) => Storage::Chunked {
+            chunks: Some(c),
+            filters: f.unwrap_or(none),
+        },
+        (None, Some(f)) => Storage::Chunked {
+            chunks: None,
+            filters: f,
+        },
+        (None, None) if guess_all => Storage::Chunked {
+            chunks: None,
+            filters: none,
+        },
+        (None, None) => Storage::Contiguous,
+    })
+}
+
+fn check_chunks(chunks: Option<&Bound<'_, PyAny>>, arrays: &Bound<'_, PyDict>) -> PyResult<()> {
+    let Some(c) = chunks.filter(|c| !c.is_none()) else {
+        return Ok(());
+    };
+    if c.is_instance_of::<PyBool>() {
+        return match c.is_truthy()? {
+            true => Ok(()),
+            false => Err(PyValueError::new_err(
+                "chunks=False is not an h5py option; pass None",
+            )),
+        };
+    }
+    let d = c
+        .cast::<PyDict>()
+        .map_err(|_| PyTypeError::new_err("chunks must be None, True or a dict of key -> shape"))?;
+    for k in d.keys() {
+        if !arrays.contains(&k)? {
+            return Err(PyValueError::new_err(format!(
+                "chunks names {k}, which is not an array"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// `h5py.File(path, "w")` with `create_dataset(key, data=a, **options)` per array (dict
+/// order) and `f.attrs[k] = v` per `str` attribute, published atomically.
+#[pyfunction]
+#[pyo3(signature = (
+    path, arrays, *, compression=None, compression_opts=None, shuffle=false, chunks=None,
+    attrs=None, threads=None
+))]
+#[allow(clippy::too_many_arguments)]
+fn write_h5(
+    py: Python<'_>,
+    path: PathBuf,
+    arrays: &Bound<'_, PyDict>,
+    compression: Option<&str>,
+    compression_opts: Option<&Bound<'_, PyAny>>,
+    shuffle: bool,
+    chunks: Option<&Bound<'_, PyAny>>,
+    attrs: Option<&Bound<'_, PyDict>>,
+    threads: Option<&Bound<'_, PyAny>>,
+) -> PyResult<()> {
+    let f = filters(compression, compression_opts, shuffle)?;
+    check_chunks(chunks, arrays)?;
+    let threads = usize::try_from(int_arg("threads", threads, 1)?)
+        .ok()
+        .filter(|&t| t >= 1)
+        .ok_or_else(|| PyValueError::new_err("threads must be >= 1"))?;
+    let items: Vec<(String, Bound<'_, PyAny>)> = arrays
+        .iter()
+        .map(|(k, v)| Ok((k.extract::<String>()?, v)))
+        .collect::<PyResult<_>>()?;
+    let mut borrowed = Vec::with_capacity(items.len());
+    for (k, v) in &items {
+        let b = borrow(k, v)?;
+        if b.big {
+            return Err(PyValueError::new_err(format!(
+                "{k} is big-endian; the native HDF5 reader reads little-endian only"
+            )));
+        }
+        borrowed.push((b, storage(k, chunks, f)?));
+    }
+    let datasets: Vec<Dataset> = items
+        .iter()
+        .zip(&borrowed)
+        .map(|((k, _), (b, s))| Dataset {
+            name: k,
+            view: &b.view,
+            dtype: b.dtype,
+            storage: s.clone(),
+        })
+        .collect();
+    let mut texts: Vec<(String, String)> = Vec::new();
+    for (k, v) in attrs.into_iter().flat_map(|a| a.iter()) {
+        let v = v.cast::<PyString>().map_err(|_| {
+            PyTypeError::new_err(format!(
+                "attribute {k}: only str values are written natively"
+            ))
+        })?;
+        texts.push((k.extract()?, v.to_str()?.to_owned()));
+    }
+    let pairs: Vec<(&str, &str)> = texts
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    hdf5_writer::check(&datasets, &pairs).map_err(err)?;
+    py.detach(|| {
+        publish(&path, |out| {
+            hdf5_writer::write(out, &datasets, &pairs, threads)
+        })
+    })
+    .map_err(err)
+}
+
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(write_h5, m)?)
+}

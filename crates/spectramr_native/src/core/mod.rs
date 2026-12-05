@@ -27,6 +27,9 @@ pub mod hdf5_source;
 #[cfg(test)]
 mod hdf5_tests;
 mod hdf5_types;
+pub mod hdf5_writer;
+mod hdf5_writer_chunks;
+mod hdf5_writer_meta;
 pub mod ismrmrd;
 mod ismrmrd_attrs;
 mod ismrmrd_bound;
