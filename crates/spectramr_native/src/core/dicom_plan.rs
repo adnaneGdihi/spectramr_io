@@ -228,3 +228,7 @@ impl Reader for Plan {
 #[cfg(test)]
 #[path = "dicom_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "dicom_bound_tests.rs"]
+mod bound_tests;

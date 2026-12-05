@@ -249,6 +249,19 @@ peak above the value after `import numpy` and `spectramr_native`.
   (`empty`), and 42.4 against 40.0 ms with `NUMPY_MADVISE_HUGEPAGE=0`. Not measured on the cluster
   nodes, whose THP settings are unknown.
 
+## DICOM series (vs pydicom)
+
+`profile/dicom_vs_pydicom.py`, one niced process on an Intel i5-1145G7 laptop (load average 7 to 9
+from other builds during the runs). Fixture: 96 MR slices of 256x256 uint16 in the page cache. Each
+case runs in a fresh child; peak RSS is VmHWM minus the import-only floor (45 MiB). Medians of 9 timed
+reads after warm-up, two invocations:
+- Whole series (12 MiB output): `pydicom.dcmread` per file, stacked, 58 to 64 ms (187 to 207 MiB/s),
+  peak +36 MiB; `read_dicom` 4.1 to 9.5 ms (1.3 to 2.9 GiB/s), peak +27 MiB. 6x to 15x faster.
+- One slice (0.12 MiB output): pydicom 0.6 to 0.7 ms, peak +0.5 MiB; `read_dicom` with a one-slice
+  selector 1.3 to 1.8 ms, peak +2.0 to 2.2 MiB. The Rust single-slice read is slower here. Not
+  investigated; a likely cause is that it indexes the whole directory before selecting.
+- Not measured: compressed transfer syntaxes, enhanced multi-frame objects, cold cache, other CPUs.
+
 ## GPU (not built yet)
 
 The `cuda` cargo feature is off. When a profile shows a host-side step that belongs on the device,
