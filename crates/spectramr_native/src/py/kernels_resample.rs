@@ -292,8 +292,42 @@ fn grid_sample_into(
     .map_err(err)
 }
 
+/// `torch.nn.functional.interpolate(x, (Ho, Wo), mode="bicubic", align_corners)` of float32 `x`
+/// `[N, C, H, W]` into `out` `[N, C, Ho, Wo]`.
+#[pyfunction]
+#[pyo3(signature = (x, out, align_corners=false, threads=None))]
+fn interpolate_bicubic_into(
+    py: Python<'_>,
+    x: PyReadonlyArrayDyn<'_, f32>,
+    mut out: PyReadwriteArrayDyn<'_, f32>,
+    align_corners: bool,
+    threads: Option<usize>,
+) -> PyResult<()> {
+    let (xs, os) = (x.shape().to_vec(), out.shape().to_vec());
+    if xs.len() != 4 || os.len() != 4 || xs[..2] != os[..2] {
+        return Err(bad(format!(
+            "interpolate_bicubic_into wants x [N, C, H, W], out [N, C, Ho, Wo]; got {xs:?}, {os:?}"
+        )));
+    }
+    let t = threads_of(threads)?;
+    let s = super::c_slice("x", &x)?;
+    let d = super::c_slice_mut("out", &mut out)?;
+    py.detach(|| {
+        interp::bicubic::bicubic(
+            s,
+            [xs[0] * xs[1], xs[2], xs[3]],
+            [os[2], os[3]],
+            d,
+            align_corners,
+            t,
+        )
+    })
+    .map_err(err)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(grid_sample_into, m)?)?;
+    m.add_function(wrap_pyfunction!(interpolate_bicubic_into, m)?)?;
     m.add_function(wrap_pyfunction!(resample_into, m)?)?;
     m.add_function(wrap_pyfunction!(warp_bspline_into, m)?)?;
     m.add_function(wrap_pyfunction!(bspline_control_grid, m)?)?;
