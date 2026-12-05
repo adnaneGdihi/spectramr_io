@@ -665,6 +665,121 @@ registers in the data dtype with no FMA (so the sum order is fixed and thread-in
 reaches about half of that. Blocking it cut the single-thread time from 9.0 ms to 4.9 ms; on four
 threads it is level.
 
+## Sim2Rank degradations (`degrade/`, not wired)
+
+Owner ruling (2026-12-05): the loader's degradations are Rust; the torch owners stay only for
+GPU and in-model callers (digital twin, one training strategy, one generator, the Sim2Rank
+metric tools), each tied to its Rust twin by a parity test. One entry point, `degrade::apply`
+(binding `degrade_into`), mirrors `apply_registry_axis` for the three loader sources of
+`data/transforms/sim2rank_sources.py`: name → kernel, θ clamped as the owner clamps it
+(`max(0, min(1, θ))`, so NaN is 1), the per-call seed `derive_seed(master, "degradation_axis",
+(scope,))` with scope `axis`, `core_library/<axis>` or `twin_native/<axis>`, then the output in the
+input's domain (`match_input_domain` for the registry, `real_input_domain` for the others). Input
+is the loader's canonical `(slices, C, PE, RO)`, complex64 or float32: a 4-D tensor is
+`SLICE_2D`, the only mode the loader binder accepts. An unknown name raises `KeyError`; a known
+name not yet ported raises `NotImplementedError` naming its planned family; the five refused
+pairs raise `ValueError` with the owner's reason. Scanner profiles (`condition`) are not taken:
+the loader binder never passes one.
+
+Draws: a kernel takes its random numbers as arguments. `degrade_into(..., draws={...})` injects
+the owner's recorded torch draws (parity); without them they come from `rng::Stream` keyed by the
+call's seed, sample `b` at its own counter offset, so a sample's draw does not depend on the batch
+or the thread count. The seed does not depend on θ, so every op whose corruption scales one draw
+by θ is nested in θ with native draws as with the owner's.
+
+Port families: (i) noise and signal level, (ii) k-space lines and sampling, (iii) motion and
+phase errors, (iv) field effects, (v) coil and receive, (vi) geometry (resampling), (vii)
+sequence, contrast and reconstruction, (tw) twin stages. Domain `k`: the op acts on `fft2c(x)`
+and returns `ifft2c`; `img`: on the image. No op of the three sources needs a network or a
+gradient (no `nn.Module`, no `requires_grad` under `degradations/`); "subject input" rows need a
+map the loader must supply (`input_keys`), "multicoil" rows need C > 1. RNG: `gen` is the
+per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global` a
+`rng_scope`-seeded global generator.
+
+| # | source | op (code) | fam | domain | primitives | owner draws | status |
+|---|---|---|---|---|---|---|---|
+| 1 | registry | complex_gaussian (D1) | i | k | per-sample RMS, complex normals (unitary: added in image space) | gen: 2 x N normals per sample | ported |
+| 2 | registry | rician (D2) | i | img | per-sample p99 (`quantile_torch_threads`), normals, polar re-attach | gen: 2 x N normals per sample | ported |
+| 3 | registry | emi (D32) | ii | k | FFT, readout tones, per-line phase | gen (`emi_degradation`) | planned |
+| 4 | registry | cartesian_undersamp (D3) | ii | k | FFT, line mask (`masks/`) | gen: permutation | planned |
+| 5 | registry | vd_undersamp (D4) | ii | k | FFT, VD 2-D Bernoulli, calibrated scale | gen: uniforms | planned |
+| 6 | registry | vd_cartesian (D4b) | ii | k | FFT, VD 1-D lines (`masks/`) | gen | planned |
+| 7 | registry | radial_undersamp (D5) | ii | k | FFT, radial raster (`masks/traj`) | gen | planned |
+| 8 | registry | rigid_motion (D6) | iii | k | FFT, per-line linear phase, rotation (`kernels/interp`) | gen | planned |
+| 9 | registry | pulsatile_motion (D7) | iii | k | FFT, per-line phase | gen | planned |
+| 10 | registry | translation_drift (D29) | iii | k | FFT, per-line linear phase schedule | gen | planned |
+| 11 | registry | sudden_motion (D30) | iii | k | as 10 | gen | planned |
+| 12 | registry | random_motion (D31) | iii | k | as 10 | gen | planned |
+| 13 | registry | nyquist_ghost (D8) | ii | k | FFT, odd/even line phase (vs `transforms/kspace.rs::ghosting`) | gen | planned |
+| 14 | registry | gibbs (D9) | ii | k | FFT, truncation | global | planned |
+| 15 | registry | b0 (D10) | iv | img | FFT, off-resonance phase / warp | global | planned |
+| 16 | registry | b0_geometric_distortion (D10b) | iv | img | warp (`kernels/interp`) | global | planned |
+| 17 | registry | bias (D11) | i | img | smooth log field (`cos`, `exp`), `linspace` | gen: 4 uniforms per sample | ported |
+| 18 | registry | t2star_blur (D12) | ii | k | FFT, exponential k-space filter | gen | planned |
+| 19 | registry | slice_pve (D13) | vii | img | readout blur (`kernels/conv`) | none | planned |
+| 20 | registry | eddy (D14) | iii | k | FFT, phase | global | planned |
+| 21 | registry | spike (D15) | ii | k | FFT, spikes (vs `transforms/kspace.rs::spike`) | global | planned |
+| 22 | registry | chemical_shift (D16) | iv | img | shift, fat map optional | global | planned |
+| 23 | registry | susceptibility (D17) | iv | img | warp | gen | planned |
+| 24 | registry | coil_miscal (D18) | iv | img | smooth ratio map (`cos`), `linspace` | gen: 12 uniforms per sample | planned |
+| 25 | registry | geometric_warp (D20) | vi | img | warp | gen | planned |
+| 26 | registry | gradient_nonlinearity (D21) | vi | img | warp | global | planned |
+| 27 | registry | magic_angle (D22) | iv | img | elementwise | global | planned |
+| 28 | registry | concomitant_phase (D23) | iii | k | phase | none | planned |
+| 29 | registry | partial_fourier (D24) | ii | k | FFT, line zeroing | gen | planned |
+| 30 | registry | iq_ghost (D25) | ii | k | FFT, conjugate mirror | gen | planned |
+| 31 | registry | stimulated_echo (D26) | ii | k | FFT, line phase | gen | planned |
+| 32 | registry | resolution_snr (D28) | ii | k | FFT, window, noise | gen | planned |
+| 33 | registry | respiratory_motion (D33) | iii | k | FFT, per-line phase | gen | planned |
+| 34 | registry | local_intermittent_motion (D34) | iii | k | FFT, masked motion | gen | planned |
+| 35 | registry | metal_artifact (D35) | iv | img | field, warp | gen | planned |
+| 36 | registry | chemical_shift_phase (D36) | iv | k | phase | gen | planned |
+| 37 | registry | flow_ghosts (D37) | iii | k | FFT, per-line phase | none | planned |
+| 38 | registry | flow_voids (D38) | vii | img | vessel mask | gen | planned |
+| 39 | registry | inflow_enhancement (D39) | — | — | — | — | refused: no 2-D slice implementation ("a single slice has no entry depth") |
+| 40 | registry | b0_drift (D40) | iv | k | FFT, per-line phase | none | planned |
+| 41 | registry | gradient_delay (D41) | iii | k | FFT, readout shift | none | planned |
+| 42 | registry | gradient_scaling_drift (D42) | vi | k | FFT, scaling | gen | planned |
+| 43 | registry | mechanical_vibration (D43) | iii | k | FFT, per-line phase | gen | planned |
+| 44 | registry | correlated_coil_noise (D44) | v | k | coil covariance factor, normals | gen | planned (multicoil) |
+| 45 | registry | emi_burst (D45) | ii | k | FFT, burst noise | gen | planned |
+| 46 | registry | receiver_gain_drift (D46) | i | k | FFT, per-line gain, `exp2` | ctl: 2 uniforms per sample | ported |
+| 47 | registry | adc_clipping (D47) | i | k | FFT, per-sample peak, clamp | none | ported |
+| 48 | registry | adc_quantization (D48) | i | k | FFT, per-sample peak, round half-even | none | ported |
+| 49 | registry | antialias_rolloff (D49) | ii | k | FFT, readout filter | none | planned |
+| 50 | registry | coil_dropout (D50) | v | k | `coils/dropout.rs` (`d50_*`, `ZeroRule::Select`) | ctl: C + 1 uniforms per sample | planned (multicoil; kernels exist) |
+| 51 | registry | b1_transmit (D51) | iv | img | field | gen | planned |
+| 52 | registry | dielectric_b1 (D52) | iv | img | field | none | planned |
+| 53 | registry | imperfect_fat_sat (D53) | vii | img | signal model | gen | planned |
+| 54 | registry | imperfect_inversion (D54) | vii | img | signal model | gen | planned (subject input: qmaps) |
+| 55 | registry | sar_limited_flip (D55) | vii | img | signal model | none | planned |
+| 56 | registry | fov_foldover (D56) | ii | k | FFT, fold | none | planned |
+| 57 | registry | tse_t2_blur (D57) | vii | img | echo-train k-space filter | none | planned |
+| 58 | registry | t1_shot_blur (D58) | vii | img | shot k-space filter | none | planned |
+| 59 | registry | offres_blur_noncartesian (D59) | iv | img | FFT, blur | gen | planned |
+| 60 | registry | slice_crosstalk (D60) | — | — | — | — | refused: no 2-D slice implementation ("no neighbouring slice") |
+| 61 | registry | through_plane_pve (D61) | — | — | — | — | refused: no 2-D slice implementation ("needs the slice axis D") |
+| 62 | registry | spin_history (D62) | — | — | — | — | refused: no 2-D slice implementation ("needs the slice axis") |
+| 63 | registry | off_resonance_slice_shift (D63) | — | — | — | — | refused: no 2-D slice implementation ("needs the slice axis") |
+| 64 | registry | gfactor_noise (D64) | v | img | g-factor map (`kernels/linalg`), normals | gen | planned |
+| 65 | registry | pi_residual_aliasing (D65) | v | img | SENSE (`kernels/linalg`) | gen | planned (multicoil) |
+| 66 | registry | cs_recon_artifacts (D66) | vii | img | FFT, iterative soft threshold | gen | planned |
+| 67 | registry | recon_apodization (D67) | ii | k | FFT, window | none | planned |
+| 68 | registry | zero_fill_interp (D68) | ii | k | FFT, crop and zero-fill | none | planned |
+| 69 | registry | gradwarp_residual (D69) | vi | img | warp, blur | none | planned |
+| 70 | registry | field_contrast (D70) | vii | img | signal model | none | planned (subject input: qmaps) |
+| 71 | core | gaussian_noise | i | either | std (unbiased) of the magnitude, normals | gen: N (real) or 2 x N (complex) normals, whole tensor | ported |
+| 72 | core | rician_noise | i | either | as 71, `sqrt`, `sign` | gen: 2 x N normals, whole tensor | ported |
+| 73 | core | gaussian_blur | ii | img | separable reflect-pad Gaussian | none | planned |
+| 74 | core | kspace_undersample | ii | k | FFT, line mask | gen: permutation | planned |
+| 75 | core | motion | iii | k | FFT, per-line constant phase | gen: permutation, uniforms | planned |
+| 76 | core | bias_field | i | either | linear field, `linspace` | gen: 2 uniforms | ported |
+| 77 | core | gamma | i | either | `pow` on the magnitude | gen: 1 uniform | ported |
+| 78 | core | contrast | i | either | mean, scale about it | gen: 1 uniform | ported |
+| 79-92 | twin | motion, noise, b0, b1, undersampling, gibbs, chemical_shift, eddy_current, spike_noise, rf_zipper, rf_crosstalk, b0_distortion, gradient_nonlinearity, magic_angle | tw | k / img | the `DigitalTwinSimulator` forward pass with one stage on | seeded per call | planned: the isolated twin forward is not characterised yet |
+
+Totals: 11 ported, 76 planned (14 of them twin stages), 5 refused, 0 out of scope.
+
 ## Duplicates removed at the switch
 
 Each item below exists twice today, once in the path that runs and once in the plane. The owner

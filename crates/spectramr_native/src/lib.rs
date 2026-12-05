@@ -6,6 +6,7 @@
 
 pub mod coils;
 pub mod core;
+pub mod degrade;
 pub mod kernels;
 pub mod masks;
 #[cfg(feature = "python")]

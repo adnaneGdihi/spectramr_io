@@ -1,0 +1,182 @@
+//! Sim2Rank degradations (inventory section 10): the loader's `(source, axis)` operations as pure
+//! kernels behind one entry point, [`apply`], which mirrors `apply_registry_axis` and the
+//! `core_library` / `twin_native` binders of `data/transforms/sim2rank_sources.py`.
+//!
+//! Order of checks, as the owners: unknown name (`Key`), refused pair (`Value`, the owner's
+//! reason), not yet ported (`Unsupported`), shape and dtype, declared requirement, option names
+//! (`Type`, as the binder's signature check; any option on a core op is `Value`), then θ (clamped
+//! `max(0, min(1, θ))` for the registry only, NaN becoming 1 as in Python), then the kernel, which
+//! validates its own options before its θ = 0 shortcut. The output is in the input's domain:
+//! `match_input_domain` for the registry (`|y|` for a real input, `polar(|y|, angle(x))` for a
+//! magnitude op on a complex one), the input dtype for core ops.
+//!
+//! Input is the loader's canonical `(slices, C, PE, RO)`, complex64 or float32 (`SLICE_2D`).
+//! Equivalence and draws: per kernel module. Peak memory: the output, plus one complex copy of
+//! the input when a registry op runs on a real input, plus what the kernel states.
+
+mod domain;
+mod draws;
+mod level;
+mod noise;
+mod receive;
+mod table;
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod tests_ops;
+
+use super::core::error::{Error, Result};
+use super::rng::{Item, Stream, derive_seed};
+use num_complex::Complex;
+
+pub use draws::Draws;
+pub use table::{Source, Status, names, status};
+
+pub type C32 = Complex<f32>;
+
+/// The input, read-only.
+#[derive(Clone, Copy)]
+pub enum Data<'a> {
+    Complex(&'a [C32]),
+    Real(&'a [f32]),
+}
+
+/// The caller's output, of the input's dtype and length.
+pub enum DataMut<'a> {
+    Complex(&'a mut [C32]),
+    Real(&'a mut [f32]),
+}
+
+/// What a kernel did: `Identity` leaves the input as the answer (the owner returned `x`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Applied {
+    Done,
+    Identity,
+}
+
+/// One call. `shape` is `(B, C, H, W)`; `threads` bounds the parallel loops (the result does not
+/// depend on it).
+pub struct Call<'a> {
+    pub source: Source,
+    pub name: &'a str,
+    pub shape: [usize; 4],
+    pub theta: f64,
+    pub master_seed: i128,
+    pub threads: usize,
+}
+
+/// What a kernel reads: geometry, θ, its options and its draws.
+pub struct Ctx<'a> {
+    pub shape: [usize; 4],
+    pub theta: f64,
+    pub stream: Stream,
+    pub threads: usize,
+    opts: &'a [(String, f64)],
+    pub draws: &'a Draws,
+}
+
+impl Ctx<'_> {
+    /// The option `name`, or the owner's default.
+    pub fn opt(&self, name: &str, default: f64) -> f64 {
+        self.opts
+            .iter()
+            .find(|(k, _)| k == name)
+            .map_or(default, |(_, v)| *v)
+    }
+
+    /// Elements of one sample, `C * H * W`.
+    pub fn per_sample(&self) -> usize {
+        self.shape[1] * self.shape[2] * self.shape[3]
+    }
+}
+
+/// `max(0.0, min(1.0, theta))` with Python's `min`/`max`: NaN gives 1.0, -0.0 gives 0.0.
+pub fn clamp_theta(theta: f64) -> f64 {
+    let hi = if theta < 1.0 { theta } else { 1.0 };
+    if hi > 0.0 { hi } else { 0.0 }
+}
+
+/// The call's seed: `derive_seed(master, "degradation_axis", (scope,))` with the source's scope.
+pub fn axis_seed(source: Source, name: &str, master_seed: i128) -> Result<u64> {
+    let scope = source.scope(name);
+    derive_seed(
+        Item::Int(master_seed),
+        "degradation_axis",
+        &[Item::Str(&scope)],
+    )
+}
+
+fn check_io(shape: [usize; 4], x: &Data, out: &DataMut) -> Result<()> {
+    let n = shape.iter().try_fold(1usize, |a, &d| a.checked_mul(d));
+    let (xl, ol, same) = match (x, out) {
+        (Data::Complex(a), DataMut::Complex(b)) => (a.len(), b.len(), true),
+        (Data::Real(a), DataMut::Real(b)) => (a.len(), b.len(), true),
+        (Data::Complex(a), DataMut::Real(b)) => (a.len(), b.len(), false),
+        (Data::Real(a), DataMut::Complex(b)) => (a.len(), b.len(), false),
+    };
+    if !same {
+        return Err(Error::Type("x and out must have the same dtype".into()));
+    }
+    if n != Some(xl) || xl != ol {
+        return Err(Error::Value(format!(
+            "shape {shape:?} does not match x ({xl}) and out ({ol}) elements"
+        )));
+    }
+    Ok(())
+}
+
+/// The checks [`apply`] makes on the name alone (unknown, refused, not ported).
+pub fn check_name(source: Source, name: &str) -> Result<()> {
+    table::lookup(source, name).map(|_| ())
+}
+
+/// Degrade `x` into `out` with `call.name` of `call.source` at `call.theta`.
+pub fn apply(
+    call: &Call,
+    x: Data,
+    out: DataMut,
+    opts: &[(String, f64)],
+    draws: &Draws,
+) -> Result<()> {
+    let op = table::lookup(call.source, call.name)?;
+    check_io(call.shape, &x, &out)?;
+    if op.multicoil && call.shape[1] < 2 {
+        return Err(Error::Value(format!(
+            "degradation {:?} requires input multicoil but none was given",
+            call.name
+        )));
+    }
+    for (k, _) in opts {
+        if call.source == Source::Core {
+            return Err(Error::Value(format!(
+                "core_library op {:?} takes no axis_kwargs",
+                call.name
+            )));
+        }
+        if !op.opts.contains(&k.as_str()) {
+            return Err(Error::Type(format!(
+                "axis {:?} rejects axis_kwargs [{k:?}]: unexpected keyword argument {k:?}",
+                call.name
+            )));
+        }
+    }
+    draws.check(op.draws)?;
+    let theta = match call.source {
+        Source::Registry => clamp_theta(call.theta),
+        _ => call.theta,
+    };
+    let ctx = Ctx {
+        shape: call.shape,
+        theta,
+        stream: Stream::from_seed(axis_seed(call.source, call.name, call.master_seed)?),
+        threads: call.threads.max(1),
+        opts,
+        draws,
+    };
+    match op.kernel {
+        table::Kernel::Complex(f) => domain::run_complex(&ctx, f, x, out),
+        table::Kernel::Magnitude(f) => domain::run_magnitude(&ctx, f, x, out),
+        table::Kernel::Core(f) => domain::run_core(&ctx, f, x, out),
+    }?;
+    draws.check_used()
+}

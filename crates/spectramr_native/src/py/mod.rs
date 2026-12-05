@@ -7,6 +7,7 @@ mod bart;
 mod classes;
 mod coils;
 mod coils_maps;
+mod degrade;
 mod fft;
 mod ismrmrd;
 mod kernels_conv;
@@ -98,5 +99,6 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     coils::register(m)?;
     coils_maps::register(m)?;
     linalg::register(m)?;
+    degrade::register(m)?;
     runtime::register(m)
 }
