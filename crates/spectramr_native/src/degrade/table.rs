@@ -5,7 +5,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::{Applied, C32, Ctx, DataMut};
-use super::{coils, level, lines, noise, receive, undersample};
+use super::{coils, interference, level, lines, noise, receive, undersample};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -116,7 +116,8 @@ const REGISTRY: [(&str, Entry); 70] = [
     ("gibbs", P("ii")), ("b0", P("iv")),
     ("b0_geometric_distortion", P("iv")),
     ("bias", op(Kernel::Complex(level::bias), &["max_log_b"], &["rand"])),
-    ("t2star_blur", P("ii")), ("slice_pve", P("vii")), ("eddy", P("iii")), ("spike", P("ii")),
+    ("t2star_blur", P("ii")), ("slice_pve", P("vii")), ("eddy", P("iii")),
+    ("spike", op(Kernel::Complex(interference::spike_noise), &["max_probability", "probability"], &["rand"])),
     ("chemical_shift", P("iv")), ("susceptibility", P("iv")), ("coil_miscal", P("iv")),
     ("geometric_warp", P("vi")), ("gradient_nonlinearity", P("vi")), ("magic_angle", P("iv")),
     ("concomitant_phase", P("iii")),

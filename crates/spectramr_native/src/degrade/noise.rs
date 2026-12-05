@@ -40,7 +40,7 @@ fn normal_pair<'a>(ctx: &Ctx<'a>, a: &str, b: &str) -> Result<(Src<'a>, Src<'a>)
 }
 
 /// NaN-propagating `clamp(min = lo)`.
-fn floor_at(v: f32, lo: f32) -> f32 {
+pub(super) fn floor_at(v: f32, lo: f32) -> f32 {
     if v < lo { lo } else { v }
 }
 

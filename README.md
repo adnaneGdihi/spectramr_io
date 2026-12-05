@@ -725,7 +725,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 18 | registry | t2star_blur (D12) | ii | k | FFT, exponential k-space filter | gen | planned |
 | 19 | registry | slice_pve (D13) | vii | img | readout blur (`kernels/conv`) | none | planned |
 | 20 | registry | eddy (D14) | iii | k | FFT, phase | global | planned |
-| 21 | registry | spike (D15) | ii | k | FFT, spikes (vs `transforms/kspace.rs::spike`) | global | planned |
+| 21 | registry | spike (D15) | ii | k | FFT, Bernoulli hits shared by coils, Box-Muller values (`interference::spike_noise`; not torchio's `Spike`) | global: n + 2Cn uniforms per sample | ported |
 | 22 | registry | chemical_shift (D16) | iv | img | shift, fat map optional | global | planned |
 | 23 | registry | susceptibility (D17) | iv | img | warp | gen | planned |
 | 24 | registry | coil_miscal (D18) | iv | img | smooth ratio map (`cos`), `linspace` | gen: 12 uniforms per sample | planned |
@@ -788,7 +788,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 For the planned rows the primitives and draws columns come from the inventory's static scan and a
 grep of the RNG calls per kernel module, not from reading each kernel: check a row before relying on it.
 
-Totals: 15 ported, 72 planned (14 of them twin stages), 5 refused, 0 out of scope.
+Totals: 16 ported, 71 planned (14 of them twin stages), 5 refused, 0 out of scope.
 
 ### Parity of the ported pairs (`tests/test_degrade_signal.py`)
 
@@ -832,11 +832,14 @@ carries its axis kwargs (`variant`). Worst error measured on the golden:
 | nyquist_ghost | 1.9e-7 of max | 1.6e-7 of max | 1e-6 of max; θ = 0 returns `x` where the owner rounds through the FFT pair |
 | partial_fourier | 1.5e-7 of max | 1.5e-7 of max | as nyquist_ghost |
 | cartesian_undersamp | 2.1e-7 of max | 1.5e-7 of max | 1e-6 of max given the owner's `randperm`; θ = 0 bitwise |
+| spike (θ-scaled and `probability=0.3`) | 1.9e-7 of max | 2.3e-7 of max | 1e-6 of max given the owner's global-RNG draws (recorded by wrapping `rf_interference.per_sample_rand`) |
 
 Native draws: the dead set equals `d50_dead_into` with the call's seed and the sample index, and
 is nested in θ, as are the zeroed lines of `partial`; `cartesian_undersamp` keeps the owner's line
 count and its kept lines shrink with θ, as do `partial_fourier`'s; `nyquist_ghost`'s odd-line
-phase divided by θ is π at every θ. The per-line multiplier (`degrade/kspace.rs`, also D46's
+phase divided by θ is π at every θ; `spike`'s output equals its output with the stream's
+uniforms injected at the `n + 2Cn` layout, and its hits at a lower θ are a subset of the higher
+θ's, with the same added values. The per-line multiplier (`degrade/kspace.rs`, also D46's
 gain) equals a scalar broadcast at 1, 2 and 7 threads; moving D46 onto it left every non-NaN
 output bit unchanged (a NaN's sign bit may differ: the row loop vectorises).
 

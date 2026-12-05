@@ -17,6 +17,7 @@
 mod coils;
 mod domain;
 mod draws;
+mod interference;
 mod kspace;
 mod level;
 mod lines;
@@ -112,13 +113,18 @@ impl Ctx<'_> {
         Error::Type(format!("option {name:?} must be {want}, got {v:?}"))
     }
 
-    /// The number `name`, or the owner's default.
-    pub fn opt(&self, name: &str, default: f64) -> Result<f64> {
+    /// The number `name` when given.
+    pub fn opt_given(&self, name: &str) -> Result<Option<f64>> {
         match self.find(name) {
-            None => Ok(default),
-            Some(Opt::Num(v)) => Ok(*v),
+            None => Ok(None),
+            Some(Opt::Num(v)) => Ok(Some(*v)),
             Some(v) => Err(Self::wrong(name, "a number", v)),
         }
+    }
+
+    /// The number `name`, or the owner's default.
+    pub fn opt(&self, name: &str, default: f64) -> Result<f64> {
+        Ok(self.opt_given(name)?.unwrap_or(default))
     }
 
     /// The string `name`, or the owner's default.

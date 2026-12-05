@@ -17,6 +17,7 @@ import torch
 from gen_degrade_signal_golden import GEOM, MASTER, THETAS, inputs, recorded
 from spectramr.data.transforms.sim2rank_sources import SOURCES
 from spectramr.infrastructure.physics.degradations.catalogue import receive_adc
+from spectramr.infrastructure.physics.digital_twin import rf_interference
 
 HERE = Path(__file__).parent
 SHAPE = (2, 4, 8, 6)
@@ -30,6 +31,10 @@ OPS = (
     ("physics_registry", "partial_fourier", "default", {}, None, None, (), ("complex", "real")),
     ("physics_registry", "cartesian_undersamp", "default", {}, torch, "randperm", ("perm",),
      ("complex", "real")),
+    ("physics_registry", "spike", "default", {}, rf_interference, "per_sample_rand", ("rand",),
+     ("complex", "real")),
+    ("physics_registry", "spike", "p03", {"probability": 0.3}, rf_interference,
+     "per_sample_rand", ("rand",), ("complex", "real")),
 )  # fmt: skip
 
 

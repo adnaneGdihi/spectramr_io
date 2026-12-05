@@ -117,11 +117,6 @@ def test_line_ops_are_nested_in_theta():
         np.fft.fft2(np.fft.ifftshift(X, axes=(-2, -1)), norm="ortho"), axes=(-2, -1)
     )
 
-    def kspace(y):
-        return np.fft.fftshift(
-            np.fft.fft2(np.fft.ifftshift(y, axes=(-2, -1)), norm="ortho"), axes=(-2, -1)
-        )
-
     phase = [
         np.angle(
             kspace(degrade("physics_registry", "nyquist_ghost", X, t))[:, :, 1::2] / k[:, :, 1::2]
@@ -151,3 +146,30 @@ def test_native_cartesian_keeps_the_owners_line_count(theta):
     k = np.fft.fft2(y, norm="ortho")  # line count only: centring does not change it
     kept = (np.abs(np.fft.fftshift(k, axes=(-2,))) > 1e-6).any(axis=(0, 1, 3))
     assert kept.sum() == want
+
+
+def kspace(y):
+    return np.fft.fftshift(
+        np.fft.fft2(np.fft.ifftshift(y, axes=(-2, -1)), norm="ortho"), axes=(-2, -1)
+    )
+
+
+def test_native_spike_reads_the_stream_at_its_layout_and_is_nested():
+    b, c, h, w = X.shape
+    rand = np.empty(b * (h * w + 2 * c * h * w), np.float32)
+    native.stream_fill_uniform(MASTER, "degradation_axis", ["spike"], rand, 0)
+    opts = {"max_probability": 0.2}
+    for t in (0.3, 1.0):
+        np.testing.assert_array_equal(
+            degrade("physics_registry", "spike", X, t, options=opts),
+            degrade("physics_registry", "spike", X, t, options=opts, draws={"rand": rand}),
+        )
+    k = kspace(X)
+    added = [
+        kspace(degrade("physics_registry", "spike", X, t, options=opts)) - k for t in (0.3, 1.0)
+    ]
+    hit = [np.abs(a) > 1e-4 * np.abs(k).max() for a in added]
+    assert hit[0].any() and (hit[0] <= hit[1]).all() and hit[1].sum() > hit[0].sum()
+    np.testing.assert_allclose(added[0][hit[0]], added[1][hit[0]], rtol=1e-4)
+    with pytest.raises(ValueError, match="cannot be combined"):
+        degrade("physics_registry", "spike", X, 0.5, options={"probability": 0.1, **opts})
