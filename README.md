@@ -280,8 +280,15 @@ in Python. A `Stream` is Philox4x32-10 keyed by that seed; draw `i` of each kind
 of (key, kind, i), so fills are chunk- and thread-independent. The counter layout and the bit
 constructions are in `rng/stream.rs`; bounded integers (Lemire), permutations (Fisher–Yates) and
 weighted k-of-n without replacement (exponential race) in `rng/draw.rs`. Equivalence:
-distribution-only against torch/NumPy. Normals use the platform libm, so they are bitwise per
-platform only. Bindings: `derive_seed`, `stream_fill_uniform`, `stream_fill_normal`.
+distribution-only against torch/NumPy. Float64 normals use the platform libm, so they are bitwise
+per platform only; float32 normals (`rng/normal.rs`) are their own kind, Box–Muller in float32 with
+Cephes polynomials and SIMD Philox batches, the same bits on every CPU. Bindings: `derive_seed`,
+`stream_fill_uniform`, `stream_fill_normal` (scoped threads above 1 MiB).
+
+`stream_fill_normal` into float32 (1, 256, 256, 64), i5-1145G7, median of 20 after 3 warm-ups,
+two runs (ms): 1 thread 17.9 / 18.3 (was 84.2 with float64 Box–Muller rounded), `torch.randn`
+12.4 / 12.4; 4 threads 5.1 / 5.1 (torch 12.3, single-threaded). Plane `Noise` on that volume:
+20.7 / 21.0 at 1 thread, 6.3 / 6.4 at 4; `x + torch.randn_like(x) * std` 25.6 / 25.6.
 
 ## Centred FFT (`kernels/fft`, rustfft 6.4.1, not wired)
 
@@ -375,23 +382,25 @@ skipped, passes along axes 0, 1, 2 with float32 intermediates, and float64 line 
   resample, `Affine` (scale, Euler, translation, `default_pad_value="minimum"`) and elastic; nearest,
   linear and B-spline; float32, float64 and int16 labels; depth-1 slices; 2 channels. The elastic
   control grid equals `GetFixedParameters()` exactly.
-- On the oblique (20°) grid, linear reaches 9.4e-8 relative and B-spline is bitwise. Nearest differs
-  on 10 of 1430 voxels, each at a half-integer tie (asserted). The cause is ITK inverting
-  index-to-point with vnl's SVD, which is not replicated here.
+- The oblique (20°) golden grid is bitwise for nearest, linear and B-spline (was 10 of 1430 nearest
+  voxels on half-integer ties and 9.4e-8 linear before the SVD port).
 - `affine_py_inverse` matches `TransformPoint` to 3e-14.
-- Label maps use nearest and are bitwise **on axis-aligned grids**. On an oblique grid a voxel whose
-  index sits on a half-integer tie can take the neighbouring label, because ITK's index comes from
-  vnl's SVD inverse. Closing that needs a port of netlib `dsvdc` (behind `vnl_svd`); how many
-  production volumes are oblique was not checked. Integer input with linear or B-spline raises.
+- Label maps use nearest and are bitwise on oblique grids too: `kernels/interp/svd.rs` ports
+  `itk::Matrix::GetInverse` (vnl's SVD over netlib `dsvdc`), so half-voxel ties round as ITK's
+  do. The output origin of a spacing target on an oblique grid can still differ from the owner's
+  by an ulp (numpy's `gemv`), which moves a linear sample by an ulp. Integer input with linear or
+  B-spline raises.
 - The torch axis-aligned path from `5761b826eb` (`resample_torch.py`) is 4.8e-7 from SimpleITK on
   the benchmark volume.
 
 **Peak memory.**
 - `quantile_torch`: `min(n, 2^24)` elements of scratch.
-- `percentile_numpy`, `kth_value`: one copy of x.
+- `kth_value`: one copy of x. `percentile_numpy`: a 16-bit key histogram and a copy of the
+  buckets that hold its ranks (radix select, `kernels/select/order.rs::stats_of`).
 - `topk_into`: `8n` bytes.
 - `argsort_into`: `out` plus the stable sort's ≤ `4n`-byte buffer.
 - Gaussian: `out + threads·16·(n_axis + 2r)·8` bytes.
+- Anti-aliased resample: `out`, one float32 and one float64 copy of a channel, and the line tiles.
 - Resample: `out + Ny·Nz·48` bytes of scanlines, plus `N_in·8` bytes of float64 coefficients for
   B-spline (one channel at a time) and `threads·16·n_axis·8` bytes while prefiltering.
 
@@ -404,13 +413,19 @@ different operation.
 
 | operation | threads | native | existing path |
 |---|---|---|---|
-| linear resample 1×128×128×64 → 192×192×96 | 1 | 101.6 / 99.8 | sitk filter 68.3 / 68.6; owner `Resample` 80.1 / 88.6; torch 130.2 / 136.2 |
-| same | 4 | 27.2 / 26.8 | sitk filter 18.5 / 24.1; owner `Resample` 39.3 / 39.3; torch 73.2 / 68.9 |
-| Gaussian σ = 1.5, 128×128×64 float32 | 1 | 25.4 / 24.5 | scipy 18.1 / 18.0 |
-| same | 4 | 8.6 / 7.9 | scipy 17.6 / 17.9 |
+| linear resample 1×128×128×64 → 192×192×96 | 1 | 65.5 / 65.5 (was 81.2 on this machine) | sitk filter 62.0 / 62.5; owner `Resample` 80.1 / 88.6; torch 130.2 / 136.2 |
+| same | 4 | 18.9 / 19.1 (was 23.2) | sitk filter 17.6 / 17.4; owner `Resample` 39.3 / 39.3; torch 73.2 / 68.9 |
+| Gaussian σ = 1.5, 128×128×64 float32 | 1 | 6.0 / 6.0 | scipy 15.7 / 15.7 |
+| same | 4 | 1.7 / 1.8 | scipy 15.8 / 15.7 |
+| `Blur((1, 1, 1))` 1×256×256×64, spacing 0.9×0.9×2 | 1 | 21.5 / 21.7 (was 72.0) | owner 62.6 / 62.8 |
+| same | 4 | 9.1 / 9.0 (was 21.2) | owner 59.6 / 59.9 |
 | `robust_quantile(q=0.995)`, 8×256×256 float32 (native is single-threaded) | 1 | 1.13 / 1.15 | 9.72 / 9.50 (`host_select` 3.81 / 3.77) |
 | same | 4 | 1.24 / 1.16 | 3.92 / 3.46 (`host_select` 1.03 / 0.98) |
 | `np.percentile((0.5, 99.5))`, same input | 1 | 3.02 / 3.09 | 7.65 / 8.10 |
+| `RescaleIntensity(percentiles=(0.5, 99.5))` 1×256×256×64 float32 (N(500, 100)) | 1 | 25.6 / 25.6 (was 46.6) | owner 35.2 / 35.0 |
+| same | 4 | 19.6 / 19.6 (was 46.5) | owner 32.2 / 33.3 |
+| `Resample(2, antialias=True)` 1×256×256×64 float32 (ITK recursive Gaussian, then linear) | 1 | 99.9 / 101.4 | owner `Resample` 281.4 / 287.3 |
+| same | 4 | 36.2 / 36.1 | owner `Resample` 123.2 / 125.0 |
 
 Where the existing path is faster:
 - The SimpleITK filter beats the native resample by about 1.45× on one thread and 1.1–1.5× on four.
@@ -420,8 +435,6 @@ Where the existing path is faster:
 - On four threads, `robust_quantile(host_select=True)` is level with the native quantile.
 
 **Not done.**
-- The anti-aliasing IIR (`SmoothingRecursiveGaussianImageFilter`) on the downsampling `Resample`
-  default. The operation layer must raise for it until it is ported.
 - The `default_pad_value` modes `mean` and `otsu`, which belong to the operation layer.
 - The windowed-sinc and Gaussian interpolators.
 - The torch elastic path (`elastic_torch.py` imports a module that no longer exists).

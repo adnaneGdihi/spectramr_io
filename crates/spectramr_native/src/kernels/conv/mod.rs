@@ -1,4 +1,5 @@
 //! Separable correlation with `scipy.ndimage` semantics: `correlate1d` and `gaussian_filter`.
+//! ITK's recursive Gaussian, a different filter, is `recursive`.
 //!
 //! Owner: `data/volumes/noise.py::blur` (Blur, RandomBlur), `ndi.gaussian_filter(data, std_voxel)`
 //! on one 3-D channel with the defaults `mode="reflect"`, `truncate=4.0`, `order=0`; `std_voxel`
@@ -24,13 +25,17 @@
 use super::super::core::error::{Error, Result};
 mod boundary;
 pub mod lines;
+pub mod recursive;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_recursive;
 
 use super::super::core::{scoped_par, shape};
 use super::math::Real;
 pub use boundary::{ExtendMode, extension, mode_of};
-use lines::{Geom, for_each_line};
+use lines::{Geom, LANES, for_each_line};
+use multiversion::multiversion;
 
 /// NumPy's pairwise sum (`pairwise_sum`, unroll 8, block 128) in the element type, as its
 /// float32 and float64 `add.reduce` loops accumulate.
@@ -114,7 +119,9 @@ pub fn correlate1d_threads<T: Real>(
                 };
             }
         }
-        correlate_tile(tile, lanes, out, g.n, weights, s1, sym);
+        let (t, _) = tile.as_chunks::<LANES>();
+        let (o, _) = out.as_chunks_mut::<LANES>();
+        correlate(t, o, weights, s1, sym);
     });
     Ok(())
 }
@@ -134,46 +141,54 @@ fn symmetry(w: &[f64]) -> i32 {
     0
 }
 
-/// `NI_Correlate1D`'s three loops over each lane, centre at tile row `l + s1`.
-fn correlate_tile(
-    t: &[f64],
-    lanes: usize,
-    out: &mut [f64],
-    n: usize,
-    w: &[f64],
-    s1: usize,
-    sym: i32,
-) {
+/// `NI_Correlate1D`'s three loops (symmetric, antisymmetric, general) on a bundle of `LANES`
+/// lines, centre at tile row `l + s1`; fixed-width rows make each tap one vector multiply-add.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2"))]
+fn correlate(t: &[[f64; LANES]], out: &mut [[f64; LANES]], w: &[f64], s1: usize, sym: i32) {
     let s2 = w.len() - s1 - 1;
-    for l in 0..n {
-        let c = l + s1;
-        let o = &mut out[l * lanes..(l + 1) * lanes];
-        if sym != 0 {
-            for (lane, v) in o.iter_mut().enumerate() {
-                *v = t[c * lanes + lane] * w[s1];
-            }
+    match sym {
+        1 => rows(out, s1, |o, c| {
+            let mut acc = mul(&t[c], w[s1]);
             for j in (1..=s1).rev() {
-                let (wj, lo, hi) = (w[s1 - j], (c - j) * lanes, (c + j) * lanes);
-                for (lane, v) in o.iter_mut().enumerate() {
-                    let pair = if sym > 0 {
-                        t[lo + lane] + t[hi + lane]
-                    } else {
-                        t[lo + lane] - t[hi + lane]
-                    };
-                    *v += pair * wj;
+                let (lo, hi) = (&t[c - j], &t[c + j]);
+                for k in 0..LANES {
+                    acc[k] += (lo[k] + hi[k]) * w[s1 - j];
                 }
             }
-        } else {
-            for (lane, v) in o.iter_mut().enumerate() {
-                *v = t[(c + s2) * lanes + lane] * w[s1 + s2];
-            }
-            for (k, &wk) in w[..s1 + s2].iter().enumerate() {
-                let row = (c - s1 + k) * lanes;
-                for (lane, v) in o.iter_mut().enumerate() {
-                    *v += t[row + lane] * wk;
+            *o = acc;
+        }),
+        -1 => rows(out, s1, |o, c| {
+            let mut acc = mul(&t[c], w[s1]);
+            for j in (1..=s1).rev() {
+                let (lo, hi) = (&t[c - j], &t[c + j]);
+                for k in 0..LANES {
+                    acc[k] += (lo[k] - hi[k]) * w[s1 - j];
                 }
             }
-        }
+            *o = acc;
+        }),
+        _ => rows(out, s1, |o, c| {
+            let mut acc = mul(&t[c + s2], w[s1 + s2]);
+            for (i, &wk) in w[..s1 + s2].iter().enumerate() {
+                let r = &t[c - s1 + i];
+                for k in 0..LANES {
+                    acc[k] += r[k] * wk;
+                }
+            }
+            *o = acc;
+        }),
+    }
+}
+
+#[inline(always)]
+fn mul(r: &[f64; LANES], w: f64) -> [f64; LANES] {
+    r.map(|v| v * w)
+}
+
+#[inline(always)]
+fn rows(out: &mut [[f64; LANES]], s1: usize, f: impl Fn(&mut [f64; LANES], usize)) {
+    for (l, o) in out.iter_mut().enumerate() {
+        f(o, l + s1);
     }
 }
 

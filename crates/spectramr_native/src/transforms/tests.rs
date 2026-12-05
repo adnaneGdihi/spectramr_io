@@ -144,3 +144,22 @@ fn bias_field_of_order_zero_is_the_exponential_of_its_coefficient() {
     multiply_field(&[2.0f32; 12], &f, &mut o, 1).unwrap();
     assert!(o.iter().all(|&v| v == 2.0 * f[0]));
 }
+
+#[test]
+fn rescale_is_independent_of_the_thread_count() {
+    use super::rescale::rescale;
+    let n = 3 << 18;
+    let mut x = vec![0f32; n];
+    Stream::from_seed(3).fill_normal_f32(0, &mut x).unwrap();
+    let mask: Vec<u8> = (0..n).map(|i| u8::from(i % 3 != 0)).collect();
+    let run = |threads, mask: Option<&[u8]>| {
+        let mut out = vec![0f32; n];
+        rescale(&x, mask, [0.5, 99.5], None, (-1.0, 1.0), &mut out, threads).unwrap();
+        out.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+    };
+    for mask in [None, Some(&mask[..])] {
+        let one = run(1, mask);
+        assert_eq!(run(4, mask), one);
+        assert_eq!(run(7, mask), one);
+    }
+}

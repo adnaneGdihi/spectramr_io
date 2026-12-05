@@ -1,11 +1,9 @@
 """The native resampler against the SimpleITK owners: ``Resample``, ``Affine``, ``ElasticDeformation``.
 
-Goldens (``goldens/gen_interp_golden.py``) are the owners' outputs. Measured: every case on an
-axis-aligned grid is bitwise (nearest, linear, B-spline; float32, float64, int16 labels; affine
-and elastic transforms; a depth-1 slice). On an oblique grid ITK inverts the index-to-point
-matrix with vnl's SVD and this kernel with a cofactor formula, so continuous indices differ by
-ulps: linear/B-spline stay within 1e-6 relative (measured 9.4e-8), and a nearest voxel can only
-differ where its index sits on a half-integer tie, which the oblique test asserts.
+Goldens (``goldens/gen_interp_golden.py``) are the owners' outputs. Every case is bitwise
+(nearest, linear, B-spline; float32, float64, int16 labels; affine and elastic transforms; a
+depth-1 slice), on oblique grids too: the kernel inverts the index-to-point matrix with ITK's own
+vnl SVD (``kernels/interp/svd.rs``), so nearest-neighbour ties round as ITK's do.
 """
 
 import os
@@ -58,30 +56,17 @@ def _ids(c):
     return f"{kind}-{NAMES[int(c['interp'])]}-{c['x'].dtype}-{c['x'].shape[1:]}"
 
 
-ALIGNED = [c for c in _cases() if not _oblique(c["src"])]
-OBLIQUE = [c for c in _cases() if _oblique(c["src"])]
+CASES = _cases()
 
 
-@pytest.mark.parametrize("case", ALIGNED, ids=_ids)
-def test_axis_aligned_grids_are_bitwise_the_owner(case):
+@pytest.mark.parametrize("case", CASES, ids=_ids)
+def test_every_grid_is_bitwise_the_owner(case):
     out, want = _run(case)
-    assert out.dtype == want.dtype and out.tobytes() == want.tobytes()
+    assert out.dtype == want.dtype and out.tobytes() == np.ascontiguousarray(want).tobytes()
 
 
-@pytest.mark.parametrize("case", OBLIQUE, ids=_ids)
-def test_oblique_grids_differ_only_by_index_rounding(case):
-    out, want = _run(case)
-    if NAMES[int(case["interp"])] != "nearest":
-        assert np.max(np.abs(out - want)) <= 1e-6 * np.max(np.abs(want))
-        return
-    src, dst = np.asarray(case["src"]), np.asarray(case["dst"])
-    to_index = np.linalg.inv(src[9:18].reshape(3, 3) * src[6:9])
-    to_point = dst[9:18].reshape(3, 3) * dst[6:9]
-    for _, i, j, k in np.argwhere(out != want):
-        ci = to_index @ (dst[3:6] + to_point @ [i, j, k] - src[3:6])
-        assert np.any(np.abs(ci - np.floor(ci) - 0.5) < 1e-9), (
-            f"voxel {(i, j, k)} at {ci} is not a tie"
-        )
+def test_the_goldens_hold_oblique_grids():
+    assert sum(_oblique(c["src"]) for c in CASES) >= 4
 
 
 def test_affine_map_matches_simpleitk_transform_point():
@@ -124,7 +109,7 @@ def test_refusals():
 
 
 def test_runs_in_a_forked_child_after_the_parent_ran_it():
-    c = ALIGNED[0]
+    c = CASES[0]
     want, _ = _run(c)
     pid = os.fork()
     if pid == 0:

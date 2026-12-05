@@ -10,6 +10,7 @@
 //! starts a thread: callers parallelise by splitting the draw range, which cannot change a value.
 
 pub mod draw;
+pub mod normal;
 pub mod seed;
 pub mod stream;
 

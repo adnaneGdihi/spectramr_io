@@ -54,10 +54,11 @@ impl<T> Shared<T> {
 }
 
 /// For every line along the axis: gather it (from `src`, else from `dst` in place) into the tile
-/// rows `pad_before..pad_before + n`, call `op(tile, lanes, out)` with `out` of `n * lanes`
-/// float64, and write `out` back into `dst`. `op` fills the padding rows itself.
-pub fn for_each_line<T: Real>(
-    src: Option<&[T]>,
+/// rows `pad_before..pad_before + n`, call `op(tile, LANES, out)` with `out` of `n * LANES`
+/// float64, and write `out` back into `dst`. `op` fills the padding rows itself. A last bundle
+/// with fewer lines carries zeros in its unused lanes, which are computed and dropped.
+pub fn for_each_line<S: Real, T: Real>(
+    src: Option<&[S]>,
     dst: &mut [T],
     g: Geom,
     pad: (usize, usize),
@@ -77,25 +78,47 @@ pub fn for_each_line<T: Real>(
         for &b in part.iter() {
             let first = b * LANES;
             let lanes = LANES.min(lines - first);
-            for lane in 0..lanes {
-                let base = g.base(first + lane);
-                for p in 0..g.n {
-                    let at = base + p * g.inner;
-                    // SAFETY: `at` indexes this bundle's own line inside the buffer (checked
+            if lanes < LANES {
+                tile.fill(0.0);
+            }
+            let mut bases = [0usize; LANES];
+            for (lane, b) in bases[..lanes].iter_mut().enumerate() {
+                *b = g.base(first + lane);
+            }
+            // Lines side by side in memory are copied a row at a time rather than walked down a
+            // large stride each (which thrashes one cache set per lane).
+            let side = g.inner > 1 && first % g.inner + lanes <= g.inner;
+            let body = &mut tile[pad.0 * LANES..(pad.0 + g.n) * LANES];
+            for (p, row) in body.as_chunks_mut::<LANES>().0.iter_mut().enumerate() {
+                let off = p * g.inner;
+                let row = &mut row[..lanes];
+                match src {
+                    Some(s) if side => {
+                        let at = bases[0] + off;
+                        for (v, x) in row.iter_mut().zip(&s[at..at + lanes]) {
+                            *v = x.to_f64();
+                        }
+                    }
+                    Some(s) => {
+                        for (v, &b) in row.iter_mut().zip(&bases) {
+                            *v = s[b + off].to_f64();
+                        }
+                    }
+                    // SAFETY: the index is this bundle's own line inside the buffer (checked
                     // shape), read before this bundle writes it.
-                    let v = match src {
-                        Some(s) => s[at],
-                        None => unsafe { *out.at(at) },
-                    };
-                    tile[(pad.0 + p) * lanes + lane] = v.to_f64();
+                    None => {
+                        for (v, &b) in row.iter_mut().zip(&bases) {
+                            *v = unsafe { *out.at(b + off) }.to_f64();
+                        }
+                    }
                 }
             }
-            op(&mut tile[..rows * lanes], lanes, &mut res[..g.n * lanes]);
-            for lane in 0..lanes {
-                let base = g.base(first + lane);
-                for p in 0..g.n {
+            op(&mut tile, LANES, &mut res);
+            for (p, row) in res.as_chunks::<LANES>().0.iter().enumerate() {
+                let off = p * g.inner;
+                for (&v, &b) in row[..lanes].iter().zip(&bases) {
                     // SAFETY: as above; no other bundle writes this line.
-                    unsafe { *out.at(base + p * g.inner) = T::from_f64(res[p * lanes + lane]) };
+                    unsafe { *out.at(b + off) = T::from_f64(v) };
                 }
             }
         }

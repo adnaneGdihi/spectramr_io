@@ -31,7 +31,7 @@ pub fn coefficients<T: Pixel>(src: &[T], size: [usize; 3], coef: &mut [f64], thr
         if g.n == 1 {
             continue;
         }
-        for_each_line::<f64>(None, coef, g, (0, 0), threads, |tile, lanes, out| {
+        for_each_line::<f64, f64>(None, coef, g, (0, 0), threads, |tile, lanes, out| {
             line(tile, lanes, g.n, z, horizon);
             out.copy_from_slice(tile);
         });

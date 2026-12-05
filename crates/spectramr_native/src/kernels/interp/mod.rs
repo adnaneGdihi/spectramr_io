@@ -15,13 +15,12 @@
 //! `cosine`, `welch`, `lanczos` and `blackman` raise `Unsupported` by name. Labels use nearest:
 //! bitwise. Integer images take every interpolator, cast back as ITK does (clamp, truncate).
 //!
-//! Equivalence (measured in `native/README.md`): grid-to-grid nearest and linear are bitwise on
-//! axis-aligned grids (the scanline rule and ITK's SSE2 floor/round are reproduced); B-spline
-//! and the elastic field follow ITK's operation order, so they differ only where an `exp`/`ln`
-//! /`pow` or the SVD inverse of an oblique grid differs. PointMap transforms are composed in
-//! float64 here while ITK chains vnl-inverted sub-transforms: allclose.
-//! Not reproduced: `Resample(antialias=True)`'s `SmoothingRecursiveGaussianImageFilter` (an IIR
-//! filter, not `kernels/conv`); the caller must raise for it until it is ported.
+//! Equivalence (measured in `native/README.md`): grid-to-grid nearest and linear are bitwise,
+//! oblique grids included (the scanline rule, ITK's SSE2 floor/round and its vnl SVD inverse,
+//! `svd.rs`, are reproduced); B-spline and the elastic field follow ITK's operation order, so they
+//! differ only where an `exp`/`ln`/`pow` differs. PointMap transforms are composed in float64 here
+//! while ITK chains vnl-inverted sub-transforms: allclose. `Resample(antialias=True)`'s smoothing
+//! is `kernels::conv::recursive`.
 //!
 //! Parallel over output planes on scoped threads; bitwise independent of the thread count.
 //! Peak memory: `dst + 48 * Y_out * Z_out` bytes (scanline table, linear maps) `+ 8 * voxels_in`
@@ -30,9 +29,11 @@
 use super::super::core::error::{Error, Result};
 pub mod bspline_field;
 pub mod grid;
+mod netlib;
 pub mod prefilter;
 pub mod run;
 pub mod sample;
+pub mod svd;
 #[cfg(test)]
 mod tests;
 

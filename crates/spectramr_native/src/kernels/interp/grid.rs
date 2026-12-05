@@ -6,12 +6,12 @@
 //! `p[r] = o[r]; p[r] += M[r][c] * idx[c]` for `c = 0, 1, 2` with `M = D diag(s)`
 //! (`ImageBase::TransformIndexToPhysicalPoint`); point to continuous index:
 //! `ci[r] = sum_c P[r][c] (p[c] - o[c])` with `P = M^-1` (`TransformPhysicalPointToContinuousIndex`).
-//! ITK inverts `M` with vnl's SVD; here `P` is exact for a signed-permutation direction (every
-//! axis-aligned grid, including torchio's LPS flip) and a cofactor inverse otherwise, which can
-//! differ from vnl's by an ulp (oblique grids are allclose, not bitwise).
+//! `P` is ITK's own vnl SVD inverse ([`svd::inverse`](super::svd::inverse)), bitwise on oblique
+//! grids too.
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::shape;
+use super::svd::inverse;
 
 pub type M3 = [[f64; 3]; 3];
 
@@ -127,51 +127,6 @@ impl Maps {
     pub fn inside(&self, ci: [f64; 3]) -> bool {
         (0..3).all(|a| ci[a] >= -0.5 && ci[a] < self.size[a] as f64 - 0.5)
     }
-}
-
-/// `M^-1`: exact reciprocals for a signed-permutation pattern, else the cofactor formula.
-pub fn inverse(m: &M3) -> Result<M3> {
-    let nonzero = |r: usize| (0..3).filter(|&c| m[r][c] != 0.0).collect::<Vec<_>>();
-    let mut perm = [usize::MAX; 3];
-    let mut is_perm = true;
-    for (r, p) in perm.iter_mut().enumerate() {
-        let nz = nonzero(r);
-        if nz.len() == 1 {
-            *p = nz[0];
-        } else {
-            is_perm = false;
-        }
-    }
-    if is_perm && perm[0] != perm[1] && perm[1] != perm[2] && perm[0] != perm[2] {
-        let mut inv = [[0.0; 3]; 3];
-        for (r, &c) in perm.iter().enumerate() {
-            inv[c][r] = 1.0 / m[r][c];
-        }
-        return Ok(inv);
-    }
-    let cof =
-        |r0: usize, r1: usize, c0: usize, c1: usize| m[r0][c0] * m[r1][c1] - m[r0][c1] * m[r1][c0];
-    let det = m[0][0] * cof(1, 2, 1, 2) - m[0][1] * cof(1, 2, 0, 2) + m[0][2] * cof(1, 2, 0, 1);
-    if det == 0.0 || !det.is_finite() {
-        return Err(Error::Value("Singular matrix. Determinant is 0.".into()));
-    }
-    Ok([
-        [
-            cof(1, 2, 1, 2) / det,
-            -cof(0, 2, 1, 2) / det,
-            cof(0, 1, 1, 2) / det,
-        ],
-        [
-            -cof(1, 2, 0, 2) / det,
-            cof(0, 2, 0, 2) / det,
-            -cof(0, 1, 0, 2) / det,
-        ],
-        [
-            cof(1, 2, 0, 1) / det,
-            -cof(0, 2, 0, 1) / det,
-            cof(0, 1, 0, 1) / det,
-        ],
-    ])
 }
 
 /// ITK's x86-64 SSE2 rounding: `round_half_even(v)` as an integer.

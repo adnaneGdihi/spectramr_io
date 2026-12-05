@@ -3,7 +3,7 @@
 use super::super::core::philox::philox4x32_10;
 use super::draw::{D_BELOW, Sub};
 use super::seed::Item;
-use super::stream::{D_F64, D_U32, D_U64, Stream};
+use super::stream::{D_F64, D_NORMAL_F32, D_U32, D_U64, Stream};
 
 fn s(seed: u64) -> Stream {
     Stream::from_seed(seed)
@@ -78,12 +78,35 @@ fn chunked_fill_equals_single_fill() {
     assert_eq!(a, b);
 }
 
+const F32_NORMAL_HEAD: [u32; 6] = [
+    1036247349, 1065313461, 3207860594, 3204189055, 3208426159, 1069635389,
+];
+
+/// Draw `i` of the f32 normal by its documented layout, through libm in float64.
+fn f32_normal_reference(seed: u64, i: u64) -> f64 {
+    let key = [seed as u32, (seed >> 32) as u32];
+    let b = i / 4;
+    let w = philox4x32_10([b as u32, (b >> 32) as u32, D_NORMAL_F32, 0], key);
+    let p = ((i % 4) / 2) as usize;
+    let u1 = f64::from((w[2 * p] >> 8) + 1) / f64::from(1u32 << 24);
+    let u2 = f64::from(w[2 * p + 1] >> 8) / f64::from(1u32 << 24);
+    let (sin, cos) = (std::f64::consts::TAU * u2).sin_cos();
+    (-2.0 * u1.ln()).sqrt() * if i.is_multiple_of(2) { cos } else { sin }
+}
+
 #[test]
-fn f32_normal_is_the_rounded_f64_normal() {
-    let (mut a, mut b) = ([0f32; 33], [0f64; 33]);
-    s(5).fill_normal_f32(11, &mut a).unwrap();
-    s(5).fill_normal_f64(11, &mut b).unwrap();
-    assert!(a.iter().zip(&b).all(|(x, y)| *x == *y as f32));
+fn f32_normal_follows_its_layout_within_its_polynomials() {
+    let mut z = vec![0f32; 100_003];
+    s(5).fill_normal_f32(11, &mut z).unwrap();
+    let worst = z.iter().enumerate().fold(0f64, |w, (k, &v)| {
+        let r = f32_normal_reference(s(5).seed(), 11 + k as u64);
+        w.max((f64::from(v) - r).abs() / r.abs().max(1.0))
+    });
+    assert!(worst < 2e-6, "worst error {worst}");
+    // Pinned so the layout and the polynomials cannot drift (the same bits on every CPU).
+    let mut head = [0f32; 6];
+    s(5).fill_normal_f32(0, &mut head).unwrap();
+    assert_eq!(head.map(f32::to_bits), F32_NORMAL_HEAD);
 }
 
 fn corr(a: &[f64], b: &[f64]) -> f64 {
