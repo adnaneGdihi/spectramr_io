@@ -52,11 +52,26 @@ def test_chunked_fill_equals_one_fill(fill, dtype):
     assert whole.tobytes() == parts.tobytes()
 
 
-def test_float32_normal_is_the_rounded_float64_normal():
-    a, b = np.empty(257, np.float32), np.empty(257, np.float64)
+def test_float32_normal_is_its_own_kind_with_unit_moments_and_a_bounded_tail():
+    n = 200_000
+    a, b = np.empty(n, np.float32), np.empty(n, np.float64)
     native.stream_fill_normal(1, "noise", [], a, start=5)
     native.stream_fill_normal(1, "noise", [], b, start=5)
-    assert np.array_equal(a, b.astype(np.float32))
+    assert not np.array_equal(a, b.astype(np.float32))
+    z = np.sort(a.astype(np.float64))
+    phi = 0.5 * (1 + np.vectorize(math.erf)(z / math.sqrt(2)))
+    assert np.max(np.abs(phi - (np.arange(n) + 0.5) / n)) + 0.5 / n < 1.95 / math.sqrt(n)
+    assert abs(z.mean()) < 5 / math.sqrt(n) and abs(z.var() - 1) < 5 * math.sqrt(2 / n)
+    assert np.abs(z).max() <= 5.77
+
+
+def test_a_large_fill_is_the_same_on_one_thread_and_many():
+    whole = np.empty(3 << 18, np.float32)
+    native.stream_fill_normal(9, "noise", [2], whole)
+    parts = np.empty_like(whole)
+    for a in range(0, len(parts), 1000):
+        native.stream_fill_normal(9, "noise", [2], parts[a : a + 1000], start=a)
+    assert whole.tobytes() == parts.tobytes()
 
 
 def test_fill_distributions():

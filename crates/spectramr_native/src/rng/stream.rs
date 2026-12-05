@@ -11,16 +11,18 @@
 //! | `u64` | block `i/2`, words `2l, 2l+1` (`l = i%2`) | `w[2l] << 32 \| w[2l+1]` |
 //! | `f32` uniform | as `u32`, own domain | `(w >> 8) * 2^-24`, in `[0, 1 - 2^-24]` |
 //! | `f64` uniform | as `u64`, own domain | `(x >> 11) * 2^-53`, in `[0, 1 - 2^-53]` |
-//! | normal | block `i/2`: `a`, `b` = its two `u64` | Box–Muller: `u1 = ((a>>11)+1) 2^-53` in `(0,1]`, `u2 = (b>>11) 2^-53`, `r = sqrt(-2 ln u1)`; draw `2k` = `r cos(2 pi u2)`, `2k+1` = `r sin(2 pi u2)` |
+//! | `f64` normal | block `i/2`: `a`, `b` = its two `u64` | Box–Muller: `u1 = ((a>>11)+1) 2^-53` in `(0,1]`, `u2 = (b>>11) 2^-53`, `r = sqrt(-2 ln u1)`; draw `2k` = `r cos(2 pi u2)`, `2k+1` = `r sin(2 pi u2)` |
+//! | `f32` normal | block `i/4`, own domain | the same in float32 on 24-bit words, 4 per block (`normal.rs`) |
 //!
-//! Normals are computed in f64; the f32 normal is the f64 normal rounded, so both precisions
-//! draw the same variates. `|z|` is at most `sqrt(106 ln 2) = 8.57`. `ln`/`sin`/`cos` are the
-//! platform libm's, so normals are bitwise-stable per platform, not across libm builds.
+//! The f64 normal uses the platform libm (`|z| <= 8.57`), so it is bitwise-stable per platform;
+//! the f32 normal evaluates its own polynomials (`|z| <= 5.77`) and is the same everywhere. The
+//! two precisions draw different variates.
 //! Kinds that consume a variable number of words (bounded integers, permutations, weighted
 //! sampling) read a sub-stream `[i_lo, i_hi, domain, j]`, `j = 0, 1, ...`: see `draw.rs`.
 
 use super::super::core::error::{Error, Result};
 use super::super::core::philox::philox4x32_10;
+use super::normal;
 use super::seed::{Item, derive_seed};
 
 pub(super) const D_U32: u32 = 1;
@@ -28,6 +30,7 @@ pub(super) const D_U64: u32 = 2;
 pub(super) const D_F32: u32 = 3;
 pub(super) const D_F64: u32 = 4;
 pub(super) const D_NORMAL: u32 = 5;
+pub(super) const D_NORMAL_F32: u32 = 9;
 
 const TWO_M24: f32 = 1.0 / (1u32 << 24) as f32;
 const TWO_M53: f64 = 1.0 / (1u64 << 53) as f64;
@@ -117,14 +120,17 @@ impl Stream {
         self.fill(D_NORMAL, 2, start, out, box_muller, |z, l| z[l])
     }
 
-    /// The f64 normal of the same draw, rounded to f32.
+    /// Standard normal in float32 (`normal.rs`): its own domain and layout, not the f64 normal.
     pub fn fill_normal_f32(&self, start: u64, out: &mut [f32]) -> Result<()> {
-        self.fill(D_NORMAL, 2, start, out, box_muller, |z, l| z[l] as f32)
+        end_of(start, out.len())?;
+        let key = [self.seed as u32, (self.seed >> 32) as u32];
+        normal::fill(key, D_NORMAL_F32, start, out);
+        Ok(())
     }
 }
 
 /// `start + len` as the end of a draw range, refused when it passes `u64::MAX`.
-pub(super) fn end_of(start: u64, len: usize) -> Result<u64> {
+pub fn end_of(start: u64, len: usize) -> Result<u64> {
     u64::try_from(len)
         .ok()
         .and_then(|n| start.checked_add(n))

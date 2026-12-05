@@ -280,8 +280,15 @@ in Python. A `Stream` is Philox4x32-10 keyed by that seed; draw `i` of each kind
 of (key, kind, i), so fills are chunk- and thread-independent. The counter layout and the bit
 constructions are in `rng/stream.rs`; bounded integers (Lemire), permutations (Fisher–Yates) and
 weighted k-of-n without replacement (exponential race) in `rng/draw.rs`. Equivalence:
-distribution-only against torch/NumPy. Normals use the platform libm, so they are bitwise per
-platform only. Bindings: `derive_seed`, `stream_fill_uniform`, `stream_fill_normal`.
+distribution-only against torch/NumPy. Float64 normals use the platform libm, so they are bitwise
+per platform only; float32 normals (`rng/normal.rs`) are their own kind, Box–Muller in float32 with
+Cephes polynomials and SIMD Philox batches, the same bits on every CPU. Bindings: `derive_seed`,
+`stream_fill_uniform`, `stream_fill_normal` (scoped threads above 1 MiB).
+
+`stream_fill_normal` into float32 (1, 256, 256, 64), i5-1145G7, median of 20 after 3 warm-ups,
+two runs (ms): 1 thread 17.9 / 18.3 (was 84.2 with float64 Box–Muller rounded), `torch.randn`
+12.4 / 12.4; 4 threads 5.1 / 5.1 (torch 12.3, single-threaded). Plane `Noise` on that volume:
+20.7 / 21.0 at 1 thread, 6.3 / 6.4 at 4; `x + torch.randn_like(x) * std` 25.6 / 25.6.
 
 ## Centred FFT (`kernels/fft`, rustfft 6.4.1, not wired)
 

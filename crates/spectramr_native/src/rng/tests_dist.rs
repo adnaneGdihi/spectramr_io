@@ -68,6 +68,26 @@ fn normals_have_unit_moments_and_pass_ks() {
     assert!(ks(z, phi) < ks_bound(N));
 }
 
+#[test]
+fn f32_normals_have_unit_moments_and_pass_ks() {
+    let mut z32 = vec![0f32; N];
+    Stream::from_seed(13).fill_normal_f32(7, &mut z32).unwrap();
+    let z: Vec<f64> = z32.iter().map(|&v| f64::from(v)).collect();
+    let n = N as f64;
+    let m = z.iter().sum::<f64>() / n;
+    let var = z.iter().map(|v| (v - m).powi(2)).sum::<f64>() / n;
+    let kurt = z.iter().map(|v| (v - m).powi(4)).sum::<f64>() / n / (var * var);
+    assert!(m.abs() < 5.0 / n.sqrt(), "mean {m}");
+    assert!((var - 1.0).abs() < 5.0 * (2.0 / n).sqrt(), "var {var}");
+    assert!(
+        (kurt - 3.0).abs() < 5.0 * (24.0 / n).sqrt(),
+        "kurtosis {kurt}"
+    );
+    // 24-bit uniforms bound |z| by sqrt(48 ln 2).
+    assert!(z.iter().all(|v| v.abs() <= 5.77));
+    assert!(ks(z, phi) < ks_bound(N));
+}
+
 /// Every bin within 5 binomial standard deviations of its expectation.
 fn assert_flat(hist: &[u64], draws: u64) {
     let p = 1.0 / hist.len() as f64;

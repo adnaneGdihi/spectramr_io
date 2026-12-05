@@ -1,8 +1,12 @@
-//! Python bindings of `rng/`: the seed derivation and two bulk fills, for parity tests.
+//! Python bindings of `rng/`: the seed derivation and two bulk fills, split across scoped threads
+//! above 1 MiB (bitwise the same for any thread count).
 //! Items follow `seeding._encode`: int (any size, through `str(int)`) or str; bool is refused.
 
+use super::super::core::error::Result;
+use super::super::core::scoped_par;
+use super::super::rng::stream::end_of as end_check;
 use super::super::rng::{Item, Stream, derive_seed as derive};
-use super::plane::err;
+use super::plane::{err, threads_of};
 use numpy::{PyArrayDescrMethods, PyReadwriteArrayDyn, PyUntypedArray, PyUntypedArrayMethods};
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
@@ -65,6 +69,29 @@ enum Kind {
     Normal,
 }
 
+/// Draws per piece: a draw is a pure function of its index, so any cut gives the same bytes.
+const UNIT: usize = 1 << 14;
+
+fn threads_for<T>(s: &[T]) -> PyResult<usize> {
+    if std::mem::size_of_val(s) < scoped_par::PAR_MIN_BYTES {
+        Ok(1)
+    } else {
+        threads_of(None)
+    }
+}
+
+fn par<T: Send>(
+    s: &mut [T],
+    start: u64,
+    threads: usize,
+    f: impl Fn(u64, &mut [T]) -> Result<()> + Sync,
+) -> Result<()> {
+    end_check(start, s.len())?;
+    scoped_par::try_for_each_run(s, UNIT, threads, |first, run| {
+        f(start + (first * UNIT) as u64, run)
+    })
+}
+
 fn fill(
     py: Python<'_>,
     st: Stream,
@@ -77,17 +104,23 @@ fn fill(
     if arr.dtype().is_equiv_to(&numpy::dtype::<f32>(py)) {
         let mut w: PyReadwriteArrayDyn<'_, f32> = out.extract()?;
         let s = super::c_slice_mut("out", &mut w)?;
-        py.detach(|| match kind {
-            Kind::Uniform => st.fill_uniform_f32(start, s),
-            Kind::Normal => st.fill_normal_f32(start, s),
+        let t = threads_for(s)?;
+        py.detach(|| {
+            par(s, start, t, |at, run| match kind {
+                Kind::Uniform => st.fill_uniform_f32(at, run),
+                Kind::Normal => st.fill_normal_f32(at, run),
+            })
         })
         .map_err(err)
     } else if arr.dtype().is_equiv_to(&numpy::dtype::<f64>(py)) {
         let mut w: PyReadwriteArrayDyn<'_, f64> = out.extract()?;
         let s = super::c_slice_mut("out", &mut w)?;
-        py.detach(|| match kind {
-            Kind::Uniform => st.fill_uniform_f64(start, s),
-            Kind::Normal => st.fill_normal_f64(start, s),
+        let t = threads_for(s)?;
+        py.detach(|| {
+            par(s, start, t, |at, run| match kind {
+                Kind::Uniform => st.fill_uniform_f64(at, run),
+                Kind::Normal => st.fill_normal_f64(at, run),
+            })
         })
         .map_err(err)
     } else {
