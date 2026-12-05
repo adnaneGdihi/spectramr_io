@@ -158,7 +158,7 @@ def test_unwritable_destination_raises_os_error(tmp_path):
 
 def test_a_failure_mid_write_leaves_no_partial_file(tmp_path):
     dest = tmp_path / "f.h5"
-    call = "native.write_h5(dest, {'a': np.random.rand(1 << 18)})"
+    call = "native.write_h5(dest, {'a': np.random.rand(1 << 18)}, atomic=True)"
     done = failing_write(call, str(dest), 1 << 20)
     assert "OSError" in done.stdout, done.stdout + done.stderr
     assert not list(tmp_path.iterdir())

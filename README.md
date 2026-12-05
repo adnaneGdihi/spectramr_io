@@ -1109,8 +1109,8 @@ Counts: 37 rows; exists 2, written 11, to write 17, Python by design 7.
 | 3 | NIfTI dtypes: nibabel's set (u8 i8 i16 u16 i32 u32 f32 f64 c64 c128); bool, f16 refused; i64/u64 refused without an explicit dtype | written | `core/nifti_writer.rs` | same accept/refuse set |
 | 4 | NIfTI geometry: sform from the affine (code 2), qform code 0 with nibabel's quaternion and pixdim from column norms, `set_zooms`, `set_xyzt_units` (service.py:80) | written | `core/nifti_writer.rs` | L1 affine; L2 except quaternion ulps |
 | 5 | `encodings.write_nifti` recipe: qform code 1, sform 0, `(X,Y,Z,1,C)` vector intent for C > 1 (encodings.py:117; callers `plane/image.py:136`, `volumes/image.py:248`) | written (`recipe="scanner"`) | `core/nifti_writer.rs` (same builder, other recipe) | L1 |
-| 6 | PNG encoder `python_png`/`native_png` (python_encoders.py:38, native_encoders.py:69) | exists (encoder); `write_png` publishes through `core/publish.rs` | `core/png_writer.rs` | L1 (pixels via Pillow) |
-| 7 | PNG grid `python_png_grid`/`native_png_grid` (`make_grid`, `*255+0.5`, clamp) (native_encoders.py:76) | to write | grid layout in Rust; encode `core/png_writer.rs` | L1 pixels |
+| 6 | PNG encoder `python_png`/`native_png` (python_encoders.py:38, native_encoders.py:69) | exists (encoder); `write_png` writes the path in place, `atomic=True` publishes | `core/png_writer.rs` | L1 (pixels via Pillow) |
+| 7 | PNG grid `python_png_grid`/`native_png_grid` (`make_grid`, `*255+0.5`, clamp) (native_encoders.py:76) | written (`write_image_grid`): grid pixels by the owner's torch `png_io.png_grid_pixels`, not Rust | encode `core/png_writer.rs` | L1 pixels |
 | 8 | HDF5 encoder `python_h5`: one contiguous dataset per key (python_encoders.py:53) | written (`write_h5`) | `core/hdf5_writer*.rs` | L1 (h5py + `read_hdf5`); datatype messages L2 |
 | 9 | HDF5 chunked + gzip (+shuffle), complex `{r,i}` compound, bool enum, vlen UTF-8 string attributes (kspace_export.py:71, h5_kspace_layout.py:26) | written (`write_h5(compression="gzip", compression_opts, shuffle, chunks, attrs)`) | `core/hdf5_writer*.rs`, type conventions from `core/hdf5_types.rs` | L1 |
 | 10 | `.npy` encoder `python_npy` (python_encoders.py:62) | written (`write_npy`) | `core/npy_writer.rs` (descr table shared with `core/npy.rs`) | L2 |
@@ -1148,8 +1148,19 @@ Python surface (`py/writers_files.rs`): `write_npy(path, array)`, `write_npz(pat
 compressed=True)`, `write_nifti(path, array, affine, *, zooms, units, recipe="image"|"scanner",
 vector, gzip_level=None, threads=1)`. Arrays of any strides, either byte order, are borrowed as a
 `core/strided.rs` view and gathered a chunk at a time; nothing is copied before the encode. Every
-file goes through `core/publish.rs` (hidden sibling keeping the suffix, fsync, rename, removed on
-failure). The plane `WriterService` over these (`plane/writers/`) is not written yet.
+writer, `write_png` and `write_gzip` included, takes `atomic=False`: the default writes the given
+path in place (create or truncate, fsync), which the owner's `WriterService` relies on because it
+hands a temp path it renames itself; `atomic=True` publishes through `core/publish.rs` (hidden
+sibling keeping the suffix, fsync, rename, removed on failure, parents created). The plane
+`WriterService` (`src/spectramr/data/plane/writers/`) is the one caller passing `atomic=True`, so
+each file is renamed once on either path (pinned by
+`test_the_native_encoders_write_the_temp_in_place_so_each_file_is_renamed_once`). The borrow
+checks the strides' extent in i128 (`strided::extent`, the one `View::new` uses) and against the
+memory that owns the array (the owning array up the `base` chain, or the exporter's buffer), and
+holds numpy's shared borrow for native byte order; an `as_strided` view reaching outside raises
+`ValueError` (`test_writers_borrow.py`). `threads` is one parser (`threads_arg`), bounded at
+`GZIP_MAX_THREADS` = 64 (2 MiB a thread); a zip member name over 16 bits and an HDF5 rank over 32
+raise instead of truncating; a panicking encoder leaves no temp.
 
 | writer | level | what differs from the owner (pinned by) |
 |---|---|---|

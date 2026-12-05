@@ -117,7 +117,7 @@ def test_object_member_and_non_str_key_raise(tmp_path):
 
 def test_a_failure_mid_write_leaves_no_partial_file(tmp_path):
     dest = tmp_path / "f.npz"
-    call = "native.write_npz(dest, {'a': np.random.rand(1 << 18)}, compressed=False)"
+    call = "native.write_npz(dest, {'a': np.random.rand(1 << 18)}, compressed=False, atomic=True)"
     done = failing_write(call, str(dest), 1 << 20)
     assert "OSError" in done.stdout, done.stdout + done.stderr
     assert not list(tmp_path.iterdir())

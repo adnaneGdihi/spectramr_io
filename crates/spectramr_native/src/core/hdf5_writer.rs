@@ -14,7 +14,7 @@ use super::hdf5_writer_chunks::{guess_chunk, write_btree, write_chunks};
 use super::hdf5_writer_meta::{
     Header, SUPERBLOCK_LEN, UNDEF, chunked_layout, contiguous_layout, heap, pipeline, superblock,
 };
-use super::publish::BUF;
+use super::publish::{BUF, Counted, write_err};
 use super::strided::View;
 use std::collections::HashSet;
 use std::io::{Seek, SeekFrom, Write};
@@ -82,42 +82,21 @@ fn chunk_shape(d: &Dataset, given: &Option<Vec<usize>>) -> Result<Vec<u32>> {
     Ok(chunks.iter().map(|&c| c as u32).collect())
 }
 
-struct Counted<W> {
-    out: W,
-    pos: u64,
-}
-
-impl<W: Write> Write for Counted<W> {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        let n = self.out.write(buf)?;
-        self.pos += n as u64;
-        Ok(n)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        self.out.flush()
-    }
-}
-
-fn io(what: &'static str) -> impl Fn(std::io::Error) -> Error {
-    move |e| Error::Io(format!("writing {what}: {e}"))
-}
-
-/// Data of one dataset, then its B-tree when chunked; returns its object header.
 fn write_data<W: Write>(c: &mut Counted<W>, d: &Dataset, threads: usize) -> Result<Header> {
     let view = d.view;
     let dtype = type_message(d.dtype)?;
     let (layout, pipe) = match &d.storage {
         Storage::Contiguous => {
             let size = (view.len() * view.item()) as u64;
-            let addr = if size == 0 { UNDEF } else { c.pos };
-            view.stream(c, BUF, |_| {}).map_err(io("dataset data"))?;
+            let addr = if size == 0 { UNDEF } else { c.n };
+            view.stream(c, BUF, |_| {})
+                .map_err(write_err("dataset data"))?;
             (contiguous_layout(addr, size), Vec::new())
         }
         Storage::Chunked { chunks, filters } => {
             let dims = chunk_shape(d, chunks)?;
             let usize_dims: Vec<usize> = dims.iter().map(|&x| x as usize).collect();
-            let mut pos = c.pos;
+            let mut pos = c.n;
             let entries = write_chunks(c, &mut pos, view, &usize_dims, *filters, threads)?;
             let root = write_btree(c, &mut pos, &entries, &usize_dims)?;
             let item = view.item() as u32;
@@ -131,12 +110,22 @@ fn write_data<W: Write>(c: &mut Counted<W>, d: &Dataset, threads: usize) -> Resu
     Header::dataset(view.shape(), &dtype, &layout, &pipe)
 }
 
+/// libhdf5's `H5S_MAX_RANK`; the dataspace message stores the rank in one byte.
+pub const MAX_RANK: usize = 32;
+
 /// Every check `write` makes before its first byte: names, element types, chunk shapes, levels.
 pub fn check(datasets: &[Dataset], attrs: &[(&str, &str)]) -> Result<()> {
     let mut seen = HashSet::new();
     for d in datasets {
         check_name(d.name, &mut seen)?;
         type_message(d.dtype)?;
+        if d.view.shape().len() > MAX_RANK {
+            return Err(Error::Value(format!(
+                "dataset {:?} has rank {}; HDF5 holds at most {MAX_RANK} dimensions",
+                d.name,
+                d.view.shape().len()
+            )));
+        }
         if let Storage::Chunked { chunks, filters } = &d.storage {
             chunk_shape(d, chunks)?;
             if filters.deflate.is_some_and(|l| l > 9) {
@@ -164,23 +153,25 @@ pub fn write<W: Write + Seek>(
     threads: usize,
 ) -> Result<()> {
     check(datasets, attrs)?;
-    let mut c = Counted { out, pos: 0 };
+    let mut c = Counted::new(out);
     c.write_all(&[0u8; SUPERBLOCK_LEN])
-        .map_err(io("superblock"))?;
+        .map_err(write_err("superblock"))?;
     let mut headers = Vec::with_capacity(datasets.len());
     for d in datasets {
         headers.push(write_data(&mut c, d, threads)?);
     }
     let values: Vec<&[u8]> = attrs.iter().map(|(_, v)| v.as_bytes()).collect();
     let stored: Vec<&[u8]> = values.iter().copied().filter(|v| !v.is_empty()).collect();
-    let heap_at = c.pos;
+    let heap_at = c.n;
     if !stored.is_empty() {
-        c.write_all(&heap(&stored)).map_err(io("global heap"))?;
+        c.write_all(&heap(&stored))
+            .map_err(write_err("global heap"))?;
     }
     let mut links = Vec::with_capacity(datasets.len());
     for (d, h) in datasets.iter().zip(headers) {
-        links.push((d.name, c.pos));
-        c.write_all(&h.finish()?).map_err(io("object header"))?;
+        links.push((d.name, c.n));
+        c.write_all(&h.finish()?)
+            .map_err(write_err("object header"))?;
     }
     let mut root = Header::group(&links, !attrs.is_empty())?;
     let vtype = vlen_utf8_message();
@@ -196,14 +187,16 @@ pub fn write<W: Write + Seek>(
         };
         root.str_attribute(name, &vtype, at)?;
     }
-    let root_at = c.pos;
-    c.write_all(&root.finish()?).map_err(io("root group"))?;
-    let eof = c.pos;
-    let mut out = c.out;
-    out.seek(SeekFrom::Start(0)).map_err(io("superblock"))?;
+    let root_at = c.n;
+    c.write_all(&root.finish()?)
+        .map_err(write_err("root group"))?;
+    let eof = c.n;
+    let mut out = c.inner;
+    out.seek(SeekFrom::Start(0))
+        .map_err(write_err("superblock"))?;
     out.write_all(&superblock(eof, root_at))
-        .map_err(io("superblock"))?;
-    out.flush().map_err(io("file"))
+        .map_err(write_err("superblock"))?;
+    out.flush().map_err(write_err("file"))
 }
 
 #[cfg(test)]

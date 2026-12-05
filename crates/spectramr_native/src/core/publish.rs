@@ -2,7 +2,8 @@
 //! created, the bytes go to a unique hidden sibling that keeps the target's suffix
 //! (`.{stem}.{host}.{pid}.{hex}{suffix}`, `.nii.gz` kept whole), the sibling is fsynced and
 //! renamed over the target, and on any error it is removed. A reader sees the old file or the new
-//! one, never part of one. The directory is not fsynced, as the owner does not.
+//! one, never part of one. The directory is not fsynced, as the owner does not. [`write_to`] lets
+//! the caller choose that or a plain in-place write, for a caller that publishes itself.
 
 use super::error::{Error, Result};
 use std::fs::{self, File};
@@ -67,6 +68,20 @@ fn io_err(what: &str, path: &Path, e: io::Error) -> Error {
     Error::Io(format!("{what} {}: {e}", path.display()))
 }
 
+/// Removes the temp file on drop, a panic in the encoder included, unless it was renamed.
+struct Temp<'p> {
+    path: &'p Path,
+    published: bool,
+}
+
+impl Drop for Temp<'_> {
+    fn drop(&mut self) {
+        if !self.published {
+            let _ = fs::remove_file(self.path);
+        }
+    }
+}
+
 /// Write `path` through `write`, which fills the buffered temp file; then fsync and rename.
 pub fn publish(path: &Path, write: impl FnOnce(&mut BufWriter<File>) -> Result<()>) -> Result<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
@@ -78,21 +93,100 @@ pub fn publish(path: &Path, write: impl FnOnce(&mut BufWriter<File>) -> Result<(
         .create_new(true)
         .open(&temp)
         .map_err(|e| io_err("cannot create", &temp, e))?;
-    let done = (|| {
-        let mut out = BufWriter::with_capacity(BUF, file);
-        write(&mut out)?;
-        let file = out
-            .into_inner()
-            .map_err(|e| io_err("cannot write", &temp, e.into_error()))?;
-        file.sync_all()
-            .map_err(|e| io_err("cannot fsync", &temp, e))?;
-        drop(file);
-        fs::rename(&temp, path).map_err(|e| io_err("cannot rename onto", path, e))
-    })();
-    if done.is_err() {
-        let _ = fs::remove_file(&temp);
+    let mut guard = Temp {
+        path: &temp,
+        published: false,
+    };
+    let mut out = BufWriter::with_capacity(BUF, file);
+    write(&mut out)?;
+    let file = out
+        .into_inner()
+        .map_err(|e| io_err("cannot write", &temp, e.into_error()))?;
+    file.sync_all()
+        .map_err(|e| io_err("cannot fsync", &temp, e))?;
+    drop(file);
+    fs::rename(&temp, path).map_err(|e| io_err("cannot rename onto", path, e))?;
+    guard.published = true;
+    Ok(())
+}
+
+/// Who publishes a written file: this module ([`Sink::Atomic`]) or the caller, who hands a path
+/// it renames itself ([`Sink::InPlace`]: create or truncate, write, fsync; no parent created).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sink {
+    InPlace,
+    Atomic,
+}
+
+impl Sink {
+    pub fn atomic(yes: bool) -> Self {
+        if yes { Sink::Atomic } else { Sink::InPlace }
     }
-    done
+}
+
+fn write_in_place(
+    path: &Path,
+    write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
+) -> Result<()> {
+    let file = File::create(path).map_err(|e| io_err("cannot create", path, e))?;
+    let mut out = BufWriter::with_capacity(BUF, file);
+    write(&mut out)?;
+    let file = out
+        .into_inner()
+        .map_err(|e| io_err("cannot write", path, e.into_error()))?;
+    file.sync_all().map_err(|e| io_err("cannot fsync", path, e))
+}
+
+/// Write `path` through `write`, published as `sink` says.
+pub fn write_to(
+    path: &Path,
+    sink: Sink,
+    write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
+) -> Result<()> {
+    match sink {
+        Sink::Atomic => publish(path, write),
+        Sink::InPlace => write_in_place(path, write),
+    }
+}
+
+/// A writer that counts the bytes it passes on and, for a zip member, their CRC-32 (a `u64`
+/// count: `Crc::amount` is a u32 and wraps past 4 GiB).
+pub struct Counted<W> {
+    pub inner: W,
+    pub n: u64,
+    pub crc: Option<flate2::Crc>,
+}
+
+impl<W> Counted<W> {
+    pub fn new(inner: W) -> Self {
+        Counted {
+            inner,
+            n: 0,
+            crc: None,
+        }
+    }
+
+    pub fn with_crc(inner: W) -> Self {
+        Counted {
+            crc: Some(flate2::Crc::new()),
+            ..Counted::new(inner)
+        }
+    }
+}
+
+impl<W: Write> Write for Counted<W> {
+    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+        let n = self.inner.write(b)?;
+        if let Some(c) = &mut self.crc {
+            c.update(&b[..n]);
+        }
+        self.n += n as u64;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
 }
 
 /// An `io::Write` error as the library's, naming what was being written.

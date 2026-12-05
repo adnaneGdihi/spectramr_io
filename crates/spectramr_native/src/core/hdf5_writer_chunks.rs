@@ -5,12 +5,13 @@
 //! Peak memory: `threads` chunks in and out, plus one B-tree key per chunk.
 
 use super::error::{Error, Result};
+use super::gzip_writer::{Framing, deflate};
 use super::hdf5_filters::shuffle;
 use super::hdf5_writer_meta::UNDEF;
 use super::scoped_par;
 use super::shape::{numel, unravel};
 use super::strided::View;
-use libdeflater::{CompressionLvl, Compressor};
+use libdeflater::CompressionLvl;
 use std::io::Write;
 
 const CHUNK_BASE: f64 = 16.0 * 1024.0;
@@ -84,13 +85,7 @@ fn encode(view: &View, grid: &[usize], chunks: &[usize], f: Filters, at: usize) 
     };
     let lvl = CompressionLvl::new(level as i32)
         .map_err(|_| Error::Value(format!("deflate level {level} is not 0..=9")))?;
-    let mut c = Compressor::new(lvl);
-    let mut out = vec![0u8; c.zlib_compress_bound(raw.len())];
-    let n = c
-        .zlib_compress(&raw, &mut out)
-        .map_err(|e| Error::Value(format!("chunk deflate failed: {e}")))?;
-    out.truncate(n);
-    Ok(out)
+    deflate(lvl, &raw, Framing::Zlib).map_err(|e| Error::Value(format!("chunk {e}")))
 }
 
 /// Write every chunk of `view` in C order of the chunk grid from file position `*pos`.

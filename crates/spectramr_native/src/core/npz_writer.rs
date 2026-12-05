@@ -15,11 +15,11 @@ use super::dtype::DType;
 use super::error::{Error, Result};
 use super::npy_writer;
 use super::npz::{CENTRAL, END, END64, END64_LOCATOR, LOCAL};
-use super::publish::write_err;
+use super::publish::{Counted, write_err};
 use super::strided::View;
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
-use std::io::{self, Seek, SeekFrom, Write};
+use std::io::{Seek, SeekFrom, Write};
 
 /// `zipfile.ZIP64_LIMIT` and `ZIP_FILECOUNT_LIMIT`.
 const LIMIT: u64 = (1 << 31) - 1;
@@ -51,36 +51,6 @@ struct Entry {
     packed: u64,
     size: u64,
     offset: u64,
-}
-
-/// Counts and checksums the uncompressed member bytes on their way to `inner`.
-struct Tally<W> {
-    inner: W,
-    crc: flate2::Crc,
-    // `Crc::amount` is a u32 and wraps past 4 GiB.
-    n: u64,
-}
-
-impl<W> Tally<W> {
-    fn new(inner: W) -> Self {
-        Tally {
-            inner,
-            crc: flate2::Crc::new(),
-            n: 0,
-        }
-    }
-}
-
-impl<W: Write> Write for Tally<W> {
-    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
-        let n = self.inner.write(b)?;
-        self.crc.update(&b[..n]);
-        self.n += n as u64;
-        Ok(n)
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        self.inner.flush()
-    }
 }
 
 /// The local header; with the forced ZIP64 extra, `zipfile` stores both sizes as 0xFFFFFFFF.
@@ -185,9 +155,24 @@ fn end(count: usize, size: u64, offset: u64, at: u64) -> Vec<u8> {
     h
 }
 
+/// The refusals `write` makes, before its first byte: a member name the zip field cannot hold.
+pub fn check(members: &[Member]) -> Result<()> {
+    for m in members {
+        // The zip name field is 16 bits; a longer name would be truncated, so refuse it first.
+        if m.key.len() + 4 > u16::MAX as usize {
+            return Err(Error::Value(format!(
+                "npz key of {} bytes: a zip member name holds at most 65531 bytes plus \".npy\"",
+                m.key.len()
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// The archive to `out` (positioned at its start); `deflate` as `savez_compressed`.
 pub fn write<W: Write + Seek>(out: &mut W, members: &[Member], deflate: bool) -> Result<()> {
     let werr = write_err("npz");
+    check(members)?;
     let mut entries: Vec<Entry> = Vec::with_capacity(members.len());
     for m in members {
         let name = format!("{}.npy", m.key);
@@ -209,14 +194,14 @@ pub fn write<W: Write + Seek>(out: &mut W, members: &[Member], deflate: bool) ->
         let start = out.stream_position().map_err(&werr)?;
         let (crc, size) = if deflate {
             let z = DeflateEncoder::new(&mut *out, Compression::new(DEFLATE_LEVEL));
-            let mut t = Tally::new(z);
+            let mut t = Counted::with_crc(z);
             npy_writer::write(&mut t, m.view, m.dtype, m.big)?;
             t.inner.finish().map_err(&werr)?;
-            (t.crc.sum(), t.n)
+            (t.crc.as_ref().map_or(0, flate2::Crc::sum), t.n)
         } else {
-            let mut t = Tally::new(&mut *out);
+            let mut t = Counted::with_crc(&mut *out);
             npy_writer::write(&mut t, m.view, m.dtype, m.big)?;
-            (t.crc.sum(), t.n)
+            (t.crc.as_ref().map_or(0, flate2::Crc::sum), t.n)
         };
         let stop = out.stream_position().map_err(&werr)?;
         (e.crc, e.size, e.packed) = (crc, size, stop - start);

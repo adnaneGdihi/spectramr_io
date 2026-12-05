@@ -41,14 +41,9 @@ impl<'a> View<'a> {
             strides,
             item,
         };
-        if !v.is_empty() {
-            let (mut lo, mut hi) = (origin as i128, origin as i128);
-            for (&n, &s) in v.shape.iter().zip(&v.strides) {
-                let far = (n as i128 - 1) * s as i128;
-                lo += far.min(0);
-                hi += far.max(0);
-            }
-            if lo < 0 || hi + item as i128 > bytes.len() as i128 {
+        if let Some((lo, hi)) = extent(&v.shape, &v.strides, item)? {
+            let (lo, hi) = (origin as i128 + lo, origin as i128 + hi);
+            if lo < 0 || hi > bytes.len() as i128 {
                 return Err(Error::Value(format!(
                     "view {:?} strides {:?} reaches outside its {}-byte buffer",
                     v.shape,
@@ -211,6 +206,22 @@ impl<'a> View<'a> {
         }
         Ok(())
     }
+}
+
+/// The byte range `[lo, hi)` the elements of `(shape, strides, item)` span, relative to the first
+/// element, in checked i128 so no stride product wraps; `None` when the view is empty.
+pub fn extent(shape: &[usize], strides: &[isize], item: usize) -> Result<Option<(i128, i128)>> {
+    if shape.contains(&0) {
+        return Ok(None);
+    }
+    let wrap = || Error::Value(format!("view {shape:?} strides {strides:?} overflows"));
+    let (mut lo, mut hi) = (0i128, item as i128);
+    for (&n, &s) in shape.iter().zip(strides) {
+        let far = (n as i128 - 1).checked_mul(s as i128).ok_or_else(wrap)?;
+        lo = lo.checked_add(far.min(0)).ok_or_else(wrap)?;
+        hi = hi.checked_add(far.max(0)).ok_or_else(wrap)?;
+    }
+    Ok(Some((lo, hi)))
 }
 
 /// Row-major byte strides of `shape`.

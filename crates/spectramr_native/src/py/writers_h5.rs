@@ -1,16 +1,17 @@
 //! Python surface of the HDF5 writer (`core/hdf5_writer.rs`): h5py's `create_dataset` options
 //! the owners pass (`compression="gzip"`, `compression_opts`, `shuffle`, `chunks`) and `str`
-//! root attributes. Arrays are borrowed, never copied; the GIL is released for the write and the
-//! file is published atomically.
+//! root attributes. Arrays are borrowed, never copied; the GIL is released for the write, which is
+//! in place or, with `atomic=True`, published through `core/publish.rs`.
 
 use super::core::hdf5_writer::{self, Dataset, Filters, Storage};
-use super::core::publish::publish;
+use super::core::publish::{Sink, write_to};
 use super::plane::err;
 use super::writers::{int_arg, threads_arg};
 use super::writers_files::borrow;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyString};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 /// h5py's `DEFAULT_GZIP`.
@@ -46,46 +47,20 @@ fn filters(
     Ok((shuffle || deflate.is_some()).then_some(Filters { shuffle, deflate }))
 }
 
-/// The chunk request of `key`: `chunks=True` guesses for every dataset, a dict gives the shapes
-/// of the keys it names, and the rest are chunked (guessed) only when a filter is on.
-fn storage(key: &str, chunks: Option<&Bound<'_, PyAny>>, f: Option<Filters>) -> PyResult<Storage> {
-    let none = Filters {
-        shuffle: false,
-        deflate: None,
-    };
-    let given: Option<Vec<usize>> = match chunks {
-        Some(c) if c.is_instance_of::<PyDict>() => match c.cast::<PyDict>()?.get_item(key)? {
-            Some(shape) => Some(shape.extract()?),
-            None => None,
-        },
-        _ => None,
-    };
-    let guess_all =
-        chunks.is_some_and(|c| c.is_instance_of::<PyBool>() && c.is_truthy().unwrap_or(false));
-    Ok(match (given, f) {
-        (Some(c), f) => Storage::Chunked {
-            chunks: Some(c),
-            filters: f.unwrap_or(none),
-        },
-        (None, Some(f)) => Storage::Chunked {
-            chunks: None,
-            filters: f,
-        },
-        (None, None) if guess_all => Storage::Chunked {
-            chunks: None,
-            filters: none,
-        },
-        (None, None) => Storage::Contiguous,
-    })
+/// h5py's `chunks` argument, parsed once: absent, `True` (guess every dataset), or shapes by key.
+enum Chunks {
+    Default,
+    Guess,
+    Given(HashMap<String, Vec<usize>>),
 }
 
-fn check_chunks(chunks: Option<&Bound<'_, PyAny>>, arrays: &Bound<'_, PyDict>) -> PyResult<()> {
+fn parse_chunks(chunks: Option<&Bound<'_, PyAny>>, arrays: &Bound<'_, PyDict>) -> PyResult<Chunks> {
     let Some(c) = chunks.filter(|c| !c.is_none()) else {
-        return Ok(());
+        return Ok(Chunks::Default);
     };
     if c.is_instance_of::<PyBool>() {
         return match c.is_truthy()? {
-            true => Ok(()),
+            true => Ok(Chunks::Guess),
             false => Err(PyValueError::new_err(
                 "chunks=False is not an h5py option; pass None",
             )),
@@ -94,22 +69,52 @@ fn check_chunks(chunks: Option<&Bound<'_, PyAny>>, arrays: &Bound<'_, PyDict>) -
     let d = c
         .cast::<PyDict>()
         .map_err(|_| PyTypeError::new_err("chunks must be None, True or a dict of key -> shape"))?;
-    for k in d.keys() {
+    let mut given = HashMap::new();
+    for (k, shape) in d.iter() {
         if !arrays.contains(&k)? {
             return Err(PyValueError::new_err(format!(
                 "chunks names {k}, which is not an array"
             )));
         }
+        given.insert(k.extract::<String>()?, shape.extract::<Vec<usize>>()?);
     }
-    Ok(())
+    Ok(Chunks::Given(given))
+}
+
+/// The storage of `key`: a given chunk shape, else chunked (guessed) when `chunks=True` or a
+/// filter is on, else contiguous.
+fn storage(key: &str, chunks: &Chunks, f: Option<Filters>) -> Storage {
+    let none = Filters {
+        shuffle: false,
+        deflate: None,
+    };
+    let given = match chunks {
+        Chunks::Given(g) => g.get(key).cloned(),
+        _ => None,
+    };
+    match (given, f) {
+        (Some(c), f) => Storage::Chunked {
+            chunks: Some(c),
+            filters: f.unwrap_or(none),
+        },
+        (None, Some(f)) => Storage::Chunked {
+            chunks: None,
+            filters: f,
+        },
+        (None, None) if matches!(chunks, Chunks::Guess) => Storage::Chunked {
+            chunks: None,
+            filters: none,
+        },
+        (None, None) => Storage::Contiguous,
+    }
 }
 
 /// `h5py.File(path, "w")` with `create_dataset(key, data=a, **options)` per array (dict
-/// order) and `f.attrs[k] = v` per `str` attribute, published atomically.
+/// order) and `f.attrs[k] = v` per `str` attribute (`atomic`: published through a temp sibling).
 #[pyfunction]
 #[pyo3(signature = (
     path, arrays, *, compression=None, compression_opts=None, shuffle=false, chunks=None,
-    attrs=None, threads=None
+    attrs=None, threads=None, atomic=false
 ))]
 #[allow(clippy::too_many_arguments)]
 fn write_h5(
@@ -122,9 +127,10 @@ fn write_h5(
     chunks: Option<&Bound<'_, PyAny>>,
     attrs: Option<&Bound<'_, PyDict>>,
     threads: Option<&Bound<'_, PyAny>>,
+    atomic: bool,
 ) -> PyResult<()> {
     let f = filters(compression, compression_opts, shuffle)?;
-    check_chunks(chunks, arrays)?;
+    let chunks = parse_chunks(chunks, arrays)?;
     let threads = threads_arg(threads)?;
     let items: Vec<(String, Bound<'_, PyAny>)> = arrays
         .iter()
@@ -138,7 +144,7 @@ fn write_h5(
                 "{k} is big-endian; the native HDF5 reader reads little-endian only"
             )));
         }
-        borrowed.push((b, storage(k, chunks, f)?));
+        borrowed.push((b, storage(k, &chunks, f)));
     }
     let datasets: Vec<Dataset> = items
         .iter()
@@ -165,7 +171,7 @@ fn write_h5(
         .collect();
     hdf5_writer::check(&datasets, &pairs).map_err(err)?;
     py.detach(|| {
-        publish(&path, |out| {
+        write_to(&path, Sink::atomic(atomic), |out| {
             hdf5_writer::write(out, &datasets, &pairs, threads)
         })
     })

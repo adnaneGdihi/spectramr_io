@@ -1,32 +1,86 @@
 //! Python surface of the file encoders (`core/npy_writer.rs`, `core/nifti_writer.rs`): a numpy
 //! array of any strides is borrowed as a `strided::View` (never copied here), the GIL is released
-//! for the encode, and every file is published atomically (`core/publish.rs`).
+//! for the encode, and the file is written in place or, with `atomic=True`, published through
+//! `core/publish.rs`.
 
+use super::alloc::with_dtype;
 use super::core::dtype::DType;
 use super::core::gzip_writer::Members;
 use super::core::nifti_writer::{self, Recipe, Spec};
 use super::core::npy_writer;
 use super::core::npz_writer::{self, Member};
-use super::core::publish::{publish, write_err};
-use super::core::strided::View;
+use super::core::publish::{Sink, write_err, write_to};
+use super::core::strided::{View, extent};
 use super::plane::{affine_of, elem_of_descr, err};
-use super::writers::int_arg;
-use numpy::{PyArrayDescrMethods, PyReadonlyArray2, PyUntypedArray, PyUntypedArrayMethods};
+use super::writers::{int_arg, threads_arg};
+use numpy::{
+    PyArrayDescrMethods, PyReadonlyArray2, PyReadonlyArrayDyn, PyUntypedArray,
+    PyUntypedArrayMethods,
+};
+use pyo3::buffer::PyUntypedBuffer;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use std::io::Write;
 use std::path::PathBuf;
 
-/// A borrowed numpy array: its bytes, element type and byte order.
+/// A borrowed numpy array: its bytes, element type and byte order. `_lock` holds numpy's shared
+/// borrow (native byte order; rust-numpy cannot borrow a big-endian array), so no Rust writer
+/// mutates it while the GIL is released.
 pub struct Borrowed<'a> {
     pub view: View<'a>,
     pub dtype: DType,
     pub big: bool,
+    _lock: Option<Box<dyn Held + 'a>>,
 }
 
-/// Borrow `obj` (a numpy array) without copying; the caller keeps `obj` alive.
-pub fn borrow<'a>(name: &str, obj: &'a Bound<'_, PyAny>) -> PyResult<Borrowed<'a>> {
+trait Held {}
+impl<T> Held for T {}
+
+fn lock<'a, 'py>(obj: &'a Bound<'py, PyAny>, dtype: DType) -> PyResult<Box<dyn Held + 'a>> {
+    with_dtype!(dtype, T => {
+        let r = obj.extract::<PyReadonlyArrayDyn<'py, T>>()?;
+        Ok(Box::new(r) as Box<dyn Held + 'a>)
+    })
+}
+
+/// `(address, length)` of the memory that owns the array's bytes: the first array up the `base`
+/// chain that owns its data, or the buffer a non-array base exports (an object without one, as
+/// `as_strided`'s interface holder, is passed through by its own `base`); `None` when the chain
+/// names no owner (an array over foreign memory, a torch tensor's).
+fn owner_range(a: &Bound<'_, PyUntypedArray>) -> PyResult<Option<(usize, usize)>> {
+    let mut cur = a.clone().into_any();
+    loop {
+        if let Ok(arr) = cur.cast::<PyUntypedArray>() {
+            if arr
+                .getattr("flags")?
+                .getattr("owndata")?
+                .extract::<bool>()?
+            {
+                // SAFETY: a live ndarray's struct is valid to read under the GIL.
+                let data = unsafe { (*arr.as_array_ptr()).fields.data } as usize;
+                return Ok(Some((data, arr.getattr("nbytes")?.extract()?)));
+            }
+            let base = arr.getattr("base")?;
+            if base.is_none() {
+                return Ok(None);
+            }
+            cur = base;
+            continue;
+        }
+        if let Ok(b) = PyUntypedBuffer::get(&cur) {
+            return Ok(Some((b.buf_ptr() as usize, b.len_bytes())));
+        }
+        match cur.getattr("base") {
+            Ok(base) if !base.is_none() => cur = base,
+            _ => return Ok(None),
+        }
+    }
+}
+
+/// Borrow `obj` (a numpy array) without copying; the caller keeps `obj` alive. Raises when its
+/// strides overflow or reach outside the memory that owns it.
+pub fn borrow<'a, 'py>(name: &str, obj: &'a Bound<'py, PyAny>) -> PyResult<Borrowed<'a>> {
     let a = obj
         .cast::<PyUntypedArray>()
         .map_err(|_| PyTypeError::new_err(format!("{name} must be a numpy array")))?;
@@ -39,28 +93,48 @@ pub fn borrow<'a>(name: &str, obj: &'a Bound<'_, PyAny>) -> PyResult<Borrowed<'a
     })?;
     let big = descr.is_native_byteorder() == Some(false);
     let (shape, strides) = (a.shape().to_vec(), a.strides().to_vec());
-    let (mut lo, mut hi) = (0isize, 0isize);
-    let empty = shape.contains(&0);
-    if !empty {
-        for (&n, &s) in shape.iter().zip(&strides) {
-            let far = (n as isize - 1) * s;
-            lo += far.min(0);
-            hi += far.max(0);
+    // SAFETY: a live ndarray's struct is valid to read under the GIL.
+    let data = unsafe { (*a.as_array_ptr()).fields.data } as usize;
+    let (lo, span) = match extent(&shape, &strides, item).map_err(err)? {
+        None => (0i128, 0usize),
+        Some((lo, hi)) => {
+            let start = data as i128 + lo;
+            let outside = || {
+                PyValueError::new_err(format!(
+                    "{name}: shape {shape:?} strides {strides:?} reach outside the array's memory"
+                ))
+            };
+            let span = usize::try_from(hi - lo)
+                .ok()
+                .filter(|&n| n <= isize::MAX as usize && start >= 0)
+                .ok_or_else(outside)?;
+            if let Some((own, len)) = owner_range(a)?
+                && (start < own as i128 || start + span as i128 > own as i128 + len as i128)
+            {
+                return Err(outside());
+            }
+            (lo, span)
         }
-    }
-    let span = if empty { 0 } else { (hi - lo) as usize + item };
-    // SAFETY: numpy guarantees every element of a live array lies in `[data + lo, data + hi +
-    // item)`; `obj` outlives `'a`, and the bytes are only read.
+    };
+    let _lock = if big { None } else { Some(lock(obj, dtype)?) };
+    // SAFETY: `[data + lo, data + lo + span)` is the checked extent of every element; it lies
+    // inside the owning array's or exporter's memory (checked above) or, where numpy names no
+    // owner, inside memory the array's creator vouched for. `obj` outlives `'a` and the bytes are
+    // only read, under numpy's shared borrow for native byte order.
     let bytes = unsafe {
-        let data = (*a.as_array_ptr()).fields.data as *const u8;
         if span == 0 {
             &[][..]
         } else {
-            std::slice::from_raw_parts(data.offset(lo), span)
+            std::slice::from_raw_parts((data as i128 + lo) as usize as *const u8, span)
         }
     };
     let view = View::new(bytes, (-lo) as usize, shape, strides, item).map_err(err)?;
-    Ok(Borrowed { view, dtype, big })
+    Ok(Borrowed {
+        view,
+        dtype,
+        big,
+        _lock,
+    })
 }
 
 fn gzip_of(level: Option<&Bound<'_, PyAny>>) -> PyResult<Option<i64>> {
@@ -87,18 +161,29 @@ fn encoded(
     }
 }
 
-/// `numpy.save(path, array)`, published atomically; the bytes are numpy's.
+/// `numpy.save(path, array)`; the bytes are numpy's.
 #[pyfunction]
-fn write_npy(py: Python<'_>, path: PathBuf, array: &Bound<'_, PyAny>) -> PyResult<()> {
+#[pyo3(signature = (path, array, *, atomic=false))]
+fn write_npy(
+    py: Python<'_>,
+    path: PathBuf,
+    array: &Bound<'_, PyAny>,
+    atomic: bool,
+) -> PyResult<()> {
     let b = borrow("array", array)?;
-    py.detach(|| publish(&path, |out| npy_writer::write(out, &b.view, b.dtype, b.big)))
-        .map_err(err)
+    let sink = Sink::atomic(atomic);
+    py.detach(|| {
+        write_to(&path, sink, |out| {
+            npy_writer::write(out, &b.view, b.dtype, b.big)
+        })
+    })
+    .map_err(err)
 }
 
 /// `nib.save(Nifti1Image(array, affine))` (`recipe="image"`) or `encodings.write_nifti`'s header
-/// (`recipe="scanner"`, `vector` for C > 1), published atomically; `.nii.gz` when `gzip_level`.
+/// (`recipe="scanner"`, `vector` for C > 1); `.nii.gz` when `gzip_level`.
 #[pyfunction]
-#[pyo3(signature = (path, array, affine, *, zooms=None, units=None, recipe="image", vector=false, gzip_level=None, threads=1))]
+#[pyo3(signature = (path, array, affine, *, zooms=None, units=None, recipe="image", vector=false, gzip_level=None, threads=None, atomic=false))]
 #[allow(clippy::too_many_arguments)]
 fn write_nifti(
     py: Python<'_>,
@@ -110,7 +195,8 @@ fn write_nifti(
     recipe: &str,
     vector: bool,
     gzip_level: Option<&Bound<'_, PyAny>>,
-    threads: usize,
+    threads: Option<&Bound<'_, PyAny>>,
+    atomic: bool,
 ) -> PyResult<()> {
     let b = borrow("array", array)?;
     let affine = affine_of(&affine)?;
@@ -124,6 +210,7 @@ fn write_nifti(
         }
     };
     let level = gzip_of(gzip_level)?;
+    let threads = threads_arg(threads)?;
     let shape = b.view.shape().to_vec();
     let spec = Spec {
         dtype: b.dtype,
@@ -135,7 +222,7 @@ fn write_nifti(
     };
     nifti_writer::header(&spec).map_err(err)?;
     py.detach(|| {
-        publish(&path, |out| {
+        write_to(&path, Sink::atomic(atomic), |out| {
             encoded(out, level, threads, |mut w| {
                 nifti_writer::write(&mut w, &b.view, b.big, &spec)
             })
@@ -144,15 +231,16 @@ fn write_nifti(
     .map_err(err)
 }
 
-/// `numpy.savez_compressed(path, **arrays)` (`compressed=False`: `numpy.savez`), published
-/// atomically; members in the dict's order.
+/// `numpy.savez_compressed(path, **arrays)` (`compressed=False`: `numpy.savez`); members in
+/// the dict's order.
 #[pyfunction]
-#[pyo3(signature = (path, arrays, compressed=true))]
+#[pyo3(signature = (path, arrays, compressed=true, *, atomic=false))]
 fn write_npz(
     py: Python<'_>,
     path: PathBuf,
     arrays: &Bound<'_, PyDict>,
     compressed: bool,
+    atomic: bool,
 ) -> PyResult<()> {
     let items: Vec<(String, Bound<'_, PyAny>)> = arrays
         .iter()
@@ -172,8 +260,14 @@ fn write_npz(
             big: b.big,
         })
         .collect();
-    py.detach(|| publish(&path, |out| npz_writer::write(out, &members, compressed)))
-        .map_err(err)
+    npz_writer::check(&members).map_err(err)?;
+    let sink = Sink::atomic(atomic);
+    py.detach(|| {
+        write_to(&path, sink, |out| {
+            npz_writer::write(out, &members, compressed)
+        })
+    })
+    .map_err(err)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
