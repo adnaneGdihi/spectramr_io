@@ -111,6 +111,10 @@ macro_rules! with_dtype {
                 type $T = numpy::Complex64;
                 $body
             }
+            // No reader decodes bfloat16; it exists only as a held plane image dtype.
+            DType::BF16 => Err(pyo3::exceptions::PyTypeError::new_err(
+                "bfloat16 is not a file dtype",
+            )),
         }
     }};
 }

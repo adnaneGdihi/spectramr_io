@@ -4,14 +4,19 @@
 //! pixel work of the stock operations (`transforms::`), `fill` its pad constants, `draws` the
 //! parameter streams, `tensor` the zero-copy bridge to torch.
 
+mod chain;
+mod collate;
 mod draws;
 mod fill;
 mod filters;
 mod image;
 mod image_ops;
+mod item_pass;
+mod lift;
 mod loader;
 mod ops;
 mod patches;
+mod stages;
 mod subject;
 mod subject_geom;
 mod subject_items;
@@ -32,5 +37,8 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     patches::register(m)?;
     warp::register(m)?;
     filters::register(m)?;
+    chain::register(m)?;
+    collate::register(m)?;
+    item_pass::register(m)?;
     draws::register(m)
 }

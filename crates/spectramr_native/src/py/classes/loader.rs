@@ -32,7 +32,6 @@ type Pool = Ordered<Py<PyAny>, PyErr>;
 pub struct PlanePass {
     pool: Option<Pool>,
     jobs: usize,
-    inline: bool,
 }
 
 fn shut(py: Python<'_>, pool: Option<Pool>) {
@@ -51,13 +50,8 @@ impl PlanePass {
     #[new]
     fn new(fetch: Py<PyAny>, jobs: usize, workers: usize, window: usize) -> PyResult<Self> {
         let fetch = Arc::new(fetch);
-        let job = move |k: usize| Python::attach(|py| fetch.call1(py, (k,)));
-        let pool = Ordered::new(jobs, workers, window, job)
-            .map_err(|e| PyRuntimeError::new_err(format!("cannot start a loader thread: {e}")))?;
-        Ok(Self {
-            pool: Some(pool),
-            jobs,
-            inline: workers == 0,
+        Self::of(jobs, workers, window, move |k| {
+            Python::attach(|py| fetch.call1(py, (k,)))
         })
     }
 
@@ -80,11 +74,8 @@ impl PlanePass {
                 pool.pid()
             )));
         }
-        let next = if self.inline {
-            pool.recv()
-        } else {
-            py.detach(|| pool.recv())
-        };
+        // An inline job runs here; it takes the GIL itself where it runs Python.
+        let next = py.detach(|| pool.recv());
         match next {
             Some(Ok(batch)) => Ok(Some(batch)),
             other => {
@@ -104,6 +95,23 @@ impl PlanePass {
     /// End the pass: no new job starts, running jobs finish, the threads are joined.
     fn close(&mut self, py: Python<'_>) {
         shut(py, self.pool.take());
+    }
+}
+
+impl PlanePass {
+    /// A pass running `job(k)` for `k in 0..jobs` (see `new`).
+    pub fn of(
+        jobs: usize,
+        workers: usize,
+        window: usize,
+        job: impl Fn(usize) -> PyResult<Py<PyAny>> + Send + Sync + 'static,
+    ) -> PyResult<Self> {
+        let pool = Ordered::new(jobs, workers, window, job)
+            .map_err(|e| PyRuntimeError::new_err(format!("cannot start a loader thread: {e}")))?;
+        Ok(Self {
+            pool: Some(pool),
+            jobs,
+        })
     }
 }
 
@@ -128,7 +136,7 @@ fn plane_permutation(seed: u64, n: usize) -> PyResult<Vec<u64>> {
 /// `torch.stack(tensors)` into a new tensor, any dtype, with the GIL released: a thin entry
 /// over `py::math::stack_bytes`, the body `stack_into` runs too.
 #[pyfunction]
-fn plane_stack<'py>(tensors: Vec<Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
+pub fn plane_stack<'py>(tensors: Vec<Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
     let first = tensors
         .first()
         .ok_or_else(|| PyValueError::new_err("stack expects a non-empty list of tensors"))?;

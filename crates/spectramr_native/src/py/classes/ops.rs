@@ -4,7 +4,6 @@
 
 use super::super::super::core::error::Result;
 use super::super::super::core::reader::{Sample, cast_mut};
-use super::super::super::rng::Stream;
 use super::super::super::sample::geometry::shift;
 use super::super::super::transforms::{intensity, spatial};
 use super::super::plane::{affine_of, err, mode_of, threads_of};
@@ -51,15 +50,6 @@ fn plane_crop<'py>(x: &Bound<'py, PyAny>, bounds: [usize; 6]) -> PyResult<Bound<
             })?;
     }
     let maps = spatial::crop(&v.shape, ini, fin).map_err(err)?;
-    gathered(&x, maps, zero(v.itemsize))
-}
-
-/// `x` flipped along spatial `axes` (0, 1, 2).
-#[pyfunction]
-fn plane_flip<'py>(x: &Bound<'py, PyAny>, axes: Vec<usize>) -> PyResult<Bound<'py, PyAny>> {
-    let x = readable(x, "image data")?;
-    let v = view(&x)?;
-    let maps = spatial::flip(&v.shape, &axes).map_err(err)?;
     gathered(&x, maps, zero(v.itemsize))
 }
 
@@ -134,36 +124,6 @@ fn typed_mut<T: Sample>(b: &mut [u8]) -> Result<&mut [T]> {
     cast_mut(b, n)
 }
 
-/// `(x - mean) / std` over all voxels or the non-zero voxels of `mask`; None when std is 0.
-#[pyfunction]
-#[pyo3(signature = (x, mask=None))]
-fn plane_znorm<'py>(
-    x: &Bound<'py, PyAny>,
-    mask: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
-    let x = readable(x, "image data")?;
-    let v = view(&x)?;
-    let m = mask.map(|m| readable(m, "mask")).transpose()?;
-    let mv = m.as_ref().map(view).transpose()?;
-    if mv
-        .as_ref()
-        .is_some_and(|mv| mv.itemsize != 1 || mv.shape != v.shape)
-    {
-        return Err(PyValueError::new_err(
-            "the mask must be a bool tensor of the image's shape",
-        ));
-    }
-    let t = threads_of(None)?;
-    let mut ok = true;
-    // SAFETY: the mask is held for the whole call.
-    let mb = unsafe { mv.as_ref().map(|m| m.bytes()) };
-    let out = on_work!(x, v, false, |src: T| |dst| {
-        ok = intensity::znorm(src, mb, typed_mut::<T>(dst)?, t)?;
-        Ok(())
-    })?;
-    Ok(ok.then_some(out))
-}
-
 /// Per-channel gamma (`gammas[c]`), or its inverse.
 #[pyfunction]
 fn plane_gamma<'py>(
@@ -177,25 +137,6 @@ fn plane_gamma<'py>(
     let channels = v.shape.first().copied().unwrap_or(0);
     on_work!(x, v, false, |src: T| |dst| {
         intensity::gamma(src, channels, &gammas, invert, typed_mut::<T>(dst)?, t)
-    })
-}
-
-/// `x + (z * std + mean)` (`negate` subtracts it), `z` the float32 standard normal of the
-/// Philox stream keyed by `seed`, drawn in Rust at each voxel's flat index.
-#[pyfunction]
-fn plane_noise<'py>(
-    x: &Bound<'py, PyAny>,
-    seed: u64,
-    mean: f32,
-    std: f32,
-    negate: bool,
-) -> PyResult<Bound<'py, PyAny>> {
-    let x = readable(x, "image data")?;
-    let v = view(&x)?;
-    let noise = Stream::from_seed(seed);
-    let t = threads_of(None)?;
-    on_work!(x, v, true, |src: T| |dst| {
-        intensity::add_noise(src, &noise, mean, std, negate, typed_mut::<T>(dst)?, t)
     })
 }
 
@@ -225,12 +166,9 @@ fn plane_bias<'py>(
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(plane_crop, m)?)?;
-    m.add_function(wrap_pyfunction!(plane_flip, m)?)?;
     m.add_function(wrap_pyfunction!(plane_pad, m)?)?;
     m.add_function(wrap_pyfunction!(plane_clone, m)?)?;
     m.add_function(wrap_pyfunction!(plane_affine_shift, m)?)?;
-    m.add_function(wrap_pyfunction!(plane_znorm, m)?)?;
     m.add_function(wrap_pyfunction!(plane_gamma, m)?)?;
-    m.add_function(wrap_pyfunction!(plane_noise, m)?)?;
     m.add_function(wrap_pyfunction!(plane_bias, m)?)
 }

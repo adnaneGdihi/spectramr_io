@@ -17,8 +17,10 @@
 pub mod intensity;
 pub mod kspace;
 pub mod pad_value;
+pub mod promote;
 pub mod rescale;
 pub mod spatial;
+pub mod stage;
 pub mod warp;
 
 #[cfg(test)]

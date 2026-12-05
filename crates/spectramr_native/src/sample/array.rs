@@ -8,9 +8,9 @@
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
-use super::super::core::half::F16;
+use super::super::core::half::{BF16, F16};
 use super::super::core::limits::try_zeroed;
-use super::super::core::reader::Sample;
+use super::super::core::reader::{Sample, as_bytes, as_bytes_mut, cast};
 use super::super::core::shape::{c_strides, numel};
 use num_complex::Complex;
 use std::borrow::Cow;
@@ -18,11 +18,16 @@ use std::borrow::Cow;
 /// The data of an `Array`, one variant per element type the plane holds.
 #[derive(Clone, Debug)]
 pub enum Data<'a> {
+    I8(Cow<'a, [i8]>),
     U8(Cow<'a, [u8]>),
     I16(Cow<'a, [i16]>),
     U16(Cow<'a, [u16]>),
     I32(Cow<'a, [i32]>),
+    U32(Cow<'a, [u32]>),
+    I64(Cow<'a, [i64]>),
+    U64(Cow<'a, [u64]>),
     F16(Cow<'a, [F16]>),
+    BF16(Cow<'a, [BF16]>),
     F32(Cow<'a, [f32]>),
     F64(Cow<'a, [f64]>),
     C64(Cow<'a, [Complex<f32>]>),
@@ -59,18 +64,24 @@ macro_rules! elem {
         }
     )*};
 }
-elem!(u8 => U8, i16 => I16, u16 => U16, i32 => I32, F16 => F16, f32 => F32, f64 => F64,
-      Complex<f32> => C64, Complex<f64> => C128);
+elem!(i8 => I8, u8 => U8, i16 => I16, u16 => U16, i32 => I32, u32 => U32, i64 => I64,
+      u64 => U64, F16 => F16, BF16 => BF16, f32 => F32, f64 => F64, Complex<f32> => C64,
+      Complex<f64> => C128);
 
 /// Runs `$e` with `$c` bound to the buffer of whichever variant `$d` holds.
 macro_rules! each {
     ($d:expr, $c:ident => $e:expr) => {
         match $d {
+            Data::I8($c) => $e,
             Data::U8($c) => $e,
             Data::I16($c) => $e,
             Data::U16($c) => $e,
             Data::I32($c) => $e,
+            Data::U32($c) => $e,
+            Data::I64($c) => $e,
+            Data::U64($c) => $e,
             Data::F16($c) => $e,
+            Data::BF16($c) => $e,
             Data::F32($c) => $e,
             Data::F64($c) => $e,
             Data::C64($c) => $e,
@@ -168,6 +179,54 @@ impl<'a> Array<'a> {
         Array::owned(shape, v)
     }
 
+    /// `bytes` viewed as an array of `dt` (bool as its uint8 bytes); a misaligned or short
+    /// buffer is an error.
+    pub fn view_bytes(dt: DType, shape: &[usize], bytes: &'a [u8]) -> Result<Array<'a>> {
+        let n = numel(shape, dt.size())?;
+        macro_rules! v {
+            ($T:ty) => {
+                Self::borrowed::<$T>(shape, cast::<$T>(bytes, n)?)
+            };
+        }
+        match dt {
+            DType::I8 => v!(i8),
+            DType::U8 | DType::Bool => v!(u8),
+            DType::I16 => v!(i16),
+            DType::U16 => v!(u16),
+            DType::I32 => v!(i32),
+            DType::U32 => v!(u32),
+            DType::I64 => v!(i64),
+            DType::U64 => v!(u64),
+            DType::F16 => v!(F16),
+            DType::BF16 => v!(BF16),
+            DType::F32 => v!(f32),
+            DType::F64 => v!(f64),
+            DType::C64 => v!(Complex<f32>),
+            DType::C128 => v!(Complex<f64>),
+        }
+    }
+
+    /// Zero-filled, of any element type the plane holds.
+    pub fn zeros_of(dt: DType, shape: &[usize]) -> Result<Array<'static>> {
+        match dt {
+            DType::I8 => Self::zeros::<i8>(shape),
+            DType::U8 => Self::zeros::<u8>(shape),
+            DType::I16 => Self::zeros::<i16>(shape),
+            DType::U16 => Self::zeros::<u16>(shape),
+            DType::I32 => Self::zeros::<i32>(shape),
+            DType::U32 => Self::zeros::<u32>(shape),
+            DType::I64 => Self::zeros::<i64>(shape),
+            DType::U64 => Self::zeros::<u64>(shape),
+            DType::F16 => Self::zeros::<F16>(shape),
+            DType::BF16 => Self::zeros::<BF16>(shape),
+            DType::F32 => Self::zeros::<f32>(shape),
+            DType::F64 => Self::zeros::<f64>(shape),
+            DType::C64 => Self::zeros::<Complex<f32>>(shape),
+            DType::C128 => Self::zeros::<Complex<f64>>(shape),
+            DType::Bool => Err(Error::Type("an array holds bool as its uint8 bytes".into())),
+        }
+    }
+
     pub fn dtype(&self) -> DType {
         each!(&self.data, c => dtype_of(&c[..]))
     }
@@ -201,8 +260,25 @@ impl<'a> Array<'a> {
         c_strides(&self.shape)
     }
 
+    /// The elements' bytes.
+    pub fn bytes(&self) -> &[u8] {
+        each!(&self.data, c => as_bytes(&c[..]))
+    }
+
+    /// The bytes of an owned array, writable; a borrowed one is read-only and refuses.
+    pub fn bytes_mut(&mut self) -> Result<&mut [u8]> {
+        each!(&mut self.data, c => match c {
+            Cow::Owned(v) => Ok(as_bytes_mut(v.as_mut_slice())),
+            Cow::Borrowed(_) => Err(Error::Value("a borrowed array is read-only".into())),
+        })
+    }
+
     pub fn is_borrowed(&self) -> bool {
         each!(&self.data, c => matches!(c, Cow::Borrowed(_)))
+    }
+
+    pub fn into_data(self) -> Data<'a> {
+        self.data
     }
 
     pub fn data(&self) -> &Data<'a> {

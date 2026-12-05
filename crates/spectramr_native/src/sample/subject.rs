@@ -19,6 +19,10 @@ pub enum Meta {
     Str(String),
     Bool(bool),
     List(Vec<Meta>),
+    /// The values below are what a history record needs to rebuild a transform's arguments.
+    None,
+    Tuple(Vec<Meta>),
+    Map(Vec<(String, Meta)>),
 }
 
 #[derive(Clone, Debug)]
@@ -202,6 +206,11 @@ impl<'a> Subject<'a> {
 
     pub fn history(&self) -> &[Stage] {
         &self.history
+    }
+
+    /// The entries and the history, by value (the binding moves stage outputs out).
+    pub fn into_parts(self) -> (Vec<(String, Entry<'a>)>, Vec<Stage>) {
+        (self.entries, self.history)
     }
 
     pub fn clear_history(&mut self) {

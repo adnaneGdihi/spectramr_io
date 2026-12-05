@@ -156,7 +156,7 @@ fn pad_of(v: &Bound<'_, PyAny>) -> PyResult<Pad> {
 fn source_of(name: &str) -> Source {
     match torch_dtype(name) {
         Some(DType::F64) => Source::F64,
-        Some(DType::F32 | DType::F16) | None => Source::F32,
+        Some(DType::F32 | DType::F16 | DType::BF16) | None => Source::F32,
         _ => Source::Int,
     }
 }
