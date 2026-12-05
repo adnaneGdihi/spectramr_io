@@ -1,4 +1,6 @@
+use super::super::kernels::math::elementwise::CHUNK;
 use super::super::kernels::math::pad::PadMode;
+use super::super::rng::Stream;
 use super::intensity::{add_noise, bias_field, gamma, multiply_field, znorm};
 use super::spatial::{crop, flip, gather_bytes, out_shape, pad};
 
@@ -110,13 +112,23 @@ fn gamma_keeps_signs_and_inverts() {
 }
 
 #[test]
-fn noise_is_added_after_its_float32_roundings() {
-    let mut o = [0f64; 2];
-    add_noise(&[1.0f64, 2.0], &[0.1f32, -0.2], 0.5, 3.0, false, &mut o, 1).unwrap();
-    assert_eq!(o[0], 1.0 + f64::from(0.1f32 * 3.0 + 0.5));
-    let mut n = [0f32; 1];
-    add_noise(&[1.0f32], &[1.0], 0.0, 1.0, true, &mut n, 1).unwrap();
-    assert_eq!(n[0], 0.0);
+fn noise_is_the_streams_normal_at_each_index_after_its_float32_roundings() {
+    let s = Stream::from_seed(7);
+    let n = 3 * CHUNK + 5;
+    let x: Vec<f64> = (0..n).map(|i| i as f64).collect();
+    let mut z = vec![0f32; n];
+    s.fill_normal_f32(0, &mut z).unwrap();
+    let mut one = vec![0f64; n];
+    add_noise(&x, &s, 0.5, 3.0, false, &mut one, 1).unwrap();
+    for i in [0, 1, CHUNK, n - 1] {
+        assert_eq!(one[i], x[i] + f64::from(z[i] * 3.0 + 0.5));
+    }
+    let mut four = vec![0f64; n];
+    add_noise(&x, &s, 0.5, 3.0, false, &mut four, 4).unwrap();
+    assert_eq!(one, four);
+    let mut back = vec![0f64; n];
+    add_noise(&one, &s, 0.5, 3.0, true, &mut back, 2).unwrap();
+    assert!(back.iter().zip(&x).all(|(a, b)| (a - b).abs() < 1e-9));
 }
 
 #[test]

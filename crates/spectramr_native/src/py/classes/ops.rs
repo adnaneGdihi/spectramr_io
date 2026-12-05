@@ -2,17 +2,18 @@
 //! (`tensor::readable`), runs a `transforms::` kernel with the GIL released and returns a new
 //! tensor over a Rust buffer (`tensor::alloc`). Nothing is written into an input.
 
-use super::super::super::core::dtype::DType;
 use super::super::super::core::error::Result;
-use super::super::super::core::reader::{Sample, cast, cast_mut};
+use super::super::super::core::reader::{Sample, cast_mut};
 use super::super::super::kernels::math::pad::PadMode;
+use super::super::super::rng::Stream;
 use super::super::super::sample::geometry::shift;
 use super::super::super::transforms::{intensity, spatial};
-use super::super::plane::{affine_of, err, threads_of, torch_dtype};
+use super::super::plane::{affine_of, err, threads_of};
 use super::fill::fill_bytes;
-use super::tensor::{alloc, readable, view};
+use super::tensor::{alloc, readable, torch, view};
+use super::working::{Work, working};
 use numpy::{PyArray2, PyReadonlyArray2};
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 /// `x` gathered through `maps` (fill bytes for padded positions).
@@ -108,28 +109,26 @@ fn plane_affine_shift<'py>(
     PyArray2::from_vec2(affine.py(), &rows).map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
-/// Runs `$body` with `$T` bound to f32 or f64 after the dtype of `$x`.
-macro_rules! real {
-    ($x:expr, $T:ident => $body:expr) => {{
+/// A new tensor of `$x`'s working float (`working::working`), filled by the `|dst|` closure
+/// `$fill`, which sees the promoted voxels as `$s: &[$T]`.
+macro_rules! on_work {
+    ($x:expr, $v:expr, $keep_f64:expr, |$s:ident: $T:ident| $fill:expr) => {{
         let name = $x.getattr("dtype")?.str()?.to_string();
-        match torch_dtype(&name) {
-            Some(DType::F32) => {
+        let py = $x.py();
+        // SAFETY: `x` is held for the whole call.
+        match working(&name, unsafe { $v.bytes() }, $keep_f64)? {
+            Work::F32(held) => {
                 type $T = f32;
-                $body
+                let $s: &[f32] = &held;
+                alloc(py, &torch(py)?.getattr("float32")?, &$v.shape, $fill)
             }
-            Some(DType::F64) => {
+            Work::F64(held) => {
                 type $T = f64;
-                $body
+                let $s: &[f64] = held;
+                alloc(py, &torch(py)?.getattr("float64")?, &$v.shape, $fill)
             }
-            _ => Err(PyTypeError::new_err(format!(
-                "this operation runs on float32 or float64 data, got {name}"
-            ))),
         }
     }};
-}
-
-fn typed<T: Sample>(b: &[u8]) -> Result<&[T]> {
-    cast(b, b.len() / std::mem::size_of::<T>())
 }
 
 fn typed_mut<T: Sample>(b: &mut [u8]) -> Result<&mut [T]> {
@@ -158,12 +157,12 @@ fn plane_znorm<'py>(
     }
     let t = threads_of(None)?;
     let mut ok = true;
-    let out = real!(x, T => alloc(x.py(), &x.getattr("dtype")?, &v.shape, |dst| {
-        // SAFETY: `x` and the mask are held for the whole call.
-        let (src, mb) = unsafe { (v.bytes(), mv.as_ref().map(|m| m.bytes())) };
-        ok = intensity::znorm(typed::<T>(src)?, mb, typed_mut::<T>(dst)?, t)?;
+    // SAFETY: the mask is held for the whole call.
+    let mb = unsafe { mv.as_ref().map(|m| m.bytes()) };
+    let out = on_work!(x, v, false, |src: T| |dst| {
+        ok = intensity::znorm(src, mb, typed_mut::<T>(dst)?, t)?;
         Ok(())
-    }))?;
+    })?;
     Ok(ok.then_some(out))
 }
 
@@ -178,35 +177,28 @@ fn plane_gamma<'py>(
     let v = view(&x)?;
     let t = threads_of(None)?;
     let channels = v.shape.first().copied().unwrap_or(0);
-    real!(x, T => alloc(x.py(), &x.getattr("dtype")?, &v.shape, |dst| {
-        // SAFETY: `x` is held for the whole call.
-        intensity::gamma(typed::<T>(unsafe { v.bytes() })?, channels, &gammas, invert, typed_mut::<T>(dst)?, t)
-    }))
+    on_work!(x, v, false, |src: T| |dst| {
+        intensity::gamma(src, channels, &gammas, invert, typed_mut::<T>(dst)?, t)
+    })
 }
 
-/// `x + (z * std + mean)` (`negate` subtracts it), `z` a float32 standard-normal field.
+/// `x + (z * std + mean)` (`negate` subtracts it), `z` the float32 standard normal of the
+/// Philox stream keyed by `seed`, drawn in Rust at each voxel's flat index.
 #[pyfunction]
 fn plane_noise<'py>(
     x: &Bound<'py, PyAny>,
-    z: &Bound<'py, PyAny>,
+    seed: u64,
     mean: f32,
     std: f32,
     negate: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let x = readable(x, "image data")?;
-    let z = readable(z, "noise")?;
-    let (v, zv) = (view(&x)?, view(&z)?);
-    if zv.itemsize != 4 || zv.shape != v.shape {
-        return Err(PyValueError::new_err(
-            "the noise must be float32 of the image's shape",
-        ));
-    }
+    let v = view(&x)?;
+    let noise = Stream::from_seed(seed);
     let t = threads_of(None)?;
-    real!(x, T => alloc(x.py(), &x.getattr("dtype")?, &v.shape, |dst| {
-        // SAFETY: `x` and `z` are held for the whole call.
-        let (src, zs) = unsafe { (v.bytes(), zv.bytes()) };
-        intensity::add_noise(typed::<T>(src)?, typed::<f32>(zs)?, mean, std, negate, typed_mut::<T>(dst)?, t)
-    }))
+    on_work!(x, v, true, |src: T| |dst| {
+        intensity::add_noise(src, &noise, mean, std, negate, typed_mut::<T>(dst)?, t)
+    })
 }
 
 /// `x * exp(polynomial)` (or divided by it), the field broadcast over channels.
@@ -227,11 +219,10 @@ fn plane_bias<'py>(
     }
     let t = threads_of(None)?;
     let spatial_shape = [s[1], s[2], s[3]];
-    real!(x, T => alloc(x.py(), &x.getattr("dtype")?, &v.shape, |dst| {
+    on_work!(x, v, true, |src: T| |dst| {
         let field = intensity::bias_field(spatial_shape, order, &coefficients, invert)?;
-        // SAFETY: `x` is held for the whole call.
-        intensity::multiply_field(typed::<T>(unsafe { v.bytes() })?, &field, typed_mut::<T>(dst)?, t)
-    }))
+        intensity::multiply_field(src, &field, typed_mut::<T>(dst)?, t)
+    })
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

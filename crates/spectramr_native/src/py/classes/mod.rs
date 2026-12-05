@@ -14,6 +14,7 @@ mod subject_geom;
 mod subject_items;
 mod tensor;
 mod transform;
+mod working;
 
 use pyo3::prelude::*;
 

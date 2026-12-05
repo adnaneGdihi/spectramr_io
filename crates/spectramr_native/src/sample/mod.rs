@@ -7,7 +7,7 @@
 
 pub mod array;
 pub mod batch;
-mod cast;
+pub mod cast;
 pub mod geometry;
 pub mod image;
 pub mod layout;

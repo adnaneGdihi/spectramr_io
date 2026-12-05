@@ -1,6 +1,7 @@
 //! torch's casts into float and complex, and the float16 pair encoding of `device_lift.py`
 //! (`hold_as_pair`, `rebuild_from_pair`, `_paired_keys`). float64 -> float16 goes through float32.
 
+use super::super::core::dtype::BoolByte;
 use super::super::core::error::{Error, Result};
 use super::super::core::half::F16;
 use super::super::kernels::math::elementwise::same_len;
@@ -24,7 +25,21 @@ macro_rules! int_to_float {
         }
     )*};
 }
-int_to_float!(u8, i16, u16, i32);
+// `as` rounds once to nearest-even, as torch's `static_cast` (int64 included: no float64 detour).
+int_to_float!(u8, i8, i16, u16, i32, i64);
+
+/// torch's bool: any non-zero byte is 1.
+impl ToFloat for BoolByte {
+    fn f16(self) -> F16 {
+        F16::from_f32(self.f32())
+    }
+    fn f32(self) -> f32 {
+        f32::from(u8::from(self.0 != 0))
+    }
+    fn f64(self) -> f64 {
+        f64::from(self.f32())
+    }
+}
 
 impl ToFloat for F16 {
     fn f16(self) -> F16 {

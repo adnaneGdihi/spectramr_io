@@ -4,7 +4,7 @@
 //! roundings, as torch's in-place `-=` then `/=`) with the statistics from `kernels::math::reduce`
 //! (float64 accumulation, unbiased std); `gamma` is `sign(x) * |x|^g` when the channel holds a
 //! negative value, else `x^g`, per channel, with torch's `pow` fast paths; `add_noise` is
-//! `x + (z * std + mean)` with the noise in float32; `bias_field` evaluates the polynomial in
+//! `x + (z * std + mean)` with `z` a float32 Philox normal drawn in place; `bias_field` evaluates the polynomial in
 //! float64 in numpy's term order, then `exp`, then rounds to float32.
 //! Parallel over `CHUNK`-element pieces on scoped threads; each output element depends on its own
 //! inputs only, so results do not depend on the thread count. Peak memory: the output, plus the
@@ -15,6 +15,7 @@ use super::super::core::scoped_par;
 use super::super::kernels::math::Real;
 use super::super::kernels::math::elementwise::{CHUNK, Unary, sign, unary_threads};
 use super::super::kernels::math::reduce::{self, Ddof};
+use super::super::rng::Stream;
 
 fn same(a: usize, b: usize, what: &str) -> Result<()> {
     if a != b {
@@ -119,20 +120,36 @@ pub fn gamma<T: Real>(
     Ok(())
 }
 
-/// `x + (z * std + mean)`, the noise `z` in float32 and promoted to `T` after its two roundings.
+/// `x + (z * std + mean)` (`negate` subtracts it), `z` the float32 standard normal that `noise`
+/// draws at each element's flat index: drawn a chunk at a time, never held whole, and the same for
+/// any thread count.
 pub fn add_noise<T: Real>(
     x: &[T],
-    z: &[f32],
+    noise: &Stream,
     mean: f32,
     std: f32,
     negate: bool,
     out: &mut [T],
     threads: usize,
 ) -> Result<()> {
-    same(x.len(), z.len(), "noise")?;
-    map_indexed(x, out, threads, |i, v| {
-        let n = z[i] * std + mean;
-        v + T::from_f64(f64::from(if negate { -n } else { n }))
+    same(x.len(), out.len(), "output")?;
+    let threads = if std::mem::size_of_val(out) < scoped_par::PAR_MIN_BYTES {
+        1
+    } else {
+        threads
+    };
+    scoped_par::try_for_each_run(out, CHUNK, threads, |first, run| -> Result<()> {
+        let mut z = vec![0f32; run.len().min(CHUNK)];
+        for (k, o) in run.chunks_mut(CHUNK).enumerate() {
+            let (at, len) = (first * CHUNK + k * CHUNK, o.len());
+            let z = &mut z[..len];
+            noise.fill_normal_f32(at as u64, z)?;
+            for ((o, &v), &z) in o.iter_mut().zip(&x[at..at + len]).zip(z.iter()) {
+                let n = z * std + mean;
+                *o = v + T::from_f64(f64::from(if negate { -n } else { n }));
+            }
+        }
+        Ok(())
     })
 }
 
