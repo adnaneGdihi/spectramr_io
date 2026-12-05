@@ -4,7 +4,10 @@
 //! `par_iter` hangs in the child. Scoped threads are created and joined inside the call, so there is
 //! no pool state to inherit. Workers set `RAYON_NUM_THREADS=1`, which this honours, so they run inline.
 //! Every parallel kernel of the library runs here; none uses the global rayon pool.
+//! The one long-lived exception is [`Ordered`] (`scoped_par_pool.rs`): the loader's worker
+//! threads, which live for one pass and run every kernel they call inline.
 
+use std::cell::Cell;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
@@ -25,6 +28,15 @@ pub fn set_threads(n: usize) -> Result<(), String> {
     CHOSEN.store(n, Ordering::SeqCst);
     Ok(())
 }
+
+thread_local! {
+    /// Set on [`Ordered`]'s workers: the pool is the parallelism, so their kernels run inline.
+    static IN_POOL: Cell<bool> = const { Cell::new(false) };
+}
+
+#[path = "scoped_par_pool.rs"]
+mod pool;
+pub use pool::{Ordered, Panicked};
 
 /// `RAYON_NUM_THREADS` that is set but not a non-negative integer.
 #[derive(Debug)]
@@ -53,6 +65,9 @@ fn parse_threads(v: Option<&std::ffi::OsStr>) -> Result<Option<usize>, BadThread
 /// Threads one call may use: the `set_threads` count, else `RAYON_NUM_THREADS` when positive,
 /// else the logical cores. The first call fixes the choice.
 pub fn threads() -> Result<usize, BadThreads> {
+    if IN_POOL.with(Cell::get) {
+        return Ok(1);
+    }
     FIXED.store(true, Ordering::SeqCst);
     current()
 }

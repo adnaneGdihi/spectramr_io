@@ -10,13 +10,17 @@
 //!   item `m` gets `e_m = -ln(u_m) / w_m` with `u_m` the `m`-th `u64` of the sub-stream mapped to
 //!   `(0, 1]`; the k smallest `e_m`, ascending (ties by index), are the sample in draw order.
 //!   Zero-weight items are never taken. Scratch: `16 * (#positive weights)` bytes per call.
+//! - `sample_cdf`: one position of a cumulative weight table (inverse-transform sampling, as
+//!   torchio's `WeightedSampler`): the first entry reaching `max(2^-23, u) * total`. One `u64`
+//!   per draw, no scratch, so a table built once serves every draw.
 
 use super::super::core::error::{Error, Result};
-use super::stream::{Stream, end_of, pair, unit53_open0};
+use super::stream::{Stream, end_of, pair, unit53, unit53_open0};
 
 pub(super) const D_BELOW: u32 = 6;
 pub(super) const D_PERM: u32 = 7;
 pub(super) const D_WEIGHTED: u32 = 8;
+pub(super) const D_CDF: u32 = 9;
 
 /// The `u64` sequence of one draw's sub-stream.
 pub struct Sub {
@@ -127,5 +131,25 @@ impl Stream {
             *o = m;
         }
         Ok(())
+    }
+}
+
+impl Stream {
+    /// Draw number `index` over the non-decreasing cumulative weights `cdf`: the first position
+    /// whose cumulative weight reaches `max(2^-23, u) * cdf[last]`, so a zero-weight position is
+    /// never returned. The floor is torchio's (`float32` eps), which keeps `u = 0` off position 0.
+    pub fn sample_cdf(&self, index: u64, cdf: &[f64]) -> Result<usize> {
+        let total = match cdf.last() {
+            Some(&t) if t > 0.0 && t.is_finite() => t,
+            _ => {
+                return Err(Error::Value(format!(
+                    "a cumulative weight table must end in a positive finite total, got {:?}",
+                    cdf.last()
+                )));
+            }
+        };
+        let u = unit53(Sub::new(*self, D_CDF, index).next_u64());
+        let r = u.max(f64::from(f32::EPSILON)) * total;
+        Ok(cdf.partition_point(|&c| c < r).min(cdf.len() - 1))
     }
 }
