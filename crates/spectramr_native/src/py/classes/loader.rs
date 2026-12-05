@@ -10,10 +10,10 @@
 //! instead of joining threads that do not exist. Peak memory: `window` batches in flight.
 //! Also here: the collate's byte stack (`kernels::math::stack`) and the shuffle permutation.
 
-use super::super::super::core::error::Error;
 use super::super::super::core::scoped_par::{Ordered, Panicked};
+use super::super::super::kernels::math::stack::stack_threads;
 use super::super::super::rng::Stream;
-use super::super::math::{StackError, stack_bytes};
+use super::super::super::sample::batch::{Stacked, stackable};
 use super::super::plane::{err, threads_of};
 use super::tensor::{alloc as new_tensor, readable, view};
 use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError, PyValueError};
@@ -133,57 +133,43 @@ fn plane_permutation(seed: u64, n: usize) -> PyResult<Vec<u64>> {
     Ok(out)
 }
 
-/// `torch.stack(tensors)` into a new tensor, any dtype, with the GIL released: a thin entry
-/// over `py::math::stack_bytes`, the body `stack_into` runs too.
+/// `torch.stack(tensors)` into a new tensor, any dtype, with the GIL released.
 #[pyfunction]
 pub fn plane_stack<'py>(tensors: Vec<Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
     let first = tensors
         .first()
         .ok_or_else(|| PyValueError::new_err("stack expects a non-empty list of tensors"))?;
     let py = first.py();
-    let dtype = first.getattr("dtype")?;
     let held = tensors
         .iter()
         .map(|t| readable(t, "a batch tensor"))
         .collect::<PyResult<Vec<_>>>()?;
     let views = held.iter().map(view).collect::<PyResult<Vec<_>>>()?;
-    for (k, t) in held.iter().enumerate() {
-        if !t.getattr("dtype")?.eq(&dtype)? {
-            return Err(PyRuntimeError::new_err(format!(
-                "stack expects each tensor to have the same dtype, but got {dtype} at entry 0 and \
-                 {} at entry {k}",
-                t.getattr("dtype")?
-            )));
-        }
-    }
+    let names = held
+        .iter()
+        .map(|t| t.getattr("dtype")?.str()?.extract::<String>())
+        .collect::<PyResult<Vec<_>>>()?;
     let shapes: Vec<Vec<usize>> = views.iter().map(|v| v.shape.clone()).collect();
     // SAFETY: every tensor in `held` is alive for the whole call.
     let items: Vec<&[u8]> = views.iter().map(|v| unsafe { v.bytes() }).collect();
-    stack_new(py, &dtype, &shapes, &items)
+    stack_new(py, &first.getattr("dtype")?, &names, &shapes, &items)
 }
 
-/// `items` (C-contiguous, of `shapes`) stacked into a new tensor of `dtype` with the GIL
-/// released, with `torch.stack`'s size message.
+/// `items` (C-contiguous, of `shapes`, of the dtypes named `names`) stacked into a new tensor of
+/// `dtype` with the GIL released, after `sample::batch::stackable`'s `torch.stack` checks.
 pub fn stack_new<'py>(
     py: Python<'py>,
     dtype: &Bound<'py, PyAny>,
+    names: &[String],
     shapes: &[Vec<usize>],
     items: &[&[u8]],
 ) -> PyResult<Bound<'py, PyAny>> {
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    stackable(Stacked::Tensors, &names, shapes).map_err(err)?;
     let mut shape = vec![items.len()];
     shape.extend_from_slice(&shapes[0]);
     let t = threads_of(None)?;
-    new_tensor(py, dtype, &shape, |dst| {
-        stack_bytes(shapes, items, &shape, dst, t).map_err(|e| match e {
-            StackError::Entry(k) => Error::Runtime(format!(
-                "stack expects each tensor to be equal size, but got {:?} at entry 0 and {:?} at \
-                 entry {k}",
-                shapes[0], shapes[k]
-            )),
-            StackError::Out(want) => Error::Runtime(format!("stacked shape {want:?}")),
-            StackError::Kernel(e) => e,
-        })
-    })
+    new_tensor(py, dtype, &shape, |dst| stack_threads(items, dst, t))
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

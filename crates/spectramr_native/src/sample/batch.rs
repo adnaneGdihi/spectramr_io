@@ -1,7 +1,8 @@
 //! `Batch`: key -> stacked array, plus each sample's metadata, the output of collation.
 //!
 //! [`Batch::collate`] stacks one image key across subjects with `kernels::math::stack` (shapes
-//! and dtypes must agree, as `torch.stack` requires) and keeps each subject's metadata entries
+//! and dtypes must agree, as `torch.stack` requires: [`stackable`], the one check every stack in
+//! this library runs, the bindings' included) and keeps each subject's metadata entries
 //! per sample, in subject order. Pinned destinations are the binding's: `stack_into` writes any
 //! caller-owned buffer, and `collate` is the allocating wrapper for Rust callers.
 
@@ -11,6 +12,47 @@ use super::super::core::half::F16;
 use super::super::kernels::math::stack::stack_threads;
 use super::array::{Array, PlaneElem, plane_dtype};
 use super::subject::{Meta, Subject};
+
+/// What a stack is over, which decides `stackable`'s wording and error kind.
+#[derive(Clone, Copy, Debug)]
+pub enum Stacked {
+    /// torch tensors: `torch.stack`'s RuntimeError messages.
+    Tensors,
+    /// numpy arrays: the same messages as a ValueError.
+    Arrays,
+}
+
+/// The one check before any stack: every entry has entry 0's dtype (by name; empty when the
+/// caller checked them against its destination) and shape, dtype first as `torch.stack` checks.
+pub fn stackable<S: AsRef<[usize]>>(what: Stacked, dtypes: &[&str], shapes: &[S]) -> Result<()> {
+    let (noun, fail): (&str, fn(String) -> Error) = match what {
+        Stacked::Tensors => ("tensor", Error::Runtime),
+        Stacked::Arrays => ("array", Error::Value),
+    };
+    let Some(first) = shapes.first().map(AsRef::as_ref) else {
+        return Err(fail(format!("stack expects a non-empty list of {noun}s")));
+    };
+    if let Some(k) = dtypes.iter().position(|d| *d != dtypes[0]) {
+        return Err(fail(format!(
+            "stack expects each {noun} to have the same dtype, but got {} at entry 0 and {} at \
+             entry {k}",
+            dtypes[0], dtypes[k]
+        )));
+    }
+    if let Some(k) = shapes.iter().position(|s| s.as_ref() != first) {
+        return Err(fail(format!(
+            "stack expects each {noun} to be equal size, but got {first:?} at entry 0 and {:?} \
+             at entry {k}",
+            shapes[k].as_ref()
+        )));
+    }
+    Ok(())
+}
+
+/// `str(dtype)` of the torch dtype holding `dt`.
+pub fn torch_name(dt: DType) -> String {
+    format!("torch.{}", dt.name())
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct Batch {
@@ -49,19 +91,11 @@ impl Batch {
                 .iter()
                 .map(|s| s.image(key).map(|i| i.data()))
                 .collect::<Result<Vec<_>>>()?;
+            let names: Vec<String> = arrays.iter().map(|a| torch_name(a.dtype())).collect();
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            let shapes: Vec<&[usize]> = arrays.iter().map(|a| a.shape()).collect();
+            stackable(Stacked::Tensors, &names, &shapes)?;
             let (dt, shape) = (arrays[0].dtype(), arrays[0].shape().to_vec());
-            if let Some((k, a)) = arrays
-                .iter()
-                .enumerate()
-                .find(|(_, a)| a.dtype() != dt || a.shape() != shape)
-            {
-                return Err(Error::Value(format!(
-                    "{key}: sample 0 is {} {shape:?}, sample {k} is {} {:?}",
-                    dt.name(),
-                    a.dtype().name(),
-                    a.shape()
-                )));
-            }
             let out = plane_dtype!(dt, T => stack_typed::<T>(&arrays, &shape, threads)?,
                 else return Err(Error::Type(format!("{key}: {} is not a plane dtype", dt.name()))));
             fields.push((key.to_owned(), out));

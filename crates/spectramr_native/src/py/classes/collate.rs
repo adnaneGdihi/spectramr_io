@@ -8,13 +8,13 @@
 //! Python path makes). Peak memory: the stacked batch, beside the stage outputs it is read from.
 
 use super::super::super::core::error::Error;
+use super::super::super::sample::batch::torch_name;
 use super::super::super::sample::subject::Subject;
 use super::super::plane::err;
 use super::image::ImageCore;
 use super::loader::{plane_stack, stack_new};
 use super::tensor::torch;
 use numpy::{PyArrayMethods, PyUntypedArray};
-use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList};
 
@@ -68,18 +68,11 @@ fn stacked_data<'py>(
         .map(|s| s.image(key).map(|i| i.data()))
         .collect::<Result<Vec<_>, Error>>()
         .map_err(err)?;
-    let dt = arrays[0].dtype();
-    if let Some(k) = arrays.iter().position(|a| a.dtype() != dt) {
-        return Err(PyRuntimeError::new_err(format!(
-            "stack expects each tensor to have the same dtype, but got torch.{} at entry 0 and \
-             torch.{} at entry {k}",
-            dt.name(),
-            arrays[k].dtype().name()
-        )));
-    }
+    let names: Vec<String> = arrays.iter().map(|a| torch_name(a.dtype())).collect();
     let shapes: Vec<Vec<usize>> = arrays.iter().map(|a| a.shape().to_vec()).collect();
     let bytes: Vec<&[u8]> = arrays.iter().map(|a| a.bytes()).collect();
-    stack_new(py, &torch(py)?.getattr(dt.name())?, &shapes, &bytes)
+    let dtype = torch(py)?.getattr(arrays[0].dtype().name())?;
+    stack_new(py, &dtype, &names, &shapes, &bytes)
 }
 
 fn stacked_affines<'py>(
