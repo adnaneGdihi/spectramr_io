@@ -375,14 +375,14 @@ skipped, passes along axes 0, 1, 2 with float32 intermediates, and float64 line 
   resample, `Affine` (scale, Euler, translation, `default_pad_value="minimum"`) and elastic; nearest,
   linear and B-spline; float32, float64 and int16 labels; depth-1 slices; 2 channels. The elastic
   control grid equals `GetFixedParameters()` exactly.
-- On the oblique (20°) grid, linear reaches 9.4e-8 relative and B-spline is bitwise. Nearest differs
-  on 10 of 1430 voxels, each at a half-integer tie (asserted). The cause is ITK inverting
-  index-to-point with vnl's SVD, which is not replicated here.
+- The oblique (20°) golden grid is bitwise for nearest, linear and B-spline (was 10 of 1430 nearest
+  voxels on half-integer ties and 9.4e-8 linear before the SVD port).
 - `affine_py_inverse` matches `TransformPoint` to 3e-14.
-- Label maps use nearest and are bitwise **on axis-aligned grids**. On an oblique grid a voxel whose
-  index sits on a half-integer tie can take the neighbouring label, because ITK's index comes from
-  vnl's SVD inverse. Closing that needs a port of netlib `dsvdc` (behind `vnl_svd`); how many
-  production volumes are oblique was not checked. Integer input with linear or B-spline raises.
+- Label maps use nearest and are bitwise on oblique grids too: `kernels/interp/svd.rs` ports
+  `itk::Matrix::GetInverse` (vnl's SVD over netlib `dsvdc`), so half-voxel ties round as ITK's
+  do. The output origin of a spacing target on an oblique grid can still differ from the owner's
+  by an ulp (numpy's `gemv`), which moves a linear sample by an ulp. Integer input with linear or
+  B-spline raises.
 - The torch axis-aligned path from `5761b826eb` (`resample_torch.py`) is 4.8e-7 from SimpleITK on
   the benchmark volume.
 

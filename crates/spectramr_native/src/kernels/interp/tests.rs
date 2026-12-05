@@ -1,6 +1,7 @@
 //! Interpolation invariants that need no SimpleITK (its parity is in native/tests/test_interp.py).
 
-use super::grid::{inverse, itk_floor, itk_round};
+use super::grid::{itk_floor, itk_round};
+use super::svd::inverse;
 use super::*;
 
 fn grid(size: [usize; 3], spacing: [f64; 3], origin: [f64; 3], flip: bool) -> Grid {
@@ -46,6 +47,72 @@ fn permutation_inverse_is_exact() {
         ]
     );
     assert!(inverse(&[[0.0; 3]; 3]).is_err());
+}
+
+/// Direction bits, spacing, and the bits of ITK's inverse.
+type InverseCase = ([u64; 9], [f64; 3], [[u64; 3]; 3]);
+
+#[test]
+fn oblique_inverse_is_bitwise_itks() {
+    // Direction bits and `TransformPhysicalPointToContinuousIndex(e_c)` (origin 0) from SimpleITK.
+    let cases: [InverseCase; 2] = [
+        (
+            [
+                4606636336744359351,
+                13823220754524211851,
+                0,
+                4599848717669436043,
+                4606636336744359351,
+                0,
+                0,
+                0,
+                4607182418800017408,
+            ],
+            [0.9, 1.1, 1.7],
+            [
+                [4607379439838804099, 4600535061864050503, 0],
+                [13822659200183163659, 4605867144271715448, 0],
+                [0, 0, 4603473572048065235],
+            ],
+        ),
+        (
+            [
+                13827827469602555570,
+                13827901880374744700,
+                4593741534800796374,
+                4596156468071777592,
+                13823459743221528211,
+                13829780463365469286,
+                4604391018801708575,
+                13827066029019494197,
+                4600610388336938706,
+            ],
+            [0.7, 1.3, 2.9],
+            [
+                [
+                    13830518989546485571,
+                    4598663368333078895,
+                    4607054932768750926,
+                ],
+                [
+                    13826435428688277206,
+                    13821979107887179024,
+                    13825534076187207844,
+                ],
+                [
+                    4586469116912016434,
+                    13822721730541934875,
+                    4593953377820902864,
+                ],
+            ],
+        ),
+    ];
+    for (d, s, want) in cases {
+        let m: [[f64; 3]; 3] =
+            std::array::from_fn(|r| std::array::from_fn(|c| f64::from_bits(d[3 * r + c]) * s[c]));
+        let got = inverse(&m).unwrap().map(|row| row.map(f64::to_bits));
+        assert_eq!(got, want);
+    }
 }
 
 #[test]
