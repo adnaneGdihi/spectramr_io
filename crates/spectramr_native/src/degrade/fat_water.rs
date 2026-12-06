@@ -86,7 +86,7 @@ pub(super) fn chemical_shift_phase(ctx: &Ctx, buf: &mut [f32]) -> Result<Applied
         let f: Vec<f32> = match (&given, &u) {
             (Some(m), _) => m[s * n..][..n].to_vec(),
             (None, Some(u)) => {
-                let field = smooth_field(&u.sample(s)?, 1.5, h, w);
+                let field = smooth_field(&u.sample(s)?, 1.5, h, w, ctx.threads)?;
                 let key = |v: f32| v;
                 let (lo, hi) = min_max_by(&field, key).unwrap_or((0.0, 0.0));
                 let span = hi - lo;

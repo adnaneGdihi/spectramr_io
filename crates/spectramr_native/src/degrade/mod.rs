@@ -19,11 +19,13 @@ mod burst;
 mod chemical;
 mod coils;
 mod covariance;
+mod cs;
 mod dipole;
 mod domain;
 mod draws;
 mod drift;
 mod fat_water;
+mod field_contrast;
 mod field_maps;
 mod fields;
 mod flow;
@@ -45,6 +47,7 @@ mod phase;
 mod receive;
 mod regional;
 mod respiratory;
+mod sar;
 mod sequence;
 mod slab;
 mod smooth;
@@ -127,8 +130,11 @@ pub struct Call<'a> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Opt {
     Num(f64),
-    /// A Python `int` (bool included), kept apart for the owners' `isinstance(v, int)` checks.
+    /// A Python `int`, kept apart for the owners' `isinstance(v, int)` checks.
     Int(i64),
+    /// A Python `bool`: an `int` to every reader except the checks whose owner refuses one
+    /// (`isinstance(v, bool)`: `check_positive`, `_positive`, the TSE train length).
+    Bool(bool),
     Str(String),
     Null,
 }
@@ -140,6 +146,7 @@ impl Opt {
             Opt::Num(v) if v.is_finite() && v.fract() == 0.0 => format!("{v:.1}"),
             Opt::Num(v) => format!("{v}"),
             Opt::Int(v) => format!("{v}"),
+            Opt::Bool(b) => (if *b { "True" } else { "False" }).to_owned(),
             Opt::Str(v) => format!("{v:?}").replace('"', "'"),
             Opt::Null => "None".to_owned(),
         }
@@ -167,6 +174,11 @@ impl Ctx<'_> {
         Error::Type(format!("option {name:?} must be {want}, got {v:?}"))
     }
 
+    /// Whether `name` was given as a Python `bool` (refused where the owner checks for one).
+    pub fn is_bool(&self, name: &str) -> bool {
+        matches!(self.find(name), Some(Opt::Bool(_)))
+    }
+
     /// The option `name` as given, for checks that quote the owner's `repr`.
     pub fn opt_raw(&self, name: &str) -> Option<&Opt> {
         self.find(name)
@@ -178,6 +190,7 @@ impl Ctx<'_> {
             None => Ok(None),
             Some(Opt::Num(v)) => Ok(Some(*v)),
             Some(Opt::Int(v)) => Ok(Some(*v as f64)),
+            Some(Opt::Bool(b)) => Ok(Some(f64::from(u8::from(*b)))),
             Some(v) => Err(Self::wrong(name, "a number", v)),
         }
     }
@@ -208,6 +221,7 @@ impl Ctx<'_> {
         match self.find(name) {
             None => Ok(default),
             Some(Opt::Int(v)) => Ok(*v),
+            Some(Opt::Bool(b)) => Ok(i64::from(*b)),
             Some(v) => Err(v),
         }
     }
@@ -235,6 +249,7 @@ impl Ctx<'_> {
             None | Some(Opt::Null) => Ok(None),
             Some(Opt::Num(v)) if *v >= 0.0 && v.fract() == 0.0 => Ok(Some(*v as usize)),
             Some(Opt::Int(v)) if *v >= 0 => Ok(Some(*v as usize)),
+            Some(Opt::Bool(b)) => Ok(Some(usize::from(*b))),
             Some(v) => Err(Self::wrong(name, "a non-negative integer or None", v)),
         }
     }
@@ -256,6 +271,21 @@ impl Ctx<'_> {
             )));
         }
         Ok((given, value))
+    }
+
+    /// Python's `str` of the option `name` as given (`default` when absent), for messages that
+    /// format the value with `{}` rather than `!r` (`nan`, `inf` as Python writes them).
+    pub fn shown(&self, name: &str, default: f64) -> String {
+        let num = |v: f64| match v {
+            v if v.is_nan() => "nan".to_owned(),
+            v if v.is_infinite() => (if v > 0.0 { "inf" } else { "-inf" }).to_owned(),
+            v => Opt::Num(v).py_repr(),
+        };
+        match self.find(name) {
+            None => num(default),
+            Some(Opt::Num(v)) => num(*v),
+            Some(o) => o.py_repr(),
+        }
     }
 
     /// Elements of one sample, `C * H * W`.

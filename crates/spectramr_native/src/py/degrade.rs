@@ -10,7 +10,7 @@ use num_complex::Complex;
 use numpy::{PyReadonlyArrayDyn, PyReadwriteArrayDyn};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyInt};
+use pyo3::types::{PyBool, PyDict, PyInt};
 
 /// `(source, axis)` at severity `theta` on `x` into `out`, seeded from `master_seed` as the owner
 /// seeds it. `options` are the axis kwargs (numbers, strings or `None`); `draws` maps a draw name
@@ -53,6 +53,8 @@ fn degrade_into(
             Opt::Null
         } else if let Ok(s) = v.extract::<String>() {
             Opt::Str(s)
+        } else if let Ok(b) = v.cast::<PyBool>() {
+            Opt::Bool(b.is_true())
         } else if v.is_instance_of::<PyInt>()
             && let Ok(i) = v.extract::<i64>()
         {

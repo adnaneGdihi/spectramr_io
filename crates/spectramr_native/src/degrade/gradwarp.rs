@@ -26,7 +26,8 @@ use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::interp::grid_sample::Padding;
 use super::draws::Kind;
-use super::grid::{field_axes, unit_axis};
+use super::geowarp::pow_f32;
+use super::grid::{field_axes, mm_axis, unit_axis};
 use super::inputs::voxel_mm_or_none;
 use super::kspace::fft2c;
 use super::slab::{slab_grid, warp_slab};
@@ -48,27 +49,12 @@ fn exponents() -> Vec<[u8; 3]> {
     e
 }
 
-/// `v ** p` as torch's `pow` with a small integer exponent.
-fn pow(v: f32, p: u8) -> f32 {
-    match p {
-        0 => 1.0,
-        1 => v,
-        2 => v * v,
-        _ => v * v * v,
-    }
-}
-
-fn repr(ctx: &Ctx, name: &str, v: f64) -> String {
-    ctx.opt_raw(name)
-        .map_or_else(|| Opt::Num(v).py_repr(), Opt::py_repr)
-}
-
 pub(super) fn gradwarp_residual(ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Applied> {
     let eps_max = ctx.opt("eps_max", 0.5)?;
     if eps_max < 0.0 {
         return Err(Error::Value(format!(
             "gradwarp_residual: eps_max must be >= 0; got {}",
-            repr(ctx, "eps_max", eps_max)
+            ctx.shown("eps_max", 0.5)
         )));
     }
     let voxel = voxel_mm_or_none(ctx, "gradwarp_residual")?;
@@ -100,7 +86,7 @@ pub(super) fn gradwarp_residual(ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result
             let (yv, xv) = (ys[i / w], xs[i % w]);
             let (mut dy, mut dx) = (0f32, 0f32);
             for (k, &[a, e_y, e_x]) in terms.iter().enumerate() {
-                let m = pow(0.0, a) * pow(yv, e_y) * pow(xv, e_x);
+                let m = pow_f32(0.0, a) * pow_f32(yv, e_y) * pow_f32(xv, e_x);
                 dy += cs[t + k] * m;
                 dx += cs[2 * t + k] * m;
             }
@@ -120,8 +106,8 @@ pub(super) fn gradient_scaling_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Appli
         let n = states.map_or_else(Opt::py_repr, |n| n.to_string());
         return Err(Error::Value(format!(
             "need max_scale >= 0, static_fraction in [0, 1], n_states >= 1; got {}, {}, {n}",
-            repr(ctx, "max_scale", max),
-            repr(ctx, "static_fraction", f)
+            ctx.shown("max_scale", 0.02),
+            ctx.shown("static_fraction", 0.5)
         )));
     }
     voxel_mm_or_none(ctx, "gradient_scaling_drift")?;
@@ -143,12 +129,7 @@ pub(super) fn gradient_scaling_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Appli
     let lines: Vec<usize> = (0..h as u64)
         .map(|ky| (ky * n / h as u64) as usize)
         .collect();
-    let centred = |len: usize| -> Vec<f32> {
-        (0..len)
-            .map(|i| (i as i64 - (len / 2) as i64) as f32)
-            .collect()
-    };
-    let (cy, cx) = (centred(h), centred(w));
+    let (cy, cx) = (mm_axis(h, 1.0), mm_axis(w, 1.0));
     let signs: Vec<[f32; 2]> = (0..b)
         .map(|s| {
             let us = u.sample(s)?;
