@@ -3,6 +3,10 @@
 //! `select::Selector`; `py/` turns them into Python functions.
 
 pub mod body;
+pub mod canonical_json;
+#[cfg(test)]
+mod canonical_json_tests;
+mod canonical_number;
 pub mod cfl;
 pub mod convert;
 pub mod dicom;
