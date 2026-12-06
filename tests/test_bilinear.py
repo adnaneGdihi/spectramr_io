@@ -35,7 +35,7 @@ def test_bilinear_is_bitwise_torchs(h, w, ho, wo, dtype, ac, threads):
     )
 
 
-@pytest.mark.parametrize("ho, wo", [(5, 4), (40, 120)])
+@pytest.mark.parametrize("ho, wo", [(5, 4), (40, 120), (6, 9), (6, 140)])
 def test_inf_and_nan_spread_as_torchs(ho, wo):
     x = np.random.default_rng(0).standard_normal((1, 1, 6, 6)).astype(np.float32)
     x[0, 0, 5, 5], x[0, 0, 2, 3] = np.inf, np.nan

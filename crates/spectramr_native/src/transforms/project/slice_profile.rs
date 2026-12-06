@@ -10,8 +10,8 @@
 //! Equivalence: decimation, stamps, refusals and their messages as the owner's; the blurred
 //! values at the rounding of torch's float32 `conv1d` (oneDNN accumulates the `K` products in
 //! float32 in an order of its choosing; measured in the parity test), so the stage is allclose,
-//! not bitwise. The kernel taps (libm `sin`/`exp` against NumPy's SIMD ones) equal the owner's
-//! after the float32 rounding on every tested size. float32 and float64 images; complex (the owner
+//! not bitwise. The kernel taps use libm's `sin`/`exp` where NumPy
+//! may use SIMD ones (an ulp in float64, almost always gone after the float32 rounding). float32 and float64 images; complex (the owner
 //! drops the imaginary part with a warning) and integer images raise by name. No draws.
 //! Peak memory: one output image (float32 for a float64 image, plus its cast) and the line tiles.
 
@@ -79,18 +79,6 @@ pub struct SliceProfile {
     pub decimate: bool,
     pub z_axis: i64,
     pub keys: Vec<String>,
-}
-
-/// Python's `round` (half to even) of a non-negative float, as an integer.
-fn round_half_even(v: f64) -> i64 {
-    let f = v.floor();
-    let d = v - f;
-    let r = if d > 0.5 || (d == 0.5 && f % 2.0 != 0.0) {
-        f + 1.0
-    } else {
-        f
-    };
-    r as i64
 }
 
 impl SliceProfile {
@@ -208,7 +196,7 @@ impl Stage for SliceProfile {
             }
             let mut out = self.blurred(x, axis, &w, ctx.threads)?;
             if self.decimate {
-                let r = round_half_even(fwhm).max(1);
+                let r = (fwhm.round_ties_even() as i64).max(1);
                 if !ratios.contains(&r) {
                     ratios.push(r);
                 }

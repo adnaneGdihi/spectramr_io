@@ -17,8 +17,10 @@
 //! per-channel sums cascade in float32; the bounds and the measured errors are in the parity
 //! tests. Keys, messages and refusals as the owner's. float32 and float64 (the correction's
 //! `working` precision; the decomposition also takes complex, as `|x|`); integer and held
-//! precisions raise by name. No draws. Peak memory: three float64 copies of the image (source,
-//! pass buffer, result) plus the outputs.
+//! precisions raise by name. No draws. Peak memory: decomposition five float64 copies of the
+//! image (magnitude, log, two smoothing passes, bias) plus its two outputs; correction nine
+//! (magnitude, mask, masked log, two passes for each of two smoothings, bias, the image in
+//! float64) plus its two outputs.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};

@@ -68,15 +68,18 @@ where
     Array::owned(sh, out)
 }
 
-/// torch's `ScalarType` name of an integer dtype (`Short`, ...), as its error messages print it.
-fn torch_name(d: DType) -> &'static str {
-    match d {
+/// torch's `ScalarType` name of an integer or bool dtype (`Short`, ...), as its errors print it.
+pub(super) fn torch_int_name(d: DType) -> Option<&'static str> {
+    Some(match d {
+        DType::Bool => "Bool",
         DType::U8 => "Byte",
+        DType::I8 => "Char",
         DType::I16 => "Short",
         DType::U16 => "UInt16",
         DType::I32 => "Int",
-        _ => "?",
-    }
+        DType::I64 => "Long",
+        _ => return None,
+    })
 }
 
 fn lifted(x: &Array<'_>) -> Result<Option<Vec<f32>>> {
@@ -121,7 +124,7 @@ impl Stage for ScaleAug {
                     return Err(Error::Runtime(format!(
                         "mean(): could not infer output dtype. Input dtype must be either a \
                          floating point or complex dtype. Got: {}",
-                        torch_name(d)
+                        torch_int_name(d).unwrap_or("?")
                     )));
                 }
                 (d, _) => match lifted(x)? {

@@ -15,26 +15,13 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::sample::subject::Subject;
 use super::super::stage::{Stage, StageCtx};
+use super::intensity_aug::torch_int_name;
 
 pub struct PhaseResidual {
     /// The owner's `kernel_size` (positive and odd, checked at construction).
     pub kernel_size: usize,
     pub keys: Vec<String>,
     pub output_key: String,
-}
-
-/// torch's `ScalarType` name of an integer or bool dtype.
-fn torch_int_name(d: DType) -> Option<&'static str> {
-    Some(match d {
-        DType::U8 => "Byte",
-        DType::I8 => "Char",
-        DType::I16 => "Short",
-        DType::U16 => "UInt16",
-        DType::I32 => "Int",
-        DType::I64 => "Long",
-        DType::Bool => "Bool",
-        _ => return None,
-    })
 }
 
 impl Stage for PhaseResidual {
