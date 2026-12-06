@@ -103,6 +103,6 @@ pub(super) fn local_intermittent(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> 
         warp_slab(&g, [c, h, w], src, dst, Padding::Border, ctx.threads)?;
         Ok(true)
     })?;
-    fft2c(buf, h, w, Dir::Inverse, ctx.threads)?;
+    fft2c(buf, (h, w, 1), Dir::Inverse, ctx.threads)?;
     Ok(Applied::Done)
 }

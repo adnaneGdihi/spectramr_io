@@ -44,7 +44,7 @@ pub(super) fn spike_noise(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     if hits.iter().all(Vec::is_empty) {
         return Ok(Applied::Done);
     }
-    fft2c(buf, h, w, Dir::Forward, ctx.threads)?;
+    fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
     let (two_pi, root2) = (
         std::f64::consts::TAU as f32,
         std::f64::consts::SQRT_2 as f32,
@@ -140,7 +140,7 @@ pub(super) fn emi(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         kx.iter().map(move |&f| cis(c0 * f))
     }));
     let n = h * w;
-    fft2c(buf, h, w, Dir::Forward, ctx.threads)?;
+    fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
     // The RMS per sample; the tone sum per plane in parallel.
     let gains: Vec<f32> = sample_rms_floor(buf, c * n, None, ctx.threads)?
         .iter()

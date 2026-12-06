@@ -168,6 +168,6 @@ pub(super) fn gradient_scaling_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Appli
         warp_slab(&g, [c, h, w], src, dst, Padding::Zeros, ctx.threads)?;
         Ok(true)
     })?;
-    fft2c(buf, h, w, Dir::Inverse, ctx.threads)?;
+    fft2c(buf, (h, w, 1), Dir::Inverse, ctx.threads)?;
     Ok(Applied::Done)
 }

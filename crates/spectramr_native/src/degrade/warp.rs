@@ -91,7 +91,7 @@ pub(super) fn pose_lines_by(
             if !render(s, p, &x, &mut z)? {
                 z.copy_from_slice(&x);
             }
-            fft2c(&mut z, h, w, Dir::Forward, ctx.threads)?;
+            fft2c(&mut z, (h, w, 1), Dir::Forward, ctx.threads)?;
             for coil in 0..c {
                 for (ky, _) in lines.iter().enumerate().filter(|&(_, &q)| q == p) {
                     let at = (coil * h + ky) * w;
@@ -136,7 +136,7 @@ pub(super) fn rigid(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         ctx.threads,
     )?;
     if mr <= 0.0 {
-        fft2c(buf, h, w, Dir::Forward, ctx.threads)?;
+        fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
     } else {
         let mr = mr as f32;
         let to_pose = linspace_f32(0.0, (np as f64 - 1e-6) as f32, h);
@@ -176,7 +176,7 @@ pub(super) fn rigid(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         Per::Point,
         ctx.threads,
     )?;
-    fft2c(buf, h, w, Dir::Inverse, ctx.threads)?;
+    fft2c(buf, (h, w, 1), Dir::Inverse, ctx.threads)?;
     Ok(Applied::Done)
 }
 
@@ -233,6 +233,6 @@ pub(super) fn pulsatile(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         Padding::Border,
         true,
     )?;
-    fft2c(buf, h, w, Dir::Inverse, ctx.threads)?;
+    fft2c(buf, (h, w, 1), Dir::Inverse, ctx.threads)?;
     Ok(Applied::Done)
 }

@@ -146,7 +146,7 @@ pub(super) fn respiratory(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             Ok(true)
         })?;
     } else {
-        fft2c(buf, h, w, Dir::Forward, ctx.threads)?;
+        fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
     }
     if shift_px > 0.0 {
         let d: Vec<f32> = u.iter().map(|&v| ((v - u_ref) * shift_px) as f32).collect();
@@ -169,6 +169,6 @@ pub(super) fn respiratory(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             ctx.threads,
         )?;
     }
-    fft2c(buf, h, w, Dir::Inverse, ctx.threads)?;
+    fft2c(buf, (h, w, 1), Dir::Inverse, ctx.threads)?;
     Ok(Applied::Done)
 }

@@ -146,7 +146,7 @@ pub(super) fn complex_gaussian(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         }
         Ok(())
     })?;
-    fft2c(&mut noise, h, w, Dir::Inverse, ctx.threads)?;
+    fft2c(&mut noise, (h, w, 1), Dir::Inverse, ctx.threads)?;
     try_for_chunks(buf, ctx.threads, |start, piece| {
         for (s, at, len) in segments(start, piece.len(), n) {
             for k in at..at + len {

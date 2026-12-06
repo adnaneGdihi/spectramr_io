@@ -45,7 +45,7 @@ pub(super) fn emi_burst(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let at = 2 * b * per;
     let u = ctx.draw_at("start", Kind::Uniform, b, 1, 1, at)?;
     let n = c * h * w;
-    fft2c(buf, h, w, Dir::Forward, ctx.threads)?;
+    fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
     let g = (ctx.theta * sigma_max) as f32;
     let rms = sample_rms(buf, n, ctx.threads)?;
     let unit = std::f64::consts::FRAC_1_SQRT_2 as f32;

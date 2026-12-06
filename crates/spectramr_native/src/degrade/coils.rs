@@ -113,7 +113,7 @@ pub(super) fn correlated_coil_noise(ctx: &Ctx, buf: &mut [C32]) -> Result<Applie
         return Ok(Applied::Identity);
     }
     let n = c * h * w;
-    fft2c(buf, h, w, Dir::Forward, ctx.threads)?;
+    fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
     let g = (ctx.theta * sigma_max) as f32;
     let sigma: Vec<f32> = sample_rms(buf, n, ctx.threads)?
         .iter()
