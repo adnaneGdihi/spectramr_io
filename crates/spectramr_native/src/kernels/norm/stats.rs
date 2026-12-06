@@ -40,11 +40,8 @@ pub fn mean_std<T: Real>(x: &[T], mask: Option<&[u8]>, threads: usize) -> Result
     ))
 }
 
-/// Minimum and maximum, NaN-propagating as torch's `min()` / `max()`.
+/// Minimum and maximum, NaN-propagating as torch's `min()` / `max()`: the first NaN fills both.
 pub fn min_max<T: Real + Ordered>(x: &[T], threads: usize) -> Result<(T, T)> {
-    if let Some(&n) = x.iter().find(|v| Real::is_nan(**v)) {
-        return Ok((n, n));
-    }
     min_max_by_threads(x, threads, |v| v)
         .ok_or_else(|| Error::Value("min/max of an empty array".into()))
 }
@@ -119,4 +116,80 @@ pub fn crop2<T: Copy>(
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::super::core::scoped_par::PAR_MIN_BYTES;
+    use super::*;
+
+    // The NaN pre-scan `min_max` ran before `min_max_by_threads`, kept as the reference.
+    fn prescan<T: Real + Ordered>(x: &[T], threads: usize) -> Option<(T, T)> {
+        if let Some(&n) = x.iter().find(|v| Real::is_nan(**v)) {
+            return Some((n, n));
+        }
+        min_max_by_threads(x, threads, |v| v)
+    }
+
+    fn same_as_prescan<T: Real + Ordered>(base: &[T], special: &[T], bits: fn(T) -> u64) {
+        let n = base.len();
+        let check = |x: &[T]| {
+            for t in [1, 2, 5] {
+                let got = min_max(x, t).ok().map(|(a, b)| (bits(a), bits(b)));
+                let want = prescan(x, t).map(|(a, b)| (bits(a), bits(b)));
+                assert_eq!(got, want, "threads {t}");
+            }
+        };
+        check(base);
+        let mut x = base.to_vec();
+        for at in [0, n / 2, n - 1] {
+            for (i, &q) in special.iter().enumerate() {
+                let other = (at + 7 * i + 3) % n;
+                x[at] = q;
+                x[other] = special[(i + 1) % special.len()];
+                check(&x);
+                x[at] = base[at];
+                x[other] = base[other];
+            }
+        }
+        assert!(min_max::<T>(&[], 1).is_err());
+    }
+
+    fn noise(n: usize) -> Vec<f64> {
+        let mut s = 0x9e37_79b9_7f4a_7c15_u64;
+        (0..n)
+            .map(|_| {
+                s ^= s << 13;
+                s ^= s >> 7;
+                s ^= s << 17;
+                (s >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
+            })
+            .collect()
+    }
+
+    #[test]
+    fn min_max_returns_the_first_nan_as_the_prescan_did() {
+        let n = PAR_MIN_BYTES / 4 * 5 + 7;
+        let base: Vec<f32> = noise(n).into_iter().map(|v| v as f32).collect();
+        let special = [
+            f32::from_bits(0x7fc0_0001),
+            f32::from_bits(0xffc0_0000),
+            f32::from_bits(0x7fa0_0002),
+            f32::from_bits(0xff80_0003),
+            -0.0,
+            0.0,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+        ];
+        same_as_prescan(&base, &special, |v| u64::from(v.to_bits()));
+        let base = noise(PAR_MIN_BYTES / 8 * 5 + 7);
+        let special = [
+            f64::from_bits(0x7ff8_0000_0000_0001),
+            f64::from_bits(0xfff8_0000_0000_0000),
+            f64::from_bits(0x7ff4_0000_0000_0002),
+            -0.0,
+            f64::NEG_INFINITY,
+        ];
+        same_as_prescan(&base, &special, f64::to_bits);
+    }
 }
