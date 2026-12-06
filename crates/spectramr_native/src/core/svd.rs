@@ -139,7 +139,8 @@ fn dsvdc(m: &M3) -> Result<([f64; 4], A4, A4)> {
         } else {
             let mut ls = l;
             for lls in l + 1..=m + 1 {
-                ls = m - lls + l + 1;
+                // C's `m - lls + lp1` is negative midway when lls = m + 1; usize must add first.
+                ls = m + l + 1 - lls;
                 if ls == l {
                     break;
                 }
