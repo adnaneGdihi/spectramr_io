@@ -4,8 +4,8 @@
 //!
 //! Same arithmetic as the element path: integer sources clip in their own type (`check` has proved
 //! the bounds fit it); float sources clip, round half to even by adding and removing 1.5 * 2^p,
-//! and convert with a saturating `as i32`. A NaN only sets a flag; the caller then re-runs the
-//! element path for its exact error.
+//! and convert with a saturating `as i32`. A NaN only sets a flag, which the caller reports as the
+//! element path's NaN error.
 //! float16 and bool sources, unaligned, strided and big-endian views take the element path. With
 //! an affine, each element is first `x as f64 * scale + offset` (numpy's two roundings).
 //!
@@ -136,7 +136,7 @@ fn chunk<S: Src, T: Src, D: Dst, F: Fn(S) -> T>(
     nan
 }
 
-/// The NaN the caller must report through the element path.
+/// A NaN met for an integer target; the caller raises the element path's NaN error.
 pub struct NanSeen;
 
 fn run<S: Src, D: Dst>(

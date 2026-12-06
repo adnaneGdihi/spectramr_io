@@ -158,6 +158,13 @@ impl Bounds {
     }
 }
 
+/// The one NaN refusal of an integer target, on either path.
+fn nan_error(t: &str) -> Error {
+    Error::Value(format!(
+        "NaN has no {t} value; numpy's cast is undefined (the Python writer stores 0)"
+    ))
+}
+
 fn to_int(v: Val, b: Bounds, t: &str) -> Result<i64> {
     let x = match v {
         Val::Int(i) => return Ok(i.clamp(b.lo, b.hi) as i64),
@@ -166,9 +173,7 @@ fn to_int(v: Val, b: Bounds, t: &str) -> Result<i64> {
         Val::D(d) => d,
     };
     if x.is_nan() {
-        return Err(Error::Value(format!(
-            "NaN has no {t} value; numpy's cast is undefined (the Python writer stores 0)"
-        )));
+        return Err(nan_error(t));
     }
     let (flo, fhi) = if matches!(v, Val::H(_)) {
         b.half
@@ -298,8 +303,8 @@ pub fn cast_threads(
     };
     check(seen, t, ib)?;
     let narrow = ib.map_or((0, 0), |(lo, hi)| (lo as i32, hi as i32));
-    if !big && let Some(Ok(())) = fast::cast(view, src, &mut out, narrow, affine, threads) {
-        return Ok(());
+    if !big && let Some(done) = fast::cast(view, src, &mut out, narrow, affine, threads) {
+        return done.map_err(|fast::NanSeen| nan_error(t));
     }
     let b = Bounds::new(ib.unwrap_or((0, 0)));
     let pre = move |v: Val| match affine {
