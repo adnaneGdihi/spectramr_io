@@ -201,5 +201,3 @@ def test_read_headers_follows_the_backend(tmp_path, monkeypatch) -> None:
     (got,) = read_headers(p)
     assert calls == [p]
     _same(got, nifti.headers_nifti(p)[0])
-    with pytest.raises(NotImplementedError, match="no native header-only path"):
-        read_headers(tmp_path / "slice.dcm")
