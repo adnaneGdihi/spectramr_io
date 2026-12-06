@@ -54,9 +54,12 @@ fn resolution<'py>(
     op: &Bound<'py, PyAny>,
     o: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<ResolutionDegradation> {
-    let name: String = op.getattr("profile")?.extract()?;
-    let p = profile(&name)?;
     let thicknesses: Vec<f64> = op.getattr("thicknesses")?.extract()?;
+    // The owner reads `profile` only through a thickness's `SliceProfileTransform`.
+    let p = match thicknesses.is_empty() {
+        true => Profile::SincGauss,
+        false => profile(&op.getattr("profile")?.extract::<String>()?)?,
+    };
     let keys: Vec<String> = op.getattr("keys")?.extract()?;
     let profiles = thicknesses
         .iter()

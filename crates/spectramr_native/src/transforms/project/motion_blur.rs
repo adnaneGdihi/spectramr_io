@@ -15,7 +15,8 @@
 //! the owner's `__init__` (`torch.randn(3)`); here from the run's root (draw scope), fixed for
 //! every sample, pass and worker of the run, or the owner's (`given`, parity). Errors as the
 //! owner's, except `blur_kernel_size = 0`, refused by name (torch's error there depends on the
-//! input: its shape check or a oneDNN descriptor failure). Peak memory: the output plus one float64 `(H, D)` plane per thread.
+//! input: its shape check or a oneDNN descriptor failure). SIMD: the correlation's row update is `multiversion` (`kernels::conv::dense`); the `k^3`
+//! kernel build is not dense work. Peak memory: the output plus one float64 `(H, D)` plane per thread.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};

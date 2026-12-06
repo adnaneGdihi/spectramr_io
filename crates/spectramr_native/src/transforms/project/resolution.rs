@@ -12,7 +12,8 @@
 //! its own level; stamp, history, errors and messages as the owner's. float32, float64 and complex
 //! images; integer and half images refused by name (the owner low-passes in complex64 and casts
 //! back). Draws: the owner's indices (`given`, parity) else the stage stream, a uniform index per
-//! choice. Peak memory: one complex copy of an image plus the output.
+//! choice. SIMD: the FFTs are rustfft's (run-time AVX dispatch); the window zeroing and the
+//! real/complex conversions are memory-bound copies, left to the compiler. Peak memory: one complex copy of an image plus the output.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};

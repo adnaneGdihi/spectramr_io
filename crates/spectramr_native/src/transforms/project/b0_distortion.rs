@@ -15,8 +15,10 @@
 //! rounding and the image within the derived bound in the parity test. float32 and complex64
 //! images; other dtypes as the owner's errors or refused by name. Draws: the owner's (`given`,
 //! parity) else the stage stream: the normals and one uniform per subject, by distribution.
-//! Peak memory: the field and grid (`3 D H W` float32) plus two copies of an image (permuted in,
-//! sampled) and the output.
+//! SIMD: none at run time; the field and grid fills are `H W` and `3 D H W` scalar passes and the
+//! sampler is torch's scalar 3-D rule (`grid_sample_3d`), reproduced as written. Peak memory: the
+//! field and grid (`3 D H W` float32) plus two image copies beside the input (permuted, sampled;
+//! then sampled and the output), three for a complex image (its interleaved pairs live throughout).
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
