@@ -72,6 +72,15 @@ pub fn threads() -> Result<usize, BadThreads> {
     current()
 }
 
+/// [`threads`] without fixing the choice, for one-off work (an index build) that must leave
+/// `set_threads` callable afterwards.
+pub fn unpinned() -> Result<usize, BadThreads> {
+    if IN_POOL.with(Cell::get) {
+        return Ok(1);
+    }
+    current()
+}
+
 /// [`threads`] without fixing the choice (for reporting it).
 pub fn current() -> Result<usize, BadThreads> {
     match CHOSEN.load(Ordering::SeqCst) {

@@ -818,7 +818,7 @@ Bindings: `coil_dropout_keep_into`, `coil_subset_keep_into`, `d50_dead_into`, `z
 | 14 | Cholesky noise factor (`coil_noise_model.coil_noise_factor`) | — | not ported: SSDU noise injection, not the data layer; the data-layer whitener is ZCA (row 9) |
 | 15 | `coil_plan` resolver, layout mode table, `ComplexToReal` | — | not ported: configuration / layout only |
 | 16 | `estimate_csm_espirit(return_subspace=True)` (null projector, two leading eigenvalues) | — | not ported; the per-pixel `Eigh` already has them |
-| 17 | the k-space RSS chain (`ifft2c`, coil RSS, `fft2c` of the real RSS) of `CoilCombineTransform` `rss` and the fastMRI coil modes | `kspace::{fft_hw, coil_rss, rss_to_kspace, kspace_rss}`, the one owner the stage (`transforms/project/combine.rs`) and the dataset (`datasets/coil.rs`, `coil_plan.rs`) call | as row 6; the even-slice rule of row 6 is one `Pairing` argument (`slice_interleave`, the owner's, or `zero_imag`) |
+| 17 | the k-space RSS chain (`ifft2c`, coil RSS, `fft2c` of the real RSS) of `CoilCombineTransform` `rss` and the fastMRI coil modes | `kspace::{coil_rss, rss_to_kspace, kspace_rss}` on `kernels::fft::fft2c`, the one owner the stage (`transforms/project/combine.rs`) and the dataset (`datasets/coil.rs`, `coil_plan.rs`) call | as row 6; the even-slice rule of row 6 is one `Pairing` argument (`slice_interleave`, the owner's, or `zero_imag`) |
 
 Phase and sign: a singular vector is defined up to a unit factor. Native vectors have their first
 component above `1e-12 max abs(v)` real and positive (`linalg::fix_phase`). LAPACK's `eigh` vectors
@@ -1437,7 +1437,8 @@ a name no read asked for, so an option is served or refused, never ignored. `num
 `svd_calibration_lines`, `kspace_percentile` and `log_scaling` are the chain's (the owner stores
 them unread): the shell raises on a non-default value where the chain does not apply it
 (normalization off; a coil mode other than `svd`). Build: `derive` runs once per distinct
-`(file, sliced)` over the distinct files on `scoped_par` threads, results in entry order; the index
+`(file, sliced)` over the distinct files on `scoped_par` threads without fixing the library's
+thread count (a later `set_num_threads` still succeeds), results in entry order; the index
 bytes are the same under 1 and 4 threads and in a forked child (`test_datasets_threads.py`). A
 declared shape the file's stored bytes cannot hold raises at open, before the item is allocated
 (`hdf5_data::check_stored`). The held cast raises on a pair it does not serve; it used to return the
@@ -1481,7 +1482,9 @@ small items. That gain is per-item Python: a header parse, a torchio subject and
 `Subject` built in Rust. On realistic slices the plane in-process ties the owner on the Rust reader
 (120 against 111 to 123 ms), because the read dominates. Where the plane is not better: four
 threads are no faster than one at either size. On small items the remaining GIL-held object
-creation, about 40 µs per item, dominates. On realistic items one thread already moves about
+creation, about 40 µs per item, dominates; building each returned array with its shape and a
+cached `torch.from_numpy` did not move it measurably (6 alternating runs per wheel, 0 workers:
+median 7.25 ms per pass, range 6.3 to 9.8, against 7.9, range 5.8 to 11.6). On realistic items one thread already moves about
 5.8 GB/s, an allocation zero-fill plus a copy from the page cache. The same 16 items over 8
 files instead of 2 give 125.4 / 87.2 / 74.3 ms at 0 / 1 / 4 workers, so a per-file handle lock is
 not the cap; memory bandwidth is the likely one, though that is not measured directly. Construction costs 13.5 ms for 64
@@ -1558,10 +1561,13 @@ for a ruling:
   own name (no `sub-` label), so a split keyed on it would put one patient's T1 and FLAIR on different
   sides; the plane index groups by patient id. Not changed here (the split stays with its owner).
 - **Contrast-less file names.** The plane refuses one at construction; the owner at the item.
-- **Chain-owned options the owner ignores.** The owner's `UniversalMRIDataset` accepts
-  `num_virtual_coils`, `svd_calibration_lines`, `kspace_percentile` and `log_scaling` and never
-  reads them; the plane refuses a non-default value where no chain step applies it. A config that
-  sets one of them while its step is off builds under the owner and raises under the plane.
+- **Chain-owned options the owner ignores.** The owners' `UniversalMRIDataset` and
+  `M4RawRepetitionDataset` accept `num_virtual_coils`, `kspace_percentile` and `log_scaling`
+  (the first also `svd_calibration_lines`) and never read them; both shells refuse a non-default
+  value where no chain step applies it (`refuse_inert_chain_options`, one function). M4Raw has
+  no SVD mode (its owner refuses `svd`), so any non-default `num_virtual_coils` raises there. A
+  config that sets one of them while its step is off builds under the owner and raises under
+  the plane.
 
 ## Duplicates removed at the switch
 
