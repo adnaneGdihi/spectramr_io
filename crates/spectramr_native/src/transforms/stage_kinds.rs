@@ -80,6 +80,7 @@ pub enum StageKind {
     SliceProfileTransform,
     ResolutionDegradation,
     SmartGeometricStandardization,
+    Sim2RankDegradation,
 }
 
 use StageKind as K;
@@ -87,7 +88,7 @@ use StageKind as K;
 type Options = Option<&'static [&'static str]>;
 
 #[rustfmt::skip]
-pub const STAGES: [(&str, StageKind, Options); 79] = [
+pub const STAGES: [(&str, StageKind, Options); 80] = [
     ("ZNormalization", K::ZNormalization, None),
     ("RescaleIntensity", K::RescaleIntensity, None),
     ("Noise", K::Noise, None),
@@ -160,6 +161,7 @@ pub const STAGES: [(&str, StageKind, Options); 79] = [
     ("SliceProfileTransform", K::SliceProfileTransform, Some(&["profile", "slice_thickness_mm", "kernel_length"])),
     ("ResolutionDegradation", K::ResolutionDegradation, Some(&["fractions"])),
     ("SmartGeometricStandardization", K::SmartGeometricStandardization, None),
+    ("Sim2RankDegradationTransform", K::Sim2RankDegradation, Some(&["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"])),
     ("coil_whitening", K::CoilWhitening, None),
     ("svd_coil_compression", K::SVDCoilCompressionOnInput, None),
     ("complementary_rep_masking", K::ComplementaryRepMasking, None),

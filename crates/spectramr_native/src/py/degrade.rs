@@ -13,6 +13,33 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt};
 use std::collections::HashMap;
 
+/// The axis kwargs of a call as the kernels read them: numbers, strings, bools, ints and `None`.
+pub(super) fn opts_of(options: Option<&Bound<'_, PyDict>>) -> PyResult<Vec<(String, Opt)>> {
+    let mut opts = Vec::new();
+    for (k, v) in options.into_iter().flat_map(|d| d.iter()) {
+        let v = if v.is_none() {
+            Opt::Null
+        } else if let Ok(s) = v.extract::<String>() {
+            Opt::Str(s)
+        } else if let Ok(b) = v.cast::<PyBool>() {
+            Opt::Bool(b.is_true())
+        } else if v.is_instance_of::<PyInt>()
+            && let Ok(i) = v.extract::<i64>()
+        {
+            Opt::Int(i)
+        } else {
+            Opt::Num(v.extract::<f64>().map_err(|_| {
+                PyTypeError::new_err(format!(
+                    "option {:?} must be a number, a string, a bool or None",
+                    k.to_string()
+                ))
+            })?)
+        };
+        opts.push((k.extract::<String>()?, v));
+    }
+    Ok(opts)
+}
+
 /// `(source, axis)` at severity `theta` on `x` into `out`, seeded from `master_seed` as the owner
 /// seeds it. `options` are the axis kwargs (numbers, strings or `None`); `draws` maps a draw name
 /// to the owner's recorded float32 values, or float64 for a float64 draw (parity); without it the draws come from the native
@@ -51,28 +78,7 @@ fn degrade_into(
     if shape_of(out)? != shape {
         return Err(PyValueError::new_err("out must have the shape of x"));
     }
-    let mut opts = Vec::new();
-    for (k, v) in options.into_iter().flat_map(|d| d.iter()) {
-        let v = if v.is_none() {
-            Opt::Null
-        } else if let Ok(s) = v.extract::<String>() {
-            Opt::Str(s)
-        } else if let Ok(b) = v.cast::<PyBool>() {
-            Opt::Bool(b.is_true())
-        } else if v.is_instance_of::<PyInt>()
-            && let Ok(i) = v.extract::<i64>()
-        {
-            Opt::Int(i)
-        } else {
-            Opt::Num(v.extract::<f64>().map_err(|_| {
-                PyTypeError::new_err(format!(
-                    "option {:?} must be a number, a string, a bool or None",
-                    k.to_string()
-                ))
-            })?)
-        };
-        opts.push((k.extract::<String>()?, v));
-    }
+    let opts = opts_of(options)?;
     let (mut given, mut given64) = (Vec::new(), Vec::new());
     for (k, v) in draws.into_iter().flat_map(|d| d.iter()) {
         let name = k.extract::<String>()?;

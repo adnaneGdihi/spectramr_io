@@ -607,7 +607,7 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 3 normalization | 5 | 0 | 0 | 0 |
 | 4 masks, undersampling, conversion | 8 | 0 | 2 | 0 |
 | 5 layout and shape | 7 | 0 | 1 | 0 |
-| 6 augmentations and physics | 13 | 0 | 9 | 0 |
+| 6 augmentations and physics | 14 | 0 | 8 | 0 |
 
 | # | transform | file | family | status | composes / reason | parity |
 |---|---|---|---|---|---|---|
@@ -670,7 +670,7 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 57 | `HardwareUnwarp` | `hardware_unwarp.py:59` | 6 | planned | `core::pt_*` artefact read, `kernels::interp` | — |
 | 58 | `GraphEncodingTransform` | `graph_transform.py:21` | 6 | planned | `kernels::select` (kNN) | — |
 | 59 | `SimulateULFFromQMaps` | `qmap_ulf_operator_transform.py:67` | 6 | planned | `kernels::{fft, conv}` | — |
-| 60 | `Sim2RankDegradationTransform` | `sim2rank_degradation.py:62` | 6 | planned | dispatches to `degrade/` (another branch) once those stages land | — |
+| 60 | `Sim2RankDegradationTransform` | `sim2rank_degradation.py:62` | 6 | Rust stage | `degrade::apply` (the registry, core and twin sources, unchanged); `transforms::project::sim2rank` lays out `(C, W, H, D)` as the canonical `(D, C, PE, RO)` and draws `(theta, master seed)` per sample | `gibbs` (no draws, FFT) against the owner with `(theta, master)` injected: within `FFT_RTOL` 1e-6 of the image's peak, float32 and complex64, both PE axes (the kernel is not bitwise to the owner here: native `degrade_into` differs from `apply_registry_axis` by 5e-7); planned and refused ops raise by name, at construction and on apply; `seeding` other than `per_sample` and `input_keys` raise by name (not yet served); float64 refused by name; native draws fixed per sample, equal in distribution only; applied draws not returned |
 | 61 | `DigitalTwinDegradation` | `tio_physics.py:501` | 6 | planned | dispatches to `degrade/` (another branch) once those stages land | — |
 
 Three chains on a subject of 16-coil `(16, 320, 320, 1)` complex64 `input` and `target`, maps,

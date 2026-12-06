@@ -131,6 +131,6 @@ fn pool_is_required_where_read_and_refused_elsewhere() {
         &Inputs::default(),
     );
     assert!(matches!(r, Err(Error::Value(m)) if m.contains("pools no statistic")));
-    assert!(pools(Source::Core, "gaussian_noise").unwrap());
-    assert!(!pools(Source::Registry, "rician").unwrap());
+    assert!(pooled(Source::Core, "gaussian_noise").unwrap());
+    assert!(!pooled(Source::Registry, "rician").unwrap());
 }

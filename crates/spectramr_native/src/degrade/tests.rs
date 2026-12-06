@@ -23,7 +23,7 @@ pub(super) fn run(
         theta,
         master_seed: Some(1234),
         threads,
-        pool: pools(source, name).unwrap_or(false).then_some(Pool::Call),
+        pool: pooled(source, name).unwrap_or(false).then_some(Pool::Call),
         chain: &[],
     };
     // An op reading voxel_mm is run as the owners' unknown voxel.

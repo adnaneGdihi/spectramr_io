@@ -358,8 +358,7 @@ fn check_io(shape: [usize; 4], x: &Data, out: &DataMut) -> Result<()> {
 }
 
 /// Whether `name` pools a statistic, so a call to it must state its [`Pool`].
-#[cfg(test)]
-fn pools(source: Source, name: &str) -> Result<bool> {
+pub fn pooled(source: Source, name: &str) -> Result<bool> {
     table::lookup(source, name).map(|op| op.pooled)
 }
 

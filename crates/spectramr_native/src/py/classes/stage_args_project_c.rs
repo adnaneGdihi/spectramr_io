@@ -197,6 +197,10 @@ pub fn stage<'py>(
             })?;
             Box::new(SmartGeometric { target })
         }
+        K::Sim2RankDegradation => {
+            given_keys(kind, o, &["theta", "master_seed"])?;
+            Box::new(super::stage_args_sim2rank::sim2rank(op, o)?)
+        }
         _ => {
             return Err(PyKeyError::new_err(format!(
                 "no plane stage is registered as {kind:?}"
