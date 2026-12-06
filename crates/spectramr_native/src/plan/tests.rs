@@ -45,7 +45,7 @@ fn spec(rules: &str, stage: &str, version: &str) -> String {
         concat!(
             r#"{{"chain":{{"inference":{c},"test":{c},"train":{c},"validation":{c}}},"#,
             r#""collate":{{"by_role":{{}},"strategy":"image"}},"#,
-            r#""datasets":[{{"kind":"universal_fastmri_h5","options":{{}},"roles":["train"],"route":"kspace"}}],"#,
+            r#""datasets":[{{"declared":{{}},"kind":"universal_fastmri_h5","options":{{"coil_processing_mode":"none","compute":null,"precision":"single","rss_volume_pairing":"zero_imag"}},"roles":["train"],"route":"kspace"}}],"#,
             r#""loader":{{"declared":{{}},"plan":{{"prefetch_factor":2}}}},"#,
             r#""patches":{{"plan":{{"auto":{{}},"kspace_truncation":null,"loader_patch":[64,64],"pads_smaller_slices":false,"post_twin_crop":null,"slice_size":null,"slice_source":"x","source":"y"}}}},"#,
             r#""plane_spec":{v},"#,
@@ -140,7 +140,7 @@ fn unlisted_areas_and_unlisted_options_refuse() {
     assert_eq!(refusal(&opt), ("writer".into(), "nifti".into(), named));
     let tiff = writer(r#"{"kind":"tiff","options":{}}"#);
     assert_eq!(refusal(&tiff), ("writer".into(), "tiff".into(), None));
-    let ds = text.replacen(r#""options":{},"roles""#, r#""options":{"a":1},"roles""#, 1);
+    let ds = text.replacen(r#""options":{"coil"#, r#""options":{"a":1,"coil"#, 1);
     assert_eq!(
         refusal(&ds),
         (
@@ -148,6 +148,40 @@ fn unlisted_areas_and_unlisted_options_refuse() {
             "universal_fastmri_h5".into(),
             Some("a".into())
         )
+    );
+}
+
+#[test]
+fn a_dataset_missing_a_required_option_is_refused_by_name() {
+    let text = spec(RULES, STAGE, "1");
+    let ds = text.replacen(r#""compute":null,"#, "", 1);
+    assert_eq!(
+        refusal(&ds),
+        (
+            "dataset".into(),
+            "universal_fastmri_h5".into(),
+            Some("compute".into())
+        )
+    );
+}
+
+#[test]
+fn dataset_rows_list_the_options_each_family_declares() {
+    let row = plane_table()
+        .into_iter()
+        .find(|r| r.area == "dataset" && r.kind == "universal_fastmri_h5")
+        .unwrap();
+    let options = row.options.unwrap();
+    assert!(options.iter().any(|o| o == "coil_maps"));
+    let required: Vec<&str> = row.required.iter().map(String::as_str).collect();
+    assert_eq!(
+        required,
+        [
+            "coil_processing_mode",
+            "rss_volume_pairing",
+            "precision",
+            "compute"
+        ]
     );
 }
 

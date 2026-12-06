@@ -8,19 +8,31 @@ use super::super::sample::Meta;
 use super::super::sample::precision::{Mode, PrecisionPlan};
 use std::cell::RefCell;
 
+/// One option a family reads: its name and whether `parse` requires it (a read with no default).
+pub type Decl = (&'static str, bool);
+
 pub struct Options<'a> {
     family: &'a str,
     all: &'a [(String, Meta)],
+    declared: &'a [Decl],
     read: RefCell<Vec<&'static str>>,
+    /// Names `given` was asked about that the family does not declare.
+    refused: RefCell<Vec<&'static str>>,
 }
 
 impl<'a> Options<'a> {
-    pub fn new(family: &'a str, all: &'a [(String, Meta)]) -> Self {
+    pub fn new(family: &'a str, all: &'a [(String, Meta)], declared: &'a [Decl]) -> Self {
         Options {
             family,
             all,
+            declared,
             read: RefCell::new(Vec::new()),
+            refused: RefCell::new(Vec::new()),
         }
+    }
+
+    fn declares(&self, k: &str) -> bool {
+        self.declared.iter().any(|(n, _)| *n == k)
     }
 
     /// The owner's family name.
@@ -29,6 +41,12 @@ impl<'a> Options<'a> {
     }
 
     fn get(&self, k: &'static str) -> Result<&'a Meta> {
+        if !self.declares(k) {
+            return Err(Error::Value(format!(
+                "{} reads option {k}, which it does not declare",
+                self.family
+            )));
+        }
         self.read.borrow_mut().push(k);
         let mut hits = self.all.iter().filter(|(n, _)| n == k).map(|(_, v)| v);
         match (hits.next(), hits.next()) {
@@ -67,6 +85,10 @@ impl<'a> Options<'a> {
     /// Whether option `k` is given: only for an option the index records when its step is on, so
     /// indexes built before the option existed keep their bytes. Absent counts as read.
     pub fn given(&self, k: &'static str) -> bool {
+        if !self.declares(k) {
+            self.refused.borrow_mut().push(k);
+            return false;
+        }
         let given = self.all.iter().any(|(n, _)| n == k);
         if !given {
             self.read.borrow_mut().push(k);
@@ -147,6 +169,13 @@ impl<'a> Options<'a> {
 
     /// Raises on any option no read asked for.
     pub fn finish(self) -> Result<()> {
+        let refused = self.refused.into_inner();
+        if !refused.is_empty() {
+            return Err(Error::Value(format!(
+                "{} asked for option(s) {refused:?} it does not declare",
+                self.family
+            )));
+        }
         let read = self.read.into_inner();
         let unread: Vec<&str> = self
             .all

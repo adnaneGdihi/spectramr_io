@@ -110,3 +110,92 @@ fn a_missing_link_is_noted_or_raised_by_the_declared_policy() {
     assert!(noted.failures[0].starts_with("a.h5: FileNotFoundError: "));
     assert!(read_links(&e, "rep", "kspace", Missing::Raise, get).is_err());
 }
+
+#[test]
+fn a_family_reads_only_the_options_it_declares() {
+    use super::options::Options;
+    let all = vec![("grid".to_owned(), Meta::Int(1))];
+    let o = Options::new("probe", &all, &[("grid", true)]);
+    assert_eq!(o.int("grid").unwrap(), 1);
+    assert!(o.int("nu").is_err());
+    assert!(!o.given("nu"));
+    assert!(o.finish().is_err());
+}
+
+/// A valid value for each option a registered family declares (the owners' shells pass these).
+fn declared_value(name: &str) -> Meta {
+    let s = |v: &str| Meta::Str(v.to_owned());
+    match name {
+        "grid" => Meta::List(vec![Meta::Int(8), Meta::Int(8), Meta::Int(4)]),
+        "voxel_size_mm" => Meta::List(vec![Meta::Float(1.0); 3]),
+        "resolution" => Meta::Int(16),
+        "n_steps" => Meta::Int(10),
+        "frames" | "coils" | "background_order" | "seed_offset" => Meta::Int(2),
+        "vessels" => Meta::Int(1),
+        "sampling_pattern" => s("kt_vd_gaussian"),
+        "encoding_scheme" => s("four_point_reference"),
+        "split" => s("train"),
+        "views" => s("none"),
+        "pairs" => s("first"),
+        "coil_processing_mode" => s("none"),
+        "rss_volume_pairing" => s("zero_imag"),
+        "target_mode" => s("complex_mean"),
+        "nex_fallback" => s("all_reps"),
+        "precision" => s("single"),
+        "compute" => Meta::None,
+        "use_repetitions"
+        | "nex_target_exclude_input"
+        | "emit_alternate_input"
+        | "emit_heldout_repetitions"
+        | "emit_target_alt"
+        | "repetition_stack"
+        | "skip_nan_samples" => Meta::Bool(false),
+        "acceleration" => Meta::Float(2.0),
+        "peak_velocity" | "venc" | "final_time" | "f_const" | "smoothness" => Meta::Float(1.0),
+        "nu" => Meta::Float(0.01),
+        "length_scale" | "background_amplitude" | "center_fraction" => Meta::Float(0.2),
+        "sampling_sigma" => Meta::Float(0.3),
+        "noise_std" => Meta::Float(0.0),
+        _ => Meta::Float(0.5),
+    }
+}
+
+#[test]
+fn every_registered_family_builds_from_exactly_its_required_options() {
+    for name in super::family::names() {
+        let given: Vec<(String, Meta)> = super::family::declared(name)
+            .unwrap()
+            .iter()
+            .filter(|(_, required)| *required)
+            .map(|(n, _)| ((*n).to_owned(), declared_value(n)))
+            .collect();
+        if let Err(e) = super::family::parse(name, &given) {
+            panic!("{name} refused its declared options: {e}");
+        }
+    }
+}
+
+#[test]
+fn fastmri_composable_reads_its_three_plan_axes() {
+    let mut given: Vec<(String, Meta)> = super::family::declared("universal_fastmri_h5")
+        .unwrap()
+        .iter()
+        .filter(|(_, required)| *required)
+        .map(|(n, _)| ((*n).to_owned(), declared_value(n)))
+        .collect();
+    given.retain(|(n, _)| n != "coil_processing_mode");
+    given.push((
+        "coil_processing_mode".to_owned(),
+        Meta::Str("composable".into()),
+    ));
+    for (axis, value) in [
+        ("coil_combine", "sense"),
+        ("coil_domain", "kspace"),
+        ("coil_channels", "magnitude"),
+    ] {
+        given.push((axis.to_owned(), Meta::Str(value.into())));
+    }
+    if let Err(e) = super::family::parse("universal_fastmri_h5", &given) {
+        panic!("composable fastMRI refused its plan axes: {e}");
+    }
+}

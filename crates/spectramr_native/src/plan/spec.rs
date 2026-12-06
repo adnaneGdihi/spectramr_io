@@ -27,7 +27,8 @@ const SECTIONS: [&str; 9] = [
 const ROLES: [&str; 4] = ["inference", "test", "train", "validation"];
 const CHAIN: [&str; 5] = ["coil", "config", "normalization", "owner_role", "stages"];
 const STAGE: [&str; 5] = ["kind", "options", "placement", "slot", "stages"];
-const DATASET: [&str; 4] = ["kind", "options", "roles", "route"];
+/// `declared` is the raw config (the digest sees it); Rust reads only `kind` and `options`.
+const DATASET: [&str; 5] = ["declared", "kind", "options", "roles", "route"];
 const WRITER: [&str; 2] = ["kind", "options"];
 const COLLATE: [&str; 2] = ["by_role", "strategy"];
 /// Sections Rust does not read: Python's owner records decide their keys.
@@ -237,6 +238,14 @@ fn lookup<'t>(index: &Index<'t>, area: &'static str, kind: &str) -> Res<&'t Row>
 
 fn check(index: &Index<'_>, area: &'static str, kind: &str, options: &[&str]) -> Res<()> {
     let row = lookup(index, area, kind)?;
+    if let Some(r) = row.required.iter().find(|r| !options.contains(&r.as_str())) {
+        return Err(Refusal::new(
+            area,
+            kind,
+            Some(r.as_str()),
+            "required option missing",
+        ));
+    }
     let Some(valid) = &row.options else {
         return match options.first() {
             None => Ok(()),

@@ -40,6 +40,8 @@ pub struct Row {
     pub status: Status,
     /// The option names (a rule's: its values); None when the area reads them at run time.
     pub options: Option<Vec<String>>,
+    /// The options a served kind requires; each must be given.
+    pub required: Vec<String>,
     /// Why a planned or refused row is not served.
     pub reason: Option<String>,
 }
@@ -50,6 +52,7 @@ fn served(area: &'static str, kind: &str, options: Option<Vec<String>>) -> Row {
         kind: kind.to_owned(),
         status: Status::Served,
         options,
+        required: Vec::new(),
         reason: None,
     }
 }
@@ -65,7 +68,16 @@ pub fn plane_table() -> Vec<Row> {
         out.push(served("collate", s, None));
     }
     for f in family::names() {
-        out.push(served("dataset", f, None));
+        let decl = family::declared(f).expect("a registered family declares its options");
+        out.push(Row {
+            options: Some(decl.iter().map(|(n, _)| (*n).to_owned()).collect()),
+            required: decl
+                .iter()
+                .filter(|(_, req)| *req)
+                .map(|(n, _)| (*n).to_owned())
+                .collect(),
+            ..served("dataset", f, None)
+        });
     }
     for l in degrade::listing() {
         let status = match l.status {
@@ -78,6 +90,7 @@ pub fn plane_table() -> Vec<Row> {
             kind: format!("{}/{}", l.source.label(), l.name),
             status,
             options: Some(owned(l.opts)),
+            required: Vec::new(),
             reason: l.reason,
         });
     }

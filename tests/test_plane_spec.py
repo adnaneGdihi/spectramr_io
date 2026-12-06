@@ -38,9 +38,7 @@ def served(spec):
     table = native.plane_table()
     rules = {k: v for k, v in spec.rules.items() if k in table["rule"]}
     chain = {role: {**plan, "stages": (SERVED_STAGE,)} for role, plan in spec.chain.items()}
-    datasets = (
-        {"kind": "universal_fastmri_h5", "route": "kspace", "options": {}, "roles": ("train",)},
-    )
+    datasets = spec.datasets
     collate = {**spec.collate, "strategy": "image"}
     return _with(spec, rules=rules, chain=chain, datasets=datasets, collate=collate)
 
@@ -51,15 +49,8 @@ def test_rust_digest_equals_python_digest(spec, served):
     assert native.plane_spec_check(served.to_bytes()) == served.digest()
 
 
-def test_the_minimal_spec_is_refused_at_its_first_unserved_entry(spec):
-    with pytest.raises(PlaneRefused) as err:
-        native.plane_spec_check(spec.to_bytes())
-    first = min(spec.datasets[0]["options"])  # the family reads DatasetIndex options, not these
-    assert (err.value.area, err.value.kind, err.value.option) == (
-        "dataset",
-        "universal_fastmri_h5",
-        first,
-    )
+def test_a_real_config_plan_is_served_by_rust(spec):
+    assert native.plane_spec_check(spec.to_bytes()) == spec.digest()
 
 
 def test_byte_flips_and_key_order_are_refused(served):

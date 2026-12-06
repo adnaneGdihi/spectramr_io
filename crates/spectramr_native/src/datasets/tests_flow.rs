@@ -59,7 +59,8 @@ fn options(spec: &[f64]) -> Vec<(String, Meta)> {
 }
 
 fn flow(o: &[(String, Meta)]) -> super::super::core::error::Result<Flow> {
-    let opts = Options::new("flow_synthetic", o);
+    let decl = super::family::declared("flow_synthetic")?;
+    let opts = Options::new("flow_synthetic", o, decl);
     let f = Flow::parse(&opts)?;
     opts.finish()?;
     Ok(f)
