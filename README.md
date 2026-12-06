@@ -2343,7 +2343,7 @@ for area, rows in sorted(n.plane_table().items()):
 | Area | Rows | By status | Options |
 |---|---|---|---|
 | `collate` | 7 | served 7 | not yet listed |
-| `dataset` | 7 | served 7 | not yet listed |
+| `dataset` | 16 | served 16 | not yet listed |
 | `degrade` | 92 | planned 3, refused 5, served 84 | listed |
 | `mask` | 13 | served 13 | not yet listed |
 | `rule` | 8 | served 8 | listed |

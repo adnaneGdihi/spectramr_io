@@ -81,11 +81,7 @@ const REGISTRY: &[(&str, Build, Option<&Planned>)] = &[
         build::<super::burgers::Burgers>,
         NOTHING_PLANNED,
     ),
-    (
-        "pde_darcy",
-        build::<super::darcy::Darcy>,
-        NOTHING_PLANNED,
-    ),
+    ("pde_darcy", build::<super::darcy::Darcy>, NOTHING_PLANNED),
     (
         "universal_fastmri_h5",
         build::<super::kspace_h5::Universal>,
