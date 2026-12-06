@@ -12,7 +12,7 @@
 
 use super::super::core::error::Error;
 use super::super::datasets::item::Item;
-use super::super::sample::{Array, Entry as Slot, Meta};
+use super::super::sample::{Array, Entry as Slot, Kind, Meta};
 use super::classes::lift_entries::{affine_array, meta_object};
 use super::classes::tensor::{from_array, torch};
 use super::plane::err;
@@ -24,6 +24,8 @@ use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 /// The plane classes and the default reader, passed by the thin Python class.
 pub struct Classes<'py> {
     pub image: Bound<'py, PyAny>,
+    /// The `LabelMap` class, for a family that serves label images.
+    pub label: Option<Bound<'py, PyAny>>,
     pub subject: Bound<'py, PyAny>,
     pub reader: Bound<'py, PyAny>,
 }
@@ -55,6 +57,16 @@ fn image<'py>(
     tensor: &Bound<'py, PyAny>,
     affine: Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
+    typed(c, &c.image, "intensity", tensor, affine)
+}
+
+fn typed<'py>(
+    c: &Classes<'py>,
+    class: &Bound<'py, PyAny>,
+    kind: &'static str,
+    tensor: &Bound<'py, PyAny>,
+    affine: Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
     let py = tensor.py();
     let empty = intern!(py, "");
     let pair = |k: &Bound<'py, PyString>, v: Bound<'py, PyAny>| {
@@ -65,10 +77,7 @@ fn image<'py>(
         [
             pair(intern!(py, "path"), empty.clone().into_any())?,
             pair(intern!(py, "stem"), empty.clone().into_any())?,
-            pair(
-                intern!(py, "type"),
-                intern!(py, "intensity").clone().into_any(),
-            )?,
+            pair(intern!(py, "type"), PyString::new(py, kind).into_any())?,
             pair(intern!(py, "data"), tensor.clone())?,
             pair(intern!(py, "affine"), affine)?,
         ],
@@ -77,8 +86,7 @@ fn image<'py>(
     attrs.set_item(intern!(py, "check_nans"), false)?;
     attrs.set_item(intern!(py, "reader"), &c.reader)?;
     attrs.set_item(intern!(py, "path"), py.None())?;
-    c.image
-        .call_method1(intern!(py, "_plane_rebuild"), (items, attrs, true))
+    class.call_method1(intern!(py, "_plane_rebuild"), (items, attrs, true))
 }
 
 /// The item as a plane `Subject`, entries in `item.order`.
@@ -112,7 +120,17 @@ pub fn subject<'py>(py: Python<'py>, item: Item, c: &Classes<'py>) -> PyResult<B
         let value = match slot {
             Slot::Image(img) => {
                 let affine = affine_array(py, img.affine())?;
-                image(c, &from_array(py, img.into_data())?, affine)?
+                let label = img.kind == Kind::Label;
+                let data = from_array(py, img.into_data())?;
+                match (label, &c.label) {
+                    (false, _) => image(c, &data, affine)?,
+                    (true, Some(cls)) => typed(c, cls, "label", &data, affine)?,
+                    (true, None) => {
+                        return Err(PyTypeError::new_err(format!(
+                            "{name} is a label image and no LabelMap class was given"
+                        )));
+                    }
+                }
             }
             Slot::Meta(m) if item.plain.contains(name) => meta_object(py, &m)?,
             Slot::Meta(m) => meta_out(py, &m)?,

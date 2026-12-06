@@ -10,7 +10,9 @@
 //!   `source_path` are then the drawn file's (one value per link in the entry).
 //! - Target (`_nex_target`): `m4raw_target`. Extra repetitions (`input_alt`, `heldout_*`,
 //!   `target_alt`, the n2n stack) are `nex::phase_align` onto the input.
-//! - `rss`: `coils::kspace::phase_reference_rss` on every served tensor of a coil volume.
+//! - `rss`: `coils::kspace::phase_reference_rss` on every served tensor of a coil volume; with
+//!   `phase_encode_axis`, the input's acquired lines per slice before the combine as the uint8
+//!   `acquired_pe_support` label `(1, H, W, S)` (`project::acquired`'s `lines`).
 //! - Layout `_to_torchio_stacked`: `(S, C, H, W)` -> `(2C, H, W, S)` `[Re c0, Im c0, ..]`, as float.
 //!
 //! A skipped group raises the owner's validation-split `RuntimeError` text. Equivalence: bitwise
@@ -27,6 +29,7 @@ use super::super::sample::array::PlaneElem;
 use super::super::sample::layout::complex_to_channel_stacked;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
+use super::super::transforms::project::acquired;
 use super::coil::as_float;
 use super::family::{Family, Key};
 use super::held::held_kspace;
@@ -65,6 +68,25 @@ fn reps_stacked<T: Real + PlaneElem>(z: &[Complex<T>], s: [usize; 4]) -> Result<
     let mut out = vec![T::ZERO; 2 * z.len()];
     complex_to_channel_stacked(&moved, &[c, h, w, n], 0, &mut out)?;
     Ok(out)
+}
+
+/// `acquired_pe_support` of the `(S, C, H, W)` input before the combine (`support_volume`).
+fn acquired_support<T: Real + PlaneElem>(
+    z: &[Complex<T>],
+    s: [usize; 4],
+    last: bool,
+) -> Result<Image<'static>> {
+    let [n, c, h, w] = s;
+    let mut moved = vec![Complex::new(T::ZERO, T::ZERO); z.len()];
+    permute_threads(z, &[n, c, h, w], &[1, 2, 3, 0], &mut moved, 1)?;
+    let lines = acquired::lines(&moved, [h, w, n], last);
+    let plane = acquired::support_plane(&lines, [h, w, n], last, 1u8, 0u8);
+    Image::new(
+        Array::owned(&[1, h, w, n], plane)?,
+        None,
+        Kind::Label,
+        Domain::Image,
+    )
 }
 
 /// What `load` gave: the repetitions, their link positions, the link count, the owner's notes.
@@ -190,6 +212,15 @@ where
         }
     }
     stamp(&mut slots, &mut order, &stamps(e, o, link)?);
+    if let Some(last) = o.pe_last.filter(|_| rss) {
+        let at = order
+            .iter()
+            .position(|k| k == "slice_index")
+            .unwrap_or(order.len());
+        order.insert(at, "acquired_pe_support".into());
+        let support = acquired_support(reps.input(), s4, last)?;
+        slots.push(("acquired_pe_support".into(), Slot::Image(support)));
+    }
     Ok(Item {
         subject: Subject::new(slots)?,
         links,

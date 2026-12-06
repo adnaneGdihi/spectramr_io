@@ -1378,7 +1378,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 13 | IsmrmrdKspaceDataset | ismrmrd_dataset.py:78 | G | ISMRMRD | file: NUFFT RSS recon, `kspace`, `trajectory` | nominal sibling by glob | planned (G): the index and the k-space/trajectory read are portable now (not started); the adjoint waits on `kernels/nufft` and will raise naming it |
 | 14 | KspaceVolume / HeaderVoxel | kspace_volume_stack.py:169,97 | B | HDF5 | NEX-merged coil volume, voxel mm | content's repetitions | planned (B) for I/O; ESPIRiT/SENSE stay torch |
 | 15 | CoilMapSource | m4raw_coil_map_source.py:36 | B | `.pt` | store: maps per group | group key | planned (B) read; estimation stays Python |
-| 16 | M4RawRepetitionDataset | m4raw_dataset.py:791 | B | HDF5 | group or group x slice: `input`/`measured_kspace` (2C,H,W,S), NEX `target`, ids, `contrast_idx` | repetition groups; cross-contrast | **ported** (partial) for the single-contrast route, group and slice records, below; `input_repetition: random` served (keyed draw, below); raises kept: the cross-contrast route, `r2r`/`nullspace_r2r`, `nex_registration`, the coil-map and noise-covariance stores, `phase_encode_axis` under `rss`, `substitute_unreadable_groups` |
+| 16 | M4RawRepetitionDataset | m4raw_dataset.py:791 | B | HDF5 | group or group x slice: `input`/`measured_kspace` (2C,H,W,S), NEX `target`, ids, `contrast_idx` | repetition groups; cross-contrast | **ported** (partial) for the single-contrast route, group and slice records, below; `input_repetition: random` served (keyed draw, below); raises kept: the cross-contrast route, `r2r`/`nullspace_r2r`, `nex_registration`, the coil-map and noise-covariance stores, `substitute_unreadable_groups` |
 | 17 | InputRepetitionDraw | m4raw_input_repetition.py:89 | B | — | draw for #16 | — | **ported** in #16 (`datasets/m4raw_draw.rs`): keyed on (scope root, pass, item); distribution-only (the owner's stream is unkeyed per process) |
 | 18 | NexShiftStore | m4raw_nex_shift_store.py:96 | B | npz | store for #16 | shift key | planned (B) |
 | 19 | NoiseCovarianceStore | m4raw_noise_covariance_store.py:119 | B | Σn file | store for #16 | covariance key | planned (B) |
@@ -1500,7 +1500,11 @@ tensor), then `target` and `kspace` (one image, two names) or `kspace_reps` unde
 the optional `input_alt`, `heldout_a`/`heldout_b`/`heldout_b_present`, `target_alt`/
 `target_alt_present`; stamps `contrast_idx` int64, `file_id`, `subject_id`, `repetition_group`,
 `repetition_index`, `source_path`, `contrast`, `kspace_scale` float32 0-d 1.0, `kspace_normalized`
-(a Python bool), `slice_index` int64 on slice records. Identity affine.
+(a Python bool), `acquired_pe_support` (uint8 `LabelMap` `(1, H, W, S)`, under `rss` with
+`phase_encode_axis`: the input's lines with energy per slice before the combine, through
+`project::acquired`'s `lines`, bitwise), `slice_index` int64 on slice records. Identity affine.
+`phase_encode_axis` outside `rss` is unread by the owner (`m4raw_dataset.py:2326`) and by the
+plane; it is the run-wide acquisition axis, so it is not refused.
 `input_repetition: random` (`datasets/m4raw_draw.rs`): the input is a drawn loaded repetition `k`,
 moved to the front with the others in order, as `_nex_target` reorders (`m4raw_dataset.py:1994`);
 `input_alt` is the owner's `(k + 1) % n` and the `rep_pair` target the drawn `j`, both at their

@@ -169,7 +169,8 @@ impl DatasetIndex {
 
     /// Item `i` as a plane `Subject` of `subject_cls` with `image_cls` images (`datasets_item`);
     /// `notes` is called with the owner's warnings for the item, when there are any.
-    #[pyo3(signature = (i, image_cls, subject_cls, reader, notes = None))]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (i, image_cls, subject_cls, reader, notes = None, label_cls = None))]
     fn get<'py>(
         &self,
         py: Python<'py>,
@@ -178,6 +179,7 @@ impl DatasetIndex {
         subject_cls: Bound<'py, PyAny>,
         reader: Bound<'py, PyAny>,
         notes: Option<Bound<'py, PyAny>>,
+        label_cls: Option<Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let e = self.index.entry(i).map_err(err)?;
         let key = if self.family.draws() {
@@ -191,6 +193,7 @@ impl DatasetIndex {
         }
         let classes = Classes {
             image: image_cls,
+            label: label_cls,
             subject: subject_cls,
             reader,
         };

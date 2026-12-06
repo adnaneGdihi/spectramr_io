@@ -39,6 +39,8 @@ pub struct Options {
     pub target_alt: bool,
     pub stack: bool,
     pub draw: InputDraw,
+    /// `phase_encode_axis` under `rss` (given only then): `true` for -1, `false` for -2.
+    pub pe_last: Option<bool>,
 }
 
 impl Options {
@@ -69,8 +71,24 @@ impl Options {
             }
         };
         let draw = InputDraw::parse(o, target)?;
+        let pe_last = match o
+            .given("phase_encode_axis")
+            .then(|| o.maybe_int("phase_encode_axis"))
+        {
+            None => None,
+            Some(v) => match v? {
+                Some(-1) => Some(true),
+                Some(-2) => Some(false),
+                v => {
+                    return Err(Error::Value(format!(
+                        "M4Raw phase_encode_axis={v:?}: -1 or -2"
+                    )));
+                }
+            },
+        };
         Ok(Options {
             draw,
+            pe_last,
             use_repetitions: o.flag("use_repetitions")?,
             target,
             loo: o.flag("nex_target_exclude_input")?,
