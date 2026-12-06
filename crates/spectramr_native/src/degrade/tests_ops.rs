@@ -1,5 +1,6 @@
 //! The ported kernels: thread-count independence, batch invariance, non-finite input, and
 //! scalar references for the ops whose arithmetic has no FFT.
+//! `imperfect_inversion` needs `qmaps` inputs `run` does not pass: `test_degrade_catalogue2.py` covers it.
 
 use super::tests::run;
 use super::*;
@@ -53,6 +54,14 @@ const REGISTRY: &[&str] = &[
     "dielectric_b1",
     "metal_artifact",
     "geometric_warp",
+    "slice_pve",
+    "tse_t2_blur",
+    "t1_shot_blur",
+    "flow_voids",
+    "gradient_nonlinearity",
+    "gradwarp_residual",
+    "gradient_scaling_drift",
+    "imperfect_fat_sat",
 ];
 const CORE: &[&str] = &[
     "gaussian_noise",

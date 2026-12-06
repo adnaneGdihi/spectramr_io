@@ -11,12 +11,25 @@
 //! in mode order), `sin`/`cos` libm against SLEEF, `θ amp / peak` as torch's `reciprocal(peak) *
 //! (θ amp)`; the sampling bitwise given the grid. Peak memory: the grid and the field, `4 H W`
 //! float32, beyond the output.
+//!
+//! D21 `gradient_nonlinearity` (`slice2d/geometric.py::_delegate_gradient_nl` ->
+//! `digital_twin/image_geometry.py::simulate_gradient_nonlinearity`): one cubic displacement per
+//! call, `d = Σ c_pq x^p y^q` over the seven monomials of order 2 and 3 on the `linspace(-1, 1)`
+//! grid, `c = f32(randn f32(256 severity))`, `severity = θ max_severity` unless `severity` is given
+//! (raises with a changed endpoint), then `clamp(X + dx, -1, 1)`, `clamp(Y + dy, -1, 1)` and the same
+//! sampling. No θ shortcut: at θ = 0 the identity grid still resamples, as the owner's. Draw `randn`,
+//! 20 normals per call (`torch.randn(2, 10)` under `rng_scope(seed)`: the `dx` row, then `dy`;
+//! columns 0-2 are zeroed). The owner's `max_order` and `sh_coefficients`, which its `**kw` drops,
+//! raise here. Equivalence given the draws: the monomials bitwise, the sum in float64 rounded once
+//! (the owner's `basis @ c` is a BLAS float32 `sgemv` of unstated order); the sampling bitwise given
+//! the grid. Peak memory: the grid, `2 H W` float32.
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::interp::grid_sample::{Padding, grid_sample_2d};
 use super::super::kernels::select::peak_abs;
 use super::super::masks::traj::linspace_f32;
 use super::draws::Kind;
+use super::kspace::table;
 use super::{Applied, C32, Ctx};
 
 pub(super) fn geometric_warp(ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Applied> {
@@ -39,7 +52,7 @@ pub(super) fn geometric_warp(ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Ap
         out.copy_from_slice(x);
         return Ok(Applied::Done);
     }
-    let [b, c, h, w] = ctx.shape;
+    let [_, _, h, w] = ctx.shape;
     let r = ctx.draw("rand", Kind::Uniform, 1, 3 * modes)?.sample(0)?;
     let (ys, xs) = (linspace_f32(-1.0, 1.0, h), linspace_f32(-1.0, 1.0, w));
     let (pi, two_pi) = (std::f64::consts::PI as f32, std::f64::consts::TAU as f32);
@@ -70,12 +83,18 @@ pub(super) fn geometric_warp(ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Ap
     for i in 0..h * w {
         grid.extend([xs[i % w] + dx[i] * s, ys[i / w] + dy[i] * s]);
     }
+    sample_each(ctx, x, out, &grid)
+}
+
+/// Every sample's complex image sampled at one `[H, W, 2]` grid (border, align_corners true).
+fn sample_each(ctx: &Ctx, x: &[C32], out: &mut [C32], grid: &[f32]) -> Result<Applied> {
+    let [b, c, h, w] = ctx.shape;
     let n = c * h * w;
     for (img, dst) in x.chunks_exact(n).zip(out.chunks_exact_mut(n)).take(b) {
         grid_sample_2d(
             img,
             [1, c, h, w],
-            &grid,
+            grid,
             [h, w],
             dst,
             Padding::Border,
@@ -84,4 +103,43 @@ pub(super) fn geometric_warp(ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Ap
         )?;
     }
     Ok(Applied::Done)
+}
+
+/// `v^p` as torch's `pow` with a scalar exponent: 1, `v`, `v v`, `v v v`.
+fn pow_f32(v: f32, p: u8) -> f32 {
+    match p {
+        0 => 1.0,
+        1 => v,
+        2 => v * v,
+        _ => v * v * v,
+    }
+}
+
+/// The order-2 and order-3 monomials `x^p y^q` of `_build_2d_polynomial_basis(max_order=3)`, in
+/// its column order from column 3 (columns 0-2, orders 0 and 1, carry zero coefficients).
+const GNL_TERMS: [(u8, u8); 7] = [(0, 2), (1, 1), (2, 0), (0, 3), (1, 2), (2, 1), (3, 0)];
+
+pub(super) fn gradient_nonlinearity(ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Applied> {
+    let axis = "gradient_nonlinearity";
+    let (given, max) = ctx.endpoint_override(axis, "severity", "max_severity", 7e-5)?;
+    let severity = given.unwrap_or(ctx.theta * max);
+    let [_, _, h, w] = ctx.shape;
+    let r = ctx.draw("randn", Kind::Normal, 1, 20)?.sample(0)?;
+    let scale = (severity * 256.0) as f32;
+    let c: Vec<f64> = r.iter().map(|&v| (v * scale) as f64).collect();
+    let (ys, xs) = (linspace_f32(-1.0, 1.0, h), linspace_f32(-1.0, 1.0, w));
+    let grid = table(h, 2 * w, ctx.threads, |y, row| {
+        for (i, pair) in row.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            let (xv, yv) = (xs[i], ys[y]);
+            let (mut dx, mut dy) = (0f64, 0f64);
+            for (k, &(p, q)) in GNL_TERMS.iter().enumerate() {
+                let m = (pow_f32(xv, p) * pow_f32(yv, q)) as f64;
+                dx += m * c[3 + k];
+                dy += m * c[13 + k];
+            }
+            pair[0] = (xv + dx as f32).clamp(-1.0, 1.0);
+            pair[1] = (yv + dy as f32).clamp(-1.0, 1.0);
+        }
+    })?;
+    sample_each(ctx, x, out, &grid)
 }

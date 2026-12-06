@@ -20,7 +20,19 @@ native = pytest.importorskip("spectramr_native")
 GOLDENS = Path(__file__).parent / "goldens"
 FILES = {
     f: np.load(GOLDENS / f"degrade_catalogue_{f}_golden.npz")
-    for f in ("motion", "fieldwarp", "inputs", "field", "transmit", "geometry")
+    for f in (
+        "motion",
+        "fieldwarp",
+        "inputs",
+        "field",
+        "transmit",
+        "geometry",
+        "sequence",
+        "flow2",
+        "warp2",
+        "prep",
+        "fatsat",
+    )
 }
 FFT_RTOL = 1e-6
 #: Owners that return ``x`` at θ = 0 (bitwise there); the others run their arithmetic.
@@ -31,6 +43,14 @@ IDENTITY_AT_ZERO = {
     "b1_transmit",
     "dielectric_b1",
     "metal_artifact",
+    "slice_pve",
+    "tse_t2_blur",
+    "t1_shot_blur",
+    "flow_voids",
+    "gradwarp_residual",
+    "gradient_scaling_drift",
+    "imperfect_inversion",
+    "imperfect_fat_sat",
 }
 
 
@@ -127,6 +147,17 @@ LAYOUTS = {
     "b1_transmit": lambda: {"rand": uniform("b1_transmit", 16 * B, np.float32)},
     # torch.rand(3, n_modes, 1, 1) once per call.
     "geometric_warp": lambda: {"rand": uniform("geometric_warp", 15, np.float32)},
+    "gradient_nonlinearity": lambda: {"randn": normal("gradient_nonlinearity", 20)},
+    "gradwarp_residual": lambda: {"randn": normal("gradwarp_residual", 48 * B)},
+    "gradient_scaling_drift": lambda: {
+        "rand": uniform("gradient_scaling_drift", 3 * B, np.float32)
+    },
+    # Stride 32: the B0 field's 16 uniforms, then the fat field's.
+    "imperfect_fat_sat": lambda: {
+        "rand": uniform("imperfect_fat_sat", 32 * B, np.float32).reshape(B, 32)[:, :16].ravel(),
+        "fat": uniform("imperfect_fat_sat", 32 * B, np.float32).reshape(B, 32)[:, 16:].ravel(),
+    },
+    "flow_voids": lambda: {"rand": uniform("flow_voids", 11 * B, np.float32)},
     # Stride 4: the centre's three uniforms, then z0.
     "metal_artifact": lambda: {
         "rand": uniform("metal_artifact", 4 * B, np.float32).reshape(B, 4)[:, :3].ravel(),
@@ -255,10 +286,15 @@ def test_an_input_the_op_does_not_read_raises():
 
 
 def test_the_unit_voxel_given_is_the_unknown_voxel():
-    # b1_transmit's owner grid is per-FOV without a voxel size and isotropic mm with one.
-    for axis in sorted(VOXEL_AXES - {"b1_transmit"}):
+    # Owners whose result reads the size: b1_transmit's grid is per-FOV without one, flow_voids'
+    # slice defaults to 5 mm, gradwarp_residual's grid is in mm.
+    t1 = np.full(X.shape[2:], 800.0, np.float32)
+    needs = {"imperfect_inversion": ({"ti_ms": 600.0}, {"qmaps.t1": t1, "qmaps.pd": t1 / 800})}
+    for axis in sorted(VOXEL_AXES - {"b1_transmit", "flow_voids", "gradwarp_residual"}):
+        opts, maps = needs.get(axis, (None, {}))
         np.testing.assert_array_equal(
-            degrade(axis, X, 0.7), degrade(axis, X, 0.7, inputs={"voxel_mm": [1.0, 1.0, 1.0]})
+            degrade(axis, X, 0.7, options=opts, inputs={"voxel_mm": None, **maps}),
+            degrade(axis, X, 0.7, options=opts, inputs={"voxel_mm": [1.0, 1.0, 1.0], **maps}),
         )
 
 

@@ -245,3 +245,12 @@ def test_pool_is_explicit_for_the_pooled_core_ops():
         degrade("core_library", "contrast", x, 0.6, pool="batch")
     with pytest.raises(ValueError, match="pools no statistic"):
         degrade("core_library", "gamma", x, 0.6, pool="call")
+
+
+def test_core_rician_at_zero_theta_keeps_torchs_signed_zeros():
+    # Ruling: torch's x + 0 sigma n turns a -0.0 part into +0.0 where the draw is positive.
+    x, draws, want = golden("core_library", "rician_noise", "complex", 0.0)
+    got = degrade("core_library", "rician_noise", x, 0.0, draws=draws)
+    np.testing.assert_array_equal(got.view(np.uint32), want.view(np.uint32))
+    flipped = got.view(np.uint32) != x.view(np.uint32)
+    assert flipped.sum() == 1 and not np.signbit(got.view(np.float32)[flipped]).any()

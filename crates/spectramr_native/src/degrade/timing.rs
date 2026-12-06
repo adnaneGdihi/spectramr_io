@@ -20,6 +20,21 @@ pub(super) fn line_times(h: usize, tr_s: f64) -> Vec<f64> {
     (0..h).map(|ky| (ky as f64 * tr_s) as f32 as f64).collect()
 }
 
+/// Acquisition rank of each line `ky < h` of a one-partition 2-D k-space, `shot_index(times, h)`
+/// of `sequence_common.ordered_line_times`: `ky` (linear), or by `|ky - h // 2|` with ties to the
+/// lower `ky` (centric: `acquisition_timing._volume`'s stable argsort of the radius).
+pub(super) fn line_rank(h: usize, centric: bool) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..h).collect();
+    if centric {
+        order.sort_by_key(|&ky| ky.abs_diff(h / 2));
+    }
+    let mut rank = vec![0; h];
+    for (r, &ky) in order.iter().enumerate() {
+        rank[ky] = r;
+    }
+    rank
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Trace {
     Breathing,
@@ -90,5 +105,12 @@ mod tests {
         let top = u.iter().cloned().fold(0.0, f64::max);
         assert!((top - 1.0).abs() < 1e-6 && u.iter().all(|v| (0.0..=1.0).contains(v)));
         assert_eq!(line_times(3, 0.1)[1], 0.1f32 as f64);
+    }
+
+    #[test]
+    fn the_centric_rank_starts_at_the_centre_ties_to_the_lower_line() {
+        assert_eq!(line_rank(5, true), [3, 1, 0, 2, 4]);
+        assert_eq!(line_rank(6, true), [5, 3, 1, 0, 2, 4]);
+        assert_eq!(line_rank(4, false), [0, 1, 2, 3]);
     }
 }

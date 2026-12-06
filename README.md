@@ -746,14 +746,14 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 16 | registry | b0_geometric_distortion (D10b) | iv | img | `poly2` field + `kernels::interp::bicubic` perturbation, `grid_sample_2d` (border, align_corners true) (`degrade/geometric.rs`) | global: 6 + h w normals per sample | ported |
 | 17 | registry | bias (D11) | i | img | smooth log field (`cos`, `exp`), `linspace` | gen: 4 uniforms per sample | ported |
 | 18 | registry | t2star_blur (D12) | ii | k | FFT, exponential readout window | none | ported |
-| 19 | registry | slice_pve (D13) | vii | img | readout blur (`kernels/conv`) | none | planned |
+| 19 | registry | slice_pve (D13) | vii | k | FFT, readout Gaussian per column (`kspace::through_kspace_unless_one`, `windows.rs`) | none | ported |
 | 20 | registry | eddy (D14) | iii | k | FFT, per-line phase per sample | global: 2 normals per sample | ported |
 | 21 | registry | spike (D15) | ii | k | FFT, Bernoulli hits shared by coils, Box-Muller values (`interference::spike_noise`; not torchio's `Spike`) | global: n + 2Cn uniforms per sample | ported |
 | 22 | registry | chemical_shift (D16) | iv | k | FFT, water + shifted fat per kx (`kspace::ramp`, `degrade/chemical.rs`); scalar fat fraction only | none | ported |
 | 23 | registry | susceptibility (D17) | iv | img | `bicubic` χ map, dipole kernel through an FFT pair, phase + dropout (`degrade/dipole.rs`) | gen: (H//16+1)(W//16+1) normals per sample | ported |
 | 24 | registry | coil_miscal (D18) | iv | img | smooth ratio map (`cos`), torch `linspace` (`masks::traj::linspace_f32`) | gen: 12 uniforms per sample | ported |
 | 25 | registry | geometric_warp (D20) | vi | img | Fourier-mode displacement on torch `linspace`, `grid_sample` (border, align_corners true) of the complex image (`degrade/geowarp.rs`) | gen: `3 n_modes` uniforms per call | ported |
-| 26 | registry | gradient_nonlinearity (D21) | vi | img | warp | global | planned |
+| 26 | registry | gradient_nonlinearity (D21) | vi | img | cubic polynomial grid, `grid_sample_2d` (border, align_corners true) (`geowarp.rs`) | global: 20 normals per call | ported |
 | 27 | registry | magic_angle (D22) | iv | img | object support (`degrade/support.rs`), collagen ellipses on its float64 CDF, T2 gain (`degrade/magic.rs`); `foreground_mask` input | global: 194 uniforms per sample | ported |
 | 28 | registry | concomitant_phase (D23) | iii | img | quadratic phase map, torch `linspace` | none | ported |
 | 29 | registry | partial_fourier (D24) | ii | k | FFT, last lines zeroed (`kspace::scale`); `ky` only (the loader cannot pass `axis`) | none | ported |
@@ -765,11 +765,11 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 35 | registry | metal_artifact (D35) | iv | img | dipole field, GRE `sinc` dephasing, bilinear forward splat in `scatter_add_` order (`degrade/metal.rs`) | gen: 3 + 1 uniforms per sample (second generator `seed + 1`) | ported |
 | 36 | registry | chemical_shift_phase (D36) | iv | img | smooth random field (`degrade/smooth.rs`), fat-water gain (`degrade/fat_water.rs`); `fat_map` input | gen: 16 uniforms per sample | ported |
 | 37 | registry | flow_ghosts (D37) | iii | k | seeded disc vessel map, FFT, per-line modulation | gen: 11 uniforms per sample | ported |
-| 38 | registry | flow_voids (D38) | vii | img | vessel mask | gen | planned |
+| 38 | registry | flow_voids (D38) | vii | img | vessel map (`flow.rs::vessels`, shared with flow_ghosts), real gain | gen: 11 uniforms per sample | ported |
 | 39 | registry | inflow_enhancement (D39) | — | — | — | — | refused: no 2-D slice implementation ("a single slice has no entry depth") |
 | 40 | registry | b0_drift (D40) | iv | k | line times, readout line shift (`motion::shift_lines`) or EPI PE shift (`degrade/drift.rs`) | none | ported |
 | 41 | registry | gradient_delay (D41) | iii | k | PE-only FFT (`kspace::fftc`), odd/even readout ramp | none | ported |
-| 42 | registry | gradient_scaling_drift (D42) | vi | k | FFT, scaling | gen | planned |
+| 42 | registry | gradient_scaling_drift (D42) | vi | k | FFT, per-state FOV scale (`slab::warp_slab`), per-line state gather (`warp::pose_lines_by`) (`gradwarp.rs`) | gen: 3 uniforms per sample | ported |
 | 43 | registry | mechanical_vibration (D43) | iii | k | FFT, per-line shift ramp per sample (`kspace::ramp`) | gen: 2 uniforms per sample | ported |
 | 44 | registry | correlated_coil_noise (D44) | v | k | FFT, Cholesky (`kernels::linalg::chol`), coil mixing (`kernels::linalg::mix`), complex normals; synthetic covariance only | gen: 2 x N normals per sample | ported |
 | 45 | registry | emi_burst (D45) | ii | k | FFT, contiguous line run, complex normals | ctl: 1 uniform per sample; gen: 2 x C n W normals | ported |
@@ -780,24 +780,24 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 50 | registry | coil_dropout (D50) | v | k | `coils/dropout.rs` (`d50_*`), per-plane FFT for `partial` | ctl: C + 1 uniforms per sample | ported (multicoil) |
 | 51 | registry | b1_transmit (D51) | iv | img | centre-bright + `smooth_field` map on `field_coords` (`degrade/grid.rs`), `object_support`, calibration and signal ratio (`degrade/transmit_signal.rs`); `kappa_map` input | gen: 16 uniforms per sample | ported |
 | 52 | registry | dielectric_b1 (D52) | iv | img | standing wave on the mm grid, calibration and signal ratio (`degrade/transmit.rs`) | none | ported |
-| 53 | registry | imperfect_fat_sat (D53) | vii | img | signal model | gen | planned |
-| 54 | registry | imperfect_inversion (D54) | vii | img | signal model | gen | planned (subject input: qmaps) |
-| 55 | registry | sar_limited_flip (D55) | vii | img | signal model | none | planned |
+| 53 | registry | imperfect_fat_sat (D53) | vii | img | two `smooth::smooth_field`s, p99 (`quantile_torch_threads`), `support::object_support_by`, in-phase add (`transmit_prep.rs`) | gen + `_fat_seed` gen: 16 + 16 uniforms per sample | ported |
+| 54 | registry | imperfect_inversion (D54) | vii | img | inversion signal from `qmaps.t1`, `qmaps.pd` (`inputs::lifted_map`), in-phase add (`transmit_prep.rs`) | none | ported (subject input: qmaps) |
+| 55 | registry | sar_limited_flip (D55) | vii | img | full EPG FSE train (`physics/epg.py:120`, a new kernel), `tse_forward.echo_index` | none | planned: unblocked, not started (needs the EPG port) |
 | 56 | registry | fov_foldover (D56) | ii | image | per-sample support, PE zero-pad to 3 H, PE-only FFT (`kspace::fftc`), replica filter, FOV window; `axes='pe'` only on a slice | none | ported |
-| 57 | registry | tse_t2_blur (D57) | vii | img | echo-train k-space filter | none | planned |
-| 58 | registry | t1_shot_blur (D58) | vii | img | shot k-space filter | none | planned |
-| 59 | registry | offres_blur_noncartesian (D59) | iv | img | FFT, blur | gen | planned |
+| 57 | registry | tse_t2_blur (D57) | vii | k | FFT, per-line T2 weight (`kspace::through_kspace`, `timing::line_rank`) (`sequence.rs`) | none | ported |
+| 58 | registry | t1_shot_blur (D58) | vii | k | FFT, per-line T1-recovery weight (as 57) | none | ported |
+| 59 | registry | offres_blur_noncartesian (D59) | iv | img | FFT, blur | gen | planned: blocked, needs a NUFFT |
 | 60 | registry | slice_crosstalk (D60) | — | — | — | — | refused: no 2-D slice implementation ("no neighbouring slice") |
 | 61 | registry | through_plane_pve (D61) | — | — | — | — | refused: no 2-D slice implementation ("needs the slice axis D") |
 | 62 | registry | spin_history (D62) | — | — | — | — | refused: no 2-D slice implementation ("needs the slice axis") |
 | 63 | registry | off_resonance_slice_shift (D63) | — | — | — | — | refused: no 2-D slice implementation ("needs the slice axis") |
-| 64 | registry | gfactor_noise (D64) | v | img | g-factor map (`kernels/linalg`), normals | gen | planned |
-| 65 | registry | pi_residual_aliasing (D65) | v | img | SENSE (`kernels/linalg`) | gen | planned (multicoil) |
-| 66 | registry | cs_recon_artifacts (D66) | vii | img | FFT, iterative soft threshold | gen | planned |
+| 64 | registry | gfactor_noise (D64) | v | img | g-factor map (`kernels/linalg`), normals | gen | planned: owner decision pending |
+| 65 | registry | pi_residual_aliasing (D65) | v | img | SENSE (`kernels/linalg`) | gen | planned (multicoil): owner decision pending |
+| 66 | registry | cs_recon_artifacts (D66) | vii | img | FFT, iterative soft threshold | gen | planned: unblocked, not started (20 ISTA iterations with Haar, a new kernel) |
 | 67 | registry | recon_apodization (D67) | ii | k | FFT, separable hamming/hann/fermi window | none | ported |
 | 68 | registry | zero_fill_interp (D68) | ii | k | FFT, central box | none | ported |
-| 69 | registry | gradwarp_residual (D69) | vi | img | warp, blur | none | planned |
-| 70 | registry | field_contrast (D70) | vii | img | signal model | none | planned (subject input: qmaps) |
+| 69 | registry | gradwarp_residual (D69) | vi | img | 16-term cubic displacement, `slab::warp_slab` (border) (`gradwarp.rs`) | gen: 48 normals per sample | ported |
+| 70 | registry | field_contrast (D70) | vii | img | ULF stage-1 signal ratio (`DifferentiableULFForwardOperator` through `ifft2c`), support-mean rescale | none | planned (subject input: qmaps): unblocked, not started |
 | 71 | core | gaussian_noise | i | either | std (unbiased) of the magnitude, normals | gen: N (real) or 2 x N (complex) normals, whole tensor | ported |
 | 72 | core | rician_noise | i | either | as 71, `sqrt`, `sign` | gen: 2 x N normals, whole tensor | ported |
 | 73 | core | gaussian_blur | ii | img | separable Gaussian, torch `reflect` = scipy `mirror` (`kernels::conv::correlate1d_threads`) | none | ported |
@@ -806,12 +806,45 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 76 | core | bias_field | i | either | linear field, `linspace` | gen: 2 uniforms | ported |
 | 77 | core | gamma | i | either | `pow` on the magnitude | gen: 1 uniform | ported |
 | 78 | core | contrast | i | either | mean, scale about it | gen: 1 uniform | ported |
-| 79-92 | twin | motion, noise, b0, b1, undersampling, gibbs, chemical_shift, eddy_current, spike_noise, rf_zipper, rf_crosstalk, b0_distortion, gradient_nonlinearity, magic_angle | tw | k / img | the `DigitalTwinSimulator` forward pass with one stage on | seeded per call | planned: the isolated twin forward is not characterised yet |
+| 79-92 | twin | motion, noise, b0, b1, undersampling, gibbs, chemical_shift, eddy_current, spike_noise, rf_zipper, rf_crosstalk, b0_distortion, gradient_nonlinearity, magic_angle | tw | k / img | the `DigitalTwinSimulator` forward pass with one stage on, then receiver noise at its clean anchor | global, under `rng_scope` | planned: characterised (table below), none ported; two owner decisions open |
+
+Twin stages (`twin_native/<axis>`, characterised 2026-12-05 on `(2, 2, 16, 12)` complex64, CPU,
+θ in {0, 0.37, 1}; scratch scripts in the session's cache, not in the repository). Every stage is
+`ifft2c(K(fft2c(x)) + n)` with `n` the twin's receiver noise at its clean anchor (σ = 1e-5 of the
+per-sample k-space RMS, `digital_twin/receiver_noise.py:12`), which `isolated()` keeps on
+(`severity.py:71`), so θ = 0 is never `x` (7.9e-6 to 9.9e-6 of the max). θ maps to the stage's
+corruption factor directly (linear schedule). No stage has a parameter, a network or a gradient,
+so none stays torch for that reason. "nz": error with the noise normals zeroed, of the max.
+
+| stage | relation to a registry op (loader defaults) | nz error | stage draws | port |
+|---|---|---|---|---|
+| b0 | `b0` at θ' = 0.3 θ | bitwise | 6 normals per sample | point at `b0` + noise |
+| b0_distortion | `b0_geometric_distortion` with `max_b0_strength 0.3, dwell_time 1e-5, sequence "epi"`; different on purpose from the registry default (spin_warp, 5e-5) | 1.2e-7 | 10 normals per sample here | point at the op with those kwargs + noise |
+| b1 | none: `bias`'s field and four uniforms with the gain `sin(π/2 clamp(1 + 0.2 θ P, 0.3, 1.7))` | (closed form) bitwise | 4 uniforms per sample | new computation + noise |
+| chemical_shift | `chemical_shift`, `max_shift_pixels = 0.01171875 W` | bitwise | none | point at the op + noise |
+| eddy_current | `eddy` at θ' = 0.02 θ | bitwise | 2 normals per sample | point at the op + noise |
+| gibbs | `gibbs`, `min_truncation_radius 0.85` | bitwise | none | point at the op + noise |
+| gradient_nonlinearity | `gradient_nonlinearity`, `max_severity 2e-6` | 1.2e-7 | `randn(2, 10)` per call | point at the op + noise |
+| magic_angle | `magic_angle`, `collagen_fraction 0.05` (registry default 0.30, different on purpose) | 1.1e-7 | `rand(B, 194)` per call | point at the op + noise |
+| motion | `rigid_motion` with translation 5 θ px and rotation 0.05 θ; the registry hard-codes rotation 0.1 θ (`slice2d/motion.py:171`) | 1.8e-7 | 2 H + min(8, H) uniforms per sample | needs a θ-scaled rotation knob first, then point + noise |
+| noise | `complex_gaussian` with `snr_max_db 96.99` and a drawn `snr_min_db = 6.99 + 15 u` per call | bitwise / 1.1e-7 | 1 uniform per call, 2 normal fields per sample | the op's kernel with one extra control draw |
+| rf_crosstalk | none: one per-point k-space window `(1 - f) + f exp(-8π²(fx² + fy²))`, f = 0.05 θ | 1.3e-7 | none | new computation + noise |
+| rf_zipper | `emi`'s tone with one tone at a fixed position (0.25 W px) and `max_amp_ratio 0.15` | 1.2e-7 | H + C uniforms per sample | point at `emi`'s tone kernel with the position as a parameter |
+| spike_noise | `spike`, `max_probability 0.01` | bitwise | n + 2 C n uniforms per sample | point at the op + noise |
+| undersampling | `cartesian_undersamp`, `R_max 4`, applied after the noise; at θ = 0 the registry returns `x`, the twin does not | bitwise for θ > 0 | `randperm` per call, after the noise draws | point at the op; the draw position is an owner decision |
+
+With the noise on, each pointing stage equals its registry op followed by `complex_gaussian(θ = 0,
+snr_max_db = 96.99)` bitwise (b0_distortion, gradient_nonlinearity, magic_angle, motion) or within
+2.3e-7 (the k-space ops: one extra FFT pair; a fused kernel is expected bitwise, not run). Open for
+the owner: keep the clean-anchor noise in a port (dropping it moves every output by about 1e-5 of the
+max); and whether undersampling's mask is drawn after the noise, as the twin does, which makes a
+slice's mask depend on the number of slices in the call. The twin binder passes no `voxel_mm`, so
+motion is 5 px whatever the spacing.
 
 For the planned rows the primitives and draws columns come from the inventory's static scan and a
 grep of the RNG calls per kernel module, not from reading each kernel: check a row before relying on it.
 
-Totals: 58 ported, 29 planned (14 of them twin stages), 5 refused, 0 out of scope.
+Totals: 67 ported, 20 planned (14 of them twin stages), 5 refused, 0 out of scope.
 
 ### Parity of the ported pairs (`tests/test_degrade_signal.py`)
 
@@ -903,6 +936,8 @@ rule on once):
 |---|---|---|---|
 | gibbs, emi, nyquist_ghost, partial_fourier, spike, rigid_motion, b0 | NaN/inf, θ = 0 | rounds through the FFT pair: NaN over the whole plane | returns `x` (`|x|` for a real input) |
 | b0 | NaN/inf, θ > 0 | image-space factor between an FFT pair: NaN over the plane | multiplies in image space: only the input's non-finite pixels |
+| coil_miscal | NaN/inf | a NaN of torch's sign | a NaN: the sign of NaN on non-finite input is not part of the contract for that op |
+| core rician_noise | complex, θ = 0 | `x + 0 σ n`: a `-0.0` part becomes `+0.0` where the draw is positive | the same bits (torch's result; `test_degrade_signal.py::test_core_rician_at_zero_theta_keeps_torchs_signed_zeros`) |
 | core gaussian_blur | NaN/inf | depthwise conv turns an inf's neighbours into NaN | the input's non-finite set dilated by the kernel (a subset of the owner's) | Native draws: each new op equals its output with the stream injected at the
 documented layout; radial's kept cells grow as θ falls; flow_ghosts' ghost field is linear in θ;
 rigid translation satisfies `r(2θ) = r(θ)^2`. Throughput of these five (same protocol as below, one run, ms,
@@ -971,6 +1006,27 @@ is at most `θ max_amplitude_px` and grows with θ. Owner semantics kept on purp
 `voxel_mm=None` is the per-FOV unit grid, not the 1 mm voxel (they differ on a non-square plane).
 Native differences: `t1_ms` is a number only (a T1 map raises), and `kappa_map` keeps the input's
 dtype where a float64 map promotes the owner's output to float64.
+
+Session 8 (`degrade_catalogue_{sequence,flow2,warp2,prep,fatsat}_golden.npz`, `(2, 2, 13, 10)`
+to `(2, 3, 16, 12)`, `goldens/gen_degrade_catalogue2_golden.py`; `qmaps` given as `input__…__qmaps.t1`).
+Worst error over the four θ and every variant, of the output's max, given the owner's draws, all
+under `FFT_RTOL` (no new exception), θ = 0 bitwise where the owner returns `x`: slice_pve 4.1e-7,
+tse_t2_blur 3.0e-7, t1_shot_blur 2.9e-7, gradient_scaling_drift 2.4e-7 (FFT pair), imperfect_fat_sat
+1.1e-7, imperfect_inversion 5.6e-8 (libm `exp`/`atan2` against SLEEF), gradient_nonlinearity 7.7e-7
+(the displacement's sum order; the sampling is bitwise); flow_voids and gradwarp_residual bitwise on
+every case (40 and 24). Draws: gradient_nonlinearity 20 normals per call (the twin primitive's global
+`torch.randn(2, 10)`), gradwarp_residual 48 normals per sample, gradient_scaling_drift 3 uniforms per
+sample, flow_voids 11 uniforms per sample, imperfect_fat_sat 16 + 16 uniforms per sample (stride 32:
+`rand` at 0, `fat` at 16, the owner's two generators); the rest draw nothing. Refused as the owner
+refuses (`tests/test_degrade_catalogue2.py`): tse `etl` below 2 or not an int, a non-positive or
+non-numeric time, an unknown `order`; t1 `fa_deg` outside (0, 90) and the owner's `math domain error`;
+gradwarp `eps_max < 0`; drift `n_states < 1`, `static_fraction` outside [0, 1], more states than
+lines; fat-sat `band_hz <= 0`, `fat_fraction` outside [0, 1]; inversion without `qmaps` or `ti_ms`.
+Native differences: `max_train_over_t2 = 0` raises `ValueError` where the owner raises
+`ZeroDivisionError`; `max_order` and `sh_coefficients` on gradient_nonlinearity raise `TypeError`
+where the owner's `_delegate_gradient_nl` swallows them in `**kw`. Digests: sha256 of each op's
+native output at θ = 0.6, equal at 1 and 4 threads; they pin this CPU's libm, FFT and dispatch, so a
+different CPU family may need them re-read (not widened).
 
 At a larger plane (`degrade_large_golden.npz`, `(1, 2, 40, 33)`, odd W): resolution_snr 2.7e-7,
 vd_undersamp 2.8e-7, emi 2.9e-7. Non-finite inputs: NaN and inf positions agree with the owner
@@ -1100,6 +1156,29 @@ complex multiply beat libm `exp` here, and the native field (one sample) and mul
 each start their own threads. A first version that indexed the field modulo the plane size per
 element was 0.65x on one thread; the plane-wise multiply brought it level. Not measured: other
 CPUs, the cluster, the batch layout `(16, 1, 320, 320)`.
+
+Session 8 (2026-12-05, i5-1145G7, `degrade_ops.py --reps 9`, 3 warm-ups, one run, median ms,
+owner / native, `(1, 16, 320, 320)` complex64, θ = 0.6; release wheel):
+
+| op | t=1 | t=4 |
+|---|---|---|
+| slice_pve | 30.4 / 14.3 (2.1x) | 19.8 / 7.1 (2.8x) |
+| tse_t2_blur | 32.5 / 13.8 (2.4x) | 22.7 / 7.5 (3.0x) |
+| t1_shot_blur | 33.3 / 14.7 (2.3x) | 20.8 / 6.2 (3.4x) |
+| flow_voids | 3.5 / 5.5 (0.64x, slower) | 2.3 / 5.7 (0.41x, slower) |
+| gradient_nonlinearity | 20.6 / 10.0 (2.1x) | 18.7 / 4.1 (4.6x) |
+| gradwarp_residual | 34.2 / 13.3 (2.6x) | 32.8 / 8.3 (3.9x) |
+| gradient_scaling_drift | 410 / 143 (2.9x) | 359 / 62 (5.8x) |
+| imperfect_inversion | 28.8 / 54.7 (0.53x, slower) | 14.7 / 53.8 (0.27x, slower) |
+| imperfect_fat_sat | 184 / 72 (2.6x) | 76 / 73 (1.05x) |
+
+Where native is slower or does not scale, from reading the code (not profiled): imperfect_inversion
+runs `atan2`, `sin_cos` and `exp` per element serially through libm, where torch runs SLEEF vectorised
+on its threads; imperfect_fat_sat's phasor add is the same serial loop and dominates at four threads;
+flow_voids builds its vessel discs and multiplies serially per sample (the owner's are vectorised
+tensor ops). Parallelising the phasor loop (`elementwise::try_for_chunks`) is the next step for both
+prep ops; replacing `polar(1, angle(x))` by `x / |x|` would be faster still but leaves the owner's
+non-finite semantics.
 
 ## Duplicates removed at the switch
 

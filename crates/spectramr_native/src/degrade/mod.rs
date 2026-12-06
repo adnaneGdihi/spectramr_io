@@ -30,6 +30,7 @@ mod flow;
 mod fold;
 mod geometric;
 mod geowarp;
+mod gradwarp;
 mod grid;
 pub mod inputs;
 mod interference;
@@ -44,6 +45,7 @@ mod phase;
 mod receive;
 mod regional;
 mod respiratory;
+mod sequence;
 mod slab;
 mod smooth;
 mod spokes;
@@ -61,6 +63,7 @@ mod tests_ops;
 mod tests_pool;
 mod timing;
 mod transmit;
+mod transmit_prep;
 mod transmit_signal;
 mod undersample;
 mod warp;
@@ -158,6 +161,11 @@ impl Ctx<'_> {
 
     fn wrong(name: &str, want: &str, v: &Opt) -> Error {
         Error::Type(format!("option {name:?} must be {want}, got {v:?}"))
+    }
+
+    /// The option `name` as given, for checks that quote the owner's `repr`.
+    pub fn opt_raw(&self, name: &str) -> Option<&Opt> {
+        self.find(name)
     }
 
     /// The number `name` when given.

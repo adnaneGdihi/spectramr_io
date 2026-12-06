@@ -20,7 +20,7 @@ use super::super::kernels::select::peak_abs;
 use super::chemical::GAMMA_BAR;
 use super::draws::Kind;
 use super::grid::{field_axes, mm_axis};
-use super::inputs::{voxel_mm, voxel_mm_or_none};
+use super::inputs::{lifted_map, voxel_mm, voxel_mm_or_none};
 use super::smooth::smooth_field;
 use super::support::object_support_by;
 use super::transmit_signal::{Signal, apply_ratio, calibrated_kappa};
@@ -35,36 +35,11 @@ fn support(ctx: &Ctx, out: &DataMut) -> Vec<f32> {
     }
 }
 
-/// The `kappa_map` input broadcast to the call's `(B, C, H, W)`, as `lift_maps` then torch do.
-fn kappa_map(ctx: &Ctx) -> Result<Option<Vec<f32>>> {
-    let Some(a) = ctx.inputs.get("kappa_map") else {
-        return Ok(None);
-    };
-    let mut view = a.clone();
-    match a.shape.len() {
-        5 if a.shape[2] == 1 => {
-            view.shape.remove(2);
-        }
-        3 if a.shape[0] == 1 => {
-            view.shape.remove(0);
-        }
-        4 | 2 | 1 | 0 => {}
-        _ => {
-            return Err(Error::Value(format!(
-                "b1_transmit: kappa_map of shape {:?} does not broadcast to a one-slice volume \
-                 {:?}",
-                a.shape, ctx.shape
-            )));
-        }
-    }
-    view.broadcast("b1_transmit", ctx.shape).map(Some)
-}
-
 pub(super) fn b1_transmit(ctx: &Ctx, out: DataMut) -> Result<()> {
     let voxel = voxel_mm_or_none(ctx, "b1_transmit")?;
     let signal = Signal::from_ctx(ctx)?;
     let peak = ctx.opt("kappa_peak", 0.4)? as f32;
-    let map = kappa_map(ctx)?;
+    let map = lifted_map(ctx, "kappa_map", "b1_transmit")?;
     if ctx.theta <= 0.0 {
         return Ok(());
     }

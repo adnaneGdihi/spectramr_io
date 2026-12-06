@@ -1,31 +1,40 @@
-//! D37 `flow_ghosts` (`catalogue/flow.py::flow_ghosts_2d`, `SLICE_2D`): vessel signal modulated
-//! line by line, `out = x + ifft2c(m(ky) fft2c(V x))`, `m = f32(θ max_depth) cos(f32(2π) (c(ky) +
-//! φ0))`, `c = f32((f64(f32(ky TR)) / T_card) mod 1)` (`line_times` of a slice), `φ0` one uniform
-//! per sample. `V` is the owner's seeded disc map (`flow_vessels._discs`): `n = 1 + min(floor(3
-//! u0), 2)` of three discs, centre `(0.25 + 0.5 u) H` (and `W`), radius `max((0.04 + 0.04 u)
-//! min(H, W), 1.5)`, a pixel inside when `(y - cy)^2 + (x - cx)^2 <= r^2`, all in float32.
+//! Flow on a slice (`catalogue/flow.py`, `SLICE_2D`), both ops on the owner's vessel map `V`
+//! ([`vessels`]): the seeded discs (`flow_vessels._discs`: `n = 1 + min(floor(3 u0), 2)` of three
+//! discs, centre `(0.25 + 0.5 u) H` (and `W`), radius `max((0.04 + 0.04 u) min(H, W), 1.5)`, a
+//! pixel inside when `(y - cy)^2 + (x - cx)^2 <= r^2`, all in float32), or a `vessel_map` input
+//! (rank 4, broadcast, clamped to [0, 1]).
+//!
+//! - D37 `flow_ghosts` (`flow_ghosts_2d`): vessel signal modulated line by line, `out = x +
+//!   ifft2c(m(ky) fft2c(V x))`, `m = f32(θ max_depth) cos(f32(2π) (c(ky) + φ0))`, `c =
+//!   f32((f64(f32(ky TR)) / T_card) mod 1)` (`line_times` of a slice), `φ0` one uniform per sample.
+//!   Equivalence: `cos` libm (SLEEF in torch), the FFT pair, `FFT_RTOL`; `x + ghosts` adds as
+//!   torch's `a + alpha b` (`elementwise::add_alpha`). Peak memory: one complex copy of the input.
+//! - D38 `flow_voids` (`flow_voids_2d`): image-space gain `1 - V f32(1 - f)`, `f = max(0, 1 - v
+//!   (TE / 2) / thk)` (spin-echo washout, `v = θ max_velocity_cm_s` in mm/ms), `thk = voxel_mm[0]`
+//!   or 5 mm without a voxel size; the input keeps its dtype (a real image stays real). Bitwise
+//!   given the draws (float32 products, no transcendental). Peak memory: `C H W` floats of map.
 //!
 //! Draw `rand`: eleven uniforms per sample (`per_sample_rand(B, 11)`: `n`, three `(cy, cx, r)`
-//! slots, `φ0`); natively the call's stream, so the vessels and phase do not depend on θ and the
-//! ghost field is linear in θ. A `vessel_map` input (rank 4, broadcast, clamped to [0, 1]) replaces the discs;
-//! `tr_ms` and `t_card_ms` must be finite and > 0. θ <= 0 returns the complexified `x`.
-//! Equivalence given the owner's draws: `cos` libm (SLEEF in torch), the FFT pair, `FFT_RTOL`;
-//! `x + ghosts` adds as torch's `a + alpha b` (`elementwise::add_alpha`). Peak memory: one complex
-//! copy of the input plus `B H W` floats of vessel map.
+//! slots, `φ0`); natively the call's stream, so the vessels and phase do not depend on θ (the
+//! ghost field is linear in θ, the voids' gain monotone). `tr_ms`, `t_card_ms`, `te_ms` must be
+//! finite and > 0. θ <= 0 returns `x`, as the owners do.
+
+use std::borrow::Cow;
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::elementwise::{add_alpha, mul_real};
 use super::draws::Kind;
+use super::inputs::voxel_mm_or_none;
 use super::kspace::{Mul, Per, through_kspace};
 use super::timing::line_times;
-use super::{Applied, C32, Ctx};
+use super::{Applied, C32, Ctx, DataMut};
 
-fn positive(name: &str, v: f64) -> Result<f64> {
+fn positive(axis: &str, name: &str, v: f64) -> Result<f64> {
     if v > 0.0 && v.is_finite() {
         Ok(v)
     } else {
         Err(Error::Value(format!(
-            "flow_ghosts: {name} must be a finite number > 0; got {v:?}"
+            "{axis}: {name} must be a finite number > 0; got {v:?}"
         )))
     }
 }
@@ -55,9 +64,36 @@ fn discs(u: &[f32], h: usize, w: usize) -> Vec<f32> {
         .collect()
 }
 
+/// The `vessel_map` input broadcast to the call's `B C H W` (rank 4 as the input), if given.
+fn given_vessels(ctx: &Ctx, axis: &str) -> Result<Option<Vec<f32>>> {
+    match ctx.inputs.get("vessel_map") {
+        Some(a) if a.shape.len() != 4 => Err(Error::Value(format!(
+            "{axis}: vessel_map must be a tensor of rank 4 like the input; got rank {}",
+            a.shape.len()
+        ))),
+        Some(a) => Ok(Some(a.broadcast(axis, ctx.shape)?)),
+        None => Ok(None),
+    }
+}
+
+/// Sample `s`'s vessel map `(V, period)`: element `k` of the sample's `C H W` reads
+/// `V[k % period]`, unclamped (the given map's `C H W`, or the discs' `H W` from draws `u`).
+fn vessels<'a>(
+    given: &'a Option<Vec<f32>>,
+    u: &[f32],
+    s: usize,
+    ctx: &Ctx,
+) -> (Cow<'a, [f32]>, usize) {
+    let [_, c, h, w] = ctx.shape;
+    match given {
+        Some(m) => (Cow::Borrowed(&m[s * c * h * w..][..c * h * w]), c * h * w),
+        None => (Cow::Owned(discs(u, h, w)), h * w),
+    }
+}
+
 pub(super) fn flow_ghosts(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let tr = positive("tr_ms", ctx.opt("tr_ms", 50.0)?)?;
-    let tc = positive("t_card_ms", ctx.opt("t_card_ms", 1000.0)?)?;
+    let tr = positive("flow_ghosts", "tr_ms", ctx.opt("tr_ms", 50.0)?)?;
+    let tc = positive("flow_ghosts", "t_card_ms", ctx.opt("t_card_ms", 1000.0)?)?;
     let depth = ctx.opt("max_depth", 0.8)?;
     let [b, c, h, w] = ctx.shape;
     let u = ctx.draw("rand", Kind::Uniform, b, 11)?;
@@ -69,29 +105,13 @@ pub(super) fn flow_ghosts(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         .iter()
         .map(|&t| ((t / (tc * 1e-3)) % 1.0) as f32)
         .collect();
-    let (n, plane) = (c * h * w, h * w);
-    let given = match ctx.inputs.get("vessel_map") {
-        Some(a) if a.shape.len() != 4 => {
-            return Err(Error::Value(format!(
-                "flow_ghosts: vessel_map must be a tensor of rank 4 like the input; got rank {}",
-                a.shape.len()
-            )));
-        }
-        Some(a) => Some(a.broadcast("flow_ghosts", ctx.shape)?),
-        None => None,
-    };
+    let n = c * h * w;
+    let given = given_vessels(ctx, "flow_ghosts")?;
     let mut g = vec![C32::new(0.0, 0.0); b * n];
     let mut m = Vec::with_capacity(b * h);
     for s in 0..b {
         let us = u.sample(s)?;
-        let own;
-        let (v, per) = match &given {
-            Some(m) => (&m[s * n..][..n], n),
-            None => {
-                own = discs(&us, h, w);
-                (&own[..], plane)
-            }
-        };
+        let (v, per) = vessels(&given, &us, s, ctx);
         for (k, (o, &z)) in g[s * n..][..n]
             .iter_mut()
             .zip(&buf[s * n..][..n])
@@ -106,4 +126,35 @@ pub(super) fn flow_ghosts(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         *z = add_alpha(*z, q);
     }
     Ok(Applied::Done)
+}
+
+pub(super) fn flow_voids(ctx: &Ctx, mut out: DataMut) -> Result<()> {
+    let te = positive("flow_voids", "te_ms", ctx.opt("te_ms", 20.0)?)?;
+    let vmax = ctx.opt("max_velocity_cm_s", 50.0)?;
+    let thk = voxel_mm_or_none(ctx, "flow_voids")?.map_or(5.0, |v| v[0]);
+    let [b, c, h, w] = ctx.shape;
+    let u = ctx.draw("rand", Kind::Uniform, b, 11)?;
+    if ctx.theta <= 0.0 {
+        return Ok(());
+    }
+    let wash = 1.0 - ctx.theta * vmax * 0.01 * (te / 2.0) / thk;
+    let keep = (1.0 - if wash > 0.0 { wash } else { 0.0 }) as f32;
+    let given = given_vessels(ctx, "flow_voids")?;
+    let n = c * h * w;
+    for s in 0..b {
+        let us = u.sample(s)?;
+        let (v, per) = vessels(&given, &us, s, ctx);
+        let gain = |k: usize| 1.0 - v[k % per].clamp(0.0, 1.0) * keep;
+        match &mut out {
+            DataMut::Complex(o) => o[s * n..][..n]
+                .iter_mut()
+                .enumerate()
+                .for_each(|(k, z)| *z = mul_real(*z, gain(k))),
+            DataMut::Real(o) => o[s * n..][..n]
+                .iter_mut()
+                .enumerate()
+                .for_each(|(k, z)| *z *= gain(k)),
+        }
+    }
+    Ok(())
 }

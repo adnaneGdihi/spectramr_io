@@ -11,6 +11,8 @@
 //!   each axis (DC at `n // 2`).
 //! - D12 `t2star_blur` (`slice2d/blur.py`): readout factor `exp(-r |f|)` (spin) or `exp(-r f)`
 //!   (gradient), `r = θ max_readout_over_t2`; `r <= 0` returns `x` untouched, as the owner does.
+//! - D13 `slice_pve` (same file): readout factor `exp(f32(-2 π^2 σ^2) f^2)`, `σ = θ max_kernel_px /
+//!   4` px; `σ < 1e-3` returns `x`, as the owner does.
 //! - D28 `resolution_snr` (same file): Gaussian window `exp(-2 π^2 σ^2 (fy^2 + fx^2))`,
 //!   `σ = θ fwhm_max_px / 2.35482` (when above 1e-6 px), then complex k-space noise of std
 //!   `θ rms / 10^(snr_floor/20) / sqrt 2`, `rms` the sample's clean k-space RMS. Draws: `re`, `im`,
@@ -139,6 +141,19 @@ pub(super) fn t2star(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let col: Vec<f32> = centred_freqs(w)
         .iter()
         .map(|&f| (nr * if spin { f.abs() } else { f }).exp())
+        .collect();
+    through_kspace_unless_one(ctx, buf, Mul::Real(&col), Per::Column)
+}
+
+pub(super) fn slice_pve(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let sigma = ctx.theta * (ctx.opt("max_kernel_px", 20.0)? / 4.0);
+    if sigma < 1e-3 {
+        return Ok(Applied::Identity);
+    }
+    let c = (-2.0 * std::f64::consts::PI.powi(2) * (sigma * sigma)) as f32;
+    let col: Vec<f32> = centred_freqs(ctx.shape[3])
+        .iter()
+        .map(|&f| (c * (f * f)).exp())
         .collect();
     through_kspace_unless_one(ctx, buf, Mul::Real(&col), Per::Column)
 }

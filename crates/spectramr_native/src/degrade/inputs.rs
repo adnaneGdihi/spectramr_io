@@ -131,6 +131,31 @@ impl Input {
     }
 }
 
+/// The map input `name` broadcast to the call's `(B, C, H, W)` as `transmit_signal.lift_maps` then
+/// torch do: rank 4 as the input, 5-D with a slice axis of 1, rank <= 3 against `(1, H, W)`.
+pub(super) fn lifted_map(ctx: &Ctx, name: &str, axis: &str) -> Result<Option<Vec<f32>>> {
+    let Some(a) = ctx.inputs.get(name) else {
+        return Ok(None);
+    };
+    let mut view = a.clone();
+    match a.shape.len() {
+        5 if a.shape[2] == 1 => {
+            view.shape.remove(2);
+        }
+        3 if a.shape[0] == 1 => {
+            view.shape.remove(0);
+        }
+        4 | 2 | 1 | 0 => {}
+        _ => {
+            return Err(Error::Value(format!(
+                "{axis}: {name} of shape {:?} does not broadcast to a one-slice volume {:?}",
+                a.shape, ctx.shape
+            )));
+        }
+    }
+    view.broadcast(axis, ctx.shape).map(Some)
+}
+
 /// The call's `voxel_mm` `(slice, pe, ro)`: required, so a geometry's voxel size is never
 /// silently taken as 1 mm; `None` is the owners' unknown voxel (`voxel_mm_or_unit`, unit sizes).
 /// Three positive finite sizes or it raises, as `mm_to_px`.

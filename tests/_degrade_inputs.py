@@ -14,6 +14,11 @@ VOXEL_AXES = frozenset(
         "b1_transmit",
         "dielectric_b1",
         "metal_artifact",
+        "flow_voids",
+        "gradwarp_residual",
+        "gradient_scaling_drift",
+        "imperfect_inversion",
+        "imperfect_fat_sat",
     }
 )
 

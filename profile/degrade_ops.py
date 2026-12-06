@@ -35,9 +35,35 @@ OPS = {
     "b0_geometric_distortion": {},
     "respiratory_motion": {},
     "local_intermittent_motion": {},
+    "slice_pve": {},
+    "tse_t2_blur": {},
+    "t1_shot_blur": {},
+    "flow_voids": {},
+    "gradient_nonlinearity": {},
+    "gradwarp_residual": {},
+    "gradient_scaling_drift": {},
+    "imperfect_inversion": {"ti_ms": 600.0},
+    "imperfect_fat_sat": {},
 }
 #: Ops whose native call takes the geometry's ``voxel_mm`` input (``None``: unknown, as ``geom``).
-VOXEL = {"respiratory_motion", "local_intermittent_motion"}
+VOXEL = {
+    "respiratory_motion",
+    "local_intermittent_motion",
+    "flow_voids",
+    "gradwarp_residual",
+    "gradient_scaling_drift",
+    "imperfect_inversion",
+    "imperfect_fat_sat",
+}
+#: Subject maps an op reads: (the owner's ``input_keys``, its ``inputs``, the native ``inputs``).
+QMAP = np.random.default_rng(1).uniform(200.0, 2000.0, (1, 1, 320, 320)).astype(np.float32)
+SUBJECT = {
+    "imperfect_inversion": (
+        {"qmaps": {"t1": "t1", "pd": "pd"}},
+        {"qmaps": {"t1": torch.from_numpy(QMAP), "pd": torch.from_numpy(QMAP / 2000.0)}},
+        {"qmaps.t1": QMAP, "qmaps.pd": QMAP / 2000.0},
+    )
+}
 
 
 def main() -> None:
@@ -80,14 +106,23 @@ def main() -> None:
             opts = OPS[name]
             if name == "correlated_coil_noise" and shape[1] != 16:
                 opts = {}
-            bound = SOURCES[REGISTRY].bind(name, dict(opts), {})
+            keys, given, native_given = SUBJECT.get(name, ({}, {}, {}))
+            bound = SOURCES[REGISTRY].bind(name, dict(opts), keys)
             with torch.no_grad():
-                owner = bench(lambda: bound.run(xt, THETA, SEED, geometry=geom, inputs={}), **kw)
+                owner = bench(lambda: bound.run(xt, THETA, SEED, geometry=geom, inputs=given), **kw)
             rec.add(f"{name}/owner", params, owner)
-            inputs = {"voxel_mm": None} if name in VOXEL else None
+            inputs = ({"voxel_mm": None} if name in VOXEL else {}) | native_given or None
             native = bench(
                 lambda: nat.degrade_into(
-                    REGISTRY, name, x, out, THETA, SEED, options=opts or None, threads=t, inputs=inputs
+                    REGISTRY,
+                    name,
+                    x,
+                    out,
+                    THETA,
+                    SEED,
+                    options=opts or None,
+                    threads=t,
+                    inputs=inputs,
                 ),
                 **kw,
             )
