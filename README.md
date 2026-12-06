@@ -586,7 +586,7 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 12 | `CoilSubset` | `coil_subset.py:198` | 2 | Rust stage | same | bitwise; unit-RSS maps 2 float32 ulp |
 | 13 | `CoilWhitening` | `coil_whitening.py:115` | 2 | Rust stage | `kernels::linalg::{zca, mix}`, `coils::combine` (unit-RSS maps) | outputs at the rounding of a C-term sum (owner: MKL `cgemm`); identity covariance, unwhitener and record bitwise |
 | 14 | `SVDCoilCompressionOnInput` | `svd_coil_compression.py:121` | 2 | Rust stage | `coils::compress`, `kernels::math::permute` | equal up to one phase (svd) or sign (eigh) per virtual coil and slice; projector at float32 rounding; stamp bitwise |
-| 15 | `CoilCombineTransform` | `kspace_coil_transforms.py:115` | 2 | Rust stage | `coils::combine::sense`, `kernels::math::reduce::rss`, `kernels::fft` | float32 rounding (FFT, sums); even real channels read as Re/Im pairs named `_real_input` |
+| 15 | `CoilCombineTransform` | `kspace_coil_transforms.py:115` | 2 | Rust stage | `coils::kspace` (shared with the dataset coil modes), `coils::combine::sense`, `kernels::math::reduce::rss`; the FFT is `kernels::fft::fft2c` | float32 rounding (FFT, sums); even real channels read as Re/Im pairs named `_real_input`; `rss` on an even slice count pairs adjacent slices as the owner's `fft2c` (S = 2, 3, 4 tested), named `_rss_volume_pairing` |
 | 16 | `ESPIRiTSensitivityTransform` | `espirit_sensitivity.py:84` | 2 | Rust stage | `coils::espirit::espirit_threads` per slice, `kernels::math::elementwise::magnitude_threads`; per-instance byte-budgeted map cache (`EspiritCacheCore`) | maps 1e-4 against the owner on complex128 sources; on complex64 sources 5e-3 against the owner's complex64 run, which is itself 3e-3 off its complex128 one, while the plane's complex64 maps are 4e-8 from it (estimate accumulates in f64); stamps bitwise; owner's ACS refusals and messages; published-map mismatch raised as `ValueError` (owner: its subclass `CoilMapMismatchError`) |
 | 17 | `ImageNormalizationTransform` | `normalization.py:1678` | 3 | Rust stage | `kernels::norm::{zscore, minmax, quantile_scale, divide, stats}` | min-max and percentile of `\|x\|` bitwise; paired layouts 1e-6 (torch's CPU float32 `sqrt` is not correctly rounded); z-score 8 eps; float64 and complex128 too (complex128 1e-12: torch's `abs` is not IEEE `hypot`) |
 | 18 | `KSpaceNormalizationTransform` | `normalization.py:1192` | 3 | Rust stage | `kernels::norm::{scale::image_scale, stats::crop2, quantile_scale, divide, map::log_rescale}`, `masks::rules::{acs_lines, acs_window}` | `kspace` scale of complex k-space bitwise; interleaved and log 1e-5 (torch's float32 `sqrt`); image domains 1e-5 (FFT); stamps as the owner's; owner's magnitude-shape centre patch named `_patch_dims` |
@@ -820,6 +820,7 @@ Bindings: `coil_dropout_keep_into`, `coil_subset_keep_into`, `d50_dead_into`, `z
 | 14 | Cholesky noise factor (`coil_noise_model.coil_noise_factor`) | — | not ported: SSDU noise injection, not the data layer; the data-layer whitener is ZCA (row 9) |
 | 15 | `coil_plan` resolver, layout mode table, `ComplexToReal` | — | not ported: configuration / layout only |
 | 16 | `estimate_csm_espirit(return_subspace=True)` (null projector, two leading eigenvalues) | — | not ported; the per-pixel `Eigh` already has them |
+| 17 | the k-space RSS chain (`ifft2c`, coil RSS, `fft2c` of the real RSS) of `CoilCombineTransform` `rss` and the fastMRI coil modes | `kspace::{coil_rss, rss_to_kspace, kspace_rss}` on `kernels::fft::fft2c`, the one owner the stage (`transforms/project/combine.rs`) and the dataset (`datasets/coil.rs`, `coil_plan.rs`) call | as row 6; the even-slice rule of row 6 is one `Pairing` argument (`slice_interleave`, the owner's, or `zero_imag`) |
 
 Phase and sign: a singular vector is defined up to a unit factor. Native vectors have their first
 component above `1e-12 max abs(v)` real and positive (`linalg::fix_phase`). LAPACK's `eigh` vectors
@@ -1377,6 +1378,351 @@ flow_voids builds its vessel discs and multiplies serially per sample (the owner
 tensor ops). Parallelising the phasor loop (`elementwise::try_for_chunks`) is the next step for both
 prep ops; replacing `polar(1, angle(x))` by `x / |x|` would be faster still but leaves the owner's
 non-finite semantics.
+
+## Collate strategies (`collate/`, `py/collate*.rs`, not wired)
+
+`src/spectramr/data/plane/collation/` gives each strategy of `data/collation/strategies.py` the
+owner's signature, plus `threads=` and `out=` (caller-owned tensors, shapes from `layout(batch)`).
+Rust plans each key (stack, centre-pad, squeeze, depth fold, slab fold, sequence pad or truncate,
+physics end-pad, graph concatenation) and moves the bytes with the one stack, gather and permute
+kernels, GIL released. Python keeps the walk over item containers: torch's own `default_collate`
+walk with the tensor leaf on `plane_stack`, and the PyG `Batch` object around the flat arrays from
+`graph_cat` and `graph_batch_vector` (owner ruling). Parity is bitwise against the owner
+(`tests/unit/data/plane/collation/`): same keys in the same order, dtypes, shapes, bytes, lists,
+pad records, error classes and messages.
+
+| Inventory row (`data/collation/`) | Rust / plane entry | Parity |
+|---|---|---|
+| `CollateStrategy` (ABC) | not ported: an interface, no behaviour | — |
+| `ImageCollateStrategy` | `collate::image`, `collate_image("image", ...)` | bitwise; f32, f64, c64, f16, ragged, squeeze, flatten, variable shapes, NaN/inf refusal |
+| `SlabCollateStrategy` | `collate::slab`, `collate_image("slab", ...)` | bitwise; `middle` target is contiguous (owner: strided view) |
+| `GraphCollateStrategy` | `collate::graph`, `graph_cat`, `graph_batch_vector` | bitwise on attributes, `batch`, `ptr`, `_slice_dict`, `_inc_dict`, `follow_batch`, `to_data_list`; homogeneous `Data`, tensor attributes only |
+| `SequenceCollateStrategy` | `collate::sequence`, `collate_sequence` | bitwise; zeros and repeat, truncation, f32, i64, c64 |
+| `MixedModalityCollateStrategy` | Python composition over plane strategies | bitwise |
+| `RobustCollateStrategy` | torch walk, `plane_stack` leaf | bitwise |
+| `FlowCollateStrategy` | key check, torch walk, `plane_stack` leaf | bitwise |
+| `PhysicsCollateStrategy` | `collate::physics`, `collate_physics_column` | bitwise; dict, tuple, tensor, 1-D, 2-D, N-D |
+| `CollateStrategyFactory` | `factory.create`, name check `collate_strategy` | same names, same message |
+| `CollationStrategySelector` | not ported: config-to-kwargs mapping, no data work | — |
+| `remove_padding` / `split_padded_batch(es)` | not ported: slicing returns views, nothing to move | — |
+| `hold_as_pair` / `rebuild_from_pair` / `lift_on_device` | `hold_as_pair_into`, `rebuild_from_pair_into` (earlier); `lift_on_device` not ported: a device copy | bitwise (pair rebuilt after a plane collate) |
+| `check_batch_precision` / `PrecisionGuardedCollate` / `guard_collate` | `collate::guard`, `collate_check_precision` | same pass or raise, same message, for single, double, double/f32 compute, half, header |
+
+Differences from the owner, all refusals rather than other values: items of mixed dtypes raise
+(`torch.stack` promotes); unknown options raise at construction (the owner raises at the first
+batch or never); items must be CPU tensors without grad; `padding_mode` reflect, replicate and
+circular raise `NotImplementedError` with torch's text, as the owner's `F.pad` call does.
+
+Peak memory: the batch, plus the per-key pad maps (one `isize` per output index per axis).
+
+### Throughput (the three most used strategies vs the owner)
+
+Strategy census over `experiments/` (2026-12-05, through `CollationStrategySelector.AUTO_SELECT_MAP`):
+image serves nearly every arm (472 name it explicitly, and every image-family `dataset_type`
+selects it), robust 8 (`m4raw_triplet`), slab 1 (`enable_slab_mode`), flow 1 (`flow_synthetic`);
+graph, sequence, physics and mixed 0. Measured: image, robust, slab.
+
+`native/profile/collate_strategies.py`: 8 items of `(16, 320, 320)` complex64 (105 MB per
+batch), `image_ragged` with every other item 312 columns wide; median of 20 after 3 warm-ups, each
+side in a fresh child; peak is `VmHWM` above a child that only built the items. Two runs on an
+i5-1145G7 (4 cores, AVX-512), milliseconds, run 1 / run 2 (`slab_d5`: two later runs):
+
+| Case | Threads | Owner ms | Plane ms | Owner peak MiB | Plane peak MiB |
+|---|---|---|---|---|---|
+| image (stack) | 1 | 41.1 / 40.3 | 43.6 / 38.9 | 217 / 224 | 235 / 235 |
+| image (stack) | 4 | 19.1 / 15.0 | 17.9 / 14.8 | 218 / 218 | 235 / 236 |
+| image (ragged, pad) | 1 | 67.0 / 54.5 | 44.1 / 37.4 | 348 / 336 | 238 / 238 |
+| image (ragged, pad) | 4 | 35.4 / 32.1 | 30.2 / 27.6 | 310 / 298 | 238 / 238 |
+| robust | 1 | 36.0 / 33.2 | 36.0 / 45.8 | 233 / 214 | 238 / 229 |
+| robust | 4 | 14.8 / 19.6 | 13.3 / 16.7 | 220 / 214 | 236 / 236 |
+| slab | 1 | 42.0 / 53.1 | 43.3 / 46.3 | 236 / 236 | 251 / 251 |
+| slab, depth 1 | 1 | 42.0 / 53.1 | 43.3 / 46.3 | 236 / 236 | 251 / 251 |
+| slab, depth 1 | 4 | 18.1 / 19.4 | 18.7 / 20.3 | 223 / 223 | 239 / 239 |
+| slab, `(4, 320, 320, 5)` | 1 | 113.6 / 111.3 | 52.9 / 53.2 | 383 / 383 | 273 / 273 |
+| slab, `(4, 320, 320, 5)` | 4 | 61.9 / 56.9 | 23.4 / 24.2 | 368 / 368 | 257 / 258 |
+
+Equal shapes are level: both sides make one copy into a freshly allocated batch, and the page
+faults of that allocation dominate (the same collate into a caller-owned `out` buffer is 6.6 ms
+on one thread). Where the owner pads (`F.pad` per item, then `torch.stack`), the plane writes each
+item once into its padded slot: 1.3x to 1.5x faster on one thread, about 1.15x on four, and 60 to
+110 MiB less peak. A slab with depth (the fold transposes) is 2.1x faster on one thread, 2.4x on
+four, with 110 MiB less peak. On equal shapes the plane's peak is 11 to 18 MiB higher (the
+extension and its pad maps). Robust on one thread was 1.4x slower in one run of four and level in
+the other three (35.8 vs 34.7 and 35.6 vs 35.9 ms in two later runs). Before the fast non-finite
+scan (an OR over exponent bits, the counterpart of the owner's `sum()` test) the plane image
+collate was 2.1x slower; before the permute kernel merged source-adjacent axes, the depth-1 slab
+(the only slab arm, `patch_size: [256, 256, 1]`) was 1.4x slower. Not measured: other CPUs, the
+cluster, graph, sequence and physics.
+
+## Dataset classes (`datasets/`, `py/datasets.rs`, `plane/datasets/`, not wired)
+
+A dataset core is a `DatasetIndex`: entries in item order (file, leading-axis slice or whole
+array, group, linked files by role, values derived from the file at build, values stamped per
+item), built once from the records of one split. The split stays with its Python owner, which
+passes the selected records in; nothing here re-splits or re-orders. The index has one canonical
+byte form (`datasets/codec.rs`), so `digest()` (blake2b-256, hex) names it for provenance and
+`pickle` ships it to a worker as bytes. `get(i)` reads through the `core` readers with the entry's
+selection, GIL released, and returns a `sample::Subject` plus the owner's aliases and key order;
+the thin Python class of the owner's name wraps it in plane images (`plane/datasets/`).
+
+Each owner is one `Family` (`datasets/family.rs`): `parse` reads its options through
+`datasets/options.rs` (every option required, an unread name raises), `derive` fills build-time
+values (fastMRI: voxel spacing through `index::derive_each`; M4Raw: nothing, its record pass is the
+owner's), `item(i, entry)` serves item `i`. A registry maps the family name to its constructor;
+`DatasetIndex` holds one boxed family. Shared steps (`datasets/steps.rs`): the read of an entry's
+selection only, the linked files of a role under a declared missing-file policy (`Raise`, or
+`Note` as M4Raw's repetitions), and the stamps in the owner's order; the held dtype (`held.rs`)
+and the coil modes (`coil.rs`) are steps too. A new dataset adds one `Family` and one registry row.
+
+Families (rows share index and item logic): **A** fastMRI-style k-space HDF5; **B** M4Raw
+(repetitions, triplets, pair draws, stores); **C** paired low/high field and cross-field; **D**
+NIfTI/ITK volumes (field maps, quantitative, cine, bSSFP, fMRI); **E** DICOM series; **F** synthetic
+generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, staging, routes;
+**I** wrappers and derived outputs. Inventory section 9, checked against the code 2026-12-05
+(line numbers corrected; FlowSynthetic, Burgers/Darcy and the repetition triplet are reached).
+
+| # | dataset | file | fam | formats | item contract | pairing | status |
+|---|---|---|---|---|---|---|---|
+| 1 | BartKspaceDataset | bart_dataset.py:120 | G | `.cfl`/`.hdr` | file: `input`/`target` recon (1,H,W,1), `kspace` re/im, opt. `b0_map`/`b1_map` | target = input (clone) | planned (G, not started); the radial recon waits on `kernels/nufft` and will raise naming it |
+| 2 | BidsPairedDataset | bids_paired_dataset.py:144 | C | NIfTI | pair: `input` LF, `target` HF (1,X,Y,Z), `subject_id`, `contrast` | BIDS (subject, suffix) across fields | planned (C) |
+| 3 | CineMRIDataset | cine_dataset.py:119 | D | NIfTI, npy, pt | file: frames in channels (T,·,·,·), `frame_order`, `n_frames` | sibling by suffix, or self | planned (D) |
+| 4 | ContrastAwareSubjectBuilder | contrast_aware.py:67 | C | via IO strategy | builder of #5, #38 | record paths, swap | planned with #5 |
+| 5 | ContrastAwarePairedDataset | contrast_aware.py:271 | C | NIfTI | record: `input`, `target`, `has_target`, field pair | manifest; bidirectional swap | planned (C) |
+| 6 | ContrastGrid / ContentKey | contrast_grid.py:132,110 | H | filenames | no item (Sim2Rank reference grid) | (subject, contrast) | Python by design: configuration, a filename lookup for Sim2Rank; serves no item and reads no sample |
+| 7 | CorticalSurfaceDataset | cortical_surface_dataset.py:64 | D | npy, GIFTI/CIFTI/curv | #12 dict + flatten grid | sibling grid file | planned (last): Rust readers under `core/` behind `reader::Reader` (CIFTI on the NIfTI-2 header code; GIFTI on the existing gzip/base64/XML pieces; FreeSurfer curv) |
+| 8 | FieldRefDataset | field_ref_dataset.py:79 | D | NIfTI | file: `input`/`target` anatomy, `b0_map`, `b1_map` | shared field maps | planned (D) |
+| 9 | FlowSample | flow_sample.py:24 | F | — | TypedDict of #10 | — | Python by design: a type declaration, no code runs per item |
+| 10 | FlowSyntheticDataset | flow_synthetic_dataset.py:35 | F | synthetic | readout slice: `input`/`target` c64 (C,E,T,H,W), `mask`, `coil_maps`, `velocity` | input = target * mask | planned (F); seeded per (split, subject) |
+| 11 | FMRIBoldSeriesDataset | fmri_bold_series_dataset.py:38 | D | NIfTI, npy | file: `input`/`target` (T,H,W,D), `tr`, `phase_encode_axis` | sibling by suffix | planned (D) |
+| 12 | FMRIVolumeDataset | fmri_volume_dataset.py:65 | D | NIfTI, npy | dict `image` (T,H,W,D), `tr` | none | planned (D) if kept; no route |
+| 13 | IsmrmrdKspaceDataset | ismrmrd_dataset.py:78 | G | ISMRMRD | file: NUFFT RSS recon, `kspace`, `trajectory` | nominal sibling by glob | planned (G): the index and the k-space/trajectory read are portable now (not started); the adjoint waits on `kernels/nufft` and will raise naming it |
+| 14 | KspaceVolume / HeaderVoxel | kspace_volume_stack.py:169,97 | B | HDF5 | NEX-merged coil volume, voxel mm | content's repetitions | planned (B) for I/O; ESPIRiT/SENSE stay torch |
+| 15 | CoilMapSource | m4raw_coil_map_source.py:36 | B | `.pt` | store: maps per group | group key | planned (B) read; estimation stays Python |
+| 16 | M4RawRepetitionDataset | m4raw_dataset.py:791 | B | HDF5 | group or group x slice: `input`/`measured_kspace` (2C,H,W,S), NEX `target`, ids, `contrast_idx` | repetition groups; cross-contrast | **ported** (partial) for the single-contrast route, group and slice records, below; `input_repetition: random` served (keyed draw, below); raises kept: the cross-contrast route, `r2r`/`nullspace_r2r`, `nex_registration`, the coil-map and noise-covariance stores, `substitute_unreadable_groups` |
+| 17 | InputRepetitionDraw | m4raw_input_repetition.py:89 | B | — | draw for #16 | — | **ported** in #16 (`datasets/m4raw_draw.rs`): keyed on (scope root, pass, item); distribution-only (the owner's stream is unkeyed per process) |
+| 18 | NexShiftStore | m4raw_nex_shift_store.py:96 | B | npz | store for #16 | shift key | planned (B) |
+| 19 | NoiseCovarianceStore | m4raw_noise_covariance_store.py:119 | B | Σn file | store for #16 | covariance key | planned (B) |
+| 20 | OrderedPairDraw | m4raw_pair_draw.py:63 | B | — | draw for #16 | — | **ported** in #16 (`datasets/m4raw_draw.rs`): keyed on (`pair_seed`, pass, item) through `rng::Stream`, pairs numbered as `ordered_pair_from_code`; distribution-only (the owner draws from NumPy PCG64) |
+| 21 | M4RawRepetitionTripletDataset | m4raw_repetition_triplet.py:56 | B | HDF5 | (subject, slice): (3,H,W,1) noise-unit RSS | two reps per contrast | planned (B) |
+| 22 | ContrastiveViews | m4raw_triplet_dataset.py:99 | B | — | draw for #23 | — | **ported** in #23: the fixed rotation bitwise, the training pair keyed on (scope root, pass, item); distribution-only (the owner draws from torch's global generator) |
+| 23 | M4RawTripletDataset | m4raw_triplet_dataset.py:128 | B | HDF5 | slice: `input`/`target` (3,H,W,1), views | T1/T2/FLAIR by name | **ported** (`datasets/m4raw_triplet.rs`), below; every option served |
+| 24 | MetaEvalCleanRefsDataset | meta_eval_clean_refs.py:28 | I | `.pt` | `(stem, float[C,H,W])` | none | planned (I), low priority |
+| 25 | MetaLearningDataset | meta_learning_dataset.py:24 | I | wraps a dataset | support/query stacks | sampled from base | planned (I): the task draw is keyed, the stacking is per-item data work (owner defective, below) |
+| 26 | MRIxFieldsPairedDataset | mrixfields_dataset.py:438 | C | NIfTI | slice/pair dict `input` (1,H,W), `target`, `field_strength`, `contrast_id` | pairing groups, 7 policies | planned (C) |
+| 27 | _VolumeLRU | mrixfields_dataset.py:229 | C | — | cache for #26 | — | planned (C), byte-bounded |
+| 28 | OracleBssfpDataset | oracle_bssfp_dataset.py:70 | D | NIfTI | stack (2N,H,W,1), `b0_map` | shared B0 | planned (D) |
+| 29 | BurgersDataset | pde_synthetic.py:219 | F | synthetic | (1,N,1,1) u0 / uT | IC → solution | planned (F), owner ruling |
+| 30 | DarcyDataset | pde_synthetic.py:273 | F | synthetic | (1,H,W,1) a / u | a → u | planned (F), owner ruling |
+| 31 | PngPairedDataset | png_paired_dataset.py:85 | C | PNG | pair (1,H,W,1), opt. lesion | common name | planned (C) |
+| 32 | PreprocessedMRIDataset | preprocessed_dataset.py:89 | I | pt, npy, NIfTI | `input`/`graph`, `target` | stem ids | planned (I): reads samples per item; its internal split stays Python (owner decision) |
+| 33 | QuantitativeMapDataset | quantitative_dataset.py:137 | D | NIfTI, npy, pt, DICOM dirs | record: contrasts, maps | inputs → maps | planned (D; DICOM branch E) |
+| 34 | RecordedSubjectsDataset | recorded_subjects.py:18 | I | in memory | base item + `split_records()` | — | Python by design: routing, returns the base dataset's item untouched |
+| 35 | SliceDataset | slice_dataset.py:80 | C | npy (2,H,W) | slice: `input` ULF, `target` HF (1,H,W,1) | channels of one file | planned (C) |
+| 36 | SliceVolumeDataset | slice_dataset.py:255 | I | wraps a volume dataset | K-slice window | (base, start) map | planned (I): the window is a selection on the base read |
+| 37 | UniversalMRIDataset | universal_dataset.py:133 | A | HDF5 (also NIfTI/DICOM routes) | record (file or slice), below | target = input | **ported** for `fastmri_h5`, every coil mode and the composable plan; raises kept: crop-or-pad (its line-support remap stage does not exist in Rust yet; FFT and crop do), `coil_map_source` (waits on the row-15 store reader), a loaded `sensitivity_path` (an HDF5 read the Rust readers cover; not done); nifti routes planned (D), dicom route (E) |
+| 38 | UnpairedDomainDataset | unpaired_domain_pair.py:28 | C | NIfTI | `input` A, `target` B | random B draw | planned (C), keyed draw |
+| 39 | VendorTaggedDataset | vendor_tagging.py:47 | I | wraps M4Raw | base + `vendor_id` | path → vendor | planned (I): `vendor_id` becomes an index stamp of the M4Raw core |
+| 40 | route table | registry.py:52, dataset_instantiator.py:83 | H | — | — | — | Python by design: routing, picks a class from configuration |
+| 41 | index builders | index/*.py | H | manifests | records | pairing rules | planned (H), with the dataset each serves |
+| 42 | split modules | splits/*.py | H | — | — | — | Python by design: configuration, decides which records each split holds; serves no item |
+| 43 | staging | staging/*.py | H | filesystem | — | — | Python by design: copies files before the run; serves no item |
+
+Counts: ported 6 (rows 16 and 37, partial; rows 17 and 20, the draws of row 16; rows 22 and 23),
+planned 31, Python by design 6 (rows 6, 9, 34, 40, 42, 43:
+configuration, routing or a type, with no per-item data work), not portable 0. Rows 1 and 13 wait
+on `kernels/nufft` for their adjoint only.
+
+**Row 37, `fastmri_h5`** (`datasets/kspace_h5.rs`, `spacing.rs`). Item keys in the owner's order:
+`kspace_scale` float32 0-d (1.0); `kspace` (or `image` for a file without k-space, with `kspace` a
+second image over the same tensor); `input` (the same image object); `target` (a new image over
+the same tensor); `voxel_spacing_mm` float32 (2,) when the ISMRMRD header pins it; `physics`
+float32 (6,); `source_path`; `has_target` bool; `path`; `file_id`; `subject_id`; `contrast_idx`/
+`contrast_id` int64; `field_strength_target`, `field_strength` float32. Images are `(C, H, W, D)`
+with D = slices of a volume or 1 for a slice record; complex64 (complex128 under `double`), or
+float32 `(2C, H, W, D)` under `flatten`; `rss` gives float32 `(2, H, W, D')`, `rss_image` and
+`magnitude` float32 `(1, H, W, D)` (`datasets/coil.rs`, `coil_plan.rs`, on `rss_threads` and the
+centred FFT). `rss` on a whole volume follows `rss_volume_pairing`: the owner's
+`"slice_interleave"` (`fft2c` reads the real RSS of an even slice count as re/im pairs of
+adjacent slices, `D' = D / 2`, `fft_ops.py:69`) or `"zero_imag"` (`D' = D`); they agree on slice
+records. Phase encode is the stored last axis, dim 2 of the item
+(from the code; synthetic fixtures cannot measure it). Voxel spacing is read at construction, once
+per file; the owner parses the header per item. The item, its images and the `Subject` are
+built in Rust (`py/datasets_item.rs`, through `_plane_rebuild`, no `__init__`). Bitwise against the owner
+(allclose where a coil mode runs an FFT)
+(`tests/unit/data/plane/datasets/test_universal.py`); a slice item reads its slice only
+(`native/tests/test_datasets_index.py`, read-syscall bytes).
+
+Options (`datasets/options.rs`): the core reads every option by name, each one required (the
+Python shells pass the defaults, `rss_volume_pairing="slice_interleave"` included), and raises on
+a name no read asked for, so an option is served or refused, never ignored. `num_virtual_coils`,
+`svd_calibration_lines`, `kspace_percentile` and `log_scaling` are the chain's (the owner stores
+them unread): the shell raises on a non-default value where the chain does not apply it
+(normalization off; a coil mode other than `svd`). Build: `derive` runs once per distinct
+`(file, sliced)` over the distinct files on `scoped_par` threads without fixing the library's
+thread count (a later `set_num_threads` still succeeds), results in entry order; the index
+bytes are the same under 1 and 4 threads and in a forked child (`test_datasets_threads.py`). A
+declared shape the file's stored bytes cannot hold raises at open, before the item is allocated
+(`hdf5_data::check_stored`). The held cast raises on a pair it does not serve; it used to return the
+array unchanged (an `as_float` of bfloat16 or integer data came back in its own dtype).
+
+Throughput, `profile/dataset_universal.py`: one pass = every item once, batches returned as lists,
+median of 5 passes after a warm-up, fresh child per row, two runs (run 1 / run 2), i5-1145G7, warm
+page cache. Owner: `DataLoader` in-process (0) or with persistent worker processes, on h5py (default)
+or the Rust reader (`SPECTRAMR_READER_BACKEND=native`); plane: `SubjectsLoader` in-process or with
+threads. "peak" is the main process's VmHWM above its post-import level.
+
+Small: 8 files of `(16, 4, 64, 64)` complex64, 128 slice items of 128 KiB, batch 4.
+
+| side | workers | ms per pass | items/s | peak MiB |
+|---|---|---|---|---|
+| owner (h5py) | 0 | 103.7 / 103.7 | 1235 / 1235 | 5.1 |
+| owner (h5py) | 1 | 229.4 / 235.3 | 558 / 544 | 1.6 |
+| owner (h5py) | 4 | 121.2 / 127.5 | 1056 / 1004 | 1.9 |
+| owner (Rust reader) | 0 | 64.1 / 68.6 | 1997 / 1866 | 10.8 |
+| owner (Rust reader) | 4 | 113.5 / 115.9 | 1128 / 1105 | 1.9 |
+| plane | 0 | 5.0 / 6.5 | 25827 / 19571 | 1.7 |
+| plane | 1 | 6.0 / 5.9 | 21453 / 21626 | 2.4 to 2.6 |
+| plane | 4 | 5.5 / 5.8 | 23436 / 22114 | 11.0 to 11.2 |
+
+Realistic slice: 2 files of `(8, 16, 640, 368)` complex64, 16 slice items of 28.75 MiB, batch 2.
+
+| side | workers | ms per pass | items/s | peak MiB |
+|---|---|---|---|---|
+| owner (h5py) | 0 | 148.9 / 136.1 | 107 / 118 | 119 |
+| owner (h5py) | 1 | 241.5 / 241.8 | 66 / 66 | 1.7 |
+| owner (h5py) | 4 | 169.5 / 169.6 | 94 / 94 | 1.9 |
+| owner (Rust reader) | 0 | 122.5 / 110.6 | 131 / 145 | 150 |
+| owner (Rust reader) | 4 | 168.7 / 156.3 | 95 / 102 | 1.9 |
+| plane | 0 | 121.1 / 120.2 | 132 / 133 | 115 |
+| plane | 1 | 82.0 / 90.0 | 195 / 178 | 173 |
+| plane | 4 | 79.3 / 82.6 | 202 / 194 | 404 to 424 |
+
+Against the owner in-process, which carries no worker IPC, the plane is about 20 times faster on
+small items. That gain is per-item Python: a header parse, a torchio subject and a
+`reconstruction_rss` read per item, against the plane's construction-time header pass and a
+`Subject` built in Rust. On realistic slices the plane in-process ties the owner on the Rust reader
+(120 against 111 to 123 ms), because the read dominates. Where the plane is not better: four
+threads are no faster than one at either size. On small items the remaining GIL-held object
+creation, about 40 µs per item, dominates; building each returned array with its shape and a
+cached `torch.from_numpy` did not move it measurably (6 alternating runs per wheel, 0 workers:
+median 7.25 ms per pass, range 6.3 to 9.8, against 7.9, range 5.8 to 11.6). On realistic items one thread already moves about
+5.8 GB/s, an allocation zero-fill plus a copy from the page cache. The same 16 items over 8
+files instead of 2 give 125.4 / 87.2 / 74.3 ms at 0 / 1 / 4 workers, so a per-file handle lock is
+not the cap; memory bandwidth is the likely one, though that is not measured directly. Construction costs 13.5 ms for 64
+files and 1024 records against about 0 ms for the owner, which defers that work to the items.
+
+**Row 16, `M4RawRepetitionDataset` single-contrast route** (`datasets/m4raw.rs`,
+`m4raw_target.rs`, `nex.rs`; the combine is `coils::kspace::phase_reference_rss`). The owner
+constructs the record list, the groups and its refusals (`open_files=False`); the index has one
+entry per group or per (group, slice), group = patient id, links = the repetition files in the
+owner's order. Item keys in the owner's order: `input` (`(2C, H, W, S)` float32 `[Re c0, Im c0, ..]`
+from repetition 0; `(2, H, W, S)` under `rss`), `measured_kspace` (a new image over the same
+tensor), then `target` and `kspace` (one image, two names) or `kspace_reps` under the n2n stack,
+the optional `input_alt`, `heldout_a`/`heldout_b`/`heldout_b_present`, `target_alt`/
+`target_alt_present`; stamps `contrast_idx` int64, `file_id`, `subject_id`, `repetition_group`,
+`repetition_index`, `source_path`, `contrast`, `kspace_scale` float32 0-d 1.0, `kspace_normalized`
+(a Python bool), `acquired_pe_support` (uint8 `LabelMap` `(1, H, W, S)`, under `rss` with
+`phase_encode_axis`: the input's lines with energy per slice before the combine, through
+`project::acquired`'s `lines`, bitwise), `slice_index` int64 on slice records. Identity affine.
+`phase_encode_axis` outside `rss` is unread by the owner (`m4raw_dataset.py:2326`) and by the
+plane; it is the run-wide acquisition axis, so it is not refused.
+`input_repetition: random` (`datasets/m4raw_draw.rs`): the input is a drawn loaded repetition `k`,
+moved to the front with the others in order, as `_nex_target` reorders (`m4raw_dataset.py:1994`);
+`input_alt` is the owner's `(k + 1) % n` and the `rep_pair` target the drawn `j`, both at their
+position after that reorder; the repetition-0 check runs only under `first` (`:2189`), and
+`repetition_index`/`source_path` name the drawn file (the entry carries one value per link, only
+under `random`, so `first` indexes keep their bytes). Draws are keyed on the active `draw_scope`'s
+pass and the item index, rooted on `pair_seed` under `rep_pair`/`same_repetition` (the owner's
+key, `m4raw_pair_draw.py:40`) and on the scope's root under `phase_aligned_mean` (the owner's
+unkeyed per-process stream, `m4raw_input_repetition.py:121`, is replaced: ruling of 2026-11-29).
+The stream is the plane stages' (`StageCtx::seed`, op `m4raw.input_repetition` or
+`m4raw.repetition_pair`), so the draws equal the owner's in distribution only: at the same
+`run.seed` the plane serves other repetitions than the owner. Given the plane's draw injected into
+the owner, items match (bitwise where no FFT or phase rotation runs), and the drawn input is uniform
+(`test_m4raw_draw.py`). Indexing outside a `draw_scope` raises under `random`; the plane loader
+and queue open one per sample, a torch `DataLoader` does not. Targets: `complex_mean`
+(sequential sum times `1/n`, bitwise torch's `mean(0)`), `phase_aligned_mean` and `rep_pair`
+(`nex::phase_align`, the angle summed in float64), `same_repetition`, leave-one-out with the
+owner's fallback and refusal texts, the partial-load warning and the unreadable-group
+`RuntimeError` texts. No draws: a drawn `input_repetition` raises. Parity: 11 option sets x
+group/slice records, bitwise without a phase rotation or `rss`, otherwise allclose at
+`2e-5 * max|want|` (`tests/unit/data/plane/datasets/test_m4raw.py`, 35 cases). Evidence
+(`test_m4raw_evidence.py`): a slice item of 3 repetitions of `(18, 4, 256, 256)` complex64 reads
+6 291 582 bytes for 6 291 456 of its own (owner identical); a split grouped on the index keeps
+each patient on one side; batches through a plane chain and `SubjectsLoader` (0, 2 threads) are
+identical to Python-rebuilt subjects.
+
+Throughput, `profile/dataset_m4raw.py`: 4 T1 groups of 3 repetitions of `(18, 4, 256, 256)`
+complex64, 72 slice items, batch 4, i5-1145G7, warm page cache; method as above.
+
+| side | mode | workers | ms per pass | items/s | peak MiB |
+|---|---|---|---|---|---|
+| owner | none | 0 | 302.8 / 302.5 | 238 / 238 | 119 / 122 |
+| owner | none | 1 | 437.9 / 415.1 | 164 / 173 | 1.6 |
+| owner | none | 4 | 313.0 / 293.5 | 230 / 245 | 1.8 |
+| plane | none | 0 | 242.3 / 231.1 | 297 / 312 | 45 / 47 |
+| plane | none | 1 | 237.5 / 248.0 | 303 / 290 | 45 |
+| plane | none | 4 | 255.3 / 260.8 | 282 / 276 | 151 / 138 |
+| owner | rss, phase-aligned | 0 / 1 / 4 | 1451.6 / 1627.3 / 768.7 | 50 / 44 / 94 | 59 / 1.6 / 1.8 |
+| plane | rss, phase-aligned | 0 / 1 / 4 | 1254.9 / 1252.5 / 451.4 | 57 / 57 / 160 | 25 / 27 / 86 |
+
+The `rss` rows are one run. With `none` the item is a 6 MiB read and a mean, and the plane is
+1.25 times faster in-process; threads do not help, the same memory-bandwidth limit as row 37. With
+`rss` the per-item FFTs dominate: 4 threads are 2.8 times faster than one and 1.7 times faster
+than 4 owner worker processes. Where the plane is not better: `none` with threads, and the
+phase reference, which runs its FFTs on one thread per item.
+
+Main-process peak with threads: at most `((workers * prefetch_factor + 1) * batch + workers) *
+item_bytes`. The terms are the loader's in-flight window (`loader.py:183`), the batch being
+consumed, and one item under construction per thread. For the realistic item that is 201 MiB at
+1 thread (measured 173) and 633 MiB at 4 (measured 404 to 424). Each owner worker's `ru_maxrss` is about 765 MiB,
+which counts pages shared with the parent after fork; PSS was not measured. Not measured: cold
+page cache, network filesystems, the cluster.
+
+**Row 23, `M4RawTripletDataset`** (`datasets/m4raw_triplet.rs`). The owner's constructor runs
+once (header protocols, `registration_valid_slices`, the noise fit `scan_noise_power`, the
+exclusions and refusals); the entry links the subject's T1, T2, FLAIR files and carries each one's
+`sqrt(sigma2)` and `sqrt(nex)` as derived values (computed by the owner, not stamped). Item keys
+in the owner's order: `input` and `target` (two float tensors `(3, H, W, 1)`: per series the
+slice's image-domain coil RSS, `coils::kspace::image_rss`, divided by `sqrt(sigma2)` then by
+`sqrt(nex)` in the data's precision), `subject_id`, `slice_index` (a Python int), the seven
+protocol tensors (`acq_tr`, `acq_te`, `acq_ti`, `acq_esp`, `acq_refocus_deg` float32 `(3,)`;
+`acq_etl`, `sequence_family` int64 `(3,)`), and with views `view_a`/`view_b` float `(1, H, W)`,
+`contrast_idx_a`/`_b` int64, `subject_index` int64. Validation views are the owner's rotation;
+training views draw one of the six ordered pairs keyed on the draw scope (op
+`m4raw_triplet.views`). Allclose at `2e-5 * max|want|` in single and double precision; drawn views
+given the plane's draw match, the pair is uniform (chi-square), the loader's thread count changes
+nothing (`tests/unit/data/plane/datasets/test_m4raw_triplet.py`). Throughput not measured.
+
+### Owner decisions (dataset classes)
+
+Behaviour of the Python owners that looks like a defect, reproduced as the default and listed here
+for a ruling:
+
+- **Real RSS through `fft2c`.** `kspace_coil_transforms.py:346` and the fastMRI `rss` coil mode
+  hand a real RSS to `fft2c`, whose `_to_complex` (`fft_ops.py:69`) reads an even slice count as
+  re/im pairs of adjacent slices: a volume of D slices comes back with D / 2. The correct rule
+  (`zero_imag`) is available on the dataset (`rss_volume_pairing=`) and the stage
+  (`_rss_volume_pairing`); both call `coils::kspace::rss_to_kspace`.
+
+- **M4Raw reference coil per tensor.** `_rss_combine` (`m4raw_dataset.py:713`) picks the
+  reference coil as the largest mean magnitude over every slice of the tensor it is given, so the
+  input and each target repetition can carry different phase frames, and a slice record can pick
+  a different coil from its group record. Reproduced (`coils::kspace::phase_reference_rss`); no
+  alternative is offered yet, as the correct frame (one coil per group) needs a ruling.
+- **M4Raw `dry_iter` file id.** On single-contrast records the owner yields `file_id` "unknown"
+  (`m4raw_dataset.py:2615`); reproduced.
+- **M4Raw split key.** `record_split_key` (`splits/split_utils.py:74`) keys an M4Raw file on its
+  own name (no `sub-` label), so a split keyed on it would put one patient's T1 and FLAIR on different
+  sides; the plane index groups by patient id. Not changed here (the split stays with its owner).
+- **Contrast-less file names.** The plane refuses one at construction; the owner at the item.
+- **Chain-owned options the owner ignores.** The owners' `UniversalMRIDataset` and
+  `M4RawRepetitionDataset` accept `num_virtual_coils`, `kspace_percentile` and `log_scaling`
+  (the first also `svd_calibration_lines`) and never read them; both shells refuse a non-default
+  value where no chain step applies it (`refuse_inert_chain_options`, one function). M4Raw has
+  no SVD mode (its owner refuses `svd`), so any non-default `num_virtual_coils` raises there. A
+  config that sets one of them while its step is off builds under the owner and raises under
+  the plane.
 
 ## Duplicates removed at the switch
 

@@ -16,7 +16,7 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::math::Real;
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::image::{Domain, Image, Kind};
-use super::super::super::sample::layout::complex_to_channel_stacked;
+use super::super::super::sample::layout::channel_stacked_array;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::stage::{Stage, StageCtx};
 use super::loader_mask::LoaderMask;
@@ -55,10 +55,7 @@ fn interleaved<T: Real + PlaneElem>(x: &Array<'_>) -> Result<Array<'static>>
 where
     Complex<T>: PlaneElem,
 {
-    let v = x.view::<Complex<T>>()?;
-    let mut out = vec![T::ZERO; 2 * v.len()];
-    let shape = complex_to_channel_stacked(v, x.shape(), 0, &mut out)?;
-    Array::owned(&shape, out)
+    channel_stacked_array(x.view::<Complex<T>>()?, x.shape())
 }
 
 fn scalar(data: Array<'static>, like: &Image<'_>, kind: Kind) -> Result<Entry<'static>> {

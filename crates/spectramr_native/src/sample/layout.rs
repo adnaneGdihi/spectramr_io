@@ -12,6 +12,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::Real;
 use super::super::kernels::math::permute::{permute_threads, permuted_shape};
+use super::array::{Array, PlaneElem};
 use num_complex::Complex;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,6 +155,16 @@ pub fn complex_to_channel_stacked<T: Real>(
     Ok(out)
 }
 
+/// [`complex_to_channel_stacked`] on axis 0 as an owned array `(2C, ...)`.
+pub fn channel_stacked_array<T: Real + PlaneElem>(
+    z: &[Complex<T>],
+    shape: &[usize],
+) -> Result<Array<'static>> {
+    let mut out = vec![T::ZERO; 2 * z.len()];
+    let s = complex_to_channel_stacked(z, shape, 0, &mut out)?;
+    Array::owned(&s, out)
+}
+
 /// `channel_stacked_to_complex(x)`: `(.., 2C, H, W)` real -> `(.., C, H, W)` complex (axis -3).
 pub fn channel_stacked_to_complex<T: Real>(
     src: &[T],
@@ -212,4 +223,35 @@ pub fn channels_first(disk: &[usize]) -> Result<ChannelsFirst> {
             )));
         }
     })
+}
+
+/// A permutation of elements of `itemsize` bytes: one copy kernel per element size, whatever
+/// the dtype. Callers that serve only some dtypes refuse the others before calling.
+pub fn permute_bytes(
+    src: &[u8],
+    itemsize: usize,
+    shape: &[usize],
+    perm: &[usize],
+    dst: &mut [u8],
+    threads: usize,
+) -> Result<()> {
+    fn typed<const N: usize>(
+        s: &[u8],
+        shape: &[usize],
+        p: &[usize],
+        d: &mut [u8],
+        t: usize,
+    ) -> Result<()> {
+        let (s, _) = s.as_chunks::<N>();
+        let (d, _) = d.as_chunks_mut::<N>();
+        permute_threads(s, shape, p, d, t)
+    }
+    match itemsize {
+        1 => typed::<1>(src, shape, perm, dst, threads),
+        2 => typed::<2>(src, shape, perm, dst, threads),
+        4 => typed::<4>(src, shape, perm, dst, threads),
+        8 => typed::<8>(src, shape, perm, dst, threads),
+        16 => typed::<16>(src, shape, perm, dst, threads),
+        n => Err(Error::Unsupported(format!("elements of {n} bytes"))),
+    }
 }

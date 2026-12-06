@@ -33,7 +33,7 @@ mod ismrmrd_bound;
 mod ismrmrd_flags;
 mod ismrmrd_head;
 mod ismrmrd_heap;
-mod ismrmrd_xml;
+pub(super) mod ismrmrd_xml;
 pub mod mat;
 mod mat5;
 mod mat5_decode;

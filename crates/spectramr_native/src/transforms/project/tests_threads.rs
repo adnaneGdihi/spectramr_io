@@ -1,6 +1,7 @@
 //! The project stages that run kernels on threads give the same bytes at 1 and at 4 threads, on
 //! subjects above the parallel threshold (`scoped_par::PAR_MIN_BYTES`), so the threaded paths run.
 
+use super::super::super::coils::kspace::Pairing;
 use super::super::super::rng::Stream;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
@@ -132,6 +133,7 @@ fn project_stages_give_the_same_bytes_at_one_and_four_threads() {
         sensitivity_key: "sensitivity_complex".into(),
         groups: 1,
         real_input: RealInput::EvenChannelsArePairs,
+        pairing: Pairing::SliceInterleave,
     };
     let coil: Vec<(&str, Box<dyn Stage>)> = vec![
         (

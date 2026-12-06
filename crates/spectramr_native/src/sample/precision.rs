@@ -182,9 +182,9 @@ impl PrecisionPlan {
         let want = self.served(stored);
         if got != want {
             return Err(Error::Type(format!(
-                "{place}: data.precision.mode={:?} serves {} data as {}, but the tensor is {}; a \
+                "{place}: data.precision.mode={} serves {} data as {}, but the tensor is {}; a \
                  step after the read changed its precision",
-                self.mode.name(),
+                super::pyrepr::string(self.mode.name()),
                 torch_name(stored),
                 torch_name(want),
                 torch_name(got)

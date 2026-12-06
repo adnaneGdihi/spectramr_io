@@ -60,12 +60,21 @@ pub fn permute_threads<T: Copy + Send + Sync>(
     }
     // Output axes that move data, with the source stride of each.
     let s_str = c_strides(shape);
-    let axes: Vec<(usize, usize)> = perm
-        .iter()
-        .filter(|&&p| shape[p] > 1)
-        .map(|&p| (shape[p], s_str[p]))
-        .collect();
+    let mut axes: Vec<(usize, usize)> = Vec::with_capacity(perm.len());
+    for &p in perm.iter().filter(|&&p| shape[p] > 1) {
+        // An axis that directly follows the previous one in the source merges into it.
+        match axes.last_mut() {
+            Some(prev) if prev.1 == shape[p] * s_str[p] => *prev = (prev.0 * shape[p], s_str[p]),
+            _ => axes.push((shape[p], s_str[p])),
+        }
+    }
     let t = scoped_par::threads_for(std::mem::size_of_val(dst), threads);
+    if axes.len() == 1 && axes[0].1 == 1 {
+        return scoped_par::try_for_each_run(dst, 1, t, |first, run| -> Result<()> {
+            run.copy_from_slice(&src[first..first + run.len()]);
+            Ok(())
+        });
+    }
     let Some(&(inner_n, inner_s)) = axes.last() else {
         dst.copy_from_slice(src);
         return Ok(());

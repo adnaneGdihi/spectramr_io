@@ -51,7 +51,7 @@ where
 }
 
 /// `acquired_lines` per slice `d` along axis 2 (`last`) or 1: `(D, n)` row-major.
-fn lines<T: Real>(z: &[Complex<T>], dims: [usize; 3], last: bool) -> Vec<bool> {
+pub fn lines<T: Real>(z: &[Complex<T>], dims: [usize; 3], last: bool) -> Vec<bool> {
     let [n1, n2, d] = dims;
     let n = if last { n2 } else { n1 };
     // Per (slice, line): (saw a NaN, saw a non-zero).
@@ -64,6 +64,28 @@ fn lines<T: Real>(z: &[Complex<T>], dims: [usize; 3], last: bool) -> Vec<bool> {
         a.1 |= m > T::ZERO;
     }
     acc.into_iter().map(|(nan, nz)| nz && !nan).collect()
+}
+
+/// `support_volume`: the `(D, n)` lines as the `(n1, n2, D)` plane, `on` where acquired.
+pub fn support_plane<V: Copy>(
+    support: &[bool],
+    dims: [usize; 3],
+    last: bool,
+    on: V,
+    off: V,
+) -> Vec<V> {
+    let [n1, n2, d] = dims;
+    let n = if last { n2 } else { n1 };
+    (0..n1 * n2 * d)
+        .map(|k| {
+            let (i, j, z) = (k / (n2 * d), (k / d) % n2, k % d);
+            if support[z * n + if last { j } else { i }] {
+                on
+            } else {
+                off
+            }
+        })
+        .collect()
 }
 
 fn file_id(s: &Subject<'_>) -> String {
@@ -138,12 +160,7 @@ impl Stage for AcquiredMeasurement {
             }
         };
         let (n1, n2, d) = (sh[1], sh[2], sh[3]);
-        let n = if self.pe_last { n2 } else { n1 };
-        let mut mask = vec![0f32; n1 * n2 * d];
-        for (k, m) in mask.iter_mut().enumerate() {
-            let (i, j, z) = (k / (n2 * d), (k / d) % n2, k % d);
-            *m = f32::from(u8::from(support[z * n + if self.pe_last { j } else { i }]));
-        }
+        let mask = support_plane(&support, [n1, n2, d], self.pe_last, 1f32, 0f32);
         let new =
             |data: Array<'static>, kind| Image::new(data, Some(*src.affine()), kind, src.domain);
         let input = new(x.clone().into_owned(), Kind::Scalar)?;

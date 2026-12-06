@@ -2,6 +2,7 @@
 //! construction-time checks are `stage_args_project_check`. Peak memory: the stage arguments.
 
 use super::super::super::coils::compress::Solver;
+use super::super::super::coils::kspace::Pairing;
 use super::super::super::kernels::linalg::C64;
 use super::super::super::transforms::project::acquired::AcquiredMeasurement;
 use super::super::super::transforms::project::bookkeeping::{
@@ -135,6 +136,8 @@ pub fn stage<'py>(
                 sensitivity_key: op.getattr("sensitivity_key")?.extract()?,
                 groups: op.getattr("channel_groups")?.extract()?,
                 real_input,
+                pairing: Pairing::parse(&op.getattr("_rss_volume_pairing")?.extract::<String>()?)
+                    .map_err(super::super::plane::err)?,
             })
         }
         "ImageNormalizationTransform" => {

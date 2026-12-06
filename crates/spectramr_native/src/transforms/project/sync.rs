@@ -13,7 +13,7 @@ use super::super::super::kernels::math::Real;
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::cast::{ToFloat, real_to_complex};
 use super::super::super::sample::image::{Domain, Image, Kind};
-use super::super::super::sample::layout::complex_to_channel_stacked;
+use super::super::super::sample::layout::channel_stacked_array;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::stage::{Stage, StageCtx};
 use num_complex::Complex;
@@ -30,9 +30,7 @@ fn stacked<T: Real + FftReal + PlaneElem>(
 ) -> Result<Array<'static>> {
     let mut k = z;
     fft2c(&mut k, (sh[1], sh[2], sh[3]), Dir::Forward, t)?;
-    let mut out = vec![T::ZERO; 2 * k.len()];
-    let shape = complex_to_channel_stacked(&k, sh, 0, &mut out)?;
-    Array::owned(&shape, out)
+    channel_stacked_array(&k, sh)
 }
 
 /// The owner's `complex_working` of a real source: complex64, as torch's `.to(complex64)`.

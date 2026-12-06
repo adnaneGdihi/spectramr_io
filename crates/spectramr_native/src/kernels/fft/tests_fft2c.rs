@@ -30,6 +30,9 @@ fn same<T: FftReal>(x: Vec<Complex<T>>, dims: [usize; 4], bits: impl Fn(T) -> u6
             // The (C, H, W, D) call with D kept as an axis, CoilCombine's former form.
             let mut kept = x.clone();
             transform_threads(None, &mut kept, &dims, &[1, 2], dir, Conv::Centred, t).unwrap();
+            // The out-of-place form `coils::kspace::fft_hw(Some(x))` used before it folded in here.
+            let mut moved = vec![Complex::new(T::of(0.0), T::of(0.0)); x.len()];
+            transform_threads(Some(&x), &mut moved, &dims, &[1, 2], dir, Conv::Centred, t).unwrap();
             let b = |v: &[Complex<T>]| -> Vec<(u64, u64)> {
                 v.iter().map(|z| (bits(z.re), bits(z.im))).collect()
             };
@@ -38,16 +41,27 @@ fn same<T: FftReal>(x: Vec<Complex<T>>, dims: [usize; 4], bits: impl Fn(T) -> u6
                 b(&kept) == b(&got),
                 "{dims:?} {dir:?} threads={t} (axis D kept)"
             );
+            assert!(
+                b(&moved) == b(&got),
+                "{dims:?} {dir:?} threads={t} (out of place)"
+            );
         }
     }
 }
 
 #[test]
 fn in_place_fft2c_is_the_permute_path_bitwise() {
-    // complex64 (C, H, W, D) of 1.6 to 4.4 MiB, odd and even planes.
-    for (i, dims) in [[8, 128, 97, 2], [4, 96, 81, 3], [16, 128, 96, 1]]
-        .into_iter()
-        .enumerate()
+    // complex64 (C, H, W, D) of 1.6 to 4.4 MiB, odd and even planes; then small ones, inline.
+    for (i, dims) in [
+        [8, 128, 97, 2],
+        [4, 96, 81, 3],
+        [16, 128, 96, 1],
+        [3, 7, 5, 1],
+        [1, 9, 6, 2],
+        [3, 8, 7, 3],
+    ]
+    .into_iter()
+    .enumerate()
     {
         let x = noise(900 + i as u64, dims.iter().product());
         let x32: Vec<Complex<f32>> = x

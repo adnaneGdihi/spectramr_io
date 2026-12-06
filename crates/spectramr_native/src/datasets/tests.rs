@@ -1,0 +1,112 @@
+use super::super::sample::Meta;
+use super::index::{Entry, Index};
+use super::spacing::inplane_spacing;
+
+fn sample_index() -> Index {
+    let mut e = Entry::new("/d/a.h5".into(), Some(3));
+    e.group = "subj-1".into();
+    e.links.push(("target".into(), "/d/a_hf.h5".into()));
+    e.derived.push((
+        "voxel_spacing_mm".into(),
+        Meta::Floats {
+            shape: vec![2],
+            values: vec![0.5, 0.25],
+            f32: true,
+        },
+    ));
+    e.meta.push(("has_target".into(), Meta::Bool(true)));
+    e.meta.push(("contrast_idx".into(), Meta::Int(-2)));
+    e.meta.push(("note".into(), Meta::Str("é".into())));
+    e.meta.push((
+        "nested".into(),
+        Meta::Map(vec![(
+            "k".into(),
+            Meta::Tuple(vec![Meta::None, Meta::Float(-0.0), Meta::List(vec![])]),
+        )]),
+    ));
+    let mut b = Entry::new("/d/b.h5".into(), None);
+    b.group = "subj-1".into();
+    Index {
+        family: "universal".into(),
+        options: vec![("coil_processing_mode".into(), Meta::Str("none".into()))],
+        entries: vec![e, b],
+    }
+}
+
+#[test]
+fn index_round_trips_through_its_bytes() {
+    let idx = sample_index();
+    let back = Index::decode(&idx.encode()).unwrap();
+    assert_eq!(back, idx);
+    assert_eq!(back.digest(), idx.digest());
+    assert_eq!(idx.groups(), vec![("subj-1".to_owned(), 2)]);
+}
+
+#[test]
+fn digest_moves_with_any_field_and_keeps_entry_order() {
+    let idx = sample_index();
+    let mut other = idx.clone();
+    other.entries.swap(0, 1);
+    assert_ne!(other.digest(), idx.digest());
+    let mut other = idx.clone();
+    other.entries[0].slice = Some(4);
+    assert_ne!(other.digest(), idx.digest());
+    assert_eq!(idx.digest().len(), 64);
+}
+
+#[test]
+fn corrupt_bytes_raise_instead_of_decoding() {
+    let bytes = sample_index().encode();
+    for cut in [0, 7, 9, bytes.len() / 2, bytes.len() - 1] {
+        assert!(Index::decode(&bytes[..cut]).is_err(), "cut at {cut}");
+    }
+    let mut extra = bytes.clone();
+    extra.push(0);
+    assert!(Index::decode(&extra).is_err());
+    assert!(sample_index().entry(2).is_err());
+}
+
+fn header(mx: usize, my: usize, mz: usize, fov: (f64, f64, f64)) -> String {
+    format!(
+        "<?xml version=\"1.0\"?><ismrmrdHeader xmlns=\"http://www.ismrm.org/ISMRMRD\"><encoding>\
+         <reconSpace><matrixSize><x>{mx}</x><y>{my}</y><z>{mz}</z></matrixSize>\
+         <fieldOfView_mm><x>{}</x><y>{}</y><z>{}</z></fieldOfView_mm></reconSpace>\
+         </encoding></ismrmrdHeader>",
+        fov.0, fov.1, fov.2
+    )
+}
+
+#[test]
+fn spacing_follows_the_owner_rules() {
+    // Direct, a symmetric centre crop of the reconstruction, a 2-D multi-slice header.
+    let h = header(64, 48, 1, (64.0, 96.0, 5.0));
+    assert_eq!(inplane_spacing(&h, 12, 44, 60), Some([2.0, 1.0]));
+    // Transposed: only the swapped mapping admits the array.
+    assert_eq!(inplane_spacing(&h, 1, 60, 46), Some([1.0, 2.0]));
+    // An odd crop, a too-small matrix, an unresolvable slice spacing, a header without geometry.
+    assert_eq!(inplane_spacing(&h, 1, 47, 64), None);
+    assert_eq!(inplane_spacing(&h, 1, 70, 70), None);
+    assert_eq!(
+        inplane_spacing(&header(64, 48, 3, (64.0, 96.0, 5.0)), 2, 48, 64),
+        None
+    );
+    assert_eq!(inplane_spacing("<ismrmrdHeader/>", 1, 48, 64), None);
+    // A spacing outside the plausible band (metres, not millimetres).
+    assert_eq!(
+        inplane_spacing(&header(64, 64, 1, (0.2, 0.2, 5.0)), 1, 64, 64),
+        None
+    );
+}
+
+#[test]
+fn a_missing_link_is_noted_or_raised_by_the_declared_policy() {
+    use super::steps::{Missing, read_links};
+    let mut e = Entry::new("/nowhere/a.h5".into(), None);
+    e.links.push(("rep".into(), "/nowhere/a.h5".into()));
+    e.links.push(("other".into(), "/nowhere/b.h5".into()));
+    let get = |_: &str| -> super::super::core::error::Result<_> { Ok(None) };
+    let noted = read_links(&e, "rep", "kspace", Missing::Note, get).unwrap();
+    assert_eq!((noted.n_links, noted.arrays.len()), (1, 0));
+    assert!(noted.failures[0].starts_with("a.h5: FileNotFoundError: "));
+    assert!(read_links(&e, "rep", "kspace", Missing::Raise, get).is_err());
+}
