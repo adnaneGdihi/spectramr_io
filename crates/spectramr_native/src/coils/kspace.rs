@@ -2,7 +2,8 @@
 //! of the steps `CoilCombineTransform` (`transforms::project::combine`) and the fastMRI dataset
 //! coil modes (`datasets::coil`) both chain, and of the M4Raw phase-reference combine.
 //!
-//! - [`fft_hw`]: the centred 2-D transform over H and W (`fft2c`/`ifft2c`), `kernels::fft`.
+//! The centred 2-D transform over H and W is `kernels::fft::fft2c` (in place).
+//!
 //! - [`coil_rss`]: `sqrt(sum_c |x_c|^2 + eps)` over axis 0, `math::reduce::rss_eps_threads`
 //!   (bitwise torch's outer-dimension sum).
 //! - [`rss_to_kspace`]: a real RSS `(1, H, W, D)` back to k-space under a [`Pairing`]: the owners
@@ -16,7 +17,7 @@
 //! the coil images plus the combined output.
 
 use super::super::core::error::{Error, Result};
-use super::super::kernels::fft::{Conv, Dir, FftReal, transform_threads};
+use super::super::kernels::fft::{Dir, FftReal, fft2c};
 use super::super::kernels::math::Real;
 use super::super::kernels::math::reduce::{Magnitude, rss_eps_threads};
 use super::super::sample::layout::join_pairs;
@@ -38,17 +39,6 @@ impl Pairing {
             ))),
         }
     }
-}
-
-/// The centred transform over axes 1 and 2 of `shape` (`(C, H, W, D)`), from `src` or in place.
-pub fn fft_hw<T: FftReal>(
-    src: Option<&[Complex<T>]>,
-    dst: &mut [Complex<T>],
-    shape: &[usize],
-    dir: Dir,
-    threads: usize,
-) -> Result<()> {
-    transform_threads(src, dst, shape, &[1, 2], dir, Conv::Centred, threads)
 }
 
 /// `sqrt(sum_c |x_c|^2 + eps)` of `c` coils of `post` values each, coil-major.
@@ -80,7 +70,7 @@ pub fn rss_to_kspace<T: FftReal + Real>(
         (z, s[3])
     };
     let shape = [1, s[1], s[2], d];
-    fft_hw(None, &mut z, &shape, Dir::Forward, threads)?;
+    fft2c(&mut z, (s[1], s[2], d), Dir::Forward, threads)?;
     Ok((z, shape))
 }
 
@@ -93,8 +83,8 @@ pub fn image_rss<T: FftReal + Real>(
 where
     Complex<T>: Magnitude<R = T>,
 {
-    let mut img = vec![Complex::new(T::ZERO, T::ZERO); k.len()];
-    fft_hw(Some(k), &mut img, &s, Dir::Inverse, threads)?;
+    let mut img = k.to_vec();
+    fft2c(&mut img, (s[1], s[2], s[3]), Dir::Inverse, threads)?;
     coil_rss(&img, s[0], T::ZERO, threads)
 }
 
@@ -123,8 +113,8 @@ where
 {
     let [n, c, h, w] = s;
     let plane = h * w;
-    let mut img = vec![Complex::new(T::ZERO, T::ZERO); k.len()];
-    fft_hw(Some(k), &mut img, &[n * c, h, w], Dir::Inverse, threads)?;
+    let mut img = k.to_vec();
+    fft2c(&mut img, (h, w, 1), Dir::Inverse, threads)?;
     let mut energy = vec![0f64; c];
     for (i, z) in img.iter().enumerate() {
         energy[(i / plane) % c] += z.magnitude().to_f64();
@@ -145,6 +135,6 @@ where
             );
         }
     }
-    fft_hw(None, &mut out, &[n, h, w], Dir::Forward, threads)?;
+    fft2c(&mut out, (h, w, 1), Dir::Forward, threads)?;
     Ok(out)
 }

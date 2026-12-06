@@ -23,6 +23,9 @@ const SHAPES: &[(&[usize], &[usize])] = &[
     (&[6, 9, 10, 8], &[1, 2, 3]),
     (&[5, 33, 7], &[1]),
     (&[7, 64, 3], &[0, 2]),
+    // Over 1 MiB with one leading unit and a trailing axis: the column path from 2 threads on.
+    (&[1, 128, 160, 8], &[1, 2]),
+    (&[1, 96, 90, 2, 8], &[1, 3]),
 ];
 
 #[test]

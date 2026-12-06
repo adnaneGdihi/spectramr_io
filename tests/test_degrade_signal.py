@@ -24,6 +24,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from _degrade_inputs import with_voxel
 
 native = pytest.importorskip("spectramr_native")
 Z = np.load(Path(__file__).parent / "goldens" / "degrade_signal_golden.npz")
@@ -47,9 +48,15 @@ def golden(source, axis, kind, theta):
     return Z[f"x__{kind}"], draws, Z[f"out__{case}"]
 
 
+#: Core ops that pool a statistic: parity runs them as the owner pools, over the whole call.
+POOLED = {"gaussian_noise", "rician_noise", "contrast"}
+
+
 def degrade(source, axis, x, theta, master=MASTER, **kw):
     out = np.empty_like(x)
-    native.degrade_into(source, axis, x, out, theta, master, **kw)
+    if axis in POOLED:
+        kw.setdefault("pool", "call")
+    native.degrade_into(source, axis, x, out, theta, master, **with_voxel(axis, kw))
     return out
 
 
@@ -222,3 +229,19 @@ def test_zero_theta_is_identity_where_the_owner_is():
     assert not np.array_equal(degrade("physics_registry", "complex_gaussian", X, 0.0), X)
     signed = XR - 1.0  # bias returns |x b|, so a negative real entry is not returned as it is
     assert np.array_equal(degrade("physics_registry", "bias", signed, 0.0), np.abs(signed))
+
+
+def test_pool_is_explicit_for_the_pooled_core_ops():
+    x = np.stack([XR[0] * 0.01, XR[1] * 10.0])
+    for axis in sorted(POOLED):
+        with pytest.raises(ValueError, match="pools a statistic"):
+            native.degrade_into("core_library", axis, x, np.empty_like(x), 0.6, MASTER)
+        call, sample = (degrade("core_library", axis, x, 0.6, pool=p) for p in ("call", "sample"))
+        assert not np.array_equal(call, sample)
+        one = degrade("core_library", axis, x[1:], 0.6, pool="call")
+        if axis == "contrast":  # one draw per call, so a lone sample is the per-sample result
+            np.testing.assert_array_equal(sample[1:], one)
+    with pytest.raises(ValueError, match="pool must be"):
+        degrade("core_library", "contrast", x, 0.6, pool="batch")
+    with pytest.raises(ValueError, match="pools no statistic"):
+        degrade("core_library", "gamma", x, 0.6, pool="call")

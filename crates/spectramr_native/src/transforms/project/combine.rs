@@ -1,6 +1,6 @@
 //! `CoilCombineTransform` (`data/transforms/kspace_coil_transforms.py:115`): each named k-space
-//! image `(C, H, W, S)` to one combined image, through `coils::kspace` (centred FFT over H and W,
-//! coil RSS, RSS back to k-space), `math::reduce::rss_threads` and `coils::combine::sense_threads`.
+//! image `(C, H, W, S)` to one combined image, through `kernels::fft::fft2c` and `coils::kspace`
+//! (coil RSS, RSS back to k-space), `math::reduce::rss_threads` and `coils::combine::sense_threads`.
 //!
 //! - `rss`: `fft2c(sqrt(sum |ifft2c(k)|^2))` as `(2, H, W, S')` [Re, Im], `S'` under the stage's
 //!   `Pairing` (the owner's `fft2c` fuses adjacent slices of an even S, `S' = S / 2`).
@@ -18,14 +18,14 @@
 //! Peak memory: the coil images of one key and its output.
 
 use super::super::super::coils::combine::sense_threads;
-use super::super::super::coils::kspace::{Pairing, fft_hw, kspace_rss};
+use super::super::super::coils::kspace::{Pairing, kspace_rss};
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
-use super::super::super::kernels::fft::Dir;
+use super::super::super::kernels::fft::{Dir, fft2c};
 use super::super::super::kernels::math::reduce::rss_threads;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::cast::cast_complex;
-use super::super::super::sample::layout::{complex_to_channel_stacked, join_pairs, plane_after};
+use super::super::super::sample::layout::{channel_stacked_array, join_pairs, plane_after};
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::sample::{Domain, Image, Kind};
 use super::super::stage::{Stage, StageCtx};
@@ -100,13 +100,6 @@ fn coils<'a>(
     }))
 }
 
-/// `(1, H, W, S)` complex as `(2, H, W, S)` [Re, Im] (`complex_to_channel_stacked_dim0`).
-fn stacked(z: &[C32], shape: &[usize]) -> Result<Array<'static>> {
-    let mut out = vec![0f32; 2 * z.len()];
-    let s = complex_to_channel_stacked(z, shape, 0, &mut out)?;
-    Array::owned(&s, out)
-}
-
 impl CoilCombine {
     fn maps(&self, s: &Subject<'_>) -> Result<Option<Array<'static>>> {
         if self.method != Method::Sense || !s.contains(&self.sensitivity_key) {
@@ -159,14 +152,14 @@ impl CoilCombine {
         let post = k.len() / c;
         let one = [1, sh[1], sh[2], sh[3]];
         let image = || -> Result<Vec<C32>> {
-            let mut img = vec![C32::new(0.0, 0.0); k.len()];
-            fft_hw(Some(k), &mut img, sh, Dir::Inverse, t)?;
+            let mut img = k.to_vec();
+            fft2c(&mut img, (sh[1], sh[2], sh[3]), Dir::Inverse, t)?;
             Ok(img)
         };
         let mut out = match self.method {
             Method::Rss => {
                 let (z, shape) = kspace_rss(k, [c, sh[1], sh[2], sh[3]], self.pairing, t)?;
-                return stacked(&z, &shape);
+                return channel_stacked_array(&z, &shape);
             }
             Method::RssImage => {
                 if !c.is_multiple_of(self.groups) {
@@ -206,8 +199,8 @@ impl CoilCombine {
                 r
             }
         };
-        fft_hw(None, &mut out, &one, Dir::Forward, t)?;
-        stacked(&out, &one)
+        fft2c(&mut out, (sh[1], sh[2], sh[3]), Dir::Forward, t)?;
+        channel_stacked_array(&out, &one)
     }
 }
 

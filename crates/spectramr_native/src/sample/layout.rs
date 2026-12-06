@@ -12,6 +12,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::Real;
 use super::super::kernels::math::permute::{permute_threads, permuted_shape};
+use super::array::{Array, PlaneElem};
 use num_complex::Complex;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,6 +153,16 @@ pub fn complex_to_channel_stacked<T: Real>(
     let mut out = shape.to_vec();
     out[c] *= 2;
     Ok(out)
+}
+
+/// [`complex_to_channel_stacked`] on axis 0 as an owned array `(2C, ...)`.
+pub fn channel_stacked_array<T: Real + PlaneElem>(
+    z: &[Complex<T>],
+    shape: &[usize],
+) -> Result<Array<'static>> {
+    let mut out = vec![T::ZERO; 2 * z.len()];
+    let s = complex_to_channel_stacked(z, shape, 0, &mut out)?;
+    Array::owned(&s, out)
 }
 
 /// `channel_stacked_to_complex(x)`: `(.., 2C, H, W)` real -> `(.., C, H, W)` complex (axis -3).

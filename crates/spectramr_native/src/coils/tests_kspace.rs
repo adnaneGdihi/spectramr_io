@@ -1,6 +1,6 @@
 use super::super::core::error::Error;
-use super::super::kernels::fft::Dir;
-use super::kspace::{Pairing, coil_rss, fft_hw, kspace_rss, rss_to_kspace};
+use super::super::kernels::fft::{Dir, fft2c};
+use super::kspace::{Pairing, coil_rss, kspace_rss, rss_to_kspace};
 use num_complex::Complex;
 
 type C = Complex<f64>;
@@ -12,18 +12,6 @@ fn ramp(n: usize, seed: f64) -> Vec<C> {
             C::new((0.7 * x).sin(), (1.3 * x).cos())
         })
         .collect()
-}
-
-#[test]
-fn fft_hw_round_trips_and_reads_out_of_place() {
-    let s = [2, 4, 6, 3];
-    let x = ramp(144, 0.5);
-    let mut k = vec![C::default(); x.len()];
-    fft_hw(Some(&x), &mut k, &s, Dir::Forward, 1).unwrap();
-    fft_hw(None, &mut k, &s, Dir::Inverse, 2).unwrap();
-    for (a, b) in k.iter().zip(&x) {
-        assert!((a - b).norm() < 1e-12);
-    }
 }
 
 #[test]
@@ -54,7 +42,7 @@ fn even_slices_pair_under_the_owners_rule_and_stay_under_zero_imag() {
         .iter()
         .map(|&[a, b]| C::new(a, b))
         .collect();
-    fft_hw(None, &mut want, &shape, Dir::Forward, 1).unwrap();
+    fft2c(&mut want, (shape[1], shape[2], shape[3]), Dir::Forward, 1).unwrap();
     assert!(k.iter().zip(&want).all(|(a, b)| (a - b).norm() < 1e-12));
 
     let (z, shape) = rss_to_kspace(r.clone(), s, Pairing::ZeroImag, 1).unwrap();
@@ -84,9 +72,9 @@ fn kspace_rss_of_one_coil_is_the_transform_of_its_magnitude() {
     let k = ramp(24, 2.0);
     let (got, shape) = kspace_rss(&k, s, Pairing::SliceInterleave, 1).unwrap();
     assert_eq!(shape, s);
-    let mut img = vec![C::default(); 24];
-    fft_hw(Some(&k), &mut img, &s, Dir::Inverse, 1).unwrap();
+    let mut img = k.clone();
+    fft2c(&mut img, (4, 6, 1), Dir::Inverse, 1).unwrap();
     let mut want: Vec<C> = img.iter().map(|z| C::new(z.norm(), 0.0)).collect();
-    fft_hw(None, &mut want, &s, Dir::Forward, 1).unwrap();
+    fft2c(&mut want, (4, 6, 1), Dir::Forward, 1).unwrap();
     assert!(got.iter().zip(&want).all(|(a, b)| (a - b).norm() < 1e-12));
 }

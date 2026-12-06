@@ -23,9 +23,9 @@ use super::super::kernels::math::elementwise::magnitude_threads;
 use super::super::kernels::math::reduce::Magnitude;
 use super::super::sample::Array;
 use super::super::sample::array::{Data, PlaneElem};
-use super::super::sample::layout::{join_pairs, plane_after};
+use super::super::sample::layout::{channel_stacked_array, join_pairs, plane_after};
 use super::super::sample::precision::PrecisionPlan;
-use super::coil::{as_float, complex_rss, dims, one, stacked};
+use super::coil::{as_float, complex_rss, dims, one};
 use super::held::held;
 use num_complex::Complex;
 
@@ -139,7 +139,7 @@ where
             }
         }
         (Channels::RealInterleaved, Combined::Complex(z, s)) => {
-            let out = stacked(&z, s)?;
+            let out = channel_stacked_array(&z, &s)?;
             let to = precision.float_dtype(out.dtype());
             held(out, to)
         }

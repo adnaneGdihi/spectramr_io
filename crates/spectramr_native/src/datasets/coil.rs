@@ -24,8 +24,7 @@ use super::super::kernels::fft::FftReal;
 use super::super::kernels::math::Real;
 use super::super::kernels::math::reduce::Magnitude;
 use super::super::sample::Array;
-use super::super::sample::array::PlaneElem;
-use super::super::sample::layout::{complex_to_channel_stacked, join_pairs, plane_after};
+use super::super::sample::layout::{channel_stacked_array, join_pairs, plane_after};
 use super::super::sample::precision::PrecisionPlan;
 use super::held::held;
 use super::options::Options as Opts;
@@ -113,16 +112,6 @@ where
     }
 }
 
-/// `[Re c0, Im c0, ..]` on axis 0 of a `(C, H, W, D)` complex buffer.
-pub(super) fn stacked<T: Real + PlaneElem>(
-    k: &[Complex<T>],
-    s: [usize; 4],
-) -> Result<Array<'static>> {
-    let mut out = vec![T::ZERO; 2 * k.len()];
-    let shape = complex_to_channel_stacked(k, &s, 0, &mut out)?;
-    Array::owned(&shape, out)
-}
-
 pub fn apply(
     a: Array<'static>,
     mode: CoilMode,
@@ -172,8 +161,8 @@ pub fn apply(
     }
     if mode == CoilMode::Flatten {
         let out = match dt {
-            DType::C64 => stacked(a.view::<Complex<f32>>()?, s)?,
-            _ => stacked(a.view::<Complex<f64>>()?, s)?,
+            DType::C64 => channel_stacked_array(a.view::<Complex<f32>>()?, &s)?,
+            _ => channel_stacked_array(a.view::<Complex<f64>>()?, &s)?,
         };
         let to = plan.float_dtype(out.dtype());
         return held(out, to);
@@ -187,7 +176,7 @@ pub fn apply(
             match mode {
                 CoilMode::Rss(p) if is_kspace => {
                     let (k, shape) = kspace_rss(z, s, p, 1)?;
-                    return stacked(&k, shape);
+                    return channel_stacked_array(&k, &shape);
                 }
                 CoilMode::RssImage => Array::owned(&one(s), complex_rss(z, s, is_kspace)?)?,
                 _ => Array::owned(&one(s), complex_rss(z, s, false)?)?,

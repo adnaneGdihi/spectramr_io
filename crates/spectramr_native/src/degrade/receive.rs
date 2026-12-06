@@ -14,86 +14,53 @@
 //! k-space); the FFT pair is `kernels/fft` against torch's (`FFT_RTOL` in the tests); `exp2` is
 //! libm here and SLEEF in torch. Peak memory: in place, plus the FFT's per-thread tiles.
 
-use super::super::core::error::{Error, Result};
-use super::super::kernels::fft::{Conv, Dir, transform_threads};
-use super::domain::mul_real;
-use super::draws::{Kind, Src, for_chunks, segments};
+use super::super::core::error::{Error, Result, positive};
+use super::super::kernels::fft::Dir;
+use super::super::kernels::select::min_max_by_threads;
+use super::draws::{Kind, Src};
+use super::kspace::{Mul, Per, Steps, fft2c, planes, through_kspace};
+use super::noise::floor_at;
 use super::{Applied, C32, Ctx};
 
-fn fft(ctx: &Ctx, buf: &mut [C32], dir: Dir) -> Result<()> {
-    let [s, c, h, w] = ctx.shape;
-    transform_threads(
-        None,
-        buf,
-        &[s * c, h, w],
-        &[1, 2],
-        dir,
-        Conv::Centred,
-        ctx.threads,
-    )
-}
-
-/// `positive(name, value)`: finite and > 0, else the owner's message.
-fn positive(name: &str, v: f64) -> Result<f64> {
-    if v.is_finite() && v > 0.0 {
-        Ok(v)
-    } else {
-        Err(Error::Value(format!(
-            "{name} must be a finite number > 0, got {v:?}"
-        )))
-    }
-}
-
-/// NaN-propagating maximum, as `torch.maximum` / `amax`.
-fn nan_max(a: f32, b: f32) -> f32 {
-    if a.is_nan() || b.is_nan() {
-        f32::NAN
-    } else {
-        a.max(b)
-    }
-}
-
-/// `subject_peak`: per sample, `max(amax |Re|, amax |Im|)` floored at `f32::MIN_POSITIVE`.
+/// `subject_peak`: per sample, `max(amax |Re|, amax |Im|)` floored at `f32::MIN_POSITIVE`; a NaN
+/// anywhere in the sample makes it NaN, as `amax` does.
 fn peaks(ctx: &Ctx, k: &[C32]) -> Vec<f32> {
+    let key = |z: C32| {
+        let (a, b) = (z.re.abs(), z.im.abs());
+        if b.is_nan() || b > a { b } else { a }
+    };
     k.chunks(ctx.per_sample())
         .map(|s| {
-            let p = s
-                .iter()
-                .fold(0f32, |m, z| nan_max(nan_max(m, z.re.abs()), z.im.abs()));
-            if p < f32::MIN_POSITIVE {
-                f32::MIN_POSITIVE
-            } else {
-                p
-            }
+            let p = min_max_by_threads(s, ctx.threads, key).map_or(0.0, |(_, hi)| key(hi));
+            floor_at(p, f32::MIN_POSITIVE)
         })
         .collect()
 }
 
-/// `f(value, per-sample scalar)` on Re and Im of every k-space sample, between the FFTs.
+/// `f(value, per-sample scalar)` on Re and Im of every k-space sample, then `ifft2c`.
 fn per_part(
     ctx: &Ctx,
     buf: &mut [C32],
     scalar: &[f32],
     f: impl Fn(f32, f32) -> f32 + Sync,
 ) -> Result<()> {
-    let n = ctx.per_sample();
-    for_chunks(buf, ctx.threads, |start, piece| {
-        for (s, at, len) in segments(start, piece.len(), n) {
-            for z in &mut piece[at..at + len] {
-                *z = C32::new(f(z.re, scalar[s]), f(z.im, scalar[s]));
-            }
+    let c = ctx.shape[1];
+    planes(ctx, buf, &[1, 2], None, Steps::Inverse, |p, plane, _| {
+        let v = scalar[p / c];
+        for z in plane.iter_mut() {
+            *z = C32::new(f(z.re, v), f(z.im, v));
         }
         Ok(())
     })
 }
 
 pub(super) fn gain_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let drift = ctx.theta * positive("drift_max", ctx.opt("drift_max", 0.05))?;
-    let step_exp = ctx.theta * positive("step_max_db", ctx.opt("step_max_db", 6.0))? / 6.0;
+    let drift = ctx.theta * positive("drift_max", ctx.opt("drift_max", 0.05)?)?;
+    let step_exp = ctx.theta * positive("step_max_db", ctx.opt("step_max_db", 6.0)?)? / 6.0;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Identity);
     }
-    let [s, c, h, w] = ctx.shape;
+    let [s, _, h, _] = ctx.shape;
     let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, s, 2, 2, 0)?;
     let tau: Vec<f32> = (0..h).map(|ky| ky as f32 / h as f32).collect();
     let (drift, step_exp) = (drift as f32, step_exp as f32);
@@ -108,21 +75,11 @@ pub(super) fn gain_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         let centre = gain[h / 2];
         gain.iter_mut().for_each(|g| *g /= centre);
     }
-    fft(ctx, buf, Dir::Forward)?;
-    let plane = h * w;
-    for_chunks(buf, ctx.threads, |start, piece| {
-        for (k, z) in piece.iter_mut().enumerate() {
-            let i = start + k;
-            *z = mul_real(*z, gains[(i / (c * plane)) * h + (i % plane) / w]);
-        }
-        Ok(())
-    })?;
-    fft(ctx, buf, Dir::Inverse)?;
-    Ok(Applied::Done)
+    through_kspace(ctx, buf, Mul::Real(&gains), Per::Line)
 }
 
 pub(super) fn clipping(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let (mut depth, min_clip) = (ctx.opt("depth", 0.9), ctx.opt("min_clip_level", 0.1));
+    let (mut depth, min_clip) = (ctx.opt("depth", 0.9)?, ctx.opt("min_clip_level", 0.1)?);
     if min_clip != 0.1 {
         if depth != 0.9 {
             return Err(Error::Value(format!(
@@ -140,7 +97,8 @@ pub(super) fn clipping(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     if ctx.theta <= 0.0 {
         return Ok(Applied::Identity);
     }
-    fft(ctx, buf, Dir::Forward)?;
+    let [_, _, h, w] = ctx.shape;
+    fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
     let level: Vec<f32> = peaks(ctx, buf)
         .iter()
         .map(|p| (1.0 - ctx.theta * depth) as f32 * p)
@@ -157,20 +115,23 @@ pub(super) fn clipping(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             lo.min(l)
         }
     })?;
-    fft(ctx, buf, Dir::Inverse)?;
     Ok(Applied::Done)
 }
 
 pub(super) fn quantization(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let min_enob = ctx.opt("min_enob", 4.0);
+    let min_enob = ctx.opt("min_enob", 4.0)?;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Identity);
     }
     let enob = 16.0 - (16.0 - min_enob) * ctx.theta;
     let den = 2f64.powf(enob - 1.0) as f32;
-    fft(ctx, buf, Dir::Forward)?;
+    fft2c(
+        buf,
+        (ctx.shape[2], ctx.shape[3], 1),
+        Dir::Forward,
+        ctx.threads,
+    )?;
     let step: Vec<f32> = peaks(ctx, buf).iter().map(|p| p / den).collect();
     per_part(ctx, buf, &step, |v, d| (v / d).round_ties_even() * d)?;
-    fft(ctx, buf, Dir::Inverse)?;
     Ok(Applied::Done)
 }

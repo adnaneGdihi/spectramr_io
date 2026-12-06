@@ -171,6 +171,104 @@ pub fn same_len(a: usize, b: usize) -> Result<()> {
     Ok(())
 }
 
+/// `z * r` as torch multiplies a complex by a real: the complex product with `(r, 0)`,
+/// `(a r - b 0, a 0 + b r)`, so an infinite part turns the other into NaN as torch's does.
+#[inline(always)]
+pub fn mul_real<T: Real>(z: Complex<T>, r: T) -> Complex<T> {
+    Complex::new(z.re * r - z.im * T::ZERO, z.re * T::ZERO + z.im * r)
+}
+
+/// An element times a float32 factor as torch multiplies it: a real in its own dtype, a complex
+/// by `(f, 0)` ([`mul_real`]).
+pub trait TimesReal: Copy + Send + Sync {
+    fn times(self, f: f32) -> Self;
+}
+
+impl<T: Real> TimesReal for T {
+    #[inline(always)]
+    fn times(self, f: f32) -> Self {
+        self * T::from_f64(f64::from(f))
+    }
+}
+
+impl TimesReal for Complex<f32> {
+    #[inline(always)]
+    fn times(self, f: f32) -> Self {
+        mul_real(self, f)
+    }
+}
+
+/// `out = x * field` plane by plane (`x = None`: in place). `field` holds `g` planes of `n`
+/// elements and `out` a multiple of `g` planes; consecutive equal runs of `out`'s planes share one
+/// field plane (`g = 1`: one field broadcast over every plane).
+pub fn mul_field_threads<E: TimesReal>(
+    x: Option<&[E]>,
+    field: &[f32],
+    n: usize,
+    out: &mut [E],
+    threads: usize,
+) -> Result<()> {
+    if let Some(x) = x {
+        same_len(x.len(), out.len())?;
+    }
+    let g = if n > 0 && field.len().is_multiple_of(n) {
+        field.len() / n
+    } else {
+        0
+    };
+    if g == 0 || !out.len().is_multiple_of(n) || !(out.len() / n).is_multiple_of(g) {
+        return Err(Error::Value(format!(
+            "field of {} elements in planes of {n} for {} values",
+            field.len(),
+            out.len()
+        )));
+    }
+    let per = out.len() / n / g;
+    let t = scoped_par::threads_for(std::mem::size_of_val(out), threads);
+    scoped_par::try_for_each_run(out, n, t, |first, run| -> Result<()> {
+        for (k, plane) in run.chunks_exact_mut(n).enumerate() {
+            let p = first + k;
+            let f = &field[p / per * n..(p / per + 1) * n];
+            match x {
+                Some(x) => {
+                    let src = &x[p * n..(p + 1) * n];
+                    for ((o, &v), &f) in plane.iter_mut().zip(src).zip(f) {
+                        *o = v.times(f);
+                    }
+                }
+                None => plane.iter_mut().zip(f).for_each(|(o, &f)| *o = o.times(f)),
+            }
+        }
+        Ok(())
+    })
+}
+
+/// `a + b` as torch adds complex tensors: `a + alpha b` with `alpha = (1, 0)` multiplied out, so
+/// an infinite part of `b` turns its other part into NaN (`(1 + 2j) + inf` is `inf + nanj`).
+#[inline(always)]
+pub fn add_alpha<T: Real>(a: Complex<T>, b: Complex<T>) -> Complex<T> {
+    Complex::new(
+        a.re + (b.re - b.im * T::ZERO),
+        a.im + (b.re * T::ZERO + b.im),
+    )
+}
+
+/// `f(start, piece)` over `buf` cut into `CHUNK`-element pieces at fixed offsets (`start` is the
+/// piece's first index), the pieces split across `threads`. A piece's work that depends only on
+/// `start` gives a result independent of the thread count.
+pub fn try_for_chunks<T: Send>(
+    buf: &mut [T],
+    threads: usize,
+    f: impl Fn(usize, &mut [T]) -> Result<()> + Sync,
+) -> Result<()> {
+    scoped_par::try_for_each_run(buf, CHUNK, threads, |first, run| {
+        for (k, piece) in run.chunks_mut(CHUNK).enumerate() {
+            f((first + k) * CHUNK, piece)?;
+        }
+        Ok(())
+    })
+}
+
 /// `f` over matching `CHUNK`-element pieces of `src` and `dst`, in runs across `threads`.
 pub fn map_chunks<S: Sync, D: Send>(
     src: &[S],
@@ -179,11 +277,8 @@ pub fn map_chunks<S: Sync, D: Send>(
     f: impl Fn(&[S], &mut [D]) + Sync,
 ) -> Result<()> {
     same_len(src.len(), dst.len())?;
-    scoped_par::try_for_each_run(dst, CHUNK, threads, |first, run| -> Result<()> {
-        let s = &src[first * CHUNK..first * CHUNK + run.len()];
-        for (d, s) in run.chunks_mut(CHUNK).zip(s.chunks(CHUNK)) {
-            f(s, d);
-        }
+    try_for_chunks(dst, threads, |start, d| {
+        f(&src[start..start + d.len()], d);
         Ok(())
     })
 }

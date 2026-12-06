@@ -14,18 +14,18 @@
 //! `H`'s width taken from `H`, and leaves `W` whole. [`PatchDims::Spatial`] cuts `H` and `W`.
 //! Real data is read in its precision and the quantile is float32, as the owner's `.float()`.
 //! complex128 in the image domains is refused (a plane choice: the scale kernel is complex64).
-//! Peak memory: the magnitude, or a complex64 copy of the k-space and its RSS.
+//! Peak memory: the magnitude (and its patch), or a complex64 copy of the k-space (two when `S`
+//! is above 1: the owner's axis move) plus the masked copy and RSS of `image_scale`.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::math::Real;
 use super::super::super::kernels::math::elementwise::magnitude_threads;
 use super::super::super::kernels::math::permute::permute_threads;
-use super::super::super::kernels::norm::quantile_scale;
-use super::super::super::kernels::norm::scale::{Keep, image_scale};
-use super::super::super::kernels::norm::stats::crop2;
+use super::super::super::kernels::norm::scale::{Keep, image_scale, patch_scale};
 use super::super::super::masks::rules::{AcsRule, acs_lines, acs_window};
 use super::super::super::sample::array::{Array, PlaneElem};
+use super::super::super::sample::cast::pairs_to_complex64;
 use super::normalize::{Magnitude, into_f32, real_magnitude};
 use num_complex::{Complex, Complex32};
 
@@ -38,6 +38,42 @@ pub enum Domain {
         rows: bool,
     },
     AcsWindow,
+}
+
+impl Domain {
+    /// The `scale_domain` named `name`; `acs` runs along `H` when `phase_encode_axis` is -2.
+    pub fn parse(name: &str, phase_encode_axis: Option<i64>) -> Result<Domain> {
+        Ok(match name {
+            "kspace" => Domain::Kspace,
+            "image" => Domain::Image,
+            "acs" => Domain::Acs {
+                rows: phase_encode_axis == Some(-2),
+            },
+            "acs_window" => Domain::AcsWindow,
+            other => {
+                return Err(Error::Value(format!(
+                    "unknown scale domain {other:?}; one of kspace, image, acs, acs_window"
+                )));
+            }
+        })
+    }
+
+    /// The k-space an image-domain scale keeps on an `(h, w)` plane at centre fraction `cf`.
+    pub fn keep(self, h: usize, w: usize, cf: f64) -> Keep {
+        match self {
+            Domain::Acs { rows: true } => {
+                Keep::Rows(acs_lines(h, cf, AcsRule::RoundOnDc { min: 1 }))
+            }
+            Domain::Acs { rows: false } => {
+                Keep::Cols(acs_lines(w, cf, AcsRule::RoundOnDc { min: 1 }))
+            }
+            Domain::AcsWindow => {
+                let (r, k) = acs_window(h, w, cf);
+                Keep::Window(r, k)
+            }
+            Domain::Image | Domain::Kspace => Keep::All,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -100,27 +136,12 @@ impl ScaleSpec {
                 [vec![m.len() / plane.max(1)], sh[1..].to_vec()].concat()
             }
         };
-        let sample = match self.center_fraction {
-            Some(cf) if self.log_scaling && ms.len() >= 3 => {
-                let (h, w) = (ms[1], ms[2]);
-                let ch = ((h as f64 * cf) as usize).max(1);
-                let cw = ((w as f64 * cf) as usize).max(1);
-                crop2(&m, &ms, (1, 2), ((h - ch) / 2, (w - cw) / 2), (ch, cw))?
-            }
-            _ => m,
-        };
-        quantile_scale(&sample, self.percentile, self.eps, t)
+        let (cf, log) = (self.center_fraction, self.log_scaling);
+        patch_scale(m, &ms, 1, cf, log, self.percentile, self.eps, t)
     }
 
     fn image_domain_scale(&self, x: &Array<'_>, t: usize) -> Result<f32> {
         let sh = x.shape();
-        let deinterleave = |re: &dyn Fn(usize) -> f32| -> Vec<Complex32> {
-            let plane = x.len() / sh[0];
-            (0..sh[0] / 2)
-                .flat_map(|c| (0..plane).map(move |q| (c, q)))
-                .map(|(c, q)| Complex32::new(re(2 * c * plane + q), re((2 * c + 1) * plane + q)))
-                .collect()
-        };
         let k: Vec<Complex32> = match x.dtype() {
             DType::C64 => x.view::<Complex32>()?.to_vec(),
             DType::F32 | DType::F64 if !sh[0].is_multiple_of(2) => {
@@ -131,14 +152,8 @@ impl ScaleSpec {
                     sh[0]
                 )));
             }
-            DType::F32 => {
-                let v = x.view::<f32>()?;
-                deinterleave(&|i| v[i])
-            }
-            DType::F64 => {
-                let v = x.view::<f64>()?;
-                deinterleave(&|i| v[i] as f32)
-            }
+            DType::F32 => pairs_to_complex64(x.view::<f32>()?, sh),
+            DType::F64 => pairs_to_complex64(x.view::<f64>()?, sh),
             d => return Err(unsupported(d)),
         };
         let c = if x.dtype().is_complex() {
@@ -147,27 +162,16 @@ impl ScaleSpec {
             sh[0] / 2
         };
         let (h, w, s) = (sh[1], sh[2], sh[3]);
+        // The owner's quantile reads `(C, S, H, W)` order, which decimates by stride past 2^24.
         let moved = if s == 1 {
             k
         } else {
-            let mut m = k.clone();
+            let mut m = vec![Complex32::default(); k.len()];
             permute_threads(&k, &[c, h, w, s], &[0, 3, 1, 2], &mut m, t)?;
             m
         };
-        let cf = self.center_fraction.unwrap_or(0.0);
-        let keep = match self.domain {
-            Domain::Acs { rows: true } => {
-                Keep::Rows(acs_lines(h, cf, AcsRule::RoundOnDc { min: 1 }))
-            }
-            Domain::Acs { rows: false } => {
-                Keep::Cols(acs_lines(w, cf, AcsRule::RoundOnDc { min: 1 }))
-            }
-            Domain::AcsWindow => {
-                let (r, k) = acs_window(h, w, cf);
-                Keep::Window(r, k)
-            }
-            Domain::Image | Domain::Kspace => Keep::All,
-        };
+        // The spec refuses acs and acs_window without a fraction; the band reads it only there.
+        let keep = self.domain.keep(h, w, self.center_fraction.unwrap_or(0.0));
         image_scale(&moved, c, s, h, w, &keep, self.percentile, self.eps, t)
     }
 

@@ -54,7 +54,7 @@ fn held(a: Array<'static>, slice: Option<i64>, plan: &PrecisionPlan) -> Result<A
 }
 
 /// `(S, C, H, W)` (or `(S, H, W)`) complex as `(2C, H, W, S)` real `[Re c0, Im c0, ..]`.
-fn stacked<T: Real + PlaneElem>(z: &[Complex<T>], s: [usize; 4]) -> Result<Vec<T>> {
+fn reps_stacked<T: Real + PlaneElem>(z: &[Complex<T>], s: [usize; 4]) -> Result<Vec<T>> {
     let [n, c, h, w] = s;
     let mut moved = vec![Complex::new(T::ZERO, T::ZERO); z.len()];
     permute_threads(z, &[n, c, h, w], &[1, 2, 3, 0], &mut moved, 1)?;
@@ -98,9 +98,9 @@ where
         if rss {
             let k = super::super::coils::kspace::phase_reference_rss(z, s4, 1)?;
             let s = [s4[0], 1, s4[2], s4[3]];
-            Ok((stacked(&k, s)?, s))
+            Ok((reps_stacked(&k, s)?, s))
         } else {
-            Ok((stacked(z, s4)?, s4))
+            Ok((reps_stacked(z, s4)?, s4))
         }
     };
     let mut slots: Vec<(String, Slot<'static>)> = Vec::new();

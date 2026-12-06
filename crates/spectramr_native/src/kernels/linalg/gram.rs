@@ -10,7 +10,7 @@
 //! float64 (16 slices x 50 leaves x 136 pairs = 1.7 MiB for 16 coils over 320^2).
 
 use super::super::super::core::error::{Error, Result};
-use super::super::super::core::scoped_par::{self, PAR_MIN_BYTES};
+use super::super::super::core::scoped_par;
 use super::super::math::Real;
 use super::{C64, Planes, Row};
 use multiversion::multiversion;
@@ -122,7 +122,7 @@ pub fn gram_threads<T: Real>(
     let pairs = c * (c + 1) / 2;
     let mut buf = vec![C64::default(); pre * leaves * pairs];
     let bytes = pre * c * width * 2 * std::mem::size_of::<T>();
-    let t = if bytes < PAR_MIN_BYTES { 1 } else { threads };
+    let t = scoped_par::threads_for(bytes, threads);
     scoped_par::try_for_each_run(&mut buf, pairs, t, |first, run| -> Result<()> {
         for (k, slot) in run.chunks_exact_mut(pairs.max(1)).enumerate() {
             let (p, leaf) = ((first + k) / leaves, (first + k) % leaves);

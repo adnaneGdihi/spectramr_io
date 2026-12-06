@@ -1,0 +1,97 @@
+//! Inputs that used to panic (a zero divisor, `chunks_exact(0)`, an index into an empty plane, a
+//! patch wider than its plane) raise named errors instead.
+
+use super::super::super::rng::Stream;
+use super::super::super::sample::array::Array;
+use super::super::super::sample::subject::{Entry, Subject};
+use super::super::super::sample::{Domain as ImageDomain, Image, Kind};
+use super::super::stage::{DrawKey, Stage, StageCtx};
+use super::acquired::AcquiredMeasurement;
+use super::espirit_stage::EspiritSensitivity;
+use super::kspace_norm::normalized;
+use super::kspace_scale::{Domain, PatchDims, ScaleSpec};
+use super::mask_gen::generate;
+use num_complex::Complex;
+
+const EYE: [[f64; 4]; 4] = [
+    [1.0, 0.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0, 0.0],
+    [0.0, 0.0, 1.0, 0.0],
+    [0.0, 0.0, 0.0, 1.0],
+];
+
+fn subject(name: &str, data: Array<'static>) -> Subject<'static> {
+    let img = Image::held(data, EYE, Kind::Scalar, ImageDomain::Image).unwrap();
+    Subject::new(vec![(name.into(), Entry::Image(img))]).unwrap()
+}
+
+fn apply(stage: &dyn Stage, mut s: Subject<'static>) -> String {
+    let key = DrawKey {
+        root: "7".into(),
+        pass: 0,
+        sample: "s".into(),
+    };
+    let e = stage.apply(&mut s, &mut StageCtx::new(Ok(key), 0, 1));
+    e.unwrap_err().to_string()
+}
+
+#[test]
+fn espirit_refuses_an_empty_coil_or_plane_axis() {
+    let stage = EspiritSensitivity {
+        acs_size: 2,
+        kernel_size: 2,
+        eigen_threshold: 0.02,
+        keys: vec!["kspace".into()],
+        strict: true,
+        cache: None,
+    };
+    let empty_real = Array::owned::<f32>(&[0, 4, 4, 1], vec![]).unwrap();
+    let empty_plane = Array::owned::<Complex<f32>>(&[2, 0, 4, 1], vec![]).unwrap();
+    for x in [empty_real, empty_plane] {
+        let e = apply(&stage, subject("kspace", x));
+        assert!(e.contains("needs a non-empty (C, H, W) k-space"), "{e}");
+    }
+}
+
+#[test]
+fn a_kspace_patch_wider_than_its_plane_is_refused() {
+    let spec = ScaleSpec {
+        percentile: 0.99,
+        eps: 1e-8,
+        log_scaling: true,
+        center_fraction: Some(1.5),
+        domain: Domain::Kspace,
+        patch: PatchDims::Spatial,
+    };
+    let x = Array::owned::<f32>(&[2, 4, 4, 1], vec![1.0; 32]).unwrap();
+    let e = spec.of(&x, 1).unwrap_err().to_string();
+    assert!(
+        e.contains("center_fraction=1.5 asks for a 6x6 centre patch"),
+        "{e}"
+    );
+}
+
+#[test]
+fn log_scaling_an_empty_channel_axis_is_refused() {
+    let x = Array::owned::<f32>(&[0, 4, 4, 1], vec![]).unwrap();
+    let e = normalized::<f32>(&x, 1.0, true, 1e-8, 1)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("got 0 along dim 0"), "{e}");
+}
+
+#[test]
+fn an_acquired_measurement_of_no_coils_reports_no_line() {
+    let x = Array::owned::<f32>(&[0, 4, 4, 1], vec![]).unwrap();
+    let e = apply(&AcquiredMeasurement { pe_last: true }, subject("kspace", x));
+    assert!(e.contains("a slice acquired no phase-encode line"), "{e}");
+}
+
+#[test]
+fn a_mask_of_an_empty_plane_is_refused() {
+    let s = Stream::from_seed(1);
+    for kind in ["variable_density", "radial", "equispaced"] {
+        let e = generate(kind, 0, 4, 2.0, 0.1, &s).unwrap_err().to_string();
+        assert!(e.contains("needs a non-empty plane, got 0x4"), "{e}");
+    }
+}

@@ -10,7 +10,6 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par;
-use super::super::super::core::scoped_par::PAR_MIN_BYTES;
 use super::super::super::core::shape::{c_strides, numel};
 use super::gather::{advance, unravel};
 
@@ -69,11 +68,7 @@ pub fn permute_threads<T: Copy + Send + Sync>(
             _ => axes.push((shape[p], s_str[p])),
         }
     }
-    let t = if std::mem::size_of_val(dst) < PAR_MIN_BYTES {
-        1
-    } else {
-        threads
-    };
+    let t = scoped_par::threads_for(std::mem::size_of_val(dst), threads);
     if axes.len() == 1 && axes[0].1 == 1 {
         return scoped_par::try_for_each_run(dst, 1, t, |first, run| -> Result<()> {
             run.copy_from_slice(&src[first..first + run.len()]);
