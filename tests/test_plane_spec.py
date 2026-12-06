@@ -13,7 +13,13 @@ from spectramr.data.plane_spec.spec import PlaneSpec, build_plane_spec  # noqa: 
 from spectramr.data.plane_spec.validate import validate_plane_spec  # noqa: E402
 from tests.unit.data.plane_spec._settings import make_settings  # noqa: E402
 
-SERVED_STAGE = {"kind": "CoilDropout", "placement": "coil_select", "options": {"probability": 0.5}}
+SERVED_STAGE = {
+    "kind": "CoilDropout",
+    "slot": "declared",
+    "placement": "coil_select",
+    "options": {"probability": 0.5},
+    "stages": (),
+}
 
 
 @pytest.fixture(scope="module")
@@ -32,7 +38,9 @@ def served(spec):
     table = native.plane_table()
     rules = {k: v for k, v in spec.rules.items() if k in table["rule"]}
     chain = {role: {**plan, "stages": (SERVED_STAGE,)} for role, plan in spec.chain.items()}
-    datasets = ({"kind": "universal_fastmri_h5", "options": {}, "roles": ("train",)},)
+    datasets = (
+        {"kind": "universal_fastmri_h5", "route": "kspace", "options": {}, "roles": ("train",)},
+    )
     collate = {**spec.collate, "strategy": "image"}
     return _with(spec, rules=rules, chain=chain, datasets=datasets, collate=collate)
 

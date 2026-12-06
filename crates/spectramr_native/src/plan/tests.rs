@@ -45,7 +45,7 @@ fn spec(rules: &str, stage: &str, version: &str) -> String {
         concat!(
             r#"{{"chain":{{"inference":{c},"test":{c},"train":{c},"validation":{c}}},"#,
             r#""collate":{{"by_role":{{}},"strategy":"image"}},"#,
-            r#""datasets":[{{"kind":"universal_fastmri_h5","options":{{}},"roles":["train"]}}],"#,
+            r#""datasets":[{{"kind":"universal_fastmri_h5","options":{{}},"roles":["train"],"route":"kspace"}}],"#,
             r#""loader":{{"declared":{{}},"prefetch_factor":2,"train_sampler":{{"overrides":{{}},"shuffle":true}},"worker_options":{{}}}},"#,
             r#""patches":{{"plan":{{"auto":{{}},"kspace_truncation":null,"loader_patch":[64,64],"pads_smaller_slices":false,"post_twin_crop":null,"slice_size":null,"slice_source":"x","source":"y"}}}},"#,
             r#""plane_spec":{v},"#,
@@ -61,8 +61,7 @@ fn spec(rules: &str, stage: &str, version: &str) -> String {
 }
 
 const RULES: &str = r#"{"kspace.zero_std":"add_eps","undersample.mask_seed":42}"#;
-const STAGE: &str =
-    r#"{"kind":"CoilDropout","options":{"min_coils":1,"probability":0.5},"placement":"p"}"#;
+const STAGE: &str = r#"{"kind":"CoilDropout","options":{"min_coils":1,"probability":0.5},"placement":"p","slot":"s","stages":[]}"#;
 
 fn refusal(text: &str) -> (String, String, Option<String>) {
     let r = plane_spec_check(text.as_bytes()).unwrap_err();
@@ -101,14 +100,23 @@ fn planted_violations_name_the_offender() {
     );
     let seed = r#"{"undersample.mask_seed":7}"#;
     assert_eq!(s(seed, STAGE, "1").2, some("7"));
-    let kind = r#"{"kind":"Made","options":{},"placement":"p"}"#;
+    let kind = r#"{"kind":"Made","options":{},"placement":"p","slot":"s","stages":[]}"#;
     assert_eq!(s(RULES, kind, "1"), ("stage".into(), "Made".into(), None));
-    let opt = r#"{"kind":"CoilDropout","options":{"bogus":1},"placement":"p"}"#;
+    let nested = STAGE.replacen(r#""stages":[]"#, &format!(r#""stages":[{kind}]"#), 1);
+    assert_eq!(
+        s(RULES, &nested, "1"),
+        ("stage".into(), "Made".into(), None)
+    );
+    let no_slot = STAGE.replacen(r#""slot":"s","#, "", 1);
+    assert_eq!(s(RULES, &no_slot, "1").2, some("slot"));
+    let opt =
+        r#"{"kind":"CoilDropout","options":{"bogus":1},"placement":"p","slot":"s","stages":[]}"#;
     assert_eq!(
         s(RULES, opt, "1"),
         ("stage".into(), "CoilDropout".into(), some("bogus"))
     );
-    let extra = r#"{"extra":1,"kind":"CoilDropout","options":{},"placement":"p"}"#;
+    let extra =
+        r#"{"extra":1,"kind":"CoilDropout","options":{},"placement":"p","slot":"s","stages":[]}"#;
     assert_eq!(s(RULES, extra, "1").2, some("extra"));
 }
 

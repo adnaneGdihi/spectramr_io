@@ -24,8 +24,8 @@ const SECTIONS: [&str; 9] = [
 ];
 const ROLES: [&str; 4] = ["inference", "test", "train", "validation"];
 const CHAIN: [&str; 5] = ["coil", "config", "normalization", "owner_role", "stages"];
-const STAGE: [&str; 3] = ["kind", "options", "placement"];
-const DATASET: [&str; 3] = ["kind", "options", "roles"];
+const STAGE: [&str; 5] = ["kind", "options", "placement", "slot", "stages"];
+const DATASET: [&str; 4] = ["kind", "options", "roles", "route"];
 const WRITER: [&str; 2] = ["kind", "options"];
 #[rustfmt::skip]
 const PATCH_PLAN: [&str; 8] = ["auto", "kspace_truncation", "loader_patch", "pads_smaller_slices", "post_twin_crop", "slice_size", "slice_source", "source"];
@@ -91,6 +91,24 @@ fn item<'v>(v: &'v Value<'_>, path: &str, keys: &[&str]) -> Res<(&'v str, Vec<&'
     Ok((kind, options.iter().map(|(k, _)| k.as_ref()).collect()))
 }
 
+/// Each stage of `parent.stages`, depth first (a `Compose` or `OneOf` holds its members), with
+/// its kind and option names.
+fn stages<'v>(
+    parent: &'v Value<'_>,
+    path: &str,
+    each: &mut dyn FnMut(&'v str, Vec<&'v str>) -> Res<()>,
+) -> Res<()> {
+    let list = array(parent.get("stages").unwrap_or(&Value::Null), path)?;
+    for (i, s) in list.iter().enumerate() {
+        let at = format!("{path}.stages[{i}]");
+        let (kind, opts) = item(s, &at, &STAGE)?;
+        text(s.get("slot").unwrap_or(&Value::Null), &format!("{at}.slot"))?;
+        each(kind, opts)?;
+        stages(s, &at, each)?;
+    }
+    Ok(())
+}
+
 /// The parsed spec: its value, the digest of its bytes, and its items by area.
 pub struct Checked<'a> {
     pub value: Value<'a>,
@@ -143,14 +161,13 @@ fn sections(top: &Value<'_>) -> Res<()> {
         .enumerate()
     {
         item(d, &format!("datasets[{i}]"), &DATASET)?;
+        let route = d.get("route").unwrap_or(&Value::Null);
+        text(route, &format!("datasets[{i}].route"))?;
     }
     for (role, plan) in exact(section(top, "chain"), "chain", &ROLES)? {
         let path = format!("chain.{role}");
         exact(plan, &path, &CHAIN)?;
-        let stages = array(plan.get("stages").unwrap_or(&Value::Null), &path)?;
-        for (i, s) in stages.iter().enumerate() {
-            item(s, &format!("{path}.stages[{i}]"), &STAGE)?;
-        }
+        stages(plan, &path, &mut |_, _| Ok(()))?;
     }
     exact(section(top, "patches"), "patches", &["plan"])?;
     let plan = section(top, "patches").get("plan").unwrap_or(&Value::Null);
@@ -261,11 +278,10 @@ pub fn validate(top: &Value<'_>, table: &[Row]) -> Res<()> {
         let (kind, opts) = item(d, "datasets", &DATASET)?;
         check(&index, "dataset", kind, &opts)?;
     }
-    for (_, plan) in object(section(top, "chain"), "chain")? {
-        for s in array(plan.get("stages").unwrap_or(&Value::Null), "chain")? {
-            let (kind, opts) = item(s, "chain", &STAGE)?;
-            check(&index, "stage", kind, &opts)?;
-        }
+    for (role, plan) in object(section(top, "chain"), "chain")? {
+        stages(plan, &format!("chain.{role}"), &mut |kind, opts| {
+            check(&index, "stage", kind, &opts)
+        })?;
     }
     let strategy = text(
         section(top, "collate")
