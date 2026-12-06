@@ -567,8 +567,8 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 2 coils | 6 | 0 | 0 | 0 |
 | 3 normalization | 5 | 0 | 0 | 0 |
 | 4 masks, undersampling, conversion | 8 | 0 | 2 | 0 |
-| 5 layout and shape | 7 | 0 | 1 | 0 |
-| 6 augmentations and physics | 7 | 0 | 15 | 0 |
+| 5 layout and shape | 8 | 0 | 0 | 0 |
+| 6 augmentations and physics | 11 | 0 | 11 | 0 |
 
 | # | transform | file | family | status | composes / reason | parity |
 |---|---|---|---|---|---|---|
@@ -609,7 +609,7 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 35 | `BundleMultiEcho` | `multi_echo.py:54` | 5 | Rust stage | siblings read in the shell by the native NIfTI reader (`readers.native.read_nifti`); cast (`sample::cast::cast_real`), permute from Fortran order and stack in `project::multi_echo` | bitwise (3-D/4-D, integer, float64, scaled, gzip, float64 compute); `torch.cat` and TE-mismatch errors as the owner's; a scaled echo under a float64 compute refused by name (reader scales in float32); 4-D echoes concatenated on their first spatial axis and an identity affine, as the owner (`multi_echo.py:101-104`); in a chain a Python step (the reads), the stack a Rust stage |
 | 36 | `_EnsureMinimumSpatialSize` | `minimum_spatial_size.py:11` | 5 | Rust stage | `stage::crop_pad::padded` | bitwise; `acquired_extent` stamp shifted as the owner's |
 | 37 | `_ResampleToReferenceTransform` | `resample_to_reference.py:10` | 5 | Rust stage | walk and branch (the owner's `_affine_origins_close`) in the shell; affine-aware branch = the plane `Resample` (its history entry first, as the owner's `tio.Resample` call); relabel and centre crop/pad in `project::resample_ref` (`stage::crop_pad`) | bitwise both backends; LabelMap rebuilt as ScalarImage and moved last, as the owner (`resample_to_reference.py:84-89`, `:146-151`); in a chain a Python step (the walk), the rebuilds a Rust stage |
-| 38 | `SmartGeometricStandardization` | `geometric.py:53` | 5 | planned | `kernels::interp` (no caller; owner ruled port) | — |
+| 38 | `SmartGeometricStandardization` | `geometric.py:53` | 5 | Rust stage | `kernels::interp::bilinear` (torch's two bilinear kernels and its nearest rule, coordinates shared with `bicubic`) per `(c, d, part)` plane; `stage::crop_pad` for non-square images (`project::smart_geometric`) | bitwise on torch's AVX2/AVX-512 kernels (float32, float64, complex64/128; nearest also uint8; `Ho + Wo` either side of torch's 128 switch); crop/pad bitwise every dtype; affine kept after a resize, as the owner (`geometric.py:191-192`, the spacing is then wrong); other dtypes refused by name |
 | 39 | `CoordinateGridTransform` | `coordinate_grid.py:49` | 5 | Rust stage | float32 grid fill | bitwise; `coord_resolution` as the owner's |
 | 40 | `RandomBrightness` | `intensity_augmentation.py:55` | 6 | Rust stage | elementwise product in the image dtype (`project::intensity_aug`) | bitwise given the owner's factors (float, complex, integers lifted to float32); draws by distribution |
 | 41 | `RandomContrast` | `intensity_augmentation.py:81` | 6 | Rust stage | `kernels::math::reduce::mean` | 1e-5 float32 (torch cascades the mean in float32), 1e-12 float64; integer images raise torch's `mean()` error |
@@ -619,15 +619,15 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 45 | `OperatorConsistentAugmentation` | `operator_consistent_augmentation.py:102` | 6 | planned | `kernels::fft`, phase ramp | — |
 | 46 | `RandomB0Distortion` | `realistic_degradations.py:72` | 6 | planned | `kernels::{interp, conv}` | — |
 | 47 | `ResolutionDegradation` | `resolution_degradation.py:49` | 6 | planned | `kernels::fft`, `SliceProfileTransform` | — |
-| 48 | `SliceProfileTransform` | `slice_profile.py:100` | 6 | planned | `kernels::conv::lines` | — |
+| 48 | `SliceProfileTransform` | `slice_profile.py:100` | 6 | Rust stage | profile taps in float64 (`kernels::conv::pairwise_sum`, NumPy's order) rounded to float32; `kernels::conv::correlate1d_threads` (zero boundary); byte gather for the decimation (`project::slice_profile`) | blur at the rounding of torch's float32 `conv1d` (bound `K eps32 max\|x\|`, worst 1.5e-5 at `max\|x\|` 70, about 2e-7 relative; float64 images computed in float32 as the owner); decimation, stamps, refusals and messages as the owner's; the owner's float32 compute of a float64 image reproduced; complex (owner drops the imaginary part) and integer images refused by name |
 | 49 | `SyntheticLesionTransform` | `synthetic_lesion.py:77` | 6 | planned | Bloch signal equations of `MultiPhysicsBlochLayer` (eval mode, no trained weights) as a kernel | — |
 | 50 | `SyntheticMarkerTransform` | `synthetic_marker.py:27` | 6 | Rust stage | Gaussian dots, Philox stream keyed as the owner's generator (`project::marker`) | 1 float32 ulp given the owner's centres (libm `exp`); dots fixed per sample across passes; owner's refusals |
 | 51 | `PhaseShiftTransform` | `temporal_aug.py:31` | 6 | Rust stage | frame byte moves (`project::temporal`, no caller) | bitwise every dtype given the owner's draw; stamp as the owner's |
 | 52 | `TemporalFlipTransform` | `temporal_aug.py:79` | 6 | Rust stage | frame byte moves (no caller) | bitwise every dtype given the owner's draw |
 | 53 | `FrameDropoutTransform` | `temporal_aug.py:113` | 6 | Rust stage | frame byte moves (no caller) | bitwise every dtype given the owner's mask; frame-count mismatch raises `IndexError` |
-| 54 | `HomomorphicBiasFieldDecomposition` | `homomorphic_bias_field.py:49` | 6 | planned | `kernels::conv` | — |
-| 55 | `HomomorphicBiasFieldCorrection` | `homomorphic_bias_field.py:223` | 6 | planned | `kernels::conv` | — |
-| 56 | `PhaseResidualTransform` | `phase_residual.py:48` | 6 | planned | `kernels::conv` | — |
+| 54 | `HomomorphicBiasFieldDecomposition` | `homomorphic_bias_field.py:49` | 6 | Rust stage | the `k x k` Gaussian as two `kernels::conv::correlate1d_threads` passes in float64 (`project::homomorphic`) | allclose: torch's float32 `conv2d` sums `k^2` products in oneDNN's order, its `log` is SIMD (worst float32 5.7e-6 on log values up to 12, float64 1e-14); keys, messages as the owner's |
+| 55 | `HomomorphicBiasFieldCorrection` | `homomorphic_bias_field.py:223` | 6 | Rust stage | same smoothing, per-channel foreground and centring (`project::homomorphic`) | allclose: as row 54 plus float32 channel sums (worst float32 7.2e-6 on the image, 1.8e-6 on the bias; float64 4.4e-14); keys, messages, refusals as the owner's; integer images refused by name |
+| 56 | `PhaseResidualTransform` | `phase_residual.py:48` | 6 | Rust stage | a guard (`project::phase_residual`): the owner's `avg_pool2d` receives a 5-D tensor for every 4-D image and raises (`phase_residual.py:92`, owner defect, checked on both backends), so the stage raises the same | error type and text equal on every dtype (complex, even/odd real channels, integers' `torch.complex` error); absent keys skipped |
 | 57 | `HardwareUnwarp` | `hardware_unwarp.py:59` | 6 | planned | `core::pt_*` artefact read, `kernels::interp` | — |
 | 58 | `GraphEncodingTransform` | `graph_transform.py:21` | 6 | planned | `kernels::select` (kNN) | — |
 | 59 | `SimulateULFFromQMaps` | `qmap_ulf_operator_transform.py:67` | 6 | planned | `kernels::{fft, conv}` | — |
@@ -1131,7 +1131,7 @@ align_corners, 1 and 3 threads, with torch dispatched to AVX-512 or AVX2 (both c
 `ATEN_CPU_CAPABILITY`): the FMA contractions of those kernels (source index, two of the three
 Horner steps of each polynomial, three of the four products of each tap sum) were identified on
 delta inputs and are reproduced with `mul_add`. torch's `DEFAULT` (no-SIMD) kernel does not fuse
-and differs by an ulp or two (15 596 of the golden's values). Native draws equal the stream at each module's documented layout;
+and differs by an ulp or two (15 596 of the golden's values). `kernels/interp/bilinear.rs` (`F.interpolate(mode="bilinear" | "nearest")`, one channel, `tests/test_bilinear.py`) follows torch 2.13.0's source (`cf30153`, `UpSampleKernel.cpp`): `upsample_bilinear2d_kernel_impl_float` runs `upsample_linear_channels_last` when `Ho + Wo <= 128` (four products `v w_y w_x` summed in order) and `InterpolateNonSeparable` otherwise (rows outside); the order was confirmed at 100% against torch's unfused `DEFAULT` build, and the AVX2/AVX-512 contraction (source index, `fma(a, wa, b wb)` then `fma(v, w, acc)`) found by testing every placement; the earlier two-tap guess failed because every probed size was on the `<= 128` kernel. Bitwise live against torch (skipped on a `DEFAULT` CPU), float32 and float64, both align_corners, NaN/inf; nearest's two index rules (`nearest_idx` with its identity and 2x shortcuts, and `floorf(i * scale)` with a double scale for float64) likewise. Native draws equal the stream at each module's documented layout;
 D34's moved lines are one block that grows with θ, D33's shift-only line phase satisfies
 `r(2θ) = r(θ)^2`, and susceptibility's phase is linear in θ.
 

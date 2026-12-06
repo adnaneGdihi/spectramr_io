@@ -30,6 +30,7 @@
 
 use super::super::core::error::{Error, Result};
 pub mod bicubic;
+pub mod bilinear;
 pub mod bspline_field;
 pub mod grid;
 pub mod grid_sample;

@@ -8,12 +8,16 @@ use super::super::super::sample::{Domain as ImageDomain, Image, Kind};
 use super::super::stage::{DrawKey, Stage, StageCtx};
 use super::combine::{CoilCombine, Method, RealInput};
 use super::espirit_stage::EspiritSensitivity;
+use super::homomorphic::{Correction, Decomposition};
 use super::kspace_norm::KSpaceNormalization;
 use super::kspace_scale::{Domain, PatchDims, ScaleSpec};
 use super::multi_echo::BundleMultiEcho;
 use super::noise_gate::NoiseGate;
+use super::phase_residual::PhaseResidual;
 use super::resample_ref::ResampleToReference;
 use super::scout::ScoutAcquisition;
+use super::slice_profile::{Profile, SliceProfile};
+use super::smart_geometric::SmartGeometric;
 use super::sync::PhysicsSynchronization;
 use super::truncation::KSpaceTruncation;
 use super::undersample::ImageUndersampling;
@@ -186,6 +190,44 @@ fn project_stages_give_the_same_bytes_at_one_and_four_threads() {
             }),
         ),
         (
+            "homomorphic_decomposition",
+            Box::new(Decomposition {
+                epsilon: 1e-6,
+                smoothness: 8.0,
+                kernel_size: 31,
+                image_key: "input".into(),
+                bias_key: "log_bias".into(),
+                anatomy_key: "log_anatomy".into(),
+                enabled: true,
+            }),
+        ),
+        (
+            "homomorphic_correction",
+            Box::new(Correction {
+                smoothness: 4.0,
+                kernel_size: 15,
+                foreground_fraction: 0.05,
+                image_key: "target".into(),
+                store_bias_key: "target_log_bias".into(),
+            }),
+        ),
+        (
+            "slice_profile",
+            Box::new(SliceProfile {
+                profile: Profile::SincGauss,
+                thickness_mm: 3.0,
+                thickness_text: "3.0".into(),
+                kernel_length: 21,
+                decimate: true,
+                z_axis: 1,
+                keys: s(&["input", "target"]),
+            }),
+        ),
+        (
+            "smart_geometric_crop_pad",
+            Box::new(SmartGeometric { target: [300, 100] }),
+        ),
+        (
             "noise_gate",
             Box::new(NoiseGate {
                 keys: s(&["input", "target"]),
@@ -253,4 +295,43 @@ fn bundle_multi_echo_gives_the_same_bytes_at_one_and_four_threads() {
     assert!(one.len() == 3 && one[1].0 == "input", "{err}");
     assert_eq!(one[1].1.len(), 3 * (3 * 160 * 192) * 8);
     assert!(one == run(&stage, s(), 4));
+}
+
+#[test]
+fn smart_geometric_resizes_the_same_bytes_at_one_and_four_threads() {
+    let square = |complex_parts: bool| {
+        let sh = [4, 192, 192, 2];
+        let n: usize = sh.iter().product();
+        let x = if complex_parts {
+            complex(8, &sh)
+        } else {
+            Array::owned(&sh, normals(9, n)).unwrap()
+        };
+        Subject::new(vec![("input".into(), image(x))]).unwrap()
+    };
+    for target in [[150, 210], [60, 50]] {
+        for c in [false, true] {
+            let stage = SmartGeometric { target };
+            let one = run(&stage, square(c), 1);
+            assert!(
+                one[0].0 != "error",
+                "{:?}",
+                String::from_utf8_lossy(&one[0].1)
+            );
+            assert!(one == run(&stage, square(c), 4), "{target:?} complex {c}");
+        }
+    }
+}
+
+#[test]
+fn phase_residual_raises_the_same_error_at_one_and_four_threads() {
+    let stage = PhaseResidual {
+        kernel_size: 3,
+        keys: vec!["missing".into(), "input".into()],
+        output_key: "phase_residual".into(),
+    };
+    let one = run(&stage, real_subject(), 1);
+    assert_eq!(one[0].0, "error");
+    assert!(String::from_utf8_lossy(&one[0].1).contains("got:[1, 2, 256, 128, 2]"));
+    assert!(one == run(&stage, real_subject(), 4));
 }

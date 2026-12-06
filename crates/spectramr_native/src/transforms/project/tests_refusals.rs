@@ -11,6 +11,8 @@ use super::espirit_stage::EspiritSensitivity;
 use super::kspace_norm::normalized;
 use super::kspace_scale::{Domain, PatchDims, ScaleSpec};
 use super::mask_gen::generate;
+use super::slice_profile::{Profile, SliceProfile};
+use super::smart_geometric::SmartGeometric;
 use num_complex::Complex;
 
 const EYE: [[f64; 4]; 4] = [
@@ -94,4 +96,45 @@ fn a_mask_of_an_empty_plane_is_refused() {
         let e = generate(kind, 0, 4, 2.0, 0.1, &s).unwrap_err().to_string();
         assert!(e.contains("needs a non-empty plane, got 0x4"), "{e}");
     }
+}
+
+#[test]
+fn smart_geometric_refuses_empty_planes_and_unserved_dtypes() {
+    let empty = Array::owned::<f32>(&[1, 0, 0, 1], vec![]).unwrap();
+    let e = apply(&SmartGeometric { target: [4, 4] }, subject("input", empty));
+    assert!(e.contains("sizes should be greater than 0"), "{e}");
+    let x = Array::owned::<f32>(&[1, 3, 3, 1], vec![1.0; 9]).unwrap();
+    let e = apply(&SmartGeometric { target: [0, 4] }, subject("input", x));
+    assert!(e.contains("output (H: 0, W: 4)"), "{e}");
+    let x = Array::owned::<i16>(&[1, 3, 3, 1], vec![1; 9]).unwrap();
+    let e = apply(&SmartGeometric { target: [5, 5] }, subject("input", x));
+    assert!(e.contains("not torch.int16"), "{e}");
+    let x = Array::owned::<f32>(&[0, 3, 3, 1], vec![]).unwrap();
+    let mut s = subject("input", x);
+    let key = DrawKey {
+        root: "7".into(),
+        pass: 0,
+        sample: "s".into(),
+    };
+    SmartGeometric { target: [5, 2] }
+        .apply(&mut s, &mut StageCtx::new(Ok(key), 0, 2))
+        .unwrap();
+    assert_eq!(s.image("input").unwrap().data().shape(), &[0, 5, 2, 1]);
+}
+
+#[test]
+fn slice_profile_refuses_an_empty_axis_and_a_bad_axis() {
+    let stage = |z_axis| SliceProfile {
+        profile: Profile::Gauss,
+        thickness_mm: 4.0,
+        thickness_text: "4.0".into(),
+        kernel_length: 5,
+        decimate: true,
+        z_axis,
+        keys: vec!["input".into()],
+    };
+    let x = || Array::owned::<f32>(&[1, 3, 3, 0], vec![]).unwrap();
+    assert!(apply(&stage(3), subject("input", x())).contains("cannot reshape tensor of 0"));
+    assert!(apply(&stage(4), subject("input", x())).contains("tuple index out of range"));
+    assert!(apply(&stage(-1), subject("input", x())).contains("axis -1 out of bounds"));
 }

@@ -21,6 +21,7 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par::try_for_each_run;
+use super::bilinear::{area_scale, area_source};
 
 const A: f32 = -0.75;
 
@@ -42,23 +43,11 @@ fn sum4(t: [f32; 4], w: [f32; 4]) -> f32 {
 type Taps = [(usize, f32); 4];
 
 fn axis_taps(n_in: usize, n_out: usize, align_corners: bool) -> Vec<Taps> {
-    let scale = if align_corners {
-        if n_out > 1 {
-            (n_in as f32 - 1.0) / (n_out as f32 - 1.0)
-        } else {
-            0.0
-        }
-    } else {
-        n_in as f32 / n_out as f32
-    };
+    let scale = area_scale::<f32>(n_in, n_out, align_corners);
     let last = n_in as i64 - 1;
     (0..n_out)
         .map(|i| {
-            let r = if align_corners {
-                scale * i as f32
-            } else {
-                scale.mul_add(i as f32 + 0.5, -0.5)
-            };
+            let r = area_source(scale, i, align_corners);
             let i0 = (r.floor() as i64).min(last);
             let t = (r - i0 as f32).clamp(0.0, 1.0);
             let w = [cc2(t + 1.0), cc1(t), cc1(1.0 - t), cc2((1.0 - t) + 1.0)];

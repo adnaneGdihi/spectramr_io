@@ -2,6 +2,7 @@
 //! where and as the owner's constructor raises it (messages print the value as given), and an
 //! unknown option name is refused.
 
+use super::super::super::sample::pyrepr;
 use super::stage_args::int;
 use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
@@ -88,6 +89,86 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
                 return Err(PyValueError::new_err(format!(
                     "coil_subset reference must be one of ['full', 'subset'], got {}.",
                     reference.repr()?
+                )));
+            }
+        }
+        "PhaseResidualTransform" => {
+            knobs(kind, options, &["kernel_size", "keys", "output_key"])?;
+            let k = get(options, "kernel_size")?;
+            if k.lt(1)? || k.rem(2)?.eq(0)? {
+                return Err(PyValueError::new_err(format!(
+                    "kernel_size must be a positive odd integer; got {}",
+                    k.str()?
+                )));
+            }
+        }
+        "SliceProfileTransform" => {
+            knobs(
+                kind,
+                options,
+                &["profile", "slice_thickness_mm", "kernel_length"],
+            )?;
+            let (p, t, k) = (
+                get(options, "profile")?,
+                get(options, "slice_thickness_mm")?,
+                get(options, "kernel_length")?,
+            );
+            let known = ["sinc_gauss", "gauss", "shinnar_le_roux"];
+            if !p
+                .extract::<String>()
+                .is_ok_and(|p| known.contains(&p.as_str()))
+            {
+                return Err(PyValueError::new_err(format!(
+                    "profile must be one of {}, got {}",
+                    pyrepr::list(&known),
+                    p.repr()?
+                )));
+            }
+            if t.le(0)? {
+                return Err(PyValueError::new_err(format!(
+                    "slice_thickness_mm must be > 0, got {}",
+                    t.str()?
+                )));
+            }
+            if k.lt(3)? {
+                return Err(PyValueError::new_err(format!(
+                    "kernel_length must be >= 3, got {}",
+                    k.str()?
+                )));
+            }
+            if !p.eq("shinnar_le_roux")? && k.rem(2)?.eq(0)? {
+                let k = int(&k)?;
+                return Err(PyValueError::new_err(format!(
+                    "kernel_length must be odd, got {k}; use {} or {}",
+                    k - 1,
+                    k + 1
+                )));
+            }
+        }
+        "HomomorphicBiasFieldDecomposition" | "HomomorphicBiasFieldCorrection" => {
+            let mut allowed = vec!["smoothness", "kernel_size"];
+            if kind == "HomomorphicBiasFieldCorrection" {
+                allowed.push("foreground_fraction");
+                let f = get(options, "foreground_fraction")?;
+                if !(f.gt(0)? && f.lt(1)?) {
+                    return Err(PyValueError::new_err(format!(
+                        "foreground_fraction must lie in (0, 1), got {}",
+                        f.str()?
+                    )));
+                }
+            }
+            knobs(kind, options, &allowed)?;
+            let (sm, k) = (get(options, "smoothness")?, get(options, "kernel_size")?);
+            if sm.le(0)? {
+                return Err(PyValueError::new_err(format!(
+                    "smoothness must be positive, got {}",
+                    sm.str()?
+                )));
+            }
+            if k.rem(2)?.eq(0)? {
+                return Err(PyValueError::new_err(format!(
+                    "kernel_size must be odd, got {}",
+                    k.str()?
                 )));
             }
         }

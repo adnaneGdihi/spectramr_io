@@ -1,13 +1,18 @@
-//! Project augmentation stages (family 6) past `stage_args_project_b`, by class name.
+//! Project stages past `stage_args_project_b` (family 6 and `SmartGeometricStandardization`),
+//! by class name.
 //! Peak memory: the stage arguments.
 
+use super::super::super::transforms::project::homomorphic::{Correction, Decomposition};
 use super::super::super::transforms::project::intensity_aug::{
     Fields, Kind, RicianNoise, ScaleAug,
 };
 use super::super::super::transforms::project::marker::SyntheticMarker;
+use super::super::super::transforms::project::phase_residual::PhaseResidual;
+use super::super::super::transforms::project::slice_profile::{Profile, SliceProfile};
+use super::super::super::transforms::project::smart_geometric::SmartGeometric;
 use super::super::super::transforms::stage::Stage;
 use super::stages::{Plan, over, select};
-use pyo3::exceptions::PyKeyError;
+use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -62,6 +67,59 @@ pub fn stage<'py>(
                 .map(|v| v.call_method0("flatten")?.call_method0("tolist")?.extract())
                 .transpose()?,
         }),
+        "HomomorphicBiasFieldDecomposition" => Box::new(Decomposition {
+            epsilon: op.getattr("epsilon")?.extract()?,
+            smoothness: op.getattr("smoothness")?.extract()?,
+            kernel_size: op.getattr("kernel_size")?.extract()?,
+            image_key: op.getattr("image_key")?.extract()?,
+            bias_key: op.getattr("store_bias_key")?.extract()?,
+            anatomy_key: op.getattr("store_anatomy_key")?.extract()?,
+            enabled: op.getattr("enabled")?.extract()?,
+        }),
+        "HomomorphicBiasFieldCorrection" => Box::new(Correction {
+            smoothness: op.getattr("smoothness")?.extract()?,
+            kernel_size: op.getattr("kernel_size")?.extract()?,
+            foreground_fraction: op.getattr("foreground_fraction")?.extract()?,
+            image_key: op.getattr("image_key")?.extract()?,
+            store_bias_key: op.getattr("store_bias_key")?.extract()?,
+        }),
+        "PhaseResidualTransform" => Box::new(PhaseResidual {
+            kernel_size: op.getattr("kernel_size")?.extract()?,
+            keys: op.getattr("keys")?.extract()?,
+            output_key: op.getattr("output_key")?.extract()?,
+        }),
+        "SliceProfileTransform" => {
+            let name: String = op.getattr("profile")?.extract()?;
+            let profile = match name.as_str() {
+                "sinc_gauss" => Profile::SincGauss,
+                "gauss" => Profile::Gauss,
+                "shinnar_le_roux" => Profile::Slr,
+                other => {
+                    return Err(PyValueError::new_err(format!(
+                        "SliceProfileTransform has no profile {other:?}"
+                    )));
+                }
+            };
+            let thickness = op.getattr("slice_thickness_mm")?;
+            Box::new(SliceProfile {
+                profile,
+                thickness_mm: thickness.extract()?,
+                thickness_text: thickness.str()?.extract()?,
+                kernel_length: op.getattr("kernel_length")?.extract()?,
+                decimate: op.getattr("decimate")?.extract()?,
+                z_axis: op.getattr("z_axis")?.extract()?,
+                keys: op.getattr("keys")?.extract()?,
+            })
+        }
+        "SmartGeometricStandardization" => {
+            let t: Vec<usize> = op.getattr("target_shape")?.extract()?;
+            let target: [usize; 2] = t.as_slice().try_into().map_err(|_| {
+                PyValueError::new_err(format!(
+                    "SmartGeometricStandardization target_shape[:2] must hold (H, W); got {t:?}"
+                ))
+            })?;
+            Box::new(SmartGeometric { target })
+        }
         other => {
             return Err(PyKeyError::new_err(format!(
                 "no plane stage is registered as {other:?}"

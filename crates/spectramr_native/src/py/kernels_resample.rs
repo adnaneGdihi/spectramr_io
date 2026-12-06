@@ -325,7 +325,69 @@ fn interpolate_bicubic_into(
     .map_err(err)
 }
 
+fn bilinear_typed<T: Element + interp::bilinear::Lerp>(
+    py: Python<'_>,
+    x: &Bound<'_, PyAny>,
+    out: &Bound<'_, PyAny>,
+    align_corners: bool,
+    t: usize,
+) -> PyResult<()> {
+    let x: PyReadonlyArrayDyn<'_, T> = x.extract()?;
+    let mut out: PyReadwriteArrayDyn<'_, T> = out.extract()?;
+    let (xs, os) = (x.shape().to_vec(), out.shape().to_vec());
+    if xs.len() != 4 || os.len() != 4 || xs[0] != os[0] || xs[1] != 1 || os[1] != 1 {
+        return Err(bad(format!(
+            "interpolate_bilinear_into wants x [N, 1, H, W], out [N, 1, Ho, Wo] (the one-channel \
+             dispatch); got {xs:?}, {os:?}"
+        )));
+    }
+    let s = super::c_slice("x", &x)?;
+    let d = super::c_slice_mut("out", &mut out)?;
+    py.detach(|| {
+        interp::bilinear::bilinear(
+            s,
+            [xs[0], xs[2], xs[3]],
+            [os[2], os[3]],
+            d,
+            align_corners,
+            t,
+        )
+    })
+    .map_err(err)
+}
+
+/// `torch.nn.functional.interpolate(x, (Ho, Wo), mode="bilinear", align_corners)` of float32 or
+/// float64 `x` `[N, 1, H, W]` into `out` `[N, 1, Ho, Wo]` of the same dtype.
+#[pyfunction]
+#[pyo3(signature = (x, out, align_corners=false, threads=None))]
+fn interpolate_bilinear_into(
+    py: Python<'_>,
+    x: &Bound<'_, PyAny>,
+    out: &Bound<'_, PyAny>,
+    align_corners: bool,
+    threads: Option<usize>,
+) -> PyResult<()> {
+    let t = threads_of(threads)?;
+    if x.extract::<PyReadonlyArrayDyn<'_, f32>>().is_ok() {
+        bilinear_typed::<f32>(py, x, out, align_corners, t)
+    } else if x.extract::<PyReadonlyArrayDyn<'_, f64>>().is_ok() {
+        bilinear_typed::<f64>(py, x, out, align_corners, t)
+    } else {
+        Err(PyTypeError::new_err(
+            "interpolate_bilinear_into takes float32 or float64 arrays",
+        ))
+    }
+}
+
+/// torch's nearest source index per output along one axis (`small`: `Ho + Wo <= 128`).
+#[pyfunction]
+fn interpolate_nearest_taps(n_in: usize, n_out: usize, small: bool, double: bool) -> Vec<usize> {
+    interp::bilinear::nearest_taps(n_in, n_out, small, double)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(interpolate_bilinear_into, m)?)?;
+    m.add_function(wrap_pyfunction!(interpolate_nearest_taps, m)?)?;
     m.add_function(wrap_pyfunction!(grid_sample_into, m)?)?;
     m.add_function(wrap_pyfunction!(interpolate_bicubic_into, m)?)?;
     m.add_function(wrap_pyfunction!(resample_into, m)?)?;
