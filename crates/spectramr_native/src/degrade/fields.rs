@@ -14,7 +14,7 @@
 use super::super::core::error::Result;
 use super::super::masks::traj::linspace_f32;
 use super::draws::{Kind, Src};
-use super::kspace::{Mul, Per, scale};
+use super::kspace::{Mul, Per, scale, table};
 use super::{Applied, C32, Ctx};
 
 pub(super) fn coil_miscal(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
@@ -23,21 +23,23 @@ pub(super) fn coil_miscal(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, b, 12, 12, 0)?;
     let (ys, xs) = (linspace_f32(-1.0, 1.0, h), linspace_f32(-1.0, 1.0, w));
     let (pi, two_pi) = (std::f32::consts::PI, std::f64::consts::TAU as f32);
-    let mut m = Vec::with_capacity(b * h * w);
-    for s in 0..b {
-        let p = u.sample(s)?;
-        let modes: Vec<(f32, f32, f32)> = (0..4)
-            .map(|k| (p[k] * 3.0 * pi, p[4 + k] * 3.0 * pi, p[8 + k] * two_pi))
-            .collect();
-        for &y in &ys {
-            for &x in &xs {
-                let sum = modes.iter().fold(0f32, |acc, &(fx, fy, ph)| {
-                    acc + (fx * x + fy * y + ph).cos()
-                });
-                m.push(1.0 + a * (sum / 4.0));
-            }
+    let modes = (0..b)
+        .map(|s| {
+            let p = u.sample(s)?;
+            Ok((0..4)
+                .map(|k| (p[k] * 3.0 * pi, p[4 + k] * 3.0 * pi, p[8 + k] * two_pi))
+                .collect::<Vec<(f32, f32, f32)>>())
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let m = table(b * h, w, ctx.threads, |line, row| {
+        let (y, modes) = (ys[line % h], &modes[line / h]);
+        for (v, &x) in row.iter_mut().zip(&xs) {
+            let sum = modes.iter().fold(0f32, |acc, &(fx, fy, ph)| {
+                acc + (fx * x + fy * y + ph).cos()
+            });
+            *v = 1.0 + a * (sum / 4.0);
         }
-    }
+    })?;
     scale(buf, ctx.shape, Mul::Real(&m), Per::Point, ctx.threads)?;
     Ok(Applied::Done)
 }

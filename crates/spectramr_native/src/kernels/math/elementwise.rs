@@ -178,6 +178,71 @@ pub fn mul_real<T: Real>(z: Complex<T>, r: T) -> Complex<T> {
     Complex::new(z.re * r - z.im * T::ZERO, z.re * T::ZERO + z.im * r)
 }
 
+/// An element times a float32 factor as torch multiplies it: a real in its own dtype, a complex
+/// by `(f, 0)` ([`mul_real`]).
+pub trait TimesReal: Copy + Send + Sync {
+    fn times(self, f: f32) -> Self;
+}
+
+impl<T: Real> TimesReal for T {
+    #[inline(always)]
+    fn times(self, f: f32) -> Self {
+        self * T::from_f64(f64::from(f))
+    }
+}
+
+impl TimesReal for Complex<f32> {
+    #[inline(always)]
+    fn times(self, f: f32) -> Self {
+        mul_real(self, f)
+    }
+}
+
+/// `out = x * field` plane by plane (`x = None`: in place). `field` holds `g` planes of `n`
+/// elements and `out` a multiple of `g` planes; consecutive equal runs of `out`'s planes share one
+/// field plane (`g = 1`: one field broadcast over every plane).
+pub fn mul_field_threads<E: TimesReal>(
+    x: Option<&[E]>,
+    field: &[f32],
+    n: usize,
+    out: &mut [E],
+    threads: usize,
+) -> Result<()> {
+    if let Some(x) = x {
+        same_len(x.len(), out.len())?;
+    }
+    let g = if n > 0 && field.len().is_multiple_of(n) {
+        field.len() / n
+    } else {
+        0
+    };
+    if g == 0 || !out.len().is_multiple_of(n) || !(out.len() / n).is_multiple_of(g) {
+        return Err(Error::Value(format!(
+            "field of {} elements in planes of {n} for {} values",
+            field.len(),
+            out.len()
+        )));
+    }
+    let per = out.len() / n / g;
+    let t = scoped_par::threads_for(std::mem::size_of_val(out), threads);
+    scoped_par::try_for_each_run(out, n, t, |first, run| -> Result<()> {
+        for (k, plane) in run.chunks_exact_mut(n).enumerate() {
+            let p = first + k;
+            let f = &field[p / per * n..(p / per + 1) * n];
+            match x {
+                Some(x) => {
+                    let src = &x[p * n..(p + 1) * n];
+                    for ((o, &v), &f) in plane.iter_mut().zip(src).zip(f) {
+                        *o = v.times(f);
+                    }
+                }
+                None => plane.iter_mut().zip(f).for_each(|(o, &f)| *o = o.times(f)),
+            }
+        }
+        Ok(())
+    })
+}
+
 /// `a + b` as torch adds complex tensors: `a + alpha b` with `alpha = (1, 0)` multiplied out, so
 /// an infinite part of `b` turns its other part into NaN (`(1 + 2j) + inf` is `inf + nanj`).
 #[inline(always)]

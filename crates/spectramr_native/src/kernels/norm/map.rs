@@ -66,11 +66,7 @@ fn run<T: Real>(steps: &[Cast<T>], mut v: T) -> T {
 }
 
 fn threads_for<T>(out: &[T], threads: usize) -> usize {
-    if std::mem::size_of_val(out) < scoped_par::PAR_MIN_BYTES {
-        1
-    } else {
-        threads
-    }
+    scoped_par::threads_for(std::mem::size_of_val(out), threads)
 }
 
 /// `out[i] = steps(x[i])`.

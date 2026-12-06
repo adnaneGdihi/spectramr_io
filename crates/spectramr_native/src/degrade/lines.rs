@@ -19,19 +19,16 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::masks::rules::{py_round, py_slice};
-use super::kspace::{Mul, Per, through_kspace};
+use super::kspace::{Mul, Per, cis, through_kspace_unless_one};
 use super::{Applied, C32, Ctx};
 
 pub(super) fn nyquist_ghost(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let phi = (ctx.theta * ctx.opt("max_phase_rad", std::f64::consts::PI)?) as f32;
-    if phi == 0.0 {
-        return Ok(Applied::Done);
-    }
-    let odd = C32::new(phi.cos(), phi.sin());
+    let odd = cis(phi);
     let m: Vec<C32> = (0..ctx.shape[2])
         .map(|ky| if ky % 2 == 1 { odd } else { C32::new(1.0, 0.0) })
         .collect();
-    through_kspace(ctx, buf, Mul::Complex(&m), Per::Line)
+    through_kspace_unless_one(ctx, buf, Mul::Complex(&m), Per::Line)
 }
 
 /// `v` when finite, else the error Python's `int(v)` / `round(v)` raises.
@@ -55,10 +52,7 @@ pub(super) fn partial_fourier(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     } else {
         h..h
     };
-    if zeroed.is_empty() {
-        return Ok(Applied::Done);
-    }
     let mut m = vec![1f32; h];
     m[zeroed].fill(0.0);
-    through_kspace(ctx, buf, Mul::Real(&m), Per::Line)
+    through_kspace_unless_one(ctx, buf, Mul::Real(&m), Per::Line)
 }

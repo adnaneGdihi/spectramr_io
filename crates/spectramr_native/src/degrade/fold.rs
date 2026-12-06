@@ -17,7 +17,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::math::elementwise::mul_real;
-use super::kspace::{Mul, Per, centred_freqs, fftc, scale};
+use super::kspace::{Mul, Per, abs, centred_freqs, fftc, scale};
 use super::{Applied, C32, Ctx, DataMut};
 
 /// `(centre, extent)` of each sample's support along `H`, from `|x|`'s per-line sums.
@@ -73,7 +73,7 @@ pub(super) fn fov_foldover(ctx: &Ctx, out: DataMut) -> Result<Applied> {
         return Ok(Applied::Done);
     }
     let sup = match &out {
-        DataMut::Complex(z) => support(|i| z[i].re.hypot(z[i].im), ctx.shape),
+        DataMut::Complex(z) => support(|i| abs(z[i]), ctx.shape),
         DataMut::Real(x) => support(|i| x[i].abs(), ctx.shape),
     };
     let n3 = 3 * h;

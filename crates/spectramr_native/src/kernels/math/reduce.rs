@@ -200,7 +200,7 @@ fn accumulate<M: Magnitude>(acc: &mut [M::R], src: &[M]) {
 
 /// torch's outer-dimension sum: rows in groups of 16 summed in order, the group sums added in
 /// order (bitwise against `torch.sum(dim=0)` from 1 to 100 coils).
-const COIL_GROUP: usize = 16;
+pub const COIL_GROUP: usize = 16;
 
 /// `dst[pre, post] = sqrt(sum_c |src[pre, c, post]|^2)` for `shape = (pre, c, post)` around
 /// `axis`; `dst` holds `pre * post` elements (keepdim is a reshape the caller makes).

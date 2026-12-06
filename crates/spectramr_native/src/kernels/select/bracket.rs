@@ -74,11 +74,7 @@ pub fn stats_bracketed<T: Ordered>(
     let lo = (first * m / n).checked_sub(delta).map(&mut at);
     let hi = Some(last * m / n + delta).filter(|&p| p < m).map(&mut at);
     let bytes = std::mem::size_of_val(x);
-    let t = if bytes < scoped_par::PAR_MIN_BYTES {
-        1
-    } else {
-        threads.max(1)
-    };
+    let t = scoped_par::threads_for(bytes, threads);
     let parts = match (lo, hi) {
         (Some(l), Some(h)) => scoped_par::map_runs(x, t, |r| pass::<T, true, true>(r, l, h)),
         (Some(l), None) => scoped_par::map_runs(x, t, |r| pass::<T, true, false>(r, l, l)),

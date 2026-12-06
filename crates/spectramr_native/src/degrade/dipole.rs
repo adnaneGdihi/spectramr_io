@@ -13,11 +13,10 @@
 //! where it is. Peak memory: in place, plus one complex field and two factor planes per sample.
 
 use super::super::core::error::{Error, Result};
-use super::super::kernels::fft::Dir;
 use super::super::kernels::interp::bicubic::bicubic;
 use super::super::kernels::select::peak_abs;
 use super::draws::{Kind, Src};
-use super::kspace::{Mul, Per, centred_freqs, fft2c, scale};
+use super::kspace::{Mul, Per, centred_freqs, scale, through_kspace};
 use super::{Applied, C32, Ctx};
 
 /// The real `H x W` dipole kernel of a slice.
@@ -84,11 +83,12 @@ pub(super) fn susceptibility(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         )?;
     }
     let mut k: Vec<C32> = chi.iter().map(|&v| C32::new(v, 0.0)).collect();
-    let shape = [b, 1, h, w];
-    fft2c(&mut k, h, w, Dir::Forward, ctx.threads)?;
     let kernel = dipole(h, w, along_y, axial);
-    scale(&mut k, shape, Mul::Real(&kernel), Per::Point, ctx.threads)?;
-    fft2c(&mut k, h, w, Dir::Inverse, ctx.threads)?;
+    let field = Ctx {
+        shape: [b, 1, h, w],
+        ..*ctx
+    };
+    through_kspace(&field, &mut k, Mul::Real(&kernel), Per::Point)?;
     let c_phase = (2.0 * std::f64::consts::PI * ctx.theta) as f32;
     let c_drop = (-8.0 * ctx.theta * drop_pct) as f32;
     let (mut ph, mut keep) = (Vec::with_capacity(b * n), Vec::with_capacity(b * n));

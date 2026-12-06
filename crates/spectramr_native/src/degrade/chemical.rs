@@ -13,9 +13,8 @@
 //! SLEEF; the FFT pair `FFT_RTOL`. Peak memory: in place plus one `H W` complex factor table.
 
 use super::super::core::error::{Error, Result};
-use super::super::kernels::fft::Dir;
 use super::super::kernels::math::elementwise::{add_alpha, mul_real};
-use super::kspace::{Mul, Per, centred_freqs, fft2c, ramp, scale, through_kspace};
+use super::kspace::{Mul, Per, centred_freqs, ramp, through_kspace};
 use super::{Applied, C32, Ctx};
 
 /// `kspace_phase.GAMMA_BAR_HZ_PER_T`, the one native copy.
@@ -70,15 +69,7 @@ pub(super) fn chemical_shift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         buf.iter_mut()
             .zip(&f)
             .for_each(|(z, &v)| *z = mul_real(*z, 1.0 - v));
-        fft2c(&mut fat, h, w, Dir::Forward, ctx.threads)?;
-        scale(
-            &mut fat,
-            ctx.shape,
-            Mul::Complex(&m),
-            Per::Point,
-            ctx.threads,
-        )?;
-        fft2c(&mut fat, h, w, Dir::Inverse, ctx.threads)?;
+        through_kspace(ctx, &mut fat, Mul::Complex(&m), Per::Point)?;
         buf.iter_mut()
             .zip(&fat)
             .for_each(|(z, q)| *z = add_alpha(*z, *q));

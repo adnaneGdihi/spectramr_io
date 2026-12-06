@@ -5,11 +5,20 @@
 //!
 //! The multiplier is torch's `k * m` for an `m` broadcast over the other axes: a real `m` as the
 //! complex multiply by `(m, 0)` ([`mul_real`], so `0 * inf` is NaN and signed zeros are kept), a
-//! complex one as the complex multiply. Peak memory: in place, plus the FFT's per-thread tiles.
+//! complex one as the complex multiply.
+//!
+//! Drivers: [`planes`] runs a body on each plane (optionally a subset) between its forward and
+//! inverse transforms, all three inside one worker per run of planes, so a plane stays in cache;
+//! [`in_kspace`] is its forward-body-inverse form and [`through_kspace`] the multiplier through
+//! it. The plans are made once on the calling thread. [`table`] and [`grid`] are the row-parallel
+//! shapes for tables and image-domain passes. Each plane's or row's work depends on its index
+//! only, so the result does not depend on the thread count; below `scoped_par::PAR_MIN_BYTES` a
+//! driver runs inline. Peak memory: in place, plus one FFT scratch and one [`Tmp`] per thread.
 
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
-use super::super::kernels::fft::{Conv, Dir, transform_threads};
+use super::super::kernels::fft::{Conv, Dir, UnitPlan, transform_threads};
+use super::super::kernels::math::Real;
 use super::super::kernels::math::elementwise::mul_real;
 use super::{Applied, C32, Ctx};
 
@@ -45,6 +54,62 @@ pub(super) fn centred_freqs(n: usize) -> Vec<f32> {
     (0..n).map(|i| (i as f32 - dc) / nf).collect()
 }
 
+/// `exp(i phi)` as torch's `exp` of an imaginary float32: `(cos, sin)`.
+#[inline]
+pub(super) fn cis(phi: f32) -> C32 {
+    let (s, c) = phi.sin_cos();
+    C32::new(c, s)
+}
+
+/// `|z|`, torch's complex64 `abs` (glibc `hypotf`, bit for bit).
+#[inline]
+pub(super) fn abs(z: C32) -> f32 {
+    <f32 as Real>::hypot(z.re, z.im)
+}
+
+/// `2 centred_freqs(n)`, the `[-1, 1)` grid.
+pub(super) fn unit_freqs(n: usize) -> Vec<f32> {
+    centred_freqs(n).iter().map(|f| 2.0 * f).collect()
+}
+
+/// Elements from which a table's build runs on threads: it is libm-bound, not memory-bound.
+const TABLE_PAR_MIN: usize = 1 << 14;
+
+/// The `lines x w` table, each row filled by `fill(line, row)`, row-parallel.
+pub(super) fn table<T: Copy + Default + Send>(
+    lines: usize,
+    w: usize,
+    threads: usize,
+    fill: impl Fn(usize, &mut [T]) + Sync,
+) -> Result<Vec<T>> {
+    let mut t = vec![T::default(); lines * w];
+    if w == 0 || t.is_empty() {
+        return Ok(t);
+    }
+    let threads = if t.len() < TABLE_PAR_MIN { 1 } else { threads };
+    scoped_par::try_for_each_run(&mut t, w, threads, |first, run| -> Result<()> {
+        for (j, row) in run.chunks_exact_mut(w).enumerate() {
+            fill(first + j, row);
+        }
+        Ok(())
+    })?;
+    Ok(t)
+}
+
+/// The `lines x w` table `f(line, x)`, row-parallel.
+pub(super) fn grid<T: Copy + Default + Send>(
+    lines: usize,
+    w: usize,
+    threads: usize,
+    f: impl Fn(usize, usize) -> T + Sync,
+) -> Result<Vec<T>> {
+    table(lines, w, threads, |y, row| {
+        for (x, v) in row.iter_mut().enumerate() {
+            *v = f(y, x);
+        }
+    })
+}
+
 /// The factors: `n` values shared by every sample, or `B * n`, sample-major (`n` per [`Per`]).
 #[derive(Clone, Copy)]
 pub(super) enum Mul<'a> {
@@ -52,11 +117,23 @@ pub(super) enum Mul<'a> {
     Complex(&'a [C32]),
 }
 
-/// What one factor covers: a phase-encode line (`n = H`) or a `(ky, kx)` point (`n = H W`).
+/// What one factor covers: a phase-encode line (`n = H`), a `(ky, kx)` point (`n = H W`) or a
+/// readout column (`n = W`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Per {
     Line,
     Point,
+    Column,
+}
+
+impl Per {
+    fn count(self, h: usize, w: usize) -> usize {
+        match self {
+            Per::Line => h,
+            Per::Point => h * w,
+            Per::Column => w,
+        }
+    }
 }
 
 impl Mul<'_> {
@@ -64,6 +141,14 @@ impl Mul<'_> {
         match self {
             Mul::Real(m) => m.len(),
             Mul::Complex(m) => m.len(),
+        }
+    }
+
+    /// Every factor is exactly one (`(1, ±0)` for a complex one).
+    fn all_one(&self) -> bool {
+        match self {
+            Mul::Real(m) => m.iter().all(|&v| v == 1.0),
+            Mul::Complex(m) => m.iter().all(|v| v.re == 1.0 && v.im == 0.0),
         }
     }
 
@@ -76,7 +161,47 @@ impl Mul<'_> {
     }
 }
 
-/// `k[b, c, ky, kx] *= m[ky]` ([`Per::Line`]) or `m[ky, kx]` ([`Per::Point`]), `k` of `shape`
+/// Whether the factors are per sample, after checking their count against `shape`.
+fn per_sample(shape: [usize; 4], m: Mul, per: Per, len: usize) -> Result<bool> {
+    let [b, c, h, w] = shape;
+    let n = per.count(h, w);
+    if m.len() != n && m.len() != b * n || len != b * c * h * w {
+        return Err(Error::Value(format!(
+            "a multiplier of {} values for {n} factors of {b} samples, k-space of {len}",
+            m.len(),
+        )));
+    }
+    Ok(m.len() == b * n && b > 1)
+}
+
+/// The multiplier on `run`, whole rows of k-space from row `first` on.
+fn scale_rows(run: &mut [C32], first: usize, shape: [usize; 4], m: Mul, per: Per, ps: bool) {
+    let [_, c, h, w] = shape;
+    for (j, row) in run.chunks_exact_mut(w).enumerate() {
+        let r = first + j;
+        let line = if ps { r / (c * h) * h } else { 0 } + r % h;
+        let at = match per {
+            Per::Line => {
+                row.iter_mut().for_each(|z| *z = m.apply(*z, line));
+                continue;
+            }
+            Per::Point => line * w,
+            Per::Column => {
+                if ps {
+                    r / (c * h) * w
+                } else {
+                    0
+                }
+            }
+        };
+        for (x, z) in row.iter_mut().enumerate() {
+            *z = m.apply(*z, at + x);
+        }
+    }
+}
+
+/// `k[b, c, ky, kx] *= m[ky]` ([`Per::Line`]), `m[ky, kx]` ([`Per::Point`]) or `m[kx]`
+/// ([`Per::Column`]), `k` of `shape`
 /// `(B, C, H, W)`, row-parallel.
 pub(super) fn scale(
     k: &mut [C32],
@@ -85,33 +210,13 @@ pub(super) fn scale(
     per: Per,
     threads: usize,
 ) -> Result<()> {
-    let [b, c, h, w] = shape;
-    let n = if per == Per::Line { h } else { h * w };
-    let per_sample = m.len() == b * n && b > 1;
-    if m.len() != n && m.len() != b * n || k.len() != b * c * h * w {
-        return Err(Error::Value(format!(
-            "a multiplier of {} values for {n} factors of {b} samples, k-space of {}",
-            m.len(),
-            k.len()
-        )));
-    }
+    let ps = per_sample(shape, m, per, k.len())?;
+    let w = shape[3];
     if w == 0 || k.is_empty() {
         return Ok(());
     }
     scoped_par::try_for_each_run(k, w, threads, |first, run| -> Result<()> {
-        for (j, row) in run.chunks_exact_mut(w).enumerate() {
-            let r = first + j;
-            let line = if per_sample { r / (c * h) * h } else { 0 } + r % h;
-            match per {
-                Per::Line => row.iter_mut().for_each(|z| *z = m.apply(*z, line)),
-                Per::Point => {
-                    let at = line * w;
-                    for (x, z) in row.iter_mut().enumerate() {
-                        *z = m.apply(*z, at + x);
-                    }
-                }
-            }
-        }
+        scale_rows(run, first, shape, m, per, ps);
         Ok(())
     })
 }
@@ -125,27 +230,107 @@ pub(super) fn ramp(
     phase: impl Fn(usize, usize) -> f32 + Sync,
     threads: usize,
 ) -> Result<Vec<C32>> {
-    let mut t = vec![C32::new(0.0, 0.0); lines * w];
-    if w == 0 {
-        return Ok(t);
+    grid(lines, w, threads, |y, x| cis(phase(y, x)))
+}
+
+/// What [`planes`] does around its body: forward then inverse, only the inverse (the planes are
+/// already in k-space), or no transform (an image-domain pass).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Steps {
+    Pair,
+    Inverse,
+    Image,
+}
+
+/// Per-thread scratch a body may size as it needs.
+#[derive(Default)]
+pub(super) struct Tmp {
+    pub c: Vec<C32>,
+    pub f: Vec<f32>,
+    pub g: Vec<f32>,
+}
+
+/// `body(p, plane)` on every plane `p` (or those `select` marks) of `buf`, between the centred
+/// FFTs along `axes` (`[1, 2]` or `[1]`, as [`fftc`]) that `steps` asks for.
+pub(super) fn planes(
+    ctx: &Ctx,
+    buf: &mut [C32],
+    axes: &[usize],
+    select: Option<&[bool]>,
+    steps: Steps,
+    body: impl Fn(usize, &mut [C32], &mut Tmp) -> Result<()> + Sync,
+) -> Result<()> {
+    let [_, _, h, w] = ctx.shape;
+    let n = h * w;
+    if n == 0 || buf.is_empty() {
+        return Ok(());
     }
-    scoped_par::try_for_each_run(&mut t, w, threads, |first, run| -> Result<()> {
-        for (j, row) in run.chunks_exact_mut(w).enumerate() {
-            for (x, z) in row.iter_mut().enumerate() {
-                let (s, c) = phase(first + j, x).sin_cos();
-                *z = C32::new(c, s);
+    let unit: Vec<usize> = axes.iter().map(|a| a - 1).collect();
+    let plans = (steps != Steps::Image).then(|| {
+        (
+            UnitPlan::<f32>::new(&[h, w], &unit, Dir::Forward, Conv::Centred),
+            UnitPlan::<f32>::new(&[h, w], &unit, Dir::Inverse, Conv::Centred),
+        )
+    });
+    let mut work: Vec<(usize, &mut [C32])> = buf
+        .chunks_exact_mut(n)
+        .enumerate()
+        .filter(|(p, _)| select.is_none_or(|s| s[*p]))
+        .collect();
+    let t = scoped_par::threads_for(work.len() * n * size_of::<C32>(), ctx.threads);
+    scoped_par::try_for_each_run(&mut work, 1, t, |_, run| -> Result<()> {
+        let mut s = plans.as_ref().map(|(f, i)| (f.scratch(), i.scratch()));
+        let mut tmp = Tmp::default();
+        for (p, plane) in run.iter_mut() {
+            if let (Some((f, _)), Some((sf, _)), Steps::Pair) = (&plans, &mut s, steps) {
+                f.run(None, plane, sf);
+            }
+            body(*p, plane, &mut tmp)?;
+            if let (Some((_, i)), Some((_, si))) = (&plans, &mut s) {
+                i.run(None, plane, si);
             }
         }
         Ok(())
-    })?;
-    Ok(t)
+    })
 }
 
-/// `fft2c`, the multiplier, `ifft2c`.
+/// `body` between `fft2c` and `ifft2c` of every plane (`select`: only the marked ones).
+pub(super) fn in_kspace(
+    ctx: &Ctx,
+    buf: &mut [C32],
+    axes: &[usize],
+    select: Option<&[bool]>,
+    body: impl Fn(usize, &mut [C32], &mut Tmp) -> Result<()> + Sync,
+) -> Result<()> {
+    planes(ctx, buf, axes, select, Steps::Pair, body)
+}
+
+/// The multiplier of plane `p` (a [`planes`] body).
+pub(super) fn scale_plane(ctx: &Ctx, plane: &mut [C32], p: usize, m: Mul, per: Per) {
+    let [b, _, h, w] = ctx.shape;
+    let ps = m.len() == b * per.count(h, w) && b > 1;
+    scale_rows(plane, p * ctx.shape[2], ctx.shape, m, per, ps);
+}
+
+/// `fft2c`, the multiplier, `ifft2c`, per plane.
 pub(super) fn through_kspace(ctx: &Ctx, buf: &mut [C32], m: Mul, per: Per) -> Result<Applied> {
-    let [_, _, h, w] = ctx.shape;
-    fft2c(buf, h, w, Dir::Forward, ctx.threads)?;
-    scale(buf, ctx.shape, m, per, ctx.threads)?;
-    fft2c(buf, h, w, Dir::Inverse, ctx.threads)?;
+    per_sample(ctx.shape, m, per, buf.len())?;
+    in_kspace(ctx, buf, &[1, 2], None, |p, plane, _| {
+        scale_plane(ctx, plane, p, m, per);
+        Ok(())
+    })?;
     Ok(Applied::Done)
+}
+
+/// [`through_kspace`], except that a multiplier of exactly one everywhere leaves `buf` as it is.
+pub(super) fn through_kspace_unless_one(
+    ctx: &Ctx,
+    buf: &mut [C32],
+    m: Mul,
+    per: Per,
+) -> Result<Applied> {
+    if m.all_one() {
+        return Ok(Applied::Done);
+    }
+    through_kspace(ctx, buf, m, per)
 }

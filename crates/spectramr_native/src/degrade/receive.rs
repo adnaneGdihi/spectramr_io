@@ -16,15 +16,11 @@
 
 use super::super::core::error::{Error, Result, positive};
 use super::super::kernels::fft::Dir;
-use super::super::kernels::math::elementwise::try_for_chunks;
 use super::super::kernels::select::min_max_by_threads;
-use super::draws::{Kind, Src, segments};
-use super::kspace::{Mul, Per, fft2c, through_kspace};
+use super::draws::{Kind, Src};
+use super::kspace::{Mul, Per, Steps, fft2c, planes, through_kspace};
+use super::noise::floor_at;
 use super::{Applied, C32, Ctx};
-
-fn fft(ctx: &Ctx, buf: &mut [C32], dir: Dir) -> Result<()> {
-    fft2c(buf, ctx.shape[2], ctx.shape[3], dir, ctx.threads)
-}
 
 /// `subject_peak`: per sample, `max(amax |Re|, amax |Im|)` floored at `f32::MIN_POSITIVE`; a NaN
 /// anywhere in the sample makes it NaN, as `amax` does.
@@ -36,28 +32,23 @@ fn peaks(ctx: &Ctx, k: &[C32]) -> Vec<f32> {
     k.chunks(ctx.per_sample())
         .map(|s| {
             let p = min_max_by_threads(s, ctx.threads, key).map_or(0.0, |(_, hi)| key(hi));
-            if p < f32::MIN_POSITIVE {
-                f32::MIN_POSITIVE
-            } else {
-                p
-            }
+            floor_at(p, f32::MIN_POSITIVE)
         })
         .collect()
 }
 
-/// `f(value, per-sample scalar)` on Re and Im of every k-space sample, between the FFTs.
+/// `f(value, per-sample scalar)` on Re and Im of every k-space sample, then `ifft2c`.
 fn per_part(
     ctx: &Ctx,
     buf: &mut [C32],
     scalar: &[f32],
     f: impl Fn(f32, f32) -> f32 + Sync,
 ) -> Result<()> {
-    let n = ctx.per_sample();
-    try_for_chunks(buf, ctx.threads, |start, piece| {
-        for (s, at, len) in segments(start, piece.len(), n) {
-            for z in &mut piece[at..at + len] {
-                *z = C32::new(f(z.re, scalar[s]), f(z.im, scalar[s]));
-            }
+    let c = ctx.shape[1];
+    planes(ctx, buf, &[1, 2], None, Steps::Inverse, |p, plane, _| {
+        let v = scalar[p / c];
+        for z in plane.iter_mut() {
+            *z = C32::new(f(z.re, v), f(z.im, v));
         }
         Ok(())
     })
@@ -106,7 +97,8 @@ pub(super) fn clipping(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     if ctx.theta <= 0.0 {
         return Ok(Applied::Identity);
     }
-    fft(ctx, buf, Dir::Forward)?;
+    let [_, _, h, w] = ctx.shape;
+    fft2c(buf, h, w, Dir::Forward, ctx.threads)?;
     let level: Vec<f32> = peaks(ctx, buf)
         .iter()
         .map(|p| (1.0 - ctx.theta * depth) as f32 * p)
@@ -123,7 +115,6 @@ pub(super) fn clipping(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             lo.min(l)
         }
     })?;
-    fft(ctx, buf, Dir::Inverse)?;
     Ok(Applied::Done)
 }
 
@@ -134,9 +125,8 @@ pub(super) fn quantization(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     }
     let enob = 16.0 - (16.0 - min_enob) * ctx.theta;
     let den = 2f64.powf(enob - 1.0) as f32;
-    fft(ctx, buf, Dir::Forward)?;
+    fft2c(buf, ctx.shape[2], ctx.shape[3], Dir::Forward, ctx.threads)?;
     let step: Vec<f32> = peaks(ctx, buf).iter().map(|p| p / den).collect();
     per_part(ctx, buf, &step, |v, d| (v / d).round_ties_even() * d)?;
-    fft(ctx, buf, Dir::Inverse)?;
     Ok(Applied::Done)
 }

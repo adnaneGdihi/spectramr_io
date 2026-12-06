@@ -24,19 +24,20 @@
 //! SIMD: rustfft's own run-time dispatch (AVX/SSE/scalar); the copies are plain loops.
 
 use super::super::core::error::{Error, Result};
+mod column;
 mod pass;
 mod plan;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_ref;
+mod unit;
 
 pub use plan::FftReal;
+pub use unit::{Scratch, UnitPlan};
 
 use super::super::core::{scoped_par, shape};
 use num_complex::Complex;
-use pass::{Axis, tile_width};
-use rustfft::FftDirection;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dir {
@@ -121,58 +122,21 @@ pub fn transform_threads<T: FftReal>(
     if dst.is_empty() {
         return Ok(());
     }
-    let a0 = axes[0];
-    let unit_len: usize = shape[a0..].iter().product();
-    let fdir = match dir {
-        Dir::Forward => FftDirection::Forward,
-        Dir::Inverse => FftDirection::Inverse,
-    };
-    // Last array axis first, so the copy from `src` fuses with the contiguous row pass.
-    let plan: Vec<Axis<T>> = axes
-        .iter()
-        .rev()
-        .map(|&a| {
-            let n = shape[a];
-            let (h, back) = (n / 2, (n - n / 2) % n);
-            let (pre, post) = match (conv, dir) {
-                (Conv::Centred, _) => (back, h),
-                (Conv::TorchIo, Dir::Forward) => (0, h),
-                (Conv::TorchIo, Dir::Inverse) => (back, 0),
-            };
-            Axis {
-                n,
-                outer: shape[a0..a].iter().product(),
-                inner: shape[a + 1..].iter().product(),
-                pre,
-                post,
-                fft: T::plan(n, fdir),
-            }
-        })
-        .collect();
-    let big_n: f64 = axes.iter().map(|&a| shape[a] as f64).product();
-    let scale = match (conv, dir) {
-        (Conv::Centred, _) => Some(T::of(1.0 / big_n.sqrt())),
-        (Conv::TorchIo, Dir::Forward) => None,
-        (Conv::TorchIo, Dir::Inverse) => Some(T::of(1.0 / big_n)),
-    };
-    let tile_len = plan
-        .iter()
-        .filter(|ax| ax.inner > 1)
-        .map(|ax| tile_width::<T>(ax.n, ax.inner) * ax.n)
-        .max()
-        .unwrap_or(0);
-    let fft_len = plan
-        .iter()
-        .map(|ax| ax.fft.get_inplace_scratch_len())
-        .max()
-        .unwrap_or(0);
-    let zero = Complex::new(T::of(0.0), T::of(0.0));
+    let (a0, last) = (axes[0], axes[axes.len() - 1]);
+    let inner: Vec<usize> = axes.iter().map(|&a| a - a0).collect();
+    let lead: usize = shape[..a0].iter().product();
+    let tail: usize = shape[last + 1..].iter().product();
+    if column::wanted(lead, tail, std::mem::size_of_val(dst), threads) {
+        let sub = &shape[a0..=last];
+        return column::by_column(src, dst, sub, &inner, tail, dir, conv, threads);
+    }
+    let plan = UnitPlan::new(&shape[a0..], &inner, dir, conv);
+    let unit_len = plan.len();
     scoped_par::try_for_each_run(dst, unit_len, threads, |first, run| {
-        let mut tile = vec![zero; tile_len];
-        let mut fs = vec![zero; fft_len];
+        let mut s = plan.scratch();
         for (k, u) in run.chunks_exact_mut(unit_len).enumerate() {
-            let from = src.map(|s| &s[(first + k) * unit_len..(first + k + 1) * unit_len]);
-            pass::unit(&plan, from, u, scale, &mut tile, &mut fs);
+            let from = src.map(|x| &x[(first + k) * unit_len..(first + k + 1) * unit_len]);
+            plan.run(from, u, &mut s);
         }
         Ok(())
     })

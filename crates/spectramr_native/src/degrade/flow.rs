@@ -14,10 +14,9 @@
 //! copy of the input plus `B H W` floats of vessel map.
 
 use super::super::core::error::{Error, Result};
-use super::super::kernels::fft::Dir;
 use super::super::kernels::math::elementwise::{add_alpha, mul_real};
 use super::draws::{Kind, Src};
-use super::kspace::{Mul, Per, fft2c, scale};
+use super::kspace::{Mul, Per, through_kspace};
 use super::timing::line_times;
 use super::{Applied, C32, Ctx};
 
@@ -102,9 +101,7 @@ pub(super) fn flow_ghosts(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         }
         m.extend(cycles.iter().map(|&cy| a * (two_pi * (cy + us[10])).cos()));
     }
-    fft2c(&mut g, h, w, Dir::Forward, ctx.threads)?;
-    scale(&mut g, ctx.shape, Mul::Real(&m), Per::Line, ctx.threads)?;
-    fft2c(&mut g, h, w, Dir::Inverse, ctx.threads)?;
+    through_kspace(ctx, &mut g, Mul::Real(&m), Per::Line)?;
     for (z, &q) in buf.iter_mut().zip(&g) {
         *z = add_alpha(*z, q);
     }

@@ -20,10 +20,9 @@ use super::super::kernels::fft::Dir;
 use super::super::kernels::linalg::chol::cholesky;
 use super::super::kernels::linalg::mix::mix_threads;
 use super::super::kernels::linalg::{Planes, PlanesMut};
-use super::super::kernels::math::elementwise::mul_real;
 use super::covariance::coil_noise_factor;
-use super::kspace::fft2c;
-use super::noise::{add_noise, normal_pair, sample_rms};
+use super::kspace::{Steps, fft2c, in_kspace, planes};
+use super::noise::{add_noise, add_scaled, normal_pair, sample_rms};
 use super::{Applied, C32, Ctx};
 
 /// The profile's `n_coils`, when given, must be the input's coil count.
@@ -62,23 +61,28 @@ pub(super) fn coil_dropout(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             b * (c + 1)
         )));
     }
-    let plane = h * w;
-    let mut dead = vec![false; c];
-    for (s, sample) in buf.chunks_mut(c * plane).enumerate() {
-        let first = match given {
-            Some(u) => d50_dead_from(&u[s * (c + 1)..(s + 1) * (c + 1)], n_drop, h, &mut dead)?,
-            None => d50_dead_stream(&ctx.stream, s as u64, n_drop, h, &mut dead)?,
+    let mut dead = vec![false; b * c];
+    let mut first = vec![0usize; b];
+    for (s, (d, f)) in dead.chunks_mut(c).zip(&mut first).enumerate() {
+        *f = match given {
+            Some(u) => d50_dead_from(&u[s * (c + 1)..(s + 1) * (c + 1)], n_drop, h, d)?,
+            None => d50_dead_stream(&ctx.stream, s as u64, n_drop, h, d)?,
         };
-        for (p, _) in sample.chunks_mut(plane).zip(&dead).filter(|(_, d)| **d) {
-            if !partial {
-                p.fill(C32::new(0.0, 0.0));
-                continue;
-            }
-            fft2c(p, h, w, Dir::Forward, ctx.threads)?;
-            p[first.min(h) * w..].fill(C32::new(0.0, 0.0));
-            fft2c(p, h, w, Dir::Inverse, ctx.threads)?;
-        }
     }
+    if !partial {
+        for (p, _) in buf
+            .chunks_mut((h * w).max(1))
+            .zip(&dead)
+            .filter(|(_, d)| **d)
+        {
+            p.fill(C32::new(0.0, 0.0));
+        }
+        return Ok(Applied::Done);
+    }
+    in_kspace(ctx, buf, &[1, 2], Some(&dead), |p, plane, _| {
+        plane[first[p / c].min(h) * w..].fill(C32::new(0.0, 0.0));
+        Ok(())
+    })?;
     Ok(Applied::Done)
 }
 
@@ -128,11 +132,13 @@ pub(super) fn correlated_coil_noise(ctx: &Ctx, buf: &mut [C32]) -> Result<Applie
         PlanesMut::Complex(&mut z),
         ctx.threads,
     )?;
-    for (k, (zs, s)) in buf.chunks_mut(n).zip(z.chunks(n).zip(&sigma)) {
-        for (d, v) in k.iter_mut().zip(zs) {
-            *d += mul_real(*v, *s);
+    let hw = h * w;
+    planes(ctx, buf, &[1, 2], None, Steps::Inverse, |p, plane, _| {
+        let s = sigma[p / c];
+        for (d, v) in plane.iter_mut().zip(&z[p * hw..(p + 1) * hw]) {
+            add_scaled(d, *v, None, s);
         }
-    }
-    fft2c(buf, h, w, Dir::Inverse, ctx.threads)?;
+        Ok(())
+    })?;
     Ok(Applied::Done)
 }

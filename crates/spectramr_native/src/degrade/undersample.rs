@@ -37,7 +37,7 @@ use std::ops::Range;
 use super::super::core::error::{Error, Result};
 use super::super::masks::rules::{py_round, py_slice};
 use super::draws::{Kind, Src};
-use super::kspace::{Mul, Per, centred_freqs, through_kspace};
+use super::kspace::{Mul, Per, grid, through_kspace, unit_freqs};
 use super::lines::finite;
 use super::{Applied, C32, Ctx};
 
@@ -198,11 +198,10 @@ pub(super) fn vd_2d(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     if r <= 1.0 {
         return Ok(Applied::Done);
     }
-    let unit = |n| -> Vec<f32> { centred_freqs(n).iter().map(|f| 2.0 * f).collect() };
-    let (ky, kx) = (unit(h), unit(w));
-    let mut p: Vec<f32> = (0..h * w)
-        .map(|i| (1.0 + (kx[i % w] * kx[i % w] + ky[i / w] * ky[i / w]).sqrt()).powf(-alpha as f32))
-        .collect();
+    let (ky, kx) = (unit_freqs(h), unit_freqs(w));
+    let mut p = grid(h, w, ctx.threads, |y, x| {
+        (1.0 + (kx[x] * kx[x] + ky[y] * ky[y]).sqrt()).powf(-alpha as f32)
+    })?;
     let top = p.iter().fold(f32::NEG_INFINITY, |m, &v| {
         if v.is_nan() || m.is_nan() {
             f32::NAN
