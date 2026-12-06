@@ -158,6 +158,16 @@ pub(super) fn complex_gaussian(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     Ok(Applied::Done)
 }
 
+/// `_signal_level`: each sample's `robust_quantile(|x|, 0.99)` over its coils, floored at 1e-12.
+pub(super) fn signal_levels(ctx: &Ctx, mag: &[f32]) -> Result<Vec<f32>> {
+    mag.chunks(ctx.per_sample())
+        .map(|m| {
+            let level = quantile_torch_threads(m, 0.99, QUANTILE_MAX_ELEMS, ctx.threads)?;
+            Ok(floor_at(level, 1e-12))
+        })
+        .collect()
+}
+
 pub(super) fn rician(ctx: &Ctx, mag: &mut [f32]) -> Result<Applied> {
     let sigma_max = ctx.opt("sigma_max", 0.3)?;
     if ctx.theta <= 0.0 {
@@ -165,13 +175,10 @@ pub(super) fn rician(ctx: &Ctx, mag: &mut [f32]) -> Result<Applied> {
     }
     let n = ctx.per_sample();
     let scale = (ctx.theta * sigma_max) as f32;
-    let sigma = mag
-        .chunks(n)
-        .map(|m| {
-            let level = quantile_torch_threads(m, 0.99, QUANTILE_MAX_ELEMS, ctx.threads)?;
-            Ok(scale * floor_at(level, 1e-12))
-        })
-        .collect::<Result<Vec<f32>>>()?;
+    let sigma: Vec<f32> = signal_levels(ctx, mag)?
+        .iter()
+        .map(|&l| scale * l)
+        .collect();
     let (e1, e2) = normal_pair(ctx, "eta1", "eta2")?;
     try_for_chunks(mag, ctx.threads, |start, piece| {
         let (mut a, mut b) = ([0f32; CHUNK], [0f32; CHUNK]);

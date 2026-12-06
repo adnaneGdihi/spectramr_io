@@ -19,6 +19,7 @@ VOXEL_AXES = frozenset(
         "gradient_scaling_drift",
         "imperfect_inversion",
         "imperfect_fat_sat",
+        "sar_limited_flip",
     }
 )
 

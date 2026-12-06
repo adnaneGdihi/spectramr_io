@@ -62,6 +62,8 @@ const REGISTRY: &[&str] = &[
     "gradwarp_residual",
     "gradient_scaling_drift",
     "imperfect_fat_sat",
+    "sar_limited_flip",
+    "cs_recon_artifacts",
 ];
 const CORE: &[&str] = &[
     "gaussian_noise",

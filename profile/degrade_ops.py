@@ -44,6 +44,9 @@ OPS = {
     "gradient_scaling_drift": {},
     "imperfect_inversion": {"ti_ms": 600.0},
     "imperfect_fat_sat": {},
+    "sar_limited_flip": {},
+    "field_contrast": {},
+    "cs_recon_artifacts": {},
 }
 #: Ops whose native call takes the geometry's ``voxel_mm`` input (``None``: unknown, as ``geom``).
 VOXEL = {
@@ -54,6 +57,7 @@ VOXEL = {
     "gradient_scaling_drift",
     "imperfect_inversion",
     "imperfect_fat_sat",
+    "sar_limited_flip",
 }
 #: Subject maps an op reads: (the owner's ``input_keys``, its ``inputs``, the native ``inputs``).
 QMAP = np.random.default_rng(1).uniform(200.0, 2000.0, (1, 1, 320, 320)).astype(np.float32)
@@ -62,7 +66,12 @@ SUBJECT = {
         {"qmaps": {"t1": "t1", "pd": "pd"}},
         {"qmaps": {"t1": torch.from_numpy(QMAP), "pd": torch.from_numpy(QMAP / 2000.0)}},
         {"qmaps.t1": QMAP, "qmaps.pd": QMAP / 2000.0},
-    )
+    ),
+    "field_contrast": (
+        {"qmaps": {"t1": "t1", "t2": "t2"}},
+        {"qmaps": {"t1": torch.from_numpy(QMAP), "t2": torch.from_numpy(QMAP / 10.0)}},
+        {"qmaps.t1": QMAP, "qmaps.t2": QMAP / 10.0},
+    ),
 }
 
 

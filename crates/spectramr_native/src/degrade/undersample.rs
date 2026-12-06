@@ -86,14 +86,20 @@ fn budget(ctx: &Ctx) -> Result<Option<(Range<usize>, usize)>> {
     if r <= 1.0 {
         return Ok(None);
     }
-    let h = ctx.shape[2];
+    band_budget(ctx.shape[2], r, cf).map(Some)
+}
+
+/// The centred band of `h` lines and the outer line count at acceleration `r` (> 1): the band
+/// `max(1, int(h cf))` capped at `max(1, round(h / r))`, the outer lines `outer_line_count`. Also
+/// `cartesian_mask_3d`'s ACS block and budget on a slice (D66).
+pub(super) fn band_budget(h: usize, r: f64, cf: f64) -> Result<(Range<usize>, usize)> {
     let hf = h as f64;
     let n_center = (finite(hf * cf)? as i64)
         .max(1)
         .min(py_round(finite(hf / r)?).max(1));
     let cs = (h as i64 / 2 - n_center / 2) as usize;
     let n_outer = (n_center.max(py_round(finite(hf / r.max(1e-6))?)) - n_center).max(0) as usize;
-    Ok(Some((cs..cs + n_center as usize, n_outer)))
+    Ok((cs..cs + n_center as usize, n_outer))
 }
 
 pub(super) fn cartesian(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
@@ -111,9 +117,22 @@ pub(super) fn vd_cartesian(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let Some((band, n_outer)) = budget(ctx)? else {
         return Ok(Applied::Done);
     };
-    let h = ctx.shape[2];
-    let pool = pool(h, &band);
-    let outer: Vec<usize> = match ctx.draws.take("lines") {
+    let outer = weighted_outer(ctx, ctx.shape[2], &band, n_outer, alpha)?;
+    keep(ctx, buf, band, &outer)
+}
+
+/// `n_outer` distinct lines of `h` outside `band`, drawn without replacement with weight
+/// `(1 + |2 f|)^-alpha` (`f` the centred frequency): the draw `lines` when given (the owner's
+/// `multinomial`), else the stream's weighted order (D4b, D66).
+pub(super) fn weighted_outer(
+    ctx: &Ctx,
+    h: usize,
+    band: &Range<usize>,
+    n_outer: usize,
+    alpha: f64,
+) -> Result<Vec<usize>> {
+    let pool = pool(h, band);
+    Ok(match ctx.draws.take("lines") {
         Some(l) => {
             let l: Vec<usize> = l.iter().map(|&v| v as usize).collect();
             let mut seen = vec![false; h];
@@ -137,8 +156,7 @@ pub(super) fn vd_cartesian(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             ctx.stream.sample_weighted_into(0, &w, &mut order)?;
             order.iter().map(|&j| pool[j as usize]).collect()
         }
-    };
-    keep(ctx, buf, band, &outer)
+    })
 }
 
 pub(super) fn core(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {

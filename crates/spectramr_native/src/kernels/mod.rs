@@ -1,7 +1,9 @@
 //! Numeric kernels of the data plane (SPEC-DATA-PLANE-001 §4), pure Rust on slices.
 
 pub mod conv;
+pub mod epg;
 pub mod fft;
+pub mod haar;
 pub mod interp;
 pub mod linalg;
 pub mod math;
@@ -10,3 +12,7 @@ pub mod select;
 
 #[cfg(test)]
 mod tests_boundary;
+#[cfg(test)]
+mod tests_epg;
+#[cfg(test)]
+mod tests_haar;

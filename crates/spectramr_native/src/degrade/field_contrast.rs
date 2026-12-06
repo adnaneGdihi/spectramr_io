@@ -1,0 +1,283 @@
+//! D70 `field_contrast` (`catalogue/field_contrast.py`, family vii): `y = x S(B_t) / S(B_s)` voxel-wise,
+//! `S` the stage-1 signal of `DifferentiableULFForwardOperator` with `PD = 1` (power-law transport
+//! `T1 (B_t / B_s)^β`, `T2 (B_t / B_s)^γ`, then the Ernst equation), taken as the owner takes it:
+//! `|ifft2c(fft2c(M))|` per `(sample, coil)` plane; ratio 1 where `T1` or `T2` is not positive.
+//! `B_t = B_s (floor / B_s)^θ`. Then each sample is scaled so its `Σ |y|` over `x`'s support
+//! (`|x| > 0.1 max |x|`) equals `Σ |x|` there.
+//!
+//! Inputs `qmaps.t1`, `qmaps.t2` (ms) and `qmaps.pd` (shape-checked, cancels), each `(B or 1, C or
+//! 1, H, W)` as the owner's `_maps`. No draws. θ = 0 returns `x`, after every check. A real image
+//! stays real and keeps its sign (the owner multiplies it as it is; `|v|` is its support key).
+//! Equivalence: the owner's float32 order; `exp`, `sin`, `cos` libm against SLEEF (`powf` is libm
+//! in both), the FFT pair and the two support sums (float64 here, torch's float32 cascade): the
+//! ratio's error is the FFT pair's of the plane's peak signal, relative to the voxel's signal.
+//! Peak memory: two complex signal planes per map plane (`2 B C' H W`, `C'` 1 or C) and the
+//! support mask `N` bytes.
+
+use super::super::core::error::{Error, Result};
+use super::super::kernels::fft::Dir;
+use super::super::kernels::math::elementwise::{TimesReal, try_for_chunks};
+use super::super::kernels::select::peak_abs;
+use super::kspace::{abs, fft2c};
+use super::{C32, Ctx, DataMut, Opt};
+
+const AXIS: &str = "field_contrast";
+const MAPS: [&str; 3] = ["qmaps.t1", "qmaps.t2", "qmaps.pd"];
+
+/// `_positive`: a finite number above zero.
+fn positive(ctx: &Ctx, name: &str, default: f64) -> Result<f64> {
+    let v = match ctx.opt_raw(name) {
+        None => default,
+        Some(Opt::Num(v)) if v.is_finite() => *v,
+        Some(Opt::Int(v)) => *v as f64,
+        Some(_) => {
+            return Err(Error::Value(format!(
+                "{AXIS}: {name} must be a finite number, got {}",
+                ctx.shown(name, default)
+            )));
+        }
+    };
+    if v <= 0.0 {
+        return Err(Error::Value(format!(
+            "{AXIS}: {name} must be > 0, got {}",
+            ctx.shown(name, default)
+        )));
+    }
+    Ok(v)
+}
+
+/// [`positive`], `default` when absent or `None`.
+fn positive_or(ctx: &Ctx, name: &str, default: f64) -> Result<f64> {
+    match ctx.opt_raw(name) {
+        None | Some(Opt::Null) => Ok(default),
+        _ => positive(ctx, name, default),
+    }
+}
+
+/// `_alpha`: the flip angle in radians (`math.radians`).
+fn flip(ctx: &Ctx) -> Result<f64> {
+    let seq = ctx.opt_str("sequence", "spoiled_gre")?;
+    let gre = match seq {
+        "spoiled_gre" => true,
+        "spin_echo" => false,
+        _ => {
+            return Err(Error::Value(format!(
+                "{AXIS}: sequence {} is not described by the Ernst equation of the ULF forward \
+                 operator; supported: ['spin_echo', 'spoiled_gre'] (inversion, echo-train, bSSFP \
+                 and EPI signals need their own equations)",
+                Opt::Str(seq.to_owned()).py_repr()
+            )));
+        }
+    };
+    if matches!(ctx.opt_raw("fa_deg"), None | Some(Opt::Null)) {
+        return Ok(std::f64::consts::PI / 2.0);
+    }
+    let fa = positive(ctx, "fa_deg", 90.0)?;
+    if fa > 180.0 {
+        return Err(Error::Value(format!(
+            "{AXIS}: fa_deg must be <= 180, got {}",
+            ctx.shown("fa_deg", fa)
+        )));
+    }
+    if !gre && fa != 90.0 {
+        return Err(Error::Value(format!(
+            "{AXIS}: {seq} is a 90 degree sequence, got fa_deg={}",
+            Opt::Num(fa).py_repr()
+        )));
+    }
+    Ok(fa * (std::f64::consts::PI / 180.0))
+}
+
+/// The maps' channel extent after `_maps`' checks: 1, or C when a map varies over the coils.
+fn check_maps(ctx: &Ctx) -> Result<usize> {
+    let [b, c, h, w] = ctx.shape;
+    if MAPS.iter().all(|m| ctx.inputs.get(m).is_none()) {
+        return Err(Error::Value(format!(
+            "degradation '{AXIS}' requires input qmaps but none was given"
+        )));
+    }
+    if ctx.inputs.get(MAPS[0]).is_none() || ctx.inputs.get(MAPS[1]).is_none() {
+        return Err(Error::Value(format!(
+            "{AXIS}: qmaps must be a mapping with 't1' and 't2' in ms"
+        )));
+    }
+    let mut cm = 1;
+    for name in MAPS {
+        let Some(m) = ctx.inputs.get(name) else {
+            continue;
+        };
+        let s = &m.shape;
+        if !(s.len() == 4 && [1, b].contains(&s[0]) && [1, c].contains(&s[1]) && s[2..] == [h, w]) {
+            let dims: Vec<String> = s.iter().map(usize::to_string).collect();
+            return Err(Error::Value(format!(
+                "{AXIS}: qmaps['{}'] must be (B|1, C|1, ...) with spatial shape ({h}, {w}), got \
+                 torch.Size([{}])",
+                &name[6..],
+                dims.join(", ")
+            )));
+        }
+        if name != MAPS[2] && s[1] > 1 {
+            cm = c;
+        }
+    }
+    Ok(cm)
+}
+
+/// torch's `clamp(min=lo)`: NaN stays NaN.
+fn clamp_min(v: f32, lo: f32) -> f32 {
+    if v < lo { lo } else { v }
+}
+
+/// The physics of one call: fields, sequence and the transport exponents.
+struct Signal {
+    b_src: f64,
+    tr: f64,
+    te: f64,
+    alpha: f64,
+    beta: f64,
+    gamma: f64,
+}
+
+impl Signal {
+    /// `|ifft2c(fft2c(Mxy))|` at `b_tgt` of every plane of the maps.
+    fn at(
+        &self,
+        b_tgt: f64,
+        t1: &[f32],
+        t2: &[f32],
+        h: usize,
+        w: usize,
+        t: usize,
+    ) -> Result<Vec<f32>> {
+        let ratio = b_tgt as f32 / self.b_src as f32;
+        let (r1, r2) = (ratio.powf(self.beta as f32), ratio.powf(self.gamma as f32));
+        let (sin_a, cos_a) = ((self.alpha as f32).sin(), (self.alpha as f32).cos());
+        let (ntr, nte) = (-self.tr as f32, -self.te as f32);
+        let mut m: Vec<C32> = t1
+            .iter()
+            .zip(t2)
+            .map(|(&a, &b)| {
+                let (a, b) = (clamp_min(a * r1, 1e-3), clamp_min(b * r2, 1e-3));
+                let (e1, e2) = (((1.0 / a) * ntr).exp(), ((1.0 / b) * nte).exp());
+                let num = sin_a * (1.0 - e1);
+                let den = clamp_min(1.0 - cos_a * e1, 1e-8);
+                C32::new((num / den) * e2, 0.0)
+            })
+            .collect();
+        fft2c(&mut m, h, w, Dir::Forward, t)?;
+        fft2c(&mut m, h, w, Dir::Inverse, t)?;
+        Ok(m.iter().map(|&z| abs(z)).collect())
+    }
+}
+
+pub(super) fn field_contrast(ctx: &Ctx, out: DataMut) -> Result<()> {
+    let b_src = positive(ctx, "b0_T", 3.0)?;
+    let floor = positive(ctx, "floor_field_T", 0.05)?;
+    if b_src <= floor {
+        return Err(Error::Value(format!(
+            "{AXIS}: b0_T must exceed {} T, got {}",
+            Opt::Num(floor).py_repr(),
+            ctx.shown("b0_T", 3.0)
+        )));
+    }
+    if !matches!(ctx.opt_raw("ti_ms"), None | Some(Opt::Null)) {
+        return Err(Error::Value(format!(
+            "{AXIS}: ti_ms is not read; the operator has no inversion signal"
+        )));
+    }
+    let (tr, te) = (
+        positive_or(ctx, "tr_ms", 500.0)?,
+        positive_or(ctx, "te_ms", 14.0)?,
+    );
+    if te >= tr {
+        return Err(Error::Value(format!(
+            "{AXIS}: te_ms={} must be < tr_ms={}",
+            Opt::Num(te).py_repr(),
+            Opt::Num(tr).py_repr()
+        )));
+    }
+    let alpha = flip(ctx)?;
+    let (beta, gamma) = (
+        positive(ctx, "beta", 0.35)?,
+        positive(ctx, "gamma_t2", 0.05)?,
+    );
+    let cm = check_maps(ctx)?;
+    if ctx.theta == 0.0 {
+        return Ok(());
+    }
+    let [b, _, h, w] = ctx.shape;
+    let t = ctx.threads;
+    let get = |name| {
+        ctx.inputs
+            .get(name)
+            .expect("checked")
+            .broadcast(AXIS, [b, cm, h, w])
+    };
+    let (t1, t2) = (get(MAPS[0])?, get(MAPS[1])?);
+    let sig = Signal {
+        b_src,
+        tr,
+        te,
+        alpha,
+        beta,
+        gamma,
+    };
+    let b_tgt = b_src * (floor / b_src).powf(ctx.theta);
+    let (s_tgt, s_src) = (
+        sig.at(b_tgt, &t1, &t2, h, w, t)?,
+        sig.at(b_src, &t1, &t2, h, w, t)?,
+    );
+    let ratio: Vec<f32> = (0..t1.len())
+        .map(|i| match t1[i] > 0.0 && t2[i] > 0.0 {
+            true => s_tgt[i] / clamp_min(s_src[i], f32::MIN_POSITIVE),
+            false => 1.0,
+        })
+        .collect();
+    match out {
+        DataMut::Complex(o) => rescale(ctx, o, &ratio, cm, abs),
+        DataMut::Real(o) => rescale(ctx, o, &ratio, cm, f32::abs),
+    }
+}
+
+/// `x` times the ratio (`(B, C', H, W)`, `C'` 1 or C), then each sample scaled so its `Σ |y|` over
+/// `x`'s support (`|x| > 0.1 max |x|`) equals `Σ |x|` there.
+fn rescale<T: TimesReal>(
+    ctx: &Ctx,
+    buf: &mut [T],
+    ratio: &[f32],
+    cm: usize,
+    mag: impl Fn(T) -> f32 + Sync + Copy,
+) -> Result<()> {
+    let [b, c, h, w] = ctx.shape;
+    let (n, per) = (h * w, c * h * w);
+    let mut support = vec![0u8; buf.len()];
+    let mut sum_x = vec![0f32; b];
+    for (s, (z, m)) in buf.chunks(per).zip(support.chunks_mut(per)).enumerate() {
+        let cut = 0.1f32 * peak_abs(z, mag, 0.0);
+        let mut acc = 0f64;
+        for (v, m) in z.iter().zip(m.iter_mut()) {
+            let a = mag(*v);
+            *m = u8::from(a > cut);
+            acc += f64::from(a * f32::from(*m));
+        }
+        sum_x[s] = acc as f32;
+    }
+    try_for_chunks(buf, ctx.threads, |start, piece| {
+        for (i, z) in (start..).zip(piece.iter_mut()) {
+            let (s, k, p) = (i / per, i / n % c, i % n);
+            let q = (s * cm + if cm > 1 { k } else { 0 }) * n + p;
+            *z = z.times(ratio[q]);
+        }
+        Ok(())
+    })?;
+    for (s, (z, m)) in buf.chunks_mut(per).zip(support.chunks(per)).enumerate() {
+        let acc: f64 = z
+            .iter()
+            .zip(m)
+            .map(|(v, &m)| f64::from(mag(*v) * f32::from(m)))
+            .sum();
+        let scale = sum_x[s] / clamp_min(acc as f32, f32::MIN_POSITIVE);
+        z.iter_mut().for_each(|v| *v = v.times(scale));
+    }
+    Ok(())
+}

@@ -765,7 +765,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 35 | registry | metal_artifact (D35) | iv | img | dipole field, GRE `sinc` dephasing, bilinear forward splat in `scatter_add_` order (`degrade/metal.rs`) | gen: 3 + 1 uniforms per sample (second generator `seed + 1`) | ported |
 | 36 | registry | chemical_shift_phase (D36) | iv | img | smooth random field (`degrade/smooth.rs`), fat-water gain (`degrade/fat_water.rs`); `fat_map` input | gen: 16 uniforms per sample | ported |
 | 37 | registry | flow_ghosts (D37) | iii | k | seeded disc vessel map, FFT, per-line modulation | gen: 11 uniforms per sample | ported |
-| 38 | registry | flow_voids (D38) | vii | img | vessel map (`flow.rs::vessels`, shared with flow_ghosts), real gain | gen: 11 uniforms per sample | ported |
+| 38 | registry | flow_voids (D38) | vii | img | vessel map (`flow.rs::vessels`, shared with flow_ghosts), per-pixel gain through `elementwise::mul_field_threads` | gen: 11 uniforms per sample | ported (bitwise) |
 | 39 | registry | inflow_enhancement (D39) | — | — | — | — | refused: no 2-D slice implementation ("a single slice has no entry depth") |
 | 40 | registry | b0_drift (D40) | iv | k | line times, readout line shift (`motion::shift_lines`) or EPI PE shift (`degrade/drift.rs`) | none | ported |
 | 41 | registry | gradient_delay (D41) | iii | k | PE-only FFT (`kspace::fftc`), odd/even readout ramp | none | ported |
@@ -780,9 +780,9 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 50 | registry | coil_dropout (D50) | v | k | `coils/dropout.rs` (`d50_*`), per-plane FFT for `partial` | ctl: C + 1 uniforms per sample | ported (multicoil) |
 | 51 | registry | b1_transmit (D51) | iv | img | centre-bright + `smooth_field` map on `field_coords` (`degrade/grid.rs`), `object_support`, calibration and signal ratio (`degrade/transmit_signal.rs`); `kappa_map` input | gen: 16 uniforms per sample | ported |
 | 52 | registry | dielectric_b1 (D52) | iv | img | standing wave on the mm grid, calibration and signal ratio (`degrade/transmit.rs`) | none | ported |
-| 53 | registry | imperfect_fat_sat (D53) | vii | img | two `smooth::smooth_field`s, p99 (`quantile_torch_threads`), `support::object_support_by`, in-phase add (`transmit_prep.rs`) | gen + `_fat_seed` gen: 16 + 16 uniforms per sample | ported |
-| 54 | registry | imperfect_inversion (D54) | vii | img | inversion signal from `qmaps.t1`, `qmaps.pd` (`inputs::lifted_map`), in-phase add (`transmit_prep.rs`) | none | ported (subject input: qmaps) |
-| 55 | registry | sar_limited_flip (D55) | vii | img | full EPG FSE train (`physics/epg.py:120`, a new kernel), `tse_forward.echo_index` | none | planned: unblocked, not started (needs the EPG port) |
+| 53 | registry | imperfect_fat_sat (D53) | vii | img | two `smooth::smooth_field`s (per-pixel parallel), p99 (`quantile_torch_threads`), `support::object_support_by`, per-sample washout, in-phase add on `try_for_chunks` (`transmit_prep.rs`) | gen + `_fat_seed` gen: 16 + 16 uniforms per sample | ported (1.1e-7) |
+| 54 | registry | imperfect_inversion (D54) | vii | img | inversion signal from `qmaps.t1`, `qmaps.pd` at the maps' own extent (`inputs::lifted_map_to`), in-phase add on `try_for_chunks` (`transmit_prep.rs`) | none | ported (5.6e-8; subject input: qmaps) |
+| 55 | registry | sar_limited_flip (D55) | vii | img | `kernels::epg` (new: the full EPG FSE train), echo per line from `timing::line_rank`, `kspace::through_kspace` | none (voxel_mm required, unread) | ported (1.2e-6, `SAR_RTOL`) |
 | 56 | registry | fov_foldover (D56) | ii | image | per-sample support, PE zero-pad to 3 H, PE-only FFT (`kspace::fftc`), replica filter, FOV window; `axes='pe'` only on a slice | none | ported |
 | 57 | registry | tse_t2_blur (D57) | vii | k | FFT, per-line T2 weight (`kspace::through_kspace`, `timing::line_rank`) (`sequence.rs`) | none | ported |
 | 58 | registry | t1_shot_blur (D58) | vii | k | FFT, per-line T1-recovery weight (as 57) | none | ported |
@@ -793,11 +793,11 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 63 | registry | off_resonance_slice_shift (D63) | — | — | — | — | refused: no 2-D slice implementation ("needs the slice axis") |
 | 64 | registry | gfactor_noise (D64) | v | img | g-factor map (`kernels/linalg`), normals | gen | planned: owner decision pending |
 | 65 | registry | pi_residual_aliasing (D65) | v | img | SENSE (`kernels/linalg`) | gen | planned (multicoil): owner decision pending |
-| 66 | registry | cs_recon_artifacts (D66) | vii | img | FFT, iterative soft threshold | gen | planned: unblocked, not started (20 ISTA iterations with Haar, a new kernel) |
+| 66 | registry | cs_recon_artifacts (D66) | vii | img | `undersample::{band_budget, weighted_outer}` (shared with vd_cartesian), `kernels::haar` (new), `UnitPlan` pair, `noise::signal_levels` | gen: one weighted line draw per call (`lines`) | ported (1.2e-6, `(iterations + 1) FFT_RTOL`) |
 | 67 | registry | recon_apodization (D67) | ii | k | FFT, separable hamming/hann/fermi window | none | ported |
 | 68 | registry | zero_fill_interp (D68) | ii | k | FFT, central box | none | ported |
 | 69 | registry | gradwarp_residual (D69) | vi | img | 16-term cubic displacement, `slab::warp_slab` (border) (`gradwarp.rs`) | gen: 48 normals per sample | ported |
-| 70 | registry | field_contrast (D70) | vii | img | ULF stage-1 signal ratio (`DifferentiableULFForwardOperator` through `ifft2c`), support-mean rescale | none | planned (subject input: qmaps): unblocked, not started |
+| 70 | registry | field_contrast (D70) | vii | img | ULF stage-1 signal ratio through `kspace::fft2c` both ways, support-mean rescale; a real image stays real | none | ported (per-element bound; subject input: qmaps) |
 | 71 | core | gaussian_noise | i | either | std (unbiased) of the magnitude, normals | gen: N (real) or 2 x N (complex) normals, whole tensor | ported |
 | 72 | core | rician_noise | i | either | as 71, `sqrt`, `sign` | gen: 2 x N normals, whole tensor | ported |
 | 73 | core | gaussian_blur | ii | img | separable Gaussian, torch `reflect` = scipy `mirror` (`kernels::conv::correlate1d_threads`) | none | ported |
@@ -844,7 +844,7 @@ motion is 5 px whatever the spacing.
 For the planned rows the primitives and draws columns come from the inventory's static scan and a
 grep of the RNG calls per kernel module, not from reading each kernel: check a row before relying on it.
 
-Totals: 67 ported, 20 planned (14 of them twin stages), 5 refused, 0 out of scope.
+Totals: 70 ported, 17 planned (14 of them twin stages), 5 refused, 0 out of scope.
 
 ### Parity of the ported pairs (`tests/test_degrade_signal.py`)
 
@@ -1028,6 +1028,30 @@ where the owner's `_delegate_gradient_nl` swallows them in `**kw`. Digests: sha2
 native output at θ = 0.6, equal at 1 and 4 threads; they pin this CPU's libm, FFT and dispatch, so a
 different CPU family may need them re-read (not widened).
 
+Session 9 (`degrade_catalogue_{sar,field2,cs}_golden.npz`, `(2, 2, 15, 10)` and `(2, 2, 14, 11)`,
+`goldens/gen_degrade_catalogue3_golden.py`; kernels `goldens/gen_{epg,haar}_golden.py`). The EPG
+kernel against `epg.simulate_full_epg_fse` on 225 trains (2510 echoes): 1554 echoes bitwise, every
+echo within the first-order bound `((3n + 1) 2^-22 + (8n + 2) 2^-24) Σ|path|` (echo `n`: at most
+`3n + 1` transcendental factors, each within an ulp in libm and in SLEEF, and `8n + 2` roundings;
+`Σ|path|` is the recursion on the coefficients' magnitudes), worst 0.106 of it. Haar: 14 planes,
+real and complex, forward and inverse, bitwise. Ops, worst error of the output's max over every
+variant and θ: sar_limited_flip 1.2e-6 under `SAR_RTOL = 2 FFT_RTOL` (new, owner decision pending:
+the echo weights carry the EPG difference into a whole line's spectrum); cs_recon_artifacts 1.2e-6
+under `(iterations + 1) FFT_RTOL` (derived: the data-consistency projection and the soft threshold
+are non-expansive, so each iteration adds at most one FFT pair's error); field_contrast within a
+per-element bound `FFT_RTOL (κ_s,i + κ_t,i) |y_i| + FFT_RTOL max |y|`, `κ_i = max S / S_i` over the
+plane (each signal carries the FFT pair's error of its plane's peak, so the ratio's relative error
+grows where the signal is small; worst 4.0e-6 of the max on the GRE variant). θ = 0 bitwise for all
+three. Draws: sar and field none, cs one weighted line draw per call (the owner's `multinomial` over
+the ACS complement, recorded as line indices). Refused as the owner (`tests/test_degrade_catalogue3.py`):
+sar `etl`, the times, an echo outside the train, NaN `te_ms`; field `b0_T`/`floor_field_T`/`beta`/
+`gamma_t2` not a finite positive number (a bool included), `ti_ms`, `te >= tr`, an unknown sequence,
+`fa_deg`; cs `r_max`, `lambda_max`, `lambda_ramp`, `center_fraction`, `iterations`, `alpha`. Native
+differences: sar raises `ValueError` for an infinite `te_ms` where the owner raises `OverflowError`;
+cs refuses `wavelet_levels` outside [0, 16], which the owner does not check. A Python `bool` is now
+its own option kind (`Opt::Bool`): an int everywhere except where the owner refuses one
+(`check_positive` in tse/t1, `flow_vessels.check_positive`, the TSE `etl`, field_contrast's `_positive`).
+
 At a larger plane (`degrade_large_golden.npz`, `(1, 2, 40, 33)`, odd W): resolution_snr 2.7e-7,
 vd_undersamp 2.8e-7, emi 2.9e-7. Non-finite inputs: NaN and inf positions agree with the owner
 for every op whose non-finite case is recorded, except where the owner's arithmetic spreads them
@@ -1179,6 +1203,29 @@ flow_voids builds its vessel discs and multiplies serially per sample (the owner
 tensor ops). Parallelising the phasor loop (`elementwise::try_for_chunks`) is the next step for both
 prep ops; replacing `polar(1, angle(x))` by `x / |x|` would be faster still but leaves the owner's
 non-finite semantics.
+
+Session 9 (2026-12-06, same CPU and protocol, release wheels; "before" is 49f18a1997, median ms,
+owner / native). Profiled first (gate build, timing each part): at one thread the in-phase add was
+45 of 61 ms (inversion) and of 84 ms (fat-sat), 28 ms of it libm `atan2` and `sin_cos`; inversion
+also ran `exp` once per coil (16x) and cloned its f64 maps; fat-sat ran its smooth fields serially;
+flow_voids indexed `k % per` per element. Now: the add and the smooth fields run on
+`try_for_chunks` (fixed 16 Ki chunks, so the bytes do not depend on the thread count), inversion's
+Δ is computed at the maps' own extent and indexed per plane, fat-sat's washout is per sample, and
+flow_voids builds a per-pixel gain and multiplies plane-wise (`mul_field_threads`).
+
+| op | before t=1 | after t=1 | before t=4 | after t=4 |
+|---|---|---|---|---|
+| flow_voids | 3.97 / 4.71 | 3.11 / 2.61 (1.2x) | 2.03 / 5.00 | 1.89 / 3.16 (0.60x, slower) |
+| imperfect_inversion | 24.4 / 49.1 | 24.3 / 42.2 (0.58x, slower) | 13.8 / 49.9 | 13.8 / 13.2 (1.05x) |
+| imperfect_fat_sat | 160 / 69.6 | 168 / 57.2 (2.9x) | 63.5 / 68.4 | 65.4 / 21.7 (3.0x) |
+| sar_limited_flip | | 31.4 / 13.6 (2.3x) | | 20.4 / 4.7 (4.3x) |
+| field_contrast | | 26.7 / 26.3 (1.0x) | | 18.8 / 24.7 (0.76x, slower) |
+| cs_recon_artifacts (`--reps 3`) | | 2055 / 715 (2.9x) | | 1593 / 209 (7.6x) |
+
+Still slower: inversion at one thread is bound by libm `atan2` + `sin_cos` (about 28 ms, the floor
+of the owner-equivalent arithmetic; SLEEF is vectorised); flow_voids at four threads is a 4 MiB
+multiply where the thread start costs about what it saves; field_contrast runs its two signal FFT
+pairs on one map plane and its support sums serially (not parallelised yet).
 
 ## Duplicates removed at the switch
 

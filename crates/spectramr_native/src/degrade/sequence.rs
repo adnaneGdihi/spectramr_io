@@ -55,9 +55,14 @@ fn ranks(ctx: &Ctx) -> Result<Vec<usize>> {
 
 pub(super) fn tse_t2_blur(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let etl = match ctx.opt_int("etl", 16) {
-        Ok(n) if n >= 2 => n as f64,
+        Ok(n) if n >= 2 && !ctx.is_bool("etl") => n as f64,
         bad => {
-            let shown = bad.map_or_else(Opt::py_repr, |n| n.to_string());
+            let shown = match bad {
+                Ok(_) if ctx.is_bool("etl") => {
+                    ctx.opt_raw("etl").map_or_else(String::new, Opt::py_repr)
+                }
+                bad => bad.map_or_else(Opt::py_repr, |n| n.to_string()),
+            };
             return Err(Error::Value(format!(
                 "etl must be an integer >= 2 (one echo has no train to decay in), got {shown}"
             )));

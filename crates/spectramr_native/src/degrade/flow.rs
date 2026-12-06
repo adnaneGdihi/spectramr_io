@@ -12,7 +12,9 @@
 //! - D38 `flow_voids` (`flow_voids_2d`): image-space gain `1 - V f32(1 - f)`, `f = max(0, 1 - v
 //!   (TE / 2) / thk)` (spin-echo washout, `v = θ max_velocity_cm_s` in mm/ms), `thk = voxel_mm[0]`
 //!   or 5 mm without a voxel size; the input keeps its dtype (a real image stays real). Bitwise
-//!   given the draws (float32 products, no transcendental). Peak memory: `C H W` floats of map.
+//!   given the draws (float32 products, no transcendental). The gain is built once per sample and
+//!   multiplied plane by plane (`mul_field_threads`). Peak memory: `B H W` floats of gain (`B C H
+//!   W` with a `vessel_map`).
 //!
 //! Draw `rand`: eleven uniforms per sample (`per_sample_rand(B, 11)`: `n`, three `(cy, cx, r)`
 //! slots, `φ0`); natively the call's stream, so the vessels and phase do not depend on θ (the
@@ -22,19 +24,24 @@
 use std::borrow::Cow;
 
 use super::super::core::error::{Error, Result};
-use super::super::kernels::math::elementwise::{add_alpha, mul_real};
+use super::super::kernels::math::elementwise::{add_alpha, mul_field_threads, mul_real};
 use super::draws::Kind;
 use super::inputs::voxel_mm_or_none;
 use super::kspace::{Mul, Per, through_kspace};
 use super::timing::line_times;
-use super::{Applied, C32, Ctx, DataMut};
+use super::{Applied, C32, Ctx, DataMut, Opt};
 
-fn positive(axis: &str, name: &str, v: f64) -> Result<f64> {
-    if v > 0.0 && v.is_finite() {
+fn positive(ctx: &Ctx, axis: &str, name: &str, default: f64) -> Result<f64> {
+    let v = ctx.opt(name, default)?;
+    if v > 0.0 && v.is_finite() && !ctx.is_bool(name) {
         Ok(v)
     } else {
+        let shown = match ctx.opt_raw(name) {
+            Some(o @ Opt::Bool(_)) => o.py_repr(),
+            _ => format!("{v:?}"),
+        };
         Err(Error::Value(format!(
-            "{axis}: {name} must be a finite number > 0; got {v:?}"
+            "{axis}: {name} must be a finite number > 0; got {shown}"
         )))
     }
 }
@@ -92,8 +99,8 @@ fn vessels<'a>(
 }
 
 pub(super) fn flow_ghosts(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let tr = positive("flow_ghosts", "tr_ms", ctx.opt("tr_ms", 50.0)?)?;
-    let tc = positive("flow_ghosts", "t_card_ms", ctx.opt("t_card_ms", 1000.0)?)?;
+    let tr = positive(ctx, "flow_ghosts", "tr_ms", 50.0)?;
+    let tc = positive(ctx, "flow_ghosts", "t_card_ms", 1000.0)?;
     let depth = ctx.opt("max_depth", 0.8)?;
     let [b, c, h, w] = ctx.shape;
     let u = ctx.draw("rand", Kind::Uniform, b, 11)?;
@@ -128,11 +135,11 @@ pub(super) fn flow_ghosts(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     Ok(Applied::Done)
 }
 
-pub(super) fn flow_voids(ctx: &Ctx, mut out: DataMut) -> Result<()> {
-    let te = positive("flow_voids", "te_ms", ctx.opt("te_ms", 20.0)?)?;
+pub(super) fn flow_voids(ctx: &Ctx, out: DataMut) -> Result<()> {
+    let te = positive(ctx, "flow_voids", "te_ms", 20.0)?;
     let vmax = ctx.opt("max_velocity_cm_s", 50.0)?;
     let thk = voxel_mm_or_none(ctx, "flow_voids")?.map_or(5.0, |v| v[0]);
-    let [b, c, h, w] = ctx.shape;
+    let [b, _, h, w] = ctx.shape;
     let u = ctx.draw("rand", Kind::Uniform, b, 11)?;
     if ctx.theta <= 0.0 {
         return Ok(());
@@ -140,21 +147,15 @@ pub(super) fn flow_voids(ctx: &Ctx, mut out: DataMut) -> Result<()> {
     let wash = 1.0 - ctx.theta * vmax * 0.01 * (te / 2.0) / thk;
     let keep = (1.0 - if wash > 0.0 { wash } else { 0.0 }) as f32;
     let given = given_vessels(ctx, "flow_voids")?;
-    let n = c * h * w;
+    // One gain plane per sample (`H W`, shared by the coils) or per `(sample, coil)` of a map.
+    let mut gain = Vec::with_capacity(given.as_ref().map_or(b * h * w, Vec::len));
     for s in 0..b {
-        let us = u.sample(s)?;
-        let (v, per) = vessels(&given, &us, s, ctx);
-        let gain = |k: usize| 1.0 - v[k % per].clamp(0.0, 1.0) * keep;
-        match &mut out {
-            DataMut::Complex(o) => o[s * n..][..n]
-                .iter_mut()
-                .enumerate()
-                .for_each(|(k, z)| *z = mul_real(*z, gain(k))),
-            DataMut::Real(o) => o[s * n..][..n]
-                .iter_mut()
-                .enumerate()
-                .for_each(|(k, z)| *z *= gain(k)),
-        }
+        let (v, _) = vessels(&given, &u.sample(s)?, s, ctx);
+        gain.extend(v.iter().map(|&v| 1.0 - v.clamp(0.0, 1.0) * keep));
     }
-    Ok(())
+    let n = h * w;
+    match out {
+        DataMut::Complex(o) => mul_field_threads(None, &gain, n, o, ctx.threads),
+        DataMut::Real(o) => mul_field_threads(None, &gain, n, o, ctx.threads),
+    }
 }

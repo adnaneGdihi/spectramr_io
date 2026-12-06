@@ -67,7 +67,7 @@ pub(super) fn b1_transmit(ctx: &Ctx, out: DataMut) -> Result<()> {
     let (wc, wr) = (0.7f32, (1.0 - 0.7f64) as f32);
     let mut full = Vec::with_capacity(b * h * w);
     for s in 0..b {
-        let rand = smooth_field(&u.sample(s)?, 1.5, h, w);
+        let rand = smooth_field(&u.sample(s)?, 1.5, h, w, ctx.threads)?;
         let shape: Vec<f32> = centre
             .iter()
             .zip(&rand)

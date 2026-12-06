@@ -97,25 +97,21 @@ impl Input {
     /// A real map broadcast to the call's `[B, C, H, W]` as torch broadcasts (rank <= 4, each
     /// dimension equal or 1, aligned right), in float32 as the owners' `.to(dtype)`.
     pub fn broadcast(&self, axis: &str, shape: [usize; 4]) -> Result<Vec<f32>> {
+        self.broadcast_as(&self.shape, axis, shape)
+    }
+
+    /// [`Input::broadcast`] reading the values as shaped `dims` (as many values).
+    fn broadcast_as(&self, dims: &[usize], axis: &str, shape: [usize; 4]) -> Result<Vec<f32>> {
         let v = self.real()?;
-        let r = self.shape.len();
-        let fits = r <= 4
-            && self
-                .shape
-                .iter()
-                .zip(&shape[4 - r..])
-                .all(|(&m, &n)| m == n || m == 1);
-        if !fits {
-            return Err(Error::Value(format!(
+        let full = aligned(dims, shape).ok_or_else(|| {
+            Error::Value(format!(
                 "{axis}: {} of shape {:?} does not broadcast to the input {shape:?}",
                 self.name, self.shape
-            )));
-        }
-        let mut dims = [1usize; 4];
-        dims[4 - r..].copy_from_slice(&self.shape);
-        let full = c_strides(&dims);
+            ))
+        })?;
+        let all = c_strides(&full);
         let stride: Vec<usize> = (0..4)
-            .map(|d| if dims[d] == 1 { 0 } else { full[d] })
+            .map(|d| if full[d] == 1 { 0 } else { all[d] })
             .collect();
         let [b, c, h, w] = shape;
         let mut out = Vec::with_capacity(b * c * h * w);
@@ -131,19 +127,39 @@ impl Input {
     }
 }
 
+/// `dims` aligned right to rank 4 (`1` in front) when each is equal to `shape`'s or 1.
+fn aligned(dims: &[usize], shape: [usize; 4]) -> Option<[usize; 4]> {
+    let r = dims.len();
+    let fits = r <= 4
+        && dims
+            .iter()
+            .zip(&shape[4 - r..])
+            .all(|(&m, &n)| m == n || m == 1);
+    fits.then(|| {
+        let mut full = [1usize; 4];
+        full[4 - r..].copy_from_slice(dims);
+        full
+    })
+}
+
 /// The map input `name` broadcast to the call's `(B, C, H, W)` as `transmit_signal.lift_maps` then
 /// torch do: rank 4 as the input, 5-D with a slice axis of 1, rank <= 3 against `(1, H, W)`.
 pub(super) fn lifted_map(ctx: &Ctx, name: &str, axis: &str) -> Result<Option<Vec<f32>>> {
+    lifted_map_to(ctx, name, axis, ctx.shape)
+}
+
+/// The rank-4 view `lift_maps` gives the map input `name` (`None` when absent).
+pub(super) fn lifted_dims(ctx: &Ctx, name: &str, axis: &str) -> Result<Option<[usize; 4]>> {
     let Some(a) = ctx.inputs.get(name) else {
         return Ok(None);
     };
-    let mut view = a.clone();
+    let mut dims = a.shape.clone();
     match a.shape.len() {
         5 if a.shape[2] == 1 => {
-            view.shape.remove(2);
+            dims.remove(2);
         }
         3 if a.shape[0] == 1 => {
-            view.shape.remove(0);
+            dims.remove(0);
         }
         4 | 2 | 1 | 0 => {}
         _ => {
@@ -153,7 +169,27 @@ pub(super) fn lifted_map(ctx: &Ctx, name: &str, axis: &str) -> Result<Option<Vec
             )));
         }
     }
-    view.broadcast(axis, ctx.shape).map(Some)
+    aligned(&dims, ctx.shape).map(Some).ok_or_else(|| {
+        Error::Value(format!(
+            "{axis}: {name} of shape {dims:?} does not broadcast to the input {:?}",
+            ctx.shape
+        ))
+    })
+}
+
+/// [`lifted_map`] broadcast to `shape` instead, a `(B or 1, C or 1, H, W)` the map's view
+/// broadcasts to (the extents it does not vary along left at 1).
+pub(super) fn lifted_map_to(
+    ctx: &Ctx,
+    name: &str,
+    axis: &str,
+    shape: [usize; 4],
+) -> Result<Option<Vec<f32>>> {
+    let Some(dims) = lifted_dims(ctx, name, axis)? else {
+        return Ok(None);
+    };
+    let a = ctx.inputs.get(name).expect("lifted_dims found it");
+    a.broadcast_as(&dims, axis, shape).map(Some)
 }
 
 /// The call's `voxel_mm` `(slice, pe, ro)`: required, so a geometry's voxel size is never

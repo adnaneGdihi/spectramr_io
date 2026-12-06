@@ -32,6 +32,9 @@ FILES = {
         "warp2",
         "prep",
         "fatsat",
+        "sar",
+        "field2",
+        "cs",
     )
 }
 FFT_RTOL = 1e-6
@@ -51,6 +54,9 @@ IDENTITY_AT_ZERO = {
     "gradient_scaling_drift",
     "imperfect_inversion",
     "imperfect_fat_sat",
+    "sar_limited_flip",
+    "field_contrast",
+    "cs_recon_artifacts",
 }
 
 
@@ -61,6 +67,39 @@ SUSCEPTIBILITY_RTOL_PER_PHASE = FFT_RTOL
 B0_GEOMETRIC_RTOL = 4 * FFT_RTOL
 # The field differs by ulps (torch's mode-sum tail order, SLEEF vs libm sin/cos); pixels move by it.
 GEOMETRIC_WARP_RTOL = 2 * FFT_RTOL
+# New, owner decision pending: the FFT pair plus the echo weights' EPG error (libm against SLEEF in
+# every relaxation and mixing factor, bounded to first order in kernels/tests_epg.rs), which scales
+# a whole line's spectrum.
+SAR_RTOL = 2 * FFT_RTOL
+
+
+# ISTA's two maps (the data-consistency projection, the Haar soft threshold) are non-expansive,
+# so each iteration adds at most one FFT pair's error to what it inherits.
+def cs_bound(opts):
+    return (opts.get("iterations", 20) + 1) * FFT_RTOL
+
+
+def field_contrast_bound(opts, inputs, theta, want):
+    """Per element: the ratio ``S_t / S_s`` carries each signal's FFT-pair error, which is
+    ``FFT_RTOL`` of its plane's peak, so ``FFT_RTOL (max S / S_i)`` relative at voxel ``i``; plus
+    ``FFT_RTOL`` of the output's max for the rescale and the multiply."""
+    b0, floor = opts.get("b0_T", 3.0), opts.get("floor_field_T", 0.05)
+    tr, te = opts.get("tr_ms", 500.0), opts.get("te_ms", 14.0)
+    a = np.radians(opts.get("fa_deg", 90.0))
+    t1, t2 = (np.asarray(inputs[f"qmaps.{k}"], np.float64) for k in ("t1", "t2"))
+    t1, t2 = np.broadcast_arrays(t1, t2)
+
+    def kappa(b):
+        r = b / b0
+        e1 = np.exp(-tr / np.maximum(t1 * r ** opts.get("beta", 0.35), 1e-3))
+        e2 = np.exp(-te / np.maximum(t2 * r ** opts.get("gamma_t2", 0.05), 1e-3))
+        sig = np.sin(a) * (1 - e1) / np.maximum(1 - np.cos(a) * e1, 1e-8) * e2
+        return sig.max(axis=(-2, -1), keepdims=True) / sig
+
+    tissue = (t1 > 0) & (t2 > 0)
+    k = np.where(tissue, kappa(b0) + kappa(b0 * (floor / b0) ** theta), 0.0)
+    y = np.abs(want)
+    return FFT_RTOL * (np.broadcast_to(k, y.shape) * y + y[np.isfinite(y)].max())
 
 
 def bound(axis, theta):
@@ -71,6 +110,8 @@ def bound(axis, theta):
         return B0_GEOMETRIC_RTOL
     if axis == "geometric_warp":
         return GEOMETRIC_WARP_RTOL
+    if axis == "sar_limited_flip":
+        return SAR_RTOL
     return FFT_RTOL
 
 
@@ -117,7 +158,13 @@ def test_parity_given_the_owner_draws(file, source, axis, variant, kind, theta):
     if theta == 0 and axis in IDENTITY_AT_ZERO:
         assert np.array_equal(a[f], b[f])
     else:
-        assert np.abs(a[f] - b[f]).max() <= bound(axis, theta) * np.abs(b[f]).max()
+        tol = bound(axis, theta) * np.abs(b[f]).max()
+        if axis == "cs_recon_artifacts":
+            tol = cs_bound(opts) * np.abs(b[f]).max()
+        if axis == "field_contrast":
+            tol = field_contrast_bound(opts, inputs, theta, want)
+            tol = (np.repeat(tol, 2, axis=-1) if want.dtype.kind == "c" else tol)[f]
+        assert (np.abs(a[f] - b[f]) <= tol).all()
 
 
 def uniform(axis, n, dtype):
