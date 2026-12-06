@@ -58,7 +58,7 @@ def test_corrupt_bytes_and_unknown_values_raise(volume):
     with pytest.raises(ValueError, match="unknown dataset family"):
         native.DatasetIndex("nope", [], [])
     with pytest.raises(TypeError):
-        native.DatasetIndex(FAMILY, [(str(volume[0]), 0, "g", [], [("x", 1.5)])], OPTIONS)
+        native.DatasetIndex(FAMILY, [(str(volume[0]), 0, "g", [], [("x", 1j)])], OPTIONS)
     with pytest.raises(IndexError):
         _get(native.DatasetIndex(FAMILY, _entries(volume[0]), OPTIONS), 3)
     with pytest.raises(ValueError, match="got 7 elements"):

@@ -13,7 +13,7 @@ import pytest
 native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
 
 DTYPES = ["?", "i1", "u1", "<i2", ">i2", "<u2", ">u4", "<i8", ">u8", "<f4", ">f4", ">f8"]
-DTYPES += ["<c8", ">c8", "<c16", ">c16"]
+DTYPES += ["<f2", ">f2", "<c8", ">c8", "<c16", ">c16"]
 SELECTIONS = [None, (), 1, -1, (Ellipsis, 2), (slice(None, None, -1), 0), (slice(1, 3), Ellipsis)]
 # Short runs that span several 64 KiB read windows of a (64, 48, 40) array, either direction.
 WINDOWED = [
@@ -157,7 +157,7 @@ def test_planted_violations_raise(tmp_path):
     np.save(tmp_path / "o.npy", np.array([{"a": 1}], dtype=object), allow_pickle=True)
     with pytest.raises(NotImplementedError, match="pickle"):
         native.read_npy(str(tmp_path / "o.npy"))
-    for dtype, feature in [("<U3", "unicode"), ("<M8[s]", "datetime")]:
+    for dtype, feature in [("<f16", "longdouble"), ("<U3", "unicode"), ("<M8[s]", "datetime")]:
         np.save(tmp_path / "x.npy", np.zeros(3, dtype))
         with pytest.raises(NotImplementedError, match=feature):
             native.read_npy(str(tmp_path / "x.npy"))

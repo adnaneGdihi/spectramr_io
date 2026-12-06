@@ -34,7 +34,22 @@ pub fn read_as<R: Reader>(
     slice: Option<i64>,
     key: &str,
 ) -> Result<Option<Array<'static>>> {
-    let src = match R::open(Path::new(path), &selector(slice, key)) {
+    read_selected::<R>(path, &selector(slice, key))
+}
+
+/// A whole file through reader `R`, with no member key.
+pub fn read_file<R: Reader>(path: &str) -> Result<Array<'static>> {
+    let whole = Selector {
+        items: Vec::new(),
+        form: Form::None,
+        repr: "None".into(),
+        key: None,
+    };
+    read_selected::<R>(path, &whole)?.ok_or_else(|| Error::Key(format!("{path}: no array")))
+}
+
+fn read_selected<R: Reader>(path: &str, sel: &Selector) -> Result<Option<Array<'static>>> {
+    let src = match R::open(Path::new(path), sel) {
         Ok(s) => s,
         Err(Error::Key(_)) => return Ok(None),
         Err(e) => return Err(e),
