@@ -5,7 +5,7 @@
 //! in place or, with `atomic=True`, published through `core/publish.rs`.
 
 use super::core::dtype::DType;
-use super::core::hdf5_writer::{self, Attr, Dataset, Filters, Storage};
+use super::core::hdf5_writer::{self, Attr, Contents, Dataset, Filters, Storage, Text};
 use super::core::publish::{Sink, write_to};
 use super::plane::err;
 use super::writers::{int_arg, threads_arg};
@@ -116,7 +116,7 @@ fn storage(key: &str, chunks: &Chunks, f: Option<Filters>) -> Storage {
 #[pyfunction]
 #[pyo3(signature = (
     path, arrays, *, compression=None, compression_opts=None, shuffle=false, chunks=None,
-    attrs=None, threads=None, atomic=false
+    attrs=None, threads=None, atomic=false, strings=None, dataset_attrs=None, filtered=None
 ))]
 #[allow(clippy::too_many_arguments)]
 fn write_h5(
@@ -130,6 +130,9 @@ fn write_h5(
     attrs: Option<&Bound<'_, PyDict>>,
     threads: Option<&Bound<'_, PyAny>>,
     atomic: bool,
+    strings: Option<&Bound<'_, PyDict>>,
+    dataset_attrs: Option<&Bound<'_, PyDict>>,
+    filtered: Option<Vec<String>>,
 ) -> PyResult<()> {
     let f = filters(compression, compression_opts, shuffle)?;
     let chunks = parse_chunks(chunks, arrays)?;
@@ -141,7 +144,9 @@ fn write_h5(
     let mut borrowed = Vec::with_capacity(items.len());
     for (k, v) in &items {
         let b = borrow(k, v)?;
-        borrowed.push((b, storage(k, &chunks, f)));
+        // `filtered` names the keys the compression applies to; the others are stored plain.
+        let fk = f.filter(|_| filtered.as_ref().is_none_or(|ks| ks.contains(k)));
+        borrowed.push((b, storage(k, &chunks, fk)));
     }
     let datasets: Vec<Dataset> = items
         .iter()
@@ -156,18 +161,64 @@ fn write_h5(
         .collect();
     let values = attr_values(py, attrs)?;
     let pairs: Vec<(&str, Attr)> = values.iter().map(AttrValue::attr).collect();
+    let owned = string_values(strings)?;
+    let texts: Vec<Text> = owned
+        .iter()
+        .map(|(k, v, utf8)| Text {
+            name: k,
+            value: v,
+            utf8: *utf8,
+        })
+        .collect();
+    let mut per_object = Vec::new();
+    for (k, v) in dataset_attrs.into_iter().flat_map(|d| d.iter()) {
+        per_object.push((
+            k.extract::<String>()?,
+            attr_values(py, Some(v.cast::<PyDict>()?))?,
+        ));
+    }
+    let object_attrs: Vec<(&str, Vec<(&str, Attr)>)> = per_object
+        .iter()
+        .map(|(k, vs)| (k.as_str(), vs.iter().map(AttrValue::attr).collect()))
+        .collect();
+    let contents = Contents {
+        datasets: &datasets,
+        strings: &texts,
+        attrs: &pairs,
+        object_attrs: &object_attrs,
+    };
     hdf5_writer::check(&datasets, &pairs).map_err(err)?;
     py.detach(|| {
         write_to(&path, Sink::atomic(atomic), |out| {
-            hdf5_writer::write(out, &datasets, &pairs, threads)
+            hdf5_writer::write_with(out, &contents, threads)
         })
     })
     .map_err(err)
 }
 
+/// `strings={name: str | bytes}`: scalar variable-length string datasets, UTF-8 for `str`.
+fn string_values(strings: Option<&Bound<'_, PyDict>>) -> PyResult<Vec<(String, Vec<u8>, bool)>> {
+    let mut out = Vec::new();
+    for (k, v) in strings.into_iter().flat_map(|d| d.iter()) {
+        let k: String = k.extract()?;
+        if let Ok(s) = v.cast_exact::<PyString>() {
+            out.push((k, s.to_str()?.as_bytes().to_vec(), true));
+        } else if let Ok(b) = v.cast::<PyBytes>() {
+            out.push((k, b.as_bytes().to_vec(), false));
+        } else {
+            return Err(PyTypeError::new_err(format!(
+                "string dataset {k}: str or bytes, not {}",
+                v.get_type().name()?
+            )));
+        }
+    }
+    Ok(out)
+}
+
 /// An attribute value owned for the write: text bytes or a numeric array's C-order bytes.
 enum AttrValue {
     Text(String, Vec<u8>, bool),
+    Texts(String, Vec<Vec<u8>>),
     Data(String, DType, bool, Vec<usize>, Vec<u8>),
 }
 
@@ -179,6 +230,13 @@ impl AttrValue {
                 Attr::Text {
                     value: v,
                     utf8: *utf8,
+                },
+            ),
+            AttrValue::Texts(k, v) => (
+                k,
+                Attr::Texts {
+                    values: v,
+                    utf8: true,
                 },
             ),
             AttrValue::Data(k, dtype, big, shape, bytes) => (
@@ -211,6 +269,16 @@ fn attr_values(py: Python<'_>, attrs: Option<&Bound<'_, PyDict>>) -> PyResult<Ve
         }
         let a = asarray.call1((v,))?;
         let kind: String = a.getattr("dtype")?.getattr("kind")?.extract()?;
+        let ndim: usize = a.getattr("ndim")?.extract()?;
+        if kind == "U" && ndim == 1 {
+            // h5py stores a list of str as a 1-D variable-length UTF-8 string attribute.
+            let items: Vec<String> = a.call_method0("tolist")?.extract()?;
+            out.push(AttrValue::Texts(
+                k,
+                items.into_iter().map(String::into_bytes).collect(),
+            ));
+            continue;
+        }
         let dt = a.getattr("dtype")?.repr()?;
         match kind.as_str() {
             "O" => {

@@ -46,6 +46,8 @@ pub struct Dataset<'a> {
 pub enum Attr<'a> {
     /// A variable-length string: `str` (UTF-8) or `bytes` (ASCII).
     Text { value: &'a [u8], utf8: bool },
+    /// A 1-D array of variable-length strings (h5py's `attrs[k] = ["a", "b"]`).
+    Texts { values: &'a [Vec<u8>], utf8: bool },
     /// A numeric scalar (`shape` empty) or array, its bytes in C order.
     Data {
         dtype: DType,
@@ -160,60 +162,169 @@ pub fn write<W: Write + Seek>(
     attrs: &[(&str, Attr)],
     threads: usize,
 ) -> Result<()> {
-    check(datasets, attrs)?;
-    let names: Vec<&str> = datasets.iter().map(|d| d.name).collect();
-    let tree = Tree::new(&names)?;
-    let mut c = Counted::new(out);
-    c.write_all(&[0u8; SUPERBLOCK_LEN])
-        .map_err(write_err("superblock"))?;
-    let mut headers = Vec::with_capacity(datasets.len());
-    for d in datasets {
-        headers.push(write_data(&mut c, d, threads)?);
-    }
-    let stored: Vec<&[u8]> = attrs
-        .iter()
-        .filter_map(|(_, a)| match a {
-            Attr::Text { value, .. } if !value.is_empty() => Some(*value),
-            _ => None,
-        })
-        .collect();
-    let heap_at = c.n;
-    if !stored.is_empty() {
-        c.write_all(&heap(&stored))
-            .map_err(write_err("global heap"))?;
-    }
-    let mut addrs = Vec::with_capacity(datasets.len());
-    for h in headers {
-        addrs.push(c.n);
-        c.write_all(&h.finish()?)
-            .map_err(write_err("object header"))?;
-    }
-    let links = tree.write(&mut c, &addrs)?;
-    let mut root = Header::group(&links, !attrs.is_empty())?;
-    let mut index = 0u32;
-    for (name, a) in attrs {
+    write_with(
+        out,
+        &Contents {
+            datasets,
+            strings: &[],
+            attrs,
+            object_attrs: &[],
+        },
+        threads,
+    )
+}
+
+/// A scalar variable-length string dataset (`f[name] = "..."`): its bytes and whether `str` (UTF-8).
+pub struct Text<'a> {
+    pub name: &'a str,
+    pub value: &'a [u8],
+    pub utf8: bool,
+}
+
+/// Everything one file holds: arrays, scalar string datasets, root and per-object attributes.
+pub struct Contents<'a> {
+    pub datasets: &'a [Dataset<'a>],
+    pub strings: &'a [Text<'a>],
+    pub attrs: &'a [(&'a str, Attr<'a>)],
+    /// Attributes of the dataset or string dataset of that name.
+    pub object_attrs: &'a [(&'a str, Vec<(&'a str, Attr<'a>)>)],
+}
+
+/// The attributes `list` into `h`, each text value at the next heap index from `next`.
+fn put_attrs(h: &mut Header, list: &[(&str, Attr)], heap_at: u64, next: &mut u32) -> Result<()> {
+    for (name, a) in list {
         match a {
             Attr::Text { value, utf8 } => {
                 // An empty string is stored as length 0 with no heap object, as libhdf5 does.
                 let at = match value.is_empty() {
                     true => (0, 0, 0),
                     false => {
-                        index += 1;
-                        (value.len() as u32, heap_at, index)
+                        *next += 1;
+                        (value.len() as u32, heap_at, *next)
                     }
                 };
-                root.str_attribute(name, &vlen_string_message(*utf8), at)?;
+                h.str_attribute(name, &vlen_string_message(*utf8), at)?;
+            }
+            Attr::Texts { values, utf8 } => {
+                let mut data = Vec::with_capacity(16 * values.len());
+                for v in values.iter() {
+                    let at = match v.is_empty() {
+                        true => (0u32, 0u64, 0u32),
+                        false => {
+                            *next += 1;
+                            (v.len() as u32, heap_at, *next)
+                        }
+                    };
+                    data.extend(at.0.to_le_bytes());
+                    data.extend(at.1.to_le_bytes());
+                    data.extend(at.2.to_le_bytes());
+                }
+                h.attribute(name, &vlen_string_message(*utf8), &[values.len()], &data)?
             }
             Attr::Data {
                 dtype,
                 big,
                 shape,
                 bytes,
-            } => root.attribute(name, &type_message(*dtype, *big)?, shape, bytes)?,
+            } => h.attribute(name, &type_message(*dtype, *big)?, shape, bytes)?,
         }
     }
+    Ok(())
+}
+
+fn texts<'a>(list: &'a [(&str, Attr)]) -> impl Iterator<Item = &'a [u8]> {
+    list.iter()
+        .flat_map(|(_, a)| match a {
+            Attr::Text { value, .. } => std::slice::from_ref(value).to_vec(),
+            Attr::Texts { values, .. } => values.iter().map(Vec::as_slice).collect(),
+            Attr::Data { .. } => Vec::new(),
+        })
+        .filter(|v| !v.is_empty())
+}
+
+/// [`write`] of a whole [`Contents`]. Heap order: root attributes, each object's attributes
+/// (in `object_attrs` order), then the string datasets' values.
+pub fn write_with<W: Write + Seek>(out: W, f: &Contents, threads: usize) -> Result<()> {
+    check(f.datasets, f.attrs)?;
+    let mut names: Vec<&str> = f.datasets.iter().map(|d| d.name).collect();
+    names.extend(f.strings.iter().map(|t| t.name));
+    let tree = Tree::new(&names)?;
+    for (owner, list) in f.object_attrs {
+        if !names.contains(owner) {
+            return Err(Error::Key(format!(
+                "attributes for {owner:?}, which is not written"
+            )));
+        }
+        check(&[], list)?;
+    }
+    let mut c = Counted::new(out);
+    c.write_all(&[0u8; SUPERBLOCK_LEN])
+        .map_err(write_err("superblock"))?;
+    let mut headers = Vec::with_capacity(names.len());
+    for d in f.datasets {
+        headers.push(write_data(&mut c, d, threads)?);
+    }
+    let mut stored: Vec<&[u8]> = texts(f.attrs).collect();
+    for (_, list) in f.object_attrs {
+        stored.extend(texts(list));
+    }
+    let first_string = stored.len() as u32;
+    stored.extend(f.strings.iter().map(|t| t.value).filter(|v| !v.is_empty()));
+    if stored.len() >= usize::from(u16::MAX) {
+        return Err(Error::Value(format!(
+            "{} heap strings exceed 65534",
+            stored.len()
+        )));
+    }
+    let heap_at = c.n;
+    if !stored.is_empty() {
+        c.write_all(&heap(&stored))
+            .map_err(write_err("global heap"))?;
+    }
+    let mut index = first_string;
+    for t in f.strings {
+        let at = match t.value.is_empty() {
+            true => (0u32, 0u64, 0u32),
+            false => {
+                index += 1;
+                (t.value.len() as u32, heap_at, index)
+            }
+        };
+        let addr = c.n;
+        let mut r = at.0.to_le_bytes().to_vec();
+        r.extend(at.1.to_le_bytes());
+        r.extend(at.2.to_le_bytes());
+        c.write_all(&r).map_err(write_err("string dataset"))?;
+        let vtype = vlen_string_message(t.utf8);
+        headers.push(Header::dataset(
+            &[],
+            &vtype,
+            &contiguous_layout(addr, 16),
+            &[],
+        )?);
+    }
+    let mut next = 0u32;
+    let mut root = Header::default();
+    put_attrs(&mut root, f.attrs, heap_at, &mut next)?;
+    for (owner, list) in f.object_attrs {
+        let k = names
+            .iter()
+            .position(|n| n == owner)
+            .expect("checked above");
+        headers[k].attribute_info()?;
+        put_attrs(&mut headers[k], list, heap_at, &mut next)?;
+    }
+    let mut addrs = Vec::with_capacity(headers.len());
+    for h in headers {
+        addrs.push(c.n);
+        c.write_all(&h.finish()?)
+            .map_err(write_err("object header"))?;
+    }
+    let links = tree.write(&mut c, &addrs)?;
+    let mut group = Header::group(&links, !f.attrs.is_empty())?;
+    group.append(root);
     let root_at = c.n;
-    c.write_all(&root.finish()?)
+    c.write_all(&group.finish()?)
         .map_err(write_err("root group"))?;
     let eof = c.n;
     let mut out = c.inner;

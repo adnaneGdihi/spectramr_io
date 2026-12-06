@@ -88,6 +88,19 @@ impl Header {
         Ok(h)
     }
 
+    /// The messages of `other` after this header's.
+    pub fn append(&mut self, other: Header) {
+        self.body.extend(other.body);
+    }
+
+    /// The attribute info message an object needs before libhdf5 counts its attributes.
+    pub fn attribute_info(&mut self) -> Result<()> {
+        let mut info = vec![0u8, 0];
+        info.extend(UNDEF.to_le_bytes());
+        info.extend(UNDEF.to_le_bytes());
+        self.msg(ATTRIBUTE_INFO, 0, &info)
+    }
+
     /// A scalar attribute `name` of h5py's `str` type: `(len, heap, index)` of its value.
     pub fn str_attribute(&mut self, name: &str, vtype: &[u8], at: (u32, u64, u32)) -> Result<()> {
         let mut v = at.0.to_le_bytes().to_vec();
