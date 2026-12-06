@@ -26,7 +26,7 @@ use super::super::sample::layout::permute_bytes;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
 use super::coil::{self, CoilMode};
-use super::family::Family;
+use super::family::{Family, Key};
 use super::held::{held, held_kspace};
 use super::index::{Entry, derive_each};
 use super::item::{Item, Link};
@@ -237,7 +237,7 @@ impl Family for Universal {
         )
     }
 
-    fn item(&self, _i: usize, e: &Entry) -> Result<Item> {
+    fn item(&self, _i: usize, e: &Entry, _key: &Key) -> Result<Item> {
         item(e, self.coil, &self.plan)
     }
 }

@@ -25,7 +25,7 @@ use super::super::sample::layout::complex_to_channel_stacked;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
 use super::coil::as_float;
-use super::family::Family;
+use super::family::{Family, Key};
 use super::held::held_kspace;
 use super::index::Entry;
 use super::item::{Item, Link};
@@ -240,7 +240,7 @@ impl Family for M4Raw {
         Ok(())
     }
 
-    fn item(&self, i: usize, e: &Entry) -> Result<Item> {
+    fn item(&self, i: usize, e: &Entry, _key: &Key) -> Result<Item> {
         item(i, e, &self.options, &self.plan)
     }
 }

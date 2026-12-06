@@ -6,10 +6,11 @@
 //! `get(i, ...)` reads and builds item `i` with the GIL released and hands it back as one plane
 //! `Subject` (`datasets_item`).
 
-use super::super::datasets::family::{self, Family};
+use super::super::datasets::family::{self, Family, Missing};
 use super::super::datasets::index::{Entry, Index};
 use super::super::datasets::kspace_h5;
 use super::super::sample::Meta;
+use super::classes::chain::key;
 use super::datasets_item::{Classes, subject};
 use super::plane::err;
 use numpy::{PyReadonlyArrayDyn, PyUntypedArrayMethods};
@@ -171,7 +172,12 @@ impl DatasetIndex {
         notes: Option<Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let e = self.index.entry(i).map_err(err)?;
-        let item = py.detach(|| self.family.item(i, e)).map_err(err)?;
+        let key = if self.family.draws() {
+            key(py)?
+        } else {
+            Err(Missing::Scope)
+        };
+        let item = py.detach(|| self.family.item(i, e, &key)).map_err(err)?;
         if let Some(f) = notes.filter(|_| !item.notes.is_empty()) {
             f.call1((item.notes.clone(),))?;
         }

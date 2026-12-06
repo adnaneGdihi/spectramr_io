@@ -1,13 +1,18 @@
 //! The dataset families behind `DatasetIndex`, one per Python owner. A family reads its options
 //! by name with no defaults (`parse`), derives build-time values for the entries (`derive`) and
 //! serves item `i` (`item`), from the steps in `steps`, `held` and `coil`. The registry maps a
-//! family name to its constructor; an unknown name raises.
+//! family name to its constructor; an unknown name raises. A family that draws says so (`draws`)
+//! and keys its draws on the active draw scope's root and pass (`Key`, as the plane stages do).
 
 use super::super::core::error::{Error, Result};
 use super::super::sample::Meta;
+pub use super::super::transforms::stage::{DrawKey, Missing};
 use super::index::Entry;
 use super::item::Item;
 use super::options::Options;
+
+/// The active draw scope's key, or why there is none.
+pub type Key = std::result::Result<DrawKey, Missing>;
 
 pub trait Family: Send + Sync {
     /// The family from the index's options; a name it does not read raises after it returns.
@@ -16,8 +21,12 @@ pub trait Family: Send + Sync {
         Self: Sized;
     /// Values each entry derives from its files at build (no samples read).
     fn derive(&self, entries: &mut [Entry]) -> Result<()>;
-    /// Item `i`, which is entry `e` of the index.
-    fn item(&self, i: usize, e: &Entry) -> Result<Item>;
+    /// Whether `item` reads `key`; when false the binding passes `Missing::Scope` unread.
+    fn draws(&self) -> bool {
+        false
+    }
+    /// Item `i`, which is entry `e` of the index, drawing (if it draws) under `key`.
+    fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item>;
 }
 
 type Build = fn(&Options<'_>) -> Result<Box<dyn Family>>;
