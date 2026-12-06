@@ -370,8 +370,8 @@ fn interpolate_bilinear_into(
     align_corners: bool,
     threads: Option<usize>,
 ) -> PyResult<()> {
-    no_overlap(py, x, out)?;
     let t = threads_of(threads)?;
+    no_overlap(py, x, out)?;
     if x.extract::<PyReadonlyArrayDyn<'_, f32>>().is_ok() {
         bilinear_typed::<f32>(py, x, out, align_corners, t)
     } else if x.extract::<PyReadonlyArrayDyn<'_, f64>>().is_ok() {
