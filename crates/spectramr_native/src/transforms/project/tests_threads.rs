@@ -10,7 +10,9 @@ use super::combine::{CoilCombine, Method, RealInput};
 use super::espirit_stage::EspiritSensitivity;
 use super::kspace_norm::KSpaceNormalization;
 use super::kspace_scale::{Domain, PatchDims, ScaleSpec};
+use super::multi_echo::BundleMultiEcho;
 use super::noise_gate::NoiseGate;
+use super::resample_ref::ResampleToReference;
 use super::scout::ScoutAcquisition;
 use super::sync::PhysicsSynchronization;
 use super::truncation::KSpaceTruncation;
@@ -201,4 +203,54 @@ fn project_stages_give_the_same_bytes_at_one_and_four_threads() {
         );
         assert!(one == run(stage.as_ref(), real_subject(), 4), "{name}");
     }
+}
+
+#[test]
+fn resample_to_reference_gives_the_same_bytes_at_one_and_four_threads() {
+    let subject = || {
+        let (a, b) = ([4, 256, 128, 2], [4, 200, 160, 3]);
+        let n = |s: [usize; 4]| s.iter().product::<usize>();
+        Subject::new(vec![
+            (
+                "input".into(),
+                image(Array::owned(&a, normals(7, n(a))).unwrap()),
+            ),
+            (
+                "seg".into(),
+                image(Array::owned(&b, normals(8, n(b))).unwrap()),
+            ),
+        ])
+        .unwrap()
+    };
+    let stage = ResampleToReference {
+        name: "seg".into(),
+        reference: "input".into(),
+        crop_pad: true,
+    };
+    let one = run(&stage, subject(), 1);
+    assert!(one[0].0 != "error" && one[1].1.len() == 4 * 256 * 128 * 2 * 4);
+    assert!(one == run(&stage, subject(), 4));
+}
+
+#[test]
+fn bundle_multi_echo_gives_the_same_bytes_at_one_and_four_threads() {
+    let echo = |k| {
+        let sh = [3, 160, 192];
+        Array::owned(&sh, normals(k, sh.iter().product())).unwrap()
+    };
+    let stage = BundleMultiEcho {
+        echoes: vec![echo(1), echo(2), echo(3)],
+        compute: super::super::super::core::dtype::DType::F64,
+        te_len: None,
+        validate: true,
+    };
+    let s = || {
+        let aux = Array::owned(&[1, 1, 1, 1], vec![0f32]).unwrap();
+        Subject::new(vec![("aux".into(), image(aux))]).unwrap()
+    };
+    let one = run(&stage, s(), 1);
+    let err = String::from_utf8_lossy(&one[0].1).into_owned();
+    assert!(one.len() == 3 && one[1].0 == "input", "{err}");
+    assert_eq!(one[1].1.len(), 3 * (3 * 160 * 192) * 8);
+    assert!(one == run(&stage, s(), 4));
 }
