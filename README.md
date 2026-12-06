@@ -1581,8 +1581,7 @@ protocol tensors (`acq_tr`, `acq_te`, `acq_ti`, `acq_esp`, `acq_refocus_deg` flo
 training views draw one of the six ordered pairs keyed on the draw scope (op
 `m4raw_triplet.views`). Allclose at `2e-5 * max|want|` in single and double precision; drawn views
 given the plane's draw match, the pair is uniform (chi-square), the loader's thread count changes
-nothing (`tests/unit/data/plane/datasets/test_m4raw_triplet.py`). Throughput: not measured this
-session (the shared build lock's queue left no slot; the measurement asked is the next step).
+nothing (`tests/unit/data/plane/datasets/test_m4raw_triplet.py`). Throughput: the M4Raw matrix below.
 
 **Rows 15, 18, 19, M4Raw's stores** (`datasets/coil_maps.rs`, `m4raw_stores.rs`). What decides
 whether a store entry may be served stays the owner's and runs once at construction: the
@@ -1634,6 +1633,34 @@ items match). Per repetition the slice `s - offset` (a negative one raises the o
 `target` `(3, H, W, 1)`, `noise_power` float32 `(3,)` (bitwise), `subject_id`, `slice_index`, the
 protocol tensors. Allclose at `2e-5 * max|want|` in single and double precision, on whole-pixel
 and sub-pixel fits (`tests/unit/data/plane/datasets/test_m4raw_repetition_triplet.py`).
+
+**M4Raw throughput matrix** (`profile/dataset_m4raw_matrix.py`, i5-1145G7, one niced process,
+batch 4, torch 1 thread, a fresh child per row, median of 3 passes after one dropped warm-up).
+Data: 4 groups x 3 repetitions of `(18, 4, 256, 256)` complex64 (72 slice items) and 4 triplet
+subjects; `rep_first` is `rss` + `phase_aligned_mean`, `rep_random` adds `input_repetition: random`
+and `phase_encode_axis: -1`; `tri_none`/`tri_drawn` are the triplet without and with drawn views.
+`contig` is one contiguous dataset, `colgz` the released files' column chunks `(18, 4, 256, 1)`
+under gzip 4. Items/s, with peak RSS in MiB (the child's `ru_maxrss` plus its largest worker's)
+in brackets; the owner reads through h5py, which the read cache does not reach. Workers are
+processes for the owner, threads for the plane.
+
+| layout | config | owner w0 | owner w4 | plane, cache off, w0 | w4 | plane, cache on (512 MiB), w0 | w4 |
+|---|---|---|---|---|---|---|---|
+| contig | rep_first | 52.0 (1821) | 96.8 (1820) | 70.2 (1678) | 193.6 (1675) | 70.0 (1675) | 186.2 (1676) |
+| contig | rep_random | 50.1 (1820) | 90.5 (1821) | 65.8 (1679) | 188.7 (1680) | 66.1 (1678) | 170.4 (1681) |
+| contig | tri_none | 108.1 (2266) | 167.4 (2287) | 162.7 (2260) | 387.7 (2277) | 164.3 (2265) | 388.1 (2265) |
+| contig | tri_drawn | 104.8 (2274) | 156.7 (2263) | 162.2 (2255) | 389.7 (2261) | 161.4 (2284) | 385.2 (2278) |
+| colgz | rep_first | 2.3 (1830) | 6.8 (1829) | 3.9 (1684) | 12.8 (1689) | 41.0 (1993) | 125.7 (2055) |
+| colgz | rep_random | 2.3 (1829) | 7.2 (1828) | 3.9 (1685) | 12.9 (1685) | 39.4 (1990) | 119.6 (2055) |
+| colgz | tri_none | 2.3 (2254) | 7.4 (2291) | 4.1 (2279) | 13.4 (2263) | 62.1 (2266) | 195.3 (2384) |
+| colgz | tri_drawn | 2.3 (2248) | 7.4 (2277) | 4.1 (2263) | 13.4 (2250) | 61.9 (2273) | 194.9 (2337) |
+
+One worker matches no workers on both sides (owner 49.4 / 47.0 / 99.2 / 97.0 contig, 2.2-2.3
+colgz; plane within 1 % of w0). On the column-chunked files the reviewer's suspicion holds: a
+slice item decodes every chunk of all 18 slices, so without the cache the plane serves 3.9-4.1
+items/s (the owner 2.3); with the cache on, 39-63 items/s at one thread and 120-195 at four (10x
+to 15x), for 300-370 MiB more peak. On contiguous files the cache changes nothing (within run
+spread). The random input and the phase-encode support cost 5-6 % at one thread.
 
 ### Owner decisions (dataset classes)
 
