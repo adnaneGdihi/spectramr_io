@@ -194,3 +194,28 @@ fn synthetic_marker_refuses_a_draw_outside_a_draw_scope() {
         "{e}"
     );
 }
+
+#[test]
+fn resolution_refuses_a_draw_outside_a_draw_scope() {
+    use super::resolution::ResolutionDegradation;
+    let stage = ResolutionDegradation {
+        fractions: vec![0.6],
+        thicknesses: vec![],
+        keys: vec!["input".into()],
+        profiles: vec![],
+        run_seed: None,
+        given: None,
+    };
+    let x = Array::owned(&[1, 8, 8, 1], vec![0f32; 64]).unwrap();
+    let mut s = subject("input", x);
+    let id = Entry::Meta(super::super::super::sample::subject::Meta::Str(
+        "scan".into(),
+    ));
+    s.insert("file_id".into(), id);
+    let mut ctx = StageCtx::new(Err(super::super::stage::Missing::Scope), 0, 1);
+    let e = stage.apply(&mut s, &mut ctx).unwrap_err().to_string();
+    assert!(
+        e.contains("resolution_degradation draws random parameters"),
+        "{e}"
+    );
+}
