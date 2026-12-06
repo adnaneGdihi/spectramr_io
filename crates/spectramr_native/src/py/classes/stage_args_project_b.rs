@@ -77,7 +77,7 @@ pub fn stage<'py>(
 ) -> PyResult<Box<dyn Stage>> {
     let value = |e: super::super::super::core::error::Error| PyValueError::new_err(e.to_string());
     Ok(match kind {
-        "ComplementaryRepMasking" | "complementary_rep_masking" => {
+        "ComplementaryRepMasking" => {
             let name: String = op.getattr("pattern")?.extract()?;
             let mode: String = op.getattr("mode")?.extract()?;
             let (pattern, pattern_name) = Pattern::parse(&name).map_err(value)?;
@@ -91,7 +91,7 @@ pub fn stage<'py>(
                 given: given(o)?,
             })
         }
-        "ForegroundMaskExtractor" | "foreground_mask" => Box::new(ForegroundMask {
+        "ForegroundMaskExtractor" => Box::new(ForegroundMask {
             source: op.getattr("source_image")?.extract()?,
             mask_name: op.getattr("mask_name")?.extract()?,
             threshold: op.getattr("threshold")?.extract()?,
@@ -115,11 +115,11 @@ pub fn stage<'py>(
                 .map(|v| v.call_method0("tolist")?.extract())
                 .transpose()?,
         }),
-        "SlabToChannel" | "slab_to_channel" => Box::new(SlabToChannel {
+        "SlabToChannel" => Box::new(SlabToChannel {
             include: op.getattr("include")?.extract()?,
             owner_axis: choice(op, "_flatten_when", &["width_above_one", "depth_above_one"])? == 0,
         }),
-        "SelectMiddleSlice" | "select_middle_slice" => Box::new(SelectMiddleSlice {
+        "SelectMiddleSlice" => Box::new(SelectMiddleSlice {
             include: op.getattr("include")?.extract()?,
         }),
         "ComplexToRealTransform" => Box::new(ComplexToReal {

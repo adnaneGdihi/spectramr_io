@@ -83,7 +83,7 @@ pub fn stage<'py>(
                 given,
             })
         }
-        "CoilWhitening" | "coil_whitening" => {
+        "CoilWhitening" => {
             let cov = op.getattr("_committed_cov")?;
             let committed = if cov.is_none() {
                 None
@@ -266,7 +266,7 @@ pub fn stage<'py>(
             image_domain: op.getattr("domain")?.eq("image")?,
             keys: op.getattr("keys")?.extract()?,
         }),
-        "SVDCoilCompressionOnInput" | "svd_coil_compression" => {
+        "SVDCoilCompressionOnInput" => {
             let solver: String = op.getattr("basis_solver")?.extract()?;
             Box::new(SvdCompression {
                 k: op.getattr("num_virtual_coils")?.extract()?,

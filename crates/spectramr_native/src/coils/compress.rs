@@ -21,6 +21,7 @@ use super::super::kernels::linalg::gram::gram_threads;
 use super::super::kernels::linalg::mix::mix_threads;
 use super::super::kernels::linalg::{C64, Eigh, Planes, PlanesMut, fix_phase};
 use super::super::kernels::math::Real;
+use super::super::masks::rules::centred;
 use num_complex::Complex;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,13 +44,8 @@ impl Solver {
 
 /// The centred calibration band's columns of a `(h, w)` slice: rows `h/2 - l/2 ..` when `l < h`.
 pub fn band(h: usize, w: usize, lines: Option<usize>) -> std::ops::Range<usize> {
-    match lines {
-        Some(l) if l < h => {
-            let c0 = h / 2 - l / 2;
-            c0 * w..(c0 + l) * w
-        }
-        _ => 0..h * w,
-    }
+    let rows = centred(h, lines.unwrap_or(h));
+    rows.start * w..rows.end * w
 }
 
 /// Per-slice bases `(S, C, K)` of `x` `(S, C, H, W)` into `bases`.

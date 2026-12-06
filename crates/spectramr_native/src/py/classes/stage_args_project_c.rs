@@ -52,7 +52,7 @@ pub fn stage<'py>(
             select: select(op)?,
             given: fields(over(o, "fields")?)?,
         }),
-        "SyntheticMarkerTransform" | "synthetic_marker" => Box::new(SyntheticMarker {
+        "SyntheticMarkerTransform" => Box::new(SyntheticMarker {
             num_markers: op.getattr("num_markers")?.extract()?,
             sigma_px: op.getattr("sigma_px")?.extract()?,
             amplitude: op.getattr("amplitude")?.extract()?,
