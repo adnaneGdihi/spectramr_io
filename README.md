@@ -1598,7 +1598,8 @@ for area, rows in sorted(n.plane_table().items()):
 | `stage` | 11 | served 11 | listed |
 
 Not yet listed: `writer` (no format registry in Rust), readers (separate functions, no name
-table), the stock and unchecked project stages (dispatched by `match` arms over about 60 kinds in
+table), the patch route (`patches.plan.source` and `slice_source` are decided in Python's
+`patch_plan.py`; no Rust code reads them; the spec check verifies only the section's keys), the stock and unchecked project stages (dispatched by `match` arms over about 60 kinds in
 five `py/classes/stage_args*.rs` files that read options as Python attributes; the refactor is
 larger than 150 lines), and the options of `collate`, `dataset` and `mask` rows (read by name at
 run time through `Params` and `Options`). A spec naming an unlisted area or option is refused.
