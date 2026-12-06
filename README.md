@@ -1100,7 +1100,7 @@ side of `data/volumes/encodings.py`) and per direct file write elsewhere under `
 Parity: L1 = read back by the original library (and the Rust reader where one exists) gives
 bitwise arrays, dtype, shape, affine and the fields the owner sets; L2 = byte-identical file.
 
-Counts: 37 rows; exists 2, written 20, to write 8, Python by design 7.
+Counts: 37 rows; exists 1, written 27, to write 2, Python by design 7.
 
 | # | feature (owner file:line) | status | Rust owner | parity target |
 |---|---|---|---|---|
@@ -1124,16 +1124,16 @@ Counts: 37 rows; exists 2, written 20, to write 8, Python by design 7.
 | 18 | `WriterService.cast`: `OUTPUT_DTYPES`, round half to even then clip for integers, complex refused (service.py:127) | written (`cast_output`, NaN rule explicit) | `sample/cast_output.rs`, f16 via `core/half.rs` | bitwise, layout (`order="K"`) included |
 | 19 | `write_image` mode check `(dtype, channels)` -> PNG mode (service.py:171) | written | `plane/writers/service.py` | same errors |
 | 20 | writer registry names `nifti`, `nifti_gz`, `png`, `png_grid`, `h5`, `npy`, `npz` (registry.py:20) | written | `plane/writers/registry.py`, `encoders.py` (one encoder per format, no backend) | same names |
-| 21 | `OutputWriter` channel transform: f64 `x * scale + offset`, then `cast` (output_writer.py:45) | to write | cast kernel (row 18) | bitwise |
-| 22 | `OutputWriter` frame order restore and frame-axis permutation (output_writer.py:59,70) | to write | `core/strided.rs` (a permuted view, no copy) | bitwise |
+| 21 | `OutputWriter` channel transform: f64 `x * scale + offset`, then `cast` (output_writer.py:45) | written (`cast_output(scale=, offset=)`, one pass) | `sample/cast_output*.rs` (row 18) | bitwise, layout included |
+| 22 | `OutputWriter` frame order restore and frame-axis permutation (output_writer.py:59,70) | written (`plane/writers/output_writer.py`): the permutation is a view; the restore keeps the owner's `np.take` (a copy; dormant, no caller passes `frame_order`) | `core/strided.rs` reads the view | bitwise, `.npy` L2 |
 | 23 | `OutputWriter` filename template and extension (output_writer.py:222) | Python by design: `str.format` over config placeholders | — | — |
 | 24 | `OutputWriter._to_numpy` (torch -> numpy) (output_writer.py:52) | Python by design: a torch detach at the boundary | — | — |
-| 25 | `VolumeAssembler` / `assemble_volume`: slices per `file_id`, gap/repeat refused, each volume written once (volume_assembler.py:19,47) | to write | Rust assembler | bitwise |
-| 26 | `KSpaceVolumeExporter`: slices per rung and volume, flush on the next `file_id`, manifest (kspace_export.py:101) | to write | Rust exporter over rows 9, 25 | L1 |
-| 27 | `write_kspace_volume` (kspace_export.py:48) | to write | rows 9, 13 | L1 |
-| 28 | `read_kspace_volume` (kspace_export.py:81) | exists (`read_hdf5`) | `core/hdf5.rs` | bitwise |
+| 25 | `VolumeAssembler` / `assemble_volume`: slices per `file_id`, gap/repeat refused, each volume written once (volume_assembler.py:19,47) | written (`plane/writers/volume_assembler.py`): `stack_into` places the slices in one `(D, ...)` buffer, the volume is its slice-last view | `kernels/math/stack.rs` | arrays bitwise (strides differ), `.npy` L2 |
+| 26 | `KSpaceVolumeExporter`: slices per rung and volume, flush on the next `file_id`, manifest (kspace_export.py:101) | written (`plane/writers/kspace_export.py`): slices stacked straight into complex64/uint8 | rows 9, 25 | L1; manifest equal bar `bytes_on_disk` |
+| 27 | `write_kspace_volume` (kspace_export.py:48) | written (`write_h5`, gzip 1, `atomic=True`) | rows 9, 13 | L1 |
+| 28 | `read_kspace_volume` (kspace_export.py:81) | written (plane function over `read_hdf5`; reads h5py's files too) | `core/hdf5.rs` | bitwise |
 | 29 | `is_kspace_export_dir` and the export manifest JSON (kspace_export.py:96,154) | Python by design: a path test and a JSON text file | — | — |
-| 30 | `nifti_export.write_slice_first_nifti` / `write_slice_last_nifti` (nifti_export.py:322,362) | to write (served by the plane `write_volume`) | rows 2, 4, 16 | L1 |
+| 30 | `nifti_export.write_slice_first_nifti` / `write_slice_last_nifti` (nifti_export.py:322,362) | written (`plane/writers/nifti_export.py`, `VoxelGeometry` from the owner) | rows 2, 4, 16 | `.nii` L2 bar the quaternion; `.nii.gz` L1 |
 | 31 | `nifti_export` geometry parse and read-back checks (nifti_export.py:215,395-595) | Python by design: XML header parsing and verification, no file write | — | — |
 | 32 | `writer_backend_provenance` (service.py:200) | written | plane provenance (encoder settings, formats) | same keys |
 | 33 | `resolve_writer_backend` / `require_native` (native_encoders.py:36,41) | Python by design: the selector retires at the switch | — | — |
@@ -1156,9 +1156,12 @@ sibling keeping the suffix, fsync, rename, removed on failure, parents created).
 each file is renamed once on either path (pinned by
 `test_the_native_encoders_write_the_temp_in_place_so_each_file_is_renamed_once`). The borrow
 checks the strides' extent in i128 (`strided::extent`, the one `View::new` uses) and against the
-memory that owns the array (the owning array up the `base` chain, or the exporter's buffer), and
-holds numpy's shared borrow for native byte order; an `as_strided` view reaching outside raises
-`ValueError` (`test_writers_borrow.py`). `threads` is one parser (`threads_arg`), bounded at
+memory that owns the array (the owning array up the `base` chain, or the exporter's buffer; where
+the chain names no owner, as for a torch tensor's `.numpy()`, the last array on it, whose extent its
+creator set), and holds numpy's shared borrow for native byte order; an `as_strided` view reaching
+outside raises `ValueError`, over foreign memory too (`test_writers_borrow.py`). A conflicting
+rust-numpy borrow is reachable only from another thread while a native `*_into` holds its output
+with the GIL released; there is no deterministic hook for it, so it is not tested. `threads` is one parser (`threads_arg`), bounded at
 `GZIP_MAX_THREADS` = 64 (2 MiB a thread); a zip member name over 16 bits and an HDF5 rank over 32
 raise instead of truncating; a panicking encoder leaves no temp.
 
@@ -1199,12 +1202,36 @@ The two HDF5 rows ran three times (2026-12-05, load 1.5 to 2.7); the plane's fir
 (185) is an outlier the two repeats and a direct timing (20 ms, as `write_npy`) do not show.
 `write_kspace_volume` MiB/s counts one of the two complex volumes; the plane ran one thread.
 
-`WriterService.cast` of the 320x320x32 float32 volume (no file; owner = numpy, plane =
-`cast_output`), two runs, 2026-12-05, load 4.8 to 5.7: to int16 owner 1801 / 1327 MiB/s, plane 578 /
-464 (the plane is about 3x slower: one element at a time through the source-type enum and the
-NaN/bound checks, where numpy runs vectorised `rint`, `clip` and a cast; a branch-free typed loop
-per (source, target) is the next step); to float16 owner 1347 / 794, plane 1466 / 1116. Peak RSS
-owner 641 to 660 MiB (torch import), plane 74 MiB.
+`WriterService.cast` of the 320x320x32 volume (no file; owner = numpy `WriterService.cast`, plane =
+`cast_output`; `copy` = `a.copy()` of the same bytes, the bandwidth floor; `plane 1t` =
+`RAYON_NUM_THREADS=1`). Median and range of 5 runs alternating the sides, each the median of 7
+calls after a warm-up, 2026-12-05, load 3.8 to 4.4, all under `nice -n 19`:
+
+| case (MiB/s of input) | copy | owner | plane | plane 1t |
+|---|---|---|---|---|
+| float32 -> int16 | 12553 (8084-17146) | 2167 (615-2281) | 5531 (4200-7446) | 2703 (2277-2873) |
+| float64 -> int16 | 12518 (7734-14648) | 906 (735-992) | 12300 (6459-14514) | 4716 (4513-4758) |
+| float64 -> uint16 | 10098 (9048-13600) | 910 (681-1033) | 11319 (9089-12298) | 4661 (4468-4812) |
+| float32 -> float16 | 12184 (5051-15826) | 1366 (1217-1414) | 9751 (4272-12780) | 6700 (2131-8124) |
+
+The typed path (`sample/cast_output_fast.rs`: one monomorphised loop per (source, target) over
+contiguous native-endian aligned input, `multiversion`, `elementwise::CHUNK` pieces over
+`scoped_par`, NaN as a per-chunk flag) closed the earlier 3x gap (578 / 464 MiB/s). On one thread
+it is 1.25x numpy for float32 -> int16 and 5x for float64 sources (numpy's integer cast runs
+`rint`, `clip` and `astype` as three passes); the float64 sources reach the copy bandwidth on all
+threads. float32 -> int16 on one thread is still 4.6x below a copy: the saturating `as i32` and the
+NaN test are per-lane work a copy does not have. float16 and bool sources, unaligned, strided and
+big-endian views keep the element path. Peak RSS owner 642 to 699 MiB (torch import), plane 74 MiB.
+
+`KSpaceVolumeExporter` over one volume of 32 slices, each pred and target (16, 320, 320) complex64
+and a (320, 320) mask, two runs (2026-12-05, load 3.9 to 4.9, `nice -n 19`, the median of 2 calls
+after a warm-up; MiB/s counts pred's 400 MiB): owner 15 / 12 MiB/s (27.6 / 33.4 s), plane 51 / 43
+(7.9 / 9.3 s). Peak RSS above the mark before the first call (input and imports, about 1040 MiB):
+owner +1218 MiB, plane +796 MiB, which is the plane's bound: one buffer per stacked array (pred and
+target, 400 MiB each; the mask's 3 MiB) plus `threads` gzip chunks; the held slices are the caller's.
+The owner holds `np.stack` and `astype(complex64)` copies of each array. Write-side memory of
+`VolumeAssembler`: the held slices, one volume buffer, and each channel's cast output, which
+`written()` keeps as the owner's does.
 
 Peak RSS is `ru_maxrss` of the child and is dominated by imports: the owner's module imports torch
 (about 560 MiB more than the plane's process). The writes themselves were not isolated: the
