@@ -33,7 +33,7 @@
 //! torch build without FMA rounds each product, and is then a tolerance of an ulp or two. The
 //! explicit `mul_add` keeps the native result identical on every CPU (a software `fmaf` where the
 //! hardware has none). Bitwise independent of the thread count. Peak memory: one row of taps per
-//! thread (48 B a point in 2-D, 96 B in 3-D) beyond `dst`.
+//! thread (56 B a point in 2-D, 96 B in 3-D) beyond `dst`.
 
 use super::super::super::core::error::{Error, Result};
 
