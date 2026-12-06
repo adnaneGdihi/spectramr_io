@@ -1,7 +1,7 @@
 //! The two branches of `_ResampleToReferenceTransform` (`resample_to_reference.py`) that replace
-//! an image: a same-shape image with a far affine takes the reference affine (`:84`), and a
+//! an image: a same-shape image with a far affine takes the reference affine (`:84-89`), and a
 //! different-shape one is centre-cropped (start `excess // 2`) and zero-padded (`deficit // 2`
-//! first) to the reference shape before taking it (`:140`). Both rebuild it as a `ScalarImage`
+//! first) to the reference shape before taking it (`:146-151`). Both rebuild it as a `ScalarImage`
 //! moved last (`remove_image` + `add_image`), so a `LabelMap` becomes a `ScalarImage` (owner's
 //! behaviour, kept). The shell walks the images, decides the branch with the owner's affine test
 //! and runs the affine-aware branch as the plane `Resample`. Bitwise in every dtype.

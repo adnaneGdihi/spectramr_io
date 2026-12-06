@@ -3,7 +3,7 @@
 //! per-echo TE list checked against it. The shell reads the siblings with the native NIfTI reader
 //! and hands each over in file order, the reversed-shape C array of its Fortran layout; the stage
 //! permutes it back. Owner behaviour kept: a 3-D echo gains a channel axis but a 4-D one is
-//! concatenated on its first spatial axis (`multi_echo.py:110`), and the new `input` has an
+//! concatenated on its first spatial axis (`multi_echo.py:101-103`), and the new `input` has an
 //! identity affine. Bitwise given the reader's voxels (the owner's `get_fdata` then the cast).
 //! Peak memory: the stacked output plus one cast echo.
 
