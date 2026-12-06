@@ -5,13 +5,15 @@
 use super::super::super::masks::rep::Mode;
 use super::super::super::transforms::project::foreground::ForegroundMask;
 use super::super::super::transforms::project::layout::{
-    ComplexToReal, CoordinateGrid, MinimumSpatialSize, SelectMiddleSlice, SlabToChannel,
+    ComplexToReal, CoordinateGrid, INTERLEAVED_DTYPE, MinimumSpatialSize, SelectMiddleSlice,
+    SlabToChannel,
 };
 use super::super::super::transforms::project::rep_draw::{Given, Pattern};
 use super::super::super::transforms::project::rep_masking::ComplementaryRepMasking;
 use super::super::super::transforms::project::temporal::{FrameDropout, PhaseShift, TemporalFlip};
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K, checked};
+use super::stage_args_project::owner_rule;
 use super::stage_args_project_check::{get, knobs};
 use super::stages::{Plan, over};
 use pyo3::exceptions::{PyKeyError, PyValueError};
@@ -127,7 +129,7 @@ pub fn stage<'py>(
         K::ComplexToRealTransform => Box::new(ComplexToReal {
             keys: op.getattr("keys")?.extract()?,
             interleave: op.getattr("interleave")?.extract()?,
-            narrow: choice(op, "_interleaved_dtype", &["float32", "source"])? == 0,
+            narrow: owner_rule(op, "_interleaved_dtype", &INTERLEAVED_DTYPE)?,
         }),
         K::EnsureMinimumSpatialSize => Box::new(MinimumSpatialSize {
             min: op.getattr("min_size")?.extract()?,

@@ -100,6 +100,10 @@ impl Stage for SelectMiddleSlice {
     }
 }
 
+/// The `_interleaved_dtype` names (rule `coil.interleaved_dtype`): `float32` narrows
+/// complex128 as the owner's `.float()` does; `source` keeps float64.
+pub const INTERLEAVED_DTYPE: [(&str, bool); 2] = [("float32", true), ("source", false)];
+
 pub struct ComplexToReal {
     pub keys: Vec<String>,
     pub interleave: bool,

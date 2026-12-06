@@ -122,13 +122,7 @@ pub fn stage<'py>(
                 "sense" => Method::Sense,
                 other => return Err(PyValueError::new_err(format!("Unknown method: {other}"))),
             };
-            let real: String = op.getattr("_real_input")?.extract()?;
-            let real_input = named(&RealInput::NAMES, &real).ok_or_else(|| {
-                PyValueError::new_err(format!(
-                    "CoilCombineTransform _real_input must be 'even_channels_are_pairs' or \
-                     'refuse', got {real:?}"
-                ))
-            })?;
+            let real_input = owner_rule(op, "_real_input", &RealInput::NAMES)?;
             Box::new(CoilCombine {
                 method,
                 keys: op.getattr("keys")?.extract()?,
@@ -270,7 +264,14 @@ pub fn stage<'py>(
 }
 
 /// The shell attribute `attr`, one of `table`'s names (the owner's choice of a plane rule).
-fn owner_rule<T: Copy>(op: &Bound<'_, PyAny>, attr: &str, table: &[(&str, T)]) -> PyResult<T> {
+pub(super) fn owner_rule<T: Copy>(
+    op: &Bound<'_, PyAny>,
+    attr: &str,
+    table: &[(&str, T)],
+) -> PyResult<T> {
     let v: String = op.getattr(attr)?.extract()?;
-    named(table, &v).ok_or_else(|| PyValueError::new_err(format!("{attr} {v:?}")))
+    named(table, &v).ok_or_else(|| {
+        let valid: Vec<&str> = table.iter().map(|(n, _)| *n).collect();
+        PyValueError::new_err(format!("{attr} {v:?} is not one of {valid:?}"))
+    })
 }
