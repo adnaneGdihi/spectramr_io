@@ -14,11 +14,15 @@
 //!
 //! Volumes are torchio's `(C, X, Y, Z)`; every entry point takes the 4-D shape explicitly.
 
+pub mod fill;
 pub mod intensity;
 pub mod kspace;
 pub mod pad_value;
+pub mod project;
+pub mod promote;
 pub mod rescale;
 pub mod spatial;
+pub mod stage;
 pub mod warp;
 
 #[cfg(test)]

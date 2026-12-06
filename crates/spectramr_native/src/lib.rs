@@ -13,4 +13,5 @@ pub mod masks;
 mod py;
 pub mod rng;
 pub mod sample;
+pub mod sampling;
 pub mod transforms;

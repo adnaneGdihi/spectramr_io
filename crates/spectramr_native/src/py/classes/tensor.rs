@@ -16,6 +16,7 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::core::half::F16;
 use super::super::super::core::reader::{Sample, as_bytes_mut};
 use super::super::super::core::shape::numel;
+use super::super::super::sample::array::{Array, Data};
 use super::super::alloc;
 use super::super::plane::{err, torch_dtype};
 use num_complex::Complex;
@@ -42,9 +43,10 @@ pub struct View {
 }
 
 impl View {
-    /// SAFETY: the caller holds a strong reference to the tensor that produced this view, and
-    /// nothing resizes its storage during the call (torch only does so on `resize_`/`set_`).
-    pub unsafe fn bytes(&self) -> &[u8] {
+    /// SAFETY: the caller holds a strong reference to the tensor that produced this view for as
+    /// long as the slice lives, and nothing resizes its storage meanwhile (torch only does so on
+    /// `resize_`/`set_`). An empty tensor may have a null `data_ptr`, so it is never read.
+    pub unsafe fn bytes<'a>(&self) -> &'a [u8] {
         if self.nbytes == 0 {
             return &[];
         }
@@ -147,4 +149,48 @@ pub fn alloc<'py>(
         }
     };
     Ok(t)
+}
+
+fn moved<'py, T: Element>(
+    py: Python<'py>,
+    v: Vec<T>,
+    shape: &[usize],
+) -> PyResult<Bound<'py, PyAny>> {
+    let arr = numpy::PyArray1::from_vec(py, v).reshape(shape)?;
+    torch(py)?.call_method1("from_numpy", (arr,))
+}
+
+/// A tensor over an owned array's buffer (moved into numpy, then `torch.from_numpy`: no copy);
+/// bfloat16 is moved as its 16-bit words and re-viewed.
+pub fn from_array<'py>(py: Python<'py>, a: Array<'static>) -> PyResult<Bound<'py, PyAny>> {
+    let shape = a.shape().to_vec();
+    let a = a.into_owned();
+    macro_rules! go {
+        ($c:expr) => {
+            moved(py, $c.into_owned(), &shape)
+        };
+    }
+    match a.into_data() {
+        Data::I8(c) => go!(c),
+        Data::U8(c) => go!(c),
+        Data::I16(c) => go!(c),
+        Data::U16(c) => go!(c),
+        Data::I32(c) => go!(c),
+        Data::U32(c) => go!(c),
+        Data::I64(c) => go!(c),
+        Data::U64(c) => go!(c),
+        Data::F16(c) => go!(c),
+        Data::F32(c) => go!(c),
+        Data::F64(c) => go!(c),
+        Data::C64(c) => go!(c),
+        Data::C128(c) => go!(c),
+        Data::BF16(c) => {
+            let mut v = std::mem::ManuallyDrop::new(c.into_owned());
+            // SAFETY: `BF16` is `repr(transparent)` over `u16`: same size, alignment and bits;
+            // the allocation moves into the new Vec, which frees it with the same layout.
+            let words =
+                unsafe { Vec::from_raw_parts(v.as_mut_ptr().cast::<u16>(), v.len(), v.capacity()) };
+            moved(py, words, &shape)?.call_method1("view", (torch(py)?.getattr("bfloat16")?,))
+        }
+    }
 }

@@ -6,10 +6,15 @@
 //! `spacing` first check every image agrees (`np.allclose`, rtol = atol = 1e-6) and raise naming
 //! the attribute; `orientation` must be equal; `images(true)` returns intensity images only.
 //! The history is `(stage name, parameters)` per applied stage; the owner rebuilds transform
-//! objects from it, which is the transform registry's job, not this container's.
+//! objects from it, which is the transform registry's job, not this container's. A tensor that is
+//! not an image (a coil mask, a covariance, a stamp) is an `Entry::Array`; `bool` marks a bool
+//! tensor held as its bytes. A stage that mirrors entries into attributes, as the owner's
+//! `update_attributes`, asks for it with `request_sync`.
 
 use super::super::core::error::{Error, Result};
+use super::array::Array;
 use super::image::{Image, Kind};
+use super::pyrepr;
 
 /// A metadata value: the types a `Subject` carries besides images.
 #[derive(Clone, Debug, PartialEq)]
@@ -19,12 +24,23 @@ pub enum Meta {
     Str(String),
     Bool(bool),
     List(Vec<Meta>),
+    /// The values below are what a history record needs to rebuild a transform's arguments.
+    None,
+    Tuple(Vec<Meta>),
+    Map(Vec<(String, Meta)>),
+    /// A float64 (or, `f32`, float32) numpy array; float32 values are held exactly.
+    Floats {
+        shape: Vec<usize>,
+        values: Vec<f64>,
+        f32: bool,
+    },
 }
 
 #[derive(Clone, Debug)]
 pub enum Entry<'a> {
     Image(Image<'a>),
     Meta(Meta),
+    Array { data: Array<'a>, bool: bool },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -37,6 +53,7 @@ pub struct Stage {
 pub struct Subject<'a> {
     entries: Vec<(String, Entry<'a>)>,
     history: Vec<Stage>,
+    sync: bool,
 }
 
 /// `np.allclose(value, first, rtol, atol)` over equal-length vectors (b is the reference).
@@ -52,6 +69,7 @@ impl<'a> Subject<'a> {
         let mut s = Subject {
             entries: Vec::new(),
             history: Vec::new(),
+            sync: false,
         };
         for (k, v) in entries {
             s.insert(k, v);
@@ -72,6 +90,12 @@ impl<'a> Subject<'a> {
         }
     }
 
+    /// Replace `name` and move it last (`remove_image` then `add_image`).
+    pub fn reinsert(&mut self, name: &str, value: Entry<'a>) {
+        self.entries.retain(|(k, _)| k != name);
+        self.entries.push((name.to_owned(), value));
+    }
+
     pub fn get(&self, name: &str) -> Option<&Entry<'a>> {
         self.entries.iter().find(|(k, _)| k == name).map(|(_, v)| v)
     }
@@ -79,7 +103,7 @@ impl<'a> Subject<'a> {
     pub fn image(&self, name: &str) -> Result<&Image<'a>> {
         match self.get(name) {
             Some(Entry::Image(i)) => Ok(i),
-            Some(Entry::Meta(_)) => Err(Error::Key(format!("{name:?} is not an image"))),
+            Some(_) => Err(Error::Key(format!("{name:?} is not an image"))),
             None => Err(Error::Key(name.to_owned())),
         }
     }
@@ -132,9 +156,35 @@ impl<'a> Subject<'a> {
             .iter()
             .filter_map(|(k, v)| match v {
                 Entry::Meta(m) => Some((k.as_str(), m)),
-                Entry::Image(_) => None,
+                _ => None,
             })
             .collect()
+    }
+
+    /// The tensor entry `name` and whether it is a bool tensor; None when absent or not a tensor.
+    pub fn array(&self, name: &str) -> Option<(&Array<'a>, bool)> {
+        match self.get(name) {
+            Some(Entry::Array { data, bool }) => Some((data, *bool)),
+            _ => None,
+        }
+    }
+
+    /// Insert (or replace) the tensor entry `name`.
+    pub fn insert_array(&mut self, name: &str, data: Array<'a>, bool: bool) {
+        self.insert(name.to_owned(), Entry::Array { data, bool });
+    }
+
+    pub fn contains(&self, name: &str) -> bool {
+        self.get(name).is_some()
+    }
+
+    /// Mirror the entries into the subject's attributes at hand-back (`update_attributes`).
+    pub fn request_sync(&mut self) {
+        self.sync = true;
+    }
+
+    pub fn wants_sync(&self) -> bool {
+        self.sync
     }
 
     fn first(&self) -> &Image<'a> {
@@ -142,14 +192,23 @@ impl<'a> Subject<'a> {
         self.images(false)[0].1
     }
 
+    /// The owner's `check_consistent_attribute` and its message (shape and spacing tuples
+    /// print as Python does; an affine prints as its 16 numbers).
     fn consistent(&self, attr: &str, f: impl Fn(&Image<'a>) -> Vec<f64>) -> Result<()> {
         let imgs = self.images(false);
         let (n0, first) = (imgs[0].0, f(imgs[0].1));
+        let ints = attr != "spacing" && attr != "affine";
         for (name, img) in &imgs[1..] {
             let v = f(img);
             if !allclose(&v, &first, 1e-6, 1e-6) {
+                let shown = pyrepr::pair_dict(
+                    n0,
+                    &pyrepr::tuple(&first, ints),
+                    name,
+                    &pyrepr::tuple(&v, ints),
+                );
                 return Err(Error::Runtime(format!(
-                    "More than one value for \"{attr}\" found: {n0}: {first:?}, {name}: {v:?}"
+                    "More than one value for \"{attr}\" found:\n{shown}"
                 )));
             }
         }
@@ -202,6 +261,11 @@ impl<'a> Subject<'a> {
 
     pub fn history(&self) -> &[Stage] {
         &self.history
+    }
+
+    /// The entries and the history, by value (the binding moves stage outputs out).
+    pub fn into_parts(self) -> (Vec<(String, Entry<'a>)>, Vec<Stage>) {
+        (self.entries, self.history)
     }
 
     pub fn clear_history(&mut self) {

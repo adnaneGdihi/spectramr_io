@@ -216,3 +216,20 @@ fn unit_rss_and_sense_match_their_definitions() {
             .all(|&v| (v - 1.0 / (c as f32).sqrt()).abs() < 1e-6)
     );
 }
+
+#[test]
+fn band_is_the_former_hand_window_for_every_n_and_k() {
+    // the hand-written window `band` replaced, kept here as the oracle
+    let hand = |h: usize, w: usize, l: Option<usize>| match l {
+        Some(l) if l < h => (h / 2 - l / 2) * w..(h / 2 - l / 2 + l) * w,
+        _ => 0..h * w,
+    };
+    for h in 0..=64 {
+        for w in [1, 3] {
+            assert_eq!(band(h, w, None), hand(h, w, None));
+            for l in 0..=64 {
+                assert_eq!(band(h, w, Some(l)), hand(h, w, Some(l)), "h={h} l={l}");
+            }
+        }
+    }
+}

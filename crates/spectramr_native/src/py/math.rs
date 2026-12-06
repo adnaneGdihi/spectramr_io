@@ -8,7 +8,8 @@ use super::super::kernels::math::crop_or_pad::Plan;
 use super::super::kernels::math::fill::{Fill, fill_for};
 use super::super::kernels::math::pad::{PadMode, crop_maps, flip_maps, pad_maps};
 use super::super::kernels::math::permute::{permute_into, permuted_shape};
-use super::super::kernels::math::stack::stack_into;
+use super::super::kernels::math::stack::stack_threads;
+use super::super::sample::batch::{Stacked, stackable};
 use super::super::transforms::spatial;
 use super::plane::{
     Six, by_dtype, err, mode_of, no_overlap, pairs, same_dtype, shape_of, threads_of, with_io,
@@ -136,7 +137,8 @@ fn permute_into_py(
     }))
 }
 
-/// `torch.stack(xs)` into `out` (shape `(len(xs), *xs[0].shape)`), parallel over items.
+/// `torch.stack(xs)` into `out` (shape `(len(xs), *xs[0].shape)`), parallel over items; the
+/// entries pass `sample::batch::stackable` first, as every stack in this library does.
 #[pyfunction]
 #[pyo3(name = "stack_into")]
 fn stack_into_py(
@@ -147,26 +149,22 @@ fn stack_into_py(
     let first = xs
         .first()
         .ok_or_else(|| PyValueError::new_err("stack expects a non-empty list"))?;
-    let shape = shape_of(first)?;
-    for (k, x) in xs.iter().enumerate() {
+    let shapes = xs.iter().map(shape_of).collect::<PyResult<Vec<_>>>()?;
+    for x in &xs {
         no_overlap(py, x, out)?;
         same_dtype(py, x, out)?;
-        if shape_of(x)? != shape {
-            return Err(PyValueError::new_err(format!(
-                "stack expects each array to be equal size, but got {shape:?} at entry 0 and {:?} at entry {k}",
-                shape_of(x)?
-            )));
-        }
     }
-    let mut want = vec![xs.len()];
-    want.extend_from_slice(&shape);
+    stackable(Stacked::Arrays, &[], &shapes).map_err(err)?;
+    let mut want = vec![shapes.len()];
+    want.extend_from_slice(&shapes[0]);
     want_shape(&shape_of(out)?, &want)?;
     by_dtype!(same_dtype(py, first, out)?, T => {
         let rs = xs.iter().map(|x| x.extract::<numpy::PyReadonlyArrayDyn<'_, T>>()).collect::<PyResult<Vec<_>>>()?;
-        let srcs = rs.iter().map(|r| super::c_slice("xs[i]", r)).collect::<PyResult<Vec<&[T]>>>()?;
+        let srcs = rs.iter().map(|r| super::c_slice("xs[i]", r).map(as_bytes)).collect::<PyResult<Vec<&[u8]>>>()?;
         let mut ow: numpy::PyReadwriteArrayDyn<'_, T> = out.extract()?;
-        let dst = super::c_slice_mut("out", &mut ow)?;
-        py.detach(|| stack_into(&srcs, dst)).map_err(err)
+        let dst = as_bytes_mut(super::c_slice_mut("out", &mut ow)?);
+        let t = threads_of(None)?;
+        py.detach(|| stack_threads(&srcs, dst, t)).map_err(err)
     })
 }
 

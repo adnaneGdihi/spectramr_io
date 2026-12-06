@@ -79,6 +79,30 @@ impl<'a> Image<'a> {
         Ok(())
     }
 
+    /// Replace the array with a stage's output, kept in its own dtype (no widening): the plane's
+    /// operations return what they computed, as the binding's tensors do.
+    pub fn replace_data(&mut self, data: Array<'a>) -> Result<()> {
+        check_ndim(data.ndim())?;
+        self.data = data;
+        Ok(())
+    }
+
+    /// An image over `data` as held (the binding lifts a tensor of any dtype without widening).
+    pub fn held(data: Array<'a>, affine: Affine, kind: Kind, domain: Domain) -> Result<Self> {
+        check_ndim(data.ndim())?;
+        Ok(Image {
+            data,
+            affine,
+            kind,
+            domain,
+            meta: Vec::new(),
+        })
+    }
+
+    pub fn into_data(self) -> Array<'a> {
+        self.data
+    }
+
     pub fn affine(&self) -> &Affine {
         &self.affine
     }

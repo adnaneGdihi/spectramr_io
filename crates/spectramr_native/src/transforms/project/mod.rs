@@ -1,0 +1,49 @@
+//! The project's transforms (`data/transforms/`) as Rust stages, one module per family, each a
+//! composition of existing kernels (`coils/`, `kernels/`, `masks/`) over `sample::Subject`. A
+//! stage writes what its owner writes: images, tensor entries (`Entry::Array`), the attribute
+//! sync the owner's `update_attributes` or `add_image` performs, and the same error text.
+//! Peak memory: each stage's own, stated in its module.
+
+pub mod acquired;
+pub mod b0_distortion;
+pub mod bookkeeping;
+pub mod coils;
+pub mod combine;
+pub mod compress;
+pub mod espirit_run;
+pub mod espirit_stage;
+pub mod foreground;
+pub mod homomorphic;
+pub mod intensity_aug;
+pub mod kept;
+pub mod kspace_norm;
+pub mod kspace_scale;
+pub mod layout;
+pub mod loader_mask;
+pub mod marker;
+pub mod mask_gen;
+pub mod motion_blur;
+pub mod multi_echo;
+pub mod noise_gate;
+pub mod normalize;
+pub mod phase_residual;
+pub mod physics_mask;
+pub mod rep_draw;
+pub mod rep_masking;
+pub mod resample_ref;
+pub mod resolution;
+pub mod scout;
+pub mod slice_profile;
+pub mod smart_geometric;
+pub mod sync;
+pub mod temporal;
+pub mod truncation;
+pub mod undersample;
+pub mod whiten;
+
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod tests_refusals;
+#[cfg(test)]
+mod tests_threads;

@@ -9,6 +9,7 @@ use super::super::core::geometry::Affine;
 use super::super::core::half::F16;
 use super::super::core::scoped_par;
 use super::super::kernels::math::pad::PadMode;
+use super::super::transforms::stage::crop_pad::PadSpec;
 use numpy::{
     Complex32, Complex64, Element, PyArrayDescr, PyArrayDescrMethods, PyReadonlyArray2,
     PyUntypedArray, PyUntypedArrayMethods,
@@ -107,29 +108,33 @@ pub fn pairs(v: Option<Six>) -> Option<[(usize, usize); 3]> {
     v.map(|s| [(s.0, s.1), (s.2, s.3), (s.4, s.5)])
 }
 
-/// A Python padding mode: a name, or a number (a constant fill).
-pub fn mode_of(mode: &Bound<'_, PyAny>, value: f64) -> PyResult<(PadMode, f64)> {
+/// A Python padding mode as given: a name, a number (a constant fill), a callable.
+pub fn pad_spec(mode: &Bound<'_, PyAny>) -> PyResult<PadSpec> {
     if mode.is_instance_of::<PyString>() {
-        let m = PadMode::parse(&mode.extract::<String>()?).map_err(err)?;
-        // The string "constant" is numpy's default fill, 0, whatever `value` says.
-        return Ok((m, if m == PadMode::Constant { 0.0 } else { value }));
+        return Ok(PadSpec::Named(mode.extract()?));
     }
     if mode.is_instance_of::<PyFloat>() || mode.is_instance_of::<PyInt>() {
-        return Ok((PadMode::Constant, mode.extract::<f64>()?));
+        return Ok(PadSpec::Number(mode.extract()?));
     }
     if mode.is_callable() {
-        return Err(pyo3::exceptions::PyNotImplementedError::new_err(
-            "a callable padding mode runs Python per call; it is not implemented natively",
-        ));
+        return Ok(PadSpec::Callable);
     }
     // Other numbers (numpy scalars) are constant fills, as `numbers.Number` admits them.
     if let Ok(v) = mode.extract::<f64>() {
-        return Ok((PadMode::Constant, v));
+        return Ok(PadSpec::Number(v));
     }
     Err(PyTypeError::new_err(format!(
         "padding mode must be a name or a number, got {}",
         mode.repr()?
     )))
+}
+
+/// A Python padding mode and its fill; a named mode other than `"constant"` keeps `value`.
+pub fn mode_of(mode: &Bound<'_, PyAny>, value: f64) -> PyResult<(PadMode, f64)> {
+    let spec = pad_spec(mode)?;
+    let (m, v) = spec.resolve().map_err(err)?;
+    let named = matches!(spec, PadSpec::Named(_)) && m != PadMode::Constant;
+    Ok((m, if named { value } else { v }))
 }
 
 /// A `(4, 4)` float64 numpy affine as the plane's `Affine`.

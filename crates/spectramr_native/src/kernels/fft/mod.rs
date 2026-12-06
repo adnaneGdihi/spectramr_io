@@ -30,6 +30,8 @@ mod plan;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_fft2c;
+#[cfg(test)]
 mod tests_ref;
 mod unit;
 
@@ -74,6 +76,22 @@ pub fn transform_inplace<T: FftReal>(
 ) -> Result<()> {
     let t = scoped_par::threads()?;
     transform_threads(None, buf, shape, axes, dir, conv, t)
+}
+
+/// `fft2c` (`Forward`) or `ifft2c` of `(N, H, W, D)` data over `H` and `W`, in place: every
+/// `(H, W)` plane, batched over the leading `N` and the trailing `D` without a permute. The one
+/// centred 2-D owner of the library (degradations, project stages, scale kernels).
+pub fn fft2c<T: FftReal>(
+    buf: &mut [Complex<T>],
+    (h, w, d): (usize, usize, usize),
+    dir: Dir,
+    t: usize,
+) -> Result<()> {
+    let n = buf.len() / (h * w * d).max(1);
+    if d == 1 {
+        return transform_threads(None, buf, &[n, h, w], &[1, 2], dir, Conv::Centred, t);
+    }
+    transform_threads(None, buf, &[n, h, w, d], &[1, 2], dir, Conv::Centred, t)
 }
 
 /// Checks `shape` against the buffers and `axes` (non-empty, strictly increasing, in range).

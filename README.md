@@ -463,6 +463,204 @@ still exists (`PYTHONPATH=src python native/tests/goldens/make_dicom_golden.py`)
   kind (grey 1-16 bit, grey+alpha, RGB, RGBA, palette, tRNS, Adam7). The as-stored `read_png` is
   unchanged.
 
+## Patch samplers, grid aggregator, Queue and loader (`sampling/`, `py/classes/{patches,loader}.rs`, not wired)
+
+`spectramr.data.plane` exports torchio's `UniformSampler`, `WeightedSampler`, `LabelSampler`,
+`GridSampler`, `GridAggregator`, `Queue`, `SubjectsDataset` and `SubjectsLoader`. The loader's
+`num_workers` are threads of `core/scoped_par::Ordered` (one pass, index-ordered, at most
+`workers x prefetch_factor` batches ahead); each job takes the GIL for the Python dataset item and
+collate, and the kernels they call release it. The Queue's workers also draw each visit's patches,
+so the consumer only fills, shuffles and pops. Every sample runs in `draw_scope(index,
+pass_index=pass)`, so a pass is bitwise the same at 1 and 4 threads (tested). Bitwise against
+`data/volumes`: admissible centres, label probabilities, grid locations, patches given their
+location, every aggregator voxel. Distribution-only: which corner or centre is drawn, the subject
+and patch shuffles.
+
+Queue pass (8 subjects 1x128x128x64 float32 in memory, patch 64^3, 8 patches per volume,
+`max_length=32`, batch 4, no transform), one niced process per configuration on the i5-1145G7,
+median of 5 passes after one warm-up, two runs each. Time is from runs that sampled RSS (cheap);
+memory is the peak PSS of the process plus its workers above the post-import, post-data level,
+from runs that sampled `smaps_rollup` (which slows every pass by about 20%). PSS splits the
+copy-on-write pages a forked worker shares with its parent; summed RSS would count the parent's
+600 MiB once per worker.
+
+| implementation | workers | ms per pass | patches/s | peak PSS above base |
+|---|---|---|---|---|
+| plane (threads) | 1 | 33 / 32 | 1919 / 2025 | 89 / 89 MiB |
+| plane (threads) | 4 | 32 / 39 | 1973 / 1640 | 85 / 93 MiB |
+| `data/volumes` (processes) | 1 | 85 / 82 | 755 / 777 | 104 / 103 MiB |
+| `data/volumes` (processes) | 4 | 115 / 116 | 556 / 553 | 147 / 129 MiB |
+| torchio 1.2.1 (processes) | 1 | 87 / 86 | 739 / 748 | 97 / 100 MiB |
+| torchio 1.2.1 (processes) | 4 | 108 / 114 | 592 / 562 | 129 / 130 MiB |
+
+Four threads are no faster than one here because in this measurement the workers only copied
+subjects: every patch was cropped on the consumer thread. Since the workers draw the patches the
+plane takes 42-46 ms at 1 thread and 34-36 ms at 4 (PSS-sampled runs, peak 91-112 and 125-129 MiB).
+
+With the native chain `Compose([RandomFlip(axes=(0, 1, 2)), ZNormalization(), RandomNoise(std=0.1)])`
+on the same 8 subjects (ms per pass, median of 5, two runs; `loader` is
+`SubjectsLoader(dataset, batch_size=2)` alone, `queue` the Queue pass above end to end):
+
+| implementation | mode | 1 worker | 4 workers |
+|---|---|---|---|
+| plane (threads) | loader | 204 / 205 | 70 / 72 |
+| plane (threads) | queue | 237 / 239 | 89 / 89 |
+| `data/volumes` (processes) | loader | 132 / 131 | 125 / 111 |
+| `data/volumes` (processes) | queue | 129 / 129 | 161 / 145 |
+| torchio 1.2.1 (processes) | loader | 325 / 327 | 177 / 173 |
+| torchio 1.2.1 (processes) | queue | 357 / 348 | 204 / 212 |
+
+The plane scales 2.9x on four threads. Its one-thread time is kernel time: with kernels on one
+thread, as inside a pool worker, `RandomNoise` takes 22.0 ms per subject (torch's `randn`
+8.8 ms), flip 0.6 and z-normalisation 1.0, which is 191 of the 205 ms; the GIL-held Python is the
+remaining ~7%. Not measured: file-backed subjects, the cluster.
+
+Stage chain (`transforms/stage`, `py/classes/{chain,item_pass,collate}.rs`): `Flip`, `RandomFlip`,
+`ZNormalization`, `Noise` and `RandomNoise` are Rust stages that draw, gate and record history
+themselves; a `Compose`/`OneOf` tree is one chain run without the GIL, and a Python step takes it
+for that step only. A stock `SubjectsDataset` with the default collate runs each batch as lift,
+chain and a Rust collate. Peak memory per worker is the stage outputs of one batch plus the
+stacked batch. Same chain and subjects as above, base = the merged `feat/native-plane` wheel
+(Noise already on the f32 stream), ms per pass, median of 5, two runs, `lam` adds a `Lambda`
+after the flip:
+
+| path | mode | 1 worker | 4 workers |
+|---|---|---|---|
+| base | loader | 70.6 / 73.9 | 35.3 / 39.9 |
+| stage chain | loader | 65.0 / 63.1 | 28.7 / 37.3 |
+| base | loader, lam | 74.4 / 76.2 | 37.8 / 38.6 |
+| stage chain | loader, lam | 76.2 / 77.0 | 43.1 / 41.2 |
+| base | queue | 94.8 / 94.6 | 61.7 / 54.8 |
+| stage chain (queue not ported) | queue | 101.6 | 54.6 |
+
+The `lam` loader at 4 workers is about 10% slower: each Python step hands the subject back,
+runs it and lifts it again.
+
+Every stock operation, `RandomGamma` included (its log-gamma draws go through libm `exp`), is a
+Rust stage. A queue visit with a stock `UniformSampler`, `WeightedSampler` or `LabelSampler` runs
+on the item path; the weighted ones read their map with the GIL held once per visit and draw
+centres from `sampling::weighted`'s table (the frozen `queue+` digests are unchanged).
+
+## Project transforms (`transforms/project`, `spectramr.data.plane.project`, not wired)
+
+The project's `data/transforms/` classes, built beside their owners under the same names (the
+checkpoint signature hashes class names); nothing is registered or used by a chain builder yet.
+A Rust stage is a composition of existing kernels; a Python step runs the owner's
+`apply_transform`. Tensor entries that are not images (`coil_keep`, `noise_covariance`,
+`acquired_extent`) and `str`/`bool`/`int`/`float` entries (stamps such as
+`coil_compression`) are lifted and handed back when a stage writes them; an image a stage builds
+shares its source's tensor and is materialised by a copying call like any copy-on-write image.
+Parity tests run each owner on its backend's subjects (torchio and `data/volumes`) and compare
+keys in order, image classes, data bytes, affines, tensor entries and history
+(`tests/unit/data/plane/project/`); the `project[...]` digests freeze the plane's outputs.
+
+All 61 rows of the inventory (`~/.cache/plane_design/inventory.md`, section 3): the 59
+`Transform` subclasses under `data/transforms/`, `TracedCompose` and `NormalizeTransform`.
+`SimulateULFFromHF` (inventory row) was deleted with the ULF/VLF simulators; files are under
+`src/spectramr/data/transforms/`. Status: Rust stage, Python step by design (reason), planned,
+or not portable (reason). No row is not portable: each needs only kernels the native library has or can
+compose, and the two NUFFT rows need one new gridding kernel.
+
+| family | Rust stage | Python step | planned | not portable |
+|---|---|---|---|---|
+| 1 bookkeeping, guards, metadata | 7 | 3 | 0 | 0 |
+| 2 coils | 6 | 0 | 0 | 0 |
+| 3 normalization | 5 | 0 | 0 | 0 |
+| 4 masks, undersampling, conversion | 8 | 0 | 2 | 0 |
+| 5 layout and shape | 7 | 0 | 1 | 0 |
+| 6 augmentations and physics | 13 | 0 | 9 | 0 |
+
+| # | transform | file | family | status | composes / reason | parity |
+|---|---|---|---|---|---|---|
+| 1 | `StampAcquiredExtent` | `acquired_extent.py:20` | 1 | Rust stage | `project::bookkeeping` | bitwise |
+| 2 | `RefuseSpatialAugmentationOfPaddedSlice` | `acquired_extent.py:44` | 1 | Rust stage | `project::bookkeeping` | bitwise; same error text |
+| 3 | `_NoOpTransform` | `chain_bookkeeping.py:15` | 1 | Rust stage | `project::bookkeeping` | bitwise |
+| 4 | `_SyncSubjectAttributes` | `chain_bookkeeping.py:27` | 1 | Rust stage | `project::bookkeeping` (a sync) | bitwise |
+| 5 | `_ValDebugStats` | `chain_bookkeeping.py:82` | 1 | Python step | writes to the Python logger only | the owner's code |
+| 6 | `_KSpaceToInputTransform` | `chain_bookkeeping.py:122` | 1 | Rust stage | `project::bookkeeping` (aliases) | bitwise (owner's debug line not logged) |
+| 7 | `LoadAcquisitionMetadata` | `acquisition_metadata.py:108` | 1 | Python step | sidecar json/yaml/h5 reads into the Python schema | the owner's code |
+| 8 | `LoadDWIMetadata` | `dwi_metadata.py:154` | 1 | Python step | `.bval`/`.bvec` sidecar reads | the owner's code |
+| 9 | `EnsureSpatialConsistency` | `geometric.py:10` | 1 | Rust stage | `project::bookkeeping` (aliases) | bitwise |
+| 10 | `TracedCompose` | `traced_compose.py:63` | 1 | Rust stage | a container: its members as one native chain (the plane `Compose`); on a snapshot step the owner's member loop and on the precision boundary the owner's `chain_precision` casts, both in Python; in a chain a Python step whose members run as one native chain | the members' level (tested with `CoilSubset`, whose unit-RSS maps are 2e-6 from the owner's, bitwise elsewhere), records included; record names, changed-key lists, casts, `half` pairs and refusal, and nesting as the owner's, both backends |
+| 11 | `CoilDropout` | `coil_subset.py:150` | 2 | Rust stage | `coils::{dropout, apply, combine}`, `magnitude_threads` | bitwise given the owner's keep set; draws by distribution |
+| 12 | `CoilSubset` | `coil_subset.py:198` | 2 | Rust stage | same | bitwise; unit-RSS maps 2 float32 ulp |
+| 13 | `CoilWhitening` | `coil_whitening.py:115` | 2 | Rust stage | `kernels::linalg::{zca, mix}`, `coils::combine` (unit-RSS maps) | outputs at the rounding of a C-term sum (owner: MKL `cgemm`); identity covariance, unwhitener and record bitwise |
+| 14 | `SVDCoilCompressionOnInput` | `svd_coil_compression.py:121` | 2 | Rust stage | `coils::compress`, `kernels::math::permute` | equal up to one phase (svd) or sign (eigh) per virtual coil and slice; projector at float32 rounding; stamp bitwise |
+| 15 | `CoilCombineTransform` | `kspace_coil_transforms.py:115` | 2 | Rust stage | `coils::combine::sense`, `kernels::math::reduce::rss`, `kernels::fft` | float32 rounding (FFT, sums); even real channels read as Re/Im pairs named `_real_input` |
+| 16 | `ESPIRiTSensitivityTransform` | `espirit_sensitivity.py:84` | 2 | Rust stage | `coils::espirit::espirit_threads` per slice, `kernels::math::elementwise::magnitude_threads`; per-instance byte-budgeted map cache (`EspiritCacheCore`) | maps 1e-4 against the owner on complex128 sources; on complex64 sources 5e-3 against the owner's complex64 run, which is itself 3e-3 off its complex128 one, while the plane's complex64 maps are 4e-8 from it (estimate accumulates in f64); stamps bitwise; owner's ACS refusals and messages; published-map mismatch raised as `ValueError` (owner: its subclass `CoilMapMismatchError`) |
+| 17 | `ImageNormalizationTransform` | `normalization.py:1678` | 3 | Rust stage | `kernels::norm::{zscore, minmax, quantile_scale, divide, stats}` | min-max and percentile of `\|x\|` bitwise; paired layouts 1e-6 (torch's CPU float32 `sqrt` is not correctly rounded); z-score 8 eps; float64 and complex128 too (complex128 1e-12: torch's `abs` is not IEEE `hypot`) |
+| 18 | `KSpaceNormalizationTransform` | `normalization.py:1192` | 3 | Rust stage | `kernels::norm::{scale::image_scale, stats::crop2, quantile_scale, divide, map::log_rescale}`, `masks::rules::{acs_lines, acs_window}` | `kspace` scale of complex k-space bitwise; interleaved and log 1e-5 (torch's float32 `sqrt`); image domains 1e-5 (FFT); stamps as the owner's; owner's magnitude-shape centre patch named `_patch_dims` |
+| 19 | `NoiseGateTransform` | `ulf_noise_gate.py:78` | 3 | Rust stage | `kernels::select::order::kth`, `sample::cast` | bitwise (float32, float64, integers lifted to float32; NaN, ties, signed zeros) |
+| 20 | `NormalizeTransform` | `transforms.py:11` | 3 | Rust stage | `kernels::norm::map` through `map_into` (an `nn.Module` on a tensor, no caller) | bitwise float32/float64, integers lifted to float32, strided input; float16, bfloat16, complex, CUDA and autograd tensors refused by name |
+| 21 | `ForegroundMaskExtractor` | `foreground_mask_extractor.py:69` | 3 | Rust stage | `kernels::select::quantile_torch`, `magnitude_threads`; sidecar lookup stays in the shell (file read) | real inputs bitwise; complex `\|z\|` 1 float32 ulp; owner's refusals and messages |
+| 22 | `PhysicsInformedMasking` | `tio_physics.py:78` | 4 | Rust stage | `masks::line_sets::LinePlan::loader`, `masks::sle::budget_mask` (via `project::mask_gen::sle_budget`); per-instance mask cache (`LoaderMaskCore`, picklable) | every output bitwise given the owner's mask (3 patterns, both line axes, float32/float64, real/complex/absent target); native band, budget and realised acceleration equal; outer draws Philox (seed `line_mask + n_lines`) by distribution |
+| 23 | `AcquiredMeasurement` | `acquired_measurement.py:51` | 4 | Rust stage | line support per slice in the data's precision | bitwise (interleaved/complex, float32/float64, both axes, NaN lines); both guards and messages |
+| 24 | `ComplementaryRepMasking` | `complementary_rep_masking.py:186` | 4 | Rust stage | `masks::rep::{pair_1d, grid_2d, m2_2d}`, `masks::traj`, `core::poisson` (`project::rep_draw`) | bitwise given the owner's draws, every mode, pattern and dtype (NaN, inf, signed zeros); owner's budget and refusal messages; native draws Philox keyed `(seed, file_id, slice, m1/m2)`, fixed across passes, by property; `poisson_disk` python backend by distribution |
+| 25 | `RetrospectiveImageUndersampling` | `image_undersampling.py:32` | 4 | Rust stage | `kernels::fft`, `project::mask_gen` over every `MaskType` (`masks::{line_sets, line_draw, traj, sle}`) | 2e-6 given the owner's mask, every `MaskType` (float64 1e-12); equispaced, peripheral, radial and spiral equal natively; random types Philox (seed 42) by distribution |
+| 26 | `KSpaceTruncation` | `kspace_truncation.py:65` | 4 | Rust stage | `stage::crop_pad::cropped`, `kernels::fft::fft2c` | k-space window bitwise; image domain 2e-6 (float64 1e-12); affines, `native_matrix`, `voxel_spacing_mm` bitwise; integer/float16 images and >1-d spacing refused |
+| 27 | `PhysicsSynchronization` | `physics_sync.py:19` | 4 | Rust stage | `kernels::fft::fft2c` | 2e-6 (float64 1e-12) for complex, float and integer sources |
+| 28 | `KeptMeasurementCheck` | `kept_measurement.py:163` | 4 | Rust stage | a guard | every refusal's type and message equal; a valid subject unchanged |
+| 29 | `ScoutAcquisitionTransform` | `scout_acquisition.py:44` | 4 | Rust stage | byte window copy, `kernels::fft::fft2c` | k-space scout bitwise in any dtype; image scout 2e-6 (float64 1e-12) |
+| 30 | `NonCartesianSimulationTransform` | `non_cartesian.py:41` | 4 | planned | `masks::traj`; needs a NUFFT (gridding) kernel that does not exist yet | — |
+| 31 | `MRFSpiralTrajectorySimulation` | `spiral_trajectory_sim.py:101` | 4 | planned | `masks::traj::spiral`; needs NUFFT and DCF iterations | — |
+| 32 | `ComplexToRealTransform` | `kspace_coil_transforms.py:42` | 5 | Rust stage | `sample::layout::complex_to_channel_stacked`, block copy | bitwise interleaved and block, complex64/complex128 (owner narrows complex128 to float32); `complex_layout` written back |
+| 33 | `SlabToChannel` | `slab_transforms.py:10` | 5 | Rust stage | byte permute (`kernels::math::permute`) | bitwise every dtype and shape |
+| 34 | `SelectMiddleSlice` | `slab_transforms.py:71` | 5 | Rust stage | `stage::crop_pad::cropped` | bitwise every dtype and shape |
+| 35 | `BundleMultiEcho` | `multi_echo.py:54` | 5 | Rust stage | siblings read in the shell by the native NIfTI reader (`readers.native.read_nifti`); cast (`sample::cast::cast_real`), permute from Fortran order and stack in `project::multi_echo` | bitwise (3-D/4-D, integer, float64, scaled, gzip, float64 compute); `torch.cat` and TE-mismatch errors as the owner's; a scaled echo under a float64 compute refused by name (reader scales in float32); 4-D echoes concatenated on their first spatial axis and an identity affine, as the owner (`multi_echo.py:101-104`); in a chain a Python step (the reads), the stack a Rust stage |
+| 36 | `_EnsureMinimumSpatialSize` | `minimum_spatial_size.py:11` | 5 | Rust stage | `stage::crop_pad::padded` | bitwise; `acquired_extent` stamp shifted as the owner's |
+| 37 | `_ResampleToReferenceTransform` | `resample_to_reference.py:10` | 5 | Rust stage | walk and branch (the owner's `_affine_origins_close`) in the shell; affine-aware branch = the plane `Resample` (its history entry first, as the owner's `tio.Resample` call); relabel and centre crop/pad in `project::resample_ref` (`stage::crop_pad`) | bitwise both backends; LabelMap rebuilt as ScalarImage and moved last, as the owner (`resample_to_reference.py:84-89`, `:146-151`); in a chain a Python step (the walk), the rebuilds a Rust stage |
+| 38 | `SmartGeometricStandardization` | `geometric.py:53` | 5 | planned | follows PR #4753 (owner fix, not yet on this stack): `project::smart_geometric` reproduces the pre-fix owner and is not re-pinned until the fix lands; `kernels::interp::bilinear` (torch's two bilinear kernels and its nearest rule, coordinates shared with `bicubic`) per `(c, d, part)` plane; `stage::crop_pad` for non-square images (`project::smart_geometric`) | bitwise on torch's AVX2/AVX-512 kernels (float32, float64, complex64/128; nearest also uint8; `Ho + Wo` either side of torch's 128 switch); crop/pad bitwise every dtype; affine kept after a resize, as the owner (`geometric.py:191-192`, the spacing is then wrong); other dtypes refused by name |
+| 39 | `CoordinateGridTransform` | `coordinate_grid.py:49` | 5 | Rust stage | float32 grid fill | bitwise; `coord_resolution` as the owner's |
+| 40 | `RandomBrightness` | `intensity_augmentation.py:55` | 6 | Rust stage | elementwise product in the image dtype (`project::intensity_aug`) | bitwise given the owner's factors (float, complex, integers lifted to float32); draws by distribution |
+| 41 | `RandomContrast` | `intensity_augmentation.py:81` | 6 | Rust stage | `kernels::math::reduce::mean` | 1e-5 float32 (torch cascades the mean in float32), 1e-12 float64; integer images raise torch's `mean()` error |
+| 42 | `RandomRicianNoise` | `intensity_augmentation.py:108` | 6 | Rust stage | `rng` normal fields | 1 ulp given the owner's fields; complex and integer images refused |
+| 43 | `RandomMotionBlur` | `intensity_augmentation.py:135` | 6 | Rust stage | the owner's float32 kernel (`masks::traj::linspace_f32` grid, transposed to `(W, H, D)`), `kernels::conv::dense` (new: dense 3-D correlation, zero padded, float64 sums) (`project::motion_blur`) | allclose within `2 (k^3 + 2) eps32 max|x|` given the owner's direction, worst measured 3.0e-8 max|x| at k = 3 (bound 6.9e-6) (owner: float32 `conv3d` sum of `k^3` products, its float32 weight sum, SLEEF `exp`); delta taps equal the owner's kernel; errors as the owner's (`conv3d`'s dtype errors for every dtype but float32, the `view` error of an even kernel, `linspace`'s for a negative one); `blur_kernel_size=0` refused by name (torch's error there depends on the input); direction drawn once per run from the scope root (owner: once per instance in `__init__`, `realistic_degradations.py:157`), by distribution |
+| 44 | `JointKSpaceImageRotation` | `joint_rotation.py:144` | 6 | planned | `kernels::{fft, interp}` | — |
+| 45 | `OperatorConsistentAugmentation` | `operator_consistent_augmentation.py:102` | 6 | planned | `kernels::fft`, phase ramp | — |
+| 46 | `RandomB0Distortion` | `realistic_degradations.py:72` | 6 | Rust stage | field by `kernels::interp::bicubic`, grid by `masks::traj::linspace_f32`, warp by `kernels::interp::grid_sample_3d` (`border`, `align_corners`), `kernels::math::permute`, `sample::layout::{split_pairs, join_pairs}` (`project::b0_distortion`) | bitwise given the owner's field, measured 0 (float32, complex64, labels warped too, as the owner's `intensity_only=False`); given its draws the field's mean and std are float64 sums rounded once (owner: float32), bound `(log2(H W) + 4) eps32 max|d|` per voxel of slope plus one output rounding each side, worst measured 4.8e-7 on a 0.25-slope ramp (one float32 ulp of the output); the field in Hz used as voxels, shifts of tens of voxels (owner defect, `realistic_degradations.py:96-109`, reproduced); signed-integer and empty-axis errors as the owner's; float64, float16, complex128 (owner: double/half `grid_sample`) and unsigned images refused by name; draws by distribution |
+| 47 | `ResolutionDegradation` | `resolution_degradation.py:49` | 6 | Rust stage | `kernels::fft::fft2c` in place with the bins outside `masks::rules::centred` zeroed (the owner's crop then pad), the `SliceProfile` stage (`project::resolution`) | low-pass within `2e-6 max|x|` float32 / `1e-12 max|x|` float64 given the owner's indices (the `KSpaceTruncation` precedent, not derived; worst measured 7.6e-8 / 2.3e-16 of max|x|), plus the slice profile's bound; a full window bitwise; stamp, history (the nested `SliceProfileTransform` entry first), `file_id` and key errors as the owner's; integer and half images refused by name (owner low-passes in complex64 and casts back); draws by distribution |
+| 48 | `SliceProfileTransform` | `slice_profile.py:100` | 6 | Rust stage | profile taps in float64 (`kernels::conv::pairwise_sum`, NumPy's order) rounded to float32; `kernels::conv::correlate1d_threads` (zero boundary); byte gather for the decimation (`project::slice_profile`) | blur at the rounding of torch's float32 `conv1d` (bound `K eps32 max\|x\|`, worst 1.5e-5 at `max\|x\|` 70, about 2e-7 relative; float64 images computed in float32 as the owner); decimation, stamps, refusals and messages as the owner's; the owner's float32 compute of a float64 image reproduced; complex (owner drops the imaginary part) and integer images refused by name |
+| 49 | `SyntheticLesionTransform` | `synthetic_lesion.py:77` | 6 | planned | Bloch signal equations of `MultiPhysicsBlochLayer` (eval mode, no trained weights) as a kernel | — |
+| 50 | `SyntheticMarkerTransform` | `synthetic_marker.py:27` | 6 | Rust stage | Gaussian dots, Philox stream keyed as the owner's generator (`project::marker`) | 1 float32 ulp given the owner's centres (libm `exp`); dots fixed per sample across passes; owner's refusals |
+| 51 | `PhaseShiftTransform` | `temporal_aug.py:31` | 6 | Rust stage | frame byte moves (`project::temporal`, no caller) | bitwise every dtype given the owner's draw; stamp as the owner's |
+| 52 | `TemporalFlipTransform` | `temporal_aug.py:79` | 6 | Rust stage | frame byte moves (no caller) | bitwise every dtype given the owner's draw |
+| 53 | `FrameDropoutTransform` | `temporal_aug.py:113` | 6 | Rust stage | frame byte moves (no caller) | bitwise every dtype given the owner's mask; frame-count mismatch raises `IndexError` |
+| 54 | `HomomorphicBiasFieldDecomposition` | `homomorphic_bias_field.py:49` | 6 | Rust stage | the `k x k` Gaussian as two `kernels::conv::correlate1d_threads` passes in float64 (`project::homomorphic`) | allclose: torch's float32 `conv2d` sums `k^2` products in oneDNN's order, its `log` is SIMD (worst float32 5.7e-6 on log values up to 12, float64 1e-14); keys, messages as the owner's |
+| 55 | `HomomorphicBiasFieldCorrection` | `homomorphic_bias_field.py:223` | 6 | Rust stage | same smoothing, per-channel foreground and centring (`project::homomorphic`) | allclose: as row 54 plus float32 channel sums (worst float32 7.2e-6 on the image, 1.8e-6 on the bias; float64 4.4e-14); keys, messages, refusals as the owner's; integer images refused by name |
+| 56 | `PhaseResidualTransform` | `phase_residual.py:48` | 6 | planned | follows PR #4753 (owner fix, not yet on this stack): `project::phase_residual` reproduces the pre-fix owner and is not re-pinned until the fix lands; a guard (`project::phase_residual`): the owner's `avg_pool2d` receives a 5-D tensor for every 4-D image and raises (`phase_residual.py:92`, owner defect, checked on both backends), so the stage raises the same | error type and text equal on every dtype (complex, even/odd real channels, integers' `torch.complex` error); absent keys skipped |
+| 57 | `HardwareUnwarp` | `hardware_unwarp.py:59` | 6 | planned | `core::pt_*` artefact read, `kernels::interp` | — |
+| 58 | `GraphEncodingTransform` | `graph_transform.py:21` | 6 | planned | `kernels::select` (kNN) | — |
+| 59 | `SimulateULFFromQMaps` | `qmap_ulf_operator_transform.py:67` | 6 | planned | `kernels::{fft, conv}` | — |
+| 60 | `Sim2RankDegradationTransform` | `sim2rank_degradation.py:62` | 6 | planned | dispatches to `degrade/` (another branch) once those stages land | — |
+| 61 | `DigitalTwinDegradation` | `tio_physics.py:501` | 6 | planned | dispatches to `degrade/` (another branch) once those stages land | — |
+
+Three chains on a subject of 16-coil `(16, 320, 320, 1)` complex64 `input` and `target`, maps,
+magnitude maps and a 16x16 covariance, each call on a fresh subject with the default copy;
+owner = `data/volumes` `Compose` of the owner classes. Median of 10 after 2 warm-ups, two runs,
+i5-1145G7, one niced process per thread count (ms, owner / plane):
+
+| chain | 1 thread | 4 threads |
+|---|---|---|
+| `CoilSubset(keep=8 of 16)` (full reference) | 43.7 / 21.0, 43.3 / 17.7 | 23.7 / 19.4, 23.2 / 18.8 |
+| `EnsureSpatialConsistency`, `StampAcquiredExtent`, `CoilSubset(subset)`, `_SyncSubjectAttributes` | 36.7 / 12.7, 37.1 / 12.3 | 22.0 / 11.7, 22.5 / 10.8 |
+| `CoilDropout(p=0.99, min_coils=4)`, `_SyncSubjectAttributes` | 37.2 / 11.3, 37.5 / 11.0 | 21.2 / 11.0, 21.3 / 12.7 |
+
+The plane gains little from four threads: the per-call copy-on-write copy and its
+materialisation are serial and were not profiled. Not measured: the cluster, file-backed subjects.
+
+Shared owners the stages call (one implementation each): `kernels::fft::fft2c` (centred 2-D FFT
+of `(N, H, W, D)` in place, also behind `degrade/kspace.rs`; `kernels/fft/tests_fft2c.rs` holds
+it bitwise to the former permute path), `kernels::norm::{scale::patch_scale, robust}` (stage and
+`kspace_scale` / `kspace_normalize_into` bindings), `kspace_scale::Domain::{parse, keep}`,
+`masks::rules::{centred, expand_lines}` (`centred` also behind `coils::compress::band`, held to its former hand-written window for every `n, k <= 64`), `masks::traj::raster_into`,
+`sample::cast::{real_to_complex, pairs_to_complex64}`, `sample::pyrepr::{shape, scalar_str}`.
+`kernels::conv::dense::correlate3_zero_threads` (dense 3-D correlation, `RandomMotionBlur`);
+`StageCtx::run_stream` (a draw fixed for the run, for a parameter an owner draws once per instance).
+`KSpaceNormalization` still moves `(C, H, W, S)` to `(C, S, H, W)` before `image_scale`: the
+owner's quantile reads that order and decimates by stride above 2^24 elements. Thread-count
+equality of the threaded stages: `transforms/project/tests_threads.rs` (1 vs 4 threads, inputs
+above `PAR_MIN_BYTES`).
+
 ## k-space masks (`masks/`, not wired)
 
 Pure kernels on caller-owned u8 planes (`(h, w)`, phase-encode lines on the owner's `line_axis`).
@@ -533,7 +731,7 @@ both vocabularies: `transforms/intensity.rs` (`znorm`, torchio `ZNormalization`)
 | 4 | `normalize_zscore` | `norm::zscore` (`eps = Some`) | output within 8 eps of its range, stats 4 eps (float64 accumulation) |
 | 5 | `normalize_minmax` | `norm::minmax` | bitwise; constant input returned unchanged |
 | 6 | `normalize_tensor` dispatcher | — | not ported: dispatch over rows 2, 4, 5 |
-| 7 | `compute_magnitude` | `magnitude_threads`, `stats::stacked_magnitude`, `Unary::Abs` | bitwise; layout given explicitly (`pairs`). Owner decision: the owner pairs any real tensor with an even first dim as Re/Im, a multi-channel magnitude image included (reached from `ImageNormalizationTransform`) |
+| 7 | `compute_magnitude` | `magnitude_threads`, `stats::stacked_magnitude`, `Unary::Abs` | within one ulp, not bitwise: torch's CPU float32 `sqrt` is not correctly rounded (bits 1059425356 give 1062067552, IEEE 1062067553) and its complex128 `abs` is not IEEE `hypot`, while the native library rounds correctly; layout given explicitly (`pairs`). Owner decision: the owner pairs any real tensor with an even first dim as Re/Im, a multi-channel magnitude image included (reached from `ImageNormalizationTransform`) |
 | 8 | `compress_kspace_log` / `decompress_kspace_log` | `map::log_rescale` | 4 ulp (libm against SLEEF, then a divide and two products) |
 | 9 | `compress_magnitude_log` / `decompress_magnitude_log` | existing `unary_into` (`log1p`; `clamp` then `expm1`) | 1 ulp; no new binding |
 | 10 | `_log_magnitude_rescale` | `map::log_rescale` | as row 8 |
@@ -974,7 +1172,7 @@ align_corners, 1 and 3 threads, with torch dispatched to AVX-512 or AVX2 (both c
 `ATEN_CPU_CAPABILITY`): the FMA contractions of those kernels (source index, two of the three
 Horner steps of each polynomial, three of the four products of each tap sum) were identified on
 delta inputs and are reproduced with `mul_add`. torch's `DEFAULT` (no-SIMD) kernel does not fuse
-and differs by an ulp or two (15 596 of the golden's values). Native draws equal the stream at each module's documented layout;
+and differs by an ulp or two (15 596 of the golden's values). `kernels/interp/bilinear.rs` (`F.interpolate(mode="bilinear" | "nearest")`, one channel, `tests/test_bilinear.py`) follows torch 2.13.0's source (`cf30153`, `UpSampleKernel.cpp`): `upsample_bilinear2d_kernel_impl_float` runs `upsample_linear_channels_last` when `Ho + Wo <= 128` (four products `v w_y w_x` summed in order) and `InterpolateNonSeparable` otherwise (rows outside); the order was confirmed at 100% against torch's unfused `DEFAULT` build, and the AVX2/AVX-512 contraction (source index, `fma(a, wa, b wb)` then `fma(v, w, acc)`) found by testing every placement; the earlier two-tap guess failed because every probed size was on the `<= 128` kernel. Bitwise live against torch (skipped on a `DEFAULT` CPU), float32 and float64, both align_corners, NaN/inf; nearest's two index rules (`nearest_idx` with its identity and 2x shortcuts, and `floorf(i * scale)` with a double scale for float64) likewise. Native draws equal the stream at each module's documented layout;
 D34's moved lines are one block that grows with θ, D33's shift-only line phase satisfies
 `r(2θ) = r(θ)^2`, and susceptibility's phase is linear in θ.
 

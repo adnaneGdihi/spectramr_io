@@ -17,7 +17,7 @@ use super::super::core::error::{Error, Result, positive};
 use super::super::rng::Stream;
 
 /// `out[order[..k]] = true`, every other entry false.
-fn mark_first(order: &[usize], k: usize, out: &mut [bool]) -> Result<()> {
+pub fn mark_first(order: &[usize], k: usize, out: &mut [bool]) -> Result<()> {
     if k > order.len() || order.iter().any(|&i| i >= out.len()) {
         return Err(Error::Value(format!(
             "cannot mark {k} of an order of {} over {} coils",
@@ -47,7 +47,8 @@ pub fn check_dropout(probability: f64, min_coils: usize) -> Result<()> {
     Ok(())
 }
 
-fn check_served(min_coils: usize, coils: usize) -> Result<()> {
+/// `_checked_count` for `CoilDropout`: `min_coils` below the served coil count.
+pub fn check_served(min_coils: usize, coils: usize) -> Result<()> {
     if min_coils >= coils {
         return Err(Error::Value(format!(
             "data.coils.dropout.min_coils={min_coils} is not below the {coils} coils the subject serves."

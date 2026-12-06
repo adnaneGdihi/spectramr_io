@@ -13,6 +13,7 @@ pub mod image;
 pub mod itk_grid;
 pub mod layout;
 pub mod precision;
+pub mod pyrepr;
 pub mod subject;
 
 #[cfg(test)]

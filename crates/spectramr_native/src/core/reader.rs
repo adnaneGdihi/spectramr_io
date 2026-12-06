@@ -159,6 +159,7 @@ mod sealed {
         num_complex::Complex<f32>,
         num_complex::Complex<f64>,
         super::super::half::F16,
+        super::super::half::BF16,
         super::super::dtype::BoolByte
     );
 }

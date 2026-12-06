@@ -9,6 +9,17 @@
 //! - NaN keeps its sign and the top payload bits with the quiet bit set (the F16C instruction);
 //!   torch's scalar tail path writes 0x7E00 instead, so only the default NaN is bitwise.
 
+/// The bits of one bfloat16 value (the high half of a float32): held, promoted exactly.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BF16(pub u16);
+
+impl BF16 {
+    pub fn to_f32(self) -> f32 {
+        f32::from_bits(u32::from(self.0) << 16)
+    }
+}
+
 /// The bits of one binary16 value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

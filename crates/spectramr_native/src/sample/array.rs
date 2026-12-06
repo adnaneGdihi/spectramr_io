@@ -8,7 +8,7 @@
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
-use super::super::core::half::F16;
+use super::super::core::half::{BF16, F16};
 use super::super::core::limits::try_zeroed;
 use super::super::core::reader::Sample;
 use super::super::core::shape::{c_strides, numel};
@@ -18,11 +18,16 @@ use std::borrow::Cow;
 /// The data of an `Array`, one variant per element type the plane holds.
 #[derive(Clone, Debug)]
 pub enum Data<'a> {
+    I8(Cow<'a, [i8]>),
     U8(Cow<'a, [u8]>),
     I16(Cow<'a, [i16]>),
     U16(Cow<'a, [u16]>),
     I32(Cow<'a, [i32]>),
+    U32(Cow<'a, [u32]>),
+    I64(Cow<'a, [i64]>),
+    U64(Cow<'a, [u64]>),
     F16(Cow<'a, [F16]>),
+    BF16(Cow<'a, [BF16]>),
     F32(Cow<'a, [f32]>),
     F64(Cow<'a, [f64]>),
     C64(Cow<'a, [Complex<f32>]>),
@@ -59,18 +64,24 @@ macro_rules! elem {
         }
     )*};
 }
-elem!(u8 => U8, i16 => I16, u16 => U16, i32 => I32, F16 => F16, f32 => F32, f64 => F64,
-      Complex<f32> => C64, Complex<f64> => C128);
+elem!(i8 => I8, u8 => U8, i16 => I16, u16 => U16, i32 => I32, u32 => U32, i64 => I64,
+      u64 => U64, F16 => F16, BF16 => BF16, f32 => F32, f64 => F64, Complex<f32> => C64,
+      Complex<f64> => C128);
 
 /// Runs `$e` with `$c` bound to the buffer of whichever variant `$d` holds.
 macro_rules! each {
     ($d:expr, $c:ident => $e:expr) => {
         match $d {
+            Data::I8($c) => $e,
             Data::U8($c) => $e,
             Data::I16($c) => $e,
             Data::U16($c) => $e,
             Data::I32($c) => $e,
+            Data::U32($c) => $e,
+            Data::I64($c) => $e,
+            Data::U64($c) => $e,
             Data::F16($c) => $e,
+            Data::BF16($c) => $e,
             Data::F32($c) => $e,
             Data::F64($c) => $e,
             Data::C64($c) => $e,
@@ -78,6 +89,9 @@ macro_rules! each {
         }
     };
 }
+
+// Byte views and dtype-dispatched construction (the macro above is in scope there).
+mod bytes;
 
 fn dtype_of<T: PlaneElem>(_: &[T]) -> DType {
     T::DTYPE
@@ -203,6 +217,10 @@ impl<'a> Array<'a> {
 
     pub fn is_borrowed(&self) -> bool {
         each!(&self.data, c => matches!(c, Cow::Borrowed(_)))
+    }
+
+    pub fn into_data(self) -> Data<'a> {
+        self.data
     }
 
     pub fn data(&self) -> &Data<'a> {

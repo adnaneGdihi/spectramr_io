@@ -11,6 +11,7 @@
 //! "owned" (`_plane_call_owned`): no copy of their own, copy-on-write images materialised before
 //! Python code sees them. Images still shared at the end of a call are materialised then.
 
+use super::chain;
 use super::image::ImageCore;
 use super::subject::SubjectCore;
 use super::tensor::torch;
@@ -91,6 +92,28 @@ fn call<'py>(
         return Ok(data.clone());
     }
     let (subject, kind) = parse(slf, data)?;
+    if let Ok(core) = subject.cast::<SubjectCore>()
+        && let Some((plan, node)) = chain::plan_of(slf.as_any())?
+    {
+        if p < 1.0 && !chain::gate_passes(slf.as_any(), core)? {
+            return Ok(data.clone());
+        }
+        // `Crop` copies its patch itself (`_copy_patch`) and runs with the base copy off.
+        let copy_patch = slf
+            .getattr("_copy_patch")
+            .is_ok_and(|v| v.is_truthy().unwrap_or(false));
+        let copied = !owned && (copy_patch || slf.getattr("copy")?.is_truthy()?);
+        let work = if copied {
+            subject.call_method1("_plane_copy", (false,))?
+        } else {
+            subject
+        };
+        let out = chain::run(&plan, &node, &work, true)?;
+        if copied {
+            out.call_method0("_plane_materialize")?;
+        }
+        return give_back(out, kind);
+    }
     if p < 1.0 {
         let u: f64 = slf
             .call_method1("_plane_draw_probability", (&subject,))?
@@ -145,6 +168,11 @@ fn call<'py>(
     if copied && transformed.is_instance_of::<SubjectCore>() {
         transformed.call_method0("_plane_materialize")?;
     }
+    give_back(transformed, kind)
+}
+
+/// The transformed subject as the kind of input the call was given.
+fn give_back(transformed: Bound<'_, PyAny>, kind: Kind) -> PyResult<Bound<'_, PyAny>> {
     match kind {
         Kind::Subject | Kind::Other => Ok(transformed),
         Kind::Image => transformed.get_item("image"),

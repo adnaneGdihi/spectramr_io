@@ -18,6 +18,8 @@ pub enum DType {
     U64,
     /// IEEE binary16 (`core::half::F16`): a held precision only, never computed in.
     F16,
+    /// bfloat16 (`core::half::BF16`), torch's: held by plane images, promoted to float32.
+    BF16,
     F32,
     F64,
     C64,
@@ -28,7 +30,7 @@ impl DType {
     pub fn size(self) -> usize {
         match self {
             DType::Bool | DType::I8 | DType::U8 => 1,
-            DType::I16 | DType::U16 | DType::F16 => 2,
+            DType::I16 | DType::U16 | DType::F16 | DType::BF16 => 2,
             DType::I32 | DType::U32 | DType::F32 => 4,
             DType::I64 | DType::U64 | DType::F64 | DType::C64 => 8,
             DType::C128 => 16,
@@ -48,6 +50,7 @@ impl DType {
             DType::I64 => "int64",
             DType::U64 => "uint64",
             DType::F16 => "float16",
+            DType::BF16 => "bfloat16",
             DType::F32 => "float32",
             DType::F64 => "float64",
             DType::C64 => "complex64",
@@ -59,7 +62,7 @@ impl DType {
     pub fn from_name(name: &str) -> Option<DType> {
         use DType::*;
         [
-            Bool, I8, U8, I16, U16, I32, U32, I64, U64, F16, F32, F64, C64, C128,
+            Bool, I8, U8, I16, U16, I32, U32, I64, U64, F16, BF16, F32, F64, C64, C128,
         ]
         .into_iter()
         .find(|d| d.name() == name)

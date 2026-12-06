@@ -4,13 +4,12 @@
 //! the whole image's statistic. A constant an integer dtype cannot hold, and bfloat16 (which
 //! numpy, the owner's path, cannot pad), are refused by name.
 
-use super::super::super::core::dtype::{BoolByte, DType};
-use super::super::super::core::error::{Error, Result};
-use super::super::super::core::half::F16;
-use super::super::super::core::reader::{Sample, as_bytes, cast};
-use super::super::super::kernels::math::fill::{Fill, fill_for};
-use super::super::super::kernels::math::pad::PadMode;
-use super::super::plane::torch_dtype;
+use super::super::core::dtype::{BoolByte, DType};
+use super::super::core::error::{Error, Result};
+use super::super::core::half::F16;
+use super::super::core::reader::{Sample, as_bytes, cast};
+use super::super::kernels::math::fill::{Fill, fill_for};
+use super::super::kernels::math::pad::PadMode;
 use num_complex::Complex;
 
 fn of<T: Fill + Sample>(mode: PadMode, value: f64, src: &[u8]) -> Result<Vec<u8>> {
@@ -19,9 +18,9 @@ fn of<T: Fill + Sample>(mode: PadMode, value: f64, src: &[u8]) -> Result<Vec<u8>
     Ok(as_bytes(std::slice::from_ref(&v)).to_vec())
 }
 
-/// The fill bytes of `mode` for a tensor of dtype `dtype` (torch's name) whose bytes are `src`.
+/// The fill bytes of `mode` for an array of dtype `dtype` whose bytes are `src`.
 pub fn fill_bytes(
-    dtype: &str,
+    dtype: DType,
     itemsize: usize,
     mode: PadMode,
     value: f64,
@@ -30,7 +29,7 @@ pub fn fill_bytes(
     if !mode.is_fill() {
         return Ok(vec![0; itemsize]);
     }
-    match torch_dtype(dtype) {
+    match Some(dtype) {
         Some(DType::F32) => of::<f32>(mode, value, src),
         Some(DType::F64) => of::<f64>(mode, value, src),
         Some(DType::F16) => of::<F16>(mode, value, src),
@@ -42,8 +41,11 @@ pub fn fill_bytes(
         Some(DType::I64) => of::<i64>(mode, value, src),
         Some(DType::I8) => of::<i8>(mode, value, src),
         Some(DType::Bool) => of::<BoolByte>(mode, value, src),
-        _ => Err(Error::Unsupported(format!(
-            "padding {dtype} data: the owner pads through numpy, which has no {dtype}"
-        ))),
+        _ => {
+            let name = format!("torch.{}", dtype.name());
+            Err(Error::Unsupported(format!(
+                "padding {name} data: the owner pads through numpy, which has no {name}"
+            )))
+        }
     }
 }
