@@ -1060,15 +1060,22 @@ Session 5 (families iii and iv), same protocol, one run (2026-12-05):
 | susceptibility | 9.5 | 9.4 | 1.0x | 5.1 | 9.0 | **0.56x (slower)** |
 | b0_drift | 31.0 | 14.4 | 2.2x | 17.7 | 6.4 | 2.8x |
 
-Session 6 (2026-12-05, same CPU, `degrade_ops.py`, 3 warm-ups, median of 9, two interleaved runs
-each): `grid_sample` now makes each point's taps once and reads them for every channel and both
-parts of a complex sample, row-parallel, writing the output directly (no part planes, no zero-filled
-k-space, grids built when a pose is rendered). The times did not move (native ms, before → after,
-the two runs): rigid_motion t=1 440/421 → 415/438, t=4 171/153 → 203/164; b0_geometric_distortion
-t=1 51/51 → 50/50, t=4 19/19 → 25/19; respiratory_motion t=1 499/494 → 501/513, t=4 207/176 →
-270/199; local_intermittent_motion t=1 119/90 → 102/106, t=4 51/39 → 53/51. The sampler alone
-(f32, 16 x 320 x 320) is 24 ms at t=1 either way: it is bound by its scattered source reads, not
-by the tap arithmetic. The change saves memory, not time.
+Session 6 (2026-12-05, i5-1145G7, `degrade_ops.py`, 3 warm-ups, median of 9, two interleaved
+before/after runs): `grid_sample` makes each point's taps once and reads them for every channel and
+both parts of a complex sample (before: once per channel and part, 32 times for 16 coils),
+row-parallel, writing the output directly (no part planes, no zero-filled k-space, grids built
+when a pose is rendered). Both builds dispatch the loops to AVX-512 or AVX2+FMA. Native ms, before → after,
+the two runs, and the owner's range over the four runs:
+
+| cell | t=1 before | t=1 after | owner t=1 | t=4 before | t=4 after | owner t=4 |
+|---|---|---|---|---|---|---|
+| rigid_motion | 419 / 456 | 137 / 130 | 407-419 | 154 / 166 | 59 / 55 | 166-222 |
+| b0_geometric_distortion | 50 / 52 | 8.3 / 8.4 | 16.6-17.8 | 19.6 / 27.5 | 4.1 / 3.6 | 17.0-19.0 |
+| respiratory_motion | 494 / 544 | 126 / 127 | 255-350 | 172 / 175 | 53 / 56 | 234-264 |
+| local_intermittent_motion | 89 / 110 | 36 / 36 | 61-79 | 36 / 41 | 22 / 17 | 53-66 |
+| respiratory_motion, 16 x 1 | 483 / 515 | 376 / 385 | | 506 / 520 | 372 / 511 | |
+
+The `16 x 1` layout rebuilds a level's grid per sample (one alive at a time); it is still faster.
 
 Before session 6, cause not profiled: the three warps ran native `grid_sample` (scalar, bitwise with torch's
 FMA order) on the real and imaginary parts as two passes, with one `warp_slab` per used breathing
