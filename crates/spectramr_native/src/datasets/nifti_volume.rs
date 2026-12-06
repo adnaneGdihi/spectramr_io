@@ -12,8 +12,8 @@
 //! - Affines: the primary's header affine; the target keeps its own when `np.allclose` to it,
 //!   else takes the primary's (`_enforce_consistent_affines`).
 //!
-//! `BidsPairedDataset` (family `bids_paired`) reads the same way, whole, with the identity affine
-//! on both images (the owner passes none), then `subject_id` and `contrast`.
+//! `BidsPairedDataset` (family `bids_paired`) and `FieldRefDataset` (`field_ref`) read the same
+//! way, whole, with the identity affine on every image (the owners pass none).
 //!
 //! Equivalence: bitwise (a read, a cast and a permutation). Peak memory: the read selection plus
 //! one converted copy per image.
@@ -172,33 +172,37 @@ impl Family for UniversalNifti {
     }
 }
 
-/// `BidsPairedDataset`: the precision plan.
-pub struct BidsPaired {
+/// `BidsPairedDataset` and `FieldRefDataset`: whole NIfTI images with the identity affine,
+/// `input` the entry's file, then each link as the image of its role in link order; without a
+/// `target` link the target is a copy of the input (`anatomy.clone()`).
+pub struct NiftiImages {
     plan: PrecisionPlan,
 }
 
-impl Family for BidsPaired {
+impl Family for NiftiImages {
     fn parse(o: &Options<'_>) -> Result<Self> {
-        Ok(BidsPaired {
+        Ok(NiftiImages {
             plan: o.precision()?,
         })
     }
 
     fn item(&self, _i: usize, e: &Entry, _key: &Key) -> Result<Item> {
-        let target = e
-            .links
-            .iter()
-            .find(|(r, _)| r == "target")
-            .ok_or_else(|| Error::Value(format!("BIDS pair entry {}: no target", e.path)))?;
-        let image = |path: &str| -> Result<Slot<'static>> {
-            let (x, _) = volume(path, None, &self.plan)?;
+        let read = |path: &str| volume(path, None, &self.plan).map(|(x, _)| x);
+        let image = |x: Array<'static>| -> Result<Slot<'static>> {
             Image::new(x, None, Kind::Scalar, Domain::Image).map(Slot::Image)
         };
-        let mut slots = vec![
-            ("input".to_owned(), image(&e.path)?),
-            ("target".to_owned(), image(&target.1)?),
-        ];
-        let mut order = vec!["input".to_owned(), "target".to_owned()];
+        let input = read(&e.path)?;
+        let mut slots = Vec::new();
+        if !e.links.iter().any(|(r, _)| r == "target") {
+            let mut copy = Array::zeros_of(input.dtype(), input.shape())?;
+            copy.bytes_mut()?.copy_from_slice(input.bytes());
+            slots.push(("target".to_owned(), image(copy)?));
+        }
+        slots.insert(0, ("input".to_owned(), image(input)?));
+        for (role, path) in &e.links {
+            slots.push((role.clone(), image(read(path)?)?));
+        }
+        let mut order: Vec<String> = slots.iter().map(|(k, _)| k.clone()).collect();
         stamp(&mut slots, &mut order, &e.meta);
         Ok(Item {
             subject: Subject::new(slots)?,

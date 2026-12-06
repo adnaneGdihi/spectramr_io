@@ -56,6 +56,16 @@ pub const BIDS_PAIRED: Planned = Planned {
     )],
 };
 
+/// `FieldRefDataset` (`field_ref`): as `BIDS_PAIRED`.
+pub const FIELD_REF: Planned = Planned {
+    class: "FieldRefDataset",
+    owner: "field_ref_dataset.py",
+    options: &[(
+        "file_format",
+        "a {value} file (only .nii and .nii.gz are read)",
+    )],
+};
+
 /// `M4RawRepetitionDataset` (`m4raw_repetition`).
 pub const M4RAW: Planned = Planned {
     class: "M4RawRepetitionDataset",

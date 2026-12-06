@@ -1370,7 +1370,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 5 | ContrastAwarePairedDataset | contrast_aware.py:271 | C | NIfTI | record: `input`, `target`, `has_target`, field pair | manifest; bidirectional swap | planned (C) |
 | 6 | ContrastGrid / ContentKey | contrast_grid.py:132,110 | H | filenames | no item (Sim2Rank reference grid) | (subject, contrast) | Python by design: configuration, a filename lookup for Sim2Rank; serves no item and reads no sample |
 | 7 | CorticalSurfaceDataset | cortical_surface_dataset.py:64 | D | npy, GIFTI/CIFTI/curv | #12 dict + flatten grid | sibling grid file | planned (last): Rust readers under `core/` behind `reader::Reader` (CIFTI on the NIfTI-2 header code; GIFTI on the existing gzip/base64/XML pieces; FreeSurfer curv) |
-| 8 | FieldRefDataset | field_ref_dataset.py:79 | D | NIfTI | file: `input`/`target` anatomy, `b0_map`, `b1_map` | shared field maps | planned (D) |
+| 8 | FieldRefDataset | field_ref_dataset.py:79 | D | NIfTI | file: `input`/`target` anatomy, `b0_map`, `b1_map` | shared field maps | **ported** (`datasets/nifti_volume.rs`, family `field_ref`, row 2's), below; every option served; a non-NIfTI file raises by name |
 | 9 | FlowSample | flow_sample.py:24 | F | — | TypedDict of #10 | — | Python by design: a type declaration, no code runs per item |
 | 10 | FlowSyntheticDataset | flow_synthetic_dataset.py:35 | F | synthetic | readout slice: `input`/`target` c64 (C,E,T,H,W), `mask`, `coil_maps`, `velocity` | input = target * mask | planned (F); seeded per (split, subject) |
 | 11 | FMRIBoldSeriesDataset | fmri_bold_series_dataset.py:38 | D | NIfTI, npy | file: `input`/`target` (T,H,W,D), `tr`, `phase_encode_axis` | sibling by suffix | planned (D) |
@@ -1407,9 +1407,9 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 42 | split modules | splits/*.py | H | — | — | — | Python by design: configuration, decides which records each split holds; serves no item |
 | 43 | staging | staging/*.py | H | filesystem | — | — | Python by design: copies files before the run; serves no item |
 
-Counts: ported 14 (rows 16 and 37, partial, row 37 for `fastmri_h5` and `nifti`; rows 17 and 20,
-the draws of row 16; rows 15, 18 and 19, its stores; rows 2, 14, 21, 22, 23, 31 and 35, row 35 for
-`.npy` only), planned 23, Python by
+Counts: ported 15 (rows 16 and 37, partial, row 37 for `fastmri_h5` and `nifti`; rows 17 and 20,
+the draws of row 16; rows 15, 18 and 19, its stores; rows 2, 8, 14, 21, 22, 23, 31 and 35, row 35
+for `.npy` only), planned 22, Python by
 design 6 (rows 6, 9, 34, 40, 42, 43: configuration, routing or a type, with no per-item data
 work), not portable 0. Rows 1 and 13 wait on `kernels/nufft` for their adjoint only.
 
@@ -1423,8 +1423,8 @@ does not list raises `ValueError`. Listed: `UniversalMRIDataset` (`io_strategy` 
 `fastmri_h5`, `paired_io_strategy`, `image_domain_crop_or_pad`, `coil_map_source` with
 `missing='estimate'`, a loaded `sensitivity_path`); `UniversalMRIDataset` on `nifti`
 (`universal_nifti`: a non-nifti `paired_io_strategy`, a coil mode other than `none`, a
-`coil_plan`, a map store, a loaded `sensitivity_path`, a non-NIfTI file); `BidsPairedDataset` (a
-non-NIfTI file); `M4RawRepetitionDataset` (the cross-contrast
+`coil_plan`, a map store, a loaded `sensitivity_path`, a non-NIfTI file); `BidsPairedDataset` and
+`FieldRefDataset` (a non-NIfTI file); `M4RawRepetitionDataset` (the cross-contrast
 route, the r2r target modes, `nex_registration` without a shift store, `coil_maps_missing:
 estimate`, a published covariance without a store, `substitute_unreadable_groups`, the loader's
 snapshot records); `SliceDataset` (a non-`.npy` file). Two refusals stay in Python because they
@@ -1738,7 +1738,7 @@ both sides, is not timed. The owner's worker-process peaks were not separated fr
 pages (`RUSAGE_CHILDREN` reports the forked parent's ~770 MiB), so they are not compared. Not
 measured: a second run, cold page cache, the cluster.
 
-**Row 37 on `nifti`, and row 2** (`datasets/nifti_volume.rs`). The routes `nifti` and
+**Row 37 on `nifti`, rows 2 and 8** (`datasets/nifti_volume.rs`). The routes `nifti` and
 `nifti_paired` build `UniversalMRIDataset(io_strategy="nifti", paired_io_strategy="nifti" or
 None)`; the plane shell picks the `universal_nifti` family for `io_strategy` `nifti` or
 `paired_nifti` (the factory's two names for `NiftiStrategy`). The item reads the entry's file
@@ -1757,10 +1757,13 @@ stamps (`physics`, `source_path`, `has_target`, `path`, `file_id`, ...). No `vox
 `.nii`/`.nii.gz` (the owner's facade would read it as its own format). `image_domain_crop_or_pad`
 raises the owner's `ValueError` text at construction instead of at the item. `BidsPairedDataset`
 reads each record's `input` and `target` whole the same way, with the identity affine on both (the
-owner passes none), then `subject_id` and `contrast`. Bitwise against the owners for 2-D to 4-D
+owner passes none), then `subject_id` and `contrast`; `FieldRefDataset` is the same family
+(`NiftiImages`): its anatomy as `input`, a copy as `target` (the owner's `clone()`, its own
+storage), then `b0_map` and `b1_map` when the record names them. Bitwise against the owners for 2-D to 4-D
 files, whole and sliced, int16, uint8, uint16, float32, float64, scaled int16 and complex64,
 `.nii` and `.nii.gz`, paired and unpaired, in all four precision modes, and the loader's thread
-count (0, 1, 4) changes nothing (`test_universal_nifti.py`, `test_bids_paired.py`). No float64
+count (0, 1, 4) changes nothing (`test_universal_nifti.py`, `test_bids_paired.py`,
+`test_field_ref.py`). No float64
 scaling site: `NiftiStrategy` scales a slice in float64 and rounds once to float32, which the
 reader reproduces; it never returns `get_fdata` float64.
 

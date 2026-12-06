@@ -83,8 +83,13 @@ const REGISTRY: &[(&str, Build, Option<&Planned>)] = &[
     ),
     (
         "bids_paired",
-        build::<super::nifti_volume::BidsPaired>,
+        build::<super::nifti_volume::NiftiImages>,
         Some(&super::planned::BIDS_PAIRED),
+    ),
+    (
+        "field_ref",
+        build::<super::nifti_volume::NiftiImages>,
+        Some(&super::planned::FIELD_REF),
     ),
     (
         "m4raw_repetition",
