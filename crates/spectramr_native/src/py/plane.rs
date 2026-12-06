@@ -255,12 +255,25 @@ impl<'a, 'py> Params<'a, 'py> {
     }
 
     pub fn done(self) -> PyResult<()> {
-        for k in self.d.into_iter().flat_map(|d| d.keys()) {
-            let k: String = k.extract()?;
-            if !self.used.contains(&k.as_str()) {
-                return Err(PyValueError::new_err(format!("unknown parameter {k:?}")));
-            }
-        }
-        Ok(())
+        self.d.map_or(Ok(()), |d| {
+            refuse_unknown(d, &self.used, |k| {
+                PyValueError::new_err(format!("unknown parameter {k:?}"))
+            })
+        })
     }
+}
+
+/// Refuses the first key of `d` outside `known`, with the caller's exception and text.
+pub fn refuse_unknown(
+    d: &Bound<'_, PyDict>,
+    known: &[&str],
+    refuse: impl Fn(&str) -> PyErr,
+) -> PyResult<()> {
+    for k in d.keys() {
+        let k: String = k.extract()?;
+        if !known.contains(&k.as_str()) {
+            return Err(refuse(&k));
+        }
+    }
+    Ok(())
 }

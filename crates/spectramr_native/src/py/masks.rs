@@ -8,7 +8,7 @@ use super::super::masks::line_draw::random_gap_lines;
 use super::super::masks::line_sets::LinePlan;
 use super::super::masks::{self, rank};
 use super::super::rng::Stream;
-use super::plane::{Params, err, no_overlap, threads_of};
+use super::plane::{Params, err, no_overlap, refuse_unknown, threads_of};
 use super::{c_slice, c_slice_mut};
 use numpy::{
     PyReadonlyArray1, PyReadonlyArray3, PyReadwriteArray1, PyReadwriteArray2, PyReadwriteArray3,
@@ -95,14 +95,9 @@ fn ints(d: &Bound<'_, PyDict>, k: &str) -> PyResult<Vec<i64>> {
 }
 
 fn draws(d: &Bound<'_, PyDict>, keys: &[&str]) -> PyResult<Vec<Vec<i64>>> {
-    for k in d.keys() {
-        let k: String = k.extract()?;
-        if !keys.contains(&k.as_str()) {
-            return Err(PyValueError::new_err(format!(
-                "unknown draw {k:?}; one of {keys:?}"
-            )));
-        }
-    }
+    refuse_unknown(d, keys, |k| {
+        PyValueError::new_err(format!("unknown draw {k:?}; one of {keys:?}"))
+    })?;
     keys.iter().map(|k| ints(d, k)).collect()
 }
 
