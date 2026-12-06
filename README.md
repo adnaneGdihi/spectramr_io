@@ -1199,6 +1199,13 @@ The two HDF5 rows ran three times (2026-12-05, load 1.5 to 2.7); the plane's fir
 (185) is an outlier the two repeats and a direct timing (20 ms, as `write_npy`) do not show.
 `write_kspace_volume` MiB/s counts one of the two complex volumes; the plane ran one thread.
 
+`WriterService.cast` of the 320x320x32 float32 volume (no file; owner = numpy, plane =
+`cast_output`), two runs, 2026-12-05, load 4.8 to 5.7: to int16 owner 1801 / 1327 MiB/s, plane 578 /
+464 (the plane is about 3x slower: one element at a time through the source-type enum and the
+NaN/bound checks, where numpy runs vectorised `rint`, `clip` and a cast; a branch-free typed loop
+per (source, target) is the next step); to float16 owner 1347 / 794, plane 1466 / 1116. Peak RSS
+owner 641 to 660 MiB (torch import), plane 74 MiB.
+
 Peak RSS is `ru_maxrss` of the child and is dominated by imports: the owner's module imports torch
 (about 560 MiB more than the plane's process). The writes themselves were not isolated: the
 high-water mark before the first write already holds the float64/complex128 temporaries that built

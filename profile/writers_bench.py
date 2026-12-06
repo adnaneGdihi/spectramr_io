@@ -38,7 +38,7 @@ SUFFIX = {
 
 def _input(case: str) -> np.ndarray:
     r = np.random.default_rng(0)
-    if case.startswith("vol"):
+    if case.startswith(("vol", "cast")):
         return r.standard_normal((320, 320, 32)).astype(np.float32)
     shape = (16, 320, 320)
     return (r.standard_normal(shape) + 1j * r.standard_normal(shape)).astype(np.complex64)

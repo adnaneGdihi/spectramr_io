@@ -18,6 +18,7 @@ use super::super::core::strided::View;
 use super::super::kernels::math::elementwise::same_len;
 
 const CHUNK: usize = 1 << 14;
+const RNE: f64 = 6_755_399_441_055_744.0;
 
 /// What a NaN becomes in an integer output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,18 +140,30 @@ pub fn check(src: DType, target: &str, int_bounds: Option<(i128, i128)>) -> Resu
     Ok(())
 }
 
-/// The clip bounds as the source float dtype holds them.
-fn float_bounds(v: Val, lo: i128, hi: i128) -> (f64, f64) {
-    let held = |b: i128| match v {
-        Val::H(_) => F16::from_f32(b as f32).to_f64(),
-        _ => b as f64,
-    };
-    (held(lo), held(hi))
+/// An integer target's bounds, exact and as a float16 source holds them, computed once.
+#[derive(Clone, Copy)]
+struct Bounds {
+    lo: i128,
+    hi: i128,
+    exact: (f64, f64),
+    half: (f64, f64),
 }
 
-fn to_int(v: Val, lo: i128, hi: i128, nan: NanRule, t: &str) -> Result<i128> {
+impl Bounds {
+    fn new((lo, hi): (i128, i128)) -> Self {
+        let half = |b: i128| F16::from_f32(b as f32).to_f64();
+        Bounds {
+            lo,
+            hi,
+            exact: (lo as f64, hi as f64),
+            half: (half(lo), half(hi)),
+        }
+    }
+}
+
+fn to_int(v: Val, b: Bounds, nan: NanRule, t: &str) -> Result<i64> {
     let x = match v {
-        Val::Int(i) => return Ok(i.clamp(lo, hi)),
+        Val::Int(i) => return Ok(i.clamp(b.lo, b.hi) as i64),
         Val::H(h) => h.to_f64(),
         Val::S(s) => f64::from(s),
         Val::D(d) => d,
@@ -163,20 +176,36 @@ fn to_int(v: Val, lo: i128, hi: i128, nan: NanRule, t: &str) -> Result<i128> {
             ))),
         };
     }
-    let (flo, fhi) = float_bounds(v, lo, hi);
-    let c = x.round_ties_even().max(flo).min(fhi);
-    if c < lo as f64 || c > hi as f64 {
+    let (flo, fhi) = if matches!(v, Val::H(_)) {
+        b.half
+    } else {
+        b.exact
+    };
+    // Rounding commutes with a clip to integer bounds; once clipped, adding and removing 1.5 * 2^52
+    // rounds half to even exactly, where `round_ties_even` is a libm call below SSE4.1.
+    let c = x.max(flo).min(fhi);
+    let c = if c.is_finite() { (c + RNE) - RNE } else { c };
+    if c < b.exact.0 || c > b.exact.1 {
         return Err(Error::Value(format!(
             "float16 {x} clips to {c}, outside {t}: float16 cannot hold the bound, so numpy's \
              cast is undefined"
         )));
     }
-    Ok(c as i128)
+    // `as i128` would be a compiler-rt call per element; the clipped value fits i64.
+    Ok(c as i64)
+}
+
+/// One rounding to f32, through i64 (a single instruction) whenever the value fits.
+fn int_f32(i: i128) -> f32 {
+    match i64::try_from(i) {
+        Ok(i) => i as f32,
+        Err(_) => i as f32,
+    }
 }
 
 fn to_f16(v: Val) -> F16 {
     match v {
-        Val::Int(i) => F16::from_f32(i as f32),
+        Val::Int(i) => F16::from_f32(int_f32(i)),
         Val::H(h) => h,
         Val::S(s) => F16::from_f32_numpy(s),
         Val::D(d) => F16::from_f64_numpy(d),
@@ -185,7 +214,7 @@ fn to_f16(v: Val) -> F16 {
 
 fn to_f32(v: Val) -> f32 {
     match v {
-        Val::Int(i) => i as f32,
+        Val::Int(i) => int_f32(i),
         Val::H(h) => h.to_f32(),
         Val::S(s) => s,
         Val::D(d) => d as f32,
@@ -247,8 +276,8 @@ pub fn cast(view: &View, src: DType, big: bool, nan: NanRule, out: Out) -> Resul
     let t = target_name(&out);
     let ib = bounds(&out);
     check(src, t, ib)?;
-    let (lo, hi) = ib.unwrap_or((0, 0));
-    let int = move |v| to_int(v, lo, hi, nan, t);
+    let b = Bounds::new(ib.unwrap_or((0, 0)));
+    let int = move |v| to_int(v, b, nan, t);
     match out {
         Out::F16(d) => by_source(view, src, big, d, |v| Ok(to_f16(v))),
         Out::F32(d) => by_source(view, src, big, d, |v| Ok(to_f32(v))),

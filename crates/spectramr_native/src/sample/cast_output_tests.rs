@@ -85,3 +85,16 @@ fn complex_is_refused_with_the_owner_message() {
     let e = check(DType::C64, "int16", None);
     assert!(matches!(e, Err(Error::Value(m)) if m.starts_with("casting a complex array to int16")));
 }
+
+#[test]
+fn the_add_subtract_rounding_is_half_to_even_on_every_half_in_range() {
+    let halves: Vec<f64> = (-140_000..140_000).map(|k| k as f64 * 0.5).collect();
+    let got = i16_of(&halves, NanRule::Raise).unwrap();
+    for (x, g) in halves.iter().zip(got) {
+        assert_eq!(
+            g as f64,
+            x.round_ties_even().clamp(-32768.0, 32767.0),
+            "{x}"
+        );
+    }
+}
