@@ -32,6 +32,13 @@ impl InputDraw {
         }
         match o.text("input_repetition")? {
             "random" => {
+                if target == TargetMode::ComplexMean {
+                    return Err(Error::Value(
+                        "[M4Raw] input_repetition='random' is not read under \
+                         target_mode='complex_mean'"
+                            .into(),
+                    ));
+                }
                 let pair_seed = o.maybe_int("pair_seed")?;
                 let keyed = matches!(target, TargetMode::RepPair | TargetMode::SameRepetition);
                 if keyed != pair_seed.is_some() || pair_seed.is_some_and(|s| s < 0) {
@@ -92,23 +99,18 @@ pub fn draw(
         )?;
         Ok(out[0] as usize)
     };
-    let keyed_root = || {
-        pair_seed.ok_or_else(|| {
-            Error::Value(format!(
-                "[M4Raw] input_repetition='random' under target_mode={target:?} needs pair_seed"
-            ))
-        })
-    };
-    match target {
-        TargetMode::RepPair => {
-            let (k, j) = ordered_pair(n, below(OP_PAIR, Some(keyed_root()?), n * (n - 1))?);
+    // `parse` proved the state: a seed exactly under the keyed modes, never `complex_mean`.
+    match (target, pair_seed) {
+        (TargetMode::RepPair, root @ Some(_)) => {
+            let (k, j) = ordered_pair(n, below(OP_PAIR, root, n * (n - 1))?);
             Ok((k, Some(j)))
         }
-        TargetMode::SameRepetition => Ok((below(OP_INPUT, Some(keyed_root()?), n)?, None)),
-        TargetMode::PhaseAlignedMean => Ok((below(OP_INPUT, None, n)?, None)),
-        TargetMode::ComplexMean => Err(Error::Value(
-            "[M4Raw] input_repetition='random' is not read under target_mode='complex_mean'".into(),
-        )),
+        (TargetMode::SameRepetition, root @ Some(_)) => Ok((below(OP_INPUT, root, n)?, None)),
+        (TargetMode::PhaseAlignedMean, None) => Ok((below(OP_INPUT, None, n)?, None)),
+        (t, s) => Err(Error::Runtime(format!(
+            "[M4Raw] InputDraw::Random {{ pair_seed: {s:?} }} under target_mode={t:?} was not \
+             made by InputDraw::parse"
+        ))),
     }
 }
 

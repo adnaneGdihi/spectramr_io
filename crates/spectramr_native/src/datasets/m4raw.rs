@@ -89,14 +89,6 @@ fn acquired_support<T: Real + PlaneElem>(
     )
 }
 
-/// What `load` gave: the repetitions, their link positions, the link count, the owner's notes.
-struct Loaded {
-    arrays: Vec<Array<'static>>,
-    positions: Vec<usize>,
-    n_paths: usize,
-    notes: Vec<String>,
-}
-
 /// The entry's stamps, a per-link one (a list under a random input) as the served link's value.
 fn stamps(e: &Entry, o: &Options, link: usize) -> Result<Vec<(String, Meta)>> {
     if o.draw == InputDraw::First {
@@ -117,40 +109,65 @@ fn stamps(e: &Entry, o: &Options, link: usize) -> Result<Vec<(String, Meta)>> {
         .collect()
 }
 
+/// The owner's load messages carry the slice; its repetition context does not.
+fn with_slice(context: &str, e: &Entry) -> String {
+    match e.slice {
+        Some(s) => format!("{context} slice={s}"),
+        None => context.to_owned(),
+    }
+}
+
+/// The owner's note when some but not all repetitions loaded.
+fn partial_load(context: &str, l: &Linked) -> Vec<String> {
+    if l.failures.is_empty() {
+        return Vec::new();
+    }
+    let (n_paths, n, k) = (l.n_links, l.n_links as f64, l.arrays.len() as f64);
+    vec![format!(
+        "[M4Raw] {context}: {} of {n_paths} repetitions unreadable — the NEX target is an \
+         average of {k}, so its SNR boost is sqrt({k})={:.2}, not sqrt({n_paths})={:.2}. \
+         Failures: {}",
+        l.failures.len(),
+        k.sqrt(),
+        n.sqrt(),
+        l.failures.join("; ")
+    )]
+}
+
 fn build<T>(
     idx: usize,
     e: &Entry,
     o: &Options,
     plan: &PrecisionPlan,
-    l: Loaded,
+    l: Linked,
+    context: String,
     key: &Key,
 ) -> Result<Item>
 where
     T: FftReal + Real + PlaneElem,
     Complex<T>: Magnitude<R = T> + PlaneElem,
 {
-    let contrast = match e.meta.iter().find(|(k, _)| k == "contrast") {
-        Some((_, Meta::Str(c))) => c.clone(),
-        _ => "UNKNOWN".into(),
-    };
-    let mut reps = Reps::<T>::new(
-        l.arrays,
-        l.positions,
-        l.n_paths,
-        format!("idx={idx} contrast={contrast}"),
-    )?;
+    let mut notes = partial_load(&with_slice(&context, e), &l);
+    let mut reps = Reps::<T>::new(l.arrays, l.positions, l.n_links, context)?;
     let (k, j) = draw(o.draw, o.target, key, idx, reps.reps.len())?;
     let link = reps.loaded[k];
     reps.put_first(k, j);
     let maps = super::coil_maps::m4raw(e, o.coil_maps, &reps.shape)?;
     let registered = super::m4raw_stores::register(e, o.registration, &mut reps, link)?;
     let (tgt, declined) = target(&reps, o, idx)?;
-    let mut notes = l.notes;
     if let Some(n) = declined {
         notes.push(format!("loo_declined:{n}"));
     }
     let ex = extras(&reps, o, idx, tgt.as_deref())?;
     let rss = o.rss && reps.coils.is_some();
+    if o.rss && o.pe_last.is_some() && reps.coils.is_none() {
+        // The owner drops `acquired_pe_support` here without notice (rule 3: raise instead).
+        return Err(Error::Value(format!(
+            "[M4Raw] {}: phase_encode_axis under coil_processing_mode='rss' serves \
+             acquired_pe_support from coil-resolved k-space only, and this k-space has no coil axis",
+            reps.context
+        )));
+    }
     let s4 = reps.shape4();
     let served = |z: &[Complex<T>]| -> Result<(Vec<T>, [usize; 4])> {
         if rss {
@@ -254,52 +271,26 @@ pub fn item(idx: usize, e: &Entry, o: &Options, plan: &PrecisionPlan, key: &Key)
     let get = |p: &str| {
         read(p, e.slice, "kspace").and_then(|a| a.map(|a| held(a, e.slice, plan)).transpose())
     };
-    let Linked {
-        arrays,
-        positions: loaded,
-        n_links: n_paths,
-        failures,
-    } = read_links(e, "rep", "kspace", Missing::Note, get)?;
+    let l = read_links(e, "rep", "kspace", Missing::Note, get)?;
     let contrast = match e.meta.iter().find(|(k, _)| k == "contrast") {
-        Some((_, Meta::Str(c))) => c.clone(),
-        _ => "UNKNOWN".into(),
+        Some((_, Meta::Str(c))) => c.as_str(),
+        _ => "UNKNOWN",
     };
-    let mut context = format!("idx={idx} contrast={contrast}");
-    if let Some(s) = e.slice {
-        context += &format!(" slice={s}");
-    }
-    if arrays.is_empty() {
+    let context = format!("idx={idx} contrast={contrast}");
+    if l.arrays.is_empty() {
         return Err(skip(
             idx,
             format!(
-                "[M4Raw] {context}: all {n_paths} repetition files failed to load. Failures: {}",
-                failures.join("; ")
+                "[M4Raw] {}: all {} repetition files failed to load. Failures: {}",
+                with_slice(&context, e),
+                l.n_links,
+                l.failures.join("; ")
             ),
         ));
     }
-    let mut notes = Vec::new();
-    if !failures.is_empty() {
-        let (n, k) = (n_paths as f64, arrays.len() as f64);
-        notes.push(format!(
-            "[M4Raw] {context}: {} of {n_paths} repetitions unreadable — the NEX target is an \
-             average of {k}, so its SNR boost is sqrt({k})={:.2}, not sqrt({n_paths})={:.2}. \
-             Failures: {}",
-            failures.len(),
-            k.sqrt(),
-            n.sqrt(),
-            failures.join("; ")
-        ));
-    }
-    let dtype = arrays[0].dtype();
-    let l = Loaded {
-        arrays,
-        positions: loaded,
-        n_paths,
-        notes,
-    };
-    match dtype {
-        DType::C64 => build::<f32>(idx, e, o, plan, l, key),
-        DType::C128 => build::<f64>(idx, e, o, plan, l, key),
+    match l.arrays[0].dtype() {
+        DType::C64 => build::<f32>(idx, e, o, plan, l, context, key),
+        DType::C128 => build::<f64>(idx, e, o, plan, l, context, key),
         d => Err(Error::Type(format!("M4Raw k-space held as {}", d.name()))),
     }
 }
@@ -318,10 +309,6 @@ impl Family for M4Raw {
             options: Options::parse(o)?,
             plan,
         })
-    }
-
-    fn derive(&self, _entries: &mut [Entry]) -> Result<()> {
-        Ok(())
     }
 
     fn draws(&self) -> bool {

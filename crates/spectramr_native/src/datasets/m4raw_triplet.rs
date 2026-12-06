@@ -190,10 +190,6 @@ impl Family for Triplet {
         Ok(Triplet { views, plan })
     }
 
-    fn derive(&self, _entries: &mut [Entry]) -> Result<()> {
-        Ok(())
-    }
-
     fn draws(&self) -> bool {
         matches!(self.views, Views::Drawn(_))
     }

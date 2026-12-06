@@ -19,8 +19,10 @@ pub trait Family: Send + Sync {
     fn parse(o: &Options<'_>) -> Result<Self>
     where
         Self: Sized;
-    /// Values each entry derives from its files at build (no samples read).
-    fn derive(&self, entries: &mut [Entry]) -> Result<()>;
+    /// Values each entry derives from its files at build (no samples read); none by default.
+    fn derive(&self, _entries: &mut [Entry]) -> Result<()> {
+        Ok(())
+    }
     /// Whether `item` reads `key`; when false the binding passes `Missing::Scope` unread.
     fn draws(&self) -> bool {
         false

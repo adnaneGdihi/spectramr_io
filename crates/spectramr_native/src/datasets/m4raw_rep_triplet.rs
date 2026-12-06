@@ -147,10 +147,6 @@ impl Family for RepTriplet {
         Ok(RepTriplet { drawn, plan })
     }
 
-    fn derive(&self, _entries: &mut [Entry]) -> Result<()> {
-        Ok(())
-    }
-
     fn draws(&self) -> bool {
         self.drawn
     }
