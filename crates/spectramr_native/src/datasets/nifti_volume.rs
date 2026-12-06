@@ -13,7 +13,9 @@
 //!   else takes the primary's (`_enforce_consistent_affines`).
 //!
 //! `BidsPairedDataset` (family `bids_paired`) and `FieldRefDataset` (`field_ref`) read the same
-//! way, whole, with the identity affine on every image (the owners pass none).
+//! way, whole, with the identity affine on every image (the owners pass none);
+//! `OracleBssfpDataset` and `FMRIBoldSeriesDataset` are the same family in their own shapes
+//! (`nifti_shapes`).
 //!
 //! Equivalence: bitwise (a read, a cast and a permutation). Peak memory: the read selection plus
 //! one converted copy per image.
@@ -31,7 +33,7 @@ use super::family::{Family, Key};
 use super::held::held;
 use super::index::Entry;
 use super::item::{Item, Link};
-use super::nifti_shapes::{Shape, bssfp_map, bssfp_stack};
+use super::nifti_shapes::{Shape, bssfp_map, bssfp_stack, series};
 use super::options::Options;
 use super::steps::stamp;
 use std::path::Path;
@@ -54,7 +56,7 @@ fn select(slice: Option<i64>) -> Selector {
 }
 
 /// The real part of a complex array (torch's complex-to-real cast); a real array as it is.
-fn real_part(a: Array<'static>) -> Result<Array<'static>> {
+pub(super) fn real_part(a: Array<'static>) -> Result<Array<'static>> {
     let (part, to) = match a.dtype() {
         DType::C64 => (4, DType::F32),
         DType::C128 => (8, DType::F64),
@@ -173,10 +175,11 @@ impl Family for UniversalNifti {
     }
 }
 
-/// `BidsPairedDataset`, `FieldRefDataset` and `OracleBssfpDataset`: whole NIfTI images with the
-/// identity affine, `input` the entry's file, then each link as the image of its role in link
-/// order; without a `target` link the target is a copy of the input (`anatomy.clone()`). The
-/// family name picks the owner's image shape (`nifti_shapes`).
+/// `BidsPairedDataset`, `FieldRefDataset`, `OracleBssfpDataset`, `FMRIBoldSeriesDataset`: whole
+/// NIfTI images with the identity affine, `input` the entry's file, then each link as the image of
+/// its role in link order; without a `target` link the target is a copy of the input
+/// (`anatomy.clone()`). The family name picks the owner's image shape (`nifti_shapes::Shape`).
+///
 pub struct NiftiImages {
     plan: PrecisionPlan,
     shape: Shape,
@@ -196,6 +199,7 @@ impl NiftiImages {
             },
             Shape::Bssfp if role == "input" => bssfp_stack(whole()?),
             Shape::Bssfp => bssfp_map(whole()?),
+            Shape::Series => series(path, &self.plan, role == "target"),
         }
     }
 }
@@ -213,6 +217,7 @@ impl Family for NiftiImages {
             Image::new(x, None, Kind::Scalar, Domain::Image).map(Slot::Image)
         };
         let input = self.read(&e.path, "input")?;
+        let frames = input.shape()[0];
         let mut slots = Vec::new();
         if !e.links.iter().any(|(r, _)| r == "target") {
             let mut copy = Array::zeros_of(input.dtype(), input.shape())?;
@@ -223,13 +228,25 @@ impl Family for NiftiImages {
         for (role, path) in &e.links {
             slots.push((role.clone(), image(self.read(path, role)?)?));
         }
+        let mut plain = Vec::new();
+        if self.shape == Shape::Series {
+            let order = (0..frames as i64).map(Meta::Int).collect();
+            slots.push(("frame_order".to_owned(), Slot::Meta(Meta::List(order))));
+            slots.push((
+                "num_frames".to_owned(),
+                Slot::Meta(Meta::Int(frames as i64)),
+            ));
+            plain = ["frame_order", "num_frames", "tr", "phase_encode_axis"]
+                .map(String::from)
+                .to_vec();
+        }
         let mut order: Vec<String> = slots.iter().map(|(k, _)| k.clone()).collect();
         stamp(&mut slots, &mut order, &e.meta);
         Ok(Item {
             subject: Subject::new(slots)?,
             links: Vec::new(),
             order,
-            plain: Vec::new(),
+            plain,
             notes: Vec::new(),
         })
     }

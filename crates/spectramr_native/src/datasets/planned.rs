@@ -117,3 +117,15 @@ pub const ORACLE_BSSFP: Planned = Planned {
         "a {value} file (only .nii and .nii.gz are read)",
     )],
 };
+
+/// `FMRIBoldSeriesDataset` (`fmri_bold_series`): a format other than NIfTI or `.npy` is read by
+/// the owner through nibabel's float64 `get_fdata`, which the plane does not serve.
+pub const FMRI_BOLD_SERIES: Planned = Planned {
+    class: "FMRIBoldSeriesDataset",
+    owner: "fmri_bold_series_dataset.py",
+    options: &[(
+        "file_format",
+        "a {value} volume (only .nii, .nii.gz and .npy are read; the owner's nibabel float64 \
+         get_fdata path is not served)",
+    )],
+};

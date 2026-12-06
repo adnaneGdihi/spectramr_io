@@ -1,29 +1,61 @@
-//! The image of `OracleBssfpDataset` (`oracle_bssfp`, `oracle_bssfp_dataset.py`), in the owner's
-//! `NiftiImages` shape: each file read as `NiftiStrategy` does, then squeezed (`.squeeze()`). The
-//! stack must then be `(H, W, 2N)` and is served `(2N, H, W, 1)`; the B0 map `(H, W)` becomes
-//! `(1, H, W, 1)`. Equivalence: bitwise (a permutation and reshapes).
+//! The images of the `NiftiImages` owners whose shape is not `NiftiStrategy.load`'s:
+//!
+//! - `OracleBssfpDataset` (`oracle_bssfp_dataset.py`, family `oracle_bssfp`): each file read as
+//!   `NiftiStrategy` does, every singleton axis squeezed (`.squeeze()`); the stack must then be
+//!   `(H, W, 2N)` and is served `(2N, H, W, 1)`, the B0 map `(H, W)` -> `(1, H, W, 1)`.
+//! - `FMRIBoldSeriesDataset` (`fmri_bold_series_dataset.py`, family `fmri_bold_series`):
+//!   `_read_volume` (a NIfTI read `.to(float32)`, an `.npy` read as stored), then `as_float`; the
+//!   series must be 4-D `(H, W, D, T)` and is served `(T, H, W, D)`.
+//!
+//! Equivalence: bitwise (reads, casts and permutations).
 
+use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
+use super::super::core::nifti_data::Opened;
+use super::super::core::npy::Npy;
+use super::super::core::reader::Reader;
+use super::super::core::select::Selector;
 use super::super::sample::Array;
 use super::super::sample::layout::permute_bytes;
+use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::pyrepr;
+use super::coil::as_float;
+use super::held::held;
+use super::nifti_volume::real_part;
+use super::steps::read_file;
+use std::path::Path;
 
 /// The per-owner image shape of a `NiftiImages` family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
     /// `NiftiStrategy.load`'s `(C, X, Y, Z)`.
     Volume,
-    /// `OracleBssfpDataset`'s squeezed stack and B0 map.
     Bssfp,
+    Series,
 }
 
 impl Shape {
     pub fn of(family: &str) -> Shape {
         match family {
             "oracle_bssfp" => Shape::Bssfp,
+            "fmri_bold_series" => Shape::Series,
             _ => Shape::Volume,
         }
     }
+}
+
+/// `x` permuted by `perm` (axes of `x`), into a new array of `shape` (in `x`'s dtype).
+fn permuted(x: &Array<'static>, perm: &[usize], shape: &[usize]) -> Result<Array<'static>> {
+    let mut out = Array::zeros_of(x.dtype(), shape)?;
+    permute_bytes(
+        x.bytes(),
+        x.dtype().size(),
+        x.shape(),
+        perm,
+        out.bytes_mut()?,
+        1,
+    )?;
+    Ok(out)
 }
 
 /// `t.squeeze()`: every axis of size one dropped.
@@ -43,16 +75,7 @@ pub fn bssfp_stack(x: Array<'static>) -> Result<Array<'static>> {
             pyrepr::shape(&sh)
         )));
     }
-    let mut out = Array::zeros_of(x.dtype(), &[sh[2], sh[0], sh[1]])?;
-    permute_bytes(
-        x.bytes(),
-        x.dtype().size(),
-        x.shape(),
-        &[2, 0, 1],
-        out.bytes_mut()?,
-        1,
-    )?;
-    out.reshaped(&[sh[2], sh[0], sh[1], 1])
+    permuted(&x, &[2, 0, 1], &[sh[2], sh[0], sh[1]])?.reshaped(&[sh[2], sh[0], sh[1], 1])
 }
 
 /// `_load_map`, then `unsqueeze(-1)`: a squeezed 2-D map gains a leading axis, then a trailing one.
@@ -64,4 +87,67 @@ pub fn bssfp_map(x: Array<'static>) -> Result<Array<'static>> {
     }
     sh.push(1);
     x.reshaped(&sh)
+}
+
+fn unreadable(path: &str, e: &Error) -> Error {
+    Error::Runtime(format!("fmri_dataset: cannot read volume {path}: {e}"))
+}
+
+/// `_read_volume`: a NIfTI file `.to(float32)` (its real part, in the reader's Fortran order, so
+/// `true`), an `.npy` file as stored, with the owner's `RuntimeError` on a failed read; any other
+/// format is refused by name (the owner scales it in float64 through `get_fdata`).
+fn read_volume(path: &str) -> Result<(Array<'static>, bool)> {
+    if path.ends_with(".npy") {
+        return read_file::<Npy>(path)
+            .map(|a| (a, false))
+            .map_err(|e| unreadable(path, &e));
+    }
+    let lower = path.to_lowercase();
+    if !lower.ends_with(".nii") && !lower.ends_with(".nii.gz") {
+        return Err(Error::Unsupported(format!(
+            "plane FMRIBoldSeriesDataset: the volume {path:?} is read by the owner through \
+             nibabel's float64 get_fdata, which the plane does not serve; see the port table in \
+             native/README.md."
+        )));
+    }
+    let read = || -> Result<Array<'static>> {
+        let src = Opened::open(Path::new(path), &Selector::all())?;
+        let lay = src.layout();
+        let rev: Vec<usize> = lay.shape.iter().rev().copied().collect();
+        let mut raw = Array::zeros_of(lay.dtype, &rev)?;
+        src.read_into(raw.bytes_mut()?)?;
+        held(real_part(raw)?, DType::F32)
+    };
+    read().map(|a| (a, true)).map_err(|e| unreadable(path, &e))
+}
+
+/// One series file as the owner's `(T, H, W, D)` held tensor (`target`: the sibling's wording of a
+/// non-4-D refusal).
+pub fn series(path: &str, plan: &PrecisionPlan, target: bool) -> Result<Array<'static>> {
+    let (a, fortran) = read_volume(path)?;
+    let mut sh = a.shape().to_vec();
+    if fortran {
+        sh.reverse();
+    }
+    if sh.len() != 4 {
+        return Err(Error::Value(if target {
+            format!(
+                "FMRIBoldSeriesDataset: sibling target '{path}' is not 4-D (got {}).",
+                pyrepr::shape(&sh)
+            )
+        } else {
+            format!(
+                "FMRIBoldSeriesDataset expects a 4-D BOLD series, got shape {} from '{path}'. \
+                 Use dataset_type='nifti' for 3-D volumes -- it does not claim a temporal axis.",
+                pyrepr::shape(&sh)
+            )
+        }));
+    }
+    let x = as_float(a, plan)?;
+    let perm: &[usize] = if fortran {
+        &[0, 3, 2, 1]
+    } else {
+        &[3, 0, 1, 2]
+    };
+    permuted(&x, perm, &[sh[3], sh[0], sh[1], sh[2]])
 }
