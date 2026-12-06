@@ -17,11 +17,11 @@
 //! `multiversion` SIMD over the output.
 //! Equivalence: bitwise against `np.load` (native/tests/test_npy.py). Differences, each pinned:
 //! - the array comes back native-endian; `disk_dtype` keeps the stored order (`test_npy_matches_np_load`);
-//! - object, string, datetime, float16 and structured dtypes raise `NotImplementedError`
+//! - object, string, datetime and structured dtypes raise `NotImplementedError`
 //!   instead of unpickling or converting (`test_planted_violations_raise`).
 
 use super::convert::swap_in_place;
-use super::dtype::DType;
+use super::dtype::{DType, NPY_CODES};
 use super::error::{Error, Result};
 use super::npy_read::read_selection;
 use super::npz::{self, Member};
@@ -61,20 +61,11 @@ fn parse_descr(descr: &str) -> Result<(DType, bool)> {
         _ => ("=", descr),
     };
     let big = order == ">" || (order == "=" && cfg!(target_endian = "big"));
-    let dtype = match code {
-        "b1" | "?" => DType::Bool,
-        "i1" => DType::I8,
-        "u1" => DType::U8,
-        "i2" => DType::I16,
-        "u2" => DType::U16,
-        "i4" => DType::I32,
-        "u4" => DType::U32,
-        "i8" => DType::I64,
-        "u8" => DType::U64,
-        "f4" => DType::F32,
-        "f8" => DType::F64,
-        "c8" => DType::C64,
-        "c16" => DType::C128,
+    let found = NPY_CODES
+        .iter()
+        .find(|r| r.0 == code || (code == "?" && r.1 == DType::Bool));
+    let dtype = match found.map(|r| r.1) {
+        Some(d) => d,
         _ => {
             let what = match code.as_bytes().first() {
                 Some(b'O') => "object arrays need pickle, which this reader never runs",
@@ -82,7 +73,7 @@ fn parse_descr(descr: &str) -> Result<(DType, bool)> {
                 Some(b'S' | b'a') => "byte strings",
                 Some(b'V') => "void/structured records",
                 Some(b'M' | b'm') => "datetime64/timedelta64",
-                Some(b'f' | b'c' | b'g') => "this float width (float16, longdouble)",
+                Some(b'f' | b'c' | b'g') => "this float width (longdouble)",
                 _ => "this dtype",
             };
             return Err(Error::Unsupported(format!("dtype {descr:?}: {what}")));

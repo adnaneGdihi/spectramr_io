@@ -11,8 +11,8 @@ use super::super::core::scoped_par;
 use super::super::kernels::math::pad::PadMode;
 use super::super::transforms::stage::crop_pad::PadSpec;
 use numpy::{
-    Complex32, Complex64, Element, PyArrayDescr, PyArrayDescrMethods, PyReadonlyArray2,
-    PyUntypedArray, PyUntypedArrayMethods,
+    Element, PyArrayDescr, PyArrayDescrMethods, PyReadonlyArray2, PyUntypedArray,
+    PyUntypedArrayMethods,
 };
 use pyo3::exceptions::{
     PyIndexError, PyKeyError, PyNotImplementedError, PyTypeError, PyValueError,
@@ -40,27 +40,51 @@ unsafe impl Element for F16 {
     }
 }
 
-/// The plane dtype of a numpy array; anything else is a TypeError naming it.
-pub fn dtype_of(py: Python<'_>, name: &str, a: &Bound<'_, PyAny>) -> PyResult<DType> {
+/// The element type of a numpy dtype from its kind and size (either byte order); `None` for
+/// object, string, datetime, structured and extension dtypes. Shared with `writers_files.rs`.
+pub fn elem_of_descr(d: &Bound<'_, PyArrayDescr>) -> Option<DType> {
+    use DType::*;
+    Some(match (d.kind(), d.itemsize()) {
+        (b'b', 1) => Bool,
+        (b'i', 1) => I8,
+        (b'u', 1) => U8,
+        (b'i', 2) => I16,
+        (b'u', 2) => U16,
+        (b'i', 4) => I32,
+        (b'u', 4) => U32,
+        (b'i', 8) => I64,
+        (b'u', 8) => U64,
+        (b'f', 2) => F16,
+        (b'f', 4) => F32,
+        (b'f', 8) => F64,
+        (b'c', 8) => C64,
+        (b'c', 16) => C128,
+        _ => return None,
+    })
+}
+
+/// The nine dtypes the plane holds.
+const HELD: [DType; 9] = [
+    DType::U8,
+    DType::I16,
+    DType::U16,
+    DType::I32,
+    DType::F16,
+    DType::F32,
+    DType::F64,
+    DType::C64,
+    DType::C128,
+];
+
+/// The plane dtype of a native-endian numpy array; anything else is a TypeError naming it.
+pub fn dtype_of(_py: Python<'_>, name: &str, a: &Bound<'_, PyAny>) -> PyResult<DType> {
     let arr = a
         .cast::<PyUntypedArray>()
         .map_err(|_| PyTypeError::new_err(format!("{name} must be a numpy array")))?;
     let dt = arr.dtype();
-    let table: [(DType, Bound<'_, PyArrayDescr>); 9] = [
-        (DType::U8, numpy::dtype::<u8>(py)),
-        (DType::I16, numpy::dtype::<i16>(py)),
-        (DType::U16, numpy::dtype::<u16>(py)),
-        (DType::I32, numpy::dtype::<i32>(py)),
-        (DType::F16, F16::get_dtype(py)),
-        (DType::F32, numpy::dtype::<f32>(py)),
-        (DType::F64, numpy::dtype::<f64>(py)),
-        (DType::C64, numpy::dtype::<Complex32>(py)),
-        (DType::C128, numpy::dtype::<Complex64>(py)),
-    ];
-    table
-        .into_iter()
-        .find(|(_, d)| dt.is_equiv_to(d))
-        .map(|(k, _)| k)
+    let native = dt.is_native_byteorder() != Some(false);
+    elem_of_descr(&dt)
+        .filter(|k| native && HELD.contains(k))
         .ok_or_else(|| {
             PyTypeError::new_err(format!(
                 "{name} has dtype {dt}; the plane holds uint8, int16, uint16, int32, float16, \
@@ -191,6 +215,7 @@ pub fn err(e: Error) -> PyErr {
         Error::Type(m) => PyTypeError::new_err(m),
         Error::Unsupported(m) => PyNotImplementedError::new_err(m),
         Error::Runtime(m) => pyo3::exceptions::PyRuntimeError::new_err(m),
+        Error::Overflow(m) => pyo3::exceptions::PyOverflowError::new_err(m),
     }
 }
 

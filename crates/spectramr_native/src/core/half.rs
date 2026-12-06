@@ -5,6 +5,7 @@
 //! - f32 -> f16 rounds to nearest even; overflow gives inf; subnormals are kept.
 //! - f64 -> f16 goes through f32 (two roundings), as torch's `.to(float16)` does. numpy's direct
 //!   cast rounds once and differs on 3.6e-5 of random float64 values (measured 2026-12-04).
+//!   The writers' output cast is numpy's: `from_f64_numpy` and `from_f32_numpy`.
 //! - integer -> f16 goes through f32, which is exact below 2^24 (beyond f16's range anyway).
 //! - NaN keeps its sign and the top payload bits with the quiet bit set (the F16C instruction);
 //!   torch's scalar tail path writes 0x7E00 instead, so only the default NaN is bitwise.
@@ -57,6 +58,36 @@ impl F16 {
     /// f64 through f32, as torch casts.
     pub fn from_f64(x: f64) -> F16 {
         F16::from_f32(x as f32)
+    }
+
+    /// numpy's `astype(float16)` of an f32: [`F16::from_f32`], but a NaN keeps its top payload
+    /// bits unquieted, 1 when they are all zero (`npy_float_to_half`).
+    pub fn from_f32_numpy(x: f32) -> F16 {
+        if !x.is_nan() {
+            return F16::from_f32(x);
+        }
+        let b = x.to_bits();
+        let payload = ((b & 0x007f_ffff) >> 13).max(1) as u16;
+        F16(((b >> 16) & 0x8000) as u16 | 0x7c00 | payload)
+    }
+
+    /// numpy's direct f64 cast: one rounding (round to odd into f32, whose 13 spare bits keep the
+    /// nearest-even decision exact, then [`F16::from_f32`]) and `npy_double_to_half`'s NaN.
+    pub fn from_f64_numpy(x: f64) -> F16 {
+        if x.is_nan() {
+            let b = x.to_bits();
+            let payload = ((b & 0x000f_ffff_ffff_ffff) >> 42).max(1) as u16;
+            return F16(((b >> 48) & 0x8000) as u16 | 0x7c00 | payload);
+        }
+        let f = x as f32;
+        if f64::from(f) == x || f.is_infinite() {
+            return F16::from_f32(f);
+        }
+        let mut b = f.to_bits();
+        if f64::from(f).abs() > x.abs() {
+            b -= 1;
+        }
+        F16::from_f32(f32::from_bits(b | 1))
     }
 
     /// Exact.

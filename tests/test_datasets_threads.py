@@ -105,3 +105,28 @@ def test_a_forked_child_builds_and_reads_after_the_parent_did(paths):
             os._exit(0 if ok else 1)
     _, status = os.waitpid(pid, 0)
     assert os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0, f"child status {status}"
+
+
+_BUILD_THEN_SET = """
+import sys
+import spectramr_native as native
+entries = [(p, s, "g", [], []) for p in sys.argv[1:] for s in (None, 0)]
+options = [("coil_processing_mode", "rss"), ("rss_volume_pairing", "slice_interleave"),
+           ("precision", "single"), ("compute", None)]
+native.DatasetIndex("universal_fastmri_h5", entries, options)
+native.set_num_threads(3)
+print(native.num_threads())
+"""
+
+
+def test_building_an_index_leaves_the_thread_count_settable(paths):
+    env = dict(os.environ, RAYON_NUM_THREADS="2")
+    r = subprocess.run(
+        [sys.executable, "-c", _BUILD_THEN_SET, *paths],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert r.returncode == 0, r.stderr[-800:]
+    assert r.stdout.strip() == "3"

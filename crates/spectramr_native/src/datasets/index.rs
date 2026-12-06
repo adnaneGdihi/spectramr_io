@@ -8,7 +8,7 @@
 //! index for provenance and the bytes rebuild it in a worker. Peak memory: the entries.
 
 use super::super::core::error::{Error, Result};
-use super::super::core::scoped_par::try_map;
+use super::super::core::scoped_par::{map_runs, unpinned};
 use super::super::sample::Meta;
 use super::codec::{Reader, Writer};
 use std::collections::HashMap;
@@ -27,8 +27,9 @@ pub struct Entry {
 }
 
 /// Sets every entry's `derived` to `f` of the first entry with the same `key`, running `f` once
-/// per distinct key, over the distinct keys in parallel (`scoped_par::try_map`); results land in
-/// entry order, so the index bytes do not depend on the thread count.
+/// per distinct key, over the distinct keys in parallel (`scoped_par::map_runs` on the unpinned
+/// count, so a later `set_threads` still succeeds); results land in entry order, so the index
+/// bytes do not depend on the thread count.
 pub fn derive_each<K, D>(entries: &mut [Entry], key: impl Fn(&Entry) -> K, f: D) -> Result<()>
 where
     K: Eq + Hash,
@@ -47,7 +48,10 @@ where
         })
         .collect();
     let shared: &[Entry] = entries;
-    let got = try_map(&first, |&i| Ok::<_, Error>(f(&shared[i])))?;
+    let runs = map_runs(&first, unpinned()?, |run| {
+        run.iter().map(|&i| f(&shared[i])).collect::<Vec<_>>()
+    });
+    let got: Vec<Vec<(String, Meta)>> = runs.into_iter().flatten().collect();
     for (e, w) in entries.iter_mut().zip(which) {
         e.derived = got[w].clone();
     }

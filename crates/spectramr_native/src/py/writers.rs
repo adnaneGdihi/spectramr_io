@@ -1,8 +1,12 @@
 //! Python surface of the writers: argument checks, buffer borrowing and the GIL release around
-//! the core encoders (`core/gzip_writer.rs`, `core/png_writer.rs`).
+//! the core encoders (`core/gzip_writer.rs`, `core/png_writer.rs`). A file is written in place
+//! unless `atomic=True` publishes it through `core/publish.rs`; the owner's `WriterService`
+//! passes its own temp path and renames it, so it leaves `atomic` off.
 
-use super::core::gzip_writer::{MIN_BLOCK, check_level, compress, write_file};
+use super::core::gzip_writer::{MAX_THREADS, MIN_BLOCK, check_level, check_threads, compress};
 use super::core::png_writer::{Pixels, compression, encode, filter};
+use super::core::publish::{Sink, put, write_to};
+use super::plane::err;
 use numpy::{PyReadonlyArrayDyn, PyUntypedArrayMethods};
 use pyo3::buffer::PyUntypedBuffer;
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -23,12 +27,12 @@ pub fn int_arg(name: &str, obj: Option<&Bound<'_, PyAny>>, default: i64) -> PyRe
     obj.extract::<i64>()
 }
 
-fn threads_arg(obj: Option<&Bound<'_, PyAny>>) -> PyResult<usize> {
+/// The one `threads` parser of the writers: an int in `1..=MAX_THREADS` (default 1).
+pub(super) fn threads_arg(obj: Option<&Bound<'_, PyAny>>) -> PyResult<usize> {
     let t = int_arg("threads", obj, 1)?;
-    usize::try_from(t)
-        .ok()
-        .filter(|&t| t >= 1)
-        .ok_or_else(|| PyValueError::new_err(format!("threads must be >= 1, got {t}")))
+    let bad = || PyValueError::new_err(format!("threads must be in 1..={MAX_THREADS}, got {t}"));
+    let t = usize::try_from(t).map_err(|_| bad())?;
+    check_threads(t).map_err(|_| bad())
 }
 
 /// The bytes of a C-contiguous buffer, borrowed for as long as `buf` holds the export.
@@ -72,23 +76,25 @@ fn gzip_compress<'py>(
     Ok(PyBytes::new(py, &out))
 }
 
-/// [`gzip_compress`], then write and fsync `path` (no temp, no rename).
+/// [`gzip_compress`] into `path` (fsynced; `atomic`: published through a temp sibling).
 #[pyfunction]
-#[pyo3(signature = (path, data, level=None, threads=None))]
+#[pyo3(signature = (path, data, level=None, threads=None, *, atomic=false))]
 fn write_gzip(
     py: Python<'_>,
     path: PathBuf,
     data: &Bound<'_, PyAny>,
     level: Option<&Bound<'_, PyAny>>,
     threads: Option<&Bound<'_, PyAny>>,
+    atomic: bool,
 ) -> PyResult<()> {
     let out = compress_buffer(py, data, level, threads)?;
-    py.detach(|| write_file(&path, &out))?;
-    Ok(())
+    py.detach(|| write_to(&path, Sink::atomic(atomic), |f| put(f, &out, "file")))
+        .map_err(err)
 }
 
 fn register_gzip(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("GZIP_MIN_BLOCK", MIN_BLOCK)?;
+    m.add("GZIP_MAX_THREADS", MAX_THREADS)?;
     m.add_function(wrap_pyfunction!(gzip_compress, m)?)?;
     m.add_function(wrap_pyfunction!(write_gzip, m)?)?;
     Ok(())
@@ -131,19 +137,20 @@ fn png_encode<'py>(
     Ok(PyBytes::new(py, &out))
 }
 
-/// [`png_encode`], then write and fsync `path` (no temp, no rename).
+/// [`png_encode`] into `path` (fsynced; `atomic`: published through a temp sibling).
 #[pyfunction]
-#[pyo3(signature = (path, array, compression="fast", filter="adaptive"))]
+#[pyo3(signature = (path, array, compression="fast", filter="adaptive", *, atomic=false))]
 fn write_png(
     py: Python<'_>,
     path: PathBuf,
     array: &Bound<'_, PyAny>,
     compression: &str,
     filter: &str,
+    atomic: bool,
 ) -> PyResult<()> {
     let out = encode_array(py, array, compression, filter)?;
-    py.detach(|| write_file(&path, &out))?;
-    Ok(())
+    py.detach(|| write_to(&path, Sink::atomic(atomic), |f| put(f, &out, "file")))
+        .map_err(err)
 }
 
 fn register_png(m: &Bound<'_, PyModule>) -> PyResult<()> {

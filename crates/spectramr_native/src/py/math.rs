@@ -4,10 +4,11 @@
 //! with the GIL released. They exist for the parity tests; production wiring is a later phase.
 
 use super::super::core::reader::{Sample, as_bytes, as_bytes_mut};
+use super::super::core::shape::permuted_shape;
 use super::super::kernels::math::crop_or_pad::Plan;
 use super::super::kernels::math::fill::{Fill, fill_for};
 use super::super::kernels::math::pad::{PadMode, crop_maps, flip_maps, pad_maps};
-use super::super::kernels::math::permute::{permute_into, permuted_shape};
+use super::super::kernels::math::permute::permute_into;
 use super::super::kernels::math::stack::stack_threads;
 use super::super::sample::batch::{Stacked, stackable};
 use super::super::transforms::spatial;

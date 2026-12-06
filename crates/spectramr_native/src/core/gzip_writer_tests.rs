@@ -63,15 +63,37 @@ fn levels_outside_1_to_12_and_zero_threads_are_rejected() {
     }
 }
 
+fn gunzip_all(gz: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    std::io::Read::read_to_end(&mut flate2::read::MultiGzDecoder::new(gz), &mut out).unwrap();
+    out
+}
+
 #[test]
-fn write_file_creates_then_truncates_the_given_path() {
-    let d = std::env::temp_dir().join(format!("spectramr_native_wf_{}", std::process::id()));
-    fs::create_dir_all(&d).unwrap();
-    let target = d.join("x.nii.gz");
-    write_file(&target, b"a longer payload").unwrap();
-    write_file(&target, b"short").unwrap();
-    assert_eq!(fs::read(&target).unwrap(), b"short");
-    assert_eq!(fs::read_dir(&d).unwrap().count(), 1);
-    assert!(write_file(&d.join("missing").join("y"), b"z").is_err());
-    fs::remove_dir_all(d).unwrap();
+fn members_stream_fixed_blocks_whatever_the_thread_count() {
+    let data = sample(2 * MIN_BLOCK + 5);
+    let run = |threads: usize, piece: usize| {
+        let mut m = Members::new(Vec::new(), 1, threads).unwrap();
+        for c in data.chunks(piece) {
+            m.write_all(c).unwrap();
+        }
+        m.finish().unwrap()
+    };
+    let one = run(1, 7777);
+    assert_eq!(
+        one,
+        run(3, MIN_BLOCK + 1),
+        "bytes depend on the data and level only"
+    );
+    assert_eq!(gunzip_all(&one), data);
+    assert_eq!(gunzip_one(&one, MIN_BLOCK), data[..MIN_BLOCK]);
+}
+
+#[test]
+fn members_of_nothing_is_one_empty_member() {
+    let gz = Members::new(Vec::new(), 1, 1).unwrap().finish().unwrap();
+    assert_eq!(&gz[..2], &[0x1f, 0x8b]);
+    assert!(gunzip_all(&gz).is_empty());
+    assert!(Members::new(Vec::new(), 0, 1).is_err());
+    assert!(Members::new(Vec::new(), 1, 0).is_err());
 }

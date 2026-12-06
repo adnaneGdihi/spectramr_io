@@ -89,36 +89,64 @@ def test_bad_levels_raise(bad):
         native.gzip_compress(b"x", bad)
 
 
-@pytest.mark.parametrize("bad", [0, -2, False])
-def test_bad_thread_counts_raise(bad):
+@pytest.mark.parametrize("bad", [0, -2, False, native.GZIP_MAX_THREADS + 1, 1 << 40])
+def test_bad_thread_counts_raise(bad, tmp_path):
     with pytest.raises(ValueError, match="threads"):
         native.gzip_compress(b"x", 6, bad)
+    with pytest.raises(ValueError, match="threads"):
+        native.write_nifti(tmp_path / "x.nii.gz", np.zeros((2, 2), "f4"), np.eye(4), threads=bad)
+    with pytest.raises(ValueError, match="threads"):
+        native.write_h5(tmp_path / "x.h5", {"a": np.zeros(2)}, threads=bad)
+    assert not list(tmp_path.iterdir())
 
 
 def test_write_gzip_writes_exactly_the_given_path_and_gzip_tools_accept_it(tmp_path):
     data = _payload(MIB + 3)
     path = tmp_path / "v.nii.gz"
     path.write_bytes(b"x" * (4 * MIB))  # an existing longer file is truncated, not overlaid
+    inode = path.stat().st_ino
     native.write_gzip(path, data, 6, 2)
     assert_gzip_holds(path.read_bytes(), data.tobytes())
     if shutil.which("gzip"):
         subprocess.run(["gzip", "-t", str(path)], check=True)
-    assert [p.name for p in tmp_path.iterdir()] == ["v.nii.gz"]  # no temp, no rename
+    assert [p.name for p in tmp_path.iterdir()] == ["v.nii.gz"]
+    assert path.stat().st_ino == inode  # written in place: no temp, no rename
 
 
-@pytest.mark.parametrize(
-    "write",
-    [
-        lambda p: native.write_gzip(p, b"new"),
-        lambda p: native.write_png(p, np.zeros((2, 2), np.uint8)),
-    ],
-)
+_PLAIN = [
+    lambda p, **kw: native.write_gzip(p, b"new", **kw),
+    lambda p, **kw: native.write_png(p, np.zeros((2, 2), np.uint8), **kw),
+]
+
+
+@pytest.mark.parametrize("write", _PLAIN)
+def test_the_owner_entry_points_write_in_place_and_atomic_publishes(tmp_path, write):
+    target = tmp_path / "x.png"
+    target.write_bytes(b"old")
+    inode = target.stat().st_ino
+    write(target)
+    assert target.stat().st_ino == inode  # the owner's WriterService renames; nothing here does
+    write(target, atomic=True)
+    assert target.stat().st_ino != inode
+    assert [p.name for p in tmp_path.iterdir()] == ["x.png"]
+
+
+@pytest.mark.parametrize("write", _PLAIN)
 def test_an_unwritable_path_raises_and_creates_nothing(tmp_path, write):
     with pytest.raises(OSError):
         write(tmp_path / "missing_dir" / "x")  # parents are the publisher's job, not created here
     with pytest.raises(OSError):
         write(tmp_path)  # a directory
     assert not list(tmp_path.iterdir())
+    (tmp_path / "file").write_bytes(b"")
+    with pytest.raises(OSError):
+        write(tmp_path / "file" / "x", atomic=True)  # a parent that is a file
+    assert [p.name for p in tmp_path.iterdir()] == ["file"]
+
+
+def test_atomic_creates_missing_parents_as_atomic_publish_does(tmp_path):
+    native.write_png(tmp_path / "a" / "b.png", np.zeros((2, 2), np.uint8), atomic=True)
+    assert [p.name for p in (tmp_path / "a").iterdir()] == ["b.png"]
 
 
 def test_a_rejected_argument_leaves_the_existing_target_untouched(tmp_path):

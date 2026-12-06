@@ -12,7 +12,7 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par;
-use super::super::super::core::shape::numel;
+use super::super::super::core::shape::{advance, numel, unravel};
 
 /// A map entry that writes the fill value.
 pub const FILL: isize = -1;
@@ -195,29 +195,6 @@ pub fn gather_threads<T: Copy + Send + Sync>(
     };
     let t = scoped_par::threads_for(std::mem::size_of_val(dst), threads);
     scoped_par::try_for_each_run(dst, row_out, t, rows)
-}
-
-/// Row-major multi-index of `flat` within `dims`.
-pub fn unravel(mut flat: usize, dims: &[usize]) -> Vec<usize> {
-    let mut idx = vec![0; dims.len()];
-    for a in (0..dims.len()).rev() {
-        if dims[a] > 0 {
-            idx[a] = flat % dims[a];
-            flat /= dims[a];
-        }
-    }
-    idx
-}
-
-/// The next row-major multi-index (wraps to zero after the last).
-pub fn advance(idx: &mut [usize], dims: &[usize]) {
-    for a in (0..dims.len()).rev() {
-        idx[a] += 1;
-        if idx[a] < dims[a] {
-            return;
-        }
-        idx[a] = 0;
-    }
 }
 
 /// Identity maps of `shape`.

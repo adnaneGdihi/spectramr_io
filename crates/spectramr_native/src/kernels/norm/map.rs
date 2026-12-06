@@ -65,14 +65,10 @@ fn run<T: Real>(steps: &[Cast<T>], mut v: T) -> T {
     v
 }
 
-fn threads_for<T>(out: &[T], threads: usize) -> usize {
-    scoped_par::threads_for(std::mem::size_of_val(out), threads)
-}
-
 /// `out[i] = steps(x[i])`.
 pub fn apply<T: Real>(x: &[T], out: &mut [T], steps: &[Step], threads: usize) -> Result<()> {
     let c = cast::<T>(steps);
-    let n = threads_for(out, threads);
+    let n = scoped_par::threads_for(std::mem::size_of_val(out), threads);
     map_chunks(x, out, n, |s, d| {
         d.iter_mut().zip(s).for_each(|(d, &s)| *d = run(&c, s))
     })
@@ -81,7 +77,7 @@ pub fn apply<T: Real>(x: &[T], out: &mut [T], steps: &[Step], threads: usize) ->
 /// `x[i] = steps(x[i])` in place.
 pub fn apply_inplace<T: Real>(x: &mut [T], steps: &[Step], threads: usize) -> Result<()> {
     let c = cast::<T>(steps);
-    let n = threads_for(x, threads);
+    let n = scoped_par::threads_for(std::mem::size_of_val(x), threads);
     scoped_par::try_for_each_run(x, CHUNK, n, |_, run_| -> Result<()> {
         run_.iter_mut().for_each(|v| *v = run(&c, *v));
         Ok(())
@@ -137,7 +133,7 @@ pub fn log_rescale<T: Real>(
     } else {
         (post, pre)
     };
-    let n = threads_for(out, threads);
+    let n = scoped_par::threads_for(std::mem::size_of_val(out), threads);
     scoped_par::try_for_each_run(
         out,
         2 * stride,

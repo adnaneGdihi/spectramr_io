@@ -8,6 +8,7 @@ import pickle
 import h5py
 import numpy as np
 import pytest
+import torch
 
 native = pytest.importorskip("spectramr_native")
 plane = pytest.importorskip("spectramr.data.plane", exc_type=ImportError)
@@ -129,3 +130,14 @@ def test_each_family_refuses_an_unknown_a_missing_and_a_repeated_option(family, 
         native.DatasetIndex(family, [], [o for o in options if o[0] != "precision"])
     with pytest.raises(ValueError, match="given twice"):
         native.DatasetIndex(family, [], [*options, options[0]])
+
+
+def test_stamped_arrays_have_c_strides_even_when_empty(volume):
+    shapes = [(0,), (0, 3), (2, 0, 3), (2, 3)]
+    meta = [(f"a{i}", np.zeros(s, dtype=np.float32)) for i, s in enumerate(shapes)]
+    idx = native.DatasetIndex(FAMILY, [(str(volume[0]), 0, "g", [], meta)], OPTIONS)
+    item = _get(idx, 0)
+    for i, s in enumerate(shapes):
+        t = item[f"a{i}"]
+        assert tuple(t.shape) == s and t.stride() == torch.empty(s).stride(), (s, t.stride())
+        assert t.numpy().flags.writeable
