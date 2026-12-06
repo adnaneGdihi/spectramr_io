@@ -71,3 +71,13 @@ def test_zero_sizes_and_shapes_raise():
         native.interpolate_bilinear_into(
             np.zeros((1, 1, 3, 3), np.int16), np.empty((1, 1, 4, 4), np.int16)
         )
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_an_output_overlapping_the_input_raises(dtype):
+    # np.frombuffer gets past rust-numpy's borrow tracker; the binding's own check refuses it.
+    flat = np.zeros(32, dtype)
+    x = flat[:16].reshape(1, 1, 4, 4)
+    out = np.frombuffer(flat.data, dtype=dtype)[8:24].reshape(1, 1, 4, 4)
+    with pytest.raises(ValueError, match="overlap"):
+        native.interpolate_bilinear_into(x, out, False)

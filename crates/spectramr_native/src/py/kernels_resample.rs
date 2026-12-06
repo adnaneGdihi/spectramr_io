@@ -236,6 +236,8 @@ fn grid_sample_into(
     align_corners: bool,
     threads: Option<usize>,
 ) -> PyResult<()> {
+    no_overlap(py, x.as_any(), out.as_any())?;
+    no_overlap(py, grid.as_any(), out.as_any())?;
     let (xs, gs, os) = (
         x.shape().to_vec(),
         grid.shape().to_vec(),
@@ -303,6 +305,7 @@ fn interpolate_bicubic_into(
     align_corners: bool,
     threads: Option<usize>,
 ) -> PyResult<()> {
+    no_overlap(py, x.as_any(), out.as_any())?;
     let (xs, os) = (x.shape().to_vec(), out.shape().to_vec());
     if xs.len() != 4 || os.len() != 4 || xs[..2] != os[..2] {
         return Err(bad(format!(
@@ -368,6 +371,7 @@ fn interpolate_bilinear_into(
     threads: Option<usize>,
 ) -> PyResult<()> {
     let t = threads_of(threads)?;
+    no_overlap(py, x, out)?;
     if x.extract::<PyReadonlyArrayDyn<'_, f32>>().is_ok() {
         bilinear_typed::<f32>(py, x, out, align_corners, t)
     } else if x.extract::<PyReadonlyArrayDyn<'_, f64>>().is_ok() {

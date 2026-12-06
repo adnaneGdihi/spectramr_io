@@ -33,3 +33,12 @@ def test_wrong_shapes_raise():
         native.interpolate_bicubic_into(
             np.zeros((1, 2, 3, 3), np.float32), np.empty((1, 1, 4, 4), np.float32)
         )
+
+
+def test_an_output_overlapping_the_input_raises():
+    # np.frombuffer gets past rust-numpy's borrow tracker; the binding's own check refuses it.
+    flat = np.zeros(32, np.float32)
+    x = flat[:16].reshape(1, 1, 4, 4)
+    out = np.frombuffer(flat.data, dtype=np.float32)[8:24].reshape(1, 1, 4, 4)
+    with pytest.raises(ValueError, match="overlap"):
+        native.interpolate_bicubic_into(x, out, False)

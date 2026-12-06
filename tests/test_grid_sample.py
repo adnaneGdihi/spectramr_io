@@ -35,3 +35,16 @@ def test_unknown_padding_raises():
             np.empty((1, 1, 1, 1), np.float32),
             padding_mode="reflection",
         )
+
+
+def test_an_output_overlapping_an_input_raises():
+    # rust-numpy's borrow check refuses most overlaps first; the binding's own check backs it.
+    buf = np.zeros((1, 1, 4, 4), np.float32)
+    grid = np.zeros((1, 4, 4, 2), np.float32)
+    with pytest.raises((ValueError, TypeError), match=r"overlap|borrowed"):
+        native.grid_sample_into(buf, grid, buf)
+    flat = np.zeros(48, np.float32)
+    g = flat[:32].reshape(1, 4, 4, 2)
+    out = np.frombuffer(flat.data, dtype=np.float32)[16:32].reshape(1, 1, 4, 4)
+    with pytest.raises(ValueError, match="overlap"):
+        native.grid_sample_into(np.zeros((1, 1, 4, 4), np.float32), g, out)
