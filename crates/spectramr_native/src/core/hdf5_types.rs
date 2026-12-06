@@ -165,3 +165,62 @@ pub fn vlen_string_message(utf8: bool) -> Vec<u8> {
 #[cfg(test)]
 #[path = "hdf5_types_tests.rs"]
 mod tests;
+
+/// numpy's spelling of `dt` as h5py's `Dataset.dtype` gives it, for a listing: every type
+/// `elem_of` reads, big-endian numerics and complex, `|S{n}` for fixed and `|O` for
+/// variable-length strings, an enum as its base. `None` for every other type (compound, array,
+/// vlen sequence, opaque, reference), which h5py spells as a structured or object dtype.
+pub fn numpy_spelling(dt: &Datatype) -> Option<String> {
+    use hdf5_reader::StringSize;
+    let le = |order: &ByteOrder| !matches!(order, ByteOrder::LittleEndian);
+    let (elem, big) = match dt {
+        Datatype::String {
+            size: StringSize::Fixed(n),
+            ..
+        } => return Some(format!("|S{n}")),
+        Datatype::String { .. } => return Some("|O".into()),
+        Datatype::VarLen {
+            kind: hdf5_reader::VarLenKind::String,
+            ..
+        } => return Some("|O".into()),
+        Datatype::Enum { base, members } if !h5py_bool(base, members) => {
+            return numpy_spelling(base);
+        }
+        Datatype::FixedPoint {
+            size,
+            signed,
+            byte_order,
+        } => (
+            elem_of(&Datatype::FixedPoint {
+                size: *size,
+                signed: *signed,
+                byte_order: ByteOrder::LittleEndian,
+            }),
+            le(byte_order),
+        ),
+        Datatype::FloatingPoint { size, byte_order } => (
+            elem_of(&Datatype::FloatingPoint {
+                size: *size,
+                byte_order: ByteOrder::LittleEndian,
+            }),
+            le(byte_order),
+        ),
+        Datatype::Compound { fields, .. } if fields.len() == 2 => {
+            let big = |f: &hdf5_reader::CompoundField| match &f.datatype {
+                Datatype::FloatingPoint { byte_order, .. } => le(byte_order),
+                _ => false,
+            };
+            let mut flipped = dt.clone();
+            if let Datatype::Compound { fields, .. } = &mut flipped {
+                for f in fields.iter_mut() {
+                    if let Datatype::FloatingPoint { byte_order, .. } = &mut f.datatype {
+                        *byte_order = ByteOrder::LittleEndian;
+                    }
+                }
+            }
+            (elem_of(&flipped), big(&fields[0]) && big(&fields[1]))
+        }
+        _ => (elem_of(dt), false),
+    };
+    super::npy_writer::descr(elem.ok()?, big).ok()
+}

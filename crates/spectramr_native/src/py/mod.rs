@@ -33,6 +33,7 @@ mod norm_scale;
 mod plane;
 mod poisson;
 mod precision;
+mod probe;
 mod pt;
 mod read;
 mod read_cache;
@@ -90,6 +91,7 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     norm_map::register(m)?;
     nifti::register(m)?;
     readers::register(m)?;
+    probe::register(m)?;
     twix::register(m)?;
     pt::register(m)?;
     bart::register(m)?;

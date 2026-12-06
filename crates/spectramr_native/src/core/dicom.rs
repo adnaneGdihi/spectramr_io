@@ -185,7 +185,7 @@ impl Header {
 /// The file opened once, when it has the Part 10 preamble and `DICM` magic; `None` for a file
 /// that is readable and is not one. A file that cannot be opened or read raises: skipping it
 /// would return a series one slice short with a consistent affine.
-fn open_part10(path: &Path) -> Res<Option<std::fs::File>> {
+pub(super) fn open_part10(path: &Path) -> Res<Option<std::fs::File>> {
     use std::io::{ErrorKind, Read, Seek, SeekFrom};
     let mut f = std::fs::File::open(path).map_err(|e| err_at(path, e))?;
     let mut head = [0u8; 132];

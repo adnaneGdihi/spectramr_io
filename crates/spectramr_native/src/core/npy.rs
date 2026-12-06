@@ -94,7 +94,7 @@ fn field<'a>(text: &'a str, key: &str) -> Result<&'a str> {
 }
 
 /// `(descr, fortran_order, shape)` from the header's dict literal.
-fn parse_header(text: &str) -> Result<(String, bool, Vec<usize>)> {
+pub(super) fn parse_header(text: &str) -> Result<(String, bool, Vec<usize>)> {
     let bad = |what: &str| Error::Value(format!("npy header {what}: {text:?}"));
     let d = field(text, "descr")?;
     if d.starts_with('[') {
@@ -132,7 +132,7 @@ fn parse_header(text: &str) -> Result<(String, bool, Vec<usize>)> {
 }
 
 /// One past the header's last byte, from the first (up to 12) bytes of a `.npy` stream.
-fn header_end(pre: &[u8]) -> Result<usize> {
+pub(super) fn header_end(pre: &[u8]) -> Result<usize> {
     if pre.len() < 10 || !pre.starts_with(MAGIC) {
         return Err(Error::Value(
             "not a .npy stream (bad magic or short header)".into(),
@@ -148,7 +148,7 @@ fn header_end(pre: &[u8]) -> Result<usize> {
 }
 
 /// The header bytes (magic through the dict) of the stream at `offset` of `file`.
-fn read_head(file: &File, offset: u64, have: u64) -> Result<Vec<u8>> {
+pub(super) fn read_head(file: &File, offset: u64, have: u64) -> Result<Vec<u8>> {
     let mut pre = vec![0u8; have.min(12) as usize];
     file.read_exact_at(&mut pre, offset)?;
     let end = header_end(&pre)?;

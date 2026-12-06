@@ -15,6 +15,7 @@
 
 use super::hdf5::{self, Error, Open, Plan, Result};
 use super::hdf5_data::{self, Dim};
+use super::hdf5_list::fixed_bytes;
 use super::reader::{Attr, Attrs, Layout, Order, Reader, no_geometry, shape_attr};
 use super::select::{Selector, out_shape, resolve};
 use hdf5_reader::{Attribute, Datatype, StringSize, VarLenKind};
@@ -29,26 +30,35 @@ pub struct Hdf5Source {
 }
 
 fn string_value(a: &Attribute) -> Result<Attr> {
-    let fixed = matches!(
-        a.datatype,
-        Datatype::String {
-            size: StringSize::Fixed(_),
-            ..
-        }
-    );
     let err = |e: hdf5_reader::error::Error| Error::Value(format!("attribute {}: {e}", a.name));
-    let one = |s: String| {
-        if fixed {
-            Attr::Bytes(s.into_bytes())
-        } else {
-            Attr::Str(s)
+    if let Datatype::String {
+        size: StringSize::Fixed(n),
+        padding,
+        ..
+    } = &a.datatype
+    {
+        // Raw bytes, as h5py's `bytes_`: a fixed-length value need not be UTF-8.
+        let n = (*n as usize).max(1);
+        let count = a.shape.iter().product::<u64>() as usize;
+        let have = a.raw_data.len() / n;
+        if have < count {
+            return Err(Error::Io(format!(
+                "attribute {} holds {have} of {count} strings",
+                a.name
+            )));
         }
-    };
+        let mut all = a.raw_data.chunks_exact(n).take(count);
+        let one = |raw: &[u8]| Attr::Bytes(fixed_bytes(raw, padding));
+        return Ok(match a.shape.is_empty() {
+            true => one(all.next().unwrap_or(&[])),
+            false => Attr::List(all.map(one).collect()),
+        });
+    }
     if a.shape.is_empty() {
-        return Ok(one(a.read_string().map_err(err)?));
+        return Ok(Attr::Str(a.read_string().map_err(err)?));
     }
     let all = a.read_strings().map_err(err)?;
-    Ok(Attr::List(all.into_iter().map(one).collect()))
+    Ok(Attr::List(all.into_iter().map(Attr::Str).collect()))
 }
 
 /// An attribute as h5py hands it back, with scalars as plain Python values.
@@ -86,7 +96,7 @@ fn attr_value(a: &Attribute) -> Result<Attr> {
     })
 }
 
-fn attr_dict(list: &[Attribute]) -> Result<Attr> {
+pub(super) fn attr_dict(list: &[Attribute]) -> Result<Attr> {
     let items = list.iter().map(|a| Ok((a.name.clone(), attr_value(a)?)));
     Ok(Attr::Dict(items.collect::<Result<_>>()?))
 }

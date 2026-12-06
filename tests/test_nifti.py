@@ -117,7 +117,8 @@ def assert_meta(meta, attrs, path):
         attrs["affine"],
     )
     assert meta["spacing"] == attrs["spacing"]
-    assert meta["disk_dtype"] == np.dtype(attrs["disk_dtype"]).name
+    # The stored byte order is kept, as nibabel's get_data_dtype() keeps it.
+    assert meta["disk_dtype"].str == np.dtype(attrs["disk_dtype"]).str
     assert meta["shape_on_disk"] == attrs["shape_on_disk"]
     assert meta["scaling_applied"] == attrs["scaling_applied"]
     hdr = raw_header(path)

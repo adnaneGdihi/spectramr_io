@@ -50,13 +50,29 @@ pub fn max_open() -> usize {
 
 /// The open file for `path`, reused per process while the file's identity is unchanged.
 pub fn open(path: &str) -> Result<Arc<Open>> {
-    let p = Path::new(path);
-    if let Ok(id) = FileId::stat(p)
-        && let Some(h) = read_cache::handle(&id)
-        && let Ok(open) = h.downcast::<Open>()
-    {
+    if let Some(open) = cached(path) {
         return Ok(open);
     }
+    let fresh = Arc::new(fresh(path)?);
+    let kept = read_cache::put_handle(Path::new(path), fresh.id, fresh.clone(), max_open());
+    Ok(kept.downcast::<Open>().unwrap_or(fresh))
+}
+
+/// The open file for a metadata probe: the cached handle when one exists, else a handle that
+/// closes when the probe drops it, so a probe never leaves the file open.
+pub fn open_probe(path: &str) -> Result<Arc<Open>> {
+    match cached(path) {
+        Some(open) => Ok(open),
+        None => Ok(Arc::new(fresh(path)?)),
+    }
+}
+
+fn cached(path: &str) -> Option<Arc<Open>> {
+    let id = FileId::stat(Path::new(path)).ok()?;
+    read_cache::handle(&id)?.downcast::<Open>().ok()
+}
+
+fn fresh(path: &str) -> Result<Open> {
     let file = File::open(path).map_err(|e| Error::Io(format!("{path}: {e}")))?;
     let meta = file
         .metadata()
@@ -76,10 +92,7 @@ pub fn open(path: &str) -> Result<Arc<Open>> {
             sb.eof_address
         )));
     }
-    let id = FileId::of_meta(&meta);
-    let fresh = Arc::new(Open::new(file, h5, id));
-    let kept = read_cache::put_handle(p, id, fresh.clone(), max_open());
-    Ok(kept.downcast::<Open>().unwrap_or(fresh))
+    Ok(Open::new(file, h5, FileId::of_meta(&meta)))
 }
 
 pub fn close_all() {

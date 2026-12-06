@@ -211,10 +211,10 @@ fn plan_gz(gz: &File, sel: Select) -> Result<Opened> {
 
 /// The header extensions of a `.nii.gz`, walked forward through the inflated stream: only the
 /// flag and the record words are read, the contents are skipped.
-fn gz_extensions(gz: &File, p: &Opened) -> Result<Vec<(i64, i64)>> {
+pub(super) fn gz_extensions(gz: &File, h: &Header) -> Result<Vec<(i64, i64)>> {
     let s = RefCell::new(Stream::of_file(gz));
     let have = inflate_bound(gz.metadata()?.len());
-    nifti_ext::extensions_of(&p.header, have, |at, n| {
+    nifti_ext::extensions_of(h, have, |at, n| {
         let mut s = s.borrow_mut();
         let pos = s.pos as u64;
         let short = || Error::Value("stream ends inside a header extension".into());
@@ -258,7 +258,7 @@ pub fn open(input: Input, sel: Select) -> Result<Opened> {
         }
         Input::Gz(gz) => {
             let mut p = plan_gz(&gz, sel)?;
-            p.extensions = gz_extensions(&gz, &p)?;
+            p.extensions = gz_extensions(&gz, &p.header)?;
             p.source = Source::Gz(gz);
             return Ok(p);
         }
@@ -271,9 +271,19 @@ pub fn open(input: Input, sel: Select) -> Result<Opened> {
     };
     let have = f.metadata()?.len();
     check_extent(&p, have, "file")?;
-    let head = &hdr[..got];
+    p.extensions = file_extensions(f, &hdr[..got], &p.header, have)?;
+    Ok(p)
+}
+
+/// The header extensions of an uncompressed file whose first bytes `head` are already read.
+pub(super) fn file_extensions(
+    f: &File,
+    head: &[u8],
+    h: &Header,
+    have: u64,
+) -> Result<Vec<(i64, i64)>> {
     // The flag and the first records usually sit inside the header bytes already read.
-    p.extensions = nifti_ext::extensions_of(&p.header, have, |at, n| {
+    nifti_ext::extensions_of(h, have, |at, n| {
         let s = usize::try_from(at).unwrap_or(usize::MAX);
         if let Some(b) = head.get(s..s.saturating_add(n)) {
             return Ok(b.to_vec());
@@ -281,11 +291,10 @@ pub fn open(input: Input, sel: Select) -> Result<Opened> {
         let mut b = vec![0u8; n];
         f.read_exact_at(&mut b, at)?;
         Ok(b)
-    })?;
-    Ok(p)
+    })
 }
 
-fn read_up_to(f: &File, buf: &mut [u8]) -> std::io::Result<usize> {
+pub(super) fn read_up_to(f: &File, buf: &mut [u8]) -> std::io::Result<usize> {
     let mut got = 0;
     while got < buf.len() {
         match f.read_at(&mut buf[got..], got as u64)? {
