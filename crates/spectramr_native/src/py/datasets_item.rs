@@ -5,7 +5,7 @@
 //! Python `__init__` runs per item. `same` links reuse the image object, `shared` links get a new
 //! image over the same tensor.
 //!
-//! Stamps go out by one convention: text stays `str`; ints become int64 and float arrays
+//! Stamps go out by one convention: text stays `str`; ints and int lists become int64 and float arrays
 //! float32/float64 tensors without a copy (`tensor::from_array`), bools a torch bool tensor.
 //! Equivalence: bitwise the `Subject(**fields)` the Python class built before (entries, order,
 //! aliasing, image state, attributes). Peak memory: the item's arrays, moved into tensors.
@@ -36,6 +36,13 @@ pub fn meta_out<'py>(py: Python<'py>, m: &Meta) -> PyResult<Bound<'py, PyAny>> {
         Meta::None => py.None().into_bound(py),
         Meta::Bool(b) => torch(py)?.getattr(intern!(py, "tensor"))?.call1((*b,))?,
         Meta::Int(i) => from_array(py, Array::owned::<i64>(&[], vec![*i]).map_err(err)?)?,
+        Meta::List(v) if v.iter().all(|m| matches!(m, Meta::Int(_))) => {
+            let ints = v
+                .iter()
+                .filter_map(|m| if let Meta::Int(i) = m { Some(*i) } else { None })
+                .collect();
+            from_array(py, Array::owned::<i64>(&[v.len()], ints).map_err(err)?)?
+        }
         Meta::Floats { shape, values, f32 } => {
             let a = if *f32 {
                 Array::owned(shape, values.iter().map(|&x| x as f32).collect())

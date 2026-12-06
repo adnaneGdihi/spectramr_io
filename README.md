@@ -1384,8 +1384,8 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 19 | NoiseCovarianceStore | m4raw_noise_covariance_store.py:119 | B | Σn file | store for #16 | covariance key | planned (B) |
 | 20 | OrderedPairDraw | m4raw_pair_draw.py:63 | B | — | draw for #16 | — | **ported** in #16 (`datasets/m4raw_draw.rs`): keyed on (`pair_seed`, pass, item) through `rng::Stream`, pairs numbered as `ordered_pair_from_code`; distribution-only (the owner draws from NumPy PCG64) |
 | 21 | M4RawRepetitionTripletDataset | m4raw_repetition_triplet.py:56 | B | HDF5 | (subject, slice): (3,H,W,1) noise-unit RSS | two reps per contrast | planned (B) |
-| 22 | ContrastiveViews | m4raw_triplet_dataset.py:99 | B | — | draw for #23 | — | planned (B), keyed draw |
-| 23 | M4RawTripletDataset | m4raw_triplet_dataset.py:128 | B | HDF5 | slice: `input`/`target` (3,H,W,1), views | T1/T2/FLAIR by name | planned (B) |
+| 22 | ContrastiveViews | m4raw_triplet_dataset.py:99 | B | — | draw for #23 | — | **ported** in #23: the fixed rotation bitwise, the training pair keyed on (scope root, pass, item); distribution-only (the owner draws from torch's global generator) |
+| 23 | M4RawTripletDataset | m4raw_triplet_dataset.py:128 | B | HDF5 | slice: `input`/`target` (3,H,W,1), views | T1/T2/FLAIR by name | **ported** (`datasets/m4raw_triplet.rs`), below; every option served |
 | 24 | MetaEvalCleanRefsDataset | meta_eval_clean_refs.py:28 | I | `.pt` | `(stem, float[C,H,W])` | none | planned (I), low priority |
 | 25 | MetaLearningDataset | meta_learning_dataset.py:24 | I | wraps a dataset | support/query stacks | sampled from base | planned (I): the task draw is keyed, the stacking is per-item data work (owner defective, below) |
 | 26 | MRIxFieldsPairedDataset | mrixfields_dataset.py:438 | C | NIfTI | slice/pair dict `input` (1,H,W), `target`, `field_strength`, `contrast_id` | pairing groups, 7 policies | planned (C) |
@@ -1407,7 +1407,8 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 42 | split modules | splits/*.py | H | — | — | — | Python by design: configuration, decides which records each split holds; serves no item |
 | 43 | staging | staging/*.py | H | filesystem | — | — | Python by design: copies files before the run; serves no item |
 
-Counts: ported 4 (rows 16 and 37, partial; rows 17 and 20, the draws of row 16), planned 33, Python by design 6 (rows 6, 9, 34, 40, 42, 43:
+Counts: ported 6 (rows 16 and 37, partial; rows 17 and 20, the draws of row 16; rows 22 and 23),
+planned 31, Python by design 6 (rows 6, 9, 34, 40, 42, 43:
 configuration, routing or a type, with no per-item data work), not portable 0. Rows 1 and 13 wait
 on `kernels/nufft` for their adjoint only.
 
@@ -1557,6 +1558,21 @@ consumed, and one item under construction per thread. For the realistic item tha
 1 thread (measured 173) and 633 MiB at 4 (measured 404 to 424). Each owner worker's `ru_maxrss` is about 765 MiB,
 which counts pages shared with the parent after fork; PSS was not measured. Not measured: cold
 page cache, network filesystems, the cluster.
+
+**Row 23, `M4RawTripletDataset`** (`datasets/m4raw_triplet.rs`). The owner's constructor runs
+once (header protocols, `registration_valid_slices`, the noise fit `scan_noise_power`, the
+exclusions and refusals); the entry links the subject's T1, T2, FLAIR files and carries each one's
+`sqrt(sigma2)` and `sqrt(nex)` as derived values (computed by the owner, not stamped). Item keys
+in the owner's order: `input` and `target` (two float tensors `(3, H, W, 1)`: per series the
+slice's image-domain coil RSS, `coils::kspace::image_rss`, divided by `sqrt(sigma2)` then by
+`sqrt(nex)` in the data's precision), `subject_id`, `slice_index` (a Python int), the seven
+protocol tensors (`acq_tr`, `acq_te`, `acq_ti`, `acq_esp`, `acq_refocus_deg` float32 `(3,)`;
+`acq_etl`, `sequence_family` int64 `(3,)`), and with views `view_a`/`view_b` float `(1, H, W)`,
+`contrast_idx_a`/`_b` int64, `subject_index` int64. Validation views are the owner's rotation;
+training views draw one of the six ordered pairs keyed on the draw scope (op
+`m4raw_triplet.views`). Allclose at `2e-5 * max|want|` in single and double precision; drawn views
+given the plane's draw match, the pair is uniform (chi-square), the loader's thread count changes
+nothing (`tests/unit/data/plane/datasets/test_m4raw_triplet.py`). Throughput not measured.
 
 ### Owner decisions (dataset classes)
 

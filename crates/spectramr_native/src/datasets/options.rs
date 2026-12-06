@@ -78,6 +78,21 @@ impl<'a> Options<'a> {
         }
     }
 
+    /// A list of integers.
+    pub fn ints(&self, k: &'static str) -> Result<Vec<i64>> {
+        let v = self.get(k)?;
+        let Meta::List(items) = v else {
+            return Err(self.wrong(k, v, "a list of ints"));
+        };
+        items
+            .iter()
+            .map(|m| match m {
+                Meta::Int(i) => Ok(*i),
+                _ => Err(self.wrong(k, v, "a list of ints")),
+            })
+            .collect()
+    }
+
     pub fn flag(&self, k: &'static str) -> Result<bool> {
         match self.get(k)? {
             Meta::Bool(b) => Ok(*b),

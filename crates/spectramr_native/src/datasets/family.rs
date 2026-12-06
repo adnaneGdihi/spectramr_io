@@ -38,6 +38,7 @@ fn build<F: Family + 'static>(o: &Options<'_>) -> Result<Box<dyn Family>> {
 const REGISTRY: &[(&str, Build)] = &[
     ("universal_fastmri_h5", build::<super::kspace_h5::Universal>),
     ("m4raw_repetition", build::<super::m4raw::M4Raw>),
+    ("m4raw_triplet", build::<super::m4raw_triplet::Triplet>),
 ];
 
 /// The family `name` built from `options`, every option read or refused.

@@ -88,7 +88,8 @@ impl DatasetIndex {
 
 #[pymethods]
 impl DatasetIndex {
-    /// `entries`: `(path, slice or None, group, links, meta)` per item, in item order; `options`:
+    /// `entries`: `(path, slice or None, group, links, meta[, derived])` per item, in item order
+    /// (`derived`: values the owner computed at build, not stamped); `options`:
     /// `(name, value)` pairs. `derive` reads each file's header for the values it gives
     /// (voxel spacing), with the GIL released.
     #[new]
@@ -109,6 +110,9 @@ impl DatasetIndex {
             entry.group = t.get_item(2)?.extract()?;
             entry.links = pairs_in(&t.get_item(3)?, |v| v.extract())?;
             entry.meta = pairs_in(&t.get_item(4)?, meta_in)?;
+            if t.len() > 5 {
+                entry.derived = pairs_in(&t.get_item(5)?, meta_in)?;
+            }
             out.push(entry);
         }
         let built = family::parse(&family, &options).map_err(err)?;

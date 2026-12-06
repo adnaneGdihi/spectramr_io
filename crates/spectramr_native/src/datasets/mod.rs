@@ -23,6 +23,7 @@ pub mod kspace_h5;
 pub mod m4raw;
 pub mod m4raw_draw;
 pub mod m4raw_target;
+pub mod m4raw_triplet;
 pub mod nex;
 pub mod options;
 pub mod spacing;
