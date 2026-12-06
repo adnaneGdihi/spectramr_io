@@ -7,7 +7,9 @@
 //! - [`mean`]: `torch.stack(reps).mean(0)`: the repetitions summed in order, then each component
 //!   times `1 / n` rounded to the element type (torch's mean). Bitwise.
 //!
-//! Peak memory: one output the size of a repetition.
+//! - [`phase_aligned_mean`]: every repetition aligned onto the first, then [`mean`].
+//!
+//! Peak memory: one output the size of a repetition ([`phase_aligned_mean`]: one per repetition).
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::Real;
@@ -67,6 +69,21 @@ pub fn mean<T: Real>(reps: &[&[Complex<T>]]) -> Result<Vec<Complex<T>>> {
         *o = Complex::new(o.re * k, o.im * k);
     }
     Ok(out)
+}
+
+/// `phase_aligned_mean(reps, reps[0])`: each repetition aligned onto the first, then the mean.
+pub fn phase_aligned_mean<T: Real>(
+    reps: &[&[Complex<T>]],
+    plane: usize,
+) -> Result<Vec<Complex<T>>> {
+    let Some(anchor) = reps.first() else {
+        return mean::<T>(&[]);
+    };
+    let aligned = reps
+        .iter()
+        .map(|r| phase_align(r, anchor, plane))
+        .collect::<Result<Vec<_>>>()?;
+    mean(&aligned.iter().map(Vec::as_slice).collect::<Vec<_>>())
 }
 
 #[cfg(test)]

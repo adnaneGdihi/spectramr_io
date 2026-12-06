@@ -91,6 +91,21 @@ const REGISTRY: &[(&str, Build, Option<&Planned>)] = &[
         build::<super::m4raw_rep_triplet::RepTriplet>,
         NOTHING_PLANNED,
     ),
+    (
+        "slice_npy",
+        build::<super::slice_npy::SliceNpy>,
+        Some(&super::planned::SLICE),
+    ),
+    (
+        "png_paired",
+        build::<super::png_pair::PngPair>,
+        NOTHING_PLANNED,
+    ),
+    (
+        "kspace_volume",
+        build::<super::kspace_volume::KspaceVolume>,
+        NOTHING_PLANNED,
+    ),
 ];
 
 fn row(name: &str) -> Result<&'static (&'static str, Build, Option<&'static Planned>)> {

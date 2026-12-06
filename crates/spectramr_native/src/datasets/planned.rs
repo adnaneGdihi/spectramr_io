@@ -53,3 +53,10 @@ pub const M4RAW: Planned = Planned {
         ),
     ],
 };
+
+/// `SliceDataset` (`slice_npy`): the owner reads any `load_tensor_from_file` format.
+pub const SLICE: Planned = Planned {
+    class: "SliceDataset",
+    owner: "slice_dataset.py",
+    options: &[("file_format", "a {value} slice file (only .npy is read)")],
+};

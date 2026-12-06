@@ -71,6 +71,7 @@ fn parse_descr(descr: &str) -> Result<(DType, bool)> {
         "u4" => DType::U32,
         "i8" => DType::I64,
         "u8" => DType::U64,
+        "f2" => DType::F16,
         "f4" => DType::F32,
         "f8" => DType::F64,
         "c8" => DType::C64,
@@ -82,7 +83,7 @@ fn parse_descr(descr: &str) -> Result<(DType, bool)> {
                 Some(b'S' | b'a') => "byte strings",
                 Some(b'V') => "void/structured records",
                 Some(b'M' | b'm') => "datetime64/timedelta64",
-                Some(b'f' | b'c' | b'g') => "this float width (float16, longdouble)",
+                Some(b'f' | b'c' | b'g') => "this float width (longdouble)",
                 _ => "this dtype",
             };
             return Err(Error::Unsupported(format!("dtype {descr:?}: {what}")));

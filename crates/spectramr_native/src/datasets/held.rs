@@ -12,8 +12,8 @@ use super::super::sample::layout::join_pairs;
 use super::super::sample::precision::PrecisionPlan;
 use num_complex::Complex;
 
-/// `a` cast to `to`: the same dtype is `a` itself; complex64 <-> complex128 and float16/32/64 to a
-/// float are torch's casts; any other pair raises naming both dtypes.
+/// `a` cast to `to`: the same dtype is `a` itself; complex64 <-> complex128 and a float or integer
+/// to float16/32/64 are torch's casts; any other pair raises naming both dtypes.
 pub fn held(a: Array<'static>, to: DType) -> Result<Array<'static>> {
     let from = a.dtype();
     if from == to {
@@ -48,6 +48,14 @@ pub fn held(a: Array<'static>, to: DType) -> Result<Array<'static>> {
         (DType::F16, _) => real!(F16),
         (DType::F32, _) => real!(f32),
         (DType::F64, _) => real!(f64),
+        (DType::U8, _) => real!(u8),
+        (DType::I8, _) => real!(i8),
+        (DType::I16, _) => real!(i16),
+        (DType::U16, _) => real!(u16),
+        (DType::I32, _) => real!(i32),
+        (DType::U32, _) => real!(u32),
+        (DType::I64, _) => real!(i64),
+        (DType::U64, _) => real!(u64),
         _ => return refused(),
     }
     Ok(out)

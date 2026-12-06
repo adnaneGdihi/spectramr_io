@@ -1,0 +1,135 @@
+"""Items per second and peak memory for port-table rows 35 (``SliceDataset``), 31
+(``PngPairedDataset``) and 14 (``load_kspace_volume``'s reads and NEX merge): the owner through
+torch's ``DataLoader`` (worker processes) against the plane class through ``SubjectsLoader``
+(worker threads), batches returned as lists. Row 14 times the owner's merge against the plane item.
+
+Synthetic data in a scratch directory. Each configuration runs in a fresh child; time is the median
+of 5 passes after one warm-up; peak is the child's VmHWM above its post-import level plus, for the
+owner, its largest worker's peak.
+
+    PYTHONPATH=<wheel>:src python native/profile/dataset_rows_c.py SCRATCH_DIR
+"""
+
+from __future__ import annotations
+
+import json
+import resource
+import statistics
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _vmhwm_mib() -> float:
+    with open("/proc/self/status") as f:
+        return next(int(x.split()[1]) for x in f if x.startswith("VmHWM")) / 1024
+
+
+def _write(root: Path) -> None:
+    import h5py
+    import numpy as np
+    from PIL import Image
+
+    g = np.random.default_rng(0)
+    (root / "npy").mkdir(parents=True)
+    for i in range(256):
+        np.save(root / f"npy/sub-{i:04d}_T1w_slice{i:03d}.npy", g.random((2, 256, 256), np.float32))
+    for d in ("A_LRSI", "A_HRSI"):
+        (root / d).mkdir()
+        for i in range(256):
+            Image.fromarray(g.integers(0, 256, (256, 256), np.uint8)).save(root / d / f"{i}.png")
+    sys.path.insert(0, str(ROOT))
+    from tests.unit.data.datasets.test_kspace_volume_stack import _header
+
+    (root / "h5").mkdir()
+    for c in ("T1", "T2"):
+        for r in (1, 2, 3):
+            k = g.standard_normal((18, 4, 256, 256), np.float32) * (1 + 1j)
+            with h5py.File(root / f"h5/2022010101_{c}{r:02d}.h5", "w") as f:
+                f["kspace"] = k.astype(np.complex64)
+                f["ismrmrd_header"] = np.bytes_(_header(matrix=(256, 256)).encode())
+
+
+def _datasets(side: str, row: str, root: Path):
+    if row == "slice":
+        from spectramr.data.datasets import slice_dataset as o
+        from spectramr.data.plane.datasets import slice_npy as p
+
+        return (o if side == "owner" else p).SliceDataset(str(root / "npy"))
+    if row == "png":
+        from spectramr.data.datasets import png_paired_dataset as o
+        from spectramr.data.plane.datasets import png_paired as p
+
+        index = o.build_png_paired_index(root)
+        return (o if side == "owner" else p).PngPairedDataset(index)
+    from spectramr.data.datasets.contrast_grid import discover_m4raw_grid
+
+    return discover_m4raw_grid(root / "h5", contrasts=["T1", "T2"], max_contrasts=2).keys
+
+
+def child(side: str, row: str, workers: int, root: Path) -> dict:
+    import torch
+
+    torch.set_num_threads(1)
+    ds = _datasets(side, row, root)
+    base = _vmhwm_mib()
+    if row == "kspace":
+        from spectramr.data.datasets import kspace_volume_stack as o
+        from spectramr.data.plane.datasets.kspace_volume import KspaceVolumeDataset
+        from spectramr.infrastructure.physics.m4raw_pseudo_gt import nex_merge
+
+        def run() -> int:
+            for key in ds:
+                if side == "owner":
+                    nex_merge(
+                        [o._as_volume(o.load_kspace_from_h5(p), p) for p in key.paths], key.paths
+                    )
+                else:
+                    KspaceVolumeDataset([key])[0]
+            return len(ds)
+    else:
+        from spectramr.data import plane as P
+
+        owner = torch.utils.data.DataLoader(
+            ds, batch_size=4, num_workers=workers, collate_fn=list, persistent_workers=workers > 0
+        )
+
+        def run() -> int:
+            # The plane loader is built per pass, as in the measured run.
+            kw = {"batch_size": 4, "num_workers": workers, "collate_fn": list}
+            loader = owner if side == "owner" else P.SubjectsLoader(ds, **kw)
+            return sum(len(b) for b in loader)
+
+    run()
+    times = []
+    for _ in range(5):
+        t = time.perf_counter()
+        n = run()
+        times.append(time.perf_counter() - t)
+    med = statistics.median(times)
+    kids = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024
+    return {"items_s": n / med, "peak_mib": _vmhwm_mib() - base, "worker_peak_mib": kids}
+
+
+def main() -> None:
+    root = Path(sys.argv[1])
+    if not root.exists():
+        _write(root)
+    for row in ("slice", "png", "kspace"):
+        for side in ("owner", "plane"):
+            for workers in (0,) if row == "kspace" else (0, 4):
+                args = [sys.executable, __file__, "--child", side, row, str(workers), str(root)]
+                out = json.loads(
+                    subprocess.run(args, capture_output=True, text=True, check=True).stdout
+                )
+                print(row, side, workers, {k: round(v, 1) for k, v in out.items()}, flush=True)
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "--child":
+        print(json.dumps(child(sys.argv[2], sys.argv[3], int(sys.argv[4]), Path(sys.argv[5]))))
+    else:
+        main()

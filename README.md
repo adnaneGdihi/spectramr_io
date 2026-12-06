@@ -1376,7 +1376,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 11 | FMRIBoldSeriesDataset | fmri_bold_series_dataset.py:38 | D | NIfTI, npy | file: `input`/`target` (T,H,W,D), `tr`, `phase_encode_axis` | sibling by suffix | planned (D) |
 | 12 | FMRIVolumeDataset | fmri_volume_dataset.py:65 | D | NIfTI, npy | dict `image` (T,H,W,D), `tr` | none | planned (D) if kept; no route |
 | 13 | IsmrmrdKspaceDataset | ismrmrd_dataset.py:78 | G | ISMRMRD | file: NUFFT RSS recon, `kspace`, `trajectory` | nominal sibling by glob | planned (G): the index and the k-space/trajectory read are portable now (not started); the adjoint waits on `kernels/nufft` and will raise naming it |
-| 14 | KspaceVolume / HeaderVoxel | kspace_volume_stack.py:169,97 | B | HDF5 | NEX-merged coil volume, voxel mm | content's repetitions | planned (B) for I/O; ESPIRiT/SENSE stay torch |
+| 14 | KspaceVolume / HeaderVoxel | kspace_volume_stack.py:169,97 | B | HDF5 | NEX-merged coil volume, voxel mm | content's repetitions | **ported** for I/O (`datasets/kspace_volume.rs`, below): the repetitions read whole, held complex, the shape-consistent subset and the phase-aligned mean; the header voxel stays the owner's (Python, once per call); ESPIRiT/SENSE/p99 stay torch |
 | 15 | CoilMapSource | m4raw_coil_map_source.py:36 | B | `.pt` | store: maps per group | group key | **ported** (read; `datasets/coil_maps.rs`, below): the `maps` tensor through the `.pt` reader, the owner's file checks once per store file; served on rows 16 and 37; `missing: estimate` raises by name (ESPIRiT stays Python) |
 | 16 | M4RawRepetitionDataset | m4raw_dataset.py:791 | B | HDF5 | group or group x slice: `input`/`measured_kspace` (2C,H,W,S), NEX `target`, ids, `contrast_idx` | repetition groups; cross-contrast | **ported** (partial) for the single-contrast route, group and slice records, below; `input_repetition: random` served (keyed draw, below); the coil-map, shift and noise-covariance stores served (rows 15, 18, 19); raises kept: the cross-contrast route, `r2r`/`nullspace_r2r`, the per-worker estimates the stores replace (`nex_registration` without a shift store, a store miss under `estimate`/`fit`), `substitute_unreadable_groups` |
 | 17 | InputRepetitionDraw | m4raw_input_repetition.py:89 | B | — | draw for #16 | — | **ported** in #16 (`datasets/m4raw_draw.rs`): keyed on (scope root, pass, item); distribution-only (the owner's stream is unkeyed per process) |
@@ -1393,11 +1393,11 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 28 | OracleBssfpDataset | oracle_bssfp_dataset.py:70 | D | NIfTI | stack (2N,H,W,1), `b0_map` | shared B0 | planned (D) |
 | 29 | BurgersDataset | pde_synthetic.py:219 | F | synthetic | (1,N,1,1) u0 / uT | IC → solution | planned (F), owner ruling |
 | 30 | DarcyDataset | pde_synthetic.py:273 | F | synthetic | (1,H,W,1) a / u | a → u | planned (F), owner ruling |
-| 31 | PngPairedDataset | png_paired_dataset.py:85 | C | PNG | pair (1,H,W,1), opt. lesion | common name | planned (C) |
+| 31 | PngPairedDataset | png_paired_dataset.py:85 | C | PNG | pair (1,H,W,1), opt. lesion | common name | **ported** (`datasets/png_pair.rs`), below; every option served |
 | 32 | PreprocessedMRIDataset | preprocessed_dataset.py:89 | I | pt, npy, NIfTI | `input`/`graph`, `target` | stem ids | planned (I): reads samples per item; its internal split stays Python (owner decision) |
 | 33 | QuantitativeMapDataset | quantitative_dataset.py:137 | D | NIfTI, npy, pt, DICOM dirs | record: contrasts, maps | inputs → maps | planned (D; DICOM branch E) |
 | 34 | RecordedSubjectsDataset | recorded_subjects.py:18 | I | in memory | base item + `split_records()` | — | Python by design: routing, returns the base dataset's item untouched |
-| 35 | SliceDataset | slice_dataset.py:80 | C | npy (2,H,W) | slice: `input` ULF, `target` HF (1,H,W,1) | channels of one file | planned (C) |
+| 35 | SliceDataset | slice_dataset.py:80 | C | npy (2,H,W) | slice: `input` ULF, `target` HF (1,H,W,1) | channels of one file | **ported** for `.npy` (`datasets/slice_npy.rs`), below; the other `load_tensor_from_file` formats raise by name |
 | 36 | SliceVolumeDataset | slice_dataset.py:255 | I | wraps a volume dataset | K-slice window | (base, start) map | planned (I): the window is a selection on the base read |
 | 37 | UniversalMRIDataset | universal_dataset.py:133 | A | HDF5 (also NIfTI/DICOM routes) | record (file or slice), below | target = input | **ported** for `fastmri_h5`, every coil mode and the composable plan; `coil_map_source` (`keep_measurement`) served through the row-15 reader; raises kept: crop-or-pad (its line-support remap stage does not exist in Rust yet; FFT and crop do), `missing: estimate` on the map store, a loaded `sensitivity_path` (an HDF5 read the Rust readers cover; not done); nifti routes planned (D), dicom route (E) |
 | 38 | UnpairedDomainDataset | unpaired_domain_pair.py:28 | C | NIfTI | `input` A, `target` B | random B draw | planned (C), keyed draw |
@@ -1407,10 +1407,27 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 42 | split modules | splits/*.py | H | — | — | — | Python by design: configuration, decides which records each split holds; serves no item |
 | 43 | staging | staging/*.py | H | filesystem | — | — | Python by design: copies files before the run; serves no item |
 
-Counts: ported 10 (rows 16 and 37, partial; rows 17 and 20, the draws of row 16; rows 15, 18 and
-19, its stores; rows 21, 22 and 23), planned 27, Python by design 6 (rows 6, 9, 34, 40, 42, 43:
-configuration, routing or a type, with no per-item data work), not portable 0. Rows 1 and 13 wait
-on `kernels/nufft` for their adjoint only.
+Counts: ported 13 (rows 16 and 37, partial; rows 17 and 20, the draws of row 16; rows 15, 18 and
+19, its stores; rows 14, 21, 22, 23, 31 and 35, row 35 for `.npy` only), planned 24, Python by
+design 6 (rows 6, 9, 34, 40, 42, 43: configuration, routing or a type, with no per-item data
+work), not portable 0. Rows 1 and 13 wait on `kernels/nufft` for their adjoint only.
+
+**Planned options** (`datasets/planned.rs`). Each family lists the options its owner serves and
+it does not, in the order the shell checks them, with the text of each refusal. A shell passes
+such an option only where it would refuse it: through `DatasetIndex.refuse(family, options)`, at
+the line where the Python check stood, so every other check keeps its place before or after it
+and `refuse_unbuilt` still refuses. `family::parse` refuses a listed option before it reads any
+other, so a real index that carries one raises the same `NotImplementedError`; a name a family
+does not list raises `ValueError`. Listed: `UniversalMRIDataset` (`io_strategy` other than
+`fastmri_h5`, `paired_io_strategy`, `image_domain_crop_or_pad`, `coil_map_source` with
+`missing='estimate'`, a loaded `sensitivity_path`); `M4RawRepetitionDataset` (the cross-contrast
+route, the r2r target modes, `nex_registration` without a shift store, `coil_maps_missing:
+estimate`, a published covariance without a store, `substitute_unreadable_groups`, the loader's
+snapshot records); `SliceDataset` (a non-`.npy` file). Two refusals stay in Python because they
+depend on store contents only the owner's stores see at construction: a shift-store miss under
+`nex_shifts_missing: estimate` and a covariance-store miss under `noise_covariance_missing: fit`
+(`plane/datasets/m4raw.py::_stored`, the `_refusal.planned` text). Texts are pinned per option
+(`tests/unit/data/plane/datasets/test_planned.py`).
 
 **Row 37, `fastmri_h5`** (`datasets/kspace_h5.rs`, `spacing.rs`). Item keys in the owner's order:
 `kspace_scale` float32 0-d (1.0); `kspace` (or `image` for a file without k-space, with `kspace` a
@@ -1661,6 +1678,57 @@ slice item decodes every chunk of all 18 slices, so without the cache the plane 
 items/s (the owner 2.3); with the cache on, 39-63 items/s at one thread and 120-195 at four (10x
 to 15x), for 300-370 MiB more peak. On contiguous files the cache changes nothing (within run
 spread). The random input and the phase-encode support cost 5-6 % at one thread.
+
+**Row 35, `SliceDataset`** (`datasets/slice_npy.rs`). The shell keeps the owner's file
+resolution and refusals (no directory, no files) and runs the owner's name parse once per file
+(`extract_contrast_from_filename`, the subject and `slice<N>` tokens); the item reads the `.npy`
+file whole (`core::npy`, which now reads float16 as `np.load` does; it refused it), checks it is `(2, H, W)` with the owner's text, casts it once to the
+plan's float (`coil::as_float`; `held` now also takes integer sources, torch's casts) and serves
+`input` and `target` `(1, H, W, 1)`, identity affine, then `contrast`, `contrast_idx` int64,
+`subject_id`, `slice_num` (a Python int) and `file_id`. A file the owner reads through another
+`load_tensor_from_file` format (`.pt`, NIfTI, HDF5) is refused by name at construction; the
+owner serves it. Bitwise for float16/32/64, int16 and uint8
+files under `single`, `double`, `half` and `header`, and the loader's thread count (0, 1, 4)
+changes nothing (`tests/unit/data/plane/datasets/test_slice_npy.py`).
+
+**Row 31, `PngPairedDataset`** (`datasets/png_pair.rs`). Records come from the owner's
+`build_png_paired_index`; the entry's path is the LR file, `target` and `lesion` are links. Each
+PNG is decoded to Pillow's `convert("L")` luma (`core::png_luma`) and divided by 255 in the plan's
+float (float16: divided in float32 and rounded once, as NumPy's float16 loop). Keys: `input`,
+`target`, `lesion` (a `LabelMap` of the same float values, as the owner serves it) and `stem`.
+Bitwise against the owner's Pillow path for grey, 16-bit, RGB, RGBA and palette files in all
+four precision modes, with and without a lesion (`test_png_paired.py`).
+
+**Row 14, `load_kspace_volume`** (`datasets/kspace_volume.rs`, `plane/datasets/kspace_volume.py`).
+The plane function keeps the owner's order: the volume-content checks, every repetition's header
+voxel (`content_header_voxel`, the owner's regex parse, before any k-space read), then the item:
+each `rep` link read whole and held complex (`held_kspace`, which is `kspace_to_held_complex`'s
+rule), a coil-less `(S, H, W)` file given one coil, another rank refused with the owner's text;
+the shape most repetitions share (`_select_consistent_reps`' ranking, first seen on ties), the
+others dropped with the owner's warning; each kept repetition phase-aligned onto the first and
+averaged (`nex::phase_aligned_mean`, new beside `phase_align` and `mean`). `KspaceVolumeDataset`
+serves that merge per content key as `kspace` `(S, C, H, W)` and `n_reps`; ESPIRiT, SENSE and the
+p99 stay the owner's torch code. Equivalence: the merge allclose at `2e-5 * max|want|` in single
+and double precision (the inner products are float64 sums where the owner sums in the data's
+precision); given the same merge the `KspaceVolume` equals the owner's field by field
+(`test_kspace_volume.py`).
+
+Throughput of rows 35, 31 and 14, `profile/dataset_rows_c.py`: 256 `.npy` slices `(2, 256, 256)`
+float32, 256 PNG pairs 256x256 grey, 2 contents of 3 repetitions `(18, 4, 256, 256)` complex64;
+one niced process on the i5-1145G7, torch 1 thread, a fresh child per row, median of 5 passes
+after a warm-up, batch 4 returned as lists; workers are processes for the owner, threads for the
+plane. Items/s, with the main process's peak above its post-import level in MiB. One run.
+
+| row | owner w0 | owner w4 | plane w0 | plane w4 |
+|---|---|---|---|---|
+| 35 `SliceDataset` | 5547 (6.2) | 1925 (1.9) | 9527 (6.0) | 16542 (18.8) |
+| 31 `PngPairedDataset` | 1226 (6.5) | 1774 (1.7) | 3230 (5.8) | 10882 (19.1) |
+| 14 merge per content | 4.7 (334) | - | 9.3 (256) | - |
+
+Row 14 times the owner's reads and `nex_merge` against the plane item; ESPIRiT, which follows on
+both sides, is not timed. The owner's worker-process peaks were not separated from the parent's
+pages (`RUSAGE_CHILDREN` reports the forked parent's ~770 MiB), so they are not compared. Not
+measured: a second run, cold page cache, the cluster.
 
 ### Owner decisions (dataset classes)
 
