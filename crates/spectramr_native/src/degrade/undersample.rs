@@ -43,11 +43,16 @@ use super::{Applied, C32, Ctx};
 
 /// The outer-line permutation: the owner's `perm` draw, or the stream's.
 pub(super) fn permutation(ctx: &Ctx, n: usize) -> Result<Vec<usize>> {
+    permutation_at(ctx, n, 0)
+}
+
+/// [`permutation`] from the stream's permutation `index`.
+fn permutation_at(ctx: &Ctx, n: usize, index: u64) -> Result<Vec<usize>> {
     let perm: Vec<usize> = match ctx.draws.take("perm") {
         Some(p) => p.iter().map(|&v| v as usize).collect(),
         None => {
             let mut p = vec![0u64; n];
-            ctx.stream.permutation_into(0, &mut p)?;
+            ctx.stream()?.permutation_into(index, &mut p)?;
             p.iter().map(|&v| v as usize).collect()
         }
     };
@@ -112,6 +117,25 @@ pub(super) fn cartesian(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     keep(ctx, buf, band, &outer)
 }
 
+/// The digital twin's mask (`digital_twin/undersampling.py::simulate_undersampling`, rows) at
+/// acceleration `r`: the band `int(h cf)` lines from `h // 2 - band // 2` (no floor or cap, unlike
+/// D3), `outer_line_count` more in the order of permutation `index`.
+pub(super) fn twin(ctx: &Ctx, buf: &mut [C32], r: f64, cf: f64, index: u64) -> Result<Applied> {
+    let h = ctx.shape[2];
+    let n_center = finite(h as f64 * cf)? as i64;
+    let cs = (h as i64 / 2 - n_center / 2) as usize;
+    let band = cs..cs + n_center as usize;
+    let n_outer = (n_center.max(py_round(finite(h as f64 / r.max(1e-6))?)) - n_center).max(0);
+    let pool = pool(h, &band);
+    let perm = permutation_at(ctx, pool.len(), index)?;
+    let outer: Vec<usize> = perm
+        .iter()
+        .take(n_outer as usize)
+        .map(|&j| pool[j])
+        .collect();
+    keep(ctx, buf, band, &outer)
+}
+
 pub(super) fn vd_cartesian(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let alpha = ctx.opt("alpha", 3.0)?;
     let Some((band, n_outer)) = budget(ctx)? else {
@@ -153,7 +177,7 @@ pub(super) fn weighted_outer(
                 .collect();
             let w: Vec<f64> = pool.iter().map(|&l| p[l]).collect();
             let mut order = vec![0u64; n_outer];
-            ctx.stream.sample_weighted_into(0, &w, &mut order)?;
+            ctx.stream()?.sample_weighted_into(0, &w, &mut order)?;
             order.iter().map(|&j| pool[j as usize]).collect()
         }
     })

@@ -11,7 +11,7 @@
 
 use super::super::core::error::Result;
 use super::super::kernels::math::elementwise::{magnitude_threads, map_chunks, try_for_chunks};
-use super::table::{ComplexOp, CoreOp, GatherOp, MagOp};
+use super::table::{ComplexOp, CoreGatherOp, CoreOp, MagOp};
 use super::{Applied, C32, Ctx, Data, DataMut};
 
 /// `dst = src`, chunk-parallel.
@@ -52,7 +52,10 @@ pub(super) fn run_complex(ctx: &Ctx, f: ComplexOp, x: Data, out: DataMut) -> Res
 }
 
 /// [`run_complex`] for a kernel that reads `x` and writes `out`: no copy of a complex `x`.
-pub(super) fn run_gather(ctx: &Ctx, f: GatherOp, x: Data, out: DataMut) -> Result<()> {
+pub(super) fn run_gather<F>(ctx: &Ctx, f: F, x: Data, out: DataMut) -> Result<()>
+where
+    F: Fn(&Ctx, &[C32], &mut [C32]) -> Result<Applied>,
+{
     let t = ctx.threads;
     match (x, out) {
         (Data::Complex(x), DataMut::Complex(out)) => {
@@ -100,6 +103,17 @@ pub(super) fn run_magnitude(ctx: &Ctx, f: MagOp, x: Data, out: DataMut) -> Resul
         }
         _ => unreachable!("dtypes checked by apply"),
     }
+}
+
+pub(super) fn run_core_gather(ctx: &Ctx, f: CoreGatherOp, x: Data, mut out: DataMut) -> Result<()> {
+    if f(ctx, x, out.reborrow())? == Applied::Identity {
+        match (x, out) {
+            (Data::Complex(x), DataMut::Complex(o)) => copy(x, o, ctx.threads)?,
+            (Data::Real(x), DataMut::Real(o)) => copy(x, o, ctx.threads)?,
+            _ => unreachable!("dtypes checked by apply"),
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn run_core(ctx: &Ctx, f: CoreOp, x: Data, mut out: DataMut) -> Result<()> {

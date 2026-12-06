@@ -735,7 +735,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 5 | registry | vd_undersamp (D4) | ii | k | FFT, VD 2-D Bernoulli, float32 bisection for the scale, 5 x 5 DC block | gen: H W uniforms per call | ported |
 | 6 | registry | vd_cartesian (D4b) | ii | k | FFT, D3's band and count, weighted outer order (`Stream::sample_weighted_into`); not `masks::vd_cartesian_1d`'s rule | gen: `multinomial`, one per call | ported |
 | 7 | registry | radial_undersamp (D5) | ii | k | FFT, golden-angle spoke cover (`degrade/spokes.rs::spoke_cover`, not `masks::traj::radial`) | gen: 1 uniform per call | ported |
-| 8 | registry | rigid_motion (D6) | iii | k | FFT, `kernels::interp::grid_sample` (zeros, align_corners false) per pose, per-line pose gather, `kspace::ramp` | gen: 2 H + min(8, H) uniforms per sample | ported |
+| 8 | registry | rigid_motion (D6) | iii | k | FFT, `kernels::interp::grid_sample` (zeros, align_corners false) per pose, per-line pose gather, `kspace::ramp`; rotation `rotation_scale θ` (0.1 here, the twin's `max_rotation motion_severity` for its motion stage) | gen: 2 H + min(8, H) uniforms per sample | ported |
 | 9 | registry | pulsatile_motion (D7) | iii | k | FFT, `kernels::interp::grid_sample` (border, align_corners true) per used bin, per-line bin gather | gen: 1 uniform per call | ported |
 | 10 | registry | translation_drift (D29) | iii | k | FFT, readout phase ramp per line (`kspace::ramp`) | none | ported |
 | 11 | registry | sudden_motion (D30) | iii | k | as 10 | none | ported |
@@ -765,7 +765,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 35 | registry | metal_artifact (D35) | iv | img | dipole field, GRE `sinc` dephasing, bilinear forward splat in `scatter_add_` order (`degrade/metal.rs`) | gen: 3 + 1 uniforms per sample (second generator `seed + 1`) | ported |
 | 36 | registry | chemical_shift_phase (D36) | iv | img | smooth random field (`degrade/smooth.rs`), fat-water gain (`degrade/fat_water.rs`); `fat_map` input | gen: 16 uniforms per sample | ported |
 | 37 | registry | flow_ghosts (D37) | iii | k | seeded disc vessel map, FFT, per-line modulation | gen: 11 uniforms per sample | ported |
-| 38 | registry | flow_voids (D38) | vii | img | vessel map (`flow.rs::vessels`, shared with flow_ghosts), per-pixel gain through `elementwise::mul_field_threads` | gen: 11 uniforms per sample | ported (bitwise) |
+| 38 | registry | flow_voids (D38) | vii | img | vessel map (`flow.rs::vessels`, shared with flow_ghosts), per-pixel gain through `elementwise::mul_field_threads`, reading `x` and writing `out` in one pass (`Kernel::CoreGather`) | gen: 11 uniforms per sample | ported (bitwise) |
 | 39 | registry | inflow_enhancement (D39) | — | — | — | — | refused: no 2-D slice implementation ("a single slice has no entry depth") |
 | 40 | registry | b0_drift (D40) | iv | k | line times, readout line shift (`motion::shift_lines`) or EPI PE shift (`degrade/drift.rs`) | none | ported |
 | 41 | registry | gradient_delay (D41) | iii | k | PE-only FFT (`kspace::fftc`), odd/even readout ramp | none | ported |
@@ -806,7 +806,8 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 76 | core | bias_field | i | either | linear field, `linspace` | gen: 2 uniforms | ported |
 | 77 | core | gamma | i | either | `pow` on the magnitude | gen: 1 uniform | ported |
 | 78 | core | contrast | i | either | mean, scale about it | gen: 1 uniform | ported |
-| 79-92 | twin | motion, noise, b0, b1, undersampling, gibbs, chemical_shift, eddy_current, spike_noise, rf_zipper, rf_crosstalk, b0_distortion, gradient_nonlinearity, magic_angle | tw | k / img | the `DigitalTwinSimulator` forward pass with one stage on, then receiver noise at its clean anchor | global, under `rng_scope` | planned: characterised (table below), none ported; two owner decisions open |
+| 79-89 | twin | motion, noise, b0, undersampling, gibbs, chemical_shift, eddy_current, spike_noise, b0_distortion, gradient_nonlinearity, magic_angle | tw | k / img | `degrade/twin.rs`: one chain of the registry kernels in the twin's stage order, then receiver noise at its clean anchor | global, under `rng_scope`; natively one stream per stage | ported (table below) |
+| 90-92 | twin | b1, rf_crosstalk, rf_zipper | tw | img / k | need a kernel the library does not have (below) | global | planned |
 
 Twin stages (`twin_native/<axis>`, characterised 2026-12-05 on `(2, 2, 16, 12)` complex64, CPU,
 θ in {0, 0.37, 1}; scratch scripts in the session's cache, not in the repository). Every stage is
@@ -835,16 +836,61 @@ so none stays torch for that reason. "nz": error with the noise normals zeroed, 
 
 With the noise on, each pointing stage equals its registry op followed by `complex_gaussian(θ = 0,
 snr_max_db = 96.99)` bitwise (b0_distortion, gradient_nonlinearity, magic_angle, motion) or within
-2.3e-7 (the k-space ops: one extra FFT pair; a fused kernel is expected bitwise, not run). Open for
-the owner: keep the clean-anchor noise in a port (dropping it moves every output by about 1e-5 of the
-max); and whether undersampling's mask is drawn after the noise, as the twin does, which makes a
-slice's mask depend on the number of slices in the call. The twin binder passes no `voxel_mm`, so
-motion is 5 px whatever the spacing.
+2.3e-7 (the k-space ops: one extra FFT pair; a fused kernel is expected bitwise, not run).
+The twin binder passes no `voxel_mm`, so motion is 5 px whatever the spacing.
+
+**The port (owner rulings 2026-12-06).** `degrade/twin.rs` maps the twin's kwargs to the ops
+above and runs them in `_native_stages`' order; `degrade_into("twin_native", axis, ...,
+chain=[...])` runs several stages as one twin with those stages on. One `rigid_motion` kernel
+serves the motion stage with its rotation scale. The clean-anchor receiver noise is kept. Draws
+are injected as `<stage>.<name>` (the noise: `noise.u`, the SNR uniform, then `noise.re`,
+`noise.im`); natively each stage draws from `Stream::new(call seed, "twin_stage", (stage,))`. The
+binder's master already keys on run seed, transform, file_id and slice (`twin_seed`); the plane
+takes no pass index. `master_seed=None` gives no draw scope: a native draw then raises, and only a
+call whose draws are all injected runs. Kwargs are read (`twin::LEVELS`), accepted as unread for a
+one-slice, marker-free twin (`motion_amplitude_mm`, `motion_frequency`, `elastic_modes`,
+`degradation_schedule_power`, `per_channel_marker_prior`, `coherent_3d_motion`), taken only at
+their default (`motion_type`, `motion_composite`, `noise_covariance`, `voxel_spacing_source`,
+`voxel_spacing_mm`, `marker_is_water_only`), or refused: `snr_range` (a tuple, which the option
+parser does not take) and the source's own keys, as the binder refuses them.
+
+flow_voids reads `x` and writes `out` in one pass (`mul_field_threads(Some(x))`, which copies a
+16 Ki-element piece and runs the same in-place loop, so the NaN signs of a complex product do not
+move: 0 differential cases moved). `(4, 8, 256, 256)` complex64, voxel `(2, 1.1, 0.9)`, θ = 0.6,
+median of 40 after 2 warm-ups, two runs, ms (before / after / torch owner at the same threads):
+1 thread 3.81, 3.93 / 2.89, 2.90 / 4.3 to 4.5; 2 threads 3.71, 3.75 / 2.58, 2.52 / 3.3 to 3.9;
+4 threads 3.60, 3.72 / 2.35, 2.40 / 2.7 to 3.7.
+
+**Parity** (`tests/test_degrade_twin.py`, `(2, 2, 16, 12)` complex64, θ in {0, 0.37, 1}, the live
+twin's draws injected). Bound per stage: the op's own bound plus one `FFT_RTOL` for the twin's
+k-space FFT pair that the chain does not share, i.e. `2 FFT_RTOL`, and `5 FFT_RTOL` for
+b0_distortion (EPI: `B0_GEOMETRIC_RTOL = 4 FFT_RTOL`); a chain sums its stages' bounds plus one
+`FFT_RTOL` (the six-stage chain test: `7 FFT_RTOL`). Worst error of the output's max: b0 1.95e-7,
+b0_distortion 1.70e-7, chemical_shift 2.23e-7, eddy_current 1.52e-7, gibbs 1.67e-7,
+gradient_nonlinearity 2.24e-7, magic_angle 1.72e-7, motion 2.89e-7, noise 1.37e-7, spike_noise
+1.31e-7, undersampling 1.92e-7. Native draws: the mask keeps the twin's line count and band on every
+seed, and its outer lines are uniform (300 seeds). Throughput, `(8, 4, 256, 256)` complex64, θ =
+0.6, median of 20 after 2 warm-ups, one niced process on the i5-1145G7 (ms, native / Python twin):
+motion 234 / 556 (1 thread), 81 / 255 (4); b0 56 / 113, 36 / 72; undersampling 50 / 74, 15 / 48;
+magic_angle 50 / 96, 31 / 59. Peak RSS was not separated: the native calls did not raise the
+process high-water mark left by the parity runs (+1 MiB at 1 thread, +4 at 4), the Python twin
+raised it by 737 MiB.
+
+**Python defect reproduced, not fixed:** the twin draws its undersampling mask after the
+receiver noise from one global stream, so a slice's mask depends on how many slices share the
+call. The port draws the mask from permutation sub-stream `N + 1` (`N` the call's noise normals),
+which keeps that dependence (`test_degrade_twin.py::test_the_mask_depends_on_the_slice_count_as_the_twin_s_does`).
+It should become a per-slice draw in the owner first, then here.
+
+**Not ported:** `b1` (`bias`'s field under the gain `sin(π/2 clamp(1 + 0.2 θ P, 0.3, 1.7))`, a
+new elementwise map), `rf_crosstalk` (a per-point k-space window `(1 - f) + f exp(-8π²(fx² +
+fy²))` after the final `ifft2c`), `rf_zipper` (`emi`'s tone with its position as a parameter
+instead of a draw). Each needs a kernel or a kernel parameter the library does not have yet.
 
 For the planned rows the primitives and draws columns come from the inventory's static scan and a
 grep of the RNG calls per kernel module, not from reading each kernel: check a row before relying on it.
 
-Totals: 70 ported, 17 planned (14 of them twin stages), 5 refused, 0 out of scope.
+Totals: 81 ported, 6 planned (3 of them twin stages), 5 refused, 0 out of scope.
 
 ### Parity of the ported pairs (`tests/test_degrade_signal.py`)
 

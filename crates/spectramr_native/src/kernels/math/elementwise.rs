@@ -198,6 +198,12 @@ impl TimesReal for Complex<f32> {
     }
 }
 
+/// `o *= f` elementwise: the one loop both modes of [`mul_field_threads`] run.
+#[inline(never)]
+fn times_in_place<E: TimesReal>(o: &mut [E], f: &[f32]) {
+    o.iter_mut().zip(f).for_each(|(o, &f)| *o = o.times(f));
+}
+
 /// `out = x * field` plane by plane (`x = None`: in place). `field` holds `g` planes of `n`
 /// elements and `out` a multiple of `g` planes; consecutive equal runs of `out`'s planes share one
 /// field plane (`g = 1`: one field broadcast over every plane).
@@ -230,13 +236,17 @@ pub fn mul_field_threads<E: TimesReal>(
             let p = first + k;
             let f = &field[p / per * n..(p / per + 1) * n];
             match x {
+                // Copy a cache-sized piece, then the one in-place loop: the same code (and NaN
+                // signs) as `x = None`, still one pass over memory.
                 Some(x) => {
                     let src = &x[p * n..(p + 1) * n];
-                    for ((o, &v), &f) in plane.iter_mut().zip(src).zip(f) {
-                        *o = v.times(f);
+                    let pieces = plane.chunks_mut(CHUNK).zip(src.chunks(CHUNK));
+                    for ((o, s), f) in pieces.zip(f.chunks(CHUNK)) {
+                        o.copy_from_slice(s);
+                        times_in_place(o, f);
                     }
                 }
-                None => plane.iter_mut().zip(f).for_each(|(o, &f)| *o = o.times(f)),
+                None => times_in_place(plane, f),
             }
         }
         Ok(())

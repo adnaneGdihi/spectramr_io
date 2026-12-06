@@ -17,8 +17,10 @@ use pyo3::types::{PyBool, PyDict, PyInt};
 /// stream. `inputs` maps a kernel input (`voxel_mm`, `vessel_map`, `qmaps` as a dict of maps, ...)
 /// to its array, numbers or `None` ([`degrade::inputs`]). `pool` (`"call"` or `"sample"`) is required by, and only accepted for, the
 /// core-library ops that pool a statistic (`gaussian_noise`, `rician_noise`, `contrast`).
+/// `master_seed=None` is an unscoped call: refused except by a twin stage whose draws are all
+/// injected. `chain` names further twin stages to run with `axis` (twin_native only).
 #[pyfunction]
-#[pyo3(signature = (source, axis, x, out, theta, master_seed, options=None, draws=None, inputs=None, threads=None, pool=None))]
+#[pyo3(signature = (source, axis, x, out, theta, master_seed, options=None, draws=None, inputs=None, threads=None, pool=None, chain=None))]
 #[allow(clippy::too_many_arguments)]
 fn degrade_into(
     py: Python<'_>,
@@ -27,12 +29,13 @@ fn degrade_into(
     x: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,
     theta: f64,
-    master_seed: i128,
+    master_seed: Option<i128>,
     options: Option<&Bound<'_, PyDict>>,
     draws: Option<&Bound<'_, PyDict>>,
     inputs: Option<&Bound<'_, PyDict>>,
     threads: Option<usize>,
     pool: Option<&str>,
+    chain: Option<Vec<String>>,
 ) -> PyResult<()> {
     let src = Source::parse(source).map_err(err)?;
     degrade::check_name(src, axis).map_err(err)?;
@@ -59,7 +62,12 @@ fn degrade_into(
         {
             Opt::Int(i)
         } else {
-            Opt::Num(v.extract::<f64>()?)
+            Opt::Num(v.extract::<f64>().map_err(|_| {
+                PyTypeError::new_err(format!(
+                    "option {:?} must be a number, a string, a bool or None",
+                    k.to_string()
+                ))
+            })?)
         };
         opts.push((k.extract::<String>()?, v));
     }
@@ -75,6 +83,8 @@ fn degrade_into(
     }
     let draws = Draws::new(given).with_f64(given64);
     let inputs = inputs_of(inputs)?;
+    let chain = chain.unwrap_or_default();
+    let chain: Vec<&str> = chain.iter().map(String::as_str).collect();
     let call = Call {
         source: src,
         name: axis,
@@ -82,6 +92,7 @@ fn degrade_into(
         theta,
         master_seed,
         threads: threads_of(threads)?,
+        chain: &chain,
         pool: match pool {
             None => None,
             Some("call") => Some(Pool::Call),

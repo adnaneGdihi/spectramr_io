@@ -59,3 +59,14 @@ def test_a_parallel_sized_call_is_the_same_bytes_at_one_and_four_threads(source,
     x = np.abs(BIG) if real else BIG
     one = run(source, axis, x, 1)
     assert one.tobytes() == run(source, axis, x, 4).tobytes()
+
+
+def test_a_twin_chain_is_the_same_bytes_at_one_and_four_threads():
+    chain = ["b0_distortion", "magic_angle", "b0", "eddy_current", "spike_noise", "undersampling"]
+
+    def chained(threads):
+        out = np.empty_like(BIG)
+        native.degrade_into("twin_native", "motion", BIG, out, 0.6, 7, threads=threads, chain=chain)
+        return out
+
+    assert chained(1).tobytes() == chained(4).tobytes()

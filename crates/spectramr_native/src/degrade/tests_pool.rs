@@ -12,9 +12,10 @@ fn call(name: &str, shape: [usize; 4], pool: Option<Pool>, threads: usize) -> Ca
         name,
         shape,
         theta: 0.6,
-        master_seed: 5,
+        master_seed: Some(5),
         threads,
         pool,
+        chain: &[],
     }
 }
 

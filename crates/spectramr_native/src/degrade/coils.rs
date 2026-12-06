@@ -66,7 +66,7 @@ pub(super) fn coil_dropout(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     for (s, (d, f)) in dead.chunks_mut(c).zip(&mut first).enumerate() {
         *f = match given {
             Some(u) => d50_dead_from(&u[s * (c + 1)..(s + 1) * (c + 1)], n_drop, h, d)?,
-            None => d50_dead_stream(&ctx.stream, s as u64, n_drop, h, d)?,
+            None => d50_dead_stream(&ctx.stream()?, s as u64, n_drop, h, d)?,
         };
     }
     if !partial {

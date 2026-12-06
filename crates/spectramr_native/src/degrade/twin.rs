@@ -1,0 +1,221 @@
+//! The digital twin's native stages (`twin_native/<axis>`, `DigitalTwinSimulator._native_stages`
+//! run by `sim2rank_twin_source._TwinAxis` with every other axis at cf 0) as one chain over the
+//! registry's kernels. Each stage is a map from the twin's kwargs to an op's options at the
+//! twin's θ (the corruption factor, unclamped), run in the twin's order ([`ORDER`]); the receiver
+//! noise always runs, at its clean anchor ([`CLEAN_DB`]) unless `noise` is in the chain:
+//!
+//! | stage | op and options |
+//! |---|---|
+//! | motion | `rigid_motion`, `max_translation_px = max_translation_mm s`, rotation scale `max_rotation s` (`s = motion_severity`, 1 mm voxels: the binder passes no spacing) |
+//! | b0_distortion | `b0_geometric_distortion`, `max_b0_strength = b0_strength`, `dwell_time = b0_dwell_time`, `sequence = "epi"` |
+//! | gradient_nonlinearity | `gradient_nonlinearity`, `max_severity = gradient_nonlinearity_severity` |
+//! | magic_angle | `magic_angle` with the `magic_angle_*` kwargs (markers off: the whole image is anatomy) |
+//! | b0 | `b0`, `max_strength = b0_strength` |
+//! | gibbs | `gibbs`, `min_truncation_radius = gibbs_truncation` (skipped at >= 1, as the twin) |
+//! | chemical_shift | `chemical_shift`, `max_shift_pixels = chemical_shift_hz W b0_dwell_time` |
+//! | eddy_current | `eddy`, `linear_phase_scale = eddy_strength` |
+//! | spike_noise | `spike`, `max_probability = spike_probability` |
+//! | noise | `complex_gaussian`, `snr_max_db = CLEAN_DB`, `snr_min_db = 6.9897 + 15 u` |
+//! | undersampling | the twin's own band ([`undersample::twin`]) at `1 + (acceleration - 1) θ` |
+//!
+//! The twin runs its k-space stages between one FFT pair; here each op keeps its own pair, so a
+//! stage differs from the twin by the op's bound plus one `FFT_RTOL` (the twin's pair).
+//!
+//! Draws: a stage's draws are the op's, named `<stage>.<name>` when injected (the twin's global
+//! RNG in call order); natively each stage draws from its own stream, `Stream::new(call seed,
+//! "twin_stage", (stage,))`, so the realisation is keyed by the call's seed (run seed, transform,
+//! file_id and slice through the binder's master) and the stage. A call without a seed has no
+//! stream: a native draw raises (`Ctx::stream`). The undersampling mask is drawn after the noise,
+//! as the twin draws it: its permutation is sub-stream `N + 1` (`N` the call's noise normals),
+//! so a slice's mask depends on the number of slices in the call. That is the twin's defect,
+//! reproduced on purpose (`native/README.md`).
+
+use super::super::core::error::{Error, Result};
+use super::super::rng::{Item, Stream};
+use super::draws::Kind;
+use super::twin_kwargs::LEVELS;
+use super::{
+    Applied, C32, Ctx, Opt, chemical, field_maps, geometric, geowarp, interference, magic, noise,
+    phase, undersample, warp, windows,
+};
+
+/// `RECEIVER_SNR_CLEAN_DB`, the receiver noise's clean anchor (`receiver_noise.py`).
+pub(super) const CLEAN_DB: f64 = 96.9897;
+
+/// The stages in the order `_native_stages` applies them.
+const ORDER: [&str; 14] = [
+    "motion",
+    "b0_distortion",
+    "gradient_nonlinearity",
+    "magic_angle",
+    "b1",
+    "b0",
+    "gibbs",
+    "chemical_shift",
+    "eddy_current",
+    "spike_noise",
+    "rf_zipper",
+    "noise",
+    "undersampling",
+    "rf_crosstalk",
+];
+
+/// Stages with no kernel yet.
+pub(super) const PLANNED: [&str; 3] = ["b1", "rf_crosstalk", "rf_zipper"];
+
+fn level(ctx: &Ctx, name: &str) -> Result<f64> {
+    let d = LEVELS.iter().find(|(k, _)| *k == name).map(|(_, v)| *v);
+    ctx.opt(name, d.expect("a level the table lists"))
+}
+
+fn num(name: &str, v: f64) -> (String, Opt) {
+    (name.to_owned(), Opt::Num(v))
+}
+
+/// The op options `stage` runs with, from the twin's kwargs.
+fn stage_opts(ctx: &Ctx, stage: &str) -> Result<Vec<(String, Opt)>> {
+    let l = |n| level(ctx, n);
+    Ok(match stage {
+        "b0_distortion" => vec![
+            num("max_b0_strength", l("b0_strength")?),
+            num("dwell_time", l("b0_dwell_time")?),
+            ("sequence".to_owned(), Opt::Str("epi".to_owned())),
+        ],
+        "gradient_nonlinearity" => vec![num("max_severity", l("gradient_nonlinearity_severity")?)],
+        "magic_angle" => vec![
+            num("te", l("magic_angle_te")?),
+            num("t2_base", l("magic_angle_t2_base")?),
+            num("t2_magic", l("magic_angle_t2_magic")?),
+            num("collagen_fraction", l("magic_angle_collagen_fraction")?),
+            (
+                "tissue_class".to_owned(),
+                Opt::Str(ctx.opt_str("magic_angle_tissue_class", "msk")?.to_owned()),
+            ),
+        ],
+        "b0" => vec![num("max_strength", l("b0_strength")?)],
+        "gibbs" => vec![num("min_truncation_radius", l("gibbs_truncation")?)],
+        "chemical_shift" => vec![num(
+            "max_shift_pixels",
+            l("chemical_shift_hz")? * ctx.shape[3] as f64 * l("b0_dwell_time")?,
+        )],
+        "eddy_current" => vec![num("linear_phase_scale", l("eddy_strength")?)],
+        "spike_noise" => vec![num("max_probability", l("spike_probability")?)],
+        _ => Vec::new(),
+    })
+}
+
+/// Validate `stages` (the axis first) and return them in the twin's order, noise always in.
+fn ordered(stages: &[&str]) -> Result<Vec<&'static str>> {
+    for (i, s) in stages.iter().enumerate() {
+        if !ORDER.contains(s) {
+            return Err(Error::Value(format!(
+                "the twin has no stage {s:?}; stages: {ORDER:?}"
+            )));
+        }
+        if stages[..i].contains(s) {
+            return Err(Error::Value(format!("stage {s:?} is given twice")));
+        }
+        if PLANNED.contains(s) {
+            return Err(Error::Unsupported(format!(
+                "twin_native/{s} is not ported to the native plane yet (planned, family tw)"
+            )));
+        }
+    }
+    Ok(ORDER
+        .iter()
+        .copied()
+        .filter(|s| *s == "noise" || stages.contains(s))
+        .collect())
+}
+
+/// `stages` of the twin on `x` into `out` (complex, `ctx.shape`).
+pub(super) fn chain(ctx: &Ctx, stages: &[&str], x: &[C32], out: &mut [C32]) -> Result<Applied> {
+    let run: Vec<&str> = ordered(stages)?;
+    let given: Vec<String> = ctx.draws.names().map(str::to_owned).collect();
+    if let Some(k) = given.iter().find(|k| {
+        let stage = k.split_once('.').map_or("", |(s, _)| s);
+        !run.contains(&stage)
+    }) {
+        return Err(Error::Value(format!(
+            "unknown draw {k:?}: draws are named <stage>.<name> for the stages {run:?}"
+        )));
+    }
+    out.copy_from_slice(x);
+    let n_noise = 2 * ctx.shape[0] as u64 * ctx.per_sample() as u64;
+    for stage in run {
+        let draws = ctx.draws.scoped(stage);
+        let opts = stage_opts(ctx, stage)?;
+        let stream = match ctx.stream {
+            Some(s) => Some(Stream::new(
+                Item::Int(i128::from(s.seed())),
+                "twin_stage",
+                &[Item::Str(stage)],
+            )?),
+            None => None,
+        };
+        let on = stage != "noise" || stages.contains(&"noise");
+        let sub = Ctx {
+            theta: if on { ctx.theta } else { 0.0 },
+            stream,
+            opts: &opts,
+            draws: &draws,
+            ..*ctx
+        };
+        run_stage(&sub, ctx, stage, out, n_noise)?;
+        draws.check_used()?;
+    }
+    Ok(Applied::Done)
+}
+
+fn run_stage(sub: &Ctx, twin: &Ctx, stage: &str, buf: &mut [C32], n_noise: u64) -> Result<()> {
+    let gather = |f: super::table::GatherOp, buf: &mut [C32]| -> Result<()> {
+        let x = buf.to_vec();
+        f(sub, &x, buf).map(|_| ())
+    };
+    match stage {
+        "motion" => {
+            let s = level(twin, "motion_severity")?.max(0.0);
+            let px = level(twin, "max_translation_mm")? * s;
+            let opts = [num("max_translation_px", px)];
+            let m = Ctx {
+                opts: &opts,
+                ..*sub
+            };
+            warp::rigid_scaled(&m, buf, level(twin, "max_rotation")? * s)?;
+        }
+        "b0_distortion" => gather(geometric::b0_geometric, buf)?,
+        "gradient_nonlinearity" => gather(geowarp::gradient_nonlinearity, buf)?,
+        "magic_angle" => _ = magic::magic_angle(sub, buf)?,
+        "b0" => _ = field_maps::b0(sub, buf)?,
+        "gibbs" if level(twin, "gibbs_truncation")? < 1.0 => _ = windows::gibbs(sub, buf)?,
+        "gibbs" => {}
+        "chemical_shift" => _ = chemical::chemical_shift(sub, buf)?,
+        "eddy_current" => _ = phase::eddy(sub, buf)?,
+        "spike_noise" => _ = interference::spike_noise(sub, buf)?,
+        "noise" => {
+            let u = sub.draw("u", Kind::Uniform, 1, 1)?.sample(0)?[0];
+            let (lo, hi) = (6.9897f32, 21.9897f32);
+            let target = lo + u * (hi - lo);
+            let opts = [
+                num("snr_max_db", CLEAN_DB),
+                num("snr_min_db", f64::from(target)),
+            ];
+            noise::complex_gaussian(
+                &Ctx {
+                    opts: &opts,
+                    ..*sub
+                },
+                buf,
+            )?;
+        }
+        "undersampling" => {
+            let r = 1.0 + (level(twin, "acceleration")? - 1.0) * sub.theta;
+            if level(twin, "acceleration")? > 1.0 && r > 1.0 {
+                let cf = level(twin, "center_fraction")?;
+                undersample::twin(sub, buf, r, cf, n_noise + 1)?;
+            }
+        }
+        _ => unreachable!("ordered() admits only the stages above"),
+    }
+    Ok(())
+}

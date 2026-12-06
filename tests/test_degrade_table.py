@@ -73,7 +73,7 @@ def test_unknown_planned_and_bad_calls_raise():
     with pytest.raises(NotImplementedError, match="planned"):
         native.degrade_into("physics_registry", "gfactor_noise", x, out, 0.5, 1)
     with pytest.raises(NotImplementedError, match="planned"):
-        native.degrade_into("twin_native", "noise", x, out, 0.5, 1)
+        native.degrade_into("twin_native", "b1", x, out, 0.5, 1)
     with pytest.raises(TypeError, match="unexpected keyword"):
         native.degrade_into("physics_registry", "rician", x, out, 0.5, 1, options={"sigma": 1.0})
     with pytest.raises(ValueError, match="takes no axis_kwargs"):
