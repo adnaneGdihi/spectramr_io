@@ -21,7 +21,7 @@ pub use super::nifti_gzip::{inflate_into, isize_hint};
 use super::read_cache::{self, Block, BlockKey, FileId};
 use super::reader::cast_mut;
 pub use super::volume_select::Select;
-use super::volume_select::select;
+use super::volume_select::{element_count, select};
 use std::cell::RefCell;
 use std::fs::File;
 use std::io::Read;
@@ -48,6 +48,8 @@ pub struct Opened {
     byte_start: usize,
     /// `n_elems` stored elements in bytes; `byte_start + byte_len` fits in `usize`.
     byte_len: usize,
+    /// The selection ends on the volume's last element (a whole volume or its last slice).
+    ends_volume: bool,
     source: Source,
 }
 
@@ -78,6 +80,7 @@ fn overflow<T>(h: &Header) -> Result<T> {
 fn plan(header: Header, sel: Select, source: Source) -> Result<Opened> {
     let scaling = header.scaling()?;
     let (start, n_elems, out_shape) = select(&header.dims, sel)?;
+    let ends_volume = start + n_elems == element_count(&header.dims)?;
     let size = header.dtype.size();
     let offset = usize::try_from(header.vox_offset).ok();
     let byte_start = offset.and_then(|o| start.checked_mul(size)?.checked_add(o));
@@ -96,6 +99,7 @@ fn plan(header: Header, sel: Select, source: Source) -> Result<Opened> {
         extensions: Vec::new(),
         byte_start,
         byte_len,
+        ends_volume,
         source,
     })
 }
@@ -142,7 +146,7 @@ fn inflate_all(gz: &File, end: usize) -> Result<Vec<u8>> {
         out.truncate(got);
         out.shrink_to_fit();
     }
-    s.verify_if_ended()?;
+    s.verify_to_end()?;
     Ok(out)
 }
 
@@ -357,8 +361,11 @@ impl Opened {
             s.read_up_to(raw)?;
         }
         check_extent(self, s.pos as u64, "inflated stream")?;
-        // A whole-volume read ends on the last member's last byte: verify it before returning.
-        s.verify_if_ended()
+        // A read to the volume's end checks every CRC left in the stream; others stop early.
+        match self.ends_volume {
+            true => s.verify_to_end(),
+            false => s.verify_if_ended(),
+        }
     }
 
     /// [`Opened::fill`] from an inflated stream that starts at the header.
