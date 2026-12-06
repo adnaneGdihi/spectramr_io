@@ -36,7 +36,7 @@ use std::ops::Range;
 
 use super::super::core::error::{Error, Result};
 use super::super::masks::rules::{py_round, py_slice};
-use super::draws::{Kind, Src};
+use super::draws::Kind;
 use super::kspace::{Mul, Per, grid, through_kspace, unit_freqs};
 use super::lines::finite;
 use super::{Applied, C32, Ctx};
@@ -184,16 +184,7 @@ fn calibrate(p: &[f32], target: f32) -> f32 {
 pub(super) fn vd_2d(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let (r_max, alpha) = (ctx.opt("R_max", 8.0)?, ctx.opt("alpha", 3.0)?);
     let [_, _, h, w] = ctx.shape;
-    let u = Src::new(
-        ctx.draws,
-        ctx.stream,
-        "rand",
-        Kind::Uniform,
-        1,
-        h * w,
-        h * w,
-        0,
-    )?;
+    let u = ctx.draw("rand", Kind::Uniform, 1, h * w)?;
     let r = 1.0 + (r_max - 1.0) * ctx.theta;
     if r <= 1.0 {
         return Ok(Applied::Done);

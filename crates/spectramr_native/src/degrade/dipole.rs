@@ -15,7 +15,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::interp::bicubic::bicubic;
 use super::super::kernels::select::peak_abs;
-use super::draws::{Kind, Src};
+use super::draws::Kind;
 use super::kspace::{Mul, Per, centred_freqs, scale, through_kspace};
 use super::{Applied, C32, Ctx};
 
@@ -42,16 +42,7 @@ pub(super) fn susceptibility(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let drop_pct = ctx.opt("max_dropout_pct", 0.5)?;
     let [b, _, h, w] = ctx.shape;
     let (hl, wl) = (h / 16 + 1, w / 16 + 1);
-    let z = Src::new(
-        ctx.draws,
-        ctx.stream,
-        "randn",
-        Kind::Normal,
-        b,
-        hl * wl,
-        hl * wl,
-        0,
-    )?;
+    let z = ctx.draw("randn", Kind::Normal, b, hl * wl)?;
     let along_y = match ctx.opt_str("b0_axis", "y")? {
         "y" => true,
         "x" => false,

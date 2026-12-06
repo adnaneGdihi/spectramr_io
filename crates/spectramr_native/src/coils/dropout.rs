@@ -17,7 +17,7 @@ use super::super::core::error::{Error, Result, positive};
 use super::super::rng::Stream;
 
 /// `out[order[..k]] = true`, every other entry false.
-pub fn mark_first(order: &[usize], k: usize, out: &mut [bool]) -> Result<()> {
+fn mark_first(order: &[usize], k: usize, out: &mut [bool]) -> Result<()> {
     if k > order.len() || order.iter().any(|&i| i >= out.len()) {
         return Err(Error::Value(format!(
             "cannot mark {k} of an order of {} over {} coils",
@@ -80,6 +80,16 @@ pub fn dropout_keep_from(
     mark_first(perm, count, keep)
 }
 
+/// Sample `index`'s first stream position (four per sample) and its permutation of `coils`.
+fn sample_perm(stream: &Stream, index: u64, coils: usize) -> Result<(u64, Vec<usize>)> {
+    let base = index
+        .checked_mul(4)
+        .ok_or_else(|| Error::Value("sample index too large".into()))?;
+    let mut perm = vec![0u64; coils];
+    stream.permutation_into(base + 2, &mut perm)?;
+    Ok((base, perm.iter().map(|&p| p as usize).collect()))
+}
+
 /// [`dropout_keep_from`] with the draws of sample `index` of `stream`; returns whether it fired.
 pub fn dropout_keep_stream(
     stream: &Stream,
@@ -91,17 +101,12 @@ pub fn dropout_keep_stream(
     check_dropout(probability, min_coils)?;
     let coils = keep.len();
     check_served(min_coils, coils)?;
-    let base = index
-        .checked_mul(4)
-        .ok_or_else(|| Error::Value("sample index too large".into()))?;
+    let (base, perm) = sample_perm(stream, index, coils)?;
     let mut u = [0f64];
     stream.fill_uniform_f64(base, &mut u)?;
     let fired = u[0] < probability;
     let mut n = [0u64];
     stream.fill_below((coils - min_coils) as u64, base + 1, &mut n)?;
-    let mut perm = vec![0u64; coils];
-    stream.permutation_into(base + 2, &mut perm)?;
-    let perm: Vec<usize> = perm.iter().map(|&p| p as usize).collect();
     dropout_keep_from(min_coils, fired, min_coils + n[0] as usize, &perm, keep)?;
     Ok(fired)
 }
@@ -171,12 +176,7 @@ pub fn d50_dead_stream(
     lines: usize,
     dead: &mut [bool],
 ) -> Result<usize> {
-    let base = index
-        .checked_mul(4)
-        .ok_or_else(|| Error::Value("sample index too large".into()))?;
-    let mut perm = vec![0u64; dead.len()];
-    stream.permutation_into(base + 2, &mut perm)?;
-    let perm: Vec<usize> = perm.iter().map(|&p| p as usize).collect();
+    let (base, perm) = sample_perm(stream, index, dead.len())?;
     mark_first(&perm, n_drop, dead)?;
     let mut first = [0u64];
     stream.fill_below(lines.max(1) as u64, base + 1, &mut first)?;

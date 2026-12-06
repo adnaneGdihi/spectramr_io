@@ -9,18 +9,19 @@
 //!   owner multiplies by exactly one, which a non-finite input turns to NaN as here.
 //!
 //! Equivalence given the owner's draws: `cos` libm (SLEEF in torch) and the four-term mean in
-//! order, an ulp or two of the map. Peak memory: in place, plus one float32 map per sample.
+//! order, an ulp or two of the map. Peak memory: in place, plus one float32 map per thread (per
+//! sample when the samples are fewer than the threads).
 
 use super::super::core::error::Result;
 use super::super::masks::traj::linspace_f32;
-use super::draws::{Kind, Src};
-use super::kspace::{Mul, Per, scale, table};
+use super::draws::Kind;
+use super::kspace::field_mul;
 use super::{Applied, C32, Ctx};
 
 pub(super) fn coil_miscal(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let a = (ctx.theta * ctx.opt("max_relative_error", 1.0)?) as f32;
     let [b, _, h, w] = ctx.shape;
-    let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, b, 12, 12, 0)?;
+    let u = ctx.draw("rand", Kind::Uniform, b, 12)?;
     let (ys, xs) = (linspace_f32(-1.0, 1.0, h), linspace_f32(-1.0, 1.0, w));
     let (pi, two_pi) = (std::f32::consts::PI, std::f64::consts::TAU as f32);
     let modes = (0..b)
@@ -31,7 +32,7 @@ pub(super) fn coil_miscal(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
                 .collect::<Vec<(f32, f32, f32)>>())
         })
         .collect::<Result<Vec<_>>>()?;
-    let m = table(b * h, w, ctx.threads, |line, row| {
+    field_mul(ctx, buf, |line, row| {
         let (y, modes) = (ys[line % h], &modes[line / h]);
         for (v, &x) in row.iter_mut().zip(&xs) {
             let sum = modes.iter().fold(0f32, |acc, &(fx, fy, ph)| {
@@ -40,6 +41,5 @@ pub(super) fn coil_miscal(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             *v = 1.0 + a * (sum / 4.0);
         }
     })?;
-    scale(buf, ctx.shape, Mul::Real(&m), Per::Point, ctx.threads)?;
     Ok(Applied::Done)
 }

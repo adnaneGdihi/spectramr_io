@@ -18,13 +18,13 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::select::peak_abs;
 use super::chemical::GAMMA_BAR;
-use super::draws::{Kind, Src};
+use super::draws::Kind;
 use super::grid::{field_axes, mm_axis};
 use super::inputs::{voxel_mm, voxel_mm_or_none};
 use super::smooth::smooth_field;
 use super::support::object_support_by;
 use super::transmit_signal::{Signal, apply_ratio, calibrated_kappa};
-use super::{Applied, Ctx, DataMut, Opt};
+use super::{Ctx, DataMut, Opt};
 
 const C_MM_PER_S: f64 = 299_792_458.0e3;
 
@@ -60,13 +60,13 @@ fn kappa_map(ctx: &Ctx) -> Result<Option<Vec<f32>>> {
     view.broadcast("b1_transmit", ctx.shape).map(Some)
 }
 
-pub(super) fn b1_transmit(ctx: &Ctx, out: DataMut) -> Result<Applied> {
+pub(super) fn b1_transmit(ctx: &Ctx, out: DataMut) -> Result<()> {
     let voxel = voxel_mm_or_none(ctx, "b1_transmit")?;
     let signal = Signal::from_ctx(ctx)?;
     let peak = ctx.opt("kappa_peak", 0.4)? as f32;
     let map = kappa_map(ctx)?;
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Identity);
+        return Ok(());
     }
     let [b, _, h, w] = ctx.shape;
     let theta = ctx.theta as f32;
@@ -76,9 +76,9 @@ pub(super) fn b1_transmit(ctx: &Ctx, out: DataMut) -> Result<Applied> {
             .map(|&k| signal.ratio(1.0 + theta * (k - 1.0)))
             .collect();
         apply_ratio(ctx, out, &ratio, true)?;
-        return Ok(Applied::Done);
+        return Ok(());
     }
-    let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, b, 16, 16, 0)?;
+    let u = ctx.draw("rand", Kind::Uniform, b, 16)?;
     let (ys, xs) = field_axes(h, w, voxel);
     let centre: Vec<f32> = ys
         .iter()
@@ -104,10 +104,10 @@ pub(super) fn b1_transmit(ctx: &Ctx, out: DataMut) -> Result<Applied> {
     let kappa = calibrated_kappa(&full, &support(ctx, &out), h * w, theta);
     let ratio: Vec<f32> = kappa.iter().map(|&k| signal.ratio(k)).collect();
     apply_ratio(ctx, out, &ratio, false)?;
-    Ok(Applied::Done)
+    Ok(())
 }
 
-pub(super) fn dielectric_b1(ctx: &Ctx, out: DataMut) -> Result<Applied> {
+pub(super) fn dielectric_b1(ctx: &Ctx, out: DataMut) -> Result<()> {
     let [_, vy, vx] = voxel_mm(ctx, "dielectric_b1")?;
     let signal = Signal::from_ctx(ctx)?;
     let b0 = ctx.opt("b0_T", 3.0)?;
@@ -121,7 +121,7 @@ pub(super) fn dielectric_b1(ctx: &Ctx, out: DataMut) -> Result<Applied> {
         )));
     }
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Identity);
+        return Ok(());
     }
     let [_, _, h, w] = ctx.shape;
     let lambda = (C_MM_PER_S / (GAMMA_BAR * b0 * eps.sqrt())) as f32;
@@ -139,5 +139,5 @@ pub(super) fn dielectric_b1(ctx: &Ctx, out: DataMut) -> Result<Applied> {
     let kappa = calibrated_kappa(&full, &support(ctx, &out), h * w, ctx.theta as f32);
     let ratio: Vec<f32> = kappa.iter().map(|&k| signal.ratio(k)).collect();
     apply_ratio(ctx, out, &ratio, false)?;
-    Ok(Applied::Done)
+    Ok(())
 }

@@ -84,5 +84,5 @@ pub(super) fn run_core(ctx: &Ctx, f: CoreOp, x: Data, mut out: DataMut) -> Resul
         (Data::Real(x), DataMut::Real(o)) => copy(x, o, ctx.threads)?,
         _ => unreachable!("dtypes checked by apply"),
     }
-    f(ctx, out).map(|_| ())
+    f(ctx, out)
 }

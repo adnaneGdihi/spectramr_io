@@ -19,7 +19,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::interp::grid_sample::Padding;
-use super::draws::{Kind, Src, call_uniform_f64};
+use super::draws::{Kind, call_uniform_f64};
 use super::inputs::voxel_mm;
 use super::kspace::{centred_freqs, fft2c};
 use super::slab::{slab_grid, warp_slab};
@@ -78,7 +78,7 @@ pub(super) fn local_intermittent(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> 
     if n_block == 0 {
         return Ok(Applied::Done);
     }
-    let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, b, 8, 8, 0)?;
+    let u = ctx.draw("rand", Kind::Uniform, b, 8)?;
     let (vy, vx) = (vox[1] as f32, vox[2] as f32);
     let peak = (ctx.theta * peak_mm) as f32;
     let mut grids = Vec::with_capacity(b);

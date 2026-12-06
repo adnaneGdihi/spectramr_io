@@ -15,7 +15,7 @@
 
 use super::super::core::error::Result;
 use super::super::masks::traj::linspace_f32;
-use super::draws::{Kind, Src};
+use super::draws::Kind;
 use super::kspace::{Mul, Per, scale};
 use super::support::object_support;
 use super::{Applied, C32, Ctx};
@@ -53,16 +53,7 @@ pub(super) fn magic_angle(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     // Any tissue_class but "msk" (None included) is the owner's no-op.
     let msk = ctx.opt_str("tissue_class", "msk").is_ok_and(|t| t == "msk");
     let [b, _, h, w] = ctx.shape;
-    let u = Src::new(
-        ctx.draws,
-        ctx.stream,
-        "rand",
-        Kind::Uniform,
-        b,
-        2 + 3 * SLOTS,
-        2 + 3 * SLOTS,
-        0,
-    )?;
+    let u = ctx.draw("rand", Kind::Uniform, b, 2 + 3 * SLOTS)?;
     if !msk {
         return Ok(Applied::Done);
     }

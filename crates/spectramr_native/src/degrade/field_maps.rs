@@ -19,7 +19,7 @@
 use super::super::core::error::Result;
 use super::super::kernels::select::peak_abs;
 use super::super::masks::traj::linspace_f32;
-use super::draws::{Kind, Src};
+use super::draws::Kind;
 use super::kspace::{Mul, Per, scale};
 use super::{Applied, C32, Ctx};
 
@@ -67,7 +67,7 @@ pub(super) fn b0(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let strength_d = given.unwrap_or(ctx.theta * max);
     let strength = strength_d as f32;
     let [b, _, h, w] = ctx.shape;
-    let z = Src::new(ctx.draws, ctx.stream, "randn", Kind::Normal, b, 6, 6, 0)?;
+    let z = ctx.draw("randn", Kind::Normal, b, 6)?;
     if strength == 0.0 {
         return Ok(Applied::Done);
     }

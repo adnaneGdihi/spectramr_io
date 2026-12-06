@@ -15,7 +15,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::select::min_max_by;
 use super::chemical::chemical_shift_pixels;
-use super::draws::{Kind, Src};
+use super::draws::Kind;
 use super::smooth::smooth_field;
 use super::{Applied, Ctx};
 
@@ -71,16 +71,7 @@ pub(super) fn chemical_shift_phase(ctx: &Ctx, buf: &mut [f32]) -> Result<Applied
     let given = fat_map(ctx)?;
     let u = match given {
         Some(_) => None,
-        None => Some(Src::new(
-            ctx.draws,
-            ctx.stream,
-            "rand",
-            Kind::Uniform,
-            b,
-            16,
-            16,
-            0,
-        )?),
+        None => Some(ctx.draw("rand", Kind::Uniform, b, 16)?),
     };
     if ctx.theta <= 0.0 {
         return Ok(Applied::Identity);

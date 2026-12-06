@@ -20,18 +20,18 @@ use super::super::kernels::math::elementwise::mul_real;
 use super::super::kernels::math::elementwise::{clamp, mul_field_threads, sign, try_for_chunks};
 use super::super::kernels::math::reduce::{mean, mean_complex};
 use super::super::masks::traj::linspace_f32;
-use super::draws::{Kind, Src, segments};
-use super::kspace::{abs, table};
+use super::draws::{Kind, segments};
+use super::kspace::{abs, field_mul};
 use super::{Applied, C32, Ctx, DataMut, Pool};
 use std::f32::consts::PI;
 
 pub(super) fn bias(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let max_log_b = ctx.opt("max_log_b", 1.2)?;
     let [s, _, h, w] = ctx.shape;
-    let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, s, 4, 4, 0)?;
+    let u = ctx.draw("rand", Kind::Uniform, s, 4)?;
     let (xs, ys) = (linspace_f32(-1.0, 1.0, w), linspace_f32(-1.0, 1.0, h));
     let scale = (ctx.theta * max_log_b) as f32;
-    // One field for the call: the `cos` of each column and row per sample, then `exp` per pixel.
+    // The `cos` of each column and row per sample; the field is `exp` of their product.
     let (mut cx, mut cy) = (Vec::with_capacity(s * w), Vec::with_capacity(s * h));
     for b in 0..s {
         let r = u.sample(b)?;
@@ -39,33 +39,29 @@ pub(super) fn bias(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         cx.extend(xs.iter().map(|&x| (fx * PI * x + px).cos()));
         cy.extend(ys.iter().map(|&y| (fy * PI * y + py).cos()));
     }
-    let field = table(s * h, w, ctx.threads, |line, row| {
+    field_mul(ctx, buf, |line, row| {
         let (cx, cy) = (&cx[line / h * w..], cy[line]);
         for (f, &c) in row.iter_mut().zip(cx) {
             *f = (scale * c * cy).exp();
         }
     })?;
-    if !buf.is_empty() {
-        mul_field_threads(None, &field, h * w, buf, ctx.threads)?;
-    }
     Ok(Applied::Done)
 }
 
 /// The first `k` uniforms of the call (core ops draw a few scalars per call).
 fn uniforms(ctx: &Ctx, k: usize) -> Result<Vec<f32>> {
-    Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, 1, k, k, 0)?.sample(0)
+    ctx.draw("rand", Kind::Uniform, 1, k)?.sample(0)
 }
 
 /// `x * v[i % v.len()]` in the output's dtype.
-fn scale_planes(ctx: &Ctx, mut out: DataMut, field: &[f32]) -> Result<Applied> {
+fn scale_planes(ctx: &Ctx, mut out: DataMut, field: &[f32]) -> Result<()> {
     match &mut out {
         DataMut::Complex(z) => mul_field_threads(None, field, field.len(), z, ctx.threads),
         DataMut::Real(x) => mul_field_threads(None, field, field.len(), x, ctx.threads),
-    }?;
-    Ok(Applied::Done)
+    }
 }
 
-pub(super) fn core_bias_field(ctx: &Ctx, out: DataMut) -> Result<Applied> {
+pub(super) fn core_bias_field(ctx: &Ctx, out: DataMut) -> Result<()> {
     let [_, _, h, w] = ctx.shape;
     let r = uniforms(ctx, 2)?;
     let (a, b) = (
@@ -81,7 +77,7 @@ pub(super) fn core_bias_field(ctx: &Ctx, out: DataMut) -> Result<Applied> {
     scale_planes(ctx, out, &field)
 }
 
-pub(super) fn core_gamma(ctx: &Ctx, mut out: DataMut) -> Result<Applied> {
+pub(super) fn core_gamma(ctx: &Ctx, mut out: DataMut) -> Result<()> {
     let r = uniforms(ctx, 1)?;
     let offset = (f64::from(r[0]) - 0.5) * 2.0;
     let g = (1.0 + 0.4 * ctx.theta * offset) as f32;
@@ -102,10 +98,10 @@ pub(super) fn core_gamma(ctx: &Ctx, mut out: DataMut) -> Result<Applied> {
             Ok(())
         }),
     }?;
-    Ok(Applied::Done)
+    Ok(())
 }
 
-pub(super) fn core_contrast(ctx: &Ctx, mut out: DataMut) -> Result<Applied> {
+pub(super) fn core_contrast(ctx: &Ctx, mut out: DataMut) -> Result<()> {
     let r = uniforms(ctx, 1)?;
     let s = (1.0 + ctx.theta * ((f64::from(r[0]) - 0.5) * 0.6)) as f32;
     let len = match &out {
@@ -150,5 +146,5 @@ pub(super) fn core_contrast(ctx: &Ctx, mut out: DataMut) -> Result<Applied> {
             })
         }
     }?;
-    Ok(Applied::Done)
+    Ok(())
 }

@@ -36,8 +36,8 @@ use super::{Applied, C32, Ctx, DataMut, Pool};
 pub(super) fn normal_pair<'a>(ctx: &Ctx<'a>, a: &str, b: &str) -> Result<(Src<'a>, Src<'a>)> {
     let (s, n) = (ctx.shape[0], ctx.per_sample());
     Ok((
-        Src::new(ctx.draws, ctx.stream, a, Kind::Normal, s, n, 2 * n, 0)?,
-        Src::new(ctx.draws, ctx.stream, b, Kind::Normal, s, n, 2 * n, n)?,
+        ctx.draw_at(a, Kind::Normal, s, n, 2 * n, 0)?,
+        ctx.draw_at(b, Kind::Normal, s, n, 2 * n, n)?,
     ))
 }
 
@@ -216,21 +216,12 @@ fn core_sigma(ctx: &Ctx, out: &DataMut) -> Result<Vec<f32>> {
 }
 
 /// Core noise on `out`: `f(x, n1 sigma, n2 sigma)` per element, the draws laid out per sample.
-fn core_apply(ctx: &Ctx, mut out: DataMut, rician: bool) -> Result<Applied> {
+fn core_apply(ctx: &Ctx, mut out: DataMut, rician: bool) -> Result<()> {
     let sigma = core_sigma(ctx, &out)?;
     let n = ctx.per_sample();
     let real = matches!(out, DataMut::Real(_));
     let (re, im) = if real && !rician {
-        let one = Src::new(
-            ctx.draws,
-            ctx.stream,
-            "re",
-            Kind::Normal,
-            ctx.shape[0],
-            n,
-            n,
-            0,
-        )?;
+        let one = ctx.draw("re", Kind::Normal, ctx.shape[0], n)?;
         (one, None)
     } else {
         let (a, b) = normal_pair(ctx, "re", "im")?;
@@ -277,13 +268,13 @@ fn core_apply(ctx: &Ctx, mut out: DataMut, rician: bool) -> Result<Applied> {
             Ok(())
         }),
     }?;
-    Ok(Applied::Done)
+    Ok(())
 }
 
-pub(super) fn core_gaussian(ctx: &Ctx, out: DataMut) -> Result<Applied> {
+pub(super) fn core_gaussian(ctx: &Ctx, out: DataMut) -> Result<()> {
     core_apply(ctx, out, false)
 }
 
-pub(super) fn core_rician(ctx: &Ctx, out: DataMut) -> Result<Applied> {
+pub(super) fn core_rician(ctx: &Ctx, out: DataMut) -> Result<()> {
     core_apply(ctx, out, true)
 }

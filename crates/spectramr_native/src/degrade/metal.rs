@@ -20,10 +20,10 @@ use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::math::elementwise::mul_real;
 use super::chemical::chemical_shift_pixels;
-use super::draws::{Kind, Src};
+use super::draws::Kind;
 use super::grid::mm_axis;
 use super::inputs::voxel_mm;
-use super::{Applied, C32, Ctx, DataMut};
+use super::{C32, Ctx, DataMut};
 
 const AXIS: &str = "metal_artifact";
 
@@ -127,7 +127,7 @@ fn number(ctx: &Ctx, name: &str, default: f64) -> Result<f64> {
     Ok(v)
 }
 
-pub(super) fn metal_artifact(ctx: &Ctx, out: DataMut) -> Result<Applied> {
+pub(super) fn metal_artifact(ctx: &Ctx, out: DataMut) -> Result<()> {
     let vox = voxel_mm(ctx, AXIS)?;
     let radius = number(ctx, "max_radius_mm", 5.0)?;
     let chi = ctx.opt("delta_chi_ppm", 200.0)?;
@@ -143,11 +143,11 @@ pub(super) fn metal_artifact(ctx: &Ctx, out: DataMut) -> Result<Applied> {
     let gradient_echo = ctx.opt("gradient_echo", 0.0)? != 0.0;
     let a = ctx.theta * radius;
     if a <= 0.0 {
-        return Ok(Applied::Identity);
+        return Ok(());
     }
     let [b, c, h, w] = ctx.shape;
-    let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, b, 3, 4, 0)?;
-    let u0 = Src::new(ctx.draws, ctx.stream, "z0", Kind::Uniform, b, 1, 4, 3)?;
+    let u = ctx.draw_at("rand", Kind::Uniform, b, 3, 4, 0)?;
+    let u0 = ctx.draw_at("z0", Kind::Uniform, b, 1, 4, 3)?;
     let p = Params {
         a,
         scale: (chemical_shift_pixels(b0, 1.0, chi) * a.powf(3.0) / 3.0) as f32,
@@ -190,5 +190,5 @@ pub(super) fn metal_artifact(ctx: &Ctx, out: DataMut) -> Result<Applied> {
             Ok::<(), Error>(())
         }),
     }?;
-    Ok(Applied::Done)
+    Ok(())
 }

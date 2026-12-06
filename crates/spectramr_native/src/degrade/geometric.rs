@@ -24,7 +24,7 @@ use super::super::kernels::interp::bicubic::bicubic;
 use super::super::kernels::interp::grid_sample::{Padding, grid_sample_2d};
 use super::super::kernels::select::peak_abs;
 use super::super::masks::traj::linspace_f32;
-use super::draws::{Kind, Src};
+use super::draws::Kind;
 use super::field_maps::{Mono, poly2};
 use super::{Applied, C32, Ctx};
 
@@ -71,7 +71,7 @@ pub(super) fn b0_geometric(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     };
     let [b, c, h, w] = ctx.shape;
     let per = 6 + (h / 16).max(2) * (w / 16).max(2);
-    let z = Src::new(ctx.draws, ctx.stream, "randn", Kind::Normal, b, per, per, 0)?;
+    let z = ctx.draw("randn", Kind::Normal, b, per)?;
     let peak = (600.0 * strength) as f32;
     let bw = 1.0 / (w as f64 * dwell);
     let (sx, sy) = (bw as f32, (pe_divisor / bw) as f32);

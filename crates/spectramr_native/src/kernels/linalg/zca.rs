@@ -43,8 +43,8 @@ pub fn zca(
         return Err(Error::Value(format!("keep must have {n} entries")));
     }
     let index: Vec<usize> = match keep {
-        Some(k) if !k.iter().all(|&v| v) => (0..n).filter(|&i| k[i]).collect(),
-        _ => (0..n).collect(),
+        Some(k) => (0..n).filter(|&i| k[i]).collect(),
+        None => (0..n).collect(),
     };
     let m = index.len();
     if m == 0 {

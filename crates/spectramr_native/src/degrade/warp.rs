@@ -32,7 +32,7 @@ use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::interp::grid_sample::{Padding, grid_sample_2d};
 use super::super::masks::traj::linspace_f32;
-use super::draws::{Kind, Src};
+use super::draws::Kind;
 use super::kspace::{Mul, Per, centred_freqs, fft2c, ramp, scale};
 use super::{Applied, C32, Ctx};
 
@@ -124,7 +124,7 @@ pub(super) fn rigid(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let [b, _, h, w] = ctx.shape;
     let np = h.min(8);
     let per = 2 * h + np;
-    let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, b, per, per, 0)?;
+    let u = ctx.draw("rand", Kind::Uniform, b, per)?;
     if mt == 0.0 && mr <= 0.0 {
         return Ok(Applied::Done);
     }
@@ -202,7 +202,7 @@ pub(super) fn pulsatile(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         )));
     }
     let nb = bins as usize;
-    let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, 1, 1, 1, 0)?;
+    let u = ctx.draw("rand", Kind::Uniform, 1, 1)?;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Done);
     }

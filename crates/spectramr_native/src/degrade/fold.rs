@@ -18,7 +18,7 @@ use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::math::elementwise::mul_real;
 use super::kspace::{Mul, Per, abs, centred_freqs, fftc, scale};
-use super::{Applied, C32, Ctx, DataMut};
+use super::{C32, Ctx, DataMut};
 
 /// `(centre, extent)` of each sample's support along `H`, from `|x|`'s per-line sums.
 fn support(mag: impl Fn(usize) -> f32, shape: [usize; 4]) -> Vec<(f32, f32)> {
@@ -51,7 +51,7 @@ fn support(mag: impl Fn(usize) -> f32, shape: [usize; 4]) -> Vec<(f32, f32)> {
         .collect()
 }
 
-pub(super) fn fov_foldover(ctx: &Ctx, out: DataMut) -> Result<Applied> {
+pub(super) fn fov_foldover(ctx: &Ctx, out: DataMut) -> Result<()> {
     let axes = ctx.opt_str("axes", "pe")?;
     match axes {
         "pe" => {}
@@ -70,7 +70,7 @@ pub(super) fn fov_foldover(ctx: &Ctx, out: DataMut) -> Result<Applied> {
     let red = ctx.opt("max_reduction", 0.5)?;
     let [b, c, h, w] = ctx.shape;
     if ctx.theta == 0.0 || h == 1 {
-        return Ok(Applied::Done);
+        return Ok(());
     }
     let sup = match &out {
         DataMut::Complex(z) => support(|i| abs(z[i]), ctx.shape),
@@ -127,5 +127,5 @@ pub(super) fn fov_foldover(ctx: &Ctx, out: DataMut) -> Result<Applied> {
             }
         }
     }
-    Ok(Applied::Done)
+    Ok(())
 }

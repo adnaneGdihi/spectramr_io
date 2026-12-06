@@ -17,7 +17,7 @@
 use super::super::core::error::{Error, Result, positive};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::select::min_max_by_threads;
-use super::draws::{Kind, Src};
+use super::draws::Kind;
 use super::kspace::{Mul, Per, Steps, fft2c, planes, through_kspace};
 use super::noise::floor_at;
 use super::{Applied, C32, Ctx};
@@ -61,7 +61,7 @@ pub(super) fn gain_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         return Ok(Applied::Identity);
     }
     let [s, _, h, _] = ctx.shape;
-    let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, s, 2, 2, 0)?;
+    let u = ctx.draw("rand", Kind::Uniform, s, 2)?;
     let tau: Vec<f32> = (0..h).map(|ky| ky as f32 / h as f32).collect();
     let (drift, step_exp) = (drift as f32, step_exp as f32);
     let mut gains = vec![0f32; s * h];

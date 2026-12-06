@@ -31,7 +31,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::masks::rules::py_round;
-use super::draws::{Kind, Src};
+use super::draws::Kind;
 use super::inputs::voxel_mm;
 use super::kspace::{Mul, Per, centred_freqs, ramp, through_kspace};
 use super::lines::finite;
@@ -71,7 +71,7 @@ pub(super) fn sudden(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
 pub(super) fn random(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let a = (ctx.theta * ctx.opt("max_shift_px", 3.0)?) as f32;
     let h = ctx.shape[2];
-    let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, 1, h, h, 0)?;
+    let u = ctx.draw("rand", Kind::Uniform, 1, h)?;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Done);
     }
@@ -91,7 +91,7 @@ pub(super) fn core(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     } * 0.5;
     let n = py_round(finite(frac * h as f64)?).max(0) as usize;
     let perm = permutation(ctx, h)?;
-    let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, 1, n, n, 0)?;
+    let u = ctx.draw("rand", Kind::Uniform, 1, n)?;
     if n == 0 {
         return Ok(Applied::Done);
     }
@@ -116,7 +116,7 @@ pub(super) fn vibration(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         )));
     }
     let [b, _, h, w] = ctx.shape;
-    let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, b, 2, 2, 0)?;
+    let u = ctx.draw("rand", Kind::Uniform, b, 2)?;
     let vox = voxel_mm(ctx, "mechanical_vibration")?;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Done);

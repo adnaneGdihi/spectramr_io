@@ -15,7 +15,7 @@ use super::super::core::error::{Error, Result};
 use super::super::kernels::interp::grid_sample::{Padding, grid_sample_2d};
 use super::super::kernels::select::peak_abs;
 use super::super::masks::traj::linspace_f32;
-use super::draws::{Kind, Src};
+use super::draws::Kind;
 use super::warp::{Parts, PartsMut};
 use super::{Applied, C32, Ctx};
 
@@ -39,17 +39,7 @@ pub(super) fn geometric_warp(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         return Ok(Applied::Done);
     }
     let [b, c, h, w] = ctx.shape;
-    let r = Src::new(
-        ctx.draws,
-        ctx.stream,
-        "rand",
-        Kind::Uniform,
-        1,
-        3 * modes,
-        3 * modes,
-        0,
-    )?
-    .sample(0)?;
+    let r = ctx.draw("rand", Kind::Uniform, 1, 3 * modes)?.sample(0)?;
     let (ys, xs) = (linspace_f32(-1.0, 1.0, h), linspace_f32(-1.0, 1.0, w));
     let (pi, two_pi) = (std::f64::consts::PI as f32, std::f64::consts::TAU as f32);
     let (mut dx, mut dy) = (vec![0f32; h * w], vec![0f32; h * w]);

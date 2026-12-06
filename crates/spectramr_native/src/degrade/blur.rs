@@ -13,7 +13,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::conv::{ExtendMode, correlate1d_threads};
-use super::{Applied, C32, Ctx, DataMut};
+use super::{C32, Ctx, DataMut};
 
 /// The owner's weights: float64 Gaussian, normalised, rounded to float32.
 fn weights(sigma: f64) -> (usize, Vec<f64>) {
@@ -34,7 +34,7 @@ fn separable(x: &mut [f32], dims: &[usize], w: &[f64], threads: usize) -> Result
     correlate1d_threads(None, x, dims, 1, w, ExtendMode::Mirror, threads)
 }
 
-pub(super) fn core_gaussian_blur(ctx: &Ctx, out: DataMut) -> Result<Applied> {
+pub(super) fn core_gaussian_blur(ctx: &Ctx, out: DataMut) -> Result<()> {
     let [b, c, h, wd] = ctx.shape;
     let (r, w) = weights(4.0 * ctx.theta + 1e-3);
     if r >= h || r >= wd {
@@ -54,5 +54,5 @@ pub(super) fn core_gaussian_blur(ctx: &Ctx, out: DataMut) -> Result<Applied> {
             }
         }
     }
-    Ok(Applied::Done)
+    Ok(())
 }

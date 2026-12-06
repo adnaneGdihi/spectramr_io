@@ -93,6 +93,41 @@ pub struct Src<'a> {
     offset: u64,
 }
 
+impl<'a> super::Ctx<'a> {
+    /// `name`'s draws: `per` values per sample, samples contiguous.
+    pub(super) fn draw(
+        &self,
+        name: &str,
+        kind: Kind,
+        samples: usize,
+        per: usize,
+    ) -> Result<Src<'a>> {
+        Src::new(self.draws, self.stream, name, kind, samples, per, per, 0)
+    }
+
+    /// [`Self::draw`] with sample `s` at stream position `offset + s stride`.
+    pub(super) fn draw_at(
+        &self,
+        name: &str,
+        kind: Kind,
+        samples: usize,
+        per: usize,
+        stride: usize,
+        offset: usize,
+    ) -> Result<Src<'a>> {
+        Src::new(
+            self.draws,
+            self.stream,
+            name,
+            kind,
+            samples,
+            per,
+            stride,
+            offset,
+        )
+    }
+}
+
 impl<'a> Src<'a> {
     /// `name`'s values: the injected array (its length checked), else the stream laid out as the
     /// module doc says.

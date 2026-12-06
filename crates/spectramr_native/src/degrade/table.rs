@@ -49,7 +49,7 @@ impl Source {
 
 pub type ComplexOp = fn(&Ctx, &mut [C32]) -> Result<Applied>;
 pub type MagOp = fn(&Ctx, &mut [f32]) -> Result<Applied>;
-pub type CoreOp = fn(&Ctx, DataMut) -> Result<Applied>;
+pub type CoreOp = fn(&Ctx, DataMut) -> Result<()>;
 
 #[derive(Clone, Copy)]
 pub enum Kernel {

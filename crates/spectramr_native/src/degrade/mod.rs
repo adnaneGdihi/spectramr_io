@@ -253,7 +253,7 @@ impl Ctx<'_> {
 }
 
 /// `max(0.0, min(1.0, theta))` with Python's `min`/`max`: NaN gives 1.0, -0.0 gives 0.0.
-pub fn clamp_theta(theta: f64) -> f64 {
+fn clamp_theta(theta: f64) -> f64 {
     let hi = if theta < 1.0 { theta } else { 1.0 };
     if hi > 0.0 { hi } else { 0.0 }
 }
@@ -294,7 +294,8 @@ fn check_io(shape: [usize; 4], x: &Data, out: &DataMut) -> Result<()> {
 }
 
 /// Whether `name` pools a statistic, so a call to it must state its [`Pool`].
-pub fn pools(source: Source, name: &str) -> Result<bool> {
+#[cfg(test)]
+fn pools(source: Source, name: &str) -> Result<bool> {
     table::lookup(source, name).map(|op| op.pooled)
 }
 

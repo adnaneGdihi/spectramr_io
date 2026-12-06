@@ -15,7 +15,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::elementwise::{add_alpha, mul_real};
-use super::draws::{Kind, Src};
+use super::draws::Kind;
 use super::kspace::{Mul, Per, through_kspace};
 use super::timing::line_times;
 use super::{Applied, C32, Ctx};
@@ -60,7 +60,7 @@ pub(super) fn flow_ghosts(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let tc = positive("t_card_ms", ctx.opt("t_card_ms", 1000.0)?)?;
     let depth = ctx.opt("max_depth", 0.8)?;
     let [b, c, h, w] = ctx.shape;
-    let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, b, 11, 11, 0)?;
+    let u = ctx.draw("rand", Kind::Uniform, b, 11)?;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Done);
     }

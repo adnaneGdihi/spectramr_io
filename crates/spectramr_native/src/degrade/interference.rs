@@ -21,7 +21,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::math::elementwise::mul_real;
-use super::draws::{Kind, Src};
+use super::draws::Kind;
 use super::kspace::{Steps, centred_freqs, cis, fft2c, planes};
 use super::noise::{add_scaled, floor_at, sample_rms, sample_rms_floor};
 use super::{Applied, C32, Ctx};
@@ -34,7 +34,7 @@ pub(super) fn spike_noise(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let [b, c, h, w] = ctx.shape;
     let n = h * w;
     let per = n + 2 * c * n;
-    let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, b, per, per, 0)?;
+    let u = ctx.draw("rand", Kind::Uniform, b, per)?;
     let mut hit = vec![0f32; n];
     let mut hits: Vec<Vec<usize>> = Vec::with_capacity(b);
     for s in 0..b {
@@ -97,18 +97,9 @@ pub(super) fn emi(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let j = tones as usize;
     let [b, c, h, w] = ctx.shape;
     let per = h * j + c * j;
-    let pos = Src::new(ctx.draws, ctx.stream, "pos", Kind::Uniform, 1, j, j, 0)?;
-    let amp = Src::new(ctx.draws, ctx.stream, "amp", Kind::Uniform, 1, j, j, j)?;
-    let u = Src::new(
-        ctx.draws,
-        ctx.stream,
-        "rows",
-        Kind::Uniform,
-        b,
-        per,
-        per,
-        2 * j,
-    )?;
+    let pos = ctx.draw("pos", Kind::Uniform, 1, j)?;
+    let amp = ctx.draw_at("amp", Kind::Uniform, 1, j, j, j)?;
+    let u = ctx.draw_at("rows", Kind::Uniform, b, per, per, 2 * j)?;
     if ratio == 0.0 {
         return Ok(Applied::Done);
     }

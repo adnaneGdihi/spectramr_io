@@ -33,7 +33,7 @@ use super::super::core::error::{Error, Result};
 use super::super::kernels::math::elementwise::{add_alpha, mul_real};
 use super::super::kernels::select::min_max_by_threads;
 use super::super::masks::traj::linspace_f32;
-use super::draws::{Kind, Src};
+use super::draws::Kind;
 use super::inputs::voxel_mm;
 use super::kspace::{
     Mul, Per, Steps, abs, centred_freqs, cis, in_kspace, planes, ramp, scale, scale_plane,
@@ -45,7 +45,7 @@ const TWO_PI: f32 = std::f64::consts::TAU as f32;
 
 pub(super) fn stimulated_echo(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let (amp, shift) = (ctx.opt("max_amp", 0.4)?, ctx.opt("max_shift_px", 6.0)?);
-    let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, 1, 1, 1, 0)?;
+    let u = ctx.draw("rand", Kind::Uniform, 1, 1)?;
     let a = (ctx.theta * amp) as f32;
     if a == 0.0 {
         return Ok(Applied::Done);
@@ -65,7 +65,7 @@ pub(super) fn iq_ghost(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         ctx.opt("max_dc_offset", 0.2)?,
         ctx.opt("max_iq_imbalance", 0.35)?,
     );
-    let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, 1, 2, 2, 0)?;
+    let u = ctx.draw("rand", Kind::Uniform, 1, 2)?;
     let mut r = [0f32; 2];
     u.fill(0, &mut r)?;
     let dc = (dc_max * ctx.theta) as f32 * (1.0 + 0.1 * (r[0] - 0.5));
@@ -127,7 +127,7 @@ pub(super) fn concomitant(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
 pub(super) fn eddy(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let (given, lps) = ctx.endpoint_override("eddy", "strength", "linear_phase_scale", 5.0)?;
     let [b, _, h, _] = ctx.shape;
-    let n = Src::new(ctx.draws, ctx.stream, "randn", Kind::Normal, b, 2, 2, 0)?;
+    let n = ctx.draw("randn", Kind::Normal, b, 2)?;
     let s = given.unwrap_or(ctx.theta * lps) as f32;
     if s == 0.0 {
         return Ok(Applied::Done);

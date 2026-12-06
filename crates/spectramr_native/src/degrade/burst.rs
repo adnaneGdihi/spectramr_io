@@ -15,7 +15,7 @@
 
 use super::super::core::error::{Error, Result, positive};
 use super::super::kernels::fft::Dir;
-use super::draws::{Kind, Src};
+use super::draws::Kind;
 use super::kspace::{Steps, fft2c, planes};
 use super::noise::{add_scaled, sample_rms};
 use super::{Applied, C32, Ctx};
@@ -39,28 +39,10 @@ pub(super) fn emi_burst(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         n_burst
     };
     let per = c * span * w;
-    let re = Src::new(
-        ctx.draws,
-        ctx.stream,
-        "re",
-        Kind::Normal,
-        b,
-        per,
-        2 * per,
-        0,
-    )?;
-    let im = Src::new(
-        ctx.draws,
-        ctx.stream,
-        "im",
-        Kind::Normal,
-        b,
-        per,
-        2 * per,
-        per,
-    )?;
+    let re = ctx.draw_at("re", Kind::Normal, b, per, 2 * per, 0)?;
+    let im = ctx.draw_at("im", Kind::Normal, b, per, 2 * per, per)?;
     let at = 2 * b * per;
-    let u = Src::new(ctx.draws, ctx.stream, "start", Kind::Uniform, b, 1, 1, at)?;
+    let u = ctx.draw_at("start", Kind::Uniform, b, 1, 1, at)?;
     let n = c * h * w;
     fft2c(buf, h, w, Dir::Forward, ctx.threads)?;
     let g = (ctx.theta * sigma_max) as f32;

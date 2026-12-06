@@ -21,7 +21,7 @@
 
 use super::super::core::error::Result;
 use super::super::core::scoped_par::try_for_each_run;
-use super::draws::{Kind, Src};
+use super::draws::Kind;
 use super::kspace::{Mul, Per, through_kspace};
 use super::{Applied, C32, Ctx};
 
@@ -70,7 +70,7 @@ pub(super) fn spoke_cover(
 
 pub(super) fn radial(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let r_max = ctx.opt("R_max", 8.0)?;
-    let u = Src::new(ctx.draws, ctx.stream, "rand", Kind::Uniform, 1, 1, 1, 0)?;
+    let u = ctx.draw("rand", Kind::Uniform, 1, 1)?;
     let r = 1.0 + (r_max - 1.0) * ctx.theta;
     if r.is_nan() || r <= 1.0 {
         return Ok(Applied::Done);

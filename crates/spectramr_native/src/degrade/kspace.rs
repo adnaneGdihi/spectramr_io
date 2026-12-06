@@ -19,7 +19,7 @@ use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::fft::{Conv, Dir, UnitPlan, transform_threads};
 use super::super::kernels::math::Real;
-use super::super::kernels::math::elementwise::mul_real;
+use super::super::kernels::math::elementwise::{mul_field_threads, mul_real};
 use super::{Applied, C32, Ctx};
 
 /// The centred FFT (`dir`) of each `h x w` plane of `planes`.
@@ -70,6 +70,36 @@ pub(super) fn abs(z: C32) -> f32 {
 /// `2 centred_freqs(n)`, the `[-1, 1)` grid.
 pub(super) fn unit_freqs(n: usize) -> Vec<f32> {
     centred_freqs(n).iter().map(|f| 2.0 * f).collect()
+}
+
+/// `buf` times a per-sample `H x W` real field whose row `s H + y` is `fill(s H + y, row)`. With
+/// at least as many samples as threads each worker builds one sample's field at a time in its own
+/// scratch (it stays in cache for the sample's coils); else one [`table`], then one multiply.
+pub(super) fn field_mul(
+    ctx: &Ctx,
+    buf: &mut [C32],
+    fill: impl Fn(usize, &mut [f32]) + Sync,
+) -> Result<()> {
+    let [b, c, h, w] = ctx.shape;
+    let (hw, n) = (h * w, c * h * w);
+    if buf.is_empty() {
+        return Ok(());
+    }
+    if b < ctx.threads.max(1) {
+        let f = table(b * h, w, ctx.threads, fill)?;
+        return mul_field_threads(None, &f, hw, buf, ctx.threads);
+    }
+    scoped_par::try_for_each_run(buf, n, ctx.threads, |first, run| -> Result<()> {
+        let mut f = vec![0f32; hw];
+        for (k, sample) in run.chunks_exact_mut(n).enumerate() {
+            let s = first + k;
+            for (y, row) in f.chunks_exact_mut(w).enumerate() {
+                fill(s * h + y, row);
+            }
+            mul_field_threads(None, &f, hw, sample, 1)?;
+        }
+        Ok(())
+    })
 }
 
 /// Elements from which a table's build runs on threads: it is libm-bound, not memory-bound.
