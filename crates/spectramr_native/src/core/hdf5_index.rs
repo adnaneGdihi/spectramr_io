@@ -4,6 +4,7 @@
 //! arrays (one unlimited axis) skip their index-block checksum in the library, so they raise.
 
 use super::hdf5::{Error, Result, fmt_err};
+use super::le::uint;
 use hdf5_reader::checksum::jenkins_lookup3;
 use hdf5_reader::chunk_index::{self, ChunkEntry};
 use hdf5_reader::messages::layout::ChunkIndexing;
@@ -14,12 +15,6 @@ fn read(h5: &Hdf5File, at: u64, len: u64) -> Result<Vec<u8>> {
     Ok(h5.storage().read_range(at, len).map_err(fmt_err)?.to_vec())
 }
 
-fn le(b: &[u8]) -> u64 {
-    b.iter()
-        .rev()
-        .fold(0u64, |acc, &x| (acc << 8) | u64::from(x))
-}
-
 /// `block` is the checksummed bytes followed by the stored lookup3 checksum.
 fn check(block: &[u8], what: &str) -> Result<()> {
     let Some(at) = block.len().checked_sub(4) else {
@@ -28,7 +23,7 @@ fn check(block: &[u8], what: &str) -> Result<()> {
         )));
     };
     let (body, sum) = block.split_at(at);
-    if jenkins_lookup3(body) != le(sum) as u32 {
+    if jenkins_lookup3(body) != uint(sum) as u32 {
         return Err(Error::Io(format!(
             "fixed-array chunk index: incorrect {what} checksum (corrupt file)"
         )));
@@ -45,8 +40,8 @@ pub fn verify_fixed_array(h5: &Hdf5File, at: u64) -> Result<()> {
         return Err(Error::Io("fixed-array header signature mismatch".into()));
     }
     let (entry, bits) = (u64::from(hdr[6]), u32::from(hdr[7]));
-    let n = le(&hdr[8..(8 + l) as usize]);
-    let dblk = le(&hdr[(8 + l) as usize..(8 + l + o) as usize]);
+    let n = uint(&hdr[8..(8 + l) as usize]);
+    let dblk = uint(&hdr[(8 + l) as usize..(8 + l + o) as usize]);
     if dblk == u64::MAX >> (64 - 8 * o) || n == 0 {
         return Ok(());
     }

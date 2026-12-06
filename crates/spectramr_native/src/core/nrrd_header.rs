@@ -10,7 +10,7 @@ use super::body::Encoding;
 use super::dtype::DType;
 use super::error::{Error, Result};
 use super::geometry::Frame;
-use super::text_header::{read_line, text};
+use super::text_header::{positive_sizes, read_line, text};
 use std::io::BufRead;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -68,22 +68,6 @@ fn nrrd_type(name: &str) -> Result<DType> {
 
 fn bad(field: &str, v: &str) -> Error {
     Error::Value(format!("NRRD {field}: {v:?} is malformed"))
-}
-
-fn ints(field: &str, v: &str, n: usize) -> Result<Vec<usize>> {
-    let xs = v
-        .split_whitespace()
-        .map(|t| {
-            t.parse::<usize>()
-                .ok()
-                .filter(|&x| x > 0)
-                .ok_or_else(|| bad(field, v))
-        })
-        .collect::<Result<Vec<usize>>>()?;
-    if xs.len() != n {
-        return Err(bad(field, v));
-    }
-    Ok(xs)
 }
 
 /// `(a,b,c) (d,e,f) none`: one entry per axis.
@@ -176,7 +160,8 @@ pub fn parse<R: BufRead>(r: &mut R) -> Result<Header> {
         .ok()
         .filter(|n| (1..=8).contains(n))
         .ok_or_else(|| Error::Value("NRRD dimension must be 1..=8".into()))?;
-    let dims = ints("sizes", need("sizes")?, dim)?;
+    let sizes = need("sizes")?;
+    let dims = positive_sizes(sizes, dim, || bad("sizes", sizes))?;
     let dtype = nrrd_type(need("type")?)?;
     let encoding = match need("encoding")?.to_ascii_lowercase().as_str() {
         "raw" => Encoding::Raw,

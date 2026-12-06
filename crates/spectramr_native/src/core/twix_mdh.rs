@@ -10,6 +10,8 @@
 //! 192-byte scan header for VD. twixtools and mapVBVD both advance by this, not by
 //! FlagsAndDMALength, which the imaging check below compares against.
 
+use super::le::{u16_at, u32_at, u64_at};
+
 /// The two on-disk line layouts. VD and VE share one (both oracles read them identically), so the
 /// header cannot tell them apart and they are reported together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,15 +161,15 @@ impl Format {
         };
         let mut counts = [0u16; 14];
         for (i, c) in counts.iter_mut().enumerate() {
-            *c = le16(b, counters + 2 * i);
+            *c = u16_at(b, counters + 2 * i);
         }
         Head {
-            dma: le32(b, 0),
-            scan_counter: le32(b, 8),
-            timestamp: le32(b, 12),
-            mask: le64(b, eval),
-            samples: le16(b, samples),
-            channels: le16(b, channels),
+            dma: u32_at(b, 0),
+            scan_counter: u32_at(b, 8),
+            timestamp: u32_at(b, 12),
+            mask: u64_at(b, eval),
+            samples: u16_at(b, samples),
+            channels: u16_at(b, channels),
             counters: counts,
         }
     }
@@ -176,24 +178,4 @@ impl Format {
 /// The DMA length a header carries, in bytes.
 pub fn dma_len(dma: u32) -> u64 {
     u64::from(dma & DMA_MASK)
-}
-
-fn le16(b: &[u8], at: usize) -> u16 {
-    u16::from_le_bytes(take(b, at))
-}
-
-fn le32(b: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(take(b, at))
-}
-
-fn le64(b: &[u8], at: usize) -> u64 {
-    u64::from_le_bytes(take(b, at))
-}
-
-/// Bytes `at..at+N`. Callers pass buffers whose length `parse_head` checked, so the zero fallback
-/// is a guard that cannot be reached from file contents.
-fn take<const N: usize>(b: &[u8], at: usize) -> [u8; N] {
-    b.get(at..at + N)
-        .and_then(|s| s.try_into().ok())
-        .unwrap_or([0; N])
 }

@@ -19,7 +19,8 @@ pub const NATIVE_SYNTAXES: [&str; 3] = [
 pub use super::error::Error;
 use super::scoped_par;
 type Res<T> = Result<T, Error>;
-fn bad<T>(msg: String) -> Res<T> {
+/// A malformed-file refusal (ValueError), shared by the DICOM modules.
+pub(super) fn bad<T>(msg: String) -> Res<T> {
     Err(Error::Value(msg))
 }
 
