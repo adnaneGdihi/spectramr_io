@@ -7,18 +7,15 @@
 //! the thread count. Peak memory: the destination, plus one gathered item for a gather followed
 //! by a permutation.
 
-use super::super::core::dtype::{BoolByte, DType};
+use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
-use super::super::core::half::F16;
 use super::super::core::shape::numel;
-use super::super::kernels::math::fill::Fill;
 use super::super::kernels::math::gather::FILL;
-use super::super::kernels::math::pad::{PadMode, pad_map};
+use super::super::kernels::math::pad::PadMode;
 use super::super::kernels::math::permute::permuted_shape;
 use super::super::kernels::math::stack::stack_threads;
 use super::super::sample::layout::permute_bytes;
 use super::super::transforms::spatial::{gather_bytes, out_shape};
-use num_complex::Complex;
 
 /// Per-axis source indices; [`FILL`] writes the fill element.
 pub type Maps = Vec<Vec<isize>>;
@@ -120,12 +117,7 @@ impl Column {
 
 /// Maps padding `shape` by `widths` with a constant (`F.pad(mode="constant")`'s placement).
 pub fn pad_maps(shape: &[usize], widths: &[(usize, usize)]) -> Result<Maps> {
-    shape
-        .iter()
-        .zip(widths)
-        .enumerate()
-        .map(|(a, (&n, &(b, e)))| pad_map(n, b, e, PadMode::Constant, a))
-        .collect()
+    super::super::kernels::math::pad::pad_maps(shape, widths, PadMode::Constant)
 }
 
 /// The identity map of every axis of `shape`.
@@ -135,32 +127,14 @@ pub fn identity(shape: &[usize]) -> Maps {
 
 /// The bytes of `value` as one element of `dt`, cast as the owner's pad casts it.
 pub fn fill_bytes(dt: DType, value: f64) -> Result<Vec<u8>> {
-    fn one<T: Fill>(v: f64) -> Result<Vec<u8>> {
-        let x = T::constant(v)?;
-        // SAFETY: every `Fill` type is a padding-free plain value (integers, floats, their pairs).
-        let b = unsafe {
-            std::slice::from_raw_parts(std::ptr::from_ref(&x).cast::<u8>(), size_of::<T>())
-        };
-        Ok(b.to_vec())
-    }
-    match dt {
-        DType::Bool => one::<BoolByte>(value),
-        DType::I8 => one::<i8>(value),
-        DType::U8 => one::<u8>(value),
-        DType::I16 => one::<i16>(value),
-        DType::U16 => one::<u16>(value),
-        DType::I32 => one::<i32>(value),
-        DType::I64 => one::<i64>(value),
-        DType::F16 => one::<F16>(value),
-        DType::F32 => one::<f32>(value),
-        DType::F64 => one::<f64>(value),
-        DType::C64 => one::<Complex<f32>>(value),
-        DType::C128 => one::<Complex<f64>>(value),
-        d => Err(Error::Unsupported(format!(
-            "padding {} items is not implemented natively",
-            d.name()
-        ))),
-    }
+    super::super::kernels::math::fill::fill_bytes(dt, PadMode::Constant, value, &[], 1)?.ok_or_else(
+        || {
+            Error::Unsupported(format!(
+                "padding {} items is not implemented natively",
+                dt.name()
+            ))
+        },
+    )
 }
 
 fn place_into(

@@ -151,6 +151,28 @@ pub fn shape_tuple<'py>(py: Python<'py>, s: &[usize]) -> PyResult<Bound<'py, PyT
     PyTuple::new(py, s)
 }
 
+/// `torch.stack(tensors)` with the GIL released, into `out["out"]` when given, else a new tensor.
+pub fn stack_tensors<'py>(
+    tensors: &[Bound<'py, PyAny>],
+    out: Option<&Bound<'py, PyDict>>,
+    threads: Option<usize>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let Some(first) = tensors.first() else {
+        return Err(PyValueError::new_err(
+            "stack expects a non-empty list of tensors",
+        ));
+    };
+    let src = Src::of(tensors, "a batch tensor")?;
+    stackable(Stacked::Tensors, &[], &src.shapes()).map_err(err)?;
+    let mut shape = vec![tensors.len()];
+    shape.extend_from_slice(&src.views[0].shape);
+    let t = threads_of(threads)?;
+    let items = src.bytes();
+    emit(first.py(), out, "out", &src.dtype, &shape, &[&src], |dst| {
+        super::super::kernels::math::stack::stack_threads(&items, dst, t)
+    })
+}
+
 /// `torch.stack(tensors)` into the caller's `out` (the default walk's leaf with a buffer).
 #[pyfunction]
 #[pyo3(signature = (tensors, out, threads=None))]
@@ -159,23 +181,9 @@ fn collate_stack_into<'py>(
     out: Bound<'py, PyAny>,
     threads: Option<usize>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    if tensors.is_empty() {
-        return Err(PyValueError::new_err(
-            "stack expects a non-empty list of tensors",
-        ));
-    }
-    let py = out.py();
-    let src = Src::of(&tensors, "a batch tensor")?;
-    stackable(Stacked::Tensors, &[], &src.shapes()).map_err(err)?;
-    let mut shape = vec![tensors.len()];
-    shape.extend_from_slice(&src.views[0].shape);
-    let t = threads_of(threads)?;
-    let d = PyDict::new(py);
+    let d = PyDict::new(out.py());
     d.set_item("out", &out)?;
-    let items = src.bytes();
-    emit(py, Some(&d), "out", &src.dtype, &shape, &[&src], |dst| {
-        super::super::kernels::math::stack::stack_threads(&items, dst, t)
-    })
+    stack_tensors(&tensors, Some(&d), threads)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
