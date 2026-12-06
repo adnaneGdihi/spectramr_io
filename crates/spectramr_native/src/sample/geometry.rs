@@ -90,7 +90,7 @@ fn jacobi(mut m: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
 }
 
 /// The polar factor of `rs` restricted to its numerical rank (nibabel's `P[:, keep] @ Qs[keep]`).
-/// Not `kernels::interp::svd::polar`: that needs a nonsingular matrix; orientation labels need this rank cut.
+/// Not `core::svd::polar`: that needs a nonsingular matrix; orientation labels need this rank cut.
 fn polar(rs: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
     let mut g = [[0.0; 3]; 3];
     for i in 0..3 {

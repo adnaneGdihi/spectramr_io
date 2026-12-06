@@ -106,6 +106,8 @@ pub mod scoped_par;
 pub mod select;
 pub mod shape;
 pub mod strided;
+pub mod svd;
+mod svd_netlib;
 mod text_header;
 pub mod twix;
 mod twix_mdh;

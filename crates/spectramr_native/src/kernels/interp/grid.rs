@@ -13,7 +13,7 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::core::shape;
 use super::svd::inverse;
 
-pub type M3 = [[f64; 3]; 3];
+pub use super::svd::M3;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Grid {

@@ -1,13 +1,13 @@
 //! nibabel's `Nifti1Header.set_qform` geometry from a 4x4 affine: zooms are the column norms
 //! (summed in numpy's row order), `qfac` the sign of `det(R)`, the rotation the orthogonal polar
 //! factor of `R` and the quaternion with `w >= 0`. nibabel takes the polar factor by LAPACK SVD
-//! and the quaternion by `eigh` (`mat2quat`); here they are LINPACK's SVD (`kernels::interp::svd`)
+//! and the quaternion by `eigh` (`mat2quat`); here they are LINPACK's SVD (`core::svd`)
 //! and Shepperd's formula, equal in exact arithmetic. The values agree to a few f64 ulps, so after
 //! the f32 store the bytes usually match; a 180-degree rotation (`w = 0`) may come out with the
 //! opposite overall sign, which is the same rotation. Pinned in `nifti_writer_tests.rs`.
 
-use super::super::kernels::interp::svd;
 use super::error::{Error, Result};
+use super::svd;
 
 pub use super::geometry::Affine;
 type M3 = [[f64; 3]; 3];

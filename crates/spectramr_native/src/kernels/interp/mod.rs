@@ -33,11 +33,10 @@ pub mod bicubic;
 pub mod bspline_field;
 pub mod grid;
 pub mod grid_sample;
-mod netlib;
 pub mod prefilter;
 pub mod run;
 pub mod sample;
-pub mod svd;
+pub use super::super::core::svd;
 #[cfg(test)]
 mod tests;
 
