@@ -259,3 +259,23 @@ def test_names_ranks_and_heap_counts_past_the_format_raise(tmp_path, arrays, att
     with pytest.raises(ValueError, match=match):
         native.write_h5(tmp_path / "x.h5", arrays, attrs=attrs)
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("chunked", [False, True])
+def test_the_bytes_do_not_depend_on_the_thread_count(tmp_path, chunked):
+    import os
+
+    r = np.random.default_rng(0)
+    k = (r.standard_normal((4, 32, 24, 6)) + 1j * r.standard_normal((4, 32, 24, 6))).astype("<c8")
+    arrays = {"pred": k, "target": k[::-1].copy(), "mask": (r.random((32, 24, 6)) > 0.5)}
+    arrays["mask"] = arrays["mask"].astype(np.uint8)
+    opts = {"compression": "gzip", "compression_opts": 1, "attrs": {"rung": "R4"}}
+    if chunked:
+        arrays, opts = {"k": k}, {**opts, "chunks": {"k": (1, 32, 24, 6)}, "shuffle": True}
+    every = min(os.cpu_count() or 1, native.GZIP_MAX_THREADS)
+    seen = set()
+    for t in (1, 2, 3, 8, every, None):
+        p = tmp_path / f"t{t}.h5"
+        native.write_h5(p, arrays, threads=t, **opts)
+        seen.add(p.read_bytes())
+    assert len(seen) == 1

@@ -5,8 +5,10 @@
 //! published through `core/publish.rs`.
 
 use super::core::dtype::DType;
+use super::core::gzip_writer::MAX_THREADS;
 use super::core::hdf5_writer::{self, Attr, Contents, Dataset, Filters, Storage, Text};
 use super::core::publish::publish;
+use super::core::scoped_par;
 use super::plane::err;
 use super::writers::{int_arg, threads_arg};
 use super::writers_files::borrow;
@@ -136,7 +138,13 @@ fn write_h5(
 ) -> PyResult<()> {
     let f = filters(compression, compression_opts, shuffle)?;
     let chunks = parse_chunks(chunks, arrays)?;
-    let threads = threads_arg(threads)?;
+    // None: the run's thread setting; the bytes do not depend on it (chunks compress alone).
+    let threads = match threads {
+        None => scoped_par::threads()
+            .map_err(|e| err(e.into()))?
+            .min(MAX_THREADS),
+        t => threads_arg(t)?,
+    };
     let items: Vec<(String, Bound<'_, PyAny>)> = arrays
         .iter()
         .map(|(k, v)| Ok((k.extract::<String>()?, v)))
