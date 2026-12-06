@@ -25,8 +25,8 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::interp::grid_sample::Padding;
+use super::super::kernels::math::pow_int;
 use super::draws::Kind;
-use super::geowarp::pow_f32;
 use super::grid::{field_axes, mm_axis, unit_axis};
 use super::inputs::voxel_mm_or_none;
 use super::kspace::fft2c;
@@ -86,7 +86,7 @@ pub(super) fn gradwarp_residual(ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result
             let (yv, xv) = (ys[i / w], xs[i % w]);
             let (mut dy, mut dx) = (0f32, 0f32);
             for (k, &[a, e_y, e_x]) in terms.iter().enumerate() {
-                let m = pow_f32(0.0, a) * pow_f32(yv, e_y) * pow_f32(xv, e_x);
+                let m = pow_int(0.0, a.into()) * pow_int(yv, e_y.into()) * pow_int(xv, e_x.into());
                 dy += cs[t + k] * m;
                 dx += cs[2 * t + k] * m;
             }

@@ -131,3 +131,14 @@ impl Real for f64 {
         a.hypot(b)
     }
 }
+
+/// `g^e` by repeated multiplication from the left (`g g ... g`), torch's `pow` with a small
+/// integer exponent in float32.
+pub fn pow_int(g: f32, e: usize) -> f32 {
+    match e {
+        0 => 1.0,
+        1 => g,
+        2 => g * g,
+        _ => (1..e).fold(g, |acc, _| acc * g),
+    }
+}

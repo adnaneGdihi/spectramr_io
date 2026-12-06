@@ -27,6 +27,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::interp::grid_sample::{Padding, grid_sample_2d};
+use super::super::kernels::math::pow_int;
 use super::super::kernels::select::peak_abs;
 use super::super::masks::traj::linspace_f32;
 use super::draws::Kind;
@@ -106,16 +107,6 @@ fn sample_each(ctx: &Ctx, x: &[C32], out: &mut [C32], grid: &[f32]) -> Result<Ap
     Ok(Applied::Done)
 }
 
-/// `v^p` as torch's `pow` with a scalar exponent: 1, `v`, `v v`, `v v v`.
-pub(super) fn pow_f32(v: f32, p: u8) -> f32 {
-    match p {
-        0 => 1.0,
-        1 => v,
-        2 => v * v,
-        _ => v * v * v,
-    }
-}
-
 /// The order-2 and order-3 monomials `x^p y^q` of `_build_2d_polynomial_basis(max_order=3)`, in
 /// its column order from column 3 (columns 0-2, orders 0 and 1, carry zero coefficients).
 const GNL_TERMS: [(u8, u8); 7] = [(0, 2), (1, 1), (2, 0), (0, 3), (1, 2), (2, 1), (3, 0)];
@@ -134,7 +125,7 @@ pub(super) fn gradient_nonlinearity(ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Re
             let (xv, yv) = (xs[i], ys[y]);
             let (mut dx, mut dy) = (0f64, 0f64);
             for (k, &(p, q)) in GNL_TERMS.iter().enumerate() {
-                let m = (pow_f32(xv, p) * pow_f32(yv, q)) as f64;
+                let m = (pow_int(xv, p.into()) * pow_int(yv, q.into())) as f64;
                 dx += m * c[3 + k];
                 dy += m * c[13 + k];
             }

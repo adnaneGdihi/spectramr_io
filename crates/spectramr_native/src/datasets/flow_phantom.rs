@@ -12,6 +12,7 @@
 //! Differences: libm `cos`/`sin`/`exp` where torch uses SLEEF, and plain sums where torch's
 //! `einsum`/`matmul` call sgemm, each up to an ulp or two (`gen_flow_golden.py` measures them).
 
+use super::super::kernels::math::pow_int;
 use super::super::masks::traj::linspace_f32;
 use num_complex::Complex;
 use std::f64::consts::PI;
@@ -165,15 +166,6 @@ pub struct Fields {
     pub common: Vec<f32>,
     /// `[C, Y, Z]`, unit root-sum-of-squares.
     pub coil_maps: Vec<Complex<f32>>,
-}
-
-fn pow_int(g: f32, e: usize) -> f32 {
-    match e {
-        0 => 1.0,
-        1 => g,
-        2 => g * g,
-        _ => (1..e).fold(g, |acc, _| acc * g),
-    }
 }
 
 /// `phantom_slice(spec, phantom, x)`.
