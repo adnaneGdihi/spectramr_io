@@ -4,7 +4,6 @@
 //! types. Arrays are borrowed, never copied; the GIL is released for the write, which is
 //! published through `core/publish.rs`.
 
-use super::core::dtype::DType;
 use super::core::gzip_writer::MAX_THREADS;
 use super::core::hdf5_writer::{self, Attr, Contents, Dataset, Filters, Storage, Text};
 use super::core::publish::publish;
@@ -15,7 +14,7 @@ use super::writers_files::borrow;
 use super::writers_h5_attrs::{AttrValue, attr_values, string_values};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyDict, PyString};
+use pyo3::types::{PyBool, PyDict};
 use std::collections::HashMap;
 use std::path::PathBuf;
 

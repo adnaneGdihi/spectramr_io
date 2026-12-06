@@ -1,3 +1,4 @@
+use super::super::hdf5_writer_chunks::guess_chunk;
 use super::*;
 use hdf5_reader::Hdf5File;
 use std::io::Cursor;

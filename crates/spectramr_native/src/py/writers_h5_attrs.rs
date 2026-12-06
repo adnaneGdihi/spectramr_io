@@ -3,7 +3,6 @@
 
 use super::core::dtype::DType;
 use super::core::hdf5_writer::Attr;
-use super::plane::err;
 use super::writers_files::borrow;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
