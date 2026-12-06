@@ -117,7 +117,16 @@ fn read_nifti_into<'py>(
     read_out::<Opened>(py, &path, &sel, out, PyTypeError::new_err)
 }
 
+/// The on-disk shape from the header alone (nibabel's `img.shape`); no voxel is read.
+#[pyfunction]
+fn nifti_disk_shape(py: Python<'_>, path: PathBuf) -> PyResult<Vec<usize>> {
+    let whole = self::selector(None, None);
+    py.detach(|| Opened::open(&path, &whole).map(|o| o.layout().shape))
+        .map_err(err)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(nifti_disk_shape, m)?)?;
     m.add_function(wrap_pyfunction!(read_nifti, m)?)?;
     m.add_function(wrap_pyfunction!(read_nifti_into, m)?)?;
     Ok(())

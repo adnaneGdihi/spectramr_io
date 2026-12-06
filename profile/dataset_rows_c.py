@@ -3,7 +3,8 @@
 torch's ``DataLoader`` (worker processes) against the plane class through ``SubjectsLoader``
 (worker threads), batches returned as lists. Row 14 times the owner's merge against the plane item.
 ``nifti`` is row 37 on the ``nifti_paired`` route (slice records of ``.nii.gz`` pairs), ``bids``
-row 2 (whole ``.nii.gz`` pairs).
+row 2 (whole ``.nii.gz`` pairs), ``slab`` row 36 (``SliceVolumeDataset``, depth-1 windows over the
+``nifti_paired`` whole pairs, cache of 2 volumes).
 
 Synthetic data in a scratch directory. Each configuration runs in a fresh child; time is the median
 of 5 passes after one warm-up; peak is the child's VmHWM above its post-import level plus, for the
@@ -69,7 +70,7 @@ def _write_nifti(root: Path) -> None:
 
 
 def _datasets(side: str, row: str, root: Path):
-    if row in ("nifti", "bids"):
+    if row in ("nifti", "bids", "slab"):
         from spectramr.data.datasets.bids_paired_dataset import build_bids_paired_index
 
         index = build_bids_paired_index(root / "bids", contrasts=("T1w",))
@@ -87,6 +88,13 @@ def _datasets(side: str, row: str, root: Path):
             for k in range(32)
         ]
         kw = {"io_strategy": "nifti", "paired_io_strategy": "nifti", "load_sensitivity": False}
+        if row == "slab":
+            from spectramr.data.datasets import slice_dataset as ow
+            from spectramr.data.plane.datasets import slice_volume as pw
+
+            whole = [{k: v for k, v in r.items() if k != "slice_index"} for r in recs[::32]]
+            base = (o if side == "owner" else p).UniversalMRIDataset(whole, **kw)
+            return (ow if side == "owner" else pw).SliceVolumeDataset(base)
         return (o if side == "owner" else p).UniversalMRIDataset(recs, **kw)
     if row == "slice":
         from spectramr.data.datasets import slice_dataset as o

@@ -1398,7 +1398,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 33 | QuantitativeMapDataset | quantitative_dataset.py:137 | D | NIfTI, npy, pt, DICOM dirs | record: contrasts, maps | inputs → maps | planned (D; DICOM branch E) |
 | 34 | RecordedSubjectsDataset | recorded_subjects.py:18 | I | in memory | base item + `split_records()` | — | Python by design: routing, returns the base dataset's item untouched |
 | 35 | SliceDataset | slice_dataset.py:80 | C | npy (2,H,W) | slice: `input` ULF, `target` HF (1,H,W,1) | channels of one file | **ported** for `.npy` (`datasets/slice_npy.rs`), below; the other `load_tensor_from_file` formats raise by name |
-| 36 | SliceVolumeDataset | slice_dataset.py:255 | I | wraps a volume dataset | K-slice window | (base, start) map | planned (I): the window is a selection on the base read |
+| 36 | SliceVolumeDataset | slice_dataset.py:255 | I | wraps a volume dataset | K-slice window | (base, start) map | **ported** (`plane/datasets/slice_volume.py` over any plane base; header shape through `nifti_disk_shape`), below; another nibabel header format raises by name |
 | 37 | UniversalMRIDataset | universal_dataset.py:133 | A | HDF5 (also NIfTI/DICOM routes) | record (file or slice), below | target = input | **ported** for `fastmri_h5`, every coil mode and the composable plan; `coil_map_source` (`keep_measurement`) served through the row-15 reader; raises kept: crop-or-pad (its line-support remap stage does not exist in Rust yet; FFT and crop do), `missing: estimate` on the map store, a loaded `sensitivity_path` (an HDF5 read the Rust readers cover; not done); **ported** for `io_strategy: nifti` (the `nifti` and `nifti_paired` routes, `datasets/nifti_volume.rs`, family `universal_nifti`, below) with what those routes pass; dicom route planned (E) |
 | 38 | UnpairedDomainDataset | unpaired_domain_pair.py:28 | C | NIfTI | `input` A, `target` B | random B draw | planned (C), keyed draw |
 | 39 | VendorTaggedDataset | vendor_tagging.py:47 | I | wraps M4Raw | base + `vendor_id` | path → vendor | planned (I): `vendor_id` becomes an index stamp of the M4Raw core |
@@ -1407,9 +1407,9 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 42 | split modules | splits/*.py | H | — | — | — | Python by design: configuration, decides which records each split holds; serves no item |
 | 43 | staging | staging/*.py | H | filesystem | — | — | Python by design: copies files before the run; serves no item |
 
-Counts: ported 15 (rows 16 and 37, partial, row 37 for `fastmri_h5` and `nifti`; rows 17 and 20,
-the draws of row 16; rows 15, 18 and 19, its stores; rows 2, 8, 14, 21, 22, 23, 31 and 35, row 35
-for `.npy` only), planned 22, Python by
+Counts: ported 16 (rows 16 and 37, partial, row 37 for `fastmri_h5` and `nifti`; rows 17 and 20,
+the draws of row 16; rows 15, 18 and 19, its stores; rows 2, 8, 14, 21, 22, 23, 31, 35 and 36, row
+35 for `.npy` only), planned 21, Python by
 design 6 (rows 6, 9, 34, 40, 42, 43: configuration, routing or a type, with no per-item data
 work), not portable 0. Rows 1 and 13 wait on `kernels/nufft` for their adjoint only.
 
@@ -1766,6 +1766,29 @@ count (0, 1, 4) changes nothing (`test_universal_nifti.py`, `test_bids_paired.py
 `test_field_ref.py`). No float64
 scaling site: `NiftiStrategy` scales a slice in float64 and rounds once to float32, which the
 reader reproduces; it never returns `get_fdata` float64.
+
+**Row 36, `SliceVolumeDataset`** (`plane/datasets/slice_volume.py`). The owner's wrapper does not
+take a plane base unchanged: it builds `tio.Subject`s, which refuse plane images ("A subject without
+images cannot be created"). The plane class keeps the owner's control flow: the window map from a
+record's `shape` (canonicalised) or the on-disk header shape `shape[slice_axis]` (`nifti_disk_shape`,
+the NIfTI reader's header parse, no voxel read; the owner uses nibabel), else one base load; the
+per-volume LRU and `redraw`; the depth-last canonicalisation; each image key windowed with
+`index_select` and copied on its own (the base's `input`/`kspace` aliases are not kept, as the
+owner), then the base's non-image keys, then `slice_index`; the history dropped. The window is a
+copy torch already does on the item it is handed; no Rust was added for it. Plane differences: the
+cache is shared by the loader's threads and locked; the `redraw` quota counts one worker
+(`get_worker_info` is None under threads); a base load inside a draw scope draws under
+`volume<base_idx>` in the scope's pass and seed, so the volume a window sees does not depend on
+which window loaded it (the owner's base draws follow the loading worker's generator:
+distribution-only). Equivalence over the `nifti` and `nifti_paired` bases: same window map and
+items bitwise (keys, order, classes, dtypes, shapes, bytes, affines, aliasing), slab depth 1 and 2,
+`redraw` on and off, record shapes with a transposed volume canonicalised; under a random base
+transform, `cache_size=1` and a shuffled loader, 0, 1 and 4 threads give identical batches
+(`tests/unit/data/plane/datasets/test_slice_volume.py`). Owner defect reproduced, for a ruling: the
+header path counts windows on the last on-disk axis, not the item's depth. A 2-D file gets
+`Y // K` windows of a depth-1 item (every window past the first raises `IndexError`, on both); a
+4-D `(X, Y, Z, C)` file gets `C // K` windows of a depth-`Z` item (the rest are never served); the
+record-shape path canonicalises, the header path does not.
 
 The config route `npy_slice` is row 35: `_create_npy_slice_dataset` builds `SliceDataset`, which
 the plane serves under its family name `slice_npy`. No registry maps a `dataset_type` to a family
