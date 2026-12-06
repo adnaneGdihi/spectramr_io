@@ -10,7 +10,8 @@
 //! depend on θ. Equivalence given the draws: the field in the owner's float32 order (the mode sum
 //! in mode order), `sin`/`cos` libm against SLEEF, `θ amp / peak` as torch's `reciprocal(peak) *
 //! (θ amp)`; the sampling bitwise given the grid. Peak memory: the grid and the field, `4 H W`
-//! float32, beyond the output.
+//! float32, beyond the output. No SIMD variant: the grid is `sin`/`cos` bound (libm, scalar) and
+//! the sampling is the shared `grid_sample` kernel.
 //!
 //! D21 `gradient_nonlinearity` (`slice2d/geometric.py::_delegate_gradient_nl` ->
 //! `digital_twin/image_geometry.py::simulate_gradient_nonlinearity`): one cubic displacement per

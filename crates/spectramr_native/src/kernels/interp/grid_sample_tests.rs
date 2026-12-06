@@ -79,3 +79,79 @@ fn outside_reads_zero_or_the_edge_and_thread_count_is_bitwise() {
     // torch clamps a NaN coordinate to 0 under border padding.
     assert_eq!(d[0], 3.0);
 }
+
+#[test]
+fn a_finite_coordinate_past_i64_reads_zero_without_overflow() {
+    // `x as i64` saturates at i64::MAX; the east tap must not overflow past it.
+    let src = [1.0f32; 4];
+    let grid = [1e30f32, 1e30, -1e30, 1e30];
+    let mut dst = [7.0f32; 2];
+    grid_sample_2d(
+        &src,
+        [1, 1, 2, 2],
+        &grid,
+        [1, 2],
+        &mut dst,
+        Padding::Zeros,
+        true,
+        1,
+    )
+    .unwrap();
+    assert_eq!(dst, [0.0, 0.0]);
+}
+
+/// Above `PAR_MIN_BYTES` (`c * out * size_of::<T>() > 1 MiB`): the row-parallel path runs.
+fn big<T: F32Parts + PartialEq + std::fmt::Debug>(make: impl Fn(f32) -> T) {
+    let mut seed = 0x2545_f491u32;
+    let mut next = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as f32 / u32::MAX as f32 * 2.2 - 1.1
+    };
+    let (c, h, w) = (5usize, 256usize, 256usize);
+    let src: Vec<T> = (0..c * h * w).map(|_| make(next())).collect();
+    let grid: Vec<f32> = (0..h * w * 2).map(|_| next()).collect();
+    let run = |t| {
+        let mut d = vec![T::default(); c * h * w];
+        grid_sample_2d(
+            &src,
+            [1, c, h, w],
+            &grid,
+            [h, w],
+            &mut d,
+            Padding::Zeros,
+            false,
+            t,
+        )
+        .unwrap();
+        d
+    };
+    assert_eq!(run(1), run(4));
+    let (c, d3, h3, w3) = (5usize, 4usize, 128usize, 128usize);
+    let src: Vec<T> = (0..c * d3 * h3 * w3).map(|_| make(next())).collect();
+    let grid: Vec<f32> = (0..d3 * h3 * w3 * 3).map(|_| next()).collect();
+    let run3 = |t| {
+        let mut d = vec![T::default(); c * d3 * h3 * w3];
+        let dims = [1, c, d3, h3, w3];
+        grid_sample_3d(
+            &src,
+            dims,
+            &grid,
+            [d3, h3, w3],
+            &mut d,
+            Padding::Border,
+            true,
+            t,
+        )
+        .unwrap();
+        d
+    };
+    assert_eq!(run3(1), run3(4));
+}
+
+#[test]
+fn a_parallel_sized_call_is_the_same_at_one_and_four_threads() {
+    big(|v| v);
+    big(|v| num_complex::Complex::new(v, -v));
+}

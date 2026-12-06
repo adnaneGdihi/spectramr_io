@@ -45,7 +45,12 @@ impl Taps2 {
             (Some(cx), Some(cy)) => cy * w + cx,
             _ => OUT,
         };
-        let (cw, ce, cn, cs) = (ax.at(ix), ax.at(ix + 1), ay.at(iy), ay.at(iy + 1));
+        let (cw, ce, cn, cs) = (
+            ax.at(ix),
+            ax.at(ix.saturating_add(1)),
+            ay.at(iy),
+            ay.at(iy.saturating_add(1)),
+        );
         Self {
             i: [at(cw, cn), at(ce, cn), at(cw, cs), at(ce, cs)],
             w: [s * e, s * we, ns * e, ns * we],
