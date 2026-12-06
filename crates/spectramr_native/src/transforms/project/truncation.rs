@@ -11,18 +11,20 @@
 //!
 //! Each affine's first two columns scale by `H / kh` and `W / kw`. `native_matrix` (int64) is
 //! the last image's `(H, W)`; a `voxel_spacing_mm` tensor is cast to float32 and scaled by the
-//! float32 `(H / kh, W / kw)`, as the owner's. Peak memory: one complex copy of an image.
+//! float32 `(H / kh, W / kw)`, as the owner's. Peak memory: one complex copy of an image and its
+//! window.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
-use super::super::super::kernels::fft::FftReal;
+use super::super::super::kernels::fft::{Dir, FftReal, fft2c};
 use super::super::super::kernels::math::Real;
+use super::super::super::masks::rules::centred;
 use super::super::super::sample::array::{Array, PlaneElem};
+use super::super::super::sample::cast::cast_real;
 use super::super::super::sample::image::Kind;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::stage::crop_pad::cropped;
 use super::super::stage::{Stage, StageCtx};
-use super::planes::{fft2c, from_planes, to_planes};
 use num_complex::Complex;
 
 const KSPACE_KEYS: [&str; 3] = ["input", "target", "kspace"];
@@ -43,22 +45,22 @@ where
     Complex<T>: PlaneElem,
 {
     let (c, h, w, d) = (sh[0], sh[1], sh[2], sh[3]);
-    let mut k = to_planes(&z, sh, t)?;
-    fft2c(&mut k, [c, d, h, w], true, t)?;
-    let (r0, c0) = (h / 2 - kh / 2, w / 2 - kw / 2);
+    let mut k = z;
+    fft2c(&mut k, (h, w, d), Dir::Forward, t)?;
+    let (rows, cols) = (centred(h, kh), centred(w, kw));
     let mut cut = Vec::with_capacity(c * d * kh * kw);
-    for plane in k.chunks_exact(h * w) {
-        for row in plane.chunks_exact(w).skip(r0).take(kh) {
-            cut.extend_from_slice(&row[c0..c0 + kw]);
+    for plane in k.chunks_exact((h * w * d).max(1)) {
+        for row in plane.chunks_exact(w * d).skip(rows.start).take(rows.len()) {
+            cut.extend_from_slice(&row[cols.start * d..cols.end * d]);
         }
     }
-    fft2c(&mut cut, [c, d, kh, kw], false, t)?;
+    fft2c(&mut cut, (kh, kw, d), Dir::Inverse, t)?;
     // torch multiplies by the Python float rounded to the tensor's precision (T's own).
     let s = <T as Real>::from_f64(((kh * kw) as f64 / (h * w) as f64).sqrt());
     for z in &mut cut {
         *z = Complex::new(z.re * s - z.im * T::ZERO, z.re * T::ZERO + z.im * s);
     }
-    from_planes(&cut, [c, d, kh, kw], t)
+    Ok(cut)
 }
 
 fn image_domain<T: Real + FftReal + PlaneElem>(
@@ -92,7 +94,7 @@ impl KSpaceTruncation {
         let (h, w) = (x.shape()[1], x.shape()[2]);
         let (kh, kw) = self.size;
         if self.kspace_dataset && KSPACE_KEYS.contains(&name) {
-            let (a, b) = (h / 2 - kh / 2, w / 2 - kw / 2);
+            let (a, b) = (centred(h, kh).start, centred(w, kw).start);
             return cropped(x, [a, h - a - kh, b, w - b - kw, 0, 0], t);
         }
         if kind == Kind::Label {
@@ -178,16 +180,18 @@ impl Stage for KSpaceTruncation {
 
 /// `spacing.to(torch.float32)` of a float or integer tensor, flattened.
 fn spacing_f32(a: &Array<'_>) -> Result<Vec<f32>> {
-    Ok(match a.dtype() {
-        DType::F32 => a.view::<f32>()?.to_vec(),
-        DType::F64 => a.view::<f64>()?.iter().map(|&v| v as f32).collect(),
-        DType::I64 => a.view::<i64>()?.iter().map(|&v| v as f32).collect(),
-        DType::I32 => a.view::<i32>()?.iter().map(|&v| v as f32).collect(),
+    let mut out = vec![0f32; a.len()];
+    match a.dtype() {
+        DType::F32 => cast_real(a.view::<f32>()?, &mut out)?,
+        DType::F64 => cast_real(a.view::<f64>()?, &mut out)?,
+        DType::I64 => cast_real(a.view::<i64>()?, &mut out)?,
+        DType::I32 => cast_real(a.view::<i32>()?, &mut out)?,
         d => {
             return Err(Error::Type(format!(
                 "voxel_spacing_mm of dtype {} is not scaled on the plane",
                 d.name()
             )));
         }
-    })
+    }
+    Ok(out)
 }

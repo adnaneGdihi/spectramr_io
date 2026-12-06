@@ -153,7 +153,7 @@ pub(super) fn resolution_snr(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     }
     let [_, _, h, w] = ctx.shape;
     let n = ctx.per_sample();
-    fft2c(buf, h, w, Dir::Forward, ctx.threads)?;
+    fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
     let rms = sample_rms(buf, n, ctx.threads)?;
     let fwhm = t * fwhm_max;
     let m = if fwhm > 1e-6 {
@@ -197,7 +197,7 @@ pub(super) fn antialias(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let [_, _, h, w] = ctx.shape;
     if ns > 0.0 {
         let n = ctx.per_sample();
-        fft2c(buf, h, w, Dir::Forward, ctx.threads)?;
+        fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
         let sigma: Vec<f32> = sample_rms(buf, n, ctx.threads)?
             .iter()
             .map(|r| ns as f32 * r)

@@ -6,21 +6,15 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::math::elementwise::magnitude_threads;
 use super::super::super::kernels::math::permute::permute_threads;
+use super::super::super::masks::rules::centred;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::image::{Domain, Image, Kind};
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::stage::{Stage, StageCtx};
+use super::coils::MAPS;
 use super::espirit_stage::{EspiritSensitivity, IDENTITY, Key, py_str};
 use num_complex::{Complex, Complex32};
-use std::ops::Range;
-
-/// `espirit_acs_window` along one axis of `n`.
-fn window(n: usize, acs: usize) -> Range<usize> {
-    let a = acs.min(n);
-    let start = n / 2 - a / 2;
-    start..start + a
-}
 
 impl EspiritSensitivity {
     fn refuse_acs(&self, c: usize, (h, w): (usize, usize), (ah, aw): (usize, usize)) -> Result<()> {
@@ -55,7 +49,7 @@ impl EspiritSensitivity {
         t: usize,
     ) -> Result<Array<'static>> {
         let [d, c, h, w] = dims;
-        let (rows, cols) = (window(h, self.acs_size), window(w, self.acs_size));
+        let (rows, cols) = (centred(h, self.acs_size), centred(w, self.acs_size));
         self.refuse_acs(c, (h, w), (rows.len(), cols.len()))?;
         let e = Espirit {
             kernel_size: self.kernel_size,
@@ -99,7 +93,7 @@ impl Stage for EspiritSensitivity {
             s.get("coil_maps_source"),
             None | Some(Entry::Meta(Meta::None))
         );
-        if published && s.contains("sensitivity_complex") {
+        if published && s.contains(MAPS) {
             return self.check_published(s);
         }
         let Some(source) = self.keys.iter().find(|k| s.contains(k)).cloned() else {
@@ -121,7 +115,7 @@ impl Stage for EspiritSensitivity {
         let sh = x.shape().to_vec();
         let (z, c, wide) = Self::slices(x, t)?;
         let (h, w, d) = (sh[1], sh[2], sh[3]);
-        let (rows, cols) = (window(h, self.acs_size), window(w, self.acs_size));
+        let (rows, cols) = (centred(h, self.acs_size), centred(w, self.acs_size));
         let (mut acs, mut acquired, mut total) = (Vec::new(), 0usize, 0usize);
         for plane in z.chunks_exact(h * w) {
             for row in plane.chunks_exact(w).skip(rows.start).take(rows.len()) {
@@ -171,7 +165,7 @@ impl Stage for EspiritSensitivity {
             false,
         );
         let image = |a| Image::new(a, Some(affine), Kind::Scalar, Domain::Image).map(Entry::Image);
-        s.insert("sensitivity_complex".into(), image(maps)?);
+        s.insert(MAPS.into(), image(maps)?);
         s.insert("sensitivity".into(), image(sensitivity)?);
         Ok(())
     }

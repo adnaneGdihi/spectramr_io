@@ -139,3 +139,22 @@ pub fn divide<T: Real>(
     }
     Ok(())
 }
+
+/// `normalize_kspace_robust` given its scale: `x / scale` into `out` (`complex`: interleaved
+/// pairs), then under `log` the log magnitude rescale of `out`'s `(pre, 2, post)` pairs.
+pub fn robust<T: Real>(
+    x: &[T],
+    scale: T,
+    complex: bool,
+    log: Option<(usize, usize)>,
+    eps: f64,
+    out: &mut [T],
+    threads: usize,
+) -> Result<()> {
+    divide(x, scale, complex, (0.0, 1.0), false, false, out, threads)?;
+    if let Some((pre, post)) = log {
+        let divided = out.to_vec();
+        map::log_rescale(&divided, out, pre, post, eps, None, threads)?;
+    }
+    Ok(())
+}

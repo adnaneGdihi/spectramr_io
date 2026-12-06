@@ -20,12 +20,13 @@ use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::stage::{Stage, StageCtx, put};
+use super::coils::MAPS;
 use num_complex::Complex;
 use std::borrow::Cow;
 
 pub const STAMP_KEY: &str = "coil_compression";
 const FIT_KEYS: [&str; 2] = ["input", "kspace"];
-const PHYSICAL: [&str; 3] = ["sensitivity_complex", "sensitivity", "noise_covariance"];
+const PHYSICAL: [&str; 3] = [MAPS, "sensitivity", "noise_covariance"];
 const RSS_COLLAPSED: &str = "target";
 
 pub struct SvdCompression {

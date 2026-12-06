@@ -62,7 +62,7 @@ pub(super) fn chemical_shift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         let f = a.broadcast("chemical_shift", ctx.shape)?;
         let mut fat: Vec<C32> = buf.iter().zip(&f).map(|(z, &v)| z * v).collect();
         buf.iter_mut().zip(&f).for_each(|(z, &v)| *z *= 1.0 - v);
-        fft2c(&mut fat, h, w, Dir::Forward, ctx.threads)?;
+        fft2c(&mut fat, (h, w, 1), Dir::Forward, ctx.threads)?;
         scale(
             &mut fat,
             ctx.shape,
@@ -70,7 +70,7 @@ pub(super) fn chemical_shift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             Per::Point,
             ctx.threads,
         )?;
-        fft2c(&mut fat, h, w, Dir::Inverse, ctx.threads)?;
+        fft2c(&mut fat, (h, w, 1), Dir::Inverse, ctx.threads)?;
         buf.iter_mut().zip(&fat).for_each(|(z, q)| *z += *q);
         return Ok(Applied::Done);
     }

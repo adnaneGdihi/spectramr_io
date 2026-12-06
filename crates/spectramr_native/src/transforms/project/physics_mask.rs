@@ -7,13 +7,16 @@
 //! k-space itself when absent; a complex `target` re-interleaved as `(2C, ...)`), and `mask`, a
 //! float32 label map `(1, n1, n2, D)`. The product is torch's complex-by-real one,
 //! `(re m - im 0, im m + re 0)`, so signed zeros are the owner's. The owner's sparsity check only
-//! logs, and is not reproduced. Peak memory: two outputs the size of the k-space and the mask.
+//! logs, and is not reproduced. Peak memory: the masked k-space and its copy `measured_kspace`, a
+//! copy of the k-space when `target` is absent (else the re-interleaved complex `target`), and
+//! the mask.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::math::Real;
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::image::{Domain, Image, Kind};
+use super::super::super::sample::layout::complex_to_channel_stacked;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::stage::{Stage, StageCtx};
 use super::loader_mask::LoaderMask;
@@ -52,15 +55,10 @@ fn interleaved<T: Real + PlaneElem>(x: &Array<'_>) -> Result<Array<'static>>
 where
     Complex<T>: PlaneElem,
 {
-    let sh = x.shape();
     let v = x.view::<Complex<T>>()?;
-    let block = v.len() / sh[0].max(1);
-    let mut out = Vec::with_capacity(2 * v.len());
-    for coil in v.chunks_exact(block.max(1)) {
-        out.extend(coil.iter().map(|z| z.re));
-        out.extend(coil.iter().map(|z| z.im));
-    }
-    Array::owned(&[2 * sh[0], sh[1], sh[2], sh[3]], out)
+    let mut out = vec![T::ZERO; 2 * v.len()];
+    let shape = complex_to_channel_stacked(v, x.shape(), 0, &mut out)?;
+    Array::owned(&shape, out)
 }
 
 fn scalar(data: Array<'static>, like: &Image<'_>, kind: Kind) -> Result<Entry<'static>> {
@@ -110,7 +108,6 @@ impl Stage for PhysicsMasking {
                 )));
             }
         };
-        let raw = x.clone().into_owned();
         let realised = if self.given.is_some() {
             let sum: f64 = m.iter().map(|&v| f64::from(v)).sum();
             let (n, other) = if self.mask.rows { (n1, n2) } else { (n2, n1) };
@@ -123,7 +120,7 @@ impl Stage for PhysicsMasking {
         let input = scalar(out.clone(), img, Kind::Scalar)?;
         let measured = scalar(out, img, Kind::Scalar)?;
         let target_new = (!s.contains("target"))
-            .then(|| scalar(raw, img, Kind::Scalar))
+            .then(|| scalar(x.clone().into_owned(), img, Kind::Scalar))
             .transpose()?;
         let mask_img = scalar(Array::owned(&[1, n1, n2, d], label)?, img, Kind::Label)?;
         s.insert_array(

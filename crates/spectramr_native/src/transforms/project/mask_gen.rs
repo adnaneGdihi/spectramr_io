@@ -22,7 +22,7 @@
 use super::super::super::core::error::{Error, Result};
 use super::super::super::masks::line_draw::random_gap_draw;
 use super::super::super::masks::line_sets::LinePlan;
-use super::super::super::masks::rules::set_line;
+use super::super::super::masks::rules::expand_lines;
 use super::super::super::masks::sle;
 use super::super::super::masks::traj;
 use super::super::super::rng::Stream;
@@ -47,20 +47,14 @@ fn lines(plan: &LinePlan, chosen: &[i64], h: usize, w: usize, dc: bool) -> Resul
     if dc && rows.iter().all(|&v| v == 0) {
         rows[h / 2] = 1;
     }
-    let mut mask = vec![0u8; h * w];
-    for (r, _) in rows.iter().enumerate().filter(|(_, v)| **v != 0) {
-        set_line(&mut mask, h, w, true, r, 1);
-    }
-    Ok(mask)
+    Ok(expand_lines(&rows, h, w, true))
 }
 
-fn rasterised(t: &traj::Trajectory, h: usize, w: usize) -> Vec<u8> {
+fn rasterised(t: &traj::Trajectory, h: usize, w: usize) -> Result<Vec<u8>> {
     let (r, c) = traj::bin_indices(t, h, w);
     let mut mask = vec![0u8; h * w];
-    for (&y, &x) in r.iter().zip(&c) {
-        mask[y as usize * w + x as usize] = 1;
-    }
-    mask
+    traj::raster_into(&r, &c, h, w, &mut mask)?;
+    Ok(mask)
 }
 
 /// `build_sle_budget_mask(2.0, (h, w), n_points, allowed)` with `2 max(h, w)` steps per shot and
@@ -93,6 +87,11 @@ fn sle_mask(h: usize, w: usize, r: f64, s: &Stream) -> Result<Vec<u8>> {
 
 /// The `(h, w)` mask of `kind` at acceleration `r` and centre fraction `cf`, drawn from `s`.
 pub fn generate(kind: &str, h: usize, w: usize, r: f64, cf: f64, s: &Stream) -> Result<Vec<u8>> {
+    if h == 0 || w == 0 {
+        return Err(Error::Value(format!(
+            "a {kind} mask needs a non-empty plane, got {h}x{w}"
+        )));
+    }
     match kind {
         "uniform_cartesian" | "cartesian_lines" => {
             let p = LinePlan::cartesian_lines(h, cf, r, 2.0);
@@ -111,20 +110,16 @@ pub fn generate(kind: &str, h: usize, w: usize, r: f64, cf: f64, s: &Stream) -> 
             let p = LinePlan::random(h, cf, r);
             let mut rows = vec![0u8; h];
             p.lines_with(&random_gap_draw(&p, 2, s, 0)?, &mut rows)?;
-            let mut mask = vec![0u8; h * w];
-            for (l, _) in rows.iter().enumerate().filter(|(_, v)| **v != 0) {
-                set_line(&mut mask, h, w, true, l, 1);
-            }
-            Ok(mask)
+            Ok(expand_lines(&rows, h, w, true))
         }
         "cartesian_peripheral" => lines(&LinePlan::peripheral(h, 0.08, r), &[], h, w, false),
         "radial" => {
             let spokes = (h as f64 / r) as usize;
-            Ok(rasterised(&traj::radial(h, spokes, false), h, w))
+            rasterised(&traj::radial(h, spokes, false), h, w)
         }
         "spiral" => {
             let arms = ((48.0 / r) as usize).max(1);
-            Ok(rasterised(&traj::spiral(arms, 4.0, 2 * h, false), h, w))
+            rasterised(&traj::spiral(arms, 4.0, 2 * h, false), h, w)
         }
         "sle_kappa" => sle_mask(h, w, r, s),
         other => Err(Error::Value(format!("Unknown mask type: {other}"))),

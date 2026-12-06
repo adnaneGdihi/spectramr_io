@@ -597,10 +597,10 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 23 | `AcquiredMeasurement` | `acquired_measurement.py:51` | 4 | Rust stage | line support per slice in the data's precision | bitwise (interleaved/complex, float32/float64, both axes, NaN lines); both guards and messages |
 | 24 | `ComplementaryRepMasking` | `complementary_rep_masking.py:186` | 4 | Rust stage | `masks::rep::{pair_1d, grid_2d, m2_2d}`, `masks::traj`, `core::poisson` (`project::rep_draw`) | bitwise given the owner's draws, every mode, pattern and dtype (NaN, inf, signed zeros); owner's budget and refusal messages; native draws Philox keyed `(seed, file_id, slice, m1/m2)`, fixed across passes, by property; `poisson_disk` python backend by distribution |
 | 25 | `RetrospectiveImageUndersampling` | `image_undersampling.py:32` | 4 | Rust stage | `kernels::fft`, `project::mask_gen` over every `MaskType` (`masks::{line_sets, line_draw, traj, sle}`) | 2e-6 given the owner's mask, every `MaskType` (float64 1e-12); equispaced, peripheral, radial and spiral equal natively; random types Philox (seed 42) by distribution |
-| 26 | `KSpaceTruncation` | `kspace_truncation.py:65` | 4 | Rust stage | `stage::crop_pad::cropped`, `project::planes` (`kernels::fft`) | k-space window bitwise; image domain 2e-6 (float64 1e-12); affines, `native_matrix`, `voxel_spacing_mm` bitwise; integer/float16 images and >1-d spacing refused |
-| 27 | `PhysicsSynchronization` | `physics_sync.py:19` | 4 | Rust stage | `project::planes` (`kernels::fft`) | 2e-6 (float64 1e-12) for complex, float and integer sources |
+| 26 | `KSpaceTruncation` | `kspace_truncation.py:65` | 4 | Rust stage | `stage::crop_pad::cropped`, `kernels::fft::fft2c` | k-space window bitwise; image domain 2e-6 (float64 1e-12); affines, `native_matrix`, `voxel_spacing_mm` bitwise; integer/float16 images and >1-d spacing refused |
+| 27 | `PhysicsSynchronization` | `physics_sync.py:19` | 4 | Rust stage | `kernels::fft::fft2c` | 2e-6 (float64 1e-12) for complex, float and integer sources |
 | 28 | `KeptMeasurementCheck` | `kept_measurement.py:163` | 4 | Rust stage | a guard | every refusal's type and message equal; a valid subject unchanged |
-| 29 | `ScoutAcquisitionTransform` | `scout_acquisition.py:44` | 4 | Rust stage | byte window copy, `project::planes` (`kernels::fft`) | k-space scout bitwise in any dtype; image scout 2e-6 (float64 1e-12) |
+| 29 | `ScoutAcquisitionTransform` | `scout_acquisition.py:44` | 4 | Rust stage | byte window copy, `kernels::fft::fft2c` | k-space scout bitwise in any dtype; image scout 2e-6 (float64 1e-12) |
 | 30 | `NonCartesianSimulationTransform` | `non_cartesian.py:41` | 4 | planned | `masks::traj`; needs a NUFFT (gridding) kernel that does not exist yet | — |
 | 31 | `MRFSpiralTrajectorySimulation` | `spiral_trajectory_sim.py:101` | 4 | planned | `masks::traj::spiral`; needs NUFFT and DCF iterations | — |
 | 32 | `ComplexToRealTransform` | `kspace_coil_transforms.py:42` | 5 | Rust stage | `sample::layout::complex_to_channel_stacked`, block copy | bitwise interleaved and block, complex64/complex128 (owner narrows complex128 to float32); `complex_layout` written back |
@@ -647,6 +647,17 @@ i5-1145G7, one niced process per thread count (ms, owner / plane):
 
 The plane gains little from four threads: the per-call copy-on-write copy and its
 materialisation are serial and were not profiled. Not measured: the cluster, file-backed subjects.
+
+Shared owners the stages call (one implementation each): `kernels::fft::fft2c` (centred 2-D FFT
+of `(N, H, W, D)` in place, also behind `degrade/kspace.rs`; `kernels/fft/tests_fft2c.rs` holds
+it bitwise to the former permute path), `kernels::norm::{scale::patch_scale, robust}` (stage and
+`kspace_scale` / `kspace_normalize_into` bindings), `kspace_scale::Domain::{parse, keep}`,
+`masks::rules::{centred, expand_lines}`, `masks::traj::raster_into`,
+`sample::cast::{real_to_complex, pairs_to_complex64}`, `sample::pyrepr::{shape, scalar_str}`.
+`KSpaceNormalization` still moves `(C, H, W, S)` to `(C, S, H, W)` before `image_scale`: the
+owner's quantile reads that order and decimates by stride above 2^24 elements. Thread-count
+equality of the threaded stages: `transforms/project/tests_threads.rs` (1 vs 4 threads, inputs
+above `PAR_MIN_BYTES`).
 
 ## k-space masks (`masks/`, not wired)
 

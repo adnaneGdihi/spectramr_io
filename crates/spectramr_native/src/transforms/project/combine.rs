@@ -19,7 +19,7 @@
 use super::super::super::coils::combine::sense_threads;
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
-use super::super::super::kernels::fft::{Conv, Dir, transform_threads};
+use super::super::super::kernels::fft::{Dir, fft2c};
 use super::super::super::kernels::math::reduce::rss_threads;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
@@ -95,10 +95,6 @@ fn coils(x: &Array<'_>, name: &str, real_input: RealInput) -> Result<Option<Vec<
     }))
 }
 
-fn fft(x: &mut [C32], shape: &[usize], dir: Dir, t: usize) -> Result<()> {
-    transform_threads(None, x, shape, &[1, 2], dir, Conv::Centred, t)
-}
-
 /// `(1, H, W, S)` complex as `(2, H, W, S)` [Re, Im] (`complex_to_channel_stacked_dim0`).
 fn stacked(z: &[C32], shape: &[usize]) -> Result<Array<'static>> {
     let mut out: Vec<f32> = z.iter().map(|v| v.re).collect();
@@ -156,7 +152,7 @@ impl CoilCombine {
         let c = sh[0];
         let post = img.len() / c;
         let one = [1, sh[1], sh[2], sh[3]];
-        fft(&mut img, sh, Dir::Inverse, t)?;
+        fft2c(&mut img, (sh[1], sh[2], sh[3]), Dir::Inverse, t)?;
         let mut out = match self.method {
             Method::RssImage => {
                 if !c.is_multiple_of(self.groups) {
@@ -198,7 +194,7 @@ impl CoilCombine {
                 r
             }
         };
-        fft(&mut out, &one, Dir::Forward, t)?;
+        fft2c(&mut out, (sh[1], sh[2], sh[3]), Dir::Forward, t)?;
         stacked(&out, &one)
     }
 }

@@ -6,17 +6,18 @@
 //! `domain = "kspace"`: the data are k-space; everything outside the window is zeroed, bitwise in
 //! any dtype. `domain = "image"`: `ifft2c(window(fft2c(x)))`, a complex result (complex64, or
 //! complex128 for float64), FFTs to torch's rounding; a real input is promoted as
-//! `torch.complex(x, 0)`, so only float32 and float64 are read. Peak memory: one complex copy.
+//! `torch.complex(x, 0)`, so only float32 and float64 are read. Peak memory: one output the size of
+//! the image (complex in the image domain), transformed in place.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
-use super::super::super::kernels::fft::FftReal;
+use super::super::super::kernels::fft::{Dir, FftReal, fft2c};
 use super::super::super::kernels::math::Real;
 use super::super::super::sample::array::{Array, PlaneElem};
+use super::super::super::sample::cast::real_to_complex;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::stage::{Stage, StageCtx};
-use super::planes::{fft2c, from_planes, to_planes};
 use num_complex::Complex;
 
 pub struct ScoutAcquisition {
@@ -57,22 +58,19 @@ impl ScoutAcquisition {
     where
         Complex<T>: PlaneElem,
     {
-        let (c, h, w, d) = (sh[0], sh[1], sh[2], sh[3]);
+        let (h, w, d) = (sh[1], sh[2], sh[3]);
         let (x0, y0) = self.window(h, w);
         let (sx, sy) = self.resolution;
-        let mut k = to_planes(&z, sh, t)?;
-        fft2c(&mut k, [c, d, h, w], true, t)?;
-        for plane in k.chunks_exact_mut(h * w) {
-            for (i, row) in plane.chunks_exact_mut(w).enumerate() {
-                for (j, v) in row.iter_mut().enumerate() {
-                    if !(x0..x0 + sx).contains(&i) || !(y0..y0 + sy).contains(&j) {
-                        *v = Complex::new(T::ZERO, T::ZERO);
-                    }
-                }
+        let mut k = z;
+        fft2c(&mut k, (h, w, d), Dir::Forward, t)?;
+        for (q, v) in k.iter_mut().enumerate() {
+            let (i, j) = (q / (w * d) % h, q / d % w);
+            if !(x0..x0 + sx).contains(&i) || !(y0..y0 + sy).contains(&j) {
+                *v = Complex::new(T::ZERO, T::ZERO);
             }
         }
-        fft2c(&mut k, [c, d, h, w], false, t)?;
-        Array::owned(sh, from_planes(&k, [c, d, h, w], t)?)
+        fft2c(&mut k, (h, w, d), Dir::Inverse, t)?;
+        Array::owned(sh, k)
     }
 
     fn scout(&self, x: &Array<'_>, t: usize) -> Result<Array<'static>> {
@@ -89,19 +87,11 @@ impl ScoutAcquisition {
         if !self.image_domain {
             return self.kspace(x);
         }
-        let re = |v: &[f32]| v.iter().map(|&r| Complex::new(r, 0.0)).collect();
         match x.dtype() {
             DType::C64 => self.image(x.view::<Complex<f32>>()?.to_vec(), sh, t),
             DType::C128 => self.image(x.view::<Complex<f64>>()?.to_vec(), sh, t),
-            DType::F32 => self.image(re(x.view::<f32>()?), sh, t),
-            DType::F64 => {
-                let z = x
-                    .view::<f64>()?
-                    .iter()
-                    .map(|&r| Complex::new(r, 0.0))
-                    .collect();
-                self.image(z, sh, t)
-            }
+            DType::F32 => self.image(real_to_complex::<f32, f32>(x.view()?), sh, t),
+            DType::F64 => self.image(real_to_complex::<f64, f64>(x.view()?), sh, t),
             d => Err(Error::Type(format!(
                 "ScoutAcquisitionTransform promotes float32 or float64 to complex, not {}",
                 d.name()

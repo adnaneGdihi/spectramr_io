@@ -6,27 +6,24 @@
 //!
 //! The calibration window is `espirit_acs_window(H, W, acs_size)` of the grid
 //! (`infrastructure/physics/coil_sensitivity.py:604`); the acquired share is the float32 mean of
-//! `window != 0`, printed as Python's `.0%`. Cost: one pass over the window.
+//! `window != 0`, printed as Python's `.0%`. Peak memory: one bool per mask element (`mask != 0`),
+//! read over the window once.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
+use super::super::super::masks::rules::centred;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::stage::{Stage, StageCtx};
+use super::coils::MAPS;
 use num_complex::Complex;
 
 const Y: &str = "measured_kspace";
-const MAPS: &str = "sensitivity_complex";
 const GRID: &str = "measurement_grid";
 const PREFIX: &str = "data.coils.keep_measurement:";
 
 pub struct KeptMeasurementCheck;
-
-fn shape_repr(a: &Array<'_>) -> String {
-    let v: Vec<f64> = a.shape().iter().map(|&n| n as f64).collect();
-    pyrepr::tuple(&v, true)
-}
 
 /// `x != 0` per element, for every plane dtype.
 fn nonzero(a: &Array<'_>) -> Result<Vec<bool>> {
@@ -150,7 +147,7 @@ impl KeptMeasurementCheck {
         if maps.shape()[0] != coils || !maps.dtype().is_complex() {
             return Err(Error::Value(format!(
                 "{PREFIX} maps {} (torch.{}) do not describe {coils} complex coils.",
-                shape_repr(maps),
+                pyrepr::shape(maps.shape()),
                 maps.dtype().name()
             )));
         }
@@ -163,7 +160,7 @@ impl KeptMeasurementCheck {
                 return Err(Error::Value(format!(
                     "{PREFIX} {name} {} is off the acquisition grid {} (depth {depth}); a spatial \
                      transform resized the k-space after the maps were read.",
-                    shape_repr(t),
+                    pyrepr::shape(t.shape()),
                     pyrepr::tuple(&gv, true)
                 )));
             }
@@ -178,14 +175,13 @@ impl KeptMeasurementCheck {
         if acs <= 0 {
             return Ok(()); // an empty window is acquired, as the owner's `.all()` of nothing
         }
-        let (ah, aw) = ((acs as usize).min(h), (acs as usize).min(w));
-        let (h0, w0) = (h / 2 - ah / 2, w / 2 - aw / 2);
+        let (rows, cols) = (centred(h, acs as usize), centred(w, acs as usize));
         let nz = nonzero(mask)?;
         let (c, d) = (mask.shape()[0], depth);
         let mut seen = (0usize, 0usize);
         for ch in 0..c {
-            for i in h0..h0 + ah {
-                for j in w0..w0 + aw {
+            for i in rows.clone() {
+                for j in cols.clone() {
                     let base = ((ch * h + i) * w + j) * d;
                     seen.0 += nz[base..base + d].iter().filter(|&&v| v).count();
                     seen.1 += d;

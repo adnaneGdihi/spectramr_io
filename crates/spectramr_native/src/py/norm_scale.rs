@@ -1,9 +1,8 @@
 //! Python binding of the k-space scale of `kernels/norm` (`KSpaceNormalizationSpec.compute_scale`
 //! by `scale_domain`), with the GIL released.
 
-use super::super::kernels::norm::scale::{Keep, image_scale};
-use super::super::kernels::norm::{self, stats};
-use super::super::masks::rules::{AcsRule, acs_lines, acs_window};
+use super::super::kernels::norm::scale::{self, image_scale};
+use super::super::transforms::project::kspace_scale::Domain;
 use super::norm::{Pairs, magnitude};
 use super::plane::{err, threads_of};
 use numpy::{Complex32, PyReadonlyArrayDyn, PyUntypedArrayMethods};
@@ -33,7 +32,8 @@ fn kspace_scale(
     threads: Option<usize>,
 ) -> PyResult<f32> {
     let t = threads_of(threads)?;
-    if domain == "kspace" {
+    let d = Domain::parse(domain, Some(phase_encode_axis)).map_err(err)?;
+    if d == Domain::Kspace {
         let mag = magnitude(py, x, pairs, eps, t)?;
         let shape = magnitude_shape.unwrap_or(
             x.extract::<PyReadonlyArrayDyn<'_, f32>>()
@@ -43,27 +43,11 @@ fn kspace_scale(
                         .map(|a| a.shape().to_vec())
                 })?,
         );
-        let cd = channel_dim;
-        let sample = match center_fraction {
-            Some(cf) if log_scaling && shape.len() >= cd + 3 => {
-                let (sh, sw) = (shape[cd + 1], shape[cd + 2]);
-                let (ch, cw) = (
-                    ((sh as f64 * cf) as usize).max(1),
-                    ((sw as f64 * cf) as usize).max(1),
-                );
-                stats::crop2(
-                    &mag,
-                    &shape,
-                    (cd + 1, cd + 2),
-                    ((sh - ch) / 2, (sw - cw) / 2),
-                    (ch, cw),
-                )
-                .map_err(err)?
-            }
-            _ => mag,
-        };
+        let (cf, log) = (center_fraction, log_scaling);
         return py
-            .detach(|| norm::quantile_scale(&sample, percentile, eps, t))
+            .detach(|| {
+                scale::patch_scale(mag, &shape, channel_dim + 1, cf, log, percentile, eps, t)
+            })
             .map_err(err);
     }
     let a: PyReadonlyArrayDyn<'_, Complex32> = x.extract()?;
@@ -74,26 +58,12 @@ fn kspace_scale(
         )));
     }
     let (c, n, h, w) = (s[0], s[1], s[2], s[3]);
-    let need_cf = || {
-        center_fraction
-            .ok_or_else(|| PyValueError::new_err(format!("{domain} needs center_fraction")))
+    let cf = match d {
+        Domain::Image => 0.0,
+        _ => center_fraction
+            .ok_or_else(|| PyValueError::new_err(format!("{domain} needs center_fraction")))?,
     };
-    let keep = match domain {
-        "image" => Keep::All,
-        "acs" if phase_encode_axis == -2 => {
-            Keep::Rows(acs_lines(h, need_cf()?, AcsRule::RoundOnDc { min: 1 }))
-        }
-        "acs" => Keep::Cols(acs_lines(w, need_cf()?, AcsRule::RoundOnDc { min: 1 })),
-        "acs_window" => {
-            let (r, k) = acs_window(h, w, need_cf()?);
-            Keep::Window(r, k)
-        }
-        _ => {
-            return Err(PyValueError::new_err(format!(
-                "unknown scale domain {domain:?}; one of kspace, image, acs, acs_window"
-            )));
-        }
-    };
+    let keep = d.keep(h, w, cf);
     let k = super::c_slice("x", &a)?;
     py.detach(|| image_scale(k, c, n, h, w, &keep, percentile, eps, t))
         .map_err(err)

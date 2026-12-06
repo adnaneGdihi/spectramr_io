@@ -16,7 +16,7 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::masks::line_sets::LinePlan;
-use super::super::super::masks::rules::{AcsRule, acs_lines, set_line};
+use super::super::super::masks::rules::{AcsRule, acs_lines, expand_lines};
 use super::super::super::rng::Stream;
 use super::mask_gen::sle_budget;
 use std::collections::HashMap;
@@ -106,15 +106,6 @@ impl LoaderMask {
             .map_err(|_| Error::Runtime("the loader mask cache was poisoned".into()))
     }
 
-    /// `_expand_lines` of the 0/1 lines over `(n1, n2)`.
-    fn expand(&self, lines: &[u8], n1: usize, n2: usize) -> Vec<u8> {
-        let mut m = vec![0u8; n1 * n2];
-        for (l, _) in lines.iter().enumerate().filter(|(_, v)| **v != 0) {
-            set_line(&mut m, n1, n2, self.rows, l, 1);
-        }
-        m
-    }
-
     fn build(&self, n1: usize, n2: usize) -> Result<Built> {
         let (n, other) = if self.rows { (n1, n2) } else { (n2, n1) };
         let r = self.acceleration;
@@ -135,13 +126,13 @@ impl LoaderMask {
                 }
                 let mut lines = vec![0u8; n];
                 p.lines_into(&p.draw(&s, 0)?, &mut lines)?;
-                (self.expand(&lines, n1, n2), 0)
+                (expand_lines(&lines, n1, n2, self.rows), 0)
             }
             Pattern::Sle => {
                 let band = acs_lines(n, self.center_fraction, AcsRule::TruncSymmetric);
                 let mut lines = vec![0u8; n];
                 band.clone().for_each(|l| lines[l] = 1);
-                let acs = self.expand(&lines, n1, n2);
+                let acs = expand_lines(&lines, n1, n2, self.rows);
                 let outer = n - band.len();
                 let budget = if r > 0.0 {
                     (outer as f64 / r) as usize

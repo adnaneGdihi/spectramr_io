@@ -85,10 +85,10 @@ pub(super) fn susceptibility(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     }
     let mut k: Vec<C32> = chi.iter().map(|&v| C32::new(v, 0.0)).collect();
     let shape = [b, 1, h, w];
-    fft2c(&mut k, h, w, Dir::Forward, ctx.threads)?;
+    fft2c(&mut k, (h, w, 1), Dir::Forward, ctx.threads)?;
     let kernel = dipole(h, w, along_y, axial);
     scale(&mut k, shape, Mul::Real(&kernel), Per::Point, ctx.threads)?;
-    fft2c(&mut k, h, w, Dir::Inverse, ctx.threads)?;
+    fft2c(&mut k, (h, w, 1), Dir::Inverse, ctx.threads)?;
     let c_phase = (2.0 * std::f64::consts::PI * ctx.theta) as f32;
     let c_drop = (-8.0 * ctx.theta * drop_pct) as f32;
     let (mut ph, mut keep) = (Vec::with_capacity(b * n), Vec::with_capacity(b * n));

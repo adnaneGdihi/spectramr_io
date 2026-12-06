@@ -23,7 +23,6 @@ pub mod mask_gen;
 pub mod noise_gate;
 pub mod normalize;
 pub mod physics_mask;
-pub mod planes;
 pub mod rep_draw;
 pub mod rep_masking;
 pub mod scout;
@@ -35,3 +34,7 @@ pub mod whiten;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_refusals;
+#[cfg(test)]
+mod tests_threads;

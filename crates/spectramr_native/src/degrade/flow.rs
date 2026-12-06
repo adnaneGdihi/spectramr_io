@@ -100,9 +100,9 @@ pub(super) fn flow_ghosts(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         }
         m.extend(cycles.iter().map(|&cy| a * (two_pi * (cy + us[10])).cos()));
     }
-    fft2c(&mut g, h, w, Dir::Forward, ctx.threads)?;
+    fft2c(&mut g, (h, w, 1), Dir::Forward, ctx.threads)?;
     scale(&mut g, ctx.shape, Mul::Real(&m), Per::Line, ctx.threads)?;
-    fft2c(&mut g, h, w, Dir::Inverse, ctx.threads)?;
+    fft2c(&mut g, (h, w, 1), Dir::Inverse, ctx.threads)?;
     for (z, &q) in buf.iter_mut().zip(&g) {
         *z = add_alpha(*z, q);
     }

@@ -110,7 +110,7 @@ pub(super) fn local_intermittent(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> 
             Ok(true)
         },
     )?;
-    fft2c(&mut k, h, w, Dir::Inverse, ctx.threads)?;
+    fft2c(&mut k, (h, w, 1), Dir::Inverse, ctx.threads)?;
     buf.copy_from_slice(&k);
     Ok(Applied::Done)
 }

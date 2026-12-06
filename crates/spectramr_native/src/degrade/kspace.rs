@@ -22,16 +22,7 @@ use super::super::kernels::math::Real;
 use super::super::kernels::math::elementwise::mul_real;
 use super::{Applied, C32, Ctx};
 
-/// The centred FFT (`dir`) of each `h x w` plane of `planes`.
-pub(super) fn fft2c(
-    planes: &mut [C32],
-    h: usize,
-    w: usize,
-    dir: Dir,
-    threads: usize,
-) -> Result<()> {
-    fftc(planes, h, w, &[1, 2], dir, threads)
-}
+pub(super) use super::super::kernels::fft::fft2c;
 
 /// The centred FFT (`dir`) along `axes` of `[n, h, w]` planes: `[1, 2]` is `fft2c`, `[1]` the
 /// phase-encode axis alone (the hybrid `(ky, x)` space).

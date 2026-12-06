@@ -2,6 +2,8 @@
 //! through `pprint.pformat`), so a message raised in Rust reads as the Python one did.
 //! Peak memory: the message string.
 
+use super::subject::{Entry, Meta};
+
 /// `repr(float(v))`: the shortest round-trip digits, positional for exponents -4 <= e < 16.
 pub fn float(v: f64) -> String {
     if v.is_nan() {
@@ -102,6 +104,24 @@ pub fn pair_dict<'s>(a: &'s str, x: &'s str, b: &'s str, y: &'s str) -> String {
         return one;
     }
     format!("{{{}: {x},\n {}: {y}}}", string(a), string(b))
+}
+
+/// `repr(tuple(shape))`.
+pub fn shape(sh: &[usize]) -> String {
+    tuple(&sh.iter().map(|&n| n as f64).collect::<Vec<_>>(), true)
+}
+
+/// Python's `str(value)` of a scalar entry (`None`, a string, an int, a float, a bool); `None`
+/// for any other entry, whose text each caller words itself.
+pub fn scalar_str(e: &Entry<'_>) -> Option<String> {
+    Some(match e {
+        Entry::Meta(Meta::None) => "None".into(),
+        Entry::Meta(Meta::Str(v)) => v.clone(),
+        Entry::Meta(Meta::Int(v)) => v.to_string(),
+        Entry::Meta(Meta::Float(v)) => float(*v),
+        Entry::Meta(Meta::Bool(v)) => (if *v { "True" } else { "False" }).into(),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

@@ -62,8 +62,8 @@ pub fn stage<'py>(
             })?;
             Box::new(EnsureSpatialConsistency { affine })
         }
-        "CoilSubset" | "coil_subset" | "CoilDropout" | "coil_dropout" => {
-            let rule = if matches!(kind, "CoilSubset" | "coil_subset") {
+        "CoilSubset" | "CoilDropout" => {
+            let rule = if kind == "CoilSubset" {
                 Rule::Subset(op.getattr("kept_coils")?.extract()?)
             } else {
                 Rule::Dropout {
@@ -179,15 +179,9 @@ pub fn stage<'py>(
         "KSpaceNormalizationTransform" => {
             let spec = op.getattr("spec")?;
             let pe: Option<i64> = spec.getattr("phase_encode_axis")?.extract()?;
-            let domain = match spec.getattr("scale_domain")?.extract::<String>()?.as_str() {
-                "kspace" => Domain::Kspace,
-                "image" => Domain::Image,
-                "acs" => Domain::Acs {
-                    rows: pe == Some(-2),
-                },
-                "acs_window" => Domain::AcsWindow,
-                other => return Err(PyValueError::new_err(format!("scale_domain {other:?}"))),
-            };
+            let name: String = spec.getattr("scale_domain")?.extract()?;
+            let domain =
+                Domain::parse(&name, pe).map_err(|e| PyValueError::new_err(e.to_string()))?;
             let patch = match op.getattr("_patch_dims")?.extract::<String>()?.as_str() {
                 "owner_magnitude_shape" => PatchDims::OwnerMagnitudeShape,
                 "spatial" => PatchDims::Spatial,

@@ -98,7 +98,7 @@ pub(super) fn clipping(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         return Ok(Applied::Identity);
     }
     let [_, _, h, w] = ctx.shape;
-    fft2c(buf, h, w, Dir::Forward, ctx.threads)?;
+    fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
     let level: Vec<f32> = peaks(ctx, buf)
         .iter()
         .map(|p| (1.0 - ctx.theta * depth) as f32 * p)
@@ -125,7 +125,12 @@ pub(super) fn quantization(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     }
     let enob = 16.0 - (16.0 - min_enob) * ctx.theta;
     let den = 2f64.powf(enob - 1.0) as f32;
-    fft2c(buf, ctx.shape[2], ctx.shape[3], Dir::Forward, ctx.threads)?;
+    fft2c(
+        buf,
+        (ctx.shape[2], ctx.shape[3], 1),
+        Dir::Forward,
+        ctx.threads,
+    )?;
     let step: Vec<f32> = peaks(ctx, buf).iter().map(|p| p / den).collect();
     per_part(ctx, buf, &step, |v, d| (v / d).round_ties_even() * d)?;
     Ok(Applied::Done)

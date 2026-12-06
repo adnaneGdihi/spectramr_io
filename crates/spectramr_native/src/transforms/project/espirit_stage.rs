@@ -12,14 +12,18 @@
 //!
 //! [`MapCache`] is the owner's per-instance `_cache`: maps kept while their bytes fit the budget,
 //! keyed by the identity entries, the source, shape, dtype and the ACS bytes themselves (the
-//! owner keys a blake2b digest of them). Peak memory: one complex64 copy of the source and maps.
+//! owner keys a blake2b digest of them). Peak memory: two complex64 copies of the source (read,
+//! then permuted to slices), its ACS bytes for the cache key, and two copies of the maps (complex128
+//! when the source is).
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::math::permute::permute_threads;
 use super::super::super::sample::array::Array;
+use super::super::super::sample::cast::{cast_complex, pairs_to_complex64};
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
+use super::coils::MAPS;
 use num_complex::{Complex, Complex32};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -77,23 +81,17 @@ pub struct EspiritSensitivity {
     pub cache: Option<Arc<MapCache>>,
 }
 
-/// Python's `str(value)` of a scalar entry (`"None"` when absent).
+/// Python's `str(value)` of an entry (`"None"` when absent); an array's dtype, shape and bytes.
 pub(super) fn py_str(e: Option<&Entry<'_>>) -> String {
-    match e {
-        None | Some(Entry::Meta(Meta::None)) => "None".into(),
-        Some(Entry::Meta(Meta::Str(v))) => v.clone(),
-        Some(Entry::Meta(Meta::Int(v))) => v.to_string(),
-        Some(Entry::Meta(Meta::Float(v))) => pyrepr::float(*v),
-        Some(Entry::Meta(Meta::Bool(v))) => (if *v { "True" } else { "False" }).into(),
-        Some(Entry::Array { data, .. }) => {
+    let Some(e) = e else {
+        return "None".into();
+    };
+    pyrepr::scalar_str(e).unwrap_or_else(|| match e {
+        Entry::Array { data, .. } => {
             format!("T{:?}{:?}{:?}", data.dtype(), data.shape(), data.bytes())
         }
-        Some(_) => "<entry>".into(),
-    }
-}
-
-fn shape_repr(sh: &[usize]) -> String {
-    pyrepr::tuple(&sh.iter().map(|&v| v as f64).collect::<Vec<_>>(), true)
+        _ => "<entry>".into(),
+    })
 }
 
 impl EspiritSensitivity {
@@ -117,7 +115,7 @@ impl EspiritSensitivity {
                 py_str(stamped)
             )));
         }
-        let maps = s.image("sensitivity_complex")?.data().shape().to_vec();
+        let maps = s.image(MAPS)?.data().shape().to_vec();
         if let Some(k) = self.keys.iter().find(|k| s.contains(k)) {
             let x = s.image(k)?.data();
             let sh = x.shape();
@@ -129,8 +127,8 @@ impl EspiritSensitivity {
             if [&[coils][..], &sh[1..]].concat() != maps {
                 return Err(Error::Value(format!(
                     "published maps {} do not describe the k-space {} (coil count or matrix size).",
-                    shape_repr(&maps),
-                    shape_repr(sh)
+                    pyrepr::shape(&maps),
+                    pyrepr::shape(sh)
                 )));
             }
         }
@@ -140,17 +138,19 @@ impl EspiritSensitivity {
     /// `(D, C, H, W)` complex64 slices of `x` and the source dtype's complex width.
     pub(super) fn slices(x: &Array<'_>, t: usize) -> Result<(Vec<Complex32>, usize, bool)> {
         let sh = x.shape();
+        if sh[..3].contains(&0) {
+            return Err(Error::Value(format!(
+                "espirit_sensitivity needs a non-empty (C, H, W) k-space to calibrate from, got \
+                 {}.",
+                pyrepr::shape(sh)
+            )));
+        }
         let (z, c, wide): (Vec<Complex32>, usize, bool) = match x.dtype() {
             DType::C64 => (x.view::<Complex32>()?.to_vec(), sh[0], false),
             DType::C128 => {
-                let v = x.view::<Complex<f64>>()?;
-                (
-                    v.iter()
-                        .map(|z| Complex32::new(z.re as f32, z.im as f32))
-                        .collect(),
-                    sh[0],
-                    true,
-                )
+                let mut z = vec![Complex32::default(); x.len()];
+                cast_complex(x.view::<Complex<f64>>()?, &mut z)?;
+                (z, sh[0], true)
             }
             DType::F32 | DType::F64 if !sh[0].is_multiple_of(2) => {
                 return Err(Error::Value(format!(
@@ -160,17 +160,8 @@ impl EspiritSensitivity {
                     sh[0]
                 )));
             }
-            DType::F32 | DType::F64 => {
-                let v: Vec<f32> = match x.dtype() {
-                    DType::F32 => x.view::<f32>()?.to_vec(),
-                    _ => x.view::<f64>()?.iter().map(|&v| v as f32).collect(),
-                };
-                let block = v.len() / sh[0];
-                let z = (v.chunks_exact(2 * block.max(1)))
-                    .flat_map(|p| (0..block).map(move |q| Complex32::new(p[q], p[block + q])))
-                    .collect();
-                (z, sh[0] / 2, x.dtype() == DType::F64)
-            }
+            DType::F32 => (pairs_to_complex64(x.view::<f32>()?, sh), sh[0] / 2, false),
+            DType::F64 => (pairs_to_complex64(x.view::<f64>()?, sh), sh[0] / 2, true),
             d => {
                 return Err(Error::Type(format!(
                     "espirit_sensitivity reads complex or float k-space, not {}",
