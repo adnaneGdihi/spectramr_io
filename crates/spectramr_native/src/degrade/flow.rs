@@ -31,7 +31,7 @@ use super::draws::Kind;
 use super::inputs::voxel_mm_or_none;
 use super::kspace::{Mul, Per, through_kspace};
 use super::timing::line_times;
-use super::{Applied, C32, Ctx, DataMut, Opt};
+use super::{Applied, C32, Ctx, Data, DataMut, Opt};
 
 fn positive(ctx: &Ctx, axis: &str, name: &str, default: f64) -> Result<f64> {
     let v = ctx.opt(name, default)?;
@@ -137,14 +137,14 @@ pub(super) fn flow_ghosts(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     Ok(Applied::Done)
 }
 
-pub(super) fn flow_voids(ctx: &Ctx, out: DataMut) -> Result<()> {
+pub(super) fn flow_voids(ctx: &Ctx, x: Data, out: DataMut) -> Result<Applied> {
     let te = positive(ctx, "flow_voids", "te_ms", 20.0)?;
     let vmax = ctx.opt("max_velocity_cm_s", 50.0)?;
     let thk = voxel_mm_or_none(ctx, "flow_voids")?.map_or(5.0, |v| v[0]);
     let [b, _, h, w] = ctx.shape;
     let u = ctx.draw("rand", Kind::Uniform, b, 11)?;
     if ctx.theta <= 0.0 {
-        return Ok(());
+        return Ok(Applied::Identity);
     }
     let wash = 1.0 - ctx.theta * vmax * 0.01 * (te / 2.0) / thk;
     let keep = (1.0 - if wash > 0.0 { wash } else { 0.0 }) as f32;
@@ -156,8 +156,12 @@ pub(super) fn flow_voids(ctx: &Ctx, out: DataMut) -> Result<()> {
         gain.extend(v.iter().map(|&v| 1.0 - v.clamp(0.0, 1.0) * keep));
     }
     let n = h * w;
-    match out {
-        DataMut::Complex(o) => mul_field_threads(None, &gain, n, o, ctx.threads),
-        DataMut::Real(o) => mul_field_threads(None, &gain, n, o, ctx.threads),
-    }
+    match (x, out) {
+        (Data::Complex(x), DataMut::Complex(o)) => {
+            mul_field_threads(Some(x), &gain, n, o, ctx.threads)
+        }
+        (Data::Real(x), DataMut::Real(o)) => mul_field_threads(Some(x), &gain, n, o, ctx.threads),
+        _ => unreachable!("dtypes checked by apply"),
+    }?;
+    Ok(Applied::Done)
 }

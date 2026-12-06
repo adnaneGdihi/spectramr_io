@@ -4,7 +4,7 @@
 //! checks them against the live Python tables.
 
 use super::super::core::error::{Error, Result};
-use super::{Applied, C32, Ctx, DataMut};
+use super::{Applied, C32, Ctx, Data, DataMut};
 use super::{
     blur, burst, chemical, coils, cs, dipole, drift, fat_water, field_contrast, field_maps, fields,
     flow, fold, geometric, geowarp, gradwarp, interference, level, lines, magic, metal, motion,
@@ -52,6 +52,7 @@ pub type ComplexOp = fn(&Ctx, &mut [C32]) -> Result<Applied>;
 pub type MagOp = fn(&Ctx, &mut [f32]) -> Result<Applied>;
 pub type CoreOp = fn(&Ctx, DataMut) -> Result<()>;
 pub type GatherOp = fn(&Ctx, &[C32], &mut [C32]) -> Result<Applied>;
+pub type CoreGatherOp = fn(&Ctx, Data, DataMut) -> Result<Applied>;
 
 #[derive(Clone, Copy)]
 pub enum Kernel {
@@ -61,9 +62,13 @@ pub enum Kernel {
     Magnitude(MagOp),
     /// On `x` in its own dtype.
     Core(CoreOp),
+    /// As [`Kernel::Core`], reading `x` and writing `out` in one pass (`Identity`: `out = x`).
+    CoreGather(CoreGatherOp),
     /// As [`Kernel::Complex`], reading `_ensure_complex(x)` and writing `out` (a resampling
     /// cannot run in place, so `x` is not first copied to `out`).
     Gather(GatherOp),
+    /// A digital-twin stage chain ([`super::twin::chain`]), run as [`Kernel::Gather`].
+    Twin,
 }
 
 #[derive(Clone, Copy)]
@@ -145,7 +150,7 @@ const REGISTRY: [(&str, Entry); 70] = [
     ("iq_ghost", op(Kernel::Complex(phase::iq_ghost), &["max_dc_offset", "max_iq_imbalance"], &["rand"])),
     ("stimulated_echo", op(Kernel::Complex(phase::stimulated_echo), &["max_amp", "max_shift_px"], &["rand"])), ("resolution_snr", op(Kernel::Complex(windows::resolution_snr), &["fwhm_max_px", "snr_floor_db"], &["re", "im"])), ("respiratory_motion", needs(op(Kernel::Complex(respiratory::respiratory), &["si_axis", "ap_axis", "peak_si_mm", "peak_ap_scale", "trace", "reference", "period_s", "tr_s", "n_states"], &["t0"]), &["voxel_mm"])),
     ("local_intermittent_motion", needs(op(Kernel::Complex(regional::local_intermittent), &["peak_mm", "max_block_fraction", "tr_s"], &["block", "rand"]), &["voxel_mm"])), ("metal_artifact", needs(op(Kernel::Core(metal::metal_artifact), &["max_radius_mm", "delta_chi_ppm", "b0_T", "readout_bw_hz_per_px", "te_ms", "gradient_echo", "rf_bandwidth_hz"], &["rand", "z0"]), &["voxel_mm"])),
-    ("chemical_shift_phase", needs(op(Kernel::Magnitude(fat_water::chemical_shift_phase), &["b0_T", "fat_fraction", "sigma_ppm", "max_te_sweep"], &["rand"]), &["fat_map"])), ("flow_ghosts", needs(op(Kernel::Complex(flow::flow_ghosts), &["tr_ms", "t_card_ms", "max_depth"], &["rand"]), &["vessel_map"])), ("flow_voids", needs(op(Kernel::Core(flow::flow_voids), &["te_ms", "max_velocity_cm_s"], &["rand"]), &["vessel_map", "voxel_mm"])),
+    ("chemical_shift_phase", needs(op(Kernel::Magnitude(fat_water::chemical_shift_phase), &["b0_T", "fat_fraction", "sigma_ppm", "max_te_sweep"], &["rand"]), &["fat_map"])), ("flow_ghosts", needs(op(Kernel::Complex(flow::flow_ghosts), &["tr_ms", "t_card_ms", "max_depth"], &["rand"]), &["vessel_map"])), ("flow_voids", needs(op(Kernel::CoreGather(flow::flow_voids), &["te_ms", "max_velocity_cm_s"], &["rand"]), &["vessel_map", "voxel_mm"])),
     ("inflow_enhancement", Entry::Refused(MS_VOL, NO_DEPTH)),
     ("b0_drift", needs(op(Kernel::Complex(drift::b0_drift), &["max_offset_hz", "bw_hz_per_px", "sequence", "esp_s"], &[]), &["voxel_mm"])), ("gradient_delay", needs(op(Kernel::Complex(phase::gradient_delay), &["max_delay_dwell"], &[]), &["voxel_mm"])), ("gradient_scaling_drift", needs(op(Kernel::Complex(gradwarp::gradient_scaling_drift), &["max_scale", "static_fraction", "n_states"], &["rand"]), &["voxel_mm"])),
     ("mechanical_vibration", needs(op(Kernel::Complex(motion::vibration), &["max_amplitude_mm", "frequency_hz", "tr_s"], &["rand"]), &["voxel_mm"])), ("correlated_coil_noise", needs(op(Kernel::Complex(coils::correlated_coil_noise), &["n_coils", "sigma_max"], &["re", "im"]), &["coil_covariance"])), ("emi_burst", op(Kernel::Complex(burst::emi_burst), &["sigma_max", "frac_max"], &["re", "im", "start"])),
@@ -191,7 +196,7 @@ fn entry(source: Source, name: &str) -> Option<Entry> {
     match source {
         Source::Registry => find(&REGISTRY),
         Source::Core => find(&CORE),
-        Source::Twin => TWIN.contains(&name).then_some(Entry::Planned("tw")),
+        Source::Twin => TWIN.contains(&name).then_some(op(Kernel::Twin, &[], &[])),
     }
 }
 

@@ -1,0 +1,153 @@
+//! The digital twin's kwargs on the plane (`twin.rs`): those a stage reads, those a one-slice,
+//! marker-free twin never reads, those taken only at one value, and those the source owns.
+
+use super::super::core::error::{Error, Result};
+use super::Opt;
+use super::interference::AMPLITUDE;
+use super::twin::{B1_ALPHA, CLEAN_DB, SNR_DB, TISSUE_CLASS};
+use super::{chemical, geowarp};
+
+/// The twin kwargs a stage reads, with `DigitalTwinConfig`'s default (a test reads them live).
+pub(super) const LEVELS: [(&str, f64); 20] = [
+    ("motion_severity", 1.0),
+    ("max_translation_mm", 5.0),
+    ("max_rotation", 0.05),
+    ("b0_strength", 0.3),
+    ("acceleration", 4.0),
+    ("gibbs_truncation", 0.85),
+    ("chemical_shift_hz", 1171.875),
+    ("eddy_strength", 0.1),
+    ("spike_probability", 0.01),
+    ("b0_dwell_time", 1e-5),
+    ("gradient_nonlinearity_severity", 2e-6),
+    ("magic_angle_te", 20.0),
+    ("magic_angle_t2_base", 10.0),
+    ("magic_angle_t2_magic", 30.0),
+    ("magic_angle_collagen_fraction", 0.05),
+    ("center_fraction", 0.08),
+    ("b1_strength", 0.2),
+    ("crosstalk_fraction", 0.05),
+    ("rf_zipper_location", 0.75),
+    ("rf_zipper_intensity", 0.15),
+];
+
+/// Kwargs a one-slice, marker-free twin never reads (accepted, as the owner accepts them).
+const INERT: [&str; 6] = [
+    "motion_amplitude_mm",
+    "motion_frequency",
+    "elastic_modes",
+    "degradation_schedule_power",
+    "per_channel_marker_prior",
+    "coherent_3d_motion",
+];
+
+/// Kwargs taken only at the value the stages assume: `(name, value)`.
+const FIXED: [(&str, &str); 6] = [
+    ("motion_type", "'rigid'"),
+    ("motion_composite", "None"),
+    ("noise_covariance", "'white'"),
+    ("voxel_spacing_source", "'header'"),
+    ("voxel_spacing_mm", "None"),
+    ("marker_is_water_only", "False"),
+];
+
+/// Kwargs the source owns (`sim2rank_twin_source._OWNED`).
+const OWNED: [&str; 10] = [
+    "im_size",
+    "marker_type",
+    "progressive_degradations",
+    "degradation_ranges",
+    "degradation_schedule",
+    "degradation_schedules",
+    "severity_axes",
+    "mask_axis",
+    "phase_encode_axis",
+    "scanner_profile",
+];
+
+/// Every kwarg name `check_opts` accepts.
+pub(super) fn known(name: &str) -> bool {
+    LEVELS.iter().any(|(k, _)| *k == name)
+        || INERT.contains(&name)
+        || FIXED.iter().any(|(k, _)| *k == name)
+        || name == "magic_angle_tissue_class"
+}
+
+/// The owner's checks on `axis_kwargs`, then the native refusals, each by name.
+pub(super) fn check_opts(axis: &str, opts: &[(String, Opt)]) -> Result<()> {
+    let owned: Vec<&str> = opts
+        .iter()
+        .map(|(k, _)| k.as_str())
+        .filter(|k| OWNED.contains(k) || k.starts_with("enable_") || *k == "arm_name")
+        .collect();
+    if !owned.is_empty() {
+        return Err(Error::Value(format!(
+            "axis_kwargs may not set {owned:?}; the twin_native source owns them."
+        )));
+    }
+    for (k, v) in opts {
+        if let Some((_, want)) = FIXED.iter().find(|(n, _)| n == k) {
+            if v.py_repr() != *want {
+                return Err(Error::Value(format!(
+                    "twin_native axis {axis:?}: {k}={} is not ported natively (only {want})",
+                    v.py_repr()
+                )));
+            }
+        } else if !known(k) {
+            return Err(Error::Type(format!(
+                "twin_native axis {axis:?} rejects axis_kwargs: unexpected keyword argument {k:?}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Stage-function kwargs the twin leaves at `None` and the stages run without.
+const ABSENT: [&str; 4] = [
+    "simulate_chemical_shift.b0_T",
+    "simulate_chemical_shift.bw_per_pixel_hz",
+    "simulate_chemical_shift.fat_fraction_map",
+    "simulate_gradient_nonlinearity.sh_coefficients",
+];
+
+/// The plane's twin defaults, each under the Python name it mirrors.
+pub struct TwinDefaults {
+    /// Numeric defaults: the [`LEVELS`], the `snr_range` ends, the clean anchor and the stage
+    /// functions' own defaults (`<function>.<kwarg>`).
+    pub numbers: Vec<(&'static str, f64)>,
+    /// Defaults compared as Python reprs: the [`FIXED`] kwargs, the tissue class and [`ABSENT`].
+    pub reprs: Vec<(&'static str, String)>,
+    pub inert: Vec<&'static str>,
+    pub owned: Vec<&'static str>,
+}
+
+pub fn twin_defaults() -> TwinDefaults {
+    let mut numbers = LEVELS.to_vec();
+    numbers.extend([
+        ("snr_min", SNR_DB.0),
+        ("snr_max", SNR_DB.1),
+        ("RECEIVER_SNR_CLEAN_DB", CLEAN_DB),
+        ("simulate_spike_noise.spike_amplitude", f64::from(AMPLITUDE)),
+        ("simulate_b1_bias_field.nominal_alpha", B1_ALPHA),
+        (
+            "simulate_chemical_shift.fat_fraction",
+            chemical::FAT_FRACTION,
+        ),
+        (
+            "simulate_gradient_nonlinearity.max_order",
+            f64::from(geowarp::gnl_max_order()),
+        ),
+    ]);
+    let mut reprs: Vec<(&str, String)> = FIXED.iter().map(|(k, v)| (*k, (*v).to_owned())).collect();
+    reprs.push((
+        "magic_angle_tissue_class",
+        Opt::Str(TISSUE_CLASS.to_owned()).py_repr(),
+    ));
+    reprs.extend(ABSENT.iter().map(|k| (*k, Opt::Null.py_repr())));
+    TwinDefaults {
+        numbers,
+        reprs,
+        inert: INERT.to_vec(),
+        owned: OWNED.to_vec(),
+    }
+}

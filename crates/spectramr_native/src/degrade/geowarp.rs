@@ -111,6 +111,11 @@ fn sample_each(ctx: &Ctx, x: &[C32], out: &mut [C32], grid: &[f32]) -> Result<Ap
 /// its column order from column 3 (columns 0-2, orders 0 and 1, carry zero coefficients).
 const GNL_TERMS: [(u8, u8); 7] = [(0, 2), (1, 1), (2, 0), (0, 3), (1, 2), (2, 1), (3, 0)];
 
+/// The highest monomial order [`GNL_TERMS`] spans (the owner's `max_order`).
+pub(super) fn gnl_max_order() -> u8 {
+    GNL_TERMS.iter().map(|(p, q)| p + q).max().unwrap_or(0)
+}
+
 pub(super) fn gradient_nonlinearity(ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Applied> {
     let axis = "gradient_nonlinearity";
     let (given, max) = ctx.endpoint_override(axis, "severity", "max_severity", 7e-5)?;

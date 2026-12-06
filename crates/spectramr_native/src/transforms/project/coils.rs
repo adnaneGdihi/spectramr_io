@@ -214,7 +214,7 @@ fn masked(x: &Array<'_>, keep: &[bool], name: &str, threads: usize) -> Result<Ar
         let shape = (1, keep.len(), post);
         let rule = ZeroRule::Multiply;
         zero_coils_threads(
-            x.view::<T>()?,
+            Some(x.view::<T>()?),
             shape,
             per_coil,
             &drop,

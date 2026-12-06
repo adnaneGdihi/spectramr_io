@@ -21,9 +21,10 @@ pub(super) fn run(
         name,
         shape,
         theta,
-        master_seed: 1234,
+        master_seed: Some(1234),
         threads,
         pool: pools(source, name).unwrap_or(false).then_some(Pool::Call),
+        chain: &[],
     };
     // An op reading voxel_mm is run as the owners' unknown voxel.
     let voxel = table::lookup(source, name).is_ok_and(|o| o.inputs.contains(&"voxel_mm"));
@@ -101,10 +102,6 @@ fn names_refusals_and_planned() {
         err_of(Source::Registry, "gfactor_noise"),
         Error::Unsupported(_)
     ));
-    assert!(matches!(
-        err_of(Source::Twin, "noise"),
-        Error::Unsupported(_)
-    ));
     let count = |s| names(s).len();
     assert_eq!(
         (
@@ -125,7 +122,7 @@ fn names_refusals_and_planned() {
             })
             .sum()
     };
-    assert_eq!(of(|s| s == Status::Ported), 70);
+    assert_eq!(of(|s| s == Status::Ported), 84);
     assert_eq!(of(|s| s == Status::Refused), 5);
 }
 

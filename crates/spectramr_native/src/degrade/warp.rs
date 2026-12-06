@@ -11,7 +11,8 @@
 //!   `exp(-2πi (kx dx + ky dy))`, `dx, dy = (2 u - 1) max_translation`. Draw `rand`, `2 H + P`
 //!   uniforms per sample (`dx`, `dy`, angles; the owner's `per_sample_rand`). `max_translation`
 //!   defaults to `θ max_translation_px` (raises if both are given with a changed endpoint) and
-//!   `max_rotation` to `0.1 θ`; no rotation takes the translation-only path, as the owner's.
+//!   `max_rotation` to `rotation_scale θ` (0.1 for the registry, the digital twin's own scale for
+//!   its motion stage); no rotation takes the translation-only path, as the owner's.
 //! - D7 `pulsatile_motion` (`slice2d/motion.py::degrade_pulsatile_motion`): `n_phase_bins`
 //!   poses of the radial deformation `p + a sin(c_b) env(p) p` (`env = exp(-|p|^2 / 0.5) /
 //!   (0.5 e^-0.5)`, `a = f32(θ max_amplitude_px 2 / max(max(H, W) - 1, 1))`, `c_b` the bin
@@ -104,6 +105,11 @@ pub(super) fn pose_lines_by(
 }
 
 pub(super) fn rigid(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    rigid_scaled(ctx, buf, 0.1)
+}
+
+/// D6 with `max_rotation` defaulting to `rotation_scale θ`.
+pub(super) fn rigid_scaled(ctx: &Ctx, buf: &mut [C32], rotation_scale: f64) -> Result<Applied> {
     let (given, px) = ctx.endpoint_override(
         "rigid_motion",
         "max_translation",
@@ -111,7 +117,7 @@ pub(super) fn rigid(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         10.0,
     )?;
     let mt = given.unwrap_or(ctx.theta * px) as f32;
-    let mr = ctx.opt("max_rotation", ctx.theta * 0.1)?;
+    let mr = ctx.opt("max_rotation", ctx.theta * rotation_scale)?;
     let [b, _, h, w] = ctx.shape;
     let np = h.min(8);
     let per = 2 * h + np;

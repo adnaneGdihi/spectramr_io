@@ -117,17 +117,37 @@ fn the_two_zero_rules_differ_where_the_owners_do() {
     ];
     let drop = [false, true];
     let mut m = vec![cx(0.0, 0.0); 4];
-    zero_coils_threads(&x, (1, 2, 2), 1, &drop, None, ZeroRule::Multiply, &mut m, 1).unwrap();
+    zero_coils_threads(
+        Some(&x),
+        (1, 2, 2),
+        1,
+        &drop,
+        None,
+        ZeroRule::Multiply,
+        &mut m,
+        1,
+    )
+    .unwrap();
     assert!(m[0].re.is_infinite() && m[0].im.is_nan());
     assert_eq!(bits(&m[1..2]), bits(&[cx(-2.0, -0.0)]));
     assert!(m[2].re.is_nan() && m[2].im.is_nan());
     assert_eq!(bits(&m[3..]), bits(&[cx(0.0, -0.0)]));
     let mut s = vec![cx(9.0, 9.0); 4];
-    zero_coils_threads(&x, (1, 2, 2), 1, &drop, None, ZeroRule::Select, &mut s, 1).unwrap();
+    zero_coils_threads(
+        Some(&x),
+        (1, 2, 2),
+        1,
+        &drop,
+        None,
+        ZeroRule::Select,
+        &mut s,
+        1,
+    )
+    .unwrap();
     assert_eq!(bits(&s[..2]), bits(&x[..2]));
     assert_eq!(bits(&s[2..]), bits(&[cx(0.0, 0.0); 2]));
     zero_coils_threads(
-        &x,
+        Some(&x),
         (1, 2, 2),
         1,
         &[false, false],
@@ -151,7 +171,7 @@ fn zeroing_pairs_regions_samples_and_threads() {
     for t in [1, 2, 5] {
         let mut out = vec![0f32; z.len()];
         zero_coils_threads(
-            &z,
+            Some(&z),
             (pre, coils, post),
             2,
             &drop,
@@ -181,4 +201,26 @@ fn zeroing_pairs_regions_samples_and_threads() {
     assert_eq!(out[4], cx(0.0, 0.0));
     assert_eq!(out[2], cx(1.0, -1.0));
     assert_eq!(bits(&out[1..2]), bits(&[cx(0.0, 0.0)]));
+}
+
+#[test]
+fn in_place_zeroing_is_the_same_bytes_as_from_x() {
+    let x: Vec<Complex<f32>> = (0..24)
+        .map(|i| match i % 7 {
+            0 => cx(f32::INFINITY, 1.0),
+            3 => cx(f32::NAN, -0.0),
+            _ => cx(i as f32 - 9.5, 0.25 * i as f32),
+        })
+        .collect();
+    let drop = [true, false, false, true];
+    let region = [1u8, 0, 1];
+    for rule in [ZeroRule::Multiply, ZeroRule::Select] {
+        for reg in [None, Some(&region[..])] {
+            let mut from = vec![cx(0.0, 0.0); x.len()];
+            zero_coils_threads(Some(&x), (2, 2, 3), 2, &drop, reg, rule, &mut from, 1).unwrap();
+            let mut inplace = x.clone();
+            zero_coils_threads(None, (2, 2, 3), 2, &drop, reg, rule, &mut inplace, 1).unwrap();
+            assert_eq!(bits(&from), bits(&inplace));
+        }
+    }
 }

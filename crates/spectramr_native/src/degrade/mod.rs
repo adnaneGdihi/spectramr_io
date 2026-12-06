@@ -68,6 +68,8 @@ mod timing;
 mod transmit;
 mod transmit_prep;
 mod transmit_signal;
+mod twin;
+mod twin_kwargs;
 mod undersample;
 mod warp;
 mod windows;
@@ -79,6 +81,7 @@ use num_complex::Complex;
 pub use draws::Draws;
 pub use inputs::Inputs;
 pub use table::{Listed, Source, Status, listing, names, status};
+pub use twin_kwargs::{TwinDefaults, twin_defaults};
 
 pub type C32 = Complex<f32>;
 
@@ -93,6 +96,16 @@ pub enum Data<'a> {
 pub enum DataMut<'a> {
     Complex(&'a mut [C32]),
     Real(&'a mut [f32]),
+}
+
+impl DataMut<'_> {
+    /// The same output, borrowed for a shorter call.
+    pub fn reborrow(&mut self) -> DataMut<'_> {
+        match self {
+            DataMut::Complex(o) => DataMut::Complex(o),
+            DataMut::Real(o) => DataMut::Real(o),
+        }
+    }
 }
 
 /// What a kernel did: `Identity` leaves the input as the answer (the owner returned `x`).
@@ -121,9 +134,13 @@ pub struct Call<'a> {
     pub name: &'a str,
     pub shape: [usize; 4],
     pub theta: f64,
-    pub master_seed: i128,
+    /// `None` is an unscoped call: every op of the registry and core refuses it, and a twin stage
+    /// may run only on injected draws.
+    pub master_seed: Option<i128>,
     pub threads: usize,
     pub pool: Option<Pool>,
+    /// Further twin stages to run with `name` (twin_native only), in the twin's order.
+    pub chain: &'a [&'a str],
 }
 
 /// An axis kwarg's value: a number, a string (an enumerated option) or Python's `None`.
@@ -157,7 +174,7 @@ impl Opt {
 pub struct Ctx<'a> {
     pub shape: [usize; 4],
     pub theta: f64,
-    pub stream: Stream,
+    stream: Option<Stream>,
     pub threads: usize,
     pub pool: Pool,
     opts: &'a [(String, Opt)],
@@ -166,6 +183,11 @@ pub struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
+    /// The draw scope's stream. A random draw outside a scope raises: there is no fallback stream.
+    pub fn stream(&self) -> Result<Stream> {
+        self.stream.ok_or_else(draws::outside_scope)
+    }
+
     fn find(&self, name: &str) -> Option<&Opt> {
         self.opts.iter().find(|(k, _)| k == name).map(|(_, v)| v)
     }
@@ -363,7 +385,15 @@ pub fn apply(
             call.name
         )));
     }
-    for (k, _) in opts {
+    if call.source == Source::Twin {
+        twin_kwargs::check_opts(call.name, opts)?;
+    } else if !call.chain.is_empty() {
+        return Err(Error::Value(format!(
+            "only twin_native stages chain; {} has no chain",
+            call.source.label()
+        )));
+    }
+    for (k, _) in opts.iter().filter(|_| call.source != Source::Twin) {
         if call.source == Source::Core {
             return Err(Error::Value(format!(
                 "core_library op {:?} takes no axis_kwargs",
@@ -394,7 +424,9 @@ pub fn apply(
             )));
         }
     };
-    draws.check(op.draws)?;
+    if call.source != Source::Twin {
+        draws.check(op.draws)?;
+    }
     inputs.check(call.name, op.inputs)?;
     let theta = match call.source {
         Source::Registry => clamp_theta(call.theta),
@@ -403,7 +435,17 @@ pub fn apply(
     let ctx = Ctx {
         shape: call.shape,
         theta,
-        stream: Stream::from_seed(axis_seed(call.source, call.name, call.master_seed)?),
+        stream: match (call.master_seed, call.source) {
+            (Some(m), _) => Some(Stream::from_seed(axis_seed(call.source, call.name, m)?)),
+            (None, Source::Twin) => None,
+            (None, s) => {
+                return Err(Error::Value(format!(
+                    "{}/{} needs a master seed: the owner always seeds it",
+                    s.label(),
+                    call.name
+                )));
+            }
+        },
         threads: call.threads.max(1),
         pool,
         opts,
@@ -414,7 +456,14 @@ pub fn apply(
         table::Kernel::Complex(f) => domain::run_complex(&ctx, f, x, out),
         table::Kernel::Magnitude(f) => domain::run_magnitude(&ctx, f, x, out),
         table::Kernel::Core(f) => domain::run_core(&ctx, f, x, out),
+        table::Kernel::CoreGather(f) => domain::run_core_gather(&ctx, f, x, out),
         table::Kernel::Gather(f) => domain::run_gather(&ctx, f, x, out),
+        table::Kernel::Twin => {
+            let stages: Vec<&str> = std::iter::once(call.name)
+                .chain(call.chain.iter().copied())
+                .collect();
+            domain::run_gather(&ctx, |c, x, o| twin::chain(c, &stages, x, o), x, out)
+        }
     }?;
     draws.check_used()
 }

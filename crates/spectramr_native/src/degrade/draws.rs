@@ -70,11 +70,49 @@ impl Draws {
         }
     }
 
+    /// The given names, float32 then float64.
+    pub(super) fn names(&self) -> impl Iterator<Item = &str> {
+        let a = self.given.iter().map(|(k, _)| k.as_str());
+        a.chain(self.given64.iter().map(|(k, _)| k.as_str()))
+    }
+
+    /// The draws named `<scope>.<name>` as a set named `<name>`, marked used here.
+    pub(super) fn scoped(&self, scope: &str) -> Draws {
+        fn pick<T: Clone>(
+            scope: &str,
+            given: &[(String, Vec<T>)],
+            used: &[AtomicBool],
+        ) -> Vec<(String, Vec<T>)> {
+            let mut out = Vec::new();
+            for ((k, v), u) in given.iter().zip(used) {
+                if let Some(name) = k.strip_prefix(scope).and_then(|r| r.strip_prefix('.')) {
+                    u.store(true, Ordering::Relaxed);
+                    out.push((name.to_owned(), v.clone()));
+                }
+            }
+            out
+        }
+        Draws::new(pick(scope, &self.given, &self.used)).with_f64(pick(
+            scope,
+            &self.given64,
+            &self.used64,
+        ))
+    }
+
     pub(super) fn take(&self, name: &str) -> Option<&[f32]> {
         let i = self.given.iter().position(|(k, _)| k == name)?;
         self.used[i].store(true, Ordering::Relaxed);
         Some(&self.given[i].1)
     }
+}
+
+/// A native draw with no stream: [`super::Ctx::stream`]'s error.
+pub(super) fn outside_scope() -> Error {
+    Error::Value(
+        "a random draw outside a draw scope: the call has no seed, so there is no stream to \
+         draw from (inject the draws or give a seed)"
+            .into(),
+    )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -86,7 +124,7 @@ pub enum Kind {
 /// One named draw of `samples * per` values.
 pub struct Src<'a> {
     given: Option<&'a [f32]>,
-    stream: Stream,
+    stream: Option<Stream>,
     kind: Kind,
     per: usize,
     stride: u64,
@@ -134,7 +172,7 @@ impl<'a> Src<'a> {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         draws: &'a Draws,
-        stream: Stream,
+        stream: Option<Stream>,
         name: &str,
         kind: Kind,
         samples: usize,
@@ -187,9 +225,10 @@ impl<'a> Src<'a> {
                 .and_then(|v| v.checked_add(self.offset + j as u64))
                 .ok_or_else(|| Error::Value("draw index overflows the counter".into()))?;
             let dst = &mut out[done..done + take];
+            let stream = self.stream.ok_or_else(outside_scope)?;
             match self.kind {
-                Kind::Normal => self.stream.fill_normal_f32(at, dst)?,
-                Kind::Uniform => self.stream.fill_uniform_f32(at, dst)?,
+                Kind::Normal => stream.fill_normal_f32(at, dst)?,
+                Kind::Uniform => stream.fill_uniform_f32(at, dst)?,
             }
             done += take;
         }
@@ -224,10 +263,17 @@ pub fn segments(
 
 /// One call-level float64 uniform `name`: the injected value, else variate `index` of the
 /// stream's f64 uniform kind (its own counter domain, so it never meets the float32 draws).
-pub fn call_uniform_f64(draws: &Draws, stream: Stream, name: &str, index: u64) -> Result<f64> {
+pub fn call_uniform_f64(
+    draws: &Draws,
+    stream: Option<Stream>,
+    name: &str,
+    index: u64,
+) -> Result<f64> {
     if draws.is_native() {
         let mut v = [0f64];
-        stream.fill_uniform_f64(index, &mut v)?;
+        stream
+            .ok_or_else(outside_scope)?
+            .fill_uniform_f64(index, &mut v)?;
         return Ok(v[0]);
     }
     let i = draws

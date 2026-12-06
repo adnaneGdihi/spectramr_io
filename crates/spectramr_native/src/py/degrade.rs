@@ -1,5 +1,5 @@
-//! Python bindings of `degrade/`: `degrade_into` (the entry point), `degrade_seed` and
-//! `degrade_table`. `x` is the loader's canonical `(slices, C, PE, RO)`, complex64 or float32;
+//! Python bindings of `degrade/`: `degrade_into` (the entry point), `degrade_seed`,
+//! `degrade_table` and `degrade_twin_defaults`. `x` is the loader's canonical `(slices, C, PE, RO)`, complex64 or float32;
 //! `out` has its shape and dtype and does not overlap it. The GIL is released around the kernel.
 
 use super::super::degrade::{self, Call, Data, DataMut, Draws, Opt, Pool, Source, Status};
@@ -11,6 +11,7 @@ use numpy::{PyReadonlyArrayDyn, PyReadwriteArrayDyn};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt};
+use std::collections::HashMap;
 
 /// `(source, axis)` at severity `theta` on `x` into `out`, seeded from `master_seed` as the owner
 /// seeds it. `options` are the axis kwargs (numbers, strings or `None`); `draws` maps a draw name
@@ -18,8 +19,10 @@ use pyo3::types::{PyBool, PyDict, PyInt};
 /// stream. `inputs` maps a kernel input (`voxel_mm`, `vessel_map`, `qmaps` as a dict of maps, ...)
 /// to its array, numbers or `None` ([`degrade::inputs`]). `pool` (`"call"` or `"sample"`) is required by, and only accepted for, the
 /// core-library ops that pool a statistic (`gaussian_noise`, `rician_noise`, `contrast`).
+/// `master_seed=None` is an unscoped call: refused except by a twin stage whose draws are all
+/// injected. `chain` names further twin stages to run with `axis` (twin_native only).
 #[pyfunction]
-#[pyo3(signature = (source, axis, x, out, theta, master_seed, options=None, draws=None, inputs=None, threads=None, pool=None))]
+#[pyo3(signature = (source, axis, x, out, theta, master_seed, options=None, draws=None, inputs=None, threads=None, pool=None, chain=None))]
 #[allow(clippy::too_many_arguments)]
 fn degrade_into(
     py: Python<'_>,
@@ -28,12 +31,13 @@ fn degrade_into(
     x: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,
     theta: f64,
-    master_seed: i128,
+    master_seed: Option<i128>,
     options: Option<&Bound<'_, PyDict>>,
     draws: Option<&Bound<'_, PyDict>>,
     inputs: Option<&Bound<'_, PyDict>>,
     threads: Option<usize>,
     pool: Option<&str>,
+    chain: Option<Vec<String>>,
 ) -> PyResult<()> {
     let src = Source::parse(source).map_err(err)?;
     degrade::check_name(src, axis).map_err(err)?;
@@ -60,7 +64,12 @@ fn degrade_into(
         {
             Opt::Int(i)
         } else {
-            Opt::Num(v.extract::<f64>()?)
+            Opt::Num(v.extract::<f64>().map_err(|_| {
+                PyTypeError::new_err(format!(
+                    "option {:?} must be a number, a string, a bool or None",
+                    k.to_string()
+                ))
+            })?)
         };
         opts.push((k.extract::<String>()?, v));
     }
@@ -76,6 +85,8 @@ fn degrade_into(
     }
     let draws = Draws::new(given).with_f64(given64);
     let inputs = inputs_of(inputs)?;
+    let chain = chain.unwrap_or_default();
+    let chain: Vec<&str> = chain.iter().map(String::as_str).collect();
     let call = Call {
         source: src,
         name: axis,
@@ -83,6 +94,7 @@ fn degrade_into(
         theta,
         master_seed,
         threads: threads_of(threads)?,
+        chain: &chain,
         pool: match pool {
             None => None,
             Some(p) => Some(named(&Pool::NAMES, p).ok_or_else(|| {
@@ -165,8 +177,28 @@ fn degrade_table() -> Vec<(&'static str, &'static str, String)> {
         .collect()
 }
 
+/// The plane's twin defaults: `(numbers, reprs, inert, owned)`, each keyed by the Python name it
+/// mirrors (`twin_kwargs.rs`; a test compares them with the live twin).
+#[pyfunction]
+#[allow(clippy::type_complexity)]
+fn degrade_twin_defaults() -> (
+    HashMap<&'static str, f64>,
+    HashMap<&'static str, String>,
+    Vec<&'static str>,
+    Vec<&'static str>,
+) {
+    let d = degrade::twin_defaults();
+    (
+        d.numbers.into_iter().collect(),
+        d.reprs.into_iter().collect(),
+        d.inert,
+        d.owned,
+    )
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(degrade_into, m)?)?;
     m.add_function(wrap_pyfunction!(degrade_seed, m)?)?;
+    m.add_function(wrap_pyfunction!(degrade_twin_defaults, m)?)?;
     m.add_function(wrap_pyfunction!(degrade_table, m)?)
 }

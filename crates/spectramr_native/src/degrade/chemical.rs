@@ -17,6 +17,9 @@ use super::super::kernels::math::elementwise::{add_alpha, mul_real};
 use super::kspace::{Mul, Per, centred_freqs, ramp, through_kspace};
 use super::{Applied, C32, Ctx};
 
+/// `simulate_chemical_shift`'s default `fat_fraction`.
+pub(super) const FAT_FRACTION: f64 = 0.15;
+
 /// `kspace_phase.GAMMA_BAR_HZ_PER_T`, the one native copy.
 pub(super) const GAMMA_BAR: f64 = 42.577e6;
 
@@ -57,7 +60,7 @@ pub(super) fn chemical_shift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         }
         _ => over.unwrap_or(ctx.theta * max),
     };
-    let ff64 = ctx.opt("fat_fraction", 0.15)?;
+    let ff64 = ctx.opt("fat_fraction", FAT_FRACTION)?;
     let ff = ff64 as f32;
     let [_, _, h, w] = ctx.shape;
     let kx = centred_freqs(w);

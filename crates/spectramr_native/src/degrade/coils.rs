@@ -14,6 +14,7 @@
 //! Equivalence given the owner's draws: `full` is bitwise; `partial` is the FFT pair against
 //! torch's (`FFT_RTOL` in the tests). Peak memory: in place, plus the FFT's per-thread tiles.
 
+use super::super::coils::apply::{ZeroRule, zero_coils_threads};
 use super::super::coils::dropout::{d50_dead_from, d50_dead_stream, d50_n_drop};
 use super::super::core::error::{Error, Result, positive};
 use super::super::kernels::fft::Dir;
@@ -66,17 +67,12 @@ pub(super) fn coil_dropout(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     for (s, (d, f)) in dead.chunks_mut(c).zip(&mut first).enumerate() {
         *f = match given {
             Some(u) => d50_dead_from(&u[s * (c + 1)..(s + 1) * (c + 1)], n_drop, h, d)?,
-            None => d50_dead_stream(&ctx.stream, s as u64, n_drop, h, d)?,
+            None => d50_dead_stream(&ctx.stream()?, s as u64, n_drop, h, d)?,
         };
     }
     if !partial {
-        for (p, _) in buf
-            .chunks_mut((h * w).max(1))
-            .zip(&dead)
-            .filter(|(_, d)| **d)
-        {
-            p.fill(C32::new(0.0, 0.0));
-        }
+        let rule = ZeroRule::Select;
+        zero_coils_threads(None, (b, c, h * w), 1, &dead, None, rule, buf, ctx.threads)?;
         return Ok(Applied::Done);
     }
     in_kspace(ctx, buf, &[1, 2], Some(&dead), |p, plane, _| {
