@@ -25,7 +25,16 @@ pub fn selector(slice: Option<i64>, key: &str) -> Selector {
 
 /// The dataset `key` (the entry's slice of it) as an owned array, or `None` when absent.
 pub fn read(path: &str, slice: Option<i64>, key: &str) -> Result<Option<Array<'static>>> {
-    let src = match Hdf5Source::open(Path::new(path), &selector(slice, key)) {
+    read_as::<Hdf5Source>(path, slice, key)
+}
+
+/// [`read`] through reader `R` (the entry `key` of an HDF5 file, a `.pt` archive, ...).
+pub fn read_as<R: Reader>(
+    path: &str,
+    slice: Option<i64>,
+    key: &str,
+) -> Result<Option<Array<'static>>> {
+    let src = match R::open(Path::new(path), &selector(slice, key)) {
         Ok(s) => s,
         Err(Error::Key(_)) => return Ok(None),
         Err(e) => return Err(e),

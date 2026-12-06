@@ -16,6 +16,7 @@ pub(super) mod lift_entries;
 mod lift_sync;
 mod loader;
 mod loader_mask_py;
+pub(super) mod meta_py;
 mod ops;
 mod patches;
 mod queue;

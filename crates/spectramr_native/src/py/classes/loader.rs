@@ -15,8 +15,8 @@ use super::super::super::kernels::math::stack::stack_threads;
 use super::super::super::kernels::math::stack::{Stacked, stackable};
 use super::super::super::rng::Stream;
 use super::super::plane::{err, threads_of};
-use super::tensor::{alloc as new_tensor, readable, view};
-use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError, PyValueError};
+use super::tensor::alloc as new_tensor;
+use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError};
 use pyo3::prelude::*;
 use std::sync::Arc;
 
@@ -136,23 +136,7 @@ fn plane_permutation(seed: u64, n: usize) -> PyResult<Vec<u64>> {
 /// `torch.stack(tensors)` into a new tensor, any dtype, with the GIL released.
 #[pyfunction]
 pub fn plane_stack<'py>(tensors: Vec<Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
-    let first = tensors
-        .first()
-        .ok_or_else(|| PyValueError::new_err("stack expects a non-empty list of tensors"))?;
-    let py = first.py();
-    let held = tensors
-        .iter()
-        .map(|t| readable(t, "a batch tensor"))
-        .collect::<PyResult<Vec<_>>>()?;
-    let views = held.iter().map(view).collect::<PyResult<Vec<_>>>()?;
-    let names = held
-        .iter()
-        .map(|t| t.getattr("dtype")?.str()?.extract::<String>())
-        .collect::<PyResult<Vec<_>>>()?;
-    let shapes: Vec<Vec<usize>> = views.iter().map(|v| v.shape.clone()).collect();
-    // SAFETY: every tensor in `held` is alive for the whole call.
-    let items: Vec<&[u8]> = views.iter().map(|v| unsafe { v.bytes() }).collect();
-    stack_new(py, &first.getattr("dtype")?, &names, &shapes, &items)
+    super::super::collate::stack_tensors(&tensors, None, None)
 }
 
 /// `items` (C-contiguous, of `shapes`, of the dtypes named `names`) stacked into a new tensor of

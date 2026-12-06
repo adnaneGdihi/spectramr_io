@@ -61,6 +61,8 @@ def test_corrupt_bytes_and_unknown_values_raise(volume):
         native.DatasetIndex(FAMILY, [(str(volume[0]), 0, "g", [], [("x", 1.5)])], OPTIONS)
     with pytest.raises(IndexError):
         _get(native.DatasetIndex(FAMILY, _entries(volume[0]), OPTIONS), 3)
+    with pytest.raises(ValueError, match="got 7 elements"):
+        native.DatasetIndex(FAMILY, [(str(volume[0]), 0, "g", [], [], [], [])], OPTIONS)
 
 
 def _get(idx, i):
@@ -76,8 +78,8 @@ def _rchar() -> int:
 
 def test_a_slice_item_reads_its_slice_only(volume):
     path, k = volume
-    idx = native.DatasetIndex(FAMILY, [(str(path), 17, "g", [], [])], OPTIONS, derive=False)
-    whole = native.DatasetIndex(FAMILY, [(str(path), None, "g", [], [])], OPTIONS, derive=False)
+    idx = native.DatasetIndex(FAMILY, [(str(path), 17, "g", [], [])], OPTIONS)
+    whole = native.DatasetIndex(FAMILY, [(str(path), None, "g", [], [])], OPTIONS)
     _get(idx, 0)
     _get(whole, 0)  # warm the handle cache, so only sample reads are counted below
     before = _rchar()
@@ -130,6 +132,13 @@ def test_each_family_refuses_an_unknown_a_missing_and_a_repeated_option(family, 
         native.DatasetIndex(family, [], [o for o in options if o[0] != "precision"])
     with pytest.raises(ValueError, match="given twice"):
         native.DatasetIndex(family, [], [*options, options[0]])
+
+
+def test_a_random_input_under_complex_mean_is_refused_at_construction():
+    random = [*M4RAW_OPTIONS, ("input_repetition", "random"), ("pair_seed", None)]
+    assert ("target_mode", "complex_mean") in random
+    with pytest.raises(ValueError, match="not read under target_mode='complex_mean'"):
+        native.DatasetIndex("m4raw_repetition", [], random)
 
 
 def test_stamped_arrays_have_c_strides_even_when_empty(volume):

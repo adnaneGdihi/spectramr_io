@@ -9,9 +9,10 @@
 //! - `maximum` / `minimum`: the whole image's statistic (all channels), NaN when one is present;
 //!   complex raises as torch's `max` does, and an empty image raises.
 
-use super::super::super::core::dtype::BoolByte;
+use super::super::super::core::dtype::{BoolByte, DType};
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::half::F16;
+use super::super::super::core::reader::{Sample, as_bytes, cast};
 use super::super::select::{Ordered, min_max_by_threads};
 use super::pad::PadMode;
 use super::reduce;
@@ -111,4 +112,42 @@ pub fn fill_for<T: Fill>(mode: PadMode, value: f64, x: &[T], threads: usize) -> 
         PadMode::Minimum => T::stat(x, false, threads),
         _ => T::constant(value),
     }
+}
+
+fn fill_of<T: Fill + Sample>(
+    mode: PadMode,
+    value: f64,
+    src: &[u8],
+    threads: usize,
+) -> Result<Vec<u8>> {
+    let x = cast::<T>(src, src.len() / std::mem::size_of::<T>())?;
+    let v = fill_for(mode, value, x, threads)?;
+    Ok(as_bytes(std::slice::from_ref(&v)).to_vec())
+}
+
+/// The bytes of one `dt` element holding the fill of `mode` over the image whose bytes are `src`
+/// (a constant mode reads no `src`); `None` for a dtype no pad serves (each caller names it).
+pub fn fill_bytes(
+    dt: DType,
+    mode: PadMode,
+    value: f64,
+    src: &[u8],
+    threads: usize,
+) -> Result<Option<Vec<u8>>> {
+    let f = match dt {
+        DType::Bool => fill_of::<BoolByte>,
+        DType::I8 => fill_of::<i8>,
+        DType::U8 => fill_of::<u8>,
+        DType::I16 => fill_of::<i16>,
+        DType::U16 => fill_of::<u16>,
+        DType::I32 => fill_of::<i32>,
+        DType::I64 => fill_of::<i64>,
+        DType::F16 => fill_of::<F16>,
+        DType::F32 => fill_of::<f32>,
+        DType::F64 => fill_of::<f64>,
+        DType::C64 => fill_of::<Complex<f32>>,
+        DType::C128 => fill_of::<Complex<f64>>,
+        _ => return Ok(None),
+    };
+    f(mode, value, src, threads).map(Some)
 }

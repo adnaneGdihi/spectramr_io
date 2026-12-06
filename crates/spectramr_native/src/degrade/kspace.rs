@@ -38,18 +38,11 @@ pub(super) fn fftc(
     transform_threads(None, planes, &[n, h, w], axes, dir, Conv::Centred, threads)
 }
 
-/// `(i - n // 2) / n` in float32 for `i < n`: cycles per pixel on a centred axis (DC at `n // 2`),
-/// torch's `centred_freqs`.
-pub(super) fn centred_freqs(n: usize) -> Vec<f32> {
-    let (dc, nf) = ((n / 2) as f32, n as f32);
-    (0..n).map(|i| (i as f32 - dc) / nf).collect()
-}
+pub(super) use super::super::kernels::shift::cis;
 
-/// `exp(i phi)` as torch's `exp` of an imaginary float32: `(cos, sin)`.
-#[inline]
-pub(super) fn cis(phi: f32) -> C32 {
-    let (s, c) = phi.sin_cos();
-    C32::new(c, s)
+/// torch's float32 `centred_freqs` (`kernels::shift`, the owner).
+pub(super) fn centred_freqs(n: usize) -> Vec<f32> {
+    super::super::kernels::shift::centred_freqs(n)
 }
 
 /// `|z|`, torch's complex64 `abs` (glibc `hypotf`, bit for bit).

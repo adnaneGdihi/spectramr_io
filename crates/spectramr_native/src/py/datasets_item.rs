@@ -12,8 +12,9 @@
 
 use super::super::core::error::Error;
 use super::super::datasets::item::Item;
-use super::super::sample::{Array, Entry as Slot, Kind, Meta};
-use super::classes::lift_entries::{affine_array, meta_object};
+use super::super::sample::{Entry as Slot, Kind};
+use super::classes::lift_entries::affine_array;
+use super::classes::meta_py::{As, meta_out};
 use super::classes::tensor::{from_array, torch};
 use super::plane::err;
 use pyo3::exceptions::PyTypeError;
@@ -28,35 +29,6 @@ pub struct Classes<'py> {
     pub label: Option<Bound<'py, PyAny>>,
     pub subject: Bound<'py, PyAny>,
     pub reader: Bound<'py, PyAny>,
-}
-
-pub fn meta_out<'py>(py: Python<'py>, m: &Meta) -> PyResult<Bound<'py, PyAny>> {
-    Ok(match m {
-        Meta::Str(s) => s.into_pyobject(py)?.into_any(),
-        Meta::None => py.None().into_bound(py),
-        Meta::Bool(b) => torch(py)?.getattr(intern!(py, "tensor"))?.call1((*b,))?,
-        Meta::Int(i) => from_array(py, Array::owned::<i64>(&[], vec![*i]).map_err(err)?)?,
-        Meta::List(v) if v.iter().all(|m| matches!(m, Meta::Int(_))) => {
-            let ints = v
-                .iter()
-                .filter_map(|m| if let Meta::Int(i) = m { Some(*i) } else { None })
-                .collect();
-            from_array(py, Array::owned::<i64>(&[v.len()], ints).map_err(err)?)?
-        }
-        Meta::Floats { shape, values, f32 } => {
-            let a = if *f32 {
-                Array::owned(shape, values.iter().map(|&x| x as f32).collect())
-            } else {
-                Array::owned(shape, values.clone())
-            };
-            from_array(py, a.map_err(err)?)?
-        }
-        other => {
-            return Err(PyTypeError::new_err(format!(
-                "a dataset stamps no {other:?} value"
-            )));
-        }
-    })
 }
 
 fn image<'py>(
@@ -139,8 +111,8 @@ pub fn subject<'py>(py: Python<'py>, item: Item, c: &Classes<'py>) -> PyResult<B
                     }
                 }
             }
-            Slot::Meta(m) if item.plain.contains(name) => meta_object(py, &m)?,
-            Slot::Meta(m) => meta_out(py, &m)?,
+            Slot::Meta(m) if item.plain.contains(name) => meta_out(py, &m, As::Python)?,
+            Slot::Meta(m) => meta_out(py, &m, As::Tensor)?,
             Slot::Array { data, bool } => {
                 let t = from_array(py, data)?;
                 if bool {

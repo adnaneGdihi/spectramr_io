@@ -2,8 +2,11 @@
 //! caller's array out (`*_into`) or a new one, GIL released around the transform.
 //! `fft2c`/`ifft2c` are the owner's convention over the last two axes; `fftc_into` /
 //! `fftc_inplace` take any strictly increasing axes and `convention` = "centred" | "torchio".
+//! `fourier_shift_inplace` and `shift_kspace_inplace` are `kernels/shift` on the last two axes.
 
 use super::super::kernels::fft::{self, Conv, Dir, FftReal};
+use super::super::kernels::math::Real;
+use super::super::kernels::shift;
 use super::alloc;
 use super::plane::err;
 use num_complex::Complex;
@@ -211,7 +214,58 @@ fn ifft2c<'py>(py: Python<'py>, x: &Bound<'py, PyAny>) -> PyResult<Bound<'py, Py
     Ok(out)
 }
 
+fn shift_run<T: FftReal + Real>(
+    x: &Bound<'_, PyAny>,
+    shifts: Option<&[(f32, f32)]>,
+    ramp: (f64, f64),
+) -> PyResult<()>
+where
+    Complex<T>: Element,
+{
+    let mut w: PyReadwriteArrayDyn<'_, Complex<T>> = x.extract()?;
+    let s = w.shape().to_vec();
+    if s.len() < 2 {
+        return Err(PyValueError::new_err("x needs (..., H, W)"));
+    }
+    let hw = (s[s.len() - 2], s[s.len() - 1]);
+    let buf = super::c_slice_mut("x", &mut w)?;
+    let t = super::super::core::scoped_par::threads().map_err(|e| err(e.into()))?;
+    x.py()
+        .detach(|| match shifts {
+            Some(sh) => shift::fourier_shift(buf, hw, sh, t),
+            None => shift::shift_kspace(buf, hw, ramp.0, ramp.1),
+        })
+        .map_err(err)
+}
+
+/// `subpixel_registration.fourier_shift` in place on the `(H, W)` planes of `x`, plane `p` moved
+/// by `shifts[p] = (dy, dx)` pixels (float32, as the owner reads them).
+#[pyfunction]
+fn fourier_shift_inplace(
+    py: Python<'_>,
+    x: &Bound<'_, PyAny>,
+    shifts: Vec<(f32, f32)>,
+) -> PyResult<()> {
+    if width(py, "x", x)? == 0 {
+        shift_run::<f32>(x, Some(&shifts), (0.0, 0.0))
+    } else {
+        shift_run::<f64>(x, Some(&shifts), (0.0, 0.0))
+    }
+}
+
+/// `m4raw_registration.shift_kspace` in place on the `(H, W)` planes of centred k-space `x`.
+#[pyfunction]
+fn shift_kspace_inplace(py: Python<'_>, x: &Bound<'_, PyAny>, dy: f64, dx: f64) -> PyResult<()> {
+    if width(py, "x", x)? == 0 {
+        shift_run::<f32>(x, None, (dy, dx))
+    } else {
+        shift_run::<f64>(x, None, (dy, dx))
+    }
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(fourier_shift_inplace, m)?)?;
+    m.add_function(wrap_pyfunction!(shift_kspace_inplace, m)?)?;
     m.add_function(wrap_pyfunction!(fftc_into, m)?)?;
     m.add_function(wrap_pyfunction!(fftc_inplace, m)?)?;
     m.add_function(wrap_pyfunction!(fft2c_into, m)?)?;

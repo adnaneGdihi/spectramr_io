@@ -152,7 +152,7 @@ pub fn derive(path: &str, slice: Option<i64>) -> Vec<(String, Meta)> {
 
 /// One item: the subject in the owner's key order, with `input` the primary image and `target`
 /// (and, for an image, `kspace`) the same tensor under another image.
-pub fn item(e: &Entry, mode: CoilMode, plan: &PrecisionPlan) -> Result<Item> {
+pub fn item(e: &Entry, mode: CoilMode, plan: &PrecisionPlan, maps: bool) -> Result<Item> {
     let single = e.slice.is_some();
     let (primary, is_kspace) = match read(&e.path, e.slice, "kspace")? {
         Some(k) => (k, true),
@@ -204,6 +204,17 @@ pub fn item(e: &Entry, mode: CoilMode, plan: &PrecisionPlan) -> Result<Item> {
     let mut order: Vec<String> = slots.iter().map(|(k, _)| k.clone()).collect();
     order.extend(links.iter().map(|l| l.name.clone()));
     stamp(&mut slots, &mut order, e.derived.iter().chain(&e.meta));
+    if maps {
+        let Some((_, Slot::Image(k))) = slots.get(1) else {
+            return Err(Error::Value("the item has no k-space image".into()));
+        };
+        let grid = (
+            k.data().shape().to_vec(),
+            k.data().dtype().is_complex(),
+            *k.affine(),
+        );
+        super::coil_maps::fastmri(e, &grid, &mut slots, &mut order)?;
+    }
     Ok(Item {
         subject: Subject::new(slots)?,
         links,
@@ -218,6 +229,8 @@ pub fn item(e: &Entry, mode: CoilMode, plan: &PrecisionPlan) -> Result<Item> {
 pub struct Universal {
     coil: CoilMode,
     plan: PrecisionPlan,
+    /// `kept_measurement`'s maps from the coil-map store (`coil_maps`, given only then).
+    maps: bool,
 }
 
 impl Family for Universal {
@@ -226,6 +239,7 @@ impl Family for Universal {
         Ok(Universal {
             coil: CoilMode::read(o)?,
             plan,
+            maps: o.given("coil_maps") && o.flag("coil_maps")?,
         })
     }
 
@@ -238,6 +252,6 @@ impl Family for Universal {
     }
 
     fn item(&self, _i: usize, e: &Entry, _key: &Key) -> Result<Item> {
-        item(e, self.coil, &self.plan)
+        item(e, self.coil, &self.plan, self.maps)
     }
 }

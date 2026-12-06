@@ -13,11 +13,14 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::Real;
 use super::super::sample::Array;
+use super::super::sample::array::PlaneElem;
 use super::m4raw::skip;
 use super::m4raw_draw::{InputDraw, position};
 use super::nex::{mean, phase_align};
 use super::options::Options as Opts;
 use num_complex::Complex;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TargetMode {
@@ -41,6 +44,10 @@ pub struct Options {
     pub draw: InputDraw,
     /// `phase_encode_axis` under `rss` (given only then): `true` for -1, `false` for -2.
     pub pe_last: Option<bool>,
+    /// Maps from the coil-map store (`coil_maps`, given only when a root is declared).
+    pub coil_maps: bool,
+    /// `nex_registration: translation` from the shift store (given only then).
+    pub registration: bool,
 }
 
 impl Options {
@@ -86,9 +93,19 @@ impl Options {
                 }
             },
         };
+        let registration = if o.given("nex_registration") {
+            match o.text("nex_registration")? {
+                "translation" => true,
+                m => return Err(Error::Unsupported(format!("M4Raw nex_registration={m:?}"))),
+            }
+        } else {
+            false
+        };
         Ok(Options {
             draw,
             pe_last,
+            registration,
+            coil_maps: o.given("coil_maps") && o.flag("coil_maps")?,
             use_repetitions: o.flag("use_repetitions")?,
             target,
             loo: o.flag("nex_target_exclude_input")?,
@@ -113,6 +130,18 @@ pub struct Reps<T> {
     /// Positions of the `rep_pair` target and of `input_alt` (the owner's `(k + 1) % n`).
     pub pair: usize,
     pub alt: usize,
+    /// Each repetition phase-aligned to the input, computed once (the target and the extras
+    /// share them); filled after the last mutation (`put_first`, registration).
+    aligned: RefCell<Vec<Option<Aligned<T>>>>,
+}
+
+/// One repetition phase-aligned to the input, shared by the target and the extras.
+type Aligned<T> = Rc<Vec<Complex<T>>>;
+
+/// A served k-space: the input itself (its served bytes are copied, not recomputed) or its own.
+pub enum Served<T> {
+    Input,
+    Own(Rc<Vec<Complex<T>>>),
 }
 
 impl<T: Real + 'static> Reps<T>
@@ -131,15 +160,27 @@ where
                 "[M4Raw] {context}: repetitions of unequal or non-volume shape"
             )));
         }
+        // The owned buffers move; a borrowed one (none on the read path) is copied once.
         let reps: Vec<Vec<Complex<T>>> = arrays
-            .iter()
-            .map(|a| Ok(a.view::<Complex<T>>()?.to_vec()))
+            .into_iter()
+            .map(|a| {
+                let dt = a.dtype();
+                let mut data = a.into_data();
+                let c = <Complex<T> as PlaneElem>::peek_mut(&mut data).ok_or_else(|| {
+                    Error::Type(format!(
+                        "[M4Raw] {context}: repetition held as {}",
+                        dt.name()
+                    ))
+                })?;
+                Ok(std::mem::take(c).into_owned())
+            })
             .collect::<Result<_>>()?;
         let coils = (shape.len() == 4).then(|| shape[1]);
         let alt = 1 % reps.len();
         Ok(Reps {
             pair: 1,
             alt,
+            aligned: RefCell::new(Vec::new()),
             reps,
             shape,
             coils,
@@ -168,14 +209,22 @@ where
         self.alt = position((k + 1) % self.reps.len(), k);
     }
 
-    fn aligned(&self, j: usize) -> Result<Vec<Complex<T>>> {
+    fn aligned(&self, j: usize) -> Result<Rc<Vec<Complex<T>>>> {
+        if let Some(Some(a)) = self.aligned.borrow().get(j) {
+            return Ok(Rc::clone(a));
+        }
         let s = self.shape4();
-        phase_align(&self.reps[j], &self.reps[0], s[2] * s[3])
+        let a = Rc::new(phase_align(&self.reps[j], &self.reps[0], s[2] * s[3])?);
+        let mut cache = self.aligned.borrow_mut();
+        let len = cache.len().max(j + 1);
+        cache.resize(len, None);
+        cache[j] = Some(Rc::clone(&a));
+        Ok(a)
     }
 }
 
 /// The target (`None` under the n2n stack) and the repetition count a declined leave-one-out saw.
-type Target<T> = (Option<Vec<Complex<T>>>, Option<usize>);
+type Target<T> = (Option<Served<T>>, Option<usize>);
 
 pub fn target<T: Real + 'static>(r: &Reps<T>, o: &Options, idx: usize) -> Result<Target<T>>
 where
@@ -207,7 +256,7 @@ where
         return Ok((None, None));
     }
     if o.target == TargetMode::SameRepetition || !(o.use_repetitions && n > 1) {
-        return Ok((Some(r.reps[0].clone()), None));
+        return Ok((Some(Served::Input), None));
     }
     let min = if o.target == TargetMode::RepPair {
         2
@@ -236,22 +285,24 @@ where
             ));
         }
         TargetMode::RepPair => r.aligned(r.pair)?,
-        TargetMode::ComplexMean if kept.len() == 1 => r.reps[kept.start].clone(),
+        TargetMode::ComplexMean if kept.len() == 1 => Rc::new(r.reps[kept.start].clone()),
         TargetMode::ComplexMean => {
             let views: Vec<&[Complex<T>]> = kept.map(|j| r.reps[j].as_slice()).collect();
-            mean(&views)?
+            Rc::new(mean(&views)?)
         }
         _ => {
             let aligned = kept.map(|j| r.aligned(j)).collect::<Result<Vec<_>>>()?;
-            mean(&aligned.iter().map(Vec::as_slice).collect::<Vec<_>>())?
+            Rc::new(mean(
+                &aligned.iter().map(|a| a.as_slice()).collect::<Vec<_>>(),
+            )?)
         }
     };
-    Ok((Some(value), declined))
+    Ok((Some(Served::Own(value)), declined))
 }
 
 pub struct Extras<T> {
-    pub stack: Option<Vec<Vec<Complex<T>>>>,
-    pub images: Vec<(String, Vec<Complex<T>>)>,
+    pub stack: Option<Vec<Rc<Vec<Complex<T>>>>>,
+    pub images: Vec<(String, Rc<Vec<Complex<T>>>)>,
     /// `(after image, key, value)`: a presence flag stamped right after its image.
     pub flags: Vec<(String, String, bool)>,
 }
@@ -266,7 +317,7 @@ where
     Complex<T>: super::super::sample::array::PlaneElem,
 {
     let n = r.reps.len();
-    let zeros = |len: usize| vec![Complex::new(T::ZERO, T::ZERO); len];
+    let zeros = |len: usize| Rc::new(vec![Complex::new(T::ZERO, T::ZERO); len]);
     let stack = if o.stack {
         Some((1..n).map(|j| r.aligned(j)).collect::<Result<_>>()?)
     } else {

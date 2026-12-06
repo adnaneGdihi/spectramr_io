@@ -54,12 +54,29 @@ where
 pub fn lines<T: Real>(z: &[Complex<T>], dims: [usize; 3], last: bool) -> Vec<bool> {
     let [n1, n2, d] = dims;
     let n = if last { n2 } else { n1 };
-    // Per (slice, line): (saw a NaN, saw a non-zero).
-    let mut acc = vec![(false, false); d * n];
-    for (k, v) in z.iter().enumerate() {
+    lines_by(z, d * n, |k| {
         let (i, j, s) = ((k / (n2 * d)) % n1, (k / d) % n2, k % d);
+        s * n + if last { j } else { i }
+    })
+}
+
+/// [`lines`] of a `(D, C, n1, n2)` volume read in place (no `(C, n1, n2, D)` copy).
+pub fn lines_slice_major<T: Real>(z: &[Complex<T>], dims: [usize; 4], last: bool) -> Vec<bool> {
+    let [d, _, n1, n2] = dims;
+    let n = if last { n2 } else { n1 };
+    let per_slice = z.len() / d.max(1);
+    lines_by(z, d * n, |k| {
+        let (s, i, j) = (k / per_slice, (k / n2) % n1, k % n2);
+        s * n + if last { j } else { i }
+    })
+}
+
+/// Per `(slice, line)` slot of `at(k)`: acquired when a value is non-zero and none is NaN.
+fn lines_by<T: Real>(z: &[Complex<T>], slots: usize, at: impl Fn(usize) -> usize) -> Vec<bool> {
+    let mut acc = vec![(false, false); slots];
+    for (k, v) in z.iter().enumerate() {
         let m = v.re * v.re + v.im * v.im;
-        let a = &mut acc[s * n + if last { j } else { i }];
+        let a = &mut acc[at(k)];
         a.0 |= m.is_nan();
         a.1 |= m > T::ZERO;
     }

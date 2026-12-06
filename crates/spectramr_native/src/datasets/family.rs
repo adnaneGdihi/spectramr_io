@@ -19,8 +19,10 @@ pub trait Family: Send + Sync {
     fn parse(o: &Options<'_>) -> Result<Self>
     where
         Self: Sized;
-    /// Values each entry derives from its files at build (no samples read).
-    fn derive(&self, entries: &mut [Entry]) -> Result<()>;
+    /// Values each entry derives from its files at build (no samples read); none by default.
+    fn derive(&self, _entries: &mut [Entry]) -> Result<()> {
+        Ok(())
+    }
     /// Whether `item` reads `key`; when false the binding passes `Missing::Scope` unread.
     fn draws(&self) -> bool {
         false
@@ -39,6 +41,10 @@ const REGISTRY: &[(&str, Build)] = &[
     ("universal_fastmri_h5", build::<super::kspace_h5::Universal>),
     ("m4raw_repetition", build::<super::m4raw::M4Raw>),
     ("m4raw_triplet", build::<super::m4raw_triplet::Triplet>),
+    (
+        "m4raw_repetition_triplet",
+        build::<super::m4raw_rep_triplet::RepTriplet>,
+    ),
 ];
 
 /// The family names, in the registry's order.

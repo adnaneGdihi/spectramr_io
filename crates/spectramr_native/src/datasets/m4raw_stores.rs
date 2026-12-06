@@ -1,0 +1,96 @@
+//! What M4Raw's precomputed stores contribute to an item, the stores read once by their Python
+//! owners at construction (`NexShiftStore`, `NoiseCovarianceStore`, both JSON) and handed in:
+//!
+//! - `nex_registration: translation` (`_register_to_anchor`, `_in_input_frame`): the group's shifts
+//!   are the entry's derived `nex_shifts` `(n, 2)` float64, one per repetition in link order. Every
+//!   repetition other than the input is translated onto it by `kernels::shift::shift_kspace`
+//!   (`(ay - dy, ax - dx)` in float64), once, before the target and the extras: the owner registers
+//!   the same repetition with the same shift each time it reads one, so this is its result
+//!   (within the shift's 2 ulp, `kernels::shift`). The store is keyed on the repetitions that loaded; it holds the whole group's, so a
+//!   group with some but not all repetitions loaded raises (the owner looks the subset up).
+//! - The published `noise_covariance` (`_scan_covariance` from the store): the entry stamp
+//!   `(C, C, 2)` float32 re/im, served as the owner's `(C, C)` complex64 tensor, bitwise.
+
+use super::super::core::error::{Error, Result};
+use super::super::kernels::math::Real;
+use super::super::kernels::shift::shift_kspace;
+use super::super::sample::{Array, Entry as Slot, Meta};
+use super::index::Entry;
+use super::m4raw_target::Reps;
+use num_complex::Complex;
+
+pub const SHIFTS: &str = "nex_shifts";
+pub const COVARIANCE: &str = "noise_covariance";
+
+/// The entry's per-repetition `(dy, dx)` shifts.
+fn shifts(e: &Entry) -> Result<Vec<(f64, f64)>> {
+    let Some((_, Meta::Floats { shape, values, .. })) = e.derived.iter().find(|(k, _)| k == SHIFTS)
+    else {
+        return Err(Error::Value(format!("{}: no stored {SHIFTS}", e.path)));
+    };
+    if shape.len() != 2 || shape[1] != 2 {
+        return Err(Error::Value(format!("{SHIFTS} is (n, 2), got {shape:?}")));
+    }
+    Ok(values
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&[y, x]| (y, x))
+        .collect())
+}
+
+/// Translates every repetition but the input (drawn link `link`, now at position 0) onto it;
+/// whether it did (the owner stamps `nex_shift_source` then).
+pub fn register<T: Real>(e: &Entry, on: bool, reps: &mut Reps<T>, link: usize) -> Result<bool>
+where
+    Complex<T>: super::super::sample::array::PlaneElem,
+{
+    if !on || reps.reps.len() < 2 {
+        return Ok(false);
+    }
+    let all = shifts(e)?;
+    if reps.loaded.len() != reps.n_paths || all.len() != reps.n_paths {
+        return Err(Error::Key(format!(
+            "[M4Raw] {}: {} of {} repetitions loaded, and the shift store holds the whole \
+             group's shifts only (the owner registers on the loaded subset's entry)",
+            reps.context,
+            reps.loaded.len(),
+            reps.n_paths
+        )));
+    }
+    let (ay, ax) = all[link];
+    let s = reps.shape4();
+    let others = (0..reps.n_paths).filter(|&i| i != link);
+    for (rep, i) in reps.reps.iter_mut().skip(1).zip(others) {
+        let (dy, dx) = all[i];
+        shift_kspace(rep, (s[2], s[3]), ay - dy, ax - dx)?;
+    }
+    Ok(true)
+}
+
+/// The `noise_covariance` stamp as a `(C, C)` complex64 array.
+pub fn covariance(slots: &mut [(String, Slot<'static>)]) -> Result<()> {
+    for (_, v) in slots.iter_mut().filter(|(k, _)| k == COVARIANCE) {
+        let Slot::Meta(Meta::Floats { shape, values, .. }) = v else {
+            return Err(Error::Value(format!(
+                "{COVARIANCE} is a (C, C, 2) float32 array"
+            )));
+        };
+        let [a, b, 2] = shape[..] else {
+            return Err(Error::Value(format!(
+                "{COVARIANCE} is (C, C, 2), got {shape:?}"
+            )));
+        };
+        let z: Vec<Complex<f32>> = values
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&[re, im]| Complex::new(re as f32, im as f32))
+            .collect();
+        *v = Slot::Array {
+            data: Array::owned(&[a, b], z)?,
+            bool: false,
+        };
+    }
+    Ok(())
+}

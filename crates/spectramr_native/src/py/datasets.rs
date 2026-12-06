@@ -11,54 +11,16 @@ use super::super::datasets::index::{Entry, Index};
 use super::super::datasets::kspace_h5;
 use super::super::sample::Meta;
 use super::classes::chain::key;
+use super::classes::meta_py::meta_in;
 use super::datasets_item::{Classes, subject};
 use super::plane::err;
-use numpy::{PyReadonlyArrayDyn, PyUntypedArrayMethods};
-use pyo3::exceptions::PyTypeError;
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyList, PyTuple};
+use pyo3::types::{PyBytes, PyTuple};
 
-fn meta_in(v: &Bound<'_, PyAny>) -> PyResult<Meta> {
-    if v.is_none() {
-        return Ok(Meta::None);
-    }
-    if v.is_instance_of::<PyBool>() {
-        return Ok(Meta::Bool(v.extract()?));
-    }
-    if let Ok(i) = v.extract::<i64>() {
-        return Ok(Meta::Int(i));
-    }
-    if let Ok(s) = v.extract::<String>() {
-        return Ok(Meta::Str(s));
-    }
-    if let Ok(l) = v.cast::<PyList>() {
-        return l
-            .iter()
-            .map(|x| meta_in(&x))
-            .collect::<PyResult<_>>()
-            .map(Meta::List);
-    }
-    if let Ok(a) = v.extract::<PyReadonlyArrayDyn<'_, f32>>() {
-        let values = a.as_array().iter().map(|&x| f64::from(x)).collect();
-        return Ok(Meta::Floats {
-            shape: a.shape().to_vec(),
-            values,
-            f32: true,
-        });
-    }
-    if let Ok(a) = v.extract::<PyReadonlyArrayDyn<'_, f64>>() {
-        let values = a.as_array().iter().copied().collect();
-        return Ok(Meta::Floats {
-            shape: a.shape().to_vec(),
-            values,
-            f32: false,
-        });
-    }
-    Err(PyTypeError::new_err(format!(
-        "a dataset entry value is bool, int, str, None, a list of those or a float32/float64 \
-         array, got {}",
-        v.get_type().name()?
-    )))
+/// A dataset entry or option value (`meta_in` never answers `None` when not strict).
+fn loose(v: &Bound<'_, PyAny>) -> PyResult<Meta> {
+    Ok(meta_in(v, false)?.unwrap_or(Meta::None))
 }
 
 fn pairs_in<T>(
@@ -90,35 +52,39 @@ impl DatasetIndex {
 impl DatasetIndex {
     /// `entries`: `(path, slice or None, group, links, meta[, derived])` per item, in item order
     /// (`derived`: values the owner computed at build, not stamped); `options`:
-    /// `(name, value)` pairs. `derive` reads each file's header for the values it gives
-    /// (voxel spacing), with the GIL released.
+    /// `(name, value)` pairs. The family's `derive` then reads each file's header for the values
+    /// it gives (voxel spacing), with the GIL released.
     #[new]
-    #[pyo3(signature = (family, entries, options, derive = true))]
+    #[pyo3(signature = (family, entries, options))]
     fn new(
         py: Python<'_>,
         family: String,
         entries: &Bound<'_, PyAny>,
         options: &Bound<'_, PyAny>,
-        derive: bool,
     ) -> PyResult<Self> {
-        let options = pairs_in(options, meta_in)?;
+        let options = pairs_in(options, loose)?;
         let mut out = Vec::new();
         for e in entries.try_iter()? {
             let e = e?;
             let t = e.cast::<PyTuple>()?;
+            if t.len() > 6 {
+                return Err(PyValueError::new_err(format!(
+                    "a dataset entry is (path, slice, group, links, meta[, derived]), got {} \
+                     elements",
+                    t.len()
+                )));
+            }
             let mut entry = Entry::new(t.get_item(0)?.extract()?, t.get_item(1)?.extract()?);
             entry.group = t.get_item(2)?.extract()?;
             entry.links = pairs_in(&t.get_item(3)?, |v| v.extract())?;
-            entry.meta = pairs_in(&t.get_item(4)?, meta_in)?;
+            entry.meta = pairs_in(&t.get_item(4)?, loose)?;
             if t.len() > 5 {
-                entry.derived = pairs_in(&t.get_item(5)?, meta_in)?;
+                entry.derived = pairs_in(&t.get_item(5)?, loose)?;
             }
             out.push(entry);
         }
         let built = family::parse(&family, &options).map_err(err)?;
-        if derive {
-            py.detach(|| built.derive(&mut out)).map_err(err)?;
-        }
+        py.detach(|| built.derive(&mut out)).map_err(err)?;
         let index = Index {
             family,
             options,

@@ -9,6 +9,7 @@ pub mod linalg;
 pub mod math;
 pub mod norm;
 pub mod select;
+pub mod shift;
 
 #[cfg(test)]
 mod tests_boundary;
