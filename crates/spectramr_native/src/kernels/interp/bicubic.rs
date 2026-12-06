@@ -16,11 +16,16 @@
 //! under `ATEN_CPU_CAPABILITY=avx512` and `=avx2`): the source index, the first two Horner steps
 //! of each polynomial and three of the four products of each sum are fused there, found on delta
 //! inputs and reproduced with `mul_add` (the same bits on every CPU). torch's `DEFAULT` kernel
-//! does not fuse and differs by an ulp or two. Parallel over planes, bitwise independent of the
-//! thread count. Peak memory: the two axes' tap tables beyond `dst`.
+//! does not fuse and differs by an ulp or two. Separable: the row sums `Σ_x w_x v` of every source
+//! row are made once into an `H x Wo` scratch, then summed down the columns, the same products in
+//! the same order as the direct form. Parallel over planes, or over rows within a plane when
+//! there are fewer planes than threads; bitwise independent of the thread count; dispatched at
+//! run time to AVX-512 or AVX2+FMA, where `mul_add` is one instruction. Peak memory: the two
+//! axes' tap tables and one `H x Wo` scratch per thread beyond `dst`.
 
 use super::super::super::core::error::{Error, Result};
-use super::super::super::core::scoped_par::try_for_each_run;
+use super::super::super::core::scoped_par::{threads_for, try_for_each_run};
+use multiversion::multiversion;
 
 const A: f32 = -0.75;
 
@@ -67,6 +72,29 @@ fn axis_taps(n_in: usize, n_out: usize, align_corners: bool) -> Vec<Taps> {
         .collect()
 }
 
+/// The horizontal pass of `rows` source rows (from `first`): `tmp[y][ox] = Σ_x w_x v[y][x]`.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+fn rows_x(v: &[f32], w: usize, tx: &[Taps], first: usize, tmp: &mut [f32]) {
+    let wo = tx.len();
+    for (j, row) in tmp.chunks_exact_mut(wo).enumerate() {
+        let src = &v[(first + j) * w..][..w];
+        for (out, wx) in row.iter_mut().zip(tx) {
+            *out = sum4(wx.map(|(x, _)| src[x]), wx.map(|(_, c)| c));
+        }
+    }
+}
+
+/// The vertical pass of output rows from `first`: `o[oy][ox] = Σ_y w_y tmp[y][ox]`.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+fn rows_y(tmp: &[f32], wo: usize, ty: &[Taps], first: usize, o: &mut [f32]) {
+    for (row, wy) in o.chunks_exact_mut(wo).zip(&ty[first..]) {
+        let c = wy.map(|(_, c)| c);
+        for (ox, out) in row.iter_mut().enumerate() {
+            *out = sum4(wy.map(|(y, _)| tmp[y * wo + ox]), c);
+        }
+    }
+}
+
 /// `dst[p] = interpolate(src[p], (Ho, Wo), "bicubic", align_corners)` for every `h x w` plane
 /// `p` of `src` (`planes * h * w`), `dst` `planes * Ho * Wo`.
 pub fn bicubic(
@@ -94,18 +122,28 @@ pub fn bicubic(
         axis_taps(h, ho, align_corners),
         axis_taps(w, wo, align_corners),
     );
-    try_for_each_run(dst, ho * wo, threads, |first, run| -> Result<()> {
-        for (k, o) in run.chunks_exact_mut(ho * wo).enumerate() {
-            let v = &src[(first + k) * h * w..][..h * w];
-            for (row, wy) in o.chunks_exact_mut(wo).zip(&ty) {
-                for (out, wx) in row.iter_mut().zip(&tx) {
-                    let cx = wx.map(|(_, c)| c);
-                    let inner = |y: usize| sum4(wx.map(|(x, _)| v[y * w + x]), cx);
-                    let acc = sum4(wy.map(|(y, _)| inner(y)), wy.map(|(_, c)| c));
-                    *out = acc;
-                }
+    let t = threads_for((planes * (h + ho) * wo) * size_of::<f32>(), threads);
+    if planes >= t {
+        return try_for_each_run(dst, ho * wo, t, |first, run| -> Result<()> {
+            let mut tmp = vec![0f32; h * wo];
+            for (k, o) in run.chunks_exact_mut(ho * wo).enumerate() {
+                rows_x(&src[(first + k) * h * w..][..h * w], w, &tx, 0, &mut tmp);
+                rows_y(&tmp, wo, &ty, 0, o);
             }
-        }
-        Ok(())
-    })
+            Ok(())
+        });
+    }
+    // Fewer planes than threads: each pass row-parallel within the plane.
+    let mut tmp = vec![0f32; h * wo];
+    for (v, o) in src.chunks_exact(h * w).zip(dst.chunks_exact_mut(ho * wo)) {
+        try_for_each_run(&mut tmp, wo, t, |first, run| -> Result<()> {
+            rows_x(v, w, &tx, first, run);
+            Ok(())
+        })?;
+        try_for_each_run(o, wo, t, |first, run| -> Result<()> {
+            rows_y(&tmp, wo, &ty, first, run);
+            Ok(())
+        })?;
+    }
+    Ok(())
 }

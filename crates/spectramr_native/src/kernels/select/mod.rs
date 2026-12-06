@@ -15,11 +15,16 @@
 //! `T`); `quantile_torch_threads` copies only the elements near its ranks (`bracket.rs`); top-k takes
 //! `n` indices (`8 n` bytes); argsort sorts its own output and allocates nothing besides the
 //! standard library's merge buffer (`<= n / 2` indices).
+//! SIMD: the two streaming passes, [`min_max_by`] and the bracket's count-and-gather
+//! (`bracket.rs`), are dispatched at run time to AVX-512 or AVX2; the rest has no SIMD variant:
+//! the radix histogram and partition (`order.rs`) scatter by key, `select_nth_unstable_by` and
+//! the top-k/argsort sorts branch on the data, and the quantile rules only combine a few ranks.
 //! Dtypes: f32, f64 everywhere; the integer dtypes for kth, min/max, top-k and argsort (torch's
 //! quantile rejects integers and `RescaleIntensity` casts to float32 first).
 
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par::{self, PAR_MIN_BYTES};
+use multiversion::multiversion;
 pub mod bracket;
 pub mod order;
 pub mod quantile;
@@ -42,6 +47,11 @@ use std::cmp::Ordering;
 /// first NaN wins), and the first of equal extrema wins, so `-0.0` and `0.0` keep their order.
 /// `None` for an empty `x`. This is the one whole-array extremum rule of the library.
 pub fn min_max_by<T: Copy, K: Ordered>(x: &[T], key: impl Fn(T) -> K) -> Option<(T, T)> {
+    extrema(x, key)
+}
+
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+fn extrema<T: Copy, K: Ordered, F: Fn(T) -> K>(x: &[T], key: F) -> Option<(T, T)> {
     let (&first, rest) = x.split_first()?;
     let (mut lo, mut hi) = ((first, key(first)), (first, key(first)));
     let mut nan = lo.1.is_nan();

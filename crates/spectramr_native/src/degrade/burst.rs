@@ -49,7 +49,18 @@ pub(super) fn emi_burst(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let rms = sample_rms(buf, n, ctx.threads)?;
     let unit = std::f64::consts::FRAC_1_SQRT_2 as f32;
     let starts = (0..b)
-        .map(|s| Ok((u.sample(s)?[0] * (h - n_max + 1) as f32).floor() as usize))
+        .map(|s| {
+            let v = u.sample(s)?[0];
+            let start = (v * (h - n_max + 1) as f32).floor() as usize;
+            // An injected draw outside torch.rand's [0, 1) would put the burst past the plane.
+            if !(0.0..1.0).contains(&v) || start + n_burst > h {
+                return Err(Error::Value(format!(
+                    "emi_burst: the start draw of sample {s} is {v:?}; it must be a uniform in \
+                     [0, 1)"
+                )));
+            }
+            Ok(start)
+        })
         .collect::<Result<Vec<usize>>>()?;
     planes(ctx, buf, &[1, 2], None, Steps::Inverse, |p, plane, tmp| {
         let (s, coil) = (p / c, p % c);

@@ -10,13 +10,16 @@
 //!
 //! Equivalence given the owner's draws: the upsampling bitwise, the field's FFT pair `FFT_RTOL`,
 //! the factors libm against SLEEF; `x` itself goes through no FFT, so a non-finite pixel stays
-//! where it is. Peak memory: in place, plus one complex field and two factor planes per sample.
+//! where it is. The factor rows are built in parallel and applied in one pass. Peak memory: in
+//! place, plus one complex field and one `(phase, dropout)` factor plane per sample.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::scoped_par::try_for_each_run;
 use super::super::kernels::interp::bicubic::bicubic;
+use super::super::kernels::math::elementwise::mul_real;
 use super::super::kernels::select::peak_abs;
 use super::draws::Kind;
-use super::kspace::{Mul, Per, centred_freqs, scale, through_kspace};
+use super::kspace::{Mul, Per, centred_freqs, grid, through_kspace};
 use super::{Applied, C32, Ctx};
 
 /// The real `H x W` dipole kernel of a slice.
@@ -82,18 +85,30 @@ pub(super) fn susceptibility(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     through_kspace(&field, &mut k, Mul::Real(&kernel), Per::Point)?;
     let c_phase = (2.0 * std::f64::consts::PI * ctx.theta) as f32;
     let c_drop = (-8.0 * ctx.theta * drop_pct) as f32;
-    let (mut ph, mut keep) = (Vec::with_capacity(b * n), Vec::with_capacity(b * n));
-    for plane in k.chunks_exact(n) {
-        let top = peak_abs(plane, |v| v.re, 1e-8);
-        for v in plane {
-            let db = v.re / top;
-            let (sn, cs) = (c_phase * db).sin_cos();
-            ph.push(C32::new(cs, sn));
-            let e = (c_drop * (db * db)).exp();
-            keep.push(if e.is_nan() { e } else { e.clamp(0.0, 1.0) });
+    let tops: Vec<f32> = k
+        .chunks_exact(n)
+        .map(|plane| peak_abs(plane, |v| v.re, 1e-8))
+        .collect();
+    let fac = grid(b * h, w, ctx.threads, |l, x| {
+        let db = k[l * w + x].re / tops[l / h];
+        let (sn, cs) = (c_phase * db).sin_cos();
+        let e = (c_drop * (db * db)).exp();
+        (
+            C32::new(cs, sn),
+            if e.is_nan() { e } else { e.clamp(0.0, 1.0) },
+        )
+    })?;
+    // One pass: the phase factor, then the dropout factor, as two multiplies (not their product).
+    let c = ctx.shape[1];
+    try_for_each_run(buf, w, ctx.threads, |first, run| -> Result<()> {
+        for (j, row) in run.chunks_exact_mut(w).enumerate() {
+            let r = first + j;
+            let f = &fac[(r / (c * h)) * n + (r % h) * w..][..w];
+            for (z, &(p, keep)) in row.iter_mut().zip(f) {
+                *z = mul_real(*z * p, keep);
+            }
         }
-    }
-    scale(buf, ctx.shape, Mul::Complex(&ph), Per::Point, ctx.threads)?;
-    scale(buf, ctx.shape, Mul::Real(&keep), Per::Point, ctx.threads)?;
+        Ok(())
+    })?;
     Ok(Applied::Done)
 }

@@ -81,8 +81,9 @@ pub(super) fn spike_noise(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
 /// order on its one generator); natively the stream at those counters, so the field is one
 /// realisation scaled by θ (nested). θ = 0 returns the complexified `x` (the owner rounds through
 /// the FFT pair). Equivalence given the owner's draws: the tone sum in order over `j` where torch
-/// runs a complex `einsum`, `FFT_RTOL`. Peak memory: in place, plus `J (W + 1)` complex values per
-/// row on the stack of each call and the FFT's per-thread tiles.
+/// runs a complex `einsum`, `FFT_RTOL`. Peak memory: in place, plus the `J W` complex tone table,
+/// the `B (H + C) J` float32 row draws (both refused with a named error when they cannot be
+/// allocated), `J` complex weights per plane and the FFT's per-thread tiles.
 pub(super) fn emi(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let tones = ctx.opt("n_tones", 4.0)?;
     if tones.fract() != 0.0 {
@@ -96,41 +97,58 @@ pub(super) fn emi(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let ratio = ctx.theta * ctx.opt("max_amp_ratio", 0.3)?;
     let j = tones as usize;
     let [b, c, h, w] = ctx.shape;
-    let per = h * j + c * j;
+    let sizes = (h.checked_add(c).and_then(|n| n.checked_mul(j)))
+        .zip(j.checked_mul(w))
+        .filter(|&(per, _)| {
+            j.checked_mul(2)
+                .and_then(|a| per.checked_mul(b)?.checked_add(a))
+                .is_some()
+        });
+    let Some((per, table)) = sizes else {
+        return Err(Error::Value(format!(
+            "emi: n_tones={tones} overflows the draws of {b} samples of {c} x {h} x {w}"
+        )));
+    };
     let pos = ctx.draw("pos", Kind::Uniform, 1, j)?;
     let amp = ctx.draw_at("amp", Kind::Uniform, 1, j, j, j)?;
     let u = ctx.draw_at("rows", Kind::Uniform, b, per, per, 2 * j)?;
     if ratio == 0.0 {
         return Ok(Applied::Done);
     }
+    // The tone table and the per-sample rows are the two buffers that grow with n_tones.
+    let too_big = |what: &str, n: usize| {
+        Error::Value(format!(
+            "emi: n_tones={tones} needs {n} {what}, more than can be allocated"
+        ))
+    };
+    let mut tone: Vec<C32> = Vec::new();
+    tone.try_reserve_exact(table)
+        .map_err(|_| too_big("tone values", table))?;
+    let mut rows: Vec<f32> = Vec::new();
+    rows.try_reserve_exact(b * per)
+        .map_err(|_| too_big("row draws", b * per))?;
+    rows.resize(b * per, 0.0);
+    u.fill(0, &mut rows)?;
     let (p, mut a) = (pos.sample(0)?, amp.sample(0)?);
     a.iter_mut().for_each(|v| *v = 0.5 + 0.5 * *v);
     let norm = a.iter().fold(0f32, |s, v| s + v * v).sqrt();
     a.iter_mut().for_each(|v| *v /= norm);
     let (two_pi, kx) = (std::f64::consts::TAU as f32, centred_freqs(w));
     let span = (0.9 * w as f64) as f32;
-    let tone: Vec<C32> = p
-        .iter()
-        .flat_map(|&pj| {
-            let c0 = -two_pi * ((pj - 0.5) * span);
-            kx.iter().map(move |&f| cis(c0 * f))
-        })
-        .collect();
+    tone.extend(p.iter().flat_map(|&pj| {
+        let c0 = -two_pi * ((pj - 0.5) * span);
+        kx.iter().map(move |&f| cis(c0 * f))
+    }));
     let n = h * w;
     fft2c(buf, h, w, Dir::Forward, ctx.threads)?;
-    // The draws and the RMS per sample, in order; the tone sum per plane in parallel.
-    let mut gains = Vec::with_capacity(b);
-    let mut rows = Vec::with_capacity(b);
-    for (s, rms) in sample_rms_floor(buf, c * n, None, ctx.threads)?
+    // The RMS per sample; the tone sum per plane in parallel.
+    let gains: Vec<f32> = sample_rms_floor(buf, c * n, None, ctx.threads)?
         .iter()
-        .enumerate()
-    {
-        gains.push(ratio as f32 * rms);
-        rows.push(u.sample(s)?);
-    }
+        .map(|rms| ratio as f32 * rms)
+        .collect();
     planes(ctx, buf, &[1, 2], None, Steps::Inverse, |p, k, tmp| {
         let (s, coil) = (p / c, p % c);
-        let (g, r) = (gains[s], &rows[s]);
+        let (g, r) = (gains[s], &rows[s * per..(s + 1) * per]);
         for ky in 0..h {
             tmp.c.clear();
             tmp.c.extend((0..j).map(|t| {

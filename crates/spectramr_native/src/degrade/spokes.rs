@@ -2,7 +2,7 @@
 //! golden-angle spokes laid on the Cartesian grid, a cell kept when one of the first `n` spokes
 //! passes within half a pixel of it.
 //!
-//! The spoke-cover rule ([`spoke_cover`]) is the owner's `_radial_spoke_cover`, not
+//! The spoke-cover rule ([`spoke_mask`]) is the owner's `_radial_spoke_cover`, not
 //! `masks/traj.rs::radial` (which samples points along spokes for a NUFFT trajectory, with the
 //! other golden-angle convention): spoke `j` has angle `φ0 + j π (3 - √5)` (float64, `φ0 = 2π u`),
 //! cell `(ky, kx)` (centred integer coordinates) is under it when
@@ -16,56 +16,69 @@
 //! natively the call's stream, so the spoke order does not depend on θ and the kept set grows
 //! as θ falls (nested). Equivalence given the owner's draw: the mask is bitwise (float64 `sin`/
 //! `cos` are correctly rounded in both up to an ulp that moves a cell only at `d` within an ulp
-//! of 0.5); the FFT pair `FFT_RTOL`. Cost `O(n_spoke H W)` in the worst cell, parallel over rows;
-//! peak memory one `u32` and one float32 per cell.
+//! of 0.5); the FFT pair `FFT_RTOL`. Cost `O(n (H + W))` for the `n` spokes the mask keeps;
+//! peak memory one float32 per cell.
+
+#[cfg(test)]
+#[path = "tests_spokes.rs"]
+mod tests;
 
 use super::super::core::error::Result;
-use super::super::core::scoped_par::try_for_each_run;
 use super::draws::Kind;
 use super::kspace::{Mul, Per, through_kspace};
 use super::{Applied, C32, Ctx};
 
-/// `(first, coverage)` of the owner's golden-angle spoke cover for phase `phi0`.
-pub(super) fn spoke_cover(
-    h: usize,
-    w: usize,
-    phi0: f64,
-    threads: usize,
-) -> Result<(Vec<u32>, Vec<f32>)> {
+/// The 0/1 mask of the first `n` spokes of the owner's golden-angle cover for phase `phi0`, `n`
+/// the first count whose coverage reaches `target` plus one (the owner's rule): spokes are
+/// laid in order, each on the cells within half a pixel of it (the same float32 test), a cell
+/// taking the first spoke over it, and the walk stops once the covered share reaches `target`.
+/// Cost `O(n (H + W))` against the owner's `O(n_cap H W)` per-cell scan.
+pub(super) fn spoke_mask(h: usize, w: usize, phi0: f64, target: f32) -> Vec<f32> {
     let golden = std::f64::consts::PI * (3.0 - 5f64.sqrt());
     let corner = ((h * h + w * w) as f64).sqrt() / 2.0;
     let n_cap = ((std::f64::consts::TAU * corner).ceil() as usize).max(8);
-    let trig: Vec<(f32, f32)> = (0..n_cap)
-        .map(|j| {
-            let a = phi0 + j as f64 * golden;
-            (a.sin() as f32, a.cos() as f32)
-        })
-        .collect();
-    let mut first = vec![n_cap as u32; h * w];
     let (cy, cx) = ((h / 2) as f32, (w / 2) as f32);
-    try_for_each_run(&mut first, w, threads, |row0, rows| {
-        for (k, f) in rows.iter_mut().enumerate() {
-            let (y, x) = ((row0 + k / w) as f32 - cy, (k % w) as f32 - cx);
-            if let Some(j) = trig.iter().position(|&(s, c)| (x * s - y * c).abs() < 0.5) {
-                *f = j as u32;
+    let cells = (h * w) as f32;
+    // Grid indices whose centred coordinate `u` may satisfy `|u den - t num| < 0.5`: the exact
+    // interval widened by one cell each side, which covers the float32 rounding of the test.
+    let near = |t: f32, num: f32, den: f32, off: f32, n: usize| {
+        let (t, num, den) = (f64::from(t), f64::from(num), f64::from(den));
+        let (a, b) = ((t * num - 0.5) / den, (t * num + 0.5) / den);
+        let lo = (a.min(b).floor() - 1.0 + f64::from(off)).max(0.0);
+        let hi = (a.max(b).ceil() + 2.0 + f64::from(off)).min(n as f64);
+        if hi > lo {
+            lo as usize..hi as usize
+        } else {
+            0..0
+        }
+    };
+    let mut mask = vec![0f32; h * w];
+    let mut covered = 0u64;
+    for j in 0..n_cap {
+        let a = phi0 + j as f64 * golden;
+        let (s, c) = (a.sin() as f32, a.cos() as f32);
+        let mut mark = |row: usize, col: usize| {
+            let (y, x) = (row as f32 - cy, col as f32 - cx);
+            let m = &mut mask[row * w + col];
+            if *m == 0.0 && (x * s - y * c).abs() < 0.5 {
+                *m = 1.0;
+                covered += 1;
+            }
+        };
+        if s.abs() >= c.abs() {
+            for row in 0..h {
+                near(row as f32 - cy, c, s, cx, w).for_each(|col| mark(row, col));
+            }
+        } else {
+            for col in 0..w {
+                near(col as f32 - cx, s, c, cy, h).for_each(|row| mark(row, col));
             }
         }
-        Ok::<(), super::super::core::error::Error>(())
-    })?;
-    let mut counts = vec![0u64; n_cap + 1];
-    for &f in &first {
-        counts[f as usize] += 1;
+        if covered as f32 / cells >= target {
+            return mask;
+        }
     }
-    let cells = (h * w) as f32;
-    let mut run = 0u64;
-    let coverage = counts
-        .iter()
-        .map(|&n| {
-            run += n;
-            run as f32 / cells
-        })
-        .collect();
-    Ok((first, coverage))
+    vec![1.0; h * w]
 }
 
 pub(super) fn radial(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
@@ -77,16 +90,6 @@ pub(super) fn radial(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     }
     let [_, _, h, w] = ctx.shape;
     let phi0 = f64::from(u.sample(0)?[0]) * std::f64::consts::TAU;
-    let (first, coverage) = spoke_cover(h, w, phi0, ctx.threads)?;
-    let target = (1.0 / r) as f32;
-    let idx = coverage
-        .iter()
-        .position(|&c| c >= target)
-        .unwrap_or(coverage.len());
-    let n = (idx + 1).max(1) as u32;
-    let mask: Vec<f32> = first
-        .iter()
-        .map(|&f| if f < n { 1.0 } else { 0.0 })
-        .collect();
+    let mask = spoke_mask(h, w, phi0, (1.0 / r) as f32);
     through_kspace(ctx, buf, Mul::Real(&mask), Per::Point)
 }

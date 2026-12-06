@@ -11,6 +11,7 @@
 
 use super::super::super::core::scoped_par;
 use super::order::{Ordered, stats_at, stats_of};
+use multiversion::multiversion;
 
 /// What [`stats_bracketed`] found.
 #[derive(Debug, PartialEq, Eq)]
@@ -30,6 +31,7 @@ struct Part<T> {
 }
 
 // Values, not keys, so it vectorises; `-0.0 == 0.0` are adjacent keys, so `[lo, hi]` stays one run.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
 fn pass<T: Ordered, const LO: bool, const HI: bool>(run: &[T], lo: T, hi: T) -> Part<T> {
     let (mut below, mut nan) = (0usize, false);
     let mut inside = Vec::new();

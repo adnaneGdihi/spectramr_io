@@ -17,11 +17,12 @@
 //!   clamped for the phase, as the owner's.
 //!
 //! - D43 `mechanical_vibration` (`catalogue/hardware_gradient.py`): line `ky` (at `t = f32(ky TR)`)
-//!   moves by `s = f32(f64(f32(θ max_amplitude_mm)) sin(2π f t + 2π u1))` px along the axis picked
-//!   per sample (`pe` when `floor(2 u0) = 0`, else `ro`), so k-space gains
-//!   `exp(-2πi (f_pe s_pe + f_ro s_ro))`. Draw `rand`, two uniforms per sample (the owner's
-//!   `per_sample_rand`); natively the call's stream, nested in θ. The owner's `axis` and
-//!   `voxel_mm` are not offered (`axis` collides with the loader's own; 1 mm voxels).
+//!   moves by `s = f32(f64(f32(θ max_amplitude_mm / v)) sin(2π f t + 2π u1))` px along the axis
+//!   picked per sample (`pe` when `floor(2 u0) = 0`, else `ro`), `v` that axis's size from the
+//!   required `voxel_mm` input (`None`: 1 mm), so k-space gains `exp(-2πi (f_pe s_pe + f_ro
+//!   s_ro))`. Draw `rand`, two uniforms per sample (the owner's `per_sample_rand`); natively the
+//!   call's stream, nested in θ. The owner's `axis` is not offered (it collides with the loader's
+//!   own).
 //!
 //! The phase is the owners' float32 product, `(f32(-2π) kx) d` (`-1j 2π` is a complex scalar
 //! promoted to complex64). θ = 0 (and no corrupted line) returns the complexified `x` where the
