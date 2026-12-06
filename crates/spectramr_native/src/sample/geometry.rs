@@ -91,7 +91,7 @@ fn jacobi(mut m: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
 
 /// The polar factor of `rs` restricted to its numerical rank (nibabel's `P[:, keep] @ Qs[keep]`).
 /// Not `core::svd::polar`: that needs a nonsingular matrix; orientation labels need this rank cut.
-fn polar(rs: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
+fn polar_rank_cut(rs: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
     let mut g = [[0.0; 3]; 3];
     for i in 0..3 {
         for j in 0..3 {
@@ -130,7 +130,7 @@ pub fn orientation(a: &Affine) -> Result<[Option<char>; 3]> {
             rs[i][j] = a[i][j] / z;
         }
     }
-    let mut r = polar(rs);
+    let mut r = polar_rank_cut(rs);
     let strength = [0, 1, 2].map(|j| (0..3).map(|i| r[i][j] * r[i][j]).fold(0.0, f64::max));
     let mut order = [0usize, 1, 2];
     order.sort_by(|&x, &y| strength[y].total_cmp(&strength[x])); // stable: ties keep axis order
