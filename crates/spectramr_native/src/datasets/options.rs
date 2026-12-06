@@ -78,6 +78,34 @@ impl<'a> Options<'a> {
         }
     }
 
+    pub fn int(&self, k: &'static str) -> Result<i64> {
+        match self.get(k)? {
+            Meta::Int(i) => Ok(*i),
+            v => Err(self.wrong(k, v, "an int")),
+        }
+    }
+
+    /// A Python float; an int is refused, so the recorded value is the one computed with.
+    pub fn float(&self, k: &'static str) -> Result<f64> {
+        match self.get(k)? {
+            Meta::Float(x) => Ok(*x),
+            v => Err(self.wrong(k, v, "a float")),
+        }
+    }
+
+    /// A list of ints (`float = false`) or of Python floats, each as f64.
+    pub fn numbers(&self, k: &'static str, float: bool) -> Result<Vec<f64>> {
+        let each = |m: &Meta| match (m, float) {
+            (Meta::Int(i), false) => Ok(*i as f64),
+            (Meta::Float(x), true) => Ok(*x),
+            (v, _) => Err(self.wrong(k, v, if float { "a float" } else { "an int" })),
+        };
+        match self.get(k)? {
+            Meta::List(l) => l.iter().map(each).collect(),
+            v => Err(self.wrong(k, v, "a list")),
+        }
+    }
+
     pub fn flag(&self, k: &'static str) -> Result<bool> {
         match self.get(k)? {
             Meta::Bool(b) => Ok(*b),

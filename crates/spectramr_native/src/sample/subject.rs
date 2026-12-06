@@ -82,6 +82,16 @@ impl<'a> Subject<'a> {
         Ok(s)
     }
 
+    /// The entries of a plain-dict item (`flow_sample.py`'s `FlowSample`), which holds no image:
+    /// no subject transform reads it, so the image requirement of [`Subject::new`] does not apply.
+    pub fn fields(entries: Vec<(String, Entry<'a>)>) -> Self {
+        Subject {
+            entries,
+            history: Vec::new(),
+            sync: false,
+        }
+    }
+
     /// Insert or replace (position kept on replace).
     pub fn insert(&mut self, name: String, value: Entry<'a>) {
         match self.entries.iter_mut().find(|(k, _)| *k == name) {

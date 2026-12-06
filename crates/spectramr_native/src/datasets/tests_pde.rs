@@ -1,0 +1,187 @@
+//! Burgers and Darcy against the owner's frozen output (`tests/goldens/pde_golden.npz`, written by
+//! `gen_pde_golden.py`): each stage from the owner's own input (injected draws), within the owner's
+//! sensitivity to a one-ulp change of that input; the Rust draws by a two-sample KS test of one
+//! statistic per item; and the option contract.
+
+use super::super::core::npy::Npy;
+use super::super::core::reader::Reader;
+use super::super::sample::{Array, Meta};
+use super::family::{self, Missing};
+use super::index::Entry;
+use super::steps::selector;
+use super::{burgers, darcy, grf};
+use std::path::Path;
+
+const GOLDEN: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../tests/goldens/pde_golden.npz"
+);
+
+fn golden(key: &str) -> Array<'static> {
+    let src = Npy::open(Path::new(GOLDEN), &selector(None, key)).expect(key);
+    let lay = src.layout();
+    let mut a = Array::zeros_of(lay.dtype, &lay.shape).unwrap();
+    src.read_into(a.bytes_mut().unwrap()).unwrap();
+    a
+}
+
+fn f32s(key: &str) -> Vec<f32> {
+    golden(key).view::<f32>().unwrap().to_vec()
+}
+
+fn f64s(key: &str) -> Vec<f64> {
+    golden(key).view::<f64>().unwrap().to_vec()
+}
+
+fn max_err(a: &[f32], b: &[f32]) -> f64 {
+    assert_eq!(a.len(), b.len());
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| (f64::from(*x) - f64::from(*y)).abs())
+        .fold(0.0, f64::max)
+}
+
+/// Two-sample Kolmogorov-Smirnov statistic.
+pub(super) fn ks2(mut a: Vec<f64>, mut b: Vec<f64>) -> f64 {
+    a.sort_by(f64::total_cmp);
+    b.sort_by(f64::total_cmp);
+    let (mut i, mut j, mut d) = (0, 0, 0.0f64);
+    while i < a.len() && j < b.len() {
+        let v = a[i].min(b[j]);
+        while i < a.len() && a[i] <= v {
+            i += 1;
+        }
+        while j < b.len() && b[j] <= v {
+            j += 1;
+        }
+        d = d.max((i as f64 / a.len() as f64 - j as f64 / b.len() as f64).abs());
+    }
+    d
+}
+
+/// The KS critical value at alpha = 0.001 for samples of `n` and `m`.
+pub(super) fn ks2_bound(n: usize, m: usize) -> f64 {
+    1.95 * ((n + m) as f64 / (n * m) as f64).sqrt()
+}
+
+fn options(kind: &str, n: i64) -> Vec<(String, Meta)> {
+    let mut o = vec![
+        ("resolution".to_owned(), Meta::Int(n)),
+        ("smoothness".to_owned(), Meta::Float(4.0)),
+        ("seed_offset".to_owned(), Meta::Int(0)),
+        ("precision".to_owned(), Meta::Str("single".into())),
+        ("compute".to_owned(), Meta::None),
+    ];
+    let extra: &[(&str, Meta)] = if kind == "pde_burgers" {
+        &[
+            ("length_scale", Meta::Float(0.05)),
+            ("nu", Meta::Float(1e-3)),
+            ("final_time", Meta::Float(1.0)),
+            ("n_steps", Meta::Int(500)),
+        ]
+    } else {
+        &[
+            ("length_scale", Meta::Float(0.2)),
+            ("f_const", Meta::Float(1.0)),
+        ]
+    };
+    o.extend(extra.iter().map(|(k, v)| ((*k).to_owned(), v.clone())));
+    o
+}
+
+/// The `(a, b)` of item `seed` of a family built from `options`.
+fn served(kind: &str, n: i64, seed: usize) -> (Vec<f32>, Vec<f32>) {
+    let f = family::parse(kind, &options(kind, n)).unwrap();
+    let mut e = Entry::new(String::new(), None);
+    e.meta = vec![("file_id".into(), Meta::Str(format!("x_{seed}")))];
+    let item = f.item(seed, &e, &Err(Missing::Scope)).unwrap();
+    let get = |k: &str| {
+        item.subject
+            .image(k)
+            .unwrap()
+            .data()
+            .view::<f32>()
+            .unwrap()
+            .to_vec()
+    };
+    assert_eq!(item.order, ["input", "target", "mri", "file_id"]);
+    (get("input"), get("target"))
+}
+
+#[test]
+fn burgers_matches_the_owner_from_its_own_draws() {
+    for n in [32, 64, 128] {
+        let noise = f32s(&format!("burgers__{n}__noise"));
+        let u0 = f32s(&format!("burgers__{n}__u0"));
+        let field = grf::grf_1d(&noise, 0.05, 4.0).unwrap();
+        let e_grf = max_err(&field, &u0);
+        let ut = burgers::solve(&u0, 1e-3, 1.0, 500);
+        let e_ut = max_err(&ut, &f32s(&format!("burgers__{n}__ut")));
+        let floor = f64s(&format!("burgers__{n}__floor"))[0];
+        eprintln!("burgers n={n}: grf {e_grf:.3e}, solve {e_ut:.3e}, owner floor {floor:.3e}");
+        assert!(e_grf <= 2e-6, "grf {e_grf}");
+        assert!(e_ut <= 2.0 * floor, "solve {e_ut} floor {floor}");
+    }
+}
+
+#[test]
+fn darcy_matches_the_owner_from_its_own_draws() {
+    for n in [16usize, 32, 24] {
+        let noise = f32s(&format!("darcy__{n}__noise"));
+        let a = f32s(&format!("darcy__{n}__a"));
+        let scale = f64s(&format!("darcy__{n}__scale"))[0];
+        let e_grf = max_err(&grf::grf_2d(&noise, n, scale, 4.0).unwrap(), &a);
+        let u = darcy::solve(&a, n, 1.0).unwrap();
+        let e_u = max_err(&u, &f32s(&format!("darcy__{n}__u")));
+        let floor = f64s(&format!("darcy__{n}__floor"))[0];
+        eprintln!("darcy n={n}: grf {e_grf:.3e}, solve {e_u:.3e}, owner floor {floor:.3e}");
+        assert!(e_grf <= 2e-6, "grf {e_grf}");
+        assert!(e_u <= 2.0 * floor, "solve {e_u} floor {floor}");
+    }
+}
+
+#[test]
+fn served_draws_match_the_owner_in_distribution() {
+    let stat = |kind: &str, n: i64, pick: fn(&[f32]) -> f64| -> Vec<f64> {
+        (0..64).map(|s| pick(&served(kind, n, s).1)).collect()
+    };
+    let amax = |x: &[f32]| x.iter().map(|v| f64::from(v.abs())).fold(0.0, f64::max);
+    let max = |x: &[f32]| x.iter().map(|&v| f64::from(v)).fold(f64::MIN, f64::max);
+    for (key, kind, n, pick) in [
+        (
+            "dist__burgers64_max",
+            "pde_burgers",
+            64,
+            amax as fn(&[f32]) -> f64,
+        ),
+        ("dist__darcy16_max", "pde_darcy", 16, max),
+    ] {
+        let owner = f64s(key);
+        let d = ks2(stat(kind, n, pick), owner.clone());
+        eprintln!(
+            "{key}: KS D = {d:.3} (bound {:.3})",
+            ks2_bound(64, owner.len())
+        );
+        assert!(d <= ks2_bound(64, owner.len()), "{key}: D = {d}");
+    }
+}
+
+#[test]
+fn items_are_fixed_per_seed_and_options_are_checked() {
+    assert_eq!(served("pde_darcy", 8, 3), served("pde_darcy", 8, 3));
+    assert_ne!(served("pde_darcy", 8, 3).0, served("pde_darcy", 8, 4).0);
+    let mut o = options("pde_burgers", 16);
+    o.push(("viscosity".into(), Meta::Float(1.0)));
+    let err = family::parse("pde_burgers", &o).err().unwrap().to_string();
+    assert!(err.contains("viscosity"), "{err}");
+    let mut o = options("pde_burgers", 16);
+    o[1].1 = Meta::Int(4);
+    assert!(family::parse("pde_burgers", &o).is_err());
+    let mut o = options("pde_darcy", 2);
+    assert!(family::parse("pde_darcy", &o).is_err());
+    o[2].1 = Meta::Int(-5);
+    o[0].1 = Meta::Int(8);
+    let f = family::parse("pde_darcy", &o).unwrap();
+    let e = Entry::new(String::new(), None);
+    assert!(f.item(1, &e, &Err(Missing::Scope)).is_err());
+}

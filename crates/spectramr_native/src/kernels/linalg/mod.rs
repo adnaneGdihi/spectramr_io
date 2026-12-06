@@ -1,6 +1,7 @@
 //! Dense complex linear algebra of the coil operations (SPEC-DATA-PLANE-001 §4, "dense LA").
 //!
-//! - [`chol::cholesky`]: the lower Cholesky factor of a small real SPD matrix.
+//! - [`chol::cholesky`]: the lower Cholesky factor of a small real SPD matrix; `cholesky_band`
+//!   and `solve_band` the same recurrence on a band matrix.
 //! - [`eigh::Eigh`]: the one Hermitian eigendecomposition (Householder + implicit QL, float64).
 //! - [`gram`]: `x x^H / count` over coil rows, float64 accumulation in a fixed leaf order.
 //! - [`mix`]: a `K x C` coil mixing `y = M x` along the coil axis (whitening and compression).

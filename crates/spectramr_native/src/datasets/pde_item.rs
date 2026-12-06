@@ -1,0 +1,99 @@
+//! What `BurgersDataset` and `DarcyDataset` share (`pde_synthetic.py`): the random-field options,
+//! the item seed, the compute dtype, and the item: `input` and `target` images (identity affine)
+//! held as `plan.as_float`, `mri` a second image over the target's tensor, then the entry's stamps.
+
+use super::super::core::dtype::DType;
+use super::super::core::error::{Error, Result};
+use super::super::sample::array::PlaneElem;
+use super::super::sample::precision::PrecisionPlan;
+use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Subject};
+use super::held::held;
+use super::index::Entry;
+use super::item::{Item, Link};
+use super::options::Options;
+use super::steps::stamp;
+
+/// Grid side, random-field prior and the owner's seed offset.
+pub struct Grf {
+    pub n: usize,
+    pub length_scale: f64,
+    pub smoothness: f64,
+    pub seed_offset: i64,
+}
+
+impl Grf {
+    pub fn read(o: &Options<'_>) -> Result<Self> {
+        let n = o.int("resolution")?;
+        let (length_scale, smoothness) = (o.float("length_scale")?, o.float("smoothness")?);
+        if n < 1 || !length_scale.is_finite() || !smoothness.is_finite() {
+            return Err(Error::Value(format!(
+                "synthetic PDE dataset: resolution={n} must be >= 1, length_scale={length_scale} \
+                 and smoothness={smoothness} finite"
+            )));
+        }
+        Ok(Grf {
+            n: n as usize,
+            length_scale,
+            smoothness,
+            seed_offset: o.int("seed_offset")?,
+        })
+    }
+
+    /// The owner's seed of item `i`, `i + seed_offset` (NumPy refuses a negative one).
+    pub fn seed(&self, i: usize) -> Result<i64> {
+        let s = self.seed_offset.saturating_add(i as i64);
+        if s < 0 {
+            return Err(Error::Value(format!(
+                "item {i} with seed_offset={} has the negative seed {s}",
+                self.seed_offset
+            )));
+        }
+        Ok(s)
+    }
+
+    /// `_compute_dtype`: float64 when the plan holds float64, else float32.
+    pub fn double(&self, plan: &PrecisionPlan) -> bool {
+        plan.float_dtype(DType::F32) == DType::F64
+    }
+}
+
+/// The `(input, target)` vectors as arrays of `shape`.
+pub fn arrays<T: PlaneElem>(
+    (a, b): (Vec<T>, Vec<T>),
+    shape: &[usize],
+) -> Result<(Array<'static>, Array<'static>)> {
+    Ok((Array::owned(shape, a)?, Array::owned(shape, b)?))
+}
+
+/// The owner's `tio.Subject(input=, target=, mri=, file_id=)`, stamps from the entry.
+pub fn pde_item(
+    e: &Entry,
+    plan: &PrecisionPlan,
+    input: Array<'static>,
+    target: Array<'static>,
+) -> Result<Item> {
+    let image = |a: Array<'static>| -> Result<Slot<'static>> {
+        let to = plan.as_float(a.dtype())?;
+        let a = held(a, to)?;
+        Ok(Slot::Image(Image::new(
+            a,
+            None,
+            Kind::Scalar,
+            Domain::Image,
+        )?))
+    };
+    let mut slots = vec![
+        ("input".to_owned(), image(input)?),
+        ("target".to_owned(), image(target)?),
+    ];
+    let links = vec![Link::shared("mri", "target")];
+    let mut order: Vec<String> = vec!["input".into(), "target".into(), "mri".into()];
+    stamp(&mut slots, &mut order, &e.meta);
+    Ok(Item {
+        subject: Subject::new(slots)?,
+        links,
+        order,
+        plain: Vec::new(),
+        notes: Vec::new(),
+    })
+}

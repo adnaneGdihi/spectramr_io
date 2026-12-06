@@ -29,6 +29,8 @@ fn dft_axis(x: &[C64], shape: &[usize], axis: usize, dir: Dir, conv: Conv) -> Ve
         (Conv::Centred, _) => (h, h, 1.0 / (n as f64).sqrt()),
         (Conv::TorchIo, Dir::Forward) => (h, 0, 1.0),
         (Conv::TorchIo, Dir::Inverse) => (0, h, 1.0 / n as f64),
+        (Conv::Plain, Dir::Forward) => (0, 0, 1.0),
+        (Conv::Plain, Dir::Inverse) => (0, 0, 1.0 / n as f64),
     };
     let mut y = vec![C64::new(0.0, 0.0); x.len()];
     for o in 0..outer {
@@ -84,11 +86,13 @@ const CASES: &[(&[usize], &[usize])] = &[
     (&[3, 70, 3], &[1]),
 ];
 
-const KINDS: [(Dir, Conv); 4] = [
+const KINDS: [(Dir, Conv); 6] = [
     (Dir::Forward, Conv::Centred),
     (Dir::Inverse, Conv::Centred),
     (Dir::Forward, Conv::TorchIo),
     (Dir::Inverse, Conv::TorchIo),
+    (Dir::Forward, Conv::Plain),
+    (Dir::Inverse, Conv::Plain),
 ];
 
 #[test]

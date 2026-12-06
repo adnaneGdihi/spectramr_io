@@ -8,14 +8,22 @@
 //!   `steps`, `options`: the steps and the option reader the families share.
 //! - `kspace_h5`, `coil`, `coil_plan`, `held`, `spacing`: `UniversalMRIDataset` on `fastmri_h5` (family A).
 //! - `m4raw`, `m4raw_target`, `nex`: `M4RawRepetitionDataset`'s single-contrast route (family B).
+//! - `burgers`, `darcy` (`grf`, `pde_item`): `BurgersDataset`, `DarcyDataset` (family F, no file).
+//! - `flow` (`flow_phantom`, `flow_mask`): `FlowSyntheticDataset` (family F, no file).
 //!
 //! File decoding goes through the `core` readers with the entry's selection; nothing here
 //! decodes a format.
 
+pub mod burgers;
 pub mod codec;
 pub mod coil;
 pub mod coil_plan;
+pub mod darcy;
 pub mod family;
+pub mod flow;
+pub mod flow_mask;
+pub mod flow_phantom;
+pub mod grf;
 pub mod held;
 pub mod index;
 pub mod item;
@@ -25,6 +33,7 @@ pub mod m4raw_draw;
 pub mod m4raw_target;
 pub mod nex;
 pub mod options;
+pub mod pde_item;
 pub mod spacing;
 pub mod steps;
 
@@ -34,3 +43,7 @@ mod tests;
 mod tests_coil;
 #[cfg(test)]
 mod tests_coil_modes;
+#[cfg(test)]
+mod tests_flow;
+#[cfg(test)]
+mod tests_pde;

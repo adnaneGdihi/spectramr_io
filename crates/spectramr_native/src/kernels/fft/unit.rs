@@ -41,6 +41,7 @@ impl<T: FftReal> UnitPlan<T> {
                     (Conv::Centred, _) => (back, h),
                     (Conv::TorchIo, Dir::Forward) => (0, h),
                     (Conv::TorchIo, Dir::Inverse) => (back, 0),
+                    (Conv::Plain, _) => (0, 0),
                 };
                 Axis {
                     n,
@@ -56,7 +57,8 @@ impl<T: FftReal> UnitPlan<T> {
         let scale = match (conv, dir) {
             (Conv::Centred, _) => Some(T::of(1.0 / big_n.sqrt())),
             (Conv::TorchIo, Dir::Forward) => None,
-            (Conv::TorchIo, Dir::Inverse) => Some(T::of(1.0 / big_n)),
+            (Conv::TorchIo | Conv::Plain, Dir::Inverse) => Some(T::of(1.0 / big_n)),
+            (Conv::Plain, Dir::Forward) => None,
         };
         let tile_len = plan
             .iter()

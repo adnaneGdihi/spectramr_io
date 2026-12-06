@@ -61,6 +61,21 @@ fn meta_in(v: &Bound<'_, PyAny>) -> PyResult<Meta> {
     )))
 }
 
+/// An option value: an entry value, or a Python float (an item stamps no float, an option may).
+fn option_in(v: &Bound<'_, PyAny>) -> PyResult<Meta> {
+    if let Ok(f) = v.cast::<pyo3::types::PyFloat>() {
+        return Ok(Meta::Float(f.value()));
+    }
+    if let Ok(l) = v.cast::<PyList>() {
+        return l
+            .iter()
+            .map(|x| option_in(&x))
+            .collect::<PyResult<_>>()
+            .map(Meta::List);
+    }
+    meta_in(v)
+}
+
 fn pairs_in<T>(
     obj: &Bound<'_, PyAny>,
     f: impl Fn(&Bound<'_, PyAny>) -> PyResult<T>,
@@ -100,7 +115,7 @@ impl DatasetIndex {
         options: &Bound<'_, PyAny>,
         derive: bool,
     ) -> PyResult<Self> {
-        let options = pairs_in(options, meta_in)?;
+        let options = pairs_in(options, option_in)?;
         let mut out = Vec::new();
         for e in entries.try_iter()? {
             let e = e?;
