@@ -1,0 +1,125 @@
+//! Steps the dataset families share: the read of an entry's selection only, the linked files of a
+//! role under a declared missing-file policy, and the stamps in the owner's order.
+
+use super::super::core::error::{Error, Result};
+use super::super::core::hdf5_source::Hdf5Source;
+use super::super::core::reader::Reader;
+use super::super::core::select::{Ax, Form, Selector};
+use super::super::sample::{Array, Entry as Slot, Meta};
+use super::index::Entry;
+use std::path::Path;
+
+/// Dataset `key` of a file, at leading-axis index `slice` or whole.
+pub fn selector(slice: Option<i64>, key: &str) -> Selector {
+    let (items, form, repr) = match slice {
+        Some(s) => (vec![Ax::Int(s)], Form::Tuple, format!("({s},)")),
+        None => (Vec::new(), Form::None, "None".into()),
+    };
+    Selector {
+        items,
+        form,
+        repr,
+        key: Some(key.into()),
+    }
+}
+
+/// The dataset `key` (the entry's slice of it) as an owned array, or `None` when absent.
+pub fn read(path: &str, slice: Option<i64>, key: &str) -> Result<Option<Array<'static>>> {
+    let src = match Hdf5Source::open(Path::new(path), &selector(slice, key)) {
+        Ok(s) => s,
+        Err(Error::Key(_)) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let lay = src.layout();
+    let mut a = Array::zeros_of(lay.dtype, &lay.shape)?;
+    src.read_into(a.bytes_mut()?)?;
+    Ok(Some(a))
+}
+
+/// What a family does with a linked file that cannot be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Missing {
+    /// The item fails with the file's error.
+    Raise,
+    /// The file is dropped and its failure kept, in the owner's `name: ErrorType: message` form.
+    Note,
+}
+
+/// The linked files of one role that were read, their link positions, and the noted failures.
+pub struct Linked {
+    pub arrays: Vec<Array<'static>>,
+    pub positions: Vec<usize>,
+    pub n_links: usize,
+    pub failures: Vec<String>,
+}
+
+fn python_name(e: &Error) -> &'static str {
+    match e {
+        Error::Io(_) => "OSError",
+        Error::Value(_) => "ValueError",
+        Error::Key(_) => "KeyError",
+        Error::Type(_) => "TypeError",
+        Error::Unsupported(_) => "NotImplementedError",
+        Error::Runtime(_) | Error::Index(_) => "RuntimeError",
+    }
+}
+
+/// Dataset `key` of every `role` link of `e` through `get` (the read and its held dtype), in
+/// link order. An out-of-range slice always raises; other failures follow `missing`.
+pub fn read_links(
+    e: &Entry,
+    role: &str,
+    key: &str,
+    missing: Missing,
+    get: impl Fn(&str) -> Result<Option<Array<'static>>>,
+) -> Result<Linked> {
+    let mut out = Linked {
+        arrays: Vec::new(),
+        positions: Vec::new(),
+        n_links: 0,
+        failures: Vec::new(),
+    };
+    let paths = e.links.iter().filter(|(r, _)| r == role).map(|(_, p)| p);
+    for (position, path) in paths.enumerate() {
+        out.n_links += 1;
+        let name = Path::new(path)
+            .file_name()
+            .map_or(path.clone(), |n| n.to_string_lossy().into());
+        let exists = Path::new(path).exists();
+        let got = if exists {
+            get(path)
+        } else {
+            Err(Error::Io(format!("No such file or directory: '{path}'")))
+        };
+        let failure = match got {
+            Ok(Some(a)) => {
+                out.arrays.push(a);
+                out.positions.push(position);
+                continue;
+            }
+            Err(Error::Index(m)) => return Err(Error::Index(m)),
+            _ if missing == Missing::Raise => {
+                return Err(got
+                    .err()
+                    .unwrap_or_else(|| Error::Key(format!("{path}: '{key}'"))));
+            }
+            Ok(None) => format!("{name}: KeyError: '{key}'"),
+            Err(Error::Io(m)) if !exists => format!("{name}: FileNotFoundError: {m}"),
+            Err(err) => format!("{name}: {}: {err}", python_name(&err)),
+        };
+        out.failures.push(failure);
+    }
+    Ok(out)
+}
+
+/// `values` appended as stamps, in their order.
+pub fn stamp<'a>(
+    slots: &mut Vec<(String, Slot<'static>)>,
+    order: &mut Vec<String>,
+    values: impl IntoIterator<Item = &'a (String, Meta)>,
+) {
+    for (k, m) in values {
+        order.push(k.clone());
+        slots.push((k.clone(), Slot::Meta(m.clone())));
+    }
+}

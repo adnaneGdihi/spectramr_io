@@ -1112,6 +1112,15 @@ byte form (`datasets/codec.rs`), so `digest()` (blake2b-256, hex) names it for p
 selection, GIL released, and returns a `sample::Subject` plus the owner's aliases and key order;
 the thin Python class of the owner's name wraps it in plane images (`plane/datasets/`).
 
+Each owner is one `Family` (`datasets/family.rs`): `parse` reads its options through
+`datasets/options.rs` (every option required, an unread name raises), `derive` fills build-time
+values (fastMRI: voxel spacing through `index::derive_each`; M4Raw: nothing, its record pass is the
+owner's), `item(i, entry)` serves item `i`. A registry maps the family name to its constructor;
+`DatasetIndex` holds one boxed family. Shared steps (`datasets/steps.rs`): the read of an entry's
+selection only, the linked files of a role under a declared missing-file policy (`Raise`, or
+`Note` as M4Raw's repetitions), and the stamps in the owner's order; the held dtype (`held.rs`)
+and the coil modes (`coil.rs`) are steps too. A new dataset adds one `Family` and one registry row.
+
 Families (rows share index and item logic): **A** fastMRI-style k-space HDF5; **B** M4Raw
 (repetitions, triplets, pair draws, stores); **C** paired low/high field and cross-field; **D**
 NIfTI/ITK volumes (field maps, quantitative, cine, bSSFP, fMRI); **E** DICOM series; **F** synthetic

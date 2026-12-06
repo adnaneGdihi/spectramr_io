@@ -6,22 +6,16 @@
 //! `get(i, ...)` reads and builds item `i` with the GIL released and hands it back as one plane
 //! `Subject` (`datasets_item`).
 
-use super::super::datasets::coil::CoilMode;
-use super::super::datasets::index::{Entry, Index, derive_each};
+use super::super::datasets::family::{self, Family};
+use super::super::datasets::index::{Entry, Index};
 use super::super::datasets::kspace_h5;
-use super::super::datasets::options::Options as Opts;
-use super::super::datasets::{m4raw, m4raw_target};
 use super::super::sample::Meta;
-use super::super::sample::precision::PrecisionPlan;
 use super::datasets_item::{Classes, subject};
 use super::plane::err;
 use numpy::{PyReadonlyArrayDyn, PyUntypedArrayMethods};
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyTuple};
-
-const UNIVERSAL: &str = "universal_fastmri_h5";
-const FAMILIES: [&str; 2] = [UNIVERSAL, "m4raw_repetition"];
 
 fn meta_in(v: &Bound<'_, PyAny>) -> PyResult<Meta> {
     if v.is_none() {
@@ -70,36 +64,16 @@ fn pairs_in<T>(
         .collect()
 }
 
-/// What a family serves its items with.
-enum Serve {
-    Universal(CoilMode),
-    M4Raw(m4raw_target::Options),
-}
-
 #[pyclass(name = "DatasetIndex", module = "spectramr_native", frozen)]
 pub struct DatasetIndex {
     index: Index,
-    serve: Serve,
-    plan: PrecisionPlan,
+    family: Box<dyn Family>,
 }
 
 impl DatasetIndex {
     fn of(index: Index) -> PyResult<Self> {
-        if !FAMILIES.contains(&index.family.as_str()) {
-            return Err(PyValueError::new_err(format!(
-                "unknown dataset family {:?}; known: {FAMILIES:?}",
-                index.family
-            )));
-        }
-        let o = Opts::new(&index.family, &index.options);
-        let plan = o.precision().map_err(err)?;
-        let serve = if index.family == UNIVERSAL {
-            Serve::Universal(CoilMode::read(&o).map_err(err)?)
-        } else {
-            Serve::M4Raw(m4raw_target::Options::parse(&o).map_err(err)?)
-        };
-        o.finish().map_err(err)?;
-        Ok(DatasetIndex { index, serve, plan })
+        let family = family::parse(&index.family, &index.options).map_err(err)?;
+        Ok(DatasetIndex { index, family })
     }
 }
 
@@ -128,20 +102,18 @@ impl DatasetIndex {
             entry.meta = pairs_in(&t.get_item(4)?, meta_in)?;
             out.push(entry);
         }
-        if derive && family == UNIVERSAL {
-            py.detach(|| {
-                derive_each(
-                    &mut out,
-                    |e| (e.path.clone(), e.slice.is_some()),
-                    |e| kspace_h5::derive(&e.path, e.slice),
-                )
-            })
-            .map_err(err)?;
+        let built = family::parse(&family, &options).map_err(err)?;
+        if derive {
+            py.detach(|| built.derive(&mut out)).map_err(err)?;
         }
-        DatasetIndex::of(Index {
+        let index = Index {
             family,
             options,
             entries: out,
+        };
+        Ok(DatasetIndex {
+            index,
+            family: built,
         })
     }
 
@@ -199,12 +171,7 @@ impl DatasetIndex {
         notes: Option<Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let e = self.index.entry(i).map_err(err)?;
-        let item = py
-            .detach(|| match &self.serve {
-                Serve::Universal(coil) => kspace_h5::item(e, *coil, &self.plan),
-                Serve::M4Raw(o) => m4raw::item(i, e, o, &self.plan),
-            })
-            .map_err(err)?;
+        let item = py.detach(|| self.family.item(i, e)).map_err(err)?;
         if let Some(f) = notes.filter(|_| !item.notes.is_empty()) {
             f.call1((item.notes.clone(),))?;
         }

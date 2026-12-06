@@ -101,3 +101,31 @@ def test_a_declared_shape_past_the_file_raises_before_allocating(tmp_path):
     idx = native.DatasetIndex(FAMILY, [(str(path), None, "g", [], [])], OPTIONS)
     with pytest.raises(OSError, match="cannot hold"):
         _get(idx, 0)
+
+
+M4RAW_OPTIONS = [
+    ("use_repetitions", True),
+    ("target_mode", "complex_mean"),
+    ("nex_target_exclude_input", False),
+    ("nex_fallback", "error"),
+    ("coil_processing_mode", "none"),
+    ("emit_alternate_input", False),
+    ("emit_heldout_repetitions", False),
+    ("emit_target_alt", False),
+    ("repetition_stack", False),
+    ("precision", "single"),
+    ("compute", None),
+]
+
+
+@pytest.mark.parametrize(
+    "family, options", [(FAMILY, OPTIONS), ("m4raw_repetition", M4RAW_OPTIONS)]
+)
+def test_each_family_refuses_an_unknown_a_missing_and_a_repeated_option(family, options):
+    native.DatasetIndex(family, [], options)
+    with pytest.raises(ValueError, match="does not take the option"):
+        native.DatasetIndex(family, [], [*options, ("bogus", 1)])
+    with pytest.raises(ValueError, match="precision is required"):
+        native.DatasetIndex(family, [], [o for o in options if o[0] != "precision"])
+    with pytest.raises(ValueError, match="given twice"):
+        native.DatasetIndex(family, [], [*options, options[0]])

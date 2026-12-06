@@ -21,42 +21,19 @@ use super::super::core::error::{Error, Result};
 use super::super::core::hdf5;
 use super::super::core::hdf5_source::Hdf5Source;
 use super::super::core::reader::Reader;
-use super::super::core::select::{Ax, Form, Selector, out_shape, resolve};
+use super::super::core::select::{out_shape, resolve};
 use super::super::sample::layout::permute_bytes;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
 use super::coil::{self, CoilMode};
+use super::family::Family;
 use super::held::{held, held_kspace};
-use super::index::Entry;
+use super::index::{Entry, derive_each};
 use super::item::{Item, Link};
+use super::options::Options;
 use super::spacing::inplane_spacing;
+use super::steps::{read, selector, stamp};
 use std::path::Path;
-
-fn selector(slice: Option<i64>, key: &str) -> Selector {
-    let (items, form, repr) = match slice {
-        Some(s) => (vec![Ax::Int(s)], Form::Tuple, format!("({s},)")),
-        None => (Vec::new(), Form::None, "None".into()),
-    };
-    Selector {
-        items,
-        form,
-        repr,
-        key: Some(key.into()),
-    }
-}
-
-/// The dataset `key` (the entry's slice of it) as an owned array, or `None` when absent.
-pub(super) fn read(path: &str, slice: Option<i64>, key: &str) -> Result<Option<Array<'static>>> {
-    let src = match Hdf5Source::open(Path::new(path), &selector(slice, key)) {
-        Ok(s) => s,
-        Err(Error::Key(_)) => return Ok(None),
-        Err(e) => return Err(e),
-    };
-    let lay = src.layout();
-    let mut a = Array::zeros_of(lay.dtype, &lay.shape)?;
-    src.read_into(a.bytes_mut()?)?;
-    Ok(Some(a))
-}
 
 /// `_fastmri_to_torchio`'s `(C, H, W, D)` shape and the permutation that reaches it.
 fn tio_plan(shape: &[usize], single_slice: bool) -> Result<([usize; 4], Option<[usize; 4]>)> {
@@ -226,10 +203,7 @@ pub fn item(e: &Entry, mode: CoilMode, plan: &PrecisionPlan) -> Result<Item> {
     }
     let mut order: Vec<String> = slots.iter().map(|(k, _)| k.clone()).collect();
     order.extend(links.iter().map(|l| l.name.clone()));
-    for (k, m) in e.derived.iter().chain(&e.meta) {
-        order.push(k.clone());
-        slots.push((k.clone(), Slot::Meta(m.clone())));
-    }
+    stamp(&mut slots, &mut order, e.derived.iter().chain(&e.meta));
     Ok(Item {
         subject: Subject::new(slots)?,
         links,
@@ -237,4 +211,33 @@ pub fn item(e: &Entry, mode: CoilMode, plan: &PrecisionPlan) -> Result<Item> {
         plain: Vec::new(),
         notes: Vec::new(),
     })
+}
+
+/// `UniversalMRIDataset` on `fastmri_h5`: the coil mode and precision plan every item is served
+/// with; the build reads each distinct file's header once for its voxel spacing.
+pub struct Universal {
+    coil: CoilMode,
+    plan: PrecisionPlan,
+}
+
+impl Family for Universal {
+    fn parse(o: &Options<'_>) -> Result<Self> {
+        let plan = o.precision()?;
+        Ok(Universal {
+            coil: CoilMode::read(o)?,
+            plan,
+        })
+    }
+
+    fn derive(&self, entries: &mut [Entry]) -> Result<()> {
+        derive_each(
+            entries,
+            |e| (e.path.clone(), e.slice.is_some()),
+            |e| derive(&e.path, e.slice),
+        )
+    }
+
+    fn item(&self, _i: usize, e: &Entry) -> Result<Item> {
+        item(e, self.coil, &self.plan)
+    }
 }

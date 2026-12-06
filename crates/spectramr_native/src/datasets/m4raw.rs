@@ -25,13 +25,14 @@ use super::super::sample::layout::complex_to_channel_stacked;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
 use super::coil::as_float;
+use super::family::Family;
 use super::held::held_kspace;
 use super::index::Entry;
 use super::item::{Item, Link};
-use super::kspace_h5::read;
 use super::m4raw_target::{Options, Reps, extras, target};
+use super::options::Options as Opts;
+use super::steps::{Linked, Missing, read, read_links, stamp};
 use num_complex::Complex;
-use std::path::Path;
 
 /// The skip the owner's `__getitem__` turns into its validation-split error.
 pub(super) fn skip(idx: usize, why: String) -> Error {
@@ -39,17 +40,6 @@ pub(super) fn skip(idx: usize, why: String) -> Error {
         "[M4Raw] idx={idx} is unreadable and this split does not substitute groups \
          (validation/test): {why}"
     ))
-}
-
-fn python_name(e: &Error) -> &'static str {
-    match e {
-        Error::Io(_) => "OSError",
-        Error::Value(_) => "ValueError",
-        Error::Key(_) => "KeyError",
-        Error::Type(_) => "TypeError",
-        Error::Unsupported(_) => "NotImplementedError",
-        Error::Runtime(_) | Error::Index(_) => "RuntimeError",
-    }
 }
 
 /// A read repetition held as complex, a slice read given its leading slice axis back.
@@ -61,36 +51,6 @@ fn held(a: Array<'static>, slice: Option<i64>, plan: &PrecisionPlan) -> Result<A
     let mut s = vec![1];
     s.extend_from_slice(a.shape());
     a.reshaped(&s)
-}
-
-/// Every repetition that loads, with its link position, and the failures in the owner's form.
-fn load(e: &Entry, plan: &PrecisionPlan) -> Result<(Vec<Array<'static>>, Vec<usize>, Vec<String>)> {
-    let (mut reps, mut loaded, mut failures) = (Vec::new(), Vec::new(), Vec::new());
-    let paths = e.links.iter().filter(|(r, _)| r == "rep").map(|(_, p)| p);
-    for (position, path) in paths.enumerate() {
-        let name = Path::new(path)
-            .file_name()
-            .map_or(path.clone(), |n| n.to_string_lossy().into());
-        let got = if Path::new(path).exists() {
-            read(path, e.slice, "kspace")
-                .and_then(|a| a.map(|a| held(a, e.slice, plan)).transpose())
-        } else {
-            Err(Error::Io(format!("No such file or directory: '{path}'")))
-        };
-        match got {
-            Ok(Some(a)) => {
-                reps.push(a);
-                loaded.push(position);
-            }
-            Ok(None) => failures.push(format!("{name}: KeyError: 'kspace'")),
-            Err(Error::Index(m)) => return Err(Error::Index(m)),
-            Err(Error::Io(m)) if !Path::new(path).exists() => {
-                failures.push(format!("{name}: FileNotFoundError: {m}"))
-            }
-            Err(err) => failures.push(format!("{name}: {}: {err}", python_name(&err))),
-        }
-    }
-    Ok((reps, loaded, failures))
 }
 
 /// `(S, C, H, W)` (or `(S, H, W)`) complex as `(2C, H, W, S)` real `[Re c0, Im c0, ..]`.
@@ -195,10 +155,7 @@ where
             order.push(flag.1.clone());
         }
     }
-    for (k, m) in &e.meta {
-        order.push(k.clone());
-        slots.push((k.clone(), Slot::Meta(m.clone())));
-    }
+    stamp(&mut slots, &mut order, &e.meta);
     Ok(Item {
         subject: Subject::new(slots)?,
         links,
@@ -210,8 +167,15 @@ where
 
 /// Item `idx` of entry `e`.
 pub fn item(idx: usize, e: &Entry, o: &Options, plan: &PrecisionPlan) -> Result<Item> {
-    let n_paths = e.links.iter().filter(|(r, _)| r == "rep").count();
-    let (arrays, loaded, failures) = load(e, plan)?;
+    let get = |p: &str| {
+        read(p, e.slice, "kspace").and_then(|a| a.map(|a| held(a, e.slice, plan)).transpose())
+    };
+    let Linked {
+        arrays,
+        positions: loaded,
+        n_links: n_paths,
+        failures,
+    } = read_links(e, "rep", "kspace", Missing::Note, get)?;
     let contrast = match e.meta.iter().find(|(k, _)| k == "contrast") {
         Some((_, Meta::Str(c))) => c.clone(),
         _ => "UNKNOWN".into(),
@@ -253,5 +217,30 @@ pub fn item(idx: usize, e: &Entry, o: &Options, plan: &PrecisionPlan) -> Result<
         DType::C64 => build::<f32>(idx, e, o, plan, l),
         DType::C128 => build::<f64>(idx, e, o, plan, l),
         d => Err(Error::Type(format!("M4Raw k-space held as {}", d.name()))),
+    }
+}
+
+/// `M4RawRepetitionDataset`'s single-contrast route: its target and extras options and precision
+/// plan. Nothing is derived at build: the owner's record pass reads the header shapes.
+pub struct M4Raw {
+    options: Options,
+    plan: PrecisionPlan,
+}
+
+impl Family for M4Raw {
+    fn parse(o: &Opts<'_>) -> Result<Self> {
+        let plan = o.precision()?;
+        Ok(M4Raw {
+            options: Options::parse(o)?,
+            plan,
+        })
+    }
+
+    fn derive(&self, _entries: &mut [Entry]) -> Result<()> {
+        Ok(())
+    }
+
+    fn item(&self, i: usize, e: &Entry) -> Result<Item> {
+        item(i, e, &self.options, &self.plan)
     }
 }

@@ -4,6 +4,8 @@
 //!
 //! - `index`, `codec`: the entries, their canonical bytes and digest.
 //! - `item`: a `sample::Subject` plus the owner's aliases and key order.
+//! - `family`: the `Family` trait (parse, derive, item) and the name-to-constructor registry;
+//!   `steps`, `options`: the steps and the option reader the families share.
 //! - `kspace_h5`, `coil`, `coil_plan`, `held`, `spacing`: `UniversalMRIDataset` on `fastmri_h5` (family A).
 //! - `m4raw`, `m4raw_target`, `nex`: `M4RawRepetitionDataset`'s single-contrast route (family B).
 //!
@@ -13,6 +15,7 @@
 pub mod codec;
 pub mod coil;
 pub mod coil_plan;
+pub mod family;
 pub mod held;
 pub mod index;
 pub mod item;
@@ -22,6 +25,7 @@ pub mod m4raw_target;
 pub mod nex;
 pub mod options;
 pub mod spacing;
+pub mod steps;
 
 #[cfg(test)]
 mod tests;
