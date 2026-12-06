@@ -648,6 +648,26 @@ i5-1145G7, one niced process per thread count (ms, owner / plane):
 The plane gains little from four threads: the per-call copy-on-write copy and its
 materialisation are serial and were not profiled. Not measured: the cluster, file-backed subjects.
 
+Rows 43, 46, 47 and the homomorphic correction on one `float32` `input` (`(1, 256, 256, 64)`;
+homomorphic `(1, 256, 256, 160)`, kernel 31; B0 also `complex64`), a fresh subject per call,
+native draws, owner = the `data/transforms` class. Median of 5 after 1 warm-up, i5-1145G7, one
+niced child process per row, backend and thread count (`torch.set_num_threads` for the owner,
+`RAYON_NUM_THREADS` for the plane); peak RSS is the child's `ru_maxrss`, about 0.95 GiB of it the
+torch and torchio imports (ms owner / plane; MiB owner / plane):
+
+| row | 1 thread | 4 threads | peak RSS |
+|---|---|---|---|
+| 43 `RandomMotionBlur(0.5, 5)` | 270.5 / 149.1 | 106.2 / 53.2 | 1314 / 952 |
+| 46 `RandomB0Distortion` float32 | 302.5 / 136.9 | 208.8 / 136.8 | 1244 / 1017 |
+| 46 `RandomB0Distortion` complex64 | 445.1 / 335.0 | 304.2 / 230.7 | 1340 / 1128 |
+| 47 `ResolutionDegradation((0.5,))` | 138.5 / 76.0 | 70.2 / 91.2 | 1101 / 968 (1017 at 4) |
+| `HomomorphicBiasFieldCorrection()` | 5527.4 / 520.0 | 1742.1 / 397.4 | 1885 / 1624 |
+
+B0 float32 does not scale: one channel runs the plane-parallel sampler on one thread (fixed by
+the trunk's row-parallel `grid_sample_3d` at the merge). Row 47 is slower at four threads than
+at one; not profiled. Not measured: `kernels::interp::bilinear` and `SmartGeometric` alone,
+`kernels::conv::dense` outside row 43, the cluster, other CPUs.
+
 Shared owners the stages call (one implementation each): `kernels::fft::fft2c` (centred 2-D FFT
 of `(N, H, W, D)` in place, also behind `degrade/kspace.rs`; `kernels/fft/tests_fft2c.rs` holds
 it bitwise to the former permute path), `kernels::norm::{scale::patch_scale, robust}` (stage and

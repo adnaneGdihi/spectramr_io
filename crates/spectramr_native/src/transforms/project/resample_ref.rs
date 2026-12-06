@@ -5,7 +5,8 @@
 //! moved last (`remove_image` + `add_image`), so a `LabelMap` becomes a `ScalarImage` (owner's
 //! behaviour, kept). The shell walks the images, decides the branch with the owner's affine test
 //! and runs the affine-aware branch as the plane `Resample`. Bitwise in every dtype.
-//! Peak memory: the cropped and the padded image (none for the same-shape branch).
+//! Peak memory: the cropped and the padded image (the same-shape branch clones the data once).
+//! SIMD: none; crop and pad are row copies (no SIMD variant).
 
 use super::super::super::core::error::Result;
 use super::super::super::kernels::math::pad::PadMode;

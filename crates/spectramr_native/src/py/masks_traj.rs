@@ -165,6 +165,13 @@ fn sle_budget_mask_into(
     mut out: PyReadwriteArray2<'_, u8>,
     allowed: Option<PyReadonlyArray2<'_, u8>>,
 ) -> PyResult<usize> {
+    for (t, f) in &batches {
+        no_overlap(py, t.as_any(), out.as_any())?;
+        no_overlap(py, f.as_any(), out.as_any())?;
+    }
+    if let Some(a) = &allowed {
+        no_overlap(py, a.as_any(), out.as_any())?;
+    }
     let (h, w) = (out.shape()[0], out.shape()[1]);
     let steps = batches.first().map_or(1, |b| b.0.shape()[1]) - 1;
     let owned: Vec<(Vec<f32>, Vec<u8>)> = batches

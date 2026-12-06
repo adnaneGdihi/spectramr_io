@@ -20,7 +20,9 @@
 //! precisions raise by name. No draws. Peak memory: decomposition five float64 copies of the
 //! image (magnitude, log, two smoothing passes, bias) plus its two outputs; correction nine
 //! (magnitude, mask, masked log, two passes for each of two smoothings, bias, the image in
-//! float64) plus its two outputs.
+//! float64) plus its two outputs. SIMD: the smoothing passes are `kernels::conv`'s multiversioned
+//! correlate (AVX2/AVX-512) and the complex magnitude `magnitude_threads`; the per-element
+//! `ln`/`exp`, masks and the float32 roundings are scalar loops (no SIMD variant).
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};

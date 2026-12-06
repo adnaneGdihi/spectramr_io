@@ -8,7 +8,7 @@ use super::super::super::kernels::math::gather::unravel;
 use super::super::super::rng::Stream;
 use super::super::super::sampling::{aggregate, grid, weighted};
 use super::super::alloc;
-use super::super::plane::{dispatch, dtype_name, err};
+use super::super::plane::{dispatch, dtype_name, err, no_overlap};
 use super::tensor::{alloc as new_tensor, readable, torch, view};
 use super::working::{Work, working};
 use numpy::{
@@ -206,6 +206,7 @@ fn plane_aggregate_paste(
     overlap: [usize; 3],
     padded: bool,
 ) -> PyResult<()> {
+    no_overlap(py, batch, out)?;
     let d = dtype_name("out", out)?;
     dispatch!(d, "GridAggregator", |T| {
         let b: PyReadonlyArrayDyn<'_, T> = batch.extract()?;
@@ -239,6 +240,13 @@ fn plane_aggregate_add(
     locations: Vec<[usize; 6]>,
     window: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<()> {
+    for (a, b) in [(batch, out), (batch, mask), (mask, out)] {
+        no_overlap(py, a, b)?;
+    }
+    if let Some(w) = window {
+        no_overlap(py, w, out)?;
+        no_overlap(py, w, mask)?;
+    }
     let d = dtype_name("out", out)?;
     dispatch!(d, "GridAggregator average/hann", |T| {
         let b: PyReadonlyArrayDyn<'_, T> = batch.extract()?;
