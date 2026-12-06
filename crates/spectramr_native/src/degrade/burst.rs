@@ -15,9 +15,10 @@
 
 use super::super::core::error::{Error, Result, positive};
 use super::super::kernels::fft::Dir;
+use super::super::kernels::math::elementwise::mul_real;
 use super::draws::Kind;
 use super::kspace::{Steps, fft2c, planes};
-use super::noise::{add_scaled, sample_rms};
+use super::noise::sample_rms;
 use super::{Applied, C32, Ctx};
 
 pub(super) fn emi_burst(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
@@ -72,8 +73,9 @@ pub(super) fn emi_burst(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             re.fill(from, &mut tmp.f)?;
             im.fill(from, &mut tmp.g)?;
             let row = &mut plane[(starts[s] + t) * w..][..w];
+            // The owner's `scatter_add` adds the parts as they are, not in torch's complex alpha form.
             for ((z, &a), &bb) in row.iter_mut().zip(&tmp.f).zip(&tmp.g) {
-                add_scaled(z, C32::new(a, bb), Some(unit), sigma);
+                *z += mul_real(mul_real(C32::new(a, bb), unit), sigma);
             }
         }
         Ok(())

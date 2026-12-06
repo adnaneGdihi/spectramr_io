@@ -16,7 +16,8 @@
 //!
 //! Draws: two normal fields per sample, first then second (owner: `per_sample_normal_pair`, or
 //! two whole-tensor `randn` for core). Equivalence given the owner's draws: D2 and the core
-//! additions are bitwise in the owner's float32 order; D1 differs by the FFT round trip and the
+//! additions are bitwise in the owner's float32 order, a complex addition in torch's `a + alpha b`
+//! form ([`add_scaled`]), non-finite parts included; D1 differs by the FFT round trip and the
 //! RMS sum order (`FFT_RTOL` in the tests); the core sigma by torch's std rounding (an ulp of
 //! sigma). Peak memory: D1 with injected draws one complex copy of the noise; D2 none beyond the
 //! magnitude; core one float32 magnitude copy for the std.
@@ -24,7 +25,7 @@
 use super::super::core::error::Result;
 use super::super::kernels::fft::Dir;
 use super::super::kernels::math::elementwise::{
-    CHUNK, clamp, magnitude_threads, mul_real, sign, try_for_chunks,
+    CHUNK, add_alpha, clamp, magnitude_threads, mul_real, sign, try_for_chunks,
 };
 use super::super::kernels::math::reduce::{Ddof, std, sum_sq_f64};
 use super::super::kernels::select::quantile::{QUANTILE_MAX_ELEMS, quantile_torch_threads};
@@ -107,14 +108,16 @@ pub(super) fn add_noise_at(
     Ok(())
 }
 
-/// `d += w g`, `w` first times `unit` when given, each a [`mul_real`]: the one complex-noise add.
+/// `d + w g` as torch adds complex tensors ([`add_alpha`]: an infinite part of `w g` makes the
+/// other part NaN), `w` first times `unit` when given, each a [`mul_real`]: the one complex-noise
+/// add.
 #[inline(always)]
 pub(super) fn add_scaled(d: &mut C32, w: C32, unit: Option<f32>, g: f32) {
     let w = match unit {
         Some(u) => mul_real(w, u),
         None => w,
     };
-    *d += mul_real(w, g);
+    *d = add_alpha(*d, mul_real(w, g));
 }
 
 pub(super) fn complex_gaussian(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
@@ -243,7 +246,8 @@ fn core_apply(ctx: &Ctx, mut out: DataMut, rician: bool) -> Result<()> {
                 for k in at..at + len {
                     let v = &mut piece[k];
                     if rician {
-                        *v += C32::new(a[k] * sigma, b[k] * sigma);
+                        // The owner scales each real part, then adds the complex tensor.
+                        *v = add_alpha(*v, C32::new(a[k] * sigma, b[k] * sigma));
                     } else {
                         add_scaled(v, C32::new(a[k], b[k]), None, sigma);
                     }
