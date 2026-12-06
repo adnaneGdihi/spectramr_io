@@ -1,0 +1,55 @@
+//! Per family, the options its Python owner serves and the family does not yet, in the order the
+//! shells check them (`family::Planned`). Porting an option removes its row here.
+
+use super::family::Planned;
+
+/// `UniversalMRIDataset` (`universal_fastmri_h5`).
+pub const UNIVERSAL: Planned = Planned {
+    class: "UniversalMRIDataset",
+    owner: "universal_dataset.py",
+    options: &[
+        ("io_strategy", "io_strategy={value}"),
+        ("paired_io_strategy", "paired_io_strategy={value}"),
+        ("image_domain_crop_or_pad", "image_domain_crop_or_pad"),
+        ("coil_maps_missing", "coil_map_source with missing={value}"),
+        (
+            "sensitivity_path",
+            "loading sensitivity_path (the owner drops it silently)",
+        ),
+    ],
+};
+
+/// `M4RawRepetitionDataset` (`m4raw_repetition`).
+pub const M4RAW: Planned = Planned {
+    class: "M4RawRepetitionDataset",
+    owner: "m4raw_dataset.py",
+    options: &[
+        (
+            "single_contrast",
+            "the cross-contrast route (single_contrast={value})",
+        ),
+        ("split_target_mode", "target_mode={value}"),
+        (
+            "nex_registration_without_store",
+            "nex_registration={value} without nex_shift_root (the owner estimates the shifts \
+             per worker)",
+        ),
+        (
+            "coil_maps_missing",
+            "coil_maps_missing={value} (ESPIRiT runs per item in the owner)",
+        ),
+        (
+            "noise_covariance_fit",
+            "the published noise_covariance without noise_covariance_root (the owner fits it \
+             per worker)",
+        ),
+        (
+            "substitute_unreadable_groups",
+            "substitute_unreadable_groups",
+        ),
+        (
+            "snapshot_records",
+            "the loader's snapshot records (m4raw_repetitions and the two after it)",
+        ),
+    ],
+};

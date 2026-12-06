@@ -96,6 +96,13 @@ impl DatasetIndex {
         })
     }
 
+    /// Raises `NotImplementedError` for the first of `options` (each one an option the owner
+    /// serves and `family` plans) and `ValueError` for a name `family` does not plan.
+    #[staticmethod]
+    fn refuse(family: &str, options: &Bound<'_, PyAny>) -> PyResult<()> {
+        family::refuse(family, &pairs_in(options, loose)?).map_err(err)
+    }
+
     #[staticmethod]
     fn from_bytes(bytes: &[u8]) -> PyResult<Self> {
         DatasetIndex::of(Index::decode(bytes).map_err(err)?)

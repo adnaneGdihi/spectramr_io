@@ -124,6 +124,14 @@ pub fn scalar_str(e: &Entry<'_>) -> Option<String> {
     })
 }
 
+/// Python's `repr(value)` of a scalar metadata value; `None` for any other value.
+pub fn scalar_repr(m: &Meta) -> Option<String> {
+    match m {
+        Meta::Str(v) => Some(string(v)),
+        m => scalar_str(&Entry::Meta(m.clone())),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
