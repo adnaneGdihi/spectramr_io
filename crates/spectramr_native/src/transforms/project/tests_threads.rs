@@ -375,6 +375,7 @@ fn motion_blur_b0_and_resolution_give_the_same_bytes_at_one_and_four_threads() {
                 thicknesses: vec![],
                 keys: vec!["input".into()],
                 profiles: vec![],
+                run_seed: None,
                 given: None,
             }),
         ),

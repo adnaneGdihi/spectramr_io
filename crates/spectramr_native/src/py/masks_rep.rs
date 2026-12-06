@@ -74,6 +74,8 @@ fn rep_trajectory_m1_into(
     mut out: PyReadwriteArray2<'_, u8>,
     params: Option<Bound<'_, PyDict>>,
 ) -> PyResult<()> {
+    no_overlap(py, grid.as_any(), out.as_any())?;
+    no_overlap(py, calib.as_any(), out.as_any())?;
     let h = grid.shape()[0];
     let build = ordering(kind, h, grid.shape()[1], params.as_ref())?;
     let (g, c) = (c_slice("grid", &grid)?, c_slice("calib", &calib)?);

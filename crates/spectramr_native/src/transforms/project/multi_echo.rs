@@ -5,7 +5,8 @@
 //! permutes it back. Owner behaviour kept: a 3-D echo gains a channel axis but a 4-D one is
 //! concatenated on its first spatial axis (`multi_echo.py:101-103`), and the new `input` has an
 //! identity affine. Bitwise given the reader's voxels (the owner's `get_fdata` then the cast).
-//! Peak memory: the stacked output plus one cast echo.
+//! Peak memory: the stacked output plus one cast echo. SIMD: none; the casts and the permute are
+//! element copies (no SIMD variant), bounded by memory bandwidth.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};

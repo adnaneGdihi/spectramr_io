@@ -2,12 +2,11 @@
 //! (`coil_sensitivity.py:714-735`), the per-slice estimate and the stamps.
 
 use super::super::super::coils::espirit::{Espirit, espirit_threads};
-use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
-use super::super::super::kernels::math::elementwise::magnitude_threads;
 use super::super::super::kernels::math::permute::permute_threads;
 use super::super::super::masks::rules::centred;
 use super::super::super::sample::array::Array;
+use super::super::super::sample::cast::magnitude;
 use super::super::super::sample::image::{Domain, Image, Kind};
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
@@ -74,18 +73,6 @@ impl EspiritSensitivity {
     }
 }
 
-fn magnitude(maps: &Array<'_>, t: usize) -> Result<Array<'static>> {
-    let sh = maps.shape();
-    if maps.dtype() == DType::C128 {
-        let mut m = vec![0f64; maps.len()];
-        magnitude_threads(maps.view::<Complex<f64>>()?, &mut m, t)?;
-        return Array::owned(sh, m);
-    }
-    let mut m = vec![0f32; maps.len()];
-    magnitude_threads(maps.view::<Complex32>()?, &mut m, t)?;
-    Array::owned(sh, m)
-}
-
 impl Stage for EspiritSensitivity {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         let t = ctx.threads;
@@ -100,8 +87,7 @@ impl Stage for EspiritSensitivity {
             if !self.strict {
                 return Ok(());
             }
-            let mut keys: Vec<String> = s.keys().map(str::to_string).collect();
-            keys.sort();
+            let keys: Vec<String> = s.sorted_keys().into_iter().map(str::to_string).collect();
             return Err(Error::Value(format!(
                 "espirit_sensitivity found no k-space to calibrate from (looked for {}, subject \
                  has {}). Returning the subject unchanged would leave a consumer's maps absent \

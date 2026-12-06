@@ -3,6 +3,7 @@
 
 use super::alloc::zeros;
 use super::core::poisson::{self, Geometry, MaskProblem};
+use super::plane::no_overlap;
 use numpy::{
     PyArray1, PyArray2, PyArray3, PyArrayMethods, PyReadonlyArray2, PyReadwriteArray3,
     PyUntypedArrayMethods,
@@ -59,6 +60,7 @@ fn poisson_disc_into(
     first_index: u64,
     density_slope: f64,
 ) -> PyResult<()> {
+    no_overlap(py, allowed.as_any(), out.as_any())?;
     poisson::check_params(radius, density_slope).map_err(err)?;
     let (a, h, w) = grid("allowed", &allowed)?;
     let (dst, _) = batch_out(&mut out, h, w, first_index)?;
@@ -111,6 +113,8 @@ fn poisson_masks_into<'py>(
     first_index: u64,
     density_slope: f64,
 ) -> PyResult<Bound<'py, PyArray1<u32>>> {
+    no_overlap(py, support.as_any(), out.as_any())?;
+    no_overlap(py, calib.as_any(), out.as_any())?;
     let (s, h, w) = grid("support", &support)?;
     let (c, hc, wc) = grid("calib", &calib)?;
     if (hc, wc) != (h, w) {

@@ -171,6 +171,19 @@ pub fn same_len(a: usize, b: usize) -> Result<()> {
     Ok(())
 }
 
+/// numpy's `x ** p` for float64 operands: its fast paths for 0, 1, 2, 0.5 and -1, else `pow`
+/// (an integer exponent is the same `p as f64`).
+pub fn npow(x: f64, p: f64) -> f64 {
+    match p {
+        0.0 => 1.0,
+        1.0 => x,
+        2.0 => x * x,
+        0.5 => x.sqrt(),
+        -1.0 => 1.0 / x,
+        _ => x.powf(p),
+    }
+}
+
 /// `z * r` as torch multiplies a complex by a real: the complex product with `(r, 0)`,
 /// `(a r - b 0, a 0 + b r)`, so an infinite part turns the other into NaN as torch's does.
 #[inline(always)]

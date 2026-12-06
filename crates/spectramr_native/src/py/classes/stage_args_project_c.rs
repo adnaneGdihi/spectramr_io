@@ -15,6 +15,7 @@ use super::super::super::transforms::project::resolution::ResolutionDegradation;
 use super::super::super::transforms::project::slice_profile::{Profile, SliceProfile};
 use super::super::super::transforms::project::smart_geometric::SmartGeometric;
 use super::super::super::transforms::stage::Stage;
+use super::stage_args_project_check::named;
 use super::stages::{Plan, over, select};
 use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
@@ -36,16 +37,14 @@ fn fields(v: Option<Bound<'_, PyAny>>) -> PyResult<Option<Fields>> {
     .transpose()
 }
 
+/// A misspelt parity key must raise, not fall back to the stage's own draws.
+fn given_keys(kind: &str, o: Option<&Bound<'_, PyDict>>, allowed: &[&str]) -> PyResult<()> {
+    o.map_or(Ok(()), |o| named(kind, o, allowed))
+}
+
 fn profile(name: &str) -> PyResult<Profile> {
-    Ok(match name {
-        "sinc_gauss" => Profile::SincGauss,
-        "gauss" => Profile::Gauss,
-        "shinnar_le_roux" => Profile::Slr,
-        other => {
-            return Err(PyValueError::new_err(format!(
-                "SliceProfileTransform has no profile {other:?}"
-            )));
-        }
+    Profile::parse(name).ok_or_else(|| {
+        PyValueError::new_err(format!("SliceProfileTransform has no profile {name:?}"))
     })
 }
 
@@ -78,6 +77,7 @@ fn resolution<'py>(
         thicknesses,
         keys,
         profiles,
+        run_seed: op.getattr("run_seed")?.extract()?,
         given: over(o, "indices")?.map(|v| v.extract()).transpose()?,
     })
 }
@@ -108,6 +108,7 @@ pub fn stage<'py>(
             given: fields(over(o, "fields")?)?,
         }),
         "RandomB0Distortion" => {
+            given_keys(kind, o, &["field", "noise", "u"])?;
             let flat = |v: Bound<'py, PyAny>| -> PyResult<Vec<f32>> {
                 v.call_method0("flatten")?.call_method0("tolist")?.extract()
             };
@@ -126,14 +127,17 @@ pub fn stage<'py>(
                 given,
             })
         }
-        "RandomMotionBlur" => Box::new(MotionBlur {
-            intensity: op.getattr("motion_intensity")?.extract()?,
-            kernel_size: op.getattr("blur_kernel_size")?.extract()?,
-            select: select(op)?,
-            given: over(o, "direction")?
-                .map(|v| v.call_method0("tolist")?.extract::<[f32; 3]>())
-                .transpose()?,
-        }),
+        "RandomMotionBlur" => {
+            given_keys(kind, o, &["direction"])?;
+            Box::new(MotionBlur {
+                intensity: op.getattr("motion_intensity")?.extract()?,
+                kernel_size: op.getattr("blur_kernel_size")?.extract()?,
+                select: select(op)?,
+                given: over(o, "direction")?
+                    .map(|v| v.call_method0("tolist")?.extract::<[f32; 3]>())
+                    .transpose()?,
+            })
+        }
         "SyntheticMarkerTransform" => Box::new(SyntheticMarker {
             num_markers: op.getattr("num_markers")?.extract()?,
             sigma_px: op.getattr("sigma_px")?.extract()?,
@@ -178,7 +182,10 @@ pub fn stage<'py>(
                 keys: op.getattr("keys")?.extract()?,
             })
         }
-        "ResolutionDegradation" => Box::new(resolution(op, o)?),
+        "ResolutionDegradation" => {
+            given_keys(kind, o, &["indices"])?;
+            Box::new(resolution(op, o)?)
+        }
         "SmartGeometricStandardization" => {
             let t: Vec<usize> = op.getattr("target_shape")?.extract()?;
             let target: [usize; 2] = t.as_slice().try_into().map_err(|_| {

@@ -24,6 +24,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par::{self, PAR_MIN_BYTES};
+use super::super::kernels::math::Real;
 use multiversion::multiversion;
 pub mod bracket;
 pub mod order;
@@ -74,11 +75,15 @@ fn extrema<T: Copy, K: Ordered, F: Fn(T) -> K>(x: &[T], key: F) -> Option<(T, T)
 }
 
 /// `key(x).abs().amax().clamp(min=floor)` over `x` ([`min_max_by`]'s rule, so a NaN is kept):
-/// torch's peak magnitude, the one owner for the degrade kernels. 0 then `floor` when empty.
-pub fn peak_abs<T: Copy>(x: &[T], key: impl Fn(T) -> f32, floor: f32) -> f32 {
+/// torch's peak magnitude in the key's precision, the one owner. 0 then `floor` when empty.
+pub fn peak_abs<T: Copy, K: Real + Ordered>(x: &[T], key: impl Fn(T) -> K, floor: K) -> K {
     let mag = |v: T| key(v).abs();
-    let m = min_max_by(x, mag).map_or(0.0, |(_, hi)| mag(hi));
-    if m.is_nan() { m } else { m.max(floor) }
+    let m = min_max_by(x, mag).map_or(K::ZERO, |(_, hi)| mag(hi));
+    if Real::is_nan(m) || m >= floor {
+        m
+    } else {
+        floor
+    }
 }
 
 /// [`min_max_by`] over `threads` contiguous runs, merged in run order; the result does not

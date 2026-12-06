@@ -27,20 +27,6 @@ use super::super::super::masks::sle;
 use super::super::super::masks::traj;
 use super::super::super::rng::Stream;
 
-/// The `MaskType` values (`infrastructure/physics/sampling/mask_type.py:6`).
-pub const MASK_TYPES: [&str; 10] = [
-    "uniform_cartesian",
-    "cartesian_lines",
-    "variable_density",
-    "radial",
-    "spiral",
-    "equispaced",
-    "gaussian",
-    "random",
-    "cartesian_peripheral",
-    "sle_kappa",
-];
-
 fn lines(plan: &LinePlan, chosen: &[i64], h: usize, w: usize, dc: bool) -> Result<Vec<u8>> {
     let mut rows = vec![0u8; h];
     plan.lines_into(chosen, &mut rows)?;

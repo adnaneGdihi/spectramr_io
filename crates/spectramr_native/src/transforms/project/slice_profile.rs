@@ -39,6 +39,19 @@ pub enum Profile {
     Slr,
 }
 
+impl Profile {
+    /// The owner's profile names, in its order.
+    pub const NAMES: [&'static str; 3] = ["sinc_gauss", "gauss", "shinnar_le_roux"];
+    const ALL: [Profile; 3] = [Profile::SincGauss, Profile::Gauss, Profile::Slr];
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::NAMES
+            .iter()
+            .position(|&n| n == name)
+            .map(|i| Self::ALL[i])
+    }
+}
+
 /// `slice_profile_kernel(kind, fwhm_voxels, length)` in float64.
 pub fn profile_kernel(p: Profile, fwhm: f64, length: usize) -> Vec<f64> {
     let half = (length as f64 - 1.0) / 2.0;

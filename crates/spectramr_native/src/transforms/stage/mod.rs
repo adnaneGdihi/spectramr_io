@@ -24,10 +24,12 @@ pub mod warp;
 #[cfg(test)]
 mod tests;
 
+use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::rng::{Item, Stream, derive_seed};
-use super::super::sample::subject::{Meta, Subject};
-use super::super::sample::{Image, Kind};
+use super::super::sample::pyrepr;
+use super::super::sample::subject::{Entry, Meta, Subject};
+use super::super::sample::{Domain, Image, Kind};
 
 pub use chain::{Gate, Host, Node};
 
@@ -96,6 +98,34 @@ impl StageCtx {
         Ok(Stream::from_seed(seed))
     }
 
+    /// `per_sample_seed.per_sample_generator(subject, op, run_seed=run_seed, salt=salt)`'s
+    /// stream: seeded by `derive_seed(run_seed or 0, "data_sample", ["<op>|<file_id>|<slice>|<salt>"])`,
+    /// so a sample draws the same on every pass, worker and resume. Raises the owner's error when
+    /// the subject has no `file_id`. The Philox stream replaces torch's generator: the seed is the
+    /// owner's, the draws are not (parity injects them).
+    pub fn per_sample_stream(
+        s: &Subject<'_>,
+        op: &str,
+        run_seed: Option<i64>,
+        salt: Option<&str>,
+    ) -> Result<Stream> {
+        let fid = sample_key(s.get("file_id"), op)?
+            .filter(|f| !f.is_empty())
+            .ok_or_else(|| {
+                Error::Value(format!(
+                    "{op} draws its randomness per sample from `file_id` so that validation is \
+                     repeatable, and this subject carries none (keys: {}). The dataset must set \
+                     subject['file_id'].",
+                    pyrepr::list(&s.sorted_keys())
+                ))
+            })?;
+        let slice = sample_key(s.get("slice_index"), op)?.unwrap_or_else(|| "None".into());
+        let token = format!("{op}|{fid}|{slice}|{}", salt.unwrap_or("None"));
+        let root = i128::from(run_seed.unwrap_or(0));
+        let seed = derive_seed(Item::Int(root), "data_sample", &[Item::Str(&token)])?;
+        Ok(Stream::from_seed(seed))
+    }
+
     fn open(&self, op: &str) -> Result<()> {
         if matches!(self.key, Err(Missing::Scope)) {
             return Err(Error::Runtime(format!(
@@ -152,6 +182,19 @@ impl StageCtx {
     }
 }
 
+/// A `file_id` / `slice_index` entry as the owner's `str(...)` prints it; `None` when absent.
+fn sample_key(e: Option<&Entry<'_>>, op: &str) -> Result<Option<String>> {
+    Ok(match e {
+        None | Some(Entry::Meta(Meta::None)) => None,
+        Some(Entry::Meta(Meta::Str(s))) => Some(s.clone()),
+        Some(Entry::Meta(Meta::Int(v))) => Some(v.to_string()),
+        Some(Entry::Array { data, .. }) if data.dtype() == DType::I64 && !data.is_empty() => {
+            Some(data.view::<i64>()?[0].to_string())
+        }
+        Some(_) => return Err(Error::Type(format!("{op} keys must be str or int"))),
+    })
+}
+
 /// `include`/`exclude` of a transform, as `SubjectCore.get_images` filters by name.
 #[derive(Clone, Debug, Default)]
 pub struct Select {
@@ -206,6 +249,20 @@ pub fn put(
     data: super::super::sample::Array<'static>,
 ) -> Result<()> {
     s.image_mut(name)?.replace_data(data)
+}
+
+/// A new image-domain entry of `kind` holding `data`, with `like`'s affine.
+pub fn image_like(
+    data: super::super::sample::Array<'static>,
+    like: &Image<'_>,
+    kind: Kind,
+) -> Result<Entry<'static>> {
+    Ok(Entry::Image(Image::new(
+        data,
+        Some(*like.affine()),
+        kind,
+        Domain::Image,
+    )?))
 }
 
 /// Image `name`'s bool mask (its bytes) among `masks`, which must have the image's shape.

@@ -36,7 +36,7 @@ def test_wrong_shapes_raise():
 
 
 def test_an_output_overlapping_the_input_raises():
-    # A view through another buffer object escapes rust-numpy's borrow check; the binding's doesn't.
+    # np.frombuffer gets past rust-numpy's borrow tracker; the binding's own check refuses it.
     flat = np.zeros(32, np.float32)
     x = flat[:16].reshape(1, 1, 4, 4)
     out = np.frombuffer(flat.data, dtype=np.float32)[8:24].reshape(1, 1, 4, 4)

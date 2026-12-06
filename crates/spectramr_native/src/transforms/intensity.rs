@@ -14,7 +14,7 @@ use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::math::Real;
 use super::super::kernels::math::elementwise::{
-    CHUNK, Unary, mul_field_threads, same_len, sign, try_for_chunks, unary_threads,
+    CHUNK, Unary, mul_field_threads, npow, same_len, sign, try_for_chunks, unary_threads,
 };
 use super::super::kernels::math::reduce;
 use super::super::kernels::norm;
@@ -99,16 +99,6 @@ pub fn add_noise<T: Real>(
     })
 }
 
-/// numpy's `float64 ** k` for a small integer `k`: its fast paths for 0, 1 and 2, else `pow`.
-fn npow(v: f64, k: usize) -> f64 {
-    match k {
-        0 => 1.0,
-        1 => v,
-        2 => v * v,
-        _ => v.powf(k as f64),
-    }
-}
-
 /// The multiplicative field of `BiasField.generate_bias_field` over `(X, Y, Z)`, as float32.
 pub fn bias_field(
     spatial: [usize; 3],
@@ -136,9 +126,9 @@ pub fn bias_field(
         for yo in 0..=order - xo {
             for zo in 0..=order - xo - yo {
                 let c = coefficients[i];
-                let xp: Vec<f64> = axes[0].iter().map(|&v| c * npow(v, xo)).collect();
-                let yp: Vec<f64> = axes[1].iter().map(|&v| npow(v, yo)).collect();
-                let zp: Vec<f64> = axes[2].iter().map(|&v| npow(v, zo)).collect();
+                let xp: Vec<f64> = axes[0].iter().map(|&v| c * npow(v, xo as f64)).collect();
+                let yp: Vec<f64> = axes[1].iter().map(|&v| npow(v, yo as f64)).collect();
+                let zp: Vec<f64> = axes[2].iter().map(|&v| npow(v, zo as f64)).collect();
                 for (a, &xv) in xp.iter().enumerate() {
                     for (b, &yv) in yp.iter().enumerate() {
                         let row = &mut field[(a * ny + b) * nz..(a * ny + b + 1) * nz];

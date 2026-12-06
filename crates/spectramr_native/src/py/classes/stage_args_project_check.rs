@@ -2,8 +2,11 @@
 //! where and as the owner's constructor raises it (messages print the value as given), and an
 //! unknown option name is refused.
 
+use super::super::super::coils::compress::Solver;
 use super::super::super::sample::pyrepr;
 use super::super::super::transforms::project::options::options;
+use super::super::super::transforms::project::slice_profile::Profile;
+use super::super::plane::refuse_unknown;
 use super::stage_args::int;
 use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
@@ -13,17 +16,17 @@ use pyo3::types::PyDict;
 const EVAL_KEEP_REFERENCES: [&str; 2] = ["full", "subset"];
 
 /// Refuses any option of `given` that `kind`'s row in `project::options` does not name.
-pub(super) fn knobs<'py>(kind: &str, given: &Bound<'py, PyDict>) -> PyResult<()> {
-    let allowed = options(kind).unwrap_or_default();
-    for k in given.keys() {
-        let k: String = k.extract()?;
-        if !allowed.contains(&k.as_str()) {
-            return Err(PyValueError::new_err(format!(
-                "{kind} has no option {k:?}; its options are {allowed:?}"
-            )));
-        }
-    }
-    Ok(())
+pub(super) fn knobs(kind: &str, given: &Bound<'_, PyDict>) -> PyResult<()> {
+    named(kind, given, &options(kind).unwrap_or_default())
+}
+
+/// Refuses any key of `given` outside `allowed`, naming `kind`.
+pub(super) fn named(kind: &str, given: &Bound<'_, PyDict>, allowed: &[&str]) -> PyResult<()> {
+    refuse_unknown(given, allowed, |k| {
+        PyValueError::new_err(format!(
+            "{kind} has no option {k:?}; its options are {allowed:?}"
+        ))
+    })
 }
 
 pub(super) fn get<'py>(d: &Bound<'py, PyDict>, k: &str) -> PyResult<Bound<'py, PyAny>> {
@@ -128,7 +131,7 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
                 get(options, "slice_thickness_mm")?,
                 get(options, "kernel_length")?,
             );
-            let known = ["sinc_gauss", "gauss", "shinnar_le_roux"];
+            let known = Profile::NAMES;
             if !p
                 .extract::<String>()
                 .is_ok_and(|p| known.contains(&p.as_str()))
@@ -291,9 +294,10 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
             knobs(kind, options)?;
             let solver = get(options, "basis_solver")?;
             let s: Option<String> = solver.extract().ok();
-            if !matches!(s.as_deref(), Some("svd" | "eigh")) {
+            if !s.is_some_and(|s| Solver::NAMES.contains(&s.as_str())) {
                 return Err(PyValueError::new_err(format!(
-                    "basis_solver must be one of ('svd', 'eigh'), got {}.",
+                    "basis_solver must be one of {}, got {}.",
+                    Solver::names(),
                     solver.repr()?
                 )));
             }

@@ -15,6 +15,7 @@
 //! result does not depend on the thread count. No scratch.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::half::{BF16, F16};
 use super::super::core::scoped_par;
 use super::super::kernels::math::elementwise::mul_real;
 use num_complex::Complex;
@@ -25,7 +26,7 @@ pub enum ZeroRule {
     Select,
 }
 
-/// An element a coil mask scales: real or complex float.
+/// An element a 0/1 mask scales: an integer, a float, a half float or a complex float.
 pub trait CoilElem: Copy + Send + Sync + 'static {
     /// `self * w` as torch computes it for a real weight `w` in {0, 1}.
     fn times(self, keep: bool) -> Self;
@@ -51,6 +52,45 @@ macro_rules! real_elem {
     )*};
 }
 real_elem!(f32, f64);
+
+macro_rules! int_elem {
+    ($($t:ty),*) => {$(
+        impl CoilElem for $t {
+            #[inline(always)]
+            fn times(self, keep: bool) -> Self {
+                if keep { self } else { 0 }
+            }
+            const ZERO: Self = 0;
+        }
+    )*};
+}
+int_elem!(i8, u8, i16, u16, i32, u32, i64, u64);
+
+/// Float16 and bfloat16 multiply through float32 and round back, so a dropped NaN stays NaN.
+impl CoilElem for F16 {
+    #[inline(always)]
+    fn times(self, keep: bool) -> Self {
+        if keep {
+            self
+        } else {
+            F16::from_f32(self.to_f32() * 0.0)
+        }
+    }
+    const ZERO: Self = F16::ZERO;
+}
+
+impl CoilElem for BF16 {
+    #[inline(always)]
+    fn times(self, keep: bool) -> Self {
+        let z = self.to_f32() * 0.0;
+        match (keep, z.is_nan()) {
+            (true, _) => self,
+            (false, true) => BF16(0x7fc0),
+            (false, false) => BF16((z.to_bits() >> 16) as u16),
+        }
+    }
+    const ZERO: Self = BF16(0);
+}
 
 /// `out` = `x` with the channels of coils `drop[p, coil]` zeroed by `rule` (inside `region`).
 /// `drop` is `(pre, coils)` or `(coils)`; `region` is `(pre, post)` or `(post)`.

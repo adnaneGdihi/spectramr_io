@@ -1,7 +1,8 @@
 //! `SyntheticMarkerTransform` (`data/transforms/synthetic_marker.py:27`): a copy of `input`
 //! named `marker` whose data is `amplitude * peak * max_m exp(-d_m^2 / (2 sigma^2))` over the
 //! `(H, W)` plane, broadcast over channels and depth, in the input's real dtype; `peak` is
-//! `max |input|` clamped below at float32's `tiny`.
+//! `max |input|` clamped below at float32's `tiny` (`kernels::select::peak_abs`; a NaN input
+//! gives a NaN peak, as the owner's `amax`).
 //!
 //! Arithmetic follows torch's promotion: float32 centres and distances, the plane in float32,
 //! the product in the input's precision. `exp` is libm's (torch's float32 `exp` is SLEEF's,
@@ -12,9 +13,10 @@
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
+use super::super::super::kernels::select::peak_abs;
 use super::super::super::rng::{Item, Stream, derive_seed};
 use super::super::super::sample::array::Array;
-use super::super::super::sample::subject::{Entry, Meta, Subject};
+use super::super::super::sample::subject::{Entry, Subject};
 use super::super::stage::{Stage, StageCtx};
 use num_complex::Complex;
 
@@ -28,49 +30,21 @@ pub struct SyntheticMarker {
     pub given: Option<Vec<f32>>,
 }
 
-fn text(e: Option<&Entry<'_>>) -> Result<Option<String>> {
-    Ok(match e {
-        None | Some(Entry::Meta(Meta::None)) => None,
-        Some(Entry::Meta(Meta::Str(s))) => Some(s.clone()),
-        Some(Entry::Meta(Meta::Int(v))) => Some(v.to_string()),
-        Some(Entry::Array { data, .. }) if data.dtype() == DType::I64 && !data.is_empty() => {
-            Some(data.view::<i64>()?[0].to_string())
-        }
-        Some(_) => {
-            return Err(Error::Type(
-                "synthetic_marker keys must be str or int".into(),
-            ));
-        }
-    })
-}
-
 impl SyntheticMarker {
     fn uniforms(&self, s: &Subject<'_>) -> Result<Vec<f32>> {
         if let Some(g) = &self.given {
             return Ok(g.clone());
         }
-        let seed =
-            match self.seed {
-                Some(v) => derive_seed(Item::Int(i128::from(v)), "synthetic_marker", &[])?,
-                None => {
-                    let fid = text(s.get("file_id"))?.filter(|f| !f.is_empty()).ok_or_else(|| {
-                    let mut keys: Vec<String> = s.keys().map(str::to_string).collect();
-                    keys.sort();
-                    Error::Value(format!(
-                        "synthetic_marker draws its randomness per sample from `file_id` so \
-                         that validation is repeatable, and this subject carries none (keys: \
-                         {}). The dataset must set subject['file_id'].",
-                        super::super::super::sample::pyrepr::list(&keys)
-                    ))
-                })?;
-                    let slice = text(s.get("slice_index"))?.unwrap_or_else(|| "None".into());
-                    let token = format!("synthetic_marker|{fid}|{slice}|None");
-                    let root = i128::from(self.run_seed.unwrap_or(0));
-                    derive_seed(Item::Int(root), "data_sample", &[Item::Str(&token)])?
-                }
-            };
+        let stream = match self.seed {
+            Some(v) => Stream::from_seed(derive_seed(
+                Item::Int(i128::from(v)),
+                "synthetic_marker",
+                &[],
+            )?),
+            None => StageCtx::per_sample_stream(s, "synthetic_marker", self.run_seed, None)?,
+        };
         let mut u = vec![0f32; 2 * self.num_markers];
-        Stream::from_seed(seed).fill_uniform_f32(0, &mut u)?;
+        stream.fill_uniform_f32(0, &mut u)?;
         Ok(u)
     }
 
@@ -110,30 +84,18 @@ impl Stage for SyntheticMarker {
         let out = match x.dtype() {
             DType::F32 | DType::C64 => {
                 let peak = match x.dtype() {
-                    DType::F32 => x
-                        .view::<f32>()?
-                        .iter()
-                        .fold(f32::NEG_INFINITY, |m, v| m.max(v.abs())),
-                    _ => x
-                        .view::<Complex<f32>>()?
-                        .iter()
-                        .fold(f32::NEG_INFINITY, |m, z| m.max(z.norm())),
+                    DType::F32 => peak_abs(x.view::<f32>()?, |v| v, tiny),
+                    _ => peak_abs(x.view::<Complex<f32>>()?, |z| z.norm(), tiny),
                 };
-                let k = self.amplitude as f32 * peak.max(tiny);
+                let k = self.amplitude as f32 * peak;
                 Array::owned(&sh, (0..n).map(|q| k * at(q)).collect::<Vec<f32>>())?
             }
             DType::F64 | DType::C128 => {
                 let peak = match x.dtype() {
-                    DType::F64 => x
-                        .view::<f64>()?
-                        .iter()
-                        .fold(f64::NEG_INFINITY, |m, v| m.max(v.abs())),
-                    _ => x
-                        .view::<Complex<f64>>()?
-                        .iter()
-                        .fold(f64::NEG_INFINITY, |m, z| m.max(z.norm())),
+                    DType::F64 => peak_abs(x.view::<f64>()?, |v| v, f64::from(tiny)),
+                    _ => peak_abs(x.view::<Complex<f64>>()?, |z| z.norm(), f64::from(tiny)),
                 };
-                let k = self.amplitude * peak.max(f64::from(tiny));
+                let k = self.amplitude * peak;
                 Array::owned(
                     &sh,
                     (0..n).map(|q| k * f64::from(at(q))).collect::<Vec<f64>>(),

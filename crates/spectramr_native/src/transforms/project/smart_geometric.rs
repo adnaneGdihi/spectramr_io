@@ -13,6 +13,9 @@
 //! or runs a fixed-point kernel there). No draws. Peak memory (bilinear), each buffer freed once
 //! read: the input plus `max(2 in, in + out, 2 out)` (permuted or split input, resized planes,
 //! joined pairs, the output permuted back), `in`/`out` the input and output image bytes.
+//! SIMD: the resize is `kernels::interp::bilinear`'s multiversioned row kernel (AVX2/AVX-512,
+//! same bits on every target); the permutes, pair splits and crop/pad are copies (no SIMD
+//! variant).
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
