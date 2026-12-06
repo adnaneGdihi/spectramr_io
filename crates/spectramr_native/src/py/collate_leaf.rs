@@ -7,11 +7,11 @@ use super::super::collate::column::{Column, prefix_mask, write};
 use super::super::collate::{graph, guard, physics};
 use super::super::core::dtype::DType;
 use super::super::core::error::Error;
-use super::super::sample::batch::{Stacked, stackable};
+use super::super::kernels::math::stack::{Stacked, stackable};
 use super::super::sample::precision::{Mode, PrecisionPlan};
 use super::classes::tensor::torch;
 use super::collate::{Src, all_written, emit};
-use super::plane::{err, threads_of, torch_dtype};
+use super::plane::{err, threads_of};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -153,7 +153,8 @@ fn collate_check_precision(
     compute: Option<&str>,
 ) -> PyResult<()> {
     let dt = |n: &str| {
-        torch_dtype(n).ok_or_else(|| PyValueError::new_err(format!("unknown dtype {n:?}")))
+        DType::from_torch_name(n)
+            .ok_or_else(|| PyValueError::new_err(format!("unknown dtype {n:?}")))
     };
     let compute = compute.map(dt).transpose()?;
     let plan = PrecisionPlan::new(Mode::parse(mode).map_err(err)?, compute).map_err(err)?;

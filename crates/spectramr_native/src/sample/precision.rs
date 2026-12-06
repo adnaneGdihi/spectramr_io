@@ -68,10 +68,6 @@ fn is_float(d: DType) -> bool {
     matches!(d, DType::F16 | DType::F32 | DType::F64)
 }
 
-fn torch_name(d: DType) -> String {
-    format!("torch.{}", d.name())
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PrecisionPlan {
     pub mode: Mode,
@@ -91,7 +87,7 @@ impl PrecisionPlan {
         if !matches!(compute, DType::F32 | DType::F64) {
             return Err(Error::Value(format!(
                 "compute precision {}; allowed: [torch.float32, torch.float64]",
-                torch_name(compute)
+                compute.torch_name()
             )));
         }
         Ok(PrecisionPlan {
@@ -143,7 +139,7 @@ impl PrecisionPlan {
         if d.is_complex() {
             return Err(Error::Type(format!(
                 "as_float takes real data; got {} (use cast)",
-                torch_name(d)
+                d.torch_name()
             )));
         }
         Ok(self.float_dtype(d))
@@ -185,9 +181,9 @@ impl PrecisionPlan {
                 "{place}: data.precision.mode={} serves {} data as {}, but the tensor is {}; a \
                  step after the read changed its precision",
                 super::pyrepr::string(self.mode.name()),
-                torch_name(stored),
-                torch_name(want),
-                torch_name(got)
+                stored.torch_name(),
+                want.torch_name(),
+                got.torch_name()
             )));
         }
         Ok(())
@@ -195,14 +191,14 @@ impl PrecisionPlan {
 
     /// The owner's provenance stamp, key by key (`None` is Python's `None`).
     pub fn provenance(&self) -> Vec<(&'static str, Option<String>)> {
-        let held = |d: Option<DType>| d.map_or("as stored".to_owned(), torch_name);
+        let held = |d: Option<DType>| d.map_or("as stored".to_owned(), DType::torch_name);
         let half = self.mode == Mode::Half;
         vec![
             ("mode", Some(self.mode.name().to_owned())),
             ("real", Some(held(self.mode.real()))),
             ("complex", Some(held(self.mode.complex()))),
-            ("compute_real", Some(torch_name(self.compute))),
-            ("compute_complex", Some(torch_name(self.compute_complex()))),
+            ("compute_real", Some(self.compute.torch_name())),
+            ("compute_complex", Some(self.compute_complex().torch_name())),
             (
                 "chain_entry_cast",
                 self.casts_down_at_entry()

@@ -3,6 +3,7 @@
 //! forward stream, `npz_stream.rs`). Encryption and every other compression method raise.
 
 use super::error::{Error, Result};
+use super::le::{u16_at, u32_at, u64_at};
 use super::limits::inflate_bound;
 use super::npz_stream::Stream;
 use std::fs::File;
@@ -29,23 +30,6 @@ pub enum Bytes {
     /// Stored: the file and the offset of the member's first byte.
     Stored(File, u64),
     Deflated(Box<Stream>),
-}
-
-/// `N` bytes at `i`, zeros past the end: every caller reads inside a record whose length it
-/// checked, so the fallback is never the value of a well-formed archive.
-fn le<const N: usize>(b: &[u8], i: usize) -> [u8; N] {
-    b.get(i..i + N)
-        .and_then(|s| s.try_into().ok())
-        .unwrap_or([0; N])
-}
-fn u16_at(b: &[u8], i: usize) -> u16 {
-    u16::from_le_bytes(le(b, i))
-}
-fn u32_at(b: &[u8], i: usize) -> u32 {
-    u32::from_le_bytes(le(b, i))
-}
-fn u64_at(b: &[u8], i: usize) -> u64 {
-    u64::from_le_bytes(le(b, i))
 }
 
 fn corrupt(what: &str) -> Error {

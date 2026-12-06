@@ -7,7 +7,7 @@
 //! per padded item.
 
 use super::super::core::error::Result;
-use super::super::sample::batch::{Stacked, stackable};
+use super::super::kernels::math::stack::{Stacked, stackable};
 use super::column::{Column, Place, pad_maps};
 
 #[derive(Clone, Debug, PartialEq)]

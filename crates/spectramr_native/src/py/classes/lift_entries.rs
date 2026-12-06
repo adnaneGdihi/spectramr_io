@@ -9,12 +9,13 @@
 //! over a copy-on-write image's tensor it is marked `shared` too, so the call's copy gives it its
 //! own buffer. Peak memory: none beyond the stage outputs.
 
+use super::super::super::core::dtype::DType;
 use super::super::super::core::geometry::Affine;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::Entry;
 use super::super::super::sample::subject::Meta;
 use super::super::super::sample::{Image, Kind};
-use super::super::plane::{err, torch_dtype};
+use super::super::plane::err;
 use super::image::ImageCore;
 use super::subject::{SubjectCore, dict};
 use super::tensor::{from_array, readable, torch, view};
@@ -40,7 +41,7 @@ pub fn borrow_tensor(
     let t = readable(t, what)?;
     let v = view(&t)?;
     let name = t.getattr("dtype")?.str()?.to_string();
-    let dt = torch_dtype(&name)
+    let dt = DType::from_torch_name(&name)
         .ok_or_else(|| PyTypeError::new_err(format!("{what}: the plane holds no {name}")))?;
     // SAFETY: `t` goes into `held`, which the caller keeps for as long as the array lives, and
     // nothing resizes a tensor's storage while a stage reads it.

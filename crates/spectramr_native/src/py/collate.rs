@@ -11,9 +11,9 @@
 
 use super::super::core::dtype::DType;
 use super::super::core::error::Result as CoreResult;
-use super::super::sample::batch::{Stacked, stackable};
+use super::super::kernels::math::stack::{Stacked, stackable};
 use super::classes::tensor::{View, alloc, readable, torch, view};
-use super::plane::{err, threads_of, torch_dtype};
+use super::plane::{err, threads_of};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
@@ -44,7 +44,7 @@ impl<'py> Src<'py> {
         stackable(Stacked::Tensors, &refs, &same).map_err(err)?;
         Ok(Src {
             dtype: held[0].getattr("dtype")?,
-            dt: torch_dtype(&names[0]),
+            dt: DType::from_torch_name(&names[0]),
             _held: held,
             views,
         })

@@ -15,6 +15,20 @@ use super::super::core::shape::{c_strides, numel};
 use num_complex::Complex;
 use std::borrow::Cow;
 
+/// The dtypes the plane holds, in `Data`'s order. The `Data` variants, the `elem!` impls and the
+/// arms of `plane_dtype!` state the same set; `sample/tests.rs` checks that they agree.
+pub const HELD: [DType; 9] = [
+    DType::U8,
+    DType::I16,
+    DType::U16,
+    DType::I32,
+    DType::F16,
+    DType::F32,
+    DType::F64,
+    DType::C64,
+    DType::C128,
+];
+
 /// The data of an `Array`, one variant per element type the plane holds.
 #[derive(Clone, Debug)]
 pub enum Data<'a> {
@@ -97,52 +111,18 @@ fn dtype_of<T: PlaneElem>(_: &[T]) -> DType {
     T::DTYPE
 }
 
-/// Binds `$T` to the element type of a plane `DType`; other dtypes take the `else` arm. The
-/// caller has `DType` and `F16` in scope.
+/// Binds `$T` to the element type of a plane `DType` (one of [`HELD`]); other dtypes take the
+/// `else` arm.
+#[cfg_attr(not(feature = "python"), allow(unused_macros, unused_imports))]
 macro_rules! plane_dtype {
-    ($dt:expr, $T:ident => $body:expr, else $other:expr) => {{
-        use num_complex::Complex as __C;
-        match $dt {
-            DType::U8 => {
-                type $T = u8;
-                $body
-            }
-            DType::I16 => {
-                type $T = i16;
-                $body
-            }
-            DType::U16 => {
-                type $T = u16;
-                $body
-            }
-            DType::I32 => {
-                type $T = i32;
-                $body
-            }
-            DType::F16 => {
-                type $T = F16;
-                $body
-            }
-            DType::F32 => {
-                type $T = f32;
-                $body
-            }
-            DType::F64 => {
-                type $T = f64;
-                $body
-            }
-            DType::C64 => {
-                type $T = __C<f32>;
-                $body
-            }
-            DType::C128 => {
-                type $T = __C<f64>;
-                $body
-            }
-            _ => $other,
+    ($dt:expr, $T:ident => $body:expr, else $other:expr) => {
+        {
+            use $crate::core::dtype::for_dtype; // codespell:ignore
+            for_dtype!($dt, $T => $body, [U8, I16, U16, I32, F16, F32, F64, C64, C128], else $other)
         }
-    }};
+    };
 }
+#[cfg_attr(not(feature = "python"), allow(unused_macros, unused_imports))]
 pub(in super::super) use plane_dtype;
 
 #[derive(Clone, Debug)]
@@ -276,18 +256,7 @@ impl<'a> Array<'a> {
     }
 }
 
-/// True when the plane holds `dt` (u8, i16, u16, i32, f16, f32, f64, complex64, complex128).
+/// True when the plane holds `dt` (one of [`HELD`]).
 pub fn supported(dt: DType) -> bool {
-    matches!(
-        dt,
-        DType::U8
-            | DType::I16
-            | DType::U16
-            | DType::I32
-            | DType::F16
-            | DType::F32
-            | DType::F64
-            | DType::C64
-            | DType::C128
-    )
+    HELD.contains(&dt)
 }

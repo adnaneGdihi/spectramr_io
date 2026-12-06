@@ -8,7 +8,6 @@
 //! Python path makes). Peak memory: the stacked batch, beside the stage outputs it is read from.
 
 use super::super::super::core::error::Error;
-use super::super::super::sample::batch::torch_name;
 use super::super::super::sample::subject::Subject;
 use super::super::plane::err;
 use super::image::ImageCore;
@@ -68,7 +67,7 @@ fn stacked_data<'py>(
         .map(|s| s.image(key).map(|i| i.data()))
         .collect::<Result<Vec<_>, Error>>()
         .map_err(err)?;
-    let names: Vec<String> = arrays.iter().map(|a| torch_name(a.dtype())).collect();
+    let names: Vec<String> = arrays.iter().map(|a| a.dtype().torch_name()).collect();
     let shapes: Vec<Vec<usize>> = arrays.iter().map(|a| a.shape().to_vec()).collect();
     let bytes: Vec<&[u8]> = arrays.iter().map(|a| a.bytes()).collect();
     let dtype = torch(py)?.getattr(arrays[0].dtype().name())?;

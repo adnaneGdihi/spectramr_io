@@ -14,7 +14,7 @@
 //! columns `col_cos * PixelSpacing[0]`, `row_cos * PixelSpacing[1]`, `n * spacing`, and the IPP
 //! of slice 0. It is LPS, unlike NIfTI's RAS.
 
-use super::dicom::{Error, Header};
+use super::dicom::{Error, Header, bad};
 use super::dicom_slices::{label, order_by_instance, same_files, same_planes};
 use super::dicom_tags::Plane;
 use super::geometry::Affine;
@@ -41,10 +41,6 @@ const GAP_RTOL: f64 = 1e-3;
 /// in-plane step of an oblique stack by up to about 2e-3 mm, more than `GAP_RTOL` of a 1 mm gap.
 const GAP_ATOL_MM: f64 = 5e-3;
 const SAME_POS_MM: f64 = 1e-4;
-
-fn bad<T>(m: String) -> Res<T> {
-    Err(Error::Value(m))
-}
 
 fn dot(a: &[f64], b: &[f64]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]

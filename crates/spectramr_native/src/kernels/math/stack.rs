@@ -8,6 +8,42 @@
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par;
 
+/// What a stack is over, which decides `stackable`'s wording and error kind.
+#[derive(Clone, Copy, Debug)]
+pub enum Stacked {
+    /// torch tensors: `torch.stack`'s RuntimeError messages.
+    Tensors,
+    /// numpy arrays: the same messages as a ValueError.
+    Arrays,
+}
+
+/// The one check before any stack: every entry has entry 0's dtype (by name; empty when the
+/// caller checked them against its destination) and shape, dtype first as `torch.stack` checks.
+pub fn stackable<S: AsRef<[usize]>>(what: Stacked, dtypes: &[&str], shapes: &[S]) -> Result<()> {
+    let (noun, fail): (&str, fn(String) -> Error) = match what {
+        Stacked::Tensors => ("tensor", Error::Runtime),
+        Stacked::Arrays => ("array", Error::Value),
+    };
+    let Some(first) = shapes.first().map(AsRef::as_ref) else {
+        return Err(fail(format!("stack expects a non-empty list of {noun}s")));
+    };
+    if let Some(k) = dtypes.iter().position(|d| *d != dtypes[0]) {
+        return Err(fail(format!(
+            "stack expects each {noun} to have the same dtype, but got {} at entry 0 and {} at \
+             entry {k}",
+            dtypes[0], dtypes[k]
+        )));
+    }
+    if let Some(k) = shapes.iter().position(|s| s.as_ref() != first) {
+        return Err(fail(format!(
+            "stack expects each {noun} to be equal size, but got {first:?} at entry 0 and {:?} \
+             at entry {k}",
+            shapes[k].as_ref()
+        )));
+    }
+    Ok(())
+}
+
 pub fn stack_threads<T: Copy + Send + Sync>(
     items: &[&[T]],
     dst: &mut [T],

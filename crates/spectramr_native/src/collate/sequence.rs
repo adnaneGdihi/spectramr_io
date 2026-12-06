@@ -7,7 +7,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::gather::FILL;
-use super::super::sample::batch::{Stacked, stackable};
+use super::super::kernels::math::stack::{Stacked, stackable};
 use super::column::{Column, Place};
 
 #[derive(Clone, Copy, Debug, PartialEq)]

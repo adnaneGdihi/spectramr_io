@@ -7,7 +7,7 @@
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
-use super::super::sample::batch::{Stacked, stackable};
+use super::super::kernels::math::stack::{Stacked, stackable};
 use super::super::sample::pyrepr;
 use super::column::{Column, Place, fill_bytes, identity, pad_maps};
 use super::finite::{self, Bad};

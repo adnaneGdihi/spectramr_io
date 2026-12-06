@@ -3,7 +3,7 @@
 //! acquisition parameters, ImageOrientationPatient (|difference| <= 1e-4 per cosine) and
 //! PixelSpacing (relative 1e-6); positions are all present or all absent.
 
-use super::dicom::{Error, Header};
+use super::dicom::{Error, Header, bad};
 use super::dicom_acq::differs;
 use super::dicom_geometry::Slice;
 
@@ -11,10 +11,6 @@ type Res<T> = Result<T, Error>;
 
 const IOP_TOL: f64 = 1e-4;
 const PS_RTOL: f64 = 1e-6;
-
-fn bad<T>(m: String) -> Res<T> {
-    Err(Error::Value(m))
-}
 
 /// A slice's name in messages: its file, and its frame in a multi-frame file.
 pub fn label(files: &[Header], s: &Slice) -> String {

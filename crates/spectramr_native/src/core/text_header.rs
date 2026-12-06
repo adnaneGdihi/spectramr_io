@@ -48,6 +48,18 @@ pub fn read_line<R: BufRead>(r: &mut R, consumed: &mut usize) -> Result<Option<V
     }
 }
 
+/// `n` whitespace-separated positive integers (MetaImage `DimSize`, NRRD `sizes`); else `bad()`.
+pub fn positive_sizes(v: &str, n: usize, bad: impl Fn() -> Error) -> Result<Vec<usize>> {
+    let xs = v
+        .split_whitespace()
+        .map(|t| t.parse::<usize>().ok().filter(|&x| x > 0).ok_or_else(&bad))
+        .collect::<Result<Vec<usize>>>()?;
+    if xs.len() != n {
+        return Err(bad());
+    }
+    Ok(xs)
+}
+
 /// A header line as text; binary bytes in a header raise.
 pub fn text(line: &[u8]) -> Result<&str> {
     std::str::from_utf8(line).map_err(|_| Error::Value("header line is not text".into()))

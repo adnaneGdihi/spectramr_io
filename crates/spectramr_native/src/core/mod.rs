@@ -53,6 +53,7 @@ mod metaimage_header;
 #[cfg(test)]
 mod metaimage_tests;
 
+mod le;
 pub mod limits;
 pub mod nifti;
 mod nifti_affine;

@@ -10,7 +10,7 @@ use super::super::kernels::math::fill::{Fill, fill_for};
 use super::super::kernels::math::pad::{PadMode, crop_maps, flip_maps, pad_maps};
 use super::super::kernels::math::permute::permute_into;
 use super::super::kernels::math::stack::stack_threads;
-use super::super::sample::batch::{Stacked, stackable};
+use super::super::kernels::math::stack::{Stacked, stackable};
 use super::super::transforms::spatial;
 use super::plane::{
     Six, by_dtype, err, mode_of, no_overlap, pairs, same_dtype, shape_of, threads_of, with_io,
@@ -139,7 +139,7 @@ fn permute_into_py(
 }
 
 /// `torch.stack(xs)` into `out` (shape `(len(xs), *xs[0].shape)`), parallel over items; the
-/// entries pass `sample::batch::stackable` first, as every stack in this library does.
+/// entries pass `kernels::math::stack::stackable` first, as every stack in this library does.
 #[pyfunction]
 #[pyo3(name = "stack_into")]
 fn stack_into_py(

@@ -4,8 +4,7 @@ use super::super::core::dtype::DType;
 use super::super::core::error::Error;
 use super::super::core::half::F16;
 use super::super::core::shape::numel;
-use super::array::Array;
-use super::batch::Batch;
+use super::array::{Array, HELD, PlaneElem, plane_dtype, supported};
 use super::geometry::{IDENTITY, orientation, shift, spacing};
 use super::image::{Domain, Image, Kind};
 use super::layout::{
@@ -172,35 +171,6 @@ fn subjects_need_an_image_keep_order_and_check_consistency() {
 }
 
 #[test]
-fn batch_stacks_images_and_keeps_per_sample_metadata() {
-    let mk = |v: f32, id: &str| {
-        Subject::new(vec![
-            ("x".into(), Entry::Image(img([1, 2, 2, 1], v, None))),
-            ("id".into(), Entry::Meta(Meta::Str(id.into()))),
-        ])
-        .unwrap()
-    };
-    let (a, b) = (mk(1.0, "a"), mk(2.0, "b"));
-    let batch = Batch::collate(&[&a, &b], &["x"], 2).unwrap();
-    let x = batch.get("x").unwrap();
-    assert_eq!(
-        (x.shape(), x.view::<f32>().unwrap()[4]),
-        (&[2, 1, 2, 2, 1][..], 2.0)
-    );
-    assert_eq!(
-        batch.samples[1],
-        vec![("id".to_owned(), Meta::Str("b".into()))]
-    );
-    let c = Subject::new(vec![(
-        "x".into(),
-        Entry::Image(img([1, 3, 2, 1], 0.0, None)),
-    )])
-    .unwrap();
-    assert!(Batch::collate(&[&a, &c], &["x"], 1).is_err());
-    assert!(Batch::collate(&[&a], &["id"], 1).is_err());
-}
-
-#[test]
 fn precision_plan_answers_as_the_owner() {
     let half = PrecisionPlan::new(Mode::Half, None).unwrap();
     assert_eq!(
@@ -253,4 +223,33 @@ fn precision_plan_answers_as_the_owner() {
         ["input", "kspace"]
     );
     assert!(paired_keys(&["kspace", "input"]).is_err() && paired_keys(&[]).is_err());
+}
+
+#[test]
+fn held_set_agrees_with_data_elem_and_plane_dtype() {
+    let all = [
+        DType::Bool,
+        DType::I8,
+        DType::U8,
+        DType::I16,
+        DType::U16,
+        DType::I32,
+        DType::U32,
+        DType::I64,
+        DType::U64,
+        DType::F16,
+        DType::F32,
+        DType::F64,
+        DType::C64,
+        DType::C128,
+    ];
+    for d in all {
+        let bound = plane_dtype!(d, T => Some(<T as PlaneElem>::DTYPE), else None);
+        assert_eq!(bound, HELD.contains(&d).then_some(d), "{d:?}");
+        assert_eq!(supported(d), HELD.contains(&d), "{d:?}");
+    }
+    for d in HELD {
+        let a = plane_dtype!(d, T => Array::zeros::<T>(&[2]).unwrap(), else unreachable!());
+        assert_eq!(a.dtype(), d);
+    }
 }

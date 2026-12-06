@@ -53,69 +53,10 @@ pub unsafe fn as_bytes<T>(s: &mut [T]) -> &mut [u8] {
 /// Binds `$T` to the numpy element type of a core `DType` for the body.
 macro_rules! with_dtype {
     ($dtype:expr, $T:ident => $body:expr) => {{
-        use super::core::dtype::DType;
-        match $dtype {
-            DType::Bool => {
-                type $T = bool;
-                $body
-            }
-            DType::I8 => {
-                type $T = i8;
-                $body
-            }
-            DType::U8 => {
-                type $T = u8;
-                $body
-            }
-            DType::I16 => {
-                type $T = i16;
-                $body
-            }
-            DType::U16 => {
-                type $T = u16;
-                $body
-            }
-            DType::I32 => {
-                type $T = i32;
-                $body
-            }
-            DType::U32 => {
-                type $T = u32;
-                $body
-            }
-            DType::I64 => {
-                type $T = i64;
-                $body
-            }
-            DType::U64 => {
-                type $T = u64;
-                $body
-            }
-            DType::F16 => {
-                type $T = super::super::core::half::F16;
-                $body
-            }
-            DType::F32 => {
-                type $T = f32;
-                $body
-            }
-            DType::F64 => {
-                type $T = f64;
-                $body
-            }
-            DType::C64 => {
-                type $T = numpy::Complex32;
-                $body
-            }
-            DType::C128 => {
-                type $T = numpy::Complex64;
-                $body
-            }
-            // No reader decodes bfloat16; it exists only as a held plane image dtype.
-            DType::BF16 => Err(pyo3::exceptions::PyTypeError::new_err(
-                "bfloat16 is not a file dtype",
-            )),
-        }
+        use $crate::core::dtype::for_dtype; // codespell:ignore
+        for_dtype!($dtype, $T => $body, [
+            Bool as bool, I8, U8, I16, U16, I32, U32, I64, U64, F16, F32, F64, C64, C128,
+        ], else Err(pyo3::exceptions::PyTypeError::new_err("bfloat16 is not a file dtype")))
     }};
 }
 pub(super) use with_dtype;

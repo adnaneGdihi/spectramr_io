@@ -7,7 +7,7 @@
 use super::body::Encoding;
 use super::dtype::DType;
 use super::error::{Error, Result};
-use super::text_header::{read_line, text};
+use super::text_header::{positive_sizes, read_line, text};
 use std::io::BufRead;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,22 +83,6 @@ fn floats(key: &str, v: &str, n: usize) -> Result<Vec<f64>> {
         .map(|t| t.parse::<f64>().map_err(|_| bad(key, v)))
         .collect::<Result<Vec<f64>>>()?;
     if xs.len() != n || xs.iter().any(|x| !x.is_finite()) {
-        return Err(bad(key, v));
-    }
-    Ok(xs)
-}
-
-fn sizes(key: &str, v: &str, n: usize) -> Result<Vec<usize>> {
-    let xs = v
-        .split_whitespace()
-        .map(|t| {
-            t.parse::<usize>()
-                .ok()
-                .filter(|&x| x > 0)
-                .ok_or_else(|| bad(key, v))
-        })
-        .collect::<Result<Vec<usize>>>()?;
-    if xs.len() != n {
         return Err(bad(key, v));
     }
     Ok(xs)
@@ -193,7 +177,8 @@ pub fn parse<R: BufRead>(r: &mut R) -> Result<Header> {
         .ok()
         .filter(|n| (1..=8).contains(n))
         .ok_or_else(|| Error::Value("MetaImage NDims must be 1..=8".into()))?;
-    let dims = sizes("DimSize", need("dimsize")?, ndims)?;
+    let dim_size = need("dimsize")?;
+    let dims = positive_sizes(dim_size, ndims, || bad("DimSize", dim_size))?;
     let dtype = met_type(need("elementtype")?)?;
     let big_endian = synonym(
         &fields,

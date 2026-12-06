@@ -9,6 +9,7 @@ use super::super::core::geometry::Affine;
 use super::super::core::half::F16;
 use super::super::core::scoped_par;
 use super::super::kernels::math::pad::PadMode;
+use super::super::sample::array::HELD;
 use super::super::transforms::stage::crop_pad::PadSpec;
 use numpy::{
     Element, PyArrayDescr, PyArrayDescrMethods, PyReadonlyArray2, PyUntypedArray,
@@ -63,19 +64,6 @@ pub fn elem_of_descr(d: &Bound<'_, PyArrayDescr>) -> Option<DType> {
     })
 }
 
-/// The nine dtypes the plane holds.
-const HELD: [DType; 9] = [
-    DType::U8,
-    DType::I16,
-    DType::U16,
-    DType::I32,
-    DType::F16,
-    DType::F32,
-    DType::F64,
-    DType::C64,
-    DType::C128,
-];
-
 /// The plane dtype of a native-endian numpy array; anything else is a TypeError naming it.
 pub fn dtype_of(_py: Python<'_>, name: &str, a: &Bound<'_, PyAny>) -> PyResult<DType> {
     let arr = a
@@ -86,9 +74,10 @@ pub fn dtype_of(_py: Python<'_>, name: &str, a: &Bound<'_, PyAny>) -> PyResult<D
     elem_of_descr(&dt)
         .filter(|k| native && HELD.contains(k))
         .ok_or_else(|| {
+            let held: Vec<&str> = HELD.iter().map(|d| d.name()).collect();
             PyTypeError::new_err(format!(
-                "{name} has dtype {dt}; the plane holds uint8, int16, uint16, int32, float16, \
-                 float32, float64, complex64, complex128"
+                "{name} has dtype {dt}; the plane holds {}",
+                held.join(", ")
             ))
         })
 }
@@ -104,12 +93,6 @@ pub fn dtype_name(name: &str, a: &Bound<'_, PyAny>) -> PyResult<String> {
         .cast::<PyUntypedArray>()
         .map_err(|_| PyTypeError::new_err(format!("{name} must be a numpy array")))?;
     arr.dtype().getattr("name")?.extract::<String>()
-}
-
-/// The `DType` of a torch dtype's `str` (`"torch.float32"`); `None` for one numpy does not name
-/// (bfloat16). Callers match the dtypes they hold and treat the rest as unsupported.
-pub fn torch_dtype(name: &str) -> Option<DType> {
-    name.strip_prefix("torch.").and_then(DType::from_name)
 }
 
 /// The thread count of one call: `threads`, else the library's (`set_num_threads`, `RAYON_NUM_THREADS`).
@@ -222,8 +205,6 @@ pub fn err(e: Error) -> PyErr {
 /// Run `$body` with `$T` bound to the element type of `$dt` (one of the nine plane dtypes).
 macro_rules! by_dtype {
     ($dt:expr, $T:ident => $body:expr) => {{
-        use super::super::core::dtype::DType;
-        use super::super::core::half::F16;
         super::super::sample::array::plane_dtype!($dt, $T => $body,
             else Err(pyo3::exceptions::PyTypeError::new_err(format!("{:?} is not a plane dtype", $dt))))
     }};
@@ -303,12 +284,25 @@ impl<'a, 'py> Params<'a, 'py> {
     }
 
     pub fn done(self) -> PyResult<()> {
-        for k in self.d.into_iter().flat_map(|d| d.keys()) {
-            let k: String = k.extract()?;
-            if !self.used.contains(&k.as_str()) {
-                return Err(PyValueError::new_err(format!("unknown parameter {k:?}")));
-            }
-        }
-        Ok(())
+        self.d.map_or(Ok(()), |d| {
+            refuse_unknown(d, &self.used, |k| {
+                PyValueError::new_err(format!("unknown parameter {k:?}"))
+            })
+        })
     }
+}
+
+/// Refuses the first key of `d` outside `known`, with the caller's exception and text.
+pub fn refuse_unknown(
+    d: &Bound<'_, PyDict>,
+    known: &[&str],
+    refuse: impl Fn(&str) -> PyErr,
+) -> PyResult<()> {
+    for k in d.keys() {
+        let k: String = k.extract()?;
+        if !known.contains(&k.as_str()) {
+            return Err(refuse(&k));
+        }
+    }
+    Ok(())
 }
