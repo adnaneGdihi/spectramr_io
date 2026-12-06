@@ -74,7 +74,11 @@ pub fn dtype_of(_py: Python<'_>, name: &str, a: &Bound<'_, PyAny>) -> PyResult<D
     elem_of_descr(&dt)
         .filter(|k| native && HELD.contains(k))
         .ok_or_else(|| {
-            let held: Vec<&str> = HELD.iter().map(|d| d.name()).collect();
+            let held: Vec<&str> = HELD
+                .iter()
+                .filter(|d| **d != DType::BF16)
+                .map(|d| d.name())
+                .collect();
             PyTypeError::new_err(format!(
                 "{name} has dtype {dt}; the plane holds {}",
                 held.join(", ")
@@ -87,7 +91,7 @@ pub fn shape_of(a: &Bound<'_, PyAny>) -> PyResult<Vec<usize>> {
 }
 
 /// The dtype of a numpy array as its `str` (`"float32"`, `"int16"`, ...), for the kernels that
-/// accept dtypes outside the plane's nine (`dispatch!`).
+/// accept dtypes the plane does not hold (`dispatch!`).
 pub fn dtype_name(name: &str, a: &Bound<'_, PyAny>) -> PyResult<String> {
     let arr = a
         .cast::<PyUntypedArray>()
@@ -202,7 +206,7 @@ pub fn err(e: Error) -> PyErr {
     }
 }
 
-/// Run `$body` with `$T` bound to the element type of `$dt` (one of the nine plane dtypes).
+/// Run `$body` with `$T` bound to the element type of `$dt` (a plane dtype numpy names).
 macro_rules! by_dtype {
     ($dt:expr, $T:ident => $body:expr) => {{
         super::super::sample::array::plane_dtype!($dt, $T => $body,

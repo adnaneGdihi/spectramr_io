@@ -186,5 +186,6 @@ def test_the_binding_refuses_bad_calls():
     buf = np.empty((2, *x.shape), np.float32)
     with pytest.raises(ValueError, match="overlap"):
         native.stack_into([buf[0], x], buf)  # an input inside the destination
-    with pytest.raises(TypeError):
-        native.flip_into(x.astype(np.int64), np.empty(x.shape, np.int64), [1])
+    xi, yi = x.astype(np.int64), np.empty(x.shape, np.int64)
+    native.flip_into(xi, yi, [1])  # int64 is a plane dtype
+    np.testing.assert_array_equal(yi, np.flip(xi, 1))

@@ -238,18 +238,24 @@ fn held_set_agrees_with_data_elem_and_plane_dtype() {
         DType::I64,
         DType::U64,
         DType::F16,
+        DType::BF16,
         DType::F32,
         DType::F64,
         DType::C64,
         DType::C128,
     ];
     for d in all {
+        let numpy = HELD.contains(&d) && d != DType::BF16;
         let bound = plane_dtype!(d, T => Some(<T as PlaneElem>::DTYPE), else None);
-        assert_eq!(bound, HELD.contains(&d).then_some(d), "{d:?}");
+        assert_eq!(bound, numpy.then_some(d), "{d:?}");
         assert_eq!(supported(d), HELD.contains(&d), "{d:?}");
     }
     for d in HELD {
-        let a = plane_dtype!(d, T => Array::zeros::<T>(&[2]).unwrap(), else unreachable!());
-        assert_eq!(a.dtype(), d);
+        assert_eq!(Array::zeros_of(d, &[2]).unwrap().dtype(), d, "{d:?}");
+        if d != DType::BF16 {
+            let a = plane_dtype!(d, T => Array::zeros::<T>(&[2]).unwrap(), else unreachable!());
+            assert_eq!(a.dtype(), d);
+        }
     }
+    assert!(Array::zeros_of(DType::Bool, &[2]).is_err());
 }

@@ -171,7 +171,7 @@ fn slice_index(s: &Subject<'_>) -> Result<Option<i64>> {
             DType::U8 => i64::from(a.view::<u8>()?[0]),
             DType::F32 => a.view::<f32>()?[0] as i64,
             DType::F64 => a.view::<f64>()?[0] as i64,
-            d => return Err(Error::Type(format!("slice_index of torch.{}", d.name()))),
+            d => return Err(Error::Type(format!("slice_index of {}", d.torch_name()))),
         })
     };
     Ok(match s.get("slice_index") {

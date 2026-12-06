@@ -75,8 +75,8 @@ pub fn resampled(
         other => {
             return Err(Error::Type(format!(
                 "Resample takes float32, float64, int8, uint8, int16, int32 or int64 data \
-                 (SimpleITK's pixel types the owner round-trips unchanged), got torch.{}",
-                other.name()
+                 (SimpleITK's pixel types the owner round-trips unchanged), got {}",
+                other.torch_name()
             )));
         }
     }

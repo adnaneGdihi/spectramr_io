@@ -91,7 +91,7 @@ fn as_dtype(keep: &[bool], dt: DType, shape: &[usize]) -> Result<Array<'static>>
                 .map(|&b| Complex::new(f64::from(one(b)), 0.0))
                 .collect(),
         ),
-        d => Err(Error::Type(format!("a mask of torch.{}", d.name()))),
+        d => Err(Error::Type(format!("a mask of {}", d.torch_name()))),
     }
 }
 

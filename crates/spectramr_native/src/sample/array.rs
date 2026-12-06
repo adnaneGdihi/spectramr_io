@@ -15,14 +15,20 @@ use super::super::core::shape::{c_strides, numel};
 use num_complex::Complex;
 use std::borrow::Cow;
 
-/// The dtypes the plane holds, in `Data`'s order. The `Data` variants, the `elem!` impls and the
-/// arms of `plane_dtype!` state the same set; `sample/tests.rs` checks that they agree.
-pub const HELD: [DType; 9] = [
+/// The dtypes the plane holds, in `Data`'s order. The `Data` variants, the `elem!` impls and
+/// [`Array::zeros_of`] state the same set, and `plane_dtype!` all but bfloat16 (numpy names no
+/// bfloat16); `sample/tests.rs` checks that they agree.
+pub const HELD: [DType; 14] = [
+    DType::I8,
     DType::U8,
     DType::I16,
     DType::U16,
     DType::I32,
+    DType::U32,
+    DType::I64,
+    DType::U64,
     DType::F16,
+    DType::BF16,
     DType::F32,
     DType::F64,
     DType::C64,
@@ -111,14 +117,14 @@ fn dtype_of<T: PlaneElem>(_: &[T]) -> DType {
     T::DTYPE
 }
 
-/// Binds `$T` to the element type of a plane `DType` (one of [`HELD`]); other dtypes take the
-/// `else` arm.
+/// Binds `$T` to the element type of a plane `DType` that numpy also names ([`HELD`] without
+/// bfloat16); other dtypes take the `else` arm.
 #[cfg_attr(not(feature = "python"), allow(unused_macros, unused_imports))]
 macro_rules! plane_dtype {
     ($dt:expr, $T:ident => $body:expr, else $other:expr) => {
         {
             use $crate::core::dtype::for_dtype; // codespell:ignore
-            for_dtype!($dt, $T => $body, [U8, I16, U16, I32, F16, F32, F64, C64, C128], else $other)
+            for_dtype!($dt, $T => $body, [I8, U8, I16, U16, I32, U32, I64, U64, F16, F32, F64, C64, C128], else $other)
         }
     };
 }

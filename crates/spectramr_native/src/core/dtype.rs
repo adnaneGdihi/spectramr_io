@@ -128,6 +128,7 @@ macro_rules! for_dtype {
     (@ty I64) => { i64 };
     (@ty U64) => { u64 };
     (@ty F16) => { __root::core::half::F16 };
+    (@ty BF16) => { __root::core::half::BF16 };
     (@ty F32) => { f32 };
     (@ty F64) => { f64 };
     (@ty C64) => { ::num_complex::Complex<f32> };

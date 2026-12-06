@@ -56,7 +56,8 @@ macro_rules! int_fill {
         }
     )*};
 }
-int_fill!(u8 => "u8", i16 => "i16", u16 => "u16", i32 => "i32", i8 => "int8", i64 => "int64");
+int_fill!(u8 => "u8", i16 => "i16", u16 => "u16", i32 => "i32", i8 => "int8", i64 => "int64",
+    u32 => "uint32", u64 => "uint64");
 
 /// A torch bool: a constant is `v != 0`, and the statistic is normalised to 0 or 1.
 impl Fill for BoolByte {

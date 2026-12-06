@@ -1,6 +1,6 @@
 //! Bindings of the movement kernels (`kernels/math`: crop, pad, flip, permute, stack,
-//! crop-or-pad) over the nine plane dtypes. Each takes `x` and the caller's `out` (C-contiguous,
-//! same dtype, not overlapping), checks `out`'s shape against the one the op produces, and runs
+//! crop-or-pad) over the plane dtypes numpy names. Each takes `x` and the caller's `out`
+//! (C-contiguous, same dtype, not overlapping), checks `out`'s shape against the one the op produces, and runs
 //! with the GIL released. They exist for the parity tests; production wiring is a later phase.
 
 use super::super::core::reader::{Sample, as_bytes, as_bytes_mut};
