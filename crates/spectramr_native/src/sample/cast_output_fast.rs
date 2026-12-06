@@ -4,8 +4,8 @@
 //!
 //! Same arithmetic as the element path: integer sources clip in their own type (`check` has proved
 //! the bounds fit it); float sources clip, round half to even by adding and removing 1.5 * 2^p,
-//! and convert with a saturating `as i32`, which gives NaN 0 (`NanRule::Zero`). A NaN only sets a
-//! flag; under `NanRule::Raise` the caller then re-runs the element path for its exact error.
+//! and convert with a saturating `as i32`. A NaN only sets a flag; the caller then re-runs the
+//! element path for its exact error.
 //! float16 and bool sources, unaligned, strided and big-endian views take the element path. With
 //! an affine, each element is first `x as f64 * scale + offset` (numpy's two roundings).
 //!
@@ -17,7 +17,7 @@ use super::super::core::half::F16;
 use super::super::core::scoped_par;
 use super::super::core::strided::View;
 use super::super::kernels::math::elementwise::CHUNK;
-use super::cast_output::{NanRule, Out};
+use super::cast_output::Out;
 use multiversion::multiversion;
 
 /// A source element type the typed path takes.
@@ -143,7 +143,6 @@ fn run<S: Src, D: Dst>(
     src: &[S],
     dst: &mut [D],
     (lo, hi): (i32, i32),
-    nan: NanRule,
     affine: Option<(f64, f64)>,
     threads: usize,
 ) -> Result<(), NanSeen> {
@@ -155,7 +154,7 @@ fn run<S: Src, D: Dst>(
                 None => chunk(s, d, lo, hi, |x| x),
                 Some((a, b)) => chunk(s, d, lo, hi, |x: S| x.to_f64() * a + b),
             };
-            if seen && nan == NanRule::Raise {
+            if seen {
                 return Err(NanSeen);
             }
         }
@@ -178,17 +177,16 @@ fn by_target<S: Src>(
     bytes: &[u8],
     out: &mut Out,
     b: (i32, i32),
-    nan: NanRule,
     affine: Option<(f64, f64)>,
     threads: usize,
 ) -> Option<Result<(), NanSeen>> {
     let s = typed::<S>(bytes)?;
     let (a, t) = (affine, threads);
     Some(match out {
-        Out::F16(d) => run(s, d, b, nan, a, t),
-        Out::F32(d) => run(s, d, b, nan, a, t),
-        Out::I16(d) => run(s, d, b, nan, a, t),
-        Out::U16(d) => run(s, d, b, nan, a, t),
+        Out::F16(d) => run(s, d, b, a, t),
+        Out::F32(d) => run(s, d, b, a, t),
+        Out::I16(d) => run(s, d, b, a, t),
+        Out::U16(d) => run(s, d, b, a, t),
     })
 }
 
@@ -198,7 +196,6 @@ fn by_target<S: Src>(
 pub fn cast(
     view: &View,
     src: DType,
-    nan: NanRule,
     out: &mut Out,
     bounds: (i32, i32),
     affine: Option<(f64, f64)>,
@@ -216,16 +213,16 @@ pub fn cast(
     let bytes = view.as_c_bytes()?;
     let (b, a, t) = (bounds, affine, threads);
     match src {
-        DType::I8 => by_target::<i8>(bytes, out, b, nan, a, t),
-        DType::U8 => by_target::<u8>(bytes, out, b, nan, a, t),
-        DType::I16 => by_target::<i16>(bytes, out, b, nan, a, t),
-        DType::U16 => by_target::<u16>(bytes, out, b, nan, a, t),
-        DType::I32 => by_target::<i32>(bytes, out, b, nan, a, t),
-        DType::U32 => by_target::<u32>(bytes, out, b, nan, a, t),
-        DType::I64 => by_target::<i64>(bytes, out, b, nan, a, t),
-        DType::U64 => by_target::<u64>(bytes, out, b, nan, a, t),
-        DType::F32 => by_target::<f32>(bytes, out, b, nan, a, t),
-        DType::F64 => by_target::<f64>(bytes, out, b, nan, a, t),
+        DType::I8 => by_target::<i8>(bytes, out, b, a, t),
+        DType::U8 => by_target::<u8>(bytes, out, b, a, t),
+        DType::I16 => by_target::<i16>(bytes, out, b, a, t),
+        DType::U16 => by_target::<u16>(bytes, out, b, a, t),
+        DType::I32 => by_target::<i32>(bytes, out, b, a, t),
+        DType::U32 => by_target::<u32>(bytes, out, b, a, t),
+        DType::I64 => by_target::<i64>(bytes, out, b, a, t),
+        DType::U64 => by_target::<u64>(bytes, out, b, a, t),
+        DType::F32 => by_target::<f32>(bytes, out, b, a, t),
+        DType::F64 => by_target::<f64>(bytes, out, b, a, t),
         _ => None,
     }
 }

@@ -5,9 +5,9 @@
 //! - integer targets are `np.clip(np.round(x), lo, hi).astype(t)`: half to even, then the clip
 //!   with the bounds in the source dtype (NEP 50), then the conversion.
 //! - an integer source whose dtype cannot hold a bound raises numpy's `OverflowError` (NEP 50).
-//! - where numpy's conversion is undefined the cast raises: NaN (unless [`NanRule::Zero`], what
-//!   numpy gives on x86 and the owner writes) and a float16 bound that rounds past the range
-//!   (float16(32767) is 32768, float16(65535) is inf).
+//! - where numpy's conversion is undefined the cast raises: NaN (numpy gives 0 on x86 and the
+//!   owner writes it; the owner ruled 2026-12-05 that the Rust writer raises) and a float16 bound
+//!   that rounds past the range (float16(32767) is 32768, float16(65535) is inf).
 //!
 //! A contiguous native-endian view of a float32/float64 or integer source takes the typed path
 //! (`cast_output_fast.rs`); every other view goes element by element here.
@@ -24,14 +24,6 @@ use super::cast_output_fast as fast;
 
 const CHUNK: usize = 1 << 14;
 const RNE: f64 = 6_755_399_441_055_744.0;
-
-/// What a NaN becomes in an integer output.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NanRule {
-    Raise,
-    /// numpy's undefined float-to-int cast as x86 gives it, which the owner writes.
-    Zero,
-}
 
 /// The output buffer, one variant per `OUTPUT_DTYPES` entry.
 pub enum Out<'a> {
@@ -166,7 +158,7 @@ impl Bounds {
     }
 }
 
-fn to_int(v: Val, b: Bounds, nan: NanRule, t: &str) -> Result<i64> {
+fn to_int(v: Val, b: Bounds, t: &str) -> Result<i64> {
     let x = match v {
         Val::Int(i) => return Ok(i.clamp(b.lo, b.hi) as i64),
         Val::H(h) => h.to_f64(),
@@ -174,12 +166,9 @@ fn to_int(v: Val, b: Bounds, nan: NanRule, t: &str) -> Result<i64> {
         Val::D(d) => d,
     };
     if x.is_nan() {
-        return match nan {
-            NanRule::Zero => Ok(0),
-            NanRule::Raise => Err(Error::Value(format!(
-                "NaN has no {t} value; numpy's cast is undefined (the owner writes 0: nan='zero')"
-            ))),
-        };
+        return Err(Error::Value(format!(
+            "NaN has no {t} value; numpy's cast is undefined (the Python writer stores 0)"
+        )));
     }
     let (flo, fhi) = if matches!(v, Val::H(_)) {
         b.half
@@ -286,8 +275,8 @@ fn by_source<D>(
 }
 
 /// Cast every element of `view` (dtype `src`, big-endian when `big`) into `out`, in C order.
-pub fn cast(view: &View, src: DType, big: bool, nan: NanRule, out: Out) -> Result<()> {
-    cast_threads(view, src, big, nan, out, None, scoped_par::threads()?)
+pub fn cast(view: &View, src: DType, big: bool, out: Out) -> Result<()> {
+    cast_threads(view, src, big, out, None, scoped_par::threads()?)
 }
 
 /// [`cast`] of `x.astype(float64) * scale + offset` when `affine` is set (numpy's two roundings,
@@ -296,7 +285,6 @@ pub fn cast_threads(
     view: &View,
     src: DType,
     big: bool,
-    nan: NanRule,
     mut out: Out,
     affine: Option<(f64, f64)>,
     threads: usize,
@@ -310,7 +298,7 @@ pub fn cast_threads(
     };
     check(seen, t, ib)?;
     let narrow = ib.map_or((0, 0), |(lo, hi)| (lo as i32, hi as i32));
-    if !big && let Some(Ok(())) = fast::cast(view, src, nan, &mut out, narrow, affine, threads) {
+    if !big && let Some(Ok(())) = fast::cast(view, src, &mut out, narrow, affine, threads) {
         return Ok(());
     }
     let b = Bounds::new(ib.unwrap_or((0, 0)));
@@ -318,7 +306,7 @@ pub fn cast_threads(
         None => v,
         Some((s, o)) => Val::D(to_f64(v) * s + o),
     };
-    let int = move |v| to_int(pre(v), b, nan, t);
+    let int = move |v| to_int(pre(v), b, t);
     match out {
         Out::F16(d) => by_source(view, src, big, d, |v| Ok(to_f16(pre(v)))),
         Out::F32(d) => by_source(view, src, big, d, |v| Ok(to_f32(pre(v)))),

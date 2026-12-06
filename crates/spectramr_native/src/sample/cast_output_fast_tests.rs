@@ -2,7 +2,7 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::Error;
 use super::super::super::core::half::F16;
 use super::super::super::core::strided::View;
-use super::super::cast_output::{NanRule, Out, cast_threads};
+use super::super::cast_output::{Out, cast_threads};
 
 /// Past `PAR_MIN_BYTES` of int16 output, so 4 threads split it.
 const N: usize = 700_000;
@@ -37,7 +37,6 @@ fn floats() -> Vec<f64> {
 fn both<S: Copy, D: Copy + Default + PartialEq + std::fmt::Debug>(
     src: &[S],
     dt: DType,
-    nan: NanRule,
     affine: Option<(f64, f64)>,
     out: impl Fn(&mut [D]) -> Out<'_>,
 ) -> Result<Vec<D>, Error> {
@@ -47,10 +46,10 @@ fn both<S: Copy, D: Copy + Default + PartialEq + std::fmt::Debug>(
     let typed = View::contiguous(&dense, vec![src.len()], item)?;
     let strided = View::new(&wide, 0, vec![src.len()], vec![2 * item as isize], item)?;
     let mut want = vec![D::default(); src.len()];
-    cast_threads(&strided, dt, false, nan, out(&mut want), affine, 1)?;
+    cast_threads(&strided, dt, false, out(&mut want), affine, 1)?;
     for threads in [1, 4] {
         let mut got = vec![D::default(); src.len()];
-        cast_threads(&typed, dt, false, nan, out(&mut got), affine, threads)?;
+        cast_threads(&typed, dt, false, out(&mut got), affine, threads)?;
         assert!(bytes(&got) == bytes(&want), "{dt:?} at {threads} threads");
     }
     Ok(want)
@@ -58,14 +57,19 @@ fn both<S: Copy, D: Copy + Default + PartialEq + std::fmt::Debug>(
 
 fn every_target<S: Copy>(src: &[S], dt: DType) {
     for a in [None, Some((0.37, -12.5)), Some((1.0, 0.0))] {
-        both(src, dt, NanRule::Zero, a, |d: &mut [f32]| Out::F32(d)).unwrap();
-        both(src, dt, NanRule::Zero, a, |d: &mut [F16]| Out::F16(d)).unwrap();
+        both(src, dt, a, |d: &mut [f32]| Out::F32(d)).unwrap();
+        both(src, dt, a, |d: &mut [F16]| Out::F16(d)).unwrap();
         for r in [
-            both(src, dt, NanRule::Zero, a, |d: &mut [i16]| Out::I16(d)).map(drop),
-            both(src, dt, NanRule::Zero, a, |d: &mut [u16]| Out::U16(d)).map(drop),
+            both(src, dt, a, |d: &mut [i16]| Out::I16(d)).map(drop),
+            both(src, dt, a, |d: &mut [u16]| Out::U16(d)).map(drop),
         ] {
-            // An integer source that cannot hold a bound is refused before either path runs.
-            assert!(matches!(r, Ok(()) | Err(Error::Overflow(_))), "{dt:?}");
+            // Refused before either path runs: a bound the integer source cannot hold; a NaN.
+            let refused = |e: &Error| match e {
+                Error::Overflow(_) => true,
+                Error::Value(m) => m.starts_with("NaN has no"),
+                _ => false,
+            };
+            assert!(r.as_ref().map_or_else(refused, |()| true), "{dt:?}: {r:?}");
         }
     }
 }
@@ -75,9 +79,11 @@ fn the_typed_path_equals_the_element_path_for_every_pair_at_1_and_4_threads() {
     let f = floats();
     let mut with_nan = f.clone();
     with_nan[N / 3] = f64::NAN;
-    every_target(&with_nan, DType::F64);
-    let f32s: Vec<f32> = with_nan.iter().map(|&x| x as f32).collect();
-    every_target(&f32s, DType::F32);
+    for v in [&f, &with_nan] {
+        every_target(v, DType::F64);
+        let f32s: Vec<f32> = v.iter().map(|&x| x as f32).collect();
+        every_target(&f32s, DType::F32);
+    }
     macro_rules! ints {
         ($($t:ty => $d:ident),*) => {$(
             let v: Vec<$t> = f.iter().map(|&x| (x * 1e3) as i64 as $t).collect();
@@ -96,16 +102,8 @@ fn a_nan_raises_the_element_path_message_at_any_thread_count() {
     let view = View::contiguous(&dense, vec![N], 8).unwrap();
     for threads in [1, 4] {
         let mut out = vec![0i16; N];
-        let e = cast_threads(
-            &view,
-            DType::F64,
-            false,
-            NanRule::Raise,
-            Out::I16(&mut out),
-            None,
-            threads,
-        );
-        assert!(matches!(e, Err(Error::Value(m)) if m.contains("nan='zero'")));
+        let e = cast_threads(&view, DType::F64, false, Out::I16(&mut out), None, threads);
+        assert!(matches!(e, Err(Error::Value(m)) if m.starts_with("NaN has no int16")));
     }
 }
 
@@ -116,19 +114,7 @@ fn an_unaligned_view_takes_the_element_path_and_agrees() {
     shifted.extend(bytes(&f));
     let view = View::new(&shifted, 1, vec![f.len()], vec![8], 8).unwrap();
     let mut got = vec![0i16; f.len()];
-    cast_threads(
-        &view,
-        DType::F64,
-        false,
-        NanRule::Raise,
-        Out::I16(&mut got),
-        None,
-        4,
-    )
-    .unwrap();
-    let want = both(&f, DType::F64, NanRule::Raise, None, |d: &mut [i16]| {
-        Out::I16(d)
-    })
-    .unwrap();
+    cast_threads(&view, DType::F64, false, Out::I16(&mut got), None, 4).unwrap();
+    let want = both(&f, DType::F64, None, |d: &mut [i16]| Out::I16(d)).unwrap();
     assert_eq!(got, want);
 }

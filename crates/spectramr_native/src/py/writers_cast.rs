@@ -2,7 +2,7 @@
 //! keeps numpy's `order="K"` layout (axes by decreasing absolute stride, as `astype` lays them out),
 //! and the GIL is released while casting.
 
-use super::super::sample::cast_output::{NanRule, Out, cast_threads};
+use super::super::sample::cast_output::{Out, cast_threads};
 use super::alloc;
 use super::core::half::F16;
 use super::core::scoped_par;
@@ -33,31 +33,21 @@ fn filled<'py, T: numpy::Element>(
     Ok(arr.into_any())
 }
 
-/// `WriterService.cast(array, dtype)` with the NaN rule explicit: `nan="raise"` (default) or
-/// `"zero"`, what numpy writes on x86 and the owner reproduces. With `scale` or `offset`, the
+/// `WriterService.cast(array, dtype)`; a NaN bound for an integer dtype raises where the owner
+/// writes numpy's undefined 0 (owner ruling 2026-12-05). With `scale` or `offset`, the
 /// cast of `array.astype(float64) * scale + offset` (`OutputWriter`'s channel transform), fused.
 #[pyfunction]
-#[pyo3(signature = (array, dtype, *, nan="raise", scale=None, offset=None))]
+#[pyo3(signature = (array, dtype, *, scale=None, offset=None))]
 fn cast_output<'py>(
     py: Python<'py>,
     array: &Bound<'py, PyAny>,
     dtype: &str,
-    nan: &str,
     scale: Option<f64>,
     offset: Option<f64>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let affine = (scale.is_some() || offset.is_some())
         .then(|| (scale.unwrap_or(1.0), offset.unwrap_or(0.0)));
     let t = scoped_par::threads().map_err(|e| err(e.into()))?;
-    let nan = match nan {
-        "raise" => NanRule::Raise,
-        "zero" => NanRule::Zero,
-        n => {
-            return Err(PyValueError::new_err(format!(
-                "nan must be 'raise' or 'zero', got {n:?}"
-            )));
-        }
-    };
     let b = borrow("array", array)?;
     let strides = array.getattr("strides")?.extract::<Vec<isize>>()?;
     let axes = k_order(&strides);
@@ -66,16 +56,16 @@ fn cast_output<'py>(
     let (src, big) = (b.dtype, b.big);
     let out = match dtype {
         "float16" => filled::<F16>(py, &shape, |d| {
-            cast_threads(&view, src, big, nan, Out::F16(d), affine, t)
+            cast_threads(&view, src, big, Out::F16(d), affine, t)
         }),
         "float32" => filled::<f32>(py, &shape, |d| {
-            cast_threads(&view, src, big, nan, Out::F32(d), affine, t)
+            cast_threads(&view, src, big, Out::F32(d), affine, t)
         }),
         "int16" => filled::<i16>(py, &shape, |d| {
-            cast_threads(&view, src, big, nan, Out::I16(d), affine, t)
+            cast_threads(&view, src, big, Out::I16(d), affine, t)
         }),
         "uint16" => filled::<u16>(py, &shape, |d| {
-            cast_threads(&view, src, big, nan, Out::U16(d), affine, t)
+            cast_threads(&view, src, big, Out::U16(d), affine, t)
         }),
         d => {
             return Err(PyValueError::new_err(format!(

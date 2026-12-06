@@ -1121,7 +1121,7 @@ Counts: 37 rows; exists 1, written 27, to write 2, Python by design 7.
 | 15 | `VolumeLayout.AS_GIVEN` (service.py:59) | written | strided gather in `core/strided.rs` | as rows 1, 8, 10 |
 | 16 | `VolumeLayout.SLICE_LAST` (array and affine columns permuted) (service.py:67) | written (a transposed view; copied only where the owner's `.npy` header needs C order) | `core/strided.rs` + affine column permutation | L2 `.nii`, `.npy` |
 | 17 | `VolumeLayout.CHANNEL_LAST` (a `moveaxis` view, affine kept) (service.py:77) | written | `core/strided.rs` | L2 `.nii`, `.npy` |
-| 18 | `WriterService.cast`: `OUTPUT_DTYPES`, round half to even then clip for integers, complex refused (service.py:127) | written (`cast_output`, NaN rule explicit) | `sample/cast_output.rs`, f16 via `core/half.rs` | bitwise, layout (`order="K"`) included |
+| 18 | `WriterService.cast`: `OUTPUT_DTYPES`, round half to even then clip for integers, complex refused (service.py:127) | written (`cast_output`; a NaN bound for an integer raises, naming the file in `OutputWriter`, where the owner writes 0: owner ruling 2026-12-05) | `sample/cast_output.rs`, f16 via `core/half.rs` | bitwise, layout (`order="K"`) included |
 | 19 | `write_image` mode check `(dtype, channels)` -> PNG mode (service.py:171) | written | `plane/writers/service.py` | same errors |
 | 20 | writer registry names `nifti`, `nifti_gz`, `png`, `png_grid`, `h5`, `npy`, `npz` (registry.py:20) | written | `plane/writers/registry.py`, `encoders.py` (one encoder per format, no backend) | same names |
 | 21 | `OutputWriter` channel transform: f64 `x * scale + offset`, then `cast` (output_writer.py:45) | written (`cast_output(scale=, offset=)`, one pass) | `sample/cast_output*.rs` (row 18) | bitwise, layout included |

@@ -1,6 +1,6 @@
 """`cast_output` against the owner's `WriterService.cast`: bitwise, layout included, for every
-source dtype numpy saves into every `OUTPUT_DTYPES` target; the refusals and the owner behaviours
-reproduced only behind `nan="zero"`."""
+source dtype numpy saves into every `OUTPUT_DTYPES` target, and the refusals: a NaN bound for an
+integer target raises where the owner writes numpy's undefined 0 (owner ruling 2026-12-05)."""
 
 import re
 import warnings
@@ -105,11 +105,11 @@ def test_every_source_and_layout_matches_the_owner_bitwise(src, target):
 
 @pytest.mark.parametrize("target", ["int16", "uint16"])
 @pytest.mark.parametrize("src", ["f2", "f4", "f8"])
-def test_nan_raises_unless_zero_is_asked_which_is_the_owner(src, target):
+def test_nan_raises_where_the_owner_writes_zero(src, target):
     a = np.array([1.5, np.nan, -2.5], src)
-    with pytest.raises(ValueError, match="nan='zero'"):
+    with pytest.raises(ValueError, match=f"^NaN has no {target} value"):
         native.cast_output(a, target)
-    assert_same(native.cast_output(a, target, nan="zero"), owner(a, target))
+    assert owner(a, target)[1] == 0
 
 
 def test_float_targets_keep_nan_bits_as_numpy():
@@ -123,7 +123,7 @@ def test_float_targets_keep_nan_bits_as_numpy():
 def test_a_float16_bound_past_the_range_raises_where_the_owner_wraps(target, value):
     a = np.array([value, 3], np.float16)
     with pytest.raises(ValueError, match="float16"):
-        native.cast_output(a, target, nan="zero")
+        native.cast_output(a, target)
     assert owner(a, target)[0] in (-32768, 0)  # numpy's undefined conversion on this CPU
 
 
@@ -135,5 +135,5 @@ def test_refusals_match_the_owner():
             native.cast_output(bad, "int16")
     with pytest.raises(ValueError, match="output dtype"):
         native.cast_output(np.zeros(2), "int32")
-    with pytest.raises(ValueError, match="nan"):
-        native.cast_output(np.zeros(2), "int16", nan="clip")
+    with pytest.raises(TypeError, match="nan"):
+        native.cast_output(np.zeros(2), "int16", nan="zero")
