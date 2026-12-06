@@ -168,3 +168,28 @@ fn motion_blur_and_resolution_refuse_empty_axes_by_name() {
     );
     assert!(apply(&res, s).contains("cannot keep a (1, 2) block of a (0, 5) k-space."));
 }
+
+#[test]
+fn synthetic_marker_refuses_a_draw_outside_a_draw_scope() {
+    use super::marker::SyntheticMarker;
+    let stage = SyntheticMarker {
+        num_markers: 2,
+        sigma_px: 2.0,
+        amplitude: 1.0,
+        seed: None,
+        run_seed: None,
+        given: None,
+    };
+    let x = Array::owned(&[1, 8, 8, 1], vec![0f32; 64]).unwrap();
+    let mut s = subject("input", x);
+    let id = Entry::Meta(super::super::super::sample::subject::Meta::Str(
+        "scan".into(),
+    ));
+    s.insert("file_id".into(), id);
+    let mut ctx = StageCtx::new(Err(super::super::stage::Missing::Scope), 0, 1);
+    let e = stage.apply(&mut s, &mut ctx).unwrap_err().to_string();
+    assert!(
+        e.contains("synthetic_marker draws random parameters"),
+        "{e}"
+    );
+}

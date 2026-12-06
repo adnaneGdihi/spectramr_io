@@ -31,7 +31,7 @@ pub struct SyntheticMarker {
 }
 
 impl SyntheticMarker {
-    fn uniforms(&self, s: &Subject<'_>) -> Result<Vec<f32>> {
+    fn uniforms(&self, s: &Subject<'_>, ctx: &StageCtx) -> Result<Vec<f32>> {
         if let Some(g) = &self.given {
             return Ok(g.clone());
         }
@@ -41,7 +41,12 @@ impl SyntheticMarker {
                 "synthetic_marker",
                 &[],
             )?),
-            None => StageCtx::per_sample_stream(s, "synthetic_marker", self.run_seed, None)?,
+            None => {
+                // The owner's file_id refusal comes first, then the scope check.
+                let st = StageCtx::per_sample_stream(s, "synthetic_marker", self.run_seed, None)?;
+                ctx.open("synthetic_marker")?;
+                st
+            }
         };
         let mut u = vec![0f32; 2 * self.num_markers];
         stream.fill_uniform_f32(0, &mut u)?;
@@ -66,13 +71,13 @@ impl SyntheticMarker {
 }
 
 impl Stage for SyntheticMarker {
-    fn apply(&self, s: &mut Subject<'_>, _ctx: &mut StageCtx) -> Result<()> {
+    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         if !s.contains("input") {
             return Err(Error::Key(
                 "synthetic_marker needs subject['input'] to size the marker".into(),
             ));
         }
-        let u = self.uniforms(s)?;
+        let u = self.uniforms(s, ctx)?;
         let img = s.image("input")?;
         let x = img.data();
         let sh = x.shape().to_vec();
