@@ -39,7 +39,7 @@ IDENTITY_AT_ZERO = {
 SUSCEPTIBILITY_RTOL_PER_PHASE = FFT_RTOL
 # The field's float32 mean follows torch's CPU-dispatched summation order; EPI moves it 8x further.
 B0_GEOMETRIC_RTOL = 4 * FFT_RTOL
-# The mode sum's tail follows torch's dispatched outer-reduction order; the field moves pixels by it.
+# The field differs by ulps (torch's mode-sum tail order, SLEEF vs libm sin/cos); pixels move by it.
 GEOMETRIC_WARP_RTOL = 2 * FFT_RTOL
 
 
@@ -390,3 +390,9 @@ def test_geometric_warp_peak_displacement_is_linear_in_theta():
     for t, m in zip((0.05, 0.1), moved, strict=True):
         assert m.max() <= t * 16.0 + 1e-4
     assert (moved[1] >= moved[0] - 1e-4).all() and moved[1].max() > moved[0].max()
+
+
+def test_many_respiratory_states_render_only_the_used_levels():
+    # 2**40 states: a level table of that size would never finish; only the lines' levels render.
+    y = degrade("respiratory_motion", X, 0.7, options={"n_states": 2**40})
+    assert np.isfinite(y).all()

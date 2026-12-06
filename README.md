@@ -958,9 +958,8 @@ owners return `x`): b1_transmit 3.6e-7 (default, GRE, Ernst with TR, TSE, voxel 
 per sample and per coil), dielectric_b1 2.8e-7 (unit voxel, 7 T with mm voxels, GRE), metal_artifact
 2.5e-7 (spin and gradient echo, mm voxels, a strong field; the splat is in `scatter_add_` order),
 all under `FFT_RTOL`; geometric_warp 1.07e-6, a third **exception**: `GEOMETRIC_WARP_RTOL = 2
-FFT_RTOL`, because torch's `sum(0)` over the modes is sequential for the first 128 pixels and takes
-another, undetermined order for the tail (17 of 26 tail pixels differ by an ulp), and the field
-moves pixels by up to 16 px. NaN and inf positions agree on every non-finite case (metal's
+FFT_RTOL`, because the displacement field differs by ulps from two sources, torch's dispatched order for
+the mode sum's tail and SLEEF `sin`/`cos` against libm, and the field moves pixels by up to 16 px. NaN and inf positions agree on every non-finite case (metal's
 out-of-FOV sources add `NaN 0` to the clamped edge pixel, as the owner's). Native draws equal the
 stream at the documented layouts (metal: stride 4, `rand` at 0, `z0` at 3). Properties: the
 spin-echo gain of b1_transmit and dielectric_b1 is at most 1 and non-increasing in θ inside the
