@@ -23,6 +23,7 @@
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::geometry::Affine;
+use super::super::core::half::F16;
 use super::super::core::nifti_data::Opened;
 use super::super::core::reader::Reader;
 use super::super::core::select::{Ax, Form, Selector};
@@ -183,6 +184,8 @@ impl Family for UniversalNifti {
 pub struct NiftiImages {
     plan: PrecisionPlan,
     shape: Shape,
+    /// `Some(skip_nan_samples)` for the contrast-aware owner.
+    contrast: Option<bool>,
 }
 
 impl NiftiImages {
@@ -204,11 +207,74 @@ impl NiftiImages {
     }
 }
 
+/// The NaN share of a float array in percent, `None` without NaN (integers have none).
+fn nan_percent(a: &Array<'_>) -> Result<Option<f64>> {
+    let n = match a.dtype() {
+        DType::F32 => a.view::<f32>()?.iter().filter(|v| v.is_nan()).count(),
+        DType::F64 => a.view::<f64>()?.iter().filter(|v| v.is_nan()).count(),
+        DType::F16 => a
+            .view::<F16>()?
+            .iter()
+            .filter(|v| v.to_f32().is_nan())
+            .count(),
+        _ => 0,
+    };
+    Ok((n > 0).then(|| 100.0 * n as f64 / a.shape().iter().product::<usize>() as f64))
+}
+
+impl NiftiImages {
+    fn contrast_item(&self, e: &Entry, skip: bool) -> Result<Item> {
+        let image = |x: Array<'static>| -> Result<Slot<'static>> {
+            Image::new(x, None, Kind::Scalar, Domain::Image).map(Slot::Image)
+        };
+        let input = self.read(&e.path, "input")?;
+        let target = match e.links.iter().find(|(r, _)| r == "target") {
+            Some((_, p)) => Some((p, self.read(p, "target")?)),
+            None => None,
+        };
+        let mut notes = Vec::new();
+        if skip {
+            let nan = match nan_percent(&input)? {
+                Some(p) => Some(("input", p, &e.path)),
+                None => match &target {
+                    Some((path, t)) => nan_percent(t)?.map(|p| ("target", p, *path)),
+                    None => None,
+                },
+            };
+            if let Some((role, p, path)) = nan {
+                notes.push(format!("has NaN in {role} ({p:.2}%). File: {path}"));
+            }
+        }
+        let mut meta = e.meta.iter();
+        let mut slots = vec![("input".to_owned(), image(input)?)];
+        let mut order = vec!["input".to_owned()];
+        stamp(&mut slots, &mut order, meta.by_ref().take(3));
+        if let Some((_, t)) = target {
+            slots.push(("target".to_owned(), image(t)?));
+            order.push("target".to_owned());
+            stamp(&mut slots, &mut order, meta.by_ref().take(2));
+        }
+        stamp(&mut slots, &mut order, meta);
+        Ok(Item {
+            subject: Subject::new(slots)?,
+            links: Vec::new(),
+            order,
+            plain: Vec::new(),
+            notes,
+        })
+    }
+}
+
 impl Family for NiftiImages {
     fn parse(o: &Options<'_>) -> Result<Self> {
+        let contrast = match o.family() {
+            "contrast_aware_paired" => Some(o.flag("skip_nan_samples")?),
+            _ => None,
+        };
         Ok(NiftiImages {
             plan: o.precision()?,
             shape: Shape::of(o.family()),
+            contrast,
         })
     }
 
@@ -216,6 +282,9 @@ impl Family for NiftiImages {
         let image = |x: Array<'static>| -> Result<Slot<'static>> {
             Image::new(x, None, Kind::Scalar, Domain::Image).map(Slot::Image)
         };
+        if let Some(skip) = self.contrast {
+            return self.contrast_item(e, skip);
+        }
         let input = self.read(&e.path, "input")?;
         let frames = input.shape()[0];
         let mut slots = Vec::new();

@@ -129,3 +129,19 @@ pub const FMRI_BOLD_SERIES: Planned = Planned {
          get_fdata path is not served)",
     )],
 };
+
+/// `ContrastAwarePairedDataset` (`contrast_aware_paired`): the plane reads the `nifti` loader only.
+pub const CONTRAST_AWARE_PAIRED: Planned = Planned {
+    class: "ContrastAwarePairedDataset",
+    owner: "contrast_aware.py",
+    options: &[
+        (
+            "io_strategy",
+            "io_strategy={value} (the plane serves 'nifti' only)",
+        ),
+        (
+            "file_format",
+            "a {value} file (only .nii and .nii.gz are read)",
+        ),
+    ],
+};

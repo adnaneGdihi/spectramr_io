@@ -97,6 +97,11 @@ const REGISTRY: &[(&str, Build, Option<&Planned>)] = &[
         Some(&super::planned::ORACLE_BSSFP),
     ),
     (
+        "contrast_aware_paired",
+        build::<super::nifti_volume::NiftiImages>,
+        Some(&super::planned::CONTRAST_AWARE_PAIRED),
+    ),
+    (
         "fmri_bold_series",
         build::<super::nifti_volume::NiftiImages>,
         Some(&super::planned::FMRI_BOLD_SERIES),
