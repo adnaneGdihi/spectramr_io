@@ -51,11 +51,6 @@ pub(super) fn abs(z: C32) -> f32 {
     <f32 as Real>::hypot(z.re, z.im)
 }
 
-/// `2 centred_freqs(n)`, the `[-1, 1)` grid.
-pub(super) fn unit_freqs(n: usize) -> Vec<f32> {
-    centred_freqs(n).iter().map(|f| 2.0 * f).collect()
-}
-
 /// `buf` times a per-sample `H x W` real field whose row `s H + y` is `fill(s H + y, row)`. With
 /// at least as many samples as threads each worker builds one sample's field at a time in its own
 /// scratch (it stays in cache for the sample's coils); else one [`table`], then one multiply.

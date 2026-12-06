@@ -37,7 +37,8 @@ use std::ops::Range;
 use super::super::core::error::{Error, Result};
 use super::super::masks::rules::{py_round, py_slice};
 use super::draws::Kind;
-use super::kspace::{Mul, Per, grid, through_kspace, unit_freqs};
+use super::grid::unit_axis;
+use super::kspace::{Mul, Per, grid, through_kspace};
 use super::lines::finite;
 use super::{Applied, C32, Ctx};
 
@@ -207,7 +208,7 @@ pub(super) fn vd_2d(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     if r <= 1.0 {
         return Ok(Applied::Done);
     }
-    let (ky, kx) = (unit_freqs(h), unit_freqs(w));
+    let (ky, kx) = (unit_axis(h), unit_axis(w));
     let mut p = grid(h, w, ctx.threads, |y, x| {
         (1.0 + (kx[x] * kx[x] + ky[y] * ky[y]).sqrt()).powf(-alpha as f32)
     })?;

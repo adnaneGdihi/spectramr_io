@@ -34,10 +34,11 @@ use super::super::kernels::math::elementwise::{add_alpha, mul_real};
 use super::super::kernels::select::min_max_by_threads;
 use super::super::masks::traj::linspace_f32;
 use super::draws::Kind;
+use super::grid::unit_axis;
 use super::inputs::voxel_mm;
 use super::kspace::{
     Mul, Per, Steps, abs, centred_freqs, cis, in_kspace, planes, ramp, scale, scale_plane,
-    through_kspace, unit_freqs,
+    through_kspace,
 };
 use super::{Applied, C32, Ctx};
 
@@ -132,7 +133,7 @@ pub(super) fn eddy(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     if s == 0.0 {
         return Ok(Applied::Done);
     }
-    let u = unit_freqs(h);
+    let u = unit_axis(h);
     let pi = std::f32::consts::PI;
     let mut m = Vec::with_capacity(b * h);
     for k in 0..b {

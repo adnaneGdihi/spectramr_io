@@ -31,9 +31,10 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
 use super::super::masks::rules::py_round;
+use super::grid::unit_axis;
 use super::kspace::{
     Mul, Per, Steps, centred_freqs, fft2c, grid, planes, scale, scale_plane,
-    through_kspace_unless_one, unit_freqs,
+    through_kspace_unless_one,
 };
 use super::lines::finite;
 use super::noise::{add_noise_at, normal_pair, sample_rms};
@@ -56,7 +57,7 @@ pub(super) fn gibbs(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         return Ok(Applied::Done);
     }
     let [_, _, h, w] = ctx.shape;
-    let (ky, kx, t) = (unit_freqs(h), unit_freqs(w), t as f32);
+    let (ky, kx, t) = (unit_axis(h), unit_axis(w), t as f32);
     let root2 = std::f64::consts::SQRT_2 as f32;
     let m = grid(h, w, ctx.threads, |y, x| {
         let r = (kx[x] * kx[x] + ky[y] * ky[y]).sqrt() / root2;
@@ -226,7 +227,7 @@ pub(super) fn antialias(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         return Ok(Applied::Done);
     }
     let cutoff = (1.0 / (inv * ctx.theta)) as f32;
-    let gain: Vec<f32> = unit_freqs(w)
+    let gain: Vec<f32> = unit_axis(w)
         .iter()
         .map(|nu| 1.0 / (1.0 + (nu.abs() / cutoff).powf(8.0)).sqrt())
         .collect();

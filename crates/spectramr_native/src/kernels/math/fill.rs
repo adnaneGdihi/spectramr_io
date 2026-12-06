@@ -9,7 +9,7 @@
 //! - `maximum` / `minimum`: the whole image's statistic (all channels), NaN when one is present;
 //!   complex raises as torch's `max` does, and an empty image raises.
 
-use super::super::super::core::dtype::{BoolByte, DType};
+use super::super::super::core::dtype::{BoolByte, DType, for_dtype};
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::half::F16;
 use super::super::super::core::reader::{Sample, as_bytes, cast};
@@ -134,20 +134,6 @@ pub fn fill_bytes(
     src: &[u8],
     threads: usize,
 ) -> Result<Option<Vec<u8>>> {
-    let f = match dt {
-        DType::Bool => fill_of::<BoolByte>,
-        DType::I8 => fill_of::<i8>,
-        DType::U8 => fill_of::<u8>,
-        DType::I16 => fill_of::<i16>,
-        DType::U16 => fill_of::<u16>,
-        DType::I32 => fill_of::<i32>,
-        DType::I64 => fill_of::<i64>,
-        DType::F16 => fill_of::<F16>,
-        DType::F32 => fill_of::<f32>,
-        DType::F64 => fill_of::<f64>,
-        DType::C64 => fill_of::<Complex<f32>>,
-        DType::C128 => fill_of::<Complex<f64>>,
-        _ => return Ok(None),
-    };
-    f(mode, value, src, threads).map(Some)
+    for_dtype!(dt, T => fill_of::<T>(mode, value, src, threads).map(Some),
+        [Bool, I8, U8, I16, U16, I32, I64, F16, F32, F64, C64, C128], else Ok(None))
 }

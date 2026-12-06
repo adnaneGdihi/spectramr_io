@@ -105,13 +105,9 @@ impl<'a> Options<'a> {
         let mode = Mode::parse(self.text("precision")?)?;
         let compute = match self.maybe_text("compute")? {
             None => None,
-            Some(n) => Some(
-                n.strip_prefix("torch.")
-                    .and_then(DType::from_name)
-                    .ok_or_else(|| {
-                        Error::Value(format!("compute dtype {n:?} is not a torch dtype"))
-                    })?,
-            ),
+            Some(n) => Some(DType::from_torch_name(n).ok_or_else(|| {
+                Error::Value(format!("compute dtype {n:?} is not a torch dtype"))
+            })?),
         };
         PrecisionPlan::new(mode, compute)
     }
