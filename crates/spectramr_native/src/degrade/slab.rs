@@ -4,14 +4,15 @@
 //! A pull-back displacement `(dy, dx)` in pixels becomes torch's grid in the owner's float32
 //! order, `linspace(-1, 1, n)[i] + ((2 d) / max(n - 1, 1)) [n > 1]` per axis and `z = -1` (the
 //! slab's `linspace(-1, 1, 1)` plus a through-slab displacement that is zero on a slice), and
-//! the real and imaginary parts are sampled with [`grid_sample_3d`] (trilinear, align_corners
-//! true), torch's 5-D kernel, which the owner's `F.grid_sample` on `(B, 2C, 1, H, W)` runs.
-//! Equivalence: bitwise given the displacement. Peak memory: the grid, `3 H W` float32.
+//! the complex slab is sampled with [`grid_sample_3d`] (trilinear, align_corners true), torch's
+//! 5-D kernel, which the owner's `F.grid_sample` on `(B, 2C, 1, H, W)` runs: each point's taps are
+//! made once and read for the real and imaginary part of every coil. Equivalence: bitwise given
+//! the displacement. Peak memory: the grid, `3 H W` float32.
 
 use super::super::core::error::Result;
 use super::super::kernels::interp::grid_sample::{Padding, grid_sample_3d};
 use super::super::masks::traj::linspace_f32;
-use super::warp::{Parts, PartsMut};
+use super::C32;
 
 /// The `[1, 1, H, W, 3]` grid of the displacement `disp(i) = (dy, dx)` at pixel `i`.
 pub(super) fn slab_grid(h: usize, w: usize, disp: impl Fn(usize) -> (f32, f32)) -> Vec<f32> {
@@ -33,26 +34,23 @@ pub(super) fn slab_grid(h: usize, w: usize, disp: impl Fn(usize) -> (f32, f32)) 
     g
 }
 
-/// Both parts of a `C`-coil slab sampled at `grid`.
+/// A complex `C`-coil slab sampled at `grid`.
 pub(super) fn warp_slab(
     grid: &[f32],
     [c, h, w]: [usize; 3],
-    src: Parts,
-    dst: PartsMut,
+    src: &[C32],
+    dst: &mut [C32],
     padding: Padding,
     threads: usize,
 ) -> Result<()> {
-    for (s, d) in src.into_iter().zip(dst) {
-        grid_sample_3d(
-            s,
-            [1, c, 1, h, w],
-            grid,
-            [1, h, w],
-            d,
-            padding,
-            true,
-            threads,
-        )?;
-    }
-    Ok(())
+    grid_sample_3d(
+        src,
+        [1, c, 1, h, w],
+        grid,
+        [1, h, w],
+        dst,
+        padding,
+        true,
+        threads,
+    )
 }

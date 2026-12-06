@@ -8,7 +8,7 @@
 //!   `0.2 P`, `P = 600 b0_strength` Hz, `b0_strength = θ max_b0_strength` unless given (raises if
 //!   both are given with a changed endpoint). The image is pulled back by `df / BW` px along
 //!   readout, `BW = 1 / (W dwell_time)`, and for `sequence="epi"` by `8 df / BW` along PE, with
-//!   [`grid_sample_2d`] (border, align_corners true) on the real and imaginary parts. Draw
+//!   [`grid_sample_2d`] (border, align_corners true) of the complex image into the output. Draw
 //!   `randn`, `6 + h w` normals per sample (the owner's `per_sample_randn` under
 //!   `rng_scope(seed)`, coefficients first); natively the stream at that layout, so the field is
 //!   linear in θ. No θ shortcut: at θ = 0 the identity grid still resamples, as the owner's.
@@ -17,7 +17,7 @@
 //! Equivalence given the owner's draws: the field in the owner's float32 order except its mean
 //! (summed in float64 here, torch's float32 cascade there), the upsampling and the sampling
 //! bitwise given the field. No FFT: the error is the mean's rounding carried through the grid.
-//! Peak memory: the output's two float32 part planes twice and one grid, `2 B H W`.
+//! Peak memory: one grid, `2 B H W` float32, beyond the output.
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::interp::bicubic::bicubic;
@@ -55,7 +55,7 @@ fn halbach_field(r: &[f32], h: usize, w: usize, peak: f32, threads: usize) -> Re
         .collect())
 }
 
-pub(super) fn b0_geometric(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(super) fn b0_geometric(ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Applied> {
     let axis = "b0_geometric_distortion";
     let (given, max) = ctx.endpoint_override(axis, "b0_strength", "max_b0_strength", 1.0)?;
     let strength = given.unwrap_or(ctx.theta * max);
@@ -87,22 +87,15 @@ pub(super) fn b0_geometric(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             grid.extend([xs[i % w] + df / sx * gx, ys[i / w] + df * sy * gy]);
         }
     }
-    let (re, im): (Vec<f32>, Vec<f32>) = buf.iter().map(|v| (v.re, v.im)).unzip();
-    let (mut rr, mut ri) = (vec![0f32; buf.len()], vec![0f32; buf.len()]);
-    for (src, dst) in [(&re, &mut rr), (&im, &mut ri)] {
-        grid_sample_2d(
-            src,
-            [b, c, h, w],
-            &grid,
-            [h, w],
-            dst,
-            Padding::Border,
-            true,
-            ctx.threads,
-        )?;
-    }
-    for ((v, &a), &bb) in buf.iter_mut().zip(&rr).zip(&ri) {
-        *v = C32::new(a, bb);
-    }
+    grid_sample_2d(
+        x,
+        [b, c, h, w],
+        &grid,
+        [h, w],
+        out,
+        Padding::Border,
+        true,
+        ctx.threads,
+    )?;
     Ok(Applied::Done)
 }

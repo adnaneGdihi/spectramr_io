@@ -14,7 +14,7 @@
 //! Neither depends on θ, so the blocks are nested in θ. θ <= 0 or an empty block returns `x`.
 //! Equivalence given the draws: the field differs from torch's by `sin`/`cos` (libm against
 //! SLEEF), the warp is bitwise given it, the FFT pair `FFT_RTOL`. Peak memory: [`pose_lines_by`]'s
-//! and one grid (`3 H W`) per sample.
+//! and one grid (`3 H W`, built per sample when it is rendered).
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
@@ -81,36 +81,28 @@ pub(super) fn local_intermittent(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> 
     let u = ctx.draw("rand", Kind::Uniform, b, 8)?;
     let (vy, vx) = (vox[1] as f32, vox[2] as f32);
     let peak = (ctx.theta * peak_mm) as f32;
-    let mut grids = Vec::with_capacity(b);
-    for s in 0..b {
+    let lines: Vec<usize> = (0..h)
+        .map(|ky| usize::from(ky >= start && ky < start + n_block))
+        .collect();
+    // Each sample's grid is built when its moved pose is rendered.
+    pose_lines_by(ctx, buf, &lines, |s, p, src, dst| {
+        if p == 0 {
+            return Ok(false);
+        }
         let r = u.sample(s)?;
         let (ty, tx) = (axis_term(h, r[1], r[4]), axis_term(w, r[2], r[5]));
         let phi = r[6] * std::f64::consts::TAU as f32;
         let (sn, cs) = (phi.sin(), phi.cos());
-        grids.push(slab_grid(h, w, |i| {
+        let g = slab_grid(h, w, |i| {
             let rho2 = (0.0 + ty[i / w]) + tx[i % w];
             let one = 1.0 - rho2;
             let bump = if one < 0.0 { 0.0 } else { one };
             let m = bump * bump * peak;
             (m * sn / vy, m * cs / vx)
-        }));
-    }
-    let lines: Vec<usize> = (0..h)
-        .map(|ky| usize::from(ky >= start && ky < start + n_block))
-        .collect();
-    let mut k = pose_lines_by(
-        ctx,
-        buf,
-        |_| lines.clone(),
-        |s, p, src, dst| {
-            if p == 0 {
-                return Ok(false);
-            }
-            warp_slab(&grids[s], [c, h, w], src, dst, Padding::Border, ctx.threads)?;
-            Ok(true)
-        },
-    )?;
-    fft2c(&mut k, h, w, Dir::Inverse, ctx.threads)?;
-    buf.copy_from_slice(&k);
+        });
+        warp_slab(&g, [c, h, w], src, dst, Padding::Border, ctx.threads)?;
+        Ok(true)
+    })?;
+    fft2c(buf, h, w, Dir::Inverse, ctx.threads)?;
     Ok(Applied::Done)
 }

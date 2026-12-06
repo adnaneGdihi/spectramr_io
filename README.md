@@ -752,7 +752,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 22 | registry | chemical_shift (D16) | iv | k | FFT, water + shifted fat per kx (`kspace::ramp`, `degrade/chemical.rs`); scalar fat fraction only | none | ported |
 | 23 | registry | susceptibility (D17) | iv | img | `bicubic` χ map, dipole kernel through an FFT pair, phase + dropout (`degrade/dipole.rs`) | gen: (H//16+1)(W//16+1) normals per sample | ported |
 | 24 | registry | coil_miscal (D18) | iv | img | smooth ratio map (`cos`), torch `linspace` (`masks::traj::linspace_f32`) | gen: 12 uniforms per sample | ported |
-| 25 | registry | geometric_warp (D20) | vi | img | Fourier-mode displacement on torch `linspace`, `grid_sample` (border, align_corners true) of the parts (`degrade/geowarp.rs`) | gen: `3 n_modes` uniforms per call | ported |
+| 25 | registry | geometric_warp (D20) | vi | img | Fourier-mode displacement on torch `linspace`, `grid_sample` (border, align_corners true) of the complex image (`degrade/geowarp.rs`) | gen: `3 n_modes` uniforms per call | ported |
 | 26 | registry | gradient_nonlinearity (D21) | vi | img | warp | global | planned |
 | 27 | registry | magic_angle (D22) | iv | img | object support (`degrade/support.rs`), collagen ellipses on its float64 CDF, T2 gain (`degrade/magic.rs`); `foreground_mask` input | global: 194 uniforms per sample | ported |
 | 28 | registry | concomitant_phase (D23) | iii | img | quadratic phase map, torch `linspace` | none | ported |
@@ -1057,7 +1057,17 @@ Session 5 (families iii and iv), same protocol, one run (2026-12-05):
 | susceptibility | 9.5 | 9.4 | 1.0x | 5.1 | 9.0 | **0.56x (slower)** |
 | b0_drift | 31.0 | 14.4 | 2.2x | 17.7 | 6.4 | 2.8x |
 
-Slower, cause not profiled: the three warps run native `grid_sample` (scalar, bitwise with torch's
+Session 6 (2026-12-05, same CPU, `degrade_ops.py`, 3 warm-ups, median of 9, two interleaved runs
+each): `grid_sample` now makes each point's taps once and reads them for every channel and both
+parts of a complex sample, row-parallel, writing the output directly (no part planes, no zero-filled
+k-space, grids built when a pose is rendered). The times did not move (native ms, before → after,
+the two runs): rigid_motion t=1 440/421 → 415/438, t=4 171/153 → 203/164; b0_geometric_distortion
+t=1 51/51 → 50/50, t=4 19/19 → 25/19; respiratory_motion t=1 499/494 → 501/513, t=4 207/176 →
+270/199; local_intermittent_motion t=1 119/90 → 102/106, t=4 51/39 → 53/51. The sampler alone
+(f32, 16 x 320 x 320) is 24 ms at t=1 either way: it is bound by its scattered source reads, not
+by the tap arithmetic. The change saves memory, not time.
+
+Before session 6, cause not profiled: the three warps ran native `grid_sample` (scalar, bitwise with torch's
 FMA order) on the real and imaginary parts as two passes, with one `warp_slab` per used breathing
 level for `respiratory_motion`, where torch's vectorised kernel samples the `2C` channels at once;
 `susceptibility` upsamples and transforms one plane per sample and builds its factors serially, so

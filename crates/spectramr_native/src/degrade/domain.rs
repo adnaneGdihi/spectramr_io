@@ -4,13 +4,14 @@
 //! - magnitude kernel: `m = op(|x|)` (a real `x` as it is, sign included); a complex input gets
 //!   `torch.polar(m, angle(x))` = `(m cos a, m sin a)`, `a = atan2(im, re)`.
 //! - core kernel: in the input's dtype.
+//! - gather kernel: as the complex kernel, reading `x` and writing `out` directly.
 //!
 //! A kernel that returns `Identity` leaves `x` as the answer, unlifted: the owner returned `x`.
 //! Peak memory: one complex (8 B/element) or float32 (4 B/element) copy for a lifted input.
 
 use super::super::core::error::Result;
 use super::super::kernels::math::elementwise::{magnitude_threads, map_chunks, try_for_chunks};
-use super::table::{ComplexOp, CoreOp, MagOp};
+use super::table::{ComplexOp, CoreOp, GatherOp, MagOp};
 use super::{Applied, C32, Ctx, Data, DataMut};
 
 /// `dst = src`, chunk-parallel.
@@ -43,6 +44,29 @@ pub(super) fn run_complex(ctx: &Ctx, f: ComplexOp, x: Data, out: DataMut) -> Res
                 copy(x, out, t)?;
             } else {
                 magnitude_threads(&work, out, t)?;
+            }
+        }
+        _ => unreachable!("dtypes checked by apply"),
+    }
+    Ok(())
+}
+
+/// [`run_complex`] for a kernel that reads `x` and writes `out`: no copy of a complex `x`.
+pub(super) fn run_gather(ctx: &Ctx, f: GatherOp, x: Data, out: DataMut) -> Result<()> {
+    let t = ctx.threads;
+    match (x, out) {
+        (Data::Complex(x), DataMut::Complex(out)) => {
+            if f(ctx, x, out)? == Applied::Identity {
+                copy(x, out, t)?;
+            }
+        }
+        (Data::Real(x), DataMut::Real(out)) => {
+            let work = lift(x, t)?;
+            let mut y = vec![C32::new(0.0, 0.0); x.len()];
+            if f(ctx, &work, &mut y)? == Applied::Identity {
+                copy(x, out, t)?;
+            } else {
+                magnitude_threads(&y, out, t)?;
             }
         }
         _ => unreachable!("dtypes checked by apply"),

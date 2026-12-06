@@ -50,6 +50,7 @@ impl Source {
 pub type ComplexOp = fn(&Ctx, &mut [C32]) -> Result<Applied>;
 pub type MagOp = fn(&Ctx, &mut [f32]) -> Result<Applied>;
 pub type CoreOp = fn(&Ctx, DataMut) -> Result<()>;
+pub type GatherOp = fn(&Ctx, &[C32], &mut [C32]) -> Result<Applied>;
 
 #[derive(Clone, Copy)]
 pub enum Kernel {
@@ -59,6 +60,9 @@ pub enum Kernel {
     Magnitude(MagOp),
     /// On `x` in its own dtype.
     Core(CoreOp),
+    /// As [`Kernel::Complex`], reading `_ensure_complex(x)` and writing `out` (a resampling
+    /// cannot run in place, so `x` is not first copied to `out`).
+    Gather(GatherOp),
 }
 
 #[derive(Clone, Copy)]
@@ -129,12 +133,12 @@ const REGISTRY: [(&str, Entry); 70] = [
     ("random_motion", op(Kernel::Complex(motion::random), &["max_shift_px"], &["rand"])),
     ("nyquist_ghost", op(Kernel::Complex(lines::nyquist_ghost), &["max_phase_rad"], &[])),
     ("gibbs", op(Kernel::Complex(windows::gibbs), &["min_truncation_radius", "truncation_fraction"], &[])), ("b0", op(Kernel::Complex(field_maps::b0), &["strength", "max_strength"], &["randn"])),
-    ("b0_geometric_distortion", op(Kernel::Complex(geometric::b0_geometric), &["max_b0_strength", "b0_strength", "dwell_time", "sequence"], &["randn"])),
+    ("b0_geometric_distortion", op(Kernel::Gather(geometric::b0_geometric), &["max_b0_strength", "b0_strength", "dwell_time", "sequence"], &["randn"])),
     ("bias", op(Kernel::Complex(level::bias), &["max_log_b"], &["rand"])),
     ("t2star_blur", op(Kernel::Complex(windows::t2star), &["max_readout_over_t2", "echo"], &[])), ("slice_pve", P("vii")), ("eddy", op(Kernel::Complex(phase::eddy), &["linear_phase_scale", "strength"], &["randn"])),
     ("spike", op(Kernel::Complex(interference::spike_noise), &["max_probability", "probability"], &["rand"])),
     ("chemical_shift", needs(op(Kernel::Complex(chemical::chemical_shift), &["max_shift_pixels", "shift_pixels", "b0_T", "bw_per_pixel_hz", "sigma_cs_ppm", "fat_fraction"], &[]), &["fat_fraction_map"])), ("susceptibility", op(Kernel::Complex(dipole::susceptibility), &["max_dropout_pct", "b0_axis", "slice_plane"], &["randn"])), ("coil_miscal", op(Kernel::Complex(fields::coil_miscal), &["max_relative_error"], &["rand"])),
-    ("geometric_warp", op(Kernel::Complex(geowarp::geometric_warp), &["max_amplitude_px", "n_modes"], &["rand"])), ("gradient_nonlinearity", P("vi")), ("magic_angle", needs(op(Kernel::Complex(magic::magic_angle), &["te", "t2_base", "t2_magic", "collagen_fraction", "tissue_class"], &["rand"]), &["foreground_mask"])),
+    ("geometric_warp", op(Kernel::Gather(geowarp::geometric_warp), &["max_amplitude_px", "n_modes"], &["rand"])), ("gradient_nonlinearity", P("vi")), ("magic_angle", needs(op(Kernel::Complex(magic::magic_angle), &["te", "t2_base", "t2_magic", "collagen_fraction", "tissue_class"], &["rand"]), &["foreground_mask"])),
     ("concomitant_phase", op(Kernel::Complex(phase::concomitant), &["b0_T", "max_gradient_mT_per_m", "voxel_size_mm", "duration_ms"], &[])),
     ("partial_fourier", op(Kernel::Complex(lines::partial_fourier), &["min_fraction"], &[])),
     ("iq_ghost", op(Kernel::Complex(phase::iq_ghost), &["max_dc_offset", "max_iq_imbalance"], &["rand"])),

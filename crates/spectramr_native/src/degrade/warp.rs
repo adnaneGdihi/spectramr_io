@@ -24,9 +24,9 @@
 //! a pose's angle and a line's shift are linear in θ. Equivalence given the owner's draws: the
 //! sampling is bitwise given the grid, the grids differ from torch's by `sin`/`cos`/`exp` (libm
 //! against SLEEF) and, for D6, `affine_grid`'s float32 matrix product; the FFT pair `FFT_RTOL`.
-//! Peak memory: per sample two float32 planes sets for the parts and two for a rendered pose, one
-//! complex pose (`C H W`), the k-space result (`B C H W`) and, for D6, one complex phase per
-//! `(sample, line, kx)`.
+//! The gather is in place: the k-space lines are written into `buf`, each sample's image read
+//! from a copy. Peak memory: two complex planes sets (`2 C H W`: the sample's image and a rendered
+//! pose), one grid (`2 H W`) and, for D6, one complex phase per `(sample, line, kx)`.
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
@@ -36,80 +36,71 @@ use super::draws::Kind;
 use super::kspace::{Mul, Per, centred_freqs, fft2c, ramp, scale};
 use super::{Applied, C32, Ctx};
 
-/// Centred k-space of `buf` where line `ky` of sample `s` comes from pose `pose(s)[ky]`, each
+/// Centred k-space into `buf` where line `ky` of every sample comes from pose `lines[ky]`, each
 /// pose rendered from the sample's image by `grid(s, p)` (`[H, W, 2]`).
 fn pose_lines(
     ctx: &Ctx,
-    buf: &[C32],
-    pose: impl Fn(usize) -> Vec<usize>,
+    buf: &mut [C32],
+    lines: &[usize],
     grid: impl Fn(usize, usize) -> Vec<f32>,
     padding: Padding,
     align_corners: bool,
-) -> Result<Vec<C32>> {
+) -> Result<()> {
     let [_, c, h, w] = ctx.shape;
-    pose_lines_by(ctx, buf, pose, |s, p, src, dst| {
+    pose_lines_by(ctx, buf, lines, |s, p, src, dst| {
         let g = grid(s, p);
-        for (src, dst) in src.into_iter().zip(dst) {
-            grid_sample_2d(
-                src,
-                [1, c, h, w],
-                &g,
-                [h, w],
-                dst,
-                padding,
-                align_corners,
-                ctx.threads,
-            )?;
-        }
+        grid_sample_2d(
+            src,
+            [1, c, h, w],
+            &g,
+            [h, w],
+            dst,
+            padding,
+            align_corners,
+            ctx.threads,
+        )?;
         Ok(true)
     })
 }
 
-/// The `(re, im)` planes a render reads, and the two it writes.
-pub(super) type Parts<'a> = [&'a [f32]; 2];
-pub(super) type PartsMut<'a> = [&'a mut [f32]; 2];
-
-/// [`pose_lines`] with any renderer: `render(s, p, src, dst)` writes pose `p` of sample `s` from
-/// its `(re, im)` parts, or returns `false` for a pose that is the image itself.
+/// [`pose_lines`] with any renderer: `render(s, p, image, pose)` writes pose `p` of sample `s`
+/// from its image, or returns `false` for a pose that is the image itself. `buf` holds the images
+/// on entry and the gathered k-space on return (`lines` has one pose per phase-encode line, so
+/// every line is written); each sample's image is read from a copy, since its lines overwrite it.
 pub(super) fn pose_lines_by(
     ctx: &Ctx,
-    buf: &[C32],
-    pose: impl Fn(usize) -> Vec<usize>,
-    render: impl Fn(usize, usize, Parts, PartsMut) -> Result<bool>,
-) -> Result<Vec<C32>> {
+    buf: &mut [C32],
+    lines: &[usize],
+    render: impl Fn(usize, usize, &[C32], &mut [C32]) -> Result<bool>,
+) -> Result<()> {
     let [b, c, h, w] = ctx.shape;
+    if lines.len() != h {
+        return Err(Error::Value(format!(
+            "{} pose lines for {h} phase-encode lines",
+            lines.len()
+        )));
+    }
     let n = c * h * w;
-    let mut out = vec![C32::new(0.0, 0.0); b * n];
-    let (mut re, mut im) = (vec![0f32; n], vec![0f32; n]);
-    let (mut rr, mut ri) = (vec![0f32; n], vec![0f32; n]);
-    let mut z = vec![C32::new(0.0, 0.0); n];
-    for s in 0..b {
-        let x = &buf[s * n..][..n];
-        for (k, v) in x.iter().enumerate() {
-            (re[k], im[k]) = (v.re, v.im);
-        }
-        let lines = pose(s);
-        let mut used: Vec<usize> = lines.clone();
-        used.sort_unstable();
-        used.dedup();
-        for p in used {
-            if render(s, p, [&re, &im], [&mut rr, &mut ri])? {
-                for (k, v) in z.iter_mut().enumerate() {
-                    *v = C32::new(rr[k], ri[k]);
-                }
-            } else {
-                z.copy_from_slice(x);
+    let mut used = lines.to_vec();
+    used.sort_unstable();
+    used.dedup();
+    let (mut x, mut z) = (vec![C32::new(0.0, 0.0); n], vec![C32::new(0.0, 0.0); n]);
+    for (s, k) in buf.chunks_exact_mut(n).take(b).enumerate() {
+        x.copy_from_slice(k);
+        for &p in &used {
+            if !render(s, p, &x, &mut z)? {
+                z.copy_from_slice(&x);
             }
             fft2c(&mut z, h, w, Dir::Forward, ctx.threads)?;
             for coil in 0..c {
                 for (ky, _) in lines.iter().enumerate().filter(|&(_, &q)| q == p) {
                     let at = (coil * h + ky) * w;
-                    out[s * n + at..][..w].copy_from_slice(&z[at..at + w]);
+                    k[at..at + w].copy_from_slice(&z[at..at + w]);
                 }
             }
         }
     }
-    Ok(out)
+    Ok(())
 }
 
 pub(super) fn rigid(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
@@ -144,10 +135,8 @@ pub(super) fn rigid(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         },
         ctx.threads,
     )?;
-    let mut k = if mr <= 0.0 {
-        let mut k = buf.to_vec();
-        fft2c(&mut k, h, w, Dir::Forward, ctx.threads)?;
-        k
+    if mr <= 0.0 {
+        fft2c(buf, h, w, Dir::Forward, ctx.threads)?;
     } else {
         let mr = mr as f32;
         let to_pose = linspace_f32(0.0, (np as f64 - 1e-6) as f32, h);
@@ -164,7 +153,7 @@ pub(super) fn rigid(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         pose_lines(
             ctx,
             buf,
-            |_| lines.clone(),
+            &lines,
             |s, p| {
                 let a = d[s * per + 2 * h + p] * mr;
                 let (cs, sn) = (a.cos(), a.sin());
@@ -178,17 +167,16 @@ pub(super) fn rigid(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             },
             Padding::Zeros,
             false,
-        )?
-    };
+        )?;
+    }
     scale(
-        &mut k,
+        buf,
         ctx.shape,
         Mul::Complex(&phase),
         Per::Point,
         ctx.threads,
     )?;
-    fft2c(&mut k, h, w, Dir::Inverse, ctx.threads)?;
-    buf.copy_from_slice(&k);
+    fft2c(buf, h, w, Dir::Inverse, ctx.threads)?;
     Ok(Applied::Done)
 }
 
@@ -227,10 +215,10 @@ pub(super) fn pulsatile(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         })
         .collect();
     let amp = (ctx.theta * amp_px * 2.0 / (h.max(w).saturating_sub(1).max(1)) as f64) as f32;
-    let k = pose_lines(
+    pose_lines(
         ctx,
         buf,
-        |_| lines.clone(),
+        &lines,
         |_, p| {
             let a = amp * ((p as f32 + 0.5) * width).sin();
             let mut g = Vec::with_capacity(2 * h * w);
@@ -245,7 +233,6 @@ pub(super) fn pulsatile(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         Padding::Border,
         true,
     )?;
-    buf.copy_from_slice(&k);
     fft2c(buf, h, w, Dir::Inverse, ctx.threads)?;
     Ok(Applied::Done)
 }

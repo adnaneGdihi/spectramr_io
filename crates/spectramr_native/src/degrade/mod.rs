@@ -372,6 +372,7 @@ pub fn apply(
         table::Kernel::Complex(f) => domain::run_complex(&ctx, f, x, out),
         table::Kernel::Magnitude(f) => domain::run_magnitude(&ctx, f, x, out),
         table::Kernel::Core(f) => domain::run_core(&ctx, f, x, out),
+        table::Kernel::Gather(f) => domain::run_gather(&ctx, f, x, out),
     }?;
     draws.check_used()
 }

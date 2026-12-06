@@ -31,7 +31,13 @@ OPS = {
     "coil_dropout": {"mode": "partial"},
     "spike": {},
     "correlated_coil_noise": {"n_coils": 16},
+    "rigid_motion": {},
+    "b0_geometric_distortion": {},
+    "respiratory_motion": {},
+    "local_intermittent_motion": {},
 }
+#: Ops whose native call takes the geometry's ``voxel_mm`` input (``None``: unknown, as ``geom``).
+VOXEL = {"respiratory_motion", "local_intermittent_motion"}
 
 
 def main() -> None:
@@ -78,9 +84,10 @@ def main() -> None:
             with torch.no_grad():
                 owner = bench(lambda: bound.run(xt, THETA, SEED, geometry=geom, inputs={}), **kw)
             rec.add(f"{name}/owner", params, owner)
+            inputs = {"voxel_mm": None} if name in VOXEL else None
             native = bench(
                 lambda: nat.degrade_into(
-                    REGISTRY, name, x, out, THETA, SEED, options=opts or None, threads=t
+                    REGISTRY, name, x, out, THETA, SEED, options=opts or None, threads=t, inputs=inputs
                 ),
                 **kw,
             )

@@ -18,7 +18,7 @@
 //! Equivalence given `t0`: the warp is bitwise given the levels; `u` is float64 libm against
 //! torch's vectorised `cos`/`sin`/`exp` (a level could differ only at an exact half), the mean is
 //! summed in order; the phase and FFT pair `FFT_RTOL`. Peak memory: [`pose_lines_by`]'s, one
-//! grid per used level and one complex `H W` phase table.
+//! grid (built per rendered level) and one complex `H W` phase table.
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
@@ -123,47 +123,31 @@ pub(super) fn respiratory(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     };
     let shift_px = ctx.theta * si_mm / vox[if si_pe { 1 } else { 2 }];
     let s = ctx.theta * ap_scale;
-    let mut k = if s > 0.0 {
+    if s > 0.0 {
         let top = states - 1.0;
         let level: Vec<usize> = u
             .iter()
             .map(|&v| (v * top).round_ties_even() as usize)
             .collect();
         let n = if ap_pe { h } else { w };
-        let mut used = level.clone();
-        used.sort_unstable();
-        used.dedup();
-        let grids: Vec<Option<Vec<f32>>> = used
-            .iter()
-            .map(|&p| {
-                let lv = p as f64 / top - u_ref;
-                (lv != 0.0).then(|| {
-                    let f = (1.0 / (1.0 + s * lv) - 1.0) as f32;
-                    slab_grid(h, w, |i| {
-                        let at = if ap_pe { i / w } else { i % w };
-                        let d = (at as f32 - (n / 2) as f32) * f;
-                        if ap_pe { (d, 0.0) } else { (0.0, d) }
-                    })
-                })
-            })
-            .collect();
-        pose_lines_by(
-            ctx,
-            buf,
-            |_| level.clone(),
-            |_, p, src, dst| {
-                let Some(g) = used.binary_search(&p).ok().and_then(|i| grids[i].as_ref()) else {
-                    return Ok(false);
-                };
-                warp_slab(g, [c, h, w], src, dst, Padding::Zeros, ctx.threads)?;
-                Ok(true)
-            },
-        )?
+        // Each used level's grid is built when it is rendered, so one is alive at a time.
+        pose_lines_by(ctx, buf, &level, |_, p, src, dst| {
+            let lv = p as f64 / top - u_ref;
+            if lv == 0.0 {
+                return Ok(false);
+            }
+            let f = (1.0 / (1.0 + s * lv) - 1.0) as f32;
+            let g = slab_grid(h, w, |i| {
+                let at = if ap_pe { i / w } else { i % w };
+                let d = (at as f32 - (n / 2) as f32) * f;
+                if ap_pe { (d, 0.0) } else { (0.0, d) }
+            });
+            warp_slab(&g, [c, h, w], src, dst, Padding::Zeros, ctx.threads)?;
+            Ok(true)
+        })?;
     } else {
-        let mut k = buf.to_vec();
-        fft2c(&mut k, h, w, Dir::Forward, ctx.threads)?;
-        k
-    };
+        fft2c(buf, h, w, Dir::Forward, ctx.threads)?;
+    }
     if shift_px > 0.0 {
         let d: Vec<f32> = u.iter().map(|&v| ((v - u_ref) * shift_px) as f32).collect();
         let (ky, kx) = (centred_freqs(h), centred_freqs(w));
@@ -178,14 +162,13 @@ pub(super) fn respiratory(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             ctx.threads,
         )?;
         scale(
-            &mut k,
+            buf,
             ctx.shape,
             Mul::Complex(&phase),
             Per::Point,
             ctx.threads,
         )?;
     }
-    fft2c(&mut k, h, w, Dir::Inverse, ctx.threads)?;
-    buf.copy_from_slice(&k);
+    fft2c(buf, h, w, Dir::Inverse, ctx.threads)?;
     Ok(Applied::Done)
 }

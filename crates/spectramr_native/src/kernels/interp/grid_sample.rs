@@ -1,8 +1,9 @@
-//! Bilinear sampling with `torch.nn.functional.grid_sample` semantics (CPU, float32), 2-D
-//! ([`grid_sample_2d`]) and 3-D trilinear ([`grid_sample_3d`]): `mode="bilinear"`,
-//! `padding_mode` `zeros` or `border`, `align_corners` true or false. One padding and bounds rule
-//! serves both; the coordinate arithmetic differs because torch's 2-D CPU kernel is vectorised
-//! (with FMA contractions) and its 3-D kernel is scalar, and each is reproduced as it is.
+//! Bilinear sampling with `torch.nn.functional.grid_sample` semantics (CPU, float32 or complex64
+//! read as two float32 parts), 2-D ([`grid_sample_2d`]) and 3-D trilinear ([`grid_sample_3d`]):
+//! `mode="bilinear"`, `padding_mode` `zeros` or `border`, `align_corners` true or false. One
+//! padding and bounds rule serves both; the coordinate arithmetic differs because torch's 2-D CPU
+//! kernel is vectorised (with FMA contractions) and its 3-D kernel is scalar, and each is
+//! reproduced as it is.
 //!
 //! A different rule from the ITK resampler in this module (`sample.rs`, `run.rs`), with a
 //! different oracle: torch normalises coordinates to `[-1, 1]`, weights in float32, reads zeros
@@ -18,17 +19,24 @@
 //! value is the fused chain `fma(se_v, se, fma(sw_v, sw, fma(ne_v, ne, nw_v nw)))` (torch's
 //! `Vectorized` `fmadd`s). A NaN coordinate gives NaN.
 //!
+//! A point's taps (indices, validity, weights) are made once and read for every channel; a
+//! complex channel ([`F32Parts`]) evaluates the same chain on `.re` and on `.im`, so its parts are
+//! bitwise the real kernel's on each part (`grid_sample_rows.rs`, row-parallel). The row loops
+//! are dispatched at run time to AVX-512 or AVX2+FMA, where `mul_add` is one instruction.
+//!
 //! Equivalence: bitwise given the same grid against a torch build whose 2-D kernel runs its
 //! AVX2/AVX-512 path, which contracts the two products above into FMAs (`tests/test_grid_sample.py`,
 //! four padding x align_corners cases, odd and even sizes, out-of-range and NaN coordinates); a
 //! torch build without FMA rounds each product, and is then a tolerance of an ulp or two. The
 //! explicit `mul_add` keeps the native result identical on every CPU (a software `fmaf` where the
-//! hardware has none). Parallel over planes, bitwise independent of the thread count. Peak memory:
-//! none beyond `dst`.
+//! hardware has none). Bitwise independent of the thread count. Peak memory: one row of taps per
+//! thread (48 B a point in 2-D, 96 B in 3-D) beyond `dst`.
 
 use super::super::super::core::error::{Error, Result};
-use super::super::super::core::scoped_par::try_for_each_run;
-use multiversion::multiversion;
+
+#[path = "grid_sample_rows.rs"]
+mod rows;
+pub use rows::{F32Parts, Gather};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Padding {
@@ -117,41 +125,19 @@ impl Axis {
     }
 }
 
-/// The sampled value of one plane `p` (`h x w`) at the grid point `(gx, gy)`.
-#[inline(always)]
-fn sample(p: &[f32], w: usize, ax: Axis, ay: Axis, gx: f32, gy: f32) -> f32 {
-    let (x, y) = (ax.source(gx), ay.source(gy));
-    if x.is_nan() || y.is_nan() {
-        return f32::NAN;
-    }
-    let (xw, yn) = (x.floor(), y.floor());
-    let (we, ns) = (x - xw, y - yn);
-    let (e, s) = (1.0 - we, 1.0 - ns);
-    let (nw, ne, sw, se) = (s * e, s * we, ns * e, ns * we);
-    let (ix, iy) = (xw as i64, yn as i64);
-    let tap = |cx: Option<usize>, cy: Option<usize>| match (cx, cy) {
-        (Some(cx), Some(cy)) => p[cy * w + cx],
-        _ => 0.0,
-    };
-    let (cw, ce, cn, cs) = (ax.at(ix), ax.at(ix + 1), ay.at(iy), ay.at(iy + 1));
-    let v = tap(ce, cn).mul_add(ne, tap(cw, cn) * nw);
-    tap(ce, cs).mul_add(se, tap(cw, cs).mul_add(sw, v))
-}
-
 /// `dst[n, c] = grid_sample(src[n, c], grid[n])` in 3-D (trilinear): `src` `[N, C, D, H, W]`,
 /// `grid` `[N, Do, Ho, Wo, 3]` holding `(x, y, z)`, `dst` `[N, C, Do, Ho, Wo]`. torch's 3-D CPU
 /// kernel is scalar (no FMA): weights `(x1 - x)(y1 - y)(z1 - z)` and so on as float32 products in
 /// its order, the eight taps added to 0 in torch's corner order (top-north-west first, x
 /// fastest, then y, then z; t/b along z, n/s along y, w/e along x), a tap outside the volume
-/// skipped. Same padding and bounds
-/// rule as the 2-D path ([`Axis::at`]).
+/// skipped. Same padding and bounds rule as the 2-D path ([`Axis::at`]).
 #[allow(clippy::too_many_arguments)]
-pub fn grid_sample_3d(
-    src: &[f32],
+pub fn grid_sample_3d<T: F32Parts>(
+    src: &[T],
     dims: [usize; 5],
     grid: &[f32],
     out_dhw: [usize; 3],
-    dst: &mut [f32],
+    dst: &mut [T],
     padding: Padding,
     align_corners: bool,
     threads: usize,
@@ -167,73 +153,31 @@ pub fn grid_sample_3d(
             dst.len()
         )));
     }
-    if out == 0 || c == 0 {
-        return Ok(());
-    }
-    let border = padding == Padding::Border;
-    let (ax, ay, az) = (
+    let axes = [
         Axis::new(w, padding, align_corners),
         Axis::new(h, padding, align_corners),
         Axis::new(d, padding, align_corners),
-    );
-    try_for_each_run(dst, out, threads, |first, run| {
-        for (k, o) in run.chunks_exact_mut(out).enumerate() {
-            let q = first + k;
-            let (v, g) = (
-                &src[q * vol..][..vol],
-                &grid[(q / c) * out * 3..][..out * 3],
-            );
-            for (o, p) in o.iter_mut().zip(g.as_chunks::<3>().0) {
-                let x = source_scalar(p[0], w, align_corners, border);
-                let y = source_scalar(p[1], h, align_corners, border);
-                let z = source_scalar(p[2], d, align_corners, border);
-                let (x0, y0, z0) = (x.floor() as i64, y.floor() as i64, z.floor() as i64);
-                let (fx0, fy0, fz0) = (x0 as f32, y0 as f32, z0 as f32);
-                let (fx1, fy1, fz1) = ((x0 + 1) as f32, (y0 + 1) as f32, (z0 + 1) as f32);
-                let (wx, ex) = (fx1 - x, x - fx0);
-                let (ny, sy) = (fy1 - y, y - fy0);
-                let (tz, bz) = (fz1 - z, z - fz0);
-                let taps = [
-                    (x0, y0, z0, wx * ny * tz),
-                    (x0 + 1, y0, z0, ex * ny * tz),
-                    (x0, y0 + 1, z0, wx * sy * tz),
-                    (x0 + 1, y0 + 1, z0, ex * sy * tz),
-                    (x0, y0, z0 + 1, wx * ny * bz),
-                    (x0 + 1, y0, z0 + 1, ex * ny * bz),
-                    (x0, y0 + 1, z0 + 1, wx * sy * bz),
-                    (x0 + 1, y0 + 1, z0 + 1, ex * sy * bz),
-                ];
-                let mut acc = 0f32;
-                for (i, j, l, wt) in taps {
-                    if let (Some(i), Some(j), Some(l)) = (ax.at(i), ay.at(j), az.at(l)) {
-                        acc += v[(l * h + j) * w + i] * wt;
-                    }
-                }
-                *o = acc;
-            }
-        }
-        Ok(())
-    })
-}
-
-/// One output plane; built for FMA hardware too, where `mul_add` is one instruction (the result
-/// is the same fused value either way).
-#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
-fn sample_plane(p: &[f32], w: usize, ax: Axis, ay: Axis, g: &[f32], d: &mut [f32]) {
-    for (o, xy) in d.iter_mut().zip(g.as_chunks::<2>().0) {
-        *o = sample(p, w, ax, ay, xy[0], xy[1]);
-    }
+    ];
+    let border = padding == Padding::Border;
+    let plan = rows::Trilinear {
+        axes,
+        ac: align_corners,
+        border,
+    };
+    let [od, oh, ow] = out_dhw;
+    rows::run(&plan, src, [n, c, vol], grid, [od * oh, ow], dst, threads);
+    Ok(())
 }
 
 /// `dst[n, c] = grid_sample(src[n, c], grid[n])`: `src` `[N, C, H, W]` (`dims`), `grid`
 /// `[N, Ho, Wo, 2]` holding `(x, y)` in `[-1, 1]`, `dst` `[N, C, Ho, Wo]`.
 #[allow(clippy::too_many_arguments)]
-pub fn grid_sample_2d(
-    src: &[f32],
+pub fn grid_sample_2d<T: F32Parts>(
+    src: &[T],
     dims: [usize; 4],
     grid: &[f32],
     out_hw: [usize; 2],
-    dst: &mut [f32],
+    dst: &mut [T],
     padding: Padding,
     align_corners: bool,
     threads: usize,
@@ -250,24 +194,13 @@ pub fn grid_sample_2d(
             dst.len()
         )));
     }
-    if out == 0 || c == 0 {
-        return Ok(());
-    }
-    let (ax, ay) = (
-        Axis::new(w, padding, align_corners),
-        Axis::new(h, padding, align_corners),
-    );
-    try_for_each_run(dst, out, threads, |first, run| {
-        for (k, d) in run.chunks_exact_mut(out).enumerate() {
-            let q = first + k;
-            let (p, g) = (
-                &src[q * plane..][..plane],
-                &grid[(q / c) * out * 2..][..out * 2],
-            );
-            sample_plane(p, w, ax, ay, g, d);
-        }
-        Ok(())
-    })
+    let plan = rows::Bilinear {
+        ax: Axis::new(w, padding, align_corners),
+        ay: Axis::new(h, padding, align_corners),
+        w,
+    };
+    rows::run(&plan, src, [n, c, plane], grid, [ho, wo], dst, threads);
+    Ok(())
 }
 
 #[cfg(test)]
