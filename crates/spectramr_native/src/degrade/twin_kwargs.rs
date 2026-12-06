@@ -4,7 +4,7 @@
 use super::super::core::error::{Error, Result};
 use super::Opt;
 use super::interference::AMPLITUDE;
-use super::twin::{CLEAN_DB, SNR_DB, TISSUE_CLASS};
+use super::twin::{B1_ALPHA, CLEAN_DB, SNR_DB, TISSUE_CLASS};
 use super::{chemical, geowarp};
 
 /// The twin kwargs a stage reads, with `DigitalTwinConfig`'s default (a test reads them live).
@@ -128,6 +128,7 @@ pub fn twin_defaults() -> TwinDefaults {
         ("snr_max", SNR_DB.1),
         ("RECEIVER_SNR_CLEAN_DB", CLEAN_DB),
         ("simulate_spike_noise.spike_amplitude", f64::from(AMPLITUDE)),
+        ("simulate_b1_bias_field.nominal_alpha", B1_ALPHA),
         (
             "simulate_chemical_shift.fat_fraction",
             chemical::FAT_FRACTION,

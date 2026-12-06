@@ -806,8 +806,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 76 | core | bias_field | i | either | linear field, `linspace` | gen: 2 uniforms | ported |
 | 77 | core | gamma | i | either | `pow` on the magnitude | gen: 1 uniform | ported |
 | 78 | core | contrast | i | either | mean, scale about it | gen: 1 uniform | ported |
-| 79-89 | twin | motion, noise, b0, undersampling, gibbs, chemical_shift, eddy_current, spike_noise, b0_distortion, gradient_nonlinearity, magic_angle | tw | k / img | `degrade/twin.rs`: one chain of the registry kernels in the twin's stage order, then receiver noise at its clean anchor | global, under `rng_scope`; natively one stream per stage | ported (table below) |
-| 90-92 | twin | b1, rf_crosstalk, rf_zipper | tw | img / k | need a kernel the library does not have (below) | global | planned |
+| 79-92 | twin | motion, noise, b0, b1, undersampling, gibbs, chemical_shift, eddy_current, spike_noise, rf_zipper, rf_crosstalk, b0_distortion, gradient_nonlinearity, magic_angle | tw | k / img | `degrade/twin.rs`: one chain of the registry kernels in the twin's stage order, then receiver noise at its clean anchor | global, under `rng_scope`; natively one stream per stage | ported (table below) |
 
 Twin stages (`twin_native/<axis>`, characterised 2026-12-05 on `(2, 2, 16, 12)` complex64, CPU,
 θ in {0, 0.37, 1}; scratch scripts in the session's cache, not in the repository). Every stage is
@@ -821,7 +820,7 @@ so none stays torch for that reason. "nz": error with the noise normals zeroed, 
 |---|---|---|---|---|
 | b0 | `b0` at θ' = 0.3 θ | bitwise | 6 normals per sample | point at `b0` + noise |
 | b0_distortion | `b0_geometric_distortion` with `max_b0_strength 0.3, dwell_time 1e-5, sequence "epi"`; different on purpose from the registry default (spin_warp, 5e-5) | 1.2e-7 | 10 normals per sample here | point at the op with those kwargs + noise |
-| b1 | none: `bias`'s field and four uniforms with the gain `sin(π/2 clamp(1 + 0.2 θ P, 0.3, 1.7))` | (closed form) bitwise | 4 uniforms per sample | new computation + noise |
+| b1 | none: `bias`'s field and four uniforms with the gain `sin(π/2 clamp(1 + 0.2 θ P, 0.3, 1.7))` | (closed form) bitwise | 4 uniforms per sample | `bias`'s field with the gain as an argument + noise |
 | chemical_shift | `chemical_shift`, `max_shift_pixels = 0.01171875 W` | bitwise | none | point at the op + noise |
 | eddy_current | `eddy` at θ' = 0.02 θ | bitwise | 2 normals per sample | point at the op + noise |
 | gibbs | `gibbs`, `min_truncation_radius 0.85` | bitwise | none | point at the op + noise |
@@ -829,8 +828,8 @@ so none stays torch for that reason. "nz": error with the noise normals zeroed, 
 | magic_angle | `magic_angle`, `collagen_fraction 0.05` (registry default 0.30, different on purpose) | 1.1e-7 | `rand(B, 194)` per call | point at the op + noise |
 | motion | `rigid_motion` with translation 5 θ px and rotation 0.05 θ; the registry hard-codes rotation 0.1 θ (`slice2d/motion.py:171`) | 1.8e-7 | 2 H + min(8, H) uniforms per sample | needs a θ-scaled rotation knob first, then point + noise |
 | noise | `complex_gaussian` with `snr_max_db 96.99` and a drawn `snr_min_db = 6.99 + 15 u` per call | bitwise / 1.1e-7 | 1 uniform per call, 2 normal fields per sample | the op's kernel with one extra control draw |
-| rf_crosstalk | none: one per-point k-space window `(1 - f) + f exp(-8π²(fx² + fy²))`, f = 0.05 θ | 1.3e-7 | none | new computation + noise |
-| rf_zipper | `emi`'s tone with one tone at a fixed position (0.25 W px) and `max_amp_ratio 0.15` | 1.2e-7 | H + C uniforms per sample | point at `emi`'s tone kernel with the position as a parameter |
+| rf_crosstalk | none: one per-point k-space window `(1 - f) + f exp(-8π²(fx² + fy²))`, f = 0.05 θ | 1.3e-7 | none | `resolution_snr`'s Gaussian window (σ an argument), mixed + noise |
+| rf_zipper | `emi`'s tone with one tone at a fixed position (0.25 W px) and `max_amp_ratio 0.15` | 1.2e-7 | H + C uniforms per sample | `emi`'s tone kernel with the position as an argument + noise |
 | spike_noise | `spike`, `max_probability 0.01` | bitwise | n + 2 C n uniforms per sample | point at the op + noise |
 | undersampling | `cartesian_undersamp`, `R_max 4`, applied after the noise; at θ = 0 the registry returns `x`, the twin does not | bitwise for θ > 0 | `randperm` per call, after the noise draws | point at the op; the draw position is an owner decision |
 
@@ -865,14 +864,20 @@ median of 40 after 2 warm-ups, two runs, ms (before / after / torch owner at the
 twin's draws injected). Bound per stage: the op's own bound plus one `FFT_RTOL` for the twin's
 k-space FFT pair that the chain does not share, i.e. `2 FFT_RTOL`, and `5 FFT_RTOL` for
 b0_distortion (EPI: `B0_GEOMETRIC_RTOL = 4 FFT_RTOL`); a chain sums its stages' bounds plus one
-`FFT_RTOL` (the six-stage chain test: `7 FFT_RTOL`). Worst error of the output's max: b0 1.95e-7,
+`FFT_RTOL` (the nine-stage chain test: `10 FFT_RTOL`). The three stages added on 2026-12-06
+derive the same `2 FFT_RTOL`: b1 is an elementwise gain with no FFT of its own (the owner's
+float32 expression, `cos`/`sin` libm against SLEEF, a few ulp of a factor at most 1.7) plus the
+twin's pair; rf_zipper is `emi`'s tone kernel (its own pair, `FFT_RTOL`) plus the twin's pair;
+rf_crosstalk sends the whole image through one window pair where the owner pairs only the blur
+term (`FFT_RTOL`, the window's own rounding one ulp of a factor at most 1) plus the twin's pair. Worst error of the output's max: b0 1.95e-7,
 b0_distortion 1.70e-7, chemical_shift 2.23e-7, eddy_current 1.52e-7, gibbs 1.67e-7,
 gradient_nonlinearity 2.24e-7, magic_angle 1.72e-7, motion 2.89e-7, noise 1.37e-7, spike_noise
-1.31e-7, undersampling 1.92e-7. Native draws: the mask keeps the twin's line count and band on every
+1.31e-7, undersampling 1.92e-7, b1 1.54e-7, rf_zipper 1.36e-7, rf_crosstalk 2.27e-7. Native draws: the mask keeps the twin's line count and band on every
 seed, and its outer lines are uniform (300 seeds). Throughput, `(8, 4, 256, 256)` complex64, θ =
 0.6, median of 20 after 2 warm-ups, one niced process on the i5-1145G7 (ms, native / Python twin):
 motion 234 / 556 (1 thread), 81 / 255 (4); b0 56 / 113, 36 / 72; undersampling 50 / 74, 15 / 48;
-magic_angle 50 / 96, 31 / 59. Peak RSS was not separated: the native calls did not raise the
+magic_angle 50 / 96, 31 / 59; b1 29.0 / 75.6, 10.6 / 51.4; rf_zipper 54.8 / 84.9, 18.0 / 58.0;
+rf_crosstalk 46.5 / 105.5, 14.8 / 72.0. Peak RSS was not separated: the native calls did not raise the
 process high-water mark left by the parity runs (+1 MiB at 1 thread, +4 at 4), the Python twin
 raised it by 737 MiB.
 
@@ -882,15 +887,18 @@ call. The port draws the mask from permutation sub-stream `N + 1` (`N` the call'
 which keeps that dependence (`test_degrade_twin.py::test_the_mask_depends_on_the_slice_count_as_the_twin_s_does`).
 It should become a per-slice draw in the owner first, then here.
 
-**Not ported:** `b1` (`bias`'s field under the gain `sin(π/2 clamp(1 + 0.2 θ P, 0.3, 1.7))`, a
-new elementwise map), `rf_crosstalk` (a per-point k-space window `(1 - f) + f exp(-8π²(fx² +
-fy²))` after the final `ifft2c`), `rf_zipper` (`emi`'s tone with its position as a parameter
-instead of a draw). Each needs a kernel or a kernel parameter the library does not have yet.
+**Reuse for the last three stages (no new kernel):** `b1` is `bias`'s field with the gain as an
+argument (`level::bias_gain`; D11 passes `exp(f32(θ max_log_b) cx cy)`, b1 `sin(π/2 clamp(1 +
+f32(0.2 θ) cx cy, 0.3, 1.7))`); `rf_zipper` is `emi`'s tone kernel with the positions and
+amplitudes as arguments (`interference::readout_tones`; emi draws them, the zipper passes one tone
+at `f32((0.75 - 0.5) W)` px, amplitude 1); `rf_crosstalk` is `resolution_snr`'s Gaussian window
+with σ as an argument (`windows::gaussian`), mixed as `f32(1 - f) + f32(f) G` and applied by the
+k-space window path. Byte differential: 0 existing cases moved.
 
 For the planned rows the primitives and draws columns come from the inventory's static scan and a
 grep of the RNG calls per kernel module, not from reading each kernel: check a row before relying on it.
 
-Totals: 81 ported, 6 planned (3 of them twin stages), 5 refused, 0 out of scope.
+Totals: 84 ported, 3 planned, 5 refused, 0 out of scope.
 
 ### Parity of the ported pairs (`tests/test_degrade_signal.py`)
 

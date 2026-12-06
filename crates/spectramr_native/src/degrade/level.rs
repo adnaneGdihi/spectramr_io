@@ -26,12 +26,22 @@ use super::{Applied, C32, Ctx, DataMut, Pool};
 use std::f32::consts::PI;
 
 pub(super) fn bias(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let max_log_b = ctx.opt("max_log_b", 1.2)?;
+    let scale = (ctx.theta * ctx.opt("max_log_b", 1.2)?) as f32;
+    bias_gain(ctx, buf, "rand", |cx, cy| (scale * cx * cy).exp())
+}
+
+/// D11's field: `x gain(cos(fx π X + px), cos(fy π Y + py))`, the four uniforms per sample drawn
+/// as `draw` (D11: `exp(f32(θ max_log_b) cx cy)`; the twin's `b1` its flip-angle gain).
+pub(super) fn bias_gain(
+    ctx: &Ctx,
+    buf: &mut [C32],
+    draw: &str,
+    gain: impl Fn(f32, f32) -> f32 + Sync,
+) -> Result<Applied> {
     let [s, _, h, w] = ctx.shape;
-    let u = ctx.draw("rand", Kind::Uniform, s, 4)?;
+    let u = ctx.draw(draw, Kind::Uniform, s, 4)?;
     let (xs, ys) = (linspace_f32(-1.0, 1.0, w), linspace_f32(-1.0, 1.0, h));
-    let scale = (ctx.theta * max_log_b) as f32;
-    // The `cos` of each column and row per sample; the field is `exp` of their product.
+    // The `cos` of each column and row per sample; the field is the gain of the pair.
     let (mut cx, mut cy) = (Vec::with_capacity(s * w), Vec::with_capacity(s * h));
     for b in 0..s {
         let r = u.sample(b)?;
@@ -42,7 +52,7 @@ pub(super) fn bias(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     field_mul(ctx, buf, |line, row| {
         let (cx, cy) = (&cx[line / h * w..], cy[line]);
         for (f, &c) in row.iter_mut().zip(cx) {
-            *f = (scale * c * cy).exp();
+            *f = gain(c, cy);
         }
     })?;
     Ok(Applied::Done)

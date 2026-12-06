@@ -26,8 +26,9 @@ from spectramr.infrastructure.physics.degradations.geometry import (  # noqa: E4
 FFT_RTOL = 1e-6
 OP_BOUND = {"b0_distortion": 4}
 PORTED = (
-    "b0", "b0_distortion", "chemical_shift", "eddy_current", "gibbs", "gradient_nonlinearity",
-    "magic_angle", "motion", "noise", "spike_noise", "undersampling",
+    "b0", "b0_distortion", "b1", "chemical_shift", "eddy_current", "gibbs",
+    "gradient_nonlinearity", "magic_angle", "motion", "noise", "rf_crosstalk", "rf_zipper",
+    "spike_noise", "undersampling",
 )  # fmt: skip
 GEOM = AcquisitionGeometry(mode=AcquisitionMode.SLICE_2D, voxel_mm=None)
 MASTER = 4321
@@ -88,6 +89,7 @@ STAGE_DRAW = {
     "motion": "motion.rand", "b0_distortion": "b0_distortion.randn",
     "gradient_nonlinearity": "gradient_nonlinearity.randn", "magic_angle": "magic_angle.rand",
     "b0": "b0.randn", "eddy_current": "eddy_current.randn", "spike_noise": "spike_noise.rand",
+    "b1": "b1.rand", "rf_zipper": "rf_zipper.rows",
 }  # fmt: skip
 
 
@@ -114,7 +116,10 @@ def test_one_stage_matches_the_python_twin_given_its_draws(axis, theta):
     assert relmax(got, want) <= (OP_BOUND.get(axis, 1) + 1) * FFT_RTOL
 
 
-CHAIN = ("motion", "b0", "eddy_current", "spike_noise", "noise", "undersampling")
+CHAIN = (
+    "motion", "b1", "b0", "eddy_current", "spike_noise", "rf_zipper", "noise", "undersampling",
+    "rf_crosstalk",
+)  # fmt: skip
 
 
 @pytest.mark.parametrize("theta", [0.37, 1.0])
@@ -134,9 +139,11 @@ def test_a_chain_matches_a_python_twin_with_those_stages_on(theta):
     with recording() as log:
         want = twin(x, corruption_factor=theta, degradation_only=True, seed=99)[0].numpy()
     p = min(8, h)
+    c = SHAPE[1]
     counts = [
-        ("motion.rand", b * (2 * h + p)), ("b0.randn", 6 * b), ("eddy_current.randn", 2 * b),
-        ("spike_noise.rand", None),
+        ("motion.rand", b * (2 * h + p)), ("b1.rand", 4 * b), ("b0.randn", 6 * b),
+        ("eddy_current.randn", 2 * b), ("spike_noise.rand", b * (h * w + 2 * c * h * w)),
+        ("rf_zipper.rows", None),
     ]  # fmt: skip
     draws = draws_of(log, b, counts, True)
     got = native_run("motion", x.numpy(), theta, draws, chain=list(CHAIN[1:]))
@@ -203,11 +210,8 @@ def test_twin_kwargs_are_refused_by_name(opts, err, match):
         native.degrade_into("twin_native", "motion", x, np.empty_like(x), 0.5, 1, options=opts)
 
 
-def test_unported_stages_and_bad_chains_raise():
+def test_bad_chains_raise():
     x = make_x().numpy()
-    for axis in ("b1", "rf_crosstalk", "rf_zipper"):
-        with pytest.raises(NotImplementedError, match=axis):
-            native.degrade_into("twin_native", axis, x, np.empty_like(x), 0.5, 1)
     with pytest.raises(ValueError, match="given twice"):
         native_run("b0", x, 0.5, None, chain=["b0"])
     with pytest.raises(ValueError, match="no chain"):

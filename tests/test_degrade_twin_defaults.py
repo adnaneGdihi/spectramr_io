@@ -57,12 +57,11 @@ PASSED = {
 }  # fmt: skip
 STAGES = {fn.__name__: fn for fn in PASSED}
 #: Unpassed stage kwargs no native stage reads: torch plumbing, a branch the twin never takes
-#: (``sigma_cs_ppm`` needs ``b0_T``), or a stage not ported yet.
+#: (``sigma_cs_ppm`` needs ``b0_T``).
 NOT_REACHED = {
     "simulate_rigid_motion_kspace.generator",
     "simulate_b0_inhomogeneity.device",
     "simulate_chemical_shift.sigma_cs_ppm",
-    "simulate_b1_bias_field.nominal_alpha",
 }
 #: Kwargs the plane refuses by name (``snr_range`` is a tuple; its ends are checked below).
 REFUSED = {"snr_range"}

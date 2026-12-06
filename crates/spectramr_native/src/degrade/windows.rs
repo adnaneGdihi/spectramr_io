@@ -172,12 +172,7 @@ pub(super) fn resolution_snr(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let rms = sample_rms(buf, n, ctx.threads)?;
     let fwhm = t * fwhm_max;
     let m = if fwhm > 1e-6 {
-        let sx = fwhm / 2.35482;
-        let c = (-2.0 * std::f64::consts::PI.powi(2) * (sx * sx)) as f32;
-        let (fy, fx) = (centred_freqs(h), centred_freqs(w));
-        grid(h, w, ctx.threads, |y, x| {
-            (c * (fy[y] * fy[y] + fx[x] * fx[x])).exp()
-        })?
+        gaussian(h, w, fwhm / 2.35482, ctx.threads, |g| g)?
     } else {
         Vec::new()
     };
@@ -195,6 +190,32 @@ pub(super) fn resolution_snr(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         add_noise_at(plane, p * hw, n, &sigma, &re, &im, None)
     })?;
     Ok(Applied::Done)
+}
+
+/// `f(exp(f32(-2 π^2 σ^2) (fy^2 + fx^2)))` per `(ky, kx)`, the Gaussian PSF of `σ` px as a
+/// k-space window.
+fn gaussian(
+    h: usize,
+    w: usize,
+    sigma: f64,
+    threads: usize,
+    f: impl Fn(f32) -> f32 + Sync,
+) -> Result<Vec<f32>> {
+    let c = (-2.0 * std::f64::consts::PI.powi(2) * (sigma * sigma)) as f32;
+    let (fy, fx) = (centred_freqs(h), centred_freqs(w));
+    grid(h, w, threads, |y, x| {
+        f((c * (fy[y] * fy[y] + fx[x] * fx[x])).exp())
+    })
+}
+
+/// The twin's `rf_crosstalk` (`rf_interference.simulate_rf_crosstalk`): `(1 - f) x + f blur(x)`,
+/// `blur` the σ = 2 px Gaussian, `f = fraction θ`, as one window `f32(1 - f) + f32(f) G`.
+pub(super) fn rf_crosstalk(ctx: &Ctx, buf: &mut [C32], fraction: f64) -> Result<()> {
+    let f = fraction * ctx.theta;
+    let (keep, mix) = ((1.0 - f) as f32, f as f32);
+    let [_, _, h, w] = ctx.shape;
+    let m = gaussian(h, w, 2.0, ctx.threads, |g| keep + mix * g)?;
+    window(ctx, buf, &m).map(|_| ())
 }
 
 pub(super) fn antialias(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {

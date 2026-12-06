@@ -21,7 +21,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::math::elementwise::mul_real;
-use super::draws::Kind;
+use super::draws::{Kind, Src};
 use super::kspace::{Steps, centred_freqs, cis, fft2c, planes};
 use super::noise::{add_scaled, floor_at, sample_rms, sample_rms_floor};
 use super::{Applied, C32, Ctx};
@@ -116,6 +116,54 @@ pub(super) fn emi(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     if ratio == 0.0 {
         return Ok(Applied::Done);
     }
+    readout_tones(
+        ctx,
+        buf,
+        Place::Drawn(&pos, &amp, j),
+        ratio,
+        &u,
+        (per, table),
+    )
+}
+
+/// Where the tones sit: `emi`'s `J` drawn positions and amplitudes, or one tone at a position.
+enum Place<'s, 'a> {
+    Drawn(&'s Src<'a>, &'s Src<'a>, usize),
+    At(f32),
+}
+
+/// The twin's `rf_zipper` (`rf_interference.simulate_rf_zipper`): one tone at
+/// `f32((location - 0.5) W)` px, unit amplitude, `rms_ratio = intensity θ`, on [`emi`]'s tone
+/// kernel; draws `rows`, `H + C` uniforms per sample (the owner's `per_sample_rand`).
+pub(super) fn rf_zipper(ctx: &Ctx, buf: &mut [C32], location: f64, intensity: f64) -> Result<()> {
+    let [b, c, h, w] = ctx.shape;
+    let u = ctx.draw("rows", Kind::Uniform, b, h + c)?;
+    let ratio = intensity * ctx.theta;
+    if ratio == 0.0 {
+        return Ok(());
+    }
+    let at = Place::At(((location - 0.5) * w as f64) as f32);
+    readout_tones(ctx, buf, at, ratio, &u, (h + c, w)).map(|_| ())
+}
+
+/// `add_readout_tones`: the tones of `place` (px from the readout centre, relative amplitudes
+/// normalised here), per-line and per-coil phases from `u` (`H J + C J` per sample), summed RMS
+/// `ratio` times the sample's k-space RMS; `sizes` are the row draws per sample and the tone
+/// table's length, reserved before any draw is read.
+fn readout_tones(
+    ctx: &Ctx,
+    buf: &mut [C32],
+    place: Place,
+    ratio: f64,
+    u: &Src,
+    (per, table): (usize, usize),
+) -> Result<Applied> {
+    let j = match place {
+        Place::Drawn(.., j) => j,
+        Place::At(_) => 1,
+    };
+    let tones = j;
+    let [b, c, h, w] = ctx.shape;
     // The tone table and the per-sample rows are the two buffers that grow with n_tones.
     let too_big = |what: &str, n: usize| {
         Error::Value(format!(
@@ -130,14 +178,20 @@ pub(super) fn emi(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         .map_err(|_| too_big("row draws", b * per))?;
     rows.resize(b * per, 0.0);
     u.fill(0, &mut rows)?;
-    let (p, mut a) = (pos.sample(0)?, amp.sample(0)?);
-    a.iter_mut().for_each(|v| *v = 0.5 + 0.5 * *v);
+    let (p, mut a) = match place {
+        Place::Drawn(pos, amp, _) => {
+            let span = (0.9 * w as f64) as f32;
+            let p: Vec<f32> = pos.sample(0)?.iter().map(|&v| (v - 0.5) * span).collect();
+            let a: Vec<f32> = amp.sample(0)?.iter().map(|&v| 0.5 + 0.5 * v).collect();
+            (p, a)
+        }
+        Place::At(x) => (vec![x], vec![1.0]),
+    };
     let norm = a.iter().fold(0f32, |s, v| s + v * v).sqrt();
     a.iter_mut().for_each(|v| *v /= norm);
     let (two_pi, kx) = (std::f64::consts::TAU as f32, centred_freqs(w));
-    let span = (0.9 * w as f64) as f32;
     tone.extend(p.iter().flat_map(|&pj| {
-        let c0 = -two_pi * ((pj - 0.5) * span);
+        let c0 = -two_pi * pj;
         kx.iter().map(move |&f| cis(c0 * f))
     }));
     let n = h * w;

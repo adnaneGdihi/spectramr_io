@@ -62,7 +62,10 @@ def test_a_parallel_sized_call_is_the_same_bytes_at_one_and_four_threads(source,
 
 
 def test_a_twin_chain_is_the_same_bytes_at_one_and_four_threads():
-    chain = ["b0_distortion", "magic_angle", "b0", "eddy_current", "spike_noise", "undersampling"]
+    chain = [
+        "b0_distortion", "magic_angle", "b1", "b0", "eddy_current", "spike_noise", "rf_zipper",
+        "undersampling", "rf_crosstalk",
+    ]  # fmt: skip
 
     def chained(threads):
         out = np.empty_like(BIG)

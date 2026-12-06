@@ -10,13 +10,16 @@
 //! | b0_distortion | `b0_geometric_distortion`, `max_b0_strength = b0_strength`, `dwell_time = b0_dwell_time`, `sequence = "epi"` |
 //! | gradient_nonlinearity | `gradient_nonlinearity`, `max_severity = gradient_nonlinearity_severity` |
 //! | magic_angle | `magic_angle` with the `magic_angle_*` kwargs (markers off: the whole image is anatomy) |
+//! | b1 | `bias`'s field under the gain `sin(α clamp(1 + f32(b1_strength θ) cx cy, 0.3, 1.7)) / sin α`, `α = π/2` ([`level::bias_gain`]) |
 //! | b0 | `b0`, `max_strength = b0_strength` |
 //! | gibbs | `gibbs`, `min_truncation_radius = gibbs_truncation` (skipped at >= 1, as the twin) |
 //! | chemical_shift | `chemical_shift`, `max_shift_pixels = chemical_shift_hz W b0_dwell_time` |
 //! | eddy_current | `eddy`, `linear_phase_scale = eddy_strength` |
 //! | spike_noise | `spike`, `max_probability = spike_probability` |
+//! | rf_zipper | `emi`'s tone kernel, one tone at `(rf_zipper_location - 0.5) W` px, ratio `rf_zipper_intensity θ` ([`interference::rf_zipper`]) |
 //! | noise | `complex_gaussian`, `snr_max_db = CLEAN_DB`, `snr_min_db = 6.9897 + 15 u` |
 //! | undersampling | the twin's own band ([`undersample::twin`]) at `1 + (acceleration - 1) θ` |
+//! | rf_crosstalk | the σ = 2 px Gaussian window mixed in at `crosstalk_fraction θ` ([`windows::rf_crosstalk`]) |
 //!
 //! The twin runs its k-space stages between one FFT pair; here each op keeps its own pair, so a
 //! stage differs from the twin by the op's bound plus one `FFT_RTOL` (the twin's pair).
@@ -35,8 +38,8 @@ use super::super::rng::{Item, Stream};
 use super::draws::Kind;
 use super::twin_kwargs::LEVELS;
 use super::{
-    Applied, C32, Ctx, Opt, chemical, field_maps, geometric, geowarp, interference, magic, noise,
-    phase, undersample, warp, windows,
+    Applied, C32, Ctx, Opt, chemical, field_maps, geometric, geowarp, interference, level, magic,
+    noise, phase, undersample, warp, windows,
 };
 
 /// `RECEIVER_SNR_CLEAN_DB`, the receiver noise's clean anchor (`receiver_noise.py`).
@@ -44,6 +47,9 @@ pub(super) const CLEAN_DB: f64 = 96.9897;
 
 /// The twin's default `snr_range`, `(snr_min, snr_max)` dB; the option parser takes no tuple.
 pub(super) const SNR_DB: (f64, f64) = (6.9897, 21.9897);
+
+/// `simulate_b1_bias_field`'s default `nominal_alpha`, the flip angle the b1 gain is taken at.
+pub(super) const B1_ALPHA: f64 = std::f64::consts::FRAC_PI_2;
 
 /// `magic_angle_tissue_class`'s default.
 pub(super) const TISSUE_CLASS: &str = "msk";
@@ -65,9 +71,6 @@ const ORDER: [&str; 14] = [
     "undersampling",
     "rf_crosstalk",
 ];
-
-/// Stages with no kernel yet.
-pub(super) const PLANNED: [&str; 3] = ["b1", "rf_crosstalk", "rf_zipper"];
 
 fn level(ctx: &Ctx, name: &str) -> Result<f64> {
     let d = LEVELS.iter().find(|(k, _)| *k == name).map(|(_, v)| *v);
@@ -123,11 +126,6 @@ fn ordered(stages: &[&str]) -> Result<Vec<&'static str>> {
         }
         if stages[..i].contains(s) {
             return Err(Error::Value(format!("stage {s:?} is given twice")));
-        }
-        if PLANNED.contains(s) {
-            return Err(Error::Unsupported(format!(
-                "twin_native/{s} is not ported to the native plane yet (planned, family tw)"
-            )));
         }
     }
     Ok(ORDER
@@ -195,12 +193,25 @@ fn run_stage(sub: &Ctx, twin: &Ctx, stage: &str, buf: &mut [C32], n_noise: u64) 
         "b0_distortion" => gather(geometric::b0_geometric, buf)?,
         "gradient_nonlinearity" => gather(geowarp::gradient_nonlinearity, buf)?,
         "magic_angle" => _ = magic::magic_angle(sub, buf)?,
+        "b1" => {
+            let s = (level(twin, "b1_strength")? * sub.theta) as f32;
+            let (alpha, den) = (B1_ALPHA as f32, B1_ALPHA.sin() as f32);
+            level::bias_gain(sub, buf, "rand", |cx, cy| {
+                (alpha * (1.0 + s * (cx * cy)).clamp(0.3, 1.7)).sin() / den
+            })?;
+        }
         "b0" => _ = field_maps::b0(sub, buf)?,
         "gibbs" if level(twin, "gibbs_truncation")? < 1.0 => _ = windows::gibbs(sub, buf)?,
         "gibbs" => {}
         "chemical_shift" => _ = chemical::chemical_shift(sub, buf)?,
         "eddy_current" => _ = phase::eddy(sub, buf)?,
         "spike_noise" => _ = interference::spike_noise(sub, buf)?,
+        "rf_zipper" => interference::rf_zipper(
+            sub,
+            buf,
+            level(twin, "rf_zipper_location")?,
+            level(twin, "rf_zipper_intensity")?,
+        )?,
         "noise" => {
             let u = sub.draw("u", Kind::Uniform, 1, 1)?.sample(0)?[0];
             let (lo, hi) = (SNR_DB.0 as f32, SNR_DB.1 as f32);
@@ -224,6 +235,7 @@ fn run_stage(sub: &Ctx, twin: &Ctx, stage: &str, buf: &mut [C32], n_noise: u64) 
                 undersample::twin(sub, buf, r, cf, n_noise + 1)?;
             }
         }
+        "rf_crosstalk" => windows::rf_crosstalk(sub, buf, level(twin, "crosstalk_fraction")?)?,
         _ => unreachable!("ordered() admits only the stages above"),
     }
     Ok(())

@@ -102,7 +102,6 @@ fn names_refusals_and_planned() {
         err_of(Source::Registry, "gfactor_noise"),
         Error::Unsupported(_)
     ));
-    assert!(matches!(err_of(Source::Twin, "b1"), Error::Unsupported(_)));
     let count = |s| names(s).len();
     assert_eq!(
         (
@@ -123,7 +122,7 @@ fn names_refusals_and_planned() {
             })
             .sum()
     };
-    assert_eq!(of(|s| s == Status::Ported), 81);
+    assert_eq!(of(|s| s == Status::Ported), 84);
     assert_eq!(of(|s| s == Status::Refused), 5);
 }
 
