@@ -14,7 +14,9 @@
 //!   or 5 mm without a voxel size; the input keeps its dtype (a real image stays real). Bitwise
 //!   given the draws (float32 products, no transcendental). The gain is built once per sample and
 //!   multiplied plane by plane (`mul_field_threads`). Peak memory: `B H W` floats of gain (`B C H
-//!   W` with a `vessel_map`).
+//!   W` with a `vessel_map`). No SIMD variant: the disc test and the gain are a few float32
+//!   operations per pixel and the multiply is bandwidth bound; the compiler's autovectorisation
+//!   of the plane loop is all it gets.
 //!
 //! Draw `rand`: eleven uniforms per sample (`per_sample_rand(B, 11)`: `n`, three `(cy, cx, r)`
 //! slots, `φ0`); natively the call's stream, so the vessels and phase do not depend on θ (the
