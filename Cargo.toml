@@ -10,3 +10,11 @@ lto = "fat"
 codegen-units = 1
 panic = "unwind"
 debug = "line-tables-only"
+
+# Iteration profile: same optimisation level, no cross-crate LTO, parallel codegen. Parity is
+# still decided on the release profile before a hand-back.
+[profile.gate]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
