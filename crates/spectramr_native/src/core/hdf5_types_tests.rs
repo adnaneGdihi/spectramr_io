@@ -47,17 +47,20 @@ fn complex_hex(width: u32, part: &str) -> String {
 #[test]
 fn every_message_is_the_one_h5py_writes() {
     for (dt, want) in H5PY {
-        assert_eq!(hex(&type_message(dt).unwrap()), want, "{dt:?}");
+        assert_eq!(hex(&type_message(dt, false).unwrap()), want, "{dt:?}");
     }
-    assert_eq!(hex(&type_message(DType::C64).unwrap()), complex_hex(4, F32));
     assert_eq!(
-        hex(&type_message(DType::C128).unwrap()),
+        hex(&type_message(DType::C64, false).unwrap()),
+        complex_hex(4, F32)
+    );
+    assert_eq!(
+        hex(&type_message(DType::C128, false).unwrap()),
         complex_hex(8, F64)
     );
     // h5py encodes the memory type (8-byte pointer); on disk the element is length, heap address
     // and index, 16 bytes, over the same uint8 base.
     assert_eq!(
-        hex(&vlen_utf8_message()),
+        hex(&vlen_string_message(true)),
         "1901010010000000100000000100000000000800"
     );
 }
@@ -66,7 +69,7 @@ fn every_message_is_the_one_h5py_writes() {
 fn every_message_parses_back_to_its_element_type() {
     let all = [H5PY.map(|(d, _)| d).to_vec(), vec![DType::C64, DType::C128]].concat();
     for dt in all {
-        let m = type_message(dt).unwrap();
+        let m = type_message(dt, false).unwrap();
         let (parsed, size) = parse_datatype_description(&mut Cursor::new(&m)).unwrap();
         assert_eq!((elem_of(&parsed).unwrap(), size as usize), (dt, dt.size()));
     }
@@ -75,7 +78,7 @@ fn every_message_parses_back_to_its_element_type() {
 #[test]
 fn types_the_reader_refuses_are_refused() {
     assert!(matches!(
-        type_message(DType::BF16),
+        type_message(DType::BF16, false),
         Err(Error::Unsupported(_))
     ));
 }

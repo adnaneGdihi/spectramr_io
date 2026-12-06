@@ -52,12 +52,22 @@ def _assert_like_h5py(tmp_path, arrays, attrs=None, **opts):
                 t[k].compression_opts,
                 t[k].shuffle,
             )
-        assert len(m.attrs) == len(t.attrs) and dict(m.attrs) == dict(t.attrs)
+        assert sorted(m.attrs) == sorted(t.attrs)
         for k in m.attrs:
+            mv, tv = m.attrs[k], t.attrs[k]
+            assert type(mv) is type(tv) and np.shape(mv) == np.shape(tv)
+            assert np.asarray(mv).tobytes() == np.asarray(tv).tobytes() or mv == tv
             mt, tt = m.attrs.get_id(k).get_type(), t.attrs.get_id(k).get_type()
-            assert (mt.is_variable_str(), mt.get_cset()) == (tt.is_variable_str(), tt.get_cset())
+            if isinstance(mt, h5py.h5t.TypeStringID):
+                assert (mt.is_variable_str(), mt.get_cset()) == (
+                    tt.is_variable_str(),
+                    tt.get_cset(),
+                )
+            else:
+                assert mt.encode() == tt.encode()
+            assert m.attrs.get_id(k).shape == t.attrs.get_id(k).shape
     for k, a in arrays.items():
-        if a.size:
+        if a.size and a.dtype.byteorder != ">":  # the native reader reads little-endian only
             got, _ = native.read_hdf5(mine, dataset=k)
             assert got.dtype == a.dtype and got.tobytes() == np.ascontiguousarray(a).tobytes()
 
@@ -66,7 +76,7 @@ def _assert_like_h5py(tmp_path, arrays, attrs=None, **opts):
 @pytest.mark.parametrize("dtype", DTYPES)
 def test_every_dtype_and_layout_reads_back_as_h5py_writes_it(tmp_path, dtype, option):
     opts = OPTIONS[option]
-    arrays = {k: a for k, a in layouts(dtype).items() if k != "big_endian"}
+    arrays = layouts(dtype)
     if opts:
         arrays.pop("scalar")  # h5py: "Chunks not allowed for scalar datasets."
     _assert_like_h5py(tmp_path, arrays, **opts)
@@ -126,8 +136,14 @@ def test_data_past_the_stream_buffer_and_chunk_grid_reads_back(tmp_path):
 @pytest.mark.parametrize(
     "call,exc",
     [
-        (lambda p: native.write_h5(p, {"a": np.zeros(2, ">f4")}), ValueError),
-        (lambda p: native.write_h5(p, {"a/b": np.zeros(2)}), ValueError),
+        (
+            lambda p: native.write_h5(p, {"a": np.zeros(1)}, attrs={"n": np.zeros(2, ">f4")}),
+            ValueError,
+        ),
+        (lambda p: native.write_h5(p, {"a/": np.zeros(2)}), ValueError),
+        (lambda p: native.write_h5(p, {"/": np.zeros(2)}), ValueError),
+        (lambda p: native.write_h5(p, {"a": np.zeros(2), "a/b": np.zeros(2)}), TypeError),
+        (lambda p: native.write_h5(p, {"a/b": np.zeros(2), "/a//b": np.zeros(2)}), ValueError),
         (lambda p: native.write_h5(p, {"a": np.zeros(2)}, compression="lzf"), ValueError),
         (lambda p: native.write_h5(p, {"a": np.zeros(2)}, compression_opts=1), TypeError),
         (
@@ -140,7 +156,9 @@ def test_data_past_the_stream_buffer_and_chunk_grid_reads_back(tmp_path):
         (lambda p: native.write_h5(p, {"a": np.zeros(2)}, chunks={"b": (1,)}), ValueError),
         (lambda p: native.write_h5(p, {"a": np.zeros(2)}, chunks=False), ValueError),
         (lambda p: native.write_h5(p, {"a": np.asarray(np.float32(1))}, chunks=True), ValueError),
-        (lambda p: native.write_h5(p, {"a": np.zeros(2)}, attrs={"n": 1}), TypeError),
+        (lambda p: native.write_h5(p, {"a": np.zeros(2)}, attrs={"n": None}), TypeError),
+        (lambda p: native.write_h5(p, {"a": np.zeros(2)}, attrs={"n": np.str_("s")}), TypeError),
+        (lambda p: native.write_h5(p, {"a": np.zeros(2)}, attrs={"n": 2**70}), TypeError),
         (lambda p: native.write_h5(p, {"a": np.zeros(2, object)}), TypeError),
     ],
 )
@@ -192,3 +210,35 @@ def test_guessed_chunks_equal_h5py_over_random_shapes(tmp_path):
         for k, a in arrays.items():
             d = o.create_dataset(k, shape=a.shape, dtype=a.dtype, compression="gzip")
             assert n[k].chunks == d.chunks, (k, a.shape, a.dtype)
+
+
+def test_slashed_names_create_the_groups_h5py_creates(tmp_path):
+    z = np.arange(4, dtype="f4")
+    arrays = {"a/b": z, "/a//c": z * 2, "d": z, "e/f/g": z.astype(">i2")}
+    _assert_like_h5py(tmp_path, arrays, {"x/y": "v"})
+    with h5py.File(tmp_path / "native.h5") as m, h5py.File(tmp_path / "h5py.h5") as t:
+        walk = lambda f: sorted((n, type(o).__name__) for n, o in _items(f))  # noqa: E731
+        assert walk(m) == walk(t)
+
+
+def _items(f):
+    out = []
+    f.visititems(lambda n, o: out.append((n, o)))
+    return out
+
+
+def test_attributes_of_every_h5py_type_read_back_as_h5py_writes_them(tmp_path):
+    attrs = {
+        "s": "text é",
+        "b": b"bytes",
+        "i": 3,
+        "f": 2.5,
+        "t": True,
+        "i16": np.int16(-4),
+        "c": np.complex64(1 + 2j),
+        "arr": np.arange(6).reshape(2, 3),
+        "list": [1.5, 2.0],
+        "u8": np.array([1, 2], np.uint8),
+        "bools": np.array([True, False]),
+    }
+    _assert_like_h5py(tmp_path, {"a": np.zeros(2)}, attrs)

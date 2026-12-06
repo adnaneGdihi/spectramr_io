@@ -1111,8 +1111,8 @@ Counts: 37 rows; exists 1, written 27, to write 2, Python by design 7.
 | 5 | `encodings.write_nifti` recipe: qform code 1, sform 0, `(X,Y,Z,1,C)` vector intent for C > 1 (encodings.py:117; callers `plane/image.py:136`, `volumes/image.py:248`) | written (`recipe="scanner"`) | `core/nifti_writer.rs` (same builder, other recipe) | L1 |
 | 6 | PNG encoder `python_png`/`native_png` (python_encoders.py:38, native_encoders.py:69) | exists (encoder); `write_png` writes the path in place, `atomic=True` publishes | `core/png_writer.rs` | L1 (pixels via Pillow) |
 | 7 | PNG grid `python_png_grid`/`native_png_grid` (`make_grid`, `*255+0.5`, clamp) (native_encoders.py:76) | written (`write_image_grid`): grid pixels by the owner's torch `png_io.png_grid_pixels`, not Rust | encode `core/png_writer.rs` | L1 pixels |
-| 8 | HDF5 encoder `python_h5`: one contiguous dataset per key (python_encoders.py:53) | written (`write_h5`) | `core/hdf5_writer*.rs` | L1 (h5py + `read_hdf5`); datatype messages L2 |
-| 9 | HDF5 chunked + gzip (+shuffle), complex `{r,i}` compound, bool enum, vlen UTF-8 string attributes (kspace_export.py:71, h5_kspace_layout.py:26) | written (`write_h5(compression="gzip", compression_opts, shuffle, chunks, attrs)`) | `core/hdf5_writer*.rs`, type conventions from `core/hdf5_types.rs` | L1 |
+| 8 | HDF5 encoder `python_h5`: one contiguous dataset per key (python_encoders.py:53) | written (`write_h5`; dataset paths with intermediate groups and big-endian arrays as h5py writes them, 2026-12-05) | `core/hdf5_writer*.rs`, `core/hdf5_writer_groups.rs` | L1 (h5py + `read_hdf5`; big-endian through h5py only); datatype messages L2 |
+| 9 | HDF5 chunked + gzip (+shuffle), complex `{r,i}` compound, bool enum, vlen UTF-8 string attributes (kspace_export.py:71, h5_kspace_layout.py:26) | written (`write_h5(compression="gzip", compression_opts, shuffle, chunks, attrs)`; attrs: `str`, `bytes`, numeric scalars and arrays, little-endian) | `core/hdf5_writer*.rs`, type conventions from `core/hdf5_types.rs` | L1 |
 | 10 | `.npy` encoder `python_npy` (python_encoders.py:62) | written (`write_npy`) | `core/npy_writer.rs` (descr table shared with `core/npy.rs`) | L2 |
 | 11 | `.npz` deflated `python_npz` (`np.savez_compressed`) (python_encoders.py:70) | written (`write_npz`) | `core/npz_writer.rs` | L1 (zip dates, deflate bytes and sizes differ; members inflate to row 10's bytes) |
 | 12 | `.npz` stored (`np.savez`; no owner caller) | written (`compressed=False`) | `core/npz_writer.rs` | L2 bar the zip dates |
@@ -1269,10 +1269,31 @@ the owners' shapes); `chunks=True` guesses without a filter; a dict gives shapes
 
 float16, which the owners write to `.h5` and `.npy` (`OUTPUT_DTYPES`), round-trips: the writer
 emits h5py's IEEE half type, and `read_hdf5` and `read_npy` now read float16 (both refused it
-before). Refused, each naming itself, and each a divergence from the owner, who writes them:
-big-endian arrays (h5py stores a big-endian type; the reader reads little-endian only), names
-with `/` (h5py creates groups), compression other than gzip, attribute values that are not `str`. Not covered: rows 34 and 35 copy arbitrary
-groups and attributes of any type from a source file, which is wider than this subset.
+before).
+
+Served as h5py serves them (2026-12-05; each pinned against an h5py-written oracle in
+`test_writers_h5.py`, datatype messages compared with `get_type().encode()`):
+
+- big-endian arrays: the bytes are written as they are under h5py's big-endian type (bit 0 of the
+  class bits, in the `{r, i}` members too); h5py reads them back bitwise as `>f4` etc. The native
+  reader still reads little-endian only, so these round-trip through h5py, not `read_hdf5`.
+- dataset names with `/`: intermediate groups are created (`core/hdf5_writer_groups.rs`), a
+  leading `/` is the root and repeated slashes are one; h5py's refusals and exception types are
+  reproduced: a trailing slash and an existing name (`ValueError`), a path through a dataset
+  (`TypeError`). A `.` or `..` component is refused by name (h5py gives a confusing
+  "name already exists").
+- attributes: `str` as variable-length UTF-8 (`np.str_` raises `TypeError` as in h5py), `bytes`
+  as variable-length ASCII, anything else through `numpy.asarray` as a numeric (bool, int, uint,
+  float, complex) scalar or array attribute. A big-endian attribute stays refused: h5py writes
+  it, but the native reader refuses a whole file carrying one (`hdf5_source.rs::attr_value`). `None`, objects, unicode arrays
+  and Python ints past int64 raise h5py's `TypeError` messages. Attribute names were never
+  path-parsed (h5py stores `a/b` as a name), and the writer never refused them.
+
+Still refused, each naming itself, where the owner writes: compression other than gzip,
+fixed-length byte-string (`S`), void and datetime attributes, and an attribute message past
+64 KiB (libhdf5 moves those to dense storage, which this writer does not write). Not covered:
+rows 34 and 35 copy whole source files (arbitrary group trees, typed attributes and string
+datasets); the pieces now exist, the copy is not written.
 
 ## Duplicates removed at the switch
 

@@ -90,19 +90,32 @@ impl Header {
 
     /// A scalar attribute `name` of h5py's `str` type: `(len, heap, index)` of its value.
     pub fn str_attribute(&mut self, name: &str, vtype: &[u8], at: (u32, u64, u32)) -> Result<()> {
-        let space = dataspace(&[]);
+        let mut v = at.0.to_le_bytes().to_vec();
+        v.extend(at.1.to_le_bytes());
+        v.extend(at.2.to_le_bytes());
+        self.attribute(name, vtype, &[], &v)
+    }
+
+    /// An attribute message (version 3, UTF-8 name): `dtype`, a scalar (empty `shape`) or simple
+    /// dataspace, and `data` inline.
+    pub fn attribute(
+        &mut self,
+        name: &str,
+        dtype: &[u8],
+        shape: &[usize],
+        data: &[u8],
+    ) -> Result<()> {
+        let space = dataspace(shape);
         let mut a = vec![3u8, 0];
         a.extend(u16_len(name.len() + 1, "attribute name")?.to_le_bytes());
-        a.extend((vtype.len() as u16).to_le_bytes());
+        a.extend(u16_len(dtype.len(), "attribute datatype")?.to_le_bytes());
         a.extend((space.len() as u16).to_le_bytes());
         a.push(1);
         a.extend(name.as_bytes());
         a.push(0);
-        a.extend(vtype);
+        a.extend(dtype);
         a.extend(space);
-        a.extend(at.0.to_le_bytes());
-        a.extend(at.1.to_le_bytes());
-        a.extend(at.2.to_le_bytes());
+        a.extend(data);
         self.msg(ATTRIBUTE, 0, &a)
     }
 

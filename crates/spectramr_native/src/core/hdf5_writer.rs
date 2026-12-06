@@ -1,22 +1,23 @@
 //! The HDF5 subset the owners write with h5py, hand-written on the reader's own definitions
-//! (`hdf5_types`, `hdf5_filters`, `hdf5_reader`'s checksum and filter ids): datasets in the root
-//! group, contiguous (`create_dataset(key, data=a)`) or chunked with shuffle and deflate
-//! (h5py's guessed chunks unless given), and `str` attributes on the root. Data is streamed
-//! from the strided view first, metadata follows, and the superblock is written last.
+//! (`hdf5_types`, `hdf5_filters`, `hdf5_reader`'s checksum and filter ids): datasets at h5py
+//! paths (intermediate groups created, `hdf5_writer_groups`), in either byte order, contiguous
+//! (`create_dataset(key, data=a)`) or chunked with shuffle and deflate (h5py's guessed chunks
+//! unless given), and root attributes: `str`/`bytes` strings and numeric scalars or arrays. Data
+//! is streamed from the strided view first, metadata follows, and the superblock is written last.
 //!
 //! Peak memory: one stream chunk (`publish::BUF`) for contiguous data, `threads` chunks for
 //! chunked data, and the metadata.
 
 use super::dtype::DType;
 use super::error::{Error, Result};
-use super::hdf5_types::{type_message, vlen_utf8_message};
+use super::hdf5_types::{type_message, vlen_string_message};
 use super::hdf5_writer_chunks::{guess_chunk, write_btree, write_chunks};
+use super::hdf5_writer_groups::Tree;
 use super::hdf5_writer_meta::{
     Header, SUPERBLOCK_LEN, UNDEF, chunked_layout, contiguous_layout, heap, pipeline, superblock,
 };
 use super::publish::{BUF, Counted, write_err};
 use super::strided::View;
-use std::collections::HashSet;
 use std::io::{Seek, SeekFrom, Write};
 
 pub use super::hdf5_writer_chunks::Filters;
@@ -36,20 +37,22 @@ pub struct Dataset<'a> {
     pub name: &'a str,
     pub view: &'a View<'a>,
     pub dtype: DType,
+    /// The view's bytes are big-endian (written as they are, under a big-endian type).
+    pub big: bool,
     pub storage: Storage,
 }
 
-/// The h5py checks on a dataset name: one level of the root group, no intermediate groups.
-fn check_name(name: &str, seen: &mut HashSet<String>) -> Result<()> {
-    if name.is_empty() || name == "." || name.contains('/') {
-        return Err(Error::Value(format!(
-            "dataset name {name:?}: only plain names in the root group are written"
-        )));
-    }
-    if !seen.insert(name.to_owned()) {
-        return Err(Error::Value(format!("dataset name {name:?} given twice")));
-    }
-    Ok(())
+/// A root attribute's value as h5py stores it.
+pub enum Attr<'a> {
+    /// A variable-length string: `str` (UTF-8) or `bytes` (ASCII).
+    Text { value: &'a [u8], utf8: bool },
+    /// A numeric scalar (`shape` empty) or array, its bytes in C order.
+    Data {
+        dtype: DType,
+        big: bool,
+        shape: &'a [usize],
+        bytes: &'a [u8],
+    },
 }
 
 /// The chunk shape h5py would use, checked as h5py and libhdf5 check it.
@@ -84,7 +87,7 @@ fn chunk_shape(d: &Dataset, given: &Option<Vec<usize>>) -> Result<Vec<u32>> {
 
 fn write_data<W: Write>(c: &mut Counted<W>, d: &Dataset, threads: usize) -> Result<Header> {
     let view = d.view;
-    let dtype = type_message(d.dtype)?;
+    let dtype = type_message(d.dtype, d.big)?;
     let (layout, pipe) = match &d.storage {
         Storage::Contiguous => {
             let size = (view.len() * view.item()) as u64;
@@ -114,11 +117,16 @@ fn write_data<W: Write>(c: &mut Counted<W>, d: &Dataset, threads: usize) -> Resu
 pub const MAX_RANK: usize = 32;
 
 /// Every check `write` makes before its first byte: names, element types, chunk shapes, levels.
-pub fn check(datasets: &[Dataset], attrs: &[(&str, &str)]) -> Result<()> {
-    let mut seen = HashSet::new();
+pub fn check(datasets: &[Dataset], attrs: &[(&str, Attr)]) -> Result<()> {
+    let names: Vec<&str> = datasets.iter().map(|d| d.name).collect();
+    Tree::new(&names)?;
+    for (_, a) in attrs {
+        if let Attr::Data { dtype, big, .. } = a {
+            type_message(*dtype, *big)?;
+        }
+    }
     for d in datasets {
-        check_name(d.name, &mut seen)?;
-        type_message(d.dtype)?;
+        type_message(d.dtype, d.big)?;
         if d.view.shape().len() > MAX_RANK {
             return Err(Error::Value(format!(
                 "dataset {:?} has rank {}; HDF5 holds at most {MAX_RANK} dimensions",
@@ -145,14 +153,16 @@ pub fn check(datasets: &[Dataset], attrs: &[(&str, &str)]) -> Result<()> {
     Ok(())
 }
 
-/// Write `datasets` and the root `attrs` (h5py `str` attributes) as one HDF5 file.
+/// Write `datasets` (h5py paths: intermediate groups created) and the root `attrs` as one file.
 pub fn write<W: Write + Seek>(
     out: W,
     datasets: &[Dataset],
-    attrs: &[(&str, &str)],
+    attrs: &[(&str, Attr)],
     threads: usize,
 ) -> Result<()> {
     check(datasets, attrs)?;
+    let names: Vec<&str> = datasets.iter().map(|d| d.name).collect();
+    let tree = Tree::new(&names)?;
     let mut c = Counted::new(out);
     c.write_all(&[0u8; SUPERBLOCK_LEN])
         .map_err(write_err("superblock"))?;
@@ -160,32 +170,47 @@ pub fn write<W: Write + Seek>(
     for d in datasets {
         headers.push(write_data(&mut c, d, threads)?);
     }
-    let values: Vec<&[u8]> = attrs.iter().map(|(_, v)| v.as_bytes()).collect();
-    let stored: Vec<&[u8]> = values.iter().copied().filter(|v| !v.is_empty()).collect();
+    let stored: Vec<&[u8]> = attrs
+        .iter()
+        .filter_map(|(_, a)| match a {
+            Attr::Text { value, .. } if !value.is_empty() => Some(*value),
+            _ => None,
+        })
+        .collect();
     let heap_at = c.n;
     if !stored.is_empty() {
         c.write_all(&heap(&stored))
             .map_err(write_err("global heap"))?;
     }
-    let mut links = Vec::with_capacity(datasets.len());
-    for (d, h) in datasets.iter().zip(headers) {
-        links.push((d.name, c.n));
+    let mut addrs = Vec::with_capacity(datasets.len());
+    for h in headers {
+        addrs.push(c.n);
         c.write_all(&h.finish()?)
             .map_err(write_err("object header"))?;
     }
+    let links = tree.write(&mut c, &addrs)?;
     let mut root = Header::group(&links, !attrs.is_empty())?;
-    let vtype = vlen_utf8_message();
     let mut index = 0u32;
-    for (name, v) in attrs {
-        // An empty string is stored as length 0 with no heap object, as libhdf5 does.
-        let at = match v.is_empty() {
-            true => (0, 0, 0),
-            false => {
-                index += 1;
-                (v.len() as u32, heap_at, index)
+    for (name, a) in attrs {
+        match a {
+            Attr::Text { value, utf8 } => {
+                // An empty string is stored as length 0 with no heap object, as libhdf5 does.
+                let at = match value.is_empty() {
+                    true => (0, 0, 0),
+                    false => {
+                        index += 1;
+                        (value.len() as u32, heap_at, index)
+                    }
+                };
+                root.str_attribute(name, &vlen_string_message(*utf8), at)?;
             }
-        };
-        root.str_attribute(name, &vtype, at)?;
+            Attr::Data {
+                dtype,
+                big,
+                shape,
+                bytes,
+            } => root.attribute(name, &type_message(*dtype, *big)?, shape, bytes)?,
+        }
     }
     let root_at = c.n;
     c.write_all(&root.finish()?)

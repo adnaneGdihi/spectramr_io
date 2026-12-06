@@ -7,8 +7,18 @@ fn bytes(n: usize) -> Vec<u8> {
 }
 
 fn file(datasets: &[Dataset], attrs: &[(&str, &str)]) -> Vec<u8> {
+    let attrs: Vec<(&str, Attr)> = attrs
+        .iter()
+        .map(|(k, v)| {
+            let a = Attr::Text {
+                value: v.as_bytes(),
+                utf8: true,
+            };
+            (*k, a)
+        })
+        .collect();
     let mut c = Cursor::new(Vec::new());
-    write(&mut c, datasets, attrs, 2).unwrap();
+    write(&mut c, datasets, &attrs, 2).unwrap();
     c.into_inner()
 }
 
@@ -27,6 +37,7 @@ fn the_superblock_ends_the_file_and_names_the_root() {
         name: "x",
         view: &v,
         dtype: DType::F32,
+        big: false,
         storage: Storage::Contiguous,
     };
     let f = file(&[d], &[]);
@@ -52,6 +63,7 @@ fn every_storage_reads_back_through_the_library_reader() {
             name: "k",
             view: &v,
             dtype: DType::C64,
+            big: false,
             storage: s,
         };
         let h5 = Hdf5File::from_vec(file(&[d], &[])).unwrap();
@@ -73,6 +85,7 @@ fn a_permuted_view_is_written_in_its_own_c_order() {
             name: "t",
             view: &v,
             dtype: DType::I32,
+            big: false,
             storage: s,
         };
         let h5 = Hdf5File::from_vec(file(&[d], &[])).unwrap();
@@ -88,6 +101,7 @@ fn str_attributes_read_back_including_the_empty_one() {
         name: "s",
         view: &v,
         dtype: DType::U8,
+        big: false,
         storage: Storage::Contiguous,
     };
     let attrs = [
@@ -129,10 +143,15 @@ fn bad_requests_raise_before_any_byte_is_written() {
         name,
         view: &v,
         dtype,
+        big: false,
         storage,
     };
     let bad = [
-        vec![ds("a/b", DType::F32, Storage::Contiguous)],
+        vec![ds("a/", DType::F32, Storage::Contiguous)],
+        vec![
+            ds("a", DType::F32, Storage::Contiguous),
+            ds("a/b", DType::F32, Storage::Contiguous),
+        ],
         vec![ds("", DType::F32, Storage::Contiguous)],
         vec![
             ds("a", DType::F32, Storage::Contiguous),
