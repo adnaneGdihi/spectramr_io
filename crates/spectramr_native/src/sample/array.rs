@@ -15,6 +15,20 @@ use super::super::core::shape::{c_strides, numel};
 use num_complex::Complex;
 use std::borrow::Cow;
 
+/// The dtypes the plane holds, in `Data`'s order. The `Data` variants, the `elem!` impls and the
+/// arms of `plane_dtype!` state the same set; `sample/tests.rs` checks that they agree.
+pub const HELD: [DType; 9] = [
+    DType::U8,
+    DType::I16,
+    DType::U16,
+    DType::I32,
+    DType::F16,
+    DType::F32,
+    DType::F64,
+    DType::C64,
+    DType::C128,
+];
+
 /// The data of an `Array`, one variant per element type the plane holds.
 #[derive(Clone, Debug)]
 pub enum Data<'a> {
@@ -258,18 +272,7 @@ impl<'a> Array<'a> {
     }
 }
 
-/// True when the plane holds `dt` (u8, i16, u16, i32, f16, f32, f64, complex64, complex128).
+/// True when the plane holds `dt` (one of [`HELD`]).
 pub fn supported(dt: DType) -> bool {
-    matches!(
-        dt,
-        DType::U8
-            | DType::I16
-            | DType::U16
-            | DType::I32
-            | DType::F16
-            | DType::F32
-            | DType::F64
-            | DType::C64
-            | DType::C128
-    )
+    HELD.contains(&dt)
 }

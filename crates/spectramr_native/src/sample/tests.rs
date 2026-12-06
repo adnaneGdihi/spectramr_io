@@ -4,7 +4,7 @@ use super::super::core::dtype::DType;
 use super::super::core::error::Error;
 use super::super::core::half::F16;
 use super::super::core::shape::numel;
-use super::array::Array;
+use super::array::{Array, HELD, PlaneElem, plane_dtype, supported};
 use super::batch::Batch;
 use super::geometry::{IDENTITY, orientation, shift, spacing};
 use super::image::{Domain, Image, Kind};
@@ -253,4 +253,33 @@ fn precision_plan_answers_as_the_owner() {
         ["input", "kspace"]
     );
     assert!(paired_keys(&["kspace", "input"]).is_err() && paired_keys(&[]).is_err());
+}
+
+#[test]
+fn held_set_agrees_with_data_elem_and_plane_dtype() {
+    let all = [
+        DType::Bool,
+        DType::I8,
+        DType::U8,
+        DType::I16,
+        DType::U16,
+        DType::I32,
+        DType::U32,
+        DType::I64,
+        DType::U64,
+        DType::F16,
+        DType::F32,
+        DType::F64,
+        DType::C64,
+        DType::C128,
+    ];
+    for d in all {
+        let bound = plane_dtype!(d, T => Some(<T as PlaneElem>::DTYPE), else None);
+        assert_eq!(bound, HELD.contains(&d).then_some(d), "{d:?}");
+        assert_eq!(supported(d), HELD.contains(&d), "{d:?}");
+    }
+    for d in HELD {
+        let a = plane_dtype!(d, T => Array::zeros::<T>(&[2]).unwrap(), else unreachable!());
+        assert_eq!(a.dtype(), d);
+    }
 }

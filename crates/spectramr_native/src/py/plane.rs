@@ -9,9 +9,11 @@ use super::super::core::geometry::Affine;
 use super::super::core::half::F16;
 use super::super::core::scoped_par;
 use super::super::kernels::math::pad::PadMode;
+use super::super::sample::array::HELD;
+use super::alloc::with_dtype;
 use numpy::{
-    Complex32, Complex64, Element, PyArrayDescr, PyArrayDescrMethods, PyReadonlyArray2,
-    PyUntypedArray, PyUntypedArrayMethods,
+    Element, PyArrayDescr, PyArrayDescrMethods, PyReadonlyArray2, PyUntypedArray,
+    PyUntypedArrayMethods,
 };
 use pyo3::exceptions::{
     PyIndexError, PyKeyError, PyNotImplementedError, PyTypeError, PyValueError,
@@ -45,25 +47,13 @@ pub fn dtype_of(py: Python<'_>, name: &str, a: &Bound<'_, PyAny>) -> PyResult<DT
         .cast::<PyUntypedArray>()
         .map_err(|_| PyTypeError::new_err(format!("{name} must be a numpy array")))?;
     let dt = arr.dtype();
-    let table: [(DType, Bound<'_, PyArrayDescr>); 9] = [
-        (DType::U8, numpy::dtype::<u8>(py)),
-        (DType::I16, numpy::dtype::<i16>(py)),
-        (DType::U16, numpy::dtype::<u16>(py)),
-        (DType::I32, numpy::dtype::<i32>(py)),
-        (DType::F16, F16::get_dtype(py)),
-        (DType::F32, numpy::dtype::<f32>(py)),
-        (DType::F64, numpy::dtype::<f64>(py)),
-        (DType::C64, numpy::dtype::<Complex32>(py)),
-        (DType::C128, numpy::dtype::<Complex64>(py)),
-    ];
-    table
-        .into_iter()
-        .find(|(_, d)| dt.is_equiv_to(d))
-        .map(|(k, _)| k)
+    HELD.into_iter()
+        .find(|&k| dt.is_equiv_to(&with_dtype!(k, T => numpy::dtype::<T>(py))))
         .ok_or_else(|| {
+            let held: Vec<&str> = HELD.iter().map(|d| d.name()).collect();
             PyTypeError::new_err(format!(
-                "{name} has dtype {dt}; the plane holds uint8, int16, uint16, int32, float16, \
-                 float32, float64, complex64, complex128"
+                "{name} has dtype {dt}; the plane holds {}",
+                held.join(", ")
             ))
         })
 }
