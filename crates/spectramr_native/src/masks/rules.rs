@@ -79,7 +79,7 @@ pub fn acs_window(h: usize, w: usize, f: f64) -> (Range<usize>, Range<usize>) {
 }
 
 /// The centred window `[n // 2 - a // 2, + a)` of `a = min(k, n)` bins on an axis of `n`
-/// (`espirit_acs_window`, the truncation and scout windows).
+/// (`espirit_acs_window`, the kept-measurement check, `KSpaceTruncation`).
 pub fn centred(n: usize, k: usize) -> Range<usize> {
     let a = k.min(n);
     let start = n / 2 - a / 2;
