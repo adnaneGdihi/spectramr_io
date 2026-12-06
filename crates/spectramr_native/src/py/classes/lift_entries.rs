@@ -12,16 +12,14 @@
 use super::super::super::core::geometry::Affine;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::Entry;
-use super::super::super::sample::subject::Meta;
 use super::super::super::sample::{Image, Kind};
 use super::super::plane::{err, torch_dtype};
 use super::image::ImageCore;
 use super::subject::{SubjectCore, dict};
 use super::tensor::{from_array, readable, torch, view};
-use numpy::PyArrayMethods;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyTuple};
+use pyo3::types::PyDict;
 
 /// A tensor a borrowed array views, with the address, shape and item size it was read at.
 pub struct Held {
@@ -64,22 +62,6 @@ pub fn lift_array(v: &Bound<'_, PyAny>, held: &mut Vec<Held>) -> PyResult<Option
     let bool = v.getattr("dtype")?.eq(torch.getattr("bool")?)?;
     let data = borrow_tensor(v, "subject tensor", held)?;
     Ok(Some(Entry::Array { data, bool }))
-}
-
-/// `v` as an `Entry::Meta` when it is exactly a `str`, `bool`, `int` (64-bit) or `float`.
-pub fn lift_meta(v: &Bound<'_, PyAny>) -> PyResult<Option<Meta>> {
-    use pyo3::types::{PyBool, PyFloat, PyInt, PyString};
-    Ok(if v.is_exact_instance_of::<PyString>() {
-        Some(Meta::Str(v.extract()?))
-    } else if v.is_exact_instance_of::<PyBool>() {
-        Some(Meta::Bool(v.extract()?))
-    } else if v.is_exact_instance_of::<PyInt>() {
-        v.extract::<i64>().ok().map(Meta::Int)
-    } else if v.is_exact_instance_of::<PyFloat>() {
-        Some(Meta::Float(v.extract()?))
-    } else {
-        None
-    })
 }
 
 /// The lifted tensor whose memory `a` still borrows, if any.
@@ -165,48 +147,4 @@ pub fn affine_array<'py>(py: Python<'py>, a: &Affine) -> PyResult<Bound<'py, PyA
     Ok(numpy::PyArray2::from_vec2(py, &rows)
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?
         .into_any())
-}
-
-/// A history value as the Python object a transform's constructor takes back.
-pub fn meta_object<'py>(py: Python<'py>, m: &Meta) -> PyResult<Bound<'py, PyAny>> {
-    Ok(match m {
-        Meta::Int(v) => v.into_pyobject(py)?.into_any(),
-        Meta::Float(v) => v.into_pyobject(py)?.into_any(),
-        Meta::Str(v) => v.into_pyobject(py)?.into_any(),
-        Meta::Bool(v) => pyo3::types::PyBool::new(py, *v).to_owned().into_any(),
-        Meta::None => py.None().into_bound(py),
-        Meta::List(v) => PyList::new(
-            py,
-            v.iter()
-                .map(|x| meta_object(py, x))
-                .collect::<PyResult<Vec<_>>>()?,
-        )?
-        .into_any(),
-        Meta::Tuple(v) => PyTuple::new(
-            py,
-            v.iter()
-                .map(|x| meta_object(py, x))
-                .collect::<PyResult<Vec<_>>>()?,
-        )?
-        .into_any(),
-        Meta::Floats { shape, values, f32 } => {
-            if *f32 {
-                let v: Vec<f32> = values.iter().map(|&x| x as f32).collect();
-                numpy::PyArray1::from_vec(py, v)
-                    .reshape(shape.clone())?
-                    .into_any()
-            } else {
-                numpy::PyArray1::from_vec(py, values.clone())
-                    .reshape(shape.clone())?
-                    .into_any()
-            }
-        }
-        Meta::Map(v) => {
-            let d = PyDict::new(py);
-            for (k, x) in v {
-                d.set_item(k, meta_object(py, x)?)?;
-            }
-            d.into_any()
-        }
-    })
 }

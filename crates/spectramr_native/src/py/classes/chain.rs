@@ -14,7 +14,7 @@ use super::super::super::transforms::stage::chain::passes;
 use super::super::super::transforms::stage::{DrawKey, Host, Missing, Node, StageCtx};
 use super::super::plane::err;
 use super::lift::{Kept, Lifted};
-use super::lift_entries::meta_object;
+use super::meta_py::{As, meta_out};
 use super::stages::{self, Plan};
 use super::subject::SubjectCore;
 use pyo3::exceptions::PyTypeError;
@@ -71,7 +71,7 @@ pub fn record<'py>(
     let (name, args): (Bound<'py, PyAny>, Bound<'py, PyDict>) = entry.extract()?;
     let d = args.copy()?;
     for (k, v) in &r.params {
-        d.set_item(k, meta_object(py, v)?)?;
+        d.set_item(k, meta_out(py, v, As::Python)?)?;
     }
     Ok(PyTuple::new(py, [name, d.into_any()])?.into_any())
 }

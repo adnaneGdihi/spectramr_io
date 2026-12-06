@@ -19,10 +19,9 @@ use super::super::super::sample::subject::{Entry, Meta, Stage as Record, Subject
 use super::super::super::sample::{Domain, Image, Kind};
 use super::super::plane::err;
 use super::image::{ImageCore, affine_of};
-use super::lift_entries::{
-    Held, affine_array, borrow_tensor, lift_array, lift_meta, meta_object, put,
-};
+use super::lift_entries::{Held, affine_array, borrow_tensor, lift_array, put};
 use super::lift_sync::{reorder, sync_layout};
+use super::meta_py::{As, meta_in, meta_out};
 use super::subject::{SubjectCore, dict};
 use super::subject_items::SCALAR;
 use super::tensor::from_array;
@@ -121,7 +120,7 @@ impl Lifted {
                     let name: String = k.extract()?;
                     arrays.push(name.clone());
                     entries.push((name, e));
-                } else if let Some(m) = lift_meta(&v)? {
+                } else if let Some(m) = meta_in(&v, true)? {
                     let name: String = k.extract()?;
                     metas.push((name.clone(), m.clone()));
                     entries.push((name, Entry::Meta(m)));
@@ -235,7 +234,7 @@ impl Lifted {
                 }
                 Entry::Meta(m) => {
                     if !self.metas.iter().any(|(n, v)| *n == name && *v == m) {
-                        dict(core)?.set_item(&name, meta_object(py, &m)?)?;
+                        dict(core)?.set_item(&name, meta_out(py, &m, As::Python)?)?;
                     }
                     continue;
                 }
