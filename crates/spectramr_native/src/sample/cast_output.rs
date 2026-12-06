@@ -1,5 +1,5 @@
 //! `WriterService.cast` (`data/writers/service.py:127`): a declared output dtype applied to a real
-//! array, numpy's arithmetic bit for bit, read through a `core::strided` view a chunk at a time.
+//! array, numpy's arithmetic bit for bit, on the one kernel (`core/cast_kernel.rs`).
 //!
 //! - float targets are `astype`: one rounding, numpy's NaN bits (`F16::from_*_numpy`).
 //! - integer targets are `np.clip(np.round(x), lo, hi).astype(t)`: half to even, then the clip
@@ -9,95 +9,21 @@
 //!   owner writes it; the owner ruled 2026-12-05 that the Rust writer raises) and a float16 bound
 //!   that rounds past the range (float16(32767) is 32768, float16(65535) is inf).
 //!
-//! A contiguous native-endian view of a float32/float64 or integer source takes the typed path
-//! (`cast_output_fast.rs`); every other view goes element by element here.
+//! The output is cut into `CHUNK` pieces over threads. A piece of a C-contiguous native-endian
+//! source is cast in place; any other piece is gathered (a copy per contiguous row) into an
+//! aligned scratch, swapped when big-endian, then cast. bool sources are cast as 0/1 bytes and
+//! float16 sources widened to float32, both exact. Each element depends on its input only, so
+//! the bytes do not depend on the thread count.
 //!
-//! Peak memory: one `CHUNK` of source elements when the view is not C-contiguous.
+//! Peak memory: the output plus one `CHUNK` of source elements per thread.
 
-use super::super::core::dtype::{BoolByte, DType};
+use super::super::core::cast_kernel::{self as kernel, Dst, Src, Target};
+use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::half::F16;
 use super::super::core::scoped_par;
 use super::super::core::strided::View;
-use super::super::kernels::math::elementwise::same_len;
-use super::cast_output_fast as fast;
-
-const CHUNK: usize = 1 << 14;
-const RNE: f64 = 6_755_399_441_055_744.0;
-
-/// The output buffer, one variant per `OUTPUT_DTYPES` entry.
-pub enum Out<'a> {
-    F16(&'a mut [F16]),
-    F32(&'a mut [f32]),
-    I16(&'a mut [i16]),
-    U16(&'a mut [u16]),
-}
-
-/// One source element, its type kept so identity casts keep NaN bits.
-#[derive(Clone, Copy)]
-enum Val {
-    Int(i128),
-    H(F16),
-    S(f32),
-    D(f64),
-}
-
-trait Load: Copy {
-    const N: usize;
-    fn load(b: &[u8], big: bool) -> Val;
-}
-
-macro_rules! load {
-    ($($t:ty => $variant:ident),*) => {$(
-        impl Load for $t {
-            const N: usize = std::mem::size_of::<$t>();
-            fn load(b: &[u8], big: bool) -> Val {
-                let a = b.try_into().unwrap_or([0; std::mem::size_of::<$t>()]);
-                let x = if big { <$t>::from_be_bytes(a) } else { <$t>::from_le_bytes(a) };
-                Val::$variant(x.into())
-            }
-        }
-    )*};
-}
-load!(i8 => Int, u8 => Int, i16 => Int, u16 => Int, i32 => Int, u32 => Int, i64 => Int,
-      u64 => Int, f32 => S, f64 => D);
-
-impl Load for F16 {
-    const N: usize = 2;
-    fn load(b: &[u8], big: bool) -> Val {
-        let a = [b[0], b[1]];
-        Val::H(F16(if big {
-            u16::from_be_bytes(a)
-        } else {
-            u16::from_le_bytes(a)
-        }))
-    }
-}
-
-impl Load for BoolByte {
-    const N: usize = 1;
-    fn load(b: &[u8], _: bool) -> Val {
-        Val::Int(i128::from(b[0] != 0))
-    }
-}
-
-/// `(lo, hi)` of an integer target, `None` for a float one.
-fn bounds(out: &Out) -> Option<(i128, i128)> {
-    match out {
-        Out::I16(_) => Some((i16::MIN.into(), i16::MAX.into())),
-        Out::U16(_) => Some((0, u16::MAX.into())),
-        _ => None,
-    }
-}
-
-fn target_name(out: &Out) -> &'static str {
-    match out {
-        Out::F16(_) => "float16",
-        Out::F32(_) => "float32",
-        Out::I16(_) => "int16",
-        Out::U16(_) => "uint16",
-    }
-}
+use super::super::kernels::math::elementwise::{CHUNK, same_len};
 
 fn int_range(src: DType) -> Option<(i128, i128)> {
     Some(match src {
@@ -137,189 +63,164 @@ pub fn check(src: DType, target: &str, int_bounds: Option<(i128, i128)>) -> Resu
     Ok(())
 }
 
-/// An integer target's bounds, exact and as a float16 source holds them, computed once.
-#[derive(Clone, Copy)]
-struct Bounds {
-    lo: i128,
-    hi: i128,
-    exact: (f64, f64),
-    half: (f64, f64),
-}
-
-impl Bounds {
-    fn new((lo, hi): (i128, i128)) -> Self {
-        let half = |b: i128| F16::from_f32(b as f32).to_f64();
-        Bounds {
-            lo,
-            hi,
-            exact: (lo as f64, hi as f64),
-            half: (half(lo), half(hi)),
-        }
-    }
-}
-
-/// The one NaN refusal of an integer target, on either path.
 fn nan_error(t: &str) -> Error {
     Error::Value(format!(
         "NaN has no {t} value; numpy's cast is undefined (the Python writer stores 0)"
     ))
 }
 
-fn to_int(v: Val, b: Bounds, t: &str) -> Result<i64> {
-    let x = match v {
-        Val::Int(i) => return Ok(i.clamp(b.lo, b.hi) as i64),
-        Val::H(h) => h.to_f64(),
-        Val::S(s) => f64::from(s),
-        Val::D(d) => d,
-    };
-    if x.is_nan() {
-        return Err(nan_error(t));
-    }
-    let (flo, fhi) = if matches!(v, Val::H(_)) {
-        b.half
-    } else {
-        b.exact
-    };
-    // Rounding commutes with a clip to integer bounds; once clipped, adding and removing 1.5 * 2^52
-    // rounds half to even exactly, where `round_ties_even` is a libm call below SSE4.1.
-    let c = x.max(flo).min(fhi);
-    let c = if c.is_finite() { (c + RNE) - RNE } else { c };
-    if c < b.exact.0 || c > b.exact.1 {
-        return Err(Error::Value(format!(
-            "float16 {x} clips to {c}, outside {t}: float16 cannot hold the bound, so numpy's \
-             cast is undefined"
-        )));
-    }
-    // `as i128` would be a compiler-rt call per element; the clipped value fits i64.
-    Ok(c as i64)
-}
-
-/// One rounding to f32, through i64 (a single instruction) whenever the value fits.
-fn int_f32(i: i128) -> f32 {
-    match i64::try_from(i) {
-        Ok(i) => i as f32,
-        Err(_) => i as f32,
-    }
-}
-
-fn to_f16(v: Val) -> F16 {
-    match v {
-        Val::Int(i) => F16::from_f32(int_f32(i)),
-        Val::H(h) => h,
-        Val::S(s) => F16::from_f32_numpy(s),
-        Val::D(d) => F16::from_f64_numpy(d),
-    }
-}
-
-fn to_f64(v: Val) -> f64 {
-    match v {
-        Val::Int(i) => i as f64,
-        Val::H(h) => h.to_f64(),
-        Val::S(s) => f64::from(s),
-        Val::D(d) => d,
-    }
-}
-
-fn to_f32(v: Val) -> f32 {
-    match v {
-        Val::Int(i) => int_f32(i),
-        Val::H(h) => h.to_f32(),
-        Val::S(s) => s,
-        Val::D(d) => d as f32,
-    }
-}
-
-/// `f` over every element of `view` in C order, into `dst`.
-fn drive<S: Load, D>(
-    view: &View,
-    big: bool,
-    dst: &mut [D],
-    f: &impl Fn(Val) -> Result<D>,
-) -> Result<()> {
-    same_len(view.len(), dst.len())?;
-    let run = |bytes: &[u8], dst: &mut [D]| -> Result<()> {
-        for (o, b) in dst.iter_mut().zip(bytes.chunks_exact(S::N)) {
-            *o = f(S::load(b, big))?;
+/// numpy clips a float16 source with the bounds as float16 holds them; raise where that clip,
+/// rounded, leaves the target (NaN first when it comes first, as numpy would meet it).
+fn half_bounds<S: Src>(xs: &[S], (lo, hi): (i128, i128), t: &str) -> Result<()> {
+    let half = |b: i128| F16::from_f32(b as f32).to_f64();
+    let (flo, fhi) = (half(lo), half(hi));
+    for &x in xs {
+        let x = x.to_f64();
+        if x.is_nan() {
+            return Err(nan_error(t));
         }
-        Ok(())
-    };
-    if let Some(bytes) = view.as_c_bytes() {
-        return run(bytes, dst);
-    }
-    let mut buf = vec![0u8; CHUNK.min(view.len()) * S::N];
-    for (k, part) in dst.chunks_mut(CHUNK).enumerate() {
-        let bytes = &mut buf[..part.len() * S::N];
-        view.gather(k * CHUNK, bytes);
-        run(bytes, part)?;
+        let c = x.max(flo).min(fhi).round_ties_even();
+        if c < lo as f64 || c > hi as f64 {
+            return Err(Error::Value(format!(
+                "float16 {x} clips to {c}, outside {t}: float16 cannot hold the bound, so numpy's \
+                 cast is undefined"
+            )));
+        }
     }
     Ok(())
 }
 
-fn by_source<D>(
+fn bytes_mut<S: Src>(s: &mut [S]) -> &mut [u8] {
+    // SAFETY: plain numbers; every bit pattern written through the bytes is a valid `S`.
+    unsafe { std::slice::from_raw_parts_mut(s.as_mut_ptr().cast(), std::mem::size_of_val(s)) }
+}
+
+/// How a piece's stored elements become the kernel's source `S`.
+#[derive(Clone, Copy, PartialEq)]
+enum Load {
+    Plain,
+    Bool,
+    Half,
+}
+
+/// Every element of `view` (stored as `S`, or as bool/float16 per `load`) into `dst`.
+fn drive<S: Src, D: Dst>(
+    view: &View,
+    big: bool,
+    load: Load,
+    dst: &mut [D],
+    affine: Option<(f64, f64)>,
+    threads: usize,
+) -> Result<()> {
+    let t = D::TARGET.name();
+    let ib = D::TARGET.bounds();
+    let narrow = ib.map_or((0, 0), |(lo, hi)| (lo as i32, hi as i32));
+    let whole = view.as_c_bytes().filter(|_| load == Load::Plain);
+    let item = view.item();
+    let n = scoped_par::threads_for(std::mem::size_of_val(dst), threads);
+    scoped_par::try_for_each_run(dst, CHUNK, n, |first, out| {
+        let (mut raw, mut wide) = (Vec::<u16>::new(), Vec::<S>::new());
+        for (k, d) in out.chunks_mut(CHUNK).enumerate() {
+            let at = first * CHUNK + k * CHUNK;
+            if let Some(b) = whole {
+                if kernel::cast_bytes::<S, D>(
+                    &b[at * item..][..d.len() * item],
+                    big,
+                    d,
+                    narrow,
+                    affine,
+                ) {
+                    return Err(nan_error(t));
+                }
+                continue;
+            }
+            wide.resize(d.len(), S::default());
+            match load {
+                Load::Plain => view.gather(at, bytes_mut(&mut wide)),
+                Load::Bool => {
+                    let w = bytes_mut(&mut wide);
+                    view.gather(at, w);
+                    w.iter_mut().for_each(|x| *x = u8::from(*x != 0));
+                }
+                Load::Half => {
+                    raw.resize(d.len(), 0);
+                    view.gather(at, bytes_mut(&mut raw));
+                    widen(&mut raw, big, bytes_mut(&mut wide));
+                    if affine.is_none()
+                        && let Some(b) = ib
+                    {
+                        half_bounds(&wide, b, t)?;
+                    }
+                }
+            }
+            let swap = big && load == Load::Plain;
+            if kernel::cast_bytes::<S, D>(bytes_mut(&mut wide), swap, d, narrow, affine) {
+                return Err(nan_error(t));
+            }
+        }
+        Ok(())
+    })
+}
+
+/// float16 bits (big-endian when `big`) to float32, exactly, into `out` (f32 bytes; `drive` runs
+/// `Load::Half` with `S = f32`).
+fn widen(raw: &mut [u16], big: bool, out: &mut [u8]) {
+    for (h, o) in raw.iter_mut().zip(out.as_chunks_mut::<4>().0) {
+        let bits = if big { h.swap_bytes() } else { *h };
+        *o = F16(bits).to_f32().to_ne_bytes();
+    }
+}
+
+/// Cast every element of `view` (dtype `src`, big-endian when `big`) into `dst`, in C order.
+pub fn cast<D: Dst>(view: &View, src: DType, big: bool, dst: &mut [D]) -> Result<()> {
+    cast_threads(view, src, big, dst, None, scoped_par::threads()?)
+}
+
+/// [`cast`] of `x.astype(float64) * scale + offset` when `affine` is set (numpy's two roundings,
+/// so the cast sees a float64), on `threads` threads.
+pub fn cast_threads<D: Dst>(
     view: &View,
     src: DType,
     big: bool,
     dst: &mut [D],
-    f: impl Fn(Val) -> Result<D>,
-) -> Result<()> {
-    match src {
-        DType::Bool => drive::<BoolByte, D>(view, big, dst, &f),
-        DType::I8 => drive::<i8, D>(view, big, dst, &f),
-        DType::U8 => drive::<u8, D>(view, big, dst, &f),
-        DType::I16 => drive::<i16, D>(view, big, dst, &f),
-        DType::U16 => drive::<u16, D>(view, big, dst, &f),
-        DType::I32 => drive::<i32, D>(view, big, dst, &f),
-        DType::U32 => drive::<u32, D>(view, big, dst, &f),
-        DType::I64 => drive::<i64, D>(view, big, dst, &f),
-        DType::U64 => drive::<u64, D>(view, big, dst, &f),
-        DType::F16 => drive::<F16, D>(view, big, dst, &f),
-        DType::F32 => drive::<f32, D>(view, big, dst, &f),
-        DType::F64 => drive::<f64, D>(view, big, dst, &f),
-        DType::BF16 | DType::C64 | DType::C128 => check(src, "a real dtype", None),
-    }
-}
-
-/// Cast every element of `view` (dtype `src`, big-endian when `big`) into `out`, in C order.
-pub fn cast(view: &View, src: DType, big: bool, out: Out) -> Result<()> {
-    cast_threads(view, src, big, out, None, scoped_par::threads()?)
-}
-
-/// [`cast`] of `x.astype(float64) * scale + offset` when `affine` is set (numpy's two roundings,
-/// so the cast sees a float64), on `threads` threads (typed path only; bytes independent of it).
-pub fn cast_threads(
-    view: &View,
-    src: DType,
-    big: bool,
-    mut out: Out,
     affine: Option<(f64, f64)>,
     threads: usize,
 ) -> Result<()> {
-    let t = target_name(&out);
-    let ib = bounds(&out);
+    let t = D::TARGET.name();
     let seen = if affine.is_some() && !src.is_complex() {
         DType::F64
     } else {
         src
     };
-    check(seen, t, ib)?;
-    let narrow = ib.map_or((0, 0), |(lo, hi)| (lo as i32, hi as i32));
-    if !big && let Some(done) = fast::cast(view, src, &mut out, narrow, affine, threads) {
-        return done.map_err(|fast::NanSeen| nan_error(t));
+    check(seen, t, D::TARGET.bounds())?;
+    same_len(view.len(), dst.len())?;
+    let (v, a, n) = (view, affine, threads);
+    match src {
+        DType::Bool => drive::<u8, D>(v, big, Load::Bool, dst, a, n),
+        DType::F16 => drive::<f32, D>(v, big, Load::Half, dst, a, n),
+        _ => super::super::by_src!(src, S => drive::<S, D>(v, big, Load::Plain, dst, a, n),
+            _ => check(src, "a real dtype", None)),
     }
-    let b = Bounds::new(ib.unwrap_or((0, 0)));
-    let pre = move |v: Val| match affine {
-        None => v,
-        Some((s, o)) => Val::D(to_f64(v) * s + o),
-    };
-    let int = move |v| to_int(pre(v), b, t);
-    match out {
-        Out::F16(d) => by_source(view, src, big, d, |v| Ok(to_f16(pre(v)))),
-        Out::F32(d) => by_source(view, src, big, d, |v| Ok(to_f32(pre(v)))),
-        Out::I16(d) => by_source(view, src, big, d, |v| int(v).map(|i| i as i16)),
-        Out::U16(d) => by_source(view, src, big, d, |v| int(v).map(|i| i as u16)),
-    }
+}
+
+/// The output dtype named `name`, or the owner's refusal listing them.
+pub fn target(name: &str) -> Result<Target> {
+    Target::of(name).ok_or_else(|| {
+        let listed: Vec<String> = Target::ALL
+            .iter()
+            .map(|t| format!("'{}'", t.name()))
+            .collect();
+        Error::Value(format!(
+            "output dtype '{name}' is not one of [{}]",
+            listed.join(", ")
+        ))
+    })
 }
 
 #[cfg(test)]
 #[path = "cast_output_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "cast_output_oracle_tests.rs"]
+mod oracle_tests;

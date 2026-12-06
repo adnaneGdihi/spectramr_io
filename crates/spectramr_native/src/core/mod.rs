@@ -3,6 +3,7 @@
 //! `select::Selector`; `py/` turns them into Python functions.
 
 pub mod body;
+pub mod cast_kernel;
 pub mod cfl;
 pub mod convert;
 pub mod dicom;
