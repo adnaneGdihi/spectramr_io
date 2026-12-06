@@ -21,12 +21,12 @@
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
+use super::super::core::reader::{as_bytes, cast};
 use super::super::kernels::fft::FftReal;
 use super::super::kernels::math::Real;
 use super::super::kernels::math::permute::permute_threads;
 use super::super::kernels::math::reduce::Magnitude;
 use super::super::sample::array::PlaneElem;
-use super::super::sample::layout::complex_to_channel_stacked;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
 use super::super::transforms::project::acquired;
@@ -36,7 +36,7 @@ use super::held::held_kspace;
 use super::index::Entry;
 use super::item::{Item, Link};
 use super::m4raw_draw::{InputDraw, draw};
-use super::m4raw_target::{Options, Reps, extras, target};
+use super::m4raw_target::{Options, Reps, Served, extras, target};
 use super::options::Options as Opts;
 use super::steps::{Linked, Missing, read, read_links, stamp};
 use num_complex::Complex;
@@ -60,13 +60,16 @@ fn held(a: Array<'static>, slice: Option<i64>, plan: &PrecisionPlan) -> Result<A
     a.reshaped(&s)
 }
 
-/// `(S, C, H, W)` (or `(S, H, W)`) complex as `(2C, H, W, S)` real `[Re c0, Im c0, ..]`.
-fn reps_stacked<T: Real + PlaneElem>(z: &[Complex<T>], s: [usize; 4]) -> Result<Vec<T>> {
+/// `(S, C, H, W)` (or `(S, H, W)`) complex as `(2C, H, W, S)` real `[Re c0, Im c0, ..]`: one
+/// permute of the interleaved reals `(S, C, H, W, 2)` to `(C, 2, H, W, S)`.
+fn reps_stacked<T: Real + PlaneElem>(z: &[Complex<T>], s: [usize; 4]) -> Result<Vec<T>>
+where
+    Complex<T>: PlaneElem,
+{
     let [n, c, h, w] = s;
-    let mut moved = vec![Complex::new(T::ZERO, T::ZERO); z.len()];
-    permute_threads(z, &[n, c, h, w], &[1, 2, 3, 0], &mut moved, 1)?;
+    let reals = cast::<T>(as_bytes(z), 2 * z.len())?;
     let mut out = vec![T::ZERO; 2 * z.len()];
-    complex_to_channel_stacked(&moved, &[c, h, w, n], 0, &mut out)?;
+    permute_threads(reals, &[n, c, h, w, 2], &[1, 4, 2, 3, 0], &mut out, 1)?;
     Ok(out)
 }
 
@@ -76,10 +79,8 @@ fn acquired_support<T: Real + PlaneElem>(
     s: [usize; 4],
     last: bool,
 ) -> Result<Image<'static>> {
-    let [n, c, h, w] = s;
-    let mut moved = vec![Complex::new(T::ZERO, T::ZERO); z.len()];
-    permute_threads(z, &[n, c, h, w], &[1, 2, 3, 0], &mut moved, 1)?;
-    let lines = acquired::lines(&moved, [h, w, n], last);
+    let [n, _, h, w] = s;
+    let lines = acquired::lines_slice_major(z, s, last);
     let plane = acquired::support_plane(&lines, [h, w, n], last, 1u8, 0u8);
     Image::new(
         Array::owned(&[1, h, w, n], plane)?,
@@ -158,7 +159,12 @@ where
     if let Some(n) = declined {
         notes.push(format!("loo_declined:{n}"));
     }
-    let ex = extras(&reps, o, idx, tgt.as_deref())?;
+    let tgt_view = match &tgt {
+        Some(Served::Input) => Some(reps.input()),
+        Some(Served::Own(t)) => Some(t.as_slice()),
+        None => None,
+    };
+    let ex = extras(&reps, o, idx, tgt_view)?;
     let rss = o.rss && reps.coils.is_some();
     if o.rss && o.pe_last.is_some() && reps.coils.is_none() {
         // The owner drops `acquired_pe_support` here without notice (rule 3: raise instead).
@@ -181,29 +187,47 @@ where
     let mut slots: Vec<(String, Slot<'static>)> = Vec::new();
     let mut links = Vec::new();
     let mut order = Vec::new();
+    let image = |v: Vec<T>, shape: &[usize]| -> Result<Slot<'static>> {
+        let a = as_float(Array::owned(shape, v)?, plan)?;
+        Ok(Slot::Image(Image::new(
+            a,
+            None,
+            Kind::Scalar,
+            Domain::Image,
+        )?))
+    };
     let put =
         |name: &str, z: &[Complex<T>], slots: &mut Vec<(String, Slot<'static>)>| -> Result<()> {
             let (v, s) = served(z)?;
-            let shape = [2 * s[1], s[2], s[3], s[0]];
-            let a = as_float(Array::owned(&shape, v)?, plan)?;
-            slots.push((
-                name.into(),
-                Slot::Image(Image::new(a, None, Kind::Scalar, Domain::Image)?),
-            ));
+            slots.push((name.into(), image(v, &[2 * s[1], s[2], s[3], s[0]])?));
             Ok(())
         };
-    put("input", reps.input(), &mut slots)?;
-    order.extend(["input".to_owned(), "measured_kspace".to_owned()]);
-    links.push(Link::shared("measured_kspace", "input"));
+    // The input is served once: its bytes also open the repetition stack or stand for a
+    // target equal to it (a copy, never a second combine).
+    let (input, si) = served(reps.input())?;
+    let ishape = [2 * si[1], si[2], si[3], si[0]];
+    let mut stacked = None;
+    let mut target_copy = None;
     match (&tgt, &ex.stack) {
         (_, Some(stack)) => {
-            let mut parts = Vec::new();
-            let mut shape = [0usize; 4];
-            for z in std::iter::once(reps.input()).chain(stack.iter().map(Vec::as_slice)) {
+            let mut parts = Vec::with_capacity(input.len() * (1 + stack.len()));
+            parts.extend_from_slice(&input);
+            let mut shape = ishape;
+            for z in stack {
                 let (v, s) = served(z)?;
-                shape = [shape[0] + 2 * s[1], s[2], s[3], s[0]];
+                shape[0] += 2 * s[1];
                 parts.extend(v);
             }
+            stacked = Some((parts, shape));
+        }
+        (Some(Served::Input), None) => target_copy = Some(input.clone()),
+        _ => {}
+    }
+    slots.push(("input".into(), image(input, &ishape)?));
+    order.extend(["input".to_owned(), "measured_kspace".to_owned()]);
+    links.push(Link::shared("measured_kspace", "input"));
+    match (&tgt, stacked) {
+        (_, Some((parts, shape))) => {
             let a = as_float(Array::owned(&shape, parts)?, plan)?;
             slots.push((
                 "kspace_reps".into(),
@@ -212,7 +236,15 @@ where
             order.push("kspace_reps".into());
         }
         (Some(t), None) => {
-            put("target", t, &mut slots)?;
+            match (t, target_copy) {
+                (Served::Own(t), _) => put("target", t, &mut slots)?,
+                (Served::Input, Some(v)) => slots.push(("target".into(), image(v, &ishape)?)),
+                (Served::Input, None) => {
+                    return Err(Error::Runtime(
+                        "[M4Raw] the input target was not copied".into(),
+                    ));
+                }
+            }
             order.extend(["target".to_owned(), "kspace".to_owned()]);
             links.push(Link::shared("kspace", "target"));
         }

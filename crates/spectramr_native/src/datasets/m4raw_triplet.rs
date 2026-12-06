@@ -12,8 +12,9 @@
 //!   draws from torch's global generator: distribution-only). `view_a`/`view_b` `(1, H, W)`, their
 //!   contrast ids int64, before `subject_index`.
 //!
-//! Equivalence: allclose (an FFT and an RSS root). Peak memory: one series' k-space slice and its
-//! image at a time, plus the stack.
+//! Equivalence: allclose (an FFT and an RSS root). Peak memory: the three series' k-space slices
+//! (all read before the first is reduced, so a read error raises before any work), one image at a
+//! time, plus the stack.
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
