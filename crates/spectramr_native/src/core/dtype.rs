@@ -93,6 +93,8 @@ impl DType {
 /// Runs `$body` with `$T` bound to the element type of `$dt`, for the dtypes the caller lists.
 /// An `else` arm takes every dtype not listed; without one the list must be exhaustive.
 /// `Bool as bool` overrides a variant's type (default `BoolByte`, the core `F16`, `num_complex`).
+// Without the bindings only the tests expand it.
+#[cfg_attr(not(feature = "python"), allow(unused_macros, unused_imports))]
 macro_rules! for_dtype {
     (@ty Bool) => { __root::core::dtype::BoolByte };
     (@ty I8) => { i8 };
@@ -120,4 +122,5 @@ macro_rules! for_dtype {
         }
     }};
 }
+#[cfg_attr(not(feature = "python"), allow(unused_macros, unused_imports))]
 pub(in super::super) use for_dtype;

@@ -99,6 +99,7 @@ fn dtype_of<T: PlaneElem>(_: &[T]) -> DType {
 
 /// Binds `$T` to the element type of a plane `DType` (one of [`HELD`]); other dtypes take the
 /// `else` arm.
+#[cfg_attr(not(feature = "python"), allow(unused_macros, unused_imports))]
 macro_rules! plane_dtype {
     ($dt:expr, $T:ident => $body:expr, else $other:expr) => {
         {
@@ -107,6 +108,7 @@ macro_rules! plane_dtype {
         }
     };
 }
+#[cfg_attr(not(feature = "python"), allow(unused_macros, unused_imports))]
 pub(in super::super) use plane_dtype;
 
 #[derive(Clone, Debug)]

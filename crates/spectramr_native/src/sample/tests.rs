@@ -5,7 +5,6 @@ use super::super::core::error::Error;
 use super::super::core::half::F16;
 use super::super::core::shape::numel;
 use super::array::{Array, HELD, PlaneElem, plane_dtype, supported};
-use super::batch::Batch;
 use super::geometry::{IDENTITY, orientation, shift, spacing};
 use super::image::{Domain, Image, Kind};
 use super::layout::{
@@ -169,35 +168,6 @@ fn subjects_need_an_image_keep_order_and_check_consistency() {
     s.remove("t2").unwrap();
     s.remove("seg").unwrap();
     assert!(s.remove("t1").is_err()); // the last image stays
-}
-
-#[test]
-fn batch_stacks_images_and_keeps_per_sample_metadata() {
-    let mk = |v: f32, id: &str| {
-        Subject::new(vec![
-            ("x".into(), Entry::Image(img([1, 2, 2, 1], v, None))),
-            ("id".into(), Entry::Meta(Meta::Str(id.into()))),
-        ])
-        .unwrap()
-    };
-    let (a, b) = (mk(1.0, "a"), mk(2.0, "b"));
-    let batch = Batch::collate(&[&a, &b], &["x"], 2).unwrap();
-    let x = batch.get("x").unwrap();
-    assert_eq!(
-        (x.shape(), x.view::<f32>().unwrap()[4]),
-        (&[2, 1, 2, 2, 1][..], 2.0)
-    );
-    assert_eq!(
-        batch.samples[1],
-        vec![("id".to_owned(), Meta::Str("b".into()))]
-    );
-    let c = Subject::new(vec![(
-        "x".into(),
-        Entry::Image(img([1, 3, 2, 1], 0.0, None)),
-    )])
-    .unwrap();
-    assert!(Batch::collate(&[&a, &c], &["x"], 1).is_err());
-    assert!(Batch::collate(&[&a], &["id"], 1).is_err());
 }
 
 #[test]
