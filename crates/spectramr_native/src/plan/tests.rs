@@ -46,7 +46,7 @@ fn spec(rules: &str, stage: &str, version: &str) -> String {
             r#"{{"chain":{{"inference":{c},"test":{c},"train":{c},"validation":{c}}},"#,
             r#""collate":{{"by_role":{{}},"strategy":"image"}},"#,
             r#""datasets":[{{"kind":"universal_fastmri_h5","options":{{}},"roles":["train"],"route":"kspace"}}],"#,
-            r#""loader":{{"declared":{{}},"prefetch_factor":2,"train_sampler":{{"overrides":{{}},"shuffle":true}},"worker_options":{{}}}},"#,
+            r#""loader":{{"declared":{{}},"plan":{{"prefetch_factor":2}}}},"#,
             r#""patches":{{"plan":{{"auto":{{}},"kspace_truncation":null,"loader_patch":[64,64],"pads_smaller_slices":false,"post_twin_crop":null,"slice_size":null,"slice_source":"x","source":"y"}}}},"#,
             r#""plane_spec":{v},"#,
             r#""precision":{{"chain_entry_cast":null,"complex":"c","complex_held_as":null,"compute_complex":"c","compute_real":"r","mode":"single","real":"r"}},"#,

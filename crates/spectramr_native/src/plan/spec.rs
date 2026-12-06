@@ -31,7 +31,8 @@ const WRITER: [&str; 2] = ["kind", "options"];
 const PATCH_PLAN: [&str; 8] = ["auto", "kspace_truncation", "loader_patch", "pads_smaller_slices", "post_twin_crop", "slice_size", "slice_source", "source"];
 const COLLATE: [&str; 2] = ["by_role", "strategy"];
 #[rustfmt::skip]
-const LOADER: [&str; 4] = ["declared", "prefetch_factor", "train_sampler", "worker_options"];
+/// `plan` is the run's `LoaderPlan` field by field; Python's dataclass owns its keys.
+const LOADER: [&str; 2] = ["declared", "plan"];
 #[rustfmt::skip]
 const PRECISION: [&str; 7] = ["chain_entry_cast", "complex", "complex_held_as", "compute_complex", "compute_real", "mode", "real"];
 #[rustfmt::skip]
@@ -180,8 +181,7 @@ fn sections(top: &Value<'_>) -> Res<()> {
     )?;
     let loader = section(top, "loader");
     exact(loader, "loader", &LOADER)?;
-    let sampler = loader.get("train_sampler").unwrap_or(&Value::Null);
-    exact(sampler, "loader.train_sampler", &["overrides", "shuffle"])?;
+    object(loader.get("plan").unwrap_or(&Value::Null), "loader.plan")?;
     exact(section(top, "precision"), "precision", &PRECISION)?;
     exact(section(top, "seeds"), "seeds", &SEEDS)?;
     object(section(top, "rules"), "rules")?;
