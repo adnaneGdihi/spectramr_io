@@ -5,6 +5,7 @@ use super::alloc::zeros;
 use super::core::convert::swap_in_place;
 use super::core::error::Error;
 use super::core::nifti_data::{self, Input, Opened, Select};
+use super::core::nifti_header;
 use super::core::reader::Reader;
 use super::core::volume_select::from_selector;
 use super::read::{Record, dict, fill_new, read_out, record, selector, to_py};
@@ -117,7 +118,16 @@ fn read_nifti_into<'py>(
     read_out::<Opened>(py, &path, &sel, out, PyTypeError::new_err)
 }
 
+/// The attrs [`read_nifti`] returns, from the header alone (`core/nifti_header.rs`); a `.hdr`
+/// path reads the header of a pair.
+#[pyfunction]
+fn read_nifti_header<'py>(py: Python<'py>, path: PathBuf) -> PyResult<Bound<'py, PyDict>> {
+    let attrs = py.detach(|| nifti_header::header(&path)).map_err(err)?;
+    dict(py, &attrs)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(read_nifti_header, m)?)?;
     m.add_function(wrap_pyfunction!(read_nifti, m)?)?;
     m.add_function(wrap_pyfunction!(read_nifti_into, m)?)?;
     Ok(())

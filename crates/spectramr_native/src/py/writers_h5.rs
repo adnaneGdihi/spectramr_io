@@ -2,17 +2,19 @@
 //! the owners pass (`compression="gzip"`, `compression_opts`, `shuffle`, `chunks`), dataset paths
 //! with intermediate groups, either byte order, and root attributes of h5py's scalar and array
 //! types. Arrays are borrowed, never copied; the GIL is released for the write, which is
-//! in place or, with `atomic=True`, published through `core/publish.rs`.
+//! published through `core/publish.rs`.
 
-use super::core::dtype::DType;
-use super::core::hdf5_writer::{self, Attr, Dataset, Filters, Storage};
-use super::core::publish::{Sink, write_to};
+use super::core::gzip_writer::MAX_THREADS;
+use super::core::hdf5_writer::{self, Attr, Contents, Dataset, Filters, Storage, Text};
+use super::core::publish::publish;
+use super::core::scoped_par;
 use super::plane::err;
 use super::writers::{int_arg, threads_arg};
 use super::writers_files::borrow;
+use super::writers_h5_attrs::{AttrValue, attr_values, string_values};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyDict, PyString};
+use pyo3::types::{PyBool, PyDict};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -112,11 +114,11 @@ fn storage(key: &str, chunks: &Chunks, f: Option<Filters>) -> Storage {
 }
 
 /// `h5py.File(path, "w")` with `create_dataset(key, data=a, **options)` per array (dict
-/// order) and `f.attrs[k] = v` per `str` attribute (`atomic`: published through a temp sibling).
+/// order) and `f.attrs[k] = v` per `str` attribute, published through a temp sibling.
 #[pyfunction]
 #[pyo3(signature = (
     path, arrays, *, compression=None, compression_opts=None, shuffle=false, chunks=None,
-    attrs=None, threads=None, atomic=false
+    attrs=None, threads=None, strings=None, dataset_attrs=None, filtered=None
 ))]
 #[allow(clippy::too_many_arguments)]
 fn write_h5(
@@ -129,11 +131,19 @@ fn write_h5(
     chunks: Option<&Bound<'_, PyAny>>,
     attrs: Option<&Bound<'_, PyDict>>,
     threads: Option<&Bound<'_, PyAny>>,
-    atomic: bool,
+    strings: Option<&Bound<'_, PyDict>>,
+    dataset_attrs: Option<&Bound<'_, PyDict>>,
+    filtered: Option<Vec<String>>,
 ) -> PyResult<()> {
     let f = filters(compression, compression_opts, shuffle)?;
     let chunks = parse_chunks(chunks, arrays)?;
-    let threads = threads_arg(threads)?;
+    // None: the run's thread setting; the bytes do not depend on it (chunks compress alone).
+    let threads = match threads {
+        None => scoped_par::threads()
+            .map_err(|e| err(e.into()))?
+            .min(MAX_THREADS),
+        t => threads_arg(t)?,
+    };
     let items: Vec<(String, Bound<'_, PyAny>)> = arrays
         .iter()
         .map(|(k, v)| Ok((k.extract::<String>()?, v)))
@@ -141,7 +151,9 @@ fn write_h5(
     let mut borrowed = Vec::with_capacity(items.len());
     for (k, v) in &items {
         let b = borrow(k, v)?;
-        borrowed.push((b, storage(k, &chunks, f)));
+        // `filtered` names the keys the compression applies to; the others are stored plain.
+        let fk = f.filter(|_| filtered.as_ref().is_none_or(|ks| ks.contains(k)));
+        borrowed.push((b, storage(k, &chunks, fk)));
     }
     let datasets: Vec<Dataset> = items
         .iter()
@@ -156,98 +168,36 @@ fn write_h5(
         .collect();
     let values = attr_values(py, attrs)?;
     let pairs: Vec<(&str, Attr)> = values.iter().map(AttrValue::attr).collect();
-    hdf5_writer::check(&datasets, &pairs).map_err(err)?;
-    py.detach(|| {
-        write_to(&path, Sink::atomic(atomic), |out| {
-            hdf5_writer::write(out, &datasets, &pairs, threads)
+    let owned = string_values(strings)?;
+    let texts: Vec<Text> = owned
+        .iter()
+        .map(|(k, v, utf8)| Text {
+            name: k,
+            value: v,
+            utf8: *utf8,
         })
-    })
-    .map_err(err)
-}
-
-/// An attribute value owned for the write: text bytes or a numeric array's C-order bytes.
-enum AttrValue {
-    Text(String, Vec<u8>, bool),
-    Data(String, DType, bool, Vec<usize>, Vec<u8>),
-}
-
-impl AttrValue {
-    fn attr(&self) -> (&str, Attr<'_>) {
-        match self {
-            AttrValue::Text(k, v, utf8) => (
-                k,
-                Attr::Text {
-                    value: v,
-                    utf8: *utf8,
-                },
-            ),
-            AttrValue::Data(k, dtype, big, shape, bytes) => (
-                k,
-                Attr::Data {
-                    dtype: *dtype,
-                    big: *big,
-                    shape,
-                    bytes,
-                },
-            ),
-        }
-    }
-}
-
-/// h5py's `attrs[k] = v`: `str` as UTF-8 and `bytes` as ASCII variable-length strings, anything
-/// else through `numpy.asarray` as a numeric scalar or array; h5py's refusals for the rest.
-fn attr_values(py: Python<'_>, attrs: Option<&Bound<'_, PyDict>>) -> PyResult<Vec<AttrValue>> {
-    let asarray = py.import("numpy")?.getattr("asarray")?;
-    let mut out = Vec::new();
-    for (k, v) in attrs.into_iter().flat_map(|a| a.iter()) {
-        let k: String = k.extract()?;
-        if let Ok(s) = v.cast_exact::<PyString>() {
-            out.push(AttrValue::Text(k, s.to_str()?.as_bytes().to_vec(), true));
-            continue;
-        }
-        if let Ok(b) = v.cast_exact::<PyBytes>() {
-            out.push(AttrValue::Text(k, b.as_bytes().to_vec(), false));
-            continue;
-        }
-        let a = asarray.call1((v,))?;
-        let kind: String = a.getattr("dtype")?.getattr("kind")?.extract()?;
-        let dt = a.getattr("dtype")?.repr()?;
-        match kind.as_str() {
-            "O" => {
-                return Err(PyTypeError::new_err(format!(
-                    "Object dtype {dt} has no native HDF5 equivalent"
-                )));
-            }
-            "U" => {
-                return Err(PyTypeError::new_err(format!(
-                    "No conversion path for dtype: {dt}"
-                )));
-            }
-            "S" | "V" | "M" | "m" => {
-                return Err(PyTypeError::new_err(format!(
-                    "attribute {k}: {dt} values are not written natively"
-                )));
-            }
-            _ => {}
-        }
-        let b = borrow(&k, &a)?;
-        if b.big && b.view.item() > 1 {
-            // h5py writes it, but the native reader refuses a file carrying one.
-            return Err(PyValueError::new_err(format!(
-                "attribute {k} is big-endian; the native HDF5 reader reads little-endian attributes only"
-            )));
-        }
-        let mut bytes = vec![0u8; b.view.len() * b.view.item()];
-        b.view.gather(0, &mut bytes);
-        out.push(AttrValue::Data(
-            k,
-            b.dtype,
-            b.big,
-            b.view.shape().to_vec(),
-            bytes,
+        .collect();
+    let mut per_object = Vec::new();
+    for (k, v) in dataset_attrs.into_iter().flat_map(|d| d.iter()) {
+        per_object.push((
+            k.extract::<String>()?,
+            attr_values(py, Some(v.cast::<PyDict>()?))?,
         ));
     }
-    Ok(out)
+    let object_attrs: Vec<(&str, Vec<(&str, Attr)>)> = per_object
+        .iter()
+        .map(|(k, vs)| (k.as_str(), vs.iter().map(AttrValue::attr).collect()))
+        .collect();
+    let contents = Contents {
+        datasets: &datasets,
+        strings: &texts,
+        attrs: &pairs,
+        object_attrs: &object_attrs,
+    };
+    // Checked before the temp file exists; the write uses what the check decided.
+    let plan = hdf5_writer::plan(&contents).map_err(err)?;
+    py.detach(|| publish(&path, |out| hdf5_writer::write_plan(out, &plan, threads)))
+        .map_err(err)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

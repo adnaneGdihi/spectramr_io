@@ -87,7 +87,7 @@ fn array<'py>(
     })
 }
 
-fn attr<'py>(py: Python<'py>, a: &Attr) -> PyResult<Bound<'py, PyAny>> {
+pub fn attr<'py>(py: Python<'py>, a: &Attr) -> PyResult<Bound<'py, PyAny>> {
     let all = |v: &[Attr]| v.iter().map(|x| attr(py, x)).collect::<PyResult<Vec<_>>>();
     Ok(match a {
         Attr::None => py.None().into_bound(py),

@@ -270,6 +270,32 @@ reads after warm-up, two invocations:
   for PixelData, because dicom-object exposes no PixelData offset). Not measured.
 - Not measured: compressed transfer syntaxes, enhanced multi-frame objects, cold cache, other CPUs.
 
+## Header-only reads and container probes (`read_headers`, `data/readers/containers.py`)
+
+What a file stores, with no array decoded, on the native backend; the python backend answers the
+same calls through the libraries, and neither keeps a handle open after a call.
+
+| facade call | Rust | oracle | parity |
+|---|---|---|---|
+| `read_headers(path)` for `.nii`, `.nii.gz`, a pair's `.hdr`: `ArrayHeader(shape, dtype, affine, zooms, scl_slope, scl_inter)` | `core/nifti_header.rs` (the reader's `parse_header`, `affine`, `spacing`, attrs builder) | `nib.load` + `img.affine`, `get_zooms()`, `get_data_dtype()`, `dataobj.slope/inter` | bitwise on a 1152-case grid (8 dtypes, 2-D/3-D/4-D, sform/qform/both/neither, scaled, both byte orders, `.nii`/`.nii.gz`) and on pairs (`test_headers_nifti.py`) |
+| `read_headers(path)` for `.h5` | `core/hdf5_list.rs` | `visititems` + `ds.shape`/`ds.dtype` | names, order, shapes, dtypes equal (`test_hdf5_probe.py`) |
+| `containers.list_members(path, group)`, `has_member`, `read_attrs(path, name)` | `core/hdf5_list.rs`, attrs through `hdf5_source::attr_dict` | `f[group].items()`, `key in f`, `dict(obj.attrs)` | equal, type included; h5py's iteration order (bytes of the name, creation order under `track_order`) |
+| `containers.read_string(path, key)` (`ismrmrd_header`) | `hdf5_list::string_bytes` | `f[key][()]` | `bytes` (vlen) / `np.bytes_` (fixed) equal for UTF-8, non-UTF-8, embedded NUL, null-term, null-pad and space-pad types |
+| `native_only.is_ismrmrd_container` | the listing above | the h5py walk it replaced | same decision on 8 synthetic files |
+| `containers.list_members(x.npz)`, `has_member` | `core/npz_list.rs` (central directory of `npz.rs`, headers of `npy.rs`) | `NpzFile.files` + `np.load(...)[k].shape/dtype` | equal, stored and deflated |
+| `headers.read_dicom_elements(path, names)` | `core/dicom_elements.rs` (the reader's dicom-rs parse up to PixelData) | `pydicom.dcmread(stop_before_pixels=True)` with `float(DS)`, `int(IS)`, stripped `str` | equal on explicit/implicit VR LE and explicit BE |
+
+Peak memory per call, none growing with an array: NIfTI 544 header bytes (`.nii.gz`: the
+inflater's 256 KiB input buffer and window plus 540 bytes; extension records 8 bytes at a time);
+HDF5 the object headers and link tables of the group walked, plus the one string read; npz the
+central directory plus one npy header (at most 1 MiB; deflated members inflated only to the
+header's end); DICOM the data set up to PixelData. Each module's `//!` doc lists its differences
+from the library, each pinned by a test. Not served, by name: data reads of a NIfTI pair (the
+header reads; the single-file reader refuses the `ni1` magic), dangling or external links and
+committed datatypes in a listing, compound dtypes other than complex (listed as `None`),
+non-scalar string datasets, DICOM files without the Part 10 preamble, sequences and binary VRs.
+`.pt` payload dicts, `mmap`, GIFTI/CIFTI and an in-memory bytes source are not served.
+
 ## Seeds and random streams (`rng/`, not wired)
 
 `derive_seed(root, name, scope_items)` is byte-identical to `spectramr.core.seeding._hash`
@@ -1888,7 +1914,7 @@ side of `data/volumes/encodings.py`) and per direct file write elsewhere under `
 Parity: L1 = read back by the original library (and the Rust reader where one exists) gives
 bitwise arrays, dtype, shape, affine and the fields the owner sets; L2 = byte-identical file.
 
-Counts: 37 rows; exists 1, written 27, to write 2, Python by design 7.
+Counts: 37 rows; exists 1, written 29, to write 0, Python by design 7.
 
 | # | feature (owner file:line) | status | Rust owner | parity target |
 |---|---|---|---|---|
@@ -1925,8 +1951,8 @@ Counts: 37 rows; exists 1, written 27, to write 2, Python by design 7.
 | 31 | `nifti_export` geometry parse and read-back checks (nifti_export.py:215,395-595) | Python by design: XML header parsing and verification, no file write | — | — |
 | 32 | `writer_backend_provenance` (service.py:200) | written | plane provenance (encoder settings, formats) | same keys |
 | 33 | `resolve_writer_backend` / `require_native` (native_encoders.py:36,41) | Python by design: the selector retires at the switch | — | — |
-| 34 | `h5_kspace_layout.rechunk_file` (h5py `w`, `src.copy`) (h5_kspace_layout.py:44) | to write (row 9 writes the datasets; copying arbitrary groups is wider than the subset) | `core/hdf5_writer*.rs` | L1 |
-| 35 | `contrast_registration.write_kspace_copy` (h5py `w`) (contrast_registration.py:140) | to write (as row 34) | `core/hdf5_writer*.rs` | L1 |
+| 34 | `h5_kspace_layout.rechunk_file` (h5py `w`, `src.copy`) (h5_kspace_layout.py:44) | written (`plane/writers/h5_copy.py`: probes + `read_hdf5` + `write_h5`; group attributes and fixed-length strings refused; unreplaced datasets contiguous) | `core/hdf5_writer*.rs`, `core/hdf5_list.rs` | L1 |
+| 35 | `contrast_registration.write_kspace_copy` (h5py `w`) (contrast_registration.py:140) | written (as row 34; `reconstruction_*` dropped and listed in `dropped_kspace_derived_datasets`) | `core/hdf5_writer*.rs`, `core/hdf5_list.rs` | L1 |
 | 36 | `regions.mask_cache.write_volume_cache` `np.savez_compressed` with an object array (mask_cache.py:322) | Python by design until the owner stores `qc_keys` as a string array: object arrays need pickle | row 11 for the numeric members | — |
 | 37 | `torch.save` stores (`lazy_encode.py:164`, `m4raw_coil_maps.py:204`, `hardware_warp_pose_set_builder.py:203`) and JSON/text writes | Python by design: pickle archives and text; the plane reads `.pt` only | — | — |
 
@@ -2079,9 +2105,11 @@ Served as h5py serves them (2026-12-05; each pinned against an h5py-written orac
 
 Still refused, each naming itself, where the owner writes: compression other than gzip,
 fixed-length byte-string (`S`), void and datetime attributes, and an attribute message past
-64 KiB (libhdf5 moves those to dense storage, which this writer does not write). Not covered:
-rows 34 and 35 copy whole source files (arbitrary group trees, typed attributes and string
-datasets); the pieces now exist, the copy is not written.
+64 KiB (libhdf5 moves those to dense storage, which this writer does not write). Rows 34 and 35
+(`plane/writers/h5_copy.py`) copy a source file through the probes and `write_h5` (`strings=`,
+`dataset_attrs=`, `filtered=`); they refuse group attributes and fixed-length strings, store
+every unreplaced dataset contiguous and write a variable-length string ASCII
+(`tests/unit/data/plane/writers/test_h5_copy.py`).
 
 ## PlaneSpec (`plan/`, `core/canonical_json.rs`, `py/plane_spec.rs`, not wired)
 
@@ -2148,6 +2176,14 @@ ruled (2026-12-04) that each goes when production switches to the plane, not bef
   `py/precision.rs` both decide the held and computed dtypes.
 - **Seed derivation.** `spectramr.core.seeding._hash` and `rng/seed.rs::derive_seed` both derive
   stream seeds; `rng/seed_golden_tests.rs` keeps them byte-identical until one goes.
+- **Writer write paths.** `data/plane/writers/` keeps its own write path beside `data/writers/`:
+  `WriterService` (`write_volume`, `write_arrays`, `write_image`, `write_image_grid`), the `WRITER`
+  instance, `_slice_last` (a view, where the owner copies to C order) with `_ARRANGE` bound to it,
+  `_VOLUME_PAYLOADS`, `OutputWriter` (`__init__`, `_resolve_filename`,
+  `_extension_for_format`), `VolumeAssembler` (`__init__`, `add`, `discard`, `file_ids`, `volume`,
+  `written`) and `KSpaceVolumeExporter` (`__init__`, `finish`). The tables, `VolumeLayout`,
+  `format_for`, `_array_payload`, `_require`, the encoder settings and the k-space export names
+  are imported from `data/writers/` until then, so both paths share one object of each.
 
 ## GPU (not built yet)
 

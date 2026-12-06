@@ -1,7 +1,7 @@
 //! Python surface of the file encoders (`core/npy_writer.rs`, `core/nifti_writer.rs`): a numpy
 //! array of any strides is borrowed as a `strided::View` (never copied here), the GIL is released
-//! for the encode, and the file is written in place or, with `atomic=True`, published through
-//! `core/publish.rs`.
+//! for the encode, and every file is published through `core/publish.rs` (temp sibling, fsync,
+//! rename).
 
 use super::alloc::with_dtype;
 use super::core::dtype::DType;
@@ -9,7 +9,7 @@ use super::core::gzip_writer::Members;
 use super::core::nifti_writer::{self, Recipe, Spec};
 use super::core::npy_writer;
 use super::core::npz_writer::{self, Member};
-use super::core::publish::{Sink, write_err, write_to};
+use super::core::publish::{publish, write_err};
 use super::core::strided::{View, extent};
 use super::plane::{affine_of, elem_of_descr, err};
 use super::writers::{int_arg, threads_arg};
@@ -37,10 +37,10 @@ pub struct Borrowed<'a> {
 trait Held {}
 impl<T> Held for T {}
 
-fn lock<'a, 'py>(obj: &'a Bound<'py, PyAny>, dtype: DType) -> PyResult<Box<dyn Held + 'a>> {
+fn lock<'py>(obj: &Bound<'py, PyAny>, dtype: DType) -> PyResult<Box<dyn Held + 'py>> {
     with_dtype!(dtype, T => {
         let r = obj.extract::<PyReadonlyArrayDyn<'py, T>>()?;
-        Ok(Box::new(r) as Box<dyn Held + 'a>)
+        Ok(Box::new(r) as Box<dyn Held + 'py>)
     })
 }
 
@@ -125,11 +125,19 @@ pub fn borrow<'a, 'py>(name: &str, obj: &'a Bound<'py, PyAny>) -> PyResult<Borro
             (lo, span)
         }
     };
-    let _lock = if big { None } else { Some(lock(obj, dtype)?) };
+    // A big-endian array is borrowed through a native-order view of the same memory.
+    let held = match big {
+        true => obj.call_method1("view", (descr.call_method1("newbyteorder", ("=",))?,))?,
+        false => obj.clone(),
+    };
+    let _lock = Some(lock(&held, dtype)?);
     // SAFETY: `[data + lo, data + lo + span)` is the checked extent of every element; it lies
     // inside the owning array's or exporter's memory, or, where numpy names no owner, inside the
-    // extent the outermost array's creator set (checked above). `obj` outlives `'a` and the bytes are
-    // only read, under numpy's shared borrow for native byte order.
+    // extent the outermost array's creator set (checked above). `obj` outlives `'a` and the bytes
+    // are only read, under rust-numpy's shared borrow of that memory (either byte order), which
+    // refuses a concurrent mutable borrow from Rust. It cannot stop Python code in another thread
+    // writing the array while the GIL is released: callers must not mutate an array they pass
+    // to a writer until the call returns.
     let bytes = unsafe {
         if span == 0 {
             &[][..]
@@ -172,27 +180,17 @@ fn encoded(
 
 /// `numpy.save(path, array)`; the bytes are numpy's.
 #[pyfunction]
-#[pyo3(signature = (path, array, *, atomic=false))]
-fn write_npy(
-    py: Python<'_>,
-    path: PathBuf,
-    array: &Bound<'_, PyAny>,
-    atomic: bool,
-) -> PyResult<()> {
+#[pyo3(signature = (path, array))]
+fn write_npy(py: Python<'_>, path: PathBuf, array: &Bound<'_, PyAny>) -> PyResult<()> {
     let b = borrow("array", array)?;
-    let sink = Sink::atomic(atomic);
-    py.detach(|| {
-        write_to(&path, sink, |out| {
-            npy_writer::write(out, &b.view, b.dtype, b.big)
-        })
-    })
-    .map_err(err)
+    py.detach(|| publish(&path, |out| npy_writer::write(out, &b.view, b.dtype, b.big)))
+        .map_err(err)
 }
 
 /// `nib.save(Nifti1Image(array, affine))` (`recipe="image"`) or `encodings.write_nifti`'s header
 /// (`recipe="scanner"`, `vector` for C > 1); `.nii.gz` when `gzip_level`.
 #[pyfunction]
-#[pyo3(signature = (path, array, affine, *, zooms=None, units=None, recipe="image", vector=false, gzip_level=None, threads=None, atomic=false))]
+#[pyo3(signature = (path, array, affine, *, zooms=None, units=None, recipe="image", vector=false, gzip_level=None, threads=None))]
 #[allow(clippy::too_many_arguments)]
 fn write_nifti(
     py: Python<'_>,
@@ -205,7 +203,6 @@ fn write_nifti(
     vector: bool,
     gzip_level: Option<&Bound<'_, PyAny>>,
     threads: Option<&Bound<'_, PyAny>>,
-    atomic: bool,
 ) -> PyResult<()> {
     let b = borrow("array", array)?;
     let affine = affine_of(&affine)?;
@@ -231,7 +228,7 @@ fn write_nifti(
     };
     nifti_writer::header(&spec).map_err(err)?;
     py.detach(|| {
-        write_to(&path, Sink::atomic(atomic), |out| {
+        publish(&path, |out| {
             encoded(out, level, threads, |mut w| {
                 nifti_writer::write(&mut w, &b.view, b.big, &spec)
             })
@@ -243,13 +240,12 @@ fn write_nifti(
 /// `numpy.savez_compressed(path, **arrays)` (`compressed=False`: `numpy.savez`); members in
 /// the dict's order.
 #[pyfunction]
-#[pyo3(signature = (path, arrays, compressed=true, *, atomic=false))]
+#[pyo3(signature = (path, arrays, compressed=true))]
 fn write_npz(
     py: Python<'_>,
     path: PathBuf,
     arrays: &Bound<'_, PyDict>,
     compressed: bool,
-    atomic: bool,
 ) -> PyResult<()> {
     let items: Vec<(String, Bound<'_, PyAny>)> = arrays
         .iter()
@@ -270,13 +266,8 @@ fn write_npz(
         })
         .collect();
     npz_writer::check(&members).map_err(err)?;
-    let sink = Sink::atomic(atomic);
-    py.detach(|| {
-        write_to(&path, sink, |out| {
-            npz_writer::write(out, &members, compressed)
-        })
-    })
-    .map_err(err)
+    py.detach(|| publish(&path, |out| npz_writer::write(out, &members, compressed)))
+        .map_err(err)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

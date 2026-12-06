@@ -156,6 +156,15 @@ pub fn header_len(head: &[u8]) -> Option<usize> {
 }
 
 pub fn parse_header(b: &[u8]) -> Result<Header> {
+    parse(b, false)
+}
+
+/// The `.hdr` of a NIfTI pair (magic `ni1`/`ni2`); its voxels live in the `.img`.
+pub fn parse_pair_header(b: &[u8]) -> Result<Header> {
+    parse(b, true)
+}
+
+fn parse(b: &[u8], pair: bool) -> Result<Header> {
     let size = header_len(b).ok_or_else(|| Error::Value("file shorter than 4 bytes".into()))?;
     if b.len() < size {
         return fmt_err(format!("file ends inside the {size}-byte NIfTI header"));
@@ -173,7 +182,10 @@ pub fn parse_header(b: &[u8]) -> Result<Header> {
         }
     };
     let v = l.version;
-    if magic != [b'n', b'+', b'0' + v, 0] {
+    if pair && magic != [b'n', b'i', b'0' + v, 0] {
+        return fmt_err(format!("not a NIfTI-{v} pair header: magic {magic:?}"));
+    }
+    if !pair && magic != [b'n', b'+', b'0' + v, 0] {
         return fmt_err(if magic == [b'n', b'i', b'0' + v, 0] {
             format!("NIfTI-{v} header/image pairs (.hdr/.img) are not supported")
         } else {
@@ -217,7 +229,7 @@ pub fn parse_header(b: &[u8]) -> Result<Header> {
     }
     let raw_offset = float_or_int_offset(&f, l);
     let min_offset = size as u64 + 4;
-    if raw_offset < min_offset {
+    if !pair && raw_offset < min_offset {
         return fmt_err(format!(
             "vox_offset {raw_offset} is inside the header (single-file NIfTI-{v} needs >= {min_offset})"
         ));

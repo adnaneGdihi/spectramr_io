@@ -21,12 +21,27 @@ fn exists() -> Error {
     Error::Value("Unable to synchronously create dataset (name already exists)".into())
 }
 
+/// The deepest path written; the tree is built, written and dropped recursively, one frame per level.
+pub const MAX_COMPONENTS: usize = 256;
+
 /// The components of `name`, refused where h5py refuses or where a component is `.` or `..`.
+/// A NUL is refused where h5py silently cuts the name at it.
 fn components(name: &str) -> Result<Vec<&str>> {
     if name.is_empty() {
         return Err(Error::Value(format!("dataset name {name:?} is empty")));
     }
+    if name.contains('\0') {
+        return Err(Error::Value(format!(
+            "dataset name {name:?} contains a NUL"
+        )));
+    }
     let parts: Vec<&str> = name.split('/').filter(|p| !p.is_empty()).collect();
+    if parts.len() > MAX_COMPONENTS {
+        return Err(Error::Value(format!(
+            "dataset name has {} path components; at most {MAX_COMPONENTS} are written",
+            parts.len()
+        )));
+    }
     if parts.is_empty() {
         return Err(exists());
     }

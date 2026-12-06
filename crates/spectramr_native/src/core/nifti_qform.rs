@@ -1,12 +1,13 @@
 //! nibabel's `Nifti1Header.set_qform` geometry from a 4x4 affine: zooms are the column norms
 //! (summed in numpy's row order), `qfac` the sign of `det(R)`, the rotation the orthogonal polar
 //! factor of `R` and the quaternion with `w >= 0`. nibabel takes the polar factor by LAPACK SVD
-//! and the quaternion by `eigh` (`mat2quat`); here they are a Newton polar iteration and
-//! Shepperd's formula, equal in exact arithmetic. The values agree to a few f64 ulps, so after
+//! and the quaternion by `eigh` (`mat2quat`); here they are LINPACK's SVD (`core::svd`)
+//! and Shepperd's formula, equal in exact arithmetic. The values agree to a few f64 ulps, so after
 //! the f32 store the bytes usually match; a 180-degree rotation (`w = 0`) may come out with the
 //! opposite overall sign, which is the same rotation. Pinned in `nifti_writer_tests.rs`.
 
 use super::error::{Error, Result};
+use super::svd;
 
 pub use super::geometry::Affine;
 type M3 = [[f64; 3]; 3];
@@ -23,41 +24,6 @@ fn det(m: &M3) -> f64 {
     m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
         - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
         + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
-}
-
-/// The inverse transpose of `m` (cofactors over the determinant).
-fn inv_t(m: &M3) -> M3 {
-    let d = det(m);
-    let mut c = [[0.0; 3]; 3];
-    for (i, row) in c.iter_mut().enumerate() {
-        for (j, x) in row.iter_mut().enumerate() {
-            let (i1, i2) = ((i + 1) % 3, (i + 2) % 3);
-            let (j1, j2) = ((j + 1) % 3, (j + 2) % 3);
-            *x = (m[i1][j1] * m[i2][j2] - m[i1][j2] * m[i2][j1]) / d;
-        }
-    }
-    c
-}
-
-/// The orthogonal polar factor of a nonsingular `m` (`P @ Qs` of its SVD).
-fn polar(m: &M3) -> M3 {
-    let mut x = *m;
-    for _ in 0..100 {
-        let y = inv_t(&x);
-        let mut next = [[0.0; 3]; 3];
-        let mut change: f64 = 0.0;
-        for i in 0..3 {
-            for j in 0..3 {
-                next[i][j] = 0.5 * (x[i][j] + y[i][j]);
-                change = change.max((next[i][j] - x[i][j]).abs());
-            }
-        }
-        x = next;
-        if change <= 4.0 * f64::EPSILON {
-            break;
-        }
-    }
-    x
 }
 
 /// `(w, x, y, z)` of a proper rotation, `w >= 0` (nibabel's `mat2quat` convention).
@@ -119,7 +85,7 @@ pub fn qform(a: &Affine) -> Result<QForm> {
     if qfac < 0.0 {
         r.iter_mut().for_each(|row| row[2] = -row[2]);
     }
-    let q = quaternion(&polar(&r));
+    let q = quaternion(&svd::polar(&r)?);
     Ok(QForm {
         zooms,
         qfac,

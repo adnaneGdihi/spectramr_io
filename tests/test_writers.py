@@ -110,7 +110,7 @@ def test_write_gzip_writes_exactly_the_given_path_and_gzip_tools_accept_it(tmp_p
     if shutil.which("gzip"):
         subprocess.run(["gzip", "-t", str(path)], check=True)
     assert [p.name for p in tmp_path.iterdir()] == ["v.nii.gz"]
-    assert path.stat().st_ino == inode  # written in place: no temp, no rename
+    assert path.stat().st_ino != inode  # published by rename over the old file
 
 
 _PLAIN = [
@@ -120,13 +120,11 @@ _PLAIN = [
 
 
 @pytest.mark.parametrize("write", _PLAIN)
-def test_the_owner_entry_points_write_in_place_and_atomic_publishes(tmp_path, write):
+def test_every_write_is_published_by_rename(tmp_path, write):
     target = tmp_path / "x.png"
     target.write_bytes(b"old")
     inode = target.stat().st_ino
     write(target)
-    assert target.stat().st_ino == inode  # the owner's WriterService renames; nothing here does
-    write(target, atomic=True)
     assert target.stat().st_ino != inode
     assert [p.name for p in tmp_path.iterdir()] == ["x.png"]
 
@@ -134,18 +132,16 @@ def test_the_owner_entry_points_write_in_place_and_atomic_publishes(tmp_path, wr
 @pytest.mark.parametrize("write", _PLAIN)
 def test_an_unwritable_path_raises_and_creates_nothing(tmp_path, write):
     with pytest.raises(OSError):
-        write(tmp_path / "missing_dir" / "x")  # parents are the publisher's job, not created here
-    with pytest.raises(OSError):
         write(tmp_path)  # a directory
     assert not list(tmp_path.iterdir())
     (tmp_path / "file").write_bytes(b"")
     with pytest.raises(OSError):
-        write(tmp_path / "file" / "x", atomic=True)  # a parent that is a file
+        write(tmp_path / "file" / "x")  # a parent that is a file
     assert [p.name for p in tmp_path.iterdir()] == ["file"]
 
 
-def test_atomic_creates_missing_parents_as_atomic_publish_does(tmp_path):
-    native.write_png(tmp_path / "a" / "b.png", np.zeros((2, 2), np.uint8), atomic=True)
+def test_missing_parents_are_created_as_atomic_publish_does(tmp_path):
+    native.write_png(tmp_path / "a" / "b.png", np.zeros((2, 2), np.uint8))
     assert [p.name for p in (tmp_path / "a").iterdir()] == ["b.png"]
 
 

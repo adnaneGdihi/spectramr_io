@@ -4,7 +4,7 @@
 //! deflate and shuffle. Anything else raises instead of being read approximately.
 
 use super::hdf5_index;
-pub use super::hdf5_open::{close_all, max_open, open, open_count};
+pub use super::hdf5_open::{close_all, max_open, open, open_count, open_probe};
 pub use super::hdf5_types::{DType, elem_of, elem_of_named};
 use super::read_cache::FileId;
 use hdf5_reader::chunk_index::ChunkEntry;
@@ -89,7 +89,7 @@ fn root(e: &H5Error) -> &H5Error {
     }
 }
 
-fn not_found(e: &H5Error) -> bool {
+pub(super) fn not_found(e: &H5Error) -> bool {
     matches!(
         root(e),
         H5Error::DatasetNotFound(_) | H5Error::GroupNotFound(_)

@@ -133,7 +133,19 @@ def test_refusals_match_the_owner():
             owner(bad, "int16")
         with pytest.raises(ValueError, match=f"^{re.escape(str(want.value))}$"):
             native.cast_output(bad, "int16")
-    with pytest.raises(ValueError, match="output dtype"):
-        native.cast_output(np.zeros(2), "int32")
+    for bad in ("int32", "float64"):  # one refusal, in Rust, with the owner's message
+        with pytest.raises(ValueError) as want:
+            owner(np.zeros(2), bad)
+        with pytest.raises(ValueError, match=f"^{re.escape(str(want.value))}$"):
+            native.cast_output(np.zeros(2, bad), bad)
     with pytest.raises(TypeError, match="nan"):
         native.cast_output(np.zeros(2), "int16", nan="zero")
+
+
+def test_only_a_same_dtype_float_cast_hands_the_input_back():
+    a = np.zeros(3, np.float32)
+    assert native.cast_output(a, "float32") is a
+    assert native.cast_output(a, "float32", scale=1.0) is not a
+    assert native.cast_output(a.astype(">f4"), "float32").dtype == np.dtype("<f4")
+    b = np.zeros(3, np.int16)
+    assert native.cast_output(b, "int16") is not b  # the owner's clip(...).astype copies too

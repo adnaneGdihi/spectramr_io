@@ -155,6 +155,20 @@ impl<R: Read> Stream<R> {
         }
     }
 
+    /// Inflate whatever is left (bytes past the declared volume, which a corrupt stream can
+    /// produce) to the end of the last member, so every member's CRC and length are checked.
+    pub fn verify_to_end(&mut self) -> Result<()> {
+        let mut scratch = [0u8; 64 << 10];
+        loop {
+            match self.inner.read(&mut scratch) {
+                Ok(0) => return Ok(()),
+                Ok(_) => {}
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) => return corrupt(self.pos, &e),
+            }
+        }
+    }
+
     /// Discard `n` bytes; a short count means the stream ended.
     pub fn skip(&mut self, n: usize) -> Result<usize> {
         let at = self.pos;

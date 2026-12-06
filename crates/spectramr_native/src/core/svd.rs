@@ -1,13 +1,11 @@
-//! ITK's 3x3 inverse, `itk::Matrix::GetInverse`: vnl's 3x3 determinant test, then
-//! `vnl_svd<double>::pinverse()` over LINPACK `dsvdc` (job 21) as f2c translated it in
-//! `v3p/netlib/linpack/dsvdc.c`, with the netlib BLAS it calls (`dnrm2` with scaling, `drotg`,
-//! `drot`; `ddot`, `daxpy`, `dscal` inline, their unrolled paths unreachable at length 3).
-//! Statement order follows the C, so the physical-to-index matrix is bitwise ITK's, which decides
-//! nearest-neighbour ties on oblique grids. Arrays are 1-based `[row][col]`, as in the Fortran.
+//! LINPACK `dsvdc` (job 21) as f2c translated it in `v3p/netlib/linpack/dsvdc.c`, with the netlib
+//! BLAS it calls, statement for statement, on 1-based `[row][col]` arrays as in the Fortran. Over
+//! it: ITK's 3x3 inverse (`itk::Matrix::GetInverse`, bitwise, which decides nearest-neighbour ties
+//! on oblique grids) and the orthogonal polar factor `U V^T` of NIfTI's qform (`nifti_qform`).
 
-use super::super::super::core::error::{Error, Result};
-use super::grid::M3;
-use super::netlib::{A4, axpy, dot, nrm2, rot, rotg, sign};
+use super::error::{Error, Result};
+use super::svd_netlib::{A4, axpy, dot, nrm2, rot, rotg, sign};
+pub type M3 = [[f64; 3]; 3];
 
 /// `dsvdc(x, 3, 3, 3, s, e, u, 3, v, 3, work, 21, info)`: singular values, U and V.
 fn dsvdc(m: &M3) -> Result<([f64; 4], A4, A4)> {
@@ -141,7 +139,8 @@ fn dsvdc(m: &M3) -> Result<([f64; 4], A4, A4)> {
         } else {
             let mut ls = l;
             for lls in l + 1..=m + 1 {
-                ls = m - lls + l + 1;
+                // C's `m - lls + lp1` is negative midway when lls = m + 1; usize must add first.
+                ls = m + l + 1 - lls;
                 if ls == l {
                     break;
                 }
@@ -284,4 +283,16 @@ pub fn inverse(m: &M3) -> Result<M3> {
         }
     }
     Ok(out)
+}
+
+/// The orthogonal polar factor `U V^T` of a nonsingular `m` (nibabel's `P @ Qs` in `set_qform`).
+pub fn polar(m: &M3) -> Result<M3> {
+    let (_, u, v) = dsvdc(m)?;
+    let mut p = [[0.0; 3]; 3];
+    for (i, row) in p.iter_mut().enumerate() {
+        for (j, x) in row.iter_mut().enumerate() {
+            *x = (1..=3).map(|k| u[i + 1][k] * v[j + 1][k]).sum();
+        }
+    }
+    Ok(p)
 }

@@ -51,7 +51,9 @@ def test_unscaled_complex_matches_nibabel(tmp_path, dtype, be, gz, version):
     assert np.array_equal(np.asarray(arr), want)
     sl, _ = native.read_nifti(str(path), (Ellipsis, 2))
     assert np.array_equal(np.asarray(sl), want[..., 2])
-    assert meta["disk_dtype"] == np.dtype(dtype).name
+    # Endian-qualified, as nibabel's get_data_dtype().
+    stored = nib.load(str(path)).header.get_data_dtype()
+    assert meta["disk_dtype"] == stored and meta["disk_dtype"].str == stored.str
 
 
 @pytest.mark.parametrize("be", [False, True])

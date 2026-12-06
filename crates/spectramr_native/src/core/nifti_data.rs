@@ -21,7 +21,7 @@ pub use super::nifti_gzip::{inflate_into, isize_hint};
 use super::read_cache::{self, Block, BlockKey, FileId};
 use super::reader::cast_mut;
 pub use super::volume_select::Select;
-use super::volume_select::select;
+use super::volume_select::{element_count, select};
 use std::cell::RefCell;
 use std::fs::File;
 use std::io::Read;
@@ -48,6 +48,8 @@ pub struct Opened {
     byte_start: usize,
     /// `n_elems` stored elements in bytes; `byte_start + byte_len` fits in `usize`.
     byte_len: usize,
+    /// The selection ends on the volume's last element (a whole volume or its last slice).
+    ends_volume: bool,
     source: Source,
 }
 
@@ -78,6 +80,7 @@ fn overflow<T>(h: &Header) -> Result<T> {
 fn plan(header: Header, sel: Select, source: Source) -> Result<Opened> {
     let scaling = header.scaling()?;
     let (start, n_elems, out_shape) = select(&header.dims, sel)?;
+    let ends_volume = start + n_elems == element_count(&header.dims)?;
     let size = header.dtype.size();
     let offset = usize::try_from(header.vox_offset).ok();
     let byte_start = offset.and_then(|o| start.checked_mul(size)?.checked_add(o));
@@ -96,6 +99,7 @@ fn plan(header: Header, sel: Select, source: Source) -> Result<Opened> {
         extensions: Vec::new(),
         byte_start,
         byte_len,
+        ends_volume,
         source,
     })
 }
@@ -142,7 +146,7 @@ fn inflate_all(gz: &File, end: usize) -> Result<Vec<u8>> {
         out.truncate(got);
         out.shrink_to_fit();
     }
-    s.verify_if_ended()?;
+    s.verify_to_end()?;
     Ok(out)
 }
 
@@ -211,10 +215,10 @@ fn plan_gz(gz: &File, sel: Select) -> Result<Opened> {
 
 /// The header extensions of a `.nii.gz`, walked forward through the inflated stream: only the
 /// flag and the record words are read, the contents are skipped.
-fn gz_extensions(gz: &File, p: &Opened) -> Result<Vec<(i64, i64)>> {
+pub(super) fn gz_extensions(gz: &File, h: &Header) -> Result<Vec<(i64, i64)>> {
     let s = RefCell::new(Stream::of_file(gz));
     let have = inflate_bound(gz.metadata()?.len());
-    nifti_ext::extensions_of(&p.header, have, |at, n| {
+    nifti_ext::extensions_of(h, have, |at, n| {
         let mut s = s.borrow_mut();
         let pos = s.pos as u64;
         let short = || Error::Value("stream ends inside a header extension".into());
@@ -258,7 +262,7 @@ pub fn open(input: Input, sel: Select) -> Result<Opened> {
         }
         Input::Gz(gz) => {
             let mut p = plan_gz(&gz, sel)?;
-            p.extensions = gz_extensions(&gz, &p)?;
+            p.extensions = gz_extensions(&gz, &p.header)?;
             p.source = Source::Gz(gz);
             return Ok(p);
         }
@@ -271,9 +275,19 @@ pub fn open(input: Input, sel: Select) -> Result<Opened> {
     };
     let have = f.metadata()?.len();
     check_extent(&p, have, "file")?;
-    let head = &hdr[..got];
+    p.extensions = file_extensions(f, &hdr[..got], &p.header, have)?;
+    Ok(p)
+}
+
+/// The header extensions of an uncompressed file whose first bytes `head` are already read.
+pub(super) fn file_extensions(
+    f: &File,
+    head: &[u8],
+    h: &Header,
+    have: u64,
+) -> Result<Vec<(i64, i64)>> {
     // The flag and the first records usually sit inside the header bytes already read.
-    p.extensions = nifti_ext::extensions_of(&p.header, have, |at, n| {
+    nifti_ext::extensions_of(h, have, |at, n| {
         let s = usize::try_from(at).unwrap_or(usize::MAX);
         if let Some(b) = head.get(s..s.saturating_add(n)) {
             return Ok(b.to_vec());
@@ -281,11 +295,10 @@ pub fn open(input: Input, sel: Select) -> Result<Opened> {
         let mut b = vec![0u8; n];
         f.read_exact_at(&mut b, at)?;
         Ok(b)
-    })?;
-    Ok(p)
+    })
 }
 
-fn read_up_to(f: &File, buf: &mut [u8]) -> std::io::Result<usize> {
+pub(super) fn read_up_to(f: &File, buf: &mut [u8]) -> std::io::Result<usize> {
     let mut got = 0;
     while got < buf.len() {
         match f.read_at(&mut buf[got..], got as u64)? {
@@ -348,8 +361,11 @@ impl Opened {
             s.read_up_to(raw)?;
         }
         check_extent(self, s.pos as u64, "inflated stream")?;
-        // A whole-volume read ends on the last member's last byte: verify it before returning.
-        s.verify_if_ended()
+        // A read to the volume's end checks every CRC left in the stream; others stop early.
+        match self.ends_volume {
+            true => s.verify_to_end(),
+            false => s.verify_if_ended(),
+        }
     }
 
     /// [`Opened::fill`] from an inflated stream that starts at the header.

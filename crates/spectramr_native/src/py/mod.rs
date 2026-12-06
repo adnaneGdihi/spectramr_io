@@ -34,6 +34,7 @@ mod plane;
 mod plane_spec;
 mod poisson;
 mod precision;
+mod probe;
 mod pt;
 mod read;
 mod read_cache;
@@ -47,6 +48,7 @@ mod writers;
 mod writers_cast;
 mod writers_files;
 mod writers_h5;
+mod writers_h5_attrs;
 
 use super::core;
 use numpy::ndarray::Dimension;
@@ -91,6 +93,7 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     norm_map::register(m)?;
     nifti::register(m)?;
     readers::register(m)?;
+    probe::register(m)?;
     twix::register(m)?;
     pt::register(m)?;
     bart::register(m)?;

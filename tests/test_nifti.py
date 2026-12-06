@@ -117,7 +117,8 @@ def assert_meta(meta, attrs, path):
         attrs["affine"],
     )
     assert meta["spacing"] == attrs["spacing"]
-    assert meta["disk_dtype"] == np.dtype(attrs["disk_dtype"]).name
+    # The stored byte order is kept, as nibabel's get_data_dtype() keeps it.
+    assert meta["disk_dtype"].str == np.dtype(attrs["disk_dtype"]).str
     assert meta["shape_on_disk"] == attrs["shape_on_disk"]
     assert meta["scaling_applied"] == attrs["scaling_applied"]
     hdr = raw_header(path)
@@ -341,3 +342,23 @@ def test_zero_padding_after_the_stream_is_accepted_even_for_a_tiny_volume(tmp_pa
     p.write_bytes(p.read_bytes() + bytes(8))
     np.testing.assert_array_equal(native.read_nifti(str(p))[0], data)
     np.testing.assert_array_equal(native.read_nifti(str(p), (Ellipsis, 1))[0], data[..., 1])
+
+
+def test_a_read_to_the_volume_end_checks_the_crc_of_a_corrupt_stream(tmp_path):
+    """Zeroed deflate bytes inflate to more than ISIZE: the one-shot path declines, and the stream
+    path used to stop at the declared end without reaching the CRC. nibabel reads it (pinned)."""
+    img = nib.Nifti1Image(np.zeros((64, 64, 64), np.float32), np.eye(4))
+    img.header.set_data_offset(352)
+    rng = np.random.default_rng(0)
+    raw = img.header.binaryblock + b"\0" * 4 + rng.random(64**3).astype("<f4").tobytes()
+    gz = bytearray(gzip.compress(raw, compresslevel=1))
+    gz[len(gz) // 2 : len(gz) // 2 + 64] = bytes(64)
+    p = tmp_path / "z.nii.gz"
+    p.write_bytes(bytes(gz))
+    with pytest.raises(gzip.BadGzipFile):
+        gzip.decompress(bytes(gz))
+    for selector in (None, (Ellipsis, 63), (Ellipsis, -1)):
+        with pytest.raises(ValueError, match="corrupt gzip"):
+            native.read_nifti(str(p), selector)
+    native.read_nifti(str(p), (Ellipsis, 0))  # stops before the damage: no CRC reached (pinned)
+    nib.load(str(p)).get_fdata()  # nibabel reads exactly the declared bytes and never checks
