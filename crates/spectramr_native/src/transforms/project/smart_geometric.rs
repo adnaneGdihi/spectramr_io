@@ -10,15 +10,18 @@
 //! Equivalence: bitwise against the owner on torch's AVX2/AVX-512 kernels (the bilinear
 //! kernel's level); crop and pad bitwise in every dtype. Bilinear serves float32, float64,
 //! complex64, complex128 and nearest also uint8; any other dtype raises by name (torch raises
-//! or runs a fixed-point kernel there). No draws. Peak memory: the image's planes gathered
-//! `(c, d, part, H, W)` plus the resized planes and the output image.
+//! or runs a fixed-point kernel there). No draws. Peak memory (bilinear), each buffer freed once
+//! read: the input plus `max(2 in, in + out, 2 out)` (permuted or split input, resized planes,
+//! joined pairs, the output permuted back), `in`/`out` the input and output image bytes.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::interp::bilinear::{Lerp, bilinear, check_sizes, nearest_taps};
 use super::super::super::kernels::math::pad::PadMode;
+use super::super::super::kernels::math::permute::permute_threads;
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::image::Kind;
+use super::super::super::sample::layout::{join_pairs, split_pairs};
 use super::super::super::sample::subject::Subject;
 use super::super::spatial::{gather_bytes, out_shape};
 use super::super::stage::crop_pad::{cropped, padded};
@@ -39,56 +42,19 @@ pub struct SmartGeometric {
     pub target: [usize; 2],
 }
 
-/// Element `i`'s scalar `part` of `(C, H, W, D)` -> planes `(c, d, part, H, W)`.
-fn planes<T: Copy + Default>(
-    get: impl Fn(usize, usize) -> T,
+/// `(C, H, W, D)` -> `(C, D, H, W)` (or back with `back`), one permute.
+fn moved<T: Copy + Default + Send + Sync>(
+    v: &[T],
     [c, h, w, d]: [usize; 4],
-    parts: usize,
-) -> Vec<T> {
-    let plane = h * w;
-    let mut out = vec![T::default(); c * d * parts * plane];
-    for ci in 0..c {
-        for di in 0..d {
-            for part in 0..parts {
-                let dst = &mut out[((ci * d + di) * parts + part) * plane..][..plane];
-                for (k, o) in dst.iter_mut().enumerate() {
-                    *o = get((ci * plane + k) * d + di, part);
-                }
-            }
-        }
-    }
-    out
-}
-
-/// The inverse of [`planes`] at the output size.
-fn unplanes<T: Copy + Default>(p: &[T], [c, h, w, d]: [usize; 4], parts: usize) -> Vec<T> {
-    let mut out = vec![T::default(); p.len()];
-    let plane = h * w;
-    for ci in 0..c {
-        for di in 0..d {
-            for part in 0..parts {
-                let src = &p[((ci * d + di) * parts + part) * plane..][..plane];
-                for (k, &s) in src.iter().enumerate() {
-                    out[((ci * h * w + k) * d + di) * parts + part] = s;
-                }
-            }
-        }
-    }
-    out
-}
-
-fn resized<T: Lerp + Default + PlaneElem>(
-    get: impl Fn(usize, usize) -> T,
-    sh: [usize; 4],
-    parts: usize,
-    target: [usize; 2],
+    back: bool,
     t: usize,
 ) -> Result<Vec<T>> {
-    let [c, h, w, d] = sh;
-    let src = planes(get, sh, parts);
-    let mut dst = vec![T::default(); c * d * parts * target[0] * target[1]];
-    bilinear(&src, [c * d * parts, h, w], target, &mut dst, false, t)?;
-    Ok(unplanes(&dst, [c, target[0], target[1], d], parts))
+    let mut out = vec![T::default(); v.len()];
+    match back {
+        false => permute_threads(v, &[c, h * w, d], &[0, 2, 1], &mut out, t)?,
+        true => permute_threads(v, &[c, d, h * w], &[0, 2, 1], &mut out, t)?,
+    }
+    Ok(out)
 }
 
 fn real_image<T: Lerp + Default + PlaneElem>(
@@ -96,9 +62,13 @@ fn real_image<T: Lerp + Default + PlaneElem>(
     target: [usize; 2],
     t: usize,
 ) -> Result<Array<'static>> {
-    let (s, v) = (x.shape(), x.view::<T>()?);
-    let o = resized(|i, _| v[i], [s[0], s[1], s[2], s[3]], 1, target, t)?;
-    Array::owned(&[s[0], target[0], target[1], s[3]], o)
+    let s = x.shape();
+    let (o, [th, tw]) = ([s[0], target[0], target[1], s[3]], target);
+    let src = moved(x.view::<T>()?, [s[0], s[1], s[2], s[3]], false, t)?;
+    let mut dst = vec![T::default(); s[0] * s[3] * th * tw];
+    bilinear(&src, [s[0] * s[3], s[1], s[2]], target, &mut dst, false, t)?;
+    drop(src);
+    Array::owned(&o, moved(&dst, o, true, t)?)
 }
 
 /// A complex image's real and imaginary parts as planes, as the owner's `view_as_real`.
@@ -110,16 +80,26 @@ fn complex_image<T: Lerp + Default + PlaneElem>(
 where
     Complex<T>: PlaneElem,
 {
-    let (s, z) = (x.shape(), x.view::<Complex<T>>()?);
-    let part = |i: usize, p: usize| if p == 0 { z[i].re } else { z[i].im };
-    let o = resized(part, [s[0], s[1], s[2], s[3]], 2, target, t)?;
-    let pairs = o
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|&[re, im]| Complex::new(re, im))
-        .collect();
-    Array::owned(&[s[0], target[0], target[1], s[3]], pairs)
+    let s = x.shape();
+    let (o, [th, tw]) = ([s[0], target[0], target[1], s[3]], target);
+    let z = moved(x.view::<Complex<T>>()?, [s[0], s[1], s[2], s[3]], false, t)?;
+    let mut src = vec![T::default(); 2 * z.len()];
+    split_pairs(&z, s[1] * s[2], &mut src, |v| v);
+    drop(z);
+    let mut dst = vec![T::default(); 2 * s[0] * s[3] * th * tw];
+    bilinear(
+        &src,
+        [2 * s[0] * s[3], s[1], s[2]],
+        target,
+        &mut dst,
+        false,
+        t,
+    )?;
+    drop(src);
+    let mut pairs = vec![Complex::<T>::default(); dst.len() / 2];
+    join_pairs(&dst, th * tw, &mut pairs, |v| v);
+    drop(dst);
+    Array::owned(&o, moved(&pairs, o, true, t)?)
 }
 
 fn bilinear_image(x: &Array<'_>, target: [usize; 2], t: usize) -> Result<Array<'static>> {

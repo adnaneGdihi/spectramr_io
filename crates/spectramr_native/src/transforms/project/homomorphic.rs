@@ -25,6 +25,7 @@
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::conv::{ExtendMode, correlate1d_threads};
+use super::super::super::kernels::math::elementwise::magnitude_threads;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Subject};
@@ -47,7 +48,7 @@ pub fn smooth(v: &[f64], shape: &[usize], sigma: f64, k: usize, t: usize) -> Res
 }
 
 /// `|x|` in float64 and the real dtype it is computed in (torch's `abs` is `hypot` for complex).
-fn magnitude(x: &Array<'_>, complex_ok: bool, op: &str) -> Result<(Vec<f64>, DType)> {
+fn magnitude(x: &Array<'_>, complex_ok: bool, op: &str, t: usize) -> Result<(Vec<f64>, DType)> {
     Ok(match x.dtype() {
         DType::F32 => (
             x.view::<f32>()?
@@ -62,14 +63,15 @@ fn magnitude(x: &Array<'_>, complex_ok: bool, op: &str) -> Result<(Vec<f64>, DTy
         ),
         DType::C64 if complex_ok => {
             let z = x.view::<num_complex::Complex<f32>>()?;
-            (
-                z.iter().map(|z| f64::from(z.re.hypot(z.im))).collect(),
-                DType::F32,
-            )
+            let mut m = vec![0f32; z.len()];
+            magnitude_threads(z, &mut m, t)?;
+            (m.into_iter().map(f64::from).collect(), DType::F32)
         }
         DType::C128 if complex_ok => {
             let z = x.view::<num_complex::Complex<f64>>()?;
-            (z.iter().map(|z| z.re.hypot(z.im)).collect(), DType::F64)
+            let mut m = vec![0f64; z.len()];
+            magnitude_threads(z, &mut m, t)?;
+            (m, DType::F64)
         }
         d => {
             return Err(Error::Type(format!(
@@ -133,7 +135,12 @@ impl Stage for Decomposition {
         let img = s.image(&self.image_key)?;
         let affine = *img.affine();
         let sh = img.data().shape().to_vec();
-        let (m, dt) = magnitude(img.data(), true, "HomomorphicBiasFieldDecomposition")?;
+        let (m, dt) = magnitude(
+            img.data(),
+            true,
+            "HomomorphicBiasFieldDecomposition",
+            ctx.threads,
+        )?;
         let eps = r(dt, self.epsilon);
         let log: Vec<f64> = m.iter().map(|&v| r(dt, r(dt, v + eps).ln())).collect();
         let bias = smooth(&log, &sh, self.smoothness, self.kernel_size, ctx.threads)?;
@@ -175,7 +182,7 @@ impl Stage for Correction {
                 pyrepr::shape(&sh)
             )));
         }
-        let (m, dt) = magnitude(x, false, "HomomorphicBiasFieldCorrection")?;
+        let (m, dt) = magnitude(x, false, "HomomorphicBiasFieldCorrection", ctx.threads)?;
         let per = m.len().checked_div(sh[0]).unwrap_or(0);
         let mut fg = vec![0f64; m.len()];
         let mut num = vec![0f64; m.len()];
