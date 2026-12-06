@@ -5,6 +5,7 @@
 //! Peak memory: each stage's own, stated in its module.
 
 pub mod acquired;
+pub mod b0_distortion;
 pub mod bookkeeping;
 pub mod coils;
 pub mod combine;
@@ -21,6 +22,7 @@ pub mod layout;
 pub mod loader_mask;
 pub mod marker;
 pub mod mask_gen;
+pub mod motion_blur;
 pub mod multi_echo;
 pub mod noise_gate;
 pub mod normalize;
@@ -29,6 +31,7 @@ pub mod physics_mask;
 pub mod rep_draw;
 pub mod rep_masking;
 pub mod resample_ref;
+pub mod resolution;
 pub mod scout;
 pub mod slice_profile;
 pub mod smart_geometric;

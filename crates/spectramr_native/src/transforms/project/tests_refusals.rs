@@ -5,12 +5,14 @@ use super::super::super::rng::Stream;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::super::sample::{Domain as ImageDomain, Image, Kind};
-use super::super::stage::{DrawKey, Stage, StageCtx};
+use super::super::stage::{DrawKey, Select, Stage, StageCtx};
 use super::acquired::AcquiredMeasurement;
 use super::espirit_stage::EspiritSensitivity;
 use super::kspace_norm::normalized;
 use super::kspace_scale::{Domain, PatchDims, ScaleSpec};
 use super::mask_gen::generate;
+use super::motion_blur::MotionBlur;
+use super::resolution::ResolutionDegradation;
 use super::slice_profile::{Profile, SliceProfile};
 use super::smart_geometric::SmartGeometric;
 use num_complex::Complex;
@@ -137,4 +139,31 @@ fn slice_profile_refuses_an_empty_axis_and_a_bad_axis() {
     assert!(apply(&stage(3), subject("input", x())).contains("cannot reshape tensor of 0"));
     assert!(apply(&stage(4), subject("input", x())).contains("tuple index out of range"));
     assert!(apply(&stage(-1), subject("input", x())).contains("axis -1 out of bounds"));
+}
+
+#[test]
+fn motion_blur_and_resolution_refuse_empty_axes_by_name() {
+    let blur = |k| MotionBlur {
+        intensity: 0.5,
+        kernel_size: k,
+        select: Select::default(),
+        given: Some([1.0, 0.0, 0.0]),
+    };
+    let empty = || Array::owned(&[1, 0, 5, 5], Vec::<f32>::new()).unwrap();
+    assert!(apply(&blur(3), subject("input", empty())).contains("at least blur_kernel_size=3"));
+    assert!(apply(&blur(0), subject("input", empty())).contains("needs blur_kernel_size >= 1"));
+    assert!(apply(&blur(-3), subject("input", empty())).contains("number of steps"));
+    let res = ResolutionDegradation {
+        fractions: vec![0.5],
+        thicknesses: vec![],
+        keys: vec!["input".into()],
+        profiles: vec![],
+        given: Some((0, None)),
+    };
+    let mut s = subject("input", empty());
+    s.insert(
+        "file_id".into(),
+        Entry::Meta(super::super::super::sample::subject::Meta::Str("f".into())),
+    );
+    assert!(apply(&res, s).contains("cannot keep a (1, 2) block of a (0, 5) k-space."));
 }

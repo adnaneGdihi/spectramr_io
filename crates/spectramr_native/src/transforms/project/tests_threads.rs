@@ -3,18 +3,21 @@
 
 use super::super::super::rng::Stream;
 use super::super::super::sample::array::Array;
-use super::super::super::sample::subject::{Entry, Subject};
+use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::sample::{Domain as ImageDomain, Image, Kind};
-use super::super::stage::{DrawKey, Stage, StageCtx};
+use super::super::stage::{DrawKey, Select, Stage, StageCtx};
+use super::b0_distortion::B0Distortion;
 use super::combine::{CoilCombine, Method, RealInput};
 use super::espirit_stage::EspiritSensitivity;
 use super::homomorphic::{Correction, Decomposition};
 use super::kspace_norm::KSpaceNormalization;
 use super::kspace_scale::{Domain, PatchDims, ScaleSpec};
+use super::motion_blur::MotionBlur;
 use super::multi_echo::BundleMultiEcho;
 use super::noise_gate::NoiseGate;
 use super::phase_residual::PhaseResidual;
 use super::resample_ref::ResampleToReference;
+use super::resolution::ResolutionDegradation;
 use super::scout::ScoutAcquisition;
 use super::slice_profile::{Profile, SliceProfile};
 use super::smart_geometric::SmartGeometric;
@@ -334,4 +337,53 @@ fn phase_residual_raises_the_same_error_at_one_and_four_threads() {
     assert_eq!(one[0].0, "error");
     assert!(String::from_utf8_lossy(&one[0].1).contains("got:[1, 2, 256, 128, 2]"));
     assert!(one == run(&stage, real_subject(), 4));
+}
+
+#[test]
+fn motion_blur_b0_and_resolution_give_the_same_bytes_at_one_and_four_threads() {
+    let sh = [2, 64, 64, 40];
+    let n: usize = sh.iter().product();
+    let subject = || {
+        let x = Array::owned(&sh, normals(9, n)).unwrap();
+        let id = Entry::Meta(Meta::Str("scan".into()));
+        Subject::new(vec![("input".into(), image(x)), ("file_id".into(), id)]).unwrap()
+    };
+    let stages: Vec<(&str, Box<dyn Stage>)> = vec![
+        (
+            "motion_blur",
+            Box::new(MotionBlur {
+                intensity: 0.7,
+                kernel_size: 5,
+                select: Select::default(),
+                given: None,
+            }),
+        ),
+        (
+            "b0_distortion",
+            Box::new(B0Distortion {
+                max_displacement: 0.03,
+                select: Select::default(),
+                given: None,
+            }),
+        ),
+        (
+            "resolution",
+            Box::new(ResolutionDegradation {
+                fractions: vec![0.6],
+                thicknesses: vec![],
+                keys: vec!["input".into()],
+                profiles: vec![],
+                given: None,
+            }),
+        ),
+    ];
+    for (name, stage) in &stages {
+        let one = run(stage.as_ref(), subject(), 1);
+        assert!(
+            one[0].0 != "error",
+            "{name}: {:?}",
+            String::from_utf8_lossy(&one[0].1)
+        );
+        assert!(one == run(stage.as_ref(), subject(), 4), "{name}");
+    }
 }

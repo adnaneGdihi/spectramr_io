@@ -102,6 +102,22 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
                 )));
             }
         }
+        "ResolutionDegradation" => {
+            knobs(kind, options, &["fractions"])?;
+            let fr = get(options, "fractions")?;
+            let float = builtins.getattr("float")?;
+            let mut bad = !fr.is_truthy()?;
+            for f in fr.try_iter()? {
+                let v: f64 = float.call1((f?,))?.extract()?;
+                bad |= !(v > 0.0 && v <= 1.0);
+            }
+            if bad {
+                return Err(PyValueError::new_err(format!(
+                    "fractions must be a non-empty list in (0, 1], got {}.",
+                    builtins.getattr("list")?.call1((fr,))?.repr()?
+                )));
+            }
+        }
         "SliceProfileTransform" => {
             knobs(
                 kind,

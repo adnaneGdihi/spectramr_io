@@ -80,6 +80,23 @@ impl StageCtx {
 
     /// The seed of the next draw of `op` (`draws.stream_seed`, with its two refusals).
     pub fn seed(&mut self, op: &str) -> Result<u64> {
+        self.open(op)?;
+        let k = self.draws;
+        self.draws += 1;
+        self.seed_of(op, &k.to_string())
+    }
+
+    /// The stream of `op`'s draw `tag` fixed for the run (the root alone: every sample, pass and
+    /// worker reads the same), for a parameter the owner draws once per instance.
+    pub fn run_stream(&self, op: &str, tag: &str) -> Result<Stream> {
+        self.open(op)?;
+        let token = format!("plane|run|{op}|{tag}");
+        let root = &self.key_of(op)?.root;
+        let seed = derive_seed(Item::Dec(root), "data_sample", &[Item::Str(&token)])?;
+        Ok(Stream::from_seed(seed))
+    }
+
+    fn open(&self, op: &str) -> Result<()> {
         if matches!(self.key, Err(Missing::Scope)) {
             return Err(Error::Runtime(format!(
                 "{op} draws random parameters and no spectramr.data.plane.draw_scope is active; \
@@ -88,20 +105,22 @@ impl StageCtx {
                  one per sample)."
             )));
         }
-        let k = self.draws;
-        self.draws += 1;
-        self.seed_of(op, &k.to_string())
+        Ok(())
+    }
+
+    fn key_of(&self, op: &str) -> Result<&DrawKey> {
+        self.key.as_ref().map_err(|_| {
+            Error::Runtime(format!(
+                "{op} draws random parameters, the draw scope gives no seed and no SeedPlan is \
+                 installed (seed_and_check_health installs one per run)"
+            ))
+        })
     }
 
     /// The seed of draw `k` of `op` in this key's scope (`k` is the subject's counter, or
     /// `s<n>` for the scope's own `n`-th draw when there is no subject).
     pub fn seed_of(&self, op: &str, k: &str) -> Result<u64> {
-        let key = self.key.as_ref().map_err(|_| {
-            Error::Runtime(format!(
-                "{op} draws random parameters, the draw scope gives no seed and no SeedPlan is \
-                 installed (seed_and_check_health installs one per run)"
-            ))
-        })?;
+        let key = self.key_of(op)?;
         let token = format!("plane|{}|{}|{op}|{k}", key.pass, key.sample);
         derive_seed(Item::Dec(&key.root), "data_sample", &[Item::Str(&token)])
     }

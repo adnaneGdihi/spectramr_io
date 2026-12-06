@@ -2,12 +2,16 @@
 //! by class name.
 //! Peak memory: the stage arguments.
 
+use super::super::super::sample::pyrepr;
+use super::super::super::transforms::project::b0_distortion::{B0Distortion, Given};
 use super::super::super::transforms::project::homomorphic::{Correction, Decomposition};
 use super::super::super::transforms::project::intensity_aug::{
     Fields, Kind, RicianNoise, ScaleAug,
 };
 use super::super::super::transforms::project::marker::SyntheticMarker;
+use super::super::super::transforms::project::motion_blur::MotionBlur;
 use super::super::super::transforms::project::phase_residual::PhaseResidual;
+use super::super::super::transforms::project::resolution::ResolutionDegradation;
 use super::super::super::transforms::project::slice_profile::{Profile, SliceProfile};
 use super::super::super::transforms::project::smart_geometric::SmartGeometric;
 use super::super::super::transforms::stage::Stage;
@@ -30,6 +34,49 @@ fn fields(v: Option<Bound<'_, PyAny>>) -> PyResult<Option<Fields>> {
             .collect()
     })
     .transpose()
+}
+
+fn profile(name: &str) -> PyResult<Profile> {
+    Ok(match name {
+        "sinc_gauss" => Profile::SincGauss,
+        "gauss" => Profile::Gauss,
+        "shinnar_le_roux" => Profile::Slr,
+        other => {
+            return Err(PyValueError::new_err(format!(
+                "SliceProfileTransform has no profile {other:?}"
+            )));
+        }
+    })
+}
+
+/// `ResolutionDegradation` with one `SliceProfileTransform(decimate=False)` per thickness.
+fn resolution<'py>(
+    op: &Bound<'py, PyAny>,
+    o: Option<&Bound<'py, PyDict>>,
+) -> PyResult<ResolutionDegradation> {
+    let name: String = op.getattr("profile")?.extract()?;
+    let p = profile(&name)?;
+    let thicknesses: Vec<f64> = op.getattr("thicknesses")?.extract()?;
+    let keys: Vec<String> = op.getattr("keys")?.extract()?;
+    let profiles = thicknesses
+        .iter()
+        .map(|&t| SliceProfile {
+            profile: p,
+            thickness_mm: t,
+            thickness_text: pyrepr::float(t),
+            kernel_length: if p == Profile::Slr { 33 } else { 21 },
+            decimate: false,
+            z_axis: 3,
+            keys: keys.clone(),
+        })
+        .collect();
+    Ok(ResolutionDegradation {
+        fractions: op.getattr("fractions")?.extract()?,
+        thicknesses,
+        keys,
+        profiles,
+        given: over(o, "indices")?.map(|v| v.extract()).transpose()?,
+    })
 }
 
 pub fn stage<'py>(
@@ -56,6 +103,33 @@ pub fn stage<'py>(
             sigma: op.getattr("noise_level")?.extract()?,
             select: select(op)?,
             given: fields(over(o, "fields")?)?,
+        }),
+        "RandomB0Distortion" => {
+            let flat = |v: Bound<'py, PyAny>| -> PyResult<Vec<f32>> {
+                v.call_method0("flatten")?.call_method0("tolist")?.extract()
+            };
+            let given = match (over(o, "field")?, over(o, "noise")?) {
+                (Some(f), _) => Some(Given::Field(flat(f)?)),
+                (None, Some(n)) => {
+                    let u = over(o, "u")?
+                        .ok_or_else(|| PyValueError::new_err("given noise needs its uniform u"))?;
+                    Some(Given::Draws(flat(n)?, u.extract()?))
+                }
+                (None, None) => None,
+            };
+            Box::new(B0Distortion {
+                max_displacement: op.getattr("max_displacement")?.extract()?,
+                select: select(op)?,
+                given,
+            })
+        }
+        "RandomMotionBlur" => Box::new(MotionBlur {
+            intensity: op.getattr("motion_intensity")?.extract()?,
+            kernel_size: op.getattr("blur_kernel_size")?.extract()?,
+            select: select(op)?,
+            given: over(o, "direction")?
+                .map(|v| v.call_method0("tolist")?.extract::<[f32; 3]>())
+                .transpose()?,
         }),
         "SyntheticMarkerTransform" => Box::new(SyntheticMarker {
             num_markers: op.getattr("num_markers")?.extract()?,
@@ -89,17 +163,7 @@ pub fn stage<'py>(
             output_key: op.getattr("output_key")?.extract()?,
         }),
         "SliceProfileTransform" => {
-            let name: String = op.getattr("profile")?.extract()?;
-            let profile = match name.as_str() {
-                "sinc_gauss" => Profile::SincGauss,
-                "gauss" => Profile::Gauss,
-                "shinnar_le_roux" => Profile::Slr,
-                other => {
-                    return Err(PyValueError::new_err(format!(
-                        "SliceProfileTransform has no profile {other:?}"
-                    )));
-                }
-            };
+            let profile = profile(&op.getattr("profile")?.extract::<String>()?)?;
             let thickness = op.getattr("slice_thickness_mm")?;
             Box::new(SliceProfile {
                 profile,
@@ -111,6 +175,7 @@ pub fn stage<'py>(
                 keys: op.getattr("keys")?.extract()?,
             })
         }
+        "ResolutionDegradation" => Box::new(resolution(op, o)?),
         "SmartGeometricStandardization" => {
             let t: Vec<usize> = op.getattr("target_shape")?.extract()?;
             let target: [usize; 2] = t.as_slice().try_into().map_err(|_| {

@@ -24,6 +24,7 @@
 
 use super::super::core::error::{Error, Result};
 mod boundary;
+pub mod dense;
 pub mod lines;
 pub mod recursive;
 #[cfg(test)]
