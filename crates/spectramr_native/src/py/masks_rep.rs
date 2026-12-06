@@ -54,6 +54,9 @@ fn rep_grid_2d_into(
     mut grid_out: PyReadwriteArray2<'_, u8>,
     mut calib_out: PyReadwriteArray2<'_, u8>,
 ) -> PyResult<usize> {
+    no_overlap(py, support.as_any(), grid_out.as_any())?;
+    no_overlap(py, support.as_any(), calib_out.as_any())?;
+    no_overlap(py, grid_out.as_any(), calib_out.as_any())?;
     let h = grid_out.shape()[0];
     let s = c_slice("support", &support)?.to_vec();
     let (g, c) = py.detach(|| rep::grid_2d(&s, h, center_fraction));

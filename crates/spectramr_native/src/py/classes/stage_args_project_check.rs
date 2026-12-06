@@ -17,11 +17,11 @@ const EVAL_KEEP_REFERENCES: [&str; 2] = ["full", "subset"];
 
 /// Refuses any option of `given` that `kind`'s row in `project::options` does not name.
 pub(super) fn knobs(kind: &str, given: &Bound<'_, PyDict>) -> PyResult<()> {
-    named(kind, given, &options(kind).unwrap_or_default())
+    known_keys(kind, given, options(kind).unwrap_or_default())
 }
 
 /// Refuses any key of `given` outside `allowed`, naming `kind`.
-pub(super) fn named(kind: &str, given: &Bound<'_, PyDict>, allowed: &[&str]) -> PyResult<()> {
+pub(super) fn known_keys(kind: &str, given: &Bound<'_, PyDict>, allowed: &[&str]) -> PyResult<()> {
     refuse_unknown(given, allowed, |k| {
         PyValueError::new_err(format!(
             "{kind} has no option {k:?}; its options are {allowed:?}"

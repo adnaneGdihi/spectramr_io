@@ -42,7 +42,8 @@ impl Mode {
     }
 }
 
-fn on(m: &[u8]) -> usize {
+/// The number of set entries of a 0/1 mask.
+pub fn on(m: &[u8]) -> usize {
     m.iter().filter(|&&v| v != 0).count()
 }
 

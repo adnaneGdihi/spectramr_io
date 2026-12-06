@@ -15,7 +15,7 @@ use super::super::super::transforms::project::resolution::ResolutionDegradation;
 use super::super::super::transforms::project::slice_profile::{Profile, SliceProfile};
 use super::super::super::transforms::project::smart_geometric::SmartGeometric;
 use super::super::super::transforms::stage::Stage;
-use super::stage_args_project_check::named;
+use super::stage_args_project_check::known_keys;
 use super::stages::{Plan, over, select};
 use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
@@ -39,7 +39,7 @@ fn fields(v: Option<Bound<'_, PyAny>>) -> PyResult<Option<Fields>> {
 
 /// A misspelt parity key must raise, not fall back to the stage's own draws.
 fn given_keys(kind: &str, o: Option<&Bound<'_, PyDict>>, allowed: &[&str]) -> PyResult<()> {
-    o.map_or(Ok(()), |o| named(kind, o, allowed))
+    o.map_or(Ok(()), |o| known_keys(kind, o, allowed))
 }
 
 fn profile(name: &str) -> PyResult<Profile> {

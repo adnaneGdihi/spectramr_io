@@ -87,6 +87,9 @@ fn eigh_into(
     mut v: PyReadwriteArrayDyn<'_, C64>,
     threads: Option<usize>,
 ) -> PyResult<()> {
+    no_overlap(py, a.as_any(), w.as_any())?;
+    no_overlap(py, a.as_any(), v.as_any())?;
+    no_overlap(py, w.as_any(), v.as_any())?;
     let t = threads_of(threads)?;
     let shape = a.shape().to_vec();
     let n = *shape.last().unwrap_or(&0);
@@ -240,6 +243,13 @@ fn zca_whitener_into(
     keep: Option<PyReadonlyArrayDyn<'_, bool>>,
     max_condition: f64,
 ) -> PyResult<(f64, usize)> {
+    no_overlap(py, cov, whiten.as_any())?;
+    no_overlap(py, cov, unwhiten.as_any())?;
+    no_overlap(py, whiten.as_any(), unwhiten.as_any())?;
+    if let Some(k) = &keep {
+        no_overlap(py, k.as_any(), whiten.as_any())?;
+        no_overlap(py, k.as_any(), unwhiten.as_any())?;
+    }
     let shape = shape_of(cov)?;
     if shape.len() != 2 || shape[0] != shape[1] {
         return Err(PyValueError::new_err(format!(

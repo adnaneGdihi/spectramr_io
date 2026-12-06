@@ -10,7 +10,7 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::poisson::{MaskProblem, bisect_radius, draw_batch_into};
-use super::super::super::masks::rep::{self, Mode};
+use super::super::super::masks::rep::{self, Mode, on};
 use super::super::super::masks::rules::{AcsRule, acs_lines, py_round};
 use super::super::super::masks::traj::{self, Trajectory};
 use super::super::super::rng::{Item, Stream};
@@ -63,10 +63,6 @@ pub struct Draw<'a> {
     pub seed: i64,
     pub file_id: &'a str,
     pub given: Option<&'a Given>,
-}
-
-fn on(m: &[u8]) -> usize {
-    m.iter().filter(|&&v| v != 0).count()
 }
 
 /// `(allowed mask, width, sample count)` to the bisected radius.
