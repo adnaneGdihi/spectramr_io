@@ -17,10 +17,10 @@
 //! input plus the FFT output plus the RSS (1/C of
 //! the input), one item at a time on one thread.
 
-use super::super::coils::kspace::{Pairing, coil_rss, fft_hw, rss_to_kspace};
+use super::super::coils::kspace::{Pairing, coil_rss, image_rss, kspace_rss};
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
-use super::super::kernels::fft::{Dir, FftReal};
+use super::super::kernels::fft::FftReal;
 use super::super::kernels::math::Real;
 use super::super::kernels::math::reduce::Magnitude;
 use super::super::sample::Array;
@@ -28,6 +28,7 @@ use super::super::sample::array::PlaneElem;
 use super::super::sample::layout::{complex_to_channel_stacked, join_pairs, plane_after};
 use super::super::sample::precision::PrecisionPlan;
 use super::held::held;
+use super::options::Options as Opts;
 use num_complex::Complex;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +59,24 @@ impl CoilMode {
             }
         })
     }
+
+    /// The universal options: `coil_processing_mode`, `rss_volume_pairing`, and under
+    /// `"composable"` the plan's `coil_combine`, `coil_domain` and `coil_channels`.
+    pub fn read(o: &Opts<'_>) -> Result<CoilMode> {
+        let pairing = Pairing::parse(o.text("rss_volume_pairing")?)?;
+        match o.text("coil_processing_mode")? {
+            "composable" => {
+                let (c, d) = (o.text("coil_combine")?, o.text("coil_domain")?);
+                Ok(CoilMode::Plan(super::coil_plan::Plan::parse(
+                    c,
+                    d,
+                    o.text("coil_channels")?,
+                    pairing,
+                )?))
+            }
+            mode => CoilMode::parse(mode, pairing),
+        }
+    }
 }
 
 pub(super) fn dims(a: &Array<'_>) -> Result<[usize; 4]> {
@@ -78,7 +97,7 @@ pub(super) fn one(s: [usize; 4]) -> [usize; 4] {
     [1, s[1], s[2], s[3]]
 }
 
-/// The coil RSS `(1, H, W, D)` of complex data, an inverse FFT first when `image` asks for it.
+/// The coil RSS `(1, H, W, D)` of complex data, in the image domain when `image` asks for it.
 pub(super) fn complex_rss<T: FftReal + Real>(
     z: &[Complex<T>],
     s: [usize; 4],
@@ -87,12 +106,11 @@ pub(super) fn complex_rss<T: FftReal + Real>(
 where
     Complex<T>: Magnitude<R = T>,
 {
-    if !image {
-        return coil_rss(z, s[0], T::ZERO, 1);
+    if image {
+        image_rss(z, s, 1)
+    } else {
+        coil_rss(z, s[0], T::ZERO, 1)
     }
-    let mut img = vec![Complex::new(T::ZERO, T::ZERO); z.len()];
-    fft_hw(Some(z), &mut img, &s, Dir::Inverse, 1)?;
-    coil_rss(&img, s[0], T::ZERO, 1)
 }
 
 /// `[Re c0, Im c0, ..]` on axis 0 of a `(C, H, W, D)` complex buffer.
@@ -168,7 +186,7 @@ pub fn apply(
             let z = a.view::<Complex<$T>>()?;
             match mode {
                 CoilMode::Rss(p) if is_kspace => {
-                    let (k, shape) = rss_to_kspace(complex_rss(z, s, true)?, one(s), p, 1)?;
+                    let (k, shape) = kspace_rss(z, s, p, 1)?;
                     return stacked(&k, shape);
                 }
                 CoilMode::RssImage => Array::owned(&one(s), complex_rss(z, s, is_kspace)?)?,

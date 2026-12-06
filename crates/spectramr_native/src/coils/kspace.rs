@@ -84,7 +84,21 @@ pub fn rss_to_kspace<T: FftReal + Real>(
     Ok((z, shape))
 }
 
-/// k-space `(C, H, W, D)` to its coil RSS back in k-space: `ifft2c`, RSS, [`rss_to_kspace`].
+/// The coil RSS `(1, H, W, D)` of k-space `(C, H, W, D)` in the image domain: `ifft2c`, RSS.
+pub fn image_rss<T: FftReal + Real>(
+    k: &[Complex<T>],
+    s: [usize; 4],
+    threads: usize,
+) -> Result<Vec<T>>
+where
+    Complex<T>: Magnitude<R = T>,
+{
+    let mut img = vec![Complex::new(T::ZERO, T::ZERO); k.len()];
+    fft_hw(Some(k), &mut img, &s, Dir::Inverse, threads)?;
+    coil_rss(&img, s[0], T::ZERO, threads)
+}
+
+/// k-space `(C, H, W, D)` to its coil RSS back in k-space: [`image_rss`], [`rss_to_kspace`].
 pub fn kspace_rss<T: FftReal + Real>(
     k: &[Complex<T>],
     s: [usize; 4],
@@ -94,10 +108,7 @@ pub fn kspace_rss<T: FftReal + Real>(
 where
     Complex<T>: Magnitude<R = T>,
 {
-    let mut img = vec![Complex::new(T::ZERO, T::ZERO); k.len()];
-    fft_hw(Some(k), &mut img, &s, Dir::Inverse, threads)?;
-    let r = coil_rss(&img, s[0], T::ZERO, threads)?;
-    rss_to_kspace(r, s, pairing, threads)
+    rss_to_kspace(image_rss(k, s, threads)?, s, pairing, threads)
 }
 
 /// `m4raw_dataset._rss_combine` of `(S, C, H, W)` k-space: `(S, H, W)` single-coil k-space. The

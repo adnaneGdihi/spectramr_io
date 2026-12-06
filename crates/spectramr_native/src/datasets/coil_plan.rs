@@ -16,13 +16,13 @@
 //! the domain asks). Peak memory: the input, one complex copy of it, one FFT output.
 
 use super::super::coils::kspace::{Pairing, coil_rss, rss_to_kspace};
-use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::FftReal;
 use super::super::kernels::math::Real;
+use super::super::kernels::math::elementwise::magnitude_threads;
 use super::super::kernels::math::reduce::Magnitude;
 use super::super::sample::Array;
-use super::super::sample::array::PlaneElem;
+use super::super::sample::array::{Data, PlaneElem};
 use super::super::sample::layout::{join_pairs, plane_after};
 use super::super::sample::precision::PrecisionPlan;
 use super::coil::{as_float, complex_rss, dims, one, stacked};
@@ -148,7 +148,8 @@ where
             T::DTYPE.name()
         ))),
         (Channels::Magnitude, Combined::Complex(z, s)) => {
-            let m: Vec<T> = z.iter().map(|v| v.magnitude()).collect();
+            let mut m = vec![T::ZERO; z.len()];
+            magnitude_threads(&z, &mut m, 1)?;
             as_float(Array::owned(&s, m)?, precision)
         }
     }
@@ -161,29 +162,38 @@ pub fn apply(
     precision: &PrecisionPlan,
 ) -> Result<Array<'static>> {
     let s = dims(&a)?;
+    let dt = a.dtype();
     macro_rules! real {
-        ($T:ty) => {{
-            let src = a.view::<$T>()?;
+        ($src:expr, $T:ty) => {{
             if s[0] % 2 == 1 {
-                return run(Combined::Real(src.to_vec(), s), p, is_kspace, precision);
+                return run(
+                    Combined::Real($src.into_owned(), s),
+                    p,
+                    is_kspace,
+                    precision,
+                );
             }
-            let mut z = vec![Complex::<$T>::new(0.0, 0.0); src.len() / 2];
-            join_pairs(src, plane_after(&s, 0), &mut z, |v| v);
+            let mut z = vec![Complex::<$T>::new(0.0, 0.0); $src.len() / 2];
+            join_pairs(&$src, plane_after(&s, 0), &mut z, |v| v);
             let half = [s[0] / 2, s[1], s[2], s[3]];
             run(Combined::Complex(z, half), p, is_kspace, precision)
         }};
     }
-    match a.dtype() {
-        DType::C64 => {
-            let z = a.view::<Complex<f32>>()?.to_vec();
-            run(Combined::Complex(z, s), p, is_kspace, precision)
-        }
-        DType::C128 => {
-            let z = a.view::<Complex<f64>>()?.to_vec();
-            run(Combined::Complex(z, s), p, is_kspace, precision)
-        }
-        DType::F32 => real!(f32),
-        DType::F64 => real!(f64),
-        d => Err(Error::Unsupported(format!("a coil plan on {}", d.name()))),
+    match a.into_data() {
+        Data::C64(z) => run(
+            Combined::Complex(z.into_owned(), s),
+            p,
+            is_kspace,
+            precision,
+        ),
+        Data::C128(z) => run(
+            Combined::Complex(z.into_owned(), s),
+            p,
+            is_kspace,
+            precision,
+        ),
+        Data::F32(r) => real!(r, f32),
+        Data::F64(r) => real!(r, f64),
+        _ => Err(Error::Unsupported(format!("a coil plan on {}", dt.name()))),
     }
 }

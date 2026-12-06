@@ -18,12 +18,11 @@
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
-use super::super::core::half::F16;
 use super::super::core::hdf5;
 use super::super::core::hdf5_source::Hdf5Source;
 use super::super::core::reader::Reader;
-use super::super::core::select::{Ax, Form, Selector};
-use super::super::kernels::math::permute::permute_threads;
+use super::super::core::select::{Ax, Form, Selector, out_shape, resolve};
+use super::super::sample::layout::permute_bytes;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
 use super::coil::{self, CoilMode};
@@ -31,7 +30,6 @@ use super::held::{held, held_kspace};
 use super::index::Entry;
 use super::item::{Item, Link};
 use super::spacing::inplane_spacing;
-use num_complex::Complex;
 use std::path::Path;
 
 fn selector(slice: Option<i64>, key: &str) -> Selector {
@@ -85,29 +83,27 @@ fn to_tio(a: Array<'static>, single_slice: bool) -> Result<Array<'static>> {
         [s, h, w] => vec![s, 1, h, w],
         _ => a.shape().to_vec(),
     };
-    let mut out = Array::zeros_of(a.dtype(), &out_shape)?;
-    macro_rules! go {
-        ($T:ty) => {
-            permute_threads(a.view::<$T>()?, &src_shape, &p, out.view_mut::<$T>()?, 1)?
-        };
+    let dt = a.dtype();
+    if !matches!(
+        dt,
+        DType::C64
+            | DType::C128
+            | DType::F32
+            | DType::F64
+            | DType::F16
+            | DType::I16
+            | DType::U16
+            | DType::I32
+            | DType::U8
+    ) {
+        return Err(Error::Type(format!("cannot serve a {} array", dt.name())));
     }
-    match a.dtype() {
-        DType::C64 => go!(Complex<f32>),
-        DType::C128 => go!(Complex<f64>),
-        DType::F32 => go!(f32),
-        DType::F64 => go!(f64),
-        DType::F16 => go!(F16),
-        DType::I16 => go!(i16),
-        DType::U16 => go!(u16),
-        DType::I32 => go!(i32),
-        DType::U8 => go!(u8),
-        d => return Err(Error::Type(format!("cannot serve a {} array", d.name()))),
-    }
+    let mut out = Array::zeros_of(dt, &out_shape)?;
+    permute_bytes(a.bytes(), dt.size(), &src_shape, &p, out.bytes_mut()?, 1)?;
     Ok(out)
 }
 
-fn header_text(path: &str) -> Result<Option<String>> {
-    let open = hdf5::open(path)?;
+fn header_text(open: &hdf5::Open) -> Result<Option<String>> {
     if let Some(s) = open.string_dataset("ismrmrd_header")? {
         return Ok(Some(s));
     }
@@ -131,14 +127,31 @@ pub fn kspace_shape(path: &str) -> Option<Vec<usize>> {
     (shape.len() >= 2).then_some(shape)
 }
 
+/// The shape the entry's selection of dataset `key` reads, or `None` when it cannot be read.
+fn selected_shape(
+    open: &hdf5::Open,
+    path: &str,
+    slice: Option<i64>,
+    key: &str,
+) -> Option<Vec<usize>> {
+    let plan = open.plan(path, Some(key)).ok()?;
+    let shape: Vec<usize> = plan.shape.iter().map(|&n| n as usize).collect();
+    Some(out_shape(
+        &resolve(&selector(slice, key).items, &shape).ok()?,
+    ))
+}
+
 /// The voxel spacing an entry's item is stamped with, from the file header and the array shape
-/// (no samples read). A file that cannot be opened derives nothing: its item raises on read.
+/// (no samples read; the file is opened once). A file that cannot be opened derives nothing: its
+/// item raises on read.
 pub fn derive(path: &str, slice: Option<i64>) -> Vec<(String, Meta)> {
+    let Ok(open) = hdf5::open(path) else {
+        return Vec::new();
+    };
     let shape = ["kspace", "reconstruction_rss", "reconstruction_esc"]
         .iter()
-        .find_map(|k| Hdf5Source::open(Path::new(path), &selector(slice, k)).ok())
-        .map(|s| s.layout().shape);
-    let (Some(mut shape), Ok(Some(xml))) = (shape, header_text(path)) else {
+        .find_map(|k| selected_shape(&open, path, slice, k));
+    let (Some(mut shape), Ok(Some(xml))) = (shape, header_text(&open)) else {
         return Vec::new();
     };
     if shape.len() > 2 && shape.last() == Some(&2) {
@@ -172,7 +185,8 @@ pub fn item(e: &Entry, mode: CoilMode, plan: &PrecisionPlan) -> Result<Item> {
                 None => read(&e.path, e.slice, "reconstruction_esc")?,
             };
             let img = img.ok_or_else(|| {
-                let header = header_text(&e.path).ok().flatten().is_some();
+                let header =
+                    hdf5::open(&e.path).is_ok_and(|o| header_text(&o).ok().flatten().is_some());
                 let keys = if header {
                     "['metadata', 'header', 'kspace', 'data', 'affine']"
                 } else {

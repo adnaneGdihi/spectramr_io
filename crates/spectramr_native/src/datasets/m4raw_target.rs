@@ -12,10 +12,10 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::Real;
-use super::super::sample::{Array, Meta};
-use super::index::Index;
+use super::super::sample::Array;
 use super::m4raw::skip;
 use super::nex::{mean, phase_align};
+use super::options::Options as Opts;
 use num_complex::Complex;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,25 +40,15 @@ pub struct Options {
 }
 
 impl Options {
-    pub fn from_index(ix: &Index) -> Result<Options> {
-        let flag = |k: &str| match ix.option(k) {
-            Some(Meta::Bool(b)) => Ok(*b),
-            v => Err(Error::Value(format!(
-                "M4Raw option {k}: {v:?} is not a bool"
-            ))),
-        };
-        let text = |k: &str| match ix.option(k) {
-            Some(Meta::Str(s)) => Ok(s.as_str()),
-            v => Err(Error::Value(format!("M4Raw option {k}: {v:?} is not text"))),
-        };
-        let target = match text("target_mode")? {
+    pub fn parse(o: &Opts<'_>) -> Result<Options> {
+        let target = match o.text("target_mode")? {
             "complex_mean" => TargetMode::ComplexMean,
             "phase_aligned_mean" => TargetMode::PhaseAlignedMean,
             "rep_pair" => TargetMode::RepPair,
             "same_repetition" => TargetMode::SameRepetition,
             m => return Err(Error::Unsupported(format!("M4Raw target_mode={m:?}"))),
         };
-        let rss = match text("coil_processing_mode")? {
+        let rss = match o.text("coil_processing_mode")? {
             "rss" => true,
             "none" | "flatten" => false,
             m => {
@@ -67,16 +57,25 @@ impl Options {
                 )));
             }
         };
+        let fallback_all_reps = match o.text("nex_fallback")? {
+            "all_reps" => true,
+            "error" => false,
+            m => {
+                return Err(Error::Value(format!(
+                    "M4Raw nex_fallback={m:?}: 'error' or 'all_reps'"
+                )));
+            }
+        };
         Ok(Options {
-            use_repetitions: flag("use_repetitions")?,
+            use_repetitions: o.flag("use_repetitions")?,
             target,
-            loo: flag("nex_target_exclude_input")?,
-            fallback_all_reps: text("nex_fallback")? == "all_reps",
+            loo: o.flag("nex_target_exclude_input")?,
+            fallback_all_reps,
             rss,
-            alt: flag("emit_alternate_input")?,
-            heldout: flag("emit_heldout_repetitions")?,
-            target_alt: flag("emit_target_alt")?,
-            stack: flag("repetition_stack")?,
+            alt: o.flag("emit_alternate_input")?,
+            heldout: o.flag("emit_heldout_repetitions")?,
+            target_alt: o.flag("emit_target_alt")?,
+            stack: o.flag("repetition_stack")?,
         })
     }
 }

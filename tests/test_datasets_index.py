@@ -13,6 +13,12 @@ native = pytest.importorskip("spectramr_native")
 plane = pytest.importorskip("spectramr.data.plane", exc_type=ImportError)
 
 FAMILY = "universal_fastmri_h5"
+OPTIONS = [
+    ("coil_processing_mode", "none"),
+    ("rss_volume_pairing", "slice_interleave"),
+    ("precision", "single"),
+    ("compute", None),
+]
 
 
 def _entries(path, n=3):
@@ -34,26 +40,26 @@ def volume(tmp_path):
 
 
 def test_bytes_round_trip_and_digest(volume):
-    idx = native.DatasetIndex(FAMILY, _entries(volume[0]), [("coil_processing_mode", "none")])
+    idx = native.DatasetIndex(FAMILY, _entries(volume[0]), OPTIONS)
     back = native.DatasetIndex.from_bytes(idx.to_bytes())
     assert back.to_bytes() == idx.to_bytes() and back.digest() == idx.digest()
     assert pickle.loads(pickle.dumps(idx)).digest() == idx.digest()
     assert len(idx.digest()) == 64 and len(idx) == 3
-    moved = native.DatasetIndex(FAMILY, _entries(volume[0])[::-1], [])
+    moved = native.DatasetIndex(FAMILY, _entries(volume[0])[::-1], OPTIONS)
     assert moved.digest() != idx.digest()
 
 
 def test_corrupt_bytes_and_unknown_values_raise(volume):
-    raw = native.DatasetIndex(FAMILY, _entries(volume[0]), []).to_bytes()
+    raw = native.DatasetIndex(FAMILY, _entries(volume[0]), OPTIONS).to_bytes()
     for cut in (raw[:5], raw[:-1], raw + b"\0"):
         with pytest.raises(ValueError, match=r"corrupt|magic"):
             native.DatasetIndex.from_bytes(cut)
     with pytest.raises(ValueError, match="unknown dataset family"):
         native.DatasetIndex("nope", [], [])
     with pytest.raises(TypeError):
-        native.DatasetIndex(FAMILY, [(str(volume[0]), 0, "g", [], [("x", 1.5)])], [])
+        native.DatasetIndex(FAMILY, [(str(volume[0]), 0, "g", [], [("x", 1.5)])], OPTIONS)
     with pytest.raises(IndexError):
-        _get(native.DatasetIndex(FAMILY, _entries(volume[0]), []), 3)
+        _get(native.DatasetIndex(FAMILY, _entries(volume[0]), OPTIONS), 3)
 
 
 def _get(idx, i):
@@ -69,8 +75,8 @@ def _rchar() -> int:
 
 def test_a_slice_item_reads_its_slice_only(volume):
     path, k = volume
-    idx = native.DatasetIndex(FAMILY, [(str(path), 17, "g", [], [])], [], derive=False)
-    whole = native.DatasetIndex(FAMILY, [(str(path), None, "g", [], [])], [], derive=False)
+    idx = native.DatasetIndex(FAMILY, [(str(path), 17, "g", [], [])], OPTIONS, derive=False)
+    whole = native.DatasetIndex(FAMILY, [(str(path), None, "g", [], [])], OPTIONS, derive=False)
     _get(idx, 0)
     _get(whole, 0)  # warm the handle cache, so only sample reads are counted below
     before = _rchar()
@@ -82,3 +88,16 @@ def test_a_slice_item_reads_its_slice_only(volume):
     assert sliced <= 2 * k[17].nbytes < k.nbytes <= full
     assert np.array_equal(item["kspace"].data.numpy(), k[17][..., None])
     assert item["input"] is item["kspace"] and item["target"] is not item["kspace"]
+
+
+def test_a_declared_shape_past_the_file_raises_before_allocating(tmp_path):
+    path = tmp_path / "big.h5"
+    with h5py.File(path, "w") as f:  # libver earliest: v1 headers, no checksum over the dims
+        f["kspace"] = np.zeros((1, 1, 2, 7919), np.complex64)
+    raw = path.read_bytes()
+    dim = (7919).to_bytes(8, "little")
+    assert dim in raw
+    path.write_bytes(raw.replace(dim, (7919 << 24).to_bytes(8, "little")))
+    idx = native.DatasetIndex(FAMILY, [(str(path), None, "g", [], [])], OPTIONS)
+    with pytest.raises(OSError, match="cannot hold"):
+        _get(idx, 0)

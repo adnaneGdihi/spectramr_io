@@ -20,9 +20,12 @@ pub mod kspace_h5;
 pub mod m4raw;
 pub mod m4raw_target;
 pub mod nex;
+pub mod options;
 pub mod spacing;
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_coil;
+#[cfg(test)]
+mod tests_coil_modes;

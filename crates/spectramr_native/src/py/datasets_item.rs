@@ -17,8 +17,9 @@ use super::classes::lift_entries::{affine_array, meta_object};
 use super::classes::tensor::{from_array, torch};
 use super::plane::err;
 use pyo3::exceptions::PyTypeError;
+use pyo3::intern;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyTuple};
+use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 
 /// The plane classes and the default reader, passed by the thin Python class.
 pub struct Classes<'py> {
@@ -31,7 +32,7 @@ pub fn meta_out<'py>(py: Python<'py>, m: &Meta) -> PyResult<Bound<'py, PyAny>> {
     Ok(match m {
         Meta::Str(s) => s.into_pyobject(py)?.into_any(),
         Meta::None => py.None().into_bound(py),
-        Meta::Bool(b) => torch(py)?.call_method1("tensor", (*b,))?,
+        Meta::Bool(b) => torch(py)?.getattr(intern!(py, "tensor"))?.call1((*b,))?,
         Meta::Int(i) => from_array(py, Array::owned::<i64>(&[], vec![*i]).map_err(err)?)?,
         Meta::Floats { shape, values, f32 } => {
             let a = if *f32 {
@@ -55,24 +56,29 @@ fn image<'py>(
     affine: Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = tensor.py();
+    let empty = intern!(py, "");
+    let pair = |k: &Bound<'py, PyString>, v: Bound<'py, PyAny>| {
+        PyTuple::new(py, [k.clone().into_any(), v])
+    };
     let items = PyList::new(
         py,
         [
-            PyTuple::new(py, ["path".into_pyobject(py)?, "".into_pyobject(py)?])?,
-            PyTuple::new(py, ["stem".into_pyobject(py)?, "".into_pyobject(py)?])?,
-            PyTuple::new(
-                py,
-                ["type".into_pyobject(py)?, "intensity".into_pyobject(py)?],
+            pair(intern!(py, "path"), empty.clone().into_any())?,
+            pair(intern!(py, "stem"), empty.clone().into_any())?,
+            pair(
+                intern!(py, "type"),
+                intern!(py, "intensity").clone().into_any(),
             )?,
-            PyTuple::new(py, ["data".into_pyobject(py)?.into_any(), tensor.clone()])?,
-            PyTuple::new(py, ["affine".into_pyobject(py)?.into_any(), affine])?,
+            pair(intern!(py, "data"), tensor.clone())?,
+            pair(intern!(py, "affine"), affine)?,
         ],
     )?;
     let attrs = PyDict::new(py);
-    attrs.set_item("check_nans", false)?;
-    attrs.set_item("reader", &c.reader)?;
-    attrs.set_item("path", py.None())?;
-    c.image.call_method1("_plane_rebuild", (items, attrs, true))
+    attrs.set_item(intern!(py, "check_nans"), false)?;
+    attrs.set_item(intern!(py, "reader"), &c.reader)?;
+    attrs.set_item(intern!(py, "path"), py.None())?;
+    c.image
+        .call_method1(intern!(py, "_plane_rebuild"), (items, attrs, true))
 }
 
 /// The item as a plane `Subject`, entries in `item.order`.
@@ -89,7 +95,11 @@ pub fn subject<'py>(py: Python<'py>, item: Item, c: &Classes<'py>) -> PyResult<B
             let value = if l.same_object {
                 of
             } else {
-                image(c, &of.getattr("data")?, of.getattr("affine")?)?
+                image(
+                    c,
+                    &of.getattr(intern!(py, "data"))?,
+                    of.getattr(intern!(py, "affine"))?,
+                )?
             };
             fields.set_item(name, value)?;
             continue;
@@ -109,7 +119,8 @@ pub fn subject<'py>(py: Python<'py>, item: Item, c: &Classes<'py>) -> PyResult<B
             Slot::Array { data, bool } => {
                 let t = from_array(py, data)?;
                 if bool {
-                    t.call_method1("view", (torch(py)?.getattr("bool")?,))?
+                    let b = torch(py)?.getattr(intern!(py, "bool"))?;
+                    t.call_method1(intern!(py, "view"), (b,))?
                 } else {
                     t
                 }
@@ -118,7 +129,7 @@ pub fn subject<'py>(py: Python<'py>, item: Item, c: &Classes<'py>) -> PyResult<B
         fields.set_item(name, value)?;
     }
     let attrs = fields.copy()?;
-    attrs.set_item("applied_transforms", PyList::empty(py))?;
+    attrs.set_item(intern!(py, "applied_transforms"), PyList::empty(py))?;
     c.subject
-        .call_method1("_plane_rebuild", (fields.items(), attrs, 0u64))
+        .call_method1(intern!(py, "_plane_rebuild"), (fields.items(), attrs, 0u64))
 }

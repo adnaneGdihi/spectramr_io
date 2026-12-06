@@ -14,8 +14,9 @@ use super::super::core::shape::numel;
 use super::super::kernels::math::fill::Fill;
 use super::super::kernels::math::gather::FILL;
 use super::super::kernels::math::pad::{PadMode, pad_map};
-use super::super::kernels::math::permute::{permute_threads, permuted_shape};
+use super::super::kernels::math::permute::permuted_shape;
 use super::super::kernels::math::stack::stack_threads;
+use super::super::sample::layout::permute_bytes;
 use super::super::transforms::spatial::{gather_bytes, out_shape};
 use num_complex::Complex;
 
@@ -159,35 +160,6 @@ pub fn fill_bytes(dt: DType, value: f64) -> Result<Vec<u8>> {
             "padding {} items is not implemented natively",
             d.name()
         ))),
-    }
-}
-
-fn permute_bytes(
-    src: &[u8],
-    itemsize: usize,
-    shape: &[usize],
-    perm: &[usize],
-    dst: &mut [u8],
-    threads: usize,
-) -> Result<()> {
-    fn typed<const N: usize>(
-        s: &[u8],
-        shape: &[usize],
-        p: &[usize],
-        d: &mut [u8],
-        t: usize,
-    ) -> Result<()> {
-        let (s, _) = s.as_chunks::<N>();
-        let (d, _) = d.as_chunks_mut::<N>();
-        permute_threads(s, shape, p, d, t)
-    }
-    match itemsize {
-        1 => typed::<1>(src, shape, perm, dst, threads),
-        2 => typed::<2>(src, shape, perm, dst, threads),
-        4 => typed::<4>(src, shape, perm, dst, threads),
-        8 => typed::<8>(src, shape, perm, dst, threads),
-        16 => typed::<16>(src, shape, perm, dst, threads),
-        n => Err(Error::Unsupported(format!("elements of {n} bytes"))),
     }
 }
 

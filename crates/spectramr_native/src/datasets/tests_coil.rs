@@ -96,3 +96,29 @@ fn a_plan_combines_in_its_domain_and_refuses_real_kspace_in_the_image_domain() {
     let e = apply(real, CoilMode::Plan(p), true, &single()).unwrap_err();
     assert!(matches!(e, Error::Unsupported(_)));
 }
+
+#[test]
+fn held_casts_floats_and_complex_and_raises_on_every_other_pair() {
+    use super::held::held;
+    let ints = || Array::owned(&[2], vec![1i16, 2]).unwrap();
+    assert_eq!(held(ints(), DType::I16).unwrap().dtype(), DType::I16);
+    for to in [DType::F32, DType::C64] {
+        assert!(matches!(held(ints(), to).unwrap_err(), Error::Type(_)));
+    }
+    let z = Array::owned(&[1], vec![C::new(1.0, 2.0)]).unwrap();
+    assert!(matches!(
+        held(z.clone(), DType::F32).unwrap_err(),
+        Error::Type(_)
+    ));
+    let wide = held(z, DType::C128).unwrap();
+    assert_eq!(
+        wide.view::<Complex<f64>>().unwrap(),
+        &[Complex::new(1.0, 2.0)]
+    );
+    let f = Array::owned(&[1], vec![1.5f32]).unwrap();
+    assert!(matches!(
+        held(f.clone(), DType::C64).unwrap_err(),
+        Error::Type(_)
+    ));
+    assert_eq!(held(f, DType::F64).unwrap().view::<f64>().unwrap(), &[1.5]);
+}

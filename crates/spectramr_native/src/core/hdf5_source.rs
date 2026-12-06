@@ -24,7 +24,6 @@ use std::sync::Arc;
 pub struct Hdf5Source {
     open: Arc<Open>,
     plan: Arc<Plan>,
-    file_attrs: Vec<Attribute>,
     dims: Vec<Dim>,
     shape: Vec<usize>,
 }
@@ -121,12 +120,11 @@ impl Reader for Hdf5Source {
             .ok_or_else(|| Error::Value("path is not valid UTF-8".into()))?;
         let open = hdf5::open(p)?;
         let plan = open.plan(p, sel.key.as_deref())?;
-        let file_attrs = open.file_attrs()?;
+        hdf5_data::check_stored(&open.file, &plan)?;
         let (dims, shape) = boxed(sel, &plan.shape)?;
         Ok(Hdf5Source {
             open,
             plan,
-            file_attrs,
             dims,
             shape,
         })
@@ -150,7 +148,7 @@ impl Reader for Hdf5Source {
         ];
         a.extend(no_geometry());
         a.push(("h5_attrs".into(), attr_dict(&p.attrs)?));
-        a.push(("file_attrs".into(), attr_dict(&self.file_attrs)?));
+        a.push(("file_attrs".into(), attr_dict(&self.open.file_attrs()?)?));
         Ok(a)
     }
 

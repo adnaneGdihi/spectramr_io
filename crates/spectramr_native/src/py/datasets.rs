@@ -6,16 +6,15 @@
 //! `get(i, ...)` reads and builds item `i` with the GIL released and hands it back as one plane
 //! `Subject` (`datasets_item`).
 
-use super::super::coils::kspace::Pairing;
 use super::super::datasets::coil::CoilMode;
-use super::super::datasets::coil_plan::Plan;
-use super::super::datasets::index::{Entry, Index};
+use super::super::datasets::index::{Entry, Index, derive_each};
 use super::super::datasets::kspace_h5;
+use super::super::datasets::options::Options as Opts;
 use super::super::datasets::{m4raw, m4raw_target};
 use super::super::sample::Meta;
-use super::super::sample::precision::{Mode, PrecisionPlan};
+use super::super::sample::precision::PrecisionPlan;
 use super::datasets_item::{Classes, subject};
-use super::plane::{err, torch_dtype};
+use super::plane::err;
 use numpy::{PyReadonlyArrayDyn, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -71,9 +70,6 @@ fn pairs_in<T>(
         .collect()
 }
 
-/// A file read whole or by slice: what an entry's derived values depend on.
-type Derived = (String, bool);
-
 /// What a family serves its items with.
 enum Serve {
     Universal(CoilMode),
@@ -95,42 +91,14 @@ impl DatasetIndex {
                 index.family
             )));
         }
-        let text = |k: &str| match index.option(k) {
-            Some(Meta::Str(s)) => Ok(Some(s.clone())),
-            Some(Meta::None) | None => Ok(None),
-            Some(v) => Err(PyValueError::new_err(format!(
-                "option {k}: {v:?} is not text"
-            ))),
+        let o = Opts::new(&index.family, &index.options);
+        let plan = o.precision().map_err(err)?;
+        let serve = if index.family == UNIVERSAL {
+            Serve::Universal(CoilMode::read(&o).map_err(err)?)
+        } else {
+            Serve::M4Raw(m4raw_target::Options::parse(&o).map_err(err)?)
         };
-        let mode = Mode::parse(&text("precision")?.unwrap_or("single".into())).map_err(err)?;
-        let compute = match text("compute")? {
-            None => None,
-            Some(n) => Some(torch_dtype(&n).ok_or_else(|| {
-                PyValueError::new_err(format!("compute dtype {n:?} is not a torch dtype"))
-            })?),
-        };
-        let plan = PrecisionPlan::new(mode, compute).map_err(err)?;
-        if index.family != UNIVERSAL {
-            let serve = Serve::M4Raw(m4raw_target::Options::from_index(&index).map_err(err)?);
-            return Ok(DatasetIndex { index, serve, plan });
-        }
-        let pairing = text("rss_volume_pairing")?.unwrap_or("slice_interleave".into());
-        let pairing = Pairing::parse(&pairing).map_err(err)?;
-        let coil = match text("coil_processing_mode")?.as_deref().unwrap_or("none") {
-            "composable" => {
-                let axis = |k: &str| {
-                    text(k)?.ok_or_else(|| PyValueError::new_err(format!("coil plan: {k} missing")))
-                };
-                let (c, d, ch) = (
-                    axis("coil_combine")?,
-                    axis("coil_domain")?,
-                    axis("coil_channels")?,
-                );
-                CoilMode::Plan(Plan::parse(&c, &d, &ch, pairing).map_err(err)?)
-            }
-            mode => CoilMode::parse(mode, pairing).map_err(err)?,
-        };
-        let serve = Serve::Universal(coil);
+        o.finish().map_err(err)?;
         Ok(DatasetIndex { index, serve, plan })
     }
 }
@@ -162,19 +130,13 @@ impl DatasetIndex {
         }
         if derive && family == UNIVERSAL {
             py.detach(|| {
-                let mut seen: Vec<(Derived, Vec<(String, Meta)>)> = Vec::new();
-                for e in &mut out {
-                    let key = (e.path.clone(), e.slice.is_some());
-                    e.derived = match seen.iter().find(|(k, _)| *k == key) {
-                        Some((_, d)) => d.clone(),
-                        None => {
-                            let d = kspace_h5::derive(&e.path, e.slice);
-                            seen.push((key, d.clone()));
-                            d
-                        }
-                    };
-                }
-            });
+                derive_each(
+                    &mut out,
+                    |e| (e.path.clone(), e.slice.is_some()),
+                    |e| kspace_h5::derive(&e.path, e.slice),
+                )
+            })
+            .map_err(err)?;
         }
         DatasetIndex::of(Index {
             family,

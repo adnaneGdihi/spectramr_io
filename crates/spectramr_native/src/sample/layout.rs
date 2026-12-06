@@ -213,3 +213,34 @@ pub fn channels_first(disk: &[usize]) -> Result<ChannelsFirst> {
         }
     })
 }
+
+/// A permutation of elements of `itemsize` bytes: one copy kernel per element size, whatever
+/// the dtype. Callers that serve only some dtypes refuse the others before calling.
+pub fn permute_bytes(
+    src: &[u8],
+    itemsize: usize,
+    shape: &[usize],
+    perm: &[usize],
+    dst: &mut [u8],
+    threads: usize,
+) -> Result<()> {
+    fn typed<const N: usize>(
+        s: &[u8],
+        shape: &[usize],
+        p: &[usize],
+        d: &mut [u8],
+        t: usize,
+    ) -> Result<()> {
+        let (s, _) = s.as_chunks::<N>();
+        let (d, _) = d.as_chunks_mut::<N>();
+        permute_threads(s, shape, p, d, t)
+    }
+    match itemsize {
+        1 => typed::<1>(src, shape, perm, dst, threads),
+        2 => typed::<2>(src, shape, perm, dst, threads),
+        4 => typed::<4>(src, shape, perm, dst, threads),
+        8 => typed::<8>(src, shape, perm, dst, threads),
+        16 => typed::<16>(src, shape, perm, dst, threads),
+        n => Err(Error::Unsupported(format!("elements of {n} bytes"))),
+    }
+}

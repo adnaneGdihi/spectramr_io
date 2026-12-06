@@ -8,8 +8,11 @@
 //! index for provenance and the bytes rebuild it in a worker. Peak memory: the entries.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::scoped_par::try_map;
 use super::super::sample::Meta;
 use super::codec::{Reader, Writer};
+use std::collections::HashMap;
+use std::hash::Hash;
 
 const MAGIC: &[u8; 8] = b"SMRIDX01";
 
@@ -21,6 +24,34 @@ pub struct Entry {
     pub links: Vec<(String, String)>,
     pub derived: Vec<(String, Meta)>,
     pub meta: Vec<(String, Meta)>,
+}
+
+/// Sets every entry's `derived` to `f` of the first entry with the same `key`, running `f` once
+/// per distinct key, over the distinct keys in parallel (`scoped_par::try_map`); results land in
+/// entry order, so the index bytes do not depend on the thread count.
+pub fn derive_each<K, D>(entries: &mut [Entry], key: impl Fn(&Entry) -> K, f: D) -> Result<()>
+where
+    K: Eq + Hash,
+    D: Fn(&Entry) -> Vec<(String, Meta)> + Sync,
+{
+    let mut slot: HashMap<K, usize> = HashMap::new();
+    let mut first: Vec<usize> = Vec::new();
+    let which: Vec<usize> = entries
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            *slot.entry(key(e)).or_insert_with(|| {
+                first.push(i);
+                first.len() - 1
+            })
+        })
+        .collect();
+    let shared: &[Entry] = entries;
+    let got = try_map(&first, |&i| Ok::<_, Error>(f(&shared[i])))?;
+    for (e, w) in entries.iter_mut().zip(which) {
+        e.derived = got[w].clone();
+    }
+    Ok(())
 }
 
 impl Entry {

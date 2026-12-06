@@ -1189,6 +1189,18 @@ built in Rust (`py/datasets_item.rs`, through `_plane_rebuild`, no `__init__`). 
 (`tests/unit/data/plane/datasets/test_universal.py`); a slice item reads its slice only
 (`native/tests/test_datasets_index.py`, read-syscall bytes).
 
+Options (`datasets/options.rs`): the core reads every option by name, each one required (the
+Python shells pass the defaults, `rss_volume_pairing="slice_interleave"` included), and raises on
+a name no read asked for, so an option is served or refused, never ignored. `num_virtual_coils`,
+`svd_calibration_lines`, `kspace_percentile` and `log_scaling` are the chain's (the owner stores
+them unread): the shell raises on a non-default value where the chain does not apply it
+(normalization off; a coil mode other than `svd`). Build: `derive` runs once per distinct
+`(file, sliced)` over the distinct files on `scoped_par` threads, results in entry order; the index
+bytes are the same under 1 and 4 threads and in a forked child (`test_datasets_threads.py`). A
+declared shape the file's stored bytes cannot hold raises at open, before the item is allocated
+(`hdf5_data::check_stored`). The held cast raises on a pair it does not serve; it used to return the
+array unchanged (an `as_float` of bfloat16 or integer data came back in its own dtype).
+
 Throughput, `profile/dataset_universal.py`: one pass = every item once, batches returned as lists,
 median of 5 passes after a warm-up, fresh child per row, two runs (run 1 / run 2), i5-1145G7, warm
 page cache. Owner: `DataLoader` in-process (0) or with persistent worker processes, on h5py (default)
@@ -1304,6 +1316,10 @@ for a ruling:
   own name (no `sub-` label), so a split keyed on it would put one patient's T1 and FLAIR on different
   sides; the plane index groups by patient id. Not changed here (the split stays with its owner).
 - **Contrast-less file names.** The plane refuses one at construction; the owner at the item.
+- **Chain-owned options the owner ignores.** The owner's `UniversalMRIDataset` accepts
+  `num_virtual_coils`, `svd_calibration_lines`, `kspace_percentile` and `log_scaling` and never
+  reads them; the plane refuses a non-default value where no chain step applies it. A config that
+  sets one of them while its step is off builds under the owner and raises under the plane.
 
 ## Duplicates removed at the switch
 

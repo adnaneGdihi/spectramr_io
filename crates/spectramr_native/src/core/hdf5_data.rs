@@ -95,6 +95,32 @@ fn fill(out: &mut [u8], pattern: &[u8]) {
     }
 }
 
+/// Refuses a compact or written contiguous dataset whose stored bytes cannot hold its declared
+/// shape; `Hdf5Source::open` calls it so the refusal comes before any output is allocated.
+pub fn check_stored(file: &File, plan: &Plan) -> Result<()> {
+    let total = plan
+        .shape
+        .iter()
+        .try_fold(plan.elem.size() as u64, |acc, &n| acc.checked_mul(n))
+        .ok_or_else(|| Error::Io(format!("{}: extent {:?} overflows", plan.name, plan.shape)))?;
+    match &plan.layout {
+        Layout::Compact(data) if (data.len() as u64) < total => Err(Error::Io(format!(
+            "compact data holds {} bytes, expected {total}",
+            data.len()
+        ))),
+        Layout::Contiguous(Some(at), size) => {
+            let file_len = file.metadata().map_err(|e| Error::Io(e.to_string()))?.len();
+            if *size < total || at.checked_add(total).is_none_or(|end| end > file_len) {
+                return Err(Error::Io(format!(
+                    "contiguous data of {size} bytes at {at} cannot hold {total} (file {file_len})"
+                )));
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Reads the box `sel` of `plan`'s dataset into `out`, which holds exactly that box, C-ordered.
 /// `id` is `file`'s identity, the key its decoded chunks are cached under.
 pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -> Result<()> {
@@ -129,29 +155,15 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
         )));
     }
     let zero = vec![0u64; shape.len()];
-    let total = bytes_of(shape)?;
+    check_stored(file, plan)?;
     let b = |x: u64| x as usize * es as usize;
     match &plan.layout {
         Layout::Contiguous(None, _) => fill(out, unwritten(plan)?),
-        Layout::Compact(data) => {
-            if (data.len() as u64) < total {
-                return Err(Error::Io(format!(
-                    "compact data holds {} bytes, expected {total}",
-                    data.len()
-                )));
-            }
-            runs(shape, &start, &count, &zero, &count, |s, t, n| {
-                out[b(t)..b(t + n)].copy_from_slice(&data[b(s)..b(s + n)]);
-                Ok(())
-            })?
-        }
-        Layout::Contiguous(Some(at), size) => {
-            let file_len = file.metadata().map_err(|e| Error::Io(e.to_string()))?.len();
-            if *size < total || at.checked_add(total).is_none_or(|end| end > file_len) {
-                return Err(Error::Io(format!(
-                    "contiguous data of {size} bytes at {at} cannot hold {total} (file {file_len})"
-                )));
-            }
+        Layout::Compact(data) => runs(shape, &start, &count, &zero, &count, |s, t, n| {
+            out[b(t)..b(t + n)].copy_from_slice(&data[b(s)..b(s + n)]);
+            Ok(())
+        })?,
+        Layout::Contiguous(Some(at), _) => {
             runs(shape, &start, &count, &zero, &count, |s, t, n| {
                 file.read_exact_at(&mut out[b(t)..b(t + n)], at + s * es)
                     .map_err(|e| Error::Io(format!("contiguous read: {e}")))
