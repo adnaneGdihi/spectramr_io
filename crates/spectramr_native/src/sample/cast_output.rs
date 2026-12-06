@@ -9,13 +9,18 @@
 //!   numpy gives on x86 and the owner writes) and a float16 bound that rounds past the range
 //!   (float16(32767) is 32768, float16(65535) is inf).
 //!
+//! A contiguous native-endian view of a float32/float64 or integer source takes the typed path
+//! (`cast_output_fast.rs`); every other view goes element by element here.
+//!
 //! Peak memory: one `CHUNK` of source elements when the view is not C-contiguous.
 
 use super::super::core::dtype::{BoolByte, DType};
 use super::super::core::error::{Error, Result};
 use super::super::core::half::F16;
+use super::super::core::scoped_par;
 use super::super::core::strided::View;
 use super::super::kernels::math::elementwise::same_len;
+use super::cast_output_fast as fast;
 
 const CHUNK: usize = 1 << 14;
 const RNE: f64 = 6_755_399_441_055_744.0;
@@ -212,6 +217,15 @@ fn to_f16(v: Val) -> F16 {
     }
 }
 
+fn to_f64(v: Val) -> f64 {
+    match v {
+        Val::Int(i) => i as f64,
+        Val::H(h) => h.to_f64(),
+        Val::S(s) => f64::from(s),
+        Val::D(d) => d,
+    }
+}
+
 fn to_f32(v: Val) -> f32 {
     match v {
         Val::Int(i) => int_f32(i),
@@ -273,14 +287,41 @@ fn by_source<D>(
 
 /// Cast every element of `view` (dtype `src`, big-endian when `big`) into `out`, in C order.
 pub fn cast(view: &View, src: DType, big: bool, nan: NanRule, out: Out) -> Result<()> {
+    cast_threads(view, src, big, nan, out, None, scoped_par::threads()?)
+}
+
+/// [`cast`] of `x.astype(float64) * scale + offset` when `affine` is set (numpy's two roundings,
+/// so the cast sees a float64), on `threads` threads (typed path only; bytes independent of it).
+pub fn cast_threads(
+    view: &View,
+    src: DType,
+    big: bool,
+    nan: NanRule,
+    mut out: Out,
+    affine: Option<(f64, f64)>,
+    threads: usize,
+) -> Result<()> {
     let t = target_name(&out);
     let ib = bounds(&out);
-    check(src, t, ib)?;
+    let seen = if affine.is_some() && !src.is_complex() {
+        DType::F64
+    } else {
+        src
+    };
+    check(seen, t, ib)?;
+    let narrow = ib.map_or((0, 0), |(lo, hi)| (lo as i32, hi as i32));
+    if !big && let Some(Ok(())) = fast::cast(view, src, nan, &mut out, narrow, affine, threads) {
+        return Ok(());
+    }
     let b = Bounds::new(ib.unwrap_or((0, 0)));
-    let int = move |v| to_int(v, b, nan, t);
+    let pre = move |v: Val| match affine {
+        None => v,
+        Some((s, o)) => Val::D(to_f64(v) * s + o),
+    };
+    let int = move |v| to_int(pre(v), b, nan, t);
     match out {
-        Out::F16(d) => by_source(view, src, big, d, |v| Ok(to_f16(v))),
-        Out::F32(d) => by_source(view, src, big, d, |v| Ok(to_f32(v))),
+        Out::F16(d) => by_source(view, src, big, d, |v| Ok(to_f16(pre(v)))),
+        Out::F32(d) => by_source(view, src, big, d, |v| Ok(to_f32(pre(v)))),
         Out::I16(d) => by_source(view, src, big, d, |v| int(v).map(|i| i as i16)),
         Out::U16(d) => by_source(view, src, big, d, |v| int(v).map(|i| i as u16)),
     }

@@ -9,6 +9,7 @@ pub mod array;
 pub mod batch;
 pub mod cast;
 pub mod cast_output;
+pub mod cast_output_fast;
 pub mod geometry;
 pub mod image;
 pub mod itk_grid;

@@ -46,36 +46,46 @@ fn lock<'a, 'py>(obj: &'a Bound<'py, PyAny>, dtype: DType) -> PyResult<Box<dyn H
 
 /// `(address, length)` of the memory that owns the array's bytes: the first array up the `base`
 /// chain that owns its data, or the buffer a non-array base exports (an object without one, as
-/// `as_strided`'s interface holder, is passed through by its own `base`); `None` when the chain
-/// names no owner (an array over foreign memory, a torch tensor's).
-fn owner_range(a: &Bound<'_, PyUntypedArray>) -> PyResult<Option<(usize, usize)>> {
+/// `as_strided`'s interface holder, is passed through by its own `base`). Where the chain names no
+/// owner (foreign memory, a torch tensor's), the last array on it is the bound: its creator set
+/// its extent, and every numpy view of it, `as_strided`'s included, hangs below it.
+fn owner_range(a: &Bound<'_, PyUntypedArray>) -> PyResult<(usize, usize)> {
     let mut cur = a.clone().into_any();
+    let mut last = a.clone();
     loop {
         if let Ok(arr) = cur.cast::<PyUntypedArray>() {
+            // SAFETY: a live ndarray's struct is valid to read under the GIL.
+            let data = unsafe { (*arr.as_array_ptr()).fields.data } as usize;
             if arr
                 .getattr("flags")?
                 .getattr("owndata")?
                 .extract::<bool>()?
             {
-                // SAFETY: a live ndarray's struct is valid to read under the GIL.
-                let data = unsafe { (*arr.as_array_ptr()).fields.data } as usize;
-                return Ok(Some((data, arr.getattr("nbytes")?.extract()?)));
+                return Ok((data, arr.getattr("nbytes")?.extract()?));
             }
+            last = arr.clone();
             let base = arr.getattr("base")?;
             if base.is_none() {
-                return Ok(None);
+                break;
             }
             cur = base;
             continue;
         }
         if let Ok(b) = PyUntypedBuffer::get(&cur) {
-            return Ok(Some((b.buf_ptr() as usize, b.len_bytes())));
+            return Ok((b.buf_ptr() as usize, b.len_bytes()));
         }
         match cur.getattr("base") {
             Ok(base) if !base.is_none() => cur = base,
-            _ => return Ok(None),
+            _ => break,
         }
     }
+    // SAFETY: as above.
+    let data = unsafe { (*last.as_array_ptr()).fields.data } as i128;
+    let item = last.dtype().itemsize();
+    let reach = extent(last.shape(), last.strides(), item).map_err(err)?;
+    Ok(reach.map_or((0, 0), |(lo, hi)| {
+        ((data + lo).max(0) as usize, (hi - lo) as usize)
+    }))
 }
 
 /// Borrow `obj` (a numpy array) without copying; the caller keeps `obj` alive. Raises when its
@@ -108,9 +118,8 @@ pub fn borrow<'a, 'py>(name: &str, obj: &'a Bound<'py, PyAny>) -> PyResult<Borro
                 .ok()
                 .filter(|&n| n <= isize::MAX as usize && start >= 0)
                 .ok_or_else(outside)?;
-            if let Some((own, len)) = owner_range(a)?
-                && (start < own as i128 || start + span as i128 > own as i128 + len as i128)
-            {
+            let (own, len) = owner_range(a)?;
+            if start < own as i128 || start + span as i128 > own as i128 + len as i128 {
                 return Err(outside());
             }
             (lo, span)
@@ -118,8 +127,8 @@ pub fn borrow<'a, 'py>(name: &str, obj: &'a Bound<'py, PyAny>) -> PyResult<Borro
     };
     let _lock = if big { None } else { Some(lock(obj, dtype)?) };
     // SAFETY: `[data + lo, data + lo + span)` is the checked extent of every element; it lies
-    // inside the owning array's or exporter's memory (checked above) or, where numpy names no
-    // owner, inside memory the array's creator vouched for. `obj` outlives `'a` and the bytes are
+    // inside the owning array's or exporter's memory, or, where numpy names no owner, inside the
+    // extent the outermost array's creator set (checked above). `obj` outlives `'a` and the bytes are
     // only read, under numpy's shared borrow for native byte order.
     let bytes = unsafe {
         if span == 0 {

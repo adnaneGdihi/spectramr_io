@@ -48,6 +48,15 @@ def test_a_bytes_backed_array_is_checked_against_the_buffer(tmp_path):
         native.write_npy(tmp_path / "y.npy", as_strided(a, shape=(8,), strides=(4,)))
 
 
+@pytest.mark.parametrize("write", WRITERS)
+def test_foreign_memory_is_bounded_by_the_array_its_creator_made(tmp_path, write):
+    torch = pytest.importorskip("torch")
+    a = torch.arange(16, dtype=torch.float32).numpy()  # base is the tensor: no numpy owner
+    write(tmp_path, a[::2])
+    with pytest.raises(ValueError, match="outside"):
+        write(tmp_path, as_strided(a[4:8], shape=(16,), strides=(4,)))
+
+
 def test_a_zip_name_past_16_bits_raises_and_writes_nothing(tmp_path):
     with pytest.raises(ValueError, match="65531"):
         native.write_npz(tmp_path / "x.npz", {"k" * 65532: np.zeros(1)})

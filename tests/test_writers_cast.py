@@ -63,6 +63,7 @@ def layouts(a):
         "zero_d": m[0, 0, 0, ...],
         "empty": m[:, :0],
         "big": m.astype(m.dtype.newbyteorder(">")),
+        "unaligned": np.frombuffer(b"\0" + m.tobytes(), m.dtype, offset=1).reshape(m.shape),
     }
 
 

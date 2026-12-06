@@ -2,9 +2,11 @@
 
 Each (case, side) runs in its own child process, so ``ru_maxrss`` is that writer's peak alone
 (the owner's includes its torch import). MiB/s is input bytes over the median wall time of
-``--reps`` writes after one warm-up. Inputs: a 320x320x32 float32 volume and a (16, 320, 320)
+``--reps`` writes after one warm-up. Inputs: a 320x320x32 float32 (``cast64_*``: float64) volume
+and a (16, 320, 320)
 complex64 k-space volume (``k_export``: written twice, as pred and target, plus a uint8 mask; the
-MiB/s counts one copy); ``cast_*`` is ``WriterService.cast`` of the volume (no file). Writes go to
+MiB/s counts one copy); ``k_volume`` is ``KSpaceVolumeExporter`` over 32 such slices (MiB/s: pred); ``cast*`` is ``WriterService.cast`` of the volume (no file), next to
+``copy`` (``a.copy()``, the bandwidth floor) and ``plane1`` (``RAYON_NUM_THREADS=1``). Writes go to
 ``--out`` (not /tmp, which is a small tmpfs here).
 
 usage: python native/profile/writers_bench.py --out DIR [--reps 7] [--cases vol_nii,...]
@@ -13,6 +15,7 @@ usage: python native/profile/writers_bench.py --out DIR [--reps 7] [--cases vol_
 from __future__ import annotations
 
 import argparse
+import os
 import platform
 import resource
 import statistics
@@ -33,13 +36,28 @@ SUFFIX = {
     "k_export": ".h5",
     "cast_i16": "",
     "cast_f16": "",
+    "cast64_i16": "",
+    "cast64_u16": "",
+    "k_volume": "",
 }
+CASTS = {"cast_i16": "int16", "cast_f16": "float16", "cast64_i16": "int16", "cast64_u16": "uint16"}
+# Cast cases add a numpy copy of the input (the bandwidth floor) and the plane on one thread.
+CAST_SIDES = ("copy", "owner", "plane", "plane1")
 
 
 def _input(case: str) -> np.ndarray:
     r = np.random.default_rng(0)
+    if case == "k_volume":  # 32 slices of (16, 320, 320) complex64, built a slice at a time
+        a = np.empty((32, 16, 320, 320), np.complex64)
+        for s in a:
+            s.real, s.imag = (
+                r.standard_normal(s.shape, np.float32),
+                r.standard_normal(s.shape, np.float32),
+            )
+        return a
     if case.startswith(("vol", "cast")):
-        return r.standard_normal((320, 320, 32)).astype(np.float32)
+        a = r.standard_normal((320, 320, 32)) * 1e3
+        return a if case.startswith("cast64") else a.astype(np.float32)
     shape = (16, 320, 320)
     return (r.standard_normal(shape) + 1j * r.standard_normal(shape)).astype(np.complex64)
 
@@ -61,12 +79,33 @@ def _export(side: str, path: Path, a: np.ndarray):
     )
 
 
+def _volume(side: str, path: Path, a: np.ndarray):
+    """``KSpaceVolumeExporter``: 32 slices of pred, target (the same array) and a mask, one file."""
+    if side == "owner":
+        from spectramr.data.writers.kspace_export import KSpaceVolumeExporter
+    else:
+        from spectramr.data.plane.writers.kspace_export import KSpaceVolumeExporter
+    mask = np.abs(a[:, 0]) > 1
+
+    def run():
+        ex = KSpaceVolumeExporter(path, {"run": "bench"})
+        for i in range(a.shape[0]):
+            ex.add("R4", "vol", i, a[i], a[i], mask[i], {})
+        ex.finish()
+
+    return run
+
+
 def _call(case: str, side: str, path: Path, a: np.ndarray):
     suffix = SUFFIX[case]
+    if case == "k_volume":
+        return _volume(side, path, a)
     if case == "k_export":
         return _export(side, path, a)
     if case.startswith("cast"):
-        dtype = {"cast_i16": "int16", "cast_f16": "float16"}[case]
+        dtype = CASTS[case]
+        if side == "copy":
+            return lambda: a.copy()
         if side == "owner":
             from spectramr.data.writers.service import WriterService
 
@@ -97,6 +136,7 @@ def _child(case: str, side: str, out: Path, reps: int) -> None:
     a = _input(case)
     path = out / f"{case}_{side}{SUFFIX[case]}"
     call = _call(case, side, path, a)
+    base = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
     call()
     times = []
     for _ in range(reps):
@@ -107,7 +147,7 @@ def _child(case: str, side: str, out: Path, reps: int) -> None:
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
     print(
         f"{case:10s} {side:6s} {a.nbytes / 2**20 / med:7.0f} MiB/s {med * 1e3:8.1f} ms "
-        f"peak {rss:5.0f} MiB size {path.stat().st_size if path.exists() else 0}"
+        f"peak {rss:5.0f} MiB (before the first call {base:5.0f}) size {path.stat().st_size if path.exists() else 0}"
     )
 
 
@@ -133,7 +173,7 @@ def main() -> None:
     for case in args.cases.split(","):
         if case not in SUFFIX:
             raise SystemExit(f"unknown case {case!r}; known: {', '.join(SUFFIX)}")
-        for side in ("owner", "plane"):
+        for side in CAST_SIDES if case in CASTS else ("owner", "plane"):
             cmd = [
                 sys.executable,
                 __file__,
@@ -145,7 +185,8 @@ def main() -> None:
                 case,
                 side,
             ]
-            subprocess.run(cmd, check=True)
+            env = {**os.environ, "RAYON_NUM_THREADS": "1"} if side == "plane1" else None
+            subprocess.run(cmd, check=True, env=env)
 
 
 if __name__ == "__main__":
