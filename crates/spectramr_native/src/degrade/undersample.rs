@@ -35,6 +35,7 @@
 use std::ops::Range;
 
 use super::super::core::error::{Error, Result};
+use super::super::kernels::select::peak_abs;
 use super::super::masks::rules::{py_round, py_slice};
 use super::draws::Kind;
 use super::kspace::{Mul, Per, grid, through_kspace, unit_freqs};
@@ -235,13 +236,7 @@ pub(super) fn vd_2d(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let mut p = grid(h, w, ctx.threads, |y, x| {
         (1.0 + (kx[x] * kx[x] + ky[y] * ky[y]).sqrt()).powf(-alpha as f32)
     })?;
-    let top = p.iter().fold(f32::NEG_INFINITY, |m, &v| {
-        if v.is_nan() || m.is_nan() {
-            f32::NAN
-        } else {
-            m.max(v)
-        }
-    });
+    let top = peak_abs(&p, |v| v, 0.0);
     p.iter_mut().for_each(|v| *v /= top);
     let n = (h * w) as f64;
     let n_dc = (h.min(5) * w.min(5)) as f64;

@@ -33,6 +33,7 @@ fn support(mag: impl Fn(usize) -> f32, shape: [usize; 4]) -> Vec<(f32, f32)> {
                         .sum()
                 })
                 .collect();
+            // Not peak_abs: the profile is float64 sums, and a float32 peak would move the 10 % cut.
             let top = prof.iter().fold(f64::NEG_INFINITY, |m, &v| {
                 if v.is_nan() || m.is_nan() {
                     f64::NAN
