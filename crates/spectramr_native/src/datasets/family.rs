@@ -38,6 +38,9 @@ fn build<F: Family + 'static>(o: &Options<'_>) -> Result<Box<dyn Family>> {
 }
 
 const REGISTRY: &[(&str, Build)] = &[
+    ("flow_synthetic", build::<super::flow::Flow>),
+    ("pde_burgers", build::<super::burgers::Burgers>),
+    ("pde_darcy", build::<super::darcy::Darcy>),
     ("universal_fastmri_h5", build::<super::kspace_h5::Universal>),
     ("m4raw_repetition", build::<super::m4raw::M4Raw>),
     ("m4raw_triplet", build::<super::m4raw_triplet::Triplet>),

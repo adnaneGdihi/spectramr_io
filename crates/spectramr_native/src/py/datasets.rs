@@ -16,11 +16,26 @@ use super::datasets_item::{Classes, subject};
 use super::plane::err;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyTuple};
+use pyo3::types::{PyBytes, PyList, PyTuple};
 
-/// A dataset entry or option value (`meta_in` never answers `None` when not strict).
+/// A dataset entry value (`meta_in` never answers `None` when not strict).
 fn loose(v: &Bound<'_, PyAny>) -> PyResult<Meta> {
     Ok(meta_in(v, false)?.unwrap_or(Meta::None))
+}
+
+/// An option value: an entry value, or a Python float (an item stamps no float, an option may).
+fn option_in(v: &Bound<'_, PyAny>) -> PyResult<Meta> {
+    if let Ok(f) = v.cast::<pyo3::types::PyFloat>() {
+        return Ok(Meta::Float(f.value()));
+    }
+    if let Ok(l) = v.cast::<PyList>() {
+        return l
+            .iter()
+            .map(|x| option_in(&x))
+            .collect::<PyResult<_>>()
+            .map(Meta::List);
+    }
+    loose(v)
 }
 
 fn pairs_in<T>(
@@ -62,7 +77,7 @@ impl DatasetIndex {
         entries: &Bound<'_, PyAny>,
         options: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
-        let options = pairs_in(options, loose)?;
+        let options = pairs_in(options, option_in)?;
         let mut out = Vec::new();
         for e in entries.try_iter()? {
             let e = e?;
