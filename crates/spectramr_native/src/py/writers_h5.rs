@@ -194,13 +194,10 @@ fn write_h5(
         attrs: &pairs,
         object_attrs: &object_attrs,
     };
-    hdf5_writer::check(&datasets, &pairs).map_err(err)?;
-    py.detach(|| {
-        publish(&path, |out| {
-            hdf5_writer::write_with(out, &contents, threads)
-        })
-    })
-    .map_err(err)
+    // Checked before the temp file exists; the write uses what the check decided.
+    let plan = hdf5_writer::plan(&contents).map_err(err)?;
+    py.detach(|| publish(&path, |out| hdf5_writer::write_plan(out, &plan, threads)))
+        .map_err(err)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

@@ -12,7 +12,6 @@ use super::dtype::DType;
 use super::error::{Error, Result};
 use super::hdf5_types::{type_message, vlen_string_message};
 use super::hdf5_writer_chunks::{write_btree, write_chunks};
-use super::hdf5_writer_groups::Tree;
 use super::hdf5_writer_meta::{
     Header, SUPERBLOCK_LEN, UNDEF, chunked_layout, contiguous_layout, heap, pipeline, superblock,
 };
@@ -20,8 +19,7 @@ use super::publish::{BUF, Counted, write_err};
 use super::strided::View;
 use std::io::{Seek, SeekFrom, Write};
 
-use super::hdf5_writer_check::chunk_shape;
-pub use super::hdf5_writer_check::{MAX_RANK, check, text_len};
+pub use super::hdf5_writer_check::{MAX_RANK, Plan, plan, text_len};
 pub use super::hdf5_writer_chunks::Filters;
 
 /// How a dataset is stored.
@@ -59,19 +57,22 @@ pub enum Attr<'a> {
     },
 }
 
-fn write_data<W: Write>(c: &mut Counted<W>, d: &Dataset, threads: usize) -> Result<Header> {
+fn write_data<W: Write>(
+    c: &mut Counted<W>,
+    d: &Dataset,
+    (dtype, dims): (&[u8], &Option<Vec<u32>>),
+    threads: usize,
+) -> Result<Header> {
     let view = d.view;
-    let dtype = type_message(d.dtype, d.big)?;
-    let (layout, pipe) = match &d.storage {
-        Storage::Contiguous => {
+    let (layout, pipe) = match (&d.storage, dims) {
+        (Storage::Contiguous, None) => {
             let size = (view.len() * view.item()) as u64;
             let addr = if size == 0 { UNDEF } else { c.n };
             view.stream(c, BUF, |_| {})
                 .map_err(write_err("dataset data"))?;
             (contiguous_layout(addr, size), Vec::new())
         }
-        Storage::Chunked { chunks, filters } => {
-            let dims = chunk_shape(d, chunks)?;
+        (Storage::Chunked { filters, .. }, Some(dims)) => {
             let usize_dims: Vec<usize> = dims.iter().map(|&x| x as usize).collect();
             let mut pos = c.n;
             let entries = write_chunks(c, &mut pos, view, &usize_dims, *filters, threads)?;
@@ -79,12 +80,18 @@ fn write_data<W: Write>(c: &mut Counted<W>, d: &Dataset, threads: usize) -> Resu
             let item = view.item() as u32;
             let shuffle = filters.shuffle.then_some(item);
             (
-                chunked_layout(root, &dims, item),
+                chunked_layout(root, dims, item),
                 pipeline(shuffle, filters.deflate),
             )
         }
+        _ => {
+            return Err(Error::Value(format!(
+                "dataset {:?}: its storage does not match its plan",
+                d.name
+            )));
+        }
     };
-    Header::dataset(view.shape(), &dtype, &layout, &pipe)
+    Header::dataset(view.shape(), dtype, &layout, &pipe)
 }
 
 /// Write `datasets` (h5py paths: intermediate groups created) and the root `attrs` as one file.
@@ -94,16 +101,13 @@ pub fn write<W: Write + Seek>(
     attrs: &[(&str, Attr)],
     threads: usize,
 ) -> Result<()> {
-    write_with(
-        out,
-        &Contents {
-            datasets,
-            strings: &[],
-            attrs,
-            object_attrs: &[],
-        },
-        threads,
-    )
+    let contents = Contents {
+        datasets,
+        strings: &[],
+        attrs,
+        object_attrs: &[],
+    };
+    write_plan(out, &plan(&contents)?, threads)
 }
 
 /// A scalar variable-length string dataset (`f[name] = "..."`): its bytes and whether `str` (UTF-8).
@@ -174,30 +178,16 @@ fn texts<'a>(list: &'a [(&str, Attr)]) -> impl Iterator<Item = &'a [u8]> {
         .filter(|v| !v.is_empty())
 }
 
-/// [`write`] of a whole [`Contents`]. Heap order: root attributes, each object's attributes
-/// (in `object_attrs` order), then the string datasets' values.
-pub fn write_with<W: Write + Seek>(out: W, f: &Contents, threads: usize) -> Result<()> {
-    check(f.datasets, f.attrs)?;
-    let mut names: Vec<&str> = f.datasets.iter().map(|d| d.name).collect();
-    names.extend(f.strings.iter().map(|t| t.name));
-    let tree = Tree::new(&names)?;
-    for (owner, list) in f.object_attrs {
-        if !names.contains(owner) {
-            return Err(Error::Key(format!(
-                "attributes for {owner:?}, which is not written"
-            )));
-        }
-        check(&[], list)?;
-    }
-    for t in f.strings {
-        text_len(t.name, t.value.len())?;
-    }
+/// Write a checked [`Plan`] of a whole [`Contents`]. Heap order: root attributes, each object's
+/// attributes (in `object_attrs` order), then the string datasets' values.
+pub fn write_plan<W: Write + Seek>(out: W, p: &Plan, threads: usize) -> Result<()> {
+    let (f, names) = (p.contents, &p.names);
     let mut c = Counted::new(out);
     c.write_all(&[0u8; SUPERBLOCK_LEN])
         .map_err(write_err("superblock"))?;
     let mut headers = Vec::with_capacity(names.len());
-    for d in f.datasets {
-        headers.push(write_data(&mut c, d, threads)?);
+    for ((d, t), k) in f.datasets.iter().zip(&p.types).zip(&p.chunks) {
+        headers.push(write_data(&mut c, d, (t, k), threads)?);
     }
     let mut stored: Vec<&[u8]> = texts(f.attrs).collect();
     for (_, list) in f.object_attrs {
@@ -245,7 +235,7 @@ pub fn write_with<W: Write + Seek>(out: W, f: &Contents, threads: usize) -> Resu
         let k = names
             .iter()
             .position(|n| n == owner)
-            .expect("checked above");
+            .expect("checked by plan");
         headers[k].attribute_info()?;
         put_attrs(&mut headers[k], list, heap_at, &mut next)?;
     }
@@ -255,7 +245,7 @@ pub fn write_with<W: Write + Seek>(out: W, f: &Contents, threads: usize) -> Resu
         c.write_all(&h.finish()?)
             .map_err(write_err("object header"))?;
     }
-    let links = tree.write(&mut c, &addrs)?;
+    let links = p.tree.write(&mut c, &addrs)?;
     let mut group = Header::group(&links, !f.attrs.is_empty())?;
     group.append(root);
     let root_at = c.n;

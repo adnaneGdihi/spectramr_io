@@ -1,15 +1,15 @@
-//! The checks `hdf5_writer::write` makes before its first byte: dataset and attribute names,
+//! The checks `hdf5_writer::write_plan` relies on, made once before its first byte: dataset and attribute names,
 //! element types, ranks, chunk shapes, deflate levels and string lengths, as h5py and libhdf5
 //! refuse them.
 
 use super::error::{Error, Result};
 use super::hdf5_types::type_message;
-use super::hdf5_writer::{Attr, Dataset, Storage};
+use super::hdf5_writer::{Attr, Contents, Dataset, Storage};
 use super::hdf5_writer_chunks::guess_chunk;
 use super::hdf5_writer_groups::Tree;
 
 /// The chunk shape h5py would use, checked as h5py and libhdf5 check it.
-pub(super) fn chunk_shape(d: &Dataset, given: &Option<Vec<usize>>) -> Result<Vec<u32>> {
+fn chunk_shape(d: &Dataset, given: &Option<Vec<usize>>) -> Result<Vec<u32>> {
     let shape = d.view.shape();
     let chunks = match given {
         None => guess_chunk(shape, d.view.item())?,
@@ -62,10 +62,17 @@ pub fn text_len(name: &str, n: usize) -> Result<()> {
 /// libhdf5's `H5S_MAX_RANK`; the dataspace message stores the rank in one byte.
 pub const MAX_RANK: usize = 32;
 
-/// Every check `write` makes before its first byte: names, element types, chunk shapes, levels.
-pub fn check(datasets: &[Dataset], attrs: &[(&str, Attr)]) -> Result<()> {
-    let names: Vec<&str> = datasets.iter().map(|d| d.name).collect();
-    Tree::new(&names)?;
+/// A [`Contents`] checked once: the link tree over every written name, and each dataset's type
+/// message and chunk shape, which `write_plan` uses without deciding them again.
+pub struct Plan<'a> {
+    pub(super) contents: &'a Contents<'a>,
+    pub(super) names: Vec<&'a str>,
+    pub(super) tree: Tree<'a>,
+    pub(super) types: Vec<Vec<u8>>,
+    pub(super) chunks: Vec<Option<Vec<u32>>>,
+}
+
+fn attrs_ok(attrs: &[(&str, Attr)]) -> Result<()> {
     for (name, a) in attrs {
         attr_name(name)?;
         match a {
@@ -88,25 +95,6 @@ pub fn check(datasets: &[Dataset], attrs: &[(&str, Attr)]) -> Result<()> {
             }
         }
     }
-    for d in datasets {
-        type_message(d.dtype, d.big)?;
-        if d.view.shape().len() > MAX_RANK {
-            return Err(Error::Value(format!(
-                "dataset {:?} has rank {}; HDF5 holds at most {MAX_RANK} dimensions",
-                d.name,
-                d.view.shape().len()
-            )));
-        }
-        if let Storage::Chunked { chunks, filters } = &d.storage {
-            chunk_shape(d, chunks)?;
-            if filters.deflate.is_some_and(|l| l > 9) {
-                return Err(Error::Value(format!(
-                    "GZIP setting must be an integer from 0-9, not {:?}",
-                    filters.deflate
-                )));
-            }
-        }
-    }
     if attrs.len() > u16::MAX as usize {
         return Err(Error::Value(format!(
             "{} attributes exceed 65535",
@@ -114,4 +102,55 @@ pub fn check(datasets: &[Dataset], attrs: &[(&str, Attr)]) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+/// Every check the write makes before its first byte: names, element types, ranks, chunk shapes,
+/// levels, attributes and string lengths.
+pub fn plan<'a>(f: &'a Contents<'a>) -> Result<Plan<'a>> {
+    let mut names: Vec<&str> = f.datasets.iter().map(|d| d.name).collect();
+    names.extend(f.strings.iter().map(|t| t.name));
+    let tree = Tree::new(&names)?;
+    attrs_ok(f.attrs)?;
+    let (mut types, mut chunks) = (Vec::new(), Vec::new());
+    for d in f.datasets {
+        types.push(type_message(d.dtype, d.big)?);
+        if d.view.shape().len() > MAX_RANK {
+            return Err(Error::Value(format!(
+                "dataset {:?} has rank {}; HDF5 holds at most {MAX_RANK} dimensions",
+                d.name,
+                d.view.shape().len()
+            )));
+        }
+        chunks.push(match &d.storage {
+            Storage::Contiguous => None,
+            Storage::Chunked { chunks, filters } => {
+                let dims = chunk_shape(d, chunks)?;
+                if filters.deflate.is_some_and(|l| l > 9) {
+                    return Err(Error::Value(format!(
+                        "GZIP setting must be an integer from 0-9, not {:?}",
+                        filters.deflate
+                    )));
+                }
+                Some(dims)
+            }
+        });
+    }
+    for (owner, list) in f.object_attrs {
+        if !names.contains(owner) {
+            return Err(Error::Key(format!(
+                "attributes for {owner:?}, which is not written"
+            )));
+        }
+        attrs_ok(list)?;
+    }
+    for t in f.strings {
+        text_len(t.name, t.value.len())?;
+    }
+    Ok(Plan {
+        contents: f,
+        names,
+        tree,
+        types,
+        chunks,
+    })
 }
