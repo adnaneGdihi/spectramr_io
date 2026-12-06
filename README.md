@@ -852,7 +852,7 @@ one-slice, marker-free twin (`motion_amplitude_mm`, `motion_frequency`, `elastic
 `degradation_schedule_power`, `per_channel_marker_prior`, `coherent_3d_motion`), taken only at
 their default (`motion_type`, `motion_composite`, `noise_covariance`, `voxel_spacing_source`,
 `voxel_spacing_mm`, `marker_is_water_only`), or refused: `snr_range` (a tuple, which the option
-parser does not take) and the source's own keys, as the binder refuses them.
+parser does not take) and the source's own keys, as the binder refuses them. `degrade_twin_defaults()` returns every native default under the Python name it mirrors (the kwargs, the `snr_range` ends, the clean anchor and the stage functions' unpassed kwargs); `tests/test_degrade_twin_defaults.py` compares them with the live twin and fails on a twin kwarg or an unpassed stage kwarg the plane does not place.
 
 flow_voids reads `x` and writes `out` in one pass (`mul_field_threads(Some(x))`, which copies a
 16 Ki-element piece and runs the same in-place loop, so the NaN signs of a complex product do not

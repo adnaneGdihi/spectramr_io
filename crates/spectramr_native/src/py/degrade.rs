@@ -1,5 +1,5 @@
-//! Python bindings of `degrade/`: `degrade_into` (the entry point), `degrade_seed` and
-//! `degrade_table`. `x` is the loader's canonical `(slices, C, PE, RO)`, complex64 or float32;
+//! Python bindings of `degrade/`: `degrade_into` (the entry point), `degrade_seed`,
+//! `degrade_table` and `degrade_twin_defaults`. `x` is the loader's canonical `(slices, C, PE, RO)`, complex64 or float32;
 //! `out` has its shape and dtype and does not overlap it. The GIL is released around the kernel.
 
 use super::super::degrade::{self, Call, Data, DataMut, Draws, Opt, Pool, Source, Status};
@@ -10,6 +10,7 @@ use numpy::{PyReadonlyArrayDyn, PyReadwriteArrayDyn};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt};
+use std::collections::HashMap;
 
 /// `(source, axis)` at severity `theta` on `x` into `out`, seeded from `master_seed` as the owner
 /// seeds it. `options` are the axis kwargs (numbers, strings or `None`); `draws` maps a draw name
@@ -179,8 +180,28 @@ fn degrade_table() -> Vec<(&'static str, &'static str, String)> {
         .collect()
 }
 
+/// The plane's twin defaults: `(numbers, reprs, inert, owned)`, each keyed by the Python name it
+/// mirrors (`twin_kwargs.rs`; a test compares them with the live twin).
+#[pyfunction]
+#[allow(clippy::type_complexity)]
+fn degrade_twin_defaults() -> (
+    HashMap<&'static str, f64>,
+    HashMap<&'static str, String>,
+    Vec<&'static str>,
+    Vec<&'static str>,
+) {
+    let d = degrade::twin_defaults();
+    (
+        d.numbers.into_iter().collect(),
+        d.reprs.into_iter().collect(),
+        d.inert,
+        d.owned,
+    )
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(degrade_into, m)?)?;
     m.add_function(wrap_pyfunction!(degrade_seed, m)?)?;
+    m.add_function(wrap_pyfunction!(degrade_twin_defaults, m)?)?;
     m.add_function(wrap_pyfunction!(degrade_table, m)?)
 }

@@ -81,6 +81,7 @@ use num_complex::Complex;
 pub use draws::Draws;
 pub use inputs::Inputs;
 pub use table::{Source, Status, names, status};
+pub use twin_kwargs::{TwinDefaults, twin_defaults};
 
 pub type C32 = Complex<f32>;
 

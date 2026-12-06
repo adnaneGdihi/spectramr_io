@@ -26,7 +26,8 @@ use super::kspace::{Steps, centred_freqs, cis, fft2c, planes};
 use super::noise::{add_scaled, floor_at, sample_rms, sample_rms_floor};
 use super::{Applied, C32, Ctx};
 
-const AMPLITUDE: f32 = 5.0;
+/// `spike_amplitude`, the spike stage's default (`simulate_spike_noise`).
+pub(super) const AMPLITUDE: f32 = 5.0;
 
 pub(super) fn spike_noise(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let (given, max_p) = ctx.endpoint_override("spike", "probability", "max_probability", 0.05)?;

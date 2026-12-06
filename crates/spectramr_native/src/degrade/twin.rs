@@ -42,6 +42,12 @@ use super::{
 /// `RECEIVER_SNR_CLEAN_DB`, the receiver noise's clean anchor (`receiver_noise.py`).
 pub(super) const CLEAN_DB: f64 = 96.9897;
 
+/// The twin's default `snr_range`, `(snr_min, snr_max)` dB; the option parser takes no tuple.
+pub(super) const SNR_DB: (f64, f64) = (6.9897, 21.9897);
+
+/// `magic_angle_tissue_class`'s default.
+pub(super) const TISSUE_CLASS: &str = "msk";
+
 /// The stages in the order `_native_stages` applies them.
 const ORDER: [&str; 14] = [
     "motion",
@@ -89,7 +95,10 @@ fn stage_opts(ctx: &Ctx, stage: &str) -> Result<Vec<(String, Opt)>> {
             num("collagen_fraction", l("magic_angle_collagen_fraction")?),
             (
                 "tissue_class".to_owned(),
-                Opt::Str(ctx.opt_str("magic_angle_tissue_class", "msk")?.to_owned()),
+                Opt::Str(
+                    ctx.opt_str("magic_angle_tissue_class", TISSUE_CLASS)?
+                        .to_owned(),
+                ),
             ),
         ],
         "b0" => vec![num("max_strength", l("b0_strength")?)],
@@ -194,7 +203,7 @@ fn run_stage(sub: &Ctx, twin: &Ctx, stage: &str, buf: &mut [C32], n_noise: u64) 
         "spike_noise" => _ = interference::spike_noise(sub, buf)?,
         "noise" => {
             let u = sub.draw("u", Kind::Uniform, 1, 1)?.sample(0)?[0];
-            let (lo, hi) = (6.9897f32, 21.9897f32);
+            let (lo, hi) = (SNR_DB.0 as f32, SNR_DB.1 as f32);
             let target = lo + u * (hi - lo);
             let opts = [
                 num("snr_max_db", CLEAN_DB),

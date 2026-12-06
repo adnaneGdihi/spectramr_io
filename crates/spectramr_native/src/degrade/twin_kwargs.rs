@@ -3,9 +3,12 @@
 
 use super::super::core::error::{Error, Result};
 use super::Opt;
+use super::interference::AMPLITUDE;
+use super::twin::{CLEAN_DB, SNR_DB, TISSUE_CLASS};
+use super::{chemical, geowarp};
 
 /// The twin kwargs a stage reads, with `DigitalTwinConfig`'s default (a test reads them live).
-pub(super) const LEVELS: [(&str, f64); 18] = [
+pub(super) const LEVELS: [(&str, f64); 20] = [
     ("motion_severity", 1.0),
     ("max_translation_mm", 5.0),
     ("max_rotation", 0.05),
@@ -24,6 +27,8 @@ pub(super) const LEVELS: [(&str, f64); 18] = [
     ("center_fraction", 0.08),
     ("b1_strength", 0.2),
     ("crosstalk_fraction", 0.05),
+    ("rf_zipper_location", 0.75),
+    ("rf_zipper_intensity", 0.15),
 ];
 
 /// Kwargs a one-slice, marker-free twin never reads (accepted, as the owner accepts them).
@@ -95,4 +100,53 @@ pub(super) fn check_opts(axis: &str, opts: &[(String, Opt)]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Stage-function kwargs the twin leaves at `None` and the stages run without.
+const ABSENT: [&str; 4] = [
+    "simulate_chemical_shift.b0_T",
+    "simulate_chemical_shift.bw_per_pixel_hz",
+    "simulate_chemical_shift.fat_fraction_map",
+    "simulate_gradient_nonlinearity.sh_coefficients",
+];
+
+/// The plane's twin defaults, each under the Python name it mirrors.
+pub struct TwinDefaults {
+    /// Numeric defaults: the [`LEVELS`], the `snr_range` ends, the clean anchor and the stage
+    /// functions' own defaults (`<function>.<kwarg>`).
+    pub numbers: Vec<(&'static str, f64)>,
+    /// Defaults compared as Python reprs: the [`FIXED`] kwargs, the tissue class and [`ABSENT`].
+    pub reprs: Vec<(&'static str, String)>,
+    pub inert: Vec<&'static str>,
+    pub owned: Vec<&'static str>,
+}
+
+pub fn twin_defaults() -> TwinDefaults {
+    let mut numbers = LEVELS.to_vec();
+    numbers.extend([
+        ("snr_min", SNR_DB.0),
+        ("snr_max", SNR_DB.1),
+        ("RECEIVER_SNR_CLEAN_DB", CLEAN_DB),
+        ("simulate_spike_noise.spike_amplitude", f64::from(AMPLITUDE)),
+        (
+            "simulate_chemical_shift.fat_fraction",
+            chemical::FAT_FRACTION,
+        ),
+        (
+            "simulate_gradient_nonlinearity.max_order",
+            f64::from(geowarp::gnl_max_order()),
+        ),
+    ]);
+    let mut reprs: Vec<(&str, String)> = FIXED.iter().map(|(k, v)| (*k, (*v).to_owned())).collect();
+    reprs.push((
+        "magic_angle_tissue_class",
+        Opt::Str(TISSUE_CLASS.to_owned()).py_repr(),
+    ));
+    reprs.extend(ABSENT.iter().map(|k| (*k, Opt::Null.py_repr())));
+    TwinDefaults {
+        numbers,
+        reprs,
+        inert: INERT.to_vec(),
+        owned: OWNED.to_vec(),
+    }
 }
