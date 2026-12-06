@@ -139,11 +139,6 @@ pub(super) fn imperfect_inversion(ctx: &Ctx, out: DataMut) -> Result<()> {
     })
 }
 
-fn repr(ctx: &Ctx, name: &str, v: f64) -> String {
-    ctx.opt_raw(name)
-        .map_or_else(|| Opt::Num(v).py_repr(), Opt::py_repr)
-}
-
 pub(super) fn imperfect_fat_sat(ctx: &Ctx, out: DataMut) -> Result<()> {
     let axis = "imperfect_fat_sat";
     voxel_mm_or_none(ctx, axis)?;
@@ -151,14 +146,14 @@ pub(super) fn imperfect_fat_sat(ctx: &Ctx, out: DataMut) -> Result<()> {
     if band.is_nan() || band <= 0.0 {
         return Err(Error::Value(format!(
             "band_hz must be positive, got {}",
-            repr(ctx, "band_hz", band)
+            ctx.shown("band_hz", 100.0)
         )));
     }
     let ff = ctx.opt("fat_fraction", 0.1)?;
     if !(0.0..=1.0).contains(&ff) {
         return Err(Error::Value(format!(
             "fat_fraction must be in [0, 1], got {}",
-            repr(ctx, "fat_fraction", ff)
+            ctx.shown("fat_fraction", 0.1)
         )));
     }
     let max_db0 = ctx.opt("max_db0_hz", 300.0)?;

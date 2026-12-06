@@ -20,7 +20,7 @@ use super::super::core::error::Result;
 use super::super::kernels::select::peak_abs;
 use super::super::masks::traj::linspace_f32;
 use super::draws::Kind;
-use super::kspace::{Mul, Per, scale};
+use super::kspace::{Mul, Per, cis, scale};
 use super::{Applied, C32, Ctx};
 
 /// A monomial of the normalised grid.
@@ -88,10 +88,7 @@ pub(super) fn b0(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             h,
             w,
         );
-        ph.extend(f.iter().map(|&v| {
-            let a = pi * v;
-            C32::new(a.cos(), a.sin())
-        }));
+        ph.extend(f.iter().map(|&v| cis(pi * v)));
         let g: Vec<f32> = (0..h * w)
             .map(|i| {
                 let (y, x) = (i / w, i % w);

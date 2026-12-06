@@ -106,7 +106,7 @@ fn sample_each(ctx: &Ctx, x: &[C32], out: &mut [C32], grid: &[f32]) -> Result<Ap
 }
 
 /// `v^p` as torch's `pow` with a scalar exponent: 1, `v`, `v v`, `v v v`.
-fn pow_f32(v: f32, p: u8) -> f32 {
+pub(super) fn pow_f32(v: f32, p: u8) -> f32 {
     match p {
         0 => 1.0,
         1 => v,
