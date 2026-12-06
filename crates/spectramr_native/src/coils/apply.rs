@@ -52,11 +52,12 @@ macro_rules! real_elem {
 }
 real_elem!(f32, f64);
 
-/// `out` = `x` with the channels of coils `drop[p, coil]` zeroed by `rule` (inside `region`).
+/// `out` = `x` with the channels of coils `drop[p, coil]` zeroed by `rule` (inside `region`);
+/// `x = None` zeroes `out` in place.
 /// `drop` is `(pre, coils)` or `(coils)`; `region` is `(pre, post)` or `(post)`.
 #[allow(clippy::too_many_arguments)]
 pub fn zero_coils_threads<E: CoilElem>(
-    x: &[E],
+    x: Option<&[E]>,
     shape: (usize, usize, usize),
     per_coil: usize,
     drop: &[bool],
@@ -67,10 +68,10 @@ pub fn zero_coils_threads<E: CoilElem>(
 ) -> Result<()> {
     let (pre, coils, post) = shape;
     let ch = coils * per_coil;
-    if per_coil == 0 || x.len() != pre * ch * post || out.len() != x.len() {
+    let xl = x.map_or(out.len(), <[E]>::len);
+    if per_coil == 0 || xl != pre * ch * post || out.len() != xl {
         return Err(Error::Value(format!(
-            "coil data of {} values is not ({pre}, {ch}, {post}); out {}",
-            x.len(),
+            "coil data of {xl} values is not ({pre}, {ch}, {post}); out {}",
             out.len()
         )));
     }
@@ -100,7 +101,7 @@ pub fn zero_coils_threads<E: CoilElem>(
         .chunks(coils.max(1))
         .map(|d| d.iter().any(|&v| v))
         .collect();
-    let bytes = 2 * std::mem::size_of_val(x);
+    let bytes = 2 * std::mem::size_of_val(out);
     let t = scoped_par::threads_for(bytes, threads);
     scoped_par::try_for_each_run(out, post, t, |first, run| -> Result<()> {
         for (k, row) in run.chunks_exact_mut(post).enumerate() {
@@ -108,7 +109,6 @@ pub fn zero_coils_threads<E: CoilElem>(
             let (p, coil) = (r / ch, (r % ch) / per_coil);
             let dead = drop[if shared_drop { coil } else { p * coils + coil }];
             let multiply = rule == ZeroRule::Multiply && any[if shared_drop { 0 } else { p }];
-            let src = &x[r * post..(r + 1) * post];
             let reg = region.map(|g| {
                 if g.len() == post {
                     g
@@ -116,6 +116,25 @@ pub fn zero_coils_threads<E: CoilElem>(
                     &g[p * post..(p + 1) * post]
                 }
             });
+            let Some(x) = x else {
+                match (multiply, dead, reg) {
+                    (false, false, _) => {}
+                    (false, true, None) => row.fill(E::ZERO),
+                    (false, true, Some(g)) => {
+                        for (o, _) in row.iter_mut().zip(g).filter(|(_, m)| **m != 0) {
+                            *o = E::ZERO;
+                        }
+                    }
+                    (true, _, None) => row.iter_mut().for_each(|o| *o = o.times(!dead)),
+                    (true, _, Some(g)) => {
+                        for (o, &m) in row.iter_mut().zip(g) {
+                            *o = o.times(!(dead && m != 0));
+                        }
+                    }
+                }
+                continue;
+            };
+            let src = &x[r * post..(r + 1) * post];
             match (multiply, dead, reg) {
                 (false, false, _) => row.copy_from_slice(src),
                 (false, true, None) => row.fill(E::ZERO),

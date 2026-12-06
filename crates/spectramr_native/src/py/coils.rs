@@ -105,7 +105,7 @@ fn zero_t<E: CoilElem + Element>(
         super::c_slice("x", &xr)?,
         super::c_slice_mut("out", &mut ow)?,
     );
-    py.detach(|| zero_coils_threads(s, shape, per, drop, region, rule, d, t))
+    py.detach(|| zero_coils_threads(Some(s), shape, per, drop, region, rule, d, t))
         .map_err(err)
 }
 
