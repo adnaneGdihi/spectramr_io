@@ -135,6 +135,7 @@ pub fn stage<'py>(
                 intensity: op.getattr("motion_intensity")?.extract()?,
                 kernel_size: op.getattr("blur_kernel_size")?.extract()?,
                 select: select(op)?,
+                instance: op.getattr("instance_key")?.extract()?,
                 given: over(o, "direction")?
                     .map(|v| v.call_method0("tolist")?.extract::<[f32; 3]>())
                     .transpose()?,

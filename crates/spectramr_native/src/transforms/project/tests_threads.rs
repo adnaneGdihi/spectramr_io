@@ -359,6 +359,7 @@ fn motion_blur_b0_and_resolution_give_the_same_bytes_at_one_and_four_threads() {
                 intensity: 0.7,
                 kernel_size: 5,
                 select: Select::default(),
+                instance: "0".into(),
                 given: None,
             }),
         ),

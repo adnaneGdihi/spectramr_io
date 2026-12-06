@@ -147,6 +147,7 @@ fn motion_blur_and_resolution_refuse_empty_axes_by_name() {
         intensity: 0.5,
         kernel_size: k,
         select: Select::default(),
+        instance: "0".into(),
         given: Some([1.0, 0.0, 0.0]),
     };
     let empty = || Array::owned(&[1, 0, 5, 5], Vec::<f32>::new()).unwrap();

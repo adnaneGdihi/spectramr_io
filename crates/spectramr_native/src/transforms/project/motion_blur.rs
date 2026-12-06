@@ -12,8 +12,9 @@
 //! `K = k^3`: `K eps32 max|x|` for the owner's float32 sum of the `K` products (non-negative
 //! weights summing to 1), `(K + 2) eps32` relative on each weight (its float32 sum, `exp`, the
 //! division) giving at most as much again. Draws: the direction is drawn once per instance, as
-//! the owner's `__init__` (`torch.randn(3)`); here from the run's root (draw scope), fixed for
-//! every sample, pass and worker of the run, or the owner's (`given`, parity). Errors as the
+//! the owner's `__init__` (`torch.randn(3)`); here from the run's root and the instance's key
+//! (`instance`, fixed at Python construction): fixed for every sample, pass and worker of the run,
+//! different between instances, or the owner's (`given`, parity). Errors as the
 //! owner's, except `blur_kernel_size = 0`, refused by name (torch's error there depends on the
 //! input: its shape check or a oneDNN descriptor failure). SIMD: the correlation's row update is `multiversion` (`kernels::conv::dense`); the `k^3`
 //! kernel build is not dense work. Peak memory: the output plus one float64 `(H, D)` plane per thread.
@@ -32,6 +33,8 @@ pub struct MotionBlur {
     pub intensity: f64,
     pub kernel_size: i64,
     pub select: Select,
+    /// The instance's key, fixed at construction: two instances draw two directions.
+    pub instance: String,
     /// The owner's normalised `motion_direction` `(d, h, w)` (parity).
     pub given: Option<[f32; 3]>,
 }
@@ -65,7 +68,7 @@ impl MotionBlur {
             return Ok(u);
         }
         let mut v = [0f64; 3];
-        ctx.run_stream("RandomMotionBlur", "direction")?
+        ctx.run_stream("RandomMotionBlur", &format!("direction|{}", self.instance))?
             .fill_normal_f64(0, &mut v)?;
         Ok(unit(v))
     }
@@ -175,6 +178,29 @@ mod tests {
         // Mean 0 and E[u_a^2] = 1/3; the bounds are about 4.5 standard errors.
         assert!(m.iter().all(|x| x.abs() < 0.04), "{m:?}");
         assert!(sq.iter().all(|x| (x - 1.0 / 3.0).abs() < 0.02), "{sq:?}");
+    }
+
+    #[test]
+    fn the_direction_differs_per_instance_and_is_fixed_across_samples_and_passes() {
+        use super::super::super::stage::DrawKey;
+        let blur = |instance: &str| MotionBlur {
+            intensity: 0.5,
+            kernel_size: 3,
+            select: Select::default(),
+            instance: instance.into(),
+            given: None,
+        };
+        let dir = |m: &MotionBlur, sample: &str, pass: i64| {
+            let key = DrawKey {
+                root: "7".into(),
+                pass,
+                sample: sample.into(),
+            };
+            m.direction(&StageCtx::new(Ok(key), 0, 1)).unwrap()
+        };
+        let (a, b) = (blur("0"), blur("1"));
+        assert_ne!(dir(&a, "s", 0), dir(&b, "s", 0));
+        assert_eq!(dir(&a, "s", 0), dir(&a, "t", 1));
     }
 
     #[test]
