@@ -1811,6 +1811,14 @@ ruled (2026-12-04) that each goes when production switches to the plane, not bef
   `py/precision.rs` both decide the held and computed dtypes.
 - **Seed derivation.** `spectramr.core.seeding._hash` and `rng/seed.rs::derive_seed` both derive
   stream seeds; `rng/seed_golden_tests.rs` keeps them byte-identical until one goes.
+- **Writer write paths.** `data/plane/writers/` keeps its own write path beside `data/writers/`:
+  `WriterService` (`write_volume`, `write_arrays`, `write_image`, `write_image_grid`), the `WRITER`
+  instance, `_slice_last` (a view, where the owner copies to C order) with `_ARRANGE` bound to it,
+  `_VOLUME_PAYLOADS`, `OutputWriter` (`__init__`, `_resolve_filename`,
+  `_extension_for_format`), `VolumeAssembler` (`__init__`, `add`, `discard`, `file_ids`, `volume`,
+  `written`) and `KSpaceVolumeExporter` (`__init__`, `finish`). The tables, `VolumeLayout`,
+  `format_for`, `_array_payload`, `_require`, the encoder settings and the k-space export names
+  are imported from `data/writers/` until then, so both paths share one object of each.
 
 ## GPU (not built yet)
 

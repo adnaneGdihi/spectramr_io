@@ -12,6 +12,9 @@ use numpy::{PyArrayDyn, PyArrayMethods};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
+/// `OutputDtype` (`config/schemas/data/outputs.py`), sorted as the owner lists it.
+const DTYPES: [&str; 4] = ["float16", "float32", "int16", "uint16"];
+
 /// numpy's `order="K"` axis order: a stable sort by decreasing absolute stride.
 fn k_order(strides: &[isize]) -> Vec<usize> {
     let mut axes: Vec<usize> = (0..strides.len()).collect();
@@ -45,8 +48,19 @@ fn cast_output<'py>(
     scale: Option<f64>,
     offset: Option<f64>,
 ) -> PyResult<Bound<'py, PyAny>> {
+    if !DTYPES.contains(&dtype) {
+        // The owner's message (data/writers/service.py), the one refusal of an output dtype.
+        let listed = DTYPES.map(|d| format!("'{d}'")).join(", ");
+        return Err(PyValueError::new_err(format!(
+            "output dtype '{dtype}' is not one of [{listed}]"
+        )));
+    }
     let affine = (scale.is_some() || offset.is_some())
         .then(|| (scale.unwrap_or(1.0), offset.unwrap_or(0.0)));
+    let np_dtype = py.import("numpy")?.getattr("dtype")?.call1((dtype,))?;
+    if affine.is_none() && dtype.starts_with("float") && array.getattr("dtype")?.eq(np_dtype)? {
+        return Ok(array.clone()); // astype(copy=False): the same dtype hands the input back
+    }
     let t = scoped_par::threads().map_err(|e| err(e.into()))?;
     let b = borrow("array", array)?;
     let strides = array.getattr("strides")?.extract::<Vec<isize>>()?;
@@ -67,11 +81,7 @@ fn cast_output<'py>(
         "uint16" => filled::<u16>(py, &shape, |d| {
             cast_threads(&view, src, big, Out::U16(d), affine, t)
         }),
-        d => {
-            return Err(PyValueError::new_err(format!(
-                "output dtype {d:?} is not one of float16, float32, int16, uint16"
-            )));
-        }
+        _ => unreachable!("checked against DTYPES above"),
     }?;
     let mut back = vec![0usize; axes.len()];
     for (i, &a) in axes.iter().enumerate() {
