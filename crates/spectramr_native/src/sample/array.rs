@@ -97,51 +97,15 @@ fn dtype_of<T: PlaneElem>(_: &[T]) -> DType {
     T::DTYPE
 }
 
-/// Binds `$T` to the element type of a plane `DType`; other dtypes take the `else` arm. The
-/// caller has `DType` and `F16` in scope.
+/// Binds `$T` to the element type of a plane `DType` (one of [`HELD`]); other dtypes take the
+/// `else` arm.
 macro_rules! plane_dtype {
-    ($dt:expr, $T:ident => $body:expr, else $other:expr) => {{
-        use num_complex::Complex as __C;
-        match $dt {
-            DType::U8 => {
-                type $T = u8;
-                $body
-            }
-            DType::I16 => {
-                type $T = i16;
-                $body
-            }
-            DType::U16 => {
-                type $T = u16;
-                $body
-            }
-            DType::I32 => {
-                type $T = i32;
-                $body
-            }
-            DType::F16 => {
-                type $T = F16;
-                $body
-            }
-            DType::F32 => {
-                type $T = f32;
-                $body
-            }
-            DType::F64 => {
-                type $T = f64;
-                $body
-            }
-            DType::C64 => {
-                type $T = __C<f32>;
-                $body
-            }
-            DType::C128 => {
-                type $T = __C<f64>;
-                $body
-            }
-            _ => $other,
+    ($dt:expr, $T:ident => $body:expr, else $other:expr) => {
+        {
+            use $crate::core::dtype::for_dtype; // codespell:ignore
+            for_dtype!($dt, $T => $body, [U8, I16, U16, I32, F16, F32, F64, C64, C128], else $other)
         }
-    }};
+    };
 }
 pub(in super::super) use plane_dtype;
 

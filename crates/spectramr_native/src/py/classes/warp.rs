@@ -4,7 +4,7 @@
 //! stay bitwise); `Affine` and the warp compute in float32, or float64 for float64 data, as the
 //! owner's `SetOutputPixelType`.
 
-use super::super::super::core::dtype::DType;
+use super::super::super::core::dtype::{DType, for_dtype};
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::reader::{Sample, cast, cast_mut};
 use super::super::super::kernels::interp::{self, Grid, Interp, Pixel, PointMap};
@@ -113,21 +113,16 @@ fn plane_resample<'py>(
             }
         };
     }
-    let out = match DType::from_torch_name(&name) {
-        Some(DType::F32) => go!(f32),
-        Some(DType::F64) => go!(f64),
-        Some(DType::I8) => go!(i8),
-        Some(DType::U8) => go!(u8),
-        Some(DType::I16) => go!(i16),
-        Some(DType::I32) => go!(i32),
-        Some(DType::I64) => go!(i64),
-        _ => {
-            return Err(PyTypeError::new_err(format!(
-                "Resample takes float32, float64, int8, uint8, int16, int32 or int64 data \
-                 (SimpleITK's pixel types the owner round-trips unchanged), got {name}"
-            )));
-        }
+    let refuse = || {
+        Err(PyTypeError::new_err(format!(
+            "Resample takes float32, float64, int8, uint8, int16, int32 or int64 data \
+             (SimpleITK's pixel types the owner round-trips unchanged), got {name}"
+        )))
     };
+    let Some(d) = DType::from_torch_name(&name) else {
+        return refuse();
+    };
+    let out = for_dtype!(d, T => go!(T), [F32, F64, I8, U8, I16, I32, I64], else return refuse());
     Ok((out, affine_array(py, &dst)?))
 }
 

@@ -1,7 +1,7 @@
 //! Bindings of `sample/precision`: the plan's answers per dtype, the casts and the float16 pair
 //! encoding, for parity against `data/precision.py` and `data/collation/device_lift.py`.
 
-use super::super::core::dtype::DType;
+use super::super::core::dtype::{DType, for_dtype};
 use super::super::core::half::F16;
 use super::super::sample::precision::{
     self, FromFloat, Mode, PrecisionPlan, ToFloat, cast_complex, cast_real, hold_as_pair,
@@ -112,19 +112,11 @@ where
 
 macro_rules! from_src {
     ($py:expr, $x:expr, $out:expr, $src:expr, $D:ty) => {
-        match $src {
-            DType::U8 => real_cast::<u8, $D>($py, $x, $out),
-            DType::I16 => real_cast::<i16, $D>($py, $x, $out),
-            DType::U16 => real_cast::<u16, $D>($py, $x, $out),
-            DType::I32 => real_cast::<i32, $D>($py, $x, $out),
-            DType::F16 => real_cast::<F16, $D>($py, $x, $out),
-            DType::F32 => real_cast::<f32, $D>($py, $x, $out),
-            DType::F64 => real_cast::<f64, $D>($py, $x, $out),
-            s => Err(PyTypeError::new_err(format!(
+        for_dtype!($src, S => real_cast::<S, $D>($py, $x, $out), [U8, I16, U16, I32, F16, F32, F64],
+            else Err(PyTypeError::new_err(format!(
                 "cannot cast {} to a real float",
-                s.name()
-            ))),
-        }
+                $src.name()
+            ))))
     };
 }
 

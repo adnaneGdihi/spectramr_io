@@ -176,8 +176,6 @@ pub fn err(e: Error) -> PyErr {
 /// Run `$body` with `$T` bound to the element type of `$dt` (one of the nine plane dtypes).
 macro_rules! by_dtype {
     ($dt:expr, $T:ident => $body:expr) => {{
-        use super::super::core::dtype::DType;
-        use super::super::core::half::F16;
         super::super::sample::array::plane_dtype!($dt, $T => $body,
             else Err(pyo3::exceptions::PyTypeError::new_err(format!("{:?} is not a plane dtype", $dt))))
     }};

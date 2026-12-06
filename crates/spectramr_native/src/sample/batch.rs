@@ -5,9 +5,7 @@
 //! per sample, in subject order. Pinned destinations are the binding's: `stack_into` writes any
 //! caller-owned buffer, and `collate` is the allocating wrapper for Rust callers.
 
-use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
-use super::super::core::half::F16;
 use super::super::kernels::math::stack::stack_threads;
 use super::array::{Array, PlaneElem, plane_dtype};
 use super::subject::{Meta, Subject};

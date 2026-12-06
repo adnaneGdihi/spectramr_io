@@ -89,3 +89,35 @@ impl DType {
         }
     }
 }
+
+/// Runs `$body` with `$T` bound to the element type of `$dt`, for the dtypes the caller lists.
+/// An `else` arm takes every dtype not listed; without one the list must be exhaustive.
+/// `Bool as bool` overrides a variant's type (default `BoolByte`, the core `F16`, `num_complex`).
+macro_rules! for_dtype {
+    (@ty Bool) => { __root::core::dtype::BoolByte };
+    (@ty I8) => { i8 };
+    (@ty U8) => { u8 };
+    (@ty I16) => { i16 };
+    (@ty U16) => { u16 };
+    (@ty I32) => { i32 };
+    (@ty U32) => { u32 };
+    (@ty I64) => { i64 };
+    (@ty U64) => { u64 };
+    (@ty F16) => { __root::core::half::F16 };
+    (@ty F32) => { f32 };
+    (@ty F64) => { f64 };
+    (@ty C64) => { ::num_complex::Complex<f32> };
+    (@ty C128) => { ::num_complex::Complex<f64> };
+    (@ty $v:ident $ty:ty) => { $ty };
+    ($dt:expr, $T:ident => $body:expr, [$($v:ident $(as $ty:ty)?),+ $(,)?] $(, else $other:expr)?) => {{
+        use $crate as __root; // codespell:ignore
+        match $dt {
+            $(__root::core::dtype::DType::$v => {
+                type $T = __root::core::dtype::for_dtype!(@ty $v $($ty)?);
+                $body
+            })+
+            $(#[allow(unreachable_patterns)] _ => $other,)?
+        }
+    }};
+}
+pub(in super::super) use for_dtype;
