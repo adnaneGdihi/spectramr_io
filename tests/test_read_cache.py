@@ -1,7 +1,8 @@
 """The reader cache: bit identity cold and warm, staleness after a rewrite, fork, budget, mutation.
 
 The first ``reader_cache_configure`` of a process wins, so every scenario with a budget runs in
-a fresh interpreter; this process never configures and reads with the cache off.
+a fresh interpreter; this process turns the cache off (filtered HDF5 chunks are cached by default)
+and reads uncached.
 """
 
 from __future__ import annotations
@@ -51,6 +52,8 @@ PRELUDE = textwrap.dedent(
     ARGS = pickle.loads(sys.stdin.buffer.read())
     """
 )
+# The reference reads of this process are uncached.
+native.reader_cache_configure(0)
 # One chunk of the column layout: (6, 3, 10, 1) complex64.
 CHUNK = 6 * 3 * 10 * 1 * 8
 
@@ -112,6 +115,34 @@ def test_cache_off_cold_and_warm_reads_are_bit_identical(tmp_path):
         assert cold == want and warm == want, f"{job}: cold or warm differs from cache-off"
     stats = got["stats"]
     assert stats["hits"] > 0 and stats["inserts"] > 0 and stats["evictions"] == 0
+
+
+@pytest.mark.parametrize(
+    ("layout", "configure", "cached"),
+    [
+        ("column_gzip4", None, True),
+        ("contiguous", None, False),
+        ("chunked_raw", None, False),
+        ("column_gzip4", 0, False),
+        ("column_gzip4", 8 << 20, True),
+    ],
+)
+def test_the_default_caches_chunked_compressed_hdf5_only(tmp_path, layout, configure, cached):
+    path = str(_write(tmp_path / f"{layout}.h5", _data("complex64"), **LAYOUTS[layout]))
+    jobs = [("h5", path, "kspace", sel) for sel in (3, 5, (slice(1, 4),), 3)]
+    got = _child(
+        """
+        if ARGS[1] is not None:
+            native.reader_cache_configure(ARGS[1])
+        digests = [digest(read(j)) for j in ARGS[0]]
+        print(json.dumps({"digests": digests, "stats": native.reader_cache_stats()}))
+        """,
+        (jobs, configure),
+    )
+    assert got["digests"] == [_digest(_read_off(j)) for j in jobs]
+    stats = got["stats"]
+    assert (stats["inserts"] > 0 and stats["hits"] > 0) == cached, stats
+    assert cached or stats["bytes_resident"] == 0
 
 
 def test_a_rewritten_file_is_read_again(tmp_path):

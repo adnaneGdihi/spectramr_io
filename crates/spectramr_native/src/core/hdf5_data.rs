@@ -188,8 +188,10 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
                 .collect();
             let mut c = first.clone();
             let mut buf = Vec::new();
-            // Unfiltered chunks are plain file bytes: the page cache holds them already.
-            let name: Option<Arc<str>> = (!plan.filters.is_empty() && read_cache::enabled())
+            // Unfiltered chunks are plain file bytes: the page cache holds them already. Filtered
+            // ones are cached unless this process turned the cache off (default on, 2026-12-06).
+            let name: Option<Arc<str>> = (!plan.filters.is_empty()
+                && read_cache::chunk_budget() > 0)
                 .then(|| plan.name.as_str().into());
             let key = |addr: u64| {
                 name.as_ref()

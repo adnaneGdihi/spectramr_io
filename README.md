@@ -79,10 +79,23 @@ what a loader worker sees); Rust per-item calls 497; Rust batched by 8 1548, by 
 The loop stamps discs one at a time in a random order with scattered memory access, so it has no
 `multiversion` SIMD variant.
 
-## Reader cache (`data.caching.strategy: ram`, default off)
+## Reader cache (`data.caching.strategy`, default on for chunked compressed HDF5)
 
 `core/read_cache.rs` keeps, per process, up to `ram_budget_mb` of decoded compressed blocks: filtered
-HDF5 chunks a selection uses partly, and whole inflated `.nii.gz` streams. Keys are the file's
+HDF5 chunks a selection uses partly, and whole inflated `.nii.gz` streams.
+
+Default (owner ruling 2026-12-06): with no `strategy` in the config the readers decide per file
+from the dataset's layout, through the existing filter check of the chunk read
+(`hdf5_data.rs`, `plan.filters`): a chunked and compressed HDF5 dataset is cached under 512 MiB
+(`read_cache::DEFAULT_CHUNK_BUDGET`, the schema's `ram_budget_mb` default), while contiguous or
+unfiltered HDF5, `.nii.gz` streams and compressed volume bodies stay uncached. An explicit setting
+wins both ways: `strategy: none` configures 0 in every process (workers through `ReaderCacheInit`),
+`ram` configures `ram_budget_mb` for every kind. The data provenance stamp `reader_cache` records
+`strategy: auto`, `applied: per_file` and what each layout gets
+(`data/readers/read_cache.py::apply_reader_cache`). Results are byte-identical with the cache on and
+off (`native/tests/test_read_cache.py::test_the_default_caches_chunked_compressed_hdf5_only`). The
+measurement behind it is the M4Raw matrix below: on column-chunked gzip files 3.9-4.1 items/s off
+against 39-63 on (one thread), for 300-370 MiB more peak; contiguous files unchanged. Keys are the file's
 identity from `fstat` (dev, inode, size, mtime, ctime), so a rewrite in place or a rename is read
 again. A hit is a copy. It also holds the HDF5 open handles and owns fork safety for both. Each
 DataLoader worker configures its own budget through `ReaderCacheInit` in its `worker_init_fn`, so the

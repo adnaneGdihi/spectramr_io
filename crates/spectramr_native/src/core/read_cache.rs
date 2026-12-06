@@ -85,6 +85,11 @@ pub fn configure(budget_bytes: u64) -> Result<()> {
     }
 }
 
+/// The budget a filtered (chunked and compressed) HDF5 chunk is cached under when this process
+/// configured none: the schema's `ram_budget_mb` default (owner ruling, 2026-12-06).
+pub const DEFAULT_CHUNK_BUDGET: u64 = 512 << 20;
+
+/// The configured budget; 0 when off or never configured.
 pub fn budget() -> u64 {
     match BUDGET.load(Ordering::Relaxed) {
         UNSET => 0,
@@ -96,9 +101,30 @@ pub fn enabled() -> bool {
     budget() > 0
 }
 
-/// A cached block, counted as a hit; `None` when absent or the cache is off.
+/// Whether the budget was set in this process (or inherited across a fork).
+pub fn configured() -> bool {
+    BUDGET.load(Ordering::Relaxed) != UNSET
+}
+
+/// The budget filtered HDF5 chunks are cached under: the configured one, else the default.
+pub fn chunk_budget() -> u64 {
+    match BUDGET.load(Ordering::Relaxed) {
+        UNSET => DEFAULT_CHUNK_BUDGET,
+        b => b,
+    }
+}
+
+/// The budget `key` is cached under: chunks follow [`chunk_budget`], everything else [`budget`].
+fn budget_for(key: &BlockKey) -> u64 {
+    match key {
+        BlockKey::H5Chunk(..) => chunk_budget(),
+        _ => budget(),
+    }
+}
+
+/// A cached block, counted as a hit; `None` when absent or the cache is off for `key`.
 pub fn lookup(key: &BlockKey) -> Option<Block> {
-    if !enabled() {
+    if budget_for(key) == 0 {
         return None;
     }
     with(|i| {
@@ -114,13 +140,12 @@ pub fn decoded(key: BlockKey, decode: impl FnOnce() -> Result<Vec<u8>>) -> Resul
     if let Some(b) = lookup(&key) {
         return Ok(b);
     }
-    let on = enabled();
-    if on {
+    let budget = budget_for(&key);
+    if budget > 0 {
         with(|i| i.stats.misses += 1);
     }
     let b = Arc::new(decode()?);
-    if on {
-        let budget = budget();
+    if budget > 0 {
         with(|i| i.insert(key, b.clone(), budget));
     }
     Ok(b)
