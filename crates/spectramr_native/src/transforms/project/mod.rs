@@ -26,7 +26,6 @@ pub mod motion_blur;
 pub mod multi_echo;
 pub mod noise_gate;
 pub mod normalize;
-pub mod options;
 pub mod phase_residual;
 pub mod physics_mask;
 pub mod rep_draw;

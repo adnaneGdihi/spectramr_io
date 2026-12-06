@@ -2177,8 +2177,9 @@ Each area is read from the registry that already decides it; nothing is listed t
 | `dataset` | `datasets/family.rs` `REGISTRY` (`family::names`) |
 | `degrade` | `degrade/table.rs` (`listing()`, kind `<source>/<axis>`; `lookup()` shares its reason text) |
 | `mask` | `masks/family.rs` `GEOMETRIES` (the binding's `match` now reads it) |
-| `rule` | `plan/rules.rs` (a rule's options are the values Rust serves), from the name tables its parse sites read (`Pairing`, `RealInput`, `PatchDims`, `ZeroStd`, `Magnitude`, `Pool`, `MASK_SEED`) |
-| `stage` | `transforms/project/options.rs` (the option lists `plane_project_check` enforces) |
+| `rule` | `plan/rules.rs` (a rule's options are the values Rust serves), from the name tables its parse sites read (`INTERLEAVED_DTYPE`, `RealInput`, `Pairing`, `Magnitude`, `ZeroStd`, `PatchDims`, `MASK_SEED`, `CastNan`); Python's `plane_spec/rules.py` holds the owner values and every shell that hands one to Rust reads it there |
+| `stage` | `transforms/stage_kinds.rs`: `STAGES` (the names `py/classes/stage_args*` dispatch on, with the option lists `plane_project_check` enforces), `TREES` (`Compose`, `OneOf`) and `PYTHON_STEPS` (status `python_step`) |
+| `writer` | `core/publish.rs` `FORMATS` (the plane `WriterService` registry refuses any other format) |
 
 Counts, printed by this script over `spectramr_native.plane_table()` (2026-12-06, the integration branch):
 
@@ -2193,31 +2194,35 @@ for area, rows in sorted(n.plane_table().items()):
 | Area | Rows | By status | Options |
 |---|---|---|---|
 | `collate` | 7 | served 7 | not yet listed |
-| `dataset` | 3 | served 3 | not yet listed |
-| `degrade` | 92 | planned 20, refused 5, served 67 | listed |
+| `dataset` | 7 | served 7 | not yet listed |
+| `degrade` | 92 | planned 3, refused 5, served 84 | listed |
 | `mask` | 13 | served 13 | not yet listed |
-| `rule` | 7 | served 7 | listed |
-| `stage` | 18 | served 18 | listed |
+| `rule` | 8 | served 8 | listed |
+| `stage` | 86 | python_step 4, served 82 | not yet listed |
+| `writer` | 7 | served 7 | not yet listed |
 
-Not yet listed: `writer` (no format registry in Rust), readers (separate functions, no name
-table), the patch route (`patches.plan.source` and `slice_source` are decided in Python's
-`patch_plan.py`; no Rust code reads them; the spec check verifies only the section's keys), the stock and unchecked project stages (dispatched by `match` arms over about 60 kinds in
-five `py/classes/stage_args*.rs` files that read options as Python attributes; the refactor is
-larger than 150 lines), and the options of `collate`, `dataset` and `mask` rows (read by name at
-run time through `Params` and `Options`). A spec naming an unlisted area or option is refused.
+Not yet listed: readers (separate functions, no name table), the patch route
+(`patches.plan.source` and `slice_source` are decided in Python's `patch_plan.py`; no Rust code
+reads them), and the options of `collate`, `dataset`, `mask` and `writer` rows, of the stock stages
+and of the `python_step` rows (read by name at run time through `Params` and `Options`, as Python
+attributes in `stage_args*`, or by the Python `OutputWriter`).
+A spec naming an unlisted area or option is refused.
 
 `plane_spec_check(bytes)` accepts only the canonical text Python's `canonical.dumps` writes (a
 strict parser, no re-serialisation: whitespace, unsorted or duplicate keys, a non-`ensure_ascii`
-escape or a float that is not Python's `repr` is refused), version 1, exactly the keys of each
-section, then returns blake2b-256 of the bytes once every kind, option and rule id is served.
-`plane_spec_digest(bytes)` stops after the form and shape checks. A refusal raises
+escape or a float that is not Python's `repr` is refused; at most 4 MiB), version 1, exactly the
+keys of the sections Rust reads (datasets, chain, collate, rules, writers; the loader, patches,
+precision and seeds sections are Python owner records and need only be objects), then returns
+blake2b-256 of the bytes once every kind, option and rule id is served. One walk collects the
+items; `plane_spec_digest(bytes)` stops after it, so `PlaneSpec.from_bytes` decodes a spec Rust
+does not yet serve. A refusal raises
 `PlaneRefused(area, kind, option, reason)`. Python's `validate_plane_spec` calls the Rust check;
 there is no second decision.
 
-The minimal spec of `tests/unit/data/plane_spec/_settings.py` is refused today, at its first
-unserved entry `rule:writer.cast_nan` (the writers' cast is not on this branch). Behind it: its
-dataset kind is the `route_for` route (`kspace`), not a Rust family name, and its chain stages are
-`STAGE_TABLE` slot names (`resample`, `coil_subset`), not the shells' `_plane_stage` kinds.
+Every real spec is refused today at its dataset options: a dataset carries the `settings.data`
+fields as options, while the families read the `DatasetIndex` options their plane classes derive
+(`coil_processing_mode`, `rss_volume_pairing`, ...) and the table lists none. Behind it,
+`_ResampleToReferenceTransform` (a chain row of every kspace arm) has no plane stage.
 
 ## Duplicates removed at the switch
 

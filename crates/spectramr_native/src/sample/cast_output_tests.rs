@@ -25,6 +25,15 @@ fn nan_raises_where_the_python_writer_stores_zero() {
 }
 
 #[test]
+fn a_float_cast_of_a_nan_keeps_it() {
+    let src = [f64::NAN];
+    let view = View::contiguous(bytes(&src), vec![1], 8).unwrap();
+    let mut out = [0f32; 1];
+    cast(&view, DType::F64, false, &mut out).unwrap();
+    assert!(out[0].is_nan());
+}
+
+#[test]
 fn a_float16_bound_past_the_range_raises() {
     let h = [F16::from_f32(32768.0), F16::from_f32(100.0)];
     let view = View::contiguous(bytes(&h), vec![2], 2).unwrap();

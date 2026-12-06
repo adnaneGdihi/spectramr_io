@@ -23,6 +23,7 @@ pub mod promote;
 pub mod rescale;
 pub mod spatial;
 pub mod stage;
+pub mod stage_kinds;
 pub mod warp;
 
 #[cfg(test)]

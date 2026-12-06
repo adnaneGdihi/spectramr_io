@@ -112,7 +112,7 @@ def _call(case: str, side: str, path: Path, a: np.ndarray):
             return lambda: WriterService.cast(a, dtype)
         import spectramr_native as native
 
-        return lambda: native.cast_output(a, dtype)
+        return lambda: native.cast_output(a, dtype, nan="raise")
     if side == "owner":
         from spectramr.data.writers.service import WriterService
 

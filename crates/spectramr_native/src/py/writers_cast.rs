@@ -2,7 +2,8 @@
 //! keeps numpy's `order="K"` layout (axes by decreasing absolute stride, as `astype` lays them out),
 //! and the GIL is released while casting.
 
-use super::super::sample::cast_output::{cast_threads, target};
+use super::super::plan::rules::named;
+use super::super::sample::cast_output::{CastNan, cast_threads, target};
 use super::alloc;
 use super::core::cast_kernel::{Dst, Target};
 use super::core::dtype::DType;
@@ -12,6 +13,7 @@ use super::core::strided::View;
 use super::plane::err;
 use super::writers_files::borrow;
 use numpy::{PyArrayDyn, PyArrayMethods};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 /// numpy's `order="K"` axis order: a stable sort by decreasing absolute stride.
@@ -39,19 +41,30 @@ fn filled<'py, D: Dst + numpy::Element>(
     Ok(arr.into_any())
 }
 
-/// `WriterService.cast(array, dtype)`; a NaN bound for an integer dtype raises where the owner
-/// writes numpy's undefined 0 (owner ruling 2026-12-05). With `scale` or `offset`, the
-/// cast of `array.astype(float64) * scale + offset` (`OutputWriter`'s channel transform), fused.
+/// `WriterService.cast(array, dtype)`; an integer dtype needs `nan`, the `writer.cast_nan` rule,
+/// and a NaN bound then raises where the owner writes numpy's undefined 0 (owner ruling
+/// 2026-12-05). With `scale` or `offset`, the cast of `array.astype(float64) * scale + offset`
+/// (`OutputWriter`'s channel transform), fused.
 #[pyfunction]
-#[pyo3(signature = (array, dtype, *, scale=None, offset=None))]
+#[pyo3(signature = (array, dtype, *, scale=None, offset=None, nan=None))]
 fn cast_output<'py>(
     py: Python<'py>,
     array: &Bound<'py, PyAny>,
     dtype: &str,
     scale: Option<f64>,
     offset: Option<f64>,
+    nan: Option<&str>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let t = target(dtype).map_err(err)?;
+    // The one served rule value raises, which the cast below does; any other name is refused here.
+    if let Some(s) = nan {
+        named(&CastNan::NAMES, s).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "writer.cast_nan {s:?} is not served; served: {:?}",
+                CastNan::NAMES.map(|(n, _)| n)
+            ))
+        })?;
+    }
     let affine = (scale.is_some() || offset.is_some())
         .then(|| (scale.unwrap_or(1.0), offset.unwrap_or(0.0)));
     let np_dtype = py.import("numpy")?.getattr("dtype")?.call1((dtype,))?;

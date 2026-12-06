@@ -69,6 +69,17 @@ fn nan_error(t: &str) -> Error {
     ))
 }
 
+/// The plan rule `writer.cast_nan`: the owner ruled 2026-12-05 that a NaN raises, so `raise` is
+/// the one value served and the cast below always raises.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CastNan {
+    Raise,
+}
+
+impl CastNan {
+    pub const NAMES: [(&'static str, CastNan); 1] = [("raise", CastNan::Raise)];
+}
+
 /// numpy clips a float16 source with the bounds as float16 holds them; raise where that clip,
 /// rounded, leaves the target (NaN first when it comes first, as numpy would meet it).
 fn half_bounds<S: Src>(xs: &[S], (lo, hi): (i128, i128), t: &str) -> Result<()> {

@@ -15,6 +15,7 @@ use super::super::super::transforms::project::resolution::ResolutionDegradation;
 use super::super::super::transforms::project::slice_profile::{Profile, SliceProfile};
 use super::super::super::transforms::project::smart_geometric::SmartGeometric;
 use super::super::super::transforms::stage::Stage;
+use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
 use super::stage_args_project_check::known_keys;
 use super::stages::{Plan, over, select};
 use pyo3::exceptions::{PyKeyError, PyValueError};
@@ -84,13 +85,14 @@ fn resolution<'py>(
 
 pub fn stage<'py>(
     kind: &str,
+    sk: StageKind,
     op: &Bound<'py, PyAny>,
     o: Option<&Bound<'py, PyDict>>,
     _plan: &mut Plan,
 ) -> PyResult<Box<dyn Stage>> {
-    Ok(match kind {
-        "RandomBrightness" | "RandomContrast" => {
-            let (k, attr) = if kind == "RandomBrightness" {
+    Ok(match sk {
+        K::RandomBrightness | K::RandomContrast => {
+            let (k, attr) = if sk == K::RandomBrightness {
                 (Kind::Brightness, "brightness_range")
             } else {
                 (Kind::Contrast, "contrast_range")
@@ -102,12 +104,12 @@ pub fn stage<'py>(
                 given: over(o, "factors")?.map(|v| v.extract()).transpose()?,
             })
         }
-        "RandomRicianNoise" => Box::new(RicianNoise {
+        K::RandomRicianNoise => Box::new(RicianNoise {
             sigma: op.getattr("noise_level")?.extract()?,
             select: select(op)?,
             given: fields(over(o, "fields")?)?,
         }),
-        "RandomB0Distortion" => {
+        K::RandomB0Distortion => {
             given_keys(kind, o, &["field", "noise", "u"])?;
             let flat = |v: Bound<'py, PyAny>| -> PyResult<Vec<f32>> {
                 v.call_method0("flatten")?.call_method0("tolist")?.extract()
@@ -127,7 +129,7 @@ pub fn stage<'py>(
                 given,
             })
         }
-        "RandomMotionBlur" => {
+        K::RandomMotionBlur => {
             given_keys(kind, o, &["direction"])?;
             Box::new(MotionBlur {
                 intensity: op.getattr("motion_intensity")?.extract()?,
@@ -138,7 +140,7 @@ pub fn stage<'py>(
                     .transpose()?,
             })
         }
-        "SyntheticMarkerTransform" => Box::new(SyntheticMarker {
+        K::SyntheticMarkerTransform => Box::new(SyntheticMarker {
             num_markers: op.getattr("num_markers")?.extract()?,
             sigma_px: op.getattr("sigma_px")?.extract()?,
             amplitude: op.getattr("amplitude")?.extract()?,
@@ -148,7 +150,7 @@ pub fn stage<'py>(
                 .map(|v| v.call_method0("flatten")?.call_method0("tolist")?.extract())
                 .transpose()?,
         }),
-        "HomomorphicBiasFieldDecomposition" => Box::new(Decomposition {
+        K::HomomorphicBiasFieldDecomposition => Box::new(Decomposition {
             epsilon: op.getattr("epsilon")?.extract()?,
             smoothness: op.getattr("smoothness")?.extract()?,
             kernel_size: op.getattr("kernel_size")?.extract()?,
@@ -157,19 +159,19 @@ pub fn stage<'py>(
             anatomy_key: op.getattr("store_anatomy_key")?.extract()?,
             enabled: op.getattr("enabled")?.extract()?,
         }),
-        "HomomorphicBiasFieldCorrection" => Box::new(Correction {
+        K::HomomorphicBiasFieldCorrection => Box::new(Correction {
             smoothness: op.getattr("smoothness")?.extract()?,
             kernel_size: op.getattr("kernel_size")?.extract()?,
             foreground_fraction: op.getattr("foreground_fraction")?.extract()?,
             image_key: op.getattr("image_key")?.extract()?,
             store_bias_key: op.getattr("store_bias_key")?.extract()?,
         }),
-        "PhaseResidualTransform" => Box::new(PhaseResidual {
+        K::PhaseResidualTransform => Box::new(PhaseResidual {
             kernel_size: op.getattr("kernel_size")?.extract()?,
             keys: op.getattr("keys")?.extract()?,
             output_key: op.getattr("output_key")?.extract()?,
         }),
-        "SliceProfileTransform" => {
+        K::SliceProfileTransform => {
             let profile = profile(&op.getattr("profile")?.extract::<String>()?)?;
             let thickness = op.getattr("slice_thickness_mm")?;
             Box::new(SliceProfile {
@@ -182,11 +184,11 @@ pub fn stage<'py>(
                 keys: op.getattr("keys")?.extract()?,
             })
         }
-        "ResolutionDegradation" => {
+        K::ResolutionDegradation => {
             given_keys(kind, o, &["indices"])?;
             Box::new(resolution(op, o)?)
         }
-        "SmartGeometricStandardization" => {
+        K::SmartGeometricStandardization => {
             let t: Vec<usize> = op.getattr("target_shape")?.extract()?;
             let target: [usize; 2] = t.as_slice().try_into().map_err(|_| {
                 PyValueError::new_err(format!(
@@ -195,9 +197,9 @@ pub fn stage<'py>(
             })?;
             Box::new(SmartGeometric { target })
         }
-        other => {
+        _ => {
             return Err(PyKeyError::new_err(format!(
-                "no plane stage is registered as {other:?}"
+                "no plane stage is registered as {kind:?}"
             )));
         }
     })

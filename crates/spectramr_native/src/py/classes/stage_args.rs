@@ -1,5 +1,6 @@
-//! The registry of stages: a stock plane transform's attributes (or the `overrides` its Python
-//! `apply_transform` derived) -> its `transforms::stage`. None means the call needs Python inputs
+//! The dispatch of stages, by the `StageKind` of `transforms/stage_kinds.rs`: a stock plane
+//! transform's attributes (or the `overrides` its Python `apply_transform` derived) -> its
+//! `transforms::stage`. None means the call needs Python inputs
 //! the transform must derive itself (it then runs as a Python step). The intensity operations
 //! are here, the spatial ones in `stage_args_spatial`. Each argument is read the way the
 //! operation's Python `apply_transform` read it (`int(...)`, `float(...)`, `to_tuple`).
@@ -14,8 +15,10 @@ use super::super::super::transforms::stage::gamma_bias::{
     BiasField, Channels, Gamma, RandomBiasField, RandomGamma,
 };
 use super::super::super::transforms::stage::intensity::{Noise, RandomNoise, ZNormalization};
+use super::super::super::transforms::stage_kinds::{StageKind as K, lookup};
 use super::stage_args_spatial as spatial;
 use super::stages::{Plan, masks, over, per_image, select};
+use pyo3::exceptions::PyKeyError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyString};
 
@@ -80,14 +83,19 @@ pub fn stage<'py>(
 ) -> PyResult<Option<Box<dyn Stage>>> {
     let record = op.getattr("parse_input")?.is_truthy()?;
     let invert = || -> PyResult<bool> { op.getattr("invert_transform")?.is_truthy() };
-    let s: Box<dyn Stage> = match kind {
-        "ZNormalization" | "RescaleIntensity" => {
+    let Some(sk) = lookup(kind) else {
+        return Err(PyKeyError::new_err(format!(
+            "no plane stage is registered as {kind:?}"
+        )));
+    };
+    let s: Box<dyn Stage> = match sk {
+        K::ZNormalization | K::RescaleIntensity => {
             let masks = match over(o, "masks")? {
                 Some(m) => Some(masks(&m, plan)?),
                 None if !op.getattr("masking_method")?.is_none() => return Ok(None),
                 None => None,
             };
-            if kind == "ZNormalization" {
+            if sk == K::ZNormalization {
                 Box::new(ZNormalization {
                     select: select(op)?,
                     masks,
@@ -110,61 +118,61 @@ pub fn stage<'py>(
                 })
             }
         }
-        "Noise" => Box::new(Noise {
+        K::Noise => Box::new(Noise {
             mean: per_image(&op.getattr("noise_mean")?, |v| v.extract())?,
             std: per_image(&op.getattr("noise_std")?, |v| v.extract())?,
             seed: per_image(&op.getattr("seed")?, seed)?,
             invert: invert()?,
             select: select(op)?,
         }),
-        "RandomNoise" => Box::new(RandomNoise {
+        K::RandomNoise => Box::new(RandomNoise {
             mean_range: range(&op.getattr("mean_range")?)?,
             std_range: range(&op.getattr("std_range")?)?,
             select: select(op)?,
             record,
         }),
-        "Gamma" => Box::new(Gamma {
+        K::Gamma => Box::new(Gamma {
             gamma: per_image(&op.getattr("gamma")?, channels)?,
             invert: invert()?,
             select: select(op)?,
         }),
-        "RandomGamma" => Box::new(RandomGamma {
+        K::RandomGamma => Box::new(RandomGamma {
             log_range: range(&op.getattr("log_gamma_range")?)?,
             select: select(op)?,
             record,
         }),
-        "BiasField" => Box::new(BiasField {
+        K::BiasField => Box::new(BiasField {
             coefficients: per_image(&op.getattr("coefficients")?, floats)?,
             order: per_image(&op.getattr("order")?, |v| Ok(int(v)? as usize))?,
             invert: invert()?,
             select: select(op)?,
         }),
-        "RandomBiasField" => Box::new(RandomBiasField {
+        K::RandomBiasField => Box::new(RandomBiasField {
             range: range(&op.getattr("coefficients_range")?)?,
             order: int(&op.getattr("order")?)? as usize,
             select: select(op)?,
             record,
         }),
-        "Blur" => Box::new(Blur {
+        K::Blur => Box::new(Blur {
             std: per_image(&op.getattr("std")?, |v| match channels(v)? {
                 Channels::One(x) => Ok(vec![x]),
                 Channels::Each(x) => Ok(x),
             })?,
             select: select(op)?,
         }),
-        "RandomBlur" => Box::new(RandomBlur {
+        K::RandomBlur => Box::new(RandomBlur {
             ranges: op.getattr("std_ranges")?.extract()?,
             select: select(op)?,
             record,
         }),
-        "Ghosting" => Box::new(Ghosting {
+        K::Ghosting => Box::new(Ghosting {
             num_ghosts: per_image(&op.getattr("num_ghosts")?, |v| Ok(int(v)? as u64))?,
             axis: per_image(&op.getattr("axis")?, |v| Ok(int(v)? as u64))?,
             intensity: per_image(&op.getattr("intensity")?, |v| v.extract())?,
             restore: per_image(&op.getattr("restore")?, opt_float)?,
             select: select(op)?,
         }),
-        "RandomGhosting" => {
+        K::RandomGhosting => {
             let mut axes = Vec::new();
             for a in op.getattr("axes")?.try_iter()? {
                 let a = a?;
@@ -192,13 +200,13 @@ pub fn stage<'py>(
                 record,
             })
         }
-        "Spike" => Box::new(Spike {
+        K::Spike => Box::new(Spike {
             positions: per_image(&op.getattr("spikes_positions")?, rows)?,
             intensity: per_image(&op.getattr("intensity")?, |v| v.extract())?,
             invert: invert()?,
             select: select(op)?,
         }),
-        "RandomSpike" => {
+        K::RandomSpike => {
             let (lo, hi): (Bound<'_, PyAny>, Bound<'_, PyAny>) =
                 op.getattr("num_spikes_range")?.extract()?;
             Box::new(RandomSpike {
@@ -208,7 +216,7 @@ pub fn stage<'py>(
                 record,
             })
         }
-        _ => return spatial::stage(kind, op, o, plan, record),
+        _ => return spatial::stage(kind, sk, op, o, plan, record),
     };
     Ok(Some(s))
 }

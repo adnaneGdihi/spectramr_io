@@ -4,8 +4,23 @@
 use super::super::plan::Refusal;
 use super::super::plan::spec;
 use super::super::plan::table;
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
+
+/// The largest spec accepted. Real specs are about 32 KB; the parsed tree costs up to ~32 bytes
+/// per 2 input bytes, so this bounds a parse at ~64 MB instead of letting a huge input abort.
+pub const MAX_SPEC_BYTES: usize = 4 << 20;
+
+fn sized(data: &[u8]) -> PyResult<&[u8]> {
+    if data.len() > MAX_SPEC_BYTES {
+        return Err(PyValueError::new_err(format!(
+            "a plane spec of {} bytes exceeds the {MAX_SPEC_BYTES}-byte limit",
+            data.len()
+        )));
+    }
+    Ok(data)
+}
 
 fn refused(py: Python<'_>, r: Refusal) -> PyErr {
     let raised = py
@@ -43,6 +58,7 @@ fn plane_table(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
 /// The digest of canonical `PlaneSpec` bytes once every kind, option and rule is served.
 #[pyfunction]
 fn plane_spec_check(py: Python<'_>, data: &[u8]) -> PyResult<String> {
+    let data = sized(data)?;
     py.detach(|| spec::plane_spec_check(data))
         .map_err(|r| refused(py, r))
 }
@@ -50,6 +66,7 @@ fn plane_spec_check(py: Python<'_>, data: &[u8]) -> PyResult<String> {
 /// The digest of canonical `PlaneSpec` bytes after the form, version and shape checks only.
 #[pyfunction]
 fn plane_spec_digest(py: Python<'_>, data: &[u8]) -> PyResult<String> {
+    let data = sized(data)?;
     py.detach(|| spec::parse(data).map(|c| c.digest))
         .map_err(|r| refused(py, r))
 }

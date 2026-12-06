@@ -45,8 +45,8 @@ fn spec(rules: &str, stage: &str, version: &str) -> String {
         concat!(
             r#"{{"chain":{{"inference":{c},"test":{c},"train":{c},"validation":{c}}},"#,
             r#""collate":{{"by_role":{{}},"strategy":"image"}},"#,
-            r#""datasets":[{{"kind":"universal_fastmri_h5","options":{{}},"roles":["train"]}}],"#,
-            r#""loader":{{"declared":{{}},"prefetch_factor":2,"train_sampler":{{"overrides":{{}},"shuffle":true}},"worker_options":{{}}}},"#,
+            r#""datasets":[{{"kind":"universal_fastmri_h5","options":{{}},"roles":["train"],"route":"kspace"}}],"#,
+            r#""loader":{{"declared":{{}},"plan":{{"prefetch_factor":2}}}},"#,
             r#""patches":{{"plan":{{"auto":{{}},"kspace_truncation":null,"loader_patch":[64,64],"pads_smaller_slices":false,"post_twin_crop":null,"slice_size":null,"slice_source":"x","source":"y"}}}},"#,
             r#""plane_spec":{v},"#,
             r#""precision":{{"chain_entry_cast":null,"complex":"c","complex_held_as":null,"compute_complex":"c","compute_real":"r","mode":"single","real":"r"}},"#,
@@ -61,8 +61,7 @@ fn spec(rules: &str, stage: &str, version: &str) -> String {
 }
 
 const RULES: &str = r#"{"kspace.zero_std":"add_eps","undersample.mask_seed":42}"#;
-const STAGE: &str =
-    r#"{"kind":"CoilDropout","options":{"min_coils":1,"probability":0.5},"placement":"p"}"#;
+const STAGE: &str = r#"{"kind":"CoilDropout","options":{"min_coils":1,"probability":0.5},"placement":"p","slot":"s","stages":[]}"#;
 
 fn refusal(text: &str) -> (String, String, Option<String>) {
     let r = plane_spec_check(text.as_bytes()).unwrap_err();
@@ -101,14 +100,23 @@ fn planted_violations_name_the_offender() {
     );
     let seed = r#"{"undersample.mask_seed":7}"#;
     assert_eq!(s(seed, STAGE, "1").2, some("7"));
-    let kind = r#"{"kind":"Made","options":{},"placement":"p"}"#;
+    let kind = r#"{"kind":"Made","options":{},"placement":"p","slot":"s","stages":[]}"#;
     assert_eq!(s(RULES, kind, "1"), ("stage".into(), "Made".into(), None));
-    let opt = r#"{"kind":"CoilDropout","options":{"bogus":1},"placement":"p"}"#;
+    let nested = STAGE.replacen(r#""stages":[]"#, &format!(r#""stages":[{kind}]"#), 1);
+    assert_eq!(
+        s(RULES, &nested, "1"),
+        ("stage".into(), "Made".into(), None)
+    );
+    let no_slot = STAGE.replacen(r#""slot":"s","#, "", 1);
+    assert_eq!(s(RULES, &no_slot, "1").2, some("slot"));
+    let opt =
+        r#"{"kind":"CoilDropout","options":{"bogus":1},"placement":"p","slot":"s","stages":[]}"#;
     assert_eq!(
         s(RULES, opt, "1"),
         ("stage".into(), "CoilDropout".into(), some("bogus"))
     );
-    let extra = r#"{"extra":1,"kind":"CoilDropout","options":{},"placement":"p"}"#;
+    let extra =
+        r#"{"extra":1,"kind":"CoilDropout","options":{},"placement":"p","slot":"s","stages":[]}"#;
     assert_eq!(s(RULES, extra, "1").2, some("extra"));
 }
 
@@ -124,12 +132,14 @@ fn extra_and_missing_top_level_keys_are_refused() {
 #[test]
 fn unlisted_areas_and_unlisted_options_refuse() {
     let text = spec(RULES, STAGE, "1");
-    let writer = text.replacen(
-        r#""writers":[]"#,
-        r#""writers":[{"kind":"nifti","options":{}}]"#,
-        1,
-    );
-    assert_eq!(refusal(&writer).0, "writer");
+    let writer = |w: &str| text.replacen(r#""writers":[]"#, &format!(r#""writers":[{w}]"#), 1);
+    let nifti = writer(r#"{"kind":"nifti","options":{}}"#);
+    assert!(plane_spec_check(nifti.as_bytes()).is_ok());
+    let opt = writer(r#"{"kind":"nifti","options":{"filename_template":"x"}}"#);
+    let named = Some("filename_template".into());
+    assert_eq!(refusal(&opt), ("writer".into(), "nifti".into(), named));
+    let tiff = writer(r#"{"kind":"tiff","options":{}}"#);
+    assert_eq!(refusal(&tiff), ("writer".into(), "tiff".into(), None));
     let ds = text.replacen(r#""options":{},"roles""#, r#""options":{"a":1},"roles""#, 1);
     assert_eq!(
         refusal(&ds),
@@ -155,5 +165,5 @@ fn every_byte_flip_and_truncation_is_refused_or_changes_the_digest() {
         assert!(plane_spec_check(&bytes[..i]).is_err());
     }
     let parsed = parse(bytes).unwrap();
-    assert!(validate(&parsed.value, &plane_table()).is_ok());
+    assert!(validate(&parsed, &plane_table()).is_ok());
 }

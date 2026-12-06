@@ -94,9 +94,9 @@ def test_every_source_and_layout_matches_the_owner_bitwise(src, target):
             want = owner(a, target)
         except OverflowError as e:
             with pytest.raises(OverflowError, match=f"^{re.escape(str(e))}$"):
-                native.cast_output(a, target)
+                native.cast_output(a, target, nan="raise")
             continue
-        got = native.cast_output(a, target)
+        got = native.cast_output(a, target, nan="raise")
         if want is a:  # astype(copy=False): the owner hands the input back; the service does too
             assert got.dtype == a.dtype and got.tobytes() == a.tobytes()
         else:
@@ -108,7 +108,7 @@ def test_every_source_and_layout_matches_the_owner_bitwise(src, target):
 def test_nan_raises_where_the_owner_writes_zero(src, target):
     a = np.array([1.5, np.nan, -2.5], src)
     with pytest.raises(ValueError, match=f"^NaN has no {target} value"):
-        native.cast_output(a, target)
+        native.cast_output(a, target, nan="raise")
     assert owner(a, target)[1] == 0
 
 
@@ -123,7 +123,7 @@ def test_float_targets_keep_nan_bits_as_numpy():
 def test_a_float16_bound_past_the_range_raises_where_the_owner_wraps(target, value):
     a = np.array([value, 3], np.float16)
     with pytest.raises(ValueError, match="float16"):
-        native.cast_output(a, target)
+        native.cast_output(a, target, nan="raise")
     assert owner(a, target)[0] in (-32768, 0)  # numpy's undefined conversion on this CPU
 
 
@@ -138,7 +138,7 @@ def test_refusals_match_the_owner():
             owner(np.zeros(2), bad)
         with pytest.raises(ValueError, match=f"^{re.escape(str(want.value))}$"):
             native.cast_output(np.zeros(2, bad), bad)
-    with pytest.raises(TypeError, match="nan"):
+    with pytest.raises(ValueError, match=r"writer\.cast_nan \"zero\" is not served"):
         native.cast_output(np.zeros(2), "int16", nan="zero")
 
 
