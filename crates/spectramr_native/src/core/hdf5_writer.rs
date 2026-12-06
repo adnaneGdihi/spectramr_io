@@ -115,6 +115,27 @@ fn write_data<W: Write>(c: &mut Counted<W>, d: &Dataset, threads: usize) -> Resu
     Header::dataset(view.shape(), &dtype, &layout, &pipe)
 }
 
+/// An attribute name is written NUL-terminated: empty or NUL-bearing names are refused (h5py
+/// raises on an empty one and silently cuts at a NUL).
+fn attr_name(name: &str) -> Result<()> {
+    if name.is_empty() || name.contains('\0') {
+        return Err(Error::Value(format!(
+            "attribute name {name:?} is empty or contains a NUL"
+        )));
+    }
+    Ok(())
+}
+
+/// A heap string's length is stored as a u32.
+pub(super) fn text_len(name: &str, n: usize) -> Result<()> {
+    if u32::try_from(n).is_err() {
+        return Err(Error::Value(format!(
+            "{name:?}: a string of {n} bytes is past the 4 GiB a heap object holds"
+        )));
+    }
+    Ok(())
+}
+
 /// libhdf5's `H5S_MAX_RANK`; the dataspace message stores the rank in one byte.
 pub const MAX_RANK: usize = 32;
 
@@ -122,9 +143,26 @@ pub const MAX_RANK: usize = 32;
 pub fn check(datasets: &[Dataset], attrs: &[(&str, Attr)]) -> Result<()> {
     let names: Vec<&str> = datasets.iter().map(|d| d.name).collect();
     Tree::new(&names)?;
-    for (_, a) in attrs {
-        if let Attr::Data { dtype, big, .. } = a {
-            type_message(*dtype, *big)?;
+    for (name, a) in attrs {
+        attr_name(name)?;
+        match a {
+            Attr::Data {
+                dtype, big, shape, ..
+            } => {
+                type_message(*dtype, *big)?;
+                if shape.len() > MAX_RANK {
+                    return Err(Error::Value(format!(
+                        "attribute {name:?} has rank {}; HDF5 holds at most {MAX_RANK} dimensions",
+                        shape.len()
+                    )));
+                }
+            }
+            Attr::Text { value, .. } => text_len(name, value.len())?,
+            Attr::Texts { values, .. } => {
+                for v in values.iter() {
+                    text_len(name, v.len())?;
+                }
+            }
         }
     }
     for d in datasets {
@@ -256,6 +294,9 @@ pub fn write_with<W: Write + Seek>(out: W, f: &Contents, threads: usize) -> Resu
             )));
         }
         check(&[], list)?;
+    }
+    for t in f.strings {
+        text_len(t.name, t.value.len())?;
     }
     let mut c = Counted::new(out);
     c.write_all(&[0u8; SUPERBLOCK_LEN])

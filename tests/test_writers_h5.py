@@ -242,3 +242,20 @@ def test_attributes_of_every_h5py_type_read_back_as_h5py_writes_them(tmp_path):
         "bools": np.array([True, False]),
     }
     _assert_like_h5py(tmp_path, {"a": np.zeros(2)}, attrs)
+
+
+@pytest.mark.parametrize(
+    ("arrays", "attrs", "match"),
+    [
+        ({"a/" * 200_000 + "x": np.zeros(1)}, {}, "path components"),  # was a stack overflow
+        ({"k\0x": np.zeros(1)}, {}, "NUL"),  # h5py silently writes "k"
+        ({"a": np.zeros(1)}, {"a\0b": 1}, "NUL"),
+        ({"a": np.zeros(1)}, {"": 1}, "empty"),
+        ({"a": np.zeros(1)}, {"r": np.zeros((1,) * 33)}, "rank 33"),
+        ({"a": np.zeros(1)}, {f"t{i}": "v" for i in range(65_535)}, "65534"),
+    ],
+)
+def test_names_ranks_and_heap_counts_past_the_format_raise(tmp_path, arrays, attrs, match):
+    with pytest.raises(ValueError, match=match):
+        native.write_h5(tmp_path / "x.h5", arrays, attrs=attrs, atomic=True)
+    assert not list(tmp_path.iterdir())

@@ -37,10 +37,10 @@ pub struct Borrowed<'a> {
 trait Held {}
 impl<T> Held for T {}
 
-fn lock<'a, 'py>(obj: &'a Bound<'py, PyAny>, dtype: DType) -> PyResult<Box<dyn Held + 'a>> {
+fn lock<'py>(obj: &Bound<'py, PyAny>, dtype: DType) -> PyResult<Box<dyn Held + 'py>> {
     with_dtype!(dtype, T => {
         let r = obj.extract::<PyReadonlyArrayDyn<'py, T>>()?;
-        Ok(Box::new(r) as Box<dyn Held + 'a>)
+        Ok(Box::new(r) as Box<dyn Held + 'py>)
     })
 }
 
@@ -125,11 +125,19 @@ pub fn borrow<'a, 'py>(name: &str, obj: &'a Bound<'py, PyAny>) -> PyResult<Borro
             (lo, span)
         }
     };
-    let _lock = if big { None } else { Some(lock(obj, dtype)?) };
+    // A big-endian array is borrowed through a native-order view of the same memory.
+    let held = match big {
+        true => obj.call_method1("view", (descr.call_method1("newbyteorder", ("=",))?,))?,
+        false => obj.clone(),
+    };
+    let _lock = Some(lock(&held, dtype)?);
     // SAFETY: `[data + lo, data + lo + span)` is the checked extent of every element; it lies
     // inside the owning array's or exporter's memory, or, where numpy names no owner, inside the
-    // extent the outermost array's creator set (checked above). `obj` outlives `'a` and the bytes are
-    // only read, under numpy's shared borrow for native byte order.
+    // extent the outermost array's creator set (checked above). `obj` outlives `'a` and the bytes
+    // are only read, under rust-numpy's shared borrow of that memory (either byte order), which
+    // refuses a concurrent mutable borrow from Rust. It cannot stop Python code in another thread
+    // writing the array while the GIL is released: callers must not mutate an array they pass
+    // to a writer until the call returns.
     let bytes = unsafe {
         if span == 0 {
             &[][..]

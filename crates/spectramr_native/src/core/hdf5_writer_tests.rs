@@ -169,3 +169,10 @@ fn bad_requests_raise_before_any_byte_is_written() {
         assert!(c.into_inner().is_empty());
     }
 }
+
+#[test]
+fn a_heap_string_past_u32_is_refused_by_length_alone() {
+    assert!(text_len("s", u32::MAX as usize).is_ok());
+    let e = text_len("s", u32::MAX as usize + 1).unwrap_err();
+    assert!(e.to_string().contains("4 GiB"), "{e}");
+}
