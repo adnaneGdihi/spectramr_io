@@ -28,10 +28,6 @@ const ALL: [DType; 11] = [
     DType::C128,
 ];
 
-fn torch(d: DType) -> String {
-    format!("torch.{}", d.name())
-}
-
 fn plan_of(mode: &str, compute: Option<&str>) -> PyResult<PrecisionPlan> {
     let c = compute
         .map(|c| {
@@ -54,8 +50,8 @@ fn precision_table<'py>(
 ) -> PyResult<Bound<'py, PyDict>> {
     let p = plan_of(mode, compute)?;
     let d = PyDict::new(py);
-    d.set_item("compute", torch(p.compute))?;
-    d.set_item("compute_complex", torch(p.compute_complex()))?;
+    d.set_item("compute", p.compute.torch_name())?;
+    d.set_item("compute_complex", p.compute_complex().torch_name())?;
     d.set_item("casts_down_at_entry", p.casts_down_at_entry())?;
     let prov = PyDict::new(py);
     for (k, v) in p.provenance() {
@@ -65,17 +61,18 @@ fn precision_table<'py>(
     let per = PyDict::new(py);
     for dt in ALL {
         let row = PyDict::new(py);
-        row.set_item("target", torch(p.target(dt)))?;
-        row.set_item("compute_dtype", torch(p.compute_dtype(dt)))?;
-        row.set_item("float_dtype", torch(p.float_dtype(dt)))?;
-        row.set_item("served", torch(p.served(dt)))?;
-        row.set_item("complex_dtype", torch(p.complex_dtype(dt)))?;
-        row.set_item("coordinate_dtype", torch(p.coordinate_dtype(dt)))?;
+        row.set_item("target", p.target(dt).torch_name())?;
+        row.set_item("compute_dtype", p.compute_dtype(dt).torch_name())?;
+        row.set_item("float_dtype", p.float_dtype(dt).torch_name())?;
+        row.set_item("served", p.served(dt).torch_name())?;
+        row.set_item("complex_dtype", p.complex_dtype(dt).torch_name())?;
+        row.set_item("coordinate_dtype", p.coordinate_dtype(dt).torch_name())?;
         row.set_item(
             "as_float",
-            p.as_float(dt).map_or("TypeError".to_owned(), torch),
+            p.as_float(dt)
+                .map_or("TypeError".to_owned(), DType::torch_name),
         )?;
-        per.set_item(torch(dt), row)?;
+        per.set_item(dt.torch_name(), row)?;
     }
     d.set_item("dtypes", per)?;
     Ok(d)

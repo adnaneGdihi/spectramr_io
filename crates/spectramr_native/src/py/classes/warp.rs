@@ -17,7 +17,7 @@ use super::super::super::transforms::warp::{
     AffineParams, Target, affine_map, coarse_field, elastic_coefficients, resample_antialiased,
     resample_grids,
 };
-use super::super::plane::{affine_of, err, threads_of, torch_dtype};
+use super::super::plane::{affine_of, err, threads_of};
 use super::tensor::{alloc, readable, torch, view};
 use super::working::{Work, working};
 use numpy::{
@@ -113,7 +113,7 @@ fn plane_resample<'py>(
             }
         };
     }
-    let out = match torch_dtype(&name) {
+    let out = match DType::from_torch_name(&name) {
         Some(DType::F32) => go!(f32),
         Some(DType::F64) => go!(f64),
         Some(DType::I8) => go!(i8),
@@ -154,7 +154,7 @@ fn pad_of(v: &Bound<'_, PyAny>) -> PyResult<Pad> {
 }
 
 fn source_of(name: &str) -> Source {
-    match torch_dtype(name) {
+    match DType::from_torch_name(name) {
         Some(DType::F64) => Source::F64,
         Some(DType::F32 | DType::F16) | None => Source::F32,
         _ => Source::Int,

@@ -17,7 +17,7 @@ use super::super::super::core::half::F16;
 use super::super::super::core::reader::{Sample, as_bytes_mut};
 use super::super::super::core::shape::numel;
 use super::super::alloc;
-use super::super::plane::{err, torch_dtype};
+use super::super::plane::err;
 use num_complex::Complex;
 use numpy::{Element, PyArrayMethods};
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -119,7 +119,7 @@ pub fn alloc<'py>(
     fill: impl FnOnce(&mut [u8]) -> Result<()> + Send,
 ) -> PyResult<Bound<'py, PyAny>> {
     let name = dtype.str()?.to_string();
-    let t = match torch_dtype(&name) {
+    let t = match DType::from_torch_name(&name) {
         Some(DType::F32) => make::<f32>(py, shape, fill)?,
         Some(DType::F64) => make::<f64>(py, shape, fill)?,
         Some(DType::C64) => make::<Complex<f32>>(py, shape, fill)?,

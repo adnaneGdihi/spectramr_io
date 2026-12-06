@@ -12,7 +12,7 @@ use super::super::super::core::half::F16;
 use super::super::super::core::limits::try_zeroed;
 use super::super::super::core::reader::{Sample, cast};
 use super::super::super::sample::cast::{ToFloat, cast_real};
-use super::super::plane::{err, torch_dtype};
+use super::super::plane::err;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use std::borrow::Cow;
@@ -35,7 +35,7 @@ fn up<S: Sample + ToFloat>(b: &[u8]) -> Result<Cow<'static, [f32]>> {
 
 /// The voxels `bytes` of torch dtype `name` as the float the operation computes in.
 pub fn working<'a>(name: &str, bytes: &'a [u8], keep_f64: bool) -> PyResult<Work<'a>> {
-    let w = match torch_dtype(name) {
+    let w = match DType::from_torch_name(name) {
         Some(DType::F32) => Work::F32(Cow::Borrowed(all::<f32>(bytes).map_err(err)?)),
         Some(DType::F64) if keep_f64 => Work::F64(all::<f64>(bytes).map_err(err)?),
         Some(DType::F64) => Work::F32(up::<f64>(bytes).map_err(err)?),

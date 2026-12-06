@@ -10,7 +10,6 @@ use super::super::super::core::half::F16;
 use super::super::super::core::reader::{Sample, as_bytes, cast};
 use super::super::super::kernels::math::fill::{Fill, fill_for};
 use super::super::super::kernels::math::pad::PadMode;
-use super::super::plane::torch_dtype;
 use num_complex::Complex;
 
 fn of<T: Fill + Sample>(mode: PadMode, value: f64, src: &[u8]) -> Result<Vec<u8>> {
@@ -30,7 +29,7 @@ pub fn fill_bytes(
     if !mode.is_fill() {
         return Ok(vec![0; itemsize]);
     }
-    match torch_dtype(dtype) {
+    match DType::from_torch_name(dtype) {
         Some(DType::F32) => of::<f32>(mode, value, src),
         Some(DType::F64) => of::<f64>(mode, value, src),
         Some(DType::F16) => of::<F16>(mode, value, src),

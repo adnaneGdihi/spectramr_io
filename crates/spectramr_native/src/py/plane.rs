@@ -81,12 +81,6 @@ pub fn dtype_name(name: &str, a: &Bound<'_, PyAny>) -> PyResult<String> {
     arr.dtype().getattr("name")?.extract::<String>()
 }
 
-/// The `DType` of a torch dtype's `str` (`"torch.float32"`); `None` for one numpy does not name
-/// (bfloat16). Callers match the dtypes they hold and treat the rest as unsupported.
-pub fn torch_dtype(name: &str) -> Option<DType> {
-    name.strip_prefix("torch.").and_then(DType::from_name)
-}
-
 /// The thread count of one call: `threads`, else the library's (`set_num_threads`, `RAYON_NUM_THREADS`).
 pub fn threads_of(threads: Option<usize>) -> PyResult<usize> {
     match threads {
