@@ -11,6 +11,7 @@ use super::super::super::transforms::project::rep_draw::{Given, Pattern};
 use super::super::super::transforms::project::rep_masking::ComplementaryRepMasking;
 use super::super::super::transforms::project::temporal::{FrameDropout, PhaseShift, TemporalFlip};
 use super::super::super::transforms::stage::Stage;
+use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K, checked};
 use super::stage_args_project_check::{get, knobs};
 use super::stages::{Plan, over};
 use pyo3::exceptions::{PyKeyError, PyValueError};
@@ -71,13 +72,14 @@ fn choice(op: &Bound<'_, PyAny>, attr: &str, valid: &[&str]) -> PyResult<usize> 
 
 pub fn stage<'py>(
     kind: &str,
+    sk: StageKind,
     op: &Bound<'py, PyAny>,
     o: Option<&Bound<'py, PyDict>>,
     _plan: &mut Plan,
 ) -> PyResult<Box<dyn Stage>> {
     let value = |e: super::super::super::core::error::Error| PyValueError::new_err(e.to_string());
-    Ok(match kind {
-        "ComplementaryRepMasking" | "complementary_rep_masking" => {
+    Ok(match sk {
+        K::ComplementaryRepMasking => {
             let name: String = op.getattr("pattern")?.extract()?;
             let mode: String = op.getattr("mode")?.extract()?;
             let (pattern, pattern_name) = Pattern::parse(&name).map_err(value)?;
@@ -91,23 +93,23 @@ pub fn stage<'py>(
                 given: given(o)?,
             })
         }
-        "ForegroundMaskExtractor" | "foreground_mask" => Box::new(ForegroundMask {
+        K::ForegroundMaskExtractor => Box::new(ForegroundMask {
             source: op.getattr("source_image")?.extract()?,
             mask_name: op.getattr("mask_name")?.extract()?,
             threshold: op.getattr("threshold")?.extract()?,
         }),
-        "PhaseShiftTransform" => Box::new(PhaseShift {
+        K::PhaseShiftTransform => Box::new(PhaseShift {
             max_shift: op.getattr("max_shift")?.extract()?,
             keys: op.getattr("image_keys")?.extract()?,
             include_zero: op.getattr("include_zero")?.extract()?,
             given: over(o, "shift")?.map(|v| v.extract()).transpose()?,
         }),
-        "TemporalFlipTransform" => Box::new(TemporalFlip {
+        K::TemporalFlipTransform => Box::new(TemporalFlip {
             p: op.getattr("p")?.extract()?,
             keys: op.getattr("image_keys")?.extract()?,
             given: over(o, "u")?.map(|v| v.extract()).transpose()?,
         }),
-        "FrameDropoutTransform" => Box::new(FrameDropout {
+        K::FrameDropoutTransform => Box::new(FrameDropout {
             rate: op.getattr("dropout_rate")?.extract()?,
             keys: op.getattr("image_keys")?.extract()?,
             only_input: op.getattr("only_input")?.extract()?,
@@ -115,22 +117,22 @@ pub fn stage<'py>(
                 .map(|v| v.call_method0("tolist")?.extract())
                 .transpose()?,
         }),
-        "SlabToChannel" | "slab_to_channel" => Box::new(SlabToChannel {
+        K::SlabToChannel => Box::new(SlabToChannel {
             include: op.getattr("include")?.extract()?,
             owner_axis: choice(op, "_flatten_when", &["width_above_one", "depth_above_one"])? == 0,
         }),
-        "SelectMiddleSlice" | "select_middle_slice" => Box::new(SelectMiddleSlice {
+        K::SelectMiddleSlice => Box::new(SelectMiddleSlice {
             include: op.getattr("include")?.extract()?,
         }),
-        "ComplexToRealTransform" => Box::new(ComplexToReal {
+        K::ComplexToRealTransform => Box::new(ComplexToReal {
             keys: op.getattr("keys")?.extract()?,
             interleave: op.getattr("interleave")?.extract()?,
             narrow: choice(op, "_interleaved_dtype", &["float32", "source"])? == 0,
         }),
-        "_EnsureMinimumSpatialSize" => Box::new(MinimumSpatialSize {
+        K::EnsureMinimumSpatialSize => Box::new(MinimumSpatialSize {
             min: op.getattr("min_size")?.extract()?,
         }),
-        "CoordinateGridTransform" => {
+        K::CoordinateGridTransform => {
             let c = op.getattr("config")?;
             Box::new(CoordinateGrid {
                 enabled: c.getattr("enabled")?.extract()?,
@@ -138,15 +140,15 @@ pub fn stage<'py>(
                 batch: c.getattr("include_batch_dim")?.extract()?,
             })
         }
-        other => return super::stage_args_project_c::stage(other, op, o, _plan),
+        _ => return super::stage_args_project_c::stage(kind, sk, op, o, _plan),
     })
 }
 
 /// The owner constructor's checks of `kind`'s `options`.
 pub fn check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> {
     let float = options.py().import("builtins")?.getattr("float")?;
-    match kind {
-        "ComplementaryRepMasking" => {
+    match checked(kind) {
+        Some(K::ComplementaryRepMasking) => {
             knobs(kind, options)?;
             let mode = get(options, "mode")?;
             let valid = ["complementary", "full_target", "independent", "same"];
@@ -177,9 +179,9 @@ pub fn check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> {
                 )));
             }
         }
-        other => {
+        _ => {
             return Err(PyKeyError::new_err(format!(
-                "no project stage checks options for {other:?}"
+                "no project stage checks options for {kind:?}"
             )));
         }
     }

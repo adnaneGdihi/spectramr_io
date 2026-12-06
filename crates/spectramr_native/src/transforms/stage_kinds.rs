@@ -1,0 +1,200 @@
+//! Every stage kind the plane builds from a transform object: the name a class declares in
+//! `_plane_stage` (or the registry name some shells pass), its `StageKind` and, for the project
+//! shells whose constructor Rust checks (`plane_project_check`), the option names that check
+//! accepts. The dispatch in `py/classes/stage_args*` matches on `StageKind` after one lookup here,
+//! the constructor check reads the options, and `plane_table()` lists the rows, so a name lives
+//! once. `TREES` and `PYTHON_STEPS` are the classes the tree builder (`py/classes/stages.rs`) hosts
+//! without a stage: containers, and steps whose work is Python by design.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StageKind {
+    ZNormalization,
+    RescaleIntensity,
+    Noise,
+    RandomNoise,
+    Gamma,
+    RandomGamma,
+    BiasField,
+    RandomBiasField,
+    Blur,
+    RandomBlur,
+    Ghosting,
+    RandomGhosting,
+    Spike,
+    RandomSpike,
+    Flip,
+    RandomFlip,
+    Crop,
+    Pad,
+    CropOrPad,
+    Resample,
+    Resize,
+    RandomAnisotropy,
+    Affine,
+    RandomAffine,
+    ElasticDeformation,
+    RandomElasticDeformation,
+    StampAcquiredExtent,
+    RefuseSpatialAugmentationOfPaddedSlice,
+    NoOpTransform,
+    SyncSubjectAttributes,
+    KSpaceToInputTransform,
+    EnsureSpatialConsistency,
+    CoilSubset,
+    CoilDropout,
+    CoilWhitening,
+    CoilCombineTransform,
+    ImageNormalizationTransform,
+    KSpaceNormalizationTransform,
+    NoiseGateTransform,
+    RetrospectiveImageUndersampling,
+    AcquiredMeasurement,
+    ESPIRiTSensitivityTransform,
+    KeptMeasurementCheck,
+    KSpaceTruncation,
+    PhysicsInformedMasking,
+    PhysicsSynchronization,
+    ScoutAcquisitionTransform,
+    SVDCoilCompressionOnInput,
+    ComplementaryRepMasking,
+    ForegroundMaskExtractor,
+    PhaseShiftTransform,
+    TemporalFlipTransform,
+    FrameDropoutTransform,
+    SlabToChannel,
+    SelectMiddleSlice,
+    ComplexToRealTransform,
+    EnsureMinimumSpatialSize,
+    CoordinateGridTransform,
+    RandomBrightness,
+    RandomContrast,
+    RandomRicianNoise,
+    SyntheticMarkerTransform,
+}
+
+use StageKind as K;
+
+type Options = Option<&'static [&'static str]>;
+
+#[rustfmt::skip]
+pub const STAGES: [(&str, StageKind, Options); 69] = [
+    ("ZNormalization", K::ZNormalization, None),
+    ("RescaleIntensity", K::RescaleIntensity, None),
+    ("Noise", K::Noise, None),
+    ("RandomNoise", K::RandomNoise, None),
+    ("Gamma", K::Gamma, None),
+    ("RandomGamma", K::RandomGamma, None),
+    ("BiasField", K::BiasField, None),
+    ("RandomBiasField", K::RandomBiasField, None),
+    ("Blur", K::Blur, None),
+    ("RandomBlur", K::RandomBlur, None),
+    ("Ghosting", K::Ghosting, None),
+    ("RandomGhosting", K::RandomGhosting, None),
+    ("Spike", K::Spike, None),
+    ("RandomSpike", K::RandomSpike, None),
+    ("Flip", K::Flip, None),
+    ("RandomFlip", K::RandomFlip, None),
+    ("Crop", K::Crop, None),
+    ("Pad", K::Pad, None),
+    ("CropOrPad", K::CropOrPad, None),
+    ("Resample", K::Resample, None),
+    ("Resize", K::Resize, None),
+    ("RandomAnisotropy", K::RandomAnisotropy, None),
+    ("Affine", K::Affine, None),
+    ("RandomAffine", K::RandomAffine, None),
+    ("ElasticDeformation", K::ElasticDeformation, None),
+    ("RandomElasticDeformation", K::RandomElasticDeformation, None),
+    ("StampAcquiredExtent", K::StampAcquiredExtent, None),
+    ("RefuseSpatialAugmentationOfPaddedSlice", K::RefuseSpatialAugmentationOfPaddedSlice, None),
+    ("_NoOpTransform", K::NoOpTransform, None),
+    ("_SyncSubjectAttributes", K::SyncSubjectAttributes, None),
+    ("_KSpaceToInputTransform", K::KSpaceToInputTransform, None),
+    ("EnsureSpatialConsistency", K::EnsureSpatialConsistency, None),
+    ("CoilSubset", K::CoilSubset, Some(&["keep", "reference"])),
+    ("CoilDropout", K::CoilDropout, Some(&["probability", "min_coils"])),
+    ("CoilWhitening", K::CoilWhitening, Some(&["source", "dataset_type", "m4raw"])),
+    ("CoilCombineTransform", K::CoilCombineTransform, Some(&["method", "keys", "sensitivity_key", "channel_groups"])),
+    ("ImageNormalizationTransform", K::ImageNormalizationTransform, None),
+    ("KSpaceNormalizationTransform", K::KSpaceNormalizationTransform, None),
+    ("NoiseGateTransform", K::NoiseGateTransform, Some(&["keys", "threshold_percentile", "mask_value"])),
+    ("RetrospectiveImageUndersampling", K::RetrospectiveImageUndersampling, Some(&["acceleration", "center_fraction", "mask_type", "image_key", "target_key"])),
+    ("AcquiredMeasurement", K::AcquiredMeasurement, Some(&["phase_encode_axis"])),
+    ("ESPIRiTSensitivityTransform", K::ESPIRiTSensitivityTransform, None),
+    ("KeptMeasurementCheck", K::KeptMeasurementCheck, None),
+    ("KSpaceTruncation", K::KSpaceTruncation, None),
+    ("PhysicsInformedMasking", K::PhysicsInformedMasking, None),
+    ("PhysicsSynchronization", K::PhysicsSynchronization, Some(&["source_key", "kspace_key", "fft_norm"])),
+    ("ScoutAcquisitionTransform", K::ScoutAcquisitionTransform, Some(&["scout_resolution", "domain"])),
+    ("SVDCoilCompressionOnInput", K::SVDCoilCompressionOnInput, Some(&["num_virtual_coils", "calibration_lines", "basis_solver"])),
+    ("ComplementaryRepMasking", K::ComplementaryRepMasking, Some(&["acceleration", "center_fraction", "mode"])),
+    ("ForegroundMaskExtractor", K::ForegroundMaskExtractor, None),
+    ("PhaseShiftTransform", K::PhaseShiftTransform, None),
+    ("TemporalFlipTransform", K::TemporalFlipTransform, None),
+    ("FrameDropoutTransform", K::FrameDropoutTransform, None),
+    ("SlabToChannel", K::SlabToChannel, None),
+    ("SelectMiddleSlice", K::SelectMiddleSlice, None),
+    ("ComplexToRealTransform", K::ComplexToRealTransform, None),
+    ("_EnsureMinimumSpatialSize", K::EnsureMinimumSpatialSize, None),
+    ("CoordinateGridTransform", K::CoordinateGridTransform, None),
+    ("RandomBrightness", K::RandomBrightness, None),
+    ("RandomContrast", K::RandomContrast, None),
+    ("RandomRicianNoise", K::RandomRicianNoise, None),
+    ("SyntheticMarkerTransform", K::SyntheticMarkerTransform, None),
+    ("coil_whitening", K::CoilWhitening, None),
+    ("svd_coil_compression", K::SVDCoilCompressionOnInput, None),
+    ("complementary_rep_masking", K::ComplementaryRepMasking, None),
+    ("foreground_mask", K::ForegroundMaskExtractor, None),
+    ("slab_to_channel", K::SlabToChannel, None),
+    ("select_middle_slice", K::SelectMiddleSlice, None),
+    ("synthetic_marker", K::SyntheticMarkerTransform, None),
+];
+
+/// The containers whose members are stages of their own.
+pub const TREES: [&str; 2] = ["Compose", "OneOf"];
+
+/// The plane classes that run their owner's Python by design (a sidecar read, the logger, a
+/// user callable).
+pub const PYTHON_STEPS: [&str; 4] = [
+    "Lambda",
+    "LoadAcquisitionMetadata",
+    "LoadDWIMetadata",
+    "_ValDebugStats",
+];
+
+/// The kind `name` names; None for a name no stage serves.
+pub fn lookup(name: &str) -> Option<StageKind> {
+    STAGES
+        .iter()
+        .find(|(n, _, _)| *n == name)
+        .map(|(_, k, _)| *k)
+}
+
+/// The options `name`'s constructor check accepts; None for a kind with no declared check.
+pub fn options(name: &str) -> Options {
+    STAGES
+        .iter()
+        .find(|(n, _, _)| *n == name)
+        .and_then(|(_, _, o)| *o)
+}
+
+/// The kind of `name` when Rust checks its constructor's options.
+pub fn checked(name: &str) -> Option<StageKind> {
+    options(name).and(lookup(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_unique_and_disjoint_from_trees_and_python_steps() {
+        let mut seen = std::collections::BTreeSet::new();
+        for n in STAGES.iter().map(|r| r.0).chain(TREES).chain(PYTHON_STEPS) {
+            assert!(seen.insert(n), "{n} listed twice");
+        }
+        assert_eq!(checked("CoilDropout"), Some(K::CoilDropout));
+        assert_eq!(checked("coil_whitening"), None);
+        assert_eq!(lookup("coil_whitening"), Some(K::CoilWhitening));
+        assert_eq!(lookup("Compose"), None);
+    }
+}

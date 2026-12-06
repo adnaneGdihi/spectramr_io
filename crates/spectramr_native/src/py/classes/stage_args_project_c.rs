@@ -6,6 +6,7 @@ use super::super::super::transforms::project::intensity_aug::{
 };
 use super::super::super::transforms::project::marker::SyntheticMarker;
 use super::super::super::transforms::stage::Stage;
+use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
 use super::stages::{Plan, over, select};
 use pyo3::exceptions::PyKeyError;
 use pyo3::prelude::*;
@@ -29,13 +30,14 @@ fn fields(v: Option<Bound<'_, PyAny>>) -> PyResult<Option<Fields>> {
 
 pub fn stage<'py>(
     kind: &str,
+    sk: StageKind,
     op: &Bound<'py, PyAny>,
     o: Option<&Bound<'py, PyDict>>,
     _plan: &mut Plan,
 ) -> PyResult<Box<dyn Stage>> {
-    Ok(match kind {
-        "RandomBrightness" | "RandomContrast" => {
-            let (k, attr) = if kind == "RandomBrightness" {
+    Ok(match sk {
+        K::RandomBrightness | K::RandomContrast => {
+            let (k, attr) = if sk == K::RandomBrightness {
                 (Kind::Brightness, "brightness_range")
             } else {
                 (Kind::Contrast, "contrast_range")
@@ -47,12 +49,12 @@ pub fn stage<'py>(
                 given: over(o, "factors")?.map(|v| v.extract()).transpose()?,
             })
         }
-        "RandomRicianNoise" => Box::new(RicianNoise {
+        K::RandomRicianNoise => Box::new(RicianNoise {
             sigma: op.getattr("noise_level")?.extract()?,
             select: select(op)?,
             given: fields(over(o, "fields")?)?,
         }),
-        "SyntheticMarkerTransform" | "synthetic_marker" => Box::new(SyntheticMarker {
+        K::SyntheticMarkerTransform => Box::new(SyntheticMarker {
             num_markers: op.getattr("num_markers")?.extract()?,
             sigma_px: op.getattr("sigma_px")?.extract()?,
             amplitude: op.getattr("amplitude")?.extract()?,
@@ -62,9 +64,9 @@ pub fn stage<'py>(
                 .map(|v| v.call_method0("flatten")?.call_method0("tolist")?.extract())
                 .transpose()?,
         }),
-        other => {
+        _ => {
             return Err(PyKeyError::new_err(format!(
-                "no plane stage is registered as {other:?}"
+                "no plane stage is registered as {kind:?}"
             )));
         }
     })

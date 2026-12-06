@@ -6,7 +6,7 @@ use super::super::collate::STRATEGIES;
 use super::super::datasets::family;
 use super::super::degrade::{self, Status as DegradeStatus};
 use super::super::masks::family::GEOMETRIES;
-use super::super::transforms::project::options::OPTIONS as PROJECT_OPTIONS;
+use super::super::transforms::stage_kinds::{PYTHON_STEPS, STAGES, TREES};
 use super::rules::rules;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,8 +86,17 @@ pub fn plane_table() -> Vec<Row> {
     for r in rules() {
         out.push(served("rule", r.id, Some(r.choices)));
     }
-    for (kind, opts) in PROJECT_OPTIONS {
-        out.push(served("stage", kind, Some(owned(opts))));
+    for (name, _, opts) in STAGES {
+        out.push(served("stage", name, opts.map(owned)));
+    }
+    for name in TREES {
+        out.push(served("stage", name, None));
+    }
+    for name in PYTHON_STEPS {
+        out.push(Row {
+            status: Status::PythonStep,
+            ..served("stage", name, None)
+        });
     }
     out
 }

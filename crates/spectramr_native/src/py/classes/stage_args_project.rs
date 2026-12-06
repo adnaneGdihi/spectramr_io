@@ -28,6 +28,7 @@ use super::super::super::transforms::project::truncation::KSpaceTruncation;
 use super::super::super::transforms::project::undersample::ImageUndersampling;
 use super::super::super::transforms::project::whiten::CoilWhitening;
 use super::super::super::transforms::stage::Stage;
+use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
 use super::espirit_py::EspiritCacheCore;
 use super::loader_mask_py::LoaderMaskCore;
 use super::stages::{Plan, over};
@@ -38,19 +39,20 @@ use pyo3::types::PyDict;
 /// The stage `kind` names for project transform `op`.
 pub fn stage<'py>(
     kind: &str,
+    sk: StageKind,
     op: &Bound<'py, PyAny>,
     o: Option<&Bound<'py, PyDict>>,
     _plan: &mut Plan,
 ) -> PyResult<Box<dyn Stage>> {
-    Ok(match kind {
-        "StampAcquiredExtent" => Box::new(StampAcquiredExtent),
-        "RefuseSpatialAugmentationOfPaddedSlice" => {
+    Ok(match sk {
+        K::StampAcquiredExtent => Box::new(StampAcquiredExtent),
+        K::RefuseSpatialAugmentationOfPaddedSlice => {
             Box::new(RefuseSpatialAugmentationOfPaddedSlice)
         }
-        "_NoOpTransform" => Box::new(NoOp),
-        "_SyncSubjectAttributes" => Box::new(SyncSubjectAttributes),
-        "_KSpaceToInputTransform" => Box::new(KSpaceToInput),
-        "EnsureSpatialConsistency" => {
+        K::NoOpTransform => Box::new(NoOp),
+        K::SyncSubjectAttributes => Box::new(SyncSubjectAttributes),
+        K::KSpaceToInputTransform => Box::new(KSpaceToInput),
+        K::EnsureSpatialConsistency => {
             let np = op.py().import("numpy")?;
             let a = np
                 .call_method1(
@@ -64,8 +66,8 @@ pub fn stage<'py>(
             })?;
             Box::new(EnsureSpatialConsistency { affine })
         }
-        "CoilSubset" | "CoilDropout" => {
-            let rule = if kind == "CoilSubset" {
+        K::CoilSubset | K::CoilDropout => {
+            let rule = if sk == K::CoilSubset {
                 Rule::Subset(op.getattr("kept_coils")?.extract()?)
             } else {
                 Rule::Dropout {
@@ -85,7 +87,7 @@ pub fn stage<'py>(
                 given,
             })
         }
-        "CoilWhitening" | "coil_whitening" => {
+        K::CoilWhitening => {
             let cov = op.getattr("_committed_cov")?;
             let committed = if cov.is_none() {
                 None
@@ -111,7 +113,7 @@ pub fn stage<'py>(
                 non_coil: op.getattr("_non_coil_keys")?.extract()?,
             })
         }
-        "CoilCombineTransform" => {
+        K::CoilCombineTransform => {
             let method: String = op.getattr("method")?.extract()?;
             let method = match method.as_str() {
                 "rss" => Method::Rss,
@@ -137,7 +139,7 @@ pub fn stage<'py>(
                     .map_err(super::super::plane::err)?,
             })
         }
-        "ImageNormalizationTransform" => {
+        K::ImageNormalizationTransform => {
             let c = op.getattr("spec")?.getattr("config")?;
             let name: String = c.getattr("strategy")?.getattr("value")?.extract()?;
             let eps: f64 = c.getattr("eps")?.extract()?;
@@ -168,7 +170,7 @@ pub fn stage<'py>(
                 magnitude,
             })
         }
-        "KSpaceNormalizationTransform" => {
+        K::KSpaceNormalizationTransform => {
             let spec = op.getattr("spec")?;
             let pe: Option<i64> = spec.getattr("phase_encode_axis")?.extract()?;
             let name: String = spec.getattr("scale_domain")?.extract()?;
@@ -187,12 +189,12 @@ pub fn stage<'py>(
                 input_reference: spec.getattr("scale_reference")?.extract::<String>()? == "input",
             })
         }
-        "NoiseGateTransform" => Box::new(NoiseGate {
+        K::NoiseGateTransform => Box::new(NoiseGate {
             keys: op.getattr("keys")?.extract()?,
             percentile: op.getattr("threshold_percentile")?.extract()?,
             mask_value: op.getattr("mask_value")?.extract()?,
         }),
-        "RetrospectiveImageUndersampling" => {
+        K::RetrospectiveImageUndersampling => {
             let given = over(o, "mask")?
                 .map(|m| {
                     let flat = m.call_method0("flatten")?.call_method0("tolist")?;
@@ -208,11 +210,11 @@ pub fn stage<'py>(
                 given,
             })
         }
-        "AcquiredMeasurement" => {
+        K::AcquiredMeasurement => {
             let pe_last = op.getattr("phase_encode_axis")?.eq(-1)?;
             Box::new(AcquiredMeasurement { pe_last })
         }
-        "ESPIRiTSensitivityTransform" => {
+        K::ESPIRiTSensitivityTransform => {
             let core: PyRef<'_, EspiritCacheCore> = op.getattr("_native_cache")?.extract()?;
             Box::new(EspiritSensitivity {
                 acs_size: op.getattr("acs_size")?.extract()?,
@@ -223,15 +225,15 @@ pub fn stage<'py>(
                 cache: core.cache.clone(),
             })
         }
-        "KeptMeasurementCheck" => Box::new(KeptMeasurementCheck),
-        "KSpaceTruncation" => {
+        K::KeptMeasurementCheck => Box::new(KeptMeasurementCheck),
+        K::KSpaceTruncation => {
             let size: (usize, usize) = op.getattr("size")?.extract()?;
             Box::new(KSpaceTruncation {
                 size,
                 kspace_dataset: op.getattr("kspace_dataset")?.extract()?,
             })
         }
-        "PhysicsInformedMasking" => {
+        K::PhysicsInformedMasking => {
             let core: PyRef<'_, LoaderMaskCore> = op.getattr("_native_mask")?.extract()?;
             let given = over(o, "mask")?
                 .map(|m| {
@@ -245,16 +247,16 @@ pub fn stage<'py>(
                 given,
             })
         }
-        "PhysicsSynchronization" => Box::new(PhysicsSynchronization {
+        K::PhysicsSynchronization => Box::new(PhysicsSynchronization {
             source_key: op.getattr("source_key")?.extract()?,
             kspace_key: op.getattr("kspace_key")?.extract()?,
         }),
-        "ScoutAcquisitionTransform" => Box::new(ScoutAcquisition {
+        K::ScoutAcquisitionTransform => Box::new(ScoutAcquisition {
             resolution: op.getattr("scout_resolution")?.extract()?,
             image_domain: op.getattr("domain")?.eq("image")?,
             keys: op.getattr("keys")?.extract()?,
         }),
-        "SVDCoilCompressionOnInput" | "svd_coil_compression" => {
+        K::SVDCoilCompressionOnInput => {
             let solver: String = op.getattr("basis_solver")?.extract()?;
             Box::new(SvdCompression {
                 k: op.getattr("num_virtual_coils")?.extract()?,
@@ -263,7 +265,7 @@ pub fn stage<'py>(
                 non_coil: op.getattr("_non_coil_keys")?.extract()?,
             })
         }
-        other => return super::stage_args_project_b::stage(other, op, o, _plan),
+        _ => return super::stage_args_project_b::stage(kind, sk, op, o, _plan),
     })
 }
 

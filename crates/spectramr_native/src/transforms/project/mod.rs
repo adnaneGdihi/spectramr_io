@@ -22,7 +22,6 @@ pub mod marker;
 pub mod mask_gen;
 pub mod noise_gate;
 pub mod normalize;
-pub mod options;
 pub mod physics_mask;
 pub mod rep_draw;
 pub mod rep_masking;

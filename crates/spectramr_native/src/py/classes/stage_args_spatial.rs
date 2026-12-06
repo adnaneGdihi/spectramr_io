@@ -10,6 +10,7 @@ use super::super::super::transforms::stage::resample::{Onto, RandomAnisotropy, R
 use super::super::super::transforms::stage::warp::{
     Affine as AffineStage, Elastic, PadValue, RandomAffine, RandomElastic,
 };
+use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
 use super::super::super::transforms::warp::{AffineParams, Target};
 use super::super::plane::pad_spec;
 use super::image::affine_of;
@@ -98,17 +99,18 @@ fn elastic(
 
 pub fn stage<'py>(
     kind: &str,
+    sk: StageKind,
     op: &Bound<'py, PyAny>,
     o: Option<&Bound<'py, PyDict>>,
     _plan: &mut Plan,
     record: bool,
 ) -> PyResult<Option<Box<dyn Stage>>> {
-    let s: Box<dyn Stage> = match kind {
-        "Flip" | "RandomFlip" => {
+    let s: Box<dyn Stage> = match sk {
+        K::Flip | K::RandomFlip => {
             let Some(axes) = axes(&arg(op, o, "axes")?)? else {
                 return Ok(None);
             };
-            if kind == "Flip" {
+            if sk == K::Flip {
                 Box::new(Flip {
                     axes,
                     select: select(op)?,
@@ -123,16 +125,16 @@ pub fn stage<'py>(
                 })
             }
         }
-        "Crop" => Box::new(Crop {
+        K::Crop => Box::new(Crop {
             bounds: op.getattr("bounds_parameters")?.extract()?,
             select: select(op)?,
         }),
-        "Pad" => Box::new(Pad {
+        K::Pad => Box::new(Pad {
             bounds: op.getattr("bounds_parameters")?.extract()?,
             mode: pad_spec(&op.getattr("padding_mode")?)?,
             select: select(op)?,
         }),
-        "CropOrPad" => {
+        K::CropOrPad => {
             let fixed = match over(o, "plan")? {
                 Some(p) => {
                     let (a, b): (Bound<'_, PyAny>, Bound<'_, PyAny>) = p.extract()?;
@@ -159,7 +161,7 @@ pub fn stage<'py>(
                 record,
             })
         }
-        "Resample" => {
+        K::Resample => {
             let t = op.getattr("target")?;
             let (onto, skip) = match over(o, "target")? {
                 Some(v) => (
@@ -203,7 +205,7 @@ pub fn stage<'py>(
                 select: select(op)?,
             })
         }
-        "Resize" => {
+        K::Resize => {
             let t: Vec<i64> = op
                 .getattr("target_shape")?
                 .call_method0("tolist")?
@@ -216,7 +218,7 @@ pub fn stage<'py>(
                 record,
             })
         }
-        "RandomAnisotropy" => Box::new(RandomAnisotropy {
+        K::RandomAnisotropy => Box::new(RandomAnisotropy {
             axes: op
                 .getattr("axes")?
                 .try_iter()?
@@ -228,7 +230,7 @@ pub fn stage<'py>(
             select: select(op)?,
             record,
         }),
-        "Affine" => {
+        K::Affine => {
             let params = AffineParams {
                 scales: triple(&op.getattr("scales")?)?,
                 degrees: triple(&op.getattr("degrees")?)?,
@@ -238,7 +240,7 @@ pub fn stage<'py>(
             };
             Box::new(affine_stage(op, params)?)
         }
-        "RandomAffine" => {
+        K::RandomAffine => {
             let image_centre = op.getattr("center")?.extract::<String>()? == "image";
             let params = AffineParams {
                 scales: [1.0; 3],
@@ -256,7 +258,7 @@ pub fn stage<'py>(
                 record,
             })
         }
-        "ElasticDeformation" => {
+        K::ElasticDeformation => {
             let np = op.py().import("numpy")?;
             let cp = np.call_method1(
                 "ascontiguousarray",
@@ -279,13 +281,13 @@ pub fn stage<'py>(
                 op.getattr("invert_transform")?.is_truthy()?,
             )?)
         }
-        "RandomElasticDeformation" => Box::new(RandomElastic {
+        K::RandomElasticDeformation => Box::new(RandomElastic {
             control: op.getattr("num_control_points")?.extract()?,
             locked: op.getattr("num_locked_borders")?.extract()?,
             twin: elastic(op, [0; 4], Vec::new(), false)?,
             record,
         }),
-        other => return super::stage_args_project::stage(other, op, o, _plan).map(Some),
+        _ => return super::stage_args_project::stage(kind, sk, op, o, _plan).map(Some),
     };
     Ok(Some(s))
 }
