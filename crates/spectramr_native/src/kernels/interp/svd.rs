@@ -285,3 +285,15 @@ pub fn inverse(m: &M3) -> Result<M3> {
     }
     Ok(out)
 }
+
+/// The orthogonal polar factor `U V^T` of a nonsingular `m` (nibabel's `P @ Qs` in `set_qform`).
+pub fn polar(m: &M3) -> Result<M3> {
+    let (_, u, v) = dsvdc(m)?;
+    let mut p = [[0.0; 3]; 3];
+    for (i, row) in p.iter_mut().enumerate() {
+        for (j, x) in row.iter_mut().enumerate() {
+            *x = (1..=3).map(|k| u[i + 1][k] * v[j + 1][k]).sum();
+        }
+    }
+    Ok(p)
+}
