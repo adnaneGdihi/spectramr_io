@@ -41,6 +41,10 @@ pub struct Options {
     pub draw: InputDraw,
     /// `phase_encode_axis` under `rss` (given only then): `true` for -1, `false` for -2.
     pub pe_last: Option<bool>,
+    /// Maps from the coil-map store (`coil_maps`, given only when a root is declared).
+    pub coil_maps: bool,
+    /// `nex_registration: translation` from the shift store (given only then).
+    pub registration: bool,
 }
 
 impl Options {
@@ -86,9 +90,19 @@ impl Options {
                 }
             },
         };
+        let registration = if o.given("nex_registration") {
+            match o.text("nex_registration")? {
+                "translation" => true,
+                m => return Err(Error::Unsupported(format!("M4Raw nex_registration={m:?}"))),
+            }
+        } else {
+            false
+        };
         Ok(Options {
             draw,
             pe_last,
+            registration,
+            coil_maps: o.given("coil_maps") && o.flag("coil_maps")?,
             use_repetitions: o.flag("use_repetitions")?,
             target,
             loo: o.flag("nex_target_exclude_input")?,

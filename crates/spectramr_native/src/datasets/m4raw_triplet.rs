@@ -55,10 +55,13 @@ fn floats(e: &Entry, k: &str) -> Result<[f64; 3]> {
     }
 }
 
-/// The entry's slice of one series' `kspace`, held as complex `(coils, H, W)`.
-fn held_slice(path: &str, e: &Entry, plan: &PrecisionPlan) -> Result<Array<'static>> {
-    let a =
-        read(path, e.slice, "kspace")?.ok_or_else(|| Error::Key(format!("{path}: 'kspace'")))?;
+/// Slice `slice` of one series' `kspace`, held as complex `(coils, H, W)`.
+pub(super) fn held_slice(
+    path: &str,
+    slice: Option<i64>,
+    plan: &PrecisionPlan,
+) -> Result<Array<'static>> {
+    let a = read(path, slice, "kspace")?.ok_or_else(|| Error::Key(format!("{path}: 'kspace'")))?;
     let a = held_kspace(a, plan)?;
     if a.ndim() != 3 {
         return Err(Error::Value(format!(
@@ -70,7 +73,7 @@ fn held_slice(path: &str, e: &Entry, plan: &PrecisionPlan) -> Result<Array<'stat
 }
 
 /// One series' noise-unit RSS `(H, W)`.
-fn series<T>(a: &Array<'static>, sigma: f64, nex: f64) -> Result<Vec<T>>
+pub(super) fn series<T>(a: &Array<'static>, sigma: f64, nex: f64) -> Result<Vec<T>>
 where
     T: FftReal + Real + PlaneElem,
     Complex<T>: Magnitude<R = T> + PlaneElem,
@@ -211,7 +214,7 @@ impl Family for Triplet {
         }
         let held = paths
             .iter()
-            .map(|p| held_slice(p, e, &self.plan))
+            .map(|p| held_slice(p, e.slice, &self.plan))
             .collect::<Result<Vec<_>>>()?;
         match held[0].dtype() {
             DType::C64 => build::<f32>(i, e, &held, self, key),

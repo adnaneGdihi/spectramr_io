@@ -142,6 +142,8 @@ where
     let (k, j) = draw(o.draw, o.target, key, idx, reps.reps.len())?;
     let link = reps.loaded[k];
     reps.put_first(k, j);
+    let maps = super::coil_maps::m4raw(e, o.coil_maps, &reps.shape)?;
+    let registered = super::m4raw_stores::register(e, o.registration, &mut reps, link)?;
     let (tgt, declined) = target(&reps, o, idx)?;
     let mut notes = l.notes;
     if let Some(n) = declined {
@@ -211,7 +213,12 @@ where
             order.push(flag.1.clone());
         }
     }
+    for (name, slot) in maps {
+        order.push(name.clone());
+        slots.push((name, slot));
+    }
     stamp(&mut slots, &mut order, &stamps(e, o, link)?);
+    super::m4raw_stores::covariance(&mut slots)?;
     if let Some(last) = o.pe_last.filter(|_| rss) {
         let at = order
             .iter()
@@ -220,6 +227,18 @@ where
         order.insert(at, "acquired_pe_support".into());
         let support = acquired_support(reps.input(), s4, last)?;
         slots.push(("acquired_pe_support".into(), Slot::Image(support)));
+    }
+    if registered {
+        // Every shift the plane applies comes from the store (a miss under `estimate` is refused).
+        let at = order
+            .iter()
+            .position(|k| k == "slice_index")
+            .unwrap_or(order.len());
+        order.insert(at, "nex_shift_source".into());
+        slots.push((
+            "nex_shift_source".into(),
+            Slot::Meta(Meta::Str("store".into())),
+        ));
     }
     Ok(Item {
         subject: Subject::new(slots)?,

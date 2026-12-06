@@ -39,6 +39,10 @@ const REGISTRY: &[(&str, Build)] = &[
     ("universal_fastmri_h5", build::<super::kspace_h5::Universal>),
     ("m4raw_repetition", build::<super::m4raw::M4Raw>),
     ("m4raw_triplet", build::<super::m4raw_triplet::Triplet>),
+    (
+        "m4raw_repetition_triplet",
+        build::<super::m4raw_rep_triplet::RepTriplet>,
+    ),
 ];
 
 /// The family `name` built from `options`, every option read or refused.

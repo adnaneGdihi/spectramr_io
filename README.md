@@ -1377,13 +1377,13 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 12 | FMRIVolumeDataset | fmri_volume_dataset.py:65 | D | NIfTI, npy | dict `image` (T,H,W,D), `tr` | none | planned (D) if kept; no route |
 | 13 | IsmrmrdKspaceDataset | ismrmrd_dataset.py:78 | G | ISMRMRD | file: NUFFT RSS recon, `kspace`, `trajectory` | nominal sibling by glob | planned (G): the index and the k-space/trajectory read are portable now (not started); the adjoint waits on `kernels/nufft` and will raise naming it |
 | 14 | KspaceVolume / HeaderVoxel | kspace_volume_stack.py:169,97 | B | HDF5 | NEX-merged coil volume, voxel mm | content's repetitions | planned (B) for I/O; ESPIRiT/SENSE stay torch |
-| 15 | CoilMapSource | m4raw_coil_map_source.py:36 | B | `.pt` | store: maps per group | group key | planned (B) read; estimation stays Python |
-| 16 | M4RawRepetitionDataset | m4raw_dataset.py:791 | B | HDF5 | group or group x slice: `input`/`measured_kspace` (2C,H,W,S), NEX `target`, ids, `contrast_idx` | repetition groups; cross-contrast | **ported** (partial) for the single-contrast route, group and slice records, below; `input_repetition: random` served (keyed draw, below); raises kept: the cross-contrast route, `r2r`/`nullspace_r2r`, `nex_registration`, the coil-map and noise-covariance stores, `substitute_unreadable_groups` |
+| 15 | CoilMapSource | m4raw_coil_map_source.py:36 | B | `.pt` | store: maps per group | group key | **ported** (read; `datasets/coil_maps.rs`, below): the `maps` tensor through the `.pt` reader, the owner's file checks once per store file; served on rows 16 and 37; `missing: estimate` raises by name (ESPIRiT stays Python) |
+| 16 | M4RawRepetitionDataset | m4raw_dataset.py:791 | B | HDF5 | group or group x slice: `input`/`measured_kspace` (2C,H,W,S), NEX `target`, ids, `contrast_idx` | repetition groups; cross-contrast | **ported** (partial) for the single-contrast route, group and slice records, below; `input_repetition: random` served (keyed draw, below); the coil-map, shift and noise-covariance stores served (rows 15, 18, 19); raises kept: the cross-contrast route, `r2r`/`nullspace_r2r`, the per-worker estimates the stores replace (`nex_registration` without a shift store, a store miss under `estimate`/`fit`), `substitute_unreadable_groups` |
 | 17 | InputRepetitionDraw | m4raw_input_repetition.py:89 | B | — | draw for #16 | — | **ported** in #16 (`datasets/m4raw_draw.rs`): keyed on (scope root, pass, item); distribution-only (the owner's stream is unkeyed per process) |
-| 18 | NexShiftStore | m4raw_nex_shift_store.py:96 | B | npz | store for #16 | shift key | planned (B) |
-| 19 | NoiseCovarianceStore | m4raw_noise_covariance_store.py:119 | B | Σn file | store for #16 | covariance key | planned (B) |
+| 18 | NexShiftStore | m4raw_nex_shift_store.py:96 | B | JSON | store for #16 | shift key | **ported** in #16 (`datasets/m4raw_stores.rs`, below): read once by the owner's store, the group's shifts in the entry, applied by `kernels/shift`; a miss under `estimate` raises by name |
+| 19 | NoiseCovarianceStore | m4raw_noise_covariance_store.py:119 | B | JSON | store for #16 | covariance key | **ported** in #16 (`datasets/m4raw_stores.rs`, below): read once by the owner's store, served as the `noise_covariance` stamp; a miss under `fit` raises by name |
 | 20 | OrderedPairDraw | m4raw_pair_draw.py:63 | B | — | draw for #16 | — | **ported** in #16 (`datasets/m4raw_draw.rs`): keyed on (`pair_seed`, pass, item) through `rng::Stream`, pairs numbered as `ordered_pair_from_code`; distribution-only (the owner draws from NumPy PCG64) |
-| 21 | M4RawRepetitionTripletDataset | m4raw_repetition_triplet.py:56 | B | HDF5 | (subject, slice): (3,H,W,1) noise-unit RSS | two reps per contrast | planned (B) |
+| 21 | M4RawRepetitionTripletDataset | m4raw_repetition_triplet.py:56 | B | HDF5 | (subject, slice): (3,H,W,1) noise-unit RSS | two reps per contrast | **ported** (`datasets/m4raw_rep_triplet.rs`, kernel `kernels/shift.rs`), below; every option served |
 | 22 | ContrastiveViews | m4raw_triplet_dataset.py:99 | B | — | draw for #23 | — | **ported** in #23: the fixed rotation bitwise, the training pair keyed on (scope root, pass, item); distribution-only (the owner draws from torch's global generator) |
 | 23 | M4RawTripletDataset | m4raw_triplet_dataset.py:128 | B | HDF5 | slice: `input`/`target` (3,H,W,1), views | T1/T2/FLAIR by name | **ported** (`datasets/m4raw_triplet.rs`), below; every option served |
 | 24 | MetaEvalCleanRefsDataset | meta_eval_clean_refs.py:28 | I | `.pt` | `(stem, float[C,H,W])` | none | planned (I), low priority |
@@ -1399,7 +1399,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 34 | RecordedSubjectsDataset | recorded_subjects.py:18 | I | in memory | base item + `split_records()` | — | Python by design: routing, returns the base dataset's item untouched |
 | 35 | SliceDataset | slice_dataset.py:80 | C | npy (2,H,W) | slice: `input` ULF, `target` HF (1,H,W,1) | channels of one file | planned (C) |
 | 36 | SliceVolumeDataset | slice_dataset.py:255 | I | wraps a volume dataset | K-slice window | (base, start) map | planned (I): the window is a selection on the base read |
-| 37 | UniversalMRIDataset | universal_dataset.py:133 | A | HDF5 (also NIfTI/DICOM routes) | record (file or slice), below | target = input | **ported** for `fastmri_h5`, every coil mode and the composable plan; raises kept: crop-or-pad (its line-support remap stage does not exist in Rust yet; FFT and crop do), `coil_map_source` (waits on the row-15 store reader), a loaded `sensitivity_path` (an HDF5 read the Rust readers cover; not done); nifti routes planned (D), dicom route (E) |
+| 37 | UniversalMRIDataset | universal_dataset.py:133 | A | HDF5 (also NIfTI/DICOM routes) | record (file or slice), below | target = input | **ported** for `fastmri_h5`, every coil mode and the composable plan; `coil_map_source` (`keep_measurement`) served through the row-15 reader; raises kept: crop-or-pad (its line-support remap stage does not exist in Rust yet; FFT and crop do), `missing: estimate` on the map store, a loaded `sensitivity_path` (an HDF5 read the Rust readers cover; not done); nifti routes planned (D), dicom route (E) |
 | 38 | UnpairedDomainDataset | unpaired_domain_pair.py:28 | C | NIfTI | `input` A, `target` B | random B draw | planned (C), keyed draw |
 | 39 | VendorTaggedDataset | vendor_tagging.py:47 | I | wraps M4Raw | base + `vendor_id` | path → vendor | planned (I): `vendor_id` becomes an index stamp of the M4Raw core |
 | 40 | route table | registry.py:52, dataset_instantiator.py:83 | H | — | — | — | Python by design: routing, picks a class from configuration |
@@ -1407,8 +1407,8 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 42 | split modules | splits/*.py | H | — | — | — | Python by design: configuration, decides which records each split holds; serves no item |
 | 43 | staging | staging/*.py | H | filesystem | — | — | Python by design: copies files before the run; serves no item |
 
-Counts: ported 6 (rows 16 and 37, partial; rows 17 and 20, the draws of row 16; rows 22 and 23),
-planned 31, Python by design 6 (rows 6, 9, 34, 40, 42, 43:
+Counts: ported 10 (rows 16 and 37, partial; rows 17 and 20, the draws of row 16; rows 15, 18 and
+19, its stores; rows 21, 22 and 23), planned 27, Python by design 6 (rows 6, 9, 34, 40, 42, 43:
 configuration, routing or a type, with no per-item data work), not portable 0. Rows 1 and 13 wait
 on `kernels/nufft` for their adjoint only.
 
@@ -1440,7 +1440,16 @@ them unread): the shell raises on a non-default value where the chain does not a
 (normalization off; a coil mode other than `svd`). Build: `derive` runs once per distinct
 `(file, sliced)` over the distinct files on `scoped_par` threads without fixing the library's
 thread count (a later `set_num_threads` still succeeds), results in entry order; the index
-bytes are the same under 1 and 4 threads and in a forked child (`test_datasets_threads.py`). A
+bytes are the same under 1 and 4 threads and in a forked child (`test_datasets_threads.py`).
+What each thread test proves: every kernel an item calls on the dataset paths takes a literal
+thread count of 1 (`fft2c`, `fourier_shift`, `phase_reference_rss`, `permute_threads`,
+`magnitude_threads`), so the library's thread count cannot reach an item, and the item tests over
+0, 1 and 4 loader workers (`test_m4raw_draw.py`, `test_m4raw_triplet.py`,
+`test_m4raw_repetition_triplet.py`, `test_coil_maps.py`) prove independence from the loader's
+worker threads only. The library count is varied where it is read: `derive` (above, a 18 KiB
+fixture: `map_runs` splits by file, not by bytes, so `PAR_MIN_BYTES` does not apply) and the
+`fourier_shift`/`shift_kspace` bindings (`native/tests/test_shift.py`, 4 MiB, above
+`PAR_MIN_BYTES`, one interpreter per count since the first call fixes it). A
 declared shape the file's stored bytes cannot hold raises at open, before the item is allocated
 (`hdf5_data::check_stored`). The held cast raises on a pair it does not serve; it used to return the
 array unchanged (an `as_float` of bfloat16 or integer data came back in its own dtype).
@@ -1524,7 +1533,7 @@ and queue open one per sample, a torch `DataLoader` does not. Targets: `complex_
 (sequential sum times `1/n`, bitwise torch's `mean(0)`), `phase_aligned_mean` and `rep_pair`
 (`nex::phase_align`, the angle summed in float64), `same_repetition`, leave-one-out with the
 owner's fallback and refusal texts, the partial-load warning and the unreadable-group
-`RuntimeError` texts. No draws: a drawn `input_repetition` raises. Parity: 11 option sets x
+`RuntimeError` texts. A drawn `input_repetition` is served as above (row 16). Parity: 11 option sets x
 group/slice records, bitwise without a phase rotation or `rss`, otherwise allclose at
 `2e-5 * max|want|` (`tests/unit/data/plane/datasets/test_m4raw.py`, 35 cases). Evidence
 (`test_m4raw_evidence.py`): a slice item of 3 repetitions of `(18, 4, 256, 256)` complex64 reads
@@ -1572,7 +1581,59 @@ protocol tensors (`acq_tr`, `acq_te`, `acq_ti`, `acq_esp`, `acq_refocus_deg` flo
 training views draw one of the six ordered pairs keyed on the draw scope (op
 `m4raw_triplet.views`). Allclose at `2e-5 * max|want|` in single and double precision; drawn views
 given the plane's draw match, the pair is uniform (chi-square), the loader's thread count changes
-nothing (`tests/unit/data/plane/datasets/test_m4raw_triplet.py`). Throughput not measured.
+nothing (`tests/unit/data/plane/datasets/test_m4raw_triplet.py`). Throughput: not measured this
+session (the shared build lock's queue left no slot; the measurement asked is the next step).
+
+**Rows 15, 18, 19, M4Raw's stores** (`datasets/coil_maps.rs`, `m4raw_stores.rs`). What decides
+whether a store entry may be served stays the owner's and runs once at construction: the
+coil-map path, the absent-file refusal and `check_map_meta` once per store file
+(`plane/datasets/coil_maps.py`; the owner checks the meta per item), and the two JSON stores'
+lookups (`NexShiftStore.get`, `NoiseCovarianceStore.get`) once per group, so their errors keep
+their texts and classes and move from the first item to construction. Coil maps: the item reads
+the `maps` tensor through the `.pt` reader (a slice record reads its slice only), checks dtype,
+rank, shape and slice range with the owner's texts, and serves on row 16 `sensitivity_complex`
+`(C, H, W, S)` in the file's complex dtype and `sensitivity` (its `abs`, `magnitude_threads`),
+then the `coil_maps_source` and `coil_maps_calibration` stamps; on row 37 (`keep_measurement`)
+`sensitivity_complex` on the `kspace` image's affine, the four `coil_maps_*` stamps
+(`coil_maps_estimated_from` read by the owner's `_maps_origin` once per file id) and
+`measurement_grid` int64 `(H, W)`, with the owner's coil-count refusals per coil mode. Shifts:
+the group's `(n, 2)` shifts ride in the entry; every repetition other than the input is
+translated onto it once (`kernels::shift::shift_kspace`, the owner's float64 ramp rounded once),
+which is the owner's `_register_to_anchor`/`_in_input_frame` result because it registers the
+same repetition by the same shift wherever it reads it. A group with some but not all
+repetitions loaded raises under registration (the owner looks the loaded subset up). Covariance:
+the stored `(C, C)` complex64 `Sigma_n` rides as a float32 re/im stamp and is served as the
+owner's tensor, bitwise. Refused by name: `coil_maps_missing: estimate`, `nex_registration`
+without a shift root, a shift-store miss under `estimate`, a published covariance without a
+store or a miss under `fit` (each is per-worker work the stores exist to remove). Equivalence:
+maps and covariance bitwise; a registered item allclose at `2e-5 * max|want|` as row 16 (the shift's
+multiply is within 2 ulp of torch's) (`test_coil_maps.py`, `test_m4raw_stores.py`).
+
+**`kernels/shift.rs`** (new): `centred_freqs` (moved from `degrade/kspace.rs`, which now calls
+it, with `cis`), `shift_kspace` (`m4raw_registration.shift_kspace`) and `fourier_shift`
+(`subpixel_registration.fourier_shift`, 2-D, one shift per plane, on `kernels::fft`). Nothing
+existing applied a translation ramp outside the degradations' private multiplier driver, which
+takes a degradation context. Golden `native/tests/goldens/shift_golden.npz`
+(`gen_shift_golden.py`): `shift_kspace` within `2 eps |k|` per element (the ramp agrees exactly,
+glibc `cos`/`sin` of the float64 phase on both sides; torch's complex multiply is unfused in its
+vector body and contracted in its scalar tail, which elements are which depending on the
+instruction set), `fourier_shift` within `2e-6 * max|want|` in complex64 (torch's float32 `cos`/`sin` are
+SLEEF, 1 ulp of the ramp is 6e-8 of a plane's norm, a float32 FFT pair about `eps * log2(H W)`)
+and `2e-7` in complex128 (`native/tests/test_shift.py`).
+
+**Row 21, `M4RawRepetitionTripletDataset`** (`datasets/m4raw_rep_triplet.rs`). The owner's
+constructor runs once (the registered triplet's records, exclusions and protocols, the
+repetitions, each contrast's rigid fit, each repetition's `scan_noise_power`); an entry links
+every repetition under its contrast's role and derives the fits `(3, 3)` and each link's
+`sqrt(sigma2)`. Per contrast two repetitions: the first two (`deterministic=True`), or an
+ordered pair of distinct ones keyed on the draw scope (op `m4raw_rep_triplet.pair.<contrast>`),
+uniform as the owner's global `random.sample` (distribution-only; given the plane's draw the
+items match). Per repetition the slice `s - offset` (a negative one raises the owner's
+`IndexError`), the acquired fraction in float32, the sub-pixel move into the T1 frame (`ifft2c`,
+`fourier_shift`, `fft2c`, as the owner) and the noise-unit RSS of row 23. Keys: `input`,
+`target` `(3, H, W, 1)`, `noise_power` float32 `(3,)` (bitwise), `subject_id`, `slice_index`, the
+protocol tensors. Allclose at `2e-5 * max|want|` in single and double precision, on whole-pixel
+and sub-pixel fits (`tests/unit/data/plane/datasets/test_m4raw_repetition_triplet.py`).
 
 ### Owner decisions (dataset classes)
 
