@@ -30,6 +30,7 @@ pub mod hdf5_source;
 mod hdf5_tests;
 mod hdf5_types;
 pub mod hdf5_writer;
+mod hdf5_writer_check;
 mod hdf5_writer_chunks;
 mod hdf5_writer_groups;
 mod hdf5_writer_meta;

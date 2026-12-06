@@ -47,6 +47,7 @@ mod writers;
 mod writers_cast;
 mod writers_files;
 mod writers_h5;
+mod writers_h5_attrs;
 
 use super::core;
 use numpy::ndarray::Dimension;
