@@ -19,6 +19,8 @@ pub mod kept;
 pub mod kspace_norm;
 pub mod kspace_scale;
 pub mod layout;
+pub mod lesion;
+pub mod lesion_tissue;
 pub mod loader_mask;
 pub mod marker;
 pub mod mask_gen;
@@ -44,6 +46,8 @@ pub mod whiten;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_lesion;
 #[cfg(test)]
 mod tests_refusals;
 #[cfg(test)]

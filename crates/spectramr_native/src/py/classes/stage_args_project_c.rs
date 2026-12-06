@@ -8,6 +8,7 @@ use super::super::super::transforms::project::homomorphic::{Correction, Decompos
 use super::super::super::transforms::project::intensity_aug::{
     Fields, Kind, RicianNoise, ScaleAug,
 };
+use super::super::super::transforms::project::lesion::{Lesion, SyntheticLesion};
 use super::super::super::transforms::project::marker::SyntheticMarker;
 use super::super::super::transforms::project::motion_blur::MotionBlur;
 use super::super::super::transforms::project::phase_residual::PhaseResidual;
@@ -149,6 +150,33 @@ pub fn stage<'py>(
             run_seed: op.getattr("run_seed")?.extract()?,
             given: over(o, "centres")?
                 .map(|v| v.call_method0("flatten")?.call_method0("tolist")?.extract())
+                .transpose()?,
+        }),
+        K::SyntheticLesionTransform => Box::new(SyntheticLesion {
+            shifts: [
+                op.getattr("d_rho")?.extract()?,
+                op.getattr("d_t1")?.extract()?,
+                op.getattr("d_t2")?.extract()?,
+            ],
+            n_lesions: op.getattr("n_lesions")?.extract()?,
+            radius_voxels: op.getattr("radius_voxels")?.extract()?,
+            intensity_jitter: op.getattr("intensity_jitter")?.extract()?,
+            keys: op.getattr("keys")?.extract()?,
+            require_tissue_params: op.getattr("require_tissue_params")?.extract()?,
+            seed: op.getattr("seed")?.extract()?,
+            run_seed: op.getattr("run_seed")?.extract()?,
+            given: over(o, "lesions")?
+                .map(|v| -> PyResult<Vec<Lesion>> {
+                    let rows: Vec<[f64; 5]> = v.call_method0("tolist")?.extract()?;
+                    Ok(rows
+                        .into_iter()
+                        .map(|r| Lesion {
+                            frac: [r[0], r[1], r[2]],
+                            radius: r[3],
+                            amp: r[4],
+                        })
+                        .collect())
+                })
                 .transpose()?,
         }),
         K::HomomorphicBiasFieldDecomposition => Box::new(Decomposition {

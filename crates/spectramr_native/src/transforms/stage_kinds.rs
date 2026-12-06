@@ -70,6 +70,7 @@ pub enum StageKind {
     RandomContrast,
     RandomRicianNoise,
     SyntheticMarkerTransform,
+    SyntheticLesionTransform,
     BundleMultiEcho,
     ResampleToReferenceTransform,
     RandomB0Distortion,
@@ -88,7 +89,7 @@ use StageKind as K;
 type Options = Option<&'static [&'static str]>;
 
 #[rustfmt::skip]
-pub const STAGES: [(&str, StageKind, Options); 80] = [
+pub const STAGES: [(&str, StageKind, Options); 82] = [
     ("ZNormalization", K::ZNormalization, None),
     ("RescaleIntensity", K::RescaleIntensity, None),
     ("Noise", K::Noise, None),
@@ -151,6 +152,7 @@ pub const STAGES: [(&str, StageKind, Options); 80] = [
     ("RandomContrast", K::RandomContrast, None),
     ("RandomRicianNoise", K::RandomRicianNoise, None),
     ("SyntheticMarkerTransform", K::SyntheticMarkerTransform, None),
+    ("SyntheticLesionTransform", K::SyntheticLesionTransform, None),
     ("BundleMultiEcho", K::BundleMultiEcho, Some(&["echoes", "compute", "te_len", "validate"])),
     ("_ResampleToReferenceTransform", K::ResampleToReferenceTransform, Some(&["name", "reference", "crop_pad"])),
     ("RandomB0Distortion", K::RandomB0Distortion, None),
@@ -169,6 +171,7 @@ pub const STAGES: [(&str, StageKind, Options); 80] = [
     ("slab_to_channel", K::SlabToChannel, None),
     ("select_middle_slice", K::SelectMiddleSlice, None),
     ("synthetic_marker", K::SyntheticMarkerTransform, None),
+    ("synthetic_lesion", K::SyntheticLesionTransform, None),
 ];
 
 /// The containers whose members are stages of their own.
