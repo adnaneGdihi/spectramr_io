@@ -13,7 +13,7 @@
 //! `(seed, index)` with sub-streams `4 index + slot` (slot 0 the firing uniform, 1 the count or
 //! first line, 2 the permutation): equal in distribution only.
 
-use super::super::core::error::{Error, Result};
+use super::super::core::error::{Error, Result, positive};
 use super::super::rng::Stream;
 
 /// `out[order[..k]] = true`, every other entry false.
@@ -47,7 +47,8 @@ pub fn check_dropout(probability: f64, min_coils: usize) -> Result<()> {
     Ok(())
 }
 
-fn check_served(min_coils: usize, coils: usize) -> Result<()> {
+/// `_checked_count` for `CoilDropout`: `min_coils` below the served coil count.
+pub fn check_served(min_coils: usize, coils: usize) -> Result<()> {
     if min_coils >= coils {
         return Err(Error::Value(format!(
             "data.coils.dropout.min_coils={min_coils} is not below the {coils} coils the subject serves."
@@ -131,11 +132,7 @@ pub fn subset_keep(indices: &[usize], keep: &mut [bool]) -> Result<()> {
 
 /// D50's `n_drop` for severity `theta`, with its checks on `max_fraction`.
 pub fn d50_n_drop(theta: f64, max_fraction: f64, coils: usize) -> Result<usize> {
-    if !(max_fraction.is_finite() && max_fraction > 0.0) {
-        return Err(Error::Value(format!(
-            "max_fraction must be finite and > 0, got {max_fraction}"
-        )));
-    }
+    positive("max_fraction", max_fraction)?;
     if max_fraction > 0.5 {
         return Err(Error::Value(format!(
             "max_fraction must be <= 0.5, got {max_fraction}"

@@ -12,7 +12,7 @@
 
 use super::super::super::sample::array::Array;
 use super::super::super::transforms::stage::{Gate, Node, PerImage, Select};
-use super::lift::borrow_tensor;
+use super::lift_entries::{Held, borrow_tensor};
 use super::stage_args;
 use super::transform::TransformCore;
 use pyo3::prelude::*;
@@ -25,7 +25,7 @@ pub struct Plan {
     pub templates: Vec<Py<PyDict>>,
     pub python: Vec<Py<PyAny>>,
     /// Tensors that stage arguments (masks) borrow.
-    pub held: Vec<Py<PyAny>>,
+    pub held: Vec<Held>,
 }
 
 /// An argument: `overrides[name]` when given, else the transform's attribute.
@@ -99,10 +99,13 @@ fn own_class_attr<'py>(op: &Bound<'py, PyAny>, name: &str) -> PyResult<Option<Bo
     Ok(d.get_item(name).ok())
 }
 
-fn gate(op: &Bound<'_, PyAny>) -> PyResult<Gate> {
+/// The probability gate of `op`, its draw keyed by `op.name` as the Python protocol keys it
+/// (`Transform._plane_draw_probability`), so a subclass that renames itself draws the same
+/// stream in a chain and on a direct call.
+pub(super) fn gate(op: &Bound<'_, PyAny>) -> PyResult<Gate> {
     Ok(Gate {
         p: op.getattr("probability")?.extract()?,
-        name: op.get_type().name()?.to_string(),
+        name: op.getattr("name")?.extract()?,
     })
 }
 

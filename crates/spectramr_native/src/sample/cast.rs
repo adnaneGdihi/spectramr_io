@@ -116,6 +116,22 @@ pub fn cast_complex<S: ToFloat, D: FromFloat>(
     Ok(())
 }
 
+/// torch's `x.to(complex)` of a real `src`: `(D(v), 0)` per element.
+pub fn real_to_complex<S: ToFloat, D: FromFloat>(src: &[S]) -> Vec<Complex<D>> {
+    let zero = D::cast(0u8);
+    src.iter()
+        .map(|&v| Complex::new(D::cast(v), zero))
+        .collect()
+}
+
+/// Re/Im-interleaved real coils `(2C, *S)` of `shape` as complex64 `(C, *S)`, each part through
+/// torch's cast to float32.
+pub fn pairs_to_complex64<S: ToFloat>(src: &[S], shape: &[usize]) -> Vec<Complex<f32>> {
+    let mut z = vec![Complex::new(0.0, 0.0); src.len() / 2];
+    join_pairs(src, plane_after(shape, 0), &mut z, ToFloat::f32);
+    z
+}
+
 /// `hold_as_pair`: `(C, *S)` complex -> `(2C, *S)` float16, real plane then imaginary plane.
 pub fn hold_as_pair<S: ToFloat>(
     src: &[Complex<S>],

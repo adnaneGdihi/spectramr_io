@@ -48,26 +48,32 @@ def recorded(module, name, log):
     if module is None:
         yield
         return
-    real = getattr(module, name)
+    names = (name,) if isinstance(name, str) else name
+    reals = {n: getattr(module, n) for n in names}
 
-    def wrap(*a, **k):
-        r = real(*a, **k)
-        log.extend(r if isinstance(r, tuple) else (r,))
-        return r
+    def wrapper(real):
+        def wrap(*a, **k):
+            r = real(*a, **k)
+            log.extend(r if isinstance(r, tuple) else (r,))
+            return r
 
-    setattr(module, name, wrap)
+        return wrap
+
+    for n, real in reals.items():
+        setattr(module, n, wrapper(real))
     try:
         yield
     finally:
-        setattr(module, name, real)
+        for n, real in reals.items():
+            setattr(module, n, real)
 
 
-def inputs():
+def inputs(shape=SHAPE):
     g = torch.Generator().manual_seed(5)
-    z = torch.complex(torch.randn(SHAPE, generator=g), torch.randn(SHAPE, generator=g)) * 3
+    z = torch.complex(torch.randn(shape, generator=g), torch.randn(shape, generator=g)) * 3
     z.view(-1)[0] = complex(-0.0, 0.0)
     z.view(-1)[5] = 0
-    r = torch.randn(SHAPE, generator=g).abs() * 4
+    r = torch.randn(shape, generator=g).abs() * 4
     r.view(-1)[7] = -1.5  # a signed entry: the loader warns but passes it
     bad = z.clone()
     bad.view(-1)[3] = complex(float("nan"), 1.0)

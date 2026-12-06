@@ -11,9 +11,10 @@ use super::super::super::core::scoped_par;
 use super::super::super::sample::subject::Stage as Record;
 use super::super::super::sample::subject::Subject;
 use super::super::super::transforms::stage::chain::passes;
-use super::super::super::transforms::stage::{DrawKey, Gate, Host, Missing, Node, StageCtx};
+use super::super::super::transforms::stage::{DrawKey, Host, Missing, Node, StageCtx};
 use super::super::plane::err;
-use super::lift::{Kept, Lifted, meta_object};
+use super::lift::{Kept, Lifted};
+use super::lift_entries::meta_object;
 use super::stages::{self, Plan};
 use super::subject::SubjectCore;
 use pyo3::exceptions::PyTypeError;
@@ -117,6 +118,17 @@ impl<'p> PyHost<'p> {
         }
     }
 
+    /// Before Python reads the subject: the copying call's one copy, if still owed, then the
+    /// hand-back of what the stages changed.
+    pub fn settle(&mut self, py: Python<'_>, ctx: &mut StageCtx) -> PyResult<()> {
+        if std::mem::take(&mut self.copy_first) {
+            self.work = (self.work.bind(py))
+                .call_method1("_plane_copy", (false,))?
+                .unbind();
+        }
+        self.hand_back(py, ctx)
+    }
+
     pub fn hand_back(&mut self, py: Python<'_>, ctx: &mut StageCtx) -> PyResult<()> {
         if let Some(l) = self.lifted.take() {
             let plan = self.plan;
@@ -129,14 +141,7 @@ impl<'p> PyHost<'p> {
     }
 
     fn step(&mut self, py: Python<'_>, id: u32, ctx: &mut StageCtx) -> PyResult<()> {
-        if std::mem::take(&mut self.copy_first) {
-            self.work = self
-                .work
-                .bind(py)
-                .call_method1("_plane_copy", (false,))?
-                .unbind();
-        }
-        self.hand_back(py, ctx)?;
+        self.settle(py, ctx)?;
         let call_owned = CALL_OWNED.import(py, "spectramr.data.plane.compose", "call_owned")?;
         let f = self.plan.python[id as usize].bind(py);
         let out = match &self.scope {
@@ -223,10 +228,7 @@ pub fn plan_of(op: &Bound<'_, PyAny>) -> PyResult<Option<(Plan, Node)>> {
 
 /// The protocol's gate on `subject` (its counter advances); false when the call is skipped.
 pub fn gate_passes(op: &Bound<'_, PyAny>, subject: &Bound<'_, SubjectCore>) -> PyResult<bool> {
-    let g = Gate {
-        p: op.getattr("probability")?.extract()?,
-        name: op.getattr("name")?.extract()?,
-    };
+    let g = super::stages::gate(op)?;
     let mut ctx = ctx_for(op.py(), subject.get().draws())?;
     let pass = passes(&g, &mut ctx).map_err(err)?;
     subject.get().set_draws(ctx.draws);

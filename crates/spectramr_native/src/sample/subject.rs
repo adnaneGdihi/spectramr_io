@@ -6,9 +6,13 @@
 //! `spacing` first check every image agrees (`np.allclose`, rtol = atol = 1e-6) and raise naming
 //! the attribute; `orientation` must be equal; `images(true)` returns intensity images only.
 //! The history is `(stage name, parameters)` per applied stage; the owner rebuilds transform
-//! objects from it, which is the transform registry's job, not this container's.
+//! objects from it, which is the transform registry's job, not this container's. A tensor that is
+//! not an image (a coil mask, a covariance, a stamp) is an `Entry::Array`; `bool` marks a bool
+//! tensor held as its bytes. A stage that mirrors entries into attributes, as the owner's
+//! `update_attributes`, asks for it with `request_sync`.
 
 use super::super::core::error::{Error, Result};
+use super::array::Array;
 use super::image::{Image, Kind};
 use super::pyrepr;
 
@@ -36,6 +40,7 @@ pub enum Meta {
 pub enum Entry<'a> {
     Image(Image<'a>),
     Meta(Meta),
+    Array { data: Array<'a>, bool: bool },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -48,6 +53,7 @@ pub struct Stage {
 pub struct Subject<'a> {
     entries: Vec<(String, Entry<'a>)>,
     history: Vec<Stage>,
+    sync: bool,
 }
 
 /// `np.allclose(value, first, rtol, atol)` over equal-length vectors (b is the reference).
@@ -63,6 +69,7 @@ impl<'a> Subject<'a> {
         let mut s = Subject {
             entries: Vec::new(),
             history: Vec::new(),
+            sync: false,
         };
         for (k, v) in entries {
             s.insert(k, v);
@@ -83,6 +90,12 @@ impl<'a> Subject<'a> {
         }
     }
 
+    /// Replace `name` and move it last (`remove_image` then `add_image`).
+    pub fn reinsert(&mut self, name: &str, value: Entry<'a>) {
+        self.entries.retain(|(k, _)| k != name);
+        self.entries.push((name.to_owned(), value));
+    }
+
     pub fn get(&self, name: &str) -> Option<&Entry<'a>> {
         self.entries.iter().find(|(k, _)| k == name).map(|(_, v)| v)
     }
@@ -90,7 +103,7 @@ impl<'a> Subject<'a> {
     pub fn image(&self, name: &str) -> Result<&Image<'a>> {
         match self.get(name) {
             Some(Entry::Image(i)) => Ok(i),
-            Some(Entry::Meta(_)) => Err(Error::Key(format!("{name:?} is not an image"))),
+            Some(_) => Err(Error::Key(format!("{name:?} is not an image"))),
             None => Err(Error::Key(name.to_owned())),
         }
     }
@@ -143,9 +156,35 @@ impl<'a> Subject<'a> {
             .iter()
             .filter_map(|(k, v)| match v {
                 Entry::Meta(m) => Some((k.as_str(), m)),
-                Entry::Image(_) => None,
+                _ => None,
             })
             .collect()
+    }
+
+    /// The tensor entry `name` and whether it is a bool tensor; None when absent or not a tensor.
+    pub fn array(&self, name: &str) -> Option<(&Array<'a>, bool)> {
+        match self.get(name) {
+            Some(Entry::Array { data, bool }) => Some((data, *bool)),
+            _ => None,
+        }
+    }
+
+    /// Insert (or replace) the tensor entry `name`.
+    pub fn insert_array(&mut self, name: &str, data: Array<'a>, bool: bool) {
+        self.insert(name.to_owned(), Entry::Array { data, bool });
+    }
+
+    pub fn contains(&self, name: &str) -> bool {
+        self.get(name).is_some()
+    }
+
+    /// Mirror the entries into the subject's attributes at hand-back (`update_attributes`).
+    pub fn request_sync(&mut self) {
+        self.sync = true;
+    }
+
+    pub fn wants_sync(&self) -> bool {
+        self.sync
     }
 
     fn first(&self) -> &Image<'a> {

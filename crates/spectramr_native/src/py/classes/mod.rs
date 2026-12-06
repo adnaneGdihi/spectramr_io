@@ -7,15 +7,23 @@ mod chain;
 mod chain_api;
 mod collate;
 mod draws;
+mod espirit_py;
 mod image;
 mod image_ops;
 mod item_pass;
-pub(super) mod lift;
-pub(super) mod loader;
+mod lift;
+pub(super) mod lift_entries;
+mod lift_sync;
+mod loader;
+mod loader_mask_py;
 mod ops;
 mod patches;
 mod queue;
 mod stage_args;
+mod stage_args_project;
+mod stage_args_project_b;
+mod stage_args_project_c;
+mod stage_args_project_check;
 mod stage_args_spatial;
 mod stages;
 mod subject;
@@ -38,7 +46,10 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     patches::register(m)?;
     queue::register(m)?;
     chain_api::register(m)?;
+    loader_mask_py::register(m)?;
+    espirit_py::register(m)?;
     collate::register(m)?;
     item_pass::register(m)?;
+    stage_args_project_check::register(m)?;
     draws::register(m)
 }

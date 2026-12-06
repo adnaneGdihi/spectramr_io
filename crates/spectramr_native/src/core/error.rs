@@ -46,6 +46,17 @@ impl From<std::io::Error> for Error {
     }
 }
 
+/// The owners' `positive(name, value)`: `value` when finite and > 0, else their message.
+pub fn positive(name: &str, v: f64) -> Result<f64> {
+    if v.is_finite() && v > 0.0 {
+        Ok(v)
+    } else {
+        Err(Error::Value(format!(
+            "{name} must be a finite number > 0, got {v:?}"
+        )))
+    }
+}
+
 impl From<super::scoped_par::BadThreads> for Error {
     fn from(e: super::scoped_par::BadThreads) -> Self {
         Self::Value(e.0)

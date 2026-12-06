@@ -154,21 +154,15 @@ fn kspace_normalize_into(
         }
     };
     let (xv, ov, complex) = real_views(x, out)?;
-    let (pre, post) = if complex {
+    let pre_post = if complex {
         (0, 0)
     } else {
         log_pairs.or(pairs).unwrap_or((0, 0))
     };
+    let log = log_scaling.then_some(pre_post);
     with_io!(f32, xv, ov, |s, d, _shape| {
-        py.detach(|| {
-            norm::divide(s, scale, complex, (0.0, 1.0), false, false, d, t)?;
-            if log_scaling {
-                let src = d.to_vec();
-                map::log_rescale(&src, d, pre, post, eps, None, t)?;
-            }
-            Ok(())
-        })
-        .map_err(err)?;
+        py.detach(|| norm::robust(s, scale, complex, log, eps, d, t))
+            .map_err(err)?;
         Ok(scale)
     })
 }

@@ -27,11 +27,19 @@ use pyo3::sync::PyOnceLock;
 use pyo3::types::PyModule;
 
 static TORCH: PyOnceLock<Py<PyModule>> = PyOnceLock::new();
+static FROM_NUMPY: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 
 pub fn torch(py: Python<'_>) -> PyResult<&Bound<'_, PyModule>> {
     TORCH
         .get_or_try_init(py, || py.import("torch").map(Bound::unbind))
         .map(|m| m.bind(py))
+}
+
+/// `torch.from_numpy`, looked up once.
+fn from_numpy(py: Python<'_>) -> PyResult<&Bound<'_, PyAny>> {
+    FROM_NUMPY
+        .get_or_try_init(py, || torch(py)?.getattr("from_numpy").map(Bound::unbind))
+        .map(|f| f.bind(py))
 }
 
 /// A tensor's memory, valid while the caller holds the tensor.
@@ -43,9 +51,10 @@ pub struct View {
 }
 
 impl View {
-    /// SAFETY: the caller holds a strong reference to the tensor that produced this view, and
-    /// nothing resizes its storage during the call (torch only does so on `resize_`/`set_`).
-    pub unsafe fn bytes(&self) -> &[u8] {
+    /// SAFETY: the caller holds a strong reference to the tensor that produced this view for as
+    /// long as the slice lives, and nothing resizes its storage meanwhile (torch only does so on
+    /// `resize_`/`set_`). An empty tensor may have a null `data_ptr`, so it is never read.
+    pub unsafe fn bytes<'a>(&self) -> &'a [u8] {
         if self.nbytes == 0 {
             return &[];
         }
@@ -108,7 +117,7 @@ fn make<'py, W: Element + Sample>(
         let bytes = as_bytes_mut(dst);
         py.detach(|| fill(bytes)).map_err(err)?;
     }
-    torch(py)?.call_method1("from_numpy", (arr,))
+    from_numpy(py)?.call1((arr,))
 }
 
 /// A new tensor of `dtype` (a torch dtype) and `shape`, its bytes written by `fill` with the GIL
@@ -155,8 +164,14 @@ fn moved<'py, T: Element>(
     v: Vec<T>,
     shape: &[usize],
 ) -> PyResult<Bound<'py, PyAny>> {
-    let arr = numpy::PyArray1::from_vec(py, v).reshape(shape)?;
-    torch(py)?.call_method1("from_numpy", (arr,))
+    // ndarray gives an empty array all-zero strides; numpy's reshape gives C strides.
+    if v.is_empty() {
+        let arr = numpy::PyArray1::from_vec(py, v).reshape(shape)?;
+        return from_numpy(py)?.call1((arr,));
+    }
+    let a = numpy::ndarray::ArrayD::from_shape_vec(numpy::IxDyn(shape), v)
+        .map_err(|e| PyValueError::new_err(format!("{shape:?}: {e}")))?;
+    from_numpy(py)?.call1((numpy::PyArray::from_owned_array(py, a),))
 }
 
 /// A tensor over an owned array's buffer (moved into numpy, then `torch.from_numpy`: no copy);

@@ -7,7 +7,6 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par;
-use super::super::super::core::scoped_par::PAR_MIN_BYTES;
 
 pub fn stack_threads<T: Copy + Send + Sync>(
     items: &[&[T]],
@@ -40,11 +39,7 @@ pub fn stack_threads<T: Copy + Send + Sync>(
     if len == 0 {
         return Ok(());
     }
-    let t = if std::mem::size_of_val(dst) < PAR_MIN_BYTES {
-        1
-    } else {
-        threads
-    };
+    let t = scoped_par::threads_for(std::mem::size_of_val(dst), threads);
     scoped_par::try_for_each_run(dst, len, t, |first, run| -> Result<()> {
         for (k, slot) in run.chunks_exact_mut(len).enumerate() {
             slot.copy_from_slice(items[first + k]);

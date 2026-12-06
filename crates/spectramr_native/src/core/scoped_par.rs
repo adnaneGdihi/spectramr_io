@@ -72,6 +72,15 @@ pub fn threads() -> Result<usize, BadThreads> {
     current()
 }
 
+/// [`threads`] without fixing the choice, for one-off work (an index build) that must leave
+/// `set_threads` callable afterwards.
+pub fn unpinned() -> Result<usize, BadThreads> {
+    if IN_POOL.with(Cell::get) {
+        return Ok(1);
+    }
+    current()
+}
+
 /// [`threads`] without fixing the choice (for reporting it).
 pub fn current() -> Result<usize, BadThreads> {
     match CHOSEN.load(Ordering::SeqCst) {
@@ -95,12 +104,13 @@ fn joined<T>(r: thread::Result<T>) -> T {
 /// Below this many bytes of work a call runs inline; threads cost ~20 us to start.
 pub const PAR_MIN_BYTES: usize = 1 << 20;
 
-/// `threads` when `out` is worth splitting, else 1.
-pub fn threads_for<T>(out: &[T], threads: usize) -> usize {
-    if std::mem::size_of_val(out) < PAR_MIN_BYTES {
+/// The threads a call touching `bytes` of memory should use: 1 below [`PAR_MIN_BYTES`], else
+/// `threads` (at least 1).
+pub fn threads_for(bytes: usize, threads: usize) -> usize {
+    if bytes < PAR_MIN_BYTES {
         1
     } else {
-        threads
+        threads.max(1)
     }
 }
 

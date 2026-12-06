@@ -146,7 +146,7 @@ fn run<S: Src, D: Dst>(
     affine: Option<(f64, f64)>,
     threads: usize,
 ) -> Result<(), NanSeen> {
-    let n = scoped_par::threads_for(dst, threads);
+    let n = scoped_par::threads_for(std::mem::size_of_val(dst), threads);
     scoped_par::try_for_each_run(dst, CHUNK, n, |first, out| {
         let s = &src[first * CHUNK..first * CHUNK + out.len()];
         for (d, s) in out.chunks_mut(CHUNK).zip(s.chunks(CHUNK)) {

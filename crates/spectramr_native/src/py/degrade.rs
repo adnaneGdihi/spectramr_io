@@ -2,19 +2,23 @@
 //! `degrade_table`. `x` is the loader's canonical `(slices, C, PE, RO)`, complex64 or float32;
 //! `out` has its shape and dtype and does not overlap it. The GIL is released around the kernel.
 
-use super::super::degrade::{self, Call, Data, DataMut, Draws, Source, Status};
+use super::super::degrade::{self, Call, Data, DataMut, Draws, Opt, Pool, Source, Status};
+use super::degrade_inputs::inputs_of;
 use super::plane::{dtype_name, err, no_overlap, shape_of, threads_of};
 use num_complex::Complex;
 use numpy::{PyReadonlyArrayDyn, PyReadwriteArrayDyn};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyDict, PyInt};
 
 /// `(source, axis)` at severity `theta` on `x` into `out`, seeded from `master_seed` as the owner
-/// seeds it. `options` are the axis kwargs (floats); `draws` maps a draw name to the owner's
-/// recorded float32 values (parity); without it the draws come from the native stream.
+/// seeds it. `options` are the axis kwargs (numbers, strings or `None`); `draws` maps a draw name
+/// to the owner's recorded float32 values, or float64 for a float64 draw (parity); without it the draws come from the native
+/// stream. `inputs` maps a kernel input (`voxel_mm`, `vessel_map`, `qmaps` as a dict of maps, ...)
+/// to its array, numbers or `None` ([`degrade::inputs`]). `pool` (`"call"` or `"sample"`) is required by, and only accepted for, the
+/// core-library ops that pool a statistic (`gaussian_noise`, `rician_noise`, `contrast`).
 #[pyfunction]
-#[pyo3(signature = (source, axis, x, out, theta, master_seed, options=None, draws=None, threads=None))]
+#[pyo3(signature = (source, axis, x, out, theta, master_seed, options=None, draws=None, inputs=None, threads=None, pool=None))]
 #[allow(clippy::too_many_arguments)]
 fn degrade_into(
     py: Python<'_>,
@@ -26,7 +30,9 @@ fn degrade_into(
     master_seed: i128,
     options: Option<&Bound<'_, PyDict>>,
     draws: Option<&Bound<'_, PyDict>>,
+    inputs: Option<&Bound<'_, PyDict>>,
     threads: Option<usize>,
+    pool: Option<&str>,
 ) -> PyResult<()> {
     let src = Source::parse(source).map_err(err)?;
     degrade::check_name(src, axis).map_err(err)?;
@@ -42,17 +48,31 @@ fn degrade_into(
     }
     let mut opts = Vec::new();
     for (k, v) in options.into_iter().flat_map(|d| d.iter()) {
-        opts.push((k.extract::<String>()?, v.extract::<f64>()?));
+        let v = if v.is_none() {
+            Opt::Null
+        } else if let Ok(s) = v.extract::<String>() {
+            Opt::Str(s)
+        } else if v.is_instance_of::<PyInt>()
+            && let Ok(i) = v.extract::<i64>()
+        {
+            Opt::Int(i)
+        } else {
+            Opt::Num(v.extract::<f64>()?)
+        };
+        opts.push((k.extract::<String>()?, v));
     }
-    let mut given = Vec::new();
+    let (mut given, mut given64) = (Vec::new(), Vec::new());
     for (k, v) in draws.into_iter().flat_map(|d| d.iter()) {
+        let name = k.extract::<String>()?;
+        if let Ok(a) = v.extract::<PyReadonlyArrayDyn<'_, f64>>() {
+            given64.push((name, a.as_array().iter().copied().collect()));
+            continue;
+        }
         let a: PyReadonlyArrayDyn<'_, f32> = v.extract()?;
-        given.push((
-            k.extract::<String>()?,
-            a.as_array().iter().copied().collect(),
-        ));
+        given.push((name, a.as_array().iter().copied().collect()));
     }
-    let draws = Draws::new(given);
+    let draws = Draws::new(given).with_f64(given64);
+    let inputs = inputs_of(inputs)?;
     let call = Call {
         source: src,
         name: axis,
@@ -60,6 +80,16 @@ fn degrade_into(
         theta,
         master_seed,
         threads: threads_of(threads)?,
+        pool: match pool {
+            None => None,
+            Some("call") => Some(Pool::Call),
+            Some("sample") => Some(Pool::Sample),
+            Some(p) => {
+                return Err(PyValueError::new_err(format!(
+                    "pool must be 'call' or 'sample', got {p:?}"
+                )));
+            }
+        },
     };
     let (dx, dy) = (dtype_name("x", x)?, dtype_name("out", out)?);
     if dx != dy {
@@ -74,7 +104,14 @@ fn degrade_into(
                 super::c_slice_mut("out", &mut ow)?,
             );
             py.detach(|| {
-                degrade::apply(&call, Data::Complex(s), DataMut::Complex(d), &opts, &draws)
+                degrade::apply(
+                    &call,
+                    Data::Complex(s),
+                    DataMut::Complex(d),
+                    &opts,
+                    &draws,
+                    &inputs,
+                )
             })
         }
         "float32" => {
@@ -84,7 +121,16 @@ fn degrade_into(
                 super::c_slice("x", &xr)?,
                 super::c_slice_mut("out", &mut ow)?,
             );
-            py.detach(|| degrade::apply(&call, Data::Real(s), DataMut::Real(d), &opts, &draws))
+            py.detach(|| {
+                degrade::apply(
+                    &call,
+                    Data::Real(s),
+                    DataMut::Real(d),
+                    &opts,
+                    &draws,
+                    &inputs,
+                )
+            })
         }
         other => {
             return Err(PyTypeError::new_err(format!(

@@ -18,69 +18,22 @@
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
-use super::super::core::half::F16;
 use super::super::core::hdf5;
 use super::super::core::hdf5_source::Hdf5Source;
 use super::super::core::reader::Reader;
-use super::super::core::select::{Ax, Form, Selector};
-use super::super::kernels::math::permute::permute_threads;
-use super::super::sample::layout::complex_to_channel_stacked;
+use super::super::core::select::{out_shape, resolve};
+use super::super::sample::layout::permute_bytes;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
+use super::coil::{self, CoilMode};
+use super::family::Family;
 use super::held::{held, held_kspace};
-use super::index::Entry;
+use super::index::{Entry, derive_each};
 use super::item::{Item, Link};
+use super::options::Options;
 use super::spacing::inplane_spacing;
-use num_complex::Complex;
+use super::steps::{read, selector, stamp};
 use std::path::Path;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CoilMode {
-    Keep,
-    Flatten,
-}
-
-impl CoilMode {
-    pub fn parse(s: &str) -> Result<CoilMode> {
-        match s {
-            "none" | "svd" => Ok(CoilMode::Keep),
-            "flatten" => Ok(CoilMode::Flatten),
-            "rss" | "rss_image" | "magnitude" => Err(Error::Unsupported(format!(
-                "coil_processing_mode {s:?} is not ported to the plane yet (planned: FFT + RSS)"
-            ))),
-            _ => Err(Error::Value(format!(
-                "[COIL] Unknown coil_processing_mode: {s}. Valid modes are: 'flatten', 'rss', \
-                 'rss_image', 'svd', 'magnitude'."
-            ))),
-        }
-    }
-}
-
-fn selector(slice: Option<i64>, key: &str) -> Selector {
-    let (items, form, repr) = match slice {
-        Some(s) => (vec![Ax::Int(s)], Form::Tuple, format!("({s},)")),
-        None => (Vec::new(), Form::None, "None".into()),
-    };
-    Selector {
-        items,
-        form,
-        repr,
-        key: Some(key.into()),
-    }
-}
-
-/// The dataset `key` (the entry's slice of it) as an owned array, or `None` when absent.
-fn read(path: &str, slice: Option<i64>, key: &str) -> Result<Option<Array<'static>>> {
-    let src = match Hdf5Source::open(Path::new(path), &selector(slice, key)) {
-        Ok(s) => s,
-        Err(Error::Key(_)) => return Ok(None),
-        Err(e) => return Err(e),
-    };
-    let lay = src.layout();
-    let mut a = Array::zeros_of(lay.dtype, &lay.shape)?;
-    src.read_into(a.bytes_mut()?)?;
-    Ok(Some(a))
-}
 
 /// `_fastmri_to_torchio`'s `(C, H, W, D)` shape and the permutation that reaches it.
 fn tio_plan(shape: &[usize], single_slice: bool) -> Result<([usize; 4], Option<[usize; 4]>)> {
@@ -107,50 +60,27 @@ fn to_tio(a: Array<'static>, single_slice: bool) -> Result<Array<'static>> {
         [s, h, w] => vec![s, 1, h, w],
         _ => a.shape().to_vec(),
     };
-    let mut out = Array::zeros_of(a.dtype(), &out_shape)?;
-    macro_rules! go {
-        ($T:ty) => {
-            permute_threads(a.view::<$T>()?, &src_shape, &p, out.view_mut::<$T>()?, 1)?
-        };
+    let dt = a.dtype();
+    if !matches!(
+        dt,
+        DType::C64
+            | DType::C128
+            | DType::F32
+            | DType::F64
+            | DType::F16
+            | DType::I16
+            | DType::U16
+            | DType::I32
+            | DType::U8
+    ) {
+        return Err(Error::Type(format!("cannot serve a {} array", dt.name())));
     }
-    match a.dtype() {
-        DType::C64 => go!(Complex<f32>),
-        DType::C128 => go!(Complex<f64>),
-        DType::F32 => go!(f32),
-        DType::F64 => go!(f64),
-        DType::F16 => go!(F16),
-        DType::I16 => go!(i16),
-        DType::U16 => go!(u16),
-        DType::I32 => go!(i32),
-        DType::U8 => go!(u8),
-        d => return Err(Error::Type(format!("cannot serve a {} array", d.name()))),
-    }
+    let mut out = Array::zeros_of(dt, &out_shape)?;
+    permute_bytes(a.bytes(), dt.size(), &src_shape, &p, out.bytes_mut()?, 1)?;
     Ok(out)
 }
 
-fn flatten(a: Array<'static>, plan: &PrecisionPlan) -> Result<Array<'static>> {
-    let shape = a.shape().to_vec();
-    let mut stacked = shape.clone();
-    stacked[0] *= 2;
-    let out = match a.dtype() {
-        DType::C64 => {
-            let mut o = Array::zeros::<f32>(&stacked)?;
-            complex_to_channel_stacked(a.view::<Complex<f32>>()?, &shape, 0, o.view_mut()?)?;
-            o
-        }
-        DType::C128 => {
-            let mut o = Array::zeros::<f64>(&stacked)?;
-            complex_to_channel_stacked(a.view::<Complex<f64>>()?, &shape, 0, o.view_mut()?)?;
-            o
-        }
-        _ => return Ok(a),
-    };
-    let to = plan.float_dtype(out.dtype());
-    held(out, to)
-}
-
-fn header_text(path: &str) -> Result<Option<String>> {
-    let open = hdf5::open(path)?;
+fn header_text(open: &hdf5::Open) -> Result<Option<String>> {
     if let Some(s) = open.string_dataset("ismrmrd_header")? {
         return Ok(Some(s));
     }
@@ -161,14 +91,44 @@ fn header_text(path: &str) -> Result<Option<String>> {
         .and_then(|a| a.read_string().ok()))
 }
 
+/// `_read_kspace_shape`: the `kspace` shape with a trailing real/imaginary axis of 2 dropped,
+/// `None` when the file, the dataset or a 2-D shape is missing (header only).
+pub fn kspace_shape(path: &str) -> Option<Vec<usize>> {
+    let lay = Hdf5Source::open(Path::new(path), &selector(None, "kspace"))
+        .ok()?
+        .layout();
+    let mut shape = lay.shape;
+    if !lay.dtype.is_complex() && shape.last() == Some(&2) {
+        shape.pop();
+    }
+    (shape.len() >= 2).then_some(shape)
+}
+
+/// The shape the entry's selection of dataset `key` reads, or `None` when it cannot be read.
+fn selected_shape(
+    open: &hdf5::Open,
+    path: &str,
+    slice: Option<i64>,
+    key: &str,
+) -> Option<Vec<usize>> {
+    let plan = open.plan(path, Some(key)).ok()?;
+    let shape: Vec<usize> = plan.shape.iter().map(|&n| n as usize).collect();
+    Some(out_shape(
+        &resolve(&selector(slice, key).items, &shape).ok()?,
+    ))
+}
+
 /// The voxel spacing an entry's item is stamped with, from the file header and the array shape
-/// (no samples read). A file that cannot be opened derives nothing: its item raises on read.
+/// (no samples read; the file is opened once). A file that cannot be opened derives nothing: its
+/// item raises on read.
 pub fn derive(path: &str, slice: Option<i64>) -> Vec<(String, Meta)> {
+    let Ok(open) = hdf5::open(path) else {
+        return Vec::new();
+    };
     let shape = ["kspace", "reconstruction_rss", "reconstruction_esc"]
         .iter()
-        .find_map(|k| Hdf5Source::open(Path::new(path), &selector(slice, k)).ok())
-        .map(|s| s.layout().shape);
-    let (Some(mut shape), Ok(Some(xml))) = (shape, header_text(path)) else {
+        .find_map(|k| selected_shape(&open, path, slice, k));
+    let (Some(mut shape), Ok(Some(xml))) = (shape, header_text(&open)) else {
         return Vec::new();
     };
     if shape.len() > 2 && shape.last() == Some(&2) {
@@ -192,7 +152,7 @@ pub fn derive(path: &str, slice: Option<i64>) -> Vec<(String, Meta)> {
 
 /// One item: the subject in the owner's key order, with `input` the primary image and `target`
 /// (and, for an image, `kspace`) the same tensor under another image.
-pub fn item(e: &Entry, coil: CoilMode, plan: &PrecisionPlan) -> Result<Item> {
+pub fn item(e: &Entry, mode: CoilMode, plan: &PrecisionPlan) -> Result<Item> {
     let single = e.slice.is_some();
     let (primary, is_kspace) = match read(&e.path, e.slice, "kspace")? {
         Some(k) => (k, true),
@@ -202,7 +162,8 @@ pub fn item(e: &Entry, coil: CoilMode, plan: &PrecisionPlan) -> Result<Item> {
                 None => read(&e.path, e.slice, "reconstruction_esc")?,
             };
             let img = img.ok_or_else(|| {
-                let header = header_text(&e.path).ok().flatten().is_some();
+                let header =
+                    hdf5::open(&e.path).is_ok_and(|o| header_text(&o).ok().flatten().is_some());
                 let keys = if header {
                     "['metadata', 'header', 'kspace', 'data', 'affine']"
                 } else {
@@ -219,10 +180,7 @@ pub fn item(e: &Entry, coil: CoilMode, plan: &PrecisionPlan) -> Result<Item> {
     } else {
         primary
     };
-    let mut primary = to_tio(primary, single)?;
-    if coil == CoilMode::Flatten {
-        primary = flatten(primary, plan)?;
-    }
+    let primary = coil::apply(to_tio(primary, single)?, mode, is_kspace, plan)?;
     let domain = if primary.dtype().is_complex() {
         Domain::KSpace
     } else {
@@ -245,13 +203,41 @@ pub fn item(e: &Entry, coil: CoilMode, plan: &PrecisionPlan) -> Result<Item> {
     }
     let mut order: Vec<String> = slots.iter().map(|(k, _)| k.clone()).collect();
     order.extend(links.iter().map(|l| l.name.clone()));
-    for (k, m) in e.derived.iter().chain(&e.meta) {
-        order.push(k.clone());
-        slots.push((k.clone(), Slot::Meta(m.clone())));
-    }
+    stamp(&mut slots, &mut order, e.derived.iter().chain(&e.meta));
     Ok(Item {
         subject: Subject::new(slots)?,
         links,
         order,
+        plain: Vec::new(),
+        notes: Vec::new(),
     })
+}
+
+/// `UniversalMRIDataset` on `fastmri_h5`: the coil mode and precision plan every item is served
+/// with; the build reads each distinct file's header once for its voxel spacing.
+pub struct Universal {
+    coil: CoilMode,
+    plan: PrecisionPlan,
+}
+
+impl Family for Universal {
+    fn parse(o: &Options<'_>) -> Result<Self> {
+        let plan = o.precision()?;
+        Ok(Universal {
+            coil: CoilMode::read(o)?,
+            plan,
+        })
+    }
+
+    fn derive(&self, entries: &mut [Entry]) -> Result<()> {
+        derive_each(
+            entries,
+            |e| (e.path.clone(), e.slice.is_some()),
+            |e| derive(&e.path, e.slice),
+        )
+    }
+
+    fn item(&self, _i: usize, e: &Entry) -> Result<Item> {
+        item(e, self.coil, &self.plan)
+    }
 }

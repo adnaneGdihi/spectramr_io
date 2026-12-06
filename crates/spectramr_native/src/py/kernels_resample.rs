@@ -222,7 +222,112 @@ fn affine_py_inverse(
     a.m.iter().flatten().copied().chain(a.offset).collect()
 }
 
+/// `torch.nn.functional.grid_sample(x, grid, "bilinear", padding_mode, align_corners)` of float32
+/// `x` `[N, C, H, W]` with `grid` `[N, Ho, Wo, 2]`, or `x` `[N, C, D, H, W]` with `grid`
+/// `[N, Do, Ho, Wo, 3]`, into `out` `[N, C, *grid.shape[1:-1]]`.
+#[pyfunction]
+#[pyo3(signature = (x, grid, out, padding_mode="zeros", align_corners=false, threads=None))]
+fn grid_sample_into(
+    py: Python<'_>,
+    x: PyReadonlyArrayDyn<'_, f32>,
+    grid: PyReadonlyArrayDyn<'_, f32>,
+    mut out: PyReadwriteArrayDyn<'_, f32>,
+    padding_mode: &str,
+    align_corners: bool,
+    threads: Option<usize>,
+) -> PyResult<()> {
+    let (xs, gs, os) = (
+        x.shape().to_vec(),
+        grid.shape().to_vec(),
+        out.shape().to_vec(),
+    );
+    let k = xs.len().saturating_sub(2);
+    let want: Vec<usize> = [
+        xs.first().copied().unwrap_or(0),
+        xs.get(1).copied().unwrap_or(0),
+    ]
+    .into_iter()
+    .chain(
+        gs.get(1..gs.len().saturating_sub(1))
+            .unwrap_or(&[])
+            .iter()
+            .copied(),
+    )
+    .collect();
+    if !(k == 2 || k == 3) || gs.len() != k + 2 || gs[k + 1] != k || gs[0] != xs[0] || os != want {
+        return Err(bad(format!(
+            "grid_sample_into wants x [N, C, (D,) H, W], grid [N, (Do,) Ho, Wo, 2 or 3], out \
+             [N, C, (Do,) Ho, Wo]; got {xs:?}, {gs:?}, {os:?}"
+        )));
+    }
+    let pad = interp::grid_sample::Padding::parse(padding_mode).map_err(err)?;
+    let t = threads_of(threads)?;
+    let (s, g) = (super::c_slice("x", &x)?, super::c_slice("grid", &grid)?);
+    let d = super::c_slice_mut("out", &mut out)?;
+    py.detach(|| {
+        if k == 2 {
+            interp::grid_sample::grid_sample_2d(
+                s,
+                [xs[0], xs[1], xs[2], xs[3]],
+                g,
+                [gs[1], gs[2]],
+                d,
+                pad,
+                align_corners,
+                t,
+            )
+        } else {
+            interp::grid_sample::grid_sample_3d(
+                s,
+                [xs[0], xs[1], xs[2], xs[3], xs[4]],
+                g,
+                [gs[1], gs[2], gs[3]],
+                d,
+                pad,
+                align_corners,
+                t,
+            )
+        }
+    })
+    .map_err(err)
+}
+
+/// `torch.nn.functional.interpolate(x, (Ho, Wo), mode="bicubic", align_corners)` of float32 `x`
+/// `[N, C, H, W]` into `out` `[N, C, Ho, Wo]`.
+#[pyfunction]
+#[pyo3(signature = (x, out, align_corners=false, threads=None))]
+fn interpolate_bicubic_into(
+    py: Python<'_>,
+    x: PyReadonlyArrayDyn<'_, f32>,
+    mut out: PyReadwriteArrayDyn<'_, f32>,
+    align_corners: bool,
+    threads: Option<usize>,
+) -> PyResult<()> {
+    let (xs, os) = (x.shape().to_vec(), out.shape().to_vec());
+    if xs.len() != 4 || os.len() != 4 || xs[..2] != os[..2] {
+        return Err(bad(format!(
+            "interpolate_bicubic_into wants x [N, C, H, W], out [N, C, Ho, Wo]; got {xs:?}, {os:?}"
+        )));
+    }
+    let t = threads_of(threads)?;
+    let s = super::c_slice("x", &x)?;
+    let d = super::c_slice_mut("out", &mut out)?;
+    py.detach(|| {
+        interp::bicubic::bicubic(
+            s,
+            [xs[0] * xs[1], xs[2], xs[3]],
+            [os[2], os[3]],
+            d,
+            align_corners,
+            t,
+        )
+    })
+    .map_err(err)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(grid_sample_into, m)?)?;
+    m.add_function(wrap_pyfunction!(interpolate_bicubic_into, m)?)?;
     m.add_function(wrap_pyfunction!(resample_into, m)?)?;
     m.add_function(wrap_pyfunction!(warp_bspline_into, m)?)?;
     m.add_function(wrap_pyfunction!(bspline_control_grid, m)?)?;

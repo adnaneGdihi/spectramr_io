@@ -9,7 +9,8 @@
 //!   no FFT of the image. θ = 0 still adds noise at `snr_max` (the owner's endpoint).
 //! - D2: `sqrt((m + sigma e1)^2 + (sigma e2)^2)` on the magnitude, `sigma = f32(θ sigma_max) p99`
 //!   with `p99` the sample's `robust_quantile(q = 0.99)` floored at 1e-12; θ = 0 returns `x`.
-//! - core: `sigma = max(0.3 θ std(|x|), 0.05 θ)` over the whole call (unbiased std); gaussian adds
+//! - core: `sigma = max(0.3 θ std(|x|), 0.05 θ)`, the unbiased std over the whole call (the
+//!   owner's) or each sample, as the call's `Pool` states; gaussian adds
 //!   `sigma n` (complex: `sigma (n_re + i n_im)`); rician on a real input is
 //!   `sign(x) sqrt((|x| + sigma n1)^2 + (sigma n2)^2)`, on a complex one `x + sigma (n1 + i n2)`.
 //!
@@ -21,15 +22,18 @@
 //! magnitude; core one float32 magnitude copy for the std.
 
 use super::super::core::error::Result;
-use super::super::kernels::fft::{Conv, Dir, transform_threads};
-use super::super::kernels::math::elementwise::sign;
+use super::super::kernels::fft::Dir;
+use super::super::kernels::math::elementwise::{
+    CHUNK, clamp, magnitude_threads, mul_real, sign, try_for_chunks,
+};
 use super::super::kernels::math::reduce::{Ddof, std, sum_sq_f64};
 use super::super::kernels::select::quantile::{QUANTILE_MAX_ELEMS, quantile_torch_threads};
-use super::draws::{CHUNK, Kind, Src, for_chunks, segments};
-use super::{Applied, C32, Ctx, DataMut};
+use super::draws::{Kind, Src, segments};
+use super::kspace::fft2c;
+use super::{Applied, C32, Ctx, DataMut, Pool};
 
 /// The two normal fields of a call, `n` values per sample each, in the owner's order.
-fn normal_pair<'a>(ctx: &Ctx<'a>, a: &str, b: &str) -> Result<(Src<'a>, Src<'a>)> {
+pub(super) fn normal_pair<'a>(ctx: &Ctx<'a>, a: &str, b: &str) -> Result<(Src<'a>, Src<'a>)> {
     let (s, n) = (ctx.shape[0], ctx.per_sample());
     Ok((
         Src::new(ctx.draws, ctx.stream, a, Kind::Normal, s, n, 2 * n, 0)?,
@@ -38,78 +42,121 @@ fn normal_pair<'a>(ctx: &Ctx<'a>, a: &str, b: &str) -> Result<(Src<'a>, Src<'a>)
 }
 
 /// NaN-propagating `clamp(min = lo)`.
-fn floor_at(v: f32, lo: f32) -> f32 {
-    if v < lo { lo } else { v }
+pub(super) fn floor_at(v: f32, lo: f32) -> f32 {
+    clamp(v, Some(lo), None)
 }
 
-/// `buf += sigma[sample] * w`, `w` complex with parts from `re`, `im` (`mul_real` order).
-fn add_noise(
+/// Each sample's RMS, `sqrt(sum |x|^2 / per)` in float64, rounded once, floored at 1e-8.
+pub(super) fn sample_rms(buf: &[C32], per: usize, threads: usize) -> Result<Vec<f32>> {
+    sample_rms_floor(buf, per, Some(1e-8), threads)
+}
+
+/// [`sample_rms`] floored at `floor` when given.
+pub(super) fn sample_rms_floor(
+    buf: &[C32],
+    per: usize,
+    floor: Option<f32>,
+    threads: usize,
+) -> Result<Vec<f32>> {
+    buf.chunks(per.max(1))
+        .map(|s| {
+            let rms = (sum_sq_f64(s, threads)? / per as f64).sqrt() as f32;
+            Ok(clamp(rms, floor, None))
+        })
+        .collect()
+}
+
+/// `buf += sigma[sample] * w`, `w` complex with parts from `re`, `im`, first times `unit` when
+/// given (`mul_real` order).
+pub(super) fn add_noise(
     buf: &mut [C32],
     n: usize,
     sigma: &[f32],
     re: &Src,
     im: &Src,
+    unit: Option<f32>,
     threads: usize,
 ) -> Result<()> {
-    for_chunks(buf, threads, |start, piece| {
-        let (mut r, mut i) = ([0f32; CHUNK], [0f32; CHUNK]);
+    try_for_chunks(buf, threads, |start, piece| {
+        add_noise_at(piece, start, n, sigma, re, im, unit)
+    })
+}
+
+/// [`add_noise`] on `piece`, elements `[start, start + piece.len())` of the flat call.
+pub(super) fn add_noise_at(
+    piece: &mut [C32],
+    start: usize,
+    n: usize,
+    sigma: &[f32],
+    re: &Src,
+    im: &Src,
+    unit: Option<f32>,
+) -> Result<()> {
+    let (mut r, mut i) = ([0f32; CHUNK], [0f32; CHUNK]);
+    for (j, piece) in piece.chunks_mut(CHUNK).enumerate() {
+        let start = start + j * CHUNK;
         re.fill(start, &mut r[..piece.len()])?;
         im.fill(start, &mut i[..piece.len()])?;
         for (s, at, len) in segments(start, piece.len(), n) {
             let g = sigma[s];
             for k in at..at + len {
-                let w = super::domain::mul_real(C32::new(r[k], i[k]), g);
-                piece[k] += w;
+                add_scaled(&mut piece[k], C32::new(r[k], i[k]), unit, g);
             }
         }
-        Ok(())
-    })
+    }
+    Ok(())
+}
+
+/// `d += w g`, `w` first times `unit` when given, each a [`mul_real`]: the one complex-noise add.
+#[inline(always)]
+pub(super) fn add_scaled(d: &mut C32, w: C32, unit: Option<f32>, g: f32) {
+    let w = match unit {
+        Some(u) => mul_real(w, u),
+        None => w,
+    };
+    *d += mul_real(w, g);
 }
 
 pub(super) fn complex_gaussian(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let snr_max = ctx.opt("snr_max_db", 40.0);
-    let snr_min = ctx.opt("snr_min_db", 2.0);
+    let snr_max = ctx.opt("snr_max_db", 40.0)?;
+    let snr_min = ctx.opt("snr_min_db", 2.0)?;
     let snr_db = snr_max + (snr_min - snr_max) * ctx.theta;
-    let [s, c, h, w] = ctx.shape;
+    let [_, _, h, w] = ctx.shape;
     let n = ctx.per_sample();
     let (re, im) = normal_pair(ctx, "re", "im")?;
     let (den, root2) = (10f64.powf(snr_db / 20.0) as f32, 2f64.sqrt() as f32);
-    let sigma = (0..s)
-        .map(|b| {
-            let rms = (sum_sq_f64(&buf[b * n..(b + 1) * n], ctx.threads)? / n as f64).sqrt();
-            Ok(floor_at(rms as f32, 1e-8) / den / root2)
-        })
-        .collect::<Result<Vec<f32>>>()?;
+    let sigma: Vec<f32> = sample_rms(buf, n, ctx.threads)?
+        .iter()
+        .map(|rms| rms / den / root2)
+        .collect();
     if !re.is_given() {
-        return add_noise(buf, n, &sigma, &re, &im, ctx.threads).map(|_| Applied::Done);
+        return add_noise(buf, n, &sigma, &re, &im, None, ctx.threads).map(|_| Applied::Done);
     }
     // The owner's draws are k-space noise: bring them to the image as ifft2c(n_re + i n_im).
     let mut noise = vec![C32::new(0.0, 0.0); buf.len()];
-    let (mut r, mut i) = (vec![0f32; buf.len()], vec![0f32; buf.len()]);
-    re.fill(0, &mut r)?;
-    im.fill(0, &mut i)?;
-    for ((z, a), b) in noise.iter_mut().zip(&r).zip(&i) {
-        *z = C32::new(*a, *b);
-    }
-    transform_threads(
-        None,
-        &mut noise,
-        &[s * c, h, w],
-        &[1, 2],
-        Dir::Inverse,
-        Conv::Centred,
-        ctx.threads,
-    )?;
-    for (b, (dst, src)) in buf.chunks_mut(n).zip(noise.chunks(n)).enumerate() {
-        for (d, z) in dst.iter_mut().zip(src) {
-            *d += super::domain::mul_real(*z, sigma[b]);
+    try_for_chunks(&mut noise, ctx.threads, |start, piece| {
+        let (mut r, mut i) = ([0f32; CHUNK], [0f32; CHUNK]);
+        re.fill(start, &mut r[..piece.len()])?;
+        im.fill(start, &mut i[..piece.len()])?;
+        for ((z, a), b) in piece.iter_mut().zip(&r).zip(&i) {
+            *z = C32::new(*a, *b);
         }
-    }
+        Ok(())
+    })?;
+    fft2c(&mut noise, (h, w, 1), Dir::Inverse, ctx.threads)?;
+    try_for_chunks(buf, ctx.threads, |start, piece| {
+        for (s, at, len) in segments(start, piece.len(), n) {
+            for k in at..at + len {
+                add_scaled(&mut piece[k], noise[start + k], None, sigma[s]);
+            }
+        }
+        Ok(())
+    })?;
     Ok(Applied::Done)
 }
 
 pub(super) fn rician(ctx: &Ctx, mag: &mut [f32]) -> Result<Applied> {
-    let sigma_max = ctx.opt("sigma_max", 0.3);
+    let sigma_max = ctx.opt("sigma_max", 0.3)?;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Identity);
     }
@@ -123,7 +170,7 @@ pub(super) fn rician(ctx: &Ctx, mag: &mut [f32]) -> Result<Applied> {
         })
         .collect::<Result<Vec<f32>>>()?;
     let (e1, e2) = normal_pair(ctx, "eta1", "eta2")?;
-    for_chunks(mag, ctx.threads, |start, piece| {
+    try_for_chunks(mag, ctx.threads, |start, piece| {
         let (mut a, mut b) = ([0f32; CHUNK], [0f32; CHUNK]);
         e1.fill(start, &mut a[..piece.len()])?;
         e2.fill(start, &mut b[..piece.len()])?;
@@ -138,20 +185,39 @@ pub(super) fn rician(ctx: &Ctx, mag: &mut [f32]) -> Result<Applied> {
     Ok(Applied::Done)
 }
 
-/// `_noise_sigma`: `max(0.3 θ std, 0.05 θ)` with Python's `max` (a NaN std stays NaN).
-fn core_sigma(ctx: &Ctx, out: &DataMut) -> Result<f64> {
+/// `_noise_sigma` per sample: `max(0.3 θ std(|x|), 0.05 θ)` with Python's `max` (a NaN std
+/// stays NaN), the std over the whole call or each sample (`Pool`).
+fn core_sigma(ctx: &Ctx, out: &DataMut) -> Result<Vec<f32>> {
     let mag: Vec<f32> = match out {
-        DataMut::Complex(z) => z.iter().map(|z| z.re.hypot(z.im)).collect(),
+        DataMut::Complex(z) => {
+            let mut m = vec![0f32; z.len()];
+            magnitude_threads(z, &mut m, ctx.threads)?;
+            m
+        }
         DataMut::Real(x) => x.to_vec(),
     };
-    let sd = f64::from(std(&mag, Ddof::Unbiased, ctx.threads)?);
-    let (a, b) = (0.3 * ctx.theta * sd, 0.05 * ctx.theta);
-    Ok(if b > a { b } else { a })
+    let samples = ctx.shape[0];
+    let group = match ctx.pool {
+        Pool::Call => mag.len(),
+        Pool::Sample => ctx.per_sample(),
+    };
+    let sigma = mag
+        .chunks(group.max(1))
+        .map(|g| {
+            let sd = f64::from(std(g, Ddof::Unbiased, ctx.threads)?);
+            let (a, b) = (0.3 * ctx.theta * sd, 0.05 * ctx.theta);
+            Ok((if b > a { b } else { a }) as f32)
+        })
+        .collect::<Result<Vec<f32>>>()?;
+    Ok(match ctx.pool {
+        Pool::Call => vec![sigma.first().copied().unwrap_or(0.0); samples],
+        Pool::Sample => sigma,
+    })
 }
 
 /// Core noise on `out`: `f(x, n1 sigma, n2 sigma)` per element, the draws laid out per sample.
 fn core_apply(ctx: &Ctx, mut out: DataMut, rician: bool) -> Result<Applied> {
-    let sigma = core_sigma(ctx, &out)? as f32;
+    let sigma = core_sigma(ctx, &out)?;
     let n = ctx.per_sample();
     let real = matches!(out, DataMut::Real(_));
     let (re, im) = if real && !rician {
@@ -179,26 +245,34 @@ fn core_apply(ctx: &Ctx, mut out: DataMut, rician: bool) -> Result<Applied> {
         Ok((a, b))
     };
     match &mut out {
-        DataMut::Complex(z) => for_chunks(z, ctx.threads, |start, piece| {
+        DataMut::Complex(z) => try_for_chunks(z, ctx.threads, |start, piece| {
             let (a, b) = draw(start, piece.len())?;
-            for (k, v) in piece.iter_mut().enumerate() {
-                *v += if rician {
-                    C32::new(a[k] * sigma, b[k] * sigma)
-                } else {
-                    super::domain::mul_real(C32::new(a[k], b[k]), sigma)
-                };
+            for (smp, at, len) in segments(start, piece.len(), n) {
+                let sigma = sigma[smp];
+                for k in at..at + len {
+                    let v = &mut piece[k];
+                    if rician {
+                        *v += C32::new(a[k] * sigma, b[k] * sigma);
+                    } else {
+                        add_scaled(v, C32::new(a[k], b[k]), None, sigma);
+                    }
+                }
             }
             Ok(())
         }),
-        DataMut::Real(x) => for_chunks(x, ctx.threads, |start, piece| {
+        DataMut::Real(x) => try_for_chunks(x, ctx.threads, |start, piece| {
             let (a, b) = draw(start, piece.len())?;
-            for (k, v) in piece.iter_mut().enumerate() {
-                *v = if rician {
-                    let (u, w) = (v.abs() + a[k] * sigma, b[k] * sigma);
-                    sign(*v) * (u * u + w * w).sqrt()
-                } else {
-                    *v + sigma * a[k]
-                };
+            for (smp, at, len) in segments(start, piece.len(), n) {
+                let sigma = sigma[smp];
+                for k in at..at + len {
+                    let v = &mut piece[k];
+                    *v = if rician {
+                        let (u, w) = (v.abs() + a[k] * sigma, b[k] * sigma);
+                        sign(*v) * (u * u + w * w).sqrt()
+                    } else {
+                        *v + sigma * a[k]
+                    };
+                }
             }
             Ok(())
         }),

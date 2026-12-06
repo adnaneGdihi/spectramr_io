@@ -1,0 +1,102 @@
+//! A dataset's options as its index records them, read by name. Every name a read asks for is
+//! recorded and `finish` raises on any option no read asked for, so an option is served or
+//! refused, never ignored. Every read is required: a family never supplies a default.
+
+use super::super::core::dtype::DType;
+use super::super::core::error::{Error, Result};
+use super::super::sample::Meta;
+use super::super::sample::precision::{Mode, PrecisionPlan};
+use std::cell::RefCell;
+
+pub struct Options<'a> {
+    family: &'a str,
+    all: &'a [(String, Meta)],
+    read: RefCell<Vec<&'static str>>,
+}
+
+impl<'a> Options<'a> {
+    pub fn new(family: &'a str, all: &'a [(String, Meta)]) -> Self {
+        Options {
+            family,
+            all,
+            read: RefCell::new(Vec::new()),
+        }
+    }
+
+    fn get(&self, k: &'static str) -> Result<&'a Meta> {
+        self.read.borrow_mut().push(k);
+        let mut hits = self.all.iter().filter(|(n, _)| n == k).map(|(_, v)| v);
+        match (hits.next(), hits.next()) {
+            (Some(v), None) => Ok(v),
+            (None, _) => Err(Error::Value(format!(
+                "{} option {k} is required and was not given",
+                self.family
+            ))),
+            (Some(_), Some(_)) => Err(Error::Value(format!(
+                "{} option {k} is given twice",
+                self.family
+            ))),
+        }
+    }
+
+    fn wrong(&self, k: &str, v: &Meta, what: &str) -> Error {
+        Error::Value(format!("{} option {k}: {v:?} is not {what}", self.family))
+    }
+
+    pub fn text(&self, k: &'static str) -> Result<&'a str> {
+        match self.get(k)? {
+            Meta::Str(s) => Ok(s),
+            v => Err(self.wrong(k, v, "text")),
+        }
+    }
+
+    /// Text, or `None` when the option is given as `None`.
+    pub fn maybe_text(&self, k: &'static str) -> Result<Option<&'a str>> {
+        match self.get(k)? {
+            Meta::Str(s) => Ok(Some(s)),
+            Meta::None => Ok(None),
+            v => Err(self.wrong(k, v, "text or None")),
+        }
+    }
+
+    pub fn flag(&self, k: &'static str) -> Result<bool> {
+        match self.get(k)? {
+            Meta::Bool(b) => Ok(*b),
+            v => Err(self.wrong(k, v, "a bool")),
+        }
+    }
+
+    /// `precision` (a mode) and `compute` (a torch dtype name, or `None`).
+    pub fn precision(&self) -> Result<PrecisionPlan> {
+        let mode = Mode::parse(self.text("precision")?)?;
+        let compute = match self.maybe_text("compute")? {
+            None => None,
+            Some(n) => Some(
+                n.strip_prefix("torch.")
+                    .and_then(DType::from_name)
+                    .ok_or_else(|| {
+                        Error::Value(format!("compute dtype {n:?} is not a torch dtype"))
+                    })?,
+            ),
+        };
+        PrecisionPlan::new(mode, compute)
+    }
+
+    /// Raises on any option no read asked for.
+    pub fn finish(self) -> Result<()> {
+        let read = self.read.into_inner();
+        let unread: Vec<&str> = self
+            .all
+            .iter()
+            .map(|(n, _)| n.as_str())
+            .filter(|n| !read.contains(n))
+            .collect();
+        if unread.is_empty() {
+            return Ok(());
+        }
+        Err(Error::Value(format!(
+            "{} does not take the option(s) {unread:?}; it reads {read:?}",
+            self.family
+        )))
+    }
+}

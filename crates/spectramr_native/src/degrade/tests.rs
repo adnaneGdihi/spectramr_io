@@ -2,6 +2,7 @@
 
 use super::super::core::error::Error;
 use super::super::rng::{Item, derive_seed};
+use super::inputs::{Input, Values};
 use super::*;
 
 #[allow(clippy::too_many_arguments)]
@@ -11,7 +12,7 @@ pub(super) fn run(
     shape: [usize; 4],
     theta: f64,
     x: Data,
-    opts: &[(String, f64)],
+    opts: &[(String, Opt)],
     draws: &Draws,
     threads: usize,
 ) -> Result<Data<'static>> {
@@ -22,16 +23,25 @@ pub(super) fn run(
         theta,
         master_seed: 1234,
         threads,
+        pool: pools(source, name).unwrap_or(false).then_some(Pool::Call),
     };
+    // An op reading voxel_mm is run as the owners' unknown voxel.
+    let voxel = table::lookup(source, name).is_ok_and(|o| o.inputs.contains(&"voxel_mm"));
+    let none = Input {
+        name: "voxel_mm".into(),
+        shape: vec![],
+        values: Values::None,
+    };
+    let inputs = Inputs::new(if voxel { vec![none] } else { vec![] })?;
     match x {
         Data::Complex(s) => {
             let mut o = vec![C32::new(0.0, 0.0); s.len()];
-            apply(&call, x, DataMut::Complex(&mut o), opts, draws)?;
+            apply(&call, x, DataMut::Complex(&mut o), opts, draws, &inputs)?;
             Ok(Data::Complex(Box::leak(o.into_boxed_slice())))
         }
         Data::Real(s) => {
             let mut o = vec![0f32; s.len()];
-            apply(&call, x, DataMut::Real(&mut o), opts, draws)?;
+            apply(&call, x, DataMut::Real(&mut o), opts, draws, &inputs)?;
             Ok(Data::Real(Box::leak(o.into_boxed_slice())))
         }
     }
@@ -88,7 +98,7 @@ fn names_refusals_and_planned() {
         );
     }
     assert!(matches!(
-        err_of(Source::Registry, "spike"),
+        err_of(Source::Registry, "metal_artifact"),
         Error::Unsupported(_)
     ));
     assert!(matches!(
@@ -115,7 +125,7 @@ fn names_refusals_and_planned() {
             })
             .sum()
     };
-    assert_eq!(of(|s| s == Status::Ported), 11);
+    assert_eq!(of(|s| s == Status::Ported), 54);
     assert_eq!(of(|s| s == Status::Refused), 5);
 }
 
@@ -123,7 +133,7 @@ fn names_refusals_and_planned() {
 fn options_and_draws_are_checked() {
     let x = real(32);
     let d = Draws::default();
-    let bad = [("nope".to_owned(), 1.0)];
+    let bad = [("nope".to_owned(), Opt::Num(1.0))];
     let r = run(
         Source::Registry,
         "rician",
@@ -135,7 +145,7 @@ fn options_and_draws_are_checked() {
         1,
     );
     assert!(matches!(r, Err(Error::Type(_))));
-    let any = [("sigma_max".to_owned(), 1.0)];
+    let any = [("sigma_max".to_owned(), Opt::Num(1.0))];
     let r = run(
         Source::Core,
         "gamma",
@@ -198,7 +208,7 @@ fn validation_precedes_the_zero_shortcut() {
         ("receiver_gain_drift", "drift_max", -1.0),
         ("receiver_gain_drift", "step_max_db", f64::NAN),
     ] {
-        let o = [(key.to_owned(), v)];
+        let o = [(key.to_owned(), Opt::Num(v))];
         let r = run(
             Source::Registry,
             name,

@@ -11,7 +11,7 @@
 //! Peak memory: the output plus `sum(out dims)` map entries; no per-thread scratch.
 
 use super::super::super::core::error::{Error, Result};
-use super::super::super::core::scoped_par::{self, PAR_MIN_BYTES};
+use super::super::super::core::scoped_par;
 use super::super::super::core::shape::{advance, numel, unravel};
 
 /// A map entry that writes the fill value.
@@ -193,11 +193,7 @@ pub fn gather_threads<T: Copy + Send + Sync>(
         }
         Ok(())
     };
-    let t = if std::mem::size_of_val(dst) < PAR_MIN_BYTES {
-        1
-    } else {
-        threads
-    };
+    let t = scoped_par::threads_for(std::mem::size_of_val(dst), threads);
     scoped_par::try_for_each_run(dst, row_out, t, rows)
 }
 

@@ -4,28 +4,37 @@
 //! Equivalence: bitwise against the owner's torch casts. Peak memory: the input plus one output.
 
 use super::super::core::dtype::DType;
-use super::super::core::error::Result;
+use super::super::core::error::{Error, Result};
 use super::super::core::half::F16;
 use super::super::sample::Array;
 use super::super::sample::cast::{cast_complex, cast_real};
+use super::super::sample::layout::join_pairs;
 use super::super::sample::precision::PrecisionPlan;
 use num_complex::Complex;
 
-/// `a` cast to `to` (float or complex only; anything else is returned as it is).
+/// `a` cast to `to`: the same dtype is `a` itself; complex64 <-> complex128 and float16/32/64 to a
+/// float are torch's casts; any other pair raises naming both dtypes.
 pub fn held(a: Array<'static>, to: DType) -> Result<Array<'static>> {
     let from = a.dtype();
     if from == to {
         return Ok(a);
     }
+    let refused = || {
+        Err(Error::Type(format!(
+            "the dataset holds no {} array as {}",
+            from.name(),
+            to.name()
+        )))
+    };
     let shape = a.shape().to_vec();
     let mut out = Array::zeros_of(to, &shape)?;
     macro_rules! real {
         ($S:ty) => {
             match to {
-                DType::F16 => cast_real(a.view::<$S>()?, out.view_mut::<F16>()?),
-                DType::F32 => cast_real(a.view::<$S>()?, out.view_mut::<f32>()?),
-                DType::F64 => cast_real(a.view::<$S>()?, out.view_mut::<f64>()?),
-                _ => return Ok(a),
+                DType::F16 => cast_real(a.view::<$S>()?, out.view_mut::<F16>()?)?,
+                DType::F32 => cast_real(a.view::<$S>()?, out.view_mut::<f32>()?)?,
+                DType::F64 => cast_real(a.view::<$S>()?, out.view_mut::<f64>()?)?,
+                _ => return refused(),
             }
         };
     }
@@ -36,10 +45,10 @@ pub fn held(a: Array<'static>, to: DType) -> Result<Array<'static>> {
         (DType::C128, DType::C64) => {
             cast_complex::<f64, f32>(a.view::<Complex<f64>>()?, out.view_mut()?)?
         }
-        (DType::F16, _) => real!(F16)?,
-        (DType::F32, _) => real!(f32)?,
-        (DType::F64, _) => real!(f64)?,
-        _ => return Ok(a),
+        (DType::F16, _) => real!(F16),
+        (DType::F32, _) => real!(f32),
+        (DType::F64, _) => real!(f64),
+        _ => return refused(),
     }
     Ok(out)
 }
@@ -59,24 +68,19 @@ pub fn held_kspace(a: Array<'static>, plan: &PrecisionPlan) -> Result<Array<'sta
     };
     let shape = a.shape()[..a.ndim() - 1].to_vec();
     let a = held(a, f)?;
+    // An interleaved (re, im) pair is `join_pairs` with a plane of one element.
     Ok(match f {
         DType::F64 => {
-            let v = a
-                .view::<f64>()?
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|p| Complex::new(p[0], p[1]));
-            Array::owned(&shape, v.collect())?
+            let src = a.view::<f64>()?;
+            let mut out = vec![Complex::new(0.0, 0.0); src.len() / 2];
+            join_pairs(src, 1, &mut out, |v| v);
+            Array::owned(&shape, out)?
         }
         _ => {
-            let v = a
-                .view::<f32>()?
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|p| Complex::new(p[0], p[1]));
-            Array::owned(&shape, v.collect())?
+            let src = a.view::<f32>()?;
+            let mut out = vec![Complex::new(0.0f32, 0.0); src.len() / 2];
+            join_pairs(src, 1, &mut out, |v| v);
+            Array::owned(&shape, out)?
         }
     })
 }

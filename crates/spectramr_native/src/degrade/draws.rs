@@ -7,40 +7,51 @@
 //! only its own counters: its realisation does not depend on the batch, the chunking or the
 //! thread count, and it does not depend on θ (the seed does not), so a corruption that scales a
 //! draw by θ is nested in θ.
+//! Kernels whose draws are a selection keep their own layout and say so: D50 the sub-streams of
+//! `coils/dropout.rs`, D3 one stream permutation per call.
 
 use super::super::core::error::{Error, Result};
-use super::super::core::scoped_par;
 use super::super::rng::Stream;
 use std::sync::atomic::{AtomicBool, Ordering};
-
-/// Elements per piece of a parallel loop (64 KiB of complex64).
-pub const CHUNK: usize = 8192;
 
 /// The owner's draws by name, each in the owner's layout; empty for native draws.
 #[derive(Default)]
 pub struct Draws {
     given: Vec<(String, Vec<f32>)>,
     used: Vec<AtomicBool>,
+    given64: Vec<(String, Vec<f64>)>,
+    used64: Vec<AtomicBool>,
 }
 
 impl Draws {
     pub fn new(given: Vec<(String, Vec<f32>)>) -> Self {
         let used = given.iter().map(|_| AtomicBool::new(false)).collect();
-        Self { given, used }
+        Self {
+            given,
+            used,
+            ..Self::default()
+        }
+    }
+
+    /// These draws plus the owner's float64 ones (a `torch.rand(..., dtype=float64)`).
+    pub fn with_f64(mut self, given64: Vec<(String, Vec<f64>)>) -> Self {
+        self.used64 = given64.iter().map(|_| AtomicBool::new(false)).collect();
+        self.given64 = given64;
+        self
     }
 
     pub fn is_native(&self) -> bool {
-        self.given.is_empty()
+        self.given.is_empty() && self.given64.is_empty()
     }
 
     /// Every given name is one the kernel declares.
     pub(super) fn check(&self, declared: &[&str]) -> Result<()> {
-        match self
-            .given
-            .iter()
-            .find(|(k, _)| !declared.contains(&k.as_str()))
+        let names = self.given.iter().map(|(k, _)| k);
+        match names
+            .chain(self.given64.iter().map(|(k, _)| k))
+            .find(|k| !declared.contains(&k.as_str()))
         {
-            Some((k, _)) => Err(Error::Value(format!(
+            Some(k) => Err(Error::Value(format!(
                 "unknown draw {k:?}; this op draws {declared:?}"
             ))),
             None => Ok(()),
@@ -49,18 +60,17 @@ impl Draws {
 
     /// Every given draw was read (a draw the call never needed is a caller error).
     pub(super) fn check_used(&self) -> Result<()> {
-        match self
-            .given
-            .iter()
-            .zip(&self.used)
+        let names = self.given.iter().map(|(k, _)| k).zip(&self.used);
+        match names
+            .chain(self.given64.iter().map(|(k, _)| k).zip(&self.used64))
             .find(|(_, u)| !u.load(Ordering::Relaxed))
         {
-            Some(((k, _), _)) => Err(Error::Value(format!("draw {k:?} was given but not used"))),
+            Some((k, _)) => Err(Error::Value(format!("draw {k:?} was given but not used"))),
             None => Ok(()),
         }
     }
 
-    fn take(&self, name: &str) -> Option<&[f32]> {
+    pub(super) fn take(&self, name: &str) -> Option<&[f32]> {
         let i = self.given.iter().position(|(k, _)| k == name)?;
         self.used[i].store(true, Ordering::Relaxed);
         Some(&self.given[i].1)
@@ -159,21 +169,6 @@ impl<'a> Src<'a> {
     }
 }
 
-/// `f(start, piece)` over `buf` cut into `CHUNK` pieces, the pieces split across `threads`; a
-/// piece's work must depend only on `start`, so the result does not depend on the thread count.
-pub fn for_chunks<T: Send>(
-    buf: &mut [T],
-    threads: usize,
-    f: impl Fn(usize, &mut [T]) -> Result<()> + Sync,
-) -> Result<()> {
-    scoped_par::try_for_each_run(buf, CHUNK, threads, |first, run| {
-        for (k, piece) in run.chunks_mut(CHUNK).enumerate() {
-            f((first + k) * CHUNK, piece)?;
-        }
-        Ok(())
-    })
-}
-
 /// `(sample, offset in piece, len)` for each run of one sample in `[start, start + len)`.
 pub fn segments(
     start: usize,
@@ -190,4 +185,27 @@ pub fn segments(
             seg
         })
     })
+}
+
+/// One call-level float64 uniform `name`: the injected value, else variate `index` of the
+/// stream's f64 uniform kind (its own counter domain, so it never meets the float32 draws).
+pub fn call_uniform_f64(draws: &Draws, stream: Stream, name: &str, index: u64) -> Result<f64> {
+    if draws.is_native() {
+        let mut v = [0f64];
+        stream.fill_uniform_f64(index, &mut v)?;
+        return Ok(v[0]);
+    }
+    let i = draws
+        .given64
+        .iter()
+        .position(|(k, _)| k == name)
+        .ok_or_else(|| Error::Value(format!("draws were given without the float64 {name:?}")))?;
+    draws.used64[i].store(true, Ordering::Relaxed);
+    match draws.given64[i].1.as_slice() {
+        [v] => Ok(*v),
+        g => Err(Error::Value(format!(
+            "draw {name:?} has {} values, the call needs 1",
+            g.len()
+        ))),
+    }
 }
