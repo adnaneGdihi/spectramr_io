@@ -51,6 +51,13 @@ pub enum RealInput {
     Refuse,
 }
 
+impl RealInput {
+    pub const NAMES: [(&str, RealInput); 2] = [
+        ("even_channels_are_pairs", RealInput::EvenChannelsArePairs),
+        ("refuse", RealInput::Refuse),
+    ];
+}
+
 pub struct CoilCombine {
     pub method: Method,
     pub keys: Vec<String>,

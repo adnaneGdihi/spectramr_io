@@ -125,7 +125,7 @@ pub fn stage<'py>(
         }),
         "BundleMultiEcho" => {
             let o = o.ok_or_else(|| PyKeyError::new_err("echoes"))?;
-            knobs(kind, o, &["echoes", "compute", "te_len", "validate"])?;
+            knobs(kind, o)?;
             let compute = match get(o, "compute")?.extract::<String>()?.as_str() {
                 "float32" => DType::F32,
                 "float64" => DType::F64,
@@ -148,7 +148,7 @@ pub fn stage<'py>(
         }
         "_ResampleToReferenceTransform" => {
             let o = o.ok_or_else(|| PyKeyError::new_err("name"))?;
-            knobs(kind, o, &["name", "reference", "crop_pad"])?;
+            knobs(kind, o)?;
             Box::new(ResampleToReference {
                 name: get(o, "name")?.extract()?,
                 reference: get(o, "reference")?.extract()?,
@@ -183,7 +183,7 @@ pub fn check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> {
     let float = options.py().import("builtins")?.getattr("float")?;
     match kind {
         "ComplementaryRepMasking" => {
-            knobs(kind, options, &["acceleration", "center_fraction", "mode"])?;
+            knobs(kind, options)?;
             let mode = get(options, "mode")?;
             let valid = ["complementary", "full_target", "independent", "same"];
             if !mode

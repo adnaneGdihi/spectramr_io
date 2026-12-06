@@ -3,6 +3,7 @@
 //! unknown option name is refused.
 
 use super::super::super::sample::pyrepr;
+use super::super::super::transforms::project::options::options;
 use super::stage_args::int;
 use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
@@ -11,7 +12,9 @@ use pyo3::types::PyDict;
 /// `EVAL_KEEP_REFERENCES` (`data.coils.eval_keep_reference`).
 const EVAL_KEEP_REFERENCES: [&str; 2] = ["full", "subset"];
 
-pub(super) fn knobs<'py>(kind: &str, given: &Bound<'py, PyDict>, allowed: &[&str]) -> PyResult<()> {
+/// Refuses any option of `given` that `kind`'s row in `project::options` does not name.
+pub(super) fn knobs<'py>(kind: &str, given: &Bound<'py, PyDict>) -> PyResult<()> {
+    let allowed = options(kind).unwrap_or_default();
     for k in given.keys() {
         let k: String = k.extract()?;
         if !allowed.contains(&k.as_str()) {
@@ -34,7 +37,7 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
     let builtins = options.py().import("builtins")?;
     match kind {
         "AcquiredMeasurement" => {
-            knobs(kind, options, &["phase_encode_axis"])?;
+            knobs(kind, options)?;
             let pe = get(options, "phase_encode_axis")?;
             if !pyo3::types::PyTuple::new(options.py(), [-1i64, -2])?.contains(&pe)? {
                 return Err(PyValueError::new_err(format!(
@@ -46,7 +49,7 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
             }
         }
         "CoilDropout" => {
-            knobs(kind, options, &["probability", "min_coils"])?;
+            knobs(kind, options)?;
             let (p, m) = (get(options, "probability")?, get(options, "min_coils")?);
             let pf: f64 = builtins.getattr("float")?.call1((&p,))?.extract()?;
             if !(0.0..1.0).contains(&pf) {
@@ -63,7 +66,7 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
             }
         }
         "CoilSubset" => {
-            knobs(kind, options, &["keep", "reference"])?;
+            knobs(kind, options)?;
             let keep = get(options, "keep")?;
             let indices: Vec<i64> = keep
                 .try_iter()?
@@ -93,7 +96,7 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
             }
         }
         "PhaseResidualTransform" => {
-            knobs(kind, options, &["kernel_size", "keys", "output_key"])?;
+            knobs(kind, options)?;
             let k = get(options, "kernel_size")?;
             if k.lt(1)? || k.rem(2)?.eq(0)? {
                 return Err(PyValueError::new_err(format!(
@@ -103,7 +106,7 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
             }
         }
         "ResolutionDegradation" => {
-            knobs(kind, options, &["fractions"])?;
+            knobs(kind, options)?;
             let fr = get(options, "fractions")?;
             let float = builtins.getattr("float")?;
             let mut bad = !fr.is_truthy()?;
@@ -119,11 +122,7 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
             }
         }
         "SliceProfileTransform" => {
-            knobs(
-                kind,
-                options,
-                &["profile", "slice_thickness_mm", "kernel_length"],
-            )?;
+            knobs(kind, options)?;
             let (p, t, k) = (
                 get(options, "profile")?,
                 get(options, "slice_thickness_mm")?,
@@ -162,9 +161,7 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
             }
         }
         "HomomorphicBiasFieldDecomposition" | "HomomorphicBiasFieldCorrection" => {
-            let mut allowed = vec!["smoothness", "kernel_size"];
             if kind == "HomomorphicBiasFieldCorrection" {
-                allowed.push("foreground_fraction");
                 let f = get(options, "foreground_fraction")?;
                 if !(f.gt(0)? && f.lt(1)?) {
                     return Err(PyValueError::new_err(format!(
@@ -173,7 +170,7 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
                     )));
                 }
             }
-            knobs(kind, options, &allowed)?;
+            knobs(kind, options)?;
             let (sm, k) = (get(options, "smoothness")?, get(options, "kernel_size")?);
             if sm.le(0)? {
                 return Err(PyValueError::new_err(format!(
@@ -189,7 +186,7 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
             }
         }
         "CoilWhitening" => {
-            knobs(kind, options, &["source", "dataset_type", "m4raw"])?;
+            knobs(kind, options)?;
             let source = get(options, "source")?;
             let s: Option<String> = source.extract().ok();
             if !matches!(s.as_deref(), Some("committed" | "scan")) {
@@ -211,11 +208,7 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
             }
         }
         "CoilCombineTransform" => {
-            knobs(
-                kind,
-                options,
-                &["method", "keys", "sensitivity_key", "channel_groups"],
-            )?;
+            knobs(kind, options)?;
             let groups = get(options, "channel_groups")?;
             let method = get(options, "method")?;
             if groups.lt(1)? {
@@ -233,11 +226,7 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
             }
         }
         "NoiseGateTransform" => {
-            knobs(
-                kind,
-                options,
-                &["keys", "threshold_percentile", "mask_value"],
-            )?;
+            knobs(kind, options)?;
             if !get(options, "keys")?.is_truthy()? {
                 return Err(PyValueError::new_err(
                     "NoiseGateTransform needs at least one image key to gate.",
@@ -245,7 +234,7 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
             }
         }
         "PhysicsSynchronization" => {
-            knobs(kind, options, &["source_key", "kspace_key", "fft_norm"])?;
+            knobs(kind, options)?;
             let norm = get(options, "fft_norm")?;
             if !norm.eq("ortho")? {
                 return Err(PyValueError::new_err(format!(
@@ -262,17 +251,7 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
             }
         }
         "RetrospectiveImageUndersampling" => {
-            knobs(
-                kind,
-                options,
-                &[
-                    "acceleration",
-                    "center_fraction",
-                    "mask_type",
-                    "image_key",
-                    "target_key",
-                ],
-            )?;
+            knobs(kind, options)?;
             let r = get(options, "acceleration")?;
             if r.lt(1.0)? {
                 return Err(PyValueError::new_err(format!(
@@ -289,7 +268,7 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
             }
         }
         "ScoutAcquisitionTransform" => {
-            knobs(kind, options, &["scout_resolution", "domain"])?;
+            knobs(kind, options)?;
             let domain = get(options, "domain")?;
             if !(domain.eq("kspace")? || domain.eq("image")?) {
                 return Err(PyValueError::new_err(format!(
@@ -309,11 +288,7 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
             }
         }
         "SVDCoilCompressionOnInput" => {
-            knobs(
-                kind,
-                options,
-                &["num_virtual_coils", "calibration_lines", "basis_solver"],
-            )?;
+            knobs(kind, options)?;
             let solver = get(options, "basis_solver")?;
             let s: Option<String> = solver.extract().ok();
             if !matches!(s.as_deref(), Some("svd" | "eigh")) {

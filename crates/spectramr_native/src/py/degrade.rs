@@ -3,6 +3,7 @@
 //! `out` has its shape and dtype and does not overlap it. The GIL is released around the kernel.
 
 use super::super::degrade::{self, Call, Data, DataMut, Draws, Opt, Pool, Source, Status};
+use super::super::plan::rules::named;
 use super::degrade_inputs::inputs_of;
 use super::plane::{dtype_name, err, no_overlap, shape_of, threads_of};
 use num_complex::Complex;
@@ -82,13 +83,9 @@ fn degrade_into(
         threads: threads_of(threads)?,
         pool: match pool {
             None => None,
-            Some("call") => Some(Pool::Call),
-            Some("sample") => Some(Pool::Sample),
-            Some(p) => {
-                return Err(PyValueError::new_err(format!(
-                    "pool must be 'call' or 'sample', got {p:?}"
-                )));
-            }
+            Some(p) => Some(named(&Pool::NAMES, p).ok_or_else(|| {
+                PyValueError::new_err(format!("pool must be 'call' or 'sample', got {p:?}"))
+            })?),
         },
     };
     let (dx, dy) = (dtype_name("x", x)?, dtype_name("out", out)?);

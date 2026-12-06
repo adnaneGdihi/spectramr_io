@@ -75,7 +75,7 @@ use num_complex::Complex;
 
 pub use draws::Draws;
 pub use inputs::Inputs;
-pub use table::{Source, Status, names, status};
+pub use table::{Listed, Source, Status, listing, names, status};
 
 pub type C32 = Complex<f32>;
 
@@ -105,6 +105,10 @@ pub enum Applied {
 pub enum Pool {
     Call,
     Sample,
+}
+
+impl Pool {
+    pub const NAMES: [(&str, Pool); 2] = [("call", Pool::Call), ("sample", Pool::Sample)];
 }
 
 /// One call. `shape` is `(B, C, H, W)`; `threads` bounds the parallel loops (the result does not

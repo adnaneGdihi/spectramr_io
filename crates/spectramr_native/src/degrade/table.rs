@@ -231,16 +231,61 @@ fn unknown(source: Source, name: &str) -> Error {
     }
 }
 
-pub(super) fn lookup(source: Source, name: &str) -> Result<Op> {
-    match entry(source, name).ok_or_else(|| unknown(source, name))? {
-        Entry::Ported(op) => Ok(op),
-        Entry::Planned(fam) => Err(Error::Unsupported(format!(
+/// Why `name` of `source` is not served (its planned family or the owner's refusal), or None.
+fn not_served(source: Source, name: &str, e: Entry) -> Option<Error> {
+    match e {
+        Entry::Ported(_) => None,
+        Entry::Planned(fam) => Some(Error::Unsupported(format!(
             "{}/{name} is not ported to the native plane yet (planned, family {fam})",
             source.label()
         ))),
-        Entry::Refused(modes, detail) => Err(Error::Value(format!(
+        Entry::Refused(modes, detail) => Some(Error::Value(format!(
             "axis {name:?} has no 2-D slice implementation (supported: {modes}); this transform \
              degrades each slice independently: {detail}"
         ))),
     }
+}
+
+pub(super) fn lookup(source: Source, name: &str) -> Result<Op> {
+    let e = entry(source, name).ok_or_else(|| unknown(source, name))?;
+    match (e, not_served(source, name, e)) {
+        (Entry::Ported(op), _) => Ok(op),
+        (_, Some(err)) => Err(err),
+        (_, None) => Err(unknown(source, name)),
+    }
+}
+
+/// One `(source, name)` of the table with its status, options (when ported) and reason.
+pub struct Listed {
+    pub source: Source,
+    pub name: &'static str,
+    pub status: Status,
+    pub opts: &'static [&'static str],
+    pub reason: Option<String>,
+}
+
+/// Every name of every source, in the owners' order.
+pub fn listing() -> Vec<Listed> {
+    let mut out = Vec::new();
+    for source in [Source::Registry, Source::Core, Source::Twin] {
+        for name in names(source) {
+            let Some(e) = entry(source, name) else {
+                continue;
+            };
+            let (status, opts) = match e {
+                Entry::Ported(op) => (Status::Ported, op.opts),
+                Entry::Planned(f) => (Status::Planned(f), &[][..]),
+                Entry::Refused(..) => (Status::Refused, &[][..]),
+            };
+            let reason = not_served(source, name, e).map(|err| err.to_string());
+            out.push(Listed {
+                source,
+                name,
+                status,
+                opts,
+                reason,
+            });
+        }
+    }
+    out
 }

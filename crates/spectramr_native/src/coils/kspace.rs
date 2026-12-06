@@ -20,6 +20,7 @@ use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::{Dir, FftReal, fft2c};
 use super::super::kernels::math::Real;
 use super::super::kernels::math::reduce::{Magnitude, rss_eps_threads};
+use super::super::plan::rules::named;
 use super::super::sample::layout::join_pairs;
 use num_complex::Complex;
 
@@ -30,14 +31,17 @@ pub enum Pairing {
 }
 
 impl Pairing {
+    pub const NAMES: [(&str, Pairing); 2] = [
+        ("slice_interleave", Pairing::SliceInterleave),
+        ("zero_imag", Pairing::ZeroImag),
+    ];
+
     pub fn parse(s: &str) -> Result<Pairing> {
-        match s {
-            "slice_interleave" => Ok(Pairing::SliceInterleave),
-            "zero_imag" => Ok(Pairing::ZeroImag),
-            _ => Err(Error::Value(format!(
+        named(&Self::NAMES, s).ok_or_else(|| {
+            Error::Value(format!(
                 "rss_volume_pairing {s:?}: one of 'slice_interleave' (the owner's), 'zero_imag'"
-            ))),
-        }
+            ))
+        })
     }
 }
 

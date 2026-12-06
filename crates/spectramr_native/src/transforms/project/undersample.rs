@@ -22,7 +22,7 @@ use super::super::stage::{Stage, StageCtx, put};
 use super::mask_gen::generate;
 use num_complex::Complex;
 
-const MASK_SEED: u64 = 42;
+pub const MASK_SEED: u64 = 42;
 
 pub struct ImageUndersampling {
     pub acceleration: f64,

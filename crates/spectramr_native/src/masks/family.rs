@@ -16,6 +16,40 @@ use super::points::{
 };
 use super::rules::center_patch;
 
+/// The geometry a mask family name selects; `GEOMETRIES` is the one name table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Geometry {
+    RandomCartesian,
+    Linear,
+    Nested,
+    UniformCartesian,
+    VdCartesian1d,
+    Vd2dGaussian,
+    VariableDensity,
+    DensityNested,
+    Cava,
+    PartialFourier,
+    LowPass,
+    LearnedFallback,
+}
+
+#[rustfmt::skip]
+pub const GEOMETRIES: [(&str, Geometry); 13] = [
+    ("random_cartesian", Geometry::RandomCartesian),
+    ("linear", Geometry::Linear),
+    ("nested", Geometry::Nested),
+    ("uniform_cartesian", Geometry::UniformCartesian),
+    ("equispaced", Geometry::UniformCartesian),
+    ("variable_density_1d", Geometry::VdCartesian1d),
+    ("variable_density_2d_gaussian", Geometry::Vd2dGaussian),
+    ("variable_density", Geometry::VariableDensity),
+    ("density_nested", Geometry::DensityNested),
+    ("variable_density_cava", Geometry::Cava),
+    ("partial_fourier", Geometry::PartialFourier),
+    ("low_pass", Geometry::LowPass),
+    ("learned_pattern", Geometry::LearnedFallback),
+];
+
 /// A pattern with the parameters its geometry reads (the schedule already resolved).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Family {

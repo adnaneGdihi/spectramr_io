@@ -1927,6 +1927,60 @@ fixed-length byte-string (`S`), void and datetime attributes, and an attribute m
 rows 34 and 35 copy whole source files (arbitrary group trees, typed attributes and string
 datasets); the pieces now exist, the copy is not written.
 
+## PlaneSpec (`plan/`, `core/canonical_json.rs`, `py/plane_spec.rs`, not wired)
+
+`plane_table()` lists what the plane serves as `{area: {kind: {status, options, reason}}}`, status
+`served`, `python_step`, `planned` or `refused` (a planned or refused row carries its reason).
+Each area is read from the registry that already decides it; nothing is listed twice:
+
+| Area | Read from |
+|---|---|
+| `collate` | `collate::STRATEGIES` |
+| `dataset` | `datasets/family.rs` `REGISTRY` (`family::names`) |
+| `degrade` | `degrade/table.rs` (`listing()`, kind `<source>/<axis>`; `lookup()` shares its reason text) |
+| `mask` | `masks/family.rs` `GEOMETRIES` (the binding's `match` now reads it) |
+| `rule` | `plan/rules.rs` (a rule's options are the values Rust serves), from the name tables its parse sites read (`Pairing`, `RealInput`, `PatchDims`, `ZeroStd`, `Magnitude`, `Pool`, `MASK_SEED`) |
+| `stage` | `transforms/project/options.rs` (the option lists `plane_project_check` enforces) |
+
+Counts, printed by this script over `spectramr_native.plane_table()` (2026-12-06, the integration branch):
+
+```python
+import collections, spectramr_native as n
+for area, rows in sorted(n.plane_table().items()):
+    c = collections.Counter(r["status"] for r in rows.values())
+    opts = "listed" if all(r["options"] is not None for r in rows.values()) else "not yet listed"
+    print(f"| `{area}` | {len(rows)} | " + ", ".join(f"{k} {v}" for k, v in sorted(c.items())) + f" | {opts} |")
+```
+
+| Area | Rows | By status | Options |
+|---|---|---|---|
+| `collate` | 7 | served 7 | not yet listed |
+| `dataset` | 3 | served 3 | not yet listed |
+| `degrade` | 92 | planned 20, refused 5, served 67 | listed |
+| `mask` | 13 | served 13 | not yet listed |
+| `rule` | 7 | served 7 | listed |
+| `stage` | 18 | served 18 | listed |
+
+Not yet listed: `writer` (no format registry in Rust), readers (separate functions, no name
+table), the patch route (`patches.plan.source` and `slice_source` are decided in Python's
+`patch_plan.py`; no Rust code reads them; the spec check verifies only the section's keys), the stock and unchecked project stages (dispatched by `match` arms over about 60 kinds in
+five `py/classes/stage_args*.rs` files that read options as Python attributes; the refactor is
+larger than 150 lines), and the options of `collate`, `dataset` and `mask` rows (read by name at
+run time through `Params` and `Options`). A spec naming an unlisted area or option is refused.
+
+`plane_spec_check(bytes)` accepts only the canonical text Python's `canonical.dumps` writes (a
+strict parser, no re-serialisation: whitespace, unsorted or duplicate keys, a non-`ensure_ascii`
+escape or a float that is not Python's `repr` is refused), version 1, exactly the keys of each
+section, then returns blake2b-256 of the bytes once every kind, option and rule id is served.
+`plane_spec_digest(bytes)` stops after the form and shape checks. A refusal raises
+`PlaneRefused(area, kind, option, reason)`. Python's `validate_plane_spec` calls the Rust check;
+there is no second decision.
+
+The minimal spec of `tests/unit/data/plane_spec/_settings.py` is refused today, at its first
+unserved entry `rule:writer.cast_nan` (the writers' cast is not on this branch). Behind it: its
+dataset kind is the `route_for` route (`kspace`), not a Rust family name, and its chain stages are
+`STAGE_TABLE` slot names (`resample`, `coil_subset`), not the shells' `_plane_stage` kinds.
+
 ## Duplicates removed at the switch
 
 Each item below exists twice today, once in the path that runs and once in the plane. The owner

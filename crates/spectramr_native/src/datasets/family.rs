@@ -41,6 +41,11 @@ const REGISTRY: &[(&str, Build)] = &[
     ("m4raw_triplet", build::<super::m4raw_triplet::Triplet>),
 ];
 
+/// The family names, in the registry's order.
+pub fn names() -> Vec<&'static str> {
+    REGISTRY.iter().map(|(n, _)| *n).collect()
+}
+
 /// The family `name` built from `options`, every option read or refused.
 pub fn parse(name: &str, options: &[(String, Meta)]) -> Result<Box<dyn Family>> {
     let Some((_, make)) = REGISTRY.iter().find(|(n, _)| *n == name) else {

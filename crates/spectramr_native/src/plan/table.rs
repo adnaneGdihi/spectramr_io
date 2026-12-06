@@ -1,0 +1,93 @@
+//! `plane_table()`: what the plane serves, one row per `(area, kind)`, read from the registry
+//! each area already decides with (no second list). Areas with no registry are absent; the
+//! README lists them as not yet listed.
+
+use super::super::collate::STRATEGIES;
+use super::super::datasets::family;
+use super::super::degrade::{self, Status as DegradeStatus};
+use super::super::masks::family::GEOMETRIES;
+use super::super::transforms::project::options::OPTIONS as PROJECT_OPTIONS;
+use super::rules::rules;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Served,
+    PythonStep,
+    Planned,
+    Refused,
+}
+
+impl Status {
+    pub fn label(self) -> &'static str {
+        match self {
+            Status::Served => "served",
+            Status::PythonStep => "python_step",
+            Status::Planned => "planned",
+            Status::Refused => "refused",
+        }
+    }
+
+    pub fn serves(self) -> bool {
+        matches!(self, Status::Served | Status::PythonStep)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row {
+    pub area: &'static str,
+    pub kind: String,
+    pub status: Status,
+    /// The option names (a rule's: its values); None when the area reads them at run time.
+    pub options: Option<Vec<String>>,
+    /// Why a planned or refused row is not served.
+    pub reason: Option<String>,
+}
+
+fn served(area: &'static str, kind: &str, options: Option<Vec<String>>) -> Row {
+    Row {
+        area,
+        kind: kind.to_owned(),
+        status: Status::Served,
+        options,
+        reason: None,
+    }
+}
+
+fn owned(names: &[&str]) -> Vec<String> {
+    names.iter().map(|s| (*s).to_owned()).collect()
+}
+
+/// Every row, grouped by area in a fixed order.
+pub fn plane_table() -> Vec<Row> {
+    let mut out = Vec::new();
+    for s in STRATEGIES {
+        out.push(served("collate", s, None));
+    }
+    for f in family::names() {
+        out.push(served("dataset", f, None));
+    }
+    for l in degrade::listing() {
+        let status = match l.status {
+            DegradeStatus::Ported => Status::Served,
+            DegradeStatus::Planned(_) => Status::Planned,
+            DegradeStatus::Refused => Status::Refused,
+        };
+        out.push(Row {
+            area: "degrade",
+            kind: format!("{}/{}", l.source.label(), l.name),
+            status,
+            options: Some(owned(l.opts)),
+            reason: l.reason,
+        });
+    }
+    for (name, _) in GEOMETRIES {
+        out.push(served("mask", name, None));
+    }
+    for r in rules() {
+        out.push(served("rule", r.id, Some(r.choices)));
+    }
+    for (kind, opts) in PROJECT_OPTIONS {
+        out.push(served("stage", kind, Some(owned(opts))));
+    }
+    out
+}

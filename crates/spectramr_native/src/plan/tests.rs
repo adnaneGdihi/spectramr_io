@@ -1,0 +1,159 @@
+use super::super::degrade::{Source, names};
+use super::spec::{parse, plane_spec_check, validate};
+use super::table::{Status, plane_table};
+use std::collections::BTreeSet;
+
+#[test]
+fn the_table_has_every_degrade_row_and_no_duplicate_kind() {
+    let table = plane_table();
+    let mut seen = BTreeSet::new();
+    for r in &table {
+        assert!(
+            seen.insert((r.area, r.kind.clone())),
+            "{} {} twice",
+            r.area,
+            r.kind
+        );
+        if !r.status.serves() {
+            assert!(r.reason.is_some(), "{}:{} has no reason", r.area, r.kind);
+        }
+    }
+    let degrade: Vec<&str> = table
+        .iter()
+        .filter(|r| r.area == "degrade")
+        .map(|r| r.kind.as_str())
+        .collect();
+    let mut want = Vec::new();
+    for s in [Source::Registry, Source::Core, Source::Twin] {
+        want.extend(names(s).into_iter().map(|n| format!("{}/{n}", s.label())));
+    }
+    assert_eq!(degrade, want);
+    assert_eq!(degrade.len(), 92);
+    let refused = table
+        .iter()
+        .filter(|r| r.area == "degrade" && r.status == Status::Refused)
+        .count();
+    assert_eq!(refused, 5);
+}
+
+/// A spec of the right shape whose every kind the table serves.
+fn spec(rules: &str, stage: &str, version: &str) -> String {
+    let chain = format!(
+        r#"{{"coil":null,"config":{{}},"normalization":null,"owner_role":"train","stages":[{stage}]}}"#
+    );
+    format!(
+        concat!(
+            r#"{{"chain":{{"inference":{c},"test":{c},"train":{c},"validation":{c}}},"#,
+            r#""collate":{{"by_role":{{}},"strategy":"image"}},"#,
+            r#""datasets":[{{"kind":"universal_fastmri_h5","options":{{}},"roles":["train"]}}],"#,
+            r#""loader":{{"declared":{{}},"prefetch_factor":2,"train_sampler":{{"overrides":{{}},"shuffle":true}},"worker_options":{{}}}},"#,
+            r#""patches":{{"plan":{{"auto":{{}},"kspace_truncation":null,"loader_patch":[64,64],"pads_smaller_slices":false,"post_twin_crop":null,"slice_size":null,"slice_source":"x","source":"y"}}}},"#,
+            r#""plane_spec":{v},"#,
+            r#""precision":{{"chain_entry_cast":null,"complex":"c","complex_held_as":null,"compute_complex":"c","compute_real":"r","mode":"single","real":"r"}},"#,
+            r#""rules":{r},"#,
+            r#""seeds":{{"determinism":"off","formula":"f","master":42,"overrides":{{}},"rule_version":1,"split":1,"streams":{{}},"strict_admission":false}},"#,
+            r#""writers":[]}}"#
+        ),
+        c = chain,
+        v = version,
+        r = rules,
+    )
+}
+
+const RULES: &str = r#"{"kspace.zero_std":"add_eps","undersample.mask_seed":42}"#;
+const STAGE: &str =
+    r#"{"kind":"CoilDropout","options":{"min_coils":1,"probability":0.5},"placement":"p"}"#;
+
+fn refusal(text: &str) -> (String, String, Option<String>) {
+    let r = plane_spec_check(text.as_bytes()).unwrap_err();
+    (r.area, r.kind, r.option)
+}
+
+#[test]
+fn a_served_spec_passes_and_its_digest_is_blake2b_256() {
+    let text = spec(RULES, STAGE, "1");
+    let digest = plane_spec_check(text.as_bytes()).unwrap();
+    let want = blake2b_simd::Params::new()
+        .hash_length(32)
+        .hash(text.as_bytes());
+    assert_eq!(digest, want.to_hex().as_str());
+}
+
+#[test]
+fn planted_violations_name_the_offender() {
+    let s = |r: &str, st: &str, v: &str| refusal(&spec(r, st, v));
+    let some = |x: &str| Some(x.to_owned());
+    assert_eq!(
+        s(RULES, STAGE, "2"),
+        ("spec".into(), "version".into(), None)
+    );
+    assert_eq!(s(RULES, STAGE, "1.0").1, "version");
+    assert_eq!(s(RULES, STAGE, "true").1, "version");
+    let unknown_rule = r#"{"made.up":1}"#;
+    assert_eq!(
+        s(unknown_rule, STAGE, "1"),
+        ("rule".into(), "made.up".into(), None)
+    );
+    let bad_value = r#"{"kspace.zero_std":"nope"}"#;
+    assert_eq!(
+        s(bad_value, STAGE, "1"),
+        ("rule".into(), "kspace.zero_std".into(), some("nope"))
+    );
+    let seed = r#"{"undersample.mask_seed":7}"#;
+    assert_eq!(s(seed, STAGE, "1").2, some("7"));
+    let kind = r#"{"kind":"Made","options":{},"placement":"p"}"#;
+    assert_eq!(s(RULES, kind, "1"), ("stage".into(), "Made".into(), None));
+    let opt = r#"{"kind":"CoilDropout","options":{"bogus":1},"placement":"p"}"#;
+    assert_eq!(
+        s(RULES, opt, "1"),
+        ("stage".into(), "CoilDropout".into(), some("bogus"))
+    );
+    let extra = r#"{"extra":1,"kind":"CoilDropout","options":{},"placement":"p"}"#;
+    assert_eq!(s(RULES, extra, "1").2, some("extra"));
+}
+
+#[test]
+fn extra_and_missing_top_level_keys_are_refused() {
+    let text = spec(RULES, STAGE, "1");
+    let extra = text.replacen(r#""writers":[]"#, r#""writers":[],"zzz":1"#, 1);
+    assert_eq!(refusal(&extra), ("spec".into(), "zzz".into(), None));
+    let missing = text.replacen(r#","writers":[]"#, "", 1);
+    assert_eq!(refusal(&missing), ("spec".into(), "writers".into(), None));
+}
+
+#[test]
+fn unlisted_areas_and_unlisted_options_refuse() {
+    let text = spec(RULES, STAGE, "1");
+    let writer = text.replacen(
+        r#""writers":[]"#,
+        r#""writers":[{"kind":"nifti","options":{}}]"#,
+        1,
+    );
+    assert_eq!(refusal(&writer).0, "writer");
+    let ds = text.replacen(r#""options":{},"roles""#, r#""options":{"a":1},"roles""#, 1);
+    assert_eq!(
+        refusal(&ds),
+        (
+            "dataset".into(),
+            "universal_fastmri_h5".into(),
+            Some("a".into())
+        )
+    );
+}
+
+#[test]
+fn every_byte_flip_and_truncation_is_refused_or_changes_the_digest() {
+    let text = spec(RULES, STAGE, "1");
+    let digest = plane_spec_check(text.as_bytes()).unwrap();
+    let bytes = text.as_bytes();
+    for i in (0..bytes.len()).step_by(7) {
+        let mut b = bytes.to_vec();
+        b[i] ^= 0x01;
+        if let Ok(d) = plane_spec_check(&b) {
+            assert_ne!(d, digest, "flip at {i}");
+        }
+        assert!(plane_spec_check(&bytes[..i]).is_err());
+    }
+    let parsed = parse(bytes).unwrap();
+    assert!(validate(&parsed.value, &plane_table()).is_ok());
+}

@@ -60,10 +60,22 @@ pub enum ZeroStd {
     Refuse,
 }
 
+impl ZeroStd {
+    pub const NAMES: [(&str, ZeroStd); 2] =
+        [("add_eps", ZeroStd::AddEps), ("refuse", ZeroStd::Refuse)];
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Magnitude {
     OwnerLayouts,
     Abs,
+}
+
+impl Magnitude {
+    pub const NAMES: [(&str, Magnitude); 2] = [
+        ("owner_layouts", Magnitude::OwnerLayouts),
+        ("abs", Magnitude::Abs),
+    ];
 }
 
 pub struct ImageNormalization {

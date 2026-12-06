@@ -4,6 +4,7 @@
 use super::super::super::coils::compress::Solver;
 use super::super::super::coils::kspace::Pairing;
 use super::super::super::kernels::linalg::C64;
+use super::super::super::plan::rules::named;
 use super::super::super::transforms::project::acquired::AcquiredMeasurement;
 use super::super::super::transforms::project::bookkeeping::{
     EnsureSpatialConsistency, KSpaceToInput, NoOp, RefuseSpatialAugmentationOfPaddedSlice,
@@ -120,16 +121,12 @@ pub fn stage<'py>(
                 other => return Err(PyValueError::new_err(format!("Unknown method: {other}"))),
             };
             let real: String = op.getattr("_real_input")?.extract()?;
-            let real_input = match real.as_str() {
-                "even_channels_are_pairs" => RealInput::EvenChannelsArePairs,
-                "refuse" => RealInput::Refuse,
-                other => {
-                    return Err(PyValueError::new_err(format!(
-                        "CoilCombineTransform _real_input must be 'even_channels_are_pairs' or \
-                         'refuse', got {other:?}"
-                    )));
-                }
-            };
+            let real_input = named(&RealInput::NAMES, &real).ok_or_else(|| {
+                PyValueError::new_err(format!(
+                    "CoilCombineTransform _real_input must be 'even_channels_are_pairs' or \
+                     'refuse', got {real:?}"
+                ))
+            })?;
             Box::new(CoilCombine {
                 method,
                 keys: op.getattr("keys")?.extract()?,
@@ -162,16 +159,8 @@ pub fn stage<'py>(
                     )));
                 }
             };
-            let zero_std = match op.getattr("_zero_std")?.extract::<String>()?.as_str() {
-                "add_eps" => ZeroStd::AddEps,
-                "refuse" => ZeroStd::Refuse,
-                other => return Err(PyValueError::new_err(format!("_zero_std {other:?}"))),
-            };
-            let magnitude = match op.getattr("_magnitude")?.extract::<String>()?.as_str() {
-                "owner_layouts" => Magnitude::OwnerLayouts,
-                "abs" => Magnitude::Abs,
-                other => return Err(PyValueError::new_err(format!("_magnitude {other:?}"))),
-            };
+            let zero_std = owner_rule(op, "_zero_std", &ZeroStd::NAMES)?;
+            let magnitude = owner_rule(op, "_magnitude", &Magnitude::NAMES)?;
             Box::new(ImageNormalization {
                 strategy,
                 source: op.getattr("spec")?.getattr("source")?.extract()?,
@@ -185,11 +174,7 @@ pub fn stage<'py>(
             let name: String = spec.getattr("scale_domain")?.extract()?;
             let domain =
                 Domain::parse(&name, pe).map_err(|e| PyValueError::new_err(e.to_string()))?;
-            let patch = match op.getattr("_patch_dims")?.extract::<String>()?.as_str() {
-                "owner_magnitude_shape" => PatchDims::OwnerMagnitudeShape,
-                "spatial" => PatchDims::Spatial,
-                other => return Err(PyValueError::new_err(format!("_patch_dims {other:?}"))),
-            };
+            let patch = owner_rule(op, "_patch_dims", &PatchDims::NAMES)?;
             Box::new(KSpaceNormalization {
                 scale: ScaleSpec {
                     percentile: spec.getattr("percentile")?.extract()?,
@@ -280,4 +265,10 @@ pub fn stage<'py>(
         }
         other => return super::stage_args_project_b::stage(other, op, o, _plan),
     })
+}
+
+/// The shell attribute `attr`, one of `table`'s names (the owner's choice of a plane rule).
+fn owner_rule<T: Copy>(op: &Bound<'_, PyAny>, attr: &str, table: &[(&str, T)]) -> PyResult<T> {
+    let v: String = op.getattr(attr)?.extract()?;
+    named(table, &v).ok_or_else(|| PyValueError::new_err(format!("{attr} {v:?}")))
 }

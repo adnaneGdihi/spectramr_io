@@ -82,6 +82,13 @@ pub enum PatchDims {
     Spatial,
 }
 
+impl PatchDims {
+    pub const NAMES: [(&str, PatchDims); 2] = [
+        ("owner_magnitude_shape", PatchDims::OwnerMagnitudeShape),
+        ("spatial", PatchDims::Spatial),
+    ];
+}
+
 #[derive(Clone, Copy)]
 pub struct ScaleSpec {
     pub percentile: f64,

@@ -31,6 +31,7 @@ mod norm;
 mod norm_map;
 mod norm_scale;
 mod plane;
+mod plane_spec;
 mod poisson;
 mod precision;
 mod pt;
@@ -115,6 +116,7 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     coils_maps::register(m)?;
     linalg::register(m)?;
     datasets::register(m)?;
+    plane_spec::register(m)?;
     degrade::register(m)?;
     collate::register(m)?;
     runtime::register(m)
