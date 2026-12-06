@@ -14,6 +14,7 @@ use super::super::core::error::{Error, Result};
 use super::super::kernels::math::Real;
 use super::super::sample::Array;
 use super::m4raw::skip;
+use super::m4raw_draw::{InputDraw, position};
 use super::nex::{mean, phase_align};
 use super::options::Options as Opts;
 use num_complex::Complex;
@@ -37,6 +38,7 @@ pub struct Options {
     pub heldout: bool,
     pub target_alt: bool,
     pub stack: bool,
+    pub draw: InputDraw,
 }
 
 impl Options {
@@ -66,7 +68,9 @@ impl Options {
                 )));
             }
         };
+        let draw = InputDraw::parse(o, target)?;
         Ok(Options {
+            draw,
             use_repetitions: o.flag("use_repetitions")?,
             target,
             loo: o.flag("nex_target_exclude_input")?,
@@ -88,6 +92,9 @@ pub struct Reps<T> {
     pub loaded: Vec<usize>,
     pub n_paths: usize,
     pub context: String,
+    /// Positions of the `rep_pair` target and of `input_alt` (the owner's `(k + 1) % n`).
+    pub pair: usize,
+    pub alt: usize,
 }
 
 impl<T: Real + 'static> Reps<T>
@@ -106,12 +113,15 @@ where
                 "[M4Raw] {context}: repetitions of unequal or non-volume shape"
             )));
         }
-        let reps = arrays
+        let reps: Vec<Vec<Complex<T>>> = arrays
             .iter()
             .map(|a| Ok(a.view::<Complex<T>>()?.to_vec()))
             .collect::<Result<_>>()?;
         let coils = (shape.len() == 4).then(|| shape[1]);
+        let alt = 1 % reps.len();
         Ok(Reps {
+            pair: 1,
+            alt,
             reps,
             shape,
             coils,
@@ -130,6 +140,14 @@ where
 
     pub fn input(&self) -> &[Complex<T>] {
         &self.reps[0]
+    }
+
+    /// Input `k` moved to the front (`_nex_target`'s reorder), `j` the `rep_pair` target.
+    pub fn put_first(&mut self, k: usize, j: Option<usize>) {
+        let r = self.reps.remove(k);
+        self.reps.insert(0, r);
+        self.pair = j.map_or(1, |j| position(j, k));
+        self.alt = position((k + 1) % self.reps.len(), k);
     }
 
     fn aligned(&self, j: usize) -> Result<Vec<Complex<T>>> {
@@ -159,7 +177,7 @@ where
             ),
         ));
     }
-    if r.loaded.first() != Some(&0) {
+    if o.draw == InputDraw::First && r.loaded.first() != Some(&0) {
         return Err(skip(
             idx,
             format!(
@@ -199,7 +217,7 @@ where
                     .into(),
             ));
         }
-        TargetMode::RepPair => r.aligned(1)?,
+        TargetMode::RepPair => r.aligned(r.pair)?,
         TargetMode::ComplexMean if kept.len() == 1 => r.reps[kept.start].clone(),
         TargetMode::ComplexMean => {
             let views: Vec<&[Complex<T>]> = kept.map(|j| r.reps[j].as_slice()).collect();
@@ -239,7 +257,7 @@ where
     let mut images = Vec::new();
     let mut flags = Vec::new();
     if o.alt {
-        images.push(("input_alt".to_owned(), r.aligned(1 % n)?));
+        images.push(("input_alt".to_owned(), r.aligned(r.alt)?));
     }
     let mut target_alt = None;
     if o.target_alt {

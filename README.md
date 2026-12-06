@@ -1378,11 +1378,11 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 13 | IsmrmrdKspaceDataset | ismrmrd_dataset.py:78 | G | ISMRMRD | file: NUFFT RSS recon, `kspace`, `trajectory` | nominal sibling by glob | planned (G): the index and the k-space/trajectory read are portable now (not started); the adjoint waits on `kernels/nufft` and will raise naming it |
 | 14 | KspaceVolume / HeaderVoxel | kspace_volume_stack.py:169,97 | B | HDF5 | NEX-merged coil volume, voxel mm | content's repetitions | planned (B) for I/O; ESPIRiT/SENSE stay torch |
 | 15 | CoilMapSource | m4raw_coil_map_source.py:36 | B | `.pt` | store: maps per group | group key | planned (B) read; estimation stays Python |
-| 16 | M4RawRepetitionDataset | m4raw_dataset.py:791 | B | HDF5 | group or group x slice: `input`/`measured_kspace` (2C,H,W,S), NEX `target`, ids, `contrast_idx` | repetition groups; cross-contrast | **ported** (partial) for the single-contrast route, group and slice records, below; raises kept: the cross-contrast route, `r2r`/`nullspace_r2r`, a drawn `input_repetition`, `nex_registration`, the coil-map and noise-covariance stores, `phase_encode_axis` under `rss`, `substitute_unreadable_groups` |
-| 17 | InputRepetitionDraw | m4raw_input_repetition.py:89 | B | — | draw for #16 | — | planned (B), keyed on (seed, pass, item) |
+| 16 | M4RawRepetitionDataset | m4raw_dataset.py:791 | B | HDF5 | group or group x slice: `input`/`measured_kspace` (2C,H,W,S), NEX `target`, ids, `contrast_idx` | repetition groups; cross-contrast | **ported** (partial) for the single-contrast route, group and slice records, below; `input_repetition: random` served (keyed draw, below); raises kept: the cross-contrast route, `r2r`/`nullspace_r2r`, `nex_registration`, the coil-map and noise-covariance stores, `phase_encode_axis` under `rss`, `substitute_unreadable_groups` |
+| 17 | InputRepetitionDraw | m4raw_input_repetition.py:89 | B | — | draw for #16 | — | **ported** in #16 (`datasets/m4raw_draw.rs`): keyed on (scope root, pass, item); distribution-only (the owner's stream is unkeyed per process) |
 | 18 | NexShiftStore | m4raw_nex_shift_store.py:96 | B | npz | store for #16 | shift key | planned (B) |
 | 19 | NoiseCovarianceStore | m4raw_noise_covariance_store.py:119 | B | Σn file | store for #16 | covariance key | planned (B) |
-| 20 | OrderedPairDraw | m4raw_pair_draw.py:63 | B | — | draw for #16 | — | planned (B) |
+| 20 | OrderedPairDraw | m4raw_pair_draw.py:63 | B | — | draw for #16 | — | **ported** in #16 (`datasets/m4raw_draw.rs`): keyed on (`pair_seed`, pass, item) through `rng::Stream`, pairs numbered as `ordered_pair_from_code`; distribution-only (the owner draws from NumPy PCG64) |
 | 21 | M4RawRepetitionTripletDataset | m4raw_repetition_triplet.py:56 | B | HDF5 | (subject, slice): (3,H,W,1) noise-unit RSS | two reps per contrast | planned (B) |
 | 22 | ContrastiveViews | m4raw_triplet_dataset.py:99 | B | — | draw for #23 | — | planned (B), keyed draw |
 | 23 | M4RawTripletDataset | m4raw_triplet_dataset.py:128 | B | HDF5 | slice: `input`/`target` (3,H,W,1), views | T1/T2/FLAIR by name | planned (B) |
@@ -1407,7 +1407,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 42 | split modules | splits/*.py | H | — | — | — | Python by design: configuration, decides which records each split holds; serves no item |
 | 43 | staging | staging/*.py | H | filesystem | — | — | Python by design: copies files before the run; serves no item |
 
-Counts: ported 2 (rows 16 and 37, partial), planned 35, Python by design 6 (rows 6, 9, 34, 40, 42, 43:
+Counts: ported 4 (rows 16 and 37, partial; rows 17 and 20, the draws of row 16), planned 33, Python by design 6 (rows 6, 9, 34, 40, 42, 43:
 configuration, routing or a type, with no per-item data work), not portable 0. Rows 1 and 13 wait
 on `kernels/nufft` for their adjoint only.
 
@@ -1500,7 +1500,22 @@ tensor), then `target` and `kspace` (one image, two names) or `kspace_reps` unde
 the optional `input_alt`, `heldout_a`/`heldout_b`/`heldout_b_present`, `target_alt`/
 `target_alt_present`; stamps `contrast_idx` int64, `file_id`, `subject_id`, `repetition_group`,
 `repetition_index`, `source_path`, `contrast`, `kspace_scale` float32 0-d 1.0, `kspace_normalized`
-(a Python bool), `slice_index` int64 on slice records. Identity affine. Targets: `complex_mean`
+(a Python bool), `slice_index` int64 on slice records. Identity affine.
+`input_repetition: random` (`datasets/m4raw_draw.rs`): the input is a drawn loaded repetition `k`,
+moved to the front with the others in order, as `_nex_target` reorders (`m4raw_dataset.py:1994`);
+`input_alt` is the owner's `(k + 1) % n` and the `rep_pair` target the drawn `j`, both at their
+position after that reorder; the repetition-0 check runs only under `first` (`:2189`), and
+`repetition_index`/`source_path` name the drawn file (the entry carries one value per link, only
+under `random`, so `first` indexes keep their bytes). Draws are keyed on the active `draw_scope`'s
+pass and the item index, rooted on `pair_seed` under `rep_pair`/`same_repetition` (the owner's
+key, `m4raw_pair_draw.py:40`) and on the scope's root under `phase_aligned_mean` (the owner's
+unkeyed per-process stream, `m4raw_input_repetition.py:121`, is replaced: ruling of 2026-11-29).
+The stream is the plane stages' (`StageCtx::seed`, op `m4raw.input_repetition` or
+`m4raw.repetition_pair`), so the draws equal the owner's in distribution only: at the same
+`run.seed` the plane serves other repetitions than the owner. Given the plane's draw injected into
+the owner, items match (bitwise where no FFT or phase rotation runs), and the drawn input is uniform
+(`test_m4raw_draw.py`). Indexing outside a `draw_scope` raises under `random`; the plane loader
+and queue open one per sample, a torch `DataLoader` does not. Targets: `complex_mean`
 (sequential sum times `1/n`, bitwise torch's `mean(0)`), `phase_aligned_mean` and `rep_pair`
 (`nex::phase_align`, the angle summed in float64), `same_repetition`, leave-one-out with the
 owner's fallback and refusal texts, the partial-load warning and the unreadable-group

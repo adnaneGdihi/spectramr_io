@@ -5,6 +5,9 @@
 //! - Read: each repetition's `kspace` (the entry's slice only) through `kspace_h5::read`, held as
 //!   complex (`held_kspace`), `(S, C, H, W)`. A missing or unreadable file is dropped and noted
 //!   (the owner's warning); an out-of-range slice raises `IndexError`; none loaded skips.
+//! - Input: repetition 0, or under `input_repetition: random` the one `m4raw_draw` draws, moved
+//!   to the front with the others in order (`_nex_target`'s reorder); `repetition_index` and
+//!   `source_path` are then the drawn file's (one value per link in the entry).
 //! - Target (`_nex_target`): `m4raw_target`. Extra repetitions (`input_alt`, `heldout_*`,
 //!   `target_alt`, the n2n stack) are `nex::phase_align` onto the input.
 //! - `rss`: `coils::kspace::phase_reference_rss` on every served tensor of a coil volume.
@@ -29,6 +32,7 @@ use super::family::{Family, Key};
 use super::held::held_kspace;
 use super::index::Entry;
 use super::item::{Item, Link};
+use super::m4raw_draw::{InputDraw, draw};
 use super::m4raw_target::{Options, Reps, extras, target};
 use super::options::Options as Opts;
 use super::steps::{Linked, Missing, read, read_links, stamp};
@@ -71,7 +75,34 @@ struct Loaded {
     notes: Vec<String>,
 }
 
-fn build<T>(idx: usize, e: &Entry, o: &Options, plan: &PrecisionPlan, l: Loaded) -> Result<Item>
+/// The entry's stamps, a per-link one (a list under a random input) as the served link's value.
+fn stamps(e: &Entry, o: &Options, link: usize) -> Result<Vec<(String, Meta)>> {
+    if o.draw == InputDraw::First {
+        return Ok(e.meta.clone());
+    }
+    e.meta
+        .iter()
+        .map(|(k, v)| match (k.as_str(), v) {
+            ("repetition_index" | "source_path", Meta::List(per)) => per
+                .get(link)
+                .map(|m| (k.clone(), m.clone()))
+                .ok_or_else(|| Error::Value(format!("[M4Raw] {k}: no value for link {link}"))),
+            ("repetition_index" | "source_path", _) => Err(Error::Value(format!(
+                "[M4Raw] {k} must hold one value per link under input_repetition='random'"
+            ))),
+            _ => Ok((k.clone(), v.clone())),
+        })
+        .collect()
+}
+
+fn build<T>(
+    idx: usize,
+    e: &Entry,
+    o: &Options,
+    plan: &PrecisionPlan,
+    l: Loaded,
+    key: &Key,
+) -> Result<Item>
 where
     T: FftReal + Real + PlaneElem,
     Complex<T>: Magnitude<R = T> + PlaneElem,
@@ -80,12 +111,15 @@ where
         Some((_, Meta::Str(c))) => c.clone(),
         _ => "UNKNOWN".into(),
     };
-    let reps = Reps::<T>::new(
+    let mut reps = Reps::<T>::new(
         l.arrays,
         l.positions,
         l.n_paths,
         format!("idx={idx} contrast={contrast}"),
     )?;
+    let (k, j) = draw(o.draw, o.target, key, idx, reps.reps.len())?;
+    let link = reps.loaded[k];
+    reps.put_first(k, j);
     let (tgt, declined) = target(&reps, o, idx)?;
     let mut notes = l.notes;
     if let Some(n) = declined {
@@ -155,7 +189,7 @@ where
             order.push(flag.1.clone());
         }
     }
-    stamp(&mut slots, &mut order, &e.meta);
+    stamp(&mut slots, &mut order, &stamps(e, o, link)?);
     Ok(Item {
         subject: Subject::new(slots)?,
         links,
@@ -166,7 +200,7 @@ where
 }
 
 /// Item `idx` of entry `e`.
-pub fn item(idx: usize, e: &Entry, o: &Options, plan: &PrecisionPlan) -> Result<Item> {
+pub fn item(idx: usize, e: &Entry, o: &Options, plan: &PrecisionPlan, key: &Key) -> Result<Item> {
     let get = |p: &str| {
         read(p, e.slice, "kspace").and_then(|a| a.map(|a| held(a, e.slice, plan)).transpose())
     };
@@ -214,8 +248,8 @@ pub fn item(idx: usize, e: &Entry, o: &Options, plan: &PrecisionPlan) -> Result<
         notes,
     };
     match dtype {
-        DType::C64 => build::<f32>(idx, e, o, plan, l),
-        DType::C128 => build::<f64>(idx, e, o, plan, l),
+        DType::C64 => build::<f32>(idx, e, o, plan, l, key),
+        DType::C128 => build::<f64>(idx, e, o, plan, l, key),
         d => Err(Error::Type(format!("M4Raw k-space held as {}", d.name()))),
     }
 }
@@ -240,7 +274,11 @@ impl Family for M4Raw {
         Ok(())
     }
 
-    fn item(&self, i: usize, e: &Entry, _key: &Key) -> Result<Item> {
-        item(i, e, &self.options, &self.plan)
+    fn draws(&self) -> bool {
+        self.options.draw != InputDraw::First
+    }
+
+    fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {
+        item(i, e, &self.options, &self.plan, key)
     }
 }

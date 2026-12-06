@@ -59,6 +59,25 @@ impl<'a> Options<'a> {
         }
     }
 
+    /// Whether option `k` is given: only for an option the index records when its step is on, so
+    /// indexes built before the option existed keep their bytes. Absent counts as read.
+    pub fn given(&self, k: &'static str) -> bool {
+        let given = self.all.iter().any(|(n, _)| n == k);
+        if !given {
+            self.read.borrow_mut().push(k);
+        }
+        given
+    }
+
+    /// An integer, or `None` when the option is given as `None`.
+    pub fn maybe_int(&self, k: &'static str) -> Result<Option<i64>> {
+        match self.get(k)? {
+            Meta::Int(i) => Ok(Some(*i)),
+            Meta::None => Ok(None),
+            v => Err(self.wrong(k, v, "an int or None")),
+        }
+    }
+
     pub fn flag(&self, k: &'static str) -> Result<bool> {
         match self.get(k)? {
             Meta::Bool(b) => Ok(*b),

@@ -21,6 +21,7 @@ pub mod index;
 pub mod item;
 pub mod kspace_h5;
 pub mod m4raw;
+pub mod m4raw_draw;
 pub mod m4raw_target;
 pub mod nex;
 pub mod options;

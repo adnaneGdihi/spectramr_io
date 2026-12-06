@@ -16,7 +16,7 @@ use super::plane::err;
 use numpy::{PyReadonlyArrayDyn, PyUntypedArrayMethods};
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyTuple};
+use pyo3::types::{PyBool, PyBytes, PyList, PyTuple};
 
 fn meta_in(v: &Bound<'_, PyAny>) -> PyResult<Meta> {
     if v.is_none() {
@@ -30,6 +30,13 @@ fn meta_in(v: &Bound<'_, PyAny>) -> PyResult<Meta> {
     }
     if let Ok(s) = v.extract::<String>() {
         return Ok(Meta::Str(s));
+    }
+    if let Ok(l) = v.cast::<PyList>() {
+        return l
+            .iter()
+            .map(|x| meta_in(&x))
+            .collect::<PyResult<_>>()
+            .map(Meta::List);
     }
     if let Ok(a) = v.extract::<PyReadonlyArrayDyn<'_, f32>>() {
         let values = a.as_array().iter().map(|&x| f64::from(x)).collect();
@@ -48,7 +55,8 @@ fn meta_in(v: &Bound<'_, PyAny>) -> PyResult<Meta> {
         });
     }
     Err(PyTypeError::new_err(format!(
-        "a dataset entry value is bool, int, str, None or a float32/float64 array, got {}",
+        "a dataset entry value is bool, int, str, None, a list of those or a float32/float64 \
+         array, got {}",
         v.get_type().name()?
     )))
 }
