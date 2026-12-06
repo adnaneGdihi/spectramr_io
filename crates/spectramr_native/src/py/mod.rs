@@ -43,6 +43,9 @@ mod sample;
 mod twix;
 mod volumes;
 mod writers;
+mod writers_cast;
+mod writers_files;
+mod writers_h5;
 
 use super::core;
 use numpy::ndarray::Dimension;
@@ -94,6 +97,9 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     read_cache::register(m)?;
     ismrmrd::register(m)?;
     writers::register(m)?;
+    writers_cast::register(m)?;
+    writers_files::register(m)?;
+    writers_h5::register(m)?;
     volumes::register(m)?;
     fft::register(m)?;
     kernels_select::register(m)?;

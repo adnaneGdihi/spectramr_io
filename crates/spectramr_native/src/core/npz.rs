@@ -9,6 +9,13 @@ use std::fs::File;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 
+/// Zip record signatures, read here and written by `npz_writer.rs`.
+pub(super) const LOCAL: u32 = 0x0403_4b50;
+pub(super) const CENTRAL: u32 = 0x0201_4b50;
+pub(super) const END: u32 = 0x0605_4b50;
+pub(super) const END64: u32 = 0x0606_4b50;
+pub(super) const END64_LOCATOR: u32 = 0x0706_4b50;
+
 /// One array of the archive, sizes and offsets from the central directory.
 pub struct Member {
     pub key: String,
@@ -63,7 +70,7 @@ fn directory(file: &File, len: u64) -> Result<(u64, u64, u64)> {
     let tail = read(file, len, len - tail_len, tail_len)?;
     let at = (0..tail.len().saturating_sub(21))
         .rev()
-        .find(|&i| u32_at(&tail, i) == 0x0605_4b50)
+        .find(|&i| u32_at(&tail, i) == END)
         .ok_or_else(|| corrupt("no end-of-central-directory record"))?;
     let e = &tail[at..];
     let (n, size, off) = (u16_at(e, 10), u32_at(e, 12), u32_at(e, 16));
@@ -75,11 +82,11 @@ fn directory(file: &File, len: u64) -> Result<(u64, u64, u64)> {
         .checked_sub(20)
         .ok_or_else(|| corrupt("no ZIP64 locator"))?;
     let l = read(file, len, locator, 20)?;
-    if u32_at(&l, 0) != 0x0706_4b50 {
+    if u32_at(&l, 0) != END64_LOCATOR {
         return Err(corrupt("no ZIP64 locator"));
     }
     let z = read(file, len, u64_at(&l, 8), 56)?;
-    if u32_at(&z, 0) != 0x0606_4b50 {
+    if u32_at(&z, 0) != END64 {
         return Err(corrupt("no ZIP64 end record"));
     }
     Ok((u64_at(&z, 32), u64_at(&z, 40), u64_at(&z, 48)))
@@ -119,7 +126,7 @@ pub fn members(file: &File) -> Result<Vec<Member>> {
         let h = cd
             .get(i..i + 46)
             .ok_or_else(|| corrupt("directory entry"))?;
-        if u32_at(h, 0) != 0x0201_4b50 {
+        if u32_at(h, 0) != CENTRAL {
             return Err(corrupt("directory entry signature"));
         }
         if u16_at(h, 8) & 1 != 0 {
@@ -185,7 +192,7 @@ pub fn member(file: &File, path: &Path, key: Option<&str>) -> Result<Member> {
 pub fn read_member(file: File, m: &Member) -> Result<Bytes> {
     let len = file.metadata()?.len();
     let head = read(&file, len, m.local, 30)?;
-    if u32_at(&head, 0) != 0x0403_4b50 {
+    if u32_at(&head, 0) != LOCAL {
         return Err(corrupt("local header signature"));
     }
     let data = m.local + 30 + u64::from(u16_at(&head, 26)) + u64::from(u16_at(&head, 28));

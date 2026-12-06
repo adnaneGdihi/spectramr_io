@@ -7,37 +7,15 @@
 //! Parallel over output slabs (rows, or tile rows of `q`) above `scoped_par::PAR_MIN_BYTES`; each
 //! element is written once from one source element, so the result is independent of threads.
 //! Peak memory: the output plus O(ndim) indices.
+//! Not `core::strided`: that streams a borrowed view to a writer in bounded chunks, this fills a
+//! whole output buffer in parallel tiles; both walk indices through `core::shape`.
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par;
-use super::super::super::core::shape::{c_strides, numel};
-use super::gather::{advance, unravel};
+use super::super::super::core::shape::{advance, c_strides, numel, permuted_shape, unravel};
 
 /// Tile edge of the transpose: 32 x 32 x 16 B = 16 KiB per tile side, inside L1.
 pub const TILE: usize = 32;
-
-/// `perm` checked to be a permutation of `0..ndim`; returns the output shape.
-pub fn permuted_shape(shape: &[usize], perm: &[usize]) -> Result<Vec<usize>> {
-    let mut seen = vec![false; shape.len()];
-    if perm.len() != shape.len() {
-        return Err(Error::Value(format!(
-            "perm {perm:?} for a {}-D array",
-            shape.len()
-        )));
-    }
-    for &p in perm {
-        match seen.get_mut(p) {
-            Some(s) if !*s => *s = true,
-            _ => {
-                return Err(Error::Value(format!(
-                    "{perm:?} is not a permutation of 0..{}",
-                    shape.len()
-                )));
-            }
-        }
-    }
-    Ok(perm.iter().map(|&p| shape[p]).collect())
-}
 
 pub fn permute_threads<T: Copy + Send + Sync>(
     src: &[T],

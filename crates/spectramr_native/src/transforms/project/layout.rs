@@ -5,9 +5,10 @@
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::shape::permuted_shape;
 use super::super::super::kernels::math::Real;
 use super::super::super::kernels::math::pad::PadMode;
-use super::super::super::kernels::math::permute::{permute_threads, permuted_shape};
+use super::super::super::kernels::math::permute::permute_threads;
 use super::super::super::masks::traj::linspace_f32;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::image::{Domain, Image};

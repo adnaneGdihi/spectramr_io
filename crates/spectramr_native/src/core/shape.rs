@@ -1,4 +1,5 @@
-//! Shape arithmetic for C-contiguous buffers: the checked element count and the row-major strides.
+//! Shape arithmetic for C-contiguous buffers: the checked element count, the row-major strides,
+//! permutation checks and the row-major multi-index walk shared by the kernels and the writers.
 
 use super::error::{Error, Result};
 
@@ -26,6 +27,52 @@ pub fn c_strides(shape: &[usize]) -> Vec<usize> {
         s[i] = s[i + 1] * shape[i + 1];
     }
     s
+}
+
+/// `perm` checked to be a permutation of `0..ndim`; returns the output shape.
+pub fn permuted_shape(shape: &[usize], perm: &[usize]) -> Result<Vec<usize>> {
+    let mut seen = vec![false; shape.len()];
+    if perm.len() != shape.len() {
+        return Err(Error::Value(format!(
+            "perm {perm:?} for a {}-D array",
+            shape.len()
+        )));
+    }
+    for &p in perm {
+        match seen.get_mut(p) {
+            Some(s) if !*s => *s = true,
+            _ => {
+                return Err(Error::Value(format!(
+                    "{perm:?} is not a permutation of 0..{}",
+                    shape.len()
+                )));
+            }
+        }
+    }
+    Ok(perm.iter().map(|&p| shape[p]).collect())
+}
+
+/// Row-major multi-index of `flat` within `dims`.
+pub fn unravel(mut flat: usize, dims: &[usize]) -> Vec<usize> {
+    let mut idx = vec![0; dims.len()];
+    for a in (0..dims.len()).rev() {
+        if dims[a] > 0 {
+            idx[a] = flat % dims[a];
+            flat /= dims[a];
+        }
+    }
+    idx
+}
+
+/// The next row-major multi-index (wraps to zero after the last).
+pub fn advance(idx: &mut [usize], dims: &[usize]) {
+    for a in (0..dims.len()).rev() {
+        idx[a] += 1;
+        if idx[a] < dims[a] {
+            return;
+        }
+        idx[a] = 0;
+    }
 }
 
 #[cfg(test)]

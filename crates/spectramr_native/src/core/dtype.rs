@@ -5,6 +5,25 @@
 #[repr(transparent)]
 pub struct BoolByte(pub u8);
 
+/// numpy's type codes without byte order (`descr` of `.npy`), read by `npy.rs` and written by
+/// `npy_writer.rs`.
+pub const NPY_CODES: [(&str, DType); 14] = [
+    ("b1", DType::Bool),
+    ("i1", DType::I8),
+    ("u1", DType::U8),
+    ("i2", DType::I16),
+    ("u2", DType::U16),
+    ("i4", DType::I32),
+    ("u4", DType::U32),
+    ("i8", DType::I64),
+    ("u8", DType::U64),
+    ("f2", DType::F16),
+    ("f4", DType::F32),
+    ("f8", DType::F64),
+    ("c8", DType::C64),
+    ("c16", DType::C128),
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DType {
     Bool,

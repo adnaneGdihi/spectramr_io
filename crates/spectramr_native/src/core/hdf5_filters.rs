@@ -1,6 +1,6 @@
 //! Chunk decoding for the HDF5 reader: pread, libdeflate inflate and a blocked unshuffle,
 //! the last stage writing straight into the destination. Filters other than deflate and
-//! shuffle raise.
+//! shuffle raise. `shuffle`, the forward filter, is the writer's.
 
 use super::hdf5::Result;
 use super::hdf5::{Error, Plan};
@@ -10,40 +10,69 @@ use std::cell::RefCell;
 use std::fs::File;
 use std::os::unix::fs::FileExt;
 
-const DEFLATE: u16 = 1;
-const SHUFFLE: u16 = 2;
+use hdf5_reader::messages::filter_pipeline::{FILTER_DEFLATE, FILTER_SHUFFLE};
 
-fn unshuffle_n<const E: usize>(src: &[u8], dst: &mut [u8], n: usize) {
+// `UN`: planes -> interleaved elements (read); otherwise interleaved -> planes (write).
+fn shuffle_n<const E: usize, const UN: bool>(src: &[u8], dst: &mut [u8], n: usize) {
     const B: usize = 32;
     let blocks = n / B;
     for blk in 0..blocks {
         let mut tile = [[0u8; E]; B];
-        for b in 0..E {
-            let plane = &src[b * n + blk * B..b * n + blk * B + B];
-            for j in 0..B {
-                tile[j][b] = plane[j];
+        let elems = blk * B * E..(blk + 1) * B * E;
+        if UN {
+            for b in 0..E {
+                let plane = &src[b * n + blk * B..b * n + blk * B + B];
+                for j in 0..B {
+                    tile[j][b] = plane[j];
+                }
+            }
+            dst[elems].copy_from_slice(tile.as_flattened());
+        } else {
+            tile.as_flattened_mut().copy_from_slice(&src[elems]);
+            for b in 0..E {
+                let plane = &mut dst[b * n + blk * B..b * n + blk * B + B];
+                for j in 0..B {
+                    plane[j] = tile[j][b];
+                }
             }
         }
-        dst[blk * B * E..(blk + 1) * B * E].copy_from_slice(tile.as_flattened());
     }
     for i in blocks * B..n {
         for b in 0..E {
-            dst[i * E + b] = src[b * n + i];
+            match UN {
+                true => dst[i * E + b] = src[b * n + i],
+                false => dst[b * n + i] = src[i * E + b],
+            }
         }
     }
 }
 
-/// Inverse of the HDF5 byte shuffle; trailing bytes past the last whole element are not shuffled.
-pub fn unshuffle(src: &[u8], dst: &mut [u8], es: usize) {
+fn shuffle_any<const UN: bool>(src: &[u8], dst: &mut [u8], es: usize) {
     let n = if es > 1 { src.len() / es } else { 0 };
     match es {
-        2 => unshuffle_n::<2>(src, dst, n),
-        4 => unshuffle_n::<4>(src, dst, n),
-        8 => unshuffle_n::<8>(src, dst, n),
-        16 => unshuffle_n::<16>(src, dst, n),
-        _ => (0..n * es).for_each(|o| dst[o] = src[(o % es) * n + o / es]),
+        2 => shuffle_n::<2, UN>(src, dst, n),
+        4 => shuffle_n::<4, UN>(src, dst, n),
+        8 => shuffle_n::<8, UN>(src, dst, n),
+        16 => shuffle_n::<16, UN>(src, dst, n),
+        _ => (0..n * es).for_each(|o| {
+            let p = (o % es) * n + o / es;
+            match UN {
+                true => dst[o] = src[p],
+                false => dst[p] = src[o],
+            }
+        }),
     }
     dst[n * es..].copy_from_slice(&src[n * es..]);
+}
+
+/// Inverse of the HDF5 byte shuffle; trailing bytes past the last whole element are not shuffled.
+pub fn unshuffle(src: &[u8], dst: &mut [u8], es: usize) {
+    shuffle_any::<true>(src, dst, es)
+}
+
+/// The HDF5 byte shuffle (H5Z_FILTER_SHUFFLE): byte `b` of every element into plane `b`.
+pub fn shuffle(src: &[u8], dst: &mut [u8], es: usize) {
+    shuffle_any::<false>(src, dst, es)
 }
 
 struct Scratch {
@@ -79,7 +108,7 @@ fn stage(
     dst: &mut [u8],
 ) -> Result<()> {
     match id {
-        DEFLATE => match inflate.zlib_decompress(src, dst) {
+        FILTER_DEFLATE => match inflate.zlib_decompress(src, dst) {
             Ok(n) if n == dst.len() => Ok(()),
             Ok(n) => Err(Error::Io(format!(
                 "chunk inflates to {n} bytes, expected {}",
@@ -87,11 +116,11 @@ fn stage(
             ))),
             Err(e) => Err(Error::Io(format!("corrupt deflate chunk: {e}"))),
         },
-        SHUFFLE if src.len() == dst.len() => {
+        FILTER_SHUFFLE if src.len() == dst.len() => {
             unshuffle(src, dst, cd.first().map_or(es, |&v| v as usize).max(1));
             Ok(())
         }
-        SHUFFLE => Err(Error::Io("shuffle stage length mismatch".into())),
+        FILTER_SHUFFLE => Err(Error::Io("shuffle stage length mismatch".into())),
         _ => Err(Error::Unsupported(format!(
             "HDF5 filter id {id} (deflate and shuffle only)"
         ))),

@@ -14,7 +14,7 @@
 //! Peak memory: the subject after its chain plus the visit's patches.
 
 use super::super::super::core::error::{Error, Result};
-use super::super::super::kernels::math::gather::unravel;
+use super::super::super::core::shape::unravel;
 use super::super::super::rng::Stream;
 use super::super::super::sample::subject::Subject;
 use super::super::super::transforms::stage::crop_pad::{Crop, Six};
