@@ -3,10 +3,11 @@
 //! `draws` injects the owner's random draws (bitwise parity); without it the draw is `(seed,
 //! index)` of a `rng::Stream`. An unknown family, kind or parameter raises.
 
-use super::super::masks::family::{Draws, Family};
+use super::super::masks::family::{Draws, Family, GEOMETRIES, Geometry};
 use super::super::masks::line_draw::random_gap_lines;
 use super::super::masks::line_sets::LinePlan;
 use super::super::masks::{self, rank};
+use super::super::plan::rules::named;
 use super::super::rng::Stream;
 use super::plane::{Params, err, no_overlap, threads_of};
 use super::{c_slice, c_slice_mut};
@@ -21,67 +22,67 @@ use pyo3::types::PyDict;
 fn family(name: &str, params: Option<&Bound<'_, PyDict>>) -> PyResult<Family> {
     let mut p = Params::new(params);
     let rows = |p: &mut Params| p.axis("line_axis", true).map(|a| a.unwrap_or(true));
-    let f = match name {
-        "random_cartesian" => Family::RandomCartesian {
+    let Some(geometry) = named(&GEOMETRIES, name) else {
+        return Err(PyValueError::new_err(format!(
+            "unknown mask family {name:?}"
+        )));
+    };
+    let f = match geometry {
+        Geometry::RandomCartesian => Family::RandomCartesian {
             core_fraction: p.f("core_fraction")?,
             fraction: p.f("fraction")?,
         },
-        "linear" => Family::Linear {
+        Geometry::Linear => Family::Linear {
             core_fraction: p.f("core_fraction")?,
             fraction: p.f("fraction")?,
         },
-        "nested" => Family::Nested {
+        Geometry::Nested => Family::Nested {
             core_fraction: p.f("core_fraction")?,
             fraction: p.f("fraction")?,
         },
-        "uniform_cartesian" | "equispaced" => Family::UniformCartesian {
+        Geometry::UniformCartesian => Family::UniformCartesian {
             rows: rows(&mut p)?,
             center_fraction: p.f("center_fraction")?,
             fraction: p.f("fraction")?,
         },
-        "variable_density_1d" => Family::VdCartesian1d {
+        Geometry::VdCartesian1d => Family::VdCartesian1d {
             rows: rows(&mut p)?,
             center_fraction: p.f("center_fraction")?,
             current_center_fraction: p.f("current_center_fraction")?,
             fraction: p.f("fraction")?,
             density_power: p.f("density_power")?,
         },
-        "variable_density_2d_gaussian" => Family::Vd2dGaussian {
+        Geometry::Vd2dGaussian => Family::Vd2dGaussian {
             core_fraction: p.f("core_fraction")?,
             fraction: p.f("fraction")?,
             sigma_scaling: p.f("sigma_scaling")?,
         },
-        "variable_density" => Family::VariableDensity {
+        Geometry::VariableDensity => Family::VariableDensity {
             core_fraction: p.f("core_fraction")?,
             fraction: p.f("fraction")?,
             density_power: p.f("density_power")?,
         },
-        "density_nested" => Family::DensityNested {
+        Geometry::DensityNested => Family::DensityNested {
             line_rows: p.axis("line_axis", false)?,
             core_fraction: p.f("core_fraction")?,
             fraction: p.f("fraction")?,
             density_power: p.f("density_power")?,
         },
-        "variable_density_cava" => Family::Cava {
+        Geometry::Cava => Family::Cava {
             center_fraction: p.f("center_fraction")?,
             fraction: p.f("fraction")?,
         },
-        "partial_fourier" => Family::PartialFourier {
+        Geometry::PartialFourier => Family::PartialFourier {
             rows: rows(&mut p)?,
             pf_fraction: p.f("pf_fraction")?,
             center_fraction: p.f("center_fraction")?,
         },
-        "low_pass" => Family::LowPass {
+        Geometry::LowPass => Family::LowPass {
             fraction: p.f("fraction")?,
         },
-        "learned_pattern" => Family::LearnedFallback {
+        Geometry::LearnedFallback => Family::LearnedFallback {
             fraction: p.f("fraction")?,
         },
-        _ => {
-            return Err(PyValueError::new_err(format!(
-                "unknown mask family {name:?}"
-            )));
-        }
     };
     p.done()?;
     Ok(f)

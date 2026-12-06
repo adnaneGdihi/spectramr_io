@@ -147,7 +147,7 @@ pub fn check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> {
     let float = options.py().import("builtins")?.getattr("float")?;
     match kind {
         "ComplementaryRepMasking" => {
-            knobs(kind, options, &["acceleration", "center_fraction", "mode"])?;
+            knobs(kind, options)?;
             let mode = get(options, "mode")?;
             let valid = ["complementary", "full_target", "independent", "same"];
             if !mode

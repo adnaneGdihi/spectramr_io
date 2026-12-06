@@ -11,6 +11,7 @@ pub mod datasets;
 pub mod degrade;
 pub mod kernels;
 pub mod masks;
+pub mod plan;
 #[cfg(feature = "python")]
 mod py;
 pub mod rng;
