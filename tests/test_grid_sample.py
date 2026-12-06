@@ -23,7 +23,8 @@ def test_bitwise_against_torch(case, threads):
     native.grid_sample_into(
         x, grid, out, padding_mode=pad, align_corners=bool(int(ac)), threads=threads
     )
-    np.testing.assert_array_equal(out, want)
+    # Bits, so a NaN's sign and payload and a zero's sign count.
+    np.testing.assert_array_equal(out.view(np.uint32), want.view(np.uint32))
 
 
 def test_unknown_padding_raises():

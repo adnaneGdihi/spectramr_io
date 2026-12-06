@@ -76,5 +76,6 @@ fn outside_reads_zero_or_the_edge_and_thread_count_is_bitwise() {
         1,
     )
     .unwrap();
-    assert!(d[0].is_nan());
+    // torch clamps a NaN coordinate to 0 under border padding.
+    assert_eq!(d[0], 3.0);
 }

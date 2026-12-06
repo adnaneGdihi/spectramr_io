@@ -892,7 +892,10 @@ while native's explicit `mul_add` gives the same bits on every CPU) for zeros an
 (`grid_sample_3d`, torch's scalar 5-D kernel, no FMA) is bitwise on a volume and on the `D = 1` slab a
 slice becomes, same cases. It covers with align_corners true and false, odd and even sizes, taps outside
 the image and a NaN coordinate, at 1 and 3 threads: torch fuses `fmadd(g + 1, s, -0.5)` (align
-false) and the four-tap sum into an FMA chain, which the primitive reproduces with `mul_add`.
+false) and the four-tap sum into an FMA chain, which the primitive reproduces with `mul_add`. The
+2-D `nf*` cases add every pair of NaN (both signs), ±inf, 1e30, -0 and finite coordinates on odd
+and size-1 axes under both paddings, compared as bits: border clamps a NaN to 0 and ±inf to the
+edge (a finite value); zeros returns the NaN of the coordinate's fraction, torch's sign included.
 Where native's non-finite behaviour is pinned instead of matching the owner's (for the owner to
 rule on once):
 

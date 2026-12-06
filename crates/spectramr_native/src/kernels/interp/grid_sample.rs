@@ -13,11 +13,14 @@
 //!
 //! Per output point (torch's `GridSamplerKernel.cpp`, `ApplyGridSample` bilinear 2-D):
 //! `x = (g + 1) s` with `s = (W - 1) / 2` (`align_corners`) or `x = fma(g + 1, s, -0.5)` with
-//! `s = W / 2`; `border` clamps to `[0, W - 1]` (NaN kept); `w = x - floor x`, `e = 1 - w`,
+//! `s = W / 2`; `border` clamps to `[0, W - 1]` (a NaN to 0, ±inf to the edge, as torch's
+//! vectorised clamp); `w = x - floor x`, `e = 1 - w`,
 //! likewise `n`, `s` along H; weights `nw = s e`, `ne = s w`, `sw = n e`, `se = n w`; a tap whose
 //! index is outside the image reads 0 (with `border` only the east and south taps can be); the
 //! value is the fused chain `fma(se_v, se, fma(sw_v, sw, fma(ne_v, ne, nw_v nw)))` (torch's
-//! `Vectorized` `fmadd`s). A NaN coordinate gives NaN.
+//! `Vectorized` `fmadd`s). Under `zeros` a non-finite source coordinate (NaN, ±inf, or any `g`
+//! on a size-1 axis with `align_corners`, `inf · 0`) gives the NaN of its fraction `w`, x's before
+//! y's, with torch's sign bit; under `border` the clamped value is finite.
 //!
 //! A point's taps (indices, validity, weights) are made once and read for every channel; a
 //! complex channel ([`F32Parts`]) evaluates the same chain on `.re` and on `.im`, so its parts are
@@ -112,9 +115,10 @@ impl Axis {
         } else {
             (g + 1.0) * self.scale
         };
+        // `f32::max` takes the 0 over a NaN, as torch's border clamp does.
         match self.clamp {
-            Some(hi) if !x.is_nan() => x.max(0.0).min(hi),
-            _ => x,
+            Some(hi) => x.max(0.0).min(hi),
+            None => x,
         }
     }
 

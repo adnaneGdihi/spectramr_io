@@ -18,7 +18,7 @@ use std::convert::Infallible;
 const OUT: usize = usize::MAX;
 
 /// One 2-D output point: the `nw, ne, sw, se` source indices (or [`OUT`]) and weights, or the
-/// value of a point whose coordinate is NaN.
+/// NaN of a point whose source coordinate is not finite.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Taps2 {
     i: [usize; 4],
@@ -30,14 +30,15 @@ impl Taps2 {
     #[inline(always)]
     fn new(ax: Axis, ay: Axis, w: usize, gx: f32, gy: f32) -> Self {
         let (x, y) = (ax.source(gx), ay.source(gy));
-        if x.is_nan() || y.is_nan() {
+        let (xw, yn) = (x.floor(), y.floor());
+        let (we, ns) = (x - xw, y - yn);
+        // A non-finite source leaves a NaN fraction, which torch returns: x's first, then y's.
+        if we.is_nan() || ns.is_nan() {
             return Self {
-                nan: Some(f32::NAN),
+                nan: Some(if we.is_nan() { we } else { ns }),
                 ..Self::default()
             };
         }
-        let (xw, yn) = (x.floor(), y.floor());
-        let (we, ns) = (x - xw, y - yn);
         let (e, s) = (1.0 - we, 1.0 - ns);
         let (ix, iy) = (xw as i64, yn as i64);
         let at = |cx: Option<usize>, cy: Option<usize>| match (cx, cy) {

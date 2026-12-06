@@ -2,7 +2,8 @@
 
 Run from the repository root: ``python native/tests/goldens/gen_grid_sample_golden.py``. Bilinear,
 float32, ``padding_mode`` zeros and border, ``align_corners`` true and false; the grid spans
-``[-1.4, 1.4]`` (taps outside the image), with exact edge values and, for zeros, a NaN point.
+``[-1.4, 1.4]`` (taps outside the image), with exact edge values and, for zeros, a NaN point; the
+``nf*`` cases sample every pair of non-finite and edge coordinates under both paddings.
 """
 
 from __future__ import annotations
@@ -48,6 +49,24 @@ def main() -> None:
         for pad in ("zeros", "border"):
             for ac in (False, True):
                 y = F.grid_sample(x, grid, mode="bilinear", padding_mode=pad, align_corners=ac)
+                arrays[f"out__{key}__{pad}__{int(ac)}"] = y.numpy()
+    # 2-D non-finite coordinates, every (x, y) pair of NaN (both signs), ±inf, 1e30, -0 and two
+    # finite values, on odd sizes and size-1 axes; own generator, so the arrays above keep their bytes.
+    nf = torch.Generator().manual_seed(12)
+    neg_nan = float(np.array([0xFFC00000], np.uint32).view(np.float32)[0])
+    vals = torch.tensor(
+        [float("nan"), neg_nan, float("inf"), float("-inf"), 0.3, -1.7, 1e30, -0.0],
+        dtype=torch.float32,
+    )
+    pairs = torch.cartesian_prod(vals, vals).reshape(1, len(vals), len(vals), 2)
+    for shape in ((1, 2, 3, 4), (1, 1, 1, 4), (1, 1, 3, 1), (1, 1, 1, 1)):
+        x = torch.randn(shape, generator=nf)
+        key = "nf" + "x".join(map(str, shape))
+        arrays[f"x__{key}"] = x.numpy()
+        arrays[f"grid__{key}"] = arrays[f"gridnan__{key}"] = pairs.numpy()
+        for pad in ("zeros", "border"):
+            for ac in (False, True):
+                y = F.grid_sample(x, pairs, mode="bilinear", padding_mode=pad, align_corners=ac)
                 arrays[f"out__{key}__{pad}__{int(ac)}"] = y.numpy()
     np.savez(HERE / "grid_sample_golden.npz", **arrays)
 
