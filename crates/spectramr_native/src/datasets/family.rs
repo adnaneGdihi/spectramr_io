@@ -92,6 +92,11 @@ const REGISTRY: &[(&str, Build, Option<&Planned>)] = &[
         Some(&super::planned::FIELD_REF),
     ),
     (
+        "oracle_bssfp",
+        build::<super::nifti_volume::NiftiImages>,
+        Some(&super::planned::ORACLE_BSSFP),
+    ),
+    (
         "m4raw_repetition",
         build::<super::m4raw::M4Raw>,
         Some(&super::planned::M4RAW),

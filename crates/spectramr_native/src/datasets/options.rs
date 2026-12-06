@@ -23,6 +23,11 @@ impl<'a> Options<'a> {
         }
     }
 
+    /// The owner's family name.
+    pub fn family(&self) -> &'a str {
+        self.family
+    }
+
     fn get(&self, k: &'static str) -> Result<&'a Meta> {
         self.read.borrow_mut().push(k);
         let mut hits = self.all.iter().filter(|(n, _)| n == k).map(|(_, v)| v);

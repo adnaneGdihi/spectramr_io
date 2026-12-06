@@ -31,6 +31,7 @@ use super::family::{Family, Key};
 use super::held::held;
 use super::index::Entry;
 use super::item::{Item, Link};
+use super::nifti_shapes::{Shape, bssfp_map, bssfp_stack};
 use super::options::Options;
 use super::steps::stamp;
 use std::path::Path;
@@ -172,33 +173,46 @@ impl Family for UniversalNifti {
     }
 }
 
-/// `BidsPairedDataset` and `FieldRefDataset`: whole NIfTI images with the identity affine,
-/// `input` the entry's file, then each link as the image of its role in link order; without a
-/// `target` link the target is a copy of the input (`anatomy.clone()`).
+/// `BidsPairedDataset`, `FieldRefDataset` and `OracleBssfpDataset`: whole NIfTI images with the
+/// identity affine, `input` the entry's file, then each link as the image of its role in link
+/// order; without a `target` link the target is a copy of the input (`anatomy.clone()`). The
+/// family name picks the owner's image shape (`nifti_shapes`).
 pub struct NiftiImages {
     plan: PrecisionPlan,
+    shape: Shape,
+}
+
+impl NiftiImages {
+    /// One file as the owner of this family reads it; `role` is `input` or a link's role.
+    fn read(&self, path: &str, role: &str) -> Result<Array<'static>> {
+        let whole = || volume(path, None, &self.plan).map(|(x, _)| x);
+        match self.shape {
+            // These owners hand a 5-D read to the image constructor, which raises ValueError.
+            Shape::Volume => match whole() {
+                Err(Error::Unsupported(_)) => Err(Error::Value(format!(
+                    "{path}: a NIfTI read of 5 or more axes is not a (C, X, Y, Z) image"
+                ))),
+                r => r,
+            },
+            Shape::Bssfp if role == "input" => bssfp_stack(whole()?),
+            Shape::Bssfp => bssfp_map(whole()?),
+        }
+    }
 }
 
 impl Family for NiftiImages {
     fn parse(o: &Options<'_>) -> Result<Self> {
         Ok(NiftiImages {
             plan: o.precision()?,
+            shape: Shape::of(o.family()),
         })
     }
 
     fn item(&self, _i: usize, e: &Entry, _key: &Key) -> Result<Item> {
-        // These owners hand a 5-D read to the image constructor, which raises ValueError.
-        let read = |path: &str| match volume(path, None, &self.plan) {
-            Ok((x, _)) => Ok(x),
-            Err(Error::Unsupported(_)) => Err(Error::Value(format!(
-                "{path}: a NIfTI read of 5 or more axes is not a (C, X, Y, Z) image"
-            ))),
-            Err(e) => Err(e),
-        };
         let image = |x: Array<'static>| -> Result<Slot<'static>> {
             Image::new(x, None, Kind::Scalar, Domain::Image).map(Slot::Image)
         };
-        let input = read(&e.path)?;
+        let input = self.read(&e.path, "input")?;
         let mut slots = Vec::new();
         if !e.links.iter().any(|(r, _)| r == "target") {
             let mut copy = Array::zeros_of(input.dtype(), input.shape())?;
@@ -207,7 +221,7 @@ impl Family for NiftiImages {
         }
         slots.insert(0, ("input".to_owned(), image(input)?));
         for (role, path) in &e.links {
-            slots.push((role.clone(), image(read(path)?)?));
+            slots.push((role.clone(), image(self.read(path, role)?)?));
         }
         let mut order: Vec<String> = slots.iter().map(|(k, _)| k.clone()).collect();
         stamp(&mut slots, &mut order, &e.meta);

@@ -8,7 +8,8 @@
 //!   `steps`, `options`: the steps and the option reader the families share; `planned`: the
 //!   options each owner serves that its family does not yet.
 //! - `kspace_h5`, `coil`, `coil_plan`, `held`, `spacing`: `UniversalMRIDataset` on `fastmri_h5` (family A);
-//!   `nifti_volume`: the same class on `nifti` (the `nifti` and `nifti_paired` routes).
+//!   `nifti_volume`: the same class on `nifti` (the `nifti` and `nifti_paired` routes);
+//!   `nifti_shapes`: the image shape of `OracleBssfpDataset`.
 //! - `m4raw`, `m4raw_target`, `nex`: `M4RawRepetitionDataset`'s single-contrast route (family B).
 //! - `slice_npy`, `png_pair`: `SliceDataset` and `PngPairedDataset` (family C);
 //!   `kspace_volume`: the reads and NEX merge of `load_kspace_volume` (family B).
@@ -33,6 +34,7 @@ pub mod m4raw_stores;
 pub mod m4raw_target;
 pub mod m4raw_triplet;
 pub mod nex;
+pub mod nifti_shapes;
 pub mod nifti_volume;
 pub mod options;
 pub mod planned;

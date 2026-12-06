@@ -107,3 +107,13 @@ pub const SLICE: Planned = Planned {
     owner: "slice_dataset.py",
     options: &[("file_format", "a {value} slice file (only .npy is read)")],
 };
+
+/// `OracleBssfpDataset` (`oracle_bssfp`): the owner's `NiftiStrategy` reads other formats too.
+pub const ORACLE_BSSFP: Planned = Planned {
+    class: "OracleBssfpDataset",
+    owner: "oracle_bssfp_dataset.py",
+    options: &[(
+        "file_format",
+        "a {value} file (only .nii and .nii.gz are read)",
+    )],
+};
