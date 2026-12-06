@@ -69,7 +69,65 @@ def _write_nifti(root: Path) -> None:
             nib.save(nib.Nifti1Image(x, np.eye(4)), str(d / f"sub-{i:04d}_T1w.nii.gz"))
 
 
+def _datasets_nifti_shapes(side: str, row: str, root: Path):
+    """Rows 28 (``bssfp``), 11 (``fmri``) and 5 (``contrast``): the NIfTI shapes (synthetic)."""
+    import nibabel as nib
+    import numpy as np
+
+    g = np.random.default_rng(2)
+    if row == "bssfp":
+        from spectramr.data.datasets import oracle_bssfp_dataset as o
+        from spectramr.data.plane.datasets import oracle_bssfp as p
+
+        d = root / "bssfp"
+        if not d.exists():
+            d.mkdir()
+            for i in range(16):
+                x = g.standard_normal((128, 128, 8)).astype(np.float32)
+                nib.save(nib.Nifti1Image(x, np.eye(4)), str(d / f"stack_{i:03d}.nii.gz"))
+            nib.save(
+                nib.Nifti1Image(g.random((128, 128)).astype(np.float32), np.eye(4)),
+                str(d / "b0.nii.gz"),
+            )
+        index = o.build_oracle_bssfp_index(d, "stack_*", "b0.nii.gz")
+        return (o if side == "owner" else p).OracleBssfpDataset(index)
+    if row == "fmri":
+        from spectramr.data.datasets import fmri_bold_series_dataset as o
+        from spectramr.data.plane.datasets import fmri_bold_series as p
+
+        d = root / "fmri"
+        if not d.exists():
+            d.mkdir()
+            for i in range(8):
+                for suffix in ("", "_target"):
+                    x = g.standard_normal((64, 64, 16, 40)).astype(np.float32)
+                    nib.save(
+                        nib.Nifti1Image(x, np.eye(4)), str(d / f"sub-{i:02d}_bold{suffix}.nii.gz")
+                    )
+        index = [{"volume": str(d / f"sub-{i:02d}_bold.nii.gz")} for i in range(8)]
+        kw = {"tr_seconds": 0.72, "phase_encode_axis": -2, "target_source": "sibling"}
+        return (o if side == "owner" else p).FMRIBoldSeriesDataset(index, **kw)
+    from spectramr.data.datasets import contrast_aware as o
+    from spectramr.data.plane.datasets import contrast_aware as p
+
+    index = [
+        {"primary_path": r["input"], "target_path": r["target"], "subject_id": r["subject"]}
+        for r in _bids_index(root)
+    ]
+    ulf = o.ContrastConfig(name="ULF", keywords=["64mt"])
+    hf = o.ContrastConfig(name="HF", keywords=["3t"])
+    return (o if side == "owner" else p).ContrastAwarePairedDataset(index, ulf, hf)
+
+
+def _bids_index(root: Path):
+    from spectramr.data.datasets.bids_paired_dataset import build_bids_paired_index
+
+    return build_bids_paired_index(root / "bids", contrasts=("T1w",))
+
+
 def _datasets(side: str, row: str, root: Path):
+    if row in ("bssfp", "fmri", "contrast"):
+        return _datasets_nifti_shapes(side, row, root)
     if row in ("nifti", "bids", "slab"):
         from spectramr.data.datasets.bids_paired_dataset import build_bids_paired_index
 
@@ -162,7 +220,16 @@ def main() -> None:
         _write(root)
     if not (root / "bids").exists():
         _write_nifti(root)
-    for row in sys.argv[2:] or ("slice", "png", "kspace", "nifti", "bids"):
+    for row in sys.argv[2:] or (
+        "slice",
+        "png",
+        "kspace",
+        "nifti",
+        "bids",
+        "bssfp",
+        "fmri",
+        "contrast",
+    ):
         for side in ("owner", "plane"):
             for workers in (0,) if row == "kspace" else (0, 4):
                 args = [sys.executable, __file__, "--child", side, row, str(workers), str(root)]
