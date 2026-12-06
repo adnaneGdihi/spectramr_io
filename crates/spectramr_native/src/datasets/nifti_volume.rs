@@ -187,7 +187,14 @@ impl Family for NiftiImages {
     }
 
     fn item(&self, _i: usize, e: &Entry, _key: &Key) -> Result<Item> {
-        let read = |path: &str| volume(path, None, &self.plan).map(|(x, _)| x);
+        // These owners hand a 5-D read to the image constructor, which raises ValueError.
+        let read = |path: &str| match volume(path, None, &self.plan) {
+            Ok((x, _)) => Ok(x),
+            Err(Error::Unsupported(_)) => Err(Error::Value(format!(
+                "{path}: a NIfTI read of 5 or more axes is not a (C, X, Y, Z) image"
+            ))),
+            Err(e) => Err(e),
+        };
         let image = |x: Array<'static>| -> Result<Slot<'static>> {
             Image::new(x, None, Kind::Scalar, Domain::Image).map(Slot::Image)
         };

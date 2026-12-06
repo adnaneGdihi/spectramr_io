@@ -1731,7 +1731,7 @@ plane. Items/s, with the main process's peak above its post-import level in MiB.
 | 37 `nifti_paired`, slice records | 142 (3.9) | 363 (2.1) | 268 (2.7) | 958 (9.7) |
 | 2 `BidsPairedDataset`, whole pairs | 85 (36.6) | 192 (1.9) | 124 (36.6) | 314 (83.0) |
 
-The NIfTI rows (a second run of the same script, 2026-12-06, median of 5): 16 pairs of
+The NIfTI rows (one separate run of the same script restricted to them, 2026-12-06, median of 5): 16 pairs of
 `(128, 128, 32)` int16 `.nii.gz`; row 37 serves 512 slice records of pairs (each a gzip
 inflate up to the slice on both sides, read cache off), row 2 the 16 whole pairs. Row 14 times the owner's reads and `nex_merge` against the plane item; ESPIRiT, which follows on
 both sides, is not timed. The owner's worker-process peaks were not separated from the parent's
@@ -1753,7 +1753,7 @@ the reader's Fortran order). Keys in the owner's order: `kspace_scale` float32 0
 primary's, as `_enforce_consistent_affines`; or a new image over the primary), then the row-37
 stamps (`physics`, `source_path`, `has_target`, `path`, `file_id`, ...). No `voxel_spacing_mm`
 (the strategy returns no header). Refused by name: a 5-D or wider read (the owner serves
-`tensor[0]` of it), and at construction what the routes never pass (above) and a file that is not
+`tensor[0]` of it; rows 2 and 8 raise `ValueError` there, as their owners' image constructor does), and at construction what the routes never pass (above) and a file that is not
 `.nii`/`.nii.gz` (the owner's facade would read it as its own format). `image_domain_crop_or_pad`
 raises the owner's `ValueError` text at construction instead of at the item. `BidsPairedDataset`
 reads each record's `input` and `target` whole the same way, with the identity affine on both (the
