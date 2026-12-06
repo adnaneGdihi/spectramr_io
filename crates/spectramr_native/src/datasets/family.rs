@@ -9,7 +9,7 @@ use super::super::core::error::{Error, Result};
 use super::super::sample::Meta;
 use super::super::sample::pyrepr::scalar_repr;
 pub use super::super::transforms::stage::{DrawKey, Missing};
-use super::index::Entry;
+use super::index::{Entry, Index};
 use super::item::Item;
 use super::options::{Decl, Options};
 
@@ -31,6 +31,10 @@ pub trait Family: Send + Sync {
     }
     /// Item `i`, which is entry `e` of the index, drawing (if it draws) under `key`.
     fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item>;
+    /// Item `i` of `index`. A family that substitutes a skipped group overrides this.
+    fn item_at(&self, index: &Index, i: usize, key: &Key) -> Result<Item> {
+        self.item(i, index.entry(i)?, key)
+    }
 }
 
 /// What a family's Python owner serves that the family does not yet: the plane class, the
@@ -187,6 +191,7 @@ const REGISTRY: &[(&str, Build, Option<&Planned>, &[Decl])] = &[
         build::<super::m4raw::M4Raw>,
         Some(&super::planned::M4RAW),
         &[
+            ("substitute_unreadable_groups", false),
             ("use_repetitions", true),
             ("target_mode", true),
             ("nex_target_exclude_input", true),

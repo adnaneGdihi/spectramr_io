@@ -173,13 +173,14 @@ impl DatasetIndex {
         notes: Option<Bound<'py, PyAny>>,
         label_cls: Option<Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let e = self.index.entry(i).map_err(err)?;
         let key = if self.family.draws() {
             key(py)?
         } else {
             Err(Missing::Scope)
         };
-        let item = py.detach(|| self.family.item(i, e, &key)).map_err(err)?;
+        let item = py
+            .detach(|| self.family.item_at(&self.index, i, &key))
+            .map_err(err)?;
         if let Some(f) = notes.filter(|_| !item.notes.is_empty()) {
             f.call1((item.notes.clone(),))?;
         }

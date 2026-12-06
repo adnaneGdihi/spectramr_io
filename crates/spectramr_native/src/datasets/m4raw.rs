@@ -33,7 +33,7 @@ use super::super::transforms::project::acquired;
 use super::coil::as_float;
 use super::family::{Family, Key};
 use super::held::held_kspace;
-use super::index::Entry;
+use super::index::{Entry, Index};
 use super::item::{Item, Link};
 use super::m4raw_draw::{InputDraw, draw};
 use super::m4raw_target::{Options, Reps, Served, extras, target};
@@ -41,12 +41,9 @@ use super::options::Options as Opts;
 use super::steps::{Linked, Missing, read, read_links, stamp};
 use num_complex::Complex;
 
-/// The skip the owner's `__getitem__` turns into its validation-split error.
-pub(super) fn skip(idx: usize, why: String) -> Error {
-    Error::Runtime(format!(
-        "[M4Raw] idx={idx} is unreadable and this split does not substitute groups \
-         (validation/test): {why}"
-    ))
+/// The owner's `_SkipSampleError`: this item's group cannot be read.
+pub(super) fn skip(why: String) -> Error {
+    Error::Skip(why)
 }
 
 /// A read repetition held as complex, a slice read given its leading slice axis back.
@@ -155,7 +152,7 @@ where
     reps.put_first(k, j);
     let maps = super::coil_maps::m4raw(e, o.coil_maps, &reps.shape)?;
     let registered = super::m4raw_stores::register(e, o.registration, &mut reps, link)?;
-    let (tgt, declined) = target(&reps, o, idx)?;
+    let (tgt, declined) = target(&reps, o)?;
     if let Some(n) = declined {
         notes.push(format!("loo_declined:{n}"));
     }
@@ -164,7 +161,7 @@ where
         Some(Served::Own(t)) => Some(t.as_slice()),
         None => None,
     };
-    let ex = extras(&reps, o, idx, tgt_view)?;
+    let ex = extras(&reps, o, tgt_view)?;
     let rss = o.rss && reps.coils.is_some();
     if o.rss && o.pe_last.is_some() && reps.coils.is_none() {
         // The owner drops `acquired_pe_support` here without notice (rule 3: raise instead).
@@ -310,15 +307,12 @@ pub fn item(idx: usize, e: &Entry, o: &Options, plan: &PrecisionPlan, key: &Key)
     };
     let context = format!("idx={idx} contrast={contrast}");
     if l.arrays.is_empty() {
-        return Err(skip(
-            idx,
-            format!(
-                "[M4Raw] {}: all {} repetition files failed to load. Failures: {}",
-                with_slice(&context, e),
-                l.n_links,
-                l.failures.join("; ")
-            ),
-        ));
+        return Err(skip(format!(
+            "[M4Raw] {}: all {} repetition files failed to load. Failures: {}",
+            with_slice(&context, e),
+            l.n_links,
+            l.failures.join("; ")
+        )));
     }
     match l.arrays[0].dtype() {
         DType::C64 => build::<f32>(idx, e, o, plan, l, context, key),
@@ -332,6 +326,59 @@ pub fn item(idx: usize, e: &Entry, o: &Options, plan: &PrecisionPlan, key: &Key)
 pub struct M4Raw {
     options: Options,
     plan: PrecisionPlan,
+    substitute: bool,
+}
+
+/// The owner's retry bound in `__getitem__` on a substituting split.
+const RETRIES: usize = 5;
+
+/// `retry_step`: how far the probe moves to leave a skipped entry's group (its slice count for a
+/// slice entry, one for a group entry).
+pub(super) fn retry_step(index: &Index, e: &Entry) -> usize {
+    match e.slice {
+        None => 1,
+        Some(_) => index
+            .entries
+            .iter()
+            .filter(|x| x.group == e.group)
+            .count()
+            .max(1),
+    }
+}
+
+/// `__getitem__` of a substituting split: a skipped group is noted and the probe moves on, at
+/// most `RETRIES` groups; the served item carries the notes first. Every group skipped raises the
+/// owner's systemic-failure error.
+pub(super) fn substitute<T>(
+    index: &Index,
+    i: usize,
+    get: impl Fn(usize) -> Result<T>,
+    served: impl FnOnce(T, Vec<String>) -> T,
+) -> Result<T> {
+    let n = index.len();
+    let attempts = RETRIES.min(n);
+    let mut probe = i;
+    let mut notes = Vec::new();
+    for attempt in 0..attempts {
+        let p = probe % n;
+        match get(p) {
+            Ok(item) => return Ok(served(item, notes)),
+            Err(Error::Skip(why)) => {
+                notes.push(format!(
+                    "[M4Raw] Skipping idx={p} (attempt {}/{attempts}): {why}",
+                    attempt + 1
+                ));
+                probe += retry_step(index, index.entry(p)?);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Err(Error::Runtime(format!(
+        "[M4Raw] All {attempts} retries exhausted for idx={i}: every probed repetition group \
+         raised _SkipSampleError. This is a systemic data-loading failure (check data.data_root \
+         resolves on this host, the manifest is present, and the k-space files are readable) — \
+         refusing to substitute a zero-filled sample and train on garbage."
+    )))
 }
 
 impl Family for M4Raw {
@@ -340,6 +387,8 @@ impl Family for M4Raw {
         Ok(M4Raw {
             options: Options::parse(o)?,
             plan,
+            substitute: o.given("substitute_unreadable_groups")
+                && o.flag("substitute_unreadable_groups")?,
         })
     }
 
@@ -349,5 +398,27 @@ impl Family for M4Raw {
 
     fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {
         item(i, e, &self.options, &self.plan, key)
+    }
+
+    fn item_at(&self, index: &Index, i: usize, key: &Key) -> Result<Item> {
+        let e = index.entry(i)?;
+        if !self.substitute {
+            return self.item(i, e, key).map_err(|x| match x {
+                Error::Skip(why) => Error::Runtime(format!(
+                    "[M4Raw] idx={i} is unreadable and this split does not substitute groups \
+                     (validation/test): {why}"
+                )),
+                x => x,
+            });
+        }
+        substitute(
+            index,
+            i,
+            |p| self.item(p, index.entry(p)?, key),
+            |mut item, notes| {
+                item.notes.splice(0..0, notes);
+                item
+            },
+        )
     }
 }

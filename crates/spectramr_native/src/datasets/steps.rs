@@ -84,7 +84,7 @@ fn python_name(e: &Error) -> &'static str {
         Error::Key(_) => "KeyError",
         Error::Type(_) => "TypeError",
         Error::Unsupported(_) => "NotImplementedError",
-        Error::Runtime(_) | Error::Index(_) => "RuntimeError",
+        Error::Runtime(_) | Error::Index(_) | Error::Skip(_) => "RuntimeError",
         Error::Overflow(_) => "OverflowError",
     }
 }

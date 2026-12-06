@@ -21,6 +21,8 @@ pub enum Error {
     Runtime(String),
     /// `OverflowError`: a value numpy refuses to hold in a dtype (NEP 50's Python-int bounds).
     Overflow(String),
+    /// `_SkipSampleError`: one item's group cannot be read; a substituting split serves the next.
+    Skip(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -35,7 +37,8 @@ impl fmt::Display for Error {
             | Self::Type(m)
             | Self::Unsupported(m)
             | Self::Runtime(m)
-            | Self::Overflow(m) => f.write_str(m),
+            | Self::Overflow(m)
+            | Self::Skip(m) => f.write_str(m),
         }
     }
 }

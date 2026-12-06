@@ -203,6 +203,7 @@ pub fn err(e: Error) -> PyErr {
         Error::Unsupported(m) => PyNotImplementedError::new_err(m),
         Error::Runtime(m) => pyo3::exceptions::PyRuntimeError::new_err(m),
         Error::Overflow(m) => pyo3::exceptions::PyOverflowError::new_err(m),
+        Error::Skip(m) => pyo3::exceptions::PyRuntimeError::new_err(m),
     }
 }
 

@@ -226,31 +226,25 @@ where
 /// The target (`None` under the n2n stack) and the repetition count a declined leave-one-out saw.
 type Target<T> = (Option<Served<T>>, Option<usize>);
 
-pub fn target<T: Real + 'static>(r: &Reps<T>, o: &Options, idx: usize) -> Result<Target<T>>
+pub fn target<T: Real + 'static>(r: &Reps<T>, o: &Options) -> Result<Target<T>>
 where
     Complex<T>: super::super::sample::array::PlaneElem,
 {
     let n = r.reps.len();
     let ctx = &r.context;
     if o.use_repetitions && o.target != TargetMode::SameRepetition && n < 2 {
-        return Err(skip(
-            idx,
-            format!(
-                "[M4Raw] {ctx}: only {n} of {} repetitions loaded. The NEX target would be the input \
+        return Err(skip(format!(
+            "[M4Raw] {ctx}: only {n} of {} repetitions loaded. The NEX target would be the input \
              itself (SNR boost sqrt(1)=1.0), so the sample teaches the identity rather than \
              denoising. Fix the unreadable file(s), or set data.use_repetitions: false to declare \
              that intent.",
-                r.n_paths
-            ),
-        ));
+            r.n_paths
+        )));
     }
     if o.draw == InputDraw::First && r.loaded.first() != Some(&0) {
-        return Err(skip(
-            idx,
-            format!(
-                "[M4Raw] {ctx}: repetition 0 did not load, so the fixed input (repetition 0) cannot be served."
-            ),
-        ));
+        return Err(skip(format!(
+            "[M4Raw] {ctx}: repetition 0 did not load, so the fixed input (repetition 0) cannot be served."
+        )));
     }
     if o.stack {
         return Ok((None, None));
@@ -310,7 +304,6 @@ pub struct Extras<T> {
 pub fn extras<T: Real + 'static>(
     r: &Reps<T>,
     o: &Options,
-    idx: usize,
     target: Option<&[Complex<T>]>,
 ) -> Result<Extras<T>>
 where
@@ -331,15 +324,12 @@ where
     let mut target_alt = None;
     if o.target_alt {
         if r.loaded.len() != r.n_paths {
-            return Err(skip(
-                idx,
-                format!(
-                    "[M4Raw] {}: {} of {} repetitions loaded; all_other_reps scores against every one of them.",
-                    r.context,
-                    r.loaded.len(),
-                    r.n_paths
-                ),
-            ));
+            return Err(skip(format!(
+                "[M4Raw] {}: {} of {} repetitions loaded; all_other_reps scores against every one of them.",
+                r.context,
+                r.loaded.len(),
+                r.n_paths
+            )));
         }
         let len = target.map_or(r.reps[0].len(), <[_]>::len);
         target_alt = Some(if n >= 3 { r.aligned(2)? } else { zeros(len) });

@@ -91,10 +91,6 @@ pub const M4RAW: Planned = Planned {
              per worker)",
         ),
         (
-            "substitute_unreadable_groups",
-            "substitute_unreadable_groups",
-        ),
-        (
             "snapshot_records",
             "the loader's snapshot records (m4raw_repetitions and the two after it)",
         ),

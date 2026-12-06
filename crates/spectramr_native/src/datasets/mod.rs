@@ -61,4 +61,6 @@ mod tests_coil_modes;
 #[cfg(test)]
 mod tests_flow;
 #[cfg(test)]
+mod tests_m4raw_skip;
+#[cfg(test)]
 mod tests_pde;
