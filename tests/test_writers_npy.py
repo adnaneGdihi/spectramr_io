@@ -75,7 +75,7 @@ def test_a_failure_mid_write_leaves_the_old_file_and_no_temp(tmp_path):
     dest = tmp_path / "out.npy"
     np.save(dest, np.zeros(3))
     old = dest.read_bytes()
-    call = "native.write_npy(dest, np.ones(1 << 20), atomic=True)"
+    call = "native.write_npy(dest, np.ones(1 << 20))"
     done = failing_write(call, str(dest), 1 << 20)
     assert "OSError" in done.stdout, done.stdout + done.stderr
     assert dest.read_bytes() == old
@@ -83,7 +83,7 @@ def test_a_failure_mid_write_leaves_the_old_file_and_no_temp(tmp_path):
 
 
 def test_atomic_creates_missing_parents_like_the_owner(tmp_path):
-    native.write_npy(tmp_path / "a" / "b" / "x.npy", np.arange(3), atomic=True)
+    native.write_npy(tmp_path / "a" / "b" / "x.npy", np.arange(3))
     assert np.load(tmp_path / "a" / "b" / "x.npy").tolist() == [0, 1, 2]
 
 

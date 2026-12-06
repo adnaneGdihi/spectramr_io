@@ -176,7 +176,7 @@ def test_unwritable_destination_raises_os_error(tmp_path):
 
 def test_a_failure_mid_write_leaves_no_partial_file(tmp_path):
     dest = tmp_path / "f.h5"
-    call = "native.write_h5(dest, {'a': np.random.rand(1 << 18)}, atomic=True)"
+    call = "native.write_h5(dest, {'a': np.random.rand(1 << 18)})"
     done = failing_write(call, str(dest), 1 << 20)
     assert "OSError" in done.stdout, done.stdout + done.stderr
     assert not list(tmp_path.iterdir())
@@ -257,5 +257,5 @@ def test_attributes_of_every_h5py_type_read_back_as_h5py_writes_them(tmp_path):
 )
 def test_names_ranks_and_heap_counts_past_the_format_raise(tmp_path, arrays, attrs, match):
     with pytest.raises(ValueError, match=match):
-        native.write_h5(tmp_path / "x.h5", arrays, attrs=attrs, atomic=True)
+        native.write_h5(tmp_path / "x.h5", arrays, attrs=attrs)
     assert not list(tmp_path.iterdir())

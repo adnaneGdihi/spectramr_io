@@ -110,45 +110,6 @@ pub fn publish(path: &Path, write: impl FnOnce(&mut BufWriter<File>) -> Result<(
     Ok(())
 }
 
-/// Who publishes a written file: this module ([`Sink::Atomic`]) or the caller, who hands a path
-/// it renames itself ([`Sink::InPlace`]: create or truncate, write, fsync; no parent created).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Sink {
-    InPlace,
-    Atomic,
-}
-
-impl Sink {
-    pub fn atomic(yes: bool) -> Self {
-        if yes { Sink::Atomic } else { Sink::InPlace }
-    }
-}
-
-fn write_in_place(
-    path: &Path,
-    write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
-) -> Result<()> {
-    let file = File::create(path).map_err(|e| io_err("cannot create", path, e))?;
-    let mut out = BufWriter::with_capacity(BUF, file);
-    write(&mut out)?;
-    let file = out
-        .into_inner()
-        .map_err(|e| io_err("cannot write", path, e.into_error()))?;
-    file.sync_all().map_err(|e| io_err("cannot fsync", path, e))
-}
-
-/// Write `path` through `write`, published as `sink` says.
-pub fn write_to(
-    path: &Path,
-    sink: Sink,
-    write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
-) -> Result<()> {
-    match sink {
-        Sink::Atomic => publish(path, write),
-        Sink::InPlace => write_in_place(path, write),
-    }
-}
-
 /// A writer that counts the bytes it passes on and, for a zip member, their CRC-32 (a `u64`
 /// count: `Crc::amount` is a u32 and wraps past 4 GiB).
 pub struct Counted<W> {

@@ -58,23 +58,6 @@ fn temp_names_are_unique_hidden_siblings() {
 }
 
 #[test]
-fn in_place_truncates_the_given_path_and_creates_no_parent_or_temp() {
-    let dir = scratch("inplace");
-    fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("v.png");
-    fs::write(&path, [9u8; 64]).unwrap();
-    write_to(&path, Sink::InPlace, |w| put(w, b"abc", "x")).unwrap();
-    assert_eq!(fs::read(&path).unwrap(), b"abc");
-    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
-    let e = write_to(&dir.join("missing").join("v.png"), Sink::InPlace, |w| {
-        put(w, b"a", "x")
-    });
-    assert!(matches!(e, Err(Error::Io(_))));
-    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
-    fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
 fn a_panicking_encoder_leaves_no_temp() {
     let dir = scratch("panic");
     let path = dir.join("v.h5");

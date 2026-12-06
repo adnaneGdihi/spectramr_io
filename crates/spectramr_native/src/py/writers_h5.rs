@@ -2,11 +2,11 @@
 //! the owners pass (`compression="gzip"`, `compression_opts`, `shuffle`, `chunks`), dataset paths
 //! with intermediate groups, either byte order, and root attributes of h5py's scalar and array
 //! types. Arrays are borrowed, never copied; the GIL is released for the write, which is
-//! in place or, with `atomic=True`, published through `core/publish.rs`.
+//! published through `core/publish.rs`.
 
 use super::core::dtype::DType;
 use super::core::hdf5_writer::{self, Attr, Contents, Dataset, Filters, Storage, Text};
-use super::core::publish::{Sink, write_to};
+use super::core::publish::publish;
 use super::plane::err;
 use super::writers::{int_arg, threads_arg};
 use super::writers_files::borrow;
@@ -112,11 +112,11 @@ fn storage(key: &str, chunks: &Chunks, f: Option<Filters>) -> Storage {
 }
 
 /// `h5py.File(path, "w")` with `create_dataset(key, data=a, **options)` per array (dict
-/// order) and `f.attrs[k] = v` per `str` attribute (`atomic`: published through a temp sibling).
+/// order) and `f.attrs[k] = v` per `str` attribute, published through a temp sibling.
 #[pyfunction]
 #[pyo3(signature = (
     path, arrays, *, compression=None, compression_opts=None, shuffle=false, chunks=None,
-    attrs=None, threads=None, atomic=false, strings=None, dataset_attrs=None, filtered=None
+    attrs=None, threads=None, strings=None, dataset_attrs=None, filtered=None
 ))]
 #[allow(clippy::too_many_arguments)]
 fn write_h5(
@@ -129,7 +129,6 @@ fn write_h5(
     chunks: Option<&Bound<'_, PyAny>>,
     attrs: Option<&Bound<'_, PyDict>>,
     threads: Option<&Bound<'_, PyAny>>,
-    atomic: bool,
     strings: Option<&Bound<'_, PyDict>>,
     dataset_attrs: Option<&Bound<'_, PyDict>>,
     filtered: Option<Vec<String>>,
@@ -189,7 +188,7 @@ fn write_h5(
     };
     hdf5_writer::check(&datasets, &pairs).map_err(err)?;
     py.detach(|| {
-        write_to(&path, Sink::atomic(atomic), |out| {
+        publish(&path, |out| {
             hdf5_writer::write_with(out, &contents, threads)
         })
     })

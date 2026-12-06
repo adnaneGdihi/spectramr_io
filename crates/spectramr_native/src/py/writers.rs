@@ -1,11 +1,11 @@
 //! Python surface of the writers: argument checks, buffer borrowing and the GIL release around
-//! the core encoders (`core/gzip_writer.rs`, `core/png_writer.rs`). A file is written in place
-//! unless `atomic=True` publishes it through `core/publish.rs`; the owner's `WriterService`
-//! passes its own temp path and renames it, so it leaves `atomic` off.
+//! the core encoders (`core/gzip_writer.rs`, `core/png_writer.rs`). Every file is published through
+//! `core/publish.rs`; the owner's `WriterService` passes its own temp path, which is published
+//! in turn.
 
 use super::core::gzip_writer::{MAX_THREADS, MIN_BLOCK, check_level, check_threads, compress};
 use super::core::png_writer::{Pixels, compression, encode, filter};
-use super::core::publish::{Sink, put, write_to};
+use super::core::publish::{publish, put};
 use super::plane::err;
 use numpy::{PyReadonlyArrayDyn, PyUntypedArrayMethods};
 use pyo3::buffer::PyUntypedBuffer;
@@ -76,19 +76,18 @@ fn gzip_compress<'py>(
     Ok(PyBytes::new(py, &out))
 }
 
-/// [`gzip_compress`] into `path` (fsynced; `atomic`: published through a temp sibling).
+/// [`gzip_compress`] into `path`, published through a fsynced temp sibling.
 #[pyfunction]
-#[pyo3(signature = (path, data, level=None, threads=None, *, atomic=false))]
+#[pyo3(signature = (path, data, level=None, threads=None))]
 fn write_gzip(
     py: Python<'_>,
     path: PathBuf,
     data: &Bound<'_, PyAny>,
     level: Option<&Bound<'_, PyAny>>,
     threads: Option<&Bound<'_, PyAny>>,
-    atomic: bool,
 ) -> PyResult<()> {
     let out = compress_buffer(py, data, level, threads)?;
-    py.detach(|| write_to(&path, Sink::atomic(atomic), |f| put(f, &out, "file")))
+    py.detach(|| publish(&path, |f| put(f, &out, "file")))
         .map_err(err)
 }
 
@@ -137,19 +136,18 @@ fn png_encode<'py>(
     Ok(PyBytes::new(py, &out))
 }
 
-/// [`png_encode`] into `path` (fsynced; `atomic`: published through a temp sibling).
+/// [`png_encode`] into `path`, published through a fsynced temp sibling.
 #[pyfunction]
-#[pyo3(signature = (path, array, compression="fast", filter="adaptive", *, atomic=false))]
+#[pyo3(signature = (path, array, compression="fast", filter="adaptive"))]
 fn write_png(
     py: Python<'_>,
     path: PathBuf,
     array: &Bound<'_, PyAny>,
     compression: &str,
     filter: &str,
-    atomic: bool,
 ) -> PyResult<()> {
     let out = encode_array(py, array, compression, filter)?;
-    py.detach(|| write_to(&path, Sink::atomic(atomic), |f| put(f, &out, "file")))
+    py.detach(|| publish(&path, |f| put(f, &out, "file")))
         .map_err(err)
 }
 
