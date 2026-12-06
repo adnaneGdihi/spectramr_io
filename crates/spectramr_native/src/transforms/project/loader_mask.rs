@@ -18,6 +18,7 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::masks::line_sets::LinePlan;
 use super::super::super::masks::rules::{AcsRule, acs_lines, expand_lines};
 use super::super::super::rng::Stream;
+use super::super::super::sample::pyrepr;
 use super::mask_gen::sle_budget;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -30,22 +31,20 @@ pub enum Pattern {
 }
 
 impl Pattern {
+    /// The owner's sampling-pattern names, in its order.
+    pub const NAMES: [&'static str; 3] = ["random_cartesian", "variable_density_1d", "sle_kappa"];
+    const ALL: [Pattern; 3] = [Self::Uniform, Self::Density, Self::Sle];
+
     pub fn name(self) -> &'static str {
-        match self {
-            Self::Uniform => "random_cartesian",
-            Self::Density => "variable_density_1d",
-            Self::Sle => "sle_kappa",
-        }
+        Self::NAMES[self as usize]
     }
 
     pub fn parse(name: &str) -> Result<Self> {
-        match name {
-            "random_cartesian" => Ok(Self::Uniform),
-            "variable_density_1d" => Ok(Self::Density),
-            "sle_kappa" => Ok(Self::Sle),
-            other => Err(Error::Value(format!(
-                "loader sampling pattern {other:?}; expected one of ['random_cartesian', \
-                 'variable_density_1d', 'sle_kappa']"
+        match Self::NAMES.iter().position(|&n| n == name) {
+            Some(i) => Ok(Self::ALL[i]),
+            None => Err(Error::Value(format!(
+                "loader sampling pattern {name:?}; expected one of {}",
+                pyrepr::list(&Self::NAMES)
             ))),
         }
     }

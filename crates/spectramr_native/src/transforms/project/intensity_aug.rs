@@ -13,6 +13,7 @@
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::math::Real;
+use super::super::super::kernels::math::elementwise::mul_real;
 use super::super::super::kernels::math::reduce::mean;
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::cast::cast_real;
@@ -61,10 +62,7 @@ where
     Complex<T>: PlaneElem,
 {
     let f = T::from_f64(f);
-    let out = v
-        .iter()
-        .map(|z| Complex::new(z.re * f - z.im * T::ZERO, z.re * T::ZERO + z.im * f))
-        .collect();
+    let out = v.iter().map(|&z| mul_real(z, f)).collect();
     Array::owned(sh, out)
 }
 

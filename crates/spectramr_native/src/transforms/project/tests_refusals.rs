@@ -158,6 +158,7 @@ fn motion_blur_and_resolution_refuse_empty_axes_by_name() {
         thicknesses: vec![],
         keys: vec!["input".into()],
         profiles: vec![],
+        run_seed: None,
         given: Some((0, None)),
     };
     let mut s = subject("input", empty());

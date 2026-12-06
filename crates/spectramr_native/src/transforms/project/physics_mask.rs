@@ -14,11 +14,12 @@
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::math::Real;
+use super::super::super::kernels::math::elementwise::mul_real;
 use super::super::super::sample::array::{Array, PlaneElem};
-use super::super::super::sample::image::{Domain, Image, Kind};
+use super::super::super::sample::image::{Domain, Kind};
 use super::super::super::sample::layout::complex_to_channel_stacked;
-use super::super::super::sample::subject::{Entry, Subject};
-use super::super::stage::{Stage, StageCtx};
+use super::super::super::sample::subject::Subject;
+use super::super::stage::{Stage, StageCtx, image_like};
 use super::loader_mask::LoaderMask;
 use num_complex::Complex;
 use std::sync::Arc;
@@ -41,9 +42,8 @@ fn masked<T: Real + PlaneElem>(x: &Array<'_>, m: &[f32]) -> Result<Array<'static
         for (q, &mq) in m.iter().enumerate() {
             let mt = T::from_f64(f64::from(mq));
             for k in q * d..(q + 1) * d {
-                let (a, b) = (v[re + k], v[im + k]);
-                out[re + k] = a * mt - b * T::ZERO;
-                out[im + k] = b * mt + a * T::ZERO;
+                let z = mul_real(Complex::new(v[re + k], v[im + k]), mt);
+                (out[re + k], out[im + k]) = (z.re, z.im);
             }
         }
     }
@@ -59,15 +59,6 @@ where
     let mut out = vec![T::ZERO; 2 * v.len()];
     let shape = complex_to_channel_stacked(v, x.shape(), 0, &mut out)?;
     Array::owned(&shape, out)
-}
-
-fn scalar(data: Array<'static>, like: &Image<'_>, kind: Kind) -> Result<Entry<'static>> {
-    Ok(Entry::Image(Image::new(
-        data,
-        Some(*like.affine()),
-        kind,
-        Domain::Image,
-    )?))
 }
 
 impl Stage for PhysicsMasking {
@@ -117,12 +108,12 @@ impl Stage for PhysicsMasking {
         };
         let d = sh[3];
         let label: Vec<f32> = m.iter().flat_map(|&v| std::iter::repeat_n(v, d)).collect();
-        let input = scalar(out.clone(), img, Kind::Scalar)?;
-        let measured = scalar(out, img, Kind::Scalar)?;
+        let input = image_like(out.clone(), img, Kind::Scalar)?;
+        let measured = image_like(out, img, Kind::Scalar)?;
         let target_new = (!s.contains("target"))
-            .then(|| scalar(x.clone().into_owned(), img, Kind::Scalar))
+            .then(|| image_like(x.clone().into_owned(), img, Kind::Scalar))
             .transpose()?;
-        let mask_img = scalar(Array::owned(&[1, n1, n2, d], label)?, img, Kind::Label)?;
+        let mask_img = image_like(Array::owned(&[1, n1, n2, d], label)?, img, Kind::Label)?;
         s.insert_array(
             "realised_acceleration",
             Array::owned(&[], vec![realised as f32])?,

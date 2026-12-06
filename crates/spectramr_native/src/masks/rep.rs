@@ -22,18 +22,23 @@ pub enum Mode {
 }
 
 impl Mode {
+    /// The owner's mode names, sorted as its error lists them.
+    pub const NAMES: [&'static str; 4] = ["complementary", "full_target", "independent", "same"];
+    const ALL: [Mode; 4] = [
+        Mode::Complementary,
+        Mode::FullTarget,
+        Mode::Independent,
+        Mode::Same,
+    ];
+
     pub fn parse(name: &str) -> Result<Self> {
-        Ok(match name {
-            "independent" => Mode::Independent,
-            "same" => Mode::Same,
-            "full_target" => Mode::FullTarget,
-            "complementary" => Mode::Complementary,
-            _ => {
-                return Err(Error::Value(format!(
-                    "unknown mode {name:?}; one of complementary, full_target, independent, same"
-                )));
-            }
-        })
+        match Self::NAMES.iter().position(|&n| n == name) {
+            Some(i) => Ok(Self::ALL[i]),
+            None => Err(Error::Value(format!(
+                "unknown mode {name:?}; one of {}",
+                Self::NAMES.join(", ")
+            ))),
+        }
     }
 }
 

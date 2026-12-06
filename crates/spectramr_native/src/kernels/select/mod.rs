@@ -20,6 +20,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par::{self, PAR_MIN_BYTES};
+use super::super::kernels::math::Real;
 pub mod bracket;
 pub mod order;
 pub mod quantile;
@@ -61,6 +62,18 @@ pub fn min_max_by<T: Copy, K: Ordered>(x: &[T], key: impl Fn(T) -> K) -> Option<
         return Some((v, v));
     }
     Some((lo.0, hi.0))
+}
+
+/// `key(x).abs().amax().clamp(min=floor)` over `x` ([`min_max_by`]'s rule, so a NaN is kept):
+/// torch's peak magnitude in the key's precision, the one owner. 0 then `floor` when empty.
+pub fn peak_abs<T: Copy, K: Real + Ordered>(x: &[T], key: impl Fn(T) -> K, floor: K) -> K {
+    let mag = |v: T| key(v).abs();
+    let m = min_max_by(x, mag).map_or(K::ZERO, |(_, hi)| mag(hi));
+    if Real::is_nan(m) || m >= floor {
+        m
+    } else {
+        floor
+    }
 }
 
 /// [`min_max_by`] over `threads` contiguous runs, merged in run order; the result does not

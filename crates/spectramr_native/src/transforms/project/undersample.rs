@@ -14,6 +14,7 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::fft::{Dir, FftReal, fft2c};
 use super::super::super::kernels::math::Real;
+use super::super::super::kernels::math::elementwise::magnitude_threads;
 use super::super::super::rng::Stream;
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::pyrepr;
@@ -66,7 +67,8 @@ impl ImageUndersampling {
             }
         }
         fft2c(&mut k, (h, w, d), Dir::Inverse, t)?;
-        let mag: Vec<T> = k.iter().map(|z| <T as Real>::hypot(z.re, z.im)).collect();
+        let mut mag = vec![T::ZERO; k.len()];
+        magnitude_threads(&k, &mut mag, t)?;
         Array::owned(sh, mag)
     }
 }
@@ -74,8 +76,7 @@ impl ImageUndersampling {
 impl Stage for ImageUndersampling {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         if !s.contains(&self.image_key) {
-            let mut keys: Vec<String> = s.keys().map(str::to_string).collect();
-            keys.sort();
+            let keys: Vec<String> = s.sorted_keys().into_iter().map(str::to_string).collect();
             return Err(Error::Key(format!(
                 "RetrospectiveImageUndersampling: subject has no '{}' key to undersample (keys: {})",
                 self.image_key,

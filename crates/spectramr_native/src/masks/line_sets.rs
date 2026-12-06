@@ -9,6 +9,7 @@
 //! declared axis, the repetition pair keeps `(W,)`; `rules::set_line` expands.
 
 use super::super::core::error::{Error, Result};
+use super::super::kernels::math::elementwise::npow;
 use super::rules::{AcsRule, acs_lines, py_round};
 use std::ops::Range;
 
@@ -33,18 +34,6 @@ pub fn linspace_pm1(n: usize) -> Vec<f64> {
     let mut v: Vec<f64> = (0..n).map(|i| i as f64 * step + -1.0).collect();
     v[n - 1] = 1.0;
     v
-}
-
-/// numpy's `x ** p` for a float64 scalar exponent: its fast paths, else `pow`.
-fn npow(x: f64, p: f64) -> f64 {
-    match p {
-        0.0 => 1.0,
-        1.0 => x,
-        2.0 => x * x,
-        0.5 => x.sqrt(),
-        -1.0 => 1.0 / x,
-        _ => x.powf(p),
-    }
 }
 
 /// `pdf.get_gaussian_pdf(n, std_scale)` before normalisation.

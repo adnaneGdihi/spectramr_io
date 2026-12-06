@@ -31,12 +31,22 @@ pub enum Solver {
 }
 
 impl Solver {
+    /// The owner's `basis_solver` names, in its order.
+    pub const NAMES: [&'static str; 2] = ["svd", "eigh"];
+    const ALL: [Solver; 2] = [Solver::Svd, Solver::Eigh];
+
+    /// `NAMES` as the owner's tuple prints: `('svd', 'eigh')`.
+    pub fn names() -> String {
+        let quoted: Vec<String> = Self::NAMES.iter().map(|n| format!("'{n}'")).collect();
+        format!("({})", quoted.join(", "))
+    }
+
     pub fn parse(name: &str) -> Result<Self> {
-        match name {
-            "svd" => Ok(Self::Svd),
-            "eigh" => Ok(Self::Eigh),
-            other => Err(Error::Value(format!(
-                "unknown basis solver {other:?}; expected one of ('svd', 'eigh')"
+        match Self::NAMES.iter().position(|&n| n == name) {
+            Some(i) => Ok(Self::ALL[i]),
+            None => Err(Error::Value(format!(
+                "unknown basis solver {name:?}; expected one of {}",
+                Self::names()
             ))),
         }
     }

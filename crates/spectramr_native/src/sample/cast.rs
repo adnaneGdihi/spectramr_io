@@ -1,10 +1,11 @@
 //! torch's casts into float and complex, and the float16 pair encoding of `device_lift.py`
 //! (`hold_as_pair`, `rebuild_from_pair`, `_paired_keys`). float64 -> float16 goes through float32.
 
-use super::super::core::dtype::BoolByte;
+use super::super::core::dtype::{BoolByte, DType};
 use super::super::core::error::{Error, Result};
 use super::super::core::half::F16;
-use super::super::kernels::math::elementwise::same_len;
+use super::super::kernels::math::elementwise::{magnitude_threads, same_len};
+use super::array::Array;
 use super::layout::{join_pairs, plane_after, split_pairs};
 use super::precision::PAIR_MARKER;
 use num_complex::Complex;
@@ -197,6 +198,27 @@ pub fn paired_keys(markers: &[&str]) -> Result<Vec<String>> {
         1 => Ok(sets.remove(0)),
         _ => Err(Error::Value(format!(
             "{PAIR_MARKER}: the items of one batch disagree about their paired keys {sets:?}"
+        ))),
+    }
+}
+
+/// `x.abs()` of a complex64 or complex128 array: float32 or float64, same shape (torch's `hypot`).
+/// Any other dtype raises; a caller with a real arm handles it before calling.
+pub fn magnitude(x: &Array<'_>, threads: usize) -> Result<Array<'static>> {
+    match x.dtype() {
+        DType::C64 => {
+            let mut m = vec![0f32; x.len()];
+            magnitude_threads(x.view::<Complex<f32>>()?, &mut m, threads)?;
+            Array::owned(x.shape(), m)
+        }
+        DType::C128 => {
+            let mut m = vec![0f64; x.len()];
+            magnitude_threads(x.view::<Complex<f64>>()?, &mut m, threads)?;
+            Array::owned(x.shape(), m)
+        }
+        d => Err(Error::Type(format!(
+            "the magnitude of a complex array, not torch.{}",
+            d.name()
         ))),
     }
 }

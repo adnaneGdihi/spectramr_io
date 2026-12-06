@@ -5,7 +5,7 @@
 //! floored at the float32 `tiny`). Every step in the owner's float32 order (a Python scalar is a
 //! float32 factor); `cos` is libm against SLEEF.
 
-use super::geometric::peak_abs;
+use super::super::kernels::select::peak_abs;
 use super::kspace::centred_freqs;
 
 /// One sample's field, `H W`, from its `4 n_modes` draws `r` (mode-major, as `per_sample_rand(B,

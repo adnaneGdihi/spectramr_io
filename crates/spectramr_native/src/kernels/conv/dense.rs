@@ -1,3 +1,6 @@
+//! The crate's one dense 3-D correlation (a full `(ka, kb, kc)` kernel, not separable); a new
+//! `conv3d` caller extends this module rather than adding another.
+//!
 //! Dense 3-D cross-correlation with zero padding: `dst[n, a, b, c] = Σ w[i, j, l]
 //! src[n, a + i - ka/2, b + j - kb/2, c + l - kc/2]`, a tap outside the volume reading 0. That is
 //! torch's `conv3d(.., padding=k // 2)` for odd `k` (torch's convolution is a correlation). Each

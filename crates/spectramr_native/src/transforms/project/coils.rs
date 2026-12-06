@@ -2,7 +2,7 @@
 //! every coil-carrying image, renormalise the maps to unit coil-RSS, mask the noise covariance
 //! and publish `coil_keep`, all through `coils/` (`subset_keep`, `dropout_keep_stream`,
 //! `zero_coils_threads` with the owner's multiply rule, `unit_coil_rss_threads`,
-//! `mask_covariance`) and `kernels::math::elementwise::magnitude_threads`.
+//! `mask_covariance`) and `sample::cast::magnitude`.
 //!
 //! Order and refusals are the owner's: the served count (`input`: complex channels, else
 //! interleaved pairs) is checked first, then a whitened subject and a second subset are refused.
@@ -18,8 +18,8 @@ use super::super::super::coils::dropout::{check_served, dropout_keep_stream, sub
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::math::Real;
-use super::super::super::kernels::math::elementwise::magnitude_threads;
 use super::super::super::sample::array::Array;
+use super::super::super::sample::cast::magnitude;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::stage::{Stage, StageCtx, put};
@@ -241,22 +241,13 @@ pub(super) fn unit_rss(maps: &Array<'_>, threads: usize) -> Result<Array<'static
 
 /// `|x|` of complex maps (`unit.abs()`).
 fn abs(x: &Array<'_>, threads: usize) -> Result<Array<'static>> {
-    match x.dtype() {
-        DType::C64 => {
-            let mut out = vec![0f32; x.len()];
-            magnitude_threads(x.view::<Complex<f32>>()?, &mut out, threads)?;
-            Array::owned(x.shape(), out)
-        }
-        DType::C128 => {
-            let mut out = vec![0f64; x.len()];
-            magnitude_threads(x.view::<Complex<f64>>()?, &mut out, threads)?;
-            Array::owned(x.shape(), out)
-        }
-        d => Err(Error::Type(format!(
+    if !x.dtype().is_complex() {
+        return Err(Error::Type(format!(
             "maps must be complex, not {}",
-            d.name()
-        ))),
+            x.dtype().name()
+        )));
     }
+    magnitude(x, threads)
 }
 
 /// `cov * (keep[:, None] & keep[None, :])`.

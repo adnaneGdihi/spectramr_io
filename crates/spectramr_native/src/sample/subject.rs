@@ -137,6 +137,13 @@ impl<'a> Subject<'a> {
         self.entries.iter().map(|(k, _)| k.as_str())
     }
 
+    /// The keys as Python's `sorted(subject.keys())` orders them (code point order).
+    pub fn sorted_keys(&self) -> Vec<&str> {
+        let mut k: Vec<&str> = self.keys().collect();
+        k.sort_unstable();
+        k
+    }
+
     /// `(name, image)` in insertion order; `intensity_only` keeps `Kind::Scalar`.
     pub fn images(&self, intensity_only: bool) -> Vec<(&str, &Image<'a>)> {
         self.entries

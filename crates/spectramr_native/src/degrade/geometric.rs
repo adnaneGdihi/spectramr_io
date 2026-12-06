@@ -22,18 +22,11 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::interp::bicubic::bicubic;
 use super::super::kernels::interp::grid_sample::{Padding, grid_sample_2d};
-use super::super::kernels::select::min_max_by;
+use super::super::kernels::select::peak_abs;
 use super::super::masks::traj::linspace_f32;
 use super::draws::{Kind, Src};
 use super::field_maps::{Mono, poly2};
 use super::{Applied, C32, Ctx};
-
-/// `key(x).abs().amax().clamp(min=floor)` over `x` ([`min_max_by`]'s rule), a NaN kept.
-pub(super) fn peak_abs<T: Copy>(x: &[T], key: impl Fn(T) -> f32, floor: f32) -> f32 {
-    let mag = |v: T| key(v).abs();
-    let m = min_max_by(x, mag).map_or(0.0, |(_, hi)| mag(hi));
-    if m.is_nan() { m } else { m.max(floor) }
-}
 
 /// The synthetic Halbach field (Hz) of one sample from its draws `r`.
 fn halbach_field(r: &[f32], h: usize, w: usize, peak: f32, threads: usize) -> Result<Vec<f32>> {

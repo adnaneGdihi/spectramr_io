@@ -18,6 +18,7 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::fft::{Dir, FftReal, fft2c};
 use super::super::super::kernels::math::Real;
+use super::super::super::kernels::math::elementwise::mul_real;
 use super::super::super::masks::rules::centred;
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::cast::cast_real;
@@ -58,7 +59,7 @@ where
     // torch multiplies by the Python float rounded to the tensor's precision (T's own).
     let s = <T as Real>::from_f64(((kh * kw) as f64 / (h * w) as f64).sqrt());
     for z in &mut cut {
-        *z = Complex::new(z.re * s - z.im * T::ZERO, z.re * T::ZERO + z.im * s);
+        *z = mul_real(*z, s);
     }
     Ok(cut)
 }

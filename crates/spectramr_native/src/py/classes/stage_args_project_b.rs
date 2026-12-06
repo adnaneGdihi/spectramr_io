@@ -185,7 +185,7 @@ pub fn check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> {
         "ComplementaryRepMasking" => {
             knobs(kind, options, &["acceleration", "center_fraction", "mode"])?;
             let mode = get(options, "mode")?;
-            let valid = ["complementary", "full_target", "independent", "same"];
+            let valid = Mode::NAMES;
             if !mode
                 .extract::<String>()
                 .is_ok_and(|m| valid.contains(&m.as_str()))

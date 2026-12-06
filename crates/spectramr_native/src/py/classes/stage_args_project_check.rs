@@ -2,7 +2,9 @@
 //! where and as the owner's constructor raises it (messages print the value as given), and an
 //! unknown option name is refused.
 
+use super::super::super::coils::compress::Solver;
 use super::super::super::sample::pyrepr;
+use super::super::super::transforms::project::slice_profile::Profile;
 use super::stage_args::int;
 use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
@@ -129,7 +131,7 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
                 get(options, "slice_thickness_mm")?,
                 get(options, "kernel_length")?,
             );
-            let known = ["sinc_gauss", "gauss", "shinnar_le_roux"];
+            let known = Profile::NAMES;
             if !p
                 .extract::<String>()
                 .is_ok_and(|p| known.contains(&p.as_str()))
@@ -316,9 +318,10 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
             )?;
             let solver = get(options, "basis_solver")?;
             let s: Option<String> = solver.extract().ok();
-            if !matches!(s.as_deref(), Some("svd" | "eigh")) {
+            if !s.is_some_and(|s| Solver::NAMES.contains(&s.as_str())) {
                 return Err(PyValueError::new_err(format!(
-                    "basis_solver must be one of ('svd', 'eigh'), got {}.",
+                    "basis_solver must be one of {}, got {}.",
+                    Solver::names(),
                     solver.repr()?
                 )));
             }

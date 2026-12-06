@@ -9,15 +9,16 @@
 //! 0/1, a float `x * m`, a complex `(re m - im 0, re 0 + im m)`, float16/bfloat16 through float32.
 //! Peak memory: the masked input, its copy and three float32 mask volumes.
 
+use super::super::super::coils::apply::CoilElem;
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::half::{BF16, F16};
 use super::super::super::masks::rep::Mode;
 use super::super::super::sample::array::{Array, PlaneElem};
-use super::super::super::sample::image::{Domain, Image, Kind};
+use super::super::super::sample::image::Kind;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
-use super::super::stage::{Stage, StageCtx, put};
+use super::super::stage::{Stage, StageCtx, image_like, put};
 use super::rep_draw::{Draw, Given, Pattern};
 use num_complex::Complex;
 
@@ -32,16 +33,15 @@ pub struct ComplementaryRepMasking {
     pub given: Option<Vec<Given>>,
 }
 
-trait Masked: PlaneElem + Copy {
+/// An element whose column counts as supported; its product with a mask is [`CoilElem::times`].
+trait Support: PlaneElem + CoilElem {
     fn nonzero(self) -> bool;
-    fn times(self, keep: bool) -> Self;
 }
 
 macro_rules! ints {
     ($($t:ty),*) => {$(
-        impl Masked for $t {
+        impl Support for $t {
             fn nonzero(self) -> bool { self != 0 }
-            fn times(self, keep: bool) -> Self { if keep { self } else { 0 } }
         }
     )*};
 }
@@ -49,50 +49,30 @@ ints!(i8, u8, i16, u16, i32, u32, i64, u64);
 
 macro_rules! floats {
     ($($t:ty),*) => {$(
-        impl Masked for $t {
+        impl Support for $t {
             fn nonzero(self) -> bool { self.abs() > 0.0 }
-            fn times(self, keep: bool) -> Self { self * if keep { 1.0 } else { 0.0 } }
         }
-        impl Masked for Complex<$t> {
+        impl Support for Complex<$t> {
             fn nonzero(self) -> bool { (self.re * self.re + self.im * self.im).sqrt() > 0.0 }
-            fn times(self, keep: bool) -> Self {
-                let m: $t = if keep { 1.0 } else { 0.0 };
-                Complex::new(self.re * m - self.im * 0.0, self.re * 0.0 + self.im * m)
-            }
         }
     )*};
 }
 floats!(f32, f64);
 
-impl Masked for F16 {
+impl Support for F16 {
     fn nonzero(self) -> bool {
         self.to_f32().abs() > 0.0
-    }
-    fn times(self, keep: bool) -> Self {
-        if keep {
-            self
-        } else {
-            F16::from_f32(self.to_f32() * 0.0)
-        }
     }
 }
 
-impl Masked for BF16 {
+impl Support for BF16 {
     fn nonzero(self) -> bool {
         self.to_f32().abs() > 0.0
-    }
-    fn times(self, keep: bool) -> Self {
-        let z = self.to_f32() * 0.0;
-        match (keep, z.is_nan()) {
-            (true, _) => self,
-            (false, true) => BF16(0x7fc0),
-            (false, false) => BF16((z.to_bits() >> 16) as u16),
-        }
     }
 }
 
 /// `(W, S)` column support of a `(C, H, W, S)` array.
-fn support<T: Masked>(x: &[T], sh: &[usize]) -> Vec<u8> {
+fn support<T: Support>(x: &[T], sh: &[usize]) -> Vec<u8> {
     let ws = sh[2] * sh[3];
     let mut out = vec![0u8; ws];
     for (k, &v) in x.iter().enumerate() {
@@ -104,7 +84,7 @@ fn support<T: Masked>(x: &[T], sh: &[usize]) -> Vec<u8> {
 }
 
 /// `x * m` with `m` `(H, W, S)` broadcast over channels.
-fn masked<T: Masked>(x: &[T], m: &[u8]) -> Vec<T> {
+fn masked<T: Support>(x: &[T], m: &[u8]) -> Vec<T> {
     let n = m.len();
     x.iter()
         .enumerate()
@@ -135,7 +115,7 @@ macro_rules! by_dtype {
 }
 
 fn apply_mask(x: &Array<'_>, m: &[u8]) -> Result<Array<'static>> {
-    fn go<T: Masked>(v: &[T], m: &[u8], sh: &[usize]) -> Result<Array<'static>> {
+    fn go<T: Support>(v: &[T], m: &[u8], sh: &[usize]) -> Result<Array<'static>> {
         Array::owned(sh, masked(v, m))
     }
     let sh = x.shape().to_vec();
@@ -183,20 +163,10 @@ fn slice_index(s: &Subject<'_>) -> Result<Option<i64>> {
     })
 }
 
-fn scalar(data: Array<'static>, like: &Image<'_>) -> Result<Entry<'static>> {
-    Ok(Entry::Image(Image::new(
-        data,
-        Some(*like.affine()),
-        Kind::Scalar,
-        Domain::Image,
-    )?))
-}
-
 impl Stage for ComplementaryRepMasking {
     fn apply(&self, s: &mut Subject<'_>, _ctx: &mut StageCtx) -> Result<()> {
         let Some(fid) = file_id(s)? else {
-            let mut keys: Vec<String> = s.keys().map(str::to_string).collect();
-            keys.sort();
+            let keys: Vec<String> = s.sorted_keys().into_iter().map(str::to_string).collect();
             return Err(Error::Value(format!(
                 "complementary_rep_masking seeds its masks from `file_id` so that validation is \
                  reproducible, and this subject carries none (keys: {}).",
@@ -206,7 +176,7 @@ impl Stage for ComplementaryRepMasking {
         let x = s.image("input")?.data();
         let sh = x.shape().to_vec();
         let (h, w, d) = (sh[1], sh[2], sh[3]);
-        fn sup<T: Masked>(v: &[T], sh: &[usize]) -> Result<Vec<u8>> {
+        fn sup<T: Support>(v: &[T], sh: &[usize]) -> Result<Vec<u8>> {
             Ok(support(v, sh))
         }
         let cols = by_dtype!(x, sup(&sh))?;
@@ -260,13 +230,13 @@ impl Stage for ComplementaryRepMasking {
         let masked_input = apply_mask(input.data(), &m1)?;
         let f32s = |m: &[u8]| m.iter().map(|&v| f32::from(v)).collect::<Vec<f32>>();
         let vol = [1, h, w, d];
-        let mask = scalar(Array::owned(&vol, f32s(&m1))?, input)?;
-        let measured = scalar(masked_input.clone(), input)?;
-        let loss = scalar(Array::owned(&vol, f32s(&m2))?, input)?;
+        let mask = image_like(Array::owned(&vol, f32s(&m1))?, input, Kind::Scalar)?;
+        let measured = image_like(masked_input.clone(), input, Kind::Scalar)?;
+        let loss = image_like(Array::owned(&vol, f32s(&m2))?, input, Kind::Scalar)?;
         let sup_vol: Vec<f32> = (0..h * w * d)
             .map(|q| f32::from(cols[q % (w * d)]))
             .collect();
-        let support_mask = scalar(Array::owned(&vol, sup_vol)?, input)?;
+        let support_mask = image_like(Array::owned(&vol, sup_vol)?, input, Kind::Scalar)?;
         s.insert_array(
             "realised_acceleration",
             Array::owned(&[], vec![mean as f32])?,

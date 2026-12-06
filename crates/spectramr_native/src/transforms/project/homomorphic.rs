@@ -25,8 +25,9 @@
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::conv::{ExtendMode, correlate1d_threads};
-use super::super::super::kernels::math::elementwise::magnitude_threads;
+use super::super::super::kernels::select::peak_abs;
 use super::super::super::sample::array::Array;
+use super::super::super::sample::cast;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::super::sample::{Domain, Image, Kind};
@@ -62,17 +63,13 @@ fn magnitude(x: &Array<'_>, complex_ok: bool, op: &str, t: usize) -> Result<(Vec
             DType::F64,
         ),
         DType::C64 if complex_ok => {
-            let z = x.view::<num_complex::Complex<f32>>()?;
-            let mut m = vec![0f32; z.len()];
-            magnitude_threads(z, &mut m, t)?;
-            (m.into_iter().map(f64::from).collect(), DType::F32)
+            let m = cast::magnitude(x, t)?;
+            (
+                m.view::<f32>()?.iter().map(|&v| f64::from(v)).collect(),
+                DType::F32,
+            )
         }
-        DType::C128 if complex_ok => {
-            let z = x.view::<num_complex::Complex<f64>>()?;
-            let mut m = vec![0f64; z.len()];
-            magnitude_threads(z, &mut m, t)?;
-            (m, DType::F64)
-        }
+        DType::C128 if complex_ok => (cast::magnitude(x, t)?.view::<f64>()?.to_vec(), DType::F64),
         d => {
             return Err(Error::Type(format!(
                 "{op} on the plane reads float32 or float64{} images, not torch.{}",
@@ -164,8 +161,7 @@ impl Stage for Correction {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         let op = "homomorphic_bias_correction";
         if !s.contains(&self.image_key) {
-            let mut keys: Vec<String> = s.keys().map(pyrepr::string).collect();
-            keys.sort();
+            let keys: Vec<String> = s.sorted_keys().into_iter().map(pyrepr::string).collect();
             return Err(Error::Key(format!(
                 "{op}: subject has no {} image (keys: [{}])",
                 pyrepr::string(&self.image_key),
@@ -187,9 +183,7 @@ impl Stage for Correction {
         let mut fg = vec![0f64; m.len()];
         let mut num = vec![0f64; m.len()];
         for (c, chunk) in m.chunks(per.max(1)).enumerate().take(sh[0]) {
-            let peak = chunk.iter().copied().fold(f64::NEG_INFINITY, |a, b| {
-                if b > a || b.is_nan() { b } else { a }
-            });
+            let peak = peak_abs(chunk, |v| v, f64::NEG_INFINITY);
             let thr = r(dt, self.foreground_fraction * peak);
             for (i, &v) in chunk.iter().enumerate() {
                 let k = c * per + i;

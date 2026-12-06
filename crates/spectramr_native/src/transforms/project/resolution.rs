@@ -37,6 +37,8 @@ pub struct ResolutionDegradation {
     /// The blur of each thickness (`thicknesses[i]` -> `profiles[i]`), built at construction.
     pub profiles: Vec<SliceProfile>,
     /// The owner's drawn indices `(fraction, thickness)` (parity).
+    /// `run.seed`, the root of the per-sample stream.
+    pub run_seed: Option<i64>,
     pub given: Option<(usize, Option<usize>)>,
 }
 
@@ -86,45 +88,37 @@ where
 }
 
 impl ResolutionDegradation {
-    fn draw(&self, s: &Subject<'_>, ctx: &mut StageCtx) -> Result<(usize, Option<usize>)> {
-        let missing = match s.get("file_id") {
-            None | Some(Entry::Meta(Meta::None)) => true,
-            Some(Entry::Meta(Meta::Str(v))) => v.is_empty(),
-            Some(_) => false,
-        };
-        if missing {
-            let mut keys: Vec<String> = s.keys().map(pyrepr::string).collect();
-            keys.sort();
-            return Err(Error::Value(format!(
-                "resolution_degradation draws its randomness per sample from `file_id` so that \
-                 validation is repeatable, and this subject carries none (keys: [{}]). The \
-                 dataset must set subject['file_id'].",
-                keys.join(", ")
-            )));
-        }
+    /// The fraction and thickness indices from the sample's stream (`per_sample_generator`):
+    /// the same on every pass. The `file_id` check runs before any injected draw, as the owner's.
+    fn draw(&self, s: &Subject<'_>) -> Result<(usize, Option<usize>)> {
+        let stream = StageCtx::per_sample_stream(s, "resolution_degradation", self.run_seed, None)?;
         if let Some(g) = self.given {
             return Ok(g);
         }
-        let f = ctx.below(OP, self.fractions.len() as u64, 1)?[0] as usize;
+        let mut f = [0u64; 1];
+        stream.fill_below(self.fractions.len() as u64, 0, &mut f)?;
         let t = match self.thicknesses.len() {
             0 => None,
-            n => Some(ctx.below(OP, n as u64, 1)?[0] as usize),
+            n => {
+                let mut t = [0u64; 1];
+                stream.fill_below(n as u64, 1, &mut t)?;
+                Some(t[0] as usize)
+            }
         };
-        Ok((f, t))
+        Ok((f[0] as usize, t))
     }
 }
 
 impl Stage for ResolutionDegradation {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
-        let (fi, ti) = self.draw(s, ctx)?;
+        let (fi, ti) = self.draw(s)?;
         let f = *self
             .fractions
             .get(fi)
             .ok_or_else(|| Error::Value(format!("no fraction {fi}")))?;
         for key in &self.keys {
             if !s.contains(key) {
-                let mut keys: Vec<String> = s.keys().map(pyrepr::string).collect();
-                keys.sort();
+                let keys: Vec<String> = s.sorted_keys().into_iter().map(pyrepr::string).collect();
                 return Err(Error::Value(format!(
                     "resolution_degradation: subject has no {}; it has [{}].",
                     pyrepr::string(key),

@@ -15,8 +15,8 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::interp::bicubic::bicubic;
+use super::super::kernels::select::peak_abs;
 use super::draws::{Kind, Src};
-use super::geometric::peak_abs;
 use super::kspace::{Mul, Per, centred_freqs, fft2c, scale};
 use super::{Applied, C32, Ctx};
 
