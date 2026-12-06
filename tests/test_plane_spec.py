@@ -126,3 +126,10 @@ def test_the_table_lists_every_degrade_row_and_the_rule_choices():
     assert len(refused) == 5 and all(table["degrade"][k]["reason"] for k in refused)
     assert table["rule"]["undersample.mask_seed"]["options"] == ["42"]
     assert set(table["writer"]) == {"h5", "nifti", "nifti_gz", "npy", "npz", "png", "png_grid"}
+
+
+def test_a_spec_past_the_size_limit_raises_before_parsing():
+    huge = b" " * (4 * 1024 * 1024 + 1)
+    for call in (native.plane_spec_check, native.plane_spec_digest):
+        with pytest.raises(ValueError, match="exceeds the 4194304-byte limit"):
+            call(huge)

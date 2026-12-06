@@ -165,5 +165,5 @@ fn every_byte_flip_and_truncation_is_refused_or_changes_the_digest() {
         assert!(plane_spec_check(&bytes[..i]).is_err());
     }
     let parsed = parse(bytes).unwrap();
-    assert!(validate(&parsed.value, &plane_table()).is_ok());
+    assert!(validate(&parsed, &plane_table()).is_ok());
 }
