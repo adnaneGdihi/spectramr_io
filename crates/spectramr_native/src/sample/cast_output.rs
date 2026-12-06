@@ -137,6 +137,18 @@ pub fn check(src: DType, target: &str, int_bounds: Option<(i128, i128)>) -> Resu
     Ok(())
 }
 
+/// What a NaN does in a cast to an integer dtype: plan rule `writer.cast_nan`, which an integer
+/// cast requires. The owner writes numpy's undefined 0; the owner ruled 2026-12-05 that the plane
+/// raises, so `raise` is the one value served.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CastNan {
+    Raise,
+}
+
+impl CastNan {
+    pub const NAMES: [(&'static str, CastNan); 1] = [("raise", CastNan::Raise)];
+}
+
 /// An integer target's bounds, exact and as a float16 source holds them, computed once.
 #[derive(Clone, Copy)]
 struct Bounds {
@@ -158,7 +170,7 @@ impl Bounds {
     }
 }
 
-fn to_int(v: Val, b: Bounds, t: &str) -> Result<i64> {
+fn to_int(v: Val, b: Bounds, t: &str, nan: CastNan) -> Result<i64> {
     let x = match v {
         Val::Int(i) => return Ok(i.clamp(b.lo, b.hi) as i64),
         Val::H(h) => h.to_f64(),
@@ -166,6 +178,7 @@ fn to_int(v: Val, b: Bounds, t: &str) -> Result<i64> {
         Val::D(d) => d,
     };
     if x.is_nan() {
+        let CastNan::Raise = nan;
         return Err(Error::Value(format!(
             "NaN has no {t} value; numpy's cast is undefined (the Python writer stores 0)"
         )));
@@ -275,18 +288,20 @@ fn by_source<D>(
 }
 
 /// Cast every element of `view` (dtype `src`, big-endian when `big`) into `out`, in C order.
-pub fn cast(view: &View, src: DType, big: bool, out: Out) -> Result<()> {
-    cast_threads(view, src, big, out, None, scoped_par::threads()?)
+pub fn cast(view: &View, src: DType, big: bool, out: Out, nan: Option<CastNan>) -> Result<()> {
+    cast_threads(view, src, big, out, None, nan, scoped_par::threads()?)
 }
 
 /// [`cast`] of `x.astype(float64) * scale + offset` when `affine` is set (numpy's two roundings,
 /// so the cast sees a float64), on `threads` threads (typed path only; bytes independent of it).
+/// An integer target needs `nan` (rule `writer.cast_nan`); a float target does not read it.
 pub fn cast_threads(
     view: &View,
     src: DType,
     big: bool,
     mut out: Out,
     affine: Option<(f64, f64)>,
+    nan: Option<CastNan>,
     threads: usize,
 ) -> Result<()> {
     let t = target_name(&out);
@@ -297,6 +312,17 @@ pub fn cast_threads(
         src
     };
     check(seen, t, ib)?;
+    let nan = match (ib, nan) {
+        (_, Some(n)) => n,
+        // A float target never reaches `to_int`, so the rule is not read.
+        (None, None) => CastNan::Raise,
+        (Some(_), None) => {
+            return Err(Error::Value(format!(
+                "a cast to {t} needs the writer.cast_nan rule; served: {:?}",
+                CastNan::NAMES.map(|(n, _)| n)
+            )));
+        }
+    };
     let narrow = ib.map_or((0, 0), |(lo, hi)| (lo as i32, hi as i32));
     if !big && let Some(Ok(())) = fast::cast(view, src, &mut out, narrow, affine, threads) {
         return Ok(());
@@ -306,7 +332,7 @@ pub fn cast_threads(
         None => v,
         Some((s, o)) => Val::D(to_f64(v) * s + o),
     };
-    let int = move |v| to_int(pre(v), b, t);
+    let int = move |v| to_int(pre(v), b, t, nan);
     match out {
         Out::F16(d) => by_source(view, src, big, d, |v| Ok(to_f16(pre(v)))),
         Out::F32(d) => by_source(view, src, big, d, |v| Ok(to_f32(pre(v)))),

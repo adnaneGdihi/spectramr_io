@@ -3,6 +3,7 @@
 //! README lists them as not yet listed.
 
 use super::super::collate::STRATEGIES;
+use super::super::core::publish::FORMATS;
 use super::super::datasets::family;
 use super::super::degrade::{self, Status as DegradeStatus};
 use super::super::masks::family::GEOMETRIES;
@@ -97,6 +98,9 @@ pub fn plane_table() -> Vec<Row> {
             status: Status::PythonStep,
             ..served("stage", name, None)
         });
+    }
+    for name in FORMATS {
+        out.push(served("writer", name, None));
     }
     out
 }

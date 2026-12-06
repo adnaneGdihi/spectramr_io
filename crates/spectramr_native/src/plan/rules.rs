@@ -3,6 +3,7 @@
 
 use super::super::coils::kspace::Pairing;
 use super::super::degrade::Pool;
+use super::super::sample::cast_output::CastNan;
 use super::super::transforms::project::combine::RealInput;
 use super::super::transforms::project::kspace_scale::PatchDims;
 use super::super::transforms::project::normalize::{Magnitude, ZeroStd};
@@ -50,5 +51,6 @@ pub fn rules() -> Vec<Rule> {
             form: Form::Int,
             choices: vec![MASK_SEED.to_string()],
         },
+        text("writer.cast_nan", names(&CastNan::NAMES)),
     ]
 }

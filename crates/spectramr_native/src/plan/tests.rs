@@ -132,12 +132,14 @@ fn extra_and_missing_top_level_keys_are_refused() {
 #[test]
 fn unlisted_areas_and_unlisted_options_refuse() {
     let text = spec(RULES, STAGE, "1");
-    let writer = text.replacen(
-        r#""writers":[]"#,
-        r#""writers":[{"kind":"nifti","options":{}}]"#,
-        1,
-    );
-    assert_eq!(refusal(&writer).0, "writer");
+    let writer = |w: &str| text.replacen(r#""writers":[]"#, &format!(r#""writers":[{w}]"#), 1);
+    let nifti = writer(r#"{"kind":"nifti","options":{}}"#);
+    assert!(plane_spec_check(nifti.as_bytes()).is_ok());
+    let opt = writer(r#"{"kind":"nifti","options":{"filename_template":"x"}}"#);
+    let named = Some("filename_template".into());
+    assert_eq!(refusal(&opt), ("writer".into(), "nifti".into(), named));
+    let tiff = writer(r#"{"kind":"tiff","options":{}}"#);
+    assert_eq!(refusal(&tiff), ("writer".into(), "tiff".into(), None));
     let ds = text.replacen(r#""options":{},"roles""#, r#""options":{"a":1},"roles""#, 1);
     assert_eq!(
         refusal(&ds),

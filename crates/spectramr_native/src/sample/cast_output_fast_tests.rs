@@ -2,7 +2,7 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::Error;
 use super::super::super::core::half::F16;
 use super::super::super::core::strided::View;
-use super::super::cast_output::{Out, cast_threads};
+use super::super::cast_output::{CastNan, Out, cast_threads};
 
 /// Past `PAR_MIN_BYTES` of int16 output, so 4 threads split it.
 const N: usize = 700_000;
@@ -46,10 +46,26 @@ fn both<S: Copy, D: Copy + Default + PartialEq + std::fmt::Debug>(
     let typed = View::contiguous(&dense, vec![src.len()], item)?;
     let strided = View::new(&wide, 0, vec![src.len()], vec![2 * item as isize], item)?;
     let mut want = vec![D::default(); src.len()];
-    cast_threads(&strided, dt, false, out(&mut want), affine, 1)?;
+    cast_threads(
+        &strided,
+        dt,
+        false,
+        out(&mut want),
+        affine,
+        Some(CastNan::Raise),
+        1,
+    )?;
     for threads in [1, 4] {
         let mut got = vec![D::default(); src.len()];
-        cast_threads(&typed, dt, false, out(&mut got), affine, threads)?;
+        cast_threads(
+            &typed,
+            dt,
+            false,
+            out(&mut got),
+            affine,
+            Some(CastNan::Raise),
+            threads,
+        )?;
         assert!(bytes(&got) == bytes(&want), "{dt:?} at {threads} threads");
     }
     Ok(want)
@@ -102,7 +118,15 @@ fn a_nan_raises_the_element_path_message_at_any_thread_count() {
     let view = View::contiguous(&dense, vec![N], 8).unwrap();
     for threads in [1, 4] {
         let mut out = vec![0i16; N];
-        let e = cast_threads(&view, DType::F64, false, Out::I16(&mut out), None, threads);
+        let e = cast_threads(
+            &view,
+            DType::F64,
+            false,
+            Out::I16(&mut out),
+            None,
+            Some(CastNan::Raise),
+            threads,
+        );
         assert!(matches!(e, Err(Error::Value(m)) if m.starts_with("NaN has no int16")));
     }
 }
@@ -114,7 +138,16 @@ fn an_unaligned_view_takes_the_element_path_and_agrees() {
     shifted.extend(bytes(&f));
     let view = View::new(&shifted, 1, vec![f.len()], vec![8], 8).unwrap();
     let mut got = vec![0i16; f.len()];
-    cast_threads(&view, DType::F64, false, Out::I16(&mut got), None, 4).unwrap();
+    cast_threads(
+        &view,
+        DType::F64,
+        false,
+        Out::I16(&mut got),
+        None,
+        Some(CastNan::Raise),
+        4,
+    )
+    .unwrap();
     let want = both(&f, DType::F64, None, |d: &mut [i16]| Out::I16(d)).unwrap();
     assert_eq!(got, want);
 }

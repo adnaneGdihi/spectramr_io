@@ -10,6 +10,10 @@ use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
+/// The formats the plane's encoders write: `data/plane/writers/registry.py` refuses to register an
+/// encoder under any other name, and `plane_table()` lists them.
+pub const FORMATS: [&str; 7] = ["h5", "nifti", "nifti_gz", "npy", "npz", "png", "png_grid"];
+
 /// The write buffer between an encoder and the temp file.
 pub const BUF: usize = 1 << 20;
 

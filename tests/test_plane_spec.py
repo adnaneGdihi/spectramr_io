@@ -54,7 +54,12 @@ def test_rust_digest_equals_python_digest(spec, served):
 def test_the_minimal_spec_is_refused_at_its_first_unserved_entry(spec):
     with pytest.raises(PlaneRefused) as err:
         native.plane_spec_check(spec.to_bytes())
-    assert (err.value.area, err.value.kind) == ("rule", "writer.cast_nan")
+    first = min(spec.datasets[0]["options"])  # the family reads DatasetIndex options, not these
+    assert (err.value.area, err.value.kind, err.value.option) == (
+        "dataset",
+        "universal_fastmri_h5",
+        first,
+    )
 
 
 def test_byte_flips_and_key_order_are_refused(served):
@@ -120,4 +125,4 @@ def test_the_table_lists_every_degrade_row_and_the_rule_choices():
     refused = [k for k, r in table["degrade"].items() if r["status"] == "refused"]
     assert len(refused) == 5 and all(table["degrade"][k]["reason"] for k in refused)
     assert table["rule"]["undersample.mask_seed"]["options"] == ["42"]
-    assert "writer" not in table
+    assert set(table["writer"]) == {"h5", "nifti", "nifti_gz", "npy", "npz", "png", "png_grid"}
