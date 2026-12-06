@@ -2,12 +2,14 @@
 (``PngPairedDataset``) and 14 (``load_kspace_volume``'s reads and NEX merge): the owner through
 torch's ``DataLoader`` (worker processes) against the plane class through ``SubjectsLoader``
 (worker threads), batches returned as lists. Row 14 times the owner's merge against the plane item.
+``nifti`` is row 37 on the ``nifti_paired`` route (slice records of ``.nii.gz`` pairs), ``bids``
+row 2 (whole ``.nii.gz`` pairs).
 
 Synthetic data in a scratch directory. Each configuration runs in a fresh child; time is the median
 of 5 passes after one warm-up; peak is the child's VmHWM above its post-import level plus, for the
 owner, its largest worker's peak.
 
-    PYTHONPATH=<wheel>:src python native/profile/dataset_rows_c.py SCRATCH_DIR
+    PYTHONPATH=<wheel>:src python native/profile/dataset_rows_c.py SCRATCH_DIR [ROW ...]
 """
 
 from __future__ import annotations
@@ -53,7 +55,39 @@ def _write(root: Path) -> None:
                 f["ismrmrd_header"] = np.bytes_(_header(matrix=(256, 256)).encode())
 
 
+def _write_nifti(root: Path) -> None:
+    import nibabel as nib
+    import numpy as np
+
+    g = np.random.default_rng(1)
+    for field in ("64mT_data", "3T_data"):
+        for i in range(16):
+            d = root / "bids" / field / f"sub-{i:04d}" / "anat"
+            d.mkdir(parents=True)
+            x = g.integers(0, 4000, (128, 128, 32), np.int16)
+            nib.save(nib.Nifti1Image(x, np.eye(4)), str(d / f"sub-{i:04d}_T1w.nii.gz"))
+
+
 def _datasets(side: str, row: str, root: Path):
+    if row in ("nifti", "bids"):
+        from spectramr.data.datasets.bids_paired_dataset import build_bids_paired_index
+
+        index = build_bids_paired_index(root / "bids", contrasts=("T1w",))
+        if row == "bids":
+            from spectramr.data.datasets import bids_paired_dataset as o
+            from spectramr.data.plane.datasets import bids_paired as p
+
+            return (o if side == "owner" else p).BidsPairedDataset(index)
+        from spectramr.data.datasets import universal_dataset as o
+        from spectramr.data.plane.datasets import universal as p
+
+        recs = [
+            {"primary_path": r["input"], "target_path": r["target"], "slice_index": k}
+            for r in index
+            for k in range(32)
+        ]
+        kw = {"io_strategy": "nifti", "paired_io_strategy": "nifti", "load_sensitivity": False}
+        return (o if side == "owner" else p).UniversalMRIDataset(recs, **kw)
     if row == "slice":
         from spectramr.data.datasets import slice_dataset as o
         from spectramr.data.plane.datasets import slice_npy as p
@@ -118,7 +152,9 @@ def main() -> None:
     root = Path(sys.argv[1])
     if not root.exists():
         _write(root)
-    for row in ("slice", "png", "kspace"):
+    if not (root / "bids").exists():
+        _write_nifti(root)
+    for row in sys.argv[2:] or ("slice", "png", "kspace", "nifti", "bids"):
         for side in ("owner", "plane"):
             for workers in (0,) if row == "kspace" else (0, 4):
                 args = [sys.executable, __file__, "--child", side, row, str(workers), str(root)]

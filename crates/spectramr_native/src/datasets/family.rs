@@ -77,6 +77,16 @@ const REGISTRY: &[(&str, Build, Option<&Planned>)] = &[
         Some(&super::planned::UNIVERSAL),
     ),
     (
+        "universal_nifti",
+        build::<super::nifti_volume::UniversalNifti>,
+        Some(&super::planned::UNIVERSAL_NIFTI),
+    ),
+    (
+        "bids_paired",
+        build::<super::nifti_volume::BidsPaired>,
+        Some(&super::planned::BIDS_PAIRED),
+    ),
+    (
         "m4raw_repetition",
         build::<super::m4raw::M4Raw>,
         Some(&super::planned::M4RAW),

@@ -1364,7 +1364,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | # | dataset | file | fam | formats | item contract | pairing | status |
 |---|---|---|---|---|---|---|---|
 | 1 | BartKspaceDataset | bart_dataset.py:120 | G | `.cfl`/`.hdr` | file: `input`/`target` recon (1,H,W,1), `kspace` re/im, opt. `b0_map`/`b1_map` | target = input (clone) | planned (G, not started); the radial recon waits on `kernels/nufft` and will raise naming it |
-| 2 | BidsPairedDataset | bids_paired_dataset.py:144 | C | NIfTI | pair: `input` LF, `target` HF (1,X,Y,Z), `subject_id`, `contrast` | BIDS (subject, suffix) across fields | planned (C) |
+| 2 | BidsPairedDataset | bids_paired_dataset.py:144 | C | NIfTI | pair: `input` LF, `target` HF (1,X,Y,Z), `subject_id`, `contrast` | BIDS (subject, suffix) across fields | **ported** (`datasets/nifti_volume.rs`, family `bids_paired`), below; every option served; a non-NIfTI file raises by name |
 | 3 | CineMRIDataset | cine_dataset.py:119 | D | NIfTI, npy, pt | file: frames in channels (T,·,·,·), `frame_order`, `n_frames` | sibling by suffix, or self | planned (D) |
 | 4 | ContrastAwareSubjectBuilder | contrast_aware.py:67 | C | via IO strategy | builder of #5, #38 | record paths, swap | planned with #5 |
 | 5 | ContrastAwarePairedDataset | contrast_aware.py:271 | C | NIfTI | record: `input`, `target`, `has_target`, field pair | manifest; bidirectional swap | planned (C) |
@@ -1399,7 +1399,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 34 | RecordedSubjectsDataset | recorded_subjects.py:18 | I | in memory | base item + `split_records()` | — | Python by design: routing, returns the base dataset's item untouched |
 | 35 | SliceDataset | slice_dataset.py:80 | C | npy (2,H,W) | slice: `input` ULF, `target` HF (1,H,W,1) | channels of one file | **ported** for `.npy` (`datasets/slice_npy.rs`), below; the other `load_tensor_from_file` formats raise by name |
 | 36 | SliceVolumeDataset | slice_dataset.py:255 | I | wraps a volume dataset | K-slice window | (base, start) map | planned (I): the window is a selection on the base read |
-| 37 | UniversalMRIDataset | universal_dataset.py:133 | A | HDF5 (also NIfTI/DICOM routes) | record (file or slice), below | target = input | **ported** for `fastmri_h5`, every coil mode and the composable plan; `coil_map_source` (`keep_measurement`) served through the row-15 reader; raises kept: crop-or-pad (its line-support remap stage does not exist in Rust yet; FFT and crop do), `missing: estimate` on the map store, a loaded `sensitivity_path` (an HDF5 read the Rust readers cover; not done); nifti routes planned (D), dicom route (E) |
+| 37 | UniversalMRIDataset | universal_dataset.py:133 | A | HDF5 (also NIfTI/DICOM routes) | record (file or slice), below | target = input | **ported** for `fastmri_h5`, every coil mode and the composable plan; `coil_map_source` (`keep_measurement`) served through the row-15 reader; raises kept: crop-or-pad (its line-support remap stage does not exist in Rust yet; FFT and crop do), `missing: estimate` on the map store, a loaded `sensitivity_path` (an HDF5 read the Rust readers cover; not done); **ported** for `io_strategy: nifti` (the `nifti` and `nifti_paired` routes, `datasets/nifti_volume.rs`, family `universal_nifti`, below) with what those routes pass; dicom route planned (E) |
 | 38 | UnpairedDomainDataset | unpaired_domain_pair.py:28 | C | NIfTI | `input` A, `target` B | random B draw | planned (C), keyed draw |
 | 39 | VendorTaggedDataset | vendor_tagging.py:47 | I | wraps M4Raw | base + `vendor_id` | path → vendor | planned (I): `vendor_id` becomes an index stamp of the M4Raw core |
 | 40 | route table | registry.py:52, dataset_instantiator.py:83 | H | — | — | — | Python by design: routing, picks a class from configuration |
@@ -1407,8 +1407,9 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 42 | split modules | splits/*.py | H | — | — | — | Python by design: configuration, decides which records each split holds; serves no item |
 | 43 | staging | staging/*.py | H | filesystem | — | — | Python by design: copies files before the run; serves no item |
 
-Counts: ported 13 (rows 16 and 37, partial; rows 17 and 20, the draws of row 16; rows 15, 18 and
-19, its stores; rows 14, 21, 22, 23, 31 and 35, row 35 for `.npy` only), planned 24, Python by
+Counts: ported 14 (rows 16 and 37, partial, row 37 for `fastmri_h5` and `nifti`; rows 17 and 20,
+the draws of row 16; rows 15, 18 and 19, its stores; rows 2, 14, 21, 22, 23, 31 and 35, row 35 for
+`.npy` only), planned 23, Python by
 design 6 (rows 6, 9, 34, 40, 42, 43: configuration, routing or a type, with no per-item data
 work), not portable 0. Rows 1 and 13 wait on `kernels/nufft` for their adjoint only.
 
@@ -1420,7 +1421,10 @@ and `refuse_unbuilt` still refuses. `family::parse` refuses a listed option befo
 other, so a real index that carries one raises the same `NotImplementedError`; a name a family
 does not list raises `ValueError`. Listed: `UniversalMRIDataset` (`io_strategy` other than
 `fastmri_h5`, `paired_io_strategy`, `image_domain_crop_or_pad`, `coil_map_source` with
-`missing='estimate'`, a loaded `sensitivity_path`); `M4RawRepetitionDataset` (the cross-contrast
+`missing='estimate'`, a loaded `sensitivity_path`); `UniversalMRIDataset` on `nifti`
+(`universal_nifti`: a non-nifti `paired_io_strategy`, a coil mode other than `none`, a
+`coil_plan`, a map store, a loaded `sensitivity_path`, a non-NIfTI file); `BidsPairedDataset` (a
+non-NIfTI file); `M4RawRepetitionDataset` (the cross-contrast
 route, the r2r target modes, `nex_registration` without a shift store, `coil_maps_missing:
 estimate`, a published covariance without a store, `substitute_unreadable_groups`, the loader's
 snapshot records); `SliceDataset` (a non-`.npy` file). Two refusals stay in Python because they
@@ -1724,11 +1728,45 @@ plane. Items/s, with the main process's peak above its post-import level in MiB.
 | 35 `SliceDataset` | 5547 (6.2) | 1925 (1.9) | 9527 (6.0) | 16542 (18.8) |
 | 31 `PngPairedDataset` | 1226 (6.5) | 1774 (1.7) | 3230 (5.8) | 10882 (19.1) |
 | 14 merge per content | 4.7 (334) | - | 9.3 (256) | - |
+| 37 `nifti_paired`, slice records | 142 (3.9) | 363 (2.1) | 268 (2.7) | 958 (9.7) |
+| 2 `BidsPairedDataset`, whole pairs | 85 (36.6) | 192 (1.9) | 124 (36.6) | 314 (83.0) |
 
-Row 14 times the owner's reads and `nex_merge` against the plane item; ESPIRiT, which follows on
+The NIfTI rows (a second run of the same script, 2026-12-06, median of 5): 16 pairs of
+`(128, 128, 32)` int16 `.nii.gz`; row 37 serves 512 slice records of pairs (each a gzip
+inflate up to the slice on both sides, read cache off), row 2 the 16 whole pairs. Row 14 times the owner's reads and `nex_merge` against the plane item; ESPIRiT, which follows on
 both sides, is not timed. The owner's worker-process peaks were not separated from the parent's
 pages (`RUSAGE_CHILDREN` reports the forked parent's ~770 MiB), so they are not compared. Not
 measured: a second run, cold page cache, the cluster.
+
+**Row 37 on `nifti`, and row 2** (`datasets/nifti_volume.rs`). The routes `nifti` and
+`nifti_paired` build `UniversalMRIDataset(io_strategy="nifti", paired_io_strategy="nifti" or
+None)`; the plane shell picks the `universal_nifti` family for `io_strategy` `nifti` or
+`paired_nifti` (the factory's two names for `NiftiStrategy`). The item reads the entry's file
+through the NIfTI reader (`core::nifti_source`), whole or `(Ellipsis, slice_index)` on the last
+on-disk axis, and a paired entry's `target` link with the same selection; it holds the read as
+`.to(float_dtype(stored))` (a complex file keeps its real part, torch's cast), lays it out as
+`NiftiStrategy.load` does (`(X, Y)` -> `(1, X, Y, 1)`; `(X, Y, Z)` -> `(1, X, Y, Z)`, or after a
+slice `(X, Y, C)` -> `(C, X, Y, 1)`; `(X, Y, Z, C)` -> `(C, X, Y, Z)`, one `permute_bytes` from
+the reader's Fortran order). Keys in the owner's order: `kspace_scale` float32 0-d 1.0, `image`
+(the header affine), `kspace` (a new image over the same tensor), `input` (the same object),
+`target` (its own file, keeping its own affine when `np.allclose` to the primary's, else the
+primary's, as `_enforce_consistent_affines`; or a new image over the primary), then the row-37
+stamps (`physics`, `source_path`, `has_target`, `path`, `file_id`, ...). No `voxel_spacing_mm`
+(the strategy returns no header). Refused by name: a 5-D or wider read (the owner serves
+`tensor[0]` of it), and at construction what the routes never pass (above) and a file that is not
+`.nii`/`.nii.gz` (the owner's facade would read it as its own format). `image_domain_crop_or_pad`
+raises the owner's `ValueError` text at construction instead of at the item. `BidsPairedDataset`
+reads each record's `input` and `target` whole the same way, with the identity affine on both (the
+owner passes none), then `subject_id` and `contrast`. Bitwise against the owners for 2-D to 4-D
+files, whole and sliced, int16, uint8, uint16, float32, float64, scaled int16 and complex64,
+`.nii` and `.nii.gz`, paired and unpaired, in all four precision modes, and the loader's thread
+count (0, 1, 4) changes nothing (`test_universal_nifti.py`, `test_bids_paired.py`). No float64
+scaling site: `NiftiStrategy` scales a slice in float64 and rounds once to float32, which the
+reader reproduces; it never returns `get_fdata` float64.
+
+The config route `npy_slice` is row 35: `_create_npy_slice_dataset` builds `SliceDataset`, which
+the plane serves under its family name `slice_npy`. No registry maps a `dataset_type` to a family
+(the plane is not wired), so nothing refuses `npy_slice` as an unknown kind; no alias was added.
 
 ### Owner decisions (dataset classes)
 
@@ -1751,6 +1789,12 @@ for a ruling:
 - **M4Raw split key.** `record_split_key` (`splits/split_utils.py:74`) keys an M4Raw file on its
   own name (no `sub-` label), so a split keyed on it would put one patient's T1 and FLAIR on different
   sides; the plane index groups by patient id. Not changed here (the split stays with its owner).
+- **NIfTI slice of a 4-D file.** `NiftiStrategy.load` (`io_strategies.py:419`) slices
+  `(Ellipsis, slice_index)`, the last on-disk axis, which on a 4-D `(X, Y, Z, C)` file is `C`, not
+  the depth its comment names; the item is `(Z, X, Y, 1)` of channel `k`. A slice of a 2-D file
+  is 1-D and fails in the image constructor. Both reproduced (the second raises).
+- **Complex NIfTI.** The strategy's `.to(float_dtype(stored))` drops the imaginary part (torch warns);
+  reproduced.
 - **Contrast-less file names.** The plane refuses one at construction; the owner at the item.
 - **Chain-owned options the owner ignores.** The owners' `UniversalMRIDataset` and
   `M4RawRepetitionDataset` accept `num_virtual_coils`, `kspace_percentile` and `log_scaling`

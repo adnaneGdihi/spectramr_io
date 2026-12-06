@@ -1,0 +1,211 @@
+//! The item of `UniversalMRIDataset` on its `nifti` strategy (`NiftiStrategy.load`, then
+//! `FastMRISubjectBuilder.build` with coil mode `none`): the `nifti` and `nifti_paired` routes.
+//!
+//! - Read: the NIfTI reader (`core::nifti_source`) with the entry's slice as `(Ellipsis, k)` on
+//!   the last on-disk axis, so a slice item decodes that run only; a paired entry reads its
+//!   `target` link with the same selection.
+//! - Held dtype: `.to(float_dtype(stored))`; a complex file keeps its real part, as torch's
+//!   complex-to-real cast does (the owner's, reproduced).
+//! - Layout, the owner's: `(X, Y)` -> `(1, X, Y, 1)`; `(X, Y, Z)` -> `(1, X, Y, Z)`, or after a
+//!   slice `(X, Y, C)` -> `(C, X, Y, 1)`; `(X, Y, Z, C)` -> `(C, X, Y, Z)`. A slice of a 4-D file
+//!   indexes its last axis `C`, not `Z` (the owner's). Rank 5 and above is refused by name.
+//! - Affines: the primary's header affine; the target keeps its own when `np.allclose` to it,
+//!   else takes the primary's (`_enforce_consistent_affines`).
+//!
+//! `BidsPairedDataset` (family `bids_paired`) reads the same way, whole, with the identity affine
+//! on both images (the owner passes none), then `subject_id` and `contrast`.
+//!
+//! Equivalence: bitwise (a read, a cast and a permutation). Peak memory: the read selection plus
+//! one converted copy per image.
+
+use super::super::core::dtype::DType;
+use super::super::core::error::{Error, Result};
+use super::super::core::geometry::Affine;
+use super::super::core::nifti_data::Opened;
+use super::super::core::reader::Reader;
+use super::super::core::select::{Ax, Form, Selector};
+use super::super::sample::layout::permute_bytes;
+use super::super::sample::precision::PrecisionPlan;
+use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
+use super::family::{Family, Key};
+use super::held::held;
+use super::index::Entry;
+use super::item::{Item, Link};
+use super::options::Options;
+use super::steps::stamp;
+use std::path::Path;
+
+fn select(slice: Option<i64>) -> Selector {
+    let (items, form, repr) = match slice {
+        Some(k) => (
+            vec![Ax::Ellipsis, Ax::Int(k)],
+            Form::Tuple,
+            format!("(Ellipsis, {k})"),
+        ),
+        None => (Vec::new(), Form::None, "None".into()),
+    };
+    Selector {
+        items,
+        form,
+        repr,
+        key: None,
+    }
+}
+
+/// The real part of a complex array (torch's complex-to-real cast); a real array as it is.
+fn real_part(a: Array<'static>) -> Result<Array<'static>> {
+    let (part, to) = match a.dtype() {
+        DType::C64 => (4, DType::F32),
+        DType::C128 => (8, DType::F64),
+        _ => return Ok(a),
+    };
+    let mut out = Array::zeros_of(to, a.shape())?;
+    for (o, c) in out
+        .bytes_mut()?
+        .chunks_exact_mut(part)
+        .zip(a.bytes().chunks_exact(2 * part))
+    {
+        o.copy_from_slice(&c[..part]);
+    }
+    Ok(out)
+}
+
+/// The owner's `(C, X, Y, D)` shape and the permutation of the reversed on-disk axes reaching it.
+fn layout(disk: &[usize], sliced: bool) -> Result<([usize; 4], Vec<usize>)> {
+    Ok(match *disk {
+        [x, y] => ([1, x, y, 1], vec![1, 0]),
+        [x, y, z] if !sliced => ([1, x, y, z], vec![2, 1, 0]),
+        [x, y, c] => ([c, x, y, 1], vec![0, 2, 1]),
+        [x, y, z, c] => ([c, x, y, z], vec![0, 3, 2, 1]),
+        [_] => {
+            return Err(Error::Value(format!(
+                "a NIfTI read of shape {disk:?} is not an image of 2 to 4 axes"
+            )));
+        }
+        _ => {
+            return Err(Error::Unsupported(format!(
+                "plane UniversalMRIDataset: a {}-D NIfTI read (shape {disk:?}) is not ported yet \
+                 (data/datasets/universal_dataset.py serves its first row); see the port table \
+                 in native/README.md.",
+                disk.len()
+            )));
+        }
+    })
+}
+
+/// One file's selection as the owner's held, laid-out tensor, with the header affine.
+pub(super) fn volume(
+    path: &str,
+    slice: Option<i64>,
+    plan: &PrecisionPlan,
+) -> Result<(Array<'static>, Affine)> {
+    let src = Opened::open(Path::new(path), &select(slice))?;
+    let affine = src.header.affine()?;
+    let lay = src.layout();
+    let (shape, perm) = layout(&lay.shape, slice.is_some())?;
+    let rev: Vec<usize> = lay.shape.iter().rev().copied().collect();
+    let mut raw = Array::zeros_of(lay.dtype, &rev)?;
+    src.read_into(raw.bytes_mut()?)?;
+    let to = plan.float_dtype(lay.dtype);
+    let x = held(real_part(raw)?, to)?;
+    let mut out = Array::zeros_of(to, &shape)?;
+    permute_bytes(x.bytes(), to.size(), &rev, &perm, out.bytes_mut()?, 1)?;
+    Ok((out, affine))
+}
+
+/// `np.allclose(a, b)`: `|a - b| <= 1e-8 + 1e-5 * |b|` everywhere.
+fn allclose(a: &Affine, b: &Affine) -> bool {
+    a.iter()
+        .flatten()
+        .zip(b.iter().flatten())
+        .all(|(x, y)| (x - y).abs() <= 1e-8 + 1e-5 * y.abs())
+}
+
+/// `UniversalMRIDataset` on `nifti`: the precision plan.
+pub struct UniversalNifti {
+    plan: PrecisionPlan,
+}
+
+impl Family for UniversalNifti {
+    fn parse(o: &Options<'_>) -> Result<Self> {
+        Ok(UniversalNifti {
+            plan: o.precision()?,
+        })
+    }
+
+    fn item(&self, _i: usize, e: &Entry, _key: &Key) -> Result<Item> {
+        let (x, affine) = volume(&e.path, e.slice, &self.plan)?;
+        let scale = Meta::Floats {
+            shape: Vec::new(),
+            values: vec![1.0],
+            f32: true,
+        };
+        let image = Image::new(x, Some(affine), Kind::Scalar, Domain::Image)?;
+        let mut slots = vec![
+            ("kspace_scale".to_owned(), Slot::Meta(scale)),
+            ("image".to_owned(), Slot::Image(image)),
+        ];
+        let mut links = vec![
+            Link::shared("kspace", "image"),
+            Link::same("input", "image"),
+        ];
+        match e.links.iter().find(|(r, _)| r == "target") {
+            Some((_, path)) => {
+                let (t, own) = volume(path, e.slice, &self.plan)?;
+                let a = if allclose(&own, &affine) { own } else { affine };
+                let target = Image::new(t, Some(a), Kind::Scalar, Domain::Image)?;
+                slots.push(("target".to_owned(), Slot::Image(target)));
+            }
+            None => links.push(Link::shared("target", "image")),
+        }
+        let mut order: Vec<String> = ["kspace_scale", "image", "kspace", "input", "target"]
+            .map(String::from)
+            .to_vec();
+        stamp(&mut slots, &mut order, &e.meta);
+        Ok(Item {
+            subject: Subject::new(slots)?,
+            links,
+            order,
+            plain: Vec::new(),
+            notes: Vec::new(),
+        })
+    }
+}
+
+/// `BidsPairedDataset`: the precision plan.
+pub struct BidsPaired {
+    plan: PrecisionPlan,
+}
+
+impl Family for BidsPaired {
+    fn parse(o: &Options<'_>) -> Result<Self> {
+        Ok(BidsPaired {
+            plan: o.precision()?,
+        })
+    }
+
+    fn item(&self, _i: usize, e: &Entry, _key: &Key) -> Result<Item> {
+        let target = e
+            .links
+            .iter()
+            .find(|(r, _)| r == "target")
+            .ok_or_else(|| Error::Value(format!("BIDS pair entry {}: no target", e.path)))?;
+        let image = |path: &str| -> Result<Slot<'static>> {
+            let (x, _) = volume(path, None, &self.plan)?;
+            Image::new(x, None, Kind::Scalar, Domain::Image).map(Slot::Image)
+        };
+        let mut slots = vec![
+            ("input".to_owned(), image(&e.path)?),
+            ("target".to_owned(), image(&target.1)?),
+        ];
+        let mut order = vec!["input".to_owned(), "target".to_owned()];
+        stamp(&mut slots, &mut order, &e.meta);
+        Ok(Item {
+            subject: Subject::new(slots)?,
+            links: Vec::new(),
+            order,
+            plain: Vec::new(),
+            notes: Vec::new(),
+        })
+    }
+}

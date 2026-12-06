@@ -19,6 +19,43 @@ pub const UNIVERSAL: Planned = Planned {
     ],
 };
 
+/// `UniversalMRIDataset` on `nifti` (`universal_nifti`): what `_create_nifti_universal` never
+/// passes, and a file the NIfTI reader does not decode.
+pub const UNIVERSAL_NIFTI: Planned = Planned {
+    class: "UniversalMRIDataset",
+    owner: "universal_dataset.py",
+    options: &[
+        (
+            "paired_io_strategy",
+            "paired_io_strategy={value} under io_strategy='nifti'",
+        ),
+        (
+            "coil_processing_mode",
+            "coil_processing_mode={value} under io_strategy='nifti'",
+        ),
+        ("coil_plan", "a coil_plan under io_strategy='nifti'"),
+        ("coil_maps", "coil_map_source under io_strategy='nifti'"),
+        (
+            "sensitivity_path",
+            "loading sensitivity_path under io_strategy='nifti'",
+        ),
+        (
+            "file_format",
+            "a {value} file under io_strategy='nifti' (only .nii and .nii.gz are read)",
+        ),
+    ],
+};
+
+/// `BidsPairedDataset` (`bids_paired`): the owner's `NiftiStrategy` reads other formats too.
+pub const BIDS_PAIRED: Planned = Planned {
+    class: "BidsPairedDataset",
+    owner: "bids_paired_dataset.py",
+    options: &[(
+        "file_format",
+        "a {value} file (only .nii and .nii.gz are read)",
+    )],
+};
+
 /// `M4RawRepetitionDataset` (`m4raw_repetition`).
 pub const M4RAW: Planned = Planned {
     class: "M4RawRepetitionDataset",
