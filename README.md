@@ -1780,7 +1780,8 @@ snapshot records); `SliceDataset` (a non-`.npy` file); `BartKspaceDataset` (a no
 `sampling`). Two refusals stay in Python because they
 depend on store contents only the owner's stores see at construction: a shift-store miss under
 `nex_shifts_missing: estimate` and a covariance-store miss under `noise_covariance_missing: fit`
-(`plane/datasets/m4raw.py::_stored`, the `_refusal.planned` text). Texts are pinned per option
+(`plane/datasets/m4raw.py::_stored`; `_refusal.planned` asks `family::not_ported` for the text).
+Texts are pinned per option
 (`tests/unit/data/plane/datasets/test_planned.py`).
 
 **Row 37, `fastmri_h5`** (`datasets/kspace_h5.rs`, `spacing.rs`). Item keys in the owner's order:
