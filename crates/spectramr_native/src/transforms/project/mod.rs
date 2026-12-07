@@ -29,6 +29,7 @@ pub mod loader_mask;
 pub mod marker;
 pub mod mask_gen;
 pub mod motion_blur;
+pub mod mrf_spiral;
 pub mod multi_echo;
 pub mod noise_gate;
 pub mod non_cartesian;
