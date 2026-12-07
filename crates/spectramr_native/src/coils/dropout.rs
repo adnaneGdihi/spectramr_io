@@ -130,22 +130,30 @@ pub fn dropout_keep_stream(
     Ok(fired)
 }
 
+/// `CoilSubset.__init__`'s rule for `keep`: not empty, no index below zero, no repeat.
+pub fn keep_ok<T: Copy + PartialOrd + Default>(indices: &[T]) -> bool {
+    !indices.is_empty()
+        && indices.iter().all(|&i| i >= T::default())
+        && indices
+            .iter()
+            .enumerate()
+            .all(|(n, v)| !indices[..n].contains(v))
+}
+
+/// Its refusal; `shown` is the list as the caller prints it.
+pub fn keep_error(shown: &str) -> Error {
+    Error::Value(format!(
+        "coil_subset keep must be unique indices >= 0, got {shown}."
+    ))
+}
+
 /// `CoilSubset`: the fixed `indices` (unique, below the served count) kept.
 pub fn subset_keep(indices: &[usize], keep: &mut [bool]) -> Result<()> {
     let coils = keep.len();
-    let mut seen = vec![false; coils.max(indices.iter().max().map_or(0, |m| m + 1))];
-    for &i in indices {
-        if seen[i] {
-            return Err(Error::Value(format!(
-                "coil_subset keep must be unique indices >= 0, got {indices:?}."
-            )));
-        }
-        seen[i] = true;
+    if !keep_ok(indices) {
+        return Err(keep_error(&format!("{indices:?}")));
     }
     match indices.iter().max() {
-        None => Err(Error::Value(
-            "coil_subset keep must be unique indices >= 0, got [].".into(),
-        )),
         Some(&m) if m >= coils => Err(Error::Value(format!(
             "data.coils.eval_keep={m} is not below the {coils} coils the subject serves."
         ))),

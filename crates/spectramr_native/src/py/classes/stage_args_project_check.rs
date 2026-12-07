@@ -4,7 +4,7 @@
 
 use super::super::super::coils::compress::Solver;
 use super::super::super::coils::dropout::{
-    min_coils_error, min_coils_ok, probability_error, probability_ok,
+    keep_error, keep_ok, min_coils_error, min_coils_ok, probability_error, probability_ok,
 };
 use super::super::super::sample::pyrepr;
 use super::super::super::transforms::project::slice_profile::Profile;
@@ -72,16 +72,9 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
                 .try_iter()?
                 .map(|i| int(&i?))
                 .collect::<PyResult<_>>()?;
-            let unique = indices
-                .iter()
-                .enumerate()
-                .all(|(i, v)| !indices[..i].contains(v));
-            if indices.is_empty() || indices.iter().any(|&i| i < 0) || !unique {
+            if !keep_ok(&indices) {
                 let shown = builtins.getattr("list")?.call1((&keep,))?;
-                return Err(PyValueError::new_err(format!(
-                    "coil_subset keep must be unique indices >= 0, got {}.",
-                    shown.str()?
-                )));
+                return Err(err(keep_error(&shown.str()?.to_string())));
             }
             let reference = get(options, "reference")?;
             let known = match reference.extract::<String>() {
