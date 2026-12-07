@@ -43,6 +43,7 @@ mod magic;
 mod metal;
 mod motion;
 mod noise;
+mod offres;
 mod phase;
 mod receive;
 mod regional;
@@ -60,6 +61,8 @@ mod tests;
 mod tests_coils;
 #[cfg(test)]
 mod tests_lines;
+#[cfg(test)]
+mod tests_offres;
 #[cfg(test)]
 mod tests_ops;
 #[cfg(test)]

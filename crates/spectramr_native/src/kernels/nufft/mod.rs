@@ -32,17 +32,24 @@
 //! K0 K1` (the column pass's copy when threaded), plan `= M (12 + 8 J) + 4 (K0 + N0 + N1)` bytes
 //! (`Plan::bytes`), and while it is built the per-run taps and their joined copy coexist, `M (8 +
 //! 8 J)` more. Density compensation adds `16 M J + 8 K0 K1` (complex taps and its own grid).
+//! The Toeplitz normal operator (`toeplitz`) holds `8 (2 N0)(2 N1)` bytes; its build and apply
+//! costs are in its module doc.
 
 pub mod dcf;
 pub mod ops;
 pub mod plan;
 pub mod spread;
+pub mod toeplitz;
 pub mod window;
 
 pub use dcf::pipe_dcf_into;
-pub use ops::{adjoint_into, forward_into};
+pub use ops::{adjoint_into, forward_into, image_to_grid};
+pub use spread::interp_at;
 pub use plan::{Geometry, Plan};
+pub use toeplitz::Toeplitz;
 pub use window::Window;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_toeplitz;

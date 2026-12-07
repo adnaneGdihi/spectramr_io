@@ -9,7 +9,7 @@ type C32 = Complex<f32>;
 type C64 = Complex<f64>;
 
 /// Deterministic values in [-1, 1).
-fn noise(n: usize, seed: u64) -> Vec<f32> {
+pub(super) fn noise(n: usize, seed: u64) -> Vec<f32> {
     let mut s = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
     (0..n)
         .map(|_| {
@@ -21,19 +21,19 @@ fn noise(n: usize, seed: u64) -> Vec<f32> {
         .collect()
 }
 
-fn complex(n: usize, seed: u64) -> Vec<C32> {
+pub(super) fn complex(n: usize, seed: u64) -> Vec<C32> {
     let (a, b) = (noise(n, seed), noise(n, seed + 1));
     a.into_iter().zip(b).map(|(r, i)| C32::new(r, i)).collect()
 }
 
-fn traj(m: usize, seed: u64) -> (Vec<f32>, Vec<f32>) {
+pub(super) fn traj(m: usize, seed: u64) -> (Vec<f32>, Vec<f32>) {
     let s = std::f32::consts::PI;
     let f = |v: Vec<f32>| v.into_iter().map(|x| x * s).collect();
     (f(noise(m, seed)), f(noise(m, seed + 7)))
 }
 
 /// The exact non-uniform DFT in float64.
-fn nudft(x: &[C32], (n0, n1): (usize, usize), k0: &[f32], k1: &[f32]) -> Vec<C64> {
+pub(super) fn nudft(x: &[C32], (n0, n1): (usize, usize), k0: &[f32], k1: &[f32]) -> Vec<C64> {
     let (c0, c1) = ((n0 / 2) as f64, (n1 / 2) as f64);
     k0.iter()
         .zip(k1)
@@ -51,7 +51,7 @@ fn nudft(x: &[C32], (n0, n1): (usize, usize), k0: &[f32], k1: &[f32]) -> Vec<C64
         .collect()
 }
 
-fn rel_peak(got: &[C32], want: &[C64]) -> f64 {
+pub(super) fn rel_peak(got: &[C32], want: &[C64]) -> f64 {
     let peak = want.iter().map(|v| v.norm()).fold(0.0, f64::max);
     got.iter()
         .zip(want)

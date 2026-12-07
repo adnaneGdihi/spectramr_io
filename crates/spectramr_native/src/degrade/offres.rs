@@ -1,0 +1,200 @@
+//! D59 `offres_blur_noncartesian` (`catalogue/sequence_offres.py::offres_blur_volume` on a one-slice
+//! volume, family iv), image space: the change off-resonance makes to the gridding reconstruction
+//! of a golden-angle radial readout, `out = x + A0^H W (s_df - s_0) / g`. `s_df` is the owner's
+//! `TimeSegmentedNUFFT` forward with `L = max(2, ceil(16 max_cycles θ) + 1)` segments: per segment
+//! `l` the image times `exp(-i ω τ_l)` is gridded (`kernels::nufft::image_to_grid`) and read at the
+//! samples its hat weight reaches (`interp_at`), the weights `relu(1 - |t - τ_l| / (Δτ + 1e-8))`
+//! normalised by `sum + 1e-8` in the owner's float32 order, accumulated per sample in segment
+//! order; `s_0` and `A0^H W` are the plain forward and the weighted adjoint of the one NUFFT. The
+//! trajectory is `masks::traj::golden_angle_radial` (`ceil(π/2 max(H, W))` spokes of `max(H, W)`
+//! samples by default), `t` the readout time with `t = 0` at the spoke centre, `W` the ramp DCF
+//! (`masks::traj::ramp_dcf`), `g` the on-resonance point response at the centre (the same pair on
+//! a centred impulse), `ω = 2π max_cycles θ / T_ro` times the unit-peak smooth field
+//! (`smooth::smooth_field`, 4 modes, 1.5 cycles), one per sample, shared by the coils.
+//!
+//! Draw `rand`: 16 uniforms per sample (the owner's `per_sample_rand(B, 4, 4)` on the generator
+//! `derive_axis_seed(seed, "offres_b0")`); natively the call's stream at that layout. The field is
+//! drawn before the θ = 0 shortcut, as the owner draws it. Served options: `t_ro_ms`, `n_spokes`,
+//! `samples_per_spoke`, `max_cycles`; `b0_map_hz`, `trajectory` and `readout_times_s` (tensors)
+//! are refused by name unless `None`. Equivalence: allclose; the tolerance is set on the change
+//! `out - x` against the exact time-segmented operator (`native/README.md`, D59). A non-finite
+//! pixel spreads through the NUFFT to the whole slice, as with the owner. Peak memory: the plan
+//! (`Plan::bytes`), one grid `8 (2H)(2W)`, three sample vectors `8 M` and the segment indices.
+
+use super::super::core::error::{Error, Result};
+use super::super::kernels::nufft::{
+    Geometry, Plan, adjoint_into, forward_into, image_to_grid, interp_at,
+};
+use super::super::masks::traj::{golden_angle_radial, linspace_f32, ramp_dcf};
+use super::draws::Kind;
+use super::smooth::smooth_field;
+use super::{Applied, C32, Ctx, Opt};
+
+const MAX_CYCLES: f64 = 2.0;
+const DEFAULT_T_RO_MS: f64 = 5.0;
+/// More segments than this is refused (the owner would allocate them).
+const MAX_SEGMENTS: f64 = 1_048_576.0;
+const PI32: f32 = std::f32::consts::PI;
+
+/// The owner's tensor options, served only as `None`.
+fn refuse_unserved(ctx: &Ctx) -> Result<()> {
+    for name in ["b0_map_hz", "trajectory", "readout_times_s"] {
+        if !matches!(ctx.opt_raw(name), None | Some(Opt::Null)) {
+            return Err(Error::Value(format!(
+                "offres_blur_noncartesian: {name} is not served natively (the default \
+                 golden-angle trajectory and the seeded field are); pass None"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// `n_spokes` / `samples_per_spoke` as given (`None` when absent), as an integer.
+fn count(ctx: &Ctx, name: &str) -> Result<Option<i64>> {
+    match ctx.opt_raw(name) {
+        None | Some(Opt::Null) => Ok(None),
+        Some(Opt::Int(v)) => Ok(Some(*v)),
+        Some(Opt::Bool(b)) => Ok(Some(i64::from(*b))),
+        Some(Opt::Num(v)) if v.fract() == 0.0 && v.abs() < 1e15 => Ok(Some(*v as i64)),
+        Some(v) => Err(Error::Value(format!(
+            "offres_blur_noncartesian: {name} must be an integer or None, got {}",
+            v.py_repr()
+        ))),
+    }
+}
+
+/// `T_ro` in seconds, as `_trajectory` checks `t_ro_ms`.
+fn t_ro_s(ctx: &Ctx) -> Result<f64> {
+    let ms = match ctx.opt_raw("t_ro_ms") {
+        None | Some(Opt::Null) => DEFAULT_T_RO_MS,
+        Some(Opt::Num(v)) if *v > 0.0 => *v,
+        Some(Opt::Int(v)) if *v > 0 => *v as f64,
+        Some(v) => {
+            return Err(Error::Value(format!(
+                "t_ro_ms must be positive, got {}",
+                v.py_repr()
+            )));
+        }
+    };
+    Ok(ms * 1e-3)
+}
+
+/// The bins `τ` and, per segment, `(readout position, weight)` for the positions its hat weight
+/// reaches, ascending.
+pub(super) fn segment_weights(times: &[f32], l: usize) -> (Vec<f32>, Vec<Vec<(usize, f32)>>) {
+    let lo = times.iter().copied().fold(f32::INFINITY, f32::min);
+    let hi = times.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let tau = linspace_f32(lo, hi, l);
+    let step = (tau[1] - tau[0]) + 1e-8f32;
+    let mut by_seg = vec![Vec::new(); l];
+    for (p, &t) in times.iter().enumerate() {
+        // Only the bins within one step of t can weigh; every other weight is relu's 0.
+        let near = (((t - lo) / step).floor() as i64).clamp(0, l as i64 - 1) as usize;
+        let cand = near.saturating_sub(2)..(near + 3).min(l);
+        let w: Vec<(usize, f32)> = cand
+            .map(|s| (s, (1.0 - (t - tau[s]).abs() / step).max(0.0)))
+            .collect();
+        let sum: f32 = w.iter().map(|&(_, v)| v).sum::<f32>() + 1e-8f32;
+        for (s, v) in w.into_iter().filter(|&(_, v)| v != 0.0) {
+            by_seg[s].push((p, v / sum));
+        }
+    }
+    (tau, by_seg)
+}
+
+pub(super) fn offres_blur(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let [b, c, h, w] = ctx.shape;
+    refuse_unserved(ctx)?;
+    let t_ro = t_ro_s(ctx)?;
+    let n = h.max(w) as i64;
+    let sps = count(ctx, "samples_per_spoke")?.unwrap_or(n);
+    let default_spokes = (std::f64::consts::PI / 2.0 * n as f64).ceil() as i64;
+    let spokes = count(ctx, "n_spokes")?.unwrap_or(default_spokes);
+    if sps < 2 || spokes < 1 {
+        return Err(Error::Value(format!(
+            "n_spokes >= 1 and samples_per_spoke >= 2 required, got {spokes}, {sps}"
+        )));
+    }
+    let max_cycles = ctx.opt("max_cycles", MAX_CYCLES)?;
+    let u = ctx.draw("rand", Kind::Uniform, b, 16)?;
+    // The owner draws before its θ = 0 return; an unscoped call raises here at any θ.
+    u.sample(0)?;
+    if ctx.theta == 0.0 {
+        return Ok(Applied::Identity);
+    }
+    let cycles = max_cycles * ctx.theta;
+    let segs = (16.0 * cycles).ceil() + 1.0;
+    if !segs.is_finite() || segs > MAX_SEGMENTS {
+        return Err(Error::Value(format!(
+            "offres_blur_noncartesian: max_cycles theta = {cycles} gives {segs} time segments, \
+             not a served count"
+        )));
+    }
+    let l = (segs as usize).max(2);
+    let (sps, spokes) = (sps as usize, spokes as usize);
+    if sps.checked_mul(spokes).is_none_or(|m| m > u32::MAX as usize) {
+        return Err(Error::Value(format!(
+            "offres_blur_noncartesian: {spokes} spokes of {sps} samples overflow the trajectory"
+        )));
+    }
+    let traj = golden_angle_radial(sps, spokes);
+    let plan = Plan::new(Geometry::owner_default(h, w)?, &traj.kx, &traj.ky, ctx.threads)?;
+    let dcf = ramp_dcf(&traj, spokes);
+    let two_pi = (2.0 * std::f64::consts::PI) as f32;
+    let times: Vec<f32> = linspace_f32(-PI32, PI32, sps)
+        .into_iter()
+        .map(|v| v / two_pi * t_ro as f32)
+        .collect();
+    let (tau, by_seg) = segment_weights(&times, l);
+    let idx: Vec<Vec<u32>> = by_seg
+        .iter()
+        .map(|seg| {
+            (0..spokes)
+                .flat_map(|s| seg.iter().map(move |&(p, _)| (s * sps + p) as u32))
+                .collect()
+        })
+        .collect();
+    let (m, hw, t) = (plan.samples(), h * w, ctx.threads);
+    let gain = {
+        let mut delta = vec![C32::new(0.0, 0.0); hw];
+        delta[(h / 2) * w + w / 2] = C32::new(1.0, 0.0);
+        let mut y = vec![C32::new(0.0, 0.0); m];
+        forward_into(&plan, &delta, &mut y, t)?;
+        adjoint_into(&plan, &y, Some(&dcf), &mut delta, t)?;
+        delta[(h / 2) * w + w / 2].re
+    };
+    let scale = (2.0 * std::f64::consts::PI * (cycles / t_ro)) as f32;
+    let mut grid = vec![C32::new(0.0, 0.0); plan.geo.grid_len()];
+    let (mut tmp, mut rec) = (vec![C32::new(0.0, 0.0); hw], vec![C32::new(0.0, 0.0); hw]);
+    let (mut acc, mut y0) = (vec![C32::new(0.0, 0.0); m], vec![C32::new(0.0, 0.0); m]);
+    let mut kbin = vec![C32::new(0.0, 0.0); idx.iter().map(Vec::len).max().unwrap_or(0)];
+    for s in 0..b {
+        let omega: Vec<f32> = smooth_field(&u.sample(s)?, 1.5, h, w, t)?
+            .into_iter()
+            .map(|v| scale * v)
+            .collect();
+        for x in buf[s * c * hw..][..c * hw].chunks_exact_mut(hw) {
+            acc.fill(C32::new(0.0, 0.0));
+            for ((seg, ix), &tl) in by_seg.iter().zip(&idx).zip(&tau) {
+                if ix.is_empty() {
+                    continue;
+                }
+                for ((d, &v), &om) in tmp.iter_mut().zip(x.iter()).zip(&omega) {
+                    let (sn, cs) = (om * tl).sin_cos();
+                    *d = v * C32::new(cs, -sn);
+                }
+                image_to_grid(&plan, &tmp, &mut grid, t)?;
+                let out = &mut kbin[..ix.len()];
+                interp_at(&plan, &grid, ix, out, t)?;
+                for ((&j, k), q) in ix.iter().zip(out.iter()).zip(0..) {
+                    acc[j as usize] += *k * seg[q % seg.len()].1;
+                }
+            }
+            forward_into(&plan, x, &mut y0, t)?;
+            acc.iter_mut().zip(&y0).for_each(|(a, z)| *a -= *z);
+            adjoint_into(&plan, &acc, Some(&dcf), &mut rec, t)?;
+            x.iter_mut().zip(&rec).for_each(|(v, r)| *v += *r / gain);
+        }
+    }
+    Ok(Applied::Done)
+}

@@ -5,19 +5,17 @@
 //! of the original `input` when absent. The window angles are the owner's schedule, computed by
 //! its `rotation_angles` in the shell (the `random` schedule's torch generator included).
 //!
-//! The owner applies `A^H D A` as a Toeplitz convolution (`torchkbnufft.ToepNufft`); here it is the
-//! forward then the weighted adjoint of the one NUFFT (`kernels::nufft`). Equivalence: allclose,
-//! `native/README.md` row 31 states the tolerance and the measured differences. Inputs as the
-//! owner's `.float()`: complex by `|z|`, float64 and integers in float32. No draws. The plan, DCF
-//! and scale are built once per image size and cached on the shell's core.
-//! Peak memory: the cached plan and DCF, the complex images `8 D C H W` bytes twice, the samples
-//! `8 D C M`, the NUFFT grid `8 (2H)(2W)` and its scratch.
+//! `A^H D A` is a Toeplitz convolution, as the owner's (`torchkbnufft.ToepNufft`):
+//! `kernels::nufft::Toeplitz`, whose kernel is the weighted adjoint of the one NUFFT. Equivalence:
+//! allclose, `native/README.md` row 31 states the tolerance and the measured differences. Inputs as
+//! the owner's `.float()`: complex by `|z|`, float64 and integers in float32. No draws. The kernel
+//! and scale are built once per image size and cached on the shell's core (the plan and DCF only
+//! while it is built). Peak memory: the cached kernel `8 (2H)(2W)` bytes, the complex images
+//! `8 D C H W` bytes twice, one `(2H, 2W)` grid and the DFT's scratch.
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::math::permute::permute_threads;
-use super::super::super::kernels::nufft::{
-    Geometry, Plan, adjoint_into, forward_into, pipe_dcf_into,
-};
+use super::super::super::kernels::nufft::{Geometry, Plan, Toeplitz, pipe_dcf_into};
 use super::super::super::masks::traj;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Subject};
@@ -29,11 +27,10 @@ use std::sync::{Arc, Mutex};
 const NAME: &str = "MRFSpiralTrajectorySimulation";
 type C32 = Complex<f32>;
 
-/// One image size's operator: plan, DCF and the flat-image scale.
+/// One image size's operator: the Toeplitz `A^H D A` and the flat-image scale.
 pub struct SpiralWindow {
     size: (usize, usize),
-    plan: Plan,
-    dcf: Vec<f32>,
+    op: Toeplitz,
     scale: f32,
 }
 
@@ -77,13 +74,14 @@ impl SpiralWindows {
                     .map(|(&x, &y)| s * x + c * y),
             );
         }
-        let plan = Plan::new(Geometry::owner_default(h, w)?, &k0, &k1, t)?;
+        let geo = Geometry::owner_default(h, w)?;
+        let plan = Plan::new(geo, &k0, &k1, t)?;
         let mut dcf = vec![0f32; plan.samples()];
         pipe_dcf_into(&plan, &k0, &k1, self.dcf_iterations, &mut dcf)?;
+        drop(plan);
         let mut win = SpiralWindow {
             size: (h, w),
-            plan,
-            dcf,
+            op: Toeplitz::new(geo, &k0, &k1, Some(&dcf), t)?,
             scale: 1.0,
         };
         let flat = win.normal(&vec![C32::new(1.0, 0.0); h * w], t)?;
@@ -109,12 +107,8 @@ impl SpiralWindows {
 impl SpiralWindow {
     /// `A^H D A x` for every `(H, W)` item of `x`.
     fn normal(&self, x: &[C32], t: usize) -> Result<Vec<C32>> {
-        let (h, w) = self.size;
-        let items = x.len() / (h * w);
-        let mut k = vec![C32::new(0.0, 0.0); items * self.plan.samples()];
-        forward_into(&self.plan, x, &mut k, t)?;
         let mut out = vec![C32::new(0.0, 0.0); x.len()];
-        adjoint_into(&self.plan, &k, Some(&self.dcf), &mut out, t)?;
+        self.op.apply_into(x, &mut out, t)?;
         Ok(out)
     }
 }

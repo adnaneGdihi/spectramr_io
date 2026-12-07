@@ -122,7 +122,7 @@ fn names_refusals_and_planned() {
             })
             .sum()
     };
-    assert_eq!(of(|s| s == Status::Ported), 84);
+    assert_eq!(of(|s| s == Status::Ported), 85);
     assert_eq!(of(|s| s == Status::Refused), 5);
 }
 

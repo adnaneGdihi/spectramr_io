@@ -49,20 +49,56 @@ pub fn interp(plan: &Plan, grid: &[C32], out: &mut [C32], threads: usize) -> Res
     try_for_each_run(out, SAMPLE_CHUNK, t, |first, run| -> Result<()> {
         let at = first * SAMPLE_CHUNK;
         for (q, y) in run.iter_mut().enumerate() {
-            let s = at + q;
-            let [r0, c0] = plan.base[s];
-            let (rows, cols) = (cells(r0, k0, j), cells(c0, k1, j));
-            let (wa, wb) = (&plan.w0[s * j..][..j], &plan.w1[s * j..][..j]);
-            let mut acc = C32::new(0.0, 0.0);
-            for (&r, &a) in rows[..j].iter().zip(wa) {
-                let row = &grid[r * k1..][..k1];
-                let mut part = C32::new(0.0, 0.0);
-                for (&c, &b) in cols[..j].iter().zip(wb) {
-                    part += row[c] * b;
-                }
-                acc += part * a;
-            }
-            *y = acc;
+            *y = gather(plan, grid, at + q);
+        }
+        Ok(())
+    })
+}
+
+/// Sample `s` from a `(K0, K1)` grid.
+fn gather(plan: &Plan, grid: &[C32], s: usize) -> C32 {
+    let (k0, k1) = plan.geo.grid;
+    let j = plan.geo.window.width;
+    let [r0, c0] = plan.base[s];
+    let (rows, cols) = (cells(r0, k0, j), cells(c0, k1, j));
+    let (wa, wb) = (&plan.w0[s * j..][..j], &plan.w1[s * j..][..j]);
+    let mut acc = C32::new(0.0, 0.0);
+    for (&r, &a) in rows[..j].iter().zip(wa) {
+        let row = &grid[r * k1..][..k1];
+        let mut part = C32::new(0.0, 0.0);
+        for (&c, &b) in cols[..j].iter().zip(wb) {
+            part += row[c] * b;
+        }
+        acc += part * a;
+    }
+    acc
+}
+
+/// [`interp`] at the samples `idx` only: `out[q]` is sample `idx[q]`, the same value `interp`
+/// gives it.
+pub fn interp_at(
+    plan: &Plan,
+    grid: &[C32],
+    idx: &[u32],
+    out: &mut [C32],
+    threads: usize,
+) -> Result<()> {
+    let (k0, k1) = plan.geo.grid;
+    let j = plan.geo.window.width;
+    let m = plan.samples();
+    if grid.len() != k0 * k1 || out.len() != idx.len() || idx.iter().any(|&s| s as usize >= m) {
+        return Err(Error::Value(format!(
+            "NUFFT interpolation: grid {} for {k0}x{k1}, {} outputs for {} indices below {m}",
+            grid.len(),
+            out.len(),
+            idx.len()
+        )));
+    }
+    let t = threads_for(out.len() * 64 * j * j, threads);
+    try_for_each_run(out, SAMPLE_CHUNK, t, |first, run| -> Result<()> {
+        let at = first * SAMPLE_CHUNK;
+        for (y, &s) in run.iter_mut().zip(&idx[at..]) {
+            *y = gather(plan, grid, s as usize);
         }
         Ok(())
     })

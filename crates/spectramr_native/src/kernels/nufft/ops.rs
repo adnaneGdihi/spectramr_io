@@ -70,7 +70,6 @@ fn check(
 /// `out` `(B, M)`.
 pub fn forward_into(plan: &Plan, images: &[C32], out: &mut [C32], threads: usize) -> Result<()> {
     let (n0, n1) = plan.geo.image;
-    let (k0, k1) = plan.geo.grid;
     let m = plan.samples();
     if m == 0 {
         if !out.is_empty() {
@@ -83,18 +82,35 @@ pub fn forward_into(plan: &Plan, images: &[C32], out: &mut [C32], threads: usize
     check(plan, images.len(), n0 * n1, out.len(), m)?;
     let mut grid = vec![C32::new(0.0, 0.0); plan.geo.grid_len()];
     for (x, y) in images.chunks_exact(n0 * n1).zip(out.chunks_exact_mut(m)) {
-        grid.fill(C32::new(0.0, 0.0));
-        for (i0, row) in x.chunks_exact(n1).enumerate() {
-            let at = cell(i0, n0, k0) * k1;
-            let a = plan.apod0[i0];
-            for (i1, &v) in row.iter().enumerate() {
-                grid[at + cell(i1, n1, k1)] = v * (a * plan.apod1[i1]);
-            }
-        }
-        fft_grid(&mut grid, (k0, k1), threads)?;
+        image_to_grid(plan, x, &mut grid, threads)?;
         interp(plan, &grid, y, threads)?;
     }
     Ok(())
+}
+
+/// The forward's first half for one `(N0, N1)` image: apodised, centred on the zeroed `grid`
+/// `(K0, K1)` and transformed; `spread::interp` or `spread::interp_at` then reads the samples.
+pub fn image_to_grid(plan: &Plan, x: &[C32], grid: &mut [C32], threads: usize) -> Result<()> {
+    let (n0, n1) = plan.geo.image;
+    let (k0, k1) = plan.geo.grid;
+    if x.len() != n0 * n1 || grid.len() != k0 * k1 {
+        return Err(Error::Value(format!(
+            "NUFFT image of {} and grid of {} elements for image {:?}, grid {:?}",
+            x.len(),
+            grid.len(),
+            plan.geo.image,
+            plan.geo.grid
+        )));
+    }
+    grid.fill(C32::new(0.0, 0.0));
+    for (i0, row) in x.chunks_exact(n1).enumerate() {
+        let at = cell(i0, n0, k0) * k1;
+        let a = plan.apod0[i0];
+        for (i1, &v) in row.iter().enumerate() {
+            grid[at + cell(i1, n1, k1)] = v * (a * plan.apod1[i1]);
+        }
+    }
+    fft_grid(grid, (k0, k1), threads)
 }
 
 /// The adjoint: `x_n = sum_j w_j y_j exp(+i k_j . (n - N / 2))` for every item of `samples`

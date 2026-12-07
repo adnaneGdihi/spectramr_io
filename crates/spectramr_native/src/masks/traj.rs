@@ -59,6 +59,43 @@ pub fn radial(per_spoke: usize, spokes: usize, golden: bool) -> Trajectory {
     t
 }
 
+/// `GoldenAngleTrajectory(im_size, spokes, per_spoke).generate(1)[0]` (`nufft_ops.py`): spoke `s`
+/// at the float64 angle `s GOLDEN_ANGLE`, its cosine and sine rounded once, times the samples
+/// `linspace(-pi, pi)`. Not [`radial`]: that owner rounds the angle to float32 before its cosine,
+/// which moves an edge sample of spoke 400 by about 1e-4 rad per voxel.
+pub fn golden_angle_radial(per_spoke: usize, spokes: usize) -> Trajectory {
+    let r = linspace_f32(-PI32, PI32, per_spoke);
+    let ga = std::f64::consts::PI * (5f64.sqrt() - 1.0) / 2.0;
+    let mut t = Trajectory::default();
+    for s in 0..spokes {
+        let a = s as f64 * ga;
+        let (sn, cs) = (a.sin() as f32, a.cos() as f32);
+        t.kx.extend(r.iter().map(|&v| v * cs));
+        t.ky.extend(r.iter().map(|&v| v * sn));
+    }
+    t
+}
+
+/// `gridding.RadialDCF(spokes, per_spoke)` on `t`: the ramp `|k|`, `1 / (2 spokes)` where `|k| <=
+/// 1e-6`, divided by its mean (floored at 1e-12; the mean's sum in float64, rounded once). Not
+/// [`radial_dcf`], which is another owner's (`|r|` normalised to the count, zeros raised).
+pub fn ramp_dcf(t: &Trajectory, spokes: usize) -> Vec<f32> {
+    let centre = (1.0 / (2.0 * spokes as f64)) as f32;
+    let mut d: Vec<f32> = t
+        .kx
+        .iter()
+        .zip(&t.ky)
+        .map(|(&x, &y)| {
+            let r = (x * x + y * y).sqrt();
+            if r > 1e-6 { r } else { centre }
+        })
+        .collect();
+    let mean = (d.iter().map(|&v| f64::from(v)).sum::<f64>() / d.len().max(1) as f64) as f32;
+    let mean = mean.max(1e-12);
+    d.iter_mut().for_each(|v| *v /= mean);
+    d
+}
+
 /// The variable-density radius of one spiral arm (`t` the arm's `linspace(0, 1)`).
 fn spiral_radius(per_arm: usize) -> Vec<f32> {
     let t = linspace_f32(0.0, 1.0, per_arm);
