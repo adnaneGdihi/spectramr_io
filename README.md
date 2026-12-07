@@ -1646,7 +1646,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 1 | BartKspaceDataset | bart_dataset.py:120 | G | `.cfl`/`.hdr` | file: `input`/`target` recon (1,H,W,1), `kspace` re/im, opt. `b0_map`/`b1_map` | target = input (clone) | planned (G, not started); the radial recon waits on `kernels/nufft` and will raise naming it |
 | 2 | BidsPairedDataset | bids_paired_dataset.py:144 | C | NIfTI | pair: `input` LF, `target` HF (1,X,Y,Z), `subject_id`, `contrast` | BIDS (subject, suffix) across fields | **ported** (`datasets/nifti_volume.rs`, family `bids_paired`), below; every option served; a non-NIfTI file raises by name |
 | 3 | CineMRIDataset | cine_dataset.py:119 | D | NIfTI, npy, pt | file: frames in channels (T,·,·,·), `frame_order`, `n_frames` | sibling by suffix, or self | **ported** (`datasets/cine.rs`, family `cine`): NIfTI through row 2's read (`read_raw`, cast as it is permuted by `held_permuted`), `.npy`, a top-level `.pt` tensor; every option served, derived by `cine_options` (shell and spec); another suffix raises the owner's `ValueError` |
-| 4 | ContrastAwareSubjectBuilder | contrast_aware.py:67 | C | via IO strategy | builder of #5, #38 | record paths, swap | planned with #5 |
+| 4 | ContrastAwareSubjectBuilder | contrast_aware.py:67 | C | via IO strategy | builder of #5, #38 | record paths, swap | **ported** in #5 and #38: its `build` is their families' item (`contrast_aware_paired`, `unpaired_domain`); its `detect_contrast` runs at construction in the plane shell; no other caller |
 | 5 | ContrastAwarePairedDataset | contrast_aware.py:271 | C | NIfTI | record: `input`, `target`, `has_target`, field pair | manifest; bidirectional swap | **ported** (`datasets/nifti_volume.rs` `contrast_item`, family `contrast_aware_paired`, row 2's `NiftiImages`); the owner's stamp order, the swap, `allow_unpaired`, the field-strength pair, the NaN skip on the owner's record; `verify_contrast` logs the owner's keyword warnings at construction (the owner logs per item); `io_strategy` other than `nifti` and non-NIfTI files raise by name |
 | 6 | ContrastGrid / ContentKey | contrast_grid.py:132,110 | H | filenames | no item (Sim2Rank reference grid) | (subject, contrast) | Python by design: configuration, a filename lookup for Sim2Rank; serves no item and reads no sample |
 | 7 | CorticalSurfaceDataset | cortical_surface_dataset.py:64 | D | npy, GIFTI/CIFTI/curv | #12 dict + flatten grid | sibling grid file | **ported** as a configuration of row 12's family `fmri_volume` (no family of its own; shell `plane/datasets/cortical_surface.py`): a `.npy` grid companion is a `grid` link, read `.astype(float32)` and served as `_cortex_flatten_grid_override`; a GIFTI, CIFTI or FreeSurfer companion raises `NotImplementedError` by name at construction (no Rust reader; planned: readers under `core/` behind `reader::Reader`); no route, so no spec derivation |
@@ -1667,30 +1667,31 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 22 | ContrastiveViews | m4raw_triplet_dataset.py:99 | B | — | draw for #23 | — | **ported** in #23: the fixed rotation bitwise, the training pair keyed on (scope root, pass, item); distribution-only (the owner draws from torch's global generator) |
 | 23 | M4RawTripletDataset | m4raw_triplet_dataset.py:128 | B | HDF5 | slice: `input`/`target` (3,H,W,1), views | T1/T2/FLAIR by name | **ported** (`datasets/m4raw_triplet.rs`), below; every option served |
 | 24 | MetaEvalCleanRefsDataset | meta_eval_clean_refs.py:28 | I | `.pt` | `(stem, float[C,H,W])` | none | **ported** (`datasets/clean_refs.rs`, family `meta_eval_clean_refs`): the crate's `weights_only` unpickler picks the owner's tensor (`image`, `clean`, first other value; `coil_axis`), `_as_channel_slice`'s checks and permutation, `.float()` in one `held_permuted` pass; a non-tensor gives `None`; a caller's `loader` raises by name; no route, so no spec derivation |
-| 25 | MetaLearningDataset | meta_learning_dataset.py:24 | I | wraps a dataset | support/query stacks | sampled from base | planned (I): the task draw is keyed, the stacking is per-item data work (owner defective, below) |
+| 25 | MetaLearningDataset | meta_learning_dataset.py:24 | I | wraps a dataset | support/query stacks | sampled from base | planned (I), not started: the task draw is keyed, the stacking is per-item data work; the owner fails on every base the director wraps (below) |
 | 26 | MRIxFieldsPairedDataset | mrixfields_dataset.py:438 | C | NIfTI | slice/pair dict `input` (1,H,W), `target`, `field_strength`, `contrast_id` | pairing groups, 7 policies | planned (C) |
 | 27 | _VolumeLRU | mrixfields_dataset.py:229 | C | — | cache for #26 | — | planned (C), byte-bounded |
 | 28 | OracleBssfpDataset | oracle_bssfp_dataset.py:70 | D | NIfTI | stack (2N,H,W,1), `b0_map` | shared B0 | **ported** (`datasets/nifti_shapes.rs`, family `oracle_bssfp`, on row 2's `NiftiImages`); every constructor option served; a non-NIfTI file raises by name; a 4-D stack with a singleton axis raises the owner's `ValueError` (reproduced, not fixed: `NiftiStrategy`'s permute runs first) |
 | 29 | BurgersDataset | pde_synthetic.py:219 | F | synthetic | (1,N,1,1) u0 / uT | IC → solution | **ported** (`datasets/burgers.rs`, `grf.rs`; `kernels/fft` `Conv::Plain`): owner seed `seed_offset + i`, Philox draws; distribution-equal (KS); from injected owner draws the field <= 2e-6 and the solve <= 2x the owner's own one-ulp sensitivity (measured per case); NaN served where the owner's scheme diverges (N >= 256) |
 | 30 | DarcyDataset | pde_synthetic.py:273 | F | synthetic | (1,H,W,1) a / u | a → u | **ported** (`datasets/darcy.rs`; band Cholesky in `kernels/linalg/chol.rs` where the owner calls SuperLU): as row 29; the solve <= 2x the owner's one-ulp sensitivity |
 | 31 | PngPairedDataset | png_paired_dataset.py:85 | C | PNG | pair (1,H,W,1), opt. lesion | common name | **ported** (`datasets/png_pair.rs`), below; every option served |
-| 32 | PreprocessedMRIDataset | preprocessed_dataset.py:89 | I | pt, npy, NIfTI | `input`/`graph`, `target` | stem ids | planned (I): reads samples per item; its internal split stays Python (owner decision) |
+| 32 | PreprocessedMRIDataset | preprocessed_dataset.py:89 | I | pt, npy, NIfTI | `input`/`graph`, `target` | stem ids | **ported** (`datasets/preprocessed.rs`, family `preprocessed`), below: the index, filters and split are the owner's (the shell builds the owner); every task, artifact and output domain; `graph` through the owner's `image_to_graph` (a Python step, no Rust graph kernel); derived by `preprocessed_options` (shell and spec) |
 | 33 | QuantitativeMapDataset | quantitative_dataset.py:137 | D | NIfTI, npy, pt, DICOM dirs | record: contrasts, maps | inputs → maps | **ported** (`datasets/quantitative.rs`, family `quantitative`): DICOM directories through the crate's DICOM reader (the owner's native route; slice order along the normal, as there), NIfTI as `get_fdata` then `float_dtype(stored)` (through float64), `.npy`/`.pt` `as_float`; `torch.cat` with float promotion; `units: normalized` on `kernels::norm::minmax`; derived by `quantitative_options` (shell and spec); refused by name: a scaled NIfTI held other than float32, `normalized` on a float16 map |
 | 34 | RecordedSubjectsDataset | recorded_subjects.py:18 | I | in memory | base item + `split_records()` | — | Python by design: routing, returns the base dataset's item untouched |
 | 35 | SliceDataset | slice_dataset.py:80 | C | npy (2,H,W) | slice: `input` ULF, `target` HF (1,H,W,1) | channels of one file | **ported** for `.npy` (`datasets/slice_npy.rs`), below; the other `load_tensor_from_file` formats raise by name |
 | 36 | SliceVolumeDataset | slice_dataset.py:255 | I | wraps a volume dataset | K-slice window | (base, start) map | **ported** (`plane/datasets/slice_volume.py` over any plane base; header shape through `nifti_disk_shape`), below; another nibabel header format raises by name |
-| 37 | UniversalMRIDataset | universal_dataset.py:133 | A | HDF5 (also NIfTI/DICOM routes) | record (file or slice), below | target = input | **ported** for `fastmri_h5`, every coil mode and the composable plan; `coil_map_source` (`keep_measurement`) served through the row-15 reader; raises kept: crop-or-pad (its line-support remap stage does not exist in Rust yet; FFT and crop do), `missing: estimate` on the map store, a loaded `sensitivity_path` (an HDF5 read the Rust readers cover; not done); **ported** for `io_strategy: nifti` (the `nifti` and `nifti_paired` routes, `datasets/nifti_volume.rs`, family `universal_nifti`, below) with what those routes pass; dicom route planned (E) |
+| 37 | UniversalMRIDataset | universal_dataset.py:133 | A | HDF5 (also NIfTI/DICOM routes) | record (file or slice), below | target = input | **ported** for `fastmri_h5`, every coil mode and the composable plan; `coil_map_source` (`keep_measurement`) served through the row-15 reader; raises kept: crop-or-pad (its line-support remap stage does not exist in Rust yet; FFT and crop do), `missing: estimate` on the map store, a loaded `sensitivity_path` (an HDF5 read the Rust readers cover; not done); **ported** for `io_strategy: nifti` (the `nifti` and `nifti_paired` routes, `datasets/nifti_volume.rs`, family `universal_nifti`, below) with what those routes pass; **ported** for the `dicom` route (`io_strategy: nifti` over DICOM files and series, `datasets/universal_dicom.rs` on the crate's DICOM reader, below) |
 | 38 | UnpairedDomainDataset | unpaired_domain_pair.py:28 | C | NIfTI | `input` A, `target` B | random B draw | **ported** (`datasets/unpaired.rs`, family `unpaired_domain`, row 5's read): the B draw keyed on (scope root, pass, item), op `unpaired.domain_b`, distribution-only (the owner draws from `random.Random(worker seed)`); derived by `unpaired_options` (the spec's kind of the unpaired training split); `io_strategy` other than `nifti` and non-NIfTI files raise by name |
 | 39 | VendorTaggedDataset | vendor_tagging.py:47 | I | wraps M4Raw | base + `vendor_id` | path → vendor | planned (I), design only (the M4Raw family is being rewritten on another branch): one family option `vendor_ids` (bool) in M4Raw's option list, derived in `m4raw_options` from `data.multi_contrast.vendor_map` being non-empty, so shell and spec agree; per entry a `vendor_id` stamp the shell computes once with the owner's `vendor_ids_by_path` (its build-time refusals kept), served last as an int64 0-d tensor; an entry without one raises the owner's `KeyError` text; the plane `VendorTaggedDataset(dataset, vendor_by_path)` re-indexes a plane M4Raw dataset with the stamps and the option instead of wrapping its items |
 | 40 | route table | registry.py:52, dataset_instantiator.py:83 | H | — | — | — | Python by design: routing, picks a class from configuration |
-| 41 | index builders | index/*.py | H | manifests | records | pairing rules | planned (H), with the dataset each serves |
+| 41 | index builders | index/*.py | H | manifests | records | pairing rules | Python by design: construction only (manifest reads, pairing rules, the records a split holds; no sample read); the one item-time call, `get_physics_vector`, runs once per record at construction in the row-32 and row-37 shells |
 | 42 | split modules | splits/*.py | H | — | — | — | Python by design: configuration, decides which records each split holds; serves no item |
 | 43 | staging | staging/*.py | H | filesystem | — | — | Python by design: copies files before the run; serves no item |
 
-Counts: ported 25 (rows 16 and 37, partial; rows 17 and 20, the draws of row 16; rows 15, 18 and
-19, its stores; rows 2, 3, 5, 8, 10, 11, 12, 14, 21, 22, 23, 28 to 31, 35, 36 and 38; row 35 for
-`.npy` only), planned 12, Python by design 6 (rows 6, 9, 34, 40, 42, 43: configuration, routing or a type, with
-no per-item data work), not portable 0. Rows 1 and 13 wait on `kernels/nufft` for their adjoint only.
+Counts (recounted 2026-12-07): ported 30 (rows 16 and 37, partial; rows 17 and 20, the draws of
+row 16; rows 15, 18 and 19, its stores; row 4, the builder of rows 5 and 38; rows 2, 3, 5, 7, 8,
+10, 11, 12, 14, 21, 22, 23, 24, 28 to 33, 35, 36 and 38; row 35 for `.npy` only), planned 6 (rows
+1, 13, 25, 26, 27, 39), Python by design 7 (rows 6, 9, 34, 40 to 43: configuration, routing, a
+type or construction-time indexing, with no per-item data work), not portable 0. Rows 1 and 13 wait on `kernels/nufft` for their adjoint only.
 
 **Planned options** (`datasets/planned.rs`). Each family lists the options its owner serves and
 it does not, in the order the shell checks them, with the text of each refusal. A shell passes
@@ -2068,6 +2069,72 @@ header path counts windows on the last on-disk axis, not the item's depth. A 2-D
 `Y // K` windows of a depth-1 item (every window past the first raises `IndexError`, on both); a
 4-D `(X, Y, Z, C)` file gets `C // K` windows of a depth-`Z` item (the rest are never served); the
 record-shape path canonicalises, the header path does not.
+
+**Row 32, `PreprocessedMRIDataset`** (`datasets/preprocessed.rs`, `plane/datasets/preprocessed.py`).
+The shell builds the owner, so artifact discovery, the manifest filters, the pairing by subject
+id, the split, `max_samples` and the output-domain refusals are the owner's code (no sample is
+read there), and keeps its records. Per record it resolves once what the owner's builder resolves
+per item: `physics` (`get_physics_vector` of the input's file name), `source_path`, `subject_id`,
+`task_type` and, under `load_statistics`, the statistics JSON (a plain dict stamp; `Meta` entries
+now take str-keyed dicts). The item reads `target` first (the owner's order, so its error raises
+first), then `input`, then the coil maps: a k-space role (`kspace_roles`, from
+`preprocessed_options`) as `_stored_kspace_to_torchio` lays it out (`(S, H, W)` -> `(1, H, W, S)`,
+`(S, C, H, W)` -> `(C, H, W, S)`, an HDF5 file's `kspace` dataset as stored, another rank the
+owner's `ValueError` text), any other role as `_ensure_4d_tensor(load_tensor_from_file(...))`:
+`.pt`/`.npy`/HDF5 floats held in the plan's dtype, integers and complex as stored (`_hold_real`),
+NIfTI as `get_fdata(dtype=compute).to(float_dtype(stored))` on its disk axes, HDF5 through the
+owner's key rule (the single dataset, else the first preferred key, else its `ValueError`), a
+5-D tensor's first block. `sensitivity` is `|maps|` (complex64 `hypot` rounded once, a real
+float's sign bit cleared, an integer's `wrapping_abs`), `sensitivity_complex` the maps; identity
+affines everywhere. The transform runs next, then the output domain as the owner's: `kspace_2ch`
+through the native `complex_to_channel_stacked_into`, `graph` through the owner's
+`image_to_graph` (kept as a Python step: index arithmetic and a view for the grids, a patch mean
+for `patch_graph`; its Rust home is the planned `GraphEncodingTransform`, transforms row 58, not a
+second implementation here). Not ported, unreachable from the owner's record: the builder's
+`mask_path` and metadata-key branches. Differences: an unreadable statistics file raises at
+construction (the owner drops it, `except Exception`); a scaled NIfTI held as float64 and a
+bfloat16 tensor are refused by name; a `graph` of a NIfTI input is served where the owner's grid
+`.view` raises on its non-contiguous `get_fdata` tensor (equal to the owner's `image_to_graph` of
+that tensor made contiguous). Equivalence: bitwise for every task, k-space as `.pt` and
+HDF5, NIfTI int16 (scaled outside `double`), float64 and uint8, `.pt` float32/float64 and `.npy`
+float16 images, coil maps, statistics and every output domain, in all four precision modes;
+complex128 maps' `sensitivity` within 1 ulp (libm `hypot`) (`test_preprocessed.py`).
+
+**Row 37 on `dicom`** (`datasets/universal_dicom.rs`). The `dicom` route builds the same
+`UniversalMRIDataset(io_strategy="nifti")` as `nifti` (`dataset_instantiator.py:109`), so
+`NiftiStrategy.load` reads a DICOM file or series through the reader facade; `DicomStrategy` is not
+reached. The shell admits a path the facade resolves to its `dicom` reader (`resolve_reader`, no
+second sniffer) and still refuses any other non-NIfTI format by name. The item reads it with the
+crate's DICOM reader (`core::dicom_plan`, raw samples or float64 where a slice is rescaled, slices
+along the normal), held as `.to(float_dtype(read))`, laid out by rank as the strategy does without
+the NIfTI axis reversal, with the reader's LPS affine; the rest is `universal_nifti`'s item.
+Bitwise against the owner on the native reader backend for whole series (raw and rescaled, paired
+and unpaired, all four precision modes; `test_universal_dicom.py`). The owner serves nothing else
+on that backend: a sliced series raises the reader's `no Ellipsis` selector error (the plane raises
+the same text), and a single file or legacy multi-frame file, which the reader gives no affine,
+raises `ValueError: Affine shape must be (4, 4), not ()` (the plane refuses it by name). On the
+python backend the owner reads through pydicom (slices by `InstanceNumber`, a spacing affine),
+which the plane does not reproduce. A read of 5 or more axes is refused by name.
+
+**Row 25, `MetaLearningDataset`** (not started). The director wraps the training dataset in it
+(`data_pipeline_director.py:816`), whose items are Subjects; the owner takes `item["target"]` (an
+image, not a tensor) into `torch.tensor(...)`, which raises `RuntimeError: Could not infer dtype
+of ScalarImage` for a TorchIO and for a plane Subject alike (probed 2026-12-07). Only a base that
+returns a dict of tensors runs, and there the mask is built for the last two axes of the target
+(`(W, D)` of a `(C, H, W, D)` image): a `(1, 8, 8, 1)` target at acceleration 4 gave a support
+stack of shape `(2, 1, 4, 8, 1)`. A port needs a keyed task draw (the acceleration and the
+distinct indices, as `random.choice`/`random.sample`), the linear mask from the owner's generator
+(its permutation is `torch.randperm` under seed 99999, so it would be read from torch once per
+shape, not drawn natively) and `fft2c`, the mask, `ifft2c`, `abs` and the stack per item. It
+waits on a ruling about which base contract the class should serve.
+
+**Shared read, Fortran `.npy`** (`datasets/steps.rs`). `read_file` and the other `steps` reads
+allocated the reader's logical shape and copied its bytes in, ignoring `Layout::order`: a
+`fortran_order: True` file came back with its elements transposed in memory (seen on a 3x4 file:
+the C-order reference and the read differed). Every `.npy` family read through it (rows 3, 7, 11,
+12, 33, 35). The read now goes into the reversed shape and one `permute_bytes` gives `numpy.load`'s
+order; C-ordered files are read as before. Tests: `tests_steps.rs` (2-D to 4-D, 1-D, little and
+big endian), `test_slice_npy.py` (Fortran files of four dtypes bitwise against the owner).
 
 The config route `npy_slice` is row 35: `_create_npy_slice_dataset` builds `SliceDataset`, which
 the plane serves under its family name `slice_npy`. No registry maps a `dataset_type` to a family

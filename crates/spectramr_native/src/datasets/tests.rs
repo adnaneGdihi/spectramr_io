@@ -147,6 +147,7 @@ fn declared_value(name: &str) -> Meta {
         "precision" => s("single"),
         "units" => s("physical"),
         "target_maps" => Meta::List(vec![s("t1")]),
+        "kspace_roles" => Meta::List(vec![s("input")]),
         "compute" => Meta::None,
         "use_repetitions"
         | "nex_target_exclude_input"

@@ -38,7 +38,7 @@ use super::options::Options;
 use super::steps::stamp;
 use std::path::Path;
 
-fn select(slice: Option<i64>) -> Selector {
+pub(super) fn select(slice: Option<i64>) -> Selector {
     let (items, form, repr) = match slice {
         Some(k) => (
             vec![Ax::Ellipsis, Ax::Int(k)],
@@ -142,6 +142,7 @@ impl Family for UniversalNifti {
     }
 
     fn item(&self, _i: usize, e: &Entry, _key: &Key) -> Result<Item> {
+        let volume = super::universal_dicom::volume;
         let (x, affine) = volume(&e.path, e.slice, &self.plan)?;
         let scale = Meta::Floats {
             shape: Vec::new(),

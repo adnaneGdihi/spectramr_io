@@ -6,8 +6,8 @@
 //! without a copy (`tensor::from_array`), bools as a torch bool tensor, text as `str`.
 //! In: `strict` lifts a subject entry only when it is exactly a `str`, `bool`, 64-bit `int` or
 //! `float` (anything else stays Python: `None`); otherwise a dataset entry value must be bool,
-//! int, float, str, None, a list (or tuple) of those or a float32/float64 array, and anything else
-//! raises.
+//! int, float, str, None, a list (or tuple) or str-keyed dict of those or a float32/float64 array,
+//! and anything else raises.
 
 use super::super::super::sample::Array;
 use super::super::super::sample::subject::Meta;
@@ -115,6 +115,16 @@ pub fn meta_in(v: &Bound<'_, PyAny>, strict: bool) -> PyResult<Option<Meta>> {
     if let Ok(s) = v.extract::<String>() {
         return Ok(Some(Meta::Str(s)));
     }
+    if let Ok(d) = v.cast::<PyDict>() {
+        let mut out = Vec::with_capacity(d.len());
+        for (k, x) in d.iter() {
+            let k: String = k
+                .extract()
+                .map_err(|_| PyTypeError::new_err("a dataset entry dict has str keys only"))?;
+            out.extend(meta_in(&x, false)?.map(|m| (k, m)));
+        }
+        return Ok(Some(Meta::Map(out)));
+    }
     if let Ok(l) = v.cast::<PyList>() {
         let mut out = Vec::with_capacity(l.len());
         for x in l.iter() {
@@ -147,8 +157,8 @@ pub fn meta_in(v: &Bound<'_, PyAny>, strict: bool) -> PyResult<Option<Meta>> {
         }));
     }
     Err(PyTypeError::new_err(format!(
-        "a dataset entry value is bool, int, float, str, None, a list or tuple of those or a \
-         float32/float64 array, got {}",
+        "a dataset entry value is bool, int, float, str, None, a list, tuple or dict of those \
+         or a float32/float64 array, got {}",
         v.get_type().name()?
     )))
 }

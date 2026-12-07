@@ -290,6 +290,16 @@ const REGISTRY: &[(&str, Build, Option<&Planned>, &[Decl])] = &[
         ],
     ),
     (
+        "preprocessed",
+        build::<super::preprocessed::Preprocessed>,
+        NOTHING_PLANNED,
+        &[
+            ("kspace_roles", true),
+            ("precision", true),
+            ("compute", true),
+        ],
+    ),
+    (
         "meta_eval_clean_refs",
         build::<super::clean_refs::CleanRefs>,
         Some(&super::planned::META_EVAL_CLEAN_REFS),

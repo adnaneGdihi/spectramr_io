@@ -54,10 +54,12 @@ pub mod options;
 pub mod pde_item;
 pub mod planned;
 pub mod png_pair;
+pub mod preprocessed;
 pub mod quantitative;
 pub mod slice_npy;
 pub mod spacing;
 pub mod steps;
+pub mod universal_dicom;
 pub mod unpaired;
 
 #[cfg(test)]
@@ -81,6 +83,10 @@ mod tests_m4raw_skip;
 #[cfg(test)]
 mod tests_pde;
 #[cfg(test)]
+mod tests_preprocessed;
+#[cfg(test)]
 mod tests_quantitative;
+#[cfg(test)]
+mod tests_steps;
 #[cfg(test)]
 mod tests_unpaired;

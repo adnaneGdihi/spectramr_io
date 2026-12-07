@@ -5,8 +5,9 @@ use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::hdf5_source::Hdf5Source;
 use super::super::core::pt_read::PtTensor;
-use super::super::core::reader::{Attr, Reader};
+use super::super::core::reader::{Attr, Order, Reader};
 use super::super::core::select::{Ax, Form, Selector};
+use super::super::sample::layout::permute_bytes;
 use super::super::sample::{Array, Entry as Slot, Meta};
 use super::index::Entry;
 use std::path::Path;
@@ -57,8 +58,25 @@ fn read_selected<R: Reader>(path: &str, sel: &Selector) -> Result<Option<Array<'
         Err(e) => return Err(e),
     };
     let lay = src.layout();
+    if lay.order == Order::C {
+        let mut a = Array::zeros_of(lay.dtype, &lay.shape)?;
+        src.read_into(a.bytes_mut()?)?;
+        return Ok(Some(a));
+    }
+    // Fortran bytes are the C array of the reversed shape; one permute gives `numpy.load`'s order.
+    let rev: Vec<usize> = lay.shape.iter().rev().copied().collect();
+    let mut raw = Array::zeros_of(lay.dtype, &rev)?;
+    src.read_into(raw.bytes_mut()?)?;
+    let perm: Vec<usize> = (0..rev.len()).rev().collect();
     let mut a = Array::zeros_of(lay.dtype, &lay.shape)?;
-    src.read_into(a.bytes_mut()?)?;
+    permute_bytes(
+        raw.bytes(),
+        lay.dtype.size(),
+        &rev,
+        &perm,
+        a.bytes_mut()?,
+        1,
+    )?;
     Ok(Some(a))
 }
 
