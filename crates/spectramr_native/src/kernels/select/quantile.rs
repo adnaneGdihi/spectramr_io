@@ -1,9 +1,10 @@
 //! The two quantile rules of the data layer, each named for its owner.
 //!
 //! - [`quantile_torch`]: `core/quantile.py::robust_quantile(x, q)` with `dim=None`, i.e.
-//!   `torch.quantile` (torch 2.13, linear) on the flattened input, stride-decimated above
-//!   `max_elems`. The rank `q * (n - 1)` is evaluated in the data dtype, as torch <= 2.13 does
-//!   (2.14 ranks in float64 and this rule then no longer matches it), and the interpolation is
+//!   `torch.quantile` (linear) on the flattened input, stride-decimated above `max_elems`. The
+//!   rank `q * (n - 1)` follows the installed torch: in the data dtype (<= 2.13) or in float64
+//!   after rounding `q` to the data dtype (2.14), as [`set_torch_ranks_in_input_dtype`] was told
+//!   by `core/native_extension.py`. The interpolation is
 //!   torch's CPU `lerp`, which on its AVX2/AVX-512 kernels is fused:
 //!   `fma(w, hi - lo, lo)` for `|w| < 0.5`, else `fma(w - 1, hi - lo, hi)`.
 //! - [`percentile_numpy`]: `np.percentile(values, percentiles)` (method `linear`) as
@@ -20,6 +21,7 @@
 use super::super::super::core::error::{Error, Result};
 use super::bracket::{Bracket, stats_bracketed};
 use super::order::{Ordered, any_nan, stats_at, stats_of};
+use std::sync::atomic::{AtomicU8, Ordering as AtomicOrdering};
 
 /// torch's float dtypes, with the dtype-rounded arithmetic the rank rule needs.
 pub trait RankReal: Ordered + std::ops::Sub<Output = Self> {
@@ -111,12 +113,55 @@ fn check_quantile(n: usize, q: f64, max_elems: usize) -> Result<()> {
     Ok(())
 }
 
-/// The two ranks and the weight of `robust_quantile` over `m` elements: the rank is computed in
-/// the data dtype, `f32(q) * f32(m - 1)`, exact for `m - 1 < 2^24`.
-fn ranks_of<T: RankReal>(q: f64, m: usize) -> (usize, usize, T) {
+const RANK_UNSET: u8 = 0;
+const RANK_IN_DTYPE: u8 = 1;
+const RANK_IN_F64: u8 = 2;
+/// How the installed torch ranks. `core/native_extension.py` sets it at import from
+/// `core/quantile.py::_torch_ranks_in_input_dtype`, the owner of that fact; the extension never
+/// imports torch itself (it must load under address-space caps where libtorch cannot).
+static RANK_RULE: AtomicU8 = AtomicU8::new(RANK_UNSET);
+
+/// Record whether torch ranks in the data dtype (<= 2.13) or in float64 (2.14).
+pub fn set_torch_ranks_in_input_dtype(in_dtype: bool) {
+    let rule = if in_dtype { RANK_IN_DTYPE } else { RANK_IN_F64 };
+    RANK_RULE.store(rule, AtomicOrdering::SeqCst);
+}
+
+/// The rule in force: `Some(true)` torch <= 2.13, `Some(false)` 2.14, `None` never set.
+pub fn torch_ranks_in_input_dtype() -> Option<bool> {
+    match RANK_RULE.load(AtomicOrdering::SeqCst) {
+        RANK_IN_DTYPE => Some(true),
+        RANK_IN_F64 => Some(false),
+        _ => None,
+    }
+}
+
+fn rank_rule() -> Result<u8> {
+    match RANK_RULE.load(AtomicOrdering::SeqCst) {
+        // Pure-Rust tests have no torch to ask; they pin the torch <= 2.13 rule.
+        RANK_UNSET if cfg!(test) => Ok(RANK_IN_DTYPE),
+        RANK_UNSET => Err(Error::Value(
+            "quantile rank rule not set: import spectramr.core.native_extension first".into(),
+        )),
+        r => Ok(r),
+    }
+}
+
+/// The two ranks and the weight of `robust_quantile` over `m` elements. torch <= 2.13 ranks in
+/// the data dtype, `f32(q) * f32(m - 1)`; torch 2.14 ranks `f64(f32(q)) * (m - 1)` in float64
+/// and casts the weight to the data dtype.
+fn ranks_of<T: RankReal>(q: f64, m: usize) -> Result<(usize, usize, T)> {
+    if rank_rule()? == RANK_IN_F64 {
+        let pos = T::of(q).to_f64() * (m - 1) as f64;
+        return Ok((
+            pos.floor() as usize,
+            pos.ceil() as usize,
+            T::of(pos - pos.floor()),
+        ));
+    }
     let pos = T::of(q).mul(T::of((m - 1) as f64));
     let (lo, hi) = (pos.floor().to_f64() as usize, pos.ceil().to_f64() as usize);
-    (lo, hi, pos - pos.floor())
+    Ok((lo, hi, pos - pos.floor()))
 }
 
 /// `robust_quantile(x, q, max_elems=max_elems)`; `scratch` holds `decimated_len(x.len(), max_elems)`.
@@ -145,7 +190,7 @@ pub fn quantile_torch<T: RankReal>(
     if any_nan(scratch) {
         return Ok(T::NAN);
     }
-    let (lo_i, hi_i, w) = ranks_of::<T>(q, m);
+    let (lo_i, hi_i, w) = ranks_of::<T>(q, m)?;
     let mut v = [scratch[0]; 2];
     if lo_i == hi_i {
         stats_at(scratch, &[lo_i], &mut v[..1]);
@@ -170,7 +215,7 @@ pub fn quantile_torch_threads<T: RankReal>(
         let mut scratch = vec![x[0]; decimated_len(x.len(), max_elems)];
         return quantile_torch(x, q, max_elems, &mut scratch);
     }
-    let (lo_i, hi_i, w) = ranks_of::<T>(q, x.len());
+    let (lo_i, hi_i, w) = ranks_of::<T>(q, x.len())?;
     let mut v = [x[0]; 2];
     let ranks: &[usize] = if lo_i == hi_i { &[lo_i] } else { &[lo_i, hi_i] };
     if stats_bracketed(x, ranks, &mut v[..ranks.len()], threads) == Bracket::Nan {

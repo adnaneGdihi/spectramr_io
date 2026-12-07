@@ -58,7 +58,7 @@ def _call(c):
 
 
 @pytest.mark.parametrize("c", CASES, ids=_id)
-def test_native_normalization_matches_the_owner(c):
+def test_native_normalization_matches_the_owner(c, torch213_rank_rule):
     got, out = _call(c)
     op = str(c["op"])
     stat = np.asarray(got if isinstance(got, tuple) else [got], np.float64)[: c["stat"].size]

@@ -59,6 +59,19 @@ fn quantile_torch(py: Python<'_>, x: &Bound<'_, PyAny>, q: f64, max_elems: usize
     ])
 }
 
+/// Set the rank rule of `quantile_torch` to the installed torch's; `in_dtype` is
+/// `core/quantile.py::_torch_ranks_in_input_dtype()` (`core/native_extension.py` passes it).
+#[pyfunction]
+fn set_quantile_rank_rule(in_dtype: bool) {
+    select::quantile::set_torch_ranks_in_input_dtype(in_dtype);
+}
+
+/// The rank rule in force: True torch <= 2.13, False 2.14, None never set.
+#[pyfunction]
+fn quantile_rank_rule() -> Option<bool> {
+    select::quantile::torch_ranks_in_input_dtype()
+}
+
 fn percentile_t<T: RankReal + Element>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -174,6 +187,8 @@ fn argsort_into(py: Python<'_>, x: &Bound<'_, PyAny>, out: &Bound<'_, PyAny>) ->
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(kth_value, m)?)?;
     m.add_function(wrap_pyfunction!(quantile_torch, m)?)?;
+    m.add_function(wrap_pyfunction!(set_quantile_rank_rule, m)?)?;
+    m.add_function(wrap_pyfunction!(quantile_rank_rule, m)?)?;
     m.add_function(wrap_pyfunction!(percentile_numpy, m)?)?;
     m.add_function(wrap_pyfunction!(min_max, m)?)?;
     m.add_function(wrap_pyfunction!(topk_into, m)?)?;
