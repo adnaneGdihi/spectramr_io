@@ -37,7 +37,7 @@ use super::index::{Entry, Index};
 use super::item::{Item, Link};
 use super::kspace_h5::kspace_shape;
 use super::m4raw_draw::{InputDraw, draw};
-use super::m4raw_registration::{group_shifts, window};
+use super::m4raw_registration::{ShiftMemo, group_shifts, window};
 use super::m4raw_target::{Options, Reps, Served, extras, target};
 use super::options::Options as Opts;
 use super::steps::{Linked, Missing, read, read_links, stamp};
@@ -134,24 +134,28 @@ fn partial_load(context: &str, l: &Linked) -> Vec<String> {
     )]
 }
 
-fn build<T>(
-    idx: usize,
-    e: &Entry,
-    o: &Options,
-    plan: &PrecisionPlan,
-    l: Linked,
-    context: String,
-    key: &Key,
-) -> Result<Item>
+fn build<T>(idx: usize, e: &Entry, m: &M4Raw, l: Linked, context: String, key: &Key) -> Result<Item>
 where
     T: FftReal + Real + PlaneElem,
     Complex<T>: Magnitude<R = T> + PlaneElem,
 {
+    let (o, plan) = (&m.options, &m.plan);
     let mut notes = partial_load(&with_slice(&context, e), &l);
     let mut reps = Reps::<T>::new(l.arrays, l.positions, l.n_links, context)?;
     // Estimated in load order, before the input moves to the front (the shifts are relative to it).
     let estimated = if o.estimate && reps.reps.len() > 1 {
-        Some(estimate_shifts(e, &reps, plan)?)
+        let sliced = e.slice.is_some();
+        let all = rep_paths(e);
+        let paths = (reps
+            .loaded
+            .iter()
+            .map(|&p| all.get(p).map(|s| (*s).to_owned())))
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| Error::Value(format!("{}: a loaded repetition has no link", e.path)))?;
+        Some(
+            m.shifts
+                .get_or(sliced, paths, || estimate_shifts(e, &reps, plan))?,
+        )
     } else {
         None
     };
@@ -311,7 +315,8 @@ where
 }
 
 /// Item `idx` of entry `e`.
-pub fn item(idx: usize, e: &Entry, o: &Options, plan: &PrecisionPlan, key: &Key) -> Result<Item> {
+fn item(idx: usize, e: &Entry, m: &M4Raw, key: &Key) -> Result<Item> {
+    let plan = &m.plan;
     let get = |p: &str| {
         read(p, e.slice, "kspace").and_then(|a| a.map(|a| held(a, e.slice, plan)).transpose())
     };
@@ -330,8 +335,8 @@ pub fn item(idx: usize, e: &Entry, o: &Options, plan: &PrecisionPlan, key: &Key)
         )));
     }
     match l.arrays[0].dtype() {
-        DType::C64 => build::<f32>(idx, e, o, plan, l, context, key),
-        DType::C128 => build::<f64>(idx, e, o, plan, l, context, key),
+        DType::C64 => build::<f32>(idx, e, m, l, context, key),
+        DType::C128 => build::<f64>(idx, e, m, l, context, key),
         d => Err(Error::Type(format!("M4Raw k-space held as {}", d.name()))),
     }
 }
@@ -355,12 +360,7 @@ where
             .collect();
         return group_shifts(&volumes, [win.len(), c, h, w], threads);
     }
-    let paths: Vec<&str> = e
-        .links
-        .iter()
-        .filter(|(role, _)| role == "rep")
-        .map(|(_, p)| p.as_str())
-        .collect();
+    let paths = rep_paths(e);
     let Some(shape) = paths.get(reps.loaded[0]).and_then(|p| kspace_shape(p)) else {
         return Err(Error::Value(format!(
             "{}: no kspace shape to register on",
@@ -393,12 +393,22 @@ where
     group_shifts(&volumes, [win.len(), c, h, w], threads)
 }
 
+/// The entry's repetition paths in link order (`Reps::loaded` indexes them).
+fn rep_paths(e: &Entry) -> Vec<&str> {
+    e.links
+        .iter()
+        .filter(|(role, _)| role == "rep")
+        .map(|(_, p)| p.as_str())
+        .collect()
+}
+
 /// `M4RawRepetitionDataset`'s single-contrast route: its target and extras options and precision
 /// plan. Nothing is derived at build: the owner's record pass reads the header shapes.
 pub struct M4Raw {
     options: Options,
     plan: PrecisionPlan,
     substitute: bool,
+    pub(super) shifts: ShiftMemo,
 }
 
 /// The owner's retry bound in `__getitem__` on a substituting split.
@@ -461,6 +471,7 @@ impl Family for M4Raw {
             plan,
             substitute: o.given("substitute_unreadable_groups")
                 && o.flag("substitute_unreadable_groups")?,
+            shifts: ShiftMemo::default(),
         })
     }
 
@@ -469,7 +480,7 @@ impl Family for M4Raw {
     }
 
     fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {
-        item(i, e, &self.options, &self.plan, key)
+        item(i, e, self, key)
     }
 
     fn item_at(&self, index: &Index, i: usize, key: &Key) -> Result<Item> {

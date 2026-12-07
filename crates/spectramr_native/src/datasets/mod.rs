@@ -62,6 +62,8 @@ mod tests_coil_modes;
 #[cfg(test)]
 mod tests_flow;
 #[cfg(test)]
+mod tests_m4raw_memo;
+#[cfg(test)]
 mod tests_m4raw_registration;
 #[cfg(test)]
 mod tests_m4raw_skip;
