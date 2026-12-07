@@ -81,6 +81,17 @@ pub fn seed(key: &Key, root: Option<i64>, idx: usize, op: &str) -> Result<u64> {
     StageCtx::new(keyed, 0, 1).seed(op)
 }
 
+/// The ordered pair of `n` items drawn uniformly for item `i` under `op`.
+pub fn drawn_pair(key: &Key, i: usize, op: &str, n: usize) -> Result<(usize, usize)> {
+    let mut u = [0u64; 1];
+    super::super::rng::Stream::from_seed(seed(key, None, i, op)?).fill_below(
+        (n * (n - 1)) as u64,
+        0,
+        &mut u,
+    )?;
+    Ok(ordered_pair(n, u[0] as usize))
+}
+
 /// `(input, target)` positions among the `n` loaded repetitions; the target only under `rep_pair`.
 pub fn draw(
     d: InputDraw,
