@@ -157,6 +157,14 @@ fn missing_files_bad_options_and_bad_pools_raise() {
     let mut opt = pools("unp_opt", 1, 1, &[]);
     opt.options.retain(|(k, _)| k != "max_skip_attempts");
     assert!(item(&opt, 0, &key("1", 0)).is_err());
+    let mut neg = pools("unp_neg", 1, 1, &[]);
+    neg.options.retain(|(k, _)| k != "max_skip_attempts");
+    neg.options
+        .push(("max_skip_attempts".into(), Meta::Int(-1)));
+    assert!(matches!(
+        item(&neg, 0, &key("1", 0)),
+        Err(Error::Value(m)) if m.contains("max_skip_attempts")
+    ));
     assert!(matches!(
         item(&pools("unp_range", 2, 2, &[]), 2, &key("1", 0)),
         Err(Error::Index(_))

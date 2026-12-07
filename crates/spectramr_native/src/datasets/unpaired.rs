@@ -44,9 +44,14 @@ fn nan_note(x: &Array<'_>, path: &str) -> Result<Option<String>> {
 impl Family for Unpaired {
     fn parse(o: &Options<'_>) -> Result<Self> {
         let max = o.int("max_skip_attempts")?;
+        let max_skip_attempts = usize::try_from(max).map_err(|_| {
+            Error::Value(format!(
+                "unpaired_domain max_skip_attempts must be >= 0, got {max}"
+            ))
+        })?;
         Ok(Unpaired {
             images: NiftiImages::volumes(o.precision()?),
-            max_skip_attempts: usize::try_from(max).unwrap_or(0),
+            max_skip_attempts,
         })
     }
 
