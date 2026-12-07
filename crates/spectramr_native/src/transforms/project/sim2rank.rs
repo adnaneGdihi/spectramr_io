@@ -8,7 +8,8 @@
 //! the errors of [`degrade::apply`] are the owner's. Draws: the master seed (`fill_below`) and θ
 //! (`fill_uniform_f64`) are Philox streams keyed `(run_seed, file_id, slice)` as
 //! `per_sample_generator`, equal in distribution only; `given` injects the owner's `(θ, master)`
-//! for parity. Refused by name: `seeding` other than `per_sample`, `input_keys` (not yet
+//! for parity. Record: the history entry carries what was applied, under the owner's
+//! `applied_record` names `theta_applied` and `master_seed_applied`; `given` replays it. Refused by name: `seeding` other than `per_sample`, `input_keys` (not yet
 //! served), float64 images (the owner computes in float32 via `working`), a negative real input
 //! (the owner's magnitude check), θ outside `[0, 1]`. Peak memory: the canonical input and
 //! output, one copy each.
@@ -17,7 +18,7 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::degrade::{self, Call, Data, DataMut, Draws, Inputs, Opt, Pool, Source};
 use super::super::super::sample::array::Array;
-use super::super::super::sample::subject::{Entry, Subject};
+use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::stage::{Stage, StageCtx};
 use num_complex::Complex;
 
@@ -36,14 +37,19 @@ pub struct Sim2Rank {
     pub run_seed: Option<i64>,
     /// The owner's `(θ, master seed)` (parity).
     pub given: Option<(f64, i128)>,
+    /// Append the history entry (the shell's `parse_input`).
+    pub record: bool,
 }
+
+/// The history tag, the shell's class name (its `_plane_templates` key).
+pub const TAG: &str = "Sim2RankDegradationTransform";
 
 /// `(θ, master)` of the sample: the owner's `_draw`, the master first, then θ.
 fn draws(s: &Subject<'_>, ctx: &StageCtx, st: &Sim2Rank) -> Result<(f64, i128)> {
     if let Some(g) = st.given {
         return Ok(g);
     }
-    ctx.open("Sim2RankDegradationTransform")?;
+    ctx.open(TAG)?;
     let mut m = [0u64; 1];
     StageCtx::per_sample_stream(s, MASTER, st.run_seed, None)?.fill_below(
         (1u64 << 31) - 1,
@@ -121,6 +127,15 @@ impl Stage for Sim2Rank {
         let (pe_len, ro_len) = if self.pe_w { (w, h) } else { (h, w) };
         let shape = [d, c, pe_len, ro_len];
         let (theta, master) = draws(s, ctx, self)?;
+        let recorded = if self.record {
+            Some(i64::try_from(master).map_err(|_| {
+                Error::Value(format!(
+                    "sim2rank_degradation: master seed {master} exceeds int64"
+                ))
+            })?)
+        } else {
+            None
+        };
         let pool = degrade::pooled(self.source, &self.axis)?.then_some(Pool::Call);
         let call = Call {
             source: self.source,
@@ -181,6 +196,15 @@ impl Stage for Sim2Rank {
         let mut new = img.clone();
         new.set_data(out)?;
         s.insert("input".into(), Entry::Image(new));
+        if let Some(seed) = recorded {
+            s.add_stage(
+                TAG,
+                vec![
+                    ("theta_applied".into(), Meta::Float(theta)),
+                    ("master_seed_applied".into(), Meta::Int(seed)),
+                ],
+            );
+        }
         Ok(())
     }
 }

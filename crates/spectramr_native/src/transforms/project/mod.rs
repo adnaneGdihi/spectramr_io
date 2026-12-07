@@ -54,4 +54,6 @@ mod tests_lesion;
 #[cfg(test)]
 mod tests_refusals;
 #[cfg(test)]
+mod tests_sim2rank;
+#[cfg(test)]
 mod tests_threads;

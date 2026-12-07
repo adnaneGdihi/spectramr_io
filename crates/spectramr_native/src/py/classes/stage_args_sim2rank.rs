@@ -66,5 +66,6 @@ pub(super) fn sim2rank(op: &Bound<'_, PyAny>, o: Option<&Bound<'_, PyDict>>) -> 
         options,
         run_seed: op.getattr("run_seed")?.extract()?,
         given: given(o)?,
+        record: op.getattr("parse_input")?.is_truthy()?,
     })
 }
