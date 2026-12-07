@@ -1,9 +1,9 @@
 //! Every stage kind the plane builds from a transform object: the name a class declares in
-//! `_plane_stage` (or the registry name some shells pass), its `StageKind` and, for the project
-//! shells whose constructor Rust checks (`plane_project_check`), the option names that check
-//! accepts. The dispatch in `py/classes/stage_args*` matches on `StageKind` after one lookup here,
-//! the constructor check reads the options, and `plane_table()` lists the rows, so a name lives
-//! once. `TREES` and `PYTHON_STEPS` are the classes the tree builder (`py/classes/stages.rs`) hosts
+//! `_plane_stage` (or the registry name some shells pass), its `StageKind` and, where listed, the
+//! option names the stage serves: a plan's declared options outside the list are refused, and a
+//! project shell's constructor check (`plane_project_check`) accepts no other name. The dispatch
+//! in `py/classes/stage_args*` matches on `StageKind` after one lookup here, the constructor check
+//! reads the options, and `plane_table()` lists the rows, so a name lives once. `TREES` and `PYTHON_STEPS` are the classes the tree builder (`py/classes/stages.rs`) hosts
 //! without a stage: containers, and steps whose work is Python by design.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,14 +129,14 @@ pub const STAGES: [(&str, StageKind, Options); 79] = [
     ("NoiseGateTransform", K::NoiseGateTransform, Some(&["keys", "threshold_percentile", "mask_value"])),
     ("RetrospectiveImageUndersampling", K::RetrospectiveImageUndersampling, Some(&["acceleration", "center_fraction", "mask_type", "image_key", "target_key"])),
     ("AcquiredMeasurement", K::AcquiredMeasurement, Some(&["phase_encode_axis"])),
-    ("ESPIRiTSensitivityTransform", K::ESPIRiTSensitivityTransform, None),
+    ("ESPIRiTSensitivityTransform", K::ESPIRiTSensitivityTransform, Some(&["acs_size", "kernel_size", "eigen_threshold", "keys", "strict", "cache_max_mb", "loader_chain"])),
     ("KeptMeasurementCheck", K::KeptMeasurementCheck, None),
     ("KSpaceTruncation", K::KSpaceTruncation, None),
     ("PhysicsInformedMasking", K::PhysicsInformedMasking, None),
     ("PhysicsSynchronization", K::PhysicsSynchronization, Some(&["source_key", "kspace_key", "fft_norm"])),
-    ("ScoutAcquisitionTransform", K::ScoutAcquisitionTransform, Some(&["scout_resolution", "domain"])),
+    ("ScoutAcquisitionTransform", K::ScoutAcquisitionTransform, Some(&["scout_resolution", "domain", "keys"])),
     ("SVDCoilCompressionOnInput", K::SVDCoilCompressionOnInput, Some(&["num_virtual_coils", "calibration_lines", "basis_solver"])),
-    ("ComplementaryRepMasking", K::ComplementaryRepMasking, Some(&["acceleration", "center_fraction", "mode"])),
+    ("ComplementaryRepMasking", K::ComplementaryRepMasking, Some(&["acceleration", "center_fraction", "mode", "seed", "pattern"])),
     ("ForegroundMaskExtractor", K::ForegroundMaskExtractor, None),
     ("PhaseShiftTransform", K::PhaseShiftTransform, None),
     ("TemporalFlipTransform", K::TemporalFlipTransform, None),
@@ -149,7 +149,7 @@ pub const STAGES: [(&str, StageKind, Options); 79] = [
     ("RandomBrightness", K::RandomBrightness, None),
     ("RandomContrast", K::RandomContrast, None),
     ("RandomRicianNoise", K::RandomRicianNoise, None),
-    ("SyntheticMarkerTransform", K::SyntheticMarkerTransform, None),
+    ("SyntheticMarkerTransform", K::SyntheticMarkerTransform, Some(&["num_markers", "sigma_px", "amplitude", "seed", "run_seed"])),
     ("BundleMultiEcho", K::BundleMultiEcho, Some(&["echoes", "compute", "te_len", "validate"])),
     ("_ResampleToReferenceTransform", K::ResampleToReferenceTransform, Some(&["name", "reference", "crop_pad"])),
     ("RandomB0Distortion", K::RandomB0Distortion, None),
@@ -157,7 +157,7 @@ pub const STAGES: [(&str, StageKind, Options); 79] = [
     ("HomomorphicBiasFieldDecomposition", K::HomomorphicBiasFieldDecomposition, Some(&["smoothness", "kernel_size"])),
     ("HomomorphicBiasFieldCorrection", K::HomomorphicBiasFieldCorrection, Some(&["smoothness", "kernel_size", "foreground_fraction"])),
     ("PhaseResidualTransform", K::PhaseResidualTransform, Some(&["kernel_size", "keys", "output_key"])),
-    ("SliceProfileTransform", K::SliceProfileTransform, Some(&["profile", "slice_thickness_mm", "kernel_length"])),
+    ("SliceProfileTransform", K::SliceProfileTransform, Some(&["profile", "slice_thickness_mm", "kernel_length", "decimate", "z_axis", "keys"])),
     ("ResolutionDegradation", K::ResolutionDegradation, Some(&["fractions"])),
     ("SmartGeometricStandardization", K::SmartGeometricStandardization, None),
     ("coil_whitening", K::CoilWhitening, None),

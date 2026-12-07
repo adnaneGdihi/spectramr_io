@@ -2327,7 +2327,7 @@ Each area is read from the registry that already decides it; nothing is listed t
 | `degrade` | `degrade/table.rs` (`listing()`, kind `<source>/<axis>`; `lookup()` shares its reason text) |
 | `mask` | `masks/family.rs` `GEOMETRIES` (the binding's `match` now reads it) |
 | `rule` | `plan/rules.rs` (a rule's options are the values Rust serves), from the name tables its parse sites read (`INTERLEAVED_DTYPE`, `RealInput`, `Pairing`, `Magnitude`, `ZeroStd`, `PatchDims`, `MASK_SEED`, `CastNan`); Python's `plane_spec/rules.py` holds the owner values and every shell that hands one to Rust reads it there |
-| `stage` | `transforms/stage_kinds.rs`: `STAGES` (the names `py/classes/stage_args*` dispatch on, with the option lists `plane_project_check` enforces), `TREES` (`Compose`, `OneOf`) and `PYTHON_STEPS` (status `python_step`) |
+| `stage` | `transforms/stage_kinds.rs`: `STAGES` (the names `py/classes/stage_args*` dispatch on, with the option lists a spec's declared options and `plane_project_check` are held to), `TREES` (`Compose`, `OneOf`) and `PYTHON_STEPS` (status `python_step`) |
 | `writer` | `core/publish.rs` `FORMATS` (the plane `WriterService` registry refuses any other format) |
 
 Counts, printed by this script over `spectramr_native.plane_table()` (2026-12-06, the integration branch):
