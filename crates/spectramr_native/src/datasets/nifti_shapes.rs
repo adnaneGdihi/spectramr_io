@@ -19,9 +19,8 @@ use super::super::sample::Array;
 use super::super::sample::layout::permute_bytes;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::pyrepr;
-use super::coil::as_float;
-use super::held::held;
-use super::nifti_volume::real_part;
+use super::held::held_permuted;
+use super::nifti_volume::read_raw;
 use super::steps::read_file;
 use std::path::Path;
 
@@ -45,7 +44,11 @@ impl Shape {
 }
 
 /// `x` permuted by `perm` (axes of `x`), into a new array of `shape` (in `x`'s dtype).
-fn permuted(x: &Array<'static>, perm: &[usize], shape: &[usize]) -> Result<Array<'static>> {
+pub(super) fn permuted(
+    x: &Array<'static>,
+    perm: &[usize],
+    shape: &[usize],
+) -> Result<Array<'static>> {
     let mut out = Array::zeros_of(x.dtype(), shape)?;
     permute_bytes(
         x.bytes(),
@@ -93,10 +96,11 @@ fn unreadable(path: &str, e: &Error) -> Error {
     Error::Runtime(format!("fmri_dataset: cannot read volume {path}: {e}"))
 }
 
-/// `_read_volume`: a NIfTI file `.to(float32)` (its real part, in the reader's Fortran order, so
-/// `true`), an `.npy` file as stored, with the owner's `RuntimeError` on a failed read; any other
-/// format is refused by name (the owner scales it in float64 through `get_fdata`).
-fn read_volume(path: &str) -> Result<(Array<'static>, bool)> {
+/// `_read_volume` before its cast: a NIfTI file as stored (its real part, in the reader's Fortran
+/// order, so `true`; the owner's `.to(float32)` is the caller's `held_permuted` via float32), an
+/// `.npy` file as stored, with the owner's `RuntimeError` on a failed read; any other format is
+/// refused by name for plane class `class` (the owner scales it in float64 through `get_fdata`).
+pub(super) fn read_volume(path: &str, class: &str) -> Result<(Array<'static>, bool)> {
     if path.ends_with(".npy") {
         return read_file::<Npy>(path)
             .map(|a| (a, false))
@@ -105,26 +109,19 @@ fn read_volume(path: &str) -> Result<(Array<'static>, bool)> {
     let lower = path.to_lowercase();
     if !lower.ends_with(".nii") && !lower.ends_with(".nii.gz") {
         return Err(Error::Unsupported(format!(
-            "plane FMRIBoldSeriesDataset: the volume {path:?} is read by the owner through \
+            "plane {class}: the volume {path:?} is read by the owner through \
              nibabel's float64 get_fdata, which the plane does not serve; see the port table in \
              native/README.md."
         )));
     }
-    let read = || -> Result<Array<'static>> {
-        let src = Opened::open(Path::new(path), &Selector::all())?;
-        let lay = src.layout();
-        let rev: Vec<usize> = lay.shape.iter().rev().copied().collect();
-        let mut raw = Array::zeros_of(lay.dtype, &rev)?;
-        src.read_into(raw.bytes_mut()?)?;
-        held(real_part(raw)?, DType::F32)
-    };
+    let read = || read_raw(Opened::open(Path::new(path), &Selector::all())?);
     read().map(|a| (a, true)).map_err(|e| unreadable(path, &e))
 }
 
 /// One series file as the owner's `(T, H, W, D)` held tensor (`target`: the sibling's wording of a
 /// non-4-D refusal).
 pub fn series(path: &str, plan: &PrecisionPlan, target: bool) -> Result<Array<'static>> {
-    let (a, fortran) = read_volume(path)?;
+    let (a, fortran) = read_volume(path, "FMRIBoldSeriesDataset")?;
     let mut sh = a.shape().to_vec();
     if fortran {
         sh.reverse();
@@ -143,11 +140,16 @@ pub fn series(path: &str, plan: &PrecisionPlan, target: bool) -> Result<Array<'s
             )
         }));
     }
-    let x = as_float(a, plan)?;
     let perm: &[usize] = if fortran {
         &[0, 3, 2, 1]
     } else {
         &[3, 0, 1, 2]
     };
-    permuted(&x, perm, &[sh[3], sh[0], sh[1], sh[2]])
+    let to = volume_float(&a, fortran, plan)?;
+    held_permuted(a, fortran.then_some(DType::F32), to, perm)
+}
+
+/// The dtype `as_float` gives `_read_volume`'s array: float32's for a NIfTI read, else stored's.
+pub(super) fn volume_float(a: &Array<'_>, fortran: bool, plan: &PrecisionPlan) -> Result<DType> {
+    plan.as_float(if fortran { DType::F32 } else { a.dtype() })
 }

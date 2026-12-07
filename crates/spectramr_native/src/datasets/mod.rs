@@ -15,6 +15,8 @@
 //! - `flow` (`flow_phantom`, `flow_mask`): `FlowSyntheticDataset` (family F, no file);
 //!   `synthetic`: the instantiator's in-memory smoke-test subjects (family F, no file).
 //! - `bart`: `BartKspaceDataset`'s Cartesian route on `core::cfl` (family G).
+//! - `fmri_volume`, `cine`: `FMRIVolumeDataset` and `CineMRIDataset` (family D);
+//!   `unpaired`: `UnpairedDomainDataset` (family C, a keyed B draw over row 5's read).
 //! - `slice_npy`, `png_pair`: `SliceDataset` and `PngPairedDataset` (family C);
 //!   `kspace_volume`: the reads and NEX merge of `load_kspace_volume` (family B).
 //!
@@ -23,6 +25,8 @@
 
 pub mod bart;
 pub mod burgers;
+pub mod cine;
+pub mod clean_refs;
 pub mod codec;
 pub mod coil;
 pub mod coil_maps;
@@ -32,6 +36,7 @@ pub mod family;
 pub mod flow;
 pub mod flow_mask;
 pub mod flow_phantom;
+pub mod fmri_volume;
 pub mod grf;
 pub mod held;
 pub mod index;
@@ -55,23 +60,33 @@ pub mod options;
 pub mod pde_item;
 pub mod planned;
 pub mod png_pair;
+pub mod preprocessed;
+pub mod quantitative;
 pub mod slice_npy;
 pub mod spacing;
 pub mod steps;
 pub mod synthetic;
+pub mod universal_dicom;
+pub mod unpaired;
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_bart;
 #[cfg(test)]
+mod tests_cine;
+#[cfg(test)]
 mod tests_coil;
 #[cfg(test)]
 mod tests_coil_modes;
 #[cfg(test)]
+mod tests_files;
+#[cfg(test)]
 mod tests_flow;
 #[cfg(test)]
 mod tests_m4raw_memo;
+#[cfg(test)]
+mod tests_fmri_volume;
 #[cfg(test)]
 mod tests_m4raw_registration;
 #[cfg(test)]
@@ -80,3 +95,11 @@ mod tests_m4raw_skip;
 mod tests_pde;
 #[cfg(test)]
 mod tests_synthetic;
+#[cfg(test)]
+mod tests_preprocessed;
+#[cfg(test)]
+mod tests_quantitative;
+#[cfg(test)]
+mod tests_steps;
+#[cfg(test)]
+mod tests_unpaired;

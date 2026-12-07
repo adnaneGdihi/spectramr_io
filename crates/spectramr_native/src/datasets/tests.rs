@@ -132,6 +132,9 @@ fn declared_value(name: &str) -> Meta {
         "n_steps" => Meta::Int(10),
         "frames" | "coils" | "background_order" | "seed_offset" => Meta::Int(2),
         "vessels" => Meta::Int(1),
+        "frame_axis" | "total_frames" => Meta::Int(3),
+        "target_source" => s("self"),
+        "max_skip_attempts" => Meta::Int(10),
         "sampling_pattern" => s("kt_vd_gaussian"),
         "encoding_scheme" => s("four_point_reference"),
         "split" => s("train"),
@@ -144,6 +147,9 @@ fn declared_value(name: &str) -> Meta {
         "target_mode" => s("complex_mean"),
         "nex_fallback" => s("all_reps"),
         "precision" => s("single"),
+        "units" => s("physical"),
+        "target_maps" => Meta::List(vec![s("t1")]),
+        "kspace_roles" => Meta::List(vec![s("input")]),
         "compute" => Meta::None,
         "use_repetitions"
         | "nex_target_exclude_input"

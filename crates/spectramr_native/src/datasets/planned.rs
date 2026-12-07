@@ -155,3 +155,40 @@ pub const BART: Planned = Planned {
         "sampling={value} (its recon is a non-uniform FFT adjoint, which the plane lacks)",
     )],
 };
+
+/// `UnpairedDomainDataset` (`unpaired_domain`): the plane reads the `nifti` loader only.
+pub const UNPAIRED_DOMAIN: Planned = Planned {
+    class: "UnpairedDomainDataset",
+    owner: "unpaired_domain_pair.py",
+    options: &[
+        (
+            "io_strategy",
+            "io_strategy={value} (the plane serves 'nifti' only)",
+        ),
+        (
+            "file_format",
+            "a {value} file (only .nii and .nii.gz are read)",
+        ),
+    ],
+};
+
+/// `CorticalSurfaceDataset` (`fmri_volume` with a `grid` link): grid companions without a reader.
+pub const CORTICAL_SURFACE: Planned = Planned {
+    class: "CorticalSurfaceDataset",
+    owner: "cortical_surface_dataset.py",
+    options: &[(
+        "grid_format",
+        "a {value} grid companion (only .npy is read; GIFTI, CIFTI and FreeSurfer morph files \
+         have no Rust reader)",
+    )],
+};
+
+/// `MetaEvalCleanRefsDataset` (`meta_eval_clean_refs`): a caller's own loader is Python code.
+pub const META_EVAL_CLEAN_REFS: Planned = Planned {
+    class: "MetaEvalCleanRefsDataset",
+    owner: "meta_eval_clean_refs.py",
+    options: &[(
+        "loader",
+        "loader={value} (the plane reads the .pt file itself, as safe_torch_load does)",
+    )],
+};

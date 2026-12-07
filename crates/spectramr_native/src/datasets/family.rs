@@ -268,6 +268,65 @@ const REGISTRY: &[(&str, Build, Option<&Planned>, &[Decl])] = &[
         NOTHING_PLANNED,
         &[("precision", true), ("compute", true)],
     ),
+    (
+        "fmri_volume",
+        build::<super::fmri_volume::FmriVolume>,
+        Some(&super::planned::CORTICAL_SURFACE),
+        &[
+            ("target_shape", false),
+            ("precision", true),
+            ("compute", true),
+        ],
+    ),
+    (
+        "cine",
+        build::<super::cine::Cine>,
+        NOTHING_PLANNED,
+        &[
+            ("frame_axis", true),
+            ("total_frames", true),
+            ("target_source", true),
+            ("precision", true),
+            ("compute", true),
+        ],
+    ),
+    (
+        "unpaired_domain",
+        build::<super::unpaired::Unpaired>,
+        Some(&super::planned::UNPAIRED_DOMAIN),
+        &[
+            ("max_skip_attempts", true),
+            ("precision", true),
+            ("compute", true),
+        ],
+    ),
+    (
+        "quantitative",
+        build::<super::quantitative::Quantitative>,
+        NOTHING_PLANNED,
+        &[
+            ("target_maps", true),
+            ("units", true),
+            ("precision", true),
+            ("compute", true),
+        ],
+    ),
+    (
+        "preprocessed",
+        build::<super::preprocessed::Preprocessed>,
+        NOTHING_PLANNED,
+        &[
+            ("kspace_roles", true),
+            ("precision", true),
+            ("compute", true),
+        ],
+    ),
+    (
+        "meta_eval_clean_refs",
+        build::<super::clean_refs::CleanRefs>,
+        Some(&super::planned::META_EVAL_CLEAN_REFS),
+        &[],
+    ),
 ];
 
 /// The family names, in the registry's order.

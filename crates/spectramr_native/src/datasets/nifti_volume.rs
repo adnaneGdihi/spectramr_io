@@ -27,11 +27,10 @@ use super::super::core::half::F16;
 use super::super::core::nifti_data::Opened;
 use super::super::core::reader::Reader;
 use super::super::core::select::{Ax, Form, Selector};
-use super::super::sample::layout::permute_bytes;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
 use super::family::{Family, Key};
-use super::held::held;
+use super::held::held_permuted;
 use super::index::Entry;
 use super::item::{Item, Link};
 use super::nifti_shapes::{Shape, bssfp_map, bssfp_stack, series};
@@ -39,7 +38,7 @@ use super::options::Options;
 use super::steps::stamp;
 use std::path::Path;
 
-fn select(slice: Option<i64>) -> Selector {
+pub(super) fn select(slice: Option<i64>) -> Selector {
     let (items, form, repr) = match slice {
         Some(k) => (
             vec![Ax::Ellipsis, Ax::Int(k)],
@@ -72,6 +71,16 @@ pub(super) fn real_part(a: Array<'static>) -> Result<Array<'static>> {
         o.copy_from_slice(&c[..part]);
     }
     Ok(out)
+}
+
+/// The opened selection as stored (a complex file's real part, torch's cast to real), its axes in
+/// the reverse of the on-disk order (the reader's Fortran layout read as C order).
+pub(super) fn read_raw(src: Opened) -> Result<Array<'static>> {
+    let lay = src.layout();
+    let rev: Vec<usize> = lay.shape.iter().rev().copied().collect();
+    let mut raw = Array::zeros_of(lay.dtype, &rev)?;
+    src.read_into(raw.bytes_mut()?)?;
+    real_part(raw)
 }
 
 /// The owner's `(C, X, Y, D)` shape and the permutation of the reversed on-disk axes reaching it.
@@ -107,13 +116,8 @@ pub(super) fn volume(
     let affine = src.header.affine()?;
     let lay = src.layout();
     let (shape, perm) = layout(&lay.shape, slice.is_some())?;
-    let rev: Vec<usize> = lay.shape.iter().rev().copied().collect();
-    let mut raw = Array::zeros_of(lay.dtype, &rev)?;
-    src.read_into(raw.bytes_mut()?)?;
     let to = plan.float_dtype(lay.dtype);
-    let x = held(real_part(raw)?, to)?;
-    let mut out = Array::zeros_of(to, &shape)?;
-    permute_bytes(x.bytes(), to.size(), &rev, &perm, out.bytes_mut()?, 1)?;
+    let out = held_permuted(read_raw(src)?, None, to, &perm)?.reshaped(&shape)?;
     Ok((out, affine))
 }
 
@@ -138,6 +142,7 @@ impl Family for UniversalNifti {
     }
 
     fn item(&self, _i: usize, e: &Entry, _key: &Key) -> Result<Item> {
+        let volume = super::universal_dicom::volume;
         let (x, affine) = volume(&e.path, e.slice, &self.plan)?;
         let scale = Meta::Floats {
             shape: Vec::new(),
@@ -189,8 +194,17 @@ pub struct NiftiImages {
 }
 
 impl NiftiImages {
+    /// `NiftiStrategy.load`'s whole-file images, as `ContrastAwareSubjectBuilder` reads them.
+    pub(super) fn volumes(plan: PrecisionPlan) -> Self {
+        NiftiImages {
+            plan,
+            shape: Shape::Volume,
+            contrast: None,
+        }
+    }
+
     /// One file as the owner of this family reads it; `role` is `input` or a link's role.
-    fn read(&self, path: &str, role: &str) -> Result<Array<'static>> {
+    pub(super) fn read(&self, path: &str, role: &str) -> Result<Array<'static>> {
         let whole = || volume(path, None, &self.plan).map(|(x, _)| x);
         match self.shape {
             // These owners hand a 5-D read to the image constructor, which raises ValueError.
@@ -209,7 +223,13 @@ impl NiftiImages {
 
 /// The NaN share of a float array in percent, `None` without NaN (integers have none).
 fn nan_percent(a: &Array<'_>) -> Result<Option<f64>> {
-    let n = match a.dtype() {
+    let n = nan_count(a)?;
+    Ok((n > 0).then(|| 100.0 * n as f64 / a.shape().iter().product::<usize>() as f64))
+}
+
+/// The NaN elements of a float array (integers have none).
+pub(super) fn nan_count(a: &Array<'_>) -> Result<usize> {
+    Ok(match a.dtype() {
         DType::F32 => a.view::<f32>()?.iter().filter(|v| v.is_nan()).count(),
         DType::F64 => a.view::<f64>()?.iter().filter(|v| v.is_nan()).count(),
         DType::F16 => a
@@ -218,8 +238,7 @@ fn nan_percent(a: &Array<'_>) -> Result<Option<f64>> {
             .filter(|v| v.to_f32().is_nan())
             .count(),
         _ => 0,
-    };
-    Ok((n > 0).then(|| 100.0 * n as f64 / a.shape().iter().product::<usize>() as f64))
+    })
 }
 
 impl NiftiImages {
