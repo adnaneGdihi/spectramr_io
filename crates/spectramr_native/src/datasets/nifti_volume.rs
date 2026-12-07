@@ -197,8 +197,17 @@ pub struct NiftiImages {
 }
 
 impl NiftiImages {
+    /// `NiftiStrategy.load`'s whole-file images, as `ContrastAwareSubjectBuilder` reads them.
+    pub(super) fn volumes(plan: PrecisionPlan) -> Self {
+        NiftiImages {
+            plan,
+            shape: Shape::Volume,
+            contrast: None,
+        }
+    }
+
     /// One file as the owner of this family reads it; `role` is `input` or a link's role.
-    fn read(&self, path: &str, role: &str) -> Result<Array<'static>> {
+    pub(super) fn read(&self, path: &str, role: &str) -> Result<Array<'static>> {
         let whole = || volume(path, None, &self.plan).map(|(x, _)| x);
         match self.shape {
             // These owners hand a 5-D read to the image constructor, which raises ValueError.
@@ -217,7 +226,13 @@ impl NiftiImages {
 
 /// The NaN share of a float array in percent, `None` without NaN (integers have none).
 fn nan_percent(a: &Array<'_>) -> Result<Option<f64>> {
-    let n = match a.dtype() {
+    let n = nan_count(a)?;
+    Ok((n > 0).then(|| 100.0 * n as f64 / a.shape().iter().product::<usize>() as f64))
+}
+
+/// The NaN elements of a float array (integers have none).
+pub(super) fn nan_count(a: &Array<'_>) -> Result<usize> {
+    Ok(match a.dtype() {
         DType::F32 => a.view::<f32>()?.iter().filter(|v| v.is_nan()).count(),
         DType::F64 => a.view::<f64>()?.iter().filter(|v| v.is_nan()).count(),
         DType::F16 => a
@@ -226,8 +241,7 @@ fn nan_percent(a: &Array<'_>) -> Result<Option<f64>> {
             .filter(|v| v.to_f32().is_nan())
             .count(),
         _ => 0,
-    };
-    Ok((n > 0).then(|| 100.0 * n as f64 / a.shape().iter().product::<usize>() as f64))
+    })
 }
 
 impl NiftiImages {

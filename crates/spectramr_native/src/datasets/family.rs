@@ -268,6 +268,16 @@ const REGISTRY: &[(&str, Build, Option<&Planned>, &[Decl])] = &[
             ("compute", true),
         ],
     ),
+    (
+        "unpaired_domain",
+        build::<super::unpaired::Unpaired>,
+        Some(&super::planned::UNPAIRED_DOMAIN),
+        &[
+            ("max_skip_attempts", true),
+            ("precision", true),
+            ("compute", true),
+        ],
+    ),
 ];
 
 /// The family names, in the registry's order.

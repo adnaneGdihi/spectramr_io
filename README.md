@@ -1680,16 +1680,16 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 35 | SliceDataset | slice_dataset.py:80 | C | npy (2,H,W) | slice: `input` ULF, `target` HF (1,H,W,1) | channels of one file | **ported** for `.npy` (`datasets/slice_npy.rs`), below; the other `load_tensor_from_file` formats raise by name |
 | 36 | SliceVolumeDataset | slice_dataset.py:255 | I | wraps a volume dataset | K-slice window | (base, start) map | **ported** (`plane/datasets/slice_volume.py` over any plane base; header shape through `nifti_disk_shape`), below; another nibabel header format raises by name |
 | 37 | UniversalMRIDataset | universal_dataset.py:133 | A | HDF5 (also NIfTI/DICOM routes) | record (file or slice), below | target = input | **ported** for `fastmri_h5`, every coil mode and the composable plan; `coil_map_source` (`keep_measurement`) served through the row-15 reader; raises kept: crop-or-pad (its line-support remap stage does not exist in Rust yet; FFT and crop do), `missing: estimate` on the map store, a loaded `sensitivity_path` (an HDF5 read the Rust readers cover; not done); **ported** for `io_strategy: nifti` (the `nifti` and `nifti_paired` routes, `datasets/nifti_volume.rs`, family `universal_nifti`, below) with what those routes pass; dicom route planned (E) |
-| 38 | UnpairedDomainDataset | unpaired_domain_pair.py:28 | C | NIfTI | `input` A, `target` B | random B draw | planned (C), keyed draw |
+| 38 | UnpairedDomainDataset | unpaired_domain_pair.py:28 | C | NIfTI | `input` A, `target` B | random B draw | **ported** (`datasets/unpaired.rs`, family `unpaired_domain`, row 5's read): the B draw keyed on (scope root, pass, item), op `unpaired.domain_b`, distribution-only (the owner draws from `random.Random(worker seed)`); derived by `unpaired_options` (the spec's kind of the unpaired training split); `io_strategy` other than `nifti` and non-NIfTI files raise by name |
 | 39 | VendorTaggedDataset | vendor_tagging.py:47 | I | wraps M4Raw | base + `vendor_id` | path → vendor | planned (I): `vendor_id` becomes an index stamp of the M4Raw core |
 | 40 | route table | registry.py:52, dataset_instantiator.py:83 | H | — | — | — | Python by design: routing, picks a class from configuration |
 | 41 | index builders | index/*.py | H | manifests | records | pairing rules | planned (H), with the dataset each serves |
 | 42 | split modules | splits/*.py | H | — | — | — | Python by design: configuration, decides which records each split holds; serves no item |
 | 43 | staging | staging/*.py | H | filesystem | — | — | Python by design: copies files before the run; serves no item |
 
-Counts: ported 24 (rows 16 and 37, partial; rows 17 and 20, the draws of row 16; rows 15, 18 and
-19, its stores; rows 2, 3, 5, 8, 10, 11, 12, 14, 21, 22, 23, 28 to 31, 35 and 36; row 35 for
-`.npy` only), planned 13, Python by design 6 (rows 6, 9, 34, 40, 42, 43: configuration, routing or a type, with
+Counts: ported 25 (rows 16 and 37, partial; rows 17 and 20, the draws of row 16; rows 15, 18 and
+19, its stores; rows 2, 3, 5, 8, 10, 11, 12, 14, 21, 22, 23, 28 to 31, 35, 36 and 38; row 35 for
+`.npy` only), planned 12, Python by design 6 (rows 6, 9, 34, 40, 42, 43: configuration, routing or a type, with
 no per-item data work), not portable 0. Rows 1 and 13 wait on `kernels/nufft` for their adjoint only.
 
 **Planned options** (`datasets/planned.rs`). Each family lists the options its owner serves and

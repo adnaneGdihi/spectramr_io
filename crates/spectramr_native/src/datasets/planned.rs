@@ -141,3 +141,19 @@ pub const CONTRAST_AWARE_PAIRED: Planned = Planned {
         ),
     ],
 };
+
+/// `UnpairedDomainDataset` (`unpaired_domain`): the plane reads the `nifti` loader only.
+pub const UNPAIRED_DOMAIN: Planned = Planned {
+    class: "UnpairedDomainDataset",
+    owner: "unpaired_domain_pair.py",
+    options: &[
+        (
+            "io_strategy",
+            "io_strategy={value} (the plane serves 'nifti' only)",
+        ),
+        (
+            "file_format",
+            "a {value} file (only .nii and .nii.gz are read)",
+        ),
+    ],
+};
