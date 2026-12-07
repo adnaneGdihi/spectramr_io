@@ -1733,7 +1733,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 34 | RecordedSubjectsDataset | recorded_subjects.py:18 | I | in memory | base item + `split_records()` | — | Python by design: routing, returns the base dataset's item untouched |
 | 35 | SliceDataset | slice_dataset.py:80 | C | npy (2,H,W) | slice: `input` ULF, `target` HF (1,H,W,1) | channels of one file | **ported** for `.npy` (`datasets/slice_npy.rs`), below; the other `load_tensor_from_file` formats raise by name |
 | 36 | SliceVolumeDataset | slice_dataset.py:255 | I | wraps a volume dataset | K-slice window | (base, start) map | **ported** (`plane/datasets/slice_volume.py` over any plane base; header shape through `nifti_disk_shape`), below; another nibabel header format raises by name |
-| 37 | UniversalMRIDataset | universal_dataset.py:133 | A | HDF5 (also NIfTI/DICOM routes) | record (file or slice), below | target = input | **ported** for `fastmri_h5`, every coil mode and the composable plan; `coil_map_source` (`keep_measurement`) served through the row-15 reader; raises kept: crop-or-pad (its line-support remap stage does not exist in Rust yet; FFT and crop do), `missing: estimate` on the map store, a loaded `sensitivity_path` (an HDF5 read the Rust readers cover; not done); **ported** for `io_strategy: nifti` (the `nifti` and `nifti_paired` routes, `datasets/nifti_volume.rs`, family `universal_nifti`, below) with what those routes pass; **ported** for the `dicom` route (`io_strategy: nifti` over DICOM files and series, `datasets/universal_dicom.rs` on the crate's DICOM reader, below) |
+| 37 | UniversalMRIDataset | universal_dataset.py:133 | A | HDF5 (also NIfTI/DICOM routes) | record (file or slice), below | target = input | **ported** for `fastmri_h5`, every coil mode and the composable plan; `coil_map_source` (`keep_measurement`) served through the row-15 reader; raises kept: crop-or-pad (its line-support remap stage does not exist in Rust yet; FFT and crop do), `missing: estimate` on the map store, a loaded `sensitivity_path` (an HDF5 read the Rust readers cover; not done); **ported** for `io_strategy: nifti` (the `nifti` and `nifti_paired` routes, `datasets/nifti_volume.rs`, family `universal_nifti`, below) with what those routes pass; **ported** for the `dicom` route (`io_strategy: nifti` over whole DICOM series directories, `datasets/universal_dicom.rs` on the crate's DICOM reader; a single or legacy multi-frame file and a sliced series raise, as in the owner, below) |
 | 38 | UnpairedDomainDataset | unpaired_domain_pair.py:28 | C | NIfTI | `input` A, `target` B | random B draw | **ported** (`datasets/unpaired.rs`, family `unpaired_domain`, row 5's read): the B draw keyed on (scope root, pass, item), op `unpaired.domain_b`, distribution-only (the owner draws from `random.Random(worker seed)`); derived by `unpaired_options` (the spec's kind of the unpaired training split); `io_strategy` other than `nifti` and non-NIfTI files raise by name |
 | 39 | VendorTaggedDataset | vendor_tagging.py:47 | I | wraps M4Raw | base + `vendor_id` | path → vendor | planned (I), design only (the M4Raw family is being rewritten on another branch): one family option `vendor_ids` (bool) in M4Raw's option list, derived in `m4raw_options` from `data.multi_contrast.vendor_map` being non-empty, so shell and spec agree; per entry a `vendor_id` stamp the shell computes once with the owner's `vendor_ids_by_path` (its build-time refusals kept), served last as an int64 0-d tensor; an entry without one raises the owner's `KeyError` text; the plane `VendorTaggedDataset(dataset, vendor_by_path)` re-indexes a plane M4Raw dataset with the stamps and the option instead of wrapping its items |
 | 40 | route table | registry.py:52, dataset_instantiator.py:83 | H | — | — | — | Python by design: routing, picks a class from configuration |
@@ -2156,6 +2156,11 @@ that tensor made contiguous). Equivalence: bitwise for every task, k-space as `.
 HDF5, NIfTI int16 (scaled outside `double`), float64 and uint8, `.pt` float32/float64 and `.npy`
 float16 images, coil maps, statistics and every output domain, in all four precision modes;
 complex128 maps' `sensitivity` within 1 ulp (libm `hypot`) (`test_preprocessed.py`).
+Measured 2026-12-07 (one niced process per implementation, 1 thread, median of 20 items after 2
+warm-ups, 3 subjects of 16x4x256x256 complex64 k-space, a 256x256x16 int16 NIfTI target and
+4x256x256x16 complex64 maps): `image` output 46.2 ms against the owner's 58.6 ms (74.5 ms with its
+views made contiguous), `kspace_2ch` 55.9 ms against 73.3 ms; peak RSS 1012 and 1044 MiB against
+1041 to 1046 MiB (no import floor was measured; the harness is not committed).
 
 **Row 37 on `dicom`** (`datasets/universal_dicom.rs`). The `dicom` route builds the same
 `UniversalMRIDataset(io_strategy="nifti")` as `nifti` (`dataset_instantiator.py:109`), so
@@ -2172,6 +2177,9 @@ the same text), and a single file or legacy multi-frame file, which the reader g
 raises `ValueError: Affine shape must be (4, 4), not ()` (the plane refuses it by name). On the
 python backend the owner reads through pydicom (slices by `InstanceNumber`, a spacing affine),
 which the plane does not reproduce. A read of 5 or more axes is refused by name.
+Measured as row 32 (three 64-slice 256x256 int16 series): 8.14 ms per item against the owner's
+8.36 ms, peak RSS 951 against 949 MiB; both read through the same Rust reader, so the item
+assembly is the only difference.
 
 **Row 25, `MetaLearningDataset`** (not started). The director wraps the training dataset in it
 (`data_pipeline_director.py:816`), whose items are Subjects; the owner takes `item["target"]` (an
