@@ -104,6 +104,27 @@ pub(super) fn pose_lines_by(
     Ok(())
 }
 
+/// `affine_grid` of the rotation `[[c, -s, 0], [s, c, 0]]` over `(h, w)` with
+/// `align_corners=False` (base `linspace(-1, 1, n) (n - 1) / n`): `[h, w, 2]` `(x, y)` in float32.
+/// torch sums its `bmm`'s three products in its own order, so a point may differ by a grid ulp.
+pub fn rotation_grid(h: usize, w: usize, c: f32, s: f32) -> Vec<f32> {
+    let base = |n: usize| -> Vec<f32> {
+        let (m, q) = ((n - 1) as f32, n as f32);
+        linspace_f32(-1.0, 1.0, n)
+            .iter()
+            .map(|&v| v * m / q)
+            .collect()
+    };
+    let (bx, by) = (base(w), base(h));
+    let mut g = Vec::with_capacity(2 * h * w);
+    for &y in &by {
+        for &x in &bx {
+            g.extend([x * c + y * -s, x * s + y * c]);
+        }
+    }
+    g
+}
+
 pub(super) fn rigid(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     rigid_scaled(ctx, buf, 0.1)
 }
@@ -147,29 +168,13 @@ pub(super) fn rigid_scaled(ctx: &Ctx, buf: &mut [C32], rotation_scale: f64) -> R
         let mr = mr as f32;
         let to_pose = linspace_f32(0.0, (np as f64 - 1e-6) as f32, h);
         let lines: Vec<usize> = to_pose.iter().map(|&v| v as usize).collect();
-        // affine_grid, align_corners false: base `linspace(-1, 1, n) (n - 1) / n`.
-        let base = |n: usize| -> Vec<f32> {
-            let (m, q) = ((n - 1) as f32, n as f32);
-            linspace_f32(-1.0, 1.0, n)
-                .iter()
-                .map(|&v| v * m / q)
-                .collect()
-        };
-        let (bx, by) = (base(w), base(h));
         pose_lines(
             ctx,
             buf,
             &lines,
             |s, p| {
                 let a = d[s * per + 2 * h + p] * mr;
-                let (cs, sn) = (a.cos(), a.sin());
-                let mut g = Vec::with_capacity(2 * h * w);
-                for &y in &by {
-                    for &x in &bx {
-                        g.extend([x * cs + y * -sn, x * sn + y * cs]);
-                    }
-                }
-                g
+                rotation_grid(h, w, a.cos(), a.sin())
             },
             Padding::Zeros,
             false,

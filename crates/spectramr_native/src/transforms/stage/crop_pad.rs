@@ -23,7 +23,8 @@ pub fn six(p: [(usize, usize); 3]) -> Six {
     [p[0].0, p[0].1, p[1].0, p[1].1, p[2].0, p[2].1]
 }
 
-pub(super) fn gathered(
+/// `x` through the byte gather `maps` (any dtype), `fill` where a map reads none.
+pub fn gathered(
     x: &Array<'_>,
     maps: Vec<Vec<isize>>,
     fill: &[u8],

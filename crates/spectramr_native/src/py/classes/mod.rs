@@ -25,6 +25,7 @@ mod stage_args_project;
 mod stage_args_project_b;
 mod stage_args_project_c;
 mod stage_args_project_check;
+mod stage_args_project_d;
 mod stage_args_sim2rank;
 mod stage_args_spatial;
 mod stages;

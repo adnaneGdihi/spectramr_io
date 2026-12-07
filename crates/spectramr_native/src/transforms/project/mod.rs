@@ -16,6 +16,7 @@ pub mod foreground;
 pub mod graph_encoding;
 pub mod homomorphic;
 pub mod intensity_aug;
+pub mod joint_rotation;
 pub mod kept;
 pub mod kspace_norm;
 pub mod kspace_scale;
@@ -49,6 +50,10 @@ pub mod whiten;
 mod tests;
 #[cfg(test)]
 mod tests_graph;
+#[cfg(test)]
+mod tests_joint_rotation;
+#[cfg(test)]
+mod tests_joint_rotation_b;
 #[cfg(test)]
 mod tests_lesion;
 #[cfg(test)]

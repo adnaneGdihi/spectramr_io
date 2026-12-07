@@ -74,6 +74,8 @@ mod undersample;
 mod warp;
 mod windows;
 
+pub use warp::rotation_grid;
+
 use super::core::error::{Error, Result};
 use super::rng::{Item, Stream, derive_seed};
 use num_complex::Complex;
