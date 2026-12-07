@@ -81,15 +81,14 @@ pub fn golden_angle_radial(per_spoke: usize, spokes: usize) -> Trajectory {
 /// [`radial_dcf`], which is another owner's (`|r|` normalised to the count, zeros raised).
 pub fn ramp_dcf(t: &Trajectory, spokes: usize) -> Vec<f32> {
     let centre = (1.0 / (2.0 * spokes as f64)) as f32;
-    let mut d: Vec<f32> = t
-        .kx
-        .iter()
-        .zip(&t.ky)
-        .map(|(&x, &y)| {
-            let r = (x * x + y * y).sqrt();
-            if r > 1e-6 { r } else { centre }
-        })
-        .collect();
+    let mut d: Vec<f32> =
+        t.kx.iter()
+            .zip(&t.ky)
+            .map(|(&x, &y)| {
+                let r = (x * x + y * y).sqrt();
+                if r > 1e-6 { r } else { centre }
+            })
+            .collect();
     let mean = (d.iter().map(|&v| f64::from(v)).sum::<f64>() / d.len().max(1) as f64) as f32;
     let mean = mean.max(1e-12);
     d.iter_mut().for_each(|v| *v /= mean);

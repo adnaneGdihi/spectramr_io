@@ -10,8 +10,8 @@ use super::*;
 type C64 = Complex<f64>;
 const NAME: &str = "offres_blur_noncartesian";
 
-/// Of the exact change's peak, the change `out - x` (measured <= 4e-4 here).
-const EXACT_RTOL: f64 = 2e-3;
+/// Of the exact change's peak, the change `out - x` (measured <= 2.4e-5).
+const EXACT_RTOL: f64 = 2e-4;
 
 fn cplx(n: usize, k: usize) -> Vec<C32> {
     (0..n)
@@ -25,7 +25,9 @@ fn cplx(n: usize, k: usize) -> Vec<C32> {
 }
 
 fn uniforms(n: usize) -> Vec<f32> {
-    (0..n).map(|i| ((i * 7919 + 13) % 1000) as f32 / 1000.0).collect()
+    (0..n)
+        .map(|i| ((i * 7919 + 13) % 1000) as f32 / 1000.0)
+        .collect()
 }
 
 /// The owner's operator with every NUFFT an exact non-uniform DFT in float64 and the hat weights
@@ -47,7 +49,10 @@ fn exact(x: &[C32], (h, w): (usize, usize), omega: &[f32], l: usize, t_ro: f64) 
         let (i0, i1) = ((p / w) as f64 - c0, (p % w) as f64 - c1);
         f64::from(tr.kx[j]) * i0 + f64::from(tr.ky[j]) * i1
     };
-    let xs: Vec<C64> = x.iter().map(|v| C64::new(v.re.into(), v.im.into())).collect();
+    let xs: Vec<C64> = x
+        .iter()
+        .map(|v| C64::new(v.re.into(), v.im.into()))
+        .collect();
     let dk: Vec<C64> = (0..tr.kx.len())
         .map(|j| {
             let a: Vec<f64> = tau
@@ -72,10 +77,9 @@ fn exact(x: &[C32], (h, w): (usize, usize), omega: &[f32], l: usize, t_ro: f64) 
     let g: f64 = dcf.iter().map(|&d| f64::from(d)).sum();
     (0..h * w)
         .map(|p| {
-            let r = dk
-                .iter()
-                .enumerate()
-                .fold(C64::new(0.0, 0.0), |a, (j, d)| a + d * C64::from_polar(1.0, ph(j, p)));
+            let r = dk.iter().enumerate().fold(C64::new(0.0, 0.0), |a, (j, d)| {
+                a + d * C64::from_polar(1.0, ph(j, p))
+            });
             xs[p] + r / g
         })
         .collect()
@@ -83,18 +87,36 @@ fn exact(x: &[C32], (h, w): (usize, usize), omega: &[f32], l: usize, t_ro: f64) 
 
 #[test]
 fn the_change_matches_the_exact_time_segmented_operator() {
-    for ((b, c, h, w), theta) in [((2, 2, 12, 10), 0.37), ((1, 1, 9, 13), 1.0), ((1, 2, 16, 16), 0.7)] {
+    for ((b, c, h, w), theta) in [
+        ((2, 2, 12, 10), 0.37),
+        ((1, 1, 9, 13), 1.0),
+        ((1, 2, 16, 16), 0.7),
+    ] {
         let x = cplx(b * c * h * w, h);
         let u = uniforms(16 * b);
         let draws = Draws::new(vec![("rand".to_owned(), u.clone())]);
-        let Data::Complex(got) = run(Source::Registry, NAME, [b, c, h, w], theta, Data::Complex(&x), &[], &draws, 1).unwrap() else {
+        let Data::Complex(got) = run(
+            Source::Registry,
+            NAME,
+            [b, c, h, w],
+            theta,
+            Data::Complex(&x),
+            &[],
+            &draws,
+            1,
+        )
+        .unwrap() else {
             unreachable!()
         };
         let scale = (2.0 * std::f64::consts::PI * (2.0 * theta / 5e-3)) as f32;
         let l = ((16.0 * 2.0 * theta).ceil() as usize + 1).max(2);
         let (mut worst, mut peak) = (0f64, 0f64);
         for s in 0..b {
-            let om: Vec<f32> = smooth_field(&u[16 * s..][..16], 1.5, h, w, 1).unwrap().into_iter().map(|v| scale * v).collect();
+            let om: Vec<f32> = smooth_field(&u[16 * s..][..16], 1.5, h, w, 1)
+                .unwrap()
+                .into_iter()
+                .map(|v| scale * v)
+                .collect();
             for k in 0..c {
                 let at = (s * c + k) * h * w;
                 let (xs, gs) = (&x[at..at + h * w], &got[at..at + h * w]);
@@ -107,8 +129,15 @@ fn the_change_matches_the_exact_time_segmented_operator() {
                 }
             }
         }
-        eprintln!("D59 exact {b}x{c}x{h}x{w} theta {theta}: change error {:.2e} of its peak {peak:.3}", worst / peak);
-        assert!(worst <= EXACT_RTOL * peak, "{h}x{w}: {} of the change", worst / peak);
+        eprintln!(
+            "D59 exact {b}x{c}x{h}x{w} theta {theta}: change error {:.2e} of its peak {peak:.3}",
+            worst / peak
+        );
+        assert!(
+            worst <= EXACT_RTOL * peak,
+            "{h}x{w}: {} of the change",
+            worst / peak
+        );
     }
 }
 
@@ -128,7 +157,10 @@ fn a_draw_outside_a_draw_scope_raises_at_any_theta() {
         };
         let mut buf = cplx(48, 0);
         let err = offres::offres_blur(&ctx, &mut buf).unwrap_err();
-        assert!(matches!(err, Error::Value(m) if m.contains("outside a draw scope")), "{theta}");
+        assert!(
+            matches!(err, Error::Value(m) if m.contains("outside a draw scope")),
+            "{theta}"
+        );
     }
 }
 
@@ -136,7 +168,16 @@ fn a_draw_outside_a_draw_scope_raises_at_any_theta() {
 fn zero_theta_is_x_and_reads_the_injected_draws() {
     let x = cplx(96, 1);
     let draws = Draws::new(vec![("rand".to_owned(), uniforms(32))]);
-    let r = run(Source::Registry, NAME, [2, 1, 8, 6], 0.0, Data::Complex(&x), &[], &draws, 1);
+    let r = run(
+        Source::Registry,
+        NAME,
+        [2, 1, 8, 6],
+        0.0,
+        Data::Complex(&x),
+        &[],
+        &draws,
+        1,
+    );
     assert!(matches!(r, Ok(Data::Complex(y)) if y == x.as_slice()));
 }
 
@@ -145,26 +186,70 @@ fn unserved_and_invalid_options_raise() {
     let x = cplx(48, 0);
     let d = Draws::default();
     let call = |opts: &[(String, Opt)]| {
-        run(Source::Registry, NAME, [1, 1, 8, 6], 0.5, Data::Complex(&x), opts, &d, 1).err().expect("refused")
+        run(
+            Source::Registry,
+            NAME,
+            [1, 1, 8, 6],
+            0.5,
+            Data::Complex(&x),
+            opts,
+            &d,
+            1,
+        )
+        .err()
+        .expect("refused")
     };
     let o = |k: &str, v: Opt| vec![(k.to_owned(), v)];
     for name in ["b0_map_hz", "trajectory", "readout_times_s"] {
-        assert!(matches!(call(&o(name, Opt::Num(1.0))), Error::Value(m) if m.contains("not served")));
-        assert!(run(Source::Registry, NAME, [1, 1, 8, 6], 0.5, Data::Complex(&x), &o(name, Opt::Null), &d, 1).is_ok());
+        assert!(
+            matches!(call(&o(name, Opt::Num(1.0))), Error::Value(m) if m.contains("not served"))
+        );
+        assert!(
+            run(
+                Source::Registry,
+                NAME,
+                [1, 1, 8, 6],
+                0.5,
+                Data::Complex(&x),
+                &o(name, Opt::Null),
+                &d,
+                1
+            )
+            .is_ok()
+        );
     }
-    for v in [Opt::Num(0.0), Opt::Int(-1), Opt::Bool(true), Opt::Str("5".into())] {
-        assert!(matches!(call(&o("t_ro_ms", v)), Error::Value(m) if m.starts_with("t_ro_ms must be positive")));
+    for v in [
+        Opt::Num(0.0),
+        Opt::Int(-1),
+        Opt::Bool(true),
+        Opt::Str("5".into()),
+    ] {
+        assert!(
+            matches!(call(&o("t_ro_ms", v)), Error::Value(m) if m.starts_with("t_ro_ms must be positive"))
+        );
     }
-    for (k, v) in [("n_spokes", Opt::Int(0)), ("samples_per_spoke", Opt::Int(1))] {
-        assert!(matches!(call(&o(k, v)), Error::Value(m) if m.contains("n_spokes >= 1 and samples_per_spoke >= 2")));
+    for (k, v) in [
+        ("n_spokes", Opt::Int(0)),
+        ("samples_per_spoke", Opt::Int(1)),
+    ] {
+        assert!(
+            matches!(call(&o(k, v)), Error::Value(m) if m.contains("n_spokes >= 1 and samples_per_spoke >= 2"))
+        );
     }
-    assert!(matches!(call(&o("n_spokes", Opt::Num(2.5))), Error::Value(m) if m.contains("an integer")));
-    assert!(matches!(call(&o("max_cycles", Opt::Num(f64::INFINITY))), Error::Value(m) if m.contains("time segments")));
+    assert!(
+        matches!(call(&o("n_spokes", Opt::Num(2.5))), Error::Value(m) if m.contains("an integer"))
+    );
+    assert!(
+        matches!(call(&o("max_cycles", Opt::Num(f64::INFINITY))), Error::Value(m) if m.contains("time segments"))
+    );
 }
 
 #[test]
 fn hat_weights_sum_to_one_and_reach_at_most_three_bins() {
-    let t: Vec<f32> = linspace_f32(-0.5, 0.5, 37).into_iter().map(|v| v * 5e-3).collect();
+    let t: Vec<f32> = linspace_f32(-0.5, 0.5, 37)
+        .into_iter()
+        .map(|v| v * 5e-3)
+        .collect();
     let (_, by_seg) = offres::segment_weights(&t, 9);
     let mut sums = vec![0f64; t.len()];
     let mut hits = vec![0usize; t.len()];

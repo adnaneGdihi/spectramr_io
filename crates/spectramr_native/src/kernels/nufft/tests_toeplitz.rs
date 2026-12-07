@@ -9,14 +9,21 @@ use num_complex::Complex;
 type C32 = Complex<f32>;
 type C64 = Complex<f64>;
 
-/// Of the output's peak, against the exact operator in float64 (measured <= 2.5e-5).
-const EXACT_RTOL: f64 = 1e-4;
-/// Of the output's peak, against `forward_into` then the weighted `adjoint_into` (measured
-/// <= 3e-5; the owner's `ToepNufft` against its own direct pair: 1.6e-5).
+/// Of the output's peak, against the exact operator in float64 (measured <= 3.6e-6).
+const EXACT_RTOL: f64 = 2e-5;
+/// Of the output's peak, against `forward_into` then the weighted `adjoint_into`, whose own error
+/// against the exact operator reaches 2.3e-5 (measured <= 2.2e-5; the owner's `ToepNufft`
+/// against its own direct pair: 1.6e-5).
 const DIRECT_RTOL: f64 = 1e-4;
 
 /// `sum_j w_j y_j exp(+i k_j . (n - c))` in float64 with `y = A x` exact.
-fn exact_normal(x: &[C32], (n0, n1): (usize, usize), k0: &[f32], k1: &[f32], w: &[f32]) -> Vec<C64> {
+fn exact_normal(
+    x: &[C32],
+    (n0, n1): (usize, usize),
+    k0: &[f32],
+    k1: &[f32],
+    w: &[f32],
+) -> Vec<C64> {
     let y = nudft(x, (n0, n1), k0, k1);
     let (c0, c1) = ((n0 / 2) as f64, (n1 / 2) as f64);
     (0..n0 * n1)
@@ -50,7 +57,13 @@ fn as64(v: &[C32]) -> Vec<C64> {
 
 #[test]
 fn toeplitz_is_the_normal_operator_on_odd_and_rectangular_sizes() {
-    for (n0, n1, m) in [(9, 13, 400), (16, 16, 600), (15, 12, 500), (7, 5, 150), (24, 31, 900)] {
+    for (n0, n1, m) in [
+        (9, 13, 400),
+        (16, 16, 600),
+        (15, 12, 500),
+        (7, 5, 150),
+        (24, 31, 900),
+    ] {
         let (k0, k1) = traj(m, 21);
         let w: Vec<f32> = noise(m, 4).into_iter().map(|v| v.abs() + 0.1).collect();
         let geo = Geometry::owner_default(n0, n1).unwrap();
@@ -64,7 +77,9 @@ fn toeplitz_is_the_normal_operator_on_odd_and_rectangular_sizes() {
             let want = exact_normal(&x[item * n0 * n1..][..n0 * n1], (n0, n1), &k0, &k1, &w);
             let (e, p) = (rel_peak(g, &want), rel_peak(d, &want));
             let td = rel_peak(g, &as64(d));
-            eprintln!("TOEP {n0}x{n1} item {item}: exact {e:.2e} direct-exact {p:.2e} vs direct {td:.2e}");
+            eprintln!(
+                "TOEP {n0}x{n1} item {item}: exact {e:.2e} direct-exact {p:.2e} vs direct {td:.2e}"
+            );
             assert!(e < EXACT_RTOL, "{n0}x{n1}: against the exact operator {e}");
             assert!(td < DIRECT_RTOL, "{n0}x{n1}: against the direct pair {td}");
         }
@@ -112,6 +127,24 @@ fn mismatched_buffers_are_refused() {
     let x = complex(30, 1);
     let mut y = vec![C32::new(0.0, 0.0); 60];
     assert!(op.apply_into(&x, &mut y, 1).is_err());
-    assert!(Toeplitz::new(Geometry::owner_default(6, 5).unwrap(), &k0, &k1[..49], None, 1).is_err());
-    assert!(Toeplitz::new(Geometry::owner_default(6, 5).unwrap(), &k0, &k1, Some(&[1.0; 3]), 1).is_err());
+    assert!(
+        Toeplitz::new(
+            Geometry::owner_default(6, 5).unwrap(),
+            &k0,
+            &k1[..49],
+            None,
+            1
+        )
+        .is_err()
+    );
+    assert!(
+        Toeplitz::new(
+            Geometry::owner_default(6, 5).unwrap(),
+            &k0,
+            &k1,
+            Some(&[1.0; 3]),
+            1
+        )
+        .is_err()
+    );
 }

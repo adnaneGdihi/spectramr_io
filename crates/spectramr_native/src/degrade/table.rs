@@ -8,8 +8,8 @@ use super::{Applied, C32, Ctx, Data, DataMut};
 use super::{
     blur, burst, chemical, coils, cs, dipole, drift, fat_water, field_contrast, field_maps, fields,
     flow, fold, geometric, geowarp, gradwarp, interference, level, lines, magic, metal, motion,
-    noise, offres, phase, receive, regional, respiratory, sar, sequence, spokes, transmit, transmit_prep,
-    undersample, warp, windows,
+    noise, offres, phase, receive, regional, respiratory, sar, sequence, spokes, transmit,
+    transmit_prep, undersample, warp, windows,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,9 +1,9 @@
-"""D59 ``offres_blur_noncartesian`` against its owner (``goldens/degrade_catalogue_offres_golden.npz``).
+"""D59 ``offres_blur_noncartesian`` against its owner (``degrade_catalogue_offres_golden.npz``).
 
 The owner's field draws are injected; the change ``out - x`` agrees within ``OFFRES_RTOL`` of the
 owner's change, bitwise at θ = 0 (the owner returns ``x``). The bound is set against the exact
 time-segmented operator (every NUFFT an exact non-uniform DFT): the owner's own change is within
-``OWNER_EXACT`` of it (torchkbnufft's table interpolation), the native one within 4e-4.
+``OWNER_EXACT`` of it (torchkbnufft's table interpolation), the native one within 3.5e-5.
 """
 
 from __future__ import annotations
@@ -21,9 +21,10 @@ geometry = pytest.importorskip("spectramr.infrastructure.physics.degradations.ge
 
 AXIS = "offres_blur_noncartesian"
 Z = np.load(Path(__file__).parent / "goldens" / "degrade_catalogue_offres_golden.npz")
-#: The owner's worst change against the exact operator (``err_d59``, 48 cases up to 32 x 32).
-OWNER_EXACT = 2.2e-3
-OFFRES_RTOL = 2 * OWNER_EXACT
+#: The owner's worst change against the exact operator (24 cases up to 32 x 32).
+OWNER_EXACT = 7.3e-4
+#: Of the owner's change's peak; native against the owner measured at most 7.2e-4.
+OFFRES_RTOL = 2e-3
 MASTER = 20261207
 RNG = np.random.default_rng(59)
 X = (RNG.standard_normal((2, 2, 14, 11)) + 1j * RNG.standard_normal((2, 2, 14, 11))).astype(
