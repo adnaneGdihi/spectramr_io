@@ -1,7 +1,13 @@
-//! Project stages past `stage_args_project_c` (family 6: the joint rotation), by class name;
-//! parity injections (`given`) are refused when misspelt.
+//! Project stages past `stage_args_project_c` (family 6: the joint rotation, the
+//! operator-consistent augmentation), by class name; parity injections (`given`) are refused
+//! when misspelt.
+//! Peak memory: the stage arguments (the augmentation's noise factor).
 
+use super::super::super::kernels::linalg::C64;
+use super::super::super::sample::layout::PeAxis;
 use super::super::super::transforms::project::joint_rotation::{Element, JointRotation};
+use super::super::super::transforms::project::operator_consistent::{Given, OperatorConsistent};
+use super::super::super::transforms::project::operator_sim::{self, Group};
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
 use super::super::plane::err;
@@ -10,6 +16,25 @@ use super::stages::over;
 use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
+
+/// A complex tensor's values as float64 pairs (`view_as_real(...).flatten().tolist()`).
+fn complex_values(t: &Bound<'_, PyAny>) -> PyResult<Vec<C64>> {
+    let torch = t.py().import("torch")?;
+    let pairs: Vec<f64> = torch
+        .call_method1(
+            "view_as_real",
+            (t.call_method1("to", (torch.getattr("complex128")?,))?,),
+        )?
+        .call_method0("flatten")?
+        .call_method0("tolist")?
+        .extract()?;
+    Ok(pairs
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&[re, im]| C64::new(re, im))
+        .collect())
+}
 
 fn rotation(op: &Bound<'_, PyAny>, o: Option<&Bound<'_, PyDict>>) -> PyResult<JointRotation> {
     let group: String = op.getattr("group")?.extract()?;
@@ -36,6 +61,51 @@ fn rotation(op: &Bound<'_, PyAny>, o: Option<&Bound<'_, PyDict>>) -> PyResult<Jo
     })
 }
 
+fn augmentation(
+    op: &Bound<'_, PyAny>,
+    o: Option<&Bound<'_, PyDict>>,
+) -> PyResult<OperatorConsistent> {
+    let groups = (op.getattr("groups")?.try_iter()?)
+        .map(|g| {
+            let v: String = g?.getattr("value")?.extract()?;
+            Group::parse(&v).map_err(err)
+        })
+        .collect::<PyResult<Vec<Group>>>()?;
+    let given = match (over(o, "element")?, over(o, "noise")?) {
+        (None, None) => None,
+        (Some(e), Some(n)) => {
+            let (g, shift): (String, (i64, i64)) = e.extract()?;
+            let group = Group::parse(&g).map_err(err)?;
+            let noise: Bound<'_, PyDict> = n.cast_into()?;
+            let noise = (noise.iter())
+                .map(|(k, v)| Ok((k.extract::<String>()?, complex_values(&v)?)))
+                .collect::<PyResult<Vec<_>>>()?;
+            Some(Given {
+                element: operator_sim::Element { group, shift },
+                noise,
+            })
+        }
+        _ => {
+            return Err(PyValueError::new_err(
+                "OperatorConsistentAugmentation parity injection needs both element and noise",
+            ));
+        }
+    };
+    Ok(OperatorConsistent {
+        groups,
+        sigma: op.getattr("sigma")?.extract()?,
+        max_shift: op.getattr("max_shift")?.extract()?,
+        pe: PeAxis::parse(&op.getattr("pe_axis")?.extract::<String>()?).map_err(err)?,
+        kspace_keys: op.getattr("kspace_keys")?.extract()?,
+        source_key: op.getattr("source_key")?.extract()?,
+        run_seed: op.getattr("run_seed")?.extract()?,
+        chol: complex_values(&op.getattr("_noise_chol")?)?,
+        noise_scale: op.getattr("_noise_scale")?.extract()?,
+        non_coil: op.getattr("_non_coil_keys")?.extract()?,
+        given,
+    })
+}
+
 /// The stage `kind` names for project transform `op`.
 pub fn stage<'py>(
     kind: &str,
@@ -47,6 +117,10 @@ pub fn stage<'py>(
         K::JointKSpaceImageRotation => {
             o.map_or(Ok(()), |o| known_keys(kind, o, &["angle", "shift"]))?;
             Box::new(rotation(op, o)?)
+        }
+        K::OperatorConsistentAugmentation => {
+            o.map_or(Ok(()), |o| known_keys(kind, o, &["element", "noise"]))?;
+            Box::new(augmentation(op, o)?)
         }
         _ => {
             return Err(PyKeyError::new_err(format!(

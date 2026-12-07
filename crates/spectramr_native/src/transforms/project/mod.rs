@@ -30,6 +30,8 @@ pub mod motion_blur;
 pub mod multi_echo;
 pub mod noise_gate;
 pub mod normalize;
+pub mod operator_consistent;
+pub mod operator_sim;
 pub mod phase_residual;
 pub mod physics_mask;
 pub mod rep_draw;
@@ -56,6 +58,10 @@ mod tests_joint_rotation;
 mod tests_joint_rotation_b;
 #[cfg(test)]
 mod tests_lesion;
+#[cfg(test)]
+mod tests_operator_consistent;
+#[cfg(test)]
+mod tests_operator_consistent_b;
 #[cfg(test)]
 mod tests_refusals;
 #[cfg(test)]

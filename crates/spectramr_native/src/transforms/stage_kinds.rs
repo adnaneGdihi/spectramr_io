@@ -73,6 +73,7 @@ pub enum StageKind {
     SyntheticLesionTransform,
     GraphEncodingTransform,
     JointKSpaceImageRotation,
+    OperatorConsistentAugmentation,
     BundleMultiEcho,
     ResampleToReferenceTransform,
     RandomB0Distortion,
@@ -91,7 +92,7 @@ use StageKind as K;
 type Options = Option<&'static [&'static str]>;
 
 #[rustfmt::skip]
-pub const STAGES: [(&str, StageKind, Options); 86] = [
+pub const STAGES: [(&str, StageKind, Options); 88] = [
     ("ZNormalization", K::ZNormalization, None),
     ("RescaleIntensity", K::RescaleIntensity, None),
     ("Noise", K::Noise, None),
@@ -157,6 +158,7 @@ pub const STAGES: [(&str, StageKind, Options); 86] = [
     ("SyntheticLesionTransform", K::SyntheticLesionTransform, None),
     ("GraphEncodingTransform", K::GraphEncodingTransform, None),
     ("JointKSpaceImageRotation", K::JointKSpaceImageRotation, None),
+    ("OperatorConsistentAugmentation", K::OperatorConsistentAugmentation, None),
     ("BundleMultiEcho", K::BundleMultiEcho, Some(&["echoes", "compute", "te_len", "validate"])),
     ("_ResampleToReferenceTransform", K::ResampleToReferenceTransform, Some(&["name", "reference", "crop_pad"])),
     ("RandomB0Distortion", K::RandomB0Distortion, None),
@@ -178,6 +180,7 @@ pub const STAGES: [(&str, StageKind, Options); 86] = [
     ("synthetic_lesion", K::SyntheticLesionTransform, None),
     ("graph_encoding", K::GraphEncodingTransform, None),
     ("joint_rotation", K::JointKSpaceImageRotation, None),
+    ("operator_consistent_augmentation", K::OperatorConsistentAugmentation, None),
 ];
 
 /// The containers whose members are stages of their own.
