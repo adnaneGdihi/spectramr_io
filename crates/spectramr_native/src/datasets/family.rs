@@ -246,6 +246,23 @@ const REGISTRY: &[(&str, Build, Option<&Planned>, &[Decl])] = &[
         &[("precision", true), ("compute", true)],
     ),
     (
+        "bart_kspace",
+        build::<super::bart::Bart>,
+        Some(&super::planned::BART),
+        &[
+            ("role_dims", true),
+            ("b1_nominal_flip_deg", false),
+            ("precision", true),
+            ("compute", true),
+        ],
+    ),
+    (
+        "synthetic",
+        build::<super::synthetic::Synthetic>,
+        NOTHING_PLANNED,
+        &[("patch", true), ("precision", true), ("compute", true)],
+    ),
+    (
         "kspace_volume",
         build::<super::kspace_volume::KspaceVolume>,
         NOTHING_PLANNED,

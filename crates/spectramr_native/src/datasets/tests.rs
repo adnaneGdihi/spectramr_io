@@ -136,6 +136,8 @@ fn declared_value(name: &str) -> Meta {
         "encoding_scheme" => s("four_point_reference"),
         "split" => s("train"),
         "views" => s("none"),
+        "role_dims" => Meta::List((0..11).map(|r| Meta::Int(if r == 7 { 0 } else if r == 8 { 1 } else { -1 })).collect()),
+        "patch" => Meta::List(vec![Meta::Int(4), Meta::Int(4), Meta::Int(1)]),
         "pairs" => s("first"),
         "coil_processing_mode" => s("none"),
         "rss_volume_pairing" => s("zero_imag"),

@@ -144,3 +144,14 @@ pub const CONTRAST_AWARE_PAIRED: Planned = Planned {
         ),
     ],
 };
+
+/// `BartKspaceDataset` (`bart_kspace`): the non-Cartesian recon is a NUFFT adjoint (golden-angle
+/// trajectory, density compensation), and the library has no non-uniform FFT.
+pub const BART: Planned = Planned {
+    class: "BartKspaceDataset",
+    owner: "bart_dataset.py",
+    options: &[(
+        "sampling",
+        "sampling={value} (its recon is a non-uniform FFT adjoint, which the plane lacks)",
+    )],
+};

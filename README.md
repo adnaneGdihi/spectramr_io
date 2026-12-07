@@ -1643,7 +1643,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 
 | # | dataset | file | fam | formats | item contract | pairing | status |
 |---|---|---|---|---|---|---|---|
-| 1 | BartKspaceDataset | bart_dataset.py:120 | G | `.cfl`/`.hdr` | file: `input`/`target` recon (1,H,W,1), `kspace` re/im, opt. `b0_map`/`b1_map` | target = input (clone) | planned (G, not started); the radial recon waits on `kernels/nufft` and will raise naming it |
+| 1 | BartKspaceDataset | bart_dataset.py:120 | G | `.cfl`/`.hdr` | file: `input`/`target` recon (C,H,W,1), `kspace` re/im (2L,H,W,1), opt. `b0_map`/`b1_map` | target = input (copy) | **ported** for `sampling: cartesian` (`datasets/bart.rs`, family `bart_kspace`, on `core::cfl`, `kernels::fft::fft2c`, `reduce::rss_threads`): the owner's canonical permute and its two refusals, the RSS recon, re/im k-space, the double-angle `b1_map`; `kspace` bitwise, recon and `b1_map` allclose (recon against a float64 scalar reference: 5.5e-7 at max 10.3, float32; against the owner: bound 1e-5 x max, `b1_map` 1e-3 absolute, `plane/datasets/test_bart.py`); a non-Cartesian `sampling` is planned (its NUFFT adjoint, `b0_from_echo`'s radial coil images: the library has no non-uniform FFT) and refused by name; inert knobs refused by `plane_spec/bart_options.py` (`b0_from_echo` or a trajectory/density option on Cartesian, `delta_te` without `b0_from_echo`, `b1_nominal_flip_deg` without `b1_from_dam`) |
 | 2 | BidsPairedDataset | bids_paired_dataset.py:144 | C | NIfTI | pair: `input` LF, `target` HF (1,X,Y,Z), `subject_id`, `contrast` | BIDS (subject, suffix) across fields | **ported** (`datasets/nifti_volume.rs`, family `bids_paired`), below; every option served; a non-NIfTI file raises by name |
 | 3 | CineMRIDataset | cine_dataset.py:119 | D | NIfTI, npy, pt | file: frames in channels (T,·,·,·), `frame_order`, `n_frames` | sibling by suffix, or self | planned (D) |
 | 4 | ContrastAwareSubjectBuilder | contrast_aware.py:67 | C | via IO strategy | builder of #5, #38 | record paths, swap | planned with #5 |
@@ -1652,7 +1652,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 7 | CorticalSurfaceDataset | cortical_surface_dataset.py:64 | D | npy, GIFTI/CIFTI/curv | #12 dict + flatten grid | sibling grid file | planned (last): Rust readers under `core/` behind `reader::Reader` (CIFTI on the NIfTI-2 header code; GIFTI on the existing gzip/base64/XML pieces; FreeSurfer curv) |
 | 8 | FieldRefDataset | field_ref_dataset.py:79 | D | NIfTI | file: `input`/`target` anatomy, `b0_map`, `b1_map` | shared field maps | **ported** (`datasets/nifti_volume.rs`, family `field_ref`, row 2's), below; every option served; a non-NIfTI file raises by name |
 | 9 | FlowSample | flow_sample.py:24 | F | — | TypedDict of #10 | — | Python by design: a type declaration, no code runs per item |
-| 10 | FlowSyntheticDataset | flow_synthetic_dataset.py:35 | F | synthetic | readout slice: `input`/`target` c64 (C,E,T,H,W), `mask`, `coil_maps`, `velocity` | input = target * mask | **ported** (`datasets/flow.rs`, `flow_phantom.rs`, `flow_mask.rs`): the owner's `SeedPlan` seeds per (split, subject) and (split, slice) recorded per entry, Philox draws; distribution-equal (KS); from injected owner draws every key <= 8 eps32 x max (measured 1.3), mask and boolean planes exact |
+| 10 | FlowSyntheticDataset | flow_synthetic_dataset.py:35 | F | synthetic | readout slice: `input`/`target` c64 (C,E,T,H,W), `mask`, `coil_maps`, `velocity` | input = target * mask | **ported** (`datasets/flow.rs`, `flow_phantom.rs`, `flow_mask.rs`): the owner's `SeedPlan` seeds per (split, subject) and (split, slice) recorded per entry, Philox draws; distribution-equal (KS); from injected owner draws every key <= 8 eps32 x max (measured 1.3), mask and boolean planes exact; the creator's four refusals and the options are `plane_spec/family_options.py`'s (`flow_synthetic_split`), so they arrive at spec time |
 | 11 | FMRIBoldSeriesDataset | fmri_bold_series_dataset.py:38 | D | NIfTI, npy | file: `input`/`target` (T,H,W,D), `tr`, `phase_encode_axis` | sibling by suffix | **ported** (`datasets/nifti_shapes.rs`, family `fmri_bold_series`, on row 2's `NiftiImages`); every constructor option served; the owner's `target_source` refusal kept; a missing sibling raises the owner's `FileNotFoundError` at the item; a volume of another format raises by name (the owner reads it through nibabel's float64 `get_fdata`) |
 | 12 | FMRIVolumeDataset | fmri_volume_dataset.py:65 | D | NIfTI, npy | dict `image` (T,H,W,D), `tr` | none | planned (D) if kept; no route |
 | 13 | IsmrmrdKspaceDataset | ismrmrd_dataset.py:78 | G | ISMRMRD | file: NUFFT RSS recon, `kspace`, `trajectory` | nominal sibling by glob | planned (G): the index and the k-space/trajectory read are portable now (not started); the adjoint waits on `kernels/nufft` and will raise naming it |
@@ -1670,7 +1670,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 25 | MetaLearningDataset | meta_learning_dataset.py:24 | I | wraps a dataset | support/query stacks | sampled from base | planned (I): the task draw is keyed, the stacking is per-item data work (owner defective, below) |
 | 26 | MRIxFieldsPairedDataset | mrixfields_dataset.py:438 | C | NIfTI | slice/pair dict `input` (1,H,W), `target`, `field_strength`, `contrast_id` | pairing groups, 7 policies | planned (C) |
 | 27 | _VolumeLRU | mrixfields_dataset.py:229 | C | — | cache for #26 | — | planned (C), byte-bounded |
-| 28 | OracleBssfpDataset | oracle_bssfp_dataset.py:70 | D | NIfTI | stack (2N,H,W,1), `b0_map` | shared B0 | **ported** (`datasets/nifti_shapes.rs`, family `oracle_bssfp`, on row 2's `NiftiImages`); every constructor option served; a non-NIfTI file raises by name; a 4-D stack with a singleton axis raises the owner's `ValueError` (reproduced, not fixed: `NiftiStrategy`'s permute runs first) |
+| 28 | OracleBssfpDataset | oracle_bssfp_dataset.py:70 | D | NIfTI | stack (2N,H,W,1), `b0_map` | shared B0 | **ported** (`datasets/nifti_shapes.rs`, family `oracle_bssfp`, on row 2's `NiftiImages`); every constructor option served; a non-NIfTI file raises by name; a 4-D stack with a singleton axis raises the owner's `ValueError` (reproduced, not fixed: `NiftiStrategy`'s permute runs first); the instantiator's `enabled` refusal and the options are `plane_spec/family_options.py`'s (`oracle_bssfp_split`) |
 | 29 | BurgersDataset | pde_synthetic.py:219 | F | synthetic | (1,N,1,1) u0 / uT | IC → solution | **ported** (`datasets/burgers.rs`, `grf.rs`; `kernels/fft` `Conv::Plain`): owner seed `seed_offset + i`, Philox draws; distribution-equal (KS); from injected owner draws the field <= 2e-6 and the solve <= 2x the owner's own one-ulp sensitivity (measured per case); NaN served where the owner's scheme diverges (N >= 256) |
 | 30 | DarcyDataset | pde_synthetic.py:273 | F | synthetic | (1,H,W,1) a / u | a → u | **ported** (`datasets/darcy.rs`; band Cholesky in `kernels/linalg/chol.rs` where the owner calls SuperLU): as row 29; the solve <= 2x the owner's one-ulp sensitivity |
 | 31 | PngPairedDataset | png_paired_dataset.py:85 | C | PNG | pair (1,H,W,1), opt. lesion | common name | **ported** (`datasets/png_pair.rs`), below; every option served |
@@ -1686,11 +1686,12 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 41 | index builders | index/*.py | H | manifests | records | pairing rules | planned (H), with the dataset each serves |
 | 42 | split modules | splits/*.py | H | — | — | — | Python by design: configuration, decides which records each split holds; serves no item |
 | 43 | staging | staging/*.py | H | filesystem | — | — | Python by design: copies files before the run; serves no item |
+| 44 | synthetic subjects | dataset_instantiator.py:1138 | F | synthetic | `input` 0.5 z + 0.5, `target` input + 0.1 z' (1,H,W,D), `mri`, `physics` (1,4), `file_id` | target = input + noise | **ported** (`datasets/synthetic.rs`, family `synthetic`, on `pde_item`): draw `j` from `StageCtx::run_stream("synthetic", j)` (scope root alone: fixed for the run, as the owner's single draw); keys, order, shapes and dtypes the owner's; values distribution-equal (moments); a read outside a draw scope raises |
 
-Counts: ported 22 (rows 16 and 37, partial; rows 17 and 20, the draws of row 16; rows 15, 18 and
-19, its stores; rows 2, 5, 8, 10, 11, 14, 21, 22, 23, 28 to 31, 35 and 36; row 35 for `.npy` only),
-planned 15, Python by design 6 (rows 6, 9, 34, 40, 42, 43: configuration, routing or a type, with
-no per-item data work), not portable 0. Rows 1 and 13 wait on `kernels/nufft` for their adjoint only.
+Counts: ported 24 (rows 16 and 37, partial; rows 17 and 20, the draws of row 16; rows 15, 18 and
+19, its stores; rows 2, 5, 8, 10, 11, 14, 21, 22, 23, 28 to 31, 35, 36 and 44; row 35 for `.npy`
+only; row 1 for Cartesian sampling only), planned 14, Python by design 6 (rows 6, 9, 34, 40, 42, 43: configuration, routing or a type, with
+no per-item data work), not portable 0. Rows 1 (radial) and 13 wait on `kernels/nufft` for their adjoint only.
 
 **Planned options** (`datasets/planned.rs`). Each family lists the options its owner serves and
 it does not, in the order the shell checks them, with the text of each refusal. A shell passes
@@ -1706,7 +1707,8 @@ does not list raises `ValueError`. Listed: `UniversalMRIDataset` (`io_strategy` 
 `FieldRefDataset` (a non-NIfTI file); `M4RawRepetitionDataset` (the cross-contrast
 route, the r2r target modes, `nex_registration` without a shift store, `coil_maps_missing:
 estimate`, a published covariance without a store, `substitute_unreadable_groups`, the loader's
-snapshot records); `SliceDataset` (a non-`.npy` file). Two refusals stay in Python because they
+snapshot records); `SliceDataset` (a non-`.npy` file); `BartKspaceDataset` (a non-Cartesian
+`sampling`). Two refusals stay in Python because they
 depend on store contents only the owner's stores see at construction: a shift-store miss under
 `nex_shifts_missing: estimate` and a covariance-store miss under `noise_covariance_missing: fit`
 (`plane/datasets/m4raw.py::_stored`, the `_refusal.planned` text). Texts are pinned per option

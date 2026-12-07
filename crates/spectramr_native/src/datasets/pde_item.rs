@@ -72,6 +72,17 @@ pub fn pde_item(
     input: Array<'static>,
     target: Array<'static>,
 ) -> Result<Item> {
+    pde_item_with(e, plan, input, target, Vec::new())
+}
+
+/// [`pde_item`] with `extra` entries after `mri`, before the stamps.
+pub fn pde_item_with(
+    e: &Entry,
+    plan: &PrecisionPlan,
+    input: Array<'static>,
+    target: Array<'static>,
+    extra: Vec<(String, Slot<'static>)>,
+) -> Result<Item> {
     let image = |a: Array<'static>| -> Result<Slot<'static>> {
         let to = plan.as_float(a.dtype())?;
         let a = held(a, to)?;
@@ -88,6 +99,8 @@ pub fn pde_item(
     ];
     let links = vec![Link::shared("mri", "target")];
     let mut order: Vec<String> = vec!["input".into(), "target".into(), "mri".into()];
+    order.extend(extra.iter().map(|(k, _)| k.clone()));
+    slots.extend(extra);
     stamp(&mut slots, &mut order, &e.meta);
     Ok(Item {
         subject: Subject::new(slots)?,
