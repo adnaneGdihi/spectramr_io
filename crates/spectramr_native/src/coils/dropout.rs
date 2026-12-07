@@ -32,17 +32,35 @@ pub fn mark_first(order: &[usize], k: usize, out: &mut [bool]) -> Result<()> {
     Ok(())
 }
 
-/// `CoilDropout.__init__`'s checks.
+/// `CoilDropout.__init__`'s rule for `probability`; the shell's check and [`check_dropout`] share it.
+pub fn probability_ok(probability: f64) -> bool {
+    (0.0..1.0).contains(&probability)
+}
+
+/// Its refusal; `shown` is the value as the caller prints it.
+pub fn probability_error(shown: &str) -> Error {
+    Error::Value(format!(
+        "coil_dropout probability must be in [0, 1), got {shown}."
+    ))
+}
+
+/// `CoilDropout.__init__`'s rule for `min_coils` (any integer the caller holds).
+pub fn min_coils_ok(min_coils: i128) -> bool {
+    min_coils >= 1
+}
+
+/// Its refusal; `shown` as above.
+pub fn min_coils_error(shown: &str) -> Error {
+    Error::Value(format!("coil_dropout min_coils must be >= 1, got {shown}."))
+}
+
+/// `CoilDropout.__init__`'s checks on typed values, printed in Rust's form.
 pub fn check_dropout(probability: f64, min_coils: usize) -> Result<()> {
-    if !(0.0..1.0).contains(&probability) {
-        return Err(Error::Value(format!(
-            "coil_dropout probability must be in [0, 1), got {probability}."
-        )));
+    if !probability_ok(probability) {
+        return Err(probability_error(&probability.to_string()));
     }
-    if min_coils < 1 {
-        return Err(Error::Value(format!(
-            "coil_dropout min_coils must be >= 1, got {min_coils}."
-        )));
+    if !min_coils_ok(min_coils as i128) {
+        return Err(min_coils_error(&min_coils.to_string()));
     }
     Ok(())
 }
