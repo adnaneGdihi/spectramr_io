@@ -5,7 +5,7 @@ use super::super::super::core::shape::c_strides;
 use super::crop_or_pad::{Plan, target_voxels};
 use super::gather::gather_threads;
 use super::pad::{PadMode, crop_maps, flip_maps, pad_map, pad_maps};
-use super::permute::permute_threads;
+use super::permute::{permute_map_threads, permute_threads};
 use super::stack::stack_threads;
 
 const THREADS: [usize; 5] = [1, 2, 3, 4, 7];
@@ -220,6 +220,7 @@ fn permute_matches_naive_for_every_4d_permutation() {
         [3, 70, 66, 1],
         [1, 5, 6, 7],
         [64, 40, 33, 2],
+        [2, 36, 64, 64],
     ] {
         let src = ramp(shape.iter().product());
         let st = c_strides(&shape);
@@ -237,6 +238,11 @@ fn permute_matches_naive_for_every_4d_permutation() {
                 let mut got = vec![0; src.len()];
                 permute_threads(&src, &shape, p, &mut got, t).unwrap();
                 assert_eq!(got, want, "{shape:?} {p:?} t={t}");
+                let cast = |v: u64| (v >> 40) as f32;
+                let mut mapped = vec![0f32; src.len()];
+                permute_map_threads(&src, &shape, p, &mut mapped, cast, t).unwrap();
+                let want_mapped: Vec<f32> = want.iter().map(|&v| cast(v)).collect();
+                assert_eq!(mapped, want_mapped, "mapped {shape:?} {p:?} t={t}");
             }
         }
     }

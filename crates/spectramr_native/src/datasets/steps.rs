@@ -1,9 +1,11 @@
 //! Steps the dataset families share: the read of an entry's selection only, the linked files of a
 //! role under a declared missing-file policy, and the stamps in the owner's order.
 
+use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::hdf5_source::Hdf5Source;
-use super::super::core::reader::Reader;
+use super::super::core::pt_read::PtTensor;
+use super::super::core::reader::{Attr, Reader};
 use super::super::core::select::{Ax, Form, Selector};
 use super::super::sample::{Array, Entry as Slot, Meta};
 use super::index::Entry;
@@ -58,6 +60,28 @@ fn read_selected<R: Reader>(path: &str, sel: &Selector) -> Result<Option<Array<'
     let mut a = Array::zeros_of(lay.dtype, &lay.shape)?;
     src.read_into(a.bytes_mut()?)?;
     Ok(Some(a))
+}
+
+/// A `.pt` tensor (the root, or the entry at `key`) as torch loads it: the reader's raw float16
+/// and bfloat16 words are held as those dtypes (the reader returns them as uint16).
+pub fn read_pt(path: &str, key: Option<String>) -> Result<Array<'static>> {
+    let sel = Selector {
+        key,
+        ..Selector::all()
+    };
+    let src = PtTensor::open(Path::new(path), &sel)?;
+    let raw16 = src
+        .attrs()?
+        .into_iter()
+        .find_map(|(k, v)| match (k.as_str(), v) {
+            ("torch_dtype", Attr::Str(s)) if s == "float16" => Some(DType::F16),
+            ("torch_dtype", Attr::Str(s)) if s == "bfloat16" => Some(DType::BF16),
+            _ => None,
+        });
+    let lay = src.layout();
+    let mut a = Array::zeros_of(raw16.unwrap_or(lay.dtype), &lay.shape)?;
+    src.read_into(a.bytes_mut()?)?;
+    Ok(a)
 }
 
 /// What a family does with a linked file that cannot be read.

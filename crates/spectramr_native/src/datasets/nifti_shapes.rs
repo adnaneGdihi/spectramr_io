@@ -19,8 +19,8 @@ use super::super::sample::Array;
 use super::super::sample::layout::permute_bytes;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::pyrepr;
-use super::coil::as_float;
-use super::nifti_volume::read_reversed;
+use super::held::held_permuted;
+use super::nifti_volume::read_raw;
 use super::steps::read_file;
 use std::path::Path;
 
@@ -96,10 +96,10 @@ fn unreadable(path: &str, e: &Error) -> Error {
     Error::Runtime(format!("fmri_dataset: cannot read volume {path}: {e}"))
 }
 
-/// `_read_volume`: a NIfTI file `.to(float32)` (its real part, in the reader's Fortran order, so
-/// `true`), an `.npy` file as stored, with the owner's `RuntimeError` on a failed read; any other
-/// format is refused by name for plane class `class` (the owner scales it in float64 through
-/// `get_fdata`).
+/// `_read_volume` before its cast: a NIfTI file as stored (its real part, in the reader's Fortran
+/// order, so `true`; the owner's `.to(float32)` is the caller's `held_permuted` via float32), an
+/// `.npy` file as stored, with the owner's `RuntimeError` on a failed read; any other format is
+/// refused by name for plane class `class` (the owner scales it in float64 through `get_fdata`).
 pub(super) fn read_volume(path: &str, class: &str) -> Result<(Array<'static>, bool)> {
     if path.ends_with(".npy") {
         return read_file::<Npy>(path)
@@ -114,7 +114,7 @@ pub(super) fn read_volume(path: &str, class: &str) -> Result<(Array<'static>, bo
              native/README.md."
         )));
     }
-    let read = || read_reversed(Opened::open(Path::new(path), &Selector::all())?, DType::F32);
+    let read = || read_raw(Opened::open(Path::new(path), &Selector::all())?);
     read().map(|a| (a, true)).map_err(|e| unreadable(path, &e))
 }
 
@@ -140,11 +140,16 @@ pub fn series(path: &str, plan: &PrecisionPlan, target: bool) -> Result<Array<'s
             )
         }));
     }
-    let x = as_float(a, plan)?;
     let perm: &[usize] = if fortran {
         &[0, 3, 2, 1]
     } else {
         &[3, 0, 1, 2]
     };
-    permuted(&x, perm, &[sh[3], sh[0], sh[1], sh[2]])
+    let to = volume_float(&a, fortran, plan)?;
+    held_permuted(a, fortran.then_some(DType::F32), to, perm)
+}
+
+/// The dtype `as_float` gives `_read_volume`'s array: float32's for a NIfTI read, else stored's.
+pub(super) fn volume_float(a: &Array<'_>, fortran: bool, plan: &PrecisionPlan) -> Result<DType> {
+    plan.as_float(if fortran { DType::F32 } else { a.dtype() })
 }

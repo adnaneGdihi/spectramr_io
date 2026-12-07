@@ -145,6 +145,8 @@ fn declared_value(name: &str) -> Meta {
         "target_mode" => s("complex_mean"),
         "nex_fallback" => s("all_reps"),
         "precision" => s("single"),
+        "units" => s("physical"),
+        "target_maps" => Meta::List(vec![s("t1")]),
         "compute" => Meta::None,
         "use_repetitions"
         | "nex_target_exclude_input"

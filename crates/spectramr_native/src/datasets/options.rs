@@ -73,6 +73,21 @@ impl<'a> Options<'a> {
         }
     }
 
+    /// A list of texts.
+    pub fn texts(&self, k: &'static str) -> Result<Vec<String>> {
+        let v = self.get(k)?;
+        let Meta::List(items) = v else {
+            return Err(self.wrong(k, v, "a list of texts"));
+        };
+        items
+            .iter()
+            .map(|m| match m {
+                Meta::Str(s) => Ok(s.clone()),
+                _ => Err(self.wrong(k, v, "a list of texts")),
+            })
+            .collect()
+    }
+
     /// Text, or `None` when the option is given as `None`.
     pub fn maybe_text(&self, k: &'static str) -> Result<Option<&'a str>> {
         match self.get(k)? {

@@ -3,7 +3,10 @@
 //! Size-1 axes are dropped first (they move no data), so the common TorchIO -> canonical
 //! conversion of a `D == 1` slice is a `memcpy`. When the source's innermost axis stays innermost
 //! the kernel copies rows. Otherwise it is a transpose of the source-innermost axis `q` with the
-//! output-innermost axis, done in [`TILE`] x [`TILE`] tiles so both sides stream cache lines.
+//! output-innermost axis, done in [`TILE`] x [`TILE`] tiles: each tile is read row by row from the
+//! source into a buffer and written row by row from it, so a power-of-two source stride (an fMRI
+//! frame) costs no cache-set conflicts. [`permute_map_threads`] applies an element map on the way
+//! (a cast), so a cast and a permutation are one pass over memory.
 //! Parallel over output slabs (rows, or tile rows of `q`) above `scoped_par::PAR_MIN_BYTES`; each
 //! element is written once from one source element, so the result is independent of threads.
 //! Peak memory: the output plus O(ndim) indices.
@@ -24,6 +27,71 @@ pub fn permute_threads<T: Copy + Send + Sync>(
     dst: &mut [T],
     threads: usize,
 ) -> Result<()> {
+    walk(src, shape, perm, dst, &Same, threads)
+}
+
+/// `dst = f(src).permute(perm)`, C-contiguous: each element mapped once, on its way to `dst`.
+pub fn permute_map_threads<S, D, F>(
+    src: &[S],
+    shape: &[usize],
+    perm: &[usize],
+    dst: &mut [D],
+    f: F,
+    threads: usize,
+) -> Result<()>
+where
+    S: Copy + Send + Sync,
+    D: Copy + Send + Sync,
+    F: Fn(S) -> D + Sync,
+{
+    walk(src, shape, perm, dst, &By(f), threads)
+}
+
+/// The element map of a walk: one element, and one contiguous run (a `memcpy` for [`Same`]).
+trait Map<S, D>: Sync {
+    fn one(&self, v: S) -> D;
+    fn run(&self, out: &mut [D], from: &[S]);
+}
+
+struct Same;
+impl<T: Copy> Map<T, T> for Same {
+    #[inline(always)]
+    fn one(&self, v: T) -> T {
+        v
+    }
+    #[inline(always)]
+    fn run(&self, out: &mut [T], from: &[T]) {
+        out.copy_from_slice(from);
+    }
+}
+
+struct By<F>(F);
+impl<S: Copy, D, F: Fn(S) -> D + Sync> Map<S, D> for By<F> {
+    #[inline(always)]
+    fn one(&self, v: S) -> D {
+        (self.0)(v)
+    }
+    #[inline(always)]
+    fn run(&self, out: &mut [D], from: &[S]) {
+        for (o, &v) in out.iter_mut().zip(from) {
+            *o = (self.0)(v);
+        }
+    }
+}
+
+fn walk<S, D, M>(
+    src: &[S],
+    shape: &[usize],
+    perm: &[usize],
+    dst: &mut [D],
+    f: &M,
+    threads: usize,
+) -> Result<()>
+where
+    S: Copy + Send + Sync,
+    D: Copy + Send + Sync,
+    M: Map<S, D>,
+{
     permuted_shape(shape, perm)?;
     let n = numel(shape, 1)?;
     if src.len() != n || dst.len() != n {
@@ -47,16 +115,16 @@ pub fn permute_threads<T: Copy + Send + Sync>(
         }
     }
     let t = scoped_par::threads_for(std::mem::size_of_val(dst), threads);
-    if axes.len() == 1 && axes[0].1 == 1 {
+    let Some(&(inner_n, inner_s)) = axes.last() else {
+        f.run(dst, src);
+        return Ok(());
+    };
+    if axes.len() == 1 && inner_s == 1 {
         return scoped_par::try_for_each_run(dst, 1, t, |first, run| -> Result<()> {
-            run.copy_from_slice(&src[first..first + run.len()]);
+            f.run(run, &src[first..first + run.len()]);
             Ok(())
         });
     }
-    let Some(&(inner_n, inner_s)) = axes.last() else {
-        dst.copy_from_slice(src);
-        return Ok(());
-    };
     if inner_s == 1 {
         // Rows: the source's innermost axis stays innermost.
         let lead: Vec<usize> = axes[..axes.len() - 1].iter().map(|a| a.0).collect();
@@ -65,7 +133,7 @@ pub fn permute_threads<T: Copy + Send + Sync>(
             let mut idx = unravel(first, &lead);
             for row in run.chunks_exact_mut(inner_n) {
                 let o: usize = idx.iter().zip(&lstr).map(|(i, s)| i * s).sum();
-                row.copy_from_slice(&src[o..o + inner_n]);
+                f.run(row, &src[o..o + inner_n]);
                 advance(&mut idx, &lead);
             }
             Ok(())
@@ -86,7 +154,10 @@ pub fn permute_threads<T: Copy + Send + Sync>(
     let mid_dims: Vec<usize> = mid.iter().map(|&a| dims[a]).collect();
     let mid_count: usize = mid_dims.iter().product();
     let (qn, q_d) = (dims[q], d_str[q]);
+    let fill = f.one(src[0]);
     scoped_par::try_for_each_run(dst, unit, t, |first, run| -> Result<()> {
+        // buf[qi * TILE + k]: source row `k` of the tile, transposed.
+        let mut buf = [fill; TILE * TILE];
         let mut pre = unravel(first, pre_dims);
         for slab in run.chunks_exact_mut(unit) {
             let s_pre: usize = pre.iter().zip(&axes).map(|(i, a)| i * a.1).sum();
@@ -100,13 +171,18 @@ pub fn permute_threads<T: Copy + Send + Sync>(
                         .sum::<usize>();
                 let d0: usize = mid.iter().zip(&m).map(|(&a, i)| i * d_str[a]).sum();
                 for qb in (0..qn).step_by(TILE) {
+                    let qw = TILE.min(qn - qb);
                     for lb in (0..inner_n).step_by(TILE) {
-                        let le = (lb + TILE).min(inner_n);
-                        for qi in qb..(qb + TILE).min(qn) {
-                            let row = &mut slab[d0 + qi * q_d + lb..d0 + qi * q_d + le];
-                            for (k, o) in row.iter_mut().enumerate() {
-                                *o = src[s0 + qi + (lb + k) * inner_s];
+                        let lw = TILE.min(inner_n - lb);
+                        for k in 0..lw {
+                            let at = s0 + qb + (lb + k) * inner_s;
+                            for (qi, &v) in src[at..at + qw].iter().enumerate() {
+                                buf[qi * TILE + k] = f.one(v);
                             }
+                        }
+                        for qi in 0..qw {
+                            let o = d0 + (qb + qi) * q_d + lb;
+                            slab[o..o + lw].copy_from_slice(&buf[qi * TILE..qi * TILE + lw]);
                         }
                     }
                 }

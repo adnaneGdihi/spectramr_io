@@ -23,6 +23,7 @@
 
 pub mod burgers;
 pub mod cine;
+pub mod clean_refs;
 pub mod codec;
 pub mod coil;
 pub mod coil_maps;
@@ -53,6 +54,7 @@ pub mod options;
 pub mod pde_item;
 pub mod planned;
 pub mod png_pair;
+pub mod quantitative;
 pub mod slice_npy;
 pub mod spacing;
 pub mod steps;
@@ -78,5 +80,7 @@ mod tests_m4raw_registration;
 mod tests_m4raw_skip;
 #[cfg(test)]
 mod tests_pde;
+#[cfg(test)]
+mod tests_quantitative;
 #[cfg(test)]
 mod tests_unpaired;

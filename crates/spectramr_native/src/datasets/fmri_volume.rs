@@ -10,22 +10,28 @@
 //! are built here and run through `kernels::math::gather`. The fit runs after the cast: a cast is
 //! elementwise and maps zero to `+0`, so the bytes are the owner's fit-then-cast.
 //!
+//! `CorticalSurfaceDataset` (`cortical_surface_dataset.py`) is this family over the owner's
+//! default options with a `grid` link: the `.npy` flattening grid companion, read `.astype(float32)`
+//! and served after the stamps as `_cortex_flatten_grid_override` (its shell refuses the GIFTI,
+//! CIFTI and FreeSurfer companions, which have no Rust reader).
+//!
 //! Equivalence: bitwise (a read, a crop or pad, a cast and a permutation); the owner's `image` is
 //! a non-contiguous view, the plane's is contiguous.
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::half::F16;
+use super::super::core::npy::Npy;
 use super::super::kernels::math::gather::{FILL, gather_threads};
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Entry as Slot, Subject};
-use super::coil::as_float;
 use super::family::{Family, Key};
+use super::held::{held, held_permuted};
 use super::index::Entry;
 use super::item::Item;
-use super::nifti_shapes::{permuted, read_volume};
+use super::nifti_shapes::{read_volume, volume_float};
 use super::options::Options;
-use super::steps::stamp;
+use super::steps::{read_file, stamp};
 
 pub struct FmriVolume {
     plan: PrecisionPlan,
@@ -88,33 +94,31 @@ impl FmriVolume {
     /// The owner's `image` tensor of the file at `path`.
     pub fn image(&self, path: &str) -> Result<Array<'static>> {
         let (a, fortran) = read_volume(path, "FMRIVolumeDataset")?;
-        let mut x = as_float(a, &self.plan)?;
-        let n = x.ndim();
-        if let Some(fit) = &self.fit {
-            if n != 4 {
-                return Err(Error::Unsupported(format!(
-                    "plane FMRIVolumeDataset: target_shape on a {n}-D volume ({path:?}) is not \
-                     served (the owner's _center_fit broadcasts it or raises); see the port \
-                     table in native/README.md."
-                )));
-            }
-            let mut shape = fit.clone();
-            if fortran {
-                shape.reverse();
-            }
-            x = center_fit(&x, &shape)?;
+        let to = volume_float(&a, fortran, &self.plan)?;
+        let via = fortran.then_some(DType::F32);
+        let n = a.ndim();
+        let perm: Vec<usize> = match (n, fortran) {
+            (4, true) => vec![0, 3, 2, 1],
+            (4, false) => vec![3, 0, 1, 2],
+            (_, true) => (0..n).rev().collect(),
+            (_, false) => (0..n).collect(),
+        };
+        let Some(fit) = &self.fit else {
+            return held_permuted(a, via, to, &perm);
+        };
+        if n != 4 {
+            return Err(Error::Unsupported(format!(
+                "plane FMRIVolumeDataset: target_shape on a {n}-D volume ({path:?}) is not \
+                 served (the owner's _center_fit broadcasts it or raises); see the port \
+                 table in native/README.md."
+            )));
         }
-        let sh = x.shape().to_vec();
-        match (n, fortran) {
-            (4, true) => permuted(&x, &[0, 3, 2, 1], &[sh[0], sh[3], sh[2], sh[1]]),
-            (4, false) => permuted(&x, &[3, 0, 1, 2], &[sh[3], sh[0], sh[1], sh[2]]),
-            (_, true) => {
-                let perm: Vec<usize> = (0..n).rev().collect();
-                let rev: Vec<usize> = sh.iter().rev().copied().collect();
-                permuted(&x, &perm, &rev)
-            }
-            (_, false) => Ok(x),
+        let mut shape = fit.clone();
+        if fortran {
+            shape.reverse();
         }
+        let x = held_permuted(a, via, to, &[0, 1, 2, 3])?;
+        held_permuted(center_fit(&x, &shape)?, None, to, &perm)
     }
 }
 
@@ -143,6 +147,18 @@ impl Family for FmriVolume {
         let mut slots = vec![("image".to_owned(), Slot::Array { data, bool: false })];
         let mut order = vec!["image".to_owned()];
         stamp(&mut slots, &mut order, &e.meta);
+        if let Some(grid) = e.link("grid") {
+            let data = read_file::<Npy>(grid)
+                .and_then(|a| held(a, DType::F32))
+                .map_err(|err| {
+                    Error::Io(format!(
+                        "cortical surface: npy read failed for {grid}: {err}"
+                    ))
+                })?;
+            let key = "_cortex_flatten_grid_override".to_owned();
+            slots.push((key.clone(), Slot::Array { data, bool: false }));
+            order.push(key);
+        }
         Ok(Item {
             subject: Subject::fields(slots),
             links: Vec::new(),

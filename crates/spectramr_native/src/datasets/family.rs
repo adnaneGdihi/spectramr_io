@@ -249,7 +249,7 @@ const REGISTRY: &[(&str, Build, Option<&Planned>, &[Decl])] = &[
     (
         "fmri_volume",
         build::<super::fmri_volume::FmriVolume>,
-        NOTHING_PLANNED,
+        Some(&super::planned::CORTICAL_SURFACE),
         &[
             ("target_shape", false),
             ("precision", true),
@@ -277,6 +277,23 @@ const REGISTRY: &[(&str, Build, Option<&Planned>, &[Decl])] = &[
             ("precision", true),
             ("compute", true),
         ],
+    ),
+    (
+        "quantitative",
+        build::<super::quantitative::Quantitative>,
+        NOTHING_PLANNED,
+        &[
+            ("target_maps", true),
+            ("units", true),
+            ("precision", true),
+            ("compute", true),
+        ],
+    ),
+    (
+        "meta_eval_clean_refs",
+        build::<super::clean_refs::CleanRefs>,
+        Some(&super::planned::META_EVAL_CLEAN_REFS),
+        &[],
     ),
 ];
 

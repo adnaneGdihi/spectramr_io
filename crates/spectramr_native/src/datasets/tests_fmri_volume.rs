@@ -160,3 +160,33 @@ fn missing_corrupt_files_and_bad_options_raise() {
         Err(Error::Unsupported(_))
     ));
 }
+
+#[test]
+fn a_grid_link_is_served_as_float32_after_the_stamps_and_a_bad_one_raises() {
+    let d = scratch("fmri_grid");
+    let vol = nifti(&d.join("v.nii"), &[3, 4, 2, 5], &val);
+    let grid = npy(&d.join("g.npy"), &[6, 7], DType::F64, &|i| val(i) / 3.0);
+    let mut e = entry(&vol);
+    e.links = vec![("grid".into(), grid)];
+    let idx = index("fmri_volume", options(&[]), vec![e.clone()]);
+    let it = item(&idx, 0, &no_scope()).unwrap();
+    let key = "_cortex_flatten_grid_override";
+    assert_eq!(it.order.last().map(String::as_str), Some(key));
+    let (g, _) = it.subject.array(key).unwrap();
+    let want: Vec<f32> = indices(&[6, 7], true)
+        .iter()
+        .map(|i| f64::from(val(i) / 3.0) as f32)
+        .collect();
+    assert_eq!(
+        (g.shape(), g.view::<f32>().unwrap()),
+        (&[6, 7][..], &want[..])
+    );
+    let bad = d.join("bad.npy");
+    std::fs::write(&bad, b"not an npy").unwrap();
+    e.links = vec![("grid".into(), bad.to_string_lossy().into_owned())];
+    let idx = index("fmri_volume", options(&[]), vec![e]);
+    assert!(matches!(
+        item(&idx, 0, &no_scope()),
+        Err(Error::Io(m)) if m.starts_with("cortical surface: npy read failed")
+    ));
+}

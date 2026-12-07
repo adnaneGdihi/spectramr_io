@@ -3,8 +3,8 @@
 //! declared `target_source` names (`sibling`: the entry's `target` link, read the same way;
 //! `self`: a copy of the input).
 //!
-//! - NIfTI (`.nii`, `.nii.gz`): `read(path).array.to(float_dtype(stored))`, the read of row 2's
-//!   `nifti_volume::read_reversed` (a complex file keeps its real part).
+//! - NIfTI (`.nii`, `.nii.gz`): `read(path).array.to(float_dtype(stored))`, row 2's
+//!   `nifti_volume::read_raw` (a complex file keeps its real part), cast as it is permuted.
 //! - `.npy`: `load_tensor_from_file` (a float held as `plan.target`), then `as_float`.
 //! - `.pt`: one top-level tensor through `core::pt_read`, then `as_float`.
 //! - Any other suffix raises the owner's `ValueError`. Complex `.npy`/`.pt` raises `as_float`'s.
@@ -24,11 +24,10 @@ use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject, pyrepr};
 use super::coil::as_float;
 use super::family::{Family, Key};
-use super::held::held;
+use super::held::{held, held_permuted};
 use super::index::Entry;
 use super::item::Item;
-use super::nifti_shapes::permuted;
-use super::nifti_volume::read_reversed;
+use super::nifti_volume::read_raw;
 use super::options::Options;
 use super::steps::{read_file, stamp};
 use std::path::Path;
@@ -42,7 +41,7 @@ pub struct Cine {
 }
 
 /// `"".join(Path(path).suffixes).lower()`.
-fn suffixes(path: &str) -> String {
+pub(super) fn suffixes(path: &str) -> String {
     let name = Path::new(path)
         .file_name()
         .map_or(String::new(), |n| n.to_string_lossy().into_owned());
@@ -54,13 +53,15 @@ fn suffixes(path: &str) -> String {
         .map_or(String::new(), |at| bare[at..].to_lowercase())
 }
 
-/// `_load_4d_volume`: the held array and whether its axes are reversed (a NIfTI read).
-fn load(path: &str, plan: &PrecisionPlan) -> Result<(Array<'static>, bool)> {
+/// `_load_4d_volume`: the array, whether its axes are reversed (a NIfTI read) and its held dtype
+/// (a NIfTI read is cast on its way to the channel slot, the others are held here).
+fn load(path: &str, plan: &PrecisionPlan) -> Result<(Array<'static>, bool, DType)> {
     let suffix = suffixes(path);
     let (a, fortran) = if suffix.ends_with(".nii") || suffix.ends_with(".nii.gz") {
         let src = Opened::open(Path::new(path), &Selector::all())?;
         let to = plan.float_dtype(src.layout().dtype);
-        (read_reversed(src, to)?, true)
+        let a = read_raw(src)?;
+        return Ok((rank4(a, path, true)?, true, to));
     } else if suffix.ends_with(".npy") {
         let a = read_file::<Npy>(path)?;
         let dt = a.dtype();
@@ -77,6 +78,12 @@ fn load(path: &str, plan: &PrecisionPlan) -> Result<(Array<'static>, bool)> {
             "Unsupported cine format: {path}. Use .nii / .nii.gz / .npy / .pt."
         )));
     };
+    let dt = a.dtype();
+    Ok((rank4(a, path, fortran)?, fortran, dt))
+}
+
+/// `a`, or the owner's error when it is not 4-D.
+fn rank4(a: Array<'static>, path: &str, fortran: bool) -> Result<Array<'static>> {
     let mut sh = a.shape().to_vec();
     if fortran {
         sh.reverse();
@@ -88,23 +95,21 @@ fn load(path: &str, plan: &PrecisionPlan) -> Result<(Array<'static>, bool)> {
             pyrepr::shape(&sh)
         )));
     }
-    Ok((a, fortran))
+    Ok(a)
 }
 
 impl Cine {
-    /// The owner's axis order `sh` of `a`, frames first (`_frame_axis_to_channel`).
-    fn to_channel(&self, a: &Array<'static>, fortran: bool) -> Result<Array<'static>> {
+    /// `a` held as `to`, in the owner's axis order, frames first (`_frame_axis_to_channel`).
+    fn to_channel(&self, a: Array<'static>, fortran: bool, to: DType) -> Result<Array<'static>> {
         let fa = self.frame_axis;
         let order: Vec<usize> = std::iter::once(fa)
             .chain((0..4).filter(|&i| i != fa))
             .collect();
-        let shape: Vec<usize> = a.shape().to_vec();
         let perm: Vec<usize> = order
             .iter()
             .map(|&d| if fortran { 3 - d } else { d })
             .collect();
-        let out: Vec<usize> = perm.iter().map(|&p| shape[p]).collect();
-        permuted(a, &perm, &out)
+        held_permuted(a, None, to, &perm)
     }
 }
 
@@ -134,7 +139,7 @@ impl Family for Cine {
     }
 
     fn item(&self, _i: usize, e: &Entry, _key: &Key) -> Result<Item> {
-        let (raw, fortran) = load(&e.path, &self.plan)?;
+        let (raw, fortran, to) = load(&e.path, &self.plan)?;
         if let Some(want) = self.total_frames {
             let at = if fortran {
                 3 - self.frame_axis
@@ -151,8 +156,7 @@ impl Family for Cine {
                 )));
             }
         }
-        let input = self.to_channel(&raw, fortran)?;
-        drop(raw);
+        let input = self.to_channel(raw, fortran, to)?;
         let frames = input.shape()[0];
         let target = if self.sibling {
             let path = e.link("target").ok_or_else(|| {
@@ -163,8 +167,8 @@ impl Family for Cine {
                     pyrepr::string(&e.path)
                 ))
             })?;
-            let (t, f) = load(path, &self.plan)?;
-            self.to_channel(&t, f)?
+            let (t, f, to) = load(path, &self.plan)?;
+            self.to_channel(t, f, to)?
         } else {
             let mut copy = Array::zeros_of(input.dtype(), input.shape())?;
             copy.bytes_mut()?.copy_from_slice(input.bytes());

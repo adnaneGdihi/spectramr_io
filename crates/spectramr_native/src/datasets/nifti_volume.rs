@@ -27,11 +27,10 @@ use super::super::core::half::F16;
 use super::super::core::nifti_data::Opened;
 use super::super::core::reader::Reader;
 use super::super::core::select::{Ax, Form, Selector};
-use super::super::sample::layout::permute_bytes;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
 use super::family::{Family, Key};
-use super::held::held;
+use super::held::held_permuted;
 use super::index::Entry;
 use super::item::{Item, Link};
 use super::nifti_shapes::{Shape, bssfp_map, bssfp_stack, series};
@@ -74,14 +73,14 @@ pub(super) fn real_part(a: Array<'static>) -> Result<Array<'static>> {
     Ok(out)
 }
 
-/// The opened selection held as `to` (a complex file keeps its real part), its axes in the reverse
-/// of the on-disk order (the reader's Fortran layout read as C order).
-pub(super) fn read_reversed(src: Opened, to: DType) -> Result<Array<'static>> {
+/// The opened selection as stored (a complex file's real part, torch's cast to real), its axes in
+/// the reverse of the on-disk order (the reader's Fortran layout read as C order).
+pub(super) fn read_raw(src: Opened) -> Result<Array<'static>> {
     let lay = src.layout();
     let rev: Vec<usize> = lay.shape.iter().rev().copied().collect();
     let mut raw = Array::zeros_of(lay.dtype, &rev)?;
     src.read_into(raw.bytes_mut()?)?;
-    held(real_part(raw)?, to)
+    real_part(raw)
 }
 
 /// The owner's `(C, X, Y, D)` shape and the permutation of the reversed on-disk axes reaching it.
@@ -117,11 +116,8 @@ pub(super) fn volume(
     let affine = src.header.affine()?;
     let lay = src.layout();
     let (shape, perm) = layout(&lay.shape, slice.is_some())?;
-    let rev: Vec<usize> = lay.shape.iter().rev().copied().collect();
     let to = plan.float_dtype(lay.dtype);
-    let x = read_reversed(src, to)?;
-    let mut out = Array::zeros_of(to, &shape)?;
-    permute_bytes(x.bytes(), to.size(), &rev, &perm, out.bytes_mut()?, 1)?;
+    let out = held_permuted(read_raw(src)?, None, to, &perm)?.reshaped(&shape)?;
     Ok((out, affine))
 }
 
