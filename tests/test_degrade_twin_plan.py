@@ -9,6 +9,8 @@ FFT pair that the plan does not share (each Rust stage keeps its own pair).
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -20,6 +22,8 @@ from spectramr.infrastructure.physics.digital_twin.levels import _NATIVE_STAGE_F
 from spectramr.infrastructure.physics.digital_twin.simulator import (  # noqa: E402
     DigitalTwinSimulator,
 )
+from spectramr.infrastructure.physics.scanner_presets import M4RAW_03T, PRESETS  # noqa: E402
+from spectramr.infrastructure.physics.scanner_profile import Sequence  # noqa: E402
 from test_degrade_twin import (  # noqa: E402
     FFT_RTOL,
     MASTER,
@@ -88,6 +92,27 @@ def test_a_schedule_shapes_the_ramp_of_its_axis():
     got, want, stages, bound = run_both(twin, CHAIN_DRAWS, True, 0.6)
     assert dict(stages)["b1"] == pytest.approx(0.6**3)
     assert dict(stages)["eddy_current"] == 1.0
+    assert relmax(got, want) <= bound * FFT_RTOL
+
+
+PROFILE_CHAIN = ("b0_distortion", "b1", "b0", "chemical_shift", "eddy_current", "noise")
+PROFILE_DRAWS = [
+    ("b0_distortion.randn", 10 * B), ("b1.rand", 4 * B), ("b0.randn", 6 * B),
+    ("eddy_current.randn", None),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("name", ["m4raw_0.3T", "fastmri_3T", "epi_1.5T"])
+def test_scanner_profile_levels_match_the_twin(name):
+    profile = PRESETS.get(name) or replace(
+        M4RAW_03T, name=name, b0_T=1.5, sequence=Sequence.EPI, fat_fraction=0.3
+    )
+    twin = make_twin(PROFILE_CHAIN, scanner_profile=profile)
+    got, want, _, bound = run_both(twin, PROFILE_DRAWS, False, 1.0)
+    _, levels = twin_plan(twin)
+    assert levels["b0_field_scale"] == pytest.approx(profile.b0_T / 3.0)
+    assert 1.0 / (levels["readout_bw_hz_per_px"] * W) == pytest.approx(twin.readout_dwell_s)
+    assert levels["b0_shift_sequence"] in ("epi", "spin_warp")
     assert relmax(got, want) <= bound * FFT_RTOL
 
 

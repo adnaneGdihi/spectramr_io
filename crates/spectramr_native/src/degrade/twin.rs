@@ -7,7 +7,7 @@
 //! | stage | op and options |
 //! |---|---|
 //! | motion | `rigid_motion`, `max_translation_px = max_translation_mm s`, rotation scale `max_rotation s` (`s = motion_severity`, 1 mm voxels: the binder passes no spacing) |
-//! | b0_distortion | `b0_geometric_distortion`, `max_b0_strength = b0_strength`, `dwell_time = b0_dwell_time`, `sequence = "epi"` |
+//! | b0_distortion | `b0_geometric_distortion`, `max_b0_strength = b0_strength`, `dwell_time = b0_dwell_time`, `sequence = "epi"` (a plan: field scale, profile dwell and sequence) |
 //! | gradient_nonlinearity | `gradient_nonlinearity`, `max_severity = gradient_nonlinearity_severity` |
 //! | magic_angle | `magic_angle` with the `magic_angle_*` kwargs (markers off: the whole image is anatomy) |
 //! | b1 | `bias`'s field under the gain `sin(α clamp(1 + f32(b1_strength θ) cx cy, 0.3, 1.7)) / sin α`, `α = π/2` ([`level::bias_gain`]) |
@@ -87,9 +87,9 @@ fn stage_opts(ctx: &Ctx, stage: &str) -> Result<Vec<(String, Opt)>> {
     let l = |n| level(ctx, n);
     Ok(match stage {
         "b0_distortion" => vec![
-            num("max_b0_strength", l("b0_strength")?),
-            num("dwell_time", l("b0_dwell_time")?),
-            ("sequence".to_owned(), Opt::Str("epi".to_owned())),
+            num("max_b0_strength", l("b0_strength")? * lv::field_scale(ctx)?),
+            num("dwell_time", lv::dwell(ctx, l("b0_dwell_time")?)?),
+            ("sequence".to_owned(), lv::sequence(ctx)?),
         ],
         "gradient_nonlinearity" => vec![num("max_severity", l("gradient_nonlinearity_severity")?)],
         "magic_angle" => vec![
@@ -105,12 +105,17 @@ fn stage_opts(ctx: &Ctx, stage: &str) -> Result<Vec<(String, Opt)>> {
                 ),
             ),
         ],
-        "b0" => vec![num("max_strength", l("b0_strength")?)],
-        "gibbs" => vec![num("min_truncation_radius", l("gibbs_truncation")?)],
-        "chemical_shift" => vec![num(
-            "max_shift_pixels",
-            l("chemical_shift_hz")? * ctx.shape[3] as f64 * l("b0_dwell_time")?,
+        "b0" => vec![num(
+            "max_strength",
+            l("b0_strength")? * lv::field_scale(ctx)?,
         )],
+        "gibbs" => vec![num("min_truncation_radius", l("gibbs_truncation")?)],
+        "chemical_shift" => {
+            let own = l("chemical_shift_hz")? * ctx.shape[3] as f64 * l("b0_dwell_time")?;
+            let mut v = vec![num("max_shift_pixels", lv::chemical_px(ctx, own)?)];
+            v.extend(lv::fat_fraction(ctx)?);
+            v
+        }
         "eddy_current" => vec![num("linear_phase_scale", l("eddy_strength")?)],
         "spike_noise" => vec![num("max_probability", l("spike_probability")?)],
         _ => Vec::new(),
@@ -213,7 +218,7 @@ fn run_stage(sub: &Ctx, twin: &Ctx, stage: &str, buf: &mut [C32], n_noise: u64) 
         "gradient_nonlinearity" => gather(geowarp::gradient_nonlinearity, buf)?,
         "magic_angle" => _ = magic::magic_angle(sub, buf)?,
         "b1" => {
-            let s = (level(twin, "b1_strength")? * sub.theta) as f32;
+            let s = (level(twin, "b1_strength")? * sub.theta * lv::b1_scale(twin)?) as f32;
             let (alpha, den) = (B1_ALPHA as f32, B1_ALPHA.sin() as f32);
             level::bias_gain(sub, buf, "rand", |cx, cy| {
                 (alpha * (1.0 + s * (cx * cy)).clamp(0.3, 1.7)).sin() / den
