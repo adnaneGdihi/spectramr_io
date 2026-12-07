@@ -4,6 +4,7 @@
 
 use super::super::super::sample::pyrepr;
 use super::super::super::transforms::project::b0_distortion::{B0Distortion, Given};
+use super::super::super::transforms::project::graph_encoding::GraphEncoding;
 use super::super::super::transforms::project::homomorphic::{Correction, Decomposition};
 use super::super::super::transforms::project::intensity_aug::{
     Fields, Kind, RicianNoise, ScaleAug,
@@ -178,6 +179,12 @@ pub fn stage<'py>(
                         .collect())
                 })
                 .transpose()?,
+        }),
+        K::GraphEncodingTransform => Box::new(GraphEncoding {
+            k_neighbors: op.getattr("k_neighbors")?.extract()?,
+            max_nodes: op.getattr("max_nodes")?.extract()?,
+            normalize_coords: op.getattr("normalize_coords")?.extract()?,
+            run_seed: op.getattr("run_seed")?.extract()?,
         }),
         K::HomomorphicBiasFieldDecomposition => Box::new(Decomposition {
             epsilon: op.getattr("epsilon")?.extract()?,

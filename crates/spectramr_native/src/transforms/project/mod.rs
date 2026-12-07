@@ -13,6 +13,7 @@ pub mod compress;
 pub mod espirit_run;
 pub mod espirit_stage;
 pub mod foreground;
+pub mod graph_encoding;
 pub mod homomorphic;
 pub mod intensity_aug;
 pub mod kept;
@@ -46,6 +47,8 @@ pub mod whiten;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_graph;
 #[cfg(test)]
 mod tests_lesion;
 #[cfg(test)]
