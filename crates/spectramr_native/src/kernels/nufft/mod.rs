@@ -44,8 +44,8 @@ pub mod window;
 
 pub use dcf::pipe_dcf_into;
 pub use ops::{adjoint_into, forward_into, image_to_grid};
-pub use spread::interp_at;
 pub use plan::{Geometry, Plan};
+pub use spread::interp_at;
 pub use toeplitz::Toeplitz;
 pub use window::Window;
 

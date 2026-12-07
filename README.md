@@ -366,7 +366,7 @@ reports MKL available and AVX512 dispatch. At 320² the two are level. On 4 thre
 
 ## Non-uniform FFT (`kernels/nufft`, `py/nufft.rs`, rows 30 and 31)
 
-One 2-D gridding NUFFT for every non-Cartesian caller: rows 30 and 31, and later D59 and the
+One 2-D gridding NUFFT for every non-Cartesian caller: rows 30 and 31, D59, and later the
 ISMRMRD non-Cartesian reconstruction. `nufft2d_forward_into(traj, images, out)` computes
 `y_j = sum_n x_n exp(-i k_j . (n - N/2))`. `nufft2d_adjoint_into(traj, samples, out, weights=)` is
 its exact adjoint. `nufft2d_dcf[_into](traj, h, w, iterations)` is Pipe-Menon density
@@ -1111,7 +1111,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 56 | registry | fov_foldover (D56) | ii | image | per-sample support, PE zero-pad to 3 H, PE-only FFT (`kspace::fftc`), replica filter, FOV window; `axes='pe'` only on a slice | none | ported |
 | 57 | registry | tse_t2_blur (D57) | vii | k | FFT, per-line T2 weight (`kspace::through_kspace`, `timing::line_rank`) (`sequence.rs`) | none | ported |
 | 58 | registry | t1_shot_blur (D58) | vii | k | FFT, per-line T1-recovery weight (as 57) | none | ported |
-| 59 | registry | offres_blur_noncartesian (D59) | iv | img | FFT, blur | gen | planned: the NUFFT exists (`kernels::nufft`); needs the owner's time-segmented operator (`TimeSegmentedNUFFT`: per-segment off-resonance phase and temporal interpolation weights) on it, `GoldenAngleTrajectory` and `RadialDCF`, the smooth `df` field draws and the registry wiring |
+| 59 | registry | offres_blur_noncartesian (D59) | iv | img | time-segmented forward on one `kernels::nufft` plan (per segment `image_to_grid` then `interp_at` on the samples the segment's hat weight reaches, the owner's float32 weights), plain forward and ramp-DCF-weighted adjoint, centre gain by the same pair; `masks::traj::{golden_angle_radial, ramp_dcf}` (new: the owner's float64 angle and `RadialDCF`, not `radial`/`radial_dcf`), field by `smooth::smooth_field` (`degrade/offres.rs`); `b0_map_hz`, `trajectory`, `readout_times_s` refused by name | gen: 16 uniforms per sample, drawn before the θ = 0 shortcut | ported (change `out - x` within 2e-3 of the owner's change, `OFFRES_RTOL`; owner against the exact time-segmented operator 7.3e-4, native 3.5e-5, native against owner 7.2e-4) |
 | 60 | registry | slice_crosstalk (D60) | — | — | — | — | refused: no 2-D slice implementation ("no neighbouring slice") |
 | 61 | registry | through_plane_pve (D61) | — | — | — | — | refused: no 2-D slice implementation ("needs the slice axis D") |
 | 62 | registry | spin_history (D62) | — | — | — | — | refused: no 2-D slice implementation ("needs the slice axis") |
@@ -1223,7 +1223,7 @@ k-space window path. Byte differential: 0 existing cases moved.
 For the planned rows the primitives and draws columns come from the inventory's static scan and a
 grep of the RNG calls per kernel module, not from reading each kernel: check a row before relying on it.
 
-Totals: 84 ported, 3 planned, 5 refused, 0 out of scope.
+Totals: 85 ported, 2 planned, 5 refused, 0 out of scope.
 
 ### Parity of the ported pairs (`tests/test_degrade_signal.py`)
 

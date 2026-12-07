@@ -132,13 +132,21 @@ pub(super) fn offres_blur(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     }
     let l = (segs as usize).max(2);
     let (sps, spokes) = (sps as usize, spokes as usize);
-    if sps.checked_mul(spokes).is_none_or(|m| m > u32::MAX as usize) {
+    if sps
+        .checked_mul(spokes)
+        .is_none_or(|m| m > u32::MAX as usize)
+    {
         return Err(Error::Value(format!(
             "offres_blur_noncartesian: {spokes} spokes of {sps} samples overflow the trajectory"
         )));
     }
     let traj = golden_angle_radial(sps, spokes);
-    let plan = Plan::new(Geometry::owner_default(h, w)?, &traj.kx, &traj.ky, ctx.threads)?;
+    let plan = Plan::new(
+        Geometry::owner_default(h, w)?,
+        &traj.kx,
+        &traj.ky,
+        ctx.threads,
+    )?;
     let dcf = ramp_dcf(&traj, spokes);
     let two_pi = (2.0 * std::f64::consts::PI) as f32;
     let times: Vec<f32> = linspace_f32(-PI32, PI32, sps)
