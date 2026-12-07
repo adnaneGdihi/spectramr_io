@@ -1645,7 +1645,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 |---|---|---|---|---|---|---|---|
 | 1 | BartKspaceDataset | bart_dataset.py:120 | G | `.cfl`/`.hdr` | file: `input`/`target` recon (1,H,W,1), `kspace` re/im, opt. `b0_map`/`b1_map` | target = input (clone) | planned (G, not started); the radial recon waits on `kernels/nufft` and will raise naming it |
 | 2 | BidsPairedDataset | bids_paired_dataset.py:144 | C | NIfTI | pair: `input` LF, `target` HF (1,X,Y,Z), `subject_id`, `contrast` | BIDS (subject, suffix) across fields | **ported** (`datasets/nifti_volume.rs`, family `bids_paired`), below; every option served; a non-NIfTI file raises by name |
-| 3 | CineMRIDataset | cine_dataset.py:119 | D | NIfTI, npy, pt | file: frames in channels (T,·,·,·), `frame_order`, `n_frames` | sibling by suffix, or self | planned (D) |
+| 3 | CineMRIDataset | cine_dataset.py:119 | D | NIfTI, npy, pt | file: frames in channels (T,·,·,·), `frame_order`, `n_frames` | sibling by suffix, or self | **ported** (`datasets/cine.rs`, family `cine`): NIfTI through row 2's read (`read_reversed`), `.npy`, a top-level `.pt` tensor; every option served, derived by `cine_options` (shell and spec); another suffix raises the owner's `ValueError` |
 | 4 | ContrastAwareSubjectBuilder | contrast_aware.py:67 | C | via IO strategy | builder of #5, #38 | record paths, swap | planned with #5 |
 | 5 | ContrastAwarePairedDataset | contrast_aware.py:271 | C | NIfTI | record: `input`, `target`, `has_target`, field pair | manifest; bidirectional swap | **ported** (`datasets/nifti_volume.rs` `contrast_item`, family `contrast_aware_paired`, row 2's `NiftiImages`); the owner's stamp order, the swap, `allow_unpaired`, the field-strength pair, the NaN skip on the owner's record; `verify_contrast` logs the owner's keyword warnings at construction (the owner logs per item); `io_strategy` other than `nifti` and non-NIfTI files raise by name |
 | 6 | ContrastGrid / ContentKey | contrast_grid.py:132,110 | H | filenames | no item (Sim2Rank reference grid) | (subject, contrast) | Python by design: configuration, a filename lookup for Sim2Rank; serves no item and reads no sample |
@@ -1687,9 +1687,9 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 42 | split modules | splits/*.py | H | — | — | — | Python by design: configuration, decides which records each split holds; serves no item |
 | 43 | staging | staging/*.py | H | filesystem | — | — | Python by design: copies files before the run; serves no item |
 
-Counts: ported 23 (rows 16 and 37, partial; rows 17 and 20, the draws of row 16; rows 15, 18 and
-19, its stores; rows 2, 5, 8, 10, 11, 12, 14, 21, 22, 23, 28 to 31, 35 and 36; row 35 for `.npy`
-only), planned 14, Python by design 6 (rows 6, 9, 34, 40, 42, 43: configuration, routing or a type, with
+Counts: ported 24 (rows 16 and 37, partial; rows 17 and 20, the draws of row 16; rows 15, 18 and
+19, its stores; rows 2, 3, 5, 8, 10, 11, 12, 14, 21, 22, 23, 28 to 31, 35 and 36; row 35 for
+`.npy` only), planned 13, Python by design 6 (rows 6, 9, 34, 40, 42, 43: configuration, routing or a type, with
 no per-item data work), not portable 0. Rows 1 and 13 wait on `kernels/nufft` for their adjoint only.
 
 **Planned options** (`datasets/planned.rs`). Each family lists the options its owner serves and

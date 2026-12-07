@@ -256,6 +256,18 @@ const REGISTRY: &[(&str, Build, Option<&Planned>, &[Decl])] = &[
             ("compute", true),
         ],
     ),
+    (
+        "cine",
+        build::<super::cine::Cine>,
+        NOTHING_PLANNED,
+        &[
+            ("frame_axis", true),
+            ("total_frames", true),
+            ("target_source", true),
+            ("precision", true),
+            ("compute", true),
+        ],
+    ),
 ];
 
 /// The family names, in the registry's order.
