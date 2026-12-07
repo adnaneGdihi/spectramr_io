@@ -5,21 +5,28 @@
 //! `2 N` grid and transformed once ([`Toeplitz::new`]); applying it is one zero-padded DFT pair
 //! (`kernels::fft`, `Conv::Plain`) and a multiply, against a forward and an adjoint NUFFT for the
 //! direct pair. The padding is pruned: the forward row pass runs on the `N0` filled rows, the
-//! inverse row pass on the `N0` kept rows, `2 N0 + 4 N1` line transforms instead of `8 N0 + 8 N1`.
+//! inverse row pass on the `N0` kept rows, `2 N0 + 4 N1` line transforms instead of `4 N0 + 4 N1`.
 //!
 //! Equivalence: allclose. The kernel carries one NUFFT's window error (the direct pair carries
 //! two); the tolerance against the direct pair and against the exact `A^H W A` is in the tests.
 //! Bytes do not depend on the thread count (the DFT is `kernels::fft`'s, the multiply is per
-//! cell). Peak memory: the kernel `8 (2 N0)(2 N1)` bytes, held; per call one `(2 N0, 2 N1)` grid
-//! and the DFT's scratch; while the kernel is built, a `2 N` plan and its `(4 N0, 4 N1)` grid.
+//! cell). Items run one per thread with inline DFTs; a lone item threads its DFT passes only past
+//! an 8 MiB grid (a lone 256 x 256 item, 2 MiB, measured 3.37 ms inline and 3.52 ms on 4 threads).
+//! Peak memory: the kernel `8 (2 N0)(2 N1)` bytes, held; per call one `(2 N0, 2 N1)` grid per
+//! thread and the DFT's scratch; while the kernel is built, a `2 N` plan and its `(4 N0, 4 N1)`
+//! grid.
 
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::scoped_par::try_for_each_run;
 use super::super::fft::{Conv, Dir, transform_threads};
 use super::ops::adjoint_into;
 use super::plan::{Geometry, Plan};
 use num_complex::Complex;
 
 type C32 = Complex<f32>;
+
+/// A lone item's grid at or above which its DFT passes run threaded.
+const ONE_ITEM_PAR_BYTES: usize = 8 << 20;
 
 /// `A^H W A` of one trajectory on an `(N0, N1)` image.
 pub struct Toeplitz {
@@ -55,7 +62,11 @@ impl Toeplitz {
                 .ok_or_else(|| Error::Value(format!("Toeplitz size {v} overflows")))
         };
         let (b0, b1) = (twice(n0)?, twice(n1)?);
-        let big = Geometry::new((b0, b1), (twice(geo.grid.0)?, twice(geo.grid.1)?), geo.window)?;
+        let big = Geometry::new(
+            (b0, b1),
+            (twice(geo.grid.0)?, twice(geo.grid.1)?),
+            geo.window,
+        )?;
         let plan = Plan::new(big, k0, k1, threads)?;
         let ones = vec![C32::new(1.0, 0.0); plan.samples()];
         let mut t = vec![C32::new(0.0, 0.0); b0 * b1];
@@ -101,24 +112,42 @@ impl Toeplitz {
                 out.len()
             )));
         }
-        let mut g = vec![C32::new(0.0, 0.0); k0 * k1];
-        for (xi, yi) in x.chunks_exact(per).zip(out.chunks_exact_mut(per)) {
-            g.fill(C32::new(0.0, 0.0));
-            for (row, src) in g.chunks_exact_mut(k1).zip(xi.chunks_exact(n1)) {
-                row[..n1].copy_from_slice(src);
+        let (outer, inner) = if x.len() > per {
+            (threads, 1)
+        } else if 8 * k0 * k1 >= ONE_ITEM_PAR_BYTES {
+            (1, threads)
+        } else {
+            (1, 1)
+        };
+        try_for_each_run(out, per, outer, |first, run| -> Result<()> {
+            let mut g = vec![C32::new(0.0, 0.0); k0 * k1];
+            let xs = &x[first * per..][..run.len()];
+            for (xi, yi) in xs.chunks_exact(per).zip(run.chunks_exact_mut(per)) {
+                self.one(xi, yi, &mut g, inner)?;
             }
-            rows_fft(&mut g, n0, k1, threads)?;
-            cols_fft(&mut g, k0, k1, threads)?;
-            // The inverse DFT is the forward one of the conjugate (the 1 / N is in the kernel).
-            g.iter_mut()
-                .zip(&self.khat)
-                .for_each(|(v, k)| *v = (*v * k).conj());
-            cols_fft(&mut g, k0, k1, threads)?;
-            rows_fft(&mut g, n0, k1, threads)?;
-            for (row, dst) in g.chunks_exact(k1).zip(yi.chunks_exact_mut(n1)) {
-                for (d, s) in dst.iter_mut().zip(&row[..n1]) {
-                    *d = s.conj();
-                }
+            Ok(())
+        })
+    }
+
+    /// One item through the zero-padded DFT pair on the scratch grid `g`.
+    fn one(&self, xi: &[C32], yi: &mut [C32], g: &mut [C32], threads: usize) -> Result<()> {
+        let (n0, n1) = self.image;
+        let (k0, k1) = (2 * n0, 2 * n1);
+        g.fill(C32::new(0.0, 0.0));
+        for (row, src) in g.chunks_exact_mut(k1).zip(xi.chunks_exact(n1)) {
+            row[..n1].copy_from_slice(src);
+        }
+        rows_fft(g, n0, k1, threads)?;
+        cols_fft(g, k0, k1, threads)?;
+        // The inverse DFT is the forward one of the conjugate (the 1 / N is in the kernel).
+        g.iter_mut()
+            .zip(&self.khat)
+            .for_each(|(v, k)| *v = (*v * k).conj());
+        cols_fft(g, k0, k1, threads)?;
+        rows_fft(g, n0, k1, threads)?;
+        for (row, dst) in g.chunks_exact(k1).zip(yi.chunks_exact_mut(n1)) {
+            for (d, s) in dst.iter_mut().zip(&row[..n1]) {
+                *d = s.conj();
             }
         }
         Ok(())

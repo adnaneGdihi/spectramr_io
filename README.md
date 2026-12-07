@@ -418,6 +418,19 @@ Peak RSS (`s/rss_nufft.py`, child `ru_maxrss`, 4 threads, the 8-coil forward and
 adjoint) over a child that imported the same modules and built the same trajectory: native +4 MiB
 (874 to 878), `torchkbnufft` +81 MiB (874 to 955).
 
+### Toeplitz normal operator (`kernels/nufft/toeplitz.rs`, row 31)
+
+`Toeplitz::new(geo, k0, k1, weights)` builds `A^H W A` once per trajectory: the weighted adjoint
+of ones on a `2N` image (grid `4N`, the same window) laid out circularly on the `2N` grid and
+transformed (`8 (2 N0)(2 N1)` bytes held). `apply_into` pads each item into the `2N` grid, runs a
+forward DFT, multiplies, runs the inverse as the forward DFT of the conjugate and crops; the
+padding prunes the row passes to the `N0` filled or kept rows. Errors of the output's peak
+(Rust tests, 9x13 to 24x31): against the exact `A^H W A` <= 3.6e-6 (`EXACT_RTOL` 2e-5), against
+`forward_into` plus the weighted `adjoint_into` <= 2.2e-5 (`DIRECT_RTOL` 1e-4; the owner's
+`ToepNufft` against its own pair: 1.6e-5). Bytes equal at 1 and 4 threads. Items run one per
+thread with inline DFTs; a lone item threads its DFT passes only from an 8 MiB grid, because a
+lone 256x256 item measured 3.37 ms inline and 3.52 ms on 4 threads.
+
 ## Selection, Gaussian and resampling kernels (`kernels/{select,conv,interp}`, not wired)
 
 These are the numeric cores for the torchio-named operations; the operations themselves are not
@@ -695,7 +708,7 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 28 | `KeptMeasurementCheck` | `kept_measurement.py:163` | 4 | Rust stage | a guard | every refusal's type and message equal; a valid subject unchanged |
 | 29 | `ScoutAcquisitionTransform` | `scout_acquisition.py:44` | 4 | Rust stage | byte window copy, `kernels::fft::fft2c` | k-space scout bitwise in any dtype; image scout 2e-6 (float64 1e-12) |
 | 30 | `NonCartesianSimulationTransform` | `non_cartesian.py:41` | 4 | Rust stage | trajectories and their analytic DCFs by `masks::traj::{radial, spiral, epi, radial_dcf, spiral_dcf}` (EPI and the DCFs new), forward and DCF-weighted adjoint by `kernels::nufft`; trajectory, DCF and plan cached per image size on the shell's `NonCartesianCore` (`project::non_cartesian`) | images within `2e-3` and samples within `5e-3` of their peak (`IMAGE_RTOL`, `KSPACE_RTOL`), set from the owner's own error against the exact non-uniform DFT (worst measured 7.5e-4 on the image, 2.6e-3 on EPI samples on the grid edge; native 4e-5); trajectory and DCF within 2e-6 of their peak (libm vs SLEEF, float64 DCF sum); every pattern; float64, complex and integer inputs as the owner's `.float()`; target, keys and history as the owner's; noise given the owner's draws as the owner's, native noise from the sample's stream by distribution, refused outside a draw scope; unknown pattern raises the owner's error at construction (owner: at apply); an acceleration leaving no samples, and any extra keyword (the owner forwards it to the trajectory generator, which raises TypeError), refused by name |
-| 31 | `MRFSpiralTrajectorySimulation` | `spiral_trajectory_sim.py:101` | 4 | Rust stage | parent arm by `masks::traj::spiral`, rotated by the owner's window angles (its `rotation_angles`, in the shell), Pipe DCF (`kernels::nufft::dcf`, the owner's table phase reproduced) and `A^H D A` as the forward then the weighted adjoint of `kernels::nufft` (owner: Toeplitz), the owner's flat-image scale; cached per image size on `MRFSpiralCore` (`project::mrf_spiral`) | within `2e-3` of the peak (`MRF_RTOL`), worst measured 3.4e-4 (the owner's Toeplitz against its own direct pair: 1.6e-5); DCF within 9.5e-4 per sample of `calc_density_compensation_function`; every schedule; float64 and complex inputs; target, history and knob errors as the owner's; needs no `torchkbnufft`; `applied_record` lists no `num_turns_by_size` (the sizes are seen in Rust) |
+| 31 | `MRFSpiralTrajectorySimulation` | `spiral_trajectory_sim.py:101` | 4 | Rust stage | parent arm by `masks::traj::spiral`, rotated by the owner's window angles (its `rotation_angles`, in the shell), Pipe DCF (`kernels::nufft::dcf`, the owner's table phase reproduced) and `A^H D A` as a Toeplitz convolution, as the owner's (`kernels::nufft::Toeplitz`: kernel from the DCF-weighted adjoint on a `2N` image, one pruned zero-padded DFT pair per item; items one per thread), the owner's flat-image scale through it; kernel and scale cached per image size on `MRFSpiralCore` (`project::mrf_spiral`) | within `2e-3` of the peak (`MRF_RTOL`), worst measured 4.2e-4 over 3 schedules, 1 and 6 frames, 32x32 to 256x256 (the owner's Toeplitz against its own direct pair: 1.6e-5; the native Toeplitz against the exact `A^H W A` <= 3.6e-6, against the native direct pair <= 2.2e-5); DCF within 9.5e-4 per sample of `calc_density_compensation_function`; every schedule; float64 and complex inputs; target, history and knob errors as the owner's; needs no `torchkbnufft`; `applied_record` lists no `num_turns_by_size` (the sizes are seen in Rust) |
 | 32 | `ComplexToRealTransform` | `kspace_coil_transforms.py:42` | 5 | Rust stage | `sample::layout::complex_to_channel_stacked`, block copy | bitwise interleaved and block, complex64/complex128 (owner narrows complex128 to float32); `complex_layout` written back |
 | 33 | `SlabToChannel` | `slab_transforms.py:10` | 5 | Rust stage | byte permute (`kernels::math::permute`) | bitwise every dtype and shape |
 | 34 | `SelectMiddleSlice` | `slab_transforms.py:71` | 5 | Rust stage | `stage::crop_pad::cropped` | bitwise every dtype and shape |
