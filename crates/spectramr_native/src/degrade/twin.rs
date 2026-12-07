@@ -37,6 +37,7 @@ use super::super::core::error::{Error, Result};
 use super::super::rng::{Item, Stream};
 use super::draws::Kind;
 use super::twin_kwargs::LEVELS;
+use super::twin_levels as lv;
 use super::{
     Applied, C32, Ctx, Opt, chemical, field_maps, geometric, geowarp, interference, level, magic,
     noise, phase, undersample, warp, windows,
@@ -55,7 +56,7 @@ pub(super) const B1_ALPHA: f64 = std::f64::consts::FRAC_PI_2;
 pub(super) const TISSUE_CLASS: &str = "msk";
 
 /// The stages in the order `_native_stages` applies them.
-const ORDER: [&str; 14] = [
+pub(super) const ORDER: [&str; 14] = [
     "motion",
     "b0_distortion",
     "gradient_nonlinearity",
@@ -135,21 +136,40 @@ fn ordered(stages: &[&str]) -> Result<Vec<&'static str>> {
         .collect())
 }
 
-/// `stages` of the twin on `x` into `out` (complex, `ctx.shape`).
+/// `stages` of the twin on `x` into `out` (complex, `ctx.shape`), every stage at `ctx.theta`;
+/// the receiver noise stays at its clean anchor unless `noise` is among them.
 pub(super) fn chain(ctx: &Ctx, stages: &[&str], x: &[C32], out: &mut [C32]) -> Result<Applied> {
-    let run: Vec<&str> = ordered(stages)?;
+    let sched: Vec<(&str, f64)> = ordered(stages)?
+        .into_iter()
+        .map(|s| {
+            (
+                s,
+                if s != "noise" || stages.contains(&"noise") {
+                    ctx.theta
+                } else {
+                    0.0
+                },
+            )
+        })
+        .collect();
+    run(ctx, &sched, x, out)
+}
+
+/// The twin's stages in `sched` order, each at its own corruption factor (`_get_effective_cf`).
+pub(super) fn run(ctx: &Ctx, sched: &[(&str, f64)], x: &[C32], out: &mut [C32]) -> Result<Applied> {
+    let names: Vec<&str> = sched.iter().map(|(s, _)| *s).collect();
     let given: Vec<String> = ctx.draws.names().map(str::to_owned).collect();
     if let Some(k) = given.iter().find(|k| {
         let stage = k.split_once('.').map_or("", |(s, _)| s);
-        !run.contains(&stage)
+        !names.contains(&stage)
     }) {
         return Err(Error::Value(format!(
-            "unknown draw {k:?}: draws are named <stage>.<name> for the stages {run:?}"
+            "unknown draw {k:?}: draws are named <stage>.<name> for the stages {names:?}"
         )));
     }
     out.copy_from_slice(x);
     let n_noise = 2 * ctx.shape[0] as u64 * ctx.per_sample() as u64;
-    for stage in run {
+    for &(stage, theta) in sched {
         let draws = ctx.draws.scoped(stage);
         let opts = stage_opts(ctx, stage)?;
         let stream = match ctx.stream {
@@ -160,9 +180,8 @@ pub(super) fn chain(ctx: &Ctx, stages: &[&str], x: &[C32], out: &mut [C32]) -> R
             )?),
             None => None,
         };
-        let on = stage != "noise" || stages.contains(&"noise");
         let sub = Ctx {
-            theta: if on { ctx.theta } else { 0.0 },
+            theta,
             stream,
             opts: &opts,
             draws: &draws,
@@ -182,7 +201,7 @@ fn run_stage(sub: &Ctx, twin: &Ctx, stage: &str, buf: &mut [C32], n_noise: u64) 
     match stage {
         "motion" => {
             let s = level(twin, "motion_severity")?.max(0.0);
-            let px = level(twin, "max_translation_mm")? * s;
+            let px = level(twin, "max_translation_mm")? / lv::voxel_mm(twin)? * s;
             let opts = [num("max_translation_px", px)];
             let m = Ctx {
                 opts: &opts,
@@ -214,7 +233,8 @@ fn run_stage(sub: &Ctx, twin: &Ctx, stage: &str, buf: &mut [C32], n_noise: u64) 
         )?,
         "noise" => {
             let u = sub.draw("u", Kind::Uniform, 1, 1)?.sample(0)?[0];
-            let (lo, hi) = (SNR_DB.0 as f32, SNR_DB.1 as f32);
+            let (lo, hi) = lv::snr(twin)?;
+            let (lo, hi) = (lo as f32, hi as f32);
             let target = lo + u * (hi - lo);
             let opts = [
                 num("snr_max_db", CLEAN_DB),
