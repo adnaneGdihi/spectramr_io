@@ -20,6 +20,8 @@ VOXEL_AXES = frozenset(
         "imperfect_inversion",
         "imperfect_fat_sat",
         "sar_limited_flip",
+        "gfactor_noise",
+        "pi_residual_aliasing",
     }
 )
 

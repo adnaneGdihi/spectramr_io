@@ -1,5 +1,5 @@
 //! The 92 `(source, axis)` names, each ported (with its kernel, options and draws), planned (its
-//! port family) or refused (the owner's reason). Names and order are the owners':
+//! port family; none today) or refused (the owner's reason). Names and order are the owners':
 //! `registry._ORDER`, `DEGRADATION_LIBRARY`, `NATIVE_DEGRADATION_AXES`; `test_degrade_table.py`
 //! checks them against the live Python tables.
 
@@ -8,8 +8,8 @@ use super::{Applied, C32, Ctx, Data, DataMut};
 use super::{
     blur, burst, chemical, coils, cs, dipole, drift, fat_water, field_contrast, field_maps, fields,
     flow, fold, geometric, geowarp, gradwarp, interference, level, lines, magic, metal, motion,
-    noise, offres, phase, receive, regional, respiratory, sar, sequence, spokes, transmit,
-    transmit_prep, undersample, warp, windows,
+    noise, offres, phase, receive, regional, respiratory, sar, sense, sense_pi, sequence, spokes,
+    transmit, transmit_prep, undersample, warp, windows,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +86,8 @@ pub struct Op {
 #[derive(Clone, Copy)]
 enum Entry {
     Ported(Op),
+    /// Kept for the next port: no op is planned today.
+    #[allow(dead_code)]
     Planned(&'static str),
     /// `(supported modes, detail)` of a registry op with no 2-D slice implementation.
     Refused(&'static str, &'static str),
@@ -122,7 +124,7 @@ const fn pooled(e: Entry) -> Entry {
     }
 }
 
-use Entry::Planned as P;
+const SENSE_INPUTS: &[&str] = &["voxel_mm", "coil_maps", "coil_covariance"];
 const NO_DEPTH: &str =
     "a single slice has no entry depth, so there is no inflow gradient to simulate";
 const MS_VOL: &str = "['multislice_2d', 'volume_3d']";
@@ -167,7 +169,9 @@ const REGISTRY: [(&str, Entry); 70] = [
     ("through_plane_pve", Entry::Refused(MS_VOL, "it needs the slice axis D to average across; slice_pve is the 2-D readout-blur proxy")),
     ("spin_history", Entry::Refused(MS_VOL, "spin history moves or mixes content between slices, so it needs the slice axis; a lone 2-D slice has no neighbours")),
     ("off_resonance_slice_shift", Entry::Refused(MS_VOL, "the slice-select shift moves or mixes content between slices, so it needs the slice axis; a lone 2-D slice has no neighbours")),
-    ("gfactor_noise", P("v")), ("pi_residual_aliasing", P("v")), ("cs_recon_artifacts", op(Kernel::Complex(cs::cs_recon), &["r_max", "lambda_max", "lambda_ramp", "iterations", "wavelet_levels", "center_fraction", "alpha"], &["lines"])),
+    ("gfactor_noise", needs(op(Kernel::Complex(sense::gfactor_noise), &["acceleration", "n_coils", "caipi_shift", "sigma_max"], &["csm", "re", "im"]), SENSE_INPUTS)),
+    ("pi_residual_aliasing", Entry::Ported(Op { kernel: Kernel::Complex(sense_pi::pi_residual_aliasing), opts: &["acceleration", "caipi_shift", "eps_max"], draws: &["csm", "eps"], inputs: SENSE_INPUTS, multicoil: true, pooled: false })),
+    ("cs_recon_artifacts", op(Kernel::Complex(cs::cs_recon), &["r_max", "lambda_max", "lambda_ramp", "iterations", "wavelet_levels", "center_fraction", "alpha"], &["lines"])),
     ("recon_apodization", op(Kernel::Complex(windows::apodization), &["window", "max_strength"], &[])), ("zero_fill_interp", op(Kernel::Complex(windows::zero_fill), &["max_fraction"], &[])), ("gradwarp_residual", needs(op(Kernel::Gather(gradwarp::gradwarp_residual), &["eps_max"], &["randn"]), &["voxel_mm"])),
     ("field_contrast", needs(op(Kernel::Core(field_contrast::field_contrast), &["b0_T", "tr_ms", "te_ms", "ti_ms", "fa_deg", "sequence", "beta", "gamma_t2", "floor_field_T"], &[]), &["qmaps.t1", "qmaps.t2", "qmaps.pd"])),
 ];
