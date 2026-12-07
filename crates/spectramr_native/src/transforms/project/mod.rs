@@ -10,6 +10,7 @@ pub mod bookkeeping;
 pub mod coils;
 pub mod combine;
 pub mod compress;
+pub mod digital_twin;
 pub mod espirit_run;
 pub mod espirit_stage;
 pub mod foreground;
