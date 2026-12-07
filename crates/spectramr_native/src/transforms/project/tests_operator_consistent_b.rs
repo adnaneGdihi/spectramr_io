@@ -10,7 +10,7 @@ use super::tests_operator_consistent::{ctx, normals, stage, subject};
 use num_complex::Complex;
 
 /// `n^-1/2 sum_j x[j] exp(sign 2 pi i (k - h)(j - h) / n)` over both axes of a `(p, r)` plane.
-fn dft2(x: &[C64], p: usize, r: usize, sign: f64) -> Vec<C64> {
+pub(super) fn dft2(x: &[C64], p: usize, r: usize, sign: f64) -> Vec<C64> {
     let tw = |n: usize, k: usize, j: usize| {
         let h = (n / 2) as f64;
         C64::from_polar(

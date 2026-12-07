@@ -36,6 +36,8 @@ pub mod operator_consistent;
 pub mod operator_sim;
 pub mod phase_residual;
 pub mod physics_mask;
+pub mod qmap_ulf;
+pub mod qmap_ulf_draws;
 pub mod rep_draw;
 pub mod rep_masking;
 pub mod resample_ref;
@@ -66,6 +68,8 @@ mod tests_lesion;
 mod tests_operator_consistent;
 #[cfg(test)]
 mod tests_operator_consistent_b;
+#[cfg(test)]
+mod tests_qmap_ulf;
 #[cfg(test)]
 mod tests_refusals;
 #[cfg(test)]

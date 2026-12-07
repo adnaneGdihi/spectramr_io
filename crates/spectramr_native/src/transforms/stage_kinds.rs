@@ -75,6 +75,7 @@ pub enum StageKind {
     JointKSpaceImageRotation,
     OperatorConsistentAugmentation,
     HardwareUnwarp,
+    SimulateULFFromQMaps,
     BundleMultiEcho,
     ResampleToReferenceTransform,
     RandomB0Distortion,
@@ -93,7 +94,7 @@ use StageKind as K;
 type Options = Option<&'static [&'static str]>;
 
 #[rustfmt::skip]
-pub const STAGES: [(&str, StageKind, Options); 90] = [
+pub const STAGES: [(&str, StageKind, Options); 92] = [
     ("ZNormalization", K::ZNormalization, None),
     ("RescaleIntensity", K::RescaleIntensity, None),
     ("Noise", K::Noise, None),
@@ -161,6 +162,7 @@ pub const STAGES: [(&str, StageKind, Options); 90] = [
     ("JointKSpaceImageRotation", K::JointKSpaceImageRotation, None),
     ("OperatorConsistentAugmentation", K::OperatorConsistentAugmentation, None),
     ("HardwareUnwarp", K::HardwareUnwarp, None),
+    ("SimulateULFFromQMaps", K::SimulateULFFromQMaps, None),
     ("BundleMultiEcho", K::BundleMultiEcho, Some(&["echoes", "compute", "te_len", "validate"])),
     ("_ResampleToReferenceTransform", K::ResampleToReferenceTransform, Some(&["name", "reference", "crop_pad"])),
     ("RandomB0Distortion", K::RandomB0Distortion, None),
@@ -184,6 +186,7 @@ pub const STAGES: [(&str, StageKind, Options); 90] = [
     ("joint_rotation", K::JointKSpaceImageRotation, None),
     ("operator_consistent_augmentation", K::OperatorConsistentAugmentation, None),
     ("hardware_unwarp", K::HardwareUnwarp, None),
+    ("simulate_ulf_from_qmaps", K::SimulateULFFromQMaps, None),
 ];
 
 /// The containers whose members are stages of their own.

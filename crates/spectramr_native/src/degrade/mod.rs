@@ -74,6 +74,8 @@ mod undersample;
 mod warp;
 mod windows;
 
+pub use field_contrast::Ernst;
+pub use interference::{add_tones, tone_table};
 pub use warp::rotation_grid;
 
 use super::core::error::{Error, Result};

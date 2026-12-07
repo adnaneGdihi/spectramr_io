@@ -1,6 +1,6 @@
 //! Project stages past `stage_args_project_c` (family 6: the joint rotation, the
-//! operator-consistent augmentation, the hardware unwarp), by class name; parity injections
-//! (`given`) are refused when misspelt.
+//! operator-consistent augmentation, the hardware unwarp, the ULF render), by class name; parity
+//! injections (`given`) are refused when misspelt.
 //! Peak memory: the stage arguments (the unwarp's basis blocks, the augmentation's noise factor).
 
 use super::super::super::kernels::linalg::C64;
@@ -10,6 +10,8 @@ use super::super::super::transforms::project::hardware_unwarp::HardwareUnwarp;
 use super::super::super::transforms::project::joint_rotation::{Element, JointRotation};
 use super::super::super::transforms::project::operator_consistent::{Given, OperatorConsistent};
 use super::super::super::transforms::project::operator_sim::{self, Group};
+use super::super::super::transforms::project::qmap_ulf::QmapUlf;
+use super::super::super::transforms::project::qmap_ulf_draws::UlfDraws;
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
 use super::super::plane::err;
@@ -133,6 +135,51 @@ fn unwarp(op: &Bound<'_, PyAny>) -> PyResult<HardwareUnwarp> {
     })
 }
 
+fn ulf(op: &Bound<'_, PyAny>, o: Option<&Bound<'_, PyDict>>) -> PyResult<QmapUlf> {
+    let given = over(o, "draws")?
+        .map(|d| {
+            let v: Vec<(Vec<f32>, Vec<f32>, Vec<f32>)> = d.extract()?;
+            Ok::<_, PyErr>(
+                v.into_iter()
+                    .map(|(re, im, u)| UlfDraws { re, im, u })
+                    .collect(),
+            )
+        })
+        .transpose()?;
+    let freqs: Vec<f64> = op.getattr("_emi_frequencies")?.extract()?;
+    let amps: Vec<f64> = op.getattr("_emi_amplitudes")?.extract()?;
+    if freqs.len() != amps.len() {
+        return Err(PyValueError::new_err(format!(
+            "SimulateULFFromQMaps: {} EMI frequencies for {} amplitudes",
+            freqs.len(),
+            amps.len()
+        )));
+    }
+    let get = |k: &str| -> PyResult<String> { op.getattr(k)?.extract() };
+    let enable_maxwell: bool = op.getattr("enable_maxwell")?.extract()?;
+    let zero: bool = op.getattr("_maxwell_is_zero")?.extract()?;
+    Ok(QmapUlf {
+        b0_source: op.getattr("b0_source")?.extract()?,
+        b0_target: op.getattr("b0_target")?.extract()?,
+        maps: [get("rho_map")?, get("t1_map")?, get("t2_map")?],
+        output_image: get("output_image")?,
+        render_target: op.getattr("render_target")?.extract()?,
+        target_image: get("target_image")?,
+        beta: op.getattr("beta")?.extract()?,
+        gamma_t2: op.getattr("gamma_t2")?.extract()?,
+        tr: op.getattr("tr")?.extract()?,
+        te: op.getattr("te")?.extract()?,
+        alpha: op.getattr("_alpha")?.extract()?,
+        enable_noise: op.getattr("enable_noise")?.extract()?,
+        enable_emi: op.getattr("enable_emi")?.extract()?,
+        maxwell: enable_maxwell && !zero,
+        thermal_scale: op.getattr("_thermal_scale")?.extract()?,
+        emi: freqs.into_iter().zip(amps).collect(),
+        run_seed: op.getattr("run_seed")?.extract()?,
+        given,
+    })
+}
+
 /// The stage `kind` names for project transform `op`.
 pub fn stage<'py>(
     kind: &str,
@@ -152,6 +199,10 @@ pub fn stage<'py>(
         K::HardwareUnwarp => {
             o.map_or(Ok(()), |o| known_keys(kind, o, &[]))?;
             Box::new(unwarp(op)?)
+        }
+        K::SimulateULFFromQMaps => {
+            o.map_or(Ok(()), |o| known_keys(kind, o, &["draws"]))?;
+            Box::new(ulf(op, o)?)
         }
         _ => {
             return Err(PyKeyError::new_err(format!(
