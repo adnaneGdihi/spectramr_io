@@ -2099,6 +2099,11 @@ that tensor made contiguous). Equivalence: bitwise for every task, k-space as `.
 HDF5, NIfTI int16 (scaled outside `double`), float64 and uint8, `.pt` float32/float64 and `.npy`
 float16 images, coil maps, statistics and every output domain, in all four precision modes;
 complex128 maps' `sensitivity` within 1 ulp (libm `hypot`) (`test_preprocessed.py`).
+Measured 2026-12-07 (one niced process per implementation, 1 thread, median of 20 items after 2
+warm-ups, 3 subjects of 16x4x256x256 complex64 k-space, a 256x256x16 int16 NIfTI target and
+4x256x256x16 complex64 maps): `image` output 46.2 ms against the owner's 58.6 ms (74.5 ms with its
+views made contiguous), `kspace_2ch` 55.9 ms against 73.3 ms; peak RSS 1012 and 1044 MiB against
+1041 to 1046 MiB, almost all of it the torch import floor (the harness is not committed).
 
 **Row 37 on `dicom`** (`datasets/universal_dicom.rs`). The `dicom` route builds the same
 `UniversalMRIDataset(io_strategy="nifti")` as `nifti` (`dataset_instantiator.py:109`), so
@@ -2115,6 +2120,9 @@ the same text), and a single file or legacy multi-frame file, which the reader g
 raises `ValueError: Affine shape must be (4, 4), not ()` (the plane refuses it by name). On the
 python backend the owner reads through pydicom (slices by `InstanceNumber`, a spacing affine),
 which the plane does not reproduce. A read of 5 or more axes is refused by name.
+Measured as row 32 (three 64-slice 256x256 int16 series): 8.14 ms per item against the owner's
+8.36 ms, peak RSS 951 against 949 MiB; both read through the same Rust reader, so the item
+assembly is the only difference.
 
 **Row 25, `MetaLearningDataset`** (not started). The director wraps the training dataset in it
 (`data_pipeline_director.py:816`), whose items are Subjects; the owner takes `item["target"]` (an
