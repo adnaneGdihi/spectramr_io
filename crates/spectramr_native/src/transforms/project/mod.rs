@@ -14,6 +14,8 @@ pub mod espirit_run;
 pub mod espirit_stage;
 pub mod foreground;
 pub mod graph_encoding;
+pub mod hardware_field;
+pub mod hardware_unwarp;
 pub mod homomorphic;
 pub mod intensity_aug;
 pub mod joint_rotation;
@@ -52,6 +54,8 @@ pub mod whiten;
 mod tests;
 #[cfg(test)]
 mod tests_graph;
+#[cfg(test)]
+mod tests_hardware_unwarp;
 #[cfg(test)]
 mod tests_joint_rotation;
 #[cfg(test)]

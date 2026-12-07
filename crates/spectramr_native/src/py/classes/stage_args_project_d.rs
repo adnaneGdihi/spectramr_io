@@ -1,10 +1,12 @@
 //! Project stages past `stage_args_project_c` (family 6: the joint rotation, the
-//! operator-consistent augmentation), by class name; parity injections (`given`) are refused
-//! when misspelt.
-//! Peak memory: the stage arguments (the augmentation's noise factor).
+//! operator-consistent augmentation, the hardware unwarp), by class name; parity injections
+//! (`given`) are refused when misspelt.
+//! Peak memory: the stage arguments (the unwarp's basis blocks, the augmentation's noise factor).
 
 use super::super::super::kernels::linalg::C64;
 use super::super::super::sample::layout::PeAxis;
+use super::super::super::transforms::project::hardware_field::Block;
+use super::super::super::transforms::project::hardware_unwarp::HardwareUnwarp;
 use super::super::super::transforms::project::joint_rotation::{Element, JointRotation};
 use super::super::super::transforms::project::operator_consistent::{Given, OperatorConsistent};
 use super::super::super::transforms::project::operator_sim::{self, Group};
@@ -106,6 +108,31 @@ fn augmentation(
     })
 }
 
+fn unwarp(op: &Bound<'_, PyAny>) -> PyResult<HardwareUnwarp> {
+    let blocks = (op.getattr("_blocks")?.try_iter()?)
+        .map(|b| {
+            let (exps, poly, coeffs): (Vec<[u32; 3]>, Vec<f64>, Vec<f64>) = b?.extract()?;
+            if poly.len() != exps.len() * coeffs.len() {
+                return Err(PyValueError::new_err(format!(
+                    "HardwareUnwarp block: {} polynomial values for {} fields of {} monomials",
+                    poly.len(),
+                    coeffs.len(),
+                    exps.len()
+                )));
+            }
+            Ok(Block { exps, poly, coeffs })
+        })
+        .collect::<PyResult<Vec<Block>>>()?;
+    Ok(HardwareUnwarp {
+        image_key: op.getattr("image_key")?.extract()?,
+        apply_jacobian: op.getattr("apply_jacobian")?.extract()?,
+        displacement_key: op.getattr("displacement_key")?.extract()?,
+        chunk_size: op.getattr("chunk_size")?.extract()?,
+        blocks,
+        center: op.getattr("_center")?.extract()?,
+    })
+}
+
 /// The stage `kind` names for project transform `op`.
 pub fn stage<'py>(
     kind: &str,
@@ -121,6 +148,10 @@ pub fn stage<'py>(
         K::OperatorConsistentAugmentation => {
             o.map_or(Ok(()), |o| known_keys(kind, o, &["element", "noise"]))?;
             Box::new(augmentation(op, o)?)
+        }
+        K::HardwareUnwarp => {
+            o.map_or(Ok(()), |o| known_keys(kind, o, &[]))?;
+            Box::new(unwarp(op)?)
         }
         _ => {
             return Err(PyKeyError::new_err(format!(
