@@ -37,6 +37,7 @@ pub mod kspace_h5;
 pub mod kspace_volume;
 pub mod m4raw;
 pub mod m4raw_draw;
+pub mod m4raw_registration;
 pub mod m4raw_rep_triplet;
 pub mod m4raw_stores;
 pub mod m4raw_target;
@@ -60,6 +61,8 @@ mod tests_coil;
 mod tests_coil_modes;
 #[cfg(test)]
 mod tests_flow;
+#[cfg(test)]
+mod tests_m4raw_registration;
 #[cfg(test)]
 mod tests_m4raw_skip;
 #[cfg(test)]

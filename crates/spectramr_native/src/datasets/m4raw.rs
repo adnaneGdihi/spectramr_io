@@ -35,7 +35,9 @@ use super::family::{Family, Key};
 use super::held::held_kspace;
 use super::index::{Entry, Index};
 use super::item::{Item, Link};
+use super::kspace_h5::kspace_shape;
 use super::m4raw_draw::{InputDraw, draw};
+use super::m4raw_registration::{group_shifts, window};
 use super::m4raw_target::{Options, Reps, Served, extras, target};
 use super::options::Options as Opts;
 use super::steps::{Linked, Missing, read, read_links, stamp};
@@ -147,11 +149,25 @@ where
 {
     let mut notes = partial_load(&with_slice(&context, e), &l);
     let mut reps = Reps::<T>::new(l.arrays, l.positions, l.n_links, context)?;
+    // Estimated in load order, before the input moves to the front (the shifts are relative to it).
+    let estimated = if o.estimate && reps.reps.len() > 1 {
+        Some(estimate_shifts(e, &reps, plan)?)
+    } else {
+        None
+    };
     let (k, j) = draw(o.draw, o.target, key, idx, reps.reps.len())?;
     let link = reps.loaded[k];
     reps.put_first(k, j);
     let maps = super::coil_maps::m4raw(e, o.coil_maps, &reps.shape)?;
-    let registered = super::m4raw_stores::register(e, o.registration, &mut reps, link)?;
+    let shift_source = match estimated {
+        Some(all) => {
+            super::m4raw_stores::apply(&mut reps, &all, k)?;
+            Some("computed")
+        }
+        None => {
+            super::m4raw_stores::register(e, o.registration, &mut reps, link)?.then_some("store")
+        }
+    };
     let (tgt, declined) = target(&reps, o)?;
     if let Some(n) = declined {
         notes.push(format!("loo_declined:{n}"));
@@ -274,8 +290,7 @@ where
         let support = acquired_support(reps.input(), s4, last)?;
         slots.push(("acquired_pe_support".into(), Slot::Image(support)));
     }
-    if registered {
-        // Every shift the plane applies comes from the store (a miss under `estimate` is refused).
+    if let Some(source) = shift_source {
         let at = order
             .iter()
             .position(|k| k == "slice_index")
@@ -283,7 +298,7 @@ where
         order.insert(at, "nex_shift_source".into());
         slots.push((
             "nex_shift_source".into(),
-            Slot::Meta(Meta::Str("store".into())),
+            Slot::Meta(Meta::Str(source.into())),
         ));
     }
     Ok(Item {
@@ -319,6 +334,63 @@ pub fn item(idx: usize, e: &Entry, o: &Options, plan: &PrecisionPlan, key: &Key)
         DType::C128 => build::<f64>(idx, e, o, plan, l, context, key),
         d => Err(Error::Type(format!("M4Raw k-space held as {}", d.name()))),
     }
+}
+
+/// `_group_shifts` with no store: the loaded group's shifts in load order, estimated on the
+/// registration window (the central slices of each repetition; a slice entry reads them from disk).
+fn estimate_shifts<T>(e: &Entry, reps: &Reps<T>, plan: &PrecisionPlan) -> Result<Vec<(f64, f64)>>
+where
+    T: FftReal + Real + PlaneElem,
+    Complex<T>: PlaneElem,
+{
+    let [s, c, h, w] = reps.shape4();
+    let threads = super::super::core::scoped_par::threads()?;
+    if e.slice.is_none() {
+        let win = window(s);
+        let stride = c * h * w;
+        let volumes: Vec<Vec<Complex<T>>> = reps
+            .reps
+            .iter()
+            .map(|r| r[win.start * stride..win.end * stride].to_vec())
+            .collect();
+        return group_shifts(&volumes, [win.len(), c, h, w], threads);
+    }
+    let paths: Vec<&str> = e
+        .links
+        .iter()
+        .filter(|(role, _)| role == "rep")
+        .map(|(_, p)| p.as_str())
+        .collect();
+    let Some(shape) = paths.get(reps.loaded[0]).and_then(|p| kspace_shape(p)) else {
+        return Err(Error::Value(format!(
+            "{}: no kspace shape to register on",
+            e.path
+        )));
+    };
+    let win = window(shape[0]);
+    let mut volumes = Vec::with_capacity(reps.loaded.len());
+    for &pos in &reps.loaded {
+        let path = paths[pos];
+        let mut vol = Vec::with_capacity(win.len() * c * h * w);
+        for sl in win.clone() {
+            let got = read(path, Some(sl as i64), "kspace").map_err(|err| {
+                skip(format!(
+                    "[M4Raw] {path}: slice {sl} the registration reads failed: {err}"
+                ))
+            })?;
+            let Some(a) = got else {
+                return Err(skip(format!("[M4Raw] {path}: slice {sl} has no kspace")));
+            };
+            let one = held(a, Some(sl as i64), plan)?;
+            vol.extend(
+                Reps::<T>::new(vec![one], vec![0], 1, path.to_owned())?
+                    .reps
+                    .swap_remove(0),
+            );
+        }
+        volumes.push(vol);
+    }
+    group_shifts(&volumes, [win.len(), c, h, w], threads)
 }
 
 /// `M4RawRepetitionDataset`'s single-contrast route: its target and extras options and precision

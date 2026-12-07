@@ -39,6 +39,30 @@ fn shifts(e: &Entry) -> Result<Vec<(f64, f64)>> {
         .collect())
 }
 
+/// Translates every repetition but the anchor onto it, `all[i]` being repetition `i`'s shift in
+/// the order of `reps` (the anchor first, after `put_first`). Shared by the store and the estimate.
+pub fn apply<T: Real>(reps: &mut Reps<T>, all: &[(f64, f64)], anchor: usize) -> Result<()>
+where
+    Complex<T>: super::super::sample::array::PlaneElem,
+{
+    if all.len() != reps.reps.len() || anchor >= all.len() {
+        return Err(Error::Value(format!(
+            "[M4Raw] {}: {} repetitions but {} registration shifts",
+            reps.context,
+            reps.reps.len(),
+            all.len()
+        )));
+    }
+    let s = reps.shape4();
+    let (ay, ax) = all[anchor];
+    let others = (0..all.len()).filter(|&i| i != anchor);
+    for (rep, i) in reps.reps.iter_mut().skip(1).zip(others) {
+        let (dy, dx) = all[i];
+        shift_kspace(rep, (s[2], s[3]), ay - dy, ax - dx)?;
+    }
+    Ok(())
+}
+
 /// Translates every repetition but the input (drawn link `link`, now at position 0) onto it;
 /// whether it did (the owner stamps `nex_shift_source` then).
 pub fn register<T: Real>(e: &Entry, on: bool, reps: &mut Reps<T>, link: usize) -> Result<bool>
@@ -58,13 +82,7 @@ where
             reps.n_paths
         )));
     }
-    let (ay, ax) = all[link];
-    let s = reps.shape4();
-    let others = (0..reps.n_paths).filter(|&i| i != link);
-    for (rep, i) in reps.reps.iter_mut().skip(1).zip(others) {
-        let (dy, dx) = all[i];
-        shift_kspace(rep, (s[2], s[3]), ay - dy, ax - dx)?;
-    }
+    apply(reps, &all, link)?;
     Ok(true)
 }
 

@@ -77,13 +77,13 @@ pub const M4RAW: Planned = Planned {
         ),
         ("split_target_mode", "target_mode={value}"),
         (
-            "nex_registration_without_store",
-            "nex_registration={value} without nex_shift_root (the owner estimates the shifts \
-             per worker)",
-        ),
-        (
             "coil_maps_missing",
             "coil_maps_missing={value} (ESPIRiT runs per item in the owner)",
+        ),
+        (
+            "nex_shifts_missing",
+            "nex_shifts_missing={value} with a shift store (the owner estimates the groups the store \
+             misses, per worker)",
         ),
         (
             "noise_covariance_fit",

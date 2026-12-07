@@ -202,6 +202,7 @@ const REGISTRY: &[(&str, Build, Option<&Planned>, &[Decl])] = &[
             ("emit_target_alt", true),
             ("repetition_stack", true),
             ("nex_registration", false),
+            ("nex_shifts", false),
             ("coil_maps", false),
             ("phase_encode_axis", false),
             ("input_repetition", false),

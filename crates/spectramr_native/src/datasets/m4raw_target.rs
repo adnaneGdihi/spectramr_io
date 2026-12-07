@@ -46,8 +46,10 @@ pub struct Options {
     pub pe_last: Option<bool>,
     /// Maps from the coil-map store (`coil_maps`, given only when a root is declared).
     pub coil_maps: bool,
-    /// `nex_registration: translation` from the shift store (given only then).
+    /// `nex_registration: translation`, from the shift store or, under `estimate`, estimated.
     pub registration: bool,
+    /// `nex_shifts: estimate`: no store is declared, so the shifts are estimated per group.
+    pub estimate: bool,
 }
 
 impl Options {
@@ -101,7 +103,20 @@ impl Options {
         } else {
             false
         };
+        let estimate = match o.given("nex_shifts").then(|| o.text("nex_shifts")) {
+            None => false,
+            Some(v) => match v? {
+                "estimate" => true,
+                m => return Err(Error::Unsupported(format!("M4Raw nex_shifts={m:?}"))),
+            },
+        };
+        if estimate && !registration {
+            return Err(Error::Value(
+                "M4Raw nex_shifts='estimate' needs nex_registration: translation".into(),
+            ));
+        }
         Ok(Options {
+            estimate,
             draw,
             pe_last,
             registration,
