@@ -331,7 +331,7 @@ two runs (ms): 1 thread 17.9 / 18.3 (was 84.2 with float64 Box–Muller rounded)
 
 ## Centred FFT (`kernels/fft`, rustfft 6.4.1, not wired)
 
-`fft2c`/`ifft2c`/`fft2c_into`/`ifft2c_into` follow `fft_ops.fft2c`; `fftc_into` and
+`fft2c`/`ifft2c`/`fft2c_into` follow `fft_ops.fft2c`; `fftc_into` and
 `fftc_inplace` take any axes and `convention="centred"` (`fft2c`, `fftnc`, `fft1c`) or
 `"torchio"` (upstream torchio `fftshift(fftn(x))`, inverse `ifftn(ifftshift(k))`). Inputs are
 C-contiguous complex64 or complex128 arrays. The GIL is released and an overlapping `out` is refused.
