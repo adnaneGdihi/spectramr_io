@@ -2,7 +2,8 @@
 //! owners at construction (`NexShiftStore`, `NoiseCovarianceStore`, both JSON) and handed in:
 //!
 //! - `nex_registration: translation` (`_register_to_anchor`, `_in_input_frame`): the group's shifts
-//!   are the entry's derived `nex_shifts` `(n, 2)` float64, one per repetition in link order. Every
+//!   are the entry's derived `nex_shifts` `(n, 2)` float64 (`nex_shifts_<role>` per side of a
+//!   cross-contrast pair), one per repetition in link order. Every
 //!   repetition other than the input is translated onto it by `kernels::shift::shift_kspace`
 //!   (`(ay - dy, ax - dx)` in float64), once, before the target and the extras: the owner registers
 //!   the same repetition with the same shift each time it reads one, so this is its result
@@ -22,11 +23,19 @@ use num_complex::Complex;
 pub const SHIFTS: &str = "nex_shifts";
 pub const COVARIANCE: &str = "noise_covariance";
 
-/// The entry's per-repetition `(dy, dx)` shifts.
-fn shifts(e: &Entry) -> Result<Vec<(f64, f64)>> {
-    let Some((_, Meta::Floats { shape, values, .. })) = e.derived.iter().find(|(k, _)| k == SHIFTS)
+/// The derived name of the shifts of the repetitions linked as `role`.
+pub fn shifts_name(role: &str) -> String {
+    match role {
+        "rep" => SHIFTS.to_owned(),
+        side => format!("{SHIFTS}_{side}"),
+    }
+}
+
+/// The entry's per-repetition `(dy, dx)` shifts stored as `name`.
+fn shifts(e: &Entry, name: &str) -> Result<Vec<(f64, f64)>> {
+    let Some((_, Meta::Floats { shape, values, .. })) = e.derived.iter().find(|(k, _)| k == name)
     else {
-        return Err(Error::Value(format!("{}: no stored {SHIFTS}", e.path)));
+        return Err(Error::Value(format!("{}: no stored {name}", e.path)));
     };
     if shape.len() != 2 || shape[1] != 2 {
         return Err(Error::Value(format!("{SHIFTS} is (n, 2), got {shape:?}")));
@@ -63,16 +72,22 @@ where
     Ok(())
 }
 
-/// Translates every repetition but the input (drawn link `link`, now at position 0) onto it;
-/// whether it did (the owner stamps `nex_shift_source` then).
-pub fn register<T: Real>(e: &Entry, on: bool, reps: &mut Reps<T>, link: usize) -> Result<bool>
+/// Translates every repetition but the input (drawn link `link`, now at position 0) onto it by the
+/// shifts of `role`; whether it did (the owner stamps `nex_shift_source` then).
+pub fn register<T: Real>(
+    e: &Entry,
+    role: &str,
+    on: bool,
+    reps: &mut Reps<T>,
+    link: usize,
+) -> Result<bool>
 where
     Complex<T>: super::super::sample::array::PlaneElem,
 {
     if !on || reps.reps.len() < 2 {
         return Ok(false);
     }
-    let all = shifts(e)?;
+    let all = shifts(e, &shifts_name(role))?;
     if reps.loaded.len() != reps.n_paths || all.len() != reps.n_paths {
         return Err(Error::Key(format!(
             "[M4Raw] {}: {} of {} repetitions loaded, and the shift store holds the whole \

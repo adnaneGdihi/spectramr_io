@@ -72,8 +72,8 @@ pub const M4RAW: Planned = Planned {
     owner: "m4raw_dataset.py",
     options: &[
         (
-            "single_contrast",
-            "the cross-contrast route (single_contrast={value})",
+            "cross_contrast_unread",
+            "the cross-contrast route with {value} (the owner reads it nowhere there)",
         ),
         ("split_target_mode", "target_mode={value}"),
         (

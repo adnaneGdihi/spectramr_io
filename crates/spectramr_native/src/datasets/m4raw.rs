@@ -10,6 +10,7 @@
 //!   `source_path` are then the drawn file's (one value per link in the entry).
 //! - Target (`_nex_target`): `m4raw_target`. Extra repetitions (`input_alt`, `heldout_*`,
 //!   `target_alt`, the n2n stack) are `nex::phase_align` onto the input.
+//! - The cross-contrast route is `m4raw_cross`, built from the same `group`.
 //! - `rss`: `coils::kspace::phase_reference_rss` on every served tensor of a coil volume; with
 //!   `phase_encode_axis`, the input's acquired lines per slice before the combine as the uint8
 //!   `acquired_pe_support` label `(1, H, W, S)` (`project::acquired`'s `lines`).
@@ -49,7 +50,11 @@ pub(super) fn skip(why: String) -> Error {
 }
 
 /// A read repetition held as complex, a slice read given its leading slice axis back.
-fn held(a: Array<'static>, slice: Option<i64>, plan: &PrecisionPlan) -> Result<Array<'static>> {
+pub(super) fn held(
+    a: Array<'static>,
+    slice: Option<i64>,
+    plan: &PrecisionPlan,
+) -> Result<Array<'static>> {
     let a = held_kspace(a, plan)?;
     if slice.is_none() {
         return Ok(a);
@@ -61,7 +66,7 @@ fn held(a: Array<'static>, slice: Option<i64>, plan: &PrecisionPlan) -> Result<A
 
 /// `(S, C, H, W)` (or `(S, H, W)`) complex as `(2C, H, W, S)` real `[Re c0, Im c0, ..]`: one
 /// permute of the interleaved reals `(S, C, H, W, 2)` to `(C, 2, H, W, S)`.
-fn reps_stacked<T: Real + PlaneElem>(z: &[Complex<T>], s: [usize; 4]) -> Result<Vec<T>>
+pub(super) fn reps_stacked<T: Real + PlaneElem>(z: &[Complex<T>], s: [usize; 4]) -> Result<Vec<T>>
 where
     Complex<T>: PlaneElem,
 {
@@ -118,7 +123,7 @@ fn with_slice(context: &str, e: &Entry) -> String {
 }
 
 /// The owner's note when some but not all repetitions loaded.
-fn partial_load(context: &str, l: &Linked) -> Vec<String> {
+pub(super) fn partial_load(context: &str, l: &Linked) -> Vec<String> {
     if l.failures.is_empty() {
         return Vec::new();
     }
@@ -134,18 +139,27 @@ fn partial_load(context: &str, l: &Linked) -> Vec<String> {
     )]
 }
 
-fn build<T>(idx: usize, e: &Entry, m: &M4Raw, l: Linked, context: String, key: &Key) -> Result<Item>
+/// One repetition group (the links `role` of `e`, read into `l`): its input drawn and moved to
+/// the front, every other repetition registered onto it; the drawn link and where the shifts came
+/// from (`computed`: estimated once per loaded tuple, `store`: the entry's).
+pub(super) fn group<T>(
+    idx: usize,
+    e: &Entry,
+    m: &M4Raw,
+    (l, role): (Linked, &str),
+    context: String,
+    key: &Key,
+) -> Result<(Reps<T>, usize, Option<&'static str>)>
 where
     T: FftReal + Real + PlaneElem,
-    Complex<T>: Magnitude<R = T> + PlaneElem,
+    Complex<T>: PlaneElem,
 {
     let (o, plan) = (&m.options, &m.plan);
-    let mut notes = partial_load(&with_slice(&context, e), &l);
     let mut reps = Reps::<T>::new(l.arrays, l.positions, l.n_links, context)?;
     // Estimated in load order, before the input moves to the front (the shifts are relative to it).
     let estimated = if o.estimate && reps.reps.len() > 1 {
         let sliced = e.slice.is_some();
-        let all = rep_paths(e);
+        let all = rep_paths(e, role);
         let paths = (reps
             .loaded
             .iter()
@@ -154,7 +168,7 @@ where
         .ok_or_else(|| Error::Value(format!("{}: a loaded repetition has no link", e.path)))?;
         Some(
             m.shifts
-                .get_or(sliced, paths, || estimate_shifts(e, &reps, plan))?,
+                .get_or(sliced, paths, || estimate_shifts(e, role, &reps, plan))?,
         )
     } else {
         None
@@ -162,16 +176,26 @@ where
     let (k, j) = draw(o.draw, o.target, key, idx, reps.reps.len())?;
     let link = reps.loaded[k];
     reps.put_first(k, j);
-    let maps = super::coil_maps::m4raw(e, o.coil_maps, &reps.shape)?;
-    let shift_source = match estimated {
+    let source = match estimated {
         Some(all) => {
             super::m4raw_stores::apply(&mut reps, &all, k)?;
             Some("computed")
         }
-        None => {
-            super::m4raw_stores::register(e, o.registration, &mut reps, link)?.then_some("store")
-        }
+        None => super::m4raw_stores::register(e, role, o.registration, &mut reps, link)?
+            .then_some("store"),
     };
+    Ok((reps, link, source))
+}
+
+fn build<T>(idx: usize, e: &Entry, m: &M4Raw, l: Linked, context: String, key: &Key) -> Result<Item>
+where
+    T: FftReal + Real + PlaneElem,
+    Complex<T>: Magnitude<R = T> + PlaneElem,
+{
+    let (o, plan) = (&m.options, &m.plan);
+    let mut notes = partial_load(&with_slice(&context, e), &l);
+    let (reps, link, shift_source) = group::<T>(idx, e, m, (l, "rep"), context, key)?;
+    let maps = super::coil_maps::m4raw(e, o.coil_maps, &reps.shape)?;
     let (tgt, declined) = target(&reps, o)?;
     if let Some(n) = declined {
         notes.push(format!("loo_declined:{n}"));
@@ -320,6 +344,9 @@ fn item(idx: usize, e: &Entry, m: &M4Raw, key: &Key) -> Result<Item> {
     let get = |p: &str| {
         read(p, e.slice, "kspace").and_then(|a| a.map(|a| held(a, e.slice, plan)).transpose())
     };
+    if let Some(layout) = &m.cross {
+        return super::m4raw_cross::item(idx, e, m, layout, key);
+    }
     let l = read_links(e, "rep", "kspace", Missing::Note, get)?;
     let contrast = match e.meta.iter().find(|(k, _)| k == "contrast") {
         Some((_, Meta::Str(c))) => c.as_str(),
@@ -343,7 +370,12 @@ fn item(idx: usize, e: &Entry, m: &M4Raw, key: &Key) -> Result<Item> {
 
 /// `_group_shifts` with no store: the loaded group's shifts in load order, estimated on the
 /// registration window (the central slices of each repetition; a slice entry reads them from disk).
-fn estimate_shifts<T>(e: &Entry, reps: &Reps<T>, plan: &PrecisionPlan) -> Result<Vec<(f64, f64)>>
+fn estimate_shifts<T>(
+    e: &Entry,
+    role: &str,
+    reps: &Reps<T>,
+    plan: &PrecisionPlan,
+) -> Result<Vec<(f64, f64)>>
 where
     T: FftReal + Real + PlaneElem,
     Complex<T>: PlaneElem,
@@ -360,7 +392,7 @@ where
             .collect();
         return group_shifts(&volumes, [win.len(), c, h, w], threads);
     }
-    let paths = rep_paths(e);
+    let paths = rep_paths(e, role);
     let Some(shape) = paths.get(reps.loaded[0]).and_then(|p| kspace_shape(p)) else {
         return Err(Error::Value(format!(
             "{}: no kspace shape to register on",
@@ -393,11 +425,11 @@ where
     group_shifts(&volumes, [win.len(), c, h, w], threads)
 }
 
-/// The entry's repetition paths in link order (`Reps::loaded` indexes them).
-fn rep_paths(e: &Entry) -> Vec<&str> {
+/// The entry's repetition paths linked as `role`, in link order (`Reps::loaded` indexes them).
+fn rep_paths<'e>(e: &'e Entry, role: &str) -> Vec<&'e str> {
     e.links
         .iter()
-        .filter(|(role, _)| role == "rep")
+        .filter(|(r, _)| r == role)
         .map(|(_, p)| p.as_str())
         .collect()
 }
@@ -405,8 +437,10 @@ fn rep_paths(e: &Entry) -> Vec<&str> {
 /// `M4RawRepetitionDataset`'s single-contrast route: its target and extras options and precision
 /// plan. Nothing is derived at build: the owner's record pass reads the header shapes.
 pub struct M4Raw {
-    options: Options,
-    plan: PrecisionPlan,
+    pub(super) options: Options,
+    pub(super) plan: PrecisionPlan,
+    /// The cross-contrast route (`single_contrast=False`): the layout of the pair.
+    cross: Option<super::m4raw_cross::Layout>,
     substitute: bool,
     pub(super) shifts: ShiftMemo,
 }
@@ -419,10 +453,11 @@ const RETRIES: usize = 5;
 pub(super) fn retry_step(index: &Index, e: &Entry) -> usize {
     match e.slice {
         None => 1,
+        // The owner's `num_slices`: the records of this entry's files (`group` is the patient).
         Some(_) => index
             .entries
             .iter()
-            .filter(|x| x.group == e.group)
+            .filter(|x| x.path == e.path)
             .count()
             .max(1),
     }
@@ -466,8 +501,10 @@ pub(super) fn substitute<T>(
 impl Family for M4Raw {
     fn parse(o: &Opts<'_>) -> Result<Self> {
         let plan = o.precision()?;
+        let options = Options::parse(o)?;
         Ok(M4Raw {
-            options: Options::parse(o)?,
+            cross: super::m4raw_cross::Layout::parse(o, &options)?,
+            options,
             plan,
             substitute: o.given("substitute_unreadable_groups")
                 && o.flag("substitute_unreadable_groups")?,

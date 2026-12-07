@@ -207,6 +207,8 @@ const REGISTRY: &[(&str, Build, Option<&Planned>, &[Decl])] = &[
             ("phase_encode_axis", false),
             ("input_repetition", false),
             ("pair_seed", false),
+            ("source_layout", false),
+            ("stacked_combine", false),
             ("precision", true),
             ("compute", true),
         ],

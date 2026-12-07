@@ -36,6 +36,7 @@ pub mod item;
 pub mod kspace_h5;
 pub mod kspace_volume;
 pub mod m4raw;
+pub mod m4raw_cross;
 pub mod m4raw_draw;
 pub mod m4raw_registration;
 pub mod m4raw_rep_triplet;
