@@ -89,4 +89,6 @@ mod tests_quantitative;
 #[cfg(test)]
 mod tests_steps;
 #[cfg(test)]
+mod tests_universal_dicom;
+#[cfg(test)]
 mod tests_unpaired;
