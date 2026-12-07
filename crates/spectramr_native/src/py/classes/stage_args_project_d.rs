@@ -17,7 +17,7 @@ use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
 use super::super::plane::err;
 use super::stage_args_project_check::known_keys;
 use super::stages::over;
-use pyo3::exceptions::{PyKeyError, PyValueError};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -204,10 +204,6 @@ pub fn stage<'py>(
             o.map_or(Ok(()), |o| known_keys(kind, o, &["draws"]))?;
             Box::new(ulf(op, o)?)
         }
-        _ => {
-            return Err(PyKeyError::new_err(format!(
-                "no plane stage is registered as {kind:?}"
-            )));
-        }
+        _ => return super::stage_args_project_e::stage(kind, sk, op, o),
     })
 }

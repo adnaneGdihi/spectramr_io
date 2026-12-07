@@ -1,6 +1,8 @@
 //! Non-Cartesian orderings rasterised onto the grid: `TrajectoryFactory.get_radial_trajectory`,
 //! `get_spiral_trajectory`, `trajectory_ladder.golden_*_ordering` and
 //! `trajectory_raster.trajectory_bin_indices`, all in float32 in the owner's operation order.
+//! Also the EPI raster of `TrajectoryFactory.get_epi_trajectory` and the analytic radial and
+//! spiral density compensations that row 30 weights the adjoint with.
 //!
 //! Equivalence: the raster is bitwise given the owner's coordinates (`bin_indices`). The
 //! coordinates follow torch's float32 `linspace` exactly, but use libm `cosf`/`sinf` where torch
@@ -57,9 +59,8 @@ pub fn radial(per_spoke: usize, spokes: usize, golden: bool) -> Trajectory {
     t
 }
 
-/// `get_spiral_trajectory(im_size=(h, w), num_arms, num_turns, samples_per_arm,
-/// variable_density=True, golden_angle)` with the default gradient limits.
-pub fn spiral(arms: usize, turns: f64, per_arm: usize, golden: bool) -> Trajectory {
+/// The variable-density radius of one spiral arm (`t` the arm's `linspace(0, 1)`).
+fn spiral_radius(per_arm: usize) -> Vec<f32> {
     let t = linspace_f32(0.0, 1.0, per_arm);
     // int(T_s / dt) with T_s = 40e-3 / 150 and dt = 4e-6: Python's float arithmetic.
     let n_tr = ((40.0 * 1e-3 / 150.0) / 4e-6) as usize;
@@ -67,8 +68,7 @@ pub fn spiral(arms: usize, turns: f64, per_arm: usize, golden: bool) -> Trajecto
     let t_tr = n_tr as f64 / per_arm as f64;
     let (tt, half, lin) = (t_tr as f32, (t_tr * 0.5) as f32, (0.5 - t_tr * 0.5) as f32);
     let one_m = (1.0 - t_tr) as f32;
-    let r: Vec<f32> = t
-        .iter()
+    t.iter()
         .map(|&v| {
             if v < tt {
                 let q = v / tt;
@@ -77,7 +77,14 @@ pub fn spiral(arms: usize, turns: f64, per_arm: usize, golden: bool) -> Trajecto
                 (v - tt) / one_m * lin + half
             }
         })
-        .collect();
+        .collect()
+}
+
+/// `get_spiral_trajectory(im_size=(h, w), num_arms, num_turns, samples_per_arm,
+/// variable_density=True, golden_angle)` with the default gradient limits.
+pub fn spiral(arms: usize, turns: f64, per_arm: usize, golden: bool) -> Trajectory {
+    let t = linspace_f32(0.0, 1.0, per_arm);
+    let r = spiral_radius(per_arm);
     let turns = turns as f32;
     let theta: Vec<f32> = t.iter().map(|&v| v * 2.0 * PI32 * turns).collect();
     let golden_step = std::f64::consts::PI * (3.0 - 5f64.sqrt());
@@ -95,6 +102,64 @@ pub fn spiral(arms: usize, turns: f64, per_arm: usize, golden: bool) -> Trajecto
         }
     }
     out
+}
+
+/// `get_epi_trajectory(im_size=(h, w), acceleration)`: `h / acceleration` lines of `w` samples,
+/// alternate lines reversed (`acceleration >= 1`, checked by the caller).
+pub fn epi(h: usize, w: usize, acceleration: usize) -> Trajectory {
+    let line = linspace_f32(-0.5, 0.5, w);
+    let pe = linspace_f32(-0.5, 0.5, h / acceleration.max(1));
+    let mut out = Trajectory::default();
+    for (i, &ky) in pe.iter().enumerate() {
+        if i % 2 == 0 {
+            out.kx.extend(line.iter().map(|&v| v * 2.0 * PI32));
+        } else {
+            out.kx.extend(line.iter().rev().map(|&v| v * 2.0 * PI32));
+        }
+        out.ky.extend(std::iter::repeat_n(ky * 2.0 * PI32, w));
+    }
+    out
+}
+
+/// `x / (sum + eps) * numel` in float32, the sum taken in float64 and rounded once (torch sums in
+/// float32 by its own cascade: ulp-level, not bitwise).
+fn normalised(v: &mut [f32], eps: f32) {
+    let sum = v.iter().map(|&x| f64::from(x)).sum::<f64>() as f32;
+    let n = v.len() as f32;
+    v.iter_mut().for_each(|x| *x = *x / (sum + eps) * n);
+}
+
+/// The smallest positive value, or `None`.
+fn min_positive(v: &[f32]) -> Option<f32> {
+    v.iter().copied().filter(|&x| x > 0.0).reduce(f32::min)
+}
+
+/// `get_radial_trajectory`'s DCF: `|r|` per spoke normalised to its count (`+ 1e-8`), zeros
+/// replaced by the smallest positive weight.
+pub fn radial_dcf(per_spoke: usize, spokes: usize) -> Result<Vec<f32>> {
+    let r = linspace_f32(-0.5, 0.5, per_spoke);
+    let mut d: Vec<f32> = (0..spokes)
+        .flat_map(|_| r.iter().map(|v| v.abs()))
+        .collect();
+    normalised(&mut d, 1e-8);
+    let low = min_positive(&d).ok_or_else(|| {
+        Error::Value(format!(
+            "radial DCF of {spokes} spokes x {per_spoke} samples has no positive weight"
+        ))
+    })?;
+    d.iter_mut().filter(|x| **x == 0.0).for_each(|x| *x = low);
+    Ok(d)
+}
+
+/// `get_spiral_trajectory`'s DCF: each arm's radius with its zeros replaced by its smallest
+/// positive radius (1e-6 when none), normalised to the count.
+pub fn spiral_dcf(arms: usize, per_arm: usize) -> Vec<f32> {
+    let r = spiral_radius(per_arm);
+    let low = min_positive(&r).unwrap_or(1e-6);
+    let arm: Vec<f32> = r.iter().map(|&v| if v == 0.0 { low } else { v }).collect();
+    let mut d: Vec<f32> = (0..arms).flat_map(|_| arm.iter().copied()).collect();
+    normalised(&mut d, 0.0);
+    d
 }
 
 /// `golden_radial_ordering(h, w)`: `4 max(h, w)` golden-angle spokes; quantum one spoke.

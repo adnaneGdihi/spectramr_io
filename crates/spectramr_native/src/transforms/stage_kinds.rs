@@ -76,6 +76,7 @@ pub enum StageKind {
     OperatorConsistentAugmentation,
     HardwareUnwarp,
     SimulateULFFromQMaps,
+    NonCartesianSimulationTransform,
     BundleMultiEcho,
     ResampleToReferenceTransform,
     RandomB0Distortion,
@@ -94,7 +95,7 @@ use StageKind as K;
 type Options = Option<&'static [&'static str]>;
 
 #[rustfmt::skip]
-pub const STAGES: [(&str, StageKind, Options); 92] = [
+pub const STAGES: [(&str, StageKind, Options); 93] = [
     ("ZNormalization", K::ZNormalization, None),
     ("RescaleIntensity", K::RescaleIntensity, None),
     ("Noise", K::Noise, None),
@@ -163,6 +164,7 @@ pub const STAGES: [(&str, StageKind, Options); 92] = [
     ("OperatorConsistentAugmentation", K::OperatorConsistentAugmentation, None),
     ("HardwareUnwarp", K::HardwareUnwarp, None),
     ("SimulateULFFromQMaps", K::SimulateULFFromQMaps, None),
+    ("NonCartesianSimulationTransform", K::NonCartesianSimulationTransform, None),
     ("BundleMultiEcho", K::BundleMultiEcho, Some(&["echoes", "compute", "te_len", "validate"])),
     ("_ResampleToReferenceTransform", K::ResampleToReferenceTransform, Some(&["name", "reference", "crop_pad"])),
     ("RandomB0Distortion", K::RandomB0Distortion, None),
