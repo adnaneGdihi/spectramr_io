@@ -4,10 +4,12 @@
 
 use super::super::super::sample::pyrepr;
 use super::super::super::transforms::project::b0_distortion::{B0Distortion, Given};
+use super::super::super::transforms::project::graph_encoding::GraphEncoding;
 use super::super::super::transforms::project::homomorphic::{Correction, Decomposition};
 use super::super::super::transforms::project::intensity_aug::{
     Fields, Kind, RicianNoise, ScaleAug,
 };
+use super::super::super::transforms::project::lesion::{Lesion, SyntheticLesion};
 use super::super::super::transforms::project::marker::SyntheticMarker;
 use super::super::super::transforms::project::motion_blur::MotionBlur;
 use super::super::super::transforms::project::phase_residual::PhaseResidual;
@@ -18,7 +20,7 @@ use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
 use super::stage_args_project_check::known_keys;
 use super::stages::{Plan, over, select};
-use pyo3::exceptions::{PyKeyError, PyValueError};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -135,6 +137,7 @@ pub fn stage<'py>(
                 intensity: op.getattr("motion_intensity")?.extract()?,
                 kernel_size: op.getattr("blur_kernel_size")?.extract()?,
                 select: select(op)?,
+                instance: op.getattr("instance_key")?.extract()?,
                 given: over(o, "direction")?
                     .map(|v| v.call_method0("tolist")?.extract::<[f32; 3]>())
                     .transpose()?,
@@ -149,6 +152,39 @@ pub fn stage<'py>(
             given: over(o, "centres")?
                 .map(|v| v.call_method0("flatten")?.call_method0("tolist")?.extract())
                 .transpose()?,
+        }),
+        K::SyntheticLesionTransform => Box::new(SyntheticLesion {
+            shifts: [
+                op.getattr("d_rho")?.extract()?,
+                op.getattr("d_t1")?.extract()?,
+                op.getattr("d_t2")?.extract()?,
+            ],
+            n_lesions: op.getattr("n_lesions")?.extract()?,
+            radius_voxels: op.getattr("radius_voxels")?.extract()?,
+            intensity_jitter: op.getattr("intensity_jitter")?.extract()?,
+            keys: op.getattr("keys")?.extract()?,
+            require_tissue_params: op.getattr("require_tissue_params")?.extract()?,
+            seed: op.getattr("seed")?.extract()?,
+            run_seed: op.getattr("run_seed")?.extract()?,
+            given: over(o, "lesions")?
+                .map(|v| -> PyResult<Vec<Lesion>> {
+                    let rows: Vec<[f64; 5]> = v.call_method0("tolist")?.extract()?;
+                    Ok(rows
+                        .into_iter()
+                        .map(|r| Lesion {
+                            frac: [r[0], r[1], r[2]],
+                            radius: r[3],
+                            amp: r[4],
+                        })
+                        .collect())
+                })
+                .transpose()?,
+        }),
+        K::GraphEncodingTransform => Box::new(GraphEncoding {
+            k_neighbors: op.getattr("k_neighbors")?.extract()?,
+            max_nodes: op.getattr("max_nodes")?.extract()?,
+            normalize_coords: op.getattr("normalize_coords")?.extract()?,
+            run_seed: op.getattr("run_seed")?.extract()?,
         }),
         K::HomomorphicBiasFieldDecomposition => Box::new(Decomposition {
             epsilon: op.getattr("epsilon")?.extract()?,
@@ -197,10 +233,10 @@ pub fn stage<'py>(
             })?;
             Box::new(SmartGeometric { target })
         }
-        _ => {
-            return Err(PyKeyError::new_err(format!(
-                "no plane stage is registered as {kind:?}"
-            )));
+        K::Sim2RankDegradation => {
+            given_keys(kind, o, &["theta", "master_seed"])?;
+            Box::new(super::stage_args_sim2rank::sim2rank(op, o)?)
         }
+        _ => return super::stage_args_project_d::stage(kind, sk, op, o),
     })
 }

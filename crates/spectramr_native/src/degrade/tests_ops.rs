@@ -57,6 +57,7 @@ const REGISTRY: &[&str] = &[
     "slice_pve",
     "tse_t2_blur",
     "t1_shot_blur",
+    "offres_blur_noncartesian",
     "flow_voids",
     "gradient_nonlinearity",
     "gradwarp_residual",

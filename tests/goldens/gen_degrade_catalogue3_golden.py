@@ -2,7 +2,7 @@
 
 Run from the repository root, naming the files to write (never the earlier generators, whose
 goldens must not move): ``PYTHONPATH=src python native/tests/goldens/gen_degrade_catalogue3_golden.py
-sar field``. Same protocol and keys as ``gen_degrade_kspace_golden.write``.
+sar field``, ``offres``. Same protocol and keys as ``gen_degrade_kspace_golden.write``.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import sys
 import gen_degrade_kspace_golden as kspace
 import numpy as np
 import torch
+from spectramr.infrastructure.physics.degradations.blocks import volume_fields
 
 ALL = ("complex", "real", "nonfinite", "nonfinite_real")
 TWO = ("complex", "real")
@@ -109,8 +110,20 @@ def cs_lines(file: str) -> None:
     np.savez_compressed(path, **z)
 
 
+#: D59 (``degrade_catalogue_offres_golden.npz``): the default trajectory and readout, a shorter
+#: readout with one cycle, and a given spoke count and length; the field's one ``per_sample_rand``.
+OFFRES = (
+    (R, "offres_blur_noncartesian", "default", {}, volume_fields, "per_sample_rand", ("rand",),
+     TWO),
+    (R, "offres_blur_noncartesian", "short", {"t_ro_ms": 2.5, "max_cycles": 1.0}, volume_fields,
+     "per_sample_rand", ("rand",), ("complex",)),
+    (R, "offres_blur_noncartesian", "spokes", {"n_spokes": 11, "samples_per_spoke": 20},
+     volume_fields, "per_sample_rand", ("rand",), ("complex",)),
+)  # fmt: skip
+
 FILES = {
     "sar": ("degrade_catalogue_sar_golden.npz", SAR, (2, 2, 15, 10), None, SAR_VOXEL),
+    "offres": ("degrade_catalogue_offres_golden.npz", OFFRES, (2, 2, 16, 13), None, None),
     "cs": ("degrade_catalogue_cs_golden.npz", CS, CS_SHAPE, None, None),
 }
 

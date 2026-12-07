@@ -13,26 +13,39 @@ pub mod compress;
 pub mod espirit_run;
 pub mod espirit_stage;
 pub mod foreground;
+pub mod graph_encoding;
+pub mod hardware_field;
+pub mod hardware_unwarp;
 pub mod homomorphic;
 pub mod intensity_aug;
+pub mod joint_rotation;
 pub mod kept;
 pub mod kspace_norm;
 pub mod kspace_scale;
 pub mod layout;
+pub mod lesion;
+pub mod lesion_tissue;
 pub mod loader_mask;
 pub mod marker;
 pub mod mask_gen;
 pub mod motion_blur;
+pub mod mrf_spiral;
 pub mod multi_echo;
 pub mod noise_gate;
+pub mod non_cartesian;
 pub mod normalize;
+pub mod operator_consistent;
+pub mod operator_sim;
 pub mod phase_residual;
 pub mod physics_mask;
+pub mod qmap_ulf;
+pub mod qmap_ulf_draws;
 pub mod rep_draw;
 pub mod rep_masking;
 pub mod resample_ref;
 pub mod resolution;
 pub mod scout;
+pub mod sim2rank;
 pub mod slice_profile;
 pub mod smart_geometric;
 pub mod sync;
@@ -44,6 +57,26 @@ pub mod whiten;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_graph;
+#[cfg(test)]
+mod tests_hardware_unwarp;
+#[cfg(test)]
+mod tests_joint_rotation;
+#[cfg(test)]
+mod tests_joint_rotation_b;
+#[cfg(test)]
+mod tests_lesion;
+#[cfg(test)]
+mod tests_non_cartesian;
+#[cfg(test)]
+mod tests_operator_consistent;
+#[cfg(test)]
+mod tests_operator_consistent_b;
+#[cfg(test)]
+mod tests_qmap_ulf;
+#[cfg(test)]
 mod tests_refusals;
+#[cfg(test)]
+mod tests_sim2rank;
 #[cfg(test)]
 mod tests_threads;

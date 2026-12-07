@@ -364,6 +364,60 @@ On one thread at 256², torch is about 25% faster: it uses a sign pattern on eve
 reports MKL available and AVX512 dispatch. At 320² the two are level. On 4 threads native is about
 2× faster than torch on 4 threads, and 2.4–2.5× faster than torch on 1 thread.
 
+## Non-uniform FFT (`kernels/nufft`, `py/nufft.rs`, rows 30 and 31)
+
+One 2-D gridding NUFFT for every non-Cartesian caller: rows 30 and 31, and later D59 and the
+ISMRMRD non-Cartesian reconstruction. `nufft2d_forward_into(traj, images, out)` computes
+`y_j = sum_n x_n exp(-i k_j . (n - N/2))`. `nufft2d_adjoint_into(traj, samples, out, weights=)` is
+its exact adjoint. `nufft2d_dcf[_into](traj, h, w, iterations)` is Pipe-Menon density
+compensation. The trajectory is float32 `(2, M)` in radians per voxel, with row 0 on image axis 0.
+Buffers are C-contiguous complex64 and batched over leading axes. The GIL is released, and an
+aliased `out` is refused.
+
+The parameters are the owners' `torchkbnufft` defaults: a `2N` grid, Kaiser-Bessel width 6,
+`kbwidth` 2.34 and order 0, read from its signatures; the table phase its DCF keeps was inferred
+from its behaviour.
+The window is evaluated directly once per trajectory (`Plan`, f64 `I0` series), not interpolated
+from a table. The uniform DFT is `kernels::fft` (`Conv::Plain`); the adjoint's inverse is the
+forward DFT of the conjugate. float32/complex64 only: callers narrow float64 first, as the owners do.
+
+Parallelism uses scoped threads (fork-safe). The forward gather is split into fixed runs of
+samples. The adjoint scatter is split into fixed 16-row bands of the grid. Each band visits the
+samples that reach it in the plan's fixed order and writes only its own rows, so every cell sums
+in one order. Bytes are equal at 1 and 4 threads. The DCF is serial, because it runs once per
+trajectory and is cached by callers. There is no SIMD variant of our own: the gather and scatter
+address wrapped, data-dependent cells. Peak memory is `out + 8 K0 K1 (grid) + <= 8 K0 K1 (FFT
+column copy) + M (12 + 8 J) (plan)` bytes, `M (8 + 8 J)` more while the plan is built (per-run taps
+and their joined copy), plus `16 M J + 8 K0 K1` for the DCF.
+
+Error is `max|a - b| / max|b|` (`s/err_nufft.py`, random trajectories in `[-pi, pi]`):
+
+| case | owner vs exact DFT | native vs exact DFT | native vs owner |
+|---|---|---|---|
+| forward, 9x13 / 16x16 / 15x12 / 32x28 | 1.07e-3 / 1.19e-3 / 9.8e-4 / 1.13e-3 | 5.4e-6 / 1.1e-5 / 7.8e-6 / 9.4e-6 | 1.07e-3 / 1.19e-3 / 9.8e-4 / 1.13e-3 |
+| adjoint, same sizes | 6.9e-4 / 9.6e-4 / 7.6e-4 / 9.1e-4 | 7.4e-6 / 2.8e-5 / 2.6e-5 / 3.0e-5 | 6.9e-4 / 9.6e-4 / 7.6e-4 / 9.1e-4 |
+
+The owner's error is not its 1024x table: native and owner both approximate the exact sum, and
+the owner sits about 100x further from it. The parity tolerance against the owner therefore
+follows the owner's own error (`OWNER_TOL` 2e-3). Adjointness `|<Ax, y> - <x, A^H y>| / |<Ax, y>|`
+is at most 2.4e-7 native and 3.6e-7 owner. The DCF is within 9.5e-4 of the owner's per sample.
+
+Throughput at 256x256 with 50,176 samples (196 radial spokes), median of 10 calls on the laptop
+(`s/bench_nufft.py`, `torch.set_num_threads` matched). A native call builds its plan (window taps)
+on every call; `torchkbnufft`'s operator objects are built once outside the timing:
+
+| threads, coils | forward native / `torchkbnufft` | adjoint native / `torchkbnufft` |
+|---|---|---|
+| 1, 1 | 42.0 / 148.0 ms (1.19 / 0.34 Msamples/s) | 42.5 / 179.4 ms |
+| 1, 8 | 96.6 / 340.3 ms (4.16 / 1.18 Msamples/s) | 102.8 / 300.5 ms |
+| 4, 1 | 18.6 / 40.7 ms (2.69 / 1.23 Msamples/s) | 19.2 / 93.5 ms |
+| 4, 8 | 33.6 / 229.1 ms (11.9 / 1.75 Msamples/s) | 47.8 / 265.3 ms |
+
+The plan alone is 39.9 ms on 1 thread and 18.8 ms on 4. Rows 30 and 31 cache it per image size.
+Peak RSS (`s/rss_nufft.py`, child `ru_maxrss`, 4 threads, the 8-coil forward and DCF-weighted
+adjoint) over a child that imported the same modules and built the same trajectory: native +4 MiB
+(874 to 878), `torchkbnufft` +81 MiB (874 to 955).
+
 ## Selection, Gaussian and resampling kernels (`kernels/{select,conv,interp}`, not wired)
 
 These are the numeric cores for the torchio-named operations; the operations themselves are not
@@ -607,7 +661,7 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 3 normalization | 5 | 0 | 0 | 0 |
 | 4 masks, undersampling, conversion | 8 | 0 | 2 | 0 |
 | 5 layout and shape | 7 | 0 | 1 | 0 |
-| 6 augmentations and physics | 13 | 0 | 9 | 0 |
+| 6 augmentations and physics | 14 | 0 | 8 | 0 |
 
 | # | transform | file | family | status | composes / reason | parity |
 |---|---|---|---|---|---|---|
@@ -640,8 +694,8 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 27 | `PhysicsSynchronization` | `physics_sync.py:19` | 4 | Rust stage | `kernels::fft::fft2c` | 2e-6 (float64 1e-12) for complex, float and integer sources |
 | 28 | `KeptMeasurementCheck` | `kept_measurement.py:163` | 4 | Rust stage | a guard | every refusal's type and message equal; a valid subject unchanged |
 | 29 | `ScoutAcquisitionTransform` | `scout_acquisition.py:44` | 4 | Rust stage | byte window copy, `kernels::fft::fft2c` | k-space scout bitwise in any dtype; image scout 2e-6 (float64 1e-12) |
-| 30 | `NonCartesianSimulationTransform` | `non_cartesian.py:41` | 4 | planned | `masks::traj`; needs a NUFFT (gridding) kernel that does not exist yet | — |
-| 31 | `MRFSpiralTrajectorySimulation` | `spiral_trajectory_sim.py:101` | 4 | planned | `masks::traj::spiral`; needs NUFFT and DCF iterations | — |
+| 30 | `NonCartesianSimulationTransform` | `non_cartesian.py:41` | 4 | Rust stage | trajectories and their analytic DCFs by `masks::traj::{radial, spiral, epi, radial_dcf, spiral_dcf}` (EPI and the DCFs new), forward and DCF-weighted adjoint by `kernels::nufft`; trajectory, DCF and plan cached per image size on the shell's `NonCartesianCore` (`project::non_cartesian`) | images within `2e-3` and samples within `5e-3` of their peak (`IMAGE_RTOL`, `KSPACE_RTOL`), set from the owner's own error against the exact non-uniform DFT (worst measured 7.5e-4 on the image, 2.6e-3 on EPI samples on the grid edge; native 4e-5); trajectory and DCF within 2e-6 of their peak (libm vs SLEEF, float64 DCF sum); every pattern; float64, complex and integer inputs as the owner's `.float()`; target, keys and history as the owner's; noise given the owner's draws as the owner's, native noise from the sample's stream by distribution, refused outside a draw scope; unknown pattern raises the owner's error at construction (owner: at apply); an acceleration leaving no samples, and any extra keyword (the owner forwards it to the trajectory generator, which raises TypeError), refused by name |
+| 31 | `MRFSpiralTrajectorySimulation` | `spiral_trajectory_sim.py:101` | 4 | Rust stage | parent arm by `masks::traj::spiral`, rotated by the owner's window angles (its `rotation_angles`, in the shell), Pipe DCF (`kernels::nufft::dcf`, the owner's table phase reproduced) and `A^H D A` as the forward then the weighted adjoint of `kernels::nufft` (owner: Toeplitz), the owner's flat-image scale; cached per image size on `MRFSpiralCore` (`project::mrf_spiral`) | within `2e-3` of the peak (`MRF_RTOL`), worst measured 3.4e-4 (the owner's Toeplitz against its own direct pair: 1.6e-5); DCF within 9.5e-4 per sample of `calc_density_compensation_function`; every schedule; float64 and complex inputs; target, history and knob errors as the owner's; needs no `torchkbnufft`; `applied_record` lists no `num_turns_by_size` (the sizes are seen in Rust) |
 | 32 | `ComplexToRealTransform` | `kspace_coil_transforms.py:42` | 5 | Rust stage | `sample::layout::complex_to_channel_stacked`, block copy | bitwise interleaved and block, complex64/complex128 (owner narrows complex128 to float32); `complex_layout` written back |
 | 33 | `SlabToChannel` | `slab_transforms.py:10` | 5 | Rust stage | byte permute (`kernels::math::permute`) | bitwise every dtype and shape |
 | 34 | `SelectMiddleSlice` | `slab_transforms.py:71` | 5 | Rust stage | `stage::crop_pad::cropped` | bitwise every dtype and shape |
@@ -654,12 +708,12 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 41 | `RandomContrast` | `intensity_augmentation.py:81` | 6 | Rust stage | `kernels::math::reduce::mean` | 1e-5 float32 (torch cascades the mean in float32), 1e-12 float64; integer images raise torch's `mean()` error |
 | 42 | `RandomRicianNoise` | `intensity_augmentation.py:108` | 6 | Rust stage | `rng` normal fields | 1 ulp given the owner's fields; complex and integer images refused |
 | 43 | `RandomMotionBlur` | `intensity_augmentation.py:135` | 6 | Rust stage | the owner's float32 kernel (`masks::traj::linspace_f32` grid, transposed to `(W, H, D)`), `kernels::conv::dense` (new: dense 3-D correlation, zero padded, float64 sums) (`project::motion_blur`) | allclose within `2 (k^3 + 2) eps32 max|x|` given the owner's direction, worst measured 3.0e-8 max|x| at k = 3 (bound 6.9e-6) (owner: float32 `conv3d` sum of `k^3` products, its float32 weight sum, SLEEF `exp`); delta taps equal the owner's kernel; errors as the owner's (`conv3d`'s dtype errors for every dtype but float32, the `view` error of an even kernel, `linspace`'s for a negative one); `blur_kernel_size=0` refused by name (torch's error there depends on the input); direction drawn once per run from the scope root (owner: once per instance in `__init__`, `realistic_degradations.py:157`), by distribution |
-| 44 | `JointKSpaceImageRotation` | `joint_rotation.py:144` | 6 | planned | `kernels::{fft, interp}` | — |
-| 45 | `OperatorConsistentAugmentation` | `operator_consistent_augmentation.py:102` | 6 | planned | `kernels::fft`, phase ramp | — |
+| 44 | `JointKSpaceImageRotation` | `joint_rotation.py:144` | 6 | Rust stage | grid by `degrade::rotation_grid` (shared with `rigid_scaled`), `kernels::interp::grid_sample_2d` (zeros, `align_corners=False`), the roll done by sampling at the grid rolled with `kernels::math::pad::roll_maps` (same bytes as rolling the output); the images of one `(H, W)` sampled in one call (one grid and one set of taps per point), no permute for `D = 1`; no FFT (`project::joint_rotation`) | within `4 eps32 max(H, W) max|x|` given the owner's angle and shift (an ulp of the normalised float32 grid is `eps32 n / 2` pixels, times a slope of at most `2 max|x|`), worst measured 1.2 eps32 n max|x| (4.5e-5 at 320 x 320, 8.3e-5 at 640 x 512); the roll exact; float64 and complex128 rotated on a float32 grid (owner: float64 grid); labels interpolated bilinearly, as the owner; integer images raise the owner's `theta` error; float16/bfloat16 refused by name (owner samples on a half-precision grid, not reproduced); a negative SE2 `max_shift_px` raises torch's `random_` error; history as the owner's; draws by distribution (per-sample stream keyed as the owner's generator, salt = `seed`) |
+| 45 | `OperatorConsistentAugmentation` | `operator_consistent_augmentation.py:102` | 6 | Rust stage | `kernels::fft::{fft2c, ifft2c}`, `coils::combine::sense_floor_threads` (the owner's floored SENSE combine), flips and rolls as index maps (`kernels::math::pad::roll_maps`, `stage::crop_pad::gathered`), coil noise by `kernels::linalg::mix` with the owner's Cholesky factor, `sample::layout::{join_pairs, split_pairs}` (`project::{operator_consistent, operator_sim}`); the transform only, `mount_at_chain_head` stays the builder's | k-space within `1e-6` of its peak given the owner's element and noise, worst measured 9.0e-8 (float32), 3.5e-16 (float64), float16 k-space computed in float32 and rounded once (measured 0); maps bitwise; magnitude maps bitwise from complex64 and 1 ulp from complex128 (torch's vectorised `abs` against `hypot`); stamp, refusals and messages as the owner's; maps or k-space of another canonical shape refused (owner broadcasts a singleton); a noise sampler other than `M4RawNoiseSampler` refused by name; draws by distribution |
 | 46 | `RandomB0Distortion` | `realistic_degradations.py:72` | 6 | Rust stage | field by `kernels::interp::bicubic`, grid by `masks::traj::linspace_f32`, warp by `kernels::interp::grid_sample_3d` (`border`, `align_corners`), `kernels::math::permute`, `sample::layout::{split_pairs, join_pairs}` (`project::b0_distortion`) | bitwise given the owner's field, measured 0 (float32, complex64, labels warped too, as the owner's `intensity_only=False`); given its draws the field's mean and std are float64 sums rounded once (owner: float32), bound `(log2(H W) + 4) eps32 max|d|` per voxel of slope plus one output rounding each side, worst measured 4.8e-7 on a 0.25-slope ramp (one float32 ulp of the output); the field in Hz used as voxels, shifts of tens of voxels (owner defect, `realistic_degradations.py:96-109`, reproduced); signed-integer and empty-axis errors as the owner's; float64, float16, complex128 (owner: double/half `grid_sample`) and unsigned images refused by name; draws by distribution |
 | 47 | `ResolutionDegradation` | `resolution_degradation.py:49` | 6 | Rust stage | `kernels::fft::fft2c` in place with the bins outside `masks::rules::centred` zeroed (the owner's crop then pad), the `SliceProfile` stage (`project::resolution`) | low-pass within `2e-6 max|x|` float32 / `1e-12 max|x|` float64 given the owner's indices (the `KSpaceTruncation` precedent, not derived; worst measured 7.6e-8 / 2.3e-16 of max|x|), plus the slice profile's bound; a full window bitwise; stamp, history (the nested `SliceProfileTransform` entry first), `file_id` and key errors as the owner's; integer and half images refused by name (owner low-passes in complex64 and casts back); draws by distribution from `StageCtx::per_sample_stream`, keyed as the owner's `per_sample_generator` on `(run_seed, file_id, slice_index)`, so a sample draws the same on every pass |
 | 48 | `SliceProfileTransform` | `slice_profile.py:100` | 6 | Rust stage | profile taps in float64 (`kernels::conv::pairwise_sum`, NumPy's order) rounded to float32; `kernels::conv::correlate1d_threads` (zero boundary); byte gather for the decimation (`project::slice_profile`) | blur at the rounding of torch's float32 `conv1d` (bound `K eps32 max\|x\|`, worst 1.5e-5 at `max\|x\|` 70, about 2e-7 relative; float64 images computed in float32 as the owner); decimation, stamps, refusals and messages as the owner's; the owner's float32 compute of a float64 image reproduced; complex (owner drops the imaginary part) and integer images refused by name |
-| 49 | `SyntheticLesionTransform` | `synthetic_lesion.py:77` | 6 | planned | Bloch signal equations of `MultiPhysicsBlochLayer` (eval mode, no trained weights) as a kernel | — |
+| 49 | `SyntheticLesionTransform` | `synthetic_lesion.py:77` | 6 | Rust stage | closed-form SE/IR/GRE/DWI signal and normalisation (`kernels::bloch`); crude tissue tertiles (`kernels::select::quantile_torch`); blob and draws in `transforms::project::lesion`, `lesion_tissue` | allclose 1e-5 relative (libm vs SLEEF exp); float64 computed in float32; draws distribution-only, `given` injects; unknown `contrast_type` and non-numeric TR/TE/TI raise (owner: SE and defaults); subject `tissue_params` raises (not ported) |
 | 50 | `SyntheticMarkerTransform` | `synthetic_marker.py:27` | 6 | Rust stage | Gaussian dots, Philox stream keyed as the owner's generator (`project::marker`) | 1 float32 ulp given the owner's centres (libm `exp`); dots fixed per sample across passes (`StageCtx::per_sample_stream`); the peak is `kernels::select::peak_abs`, so a NaN input gives a NaN marker as the owner's `amax` (before: NaN dropped); owner's refusals |
 | 51 | `PhaseShiftTransform` | `temporal_aug.py:31` | 6 | Rust stage | frame byte moves (`project::temporal`, no caller) | bitwise every dtype given the owner's draw; stamp as the owner's |
 | 52 | `TemporalFlipTransform` | `temporal_aug.py:79` | 6 | Rust stage | frame byte moves (no caller) | bitwise every dtype given the owner's draw |
@@ -667,10 +721,10 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 54 | `HomomorphicBiasFieldDecomposition` | `homomorphic_bias_field.py:49` | 6 | Rust stage | the `k x k` Gaussian as two `kernels::conv::correlate1d_threads` passes in float64 (`project::homomorphic`) | allclose: torch's float32 `conv2d` sums `k^2` products in oneDNN's order, its `log` is SIMD (worst float32 5.7e-6 on log values up to 12, float64 1e-14); keys, messages as the owner's |
 | 55 | `HomomorphicBiasFieldCorrection` | `homomorphic_bias_field.py:223` | 6 | Rust stage | same smoothing, per-channel foreground and centring (`project::homomorphic`) | allclose: as row 54 plus float32 channel sums (worst float32 7.2e-6 on the image, 1.8e-6 on the bias; float64 4.4e-14); keys, messages, refusals as the owner's; integer images refused by name |
 | 56 | `PhaseResidualTransform` | `phase_residual.py:48` | 6 | planned | follows PR #4753 (owner fix, not yet on this stack): `project::phase_residual` reproduces the pre-fix owner and is not re-pinned until the fix lands; a guard (`project::phase_residual`): the owner's `avg_pool2d` receives a 5-D tensor for every 4-D image and raises (`phase_residual.py:92`, owner defect, checked on both backends), so the stage raises the same | error type and text equal on every dtype (complex, even/odd real channels, integers' `torch.complex` error); absent keys skipped |
-| 57 | `HardwareUnwarp` | `hardware_unwarp.py:59` | 6 | planned | `core::pt_*` artefact read, `kernels::interp` | — |
-| 58 | `GraphEncodingTransform` | `graph_transform.py:21` | 6 | planned | `kernels::select` (kNN) | — |
-| 59 | `SimulateULFFromQMaps` | `qmap_ulf_operator_transform.py:67` | 6 | planned | `kernels::{fft, conv}` | — |
-| 60 | `Sim2RankDegradationTransform` | `sim2rank_degradation.py:62` | 6 | planned | dispatches to `degrade/` (another branch) once those stages land | — |
+| 57 | `HardwareUnwarp` | `hardware_unwarp.py:59` | 6 | Rust stage | the artefact is JSON, read and validated by the owner's constructor in the shell, which also builds the harmonic basis (SVD null space and QR are not unique, so it is not recomputed); per item the field, its fixed-point inverse (6 iterations, as the owner) and Jacobian in float64, the powers `p ** e` taken once per point evaluation (`project::hardware_field`), pull-back by `kernels::interp::grid_sample_3d` (border, `align_corners=True`) (`project::hardware_unwarp`); `chunk_size` is the unit of parallel work | image bitwise measured for float32 and complex64 (tolerance `1e-5 max|x|`), float64 and complex128 within `5e-6 max|x|`, worst measured 1.2e-6 (sampled on a float32 grid; owner: float64); displacement within `1e-6` of its peak, measured 1.1e-15; history, held-out and `chunk_size` refusals, missing-key, thin-axis and integer (`grid_sampler3d_cpu`) errors as the owner's; float16/bfloat16 refused by name (owner samples on a half-precision grid); bytes independent of `chunk_size` and thread count; no draws |
+| 58 | `GraphEncodingTransform` | `graph_transform.py:21` | 6 | Rust stage | flat node rows per slice, `(D, N', 5)` [Re, Im, Kx, Ky, DCF] (`project::graph_encoding`), coordinates by `masks::traj::linspace_f32`; no kNN and no graph object (the model builds its own kNN) | bitwise without a subsample (float32, float64, complex, integers as float32 as torch promotes); a subsample above `max_nodes` draws distribution-only (Philox permutation keyed as the owner's per-sample generator); `max_nodes` and `k_neighbors` below 1 raise (owner checks nothing); half and bool k-space refused by name (not ported) |
+| 59 | `SimulateULFFromQMaps` | `qmap_ulf_operator_transform.py:67` | 6 | Rust stage | the Cartesian branch of `DifferentiableULFForwardOperator`: power-law transport and Ernst signal by `degrade::Ernst` (shared with `field_contrast`), `kernels::fft::fft2c`, thermal normals from `rng`, readout tones by `degrade::{tone_table, add_tones}` (shared with `emi`), `|ifft2c|` (`project::{qmap_ulf, qmap_ulf_draws}`); operator constants (flip angle, thermal scale, EMI tones) read from the operator's signature in the shell | both renders within `1e-6` of their peak given the owner's normals and tone uniforms, worst measured 3.3e-7 (float32 maps) and 4.3e-7 (float64 maps) of the peak; float64 maps computed in float32 (owner: stage 1 in float64, narrowed to complex64 before the FFT); outputs new scalar images with the identity affine, as the owner; missing-map, T1-unit, `file_id`, complex and half-map errors as the owner's; GNL a no-op as the owner (no coefficients); `enable_maxwell` served where the operator's concomitant phase is exactly 0 (the transform's operator: `gz = 0`, no slice offset), any other refused by name; maps of different shapes refused by name; history as the owner's (no draw recorded); draws by distribution (per-sample stream keyed as the owner's generator), bytes independent of the thread count |
+| 60 | `Sim2RankDegradationTransform` | `sim2rank_degradation.py:62` | 6 | Rust stage | `degrade::apply` (the registry, core and twin sources, unchanged); `transforms::project::sim2rank` lays out `(C, W, H, D)` as the canonical `(D, C, PE, RO)` and draws `(theta, master seed)` per sample | `gibbs` (no draws, FFT) against the owner with `(theta, master)` injected: within `FFT_RTOL` 1e-6 of the image's peak, float32 and complex64, both PE axes (the kernel is not bitwise to the owner here: native `degrade_into` differs from `apply_registry_axis` by 5e-7); planned and refused ops raise by name, at construction and on apply; `seeding` other than `per_sample` and `input_keys` raise by name (not yet served); float64 refused by name; native draws fixed per sample, equal in distribution only; applied draws not returned |
 | 61 | `DigitalTwinDegradation` | `tio_physics.py:501` | 6 | planned | dispatches to `degrade/` (another branch) once those stages land | — |
 
 Three chains on a subject of 16-coil `(16, 320, 320, 1)` complex64 `input` and `target`, maps,
@@ -1044,7 +1098,7 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 56 | registry | fov_foldover (D56) | ii | image | per-sample support, PE zero-pad to 3 H, PE-only FFT (`kspace::fftc`), replica filter, FOV window; `axes='pe'` only on a slice | none | ported |
 | 57 | registry | tse_t2_blur (D57) | vii | k | FFT, per-line T2 weight (`kspace::through_kspace`, `timing::line_rank`) (`sequence.rs`) | none | ported |
 | 58 | registry | t1_shot_blur (D58) | vii | k | FFT, per-line T1-recovery weight (as 57) | none | ported |
-| 59 | registry | offres_blur_noncartesian (D59) | iv | img | FFT, blur | gen | planned: blocked, needs a NUFFT |
+| 59 | registry | offres_blur_noncartesian (D59) | iv | img | FFT, blur | gen | planned: the NUFFT exists (`kernels::nufft`); needs the owner's time-segmented operator (`TimeSegmentedNUFFT`: per-segment off-resonance phase and temporal interpolation weights) on it, `GoldenAngleTrajectory` and `RadialDCF`, the smooth `df` field draws and the registry wiring |
 | 60 | registry | slice_crosstalk (D60) | — | — | — | — | refused: no 2-D slice implementation ("no neighbouring slice") |
 | 61 | registry | through_plane_pve (D61) | — | — | — | — | refused: no 2-D slice implementation ("needs the slice axis D") |
 | 62 | registry | spin_history (D62) | — | — | — | — | refused: no 2-D slice implementation ("needs the slice axis") |

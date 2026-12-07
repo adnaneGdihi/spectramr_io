@@ -128,46 +128,49 @@ fn clamp_min(v: f32, lo: f32) -> f32 {
     if v < lo { lo } else { v }
 }
 
-/// The physics of one call: fields, sequence and the transport exponents.
-struct Signal {
-    b_src: f64,
-    tr: f64,
-    te: f64,
-    alpha: f64,
-    beta: f64,
-    gamma: f64,
+/// Stage 1 of `DifferentiableULFForwardOperator` at one field ratio: the power-law transport
+/// factors `ratio^β`, `ratio^γ` and the Ernst constants, in the owner's float32.
+pub struct Ernst {
+    r1: f32,
+    r2: f32,
+    sin_a: f32,
+    cos_a: f32,
+    ntr: f32,
+    nte: f32,
 }
 
-impl Signal {
-    /// `|ifft2c(fft2c(Mxy))|` at `b_tgt` of every plane of the maps.
-    fn at(
-        &self,
-        b_tgt: f64,
-        t1: &[f32],
-        t2: &[f32],
-        h: usize,
-        w: usize,
-        t: usize,
-    ) -> Result<Vec<f32>> {
-        let ratio = b_tgt as f32 / self.b_src as f32;
-        let (r1, r2) = (ratio.powf(self.beta as f32), ratio.powf(self.gamma as f32));
-        let (sin_a, cos_a) = ((self.alpha as f32).sin(), (self.alpha as f32).cos());
-        let (ntr, nte) = (-self.tr as f32, -self.te as f32);
-        let mut m: Vec<C32> = t1
-            .iter()
-            .zip(t2)
-            .map(|(&a, &b)| {
-                let (a, b) = (clamp_min(a * r1, 1e-3), clamp_min(b * r2, 1e-3));
-                let (e1, e2) = (((1.0 / a) * ntr).exp(), ((1.0 / b) * nte).exp());
-                let num = sin_a * (1.0 - e1);
-                let den = clamp_min(1.0 - cos_a * e1, 1e-8);
-                C32::new((num / den) * e2, 0.0)
-            })
-            .collect();
-        fft2c(&mut m, (h, w, 1), Dir::Forward, t)?;
-        fft2c(&mut m, (h, w, 1), Dir::Inverse, t)?;
-        Ok(m.iter().map(|&z| abs(z)).collect())
+impl Ernst {
+    pub fn new(ratio: f32, beta: f64, gamma: f64, tr: f64, te: f64, alpha: f64) -> Self {
+        Ernst {
+            r1: ratio.powf(beta as f32),
+            r2: ratio.powf(gamma as f32),
+            sin_a: (alpha as f32).sin(),
+            cos_a: (alpha as f32).cos(),
+            ntr: -tr as f32,
+            nte: -te as f32,
+        }
     }
+
+    /// `ernst_magnetization(rho, T1 r1, T2 r2)`: `(rho sin α)(1 - E1) / max(1 - cos α E1, 1e-8) E2`,
+    /// `E = exp((1 / max(T, 1e-3)) (-TR))` as torch's `-tr / t1`.
+    #[inline]
+    pub fn mxy(&self, rho: f32, t1: f32, t2: f32) -> f32 {
+        let (a, b) = (clamp_min(t1 * self.r1, 1e-3), clamp_min(t2 * self.r2, 1e-3));
+        let (e1, e2) = (((1.0 / a) * self.ntr).exp(), ((1.0 / b) * self.nte).exp());
+        let num = rho * self.sin_a * (1.0 - e1);
+        let den = clamp_min(1.0 - self.cos_a * e1, 1e-8);
+        (num / den) * e2
+    }
+}
+
+/// `|ifft2c(fft2c(Mxy))|` of every plane of the maps under `e` (`PD = 1`).
+fn signal(e: &Ernst, t1: &[f32], t2: &[f32], h: usize, w: usize, t: usize) -> Result<Vec<f32>> {
+    let mut m: Vec<C32> = (t1.iter().zip(t2))
+        .map(|(&a, &b)| C32::new(e.mxy(1.0, a, b), 0.0))
+        .collect();
+    fft2c(&mut m, (h, w, 1), Dir::Forward, t)?;
+    fft2c(&mut m, (h, w, 1), Dir::Inverse, t)?;
+    Ok(m.iter().map(|&z| abs(z)).collect())
 }
 
 pub(super) fn field_contrast(ctx: &Ctx, out: DataMut) -> Result<()> {
@@ -214,18 +217,11 @@ pub(super) fn field_contrast(ctx: &Ctx, out: DataMut) -> Result<()> {
             .broadcast(AXIS, [b, cm, h, w])
     };
     let (t1, t2) = (get(MAPS[0])?, get(MAPS[1])?);
-    let sig = Signal {
-        b_src,
-        tr,
-        te,
-        alpha,
-        beta,
-        gamma,
-    };
     let b_tgt = b_src * (floor / b_src).powf(ctx.theta);
+    let at = |b0: f64| Ernst::new(b0 as f32 / b_src as f32, beta, gamma, tr, te, alpha);
     let (s_tgt, s_src) = (
-        sig.at(b_tgt, &t1, &t2, h, w, t)?,
-        sig.at(b_src, &t1, &t2, h, w, t)?,
+        signal(&at(b_tgt), &t1, &t2, h, w, t)?,
+        signal(&at(b_src), &t1, &t2, h, w, t)?,
     );
     let ratio: Vec<f32> = (0..t1.len())
         .map(|i| match t1[i] > 0.0 && t2[i] > 0.0 {

@@ -189,11 +189,7 @@ fn readout_tones(
     };
     let norm = a.iter().fold(0f32, |s, v| s + v * v).sqrt();
     a.iter_mut().for_each(|v| *v /= norm);
-    let (two_pi, kx) = (std::f64::consts::TAU as f32, centred_freqs(w));
-    tone.extend(p.iter().flat_map(|&pj| {
-        let c0 = -two_pi * pj;
-        kx.iter().map(move |&f| cis(c0 * f))
-    }));
+    tone_table(&p, w, &mut tone);
     let n = h * w;
     fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
     // The RMS per sample; the tone sum per plane in parallel.
@@ -203,24 +199,49 @@ fn readout_tones(
         .collect();
     planes(ctx, buf, &[1, 2], None, Steps::Inverse, |p, k, tmp| {
         let (s, coil) = (p / c, p % c);
-        let (g, r) = (gains[s], &rows[s * per..(s + 1) * per]);
-        for ky in 0..h {
-            tmp.c.clear();
-            tmp.c.extend((0..j).map(|t| {
-                let ph = r[ky * j + t] * two_pi + r[h * j + coil * j + t] * two_pi;
-                mul_real(cis(ph), a[t])
-            }));
-            let row = &mut k[ky * w..(ky + 1) * w];
-            for (x, z) in row.iter_mut().enumerate() {
-                let f = tmp
-                    .c
-                    .iter()
-                    .enumerate()
-                    .fold(C32::new(0.0, 0.0), |acc, (t, &v)| acc + v * tone[t * w + x]);
-                add_scaled(z, f, None, g);
-            }
-        }
+        let r = &rows[s * per..(s + 1) * per];
+        add_tones(k, (h, w, j), coil, r, &a, &tone, gains[s], &mut tmp.c);
         Ok(())
     })?;
     Ok(Applied::Done)
+}
+
+/// `exp(-2πi p_j f_x)` for every tone position `p` (px) and centred frequency of `w`, `[J, W]`
+/// appended to `out` (`readout_tone_field`'s `tones`).
+pub fn tone_table(p: &[f32], w: usize, out: &mut Vec<C32>) {
+    let (two_pi, kx) = (std::f64::consts::TAU as f32, centred_freqs(w));
+    out.extend(p.iter().flat_map(|&pj| {
+        let c0 = -two_pi * pj;
+        kx.iter().map(move |&f| cis(c0 * f))
+    }));
+}
+
+/// Plane `k` (`H x W`, coil `coil`) plus `g` times its tones: row `y` gains
+/// `sum_j a_j exp(2πi (r[y J + j] + r[H J + coil J + j])) tone[j]`, `r` the sample's `H J + C J`
+/// uniforms (line phases, then coil phases); `tmp` holds one row's weights.
+#[allow(clippy::too_many_arguments)]
+pub fn add_tones(
+    k: &mut [C32],
+    (h, w, j): (usize, usize, usize),
+    coil: usize,
+    r: &[f32],
+    a: &[f32],
+    tone: &[C32],
+    g: f32,
+    tmp: &mut Vec<C32>,
+) {
+    let two_pi = std::f64::consts::TAU as f32;
+    for ky in 0..h {
+        tmp.clear();
+        tmp.extend((0..j).map(|t| {
+            let ph = r[ky * j + t] * two_pi + r[h * j + coil * j + t] * two_pi;
+            mul_real(cis(ph), a[t])
+        }));
+        let row = &mut k[ky * w..(ky + 1) * w];
+        for (x, z) in row.iter_mut().enumerate() {
+            let f = (tmp.iter().enumerate())
+                .fold(C32::new(0.0, 0.0), |acc, (t, &v)| acc + v * tone[t * w + x]);
+            add_scaled(z, f, None, g);
+        }
+    }
 }

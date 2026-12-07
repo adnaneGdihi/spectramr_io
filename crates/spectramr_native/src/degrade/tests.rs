@@ -23,7 +23,7 @@ pub(super) fn run(
         theta,
         master_seed: Some(1234),
         threads,
-        pool: pools(source, name).unwrap_or(false).then_some(Pool::Call),
+        pool: pooled(source, name).unwrap_or(false).then_some(Pool::Call),
         chain: &[],
     };
     // An op reading voxel_mm is run as the owners' unknown voxel.
@@ -122,7 +122,7 @@ fn names_refusals_and_planned() {
             })
             .sum()
     };
-    assert_eq!(of(|s| s == Status::Ported), 84);
+    assert_eq!(of(|s| s == Status::Ported), 85);
     assert_eq!(of(|s| s == Status::Refused), 5);
 }
 

@@ -201,3 +201,25 @@ pub fn flip_maps(shape: &[usize], axes: &[usize]) -> Result<Vec<Vec<isize>>> {
         })
         .collect())
 }
+
+/// `torch.roll` maps: output index `j` of axis `a` reads `(j - shift_a) mod n` (`shifts` one per
+/// axis, 0 for an unmoved one; an empty axis stays empty).
+pub fn roll_maps(shape: &[usize], shifts: &[i64]) -> Result<Vec<Vec<isize>>> {
+    if shifts.len() != shape.len() {
+        return Err(Error::Value(format!(
+            "{} shifts for {} dims",
+            shifts.len(),
+            shape.len()
+        )));
+    }
+    Ok(shape
+        .iter()
+        .zip(shifts)
+        .map(|(&n, &s)| {
+            let n = n as i64;
+            (0..n)
+                .map(|j| (j - s).rem_euclid(n.max(1)) as isize)
+                .collect()
+        })
+        .collect())
+}

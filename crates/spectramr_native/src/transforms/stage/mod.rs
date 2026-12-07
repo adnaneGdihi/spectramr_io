@@ -126,7 +126,7 @@ impl StageCtx {
         Ok(Stream::from_seed(seed))
     }
 
-    fn open(&self, op: &str) -> Result<()> {
+    pub fn open(&self, op: &str) -> Result<()> {
         if matches!(self.key, Err(Missing::Scope)) {
             return Err(Error::Runtime(format!(
                 "{op} draws random parameters and no spectramr.data.plane.draw_scope is active; \

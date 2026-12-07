@@ -1,0 +1,210 @@
+//! `Sim2RankDegradationTransform` (`data/transforms/sim2rank_degradation.py:62`): one `(source,
+//! axis)` of `degrade/` applied to `input` at severity θ, each depth slice an independent 2-D
+//! slice. This stage writes no degradation: it permutes `(C, W, H, D)` into the canonical
+//! `(D, C, PE, RO)` the entry point reads, draws `(θ, master seed)` per sample, calls
+//! [`degrade::apply`] and permutes back (owner: `_slices`, `_draw`, `bound.run`).
+//!
+//! Equivalence: the kernel's own (`degrade/`, bitwise or its named tolerance); the layout and
+//! the errors of [`degrade::apply`] are the owner's. Draws: the master seed (`fill_below`) and θ
+//! (`fill_uniform_f64`) are Philox streams keyed `(run_seed, file_id, slice)` as
+//! `per_sample_generator`, equal in distribution only; `given` injects the owner's `(θ, master)`
+//! for parity. Record: the history entry carries what was applied, under the owner's
+//! `applied_record` names `theta_applied` and `master_seed_applied`; `given` replays it. Refused by name: `seeding` other than `per_sample`, `input_keys` (not yet
+//! served), float64 images (the owner computes in float32 via `working`), a negative real input
+//! (the owner's magnitude check), θ outside `[0, 1]`. Peak memory: the canonical input and
+//! output, one copy each.
+
+use super::super::super::core::dtype::DType;
+use super::super::super::core::error::{Error, Result};
+use super::super::super::degrade::{self, Call, Data, DataMut, Draws, Inputs, Opt, Pool, Source};
+use super::super::super::sample::array::Array;
+use super::super::super::sample::subject::{Entry, Meta, Subject};
+use super::super::stage::{Stage, StageCtx};
+use num_complex::Complex;
+
+/// The stream salt of the master seed and of θ (the owner's two keyed generators).
+const MASTER: &str = "sim2rank_degradation|master";
+const THETA: &str = "sim2rank_degradation|theta";
+
+pub struct Sim2Rank {
+    pub source: Source,
+    pub axis: String,
+    /// `theta` as `(lo, hi)`; a value is `(v, v)` and draws nothing.
+    pub theta: (f64, f64),
+    /// `True` for TorchIO `W` (PE on the canonical PE axis), `False` for `H`.
+    pub pe_w: bool,
+    pub options: Vec<(String, Opt)>,
+    pub run_seed: Option<i64>,
+    /// The owner's `(θ, master seed)` (parity).
+    pub given: Option<(f64, i128)>,
+    /// Append the history entry (the shell's `parse_input`).
+    pub record: bool,
+}
+
+/// The history tag, the shell's class name (its `_plane_templates` key).
+pub const TAG: &str = "Sim2RankDegradationTransform";
+
+/// `(θ, master)` of the sample: the owner's `_draw`, the master first, then θ.
+fn draws(s: &Subject<'_>, ctx: &StageCtx, st: &Sim2Rank) -> Result<(f64, i128)> {
+    if let Some(g) = st.given {
+        return Ok(g);
+    }
+    ctx.open(TAG)?;
+    let mut m = [0u64; 1];
+    StageCtx::per_sample_stream(s, MASTER, st.run_seed, None)?.fill_below(
+        (1u64 << 31) - 1,
+        0,
+        &mut m,
+    )?;
+    let master = i128::from(m[0]);
+    let (lo, hi) = st.theta;
+    if hi == lo {
+        return Ok((lo, master));
+    }
+    let mut u = [0f64; 1];
+    StageCtx::per_sample_stream(s, THETA, st.run_seed, None)?.fill_uniform_f64(0, &mut u)?;
+    Ok((lo + (hi - lo) * u[0], master))
+}
+
+/// Index of voxel `[c, w, h, d]` of a `(C, W, H, D)` image of `dims` in the canonical
+/// `(D, C, PE, RO)` layout (`PE` is `W` when `pe_w`, else `H`).
+fn canon_index(dims: [usize; 4], pe_w: bool, [c, w, h, d]: [usize; 4]) -> usize {
+    let [c_n, w_n, h_n, _] = dims;
+    let (p, r, p_len, r_len) = if pe_w {
+        (w, h, w_n, h_n)
+    } else {
+        (h, w, h_n, w_n)
+    };
+    ((d * c_n + c) * p_len + p) * r_len + r
+}
+
+/// The canonical copy of `src` (`(C, W, H, D)` in `dims`).
+fn to_canon<T: Copy + Default>(src: &[T], dims: [usize; 4], pe_w: bool) -> Vec<T> {
+    let [c_n, w_n, h_n, d_n] = dims;
+    let mut out = vec![T::default(); src.len()];
+    for c in 0..c_n {
+        for w in 0..w_n {
+            for h in 0..h_n {
+                for d in 0..d_n {
+                    let from = ((c * w_n + w) * h_n + h) * d_n + d;
+                    out[canon_index(dims, pe_w, [c, w, h, d])] = src[from];
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The inverse of [`to_canon`].
+fn from_canon<T: Copy + Default>(src: &[T], dims: [usize; 4], pe_w: bool) -> Vec<T> {
+    let [c_n, w_n, h_n, d_n] = dims;
+    let mut out = vec![T::default(); src.len()];
+    for c in 0..c_n {
+        for w in 0..w_n {
+            for h in 0..h_n {
+                for d in 0..d_n {
+                    let to = ((c * w_n + w) * h_n + h) * d_n + d;
+                    out[to] = src[canon_index(dims, pe_w, [c, w, h, d])];
+                }
+            }
+        }
+    }
+    out
+}
+
+impl Stage for Sim2Rank {
+    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
+        let img = s.image("input")?;
+        let x = img.data();
+        let sh = x.shape().to_vec();
+        if sh.len() != 4 {
+            return Err(Error::Value(format!(
+                "sim2rank_degradation reads a (C, W, H, D) image; input has shape {sh:?}"
+            )));
+        }
+        let dims = [sh[0], sh[1], sh[2], sh[3]];
+        let [c, w, h, d] = dims;
+        let (pe_len, ro_len) = if self.pe_w { (w, h) } else { (h, w) };
+        let shape = [d, c, pe_len, ro_len];
+        let (theta, master) = draws(s, ctx, self)?;
+        let recorded = if self.record {
+            Some(i64::try_from(master).map_err(|_| {
+                Error::Value(format!(
+                    "sim2rank_degradation: master seed {master} exceeds int64"
+                ))
+            })?)
+        } else {
+            None
+        };
+        let pool = degrade::pooled(self.source, &self.axis)?.then_some(Pool::Call);
+        let call = Call {
+            source: self.source,
+            name: &self.axis,
+            shape,
+            theta,
+            master_seed: Some(master),
+            threads: ctx.threads,
+            pool,
+            chain: &[],
+        };
+        let no_inputs = Inputs::default();
+        let no_draws = Draws::new(Vec::new());
+        let out = match x.dtype() {
+            DType::C64 => {
+                let src = to_canon(x.view::<Complex<f32>>()?, dims, self.pe_w);
+                let mut o = vec![Complex::<f32>::default(); src.len()];
+                degrade::apply(
+                    &call,
+                    Data::Complex(&src),
+                    DataMut::Complex(&mut o),
+                    &self.options,
+                    &no_draws,
+                    &no_inputs,
+                )?;
+                Array::owned(&sh, from_canon(&o, dims, self.pe_w))?
+            }
+            DType::F32 => {
+                let v = x.view::<f32>()?;
+                if v.iter().any(|&a| a < 0.0) {
+                    return Err(Error::Value(
+                        "sim2rank_degradation: input has negative values, so it is not a \
+                         magnitude image (a signed normalization ran before this transform?); \
+                         the degradation returns |x|."
+                            .into(),
+                    ));
+                }
+                let src = to_canon(v, dims, self.pe_w);
+                let mut o = vec![0f32; src.len()];
+                degrade::apply(
+                    &call,
+                    Data::Real(&src),
+                    DataMut::Real(&mut o),
+                    &self.options,
+                    &no_draws,
+                    &no_inputs,
+                )?;
+                Array::owned(&sh, from_canon(&o, dims, self.pe_w))?
+            }
+            dt => {
+                return Err(Error::Type(format!(
+                    "sim2rank_degradation on the plane takes a complex64 or float32 image, not \
+                     torch.{}",
+                    dt.name()
+                )));
+            }
+        };
+        let mut new = img.clone();
+        new.set_data(out)?;
+        s.insert("input".into(), Entry::Image(new));
+        if let Some(seed) = recorded {
+            s.add_stage(
+                TAG,
+                vec![
+                    ("theta_applied".into(), Meta::Float(theta)),
+                    ("master_seed_applied".into(), Meta::Int(seed)),
+                ],
+            );
+        }
+        Ok(())
+    }
+}

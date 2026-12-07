@@ -30,6 +30,7 @@ mod nifti;
 mod norm;
 mod norm_map;
 mod norm_scale;
+mod nufft;
 mod plane;
 mod plane_spec;
 mod poisson;
@@ -106,6 +107,7 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     writers_h5::register(m)?;
     volumes::register(m)?;
     fft::register(m)?;
+    nufft::register(m)?;
     kernels_select::register(m)?;
     kernels_conv::register(m)?;
     kernels_resample::register(m)?;

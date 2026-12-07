@@ -43,6 +43,7 @@ mod magic;
 mod metal;
 mod motion;
 mod noise;
+mod offres;
 mod phase;
 mod receive;
 mod regional;
@@ -61,6 +62,8 @@ mod tests_coils;
 #[cfg(test)]
 mod tests_lines;
 #[cfg(test)]
+mod tests_offres;
+#[cfg(test)]
 mod tests_ops;
 #[cfg(test)]
 mod tests_pool;
@@ -73,6 +76,10 @@ mod twin_kwargs;
 mod undersample;
 mod warp;
 mod windows;
+
+pub use field_contrast::Ernst;
+pub use interference::{add_tones, tone_table};
+pub use warp::rotation_grid;
 
 use super::core::error::{Error, Result};
 use super::rng::{Item, Stream, derive_seed};
@@ -358,8 +365,7 @@ fn check_io(shape: [usize; 4], x: &Data, out: &DataMut) -> Result<()> {
 }
 
 /// Whether `name` pools a statistic, so a call to it must state its [`Pool`].
-#[cfg(test)]
-fn pools(source: Source, name: &str) -> Result<bool> {
+pub fn pooled(source: Source, name: &str) -> Result<bool> {
     table::lookup(source, name).map(|op| op.pooled)
 }
 

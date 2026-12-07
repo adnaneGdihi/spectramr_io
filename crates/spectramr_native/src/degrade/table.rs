@@ -8,7 +8,7 @@ use super::{Applied, C32, Ctx, Data, DataMut};
 use super::{
     blur, burst, chemical, coils, cs, dipole, drift, fat_water, field_contrast, field_maps, fields,
     flow, fold, geometric, geowarp, gradwarp, interference, level, lines, magic, metal, motion,
-    noise, phase, receive, regional, respiratory, sar, sequence, spokes, transmit, transmit_prep,
+    noise, offres, phase, receive, regional, respiratory, sar, sequence, spokes, transmit, transmit_prep,
     undersample, warp, windows,
 };
 
@@ -162,7 +162,7 @@ const REGISTRY: [(&str, Entry); 70] = [
     ("b1_transmit", needs(op(Kernel::Core(transmit::b1_transmit), &["sequence", "fa_deg", "tr_ms", "t1_ms", "kappa_peak"], &["rand"]), &["voxel_mm", "kappa_map"])),
     ("dielectric_b1", needs(op(Kernel::Core(transmit::dielectric_b1), &["b0_T", "eps_r", "sequence", "fa_deg", "tr_ms", "t1_ms", "standing_wave_amplitude"], &[]), &["voxel_mm"])), ("imperfect_fat_sat", needs(op(Kernel::Core(transmit_prep::imperfect_fat_sat), &["fat_fraction", "band_hz", "max_db0_hz"], &["rand", "fat"]), &["voxel_mm", "fat_map", "b0_map_hz"])), ("imperfect_inversion", needs(op(Kernel::Core(transmit_prep::imperfect_inversion), &["ti_ms", "max_inefficiency"], &[]), &["voxel_mm", "qmaps.t1", "qmaps.t2", "qmaps.pd"])),
     ("sar_limited_flip", needs(op(Kernel::Complex(sar::sar_limited_flip), &["etl", "esp_ms", "te_ms", "t1_ms", "t2_ms", "max_reduction_deg"], &[]), &["voxel_mm"])), ("fov_foldover", op(Kernel::Core(fold::fov_foldover), &["axes", "max_reduction"], &[])), ("tse_t2_blur", op(Kernel::Complex(sequence::tse_t2_blur), &["etl", "esp_ms", "order", "max_train_over_t2"], &[])),
-    ("t1_shot_blur", op(Kernel::Complex(sequence::t1_shot_blur), &["t1_ms", "ti_ms", "fa_deg", "tr_ro_ms", "order", "profile_ti_fa_ignored", "max_train_over_t1"], &[])), ("offres_blur_noncartesian", P("iv")),
+    ("t1_shot_blur", op(Kernel::Complex(sequence::t1_shot_blur), &["t1_ms", "ti_ms", "fa_deg", "tr_ro_ms", "order", "profile_ti_fa_ignored", "max_train_over_t1"], &[])), ("offres_blur_noncartesian", op(Kernel::Complex(offres::offres_blur), &["t_ro_ms", "b0_map_hz", "trajectory", "readout_times_s", "n_spokes", "samples_per_spoke", "max_cycles"], &["rand"])),
     ("slice_crosstalk", Entry::Refused("['multislice_2d']", "a single 2-D slice has no neighbouring slice to saturate it (the digital twin's rf_crosstalk stage is the in-plane proxy)")),
     ("through_plane_pve", Entry::Refused(MS_VOL, "it needs the slice axis D to average across; slice_pve is the 2-D readout-blur proxy")),
     ("spin_history", Entry::Refused(MS_VOL, "spin history moves or mixes content between slices, so it needs the slice axis; a lone 2-D slice has no neighbours")),

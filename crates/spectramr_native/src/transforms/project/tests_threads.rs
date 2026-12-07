@@ -2,6 +2,7 @@
 //! subjects above the parallel threshold (`scoped_par::PAR_MIN_BYTES`), so the threaded paths run.
 
 use super::super::super::coils::kspace::Pairing;
+use super::super::super::degrade::Source;
 use super::super::super::rng::Stream;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
@@ -20,6 +21,7 @@ use super::phase_residual::PhaseResidual;
 use super::resample_ref::ResampleToReference;
 use super::resolution::ResolutionDegradation;
 use super::scout::ScoutAcquisition;
+use super::sim2rank::Sim2Rank;
 use super::slice_profile::{Profile, SliceProfile};
 use super::smart_geometric::SmartGeometric;
 use super::sync::PhysicsSynchronization;
@@ -357,6 +359,7 @@ fn motion_blur_b0_and_resolution_give_the_same_bytes_at_one_and_four_threads() {
                 intensity: 0.7,
                 kernel_size: 5,
                 select: Select::default(),
+                instance: "0".into(),
                 given: None,
             }),
         ),
@@ -389,4 +392,36 @@ fn motion_blur_b0_and_resolution_give_the_same_bytes_at_one_and_four_threads() {
         );
         assert!(one == run(stage.as_ref(), subject(), 4), "{name}");
     }
+}
+
+#[test]
+fn sim2rank_gives_the_same_bytes_at_one_and_four_threads() {
+    let sh = [2, 128, 192, 8];
+    let n: usize = sh.iter().product();
+    let subject = || {
+        let x: Vec<f32> = normals(10, n).iter().map(|v| v.abs()).collect();
+        let id = Entry::Meta(Meta::Str("scan".into()));
+        Subject::new(vec![
+            ("input".into(), image(Array::owned(&sh, x).unwrap())),
+            ("file_id".into(), id),
+        ])
+        .unwrap()
+    };
+    let stage = Sim2Rank {
+        source: Source::Registry,
+        axis: "gibbs".into(),
+        theta: (0.2, 0.8),
+        pe_w: false,
+        options: vec![],
+        run_seed: Some(3),
+        given: None,
+        record: true,
+    };
+    let one = run(&stage, subject(), 1);
+    assert!(
+        one[0].0 != "error",
+        "{:?}",
+        String::from_utf8_lossy(&one[0].1)
+    );
+    assert!(one == run(&stage, subject(), 4));
 }

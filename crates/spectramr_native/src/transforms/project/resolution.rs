@@ -90,11 +90,12 @@ where
 impl ResolutionDegradation {
     /// The fraction and thickness indices from the sample's stream (`per_sample_generator`):
     /// the same on every pass. The `file_id` check runs before any injected draw, as the owner's.
-    fn draw(&self, s: &Subject<'_>) -> Result<(usize, Option<usize>)> {
+    fn draw(&self, s: &Subject<'_>, ctx: &StageCtx) -> Result<(usize, Option<usize>)> {
         let stream = StageCtx::per_sample_stream(s, "resolution_degradation", self.run_seed, None)?;
         if let Some(g) = self.given {
             return Ok(g);
         }
+        ctx.open("resolution_degradation")?;
         let mut f = [0u64; 1];
         stream.fill_below(self.fractions.len() as u64, 0, &mut f)?;
         let t = match self.thicknesses.len() {
@@ -111,7 +112,7 @@ impl ResolutionDegradation {
 
 impl Stage for ResolutionDegradation {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
-        let (fi, ti) = self.draw(s)?;
+        let (fi, ti) = self.draw(s, ctx)?;
         let f = *self
             .fractions
             .get(fi)

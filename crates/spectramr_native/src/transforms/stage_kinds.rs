@@ -70,6 +70,14 @@ pub enum StageKind {
     RandomContrast,
     RandomRicianNoise,
     SyntheticMarkerTransform,
+    SyntheticLesionTransform,
+    GraphEncodingTransform,
+    JointKSpaceImageRotation,
+    OperatorConsistentAugmentation,
+    HardwareUnwarp,
+    SimulateULFFromQMaps,
+    NonCartesianSimulationTransform,
+    MRFSpiralTrajectorySimulation,
     BundleMultiEcho,
     ResampleToReferenceTransform,
     RandomB0Distortion,
@@ -80,6 +88,7 @@ pub enum StageKind {
     SliceProfileTransform,
     ResolutionDegradation,
     SmartGeometricStandardization,
+    Sim2RankDegradation,
 }
 
 use StageKind as K;
@@ -87,7 +96,7 @@ use StageKind as K;
 type Options = Option<&'static [&'static str]>;
 
 #[rustfmt::skip]
-pub const STAGES: [(&str, StageKind, Options); 79] = [
+pub const STAGES: [(&str, StageKind, Options); 95] = [
     ("ZNormalization", K::ZNormalization, None),
     ("RescaleIntensity", K::RescaleIntensity, None),
     ("Noise", K::Noise, None),
@@ -150,6 +159,14 @@ pub const STAGES: [(&str, StageKind, Options); 79] = [
     ("RandomContrast", K::RandomContrast, None),
     ("RandomRicianNoise", K::RandomRicianNoise, None),
     ("SyntheticMarkerTransform", K::SyntheticMarkerTransform, Some(&["num_markers", "sigma_px", "amplitude", "seed", "run_seed"])),
+    ("SyntheticLesionTransform", K::SyntheticLesionTransform, None),
+    ("GraphEncodingTransform", K::GraphEncodingTransform, None),
+    ("JointKSpaceImageRotation", K::JointKSpaceImageRotation, None),
+    ("OperatorConsistentAugmentation", K::OperatorConsistentAugmentation, None),
+    ("HardwareUnwarp", K::HardwareUnwarp, None),
+    ("SimulateULFFromQMaps", K::SimulateULFFromQMaps, None),
+    ("NonCartesianSimulationTransform", K::NonCartesianSimulationTransform, None),
+    ("MRFSpiralTrajectorySimulation", K::MRFSpiralTrajectorySimulation, None),
     ("BundleMultiEcho", K::BundleMultiEcho, Some(&["echoes", "compute", "te_len", "validate"])),
     ("_ResampleToReferenceTransform", K::ResampleToReferenceTransform, Some(&["name", "reference", "crop_pad"])),
     ("RandomB0Distortion", K::RandomB0Distortion, None),
@@ -160,6 +177,7 @@ pub const STAGES: [(&str, StageKind, Options); 79] = [
     ("SliceProfileTransform", K::SliceProfileTransform, Some(&["profile", "slice_thickness_mm", "kernel_length", "decimate", "z_axis", "keys"])),
     ("ResolutionDegradation", K::ResolutionDegradation, Some(&["fractions"])),
     ("SmartGeometricStandardization", K::SmartGeometricStandardization, None),
+    ("Sim2RankDegradationTransform", K::Sim2RankDegradation, Some(&["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"])),
     ("coil_whitening", K::CoilWhitening, None),
     ("svd_coil_compression", K::SVDCoilCompressionOnInput, None),
     ("complementary_rep_masking", K::ComplementaryRepMasking, None),
@@ -167,6 +185,13 @@ pub const STAGES: [(&str, StageKind, Options); 79] = [
     ("slab_to_channel", K::SlabToChannel, None),
     ("select_middle_slice", K::SelectMiddleSlice, None),
     ("synthetic_marker", K::SyntheticMarkerTransform, None),
+    ("synthetic_lesion", K::SyntheticLesionTransform, None),
+    ("graph_encoding", K::GraphEncodingTransform, None),
+    ("joint_rotation", K::JointKSpaceImageRotation, None),
+    ("operator_consistent_augmentation", K::OperatorConsistentAugmentation, None),
+    ("hardware_unwarp", K::HardwareUnwarp, None),
+    ("simulate_ulf_from_qmaps", K::SimulateULFFromQMaps, None),
+    ("mrf_spiral_trajectory_sim", K::MRFSpiralTrajectorySimulation, None),
 ];
 
 /// The containers whose members are stages of their own.
