@@ -203,3 +203,35 @@ pub fn permute_into<T: Copy + Send + Sync>(
     let t = scoped_par::threads()?;
     permute_threads(src, shape, perm, dst, t)
 }
+
+fn permute_typed<const N: usize>(
+    s: &[u8],
+    shape: &[usize],
+    p: &[usize],
+    d: &mut [u8],
+    t: usize,
+) -> Result<()> {
+    let (s, _) = s.as_chunks::<N>();
+    let (d, _) = d.as_chunks_mut::<N>();
+    permute_threads(s, shape, p, d, t)
+}
+
+/// A permutation of elements of `itemsize` bytes: one copy kernel per element size, whatever
+/// the dtype. Callers that serve only some dtypes refuse the others before calling.
+pub fn permute_bytes(
+    src: &[u8],
+    itemsize: usize,
+    shape: &[usize],
+    perm: &[usize],
+    dst: &mut [u8],
+    threads: usize,
+) -> Result<()> {
+    match itemsize {
+        1 => permute_typed::<1>(src, shape, perm, dst, threads),
+        2 => permute_typed::<2>(src, shape, perm, dst, threads),
+        4 => permute_typed::<4>(src, shape, perm, dst, threads),
+        8 => permute_typed::<8>(src, shape, perm, dst, threads),
+        16 => permute_typed::<16>(src, shape, perm, dst, threads),
+        n => Err(Error::Unsupported(format!("elements of {n} bytes"))),
+    }
+}

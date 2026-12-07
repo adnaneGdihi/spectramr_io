@@ -12,10 +12,11 @@ use super::super::core::error::{Error, Result};
 use super::super::core::shape::numel;
 use super::super::core::shape::permuted_shape;
 use super::super::kernels::math::gather::FILL;
+use super::super::kernels::math::gather::gather_bytes;
 use super::super::kernels::math::pad::PadMode;
+use super::super::kernels::math::permute::permute_bytes;
 use super::super::kernels::math::stack::stack_threads;
-use super::super::sample::layout::permute_bytes;
-use super::super::transforms::spatial::{gather_bytes, out_shape};
+use super::super::transforms::spatial::out_shape;
 
 /// Per-axis source indices; [`FILL`] writes the fill element.
 pub type Maps = Vec<Vec<isize>>;

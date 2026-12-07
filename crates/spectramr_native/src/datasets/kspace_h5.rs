@@ -22,7 +22,7 @@ use super::super::core::hdf5;
 use super::super::core::hdf5_source::Hdf5Source;
 use super::super::core::reader::Reader;
 use super::super::core::select::{out_shape, resolve};
-use super::super::sample::layout::permute_bytes;
+use super::super::kernels::math::permute::permute_bytes;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
 use super::coil::{self, CoilMode};
