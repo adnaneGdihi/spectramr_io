@@ -155,14 +155,12 @@ impl Bart {
                 map.join(", ")
             )));
         }
-        // The reader's bytes are Fortran-ordered: the C array of the reversed dims.
-        let rev: Vec<usize> = dims.iter().rev().copied().collect();
-        let axis = |d: usize| nd - 1 - d;
-        let mut perm: Vec<usize> = self.roles.iter().map(|&(_, d)| axis(d)).collect();
-        perm.extend((0..nd).filter(|&d| !mapped(d)).map(axis));
+        // `read_file` hands a Fortran-ordered file back in `numpy.load`'s order: C over `dims`.
+        let mut perm: Vec<usize> = self.roles.iter().map(|&(_, d)| d).collect();
+        perm.extend((0..nd).filter(|&d| !mapped(d)));
         let src = a.view::<Complex<f32>>()?;
         let mut out = vec![Complex::new(0.0f32, 0.0); src.len()];
-        permute_threads(src, &rev, &perm, &mut out, t)?;
+        permute_threads(src, &dims, &perm, &mut out, t)?;
         Ok((out, self.roles.iter().map(|&(_, d)| dims[d]).collect()))
     }
 

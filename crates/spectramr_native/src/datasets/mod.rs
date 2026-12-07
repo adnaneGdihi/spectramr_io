@@ -84,9 +84,9 @@ mod tests_files;
 #[cfg(test)]
 mod tests_flow;
 #[cfg(test)]
-mod tests_m4raw_memo;
-#[cfg(test)]
 mod tests_fmri_volume;
+#[cfg(test)]
+mod tests_m4raw_memo;
 #[cfg(test)]
 mod tests_m4raw_registration;
 #[cfg(test)]
@@ -94,13 +94,13 @@ mod tests_m4raw_skip;
 #[cfg(test)]
 mod tests_pde;
 #[cfg(test)]
-mod tests_synthetic;
-#[cfg(test)]
 mod tests_preprocessed;
 #[cfg(test)]
 mod tests_quantitative;
 #[cfg(test)]
 mod tests_steps;
+#[cfg(test)]
+mod tests_synthetic;
 #[cfg(test)]
 mod tests_universal_dicom;
 #[cfg(test)]
