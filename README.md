@@ -364,6 +364,59 @@ On one thread at 256², torch is about 25% faster: it uses a sign pattern on eve
 reports MKL available and AVX512 dispatch. At 320² the two are level. On 4 threads native is about
 2× faster than torch on 4 threads, and 2.4–2.5× faster than torch on 1 thread.
 
+## Non-uniform FFT (`kernels/nufft`, `py/nufft.rs`, rows 30 and 31)
+
+One 2-D gridding NUFFT for every non-Cartesian caller: rows 30 and 31, and later D59 and the
+ISMRMRD non-Cartesian reconstruction. `nufft2d_forward_into(traj, images, out)` computes
+`y_j = sum_n x_n exp(-i k_j . (n - N/2))`. `nufft2d_adjoint_into(traj, samples, out, weights=)` is
+its exact adjoint. `nufft2d_dcf[_into](traj, h, w, iterations)` is Pipe-Menon density
+compensation. The trajectory is float32 `(2, M)` in radians per voxel, with row 0 on image axis 0.
+Buffers are C-contiguous complex64 and batched over leading axes. The GIL is released, and an
+aliased `out` is refused.
+
+The parameters are the owners' `torchkbnufft` defaults: a `2N` grid, Kaiser-Bessel width 6,
+`kbwidth` 2.34 and order 0, read from its signatures; the table phase its DCF keeps was inferred
+from its behaviour.
+The window is evaluated directly once per trajectory (`Plan`, f64 `I0` series), not interpolated
+from a table. The uniform DFT is `kernels::fft` (`Conv::Plain`); the adjoint's inverse is the
+forward DFT of the conjugate. float32/complex64 only: callers narrow float64 first, as the owners do.
+
+Parallelism uses scoped threads (fork-safe). The forward gather is split into fixed runs of
+samples. The adjoint scatter is split into fixed 16-row bands of the grid. Each band visits the
+samples that reach it in the plan's fixed order and writes only its own rows, so every cell sums
+in one order. Bytes are equal at 1 and 4 threads. The DCF is serial, because it runs once per
+trajectory and is cached by callers. There is no SIMD variant of our own: the gather and scatter
+address wrapped, data-dependent cells. Peak memory is `out + 8 K0 K1 (grid) + <= 8 K0 K1 (FFT
+column copy) + M (12 + 8 J) (plan)` bytes, plus `8 M (J0 + J1 + 2)` for the DCF.
+
+Error is `max|a - b| / max|b|` (`s/err_nufft.py`, random trajectories in `[-pi, pi]`):
+
+| case | owner vs exact DFT | native vs exact DFT | native vs owner |
+|---|---|---|---|
+| forward, 9x13 / 16x16 / 15x12 / 32x28 | 1.07e-3 / 1.19e-3 / 9.8e-4 / 1.13e-3 | 5.4e-6 / 1.1e-5 / 7.8e-6 / 9.4e-6 | 1.07e-3 / 1.19e-3 / 9.8e-4 / 1.13e-3 |
+| adjoint, same sizes | 6.9e-4 / 9.6e-4 / 7.6e-4 / 9.1e-4 | 7.4e-6 / 2.8e-5 / 2.6e-5 / 3.0e-5 | 6.9e-4 / 9.6e-4 / 7.6e-4 / 9.1e-4 |
+
+The owner's error is not its 1024x table: native and owner both approximate the exact sum, and
+the owner sits about 100x further from it. The parity tolerance against the owner therefore
+follows the owner's own error (`OWNER_TOL` 2e-3). Adjointness `|<Ax, y> - <x, A^H y>| / |<Ax, y>|`
+is at most 2.4e-7 native and 3.6e-7 owner. The DCF is within 9.5e-4 of the owner's per sample.
+
+Throughput at 256x256 with 50,176 samples (196 radial spokes), median of 10 calls on the laptop
+(`s/bench_nufft.py`, `torch.set_num_threads` matched). A native call builds its plan (window taps)
+on every call; `torchkbnufft`'s operator objects are built once outside the timing:
+
+| threads, coils | forward native / `torchkbnufft` | adjoint native / `torchkbnufft` |
+|---|---|---|
+| 1, 1 | 42.0 / 148.0 ms (1.19 / 0.34 Msamples/s) | 42.5 / 179.4 ms |
+| 1, 8 | 96.6 / 340.3 ms (4.16 / 1.18 Msamples/s) | 102.8 / 300.5 ms |
+| 4, 1 | 18.6 / 40.7 ms (2.69 / 1.23 Msamples/s) | 19.2 / 93.5 ms |
+| 4, 8 | 33.6 / 229.1 ms (11.9 / 1.75 Msamples/s) | 47.8 / 265.3 ms |
+
+The plan alone is 39.9 ms on 1 thread and 18.8 ms on 4. Rows 30 and 31 cache it per image size.
+Peak RSS (`s/rss_nufft.py`, child `ru_maxrss`, 4 threads, the 8-coil forward and DCF-weighted
+adjoint) over a child that imported the same modules and built the same trajectory: native +4 MiB
+(874 to 878), `torchkbnufft` +81 MiB (874 to 955).
+
 ## Selection, Gaussian and resampling kernels (`kernels/{select,conv,interp}`, not wired)
 
 These are the numeric cores for the torchio-named operations; the operations themselves are not

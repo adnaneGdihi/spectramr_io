@@ -9,6 +9,7 @@ pub mod interp;
 pub mod linalg;
 pub mod math;
 pub mod norm;
+pub mod nufft;
 pub mod select;
 pub mod shift;
 
