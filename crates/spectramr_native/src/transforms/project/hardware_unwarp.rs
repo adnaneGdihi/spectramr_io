@@ -27,7 +27,7 @@ use super::super::super::sample::array::Array;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::Subject;
 use super::super::stage::{Stage, StageCtx, image_like, put};
-use super::hardware_field::{Block, Tables, inv3, jacobian_det, observed};
+use super::hardware_field::{Block, Scratch, Tables, inv3, jacobian_det, observed};
 use super::intensity_aug::torch_int_name;
 use num_complex::Complex;
 
@@ -60,7 +60,7 @@ impl HardwareUnwarp {
         let n = ni * nj * nk;
         let ext = [ni, nj, nk].map(|m| (m - 1) as f64);
         let starts: Vec<usize> = (0..n).step_by(chunk).collect();
-        let one = |v: usize, vals: &mut Vec<f64>| -> Voxel {
+        let one = |v: usize, vals: &mut Scratch| -> Voxel {
             let idx = [
                 (v / (nj * nk)) as f64,
                 ((v / nk) % nj) as f64,
@@ -84,7 +84,7 @@ impl HardwareUnwarp {
             (f, det, [g[2], g[1], g[0]])
         };
         let runs = map_runs(&starts, threads, |run| {
-            let mut vals = Vec::new();
+            let mut vals = Scratch::default();
             let mut out = Vec::new();
             for &s0 in run {
                 out.extend((s0..(s0 + chunk).min(n)).map(|v| one(v, &mut vals)));

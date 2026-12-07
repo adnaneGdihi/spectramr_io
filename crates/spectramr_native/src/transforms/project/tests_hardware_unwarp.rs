@@ -9,7 +9,7 @@ use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::super::sample::{Domain as ImageDomain, Image, Kind};
 use super::super::stage::{DrawKey, Stage, StageCtx};
-use super::hardware_field::{Block, Tables, det3, field, inv3, jacobian_det, observed};
+use super::hardware_field::{Block, Scratch, Tables, det3, field, inv3, jacobian_det, observed};
 use super::hardware_unwarp::HardwareUnwarp;
 
 const AFF: [[f64; 4]; 4] = [
@@ -70,7 +70,7 @@ fn values(n: usize) -> Vec<f32> {
 fn a_known_harmonic_has_its_field_fixed_point_and_jacobian() {
     let (c, b) = (0.01, vec![block(0.01)]);
     let t = Tables::new(&b);
-    let mut vals = Vec::new();
+    let mut vals = Scratch::default();
     let p = [3.0, -2.0, 5.0];
     assert_eq!(field(&b, &t, p, &mut vals), [c * 6.0, c * 4.0, 0.0]);
     let x = observed(&b, &t, p, &mut vals);
@@ -127,7 +127,7 @@ fn the_pull_back_matches_a_scalar_reference_with_and_without_the_jacobian() {
             .view::<f32>()
             .unwrap()
             .to_vec();
-        let (b, mut vals) = (st.blocks.clone(), Vec::new());
+        let (b, mut vals) = (st.blocks.clone(), Scratch::default());
         let t = Tables::new(&b);
         for (v, &g) in got.iter().enumerate() {
             let idx = [(v / 24) as f64, ((v / 6) % 4) as f64, (v % 6) as f64];

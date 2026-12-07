@@ -6,7 +6,9 @@
 //! coefficients) are the owner's basis, built once at construction from the artefact by the
 //! owner's code (its SVD null space and QR are not unique, so they are not recomputed here).
 //! Equivalence: the owner's products and sums in float64, but its `matmul`/`einsum` sum in their
-//! own order, so a point agrees to a few float64 ulps, far below the float32 sampling grid.
+//! own order, so a point agrees to a few float64 ulps, far below the float32 sampling grid. The
+//! powers `p[a] ** e` are taken once per point evaluation (the same `pow` values every monomial
+//! read before), not three per monomial and table.
 
 /// One degree block: monomial exponents `[n_mono][3]`, polynomial coefficients `[n_b][n_mono]`
 /// (row-major) and the artefact's coefficients of its `n_b` fields.
@@ -28,17 +30,13 @@ fn derivative(exps: &[[u32; 3]], axis: usize) -> Vec<([u32; 3], f64)> {
         .collect()
 }
 
-/// `prod(p ** e)` (torch's float `pow`, then the product over the three axes in order).
-fn monomial(p: [f64; 3], e: [u32; 3]) -> f64 {
-    p[0].powf(f64::from(e[0])) * p[1].powf(f64::from(e[1])) * p[2].powf(f64::from(e[2]))
-}
-
 /// A block's derivative tables: per axis (gradient) and per axis pair (Hessian), the monomial
-/// exponents and multipliers, built once.
+/// exponents and multipliers, built once; `top` is the largest exponent among them.
 #[derive(Clone, Debug)]
 pub struct Tables {
     grad: Vec<[Terms; 3]>,
     hess: Vec<[[Terms; 3]; 3]>,
+    top: usize,
 }
 
 /// One derivative's monomials: exponents and multiplier.
@@ -64,14 +62,42 @@ impl Tables {
                 })
             })
             .collect();
-        Tables { grad, hess }
+        let top = (blocks.iter().flat_map(|b| &b.exps).flatten())
+            .max()
+            .map_or(0, |&e| e as usize);
+        Tables { grad, hess, top }
     }
 }
 
-/// `sum_b c_b sum_m poly[b, m] (mult_m prod(p ** e_m))` for one derivative table.
-fn contract(b: &Block, table: &[([u32; 3], f64)], p: [f64; 3], vals: &mut Vec<f64>) -> f64 {
+/// Per-thread buffers: the point's powers `p[a] ** e` and one table's monomial values.
+#[derive(Default)]
+pub struct Scratch {
+    pw: [Vec<f64>; 3],
+    vals: Vec<f64>,
+}
+
+impl Scratch {
+    /// `pw[a][e] = p[a] ** e` by torch's float `pow`, once per point instead of per monomial.
+    fn at(&mut self, t: &Tables, p: [f64; 3]) {
+        for (pw, x) in self.pw.iter_mut().zip(p) {
+            pw.clear();
+            pw.extend((0..=t.top).map(|e| x.powf(e as f64)));
+        }
+    }
+}
+
+/// `prod(p ** e)` (the powers of [`Scratch::at`], then the product over the three axes in order).
+#[inline(always)]
+fn monomial(pw: &[Vec<f64>; 3], e: [u32; 3]) -> f64 {
+    pw[0][e[0] as usize] * pw[1][e[1] as usize] * pw[2][e[2] as usize]
+}
+
+/// `sum_b c_b sum_m poly[b, m] (mult_m prod(p ** e_m))` for one derivative table at the point
+/// of `s`'s powers.
+fn contract(b: &Block, table: &[([u32; 3], f64)], s: &mut Scratch) -> f64 {
+    let Scratch { pw, vals } = s;
     vals.clear();
-    vals.extend(table.iter().map(|&(e, m)| monomial(p, e) * m));
+    vals.extend(table.iter().map(|&(e, m)| monomial(pw, e) * m));
     let n_mono = vals.len();
     let mut acc = 0.0;
     for (k, &c) in b.coeffs.iter().enumerate() {
@@ -83,33 +109,35 @@ fn contract(b: &Block, table: &[([u32; 3], f64)], p: [f64; 3], vals: &mut Vec<f6
 }
 
 /// `synthesize(coeffs, p)`: the field at `p`, blocks added in degree order from zero.
-pub fn field(blocks: &[Block], t: &Tables, p: [f64; 3], vals: &mut Vec<f64>) -> [f64; 3] {
+pub fn field(blocks: &[Block], t: &Tables, p: [f64; 3], s: &mut Scratch) -> [f64; 3] {
+    s.at(t, p);
     let mut out = [0.0; 3];
     for (b, g) in blocks.iter().zip(&t.grad) {
         for (o, ga) in out.iter_mut().zip(g) {
-            *o += contract(b, ga, p, vals);
+            *o += contract(b, ga, s);
         }
     }
     out
 }
 
 /// `observed_position`: `x` with `x + v(x) = r`, six fixed-point steps from `x = r`.
-pub fn observed(blocks: &[Block], t: &Tables, r: [f64; 3], vals: &mut Vec<f64>) -> [f64; 3] {
+pub fn observed(blocks: &[Block], t: &Tables, r: [f64; 3], s: &mut Scratch) -> [f64; 3] {
     let mut x = r;
     for _ in 0..6 {
-        let v = field(blocks, t, x, vals);
+        let v = field(blocks, t, x, s);
         x = [r[0] - v[0], r[1] - v[1], r[2] - v[2]];
     }
     x
 }
 
 /// `det(I + sum_blocks sum_b c_b H_b(p))` by cofactors.
-pub fn jacobian_det(blocks: &[Block], t: &Tables, p: [f64; 3], vals: &mut Vec<f64>) -> f64 {
+pub fn jacobian_det(blocks: &[Block], t: &Tables, p: [f64; 3], s: &mut Scratch) -> f64 {
+    s.at(t, p);
     let mut g = [[0.0f64; 3]; 3];
     for (b, h) in blocks.iter().zip(&t.hess) {
         for (gi, hi) in g.iter_mut().zip(h) {
             for (gij, hij) in gi.iter_mut().zip(hi) {
-                *gij += contract(b, hij, p, vals);
+                *gij += contract(b, hij, s);
             }
         }
     }
