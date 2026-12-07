@@ -74,6 +74,16 @@ pub(super) fn real_part(a: Array<'static>) -> Result<Array<'static>> {
     Ok(out)
 }
 
+/// The opened selection held as `to` (a complex file keeps its real part), its axes in the reverse
+/// of the on-disk order (the reader's Fortran layout read as C order).
+pub(super) fn read_reversed(src: Opened, to: DType) -> Result<Array<'static>> {
+    let lay = src.layout();
+    let rev: Vec<usize> = lay.shape.iter().rev().copied().collect();
+    let mut raw = Array::zeros_of(lay.dtype, &rev)?;
+    src.read_into(raw.bytes_mut()?)?;
+    held(real_part(raw)?, to)
+}
+
 /// The owner's `(C, X, Y, D)` shape and the permutation of the reversed on-disk axes reaching it.
 fn layout(disk: &[usize], sliced: bool) -> Result<([usize; 4], Vec<usize>)> {
     Ok(match *disk {
@@ -108,10 +118,8 @@ pub(super) fn volume(
     let lay = src.layout();
     let (shape, perm) = layout(&lay.shape, slice.is_some())?;
     let rev: Vec<usize> = lay.shape.iter().rev().copied().collect();
-    let mut raw = Array::zeros_of(lay.dtype, &rev)?;
-    src.read_into(raw.bytes_mut()?)?;
     let to = plan.float_dtype(lay.dtype);
-    let x = held(real_part(raw)?, to)?;
+    let x = read_reversed(src, to)?;
     let mut out = Array::zeros_of(to, &shape)?;
     permute_bytes(x.bytes(), to.size(), &rev, &perm, out.bytes_mut()?, 1)?;
     Ok((out, affine))

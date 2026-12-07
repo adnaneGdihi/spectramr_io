@@ -13,6 +13,7 @@
 //! - `m4raw`, `m4raw_target`, `nex`: `M4RawRepetitionDataset`'s single-contrast route (family B).
 //! - `burgers`, `darcy` (`grf`, `pde_item`): `BurgersDataset`, `DarcyDataset` (family F, no file).
 //! - `flow` (`flow_phantom`, `flow_mask`): `FlowSyntheticDataset` (family F, no file).
+//! - `fmri_volume`: `FMRIVolumeDataset` (family D).
 //! - `slice_npy`, `png_pair`: `SliceDataset` and `PngPairedDataset` (family C);
 //!   `kspace_volume`: the reads and NEX merge of `load_kspace_volume` (family B).
 //!
@@ -29,6 +30,7 @@ pub mod family;
 pub mod flow;
 pub mod flow_mask;
 pub mod flow_phantom;
+pub mod fmri_volume;
 pub mod grf;
 pub mod held;
 pub mod index;
@@ -60,7 +62,11 @@ mod tests_coil;
 #[cfg(test)]
 mod tests_coil_modes;
 #[cfg(test)]
+mod tests_files;
+#[cfg(test)]
 mod tests_flow;
+#[cfg(test)]
+mod tests_fmri_volume;
 #[cfg(test)]
 mod tests_m4raw_registration;
 #[cfg(test)]

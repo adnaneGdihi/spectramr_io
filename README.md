@@ -1654,7 +1654,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 9 | FlowSample | flow_sample.py:24 | F | — | TypedDict of #10 | — | Python by design: a type declaration, no code runs per item |
 | 10 | FlowSyntheticDataset | flow_synthetic_dataset.py:35 | F | synthetic | readout slice: `input`/`target` c64 (C,E,T,H,W), `mask`, `coil_maps`, `velocity` | input = target * mask | **ported** (`datasets/flow.rs`, `flow_phantom.rs`, `flow_mask.rs`): the owner's `SeedPlan` seeds per (split, subject) and (split, slice) recorded per entry, Philox draws; distribution-equal (KS); from injected owner draws every key <= 8 eps32 x max (measured 1.3), mask and boolean planes exact |
 | 11 | FMRIBoldSeriesDataset | fmri_bold_series_dataset.py:38 | D | NIfTI, npy | file: `input`/`target` (T,H,W,D), `tr`, `phase_encode_axis` | sibling by suffix | **ported** (`datasets/nifti_shapes.rs`, family `fmri_bold_series`, on row 2's `NiftiImages`); every constructor option served; the owner's `target_source` refusal kept; a missing sibling raises the owner's `FileNotFoundError` at the item; a volume of another format raises by name (the owner reads it through nibabel's float64 `get_fdata`) |
-| 12 | FMRIVolumeDataset | fmri_volume_dataset.py:65 | D | NIfTI, npy | dict `image` (T,H,W,D), `tr` | none | planned (D) if kept; no route |
+| 12 | FMRIVolumeDataset | fmri_volume_dataset.py:65 | D | NIfTI, npy | dict `image` (T,H,W,D), `tr` | none | **ported** (`datasets/fmri_volume.rs`, family `fmri_volume`): row 11's `_read_volume`, `_center_fit` through `kernels/math/gather`; every option served; no route, so no spec derivation; `target_shape` on a volume that is not 4-D raises by name (the owner broadcasts or raises) |
 | 13 | IsmrmrdKspaceDataset | ismrmrd_dataset.py:78 | G | ISMRMRD | file: NUFFT RSS recon, `kspace`, `trajectory` | nominal sibling by glob | planned (G): the index and the k-space/trajectory read are portable now (not started); the adjoint waits on `kernels/nufft` and will raise naming it |
 | 14 | KspaceVolume / HeaderVoxel | kspace_volume_stack.py:169,97 | B | HDF5 | NEX-merged coil volume, voxel mm | content's repetitions | **ported** for I/O (`datasets/kspace_volume.rs`, below): the repetitions read whole, held complex, the shape-consistent subset and the phase-aligned mean; the header voxel stays the owner's (Python, once per call); ESPIRiT/SENSE/p99 stay torch |
 | 15 | CoilMapSource | m4raw_coil_map_source.py:36 | B | `.pt` | store: maps per group | group key | **ported** (read; `datasets/coil_maps.rs`, below): the `maps` tensor through the `.pt` reader, the owner's file checks once per store file; served on rows 16 and 37; `missing: estimate` raises by name (ESPIRiT stays Python) |
@@ -1687,9 +1687,9 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 42 | split modules | splits/*.py | H | — | — | — | Python by design: configuration, decides which records each split holds; serves no item |
 | 43 | staging | staging/*.py | H | filesystem | — | — | Python by design: copies files before the run; serves no item |
 
-Counts: ported 22 (rows 16 and 37, partial; rows 17 and 20, the draws of row 16; rows 15, 18 and
-19, its stores; rows 2, 5, 8, 10, 11, 14, 21, 22, 23, 28 to 31, 35 and 36; row 35 for `.npy` only),
-planned 15, Python by design 6 (rows 6, 9, 34, 40, 42, 43: configuration, routing or a type, with
+Counts: ported 23 (rows 16 and 37, partial; rows 17 and 20, the draws of row 16; rows 15, 18 and
+19, its stores; rows 2, 5, 8, 10, 11, 12, 14, 21, 22, 23, 28 to 31, 35 and 36; row 35 for `.npy`
+only), planned 14, Python by design 6 (rows 6, 9, 34, 40, 42, 43: configuration, routing or a type, with
 no per-item data work), not portable 0. Rows 1 and 13 wait on `kernels/nufft` for their adjoint only.
 
 **Planned options** (`datasets/planned.rs`). Each family lists the options its owner serves and

@@ -246,6 +246,16 @@ const REGISTRY: &[(&str, Build, Option<&Planned>, &[Decl])] = &[
         NOTHING_PLANNED,
         &[("precision", true), ("compute", true)],
     ),
+    (
+        "fmri_volume",
+        build::<super::fmri_volume::FmriVolume>,
+        NOTHING_PLANNED,
+        &[
+            ("target_shape", false),
+            ("precision", true),
+            ("compute", true),
+        ],
+    ),
 ];
 
 /// The family names, in the registry's order.
