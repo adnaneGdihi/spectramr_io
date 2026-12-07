@@ -30,7 +30,8 @@
 //!
 //! Peak memory: `output + grid + fft scratch + plan` with grid `= 8 K0 K1` bytes, scratch `<= 8
 //! K0 K1` (the column pass's copy when threaded), plan `= M (12 + 8 J) + 4 (K0 + N0 + N1)` bytes
-//! (`Plan::bytes`); density compensation adds `16 M`.
+//! (`Plan::bytes`), and while it is built the per-run taps and their joined copy coexist, `M (8 +
+//! 8 J)` more. Density compensation adds `16 M J + 8 K0 K1` (complex taps and its own grid).
 
 pub mod dcf;
 pub mod ops;

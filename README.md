@@ -387,7 +387,8 @@ samples that reach it in the plan's fixed order and writes only its own rows, so
 in one order. Bytes are equal at 1 and 4 threads. The DCF is serial, because it runs once per
 trajectory and is cached by callers. There is no SIMD variant of our own: the gather and scatter
 address wrapped, data-dependent cells. Peak memory is `out + 8 K0 K1 (grid) + <= 8 K0 K1 (FFT
-column copy) + M (12 + 8 J) (plan)` bytes, plus `8 M (J0 + J1 + 2)` for the DCF.
+column copy) + M (12 + 8 J) (plan)` bytes, `M (8 + 8 J)` more while the plan is built (per-run taps
+and their joined copy), plus `16 M J + 8 K0 K1` for the DCF.
 
 Error is `max|a - b| / max|b|` (`s/err_nufft.py`, random trajectories in `[-pi, pi]`):
 
