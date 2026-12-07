@@ -32,6 +32,11 @@ impl InputDraw {
         }
         match o.text("input_repetition")? {
             "random" => {
+                if target.is_split() {
+                    return Err(Error::Value(format!(
+                        "[M4Raw] input_repetition='random' is not read under target_mode={target:?}"
+                    )));
+                }
                 if target == TargetMode::ComplexMean {
                     return Err(Error::Value(
                         "[M4Raw] input_repetition='random' is not read under \

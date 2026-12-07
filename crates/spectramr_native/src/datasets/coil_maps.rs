@@ -140,10 +140,13 @@ fn link(e: &Entry, on: bool) -> Result<Option<&str>> {
     })
 }
 
+/// The read maps `(S, C, H, W)` (a null-space split reads them) and `_attach_coil_maps`'s two images.
+pub type M4RawMaps = (Option<Array<'static>>, Vec<(String, Slot<'static>)>);
+
 /// `_attach_coil_maps`'s two images for k-space reps of `shape` (`(S, C, H, W)` or `(S, H, W)`).
-pub fn m4raw(e: &Entry, on: bool, shape: &[usize]) -> Result<Vec<(String, Slot<'static>)>> {
+pub fn m4raw(e: &Entry, on: bool, shape: &[usize]) -> Result<M4RawMaps> {
     let Some(path) = link(e, on)? else {
-        return Ok(Vec::new());
+        return Ok((None, Vec::new()));
     };
     let mut expect = shape.to_vec();
     if expect.len() == 3 {
@@ -152,10 +155,13 @@ pub fn m4raw(e: &Entry, on: bool, shape: &[usize]) -> Result<Vec<(String, Slot<'
     let maps = read(path, &expect, e.slice)?;
     let (z, mag) = served(&maps, true)?;
     let mag = mag.ok_or_else(|| Error::Value("no magnitude".into()))?;
-    Ok(vec![
-        ("sensitivity_complex".into(), image(z, None)?),
-        ("sensitivity".into(), image(mag, None)?),
-    ])
+    Ok((
+        Some(maps),
+        vec![
+            ("sensitivity_complex".into(), image(z, None)?),
+            ("sensitivity".into(), image(mag, None)?),
+        ],
+    ))
 }
 
 /// `attach_store_maps` on an item whose `kspace` image has `(shape, complex, affine)`: the maps

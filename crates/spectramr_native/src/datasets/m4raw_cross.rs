@@ -81,6 +81,7 @@ impl Layout {
                 per_contrast && !matches!(layout, Layout::Stacked { .. }),
                 "stacked_combine",
             ),
+            (t.target.is_split(), "a split target_mode"),
             (t.draw != InputDraw::First, "input_repetition='random'"),
             (t.stack, "repetition_stack"),
             (t.alt, "emit_alternate_input"),

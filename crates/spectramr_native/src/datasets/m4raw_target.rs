@@ -4,6 +4,8 @@
 //! - `complex_mean`: the mean of the kept repetitions (`nex::mean`); `phase_aligned_mean`: the
 //!   mean of each aligned onto the input (`nex::phase_align`); `rep_pair`: repetition 1 aligned
 //!   onto the input; `same_repetition`, `use_repetitions=False` or one repetition: repetition 0.
+//! - `r2r`, `nullspace_r2r` (`m4raw_split`): both halves come from the input repetition; here
+//!   only the owner's first-repetition check runs, the identity refusal does not.
 //! - Leave-one-out drops the input when at least 3 (`rep_pair`: 2) repetitions loaded; otherwise
 //!   `nex_fallback` refuses (`error`, and always under `rep_pair`) or notes the all-reps average.
 //! - Extras, each aligned onto the input: `input_alt` (repetition 1), `target_alt` (repetition 2,
@@ -28,6 +30,15 @@ pub enum TargetMode {
     PhaseAlignedMean,
     RepPair,
     SameRepetition,
+    R2r,
+    NullspaceR2r,
+}
+
+impl TargetMode {
+    /// `_SINGLE_REP_SPLIT_MODES`: input and target are two halves of one repetition.
+    pub fn is_split(self) -> bool {
+        matches!(self, TargetMode::R2r | TargetMode::NullspaceR2r)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -59,6 +70,8 @@ impl Options {
             "phase_aligned_mean" => TargetMode::PhaseAlignedMean,
             "rep_pair" => TargetMode::RepPair,
             "same_repetition" => TargetMode::SameRepetition,
+            "r2r" => TargetMode::R2r,
+            "nullspace_r2r" => TargetMode::NullspaceR2r,
             m => return Err(Error::Unsupported(format!("M4Raw target_mode={m:?}"))),
         };
         let rss = match o.text("coil_processing_mode")? {
@@ -247,7 +260,8 @@ where
 {
     let n = r.reps.len();
     let ctx = &r.context;
-    if o.use_repetitions && o.target != TargetMode::SameRepetition && n < 2 {
+    let exempt = o.target == TargetMode::SameRepetition || o.target.is_split();
+    if o.use_repetitions && !exempt && n < 2 {
         return Err(skip(format!(
             "[M4Raw] {ctx}: only {n} of {} repetitions loaded. The NEX target would be the input \
              itself (SNR boost sqrt(1)=1.0), so the sample teaches the identity rather than \
@@ -261,7 +275,8 @@ where
             "[M4Raw] {ctx}: repetition 0 did not load, so the fixed input (repetition 0) cannot be served."
         )));
     }
-    if o.stack {
+    // A split's halves are made by `m4raw_split` after these checks.
+    if o.stack || o.target.is_split() {
         return Ok((None, None));
     }
     if o.target == TargetMode::SameRepetition || !(o.use_repetitions && n > 1) {
@@ -326,7 +341,7 @@ where
 {
     let n = r.reps.len();
     let zeros = |len: usize| Rc::new(vec![Complex::new(T::ZERO, T::ZERO); len]);
-    let stack = if o.stack {
+    let stack = if o.stack && !o.target.is_split() {
         Some((1..n).map(|j| r.aligned(j)).collect::<Result<_>>()?)
     } else {
         None

@@ -10,7 +10,10 @@
 //!   `source_path` are then the drawn file's (one value per link in the entry).
 //! - Target (`_nex_target`): `m4raw_target`. Extra repetitions (`input_alt`, `heldout_*`,
 //!   `target_alt`, the n2n stack) are `nex::phase_align` onto the input.
-//! - The cross-contrast route is `m4raw_cross`, built from the same `group`.
+//! - Split targets (`r2r`, `nullspace_r2r`): `m4raw_split` replaces the input by its first half;
+//!   the second is the target, or the n2n stack's one slot; `input_measured` is the acquired
+//!   repetition when the chain reads it. The cross-contrast route is `m4raw_cross`, built from
+//!   the same `group`.
 //! - `rss`: `coils::kspace::phase_reference_rss` on every served tensor of a coil volume; with
 //!   `phase_encode_axis`, the input's acquired lines per slice before the combine as the uint8
 //!   `acquired_pe_support` label `(1, H, W, S)` (`project::acquired`'s `lines`).
@@ -194,18 +197,39 @@ where
 {
     let (o, plan) = (&m.options, &m.plan);
     let mut notes = partial_load(&with_slice(&context, e), &l);
-    let (reps, link, shift_source) = group::<T>(idx, e, m, (l, "rep"), context, key)?;
-    let maps = super::coil_maps::m4raw(e, o.coil_maps, &reps.shape)?;
-    let (tgt, declined) = target(&reps, o)?;
+    let (mut reps, link, shift_source) = group::<T>(idx, e, m, (l, "rep"), context, key)?;
+    let (maps_read, maps) = super::coil_maps::m4raw(e, o.coil_maps, &reps.shape)?;
+    let (mut tgt, declined) = target(&reps, o)?;
     if let Some(n) = declined {
         notes.push(format!("loo_declined:{n}"));
+    }
+    // The split replaces the input by its first half; the acquired repetition is kept for
+    // `input_measured`.
+    let split = match &m.split {
+        Some(sp) => Some(sp.halves(idx, e, &reps, maps_read.as_ref(), key)?),
+        None => None,
+    };
+    let mut split_stack = None;
+    let mut measured = None;
+    if let Some((first, second)) = split {
+        let acquired = std::mem::replace(&mut reps.reps[0], first);
+        let second = std::rc::Rc::new(second);
+        if o.stack {
+            split_stack = Some(vec![second]);
+        } else {
+            tgt = Some(Served::Own(second));
+        }
+        measured = m.split.as_ref().filter(|sp| sp.measured).map(|_| acquired);
     }
     let tgt_view = match &tgt {
         Some(Served::Input) => Some(reps.input()),
         Some(Served::Own(t)) => Some(t.as_slice()),
         None => None,
     };
-    let ex = extras(&reps, o, tgt_view)?;
+    let mut ex = extras(&reps, o, tgt_view)?;
+    if split_stack.is_some() {
+        ex.stack = split_stack;
+    }
     let rss = o.rss && reps.coils.is_some();
     if o.rss && o.pe_last.is_some() && reps.coils.is_none() {
         // The owner drops `acquired_pe_support` here without notice (rule 3: raise instead).
@@ -302,6 +326,10 @@ where
             slots.push((flag.1.clone(), Slot::Meta(Meta::Bool(flag.2))));
             order.push(flag.1.clone());
         }
+    }
+    if let Some(z) = &measured {
+        put("input_measured", z.as_slice(), &mut slots)?;
+        order.push("input_measured".into());
     }
     for (name, slot) in maps {
         order.push(name.clone());
@@ -439,6 +467,8 @@ fn rep_paths<'e>(e: &'e Entry, role: &str) -> Vec<&'e str> {
 pub struct M4Raw {
     pub(super) options: Options,
     pub(super) plan: PrecisionPlan,
+    /// `r2r` / `nullspace_r2r`: how the input repetition is split.
+    split: Option<super::m4raw_split::Split>,
     /// The cross-contrast route (`single_contrast=False`): the layout of the pair.
     cross: Option<super::m4raw_cross::Layout>,
     substitute: bool,
@@ -503,6 +533,7 @@ impl Family for M4Raw {
         let plan = o.precision()?;
         let options = Options::parse(o)?;
         Ok(M4Raw {
+            split: super::m4raw_split::Split::parse(o, &options)?,
             cross: super::m4raw_cross::Layout::parse(o, &options)?,
             options,
             plan,
@@ -513,7 +544,7 @@ impl Family for M4Raw {
     }
 
     fn draws(&self) -> bool {
-        self.options.draw != InputDraw::First
+        self.options.draw != InputDraw::First || self.split.is_some()
     }
 
     fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {

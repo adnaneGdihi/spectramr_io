@@ -75,7 +75,10 @@ pub const M4RAW: Planned = Planned {
             "cross_contrast_unread",
             "the cross-contrast route with {value} (the owner reads it nowhere there)",
         ),
-        ("split_target_mode", "target_mode={value}"),
+        (
+            "nullspace_maps_estimate",
+            "target_mode={value} without coil_maps_root (the owner runs ESPIRiT per item)",
+        ),
         (
             "coil_maps_missing",
             "coil_maps_missing={value} (ESPIRiT runs per item in the owner)",
@@ -87,8 +90,8 @@ pub const M4RAW: Planned = Planned {
         ),
         (
             "noise_covariance_fit",
-            "the published noise_covariance without noise_covariance_root (the owner fits it \
-             per worker)",
+            "noise_covariance={value} without noise_covariance_root (the owner fits it per \
+             worker)",
         ),
         (
             "snapshot_records",
