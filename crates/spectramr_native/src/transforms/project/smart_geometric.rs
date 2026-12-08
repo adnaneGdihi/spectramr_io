@@ -21,13 +21,13 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::interp::bilinear::{Lerp, bilinear, check_sizes, nearest_taps};
 use super::super::super::kernels::math::gather::identity_maps;
-use super::super::super::kernels::math::pad::PadMode;
+use super::super::super::kernels::math::pad::centred_fit_map;
 use super::super::super::kernels::math::permute::permute_threads;
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::image::Kind;
 use super::super::super::sample::layout::{join_pairs, split_pairs};
 use super::super::super::sample::subject::Subject;
-use super::super::stage::crop_pad::{cropped, gathered, padded};
+use super::super::stage::crop_pad::gathered;
 use super::super::stage::{Stage, StageCtx, put};
 use num_complex::Complex;
 
@@ -144,28 +144,13 @@ fn nearest_image(x: &Array<'_>, target: [usize; 2], t: usize) -> Result<Array<'s
     gathered(x, maps, &vec![0; x.itemsize()], t)
 }
 
-/// The owner's centre pad (zeros) then centre crop of axes 1 and 2.
+/// The owner's centre pad (zeros) then centre crop of axes 1 and 2, as one gather.
 fn crop_or_pad(x: &Array<'_>, [th, tw]: [usize; 2], t: usize) -> Result<Array<'static>> {
     let s = x.shape();
-    let pad = |n: usize, m: usize| m.saturating_sub(n);
-    let (ph, pw) = (pad(s[1], th), pad(s[2], tw));
-    let x = if ph > 0 || pw > 0 {
-        padded(
-            x,
-            [ph / 2, ph - ph / 2, pw / 2, pw - pw / 2, 0, 0],
-            PadMode::Constant,
-            0.0,
-            t,
-        )?
-    } else {
-        cropped(x, [0; 6], t)?
-    };
-    let (h, w) = (x.shape()[1], x.shape()[2]);
-    if h <= th && w <= tw {
-        return Ok(x);
-    }
-    let (sh, sw) = ((h - th) / 2, (w - tw) / 2);
-    cropped(&x, [sh, h - th - sh, sw, w - tw - sw, 0, 0], t)
+    let mut maps = identity_maps(s);
+    maps[1] = centred_fit_map(s[1], th);
+    maps[2] = centred_fit_map(s[2], tw);
+    gathered(x, maps, &vec![0; x.itemsize()], t)
 }
 
 impl Stage for SmartGeometric {
