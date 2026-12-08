@@ -52,8 +52,10 @@ pub(super) fn opts_of(options: Option<&Bound<'_, PyDict>>) -> PyResult<Vec<(Stri
     Ok(opts)
 }
 
-/// The owner's recorded draws by name: float32 arrays, or float64 for a float64 draw.
-pub(super) fn draws_of(draws: Option<&Bound<'_, PyDict>>) -> PyResult<Draws> {
+/// The owner's recorded draws by name, float32 and float64 apart.
+pub(super) type NamedDraws = (Vec<(String, Vec<f32>)>, Vec<(String, Vec<f64>)>);
+
+pub(super) fn named_draws_of(draws: Option<&Bound<'_, PyDict>>) -> PyResult<NamedDraws> {
     let (mut given, mut given64) = (Vec::new(), Vec::new());
     for (k, v) in draws.into_iter().flat_map(|d| d.iter()) {
         let name = k.extract::<String>()?;
@@ -64,6 +66,12 @@ pub(super) fn draws_of(draws: Option<&Bound<'_, PyDict>>) -> PyResult<Draws> {
         let a: PyReadonlyArrayDyn<'_, f32> = v.extract()?;
         given.push((name, a.as_array().iter().copied().collect()));
     }
+    Ok((given, given64))
+}
+
+/// The owner's recorded draws by name: float32 arrays, or float64 for a float64 draw.
+pub(super) fn draws_of(draws: Option<&Bound<'_, PyDict>>) -> PyResult<Draws> {
+    let (given, given64) = named_draws_of(draws)?;
     Ok(Draws::new(given).with_f64(given64))
 }
 

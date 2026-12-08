@@ -387,6 +387,11 @@ pub fn check_name(source: Source, name: &str) -> Result<()> {
     table::lookup(source, name).map(|_| ())
 }
 
+/// Whether `(source, name)` declares the named input (`table::needs`); the twin declares none.
+pub fn reads_input(source: Source, name: &str, input: &str) -> Result<bool> {
+    table::lookup(source, name).map(|op| op.inputs.contains(&input))
+}
+
 /// Degrade `x` into `out` with `call.name` of `call.source` at `call.theta`.
 pub fn apply(
     call: &Call,
