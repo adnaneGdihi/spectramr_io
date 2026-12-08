@@ -460,7 +460,8 @@ fn rep_paths<'e>(e: &'e Entry, role: &str) -> Vec<&'e str> {
 }
 
 /// `M4RawRepetitionDataset`'s single-contrast route: its target and extras options and precision
-/// plan. Nothing is derived at build: the owner's record pass reads the header shapes.
+/// plan. The owner's record pass reads the header shapes; `derive` adds each linked file's
+/// `kspace` storage layout for the read plan.
 pub struct M4Raw {
     pub(super) options: Options,
     pub(super) plan: PrecisionPlan,
@@ -538,6 +539,11 @@ impl Family for M4Raw {
                 && o.flag("substitute_unreadable_groups")?,
             shifts: ShiftMemo::default(),
         })
+    }
+
+    fn derive(&self, entries: &mut [Entry]) -> Result<()> {
+        let roles = ["rep", "source", "target"];
+        super::read_layout::derive_layouts(entries, &roles, "kspace")
     }
 
     fn draws(&self) -> bool {
