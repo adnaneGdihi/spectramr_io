@@ -9,7 +9,8 @@ use super::super::super::sample::array::Array;
 use super::super::super::sample::layout::PeAxis;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::sample::{Domain as ImageDomain, Image, Kind};
-use super::super::stage::{DrawKey, Missing, Stage, StageCtx};
+use super::super::stage::Stage;
+use super::super::testkit::ctx;
 use super::operator_consistent::{Given, OperatorConsistent};
 use super::operator_sim::{Element, Group, apply_element};
 use num_complex::Complex;
@@ -29,19 +30,6 @@ pub(super) fn normals(n: usize, seed: u64) -> Vec<f32> {
 
 fn image(a: Array<'static>) -> Entry<'static> {
     Entry::Image(Image::held(a, EYE, Kind::Scalar, ImageDomain::Image).unwrap())
-}
-
-pub(super) fn ctx(scope: bool, threads: usize) -> StageCtx {
-    let key = DrawKey {
-        root: "7".into(),
-        pass: 0,
-        sample: "s".into(),
-    };
-    StageCtx::new(
-        if scope { Ok(key) } else { Err(Missing::Scope) },
-        0,
-        threads,
-    )
 }
 
 /// `(C, W, H, D)` complex maps (zero on the first W column), interleaved k-space, a magnitude.

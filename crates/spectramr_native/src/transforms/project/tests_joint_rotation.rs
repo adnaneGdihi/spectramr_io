@@ -8,7 +8,8 @@ use super::super::super::rng::Stream;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::sample::{Domain as ImageDomain, Image, Kind};
-use super::super::stage::{DrawKey, Missing, Stage, StageCtx};
+use super::super::stage::Stage;
+use super::super::testkit::ctx;
 use super::joint_rotation::{Element, JointRotation};
 use num_complex::Complex;
 
@@ -35,19 +36,6 @@ pub(super) fn subject(entries: Vec<(&str, Array<'static>, Kind)>) -> Subject<'st
         .collect();
     e.push(("file_id".into(), Entry::Meta(Meta::Str("scan".into()))));
     Subject::new(e).unwrap()
-}
-
-pub(super) fn ctx(scope: bool, threads: usize) -> StageCtx {
-    let key = DrawKey {
-        root: "7".into(),
-        pass: 0,
-        sample: "s".into(),
-    };
-    StageCtx::new(
-        if scope { Ok(key) } else { Err(Missing::Scope) },
-        0,
-        threads,
-    )
 }
 
 pub(super) fn stage(se2: bool, max_shift_px: i64, given: Option<Element>) -> JointRotation {

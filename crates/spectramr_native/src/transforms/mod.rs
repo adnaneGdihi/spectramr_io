@@ -27,4 +27,6 @@ pub mod stage_kinds;
 pub mod warp;
 
 #[cfg(test)]
+mod testkit;
+#[cfg(test)]
 mod tests;

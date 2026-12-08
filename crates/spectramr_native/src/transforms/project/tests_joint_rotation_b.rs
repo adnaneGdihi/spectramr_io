@@ -3,8 +3,9 @@
 use super::super::super::sample::Kind;
 use super::super::super::sample::array::Array;
 use super::super::stage::Stage;
+use super::super::testkit::ctx;
 use super::joint_rotation::{Element, JointRotation};
-use super::tests_joint_rotation::{ctx, stage, subject, values};
+use super::tests_joint_rotation::{stage, subject, values};
 use num_complex::Complex;
 
 #[test]

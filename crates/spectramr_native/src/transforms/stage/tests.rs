@@ -2,10 +2,11 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::sample::{Domain, Image, Kind};
+use super::super::testkit;
 use super::chain::{Gate, Host, Node};
 use super::flip::RandomFlip;
 use super::intensity::{Noise, RandomNoise};
-use super::{DrawKey, Missing, PerImage, Select, StageCtx};
+use super::{Missing, PerImage, Select, StageCtx};
 
 fn subject() -> Subject<'static> {
     let image = |kind| {
@@ -26,12 +27,7 @@ fn subject() -> Subject<'static> {
 }
 
 fn ctx() -> StageCtx {
-    let key = DrawKey {
-        root: "7".into(),
-        pass: 0,
-        sample: "s".into(),
-    };
-    StageCtx::new(Ok(key), 0, 1)
+    testkit::ctx(true, 1)
 }
 
 struct Owned(Subject<'static>);

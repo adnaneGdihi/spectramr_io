@@ -3,7 +3,8 @@
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::super::sample::{Domain, Image, Kind};
-use super::super::stage::{DrawKey, Stage, StageCtx};
+use super::super::stage::{Stage, StageCtx};
+use super::super::testkit;
 use super::bookkeeping::{
     KSpaceToInput, RefuseSpatialAugmentationOfPaddedSlice, StampAcquiredExtent,
 };
@@ -31,12 +32,7 @@ fn complex(c: usize) -> Image<'static> {
 }
 
 fn ctx() -> StageCtx {
-    let key = DrawKey {
-        root: "7".into(),
-        pass: 0,
-        sample: "s".into(),
-    };
-    StageCtx::new(Ok(key), 0, 1)
+    testkit::ctx(true, 1)
 }
 
 #[test]
