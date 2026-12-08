@@ -1,10 +1,14 @@
-//! The plane's declaration listing (`table`) and the check of a serialised `PlaneSpec` against it
-//! (`spec`). Pure Rust: the binding in `py/plane_spec.rs` raises a refusal as `PlaneRefused`.
+//! The plane's declaration listing (`table`), the check of a serialised `PlaneSpec` against it
+//! (`spec`), and the read plan of a built index (`read_plan`). Pure Rust: the binding in
+//! `py/plane_spec.rs` raises a refusal as `PlaneRefused`.
 
+pub mod read_plan;
 pub mod rules;
 pub mod spec;
 pub mod table;
 
+#[cfg(test)]
+mod read_plan_tests;
 #[cfg(test)]
 mod tests;
 
