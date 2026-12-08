@@ -1,5 +1,6 @@
 //! Lossless PNG encoding for snapshots (8/16-bit grey, RGB, RGBA); writes exactly the path given. Defaults and their size evidence: `tests/test_writers.py`.
 
+use super::names::{List, Names};
 use png::{BitDepth, ColorType, Compression, Filter};
 
 pub enum Pixels<'a> {
@@ -7,26 +8,32 @@ pub enum Pixels<'a> {
     U16(&'a [u16]),
 }
 
+const COMPRESSION: Names<Compression> = Names::pairs(
+    &[
+        ("fast", Compression::Fast),
+        ("default", Compression::Balanced),
+        ("best", Compression::High),
+    ],
+    "compression must be one of {legal}; got {name:?}",
+    List::Plain,
+);
+
+const FILTER: Names<Filter> = Names::pairs(
+    &[
+        ("none", Filter::NoFilter),
+        ("sub", Filter::Sub),
+        ("adaptive", Filter::Adaptive),
+    ],
+    "filter must be one of {legal}; got {name:?}",
+    List::Plain,
+);
+
 pub fn compression(name: &str) -> Result<Compression, String> {
-    match name {
-        "fast" => Ok(Compression::Fast),
-        "default" => Ok(Compression::Balanced),
-        "best" => Ok(Compression::High),
-        _ => Err(format!(
-            "compression must be one of fast, default, best; got {name:?}"
-        )),
-    }
+    COMPRESSION.parse(name).map_err(|r| r.to_string())
 }
 
 pub fn filter(name: &str) -> Result<Filter, String> {
-    match name {
-        "none" => Ok(Filter::NoFilter),
-        "sub" => Ok(Filter::Sub),
-        "adaptive" => Ok(Filter::Adaptive),
-        _ => Err(format!(
-            "filter must be one of none, sub, adaptive; got {name:?}"
-        )),
-    }
+    FILTER.parse(name).map_err(|r| r.to_string())
 }
 
 /// `(height, width, colour)` for (H, W), (H, W, 1), (H, W, 3) or (H, W, 4).

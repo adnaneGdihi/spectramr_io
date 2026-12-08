@@ -4,6 +4,7 @@
 //! `fftc_inplace` take any strictly increasing axes and `convention` = "centred" | "torchio".
 //! `fourier_shift_inplace` and `shift_kspace_inplace` are `kernels/shift` on the last two axes.
 
+use super::super::core::names::{List, Names};
 use super::super::kernels::fft::{self, Conv, Dir, FftReal};
 use super::super::kernels::math::Real;
 use super::super::kernels::shift;
@@ -17,14 +18,14 @@ use numpy::{
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 
+const CONVENTIONS: Names<Conv> = Names::pairs(
+    &[("centred", Conv::Centred), ("torchio", Conv::TorchIo)],
+    "convention {name:?} is not one of {legal}",
+    List::Brackets,
+);
+
 fn conv_of(name: &str) -> PyResult<Conv> {
-    match name {
-        "centred" => Ok(Conv::Centred),
-        "torchio" => Ok(Conv::TorchIo),
-        _ => Err(PyValueError::new_err(format!(
-            "convention {name:?} is not one of ['centred', 'torchio']"
-        ))),
-    }
+    CONVENTIONS.parse(name).map_err(|r| err(r.into()))
 }
 
 fn dir_of(inverse: bool) -> Dir {
