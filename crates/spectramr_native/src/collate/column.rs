@@ -12,10 +12,11 @@ use super::super::core::error::{Error, Result};
 use super::super::core::shape::numel;
 use super::super::core::shape::permuted_shape;
 use super::super::kernels::math::gather::FILL;
+use super::super::kernels::math::gather::gather_bytes;
 use super::super::kernels::math::pad::PadMode;
+use super::super::kernels::math::permute::permute_bytes;
 use super::super::kernels::math::stack::stack_threads;
-use super::super::sample::layout::permute_bytes;
-use super::super::transforms::spatial::{gather_bytes, out_shape};
+use super::super::transforms::spatial::out_shape;
 
 /// Per-axis source indices; [`FILL`] writes the fill element.
 pub type Maps = Vec<Vec<isize>>;
@@ -118,11 +119,6 @@ impl Column {
 /// Maps padding `shape` by `widths` with a constant (`F.pad(mode="constant")`'s placement).
 pub fn pad_maps(shape: &[usize], widths: &[(usize, usize)]) -> Result<Maps> {
     super::super::kernels::math::pad::pad_maps(shape, widths, PadMode::Constant)
-}
-
-/// The identity map of every axis of `shape`.
-pub fn identity(shape: &[usize]) -> Maps {
-    shape.iter().map(|&n| (0..n as isize).collect()).collect()
 }
 
 /// The bytes of `value` as one element of `dt`, cast as the owner's pad casts it.

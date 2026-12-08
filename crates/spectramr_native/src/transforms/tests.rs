@@ -1,8 +1,9 @@
 use super::super::kernels::math::elementwise::CHUNK;
+use super::super::kernels::math::gather::gather_bytes;
 use super::super::kernels::math::pad::PadMode;
 use super::super::rng::Stream;
 use super::intensity::{add_noise, bias_field, gamma, multiply_field, znorm};
-use super::spatial::{crop, flip, gather_bytes, out_shape, pad};
+use super::spatial::{crop, flip, out_shape, pad};
 
 fn ramp(n: usize) -> Vec<f32> {
     (0..n).map(|i| i as f32).collect()

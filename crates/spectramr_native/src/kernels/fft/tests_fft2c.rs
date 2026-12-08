@@ -31,7 +31,7 @@ fn same<T: FftReal>(x: Vec<Complex<T>>, dims: [usize; 4], bits: impl Fn(T) -> u6
             let mut kept = x.clone();
             transform_threads(None, &mut kept, &dims, &[1, 2], dir, Conv::Centred, t).unwrap();
             // The out-of-place form `coils::kspace::fft_hw(Some(x))` used before it folded in here.
-            let mut moved = vec![Complex::new(T::of(0.0), T::of(0.0)); x.len()];
+            let mut moved = vec![Complex::new(T::ZERO, T::ZERO); x.len()];
             transform_threads(Some(&x), &mut moved, &dims, &[1, 2], dir, Conv::Centred, t).unwrap();
             let b = |v: &[Complex<T>]| -> Vec<(u64, u64)> {
                 v.iter().map(|z| (bits(z.re), bits(z.im))).collect()

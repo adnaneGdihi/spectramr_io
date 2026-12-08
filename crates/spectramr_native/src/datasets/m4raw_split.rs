@@ -21,8 +21,8 @@ use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::FftReal;
 use super::super::kernels::math::Real;
 use super::super::rng::Stream;
+use super::super::sample::Array;
 use super::super::sample::array::PlaneElem;
-use super::super::sample::{Array, Meta};
 use super::family::Key;
 use super::index::Entry;
 use super::m4raw_draw::seed;
@@ -164,8 +164,7 @@ fn pe_support<T: Real>(y: &[Complex<T>], w: usize) -> Result<Vec<bool>> {
 /// The entry's derived `(C, C, 2)` float64 matrix `name`, row-major; a coil-count mismatch raises
 /// the sampler's text (`r2r`) or the whitener's.
 fn matrix(e: &Entry, name: &str, coils: usize, r2r: bool) -> Result<Vec<Z>> {
-    let Some((_, Meta::Floats { shape, values, .. })) = e.derived.iter().find(|(k, _)| k == name)
-    else {
+    let Some((shape, values)) = e.derived_floats(name) else {
         return Err(Error::Value(format!("{}: no derived {name}", e.path)));
     };
     let [a, b, 2] = shape[..] else {

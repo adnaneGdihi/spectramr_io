@@ -19,7 +19,7 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::math::Real;
 use super::super::super::sample::array::Array;
-use super::super::super::sample::cast::magnitude;
+use super::super::super::sample::cast;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::stage::{Stage, StageCtx, put};
@@ -154,7 +154,15 @@ pub(super) fn set_coil_maps(
         .transpose()?;
     match magnitude {
         Some(true) => put(s, MAGNITUDE_MAPS, unit.clone())?,
-        Some(false) => put(s, MAGNITUDE_MAPS, abs(&unit, threads)?)?,
+        Some(false) => {
+            if !unit.dtype().is_complex() {
+                return Err(Error::Type(format!(
+                    "maps must be complex, not {}",
+                    unit.dtype().name()
+                )));
+            }
+            put(s, MAGNITUDE_MAPS, cast::magnitude(&unit, threads)?)?
+        }
         None => {}
     }
     put(s, key, unit)
@@ -237,17 +245,6 @@ pub(super) fn unit_rss(maps: &Array<'_>, threads: usize) -> Result<Array<'static
         unit_coil_rss_threads(maps.view::<T>()?, shape, eps, &mut out, threads)?;
         Array::owned(sh, out)
     })
-}
-
-/// `|x|` of complex maps (`unit.abs()`).
-fn abs(x: &Array<'_>, threads: usize) -> Result<Array<'static>> {
-    if !x.dtype().is_complex() {
-        return Err(Error::Type(format!(
-            "maps must be complex, not {}",
-            x.dtype().name()
-        )));
-    }
-    magnitude(x, threads)
 }
 
 /// `cov * (keep[:, None] & keep[None, :])`.

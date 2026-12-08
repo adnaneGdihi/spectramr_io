@@ -213,8 +213,3 @@ pub fn stats() -> Stats {
         ..i.stats
     })
 }
-
-/// Empty the state when this process is a fork child that has not touched it yet.
-pub fn reset_if_forked() {
-    with(|_| ());
-}

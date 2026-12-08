@@ -16,17 +16,19 @@
 //! counts. Peak memory: the band, `(N - 2)^3` float64 values.
 
 use super::super::core::error::{Error, Result};
+use super::super::kernels::fft::FftReal;
 use super::super::kernels::linalg::chol::{cholesky_band, solve_band};
+use super::super::kernels::math::Real;
 use super::super::sample::precision::PrecisionPlan;
 use super::family::{Family, Key};
-use super::grf::{Num, grf_2d, noise};
+use super::grf::{grf_2d, noise};
 use super::index::Entry;
 use super::item::Item;
 use super::options::Options;
 use super::pde_item::{Grf, arrays, pde_item};
 
 /// `_darcy_solve(a, f_const)` of the `(n, n)` field `a` in the compute dtype `T`.
-pub fn solve<T: Num>(a: &[T], n: usize, f_const: f64) -> Result<Vec<T>> {
+pub fn solve<T: FftReal>(a: &[T], n: usize, f_const: f64) -> Result<Vec<T>> {
     if n < 3 || a.len() != n * n {
         return Err(Error::Value(format!(
             "DarcyDataset: a {n} x {n} grid ({} values) has no interior node",
@@ -34,8 +36,9 @@ pub fn solve<T: Num>(a: &[T], n: usize, f_const: f64) -> Result<Vec<T>> {
         )));
     }
     let h = 1.0 / (n - 1) as f64;
-    let h2 = T::of(h.powf(2.0));
-    let half = T::of(0.5);
+    let at = <T as Real>::from_f64;
+    let h2 = at(h.powf(2.0));
+    let half = at(0.5);
     let ap: Vec<T> = a.iter().map(|&x| x.exp()).collect();
     let (m, p) = (n - 2, n - 2);
     let w = p + 1;
@@ -63,10 +66,10 @@ pub fn solve<T: Num>(a: &[T], n: usize, f_const: f64) -> Result<Vec<T>> {
     let l = cholesky_band(&band, m * m, p)?;
     let mut x = vec![f_const; m * m];
     solve_band(&l, m * m, p, &mut x);
-    let mut u = vec![T::of(0.0); n * n];
+    let mut u = vec![T::ZERO; n * n];
     for i in 0..m {
         for j in 0..m {
-            u[(i + 1) * n + j + 1] = T::of(x[i * m + j]);
+            u[(i + 1) * n + j + 1] = at(x[i * m + j]);
         }
     }
     Ok(u)
@@ -81,7 +84,7 @@ pub struct Darcy {
 
 impl Darcy {
     /// `(a, u)` of the owner's seed `seed` in the compute dtype `T`.
-    pub fn pair<T: Num>(&self, seed: i64) -> Result<(Vec<T>, Vec<T>)> {
+    pub fn pair<T: FftReal>(&self, seed: i64) -> Result<(Vec<T>, Vec<T>)> {
         let n = self.grf.n;
         let z = noise::<T>(seed, "darcy", n * n)?;
         let a = grf_2d(&z, n, self.grf.length_scale, self.grf.smoothness)?;

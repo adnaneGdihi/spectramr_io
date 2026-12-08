@@ -64,6 +64,18 @@ impl PadMode {
     }
 }
 
+/// One axis of a centred fit of `src` to `dst`, zeros where padded: the odd voxel goes AFTER the
+/// kept window (`floor` before); `crop_or_pad::Plan::centred` puts it first (`ceil` before).
+pub fn centred_fit_map(src: usize, dst: usize) -> Vec<isize> {
+    let (start, pad) = (src.saturating_sub(dst) / 2, dst.saturating_sub(src) / 2);
+    (0..dst)
+        .map(|j| match (j + start).checked_sub(pad) {
+            Some(k) if k < src => k as isize,
+            _ => FILL,
+        })
+        .collect()
+}
+
 /// The source index of every output position along one axis of length `n` padded by
 /// `(before, after)`; [`FILL`] where a fill mode writes its constant.
 pub fn pad_map(

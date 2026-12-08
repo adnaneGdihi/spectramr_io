@@ -68,7 +68,7 @@ fn draws(s: &Subject<'_>, ctx: &StageCtx, st: &Sim2Rank) -> Result<(f64, i128)> 
 
 /// Index of voxel `[c, w, h, d]` of a `(C, W, H, D)` image of `dims` in the canonical
 /// `(D, C, PE, RO)` layout (`PE` is `W` when `pe_w`, else `H`).
-fn canon_index(dims: [usize; 4], pe_w: bool, [c, w, h, d]: [usize; 4]) -> usize {
+pub(super) fn canon_index(dims: [usize; 4], pe_w: bool, [c, w, h, d]: [usize; 4]) -> usize {
     let [c_n, w_n, h_n, _] = dims;
     let (p, r, p_len, r_len) = if pe_w {
         (w, h, w_n, h_n)
@@ -79,7 +79,7 @@ fn canon_index(dims: [usize; 4], pe_w: bool, [c, w, h, d]: [usize; 4]) -> usize 
 }
 
 /// The canonical copy of `src` (`(C, W, H, D)` in `dims`).
-fn to_canon<T: Copy + Default>(src: &[T], dims: [usize; 4], pe_w: bool) -> Vec<T> {
+pub(super) fn to_canon<T: Copy + Default>(src: &[T], dims: [usize; 4], pe_w: bool) -> Vec<T> {
     let [c_n, w_n, h_n, d_n] = dims;
     let mut out = vec![T::default(); src.len()];
     for c in 0..c_n {
@@ -96,7 +96,7 @@ fn to_canon<T: Copy + Default>(src: &[T], dims: [usize; 4], pe_w: bool) -> Vec<T
 }
 
 /// The inverse of [`to_canon`].
-fn from_canon<T: Copy + Default>(src: &[T], dims: [usize; 4], pe_w: bool) -> Vec<T> {
+pub(super) fn from_canon<T: Copy + Default>(src: &[T], dims: [usize; 4], pe_w: bool) -> Vec<T> {
     let [c_n, w_n, h_n, d_n] = dims;
     let mut out = vec![T::default(); src.len()];
     for c in 0..c_n {

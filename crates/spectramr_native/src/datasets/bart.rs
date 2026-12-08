@@ -10,6 +10,7 @@
 //! allclose (FFT; measured in `test_bart.py`); bitwise across thread counts. Peak memory: three
 //! complex arrays of the payload's size plus the outputs.
 
+use super::super::coils::kspace::coil_rss;
 use super::super::core::cfl::Cfl;
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
@@ -17,7 +18,7 @@ use super::super::core::scoped_par;
 use super::super::kernels::fft::{Dir, FftReal, fft2c};
 use super::super::kernels::math::Real;
 use super::super::kernels::math::permute::permute_threads;
-use super::super::kernels::math::reduce::{Magnitude, rss_threads};
+use super::super::kernels::math::reduce::Magnitude;
 use super::super::sample::array::PlaneElem;
 use super::super::sample::layout::complex_to_channel_stacked;
 use super::super::sample::precision::PrecisionPlan;
@@ -39,7 +40,7 @@ pub const ROLES: [&str; 11] = [
 ];
 
 /// Real types the recon runs in.
-pub trait Precision: Real + FftReal + PlaneElem {
+pub trait Precision: FftReal + PlaneElem {
     fn acos(self) -> Self;
 }
 impl Precision for f32 {
@@ -196,13 +197,7 @@ impl Bart {
         fft2c(&mut img, (h, w, 1), Dir::Inverse, t)?;
         // Coil is the first canonical role, so it leads the recon's axes when present.
         let mag: Vec<T> = match self.at("coil") {
-            Some(_) => {
-                let c = shape[0];
-                let post = img.len() / c.max(1);
-                let mut out = vec![T::ZERO; post];
-                rss_threads(&img, &[1, c, post], 1, &mut out, t)?;
-                out
-            }
+            Some(_) => coil_rss(&img, shape[0], T::ZERO, t)?,
             None => img.iter().map(|z| z.magnitude()).collect(),
         };
         drop(img);

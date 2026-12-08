@@ -23,7 +23,6 @@
 //! without a phase rotation or `rss`; allclose with them. Peak memory: the group's repetitions
 //! plus the served tensors.
 
-use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::reader::{as_bytes, cast};
 use super::super::kernels::fft::FftReal;
@@ -34,7 +33,6 @@ use super::super::sample::array::PlaneElem;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
 use super::super::transforms::project::acquired;
-use super::coil::as_float;
 use super::family::{Family, Key};
 use super::held::held_kspace;
 use super::index::{Entry, Index};
@@ -44,7 +42,9 @@ use super::m4raw_draw::{InputDraw, draw};
 use super::m4raw_registration::{ShiftMemo, group_shifts, window};
 use super::m4raw_target::{Options, Reps, Served, extras, target};
 use super::options::Options as Opts;
-use super::steps::{Linked, Missing, read, read_links, stamp};
+use super::steps::{
+    Linked, Missing, by_complex, float_image, insert_before, read, read_links, stamp,
+};
 use num_complex::Complex;
 
 /// The owner's `_SkipSampleError`: this item's group cannot be read.
@@ -65,6 +65,31 @@ pub(super) fn held(
     let mut s = vec![1];
     s.extend_from_slice(a.shape());
     a.reshaped(&s)
+}
+
+/// Repetition `path` of `e`: its `kspace` (the entry's slice) read and held as complex.
+pub(super) fn read_rep(
+    path: &str,
+    e: &Entry,
+    plan: &PrecisionPlan,
+) -> Result<Option<Array<'static>>> {
+    read(path, e.slice, "kspace").and_then(|a| a.map(|a| held(a, e.slice, plan)).transpose())
+}
+
+/// `z` `(S, C, H, W)` served as `(2C, H, W, S)` reals, after the phase-referenced coil RSS (one
+/// coil) when `rss`; with the shape served.
+pub(super) fn served<T>(z: &[Complex<T>], s4: [usize; 4], rss: bool) -> Result<(Vec<T>, [usize; 4])>
+where
+    T: FftReal + Real + PlaneElem,
+    Complex<T>: Magnitude<R = T> + PlaneElem,
+{
+    if rss {
+        let k = super::super::coils::kspace::phase_reference_rss(z, s4, 1)?;
+        let s = [s4[0], 1, s4[2], s4[3]];
+        Ok((reps_stacked(&k, s)?, s))
+    } else {
+        Ok((reps_stacked(z, s4)?, s4))
+    }
 }
 
 /// `(S, C, H, W)` (or `(S, H, W)`) complex as `(2C, H, W, S)` real `[Re c0, Im c0, ..]`: one
@@ -240,36 +265,20 @@ where
         )));
     }
     let s4 = reps.shape4();
-    let served = |z: &[Complex<T>]| -> Result<(Vec<T>, [usize; 4])> {
-        if rss {
-            let k = super::super::coils::kspace::phase_reference_rss(z, s4, 1)?;
-            let s = [s4[0], 1, s4[2], s4[3]];
-            Ok((reps_stacked(&k, s)?, s))
-        } else {
-            Ok((reps_stacked(z, s4)?, s4))
-        }
-    };
+    let serve = |z: &[Complex<T>]| served(z, s4, rss);
     let mut slots: Vec<(String, Slot<'static>)> = Vec::new();
     let mut links = Vec::new();
     let mut order = Vec::new();
-    let image = |v: Vec<T>, shape: &[usize]| -> Result<Slot<'static>> {
-        let a = as_float(Array::owned(shape, v)?, plan)?;
-        Ok(Slot::Image(Image::new(
-            a,
-            None,
-            Kind::Scalar,
-            Domain::Image,
-        )?))
-    };
+    let image = |v: Vec<T>, shape: &[usize]| float_image(Array::owned(shape, v)?, plan);
     let put =
         |name: &str, z: &[Complex<T>], slots: &mut Vec<(String, Slot<'static>)>| -> Result<()> {
-            let (v, s) = served(z)?;
+            let (v, s) = serve(z)?;
             slots.push((name.into(), image(v, &[2 * s[1], s[2], s[3], s[0]])?));
             Ok(())
         };
     // The input is served once: its bytes also open the repetition stack or stand for a
     // target equal to it (a copy, never a second combine).
-    let (input, si) = served(reps.input())?;
+    let (input, si) = serve(reps.input())?;
     let ishape = [2 * si[1], si[2], si[3], si[0]];
     let mut stacked = None;
     let mut target_copy = None;
@@ -279,7 +288,7 @@ where
             parts.extend_from_slice(&input);
             let mut shape = ishape;
             for z in stack {
-                let (v, s) = served(z)?;
+                let (v, s) = serve(z)?;
                 shape[0] += 2 * s[1];
                 parts.extend(v);
             }
@@ -293,10 +302,9 @@ where
     links.push(Link::shared("measured_kspace", "input"));
     match (&tgt, stacked) {
         (_, Some((parts, shape))) => {
-            let a = as_float(Array::owned(&shape, parts)?, plan)?;
             slots.push((
                 "kspace_reps".into(),
-                Slot::Image(Image::new(a, None, Kind::Scalar, Domain::Image)?),
+                float_image(Array::owned(&shape, parts)?, plan)?,
             ));
             order.push("kspace_reps".into());
         }
@@ -338,24 +346,16 @@ where
     stamp(&mut slots, &mut order, &stamps(e, o, link)?);
     super::m4raw_stores::covariance(&mut slots)?;
     if let Some(last) = o.pe_last.filter(|_| rss) {
-        let at = order
-            .iter()
-            .position(|k| k == "slice_index")
-            .unwrap_or(order.len());
-        order.insert(at, "acquired_pe_support".into());
         let support = acquired_support(reps.input(), s4, last)?;
-        slots.push(("acquired_pe_support".into(), Slot::Image(support)));
+        let added = [("acquired_pe_support".into(), Slot::Image(support))];
+        insert_before(&mut slots, &mut order, "slice_index", added);
     }
     if let Some(source) = shift_source {
-        let at = order
-            .iter()
-            .position(|k| k == "slice_index")
-            .unwrap_or(order.len());
-        order.insert(at, "nex_shift_source".into());
-        slots.push((
+        let added = [(
             "nex_shift_source".into(),
             Slot::Meta(Meta::Str(source.into())),
-        ));
+        )];
+        insert_before(&mut slots, &mut order, "slice_index", added);
     }
     Ok(Item {
         subject: Subject::new(slots)?,
@@ -368,13 +368,10 @@ where
 
 /// Item `idx` of entry `e`.
 fn item(idx: usize, e: &Entry, m: &M4Raw, key: &Key) -> Result<Item> {
-    let plan = &m.plan;
-    let get = |p: &str| {
-        read(p, e.slice, "kspace").and_then(|a| a.map(|a| held(a, e.slice, plan)).transpose())
-    };
     if let Some(layout) = &m.cross {
         return super::m4raw_cross::item(idx, e, m, layout, key);
     }
+    let get = |p: &str| read_rep(p, e, &m.plan);
     let l = read_links(e, "rep", "kspace", Missing::Note, get)?;
     let contrast = match e.meta.iter().find(|(k, _)| k == "contrast") {
         Some((_, Meta::Str(c))) => c.as_str(),
@@ -389,11 +386,11 @@ fn item(idx: usize, e: &Entry, m: &M4Raw, key: &Key) -> Result<Item> {
             l.failures.join("; ")
         )));
     }
-    match l.arrays[0].dtype() {
-        DType::C64 => build::<f32>(idx, e, m, l, context, key),
-        DType::C128 => build::<f64>(idx, e, m, l, context, key),
-        d => Err(Error::Type(format!("M4Raw k-space held as {}", d.name()))),
-    }
+    by_complex!(
+        l.arrays[0].dtype(),
+        "M4Raw k-space held as",
+        |T| build::<T>(idx, e, m, l, context, key)
+    )
 }
 
 /// `_group_shifts` with no store: the loaded group's shifts in load order, estimated on the

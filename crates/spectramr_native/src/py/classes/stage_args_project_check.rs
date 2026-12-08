@@ -3,10 +3,13 @@
 //! unknown option name is refused.
 
 use super::super::super::coils::compress::Solver;
+use super::super::super::coils::dropout::{
+    keep_error, keep_ok, min_coils_error, min_coils_ok, probability_error, probability_ok,
+};
 use super::super::super::sample::pyrepr;
 use super::super::super::transforms::project::slice_profile::Profile;
 use super::super::super::transforms::stage_kinds::{StageKind as K, checked, options};
-use super::super::plane::refuse_unknown;
+use super::super::plane::{err, refuse_unknown};
 use super::stage_args::int;
 use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
@@ -55,17 +58,11 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
             knobs(kind, options)?;
             let (p, m) = (get(options, "probability")?, get(options, "min_coils")?);
             let pf: f64 = builtins.getattr("float")?.call1((&p,))?.extract()?;
-            if !(0.0..1.0).contains(&pf) {
-                return Err(PyValueError::new_err(format!(
-                    "coil_dropout probability must be in [0, 1), got {}.",
-                    p.str()?
-                )));
+            if !probability_ok(pf) {
+                return Err(err(probability_error(&p.str()?.to_string())));
             }
-            if int(&m)? < 1 {
-                return Err(PyValueError::new_err(format!(
-                    "coil_dropout min_coils must be >= 1, got {}.",
-                    m.str()?
-                )));
+            if !min_coils_ok(i128::from(int(&m)?)) {
+                return Err(err(min_coils_error(&m.str()?.to_string())));
             }
         }
         Some(K::CoilSubset) => {
@@ -75,16 +72,9 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
                 .try_iter()?
                 .map(|i| int(&i?))
                 .collect::<PyResult<_>>()?;
-            let unique = indices
-                .iter()
-                .enumerate()
-                .all(|(i, v)| !indices[..i].contains(v));
-            if indices.is_empty() || indices.iter().any(|&i| i < 0) || !unique {
+            if !keep_ok(&indices) {
                 let shown = builtins.getattr("list")?.call1((&keep,))?;
-                return Err(PyValueError::new_err(format!(
-                    "coil_subset keep must be unique indices >= 0, got {}.",
-                    shown.str()?
-                )));
+                return Err(err(keep_error(&shown.str()?.to_string())));
             }
             let reference = get(options, "reference")?;
             let known = match reference.extract::<String>() {

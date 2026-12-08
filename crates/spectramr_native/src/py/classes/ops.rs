@@ -9,11 +9,6 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 /// A copy of `x` in a new Rust buffer (the copy-on-write materialisation).
-#[pyfunction]
-fn plane_clone<'py>(x: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    clone_tensor(x)
-}
-
 pub fn clone_tensor<'py>(x: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let x = readable(x, "image data")?;
     let v = view(&x)?;
@@ -36,6 +31,5 @@ fn plane_affine_shift<'py>(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(plane_clone, m)?)?;
     m.add_function(wrap_pyfunction!(plane_affine_shift, m)?)
 }

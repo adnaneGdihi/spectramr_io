@@ -76,6 +76,19 @@ impl Entry {
             .find(|(r, _)| r == role)
             .map(|(_, p)| p.as_str())
     }
+
+    /// The derived value named `k`.
+    pub fn derived(&self, k: &str) -> Option<&Meta> {
+        self.derived.iter().find(|(n, _)| n == k).map(|(_, m)| m)
+    }
+
+    /// The derived float array `k`: its shape and row-major values.
+    pub fn derived_floats(&self, k: &str) -> Option<(&[usize], &[f64])> {
+        match self.derived(k)? {
+            Meta::Floats { shape, values, .. } => Some((shape, values)),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

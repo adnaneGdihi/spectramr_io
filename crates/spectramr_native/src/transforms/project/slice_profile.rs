@@ -18,10 +18,11 @@
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::conv::{ExtendMode, correlate1d_threads, pairwise_sum};
+use super::super::super::kernels::math::gather::identity_maps;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
-use super::super::spatial::{gather_bytes, out_shape};
+use super::super::stage::crop_pad::gathered;
 use super::super::stage::{Stage, StageCtx, put};
 use std::f64::consts::PI;
 
@@ -146,19 +147,9 @@ fn decimated(x: &Array<'_>, axis: usize, r: usize, t: usize) -> Result<Array<'st
         ));
     }
     let rep = z.div_ceil(kept);
-    let mut maps: Vec<Vec<isize>> = sh.iter().map(|&n| (0..n as isize).collect()).collect();
+    let mut maps = identity_maps(sh);
     maps[axis] = (0..z).map(|j| ((j / rep) * r) as isize).collect();
-    let mut out = Array::zeros_of(x.dtype(), &out_shape(&maps))?;
-    gather_bytes(
-        x.bytes(),
-        x.itemsize(),
-        sh,
-        &maps,
-        &vec![0; x.itemsize()],
-        out.bytes_mut()?,
-        t,
-    )?;
-    Ok(out)
+    gathered(x, maps, &vec![0; x.itemsize()], t)
 }
 
 impl Stage for SliceProfile {

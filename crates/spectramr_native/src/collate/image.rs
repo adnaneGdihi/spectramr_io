@@ -7,9 +7,10 @@
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
+use super::super::kernels::math::gather::identity_maps;
 use super::super::kernels::math::stack::{Stacked, stackable};
 use super::super::sample::pyrepr;
-use super::column::{Column, Place, fill_bytes, identity, pad_maps};
+use super::column::{Column, Place, fill_bytes, pad_maps};
 use super::finite::{self, Bad};
 
 /// `(before, after)` per axis of one padded item; `None` for an item already at the maximum.
@@ -212,7 +213,7 @@ pub fn repeat_records(plans: &mut [KeyPlan], item_shapes: &[Vec<Vec<usize>>], n:
             continue;
         }
         for (p, s) in col.places.iter_mut().zip(shapes) {
-            let mut maps = p.maps.take().unwrap_or_else(|| identity(s));
+            let mut maps = p.maps.take().unwrap_or_else(|| identity_maps(s));
             maps.insert(0, vec![0; depth]);
             p.view = Some(std::iter::once(1).chain(s.iter().copied()).collect());
             p.maps = Some(maps);

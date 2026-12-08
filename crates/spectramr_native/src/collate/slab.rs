@@ -8,8 +8,8 @@
 //! contiguous where the owner returns a strided view. Peak memory: plans only.
 
 use super::super::core::error::{Error, Result};
+use super::super::kernels::math::gather::identity_maps;
 use super::super::sample::pyrepr;
-use super::column::identity;
 use super::image::KeyPlan;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,7 +57,7 @@ fn middle(plan: &mut KeyPlan, shapes: &[Vec<usize>]) {
     if let KeyPlan::Tensor { col, .. } = plan {
         let mid = col.slot[3] / 2;
         for (p, s) in col.places.iter_mut().zip(shapes) {
-            let mut maps = p.maps.take().unwrap_or_else(|| identity(s));
+            let mut maps = p.maps.take().unwrap_or_else(|| identity_maps(s));
             maps[3] = vec![maps[3][mid]];
             p.maps = Some(maps);
         }

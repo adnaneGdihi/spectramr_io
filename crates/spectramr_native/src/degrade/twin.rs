@@ -7,7 +7,7 @@
 //! | stage | op and options |
 //! |---|---|
 //! | motion | `rigid_motion`, `max_translation_px = max_translation_mm s`, rotation scale `max_rotation s` (`s = motion_severity`, 1 mm voxels: the binder passes no spacing) |
-//! | b0_distortion | `b0_geometric_distortion`, `max_b0_strength = b0_strength`, `dwell_time = b0_dwell_time`, `sequence = "epi"` |
+//! | b0_distortion | `b0_geometric_distortion`, `max_b0_strength = b0_strength`, `dwell_time = b0_dwell_time`, `sequence = "epi"` (a plan: field scale, profile dwell and sequence) |
 //! | gradient_nonlinearity | `gradient_nonlinearity`, `max_severity = gradient_nonlinearity_severity` |
 //! | magic_angle | `magic_angle` with the `magic_angle_*` kwargs (markers off: the whole image is anatomy) |
 //! | b1 | `bias`'s field under the gain `sin(α clamp(1 + f32(b1_strength θ) cx cy, 0.3, 1.7)) / sin α`, `α = π/2` ([`level::bias_gain`]) |
@@ -37,6 +37,7 @@ use super::super::core::error::{Error, Result};
 use super::super::rng::{Item, Stream};
 use super::draws::Kind;
 use super::twin_kwargs::LEVELS;
+use super::twin_levels as lv;
 use super::{
     Applied, C32, Ctx, Opt, chemical, field_maps, geometric, geowarp, interference, level, magic,
     noise, phase, undersample, warp, windows,
@@ -55,7 +56,7 @@ pub(super) const B1_ALPHA: f64 = std::f64::consts::FRAC_PI_2;
 pub(super) const TISSUE_CLASS: &str = "msk";
 
 /// The stages in the order `_native_stages` applies them.
-const ORDER: [&str; 14] = [
+pub(super) const ORDER: [&str; 14] = [
     "motion",
     "b0_distortion",
     "gradient_nonlinearity",
@@ -86,9 +87,9 @@ fn stage_opts(ctx: &Ctx, stage: &str) -> Result<Vec<(String, Opt)>> {
     let l = |n| level(ctx, n);
     Ok(match stage {
         "b0_distortion" => vec![
-            num("max_b0_strength", l("b0_strength")?),
-            num("dwell_time", l("b0_dwell_time")?),
-            ("sequence".to_owned(), Opt::Str("epi".to_owned())),
+            num("max_b0_strength", l("b0_strength")? * lv::field_scale(ctx)?),
+            num("dwell_time", lv::dwell(ctx, l("b0_dwell_time")?)?),
+            ("sequence".to_owned(), lv::sequence(ctx)?),
         ],
         "gradient_nonlinearity" => vec![num("max_severity", l("gradient_nonlinearity_severity")?)],
         "magic_angle" => vec![
@@ -104,12 +105,17 @@ fn stage_opts(ctx: &Ctx, stage: &str) -> Result<Vec<(String, Opt)>> {
                 ),
             ),
         ],
-        "b0" => vec![num("max_strength", l("b0_strength")?)],
-        "gibbs" => vec![num("min_truncation_radius", l("gibbs_truncation")?)],
-        "chemical_shift" => vec![num(
-            "max_shift_pixels",
-            l("chemical_shift_hz")? * ctx.shape[3] as f64 * l("b0_dwell_time")?,
+        "b0" => vec![num(
+            "max_strength",
+            l("b0_strength")? * lv::field_scale(ctx)?,
         )],
+        "gibbs" => vec![num("min_truncation_radius", l("gibbs_truncation")?)],
+        "chemical_shift" => {
+            let own = l("chemical_shift_hz")? * ctx.shape[3] as f64 * l("b0_dwell_time")?;
+            let mut v = vec![num("max_shift_pixels", lv::chemical_px(ctx, own)?)];
+            v.extend(lv::fat_fraction(ctx)?);
+            v
+        }
         "eddy_current" => vec![num("linear_phase_scale", l("eddy_strength")?)],
         "spike_noise" => vec![num("max_probability", l("spike_probability")?)],
         _ => Vec::new(),
@@ -135,21 +141,40 @@ fn ordered(stages: &[&str]) -> Result<Vec<&'static str>> {
         .collect())
 }
 
-/// `stages` of the twin on `x` into `out` (complex, `ctx.shape`).
+/// `stages` of the twin on `x` into `out` (complex, `ctx.shape`), every stage at `ctx.theta`;
+/// the receiver noise stays at its clean anchor unless `noise` is among them.
 pub(super) fn chain(ctx: &Ctx, stages: &[&str], x: &[C32], out: &mut [C32]) -> Result<Applied> {
-    let run: Vec<&str> = ordered(stages)?;
+    let sched: Vec<(&str, f64)> = ordered(stages)?
+        .into_iter()
+        .map(|s| {
+            (
+                s,
+                if s != "noise" || stages.contains(&"noise") {
+                    ctx.theta
+                } else {
+                    0.0
+                },
+            )
+        })
+        .collect();
+    run(ctx, &sched, x, out)
+}
+
+/// The twin's stages in `sched` order, each at its own corruption factor (`_get_effective_cf`).
+pub(super) fn run(ctx: &Ctx, sched: &[(&str, f64)], x: &[C32], out: &mut [C32]) -> Result<Applied> {
+    let names: Vec<&str> = sched.iter().map(|(s, _)| *s).collect();
     let given: Vec<String> = ctx.draws.names().map(str::to_owned).collect();
     if let Some(k) = given.iter().find(|k| {
         let stage = k.split_once('.').map_or("", |(s, _)| s);
-        !run.contains(&stage)
+        !names.contains(&stage)
     }) {
         return Err(Error::Value(format!(
-            "unknown draw {k:?}: draws are named <stage>.<name> for the stages {run:?}"
+            "unknown draw {k:?}: draws are named <stage>.<name> for the stages {names:?}"
         )));
     }
     out.copy_from_slice(x);
     let n_noise = 2 * ctx.shape[0] as u64 * ctx.per_sample() as u64;
-    for stage in run {
+    for &(stage, theta) in sched {
         let draws = ctx.draws.scoped(stage);
         let opts = stage_opts(ctx, stage)?;
         let stream = match ctx.stream {
@@ -160,9 +185,8 @@ pub(super) fn chain(ctx: &Ctx, stages: &[&str], x: &[C32], out: &mut [C32]) -> R
             )?),
             None => None,
         };
-        let on = stage != "noise" || stages.contains(&"noise");
         let sub = Ctx {
-            theta: if on { ctx.theta } else { 0.0 },
+            theta,
             stream,
             opts: &opts,
             draws: &draws,
@@ -182,7 +206,7 @@ fn run_stage(sub: &Ctx, twin: &Ctx, stage: &str, buf: &mut [C32], n_noise: u64) 
     match stage {
         "motion" => {
             let s = level(twin, "motion_severity")?.max(0.0);
-            let px = level(twin, "max_translation_mm")? * s;
+            let px = level(twin, "max_translation_mm")? / lv::voxel_mm(twin)? * s;
             let opts = [num("max_translation_px", px)];
             let m = Ctx {
                 opts: &opts,
@@ -194,7 +218,7 @@ fn run_stage(sub: &Ctx, twin: &Ctx, stage: &str, buf: &mut [C32], n_noise: u64) 
         "gradient_nonlinearity" => gather(geowarp::gradient_nonlinearity, buf)?,
         "magic_angle" => _ = magic::magic_angle(sub, buf)?,
         "b1" => {
-            let s = (level(twin, "b1_strength")? * sub.theta) as f32;
+            let s = (level(twin, "b1_strength")? * sub.theta * lv::b1_scale(twin)?) as f32;
             let (alpha, den) = (B1_ALPHA as f32, B1_ALPHA.sin() as f32);
             level::bias_gain(sub, buf, "rand", |cx, cy| {
                 (alpha * (1.0 + s * (cx * cy)).clamp(0.3, 1.7)).sin() / den
@@ -214,7 +238,8 @@ fn run_stage(sub: &Ctx, twin: &Ctx, stage: &str, buf: &mut [C32], n_noise: u64) 
         )?,
         "noise" => {
             let u = sub.draw("u", Kind::Uniform, 1, 1)?.sample(0)?[0];
-            let (lo, hi) = (SNR_DB.0 as f32, SNR_DB.1 as f32);
+            let (lo, hi) = lv::snr(twin)?;
+            let (lo, hi) = (lo as f32, hi as f32);
             let target = lo + u * (hi - lo);
             let opts = [
                 num("snr_max_db", CLEAN_DB),
