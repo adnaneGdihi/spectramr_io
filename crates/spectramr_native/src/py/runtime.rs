@@ -4,6 +4,28 @@
 use super::core::scoped_par::{current, env_threads, set_threads};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
+
+pyo3::create_exception!(
+    spectramr_native,
+    NativeMklUnavailable,
+    PyRuntimeError,
+    "The `mkl` build cannot open Intel MKL or pin its settings; no kernel falls back."
+);
+
+/// `{"feature": False}` in the default build; with `mkl`, the library, its version, the layers
+/// and the CBWR branch read back from MKL (opening it now, so a missing one raises
+/// `NativeMklUnavailable`).
+#[pyfunction]
+fn mkl_provenance(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("feature", cfg!(feature = "mkl"))?;
+    #[cfg(feature = "mkl")]
+    for (k, v) in super::super::kernels::mkl::provenance().map_err(super::plane::err)? {
+        d.set_item(k, v)?;
+    }
+    Ok(d)
+}
 
 /// Fix the thread count of every native parallel call (0: `RAYON_NUM_THREADS`, else all cores),
 /// sharing cores with torch/MKL. Only before the first parallel call: a later call raises instead
@@ -43,5 +65,10 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(set_num_threads, m)?)?;
     m.add_function(wrap_pyfunction!(num_threads, m)?)?;
     m.add_function(wrap_pyfunction!(cpu_features, m)?)?;
+    m.add_function(wrap_pyfunction!(mkl_provenance, m)?)?;
+    m.add(
+        "NativeMklUnavailable",
+        m.py().get_type::<NativeMklUnavailable>(),
+    )?;
     Ok(())
 }

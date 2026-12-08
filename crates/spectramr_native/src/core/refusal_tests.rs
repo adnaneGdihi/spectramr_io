@@ -74,7 +74,7 @@ fn a_refusal_becomes_the_error_of_its_class() {
             Error::Unsupported(_) => Class::NotImplemented,
             Error::Runtime(_) => Class::Runtime,
             Error::Overflow(_) => Class::Overflow,
-            Error::Skip(_) => panic!("a refusal is never a skip"),
+            Error::Skip(_) | Error::MklUnavailable(_) => panic!("a refusal is never a skip"),
         };
         assert_eq!(got, want, "{variant}");
     }

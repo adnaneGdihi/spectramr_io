@@ -14,6 +14,9 @@ crate-type = ["cdylib", "rlib"]
 # Off by default: GPU kernels need nvcc, which this machine lacks, and an sm_60/70/75/89
 # build matrix. See native/README.md.
 cuda = []
+# Off by default: Intel MKL (sequential layer, CBWR=AVX2) for the coil Gram, opened at run time
+# from the MKLROOT the build saw (build.rs). It has its own digests; see native/README.md.
+mkl = []
 # The PyO3 binding layer (`src/py/`). `cargo test --no-default-features` builds and tests the
 # pure-Rust core (`src/core/`) alone, which proves it holds no Python types.
 default = ["python"]

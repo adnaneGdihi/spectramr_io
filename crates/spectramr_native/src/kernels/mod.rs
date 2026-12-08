@@ -8,6 +8,8 @@ pub mod haar;
 pub mod interp;
 pub mod linalg;
 pub mod math;
+#[cfg(feature = "mkl")]
+pub mod mkl;
 pub mod norm;
 pub mod nufft;
 pub mod select;

@@ -23,10 +23,12 @@ pub mod warp;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_tokens;
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
-use super::super::rng::{Item, Stream, derive_seed};
+use super::super::rng::{DrawId, Item, Stream};
 use super::super::sample::pyrepr;
 use super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::sample::{Domain, Image, Kind};
@@ -99,10 +101,13 @@ impl StageCtx {
                 ))
             })?;
         let slice = sample_key(s.get("slice_index"), op)?.unwrap_or_else(|| "None".into());
-        let token = format!("{op}|{fid}|{slice}|{}", salt.unwrap_or("None"));
-        let root = i128::from(run_seed.unwrap_or(0));
-        let seed = derive_seed(Item::Int(root), "data_sample", &[Item::Str(&token)])?;
-        Ok(Stream::from_seed(seed))
+        let id = DrawId::PerSample {
+            op,
+            file_id: &fid,
+            slice: &slice,
+            salt: salt.unwrap_or("None"),
+        };
+        id.stream(Item::Int(i128::from(run_seed.unwrap_or(0))))
     }
 }
 

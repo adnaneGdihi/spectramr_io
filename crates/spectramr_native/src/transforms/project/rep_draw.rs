@@ -14,7 +14,7 @@ use super::super::super::core::poisson::{MaskProblem, bisect_radius, draw_batch_
 use super::super::super::masks::rep::{self, Mode, on};
 use super::super::super::masks::rules::{AcsRule, acs_lines, py_round};
 use super::super::super::masks::traj::{self, Trajectory};
-use super::super::super::rng::{Item, Stream};
+use super::super::super::rng::{DrawId, Item, Stream};
 use super::super::super::sample::pyrepr::general;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -93,15 +93,12 @@ fn radius(allowed: &[u8], h: usize, w: usize, need: usize) -> Result<f64> {
 
 impl Draw<'_> {
     fn stream(&self, slice: i64, tag: &str) -> Result<Stream> {
-        Stream::new(
-            Item::Int(i128::from(self.seed)),
-            "complementary_rep_masking",
-            &[
-                Item::Str(self.file_id),
-                Item::Int(i128::from(slice)),
-                Item::Str(tag),
-            ],
-        )
+        let id = DrawId::RepMask {
+            file_id: self.file_id,
+            slice,
+            tag,
+        };
+        id.stream(Item::Int(i128::from(self.seed)))
     }
 
     fn perm(&self, slice: i64, tag: &str, n: usize) -> Result<Vec<i64>> {
@@ -230,5 +227,34 @@ impl Draw<'_> {
         };
         let m2 = rep::m2_2d(self.mode, &grid, &calib, &m1, r, again.as_deref(), &perm)?;
         Ok((m1, m2, achieved))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::super::rng::derive_seed;
+    use super::*;
+
+    #[test]
+    fn a_mask_stream_is_keyed_seed_file_slice_tag() {
+        let d = Draw {
+            pattern: Pattern::Lines,
+            name: "cartesian_1d",
+            acceleration: 4.0,
+            center_fraction: 0.08,
+            mode: Mode::Independent,
+            seed: -7,
+            file_id: "scan_01",
+            given: None,
+        };
+        for (slice, tag) in [(0, "m1"), (12, "m2"), (-1, "perm1")] {
+            let items = [
+                Item::Str("scan_01"),
+                Item::Int(slice.into()),
+                Item::Str(tag),
+            ];
+            let want = derive_seed(Item::Int(-7), "complementary_rep_masking", &items).unwrap();
+            assert_eq!(d.stream(slice, tag).unwrap().seed(), want);
+        }
     }
 }

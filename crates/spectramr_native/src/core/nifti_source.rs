@@ -4,8 +4,9 @@
 //! Peak memory: `.nii` unscaled = output; `.nii` scaled = output + the selection's stored bytes;
 //! `.nii.gz` = compressed file + the inflated stream up to the selection's end (gzip has no
 //! random access); the whole unscaled `.nii.gz` returns a view of that stream, so no output
-//! copy. With the reader cache on, `.nii.gz` = output + the whole inflated stream, kept in the
-//! cache and copied from on every read (a cold slice inflates the whole stream once). No threads; byte swap and scaling are `multiversion` SIMD over contiguous runs.
+//! copy. With the reader cache on, and by default for a slice, `.nii.gz` = output + the whole
+//! inflated stream, kept in the cache and copied from on every read (a cold slice inflates the
+//! whole stream once). No threads; byte swap and scaling are `multiversion` SIMD over contiguous runs.
 //!
 //! Equivalence: bitwise against `readers/nifti.py` (nibabel + `decode`), data and attrs
 //! (native/tests/test_nifti.py). Differences from nibabel, each pinned:
@@ -28,7 +29,7 @@ impl Reader for Opened {
 
     fn open(path: &Path, sel: &Selector) -> Result<Self> {
         let sel = from_selector(sel)?;
-        nifti_data::open(nifti_data::read_input(path)?, sel)
+        nifti_data::open(nifti_data::read_input(path, sel)?, sel)
     }
 
     fn layout(&self) -> Layout {

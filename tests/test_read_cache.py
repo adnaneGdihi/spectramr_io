@@ -435,6 +435,31 @@ def test_forking_while_another_thread_reads_never_deadlocks_the_child(tmp_path):
     assert got["codes"] == [0] * 60, "a child deadlocked (alarm: -14) or read wrong bytes"
 
 
+def test_unconfigured_gzip_slices_inflate_once_and_a_whole_volume_streams(tmp_path):
+    data = _nifti_data((17, 23, 9), np.int16, seed=7)
+    path = str(_write_nifti(tmp_path / "v.nii.gz", data, slope=0.5, gz="members"))
+    want = [_digest(native.read_nifti(path, (Ellipsis, k))[0]) for k in (0, 4, 8, 4)]
+    whole = _digest(native.read_nifti(path)[0])
+    body = """
+        path, slices = ARGS
+        got = [digest(native.read_nifti(path, (Ellipsis, k))[0]) for k in slices]
+        print(json.dumps({"got": got, "stats": native.reader_cache_stats()}))
+    """
+    got = _child(body, (path, [0, 4, 8, 4]))
+    assert got["got"] == want
+    s = got["stats"]
+    assert (s["misses"], s["hits"], s["inserts"], s["budget_bytes"]) == (1, 3, 1, 0), s
+    alone = _child(
+        """
+        print(json.dumps({"got": digest(native.read_nifti(ARGS)[0]),
+                          "stats": native.reader_cache_stats()}))
+        """,
+        path,
+    )
+    assert alone["got"] == whole
+    assert (alone["stats"]["misses"], alone["stats"]["inserts"]) == (0, 0)
+
+
 def test_a_gzip_volume_larger_than_the_budget_streams_and_is_never_inflated_whole(tmp_path):
     data = _nifti_data((17, 23, 9), np.int16, seed=5)
     path = str(_write_nifti(tmp_path / "big.nii.gz", data, slope=1.0, gz="zlib"))

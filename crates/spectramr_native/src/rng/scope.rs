@@ -3,7 +3,7 @@
 
 use super::super::core::error::Result;
 use super::super::core::refusal::Refusal;
-use super::{Item, Stream, derive_seed};
+use super::{DrawId, Item, Stream};
 
 /// Where a sample's draws come from: a root seed (decimal, any size), the pass and the sample.
 #[derive(Clone, Debug)]
@@ -45,10 +45,8 @@ impl DrawScope {
     /// worker reads the same), for a parameter the owner draws once per instance.
     pub fn run_stream(&self, op: &str, tag: &str) -> Result<Stream> {
         self.open(op)?;
-        let token = format!("plane|run|{op}|{tag}");
         let root = &self.key_of(op)?.root;
-        let seed = derive_seed(Item::Dec(root), "data_sample", &[Item::Str(&token)])?;
-        Ok(Stream::from_seed(seed))
+        DrawId::PerRun { op, tag }.stream(Item::Dec(root))
     }
 
     pub fn open(&self, op: &str) -> Result<()> {
@@ -68,12 +66,23 @@ impl DrawScope {
     /// `s<n>` for the scope's own `n`-th draw when there is no subject).
     pub fn seed_of(&self, op: &str, k: &str) -> Result<u64> {
         let key = self.key_of(op)?;
-        let token = format!("plane|{}|{}|{op}|{k}", key.pass, key.sample);
-        derive_seed(Item::Dec(&key.root), "data_sample", &[Item::Str(&token)])
+        let (pass, sample) = (key.pass, key.sample.as_str());
+        DrawId::PerDraw {
+            pass,
+            sample,
+            op,
+            k,
+        }
+        .seed(Item::Dec(&key.root))
     }
 
     pub fn stream(&mut self, op: &str) -> Result<Stream> {
         Ok(Stream::from_seed(self.seed(op)?))
+    }
+
+    /// The stream of draw `k` of `op`, which leaves the subject's counter alone.
+    pub fn stream_at(&self, op: &str, k: &str) -> Result<Stream> {
+        Ok(Stream::from_seed(self.seed_of(op, k)?))
     }
 
     /// `n` uniforms in `[low, high)` from one stream (`draws.uniform`).

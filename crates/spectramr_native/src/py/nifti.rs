@@ -93,7 +93,9 @@ fn read_nifti<'py>(
     selector: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Record<'py>> {
     let sel = from_selector(&self::selector(selector, None)).map_err(err)?;
-    let input = py.detach(|| nifti_data::read_input(&path)).map_err(err)?;
+    let input = py
+        .detach(|| nifti_data::read_input(&path, sel))
+        .map_err(err)?;
     if let Input::Gz(gz) = &input
         && sel == Select::All
         && let Some(found) = read_gz(py, gz, sel)?

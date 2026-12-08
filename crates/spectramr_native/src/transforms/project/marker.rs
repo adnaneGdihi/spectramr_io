@@ -14,7 +14,7 @@
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::select::peak_abs;
-use super::super::super::rng::{Item, Stream, derive_seed};
+use super::super::super::rng::{DrawId, Item};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::stage::{Stage, StageCtx};
@@ -36,11 +36,7 @@ impl SyntheticMarker {
             return Ok(g.clone());
         }
         let stream = match self.seed {
-            Some(v) => Stream::from_seed(derive_seed(
-                Item::Int(i128::from(v)),
-                "synthetic_marker",
-                &[],
-            )?),
+            Some(v) => DrawId::Marker.stream(Item::Int(i128::from(v)))?,
             None => {
                 // The owner's file_id refusal comes first, then the scope check.
                 let st = StageCtx::per_sample_stream(s, "synthetic_marker", self.run_seed, None)?;

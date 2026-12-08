@@ -16,7 +16,8 @@
 //! Both return NaN when any element is NaN. Equivalence: bitwise, except that when `-0.0` and
 //! `0.0` tie at a selected rank either sign may be returned (the owners leave it unspecified too).
 //! Scratch: `quantile_torch` takes one copy of the (decimated) input, `n` elements;
-//! `percentile_numpy` copies only the histogram buckets that hold its ranks.
+//! `percentile_numpy` copies only the histogram buckets that hold its ranks, and nothing at
+//! percentiles 0 and 100 alone, which one extremum pass answers.
 
 use super::super::super::core::error::{Error, Result};
 use super::super::math::Real;
@@ -178,18 +179,51 @@ pub fn quantile_torch_threads<T: Real + Ordered>(
     Ok(lerp_torch(v[0], v[1], w))
 }
 
+/// numpy's `_get_indexes` and `_lerp` weight for percentile `p` of `n` values: floor and floor + 1,
+/// both the last index at or above `n - 1` (weight `virtual + 1`), both 0 below 0.
+fn index_numpy(n: usize, p: f64) -> (usize, usize, f64) {
+    let last = (n - 1) as f64;
+    let virt = last * (p / 100.0);
+    if virt >= last {
+        (n - 1, n - 1, virt + 1.0)
+    } else if virt < 0.0 {
+        (0, 0, virt)
+    } else {
+        let f = virt.floor();
+        (f as usize, f as usize + 1, virt - f)
+    }
+}
+
+/// numpy's `_lerp` in float64 from a difference taken in the dtype.
+fn lerp_numpy<T: Real>(a: T, b: T, t: f64) -> f64 {
+    let diff = (b - a).to_f64();
+    if t >= 0.5 {
+        b.to_f64() - diff * (1.0 - t)
+    } else {
+        a.to_f64() + diff * t
+    }
+}
+
 /// `np.percentile(values, percentiles)` (linear) into `out` (float64, one per percentile).
-/// `values` is read, not reordered ([`stats_of`]).
+/// `values` is read, not reordered. Percentiles 0 and 100 alone take one extremum pass
+/// ([`percentile_ends`]), the rest the select ([`percentile_select`]); bitwise the same.
 pub fn percentile_numpy<T: Real + Ordered>(
     values: &[T],
     percentiles: &[f64],
     out: &mut [f64],
 ) -> Result<()> {
-    let n = values.len();
+    check_percentile(values.len(), percentiles, out.len())?;
+    if !percentile_ends(values, percentiles, out) {
+        percentile_select(values, percentiles, out);
+    }
+    Ok(())
+}
+
+fn check_percentile(n: usize, percentiles: &[f64], out: usize) -> Result<()> {
     if n == 0 {
         return Err(Error::Value("percentile of an empty array".into()));
     }
-    if out.len() != percentiles.len() {
+    if out != percentiles.len() {
         return Err(Error::Value(
             "percentile: out must match percentiles".into(),
         ));
@@ -199,31 +233,50 @@ pub fn percentile_numpy<T: Real + Ordered>(
             "Percentiles must be in the range [0, 100]".into(),
         ));
     }
+    Ok(())
+}
+
+/// Percentiles 0 and 100 from [`min_max_by`](super::min_max_by): their ranks are 0, 1 and
+/// `n - 1`, and rank 1 enters only at p = 0, with weight 0, as `(b - a) * 0`. For every `b` in
+/// `[min, max]` that is `+0` once `max - min` is finite in the dtype (rounding is monotone), so the
+/// minimum stands in for rank 1 exactly; a tied zero's sign is erased by the `+ 0` (p = 0, `n > 1`)
+/// and by `b - (b - b) * (1 - t)` (p = 100). Declines on NaN or a non-finite range.
+pub(super) fn percentile_ends<T: Real + Ordered>(
+    values: &[T],
+    percentiles: &[f64],
+    out: &mut [f64],
+) -> bool {
+    if !percentiles.iter().all(|&p| p == 0.0 || p == 100.0) {
+        return false;
+    }
+    let Some((lo, hi)) = super::min_max_by(values, |v| v) else {
+        return false;
+    };
+    if !(hi - lo).to_f64().is_finite() {
+        return false;
+    }
+    let last = values.len() - 1;
+    let at = |k: usize| if k == last { hi } else { lo };
+    for (o, &p) in out.iter_mut().zip(percentiles) {
+        let (prev, next, t) = index_numpy(values.len(), p);
+        *o = lerp_numpy(at(prev), at(next), t);
+    }
+    true
+}
+
+/// [`percentile_numpy`] by the select ([`stats_of`]) at every rank; arguments already checked.
+pub(super) fn percentile_select<T: Real + Ordered>(
+    values: &[T],
+    percentiles: &[f64],
+    out: &mut [f64],
+) {
     if any_nan(values) {
         out.fill(f64::NAN);
-        return Ok(());
+        return;
     }
-    // `_get_indexes`: floor and floor + 1, both -1 (the last index) at or above n - 1, both 0 below 0.
-    let last = (n - 1) as f64;
     let plan: Vec<(usize, usize, f64)> = percentiles
         .iter()
-        .map(|p| {
-            let virt = last * (p / 100.0);
-            let (prev, gamma_base) = if virt >= last {
-                (n - 1, -1.0)
-            } else if virt < 0.0 {
-                (0, 0.0)
-            } else {
-                let f = virt.floor();
-                (f as usize, f)
-            };
-            let next = if virt >= last || virt < 0.0 {
-                prev
-            } else {
-                prev + 1
-            };
-            (prev, next, virt - gamma_base)
-        })
+        .map(|&p| index_numpy(values.len(), p))
         .collect();
     let mut ranks: Vec<usize> = plan.iter().flat_map(|&(a, b, _)| [a, b]).collect();
     ranks.sort_unstable();
@@ -232,13 +285,6 @@ pub fn percentile_numpy<T: Real + Ordered>(
     stats_of(values, &ranks, &mut stats);
     let at = |k: usize| stats[ranks.partition_point(|&r| r < k)];
     for (o, &(prev, next, t)) in out.iter_mut().zip(&plan) {
-        let (a, b) = (at(prev), at(next));
-        let diff = (b - a).to_f64();
-        *o = if t >= 0.5 {
-            b.to_f64() - diff * (1.0 - t)
-        } else {
-            a.to_f64() + diff * t
-        };
+        *o = lerp_numpy(at(prev), at(next), t);
     }
-    Ok(())
 }
