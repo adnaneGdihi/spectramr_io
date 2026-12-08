@@ -4,8 +4,9 @@
 
 use super::super::core::dtype::DType;
 use super::super::kernels::math::Real;
+use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::elementwise::{Unary, magnitude_into, unary_into};
-use super::super::kernels::math::reduce::{self, Ddof, Magnitude, rss_into};
+use super::super::kernels::math::reduce::{self, Ddof, rss_into};
 use super::plane::{dtype_of, err, no_overlap, same_dtype, shape_of, with_io};
 use num_complex::Complex;
 use numpy::Element;
@@ -146,7 +147,7 @@ fn reduce_py(py: Python<'_>, x: &Bound<'_, PyAny>, op: &str, correction: &str) -
     }
 }
 
-fn rss_typed<M: Magnitude + Element>(
+fn rss_typed<M: Elem + Element>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,

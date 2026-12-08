@@ -10,6 +10,7 @@
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::half::F16;
+use super::super::super::core::names::{List, Names};
 use super::super::super::kernels::fft::{Dir, FftReal, fft2c};
 use super::super::super::kernels::linalg::mix::mix_threads;
 use super::super::super::kernels::linalg::{C64, Planes, PlanesMut};
@@ -35,13 +36,17 @@ pub enum Group {
 
 impl Group {
     pub fn parse(s: &str) -> Result<Group> {
-        Ok(match s {
-            "flip_pe" => Group::FlipPe,
-            "flip_ro" => Group::FlipRo,
-            "rot90" => Group::Rot90,
-            "shift" => Group::Shift,
-            _ => return Err(Error::Value(format!("'{s}' is not a valid GridGroup"))),
-        })
+        const NAMES: Names<Group> = Names::pairs(
+            &[
+                ("flip_pe", Group::FlipPe),
+                ("flip_ro", Group::FlipRo),
+                ("rot90", Group::Rot90),
+                ("shift", Group::Shift),
+            ],
+            "'{name}' is not a valid GridGroup",
+            List::Plain,
+        );
+        Ok(NAMES.parse(s)?)
     }
 
     pub fn value(self) -> &'static str {

@@ -2,6 +2,7 @@
 //! image geometry and the `Image` constructor rules, for the parity tests.
 
 use super::super::core::dtype::DType;
+use super::super::core::refusal::Refusal;
 use super::super::kernels::math::Real;
 use super::super::kernels::math::permute::permute_into;
 use super::super::sample::array::Array;
@@ -28,9 +29,12 @@ fn layout_of(s: &str) -> PyResult<TensorLayout> {
 fn check_out(out: &Bound<'_, PyAny>, want: &[usize]) -> PyResult<()> {
     let got = shape_of(out)?;
     if got != want {
-        return Err(PyValueError::new_err(format!(
-            "out has shape {got:?}, the result is {want:?}"
-        )));
+        return Err(err(Refusal::Shape {
+            what: "out".into(),
+            got,
+            want: want.to_vec(),
+        }
+        .into()));
     }
     Ok(())
 }

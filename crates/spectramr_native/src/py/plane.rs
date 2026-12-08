@@ -192,7 +192,7 @@ pub fn same_dtype(py: Python<'_>, x: &Bound<'_, PyAny>, out: &Bound<'_, PyAny>) 
     Ok(dt)
 }
 
-/// A core error as its Python exception.
+/// A core error or refusal as its Python exception: the one mapper of the binding.
 pub fn err(e: Error) -> PyErr {
     match e {
         Error::Io(m) => pyo3::exceptions::PyOSError::new_err(m),

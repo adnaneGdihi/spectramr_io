@@ -3,11 +3,11 @@
 //! `draws` injects the owner's random draws (bitwise parity); without it the draw is `(seed,
 //! index)` of a `rng::Stream`. An unknown family, kind or parameter raises.
 
+use super::super::core::names::named;
 use super::super::masks::family::{Draws, Family, GEOMETRIES, Geometry};
 use super::super::masks::line_draw::random_gap_lines;
 use super::super::masks::line_sets::LinePlan;
 use super::super::masks::{self, rank};
-use super::super::plan::rules::named;
 use super::super::rng::Stream;
 use super::plane::{Params, err, no_overlap, refuse_unknown, threads_of};
 use super::{c_slice, c_slice_mut};

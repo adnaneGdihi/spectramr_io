@@ -21,7 +21,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::{Dir, FftReal, fft2c};
 use super::super::kernels::math::Real;
-use super::super::kernels::math::reduce::Magnitude;
+use super::super::kernels::math::elem::Elem;
 use super::super::kernels::shift::fourier_shift;
 use super::super::sample::array::PlaneElem;
 use super::super::sample::precision::PrecisionPlan;
@@ -43,7 +43,7 @@ const ROLES: [&str; 3] = ["T1", "T2", "FLAIR"];
 fn image<T>(a: Array<'static>, fit: (f64, f64), sigma: f64) -> Result<(Array<'static>, f32, usize)>
 where
     T: FftReal + Real + PlaneElem,
-    Complex<T>: Magnitude<R = T> + PlaneElem,
+    Complex<T>: Elem<R = T> + PlaneElem,
 {
     let [c, h, w] = <[usize; 3]>::try_from(a.shape())
         .map_err(|_| Error::Value("a k-space slice is (coils, H, W)".into()))?;

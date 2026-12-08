@@ -26,6 +26,7 @@ use super::super::core::geometry::Affine;
 use super::super::core::half::F16;
 use super::super::core::nifti_data::Opened;
 use super::super::core::reader::Reader;
+use super::super::core::refusal::Refusal;
 use super::super::core::select::{Ax, Form, Selector};
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
@@ -96,12 +97,15 @@ fn layout(disk: &[usize], sliced: bool) -> Result<([usize; 4], Vec<usize>)> {
             )));
         }
         _ => {
-            return Err(Error::Unsupported(format!(
-                "plane UniversalMRIDataset: a {}-D NIfTI read (shape {disk:?}) is not ported yet \
-                 (data/datasets/universal_dataset.py serves its first row); see the port table \
-                 in native/README.md.",
-                disk.len()
-            )));
+            return Err(Refusal::unserved(
+                "UniversalMRIDataset",
+                format!(
+                    "a {}-D NIfTI read (shape {disk:?}) is not ported yet \
+                     (data/datasets/universal_dataset.py serves its first row)",
+                    disk.len()
+                ),
+            )
+            .into());
         }
     })
 }

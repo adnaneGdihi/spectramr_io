@@ -10,6 +10,7 @@
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
+use super::super::core::names::{List, Names};
 
 /// Written on every item under half: the comma-joined keys held as float16 pairs.
 pub const PAIR_MARKER: &str = "held_complex_pairs";
@@ -23,18 +24,19 @@ pub enum Mode {
 }
 
 impl Mode {
+    const NAMES: Names<Mode> = Names::pairs(
+        &[
+            ("single", Mode::Single),
+            ("double", Mode::Double),
+            ("half", Mode::Half),
+            ("header", Mode::Header),
+        ],
+        "data.precision.mode={name:?}; allowed: {legal}",
+        List::Brackets,
+    );
+
     pub fn parse(s: &str) -> Result<Mode> {
-        Ok(match s {
-            "single" => Mode::Single,
-            "double" => Mode::Double,
-            "half" => Mode::Half,
-            "header" => Mode::Header,
-            _ => {
-                return Err(Error::Value(format!(
-                    "data.precision.mode={s:?}; allowed: ['single', 'double', 'half', 'header']"
-                )));
-            }
-        })
+        Ok(Self::NAMES.parse(s)?)
     }
 
     pub fn name(self) -> &'static str {

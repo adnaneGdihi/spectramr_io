@@ -19,8 +19,8 @@ use super::super::coils::kspace::{Pairing, coil_rss, rss_to_kspace};
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::FftReal;
 use super::super::kernels::math::Real;
+use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::elementwise::magnitude_threads;
-use super::super::kernels::math::reduce::Magnitude;
 use super::super::sample::Array;
 use super::super::sample::array::{Data, PlaneElem};
 use super::super::sample::layout::{channel_stacked_array, join_pairs, plane_after};
@@ -89,12 +89,9 @@ enum Combined<T> {
 }
 
 /// The real RSS of the input, an inverse FFT first for complex k-space.
-fn combined_rss<T: FftReal + Real + Magnitude<R = T>>(
-    x: &Combined<T>,
-    is_kspace: bool,
-) -> Result<Vec<T>>
+fn combined_rss<T: FftReal + Real + Elem<R = T>>(x: &Combined<T>, is_kspace: bool) -> Result<Vec<T>>
 where
-    Complex<T>: Magnitude<R = T>,
+    Complex<T>: Elem<R = T>,
 {
     match x {
         Combined::Complex(z, s) => complex_rss(z, *s, is_kspace),
@@ -105,14 +102,14 @@ where
     }
 }
 
-fn run<T: FftReal + Real + PlaneElem + Magnitude<R = T>>(
+fn run<T: FftReal + Real + PlaneElem + Elem<R = T>>(
     x: Combined<T>,
     p: Plan,
     is_kspace: bool,
     precision: &PrecisionPlan,
 ) -> Result<Array<'static>>
 where
-    Complex<T>: Magnitude<R = T> + PlaneElem,
+    Complex<T>: Elem<R = T> + PlaneElem,
 {
     let s = match &x {
         Combined::Real(_, s) | Combined::Complex(_, s) => *s,

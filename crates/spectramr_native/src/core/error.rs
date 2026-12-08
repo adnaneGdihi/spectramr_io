@@ -1,6 +1,7 @@
 //! The one error type of the readers. Each variant names the Python exception the binding layer
 //! raises, so a format decides the class here and the binding never guesses it.
 
+use super::refusal::Refusal;
 use std::fmt;
 
 #[derive(Debug)]
@@ -58,9 +59,11 @@ pub fn positive(name: &str, v: f64) -> Result<f64> {
     if v.is_finite() && v > 0.0 {
         Ok(v)
     } else {
-        Err(Error::Value(format!(
-            "{name} must be a finite number > 0, got {v:?}"
-        )))
+        Err(Refusal::Option {
+            option: name.to_owned(),
+            rule: format!("must be a finite number > 0, got {v:?}"),
+        }
+        .into())
     }
 }
 

@@ -14,6 +14,7 @@ use super::super::core::error::{Error, Result};
 use super::super::core::nifti_data::Opened;
 use super::super::core::npy::Npy;
 use super::super::core::reader::Reader;
+use super::super::core::refusal::Refusal;
 use super::super::core::select::Selector;
 use super::super::kernels::math::permute::permute_bytes;
 use super::super::sample::Array;
@@ -108,11 +109,14 @@ pub(super) fn read_volume(path: &str, class: &str) -> Result<(Array<'static>, bo
     }
     let lower = path.to_lowercase();
     if !lower.ends_with(".nii") && !lower.ends_with(".nii.gz") {
-        return Err(Error::Unsupported(format!(
-            "plane {class}: the volume {path:?} is read by the owner through \
-             nibabel's float64 get_fdata, which the plane does not serve; see the port table in \
-             native/README.md."
-        )));
+        return Err(Refusal::unserved(
+            class,
+            format!(
+                "the volume {path:?} is read by the owner through nibabel's float64 get_fdata, \
+                 which the plane does not serve"
+            ),
+        )
+        .into());
     }
     let read = || read_raw(Opened::open(Path::new(path), &Selector::all())?);
     read().map(|a| (a, true)).map_err(|e| unreadable(path, &e))

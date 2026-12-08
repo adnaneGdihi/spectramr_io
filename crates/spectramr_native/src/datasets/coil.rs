@@ -22,7 +22,7 @@ use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::FftReal;
 use super::super::kernels::math::Real;
-use super::super::kernels::math::reduce::Magnitude;
+use super::super::kernels::math::elem::Elem;
 use super::super::sample::Array;
 use super::super::sample::layout::{channel_stacked_array, join_pairs, plane_after};
 use super::super::sample::precision::PrecisionPlan;
@@ -103,7 +103,7 @@ pub(super) fn complex_rss<T: FftReal + Real>(
     image: bool,
 ) -> Result<Vec<T>>
 where
-    Complex<T>: Magnitude<R = T>,
+    Complex<T>: Elem<R = T>,
 {
     if image {
         image_rss(z, s, 1, 1)

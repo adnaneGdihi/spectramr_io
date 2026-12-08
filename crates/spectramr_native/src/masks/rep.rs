@@ -8,6 +8,7 @@
 //! product that torch runs through BLAS.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::names::{List, Names};
 use super::rank::Ladder;
 use super::rules::{AcsRule, acs_lines, acs_window, py_round};
 use super::traj::{Trajectory, bin_indices, rotated};
@@ -31,14 +32,15 @@ impl Mode {
         Mode::Same,
     ];
 
+    const TABLE: Names<Mode> = Names::parallel(
+        &Self::NAMES,
+        &Self::ALL,
+        "unknown mode {name:?}; one of {legal}",
+        List::Plain,
+    );
+
     pub fn parse(name: &str) -> Result<Self> {
-        match Self::NAMES.iter().position(|&n| n == name) {
-            Some(i) => Ok(Self::ALL[i]),
-            None => Err(Error::Value(format!(
-                "unknown mode {name:?}; one of {}",
-                Self::NAMES.join(", ")
-            ))),
-        }
+        Ok(Self::TABLE.parse(name)?)
     }
 }
 

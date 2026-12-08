@@ -3,8 +3,8 @@
 
 use super::super::super::coils::compress::Solver;
 use super::super::super::coils::kspace::Pairing;
+use super::super::super::core::names::named;
 use super::super::super::kernels::linalg::C64;
-use super::super::super::plan::rules::named;
 use super::super::super::sample::layout::PeAxis;
 use super::super::super::transforms::project::acquired::AcquiredMeasurement;
 use super::super::super::transforms::project::bookkeeping::{

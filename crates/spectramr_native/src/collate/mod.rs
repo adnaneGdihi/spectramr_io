@@ -29,6 +29,7 @@ pub mod slab;
 mod tests;
 
 use super::core::error::{Error, Result};
+use super::core::names::{List, Names};
 use super::sample::pyrepr;
 
 /// The names `CollateStrategyFactory.STRATEGIES` builds, in its order; `mixed` has no name there
@@ -50,23 +51,23 @@ pub enum Strategy {
 
 impl Strategy {
     /// `CollateStrategyFactory.create`'s lookup and its refusal.
+    const NAMES: Names<Strategy> = Names::parallel(
+        &STRATEGIES,
+        &[
+            Strategy::Image,
+            Strategy::Graph,
+            Strategy::Sequence,
+            Strategy::Robust,
+            Strategy::Physics,
+            Strategy::Slab,
+            Strategy::Flow,
+        ],
+        "Unknown data type: {name}. Supported: {legal}",
+        List::Brackets,
+    );
+
     pub fn parse(name: &str) -> Result<Strategy> {
-        Ok(match name {
-            "image" => Strategy::Image,
-            "graph" => Strategy::Graph,
-            "sequence" => Strategy::Sequence,
-            "robust" => Strategy::Robust,
-            "physics" => Strategy::Physics,
-            "slab" => Strategy::Slab,
-            "flow" => Strategy::Flow,
-            _ => {
-                let list: Vec<String> = STRATEGIES.iter().map(|s| format!("'{s}'")).collect();
-                return Err(Error::Value(format!(
-                    "Unknown data type: {name}. Supported: [{}]",
-                    list.join(", ")
-                )));
-            }
-        })
+        Ok(Self::NAMES.parse(name)?)
     }
 }
 

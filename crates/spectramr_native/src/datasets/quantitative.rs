@@ -25,6 +25,7 @@ use super::super::core::error::{Error, Result};
 use super::super::core::nifti_data::Opened;
 use super::super::core::npy::Npy;
 use super::super::core::reader::Reader;
+use super::super::core::refusal::Refusal;
 use super::super::core::select::Selector;
 use super::super::kernels::math::stack::concat_rows;
 use super::super::kernels::norm::minmax;
@@ -78,12 +79,12 @@ fn nifti(path: &str, plan: &PrecisionPlan) -> Result<Array<'static>> {
     }
     let to = plan.float_dtype(stored);
     if src.scaling.is_some() && to != DType::F32 {
-        return Err(Error::Unsupported(format!(
-            "plane QuantitativeMapDataset: the scaled NIfTI {path:?} held as {} is not served \
-             (the owner scales in float64, the reader in float32); see the port table in \
-             native/README.md.",
-            to.name()
-        )));
+        return Err(Refusal::not_served(
+            "QuantitativeMapDataset",
+            &format!("the scaled NIfTI {path:?} held as {}", to.name()),
+            Some("the owner scales in float64, the reader in float32"),
+        )
+        .into());
     }
     let a = read_raw(src)?;
     let perm: Vec<usize> = (0..a.ndim()).rev().collect();
@@ -199,13 +200,15 @@ fn unit_range(x: Array<'static>, path: &str) -> Result<Array<'static>> {
             minmax(x.view::<f64>()?, (0.0, 1.0), 1e-9, out.view_mut()?, t)?;
         }
         d => {
-            return Err(Error::Unsupported(format!(
-                "plane QuantitativeMapDataset: units='normalized' on the {} map {path:?} is not \
-                 served (torch's {} min-max rounds per operation); see the port table in \
-                 native/README.md.",
-                d.name(),
-                d.name()
-            )));
+            return Err(Refusal::not_served(
+                "QuantitativeMapDataset",
+                &format!("units='normalized' on the {} map {path:?}", d.name()),
+                Some(&format!(
+                    "torch's {} min-max rounds per operation",
+                    d.name()
+                )),
+            )
+            .into());
         }
     };
     Ok(out)

@@ -20,32 +20,12 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::math::Real;
-use super::super::kernels::math::reduce::{COIL_GROUP, Magnitude, rss_eps_threads};
+use super::super::kernels::math::elem::Elem;
+use super::super::kernels::math::reduce::{COIL_GROUP, rss_eps_threads};
 use num_complex::Complex;
 
-/// The owner's division of a map element by its (real) coil root.
-pub trait OverRoot: Magnitude {
-    fn over(self, d: Self::R) -> Self;
-}
-impl OverRoot for f32 {
-    fn over(self, d: f32) -> f32 {
-        self / d
-    }
-}
-impl OverRoot for f64 {
-    fn over(self, d: f64) -> f64 {
-        self / d
-    }
-}
-impl<T: Real> OverRoot for Complex<T> {
-    fn over(self, d: T) -> Self {
-        let r = T::from_f64(1.0) / d;
-        Complex::new(self.re * r, self.im * r)
-    }
-}
-
 /// `unit_coil_rss(maps, coil_dim=1, eps)` of `(pre, C, post)` maps into `out`.
-pub fn unit_coil_rss_threads<M: OverRoot>(
+pub fn unit_coil_rss_threads<M: Elem>(
     maps: &[M],
     shape: (usize, usize, usize),
     eps: M::R,
