@@ -48,7 +48,7 @@ pub fn stage<'py>(
         }
         _ => {
             return Err(PyKeyError::new_err(format!(
-                "no plane stage is registered as {kind:?}"
+                "{kind:?} is registered as {sk:?} but no stage_args arm builds it"
             )));
         }
     })
