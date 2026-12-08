@@ -23,8 +23,8 @@
 
 use super::dtype::DType;
 use super::error::{Error, Result};
-use super::png_read::{decode_err, decoder};
-use super::reader::{Attr, Attrs, Layout, Order, Reader, no_geometry, shape_attr};
+use super::png_read::{attrs_of, decode_err, decoded_size, decoder, refuse_apng};
+use super::reader::{Attrs, Layout, Order, Reader};
 use super::select::{Dim, Selector, gather, out_shape, resolve};
 use multiversion::multiversion;
 use png::{BitDepth, ColorType, Transformations};
@@ -134,15 +134,8 @@ impl Reader for PngLuma {
         }
         let reader = decoder.read_info().map_err(decode_err)?;
         let info = reader.info();
-        if info.animation_control.is_some() {
-            return Err(Error::Unsupported("animated PNG (APNG)".into()));
-        }
-        let Some(nbytes) = reader.output_buffer_size().filter(|&n| n <= bound) else {
-            return Err(Error::Value(format!(
-                "PNG declares a {}x{} image, more than its file can hold",
-                info.width, info.height
-            )));
-        };
+        refuse_apng(info)?;
+        let nbytes = decoded_size(&reader, bound)?;
         let (out_colour, out_depth) = reader.output_color_type();
         let kind = Kind::of(out_colour, out_depth)?;
         let shape = vec![info.height as usize, info.width as usize];
@@ -171,14 +164,7 @@ impl Reader for PngLuma {
     }
 
     fn attrs(&self) -> Result<Attrs> {
-        let disk = if self.wide { ">u2" } else { "|u1" };
-        let mut a: Attrs = vec![
-            ("source_format".into(), "png".into()),
-            ("shape_on_disk".into(), shape_attr(&self.stored)),
-            ("disk_dtype".into(), Attr::Dtype(disk.into())),
-        ];
-        a.extend(no_geometry());
-        Ok(a)
+        attrs_of(&self.stored, self.wide)
     }
 
     /// 8-bit grey decodes into `out` (or the luma scratch); other kinds convert row by row.
