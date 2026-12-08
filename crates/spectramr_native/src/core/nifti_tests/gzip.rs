@@ -105,7 +105,7 @@ fn a_gz_read_inflates_what_the_header_declares_and_no_more() {
     std::fs::write(&path, &z[..n]).unwrap();
     for (sel, want) in [(Select::All, 0..6i16), (Select::Last(2), 4..6)] {
         let started = std::time::Instant::now();
-        let p = open(read_input(&path).unwrap(), sel).unwrap();
+        let p = open(read_input(&path, sel).unwrap(), sel).unwrap();
         let mut out = vec![0u8; p.n_elems * 2];
         p.fill(&mut out).unwrap();
         let want: Vec<u8> = want.flat_map(i16::to_le_bytes).collect();

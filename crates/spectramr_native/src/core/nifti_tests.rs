@@ -47,5 +47,5 @@ fn set_i16(h: &mut [u8], at: usize, v: i16, be: bool) {
 }
 
 fn open_path(p: &std::path::Path, sel: Select) -> Result<Opened> {
-    open(read_input(p)?, sel)
+    open(read_input(p, sel)?, sel)
 }
