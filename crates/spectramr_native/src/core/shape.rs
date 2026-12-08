@@ -2,7 +2,6 @@
 //! permutation checks and the row-major multi-index walk shared by the kernels and the writers.
 
 use super::error::{Error, Result};
-use std::ops::Mul;
 
 /// The product of `shape`, or `None` when it overflows `usize`.
 pub fn count(shape: &[usize]) -> Option<usize> {
@@ -21,9 +20,9 @@ pub fn numel(shape: &[usize], itemsize: usize) -> Result<usize> {
     }
 }
 
-/// Row-major element strides of `shape` (`usize` or `u64`); check the shape with [`numel`] first.
-pub fn c_strides<T: Copy + Mul<Output = T> + From<u8>>(shape: &[T]) -> Vec<T> {
-    let mut s = vec![T::from(1u8); shape.len()];
+/// Row-major element strides of `shape`; callers check the shape with [`numel`] first.
+pub fn c_strides(shape: &[usize]) -> Vec<usize> {
+    let mut s = vec![1usize; shape.len()];
     for i in (0..shape.len().saturating_sub(1)).rev() {
         s[i] = s[i + 1] * shape[i + 1];
     }
@@ -85,7 +84,7 @@ mod tests {
         assert_eq!(count(&[]), Some(1));
         assert_eq!(numel(&[2, 3, 4], 8).unwrap(), 24);
         assert_eq!(c_strides(&[2, 3, 4]), vec![12, 4, 1]);
-        assert_eq!(c_strides::<usize>(&[]), Vec::<usize>::new());
+        assert_eq!(c_strides(&[]), Vec::<usize>::new());
         assert!(count(&[usize::MAX, 2]).is_none());
         assert!(numel(&[usize::MAX / 2, 2], 1).is_err());
         assert!(numel(&[1 << 62], 4).is_err());

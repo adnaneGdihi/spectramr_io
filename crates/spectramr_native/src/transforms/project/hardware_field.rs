@@ -10,8 +10,6 @@
 //! powers `p[a] ** e` are taken once per point evaluation (the same `pow` values every monomial
 //! read before), not three per monomial and table.
 
-use super::super::super::core::geometry::det3;
-
 /// One degree block: monomial exponents `[n_mono][3]`, polynomial coefficients `[n_b][n_mono]`
 /// (row-major) and the artefact's coefficients of its `n_b` fields.
 #[derive(Clone, Debug)]
@@ -147,6 +145,13 @@ pub fn jacobian_det(blocks: &[Block], t: &Tables, p: [f64; 3], s: &mut Scratch) 
         row[i] += 1.0;
     }
     det3(&g)
+}
+
+/// The determinant of a 3x3 matrix by cofactors along the first row.
+pub fn det3(m: &[[f64; 3]; 3]) -> f64 {
+    m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+        - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+        + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
 }
 
 /// The inverse of a 3x3 matrix by its adjugate; `None` when singular.

@@ -7,7 +7,6 @@
 //! opposite overall sign, which is the same rotation. Pinned in `nifti_writer_tests.rs`.
 
 use super::error::{Error, Result};
-use super::geometry::det3;
 use super::svd;
 
 pub use super::geometry::Affine;
@@ -19,6 +18,12 @@ pub struct QForm {
     pub qfac: f64,
     pub bcd: [f64; 3],
     pub offset: [f64; 3],
+}
+
+fn det(m: &M3) -> f64 {
+    m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+        - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+        + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
 }
 
 /// `(w, x, y, z)` of a proper rotation, `w >= 0` (nibabel's `mat2quat` convention).
@@ -73,10 +78,10 @@ pub fn qform(a: &Affine) -> Result<QForm> {
         }
     }
     let finite = r.iter().flatten().all(|v| v.is_finite());
-    if !finite || det3(&r) == 0.0 {
+    if !finite || det(&r) == 0.0 {
         return Err(Error::Value(format!("Could not decompose affine:\n{a:?}")));
     }
-    let qfac = if det3(&r) > 0.0 { 1.0 } else { -1.0 };
+    let qfac = if det(&r) > 0.0 { 1.0 } else { -1.0 };
     if qfac < 0.0 {
         r.iter_mut().for_each(|row| row[2] = -row[2]);
     }
