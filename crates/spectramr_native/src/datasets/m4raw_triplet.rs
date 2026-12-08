@@ -80,7 +80,7 @@ where
 {
     let sh = a.shape();
     let k = a.view::<Complex<T>>()?;
-    let rss = super::super::coils::kspace::image_rss(k, [sh[0], sh[1], sh[2], 1], 1)?;
+    let rss = super::super::coils::kspace::image_rss(k, [sh[0], sh[1], sh[2], 1], 1, 1)?;
     let (s, n) = (<T as Real>::from_f64(sigma), <T as Real>::from_f64(nex));
     Ok(rss.into_iter().map(|v| v / s / n).collect())
 }
