@@ -26,6 +26,7 @@ use super::super::super::kernels::norm::scale::{Keep, image_scale, patch_scale};
 use super::super::super::masks::rules::{AcsRule, acs_lines, acs_window};
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::cast::pairs_to_complex64;
+use super::super::super::sample::layout::PeAxis;
 use super::normalize::{Magnitude, into_f32, real_magnitude};
 use num_complex::{Complex, Complex32};
 
@@ -47,7 +48,11 @@ impl Domain {
             "kspace" => Domain::Kspace,
             "image" => Domain::Image,
             "acs" => Domain::Acs {
-                rows: phase_encode_axis == Some(-2),
+                // Undeclared keeps the band on `W`; a declared axis must be -1 or -2.
+                rows: match phase_encode_axis {
+                    Some(v) => PeAxis::from_int(v)? == PeAxis::W,
+                    None => false,
+                },
             },
             "acs_window" => Domain::AcsWindow,
             other => {
