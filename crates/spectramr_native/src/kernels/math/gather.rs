@@ -201,3 +201,46 @@ pub fn gather_threads<T: Copy + Send + Sync>(
 pub fn identity_maps(shape: &[usize]) -> Vec<Vec<isize>> {
     shape.iter().map(|&n| (0..n as isize).collect()).collect()
 }
+
+fn gather_typed<const N: usize>(
+    src: &[u8],
+    shape: &[usize],
+    maps: &[Vec<isize>],
+    fill: &[u8],
+    dst: &mut [u8],
+    threads: usize,
+) -> Result<()> {
+    let (s, sr) = src.as_chunks::<N>();
+    let (d, dr) = dst.as_chunks_mut::<N>();
+    let f: [u8; N] = fill
+        .try_into()
+        .map_err(|_| Error::Value(format!("fill has {} bytes, elements {N}", fill.len())))?;
+    if !sr.is_empty() || !dr.is_empty() {
+        return Err(Error::Value(format!(
+            "buffer is not a whole number of {N}-byte elements"
+        )));
+    }
+    gather_threads(s, shape, maps, f, d, threads)
+}
+
+/// `dst = gather(src)` over `itemsize`-byte elements.
+pub fn gather_bytes(
+    src: &[u8],
+    itemsize: usize,
+    shape: &[usize],
+    maps: &[Vec<isize>],
+    fill: &[u8],
+    dst: &mut [u8],
+    threads: usize,
+) -> Result<()> {
+    match itemsize {
+        1 => gather_typed::<1>(src, shape, maps, fill, dst, threads),
+        2 => gather_typed::<2>(src, shape, maps, fill, dst, threads),
+        4 => gather_typed::<4>(src, shape, maps, fill, dst, threads),
+        8 => gather_typed::<8>(src, shape, maps, fill, dst, threads),
+        16 => gather_typed::<16>(src, shape, maps, fill, dst, threads),
+        n => Err(Error::Unsupported(format!(
+            "elements of {n} bytes; the plane moves 1, 2, 4, 8 or 16-byte elements"
+        ))),
+    }
+}

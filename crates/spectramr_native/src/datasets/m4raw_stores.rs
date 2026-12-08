@@ -33,8 +33,7 @@ pub fn shifts_name(role: &str) -> String {
 
 /// The entry's per-repetition `(dy, dx)` shifts stored as `name`.
 fn shifts(e: &Entry, name: &str) -> Result<Vec<(f64, f64)>> {
-    let Some((_, Meta::Floats { shape, values, .. })) = e.derived.iter().find(|(k, _)| k == name)
-    else {
+    let Some((shape, values)) = e.derived_floats(name) else {
         return Err(Error::Value(format!("{}: no stored {name}", e.path)));
     };
     if shape.len() != 2 || shape[1] != 2 {

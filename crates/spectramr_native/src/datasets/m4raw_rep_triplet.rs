@@ -18,7 +18,6 @@
 //! Equivalence: allclose (FFTs, SLEEF against glibc `cos`/`sin` in the ramp, an RSS root);
 //! `noise_power` bitwise. Peak memory: one repetition's slice and its image at a time, the stacks.
 
-use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::{Dir, FftReal, fft2c};
 use super::super::kernels::math::Real;
@@ -26,27 +25,19 @@ use super::super::kernels::math::reduce::Magnitude;
 use super::super::kernels::shift::fourier_shift;
 use super::super::sample::array::PlaneElem;
 use super::super::sample::precision::PrecisionPlan;
-use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
-use super::coil::as_float;
+use super::super::sample::{Array, Entry as Slot, Meta, Subject};
 use super::family::{Family, Key};
 use super::index::Entry;
 use super::item::Item;
-use super::m4raw_draw::{ordered_pair, seed};
+use super::m4raw_draw::drawn_pair;
 use super::m4raw_triplet::{held_slice, series};
 use super::options::Options;
-use super::steps::stamp;
+use super::steps::{by_complex, float_image, stamp};
 use num_complex::Complex;
 use std::path::Path;
 
 pub const OP_PAIR: &str = "m4raw_rep_triplet.pair";
 const ROLES: [&str; 3] = ["T1", "T2", "FLAIR"];
-
-fn derived<'e>(e: &'e Entry, k: &str) -> Result<(&'e [usize], &'e [f64])> {
-    match e.derived.iter().find(|(n, _)| n == k) {
-        Some((_, Meta::Floats { shape, values, .. })) => Ok((shape.as_slice(), values.as_slice())),
-        _ => Err(Error::Value(format!("{}: no derived {k}", e.path))),
-    }
-}
 
 /// One repetition's noise-unit image `(H, W)` in the held dtype, acquired fraction, coil count.
 fn image<T>(a: Array<'static>, fit: (f64, f64), sigma: f64) -> Result<(Array<'static>, f32, usize)>
@@ -94,11 +85,11 @@ fn repetition(
         )));
     }
     let a = held_slice(path, Some(s - offset), plan)?;
-    match a.dtype() {
-        DType::C64 => image::<f32>(a, (fit[0], fit[1]), sigma),
-        DType::C128 => image::<f64>(a, (fit[0], fit[1]), sigma),
-        d => Err(Error::Type(format!("M4Raw k-space held as {}", d.name()))),
-    }
+    by_complex!(a.dtype(), "M4Raw k-space held as", |T| image::<T>(
+        a,
+        (fit[0], fit[1]),
+        sigma
+    ))
 }
 
 /// The three `(H, W)` images as one `(3, H, W, 1)` float image.
@@ -117,13 +108,7 @@ fn stacked(parts: Vec<Array<'static>>, plan: &PrecisionPlan) -> Result<Slot<'sta
     for (j, p) in parts.iter().enumerate() {
         out.bytes_mut()?[j * n..(j + 1) * n].copy_from_slice(p.bytes());
     }
-    let x = as_float(out, plan)?;
-    Ok(Slot::Image(Image::new(
-        x,
-        None,
-        Kind::Scalar,
-        Domain::Image,
-    )?))
+    float_image(out, plan)
 }
 
 /// `M4RawRepetitionTripletDataset`: fixed or drawn pairs, and the precision plan.
@@ -152,8 +137,12 @@ impl Family for RepTriplet {
     }
 
     fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {
-        let (fshape, fits) = derived(e, "fits")?;
-        let (_, sigma) = derived(e, "sigma_root")?;
+        let floats = |k: &str| {
+            e.derived_floats(k)
+                .ok_or_else(|| Error::Value(format!("{}: no derived {k}", e.path)))
+        };
+        let (fshape, fits) = floats("fits")?;
+        let (_, sigma) = floats("sigma_root")?;
         let s = e
             .slice
             .ok_or_else(|| Error::Value(format!("{}: no slice", e.path)))?;
@@ -175,14 +164,7 @@ impl Family for RepTriplet {
                 )));
             }
             let (a, b) = if self.drawn {
-                let mut u = [0u64; 1];
-                let op = format!("{OP_PAIR}.{role}");
-                super::super::rng::Stream::from_seed(seed(key, None, i, &op)?).fill_below(
-                    (at.len() * (at.len() - 1)) as u64,
-                    0,
-                    &mut u,
-                )?;
-                ordered_pair(at.len(), u[0] as usize)
+                drawn_pair(key, i, &format!("{OP_PAIR}.{role}"), at.len())?
             } else {
                 (0, 1)
             };

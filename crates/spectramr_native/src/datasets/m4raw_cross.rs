@@ -18,22 +18,20 @@
 //! Equivalence: as the single-contrast route (bitwise without a phase rotation or `rss`, allclose
 //! with them). Peak memory: one side's repetitions at a time, plus both sides' served tensors.
 
-use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::FftReal;
 use super::super::kernels::math::Real;
 use super::super::kernels::math::reduce::Magnitude;
 use super::super::sample::array::PlaneElem;
-use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
-use super::coil::as_float;
+use super::super::sample::{Array, Entry as Slot, Meta, Subject};
 use super::family::Key;
 use super::index::Entry;
 use super::item::{Item, Link};
-use super::m4raw::{M4Raw, group, held, partial_load, reps_stacked, skip};
+use super::m4raw::{M4Raw, group, partial_load, read_rep, served, skip};
 use super::m4raw_draw::InputDraw;
 use super::m4raw_target::{Options as Target, Served, target};
 use super::options::Options as Opts;
-use super::steps::{Linked, Missing, read, read_links, stamp};
+use super::steps::{Linked, Missing, by_complex, float_image, insert_before, read_links, stamp};
 use num_complex::Complex;
 
 /// `source_layout` (and `stacked_combine` under `stacked`).
@@ -105,17 +103,14 @@ type Side<T> = (Vec<T>, Vec<T>, [usize; 4]);
 /// The entry's derived repetition group of `role` (`repetition_group_key` of its first file).
 fn group_name<'e>(e: &'e Entry, role: &str) -> Result<&'e str> {
     let name = format!("group_{role}");
-    match e.derived.iter().find(|(k, _)| *k == name) {
-        Some((_, Meta::Str(s))) => Ok(s),
+    match e.derived(&name) {
+        Some(Meta::Str(s)) => Ok(s),
         _ => Err(Error::Value(format!("{}: no derived {name}", e.path))),
     }
 }
 
 fn links(idx: usize, e: &Entry, m: &M4Raw, role: &str) -> Result<(Linked, String)> {
-    let plan = &m.plan;
-    let get = |p: &str| {
-        read(p, e.slice, "kspace").and_then(|a| a.map(|a| held(a, e.slice, plan)).transpose())
-    };
+    let get = |p: &str| read_rep(p, e, &m.plan);
     let l = read_links(e, role, "kspace", Missing::Note, get)?;
     let context = format!("idx={idx} {role}={}", group_name(e, role)?);
     if l.arrays.is_empty() {
@@ -148,26 +143,17 @@ where
     }
     let s4 = reps.shape4();
     let rss = m.options.rss && reps.coils.is_some();
-    let served = |z: &[Complex<T>]| -> Result<Vec<T>> {
-        if rss {
-            let k = super::super::coils::kspace::phase_reference_rss(z, s4, 1)?;
-            reps_stacked(&k, [s4[0], 1, s4[2], s4[3]])
-        } else {
-            reps_stacked(z, s4)
-        }
-    };
-    let input = served(reps.input())?;
+    let (input, shape) = served(reps.input(), s4, rss)?;
     let target = match tgt {
         Some(Served::Input) => input.clone(),
-        Some(Served::Own(t)) => served(t.as_slice())?,
+        Some(Served::Own(t)) => served(t.as_slice(), s4, rss)?.0,
         None => {
             return Err(Error::Value(
                 "[M4Raw] a cross-contrast side has no target".into(),
             ));
         }
     };
-    let c = if rss { 1 } else { s4[1] };
-    Ok((input, target, [s4[0], c, s4[2], s4[3]]))
+    Ok((input, target, shape))
 }
 
 fn pair<T>(
@@ -192,14 +178,8 @@ where
         ));
     }
     let tgt = side::<T>(idx, e, m, (l, "target", context), key, &mut notes)?;
-    let image = |v: Vec<T>, [s, c, h, w]: [usize; 4]| -> Result<Slot<'static>> {
-        let a = as_float(Array::owned(&[2 * c, h, w, s], v)?, &m.plan)?;
-        Ok(Slot::Image(Image::new(
-            a,
-            None,
-            Kind::Scalar,
-            Domain::Image,
-        )?))
+    let image = |v: Vec<T>, [s, c, h, w]: [usize; 4]| {
+        float_image(Array::owned(&[2 * c, h, w, s], v)?, &m.plan)
     };
     let (ss, ts) = (source.2, tgt.2);
     let mut slots: Vec<(String, Slot<'static>)> = Vec::new();
@@ -236,15 +216,11 @@ where
     }
     stamp(&mut slots, &mut order, &e.meta);
     if let Some(start) = start {
-        let at = order
-            .iter()
-            .position(|k| k == "slice_index")
-            .unwrap_or(order.len());
-        order.insert(at, "federated_target_channel_start".into());
-        slots.push((
+        let added = [(
             "federated_target_channel_start".into(),
             Slot::Meta(Meta::Int(start)),
-        ));
+        )];
+        insert_before(&mut slots, &mut order, "slice_index", added);
     }
     Ok(Item {
         subject: Subject::new(slots)?,
@@ -261,9 +237,9 @@ where
 /// Item `idx` of the pair entry `e`.
 pub fn item(idx: usize, e: &Entry, m: &M4Raw, layout: &Layout, key: &Key) -> Result<Item> {
     let first = links(idx, e, m, "source")?;
-    match first.0.arrays[0].dtype() {
-        DType::C64 => pair::<f32>(idx, e, m, (*layout, key), first),
-        DType::C128 => pair::<f64>(idx, e, m, (*layout, key), first),
-        d => Err(Error::Type(format!("M4Raw k-space held as {}", d.name()))),
-    }
+    by_complex!(
+        first.0.arrays[0].dtype(),
+        "M4Raw k-space held as",
+        |T| pair::<T>(idx, e, m, (*layout, key), first)
+    )
 }
