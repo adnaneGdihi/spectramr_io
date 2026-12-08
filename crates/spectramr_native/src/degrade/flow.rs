@@ -26,6 +26,7 @@
 use std::borrow::Cow;
 
 use super::super::core::error::{Error, Result};
+use super::super::core::refusal::{Class, Refusal};
 use super::super::kernels::math::elementwise::{add_alpha, mul_field_threads, mul_real};
 use super::draws::Kind;
 use super::inputs::voxel_mm_or_none;
@@ -42,9 +43,8 @@ fn positive(ctx: &Ctx, axis: &str, name: &str, default: f64) -> Result<f64> {
             Some(o @ Opt::Bool(_)) => o.py_repr(),
             _ => format!("{v:?}"),
         };
-        Err(Error::Value(format!(
-            "{axis}: {name} must be a finite number > 0; got {shown}"
-        )))
+        let text = format!("{axis}: {name} must be a finite number > 0; got {shown}");
+        Err(Refusal::owner(Class::Value, text).into())
     }
 }
 

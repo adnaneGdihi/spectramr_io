@@ -18,6 +18,7 @@
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par::map_runs;
+use super::super::super::kernels::math::elem::Elem;
 use super::super::super::masks::traj::linspace_f32;
 use super::super::super::rng::Stream;
 use super::super::super::sample::array::{Array, PlaneElem};
@@ -27,35 +28,6 @@ use num_complex::Complex;
 
 /// Columns of a node row: Re, Im, Kx, Ky, DCF.
 const NODE: usize = 5;
-
-/// An output element: a real or complex float, built from a coordinate or DCF value.
-pub trait Node: PlaneElem + Copy {
-    fn real(v: f64) -> Self;
-}
-
-impl Node for f32 {
-    fn real(v: f64) -> Self {
-        v as f32
-    }
-}
-
-impl Node for f64 {
-    fn real(v: f64) -> Self {
-        v
-    }
-}
-
-impl Node for Complex<f32> {
-    fn real(v: f64) -> Self {
-        Complex::new(v as f32, 0.0)
-    }
-}
-
-impl Node for Complex<f64> {
-    fn real(v: f64) -> Self {
-        Complex::new(v, 0.0)
-    }
-}
 
 pub struct GraphEncoding {
     pub k_neighbors: i64,
@@ -86,7 +58,7 @@ fn order(n: usize, keep: usize, perm: Option<Stream>, slice: usize) -> Result<Ve
 }
 
 /// The `keep` node rows of every slice in `slices`, in slice order.
-fn encode_run<S: Copy, T: Node>(
+fn encode_run<S: Copy, T: Elem + PlaneElem>(
     v: &[S],
     dims: Dims,
     normalize: bool,
@@ -111,13 +83,13 @@ fn encode_run<S: Copy, T: Node>(
         for q in order(h * w, keep, perm, dd)? {
             let (hi, wi) = (q / w, q % w);
             let at = |ch: usize| conv(v[((ch * h + hi) * w + wi) * d + dd]);
-            let im = if c >= 2 { at(1) } else { T::real(0.0) };
+            let im = if c >= 2 { at(1) } else { T::from_real(0.0) };
             out.extend([
                 at(0),
                 im,
-                T::real(f64::from(kx[wi])),
-                T::real(f64::from(ky[hi])),
-                T::real(1.0),
+                T::from_real(f64::from(kx[wi])),
+                T::from_real(f64::from(ky[hi])),
+                T::from_real(1.0),
             ]);
         }
     }
@@ -126,7 +98,7 @@ fn encode_run<S: Copy, T: Node>(
 
 impl GraphEncoding {
     /// The `(D, N', 5)` node array for `v`, slices split over `threads` (byte-identical at any count).
-    fn nodes<S: Copy + Sync, T: Node + Send>(
+    fn nodes<S: Copy + Sync, T: Elem + PlaneElem + Send>(
         &self,
         v: &[S],
         dims: Dims,

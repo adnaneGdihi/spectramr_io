@@ -21,7 +21,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::FftReal;
 use super::super::kernels::math::Real;
-use super::super::kernels::math::reduce::Magnitude;
+use super::super::kernels::math::elem::Elem;
 use super::super::sample::array::PlaneElem;
 use super::super::sample::{Array, Entry as Slot, Meta, Subject};
 use super::family::Key;
@@ -133,7 +133,7 @@ fn side<T>(
 ) -> Result<Side<T>>
 where
     T: FftReal + Real + PlaneElem,
-    Complex<T>: Magnitude<R = T> + PlaneElem,
+    Complex<T>: Elem<R = T> + PlaneElem,
 {
     notes.extend(partial_load(&context, &l));
     let (reps, _, _) = group::<T>(idx, e, m, (l, role), context, key)?;
@@ -165,7 +165,7 @@ fn pair<T>(
 ) -> Result<Item>
 where
     T: FftReal + Real + PlaneElem,
-    Complex<T>: Magnitude<R = T> + PlaneElem,
+    Complex<T>: Elem<R = T> + PlaneElem,
 {
     let mut notes = Vec::new();
     let (l, context) = first;

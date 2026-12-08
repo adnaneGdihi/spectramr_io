@@ -17,6 +17,7 @@
 //! Peak memory: the Gram leaves (`linalg::gram`) and `S (K C)` complex values for `B^H`.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::names::{List, Names};
 use super::super::kernels::linalg::gram::gram_threads;
 use super::super::kernels::linalg::mix::mix_threads;
 use super::super::kernels::linalg::{C64, Eigh, Planes, PlanesMut, fix_phase};
@@ -35,20 +36,20 @@ impl Solver {
     pub const NAMES: [&'static str; 2] = ["svd", "eigh"];
     const ALL: [Solver; 2] = [Solver::Svd, Solver::Eigh];
 
+    const TABLE: Names<Solver> = Names::parallel(
+        &Self::NAMES,
+        &Self::ALL,
+        "unknown basis solver {name:?}; expected one of {legal}",
+        List::Parens,
+    );
+
     /// `NAMES` as the owner's tuple prints: `('svd', 'eigh')`.
     pub fn names() -> String {
-        let quoted: Vec<String> = Self::NAMES.iter().map(|n| format!("'{n}'")).collect();
-        format!("({})", quoted.join(", "))
+        List::Parens.render(&Self::NAMES)
     }
 
     pub fn parse(name: &str) -> Result<Self> {
-        match Self::NAMES.iter().position(|&n| n == name) {
-            Some(i) => Ok(Self::ALL[i]),
-            None => Err(Error::Value(format!(
-                "unknown basis solver {name:?}; expected one of {}",
-                Self::names()
-            ))),
-        }
+        Ok(Self::TABLE.parse(name)?)
     }
 }
 

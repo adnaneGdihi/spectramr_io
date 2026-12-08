@@ -26,6 +26,7 @@ mod tests;
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
+use super::super::core::refusal::Refusal;
 use super::super::rng::{Item, Stream, derive_seed};
 use super::super::sample::pyrepr;
 use super::super::sample::subject::{Entry, Meta, Subject};
@@ -128,23 +129,15 @@ impl StageCtx {
 
     pub fn open(&self, op: &str) -> Result<()> {
         if matches!(self.key, Err(Missing::Scope)) {
-            return Err(Error::Runtime(format!(
-                "{op} draws random parameters and no spectramr.data.plane.draw_scope is active; \
-                 the plane never draws from an unseeded or global generator. Open \
-                 draw_scope(sample, pass_index=..., seed=...) around the call (the loader opens \
-                 one per sample)."
-            )));
+            return Err(Refusal::NoScope { op: op.to_owned() }.into());
         }
         Ok(())
     }
 
     fn key_of(&self, op: &str) -> Result<&DrawKey> {
-        self.key.as_ref().map_err(|_| {
-            Error::Runtime(format!(
-                "{op} draws random parameters, the draw scope gives no seed and no SeedPlan is \
-                 installed (seed_and_check_health installs one per run)"
-            ))
-        })
+        self.key
+            .as_ref()
+            .map_err(|_| Refusal::NoSeed { op: op.to_owned() }.into())
     }
 
     /// The seed of draw `k` of `op` in this key's scope (`k` is the subject's counter, or

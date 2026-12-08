@@ -6,6 +6,7 @@
 //! scope's root and pass (`Key`, as the plane stages do).
 
 use super::super::core::error::{Error, Result};
+use super::super::core::refusal::Refusal;
 use super::super::sample::Meta;
 use super::super::sample::pyrepr::scalar_repr;
 pub use super::super::transforms::stage::{DrawKey, Missing};
@@ -46,14 +47,6 @@ pub struct Planned {
     pub options: &'static [(&'static str, &'static str)],
 }
 
-/// The one refusal of `what` of plane `class`, which the owner `owner` serves and the plane does not.
-pub fn not_ported(class: &str, owner: &str, what: &str) -> Error {
-    Error::Unsupported(format!(
-        "plane {class}: {what} is not ported yet (data/datasets/{owner} serves it); see the port \
-         table in native/README.md."
-    ))
-}
-
 impl Planned {
     /// The first option of `self.options` (in its order) that `options` gives, refused by name.
     fn refuse(&self, options: &[(String, Meta)]) -> Result<()> {
@@ -62,11 +55,12 @@ impl Planned {
                 continue;
             };
             let value = scalar_repr(v).unwrap_or_else(|| format!("{v:?}"));
-            return Err(not_ported(
+            return Err(Refusal::not_ported(
                 self.class,
                 self.owner,
                 &what.replace("{value}", &value),
-            ));
+            )
+            .into());
         }
         Ok(())
     }

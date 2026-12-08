@@ -18,6 +18,7 @@
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par;
 use super::Real;
+use super::elem::Elem;
 use multiversion::multiversion;
 use num_complex::Complex;
 
@@ -191,36 +192,16 @@ pub fn mul_real<T: Real>(z: Complex<T>, r: T) -> Complex<T> {
     Complex::new(z.re * r - z.im * T::ZERO, z.re * T::ZERO + z.im * r)
 }
 
-/// An element times a float32 factor as torch multiplies it: a real in its own dtype, a complex
-/// by `(f, 0)` ([`mul_real`]).
-pub trait TimesReal: Copy + Send + Sync {
-    fn times(self, f: f32) -> Self;
-}
-
-impl<T: Real> TimesReal for T {
-    #[inline(always)]
-    fn times(self, f: f32) -> Self {
-        self * T::from_f64(f64::from(f))
-    }
-}
-
-impl TimesReal for Complex<f32> {
-    #[inline(always)]
-    fn times(self, f: f32) -> Self {
-        mul_real(self, f)
-    }
-}
-
 /// `o *= f` elementwise: the one loop both modes of [`mul_field_threads`] run.
 #[inline(never)]
-fn times_in_place<E: TimesReal>(o: &mut [E], f: &[f32]) {
-    o.iter_mut().zip(f).for_each(|(o, &f)| *o = o.times(f));
+fn times_in_place<E: Elem>(o: &mut [E], f: &[f32]) {
+    o.iter_mut().zip(f).for_each(|(o, &f)| *o = o.scale(f));
 }
 
 /// `out = x * field` plane by plane (`x = None`: in place). `field` holds `g` planes of `n`
 /// elements and `out` a multiple of `g` planes; consecutive equal runs of `out`'s planes share one
 /// field plane (`g = 1`: one field broadcast over every plane).
-pub fn mul_field_threads<E: TimesReal>(
+pub fn mul_field_threads<E: Elem>(
     x: Option<&[E]>,
     field: &[f32],
     n: usize,

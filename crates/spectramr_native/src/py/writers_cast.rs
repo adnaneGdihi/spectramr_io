@@ -2,7 +2,7 @@
 //! keeps numpy's `order="K"` layout (axes by decreasing absolute stride, as `astype` lays them out),
 //! and the GIL is released while casting.
 
-use super::super::plan::rules::named;
+use super::super::core::names::named;
 use super::super::sample::cast_output::{CastNan, cast_threads, target};
 use super::alloc;
 use super::core::cast_kernel::{Dst, Target};

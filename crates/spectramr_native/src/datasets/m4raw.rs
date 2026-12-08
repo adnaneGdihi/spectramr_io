@@ -27,8 +27,8 @@ use super::super::core::error::{Error, Result};
 use super::super::core::reader::{as_bytes, cast};
 use super::super::kernels::fft::FftReal;
 use super::super::kernels::math::Real;
+use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::permute::permute_threads;
-use super::super::kernels::math::reduce::Magnitude;
 use super::super::sample::array::PlaneElem;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
@@ -81,7 +81,7 @@ pub(super) fn read_rep(
 pub(super) fn served<T>(z: &[Complex<T>], s4: [usize; 4], rss: bool) -> Result<(Vec<T>, [usize; 4])>
 where
     T: FftReal + Real + PlaneElem,
-    Complex<T>: Magnitude<R = T> + PlaneElem,
+    Complex<T>: Elem<R = T> + PlaneElem,
 {
     if rss {
         let k = super::super::coils::kspace::phase_reference_rss(z, s4, 1)?;
@@ -218,7 +218,7 @@ where
 fn build<T>(idx: usize, e: &Entry, m: &M4Raw, l: Linked, context: String, key: &Key) -> Result<Item>
 where
     T: FftReal + Real + PlaneElem,
-    Complex<T>: Magnitude<R = T> + PlaneElem,
+    Complex<T>: Elem<R = T> + PlaneElem,
 {
     let (o, plan) = (&m.options, &m.plan);
     let mut notes = partial_load(&with_slice(&context, e), &l);

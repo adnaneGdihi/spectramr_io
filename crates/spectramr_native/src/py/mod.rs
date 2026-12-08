@@ -40,6 +40,7 @@ mod pt;
 mod read;
 mod read_cache;
 mod readers;
+mod refusal;
 mod rng;
 mod runtime;
 mod sample;
@@ -122,6 +123,7 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     linalg::register(m)?;
     datasets::register(m)?;
     plane_spec::register(m)?;
+    refusal::register(m)?;
     degrade::register(m)?;
     collate::register(m)?;
     runtime::register(m)

@@ -6,6 +6,7 @@
 //! `get(i, ...)` reads and builds item `i` with the GIL released and hands it back as one plane
 //! `Subject` (`datasets_item`).
 
+use super::super::core::refusal::Refusal;
 use super::super::datasets::family::{self, Family, Missing};
 use super::super::datasets::index::{Entry, Index};
 use super::super::datasets::kspace_h5;
@@ -118,10 +119,10 @@ impl DatasetIndex {
         family::refuse(family, &pairs_in(options, loose)?).map_err(err)
     }
 
-    /// The text of the refusal of `what` of plane `class` (`family::not_ported`).
+    /// The text of the refusal of `what` of plane `class` (`Refusal::not_ported`).
     #[staticmethod]
     fn not_ported_text(class: &str, owner: &str, what: &str) -> String {
-        family::not_ported(class, owner, what).to_string()
+        Refusal::not_ported(class, owner, what).to_string()
     }
 
     #[staticmethod]

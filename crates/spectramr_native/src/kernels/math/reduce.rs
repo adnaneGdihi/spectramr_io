@@ -27,6 +27,7 @@ use super::super::super::core::reader::Sample;
 use super::super::super::core::scoped_par;
 use super::super::select;
 use super::Real;
+use super::elem::Elem;
 use super::elementwise::CHUNK;
 use multiversion::multiversion;
 use num_complex::Complex;
@@ -108,8 +109,8 @@ pub fn sum_f64<T: Real>(x: &[T], threads: usize) -> Result<f64> {
     })?))
 }
 
-/// Sum of `|x|^2` in float64 with the fixed tree (`|x|` as [`Magnitude`], squared in float64).
-pub fn sum_sq_f64<M: Magnitude>(x: &[M], threads: usize) -> Result<f64> {
+/// Sum of `|x|^2` in float64 with the fixed tree (`|x|` as [`Elem::magnitude`], squared in float64).
+pub fn sum_sq_f64<M: Elem>(x: &[M], threads: usize) -> Result<f64> {
     Ok(combine(&mut leaves(x, threads, |b| {
         b.iter().fold(0.0, |s, z| {
             let m = z.magnitude().to_f64();
@@ -166,32 +167,8 @@ pub fn max<T: Real>(x: &[T], threads: usize) -> Result<T> {
     extreme(x, threads, true)
 }
 
-/// An element whose magnitude RSS sums: real (|x|) or complex (torch's hypot `abs`).
-pub trait Magnitude: Copy + Send + Sync + 'static {
-    type R: Real;
-    fn magnitude(self) -> Self::R;
-}
-impl Magnitude for f32 {
-    type R = f32;
-    fn magnitude(self) -> f32 {
-        self.abs()
-    }
-}
-impl Magnitude for f64 {
-    type R = f64;
-    fn magnitude(self) -> f64 {
-        self.abs()
-    }
-}
-impl<T: Real> Magnitude for Complex<T> {
-    type R = T;
-    fn magnitude(self) -> T {
-        T::hypot(self.re, self.im)
-    }
-}
-
 #[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
-fn accumulate<M: Magnitude>(acc: &mut [M::R], src: &[M]) {
+fn accumulate<M: Elem>(acc: &mut [M::R], src: &[M]) {
     for (a, &z) in acc.iter_mut().zip(src) {
         let m = z.magnitude();
         *a = *a + m * m;
@@ -204,7 +181,7 @@ pub const COIL_GROUP: usize = 16;
 
 /// `dst[pre, post] = sqrt(sum_c |src[pre, c, post]|^2)` for `shape = (pre, c, post)` around
 /// `axis`; `dst` holds `pre * post` elements (keepdim is a reshape the caller makes).
-pub fn rss_threads<M: Magnitude>(
+pub fn rss_threads<M: Elem>(
     src: &[M],
     shape: &[usize],
     axis: usize,
@@ -215,7 +192,7 @@ pub fn rss_threads<M: Magnitude>(
 }
 
 /// [`rss_threads`] with `eps` added under the root, `sqrt(sum + eps)`; `eps = 0` is bitwise it.
-pub fn rss_eps_threads<M: Magnitude>(
+pub fn rss_eps_threads<M: Elem>(
     src: &[M],
     shape: &[usize],
     axis: usize,
@@ -279,11 +256,6 @@ pub fn rss_eps_threads<M: Magnitude>(
     })
 }
 
-pub fn rss_into<M: Magnitude>(
-    src: &[M],
-    shape: &[usize],
-    axis: usize,
-    dst: &mut [M::R],
-) -> Result<()> {
+pub fn rss_into<M: Elem>(src: &[M], shape: &[usize], axis: usize, dst: &mut [M::R]) -> Result<()> {
     rss_threads(src, shape, axis, dst, scoped_par::threads()?)
 }

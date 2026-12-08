@@ -19,7 +19,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::FftReal;
 use super::super::kernels::math::Real;
-use super::super::kernels::math::reduce::Magnitude;
+use super::super::kernels::math::elem::Elem;
 use super::super::sample::array::PlaneElem;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Entry as Slot, Meta, Subject};
@@ -76,7 +76,7 @@ pub(super) fn held_slice(
 pub(super) fn series<T>(a: &Array<'static>, sigma: f64, nex: f64) -> Result<Vec<T>>
 where
     T: FftReal + Real + PlaneElem,
-    Complex<T>: Magnitude<R = T> + PlaneElem,
+    Complex<T>: Elem<R = T> + PlaneElem,
 {
     let sh = a.shape();
     let k = a.view::<Complex<T>>()?;
@@ -88,7 +88,7 @@ where
 fn build<T>(i: usize, e: &Entry, held: &[Array<'static>], o: &Triplet, key: &Key) -> Result<Item>
 where
     T: FftReal + Real + PlaneElem,
-    Complex<T>: Magnitude<R = T> + PlaneElem,
+    Complex<T>: Elem<R = T> + PlaneElem,
 {
     let (sigma, nex) = (floats(e, "sigma_root")?, floats(e, "nex_root")?);
     let sh = held[0].shape();

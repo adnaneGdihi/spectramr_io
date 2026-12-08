@@ -12,30 +12,10 @@
 //! torch multiplies by a real tensor (`mul_real`) and adds (`add_alpha`): bitwise. Peak memory:
 //! one line of the block.
 
-use super::math::elementwise::{TimesReal, add_alpha};
-use num_complex::Complex;
+use super::math::elem::Elem;
 
 /// `f32(1 / sqrt(2))`, the owner's float64 filter tap rounded.
 pub const S: f32 = std::f64::consts::FRAC_1_SQRT_2 as f32;
-
-/// A value the transform combines: a product by a real tap and torch's sum.
-pub trait Lane: TimesReal + Default {
-    fn plus(self, other: Self) -> Self;
-}
-
-impl Lane for f32 {
-    #[inline(always)]
-    fn plus(self, other: Self) -> Self {
-        self + other
-    }
-}
-
-impl Lane for Complex<f32> {
-    #[inline(always)]
-    fn plus(self, other: Self) -> Self {
-        add_alpha(self, other)
-    }
-}
 
 /// Which axis of a row-major block a level runs along.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,7 +37,7 @@ fn walk(axis: Axis, rows: usize, cols: usize, stride: usize) -> (usize, usize, u
 
 /// One analysis (`inverse = false`) or synthesis level along `axis` of the `rows x cols` block at
 /// the start of `data` (row stride `stride`); the axis length must be even.
-pub fn level<T: Lane>(
+pub fn level<T: Elem + Default>(
     data: &mut [T],
     rows: usize,
     cols: usize,
@@ -82,7 +62,7 @@ pub fn level<T: Lane>(
             } else {
                 (line[2 * k], line[2 * k + 1])
             };
-            let (p, q) = (a.times(S).plus(b.times(S)), a.times(S).plus(b.times(-S)));
+            let (p, q) = (a.scale(S).plus(b.scale(S)), a.scale(S).plus(b.scale(-S)));
             let (i, j) = if inverse {
                 (2 * k, 2 * k + 1)
             } else {
@@ -96,7 +76,7 @@ pub fn level<T: Lane>(
 
 /// The `levels`-level transform of an `h x w` plane (`inverse`: its inverse); `h` and `w` must be
 /// multiples of `2^levels`.
-pub fn plane<T: Lane>(plane: &mut [T], h: usize, w: usize, levels: usize, inverse: bool) {
+pub fn plane<T: Elem + Default>(plane: &mut [T], h: usize, w: usize, levels: usize, inverse: bool) {
     debug_assert!(h.is_multiple_of(1 << levels) && w.is_multiple_of(1 << levels));
     let mut line = Vec::with_capacity(h.max(w));
     let order: Vec<usize> = if inverse {

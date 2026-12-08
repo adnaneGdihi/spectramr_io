@@ -17,8 +17,8 @@ use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::fft::{Dir, FftReal, fft2c};
 use super::super::kernels::math::Real;
+use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::permute::permute_threads;
-use super::super::kernels::math::reduce::Magnitude;
 use super::super::sample::array::PlaneElem;
 use super::super::sample::layout::complex_to_channel_stacked;
 use super::super::sample::precision::PrecisionPlan;
@@ -182,7 +182,7 @@ impl Bart {
 
     fn serve<T: Precision>(&self, k: Vec<Complex<T>>, shape: &[usize], t: usize) -> Result<Item>
     where
-        Complex<T>: Magnitude<R = T> + PlaneElem,
+        Complex<T>: Elem<R = T> + PlaneElem,
     {
         let n = shape.len();
         let (r, p) = (self.at("readout"), self.at("phase"));

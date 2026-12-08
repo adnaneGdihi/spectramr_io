@@ -10,6 +10,7 @@
 //! agree wherever the owner's selected branch is finite.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::names::{List, Names};
 
 const EPS: f32 = 1e-6;
 const SMALL_DENOM: f32 = 1e-4;
@@ -27,18 +28,18 @@ impl Contrast {
     /// The owner's transform map (`synthetic_lesion.py`): exactly these four names. Any other
     /// name raises by name; the owner maps it silently to spin echo (a listed Python defect).
     pub fn from_name(name: &str) -> Result<Self> {
-        Ok(match name {
-            "spin_echo" => Self::SpinEcho,
-            "inversion_recovery" => Self::InversionRecovery,
-            "gradient_echo" => Self::GradientEcho,
-            "diffusion_weighted" => Self::DiffusionWeighted,
-            other => {
-                return Err(Error::Value(format!(
-                    "unknown contrast_type {other:?}; the Bloch synthesis knows spin_echo, \
-                     inversion_recovery, gradient_echo and diffusion_weighted."
-                )));
-            }
-        })
+        const NAMES: Names<Contrast> = Names::pairs(
+            &[
+                ("spin_echo", Contrast::SpinEcho),
+                ("inversion_recovery", Contrast::InversionRecovery),
+                ("gradient_echo", Contrast::GradientEcho),
+                ("diffusion_weighted", Contrast::DiffusionWeighted),
+            ],
+            "unknown contrast_type {name:?}; the Bloch synthesis knows spin_echo, \
+             inversion_recovery, gradient_echo and diffusion_weighted.",
+            List::Plain,
+        );
+        Ok(NAMES.parse(name)?)
     }
 
     /// The owner's sequence codes (`SEQ_SPIN_ECHO` 0 ... `SEQ_DIFFUSION_WEIGHTED` 3).
