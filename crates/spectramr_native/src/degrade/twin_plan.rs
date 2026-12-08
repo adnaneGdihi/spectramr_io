@@ -10,7 +10,7 @@
 //! (`twin.rs`); no master seed and a native draw raises. Equivalence: each stage's own (`twin.rs`).
 
 use super::super::core::error::{Error, Result};
-use super::super::rng::{Item, Stream, derive_seed};
+use super::super::rng::{DrawId, Item};
 use super::twin::{self, ORDER};
 use super::twin_kwargs::LEVELS;
 use super::twin_levels::EXTRAS;
@@ -104,12 +104,10 @@ pub fn apply_plan(
     plan.check(shape[2])?;
     let stream = master_seed
         .map(|m| {
-            derive_seed(
-                Item::Int(m),
-                "degradation_axis",
-                &[Item::Str("digital_twin")],
-            )
-            .map(Stream::from_seed)
+            DrawId::Axis {
+                scope: "digital_twin",
+            }
+            .stream(Item::Int(m))
         })
         .transpose()?;
     let inputs = Inputs::default();

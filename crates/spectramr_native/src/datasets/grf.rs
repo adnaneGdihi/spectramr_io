@@ -15,7 +15,7 @@ use super::super::core::error::Result;
 use super::super::kernels::fft::{Conv, Dir, FftReal, UnitPlan};
 use super::super::kernels::math::Real;
 use super::super::kernels::math::reduce::{Ddof, mean, std};
-use super::super::rng::{Item, Stream};
+use super::super::rng::{DrawId, Item};
 use num_complex::Complex;
 
 /// `np.fft.fftfreq(n, d=1.0 / n)`: integer frequencies times `1 / (n d)` in float64.
@@ -30,11 +30,7 @@ pub fn fftfreq(n: usize) -> Vec<f64> {
 /// `n` standard normals of item seed `seed` (`np.random.default_rng(seed).standard_normal`), the
 /// `pde_synthetic` stream rooted at the owner's seed, cast to `T`.
 pub fn noise<T: FftReal>(seed: i64, family: &str, n: usize) -> Result<Vec<T>> {
-    let s = Stream::new(
-        Item::Int(i128::from(seed)),
-        "pde_synthetic",
-        &[Item::Str(family)],
-    )?;
+    let s = DrawId::PdeNoise { family }.stream(Item::Int(i128::from(seed)))?;
     let mut z = vec![0.0f64; n];
     s.fill_normal_f64(0, &mut z)?;
     Ok(z.into_iter().map(<T as Real>::from_f64).collect())
@@ -95,7 +91,7 @@ pub fn grf_2d<T: FftReal>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::rng::derive_seed;
+    use super::super::super::rng::{Stream, derive_seed};
     use super::*;
 
     #[test]

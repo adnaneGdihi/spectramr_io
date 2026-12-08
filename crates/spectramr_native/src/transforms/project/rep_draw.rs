@@ -13,7 +13,7 @@ use super::super::super::core::poisson::{MaskProblem, bisect_radius, draw_batch_
 use super::super::super::masks::rep::{self, Mode, on};
 use super::super::super::masks::rules::{AcsRule, acs_lines, py_round};
 use super::super::super::masks::traj::{self, Trajectory};
-use super::super::super::rng::{Item, Stream};
+use super::super::super::rng::{DrawId, Item, Stream};
 use super::super::super::sample::pyrepr::general;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -88,15 +88,12 @@ fn radius(allowed: &[u8], h: usize, w: usize, need: usize) -> Result<f64> {
 
 impl Draw<'_> {
     fn stream(&self, slice: i64, tag: &str) -> Result<Stream> {
-        Stream::new(
-            Item::Int(i128::from(self.seed)),
-            "complementary_rep_masking",
-            &[
-                Item::Str(self.file_id),
-                Item::Int(i128::from(slice)),
-                Item::Str(tag),
-            ],
-        )
+        let id = DrawId::RepMask {
+            file_id: self.file_id,
+            slice,
+            tag,
+        };
+        id.stream(Item::Int(i128::from(self.seed)))
     }
 
     fn perm(&self, slice: i64, tag: &str, n: usize) -> Result<Vec<i64>> {

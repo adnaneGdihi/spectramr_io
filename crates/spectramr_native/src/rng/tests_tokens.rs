@@ -1,6 +1,7 @@
 //! The token of every draw shape of the scope, as literals: a byte changed in a token is a changed
 //! seed for every sample of every run, so each shape is pinned here against an independent spelling.
 
+use super::id::{DrawId, Piece, Rendered};
 use super::scope::{DrawKey, DrawScope};
 use super::seed::{Item, derive_seed};
 
@@ -55,6 +56,75 @@ fn a_run_draw_is_keyed_by_the_root_alone() {
             dir.unwrap().seed(),
             want(root, "plane|run|RandomMotionBlur|direction|2")
         );
+    }
+}
+
+#[test]
+fn every_draw_id_renders_its_pinned_key() {
+    let s = |t: &str| Piece::Str(t.into());
+    let data = "data_sample";
+    let cases = [
+        (
+            DrawId::PerDraw {
+                pass: 3,
+                sample: "s9",
+                op: "op",
+                k: "0",
+            },
+            data,
+            vec![s("plane|3|s9|op|0")],
+        ),
+        (
+            DrawId::PerRun { op: "o", tag: "t" },
+            data,
+            vec![s("plane|run|o|t")],
+        ),
+        (
+            DrawId::PerSample {
+                op: "op",
+                file_id: "f",
+                slice: "3",
+                salt: "None",
+            },
+            data,
+            vec![s("op|f|3|None")],
+        ),
+        (
+            DrawId::Role { role: "train" },
+            data,
+            vec![s("plane|role|train")],
+        ),
+        (
+            DrawId::RepMask {
+                file_id: "f",
+                slice: -1,
+                tag: "m1",
+            },
+            "complementary_rep_masking",
+            vec![s("f"), Piece::Int(-1), s("m1")],
+        ),
+        (
+            DrawId::Axis {
+                scope: "twin_native/noise",
+            },
+            "degradation_axis",
+            vec![s("twin_native/noise")],
+        ),
+        (
+            DrawId::TwinStage { stage: "b1" },
+            "twin_stage",
+            vec![s("b1")],
+        ),
+        (
+            DrawId::PdeNoise { family: "darcy" },
+            "pde_synthetic",
+            vec![s("darcy")],
+        ),
+        (DrawId::Lesion, "synthetic_lesion", vec![]),
+        (DrawId::Marker, "synthetic_marker", vec![]),
+    ];
+    for (id, name, items) in cases {
+        assert_eq!(id.render(), Rendered { name, items }, "{id:?}");
     }
 }
 

@@ -81,7 +81,7 @@ impl Stage for Noise {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         for name in self.select.names(s, true) {
             let (mean, std) = (self.mean.get(&name)? as f32, self.std.get(&name)? as f32);
-            let noise = Stream::from_seed(self.seed.get(&name)?);
+            let noise = Stream::from_owner_seed(self.seed.get(&name)?);
             let (t, neg) = (ctx.threads, self.invert);
             let (out, ()) = on_work(
                 s.image(&name)?.data(),

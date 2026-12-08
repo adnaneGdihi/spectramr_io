@@ -5,7 +5,7 @@
 use super::super::core::error::Result;
 use super::super::core::scoped_par;
 use super::super::rng::stream::end_of as end_check;
-use super::super::rng::{Item, Stream, derive_seed as derive};
+use super::super::rng::{DrawId, Item, Stream, derive_seed as derive};
 use super::plane::{err, threads_of};
 use numpy::{PyArrayDescrMethods, PyReadwriteArrayDyn, PyUntypedArray, PyUntypedArrayMethods};
 use pyo3::exceptions::PyTypeError;
@@ -44,11 +44,14 @@ fn owned(v: &Bound<'_, PyAny>) -> PyResult<Owned> {
 }
 
 fn stream_of(root: &Bound<'_, PyAny>, name: &str, scope: &[Bound<'_, PyAny>]) -> PyResult<Stream> {
+    Ok(Stream::from_owner_seed(seed_of(root, name, scope)?))
+}
+
+fn seed_of(root: &Bound<'_, PyAny>, name: &str, scope: &[Bound<'_, PyAny>]) -> PyResult<u64> {
     let r = owned(root)?;
     let items = scope.iter().map(owned).collect::<PyResult<Vec<Owned>>>()?;
     let scope: Vec<Item<'_>> = items.iter().map(Owned::item).collect();
-    let seed = derive(r.item(), name, &scope).map_err(err)?;
-    Ok(Stream::from_seed(seed))
+    derive(r.item(), name, &scope).map_err(err)
 }
 
 /// The 63-bit seed `spectramr.core.seeding._hash(root, name, scope_items)` returns.
@@ -59,7 +62,33 @@ fn derive_seed(
     name: &str,
     scope_items: Vec<Bound<'_, PyAny>>,
 ) -> PyResult<u64> {
-    Ok(stream_of(root, name, &scope_items)?.seed())
+    seed_of(root, name, &scope_items)
+}
+
+/// The seed of draw `k` of `op` on `sample` in pass `pass` under `root` (`DrawId::PerDraw`).
+#[pyfunction]
+fn plane_draw_seed(
+    root: &Bound<'_, PyAny>,
+    pass: i64,
+    sample: &str,
+    op: &str,
+    k: &str,
+) -> PyResult<u64> {
+    let r = owned(root)?;
+    let id = DrawId::PerDraw {
+        pass,
+        sample,
+        op,
+        k,
+    };
+    id.seed(r.item()).map_err(err)
+}
+
+/// The root a loader of `role` gives its samples' scopes (`DrawId::Role`).
+#[pyfunction]
+fn plane_role_seed(root: &Bound<'_, PyAny>, role: &str) -> PyResult<u64> {
+    let r = owned(root)?;
+    DrawId::Role { role }.seed(r.item()).map_err(err)
 }
 
 /// Which fill a call asks for.
@@ -170,6 +199,8 @@ fn stream_fill_normal(
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(derive_seed, m)?)?;
+    m.add_function(wrap_pyfunction!(plane_draw_seed, m)?)?;
+    m.add_function(wrap_pyfunction!(plane_role_seed, m)?)?;
     m.add_function(wrap_pyfunction!(stream_fill_uniform, m)?)?;
     m.add_function(wrap_pyfunction!(stream_fill_normal, m)?)
 }

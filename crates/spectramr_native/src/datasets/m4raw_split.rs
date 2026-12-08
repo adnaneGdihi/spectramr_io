@@ -12,7 +12,7 @@
 //! - `nullspace_r2r`: `m4raw_nullspace`.
 //!
 //! Draws: Philox streams `m4raw.r2r` and `m4raw.null_direction` keyed on the draw scope's root and
-//! pass and the item (`m4raw_draw::seed`), real parts then imaginary parts as the owner's two
+//! pass and the item (`m4raw_draw::stream`), real parts then imaginary parts as the owner's two
 //! `torch.randn` calls; a draw outside a draw scope raises. The owner draws from torch's global
 //! generator, so the halves are distribution-only equal; given the same draws, allclose (float32
 //! FFTs, sums in another order). Peak memory: the input, both halves, one slice's work in float64.
@@ -25,7 +25,7 @@ use super::super::sample::Array;
 use super::super::sample::array::PlaneElem;
 use super::family::Key;
 use super::index::Entry;
-use super::m4raw_draw::seed;
+use super::m4raw_draw::stream as item_stream;
 use super::m4raw_nullspace::{as_z, split};
 use super::m4raw_target::{Options as Target, Reps, TargetMode};
 use super::options::Options as Opts;
@@ -124,7 +124,7 @@ impl Split {
         match self.mode {
             Mode::R2r { alpha } => {
                 let l = matrix(e, FACTOR, coils, true)?;
-                let stream = Stream::from_seed(seed(key, None, idx, OP_R2R)?);
+                let stream = item_stream(key, None, idx, OP_R2R)?;
                 r2r(y, s4, &support, &l, alpha, &stream)
             }
             Mode::Nullspace { angle } => {
@@ -133,7 +133,7 @@ impl Split {
                 })?;
                 let w = matrix(e, WHITENER, coils, false)?;
                 let w_inv = matrix(e, WHITENER_INV, coils, false)?;
-                let stream = Stream::from_seed(seed(key, None, idx, OP_NULL)?);
+                let stream = item_stream(key, None, idx, OP_NULL)?;
                 let maps = as_z(maps)?;
                 split(y, s4, &support, &maps, (&w, &w_inv), angle, &stream)
             }
