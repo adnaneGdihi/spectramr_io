@@ -18,11 +18,10 @@
 //! Peak memory: the coil images of one key and its output.
 
 use super::super::super::coils::combine::sense_threads;
-use super::super::super::coils::kspace::{Pairing, kspace_rss};
+use super::super::super::coils::kspace::{Pairing, coil_rss, image_rss, kspace_rss};
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::fft::{Dir, fft2c};
-use super::super::super::kernels::math::reduce::rss_threads;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::cast::cast_complex;
 use super::super::super::sample::layout::{channel_stacked_array, join_pairs, plane_after};
@@ -175,16 +174,13 @@ impl CoilCombine {
                         self.groups
                     )));
                 }
-                let img = image()?;
-                let mut r = vec![0f32; self.groups * post];
-                rss_threads(&img, &[self.groups, c / self.groups, post], 1, &mut r, t)?;
+                let r = image_rss(k, [c, sh[1], sh[2], sh[3]], self.groups, t)?;
                 return Array::owned(&[self.groups, sh[1], sh[2], sh[3]], r);
             }
             Method::RssPerChannel => {
                 let img = image()?;
                 let flat: Vec<f32> = img.iter().flat_map(|z| [z.re, z.im]).collect();
-                let mut r = vec![0f32; 2 * post];
-                rss_threads(&flat, &[1, c, 2 * post], 1, &mut r, t)?;
+                let r = coil_rss(&flat, c, 0f32, t)?;
                 r.as_chunks::<2>()
                     .0
                     .iter()

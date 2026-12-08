@@ -45,12 +45,29 @@ impl Pairing {
     }
 }
 
-/// `sqrt(sum_c |x_c|^2 + eps)` of `c` coils of `post` values each, coil-major.
-pub fn coil_rss<M: Magnitude>(src: &[M], c: usize, eps: M::R, threads: usize) -> Result<Vec<M::R>> {
+/// `sqrt(sum_c |x_c|^2 + eps)` over each of `groups` equal groups of the `c` coils of `src`
+/// `(c, post)`, coil-major: `(groups, post)`. The one coil-axis RSS of the image domain.
+pub fn grouped_rss<M: Magnitude>(
+    src: &[M],
+    c: usize,
+    groups: usize,
+    eps: M::R,
+    threads: usize,
+) -> Result<Vec<M::R>> {
+    if groups == 0 || !c.is_multiple_of(groups) {
+        return Err(Error::Value(format!(
+            "{c} coils do not split into {groups} equal groups"
+        )));
+    }
     let post = src.len().checked_div(c).unwrap_or(0);
-    let mut out = vec![M::R::ZERO; post];
-    rss_eps_threads(src, &[c, post], 0, eps, &mut out, threads)?;
+    let mut out = vec![M::R::ZERO; groups * post];
+    rss_eps_threads(src, &[groups, c / groups, post], 1, eps, &mut out, threads)?;
     Ok(out)
+}
+
+/// [`grouped_rss`] of one group: `sqrt(sum_c |x_c|^2 + eps)` of `c` coils of `post` values each.
+pub fn coil_rss<M: Magnitude>(src: &[M], c: usize, eps: M::R, threads: usize) -> Result<Vec<M::R>> {
+    grouped_rss(src, c, 1, eps, threads)
 }
 
 /// The real RSS `r` of shape `(1, H, W, D)` in k-space: `(1, H, W, D')` complex under `pairing`.
@@ -78,10 +95,12 @@ pub fn rss_to_kspace<T: FftReal + Real>(
     Ok((z, shape))
 }
 
-/// The coil RSS `(1, H, W, D)` of k-space `(C, H, W, D)` in the image domain: `ifft2c`, RSS.
+/// The coil RSS `(groups, H, W, D)` of k-space `(C, H, W, D)` in the image domain: `ifft2c`, then
+/// [`grouped_rss`] (`groups = 1`: the whole coil set).
 pub fn image_rss<T: FftReal + Real>(
     k: &[Complex<T>],
     s: [usize; 4],
+    groups: usize,
     threads: usize,
 ) -> Result<Vec<T>>
 where
@@ -89,7 +108,7 @@ where
 {
     let mut img = k.to_vec();
     fft2c(&mut img, (s[1], s[2], s[3]), Dir::Inverse, threads)?;
-    coil_rss(&img, s[0], T::ZERO, threads)
+    grouped_rss(&img, s[0], groups, T::ZERO, threads)
 }
 
 /// k-space `(C, H, W, D)` to its coil RSS back in k-space: [`image_rss`], [`rss_to_kspace`].
@@ -102,7 +121,7 @@ pub fn kspace_rss<T: FftReal + Real>(
 where
     Complex<T>: Magnitude<R = T>,
 {
-    rss_to_kspace(image_rss(k, s, threads)?, s, pairing, threads)
+    rss_to_kspace(image_rss(k, s, 1, threads)?, s, pairing, threads)
 }
 
 /// `m4raw_dataset._rss_combine` of `(S, C, H, W)` k-space: `(S, H, W)` single-coil k-space. The

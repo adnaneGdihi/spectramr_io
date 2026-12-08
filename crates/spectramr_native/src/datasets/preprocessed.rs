@@ -27,7 +27,7 @@ use super::super::core::npy::Npy;
 use super::super::core::reader::Reader;
 use super::super::core::select::Selector;
 use super::super::kernels::math::elementwise::magnitude_threads;
-use super::super::sample::layout::permute_bytes;
+use super::super::kernels::math::permute::permute_bytes;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::pyrepr;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Subject};

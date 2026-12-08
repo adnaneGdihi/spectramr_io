@@ -15,10 +15,11 @@
 //! counts (one item runs on one thread). Peak memory: seven length-`N` complex128 buffers.
 
 use super::super::core::error::{Error, Result};
-use super::super::kernels::fft::{Conv, Dir, Scratch, UnitPlan};
+use super::super::kernels::fft::{Conv, Dir, FftReal, Scratch, UnitPlan};
+use super::super::kernels::math::Real;
 use super::super::sample::precision::PrecisionPlan;
 use super::family::{Family, Key};
-use super::grf::{Num, fftfreq, grf_1d, noise};
+use super::grf::{fftfreq, grf_1d, noise};
 use super::index::Entry;
 use super::item::Item;
 use super::options::Options;
@@ -62,7 +63,7 @@ impl Ops {
 }
 
 /// `_burgers_solve(u0, nu, T, n_steps)` in the compute dtype `T`.
-pub fn solve<T: Num>(u0: &[T], nu: f64, t_final: f64, n_steps: usize) -> Vec<T> {
+pub fn solve<T: FftReal>(u0: &[T], nu: f64, t_final: f64, n_steps: usize) -> Vec<T> {
     let n = u0.len();
     let k: Vec<f64> = fftfreq(n)
         .iter()
@@ -80,8 +81,7 @@ pub fn solve<T: Num>(u0: &[T], nu: f64, t_final: f64, n_steps: usize) -> Vec<T> 
     };
     let mut s = ops.fwd.scratch();
     // The owner's uh = fft(u0) stays in the compute dtype until the first update; so does ifft(uh).
-    let zero = T::of(0.0);
-    let mut first: Vec<Complex<T>> = u0.iter().map(|&x| Complex::new(x, zero)).collect();
+    let mut first: Vec<Complex<T>> = u0.iter().map(|&x| Complex::new(x, T::ZERO)).collect();
     let single = UnitPlan::<T>::new(&[n], &[0], Dir::Forward, Conv::Plain);
     let mut st = single.scratch();
     single.run(None, &mut first, &mut st);
@@ -111,7 +111,7 @@ pub fn solve<T: Num>(u0: &[T], nu: f64, t_final: f64, n_steps: usize) -> Vec<T> 
         }
     }
     let out = ops.real_ifft(&uh, &mut b, &mut s);
-    out.into_iter().map(T::of).collect()
+    out.into_iter().map(<T as Real>::from_f64).collect()
 }
 
 /// The owner's constructor arguments plus the constants it hard-codes (`length_scale`,
@@ -126,7 +126,7 @@ pub struct Burgers {
 
 impl Burgers {
     /// `(u0, uT)` of the owner's seed `seed` in the compute dtype `T`.
-    pub fn pair<T: Num>(&self, seed: i64) -> Result<(Vec<T>, Vec<T>)> {
+    pub fn pair<T: FftReal>(&self, seed: i64) -> Result<(Vec<T>, Vec<T>)> {
         let z = noise::<T>(seed, "burgers", self.grf.n)?;
         let u0 = grf_1d(&z, self.grf.length_scale, self.grf.smoothness)?;
         let ut = solve(&u0, self.nu, self.t_final, self.n_steps);
