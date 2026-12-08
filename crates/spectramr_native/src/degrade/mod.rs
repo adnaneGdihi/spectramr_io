@@ -82,6 +82,7 @@ pub use interference::{add_tones, tone_table};
 pub use warp::rotation_grid;
 
 use super::core::error::{Error, Result};
+use super::core::shape::count;
 use super::rng::{Item, Stream, derive_seed};
 use num_complex::Complex;
 
@@ -340,7 +341,7 @@ pub fn axis_seed(source: Source, name: &str, master_seed: i128) -> Result<u64> {
 }
 
 fn check_io(shape: [usize; 4], x: &Data, out: &DataMut) -> Result<()> {
-    let n = shape.iter().try_fold(1usize, |a, &d| a.checked_mul(d));
+    let n = count(&shape);
     let (xl, ol, same) = match (x, out) {
         (Data::Complex(a), DataMut::Complex(b)) => (a.len(), b.len(), true),
         (Data::Real(a), DataMut::Real(b)) => (a.len(), b.len(), true),
