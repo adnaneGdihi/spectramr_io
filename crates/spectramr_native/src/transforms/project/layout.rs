@@ -12,7 +12,7 @@ use super::super::super::kernels::math::permute::permute_bytes;
 use super::super::super::masks::traj::linspace_f32;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::image::{Domain, Image};
-use super::super::super::sample::layout::complex_to_channel_stacked;
+use super::super::super::sample::layout::{complex_to_channel_stacked, split_pairs};
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::stage::crop_pad::{cropped, padded};
 use super::super::stage::{Stage, StageCtx, put};
@@ -107,10 +107,7 @@ fn stacked<T: Real>(v: &[Complex<T>], sh: &[usize], interleave: bool) -> Result<
     if interleave {
         complex_to_channel_stacked(v, sh, 0, &mut out)?;
     } else {
-        let (re, im) = out.split_at_mut(v.len());
-        for ((r, i), z) in re.iter_mut().zip(im.iter_mut()).zip(v) {
-            (*r, *i) = (z.re, z.im);
-        }
+        split_pairs(v, v.len(), &mut out[..], |x| x);
     }
     Ok(out)
 }
