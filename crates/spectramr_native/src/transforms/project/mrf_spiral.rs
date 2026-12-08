@@ -30,7 +30,6 @@ type C32 = Complex<f32>;
 
 /// One image size's operator: the Toeplitz `A^H D A` and the flat-image scale.
 pub struct SpiralWindow {
-    size: (usize, usize),
     op: Toeplitz,
     scale: f32,
 }
@@ -81,7 +80,6 @@ impl SpiralWindows {
         pipe_dcf_into(&plan, &k0, &k1, self.dcf_iterations, &mut dcf)?;
         drop(plan);
         let mut win = SpiralWindow {
-            size: (h, w),
             op: Toeplitz::new(geo, &k0, &k1, Some(&dcf), t)?,
             scale: 1.0,
         };
@@ -92,7 +90,7 @@ impl SpiralWindows {
     }
 
     fn get(&self, h: usize, w: usize, t: usize) -> Result<Arc<SpiralWindow>> {
-        self.cache.get(|a| a.size == (h, w), || self.build(h, w, t))
+        self.cache.get((h, w), || self.build(h, w, t))
     }
 }
 

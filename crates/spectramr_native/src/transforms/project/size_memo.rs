@@ -4,8 +4,10 @@
 use super::super::super::core::error::{Error, Result};
 use std::sync::{Arc, Mutex};
 
+type Slot<T> = Option<((usize, usize), Arc<T>)>;
+
 pub struct SizeMemo<T> {
-    slot: Mutex<Option<Arc<T>>>,
+    slot: Mutex<Slot<T>>,
     name: &'static str,
     noun: &'static str,
 }
@@ -20,23 +22,19 @@ impl<T> SizeMemo<T> {
         }
     }
 
-    /// The held value when `fits` accepts it, else the one `build` makes, which replaces it.
-    pub fn get(
-        &self,
-        fits: impl Fn(&T) -> bool,
-        build: impl FnOnce() -> Result<T>,
-    ) -> Result<Arc<T>> {
+    /// The held value when it was built for `size`, else the one `build` makes, which replaces it.
+    pub fn get(&self, size: (usize, usize), build: impl FnOnce() -> Result<T>) -> Result<Arc<T>> {
         let mut slot = self.slot.lock().map_err(|_| {
             Error::Runtime(format!(
                 "{}: the {} cache is poisoned",
                 self.name, self.noun
             ))
         })?;
-        if let Some(a) = slot.as_ref().filter(|a| fits(a)) {
+        if let Some((_, a)) = slot.as_ref().filter(|(s, _)| *s == size) {
             return Ok(Arc::clone(a));
         }
         let a = Arc::new(build()?);
-        *slot = Some(Arc::clone(&a));
+        *slot = Some((size, Arc::clone(&a)));
         Ok(a)
     }
 }

@@ -103,7 +103,7 @@ fn pick_unsampled(out: &mut [u8], perm: &[i64], k: usize) -> Result<()> {
     if free.is_empty() {
         return Ok(());
     }
-    pick(out, &free, perm, k, "unsampled bins")
+    pick(out, &free, perm, k)
 }
 
 /// `NestedKSpaceAccelerator`: the centre patch, then the first bins of `perm` (a permutation of

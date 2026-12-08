@@ -63,21 +63,20 @@ fn draw_1d(support: &[u8], acs: &[u8], r: f64, perm: &[i64]) -> Result<Vec<u8>> 
         )));
     }
     let mut mask = acs.to_vec();
-    pick(&mut mask, &cand, perm, extra as usize, "candidates")?;
+    pick(&mut mask, &cand, perm, extra as usize)?;
     Ok(mask)
 }
 
-/// `mask[cand[perm[..k]]] = 1`; `perm` must permute `cand`, which the refusal calls `noun`.
-pub(super) fn pick(
-    mask: &mut [u8],
-    cand: &[usize],
+/// Hands `f` each `cand[perm[i]]` for `i < k`; `perm` must permute `cand`.
+pub(super) fn for_chosen<T: Copy>(
+    cand: &[T],
     perm: &[i64],
     k: usize,
-    noun: &str,
+    mut f: impl FnMut(T),
 ) -> Result<()> {
     if perm.len() != cand.len() {
         return Err(Error::Value(format!(
-            "permutation of {} for {} {noun}",
+            "permutation of {} for {} candidates",
             perm.len(),
             cand.len()
         )));
@@ -87,9 +86,14 @@ pub(super) fn pick(
             .ok()
             .and_then(|p| cand.get(p))
             .ok_or_else(|| Error::Index(format!("index {p} out of range for {}", cand.len())))?;
-        mask[*c] = 1;
+        f(*c);
     }
     Ok(())
+}
+
+/// `mask[cand[perm[..k]]] = 1`.
+pub(super) fn pick(mask: &mut [u8], cand: &[usize], perm: &[i64], k: usize) -> Result<()> {
+    for_chosen(cand, perm, k, |c| mask[c] = 1)
 }
 
 /// `draw_rep_masks`: `(M1, M2 | ~support)` over `(W,)` lines. `perm1` permutes the candidate
@@ -134,7 +138,7 @@ fn complement(support: &[u8], calib: &[u8], m1: &[u8], r: f64, perm: &[i64]) -> 
         let budget = (0..m1.len())
             .filter(|&i| m1[i] != 0 && calib[i] == 0)
             .count();
-        pick(&mut m2, &rest, perm, budget, "candidates")?;
+        pick(&mut m2, &rest, perm, budget)?;
     } else {
         rest.iter().for_each(|&i| m2[i] = 1);
     }

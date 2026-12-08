@@ -42,7 +42,6 @@ pub enum Pattern {
 
 /// One image size's trajectory, DCF and NUFFT taps.
 pub struct Acquisition {
-    size: (usize, usize),
     pub k: Trajectory,
     pub dcf: Vec<f32>,
     pub plan: Plan,
@@ -101,12 +100,7 @@ impl Acquisition {
             )));
         }
         let plan = Plan::new(Geometry::owner_default(h, w)?, &k.kx, &k.ky, threads)?;
-        Ok(Acquisition {
-            size: (h, w),
-            k,
-            dcf,
-            plan,
-        })
+        Ok(Acquisition { k, dcf, plan })
     }
 }
 
@@ -128,10 +122,9 @@ impl Acquisitions {
     }
 
     pub fn get(&self, h: usize, w: usize, threads: usize) -> Result<Arc<Acquisition>> {
-        self.cache.get(
-            |a| a.size == (h, w),
-            || Acquisition::new(self.pattern, self.acceleration, h, w, threads),
-        )
+        self.cache.get((h, w), || {
+            Acquisition::new(self.pattern, self.acceleration, h, w, threads)
+        })
     }
 }
 
