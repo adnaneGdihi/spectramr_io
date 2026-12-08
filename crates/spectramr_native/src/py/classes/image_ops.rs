@@ -9,7 +9,7 @@ use super::image::{ImageCore, PROTECTED, dict};
 use super::ops::clone_tensor;
 use super::tensor::torch;
 use numpy::{PyReadonlyArray2, PyUntypedArray, PyUntypedArrayMethods};
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use std::sync::atomic::Ordering;
 
@@ -87,12 +87,7 @@ pub fn affine_matrix<'py>(matrix: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyA
             matrix.get_type()
         ))
     })?;
-    if arr.shape() != [4, 4] {
-        return Err(PyValueError::new_err(format!(
-            "Affine shape must be (4, 4), not {:?}",
-            arr.shape()
-        )));
-    }
+    plane::check_affine_shape(arr.shape())?;
     arr.call_method1("astype", ("float64",))
 }
 

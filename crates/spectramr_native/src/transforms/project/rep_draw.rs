@@ -100,9 +100,7 @@ impl Draw<'_> {
     }
 
     fn perm(&self, slice: i64, tag: &str, n: usize) -> Result<Vec<i64>> {
-        let mut p = vec![0u64; n];
-        self.stream(slice, tag)?.permutation_into(0, &mut p)?;
-        Ok(p.into_iter().map(|v| v as i64).collect())
+        self.stream(slice, tag)?.permutation_i64(0, n)
     }
 
     /// `(M1, M2)` over `(W,)` lines; `M1 ⊆ support`, `M2` carries `~support`.

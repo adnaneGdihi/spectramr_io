@@ -3,6 +3,7 @@
 //! so positions must not move backwards; the reader visits each element in ascending order.
 //! Every tag is parsed with `tag`, which bounds its size against the enclosing element.
 
+use super::body::Span;
 use super::error::{Error, Result};
 use flate2::read::ZlibDecoder;
 use std::fs::File;
@@ -13,30 +14,11 @@ use std::os::unix::fs::FileExt;
 pub const MI_MATRIX: u32 = 14;
 pub const MI_COMPRESSED: u32 = 15;
 
-/// The raw bytes of a compressed element, as a `Read` over the file.
-pub struct Span<'f> {
-    file: &'f File,
-    pos: u64,
-    end: u64,
-}
-
-impl Read for Span<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let want = buf.len().min((self.end - self.pos) as usize);
-        if want == 0 {
-            return Ok(0);
-        }
-        let n = self.file.read_at(&mut buf[..want], self.pos)?;
-        self.pos += n as u64;
-        Ok(n)
-    }
-}
-
 pub enum Bytes<'f> {
     Plain(&'f File),
     /// The inflated body; `at` is the logical position the decoder has reached.
     Zlib {
-        dec: Box<ZlibDecoder<Span<'f>>>,
+        dec: Box<ZlibDecoder<Span<&'f File>>>,
         at: u64,
     },
 }
@@ -44,13 +26,8 @@ pub enum Bytes<'f> {
 impl<'f> Bytes<'f> {
     /// A compressed element's body: `len` bytes of zlib stream at `start`.
     pub fn zlib(file: &'f File, start: u64, len: u64) -> Self {
-        let span = Span {
-            file,
-            pos: start,
-            end: start.saturating_add(len),
-        };
         Bytes::Zlib {
-            dec: Box::new(ZlibDecoder::new(span)),
+            dec: Box::new(ZlibDecoder::new(Span::new(file, start, len))),
             at: 0,
         }
     }

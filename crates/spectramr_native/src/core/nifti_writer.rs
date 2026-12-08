@@ -19,6 +19,7 @@
 use super::convert::swap_in_place;
 use super::dtype::DType;
 use super::error::{Error, Result};
+use super::geometry::allclose;
 use super::nifti::{MAGIC1, NIFTI1, code_of, parse_header};
 use super::nifti_qform::{Affine, qform};
 use super::publish::{BUF, put, write_err};
@@ -176,14 +177,6 @@ pub fn header(s: &Spec) -> Result<[u8; HEADER_LEN]> {
         set(&mut h, scode, 2i16.to_le_bytes());
     }
     Ok(h)
-}
-
-/// `np.allclose(a, b)`: `|a - b| <= 1e-8 + 1e-5 * |b|` everywhere.
-fn allclose(a: &Affine, b: &Affine) -> bool {
-    a.iter()
-        .flatten()
-        .zip(b.iter().flatten())
-        .all(|(x, y)| (x - y).abs() <= 1e-8 + 1e-5 * y.abs())
 }
 
 /// Header and voxels to `out`; `big` says the view's elements are big-endian.

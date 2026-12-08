@@ -3,13 +3,14 @@
 //! image, the refusals, and bytes independent of `chunk_size` and the thread count.
 
 use super::super::super::core::error::Error;
+use super::super::super::core::geometry::det3;
 use super::super::super::core::half::F16;
 use super::super::super::rng::Stream;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::super::sample::{Domain as ImageDomain, Image, Kind};
 use super::super::stage::{DrawKey, Stage, StageCtx};
-use super::hardware_field::{Block, Scratch, Tables, det3, field, inv3, jacobian_det, observed};
+use super::hardware_field::{Block, Scratch, Tables, field, inv3, jacobian_det, observed};
 use super::hardware_unwarp::HardwareUnwarp;
 
 const AFF: [[f64; 4]; 4] = [

@@ -3,6 +3,7 @@
 
 use super::error::{Error, Result};
 use super::select::{Ax, Form, Selector};
+use super::shape::count;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Select {
@@ -25,9 +26,7 @@ pub fn from_selector(sel: &Selector) -> Result<Select> {
 
 /// The product of `dims`, refusing overflow.
 pub fn element_count(dims: &[usize]) -> Result<usize> {
-    dims.iter()
-        .try_fold(1usize, |a, &d| a.checked_mul(d))
-        .ok_or_else(|| Error::Value(format!("shape {dims:?} overflows")))
+    count(dims).ok_or_else(|| Error::Value(format!("shape {dims:?} overflows")))
 }
 
 /// Element range `(start, count)` and output shape for `sel`; `Err(Index)` when out of range.

@@ -148,15 +148,20 @@ pub fn mode_of(mode: &Bound<'_, PyAny>, value: f64) -> PyResult<(PadMode, f64)> 
     Ok((m, if named { value } else { v }))
 }
 
+/// Refuses an affine whose shape is not `(4, 4)`.
+pub fn check_affine_shape(shape: &[usize]) -> PyResult<()> {
+    if shape != [4, 4] {
+        return Err(PyValueError::new_err(format!(
+            "Affine shape must be (4, 4), not {shape:?}"
+        )));
+    }
+    Ok(())
+}
+
 /// A `(4, 4)` float64 numpy affine as the plane's `Affine`.
 pub fn affine_of(a: &PyReadonlyArray2<'_, f64>) -> PyResult<Affine> {
     let v = a.as_array();
-    if v.shape() != [4, 4] {
-        return Err(PyValueError::new_err(format!(
-            "Affine shape must be (4, 4), not {:?}",
-            v.shape()
-        )));
-    }
+    check_affine_shape(v.shape())?;
     let mut out = [[0.0; 4]; 4];
     for (i, row) in out.iter_mut().enumerate() {
         for (j, x) in row.iter_mut().enumerate() {

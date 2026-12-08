@@ -9,6 +9,7 @@ use super::hdf5::{Error, Layout, Plan, Result};
 use super::hdf5_filters::{chunk_fits, decode_chunk};
 use super::limits::try_zeroed;
 use super::read_cache::{self, BlockKey, FileId};
+use super::shape::c_strides;
 use std::fs::File;
 use std::os::unix::fs::FileExt;
 use std::sync::Arc;
@@ -18,14 +19,6 @@ use std::sync::Arc;
 pub struct Dim {
     pub start: u64,
     pub count: u64,
-}
-
-fn strides(shape: &[u64]) -> Vec<u64> {
-    let mut s = vec![1u64; shape.len()];
-    for k in (0..shape.len().saturating_sub(1)).rev() {
-        s[k] = s[k + 1] * shape[k + 1];
-    }
-    s
 }
 
 /// The first axis that is part of the innermost contiguous run of box `ext` in both arrays.
@@ -53,7 +46,7 @@ fn runs(
     if ext.contains(&0) {
         return Ok(());
     }
-    let (sst, dst) = (strides(ss), strides(ds));
+    let (sst, dst) = (c_strides(ss), c_strides(ds));
     let d = run_axis(ss, ds, ext);
     let run: u64 = ext[d..].iter().product();
     let mut idx = vec![0u64; d];
@@ -226,7 +219,11 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
                         })?
                     }
                     Some(e) if whole => {
-                        let t0 = b(dst_o.iter().zip(strides(&count)).map(|(o, s)| o * s).sum());
+                        let t0 = b(dst_o
+                            .iter()
+                            .zip(c_strides(&count))
+                            .map(|(o, s)| o * s)
+                            .sum());
                         decode_chunk(file, file_len, plan, e, &mut out[t0..t0 + chunk_bytes])?
                     }
                     Some(e) => {

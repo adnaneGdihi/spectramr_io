@@ -22,7 +22,7 @@
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
-use super::super::core::geometry::Affine;
+use super::super::core::geometry::{Affine, allclose};
 use super::super::core::half::F16;
 use super::super::core::nifti_data::Opened;
 use super::super::core::reader::Reader;
@@ -119,14 +119,6 @@ pub(super) fn volume(
     let to = plan.float_dtype(lay.dtype);
     let out = held_permuted(read_raw(src)?, None, to, &perm)?.reshaped(&shape)?;
     Ok((out, affine))
-}
-
-/// `np.allclose(a, b)`: `|a - b| <= 1e-8 + 1e-5 * |b|` everywhere.
-fn allclose(a: &Affine, b: &Affine) -> bool {
-    a.iter()
-        .flatten()
-        .zip(b.iter().flatten())
-        .all(|(x, y)| (x - y).abs() <= 1e-8 + 1e-5 * y.abs())
 }
 
 /// `UniversalMRIDataset` on `nifti`: the precision plan.
