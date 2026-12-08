@@ -7,7 +7,7 @@ use super::super::math::Real;
 use super::order::{Ordered, cmp, stats_of};
 use super::{min_max_by, percentile_numpy};
 
-const SETS: [&[f64]; 5] = [
+pub(super) const SETS: [&[f64]; 5] = [
     &[0.0, 100.0],
     &[100.0, 0.0],
     &[0.0],
@@ -16,7 +16,7 @@ const SETS: [&[f64]; 5] = [
 ];
 
 /// numpy's `_get_indexes`: `(prev, next, t)` for percentile `p` of `n` values.
-fn index(n: usize, p: f64) -> (usize, usize, f64) {
+pub(super) fn index(n: usize, p: f64) -> (usize, usize, f64) {
     let last = (n - 1) as f64;
     let virt = last * (p / 100.0);
     if virt >= last {
@@ -30,7 +30,7 @@ fn index(n: usize, p: f64) -> (usize, usize, f64) {
 }
 
 /// numpy's `_lerp` with the difference taken in the dtype.
-fn lerp<T: Real>(a: T, b: T, t: f64) -> f64 {
+pub(super) fn lerp<T: Real>(a: T, b: T, t: f64) -> f64 {
     let diff = (b - a).to_f64();
     if t >= 0.5 {
         b.to_f64() - diff * (1.0 - t)
