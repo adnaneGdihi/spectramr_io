@@ -2553,6 +2553,36 @@ ruled (2026-12-04) that each goes when production switches to the plane, not bef
   `format_for`, `_array_payload`, `_require`, the encoder settings and the k-space export names
   are imported from `data/writers/` until then, so both paths share one object of each.
 
+## Intel MKL (`mkl` cargo feature, opt-in, off by default)
+
+Owner decisions of 2026-12-08: MKL is an opt-in build with its own digest set; the default wheel
+and every digest pinned today are unchanged. Slice 1 routes one kernel through it: each
+2048-column leaf of the coil Gram (`linalg::gram::gram_threads`, so noise covariance, compression
+and ESPIRiT) is one float64 `cblas_zherk` (never `cherk`). Leaves and their reduction order are
+the hand-written path's, so the result is still independent of the thread count; it differs from
+the hand-written Gram by the summation order inside a leaf (worst measured relative error in the
+PR, bound `4e-15` in `kernels/mkl/tests.rs`).
+
+```bash
+module load intel-oneapi/2025.1.0          # MKLROOT; without it the feature is a build error
+cd native && maturin build --release --features mkl --out target/wheels
+```
+
+- **Loading.** `build.rs` bakes `$MKLROOT/lib/libmkl_rt.so.2` into the crate (and an rpath); the
+  library is opened at run time with `RTLD_LOCAL`, so it neither interposes on nor is interposed
+  by the MKL linked into torch. `SPECTRAMR_MKL_RT` overrides the path (also the test seam). When
+  it cannot be opened, lacks a symbol or refuses a pin, every MKL kernel raises
+  `spectramr_native.NativeMklUnavailable` (a `RuntimeError`, `core::error::Error::MklUnavailable`);
+  nothing falls back to the hand-written code.
+- **Pins at init, in order:** LP64 interface; the sequential threading layer (no MKL threads, no
+  second OpenMP runtime; parallelism stays in `scoped_par`); `MKL_CBWR_Set(MKL_CBWR_AVX2)`, then
+  `MKL_CBWR_Get` must read back AVX2. An `MKL_CBWR` environment variable cannot move it.
+- **Provenance:** `spectramr_native.mkl_provenance()` returns `{"feature": False}` in the default
+  build, else `feature`, `library`, `version`, `interface_layer`, `threading_layer`, `cbwr` (read
+  back) and `gram`. The profiling harness (`native_mkl`) and `nv_read.py` stamp it.
+- **Held:** VML log scaling (`kernels/norm/map.rs`) stays scalar. The hand-written Gram leaf stays
+  the default build's and is deleted only after the owner re-pins the MKL digests.
+
 ## GPU (not built yet)
 
 The `cuda` cargo feature is off. When a profile shows a host-side step that belongs on the device,

@@ -23,6 +23,9 @@ pub enum Error {
     Overflow(String),
     /// `_SkipSampleError`: one item's group cannot be read; a substituting split serves the next.
     Skip(String),
+    /// `NativeMklUnavailable` (a `RuntimeError`): the `mkl` build cannot open MKL or pin its
+    /// settings. Never answered by the hand-written kernel instead.
+    MklUnavailable(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -38,7 +41,8 @@ impl fmt::Display for Error {
             | Self::Unsupported(m)
             | Self::Runtime(m)
             | Self::Overflow(m)
-            | Self::Skip(m) => f.write_str(m),
+            | Self::Skip(m)
+            | Self::MklUnavailable(m) => f.write_str(m),
         }
     }
 }

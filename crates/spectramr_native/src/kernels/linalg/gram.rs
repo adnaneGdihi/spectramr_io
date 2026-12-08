@@ -89,9 +89,48 @@ fn dot<T: Real>(x: Row<'_, T>, y: Row<'_, T>, cols: Range<usize>, mask: Option<&
     }
 }
 
+/// The hand-written leaf: the packed lower triangle of slice `p`'s Gram over `span` into `slot`.
+#[allow(clippy::too_many_arguments)]
+fn leaf_native<T: Real>(
+    x: Planes<'_, T>,
+    p: usize,
+    c: usize,
+    post: usize,
+    span: Range<usize>,
+    mask: Option<&[u8]>,
+    slot: &mut [C64],
+    _scratch: &mut Vec<C64>,
+) -> Result<()> {
+    let mut s = 0;
+    for i in 0..c {
+        for j in 0..=i {
+            slot[s] = dot(
+                x.row(p, i, c, post),
+                x.row(p, j, c, post),
+                span.clone(),
+                mask,
+            );
+            s += 1;
+        }
+    }
+    Ok(())
+}
+
+type Leaf<T> = fn(
+    Planes<'_, T>,
+    usize,
+    usize,
+    usize,
+    Range<usize>,
+    Option<&[u8]>,
+    &mut [C64],
+    &mut Vec<C64>,
+) -> Result<()>;
+
 /// The coil Gram of `x` `(pre, coils, post)` over the columns `cols` (and `mask[q] != 0`, `mask`
 /// indexing `post`) into `out`: `(pre, coils, coils)`, or `(coils, coils)` when `pooled`. Returns
-/// the column count each matrix was divided by.
+/// the column count each matrix was divided by. With the `mkl` feature each leaf is one MKL
+/// `zherk` and an unavailable MKL raises; the hand-written leaf stays the default build's.
 #[allow(clippy::too_many_arguments)]
 pub fn gram_threads<T: Real>(
     x: Planes<'_, T>,
@@ -101,6 +140,43 @@ pub fn gram_threads<T: Real>(
     pooled: bool,
     out: &mut [C64],
     threads: usize,
+) -> Result<usize> {
+    #[cfg(feature = "mkl")]
+    {
+        super::super::mkl::lib()?;
+        let leaf: Leaf<T> = super::super::mkl::gram::leaf::<T>;
+        gram_with(x, shape, cols, mask, pooled, out, threads, leaf)
+    }
+    #[cfg(not(feature = "mkl"))]
+    gram_with(x, shape, cols, mask, pooled, out, threads, leaf_native::<T>)
+}
+
+/// [`gram_threads`] on the hand-written leaf: the reference the MKL build is measured against
+/// until the owner re-pins its digests.
+#[cfg(feature = "mkl")]
+#[allow(clippy::too_many_arguments)]
+pub fn gram_threads_native<T: Real>(
+    x: Planes<'_, T>,
+    shape: (usize, usize, usize),
+    cols: Range<usize>,
+    mask: Option<&[u8]>,
+    pooled: bool,
+    out: &mut [C64],
+    threads: usize,
+) -> Result<usize> {
+    gram_with(x, shape, cols, mask, pooled, out, threads, leaf_native::<T>)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn gram_with<T: Real>(
+    x: Planes<'_, T>,
+    shape: (usize, usize, usize),
+    cols: Range<usize>,
+    mask: Option<&[u8]>,
+    pooled: bool,
+    out: &mut [C64],
+    threads: usize,
+    leaf_fn: Leaf<T>,
 ) -> Result<usize> {
     let (pre, c, post) = shape;
     x.check(pre, c, post)?;
@@ -124,22 +200,12 @@ pub fn gram_threads<T: Real>(
     let bytes = pre * c * width * 2 * std::mem::size_of::<T>();
     let t = scoped_par::threads_for(bytes, threads);
     scoped_par::try_for_each_run(&mut buf, pairs, t, |first, run| -> Result<()> {
+        let mut scratch = Vec::new();
         for (k, slot) in run.chunks_exact_mut(pairs.max(1)).enumerate() {
             let (p, leaf) = ((first + k) / leaves, (first + k) % leaves);
             let a = cols.start + leaf * LEAF;
             let span = a..(a + LEAF).min(cols.end);
-            let mut s = 0;
-            for i in 0..c {
-                for j in 0..=i {
-                    slot[s] = dot(
-                        x.row(p, i, c, post),
-                        x.row(p, j, c, post),
-                        span.clone(),
-                        mask,
-                    );
-                    s += 1;
-                }
-            }
+            leaf_fn(x, p, c, post, span, mask, slot, &mut scratch)?;
         }
         Ok(())
     })?;
