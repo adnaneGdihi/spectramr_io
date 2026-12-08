@@ -2,10 +2,11 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::sample::{Domain, Image, Kind};
+use super::super::testkit::ctx;
 use super::chain::{Gate, Host, Node};
 use super::flip::RandomFlip;
 use super::intensity::{Noise, RandomNoise};
-use super::{DrawKey, Missing, PerImage, Select, StageCtx};
+use super::{Missing, PerImage, Select, StageCtx};
 
 fn subject() -> Subject<'static> {
     let image = |kind| {
@@ -23,15 +24,6 @@ fn subject() -> Subject<'static> {
         ("seg".into(), Entry::Image(image(Kind::Label))),
     ])
     .unwrap()
-}
-
-fn ctx() -> StageCtx {
-    let key = DrawKey {
-        root: "7".into(),
-        pass: 0,
-        sample: "s".into(),
-    };
-    StageCtx::new(Ok(key), 0, 1)
 }
 
 struct Owned(Subject<'static>);
@@ -71,12 +63,12 @@ fn a_draw_without_a_scope_or_root_names_the_operation() {
 
 #[test]
 fn each_draw_advances_the_counter_and_keys_its_own_stream() {
-    let mut c = ctx();
+    let mut c = ctx(true, 1);
     let a = c.uniform("op", 2, 0.0, 1.0).unwrap();
     let b = c.uniform("op", 2, 0.0, 1.0).unwrap();
     assert_eq!(c.draws, 2);
     assert_ne!(a, b);
-    let mut again = ctx();
+    let mut again = ctx(true, 1);
     assert_eq!(again.uniform("op", 2, 0.0, 1.0).unwrap(), a);
 }
 
@@ -91,7 +83,7 @@ fn a_gate_of_zero_skips_without_drawing_and_one_below_one_draws_once() {
         records: false,
         id: 3,
     };
-    let mut c = ctx();
+    let mut c = ctx(true, 1);
     let mut host = Owned(subject());
     node(0.0).run(&mut host, &mut c).unwrap();
     assert_eq!((c.draws, host.0.history().len()), (0, 0));
@@ -104,7 +96,7 @@ fn a_gate_of_zero_skips_without_drawing_and_one_below_one_draws_once() {
 
 #[test]
 fn a_random_flip_records_its_twin_and_flips_every_selected_image() {
-    let mut c = ctx();
+    let mut c = ctx(true, 1);
     let mut host = Owned(subject());
     let node = Node::Stage {
         gate: Gate {
@@ -137,7 +129,7 @@ fn a_random_flip_records_its_twin_and_flips_every_selected_image() {
 
 #[test]
 fn noise_draws_per_scalar_image_and_a_missing_name_is_a_key_error() {
-    let mut c = ctx();
+    let mut c = ctx(true, 1);
     let mut s = subject();
     let rn = RandomNoise {
         mean_range: (0.0, 0.0),
@@ -155,6 +147,6 @@ fn noise_draws_per_scalar_image_and_a_missing_name_is_a_key_error() {
         invert: false,
         select: Select::default(),
     };
-    let e = super::Stage::apply(&n, &mut subject(), &mut ctx()).unwrap_err();
+    let e = super::Stage::apply(&n, &mut subject(), &mut ctx(true, 1)).unwrap_err();
     assert!(matches!(e, Error::Key(ref k) if k == "t1"));
 }

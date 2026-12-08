@@ -5,8 +5,9 @@ use super::super::super::sample::Kind;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::Subject;
 use super::super::stage::Stage;
+use super::super::testkit::ctx;
 use super::non_cartesian::{Acquisitions, NonCartesian, Pattern};
-use super::tests_joint_rotation::{ctx, subject, values};
+use super::tests_joint_rotation::{subject, values};
 use std::sync::Arc;
 
 fn image([c, h, w, d]: [usize; 4]) -> Subject<'static> {

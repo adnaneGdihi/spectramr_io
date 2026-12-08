@@ -4,9 +4,10 @@
 use super::super::super::kernels::linalg::C64;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::stage::Stage;
+use super::super::testkit::ctx;
 use super::operator_consistent::Given;
 use super::operator_sim::{Element, Group};
-use super::tests_operator_consistent::{ctx, normals, stage, subject};
+use super::tests_operator_consistent::{normals, stage, subject};
 use num_complex::Complex;
 
 /// `n^-1/2 sum_j x[j] exp(sign 2 pi i (k - h)(j - h) / n)` over both axes of a `(p, r)` plane.
