@@ -6,9 +6,10 @@ use super::super::super::coils::compress::Solver;
 use super::super::super::coils::dropout::{
     keep_error, keep_ok, min_coils_error, min_coils_ok, probability_error, probability_ok,
 };
+use super::super::super::sample::args::{Spec, unknown_option};
 use super::super::super::sample::pyrepr;
 use super::super::super::transforms::project::slice_profile::Profile;
-use super::super::super::transforms::stage_kinds::{StageKind as K, checked, options};
+use super::super::super::transforms::stage_kinds::{StageKind as K, checked, spec};
 use super::super::plane::{err, refuse_unknown};
 use super::stage_args::int;
 use pyo3::exceptions::{PyKeyError, PyValueError};
@@ -20,15 +21,14 @@ const EVAL_KEEP_REFERENCES: [&str; 2] = ["full", "subset"];
 
 /// Refuses any option of `given` that `kind`'s row in `stage_kinds::STAGES` does not name.
 pub(super) fn knobs(kind: &str, given: &Bound<'_, PyDict>) -> PyResult<()> {
-    known_keys(kind, given, options(kind).unwrap_or_default())
+    let allowed = spec(kind).map(Spec::names).unwrap_or_default();
+    known_keys(kind, given, &allowed)
 }
 
 /// Refuses any key of `given` outside `allowed`, naming `kind`.
 pub(super) fn known_keys(kind: &str, given: &Bound<'_, PyDict>, allowed: &[&str]) -> PyResult<()> {
     refuse_unknown(given, allowed, |k| {
-        PyValueError::new_err(format!(
-            "{kind} has no option {k:?}; its options are {allowed:?}"
-        ))
+        err(unknown_option(kind, k, allowed).into())
     })
 }
 

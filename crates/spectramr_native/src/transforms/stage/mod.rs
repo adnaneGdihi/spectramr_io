@@ -28,7 +28,9 @@ mod tests_tokens;
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
+use super::super::core::refusal::Refusal;
 use super::super::rng::{DrawId, Item, Stream};
+use super::super::sample::args::{Args, Spec};
 use super::super::sample::pyrepr;
 use super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::sample::{Domain, Image, Kind};
@@ -39,6 +41,13 @@ pub use chain::{Gate, Host, Node};
 /// One operation on a subject.
 pub trait Stage: Send + Sync {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()>;
+}
+
+/// A stage built from its declared options: the table row takes `SPEC` and `build`, so the
+/// options a stage serves are declared where it is built.
+pub trait StageSpec: Stage + Sized {
+    const SPEC: Spec;
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal>;
 }
 
 /// A warning a stage raises, emitted by the binding once the GIL is held.

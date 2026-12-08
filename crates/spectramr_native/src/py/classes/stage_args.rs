@@ -6,6 +6,8 @@
 //! operation's Python `apply_transform` read it (`int(...)`, `float(...)`, `to_tuple`).
 //! Peak memory: the stage arguments (mask tensors are borrowed, not copied).
 
+use super::super::super::sample::args::{Args, Spec};
+use super::super::super::sample::subject::Meta;
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage::artifacts::{
     Ghosting, RandomGhosting, RandomSpike, Spike,
@@ -15,7 +17,9 @@ use super::super::super::transforms::stage::gamma_bias::{
     BiasField, Channels, Gamma, RandomBiasField, RandomGamma,
 };
 use super::super::super::transforms::stage::intensity::{Noise, RandomNoise, ZNormalization};
-use super::super::super::transforms::stage_kinds::{StageKind as K, lookup};
+use super::super::super::transforms::stage_kinds::{Build, StageKind as K, row};
+use super::super::plane::err;
+use super::meta_py::meta_in;
 use super::stage_args_spatial as spatial;
 use super::stages::{Plan, masks, over, per_image, select};
 use pyo3::exceptions::PyKeyError;
@@ -74,6 +78,33 @@ fn rows(v: &Bound<'_, PyAny>) -> PyResult<Vec<[f64; 3]>> {
     f.call_method0("tolist")?.extract()
 }
 
+/// The stage a `built` row makes from the call's `overrides`, which are its options.
+fn built(
+    build: Build,
+    spec: &'static Spec,
+    o: Option<&Bound<'_, PyDict>>,
+) -> PyResult<Box<dyn Stage>> {
+    let first = spec
+        .options
+        .iter()
+        .find(|o| o.required)
+        .map_or("", |o| o.name);
+    let o = o.ok_or_else(|| PyKeyError::new_err(first.to_owned()))?;
+    let given = o
+        .iter()
+        .map(|(k, v)| {
+            Ok((
+                k.extract::<String>()?,
+                meta_in(&v, false)?.unwrap_or(Meta::None),
+            ))
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let args = Args::new(spec, &given).map_err(|r| err(r.into()))?;
+    let stage = build(&args).map_err(|r| err(r.into()))?;
+    args.finish().map_err(|r| err(r.into()))?;
+    Ok(stage)
+}
+
 /// The stage `kind` names for `op`; None when this call needs Python inputs.
 pub fn stage<'py>(
     kind: &str,
@@ -81,13 +112,17 @@ pub fn stage<'py>(
     o: Option<&Bound<'py, PyDict>>,
     plan: &mut Plan,
 ) -> PyResult<Option<Box<dyn Stage>>> {
-    let record = op.getattr("parse_input")?.is_truthy()?;
-    let invert = || -> PyResult<bool> { op.getattr("invert_transform")?.is_truthy() };
-    let Some(sk) = lookup(kind) else {
+    let Some(r) = row(kind) else {
         return Err(PyKeyError::new_err(format!(
             "no plane stage is registered as {kind:?}"
         )));
     };
+    if let (Some(build), Some(spec)) = (r.build, r.spec) {
+        return built(build, spec, o).map(Some);
+    }
+    let sk = r.kind;
+    let record = op.getattr("parse_input")?.is_truthy()?;
+    let invert = || -> PyResult<bool> { op.getattr("invert_transform")?.is_truthy() };
     let s: Box<dyn Stage> = match sk {
         K::ZNormalization | K::RescaleIntensity => {
             let masks = match over(o, "masks")? {
