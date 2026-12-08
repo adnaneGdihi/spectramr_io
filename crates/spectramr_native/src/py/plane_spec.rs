@@ -1,9 +1,12 @@
 //! Python surface of `plan/`: `plane_table()` as `{area: {kind: {status, options, reason}}}`,
-//! and the spec check, whose refusal raises `spectramr.data.plane_spec.errors.PlaneRefused`.
+//! the spec check and the read-plan check of a built index, whose refusals raise
+//! `spectramr.data.plane_spec.errors.PlaneRefused`.
 
 use super::super::plan::Refusal;
+use super::super::plan::read_plan;
 use super::super::plan::spec;
 use super::super::plan::table;
+use super::datasets::DatasetIndex;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -71,8 +74,44 @@ fn plane_spec_digest(py: Python<'_>, data: &[u8]) -> PyResult<String> {
         .map_err(|r| refused(py, r))
 }
 
+/// The read plan of `index` (decoded and used bytes, the working set, the worst layout) once a
+/// pass in that order passes `read_plan::check` under `budget_bytes` and `max_over_read_factor`.
+#[pyfunction]
+fn plane_read_plan<'py>(
+    py: Python<'py>,
+    index: &Bound<'py, DatasetIndex>,
+    shuffled: bool,
+    budget_bytes: u64,
+    max_over_read_factor: f64,
+) -> PyResult<Bound<'py, PyDict>> {
+    let ix = index.get().index();
+    let p = py.detach(|| read_plan::read_plan(ix));
+    read_plan::check(&p, shuffled, budget_bytes, max_over_read_factor)
+        .map_err(|r| refused(py, r))?;
+    let out = PyDict::new(py);
+    out.set_item("items", p.items)?;
+    out.set_item("items_with_layout", p.items_with_layout)?;
+    out.set_item("decoded_bytes", p.decoded_bytes)?;
+    out.set_item("used_bytes", p.used_bytes)?;
+    out.set_item("over_read_factor", p.ratio())?;
+    out.set_item("working_set_bytes", p.working_set_bytes)?;
+    if let Some(w) = p.worst {
+        let worst = PyDict::new(py);
+        worst.set_item("path", w.path)?;
+        worst.set_item("shape", w.shape)?;
+        worst.set_item("chunks", w.chunks)?;
+        worst.set_item("filtered", w.filtered)?;
+        worst.set_item("ratio", w.ratio)?;
+        out.set_item("worst", worst)?;
+    } else {
+        out.set_item("worst", py.None())?;
+    }
+    Ok(out)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(plane_table, m)?)?;
+    m.add_function(wrap_pyfunction!(plane_read_plan, m)?)?;
     m.add_function(wrap_pyfunction!(plane_spec_check, m)?)?;
     m.add_function(wrap_pyfunction!(plane_spec_digest, m)?)
 }

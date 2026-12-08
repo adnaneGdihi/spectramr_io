@@ -61,6 +61,10 @@ impl DatasetIndex {
         let family = family::parse(&index.family, &index.options).map_err(err)?;
         Ok(DatasetIndex { index, family })
     }
+
+    pub(super) fn index(&self) -> &Index {
+        &self.index
+    }
 }
 
 #[pymethods]
