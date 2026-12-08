@@ -1748,7 +1748,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 22 | ContrastiveViews | m4raw_triplet_dataset.py:99 | B | — | draw for #23 | — | **ported** in #23: the fixed rotation bitwise, the training pair keyed on (scope root, pass, item); distribution-only (the owner draws from torch's global generator) |
 | 23 | M4RawTripletDataset | m4raw_triplet_dataset.py:128 | B | HDF5 | slice: `input`/`target` (3,H,W,1), views | T1/T2/FLAIR by name | **ported** (`datasets/m4raw_triplet.rs`), below; every option served |
 | 24 | MetaEvalCleanRefsDataset | meta_eval_clean_refs.py:28 | I | `.pt` | `(stem, float[C,H,W])` | none | **ported** (`datasets/clean_refs.rs`, family `meta_eval_clean_refs`): the crate's `weights_only` unpickler picks the owner's tensor (`image`, `clean`, first other value; `coil_axis`), `_as_channel_slice`'s checks and permutation, `.float()` in one `held_permuted` pass; a non-tensor gives `None`; a caller's `loader` raises by name; no route, so no spec derivation |
-| 25 | MetaLearningDataset | meta_learning_dataset.py:24 | I | wraps a dataset | support/query stacks | sampled from base | planned (I), not started: the task draw is keyed, the stacking is per-item data work; the owner fails on every base the director wraps (below) |
+| 25 | MetaLearningDataset | meta_learning_dataset.py:24 | I | wraps a dataset | support/query stacks | sampled from base | **ported** (train loader only, as the owner): task draw `datasets/meta_task.rs` keyed on (run seed, role, task, pass), mask and FFT as the stage `MetaTaskUndersample` (`transforms/project/meta_task.rs`, slot `acquire`, mask permutation `rng/torch_perm.rs`), wrapper `plane/meta_task.py` over any plane base with flat keys `support_input`/`support_target`/`query_input`/`query_target` (`(S, C, H, W, D)`) and `acceleration`; 2e-6 given the owner's draws on 2-D inputs, target bitwise; the queue route refused by name (below) |
 | 26 | MRIxFieldsPairedDataset | mrixfields_dataset.py:438 | C | NIfTI | slice/pair dict `input` (1,H,W), `target`, `field_strength`, `contrast_id` | pairing groups, 7 policies | planned (C) |
 | 27 | _VolumeLRU | mrixfields_dataset.py:229 | C | — | cache for #26 | — | planned (C), byte-bounded |
 | 28 | OracleBssfpDataset | oracle_bssfp_dataset.py:70 | D | NIfTI | stack (2N,H,W,1), `b0_map` | shared B0 | **ported** (`datasets/nifti_shapes.rs`, family `oracle_bssfp`, on row 2's `NiftiImages`); every constructor option served; a non-NIfTI file raises by name; a 4-D stack with a singleton axis raises the owner's `ValueError` (reproduced, not fixed: `NiftiStrategy`'s permute runs first); the instantiator's `enabled` refusal and the options are `plane_spec/family_options.py`'s (`oracle_bssfp_split`) |
@@ -2209,17 +2209,29 @@ Measured as row 32 (three 64-slice 256x256 int16 series): 8.14 ms per item again
 8.36 ms, peak RSS 951 against 949 MiB; both read through the same Rust reader, so the item
 assembly is the only difference.
 
-**Row 25, `MetaLearningDataset`** (not started). The director wraps the training dataset in it
-(`data_pipeline_director.py:816`), whose items are Subjects; the owner takes `item["target"]` (an
-image, not a tensor) into `torch.tensor(...)`, which raises `RuntimeError: Could not infer dtype
-of ScalarImage` for a TorchIO and for a plane Subject alike (probed 2026-12-07). Only a base that
-returns a dict of tensors runs, and there the mask is built for the last two axes of the target
-(`(W, D)` of a `(C, H, W, D)` image): a `(1, 8, 8, 1)` target at acceleration 4 gave a support
-stack of shape `(2, 1, 4, 8, 1)`. A port needs a keyed task draw (the acceleration and the
-distinct indices, as `random.choice`/`random.sample`), the linear mask from the owner's generator
-(its permutation is `torch.randperm` under seed 99999, so it would be read from torch once per
-shape, not drawn natively) and `fft2c`, the mask, `ifft2c`, `abs` and the stack per item. It
-waits on a ruling about which base contract the class should serve.
+**Row 25, `MetaLearningDataset`**. The director wraps the training dataset in it
+(`data_pipeline_director.py:957`, train only), whose items are Subjects; the owner takes
+`item["target"]` (an image, not a tensor) into `torch.tensor(...)`, which raises `RuntimeError:
+Could not infer dtype of ScalarImage` for a TorchIO and for a plane Subject alike (probed
+2026-12-07). Only a base that returns a dict of tensors runs, and there the mask is built for the
+last two axes of the target (`(W, D)` of a `(C, H, W, D)` image). The plane serves a batch-layer
+wrapper over any plane base (`plane/meta_task.py`, train loader only, as the owner) and masks the
+image's `(H, W)`. The task draw (`datasets/meta_task.rs`) is keyed on (run seed, loader role, task
+index, pass index); the pass index is in the key on purpose, since the owner draws a new task at
+every call. Draw 0 picks the acceleration, draws `1..` a sparse Fisher-Yates over the base, so the
+draws equal the owner's `random.choice`/`random.sample` in distribution only. The stage
+`MetaTaskUndersample` (slot `acquire`) reads the first of `hr`, `target`, `kspace`, quantises the
+acceleration onto the owner's ladder and applies the owner's linear mask, whose permutation
+(`torch.randperm` under seed 99999) is reproduced bitwise by `rng/torch_perm.rs` (MT19937 and
+torch's small-`n` Fisher-Yates), then `fft2c`, mask, `ifft2c`, `abs`; float32 and float64 only.
+Parity given the owner's draws (`tests/unit/data/plane/test_meta_task.py`, 2-D inputs, accelerations
+2 to 64): `task_target` bitwise, `task_input` within 2e-6. An item has flat keys `support_input`,
+`support_target`, `query_input`, `query_target` and, with factors, a float64 `acceleration`;
+`MetaLearningTrainingStrategy` reads `input`/`target` and cannot consume them. The queue route and
+unknown `task_params` keys are refused by name. Measured on an E5-2680 v4, one thread, 320x320
+float32 slices, support 4 + query 4, acceleration 4: 44.0 ms per task against the owner's 69.2 ms
+(stage alone 5.10 ms per item against 8.23 ms). The options are an option list until A3 moves this
+dataset onto the option table.
 
 **Shared read, Fortran `.npy`** (`datasets/steps.rs`). `read_file` and the other `steps` reads
 allocated the reader's logical shape and copied its bytes in, ignoring `Layout::order`: a
