@@ -61,6 +61,8 @@ mod le;
 pub mod limits;
 pub mod names;
 #[cfg(test)]
+mod names_sites_tests;
+#[cfg(test)]
 mod names_texts_tests;
 pub mod nifti;
 mod nifti_affine;
