@@ -5,7 +5,8 @@ use super::super::super::degrade::Source;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::sample::{Domain, Image, Kind};
-use super::super::stage::{DrawKey, Stage, StageCtx};
+use super::super::stage::Stage;
+use super::super::testkit::ctx;
 use super::sim2rank::{Sim2Rank, TAG};
 
 const EYE: [[f64; 4]; 4] = [
@@ -45,13 +46,8 @@ fn stage(given: Option<(f64, i128)>, record: bool) -> Sim2Rank {
 }
 
 fn apply(st: &Sim2Rank) -> Subject<'static> {
-    let key = DrawKey {
-        root: "7".into(),
-        pass: 0,
-        sample: "s".into(),
-    };
     let mut s = subject();
-    st.apply(&mut s, &mut StageCtx::new(Ok(key), 0, 1)).unwrap();
+    st.apply(&mut s, &mut ctx(true, 1)).unwrap();
     s
 }
 
@@ -89,14 +85,7 @@ fn no_record_leaves_the_history_empty() {
 
 #[test]
 fn a_master_seed_beyond_int64_raises() {
-    let key = DrawKey {
-        root: "7".into(),
-        pass: 0,
-        sample: "s".into(),
-    };
     let st = stage(Some((0.5, i128::from(i64::MAX) + 1)), true);
-    let err = st
-        .apply(&mut subject(), &mut StageCtx::new(Ok(key), 0, 1))
-        .unwrap_err();
+    let err = st.apply(&mut subject(), &mut ctx(true, 1)).unwrap_err();
     assert!(err.to_string().contains("exceeds int64"), "{err}");
 }
