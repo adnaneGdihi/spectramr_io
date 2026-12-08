@@ -23,6 +23,8 @@ pub mod warp;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_tokens;
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};

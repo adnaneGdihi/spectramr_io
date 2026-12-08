@@ -92,3 +92,17 @@ pub fn grf_2d<T: FftReal>(
     }
     filtered(noise, &[n, n], &spec)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::rng::derive_seed;
+    use super::*;
+
+    #[test]
+    fn the_noise_stream_is_keyed_seed_family() {
+        let mut z = vec![0.0f64; 5];
+        let key = derive_seed(Item::Int(-4), "pde_synthetic", &[Item::Str("darcy")]).unwrap();
+        Stream::from_seed(key).fill_normal_f64(0, &mut z).unwrap();
+        assert_eq!(noise::<f64>(-4, "darcy", 5).unwrap(), z);
+    }
+}

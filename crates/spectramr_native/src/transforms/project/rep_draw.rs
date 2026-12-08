@@ -227,3 +227,32 @@ impl Draw<'_> {
         Ok((m1, m2, achieved))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::super::rng::derive_seed;
+    use super::*;
+
+    #[test]
+    fn a_mask_stream_is_keyed_seed_file_slice_tag() {
+        let d = Draw {
+            pattern: Pattern::Lines,
+            name: "cartesian_1d",
+            acceleration: 4.0,
+            center_fraction: 0.08,
+            mode: Mode::Independent,
+            seed: -7,
+            file_id: "scan_01",
+            given: None,
+        };
+        for (slice, tag) in [(0, "m1"), (12, "m2"), (-1, "perm1")] {
+            let items = [
+                Item::Str("scan_01"),
+                Item::Int(slice.into()),
+                Item::Str(tag),
+            ];
+            let want = derive_seed(Item::Int(-7), "complementary_rep_masking", &items).unwrap();
+            assert_eq!(d.stream(slice, tag).unwrap().seed(), want);
+        }
+    }
+}

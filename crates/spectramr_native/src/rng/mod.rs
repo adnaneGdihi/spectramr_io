@@ -25,3 +25,5 @@ mod seed_golden_tests;
 mod tests;
 #[cfg(test)]
 mod tests_dist;
+#[cfg(test)]
+mod tests_tokens;
