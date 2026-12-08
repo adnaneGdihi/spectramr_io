@@ -31,7 +31,7 @@ use super::options::Options;
 use super::steps::read_file;
 use num_complex::Complex;
 
-/// The owner's `_CANONICAL_ROLE_ORDER`; option `role_dims` gives each role's BART dim (-1: absent).
+/// Mirrors `BART_ROLE_ORDER` (config/schemas/data/bart.py), pinned by a test; option `role_dims` gives each role's BART dim (-1: absent).
 #[rustfmt::skip]
 pub const ROLES: [&str; 11] = [
     "coil", "echo", "flip", "frame", "repetition", "slice", "map", "readout", "phase", "phase2",
