@@ -68,7 +68,7 @@ impl Flow {
     pub fn draws(&self, subject_seed: u64, noise_seed: u64) -> Result<Draws> {
         let (c, _, h, w, frames) = self.sizes();
         let (nu, nz) = self.spec.draws();
-        let s = Stream::from_seed(subject_seed);
+        let s = Stream::from_owner_seed(subject_seed);
         let mut d = Draws {
             uniform: vec![0.0; nu],
             normal: vec![0.0; nz],
@@ -78,7 +78,7 @@ impl Flow {
         s.fill_uniform_f32(0, &mut d.uniform)?;
         s.fill_uniform_f32(nu as u64, &mut d.mask)?;
         s.fill_normal_f32(0, &mut d.normal)?;
-        Stream::from_seed(noise_seed).fill_normal_f32(0, &mut d.noise)?;
+        Stream::from_owner_seed(noise_seed).fill_normal_f32(0, &mut d.noise)?;
         Ok(d)
     }
 

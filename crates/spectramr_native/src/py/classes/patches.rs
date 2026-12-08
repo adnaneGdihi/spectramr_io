@@ -21,7 +21,7 @@ use pyo3::prelude::*;
 /// The corner of a uniformly drawn patch: axis `a` uniform in `[0, valid[a]]`.
 #[pyfunction]
 fn plane_patch_corner(seed: u64, valid: [u64; 3]) -> PyResult<[u64; 3]> {
-    let s = Stream::from_seed(seed);
+    let s = Stream::from_owner_seed(seed);
     let mut out = [0u64; 3];
     for a in 0..3 {
         s.fill_below(valid[a] + 1, a as u64, &mut out[a..=a])
@@ -113,7 +113,7 @@ fn plane_sample_cdf(
         )));
     }
     let k = py
-        .detach(|| Stream::from_seed(seed).sample_cdf(0, c))
+        .detach(|| Stream::from_owner_seed(seed).sample_cdf(0, c))
         .map_err(err)?;
     let v = unravel(k, &shape);
     Ok([v[0], v[1], v[2]])

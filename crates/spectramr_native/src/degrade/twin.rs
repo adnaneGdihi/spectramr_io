@@ -34,7 +34,7 @@
 //! reproduced on purpose (`native/README.md`).
 
 use super::super::core::error::{Error, Result};
-use super::super::rng::{Item, Stream};
+use super::super::rng::{DrawId, Item};
 use super::draws::Kind;
 use super::twin_kwargs::LEVELS;
 use super::twin_levels as lv;
@@ -178,11 +178,7 @@ pub(super) fn run(ctx: &Ctx, sched: &[(&str, f64)], x: &[C32], out: &mut [C32]) 
         let draws = ctx.draws.scoped(stage);
         let opts = stage_opts(ctx, stage)?;
         let stream = match ctx.stream {
-            Some(s) => Some(Stream::new(
-                Item::Int(i128::from(s.seed())),
-                "twin_stage",
-                &[Item::Str(stage)],
-            )?),
+            Some(s) => Some(DrawId::TwinStage { stage }.stream(Item::Int(i128::from(s.seed())))?),
             None => None,
         };
         let sub = Ctx {

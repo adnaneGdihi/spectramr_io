@@ -44,7 +44,7 @@ impl ImageUndersampling {
                 m.len()
             ))),
             None => {
-                let s = Stream::from_seed(MASK_SEED);
+                let s = Stream::from_owner_seed(MASK_SEED);
                 let (r, cf) = (self.acceleration, self.center_fraction);
                 generate(&self.mask_type, h, w, r, cf, &s)
             }

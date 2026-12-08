@@ -88,7 +88,7 @@ pub use interference::{add_tones, tone_table};
 pub use warp::rotation_grid;
 
 use super::core::error::{Error, Result};
-use super::rng::{Item, Stream, derive_seed};
+use super::rng::{DrawId, Item, Stream};
 use num_complex::Complex;
 
 pub use draws::Draws;
@@ -345,11 +345,7 @@ fn clamp_theta(theta: f64) -> f64 {
 /// The call's seed: `derive_seed(master, "degradation_axis", (scope,))` with the source's scope.
 pub fn axis_seed(source: Source, name: &str, master_seed: i128) -> Result<u64> {
     let scope = source.scope(name);
-    derive_seed(
-        Item::Int(master_seed),
-        "degradation_axis",
-        &[Item::Str(&scope)],
-    )
+    DrawId::Axis { scope: &scope }.seed(Item::Int(master_seed))
 }
 
 fn check_io(shape: [usize; 4], x: &Data, out: &DataMut) -> Result<()> {
@@ -468,7 +464,10 @@ pub fn apply(
         shape: call.shape,
         theta,
         stream: match (call.master_seed, call.source) {
-            (Some(m), _) => Some(Stream::from_seed(axis_seed(call.source, call.name, m)?)),
+            (Some(m), _) => {
+                let scope = call.source.scope(call.name);
+                Some(DrawId::Axis { scope: &scope }.stream(Item::Int(m))?)
+            }
             (None, Source::Twin) => None,
             (None, s) => {
                 return Err(Error::Value(format!(
