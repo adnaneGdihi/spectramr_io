@@ -284,8 +284,4 @@ impl<'a> Subject<'a> {
     pub fn into_parts(self) -> (Vec<(String, Entry<'a>)>, Vec<Stage>) {
         (self.entries, self.history)
     }
-
-    pub fn clear_history(&mut self) {
-        self.history.clear();
-    }
 }

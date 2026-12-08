@@ -15,6 +15,7 @@ mod datasets;
 mod datasets_item;
 mod degrade;
 mod degrade_inputs;
+mod degrade_twin;
 mod fft;
 mod ismrmrd;
 mod kernels_conv;
@@ -125,6 +126,7 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     datasets::register(m)?;
     plane_spec::register(m)?;
     degrade::register(m)?;
+    degrade_twin::register(m)?;
     collate::register(m)?;
     runtime::register(m)
 }

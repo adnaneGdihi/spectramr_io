@@ -19,7 +19,8 @@ const SCRATCH: usize = 1024;
 pub trait Src: Copy + Default + Send + Sync {
     fn to_f64(self) -> f64;
     fn to_f32(self) -> f32;
-    fn to_f16(self) -> F16;
+    /// numpy's float16 cast (`sample/cast.rs::ToFloat::f16_torch` rounds f64 through f32).
+    fn to_f16_numpy(self) -> F16;
     /// The value clipped to `[lo, hi]` and rounded half to even, and whether it was NaN.
     fn to_int(self, lo: i32, hi: i32) -> (i32, bool);
 }
@@ -36,7 +37,7 @@ macro_rules! int_src {
                 self as f32
             }
             #[inline(always)]
-            fn to_f16(self) -> F16 {
+            fn to_f16_numpy(self) -> F16 {
                 F16::from_f32(self as f32)
             }
             #[inline(always)]
@@ -63,7 +64,7 @@ macro_rules! float_src {
                 self as f32
             }
             #[inline(always)]
-            fn to_f16(self) -> F16 {
+            fn to_f16_numpy(self) -> F16 {
                 $f16(self)
             }
             #[inline(always)]
@@ -132,7 +133,7 @@ impl Dst for F16 {
     const TARGET: Target = Target::F16;
     #[inline(always)]
     fn of<S: Src>(s: S, _: i32, _: i32) -> (Self, bool) {
-        (s.to_f16(), false)
+        (s.to_f16_numpy(), false)
     }
 }
 

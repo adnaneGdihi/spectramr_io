@@ -3,13 +3,13 @@
 //! `Arc<dyn Fft>`. A thread-local holds no lock, so a forked child cannot inherit a held one.
 //! rustfft picks AVX, SSE or scalar code at run time on its own (`FftPlanner::new`).
 
+use super::super::math::Real;
 use rustfft::{Fft, FftDirection, FftNum, FftPlanner};
 use std::cell::RefCell;
 use std::sync::Arc;
 
 /// The two precisions the kernels run in (complex64 and complex128).
-pub trait FftReal: FftNum {
-    fn of(x: f64) -> Self;
+pub trait FftReal: FftNum + Real {
     fn plan(n: usize, dir: FftDirection) -> Arc<dyn Fft<Self>>;
 }
 
@@ -31,18 +31,12 @@ fn cached<T: FftNum>(
 }
 
 impl FftReal for f32 {
-    fn of(x: f64) -> Self {
-        x as f32
-    }
     fn plan(n: usize, dir: FftDirection) -> Arc<dyn Fft<Self>> {
         P32.with(|c| cached(c, n, dir))
     }
 }
 
 impl FftReal for f64 {
-    fn of(x: f64) -> Self {
-        x
-    }
     fn plan(n: usize, dir: FftDirection) -> Arc<dyn Fft<Self>> {
         P64.with(|c| cached(c, n, dir))
     }

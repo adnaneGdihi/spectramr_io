@@ -4,7 +4,7 @@
 
 use super::super::super::degrade::{self, Opt, Source};
 use super::super::super::transforms::project::sim2rank::Sim2Rank;
-use super::super::degrade::{draws_of, opts_of};
+use super::super::degrade::{named_draws_of, opts_of};
 use super::super::plane::err;
 use super::stages::over;
 use pyo3::exceptions::PyValueError;
@@ -60,7 +60,7 @@ pub(super) fn sim2rank(op: &Bound<'_, PyAny>, o: Option<&Bound<'_, PyDict>>) -> 
     let options: Vec<(String, Opt)> = opts_of(Some(&axis_kwargs))?;
     let recorded: Option<Bound<'_, PyDict>> =
         over(o, "draws")?.map(|d| d.cast_into()).transpose()?;
-    let (draws, draws64) = draws_of(recorded.as_ref())?;
+    let (draws, draws64) = named_draws_of(recorded.as_ref())?;
     Ok(Sim2Rank {
         draws,
         draws64,

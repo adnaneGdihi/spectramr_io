@@ -11,7 +11,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::Real;
 use super::super::kernels::norm::{Step, map, stats};
-use super::super::kernels::select::{Ordered, RankReal, min_max_by_threads, percentile_numpy};
+use super::super::kernels::select::{Ordered, min_max_by_threads, percentile_numpy};
 
 /// Why a rescale left the image unchanged (the owner warns and returns the input).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,7 +25,7 @@ pub enum Rescaled {
 /// The element passes split across threads and the min/max merges in order, so the result does
 /// not depend on `threads`.
 #[allow(clippy::too_many_arguments)]
-pub fn rescale<T: Real + RankReal + Ordered>(
+pub fn rescale<T: Real + Ordered>(
     x: &[T],
     mask: Option<&[u8]>,
     percentiles: [f64; 2],

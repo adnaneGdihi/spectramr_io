@@ -157,10 +157,10 @@ pub fn orientation(a: &Affine) -> Result<[Option<char>; 3]> {
     Ok(out)
 }
 
-/// `"".join(orientation)`; a dropped axis is refused (Python's join would raise on `None`).
+/// `"".join(orientation)`; a dropped axis raises as Python's join on `None` does (`TypeError`).
 pub fn orientation_str(a: &Affine) -> Result<String> {
     orientation(a)?
         .iter()
-        .map(|c| c.ok_or_else(|| Error::Value("an axis of the affine has no orientation".into())))
+        .map(|c| c.ok_or_else(|| Error::Type("an axis of the affine has no orientation".into())))
         .collect()
 }

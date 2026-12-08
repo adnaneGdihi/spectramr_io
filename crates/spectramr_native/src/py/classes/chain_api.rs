@@ -1,10 +1,9 @@
 //! The Python entry points of the chain: a stock operation's `apply_transform`
-//! (`plane_stage_apply`), a `Compose`'s (`plane_chain_apply`), and the introspection of which
-//! members of a tree run as Python steps.
+//! (`plane_stage_apply`) and the introspection of which members of a tree run as Python steps.
 //! Peak memory: the subject's outputs, as `chain::run`.
 
 use super::super::super::transforms::stage::{Gate, Node};
-use super::chain::{plan_of, run};
+use super::chain::run;
 use super::stage_args;
 use super::stages::{self, Plan};
 use pyo3::exceptions::PyTypeError;
@@ -37,20 +36,6 @@ fn plane_stage_apply<'py>(
     run(&plan, &node, subject, true)
 }
 
-/// `Compose.apply_transform`: the members as one chain on `subject`, which the caller owns.
-#[pyfunction]
-fn plane_chain_apply<'py>(
-    op: &Bound<'py, PyAny>,
-    subject: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
-    match plan_of(op)? {
-        Some((plan, node)) => run(&plan, &node, subject, true),
-        None => Err(PyTypeError::new_err(
-            "only a Compose or OneOf runs as a chain",
-        )),
-    }
-}
-
 /// The class names of the members of `op`'s tree that run as Python steps, in tree order.
 #[pyfunction]
 fn plane_python_steps(op: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
@@ -64,6 +49,5 @@ fn plane_python_steps(op: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(plane_python_steps, m)?)?;
-    m.add_function(wrap_pyfunction!(plane_stage_apply, m)?)?;
-    m.add_function(wrap_pyfunction!(plane_chain_apply, m)?)
+    m.add_function(wrap_pyfunction!(plane_stage_apply, m)?)
 }

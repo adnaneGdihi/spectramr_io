@@ -8,7 +8,7 @@ use super::super::math::Real;
 use super::super::math::elementwise::clamp;
 use super::super::math::reduce::{self, Ddof};
 use super::super::select::{
-    Ordered, QUANTILE_MAX_ELEMS, RankReal, min_max_by_threads, quantile_torch_threads,
+    Ordered, QUANTILE_MAX_ELEMS, min_max_by_threads, quantile_torch_threads,
 };
 use std::borrow::Cow;
 
@@ -73,12 +73,7 @@ pub fn stacked_magnitude<T: Real>(
 }
 
 /// `clamp(robust_quantile(m, q), min=floor)`, reading `m` in place on `threads`.
-pub fn quantile_scale<T: Real + RankReal>(
-    m: &[T],
-    q: f64,
-    floor: f64,
-    threads: usize,
-) -> Result<T> {
+pub fn quantile_scale<T: Real + Ordered>(m: &[T], q: f64, floor: f64, threads: usize) -> Result<T> {
     let s = quantile_torch_threads(m, q, QUANTILE_MAX_ELEMS, threads)?;
     Ok(clamp(s, Some(<T as Real>::from_f64(floor)), None))
 }

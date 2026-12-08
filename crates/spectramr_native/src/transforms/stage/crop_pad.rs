@@ -7,13 +7,14 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::math::crop_or_pad::{Plan, target_voxels};
+use super::super::super::kernels::math::gather::gather_bytes;
 use super::super::super::kernels::math::pad::PadMode;
 use super::super::super::rng::Stream;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::geometry::shift;
 use super::super::super::sample::subject::{Meta, Subject};
 use super::super::fill::fill_bytes;
-use super::super::spatial::{crop, gather_bytes, out_shape, pad};
+use super::super::spatial::{crop, out_shape, pad};
 use super::{Select, Stage, StageCtx, Warning, put};
 
 /// The flat `(w0, w1, h0, h1, d0, d1)` of per-axis `(start, end)` pairs.

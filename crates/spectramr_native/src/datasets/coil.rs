@@ -106,7 +106,7 @@ where
     Complex<T>: Magnitude<R = T>,
 {
     if image {
-        image_rss(z, s, 1)
+        image_rss(z, s, 1, 1)
     } else {
         coil_rss(z, s[0], T::ZERO, 1)
     }

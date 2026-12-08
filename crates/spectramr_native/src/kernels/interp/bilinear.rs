@@ -26,57 +26,37 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par::try_for_each_run;
+use super::super::math::Real;
 use multiversion::multiversion;
-use std::ops::{Add, Div, Mul, Sub};
 
 /// The two element types of the bilinear kernel, with torch's `floorf` index rule.
-pub trait Lerp:
-    Copy
-    + Send
-    + Sync
-    + PartialOrd
-    + Add<Output = Self>
-    + Sub<Output = Self>
-    + Mul<Output = Self>
-    + Div<Output = Self>
-{
-    const ZERO: Self;
-    const ONE: Self;
-    const HALF: Self;
-    fn of(v: usize) -> Self;
-    fn fma(self, b: Self, c: Self) -> Self;
+pub trait Lerp: Real {
     /// `static_cast<int64_t>(floorf(self))`.
     fn floorf(self) -> i64;
 }
 
-macro_rules! lerp {
-    ($t:ty, $floor:expr) => {
-        impl Lerp for $t {
-            const ZERO: Self = 0.0;
-            const ONE: Self = 1.0;
-            const HALF: Self = 0.5;
-            fn of(v: usize) -> Self {
-                v as $t
-            }
-            #[inline(always)]
-            fn fma(self, b: Self, c: Self) -> Self {
-                self.mul_add(b, c)
-            }
-            fn floorf(self) -> i64 {
-                $floor(self)
-            }
-        }
-    };
+impl Lerp for f32 {
+    fn floorf(self) -> i64 {
+        self.floor() as i64
+    }
 }
-lerp!(f32, |v: f32| v.floor() as i64);
-lerp!(f64, |v: f64| (v as f32).floor() as i64);
+// A double is rounded to float first, as torch's `floorf` call does.
+impl Lerp for f64 {
+    fn floorf(self) -> i64 {
+        (self as f32).floor() as i64
+    }
+}
+
+fn idx<T: Real>(v: usize) -> T {
+    T::from_f64(v as f64)
+}
 
 /// `area_pixel_compute_scale` with no `scale_factor`.
 pub(super) fn area_scale<T: Lerp>(n_in: usize, n_out: usize, align_corners: bool) -> T {
     match (align_corners, n_out > 1) {
-        (true, true) => T::of(n_in - 1) / T::of(n_out - 1),
+        (true, true) => idx::<T>(n_in - 1) / idx::<T>(n_out - 1),
         (true, false) => T::ZERO,
-        (false, _) => T::of(n_in) / T::of(n_out),
+        (false, _) => idx::<T>(n_in) / idx::<T>(n_out),
     }
 }
 
@@ -84,9 +64,10 @@ pub(super) fn area_scale<T: Lerp>(n_in: usize, n_out: usize, align_corners: bool
 #[inline(always)]
 pub(super) fn area_source<T: Lerp>(scale: T, i: usize, align_corners: bool) -> T {
     if align_corners {
-        scale * T::of(i)
+        scale * idx::<T>(i)
     } else {
-        scale.fma(T::of(i) + T::HALF, T::ZERO - T::HALF)
+        let half = T::from_f64(0.5);
+        scale.mul_add(idx::<T>(i) + half, T::ZERO - half)
     }
 }
 
@@ -109,7 +90,7 @@ fn linear_taps<T: Lerp>(n_in: usize, n_out: usize, align_corners: bool) -> Vec<T
             };
             // r >= 0 here (clamped, or s i with s >= 0), so the floor is a valid index.
             let i0 = r.floorf().clamp(0, last) as usize;
-            let d = r - T::of(i0);
+            let d = r - idx::<T>(i0);
             let l1 = if d < T::ZERO {
                 T::ZERO
             } else if d > T::ONE {
@@ -163,12 +144,12 @@ fn plane<T: Lerp>(v: &[T], w: usize, o: &mut [T], ty: &[Tap<T>], tx: &[Tap<T>], 
         for (out, &(x0, x1, b0, b1)) in row.iter_mut().zip(tx) {
             let (v00, v01, v10, v11) = (r0[x0], r0[x1], r1[x0], r1[x1]);
             *out = if small {
-                let acc = v00.fma(a0 * b0, v01 * (a0 * b1));
-                v11.fma(a1 * b1, v10.fma(a1 * b0, acc))
+                let acc = v00.mul_add(a0 * b0, v01 * (a0 * b1));
+                v11.mul_add(a1 * b1, v10.mul_add(a1 * b0, acc))
             } else {
-                let t0 = v00.fma(b0, v01 * b1);
-                let t1 = v10.fma(b0, v11 * b1);
-                t0.fma(a0, t1 * a1)
+                let t0 = v00.mul_add(b0, v01 * b1);
+                let t1 = v10.mul_add(b0, v11 * b1);
+                t0.mul_add(a0, t1 * a1)
             };
         }
     }

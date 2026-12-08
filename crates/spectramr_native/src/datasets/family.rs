@@ -46,6 +46,14 @@ pub struct Planned {
     pub options: &'static [(&'static str, &'static str)],
 }
 
+/// The one refusal of `what` of plane `class`, which the owner `owner` serves and the plane does not.
+pub fn not_ported(class: &str, owner: &str, what: &str) -> Error {
+    Error::Unsupported(format!(
+        "plane {class}: {what} is not ported yet (data/datasets/{owner} serves it); see the port \
+         table in native/README.md."
+    ))
+}
+
 impl Planned {
     /// The first option of `self.options` (in its order) that `options` gives, refused by name.
     fn refuse(&self, options: &[(String, Meta)]) -> Result<()> {
@@ -54,13 +62,11 @@ impl Planned {
                 continue;
             };
             let value = scalar_repr(v).unwrap_or_else(|| format!("{v:?}"));
-            return Err(Error::Unsupported(format!(
-                "plane {}: {} is not ported yet (data/datasets/{} serves it); see the port \
-                 table in native/README.md.",
+            return Err(not_ported(
                 self.class,
-                what.replace("{value}", &value),
-                self.owner
-            )));
+                self.owner,
+                &what.replace("{value}", &value),
+            ));
         }
         Ok(())
     }

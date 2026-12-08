@@ -237,6 +237,10 @@ pub fn stage<'py>(
             given_keys(kind, o, &["theta", "master_seed", "draws"])?;
             Box::new(super::stage_args_sim2rank::sim2rank(op, o)?)
         }
+        K::DigitalTwinDegradation => {
+            given_keys(kind, o, &["master_seed"])?;
+            Box::new(super::stage_args_digital_twin::digital_twin(op, o)?)
+        }
         _ => return super::stage_args_project_d::stage(kind, sk, op, o),
     })
 }

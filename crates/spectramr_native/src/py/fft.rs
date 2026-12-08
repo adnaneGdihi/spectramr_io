@@ -192,12 +192,6 @@ fn fft2c_into(py: Python<'_>, x: &Bound<'_, PyAny>, out: &Bound<'_, PyAny>) -> P
     dispatch_into(py, x, out, &[-2, -1], Dir::Forward, Conv::Centred)
 }
 
-/// `ifft2c` over the last two axes into `out`.
-#[pyfunction]
-fn ifft2c_into(py: Python<'_>, x: &Bound<'_, PyAny>, out: &Bound<'_, PyAny>) -> PyResult<()> {
-    dispatch_into(py, x, out, &[-2, -1], Dir::Inverse, Conv::Centred)
-}
-
 /// `fft2c(x)` as a new array of x's dtype.
 #[pyfunction]
 fn fft2c<'py>(py: Python<'py>, x: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
@@ -269,7 +263,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fftc_into, m)?)?;
     m.add_function(wrap_pyfunction!(fftc_inplace, m)?)?;
     m.add_function(wrap_pyfunction!(fft2c_into, m)?)?;
-    m.add_function(wrap_pyfunction!(ifft2c_into, m)?)?;
     m.add_function(wrap_pyfunction!(fft2c, m)?)?;
     m.add_function(wrap_pyfunction!(ifft2c, m)?)
 }

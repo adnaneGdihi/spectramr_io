@@ -7,6 +7,7 @@ use super::super::core::reader::{Sample, as_bytes, as_bytes_mut};
 use super::super::core::shape::permuted_shape;
 use super::super::kernels::math::crop_or_pad::Plan;
 use super::super::kernels::math::fill::{Fill, fill_for};
+use super::super::kernels::math::gather::gather_bytes;
 use super::super::kernels::math::pad::{PadMode, crop_maps, flip_maps, pad_maps};
 use super::super::kernels::math::permute::permute_into;
 use super::super::kernels::math::stack::stack_threads;
@@ -28,7 +29,7 @@ fn want_shape(out: &[usize], want: &[usize]) -> PyResult<()> {
 }
 
 /// The movement ops' one body: `out = gather(x, maps)` over the elements' bytes
-/// (`transforms::spatial::gather_bytes`, which the tensor entries `plane_*` run too).
+/// (`kernels::math::gather::gather_bytes`, which the tensor entries `plane_*` run too).
 fn gather<T: Sample + numpy::Element>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -42,7 +43,7 @@ fn gather<T: Sample + numpy::Element>(
         let size = std::mem::size_of::<T>();
         let fill = as_bytes(std::slice::from_ref(&fill)).to_vec();
         let (s, d) = (as_bytes(src), as_bytes_mut(dst));
-        py.detach(|| spatial::gather_bytes(s, size, &shape, &maps, &fill, d, t))
+        py.detach(|| gather_bytes(s, size, &shape, &maps, &fill, d, t))
             .map_err(err)
     })
 }

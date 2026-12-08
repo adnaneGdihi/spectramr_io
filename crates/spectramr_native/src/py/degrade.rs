@@ -55,7 +55,7 @@ pub(super) fn opts_of(options: Option<&Bound<'_, PyDict>>) -> PyResult<Vec<(Stri
 /// The owner's recorded draws by name, float32 and float64 apart.
 pub(super) type NamedDraws = (Vec<(String, Vec<f32>)>, Vec<(String, Vec<f64>)>);
 
-pub(super) fn draws_of(draws: Option<&Bound<'_, PyDict>>) -> PyResult<NamedDraws> {
+pub(super) fn named_draws_of(draws: Option<&Bound<'_, PyDict>>) -> PyResult<NamedDraws> {
     let (mut given, mut given64) = (Vec::new(), Vec::new());
     for (k, v) in draws.into_iter().flat_map(|d| d.iter()) {
         let name = k.extract::<String>()?;
@@ -67,6 +67,12 @@ pub(super) fn draws_of(draws: Option<&Bound<'_, PyDict>>) -> PyResult<NamedDraws
         given.push((name, a.as_array().iter().copied().collect()));
     }
     Ok((given, given64))
+}
+
+/// The owner's recorded draws by name: float32 arrays, or float64 for a float64 draw.
+pub(super) fn draws_of(draws: Option<&Bound<'_, PyDict>>) -> PyResult<Draws> {
+    let (given, given64) = named_draws_of(draws)?;
+    Ok(Draws::new(given).with_f64(given64))
 }
 
 /// `(source, axis)` at severity `theta` on `x` into `out`, seeded from `master_seed` as the owner
@@ -108,8 +114,7 @@ fn degrade_into(
         return Err(PyValueError::new_err("out must have the shape of x"));
     }
     let opts = opts_of(options)?;
-    let (given, given64) = draws_of(draws)?;
-    let draws = Draws::new(given).with_f64(given64);
+    let draws = draws_of(draws)?;
     let inputs = inputs_of(inputs)?;
     let chain = chain.unwrap_or_default();
     let chain: Vec<&str> = chain.iter().map(String::as_str).collect();
