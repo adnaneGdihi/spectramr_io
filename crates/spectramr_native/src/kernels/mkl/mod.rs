@@ -1,15 +1,22 @@
 //! Intel MKL behind the opt-in `mkl` cargo feature (owner decisions 2026-12-08): the sequential
 //! threading layer (parallelism stays in `scoped_par`), `MKL_CBWR=AVX2` set at init and read
-//! back, float64 `zherk` for the coil Gram. `libmkl_rt` is opened at run time from the path the
-//! build baked in (`build.rs`) or `SPECTRAMR_MKL_RT`; when it cannot be opened or refuses a pin,
-//! every MKL kernel raises `Error::MklUnavailable` (`NativeMklUnavailable`) and never falls back
-//! to the hand-written code.
+//! back, float64 `zherk` for the coil Gram, float64 `zheevd` for the ESPIRiT calibration eigh and
+//! `cgemm`/`zgemm` for coil mixing. `libmkl_rt` is opened at run time from the path the build
+//! baked in (`build.rs`) or `SPECTRAMR_MKL_RT`; when it cannot be opened or refuses a pin, every
+//! MKL kernel raises `Error::MklUnavailable` (`NativeMklUnavailable`) and never falls back to the
+//! hand-written code.
 
+pub mod eigh;
 pub mod ffi;
 pub mod gram;
+pub mod mix;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_eigh;
+#[cfg(test)]
+mod tests_mix;
 
 use super::super::core::error::{Error, Result};
 use ffi::Mkl;
@@ -51,5 +58,7 @@ pub fn provenance() -> Result<Vec<(&'static str, String)>> {
         ("threading_layer", "sequential".into()),
         ("cbwr", branch_name(m.branch())),
         ("gram", "zherk".into()),
+        ("espirit_calibration_eigh", "zheevd".into()),
+        ("mix", "cgemm/zgemm".into()),
     ])
 }

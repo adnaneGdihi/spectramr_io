@@ -2579,9 +2579,59 @@ cd native && maturin build --release --features mkl --out target/wheels
   `MKL_CBWR_Get` must read back AVX2. An `MKL_CBWR` environment variable cannot move it.
 - **Provenance:** `spectramr_native.mkl_provenance()` returns `{"feature": False}` in the default
   build, else `feature`, `library`, `version`, `interface_layer`, `threading_layer`, `cbwr` (read
-  back) and `gram`. The profiling harness (`native_mkl`) and `nv_read.py` stamp it.
-- **Held:** VML log scaling (`kernels/norm/map.rs`) stays scalar. The hand-written Gram leaf stays
-  the default build's and is deleted only after the owner re-pins the MKL digests.
+  back), `gram`, `espirit_calibration_eigh` and `mix`. The profiling harness (`native_mkl`) and
+  `nv_read.py` stamp it.
+- **Held:** VML log scaling (`kernels/norm/map.rs`) stays scalar. The hand-written Gram leaf,
+  calibration eigh and mixing tiles stay the default build's (and the `*_native` reference twins of
+  the mkl build) and are deleted only after the owner re-pins the MKL digests.
+
+Slice 2 adds two kernels.
+
+- **ESPIRiT calibration eigh** (`coils::espirit`, `k^2 C` square, 576 at 16 coils and kernel 6):
+  one float64 `LAPACKE_zheevd` (`kernels/mkl/eigh.rs`). ESPIRiT reads the kept vectors only
+  through their projector, so LAPACK's eigenvector phase does not reach the maps. The per-pixel
+  `C x C` eigh stays hand-written (MKL is 0.35x at 4 x 4 in the spike).
+- **Coil mixing** (`linalg::mix::mix_threads`, so whitening, compression, operator simulation and
+  M4Raw registration): one sequential `cgemm` (`zgemm` for float64) per slice and fixed
+  4096-column block. Complex data is multiplied in place; the interleaved real layout is packed per
+  block. The blocks do not move with the thread count, and `kernels/mkl/tests_mix.rs` pins one
+  bitwise result across 1-8 threads, both layouts and every 8-byte offset of input and output
+  (MKL's non-strict CBWR does not promise alignment independence, so this is measured, not given).
+
+Tolerances against the hand-written kernels (`kernels/mkl/tests_eigh.rs`, `tests_mix.rs`,
+`coils/tests_espirit.rs`; measured on gen9 and gen10, identical):
+
+| quantity | measured | bound |
+|---|---|---|
+| eigh, `max abs(dlambda) / max abs(lambda)` | 3.2e-15 (576), 9.1e-16 (144) | 5e-15 |
+| eigh, `1 - abs(<v, v_mkl>)`, leading vector | 1.1e-15 | 4e-15 |
+| eigh, projector on the leading 40 | 7.8e-16 (576), 1.6e-15 (144) | 4e-15 |
+| ESPIRiT maps (complex64), `max abs(diff)` | 0 (test), 2.3e-10 (bench, 256^2) | 1e-6 |
+| mix complex64, `max abs(diff) / max abs(y)` | 1.2e-7 to 2.4e-7 | 6e-7 |
+| mix complex128, same | 1.6e-16 | 4e-16 |
+
+Speed (same process, same input, hand-written twin vs MKL, median of 9 after 2 warm-ups,
+non-exclusive nodes; gen10 = Xeon Gold 6148, gen9 = E5-2680 v4):
+
+| kernel | threads | gen10 ms (x) | gen9 ms (x) |
+|---|---|---|---|
+| eigh 576 (Wishart) | 1 | 860 -> 102 (8.4x) | 1412 -> 143 (9.9x) |
+| eigh 144 (Wishart) | 1 | 11.5 -> 2.5 (4.5x) | 18.0 -> 3.7 (4.8x) |
+| ESPIRiT 16 x 256^2, ACS 32, k 6 | 1 | 2891 -> 1983 (1.46x) | 3832 -> 2509 (1.53x) |
+| ESPIRiT 16 x 256^2, ACS 32, k 6 | 8 | 1330 -> 425 (3.1x) | 1835 -> 512 (3.6x) |
+| ESPIRiT 4 x 256^2, ACS 24, k 6 | 1 | 108 -> 95 (1.14x) | 140 -> 120 (1.17x) |
+| mix 16 x 16 by 16 x 102400 | 1 | 6.0 -> 3.0 (2.0x) | 8.8 -> 5.1 (1.7x) |
+| mix 16 x 16 by 16 x 102400 | 8 | 1.03 -> 0.72 (1.4x) | 2.42 -> 1.06 (2.3x) |
+| mix 15 x 15 by 15 x 235520 | 1 | 14.3 -> 6.8 (2.1x) | 22.4 -> 10.6 (2.1x) |
+| mix 4 x 4 by 4 x 65536 | 1 | 0.52 -> 0.40 (1.3x) | 0.54 -> 0.44 (1.2x) |
+| mix 4 x 4 by 4 x 65536 | 8 | 0.24 -> 0.28 (0.86x) | 0.27 -> 0.31 (0.87x) |
+| mix 16 x 16, interleaved real | 1 | 7.6 -> 5.9 (1.3x) | 12.5 -> 8.4 (1.5x) |
+
+The ESPIRiT numbers include slice 1's `zherk` Gram on both sides of the MKL column. After the
+calibration eigh, the single-thread ESPIRiT time is the per-pixel `16 x 16` eigh and the
+correlation transform, which this slice leaves hand-written. Not measured: the end-to-end
+transforms through Python, P100/V100 GPU nodes (the kernels are CPU-only), and the 4 x 4 mix at 8
+threads, which is slower on MKL and is not routed around (one owner per kernel).
 
 ## GPU (not built yet)
 
