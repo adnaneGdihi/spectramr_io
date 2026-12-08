@@ -16,22 +16,21 @@
 //! (all read before the first is reduced, so a read error raises before any work), one image at a
 //! time, plus the stack.
 
-use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::FftReal;
 use super::super::kernels::math::Real;
 use super::super::kernels::math::reduce::Magnitude;
 use super::super::sample::array::PlaneElem;
 use super::super::sample::precision::PrecisionPlan;
-use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
+use super::super::sample::{Array, Entry as Slot, Meta, Subject};
 use super::coil::as_float;
 use super::family::{Family, Key};
 use super::held::held_kspace;
 use super::index::Entry;
 use super::item::Item;
-use super::m4raw_draw::{ordered_pair, seed};
+use super::m4raw_draw::drawn_pair;
 use super::options::Options;
-use super::steps::{read, stamp};
+use super::steps::{by_complex, image_slot, insert_before, read, stamp};
 use num_complex::Complex;
 
 /// `ContrastiveViews`: none, the validation rotation, or a draw per item; the series' ids.
@@ -45,8 +44,8 @@ pub enum Views {
 pub const OP_VIEWS: &str = "m4raw_triplet.views";
 
 fn floats(e: &Entry, k: &str) -> Result<[f64; 3]> {
-    match e.derived.iter().find(|(n, _)| n == k) {
-        Some((_, Meta::Floats { values, .. })) if values.len() == 3 => {
+    match e.derived(k) {
+        Some(Meta::Floats { values, .. }) if values.len() == 3 => {
             Ok([values[0], values[1], values[2]])
         }
         _ => Err(Error::Value(format!(
@@ -108,29 +107,18 @@ where
     }
     let (views, plan) = (&o.views, &o.plan);
     let x = as_float(Array::owned(&[3, h, w, 1], stack)?, plan)?;
-    let image =
-        |a: Array<'static>| Image::new(a, None, Kind::Scalar, Domain::Image).map(Slot::Image);
     let mut slots = vec![
-        ("input".to_owned(), image(x.clone())?),
-        ("target".to_owned(), image(x.clone())?),
+        ("input".to_owned(), image_slot(x.clone())?),
+        ("target".to_owned(), image_slot(x.clone())?),
     ];
     let mut order = vec!["input".to_owned(), "target".to_owned()];
     stamp(&mut slots, &mut order, &e.meta);
     let pair = match views {
         Views::None => None,
         Views::Fixed(ids) => Some(((i % 3, (i % 3 + 1) % 3), ids)),
-        Views::Drawn(ids) => {
-            let mut u = [0u64; 1];
-            super::super::rng::Stream::from_seed(seed(key, None, i, OP_VIEWS)?)
-                .fill_below(6, 0, &mut u)?;
-            Some((ordered_pair(3, u[0] as usize), ids))
-        }
+        Views::Drawn(ids) => Some((drawn_pair(key, i, OP_VIEWS, 3)?, ids)),
     };
     if let Some(((a, b), ids)) = pair {
-        let at = order
-            .iter()
-            .position(|k| k == "subject_index")
-            .unwrap_or(order.len());
         let view = |c: usize| -> Result<Slot<'static>> {
             let data = x.bytes();
             let n = data.len() / 3;
@@ -142,15 +130,12 @@ where
             })
         };
         let added = [
-            ("view_a", view(a)?),
-            ("view_b", view(b)?),
-            ("contrast_idx_a", Slot::Meta(Meta::Int(ids[a]))),
-            ("contrast_idx_b", Slot::Meta(Meta::Int(ids[b]))),
+            ("view_a".to_owned(), view(a)?),
+            ("view_b".to_owned(), view(b)?),
+            ("contrast_idx_a".to_owned(), Slot::Meta(Meta::Int(ids[a]))),
+            ("contrast_idx_b".to_owned(), Slot::Meta(Meta::Int(ids[b]))),
         ];
-        for (n, (k, v)) in added.into_iter().enumerate() {
-            order.insert(at + n, k.to_owned());
-            slots.push((k.to_owned(), v));
-        }
+        insert_before(&mut slots, &mut order, "subject_index", added);
     }
     Ok(Item {
         subject: Subject::new(slots)?,
@@ -213,10 +198,8 @@ impl Family for Triplet {
             .iter()
             .map(|p| held_slice(p, e.slice, &self.plan))
             .collect::<Result<Vec<_>>>()?;
-        match held[0].dtype() {
-            DType::C64 => build::<f32>(i, e, &held, self, key),
-            DType::C128 => build::<f64>(i, e, &held, self, key),
-            d => Err(Error::Type(format!("M4Raw triplet held as {}", d.name()))),
-        }
+        by_complex!(held[0].dtype(), "M4Raw triplet held as", |T| build::<T>(
+            i, e, &held, self, key
+        ))
     }
 }
