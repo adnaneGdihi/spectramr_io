@@ -9,17 +9,38 @@
 //! SIMD: none; crop and pad are row copies (no SIMD variant).
 
 use super::super::super::core::error::Result;
+use super::super::super::core::refusal::Refusal;
 use super::super::super::kernels::math::pad::PadMode;
+use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::image::{Domain, Image, Kind};
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::stage::crop_pad::{cropped, padded};
-use super::super::stage::{Stage, StageCtx};
+use super::super::stage::{Stage, StageCtx, StageSpec};
 
 pub struct ResampleToReference {
     pub name: String,
     pub reference: String,
     /// `False`: the same-shape branch (affine only).
     pub crop_pad: bool,
+}
+
+impl StageSpec for ResampleToReference {
+    const SPEC: Spec = Spec {
+        name: "_ResampleToReferenceTransform",
+        options: &[
+            Opt::required("name", Ty::Text),
+            Opt::required("reference", Ty::Text),
+            Opt::required("crop_pad", Ty::Bool),
+        ],
+    };
+
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        Ok(ResampleToReference {
+            name: a.text("name")?.to_owned(),
+            reference: a.text("reference")?.to_owned(),
+            crop_pad: a.flag("crop_pad")?,
+        })
+    }
 }
 
 /// Per spatial axis, the owner's `(crop start, crop end, pad low, pad high)` from `cur` to `tgt`.
@@ -62,7 +83,9 @@ impl Stage for ResampleToReference {
 mod tests {
     use super::super::super::super::core::dtype::DType;
     use super::super::super::super::sample::array::Array;
+    use super::super::super::super::sample::subject::Meta;
     use super::super::super::stage::{Missing, StageCtx};
+    use super::super::super::stage_kinds::row;
     use super::*;
 
     fn subject(a: [usize; 4], b: [usize; 4]) -> Subject<'static> {
@@ -82,6 +105,48 @@ mod tests {
             crop_pad: true,
         };
         stage.apply(s, &mut StageCtx::new(Err(Missing::Scope), 0, 1))
+    }
+
+    fn given(items: &[(&str, Meta)]) -> Vec<(String, Meta)> {
+        items
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), v.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn the_table_row_builds_the_stage_from_its_options_and_refuses_the_rest() {
+        let r = row("_ResampleToReferenceTransform").unwrap();
+        let (spec, build) = (r.spec.unwrap(), r.build.unwrap());
+        let all = [
+            ("name", Meta::Str("seg".into())),
+            ("reference", Meta::Str("input".into())),
+            ("crop_pad", Meta::Bool(true)),
+        ];
+        let g = given(&all);
+        let args = Args::new(spec, &g).unwrap();
+        let stage = build(&args).unwrap();
+        args.finish().unwrap();
+        let mut s = subject([1, 3, 2, 2], [1, 5, 4, 2]);
+        stage
+            .apply(&mut s, &mut StageCtx::new(Err(Missing::Scope), 0, 1))
+            .unwrap();
+        assert_eq!(s.image("seg").unwrap().data().shape(), &[1, 3, 2, 2]);
+        let mut extra = given(&all);
+        extra.push(("mode".into(), Meta::Int(1)));
+        assert!(
+            Args::new(spec, &extra)
+                .unwrap_err()
+                .to_string()
+                .contains(r#"no option "mode""#)
+        );
+        let short = given(&all[..2]);
+        assert!(
+            Args::new(spec, &short)
+                .unwrap_err()
+                .to_string()
+                .contains("crop_pad is required")
+        );
     }
 
     #[test]
