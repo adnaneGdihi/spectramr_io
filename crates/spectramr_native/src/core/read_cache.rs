@@ -85,8 +85,9 @@ pub fn configure(budget_bytes: u64) -> Result<()> {
     }
 }
 
-/// The budget a filtered (chunked and compressed) HDF5 chunk is cached under when this process
-/// configured none: the schema's `ram_budget_mb` default (owner ruling, 2026-12-06).
+/// The budget a filtered (chunked and compressed) HDF5 chunk, or the `.nii.gz` stream a slice is
+/// read from, is cached under when this process configured none: the schema's `ram_budget_mb`
+/// default (owner ruling, 2026-12-06).
 pub const DEFAULT_CHUNK_BUDGET: u64 = 512 << 20;
 
 /// The configured budget; 0 when off or never configured.
@@ -97,16 +98,13 @@ pub fn budget() -> u64 {
     }
 }
 
-pub fn enabled() -> bool {
-    budget() > 0
-}
-
 /// Whether the budget was set in this process (or inherited across a fork).
 pub fn configured() -> bool {
     BUDGET.load(Ordering::Relaxed) != UNSET
 }
 
-/// The budget filtered HDF5 chunks are cached under: the configured one, else the default.
+/// The budget filtered HDF5 chunks and inflated `.nii.gz` streams are cached under: the
+/// configured one, else the default.
 pub fn chunk_budget() -> u64 {
     match BUDGET.load(Ordering::Relaxed) {
         UNSET => DEFAULT_CHUNK_BUDGET,
@@ -114,11 +112,12 @@ pub fn chunk_budget() -> u64 {
     }
 }
 
-/// The budget `key` is cached under: chunks follow [`chunk_budget`], everything else [`budget`].
-fn budget_for(key: &BlockKey) -> u64 {
+/// The budget `key` is cached under: chunks and inflated streams follow [`chunk_budget`],
+/// compressed bodies [`budget`].
+pub fn budget_for(key: &BlockKey) -> u64 {
     match key {
-        BlockKey::H5Chunk(..) => chunk_budget(),
-        _ => budget(),
+        BlockKey::H5Chunk(..) | BlockKey::Inflated(_) => chunk_budget(),
+        BlockKey::Body(..) => budget(),
     }
 }
 
