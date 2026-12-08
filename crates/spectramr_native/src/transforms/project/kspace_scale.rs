@@ -42,16 +42,21 @@ pub enum Domain {
 }
 
 impl Domain {
-    /// The `scale_domain` named `name`; `acs` runs along `H` when `phase_encode_axis` is -2.
+    /// The `scale_domain` named `name`; `acs` runs along `H` when `phase_encode_axis` is -2 and
+    /// refuses an undeclared (`None`) or other axis, as `KSpaceNormalizationSpec` does.
     pub fn parse(name: &str, phase_encode_axis: Option<i64>) -> Result<Domain> {
         Ok(match name {
             "kspace" => Domain::Kspace,
             "image" => Domain::Image,
             "acs" => Domain::Acs {
-                // Undeclared keeps the band on `W`; a declared axis must be -1 or -2.
                 rows: match phase_encode_axis {
                     Some(v) => PeAxis::from_int(v)? == PeAxis::W,
-                    None => false,
+                    None => {
+                        return Err(Error::Value(
+                            "scale_domain='acs' needs phase_encode_axis (-1 or -2), got None"
+                                .to_string(),
+                        ));
+                    }
                 },
             },
             "acs_window" => Domain::AcsWindow,

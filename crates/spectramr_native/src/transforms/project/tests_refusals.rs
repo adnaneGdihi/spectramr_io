@@ -229,6 +229,12 @@ fn the_acs_domain_refuses_a_phase_encode_axis_other_than_minus_one_or_two() {
     let rows = |pe| Domain::parse("acs", pe).ok().unwrap() == Domain::Acs { rows: true };
     assert!(rows(Some(-2)));
     assert!(!rows(Some(-1)));
-    assert!(!rows(None));
     assert!(Domain::parse("kspace", Some(0)).is_ok());
+    assert!(Domain::parse("kspace", None).is_ok());
+    assert!(Domain::parse("acs_window", None).is_ok());
+    let e = Domain::parse("acs", None).err().unwrap().to_string();
+    assert!(
+        e.contains("phase_encode_axis") && e.contains("got None"),
+        "{e}"
+    );
 }
