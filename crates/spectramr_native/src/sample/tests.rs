@@ -5,7 +5,7 @@ use super::super::core::error::Error;
 use super::super::core::half::F16;
 use super::super::core::shape::numel;
 use super::array::{Array, HELD, PlaneElem, plane_dtype, supported};
-use super::geometry::{IDENTITY, orientation, shift, spacing};
+use super::geometry::{IDENTITY, orientation, orientation_str, shift, spacing};
 use super::image::{Domain, Image, Kind};
 use super::layout::{
     PeAxis, TensorLayout, channel_stacked_to_complex, channels_first, complex_to_channel_stacked,
@@ -78,6 +78,8 @@ fn geometry_follows_nibabel_on_flips_permutations_and_degenerate_columns() {
     let mut z = IDENTITY;
     z[2][2] = 0.0; // a zero column is dropped
     assert_eq!(orientation(&z).unwrap(), [Some('R'), Some('A'), None]);
+    assert_eq!(orientation_str(&a).unwrap(), "LSA");
+    assert!(matches!(orientation_str(&z), Err(Error::Type(_))));
     let mut nan = IDENTITY;
     nan[0][0] = f64::NAN;
     assert!(orientation(&nan).is_err());

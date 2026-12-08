@@ -19,71 +19,22 @@
 //! `percentile_numpy` copies only the histogram buckets that hold its ranks.
 
 use super::super::super::core::error::{Error, Result};
+use super::super::math::Real;
 use super::bracket::{Bracket, stats_bracketed};
 use super::order::{Ordered, any_nan, stats_at, stats_of};
 use std::sync::atomic::{AtomicU8, Ordering as AtomicOrdering};
-
-/// torch's float dtypes, with the dtype-rounded arithmetic the rank rule needs.
-pub trait RankReal: Ordered + std::ops::Sub<Output = Self> {
-    fn of(v: f64) -> Self;
-    fn to_f64(self) -> f64;
-    fn floor(self) -> Self;
-    fn ceil(self) -> Self;
-    fn fma(self, a: Self, b: Self) -> Self;
-    fn mul(self, b: Self) -> Self;
-    fn abs(self) -> Self;
-    const NAN: Self;
-}
-
-macro_rules! real {
-    ($t:ty) => {
-        impl RankReal for $t {
-            #[inline]
-            fn of(v: f64) -> Self {
-                v as $t
-            }
-            #[inline]
-            fn to_f64(self) -> f64 {
-                self as f64
-            }
-            #[inline]
-            fn floor(self) -> Self {
-                <$t>::floor(self)
-            }
-            #[inline]
-            fn ceil(self) -> Self {
-                <$t>::ceil(self)
-            }
-            #[inline]
-            fn fma(self, a: Self, b: Self) -> Self {
-                <$t>::mul_add(self, a, b)
-            }
-            #[inline]
-            fn mul(self, b: Self) -> Self {
-                self * b
-            }
-            #[inline]
-            fn abs(self) -> Self {
-                <$t>::abs(self)
-            }
-            const NAN: Self = <$t>::NAN;
-        }
-    };
-}
-real!(f32);
-real!(f64);
 
 /// torch's `QUANTILE_MAX_ELEMS` (`core/quantile.py`), the default decimation threshold.
 pub const QUANTILE_MAX_ELEMS: usize = 1 << 24;
 
 /// torch's CPU `lerp(lo, hi, w)` (fused form).
 #[inline]
-pub fn lerp_torch<T: RankReal>(lo: T, hi: T, w: T) -> T {
+pub fn lerp_torch<T: Real>(lo: T, hi: T, w: T) -> T {
     let d = hi - lo;
-    if w.abs() < T::of(0.5) {
-        w.fma(d, lo)
+    if w.abs() < T::from_f64(0.5) {
+        w.mul_add(d, lo)
     } else {
-        (w - T::of(1.0)).fma(d, hi)
+        (w - T::ONE).mul_add(d, hi)
     }
 }
 
@@ -150,22 +101,22 @@ fn rank_rule() -> Result<u8> {
 /// The two ranks and the weight of `robust_quantile` over `m` elements. torch <= 2.13 ranks in
 /// the data dtype, `f32(q) * f32(m - 1)`; torch 2.14 ranks `f64(f32(q)) * (m - 1)` in float64
 /// and casts the weight to the data dtype.
-fn ranks_of<T: RankReal>(q: f64, m: usize) -> Result<(usize, usize, T)> {
+fn ranks_of<T: Real>(q: f64, m: usize) -> Result<(usize, usize, T)> {
     if rank_rule()? == RANK_IN_F64 {
-        let pos = T::of(q).to_f64() * (m - 1) as f64;
+        let pos = T::from_f64(q).to_f64() * (m - 1) as f64;
         return Ok((
             pos.floor() as usize,
             pos.ceil() as usize,
-            T::of(pos - pos.floor()),
+            T::from_f64(pos - pos.floor()),
         ));
     }
-    let pos = T::of(q).mul(T::of((m - 1) as f64));
+    let pos = T::from_f64(q) * T::from_f64((m - 1) as f64);
     let (lo, hi) = (pos.floor().to_f64() as usize, pos.ceil().to_f64() as usize);
     Ok((lo, hi, pos - pos.floor()))
 }
 
 /// `robust_quantile(x, q, max_elems=max_elems)`; `scratch` holds `decimated_len(x.len(), max_elems)`.
-pub fn quantile_torch<T: RankReal>(
+pub fn quantile_torch<T: Real + Ordered>(
     x: &[T],
     q: f64,
     max_elems: usize,
@@ -204,7 +155,7 @@ pub fn quantile_torch<T: RankReal>(
 /// [`quantile_torch`] without copying `x` when it is not decimated (`x.len() <= max_elems`): the
 /// two ranks are bracketed and selected in one threaded read ([`stats_bracketed`]); bitwise the
 /// same value at any thread count. A decimated `x` takes the copying path (`max_elems` elements).
-pub fn quantile_torch_threads<T: RankReal>(
+pub fn quantile_torch_threads<T: Real + Ordered>(
     x: &[T],
     q: f64,
     max_elems: usize,
@@ -229,7 +180,7 @@ pub fn quantile_torch_threads<T: RankReal>(
 
 /// `np.percentile(values, percentiles)` (linear) into `out` (float64, one per percentile).
 /// `values` is read, not reordered ([`stats_of`]).
-pub fn percentile_numpy<T: RankReal>(
+pub fn percentile_numpy<T: Real + Ordered>(
     values: &[T],
     percentiles: &[f64],
     out: &mut [f64],

@@ -52,6 +52,21 @@ pub(super) fn opts_of(options: Option<&Bound<'_, PyDict>>) -> PyResult<Vec<(Stri
     Ok(opts)
 }
 
+/// The owner's recorded draws by name: float32 arrays, or float64 for a float64 draw.
+pub(super) fn draws_of(draws: Option<&Bound<'_, PyDict>>) -> PyResult<Draws> {
+    let (mut given, mut given64) = (Vec::new(), Vec::new());
+    for (k, v) in draws.into_iter().flat_map(|d| d.iter()) {
+        let name = k.extract::<String>()?;
+        if let Ok(a) = v.extract::<PyReadonlyArrayDyn<'_, f64>>() {
+            given64.push((name, a.as_array().iter().copied().collect()));
+            continue;
+        }
+        let a: PyReadonlyArrayDyn<'_, f32> = v.extract()?;
+        given.push((name, a.as_array().iter().copied().collect()));
+    }
+    Ok(Draws::new(given).with_f64(given64))
+}
+
 /// `(source, axis)` at severity `theta` on `x` into `out`, seeded from `master_seed` as the owner
 /// seeds it. `options` are the axis kwargs (numbers, strings or `None`); `draws` maps a draw name
 /// to the owner's recorded float32 values, or float64 for a float64 draw (parity); without it the draws come from the native
@@ -91,17 +106,7 @@ fn degrade_into(
         return Err(PyValueError::new_err("out must have the shape of x"));
     }
     let opts = opts_of(options)?;
-    let (mut given, mut given64) = (Vec::new(), Vec::new());
-    for (k, v) in draws.into_iter().flat_map(|d| d.iter()) {
-        let name = k.extract::<String>()?;
-        if let Ok(a) = v.extract::<PyReadonlyArrayDyn<'_, f64>>() {
-            given64.push((name, a.as_array().iter().copied().collect()));
-            continue;
-        }
-        let a: PyReadonlyArrayDyn<'_, f32> = v.extract()?;
-        given.push((name, a.as_array().iter().copied().collect()));
-    }
-    let draws = Draws::new(given).with_f64(given64);
+    let draws = draws_of(draws)?;
     let inputs = inputs_of(inputs)?;
     let chain = chain.unwrap_or_default();
     let chain: Vec<&str> = chain.iter().map(String::as_str).collect();

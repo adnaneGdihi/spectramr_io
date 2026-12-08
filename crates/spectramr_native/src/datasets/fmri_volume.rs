@@ -22,7 +22,8 @@ use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::half::F16;
 use super::super::core::npy::Npy;
-use super::super::kernels::math::gather::{FILL, gather_threads};
+use super::super::kernels::math::gather::gather_threads;
+use super::super::kernels::math::pad::centred_fit_map;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Entry as Slot, Subject};
 use super::family::{Family, Key};
@@ -39,29 +40,13 @@ pub struct FmriVolume {
     fit: Option<Vec<usize>>,
 }
 
-/// The map of one axis of `_center_fit`: source index per output index, or `FILL`.
-fn fit_map(src: usize, dst: usize) -> Vec<isize> {
-    if src >= dst {
-        let start = (src - dst) / 2;
-        (0..dst).map(|j| (start + j) as isize).collect()
-    } else {
-        let pad = (dst - src) / 2;
-        (0..dst)
-            .map(|j| match j.checked_sub(pad) {
-                Some(k) if k < src => k as isize,
-                _ => FILL,
-            })
-            .collect()
-    }
-}
-
 /// `x` fitted to `shape` along each axis (zeros where padded), on one thread.
 fn center_fit(x: &Array<'static>, shape: &[usize]) -> Result<Array<'static>> {
     let maps: Vec<Vec<isize>> = x
         .shape()
         .iter()
         .zip(shape)
-        .map(|(&s, &d)| fit_map(s, d))
+        .map(|(&s, &d)| centred_fit_map(s, d))
         .collect();
     let mut out = Array::zeros_of(x.dtype(), shape)?;
     macro_rules! go {

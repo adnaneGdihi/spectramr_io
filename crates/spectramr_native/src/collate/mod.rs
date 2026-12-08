@@ -5,7 +5,7 @@
 //! the owner checks them), decides the owner's output shape, padding and errors, and returns a
 //! [`column::Column`] per batch key. The writer moves the items' bytes into a caller-owned
 //! destination through the library's one stack (`kernels::math::stack`) and one gather
-//! (`transforms::spatial::gather_bytes`, the pad maps of `kernels::math::pad`), so a pinned ring
+//! (`kernels::math::gather::gather_bytes`, the pad maps of `kernels::math::pad`), so a pinned ring
 //! can supply the memory. Structure walks (dict keys, lists, metadata) stay in the binding.
 //!
 //! Equivalence: data movement only, so every tensor is **bitwise** the owner's for the paths

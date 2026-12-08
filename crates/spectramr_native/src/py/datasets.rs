@@ -118,6 +118,12 @@ impl DatasetIndex {
         family::refuse(family, &pairs_in(options, loose)?).map_err(err)
     }
 
+    /// The text of the refusal of `what` of plane `class` (`family::not_ported`).
+    #[staticmethod]
+    fn not_ported_text(class: &str, owner: &str, what: &str) -> String {
+        family::not_ported(class, owner, what).to_string()
+    }
+
     #[staticmethod]
     fn from_bytes(bytes: &[u8]) -> PyResult<Self> {
         DatasetIndex::of(Index::decode(bytes).map_err(err)?)
