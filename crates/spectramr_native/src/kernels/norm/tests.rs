@@ -3,7 +3,7 @@
 
 use super::map::{self, Step};
 use super::scale::{Keep, image_scale};
-use super::{divide, minmax, quantile_scale, stats, zscore};
+use super::{divide, minmax, quantile_scale, robust, robust_log_blocks, stats, zscore};
 use num_complex::Complex32;
 
 fn data(n: usize) -> Vec<f32> {
@@ -78,6 +78,100 @@ fn the_step_pass_and_log_rescale_are_bitwise_the_same_at_any_thread_count() {
         map::log_rescale(&x, &mut b, pre, post, 1e-8, inv, 5).unwrap();
         assert_eq!(a, b);
     }
+}
+
+/// `robust` with `log` before the fused pass: divide into `out`, copy it, log-rescale the copy.
+fn robust_copying(x: &[f32], complex: bool, pp: (usize, usize), out: &mut [f32], t: usize) {
+    divide(x, 3.7, complex, (0.0, 1.0), false, false, out, t).unwrap();
+    let divided = out.to_vec();
+    map::log_rescale(&divided, out, pp.0, pp.1, 1e-8, None, t).unwrap();
+}
+
+fn robust_inputs() -> Vec<(Vec<f32>, bool, (usize, usize))> {
+    let mut x = data(2 * 307 * 1001);
+    for (i, v) in [f32::NAN, f32::INFINITY, -0.0, 0.0, f32::NEG_INFINITY, 1e-40]
+        .iter()
+        .enumerate()
+    {
+        x[i * 99_991] = *v;
+    }
+    vec![
+        (x.clone(), true, (1, 0)),
+        (x.clone(), false, (307, 1001)),
+        (x[..2 * 300 * 1024].to_vec(), false, (300, 1024)),
+        (x[..6].to_vec(), true, (1, 0)),
+        (vec![], false, (0, 4)),
+    ]
+}
+
+fn first_bit_difference(a: &[f32], b: &[f32]) -> Option<usize> {
+    (a.len() != b.len()).then_some(0).or_else(|| {
+        a.iter()
+            .zip(b)
+            .position(|(p, q)| p.to_bits() != q.to_bits())
+    })
+}
+
+#[test]
+fn robust_log_is_the_copying_composition_bitwise_at_any_block_and_thread_count() {
+    for (x, complex, pp) in robust_inputs() {
+        let before = x.clone();
+        let mut want = vec![0f32; x.len()];
+        robust_copying(&x, complex, pp, &mut want, 1);
+        let mut got = vec![0f32; x.len()];
+        robust(&x, 3.7, complex, Some(pp), 1e-8, &mut got, 4).unwrap();
+        assert_eq!(first_bit_difference(&got, &want), None, "robust {pp:?}");
+        let group = 2 * pp.1.max(1);
+        for block in [1, group, 3 * group + 1, 1 << 14, 1 << 30] {
+            for t in [1, 3, 8] {
+                got.fill(f32::NAN);
+                robust_log_blocks(&x, 3.7, complex, pp.1, 1e-8, &mut got, t, block).unwrap();
+                assert_eq!(
+                    first_bit_difference(&got, &want),
+                    None,
+                    "{pp:?} {block} {t}"
+                );
+            }
+        }
+        assert_eq!(first_bit_difference(&x, &before), None, "input mutated");
+    }
+    let mut out = [0f32; 6];
+    assert!(robust(&data(6), 3.7, false, Some((2, 2)), 1e-8, &mut out, 1).is_err());
+}
+
+#[test]
+fn planted_robust_differences_turn_the_comparison_red() {
+    let (x, complex, pp) = robust_inputs().swap_remove(1);
+    let mut want = vec![0f32; x.len()];
+    robust_copying(&x, complex, pp, &mut want, 1);
+    let mut got = want.clone();
+    got[x.len() / 2] = f32::from_bits(got[x.len() / 2].to_bits() + 1);
+    assert!(first_bit_difference(&got, &want).is_some(), "one ulp");
+    // The two steps in the other order (log of the input, then the divide) differ.
+    map::log_rescale(&x, &mut got, pp.0, pp.1, 1e-8, None, 1).unwrap();
+    let logged = got.clone();
+    divide(&logged, 3.7, complex, (0.0, 1.0), false, false, &mut got, 1).unwrap();
+    assert!(first_bit_difference(&got, &want).is_some(), "step order");
+    // A block cut inside a pair group (half a group shifted) differs.
+    let half = pp.1;
+    divide(&x, 3.7, complex, (0.0, 1.0), false, false, &mut got, 1).unwrap();
+    let d = got.clone();
+    got.copy_from_slice(&want);
+    let n = x.len() - 2 * half;
+    map::log_rescale(
+        &d[half..half + n],
+        &mut got[half..half + n],
+        n / (2 * half),
+        half,
+        1e-8,
+        None,
+        1,
+    )
+    .unwrap();
+    assert!(
+        first_bit_difference(&got, &want).is_some(),
+        "misaligned group"
+    );
 }
 
 #[test]
