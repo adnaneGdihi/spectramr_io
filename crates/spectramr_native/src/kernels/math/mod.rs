@@ -40,14 +40,20 @@ pub trait Real:
     + 'static
 {
     const ZERO: Self;
+    const ONE: Self;
     const MAX: Self;
     const LOWEST: Self;
     const INFINITY: Self;
     const NEG_INFINITY: Self;
+    const NAN: Self;
     fn from_f64(v: f64) -> Self;
     fn to_f64(self) -> f64;
     fn is_nan(self) -> bool;
     fn abs(self) -> Self;
+    fn floor(self) -> Self;
+    fn ceil(self) -> Self;
+    /// The fused `self * a + b`.
+    fn mul_add(self, a: Self, b: Self) -> Self;
     fn sqrt(self) -> Self;
     fn exp(self) -> Self;
     fn ln_1p(self) -> Self;
@@ -60,10 +66,12 @@ pub trait Real:
 macro_rules! real {
     ($t:ty) => {
         const ZERO: Self = 0.0;
+        const ONE: Self = 1.0;
         const MAX: Self = <$t>::MAX;
         const LOWEST: Self = <$t>::MIN;
         const INFINITY: Self = <$t>::INFINITY;
         const NEG_INFINITY: Self = <$t>::NEG_INFINITY;
+        const NAN: Self = <$t>::NAN;
         #[inline(always)]
         fn is_nan(self) -> bool {
             <$t>::is_nan(self)
@@ -71,6 +79,18 @@ macro_rules! real {
         #[inline(always)]
         fn abs(self) -> Self {
             <$t>::abs(self)
+        }
+        #[inline(always)]
+        fn floor(self) -> Self {
+            <$t>::floor(self)
+        }
+        #[inline(always)]
+        fn ceil(self) -> Self {
+            <$t>::ceil(self)
+        }
+        #[inline(always)]
+        fn mul_add(self, a: Self, b: Self) -> Self {
+            <$t>::mul_add(self, a, b)
         }
         #[inline(always)]
         fn sqrt(self) -> Self {

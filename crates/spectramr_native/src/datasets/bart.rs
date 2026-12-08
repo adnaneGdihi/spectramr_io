@@ -39,7 +39,7 @@ pub const ROLES: [&str; 11] = [
 ];
 
 /// Real types the recon runs in.
-pub trait Precision: Real + FftReal + PlaneElem {
+pub trait Precision: FftReal + PlaneElem {
     fn acos(self) -> Self;
 }
 impl Precision for f32 {
