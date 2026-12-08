@@ -21,6 +21,7 @@
 //! grid (built per rendered level) and one complex `H W` phase table.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::names::{List, Names};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::interp::grid_sample::Padding;
 use super::draws::call_uniform_f64;
@@ -33,16 +34,32 @@ use super::{Applied, C32, Ctx};
 
 const AXIS: &str = "respiratory_motion";
 
+#[derive(Clone, Copy)]
+enum Axis {
+    Pe,
+    Ro,
+    Slice,
+}
+
+const AXES: Names<Axis> = Names::pairs(
+    &[("pe", Axis::Pe), ("ro", Axis::Ro), ("slice", Axis::Slice)],
+    "must be one of {legal}; got {name:?}",
+    List::Brackets,
+);
+
+const REFERENCES: Names<bool> = Names::pairs(
+    &[("exhale", true), ("mean", false)],
+    "reference must be one of {legal}; got {name:?}",
+    List::Brackets,
+);
+
 /// `resolve_axes` on a slice: `true` when the axis is `pe`.
 fn axis_is_pe(ctx: &Ctx, key: &str, default: &str) -> Result<bool> {
-    match ctx.opt_name(key, default)? {
-        "pe" => Ok(true),
-        "ro" => Ok(false),
-        "slice" => Err(Error::Value(format!(
+    match AXES.parse_after(&format!("{AXIS}: {key}"), ctx.opt_name(key, default)?)? {
+        Axis::Pe => Ok(true),
+        Axis::Ro => Ok(false),
+        Axis::Slice => Err(Error::Value(format!(
             "{AXIS}: {key}='slice' needs a volume; a 2-D slice has none"
-        ))),
-        v => Err(Error::Value(format!(
-            "{AXIS}: {key} must be one of ['pe', 'ro', 'slice']; got {v:?}"
         ))),
     }
 }
@@ -62,15 +79,7 @@ pub(super) fn respiratory(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         )));
     }
     let trace = Trace::parse(AXIS, ctx.opt_str("trace", "breathing")?)?;
-    let exhale = match ctx.opt_str("reference", "mean")? {
-        "mean" => false,
-        "exhale" => true,
-        r => {
-            return Err(Error::Value(format!(
-                "{AXIS}: reference must be one of ['exhale', 'mean']; got {r:?}"
-            )));
-        }
-    };
+    let exhale = REFERENCES.parse_after(&format!("{AXIS}:"), ctx.opt_str("reference", "mean")?)?;
     let (si_mm, ap_scale) = (
         ctx.opt("peak_si_mm", 20.0)?,
         ctx.opt("peak_ap_scale", 0.04)?,

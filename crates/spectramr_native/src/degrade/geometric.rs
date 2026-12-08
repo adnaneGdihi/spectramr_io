@@ -19,7 +19,8 @@
 //! bitwise given the field. No FFT: the error is the mean's rounding carried through the grid.
 //! Peak memory: one grid, `2 B H W` float32, beyond the output.
 
-use super::super::core::error::{Error, Result};
+use super::super::core::error::Result;
+use super::super::core::names::{List, Names};
 use super::super::kernels::interp::bicubic::bicubic;
 use super::super::kernels::interp::grid_sample::{Padding, grid_sample_2d};
 use super::super::kernels::select::peak_abs;
@@ -55,20 +56,19 @@ fn halbach_field(r: &[f32], h: usize, w: usize, peak: f32, threads: usize) -> Re
         .collect())
 }
 
+// Sorted, with a closing full stop: b0_drift prints its own spelling of the same two names.
+const SEQUENCE: Names<f64> = Names::pairs(
+    &[("epi", 8.0), ("spin_warp", 0.0)],
+    "sequence must be one of {legal}; got {name:?}.",
+    List::Brackets,
+);
+
 pub(super) fn b0_geometric(ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Applied> {
     let axis = "b0_geometric_distortion";
     let (given, max) = ctx.endpoint_override(axis, "b0_strength", "max_b0_strength", 1.0)?;
     let strength = given.unwrap_or(ctx.theta * max);
     let dwell = ctx.opt("dwell_time", 5e-5)?;
-    let pe_divisor = match ctx.opt_str("sequence", "spin_warp")? {
-        "spin_warp" => 0.0,
-        "epi" => 8.0,
-        s => {
-            return Err(Error::Value(format!(
-                "sequence must be one of ['epi', 'spin_warp']; got {s:?}."
-            )));
-        }
-    };
+    let pe_divisor = SEQUENCE.parse(ctx.opt_str("sequence", "spin_warp")?)?;
     let [b, c, h, w] = ctx.shape;
     let per = 6 + (h / 16).max(2) * (w / 16).max(2);
     let z = ctx.draw("randn", Kind::Normal, b, per)?;

@@ -2,6 +2,7 @@
 //! image geometry and the `Image` constructor rules, for the parity tests.
 
 use super::super::core::dtype::DType;
+use super::super::core::names::{List, Names};
 use super::super::core::refusal::Refusal;
 use super::super::kernels::math::Real;
 use super::super::kernels::math::permute::permute_into;
@@ -191,6 +192,12 @@ fn geometry_of<'py>(
 
 /// What `Image(tensor=x, affine=affine, type=kind)` reports: the held dtype after the
 /// constructor's rules, the shapes and the derived geometry.
+const KINDS: Names<Kind> = Names::pairs(
+    &[("intensity", Kind::Scalar), ("label", Kind::Label)],
+    "image type must be one of {legal}, got {name:?}",
+    List::Parens,
+);
+
 #[pyfunction]
 #[pyo3(signature = (x, affine=None, kind="intensity", domain="image"))]
 fn image_info<'py>(
@@ -200,15 +207,7 @@ fn image_info<'py>(
     kind: &str,
     domain: &str,
 ) -> PyResult<Bound<'py, PyDict>> {
-    let kind = match kind {
-        "intensity" => Kind::Scalar,
-        "label" => Kind::Label,
-        _ => {
-            return Err(PyValueError::new_err(format!(
-                "image type must be one of ('intensity', 'label'), got {kind:?}"
-            )));
-        }
-    };
+    let kind = KINDS.parse(kind).map_err(|r| err(r.into()))?;
     let domain = match domain {
         "image" => Domain::Image,
         "kspace" => Domain::KSpace,

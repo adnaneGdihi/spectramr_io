@@ -9,7 +9,8 @@
 //!   respiratory_trace` with one breath per period, hysteresis 0.2, over its peak),
 //!   `sinusoid` and `constant`.
 
-use super::super::core::error::{Error, Result};
+use super::super::core::error::Result;
+use super::super::core::names::{List, Names};
 use std::f64::consts::PI;
 
 /// `motion_simulation.RESPIRATORY_HYSTERESIS`.
@@ -42,16 +43,19 @@ pub(super) enum Trace {
     Constant,
 }
 
+const TRACES: Names<Trace> = Names::pairs(
+    &[
+        ("breathing", Trace::Breathing),
+        ("constant", Trace::Constant),
+        ("sinusoid", Trace::Sinusoid),
+    ],
+    "trace must be one of {legal}; got {name:?}",
+    List::Brackets,
+);
+
 impl Trace {
     pub(super) fn parse(axis: &str, s: &str) -> Result<Self> {
-        match s {
-            "breathing" => Ok(Self::Breathing),
-            "sinusoid" => Ok(Self::Sinusoid),
-            "constant" => Ok(Self::Constant),
-            _ => Err(Error::Value(format!(
-                "{axis}: trace must be one of ['breathing', 'constant', 'sinusoid']; got {s:?}"
-            ))),
-        }
+        Ok(TRACES.parse_after(&format!("{axis}:"), s)?)
     }
 
     fn at(self, t: f64, period: f64, peak: f64) -> f64 {

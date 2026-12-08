@@ -17,6 +17,7 @@
 use super::super::coils::apply::{ZeroRule, zero_coils_threads};
 use super::super::coils::dropout::{d50_dead_from, d50_dead_stream, d50_n_drop};
 use super::super::core::error::{Error, Result, positive};
+use super::super::core::names::{List, Names};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::linalg::chol::cholesky;
 use super::super::kernels::linalg::mix::mix_threads;
@@ -36,16 +37,14 @@ fn check_n_coils(ctx: &Ctx, c: usize) -> Result<()> {
     }
 }
 
+const MODE: Names<bool> = Names::pairs(
+    &[("full", false), ("partial", true)],
+    "coil_dropout mode must be one of {legal}, got '{name}'",
+    List::Parens,
+);
+
 pub(super) fn coil_dropout(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let partial = match ctx.opt_str("mode", "full")? {
-        "full" => false,
-        "partial" => true,
-        m => {
-            return Err(Error::Value(format!(
-                "coil_dropout mode must be one of ('full', 'partial'), got '{m}'"
-            )));
-        }
-    };
+    let partial = MODE.parse(ctx.opt_str("mode", "full")?)?;
     let [b, c, h, w] = ctx.shape;
     check_n_coils(ctx, c)?;
     let n_drop = d50_n_drop(ctx.theta, ctx.opt("max_fraction", 0.5)?, c)?;
