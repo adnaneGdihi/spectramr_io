@@ -10,32 +10,44 @@ use num_complex::Complex;
 use numpy::{PyReadonlyArrayDyn, PyReadwriteArrayDyn};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyInt};
+use pyo3::types::{PyBool, PyDict, PyInt, PyList, PyTuple};
 use std::collections::HashMap;
 
-/// The axis kwargs of a call as the kernels read them: numbers, strings, bools, ints and `None`.
+fn opt_of(name: &str, v: &Bound<'_, PyAny>) -> PyResult<Opt> {
+    Ok(if v.is_none() {
+        Opt::Null
+    } else if let Ok(s) = v.extract::<String>() {
+        Opt::Str(s)
+    } else if let Ok(b) = v.cast::<PyBool>() {
+        Opt::Bool(b.is_true())
+    } else if v.is_instance_of::<PyInt>()
+        && let Ok(i) = v.extract::<i64>()
+    {
+        Opt::Int(i)
+    } else if v.cast::<PyList>().is_ok() || v.cast::<PyTuple>().is_ok() {
+        let items: Vec<Bound<'_, PyAny>> = v.extract()?;
+        Opt::List(
+            items
+                .iter()
+                .map(|e| opt_of(name, e))
+                .collect::<PyResult<_>>()?,
+        )
+    } else {
+        Opt::Num(v.extract::<f64>().map_err(|_| {
+            PyTypeError::new_err(format!(
+                "option {name:?} must be a number, a string, a bool or None"
+            ))
+        })?)
+    })
+}
+
+/// The axis kwargs of a call as the kernels read them: numbers, strings, bools, ints, lists and
+/// `None`.
 pub(super) fn opts_of(options: Option<&Bound<'_, PyDict>>) -> PyResult<Vec<(String, Opt)>> {
     let mut opts = Vec::new();
     for (k, v) in options.into_iter().flat_map(|d| d.iter()) {
-        let v = if v.is_none() {
-            Opt::Null
-        } else if let Ok(s) = v.extract::<String>() {
-            Opt::Str(s)
-        } else if let Ok(b) = v.cast::<PyBool>() {
-            Opt::Bool(b.is_true())
-        } else if v.is_instance_of::<PyInt>()
-            && let Ok(i) = v.extract::<i64>()
-        {
-            Opt::Int(i)
-        } else {
-            Opt::Num(v.extract::<f64>().map_err(|_| {
-                PyTypeError::new_err(format!(
-                    "option {:?} must be a number, a string, a bool or None",
-                    k.to_string()
-                ))
-            })?)
-        };
-        opts.push((k.extract::<String>()?, v));
+        let name = k.extract::<String>()?;
+        opts.push((name.clone(), opt_of(&name, &v)?));
     }
     Ok(opts)
 }
