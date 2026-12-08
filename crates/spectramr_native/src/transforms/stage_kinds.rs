@@ -90,6 +90,7 @@ pub enum StageKind {
     SmartGeometricStandardization,
     Sim2RankDegradation,
     DigitalTwinDegradation,
+    MetaTaskUndersample,
 }
 
 use StageKind as K;
@@ -97,7 +98,7 @@ use StageKind as K;
 type Options = Option<&'static [&'static str]>;
 
 #[rustfmt::skip]
-pub const STAGES: [(&str, StageKind, Options); 96] = [
+pub const STAGES: [(&str, StageKind, Options); 97] = [
     ("ZNormalization", K::ZNormalization, None),
     ("RescaleIntensity", K::RescaleIntensity, None),
     ("Noise", K::Noise, None),
@@ -180,6 +181,7 @@ pub const STAGES: [(&str, StageKind, Options); 96] = [
     ("SmartGeometricStandardization", K::SmartGeometricStandardization, None),
     ("Sim2RankDegradationTransform", K::Sim2RankDegradation, Some(&["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"])),
     ("DigitalTwinDegradation", K::DigitalTwinDegradation, None),
+    ("MetaTaskUndersample", K::MetaTaskUndersample, Some(&["acceleration"])),
     ("coil_whitening", K::CoilWhitening, None),
     ("svd_coil_compression", K::SVDCoilCompressionOnInput, None),
     ("complementary_rep_masking", K::ComplementaryRepMasking, None),
