@@ -32,6 +32,8 @@ pub mod quantile;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_ends;
+#[cfg(test)]
 mod tests_extrema;
 #[cfg(test)]
 mod tests_radix;
