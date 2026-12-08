@@ -11,9 +11,8 @@ name = "spectramr_native"
 crate-type = ["cdylib", "rlib"]
 
 [features]
-# Off by default: GPU kernels need nvcc, which this machine lacks, and an sm_60/70/75/89
-# build matrix. See native/README.md.
-cuda = []
+# Off by default; cudarc loads CUDA at run time, so it builds without CUDA (kernels/nufft/cuda).
+cuda = ["dep:cudarc"]
 # The PyO3 binding layer (`src/py/`). `cargo test --no-default-features` builds and tests the
 # pure-Rust core (`src/core/`) alone, which proves it holds no Python types.
 default = ["python"]
@@ -21,6 +20,7 @@ python = ["dep:pyo3", "dep:numpy"]
 
 [dependencies]
 blake2b_simd = "1.0.5"
+cudarc = { version = "0.19.10", optional = true, default-features = false, features = ["std", "driver", "nvrtc", "cufft", "dynamic-loading", "cuda-12060"] }
 dicom-core = "0.10.1"
 dicom-dictionary-std = "0.10.1"
 dicom-object = "0.10.1"

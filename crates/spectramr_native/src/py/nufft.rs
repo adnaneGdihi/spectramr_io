@@ -121,7 +121,13 @@ fn nufft2d_dcf<'py>(
     Ok(out)
 }
 
+#[cfg(feature = "cuda")]
+#[path = "nufft_cuda.rs"]
+mod cuda;
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    #[cfg(feature = "cuda")]
+    cuda::register(m)?;
     m.add_function(wrap_pyfunction!(nufft2d_forward_into, m)?)?;
     m.add_function(wrap_pyfunction!(nufft2d_adjoint_into, m)?)?;
     m.add_function(wrap_pyfunction!(nufft2d_dcf_into, m)?)?;
