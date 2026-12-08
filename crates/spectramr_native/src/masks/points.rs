@@ -5,6 +5,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::rank::{ensure_budget, scatter_points, stable_by_key};
+use super::rep::pick;
 use super::rules::{budget, center_patch, plane, py_round, radius_grid};
 
 /// The core disc of `core_fraction` of the area, bins centre-out (stable by radius), and the
@@ -102,21 +103,7 @@ fn pick_unsampled(out: &mut [u8], perm: &[i64], k: usize) -> Result<()> {
     if free.is_empty() {
         return Ok(());
     }
-    if perm.len() != free.len() {
-        return Err(Error::Value(format!(
-            "permutation of {} for {} unsampled bins",
-            perm.len(),
-            free.len()
-        )));
-    }
-    for &p in &perm[..k.min(perm.len())] {
-        let i = *usize::try_from(p)
-            .ok()
-            .and_then(|p| free.get(p))
-            .ok_or_else(|| Error::Index(format!("index {p} out of range for {}", free.len())))?;
-        out[i] = 1;
-    }
-    Ok(())
+    pick(out, &free, perm, k)
 }
 
 /// `NestedKSpaceAccelerator`: the centre patch, then the first bins of `perm` (a permutation of

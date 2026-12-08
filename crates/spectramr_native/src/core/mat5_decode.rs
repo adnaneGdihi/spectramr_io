@@ -94,16 +94,11 @@ fn read_num(s: &[u8], mi: u32, big: bool) -> Result<Num> {
     })
 }
 
-fn int_range(dt: DType) -> (i128, i128) {
+/// The range a lane stores: bool is a byte and a dtype without one takes the widest.
+fn lane_range(dt: DType) -> (i128, i128) {
     match dt {
-        DType::I8 => (i8::MIN.into(), i8::MAX.into()),
-        DType::U8 | DType::Bool => (0, u8::MAX.into()),
-        DType::I16 => (i16::MIN.into(), i16::MAX.into()),
-        DType::U16 => (0, u16::MAX.into()),
-        DType::I32 => (i32::MIN.into(), i32::MAX.into()),
-        DType::U32 => (0, u32::MAX.into()),
-        DType::I64 => (i64::MIN.into(), i64::MAX.into()),
-        _ => (0, u64::MAX.into()),
+        DType::Bool => (0, u8::MAX.into()),
+        _ => dt.int_range().unwrap_or((0, u64::MAX.into())),
     }
 }
 
@@ -143,7 +138,7 @@ fn encode(v: Num, dt: DType, dst: &mut [u8]) -> Result<()> {
         DType::F64 => put(dst, &num_f64(v).to_le_bytes()),
         _ => {
             let i = to_int(v, dt)?;
-            let (lo, hi) = int_range(dt);
+            let (lo, hi) = lane_range(dt);
             if i < lo || i > hi {
                 return Err(Error::Value(format!(
                     "value {i} is out of range for {}",

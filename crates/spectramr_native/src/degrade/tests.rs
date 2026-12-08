@@ -98,10 +98,6 @@ fn names_refusals_and_planned() {
             "{name}"
         );
     }
-    assert!(matches!(
-        err_of(Source::Registry, "gfactor_noise"),
-        Error::Unsupported(_)
-    ));
     let count = |s| names(s).len();
     assert_eq!(
         (
@@ -122,8 +118,9 @@ fn names_refusals_and_planned() {
             })
             .sum()
     };
-    assert_eq!(of(|s| s == Status::Ported), 85);
+    assert_eq!(of(|s| s == Status::Ported), 87);
     assert_eq!(of(|s| s == Status::Refused), 5);
+    assert_eq!(of(|s| matches!(s, Status::Planned(_))), 0);
 }
 
 #[test]

@@ -3,7 +3,8 @@
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::sample::{Domain as ImageDomain, Image, Kind};
-use super::super::stage::{DrawKey, Missing, Stage, StageCtx};
+use super::super::stage::Stage;
+use super::super::testkit::ctx;
 use super::lesion::{Lesion, SyntheticLesion};
 use super::lesion_tissue::sequence;
 
@@ -41,14 +42,7 @@ fn subject(file_id: bool) -> Subject<'static> {
 
 fn bytes(stage: &dyn Stage, threads: usize) -> Vec<u8> {
     let mut s = subject(true);
-    let key = DrawKey {
-        root: "7".into(),
-        pass: 0,
-        sample: "s".into(),
-    };
-    stage
-        .apply(&mut s, &mut StageCtx::new(Ok(key), 0, threads))
-        .unwrap();
+    stage.apply(&mut s, &mut ctx(true, threads)).unwrap();
     s.image("input")
         .unwrap()
         .data()
@@ -62,8 +56,10 @@ fn bytes(stage: &dyn Stage, threads: usize) -> Vec<u8> {
 #[test]
 fn a_draw_outside_a_draw_scope_is_refused_by_name() {
     let mut s = subject(true);
-    let mut ctx = StageCtx::new(Err(Missing::Scope), 0, 1);
-    let e = stage(None).apply(&mut s, &mut ctx).unwrap_err().to_string();
+    let e = stage(None)
+        .apply(&mut s, &mut ctx(false, 1))
+        .unwrap_err()
+        .to_string();
     assert!(
         e.contains("synthetic_lesion draws random parameters"),
         "{e}"
@@ -73,13 +69,8 @@ fn a_draw_outside_a_draw_scope_is_refused_by_name() {
 #[test]
 fn a_subject_without_file_id_is_refused_by_the_owner_message() {
     let mut s = subject(false);
-    let key = DrawKey {
-        root: "7".into(),
-        pass: 0,
-        sample: "s".into(),
-    };
     let e = stage(None)
-        .apply(&mut s, &mut StageCtx::new(Ok(key), 0, 1))
+        .apply(&mut s, &mut ctx(true, 1))
         .unwrap_err()
         .to_string();
     assert!(
@@ -92,13 +83,8 @@ fn a_subject_without_file_id_is_refused_by_the_owner_message() {
 fn a_subject_tissue_params_entry_raises_by_name() {
     let mut s = subject(true);
     s.insert("tissue_params".into(), Entry::Meta(Meta::None));
-    let key = DrawKey {
-        root: "7".into(),
-        pass: 0,
-        sample: "s".into(),
-    };
     let e = stage(None)
-        .apply(&mut s, &mut StageCtx::new(Ok(key), 0, 1))
+        .apply(&mut s, &mut ctx(true, 1))
         .unwrap_err()
         .to_string();
     assert!(e.contains("tissue_params"), "{e}");
@@ -127,8 +113,7 @@ fn the_given_lesions_run_without_draws_and_are_deterministic() {
     }];
     let st = stage(Some(given));
     let mut s = subject(false);
-    st.apply(&mut s, &mut StageCtx::new(Err(Missing::Scope), 0, 1))
-        .unwrap();
+    st.apply(&mut s, &mut ctx(false, 1)).unwrap();
     let out = s
         .image("input")
         .unwrap()

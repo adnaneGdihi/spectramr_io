@@ -7,9 +7,9 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::refusal::Refusal;
+pub use super::super::rng::scope::{DrawKey, Missing};
 use super::super::sample::Meta;
 use super::super::sample::pyrepr::scalar_repr;
-pub use super::super::transforms::stage::{DrawKey, Missing};
 use super::index::{Entry, Index};
 use super::item::Item;
 use super::options::{Decl, Options};

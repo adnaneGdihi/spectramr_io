@@ -25,20 +25,6 @@ use super::super::core::scoped_par;
 use super::super::core::strided::View;
 use super::super::kernels::math::elementwise::{CHUNK, same_len};
 
-fn int_range(src: DType) -> Option<(i128, i128)> {
-    Some(match src {
-        DType::I8 => (i8::MIN.into(), i8::MAX.into()),
-        DType::U8 => (0, u8::MAX.into()),
-        DType::I16 => (i16::MIN.into(), i16::MAX.into()),
-        DType::U16 => (0, u16::MAX.into()),
-        DType::I32 => (i32::MIN.into(), i32::MAX.into()),
-        DType::U32 => (0, u32::MAX.into()),
-        DType::I64 => (i64::MIN.into(), i64::MAX.into()),
-        DType::U64 => (0, u64::MAX.into()),
-        _ => return None,
-    })
-}
-
 /// The refusals that depend on the dtypes only, in the owner's order.
 pub fn check(src: DType, target: &str, int_bounds: Option<(i128, i128)>) -> Result<()> {
     if src.is_complex() {
@@ -50,7 +36,7 @@ pub fn check(src: DType, target: &str, int_bounds: Option<(i128, i128)>) -> Resu
     if src == DType::BF16 {
         return Err(Error::Type("bfloat16 is not a numpy dtype".into()));
     }
-    if let (Some((lo, hi)), Some((smin, smax))) = (int_bounds, int_range(src)) {
+    if let (Some((lo, hi)), Some((smin, smax))) = (int_bounds, src.int_range()) {
         for b in [lo, hi] {
             if b < smin || b > smax {
                 return Err(Error::Overflow(format!(

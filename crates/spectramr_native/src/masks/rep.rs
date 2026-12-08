@@ -69,8 +69,13 @@ fn draw_1d(support: &[u8], acs: &[u8], r: f64, perm: &[i64]) -> Result<Vec<u8>> 
     Ok(mask)
 }
 
-/// `mask[cand[perm[..k]]] = 1`; `perm` must permute `cand`.
-fn pick(mask: &mut [u8], cand: &[usize], perm: &[i64], k: usize) -> Result<()> {
+/// Hands `f` each `cand[perm[i]]` for `i < k`; `perm` must permute `cand`.
+pub(super) fn for_chosen<T: Copy>(
+    cand: &[T],
+    perm: &[i64],
+    k: usize,
+    mut f: impl FnMut(T),
+) -> Result<()> {
     if perm.len() != cand.len() {
         return Err(Error::Value(format!(
             "permutation of {} for {} candidates",
@@ -83,9 +88,14 @@ fn pick(mask: &mut [u8], cand: &[usize], perm: &[i64], k: usize) -> Result<()> {
             .ok()
             .and_then(|p| cand.get(p))
             .ok_or_else(|| Error::Index(format!("index {p} out of range for {}", cand.len())))?;
-        mask[*c] = 1;
+        f(*c);
     }
     Ok(())
+}
+
+/// `mask[cand[perm[..k]]] = 1`.
+pub(super) fn pick(mask: &mut [u8], cand: &[usize], perm: &[i64], k: usize) -> Result<()> {
+    for_chosen(cand, perm, k, |c| mask[c] = 1)
 }
 
 /// `draw_rep_masks`: `(M1, M2 | ~support)` over `(W,)` lines. `perm1` permutes the candidate

@@ -5,6 +5,7 @@ use super::super::super::coils::compress::Solver;
 use super::super::super::coils::kspace::Pairing;
 use super::super::super::core::names::named;
 use super::super::super::kernels::linalg::C64;
+use super::super::super::sample::layout::PeAxis;
 use super::super::super::transforms::project::acquired::AcquiredMeasurement;
 use super::super::super::transforms::project::bookkeeping::{
     EnsureSpatialConsistency, KSpaceToInput, NoOp, RefuseSpatialAugmentationOfPaddedSlice,
@@ -205,8 +206,11 @@ pub fn stage<'py>(
             })
         }
         K::AcquiredMeasurement => {
-            let pe_last = op.getattr("phase_encode_axis")?.eq(-1)?;
-            Box::new(AcquiredMeasurement { pe_last })
+            let pe = PeAxis::from_int(op.getattr("phase_encode_axis")?.extract()?)
+                .map_err(|e| PyValueError::new_err(e.to_string()))?;
+            Box::new(AcquiredMeasurement {
+                pe_last: pe == PeAxis::H,
+            })
         }
         K::ESPIRiTSensitivityTransform => {
             let core: PyRef<'_, EspiritCacheCore> = op.getattr("_native_cache")?.extract()?;

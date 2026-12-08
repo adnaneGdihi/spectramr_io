@@ -10,34 +10,69 @@ use num_complex::Complex;
 use numpy::{PyReadonlyArrayDyn, PyReadwriteArrayDyn};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyInt};
+use pyo3::types::{PyBool, PyDict, PyInt, PyList, PyTuple};
 use std::collections::HashMap;
 
-/// The axis kwargs of a call as the kernels read them: numbers, strings, bools, ints and `None`.
+fn opt_of(name: &str, v: &Bound<'_, PyAny>) -> PyResult<Opt> {
+    Ok(if v.is_none() {
+        Opt::Null
+    } else if let Ok(s) = v.extract::<String>() {
+        Opt::Str(s)
+    } else if let Ok(b) = v.cast::<PyBool>() {
+        Opt::Bool(b.is_true())
+    } else if v.is_instance_of::<PyInt>()
+        && let Ok(i) = v.extract::<i64>()
+    {
+        Opt::Int(i)
+    } else if v.cast::<PyList>().is_ok() || v.cast::<PyTuple>().is_ok() {
+        let items: Vec<Bound<'_, PyAny>> = v.extract()?;
+        Opt::List(
+            items
+                .iter()
+                .map(|e| opt_of(name, e))
+                .collect::<PyResult<_>>()?,
+        )
+    } else {
+        Opt::Num(v.extract::<f64>().map_err(|_| {
+            PyTypeError::new_err(format!(
+                "option {name:?} must be a number, a string, a bool or None"
+            ))
+        })?)
+    })
+}
+
+/// The axis kwargs of a call as the kernels read them: numbers, strings, bools, ints, lists and
+/// `None`.
 pub(super) fn opts_of(options: Option<&Bound<'_, PyDict>>) -> PyResult<Vec<(String, Opt)>> {
     let mut opts = Vec::new();
     for (k, v) in options.into_iter().flat_map(|d| d.iter()) {
-        let v = if v.is_none() {
-            Opt::Null
-        } else if let Ok(s) = v.extract::<String>() {
-            Opt::Str(s)
-        } else if let Ok(b) = v.cast::<PyBool>() {
-            Opt::Bool(b.is_true())
-        } else if v.is_instance_of::<PyInt>()
-            && let Ok(i) = v.extract::<i64>()
-        {
-            Opt::Int(i)
-        } else {
-            Opt::Num(v.extract::<f64>().map_err(|_| {
-                PyTypeError::new_err(format!(
-                    "option {:?} must be a number, a string, a bool or None",
-                    k.to_string()
-                ))
-            })?)
-        };
-        opts.push((k.extract::<String>()?, v));
+        let name = k.extract::<String>()?;
+        opts.push((name.clone(), opt_of(&name, &v)?));
     }
     Ok(opts)
+}
+
+/// The owner's recorded draws by name, float32 and float64 apart.
+pub(super) type NamedDraws = (Vec<(String, Vec<f32>)>, Vec<(String, Vec<f64>)>);
+
+pub(super) fn named_draws_of(draws: Option<&Bound<'_, PyDict>>) -> PyResult<NamedDraws> {
+    let (mut given, mut given64) = (Vec::new(), Vec::new());
+    for (k, v) in draws.into_iter().flat_map(|d| d.iter()) {
+        let name = k.extract::<String>()?;
+        if let Ok(a) = v.extract::<PyReadonlyArrayDyn<'_, f64>>() {
+            given64.push((name, a.as_array().iter().copied().collect()));
+            continue;
+        }
+        let a: PyReadonlyArrayDyn<'_, f32> = v.extract()?;
+        given.push((name, a.as_array().iter().copied().collect()));
+    }
+    Ok((given, given64))
+}
+
+/// The owner's recorded draws by name: float32 arrays, or float64 for a float64 draw.
+pub(super) fn draws_of(draws: Option<&Bound<'_, PyDict>>) -> PyResult<Draws> {
+    let (given, given64) = named_draws_of(draws)?;
+    Ok(Draws::new(given).with_f64(given64))
 }
 
 /// `(source, axis)` at severity `theta` on `x` into `out`, seeded from `master_seed` as the owner
@@ -79,17 +114,7 @@ fn degrade_into(
         return Err(PyValueError::new_err("out must have the shape of x"));
     }
     let opts = opts_of(options)?;
-    let (mut given, mut given64) = (Vec::new(), Vec::new());
-    for (k, v) in draws.into_iter().flat_map(|d| d.iter()) {
-        let name = k.extract::<String>()?;
-        if let Ok(a) = v.extract::<PyReadonlyArrayDyn<'_, f64>>() {
-            given64.push((name, a.as_array().iter().copied().collect()));
-            continue;
-        }
-        let a: PyReadonlyArrayDyn<'_, f32> = v.extract()?;
-        given.push((name, a.as_array().iter().copied().collect()));
-    }
-    let draws = Draws::new(given).with_f64(given64);
+    let draws = draws_of(draws)?;
     let inputs = inputs_of(inputs)?;
     let chain = chain.unwrap_or_default();
     let chain: Vec<&str> = chain.iter().map(String::as_str).collect();

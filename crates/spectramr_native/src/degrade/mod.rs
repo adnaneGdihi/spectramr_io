@@ -49,6 +49,8 @@ mod receive;
 mod regional;
 mod respiratory;
 mod sar;
+mod sense;
+mod sense_pi;
 mod sequence;
 mod slab;
 mod smooth;
@@ -67,12 +69,16 @@ mod tests_offres;
 mod tests_ops;
 #[cfg(test)]
 mod tests_pool;
+#[cfg(test)]
+mod tests_sense;
 mod timing;
 mod transmit;
 mod transmit_prep;
 mod transmit_signal;
 mod twin;
 mod twin_kwargs;
+mod twin_levels;
+mod twin_plan;
 mod undersample;
 mod warp;
 mod windows;
@@ -89,6 +95,7 @@ pub use draws::Draws;
 pub use inputs::Inputs;
 pub use table::{Listed, Source, Status, listing, names, status};
 pub use twin_kwargs::{TwinDefaults, twin_defaults};
+pub use twin_plan::{TwinPlan, apply_plan};
 
 pub type C32 = Complex<f32>;
 
@@ -161,12 +168,18 @@ pub enum Opt {
     Bool(bool),
     Str(String),
     Null,
+    /// A Python list or tuple of the above (`acceleration`).
+    List(Vec<Opt>),
 }
 
 impl Opt {
     /// Python's `repr` of the value, for messages that quote the owner's.
     pub fn py_repr(&self) -> String {
         match self {
+            Opt::List(v) => {
+                let items: Vec<String> = v.iter().map(Opt::py_repr).collect();
+                format!("({})", items.join(", "))
+            }
             Opt::Num(v) if v.is_finite() && v.fract() == 0.0 => format!("{v:.1}"),
             Opt::Num(v) => format!("{v}"),
             Opt::Int(v) => format!("{v}"),
@@ -374,6 +387,11 @@ pub fn check_name(source: Source, name: &str) -> Result<()> {
     table::lookup(source, name).map(|_| ())
 }
 
+/// Whether `(source, name)` declares the named input (`table::needs`); the twin declares none.
+pub fn reads_input(source: Source, name: &str, input: &str) -> Result<bool> {
+    table::lookup(source, name).map(|op| op.inputs.contains(&input))
+}
+
 /// Degrade `x` into `out` with `call.name` of `call.source` at `call.theta`.
 pub fn apply(
     call: &Call,
@@ -385,6 +403,14 @@ pub fn apply(
 ) -> Result<()> {
     let op = table::lookup(call.source, call.name)?;
     check_io(call.shape, &x, &out)?;
+    if let Some((k, _)) = opts
+        .iter()
+        .find(|(k, v)| matches!(v, Opt::List(_)) && k != "acceleration")
+    {
+        return Err(Error::Type(format!(
+            "option {k:?} must be a number, a string, a bool or None"
+        )));
+    }
     if op.multicoil && call.shape[1] < 2 {
         return Err(Error::Value(format!(
             "degradation {:?} requires input multicoil but none was given",
