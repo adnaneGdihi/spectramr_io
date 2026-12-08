@@ -49,15 +49,7 @@ impl Domain {
             "kspace" => Domain::Kspace,
             "image" => Domain::Image,
             "acs" => Domain::Acs {
-                rows: match phase_encode_axis {
-                    Some(v) => PeAxis::from_int(v)? == PeAxis::W,
-                    None => {
-                        return Err(Error::Value(
-                            "scale_domain='acs' needs phase_encode_axis (-1 or -2), got None"
-                                .to_string(),
-                        ));
-                    }
-                },
+                rows: PeAxis::from_declared(phase_encode_axis, "scale_domain='acs'")? == PeAxis::W,
             },
             "acs_window" => Domain::AcsWindow,
             other => {
