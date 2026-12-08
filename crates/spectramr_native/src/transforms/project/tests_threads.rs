@@ -415,6 +415,8 @@ fn sim2rank_gives_the_same_bytes_at_one_and_four_threads() {
         options: vec![],
         run_seed: Some(3),
         given: None,
+        draws: vec![],
+        draws64: vec![],
         record: true,
     };
     let one = run(&stage, subject(), 1);

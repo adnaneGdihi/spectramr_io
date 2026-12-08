@@ -40,6 +40,8 @@ fn stage(given: Option<(f64, i128)>, record: bool) -> Sim2Rank {
         options: vec![],
         run_seed: Some(3),
         given,
+        draws: vec![],
+        draws64: vec![],
         record,
     }
 }
