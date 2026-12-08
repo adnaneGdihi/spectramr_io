@@ -577,7 +577,11 @@ still exists (`PYTHONPATH=src python native/tests/goldens/make_dicom_golden.py`)
 `workers x prefetch_factor` batches ahead); each job takes the GIL for the Python dataset item and
 collate, and the kernels they call release it. The Queue's workers also draw each visit's patches,
 so the consumer only fills, shuffles and pops. Every sample runs in `draw_scope(index,
-pass_index=pass)`, so a pass is bitwise the same at 1 and 4 threads (tested). Bitwise against
+pass_index=pass)`, so a pass is bitwise the same at 1 and 4 threads (tested). A loader or queue
+given a role (its `draw_role`, `train` or `val`, set by the director) roots its scopes at
+`derive_seed(root, "data_sample", ["plane|role|<role>"])`, so the roles draw differently; the Rust
+stages read that root from the scope and carry no key of their own. Per-sample degradation streams
+(run seed, transform, file id, slice) are not rooted at the scope and do not change. Bitwise against
 `data/volumes`: admissible centres, label probabilities, grid locations, patches given their
 location, every aggregator voxel. Distribution-only: which corner or centre is drawn, the subject
 and patch shuffles.
