@@ -1,7 +1,8 @@
 //! Python bindings of `kernels/select`: any C-contiguous numpy array is read flattened and
 //! borrowed; top-k and argsort write caller-owned outputs. The GIL is released around the work.
 
-use super::super::kernels::select::{self, Ordered, RankReal};
+use super::super::kernels::math::Real;
+use super::super::kernels::select::{self, Ordered};
 use super::plane::err;
 use super::plane::{dispatch, dtype_name, no_overlap};
 use numpy::{Element, PyReadonlyArrayDyn, PyReadwriteArrayDyn};
@@ -37,7 +38,7 @@ fn kth_value(py: Python<'_>, x: &Bound<'_, PyAny>, k: usize) -> PyResult<Py<PyAn
     ])
 }
 
-fn quantile_t<T: RankReal + Element>(
+fn quantile_t<T: Real + Ordered + Element>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
     q: f64,
@@ -45,7 +46,7 @@ fn quantile_t<T: RankReal + Element>(
 ) -> PyResult<f64> {
     let a: PyReadonlyArrayDyn<'_, T> = x.extract()?;
     let s = super::c_slice("x", &a)?;
-    py.detach(|| select::quantile_torch_threads(s, q, m, 1).map(RankReal::to_f64))
+    py.detach(|| select::quantile_torch_threads(s, q, m, 1).map(<T as Real>::to_f64))
         .map_err(err)
 }
 
@@ -59,7 +60,7 @@ fn quantile_torch(py: Python<'_>, x: &Bound<'_, PyAny>, q: f64, max_elems: usize
     ])
 }
 
-fn percentile_t<T: RankReal + Element>(
+fn percentile_t<T: Real + Ordered + Element>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
     p: &[f64],

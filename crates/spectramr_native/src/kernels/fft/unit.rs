@@ -3,6 +3,7 @@
 //! [`super::transform_threads`] and for callers that fuse work between a forward and an inverse
 //! transform of each unit.
 
+use super::super::math::Real;
 use super::pass::{self, Axis, tile_width};
 use super::plan::FftReal;
 use super::{Conv, Dir};
@@ -55,9 +56,9 @@ impl<T: FftReal> UnitPlan<T> {
             .collect();
         let big_n: f64 = axes.iter().map(|&a| shape[a] as f64).product();
         let scale = match (conv, dir) {
-            (Conv::Centred, _) => Some(T::of(1.0 / big_n.sqrt())),
+            (Conv::Centred, _) => Some(<T as Real>::from_f64(1.0 / big_n.sqrt())),
             (Conv::TorchIo, Dir::Forward) => None,
-            (Conv::TorchIo | Conv::Plain, Dir::Inverse) => Some(T::of(1.0 / big_n)),
+            (Conv::TorchIo | Conv::Plain, Dir::Inverse) => Some(<T as Real>::from_f64(1.0 / big_n)),
             (Conv::Plain, Dir::Forward) => None,
         };
         let tile_len = plan
@@ -90,7 +91,7 @@ impl<T: FftReal> UnitPlan<T> {
     }
 
     pub fn scratch(&self) -> Scratch<T> {
-        let zero = Complex::new(T::of(0.0), T::of(0.0));
+        let zero = Complex::new(T::ZERO, T::ZERO);
         Scratch {
             tile: vec![zero; self.tile_len],
             fs: vec![zero; self.fft_len],

@@ -12,7 +12,8 @@ use num_complex::Complex;
 
 /// A real element the plan can cast from; each conversion is torch's.
 pub trait ToFloat: Copy + Send + Sync {
-    fn f16(self) -> F16;
+    /// torch's float16 cast: f64 goes through f32 (`core/cast_kernel.rs::Src::to_f16_numpy` does not).
+    fn f16_torch(self) -> F16;
     fn f32(self) -> f32;
     fn f64(self) -> f64;
 }
@@ -20,7 +21,7 @@ pub trait ToFloat: Copy + Send + Sync {
 macro_rules! int_to_float {
     ($($t:ty),*) => {$(
         impl ToFloat for $t {
-            fn f16(self) -> F16 { F16::from_f32(self as f32) }
+            fn f16_torch(self) -> F16 { F16::from_f32(self as f32) }
             fn f32(self) -> f32 { self as f32 }
             fn f64(self) -> f64 { self as f64 }
         }
@@ -31,7 +32,7 @@ int_to_float!(u8, i8, i16, u16, i32, u32, i64, u64);
 
 /// torch's bool: any non-zero byte is 1.
 impl ToFloat for BoolByte {
-    fn f16(self) -> F16 {
+    fn f16_torch(self) -> F16 {
         F16::from_f32(self.f32())
     }
     fn f32(self) -> f32 {
@@ -43,7 +44,7 @@ impl ToFloat for BoolByte {
 }
 
 impl ToFloat for F16 {
-    fn f16(self) -> F16 {
+    fn f16_torch(self) -> F16 {
         self
     }
     fn f32(self) -> f32 {
@@ -54,7 +55,7 @@ impl ToFloat for F16 {
     }
 }
 impl ToFloat for f32 {
-    fn f16(self) -> F16 {
+    fn f16_torch(self) -> F16 {
         F16::from_f32(self)
     }
     fn f32(self) -> f32 {
@@ -65,7 +66,7 @@ impl ToFloat for f32 {
     }
 }
 impl ToFloat for f64 {
-    fn f16(self) -> F16 {
+    fn f16_torch(self) -> F16 {
         F16::from_f64(self)
     }
     fn f32(self) -> f32 {
@@ -82,7 +83,7 @@ pub trait FromFloat: Copy + Send + Sync {
 }
 impl FromFloat for F16 {
     fn cast<S: ToFloat>(s: S) -> Self {
-        s.f16()
+        s.f16_torch()
     }
 }
 impl FromFloat for f32 {
@@ -147,7 +148,7 @@ pub fn hold_as_pair<S: ToFloat>(
     let n = super::super::core::shape::numel(shape, 16)?;
     same_len(2 * n, dst.len())?;
     same_len(n, src.len())?;
-    split_pairs(src, plane_after(shape, 0), dst, |v: S| v.f16());
+    split_pairs(src, plane_after(shape, 0), dst, |v: S| v.f16_torch());
     let mut out = shape.to_vec();
     out[0] *= 2;
     Ok(out)

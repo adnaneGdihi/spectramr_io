@@ -38,8 +38,7 @@ mod tests_radix;
 
 pub use order::{Ordered, cmp, kth};
 pub use quantile::{
-    QUANTILE_MAX_ELEMS, RankReal, decimated_len, percentile_numpy, quantile_torch,
-    quantile_torch_threads,
+    QUANTILE_MAX_ELEMS, decimated_len, percentile_numpy, quantile_torch, quantile_torch_threads,
 };
 
 use std::cmp::Ordering;
