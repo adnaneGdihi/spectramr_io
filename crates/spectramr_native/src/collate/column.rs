@@ -120,11 +120,6 @@ pub fn pad_maps(shape: &[usize], widths: &[(usize, usize)]) -> Result<Maps> {
     super::super::kernels::math::pad::pad_maps(shape, widths, PadMode::Constant)
 }
 
-/// The identity map of every axis of `shape`.
-pub fn identity(shape: &[usize]) -> Maps {
-    shape.iter().map(|&n| (0..n as isize).collect()).collect()
-}
-
 /// The bytes of `value` as one element of `dt`, cast as the owner's pad casts it.
 pub fn fill_bytes(dt: DType, value: f64) -> Result<Vec<u8>> {
     super::super::kernels::math::fill::fill_bytes(dt, PadMode::Constant, value, &[], 1)?.ok_or_else(

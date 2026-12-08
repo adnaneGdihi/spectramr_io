@@ -20,14 +20,14 @@
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::interp::bilinear::{Lerp, bilinear, check_sizes, nearest_taps};
+use super::super::super::kernels::math::gather::identity_maps;
 use super::super::super::kernels::math::pad::PadMode;
 use super::super::super::kernels::math::permute::permute_threads;
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::image::Kind;
 use super::super::super::sample::layout::{join_pairs, split_pairs};
 use super::super::super::sample::subject::Subject;
-use super::super::spatial::{gather_bytes, out_shape};
-use super::super::stage::crop_pad::{cropped, padded};
+use super::super::stage::crop_pad::{cropped, gathered, padded};
 use super::super::stage::{Stage, StageCtx, put};
 use num_complex::Complex;
 
@@ -132,30 +132,16 @@ fn nearest_image(x: &Array<'_>, target: [usize; 2], t: usize) -> Result<Array<'s
     };
     let s = x.shape();
     let small = target[0] + target[1] <= 128;
-    let idx = |n: usize| (0..n as isize).collect::<Vec<_>>();
     let tap = |n_in, n_out| -> Vec<isize> {
         nearest_taps(n_in, n_out, small, double)
             .into_iter()
             .map(|i| i as isize)
             .collect()
     };
-    let maps = vec![
-        idx(s[0]),
-        tap(s[1], target[0]),
-        tap(s[2], target[1]),
-        idx(s[3]),
-    ];
-    let mut out = Array::zeros_of(x.dtype(), &out_shape(&maps))?;
-    gather_bytes(
-        x.bytes(),
-        x.itemsize(),
-        s,
-        &maps,
-        &vec![0; x.itemsize()],
-        out.bytes_mut()?,
-        t,
-    )?;
-    Ok(out)
+    let mut maps = identity_maps(s);
+    maps[1] = tap(s[1], target[0]);
+    maps[2] = tap(s[2], target[1]);
+    gathered(x, maps, &vec![0; x.itemsize()], t)
 }
 
 /// The owner's centre pad (zeros) then centre crop of axes 1 and 2.
