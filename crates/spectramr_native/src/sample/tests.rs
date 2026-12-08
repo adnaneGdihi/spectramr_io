@@ -261,3 +261,13 @@ fn held_set_agrees_with_data_elem_and_plane_dtype() {
     }
     assert!(Array::zeros_of(DType::Bool, &[2]).is_err());
 }
+
+#[test]
+fn the_integer_phase_encode_axis_is_minus_two_for_w_minus_one_for_h_and_nothing_else() {
+    assert_eq!(PeAxis::from_int(-2).unwrap(), PeAxis::W);
+    assert_eq!(PeAxis::from_int(-1).unwrap(), PeAxis::H);
+    for bad in [0, 1, -3, i64::MIN] {
+        let e = PeAxis::from_int(bad).unwrap_err().to_string();
+        assert!(e.contains(&format!("must be -1 or -2, got {bad}")), "{e}");
+    }
+}

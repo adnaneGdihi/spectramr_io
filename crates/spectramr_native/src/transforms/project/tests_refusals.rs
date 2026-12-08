@@ -219,3 +219,16 @@ fn resolution_refuses_a_draw_outside_a_draw_scope() {
         "{e}"
     );
 }
+
+#[test]
+fn the_acs_domain_refuses_a_phase_encode_axis_other_than_minus_one_or_two() {
+    for bad in [0, 1, -3, 2] {
+        let e = Domain::parse("acs", Some(bad)).err().unwrap().to_string();
+        assert!(e.contains(&format!("must be -1 or -2, got {bad}")), "{e}");
+    }
+    let rows = |pe| Domain::parse("acs", pe).ok().unwrap() == Domain::Acs { rows: true };
+    assert!(rows(Some(-2)));
+    assert!(!rows(Some(-1)));
+    assert!(!rows(None));
+    assert!(Domain::parse("kspace", Some(0)).is_ok());
+}

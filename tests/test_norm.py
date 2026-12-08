@@ -126,3 +126,10 @@ def test_call_releases_the_gil():
     done.set()
     t.join()
     assert len(ticks) > 10
+
+
+@pytest.mark.parametrize("pe", [0, 1, -3])
+def test_the_acs_scale_refuses_a_phase_encode_axis_other_than_minus_one_or_two(pe):
+    x = np.ones((1, 1, 8, 8), np.complex64)
+    with pytest.raises(ValueError, match="must be -1 or -2"):
+        native.kspace_scale(x, "acs", center_fraction=0.5, phase_encode_axis=pe)

@@ -29,6 +29,17 @@ pub enum PeAxis {
 }
 
 impl PeAxis {
+    /// `data.acquisition.phase_encode_axis`: plane dim -2 is TorchIO's first spatial axis `W`.
+    pub fn from_int(v: i64) -> Result<PeAxis> {
+        match v {
+            -2 => Ok(PeAxis::W),
+            -1 => Ok(PeAxis::H),
+            _ => Err(Error::Value(format!(
+                "phase_encode_axis must be -1 or -2, got {v}"
+            ))),
+        }
+    }
+
     pub fn parse(s: &str) -> Result<PeAxis> {
         match s {
             "W" => Ok(PeAxis::W),

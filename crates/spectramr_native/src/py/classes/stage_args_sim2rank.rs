@@ -3,6 +3,7 @@
 //! axis)` checks are [`degrade::check_name`]'s, so a planned or refused op raises by name here.
 
 use super::super::super::degrade::{self, Opt, Source};
+use super::super::super::sample::layout::PeAxis;
 use super::super::super::transforms::project::sim2rank::Sim2Rank;
 use super::super::degrade::opts_of;
 use super::super::plane::err;
@@ -47,15 +48,8 @@ pub(super) fn sim2rank(op: &Bound<'_, PyAny>, o: Option<&Bound<'_, PyDict>>) -> 
              got ({lo}, {hi})"
         )));
     }
-    let pe_w = match op.getattr("phase_encode_axis")?.extract::<i64>()? {
-        -2 => true,
-        -1 => false,
-        other => {
-            return Err(PyValueError::new_err(format!(
-                "phase_encode_axis must be -1 or -2, got {other}"
-            )));
-        }
-    };
+    let pe_w = PeAxis::from_int(op.getattr("phase_encode_axis")?.extract::<i64>()?).map_err(err)?
+        == PeAxis::W;
     let axis_kwargs: Bound<'_, PyDict> = op.getattr("axis_kwargs")?.cast_into()?;
     let options: Vec<(String, Opt)> = opts_of(Some(&axis_kwargs))?;
     Ok(Sim2Rank {
