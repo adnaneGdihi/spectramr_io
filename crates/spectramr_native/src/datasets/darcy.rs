@@ -23,7 +23,7 @@ use super::grf::{Num, grf_2d, noise};
 use super::index::Entry;
 use super::item::Item;
 use super::options::Options;
-use super::pde_item::{Grf, arrays, pde_item};
+use super::pde_item::{Grf, pde_sample};
 
 /// `_darcy_solve(a, f_const)` of the `(n, n)` field `a` in the compute dtype `T`.
 pub fn solve<T: Num>(a: &[T], n: usize, f_const: f64) -> Result<Vec<T>> {
@@ -107,19 +107,9 @@ impl Family for Darcy {
         })
     }
 
-    fn derive(&self, _entries: &mut [Entry]) -> Result<()> {
-        Ok(())
-    }
-
     fn item(&self, i: usize, e: &Entry, _key: &Key) -> Result<Item> {
-        let seed = self.grf.seed(i)?;
         let n = self.grf.n;
-        let shape = [1, n, n, 1];
-        let (a, b) = if self.grf.double(&self.plan) {
-            arrays(self.pair::<f64>(seed)?, &shape)?
-        } else {
-            arrays(self.pair::<f32>(seed)?, &shape)?
-        };
-        pde_item(e, &self.plan, a, b)
+        let (p32, p64) = (|s| self.pair::<f32>(s), |s| self.pair::<f64>(s));
+        pde_sample(e, &self.grf, &self.plan, i, &[1, n, n, 1], p32, p64)
     }
 }

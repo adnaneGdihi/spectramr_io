@@ -13,7 +13,7 @@
 //! while it is built). Peak memory: the cached kernel `8 (2H)(2W)` bytes, the complex images
 //! `8 D C H W` bytes twice, one `(2H, 2W)` grid and the DFT's scratch.
 
-use super::super::super::core::error::{Error, Result};
+use super::super::super::core::error::Result;
 use super::super::super::kernels::math::permute::permute_threads;
 use super::super::super::kernels::nufft::{Geometry, Plan, Toeplitz, pipe_dcf_into};
 use super::super::super::masks::traj;
@@ -21,8 +21,9 @@ use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::stage::{Stage, StageCtx};
 use super::non_cartesian::magnitude;
+use super::size_memo::SizeMemo;
 use num_complex::Complex;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 const NAME: &str = "MRFSpiralTrajectorySimulation";
 type C32 = Complex<f32>;
@@ -39,7 +40,7 @@ pub struct SpiralWindows {
     pub angles: Vec<f32>,
     pub n_interleaves: usize,
     pub dcf_iterations: usize,
-    cache: Mutex<Option<Arc<SpiralWindow>>>,
+    cache: SizeMemo<SpiralWindow>,
 }
 
 impl SpiralWindows {
@@ -48,7 +49,7 @@ impl SpiralWindows {
             angles,
             n_interleaves,
             dcf_iterations,
-            cache: Mutex::new(None),
+            cache: SizeMemo::new(NAME, "operator"),
         }
     }
 
@@ -91,16 +92,7 @@ impl SpiralWindows {
     }
 
     fn get(&self, h: usize, w: usize, t: usize) -> Result<Arc<SpiralWindow>> {
-        let mut slot = self
-            .cache
-            .lock()
-            .map_err(|_| Error::Runtime(format!("{NAME}: the operator cache is poisoned")))?;
-        if let Some(a) = slot.as_ref().filter(|a| a.size == (h, w)) {
-            return Ok(Arc::clone(a));
-        }
-        let a = Arc::new(self.build(h, w, t)?);
-        *slot = Some(Arc::clone(&a));
-        Ok(a)
+        self.cache.get(|a| a.size == (h, w), || self.build(h, w, t))
     }
 }
 

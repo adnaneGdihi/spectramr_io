@@ -63,15 +63,21 @@ fn draw_1d(support: &[u8], acs: &[u8], r: f64, perm: &[i64]) -> Result<Vec<u8>> 
         )));
     }
     let mut mask = acs.to_vec();
-    pick(&mut mask, &cand, perm, extra as usize)?;
+    pick(&mut mask, &cand, perm, extra as usize, "candidates")?;
     Ok(mask)
 }
 
-/// `mask[cand[perm[..k]]] = 1`; `perm` must permute `cand`.
-fn pick(mask: &mut [u8], cand: &[usize], perm: &[i64], k: usize) -> Result<()> {
+/// `mask[cand[perm[..k]]] = 1`; `perm` must permute `cand`, which the refusal calls `noun`.
+pub(super) fn pick(
+    mask: &mut [u8],
+    cand: &[usize],
+    perm: &[i64],
+    k: usize,
+    noun: &str,
+) -> Result<()> {
     if perm.len() != cand.len() {
         return Err(Error::Value(format!(
-            "permutation of {} for {} candidates",
+            "permutation of {} for {} {noun}",
             perm.len(),
             cand.len()
         )));
@@ -128,7 +134,7 @@ fn complement(support: &[u8], calib: &[u8], m1: &[u8], r: f64, perm: &[i64]) -> 
         let budget = (0..m1.len())
             .filter(|&i| m1[i] != 0 && calib[i] == 0)
             .count();
-        pick(&mut m2, &rest, perm, budget)?;
+        pick(&mut m2, &rest, perm, budget, "candidates")?;
     } else {
         rest.iter().for_each(|&i| m2[i] = 1);
     }

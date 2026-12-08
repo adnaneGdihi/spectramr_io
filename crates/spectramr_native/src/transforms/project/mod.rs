@@ -46,6 +46,7 @@ pub mod resample_ref;
 pub mod resolution;
 pub mod scout;
 pub mod sim2rank;
+pub mod size_memo;
 pub mod slice_profile;
 pub mod smart_geometric;
 pub mod sync;
