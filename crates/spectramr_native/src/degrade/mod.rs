@@ -73,6 +73,8 @@ mod transmit_prep;
 mod transmit_signal;
 mod twin;
 mod twin_kwargs;
+mod twin_levels;
+mod twin_plan;
 mod undersample;
 mod warp;
 mod windows;
@@ -89,6 +91,7 @@ pub use draws::Draws;
 pub use inputs::Inputs;
 pub use table::{Listed, Source, Status, listing, names, status};
 pub use twin_kwargs::{TwinDefaults, twin_defaults};
+pub use twin_plan::{TwinPlan, apply_plan};
 
 pub type C32 = Complex<f32>;
 
