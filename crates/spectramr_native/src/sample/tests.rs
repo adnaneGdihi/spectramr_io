@@ -270,4 +270,19 @@ fn the_integer_phase_encode_axis_is_minus_two_for_w_minus_one_for_h_and_nothing_
         let e = PeAxis::from_int(bad).unwrap_err().to_string();
         assert!(e.contains(&format!("must be -1 or -2, got {bad}")), "{e}");
     }
+    assert_eq!(PeAxis::from_declared(Some(-1), "x").unwrap(), PeAxis::H);
+    let e = PeAxis::from_declared(None, "M4Raw")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("M4Raw needs phase_encode_axis (-1 or -2), got None"),
+        "{e}"
+    );
+    let e = PeAxis::from_declared(Some(3), "M4Raw")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("M4Raw phase_encode_axis must be -1 or -2, got 3"),
+        "{e}"
+    );
 }
