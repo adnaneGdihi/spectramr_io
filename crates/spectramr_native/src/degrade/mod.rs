@@ -64,6 +64,8 @@ mod tests_lines;
 #[cfg(test)]
 mod tests_offres;
 #[cfg(test)]
+mod tests_offres_par;
+#[cfg(test)]
 mod tests_ops;
 #[cfg(test)]
 mod tests_pool;

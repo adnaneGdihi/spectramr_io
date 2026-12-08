@@ -13,7 +13,7 @@ const NAME: &str = "offres_blur_noncartesian";
 /// Of the exact change's peak, the change `out - x` (measured <= 2.4e-5).
 const EXACT_RTOL: f64 = 2e-4;
 
-fn cplx(n: usize, k: usize) -> Vec<C32> {
+pub(super) fn cplx(n: usize, k: usize) -> Vec<C32> {
     (0..n)
         .map(|i| {
             C32::new(
@@ -24,7 +24,7 @@ fn cplx(n: usize, k: usize) -> Vec<C32> {
         .collect()
 }
 
-fn uniforms(n: usize) -> Vec<f32> {
+pub(super) fn uniforms(n: usize) -> Vec<f32> {
     (0..n)
         .map(|i| ((i * 7919 + 13) % 1000) as f32 / 1000.0)
         .collect()
