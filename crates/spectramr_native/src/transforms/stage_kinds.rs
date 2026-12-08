@@ -10,6 +10,11 @@
 
 use super::super::core::refusal::Refusal;
 use super::super::sample::args::{Args, Opt, Spec};
+use super::project::bookkeeping::{
+    KSpaceToInput, NoOp, RefuseSpatialAugmentationOfPaddedSlice, StampAcquiredExtent,
+    SyncSubjectAttributes,
+};
+use super::project::kept::KeptMeasurementCheck;
 use super::project::resample_ref::ResampleToReference;
 use super::stage::{Stage, StageSpec};
 
@@ -26,7 +31,7 @@ pub struct Row {
 }
 
 /// `$name => $kind` rows, each with `names [..]` (options named, not yet read by a typed
-/// build), `built $Type` (the type's `StageSpec`) or nothing; then the alias names, which serve
+/// build), `built $Type` (the type's `StageSpec`), `unit $Type` (a stage that reads no option, so its row lists none) or nothing; then the alias names, which serve
 /// no options of their own.
 macro_rules! stages {
     (
@@ -54,9 +59,11 @@ macro_rules! stages {
     (@spec $name:tt names [ $( $o:literal ),* ]) => {
         Some(&Spec { name: $name, options: &[ $( Opt::any($o) ),* ] })
     };
+    (@spec $name:tt unit $t:tt) => { None };
     (@spec $name:tt built $ty:ty) => { Some(&<$ty as StageSpec>::SPEC) };
     (@build) => { None };
     (@build names $o:tt) => { None };
+    (@build unit $t:tt) => { Some(|_| Ok(Box::new($t) as Box<dyn Stage>)) };
     (@build built $ty:ty) => {
         Some(|a| Ok(Box::new(<$ty as StageSpec>::build(a)?) as Box<dyn Stage>))
     };
@@ -89,11 +96,11 @@ stages! {
     "RandomAffine" => RandomAffine,
     "ElasticDeformation" => ElasticDeformation,
     "RandomElasticDeformation" => RandomElasticDeformation,
-    "StampAcquiredExtent" => StampAcquiredExtent,
-    "RefuseSpatialAugmentationOfPaddedSlice" => RefuseSpatialAugmentationOfPaddedSlice,
-    "_NoOpTransform" => NoOpTransform,
-    "_SyncSubjectAttributes" => SyncSubjectAttributes,
-    "_KSpaceToInputTransform" => KSpaceToInputTransform,
+    "StampAcquiredExtent" => StampAcquiredExtent unit StampAcquiredExtent,
+    "RefuseSpatialAugmentationOfPaddedSlice" => RefuseSpatialAugmentationOfPaddedSlice unit RefuseSpatialAugmentationOfPaddedSlice,
+    "_NoOpTransform" => NoOpTransform unit NoOp,
+    "_SyncSubjectAttributes" => SyncSubjectAttributes unit SyncSubjectAttributes,
+    "_KSpaceToInputTransform" => KSpaceToInputTransform unit KSpaceToInput,
     "EnsureSpatialConsistency" => EnsureSpatialConsistency,
     "CoilSubset" => CoilSubset names ["keep", "reference"],
     "CoilDropout" => CoilDropout names ["probability", "min_coils"],
@@ -105,7 +112,7 @@ stages! {
     "RetrospectiveImageUndersampling" => RetrospectiveImageUndersampling names ["acceleration", "center_fraction", "mask_type", "image_key", "target_key"],
     "AcquiredMeasurement" => AcquiredMeasurement names ["phase_encode_axis"],
     "ESPIRiTSensitivityTransform" => ESPIRiTSensitivityTransform names ["acs_size", "kernel_size", "eigen_threshold", "keys", "strict", "cache_max_mb", "loader_chain"],
-    "KeptMeasurementCheck" => KeptMeasurementCheck,
+    "KeptMeasurementCheck" => KeptMeasurementCheck unit KeptMeasurementCheck,
     "KSpaceTruncation" => KSpaceTruncation,
     "PhysicsInformedMasking" => PhysicsInformedMasking,
     "PhysicsSynchronization" => PhysicsSynchronization names ["source_key", "kspace_key", "fft_norm"],
@@ -237,9 +244,9 @@ mod tests {
     }
 
     #[test]
-    fn a_built_row_has_a_spec() {
-        for r in STAGES.iter().filter(|r| r.build.is_some()) {
-            assert!(r.spec.is_some(), "{} builds without a spec", r.name);
-        }
+    fn a_unit_row_lists_no_options_and_a_built_row_lists_its_spec() {
+        let built: Vec<_> = STAGES.iter().filter(|r| r.build.is_some()).collect();
+        assert!(built.iter().any(|r| r.spec.is_none()));
+        assert!(built.iter().any(|r| r.spec.is_some()));
     }
 }

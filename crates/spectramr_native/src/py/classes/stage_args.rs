@@ -105,6 +105,17 @@ fn built(
     Ok(stage)
 }
 
+static NO_OPTIONS: Spec = Spec {
+    name: "",
+    options: &[],
+};
+
+/// The stage of a `unit` row: it reads no option, and any override of the call is ignored.
+fn unit(build: Build) -> PyResult<Box<dyn Stage>> {
+    let args = Args::new(&NO_OPTIONS, &[]).map_err(|r| err(r.into()))?;
+    build(&args).map_err(|r| err(r.into()))
+}
+
 /// The stage `kind` names for `op`; None when this call needs Python inputs.
 pub fn stage<'py>(
     kind: &str,
@@ -117,8 +128,10 @@ pub fn stage<'py>(
             "no plane stage is registered as {kind:?}"
         )));
     };
-    if let (Some(build), Some(spec)) = (r.build, r.spec) {
-        return built(build, spec, o).map(Some);
+    match (r.build, r.spec) {
+        (Some(build), Some(spec)) => return built(build, spec, o).map(Some),
+        (Some(build), None) => return unit(build).map(Some),
+        _ => {}
     }
     let sk = r.kind;
     let record = op.getattr("parse_input")?.is_truthy()?;
