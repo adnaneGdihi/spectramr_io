@@ -99,17 +99,7 @@ impl Options {
             .then(|| o.maybe_int("phase_encode_axis"))
         {
             None => None,
-            Some(v) => match v? {
-                Some(i) => Some(
-                    PeAxis::from_int(i).map_err(|e| Error::Value(format!("M4Raw {e}")))?
-                        == PeAxis::H,
-                ),
-                None => {
-                    return Err(Error::Value(
-                        "M4Raw phase_encode_axis=None: -1 or -2".to_owned(),
-                    ));
-                }
-            },
+            Some(v) => Some(PeAxis::from_declared(v?, "M4Raw")? == PeAxis::H),
         };
         let registration = if o.given("nex_registration") {
             match o.text("nex_registration")? {
