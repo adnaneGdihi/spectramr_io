@@ -7,7 +7,7 @@ use super::super::core::hdf5_source::Hdf5Source;
 use super::super::core::pt_read::PtTensor;
 use super::super::core::reader::{Attr, Order, Reader};
 use super::super::core::select::{Ax, Form, Selector};
-use super::super::sample::layout::permute_bytes;
+use super::super::kernels::math::permute::permute_bytes;
 use super::super::sample::{Array, Entry as Slot, Meta};
 use super::index::Entry;
 use std::path::Path;
