@@ -108,7 +108,7 @@ impl LoaderMask {
     fn build(&self, n1: usize, n2: usize) -> Result<Built> {
         let (n, other) = if self.rows { (n1, n2) } else { (n2, n1) };
         let r = self.acceleration;
-        let s = Stream::from_seed(self.seed.wrapping_add(n as u64));
+        let s = Stream::from_owner_seed(self.seed.wrapping_add(n as u64));
         let (mask, shots) = match self.pattern {
             Pattern::Uniform | Pattern::Density => {
                 let density = (self.pattern == Pattern::Density).then_some(2.0);

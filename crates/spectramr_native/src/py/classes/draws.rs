@@ -17,7 +17,7 @@ use pyo3::prelude::*;
 #[pyo3(signature = (seed, n, low=0.0, high=1.0))]
 fn plane_uniform(seed: u64, n: usize, low: f64, high: f64) -> PyResult<Vec<f64>> {
     let mut out = vec![0.0; n];
-    Stream::from_seed(seed)
+    Stream::from_owner_seed(seed)
         .fill_uniform_f64(0, &mut out)
         .map_err(err)?;
     Ok(out.into_iter().map(|u| low + (high - low) * u).collect())
@@ -27,7 +27,7 @@ fn plane_uniform(seed: u64, n: usize, low: f64, high: f64) -> PyResult<Vec<f64>>
 #[pyfunction]
 fn plane_choose(seed: u64, weights: Vec<f64>) -> PyResult<u64> {
     let mut out = [0u64; 1];
-    Stream::from_seed(seed)
+    Stream::from_owner_seed(seed)
         .sample_weighted_into(0, &weights, &mut out)
         .map_err(err)?;
     Ok(out[0])
@@ -46,7 +46,7 @@ fn plane_crop_or_pad_plan(
     only_pad: bool,
     seed: Option<u64>,
 ) -> PyResult<(Option<Six>, Option<Six>)> {
-    let stream = seed.map(Stream::from_seed);
+    let stream = seed.map(Stream::from_owner_seed);
     let plan = placement(
         src,
         target,
@@ -97,7 +97,7 @@ fn plane_mask_crop_or_pad_plan(
 #[pyfunction]
 fn plane_below(seed: u64, bound: u64, n: usize) -> PyResult<Vec<u64>> {
     let mut out = vec![0; n];
-    Stream::from_seed(seed)
+    Stream::from_owner_seed(seed)
         .fill_below(bound, 0, &mut out)
         .map_err(err)?;
     Ok(out)
@@ -113,8 +113,13 @@ fn plane_coarse_field<'py>(
     max_displacement: [f64; 3],
     locked: usize,
 ) -> PyResult<Bound<'py, PyArrayDyn<f32>>> {
-    let u =
-        coarse_points(&Stream::from_seed(seed), shape, max_displacement, locked).map_err(err)?;
+    let u = coarse_points(
+        &Stream::from_owner_seed(seed),
+        shape,
+        max_displacement,
+        locked,
+    )
+    .map_err(err)?;
     PyArray1::from_vec(py, u).reshape(vec![shape[0], shape[1], shape[2], 3])
 }
 

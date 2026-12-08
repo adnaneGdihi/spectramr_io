@@ -4,6 +4,7 @@
 //!   and `solve_band` the same recurrence on a band matrix.
 //! - [`eigh::Eigh`]: the one Hermitian eigendecomposition (Householder + implicit QL, float64).
 //! - [`gram`]: `x x^H / count` over coil rows, float64 accumulation in a fixed leaf order.
+//! - [`inv`]: the inverse of a small complex128 matrix, singly or in a batch.
 //! - [`mix`]: a `K x C` coil mixing `y = M x` along the coil axis (whitening and compression).
 //! - [`zca`]: `Sigma^{-1/2}`, `Sigma^{1/2}` and the condition of a noise covariance.
 //!
@@ -16,6 +17,7 @@
 pub mod chol;
 pub mod eigh;
 pub mod gram;
+pub mod inv;
 pub mod mix;
 pub mod zca;
 
@@ -23,6 +25,8 @@ pub mod zca;
 mod tests;
 #[cfg(test)]
 mod tests_eigh;
+#[cfg(test)]
+mod tests_inv;
 
 pub use eigh::{C64, Eigh, fix_phase};
 

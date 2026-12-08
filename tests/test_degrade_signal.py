@@ -66,7 +66,7 @@ def ulps(a, b):
 
 
 @pytest.mark.parametrize("source, axis, kind, theta", sorted(cases()))
-def test_parity_given_the_owner_draws(source, axis, kind, theta):
+def test_parity_given_the_owner_draws(source, axis, kind, theta, torch213_rank_rule):
     x, draws, want = golden(source, axis, kind, theta)
     got = degrade(source, axis, x, theta, draws=draws or None)
     assert got.dtype == want.dtype and got.shape == want.shape

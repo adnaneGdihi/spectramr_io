@@ -29,6 +29,27 @@ pub enum PeAxis {
 }
 
 impl PeAxis {
+    /// `data.acquisition.phase_encode_axis`: plane dim -2 is TorchIO's first spatial axis `W`.
+    pub fn from_int(v: i64) -> Result<PeAxis> {
+        match v {
+            -2 => Ok(PeAxis::W),
+            -1 => Ok(PeAxis::H),
+            _ => Err(Error::Value(format!(
+                "phase_encode_axis must be -1 or -2, got {v}"
+            ))),
+        }
+    }
+
+    /// A declared `phase_encode_axis`: `None` or anything but -1 or -2 raises, naming `what`.
+    pub fn from_declared(v: Option<i64>, what: &str) -> Result<PeAxis> {
+        let v = v.ok_or_else(|| {
+            Error::Value(format!(
+                "{what} needs phase_encode_axis (-1 or -2), got None"
+            ))
+        })?;
+        PeAxis::from_int(v).map_err(|e| Error::Value(format!("{what} {e}")))
+    }
+
     pub fn parse(s: &str) -> Result<PeAxis> {
         match s {
             "W" => Ok(PeAxis::W),

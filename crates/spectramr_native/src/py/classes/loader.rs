@@ -127,7 +127,7 @@ impl Drop for PlanePass {
 #[pyfunction]
 fn plane_permutation(seed: u64, n: usize) -> PyResult<Vec<u64>> {
     let mut out = vec![0u64; n];
-    Stream::from_seed(seed)
+    Stream::from_owner_seed(seed)
         .permutation_into(0, &mut out)
         .map_err(err)?;
     Ok(out)

@@ -90,6 +90,7 @@ def env_stamp(device: torch.device) -> dict:
         "L3": cpu.get("L3 cache"),
         "device": str(device),
         "native_features": native.cpu_features() if native else None,
+        "native_mkl": native.mkl_provenance() if native else None,
     }
     if device.type == "cuda":
         stamp["gpu"] = torch.cuda.get_device_name(device)

@@ -25,8 +25,9 @@ use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::promote::{Work, working};
 use super::super::stage::{Stage, StageCtx};
+use super::size_memo::SizeMemo;
 use num_complex::Complex;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 pub const NAME: &str = "NonCartesianSimulationTransform";
 type C32 = Complex<f32>;
@@ -41,7 +42,6 @@ pub enum Pattern {
 
 /// One image size's trajectory, DCF and NUFFT taps.
 pub struct Acquisition {
-    size: (usize, usize),
     pub k: Trajectory,
     pub dcf: Vec<f32>,
     pub plan: Plan,
@@ -100,12 +100,7 @@ impl Acquisition {
             )));
         }
         let plan = Plan::new(Geometry::owner_default(h, w)?, &k.kx, &k.ky, threads)?;
-        Ok(Acquisition {
-            size: (h, w),
-            k,
-            dcf,
-            plan,
-        })
+        Ok(Acquisition { k, dcf, plan })
     }
 }
 
@@ -114,7 +109,7 @@ impl Acquisition {
 pub struct Acquisitions {
     pub pattern: Pattern,
     pub acceleration: f64,
-    cache: Mutex<Option<Arc<Acquisition>>>,
+    cache: SizeMemo<Acquisition>,
 }
 
 impl Acquisitions {
@@ -122,27 +117,14 @@ impl Acquisitions {
         Acquisitions {
             pattern,
             acceleration,
-            cache: Mutex::new(None),
+            cache: SizeMemo::new(NAME, "trajectory"),
         }
     }
 
     pub fn get(&self, h: usize, w: usize, threads: usize) -> Result<Arc<Acquisition>> {
-        let mut slot = self
-            .cache
-            .lock()
-            .map_err(|_| Error::Runtime(format!("{NAME}: the trajectory cache is poisoned")))?;
-        if let Some(a) = slot.as_ref().filter(|a| a.size == (h, w)) {
-            return Ok(Arc::clone(a));
-        }
-        let a = Arc::new(Acquisition::new(
-            self.pattern,
-            self.acceleration,
-            h,
-            w,
-            threads,
-        )?);
-        *slot = Some(Arc::clone(&a));
-        Ok(a)
+        self.cache.get((h, w), || {
+            Acquisition::new(self.pattern, self.acceleration, h, w, threads)
+        })
     }
 }
 

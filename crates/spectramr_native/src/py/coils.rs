@@ -35,7 +35,7 @@ fn coil_dropout_keep_into(
             Ok(fired)
         }
         None => dropout::dropout_keep_stream(
-            &Stream::from_seed(seed),
+            &Stream::from_owner_seed(seed),
             index,
             probability,
             min_coils,
@@ -72,7 +72,7 @@ fn d50_dead_into(
     let n = dropout::d50_n_drop(theta, max_fraction, dead.len()).map_err(err)?;
     match u {
         Some(u) => dropout::d50_dead_from(&u, n, lines, dead),
-        None => dropout::d50_dead_stream(&Stream::from_seed(seed), index, n, lines, dead),
+        None => dropout::d50_dead_stream(&Stream::from_owner_seed(seed), index, n, lines, dead),
     }
     .map_err(err)
 }

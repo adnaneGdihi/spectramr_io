@@ -16,6 +16,7 @@ use super::super::core::error::{Error, Result};
 use super::super::kernels::math::Real;
 use super::super::sample::Array;
 use super::super::sample::array::PlaneElem;
+use super::super::sample::layout::PeAxis;
 use super::m4raw::skip;
 use super::m4raw_draw::{InputDraw, position};
 use super::nex::{mean, phase_align};
@@ -98,15 +99,7 @@ impl Options {
             .then(|| o.maybe_int("phase_encode_axis"))
         {
             None => None,
-            Some(v) => match v? {
-                Some(-1) => Some(true),
-                Some(-2) => Some(false),
-                v => {
-                    return Err(Error::Value(format!(
-                        "M4Raw phase_encode_axis={v:?}: -1 or -2"
-                    )));
-                }
-            },
+            Some(v) => Some(PeAxis::from_declared(v?, "M4Raw")? == PeAxis::H),
         };
         let registration = if o.given("nex_registration") {
             match o.text("nex_registration")? {

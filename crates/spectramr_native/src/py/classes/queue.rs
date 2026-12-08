@@ -7,7 +7,6 @@
 //! `"Queue.shuffle_patches"` draw, keyed by the seed active when the fill starts; the list is
 //! reversed and popped from the end. Peak memory: `max_length` patches plus one visit's remainder.
 
-use super::super::super::rng::Stream;
 use super::super::super::transforms::stage::{DrawKey, StageCtx};
 use super::super::plane::err;
 use super::chain::plan_root;
@@ -79,11 +78,9 @@ impl PlaneQueue {
                 sample: "queue.shuffle".into(),
             });
             let ctx = StageCtx::new(key, 0, 1);
-            let seed = ctx.seed_of("Queue.shuffle_patches", "s0").map_err(err)?;
+            let stream = ctx.stream_at("Queue.shuffle_patches", "s0").map_err(err)?;
             let mut order = vec![0u64; self.patches.len()];
-            Stream::from_seed(seed)
-                .permutation_into(0, &mut order)
-                .map_err(err)?;
+            stream.permutation_into(0, &mut order).map_err(err)?;
             let mut old: Vec<Option<Py<PyAny>>> = self.patches.drain(..).map(Some).collect();
             self.patches = order
                 .iter()

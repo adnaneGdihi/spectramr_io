@@ -26,6 +26,7 @@ use super::super::super::kernels::norm::scale::{Keep, image_scale, patch_scale};
 use super::super::super::masks::rules::{AcsRule, acs_lines, acs_window};
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::cast::pairs_to_complex64;
+use super::super::super::sample::layout::PeAxis;
 use super::normalize::{Magnitude, into_f32, real_magnitude};
 use num_complex::{Complex, Complex32};
 
@@ -41,13 +42,14 @@ pub enum Domain {
 }
 
 impl Domain {
-    /// The `scale_domain` named `name`; `acs` runs along `H` when `phase_encode_axis` is -2.
+    /// The `scale_domain` named `name`; `acs` runs along `H` when `phase_encode_axis` is -2 and
+    /// refuses an undeclared (`None`) or other axis, as `KSpaceNormalizationSpec` does.
     pub fn parse(name: &str, phase_encode_axis: Option<i64>) -> Result<Domain> {
         Ok(match name {
             "kspace" => Domain::Kspace,
             "image" => Domain::Image,
             "acs" => Domain::Acs {
-                rows: phase_encode_axis == Some(-2),
+                rows: PeAxis::from_declared(phase_encode_axis, "scale_domain='acs'")? == PeAxis::W,
             },
             "acs_window" => Domain::AcsWindow,
             other => {

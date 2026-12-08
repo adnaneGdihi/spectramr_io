@@ -234,7 +234,7 @@ pub fn stage<'py>(
             Box::new(SmartGeometric { target })
         }
         K::Sim2RankDegradation => {
-            given_keys(kind, o, &["theta", "master_seed"])?;
+            given_keys(kind, o, &["theta", "master_seed", "draws"])?;
             Box::new(super::stage_args_sim2rank::sim2rank(op, o)?)
         }
         K::DigitalTwinDegradation => {
