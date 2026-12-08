@@ -65,6 +65,25 @@ pub fn arrays<T: PlaneElem>(
     Ok((Array::owned(shape, a)?, Array::owned(shape, b)?))
 }
 
+/// Item `i` of a PDE family: the owner's seed through `pair64` or `pair32`, by the compute dtype.
+pub fn pde_sample(
+    e: &Entry,
+    grf: &Grf,
+    plan: &PrecisionPlan,
+    i: usize,
+    shape: &[usize],
+    pair32: impl FnOnce(i64) -> Result<(Vec<f32>, Vec<f32>)>,
+    pair64: impl FnOnce(i64) -> Result<(Vec<f64>, Vec<f64>)>,
+) -> Result<Item> {
+    let seed = grf.seed(i)?;
+    let (a, b) = if grf.double(plan) {
+        arrays(pair64(seed)?, shape)?
+    } else {
+        arrays(pair32(seed)?, shape)?
+    };
+    pde_item(e, plan, a, b)
+}
+
 /// The owner's `tio.Subject(input=, target=, mri=, file_id=)`, stamps from the entry.
 pub fn pde_item(
     e: &Entry,

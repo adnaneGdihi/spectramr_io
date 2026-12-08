@@ -55,6 +55,39 @@ pub(super) fn decoder(path: &Path) -> Result<(Decoder<BufReader<File>>, usize)> 
     ))
 }
 
+pub(super) fn refuse_apng(info: &png::Info<'_>) -> Result<()> {
+    if info.animation_control.is_some() {
+        return Err(Error::Unsupported("animated PNG (APNG)".into()));
+    }
+    Ok(())
+}
+
+/// The decoded size of the image, refused when a file as long as this one cannot hold it.
+pub(super) fn decoded_size(reader: &png::Reader<BufReader<File>>, bound: usize) -> Result<usize> {
+    reader
+        .output_buffer_size()
+        .filter(|&n| n <= bound)
+        .ok_or_else(|| {
+            let info = reader.info();
+            Error::Value(format!(
+                "PNG declares a {}x{} image, more than its file can hold",
+                info.width, info.height
+            ))
+        })
+}
+
+/// The attrs of both readers: `shape` as stored on disk, 16-bit samples big-endian.
+pub(super) fn attrs_of(shape: &[usize], wide: bool) -> Result<Attrs> {
+    let disk = if wide { ">u2" } else { "|u1" };
+    let mut a: Attrs = vec![
+        ("source_format".into(), "png".into()),
+        ("shape_on_disk".into(), shape_attr(shape)),
+        ("disk_dtype".into(), Attr::Dtype(disk.into())),
+    ];
+    a.extend(no_geometry());
+    Ok(a)
+}
+
 impl Reader for Png {
     const FORMAT: &'static str = "png";
 
@@ -73,21 +106,13 @@ impl Reader for Png {
         }
         let reader = decoder.read_info().map_err(decode_err)?;
         let info = reader.info();
-        if info.animation_control.is_some() {
-            return Err(Error::Unsupported("animated PNG (APNG)".into()));
-        }
+        refuse_apng(info)?;
         if colour != ColorType::Indexed && info.trns.is_some() {
             return Err(Error::Unsupported(format!(
                 "tRNS transparency on a {colour:?} image"
             )));
         }
-        let need = reader.output_buffer_size().filter(|&n| n <= bound);
-        let Some(nbytes) = need else {
-            return Err(Error::Value(format!(
-                "PNG declares a {}x{} image, more than its file can hold",
-                info.width, info.height
-            )));
-        };
+        let nbytes = decoded_size(&reader, bound)?;
         let (out_colour, out_depth) = reader.output_color_type();
         let channels = out_colour.samples();
         let mut shape = vec![info.height as usize, info.width as usize];
@@ -117,18 +142,7 @@ impl Reader for Png {
     }
 
     fn attrs(&self) -> Result<Attrs> {
-        let disk = if self.dtype == DType::U16 {
-            ">u2"
-        } else {
-            "|u1"
-        };
-        let mut a: Attrs = vec![
-            ("source_format".into(), "png".into()),
-            ("shape_on_disk".into(), shape_attr(&self.shape)),
-            ("disk_dtype".into(), Attr::Dtype(disk.into())),
-        ];
-        a.extend(no_geometry());
-        Ok(a)
+        attrs_of(&self.shape, self.dtype == DType::U16)
     }
 
     /// Decodes into `out` directly for the whole image, else into a scratch image and gathers.

@@ -87,6 +87,21 @@ impl DType {
         .find(|d| d.name() == name)
     }
 
+    /// The `(min, max)` an integer dtype holds; `None` for bool and the float and complex dtypes.
+    pub fn int_range(self) -> Option<(i128, i128)> {
+        Some(match self {
+            DType::I8 => (i8::MIN.into(), i8::MAX.into()),
+            DType::U8 => (0, u8::MAX.into()),
+            DType::I16 => (i16::MIN.into(), i16::MAX.into()),
+            DType::U16 => (0, u16::MAX.into()),
+            DType::I32 => (i32::MIN.into(), i32::MAX.into()),
+            DType::U32 => (0, u32::MAX.into()),
+            DType::I64 => (i64::MIN.into(), i64::MAX.into()),
+            DType::U64 => (0, u64::MAX.into()),
+            _ => return None,
+        })
+    }
+
     /// torch's spelling, `"torch.float32"`.
     pub fn torch_name(self) -> String {
         format!("torch.{}", self.name())

@@ -7,7 +7,8 @@ use super::super::super::rng::Stream;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::sample::{Domain as ImageDomain, Image, Kind};
-use super::super::stage::{DrawKey, Select, Stage, StageCtx};
+use super::super::stage::{Select, Stage};
+use super::super::testkit::ctx;
 use super::b0_distortion::B0Distortion;
 use super::combine::{CoilCombine, Method, RealInput};
 use super::espirit_stage::EspiritSensitivity;
@@ -90,12 +91,7 @@ fn real_subject() -> Subject<'static> {
 
 /// Every entry's name and bytes (an error: its text).
 fn run(stage: &dyn Stage, mut s: Subject<'static>, threads: usize) -> Vec<(String, Vec<u8>)> {
-    let key = DrawKey {
-        root: "7".into(),
-        pass: 0,
-        sample: "s".into(),
-    };
-    if let Err(e) = stage.apply(&mut s, &mut StageCtx::new(Ok(key), 0, threads)) {
+    if let Err(e) = stage.apply(&mut s, &mut ctx(true, threads)) {
         return vec![("error".into(), e.to_string().into_bytes())];
     }
     let names: Vec<String> = s.keys().map(str::to_string).collect();
@@ -415,6 +411,8 @@ fn sim2rank_gives_the_same_bytes_at_one_and_four_threads() {
         options: vec![],
         run_seed: Some(3),
         given: None,
+        draws: vec![],
+        draws64: vec![],
         record: true,
     };
     let one = run(&stage, subject(), 1);

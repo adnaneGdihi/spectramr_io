@@ -22,6 +22,7 @@ mod kernels_conv;
 mod kernels_resample;
 mod kernels_select;
 mod linalg;
+mod linalg_inv;
 mod masks;
 mod masks_rep;
 mod masks_traj;
@@ -121,6 +122,7 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     coils::register(m)?;
     coils_maps::register(m)?;
     linalg::register(m)?;
+    linalg_inv::register(m)?;
     datasets::register(m)?;
     plane_spec::register(m)?;
     degrade::register(m)?;

@@ -7,9 +7,10 @@ use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::Subject;
 use super::super::super::sample::{Domain, Kind};
 use super::super::stage::Stage;
+use super::super::testkit::ctx;
 use super::qmap_ulf::QmapUlf;
 use super::qmap_ulf_draws::UlfDraws;
-use super::tests_joint_rotation::{ctx, subject, values};
+use super::tests_joint_rotation::{subject, values};
 use super::tests_operator_consistent_b::dft2;
 
 const EMI: [(f64, f64); 3] = [(60.0, 5e-3), (120.0, 2e-3), (180.0, 1e-3)];

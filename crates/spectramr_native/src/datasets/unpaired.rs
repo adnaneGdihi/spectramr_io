@@ -14,8 +14,8 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::rng::Stream;
+use super::super::rng::scope::{DrawKey, DrawScope};
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
-use super::super::transforms::stage::{DrawKey, StageCtx};
 use super::family::{Family, Key};
 use super::index::{Entry, Index};
 use super::item::Item;
@@ -85,7 +85,7 @@ impl Family for Unpaired {
             pass: k.pass,
             sample: i.to_string(),
         });
-        let mut ctx = StageCtx::new(keyed, 0, 1);
+        let mut ctx = DrawScope::new(keyed, 0);
         let mut a = i % na;
         let mut notes = Vec::new();
         for _ in 0..self.max_skip_attempts {

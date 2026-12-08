@@ -577,7 +577,11 @@ still exists (`PYTHONPATH=src python native/tests/goldens/make_dicom_golden.py`)
 `workers x prefetch_factor` batches ahead); each job takes the GIL for the Python dataset item and
 collate, and the kernels they call release it. The Queue's workers also draw each visit's patches,
 so the consumer only fills, shuffles and pops. Every sample runs in `draw_scope(index,
-pass_index=pass)`, so a pass is bitwise the same at 1 and 4 threads (tested). Bitwise against
+pass_index=pass)`, so a pass is bitwise the same at 1 and 4 threads (tested). A loader or queue
+given a role (its `draw_role`, `train` or `val`, set by the director) roots its scopes at
+`derive_seed(root, "data_sample", ["plane|role|<role>"])`, so the roles draw differently; the Rust
+stages read that root from the scope and carry no key of their own. Per-sample degradation streams
+(run seed, transform, file id, slice) are not rooted at the scope and do not change. Bitwise against
 `data/volumes`: admissible centres, label probabilities, grid locations, patches given their
 location, every aggregator voxel. Distribution-only: which corner or centre is drawn, the subject
 and patch shuffles.
@@ -737,7 +741,7 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 57 | `HardwareUnwarp` | `hardware_unwarp.py:59` | 6 | Rust stage | the artefact is JSON, read and validated by the owner's constructor in the shell, which also builds the harmonic basis (SVD null space and QR are not unique, so it is not recomputed); per item the field, its fixed-point inverse (6 iterations, as the owner) and Jacobian in float64, the powers `p ** e` taken once per point evaluation (`project::hardware_field`), pull-back by `kernels::interp::grid_sample_3d` (border, `align_corners=True`) (`project::hardware_unwarp`); `chunk_size` is the unit of parallel work | image bitwise measured for float32 and complex64 (tolerance `1e-5 max|x|`), float64 and complex128 within `5e-6 max|x|`, worst measured 1.2e-6 (sampled on a float32 grid; owner: float64); displacement within `1e-6` of its peak, measured 1.1e-15; history, held-out and `chunk_size` refusals, missing-key, thin-axis and integer (`grid_sampler3d_cpu`) errors as the owner's; float16/bfloat16 refused by name (owner samples on a half-precision grid); bytes independent of `chunk_size` and thread count; no draws |
 | 58 | `GraphEncodingTransform` | `graph_transform.py:21` | 6 | Rust stage | flat node rows per slice, `(D, N', 5)` [Re, Im, Kx, Ky, DCF] (`project::graph_encoding`), coordinates by `masks::traj::linspace_f32`; no kNN and no graph object (the model builds its own kNN) | bitwise without a subsample (float32, float64, complex, integers as float32 as torch promotes); a subsample above `max_nodes` draws distribution-only (Philox permutation keyed as the owner's per-sample generator); `max_nodes` and `k_neighbors` below 1 raise (owner checks nothing); half and bool k-space refused by name (not ported) |
 | 59 | `SimulateULFFromQMaps` | `qmap_ulf_operator_transform.py:67` | 6 | Rust stage | the Cartesian branch of `DifferentiableULFForwardOperator`: power-law transport and Ernst signal by `degrade::Ernst` (shared with `field_contrast`), `kernels::fft::fft2c`, thermal normals from `rng`, readout tones by `degrade::{tone_table, add_tones}` (shared with `emi`), `|ifft2c|` (`project::{qmap_ulf, qmap_ulf_draws}`); operator constants (flip angle, thermal scale, EMI tones) read from the operator's signature in the shell | both renders within `1e-6` of their peak given the owner's normals and tone uniforms, worst measured 3.3e-7 (float32 maps) and 4.3e-7 (float64 maps) of the peak; float64 maps computed in float32 (owner: stage 1 in float64, narrowed to complex64 before the FFT); outputs new scalar images with the identity affine, as the owner; missing-map, T1-unit, `file_id`, complex and half-map errors as the owner's; GNL a no-op as the owner (no coefficients); `enable_maxwell` served where the operator's concomitant phase is exactly 0 (the transform's operator: `gz = 0`, no slice offset), any other refused by name; maps of different shapes refused by name; history as the owner's (no draw recorded); draws by distribution (per-sample stream keyed as the owner's generator), bytes independent of the thread count; plan options listed: the 17 operator options (`b0_source` included, parity at 0.3 to 7 T), while the torchio `include`, `exclude` and `copy` the shell takes stay refused by name (the stage does not read them) |
-| 60 | `Sim2RankDegradationTransform` | `sim2rank_degradation.py:62` | 6 | Rust stage | `degrade::apply` (the registry, core and twin sources, unchanged); `transforms::project::sim2rank` lays out `(C, W, H, D)` as the canonical `(D, C, PE, RO)` and draws `(theta, master seed)` per sample | `gibbs` (no draws, FFT) against the owner with `(theta, master)` injected: within `FFT_RTOL` 1e-6 of the image's peak, float32 and complex64, both PE axes (the kernel is not bitwise to the owner here: native `degrade_into` differs from `apply_registry_axis` by 5e-7); planned and refused ops raise by name, at construction and on apply; `seeding` other than `per_sample` and `input_keys` raise by name (not yet served); float64 refused by name; native draws fixed per sample, equal in distribution only; applied draws not returned |
+| 60 | `Sim2RankDegradationTransform` | `sim2rank_degradation.py:62` | 6 | Rust stage | `degrade::apply` (the registry, core and twin sources, unchanged); `transforms::project::sim2rank` lays out `(C, W, H, D)` as the canonical `(D, C, PE, RO)` and draws `(theta, master seed)` per sample | `gibbs` (no draws, FFT) against the owner with `(theta, master)` injected: within `FFT_RTOL` 1e-6 of the image's peak, float32 and complex64, both PE axes (the kernel is not bitwise to the owner here: native `degrade_into` differs from `apply_registry_axis` by 5e-7); `voxel_mm` from the image's affine spacing for every op that declares it (D64, D65 and the other voxel ops; `tests/unit/data/plane/project/test_sim2rank_voxel_mm.py`: D64 within `G_RTOL` 1e-5 and D65 within `PI_RTOL` 5e-4 of the owner given its injected kernel draws, `gradient_delay` within `FFT_RTOL`), a spacing that is not three positive sizes raising for every op as the owner's geometry does; planned and refused ops raise by name, at construction and on apply; `seeding` other than `per_sample` and `input_keys` raise by name (not yet served); float64 refused by name; native draws fixed per sample, equal in distribution only; applied draws not returned |
 | 61 | `DigitalTwinDegradation` | `tio_physics.py:501` | 6 | Rust stage | the shell reads a plan off the owner's twin (`plane/project/digital_twin_plan.py`: each enabled stage at `_get_effective_cf`, the twin's levels, the scanner profile's field scale, readout bandwidth, chemical-shift pixels, fat fraction and shift model); `degrade::apply_plan` runs the stages; `transforms::project::digital_twin` reads `kspace_raw` else `kspace`, `ifft2c`, plan, `fft2c`, writes `input` and an absent `target`, and runs a padded `acquired_extent` slice at its native size (`TwinProvider._run`) | each stage within its op bound plus one `FFT_RTOL` (1e-6, the twin's k-space pair that the plan does not share; `b0_distortion` 4x) given the owner's torch draws, 3 scanner profiles; the stage equals the owner's layout, FFT round trip and unpad/pad within `FFT_RTOL` of the peak given the same twin call; draws: one master seed per sample keyed (run seed, file id, slice), no pass index, equal in distribution only; refused by name: `per_pass`/`unseeded` seeding, `degradation_only=False` (markers, coil-map RSS), `motion_composite`, non-rigid motion, registry axes in `progressive_degradations`, `noise_covariance` other than white, `multislice_2d`/`volume_3d` profiles, a mask axis other than the PE axis, `magic_angle` with markers, a crop or window of an acquisition, an undersampling twin on a padded slice |
 
 Three chains on a subject of 16-coil `(16, 320, 320, 1)` complex64 `input` and `target`, maps,
@@ -928,6 +932,14 @@ Bindings: `coil_dropout_keep_into`, `coil_subset_keep_into`, `d50_dead_into`, `z
 `apply_coil_bases_into`, `espirit_maps_into`, `eigh_into`, `coil_gram_into`, `coil_mix_into`,
 `zca_whitener_into`; RSS reuses the existing `rss_into`. GIL released, overlap refused.
 
+D64 and D65 (inventory rows 64, 65) add three kernels: `linalg::inv` (the inverse of a small
+complex128 matrix, single and batched, binding `linalg_inv_batch`, against `torch.linalg.inv` within
+`64 n eps cond`), `coils::alias` (alias-set gather and scatter along PE) with `coils::sense` (g-factor
+and unfolding per set, float64), and `coils::maps_seeded` (the owner's seeded smooth maps in its
+float32 order). Measured on one compute node, 4 slices of 8 coils at 256 x 256, median of 5, ms per
+slice (owner on one torch thread; plane threads as stated): D64 69.1 owner, 36.1 plane at 1 thread,
+12.6 at 4; D65 116.9 owner, 75.7 plane at 1 thread, 25.9 at 4.
+
 | # | inventory row / owner | Rust | parity (worst measured) |
 |---|---|---|---|
 | 1 | `CoilDropout` keep set (`coil_subset.py:150`) | `dropout::dropout_keep_from` (owner's draws), `dropout_keep_stream` (`rng::Stream`) | bitwise given the draws; stream draws by distribution (fire rate) |
@@ -1018,8 +1030,10 @@ Inputs: what an owner takes as a kernel kwarg besides `x` and its options arrive
 (`coil_covariance`, `fat_fraction_map`). An op declares the names it reads; any other raises.
 `voxel_mm` is required by every op whose owner takes it (a test checks the set against the registry):
 `None` states the geometry has none (the owners' unit voxel), and a missing key raises, so a
-loader geometry's voxel size is never taken as 1 mm. The transform always builds `voxel_mm` from
-the affine (`sim2rank_degradation.py:203`), so a production caller passes it. Read today:
+loader geometry's voxel size is never taken as 1 mm. The Sim2Rank stage builds `voxel_mm` from
+the image's affine spacing as the owner (`sim2rank_degradation.py:203`), passes it to every op that
+declares it, and raises on a spacing that is not three positive sizes; it serves no other input
+(`input_keys` raises). Read today:
 
 | input | op | owner | shape |
 |---|---|---|---|
@@ -1116,8 +1130,8 @@ per-call `torch.Generator`, `ctl` its control stream (`seed + 0x5EED`), `global`
 | 61 | registry | through_plane_pve (D61) | — | — | — | — | refused: no 2-D slice implementation ("needs the slice axis D") |
 | 62 | registry | spin_history (D62) | — | — | — | — | refused: no 2-D slice implementation ("needs the slice axis") |
 | 63 | registry | off_resonance_slice_shift (D63) | — | — | — | — | refused: no 2-D slice implementation ("needs the slice axis") |
-| 64 | registry | gfactor_noise (D64) | v | img | g-factor map (`kernels/linalg`), normals | gen | planned: owner decision pending |
-| 65 | registry | pi_residual_aliasing (D65) | v | img | SENSE (`kernels/linalg`) | gen | planned (multicoil): owner decision pending |
+| 64 | registry | gfactor_noise (D64) | v | img | `coils::sense::Sense::gfactor` on `coils::alias` sets along PE (`R_slice = 1`: a slice has no slice/kz acceleration), float64 solve by `linalg::inv`, seeded maps `coils::maps_seeded` or the `coil_maps` input, `coil_covariance` input (real, inverted once), `noise::{signal_levels, normal_pair}` (`degrade/sense.rs`); `acceleration` is a list option (`Opt::List`) | gen: `csm` 8 uniforms per coil and sample, `re`/`im` as `per_sample_normal_pair`, drawn before the θ <= 0 shortcut | ported (noise term within 1.8e-6 of the owner given its draws, bound `G_RTOL` 1e-5: the owner solves in complex64; θ <= 0 bitwise; a complex `coil_covariance` refused by name; `voxel_mm` required) |
+| 65 | registry | pi_residual_aliasing (D65) | v | img | as 64, `Sense::unfold_difference` (unfoldings with `S (1 + eps)` and `S`), `smooth::smooth_field` per coil (`degrade/sense_pi.rs`); multicoil | gen: `csm` as 64, `eps` 16 uniforms per coil and sample | ported (residual within 8.0e-5 of the owner's residual given its draws, bound `PI_RTOL` 5e-4: a difference of two float32 unfoldings of size eps; θ <= 0 bitwise) |
 | 66 | registry | cs_recon_artifacts (D66) | vii | img | `undersample::{band_budget, weighted_outer}` (shared with vd_cartesian), `kernels::haar` (new), `UnitPlan` pair, `noise::signal_levels` | gen: one weighted line draw per call (`lines`) | ported (1.2e-6, `(iterations + 1) FFT_RTOL`) |
 | 67 | registry | recon_apodization (D67) | ii | k | FFT, separable hamming/hann/fermi window | none | ported |
 | 68 | registry | zero_fill_interp (D68) | ii | k | FFT, central box | none | ported |
@@ -1223,7 +1237,7 @@ k-space window path. Byte differential: 0 existing cases moved.
 For the planned rows the primitives and draws columns come from the inventory's static scan and a
 grep of the RNG calls per kernel module, not from reading each kernel: check a row before relying on it.
 
-Totals: 85 ported, 2 planned, 5 refused, 0 out of scope.
+Totals: 87 ported, 0 planned, 5 refused, 0 out of scope.
 
 ### Parity of the ported pairs (`tests/test_degrade_signal.py`)
 

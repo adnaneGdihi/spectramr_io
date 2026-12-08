@@ -5,7 +5,8 @@ use super::super::super::rng::Stream;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::super::sample::{Domain as ImageDomain, Image, Kind};
-use super::super::stage::{DrawKey, Select, Stage, StageCtx};
+use super::super::stage::{Select, Stage};
+use super::super::testkit::ctx;
 use super::acquired::AcquiredMeasurement;
 use super::espirit_stage::EspiritSensitivity;
 use super::kspace_norm::normalized;
@@ -30,12 +31,7 @@ fn subject(name: &str, data: Array<'static>) -> Subject<'static> {
 }
 
 fn apply(stage: &dyn Stage, mut s: Subject<'static>) -> String {
-    let key = DrawKey {
-        root: "7".into(),
-        pass: 0,
-        sample: "s".into(),
-    };
-    let e = stage.apply(&mut s, &mut StageCtx::new(Ok(key), 0, 1));
+    let e = stage.apply(&mut s, &mut ctx(true, 1));
     e.unwrap_err().to_string()
 }
 
@@ -113,13 +109,8 @@ fn smart_geometric_refuses_empty_planes_and_unserved_dtypes() {
     assert!(e.contains("not torch.int16"), "{e}");
     let x = Array::owned::<f32>(&[0, 3, 3, 1], vec![]).unwrap();
     let mut s = subject("input", x);
-    let key = DrawKey {
-        root: "7".into(),
-        pass: 0,
-        sample: "s".into(),
-    };
     SmartGeometric { target: [5, 2] }
-        .apply(&mut s, &mut StageCtx::new(Ok(key), 0, 2))
+        .apply(&mut s, &mut ctx(true, 2))
         .unwrap();
     assert_eq!(s.image("input").unwrap().data().shape(), &[0, 5, 2, 1]);
 }
@@ -187,8 +178,10 @@ fn synthetic_marker_refuses_a_draw_outside_a_draw_scope() {
         "scan".into(),
     ));
     s.insert("file_id".into(), id);
-    let mut ctx = StageCtx::new(Err(super::super::stage::Missing::Scope), 0, 1);
-    let e = stage.apply(&mut s, &mut ctx).unwrap_err().to_string();
+    let e = stage
+        .apply(&mut s, &mut ctx(false, 1))
+        .unwrap_err()
+        .to_string();
     assert!(
         e.contains("synthetic_marker draws random parameters"),
         "{e}"
@@ -212,10 +205,31 @@ fn resolution_refuses_a_draw_outside_a_draw_scope() {
         "scan".into(),
     ));
     s.insert("file_id".into(), id);
-    let mut ctx = StageCtx::new(Err(super::super::stage::Missing::Scope), 0, 1);
-    let e = stage.apply(&mut s, &mut ctx).unwrap_err().to_string();
+    let e = stage
+        .apply(&mut s, &mut ctx(false, 1))
+        .unwrap_err()
+        .to_string();
     assert!(
         e.contains("resolution_degradation draws random parameters"),
+        "{e}"
+    );
+}
+
+#[test]
+fn the_acs_domain_refuses_a_phase_encode_axis_other_than_minus_one_or_two() {
+    for bad in [0, 1, -3, 2] {
+        let e = Domain::parse("acs", Some(bad)).err().unwrap().to_string();
+        assert!(e.contains(&format!("must be -1 or -2, got {bad}")), "{e}");
+    }
+    let rows = |pe| Domain::parse("acs", pe).ok().unwrap() == Domain::Acs { rows: true };
+    assert!(rows(Some(-2)));
+    assert!(!rows(Some(-1)));
+    assert!(Domain::parse("kspace", Some(0)).is_ok());
+    assert!(Domain::parse("kspace", None).is_ok());
+    assert!(Domain::parse("acs_window", None).is_ok());
+    let e = Domain::parse("acs", None).err().unwrap().to_string();
+    assert!(
+        e.contains("phase_encode_axis") && e.contains("got None"),
         "{e}"
     );
 }
