@@ -123,6 +123,22 @@ impl Refusal {
         }
     }
 
+    /// An owner check's `Error` reached while building a stage, its class and text kept; a class
+    /// with no `Class` (`Skip`, `MklUnavailable`) is a runtime refusal.
+    pub fn of_error(e: Error) -> Self {
+        let (class, text) = match e {
+            Error::Io(m) => (Class::Io, m),
+            Error::Value(m) => (Class::Value, m),
+            Error::Index(m) => (Class::Index, m),
+            Error::Key(m) => (Class::Key, m),
+            Error::Type(m) => (Class::Type, m),
+            Error::Unsupported(m) => (Class::NotImplemented, m),
+            Error::Overflow(m) => (Class::Overflow, m),
+            Error::Runtime(m) | Error::Skip(m) | Error::MklUnavailable(m) => (Class::Runtime, m),
+        };
+        Refusal::owner(class, text)
+    }
+
     pub fn class(&self) -> Class {
         match self {
             Refusal::UnknownName { .. }

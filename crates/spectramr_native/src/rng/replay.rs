@@ -14,7 +14,9 @@ pub type Legal = &'static [(&'static str, &'static [&'static str])];
 /// through `DrawScope::replayed_as` (`transforms/project/tests_replay.rs` consumes every one).
 pub const REPLAYABLE: Legal = &[
     ("CoilDropout", &["keep"]),
+    ("DigitalTwinDegradation", &["master_seed"]),
     ("FrameDropoutTransform", &["keep"]),
+    ("JointKSpaceImageRotation", &["angle", "shift"]),
     ("PhaseShiftTransform", &["shift"]),
     ("RandomB0Distortion", &["field", "noise", "u"]),
     ("RandomBrightness", &["factors"]),
@@ -23,6 +25,10 @@ pub const REPLAYABLE: Legal = &[
     ("RandomRicianNoise", &["fields"]),
     ("ResolutionDegradation", &["indices"]),
     ("RetrospectiveImageUndersampling", &["mask"]),
+    (
+        "Sim2RankDegradationTransform",
+        &["draws", "master_seed", "theta"],
+    ),
     ("SyntheticLesionTransform", &["lesions"]),
     ("SyntheticMarkerTransform", &["centres"]),
     ("TemporalFlipTransform", &["u"]),

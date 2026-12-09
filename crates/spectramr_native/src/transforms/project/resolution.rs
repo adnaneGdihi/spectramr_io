@@ -56,15 +56,15 @@ impl StageSpec for ResolutionDegradation {
         ],
     };
 
-    /// One `SliceProfileTransform(decimate=False)` per thickness; the owner reads `profile` only
-    /// through those, so no thickness leaves it unread.
+    /// One `SliceProfileTransform(decimate=False)` per thickness; the owner validates `profile`
+    /// only through those, so no thickness leaves any name unrefused.
     fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
         let thicknesses = a.numbers("thicknesses")?;
         let keys: Vec<String> = a.texts("keys")?.into_iter().map(str::to_owned).collect();
+        let name = a.text("profile")?;
         let p = match thicknesses.is_empty() {
             true => Profile::SincGauss,
             false => {
-                let name = a.text("profile")?;
                 Profile::parse(name).ok_or_else(|| {
                     Refusal::owner(
                         Class::Value,

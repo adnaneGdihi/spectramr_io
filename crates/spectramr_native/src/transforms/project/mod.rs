@@ -21,6 +21,7 @@ mod combine_spec;
 #[cfg(test)]
 mod combine_spec_tests;
 pub mod compress;
+pub mod degrade_spec;
 pub mod digital_twin;
 pub mod espirit_run;
 pub mod espirit_stage;
@@ -98,6 +99,8 @@ mod tests_replay;
 mod tests_replay_cases;
 #[cfg(test)]
 mod tests_replay_cases_b;
+#[cfg(test)]
+mod tests_replay_cases_c;
 #[cfg(test)]
 mod tests_sim2rank;
 #[cfg(test)]

@@ -28,13 +28,16 @@ use super::project::checks_b::{
 use super::project::checks_c::{ComplementaryRepMaskingCheck, MetaTaskUndersampleCheck};
 use super::project::coils_spec::{CoilDropoutStage, CoilSubsetStage};
 use super::project::combine::CoilCombine;
+use super::project::digital_twin::DigitalTwin;
 use super::project::intensity_aug::{Brightness, Contrast, RicianNoise};
+use super::project::joint_rotation::JointRotation;
 use super::project::kept::KeptMeasurementCheck;
 use super::project::lesion::SyntheticLesion;
 use super::project::marker::SyntheticMarker;
 use super::project::motion_blur::MotionBlur;
 use super::project::resample_ref::ResampleToReference;
 use super::project::resolution::ResolutionDegradation as ResolutionStage;
+use super::project::sim2rank::Sim2Rank;
 use super::project::temporal::{FrameDropout, PhaseShift, TemporalFlip};
 use super::project::undersample::ImageUndersampling;
 use super::stage::artifacts::{Ghosting, RandomGhosting, RandomSpike, Spike};
@@ -238,7 +241,7 @@ stages! {
     "SyntheticMarkerTransform" => SyntheticMarkerTransform listed (["num_markers", "sigma_px", "amplitude", "seed", "run_seed"], SyntheticMarker),
     "SyntheticLesionTransform" => SyntheticLesionTransform listed (["lesion_type", "n_lesions", "radius_voxels", "intensity_jitter", "keys", "require_tissue_params", "seed", "run_seed"], SyntheticLesion),
     "GraphEncodingTransform" => GraphEncodingTransform,
-    "JointKSpaceImageRotation" => JointKSpaceImageRotation,
+    "JointKSpaceImageRotation" => JointKSpaceImageRotation call JointRotation,
     "OperatorConsistentAugmentation" => OperatorConsistentAugmentation,
     "HardwareUnwarp" => HardwareUnwarp,
     "SimulateULFFromQMaps" => SimulateULFFromQMaps names ["b0_source", "b0_target", "rho_map", "t1_map", "t2_map", "output_image", "render_target", "target_image", "beta", "gamma_t2", "tr", "te", "enable_noise", "enable_emi", "enable_gnl", "enable_maxwell", "run_seed"],
@@ -254,8 +257,8 @@ stages! {
     "SliceProfileTransform" => SliceProfileTransform check SliceProfileTransformCheck,
     "ResolutionDegradation" => ResolutionDegradation check_call (ResolutionDegradationCheck, ResolutionStage),
     "SmartGeometricStandardization" => SmartGeometricStandardization,
-    "Sim2RankDegradationTransform" => Sim2RankDegradation names ["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"],
-    "DigitalTwinDegradation" => DigitalTwinDegradation,
+    "Sim2RankDegradationTransform" => Sim2RankDegradation listed (["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"], Sim2Rank),
+    "DigitalTwinDegradation" => DigitalTwinDegradation call DigitalTwin,
     "MetaTaskUndersample" => MetaTaskUndersample check MetaTaskUndersampleCheck;
     "coil_whitening" => CoilWhitening,
     "svd_coil_compression" => SVDCoilCompressionOnInput,

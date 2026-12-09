@@ -1,5 +1,5 @@
-//! Project stages past `stage_args_project_b` (family 6 and `SmartGeometricStandardization`),
-//! by class name.
+//! Project stages past `stage_args_project_b` (the family-6 arms without draws and
+//! `SmartGeometricStandardization`), by class name.
 //! Peak memory: the stage arguments.
 
 use super::super::super::transforms::project::graph_encoding::GraphEncoding;
@@ -9,16 +9,10 @@ use super::super::super::transforms::project::slice_profile::{Profile, SliceProf
 use super::super::super::transforms::project::smart_geometric::SmartGeometric;
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
-use super::stage_args_project_check::known_keys;
 use super::stages::Plan;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-
-/// A misspelt parity key must raise, not fall back to the stage's own draws.
-fn given_keys(kind: &str, o: Option<&Bound<'_, PyDict>>, allowed: &[&str]) -> PyResult<()> {
-    o.map_or(Ok(()), |o| known_keys(kind, o, allowed))
-}
 
 fn profile(name: &str) -> PyResult<Profile> {
     Profile::parse(name).ok_or_else(|| {
@@ -82,14 +76,6 @@ pub fn stage<'py>(
                 ))
             })?;
             Box::new(SmartGeometric { target })
-        }
-        K::Sim2RankDegradation => {
-            given_keys(kind, o, &["theta", "master_seed", "draws"])?;
-            Box::new(super::stage_args_sim2rank::sim2rank(op, o)?)
-        }
-        K::DigitalTwinDegradation => {
-            given_keys(kind, o, &["master_seed"])?;
-            Box::new(super::stage_args_digital_twin::digital_twin(op, o)?)
         }
         _ => return super::stage_args_project_d::stage(kind, sk, op, o),
     })
