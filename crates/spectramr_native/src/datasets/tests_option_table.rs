@@ -1,12 +1,19 @@
 //! `plane_spec/dataset_option_table.py` is the `sources!` table rendered: current when it equals
 //! the render, and a planted change to a spec (an option dropped, a required flag flipped, a type
-//! changed, a source added) makes the comparison name the first line that differs.
+//! changed, a source added) makes the comparison name the first line that differs. A row's head
+//! stage adds exactly its `per_arm` options as `head.<Stage>.<option>`, typed by the stage's spec.
 
+use super::super::plan::heads::stage_spec;
 use super::super::sample::args::{Spec, Ty};
-use super::kinds::ALIASES;
+use super::heads::Head;
+use super::kinds::{ALIASES, Alias};
 use super::options::{COMPUTE, PRECISION, opt, req};
 use super::sources::{SOURCES, Source};
-use super::sources_py::{PATH, render};
+use super::sources_py::{PATH, render as render_with};
+
+fn render(rows: &[Source], aliases: &[Alias]) -> String {
+    render_with(rows, aliases, stage_spec)
+}
 
 /// The first line where `file` differs from `want`, or `None`.
 fn stale(file: &str, want: &str) -> Option<String> {
@@ -121,4 +128,57 @@ fn a_source_added_to_the_table_makes_the_file_stale() {
         ..SOURCES[0]
     });
     assert!(stale(&file, &render(&longer, ALIASES)).is_some());
+}
+
+/// The lines `render` gives `name`, up to its closing `),`.
+fn section<'t>(text: &'t str, name: &str) -> &'t str {
+    let start = text
+        .find(&format!("    \"{name}\": ("))
+        .unwrap_or_else(|| panic!("{name} is not listed"));
+    let end = text[start..]
+        .find("    ),")
+        .map_or(text.len(), |e| start + e);
+    &text[start..end]
+}
+
+#[test]
+fn a_kind_with_a_head_lists_its_stage_options_and_so_does_each_of_its_aliases() {
+    let headed: Vec<Source> = SOURCES
+        .iter()
+        .map(|s| {
+            if s.name == "volume" {
+                Source {
+                    head: &[Head {
+                        stage: "ZNormalization",
+                        fixed: &[],
+                        options: &[("masked", "precision")],
+                        per_arm: &["include"],
+                    }],
+                    ..*s
+                }
+            } else {
+                *s
+            }
+        })
+        .collect();
+    let text = render(&headed, ALIASES);
+    let include = "(\"head.ZNormalization.include\", True, \"texts?\"),";
+    let aliases: Vec<&str> = ALIASES
+        .iter()
+        .filter(|a| a.kind == "volume")
+        .map(|a| a.spec.name)
+        .collect();
+    assert!(aliases.contains(&"bids_paired"));
+    for name in std::iter::once("volume").chain(aliases) {
+        let lines = section(&text, name);
+        assert!(lines.contains(include), "{name}: {lines}");
+        // Exactly `per_arm`: the stage also reads these, and no arm may give them.
+        for other in ["exclude", "masked", "masks"] {
+            let line = format!("head.ZNormalization.{other}");
+            assert!(!lines.contains(&line), "{name}: {lines}");
+        }
+    }
+    // A kind without the head, and its aliases, list none.
+    assert!(!section(&text, "m4raw_repetition").contains("head."));
+    assert!(stale(&render(SOURCES, ALIASES), &text).is_some());
 }

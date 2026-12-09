@@ -1,10 +1,12 @@
 //! The Python mirror of the `sources!` table, `plane_spec/dataset_option_table.py`: each kind's
-//! and each old name's options in spec order with whether each is required and its type, and the
-//! kind and member each old name builds. The file is rendered here and only here, so the option
-//! lists the Python plan builders know cannot drift from the specs; `tests_option_table` fails on
-//! a stale file and rewrites it under `SPECTRAMR_BLESS=1`.
+//! and each old name's options in spec order with whether each is required and its type, then per
+//! head stage of its kind the options its row lists as `per_arm`, as `head.<Stage>.<option>` typed
+//! by that stage's own `Spec` (the stage may read others, for another mount, that no arm may give),
+//! and the kind and member each old name builds. The file is rendered here and only here, so the
+//! option lists the Python plan builders know cannot drift from the specs; `tests_option_table`
+//! fails on a stale file and rewrites it under `SPECTRAMR_BLESS=1`.
 
-use super::super::sample::args::Ty;
+use super::super::sample::args::{Opt, Spec, Ty};
 use super::kinds::Alias;
 use super::sources::{Source, listing_of};
 use std::fmt::Write;
@@ -48,18 +50,61 @@ fn ty(t: Ty) -> String {
     }
 }
 
+/// A stage's spec by name; `datasets/` names no stage, so the caller resolves it (`plan::heads`).
+pub type StageSpecOf = fn(&str) -> Option<&'static Spec>;
+
+fn line(out: &mut String, name: &str, required: bool, t: Ty) {
+    let required = if required { "True" } else { "False" };
+    let _ = writeln!(out, "        (\"{name}\", {required}, \"{}\"),", ty(t));
+}
+
+/// The `head.<Stage>.<option>` options of `r`'s heads: exactly each head's `per_arm`, typed by
+/// the stage's spec. A head naming no stage, or a per-arm option its stage does not read, panics
+/// (`plan::heads::head_fault` names it first).
+fn head_options(r: &Source, stage_spec: StageSpecOf) -> Vec<(String, Opt)> {
+    let mut out = Vec::new();
+    for h in r.head {
+        let spec = stage_spec(h.stage)
+            .unwrap_or_else(|| panic!("source {:?} head {:?} names no stage", r.name, h.stage));
+        for name in h.per_arm {
+            let o = spec
+                .options
+                .iter()
+                .find(|o| o.name == *name)
+                .unwrap_or_else(|| {
+                    panic!("source {:?} head {:?} reads no {name:?}", r.name, h.stage)
+                });
+            out.push((format!("head.{}.{name}", h.stage), *o));
+        }
+    }
+    out
+}
+
+/// The row a listed name builds: itself, or an alias's kind.
+fn row_of<'r>(rows: &'r [Source], aliases: &[Alias], name: &str) -> Option<&'r Source> {
+    let kind = aliases
+        .iter()
+        .find(|a| a.spec.name == name)
+        .map_or(name, |a| a.kind);
+    rows.iter().find(|r| r.name == kind)
+}
+
 /// The file's text for `rows` and `aliases`.
-pub fn render(rows: &[Source], aliases: &[Alias]) -> String {
+pub fn render(rows: &[Source], aliases: &[Alias], stage_spec: StageSpecOf) -> String {
     let mut out = String::from(HEAD);
     for (name, options) in listing_of(rows, aliases) {
-        if options.is_empty() {
+        let heads =
+            row_of(rows, aliases, name).map_or_else(Vec::new, |r| head_options(r, stage_spec));
+        if options.is_empty() && heads.is_empty() {
             let _ = writeln!(out, "    \"{name}\": (),");
             continue;
         }
         let _ = writeln!(out, "    \"{name}\": (");
         for (o, required, t) in options {
-            let required = if required { "True" } else { "False" };
-            let _ = writeln!(out, "        (\"{o}\", {required}, \"{}\"),", ty(t));
+            line(&mut out, o, required, t);
+        }
+        for (o, opt) in &heads {
+            line(&mut out, o, opt.required, opt.ty);
         }
         out.push_str("    ),\n");
     }
