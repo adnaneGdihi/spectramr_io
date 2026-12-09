@@ -10,11 +10,14 @@
 //! (`twin.rs`); no master seed and a native draw raises. Equivalence: each stage's own (`twin.rs`).
 
 use super::super::core::error::{Error, Result};
+use super::super::core::meta::Meta;
 use super::super::rng::{DrawId, Item};
-use super::twin::{self, ORDER};
-use super::twin_kwargs::LEVELS;
-use super::twin_levels::EXTRAS;
-use super::{C32, Ctx, Draws, Inputs, Opt, Pool};
+use super::op;
+use super::twin;
+use super::twin_kwargs::{SPEC, declared, unread};
+use super::twin_levels::Levels;
+use super::twin_stage::{ORDER, Stage};
+use super::{C32, Ctx, Draws, Inputs, Pool};
 
 /// What one planned twin call runs.
 pub struct TwinPlan {
@@ -22,13 +25,12 @@ pub struct TwinPlan {
     pub stages: Vec<(String, f64)>,
     /// The twin's levels by name: the kwargs of `twin_kwargs::LEVELS`, `magic_angle_tissue_class`
     /// and the plan-only names of `twin_levels::EXTRAS`.
-    pub levels: Vec<(String, Opt)>,
+    pub levels: Vec<(String, Meta)>,
 }
 
+/// A level a plan may set: a name of [`SPEC`] other than the kwargs no stage reads.
 fn known(level: &str) -> bool {
-    LEVELS.iter().any(|(k, _)| *k == level)
-        || EXTRAS.contains(&level)
-        || level == "magic_angle_tissue_class"
+    declared(level) && unread().all(|k| k != level)
 }
 
 impl TwinPlan {
@@ -65,8 +67,8 @@ impl TwinPlan {
         }
         let level = |n: &str| self.levels.iter().find(|(k, _)| k == n).map(|(_, v)| v);
         let num = |n: &str, d: f64| match level(n) {
-            Some(Opt::Num(v)) => *v,
-            Some(Opt::Int(v)) => *v as f64,
+            Some(Meta::Float(v)) => *v,
+            Some(Meta::Int(v)) => *v as f64,
             _ => d,
         };
         let (accel, cf) = (num("acceleration", 4.0), num("center_fraction", 0.08));
@@ -102,6 +104,7 @@ pub fn apply_plan(
         )));
     }
     plan.check(shape[2])?;
+    let lv = op::bind(&SPEC, &plan.levels, Levels::read)?;
     let stream = master_seed
         .map(|m| {
             DrawId::Axis {
@@ -117,11 +120,12 @@ pub fn apply_plan(
         stream,
         threads: threads.max(1),
         pool: Pool::Call,
-        opts: &plan.levels,
         draws,
         inputs: &inputs,
     };
-    let sched: Vec<(&str, f64)> = plan.stages.iter().map(|(s, t)| (s.as_str(), *t)).collect();
-    twin::run(&ctx, &sched, x, out)?;
+    let sched = (plan.stages.iter())
+        .map(|(s, t)| Ok((Stage::of(s)?, *t)))
+        .collect::<Result<Vec<_>>>()?;
+    twin::run(&ctx, &lv, &sched, x, out)?;
     draws.check_used()
 }

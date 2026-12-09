@@ -44,6 +44,9 @@ mod metal;
 mod motion;
 mod noise;
 mod offres;
+mod op;
+mod op_macros;
+mod op_read;
 mod phase;
 mod receive;
 mod regional;
@@ -66,6 +69,8 @@ mod tests_lines;
 #[cfg(test)]
 mod tests_offres;
 #[cfg(test)]
+mod tests_op;
+#[cfg(test)]
 mod tests_ops;
 #[cfg(test)]
 mod tests_pool;
@@ -79,6 +84,7 @@ mod twin;
 mod twin_kwargs;
 mod twin_levels;
 mod twin_plan;
+mod twin_stage;
 mod undersample;
 mod warp;
 mod windows;
@@ -88,6 +94,7 @@ pub use interference::{add_tones, tone_table};
 pub use warp::rotation_grid;
 
 use super::core::error::{Error, Result};
+use super::core::meta::Meta;
 use super::rng::{DrawId, Item, Stream};
 use num_complex::Complex;
 
@@ -157,47 +164,13 @@ pub struct Call<'a> {
     pub chain: &'a [&'a str],
 }
 
-/// An axis kwarg's value: a number, a string (an enumerated option) or Python's `None`.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Opt {
-    Num(f64),
-    /// A Python `int`, kept apart for the owners' `isinstance(v, int)` checks.
-    Int(i64),
-    /// A Python `bool`: an `int` to every reader except the checks whose owner refuses one
-    /// (`isinstance(v, bool)`: `check_positive`, `_positive`, the TSE train length).
-    Bool(bool),
-    Str(String),
-    Null,
-    /// A Python list or tuple of the above (`acceleration`).
-    List(Vec<Opt>),
-}
-
-impl Opt {
-    /// Python's `repr` of the value, for messages that quote the owner's.
-    pub fn py_repr(&self) -> String {
-        match self {
-            Opt::List(v) => {
-                let items: Vec<String> = v.iter().map(Opt::py_repr).collect();
-                format!("({})", items.join(", "))
-            }
-            Opt::Num(v) if v.is_finite() && v.fract() == 0.0 => format!("{v:.1}"),
-            Opt::Num(v) => format!("{v}"),
-            Opt::Int(v) => format!("{v}"),
-            Opt::Bool(b) => (if *b { "True" } else { "False" }).to_owned(),
-            Opt::Str(v) => format!("{v:?}").replace('"', "'"),
-            Opt::Null => "None".to_owned(),
-        }
-    }
-}
-
-/// What a kernel reads: geometry, θ, its options and its draws.
+/// What a kernel reads: geometry, θ, its draws and its inputs; its options are its op's struct.
 pub struct Ctx<'a> {
     pub shape: [usize; 4],
     pub theta: f64,
     stream: Option<Stream>,
     pub threads: usize,
     pub pool: Pool,
-    opts: &'a [(String, Opt)],
     pub draws: &'a Draws,
     pub inputs: &'a Inputs,
 }
@@ -206,128 +179,6 @@ impl Ctx<'_> {
     /// The draw scope's stream. A random draw outside a scope raises: there is no fallback stream.
     pub fn stream(&self) -> Result<Stream> {
         self.stream.ok_or_else(draws::outside_scope)
-    }
-
-    fn find(&self, name: &str) -> Option<&Opt> {
-        self.opts.iter().find(|(k, _)| k == name).map(|(_, v)| v)
-    }
-
-    fn wrong(name: &str, want: &str, v: &Opt) -> Error {
-        Error::Type(format!("option {name:?} must be {want}, got {v:?}"))
-    }
-
-    /// Whether `name` was given as a Python `bool` (refused where the owner checks for one).
-    pub fn is_bool(&self, name: &str) -> bool {
-        matches!(self.find(name), Some(Opt::Bool(_)))
-    }
-
-    /// The option `name` as given, for checks that quote the owner's `repr`.
-    pub fn opt_raw(&self, name: &str) -> Option<&Opt> {
-        self.find(name)
-    }
-
-    /// The number `name` when given.
-    pub fn opt_given(&self, name: &str) -> Result<Option<f64>> {
-        match self.find(name) {
-            None => Ok(None),
-            Some(Opt::Num(v)) => Ok(Some(*v)),
-            Some(Opt::Int(v)) => Ok(Some(*v as f64)),
-            Some(Opt::Bool(b)) => Ok(Some(f64::from(u8::from(*b)))),
-            Some(v) => Err(Self::wrong(name, "a number", v)),
-        }
-    }
-
-    /// The number `name`, or the owner's default.
-    pub fn opt(&self, name: &str, default: f64) -> Result<f64> {
-        Ok(self.opt_given(name)?.unwrap_or(default))
-    }
-
-    /// The number `name`, `None` when absent or given as `None`.
-    pub fn opt_nullable(&self, name: &str) -> Result<Option<f64>> {
-        match self.find(name) {
-            Some(Opt::Null) => Ok(None),
-            _ => self.opt_given(name),
-        }
-    }
-
-    /// The number `name`, or the owner's default when absent or `None`.
-    pub fn opt_or_none(&self, name: &str, default: f64) -> Result<f64> {
-        match self.find(name) {
-            Some(Opt::Null) => Ok(default),
-            _ => self.opt(name, default),
-        }
-    }
-
-    /// The Python `int` `name` (default when absent); `Err(value)` when given as anything else.
-    pub fn opt_int(&self, name: &str, default: i64) -> std::result::Result<i64, &Opt> {
-        match self.find(name) {
-            None => Ok(default),
-            Some(Opt::Int(v)) => Ok(*v),
-            Some(Opt::Bool(b)) => Ok(i64::from(*b)),
-            Some(v) => Err(v),
-        }
-    }
-
-    /// The string `name`, or the owner's default.
-    pub fn opt_str<'s>(&'s self, name: &str, default: &'s str) -> Result<&'s str> {
-        match self.find(name) {
-            None => Ok(default),
-            Some(Opt::Str(v)) => Ok(v),
-            Some(v) => Err(Self::wrong(name, "a string", v)),
-        }
-    }
-
-    /// The string `name`, or the owner's default when absent or `None`.
-    pub fn opt_name<'s>(&'s self, name: &str, default: &'s str) -> Result<&'s str> {
-        match self.find(name) {
-            Some(Opt::Null) => Ok(default),
-            _ => self.opt_str(name, default),
-        }
-    }
-
-    /// The count `name` (a non-negative integer), `None` when absent or `None`.
-    pub fn opt_count(&self, name: &str) -> Result<Option<usize>> {
-        match self.find(name) {
-            None | Some(Opt::Null) => Ok(None),
-            Some(Opt::Num(v)) if *v >= 0.0 && v.fract() == 0.0 => Ok(Some(*v as usize)),
-            Some(Opt::Int(v)) if *v >= 0 => Ok(Some(*v as usize)),
-            Some(Opt::Bool(b)) => Ok(Some(usize::from(*b))),
-            Some(v) => Err(Self::wrong(name, "a non-negative integer or None", v)),
-        }
-    }
-
-    /// `(override, endpoint)`: the θ-scaled `over` when given, and the θ = 1 `endpoint` (default
-    /// `default`); both given with a changed endpoint raises, as `reject_override_with_endpoint`.
-    pub fn endpoint_override(
-        &self,
-        axis: &str,
-        over: &str,
-        endpoint: &str,
-        default: f64,
-    ) -> Result<(Option<f64>, f64)> {
-        let (given, value) = (self.opt_given(over)?, self.opt(endpoint, default)?);
-        if given.is_some() && value != default {
-            return Err(Error::Value(format!(
-                "{axis}: {over} (the theta-scaled value itself) and {endpoint}={value:?} \
-                 (a non-default theta=1 endpoint) cannot be combined; pass one"
-            )));
-        }
-        Ok((given, value))
-    }
-
-    /// Python's `str` of the option `name` as given (`default` when absent), for messages that
-    /// format the value with `{}` rather than `!r` (`nan`, `inf` as Python writes them).
-    pub fn shown(&self, name: &str, default: f64) -> String {
-        let num = |v: f64| match v {
-            v if v.is_nan() => "nan".to_owned(),
-            v if v.is_infinite() => (if v > 0.0 { "inf" } else { "-inf" }).to_owned(),
-            v => Opt::Num(v).py_repr(),
-        };
-        match self.find(name) {
-            None => num(default),
-            Some(Opt::Num(v)) => num(*v),
-            Some(o) => o.py_repr(),
-        }
     }
 
     /// Elements of one sample, `C * H * W`.
@@ -393,15 +244,17 @@ pub fn apply(
     call: &Call,
     x: Data,
     out: DataMut,
-    opts: &[(String, Opt)],
+    opts: &[(String, Meta)],
     draws: &Draws,
     inputs: &Inputs,
 ) -> Result<()> {
     let op = table::lookup(call.source, call.name)?;
     check_io(call.shape, &x, &out)?;
+    // A map or array value is refused where options enter (`degrade_spec::opts_of`, the
+    // binding's `opt_of`); only `acceleration` may be a list.
     if let Some((k, _)) = opts
         .iter()
-        .find(|(k, v)| matches!(v, Opt::List(_)) && k != "acceleration")
+        .find(|(k, v)| k != "acceleration" && matches!(v, Meta::List(_) | Meta::Tuple(_)))
     {
         return Err(Error::Type(format!(
             "option {k:?} must be a number, a string, a bool or None"
@@ -428,7 +281,7 @@ pub fn apply(
                 call.name
             )));
         }
-        if !op.opts.contains(&k.as_str()) {
+        if !op.names().contains(&k.as_str()) {
             return Err(Error::Type(format!(
                 "axis {:?} rejects axis_kwargs [{k:?}]: unexpected keyword argument {k:?}",
                 call.name
@@ -479,21 +332,17 @@ pub fn apply(
         },
         threads: call.threads.max(1),
         pool,
-        opts,
         draws,
         inputs,
     };
     match op.kernel {
-        table::Kernel::Complex(f) => domain::run_complex(&ctx, f, x, out),
-        table::Kernel::Magnitude(f) => domain::run_magnitude(&ctx, f, x, out),
-        table::Kernel::Core(f) => domain::run_core(&ctx, f, x, out),
-        table::Kernel::CoreGather(f) => domain::run_core_gather(&ctx, f, x, out),
-        table::Kernel::Gather(f) => domain::run_gather(&ctx, f, x, out),
+        table::Kernel::Bound(b) => b.apply(&ctx, opts, x, out),
         table::Kernel::Twin => {
             let stages: Vec<&str> = std::iter::once(call.name)
                 .chain(call.chain.iter().copied())
                 .collect();
-            domain::run_gather(&ctx, |c, x, o| twin::chain(c, &stages, x, o), x, out)
+            let lv = op::bind(&twin_kwargs::SPEC, opts, twin_levels::Levels::read)?;
+            domain::run_gather(&ctx, |c, x, o| twin::chain(c, &lv, &stages, x, o), x, out)
         }
     }?;
     draws.check_used()
