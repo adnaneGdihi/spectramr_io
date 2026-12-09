@@ -184,14 +184,19 @@ fn a_kind_with_a_head_lists_its_stage_options_and_so_does_each_of_its_aliases() 
 }
 
 #[test]
-fn fastmri_is_the_one_kind_with_a_head_and_its_aliases_list_the_same_options() {
+fn the_headed_rows_are_pinned_and_fastmris_aliases_list_the_same_options() {
     let headed: Vec<(&str, &str)> = SOURCES
         .iter()
         .flat_map(|s| s.head.iter().map(move |h| (s.name, h.stage)))
         .collect();
     assert_eq!(
         headed,
-        [("universal_fastmri_h5", "CoilCombineTransform")],
+        [
+            ("universal_fastmri_h5", "CoilCombineTransform"),
+            ("bart_kspace", "CoilCombineTransform"),
+            ("bart_kspace", "SlabToChannel"),
+            ("bart_kspace", "DoubleAngleB1"),
+        ],
         "update this test: the rows declaring a head changed"
     );
     let real = render(SOURCES, ALIASES);
