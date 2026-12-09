@@ -2,7 +2,8 @@
 //! forwarded under the stage's name, an index option only a head reads kept from the family, a
 //! `head.` option for an undeclared stage and a malformed one raising at index build naming the
 //! source and the stage, a pinned option given first and refused per arm, and a row declaring a
-//! stage or an option twice.
+//! stage or an option twice; a `head.` option outside the row's `per_arm` refused naming source,
+//! stage and option, and a per-arm option listed twice, or also mapped or pinned, a table fault.
 
 use super::super::core::error::Error;
 use super::super::sample::Meta;
@@ -22,11 +23,13 @@ const HEADS: &[Head] = &[
         stage: "ZNormalization",
         fixed: &[],
         options: &[("masked", "znorm_masked")],
+        per_arm: &["include", "exclude"],
     },
     Head {
         stage: "Fit",
         fixed: &[],
         options: &[("size", "shared")],
+        per_arm: &[],
     },
 ];
 
@@ -104,6 +107,7 @@ fn a_row_declaring_a_head_twice_is_a_table_fault() {
         stage: "Fit",
         fixed: &[],
         options: &[("size", "a"), ("size", "b")],
+        per_arm: &[],
     }];
     let fault = heads_fault("probe", &mapped).unwrap();
     assert!(
@@ -118,6 +122,7 @@ const PINNED: &[Head] = &[Head {
     stage: "ZNormalization",
     options: &[("masked", "znorm_masked")],
     fixed: &[("exclude", Fixed::None), ("include", Fixed::Texts(&["t1"]))],
+    per_arm: &[],
 }];
 
 #[test]
@@ -161,6 +166,7 @@ fn an_option_both_mapped_and_pinned_is_a_table_fault() {
         stage: "ZNormalization",
         options: &[("masked", "znorm_masked")],
         fixed: &[("masked", Fixed::Bool(true))],
+        per_arm: &[],
     }];
     let fault = heads_fault("probe", &both).unwrap();
     assert!(
@@ -185,4 +191,48 @@ fn an_alias_has_exactly_its_kinds_heads() {
         );
     }
     assert!(ALIASES.iter().any(|a| a.spec.name == "bids_paired"));
+}
+
+#[test]
+fn a_head_option_outside_per_arm_is_refused_naming_source_stage_and_option() {
+    let text = value_error(&given(&[("head.ZNormalization.masked", Meta::Bool(true))]));
+    assert!(
+        text.contains(
+            "dataset \"probe\" head stage \"ZNormalization\" takes no per-arm option \"masked\""
+        ),
+        "{text}"
+    );
+    let text = value_error(&given(&[("head.Fit.size", Meta::Int(3))]));
+    assert!(text.contains("takes no per-arm option \"size\""), "{text}");
+}
+
+#[test]
+fn a_per_arm_option_also_mapped_pinned_or_listed_twice_is_a_table_fault() {
+    let planted: [&[Head]; 3] = [
+        &[Head {
+            stage: "ZNormalization",
+            options: &[("masked", "znorm_masked")],
+            fixed: &[],
+            per_arm: &["masked"],
+        }],
+        &[Head {
+            stage: "ZNormalization",
+            options: &[],
+            fixed: &[("include", Fixed::None)],
+            per_arm: &["include"],
+        }],
+        &[Head {
+            stage: "ZNormalization",
+            options: &[],
+            fixed: &[],
+            per_arm: &["include", "include"],
+        }],
+    ];
+    for heads in planted {
+        let fault = heads_fault("probe", heads).unwrap();
+        assert!(
+            fault.contains("head stage \"ZNormalization\" lists per-arm option"),
+            "{fault}"
+        );
+    }
 }

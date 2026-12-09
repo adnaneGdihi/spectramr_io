@@ -22,6 +22,7 @@ pub const UNIVERSAL_FASTMRI_H5_HEAD: &[Head] = &[Head {
         ("mount", Fixed::Text("head")),
         ("precision", Fixed::Text("plan")),
     ],
+    per_arm: &["method", "combine", "domain", "channels", "pairing"],
 }];
 
 pub const UNIVERSAL_FASTMRI_H5: Spec = Spec {

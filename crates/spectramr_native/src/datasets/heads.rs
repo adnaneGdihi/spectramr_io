@@ -4,8 +4,11 @@
 //! item path applies them right after `item_at`, so every reader of an item gets the same bytes.
 //!
 //! Per-arm options reach a head as `head.<Stage>.<option>` index options, forwarded as `<option>`
-//! to the stage, whose own `Spec` and `Args::finish` refuse what it does not read. A `head.` option
-//! naming a stage the row does not declare raises here, at index build, naming source and stage.
+//! to the stage, whose own `Spec` and `Args::finish` refuse a value it cannot take. Only the
+//! options the row lists in `per_arm` are an arm's to give: a stage's `Spec` may serve other mounts
+//! with options this one never reads, and advertising those would advertise unread knobs. A `head.`
+//! option naming a stage the row does not declare, or an option not in its `per_arm`, raises here,
+//! at index build, naming source, stage and option.
 //! A row may also pin options that never vary per arm (`fixed`); they are not index options, so
 //! they stay out of the index digest, and a per-arm option that names one is refused.
 
@@ -22,6 +25,8 @@ pub struct Head {
     pub options: &'static [(&'static str, &'static str)],
     /// `(stage option, value)`: options the row pins for every arm.
     pub fixed: &'static [(&'static str, Fixed)],
+    /// The stage options an arm may give as `head.<Stage>.<option>`, and the only ones listed.
+    pub per_arm: &'static [&'static str],
 }
 
 /// A pinned head option's value, a `Meta` a row can spell as a constant.
@@ -110,6 +115,13 @@ pub fn split(
                      cannot give it (option {name:?})"
                 )));
             }
+            if !h.per_arm.contains(&option) {
+                return Err(Error::Value(format!(
+                    "dataset {source:?} head stage {stage:?} takes no per-arm option {option:?} \
+                     (option {name:?}); its per-arm options are {:?}",
+                    h.per_arm
+                )));
+            }
             slot.1.push((option.to_owned(), value.clone()));
             continue;
         }
@@ -137,7 +149,8 @@ pub fn split(
 }
 
 /// What is wrong with one row's heads, or `None`: a stage declared twice, a stage option one head
-/// maps or pins twice.
+/// maps or pins twice, or a per-arm option listed twice or also mapped or pinned. Whether the stage
+/// reads a per-arm option is `plan::heads::head_fault`'s, which can name stages.
 pub fn heads_fault(source: &str, heads: &[Head]) -> Option<String> {
     for (i, h) in heads.iter().enumerate() {
         if heads[..i].iter().any(|p| p.stage == h.stage) {
@@ -157,6 +170,15 @@ pub fn heads_fault(source: &str, heads: &[Head]) -> Option<String> {
                 "source {source:?} maps head option {d:?} of {:?} twice",
                 h.stage
             ));
+        }
+        for (j, o) in h.per_arm.iter().enumerate() {
+            if h.per_arm[..j].contains(o) || own.contains(o) {
+                return Some(format!(
+                    "source {source:?} head stage {:?} lists per-arm option {o:?} twice, or also \
+                     maps or pins it",
+                    h.stage
+                ));
+            }
         }
     }
     None

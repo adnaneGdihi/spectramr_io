@@ -115,3 +115,21 @@ fn an_arm_cannot_move_the_stage_off_the_head_mount() {
     };
     assert!(text.contains("pins option \"mount\""), "{text}");
 }
+
+#[test]
+fn an_arm_cannot_give_the_chain_mounts_options() {
+    for (option, value) in [
+        ("sensitivity_key", s("maps")),
+        ("channel_groups", Meta::Int(1)),
+    ] {
+        let mut given = options("rss");
+        given.push((format!("head.CoilCombineTransform.{option}"), value));
+        let Err(Error::Value(text)) = parse_with_heads(FASTMRI, &given) else {
+            panic!("{option}: the head mount never reads it, so an arm cannot give it")
+        };
+        assert!(
+            text.contains(&format!("takes no per-arm option {option:?}")),
+            "{text}"
+        );
+    }
+}

@@ -1,7 +1,7 @@
 //! The Python mirror of the `sources!` table, `plane_spec/dataset_option_table.py`: each kind's
 //! and each old name's options in spec order with whether each is required and its type, then per
-//! head stage of its kind the options an arm gives it, as `head.<Stage>.<option>` from that stage's
-//! own `Spec` (an option the row maps or pins, and a resource a call carries, is no arm's to give),
+//! head stage of its kind the options its row lists as `per_arm`, as `head.<Stage>.<option>` typed
+//! by that stage's own `Spec` (the stage may read others, for another mount, that no arm may give),
 //! and the kind and member each old name builds. The file is rendered here and only here, so the
 //! option lists the Python plan builders know cannot drift from the specs; `tests_option_table`
 //! fails on a stale file and rewrites it under `SPECTRAMR_BLESS=1`.
@@ -58,28 +58,23 @@ fn line(out: &mut String, name: &str, required: bool, t: Ty) {
     let _ = writeln!(out, "        (\"{name}\", {required}, \"{}\"),", ty(t));
 }
 
-fn resource(t: Ty) -> bool {
-    match t {
-        Ty::Array | Ty::Arrays | Ty::ArrayList | Ty::Core => true,
-        Ty::Maybe(inner) => resource(*inner),
-        Ty::Any | Ty::Bool | Ty::Int | Ty::Number | Ty::Float | Ty::Ints | Ty::Text | Ty::Texts => {
-            false
-        }
-    }
-}
-
-/// The `head.<Stage>.<option>` options of `r`'s heads; a head naming no stage panics.
+/// The `head.<Stage>.<option>` options of `r`'s heads: exactly each head's `per_arm`, typed by
+/// the stage's spec. A head naming no stage, or a per-arm option its stage does not read, panics
+/// (`plan::heads::head_fault` names it first).
 fn head_options(r: &Source, stage_spec: StageSpecOf) -> Vec<(String, Opt)> {
     let mut out = Vec::new();
     for h in r.head {
         let spec = stage_spec(h.stage)
             .unwrap_or_else(|| panic!("source {:?} head {:?} names no stage", r.name, h.stage));
-        for o in spec.options {
-            let pinned = h.fixed.iter().any(|(own, _)| *own == o.name);
-            if pinned || h.options.iter().any(|(own, _)| *own == o.name) || resource(o.ty) {
-                continue;
-            }
-            out.push((format!("head.{}.{}", h.stage, o.name), *o));
+        for name in h.per_arm {
+            let o = spec
+                .options
+                .iter()
+                .find(|o| o.name == *name)
+                .unwrap_or_else(|| {
+                    panic!("source {:?} head {:?} reads no {name:?}", r.name, h.stage)
+                });
+            out.push((format!("head.{}.{name}", h.stage), *o));
         }
     }
     out
