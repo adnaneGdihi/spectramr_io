@@ -64,14 +64,12 @@ impl StageSpec for ResolutionDegradation {
         let name = a.text("profile")?;
         let p = match thicknesses.is_empty() {
             true => Profile::SincGauss,
-            false => {
-                Profile::parse(name).ok_or_else(|| {
-                    Refusal::owner(
-                        Class::Value,
-                        format!("SliceProfileTransform has no profile {name:?}"),
-                    )
-                })?
-            }
+            false => Profile::parse(name).ok_or_else(|| {
+                Refusal::owner(
+                    Class::Value,
+                    format!("SliceProfileTransform has no profile {name:?}"),
+                )
+            })?,
         };
         let profiles = thicknesses
             .iter()
