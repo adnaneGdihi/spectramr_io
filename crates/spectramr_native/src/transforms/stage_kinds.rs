@@ -28,10 +28,17 @@ use super::project::checks_b::{
 use super::project::checks_c::{ComplementaryRepMaskingCheck, MetaTaskUndersampleCheck};
 use super::project::combine::CoilCombine;
 use super::project::espirit_stage::EspiritSensitivity;
+use super::project::graph_encoding::GraphEncoding;
+use super::project::homomorphic::{Correction, Decomposition};
 use super::project::kept::KeptMeasurementCheck;
+use super::project::layout::{MinimumSpatialSize, SelectMiddleSlice, SlabToChannel};
+use super::project::meta_task::MetaTaskUndersample;
 use super::project::mrf_spiral::MrfSpiral;
 use super::project::multi_echo::BundleMultiEcho as MultiEcho;
+use super::project::phase_residual::PhaseResidual;
 use super::project::resample_ref::ResampleToReference;
+use super::project::slice_profile::SliceProfile;
+use super::project::smart_geometric::SmartGeometric;
 use super::project::whiten::CoilWhitening;
 use super::stage::artifacts::{Ghosting, RandomGhosting, RandomSpike, Spike};
 use super::stage::crop_pad::{Crop, CropOrPad, Pad};
@@ -57,6 +64,8 @@ pub enum Source {
     Op,
     /// That map and the call's `overrides`, the per-call values the shell derived.
     OpAndOverrides,
+    /// That map alone; any override the call gives is refused by name.
+    OpOnly,
 }
 
 /// How a row's stage is made from its options.
@@ -92,7 +101,8 @@ pub struct Row {
 /// `$name => $kind` rows, each with `names [..]` (options listed, none read by a typed build),
 /// `built $Type` (listed; built from the call's overrides), `shell $Type` (built from the
 /// transform's `_plane_options()`, not listed), `unit $Type` (reads no option, not listed) or
-/// nothing; then the alias names, which serve no options of their own.
+/// nothing; then the alias names, which serve no options of their own. `check_shell (C, B,
+/// sealed)` is `check_shell (C, B)` whose build refuses every override.
 macro_rules! stages {
     (
         $( $name:tt => $kind:ident $( $form:ident $spec:tt )? ),* $(,)? ;
@@ -123,11 +133,13 @@ macro_rules! stages {
     (@spec $name:tt built $ty:ty) => { Some(&<$ty as StageSpec>::SPEC) };
     (@spec $name:tt shell $ty:ty) => { None };
     (@spec $name:tt check $ty:ty) => { Some(&<$ty as OptionCheck>::SPEC) };
+    (@spec $name:tt check_shell ($c:ty, $b:ty, sealed)) => { Some(&<$c as OptionCheck>::SPEC) };
     (@spec $name:tt check_shell ($c:ty, $b:ty)) => { Some(&<$c as OptionCheck>::SPEC) };
     (@spec $name:tt unit $t:tt) => { None };
     (@build) => { None };
     (@build names $o:tt) => { None };
     (@build check $ty:ty) => { None };
+    (@build check_shell ($c:ty, $b:ty, sealed)) => { stages!(@make OpOnly $b) };
     (@build check_shell ($c:ty, $b:ty)) => { stages!(@make Op $b) };
     (@build call $ty:ty) => { stages!(@make OpAndOverrides $ty) };
     (@spec $name:tt named_call ([ $( $o:literal ),* ], $ty:ty)) => {
@@ -149,6 +161,9 @@ macro_rules! stages {
     (@check) => { None };
     (@check check $ty:ty) => {
         Some(Check { spec: &<$ty as OptionCheck>::SPEC, run: <$ty as OptionCheck>::run })
+    };
+    (@check check_shell ($c:ty, $b:ty, sealed)) => {
+        Some(Check { spec: &<$c as OptionCheck>::SPEC, run: <$c as OptionCheck>::run })
     };
     (@check check_shell ($c:ty, $b:ty)) => {
         Some(Check { spec: &<$c as OptionCheck>::SPEC, run: <$c as OptionCheck>::run })
@@ -217,17 +232,17 @@ stages! {
     "PhaseShiftTransform" => PhaseShiftTransform,
     "TemporalFlipTransform" => TemporalFlipTransform,
     "FrameDropoutTransform" => FrameDropoutTransform,
-    "SlabToChannel" => SlabToChannel,
-    "SelectMiddleSlice" => SelectMiddleSlice,
+    "SlabToChannel" => SlabToChannel shell SlabToChannel,
+    "SelectMiddleSlice" => SelectMiddleSlice shell SelectMiddleSlice,
     "ComplexToRealTransform" => ComplexToRealTransform,
-    "_EnsureMinimumSpatialSize" => EnsureMinimumSpatialSize,
+    "_EnsureMinimumSpatialSize" => EnsureMinimumSpatialSize shell MinimumSpatialSize,
     "CoordinateGridTransform" => CoordinateGridTransform,
     "RandomBrightness" => RandomBrightness,
     "RandomContrast" => RandomContrast,
     "RandomRicianNoise" => RandomRicianNoise,
     "SyntheticMarkerTransform" => SyntheticMarkerTransform names ["num_markers", "sigma_px", "amplitude", "seed", "run_seed"],
     "SyntheticLesionTransform" => SyntheticLesionTransform names ["lesion_type", "n_lesions", "radius_voxels", "intensity_jitter", "keys", "require_tissue_params", "seed", "run_seed"],
-    "GraphEncodingTransform" => GraphEncodingTransform,
+    "GraphEncodingTransform" => GraphEncodingTransform shell GraphEncoding,
     "JointKSpaceImageRotation" => JointKSpaceImageRotation,
     "OperatorConsistentAugmentation" => OperatorConsistentAugmentation,
     "HardwareUnwarp" => HardwareUnwarp,
@@ -238,15 +253,15 @@ stages! {
     "_ResampleToReferenceTransform" => ResampleToReferenceTransform built ResampleToReference,
     "RandomB0Distortion" => RandomB0Distortion,
     "RandomMotionBlur" => RandomMotionBlur,
-    "HomomorphicBiasFieldDecomposition" => HomomorphicBiasFieldDecomposition check HomomorphicBiasFieldDecompositionCheck,
-    "HomomorphicBiasFieldCorrection" => HomomorphicBiasFieldCorrection check HomomorphicBiasFieldCorrectionCheck,
-    "PhaseResidualTransform" => PhaseResidualTransform check PhaseResidualTransformCheck,
-    "SliceProfileTransform" => SliceProfileTransform check SliceProfileTransformCheck,
+    "HomomorphicBiasFieldDecomposition" => HomomorphicBiasFieldDecomposition check_shell (HomomorphicBiasFieldDecompositionCheck, Decomposition),
+    "HomomorphicBiasFieldCorrection" => HomomorphicBiasFieldCorrection check_shell (HomomorphicBiasFieldCorrectionCheck, Correction),
+    "PhaseResidualTransform" => PhaseResidualTransform check_shell (PhaseResidualTransformCheck, PhaseResidual),
+    "SliceProfileTransform" => SliceProfileTransform check_shell (SliceProfileTransformCheck, SliceProfile),
     "ResolutionDegradation" => ResolutionDegradation check ResolutionDegradationCheck,
-    "SmartGeometricStandardization" => SmartGeometricStandardization,
+    "SmartGeometricStandardization" => SmartGeometricStandardization shell SmartGeometric,
     "Sim2RankDegradationTransform" => Sim2RankDegradation names ["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"],
     "DigitalTwinDegradation" => DigitalTwinDegradation,
-    "MetaTaskUndersample" => MetaTaskUndersample check MetaTaskUndersampleCheck;
+    "MetaTaskUndersample" => MetaTaskUndersample check_shell (MetaTaskUndersampleCheck, MetaTaskUndersample, sealed);
     "coil_whitening" => CoilWhitening,
     "svd_coil_compression" => SVDCoilCompressionOnInput,
     "complementary_rep_masking" => ComplementaryRepMasking,

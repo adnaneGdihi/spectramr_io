@@ -2,11 +2,9 @@
 //! name; parity injections (`given`) are refused when misspelt.
 //! Peak memory: the stage arguments (the injected noise).
 
-use super::super::super::transforms::project::meta_task::MetaTaskUndersample;
 use super::super::super::transforms::project::non_cartesian::NonCartesian;
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
-use super::super::plane::err;
 use super::non_cartesian_py::NonCartesianCore;
 use super::stage_args_project_check::known_keys;
 use super::stages::over;
@@ -39,14 +37,6 @@ pub fn stage<'py>(
         K::NonCartesianSimulationTransform => {
             o.map_or(Ok(()), |o| known_keys(kind, o, &["noise"]))?;
             Box::new(non_cartesian(op, o)?)
-        }
-        K::MetaTaskUndersample => {
-            o.map_or(Ok(()), |o| known_keys(kind, o, &[]))?;
-            let acceleration = op.getattr("acceleration")?;
-            let acceleration = (!acceleration.is_none())
-                .then(|| acceleration.extract::<f64>())
-                .transpose()?;
-            Box::new(MetaTaskUndersample::new(acceleration).map_err(err)?)
         }
         _ => {
             return Err(PyKeyError::new_err(format!(

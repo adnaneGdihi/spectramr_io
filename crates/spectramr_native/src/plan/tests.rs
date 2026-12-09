@@ -121,6 +121,27 @@ fn planted_violations_name_the_offender() {
 }
 
 #[test]
+fn a_plan_naming_an_option_a_shell_derives_is_refused() {
+    for (kind, derived) in [
+        ("SlabToChannel", "flatten_when"),
+        ("SlabToChannel", "_flatten_when"),
+        ("HomomorphicBiasFieldDecomposition", "image_key"),
+        ("SliceProfileTransform", "thickness_text"),
+        ("MetaTaskUndersample", "task_input"),
+    ] {
+        let st = format!(
+            r#"{{"kind":"{kind}","options":{{"{derived}":1}},"placement":"p","slot":"s","stages":[]}}"#
+        );
+        let want = (
+            "stage".to_owned(),
+            kind.to_owned(),
+            Some(derived.to_owned()),
+        );
+        assert_eq!(refusal(&spec(RULES, &st, "1")), want);
+    }
+}
+
+#[test]
 fn extra_and_missing_top_level_keys_are_refused() {
     let text = spec(RULES, STAGE, "1");
     let extra = text.replacen(r#""writers":[]"#, r#""writers":[],"zzz":1"#, 1);

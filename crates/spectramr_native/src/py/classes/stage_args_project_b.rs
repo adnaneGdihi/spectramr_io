@@ -4,8 +4,7 @@
 use super::super::super::masks::rep::Mode;
 use super::super::super::transforms::project::foreground::ForegroundMask;
 use super::super::super::transforms::project::layout::{
-    ComplexToReal, CoordinateGrid, INTERLEAVED_DTYPE, MinimumSpatialSize, SelectMiddleSlice,
-    SlabToChannel,
+    ComplexToReal, CoordinateGrid, INTERLEAVED_DTYPE,
 };
 use super::super::super::transforms::project::rep_draw::{Given, Pattern};
 use super::super::super::transforms::project::rep_masking::ComplementaryRepMasking;
@@ -61,15 +60,6 @@ fn given(o: Option<&Bound<'_, PyDict>>) -> PyResult<Option<Vec<Given>>> {
     Ok(Some(out))
 }
 
-/// The index of `op.<attr>` among `valid`; any other value raises with the attribute's name.
-fn choice(op: &Bound<'_, PyAny>, attr: &str, valid: &[&str]) -> PyResult<usize> {
-    let v: String = op.getattr(attr)?.extract()?;
-    valid
-        .iter()
-        .position(|x| *x == v)
-        .ok_or_else(|| PyValueError::new_err(format!("{attr} must be one of {valid:?}, got {v:?}")))
-}
-
 pub fn stage<'py>(
     kind: &str,
     sk: StageKind,
@@ -117,20 +107,10 @@ pub fn stage<'py>(
                 .map(|v| v.call_method0("tolist")?.extract())
                 .transpose()?,
         }),
-        K::SlabToChannel => Box::new(SlabToChannel {
-            include: op.getattr("include")?.extract()?,
-            owner_axis: choice(op, "_flatten_when", &["width_above_one", "depth_above_one"])? == 0,
-        }),
-        K::SelectMiddleSlice => Box::new(SelectMiddleSlice {
-            include: op.getattr("include")?.extract()?,
-        }),
         K::ComplexToRealTransform => Box::new(ComplexToReal {
             keys: op.getattr("keys")?.extract()?,
             interleave: op.getattr("interleave")?.extract()?,
             narrow: owner_rule(op, "_interleaved_dtype", &INTERLEAVED_DTYPE)?,
-        }),
-        K::EnsureMinimumSpatialSize => Box::new(MinimumSpatialSize {
-            min: op.getattr("min_size")?.extract()?,
         }),
         K::CoordinateGridTransform => {
             let c = op.getattr("config")?;
