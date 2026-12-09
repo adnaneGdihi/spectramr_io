@@ -12,14 +12,12 @@ use super::super::super::transforms::project::noise_gate::NoiseGate;
 use super::super::super::transforms::project::normalize::{
     ImageNormalization, Magnitude, Strategy, ZeroStd,
 };
-use super::super::super::transforms::project::physics_mask::PhysicsMasking;
 use super::super::super::transforms::project::scout::ScoutAcquisition;
 use super::super::super::transforms::project::sync::PhysicsSynchronization;
 use super::super::super::transforms::project::truncation::KSpaceTruncation;
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
-use super::loader_mask_py::LoaderMaskCore;
-use super::stages::{Plan, over};
+use super::stages::Plan;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -100,20 +98,6 @@ pub fn stage<'py>(
             Box::new(KSpaceTruncation {
                 size,
                 kspace_dataset: op.getattr("kspace_dataset")?.extract()?,
-            })
-        }
-        K::PhysicsInformedMasking => {
-            let core: PyRef<'_, LoaderMaskCore> = op.getattr("_native_mask")?.extract()?;
-            let given = over(o, "mask")?
-                .map(|m| {
-                    m.call_method0("flatten")?
-                        .call_method0("tolist")?
-                        .extract::<Vec<f32>>()
-                })
-                .transpose()?;
-            Box::new(PhysicsMasking {
-                mask: core.inner.clone(),
-                given,
             })
         }
         K::PhysicsSynchronization => Box::new(PhysicsSynchronization {

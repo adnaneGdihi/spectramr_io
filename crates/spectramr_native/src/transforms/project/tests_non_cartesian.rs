@@ -10,7 +10,7 @@ use super::non_cartesian::{Acquisitions, NonCartesian, Pattern};
 use super::tests_joint_rotation::{subject, values};
 use std::sync::Arc;
 
-fn image([c, h, w, d]: [usize; 4]) -> Subject<'static> {
+pub(super) fn image([c, h, w, d]: [usize; 4]) -> Subject<'static> {
     let v: Vec<f32> = values(c * h * w * d, 3).iter().map(|x| x.abs()).collect();
     subject(vec![(
         "input",
@@ -19,13 +19,12 @@ fn image([c, h, w, d]: [usize; 4]) -> Subject<'static> {
     )])
 }
 
-fn stage(pattern: Pattern, acceleration: f64, noise: bool) -> NonCartesian {
+pub(super) fn stage(pattern: Pattern, acceleration: f64, noise: bool) -> NonCartesian {
     NonCartesian {
         acquisitions: Arc::new(Acquisitions::new(pattern, acceleration)),
         im_size: None,
         enable_noise: noise,
         noise_level: 0.1,
-        given: None,
     }
 }
 
