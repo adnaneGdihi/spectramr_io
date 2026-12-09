@@ -40,6 +40,7 @@ use super::kspace::{
     Mul, Per, Steps, abs, centred_freqs, cis, in_kspace, planes, ramp, scale, scale_plane,
     through_kspace,
 };
+use super::op_read::endpoint_override;
 use super::{Applied, C32, Ctx};
 
 const TWO_PI: f32 = std::f64::consts::TAU as f32;
@@ -53,6 +54,10 @@ super::op::numbers!(Complex Concomitant = "concomitant_phase" by concomitant {
     duration_ms = 5.0,
 });
 super::op::numbers!(Complex GradientDelay = "gradient_delay" by gradient_delay { max_delay_dwell = 0.5 });
+super::op::opts!(Complex Eddy = "eddy" by eddy {
+    linear_phase_scale: f64 = opt(5.0),
+    strength: Option<f64> = opt_given(),
+});
 
 fn stimulated_echo(o: &StimulatedEcho, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let (amp, shift) = (o.max_amp, o.max_shift_px);
@@ -132,8 +137,12 @@ fn concomitant(o: &Concomitant, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     Ok(Applied::Done)
 }
 
-pub(super) fn eddy(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let (given, lps) = ctx.endpoint_override("eddy", "strength", "linear_phase_scale", 5.0)?;
+pub(super) fn eddy(o: &Eddy, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (over, endpoint) = (
+        ("strength", o.strength),
+        ("linear_phase_scale", o.linear_phase_scale),
+    );
+    let (given, lps) = endpoint_override("eddy", over, endpoint, 5.0)?;
     let [b, _, h, _] = ctx.shape;
     let n = ctx.draw("randn", Kind::Normal, b, 2)?;
     let s = given.unwrap_or(ctx.theta * lps) as f32;

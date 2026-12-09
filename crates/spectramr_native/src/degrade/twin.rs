@@ -99,7 +99,6 @@ fn stage_opts(ctx: &Ctx, stage: &str) -> Result<Vec<(String, Opt)>> {
                 ),
             ),
         ],
-        "eddy_current" => vec![num("linear_phase_scale", l("eddy_strength")?)],
         "spike_noise" => vec![num("max_probability", l("spike_probability")?)],
         _ => Vec::new(),
     })
@@ -253,7 +252,13 @@ fn run_stage(sub: &Ctx, twin: &Ctx, stage: &str, buf: &mut [C32], n_noise: u64) 
             };
             _ = chemical::chemical_shift(&o, sub, buf)?;
         }
-        "eddy_current" => _ = phase::eddy(sub, buf)?,
+        "eddy_current" => {
+            let o = phase::Eddy {
+                linear_phase_scale: level(twin, "eddy_strength")?,
+                strength: None,
+            };
+            _ = phase::eddy(&o, sub, buf)?;
+        }
         "spike_noise" => _ = interference::spike_noise(sub, buf)?,
         "rf_zipper" => interference::rf_zipper(
             sub,
