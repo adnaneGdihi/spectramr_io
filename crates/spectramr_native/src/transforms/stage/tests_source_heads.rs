@@ -9,6 +9,7 @@ use super::super::super::core::half::F16;
 use super::super::super::sample::args::Args;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::cast::cast_real;
+use super::super::super::sample::precision::PrecisionPlan;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::sample::{Domain, Image, Kind};
 use super::concat_role::ConcatRole;
@@ -184,4 +185,29 @@ fn concat_role_promotes_and_raises_torchs_texts() {
     assert!(
         built::<ConcatRole>(vec![("keys", texts(&[])), ("into", Meta::Str("t".into()))]).is_err()
     );
+}
+
+#[test]
+fn fixed_scale_reads_precision_through_the_one_owner() {
+    let with = |compute: Meta| {
+        built::<FixedScale>(vec![
+            ("keys", texts(&["input"])),
+            ("divisor", Meta::Float(255.0)),
+            ("precision", Meta::Str("single".into())),
+            ("compute", compute),
+        ])
+    };
+    // The stage refuses exactly what `PrecisionPlan::named`, which a source's `Options` uses too, refuses.
+    for bad in ["torch.nope", "torch.int64"] {
+        let owner = PrecisionPlan::named("single", Some(bad))
+            .err()
+            .unwrap()
+            .to_string();
+        let stage = with(Meta::Str(bad.into())).err().unwrap();
+        assert!(
+            stage.contains(&owner),
+            "{bad}: stage {stage:?}, owner {owner:?}"
+        );
+    }
+    assert!(with(Meta::Str("torch.float64".into())).is_ok());
 }

@@ -19,7 +19,7 @@ use super::super::super::kernels::norm::minmax;
 use super::super::super::sample::Array;
 use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::cast::cast_real;
-use super::super::super::sample::precision::{Mode, PrecisionPlan};
+use super::super::super::sample::precision::PrecisionPlan;
 use super::super::super::sample::subject::Subject;
 use super::{Stage, StageCtx, StageSpec, put};
 
@@ -27,17 +27,6 @@ pub struct FixedScale {
     keys: Vec<String>,
     divisor: f64,
     plan: PrecisionPlan,
-}
-
-fn plan_of(a: &Args<'_>) -> std::result::Result<PrecisionPlan, Refusal> {
-    let mode = Mode::parse(a.text("precision")?).map_err(|_| a.wrong_value("precision"))?;
-    let compute = match a.value("compute")? {
-        super::super::super::sample::Meta::None => None,
-        _ => Some(
-            DType::from_torch_name(a.text("compute")?).ok_or_else(|| a.wrong_value("compute"))?,
-        ),
-    };
-    PrecisionPlan::new(mode, compute).map_err(|_| a.wrong_value("compute"))
 }
 
 impl StageSpec for FixedScale {
@@ -56,10 +45,17 @@ impl StageSpec for FixedScale {
         if !(divisor.is_finite() && divisor > 0.0) {
             return Err(a.wrong_value("divisor"));
         }
+        let compute = match a.value("compute")? {
+            super::super::super::sample::Meta::None => None,
+            _ => Some(a.text("compute")?),
+        };
+        // `PrecisionPlan::named` is the one reader of these two options, a source's included.
+        let plan =
+            PrecisionPlan::named(a.text("precision")?, compute).map_err(Refusal::of_error)?;
         Ok(FixedScale {
             keys: a.texts("keys")?.into_iter().map(str::to_owned).collect(),
             divisor,
-            plan: plan_of(a)?,
+            plan,
         })
     }
 }
