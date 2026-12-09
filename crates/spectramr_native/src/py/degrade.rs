@@ -2,8 +2,8 @@
 //! `degrade_table` and `degrade_twin_defaults`. `x` is the loader's canonical `(slices, C, PE, RO)`, complex64 or float32;
 //! `out` has its shape and dtype and does not overlap it. The GIL is released around the kernel.
 
+use super::super::core::names::named;
 use super::super::degrade::{self, Call, Data, DataMut, Draws, Opt, Pool, Source, Status};
-use super::super::plan::rules::named;
 use super::degrade_inputs::inputs_of;
 use super::plane::{dtype_name, err, no_overlap, shape_of, threads_of};
 use num_complex::Complex;

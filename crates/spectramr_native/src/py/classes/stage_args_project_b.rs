@@ -12,7 +12,6 @@ use super::super::super::transforms::project::layout::{
 use super::super::super::transforms::project::multi_echo::BundleMultiEcho;
 use super::super::super::transforms::project::rep_draw::{Given, Pattern};
 use super::super::super::transforms::project::rep_masking::ComplementaryRepMasking;
-use super::super::super::transforms::project::resample_ref::ResampleToReference;
 use super::super::super::transforms::project::temporal::{FrameDropout, PhaseShift, TemporalFlip};
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K, checked};
@@ -150,15 +149,6 @@ pub fn stage<'py>(
                 validate: get(o, "validate")?.extract()?,
             })
         }
-        K::ResampleToReferenceTransform => {
-            let o = o.ok_or_else(|| PyKeyError::new_err("name"))?;
-            knobs(kind, o)?;
-            Box::new(ResampleToReference {
-                name: get(o, "name")?.extract()?,
-                reference: get(o, "reference")?.extract()?,
-                crop_pad: get(o, "crop_pad")?.extract()?,
-            })
-        }
         K::SelectMiddleSlice => Box::new(SelectMiddleSlice {
             include: op.getattr("include")?.extract()?,
         }),
@@ -186,6 +176,18 @@ pub fn stage<'py>(
 pub fn check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> {
     let float = options.py().import("builtins")?.getattr("float")?;
     match checked(kind) {
+        Some(K::MetaTaskUndersample) => {
+            knobs(kind, options)?;
+            let a = get(options, "acceleration")?;
+            let number = !a.is_instance_of::<pyo3::types::PyBool>()
+                && a.extract::<f64>().is_ok_and(f64::is_finite);
+            if !(a.is_none() || number) {
+                return Err(PyValueError::new_err(format!(
+                    "MetaTaskUndersample acceleration must be a finite number or None, got {}.",
+                    a.repr()?
+                )));
+            }
+        }
         Some(K::ComplementaryRepMasking) => {
             knobs(kind, options)?;
             let mode = get(options, "mode")?;

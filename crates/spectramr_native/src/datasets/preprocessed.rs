@@ -25,6 +25,7 @@ use super::super::core::hdf5_list::members;
 use super::super::core::nifti_data::Opened;
 use super::super::core::npy::Npy;
 use super::super::core::reader::Reader;
+use super::super::core::refusal::Refusal;
 use super::super::core::select::Selector;
 use super::super::kernels::math::elementwise::magnitude_threads;
 use super::super::kernels::math::permute::permute_bytes;
@@ -52,10 +53,12 @@ pub struct Preprocessed {
 /// `_hold_real`: a real float held in the plan's dtype; integers and complex as they are.
 fn hold_real(a: Array<'static>, plan: &PrecisionPlan, path: &str) -> Result<Array<'static>> {
     match a.dtype() {
-        DType::BF16 => Err(Error::Unsupported(format!(
-            "plane PreprocessedMRIDataset: the bfloat16 tensor {path:?} is not served; see the \
-             port table in native/README.md."
-        ))),
+        DType::BF16 => Err(Refusal::not_served(
+            "PreprocessedMRIDataset",
+            &format!("the bfloat16 tensor {path:?}"),
+            None,
+        )
+        .into()),
         d @ (DType::F16 | DType::F32 | DType::F64) => held(a, plan.target(d)),
         _ => Ok(a),
     }
@@ -114,11 +117,12 @@ fn nifti(path: &str, plan: &PrecisionPlan) -> Result<Array<'static>> {
     }
     let to = plan.float_dtype(stored);
     if src.scaling.is_some() && to == DType::F64 {
-        return Err(Error::Unsupported(format!(
-            "plane PreprocessedMRIDataset: the scaled NIfTI {path:?} held as float64 is not \
-             served (the owner scales in float64, the reader into float32); see the port table \
-             in native/README.md."
-        )));
+        return Err(Refusal::not_served(
+            "PreprocessedMRIDataset",
+            &format!("the scaled NIfTI {path:?} held as float64"),
+            Some("the owner scales in float64, the reader into float32"),
+        )
+        .into());
     }
     let a = read_raw(src)?;
     let perm: Vec<usize> = (0..a.ndim()).rev().collect();
@@ -225,10 +229,11 @@ fn abs(a: &Array<'_>) -> Result<Array<'static>> {
             out.bytes_mut()?.copy_from_slice(a.bytes())
         }
         d => {
-            return Err(Error::Type(format!(
-                "abs is not served for {} maps",
-                d.name()
-            )));
+            return Err(Refusal::Dtype {
+                what: "abs".into(),
+                dtype: d.name().into(),
+            }
+            .into());
         }
     }
     Ok(out)

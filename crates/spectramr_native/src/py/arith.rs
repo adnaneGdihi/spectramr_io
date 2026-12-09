@@ -3,9 +3,11 @@
 //! (a held precision is lifted before anything computes on it).
 
 use super::super::core::dtype::DType;
+use super::super::core::names::{List, Names};
 use super::super::kernels::math::Real;
+use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::elementwise::{Unary, magnitude_into, unary_into};
-use super::super::kernels::math::reduce::{self, Ddof, Magnitude, rss_into};
+use super::super::kernels::math::reduce::{self, Ddof, rss_into};
 use super::plane::{dtype_of, err, no_overlap, same_dtype, shape_of, with_io};
 use num_complex::Complex;
 use numpy::Element;
@@ -103,6 +105,27 @@ fn complex_abs_into(py: Python<'_>, x: &Bound<'_, PyAny>, out: &Bound<'_, PyAny>
     }
 }
 
+#[derive(Clone, Copy)]
+enum Red {
+    Sum,
+    Mean,
+    Std,
+    Min,
+    Max,
+}
+
+const REDUCTIONS: Names<Red> = Names::pairs(
+    &[
+        ("sum", Red::Sum),
+        ("mean", Red::Mean),
+        ("std", Red::Std),
+        ("min", Red::Min),
+        ("max", Red::Max),
+    ],
+    "unknown reduction {name:?}; one of {legal}",
+    List::Plain,
+);
+
 fn reduce_typed<T: Real + Element>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -112,15 +135,13 @@ fn reduce_typed<T: Real + Element>(
     let xr: numpy::PyReadonlyArrayDyn<'_, T> = x.extract()?;
     let src = super::c_slice("x", &xr)?;
     let t = super::plane::threads_of(None)?;
+    let op = REDUCTIONS.parse(op).map_err(|r| err(r.into()))?;
     let r = py.detach(|| match op {
-        "sum" => reduce::sum(src, t),
-        "mean" => reduce::mean(src, t),
-        "std" => reduce::std(src, ddof, t),
-        "min" => reduce::min(src, t),
-        "max" => reduce::max(src, t),
-        _ => Err(super::super::core::error::Error::Value(format!(
-            "unknown reduction {op:?}; one of sum, mean, std, min, max"
-        ))),
+        Red::Sum => reduce::sum(src, t),
+        Red::Mean => reduce::mean(src, t),
+        Red::Std => reduce::std(src, ddof, t),
+        Red::Min => reduce::min(src, t),
+        Red::Max => reduce::max(src, t),
     });
     r.map(T::to_f64).map_err(err)
 }
@@ -146,7 +167,7 @@ fn reduce_py(py: Python<'_>, x: &Bound<'_, PyAny>, op: &str, correction: &str) -
     }
 }
 
-fn rss_typed<M: Magnitude + Element>(
+fn rss_typed<M: Elem + Element>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,

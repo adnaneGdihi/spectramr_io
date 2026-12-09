@@ -9,6 +9,7 @@
 //! Peak memory: a few `(H, W)` byte planes.
 
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::names::{List, Names};
 use super::super::super::core::poisson::{MaskProblem, bisect_radius, draw_batch_into};
 use super::super::super::masks::rep::{self, Mode, on};
 use super::super::super::masks::rules::{AcsRule, acs_lines, py_round};
@@ -33,14 +34,18 @@ pub enum Pattern {
 impl Pattern {
     /// The canonical name `resolve_pattern` returns (`golden_angle` draws as `radial`).
     pub fn parse(name: &str) -> Result<(Self, String)> {
-        let p = match name {
-            "cartesian_1d" => Pattern::Lines,
-            "poisson_disk" => Pattern::Poisson,
-            "radial" | "golden_angle" => Pattern::Radial,
-            "spiral" => Pattern::Spiral,
-            other => return Err(Error::Value(format!("pattern {other:?}"))),
-        };
-        Ok((p, name.to_owned()))
+        const NAMES: Names<Pattern> = Names::pairs(
+            &[
+                ("cartesian_1d", Pattern::Lines),
+                ("poisson_disk", Pattern::Poisson),
+                ("radial", Pattern::Radial),
+                ("golden_angle", Pattern::Radial),
+                ("spiral", Pattern::Spiral),
+            ],
+            "pattern {name:?}",
+            List::Plain,
+        );
+        Ok((NAMES.parse(name)?, name.to_owned()))
     }
 }
 

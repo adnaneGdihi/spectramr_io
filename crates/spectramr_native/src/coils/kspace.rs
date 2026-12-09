@@ -17,10 +17,11 @@
 //! the coil images plus the combined output.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::names::{List, Names};
 use super::super::kernels::fft::{Dir, FftReal, fft2c};
 use super::super::kernels::math::Real;
-use super::super::kernels::math::reduce::{Magnitude, rss_eps_threads};
-use super::super::plan::rules::named;
+use super::super::kernels::math::elem::Elem;
+use super::super::kernels::math::reduce::rss_eps_threads;
 use super::super::sample::layout::join_pairs;
 use num_complex::Complex;
 
@@ -36,18 +37,20 @@ impl Pairing {
         ("zero_imag", Pairing::ZeroImag),
     ];
 
+    const TABLE: Names<Pairing> = Names::pairs(
+        &Self::NAMES,
+        "rss_volume_pairing {name:?}: one of 'slice_interleave' (the owner's), 'zero_imag'",
+        List::Plain,
+    );
+
     pub fn parse(s: &str) -> Result<Pairing> {
-        named(&Self::NAMES, s).ok_or_else(|| {
-            Error::Value(format!(
-                "rss_volume_pairing {s:?}: one of 'slice_interleave' (the owner's), 'zero_imag'"
-            ))
-        })
+        Ok(Self::TABLE.parse(s)?)
     }
 }
 
 /// `sqrt(sum_c |x_c|^2 + eps)` over each of `groups` equal groups of the `c` coils of `src`
 /// `(c, post)`, coil-major: `(groups, post)`. The one coil-axis RSS of the image domain.
-pub fn grouped_rss<M: Magnitude>(
+pub fn grouped_rss<M: Elem>(
     src: &[M],
     c: usize,
     groups: usize,
@@ -66,7 +69,7 @@ pub fn grouped_rss<M: Magnitude>(
 }
 
 /// [`grouped_rss`] of one group: `sqrt(sum_c |x_c|^2 + eps)` of `c` coils of `post` values each.
-pub fn coil_rss<M: Magnitude>(src: &[M], c: usize, eps: M::R, threads: usize) -> Result<Vec<M::R>> {
+pub fn coil_rss<M: Elem>(src: &[M], c: usize, eps: M::R, threads: usize) -> Result<Vec<M::R>> {
     grouped_rss(src, c, 1, eps, threads)
 }
 
@@ -104,7 +107,7 @@ pub fn image_rss<T: FftReal + Real>(
     threads: usize,
 ) -> Result<Vec<T>>
 where
-    Complex<T>: Magnitude<R = T>,
+    Complex<T>: Elem<R = T>,
 {
     let mut img = k.to_vec();
     fft2c(&mut img, (s[1], s[2], s[3]), Dir::Inverse, threads)?;
@@ -119,7 +122,7 @@ pub fn kspace_rss<T: FftReal + Real>(
     threads: usize,
 ) -> Result<(Vec<Complex<T>>, [usize; 4])>
 where
-    Complex<T>: Magnitude<R = T>,
+    Complex<T>: Elem<R = T>,
 {
     rss_to_kspace(image_rss(k, s, 1, threads)?, s, pairing, threads)
 }
@@ -132,7 +135,7 @@ pub fn phase_reference_rss<T: FftReal + Real>(
     threads: usize,
 ) -> Result<Vec<Complex<T>>>
 where
-    Complex<T>: Magnitude<R = T>,
+    Complex<T>: Elem<R = T>,
 {
     let [n, c, h, w] = s;
     let plane = h * w;

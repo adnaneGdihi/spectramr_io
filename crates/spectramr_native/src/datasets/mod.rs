@@ -10,7 +10,8 @@
 //! - `kspace_h5`, `coil`, `coil_plan`, `held`, `spacing`: `UniversalMRIDataset` on `fastmri_h5` (family A);
 //!   `nifti_volume`: the same class on `nifti` (the `nifti` and `nifti_paired` routes);
 //!   `nifti_shapes`: the image shapes of `OracleBssfpDataset` and `FMRIBoldSeriesDataset`.
-//! - `m4raw`, `m4raw_target`, `nex`: `M4RawRepetitionDataset`'s single-contrast route (family B).
+//! - `m4raw`, `m4raw_target`, `nex`: `M4RawRepetitionDataset`'s single-contrast route (family B);
+//!   `read_layout`: the storage layout of the files an entry reads, for `plan::read_plan`.
 //! - `burgers`, `darcy` (`grf`, `pde_item`): `BurgersDataset`, `DarcyDataset` (family F, no file).
 //! - `flow` (`flow_phantom`, `flow_mask`): `FlowSyntheticDataset` (family F, no file);
 //!   `synthetic`: the instantiator's in-memory smoke-test subjects (family F, no file).
@@ -53,6 +54,8 @@ pub mod m4raw_split;
 pub mod m4raw_stores;
 pub mod m4raw_target;
 pub mod m4raw_triplet;
+pub mod m4raw_vendor;
+pub mod meta_task;
 pub mod nex;
 pub mod nifti_shapes;
 pub mod nifti_volume;
@@ -62,6 +65,7 @@ pub mod planned;
 pub mod png_pair;
 pub mod preprocessed;
 pub mod quantitative;
+pub mod read_layout;
 pub mod slice_npy;
 pub mod spacing;
 pub mod steps;
@@ -91,6 +95,8 @@ mod tests_m4raw_memo;
 mod tests_m4raw_registration;
 #[cfg(test)]
 mod tests_m4raw_skip;
+#[cfg(test)]
+mod tests_m4raw_vendor;
 #[cfg(test)]
 mod tests_pde;
 #[cfg(test)]

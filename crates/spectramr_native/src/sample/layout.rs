@@ -10,6 +10,7 @@
 //! All conversions are pure index moves: bitwise against the Python owners (goldens).
 
 use super::super::core::error::{Error, Result};
+use super::super::core::names::{List, Names};
 use super::super::core::shape::permuted_shape;
 use super::super::kernels::math::Real;
 use super::super::kernels::math::permute::permute_threads;
@@ -29,6 +30,12 @@ pub enum PeAxis {
 }
 
 impl PeAxis {
+    const NAMES: Names<PeAxis> = Names::pairs(
+        &[("W", PeAxis::W), ("H", PeAxis::H)],
+        "pe_axis must be one of {legal}, got {name:?}",
+        List::Brackets,
+    );
+
     /// `data.acquisition.phase_encode_axis`: plane dim -2 is TorchIO's first spatial axis `W`.
     pub fn from_int(v: i64) -> Result<PeAxis> {
         match v {
@@ -51,13 +58,7 @@ impl PeAxis {
     }
 
     pub fn parse(s: &str) -> Result<PeAxis> {
-        match s {
-            "W" => Ok(PeAxis::W),
-            "H" => Ok(PeAxis::H),
-            _ => Err(Error::Value(format!(
-                "pe_axis must be one of ['W', 'H'], got {s:?}"
-            ))),
-        }
+        Ok(Self::NAMES.parse(s)?)
     }
 }
 

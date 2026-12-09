@@ -15,10 +15,10 @@
 //! owner's `_mask_cache` (the SLE mask costs `O(shots * steps^2)`).
 
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::names::{List, Names};
 use super::super::super::masks::line_sets::LinePlan;
 use super::super::super::masks::rules::{AcsRule, acs_lines, expand_lines};
 use super::super::super::rng::Stream;
-use super::super::super::sample::pyrepr;
 use super::mask_gen::sle_budget;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -39,14 +39,15 @@ impl Pattern {
         Self::NAMES[self as usize]
     }
 
+    const TABLE: Names<Pattern> = Names::parallel(
+        &Self::NAMES,
+        &Self::ALL,
+        "loader sampling pattern {name:?}; expected one of {legal}",
+        List::Brackets,
+    );
+
     pub fn parse(name: &str) -> Result<Self> {
-        match Self::NAMES.iter().position(|&n| n == name) {
-            Some(i) => Ok(Self::ALL[i]),
-            None => Err(Error::Value(format!(
-                "loader sampling pattern {name:?}; expected one of {}",
-                pyrepr::list(&Self::NAMES)
-            ))),
-        }
+        Ok(Self::TABLE.parse(name)?)
     }
 }
 

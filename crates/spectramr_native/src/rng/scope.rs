@@ -1,7 +1,10 @@
 //! The draw scope: where a sample's draws come from and the seeds it hands out. Stages and
 //! sources both draw under it, so it lives in the random-stream floor, below either.
 
-use super::super::core::error::{Error, Result};
+use super::super::core::error::Result;
+use super::super::core::meta::Meta;
+use super::super::core::refusal::Refusal;
+use super::replay::Replay;
 use super::{DrawId, Item, Stream};
 
 /// Where a sample's draws come from: a root seed (decimal, any size), the pass and the sample.
@@ -25,11 +28,38 @@ pub struct DrawScope {
     pub key: std::result::Result<DrawKey, Missing>,
     /// The subject's draw counter: the index of its next draw.
     pub draws: u64,
+    /// Values injected for this call's draws (empty unless the caller injects).
+    pub replay: Replay,
 }
 
 impl DrawScope {
     pub fn new(key: std::result::Result<DrawKey, Missing>, draws: u64) -> Self {
-        DrawScope { key, draws }
+        DrawScope {
+            key,
+            draws,
+            replay: Replay::default(),
+        }
+    }
+
+    pub fn with_replay(mut self, replay: Replay) -> Self {
+        self.replay = replay;
+        self
+    }
+
+    /// The value injected for draw `role` of `op`, standing for the draw `seed(op)` would take:
+    /// the counter advances by one when it is found, so both branches leave it in the same place.
+    /// Asking again for a consumed value is refused, never answered with `None`.
+    pub fn replayed(&mut self, op: &str, role: &str) -> Result<Option<&Meta>> {
+        let Some(value) = self.replay.take(op, role)? else {
+            return Ok(None);
+        };
+        self.draws += 1;
+        Ok(Some(value))
+    }
+
+    /// The end of the call: refuses the injected values nobody consumed.
+    pub fn finish(&self) -> Result<()> {
+        Ok(self.replay.check_consumed()?)
     }
 
     /// The seed of the next draw of `op` (`draws.stream_seed`, with its two refusals).
@@ -48,25 +78,25 @@ impl DrawScope {
         DrawId::PerRun { op, tag }.stream(Item::Dec(root))
     }
 
+    /// The stream of `op`'s draw `tag` for one `instance`, fixed for the run: a parameter the
+    /// owner draws once per constructed instance.
+    pub fn instance_stream(&self, op: &str, tag: &str, instance: &str) -> Result<Stream> {
+        self.open(op)?;
+        let root = &self.key_of(op)?.root;
+        DrawId::PerInstance { op, tag, instance }.stream(Item::Dec(root))
+    }
+
     pub fn open(&self, op: &str) -> Result<()> {
         if matches!(self.key, Err(Missing::Scope)) {
-            return Err(Error::Runtime(format!(
-                "{op} draws random parameters and no spectramr.data.plane.draw_scope is active; \
-                 the plane never draws from an unseeded or global generator. Open \
-                 draw_scope(sample, pass_index=..., seed=...) around the call (the loader opens \
-                 one per sample)."
-            )));
+            return Err(Refusal::NoScope { op: op.to_owned() }.into());
         }
         Ok(())
     }
 
     fn key_of(&self, op: &str) -> Result<&DrawKey> {
-        self.key.as_ref().map_err(|_| {
-            Error::Runtime(format!(
-                "{op} draws random parameters, the draw scope gives no seed and no SeedPlan is \
-                 installed (seed_and_check_health installs one per run)"
-            ))
-        })
+        self.key
+            .as_ref()
+            .map_err(|_| Refusal::NoSeed { op: op.to_owned() }.into())
     }
 
     /// The seed of draw `k` of `op` in this key's scope (`k` is the subject's counter, or
@@ -90,6 +120,12 @@ impl DrawScope {
     /// The stream of draw `k` of `op`, which leaves the subject's counter alone.
     pub fn stream_at(&self, op: &str, k: &str) -> Result<Stream> {
         Ok(Stream::from_seed(self.seed_of(op, k)?))
+    }
+
+    /// The stream of the scope's own draw `n` of `op` (`s<n>`, a draw with no subject counter),
+    /// which leaves the counter alone.
+    pub fn scope_stream_at(&self, op: &str, n: u64) -> Result<Stream> {
+        self.stream_at(op, &format!("s{n}"))
     }
 
     /// `n` uniforms in `[low, high)` from one stream (`draws.uniform`).

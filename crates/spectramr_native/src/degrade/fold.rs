@@ -15,6 +15,7 @@
 //! FFT pair `FFT_RTOL`. Peak memory: one complex copy padded to `3 H` plus the FFT tiles.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::names::{List, Names};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::math::elementwise::mul_real;
 use super::kspace::{Mul, Per, abs, centred_freqs, fftc, scale};
@@ -52,21 +53,20 @@ fn support(mag: impl Fn(usize) -> f32, shape: [usize; 4]) -> Vec<(f32, f32)> {
         .collect()
 }
 
+/// `true` for the one axis a 2-D slice folds.
+const AXES: Names<bool> = Names::pairs(
+    &[("both", false), ("pe", true), ("slice", false)],
+    "axes must be one of {legal}, got {name:?}",
+    List::Brackets,
+);
+
 pub(super) fn fov_foldover(ctx: &Ctx, out: DataMut) -> Result<()> {
     let axes = ctx.opt_str("axes", "pe")?;
-    match axes {
-        "pe" => {}
-        "slice" | "both" => {
-            return Err(Error::Value(format!(
-                "axes={axes:?} folds kz, which only a 3-D acquisition encodes; mode slice_2d can \
-                 fold 'pe' only"
-            )));
-        }
-        _ => {
-            return Err(Error::Value(format!(
-                "axes must be one of ['both', 'pe', 'slice'], got {axes:?}"
-            )));
-        }
+    if !AXES.parse(axes)? {
+        return Err(Error::Value(format!(
+            "axes={axes:?} folds kz, which only a 3-D acquisition encodes; mode slice_2d can \
+             fold 'pe' only"
+        )));
     }
     let red = ctx.opt("max_reduction", 0.5)?;
     let [b, c, h, w] = ctx.shape;

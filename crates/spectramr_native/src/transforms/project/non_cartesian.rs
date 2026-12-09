@@ -18,6 +18,7 @@
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::names::{List, Names};
 use super::super::super::kernels::math::permute::permute_threads;
 use super::super::super::kernels::nufft::{Geometry, Plan, adjoint_into, forward_into};
 use super::super::super::masks::traj::{self, Trajectory};
@@ -130,19 +131,19 @@ impl Acquisitions {
 
 impl Pattern {
     /// The owner's names; anything else raises the owner's `_density_kwargs` error.
+    const NAMES: Names<Pattern> = Names::pairs(
+        &[
+            ("radial", Pattern::Radial),
+            ("golden_angle", Pattern::GoldenAngle),
+            ("spiral", Pattern::Spiral),
+            ("epi", Pattern::Epi),
+        ],
+        "Unknown pattern: {name}. Expected one of {legal}.",
+        List::Parens,
+    );
+
     pub fn parse(name: &str) -> Result<Self> {
-        Ok(match name {
-            "radial" => Pattern::Radial,
-            "golden_angle" => Pattern::GoldenAngle,
-            "spiral" => Pattern::Spiral,
-            "epi" => Pattern::Epi,
-            _ => {
-                return Err(Error::Value(format!(
-                    "Unknown pattern: {name}. Expected one of ('radial', 'golden_angle', \
-                     'spiral', 'epi')."
-                )));
-            }
-        })
+        Ok(Self::NAMES.parse(name)?)
     }
 
     pub fn name(self) -> &'static str {

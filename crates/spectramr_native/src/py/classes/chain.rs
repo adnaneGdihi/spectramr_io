@@ -8,6 +8,7 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par;
+use super::super::super::rng::replay::Replay;
 use super::super::super::sample::subject::Stage as Record;
 use super::super::super::sample::subject::Subject;
 use super::super::super::transforms::stage::chain::passes;
@@ -198,9 +199,21 @@ pub fn run<'py>(
     work: &Bound<'py, PyAny>,
     apply_only: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
+    run_replaying(plan, node, work, apply_only, Replay::default())
+}
+
+/// [`run`] with `replay` injected into the scope; a value the call does not consume is refused.
+pub fn run_replaying<'py>(
+    plan: &Plan,
+    node: &Node,
+    work: &Bound<'py, PyAny>,
+    apply_only: bool,
+    replay: Replay,
+) -> PyResult<Bound<'py, PyAny>> {
     let py = work.py();
     let draws = work.cast::<SubjectCore>()?.get().draws();
     let mut ctx = ctx_for(py, draws)?;
+    ctx.scope.replay = replay;
     let mut host = PyHost::new(plan, work, Lifted::new(work)?);
     let r = py.detach(|| {
         if apply_only {
@@ -209,6 +222,7 @@ pub fn run<'py>(
             node.run(&mut host, &mut ctx)
         }
     });
+    let r = r.and_then(|()| ctx.scope.finish());
     let back = host.hand_back(py, &mut ctx);
     match r {
         Ok(()) => back.map(|()| host.work.into_bound(py)),

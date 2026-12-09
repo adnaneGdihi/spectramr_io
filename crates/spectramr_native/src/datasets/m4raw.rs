@@ -27,8 +27,8 @@ use super::super::core::error::{Error, Result};
 use super::super::core::reader::{as_bytes, cast};
 use super::super::kernels::fft::FftReal;
 use super::super::kernels::math::Real;
+use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::permute::permute_threads;
-use super::super::kernels::math::reduce::Magnitude;
 use super::super::sample::array::PlaneElem;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
@@ -81,7 +81,7 @@ pub(super) fn read_rep(
 pub(super) fn served<T>(z: &[Complex<T>], s4: [usize; 4], rss: bool) -> Result<(Vec<T>, [usize; 4])>
 where
     T: FftReal + Real + PlaneElem,
-    Complex<T>: Magnitude<R = T> + PlaneElem,
+    Complex<T>: Elem<R = T> + PlaneElem,
 {
     if rss {
         let k = super::super::coils::kspace::phase_reference_rss(z, s4, 1)?;
@@ -218,7 +218,7 @@ where
 fn build<T>(idx: usize, e: &Entry, m: &M4Raw, l: Linked, context: String, key: &Key) -> Result<Item>
 where
     T: FftReal + Real + PlaneElem,
-    Complex<T>: Magnitude<R = T> + PlaneElem,
+    Complex<T>: Elem<R = T> + PlaneElem,
 {
     let (o, plan) = (&m.options, &m.plan);
     let mut notes = partial_load(&with_slice(&context, e), &l);
@@ -460,7 +460,8 @@ fn rep_paths<'e>(e: &'e Entry, role: &str) -> Vec<&'e str> {
 }
 
 /// `M4RawRepetitionDataset`'s single-contrast route: its target and extras options and precision
-/// plan. Nothing is derived at build: the owner's record pass reads the header shapes.
+/// plan. The owner's record pass reads the header shapes; `derive` adds each linked file's
+/// `kspace` storage layout for the read plan.
 pub struct M4Raw {
     pub(super) options: Options,
     pub(super) plan: PrecisionPlan,
@@ -469,6 +470,8 @@ pub struct M4Raw {
     /// The cross-contrast route (`single_contrast=False`): the layout of the pair.
     cross: Option<super::m4raw_cross::Layout>,
     substitute: bool,
+    /// `vendor_ids`: each entry carries the last stamp `vendor_id`.
+    vendor: bool,
     pub(super) shifts: ShiftMemo,
 }
 
@@ -536,8 +539,15 @@ impl Family for M4Raw {
             plan,
             substitute: o.given("substitute_unreadable_groups")
                 && o.flag("substitute_unreadable_groups")?,
+            vendor: super::m4raw_vendor::parse(o)?,
             shifts: ShiftMemo::default(),
         })
+    }
+
+    fn derive(&self, entries: &mut [Entry]) -> Result<()> {
+        super::m4raw_vendor::check(entries, self.vendor)?;
+        let roles = ["rep", "source", "target"];
+        super::read_layout::derive_layouts(entries, &roles, "kspace")
     }
 
     fn draws(&self) -> bool {
@@ -545,7 +555,7 @@ impl Family for M4Raw {
     }
 
     fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {
-        item(i, e, self, key)
+        item(i, e, self, key).map(super::m4raw_vendor::last)
     }
 
     fn item_at(&self, index: &Index, i: usize, key: &Key) -> Result<Item> {

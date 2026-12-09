@@ -36,6 +36,7 @@
 //! thread (56 B a point in 2-D, 96 B in 3-D) beyond `dst`.
 
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::names::{List, Names};
 
 #[path = "grid_sample_rows.rs"]
 mod rows;
@@ -49,13 +50,12 @@ pub enum Padding {
 
 impl Padding {
     pub fn parse(s: &str) -> Result<Self> {
-        match s {
-            "zeros" => Ok(Self::Zeros),
-            "border" => Ok(Self::Border),
-            _ => Err(Error::Value(format!(
-                "padding_mode must be one of ['border', 'zeros'], got {s:?}"
-            ))),
-        }
+        const NAMES: Names<Padding> = Names::pairs(
+            &[("border", Padding::Border), ("zeros", Padding::Zeros)],
+            "padding_mode must be one of {legal}, got {name:?}",
+            List::Brackets,
+        );
+        Ok(NAMES.parse(s)?)
     }
 }
 

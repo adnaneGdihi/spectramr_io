@@ -15,8 +15,10 @@
 //! support mask `N` bytes.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::refusal::{Class, Refusal};
 use super::super::kernels::fft::Dir;
-use super::super::kernels::math::elementwise::{TimesReal, try_for_chunks};
+use super::super::kernels::math::elem::Elem;
+use super::super::kernels::math::elementwise::try_for_chunks;
 use super::super::kernels::select::peak_abs;
 use super::kspace::{abs, fft2c};
 use super::{C32, Ctx, DataMut, Opt};
@@ -24,24 +26,21 @@ use super::{C32, Ctx, DataMut, Opt};
 const AXIS: &str = "field_contrast";
 const MAPS: [&str; 3] = ["qmaps.t1", "qmaps.t2", "qmaps.pd"];
 
-/// `_positive`: a finite number above zero.
+/// `_positive`: a finite number above zero. Its texts are this owner's, apart from
+/// `core::error::positive` and `flow::positive`.
 fn positive(ctx: &Ctx, name: &str, default: f64) -> Result<f64> {
+    let refuse = |what: &str| {
+        let text = format!("{AXIS}: {name} {what}, got {}", ctx.shown(name, default));
+        Error::from(Refusal::owner(Class::Value, text))
+    };
     let v = match ctx.opt_raw(name) {
         None => default,
         Some(Opt::Num(v)) if v.is_finite() => *v,
         Some(Opt::Int(v)) => *v as f64,
-        Some(_) => {
-            return Err(Error::Value(format!(
-                "{AXIS}: {name} must be a finite number, got {}",
-                ctx.shown(name, default)
-            )));
-        }
+        Some(_) => return Err(refuse("must be a finite number")),
     };
     if v <= 0.0 {
-        return Err(Error::Value(format!(
-            "{AXIS}: {name} must be > 0, got {}",
-            ctx.shown(name, default)
-        )));
+        return Err(refuse("must be > 0"));
     }
     Ok(v)
 }
@@ -237,7 +236,7 @@ pub(super) fn field_contrast(ctx: &Ctx, out: DataMut) -> Result<()> {
 
 /// `x` times the ratio (`(B, C', H, W)`, `C'` 1 or C), then each sample scaled so its `Σ |y|` over
 /// `x`'s support (`|x| > 0.1 max |x|`) equals `Σ |x|` there.
-fn rescale<T: TimesReal>(
+fn rescale<T: Elem>(
     ctx: &Ctx,
     buf: &mut [T],
     ratio: &[f32],
@@ -262,7 +261,7 @@ fn rescale<T: TimesReal>(
         for (i, z) in (start..).zip(piece.iter_mut()) {
             let (s, k, p) = (i / per, i / n % c, i % n);
             let q = (s * cm + if cm > 1 { k } else { 0 }) * n + p;
-            *z = z.times(ratio[q]);
+            *z = z.scale(ratio[q]);
         }
         Ok(())
     })?;
@@ -273,7 +272,7 @@ fn rescale<T: TimesReal>(
             .map(|(v, &m)| f64::from(mag(*v) * f32::from(m)))
             .sum();
         let scale = sum_x[s] / clamp_min(acc as f32, f32::MIN_POSITIVE);
-        z.iter_mut().for_each(|v| *v = v.times(scale));
+        z.iter_mut().for_each(|v| *v = v.scale(scale));
     }
     Ok(())
 }

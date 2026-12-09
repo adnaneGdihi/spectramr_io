@@ -24,6 +24,7 @@
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::names::{List, Names};
 use super::super::super::degrade::rotation_grid;
 use super::super::super::kernels::interp::grid_sample::{F32Parts, Padding, grid_sample_2d};
 use super::super::super::kernels::math::pad::roll_maps;
@@ -62,13 +63,12 @@ impl JointRotation {
                  implemented."
             )));
         }
-        match group {
-            "SO2" => Ok(false),
-            "SE2" => Ok(true),
-            g => Err(Error::Value(format!(
-                "Unsupported group '{g}'. Expected one of ('SO2', 'SE2')."
-            ))),
-        }
+        const GROUPS: Names<bool> = Names::pairs(
+            &[("SO2", false), ("SE2", true)],
+            "Unsupported group '{name}'. Expected one of {legal}.",
+            List::Parens,
+        );
+        Ok(GROUPS.parse(group)?)
     }
 
     /// The sample's element: given, else drawn after the owner's `file_id` and shift checks.
