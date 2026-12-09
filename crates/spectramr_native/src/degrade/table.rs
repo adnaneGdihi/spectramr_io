@@ -135,7 +135,7 @@ const REGISTRY: [(&str, Entry); 70] = [
     ("random_motion", op(super::op::complex!(motion::Random), &["max_shift_px"], &["rand"])),
     ("nyquist_ghost", op(super::op::complex!(lines::NyquistGhost), &["max_phase_rad"], &[])),
     ("gibbs", op(Kernel::Complex(windows::gibbs), &["min_truncation_radius", "truncation_fraction"], &[])), ("b0", op(super::op::complex!(field_maps::B0), &["strength", "max_strength"], &["randn"])),
-    ("b0_geometric_distortion", op(Kernel::Gather(geometric::b0_geometric), &["max_b0_strength", "b0_strength", "dwell_time", "sequence"], &["randn"])),
+    ("b0_geometric_distortion", op(super::op::gather!(geometric::B0Geometric), &["max_b0_strength", "b0_strength", "dwell_time", "sequence"], &["randn"])),
     ("bias", op(super::op::complex!(level::Bias), &["max_log_b"], &["rand"])),
     ("t2star_blur", op(super::op::complex!(windows::T2star), &["max_readout_over_t2", "echo"], &[])), ("slice_pve", op(super::op::complex!(windows::SlicePve), &["max_kernel_px"], &[])), ("eddy", op(Kernel::Complex(phase::eddy), &["linear_phase_scale", "strength"], &["randn"])),
     ("spike", op(Kernel::Complex(interference::spike_noise), &["max_probability", "probability"], &["rand"])),

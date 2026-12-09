@@ -71,8 +71,6 @@ pub(super) fn fat_fraction(ctx: &Ctx) -> Result<Vec<(String, Opt)>> {
 }
 
 /// The distortion's shift model, `epi` or `spin_warp` (the op raises on any other).
-pub(super) fn sequence(ctx: &Ctx) -> Result<Opt> {
-    Ok(Opt::Str(
-        ctx.opt_str("b0_shift_sequence", "epi")?.to_owned(),
-    ))
+pub(super) fn sequence(ctx: &Ctx) -> Result<String> {
+    Ok(ctx.opt_str("b0_shift_sequence", "epi")?.to_owned())
 }

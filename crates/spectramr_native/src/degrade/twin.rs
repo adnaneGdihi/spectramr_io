@@ -86,11 +86,6 @@ fn num(name: &str, v: f64) -> (String, Opt) {
 fn stage_opts(ctx: &Ctx, stage: &str) -> Result<Vec<(String, Opt)>> {
     let l = |n| level(ctx, n);
     Ok(match stage {
-        "b0_distortion" => vec![
-            num("max_b0_strength", l("b0_strength")? * lv::field_scale(ctx)?),
-            num("dwell_time", lv::dwell(ctx, l("b0_dwell_time")?)?),
-            ("sequence".to_owned(), lv::sequence(ctx)?),
-        ],
         "gradient_nonlinearity" => vec![num("max_severity", l("gradient_nonlinearity_severity")?)],
         "magic_angle" => vec![
             num("te", l("magic_angle_te")?),
@@ -190,11 +185,17 @@ pub(super) fn run(ctx: &Ctx, sched: &[(&str, f64)], x: &[C32], out: &mut [C32]) 
     Ok(Applied::Done)
 }
 
+/// A resampling stage `f` on a copy of `buf`, written back into it.
+fn gathered(
+    sub: &Ctx,
+    buf: &mut [C32],
+    f: impl Fn(&Ctx, &[C32], &mut [C32]) -> Result<Applied>,
+) -> Result<()> {
+    let x = buf.to_vec();
+    f(sub, &x, buf).map(|_| ())
+}
+
 fn run_stage(sub: &Ctx, twin: &Ctx, stage: &str, buf: &mut [C32], n_noise: u64) -> Result<()> {
-    let gather = |f: super::table::GatherOp, buf: &mut [C32]| -> Result<()> {
-        let x = buf.to_vec();
-        f(sub, &x, buf).map(|_| ())
-    };
     match stage {
         "motion" => {
             let s = level(twin, "motion_severity")?.max(0.0);
@@ -206,8 +207,16 @@ fn run_stage(sub: &Ctx, twin: &Ctx, stage: &str, buf: &mut [C32], n_noise: u64) 
             };
             warp::rigid_scaled(&m, buf, level(twin, "max_rotation")? * s)?;
         }
-        "b0_distortion" => gather(geometric::b0_geometric, buf)?,
-        "gradient_nonlinearity" => gather(geowarp::gradient_nonlinearity, buf)?,
+        "b0_distortion" => {
+            let o = geometric::B0Geometric {
+                max_b0_strength: level(twin, "b0_strength")? * lv::field_scale(twin)?,
+                b0_strength: None,
+                dwell_time: lv::dwell(twin, level(twin, "b0_dwell_time")?)?,
+                sequence: lv::sequence(twin)?,
+            };
+            gathered(sub, buf, |c, x, y| geometric::b0_geometric(&o, c, x, y))?;
+        }
+        "gradient_nonlinearity" => gathered(sub, buf, geowarp::gradient_nonlinearity)?,
         "magic_angle" => _ = magic::magic_angle(sub, buf)?,
         "b1" => {
             let s = (level(twin, "b1_strength")? * sub.theta * lv::b1_scale(twin)?) as f32;
