@@ -28,6 +28,16 @@ gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two la
 - `src/py/` (cargo feature `python`, on by default): the PyO3 layer. `read.rs` converts the
   selector, releases the GIL, maps `core::error::Error` to the Python exception and turns `Attrs`
   into a dict for every reader; each `read_*` function is a shim over it.
+- **Parity-only bindings** (cargo feature `parity`, off by default): bindings that only the tests
+  call, absent from the production wheel (`make -C native build`, `pip install ./native`). These are
+  every binding of `py/coils.rs`, `coils_maps.rs`, `kernels_resample.rs`, `linalg_inv.rs`,
+  `masks.rs`, `masks_rep.rs`, `masks_traj.rs` and `refusal.rs`, plus each registration marked
+  `#[cfg(feature = "parity")]` in the other `py/` files. Several functions this README documents
+  below are among them (the masks, coil, resample, select, norm, `fftc_*` and `stream_fill_*`
+  bindings), so they are test API, not production API. The list is read from the source by
+  `tests/architecture/test_parity_bindings_unreferenced.py::parity_bindings()`, which also fails
+  when `src/spectramr`, `scripts/` or `profile/` names one. `make -C native develop` builds with
+  the feature; `NATIVE_PARITY=` builds the production export list.
 
 ## Rules the code follows
 

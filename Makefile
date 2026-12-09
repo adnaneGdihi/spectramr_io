@@ -16,9 +16,9 @@ DEVICE ?= auto
 # Scalene refuses to profile < 1 s of runtime, so it needs more repetitions than `profile`.
 REPS   ?= 150
 SCEN   := $(basename $(notdir $(filter-out profile/_%.py,$(wildcard profile/*.py))))
-# The bindings only native/tests and tests/unit/data/plane call. Dev and test builds carry them;
-# `make build` (the shipped wheel) does not. PARITY= builds the production export list.
-PARITY ?= --features parity
+# The bindings only the tests call. Dev and test builds carry them; `make build` (the shipped
+# wheel) does not. NATIVE_PARITY= builds the production export list.
+NATIVE_PARITY ?= --features parity
 
 .PHONY: help coverage doctor env setup develop develop-native build test lint fmt check-simd profile profile-% scalene-% clean
 
@@ -52,16 +52,16 @@ setup:
 	$(VENV)/bin/pip install "maturin>=1.7,<2"
 
 develop:
-	$(MATURIN) develop --release $(PARITY)
+	$(MATURIN) develop --release $(NATIVE_PARITY)
 
 develop-native:
-	RUSTFLAGS="-C target-cpu=native" $(MATURIN) develop --release $(PARITY)
+	RUSTFLAGS="-C target-cpu=native" $(MATURIN) develop --release $(NATIVE_PARITY)
 
 build:
 	$(MATURIN) build --release --out target/wheels
 
 test:
-	cargo test --release $(PARITY)
+	cargo test --release $(NATIVE_PARITY)
 	cd .. && PYTHONPATH=src:. $(PY) -m pytest native/tests -q
 
 lint:
