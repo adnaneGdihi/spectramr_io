@@ -56,11 +56,6 @@ impl<'a> Args<'a> {
         Ok(self.optional(k)?.cloned())
     }
 
-    /// Whether `k` was given as a Python `bool` (refused where the owner checks for one).
-    pub(super) fn is_bool(&self, k: &'static str) -> Refused<bool> {
-        Ok(matches!(self.optional(k)?, Some(Meta::Bool(_))))
-    }
-
     /// The number `k` when given; a `bool` is 0 or 1.
     pub(super) fn opt_given(&self, k: &'static str) -> Refused<Option<f64>> {
         let given = self.optional(k)?;
