@@ -55,6 +55,7 @@ pub mod m4raw_stores;
 pub mod m4raw_target;
 pub mod m4raw_triplet;
 pub mod m4raw_vendor;
+pub mod meta_task;
 pub mod nex;
 pub mod nifti_shapes;
 pub mod nifti_volume;

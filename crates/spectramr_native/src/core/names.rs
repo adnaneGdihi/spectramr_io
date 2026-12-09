@@ -13,6 +13,8 @@ pub enum List {
     Parens,
     /// `a, b`
     Plain,
+    /// `["a", "b"]`, Rust's `{:?}` of the names
+    Debug,
 }
 
 impl List {
@@ -35,6 +37,14 @@ impl List {
             List::Brackets => format!("[{}]", join(true)),
             List::Parens => format!("({})", join(true)),
             List::Plain => join(false),
+            List::Debug => format!(
+                "[{}]",
+                names
+                    .iter()
+                    .map(|n| format!("{:?}", n.as_ref()))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
         }
     }
 }
@@ -96,6 +106,14 @@ impl<T: Copy + 'static> Names<T> {
             Rows::Pairs(t) => named(t, s),
             Rows::Parallel(n, v) => n.iter().position(|&x| x == s).map(|i| v[i]),
         }
+    }
+
+    /// [`parse`](Self::parse) whose refusal starts with the dynamic `prefix` and a space.
+    pub fn parse_after(&self, prefix: &str, s: &str) -> Result<T, Refusal> {
+        self.get(s).ok_or_else(|| {
+            let template = format!("{prefix} {}", self.template);
+            Refusal::unknown(&template, s, &self.names(), self.list)
+        })
     }
 
     pub fn parse(&self, s: &str) -> Result<T, Refusal> {

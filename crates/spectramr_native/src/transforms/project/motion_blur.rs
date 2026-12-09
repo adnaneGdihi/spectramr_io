@@ -68,7 +68,7 @@ impl MotionBlur {
             return Ok(u);
         }
         let mut v = [0f64; 3];
-        ctx.run_stream("RandomMotionBlur", &format!("direction|{}", self.instance))?
+        ctx.instance_stream("RandomMotionBlur", "direction", &self.instance)?
             .fill_normal_f64(0, &mut v)?;
         Ok(unit(v))
     }

@@ -11,7 +11,7 @@
 //! Peak memory: the stage arguments (mask tensors are borrowed, not copied).
 
 use super::super::super::sample::array::Array;
-use super::super::super::transforms::stage::{Gate, Node, PerImage, Select};
+use super::super::super::transforms::stage::{Gate, Node, Select};
 use super::lift_entries::{Held, borrow_tensor};
 use super::stage_args;
 use super::transform::TransformCore;
@@ -70,21 +70,6 @@ pub fn select(op: &Bound<'_, PyAny>) -> PyResult<Select> {
         include: names(&op.getattr("include")?)?,
         exclude: names(&op.getattr("exclude")?)?,
     })
-}
-
-/// A value given once or per image name (a dict).
-pub fn per_image<'py, T>(
-    v: &Bound<'py, PyAny>,
-    f: impl Fn(&Bound<'py, PyAny>) -> PyResult<T>,
-) -> PyResult<PerImage<T>> {
-    match v.cast::<PyDict>() {
-        Ok(d) => Ok(PerImage::By(
-            d.iter()
-                .map(|(k, x)| Ok((k.extract::<String>()?, f(&x)?)))
-                .collect::<PyResult<_>>()?,
-        )),
-        Err(_) => Ok(PerImage::All(f(v)?)),
-    }
 }
 
 pub fn masks(m: &Bound<'_, PyAny>, plan: &mut Plan) -> PyResult<Vec<(String, Array<'static>)>> {

@@ -100,8 +100,9 @@ pub fn plane_table() -> Vec<Row> {
     for r in rules() {
         out.push(served("rule", r.id, Some(r.choices)));
     }
-    for (name, _, opts) in STAGES {
-        out.push(served("stage", name, opts.map(owned)));
+    for r in STAGES {
+        let names = r.spec.map(|s| s.names());
+        out.push(served("stage", r.name, names.as_deref().map(owned)));
     }
     for name in TREES {
         out.push(served("stage", name, None));

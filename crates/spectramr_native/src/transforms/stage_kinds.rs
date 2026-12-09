@@ -1,200 +1,215 @@
-//! Every stage kind the plane builds from a transform object: the name a class declares in
-//! `_plane_stage` (or the registry name some shells pass), its `StageKind` and, where listed, the
-//! option names the stage serves: a plan's declared options outside the list are refused, and a
-//! project shell's constructor check (`plane_project_check`) accepts no other name. The dispatch
-//! in `py/classes/stage_args*` matches on `StageKind` after one lookup here, the constructor check
-//! reads the options, and `plane_table()` lists the rows, so a name lives once. `TREES` and `PYTHON_STEPS` are the classes the tree builder (`py/classes/stages.rs`) hosts
-//! without a stage: containers, and steps whose work is Python by design.
+//! Every stage the plane builds from a transform object, declared once by `stages!`: the name a
+//! class gives in `_plane_stage` (or the registry name some shells pass), its `StageKind` and the
+//! options it serves. A plan's declared options outside the spec are refused, and a project
+//! shell's constructor check (`plane_project_check`) accepts no other name. A `built` row names a
+//! `StageSpec` whose `build(&Args)` makes the stage from its options alone; the other rows are
+//! still made from the transform's attributes by `py/classes/stage_args*`, which match on the
+//! row's `StageKind`. `plane_table()` lists the rows, so a name lives once. `TREES` and
+//! `PYTHON_STEPS` are the classes the tree builder (`py/classes/stages.rs`) hosts without a stage:
+//! containers, and steps whose work is Python by design.
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StageKind {
-    ZNormalization,
-    RescaleIntensity,
-    Noise,
-    RandomNoise,
-    Gamma,
-    RandomGamma,
-    BiasField,
-    RandomBiasField,
-    Blur,
-    RandomBlur,
-    Ghosting,
-    RandomGhosting,
-    Spike,
-    RandomSpike,
-    Flip,
-    RandomFlip,
-    Crop,
-    Pad,
-    CropOrPad,
-    Resample,
-    Resize,
-    RandomAnisotropy,
-    Affine,
-    RandomAffine,
-    ElasticDeformation,
-    RandomElasticDeformation,
-    StampAcquiredExtent,
-    RefuseSpatialAugmentationOfPaddedSlice,
-    NoOpTransform,
+use super::super::core::refusal::Refusal;
+use super::super::sample::args::{Args, Opt, Spec};
+use super::project::bookkeeping::{
+    KSpaceToInput, NoOp, RefuseSpatialAugmentationOfPaddedSlice, StampAcquiredExtent,
     SyncSubjectAttributes,
-    KSpaceToInputTransform,
-    EnsureSpatialConsistency,
-    CoilSubset,
-    CoilDropout,
-    CoilWhitening,
-    CoilCombineTransform,
-    ImageNormalizationTransform,
-    KSpaceNormalizationTransform,
-    NoiseGateTransform,
-    RetrospectiveImageUndersampling,
-    AcquiredMeasurement,
-    ESPIRiTSensitivityTransform,
-    KeptMeasurementCheck,
-    KSpaceTruncation,
-    PhysicsInformedMasking,
-    PhysicsSynchronization,
-    ScoutAcquisitionTransform,
-    SVDCoilCompressionOnInput,
-    ComplementaryRepMasking,
-    ForegroundMaskExtractor,
-    PhaseShiftTransform,
-    TemporalFlipTransform,
-    FrameDropoutTransform,
-    SlabToChannel,
-    SelectMiddleSlice,
-    ComplexToRealTransform,
-    EnsureMinimumSpatialSize,
-    CoordinateGridTransform,
-    RandomBrightness,
-    RandomContrast,
-    RandomRicianNoise,
-    SyntheticMarkerTransform,
-    SyntheticLesionTransform,
-    GraphEncodingTransform,
-    JointKSpaceImageRotation,
-    OperatorConsistentAugmentation,
-    HardwareUnwarp,
-    SimulateULFFromQMaps,
-    NonCartesianSimulationTransform,
-    MRFSpiralTrajectorySimulation,
-    BundleMultiEcho,
-    ResampleToReferenceTransform,
-    RandomB0Distortion,
-    RandomMotionBlur,
-    HomomorphicBiasFieldDecomposition,
-    HomomorphicBiasFieldCorrection,
-    PhaseResidualTransform,
-    SliceProfileTransform,
-    ResolutionDegradation,
-    SmartGeometricStandardization,
-    Sim2RankDegradation,
-    DigitalTwinDegradation,
+};
+use super::project::kept::KeptMeasurementCheck;
+use super::project::resample_ref::ResampleToReference;
+use super::stage::artifacts::{Ghosting, RandomSpike, Spike};
+use super::stage::filters::{Blur, RandomBlur};
+use super::stage::gamma_bias::{BiasField, Gamma, RandomBiasField, RandomGamma};
+use super::stage::intensity::{Noise, RandomNoise};
+use super::stage::{Stage, StageSpec};
+
+/// Makes a stage from its options.
+pub type Build = fn(&Args<'_>) -> Result<Box<dyn Stage>, Refusal>;
+
+/// Where a build's options come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// The stage reads none.
+    Nothing,
+    /// The call's `overrides`.
+    Overrides,
+    /// The transform's `_plane_options()` map.
+    Op,
 }
 
-use StageKind as K;
+/// How a row's stage is made from its options.
+pub struct Built {
+    pub spec: &'static Spec,
+    pub make: Build,
+    pub from: Source,
+}
 
-type Options = Option<&'static [&'static str]>;
+/// The spec of a stage that reads no option.
+pub static NO_OPTIONS: Spec = Spec {
+    name: "",
+    options: &[],
+};
 
-#[rustfmt::skip]
-pub const STAGES: [(&str, StageKind, Options); 96] = [
-    ("ZNormalization", K::ZNormalization, None),
-    ("RescaleIntensity", K::RescaleIntensity, None),
-    ("Noise", K::Noise, None),
-    ("RandomNoise", K::RandomNoise, None),
-    ("Gamma", K::Gamma, None),
-    ("RandomGamma", K::RandomGamma, None),
-    ("BiasField", K::BiasField, None),
-    ("RandomBiasField", K::RandomBiasField, None),
-    ("Blur", K::Blur, None),
-    ("RandomBlur", K::RandomBlur, None),
-    ("Ghosting", K::Ghosting, None),
-    ("RandomGhosting", K::RandomGhosting, None),
-    ("Spike", K::Spike, None),
-    ("RandomSpike", K::RandomSpike, None),
-    ("Flip", K::Flip, None),
-    ("RandomFlip", K::RandomFlip, None),
-    ("Crop", K::Crop, None),
-    ("Pad", K::Pad, None),
-    ("CropOrPad", K::CropOrPad, None),
-    ("Resample", K::Resample, None),
-    ("Resize", K::Resize, None),
-    ("RandomAnisotropy", K::RandomAnisotropy, None),
-    ("Affine", K::Affine, None),
-    ("RandomAffine", K::RandomAffine, None),
-    ("ElasticDeformation", K::ElasticDeformation, None),
-    ("RandomElasticDeformation", K::RandomElasticDeformation, None),
-    ("StampAcquiredExtent", K::StampAcquiredExtent, None),
-    ("RefuseSpatialAugmentationOfPaddedSlice", K::RefuseSpatialAugmentationOfPaddedSlice, None),
-    ("_NoOpTransform", K::NoOpTransform, None),
-    ("_SyncSubjectAttributes", K::SyncSubjectAttributes, None),
-    ("_KSpaceToInputTransform", K::KSpaceToInputTransform, None),
-    ("EnsureSpatialConsistency", K::EnsureSpatialConsistency, None),
-    ("CoilSubset", K::CoilSubset, Some(&["keep", "reference"])),
-    ("CoilDropout", K::CoilDropout, Some(&["probability", "min_coils"])),
-    ("CoilWhitening", K::CoilWhitening, Some(&["source", "dataset_type", "m4raw"])),
-    ("CoilCombineTransform", K::CoilCombineTransform, Some(&["method", "keys", "sensitivity_key", "channel_groups"])),
-    ("ImageNormalizationTransform", K::ImageNormalizationTransform, None),
-    ("KSpaceNormalizationTransform", K::KSpaceNormalizationTransform, None),
-    ("NoiseGateTransform", K::NoiseGateTransform, Some(&["keys", "threshold_percentile", "mask_value"])),
-    ("RetrospectiveImageUndersampling", K::RetrospectiveImageUndersampling, Some(&["acceleration", "center_fraction", "mask_type", "image_key", "target_key"])),
-    ("AcquiredMeasurement", K::AcquiredMeasurement, Some(&["phase_encode_axis"])),
-    ("ESPIRiTSensitivityTransform", K::ESPIRiTSensitivityTransform, Some(&["acs_size", "kernel_size", "eigen_threshold", "keys", "strict", "cache_max_mb", "loader_chain"])),
-    ("KeptMeasurementCheck", K::KeptMeasurementCheck, None),
-    ("KSpaceTruncation", K::KSpaceTruncation, None),
-    ("PhysicsInformedMasking", K::PhysicsInformedMasking, None),
-    ("PhysicsSynchronization", K::PhysicsSynchronization, Some(&["source_key", "kspace_key", "fft_norm"])),
-    ("ScoutAcquisitionTransform", K::ScoutAcquisitionTransform, Some(&["scout_resolution", "domain", "keys"])),
-    ("SVDCoilCompressionOnInput", K::SVDCoilCompressionOnInput, Some(&["num_virtual_coils", "calibration_lines", "basis_solver"])),
-    ("ComplementaryRepMasking", K::ComplementaryRepMasking, Some(&["acceleration", "center_fraction", "mode", "seed", "pattern"])),
-    ("ForegroundMaskExtractor", K::ForegroundMaskExtractor, None),
-    ("PhaseShiftTransform", K::PhaseShiftTransform, None),
-    ("TemporalFlipTransform", K::TemporalFlipTransform, None),
-    ("FrameDropoutTransform", K::FrameDropoutTransform, None),
-    ("SlabToChannel", K::SlabToChannel, None),
-    ("SelectMiddleSlice", K::SelectMiddleSlice, None),
-    ("ComplexToRealTransform", K::ComplexToRealTransform, None),
-    ("_EnsureMinimumSpatialSize", K::EnsureMinimumSpatialSize, None),
-    ("CoordinateGridTransform", K::CoordinateGridTransform, None),
-    ("RandomBrightness", K::RandomBrightness, None),
-    ("RandomContrast", K::RandomContrast, None),
-    ("RandomRicianNoise", K::RandomRicianNoise, None),
-    ("SyntheticMarkerTransform", K::SyntheticMarkerTransform, Some(&["num_markers", "sigma_px", "amplitude", "seed", "run_seed"])),
-    ("SyntheticLesionTransform", K::SyntheticLesionTransform, Some(&["lesion_type", "n_lesions", "radius_voxels", "intensity_jitter", "keys", "require_tissue_params", "seed", "run_seed"])),
-    ("GraphEncodingTransform", K::GraphEncodingTransform, None),
-    ("JointKSpaceImageRotation", K::JointKSpaceImageRotation, None),
-    ("OperatorConsistentAugmentation", K::OperatorConsistentAugmentation, None),
-    ("HardwareUnwarp", K::HardwareUnwarp, None),
-    ("SimulateULFFromQMaps", K::SimulateULFFromQMaps, Some(&["b0_source", "b0_target", "rho_map", "t1_map", "t2_map", "output_image", "render_target", "target_image", "beta", "gamma_t2", "tr", "te", "enable_noise", "enable_emi", "enable_gnl", "enable_maxwell", "run_seed"])),
-    ("NonCartesianSimulationTransform", K::NonCartesianSimulationTransform, None),
-    ("MRFSpiralTrajectorySimulation", K::MRFSpiralTrajectorySimulation, Some(&["schedule", "n_timepoints", "seed", "frames_per_input", "n_interleaves", "dcf_iterations"])),
-    ("BundleMultiEcho", K::BundleMultiEcho, Some(&["echoes", "compute", "te_len", "validate"])),
-    ("_ResampleToReferenceTransform", K::ResampleToReferenceTransform, Some(&["name", "reference", "crop_pad"])),
-    ("RandomB0Distortion", K::RandomB0Distortion, None),
-    ("RandomMotionBlur", K::RandomMotionBlur, None),
-    ("HomomorphicBiasFieldDecomposition", K::HomomorphicBiasFieldDecomposition, Some(&["smoothness", "kernel_size"])),
-    ("HomomorphicBiasFieldCorrection", K::HomomorphicBiasFieldCorrection, Some(&["smoothness", "kernel_size", "foreground_fraction"])),
-    ("PhaseResidualTransform", K::PhaseResidualTransform, Some(&["kernel_size", "keys", "output_key"])),
-    ("SliceProfileTransform", K::SliceProfileTransform, Some(&["profile", "slice_thickness_mm", "kernel_length", "decimate", "z_axis", "keys"])),
-    ("ResolutionDegradation", K::ResolutionDegradation, Some(&["fractions"])),
-    ("SmartGeometricStandardization", K::SmartGeometricStandardization, None),
-    ("Sim2RankDegradationTransform", K::Sim2RankDegradation, Some(&["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"])),
-    ("DigitalTwinDegradation", K::DigitalTwinDegradation, None),
-    ("coil_whitening", K::CoilWhitening, None),
-    ("svd_coil_compression", K::SVDCoilCompressionOnInput, None),
-    ("complementary_rep_masking", K::ComplementaryRepMasking, None),
-    ("foreground_mask", K::ForegroundMaskExtractor, None),
-    ("slab_to_channel", K::SlabToChannel, None),
-    ("select_middle_slice", K::SelectMiddleSlice, None),
-    ("synthetic_marker", K::SyntheticMarkerTransform, None),
-    ("synthetic_lesion", K::SyntheticLesionTransform, None),
-    ("graph_encoding", K::GraphEncodingTransform, None),
-    ("joint_rotation", K::JointKSpaceImageRotation, None),
-    ("operator_consistent_augmentation", K::OperatorConsistentAugmentation, None),
-    ("hardware_unwarp", K::HardwareUnwarp, None),
-    ("simulate_ulf_from_qmaps", K::SimulateULFFromQMaps, None),
-    ("mrf_spiral_trajectory_sim", K::MRFSpiralTrajectorySimulation, None),
-];
+/// One name the plane serves.
+pub struct Row {
+    pub name: &'static str,
+    pub kind: StageKind,
+    /// The options the name lists in `plane_table()`; None where no check names them.
+    pub spec: Option<&'static Spec>,
+    pub build: Option<Built>,
+}
+
+/// `$name => $kind` rows, each with `names [..]` (options listed, none read by a typed build),
+/// `built $Type` (listed; built from the call's overrides), `shell $Type` (built from the
+/// transform's `_plane_options()`, not listed), `unit $Type` (reads no option, not listed) or
+/// nothing; then the alias names, which serve no options of their own.
+macro_rules! stages {
+    (
+        $( $name:tt => $kind:ident $( $form:ident $spec:tt )? ),* $(,)? ;
+        $( $alias:tt => $akind:ident ),* $(,)?
+    ) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum StageKind { $( $kind ),* }
+
+        impl StageKind {
+            pub const ALL: &[StageKind] = &[ $( StageKind::$kind ),* ];
+        }
+
+        pub const STAGES: &[Row] = &[
+            $( Row {
+                name: $name,
+                kind: StageKind::$kind,
+                spec: stages!(@spec $name $( $form $spec )?),
+                build: stages!(@build $( $form $spec )?),
+            }, )*
+            $( Row { name: $alias, kind: StageKind::$akind, spec: None, build: None }, )*
+        ];
+    };
+    (@spec $name:tt) => { None };
+    (@spec $name:tt names [ $( $o:literal ),* ]) => {
+        Some(&Spec { name: $name, options: &[ $( Opt::any($o) ),* ] })
+    };
+    (@spec $name:tt built $ty:ty) => { Some(&<$ty as StageSpec>::SPEC) };
+    (@spec $name:tt shell $ty:ty) => { None };
+    (@spec $name:tt unit $t:tt) => { None };
+    (@build) => { None };
+    (@build names $o:tt) => { None };
+    (@build built $ty:ty) => { stages!(@make Overrides $ty) };
+    (@build shell $ty:ty) => { stages!(@make Op $ty) };
+    (@build unit $t:tt) => {
+        Some(Built {
+            spec: &NO_OPTIONS,
+            make: |_| Ok(Box::new($t) as Box<dyn Stage>),
+            from: Source::Nothing,
+        })
+    };
+    (@make $from:ident $ty:ty) => {
+        Some(Built {
+            spec: &<$ty as StageSpec>::SPEC,
+            make: |a| Ok(Box::new(<$ty as StageSpec>::build(a)?) as Box<dyn Stage>),
+            from: Source::$from,
+        })
+    };
+}
+
+stages! {
+    "ZNormalization" => ZNormalization,
+    "RescaleIntensity" => RescaleIntensity,
+    "Noise" => Noise shell Noise,
+    "RandomNoise" => RandomNoise shell RandomNoise,
+    "Gamma" => Gamma shell Gamma,
+    "RandomGamma" => RandomGamma shell RandomGamma,
+    "BiasField" => BiasField shell BiasField,
+    "RandomBiasField" => RandomBiasField shell RandomBiasField,
+    "Blur" => Blur shell Blur,
+    "RandomBlur" => RandomBlur shell RandomBlur,
+    "Ghosting" => Ghosting shell Ghosting,
+    "RandomGhosting" => RandomGhosting,
+    "Spike" => Spike shell Spike,
+    "RandomSpike" => RandomSpike shell RandomSpike,
+    "Flip" => Flip,
+    "RandomFlip" => RandomFlip,
+    "Crop" => Crop,
+    "Pad" => Pad,
+    "CropOrPad" => CropOrPad,
+    "Resample" => Resample,
+    "Resize" => Resize,
+    "RandomAnisotropy" => RandomAnisotropy,
+    "Affine" => Affine,
+    "RandomAffine" => RandomAffine,
+    "ElasticDeformation" => ElasticDeformation,
+    "RandomElasticDeformation" => RandomElasticDeformation,
+    "StampAcquiredExtent" => StampAcquiredExtent unit StampAcquiredExtent,
+    "RefuseSpatialAugmentationOfPaddedSlice" => RefuseSpatialAugmentationOfPaddedSlice unit RefuseSpatialAugmentationOfPaddedSlice,
+    "_NoOpTransform" => NoOpTransform unit NoOp,
+    "_SyncSubjectAttributes" => SyncSubjectAttributes unit SyncSubjectAttributes,
+    "_KSpaceToInputTransform" => KSpaceToInputTransform unit KSpaceToInput,
+    "EnsureSpatialConsistency" => EnsureSpatialConsistency,
+    "CoilSubset" => CoilSubset names ["keep", "reference"],
+    "CoilDropout" => CoilDropout names ["probability", "min_coils"],
+    "CoilWhitening" => CoilWhitening names ["source", "dataset_type", "m4raw"],
+    "CoilCombineTransform" => CoilCombineTransform names ["method", "keys", "sensitivity_key", "channel_groups"],
+    "ImageNormalizationTransform" => ImageNormalizationTransform,
+    "KSpaceNormalizationTransform" => KSpaceNormalizationTransform,
+    "NoiseGateTransform" => NoiseGateTransform names ["keys", "threshold_percentile", "mask_value"],
+    "RetrospectiveImageUndersampling" => RetrospectiveImageUndersampling names ["acceleration", "center_fraction", "mask_type", "image_key", "target_key"],
+    "AcquiredMeasurement" => AcquiredMeasurement names ["phase_encode_axis"],
+    "ESPIRiTSensitivityTransform" => ESPIRiTSensitivityTransform names ["acs_size", "kernel_size", "eigen_threshold", "keys", "strict", "cache_max_mb", "loader_chain"],
+    "KeptMeasurementCheck" => KeptMeasurementCheck unit KeptMeasurementCheck,
+    "KSpaceTruncation" => KSpaceTruncation,
+    "PhysicsInformedMasking" => PhysicsInformedMasking,
+    "PhysicsSynchronization" => PhysicsSynchronization names ["source_key", "kspace_key", "fft_norm"],
+    "ScoutAcquisitionTransform" => ScoutAcquisitionTransform names ["scout_resolution", "domain", "keys"],
+    "SVDCoilCompressionOnInput" => SVDCoilCompressionOnInput names ["num_virtual_coils", "calibration_lines", "basis_solver"],
+    "ComplementaryRepMasking" => ComplementaryRepMasking names ["acceleration", "center_fraction", "mode", "seed", "pattern"],
+    "ForegroundMaskExtractor" => ForegroundMaskExtractor,
+    "PhaseShiftTransform" => PhaseShiftTransform,
+    "TemporalFlipTransform" => TemporalFlipTransform,
+    "FrameDropoutTransform" => FrameDropoutTransform,
+    "SlabToChannel" => SlabToChannel,
+    "SelectMiddleSlice" => SelectMiddleSlice,
+    "ComplexToRealTransform" => ComplexToRealTransform,
+    "_EnsureMinimumSpatialSize" => EnsureMinimumSpatialSize,
+    "CoordinateGridTransform" => CoordinateGridTransform,
+    "RandomBrightness" => RandomBrightness,
+    "RandomContrast" => RandomContrast,
+    "RandomRicianNoise" => RandomRicianNoise,
+    "SyntheticMarkerTransform" => SyntheticMarkerTransform names ["num_markers", "sigma_px", "amplitude", "seed", "run_seed"],
+    "SyntheticLesionTransform" => SyntheticLesionTransform names ["lesion_type", "n_lesions", "radius_voxels", "intensity_jitter", "keys", "require_tissue_params", "seed", "run_seed"],
+    "GraphEncodingTransform" => GraphEncodingTransform,
+    "JointKSpaceImageRotation" => JointKSpaceImageRotation,
+    "OperatorConsistentAugmentation" => OperatorConsistentAugmentation,
+    "HardwareUnwarp" => HardwareUnwarp,
+    "SimulateULFFromQMaps" => SimulateULFFromQMaps names ["b0_source", "b0_target", "rho_map", "t1_map", "t2_map", "output_image", "render_target", "target_image", "beta", "gamma_t2", "tr", "te", "enable_noise", "enable_emi", "enable_gnl", "enable_maxwell", "run_seed"],
+    "NonCartesianSimulationTransform" => NonCartesianSimulationTransform,
+    "MRFSpiralTrajectorySimulation" => MRFSpiralTrajectorySimulation names ["schedule", "n_timepoints", "seed", "frames_per_input", "n_interleaves", "dcf_iterations"],
+    "BundleMultiEcho" => BundleMultiEcho names ["echoes", "compute", "te_len", "validate"],
+    "_ResampleToReferenceTransform" => ResampleToReferenceTransform built ResampleToReference,
+    "RandomB0Distortion" => RandomB0Distortion,
+    "RandomMotionBlur" => RandomMotionBlur,
+    "HomomorphicBiasFieldDecomposition" => HomomorphicBiasFieldDecomposition names ["smoothness", "kernel_size"],
+    "HomomorphicBiasFieldCorrection" => HomomorphicBiasFieldCorrection names ["smoothness", "kernel_size", "foreground_fraction"],
+    "PhaseResidualTransform" => PhaseResidualTransform names ["kernel_size", "keys", "output_key"],
+    "SliceProfileTransform" => SliceProfileTransform names ["profile", "slice_thickness_mm", "kernel_length", "decimate", "z_axis", "keys"],
+    "ResolutionDegradation" => ResolutionDegradation names ["fractions"],
+    "SmartGeometricStandardization" => SmartGeometricStandardization,
+    "Sim2RankDegradationTransform" => Sim2RankDegradation names ["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"],
+    "DigitalTwinDegradation" => DigitalTwinDegradation,
+    "MetaTaskUndersample" => MetaTaskUndersample names ["acceleration"];
+    "coil_whitening" => CoilWhitening,
+    "svd_coil_compression" => SVDCoilCompressionOnInput,
+    "complementary_rep_masking" => ComplementaryRepMasking,
+    "foreground_mask" => ForegroundMaskExtractor,
+    "slab_to_channel" => SlabToChannel,
+    "select_middle_slice" => SelectMiddleSlice,
+    "synthetic_marker" => SyntheticMarkerTransform,
+    "synthetic_lesion" => SyntheticLesionTransform,
+    "graph_encoding" => GraphEncodingTransform,
+    "joint_rotation" => JointKSpaceImageRotation,
+    "operator_consistent_augmentation" => OperatorConsistentAugmentation,
+    "hardware_unwarp" => HardwareUnwarp,
+    "simulate_ulf_from_qmaps" => SimulateULFFromQMaps,
+    "mrf_spiral_trajectory_sim" => MRFSpiralTrajectorySimulation,
+}
 
 /// The containers whose members are stages of their own.
 pub const TREES: [&str; 3] = ["Compose", "OneOf", "TracedCompose"];
@@ -208,40 +223,83 @@ pub const PYTHON_STEPS: [&str; 4] = [
     "_ValDebugStats",
 ];
 
+/// The row of `name`; None for a name no stage serves.
+pub fn row(name: &str) -> Option<&'static Row> {
+    STAGES.iter().find(|r| r.name == name)
+}
+
 /// The kind `name` names; None for a name no stage serves.
 pub fn lookup(name: &str) -> Option<StageKind> {
-    STAGES
-        .iter()
-        .find(|(n, _, _)| *n == name)
-        .map(|(_, k, _)| *k)
+    row(name).map(|r| r.kind)
 }
 
 /// The options `name`'s constructor check accepts; None for a kind with no declared check.
-pub fn options(name: &str) -> Options {
-    STAGES
-        .iter()
-        .find(|(n, _, _)| *n == name)
-        .and_then(|(_, _, o)| *o)
+pub fn spec(name: &str) -> Option<&'static Spec> {
+    row(name).and_then(|r| r.spec)
 }
 
 /// The kind of `name` when Rust checks its constructor's options.
 pub fn checked(name: &str) -> Option<StageKind> {
-    options(name).and(lookup(name))
+    spec(name).and(lookup(name))
+}
+
+/// The first of `names` that an earlier one already named.
+pub fn repeated<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let mut seen = std::collections::BTreeSet::new();
+    names.into_iter().find(|n| !seen.insert(*n))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn every_name() -> impl Iterator<Item = &'static str> {
+        STAGES
+            .iter()
+            .map(|r| r.name)
+            .chain(TREES)
+            .chain(PYTHON_STEPS)
+    }
+
     #[test]
     fn names_are_unique_and_disjoint_from_trees_and_python_steps() {
-        let mut seen = std::collections::BTreeSet::new();
-        for n in STAGES.iter().map(|r| r.0).chain(TREES).chain(PYTHON_STEPS) {
-            assert!(seen.insert(n), "{n} listed twice");
-        }
-        assert_eq!(checked("CoilDropout"), Some(K::CoilDropout));
+        assert_eq!(repeated(every_name()), None);
+        assert_eq!(checked("CoilDropout"), Some(StageKind::CoilDropout));
         assert_eq!(checked("coil_whitening"), None);
-        assert_eq!(lookup("coil_whitening"), Some(K::CoilWhitening));
+        assert_eq!(lookup("coil_whitening"), Some(StageKind::CoilWhitening));
         assert_eq!(lookup("Compose"), None);
+    }
+
+    #[test]
+    fn a_planted_repeat_is_named() {
+        let planted = every_name().chain(["Gamma"]);
+        assert_eq!(repeated(planted), Some("Gamma"));
+        assert_eq!(repeated(["a", "b", "a"]), Some("a"));
+        assert_eq!(repeated(["a", "b"]), None);
+    }
+
+    #[test]
+    fn a_spec_carries_the_name_of_its_row() {
+        for r in STAGES.iter().filter_map(|r| r.spec.map(|s| (r.name, s))) {
+            assert_eq!(r.0, r.1.name);
+            assert_eq!(repeated(r.1.names()), None, "{} repeats an option", r.0);
+        }
+    }
+
+    #[test]
+    fn a_unit_row_lists_no_options_and_a_built_row_lists_its_spec() {
+        let built: Vec<_> = STAGES.iter().filter(|r| r.build.is_some()).collect();
+        assert!(built.iter().any(|r| r.spec.is_none()));
+        assert!(built.iter().any(|r| r.spec.is_some()));
+    }
+
+    #[test]
+    fn a_stage_that_reads_no_option_refuses_one_that_is_given() {
+        let given = [(
+            "probability".to_owned(),
+            super::super::super::sample::subject::Meta::Float(0.5),
+        )];
+        let r = Args::new(&NO_OPTIONS, &given).expect_err("an option nothing reads");
+        assert!(r.to_string().contains("probability"), "{r}");
     }
 }

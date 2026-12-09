@@ -59,7 +59,10 @@ mod metaimage_tests;
 
 mod le;
 pub mod limits;
+pub mod meta;
 pub mod names;
+#[cfg(test)]
+mod names_sites_tests;
 #[cfg(test)]
 mod names_texts_tests;
 pub mod nifti;
@@ -112,6 +115,7 @@ mod read_cache_store;
 mod read_cache_tests;
 pub mod reader;
 pub mod refusal;
+pub mod refusal_replay;
 pub mod scoped_par;
 pub mod select;
 pub mod shape;
