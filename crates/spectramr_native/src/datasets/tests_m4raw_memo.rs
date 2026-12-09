@@ -68,6 +68,7 @@ fn files(tag: &str) -> Vec<String> {
 fn family() -> M4Raw {
     let s = |v: &str| Meta::Str(v.into());
     let all: Vec<(String, Meta)> = [
+        ("group", s("repetitions")),
         ("use_repetitions", Meta::Bool(true)),
         ("target_mode", s("complex_mean")),
         ("nex_target_exclude_input", Meta::Bool(false)),
@@ -87,6 +88,7 @@ fn family() -> M4Raw {
     .collect();
     let o = Options::new(spec("m4raw_repetition").unwrap(), &all).unwrap();
     let f = M4Raw::parse(&o).unwrap();
+    o.text("group").unwrap();
     o.finish().unwrap();
     f
 }

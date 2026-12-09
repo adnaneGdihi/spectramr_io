@@ -10,15 +10,46 @@
 //! reader backend for unsliced series.
 
 use super::super::core::dicom_plan::Plan;
-use super::super::core::error::Result;
+use super::super::core::error::{Error, Result};
 use super::super::core::geometry::Affine;
 use super::super::core::reader::Reader;
 use super::super::core::refusal::Refusal;
 use super::super::sample::Array;
 use super::super::sample::precision::PrecisionPlan;
+use super::family::{Family, Key};
 use super::held::held_permuted;
+use super::index::Entry;
+use super::item::Item;
+use super::nifti_volume::UniversalNifti;
 use super::nifti_volume::{select, volume as nifti};
+use super::options::Options;
 use std::path::Path;
+
+/// `dicom_series`: the DICOM branch of `UniversalMRIDataset` under its own name (V28), the item
+/// `universal_nifti` serves for a DICOM path. A NIfTI file in its index is refused at build.
+pub struct DicomSeries(UniversalNifti);
+
+impl Family for DicomSeries {
+    fn parse(o: &Options<'_>) -> Result<Self> {
+        UniversalNifti::parse(o).map(DicomSeries)
+    }
+
+    fn derive(&self, entries: &mut [Entry]) -> Result<()> {
+        let paths = entries
+            .iter()
+            .flat_map(|e| std::iter::once(&e.path).chain(e.links.iter().map(|(_, p)| p)));
+        match paths.into_iter().find(|p| is_nifti(p)) {
+            Some(p) => Err(Error::Value(format!(
+                "dicom_series reads DICOM files and series; {p:?} is NIfTI (use volume)"
+            ))),
+            None => Ok(()),
+        }
+    }
+
+    fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {
+        self.0.item(i, e, key)
+    }
+}
 
 /// Whether the universal item reads `path` as NIfTI (else the shell admitted it as DICOM).
 fn is_nifti(path: &str) -> bool {
