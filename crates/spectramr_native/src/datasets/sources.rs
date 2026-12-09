@@ -72,6 +72,8 @@ sources! {
         head f::PNG_PAIRED_HEAD;
     "bart_kspace" => One(build::<super::bart::Bart>), f::BART_KSPACE,
         Some(&super::planned::BART), head f::BART_KSPACE_HEAD;
+    "ismrmrd" => One(build::<super::ismrmrd::IsmrmrdSource>), f::ISMRMRD, NOTHING_PLANNED,
+        head f::ISMRMRD_HEAD;
     "synthetic" => One(build::<super::synthetic::Synthetic>), s::SYNTHETIC, NOTHING_PLANNED;
     "fmri_volume" => One(build::<super::fmri_volume::FmriVolume>), f::FMRI_VOLUME,
         Some(&super::planned::CORTICAL_SURFACE),

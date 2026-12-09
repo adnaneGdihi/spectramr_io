@@ -199,6 +199,8 @@ fn the_headed_rows_are_pinned_and_fastmris_aliases_list_the_same_options() {
             ("bart_kspace", "CoilCombineTransform"),
             ("bart_kspace", "SlabToChannel"),
             ("bart_kspace", "DoubleAngleB1"),
+            ("ismrmrd", "NufftAdjointRecon"),
+            ("ismrmrd", "CoilCombineTransform"),
             ("fmri_volume", "CentredFit"),
             ("quantitative", "UnitRange"),
             ("quantitative", "ConcatRole"),
@@ -206,6 +208,12 @@ fn the_headed_rows_are_pinned_and_fastmris_aliases_list_the_same_options() {
         "update this test: the rows declaring a head changed"
     );
     let real = render(SOURCES, ALIASES);
+    let ismrmrd = section(&real, "ismrmrd");
+    for listed in ["density_compensation", "trajectory_scale"] {
+        let option = format!("(\"head.NufftAdjointRecon.{listed}\", True,");
+        assert!(ismrmrd.contains(&option), "{ismrmrd}");
+    }
+    assert!(!ismrmrd.contains("head.CoilCombineTransform."), "{ismrmrd}");
     let names = std::iter::once("universal_fastmri_h5").chain(
         ALIASES
             .iter()
