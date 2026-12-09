@@ -1,0 +1,116 @@
+//! The options of the sources that read files: k-space and NIfTI volumes, images, preprocessed
+//! stores. Each `Spec` names every option its family's `parse` may read; `Ty::Any` marks a value
+//! `Args` has no type for (lists of numbers, floats), which `Options` checks at the read.
+
+use super::super::sample::args::{Spec, Ty};
+use super::options::{COMPUTE, MAYBE_INT, PRECISION, opt, req};
+
+pub const UNIVERSAL_FASTMRI_H5: Spec = Spec {
+    name: "universal_fastmri_h5",
+    options: &[
+        req("coil_processing_mode", Ty::Text),
+        req("rss_volume_pairing", Ty::Text),
+        opt("coil_combine", Ty::Text),
+        opt("coil_domain", Ty::Text),
+        opt("coil_channels", Ty::Text),
+        opt("coil_maps", Ty::Bool),
+        PRECISION,
+        COMPUTE,
+    ],
+};
+
+pub const UNIVERSAL_NIFTI: Spec = Spec {
+    name: "universal_nifti",
+    options: &[PRECISION, COMPUTE],
+};
+
+pub const BIDS_PAIRED: Spec = Spec {
+    name: "bids_paired",
+    options: &[PRECISION, COMPUTE],
+};
+
+pub const FIELD_REF: Spec = Spec {
+    name: "field_ref",
+    options: &[PRECISION, COMPUTE],
+};
+
+pub const ORACLE_BSSFP: Spec = Spec {
+    name: "oracle_bssfp",
+    options: &[PRECISION, COMPUTE],
+};
+
+pub const CONTRAST_AWARE_PAIRED: Spec = Spec {
+    name: "contrast_aware_paired",
+    options: &[req("skip_nan_samples", Ty::Bool), PRECISION, COMPUTE],
+};
+
+pub const FMRI_BOLD_SERIES: Spec = Spec {
+    name: "fmri_bold_series",
+    options: &[PRECISION, COMPUTE],
+};
+
+pub const SLICE_NPY: Spec = Spec {
+    name: "slice_npy",
+    options: &[PRECISION, COMPUTE],
+};
+
+pub const PNG_PAIRED: Spec = Spec {
+    name: "png_paired",
+    options: &[PRECISION, COMPUTE],
+};
+
+pub const KSPACE_VOLUME: Spec = Spec {
+    name: "kspace_volume",
+    options: &[PRECISION, COMPUTE],
+};
+
+pub const FMRI_VOLUME: Spec = Spec {
+    name: "fmri_volume",
+    options: &[opt("target_shape", Ty::Any), PRECISION, COMPUTE],
+};
+
+pub const CINE: Spec = Spec {
+    name: "cine",
+    options: &[
+        req("frame_axis", Ty::Int),
+        req("total_frames", MAYBE_INT),
+        req("target_source", Ty::Text),
+        PRECISION,
+        COMPUTE,
+    ],
+};
+
+pub const BART_KSPACE: Spec = Spec {
+    name: "bart_kspace",
+    options: &[
+        req("role_dims", Ty::Any),
+        opt("b1_nominal_flip_deg", Ty::Any),
+        PRECISION,
+        COMPUTE,
+    ],
+};
+
+pub const UNPAIRED_DOMAIN: Spec = Spec {
+    name: "unpaired_domain",
+    options: &[req("max_skip_attempts", Ty::Int), PRECISION, COMPUTE],
+};
+
+pub const QUANTITATIVE: Spec = Spec {
+    name: "quantitative",
+    options: &[
+        req("target_maps", Ty::Texts),
+        req("units", Ty::Text),
+        PRECISION,
+        COMPUTE,
+    ],
+};
+
+pub const PREPROCESSED: Spec = Spec {
+    name: "preprocessed",
+    options: &[req("kspace_roles", Ty::Texts), PRECISION, COMPUTE],
+};
+
+pub const META_EVAL_CLEAN_REFS: Spec = Spec {
+    name: "meta_eval_clean_refs",
+    options: &[],
+};
