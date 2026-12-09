@@ -25,8 +25,8 @@ use super::super::sample::Array;
 use super::super::sample::array::{Data, PlaneElem};
 use super::super::sample::layout::{channel_stacked_array, join_pairs, plane_after};
 use super::super::sample::precision::PrecisionPlan;
-use super::coil::{as_float, complex_rss, dims, one};
-use super::held::held;
+use super::coil::{complex_rss, dims, one};
+use super::held::{as_float, held};
 use num_complex::Complex;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

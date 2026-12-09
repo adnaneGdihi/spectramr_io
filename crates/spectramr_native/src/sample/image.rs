@@ -87,6 +87,13 @@ impl<'a> Image<'a> {
         Ok(())
     }
 
+    /// The array, leaving an empty one of its dtype for a stage that replaces it next, so an
+    /// owned array is moved, not copied.
+    pub fn take_data(&mut self) -> Result<Array<'a>> {
+        let empty = Array::zeros_of(self.data.dtype(), &[0, 0, 0, 0])?;
+        Ok(std::mem::replace(&mut self.data, empty))
+    }
+
     /// An image over `data` as held (the binding lifts a tensor of any dtype without widening).
     pub fn held(data: Array<'a>, affine: Affine, kind: Kind, domain: Domain) -> Result<Self> {
         check_ndim(data.ndim())?;

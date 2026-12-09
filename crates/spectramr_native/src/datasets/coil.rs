@@ -26,7 +26,7 @@ use super::super::kernels::math::elem::Elem;
 use super::super::sample::Array;
 use super::super::sample::layout::{channel_stacked_array, join_pairs, plane_after};
 use super::super::sample::precision::PrecisionPlan;
-use super::held::held;
+use super::held::{as_float, held};
 use super::options::Options as Opts;
 use num_complex::Complex;
 
@@ -85,11 +85,6 @@ pub(super) fn dims(a: &Array<'_>) -> Result<[usize; 4]> {
             a.shape()
         ))
     })
-}
-
-pub(super) fn as_float(a: Array<'static>, plan: &PrecisionPlan) -> Result<Array<'static>> {
-    let to = plan.as_float(a.dtype())?;
-    held(a, to)
 }
 
 pub(super) fn one(s: [usize; 4]) -> [usize; 4] {

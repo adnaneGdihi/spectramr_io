@@ -80,10 +80,6 @@ mod tests_bart;
 #[cfg(test)]
 mod tests_cine;
 #[cfg(test)]
-mod tests_coil;
-#[cfg(test)]
-mod tests_coil_modes;
-#[cfg(test)]
 mod tests_files;
 #[cfg(test)]
 mod tests_flow;

@@ -16,10 +16,12 @@ pub mod checks_c;
 mod checks_c_tests;
 #[cfg(test)]
 mod checks_tests;
+pub mod coil_head;
+pub mod coil_head_axes;
 pub mod coils;
 pub mod coils_spec;
 pub mod combine;
-mod combine_spec;
+pub mod combine_spec;
 #[cfg(test)]
 mod combine_spec_tests;
 pub mod compress;

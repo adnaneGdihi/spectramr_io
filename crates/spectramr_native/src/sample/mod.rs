@@ -8,6 +8,7 @@
 pub mod args;
 pub mod array;
 pub mod cast;
+pub mod cast_held;
 pub mod cast_output;
 pub mod geometry;
 pub mod image;
