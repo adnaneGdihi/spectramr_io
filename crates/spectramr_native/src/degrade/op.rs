@@ -172,8 +172,8 @@ macro_rules! numbers {
         impl super::op::OpSpec for $t {
             const SPEC: super::op::Spec = super::op::spec!($name, [ $( stringify!($o) ),* ]);
 
-            fn read(a: &super::op::Args<'_>) -> super::op::Refused<Self> {
-                Ok($t { $( $o: a.opt(stringify!($o), $d)? ),* })
+            fn read(_a: &super::op::Args<'_>) -> super::op::Refused<Self> {
+                Ok($t { $( $o: _a.opt(stringify!($o), $d)? ),* })
             }
         }
 
