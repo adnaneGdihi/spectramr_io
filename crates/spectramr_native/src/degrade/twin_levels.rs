@@ -8,8 +8,8 @@
 //! `readout_dwell_s`, `chemical_shift_pixels`, `_b0_sequence` and `simulate_b1_bias_field(b0_T)`.
 
 use super::super::core::error::Result;
+use super::Ctx;
 use super::twin::SNR_DB;
-use super::{Ctx, Opt};
 
 /// Option names a plan may set beyond the twin's kwargs.
 pub(super) const EXTRAS: [&str; 9] = [
@@ -61,13 +61,9 @@ pub(super) fn chemical_px(ctx: &Ctx, own: f64) -> Result<f64> {
     ctx.opt("chemical_shift_px", own)
 }
 
-/// The profile's fat fraction as the op's option; absent keeps the primitive's own default.
-pub(super) fn fat_fraction(ctx: &Ctx) -> Result<Vec<(String, Opt)>> {
-    Ok(ctx
-        .opt_given("fat_fraction")?
-        .map(|v| ("fat_fraction".to_owned(), Opt::Num(v)))
-        .into_iter()
-        .collect())
+/// The profile's fat fraction; absent keeps the primitive's own default.
+pub(super) fn fat_fraction(ctx: &Ctx) -> Result<Option<f64>> {
+    ctx.opt_given("fat_fraction")
 }
 
 /// The distortion's shift model, `epi` or `spin_warp` (the op raises on any other).

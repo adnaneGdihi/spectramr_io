@@ -100,12 +100,6 @@ fn stage_opts(ctx: &Ctx, stage: &str) -> Result<Vec<(String, Opt)>> {
             ),
         ],
         "gibbs" => vec![num("min_truncation_radius", l("gibbs_truncation")?)],
-        "chemical_shift" => {
-            let own = l("chemical_shift_hz")? * ctx.shape[3] as f64 * l("b0_dwell_time")?;
-            let mut v = vec![num("max_shift_pixels", lv::chemical_px(ctx, own)?)];
-            v.extend(lv::fat_fraction(ctx)?);
-            v
-        }
         "eddy_current" => vec![num("linear_phase_scale", l("eddy_strength")?)],
         "spike_noise" => vec![num("max_probability", l("spike_probability")?)],
         _ => Vec::new(),
@@ -241,7 +235,19 @@ fn run_stage(sub: &Ctx, twin: &Ctx, stage: &str, buf: &mut [C32], n_noise: u64) 
         }
         "gibbs" if level(twin, "gibbs_truncation")? < 1.0 => _ = windows::gibbs(sub, buf)?,
         "gibbs" => {}
-        "chemical_shift" => _ = chemical::chemical_shift(sub, buf)?,
+        "chemical_shift" => {
+            let w = twin.shape[3] as f64;
+            let own = level(twin, "chemical_shift_hz")? * w * level(twin, "b0_dwell_time")?;
+            let o = chemical::ChemicalShift {
+                max_shift_pixels: lv::chemical_px(twin, own)?,
+                shift_pixels: None,
+                b0_T: None,
+                bw_per_pixel_hz: None,
+                sigma_cs_ppm: chemical::SIGMA_CS_PPM,
+                fat_fraction: lv::fat_fraction(twin)?.unwrap_or(chemical::FAT_FRACTION),
+            };
+            _ = chemical::chemical_shift(&o, sub, buf)?;
+        }
         "eddy_current" => _ = phase::eddy(sub, buf)?,
         "spike_noise" => _ = interference::spike_noise(sub, buf)?,
         "rf_zipper" => interference::rf_zipper(
