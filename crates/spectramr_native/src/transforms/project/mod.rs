@@ -54,6 +54,7 @@ pub mod operator_consistent;
 pub mod operator_sim;
 pub mod phase_residual;
 pub mod physics_mask;
+mod plain_spec;
 pub mod qmap_ulf;
 pub mod qmap_ulf_draws;
 pub mod rep_draw;
@@ -70,6 +71,7 @@ pub mod sync;
 pub mod temporal;
 pub mod truncation;
 pub mod undersample;
+mod unwarp_spec;
 pub mod whiten;
 mod whiten_spec;
 

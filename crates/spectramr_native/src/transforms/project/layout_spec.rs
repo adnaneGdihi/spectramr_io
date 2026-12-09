@@ -1,18 +1,18 @@
-//! `ForegroundMaskExtractor`, `ComplexToRealTransform`, `CoordinateGridTransform` and
-//! `HardwareUnwarp` built from the options their shells derive (`_plane_options`); the unwarp's
-//! degree blocks and centre are the owner-built basis, derived and not listed.
-//! Equivalence: bitwise; only where the options come from changes, and the block-length refusal
-//! keeps its text. Exponents from the caller are checked (`u32::try_from`).
-//! Peak memory: the options (the unwarp's basis values, once per build).
+//! `ForegroundMaskExtractor`, `ComplexToRealTransform`, `CoordinateGridTransform`,
+//! `SlabToChannel`, `SelectMiddleSlice` and `_EnsureMinimumSpatialSize` built from the options
+//! their shells derive (`_plane_options`). `flatten_when` is derived (the shell's
+//! `_flatten_when` class attribute), so these `shell` rows list nothing in `plane_table()` and a
+//! plan naming it is refused.
+//! Equivalence: bitwise; only where the options come from changes. Peak memory: the options.
 
 use super::super::super::core::refusal::{Class, Refusal};
-use super::super::super::sample::args::{Args, Opt, Spec, Ty, numbers_of};
-use super::super::super::sample::subject::Meta;
+use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::stage::StageSpec;
 use super::foreground::ForegroundMask;
-use super::hardware_field::Block;
-use super::hardware_unwarp::HardwareUnwarp;
-use super::layout::{ComplexToReal, CoordinateGrid, INTERLEAVED_DTYPE};
+use super::layout::{
+    ComplexToReal, CoordinateGrid, INTERLEAVED_DTYPE, MinimumSpatialSize, SelectMiddleSlice,
+    SlabToChannel,
+};
 use super::norm_spec::rule_of;
 use super::shell_spec::owned;
 
@@ -78,80 +78,66 @@ impl StageSpec for CoordinateGrid {
     }
 }
 
-fn items(v: &Meta) -> Option<&[Meta]> {
-    match v {
-        Meta::List(l) | Meta::Tuple(l) => Some(l),
-        _ => None,
-    }
+const INCLUDE: Opt = Opt::required("include", Ty::Maybe(&Ty::Texts));
+
+/// The `_flatten_when` names; the first tests the owner's axis (width), the second the depth.
+const FLATTEN_WHEN: [&str; 2] = ["width_above_one", "depth_above_one"];
+
+/// The image names to touch; `None` is kept so the stage raises the owner's TypeError.
+fn include(a: &Args<'_>) -> Result<Option<Vec<String>>, Refusal> {
+    Ok(a.maybe_texts("include")?
+        .map(|v| v.into_iter().map(str::to_owned).collect()))
 }
 
-/// One `[e0, e1, e2]` exponent triple.
-fn exponent(m: &Meta) -> Option<[u32; 3]> {
-    let e: Vec<u32> = items(m)?
-        .iter()
-        .map(|x| match x {
-            Meta::Int(i) => u32::try_from(*i).ok(),
-            _ => None,
-        })
-        .collect::<Option<_>>()?;
-    e.try_into().ok()
-}
-
-/// One `(exponents, polynomial values, coefficients)` degree block.
-fn block(a: &Args<'_>, m: &Meta) -> Result<Block, Refusal> {
-    let Some([e, p, c]) = items(m) else {
-        return Err(a.wrong_value("blocks"));
-    };
-    let exps = items(e)
-        .and_then(|e| e.iter().map(exponent).collect::<Option<Vec<_>>>())
-        .ok_or_else(|| a.wrong_value("blocks"))?;
-    let (Some(poly), Some(coeffs)) = (numbers_of(p), numbers_of(c)) else {
-        return Err(a.wrong_value("blocks"));
-    };
-    if Some(poly.len()) != exps.len().checked_mul(coeffs.len()) {
-        return Err(Refusal::owner(
-            Class::Value,
-            format!(
-                "HardwareUnwarp block: {} polynomial values for {} fields of {} monomials",
-                poly.len(),
-                coeffs.len(),
-                exps.len()
-            ),
-        ));
-    }
-    Ok(Block { exps, poly, coeffs })
-}
-
-impl StageSpec for HardwareUnwarp {
+impl StageSpec for SlabToChannel {
     const SPEC: Spec = Spec {
-        name: "HardwareUnwarp",
-        options: &[
-            Opt::required("image_key", Ty::Text),
-            Opt::required("apply_jacobian", Ty::Bool),
-            Opt::required("displacement_key", Ty::Text),
-            Opt::required("chunk_size", Ty::Int),
-            Opt::required("blocks", Ty::Any),
-            Opt::required("center", Ty::Any),
-        ],
+        name: "SlabToChannel",
+        options: &[INCLUDE, Opt::required("flatten_when", Ty::Text)],
     };
 
     fn build(a: &Args<'_>) -> Result<Self, Refusal> {
-        let blocks = items(a.value("blocks")?)
-            .ok_or_else(|| a.wrong_value("blocks"))?
-            .iter()
-            .map(|m| block(a, m))
-            .collect::<Result<Vec<_>, _>>()?;
-        let center = numbers_of(a.value("center")?)
-            .and_then(|c| <[f64; 3]>::try_from(c).ok())
-            .ok_or_else(|| a.wrong_value("center"))?;
-        Ok(HardwareUnwarp {
-            image_key: a.text("image_key")?.to_owned(),
-            apply_jacobian: a.flag("apply_jacobian")?,
-            displacement_key: a.text("displacement_key")?.to_owned(),
-            chunk_size: a.int("chunk_size")?,
-            blocks,
-            center,
+        let v = a.text("flatten_when")?;
+        let at = FLATTEN_WHEN.iter().position(|x| *x == v).ok_or_else(|| {
+            Refusal::owner(
+                Class::Value,
+                format!("_flatten_when must be one of {FLATTEN_WHEN:?}, got {v:?}"),
+            )
+        })?;
+        Ok(SlabToChannel {
+            include: include(a)?,
+            owner_axis: at == 0,
         })
+    }
+}
+
+impl StageSpec for SelectMiddleSlice {
+    const SPEC: Spec = Spec {
+        name: "SelectMiddleSlice",
+        options: &[INCLUDE],
+    };
+
+    fn build(a: &Args<'_>) -> Result<Self, Refusal> {
+        Ok(SelectMiddleSlice {
+            include: include(a)?,
+        })
+    }
+}
+
+impl StageSpec for MinimumSpatialSize {
+    const SPEC: Spec = Spec {
+        name: "_EnsureMinimumSpatialSize",
+        options: &[Opt::required("min_size", Ty::Ints)],
+    };
+
+    fn build(a: &Args<'_>) -> Result<Self, Refusal> {
+        let sizes = a
+            .ints("min_size")?
+            .into_iter()
+            .map(usize::try_from)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| a.wrong_value("min_size"))?;
+        let min = <[usize; 3]>::try_from(sizes).map_err(|_| a.wrong_value("min_size"))?;
+        Ok(MinimumSpatialSize { min })
     }
 }
 

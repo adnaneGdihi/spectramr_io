@@ -2,9 +2,6 @@
 //! Peak memory: the stage arguments.
 
 use super::super::super::masks::rep::Mode;
-use super::super::super::transforms::project::layout::{
-    MinimumSpatialSize, SelectMiddleSlice, SlabToChannel,
-};
 use super::super::super::transforms::project::rep_draw::{Given, Pattern};
 use super::super::super::transforms::project::rep_masking::ComplementaryRepMasking;
 use super::super::super::transforms::project::temporal::{FrameDropout, PhaseShift, TemporalFlip};
@@ -58,15 +55,6 @@ fn given(o: Option<&Bound<'_, PyDict>>) -> PyResult<Option<Vec<Given>>> {
     Ok(Some(out))
 }
 
-/// The index of `op.<attr>` among `valid`; any other value raises with the attribute's name.
-fn choice(op: &Bound<'_, PyAny>, attr: &str, valid: &[&str]) -> PyResult<usize> {
-    let v: String = op.getattr(attr)?.extract()?;
-    valid
-        .iter()
-        .position(|x| *x == v)
-        .ok_or_else(|| PyValueError::new_err(format!("{attr} must be one of {valid:?}, got {v:?}")))
-}
-
 pub fn stage<'py>(
     kind: &str,
     sk: StageKind,
@@ -108,16 +96,6 @@ pub fn stage<'py>(
             given: over(o, "keep")?
                 .map(|v| v.call_method0("tolist")?.extract())
                 .transpose()?,
-        }),
-        K::SlabToChannel => Box::new(SlabToChannel {
-            include: op.getattr("include")?.extract()?,
-            owner_axis: choice(op, "_flatten_when", &["width_above_one", "depth_above_one"])? == 0,
-        }),
-        K::SelectMiddleSlice => Box::new(SelectMiddleSlice {
-            include: op.getattr("include")?.extract()?,
-        }),
-        K::EnsureMinimumSpatialSize => Box::new(MinimumSpatialSize {
-            min: op.getattr("min_size")?.extract()?,
         }),
         _ => return super::stage_args_project_c::stage(kind, sk, op, o, _plan),
     })

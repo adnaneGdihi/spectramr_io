@@ -7,7 +7,7 @@
 //! Peak memory: the stage arguments (mask tensors are borrowed, not copied).
 
 use super::super::super::core::refusal::Refusal;
-use super::super::super::sample::args::{Args, Res, Spec, Ty};
+use super::super::super::sample::args::{Args, Res, Spec, Ty, unknown_option};
 use super::super::super::sample::subject::Meta;
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage_kinds::{Built, Source, row};
@@ -128,12 +128,19 @@ fn split(spec: &'static Spec, pairs: Pairs<'_>, plan: &mut Plan) -> PyResult<Spl
 
 /// The stage a row with a `build` makes, its options read from the source the row names.
 fn built(
+    kind: &str,
     b: &Built,
     op: &Bound<'_, PyAny>,
     o: Option<&Bound<'_, PyDict>>,
     plan: &mut Plan,
 ) -> PyResult<Option<Box<dyn Stage>>> {
     let pairs = match b.from {
+        Source::OpOnly => {
+            if let Some((k, _)) = pairs_of(o)?.first() {
+                return Err(err(unknown_option(kind, k, &[]).into()));
+            }
+            pairs_of(Some(op.call_method0("_plane_options")?.cast::<PyDict>()?))?
+        }
         Source::Nothing => pairs_of(o)?,
         Source::Overrides => {
             let first = b
@@ -181,7 +188,7 @@ pub fn stage<'py>(
         )));
     };
     if let Some(b) = &r.build {
-        return built(b, op, o, plan);
+        return built(kind, b, op, o, plan);
     }
     project::stage(kind, r.kind, op, o, plan).map(Some)
 }
