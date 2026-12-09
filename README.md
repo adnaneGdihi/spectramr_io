@@ -1748,7 +1748,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 22 | ContrastiveViews | m4raw_triplet_dataset.py:99 | B | — | draw for #23 | — | **ported** in #23: the fixed rotation bitwise, the training pair keyed on (scope root, pass, item); distribution-only (the owner draws from torch's global generator) |
 | 23 | M4RawTripletDataset | m4raw_triplet_dataset.py:128 | B | HDF5 | slice: `input`/`target` (3,H,W,1), views | T1/T2/FLAIR by name | **ported** (`datasets/m4raw_triplet.rs`), below; every option served |
 | 24 | MetaEvalCleanRefsDataset | meta_eval_clean_refs.py:28 | I | `.pt` | `(stem, float[C,H,W])` | none | **ported** (`datasets/clean_refs.rs`, family `meta_eval_clean_refs`): the crate's `weights_only` unpickler picks the owner's tensor (`image`, `clean`, first other value; `coil_axis`), `_as_channel_slice`'s checks and permutation, `.float()` in one `held_permuted` pass; a non-tensor gives `None`; a caller's `loader` raises by name; no route, so no spec derivation |
-| 25 | MetaLearningDataset | meta_learning_dataset.py:24 | I | wraps a dataset | support/query stacks | sampled from base | planned (I), not started: the task draw is keyed, the stacking is per-item data work; the owner fails on every base the director wraps (below) |
+| 25 | MetaLearningDataset | meta_learning_dataset.py:24 | I | wraps a dataset | support/query stacks | sampled from base | **ported** (train loader only, as the owner): task draw `datasets/meta_task.rs` keyed on (run seed, role, task, pass), mask and FFT as the stage `MetaTaskUndersample` (`transforms/project/meta_task.rs`, slot `acquire`, mask permutation `rng/torch_perm.rs`), wrapper `plane/meta_task.py` over any plane base with flat keys `support_input`/`support_target`/`query_input`/`query_target` (`(S, C, H, W, D)`) and `acceleration`; 2e-6 given the owner's draws on 2-D inputs, target bitwise; the queue route refused by name (below) |
 | 26 | MRIxFieldsPairedDataset | mrixfields_dataset.py:438 | C | NIfTI | slice/pair dict `input` (1,H,W), `target`, `field_strength`, `contrast_id` | pairing groups, 7 policies | planned (C) |
 | 27 | _VolumeLRU | mrixfields_dataset.py:229 | C | — | cache for #26 | — | planned (C), byte-bounded |
 | 28 | OracleBssfpDataset | oracle_bssfp_dataset.py:70 | D | NIfTI | stack (2N,H,W,1), `b0_map` | shared B0 | **ported** (`datasets/nifti_shapes.rs`, family `oracle_bssfp`, on row 2's `NiftiImages`); every constructor option served; a non-NIfTI file raises by name; a 4-D stack with a singleton axis raises the owner's `ValueError` (reproduced, not fixed: `NiftiStrategy`'s permute runs first); the instantiator's `enabled` refusal and the options are `plane_spec/family_options.py`'s (`oracle_bssfp_split`) |
@@ -1762,7 +1762,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 36 | SliceVolumeDataset | slice_dataset.py:255 | I | wraps a volume dataset | K-slice window | (base, start) map | **ported** (`plane/datasets/slice_volume.py` over any plane base; header shape through `nifti_disk_shape`), below; another nibabel header format raises by name |
 | 37 | UniversalMRIDataset | universal_dataset.py:133 | A | HDF5 (also NIfTI/DICOM routes) | record (file or slice), below | target = input | **ported** for `fastmri_h5`, every coil mode and the composable plan; `coil_map_source` (`keep_measurement`) served through the row-15 reader; raises kept: crop-or-pad (its line-support remap stage does not exist in Rust yet; FFT and crop do), `missing: estimate` on the map store, a loaded `sensitivity_path` (an HDF5 read the Rust readers cover; not done); **ported** for `io_strategy: nifti` (the `nifti` and `nifti_paired` routes, `datasets/nifti_volume.rs`, family `universal_nifti`, below) with what those routes pass; **ported** for the `dicom` route (`io_strategy: nifti` over whole DICOM series directories, `datasets/universal_dicom.rs` on the crate's DICOM reader; a single or legacy multi-frame file and a sliced series raise, as in the owner, below) |
 | 38 | UnpairedDomainDataset | unpaired_domain_pair.py:28 | C | NIfTI | `input` A, `target` B | random B draw | **ported** (`datasets/unpaired.rs`, family `unpaired_domain`, row 5's read): the B draw keyed on (scope root, pass, item), op `unpaired.domain_b`, distribution-only (the owner draws from `random.Random(worker seed)`); derived by `unpaired_options` (the spec's kind of the unpaired training split); `io_strategy` other than `nifti` and non-NIfTI files raise by name |
-| 39 | VendorTaggedDataset | vendor_tagging.py:47 | I | wraps M4Raw | base + `vendor_id` | path → vendor | planned (I), design only (the M4Raw family is being rewritten on another branch): one family option `vendor_ids` (bool) in M4Raw's option list, derived in `m4raw_options` from `data.multi_contrast.vendor_map` being non-empty, so shell and spec agree; per entry a `vendor_id` stamp the shell computes once with the owner's `vendor_ids_by_path` (its build-time refusals kept), served last as an int64 0-d tensor; an entry without one raises the owner's `KeyError` text; the plane `VendorTaggedDataset(dataset, vendor_by_path)` re-indexes a plane M4Raw dataset with the stamps and the option instead of wrapping its items |
+| 39 | VendorTaggedDataset | vendor_tagging.py:47 | I | wraps M4Raw | base + `vendor_id` | path → vendor | **ported** (I): the family option `vendor_ids` (bool) of `m4raw_repetition` (`datasets/m4raw_vendor.rs`), derived in `m4raw_options` from `data.multi_contrast.vendor_map` being non-empty, so shell and spec agree and the plan digest carries it; per entry a `vendor_id` stamp the instantiator computes once with the owner's `vendor_ids_by_path` (its build-time refusals kept), served last as an int64 0-d tensor; an entry without one raises the owner's `KeyError` text at index build (the owner raises at the item), and a stamp without the option raises; the plane `VendorTaggedDataset(dataset, vendor_by_path)` (`plane/datasets/vendor_tagged.py`) re-indexes a plane M4Raw dataset with the stamps and the option instead of wrapping its items. The stamp is looked up by the entry's path, so a drawn repetition carries its group's vendor where the owner looks up the drawn file. The option stays on the M4Raw `Decl` list; the table migration (A3) moves it |
 | 40 | route table | registry.py:52, dataset_instantiator.py:83 | H | — | — | — | Python by design: routing, picks a class from configuration |
 | 41 | index builders | index/*.py | H | manifests | records | pairing rules | Python by design: construction only (manifest reads, pairing rules, the records a split holds; no sample read); the one item-time call, `get_physics_vector`, runs once per record at construction in the row-32 and row-37 shells |
 | 42 | split modules | splits/*.py | H | — | — | — | Python by design: configuration, decides which records each split holds; serves no item |
@@ -2209,17 +2209,29 @@ Measured as row 32 (three 64-slice 256x256 int16 series): 8.14 ms per item again
 8.36 ms, peak RSS 951 against 949 MiB; both read through the same Rust reader, so the item
 assembly is the only difference.
 
-**Row 25, `MetaLearningDataset`** (not started). The director wraps the training dataset in it
-(`data_pipeline_director.py:816`), whose items are Subjects; the owner takes `item["target"]` (an
-image, not a tensor) into `torch.tensor(...)`, which raises `RuntimeError: Could not infer dtype
-of ScalarImage` for a TorchIO and for a plane Subject alike (probed 2026-12-07). Only a base that
-returns a dict of tensors runs, and there the mask is built for the last two axes of the target
-(`(W, D)` of a `(C, H, W, D)` image): a `(1, 8, 8, 1)` target at acceleration 4 gave a support
-stack of shape `(2, 1, 4, 8, 1)`. A port needs a keyed task draw (the acceleration and the
-distinct indices, as `random.choice`/`random.sample`), the linear mask from the owner's generator
-(its permutation is `torch.randperm` under seed 99999, so it would be read from torch once per
-shape, not drawn natively) and `fft2c`, the mask, `ifft2c`, `abs` and the stack per item. It
-waits on a ruling about which base contract the class should serve.
+**Row 25, `MetaLearningDataset`**. The director wraps the training dataset in it
+(`data_pipeline_director.py:957`, train only), whose items are Subjects; the owner takes
+`item["target"]` (an image, not a tensor) into `torch.tensor(...)`, which raises `RuntimeError:
+Could not infer dtype of ScalarImage` for a TorchIO and for a plane Subject alike (probed
+2026-12-07). Only a base that returns a dict of tensors runs, and there the mask is built for the
+last two axes of the target (`(W, D)` of a `(C, H, W, D)` image). The plane serves a batch-layer
+wrapper over any plane base (`plane/meta_task.py`, train loader only, as the owner) and masks the
+image's `(H, W)`. The task draw (`datasets/meta_task.rs`) is keyed on (run seed, loader role, task
+index, pass index); the pass index is in the key on purpose, since the owner draws a new task at
+every call. Draw 0 picks the acceleration, draws `1..` a sparse Fisher-Yates over the base, so the
+draws equal the owner's `random.choice`/`random.sample` in distribution only. The stage
+`MetaTaskUndersample` (slot `acquire`) reads the first of `hr`, `target`, `kspace`, quantises the
+acceleration onto the owner's ladder and applies the owner's linear mask, whose permutation
+(`torch.randperm` under seed 99999) is reproduced bitwise by `rng/torch_perm.rs` (MT19937 and
+torch's small-`n` Fisher-Yates), then `fft2c`, mask, `ifft2c`, `abs`; float32 and float64 only.
+Parity given the owner's draws (`tests/unit/data/plane/test_meta_task.py`, 2-D inputs, accelerations
+2 to 64): `task_target` bitwise, `task_input` within 2e-6. An item has flat keys `support_input`,
+`support_target`, `query_input`, `query_target` and, with factors, a float64 `acceleration`;
+`MetaLearningTrainingStrategy` reads `input`/`target` and cannot consume them. The queue route and
+unknown `task_params` keys are refused by name. Measured on an E5-2680 v4, one thread, 320x320
+float32 slices, support 4 + query 4, acceleration 4: 44.0 ms per task against the owner's 69.2 ms
+(stage alone 5.10 ms per item against 8.23 ms). The options are an option list until A3 moves this
+dataset onto the option table.
 
 **Shared read, Fortran `.npy`** (`datasets/steps.rs`). `read_file` and the other `steps` reads
 allocated the reader's logical shape and copied its bytes in, ignoring `Layout::order`: a
@@ -2579,9 +2591,59 @@ cd native && maturin build --release --features mkl --out target/wheels
   `MKL_CBWR_Get` must read back AVX2. An `MKL_CBWR` environment variable cannot move it.
 - **Provenance:** `spectramr_native.mkl_provenance()` returns `{"feature": False}` in the default
   build, else `feature`, `library`, `version`, `interface_layer`, `threading_layer`, `cbwr` (read
-  back) and `gram`. The profiling harness (`native_mkl`) and `nv_read.py` stamp it.
-- **Held:** VML log scaling (`kernels/norm/map.rs`) stays scalar. The hand-written Gram leaf stays
-  the default build's and is deleted only after the owner re-pins the MKL digests.
+  back), `gram`, `espirit_calibration_eigh` and `mix`. The profiling harness (`native_mkl`) and
+  `nv_read.py` stamp it.
+- **Held:** VML log scaling (`kernels/norm/map.rs`) stays scalar. The hand-written Gram leaf,
+  calibration eigh and mixing tiles stay the default build's (and the `*_native` reference twins of
+  the mkl build) and are deleted only after the owner re-pins the MKL digests.
+
+Slice 2 adds two kernels.
+
+- **ESPIRiT calibration eigh** (`coils::espirit`, `k^2 C` square, 576 at 16 coils and kernel 6):
+  one float64 `LAPACKE_zheevd` (`kernels/mkl/eigh.rs`). ESPIRiT reads the kept vectors only
+  through their projector, so LAPACK's eigenvector phase does not reach the maps. The per-pixel
+  `C x C` eigh stays hand-written (MKL is 0.35x at 4 x 4 in the spike).
+- **Coil mixing** (`linalg::mix::mix_threads`, so whitening, compression, operator simulation and
+  M4Raw registration): one sequential `cgemm` (`zgemm` for float64) per slice and fixed
+  4096-column block. Complex data is multiplied in place; the interleaved real layout is packed per
+  block. The blocks do not move with the thread count, and `kernels/mkl/tests_mix.rs` pins one
+  bitwise result across 1-8 threads, both layouts and every 8-byte offset of input and output
+  (MKL's non-strict CBWR does not promise alignment independence, so this is measured, not given).
+
+Tolerances against the hand-written kernels (`kernels/mkl/tests_eigh.rs`, `tests_mix.rs`,
+`coils/tests_espirit.rs`; measured on gen9 and gen10, identical):
+
+| quantity | measured | bound |
+|---|---|---|
+| eigh, `max abs(dlambda) / max abs(lambda)` | 3.2e-15 (576), 9.1e-16 (144) | 5e-15 |
+| eigh, `1 - abs(<v, v_mkl>)`, leading vector | 1.1e-15 | 4e-15 |
+| eigh, projector on the leading 40 | 7.8e-16 (576), 1.6e-15 (144) | 4e-15 |
+| ESPIRiT maps (complex64), `max abs(diff)` | 0 (test), 2.3e-10 (bench, 256^2) | 1e-6 |
+| mix complex64, `max abs(diff) / max abs(y)` | 1.2e-7 to 2.4e-7 | 6e-7 |
+| mix complex128, same | 1.6e-16 | 4e-16 |
+
+Speed (same process, same input, hand-written twin vs MKL, median of 9 after 2 warm-ups,
+non-exclusive nodes; gen10 = Xeon Gold 6148, gen9 = E5-2680 v4):
+
+| kernel | threads | gen10 ms (x) | gen9 ms (x) |
+|---|---|---|---|
+| eigh 576 (Wishart) | 1 | 860 -> 102 (8.4x) | 1412 -> 143 (9.9x) |
+| eigh 144 (Wishart) | 1 | 11.5 -> 2.5 (4.5x) | 18.0 -> 3.7 (4.8x) |
+| ESPIRiT 16 x 256^2, ACS 32, k 6 | 1 | 2891 -> 1983 (1.46x) | 3832 -> 2509 (1.53x) |
+| ESPIRiT 16 x 256^2, ACS 32, k 6 | 8 | 1330 -> 425 (3.1x) | 1835 -> 512 (3.6x) |
+| ESPIRiT 4 x 256^2, ACS 24, k 6 | 1 | 108 -> 95 (1.14x) | 140 -> 120 (1.17x) |
+| mix 16 x 16 by 16 x 102400 | 1 | 6.0 -> 3.0 (2.0x) | 8.8 -> 5.1 (1.7x) |
+| mix 16 x 16 by 16 x 102400 | 8 | 1.03 -> 0.72 (1.4x) | 2.42 -> 1.06 (2.3x) |
+| mix 15 x 15 by 15 x 235520 | 1 | 14.3 -> 6.8 (2.1x) | 22.4 -> 10.6 (2.1x) |
+| mix 4 x 4 by 4 x 65536 | 1 | 0.52 -> 0.40 (1.3x) | 0.54 -> 0.44 (1.2x) |
+| mix 4 x 4 by 4 x 65536 | 8 | 0.24 -> 0.28 (0.86x) | 0.27 -> 0.31 (0.87x) |
+| mix 16 x 16, interleaved real | 1 | 7.6 -> 5.9 (1.3x) | 12.5 -> 8.4 (1.5x) |
+
+The ESPIRiT numbers include slice 1's `zherk` Gram on both sides of the MKL column. After the
+calibration eigh, the single-thread ESPIRiT time is the per-pixel `16 x 16` eigh and the
+correlation transform, which this slice leaves hand-written. Not measured: the end-to-end
+transforms through Python, P100/V100 GPU nodes (the kernels are CPU-only), and the 4 x 4 mix at 8
+threads, which is slower on MKL and is not routed around (one owner per kernel).
 
 ## GPU (not built yet)
 

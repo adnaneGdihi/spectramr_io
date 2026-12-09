@@ -78,7 +78,9 @@ impl PlaneQueue {
                 sample: "queue.shuffle".into(),
             });
             let ctx = StageCtx::new(key, 0, 1);
-            let stream = ctx.stream_at("Queue.shuffle_patches", "s0").map_err(err)?;
+            let stream = ctx
+                .scope_stream_at("Queue.shuffle_patches", 0)
+                .map_err(err)?;
             let mut order = vec![0u64; self.patches.len()];
             stream.permutation_into(0, &mut order).map_err(err)?;
             let mut old: Vec<Option<Py<PyAny>>> = self.patches.drain(..).map(Some).collect();

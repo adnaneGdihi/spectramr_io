@@ -21,6 +21,7 @@ pub mod finite;
 pub mod graph;
 pub mod guard;
 pub mod image;
+pub mod links;
 pub mod physics;
 pub mod sequence;
 pub mod slab;
