@@ -13,7 +13,7 @@ use super::super::datasets::heads::{Given, Head};
 use super::super::datasets::item::Item;
 use super::super::datasets::sources::{self, Source};
 use super::super::sample::Meta;
-use super::super::sample::args::{Args, Spec};
+use super::super::sample::args::{Args, Spec, Ty};
 use super::super::transforms::stage::{Stage, StageCtx};
 use super::super::transforms::stage_kinds::row;
 
@@ -106,12 +106,48 @@ pub fn stage_spec(name: &str) -> Option<&'static Spec> {
     row(name).map(|r| r.build.spec)
 }
 
-/// A head of a row in `rows` that names no stage `STAGES` serves, as `(source, stage)`.
-pub fn unserved(rows: &[Source]) -> Option<(&'static str, &'static str)> {
-    rows.iter().find_map(|r| {
-        r.head
-            .iter()
-            .find(|h: &&Head| row(h.stage).is_none())
-            .map(|h| (r.name, h.stage))
-    })
+fn resource(t: Ty) -> bool {
+    match t {
+        Ty::Array | Ty::Arrays | Ty::ArrayList | Ty::Core => true,
+        Ty::Maybe(inner) => resource(*inner),
+        Ty::Any | Ty::Bool | Ty::Int | Ty::Number | Ty::Float | Ty::Ints | Ty::Text | Ty::Texts => {
+            false
+        }
+    }
+}
+
+fn head_fault_of(source: &str, h: &Head) -> Option<String> {
+    let Some(spec) = stage_spec(h.stage) else {
+        return Some(format!(
+            "source {source:?} head stage {:?}: no stage serves that name",
+            h.stage
+        ));
+    };
+    for o in h.per_arm {
+        match spec.options.iter().find(|s| s.name == *o) {
+            None => {
+                return Some(format!(
+                    "source {source:?} head stage {:?} lists per-arm option {o:?}, which the \
+                     stage does not read",
+                    h.stage
+                ));
+            }
+            Some(s) if resource(s.ty) => {
+                return Some(format!(
+                    "source {source:?} head stage {:?} lists per-arm option {o:?}, a resource a \
+                     call carries",
+                    h.stage
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    None
+}
+
+/// What is wrong with the heads of `rows` that only a reader of `STAGES` can see, or `None`: a
+/// head naming no stage, or a per-arm option its stage does not read or carries as a resource.
+pub fn head_fault(rows: &[Source]) -> Option<String> {
+    rows.iter()
+        .find_map(|r| r.head.iter().find_map(|h| head_fault_of(r.name, h)))
 }
