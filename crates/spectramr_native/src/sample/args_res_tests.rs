@@ -51,6 +51,43 @@ fn an_unknown_missing_repeated_or_mistyped_resource_is_refused_by_name() {
     assert!(text(Args::with_resources(&SPEC, &both, &one("core", core()))).contains("given twice"));
 }
 
+static LIST: Spec = Spec {
+    name: "ListProbe",
+    options: &[Opt::required("echoes", Ty::ArrayList)],
+};
+
+fn list(n: u8) -> Res {
+    let one = |v: u8| Array::from_cow::<u8>(&[1], vec![v].into()).unwrap();
+    Res::ArrayList((0..n).map(one).collect())
+}
+
+#[test]
+fn a_tensor_list_keeps_its_order_and_is_refused_on_the_wrong_channel_or_unread() {
+    let res = vec![("echoes".to_owned(), list(3))];
+    let a = Args::with_resources(&LIST, &[], &res).unwrap();
+    let got = a.array_list("echoes").unwrap().unwrap();
+    let firsts: Vec<u8> = got.iter().map(|x| x.view::<u8>().unwrap()[0]).collect();
+    assert_eq!(firsts, vec![0, 1, 2]);
+    a.finish().unwrap();
+    let empty = vec![("echoes".to_owned(), list(0))];
+    let a = Args::with_resources(&LIST, &[], &empty).unwrap();
+    assert!(a.array_list("echoes").unwrap().unwrap().is_empty());
+    a.finish().unwrap();
+    let wrong = vec![("echoes".to_owned(), tensor())];
+    let t = text(Args::with_resources(&LIST, &[], &wrong));
+    assert!(
+        t.contains("echoes") && t.contains("a list of tensor resources"),
+        "{t}"
+    );
+    let as_value = [("echoes".to_owned(), Meta::Int(1))];
+    assert!(Args::with_resources(&LIST, &as_value, &[]).is_err());
+    let unread = Args::with_resources(&LIST, &[], &res).unwrap().finish();
+    let unread = unread.unwrap_err().to_string();
+    assert!(unread.contains("echoes was given and not read"), "{unread}");
+    let a = Args::with_resources(&LIST, &[], &res).unwrap();
+    assert!(a.array("echoes").is_err(), "a list is not one tensor");
+}
+
 #[test]
 fn a_resource_nobody_read_is_refused_and_an_optional_one_may_be_absent() {
     let res = vec![("mask".to_owned(), tensor()), ("core".to_owned(), core())];

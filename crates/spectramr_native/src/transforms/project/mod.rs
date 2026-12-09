@@ -7,6 +7,7 @@
 pub mod acquired;
 pub mod b0_distortion;
 pub mod bookkeeping;
+mod bookkeeping_spec;
 pub mod checks;
 pub mod checks_b;
 pub mod checks_c;

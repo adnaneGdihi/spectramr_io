@@ -87,6 +87,18 @@ fn arrays_res(k: &str, v: &Bound<'_, PyAny>, plan: &mut Plan) -> PyResult<Res> {
     Ok(Res::Arrays(masks(v, plan).map_err(named)?))
 }
 
+/// The ordered tensors of option `k`, each item named `k[i]` when it is no tensor.
+fn array_list_res(k: &str, v: &Bound<'_, PyAny>, plan: &mut Plan) -> PyResult<Res> {
+    let items = v
+        .try_iter()
+        .map_err(|e| PyTypeError::new_err(format!("option {k}: {}", e.value(v.py()))))?;
+    let mut out = Vec::new();
+    for (i, t) in items.enumerate() {
+        out.push(borrow_tensor(&t?, &format!("{k}[{i}]"), &mut plan.held)?);
+    }
+    Ok(Res::ArrayList(out))
+}
+
 /// Splits a call's pairs by the type its spec gives each option: values to `Meta`, resources to
 /// `Res`. A resource option given as None is absent.
 fn split(spec: &'static Spec, pairs: Pairs<'_>, plan: &mut Plan) -> PyResult<Split> {
@@ -95,7 +107,10 @@ fn split(spec: &'static Spec, pairs: Pairs<'_>, plan: &mut Plan) -> PyResult<Spl
         match spec.options.iter().find(|o| o.name == k).map(|o| o.ty) {
             Some(Ty::Array) if !v.is_none() => res.push((k.clone(), array_res(&k, &v, plan)?)),
             Some(Ty::Arrays) if !v.is_none() => res.push((k.clone(), arrays_res(&k, &v, plan)?)),
-            Some(Ty::Array | Ty::Arrays) => {}
+            Some(Ty::ArrayList) if !v.is_none() => {
+                res.push((k.clone(), array_list_res(&k, &v, plan)?));
+            }
+            Some(Ty::Array | Ty::Arrays | Ty::ArrayList) => {}
             Some(Ty::Core) if v.is_none() => {}
             Some(Ty::Core) => {
                 if let Some(h) = handle_of(&k, &v)? {

@@ -1,22 +1,18 @@
 //! Project stages past `stage_args_project` (by class name or registry name).
 //! Peak memory: the stage arguments.
 
-use super::super::super::core::dtype::DType;
 use super::super::super::masks::rep::Mode;
 use super::super::super::transforms::project::foreground::ForegroundMask;
 use super::super::super::transforms::project::layout::{
     ComplexToReal, CoordinateGrid, INTERLEAVED_DTYPE, MinimumSpatialSize, SelectMiddleSlice,
     SlabToChannel,
 };
-use super::super::super::transforms::project::multi_echo::BundleMultiEcho;
 use super::super::super::transforms::project::rep_draw::{Given, Pattern};
 use super::super::super::transforms::project::rep_masking::ComplementaryRepMasking;
 use super::super::super::transforms::project::temporal::{FrameDropout, PhaseShift, TemporalFlip};
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
-use super::lift_entries::borrow_tensor;
 use super::stage_args_project::owner_rule;
-use super::stage_args_project_check::{get, knobs};
 use super::stages::{Plan, over};
 use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
@@ -125,29 +121,6 @@ pub fn stage<'py>(
             include: op.getattr("include")?.extract()?,
             owner_axis: choice(op, "_flatten_when", &["width_above_one", "depth_above_one"])? == 0,
         }),
-        K::BundleMultiEcho => {
-            let o = o.ok_or_else(|| PyKeyError::new_err("echoes"))?;
-            knobs(kind, o)?;
-            let compute = match get(o, "compute")?.extract::<String>()?.as_str() {
-                "float32" => DType::F32,
-                "float64" => DType::F64,
-                c => {
-                    return Err(PyValueError::new_err(format!(
-                        "compute must be float32 or float64, got {c:?}"
-                    )));
-                }
-            };
-            let echoes = get(o, "echoes")?
-                .try_iter()?
-                .map(|t| borrow_tensor(&t?, "echo", &mut _plan.held))
-                .collect::<PyResult<_>>()?;
-            Box::new(BundleMultiEcho {
-                echoes,
-                compute,
-                te_len: get(o, "te_len")?.extract()?,
-                validate: get(o, "validate")?.extract()?,
-            })
-        }
         K::SelectMiddleSlice => Box::new(SelectMiddleSlice {
             include: op.getattr("include")?.extract()?,
         }),

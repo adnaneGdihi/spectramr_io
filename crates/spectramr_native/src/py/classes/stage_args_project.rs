@@ -5,7 +5,6 @@ use super::super::super::coils::compress::Solver;
 use super::super::super::core::names::named;
 use super::super::super::sample::layout::PeAxis;
 use super::super::super::transforms::project::acquired::AcquiredMeasurement;
-use super::super::super::transforms::project::bookkeeping::EnsureSpatialConsistency;
 use super::super::super::transforms::project::coils::{CoilKeep, Rule};
 use super::super::super::transforms::project::compress::SvdCompression;
 use super::super::super::transforms::project::kspace_norm::KSpaceNormalization;
@@ -36,20 +35,6 @@ pub fn stage<'py>(
     _plan: &mut Plan,
 ) -> PyResult<Box<dyn Stage>> {
     Ok(match sk {
-        K::EnsureSpatialConsistency => {
-            let np = op.py().import("numpy")?;
-            let a = np
-                .call_method1(
-                    "asarray",
-                    (op.getattr("reference_affine")?, np.getattr("float64")?),
-                )?
-                .call_method0("tolist")?;
-            let rows: Vec<[f64; 4]> = a.extract()?;
-            let affine: [[f64; 4]; 4] = rows.try_into().map_err(|_| {
-                PyValueError::new_err("EnsureSpatialConsistency reference_affine must be 4x4")
-            })?;
-            Box::new(EnsureSpatialConsistency { affine })
-        }
         K::CoilSubset | K::CoilDropout => {
             let rule = if sk == K::CoilSubset {
                 Rule::Subset(op.getattr("kept_coils")?.extract()?)

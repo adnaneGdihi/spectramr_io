@@ -56,6 +56,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     loader_mask_py::register(m)?;
     non_cartesian_py::register(m)?;
     espirit_py::register(m)?;
+    core_handles::register(m)?;
     meta_task_py::register(m)?;
     collate::register(m)?;
     item_pass::register(m)?;

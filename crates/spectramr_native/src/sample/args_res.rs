@@ -15,6 +15,8 @@ pub enum Res {
     Array(Array<'static>),
     /// Tensors by image name.
     Arrays(Vec<(String, Array<'static>)>),
+    /// Tensors in the order given.
+    ArrayList(Vec<Array<'static>>),
     Core(Arc<dyn Any + Send + Sync>),
 }
 
@@ -29,7 +31,10 @@ impl Res {
     pub(super) fn fits(&self, ty: Ty) -> bool {
         matches!(
             (self, ty),
-            (Res::Array(_), Ty::Array) | (Res::Arrays(_), Ty::Arrays) | (Res::Core(_), Ty::Core)
+            (Res::Array(_), Ty::Array)
+                | (Res::Arrays(_), Ty::Arrays)
+                | (Res::ArrayList(_), Ty::ArrayList)
+                | (Res::Core(_), Ty::Core)
         )
     }
 
@@ -37,6 +42,7 @@ impl Res {
         match self {
             Res::Array(a) => format!("a tensor {:?} {}", a.shape(), a.dtype().name()),
             Res::Arrays(m) => format!("tensors for {} images", m.len()),
+            Res::ArrayList(l) => format!("a list of {} tensors", l.len()),
             Res::Core(_) => "a core handle".into(),
         }
     }
@@ -76,6 +82,14 @@ impl<'a> Args<'a> {
     ) -> Result<Option<&'a [(String, Array<'static>)]>, Refusal> {
         Ok(self.resource(k, Ty::Arrays)?.and_then(|r| match r {
             Res::Arrays(m) => Some(m.as_slice()),
+            _ => None,
+        }))
+    }
+
+    /// The ordered tensors of option `k`, when they were given.
+    pub fn array_list(&self, k: &'static str) -> Result<Option<&'a [Array<'static>]>, Refusal> {
+        Ok(self.resource(k, Ty::ArrayList)?.and_then(|r| match r {
+            Res::ArrayList(l) => Some(l.as_slice()),
             _ => None,
         }))
     }
