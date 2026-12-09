@@ -98,8 +98,8 @@ impl Family for UniversalNifti {
     fn derive(&self, entries: &mut [Entry]) -> Result<()> {
         match paths(entries).find(|p| !is_nifti(p)) {
             Some(p) => Err(Error::Value(format!(
-                "universal_nifti reads .nii and .nii.gz files; {p:?} is neither \
-                 (a DICOM file or series is dicom_series)"
+                "universal_nifti reads .nii and .nii.gz files; {p:?} is neither (planned \
+                 refusal dicom_files: a DICOM file or series is dicom_series)"
             ))),
             None => Ok(()),
         }

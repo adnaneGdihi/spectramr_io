@@ -42,7 +42,8 @@ impl Family for DicomSeries {
     fn derive(&self, entries: &mut [Entry]) -> Result<()> {
         match paths(entries).find(|p| is_nifti(p)) {
             Some(p) => Err(Error::Value(format!(
-                "dicom_series reads DICOM files and series; {p:?} is NIfTI (use volume)"
+                "dicom_series reads DICOM files and series; {p:?} is NIfTI (planned refusal \
+                 nifti_files: NIfTI is universal_nifti)"
             ))),
             None => Ok(()),
         }
