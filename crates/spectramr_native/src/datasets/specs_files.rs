@@ -2,7 +2,7 @@
 //! stores. Each `Spec` names every option its family's `parse` may read; `Ty::Any` marks a value
 //! `Args` has no type for (lists of numbers, floats), which `Options` checks at the read.
 
-use super::super::sample::args::{Spec, Ty};
+use super::super::sample::args::{Opt, Spec, Ty};
 use super::options::{COMPUTE, MAYBE_INT, PRECISION, opt, req};
 
 pub const UNIVERSAL_FASTMRI_H5: Spec = Spec {
@@ -19,33 +19,21 @@ pub const UNIVERSAL_FASTMRI_H5: Spec = Spec {
     ],
 };
 
-pub const UNIVERSAL_NIFTI: Spec = Spec {
-    name: "universal_nifti",
-    options: &[PRECISION, COMPUTE],
+/// `volume`: `layout` picks the item a member serves (`kinds::VOLUME`).
+pub const VOLUME_OPTIONS: &[Opt] = &[
+    req("layout", Ty::Text),
+    opt("skip_nan_samples", Ty::Bool),
+    PRECISION,
+    COMPUTE,
+];
+
+pub const VOLUME: Spec = Spec {
+    name: "volume",
+    options: VOLUME_OPTIONS,
 };
 
-pub const BIDS_PAIRED: Spec = Spec {
-    name: "bids_paired",
-    options: &[PRECISION, COMPUTE],
-};
-
-pub const FIELD_REF: Spec = Spec {
-    name: "field_ref",
-    options: &[PRECISION, COMPUTE],
-};
-
-pub const ORACLE_BSSFP: Spec = Spec {
-    name: "oracle_bssfp",
-    options: &[PRECISION, COMPUTE],
-};
-
-pub const CONTRAST_AWARE_PAIRED: Spec = Spec {
-    name: "contrast_aware_paired",
-    options: &[req("skip_nan_samples", Ty::Bool), PRECISION, COMPUTE],
-};
-
-pub const FMRI_BOLD_SERIES: Spec = Spec {
-    name: "fmri_bold_series",
+pub const DICOM_SERIES: Spec = Spec {
+    name: "dicom_series",
     options: &[PRECISION, COMPUTE],
 };
 
@@ -56,11 +44,6 @@ pub const SLICE_NPY: Spec = Spec {
 
 pub const PNG_PAIRED: Spec = Spec {
     name: "png_paired",
-    options: &[PRECISION, COMPUTE],
-};
-
-pub const KSPACE_VOLUME: Spec = Spec {
-    name: "kspace_volume",
     options: &[PRECISION, COMPUTE],
 };
 
