@@ -1,7 +1,6 @@
-//! The 92 `(source, axis)` names, each ported (with its kernel, options and draws), planned (its
-//! port family; none today) or refused (the owner's reason). Names and order are the owners':
-//! `registry._ORDER`, `DEGRADATION_LIBRARY`, `NATIVE_DEGRADATION_AXES`; `test_degrade_table.py`
-//! checks them against the live Python tables.
+//! The 92 `(source, axis)` names, each ported (kernel, options, draws), planned (none today) or
+//! refused (the owner's reason), in the owners' order (`registry._ORDER`, `DEGRADATION_LIBRARY`,
+//! `NATIVE_DEGRADATION_AXES`), which `test_degrade_table.py` checks against the live tables.
 
 use super::super::core::error::{Error, Result};
 use super::{Applied, C32, Ctx, Data, DataMut};
@@ -69,6 +68,7 @@ pub enum Kernel {
     Gather(GatherOp),
     /// A digital-twin stage chain ([`super::twin::chain`]), run as [`Kernel::Gather`].
     Twin,
+    Bound(super::op::Bound),
 }
 
 #[derive(Clone, Copy)]
@@ -145,7 +145,7 @@ const REGISTRY: [(&str, Entry); 70] = [
     ("bias", op(Kernel::Complex(level::bias), &["max_log_b"], &["rand"])),
     ("t2star_blur", op(Kernel::Complex(windows::t2star), &["max_readout_over_t2", "echo"], &[])), ("slice_pve", op(Kernel::Complex(windows::slice_pve), &["max_kernel_px"], &[])), ("eddy", op(Kernel::Complex(phase::eddy), &["linear_phase_scale", "strength"], &["randn"])),
     ("spike", op(Kernel::Complex(interference::spike_noise), &["max_probability", "probability"], &["rand"])),
-    ("chemical_shift", needs(op(Kernel::Complex(chemical::chemical_shift), &["max_shift_pixels", "shift_pixels", "b0_T", "bw_per_pixel_hz", "sigma_cs_ppm", "fat_fraction"], &[]), &["fat_fraction_map"])), ("susceptibility", op(Kernel::Complex(dipole::susceptibility), &["max_dropout_pct", "b0_axis", "slice_plane"], &["randn"])), ("coil_miscal", op(Kernel::Complex(fields::coil_miscal), &["max_relative_error"], &["rand"])),
+    ("chemical_shift", needs(op(Kernel::Complex(chemical::chemical_shift), &["max_shift_pixels", "shift_pixels", "b0_T", "bw_per_pixel_hz", "sigma_cs_ppm", "fat_fraction"], &[]), &["fat_fraction_map"])), ("susceptibility", op(Kernel::Complex(dipole::susceptibility), &["max_dropout_pct", "b0_axis", "slice_plane"], &["randn"])), ("coil_miscal", op(super::op::complex!(fields::CoilMiscal), &["max_relative_error"], &["rand"])),
     ("geometric_warp", op(Kernel::Gather(geowarp::geometric_warp), &["max_amplitude_px", "n_modes"], &["rand"])), ("gradient_nonlinearity", op(Kernel::Gather(geowarp::gradient_nonlinearity), &["severity", "max_severity"], &["randn"])), ("magic_angle", needs(op(Kernel::Complex(magic::magic_angle), &["te", "t2_base", "t2_magic", "collagen_fraction", "tissue_class"], &["rand"]), &["foreground_mask"])),
     ("concomitant_phase", op(Kernel::Complex(phase::concomitant), &["b0_T", "max_gradient_mT_per_m", "voxel_size_mm", "duration_ms"], &[])),
     ("partial_fourier", op(Kernel::Complex(lines::partial_fourier), &["min_fraction"], &[])),

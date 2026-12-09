@@ -44,6 +44,7 @@ mod metal;
 mod motion;
 mod noise;
 mod offres;
+mod op;
 mod phase;
 mod receive;
 mod regional;
@@ -65,6 +66,8 @@ mod tests_coils;
 mod tests_lines;
 #[cfg(test)]
 mod tests_offres;
+#[cfg(test)]
+mod tests_op;
 #[cfg(test)]
 mod tests_ops;
 #[cfg(test)]
@@ -485,6 +488,10 @@ pub fn apply(
     };
     match op.kernel {
         table::Kernel::Complex(f) => domain::run_complex(&ctx, f, x, out),
+        table::Kernel::Bound(op::Bound::Complex(bind, spec)) => {
+            let k = op::bind(spec, opts, bind)?;
+            domain::run_complex(&ctx, |c, buf| k.run(c, buf), x, out)
+        }
         table::Kernel::Magnitude(f) => domain::run_magnitude(&ctx, f, x, out),
         table::Kernel::Core(f) => domain::run_core(&ctx, f, x, out),
         table::Kernel::CoreGather(f) => domain::run_core_gather(&ctx, f, x, out),

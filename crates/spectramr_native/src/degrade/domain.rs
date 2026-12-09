@@ -11,7 +11,7 @@
 
 use super::super::core::error::Result;
 use super::super::kernels::math::elementwise::{magnitude_threads, map_chunks, try_for_chunks};
-use super::table::{ComplexOp, CoreGatherOp, CoreOp, MagOp};
+use super::table::{CoreGatherOp, CoreOp, MagOp};
 use super::{Applied, C32, Ctx, Data, DataMut};
 
 /// `dst = src`, chunk-parallel.
@@ -29,7 +29,10 @@ fn lift(x: &[f32], threads: usize) -> Result<Vec<C32>> {
     Ok(z)
 }
 
-pub(super) fn run_complex(ctx: &Ctx, f: ComplexOp, x: Data, out: DataMut) -> Result<()> {
+pub(super) fn run_complex<F>(ctx: &Ctx, f: F, x: Data, out: DataMut) -> Result<()>
+where
+    F: Fn(&Ctx, &mut [C32]) -> Result<Applied>,
+{
     let t = ctx.threads;
     match (x, out) {
         (Data::Complex(x), DataMut::Complex(out)) => {
