@@ -7,7 +7,8 @@
 //! - `family`: the `Family` trait (parse, derive, item); `sources`: the `sources!` table (name,
 //!   constructor, option `Spec`, planned options) and `specs_*` the option specs it names;
 //!   `steps`, `options`: the steps and the option reader the families share (`Options` over
-//!   `sample::args::Args`); `planned`: the options each owner serves that its family does not yet.
+//!   `sample::args::Args`); `planned`: the options each owner serves that its family does not yet;
+//!   `heads`: the stages a row requires at the head of every item, as data (`plan::heads` runs them).
 //! - `kspace_h5`, `coil`, `coil_plan`, `held`, `spacing`: `UniversalMRIDataset` on `fastmri_h5` (family A);
 //!   `nifti_volume`: the same class on `nifti` (the `nifti` and `nifti_paired` routes);
 //!   `nifti_shapes`: the image shapes of `OracleBssfpDataset` and `FMRIBoldSeriesDataset`.
@@ -40,6 +41,7 @@ pub mod flow_mask;
 pub mod flow_phantom;
 pub mod fmri_volume;
 pub mod grf;
+pub mod heads;
 pub mod held;
 pub mod index;
 pub mod item;
@@ -91,6 +93,8 @@ mod tests_files;
 mod tests_flow;
 #[cfg(test)]
 mod tests_fmri_volume;
+#[cfg(test)]
+mod tests_heads;
 #[cfg(test)]
 mod tests_m4raw_memo;
 #[cfg(test)]

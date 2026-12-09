@@ -8,6 +8,7 @@ use super::super::core::error::{Error, Result};
 use super::super::sample::Meta;
 use super::super::sample::args::Spec;
 use super::family::{Family, Planned};
+use super::heads::{self, Given, Head, NO_HEAD};
 use super::options::Options;
 use super::{specs_files as f, specs_m4raw as m, specs_synth as s};
 
@@ -20,6 +21,8 @@ pub struct Source {
     pub spec: &'static Spec,
     pub build: Build,
     pub planned: Option<&'static Planned>,
+    /// The stages every item of this source passes through first (`heads`).
+    pub head: &'static [Head],
 }
 
 fn build<F: Family + 'static>(o: &Options<'_>) -> Result<Box<dyn Family>> {
@@ -28,13 +31,22 @@ fn build<F: Family + 'static>(o: &Options<'_>) -> Result<Box<dyn Family>> {
 
 const NOTHING_PLANNED: Option<&Planned> = None;
 
-/// `name => Family, SPEC, planned;` per source, in the order `plane_table()` lists them.
+/// `name => Family, SPEC, planned[, head HEADS];` per source, in the order `plane_table()` lists
+/// them; a row without `head` requires no head stage.
 macro_rules! sources {
-    ( $( $name:literal => $ty:ty, $spec:path, $planned:expr; )* ) => {
+    ( $( $name:literal => $ty:ty, $spec:path, $planned:expr $(, head $head:expr)?; )* ) => {
         pub const SOURCES: &[Source] = &[
-            $( Source { name: $name, spec: &$spec, build: build::<$ty>, planned: $planned }, )*
+            $( Source {
+                name: $name,
+                spec: &$spec,
+                build: build::<$ty>,
+                planned: $planned,
+                head: sources!(@head $($head)?),
+            }, )*
         ];
     };
+    (@head) => { NO_HEAD };
+    (@head $head:expr) => { $head };
 }
 
 sources! {
@@ -95,6 +107,9 @@ pub fn table_fault(rows: &[Source]) -> Option<String> {
         {
             return Some(format!("source {:?} lists option {:?} twice", r.name, d.1));
         }
+        if let Some(fault) = heads::heads_fault(r.name, r.head) {
+            return Some(fault);
+        }
     }
     None
 }
@@ -116,17 +131,32 @@ pub fn spec(name: &str) -> Result<&'static Spec> {
     Ok(row(name)?.spec)
 }
 
-/// The family `name` built from `options`, every option read or refused. A planned option is
-/// refused before any other option is read, as the owners' shells refused it first.
-pub fn parse(name: &str, options: &[(String, Meta)]) -> Result<Box<dyn Family>> {
+/// The stages `name` requires at its head.
+pub fn head(name: &str) -> Result<&'static [Head]> {
+    Ok(row(name)?.head)
+}
+
+/// The family `name` built from `options`, every option read or refused, and what each of its
+/// head stages is given (`heads::split`). A planned option is refused before any other option is
+/// read, as the owners' shells refused it first.
+pub fn parse_with_heads(
+    name: &str,
+    options: &[(String, Meta)],
+) -> Result<(Box<dyn Family>, Given)> {
     let source = row(name)?;
+    let (own, given) = heads::split(name, source.spec, source.head, options)?;
     if let Some(p) = source.planned {
-        p.refuse(options)?;
+        p.refuse(&own)?;
     }
-    let o = Options::new(source.spec, options)?;
+    let o = Options::new(source.spec, &own)?;
     let family = (source.build)(&o)?;
     o.finish()?;
-    Ok(family)
+    Ok((family, given))
+}
+
+/// The family `name` built from `options` (`parse_with_heads` without the heads).
+pub fn parse(name: &str, options: &[(String, Meta)]) -> Result<Box<dyn Family>> {
+    Ok(parse_with_heads(name, options)?.0)
 }
 
 /// Refuses `options`, which a shell passes only when its owner serves them and the family does
