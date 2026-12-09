@@ -40,8 +40,8 @@ use super::draws::Kind;
 use super::twin_kwargs::LEVELS;
 use super::twin_levels as lv;
 use super::{
-    Applied, C32, Ctx, Opt, chemical, field_maps, geometric, geowarp, interference, level, magic,
-    noise, phase, undersample, warp, windows,
+    Applied, C32, Ctx, chemical, field_maps, geometric, geowarp, interference, level, magic, noise,
+    phase, undersample, warp, windows,
 };
 
 /// `RECEIVER_SNR_CLEAN_DB`, the receiver noise's clean anchor (`receiver_noise.py`).
@@ -77,10 +77,6 @@ pub(super) const ORDER: [&str; 14] = [
 fn level(ctx: &Ctx, name: &str) -> Result<f64> {
     let d = LEVELS.iter().find(|(k, _)| *k == name).map(|(_, v)| *v);
     ctx.opt(name, d.expect("a level the table lists"))
-}
-
-fn num(name: &str, v: f64) -> (String, Opt) {
-    (name.to_owned(), Opt::Num(v))
 }
 
 /// Validate `stages` (the axis first) and return them in the twin's order, noise always in.
@@ -169,12 +165,12 @@ fn run_stage(sub: &Ctx, twin: &Ctx, stage: &str, buf: &mut [C32], n_noise: u64) 
         "motion" => {
             let s = level(twin, "motion_severity")?.max(0.0);
             let px = level(twin, "max_translation_mm")? / lv::voxel_mm(twin)? * s;
-            let opts = [num("max_translation_px", px)];
-            let m = Ctx {
-                opts: &opts,
-                ..*sub
+            let o = warp::RigidMotion {
+                max_translation: None,
+                max_translation_px: px,
+                max_rotation: None,
             };
-            warp::rigid_scaled(&m, buf, level(twin, "max_rotation")? * s)?;
+            warp::rigid_scaled(&o, sub, buf, level(twin, "max_rotation")? * s)?;
         }
         "b0_distortion" => {
             let o = geometric::B0Geometric {
