@@ -63,7 +63,8 @@ sources! {
     "volume" => Make::By(&super::kinds::VOLUME), f::VOLUME, NOTHING_PLANNED;
     "dicom_series" => One(build::<super::universal_dicom::DicomSeries>), f::DICOM_SERIES,
         NOTHING_PLANNED;
-    "m4raw_group" => Make::By(&super::kinds::M4RAW_GROUP), m::M4RAW_GROUP, NOTHING_PLANNED;
+    "m4raw_group" => Make::By(&super::kinds::M4RAW_GROUP), m::M4RAW_GROUP, NOTHING_PLANNED,
+        head m::M4RAW_GROUP_HEADS;
     "slice_npy" => One(build::<super::slice_npy::SliceNpy>), f::SLICE_NPY,
         Some(&super::planned::SLICE);
     "png_paired" => One(build::<super::png_pair::PngPair>), f::PNG_PAIRED, NOTHING_PLANNED;
@@ -115,6 +116,9 @@ pub fn table_fault(rows: &[Source], aliases: &[Alias]) -> Option<String> {
         if let Some(fault) = heads::heads_fault(r.name, r.spec, r.head) {
             return Some(fault);
         }
+        if let Some(fault) = member_fault(r) {
+            return Some(fault);
+        }
         if let Make::By(by) = r.make
             && let Some(fault) = kind_fault(r.spec, by)
         {
@@ -150,6 +154,37 @@ pub fn table_fault(rows: &[Source], aliases: &[Alias]) -> Option<String> {
         }
     }
     None
+}
+
+/// A head of `r` scoped to a member that `r` does not have: any member on a one-family row.
+fn member_fault(r: &Source) -> Option<String> {
+    let h = r.head.iter().find(|h| match (h.member, r.make) {
+        (None, _) => false,
+        (Some(_), One(_)) => true,
+        (Some(m), Make::By(by)) => by.members.iter().all(|x| x.value != m),
+    })?;
+    Some(format!(
+        "source {:?} head stage {:?} is scoped to member {:?}, which the source does not have",
+        r.name,
+        h.stage,
+        h.member.unwrap_or_default()
+    ))
+}
+
+/// The member of a kind row `options` pick, or `alias` fixes.
+fn picked<'o>(
+    source: &Source,
+    alias: Option<&'static Alias>,
+    options: &'o [(String, Meta)],
+) -> Option<&'o str> {
+    match (alias, source.make) {
+        (Some(a), _) => Some(a.member),
+        (None, One(_)) => None,
+        (None, Make::By(by)) => options.iter().find_map(|(k, v)| match v {
+            Meta::Str(s) if k == by.option => Some(s.as_str()),
+            _ => None,
+        }),
+    }
 }
 
 /// The source (kind) names, in the table's order.
@@ -211,9 +246,16 @@ pub fn spec(name: &str) -> Result<&'static Spec> {
     Ok(alias.map_or(source.spec, |a| &a.spec))
 }
 
-/// The stages `name` requires at its head (an alias: its kind's).
-pub fn head(name: &str) -> Result<&'static [Head]> {
-    Ok(resolve(name)?.0.head)
+/// The stages `name` requires at its head: a kind's, every one; an alias's, those of its member.
+pub fn head(name: &str) -> Result<Vec<Head>> {
+    let (source, alias) = resolve(name)?;
+    let member = alias.map(|a| a.member);
+    Ok(source
+        .head
+        .iter()
+        .filter(|h| alias.is_none() || h.serves(member))
+        .copied()
+        .collect())
 }
 
 /// The family `name` built from `options`, every option read or refused, and what each of its
@@ -229,7 +271,14 @@ pub fn parse_with_heads(
     if let Some(p) = alias.map_or(source.planned, |a| a.planned) {
         p.refuse(options)?;
     }
-    let (own, given) = heads::split(name, source.head, options)?;
+    let member = picked(source, alias, options);
+    let served: Vec<Head> = source
+        .head
+        .iter()
+        .filter(|h| h.serves(member))
+        .copied()
+        .collect();
+    let (own, given) = heads::split(name, &served, options)?;
     let family = match (source.make, alias) {
         (One(make), _) => {
             let o = Options::new(source.spec, &own)?;

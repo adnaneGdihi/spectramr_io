@@ -20,6 +20,7 @@ fn a_mapped_index_option_the_source_does_not_list_is_a_table_fault() {
         options: &[("masked", "not_an_option_of_probe")],
         fixed: &[],
         per_arm: &[],
+        member: None,
     }];
     let fault = heads_fault("probe", &PROBE, &unlisted).unwrap();
     assert!(
@@ -40,12 +41,14 @@ fn table_fault_reports_a_rows_head_fault() {
             options: &[],
             fixed: &[],
             per_arm: &[],
+            member: None,
         },
         Head {
             stage: "ZNormalization",
             options: &[],
             fixed: &[],
             per_arm: &[],
+            member: None,
         },
     ];
     let fault = table_fault(&rows, ALIASES).expect("a duplicated head is a table fault");
@@ -61,6 +64,7 @@ fn table_fault_reports_a_rows_head_fault() {
         options: &[("masked", "not_an_option")],
         fixed: &[],
         per_arm: &[],
+        member: None,
     }];
     let fault = table_fault(&rows, ALIASES).expect("an unlisted mapped option is a table fault");
     assert!(

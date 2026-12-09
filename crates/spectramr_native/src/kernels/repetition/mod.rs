@@ -1,5 +1,6 @@
-//! NEX reductions over k-space repetitions (`infrastructure/physics/m4raw_pseudo_gt.py`): the
-//! global phase alignment of one repetition onto another and the repetition mean.
+//! Reductions over k-space repetitions (`infrastructure/physics/m4raw_pseudo_gt.py`): the global
+//! phase alignment of one repetition onto another, the repetition mean, and the translation estimate
+//! of a group ([`register`]).
 //!
 //! - [`phase_align`]: `rep * exp(-j angle(sum rep conj(ref)))`, one phase per `plane`-long run
 //!   (a `(slice, coil)` image). The inner product is summed in float64 and the rotation taken
@@ -11,8 +12,13 @@
 //!
 //! Peak memory: one output the size of a repetition ([`phase_aligned_mean`]: one per repetition).
 
+pub mod register;
+
+#[cfg(test)]
+mod tests_register;
+
 use super::super::core::error::{Error, Result};
-use super::super::kernels::math::Real;
+use super::math::Real;
 use num_complex::Complex;
 
 /// `rep` rotated per `plane`-long run by the phase that best aligns it to `reference`.

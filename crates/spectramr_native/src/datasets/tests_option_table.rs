@@ -153,6 +153,7 @@ fn a_kind_with_a_head_lists_its_stage_options_and_so_does_each_of_its_aliases() 
                         fixed: &[],
                         options: &[("masked", "precision")],
                         per_arm: &["include"],
+                        member: None,
                     }],
                     ..*s
                 }
