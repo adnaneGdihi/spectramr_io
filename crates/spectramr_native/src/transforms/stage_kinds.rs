@@ -24,6 +24,7 @@ use super::project::checks_b::{
     HomomorphicBiasFieldCorrectionCheck, HomomorphicBiasFieldDecompositionCheck,
     SVDCoilCompressionOnInputCheck, ScoutAcquisitionTransformCheck, SliceProfileTransformCheck,
 };
+use super::project::checks_c::{ComplementaryRepMaskingCheck, MetaTaskUndersampleCheck};
 use super::project::combine::CoilCombine;
 use super::project::kept::KeptMeasurementCheck;
 use super::project::resample_ref::ResampleToReference;
@@ -197,7 +198,7 @@ stages! {
     "PhysicsSynchronization" => PhysicsSynchronization check PhysicsSynchronizationCheck,
     "ScoutAcquisitionTransform" => ScoutAcquisitionTransform check ScoutAcquisitionTransformCheck,
     "SVDCoilCompressionOnInput" => SVDCoilCompressionOnInput check SVDCoilCompressionOnInputCheck,
-    "ComplementaryRepMasking" => ComplementaryRepMasking names ["acceleration", "center_fraction", "mode", "seed", "pattern"],
+    "ComplementaryRepMasking" => ComplementaryRepMasking check ComplementaryRepMaskingCheck,
     "ForegroundMaskExtractor" => ForegroundMaskExtractor,
     "PhaseShiftTransform" => PhaseShiftTransform,
     "TemporalFlipTransform" => TemporalFlipTransform,
@@ -231,7 +232,7 @@ stages! {
     "SmartGeometricStandardization" => SmartGeometricStandardization,
     "Sim2RankDegradationTransform" => Sim2RankDegradation names ["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"],
     "DigitalTwinDegradation" => DigitalTwinDegradation,
-    "MetaTaskUndersample" => MetaTaskUndersample names ["acceleration"];
+    "MetaTaskUndersample" => MetaTaskUndersample check MetaTaskUndersampleCheck;
     "coil_whitening" => CoilWhitening,
     "svd_coil_compression" => SVDCoilCompressionOnInput,
     "complementary_rep_masking" => ComplementaryRepMasking,

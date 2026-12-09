@@ -1,5 +1,4 @@
-//! Project stages past `stage_args_project` (by class name or registry name), and their
-//! construction-time checks past `stage_args_project_check`, with the owners' messages.
+//! Project stages past `stage_args_project` (by class name or registry name).
 //! Peak memory: the stage arguments.
 
 use super::super::super::core::dtype::DType;
@@ -14,7 +13,7 @@ use super::super::super::transforms::project::rep_draw::{Given, Pattern};
 use super::super::super::transforms::project::rep_masking::ComplementaryRepMasking;
 use super::super::super::transforms::project::temporal::{FrameDropout, PhaseShift, TemporalFlip};
 use super::super::super::transforms::stage::Stage;
-use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K, checked};
+use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
 use super::lift_entries::borrow_tensor;
 use super::stage_args_project::owner_rule;
 use super::stage_args_project_check::{get, knobs};
@@ -170,60 +169,4 @@ pub fn stage<'py>(
         }
         _ => return super::stage_args_project_c::stage(kind, sk, op, o, _plan),
     })
-}
-
-/// The owner constructor's checks of `kind`'s `options`.
-pub fn check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> {
-    let float = options.py().import("builtins")?.getattr("float")?;
-    match checked(kind) {
-        Some(K::MetaTaskUndersample) => {
-            knobs(kind, options)?;
-            let a = get(options, "acceleration")?;
-            let number = !a.is_instance_of::<pyo3::types::PyBool>()
-                && a.extract::<f64>().is_ok_and(f64::is_finite);
-            if !(a.is_none() || number) {
-                return Err(PyValueError::new_err(format!(
-                    "MetaTaskUndersample acceleration must be a finite number or None, got {}.",
-                    a.repr()?
-                )));
-            }
-        }
-        Some(K::ComplementaryRepMasking) => {
-            knobs(kind, options)?;
-            let mode = get(options, "mode")?;
-            let valid = Mode::NAMES;
-            if !mode
-                .extract::<String>()
-                .is_ok_and(|m| valid.contains(&m.as_str()))
-            {
-                return Err(PyValueError::new_err(format!(
-                    "complementary_rep_masking: unknown mode {}. Valid: {}.",
-                    mode.repr()?,
-                    super::super::super::sample::pyrepr::list(&valid)
-                )));
-            }
-            let r = get(options, "acceleration")?;
-            let a = float.call1((&r,))?.extract::<f64>()?;
-            if a < 1.0 || a.is_nan() {
-                return Err(PyValueError::new_err(format!(
-                    "acceleration must be >= 1, got {}.",
-                    r.repr()?
-                )));
-            }
-            let cf = get(options, "center_fraction")?;
-            let f: f64 = float.call1((&cf,))?.extract()?;
-            if !(0.0..1.0).contains(&f) {
-                return Err(PyValueError::new_err(format!(
-                    "center_fraction must be in [0, 1), got {}.",
-                    cf.repr()?
-                )));
-            }
-        }
-        _ => {
-            return Err(PyKeyError::new_err(format!(
-                "no project stage checks options for {kind:?}"
-            )));
-        }
-    }
-    Ok(())
 }
