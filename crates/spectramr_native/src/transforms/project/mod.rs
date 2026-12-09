@@ -20,6 +20,7 @@ mod combine_spec;
 #[cfg(test)]
 mod combine_spec_tests;
 pub mod compress;
+mod core_spec;
 pub mod digital_twin;
 pub mod espirit_run;
 pub mod espirit_stage;
@@ -66,6 +67,7 @@ pub mod temporal;
 pub mod truncation;
 pub mod undersample;
 pub mod whiten;
+mod whiten_spec;
 
 #[cfg(test)]
 mod tests;
