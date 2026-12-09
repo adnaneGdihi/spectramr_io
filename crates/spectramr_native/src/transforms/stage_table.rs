@@ -50,6 +50,7 @@ use super::super::project::phase_residual::PhaseResidual;
 use super::super::project::physics_mask::PhysicsMasking;
 use super::super::project::qmap_ulf::QmapUlf;
 use super::super::project::rep_masking::ComplementaryRepMasking as ComplementaryRepMaskingStage;
+use super::super::project::repetition::RepetitionAverage;
 use super::super::project::resample_ref::ResampleToReference;
 use super::super::project::resolution::ResolutionDegradation as ResolutionStage;
 use super::super::project::scout::ScoutAcquisition;
@@ -163,4 +164,5 @@ stages! {
     "Sim2RankDegradationTransform" => listed (["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"], Sim2Rank),
     "DigitalTwinDegradation" => call DigitalTwin,
     "MetaTaskUndersample" => check_shell (MetaTaskUndersampleCheck, MetaTaskUndersample, sealed),
+    "RepetitionAverage" => built RepetitionAverage,
 }

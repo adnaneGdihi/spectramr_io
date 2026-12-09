@@ -9,7 +9,7 @@
 //!   to the front with the others in order (`_nex_target`'s reorder); `repetition_index` and
 //!   `source_path` are then the drawn file's (one value per link in the entry).
 //! - Target (`_nex_target`): `m4raw_target`. Extra repetitions (`input_alt`, `heldout_*`,
-//!   `target_alt`, the n2n stack) are `nex::phase_align` onto the input.
+//!   `target_alt`, the n2n stack) are `kernels::repetition::phase_align` onto the input.
 //! - Split targets (`r2r`, `nullspace_r2r`): `m4raw_split` replaces the input by its first half;
 //!   the second is the target, or the n2n stack's one slot; `input_measured` is the acquired
 //!   repetition when the chain reads it. The cross-contrast route is `m4raw_cross`, built from
@@ -29,6 +29,7 @@ use super::super::kernels::fft::FftReal;
 use super::super::kernels::math::Real;
 use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::permute::permute_threads;
+use super::super::kernels::repetition::register::{group_shifts, window};
 use super::super::sample::array::PlaneElem;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
@@ -39,7 +40,6 @@ use super::index::{Entry, Index};
 use super::item::{Item, Link};
 use super::kspace_h5::kspace_shape;
 use super::m4raw_draw::{InputDraw, draw};
-use super::m4raw_registration::{ShiftMemo, group_shifts, window};
 use super::m4raw_target::{Options, Reps, Served, extras, target};
 use super::options::Options as Opts;
 use super::steps::{
@@ -472,7 +472,7 @@ pub struct M4Raw {
     substitute: bool,
     /// `vendor_ids`: each entry carries the last stamp `vendor_id`.
     vendor: bool,
-    pub(super) shifts: ShiftMemo,
+    pub(super) shifts: super::m4raw_memo::ShiftMemo,
 }
 
 /// The owner's retry bound in `__getitem__` on a substituting split.
@@ -540,7 +540,7 @@ impl Family for M4Raw {
             substitute: o.given("substitute_unreadable_groups")
                 && o.flag("substitute_unreadable_groups")?,
             vendor: super::m4raw_vendor::parse(o)?,
-            shifts: ShiftMemo::default(),
+            shifts: Default::default(),
         })
     }
 
