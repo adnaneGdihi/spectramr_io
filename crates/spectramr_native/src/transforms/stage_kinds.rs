@@ -24,6 +24,7 @@ use super::project::checks_b::{
     HomomorphicBiasFieldCorrectionCheck, HomomorphicBiasFieldDecompositionCheck,
     SVDCoilCompressionOnInputCheck, ScoutAcquisitionTransformCheck, SliceProfileTransformCheck,
 };
+use super::project::combine::CoilCombine;
 use super::project::kept::KeptMeasurementCheck;
 use super::project::resample_ref::ResampleToReference;
 use super::stage::artifacts::{Ghosting, RandomSpike, Spike};
@@ -110,10 +111,12 @@ macro_rules! stages {
     (@spec $name:tt built $ty:ty) => { Some(&<$ty as StageSpec>::SPEC) };
     (@spec $name:tt shell $ty:ty) => { None };
     (@spec $name:tt check $ty:ty) => { Some(&<$ty as OptionCheck>::SPEC) };
+    (@spec $name:tt check_shell ($c:ty, $b:ty)) => { Some(&<$c as OptionCheck>::SPEC) };
     (@spec $name:tt unit $t:tt) => { None };
     (@build) => { None };
     (@build names $o:tt) => { None };
     (@build check $ty:ty) => { None };
+    (@build check_shell ($c:ty, $b:ty)) => { stages!(@make Op $b) };
     (@build built $ty:ty) => { stages!(@make Overrides $ty) };
     (@build shell $ty:ty) => { stages!(@make Op $ty) };
     (@build unit $t:tt) => {
@@ -126,6 +129,9 @@ macro_rules! stages {
     (@check) => { None };
     (@check check $ty:ty) => {
         Some(Check { spec: &<$ty as OptionCheck>::SPEC, run: <$ty as OptionCheck>::run })
+    };
+    (@check check_shell ($c:ty, $b:ty)) => {
+        Some(Check { spec: &<$c as OptionCheck>::SPEC, run: <$c as OptionCheck>::run })
     };
     (@check $f:ident $t:tt) => { None };
     (@make $from:ident $ty:ty) => {
@@ -173,7 +179,7 @@ stages! {
     "CoilSubset" => CoilSubset check CoilSubsetCheck,
     "CoilDropout" => CoilDropout check CoilDropoutCheck,
     "CoilWhitening" => CoilWhitening check CoilWhiteningCheck,
-    "CoilCombineTransform" => CoilCombineTransform check CoilCombineTransformCheck,
+    "CoilCombineTransform" => CoilCombineTransform check_shell (CoilCombineTransformCheck, CoilCombine),
     "ImageNormalizationTransform" => ImageNormalizationTransform,
     "KSpaceNormalizationTransform" => KSpaceNormalizationTransform,
     "NoiseGateTransform" => NoiseGateTransform check NoiseGateTransformCheck,

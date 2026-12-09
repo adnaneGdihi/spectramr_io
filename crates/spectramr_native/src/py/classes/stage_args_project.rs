@@ -2,14 +2,12 @@
 //! construction-time checks are `stage_args_project_check`. Peak memory: the stage arguments.
 
 use super::super::super::coils::compress::Solver;
-use super::super::super::coils::kspace::Pairing;
 use super::super::super::core::names::named;
 use super::super::super::kernels::linalg::C64;
 use super::super::super::sample::layout::PeAxis;
 use super::super::super::transforms::project::acquired::AcquiredMeasurement;
 use super::super::super::transforms::project::bookkeeping::EnsureSpatialConsistency;
 use super::super::super::transforms::project::coils::{CoilKeep, Rule};
-use super::super::super::transforms::project::combine::{CoilCombine, Method, RealInput};
 use super::super::super::transforms::project::compress::SvdCompression;
 use super::super::super::transforms::project::espirit_stage::EspiritSensitivity;
 use super::super::super::transforms::project::kspace_norm::KSpaceNormalization;
@@ -101,26 +99,6 @@ pub fn stage<'py>(
                 committed,
                 source: op.getattr("source")?.extract()?,
                 non_coil: op.getattr("_non_coil_keys")?.extract()?,
-            })
-        }
-        K::CoilCombineTransform => {
-            let method: String = op.getattr("method")?.extract()?;
-            let method = match method.as_str() {
-                "rss" => Method::Rss,
-                "rss_image" => Method::RssImage,
-                "rss_per_channel" => Method::RssPerChannel,
-                "sense" => Method::Sense,
-                other => return Err(PyValueError::new_err(format!("Unknown method: {other}"))),
-            };
-            let real_input = owner_rule(op, "_real_input", &RealInput::NAMES)?;
-            Box::new(CoilCombine {
-                method,
-                keys: op.getattr("keys")?.extract()?,
-                sensitivity_key: op.getattr("sensitivity_key")?.extract()?,
-                groups: op.getattr("channel_groups")?.extract()?,
-                real_input,
-                pairing: Pairing::parse(&op.getattr("_rss_volume_pairing")?.extract::<String>()?)
-                    .map_err(super::super::plane::err)?,
             })
         }
         K::ImageNormalizationTransform => {
