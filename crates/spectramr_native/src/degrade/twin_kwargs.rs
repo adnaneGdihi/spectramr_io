@@ -2,9 +2,11 @@
 //! marker-free twin never reads, those taken only at one value, and those the source owns.
 
 use super::super::core::error::{Error, Result};
+use super::super::sample::args::{Opt as Declared, Spec};
 use super::Opt;
 use super::interference::AMPLITUDE;
 use super::twin::{B1_ALPHA, CLEAN_DB, SNR_DB, TISSUE_CLASS};
+use super::twin_levels::EXTRAS;
 use super::{chemical, geowarp};
 
 /// The twin kwargs a stage reads, with `DigitalTwinConfig`'s default (a test reads them live).
@@ -64,6 +66,51 @@ const OWNED: [&str; 10] = [
     "phase_encode_axis",
     "scanner_profile",
 ];
+
+/// The kwargs no stage reads: accepted by name, their values checked by [`check_opts`].
+pub(super) fn unread() -> impl Iterator<Item = &'static str> {
+    INERT.into_iter().chain(FIXED.iter().map(|(k, _)| *k))
+}
+
+const N_DECLARED: usize = LEVELS.len() + EXTRAS.len() + INERT.len() + FIXED.len() + 1;
+
+/// Every name a twin call or plan may carry, for the one reader (`twin_levels::Levels`).
+const DECLARED: [Declared; N_DECLARED] = {
+    let mut out = [Declared::any(""); N_DECLARED];
+    let mut n = 0;
+    let mut i = 0;
+    while i < LEVELS.len() {
+        out[n] = Declared::any(LEVELS[i].0);
+        n += 1;
+        i += 1;
+    }
+    i = 0;
+    while i < EXTRAS.len() {
+        out[n] = Declared::any(EXTRAS[i]);
+        n += 1;
+        i += 1;
+    }
+    i = 0;
+    while i < INERT.len() {
+        out[n] = Declared::any(INERT[i]);
+        n += 1;
+        i += 1;
+    }
+    i = 0;
+    while i < FIXED.len() {
+        out[n] = Declared::any(FIXED[i].0);
+        n += 1;
+        i += 1;
+    }
+    out[n] = Declared::any("magic_angle_tissue_class");
+    out
+};
+
+/// The twin's levels as the one reader binds them.
+pub(super) const SPEC: Spec = Spec {
+    name: "twin_native",
+    options: &DECLARED,
+};
 
 /// Every kwarg name `check_opts` accepts.
 pub(super) fn known(name: &str) -> bool {

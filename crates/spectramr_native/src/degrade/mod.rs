@@ -495,7 +495,8 @@ pub fn apply(
             let stages: Vec<&str> = std::iter::once(call.name)
                 .chain(call.chain.iter().copied())
                 .collect();
-            domain::run_gather(&ctx, |c, x, o| twin::chain(c, &stages, x, o), x, out)
+            let lv = op::bind(&twin_kwargs::SPEC, opts, twin_levels::Levels::read)?;
+            domain::run_gather(&ctx, |c, x, o| twin::chain(c, &lv, &stages, x, o), x, out)
         }
     }?;
     draws.check_used()

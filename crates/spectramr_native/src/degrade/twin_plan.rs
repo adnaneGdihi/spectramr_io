@@ -11,9 +11,10 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::rng::{DrawId, Item};
-use super::twin::{self, ORDER};
-use super::twin_kwargs::LEVELS;
-use super::twin_levels::EXTRAS;
+use super::op;
+use super::twin::{self, ORDER, Stage};
+use super::twin_kwargs::{LEVELS, SPEC};
+use super::twin_levels::{EXTRAS, Levels};
 use super::{C32, Ctx, Draws, Inputs, Opt, Pool};
 
 /// What one planned twin call runs.
@@ -102,6 +103,7 @@ pub fn apply_plan(
         )));
     }
     plan.check(shape[2])?;
+    let lv = op::bind(&SPEC, &plan.levels, Levels::read)?;
     let stream = master_seed
         .map(|m| {
             DrawId::Axis {
@@ -117,11 +119,13 @@ pub fn apply_plan(
         stream,
         threads: threads.max(1),
         pool: Pool::Call,
-        opts: &plan.levels,
+        opts: &[],
         draws,
         inputs: &inputs,
     };
-    let sched: Vec<(&str, f64)> = plan.stages.iter().map(|(s, t)| (s.as_str(), *t)).collect();
-    twin::run(&ctx, &sched, x, out)?;
+    let sched = (plan.stages.iter())
+        .map(|(s, t)| Ok((Stage::of(s)?, *t)))
+        .collect::<Result<Vec<_>>>()?;
+    twin::run(&ctx, &lv, &sched, x, out)?;
     draws.check_used()
 }
