@@ -33,6 +33,20 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
     }
 }
 
+/// The options the build of stage `name` reads, as `(name, required)` in the spec's order: what a
+/// generic shell's `_plane_options()` hands over. A name no stage serves is a `KeyError`.
+#[pyfunction]
+fn plane_stage_spec(name: &str) -> PyResult<Vec<(&'static str, bool)>> {
+    let r = row(name).ok_or_else(|| PyKeyError::new_err(name.to_owned()))?;
+    Ok(r.build
+        .spec
+        .options
+        .iter()
+        .map(|o| (o.name, o.required))
+        .collect())
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(plane_project_check, m)?)
+    m.add_function(wrap_pyfunction!(plane_project_check, m)?)?;
+    m.add_function(wrap_pyfunction!(plane_stage_spec, m)?)
 }
