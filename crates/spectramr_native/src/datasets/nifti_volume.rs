@@ -188,8 +188,8 @@ impl Family for UniversalNifti {
 /// `BidsPairedDataset`, `FieldRefDataset`, `OracleBssfpDataset`, `FMRIBoldSeriesDataset`: whole
 /// NIfTI images with the identity affine, `input` the entry's file, then each link as the image of
 /// its role in link order; without a `target` link the target is a copy of the input
-/// (`anatomy.clone()`). The family name picks the owner's image shape (`nifti_shapes::Shape`).
-///
+/// (`anatomy.clone()`). The `volume` kind's `layout` picks the owner's image shape
+/// (`nifti_shapes::Shape`).
 pub struct NiftiImages {
     plan: PrecisionPlan,
     shape: Shape,
@@ -290,13 +290,13 @@ impl NiftiImages {
 
 impl Family for NiftiImages {
     fn parse(o: &Options<'_>) -> Result<Self> {
-        let contrast = match o.family() {
-            "contrast_aware_paired" => Some(o.flag("skip_nan_samples")?),
-            _ => None,
-        };
+        let layout = o.text("layout")?;
+        let contrast = (layout == "contrast")
+            .then(|| o.flag("skip_nan_samples"))
+            .transpose()?;
         Ok(NiftiImages {
             plan: o.precision()?,
-            shape: Shape::of(o.family()),
+            shape: Shape::of(layout),
             contrast,
         })
     }
