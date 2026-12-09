@@ -6,6 +6,8 @@
 //! - `item`: a `sample::Subject` plus the owner's aliases and key order.
 //! - `family`: the `Family` trait (parse, derive, item); `sources`: the `sources!` table (name,
 //!   constructor, option `Spec`, planned options) and `specs_*` the option specs it names;
+//!   `kinds`: the kinds that serve several old sources (`volume`, `m4raw_group`) and the aliases
+//!   that keep the old names;
 //!   `steps`, `options`: the steps and the option reader the families share (`Options` over
 //!   `sample::args::Args`); `planned`: the options each owner serves that its family does not yet.
 //! - `kspace_h5`, `coil`, `coil_plan`, `held`, `spacing`: `UniversalMRIDataset` on `fastmri_h5` (family A);
@@ -43,6 +45,7 @@ pub mod grf;
 pub mod held;
 pub mod index;
 pub mod item;
+pub mod kinds;
 pub mod kspace_h5;
 pub mod kspace_volume;
 pub mod m4raw;
@@ -95,6 +98,10 @@ mod tests_files;
 mod tests_flow;
 #[cfg(test)]
 mod tests_fmri_volume;
+#[cfg(test)]
+mod tests_kinds;
+#[cfg(test)]
+mod tests_kinds_table;
 #[cfg(test)]
 mod tests_m4raw_memo;
 #[cfg(test)]

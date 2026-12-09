@@ -35,10 +35,11 @@ pub enum Shape {
 }
 
 impl Shape {
-    pub fn of(family: &str) -> Shape {
-        match family {
-            "oracle_bssfp" => Shape::Bssfp,
-            "fmri_bold_series" => Shape::Series,
+    /// The shape of `volume` member `layout`; the table admits only its members' values.
+    pub fn of(layout: &str) -> Shape {
+        match layout {
+            "bssfp" => Shape::Bssfp,
+            "series" => Shape::Series,
             _ => Shape::Volume,
         }
     }

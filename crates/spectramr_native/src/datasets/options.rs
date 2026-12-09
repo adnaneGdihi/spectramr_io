@@ -34,7 +34,7 @@ pub const MAYBE_INT: Ty = Ty::Maybe(&Ty::Int);
 pub const PRECISION: Opt = req("precision", Ty::Text);
 pub const COMPUTE: Opt = req("compute", MAYBE_TEXT);
 
-fn value(r: Refusal) -> Error {
+pub(super) fn value(r: Refusal) -> Error {
     match r {
         Refusal::Owner {
             class: Class::Type,
