@@ -123,7 +123,7 @@ const MS_VOL: &str = "['multislice_2d', 'volume_3d']";
 const REGISTRY: [(&str, Entry); 70] = [
     ("complex_gaussian", op(super::op::complex!(noise::ComplexGaussian), &["snr_max_db", "snr_min_db"], &["re", "im"])),
     ("rician", op(super::op::mag!(noise::Rician), &["sigma_max"], &["eta1", "eta2"])),
-    ("emi", op(Kernel::Complex(interference::emi), &["n_tones", "max_amp_ratio"], &["pos", "amp", "rows"])),
+    ("emi", op(super::op::complex!(interference::Emi), &["n_tones", "max_amp_ratio"], &["pos", "amp", "rows"])),
     ("cartesian_undersamp", op(super::op::complex!(undersample::Cartesian), &["R_max", "center_fraction"], &["perm"])),
     ("vd_undersamp", op(super::op::complex!(undersample::Vd2d), &["R_max", "alpha"], &["rand"])),
     ("vd_cartesian", op(super::op::complex!(undersample::VdCartesian), &["R_max", "alpha", "center_fraction"], &["lines"])), ("radial_undersamp", op(super::op::complex!(spokes::Radial), &["R_max"], &["rand"])), ("rigid_motion", op(Kernel::Complex(warp::rigid), &["max_translation", "max_translation_px", "max_rotation"], &["rand"])),
@@ -134,7 +134,7 @@ const REGISTRY: [(&str, Entry); 70] = [
     ("b0_geometric_distortion", op(super::op::gather!(geometric::B0Geometric), &["max_b0_strength", "b0_strength", "dwell_time", "sequence"], &["randn"])),
     ("bias", op(super::op::complex!(level::Bias), &["max_log_b"], &["rand"])),
     ("t2star_blur", op(super::op::complex!(windows::T2star), &["max_readout_over_t2", "echo"], &[])), ("slice_pve", op(super::op::complex!(windows::SlicePve), &["max_kernel_px"], &[])), ("eddy", op(super::op::complex!(phase::Eddy), &["linear_phase_scale", "strength"], &["randn"])),
-    ("spike", op(Kernel::Complex(interference::spike_noise), &["max_probability", "probability"], &["rand"])),
+    ("spike", op(super::op::complex!(interference::SpikeNoise), &["max_probability", "probability"], &["rand"])),
     ("chemical_shift", needs(op(super::op::complex!(chemical::ChemicalShift), &["max_shift_pixels", "shift_pixels", "b0_T", "bw_per_pixel_hz", "sigma_cs_ppm", "fat_fraction"], &[]), &["fat_fraction_map"])), ("susceptibility", op(super::op::complex!(dipole::Susceptibility), &["max_dropout_pct", "b0_axis", "slice_plane"], &["randn"])), ("coil_miscal", op(super::op::complex!(fields::CoilMiscal), &["max_relative_error"], &["rand"])),
     ("geometric_warp", op(super::op::gather!(geowarp::GeometricWarp), &["max_amplitude_px", "n_modes"], &["rand"])), ("gradient_nonlinearity", op(super::op::gather!(geowarp::GradientNonlinearity), &["severity", "max_severity"], &["randn"])), ("magic_angle", needs(op(Kernel::Complex(magic::magic_angle), &["te", "t2_base", "t2_magic", "collagen_fraction", "tissue_class"], &["rand"]), &["foreground_mask"])),
     ("concomitant_phase", op(super::op::complex!(phase::Concomitant), &["b0_T", "max_gradient_mT_per_m", "voxel_size_mm", "duration_ms"], &[])),

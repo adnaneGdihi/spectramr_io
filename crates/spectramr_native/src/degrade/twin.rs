@@ -99,7 +99,6 @@ fn stage_opts(ctx: &Ctx, stage: &str) -> Result<Vec<(String, Opt)>> {
                 ),
             ),
         ],
-        "spike_noise" => vec![num("max_probability", l("spike_probability")?)],
         _ => Vec::new(),
     })
 }
@@ -259,7 +258,13 @@ fn run_stage(sub: &Ctx, twin: &Ctx, stage: &str, buf: &mut [C32], n_noise: u64) 
             };
             _ = phase::eddy(&o, sub, buf)?;
         }
-        "spike_noise" => _ = interference::spike_noise(sub, buf)?,
+        "spike_noise" => {
+            let o = interference::SpikeNoise {
+                max_probability: level(twin, "spike_probability")?,
+                probability: None,
+            };
+            _ = interference::spike_noise(&o, sub, buf)?;
+        }
         "rf_zipper" => interference::rf_zipper(
             sub,
             buf,
