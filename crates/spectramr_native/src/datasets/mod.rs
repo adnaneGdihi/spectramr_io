@@ -67,6 +67,7 @@ pub mod quantitative;
 pub mod read_layout;
 pub mod slice_npy;
 pub mod sources;
+pub mod sources_py;
 pub mod spacing;
 pub mod specs_files;
 pub mod specs_m4raw;
@@ -98,6 +99,8 @@ mod tests_m4raw_memo;
 mod tests_m4raw_registration;
 #[cfg(test)]
 mod tests_m4raw_skip;
+#[cfg(test)]
+mod tests_option_table;
 #[cfg(test)]
 mod tests_pde;
 #[cfg(test)]
