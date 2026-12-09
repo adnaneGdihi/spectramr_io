@@ -8,6 +8,7 @@ pub const M4RAW_REPETITION: Spec = Spec {
     name: "m4raw_repetition",
     options: &[
         opt("substitute_unreadable_groups", Ty::Bool),
+        opt("vendor_ids", Ty::Bool),
         req("use_repetitions", Ty::Bool),
         req("target_mode", Ty::Text),
         req("nex_target_exclude_input", Ty::Bool),
