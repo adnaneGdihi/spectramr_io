@@ -3,6 +3,7 @@
 //! changed, a source added) makes the comparison name the first line that differs.
 
 use super::super::sample::args::{Spec, Ty};
+use super::kinds::ALIASES;
 use super::options::{COMPUTE, PRECISION, opt, req};
 use super::sources::{SOURCES, Source};
 use super::sources_py::{PATH, render};
@@ -22,7 +23,7 @@ fn stale(file: &str, want: &str) -> Option<String> {
 
 #[test]
 fn the_generated_python_table_is_current() {
-    let want = render(SOURCES);
+    let want = render(SOURCES, ALIASES);
     if std::env::var_os("SPECTRAMR_BLESS").is_some() {
         std::fs::write(PATH, &want).unwrap();
         return;
@@ -66,24 +67,24 @@ fn with(spec: &'static Spec) -> Vec<Source> {
 
 #[test]
 fn a_change_to_a_spec_makes_the_file_stale() {
-    let file = render(SOURCES);
+    let file = render(SOURCES, ALIASES);
     for planted in [&DROPPED, &FLIPPED, &RETYPED] {
-        let want = render(&with(planted));
+        let want = render(&with(planted), ALIASES);
         assert!(
             stale(&file, &want).is_some(),
             "{planted:?} left the render unchanged"
         );
     }
-    assert_eq!(stale(&file, &render(SOURCES)), None);
+    assert_eq!(stale(&file, &render(SOURCES, ALIASES)), None);
 }
 
 #[test]
 fn a_source_added_to_the_table_makes_the_file_stale() {
-    let file = render(SOURCES);
+    let file = render(SOURCES, ALIASES);
     let mut longer = SOURCES.to_vec();
     longer.push(Source {
         name: "extra",
         ..SOURCES[0]
     });
-    assert!(stale(&file, &render(&longer)).is_some());
+    assert!(stale(&file, &render(&longer, ALIASES)).is_some());
 }

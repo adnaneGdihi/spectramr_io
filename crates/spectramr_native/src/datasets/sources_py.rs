@@ -1,10 +1,12 @@
-//! The Python mirror of the `sources!` table, `plane_spec/dataset_option_table.py`: each source's
-//! options in spec order with whether each is required and its type. The file is rendered here and
-//! only here, so the option lists the Python plan builders know cannot drift from the specs;
-//! `tests_option_table` fails on a stale file and rewrites it under `SPECTRAMR_BLESS=1`.
+//! The Python mirror of the `sources!` table, `plane_spec/dataset_option_table.py`: each kind's
+//! and each old name's options in spec order with whether each is required and its type, and the
+//! kind and member each old name builds. The file is rendered here and only here, so the option
+//! lists the Python plan builders know cannot drift from the specs; `tests_option_table` fails on
+//! a stale file and rewrites it under `SPECTRAMR_BLESS=1`.
 
 use super::super::sample::args::Ty;
-use super::sources::Source;
+use super::kinds::Alias;
+use super::sources::{Source, listing_of};
 use std::fmt::Write;
 
 /// The generated file, from the crate directory.
@@ -19,6 +21,8 @@ Generated from the ``sources!`` table (``native/crates/spectramr_native/src/data
 do not edit. A change to a spec fails ``datasets::tests_option_table`` until this file is rewritten
 with ``SPECTRAMR_BLESS=1 cargo test -p spectramr_native option_table``. A type is ``any``, ``bool``,
 ``int``, ``number``, ``text``, ``texts``, or one of them followed by ``?`` for ``None``-able.
+``DATASET_OPTIONS`` lists the kinds, then each old source name with the options its member reads;
+``DATASET_ALIASES`` maps an old name to its kind and the option that fixes its member.
 Native-free on purpose: the plan builders import it without loading the extension.
 """
 
@@ -39,25 +43,36 @@ fn ty(t: Ty) -> String {
     }
 }
 
-/// The file's text for `rows`.
-pub fn render(rows: &[Source]) -> String {
+/// The file's text for `rows` and `aliases`.
+pub fn render(rows: &[Source], aliases: &[Alias]) -> String {
     let mut out = String::from(HEAD);
-    for r in rows {
-        if r.spec.options.is_empty() {
-            let _ = writeln!(out, "    \"{}\": (),", r.name);
+    for (name, options) in listing_of(rows, aliases) {
+        if options.is_empty() {
+            let _ = writeln!(out, "    \"{name}\": (),");
             continue;
         }
-        let _ = writeln!(out, "    \"{}\": (", r.name);
-        for o in r.spec.options {
-            let required = if o.required { "True" } else { "False" };
-            let _ = writeln!(
-                out,
-                "        (\"{}\", {required}, \"{}\"),",
-                o.name,
-                ty(o.ty)
-            );
+        let _ = writeln!(out, "    \"{name}\": (");
+        for (o, required, t) in options {
+            let required = if required { "True" } else { "False" };
+            let _ = writeln!(out, "        (\"{o}\", {required}, \"{}\"),", ty(t));
         }
         out.push_str("    ),\n");
+    }
+    out.push_str("}\n\nDATASET_ALIASES: dict[str, tuple[str, tuple[tuple[str, str], ...]]] = {\n");
+    for a in aliases {
+        let by = rows
+            .iter()
+            .find(|r| r.name == a.kind)
+            .and_then(|r| match r.make {
+                super::sources::Make::By(by) => Some(by.option),
+                super::sources::Make::One(_) => None,
+            });
+        let Some(by) = by else { continue };
+        let _ = writeln!(
+            out,
+            "    \"{}\": (\"{}\", ((\"{by}\", \"{}\"),)),",
+            a.spec.name, a.kind, a.member
+        );
     }
     out.push_str("}\n");
     out
