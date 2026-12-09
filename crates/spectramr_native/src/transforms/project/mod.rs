@@ -4,6 +4,7 @@
 //! sync the owner's `update_attributes` or `add_image` performs, and the same error text.
 //! Peak memory: each stage's own, stated in its module.
 
+mod acquire_spec;
 pub mod acquired;
 pub mod b0_distortion;
 pub mod bookkeeping;
@@ -114,6 +115,8 @@ mod tests_replay_cases_b;
 mod tests_replay_cases_c;
 #[cfg(test)]
 mod tests_replay_cases_d;
+#[cfg(test)]
+mod tests_replay_cases_e;
 #[cfg(test)]
 mod tests_replaying;
 #[cfg(test)]

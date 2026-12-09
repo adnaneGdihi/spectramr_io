@@ -82,9 +82,6 @@ fn an_alias_resolves_to_its_class_row_and_its_build() {
 
 #[test]
 fn an_alias_to_a_missing_or_unbuilt_class_turns_the_check_red() {
-    let planted = [
-        ("to_nothing", "NoSuchClass"),
-        ("to_unbuilt", "NonCartesianSimulationTransform"),
-    ];
-    assert_eq!(unbuilt(&planted), vec!["to_nothing", "to_unbuilt"]);
+    let planted = [("to_nothing", "NoSuchClass"), ("to_a_container", "Compose")];
+    assert_eq!(unbuilt(&planted), vec!["to_nothing", "to_a_container"]);
 }

@@ -1,11 +1,9 @@
-//! The project transforms' stages (`transforms::project`), by class name or registry name; their
-//! construction-time checks are `stage_args_project_check`. Peak memory: the stage arguments.
+//! The project transforms' stages (`transforms::project`); every one now builds from the table, so
+//! this only forwards. Peak memory: none.
 
-use super::super::super::transforms::project::physics_mask::PhysicsMasking;
 use super::super::super::transforms::stage::Stage;
-use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
-use super::loader_mask_py::LoaderMaskCore;
-use super::stages::{Plan, over};
+use super::super::super::transforms::stage_kinds::StageKind;
+use super::stages::Plan;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -17,21 +15,5 @@ pub fn stage<'py>(
     o: Option<&Bound<'py, PyDict>>,
     _plan: &mut Plan,
 ) -> PyResult<Box<dyn Stage>> {
-    Ok(match sk {
-        K::PhysicsInformedMasking => {
-            let core: PyRef<'_, LoaderMaskCore> = op.getattr("_native_mask")?.extract()?;
-            let given = over(o, "mask")?
-                .map(|m| {
-                    m.call_method0("flatten")?
-                        .call_method0("tolist")?
-                        .extract::<Vec<f32>>()
-                })
-                .transpose()?;
-            Box::new(PhysicsMasking {
-                mask: core.inner.clone(),
-                given,
-            })
-        }
-        _ => return super::stage_args_project_e::stage(kind, sk, op, o),
-    })
+    super::stage_args_project_e::stage(kind, sk, op, o)
 }

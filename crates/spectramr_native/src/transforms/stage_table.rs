@@ -43,9 +43,11 @@ use super::super::project::motion_blur::MotionBlur;
 use super::super::project::mrf_spiral::MrfSpiral;
 use super::super::project::multi_echo::BundleMultiEcho as MultiEcho;
 use super::super::project::noise_gate::NoiseGate;
+use super::super::project::non_cartesian::NonCartesian;
 use super::super::project::normalize::ImageNormalization;
 use super::super::project::operator_consistent::OperatorConsistent;
 use super::super::project::phase_residual::PhaseResidual;
+use super::super::project::physics_mask::PhysicsMasking;
 use super::super::project::qmap_ulf::QmapUlf;
 use super::super::project::rep_masking::ComplementaryRepMasking as ComplementaryRepMaskingStage;
 use super::super::project::resample_ref::ResampleToReference;
@@ -115,7 +117,7 @@ stages! {
     "ESPIRiTSensitivityTransform" => ESPIRiTSensitivityTransform listed (["acs_size", "kernel_size", "eigen_threshold", "keys", "strict", "cache_max_mb", "loader_chain"], EspiritSensitivity),
     "KeptMeasurementCheck" => KeptMeasurementCheck unit KeptMeasurementCheck,
     "KSpaceTruncation" => KSpaceTruncation shell Truncation,
-    "PhysicsInformedMasking" => PhysicsInformedMasking,
+    "PhysicsInformedMasking" => PhysicsInformedMasking call PhysicsMasking,
     "PhysicsSynchronization" => PhysicsSynchronization check_shell (PhysicsSynchronizationCheck, PhysicsSync),
     "ScoutAcquisitionTransform" => ScoutAcquisitionTransform check_shell (ScoutAcquisitionTransformCheck, ScoutAcquisition),
     "SVDCoilCompressionOnInput" => SVDCoilCompressionOnInput check_shell (SVDCoilCompressionOnInputCheck, SvdCompression),
@@ -139,7 +141,7 @@ stages! {
     "OperatorConsistentAugmentation" => OperatorConsistentAugmentation call OperatorConsistent,
     "HardwareUnwarp" => HardwareUnwarp shell Unwarp,
     "SimulateULFFromQMaps" => SimulateULFFromQMaps listed (["b0_source", "b0_target", "rho_map", "t1_map", "t2_map", "output_image", "render_target", "target_image", "beta", "gamma_t2", "tr", "te", "enable_noise", "enable_emi", "enable_gnl", "enable_maxwell", "run_seed"], QmapUlf),
-    "NonCartesianSimulationTransform" => NonCartesianSimulationTransform,
+    "NonCartesianSimulationTransform" => NonCartesianSimulationTransform call NonCartesian,
     "MRFSpiralTrajectorySimulation" => MRFSpiralTrajectorySimulation listed (["schedule", "n_timepoints", "seed", "frames_per_input", "n_interleaves", "dcf_iterations"], MrfSpiral),
     "BundleMultiEcho" => BundleMultiEcho built MultiEcho,
     "_ResampleToReferenceTransform" => ResampleToReferenceTransform built ResampleToReference,

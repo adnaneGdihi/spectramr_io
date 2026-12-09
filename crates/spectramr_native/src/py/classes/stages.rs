@@ -28,17 +28,6 @@ pub struct Plan {
     pub held: Vec<Held>,
 }
 
-/// `overrides[name]` when given and not None.
-pub fn over<'py>(
-    o: Option<&Bound<'py, PyDict>>,
-    name: &str,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
-    Ok(o.map(|d| d.get_item(name))
-        .transpose()?
-        .flatten()
-        .filter(|v| !v.is_none()))
-}
-
 pub fn masks(m: &Bound<'_, PyAny>, plan: &mut Plan) -> PyResult<Vec<(String, Array<'static>)>> {
     let d = m.cast::<PyDict>()?;
     d.iter()

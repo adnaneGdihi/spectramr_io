@@ -100,6 +100,7 @@ pub(super) fn cases() -> Vec<Case> {
     v.extend(super::tests_replay_cases_b::family_two());
     v.extend(super::tests_replay_cases_c::family_three());
     v.extend(super::tests_replay_cases_d::family_four());
+    v.extend(super::tests_replay_cases_e::family_five());
     v
 }
 

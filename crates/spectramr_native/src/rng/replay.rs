@@ -10,32 +10,7 @@ use num_complex::Complex;
 /// The replayable draws: per operation, the roles it reads from the store.
 pub type Legal = &'static [(&'static str, &'static [&'static str])];
 
-/// What the binding accepts: each op is a stage's draw op, each role a value its stage reads
-/// through `DrawScope::replayed_as` (`transforms/project/tests_replay.rs` consumes every one).
-pub const REPLAYABLE: Legal = &[
-    ("CoilDropout", &["keep"]),
-    ("ComplementaryRepMasking", &["draws"]),
-    ("DigitalTwinDegradation", &["master_seed"]),
-    ("FrameDropoutTransform", &["keep"]),
-    ("JointKSpaceImageRotation", &["angle", "shift"]),
-    ("OperatorConsistentAugmentation", &["element", "noise"]),
-    ("PhaseShiftTransform", &["shift"]),
-    ("RandomB0Distortion", &["field", "noise", "u"]),
-    ("RandomBrightness", &["factors"]),
-    ("RandomContrast", &["factors"]),
-    ("RandomMotionBlur", &["direction"]),
-    ("RandomRicianNoise", &["fields"]),
-    ("ResolutionDegradation", &["indices"]),
-    ("RetrospectiveImageUndersampling", &["mask"]),
-    (
-        "Sim2RankDegradationTransform",
-        &["draws", "master_seed", "theta"],
-    ),
-    ("SimulateULFFromQMaps", &["draws"]),
-    ("SyntheticLesionTransform", &["lesions"]),
-    ("SyntheticMarkerTransform", &["centres"]),
-    ("TemporalFlipTransform", &["u"]),
-];
+pub use super::replayable::REPLAYABLE;
 
 #[derive(Clone, Debug)]
 struct Slot {
