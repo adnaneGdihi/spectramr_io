@@ -15,8 +15,8 @@ plane = pytest.importorskip("spectramr.data.plane", exc_type=ImportError)
 
 FAMILY = "universal_fastmri_h5"
 OPTIONS = [
-    ("coil_processing_mode", "none"),
-    ("rss_volume_pairing", "slice_interleave"),
+    ("head.CoilCombineTransform.method", "none"),
+    ("head.CoilCombineTransform.pairing", "slice_interleave"),
     ("precision", "single"),
     ("compute", None),
 ]

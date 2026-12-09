@@ -11,10 +11,11 @@
 //!   `steps`, `options`: the steps and the option reader the families share (`Options` over
 //!   `sample::args::Args`); `planned`: the options each owner serves that its family does not yet;
 //!   `heads`: the stages a row requires at the head of every item, as data (`plan::heads` runs them).
-//! - `kspace_h5`, `coil`, `coil_plan`, `held`, `spacing`: `UniversalMRIDataset` on `fastmri_h5` (family A);
+//! - `kspace_h5`, `held`, `spacing`: `UniversalMRIDataset` on `fastmri_h5` (family A);
 //!   `nifti_volume`: the same class on `nifti` (the `nifti` and `nifti_paired` routes);
 //!   `nifti_shapes`: the image shapes of `OracleBssfpDataset` and `FMRIBoldSeriesDataset`.
-//! - `m4raw`, `m4raw_target`, `nex`: `M4RawRepetitionDataset`'s single-contrast route (family B);
+//! - `m4raw`, `m4raw_target`, `m4raw_memo`: `M4RawRepetitionDataset`'s single-contrast route
+//!   (family B; the repetition arithmetic is `kernels::repetition`);
 //!   `read_layout`: the storage layout of the files an entry reads, for `plan::read_plan`.
 //! - `burgers`, `darcy` (`grf`, `pde_item`): `BurgersDataset`, `DarcyDataset` (family F, no file).
 //! - `flow` (`flow_phantom`, `flow_mask`): `FlowSyntheticDataset` (family F, no file);
@@ -23,7 +24,8 @@
 //! - `fmri_volume`, `cine`: `FMRIVolumeDataset` and `CineMRIDataset` (family D);
 //!   `unpaired`: `UnpairedDomainDataset` (family C, a keyed B draw over row 5's read).
 //! - `slice_npy`, `png_pair`: `SliceDataset` and `PngPairedDataset` (family C);
-//!   `kspace_volume`: the reads and NEX merge of `load_kspace_volume` (family B).
+//!   `kspace_volume`: the reads of `load_kspace_volume` (family B; its NEX merge is the head stage
+//!   `RepetitionAverage`).
 //!
 //! File decoding goes through the `core` readers with the entry's selection; nothing here
 //! decodes a format.
@@ -33,9 +35,7 @@ pub mod burgers;
 pub mod cine;
 pub mod clean_refs;
 pub mod codec;
-pub mod coil;
 pub mod coil_maps;
-pub mod coil_plan;
 pub mod darcy;
 pub mod family;
 pub mod flow;
@@ -53,14 +53,13 @@ pub mod kspace_volume;
 pub mod m4raw;
 pub mod m4raw_cross;
 pub mod m4raw_draw;
-pub mod m4raw_registration;
+pub mod m4raw_memo;
 pub mod m4raw_rep_triplet;
 pub mod m4raw_stores;
 pub mod m4raw_target;
 pub mod m4raw_triplet;
 pub mod m4raw_vendor;
 pub mod meta_task;
-pub mod nex;
 pub mod nifti_shapes;
 pub mod nifti_volume;
 pub mod options;
@@ -89,10 +88,6 @@ mod tests_bart;
 #[cfg(test)]
 mod tests_cine;
 #[cfg(test)]
-mod tests_coil;
-#[cfg(test)]
-mod tests_coil_modes;
-#[cfg(test)]
 mod tests_files;
 #[cfg(test)]
 mod tests_flow;
@@ -103,6 +98,8 @@ mod tests_heads;
 #[cfg(test)]
 mod tests_heads_faults;
 #[cfg(test)]
+mod tests_heads_member;
+#[cfg(test)]
 mod tests_kinds;
 #[cfg(test)]
 mod tests_kinds_table;
@@ -110,8 +107,6 @@ mod tests_kinds_table;
 mod tests_m4raw_measured;
 #[cfg(test)]
 mod tests_m4raw_memo;
-#[cfg(test)]
-mod tests_m4raw_registration;
 #[cfg(test)]
 mod tests_m4raw_skip;
 #[cfg(test)]

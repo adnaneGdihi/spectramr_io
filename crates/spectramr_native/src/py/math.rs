@@ -50,6 +50,7 @@ fn gather<T: Sample + numpy::Element>(
 
 /// `x[start[0]:start[0]+out.shape[0], ...]` into `out`.
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn crop_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -88,6 +89,7 @@ fn pad_into(
 
 /// `torch.flip(x, axes)` into `out`.
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn flip_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -126,6 +128,7 @@ fn crop_or_pad_into(
 /// `x.permute(perm).contiguous()` into `out`.
 #[pyfunction]
 #[pyo3(name = "permute_into")]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn permute_into_py(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -171,10 +174,13 @@ fn stack_into_py(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(crop_into, m)?)?;
     m.add_function(wrap_pyfunction!(pad_into, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(flip_into, m)?)?;
     m.add_function(wrap_pyfunction!(crop_or_pad_into, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(permute_into_py, m)?)?;
     m.add_function(wrap_pyfunction!(stack_into_py, m)?)
 }

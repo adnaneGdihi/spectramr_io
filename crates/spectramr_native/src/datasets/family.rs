@@ -37,6 +37,10 @@ pub trait Family: Send + Sync {
     fn item_at(&self, index: &Index, i: usize, key: &Key) -> Result<Item> {
         self.item(i, index.entry(i)?, key)
     }
+    /// What the owner reads off the item its head stages processed, for entry `e`; none by default.
+    fn after_heads(&self, _e: &Entry, _item: &mut Item) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// What a family's Python owner serves that the family does not yet: the plane class, the

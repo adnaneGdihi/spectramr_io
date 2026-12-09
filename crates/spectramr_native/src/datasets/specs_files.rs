@@ -6,18 +6,29 @@ use super::super::sample::args::{Opt, Spec, Ty};
 use super::heads::{Fixed, Head};
 use super::options::{COMPUTE, MAYBE_INT, PRECISION, opt, req};
 
+/// fastMRI's coil processing: `CoilCombineTransform` at its head mount (data-layer ruling,
+/// section 6), at the dataset's precision plan; the mode, its axes and the RSS pairing arrive per
+/// arm as `head.CoilCombineTransform.*`.
+pub const UNIVERSAL_FASTMRI_H5_HEAD: &[Head] = &[Head {
+    stage: "CoilCombineTransform",
+    options: &[("precision_mode", "precision"), ("compute", "compute")],
+    fixed: &[
+        (
+            "keys",
+            Fixed::Texts(&["kspace", "image", "input", "target"]),
+        ),
+        ("image_key", Fixed::Text("image")),
+        ("real_input", Fixed::Text("odd_channels_are_magnitudes")),
+        ("mount", Fixed::Text("head")),
+        ("precision", Fixed::Text("plan")),
+    ],
+    per_arm: &["method", "combine", "domain", "channels", "pairing"],
+    member: None,
+}];
+
 pub const UNIVERSAL_FASTMRI_H5: Spec = Spec {
     name: "universal_fastmri_h5",
-    options: &[
-        req("coil_processing_mode", Ty::Text),
-        req("rss_volume_pairing", Ty::Text),
-        opt("coil_combine", Ty::Text),
-        opt("coil_domain", Ty::Text),
-        opt("coil_channels", Ty::Text),
-        opt("coil_maps", Ty::Bool),
-        PRECISION,
-        COMPUTE,
-    ],
+    options: &[opt("coil_maps", Ty::Bool), PRECISION, COMPUTE],
 };
 
 /// `volume`: `layout` picks the item a member serves (`kinds::VOLUME`).
@@ -99,6 +110,18 @@ pub const META_EVAL_CLEAN_REFS: Spec = Spec {
     options: &[],
 };
 
+/// `_center_fit`: `target_shape` is in the owner's `(T, H, W, D)` order, the item frames first.
+pub const FMRI_VOLUME_HEAD: &[Head] = &[Head {
+    stage: "CentredFit",
+    options: &[("shape", "target_shape")],
+    fixed: &[
+        ("key", Fixed::Text("image")),
+        ("order", Fixed::Ints(&[3, 0, 1, 2])),
+    ],
+    per_arm: &[],
+    member: None,
+}];
+
 /// `load_grayscale_png`'s `/ 255` into the plan's float, on every role including the lesion map.
 pub const PNG_PAIRED_HEAD: &[Head] = &[Head {
     stage: "FixedScale",
@@ -108,6 +131,7 @@ pub const PNG_PAIRED_HEAD: &[Head] = &[Head {
         ("divisor", Fixed::Float(255.0)),
     ],
     per_arm: &[],
+    member: None,
 }];
 
 /// The maps min-max scaled when `units` is `normalized`, then `target` as the maps concatenated.
@@ -117,11 +141,13 @@ pub const QUANTITATIVE_HEAD: &[Head] = &[
         options: &[("keys", "target_maps"), ("units", "units")],
         fixed: &[],
         per_arm: &[],
+        member: None,
     },
     Head {
         stage: "ConcatRole",
         options: &[("keys", "target_maps")],
         fixed: &[("into", Fixed::Text("target"))],
         per_arm: &[],
+        member: None,
     },
 ];

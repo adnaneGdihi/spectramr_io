@@ -3,12 +3,12 @@
 //! counts, slice counts and precision. A cell is "same" when both give the same dtype, shape and
 //! bytes, or both refuse; the cells that differ are pinned with the reason.
 
-use super::super::coils::kspace::Pairing;
-use super::super::core::dtype::DType;
-use super::super::sample::Array;
-use super::super::sample::precision::{Mode, PrecisionPlan};
-use super::coil::{CoilMode, apply};
-use super::coil_plan::Plan;
+use super::super::super::super::coils::kspace::Pairing;
+use super::super::super::super::core::dtype::DType;
+use super::super::super::super::sample::Array;
+use super::super::super::super::sample::precision::{Mode, PrecisionPlan};
+use super::super::coil_head::{HeadMode, apply};
+use super::super::coil_head_axes::Axes;
 use num_complex::Complex;
 
 fn plan(mode: &str) -> PrecisionPlan {
@@ -35,35 +35,35 @@ fn input(dt: DType, c: usize, d: usize) -> Array<'static> {
 }
 
 /// `(legacy mode, its plan axes)`; `svd` has none (its compression is the chain's).
-fn pairs(p: Pairing) -> Vec<(&'static str, CoilMode, Plan)> {
-    let plan = |c, d, ch| Plan::parse(c, d, ch, p).unwrap();
+fn pairs(p: Pairing) -> Vec<(&'static str, HeadMode, Axes)> {
+    let plan = |c, d, ch| Axes::parse(c, d, ch, p).unwrap();
     vec![
-        ("none", CoilMode::None, plan("none", "kspace", "complex")),
+        ("none", HeadMode::None, plan("none", "kspace", "complex")),
         (
             "flatten",
-            CoilMode::Flatten,
+            HeadMode::Flatten,
             plan("none", "kspace", "real_interleaved"),
         ),
         (
             "magnitude",
-            CoilMode::Magnitude,
+            HeadMode::Magnitude,
             plan("rss", "source", "magnitude"),
         ),
         (
             "rss",
-            CoilMode::Rss(p),
+            HeadMode::Rss(p),
             plan("rss", "kspace", "real_interleaved"),
         ),
         (
             "rss_image",
-            CoilMode::RssImage,
+            HeadMode::RssImage,
             plan("rss", "image", "magnitude"),
         ),
     ]
 }
 
 fn outcome(
-    r: super::super::core::error::Result<Array<'static>>,
+    r: super::super::super::super::core::error::Result<Array<'static>>,
 ) -> Option<(DType, Vec<usize>, Vec<u8>)> {
     r.ok()
         .map(|a| (a.dtype(), a.shape().to_vec(), a.bytes().to_vec()))
@@ -80,7 +80,7 @@ fn differing_cells() -> Vec<String> {
                             let a = input(dt, c, d);
                             let pp = plan(prec);
                             let l = outcome(apply(a.clone(), legacy, kspace, &pp));
-                            let q = outcome(apply(a, CoilMode::Plan(p), kspace, &pp));
+                            let q = outcome(apply(a, HeadMode::Axes(p), kspace, &pp));
                             if l != q {
                                 let show = |o: &Option<(DType, Vec<usize>, Vec<u8>)>| match o {
                                     Some((t, s, _)) => format!("{}{s:?}", t.name()),

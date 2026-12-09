@@ -98,6 +98,7 @@ pub fn item_at(
 ) -> Result<Item> {
     let mut item = family.item_at(index, i, key)?;
     heads.apply(&mut item, key)?;
+    family.after_heads(index.entry(i)?, &mut item)?;
     Ok(item)
 }
 

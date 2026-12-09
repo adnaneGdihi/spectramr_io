@@ -10,7 +10,7 @@ use super::super::core::select::{Ax, Form, Selector};
 use super::super::kernels::math::permute::permute_bytes;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta};
-use super::coil::as_float;
+use super::held::as_float;
 use super::index::Entry;
 use std::path::Path;
 

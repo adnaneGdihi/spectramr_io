@@ -1,8 +1,8 @@
 //! The M4Raw shift estimator against a scalar reference (naive DFTs in float64), and its
 //! thread-count independence. The reference follows the same formulas written as loops.
 
-use super::super::kernels::shift::shift_kspace;
-use super::m4raw_registration::{UPSAMPLE, group_shifts, window};
+use super::super::shift::shift_kspace;
+use super::register::{UPSAMPLE, group_shifts, window};
 use num_complex::Complex;
 use std::f64::consts::PI;
 

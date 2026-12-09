@@ -1,8 +1,8 @@
 //! The NEX target and the extra repetitions of an M4Raw item, input fixed at repetition 0
 //! (`_nex_target`, `_average_reps`, `_in_input_frame` and the `emit_*` blocks of `_load_item`).
 //!
-//! - `complex_mean`: the mean of the kept repetitions (`nex::mean`); `phase_aligned_mean`: the
-//!   mean of each aligned onto the input (`nex::phase_align`); `rep_pair`: repetition 1 aligned
+//! - `complex_mean`: the mean of the kept repetitions (`repetition::mean`); `phase_aligned_mean`:
+//!   the mean of each aligned onto the input (`repetition::phase_align`); `rep_pair`: rep 1 aligned
 //!   onto the input; `same_repetition`, `use_repetitions=False` or one repetition: repetition 0.
 //! - `r2r`, `nullspace_r2r` (split by the Noise2Noise strategy): read only under the stack, which
 //!   holds the input alone, no target; the first-repetition check runs, the identity one does not.
@@ -14,12 +14,12 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::Real;
+use super::super::kernels::repetition::{mean, phase_align};
 use super::super::sample::Array;
 use super::super::sample::array::PlaneElem;
 use super::super::sample::layout::PeAxis;
 use super::m4raw::skip;
 use super::m4raw_draw::{InputDraw, position};
-use super::nex::{mean, phase_align};
 use super::options::Options as Opts;
 use num_complex::Complex;
 use std::cell::RefCell;

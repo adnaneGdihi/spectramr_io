@@ -28,6 +28,16 @@ gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two la
 - `src/py/` (cargo feature `python`, on by default): the PyO3 layer. `read.rs` converts the
   selector, releases the GIL, maps `core::error::Error` to the Python exception and turns `Attrs`
   into a dict for every reader; each `read_*` function is a shim over it.
+- **Parity-only bindings** (cargo feature `parity`, off by default): bindings that only the tests
+  call, absent from the production wheel (`make -C native build`, `pip install ./native`). These are
+  every binding of `py/coils.rs`, `coils_maps.rs`, `kernels_resample.rs`, `linalg_inv.rs`,
+  `masks.rs`, `masks_rep.rs`, `masks_traj.rs` and `refusal.rs`, plus each registration marked
+  `#[cfg(feature = "parity")]` in the other `py/` files. Several functions this README documents
+  below are among them (the masks, coil, resample, select, norm, `fftc_*` and `stream_fill_*`
+  bindings), so they are test API, not production API. The list is read from the source by
+  `tests/architecture/test_parity_bindings_unreferenced.py::parity_bindings()`, which also fails
+  when `src/spectramr`, `scripts/` or `profile/` names one. `make -C native develop` builds with
+  the feature; `NATIVE_PARITY=` builds the production export list.
 
 ## Rules the code follows
 
@@ -1887,7 +1897,7 @@ not the cap; memory bandwidth is the likely one, though that is not measured dir
 files and 1024 records against about 0 ms for the owner, which defers that work to the items.
 
 **Row 16, `M4RawRepetitionDataset` single-contrast route** (`datasets/m4raw.rs`,
-`m4raw_target.rs`, `nex.rs`; the combine is `coils::kspace::phase_reference_rss`). The owner
+`m4raw_target.rs`, `kernels/repetition`; the combine is `coils::kspace::phase_reference_rss`). The owner
 constructs the record list, the groups and its refusals (`open_files=False`); the index has one
 entry per group or per (group, slice), group = patient id, links = the repetition files in the
 owner's order. Item keys in the owner's order: `input` (`(2C, H, W, S)` float32 `[Re c0, Im c0, ..]`
@@ -1917,7 +1927,7 @@ the owner, items match (bitwise where no FFT or phase rotation runs), and the dr
 (`test_m4raw_draw.py`). Indexing outside a `draw_scope` raises under `random`; the plane loader
 and queue open one per sample, a torch `DataLoader` does not. Targets: `complex_mean`
 (sequential sum times `1/n`, bitwise torch's `mean(0)`), `phase_aligned_mean` and `rep_pair`
-(`nex::phase_align`, the angle summed in float64), `same_repetition`, leave-one-out with the
+(`kernels::repetition::phase_align`, the angle summed in float64), `same_repetition`, leave-one-out with the
 owner's fallback and refusal texts, the partial-load warning and the unreadable-group
 `RuntimeError` texts. A drawn `input_repetition` is served as above (row 16). Parity: 11 option sets x
 group/slice records, bitwise without a phase rotation or `rss`, otherwise allclose at
@@ -2075,7 +2085,7 @@ each `rep` link read whole and held complex (`held_kspace`, which is `kspace_to_
 rule), a coil-less `(S, H, W)` file given one coil, another rank refused with the owner's text;
 the shape most repetitions share (`_select_consistent_reps`' ranking, first seen on ties), the
 others dropped with the owner's warning; each kept repetition phase-aligned onto the first and
-averaged (`nex::phase_aligned_mean`, new beside `phase_align` and `mean`). `KspaceVolumeDataset`
+averaged (`kernels::repetition::phase_aligned_mean`, run by the head stage `RepetitionAverage`). `KspaceVolumeDataset`
 serves that merge per content key as `kspace` `(S, C, H, W)` and `n_reps`; ESPIRiT, SENSE and the
 p99 stay the owner's torch code. Equivalence: the merge allclose at `2e-5 * max|want|` in single
 and double precision (the inner products are float64 sums where the owner sums in the data's
