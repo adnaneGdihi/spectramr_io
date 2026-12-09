@@ -7,8 +7,8 @@
 //! fails on a stale file and rewrites it under `SPECTRAMR_BLESS=1`.
 
 use super::super::sample::args::{Opt, Spec, Ty};
-use super::kinds::Alias;
-use super::sources::{Source, listing_of};
+use super::kinds::{ALIASES, Alias};
+use super::sources::{SOURCES, Source, listing_of};
 use std::fmt::Write;
 
 /// The generated file, from the crate directory.
@@ -87,6 +87,17 @@ fn row_of<'r>(rows: &'r [Source], aliases: &[Alias], name: &str) -> Option<&'r S
         .find(|a| a.spec.name == name)
         .map_or(name, |a| a.kind);
     rows.iter().find(|r| r.name == kind)
+}
+
+/// `name`'s per-arm head options as `(head.<Stage>.<option>, required)`: what `plane_table()`
+/// appends to the name's dataset row, so the spec check serves exactly the options this file lists.
+pub fn head_listing(name: &str, stage_spec: StageSpecOf) -> Vec<(String, bool)> {
+    row_of(SOURCES, ALIASES, name).map_or_else(Vec::new, |r| {
+        head_options(r, stage_spec)
+            .into_iter()
+            .map(|(o, opt)| (o, opt.required))
+            .collect()
+    })
 }
 
 /// The file's text for `rows` and `aliases`.

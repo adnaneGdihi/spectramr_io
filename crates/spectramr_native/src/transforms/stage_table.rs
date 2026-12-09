@@ -22,7 +22,7 @@ use super::super::project::checks_b::{
 };
 use super::super::project::checks_c::{ComplementaryRepMaskingCheck, MetaTaskUndersampleCheck};
 use super::super::project::coils_spec::{CoilDropoutStage, CoilSubsetStage};
-use super::super::project::combine::CoilCombine;
+use super::super::project::combine_spec::CoilStage;
 use super::super::project::compress::SvdCompression;
 use super::super::project::digital_twin::DigitalTwin;
 use super::super::project::espirit_stage::EspiritSensitivity;
@@ -46,6 +46,7 @@ use super::super::project::multi_echo::BundleMultiEcho as MultiEcho;
 use super::super::project::noise_gate::NoiseGate;
 use super::super::project::non_cartesian::NonCartesian;
 use super::super::project::normalize::ImageNormalization;
+use super::super::project::nufft_recon::NufftRecon;
 use super::super::project::operator_consistent::OperatorConsistent;
 use super::super::project::phase_residual::PhaseResidual;
 use super::super::project::physics_mask::PhysicsMasking;
@@ -114,7 +115,7 @@ stages! {
     "CoilSubset" => check_call (CoilSubsetCheck, CoilSubsetStage),
     "CoilDropout" => check_call (CoilDropoutCheck, CoilDropoutStage),
     "CoilWhitening" => check_shell (CoilWhiteningCheck, CoilWhitening),
-    "CoilCombineTransform" => check_shell (CoilCombineTransformCheck, CoilCombine),
+    "CoilCombineTransform" => check_shell (CoilCombineTransformCheck, CoilStage),
     "ImageNormalizationTransform" => shell ImageNormalization,
     "KSpaceNormalizationTransform" => shell KSpaceNormalization,
     "NoiseGateTransform" => check_shell (NoiseGateTransformCheck, NoiseGate),
@@ -162,5 +163,6 @@ stages! {
     "Sim2RankDegradationTransform" => listed (["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"], Sim2Rank),
     "DigitalTwinDegradation" => call DigitalTwin,
     "MetaTaskUndersample" => check_shell (MetaTaskUndersampleCheck, MetaTaskUndersample, sealed),
+    "NufftAdjointRecon" => built NufftRecon,
     "B0FromEcho" => built B0FromEcho,
 }

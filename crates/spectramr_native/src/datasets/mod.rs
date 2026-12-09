@@ -11,7 +11,7 @@
 //!   `steps`, `options`: the steps and the option reader the families share (`Options` over
 //!   `sample::args::Args`); `planned`: the options each owner serves that its family does not yet;
 //!   `heads`: the stages a row requires at the head of every item, as data (`plan::heads` runs them).
-//! - `kspace_h5`, `coil`, `coil_plan`, `held`, `spacing`: `UniversalMRIDataset` on `fastmri_h5` (family A);
+//! - `kspace_h5`, `held`, `spacing`: `UniversalMRIDataset` on `fastmri_h5` (family A);
 //!   `nifti_volume`: the same class on `nifti` (the `nifti` and `nifti_paired` routes);
 //!   `nifti_shapes`: the image shapes of `OracleBssfpDataset` and `FMRIBoldSeriesDataset`.
 //! - `m4raw`, `m4raw_target`, `nex`: `M4RawRepetitionDataset`'s single-contrast route (family B);
@@ -19,7 +19,8 @@
 //! - `burgers`, `darcy` (`grf`, `pde_item`): `BurgersDataset`, `DarcyDataset` (family F, no file).
 //! - `flow` (`flow_phantom`, `flow_mask`): `FlowSyntheticDataset` (family F, no file);
 //!   `synthetic`: the instantiator's in-memory smoke-test subjects (family F, no file).
-//! - `bart`: `BartKspaceDataset`'s Cartesian route on `core::cfl` (family G).
+//! - `bart`: `BartKspaceDataset`'s Cartesian route on `core::cfl` (family G); `ismrmrd`:
+//!   `IsmrmrdKspaceDataset`'s reads on `core::ismrmrd`, its recon a head (family G).
 //! - `fmri_volume`, `cine`: `FMRIVolumeDataset` and `CineMRIDataset` (family D);
 //!   `unpaired`: `UnpairedDomainDataset` (family C, a keyed B draw over row 5's read).
 //! - `slice_npy`, `png_pair`: `SliceDataset` and `PngPairedDataset` (family C);
@@ -33,9 +34,7 @@ pub mod burgers;
 pub mod cine;
 pub mod clean_refs;
 pub mod codec;
-pub mod coil;
 pub mod coil_maps;
-pub mod coil_plan;
 pub mod darcy;
 pub mod family;
 pub mod flow;
@@ -46,6 +45,7 @@ pub mod grf;
 pub mod heads;
 pub mod held;
 pub mod index;
+pub mod ismrmrd;
 pub mod item;
 pub mod kinds;
 pub mod kspace_h5;
@@ -91,10 +91,6 @@ mod tests_bart;
 #[cfg(test)]
 mod tests_cine;
 #[cfg(test)]
-mod tests_coil;
-#[cfg(test)]
-mod tests_coil_modes;
-#[cfg(test)]
 mod tests_files;
 #[cfg(test)]
 mod tests_flow;
@@ -104,6 +100,8 @@ mod tests_fmri_volume;
 mod tests_heads;
 #[cfg(test)]
 mod tests_heads_faults;
+#[cfg(test)]
+mod tests_ismrmrd;
 #[cfg(test)]
 mod tests_kinds;
 #[cfg(test)]

@@ -17,10 +17,12 @@ pub mod checks_c;
 mod checks_c_tests;
 #[cfg(test)]
 mod checks_tests;
+pub mod coil_head;
+pub mod coil_head_axes;
 pub mod coils;
 pub mod coils_spec;
 pub mod combine;
-mod combine_spec;
+pub mod combine_spec;
 #[cfg(test)]
 mod combine_spec_tests;
 pub mod compress;
@@ -54,6 +56,8 @@ pub mod noise_gate;
 pub mod non_cartesian;
 mod norm_spec;
 pub mod normalize;
+pub mod nufft_recon;
+pub mod nufft_recon_input;
 pub mod operator_consistent;
 pub mod operator_sim;
 pub mod operator_spec;
@@ -75,6 +79,8 @@ pub mod slice_profile;
 pub mod smart_geometric;
 pub mod sync;
 pub mod temporal;
+#[cfg(test)]
+mod tests_nufft_recon_input;
 pub mod truncation;
 pub mod ulf_spec;
 pub mod undersample;

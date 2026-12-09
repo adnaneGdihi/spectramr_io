@@ -1,5 +1,6 @@
-//! `FastMRISubjectBuilder._composable_coil_processing`: a `coil_plan` without a legacy block mode,
-//! on a `(C, H, W, D)` array, through the same kernels as `coil.rs`.
+//! The coil stage at the head of the chain on a `coil_plan` without a legacy block mode
+//! (`FastMRISubjectBuilder._composable_coil_processing`), on a `(C, H, W, D)` array, through the
+//! same kernels as `coil_head.rs`.
 //!
 //! - Real input with an even C is `[R0, I0, ..]` complex first; an odd C stays real (its
 //!   image-domain combine of k-space is refused: the owner would push it through `ifft2c`'s re/im
@@ -7,26 +8,27 @@
 //! - Compression: only `none` reaches here (the owner's `svd` and `gcc` refusals are the Python
 //!   class's, at construction).
 //! - Combine `rss` in the `source` domain (as stored), the `image` domain (an inverse FFT first
-//!   for k-space), or back in `kspace` (the real RSS through `coils::kspace::rss_to_kspace` and its `Pairing`); `none`
-//!   (and `sense`, kept for the recon stage) keeps the coils.
+//!   for k-space), or back in `kspace` (the real RSS through `coils::kspace::rss_to_kspace` and its
+//!   `Pairing`); `none` (and `sense`, kept for the recon stage) keeps the coils.
 //! - Channels: `complex` as is; `real_interleaved` stacked `[Re c0, Im c0, ..]` in `float_dtype`;
-//!   `magnitude` |x| (hypot) then `as_float`.
+//!   `magnitude` |x| (hypot) then `as_float`. `magnitude` with combine `none` is a per-coil
+//!   magnitude, which the owner serves.
 //!
 //! Equivalence: allclose against the owner (`hypot` against torch's complex `abs`; FFTs where
 //! the domain asks). Peak memory: the input, one complex copy of it, one FFT output.
 
-use super::super::coils::kspace::{Pairing, coil_rss, rss_to_kspace};
-use super::super::core::error::{Error, Result};
-use super::super::kernels::fft::FftReal;
-use super::super::kernels::math::Real;
-use super::super::kernels::math::elem::Elem;
-use super::super::kernels::math::elementwise::magnitude_threads;
-use super::super::sample::Array;
-use super::super::sample::array::{Data, PlaneElem};
-use super::super::sample::layout::{channel_stacked_array, join_pairs, plane_after};
-use super::super::sample::precision::PrecisionPlan;
-use super::coil::{as_float, complex_rss, dims, one};
-use super::held::held;
+use super::super::super::coils::kspace::{Pairing, coil_rss, rss_to_kspace};
+use super::super::super::core::error::{Error, Result};
+use super::super::super::kernels::fft::FftReal;
+use super::super::super::kernels::math::Real;
+use super::super::super::kernels::math::elem::Elem;
+use super::super::super::kernels::math::elementwise::magnitude_threads;
+use super::super::super::sample::Array;
+use super::super::super::sample::array::{Data, PlaneElem};
+use super::super::super::sample::cast_held::{as_float, held};
+use super::super::super::sample::layout::{channel_stacked_array, join_pairs, plane_after};
+use super::super::super::sample::precision::PrecisionPlan;
+use super::coil_head::{complex_rss, dims, one};
 use num_complex::Complex;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,15 +47,15 @@ pub enum Channels {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Plan {
+pub struct Axes {
     pub combine: CombineIn,
     pub channels: Channels,
     pub pairing: Pairing,
 }
 
-impl Plan {
+impl Axes {
     /// `coil_plan.axes` past compression: `(combine, domain, channels)`.
-    pub fn parse(combine: &str, domain: &str, channels: &str, pairing: Pairing) -> Result<Plan> {
+    pub fn parse(combine: &str, domain: &str, channels: &str, pairing: Pairing) -> Result<Axes> {
         let combine = match (combine, domain) {
             ("none" | "sense", _) => CombineIn::Keep,
             ("rss", "source") => CombineIn::Source,
@@ -75,7 +77,7 @@ impl Plan {
                 )));
             }
         };
-        Ok(Plan {
+        Ok(Axes {
             combine,
             channels,
             pairing,
@@ -104,7 +106,7 @@ where
 
 fn run<T: FftReal + Real + PlaneElem + Elem<R = T>>(
     x: Combined<T>,
-    p: Plan,
+    p: Axes,
     is_kspace: bool,
     precision: &PrecisionPlan,
 ) -> Result<Array<'static>>
@@ -132,7 +134,7 @@ where
             let a = Array::owned(&s, r)?;
             match p.channels {
                 Channels::Magnitude => as_float(a, precision),
-                _ => Ok(a),
+                Channels::Complex | Channels::RealInterleaved => Ok(a),
             }
         }
         (Channels::RealInterleaved, Combined::Complex(z, s)) => {
@@ -154,7 +156,7 @@ where
 
 pub fn apply(
     a: Array<'static>,
-    p: Plan,
+    p: Axes,
     is_kspace: bool,
     precision: &PrecisionPlan,
 ) -> Result<Array<'static>> {

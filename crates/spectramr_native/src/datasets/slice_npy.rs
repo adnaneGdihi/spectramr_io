@@ -4,7 +4,7 @@
 //!
 //! - The file is read whole (`core::npy`) and checked to be `(2, H, W)`, with the owner's text.
 //! - `_hold_real` then `as_float` is one cast to the plan's float for the stored dtype
-//!   (`coil::as_float`; integers included).
+//!   (`held::as_float`; integers included).
 //! - `input`, `target`: `(1, H, W, 1)` scalar images, identity affine; the stamps follow in the
 //!   owner's order, `slice_num` as a Python int.
 //!
@@ -15,8 +15,8 @@ use super::super::core::npy::Npy;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::pyrepr;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Subject};
-use super::coil::as_float;
 use super::family::{Family, Key};
+use super::held::as_float;
 use super::index::Entry;
 use super::item::Item;
 use super::options::Options;

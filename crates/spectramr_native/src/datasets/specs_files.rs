@@ -6,18 +6,28 @@ use super::super::sample::args::{Opt, Spec, Ty};
 use super::heads::{Fixed, Head};
 use super::options::{COMPUTE, MAYBE_INT, PRECISION, opt, req};
 
+/// fastMRI's coil processing: `CoilCombineTransform` at its head mount (data-layer ruling,
+/// section 6), at the dataset's precision plan; the mode, its axes and the RSS pairing arrive per
+/// arm as `head.CoilCombineTransform.*`.
+pub const UNIVERSAL_FASTMRI_H5_HEAD: &[Head] = &[Head {
+    stage: "CoilCombineTransform",
+    options: &[("precision_mode", "precision"), ("compute", "compute")],
+    fixed: &[
+        (
+            "keys",
+            Fixed::Texts(&["kspace", "image", "input", "target"]),
+        ),
+        ("image_key", Fixed::Text("image")),
+        ("real_input", Fixed::Text("odd_channels_are_magnitudes")),
+        ("mount", Fixed::Text("head")),
+        ("precision", Fixed::Text("plan")),
+    ],
+    per_arm: &["method", "combine", "domain", "channels", "pairing"],
+}];
+
 pub const UNIVERSAL_FASTMRI_H5: Spec = Spec {
     name: "universal_fastmri_h5",
-    options: &[
-        req("coil_processing_mode", Ty::Text),
-        req("rss_volume_pairing", Ty::Text),
-        opt("coil_combine", Ty::Text),
-        opt("coil_domain", Ty::Text),
-        opt("coil_channels", Ty::Text),
-        opt("coil_maps", Ty::Bool),
-        PRECISION,
-        COMPUTE,
-    ],
+    options: &[opt("coil_maps", Ty::Bool), PRECISION, COMPUTE],
 };
 
 /// `volume`: `layout` picks the item a member serves (`kinds::VOLUME`).
@@ -69,6 +79,54 @@ pub const BART_KSPACE: Spec = Spec {
     options: &[
         req("role_dims", Ty::Any),
         opt("b1_nominal_flip_deg", Ty::Any),
+        PRECISION,
+        COMPUTE,
+    ],
+};
+
+/// `ismrmrd`: the owner's recon as heads (data-layer ruling, section 8.2), the adjoint NUFFT per
+/// coil then the coil stage's RSS, both at the dataset's precision plan; the density compensation
+/// and the trajectory scale arrive per arm as `head.NufftAdjointRecon.*`. The NUFFT geometry and
+/// the Pipe-Menon iterations are pinned to `torchkbnufft`'s defaults (grid 2N, J = 6, kbwidth
+/// 2.34, 10 iterations; owner ruling 2026-12-09).
+pub const ISMRMRD_HEAD: &[Head] = &[
+    Head {
+        stage: "NufftAdjointRecon",
+        options: &[("precision_mode", "precision"), ("compute", "compute")],
+        fixed: &[
+            ("kspace_key", Fixed::Text("kspace")),
+            ("trajectory_key", Fixed::Text("trajectory")),
+            ("keys", Fixed::Texts(&["input", "target"])),
+            ("size_key", Fixed::Text("ismrmrd_im_size")),
+            ("dcf_iterations", Fixed::Int(10)),
+            ("grid_factor", Fixed::Int(2)),
+            ("kernel_width", Fixed::Int(6)),
+            ("kbwidth", Fixed::Float(2.34)),
+        ],
+        per_arm: &["density_compensation", "trajectory_scale"],
+    },
+    Head {
+        stage: "CoilCombineTransform",
+        options: &[("precision_mode", "precision"), ("compute", "compute")],
+        fixed: &[
+            ("keys", Fixed::Texts(&["input", "target"])),
+            ("image_key", Fixed::Text("input")),
+            ("real_input", Fixed::Text("odd_channels_are_magnitudes")),
+            ("mount", Fixed::Text("head")),
+            ("precision", Fixed::Text("plan")),
+            ("method", Fixed::Text("rss_image")),
+            ("pairing", Fixed::Text("slice_interleave")),
+        ],
+        per_arm: &[],
+    },
+];
+
+pub const ISMRMRD: Spec = Spec {
+    name: "ismrmrd",
+    options: &[
+        req("include", Ty::Texts),
+        opt("im_size", Ty::Any),
+        req("paired_trajectory", Ty::Bool),
         PRECISION,
         COMPUTE,
     ],
