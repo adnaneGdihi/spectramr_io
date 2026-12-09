@@ -7,19 +7,12 @@
 use super::super::core::error::{Error, Result};
 use super::super::datasets::heads::{Head, split};
 use super::super::datasets::item::Item;
-use super::super::datasets::options::req;
 use super::super::datasets::sources::{SOURCES, Source, parse};
-use super::super::sample::args::{Spec, Ty};
 use super::super::sample::array::Array;
 use super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::sample::{Domain, Image, Kind};
 use super::super::transforms::stage::{Missing, Stage, StageCtx};
 use super::heads::{Heads, head_fault};
-
-static PROBE: Spec = Spec {
-    name: "probe",
-    options: &[req("n", Ty::Int)],
-};
 
 const HEADS: &[Head] = &[Head {
     stage: "ZNormalization",
@@ -62,7 +55,7 @@ fn built(extra: &[(&str, Meta)]) -> Result<Heads> {
         ("head.ZNormalization.exclude".to_owned(), Meta::None),
     ];
     options.extend(extra.iter().map(|(k, v)| ((*k).to_owned(), v.clone())));
-    let (_, given) = split("probe", &PROBE, HEADS, &options)?;
+    let (_, given) = split("probe", HEADS, &options)?;
     Heads::build("probe", &given)
 }
 
