@@ -7,15 +7,11 @@ use super::super::super::core::names::named;
 use super::super::super::kernels::linalg::C64;
 use super::super::super::sample::layout::PeAxis;
 use super::super::super::transforms::project::acquired::AcquiredMeasurement;
-use super::super::super::transforms::project::bookkeeping::{
-    EnsureSpatialConsistency, KSpaceToInput, NoOp, RefuseSpatialAugmentationOfPaddedSlice,
-    StampAcquiredExtent, SyncSubjectAttributes,
-};
+use super::super::super::transforms::project::bookkeeping::EnsureSpatialConsistency;
 use super::super::super::transforms::project::coils::{CoilKeep, Rule};
 use super::super::super::transforms::project::combine::{CoilCombine, Method, RealInput};
 use super::super::super::transforms::project::compress::SvdCompression;
 use super::super::super::transforms::project::espirit_stage::EspiritSensitivity;
-use super::super::super::transforms::project::kept::KeptMeasurementCheck;
 use super::super::super::transforms::project::kspace_norm::KSpaceNormalization;
 use super::super::super::transforms::project::kspace_scale::{Domain, PatchDims, ScaleSpec};
 use super::super::super::transforms::project::noise_gate::NoiseGate;
@@ -46,13 +42,6 @@ pub fn stage<'py>(
     _plan: &mut Plan,
 ) -> PyResult<Box<dyn Stage>> {
     Ok(match sk {
-        K::StampAcquiredExtent => Box::new(StampAcquiredExtent),
-        K::RefuseSpatialAugmentationOfPaddedSlice => {
-            Box::new(RefuseSpatialAugmentationOfPaddedSlice)
-        }
-        K::NoOpTransform => Box::new(NoOp),
-        K::SyncSubjectAttributes => Box::new(SyncSubjectAttributes),
-        K::KSpaceToInputTransform => Box::new(KSpaceToInput),
         K::EnsureSpatialConsistency => {
             let np = op.py().import("numpy")?;
             let a = np
@@ -223,7 +212,6 @@ pub fn stage<'py>(
                 cache: core.cache.clone(),
             })
         }
-        K::KeptMeasurementCheck => Box::new(KeptMeasurementCheck),
         K::KSpaceTruncation => {
             let size: (usize, usize) = op.getattr("size")?.extract()?;
             Box::new(KSpaceTruncation {

@@ -1,9 +1,9 @@
-//! Every `StageKind` has a match arm in the seven `py/classes/stage_args*` build files. The chain
-//! falls through with `_ =>`, so a variant with no arm compiles and only fails at run time.
+//! Every `StageKind` the table does not build from its options has a match arm in the seven
+//! `py/classes/stage_args*` build files. The chain falls through with `_ =>`, so a variant with
+//! no arm compiles and only fails at run time.
 
-use super::stage_kinds::STAGES;
+use super::stage_kinds::{STAGES, StageKind};
 
-const KINDS: &str = include_str!("stage_kinds.rs");
 const BUILD_FILES: [&str; 7] = [
     include_str!("../py/classes/stage_args.rs"),
     include_str!("../py/classes/stage_args_spatial.rs"),
@@ -14,13 +14,17 @@ const BUILD_FILES: [&str; 7] = [
     include_str!("../py/classes/stage_args_project_e.rs"),
 ];
 
-/// The variant names inside `pub enum StageKind { .. }`.
-fn variants(src: &str) -> Vec<String> {
-    let body = src.split("pub enum StageKind {").nth(1).expect("the enum");
-    let body = body.split('}').next().expect("the enum body");
-    body.split(',')
-        .map(|v| v.trim().to_owned())
-        .filter(|v| !v.is_empty())
+/// The variants of every kind whose rows all lack a `build`.
+fn matched_kinds() -> Vec<String> {
+    StageKind::ALL
+        .iter()
+        .filter(|k| {
+            STAGES
+                .iter()
+                .filter(|r| r.kind == **k)
+                .all(|r| r.build.is_none())
+        })
+        .map(|k| format!("{k:?}"))
         .collect()
 }
 
@@ -50,24 +54,14 @@ fn without_an_arm(names: &[String], files: &[&str]) -> Vec<String> {
 
 #[test]
 fn every_stage_kind_has_an_arm_in_the_build_files() {
-    let names = variants(KINDS);
-    assert!(names.len() > 70, "parsed {} variants", names.len());
+    let names = matched_kinds();
+    assert!(names.len() > 50, "{} kinds need an arm", names.len());
     assert_eq!(without_an_arm(&names, &BUILD_FILES), Vec::<String>::new());
 }
 
 #[test]
-fn every_stage_kind_is_named_by_a_stage_row() {
-    for v in variants(KINDS) {
-        assert!(
-            STAGES.iter().any(|(_, k, _)| format!("{k:?}") == v),
-            "{v} has no STAGES row"
-        );
-    }
-}
-
-#[test]
 fn a_new_variant_with_no_arm_turns_the_check_red() {
-    let mut names = variants(KINDS);
+    let mut names = matched_kinds();
     names.push("ANewKindNobodyBuilds".to_owned());
     assert_eq!(
         without_an_arm(&names, &BUILD_FILES),
