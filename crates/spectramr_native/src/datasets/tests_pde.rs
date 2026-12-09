@@ -5,11 +5,11 @@
 
 use super::super::core::npy::Npy;
 use super::super::core::reader::Reader;
+use super::super::kernels::synth::{burgers, darcy, grf};
 use super::super::sample::{Array, Meta};
 use super::family::{self, Missing};
 use super::index::Entry;
 use super::steps::selector;
-use super::{burgers, darcy, grf};
 use std::path::Path;
 
 const GOLDEN: &str = concat!(

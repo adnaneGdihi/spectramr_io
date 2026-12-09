@@ -9,7 +9,7 @@
 //!   transforms every axis it is given; over the last three axes this is torchio per channel.
 //!   (spectraMR's `data/volumes/fourier.py` no longer runs this: it calls `fftnc`, i.e. `Centred`.)
 //! - [`Conv::Plain`], NumPy's `np.fft.fft`/`ifft` (`norm="backward"`): no shift, the inverse
-//!   scaled by `1/N` (the synthetic PDE generators, `datasets/grf.rs`, `datasets/burgers.rs`).
+//!   scaled by `1/N` (the synthetic PDE generators, `kernels/synth/grf.rs`, `burgers.rs`).
 //!
 //! A multi-axis transform is the product of the 1-D ones; each axis pass is in `pass.rs`. The
 //! normalisation is applied once, `1/sqrt(N)` or `1/N` with `N` the product of transformed
