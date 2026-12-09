@@ -98,6 +98,7 @@ pub const BART_KSPACE_HEAD: &[Head] = &[
             ("pairing", Fixed::Text("slice_interleave")),
         ],
         per_arm: &[],
+        member: None,
     },
     Head {
         stage: "SlabToChannel",
@@ -107,6 +108,7 @@ pub const BART_KSPACE_HEAD: &[Head] = &[
             ("flatten_when", Fixed::Text("depth_above_one")),
         ],
         per_arm: &[],
+        member: None,
     },
     Head {
         stage: "DoubleAngleB1",
@@ -117,6 +119,7 @@ pub const BART_KSPACE_HEAD: &[Head] = &[
             ("layout", Fixed::Text(BART_FLIP_LAYOUT)),
         ],
         per_arm: &[],
+        member: None,
     },
 ];
 
