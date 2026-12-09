@@ -1,10 +1,10 @@
-use super::super::coils::kspace::Pairing;
-use super::super::core::dtype::DType;
-use super::super::core::error::Error;
-use super::super::sample::Array;
-use super::super::sample::precision::{Mode, PrecisionPlan};
-use super::coil::{CoilMode, apply};
-use super::coil_plan::Plan;
+use super::super::super::super::coils::kspace::Pairing;
+use super::super::super::super::core::dtype::DType;
+use super::super::super::super::core::error::Error;
+use super::super::super::super::sample::Array;
+use super::super::super::super::sample::precision::{Mode, PrecisionPlan};
+use super::super::coil_head::{HeadMode, apply};
+use super::super::coil_head_axes::Axes;
 use num_complex::Complex;
 
 type C = Complex<f32>;
@@ -25,20 +25,20 @@ fn coils(c: usize, d: usize) -> Array<'static> {
 #[test]
 fn unknown_modes_and_plan_axes_raise_the_owners_errors() {
     let p = Pairing::SliceInterleave;
-    let e = CoilMode::parse("sum", p).unwrap_err();
+    let e = HeadMode::parse("sum", p).unwrap_err();
     assert!(matches!(e, Error::Value(ref m) if m.contains("Unknown coil_processing_mode: sum")));
-    assert!(Plan::parse("rss", "nowhere", "complex", p).is_err());
-    assert!(Plan::parse("rss", "image", "bytes", p).is_err());
-    assert!(Plan::parse("sense", "kspace", "magnitude", p).is_ok());
+    assert!(Axes::parse("rss", "nowhere", "complex", p).is_err());
+    assert!(Axes::parse("rss", "image", "bytes", p).is_err());
+    assert!(Axes::parse("sense", "kspace", "magnitude", p).is_ok());
 }
 
 #[test]
 fn flatten_stacks_re_im_per_coil_and_none_passes() {
     let a = coils(2, 1);
     let src = a.view::<C>().unwrap().to_vec();
-    let kept = apply(a.clone(), CoilMode::None, true, &single()).unwrap();
+    let kept = apply(a.clone(), HeadMode::None, true, &single()).unwrap();
     assert_eq!(kept.view::<C>().unwrap(), src.as_slice());
-    let out = apply(a, CoilMode::Flatten, true, &single()).unwrap();
+    let out = apply(a, HeadMode::Flatten, true, &single()).unwrap();
     assert_eq!((out.dtype(), out.shape()), (DType::F32, &[4, 4, 6, 1][..]));
     let v = out.view::<f32>().unwrap();
     let plane = 24;
@@ -56,50 +56,50 @@ fn flatten_stacks_re_im_per_coil_and_none_passes() {
 fn magnitude_and_rss_image_are_coil_roots_and_rss_pairs_even_volumes() {
     let a = coils(3, 4);
     let src = a.view::<C>().unwrap().to_vec();
-    let m = apply(a.clone(), CoilMode::Magnitude, false, &single()).unwrap();
+    let m = apply(a.clone(), HeadMode::Magnitude, false, &single()).unwrap();
     assert_eq!(m.shape(), &[1, 4, 6, 4]);
     let post = 96;
     let want0 = (0..3).map(|c| src[c * post].norm_sqr()).sum::<f32>().sqrt();
     assert!((m.view::<f32>().unwrap()[0] - want0).abs() < 1e-6);
     let paired = apply(
         a.clone(),
-        CoilMode::Rss(Pairing::SliceInterleave),
+        HeadMode::Rss(Pairing::SliceInterleave),
         true,
         &single(),
     )
     .unwrap();
     assert_eq!(paired.shape(), &[2, 4, 6, 2]);
-    let kept = apply(a, CoilMode::Rss(Pairing::ZeroImag), true, &single()).unwrap();
+    let kept = apply(a, HeadMode::Rss(Pairing::ZeroImag), true, &single()).unwrap();
     assert_eq!(kept.shape(), &[2, 4, 6, 4]);
 }
 
 #[test]
 fn real_input_reads_even_channels_as_pairs_and_odd_as_channels() {
     let even = Array::owned(&[2, 2, 2, 1], vec![3f32, 0., 0., 0., 4., 0., 0., 0.]).unwrap();
-    let m = apply(even, CoilMode::Magnitude, false, &single()).unwrap();
+    let m = apply(even, HeadMode::Magnitude, false, &single()).unwrap();
     assert_eq!(m.view::<f32>().unwrap()[0], 5.0);
     let odd = Array::owned(&[1, 2, 2, 1], vec![-2f32, 0., 0., 0.]).unwrap();
-    let kept = apply(odd, CoilMode::Magnitude, false, &single()).unwrap();
+    let kept = apply(odd, HeadMode::Magnitude, false, &single()).unwrap();
     assert_eq!(kept.view::<f32>().unwrap()[0], -2.0);
 }
 
 #[test]
 fn a_plan_combines_in_its_domain_and_refuses_real_kspace_in_the_image_domain() {
-    let p = Plan::parse("rss", "source", "magnitude", Pairing::SliceInterleave).unwrap();
-    let out = apply(coils(2, 1), CoilMode::Plan(p), true, &single()).unwrap();
+    let p = Axes::parse("rss", "source", "magnitude", Pairing::SliceInterleave).unwrap();
+    let out = apply(coils(2, 1), HeadMode::Axes(p), true, &single()).unwrap();
     assert_eq!((out.dtype(), out.shape()), (DType::F32, &[1, 4, 6, 1][..]));
-    let p = Plan::parse("rss", "kspace", "real_interleaved", Pairing::ZeroImag).unwrap();
-    let out = apply(coils(2, 2), CoilMode::Plan(p), true, &single()).unwrap();
+    let p = Axes::parse("rss", "kspace", "real_interleaved", Pairing::ZeroImag).unwrap();
+    let out = apply(coils(2, 2), HeadMode::Axes(p), true, &single()).unwrap();
     assert_eq!(out.shape(), &[2, 4, 6, 2]);
     let real = Array::owned(&[3, 4, 6, 1], vec![1f32; 72]).unwrap();
-    let p = Plan::parse("rss", "image", "magnitude", Pairing::SliceInterleave).unwrap();
-    let e = apply(real, CoilMode::Plan(p), true, &single()).unwrap_err();
+    let p = Axes::parse("rss", "image", "magnitude", Pairing::SliceInterleave).unwrap();
+    let e = apply(real, HeadMode::Axes(p), true, &single()).unwrap_err();
     assert!(matches!(e, Error::Unsupported(_)));
 }
 
 #[test]
 fn held_casts_floats_integers_and_complex_and_raises_on_every_other_pair() {
-    use super::held::held;
+    use super::super::super::super::sample::cast_held::held;
     let ints = || Array::owned(&[2], vec![1i16, 2]).unwrap();
     assert_eq!(held(ints(), DType::I16).unwrap().dtype(), DType::I16);
     let f = held(ints(), DType::F32).unwrap();

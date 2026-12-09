@@ -6,18 +6,28 @@ use super::super::sample::args::{Opt, Spec, Ty};
 use super::heads::{Fixed, Head};
 use super::options::{COMPUTE, MAYBE_INT, PRECISION, opt, req};
 
+/// fastMRI's coil processing: `CoilCombineTransform` at its head mount (data-layer ruling,
+/// section 6), at the dataset's precision plan; the mode, its axes and the RSS pairing arrive per
+/// arm as `head.CoilCombineTransform.*`.
+pub const UNIVERSAL_FASTMRI_H5_HEAD: &[Head] = &[Head {
+    stage: "CoilCombineTransform",
+    options: &[("precision_mode", "precision"), ("compute", "compute")],
+    fixed: &[
+        (
+            "keys",
+            Fixed::Texts(&["kspace", "image", "input", "target"]),
+        ),
+        ("image_key", Fixed::Text("image")),
+        ("real_input", Fixed::Text("odd_channels_are_magnitudes")),
+        ("mount", Fixed::Text("head")),
+        ("precision", Fixed::Text("plan")),
+    ],
+    per_arm: &["method", "combine", "domain", "channels", "pairing"],
+}];
+
 pub const UNIVERSAL_FASTMRI_H5: Spec = Spec {
     name: "universal_fastmri_h5",
-    options: &[
-        req("coil_processing_mode", Ty::Text),
-        req("rss_volume_pairing", Ty::Text),
-        opt("coil_combine", Ty::Text),
-        opt("coil_domain", Ty::Text),
-        opt("coil_channels", Ty::Text),
-        opt("coil_maps", Ty::Bool),
-        PRECISION,
-        COMPUTE,
-    ],
+    options: &[opt("coil_maps", Ty::Bool), PRECISION, COMPUTE],
 };
 
 /// `volume`: `layout` picks the item a member serves (`kinds::VOLUME`).

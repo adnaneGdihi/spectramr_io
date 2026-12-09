@@ -13,7 +13,9 @@
 //! `subject[name] = ScalarImage(...)`). Real input: one or two channels pass through; an even
 //! count is read as interleaved coil pairs only under [`RealInput::EvenChannelsArePairs`], the
 //! owner's choice (F2/E10), which the caller names explicitly; an odd count is refused with the
-//! owner's message. Data are complex64 (the owner's `ifft2c` casts), so complex128 is narrowed.
+//! owner's message. Data are complex64 (the owner's `ifft2c` casts), so complex128 is narrowed:
+//! the mid-chain mount is `precision: single`. The head mount (`coil_head.rs`) is the dataset's
+//! coil processing under the same row, `precision: plan` with `RealInput::OddChannelsAreMagnitudes`.
 //! FFTs and sums agree with torch to float32 rounding, not bitwise.
 //! Peak memory: the coil images of one key and its output.
 
@@ -48,13 +50,22 @@ pub enum RealInput {
     EvenChannelsArePairs,
     /// Refused, as an odd count is.
     Refuse,
+    /// An even count is pairs and an odd count is magnitudes, RSS-combined: the dataset's rule
+    /// (`torchio_subject_builder.py`), read by the head mount only (`coil_head.rs`).
+    OddChannelsAreMagnitudes,
 }
 
 impl RealInput {
+    /// The mid-chain mount's values, which rule `coil.real_input` serves.
     pub const NAMES: [(&str, RealInput); 2] = [
         ("even_channels_are_pairs", RealInput::EvenChannelsArePairs),
         ("refuse", RealInput::Refuse),
     ];
+    /// The head mount's one value.
+    pub const HEAD: (&str, RealInput) = (
+        "odd_channels_are_magnitudes",
+        RealInput::OddChannelsAreMagnitudes,
+    );
 }
 
 pub struct CoilCombine {

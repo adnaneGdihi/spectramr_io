@@ -1,6 +1,6 @@
 //! Coil combinations that start and end in k-space, on `(C, H, W, D)` complex data: the one owner
 //! of the steps `CoilCombineTransform` (`transforms::project::combine`) and the fastMRI dataset
-//! coil modes (`datasets::coil`) both chain, and of the M4Raw phase-reference combine.
+//! head mount (`transforms::project::coil_head`) both chain, and of the M4Raw phase-reference combine.
 //!
 //! The centred 2-D transform over H and W is `kernels::fft::fft2c` (in place).
 //!

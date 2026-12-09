@@ -59,7 +59,8 @@ sources! {
     "pde_burgers" => One(build::<super::burgers::Burgers>), s::PDE_BURGERS, NOTHING_PLANNED;
     "pde_darcy" => One(build::<super::darcy::Darcy>), s::PDE_DARCY, NOTHING_PLANNED;
     "universal_fastmri_h5" => One(build::<super::kspace_h5::Universal>),
-        f::UNIVERSAL_FASTMRI_H5, Some(&super::planned::UNIVERSAL);
+        f::UNIVERSAL_FASTMRI_H5, Some(&super::planned::UNIVERSAL),
+        head f::UNIVERSAL_FASTMRI_H5_HEAD;
     "volume" => Make::By(&super::kinds::VOLUME), f::VOLUME, NOTHING_PLANNED;
     "dicom_series" => One(build::<super::universal_dicom::DicomSeries>), f::DICOM_SERIES,
         NOTHING_PLANNED;

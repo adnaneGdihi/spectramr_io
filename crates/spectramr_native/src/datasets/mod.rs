@@ -11,7 +11,7 @@
 //!   `steps`, `options`: the steps and the option reader the families share (`Options` over
 //!   `sample::args::Args`); `planned`: the options each owner serves that its family does not yet;
 //!   `heads`: the stages a row requires at the head of every item, as data (`plan::heads` runs them).
-//! - `kspace_h5`, `coil`, `coil_plan`, `held`, `spacing`: `UniversalMRIDataset` on `fastmri_h5` (family A);
+//! - `kspace_h5`, `held`, `spacing`: `UniversalMRIDataset` on `fastmri_h5` (family A);
 //!   `nifti_volume`: the same class on `nifti` (the `nifti` and `nifti_paired` routes);
 //!   `nifti_shapes`: the image shapes of `OracleBssfpDataset` and `FMRIBoldSeriesDataset`.
 //! - `m4raw`, `m4raw_target`, `nex`: `M4RawRepetitionDataset`'s single-contrast route (family B);
@@ -33,9 +33,7 @@ pub mod burgers;
 pub mod cine;
 pub mod clean_refs;
 pub mod codec;
-pub mod coil;
 pub mod coil_maps;
-pub mod coil_plan;
 pub mod darcy;
 pub mod family;
 pub mod flow;
@@ -90,10 +88,6 @@ mod tests;
 mod tests_bart;
 #[cfg(test)]
 mod tests_cine;
-#[cfg(test)]
-mod tests_coil;
-#[cfg(test)]
-mod tests_coil_modes;
 #[cfg(test)]
 mod tests_files;
 #[cfg(test)]
