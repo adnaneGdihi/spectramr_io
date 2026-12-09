@@ -148,9 +148,9 @@ fn the_int_read_hands_back_the_value_the_owners_text_quotes() {
         let given = vec![("k".to_owned(), op::meta(&v))];
         let a = Args::new(&KINDS, &given).expect("binds");
         let bad = a.opt_int("k", 7).expect("read").expect_err("not an int");
-        assert_eq!(op_read::repr(bad), v.py_repr());
-        assert_eq!(op_read::repr(bad), shown);
-        assert_eq!(op_read::debug(bad), format!("{v:?}"));
+        assert_eq!(op_read::repr(&bad), v.py_repr());
+        assert_eq!(op_read::repr(&bad), shown);
+        assert_eq!(op_read::debug(&bad), format!("{v:?}"));
     }
     let given = vec![("k".to_owned(), Meta::Bool(true))];
     let a = Args::new(&KINDS, &given).expect("binds");

@@ -54,8 +54,8 @@ pub(super) fn repr(v: &Meta) -> String {
 
 impl<'a> Args<'a> {
     /// The option `k` as given, for checks that quote the owner's `repr`.
-    pub(super) fn opt_raw(&self, k: &'static str) -> Refused<Option<&'a Meta>> {
-        self.optional(k)
+    pub(super) fn opt_raw(&self, k: &'static str) -> Refused<Option<Meta>> {
+        Ok(self.optional(k)?.cloned())
     }
 
     /// Whether `k` was given as a Python `bool` (refused where the owner checks for one).
@@ -94,12 +94,12 @@ impl<'a> Args<'a> {
         &self,
         k: &'static str,
         default: i64,
-    ) -> Refused<std::result::Result<i64, &'a Meta>> {
+    ) -> Refused<std::result::Result<i64, Meta>> {
         Ok(match self.optional(k)? {
             None => Ok(default),
             Some(Meta::Int(v)) => Ok(*v),
             Some(Meta::Bool(b)) => Ok(i64::from(*b)),
-            Some(v) => Err(v),
+            Some(v) => Err(v.clone()),
         })
     }
 

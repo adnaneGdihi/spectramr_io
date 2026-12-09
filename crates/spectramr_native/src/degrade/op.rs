@@ -182,6 +182,48 @@ macro_rules! numbers {
 }
 pub(super) use numbers;
 
+/// A read's value as the op's struct holds it (`&str` owned, everything else as read).
+pub(super) trait Own<T> {
+    fn own(self) -> T;
+}
+
+impl<T> Own<T> for T {
+    fn own(self) -> T {
+        self
+    }
+}
+
+impl Own<String> for &str {
+    fn own(self) -> String {
+        self.to_owned()
+    }
+}
+
+/// An op `$t` whose options are read as declared (`name: Type = read(args..)`, `read` one of the
+/// `op_read.rs` reads on `Args`), run in domain `$dom` by `$f(&self, ..)`.
+macro_rules! opts {
+    ($dom:ident $t:ident = $name:literal by $f:path {
+        $( $o:ident : $ty:ty = $read:ident ( $( $arg:expr ),* ) ),* $(,)?
+    }) => {
+        #[allow(non_snake_case)]
+        pub(super) struct $t {
+            $( pub(super) $o: $ty ),*
+        }
+
+        impl super::op::OpSpec for $t {
+            const SPEC: super::op::Spec = super::op::spec!($name, [ $( stringify!($o) ),* ]);
+
+            fn read(a: &super::op::Args<'_>) -> super::op::Refused<Self> {
+                use super::op::Own;
+                Ok($t { $( $o: a.$read(stringify!($o) $(, $arg)*)?.own() ),* })
+            }
+        }
+
+        super::op::run_as!($dom $t by $f);
+    };
+}
+pub(super) use opts;
+
 /// The run trait of domain `$dom` for `$t`, calling `$f(&self, ctx, ..)`.
 macro_rules! run_as {
     (Complex $t:ident by $f:path) => {
