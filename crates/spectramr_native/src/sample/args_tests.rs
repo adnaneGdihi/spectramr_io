@@ -220,3 +220,34 @@ fn a_wide_value_is_read_without_truncation_and_anything_else_is_refused() {
         assert_eq!(wide_of(&bad), None);
     }
 }
+
+#[test]
+fn rows_counts_and_sixes_are_refused_by_name_when_the_wrong_shape() {
+    let row = |x: f64| Meta::List(vec![Meta::Float(x); 3]);
+    assert_eq!(rows_of(&Meta::List(vec![row(0.5)])), Some(vec![[0.5; 3]]));
+    assert_eq!(rows_of(&Meta::List(vec![])), Some(vec![]));
+    assert_eq!(
+        rows_of(&Meta::List(vec![Meta::List(vec![Meta::Float(1.0)])])),
+        None
+    );
+    assert_eq!(count_of(&Meta::Float(1.0)), None);
+    let pair = Meta::Tuple(vec![Meta::Int(1), Meta::Int(3)]);
+    let g = per(Meta::None, pair, Meta::None);
+    assert_eq!(
+        Args::new(&PER, &g).unwrap().count_range("r").unwrap(),
+        (1, 3)
+    );
+    let g = per(
+        Meta::None,
+        Meta::Tuple(vec![Meta::Int(1), Meta::Float(3.0)]),
+        Meta::None,
+    );
+    let r = Args::new(&PER, &g).unwrap().count_range("r").unwrap_err();
+    assert!(r.to_string().starts_with("Per option r:"), "{r}");
+    let g = per(
+        Meta::None,
+        Meta::List(vec![Meta::Float(1.0); 5]),
+        Meta::None,
+    );
+    assert!(Args::new(&PER, &g).unwrap().six("r").is_err());
+}
