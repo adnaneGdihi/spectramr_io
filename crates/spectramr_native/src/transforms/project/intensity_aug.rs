@@ -6,20 +6,35 @@
 //! integer image lifted to float32, a complex one multiplied as `(re f - im 0, re 0 + im f)`. The
 //! contrast mean is `kernels::math::reduce::mean` (float64 accumulation; torch cascades in
 //! float32), the Rician square root is IEEE's (torch's float32 `sqrt` is not correctly rounded):
-//! those two are tolerance parities. Draws: the owner's (`given`, parity) else the stage stream
-//! (`RandomBrightness`, ...): a uniform factor per image; two normal fields per image.
-//! Peak memory: one output image and, for the noise, two fields.
+//! those two are tolerance parities. Draws: the stage stream (`RandomBrightness`, ...), a uniform
+//! factor per image and two normal fields per image, one counter draw per image; or the values a
+//! caller replays for every selected image (`factors`, `fields`), which stand for those draws.
+//! Built from the shells' `_plane_options`. Peak memory: one output image and two fields.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::refusal::Refusal;
 use super::super::super::kernels::math::Real;
 use super::super::super::kernels::math::elementwise::mul_real;
 use super::super::super::kernels::math::reduce::mean;
+use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::cast::cast_real;
 use super::super::super::sample::subject::Subject;
-use super::super::stage::{Select, Stage, StageCtx, put};
+use super::super::stage::{SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, put, select_of};
 use num_complex::Complex;
+
+const BRIGHTNESS_OPTIONS: [Opt; 3] = [
+    Opt::required("brightness_range", Ty::Any),
+    SELECT_OPTIONS[0],
+    SELECT_OPTIONS[1],
+];
+
+const CONTRAST_OPTIONS: [Opt; 3] = [
+    Opt::required("contrast_range", Ty::Any),
+    SELECT_OPTIONS[0],
+    SELECT_OPTIONS[1],
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -31,8 +46,65 @@ pub struct ScaleAug {
     pub kind: Kind,
     pub range: (f64, f64),
     pub select: Select,
-    /// The owner's factor per selected image (parity).
-    pub given: Option<Vec<f64>>,
+}
+
+/// `RandomBrightness`'s stage; `RandomContrast` is the same stage with its own spec.
+pub struct Brightness(pub ScaleAug);
+pub struct Contrast(pub ScaleAug);
+
+impl Stage for Brightness {
+    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
+        self.0.apply(s, ctx)
+    }
+}
+
+impl Stage for Contrast {
+    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
+        self.0.apply(s, ctx)
+    }
+}
+
+impl StageSpec for Brightness {
+    const SPEC: Spec = Spec {
+        name: "RandomBrightness",
+        options: &BRIGHTNESS_OPTIONS,
+    };
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        let range = a.range("brightness_range")?;
+        let select = select_of(a)?;
+        Ok(Brightness(ScaleAug {
+            kind: Kind::Brightness,
+            range,
+            select,
+        }))
+    }
+}
+
+impl StageSpec for Contrast {
+    const SPEC: Spec = Spec {
+        name: "RandomContrast",
+        options: &CONTRAST_OPTIONS,
+    };
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        let range = a.range("contrast_range")?;
+        let select = select_of(a)?;
+        Ok(Contrast(ScaleAug {
+            kind: Kind::Contrast,
+            range,
+            select,
+        }))
+    }
+}
+
+/// A replayed per-image value list, `n` long.
+fn per_image<T>(v: Option<Vec<T>>, n: usize, what: &str) -> Result<Option<Vec<T>>> {
+    match v {
+        Some(v) if v.len() != n => Err(Error::Value(format!(
+            "{} replayed {what} for {n} selected images",
+            v.len()
+        ))),
+        v => Ok(v),
+    }
 }
 
 fn scaled<T: Real + PlaneElem>(
@@ -99,11 +171,16 @@ impl Stage for ScaleAug {
             Kind::Contrast => "RandomContrast",
         };
         let (lo, hi) = self.range;
-        for (k, name) in self.select.names(s, true).into_iter().enumerate() {
-            let f = match &self.given {
-                Some(g) => *g
-                    .get(k)
-                    .ok_or_else(|| Error::Value(format!("no given factor {k}")))?,
+        let names = self.select.names(s, true);
+        let n = names.len();
+        let given = per_image(
+            ctx.replayed_as::<Vec<f64>>(op, "factors", n as u64)?,
+            n,
+            "factors",
+        )?;
+        for (k, name) in names.into_iter().enumerate() {
+            let f = match &given {
+                Some(g) => g[k],
                 None => ctx.uniform(op, 1, 0.0, 1.0)?[0] * (hi - lo) + lo,
             };
             let x = s.image(&name)?.data();
@@ -147,8 +224,24 @@ pub type Fields = Vec<(Vec<f64>, Vec<f64>)>;
 pub struct RicianNoise {
     pub sigma: f64,
     pub select: Select,
-    /// The owner's `(n_r, n_i)` fields per selected image, flat (parity).
-    pub given: Option<Fields>,
+}
+
+impl StageSpec for RicianNoise {
+    const SPEC: Spec = Spec {
+        name: "RandomRicianNoise",
+        options: &[
+            Opt::required("noise_level", Ty::Number),
+            SELECT_OPTIONS[0],
+            SELECT_OPTIONS[1],
+        ],
+    };
+
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        Ok(RicianNoise {
+            sigma: a.number("noise_level")?,
+            select: select_of(a)?,
+        })
+    }
 }
 
 fn rician<T: Real + PlaneElem>(
@@ -176,16 +269,18 @@ impl Stage for RicianNoise {
         if self.sigma == 0.0 {
             return Ok(());
         }
-        for (k, name) in self.select.names(s, true).into_iter().enumerate() {
+        const OP: &str = "RandomRicianNoise";
+        let names = self.select.names(s, true);
+        let count = names.len();
+        let given = ctx.replayed_as::<Fields>(OP, "fields", count as u64)?;
+        let mut given = per_image(given, count, "fields")?.map(Vec::into_iter);
+        for name in names {
             let x = s.image(&name)?.data();
             let n = x.len();
-            let (re, im) = match &self.given {
-                Some(g) => g
-                    .get(k)
-                    .cloned()
-                    .ok_or_else(|| Error::Value(format!("no given field {k}")))?,
+            let (re, im) = match given.as_mut().and_then(Iterator::next) {
+                Some(g) => g,
                 None => {
-                    let st = ctx.stream("RandomRicianNoise")?;
+                    let st = ctx.stream(OP)?;
                     let (mut a, mut b) = (vec![0f64; n], vec![0f64; n]);
                     st.fill_normal_f64(0, &mut a)?;
                     st.fill_normal_f64(n as u64, &mut b)?;

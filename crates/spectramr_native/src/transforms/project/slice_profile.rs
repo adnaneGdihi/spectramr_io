@@ -51,6 +51,11 @@ impl Profile {
             .position(|&n| n == name)
             .map(|i| Self::ALL[i])
     }
+
+    /// The refusal text of a name `parse` does not know.
+    pub fn unknown(name: &str) -> String {
+        format!("SliceProfileTransform has no profile {name:?}")
+    }
 }
 
 /// `slice_profile_kernel(kind, fwhm_voxels, length)` in float64.

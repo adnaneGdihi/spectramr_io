@@ -4,12 +4,27 @@
 //! sync the owner's `update_attributes` or `add_image` performs, and the same error text.
 //! Peak memory: each stage's own, stated in its module.
 
+mod acquire_spec;
 pub mod acquired;
 pub mod b0_distortion;
 pub mod bookkeeping;
+mod bookkeeping_spec;
+pub mod checks;
+pub mod checks_b;
+pub mod checks_c;
+#[cfg(test)]
+mod checks_c_tests;
+#[cfg(test)]
+mod checks_tests;
 pub mod coils;
+pub mod coils_spec;
 pub mod combine;
+mod combine_spec;
+#[cfg(test)]
+mod combine_spec_tests;
 pub mod compress;
+mod core_spec;
+pub mod degrade_spec;
 pub mod digital_twin;
 pub mod espirit_run;
 pub mod espirit_stage;
@@ -24,6 +39,7 @@ pub mod kept;
 pub mod kspace_norm;
 pub mod kspace_scale;
 pub mod layout;
+mod layout_spec;
 pub mod lesion;
 pub mod lesion_tissue;
 pub mod loader_mask;
@@ -35,18 +51,23 @@ pub mod mrf_spiral;
 pub mod multi_echo;
 pub mod noise_gate;
 pub mod non_cartesian;
+mod norm_spec;
 pub mod normalize;
 pub mod operator_consistent;
 pub mod operator_sim;
+pub mod operator_spec;
 pub mod phase_residual;
 pub mod physics_mask;
+mod plain_spec;
 pub mod qmap_ulf;
 pub mod qmap_ulf_draws;
 pub mod rep_draw;
 pub mod rep_masking;
+pub mod rep_spec;
 pub mod resample_ref;
 pub mod resolution;
 pub mod scout;
+mod shell_spec;
 pub mod sim2rank;
 pub mod size_memo;
 pub mod slice_profile;
@@ -54,8 +75,11 @@ pub mod smart_geometric;
 pub mod sync;
 pub mod temporal;
 pub mod truncation;
+pub mod ulf_spec;
 pub mod undersample;
+mod unwarp_spec;
 pub mod whiten;
+mod whiten_spec;
 
 #[cfg(test)]
 mod tests;
@@ -81,6 +105,20 @@ mod tests_operator_consistent_b;
 mod tests_qmap_ulf;
 #[cfg(test)]
 mod tests_refusals;
+#[cfg(test)]
+mod tests_replay;
+#[cfg(test)]
+mod tests_replay_cases;
+#[cfg(test)]
+mod tests_replay_cases_b;
+#[cfg(test)]
+mod tests_replay_cases_c;
+#[cfg(test)]
+mod tests_replay_cases_d;
+#[cfg(test)]
+mod tests_replay_cases_e;
+#[cfg(test)]
+mod tests_replaying;
 #[cfg(test)]
 mod tests_sim2rank;
 #[cfg(test)]

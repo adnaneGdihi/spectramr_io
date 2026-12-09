@@ -10,7 +10,8 @@
 //! trip, which the stages of one plan do not share. The plan holds the levels of the owner's twin
 //! (`twin_plan.py`), size-independent: the profile's dwell is read at the call's readout length.
 //! Draws: the master seed is a Philox stream keyed `(run_seed, file_id, slice)`, as `twin_seed`
-//! without a pass index; equal in distribution only, `given` injects the owner's. Refused by name:
+//! without a pass index (off the counter); equal in distribution only, the owner's replays as
+//! `DigitalTwinDegradation.master_seed` (any int width). Built by `degrade_spec`. Refused by name:
 //! `per_pass` and `unseeded` seeding, markers, coil maps, `multislice_2d` (shell). Peak memory: the
 //! canonical complex copy, the twin's gathers and the output.
 
@@ -39,8 +40,6 @@ pub struct DigitalTwin {
     pub pe_w: bool,
     pub plan: TwinPlan,
     pub run_seed: Option<i64>,
-    /// The owner's master seed (parity).
-    pub given: Option<i128>,
 }
 
 /// The acquisition's `(offset, size)` in the canonical `(PE, RO)` plane; `None` unstamped.
@@ -112,8 +111,8 @@ fn window<T: Copy + Default>(
 }
 
 impl DigitalTwin {
-    fn master(&self, s: &Subject<'_>, ctx: &StageCtx) -> Result<i128> {
-        if let Some(m) = self.given {
+    fn master(&self, s: &Subject<'_>, ctx: &mut StageCtx) -> Result<i128> {
+        if let Some(m) = ctx.replayed_as::<i128>(TAG, "master_seed", 0)? {
             return Ok(m);
         }
         ctx.open(TAG)?;

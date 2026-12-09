@@ -17,8 +17,9 @@
 //! source's are refused by name (the owner would broadcast a singleton dimension).
 //! Draws: the element and each key's noise from Philox streams keyed as the owner's
 //! `per_sample_generator` (`(run_seed, file_id, slice_index, salt)`, pass 0), equal in
-//! distribution only; `given` injects the element and each key's complex normals `w`
-//! `(D, PE, RO, C)` (after the owner's division by sqrt 2).
+//! distribution only; for parity the owner's element and each key's complex normals `w`
+//! `(D, PE, RO, C)` (after the owner's division by sqrt 2) replay as
+//! `OperatorConsistentAugmentation.{element, noise}` (`operator_spec`).
 //! Peak memory: the maps (canonical, transformed, compute copy) and per key the buffers of
 //! `operator_sim::resimulate`.
 
@@ -63,14 +64,13 @@ pub struct OperatorConsistent {
     pub chol: Vec<C64>,
     pub noise_scale: f64,
     pub non_coil: Vec<String>,
-    pub given: Option<Given>,
 }
 
 impl OperatorConsistent {
     /// The owner's element draw: the group index, then the `SHIFT` roll pair.
-    fn element(&self, s: &Subject<'_>, ctx: &StageCtx) -> Result<Element> {
+    fn element(&self, s: &Subject<'_>, ctx: &StageCtx, given: Option<&Given>) -> Result<Element> {
         let st = StageCtx::per_sample_stream(s, NAME, self.run_seed, Some("('g', 0)"))?;
-        if let Some(g) = &self.given {
+        if let Some(g) = given {
             return Ok(g.element);
         }
         ctx.open("OperatorConsistentAugmentation")?;
@@ -99,12 +99,13 @@ impl OperatorConsistent {
         key: &str,
         [d, c, p, r]: [usize; 4],
         t: usize,
+        given: Option<&Given>,
     ) -> Result<Vec<C64>> {
         let salt = format!("('noise', {}, 0)", pyrepr::string(key));
         let st = StageCtx::per_sample_stream(s, NAME, self.run_seed, Some(&salt))?;
         let n = d * c * p * r;
         let mut w = vec![C64::new(0.0, 0.0); n];
-        if let Some(g) = &self.given {
+        if let Some(g) = given {
             let (_, v) = (g.noise.iter().find(|(k, _)| k == key))
                 .ok_or_else(|| Error::Value(format!("given noise has no key {key:?}")))?;
             if v.len() != n {
@@ -159,7 +160,12 @@ impl OperatorConsistent {
         Ok(())
     }
 
-    fn run<T: Real + FftReal>(&self, s: &mut Subject<'_>, ctx: &StageCtx) -> Result<Element> {
+    fn run<T: Real + FftReal>(
+        &self,
+        s: &mut Subject<'_>,
+        ctx: &StageCtx,
+        given: Option<&Given>,
+    ) -> Result<Element> {
         let t = ctx.threads;
         let to_can = perm(TensorLayout::Tio, TensorLayout::Canonical, self.pe);
         let maps_can = permuted(s.image(MAPS)?.data(), &to_can, t)?;
@@ -181,7 +187,7 @@ impl OperatorConsistent {
         let mut x = vec![Complex::new(T::ZERO, T::ZERO); d * p * r];
         sense_floor_threads(&img, &maps_t, (d, c, p * r), MIN_SUPPORT_FRAC, &mut x, t)?;
         drop((img, maps_t));
-        let el = self.element(s, ctx)?;
+        let el = self.element(s, ctx, given)?;
         let maps_aug = apply_element(&maps_can, el, t)?;
         // Widened to complex128 for the index map only: a gather, so narrowing back is exact.
         let wide: Vec<Complex<f64>> = (x.iter())
@@ -205,7 +211,7 @@ impl OperatorConsistent {
                      (data.coils.processing_mode: none)."
                 )));
             }
-            let w = self.noise(s, key, kc, t)?;
+            let w = self.noise(s, key, kc, t, given)?;
             let y = resimulate(
                 &x_aug,
                 &s_aug,
@@ -228,12 +234,13 @@ impl OperatorConsistent {
 impl Stage for OperatorConsistent {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         self.checks(s)?;
+        let given = super::operator_spec::replayed(ctx)?;
         let double = s.image(MAPS)?.data().dtype() == DType::C128
             || s.image(&self.source_key)?.data().dtype() == DType::F64;
         let el = if double {
-            self.run::<f64>(s, ctx)?
+            self.run::<f64>(s, ctx, given.as_ref())?
         } else {
-            self.run::<f32>(s, ctx)?
+            self.run::<f32>(s, ctx, given.as_ref())?
         };
         let stamp = format!(
             "group={};shift=({}, {});sigma={}",

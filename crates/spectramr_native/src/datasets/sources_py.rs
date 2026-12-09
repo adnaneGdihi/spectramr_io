@@ -20,7 +20,7 @@ const HEAD: &str = r#""""The options each Rust dataset source reads, as ``(name,
 Generated from the ``sources!`` table (``native/crates/spectramr_native/src/datasets/sources.rs``);
 do not edit. A change to a spec fails ``datasets::tests_option_table`` until this file is rewritten
 with ``SPECTRAMR_BLESS=1 cargo test -p spectramr_native option_table``. A type is ``any``, ``bool``,
-``int``, ``number``, ``text``, ``texts``, or one of them followed by ``?`` for ``None``-able.
+``int``, ``number``, ``float``, ``ints``, ``text``, ``texts``, or one of them followed by ``?`` for ``None``-able.
 ``DATASET_OPTIONS`` lists the kinds, then each old source name with the options its member reads;
 ``DATASET_ALIASES`` maps an old name to its kind and the option that fixes its member.
 Native-free on purpose: the plan builders import it without loading the extension.
@@ -37,9 +37,14 @@ fn ty(t: Ty) -> String {
         Ty::Bool => "bool".into(),
         Ty::Int => "int".into(),
         Ty::Number => "number".into(),
+        Ty::Float => "float".into(),
+        Ty::Ints => "ints".into(),
         Ty::Text => "text".into(),
         Ty::Texts => "texts".into(),
         Ty::Maybe(inner) => format!("{}?", ty(*inner)),
+        Ty::Array | Ty::Arrays | Ty::ArrayList | Ty::Core => {
+            panic!("a dataset option is a value, and {t:?} is a stage resource")
+        }
     }
 }
 

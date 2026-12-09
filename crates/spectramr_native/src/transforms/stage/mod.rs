@@ -12,14 +12,19 @@
 //! Peak memory: the stages' own (one output per image at a time); the context holds only keys.
 
 pub mod artifacts;
+mod artifacts_spec;
 pub mod chain;
 pub mod crop_pad;
 pub mod filters;
 pub mod flip;
 pub mod gamma_bias;
 pub mod intensity;
+pub mod normalize_spec;
 pub mod resample;
+pub mod resample_spec;
+pub mod spatial_spec;
 pub mod warp;
+pub mod warp_spec;
 
 #[cfg(test)]
 mod tests;

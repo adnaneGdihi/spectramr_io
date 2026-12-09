@@ -5,12 +5,12 @@
 use super::super::core::meta::Meta;
 use super::super::core::refusal::Refusal;
 use super::super::core::refusal_replay::ReplayFault;
+use num_complex::Complex;
 
 /// The replayable draws: per operation, the roles it reads from the store.
 pub type Legal = &'static [(&'static str, &'static [&'static str])];
 
-/// What the binding accepts. Empty until a stage reads its draws through the store.
-pub const REPLAYABLE: Legal = &[];
+pub use super::replayable::REPLAYABLE;
 
 #[derive(Clone, Debug)]
 struct Slot {
@@ -96,6 +96,180 @@ impl Replay {
         }
         Err(fault(ReplayFault::Unconsumed { names }))
     }
+}
+
+/// A type an injected value is read as. `read` gives `None` for a value of another shape, which
+/// the scope refuses by name; no read panics on a value's shape.
+pub trait Replayed: Sized {
+    fn want() -> String;
+    fn read(m: &Meta) -> Option<Self>;
+    /// One element of a float array, for the types an array can hold.
+    fn element(_x: f64) -> Option<Self> {
+        None
+    }
+    /// The elements of a float array of `shape`.
+    fn elements(values: &[f64], _shape: &[usize]) -> Option<Vec<Self>> {
+        values.iter().map(|&x| Self::element(x)).collect()
+    }
+}
+
+impl Replayed for f64 {
+    fn want() -> String {
+        "a number".into()
+    }
+    fn read(m: &Meta) -> Option<Self> {
+        match m {
+            Meta::Float(x) => Some(*x),
+            Meta::Int(i) => Some(*i as f64),
+            // A zero-dimensional tensor (`torch.rand(())`) is one number.
+            Meta::Floats { shape, values, .. } if shape.is_empty() => match values.as_slice() {
+                [x] => Some(*x),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    fn element(x: f64) -> Option<Self> {
+        Some(x)
+    }
+}
+
+/// A float32 value: a float64 rounds to nearest, as `float(v)` extracted into a float32 does.
+impl Replayed for f32 {
+    fn want() -> String {
+        "a number".into()
+    }
+    fn read(m: &Meta) -> Option<Self> {
+        f64::read(m).map(|x| x as f32)
+    }
+    fn element(x: f64) -> Option<Self> {
+        Some(x as f32)
+    }
+}
+
+impl Replayed for i64 {
+    fn want() -> String {
+        "an int".into()
+    }
+    fn read(m: &Meta) -> Option<Self> {
+        match m {
+            Meta::Int(i) => Some(*i),
+            _ => None,
+        }
+    }
+}
+
+impl Replayed for usize {
+    fn want() -> String {
+        "a non-negative int".into()
+    }
+    fn read(m: &Meta) -> Option<Self> {
+        i64::read(m).and_then(|i| usize::try_from(i).ok())
+    }
+}
+
+/// A seed of any width: a 64-bit int, or the decimal text the binding gives for a Python int
+/// outside `i64` (text inside the `i64` range is not an int and is refused).
+impl Replayed for i128 {
+    fn want() -> String {
+        "an int".into()
+    }
+    fn read(m: &Meta) -> Option<Self> {
+        match m {
+            Meta::Int(i) => Some(i128::from(*i)),
+            Meta::Str(s) => s
+                .parse::<i128>()
+                .ok()
+                .filter(|v| i64::try_from(*v).is_err()),
+            _ => None,
+        }
+    }
+}
+
+impl Replayed for bool {
+    fn want() -> String {
+        "a bool".into()
+    }
+    fn read(m: &Meta) -> Option<Self> {
+        match m {
+            Meta::Bool(b) => Some(*b),
+            _ => None,
+        }
+    }
+}
+
+/// A complex number as its `(re, im)` pair; an array's last axis of two holds the pairs.
+impl Replayed for Complex<f64> {
+    fn want() -> String {
+        "a complex number".into()
+    }
+    fn read(m: &Meta) -> Option<Self> {
+        let (re, im) = <(f64, f64)>::read(m)?;
+        Some(Complex::new(re, im))
+    }
+    fn elements(values: &[f64], shape: &[usize]) -> Option<Vec<Self>> {
+        if shape.last() != Some(&2) {
+            return None;
+        }
+        let (pairs, rest) = values.as_chunks::<2>();
+        rest.is_empty()
+            .then(|| pairs.iter().map(|&[re, im]| Complex::new(re, im)).collect())
+    }
+}
+
+impl<T: Replayed> Replayed for Vec<T> {
+    fn want() -> String {
+        format!("a list of {}", T::want())
+    }
+    fn read(m: &Meta) -> Option<Self> {
+        match m {
+            Meta::List(l) | Meta::Tuple(l) => l.iter().map(T::read).collect(),
+            Meta::Floats { values, shape, .. } => T::elements(values, shape),
+            _ => None,
+        }
+    }
+}
+
+impl<A: Replayed, B: Replayed> Replayed for (A, B) {
+    fn want() -> String {
+        format!("a pair of {} and {}", A::want(), B::want())
+    }
+    fn read(m: &Meta) -> Option<Self> {
+        match m {
+            Meta::List(l) | Meta::Tuple(l) => match l.as_slice() {
+                [a, b] => Some((A::read(a)?, B::read(b)?)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+}
+
+/// A map of names to values, in the order given.
+pub struct Named<T>(pub Vec<(String, T)>);
+
+impl<T: Replayed> Replayed for Named<T> {
+    fn want() -> String {
+        format!("a dict of {}", T::want())
+    }
+    fn read(m: &Meta) -> Option<Self> {
+        match m {
+            Meta::Map(entries) => entries
+                .iter()
+                .map(|(k, v)| Some((k.clone(), T::read(v)?)))
+                .collect::<Option<_>>()
+                .map(Named),
+            _ => None,
+        }
+    }
+}
+
+pub(super) fn wrong_type<T: Replayed>(op: &str, role: &str) -> Refusal {
+    fault(ReplayFault::WrongType {
+        op: op.to_owned(),
+        role: role.to_owned(),
+        want: T::want(),
+    })
 }
 
 fn owned<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {

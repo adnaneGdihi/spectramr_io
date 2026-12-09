@@ -4,7 +4,7 @@
 use super::super::core::error::Result;
 use super::super::core::meta::Meta;
 use super::super::core::refusal::Refusal;
-use super::replay::Replay;
+use super::replay::{Replay, Replayed, wrong_type};
 use super::{DrawId, Item, Stream};
 
 /// Where a sample's draws come from: a root seed (decimal, any size), the pass and the sample.
@@ -55,6 +55,23 @@ impl DrawScope {
         };
         self.draws += 1;
         Ok(Some(value))
+    }
+
+    /// The injected value of `(op, role)` read as `T`, standing for `draws` counter draws of the
+    /// fresh path (one per image for a per-image draw, none for a draw keyed off the counter), so
+    /// the counter ends where the fresh call leaves it. A value `T` cannot hold is refused by name.
+    pub fn replayed_as<T: Replayed>(
+        &mut self,
+        op: &str,
+        role: &str,
+        draws: u64,
+    ) -> Result<Option<T>> {
+        let Some(m) = self.replay.take(op, role)? else {
+            return Ok(None);
+        };
+        let v = T::read(m).ok_or_else(|| wrong_type::<T>(op, role))?;
+        self.draws += draws;
+        Ok(Some(v))
     }
 
     /// The end of the call: refuses the injected values nobody consumed.

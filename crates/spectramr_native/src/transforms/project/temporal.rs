@@ -2,15 +2,27 @@
 //! byte moves in any dtype: `PhaseShiftTransform` (`torch.roll`), `TemporalFlipTransform`
 //! (`torch.flip`), `FrameDropoutTransform` (dropped frames set to zero). Each keyed image that is
 //! a scalar image is replaced by a new scalar image with its affine (no metadata), in place, and
-//! the stage's stamp is written. Draws: the owner's (`given`, parity), else the stage's streams
-//! (`PhaseShiftTransform`, `TemporalFlipTransform`, `FrameDropoutTransform`).
-//! Peak memory: one output image at a time.
+//! the stage's stamp is written. Draws: the stage's streams (`PhaseShiftTransform`,
+//! `TemporalFlipTransform`, `FrameDropoutTransform`), or the values a caller replays for them
+//! (`shift`, `u`, `keep`; the owner's, for the bitwise parity). A replayed value stands for one
+//! counter draw; `keep` stands for the uniforms, and the fresh path's second draw (a frame picked
+//! when every frame dropped) is not counted when `keep` is replayed.
+//! Built from the shells' `_plane_options`. Peak memory: one output image at a time.
 
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::refusal::Refusal;
+use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::image::{Domain, Image, Kind};
 use super::super::super::sample::subject::{Entry, Meta, Subject};
-use super::super::stage::{Stage, StageCtx};
+use super::super::stage::{Stage, StageCtx, StageSpec};
+
+fn keys_of(a: &Args<'_>) -> std::result::Result<Vec<String>, Refusal> {
+    Ok(a.texts("image_keys")?
+        .into_iter()
+        .map(str::to_owned)
+        .collect())
+}
 
 /// The keyed scalar images, in key order.
 fn scalars(s: &Subject<'_>, keys: &[String]) -> Vec<String> {
@@ -44,7 +56,25 @@ pub struct PhaseShift {
     pub max_shift: i64,
     pub keys: Vec<String>,
     pub include_zero: bool,
-    pub given: Option<i64>,
+}
+
+impl StageSpec for PhaseShift {
+    const SPEC: Spec = Spec {
+        name: "PhaseShiftTransform",
+        options: &[
+            Opt::required("max_shift", Ty::Int),
+            Opt::required("image_keys", Ty::Texts),
+            Opt::required("include_zero", Ty::Bool),
+        ],
+    };
+
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        Ok(PhaseShift {
+            max_shift: a.int("max_shift")?,
+            keys: keys_of(a)?,
+            include_zero: a.flag("include_zero")?,
+        })
+    }
 }
 
 impl Stage for PhaseShift {
@@ -52,11 +82,12 @@ impl Stage for PhaseShift {
         if self.max_shift == 0 {
             return Ok(());
         }
-        let mut shift = match self.given {
+        const OP: &str = "PhaseShiftTransform";
+        let mut shift = match ctx.replayed_as::<i64>(OP, "shift", 1)? {
             Some(v) => v,
             None => {
                 let span = (2 * self.max_shift + 1) as u64;
-                ctx.below("PhaseShiftTransform", span, 1)?[0] as i64 - self.max_shift
+                ctx.below(OP, span, 1)?[0] as i64 - self.max_shift
             }
         };
         if shift == 0 && !self.include_zero {
@@ -79,15 +110,31 @@ impl Stage for PhaseShift {
 pub struct TemporalFlip {
     pub p: f64,
     pub keys: Vec<String>,
-    /// The owner's `torch.rand(1)` (parity).
-    pub given: Option<f64>,
+}
+
+impl StageSpec for TemporalFlip {
+    const SPEC: Spec = Spec {
+        name: "TemporalFlipTransform",
+        options: &[
+            Opt::required("p", Ty::Number),
+            Opt::required("image_keys", Ty::Texts),
+        ],
+    };
+
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        Ok(TemporalFlip {
+            p: a.number("p")?,
+            keys: keys_of(a)?,
+        })
+    }
 }
 
 impl Stage for TemporalFlip {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
-        let u = match self.given {
+        const OP: &str = "TemporalFlipTransform";
+        let u = match ctx.replayed_as::<f64>(OP, "u", 1)? {
             Some(u) => u,
-            None => ctx.uniform("TemporalFlipTransform", 1, 0.0, 1.0)?[0],
+            None => ctx.uniform(OP, 1, 0.0, 1.0)?[0],
         };
         if u >= self.p {
             return Ok(());
@@ -110,8 +157,25 @@ pub struct FrameDropout {
     pub rate: f64,
     pub keys: Vec<String>,
     pub only_input: bool,
-    /// The owner's keep mask (parity).
-    pub given: Option<Vec<bool>>,
+}
+
+impl StageSpec for FrameDropout {
+    const SPEC: Spec = Spec {
+        name: "FrameDropoutTransform",
+        options: &[
+            Opt::required("dropout_rate", Ty::Number),
+            Opt::required("image_keys", Ty::Texts),
+            Opt::required("only_input", Ty::Bool),
+        ],
+    };
+
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        Ok(FrameDropout {
+            rate: a.number("dropout_rate")?,
+            keys: keys_of(a)?,
+            only_input: a.flag("only_input")?,
+        })
+    }
 }
 
 impl Stage for FrameDropout {
@@ -124,13 +188,14 @@ impl Stage for FrameDropout {
             return Ok(());
         }
         let n = s.image("input")?.data().shape()[0];
-        let keep = match &self.given {
-            Some(k) => k.clone(),
+        const OP: &str = "FrameDropoutTransform";
+        let keep = match ctx.replayed_as::<Vec<bool>>(OP, "keep", 1)? {
+            Some(k) => k,
             None => {
-                let u = ctx.uniform("FrameDropoutTransform", n, 0.0, 1.0)?;
+                let u = ctx.uniform(OP, n, 0.0, 1.0)?;
                 let mut k: Vec<bool> = u.iter().map(|&v| v >= self.rate).collect();
                 if !k.iter().any(|&v| v) {
-                    k[ctx.below("FrameDropoutTransform", n as u64, 1)?[0] as usize] = true;
+                    k[ctx.below(OP, n as u64, 1)?[0] as usize] = true;
                 }
                 k
             }

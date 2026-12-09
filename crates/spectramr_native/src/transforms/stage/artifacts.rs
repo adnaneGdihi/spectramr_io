@@ -3,17 +3,14 @@
 //! parameter that leaves an image unchanged (no ghost, zero intensity, no spike) leaves its data
 //! untouched. The random versions draw per image, in the owner's order, from
 //! `"RandomGhosting.{num_ghosts,axis,intensity,restore}"` and `"RandomSpike.{num_spikes,
-//! intensity,positions}"`, and record their twins. Peak memory: one output per image at a time.
+//! intensity,positions}"`, and record their twins. Their builds are `artifacts_spec.rs`.
+//! Peak memory: one output per image at a time.
 
 use super::super::super::core::error::Result;
-use super::super::super::core::refusal::Refusal;
-use super::super::super::sample::args::{Args, Opt, Spec, Ty, count_of, number_of, rows_of};
 use super::super::super::sample::subject::{Meta, Subject};
 use super::super::kspace::{ghosting, spike};
 use super::intensity::on_work;
-use super::{
-    PerImage, SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, per_image, put, select_of,
-};
+use super::{PerImage, Select, Stage, StageCtx, per_image, put};
 
 fn volume(s: &[usize]) -> [usize; 4] {
     [s[0], s[1], s[2], s[3]]
@@ -191,80 +188,5 @@ impl Stage for RandomSpike {
             s.add_stage("Spike", params);
         }
         Ok(())
-    }
-}
-
-fn restore_of(v: &Meta) -> Option<Option<f64>> {
-    match v {
-        Meta::None => Some(None),
-        x => number_of(x).map(Some),
-    }
-}
-
-impl StageSpec for Ghosting {
-    const SPEC: Spec = Spec {
-        name: "Ghosting",
-        options: &[
-            Opt::required("num_ghosts", Ty::Any),
-            Opt::required("axis", Ty::Any),
-            Opt::required("intensity", Ty::Any),
-            Opt::required("restore", Ty::Any),
-            SELECT_OPTIONS[0],
-            SELECT_OPTIONS[1],
-        ],
-    };
-
-    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
-        Ok(Ghosting {
-            num_ghosts: a.per_image("num_ghosts", Ty::Int, count_of)?,
-            axis: a.per_image("axis", Ty::Int, count_of)?,
-            intensity: a.per_image("intensity", Ty::Number, number_of)?,
-            restore: a.per_image("restore", Ty::Any, restore_of)?,
-            select: select_of(a)?,
-        })
-    }
-}
-
-impl StageSpec for Spike {
-    const SPEC: Spec = Spec {
-        name: "Spike",
-        options: &[
-            Opt::required("spikes_positions", Ty::Any),
-            Opt::required("intensity", Ty::Any),
-            Opt::required("invert", Ty::Bool),
-            SELECT_OPTIONS[0],
-            SELECT_OPTIONS[1],
-        ],
-    };
-
-    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
-        Ok(Spike {
-            positions: a.per_image("spikes_positions", Ty::Any, rows_of)?,
-            intensity: a.per_image("intensity", Ty::Number, number_of)?,
-            invert: a.flag("invert")?,
-            select: select_of(a)?,
-        })
-    }
-}
-
-impl StageSpec for RandomSpike {
-    const SPEC: Spec = Spec {
-        name: "RandomSpike",
-        options: &[
-            Opt::required("num_spikes_range", Ty::Any),
-            Opt::required("intensity_range", Ty::Any),
-            Opt::required("record", Ty::Bool),
-            SELECT_OPTIONS[0],
-            SELECT_OPTIONS[1],
-        ],
-    };
-
-    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
-        Ok(RandomSpike {
-            num_spikes: a.count_range("num_spikes_range")?,
-            intensity: a.range("intensity_range")?,
-            select: select_of(a)?,
-            record: a.flag("record")?,
-        })
     }
 }

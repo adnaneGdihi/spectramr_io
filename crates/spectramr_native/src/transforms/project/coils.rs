@@ -7,7 +7,8 @@
 //! Order and refusals are the owner's: the served count (`input`: complex channels, else
 //! interleaved pairs) is checked first, then a whitened subject and a second subset are refused.
 //! `CoilDropout` draws its keep set from one stream (`"CoilDropout"`; distribution-only against
-//! torch's global RNG); `given` replaces the draw with a recorded keep set (parity). `full`
+//! torch's global RNG); a replayed `keep` replaces that one draw with a recorded keep set (bitwise
+//! parity). Both are built from their shells' `_plane_options` (`coils_spec`). `full`
 //! reference copies `target` before the masking and adds it as `target_full_coil` (a sync).
 //! Coil data must be float32/64 or complex64/128 (the owner would multiply any dtype).
 //! Peak memory: one output per coil image, maps and covariance.
@@ -42,8 +43,10 @@ pub struct CoilKeep {
     pub full_reference: bool,
     /// `NON_COIL_KEYS`: images that pass through untouched.
     pub non_coil: Vec<String>,
-    pub given: Option<Vec<bool>>,
 }
+
+/// The dropout's stream, and the op its replayed `keep` is injected under.
+pub const DROPOUT: &str = "CoilDropout";
 
 /// `served_coils`: complex channels of `input`, or its interleaved pairs.
 fn served(s: &Subject<'_>) -> Result<usize> {
@@ -56,28 +59,27 @@ impl Stage for CoilKeep {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         let coils = served(s)?;
         let mut keep = vec![false; coils];
-        match (&self.rule, &self.given) {
-            (Rule::Subset(indices), _) => subset_keep(indices, &mut keep)?,
-            (Rule::Dropout { min_coils, .. }, Some(given)) => {
-                check_served(*min_coils, coils)?;
-                if given.len() != coils {
-                    return Err(Error::Value(format!(
-                        "a given keep set of {} coils for {coils} served coils",
-                        given.len()
-                    )));
+        match &self.rule {
+            Rule::Subset(indices) => subset_keep(indices, &mut keep)?,
+            Rule::Dropout {
+                probability,
+                min_coils,
+            } => match ctx.replayed_as::<Vec<bool>>(DROPOUT, "keep", 1)? {
+                Some(given) => {
+                    check_served(*min_coils, coils)?;
+                    if given.len() != coils {
+                        return Err(Error::Value(format!(
+                            "a given keep set of {} coils for {coils} served coils",
+                            given.len()
+                        )));
+                    }
+                    keep = given;
                 }
-                keep.clone_from(given);
-            }
-            (
-                Rule::Dropout {
-                    probability,
-                    min_coils,
-                },
-                None,
-            ) => {
-                let stream = ctx.stream("CoilDropout")?;
-                dropout_keep_stream(&stream, 0, *probability, *min_coils, &mut keep)?;
-            }
+                None => {
+                    let stream = ctx.stream(DROPOUT)?;
+                    dropout_keep_stream(&stream, 0, *probability, *min_coils, &mut keep)?;
+                }
+            },
         }
         self.keep_coils(s, &keep, ctx.threads)
     }

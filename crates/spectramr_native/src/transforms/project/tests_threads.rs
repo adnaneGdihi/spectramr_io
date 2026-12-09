@@ -189,7 +189,6 @@ fn project_stages_give_the_same_bytes_at_one_and_four_threads() {
                 center_fraction: 0.08,
                 mask_type: "radial".into(),
                 image_key: "input".into(),
-                given: None,
             }),
         ),
         (
@@ -356,7 +355,6 @@ fn motion_blur_b0_and_resolution_give_the_same_bytes_at_one_and_four_threads() {
                 kernel_size: 5,
                 select: Select::default(),
                 instance: "0".into(),
-                given: None,
             }),
         ),
         (
@@ -364,7 +362,6 @@ fn motion_blur_b0_and_resolution_give_the_same_bytes_at_one_and_four_threads() {
             Box::new(B0Distortion {
                 max_displacement: 0.03,
                 select: Select::default(),
-                given: None,
             }),
         ),
         (
@@ -375,7 +372,6 @@ fn motion_blur_b0_and_resolution_give_the_same_bytes_at_one_and_four_threads() {
                 keys: vec!["input".into()],
                 profiles: vec![],
                 run_seed: None,
-                given: None,
             }),
         ),
     ];
@@ -410,9 +406,6 @@ fn sim2rank_gives_the_same_bytes_at_one_and_four_threads() {
         pe_w: false,
         options: vec![],
         run_seed: Some(3),
-        given: None,
-        draws: vec![],
-        draws64: vec![],
         record: true,
     };
     let one = run(&stage, subject(), 1);

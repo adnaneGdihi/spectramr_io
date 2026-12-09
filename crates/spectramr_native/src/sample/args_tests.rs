@@ -251,3 +251,35 @@ fn rows_counts_and_sixes_are_refused_by_name_when_the_wrong_shape() {
     );
     assert!(Args::new(&PER, &g).unwrap().six("r").is_err());
 }
+
+static TYPED: Spec = Spec {
+    name: "Typed",
+    options: &[Opt::required("f", Ty::Float), Opt::required("n", Ty::Ints)],
+};
+
+#[test]
+fn a_float_is_not_an_int_and_ints_are_a_list_of_ints() {
+    let ok = given(&[
+        ("f", Meta::Float(0.5)),
+        ("n", Meta::List(vec![Meta::Int(1), Meta::Int(2)])),
+    ]);
+    let a = Args::new(&TYPED, &ok).unwrap();
+    assert_eq!(
+        (a.float("f").unwrap(), a.ints("n").unwrap()),
+        (0.5, vec![1, 2])
+    );
+    let n = Meta::List(vec![]);
+    for (f, n) in [
+        (Meta::Int(1), n.clone()),
+        (Meta::Str("x".into()), n.clone()),
+    ] {
+        let r = Args::new(&TYPED, &given(&[("f", f), ("n", n)])).unwrap_err();
+        assert_eq!(r.class(), Class::Type);
+        assert!(r.to_string().starts_with("Typed option f:"), "{r}");
+    }
+    for n in [Meta::List(vec![Meta::Float(1.0)]), Meta::Int(3)] {
+        let r = Args::new(&TYPED, &given(&[("f", Meta::Float(0.5)), ("n", n)])).unwrap_err();
+        assert_eq!(r.class(), Class::Type);
+        assert!(r.to_string().starts_with("Typed option n:"), "{r}");
+    }
+}

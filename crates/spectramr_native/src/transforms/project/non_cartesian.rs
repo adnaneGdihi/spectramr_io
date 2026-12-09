@@ -11,8 +11,8 @@
 //! owner's `.float()`: complex by `|z|`, float64 and integers computed in float32. Noise: the
 //! owner adds `randn_like * s + 1j randn_like * s` from torch's global generator (std `s` per
 //! component); here two float32 normal fields of the sample's stream (`StageCtx::stream`), equal in
-//! distribution only, drawn only when `enable_noise` and `noise_level > 0`; `given` injects the
-//! owner's noise. The trajectory, DCF and taps are built once per image size and cached.
+//! distribution only, drawn only when `enable_noise` and `noise_level > 0`; the replay role
+//! `noise` injects the owner's. The trajectory, DCF and taps are built once per image size and cached.
 //! Peak memory: the cached plan (`kernels::nufft::Plan::bytes`), the complex images and samples
 //! `8 (D C H W + D C M)` bytes, the NUFFT grid `8 (2H)(2W)` and its scratch, the magnitude.
 
@@ -161,8 +161,6 @@ pub struct NonCartesian {
     pub im_size: Option<(i64, i64)>,
     pub enable_noise: bool,
     pub noise_level: f64,
-    /// The owner's noise (parity): real and imaginary parts, `(D, C, M)` each.
-    pub given: Option<(Vec<f32>, Vec<f32>)>,
 }
 
 /// `input`'s values as the owner's `.float()` (complex by `|z|`).
@@ -180,12 +178,14 @@ pub fn magnitude(a: &Array<'_>) -> Result<Vec<f32>> {
 }
 
 impl NonCartesian {
-    /// The noise of `n` samples: the owner's, or two normal fields scaled by `noise_level`.
+    /// The noise of `n` samples: the owner's real and imaginary parts `(D, C, M)` replayed as
+    /// `noise`, or two normal fields scaled by `noise_level`.
     fn noise(&self, n: usize, ctx: &mut StageCtx) -> Result<Option<(Vec<f32>, Vec<f32>)>> {
         if !(self.enable_noise && self.noise_level > 0.0) {
             return Ok(None);
         }
-        if let Some((re, im)) = &self.given {
+        // One draw: the replayed noise stands for the stream the fresh call takes.
+        if let Some((re, im)) = ctx.replayed_as::<(Vec<f32>, Vec<f32>)>(NAME, "noise", 1)? {
             if re.len() != n || im.len() != n {
                 return Err(Error::Value(format!(
                     "{NAME}: given noise of {} + {} values, want {n} each",
@@ -193,7 +193,7 @@ impl NonCartesian {
                     im.len()
                 )));
             }
-            return Ok(Some((re.clone(), im.clone())));
+            return Ok(Some((re, im)));
         }
         let st = ctx.stream(NAME)?;
         let (mut re, mut im) = (vec![0f32; n], vec![0f32; n]);

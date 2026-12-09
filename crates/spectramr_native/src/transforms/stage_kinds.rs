@@ -1,26 +1,15 @@
-//! Every stage the plane builds from a transform object, declared once by `stages!`: the name a
-//! class gives in `_plane_stage` (or the registry name some shells pass), its `StageKind` and the
-//! options it serves. A plan's declared options outside the spec are refused, and a project
-//! shell's constructor check (`plane_project_check`) accepts no other name. A `built` row names a
-//! `StageSpec` whose `build(&Args)` makes the stage from its options alone; the other rows are
-//! still made from the transform's attributes by `py/classes/stage_args*`, which match on the
-//! row's `StageKind`. `plane_table()` lists the rows, so a name lives once. `TREES` and
-//! `PYTHON_STEPS` are the classes the tree builder (`py/classes/stages.rs`) hosts without a stage:
-//! containers, and steps whose work is Python by design.
+//! Every stage the plane builds from a transform object, declared once by `stages!` (the table
+//! is `stage_table.rs`): the name a class gives in `_plane_stage`, the options it lists and the
+//! build that makes it. A plan's declared options outside the spec are refused, and a project
+//! shell's constructor check (`plane_project_check`) accepts no other name. Every row has a
+//! build: the macro has no form without one, so such a row does not compile.
+//! `plane_table()` lists the rows, so a name lives once. `TREES` and `PYTHON_STEPS` are the
+//! classes the tree builder (`py/classes/stages.rs`) hosts without a stage: containers, and
+//! steps whose work is Python by design.
 
 use super::super::core::refusal::Refusal;
-use super::super::sample::args::{Args, Opt, Spec};
-use super::project::bookkeeping::{
-    KSpaceToInput, NoOp, RefuseSpatialAugmentationOfPaddedSlice, StampAcquiredExtent,
-    SyncSubjectAttributes,
-};
-use super::project::kept::KeptMeasurementCheck;
-use super::project::resample_ref::ResampleToReference;
-use super::stage::artifacts::{Ghosting, RandomSpike, Spike};
-use super::stage::filters::{Blur, RandomBlur};
-use super::stage::gamma_bias::{BiasField, Gamma, RandomBiasField, RandomGamma};
-use super::stage::intensity::{Noise, RandomNoise};
-use super::stage::{Stage, StageSpec};
+use super::super::sample::args::{Args, Spec, unknown_option};
+use super::stage::Stage;
 
 /// Makes a stage from its options.
 pub type Build = fn(&Args<'_>) -> Result<Box<dyn Stage>, Refusal>;
@@ -34,6 +23,10 @@ pub enum Source {
     Overrides,
     /// The transform's `_plane_options()` map.
     Op,
+    /// That map and the call's `overrides`, the per-call values the shell derived.
+    OpAndOverrides,
+    /// That map alone; any override the call gives is refused by name.
+    OpOnly,
 }
 
 /// How a row's stage is made from its options.
@@ -43,173 +36,107 @@ pub struct Built {
     pub from: Source,
 }
 
+impl Built {
+    /// Refuses, by name, a call value this build does not read. A build from the shell alone
+    /// (`Op`) reads none; the other sources pass call values to `Args`, which refuses unknown ones.
+    pub fn refuse_call_values<'k>(
+        &self,
+        mut names: impl Iterator<Item = &'k str>,
+    ) -> Result<(), Refusal> {
+        match (self.from, names.next()) {
+            (Source::Op, Some(k)) => Err(unknown_option(self.spec.name, k, &[])),
+            _ => Ok(()),
+        }
+    }
+}
+
 /// The spec of a stage that reads no option.
 pub static NO_OPTIONS: Spec = Spec {
     name: "",
     options: &[],
 };
 
+/// A row's constructor check: the options it lists and the rule over them.
+pub struct Check {
+    pub spec: &'static Spec,
+    pub run: fn(&Args<'_>) -> Result<(), Refusal>,
+}
+
 /// One name the plane serves.
 pub struct Row {
     pub name: &'static str,
-    pub kind: StageKind,
     /// The options the name lists in `plane_table()`; None where no check names them.
     pub spec: Option<&'static Spec>,
-    pub build: Option<Built>,
+    pub build: Built,
+    /// The rule over the options a shell's constructor gives, run before the shell builds.
+    pub check: Option<Check>,
 }
 
-/// `$name => $kind` rows, each with `names [..]` (options listed, none read by a typed build),
+/// `$name => $form` rows, the form saying where the build's options come from and which it lists:
 /// `built $Type` (listed; built from the call's overrides), `shell $Type` (built from the
-/// transform's `_plane_options()`, not listed), `unit $Type` (reads no option, not listed) or
-/// nothing; then the alias names, which serve no options of their own.
+/// transform's `_plane_options()`, not listed), `call $Type` (that map and the call's overrides),
+/// `check_shell`/`check_call ($Check, $Type)` (the constructor check's options listed; built as
+/// `shell`/`call`), `check_shell (C, B, sealed)` (a `check_shell` whose build refuses every
+/// override), `listed ([..], $Type)` (the constructor's options listed, built as `call`) or
+/// `unit $Type` (reads no option, not listed). There is no form without a build.
 macro_rules! stages {
-    (
-        $( $name:tt => $kind:ident $( $form:ident $spec:tt )? ),* $(,)? ;
-        $( $alias:tt => $akind:ident ),* $(,)?
-    ) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum StageKind { $( $kind ),* }
-
-        impl StageKind {
-            pub const ALL: &[StageKind] = &[ $( StageKind::$kind ),* ];
-        }
-
+    ( $( $name:tt => $form:ident $spec:tt ),* $(,)? ) => {
         pub const STAGES: &[Row] = &[
             $( Row {
                 name: $name,
-                kind: StageKind::$kind,
-                spec: stages!(@spec $name $( $form $spec )?),
-                build: stages!(@build $( $form $spec )?),
+                spec: stages!(@spec $name $form $spec),
+                build: stages!(@build $form $spec),
+                check: stages!(@check $form $spec),
             }, )*
-            $( Row { name: $alias, kind: StageKind::$akind, spec: None, build: None }, )*
         ];
-    };
-    (@spec $name:tt) => { None };
-    (@spec $name:tt names [ $( $o:literal ),* ]) => {
-        Some(&Spec { name: $name, options: &[ $( Opt::any($o) ),* ] })
     };
     (@spec $name:tt built $ty:ty) => { Some(&<$ty as StageSpec>::SPEC) };
     (@spec $name:tt shell $ty:ty) => { None };
+    (@spec $name:tt call $ty:ty) => { None };
     (@spec $name:tt unit $t:tt) => { None };
-    (@build) => { None };
-    (@build names $o:tt) => { None };
+    (@spec $name:tt check_shell ($c:ty, $b:ty, sealed)) => { Some(&<$c as OptionCheck>::SPEC) };
+    (@spec $name:tt check_shell ($c:ty, $b:ty)) => { Some(&<$c as OptionCheck>::SPEC) };
+    (@spec $name:tt check_call ($c:ty, $b:ty)) => { Some(&<$c as OptionCheck>::SPEC) };
+    (@spec $name:tt listed ([ $( $o:literal ),* ], $b:ty)) => {
+        Some(&Spec { name: $name, options: &[ $( Opt::any($o) ),* ] })
+    };
     (@build built $ty:ty) => { stages!(@make Overrides $ty) };
     (@build shell $ty:ty) => { stages!(@make Op $ty) };
+    (@build call $ty:ty) => { stages!(@make OpAndOverrides $ty) };
+    (@build check_shell ($c:ty, $b:ty, sealed)) => { stages!(@make OpOnly $b) };
+    (@build check_shell ($c:ty, $b:ty)) => { stages!(@make Op $b) };
+    (@build check_call ($c:ty, $b:ty)) => { stages!(@make OpAndOverrides $b) };
+    (@build listed ($o:tt, $b:ty)) => { stages!(@make OpAndOverrides $b) };
     (@build unit $t:tt) => {
-        Some(Built {
+        Built {
             spec: &NO_OPTIONS,
             make: |_| Ok(Box::new($t) as Box<dyn Stage>),
             from: Source::Nothing,
-        })
+        }
     };
+    (@check check_shell ($c:ty, $b:ty, sealed)) => {
+        Some(Check { spec: &<$c as OptionCheck>::SPEC, run: <$c as OptionCheck>::run })
+    };
+    (@check check_shell ($c:ty, $b:ty)) => {
+        Some(Check { spec: &<$c as OptionCheck>::SPEC, run: <$c as OptionCheck>::run })
+    };
+    (@check check_call ($c:ty, $b:ty)) => {
+        Some(Check { spec: &<$c as OptionCheck>::SPEC, run: <$c as OptionCheck>::run })
+    };
+    (@check $f:ident $t:tt) => { None };
     (@make $from:ident $ty:ty) => {
-        Some(Built {
+        Built {
             spec: &<$ty as StageSpec>::SPEC,
             make: |a| Ok(Box::new(<$ty as StageSpec>::build(a)?) as Box<dyn Stage>),
             from: Source::$from,
-        })
+        }
     };
 }
 
-stages! {
-    "ZNormalization" => ZNormalization,
-    "RescaleIntensity" => RescaleIntensity,
-    "Noise" => Noise shell Noise,
-    "RandomNoise" => RandomNoise shell RandomNoise,
-    "Gamma" => Gamma shell Gamma,
-    "RandomGamma" => RandomGamma shell RandomGamma,
-    "BiasField" => BiasField shell BiasField,
-    "RandomBiasField" => RandomBiasField shell RandomBiasField,
-    "Blur" => Blur shell Blur,
-    "RandomBlur" => RandomBlur shell RandomBlur,
-    "Ghosting" => Ghosting shell Ghosting,
-    "RandomGhosting" => RandomGhosting,
-    "Spike" => Spike shell Spike,
-    "RandomSpike" => RandomSpike shell RandomSpike,
-    "Flip" => Flip,
-    "RandomFlip" => RandomFlip,
-    "Crop" => Crop,
-    "Pad" => Pad,
-    "CropOrPad" => CropOrPad,
-    "Resample" => Resample,
-    "Resize" => Resize,
-    "RandomAnisotropy" => RandomAnisotropy,
-    "Affine" => Affine,
-    "RandomAffine" => RandomAffine,
-    "ElasticDeformation" => ElasticDeformation,
-    "RandomElasticDeformation" => RandomElasticDeformation,
-    "StampAcquiredExtent" => StampAcquiredExtent unit StampAcquiredExtent,
-    "RefuseSpatialAugmentationOfPaddedSlice" => RefuseSpatialAugmentationOfPaddedSlice unit RefuseSpatialAugmentationOfPaddedSlice,
-    "_NoOpTransform" => NoOpTransform unit NoOp,
-    "_SyncSubjectAttributes" => SyncSubjectAttributes unit SyncSubjectAttributes,
-    "_KSpaceToInputTransform" => KSpaceToInputTransform unit KSpaceToInput,
-    "EnsureSpatialConsistency" => EnsureSpatialConsistency,
-    "CoilSubset" => CoilSubset names ["keep", "reference"],
-    "CoilDropout" => CoilDropout names ["probability", "min_coils"],
-    "CoilWhitening" => CoilWhitening names ["source", "dataset_type", "m4raw"],
-    "CoilCombineTransform" => CoilCombineTransform names ["method", "keys", "sensitivity_key", "channel_groups"],
-    "ImageNormalizationTransform" => ImageNormalizationTransform,
-    "KSpaceNormalizationTransform" => KSpaceNormalizationTransform,
-    "NoiseGateTransform" => NoiseGateTransform names ["keys", "threshold_percentile", "mask_value"],
-    "RetrospectiveImageUndersampling" => RetrospectiveImageUndersampling names ["acceleration", "center_fraction", "mask_type", "image_key", "target_key"],
-    "AcquiredMeasurement" => AcquiredMeasurement names ["phase_encode_axis"],
-    "ESPIRiTSensitivityTransform" => ESPIRiTSensitivityTransform names ["acs_size", "kernel_size", "eigen_threshold", "keys", "strict", "cache_max_mb", "loader_chain"],
-    "KeptMeasurementCheck" => KeptMeasurementCheck unit KeptMeasurementCheck,
-    "KSpaceTruncation" => KSpaceTruncation,
-    "PhysicsInformedMasking" => PhysicsInformedMasking,
-    "PhysicsSynchronization" => PhysicsSynchronization names ["source_key", "kspace_key", "fft_norm"],
-    "ScoutAcquisitionTransform" => ScoutAcquisitionTransform names ["scout_resolution", "domain", "keys"],
-    "SVDCoilCompressionOnInput" => SVDCoilCompressionOnInput names ["num_virtual_coils", "calibration_lines", "basis_solver"],
-    "ComplementaryRepMasking" => ComplementaryRepMasking names ["acceleration", "center_fraction", "mode", "seed", "pattern"],
-    "ForegroundMaskExtractor" => ForegroundMaskExtractor,
-    "PhaseShiftTransform" => PhaseShiftTransform,
-    "TemporalFlipTransform" => TemporalFlipTransform,
-    "FrameDropoutTransform" => FrameDropoutTransform,
-    "SlabToChannel" => SlabToChannel,
-    "SelectMiddleSlice" => SelectMiddleSlice,
-    "ComplexToRealTransform" => ComplexToRealTransform,
-    "_EnsureMinimumSpatialSize" => EnsureMinimumSpatialSize,
-    "CoordinateGridTransform" => CoordinateGridTransform,
-    "RandomBrightness" => RandomBrightness,
-    "RandomContrast" => RandomContrast,
-    "RandomRicianNoise" => RandomRicianNoise,
-    "SyntheticMarkerTransform" => SyntheticMarkerTransform names ["num_markers", "sigma_px", "amplitude", "seed", "run_seed"],
-    "SyntheticLesionTransform" => SyntheticLesionTransform names ["lesion_type", "n_lesions", "radius_voxels", "intensity_jitter", "keys", "require_tissue_params", "seed", "run_seed"],
-    "GraphEncodingTransform" => GraphEncodingTransform,
-    "JointKSpaceImageRotation" => JointKSpaceImageRotation,
-    "OperatorConsistentAugmentation" => OperatorConsistentAugmentation,
-    "HardwareUnwarp" => HardwareUnwarp,
-    "SimulateULFFromQMaps" => SimulateULFFromQMaps names ["b0_source", "b0_target", "rho_map", "t1_map", "t2_map", "output_image", "render_target", "target_image", "beta", "gamma_t2", "tr", "te", "enable_noise", "enable_emi", "enable_gnl", "enable_maxwell", "run_seed"],
-    "NonCartesianSimulationTransform" => NonCartesianSimulationTransform,
-    "MRFSpiralTrajectorySimulation" => MRFSpiralTrajectorySimulation names ["schedule", "n_timepoints", "seed", "frames_per_input", "n_interleaves", "dcf_iterations"],
-    "BundleMultiEcho" => BundleMultiEcho names ["echoes", "compute", "te_len", "validate"],
-    "_ResampleToReferenceTransform" => ResampleToReferenceTransform built ResampleToReference,
-    "RandomB0Distortion" => RandomB0Distortion,
-    "RandomMotionBlur" => RandomMotionBlur,
-    "HomomorphicBiasFieldDecomposition" => HomomorphicBiasFieldDecomposition names ["smoothness", "kernel_size"],
-    "HomomorphicBiasFieldCorrection" => HomomorphicBiasFieldCorrection names ["smoothness", "kernel_size", "foreground_fraction"],
-    "PhaseResidualTransform" => PhaseResidualTransform names ["kernel_size", "keys", "output_key"],
-    "SliceProfileTransform" => SliceProfileTransform names ["profile", "slice_thickness_mm", "kernel_length", "decimate", "z_axis", "keys"],
-    "ResolutionDegradation" => ResolutionDegradation names ["fractions"],
-    "SmartGeometricStandardization" => SmartGeometricStandardization,
-    "Sim2RankDegradationTransform" => Sim2RankDegradation names ["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"],
-    "DigitalTwinDegradation" => DigitalTwinDegradation,
-    "MetaTaskUndersample" => MetaTaskUndersample names ["acceleration"];
-    "coil_whitening" => CoilWhitening,
-    "svd_coil_compression" => SVDCoilCompressionOnInput,
-    "complementary_rep_masking" => ComplementaryRepMasking,
-    "foreground_mask" => ForegroundMaskExtractor,
-    "slab_to_channel" => SlabToChannel,
-    "select_middle_slice" => SelectMiddleSlice,
-    "synthetic_marker" => SyntheticMarkerTransform,
-    "synthetic_lesion" => SyntheticLesionTransform,
-    "graph_encoding" => GraphEncodingTransform,
-    "joint_rotation" => JointKSpaceImageRotation,
-    "operator_consistent_augmentation" => OperatorConsistentAugmentation,
-    "hardware_unwarp" => HardwareUnwarp,
-    "simulate_ulf_from_qmaps" => SimulateULFFromQMaps,
-    "mrf_spiral_trajectory_sim" => MRFSpiralTrajectorySimulation,
-}
+#[path = "stage_table.rs"]
+mod table;
+
+pub use table::STAGES;
 
 /// The containers whose members are stages of their own.
 pub const TREES: [&str; 3] = ["Compose", "OneOf", "TracedCompose"];
@@ -223,24 +150,27 @@ pub const PYTHON_STEPS: [&str; 4] = [
     "_ValDebugStats",
 ];
 
-/// The row of `name`; None for a name no stage serves.
+/// The registry names experiment YAML gives a transform, each served by its class's row. They
+/// list no options of their own in `plane_table()`.
+pub const ALIASES: [(&str, &str); 9] = [
+    ("svd_coil_compression", "SVDCoilCompressionOnInput"),
+    ("complementary_rep_masking", "ComplementaryRepMasking"),
+    ("foreground_mask", "ForegroundMaskExtractor"),
+    ("synthetic_marker", "SyntheticMarkerTransform"),
+    ("synthetic_lesion", "SyntheticLesionTransform"),
+    ("graph_encoding", "GraphEncodingTransform"),
+    ("hardware_unwarp", "HardwareUnwarp"),
+    ("simulate_ulf_from_qmaps", "SimulateULFFromQMaps"),
+    ("mrf_spiral_trajectory_sim", "MRFSpiralTrajectorySimulation"),
+];
+
+/// The row of `name`, an alias resolving to its class's row; None for a name no stage serves.
 pub fn row(name: &str) -> Option<&'static Row> {
+    let name = ALIASES
+        .iter()
+        .find(|(a, _)| *a == name)
+        .map_or(name, |(_, class)| *class);
     STAGES.iter().find(|r| r.name == name)
-}
-
-/// The kind `name` names; None for a name no stage serves.
-pub fn lookup(name: &str) -> Option<StageKind> {
-    row(name).map(|r| r.kind)
-}
-
-/// The options `name`'s constructor check accepts; None for a kind with no declared check.
-pub fn spec(name: &str) -> Option<&'static Spec> {
-    row(name).and_then(|r| r.spec)
-}
-
-/// The kind of `name` when Rust checks its constructor's options.
-pub fn checked(name: &str) -> Option<StageKind> {
-    spec(name).and(lookup(name))
 }
 
 /// The first of `names` that an earlier one already named.
@@ -250,56 +180,5 @@ pub fn repeated<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<&'a str>
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn every_name() -> impl Iterator<Item = &'static str> {
-        STAGES
-            .iter()
-            .map(|r| r.name)
-            .chain(TREES)
-            .chain(PYTHON_STEPS)
-    }
-
-    #[test]
-    fn names_are_unique_and_disjoint_from_trees_and_python_steps() {
-        assert_eq!(repeated(every_name()), None);
-        assert_eq!(checked("CoilDropout"), Some(StageKind::CoilDropout));
-        assert_eq!(checked("coil_whitening"), None);
-        assert_eq!(lookup("coil_whitening"), Some(StageKind::CoilWhitening));
-        assert_eq!(lookup("Compose"), None);
-    }
-
-    #[test]
-    fn a_planted_repeat_is_named() {
-        let planted = every_name().chain(["Gamma"]);
-        assert_eq!(repeated(planted), Some("Gamma"));
-        assert_eq!(repeated(["a", "b", "a"]), Some("a"));
-        assert_eq!(repeated(["a", "b"]), None);
-    }
-
-    #[test]
-    fn a_spec_carries_the_name_of_its_row() {
-        for r in STAGES.iter().filter_map(|r| r.spec.map(|s| (r.name, s))) {
-            assert_eq!(r.0, r.1.name);
-            assert_eq!(repeated(r.1.names()), None, "{} repeats an option", r.0);
-        }
-    }
-
-    #[test]
-    fn a_unit_row_lists_no_options_and_a_built_row_lists_its_spec() {
-        let built: Vec<_> = STAGES.iter().filter(|r| r.build.is_some()).collect();
-        assert!(built.iter().any(|r| r.spec.is_none()));
-        assert!(built.iter().any(|r| r.spec.is_some()));
-    }
-
-    #[test]
-    fn a_stage_that_reads_no_option_refuses_one_that_is_given() {
-        let given = [(
-            "probability".to_owned(),
-            super::super::super::sample::subject::Meta::Float(0.5),
-        )];
-        let r = Args::new(&NO_OPTIONS, &given).expect_err("an option nothing reads");
-        assert!(r.to_string().contains("probability"), "{r}");
-    }
-}
+#[path = "stage_kinds_tests.rs"]
+mod tests;
