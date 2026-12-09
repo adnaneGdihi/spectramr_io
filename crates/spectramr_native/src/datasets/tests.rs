@@ -111,14 +111,14 @@ fn a_missing_link_is_noted_or_raised_by_the_declared_policy() {
     assert!(read_links(&e, "rep", "kspace", Missing::Raise, get).is_err());
 }
 
-/// The options a registered family requires, each with a valid value.
+/// The options a registered kind or alias requires, each with a valid value.
 fn required_given(name: &str) -> Vec<(String, Meta)> {
-    super::family::spec(name)
-        .unwrap()
-        .options
+    let listed = super::sources::listing();
+    let (_, options) = listed.iter().find(|(n, _)| *n == name).unwrap();
+    options
         .iter()
-        .filter(|o| o.required)
-        .map(|o| (o.name.to_owned(), declared_value(o.name)))
+        .filter(|o| o.1)
+        .map(|o| (o.0.to_owned(), declared_value(o.0)))
         .collect()
 }
 
@@ -139,6 +139,8 @@ fn declared_value(name: &str) -> Meta {
         "encoding_scheme" => s("four_point_reference"),
         "split" => s("train"),
         "views" => s("none"),
+        "layout" => s("images"),
+        "group" => s("merged"),
         "role_dims" => Meta::List(
             (0..11)
                 .map(|r| {
@@ -181,7 +183,7 @@ fn declared_value(name: &str) -> Meta {
 
 #[test]
 fn every_registered_family_builds_from_exactly_its_required_options() {
-    for name in super::family::names() {
+    for (name, _) in super::sources::listing() {
         let given = required_given(name);
         if let Err(e) = super::family::parse(name, &given) {
             panic!("{name} refused its declared options: {e}");
