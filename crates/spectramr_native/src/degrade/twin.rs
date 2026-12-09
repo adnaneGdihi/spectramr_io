@@ -99,7 +99,6 @@ fn stage_opts(ctx: &Ctx, stage: &str) -> Result<Vec<(String, Opt)>> {
                 ),
             ),
         ],
-        "gibbs" => vec![num("min_truncation_radius", l("gibbs_truncation")?)],
         "eddy_current" => vec![num("linear_phase_scale", l("eddy_strength")?)],
         "spike_noise" => vec![num("max_probability", l("spike_probability")?)],
         _ => Vec::new(),
@@ -233,7 +232,13 @@ fn run_stage(sub: &Ctx, twin: &Ctx, stage: &str, buf: &mut [C32], n_noise: u64) 
             };
             _ = field_maps::b0(&o, sub, buf)?;
         }
-        "gibbs" if level(twin, "gibbs_truncation")? < 1.0 => _ = windows::gibbs(sub, buf)?,
+        "gibbs" if level(twin, "gibbs_truncation")? < 1.0 => {
+            let o = windows::Gibbs {
+                min_truncation_radius: level(twin, "gibbs_truncation")?,
+                truncation_fraction: None,
+            };
+            _ = windows::gibbs(&o, sub, buf)?;
+        }
         "gibbs" => {}
         "chemical_shift" => {
             let w = twin.shape[3] as f64;

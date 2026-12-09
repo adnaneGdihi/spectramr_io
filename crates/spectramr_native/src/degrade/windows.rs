@@ -38,6 +38,7 @@ use super::kspace::{
 };
 use super::lines::finite;
 use super::noise::{add_noise_at, normal_pair, sample_rms};
+use super::op_read::endpoint_override;
 use super::{Applied, C32, Ctx};
 
 super::op::opts!(Complex T2star = "t2star_blur" by t2star {
@@ -55,19 +56,20 @@ super::op::opts!(Complex Apodization = "recon_apodization" by apodization {
     max_strength: f64 = opt(1.0),
 });
 super::op::numbers!(Complex ZeroFill = "zero_fill_interp" by zero_fill { max_fraction = 0.5 });
+super::op::opts!(Complex Gibbs = "gibbs" by gibbs {
+    min_truncation_radius: f64 = opt(0.085),
+    truncation_fraction: Option<f64> = opt_given(),
+});
 
 /// The multiplier through k-space unless every factor is one.
 fn window(ctx: &Ctx, buf: &mut [C32], m: &[f32]) -> Result<Applied> {
     through_kspace_unless_one(ctx, buf, Mul::Real(m), Per::Point)
 }
 
-pub(super) fn gibbs(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let (given, min_r) = ctx.endpoint_override(
-        "gibbs",
-        "truncation_fraction",
-        "min_truncation_radius",
-        0.085,
-    )?;
+pub(super) fn gibbs(o: &Gibbs, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let over = ("truncation_fraction", o.truncation_fraction);
+    let endpoint = ("min_truncation_radius", o.min_truncation_radius);
+    let (given, min_r) = endpoint_override("gibbs", over, endpoint, 0.085)?;
     let t = given.unwrap_or(1.0 - ctx.theta * (1.0 - min_r));
     if t >= 1.0 {
         return Ok(Applied::Done);
