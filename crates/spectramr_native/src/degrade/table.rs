@@ -3,7 +3,7 @@
 //! `NATIVE_DEGRADATION_AXES`), which `test_degrade_table.py` checks against the live tables.
 
 use super::super::core::error::{Error, Result};
-use super::{Applied, C32, Ctx, Data, DataMut};
+use super::{Applied, C32, Ctx, DataMut};
 use super::{
     blur, burst, chemical, coils, cs, dipole, drift, fat_water, field_contrast, field_maps, fields,
     flow, fold, geometric, geowarp, gradwarp, interference, level, lines, magic, metal, motion,
@@ -50,7 +50,6 @@ impl Source {
 pub type ComplexOp = fn(&Ctx, &mut [C32]) -> Result<Applied>;
 pub type CoreOp = fn(&Ctx, DataMut) -> Result<()>;
 pub type GatherOp = fn(&Ctx, &[C32], &mut [C32]) -> Result<Applied>;
-pub type CoreGatherOp = fn(&Ctx, Data, DataMut) -> Result<Applied>;
 
 #[derive(Clone, Copy)]
 pub enum Kernel {
@@ -58,8 +57,6 @@ pub enum Kernel {
     Complex(ComplexOp),
     /// On `x` in its own dtype.
     Core(CoreOp),
-    /// As [`Kernel::Core`], reading `x` and writing `out` in one pass (`Identity`: `out = x`).
-    CoreGather(CoreGatherOp),
     /// As [`Kernel::Complex`], reading `_ensure_complex(x)` and writing `out` (a resampling
     /// cannot run in place, so `x` is not first copied to `out`).
     Gather(GatherOp),
@@ -149,7 +146,7 @@ const REGISTRY: [(&str, Entry); 70] = [
     ("iq_ghost", op(super::op::complex!(phase::IqGhost), &["max_dc_offset", "max_iq_imbalance"], &["rand"])),
     ("stimulated_echo", op(super::op::complex!(phase::StimulatedEcho), &["max_amp", "max_shift_px"], &["rand"])), ("resolution_snr", op(super::op::complex!(windows::ResolutionSnr), &["fwhm_max_px", "snr_floor_db"], &["re", "im"])), ("respiratory_motion", needs(op(Kernel::Complex(respiratory::respiratory), &["si_axis", "ap_axis", "peak_si_mm", "peak_ap_scale", "trace", "reference", "period_s", "tr_s", "n_states"], &["t0"]), &["voxel_mm"])),
     ("local_intermittent_motion", needs(op(super::op::complex!(regional::LocalIntermittent), &["peak_mm", "max_block_fraction", "tr_s"], &["block", "rand"]), &["voxel_mm"])), ("metal_artifact", needs(op(super::op::core_op!(metal::MetalArtifact), &["max_radius_mm", "delta_chi_ppm", "b0_T", "readout_bw_hz_per_px", "te_ms", "gradient_echo", "rf_bandwidth_hz"], &["rand", "z0"]), &["voxel_mm"])),
-    ("chemical_shift_phase", needs(op(super::op::mag!(fat_water::ChemicalShiftPhase), &["b0_T", "fat_fraction", "sigma_ppm", "max_te_sweep"], &["rand"]), &["fat_map"])), ("flow_ghosts", needs(op(Kernel::Complex(flow::flow_ghosts), &["tr_ms", "t_card_ms", "max_depth"], &["rand"]), &["vessel_map"])), ("flow_voids", needs(op(Kernel::CoreGather(flow::flow_voids), &["te_ms", "max_velocity_cm_s"], &["rand"]), &["vessel_map", "voxel_mm"])),
+    ("chemical_shift_phase", needs(op(super::op::mag!(fat_water::ChemicalShiftPhase), &["b0_T", "fat_fraction", "sigma_ppm", "max_te_sweep"], &["rand"]), &["fat_map"])), ("flow_ghosts", needs(op(super::op::complex!(flow::FlowGhosts), &["tr_ms", "t_card_ms", "max_depth"], &["rand"]), &["vessel_map"])), ("flow_voids", needs(op(super::op::core_gather!(flow::FlowVoids), &["te_ms", "max_velocity_cm_s"], &["rand"]), &["vessel_map", "voxel_mm"])),
     ("inflow_enhancement", Entry::Refused(MS_VOL, NO_DEPTH)),
     ("b0_drift", needs(op(super::op::complex!(drift::B0Drift), &["max_offset_hz", "bw_hz_per_px", "sequence", "esp_s"], &[]), &["voxel_mm"])), ("gradient_delay", needs(op(super::op::complex!(phase::GradientDelay), &["max_delay_dwell"], &[]), &["voxel_mm"])), ("gradient_scaling_drift", needs(op(super::op::complex!(gradwarp::GradientScalingDrift), &["max_scale", "static_fraction", "n_states"], &["rand"]), &["voxel_mm"])),
     ("mechanical_vibration", needs(op(super::op::complex!(motion::Vibration), &["max_amplitude_mm", "frequency_hz", "tr_s"], &["rand"]), &["voxel_mm"])), ("correlated_coil_noise", needs(op(super::op::complex!(coils::CorrelatedCoilNoise), &["n_coils", "sigma_max"], &["re", "im"]), &["coil_covariance"])), ("emi_burst", op(super::op::complex!(burst::EmiBurst), &["sigma_max", "frac_max"], &["re", "im", "start"])),

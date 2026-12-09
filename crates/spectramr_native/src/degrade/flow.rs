@@ -26,21 +26,33 @@
 use std::borrow::Cow;
 
 use super::super::core::error::{Error, Result};
+use super::super::core::meta::Meta;
 use super::super::core::refusal::{Class, Refusal};
 use super::super::kernels::math::elementwise::{add_alpha, mul_field_threads, mul_real};
 use super::draws::Kind;
 use super::inputs::voxel_mm_or_none;
 use super::kspace::{Mul, Per, through_kspace};
+use super::op_read::repr;
 use super::timing::line_times;
-use super::{Applied, C32, Ctx, Data, DataMut, Opt};
+use super::{Applied, C32, Ctx, Data, DataMut};
 
-fn positive(ctx: &Ctx, axis: &str, name: &str, default: f64) -> Result<f64> {
-    let v = ctx.opt(name, default)?;
-    if v > 0.0 && v.is_finite() && !ctx.is_bool(name) {
+super::op::opts!(Complex FlowGhosts = "flow_ghosts" by flow_ghosts {
+    tr_ms: (f64, Option<Meta>) = opt_with_raw(50.0),
+    t_card_ms: (f64, Option<Meta>) = opt_with_raw(1000.0),
+    max_depth: f64 = opt(0.8),
+});
+super::op::opts!(CoreGather FlowVoids = "flow_voids" by flow_voids {
+    te_ms: (f64, Option<Meta>) = opt_with_raw(20.0),
+    max_velocity_cm_s: f64 = opt(50.0),
+});
+
+fn positive(axis: &str, name: &str, given: &(f64, Option<Meta>)) -> Result<f64> {
+    let (v, raw) = (given.0, &given.1);
+    if v > 0.0 && v.is_finite() && !matches!(raw, Some(Meta::Bool(_))) {
         Ok(v)
     } else {
-        let shown = match ctx.opt_raw(name) {
-            Some(o @ Opt::Bool(_)) => o.py_repr(),
+        let shown = match raw {
+            Some(o @ Meta::Bool(_)) => repr(o),
             _ => format!("{v:?}"),
         };
         let text = format!("{axis}: {name} must be a finite number > 0; got {shown}");
@@ -100,10 +112,10 @@ fn vessels<'a>(
     }
 }
 
-pub(super) fn flow_ghosts(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let tr = positive(ctx, "flow_ghosts", "tr_ms", 50.0)?;
-    let tc = positive(ctx, "flow_ghosts", "t_card_ms", 1000.0)?;
-    let depth = ctx.opt("max_depth", 0.8)?;
+fn flow_ghosts(o: &FlowGhosts, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let tr = positive("flow_ghosts", "tr_ms", &o.tr_ms)?;
+    let tc = positive("flow_ghosts", "t_card_ms", &o.t_card_ms)?;
+    let depth = o.max_depth;
     let [b, c, h, w] = ctx.shape;
     let u = ctx.draw("rand", Kind::Uniform, b, 11)?;
     if ctx.theta <= 0.0 {
@@ -137,9 +149,9 @@ pub(super) fn flow_ghosts(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     Ok(Applied::Done)
 }
 
-pub(super) fn flow_voids(ctx: &Ctx, x: Data, out: DataMut) -> Result<Applied> {
-    let te = positive(ctx, "flow_voids", "te_ms", 20.0)?;
-    let vmax = ctx.opt("max_velocity_cm_s", 50.0)?;
+fn flow_voids(o: &FlowVoids, ctx: &Ctx, x: Data, out: DataMut) -> Result<Applied> {
+    let te = positive("flow_voids", "te_ms", &o.te_ms)?;
+    let vmax = o.max_velocity_cm_s;
     let thk = voxel_mm_or_none(ctx, "flow_voids")?.map_or(5.0, |v| v[0]);
     let [b, _, h, w] = ctx.shape;
     let u = ctx.draw("rand", Kind::Uniform, b, 11)?;
