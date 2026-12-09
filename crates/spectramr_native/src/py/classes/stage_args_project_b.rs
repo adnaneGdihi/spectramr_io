@@ -2,17 +2,14 @@
 //! Peak memory: the stage arguments.
 
 use super::super::super::masks::rep::Mode;
-use super::super::super::transforms::project::foreground::ForegroundMask;
 use super::super::super::transforms::project::layout::{
-    ComplexToReal, CoordinateGrid, INTERLEAVED_DTYPE, MinimumSpatialSize, SelectMiddleSlice,
-    SlabToChannel,
+    MinimumSpatialSize, SelectMiddleSlice, SlabToChannel,
 };
 use super::super::super::transforms::project::rep_draw::{Given, Pattern};
 use super::super::super::transforms::project::rep_masking::ComplementaryRepMasking;
 use super::super::super::transforms::project::temporal::{FrameDropout, PhaseShift, TemporalFlip};
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
-use super::stage_args_project::owner_rule;
 use super::stages::{Plan, over};
 use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
@@ -93,11 +90,6 @@ pub fn stage<'py>(
                 given: given(o)?,
             })
         }
-        K::ForegroundMaskExtractor => Box::new(ForegroundMask {
-            source: op.getattr("source_image")?.extract()?,
-            mask_name: op.getattr("mask_name")?.extract()?,
-            threshold: op.getattr("threshold")?.extract()?,
-        }),
         K::PhaseShiftTransform => Box::new(PhaseShift {
             max_shift: op.getattr("max_shift")?.extract()?,
             keys: op.getattr("image_keys")?.extract()?,
@@ -124,22 +116,9 @@ pub fn stage<'py>(
         K::SelectMiddleSlice => Box::new(SelectMiddleSlice {
             include: op.getattr("include")?.extract()?,
         }),
-        K::ComplexToRealTransform => Box::new(ComplexToReal {
-            keys: op.getattr("keys")?.extract()?,
-            interleave: op.getattr("interleave")?.extract()?,
-            narrow: owner_rule(op, "_interleaved_dtype", &INTERLEAVED_DTYPE)?,
-        }),
         K::EnsureMinimumSpatialSize => Box::new(MinimumSpatialSize {
             min: op.getattr("min_size")?.extract()?,
         }),
-        K::CoordinateGridTransform => {
-            let c = op.getattr("config")?;
-            Box::new(CoordinateGrid {
-                enabled: c.getattr("enabled")?.extract()?,
-                normalize: c.getattr("normalize")?.extract()?,
-                batch: c.getattr("include_batch_dim")?.extract()?,
-            })
-        }
         _ => return super::stage_args_project_c::stage(kind, sk, op, o, _plan),
     })
 }

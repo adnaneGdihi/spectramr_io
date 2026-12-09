@@ -1,28 +1,13 @@
 //! The project transforms' stages (`transforms::project`), by class name or registry name; their
 //! construction-time checks are `stage_args_project_check`. Peak memory: the stage arguments.
 
-use super::super::super::coils::compress::Solver;
-use super::super::super::core::names::named;
-use super::super::super::sample::layout::PeAxis;
-use super::super::super::transforms::project::acquired::AcquiredMeasurement;
 use super::super::super::transforms::project::coils::{CoilKeep, Rule};
-use super::super::super::transforms::project::compress::SvdCompression;
-use super::super::super::transforms::project::kspace_norm::KSpaceNormalization;
-use super::super::super::transforms::project::kspace_scale::{Domain, PatchDims, ScaleSpec};
-use super::super::super::transforms::project::noise_gate::NoiseGate;
-use super::super::super::transforms::project::normalize::{
-    ImageNormalization, Magnitude, Strategy, ZeroStd,
-};
 use super::super::super::transforms::project::physics_mask::PhysicsMasking;
-use super::super::super::transforms::project::scout::ScoutAcquisition;
-use super::super::super::transforms::project::sync::PhysicsSynchronization;
-use super::super::super::transforms::project::truncation::KSpaceTruncation;
 use super::super::super::transforms::project::undersample::ImageUndersampling;
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
 use super::loader_mask_py::LoaderMaskCore;
 use super::stages::{Plan, over};
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -56,61 +41,6 @@ pub fn stage<'py>(
                 given,
             })
         }
-        K::ImageNormalizationTransform => {
-            let c = op.getattr("spec")?.getattr("config")?;
-            let name: String = c.getattr("strategy")?.getattr("value")?.extract()?;
-            let eps: f64 = c.getattr("eps")?.extract()?;
-            let out_range: (f64, f64) = c.getattr("out_range")?.extract()?;
-            let strategy = match name.as_str() {
-                "none" => Strategy::None,
-                "percentile" => Strategy::Percentile {
-                    q: c.getattr("percentile")?.extract()?,
-                    eps,
-                    out_range,
-                    clamp: c.getattr("clamp")?.extract()?,
-                    min_scale: c.getattr("min_scale")?.extract()?,
-                },
-                "zscore" => Strategy::Zscore { eps },
-                "minmax" => Strategy::Minmax { out_range, eps },
-                other => {
-                    return Err(PyValueError::new_err(format!(
-                        "Unknown normalization strategy: {other}"
-                    )));
-                }
-            };
-            let zero_std = owner_rule(op, "_zero_std", &ZeroStd::NAMES)?;
-            let magnitude = owner_rule(op, "_magnitude", &Magnitude::NAMES)?;
-            Box::new(ImageNormalization {
-                strategy,
-                source: op.getattr("spec")?.getattr("source")?.extract()?,
-                zero_std,
-                magnitude,
-            })
-        }
-        K::KSpaceNormalizationTransform => {
-            let spec = op.getattr("spec")?;
-            let pe: Option<i64> = spec.getattr("phase_encode_axis")?.extract()?;
-            let name: String = spec.getattr("scale_domain")?.extract()?;
-            let domain =
-                Domain::parse(&name, pe).map_err(|e| PyValueError::new_err(e.to_string()))?;
-            let patch = owner_rule(op, "_patch_dims", &PatchDims::NAMES)?;
-            Box::new(KSpaceNormalization {
-                scale: ScaleSpec {
-                    percentile: spec.getattr("percentile")?.extract()?,
-                    eps: spec.getattr("eps")?.extract()?,
-                    log_scaling: spec.getattr("log_scaling")?.extract()?,
-                    center_fraction: spec.getattr("center_fraction")?.extract()?,
-                    domain,
-                    patch,
-                },
-                input_reference: spec.getattr("scale_reference")?.extract::<String>()? == "input",
-            })
-        }
-        K::NoiseGateTransform => Box::new(NoiseGate {
-            keys: op.getattr("keys")?.extract()?,
-            percentile: op.getattr("threshold_percentile")?.extract()?,
-            mask_value: op.getattr("mask_value")?.extract()?,
-        }),
         K::RetrospectiveImageUndersampling => {
             let given = over(o, "mask")?
                 .map(|m| {
@@ -127,20 +57,6 @@ pub fn stage<'py>(
                 given,
             })
         }
-        K::AcquiredMeasurement => {
-            let pe = PeAxis::from_int(op.getattr("phase_encode_axis")?.extract()?)
-                .map_err(|e| PyValueError::new_err(e.to_string()))?;
-            Box::new(AcquiredMeasurement {
-                pe_last: pe == PeAxis::H,
-            })
-        }
-        K::KSpaceTruncation => {
-            let size: (usize, usize) = op.getattr("size")?.extract()?;
-            Box::new(KSpaceTruncation {
-                size,
-                kspace_dataset: op.getattr("kspace_dataset")?.extract()?,
-            })
-        }
         K::PhysicsInformedMasking => {
             let core: PyRef<'_, LoaderMaskCore> = op.getattr("_native_mask")?.extract()?;
             let given = over(o, "mask")?
@@ -155,37 +71,6 @@ pub fn stage<'py>(
                 given,
             })
         }
-        K::PhysicsSynchronization => Box::new(PhysicsSynchronization {
-            source_key: op.getattr("source_key")?.extract()?,
-            kspace_key: op.getattr("kspace_key")?.extract()?,
-        }),
-        K::ScoutAcquisitionTransform => Box::new(ScoutAcquisition {
-            resolution: op.getattr("scout_resolution")?.extract()?,
-            image_domain: op.getattr("domain")?.eq("image")?,
-            keys: op.getattr("keys")?.extract()?,
-        }),
-        K::SVDCoilCompressionOnInput => {
-            let solver: String = op.getattr("basis_solver")?.extract()?;
-            Box::new(SvdCompression {
-                k: op.getattr("num_virtual_coils")?.extract()?,
-                lines: op.getattr("calibration_lines")?.extract()?,
-                solver: Solver::parse(&solver).map_err(|e| PyValueError::new_err(e.to_string()))?,
-                non_coil: op.getattr("_non_coil_keys")?.extract()?,
-            })
-        }
         _ => return super::stage_args_project_b::stage(kind, sk, op, o, _plan),
-    })
-}
-
-/// The shell attribute `attr`, one of `table`'s names (the owner's choice of a plane rule).
-pub(super) fn owner_rule<T: Copy>(
-    op: &Bound<'_, PyAny>,
-    attr: &str,
-    table: &[(&str, T)],
-) -> PyResult<T> {
-    let v: String = op.getattr(attr)?.extract()?;
-    named(table, &v).ok_or_else(|| {
-        let valid: Vec<&str> = table.iter().map(|(n, _)| *n).collect();
-        PyValueError::new_err(format!("{attr} {v:?} is not one of {valid:?}"))
     })
 }
