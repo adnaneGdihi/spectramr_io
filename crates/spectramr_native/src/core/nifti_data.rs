@@ -13,6 +13,7 @@
 //! The conversion loops are `multiversion` SIMD and sequential; inflate is sequential anyway.
 
 use super::convert::{scale_into, swap_in_place};
+use super::dtype::cast_mut;
 use super::limits::{inflate_bound, try_zeroed};
 use super::nifti::{DType, Error, Header, Result, fmt_err, header_len, parse_header};
 use super::nifti_complex::scale_complex_into;
@@ -20,7 +21,6 @@ use super::nifti_ext;
 use super::nifti_gzip::{At, Stream};
 pub use super::nifti_gzip::{inflate_into, isize_hint};
 use super::read_cache::{self, Block, BlockKey, FileId};
-use super::reader::cast_mut;
 pub use super::volume_select::Select;
 use super::volume_select::{element_count, select};
 use std::cell::RefCell;

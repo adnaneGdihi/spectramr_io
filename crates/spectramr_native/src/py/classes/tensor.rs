@@ -12,9 +12,9 @@
 //! and re-viewed with `Tensor.view(dtype)`, again without a copy.
 
 use super::super::super::core::dtype::DType;
+use super::super::super::core::dtype::{Sample, as_bytes_mut};
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::half::F16;
-use super::super::super::core::reader::{Sample, as_bytes_mut};
 use super::super::super::core::shape::numel;
 use super::super::super::sample::array::{Array, Data};
 use super::super::alloc;
