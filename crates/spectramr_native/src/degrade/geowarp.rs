@@ -28,9 +28,9 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::kernels::interp::grid_sample::{Padding, grid_sample_2d};
+use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::math::pow_int;
 use super::super::kernels::select::peak_abs;
-use super::super::masks::traj::linspace_f32;
 use super::draws::Kind;
 use super::kspace::table;
 use super::op_read::{endpoint_override, repr};

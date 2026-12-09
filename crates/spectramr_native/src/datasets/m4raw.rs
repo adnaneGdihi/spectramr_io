@@ -23,8 +23,8 @@
 //! without a phase rotation or `rss`; allclose with them. Peak memory: the group's repetitions
 //! plus the served tensors.
 
+use super::super::core::dtype::{as_bytes, cast};
 use super::super::core::error::{Error, Result};
-use super::super::core::reader::{as_bytes, cast};
 use super::super::kernels::fft::FftReal;
 use super::super::kernels::math::Real;
 use super::super::kernels::math::elem::Elem;

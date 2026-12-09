@@ -3,7 +3,8 @@
 
 use super::super::core::error::Error;
 use super::super::core::meta::Meta;
-use super::super::masks::traj::{golden_angle_radial, linspace_f32, ramp_dcf};
+use super::super::kernels::math::axis::linspace_f32;
+use super::super::masks::traj::{golden_angle_radial, ramp_dcf};
 use super::smooth::smooth_field;
 use super::tests::run;
 use super::*;

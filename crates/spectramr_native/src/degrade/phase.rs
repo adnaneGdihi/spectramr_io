@@ -30,9 +30,9 @@
 //! (per pixel for D23) and the FFT's per-thread tiles.
 
 use super::super::core::error::{Error, Result};
+use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::math::elementwise::{add_alpha, mul_real};
 use super::super::kernels::select::min_max_by_threads;
-use super::super::masks::traj::linspace_f32;
 use super::draws::Kind;
 use super::grid::unit_axis;
 use super::inputs::voxel_mm;

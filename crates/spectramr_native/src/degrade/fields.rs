@@ -14,7 +14,7 @@
 
 use super::super::core::error::Result;
 use super::super::core::refusal::Refusal;
-use super::super::masks::traj::linspace_f32;
+use super::super::kernels::math::axis::linspace_f32;
 use super::super::sample::args::{Args, Spec};
 use super::draws::Kind;
 use super::kspace::field_mul;

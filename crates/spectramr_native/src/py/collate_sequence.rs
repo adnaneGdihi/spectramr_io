@@ -87,7 +87,7 @@ fn collate_sequence<'py>(
         &[n],
         &[&src],
         |dst| {
-            dst.copy_from_slice(super::super::core::reader::as_bytes(&lengths));
+            dst.copy_from_slice(super::super::core::dtype::as_bytes(&lengths));
             Ok(())
         },
     )?;

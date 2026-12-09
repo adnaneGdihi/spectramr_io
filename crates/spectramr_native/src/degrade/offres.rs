@@ -23,10 +23,11 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
+use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::nufft::{
     Geometry, Plan, adjoint_into, forward_into, image_to_grid, interp_at,
 };
-use super::super::masks::traj::{golden_angle_radial, linspace_f32, ramp_dcf};
+use super::super::masks::traj::{golden_angle_radial, ramp_dcf};
 use super::draws::Kind;
 use super::op_read::repr;
 use super::smooth::smooth_field;

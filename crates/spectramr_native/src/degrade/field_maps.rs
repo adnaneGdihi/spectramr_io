@@ -17,8 +17,8 @@
 //! place, plus one complex and one float32 factor per `(sample, pixel)`.
 
 use super::super::core::error::Result;
+use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::select::peak_abs;
-use super::super::masks::traj::linspace_f32;
 use super::draws::Kind;
 use super::kspace::{Mul, Per, cis, scale};
 use super::op_read::endpoint_override;

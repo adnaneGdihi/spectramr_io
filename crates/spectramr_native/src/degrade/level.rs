@@ -16,10 +16,10 @@
 //! sample in flight, core once).
 
 use super::super::core::error::{Error, Result};
+use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::math::elementwise::mul_real;
 use super::super::kernels::math::elementwise::{clamp, mul_field_threads, sign, try_for_chunks};
 use super::super::kernels::math::reduce::{mean, mean_complex};
-use super::super::masks::traj::linspace_f32;
 use super::draws::{Kind, segments};
 use super::kspace::{abs, field_mul};
 use super::{Applied, C32, Ctx, DataMut, Pool};

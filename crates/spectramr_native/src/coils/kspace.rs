@@ -21,8 +21,8 @@ use super::super::core::names::{List, Names};
 use super::super::kernels::fft::{Dir, FftReal, fft2c};
 use super::super::kernels::math::Real;
 use super::super::kernels::math::elem::Elem;
+use super::super::kernels::math::pairs::join_pairs;
 use super::super::kernels::math::reduce::rss_eps_threads;
-use super::super::sample::layout::join_pairs;
 use num_complex::Complex;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

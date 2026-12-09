@@ -10,9 +10,9 @@
 //!   complex raises as torch's `max` does, and an empty image raises.
 
 use super::super::super::core::dtype::{BoolByte, DType, for_dtype};
+use super::super::super::core::dtype::{Sample, as_bytes, cast};
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::half::F16;
-use super::super::super::core::reader::{Sample, as_bytes, cast};
 use super::super::select::{Ordered, min_max_by_threads};
 use super::pad::PadMode;
 use super::reduce;
