@@ -78,7 +78,7 @@ sources! {
     "synthetic" => super::synthetic::Synthetic, s::SYNTHETIC, NOTHING_PLANNED;
     "kspace_volume" => super::kspace_volume::KspaceVolume, f::KSPACE_VOLUME, NOTHING_PLANNED;
     "fmri_volume" => super::fmri_volume::FmriVolume, f::FMRI_VOLUME,
-        Some(&super::planned::CORTICAL_SURFACE);
+        Some(&super::planned::CORTICAL_SURFACE), head f::FMRI_VOLUME_HEAD;
     "cine" => super::cine::Cine, f::CINE, NOTHING_PLANNED;
     "unpaired_domain" => super::unpaired::Unpaired, f::UNPAIRED_DOMAIN,
         Some(&super::planned::UNPAIRED_DOMAIN);

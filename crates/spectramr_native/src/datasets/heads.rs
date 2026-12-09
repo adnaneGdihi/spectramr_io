@@ -30,6 +30,7 @@ pub enum Fixed {
     None,
     Bool(bool),
     Int(i64),
+    Ints(&'static [i64]),
     Float(f64),
     Text(&'static str),
     Texts(&'static [&'static str]),
@@ -41,6 +42,7 @@ impl Fixed {
             Fixed::None => Meta::None,
             Fixed::Bool(b) => Meta::Bool(b),
             Fixed::Int(i) => Meta::Int(i),
+            Fixed::Ints(l) => Meta::List(l.iter().map(|i| Meta::Int(*i)).collect()),
             Fixed::Float(x) => Meta::Float(x),
             Fixed::Text(t) => Meta::Str(t.to_owned()),
             Fixed::Texts(l) => Meta::List(l.iter().map(|t| Meta::Str((*t).to_owned())).collect()),
@@ -53,6 +55,10 @@ impl Fixed {
             Fixed::None => "None".into(),
             Fixed::Bool(b) => (if b { "True" } else { "False" }).into(),
             Fixed::Int(i) => i.to_string(),
+            Fixed::Ints(l) => {
+                let items: Vec<String> = l.iter().map(i64::to_string).collect();
+                format!("[{}]", items.join(", "))
+            }
             Fixed::Float(x) => format!("{x:?}"),
             Fixed::Text(t) => format!("'{t}'"),
             Fixed::Texts(l) => {

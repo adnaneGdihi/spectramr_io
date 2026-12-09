@@ -3,6 +3,7 @@
 //! `Args` has no type for (lists of numbers, floats), which `Options` checks at the read.
 
 use super::super::sample::args::{Spec, Ty};
+use super::heads::{Fixed, Head};
 use super::options::{COMPUTE, MAYBE_INT, PRECISION, opt, req};
 
 pub const UNIVERSAL_FASTMRI_H5: Spec = Spec {
@@ -68,6 +69,16 @@ pub const FMRI_VOLUME: Spec = Spec {
     name: "fmri_volume",
     options: &[opt("target_shape", Ty::Any), PRECISION, COMPUTE],
 };
+
+/// `_center_fit`: `target_shape` is in the owner's `(T, H, W, D)` order, the item frames first.
+pub const FMRI_VOLUME_HEAD: &[Head] = &[Head {
+    stage: "CentredFit",
+    options: &[("shape", "target_shape")],
+    fixed: &[
+        ("key", Fixed::Text("image")),
+        ("order", Fixed::Ints(&[3, 0, 1, 2])),
+    ],
+}];
 
 pub const CINE: Spec = Spec {
     name: "cine",

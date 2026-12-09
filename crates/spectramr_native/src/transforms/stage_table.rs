@@ -62,6 +62,7 @@ use super::super::project::truncation::KSpaceTruncation as Truncation;
 use super::super::project::undersample::ImageUndersampling;
 use super::super::project::whiten::CoilWhitening;
 use super::super::stage::artifacts::{Ghosting, RandomGhosting, RandomSpike, Spike};
+use super::super::stage::centred_fit::CentredFit;
 use super::super::stage::crop_pad::{Crop, CropOrPad, Pad};
 use super::super::stage::filters::{Blur, RandomBlur, RescaleIntensity};
 use super::super::stage::flip::{Flip, RandomFlip};
@@ -92,6 +93,7 @@ stages! {
     "Crop" => shell Crop,
     "Pad" => shell Pad,
     "CropOrPad" => call CropOrPad,
+    "CentredFit" => built CentredFit,
     "Resample" => call Resample,
     "Resize" => shell Resize,
     "RandomAnisotropy" => shell RandomAnisotropy,
