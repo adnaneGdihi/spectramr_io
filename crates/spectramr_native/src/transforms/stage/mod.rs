@@ -12,6 +12,7 @@
 //! Peak memory: the stages' own (one output per image at a time); the context holds only keys.
 
 pub mod artifacts;
+mod artifacts_spec;
 pub mod chain;
 pub mod crop_pad;
 pub mod filters;
