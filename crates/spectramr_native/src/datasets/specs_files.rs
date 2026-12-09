@@ -107,4 +107,5 @@ pub const FMRI_VOLUME_HEAD: &[Head] = &[Head {
         ("key", Fixed::Text("image")),
         ("order", Fixed::Ints(&[3, 0, 1, 2])),
     ],
+    per_arm: &[],
 }];
