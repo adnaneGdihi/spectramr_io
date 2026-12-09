@@ -23,6 +23,7 @@ static PROBE: Spec = Spec {
 
 const HEADS: &[Head] = &[Head {
     stage: "ZNormalization",
+    fixed: &[],
     options: &[("masked", "znorm_masked")],
 }];
 
@@ -138,6 +139,7 @@ fn every_row_names_a_served_stage_and_a_planted_row_does_not() {
     let planted = [Source {
         head: &[Head {
             stage: "NoSuchStage",
+            fixed: &[],
             options: &[],
         }],
         ..SOURCES[0]

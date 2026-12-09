@@ -1,11 +1,18 @@
 //! `plane_spec/dataset_option_table.py` is the `sources!` table rendered: current when it equals
 //! the render, and a planted change to a spec (an option dropped, a required flag flipped, a type
-//! changed, a source added) makes the comparison name the first line that differs.
+//! changed, a source added) makes the comparison name the first line that differs. A row's head
+//! stage adds its arm options as `head.<Stage>.<option>`, from the stage's own spec.
 
+use super::super::plan::heads::stage_spec;
 use super::super::sample::args::{Spec, Ty};
+use super::heads::Head;
 use super::options::{COMPUTE, PRECISION, opt, req};
 use super::sources::{SOURCES, Source};
-use super::sources_py::{PATH, render};
+use super::sources_py::{PATH, render as render_with};
+
+fn render(rows: &[Source]) -> String {
+    render_with(rows, stage_spec)
+}
 
 /// The first line where `file` differs from `want`, or `None`.
 fn stale(file: &str, want: &str) -> Option<String> {
@@ -120,4 +127,42 @@ fn a_source_added_to_the_table_makes_the_file_stale() {
         ..SOURCES[0]
     });
     assert!(stale(&file, &render(&longer)).is_some());
+}
+
+#[test]
+fn a_row_with_a_head_lists_its_stage_options_and_the_real_table_lists_none() {
+    assert!(
+        SOURCES.iter().all(|s| s.head.is_empty()),
+        "update this test: a row declares a head"
+    );
+    let headed: Vec<Source> = SOURCES
+        .iter()
+        .map(|s| {
+            if s.name == "png_paired" {
+                Source {
+                    head: &[Head {
+                        stage: "ZNormalization",
+                        fixed: &[],
+                        options: &[("masked", "precision")],
+                    }],
+                    ..*s
+                }
+            } else {
+                *s
+            }
+        })
+        .collect();
+    let text = render(&headed);
+    assert!(
+        text.contains("(\"head.ZNormalization.include\", True, \"texts?\"),"),
+        "{text}"
+    );
+    assert!(
+        text.contains("(\"head.ZNormalization.exclude\", True, \"texts?\"),"),
+        "{text}"
+    );
+    // `masked` the row maps from an index option; `masks` is a resource a call carries.
+    assert!(!text.contains("head.ZNormalization.masked"), "{text}");
+    assert!(!text.contains("head.ZNormalization.masks"), "{text}");
+    assert!(stale(&render(SOURCES), &text).is_some());
 }
