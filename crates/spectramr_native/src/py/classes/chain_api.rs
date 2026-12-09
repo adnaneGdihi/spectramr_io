@@ -3,7 +3,8 @@
 //! Peak memory: the subject's outputs, as `chain::run`.
 
 use super::super::super::transforms::stage::{Gate, Node};
-use super::chain::run;
+use super::chain::run_replaying;
+use super::replay_py::injected;
 use super::stage_args;
 use super::stages::{self, Plan};
 use pyo3::exceptions::PyTypeError;
@@ -11,14 +12,17 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 /// `apply_transform` of a stock operation: its stage on `subject`, in place, with the inputs
-/// Python derived (`overrides`); no gate and no record of its own.
+/// Python derived (`overrides`) and the draws it injects (`replay`, `{op: {role: value}}`); no
+/// gate and no record of its own.
 #[pyfunction]
-#[pyo3(signature = (op, subject, overrides=None))]
+#[pyo3(signature = (op, subject, overrides=None, replay=None))]
 fn plane_stage_apply<'py>(
     op: &Bound<'py, PyAny>,
     subject: &Bound<'py, PyAny>,
     overrides: Option<&Bound<'py, PyDict>>,
+    replay: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyAny>> {
+    let replay = injected(replay)?;
     let mut plan = Plan::default();
     let kind: String = op.getattr("_plane_stage")?.extract()?;
     let stage = stage_args::stage(&kind, op, overrides, &mut plan)?.ok_or_else(|| {
@@ -33,7 +37,7 @@ fn plane_stage_apply<'py>(
         records: false,
         id,
     };
-    run(&plan, &node, subject, true)
+    run_replaying(&plan, &node, subject, true, replay)
 }
 
 /// The class names of the members of `op`'s tree that run as Python steps, in tree order.

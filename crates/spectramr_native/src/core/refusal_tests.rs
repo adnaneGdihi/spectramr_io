@@ -2,7 +2,7 @@ use super::super::error::Error;
 use super::{Class, Refusal, samples};
 
 /// `(variant, exception class, text)` of each sample, as the binding and the owners print them.
-const EXPECTED: [(&str, &str, &str); 7] = [
+const EXPECTED: [(&str, &str, &str); 8] = [
     ("UnknownName", "ValueError", "\"x\" not in ['a', 'b']"),
     (
         "Option",
@@ -33,6 +33,11 @@ const EXPECTED: [(&str, &str, &str); 7] = [
         "Shape",
         "ValueError",
         "out has shape [2, 3], the result is [3, 2]",
+    ),
+    (
+        "Replay",
+        "ValueError",
+        "injected draw Noise.sigma is given twice",
     ),
 ];
 

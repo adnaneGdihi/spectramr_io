@@ -2,7 +2,9 @@
 //! sources both draw under it, so it lives in the random-stream floor, below either.
 
 use super::super::core::error::Result;
+use super::super::core::meta::Meta;
 use super::super::core::refusal::Refusal;
+use super::replay::Replay;
 use super::{DrawId, Item, Stream};
 
 /// Where a sample's draws come from: a root seed (decimal, any size), the pass and the sample.
@@ -26,11 +28,38 @@ pub struct DrawScope {
     pub key: std::result::Result<DrawKey, Missing>,
     /// The subject's draw counter: the index of its next draw.
     pub draws: u64,
+    /// Values injected for this call's draws (empty unless the caller injects).
+    pub replay: Replay,
 }
 
 impl DrawScope {
     pub fn new(key: std::result::Result<DrawKey, Missing>, draws: u64) -> Self {
-        DrawScope { key, draws }
+        DrawScope {
+            key,
+            draws,
+            replay: Replay::default(),
+        }
+    }
+
+    pub fn with_replay(mut self, replay: Replay) -> Self {
+        self.replay = replay;
+        self
+    }
+
+    /// The value injected for draw `role` of `op`, standing for the draw `seed(op)` would take:
+    /// the counter advances by one when it is found, so both branches leave it in the same place.
+    /// Asking again for a consumed value is refused, never answered with `None`.
+    pub fn replayed(&mut self, op: &str, role: &str) -> Result<Option<&Meta>> {
+        let Some(value) = self.replay.take(op, role)? else {
+            return Ok(None);
+        };
+        self.draws += 1;
+        Ok(Some(value))
+    }
+
+    /// The end of the call: refuses the injected values nobody consumed.
+    pub fn finish(&self) -> Result<()> {
+        Ok(self.replay.check_consumed()?)
     }
 
     /// The seed of the next draw of `op` (`draws.stream_seed`, with its two refusals).
