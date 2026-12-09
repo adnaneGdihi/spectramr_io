@@ -71,6 +71,38 @@ fn bitwise_at_any_thread_count_and_phase_canonical() {
     }
 }
 
+/// `max |maps_mkl - maps|` (complex64 maps, magnitudes <= 1), MKL `zherk` + `zheevd` calibration
+/// against the hand-written Gram and eigh; measured 0 in this PR (the float64 differences do not
+/// survive the complex64 rounding), so the bound allows a few float32 ulps at magnitude 1.
+#[cfg(feature = "mkl")]
+const MKL_MAPS_TOL: f32 = 1e-6;
+
+#[cfg(feature = "mkl")]
+#[test]
+fn mkl_calibration_gives_the_hand_written_maps() {
+    use super::espirit::espirit_threads_native;
+    for (c, n, ks, acs) in [(3, 20, 4, 2..18), (16, 32, 6, 1..31)] {
+        let e = Espirit {
+            kernel_size: ks,
+            ..E
+        };
+        let k = kspace(c, n, n);
+        let (mut want, mut got) = (
+            vec![Complex::default(); c * n * n],
+            vec![Complex::default(); c * n * n],
+        );
+        let kn = espirit_threads_native(&k, (c, n, n), acs.clone(), acs.clone(), &e, &mut want, 4);
+        let km = espirit_threads(&k, (c, n, n), acs.clone(), acs, &e, &mut got, 4);
+        assert_eq!(km.unwrap(), kn.unwrap());
+        let d = got
+            .iter()
+            .zip(&want)
+            .fold(0f32, |m, (a, b)| m.max((a - b).norm()));
+        eprintln!("espirit {c} coils, kernel {ks}: max |maps diff| {d:.3e}");
+        assert!(d <= MKL_MAPS_TOL, "{d:e}");
+    }
+}
+
 #[test]
 fn one_coil_is_the_soft_weight_alone() {
     let (h, w) = (12, 12);
