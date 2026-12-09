@@ -10,6 +10,7 @@
 
 use super::super::core::refusal::Refusal;
 use super::super::sample::args::{Args, Opt, Spec};
+use super::project::acquired::AcquiredMeasurement as Acquired;
 use super::project::bookkeeping::EnsureSpatialConsistency as SpatialConsistency;
 use super::project::bookkeeping::{
     KSpaceToInput, NoOp, RefuseSpatialAugmentationOfPaddedSlice, StampAcquiredExtent,
@@ -27,11 +28,21 @@ use super::project::checks_b::{
 };
 use super::project::checks_c::{ComplementaryRepMaskingCheck, MetaTaskUndersampleCheck};
 use super::project::combine::CoilCombine;
+use super::project::compress::SvdCompression;
 use super::project::espirit_stage::EspiritSensitivity;
+use super::project::foreground::ForegroundMask;
+use super::project::hardware_unwarp::HardwareUnwarp as Unwarp;
 use super::project::kept::KeptMeasurementCheck;
+use super::project::kspace_norm::KSpaceNormalization;
+use super::project::layout::{ComplexToReal, CoordinateGrid};
 use super::project::mrf_spiral::MrfSpiral;
 use super::project::multi_echo::BundleMultiEcho as MultiEcho;
+use super::project::noise_gate::NoiseGate;
+use super::project::normalize::ImageNormalization;
 use super::project::resample_ref::ResampleToReference;
+use super::project::scout::ScoutAcquisition;
+use super::project::sync::PhysicsSynchronization as PhysicsSync;
+use super::project::truncation::KSpaceTruncation as Truncation;
 use super::project::whiten::CoilWhitening;
 use super::stage::artifacts::{Ghosting, RandomGhosting, RandomSpike, Spike};
 use super::stage::crop_pad::{Crop, CropOrPad, Pad};
@@ -200,28 +211,28 @@ stages! {
     "CoilDropout" => CoilDropout check CoilDropoutCheck,
     "CoilWhitening" => CoilWhitening check_shell (CoilWhiteningCheck, CoilWhitening),
     "CoilCombineTransform" => CoilCombineTransform check_shell (CoilCombineTransformCheck, CoilCombine),
-    "ImageNormalizationTransform" => ImageNormalizationTransform,
-    "KSpaceNormalizationTransform" => KSpaceNormalizationTransform,
-    "NoiseGateTransform" => NoiseGateTransform check NoiseGateTransformCheck,
+    "ImageNormalizationTransform" => ImageNormalizationTransform shell ImageNormalization,
+    "KSpaceNormalizationTransform" => KSpaceNormalizationTransform shell KSpaceNormalization,
+    "NoiseGateTransform" => NoiseGateTransform check_shell (NoiseGateTransformCheck, NoiseGate),
     "RetrospectiveImageUndersampling" => RetrospectiveImageUndersampling check RetrospectiveImageUndersamplingCheck,
-    "AcquiredMeasurement" => AcquiredMeasurement check AcquiredMeasurementCheck,
+    "AcquiredMeasurement" => AcquiredMeasurement check_shell (AcquiredMeasurementCheck, Acquired),
     "ESPIRiTSensitivityTransform" => ESPIRiTSensitivityTransform named_call (["acs_size", "kernel_size", "eigen_threshold", "keys", "strict", "cache_max_mb", "loader_chain"], EspiritSensitivity),
     "KeptMeasurementCheck" => KeptMeasurementCheck unit KeptMeasurementCheck,
-    "KSpaceTruncation" => KSpaceTruncation,
+    "KSpaceTruncation" => KSpaceTruncation shell Truncation,
     "PhysicsInformedMasking" => PhysicsInformedMasking,
-    "PhysicsSynchronization" => PhysicsSynchronization check PhysicsSynchronizationCheck,
-    "ScoutAcquisitionTransform" => ScoutAcquisitionTransform check ScoutAcquisitionTransformCheck,
-    "SVDCoilCompressionOnInput" => SVDCoilCompressionOnInput check SVDCoilCompressionOnInputCheck,
+    "PhysicsSynchronization" => PhysicsSynchronization check_shell (PhysicsSynchronizationCheck, PhysicsSync),
+    "ScoutAcquisitionTransform" => ScoutAcquisitionTransform check_shell (ScoutAcquisitionTransformCheck, ScoutAcquisition),
+    "SVDCoilCompressionOnInput" => SVDCoilCompressionOnInput check_shell (SVDCoilCompressionOnInputCheck, SvdCompression),
     "ComplementaryRepMasking" => ComplementaryRepMasking check ComplementaryRepMaskingCheck,
-    "ForegroundMaskExtractor" => ForegroundMaskExtractor,
+    "ForegroundMaskExtractor" => ForegroundMaskExtractor shell ForegroundMask,
     "PhaseShiftTransform" => PhaseShiftTransform,
     "TemporalFlipTransform" => TemporalFlipTransform,
     "FrameDropoutTransform" => FrameDropoutTransform,
     "SlabToChannel" => SlabToChannel,
     "SelectMiddleSlice" => SelectMiddleSlice,
-    "ComplexToRealTransform" => ComplexToRealTransform,
+    "ComplexToRealTransform" => ComplexToRealTransform shell ComplexToReal,
     "_EnsureMinimumSpatialSize" => EnsureMinimumSpatialSize,
-    "CoordinateGridTransform" => CoordinateGridTransform,
+    "CoordinateGridTransform" => CoordinateGridTransform shell CoordinateGrid,
     "RandomBrightness" => RandomBrightness,
     "RandomContrast" => RandomContrast,
     "RandomRicianNoise" => RandomRicianNoise,
@@ -230,7 +241,7 @@ stages! {
     "GraphEncodingTransform" => GraphEncodingTransform,
     "JointKSpaceImageRotation" => JointKSpaceImageRotation,
     "OperatorConsistentAugmentation" => OperatorConsistentAugmentation,
-    "HardwareUnwarp" => HardwareUnwarp,
+    "HardwareUnwarp" => HardwareUnwarp shell Unwarp,
     "SimulateULFFromQMaps" => SimulateULFFromQMaps names ["b0_source", "b0_target", "rho_map", "t1_map", "t2_map", "output_image", "render_target", "target_image", "beta", "gamma_t2", "tr", "te", "enable_noise", "enable_emi", "enable_gnl", "enable_maxwell", "run_seed"],
     "NonCartesianSimulationTransform" => NonCartesianSimulationTransform,
     "MRFSpiralTrajectorySimulation" => MRFSpiralTrajectorySimulation named_call (["schedule", "n_timepoints", "seed", "frames_per_input", "n_interleaves", "dcf_iterations"], MrfSpiral),
