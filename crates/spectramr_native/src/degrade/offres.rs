@@ -22,10 +22,11 @@
 //! (`Plan::bytes`), one grid `8 (2H)(2W)`, three sample vectors `8 M` and the segment indices.
 
 use super::super::core::error::{Error, Result};
+use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::nufft::{
     Geometry, Plan, adjoint_into, forward_into, image_to_grid, interp_at,
 };
-use super::super::masks::traj::{golden_angle_radial, linspace_f32, ramp_dcf};
+use super::super::masks::traj::{golden_angle_radial, ramp_dcf};
 use super::draws::Kind;
 use super::smooth::smooth_field;
 use super::{Applied, C32, Ctx, Opt};

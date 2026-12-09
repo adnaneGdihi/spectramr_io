@@ -203,7 +203,7 @@ fn trajectory_rasters_stay_on_the_grid_and_kappa_zero_is_a_line() {
     let (r, c) = traj::bin_indices(&t, 32, 24);
     assert!(r.iter().all(|&v| (0..32).contains(&v)) && c.iter().all(|&v| (0..24).contains(&v)));
     assert_eq!(
-        traj::linspace_f32(-1.0, 1.0, 5),
+        super::super::kernels::math::axis::linspace_f32(-1.0, 1.0, 5),
         [-1.0, -0.5, 0.0, 0.5, 1.0]
     );
     let tr = sle::traces(0.0, 8, &[0.3; 8]).unwrap();

@@ -24,7 +24,7 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::refusal::Refusal;
 use super::super::super::kernels::conv::dense::correlate3_zero_threads;
-use super::super::super::masks::traj::linspace_f32;
+use super::super::super::kernels::math::axis::linspace_f32;
 use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::pyrepr;

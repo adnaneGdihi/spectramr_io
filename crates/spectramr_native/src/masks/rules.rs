@@ -78,14 +78,6 @@ pub fn acs_window(h: usize, w: usize, f: f64) -> (Range<usize>, Range<usize>) {
     )
 }
 
-/// The centred window `[n // 2 - a // 2, + a)` of `a = min(k, n)` bins on an axis of `n`
-/// (`espirit_acs_window`, the kept-measurement check, `KSpaceTruncation`, `coils::compress::band`).
-pub fn centred(n: usize, k: usize) -> Range<usize> {
-    let a = k.min(n);
-    let start = n / 2 - a / 2;
-    start..start + a
-}
-
 /// `budget._apply_center_patch` on one `(h, w)` plane: the centred box of `fraction` of the
 /// area (clamped to `[0, 0.5]`) plus the DC bin; returns the owner's count.
 pub fn center_patch(mask: &mut [u8], h: usize, w: usize, fraction: f64) -> Result<usize> {
