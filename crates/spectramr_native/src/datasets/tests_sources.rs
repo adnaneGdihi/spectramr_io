@@ -7,6 +7,7 @@ use super::super::core::error::Error;
 use super::super::sample::Meta;
 use super::super::sample::args::{Spec, Ty};
 use super::family;
+use super::kinds::ALIASES;
 use super::options::{Options, opt, req};
 use super::sources::{SOURCES, Source, table_fault};
 
@@ -120,14 +121,14 @@ fn a_read_of_an_absent_or_undeclared_option_is_refused() {
 
 #[test]
 fn the_table_is_well_formed() {
-    assert_eq!(table_fault(SOURCES), None);
+    assert_eq!(table_fault(SOURCES, ALIASES), None);
     assert_eq!(SOURCES.len(), family::names().len());
 }
 
 #[test]
 fn a_source_declared_twice_is_a_fault() {
     let planted = [SOURCES[0], SOURCES[0]];
-    let fault = table_fault(&planted).expect("a duplicate name is a fault");
+    let fault = table_fault(&planted, &[]).expect("a duplicate name is a fault");
     assert!(
         fault.contains("flow_synthetic") && fault.contains("twice"),
         "{fault}"
@@ -140,7 +141,7 @@ fn a_spec_that_names_another_source_is_a_fault() {
         spec: SOURCES[1].spec,
         ..SOURCES[0]
     }];
-    assert!(table_fault(&planted).is_some_and(|f| f.contains("pde_burgers")));
+    assert!(table_fault(&planted, &[]).is_some_and(|f| f.contains("pde_burgers")));
 }
 
 #[test]
@@ -149,5 +150,5 @@ fn an_option_a_spec_lists_twice_is_a_fault() {
         spec: &TWICE,
         ..SOURCES[0]
     }];
-    assert!(table_fault(&planted).is_some_and(|f| f.contains("option \"a\" twice")));
+    assert!(table_fault(&planted, &[]).is_some_and(|f| f.contains("option \"a\" twice")));
 }
