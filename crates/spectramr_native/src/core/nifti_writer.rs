@@ -19,6 +19,7 @@
 use super::convert::swap_in_place;
 use super::dtype::DType;
 use super::error::{Error, Result};
+use super::names::{List, Names};
 use super::nifti::{MAGIC1, NIFTI1, code_of, parse_header};
 use super::nifti_qform::{Affine, qform};
 use super::publish::{BUF, put, write_err};
@@ -59,16 +60,14 @@ fn refused(dtype: DType) -> Error {
     }
 }
 
+const XYZ_UNITS: Names<u8> = Names::pairs(
+    &[("unknown", 0), ("meter", 1), ("mm", 2), ("micron", 3)],
+    "spatial unit {name:?} is not one of {legal}",
+    List::Plain,
+);
+
 fn xyz_code(units: Option<&str>) -> Result<u8> {
-    match units.unwrap_or("unknown") {
-        "unknown" => Ok(0),
-        "meter" => Ok(1),
-        "mm" => Ok(2),
-        "micron" => Ok(3),
-        u => Err(Error::Value(format!(
-            "spatial unit {u:?} is not one of unknown, meter, mm, micron"
-        ))),
-    }
+    Ok(XYZ_UNITS.parse(units.unwrap_or("unknown"))?)
 }
 
 fn set<const N: usize>(h: &mut [u8], at: usize, v: [u8; N]) {

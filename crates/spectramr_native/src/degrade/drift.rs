@@ -13,11 +13,19 @@
 //! `FFT_RTOL`. Peak memory: in place plus one `H W` complex factor table.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::names::{List, Names};
 use super::inputs::voxel_mm;
 use super::kspace::{Mul, Per, centred_freqs, ramp, through_kspace};
 use super::motion::shift_lines;
 use super::timing::line_times;
 use super::{Applied, C32, Ctx};
+
+// Parenthesised in the owner's order, no full stop: b0_geometric prints its own spelling.
+const SEQUENCE: Names<bool> = Names::pairs(
+    &[("spin_warp", false), ("epi", true)],
+    "sequence must be one of {legal}, got {name:?}",
+    List::Parens,
+);
 
 pub(super) fn b0_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     // The owner takes the geometry's voxel size and does not read it; required as every voxel op.
@@ -26,15 +34,7 @@ pub(super) fn b0_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     if bw.is_nan() || bw <= 0.0 {
         return Err(Error::Value(format!("bw_hz_per_px must be > 0, got {bw}")));
     }
-    let epi = match ctx.opt_str("sequence", "spin_warp")? {
-        "spin_warp" => false,
-        "epi" => true,
-        s => {
-            return Err(Error::Value(format!(
-                "sequence must be one of ('spin_warp', 'epi'), got {s:?}"
-            )));
-        }
-    };
+    let epi = SEQUENCE.parse(ctx.opt_str("sequence", "spin_warp")?)?;
     let esp = ctx.opt_given("esp_s")?;
     if let Some(e) = esp.filter(|e| e.is_nan() || *e <= 0.0) {
         return Err(Error::Value(format!("esp_s must be > 0, got {e}")));

@@ -53,7 +53,7 @@ pub enum Refusal {
     /// `ValueError`: `name` is not one of `legal`; `template` is the owner's sentence, with
     /// `{name:?}`, `{name}` and `{legal}` (rendered as `list`) filled in.
     UnknownName {
-        template: &'static str,
+        template: String,
         name: String,
         legal: Vec<String>,
         list: List,
@@ -79,9 +79,9 @@ pub enum Refusal {
 }
 
 impl Refusal {
-    pub fn unknown(template: &'static str, name: &str, legal: &[&str], list: List) -> Self {
+    pub fn unknown(template: &str, name: &str, legal: &[&str], list: List) -> Self {
         Refusal::UnknownName {
-            template,
+            template: template.to_owned(),
             name: name.to_owned(),
             legal: legal.iter().map(|s| (*s).to_owned()).collect(),
             list,
