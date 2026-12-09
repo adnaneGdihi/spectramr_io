@@ -21,9 +21,11 @@ use super::kspace::{Steps, fft2c, planes};
 use super::noise::sample_rms;
 use super::{Applied, C32, Ctx};
 
-pub(super) fn emi_burst(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let sigma_max = positive("sigma_max", ctx.opt("sigma_max", 0.5)?)?;
-    let f = positive("frac_max", ctx.opt("frac_max", 0.2)?)?;
+super::op::numbers!(Complex EmiBurst = "emi_burst" by emi_burst { sigma_max = 0.5, frac_max = 0.2 });
+
+fn emi_burst(o: &EmiBurst, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let sigma_max = positive("sigma_max", o.sigma_max)?;
+    let f = positive("frac_max", o.frac_max)?;
     if f > 1.0 {
         return Err(Error::Value(format!("frac_max must be <= 1, got {f:?}")));
     }

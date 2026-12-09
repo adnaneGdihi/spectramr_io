@@ -21,7 +21,7 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::core::refusal::{Class, Refusal};
 use super::super::super::kernels::fft::{Dir, FftReal, fft2c};
 use super::super::super::kernels::math::Real;
-use super::super::super::masks::rules::centred;
+use super::super::super::kernels::math::axis::centred;
 use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::pyrepr;

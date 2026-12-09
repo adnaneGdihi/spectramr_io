@@ -1,7 +1,7 @@
 //! Bounds a file's own length puts on what it may make the reader allocate.
 
+use super::dtype::Sample;
 use super::error::{Error, Result};
-use super::reader::Sample;
 use std::alloc::{Layout, alloc_zeroed};
 
 /// DEFLATE expands at most 1032:1, so `packed` compressed bytes cannot inflate past this.

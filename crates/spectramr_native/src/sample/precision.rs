@@ -79,6 +79,19 @@ pub struct PrecisionPlan {
 }
 
 impl PrecisionPlan {
+    /// The plan the option values `precision` and `compute` (a torch dtype name, or `None`) name:
+    /// the one reading of those two options, for a source's `Options` and a stage's `Args` alike.
+    pub fn named(precision: &str, compute: Option<&str>) -> Result<Self> {
+        let mode = Mode::parse(precision)?;
+        let compute = match compute {
+            None => None,
+            Some(n) => Some(DType::from_torch_name(n).ok_or_else(|| {
+                Error::Value(format!("compute dtype {n:?} is not a torch dtype"))
+            })?),
+        };
+        PrecisionPlan::new(mode, compute)
+    }
+
     /// `compute = None` is data-only use: f64 for double, f32 otherwise.
     pub fn new(mode: Mode, compute: Option<DType>) -> Result<Self> {
         let compute = compute.unwrap_or(if mode == Mode::Double {

@@ -21,9 +21,9 @@
 //! Peak memory: whole-array reductions hold `ceil(n / BLOCK)` float64 leaf sums (n / 512 bytes,
 //! 0.05 % of a float32 input); RSS holds nothing beyond its output.
 
+use super::super::super::core::dtype::Sample;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::limits::try_zeroed;
-use super::super::super::core::reader::Sample;
 use super::super::super::core::scoped_par;
 use super::super::select;
 use super::Real;

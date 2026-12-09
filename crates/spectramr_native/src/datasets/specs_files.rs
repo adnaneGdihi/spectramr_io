@@ -109,3 +109,30 @@ pub const FMRI_VOLUME_HEAD: &[Head] = &[Head {
     ],
     per_arm: &[],
 }];
+
+/// `load_grayscale_png`'s `/ 255` into the plan's float, on every role including the lesion map.
+pub const PNG_PAIRED_HEAD: &[Head] = &[Head {
+    stage: "FixedScale",
+    options: &[("precision", "precision"), ("compute", "compute")],
+    fixed: &[
+        ("keys", Fixed::Texts(&["input", "target", "lesion"])),
+        ("divisor", Fixed::Float(255.0)),
+    ],
+    per_arm: &[],
+}];
+
+/// The maps min-max scaled when `units` is `normalized`, then `target` as the maps concatenated.
+pub const QUANTITATIVE_HEAD: &[Head] = &[
+    Head {
+        stage: "UnitRange",
+        options: &[("keys", "target_maps"), ("units", "units")],
+        fixed: &[],
+        per_arm: &[],
+    },
+    Head {
+        stage: "ConcatRole",
+        options: &[("keys", "target_maps")],
+        fixed: &[("into", Fixed::Text("target"))],
+        per_arm: &[],
+    },
+];

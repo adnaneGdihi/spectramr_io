@@ -10,7 +10,7 @@
 //! Built from the shells' `_plane_options`. Peak memory: one output image at a time.
 
 use super::super::super::core::error::{Error, Result};
-use super::super::super::core::refusal::Refusal;
+use super::super::super::core::refusal::{Class, Refusal};
 use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::image::{Domain, Image, Kind};
@@ -69,8 +69,13 @@ impl StageSpec for PhaseShift {
     };
 
     fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        // A negative value would wrap the draw span `2 m + 1`; the owner refuses it at construction.
+        let max_shift = a.int("max_shift")?;
+        if max_shift < 0 {
+            return Err(Refusal::owner(Class::Value, "max_shift must be >= 0"));
+        }
         Ok(PhaseShift {
-            max_shift: a.int("max_shift")?,
+            max_shift,
             keys: keys_of(a)?,
             include_zero: a.flag("include_zero")?,
         })
@@ -221,5 +226,39 @@ impl Stage for FrameDropout {
         let m = keep.into_iter().map(Meta::Bool).collect();
         s.insert("frame_dropout_mask".into(), Entry::Meta(Meta::List(m)));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn built(max_shift: i64) -> std::result::Result<PhaseShift, Refusal> {
+        let given = vec![
+            ("max_shift".to_owned(), Meta::Int(max_shift)),
+            (
+                "image_keys".to_owned(),
+                Meta::List(vec![Meta::Str("input".into())]),
+            ),
+            ("include_zero".to_owned(), Meta::Bool(true)),
+        ];
+        PhaseShift::build(&Args::new(&PhaseShift::SPEC, &given)?)
+    }
+
+    #[test]
+    fn a_negative_max_shift_is_refused_with_the_owners_text() {
+        for m in [-1, i64::MIN] {
+            match built(m) {
+                Err(Refusal::Owner {
+                    class: Class::Value,
+                    text,
+                }) => assert_eq!(text, "max_shift must be >= 0"),
+                Err(e) => panic!("max_shift={m}: wrong refusal {e}"),
+                Ok(_) => panic!("max_shift={m} was accepted"),
+            }
+        }
+        for m in [0, 1, 4] {
+            assert_eq!(built(m).map(|p| p.max_shift).ok(), Some(m));
+        }
     }
 }

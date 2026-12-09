@@ -2,8 +2,9 @@
 //! `degrade_table` and `degrade_twin_defaults`. `x` is the loader's canonical `(slices, C, PE, RO)`, complex64 or float32;
 //! `out` has its shape and dtype and does not overlap it. The GIL is released around the kernel.
 
+use super::super::core::meta::Meta;
 use super::super::core::names::named;
-use super::super::degrade::{self, Call, Data, DataMut, Draws, Opt, Pool, Source, Status};
+use super::super::degrade::{self, Call, Data, DataMut, Draws, Pool, Source, Status};
 use super::degrade_inputs::inputs_of;
 use super::plane::{dtype_name, err, no_overlap, shape_of, threads_of};
 use num_complex::Complex;
@@ -13,27 +14,27 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt, PyList, PyTuple};
 use std::collections::HashMap;
 
-fn opt_of(name: &str, v: &Bound<'_, PyAny>) -> PyResult<Opt> {
+fn opt_of(name: &str, v: &Bound<'_, PyAny>) -> PyResult<Meta> {
     Ok(if v.is_none() {
-        Opt::Null
+        Meta::None
     } else if let Ok(s) = v.extract::<String>() {
-        Opt::Str(s)
+        Meta::Str(s)
     } else if let Ok(b) = v.cast::<PyBool>() {
-        Opt::Bool(b.is_true())
+        Meta::Bool(b.is_true())
     } else if v.is_instance_of::<PyInt>()
         && let Ok(i) = v.extract::<i64>()
     {
-        Opt::Int(i)
+        Meta::Int(i)
     } else if v.cast::<PyList>().is_ok() || v.cast::<PyTuple>().is_ok() {
         let items: Vec<Bound<'_, PyAny>> = v.extract()?;
-        Opt::List(
+        Meta::Tuple(
             items
                 .iter()
                 .map(|e| opt_of(name, e))
                 .collect::<PyResult<_>>()?,
         )
     } else {
-        Opt::Num(v.extract::<f64>().map_err(|_| {
+        Meta::Float(v.extract::<f64>().map_err(|_| {
             PyTypeError::new_err(format!(
                 "option {name:?} must be a number, a string, a bool or None"
             ))
@@ -43,7 +44,7 @@ fn opt_of(name: &str, v: &Bound<'_, PyAny>) -> PyResult<Opt> {
 
 /// The axis kwargs of a call as the kernels read them: numbers, strings, bools, ints, lists and
 /// `None`.
-pub(super) fn opts_of(options: Option<&Bound<'_, PyDict>>) -> PyResult<Vec<(String, Opt)>> {
+pub(super) fn opts_of(options: Option<&Bound<'_, PyDict>>) -> PyResult<Vec<(String, Meta)>> {
     let mut opts = Vec::new();
     for (k, v) in options.into_iter().flat_map(|d| d.iter()) {
         let name = k.extract::<String>()?;
@@ -189,7 +190,7 @@ fn degrade_seed(source: &str, axis: &str, master_seed: i128) -> PyResult<u64> {
     degrade::axis_seed(Source::parse(source).map_err(err)?, axis, master_seed).map_err(err)
 }
 
-/// Every `(source, axis, status)`, status `"ported"`, `"refused"` or `"planned:<family>"`.
+/// Every `(source, axis, status)`, status `"ported"` or `"refused"`.
 #[pyfunction]
 fn degrade_table() -> Vec<(&'static str, &'static str, String)> {
     [Source::Registry, Source::Core, Source::Twin]
@@ -199,7 +200,6 @@ fn degrade_table() -> Vec<(&'static str, &'static str, String)> {
                 let st = match degrade::status(s, n) {
                     Some(Status::Ported) => "ported".to_owned(),
                     Some(Status::Refused) => "refused".to_owned(),
-                    Some(Status::Planned(f)) => format!("planned:{f}"),
                     None => unreachable!("names come from the table"),
                 };
                 (s.label(), n, st)

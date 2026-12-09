@@ -90,14 +90,13 @@ pub fn plane_table() -> Vec<Row> {
     for l in degrade::listing() {
         let status = match l.status {
             DegradeStatus::Ported => Status::Served,
-            DegradeStatus::Planned(_) => Status::Planned,
             DegradeStatus::Refused => Status::Refused,
         };
         out.push(Row {
             area: "degrade",
             kind: format!("{}/{}", l.source.label(), l.name),
             status,
-            options: Some(owned(l.opts)),
+            options: Some(owned(&l.opts)),
             required: Vec::new(),
             reason: l.reason,
         });

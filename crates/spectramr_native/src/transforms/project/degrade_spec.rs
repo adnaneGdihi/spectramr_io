@@ -1,10 +1,10 @@
 //! The typed builds of the degrade-backed project stages, `DigitalTwinDegradation` and
-//! `Sim2RankDegradationTransform`: the shell's `_plane_options` read into the kernels' `Opt`
-//! values, and the owner's constructor checks the binding ran, with their classes and texts.
+//! `Sim2RankDegradationTransform`: the shell's `_plane_options` read into the kernels'
+//! options, and the owner's constructor checks the binding ran, with their classes and texts.
 
 use super::super::super::core::meta::Meta;
 use super::super::super::core::refusal::{Class, Refusal};
-use super::super::super::degrade::{self, Opt, Source, TwinPlan};
+use super::super::super::degrade::{self, Source, TwinPlan};
 use super::super::super::sample::args::{Args, Opt as Option_, Spec, Ty};
 use super::super::super::sample::layout::PeAxis;
 use super::super::stage::StageSpec;
@@ -15,32 +15,25 @@ use super::sim2rank::{Sim2Rank, TAG as S2R};
 
 type Refused<T> = std::result::Result<T, Refusal>;
 
-/// One kwarg as the degrade kernels read it; anything else is the binding's `TypeError`.
-pub(super) fn opt_of(name: &str, m: &Meta) -> Refused<Opt> {
-    Ok(match m {
-        Meta::None => Opt::Null,
-        Meta::Str(s) => Opt::Str(s.clone()),
-        Meta::Bool(b) => Opt::Bool(*b),
-        Meta::Int(i) => Opt::Int(*i),
-        Meta::Float(x) => Opt::Num(*x),
-        Meta::List(v) | Meta::Tuple(v) => {
-            Opt::List(v.iter().map(|e| opt_of(name, e)).collect::<Refused<_>>()?)
-        }
-        _ => {
-            return Err(Refusal::owner(
-                Class::Type,
-                format!("option {name:?} must be a number, a string, a bool or None"),
-            ));
-        }
-    })
+/// One kwarg as the degrade kernels read it (a number, a string, a bool, `None`, or a list of
+/// those); anything else is the binding's `TypeError`.
+fn checked(name: &str, m: &Meta) -> Refused<()> {
+    match m {
+        Meta::None | Meta::Str(_) | Meta::Bool(_) | Meta::Int(_) | Meta::Float(_) => Ok(()),
+        Meta::List(v) | Meta::Tuple(v) => v.iter().try_for_each(|e| checked(name, e)),
+        Meta::Map(_) | Meta::Floats { .. } => Err(Refusal::owner(
+            Class::Type,
+            format!("option {name:?} must be a number, a string, a bool or None"),
+        )),
+    }
 }
 
 /// A dict option read as named kwargs, in the dict's order.
-pub(super) fn opts_of(a: &Args<'_>, k: &'static str) -> Refused<Vec<(String, Opt)>> {
+pub(super) fn opts_of(a: &Args<'_>, k: &'static str) -> Refused<Vec<(String, Meta)>> {
     match a.value(k)? {
         Meta::Map(kv) => kv
             .iter()
-            .map(|(n, v)| Ok((n.clone(), opt_of(n, v)?)))
+            .map(|(n, v)| checked(n, v).map(|()| (n.clone(), v.clone())))
             .collect(),
         _ => Err(a.wrong_value(k)),
     }
