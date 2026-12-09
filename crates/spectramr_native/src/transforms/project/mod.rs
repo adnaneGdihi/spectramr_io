@@ -50,12 +50,14 @@ pub mod non_cartesian;
 pub mod normalize;
 pub mod operator_consistent;
 pub mod operator_sim;
+pub mod operator_spec;
 pub mod phase_residual;
 pub mod physics_mask;
 pub mod qmap_ulf;
 pub mod qmap_ulf_draws;
 pub mod rep_draw;
 pub mod rep_masking;
+pub mod rep_spec;
 pub mod resample_ref;
 pub mod resolution;
 pub mod scout;
@@ -66,6 +68,7 @@ pub mod smart_geometric;
 pub mod sync;
 pub mod temporal;
 pub mod truncation;
+pub mod ulf_spec;
 pub mod undersample;
 pub mod whiten;
 
@@ -101,6 +104,10 @@ mod tests_replay_cases;
 mod tests_replay_cases_b;
 #[cfg(test)]
 mod tests_replay_cases_c;
+#[cfg(test)]
+mod tests_replay_cases_d;
+#[cfg(test)]
+mod tests_replaying;
 #[cfg(test)]
 mod tests_sim2rank;
 #[cfg(test)]

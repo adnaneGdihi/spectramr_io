@@ -14,8 +14,9 @@
 //! FFT). Equivalence given the owner's draws: within `ULF_RTOL` 1e-6 of each render's peak (the
 //! FFT pair, libm against SLEEF, the tone `einsum`'s order), parity test. Draws
 //! (`qmap_ulf_draws`): Philox streams keyed as the owner's `per_sample_generator`
-//! `(run_seed, file_id, slice_index)`, equal in distribution only; `given` injects, per render,
-//! the owner's real and imaginary normals `(Z, C, X Y)` and tone uniforms `(Z, X J + C J)`. The
+//! `(run_seed, file_id, slice_index)`, equal in distribution only; for parity, per render, the
+//! owner's real and imaginary normals `(Z, C, X Y)` and tone uniforms `(Z, X J + C J)` replay as
+//! `SimulateULFFromQMaps.draws` (built by `ulf_spec`). The
 //! owner records no draw, nor does the stage. The elementwise steps run in parallel over planes
 //! and the FFT is threaded; the bytes do not depend on the thread count.
 //! Peak memory: the three maps in float32, one complex render `(Z, C, X, Y)` and its magnitude.
@@ -62,8 +63,6 @@ pub struct QmapUlf {
     /// `(frequency Hz, amplitude)` of each EMI tone.
     pub emi: Vec<(f64, f64)>,
     pub run_seed: Option<i64>,
-    /// The owner's draws (parity), one per render.
-    pub given: Option<Vec<UlfDraws>>,
 }
 
 /// `working(map)`: its values in float32 (the owner's errors for complex and held dtypes).
@@ -227,7 +226,10 @@ impl Stage for QmapUlf {
             }
         }
         let st = StageCtx::per_sample_stream(s, NAME, self.run_seed, None)?;
-        if self.enable_noise && self.given.is_none() {
+        let given: Option<Vec<UlfDraws>> = ctx
+            .replayed_as::<Vec<(Vec<f32>, Vec<f32>, Vec<f32>)>>(CLASS, "draws", 0)?
+            .map(|v| (v.into_iter().map(|(re, im, u)| UlfDraws { re, im, u })).collect());
+        if self.enable_noise && given.is_none() {
             ctx.open(CLASS)?;
         }
         let n = c * x * y * z;
@@ -244,7 +246,7 @@ impl Stage for QmapUlf {
         let mut out = Vec::with_capacity(fields.len());
         for (r, (key, b0)) in fields.into_iter().enumerate() {
             let noise = if self.enable_noise {
-                Some(Noise::of(self.given.as_deref(), st, r, n, nu)?)
+                Some(Noise::of(given.as_deref(), st, r, n, nu)?)
             } else {
                 None
             };

@@ -35,6 +35,9 @@ use super::project::kept::KeptMeasurementCheck;
 use super::project::lesion::SyntheticLesion;
 use super::project::marker::SyntheticMarker;
 use super::project::motion_blur::MotionBlur;
+use super::project::operator_consistent::OperatorConsistent;
+use super::project::qmap_ulf::QmapUlf;
+use super::project::rep_masking::ComplementaryRepMasking as ComplementaryRepMaskingStage;
 use super::project::resample_ref::ResampleToReference;
 use super::project::resolution::ResolutionDegradation as ResolutionStage;
 use super::project::sim2rank::Sim2Rank;
@@ -225,7 +228,7 @@ stages! {
     "PhysicsSynchronization" => PhysicsSynchronization check PhysicsSynchronizationCheck,
     "ScoutAcquisitionTransform" => ScoutAcquisitionTransform check ScoutAcquisitionTransformCheck,
     "SVDCoilCompressionOnInput" => SVDCoilCompressionOnInput check SVDCoilCompressionOnInputCheck,
-    "ComplementaryRepMasking" => ComplementaryRepMasking check ComplementaryRepMaskingCheck,
+    "ComplementaryRepMasking" => ComplementaryRepMasking check_call (ComplementaryRepMaskingCheck, ComplementaryRepMaskingStage),
     "ForegroundMaskExtractor" => ForegroundMaskExtractor,
     "PhaseShiftTransform" => PhaseShiftTransform call PhaseShift,
     "TemporalFlipTransform" => TemporalFlipTransform call TemporalFlip,
@@ -242,9 +245,9 @@ stages! {
     "SyntheticLesionTransform" => SyntheticLesionTransform listed (["lesion_type", "n_lesions", "radius_voxels", "intensity_jitter", "keys", "require_tissue_params", "seed", "run_seed"], SyntheticLesion),
     "GraphEncodingTransform" => GraphEncodingTransform,
     "JointKSpaceImageRotation" => JointKSpaceImageRotation call JointRotation,
-    "OperatorConsistentAugmentation" => OperatorConsistentAugmentation,
+    "OperatorConsistentAugmentation" => OperatorConsistentAugmentation call OperatorConsistent,
     "HardwareUnwarp" => HardwareUnwarp,
-    "SimulateULFFromQMaps" => SimulateULFFromQMaps names ["b0_source", "b0_target", "rho_map", "t1_map", "t2_map", "output_image", "render_target", "target_image", "beta", "gamma_t2", "tr", "te", "enable_noise", "enable_emi", "enable_gnl", "enable_maxwell", "run_seed"],
+    "SimulateULFFromQMaps" => SimulateULFFromQMaps listed (["b0_source", "b0_target", "rho_map", "t1_map", "t2_map", "output_image", "render_target", "target_image", "beta", "gamma_t2", "tr", "te", "enable_noise", "enable_emi", "enable_gnl", "enable_maxwell", "run_seed"], QmapUlf),
     "NonCartesianSimulationTransform" => NonCartesianSimulationTransform,
     "MRFSpiralTrajectorySimulation" => MRFSpiralTrajectorySimulation names ["schedule", "n_timepoints", "seed", "frames_per_input", "n_interleaves", "dcf_iterations"],
     "BundleMultiEcho" => BundleMultiEcho names ["echoes", "compute", "te_len", "validate"],

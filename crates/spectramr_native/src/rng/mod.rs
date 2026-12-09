@@ -16,6 +16,7 @@ pub mod draw;
 pub mod id;
 pub mod normal;
 pub mod replay;
+mod replay_shapes;
 pub mod scope;
 pub mod seed;
 pub mod stream;
