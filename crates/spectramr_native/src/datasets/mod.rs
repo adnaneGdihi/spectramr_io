@@ -53,10 +53,8 @@ pub mod kspace_volume;
 pub mod m4raw;
 pub mod m4raw_cross;
 pub mod m4raw_draw;
-pub mod m4raw_nullspace;
 pub mod m4raw_registration;
 pub mod m4raw_rep_triplet;
-pub mod m4raw_split;
 pub mod m4raw_stores;
 pub mod m4raw_target;
 pub mod m4raw_triplet;
@@ -108,6 +106,8 @@ mod tests_heads_faults;
 mod tests_kinds;
 #[cfg(test)]
 mod tests_kinds_table;
+#[cfg(test)]
+mod tests_m4raw_measured;
 #[cfg(test)]
 mod tests_m4raw_memo;
 #[cfg(test)]

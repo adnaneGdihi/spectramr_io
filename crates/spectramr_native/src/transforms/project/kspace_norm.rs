@@ -4,9 +4,8 @@
 //! `kernels::norm::robust` and [`ScaleSpec`](super::kspace_scale).
 //!
 //! The reference is `select_reference` (`:968`): under `target`, `kspace`, `target`, `input` in
-//! that order, else the first image that is neither `kspace_source` nor `input_measured`; under
-//! `input`, `input_measured` when present, else `input`. `input_measured` is read for the scale
-//! and removed. `kspace_source` takes its own scale. The stamps are the owner's: `kspace_scale`
+//! that order, else the first image that is not `kspace_source`; under `input`, `input`.
+//! `kspace_source` takes its own scale. The stamps are the owner's: `kspace_scale`
 //! a 0-d float32 tensor, then `kspace_log_scaled` and `kspace_normalized` booleans.
 //! Data keep their dtype; float32 divided by the float32 scale, complex as torch divides it by a
 //! real scalar (`kernels::norm::divide`). Peak memory per image: the output, one copy of it under
@@ -39,7 +38,6 @@ const KSPACE_KEYS: [&str; 11] = [
 ];
 const TARGET_FIRST: [&str; 3] = ["kspace", "target", "input"];
 const SOURCE: &str = "kspace_source";
-const MEASURED: &str = "input_measured";
 
 pub struct KSpaceNormalization {
     pub scale: ScaleSpec,
@@ -51,25 +49,23 @@ impl KSpaceNormalization {
     fn reference(&self, available: &[String]) -> Result<String> {
         let has = |k: &str| available.iter().any(|a| a == k);
         if self.input_reference {
-            return match [MEASURED, "input"].into_iter().find(|k| has(k)) {
-                Some(k) => Ok(k.to_string()),
-                None => {
-                    let mut sorted = available.to_vec();
-                    sorted.sort();
-                    Err(Error::Key(format!(
-                        "[KSpaceNormalizationTransform] data.processing.kspace_scale_reference \
-                         is 'input', but the subject carries no 'input' k-space image (k-space \
-                         images: {}). Serve an input or declare kspace_scale_reference: target.",
-                        pyrepr::list(&sorted)
-                    )))
-                }
-            };
+            if has("input") {
+                return Ok("input".to_string());
+            }
+            let mut sorted = available.to_vec();
+            sorted.sort();
+            return Err(Error::Key(format!(
+                "[KSpaceNormalizationTransform] data.processing.kspace_scale_reference \
+                 is 'input', but the subject carries no 'input' k-space image (k-space \
+                 images: {}). Serve an input or declare kspace_scale_reference: target.",
+                pyrepr::list(&sorted)
+            )));
         }
         if let Some(k) = TARGET_FIRST.into_iter().find(|k| has(k)) {
             return Ok(k.to_string());
         }
         (available.iter())
-            .find(|k| *k != SOURCE && *k != MEASURED)
+            .find(|k| *k != SOURCE)
             .cloned()
             .ok_or_else(|| {
                 Error::Key(format!(
@@ -143,16 +139,8 @@ impl Stage for KSpaceNormalization {
         if names.is_empty() {
             return Ok(());
         }
-        let measured = s.contains(MEASURED);
-        let mut available = names.clone();
-        if measured {
-            available.push(MEASURED.into());
-        }
-        let reference = self.reference(&available)?;
+        let reference = self.reference(&names)?;
         let scale = self.scale.of(s.image(&reference)?.data(), t)?;
-        if measured {
-            s.remove(MEASURED)?;
-        }
         s.insert_array("kspace_scale", Array::owned(&[], vec![scale])?, false);
         let log = self.scale.log_scaling;
         s.insert("kspace_log_scaled".into(), Entry::Meta(Meta::Bool(log)));
