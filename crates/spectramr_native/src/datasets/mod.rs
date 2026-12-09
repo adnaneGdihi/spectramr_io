@@ -56,6 +56,7 @@ pub mod m4raw_draw;
 pub mod m4raw_memo;
 pub mod m4raw_nullspace;
 pub mod m4raw_rep_triplet;
+pub mod m4raw_served;
 pub mod m4raw_split;
 pub mod m4raw_stores;
 pub mod m4raw_target;
