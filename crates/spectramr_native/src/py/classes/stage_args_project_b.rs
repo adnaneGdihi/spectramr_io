@@ -176,6 +176,18 @@ pub fn stage<'py>(
 pub fn check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> {
     let float = options.py().import("builtins")?.getattr("float")?;
     match checked(kind) {
+        Some(K::MetaTaskUndersample) => {
+            knobs(kind, options)?;
+            let a = get(options, "acceleration")?;
+            let number = !a.is_instance_of::<pyo3::types::PyBool>()
+                && a.extract::<f64>().is_ok_and(f64::is_finite);
+            if !(a.is_none() || number) {
+                return Err(PyValueError::new_err(format!(
+                    "MetaTaskUndersample acceleration must be a finite number or None, got {}.",
+                    a.repr()?
+                )));
+            }
+        }
         Some(K::ComplementaryRepMasking) => {
             knobs(kind, options)?;
             let mode = get(options, "mode")?;
