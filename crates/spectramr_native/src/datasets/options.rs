@@ -7,12 +7,11 @@
 //! `Args` has no typed read for a float, a list of numbers or a `None`-able int and text; those
 //! reads go through `raw`, which `Args` records as read.
 
-use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::refusal::{Class, Refusal};
 use super::super::sample::Meta;
 use super::super::sample::args::{Args, Opt, Spec, Ty};
-use super::super::sample::precision::{Mode, PrecisionPlan};
+use super::super::sample::precision::PrecisionPlan;
 use std::cell::RefCell;
 
 /// An option a family reads on every build.
@@ -181,14 +180,7 @@ impl<'a> Options<'a> {
 
     /// `precision` (a mode) and `compute` (a torch dtype name, or `None`).
     pub fn precision(&self) -> Result<PrecisionPlan> {
-        let mode = Mode::parse(self.text("precision")?)?;
-        let compute = match self.maybe_text("compute")? {
-            None => None,
-            Some(n) => Some(DType::from_torch_name(n).ok_or_else(|| {
-                Error::Value(format!("compute dtype {n:?} is not a torch dtype"))
-            })?),
-        };
-        PrecisionPlan::new(mode, compute)
+        PrecisionPlan::named(self.text("precision")?, self.maybe_text("compute")?)
     }
 
     /// Raises on a name `given` asked about that the spec lacks, then on any option no read asked

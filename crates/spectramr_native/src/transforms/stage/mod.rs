@@ -14,6 +14,7 @@
 pub mod artifacts;
 mod artifacts_spec;
 pub mod chain;
+pub mod concat_role;
 pub mod crop_pad;
 pub mod filters;
 pub mod flip;
@@ -22,12 +23,15 @@ pub mod intensity;
 pub mod normalize_spec;
 pub mod resample;
 pub mod resample_spec;
+pub mod source_scale;
 pub mod spatial_spec;
 pub mod warp;
 pub mod warp_spec;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_source_heads;
 #[cfg(test)]
 mod tests_tokens;
 

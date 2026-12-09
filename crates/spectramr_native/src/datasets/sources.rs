@@ -66,7 +66,8 @@ sources! {
     "m4raw_group" => Make::By(&super::kinds::M4RAW_GROUP), m::M4RAW_GROUP, NOTHING_PLANNED;
     "slice_npy" => One(build::<super::slice_npy::SliceNpy>), f::SLICE_NPY,
         Some(&super::planned::SLICE);
-    "png_paired" => One(build::<super::png_pair::PngPair>), f::PNG_PAIRED, NOTHING_PLANNED;
+    "png_paired" => One(build::<super::png_pair::PngPair>), f::PNG_PAIRED, NOTHING_PLANNED,
+        head f::PNG_PAIRED_HEAD;
     "bart_kspace" => One(build::<super::bart::Bart>), f::BART_KSPACE,
         Some(&super::planned::BART);
     "synthetic" => One(build::<super::synthetic::Synthetic>), s::SYNTHETIC, NOTHING_PLANNED;
@@ -76,7 +77,8 @@ sources! {
     "unpaired_domain" => One(build::<super::unpaired::Unpaired>), f::UNPAIRED_DOMAIN,
         Some(&super::planned::UNPAIRED_DOMAIN);
     "quantitative" => One(build::<super::quantitative::Quantitative>), f::QUANTITATIVE,
-        NOTHING_PLANNED;
+        NOTHING_PLANNED,
+        head f::QUANTITATIVE_HEAD;
     "preprocessed" => One(build::<super::preprocessed::Preprocessed>), f::PREPROCESSED,
         NOTHING_PLANNED;
     "meta_eval_clean_refs" => One(build::<super::clean_refs::CleanRefs>),
