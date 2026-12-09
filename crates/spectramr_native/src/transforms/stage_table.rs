@@ -24,6 +24,7 @@ use super::super::project::coils_spec::{CoilDropoutStage, CoilSubsetStage};
 use super::super::project::combine_spec::CoilStage;
 use super::super::project::compress::SvdCompression;
 use super::super::project::digital_twin::DigitalTwin;
+use super::super::project::double_angle_b1::DoubleAngleB1;
 use super::super::project::espirit_stage::EspiritSensitivity;
 use super::super::project::foreground::ForegroundMask;
 use super::super::project::graph_encoding::GraphEncoding;
@@ -117,6 +118,7 @@ stages! {
     "CoilDropout" => check_call (CoilDropoutCheck, CoilDropoutStage),
     "CoilWhitening" => check_shell (CoilWhiteningCheck, CoilWhitening),
     "CoilCombineTransform" => check_shell (CoilCombineTransformCheck, CoilStage),
+    "DoubleAngleB1" => built DoubleAngleB1,
     "ImageNormalizationTransform" => shell ImageNormalization,
     "KSpaceNormalizationTransform" => shell KSpaceNormalization,
     "NoiseGateTransform" => check_shell (NoiseGateTransformCheck, NoiseGate),
