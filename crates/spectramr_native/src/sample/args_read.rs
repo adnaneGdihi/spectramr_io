@@ -90,6 +90,18 @@ impl<'a> Args<'a> {
         })
     }
 
+    /// The number `k` when given, a Python `bool` read as 0 or 1 (`bool` is an `int` to the
+    /// degradation owners). Only the degrade specs read this; every other stage refuses a bool.
+    pub fn number_or_bool(&self, k: &'static str) -> Result<Option<f64>, Refusal> {
+        match self.optional(k)? {
+            None => Ok(None),
+            Some(Meta::Int(i)) => Ok(Some(*i as f64)),
+            Some(Meta::Float(x)) => Ok(Some(*x)),
+            Some(Meta::Bool(b)) => Ok(Some(f64::from(u8::from(*b)))),
+            Some(v) => Err(Self::wrong(self.spec, k, v, Ty::Number)),
+        }
+    }
+
     pub fn float(&self, k: &'static str) -> Result<f64, Refusal> {
         self.typed(k, Ty::Float, |v| match v {
             Meta::Float(x) => Some(*x),
