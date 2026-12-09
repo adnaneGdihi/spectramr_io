@@ -73,7 +73,8 @@ sources! {
     "m4raw_repetition_triplet" => super::m4raw_rep_triplet::RepTriplet,
         m::M4RAW_REPETITION_TRIPLET, NOTHING_PLANNED;
     "slice_npy" => super::slice_npy::SliceNpy, f::SLICE_NPY, Some(&super::planned::SLICE);
-    "png_paired" => super::png_pair::PngPair, f::PNG_PAIRED, NOTHING_PLANNED;
+    "png_paired" => super::png_pair::PngPair, f::PNG_PAIRED, NOTHING_PLANNED,
+        head f::PNG_PAIRED_HEAD;
     "bart_kspace" => super::bart::Bart, f::BART_KSPACE, Some(&super::planned::BART);
     "synthetic" => super::synthetic::Synthetic, s::SYNTHETIC, NOTHING_PLANNED;
     "kspace_volume" => super::kspace_volume::KspaceVolume, f::KSPACE_VOLUME, NOTHING_PLANNED;
@@ -82,7 +83,8 @@ sources! {
     "cine" => super::cine::Cine, f::CINE, NOTHING_PLANNED;
     "unpaired_domain" => super::unpaired::Unpaired, f::UNPAIRED_DOMAIN,
         Some(&super::planned::UNPAIRED_DOMAIN);
-    "quantitative" => super::quantitative::Quantitative, f::QUANTITATIVE, NOTHING_PLANNED;
+    "quantitative" => super::quantitative::Quantitative, f::QUANTITATIVE, NOTHING_PLANNED,
+        head f::QUANTITATIVE_HEAD;
     "preprocessed" => super::preprocessed::Preprocessed, f::PREPROCESSED, NOTHING_PLANNED;
     "meta_eval_clean_refs" => super::clean_refs::CleanRefs, f::META_EVAL_CLEAN_REFS,
         Some(&super::planned::META_EVAL_CLEAN_REFS);

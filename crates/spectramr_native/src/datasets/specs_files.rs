@@ -3,6 +3,7 @@
 //! `Args` has no type for (lists of numbers, floats), which `Options` checks at the read.
 
 use super::super::sample::args::{Spec, Ty};
+use super::heads::{Fixed, Head};
 use super::options::{COMPUTE, MAYBE_INT, PRECISION, opt, req};
 
 pub const UNIVERSAL_FASTMRI_H5: Spec = Spec {
@@ -114,3 +115,27 @@ pub const META_EVAL_CLEAN_REFS: Spec = Spec {
     name: "meta_eval_clean_refs",
     options: &[],
 };
+
+/// `load_grayscale_png`'s `/ 255` into the plan's float, on every role including the lesion map.
+pub const PNG_PAIRED_HEAD: &[Head] = &[Head {
+    stage: "FixedScale",
+    options: &[("precision", "precision"), ("compute", "compute")],
+    fixed: &[
+        ("keys", Fixed::Texts(&["input", "target", "lesion"])),
+        ("divisor", Fixed::Float(255.0)),
+    ],
+}];
+
+/// The maps min-max scaled when `units` is `normalized`, then `target` as the maps concatenated.
+pub const QUANTITATIVE_HEAD: &[Head] = &[
+    Head {
+        stage: "UnitRange",
+        options: &[("keys", "target_maps"), ("units", "units")],
+        fixed: &[],
+    },
+    Head {
+        stage: "ConcatRole",
+        options: &[("keys", "target_maps")],
+        fixed: &[("into", Fixed::Text("target"))],
+    },
+];
