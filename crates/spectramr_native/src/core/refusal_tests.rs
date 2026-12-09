@@ -2,7 +2,7 @@ use super::super::error::Error;
 use super::{Class, Refusal, samples};
 
 /// `(variant, exception class, text)` of each sample, as the binding and the owners print them.
-const EXPECTED: [(&str, &str, &str); 8] = [
+const EXPECTED: [(&str, &str, &str); 9] = [
     ("UnknownName", "ValueError", "\"x\" not in ['a', 'b']"),
     (
         "Option",
