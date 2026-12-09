@@ -30,10 +30,10 @@ use super::project::kept::KeptMeasurementCheck;
 use super::project::resample_ref::ResampleToReference;
 use super::stage::artifacts::{Ghosting, RandomGhosting, RandomSpike, Spike};
 use super::stage::crop_pad::{Crop, CropOrPad, Pad};
-use super::stage::filters::{Blur, RandomBlur};
+use super::stage::filters::{Blur, RandomBlur, RescaleIntensity};
 use super::stage::flip::{Flip, RandomFlip};
 use super::stage::gamma_bias::{BiasField, Gamma, RandomBiasField, RandomGamma};
-use super::stage::intensity::{Noise, RandomNoise};
+use super::stage::intensity::{Noise, RandomNoise, ZNormalization};
 use super::stage::resample::{RandomAnisotropy, Resize};
 use super::stage::warp::{Affine as AffineStage, Elastic, RandomAffine, RandomElastic};
 use super::stage::{Stage, StageSpec};
@@ -154,8 +154,8 @@ macro_rules! stages {
 }
 
 stages! {
-    "ZNormalization" => ZNormalization,
-    "RescaleIntensity" => RescaleIntensity,
+    "ZNormalization" => ZNormalization call ZNormalization,
+    "RescaleIntensity" => RescaleIntensity call RescaleIntensity,
     "Noise" => Noise shell Noise,
     "RandomNoise" => RandomNoise shell RandomNoise,
     "Gamma" => Gamma shell Gamma,
