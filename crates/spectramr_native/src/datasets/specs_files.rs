@@ -107,6 +107,7 @@ pub const PNG_PAIRED_HEAD: &[Head] = &[Head {
         ("keys", Fixed::Texts(&["input", "target", "lesion"])),
         ("divisor", Fixed::Float(255.0)),
     ],
+    per_arm: &[],
 }];
 
 /// The maps min-max scaled when `units` is `normalized`, then `target` as the maps concatenated.
@@ -115,10 +116,12 @@ pub const QUANTITATIVE_HEAD: &[Head] = &[
         stage: "UnitRange",
         options: &[("keys", "target_maps"), ("units", "units")],
         fixed: &[],
+        per_arm: &[],
     },
     Head {
         stage: "ConcatRole",
         options: &[("keys", "target_maps")],
         fixed: &[("into", Fixed::Text("target"))],
+        per_arm: &[],
     },
 ];

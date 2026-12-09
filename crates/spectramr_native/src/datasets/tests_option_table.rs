@@ -1,7 +1,7 @@
 //! `plane_spec/dataset_option_table.py` is the `sources!` table rendered: current when it equals
 //! the render, and a planted change to a spec (an option dropped, a required flag flipped, a type
 //! changed, a source added) makes the comparison name the first line that differs. A row's head
-//! stage adds its arm options as `head.<Stage>.<option>`, from the stage's own spec.
+//! stage adds exactly its `per_arm` options as `head.<Stage>.<option>`, typed by the stage's spec.
 
 use super::super::plan::heads::stage_spec;
 use super::super::sample::args::{Spec, Ty};
@@ -152,6 +152,7 @@ fn a_kind_with_a_head_lists_its_stage_options_and_so_does_each_of_its_aliases() 
                         stage: "ZNormalization",
                         fixed: &[],
                         options: &[("masked", "precision")],
+                        per_arm: &["include"],
                     }],
                     ..*s
                 }
@@ -162,7 +163,6 @@ fn a_kind_with_a_head_lists_its_stage_options_and_so_does_each_of_its_aliases() 
         .collect();
     let text = render(&headed, ALIASES);
     let include = "(\"head.ZNormalization.include\", True, \"texts?\"),";
-    let exclude = "(\"head.ZNormalization.exclude\", True, \"texts?\"),";
     let aliases: Vec<&str> = ALIASES
         .iter()
         .filter(|a| a.kind == "volume")
@@ -171,19 +171,12 @@ fn a_kind_with_a_head_lists_its_stage_options_and_so_does_each_of_its_aliases() 
     assert!(aliases.contains(&"bids_paired"));
     for name in std::iter::once("volume").chain(aliases) {
         let lines = section(&text, name);
-        assert!(
-            lines.contains(include) && lines.contains(exclude),
-            "{name}: {lines}"
-        );
-        // `masked` the row maps from an index option; `masks` is a resource a call carries.
-        assert!(
-            !lines.contains("head.ZNormalization.masked"),
-            "{name}: {lines}"
-        );
-        assert!(
-            !lines.contains("head.ZNormalization.masks"),
-            "{name}: {lines}"
-        );
+        assert!(lines.contains(include), "{name}: {lines}");
+        // Exactly `per_arm`: the stage also reads these, and no arm may give them.
+        for other in ["exclude", "masked", "masks"] {
+            let line = format!("head.ZNormalization.{other}");
+            assert!(!lines.contains(&line), "{name}: {lines}");
+        }
     }
     // A kind without the head, and its aliases, list none.
     assert!(!section(&text, "m4raw_repetition").contains("head."));
