@@ -16,7 +16,6 @@ use super::core_handles::handle_of;
 use super::lift_entries::borrow_tensor;
 use super::meta_py::meta_in;
 use super::stage_args_project as project;
-use super::stage_args_project_check::known_keys;
 use super::stages::{Plan, masks};
 use pyo3::exceptions::{PyKeyError, PyTypeError};
 use pyo3::prelude::*;
@@ -148,10 +147,9 @@ fn built(
             ))?
         }
         Source::Op => {
-            // A build from the shell's options alone takes no call values: any is refused by name.
-            if let Some(o) = o {
-                known_keys(b.spec.name, o, &[])?;
-            }
+            let call = pairs_of(o)?;
+            b.refuse_call_values(call.iter().map(|(k, _)| k.as_str()))
+                .map_err(|r| err(r.into()))?;
             pairs_of(Some(op.call_method0("_plane_options")?.cast::<PyDict>()?))?
         }
         Source::OpAndOverrides => merged(
