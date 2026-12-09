@@ -6,10 +6,14 @@
 //! Peak memory: one output and one float32 promotion per image at a time.
 
 use super::super::super::core::error::Result;
+use super::super::super::core::refusal::Refusal;
+use super::super::super::sample::args::{Args, Opt, Spec, Ty, number_of, numbers_of};
 use super::super::super::sample::subject::{Meta, Subject};
 use super::super::intensity::{bias_field, gamma, multiply_field};
 use super::intensity::on_work;
-use super::{PerImage, Select, Stage, StageCtx, per_image, put};
+use super::{
+    PerImage, SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, per_image, put, select_of,
+};
 
 /// A per-channel parameter: one value for every channel (`to_tuple` repeats it) or a sequence.
 #[derive(Clone, Debug)]
@@ -162,5 +166,103 @@ impl Stage for RandomBiasField {
             );
         }
         Ok(())
+    }
+}
+
+fn channels_of(v: &Meta) -> Option<Channels> {
+    number_of(v)
+        .map(Channels::One)
+        .or_else(|| numbers_of(v).map(Channels::Each))
+}
+
+fn order_of(v: &Meta) -> Option<usize> {
+    match v {
+        Meta::Int(i) => usize::try_from(*i).ok(),
+        _ => None,
+    }
+}
+
+impl StageSpec for Gamma {
+    const SPEC: Spec = Spec {
+        name: "Gamma",
+        options: &[
+            Opt::required("gamma", Ty::Any),
+            Opt::required("invert", Ty::Bool),
+            SELECT_OPTIONS[0],
+            SELECT_OPTIONS[1],
+        ],
+    };
+
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        Ok(Gamma {
+            gamma: a.per_image("gamma", Ty::Any, channels_of)?,
+            invert: a.flag("invert")?,
+            select: select_of(a)?,
+        })
+    }
+}
+
+impl StageSpec for RandomGamma {
+    const SPEC: Spec = Spec {
+        name: "RandomGamma",
+        options: &[
+            Opt::required("log_gamma_range", Ty::Any),
+            Opt::required("record", Ty::Bool),
+            SELECT_OPTIONS[0],
+            SELECT_OPTIONS[1],
+        ],
+    };
+
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        Ok(RandomGamma {
+            log_range: a.range("log_gamma_range")?,
+            select: select_of(a)?,
+            record: a.flag("record")?,
+        })
+    }
+}
+
+impl StageSpec for BiasField {
+    const SPEC: Spec = Spec {
+        name: "BiasField",
+        options: &[
+            Opt::required("coefficients", Ty::Any),
+            Opt::required("order", Ty::Any),
+            Opt::required("invert", Ty::Bool),
+            SELECT_OPTIONS[0],
+            SELECT_OPTIONS[1],
+        ],
+    };
+
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        Ok(BiasField {
+            coefficients: a.per_image("coefficients", Ty::Any, numbers_of)?,
+            order: a.per_image("order", Ty::Int, order_of)?,
+            invert: a.flag("invert")?,
+            select: select_of(a)?,
+        })
+    }
+}
+
+impl StageSpec for RandomBiasField {
+    const SPEC: Spec = Spec {
+        name: "RandomBiasField",
+        options: &[
+            Opt::required("coefficients_range", Ty::Any),
+            Opt::required("order", Ty::Int),
+            Opt::required("record", Ty::Bool),
+            SELECT_OPTIONS[0],
+            SELECT_OPTIONS[1],
+        ],
+    };
+
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        let order = a.int("order")?;
+        Ok(RandomBiasField {
+            range: a.range("coefficients_range")?,
+            order: usize::try_from(order).map_err(|_| a.wrong_value("order"))?,
+            select: select_of(a)?,
+            record: a.flag("record")?,
+        })
     }
 }
