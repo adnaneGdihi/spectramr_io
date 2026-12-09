@@ -51,11 +51,26 @@ fn a_run_draw_is_keyed_by_the_root_alone() {
                 .unwrap();
             assert_eq!(got.seed(), want(root, token));
         }
-        let dir = scope(root, 0, "a").run_stream("RandomMotionBlur", "direction|2");
-        assert_eq!(
-            dir.unwrap().seed(),
-            want(root, "plane|run|RandomMotionBlur|direction|2")
-        );
+        let token = "plane|run|RandomMotionBlur|direction|2";
+        for (pass, sample) in [(0, "a"), (9, "b")] {
+            let dir =
+                scope(root, pass, sample).instance_stream("RandomMotionBlur", "direction", "2");
+            assert_eq!(dir.unwrap().seed(), want(root, token));
+        }
+        // The instance key is the run tag it replaced, byte for byte.
+        let tag = scope(root, 0, "a").run_stream("RandomMotionBlur", "direction|2");
+        assert_eq!(tag.unwrap().seed(), want(root, token));
+    }
+}
+
+#[test]
+fn a_scope_draw_without_a_subject_is_keyed_s_n_and_leaves_the_counter() {
+    for root in ROOTS {
+        let s = scope(root, 4, "queue.shuffle");
+        let got = s.scope_stream_at("Queue.shuffle_patches", 0).unwrap();
+        let token = "plane|4|queue.shuffle|Queue.shuffle_patches|s0";
+        assert_eq!(got.seed(), want(root, token));
+        assert_eq!(s.draws, 0);
     }
 }
 
@@ -78,6 +93,15 @@ fn every_draw_id_renders_its_pinned_key() {
             DrawId::PerRun { op: "o", tag: "t" },
             data,
             vec![s("plane|run|o|t")],
+        ),
+        (
+            DrawId::PerInstance {
+                op: "o",
+                tag: "t",
+                instance: "i",
+            },
+            data,
+            vec![s("plane|run|o|t|i")],
         ),
         (
             DrawId::PerSample {

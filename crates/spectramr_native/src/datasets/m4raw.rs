@@ -470,6 +470,8 @@ pub struct M4Raw {
     /// The cross-contrast route (`single_contrast=False`): the layout of the pair.
     cross: Option<super::m4raw_cross::Layout>,
     substitute: bool,
+    /// `vendor_ids`: each entry carries the last stamp `vendor_id`.
+    vendor: bool,
     pub(super) shifts: ShiftMemo,
 }
 
@@ -537,11 +539,13 @@ impl Family for M4Raw {
             plan,
             substitute: o.given("substitute_unreadable_groups")
                 && o.flag("substitute_unreadable_groups")?,
+            vendor: super::m4raw_vendor::parse(o)?,
             shifts: ShiftMemo::default(),
         })
     }
 
     fn derive(&self, entries: &mut [Entry]) -> Result<()> {
+        super::m4raw_vendor::check(entries, self.vendor)?;
         let roles = ["rep", "source", "target"];
         super::read_layout::derive_layouts(entries, &roles, "kspace")
     }
@@ -551,7 +555,7 @@ impl Family for M4Raw {
     }
 
     fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {
-        item(i, e, self, key)
+        item(i, e, self, key).map(super::m4raw_vendor::last)
     }
 
     fn item_at(&self, index: &Index, i: usize, key: &Key) -> Result<Item> {
