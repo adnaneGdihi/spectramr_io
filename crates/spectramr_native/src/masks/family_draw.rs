@@ -35,7 +35,7 @@ fn density(r: &[f32], r_max: f64, p: f64) -> Vec<f64> {
         .collect()
 }
 
-fn free_count(h: usize, w: usize, fraction: f64) -> Result<usize> {
+pub fn free_count(h: usize, w: usize, fraction: f64) -> Result<usize> {
     let mut m = vec![0u8; h * w];
     center_patch(&mut m, h, w, fraction)?;
     Ok(m.iter().filter(|&&v| v == 0).count())

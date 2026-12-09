@@ -17,6 +17,7 @@ mod lift_sync;
 mod loader;
 mod loader_mask_py;
 pub(super) mod meta_py;
+mod meta_task_py;
 mod non_cartesian_py;
 mod ops;
 mod patches;
@@ -55,6 +56,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     loader_mask_py::register(m)?;
     non_cartesian_py::register(m)?;
     espirit_py::register(m)?;
+    meta_task_py::register(m)?;
     collate::register(m)?;
     item_pass::register(m)?;
     stage_args_project_check::register(m)?;

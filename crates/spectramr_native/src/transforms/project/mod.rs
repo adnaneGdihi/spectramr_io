@@ -36,6 +36,7 @@ pub mod lesion_tissue;
 pub mod loader_mask;
 pub mod marker;
 pub mod mask_gen;
+pub mod meta_task;
 pub mod motion_blur;
 pub mod mrf_spiral;
 pub mod multi_echo;
@@ -75,6 +76,8 @@ mod tests_joint_rotation;
 mod tests_joint_rotation_b;
 #[cfg(test)]
 mod tests_lesion;
+#[cfg(test)]
+mod tests_meta_task;
 #[cfg(test)]
 mod tests_non_cartesian;
 #[cfg(test)]
