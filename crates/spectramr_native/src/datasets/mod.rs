@@ -101,6 +101,8 @@ mod tests_fmri_volume;
 #[cfg(test)]
 mod tests_kinds;
 #[cfg(test)]
+mod tests_kinds_table;
+#[cfg(test)]
 mod tests_m4raw_memo;
 #[cfg(test)]
 mod tests_m4raw_registration;

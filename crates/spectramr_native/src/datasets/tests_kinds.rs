@@ -1,18 +1,15 @@
 //! The C9 kinds (`volume`, `m4raw_group`, `dicom_series`) and the aliases that keep the old
 //! source names: an old name builds its kind's member and serves the same item bytes as the kind
-//! with the member given; an unknown, mistyped, repeated or missing option is refused under both;
-//! and each table rule fails on a planted violation.
+//! with the member given; an unknown, mistyped, repeated or missing option is refused under both.
+//! The table rules and their planted violations are in `tests_kinds_table`.
 
 use super::super::core::error::Error;
 use super::super::sample::Meta;
-use super::super::sample::args::{Opt, Spec, Ty};
+use super::family;
 use super::index::Entry;
 use super::item::Item;
-use super::kinds::{ALIASES, Alias, By, M4RAW_GROUP, Member, VOLUME, build, kind_fault};
-use super::options::{COMPUTE, PRECISION, opt, req};
-use super::sources::{SOURCES, listing, table_fault};
+use super::kinds::ALIASES;
 use super::tests_files::{index, item, nifti, no_scope, scratch};
-use super::{family, specs_files};
 
 fn given(items: &[(&str, Meta)]) -> Vec<(String, Meta)> {
     items
@@ -63,14 +60,6 @@ fn bytes(it: &Item) -> Vec<(String, Vec<u8>)> {
 }
 
 #[test]
-fn the_table_has_seventeen_kinds_and_ten_old_names() {
-    assert_eq!(table_fault(SOURCES, ALIASES), None);
-    assert_eq!(SOURCES.len(), 17);
-    assert_eq!(ALIASES.len(), 10);
-    assert_eq!(listing().len(), 27);
-}
-
-#[test]
 fn an_old_name_maps_to_its_kind_and_member() {
     let want = [
         ("universal_nifti", "volume", "universal"),
@@ -109,7 +98,7 @@ fn an_old_name_and_its_kind_serve_the_same_item_bytes() {
     });
     let mut paired = Entry::new(a.clone(), None);
     paired.links.push(("target".into(), b));
-    let cases: [(&str, &str, Vec<(String, Meta)>); 4] = [
+    let cases = [
         ("universal_nifti", "universal", pc()),
         ("bids_paired", "images", pc()),
         ("field_ref", "images", pc()),
@@ -211,113 +200,4 @@ fn dicom_series_refuses_a_nifti_file_at_build() {
     assert!(text.contains("is NIfTI"), "{text}");
     let mut dicom = vec![Entry::new("/x/series_dir".into(), None)];
     f.derive(&mut dicom).unwrap();
-}
-
-fn alias(name: &'static str, kind: &'static str, member: &'static str) -> Alias {
-    Alias {
-        kind,
-        member,
-        spec: Spec {
-            name,
-            options: specs_files::VOLUME_OPTIONS,
-        },
-        planned: None,
-    }
-}
-
-#[test]
-fn a_duplicate_name_is_refused() {
-    let clash = [alias("png_paired", "volume", "images")];
-    let fault = table_fault(SOURCES, &clash).expect("an alias that is a source name");
-    assert!(
-        fault.contains(r#""png_paired" is declared twice"#),
-        "{fault}"
-    );
-    let twice = [
-        alias("old", "volume", "images"),
-        alias("old", "volume", "series"),
-    ];
-    assert!(table_fault(SOURCES, &twice).is_some_and(|f| f.contains("twice")));
-    let rows = [SOURCES[4], SOURCES[4]];
-    assert!(table_fault(&rows, &[]).is_some_and(|f| f.contains(r#""volume" is declared twice"#)));
-}
-
-#[test]
-fn an_alias_of_no_kind_or_member_or_with_other_options_is_a_fault() {
-    let none = [alias("old", "png_paired", "images")];
-    assert!(table_fault(SOURCES, &none).is_some_and(|f| f.contains("which is no kind")));
-    let member = [alias("old", "volume", "mosaic")];
-    assert!(table_fault(SOURCES, &member).is_some_and(|f| f.contains("no member")));
-    let other = [alias("old", "m4raw_group", "contrasts")];
-    assert!(table_fault(SOURCES, &other).is_some_and(|f| f.contains("does not carry")));
-}
-
-static OPTIONAL_PICK: Spec = Spec {
-    name: "k",
-    options: &[opt("layout", Ty::Text), PRECISION, COMPUTE],
-};
-static PICKED: Spec = Spec {
-    name: "k",
-    options: &[
-        req("layout", Ty::Text),
-        opt("orphan", Ty::Int),
-        PRECISION,
-        COMPUTE,
-    ],
-};
-const PC: &[(&str, bool)] = &[("precision", true), ("compute", true)];
-static TWO_SAME: By = By {
-    option: "layout",
-    members: &[
-        Member {
-            value: "a",
-            build: build::<super::kspace_volume::KspaceVolume>,
-            options: PC,
-        },
-        Member {
-            value: "a",
-            build: build::<super::kspace_volume::KspaceVolume>,
-            options: PC,
-        },
-    ],
-};
-static ONE: By = By {
-    option: "layout",
-    members: &[Member {
-        value: "a",
-        build: build::<super::kspace_volume::KspaceVolume>,
-        options: PC,
-    }],
-};
-static READS_UNDECLARED: By = By {
-    option: "layout",
-    members: &[Member {
-        value: "a",
-        build: build::<super::kspace_volume::KspaceVolume>,
-        options: &[("nope", false), ("precision", true), ("compute", true)],
-    }],
-};
-static OPTIONAL_PRECISION: By = By {
-    option: "layout",
-    members: &[Member {
-        value: "a",
-        build: build::<super::kspace_volume::KspaceVolume>,
-        options: &[("precision", false), ("compute", true), ("orphan", false)],
-    }],
-};
-
-#[test]
-fn a_kind_its_members_cannot_serve_is_a_fault() {
-    let f = |s: &Spec, b: &By| kind_fault(s, b).unwrap_or_default();
-    assert!(f(&OPTIONAL_PICK, &VOLUME).contains("required text option"));
-    assert!(f(&PICKED, &TWO_SAME).contains("member \"a\" twice"));
-    assert!(f(&PICKED, &READS_UNDECLARED).contains("reads \"nope\""));
-    assert!(f(&PICKED, &OPTIONAL_PRECISION).contains("does not require \"precision\""));
-    assert!(f(&PICKED, &ONE).contains("declares \"orphan\", which no member reads"));
-    assert_eq!(kind_fault(&specs_files::VOLUME, &VOLUME), None);
-    assert_eq!(
-        kind_fault(&super::specs_m4raw::M4RAW_GROUP, &M4RAW_GROUP),
-        None
-    );
-    let _: &[Opt] = specs_files::VOLUME_OPTIONS;
 }
