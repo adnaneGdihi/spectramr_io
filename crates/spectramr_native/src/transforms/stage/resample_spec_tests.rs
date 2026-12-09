@@ -7,9 +7,7 @@ use super::super::super::super::sample::subject::Meta;
 use super::super::super::stage_kinds::row;
 
 fn build(kind: &str, given: &[(&str, Meta)]) -> Result<(), Refusal> {
-    let b = row(kind)
-        .and_then(|r| r.build.as_ref())
-        .expect("a built row");
+    let b = row(kind).map(|r| &r.build).expect("a built row");
     let given: Vec<_> = given
         .iter()
         .map(|(k, v)| ((*k).to_owned(), v.clone()))

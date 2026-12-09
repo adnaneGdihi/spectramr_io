@@ -38,7 +38,7 @@ fn ty(t: Ty) -> String {
         Ty::Text => "text".into(),
         Ty::Texts => "texts".into(),
         Ty::Maybe(inner) => format!("{}?", ty(*inner)),
-        Ty::Array | Ty::Arrays | Ty::Core => {
+        Ty::Array | Ty::Arrays | Ty::ArrayList | Ty::Core => {
             panic!("a dataset option is a value, and {t:?} is a stage resource")
         }
     }

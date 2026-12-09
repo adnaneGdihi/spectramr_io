@@ -9,9 +9,7 @@ use super::super::super::super::sample::subject::Meta;
 use super::super::super::stage_kinds::row;
 
 fn build(kind: &str, given: Vec<(&str, Meta)>) -> Result<(), String> {
-    let b = row(kind)
-        .and_then(|r| r.build.as_ref())
-        .expect("a built row");
+    let b = row(kind).map(|r| &r.build).expect("a built row");
     let given: Vec<_> = given.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
     let args = Args::new(b.spec, &given).map_err(|r| r.to_string())?;
     (b.make)(&args).map_err(|r| r.to_string())?;

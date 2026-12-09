@@ -1,16 +1,16 @@
-//! `ForegroundMaskExtractor`, `ComplexToRealTransform`, `CoordinateGridTransform` and
-//! `HardwareUnwarp` build from their shells' options; an interleave rule outside its table, a
-//! malformed degree block or centre, a negative exponent and a block whose lengths disagree are
-//! refused, the last with the text the attribute read raised.
+//! `ForegroundMaskExtractor`, `ComplexToRealTransform`, `CoordinateGridTransform`,
+//! `SlabToChannel`, `SelectMiddleSlice` and `_EnsureMinimumSpatialSize` build from their shells'
+//! options; an interleave rule outside its table and an unknown `_flatten_when` are refused with
+//! the owner's text, and a size that is not three non-negative ints, a mistyped include and an
+//! option they do not list by name.
 
 use super::super::super::super::sample::args::Args;
 use super::super::super::super::sample::subject::Meta;
-use super::super::super::stage_kinds::row;
+use super::super::super::stage_kinds::{Source, row};
 
 fn build(kind: &str, given: Vec<(&str, Meta)>) -> Result<(), String> {
-    let b = row(kind)
-        .and_then(|r| r.build.as_ref())
-        .expect("a built row");
+    let b = row(kind).map(|r| &r.build).expect("a built row");
+    assert_eq!(b.from, Source::Op, "{kind} reads its shell's options");
     let given: Vec<_> = given.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
     let args = Args::new(b.spec, &given).map_err(|r| r.to_string())?;
     (b.make)(&args).map_err(|r| r.to_string())?;
@@ -21,12 +21,12 @@ fn s(v: &str) -> Meta {
     Meta::Str(v.into())
 }
 
-fn list(v: Vec<Meta>) -> Meta {
-    Meta::List(v)
+fn texts(v: &[&str]) -> Meta {
+    Meta::Tuple(v.iter().map(|s| Meta::Str((*s).into())).collect())
 }
 
-fn floats(v: &[f64]) -> Meta {
-    list(v.iter().map(|x| Meta::Float(*x)).collect())
+fn ints(v: &[i64]) -> Meta {
+    Meta::Tuple(v.iter().map(|&i| Meta::Int(i)).collect())
 }
 
 #[test]
@@ -53,7 +53,7 @@ fn foreground_complex_to_real_and_coordinate_grid_build_from_their_options() {
         build(
             "ComplexToRealTransform",
             vec![
-                ("keys", list(vec![s("kspace")])),
+                ("keys", Meta::List(vec![s("kspace")])),
                 ("interleave", Meta::Bool(true)),
                 ("interleaved_dtype", s(dtype)),
             ],
@@ -68,73 +68,54 @@ fn foreground_complex_to_real_and_coordinate_grid_build_from_their_options() {
     );
 }
 
-fn exps(rows: &[[i64; 3]]) -> Meta {
-    list(
-        rows.iter()
-            .map(|r| list(r.iter().map(|e| Meta::Int(*e)).collect()))
-            .collect(),
-    )
-}
-
-/// One degree block: two monomials, one field.
-fn block(poly: usize) -> Meta {
-    Meta::Tuple(vec![
-        exps(&[[0, 0, 0], [1, 0, 0]]),
-        floats(&vec![0.5; poly]),
-        floats(&[1.0]),
-    ])
-}
-
-fn unwarp(blocks: Meta, center: Meta) -> Result<(), String> {
+fn slab(when: &str) -> Result<(), String> {
     build(
-        "HardwareUnwarp",
-        vec![
-            ("image_key", s("input")),
-            ("apply_jacobian", Meta::Bool(false)),
-            ("displacement_key", s("hardware_warp_displacement")),
-            ("chunk_size", Meta::Int(65536)),
-            ("blocks", blocks),
-            ("center", center),
-        ],
+        "SlabToChannel",
+        vec![("include", texts(&["input"])), ("flatten_when", s(when))],
     )
 }
 
-fn center() -> Meta {
-    floats(&[0.0, 0.0, 0.0])
-}
-
 #[test]
-fn hardware_unwarp_builds_from_its_blocks_and_centre() {
-    unwarp(list(vec![block(2), block(2)]), center()).unwrap();
-    unwarp(list(vec![]), center()).unwrap();
-}
-
-#[test]
-fn a_block_whose_lengths_disagree_keeps_the_attribute_read_text() {
-    let text = unwarp(list(vec![block(3)]), center()).unwrap_err();
+fn slab_to_channel_reads_its_flatten_rule_and_refuses_another_with_the_owner_text() {
+    assert!(slab("width_above_one").is_ok());
+    assert!(slab("depth_above_one").is_ok());
     assert_eq!(
-        text,
-        "HardwareUnwarp block: 3 polynomial values for 1 fields of 2 monomials"
+        slab("both").unwrap_err(),
+        "_flatten_when must be one of [\"width_above_one\", \"depth_above_one\"], got \"both\""
     );
 }
 
 #[test]
-fn a_malformed_block_exponent_or_centre_is_refused_by_option_name() {
-    let short = Meta::Tuple(vec![exps(&[[0, 0, 0]]), floats(&[1.0])]);
-    let negative = Meta::Tuple(vec![exps(&[[0, -1, 0]]), floats(&[1.0]), floats(&[1.0])]);
-    let two = list(vec![list(vec![Meta::Int(0), Meta::Int(0)])]);
-    let pair = Meta::Tuple(vec![two, floats(&[1.0]), floats(&[1.0])]);
-    for bad in [
-        list(vec![short]),
-        list(vec![negative]),
-        list(vec![pair]),
-        s("blocks"),
-    ] {
-        let text = unwarp(bad, center()).unwrap_err();
-        assert!(text.contains("blocks"), "{text}");
+fn an_include_of_none_builds_and_the_stage_raises_later() {
+    for kind in ["SlabToChannel", "SelectMiddleSlice"] {
+        let mut given = vec![("include", Meta::None)];
+        if kind == "SlabToChannel" {
+            given.push(("flatten_when", s("width_above_one")));
+        }
+        assert!(build(kind, given).is_ok(), "{kind}");
     }
-    for bad in [floats(&[0.0, 0.0]), s("centre")] {
-        let text = unwarp(list(vec![block(2)]), bad).unwrap_err();
-        assert!(text.contains("center"), "{text}");
+}
+
+#[test]
+fn a_mistyped_include_or_an_unlisted_option_is_refused_by_name() {
+    let text = build("SelectMiddleSlice", vec![("include", ints(&[1]))]).unwrap_err();
+    assert!(text.contains("SelectMiddleSlice option include"), "{text}");
+    let text = build(
+        "SelectMiddleSlice",
+        vec![("include", texts(&[])), ("_flatten_when", s("x"))],
+    )
+    .unwrap_err();
+    assert!(text.contains("has no option \"_flatten_when\""), "{text}");
+}
+
+#[test]
+fn the_minimum_size_is_three_non_negative_ints() {
+    let min = |v: Meta| build("_EnsureMinimumSpatialSize", vec![("min_size", v)]);
+    assert!(min(ints(&[20, 14, 1])).is_ok());
+    for bad in [ints(&[20, 14]), ints(&[-1, 2, 3]), ints(&[1, 2, 3, 4])] {
+        let text = min(bad).unwrap_err();
+        assert!(text.contains("min_size"), "{text}");
     }
+    let text = min(Meta::Tuple(vec![Meta::Float(2.0); 3])).unwrap_err();
+    assert!(text.contains("min_size"), "{text}");
 }

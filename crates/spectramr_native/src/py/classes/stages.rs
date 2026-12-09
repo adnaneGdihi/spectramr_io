@@ -11,12 +11,12 @@
 //! Peak memory: the stage arguments (mask tensors are borrowed, not copied).
 
 use super::super::super::sample::array::Array;
-use super::super::super::transforms::stage::{Gate, Node, Select};
+use super::super::super::transforms::stage::{Gate, Node};
 use super::lift_entries::{Held, borrow_tensor};
 use super::stage_args;
 use super::transform::TransformCore;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyString};
+use pyo3::types::PyDict;
 
 /// A built tree: the node ids index `templates` (stages) and `python` (Python steps).
 #[derive(Default)]
@@ -26,38 +26,6 @@ pub struct Plan {
     pub python: Vec<Py<PyAny>>,
     /// Tensors that stage arguments (masks) borrow.
     pub held: Vec<Held>,
-}
-
-/// `overrides[name]` when given and not None.
-pub fn over<'py>(
-    o: Option<&Bound<'py, PyDict>>,
-    name: &str,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
-    Ok(o.map(|d| d.get_item(name))
-        .transpose()?
-        .flatten()
-        .filter(|v| !v.is_none()))
-}
-
-fn names(v: &Bound<'_, PyAny>) -> PyResult<Option<Vec<String>>> {
-    if v.is_none() {
-        return Ok(None);
-    }
-    let mut out = Vec::new();
-    for x in v.try_iter()? {
-        let x = x?;
-        if x.is_instance_of::<PyString>() {
-            out.push(x.extract()?);
-        }
-    }
-    Ok(Some(out))
-}
-
-pub fn select(op: &Bound<'_, PyAny>) -> PyResult<Select> {
-    Ok(Select {
-        include: names(&op.getattr("include")?)?,
-        exclude: names(&op.getattr("exclude")?)?,
-    })
 }
 
 pub fn masks(m: &Bound<'_, PyAny>, plan: &mut Plan) -> PyResult<Vec<(String, Array<'static>)>> {

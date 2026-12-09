@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 fn espirit(cache: Option<Res>, extra: Option<(&str, Meta)>) -> Result<(), String> {
     let b = row("ESPIRiTSensitivityTransform")
-        .and_then(|r| r.build.as_ref())
+        .map(|r| &r.build)
         .expect("built");
     let mut given = vec![
         ("acs_size".to_owned(), Meta::Int(24)),
@@ -46,7 +46,7 @@ fn an_option_the_row_does_not_list_is_refused() {
 #[test]
 fn the_mrf_row_needs_its_windows_handle_and_refuses_the_wrong_type() {
     let b = row("MRFSpiralTrajectorySimulation")
-        .and_then(|r| r.build.as_ref())
+        .map(|r| &r.build)
         .expect("built");
     assert!(
         Args::with_resources(b.spec, &[], &[]).is_err(),

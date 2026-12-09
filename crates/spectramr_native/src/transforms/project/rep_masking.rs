@@ -20,6 +20,7 @@ use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::stage::{Stage, StageCtx, image_like, put};
 use super::rep_draw::{Draw, Given, Pattern};
+use super::rep_spec::TAG;
 use num_complex::Complex;
 
 pub struct ComplementaryRepMasking {
@@ -29,8 +30,6 @@ pub struct ComplementaryRepMasking {
     pub seed: i64,
     pub pattern: Pattern,
     pub pattern_name: String,
-    /// The owner's draws per slice (parity).
-    pub given: Option<Vec<Given>>,
 }
 
 /// An element whose column counts as supported; its product with a mask is [`CoilElem::times`].
@@ -164,7 +163,7 @@ fn slice_index(s: &Subject<'_>) -> Result<Option<i64>> {
 }
 
 impl Stage for ComplementaryRepMasking {
-    fn apply(&self, s: &mut Subject<'_>, _ctx: &mut StageCtx) -> Result<()> {
+    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         let Some(fid) = file_id(s)? else {
             let keys: Vec<String> = s.sorted_keys().into_iter().map(str::to_string).collect();
             return Err(Error::Value(format!(
@@ -184,7 +183,9 @@ impl Stage for ComplementaryRepMasking {
             (1, Some(i)) => vec![i],
             _ => (0..d as i64).collect(),
         };
-        if let Some(g) = &self.given
+        // The owner's per-slice draws (parity); the masks' own streams count no counter draw.
+        let given = ctx.replayed_as::<Vec<Given>>(TAG, "draws", 0)?;
+        if let Some(g) = &given
             && g.len() != d
         {
             return Err(Error::Value(format!(
@@ -204,7 +205,7 @@ impl Stage for ComplementaryRepMasking {
                 mode: self.mode,
                 seed: self.seed,
                 file_id: &fid,
-                given: self.given.as_ref().map(|g| &g[k]),
+                given: given.as_ref().map(|g| &g[k]),
             };
             let (a, b) = if self.pattern == Pattern::Lines {
                 let (a, b) = draw.lines(&col, id)?;

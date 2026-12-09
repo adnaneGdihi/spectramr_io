@@ -1,14 +1,15 @@
 //! `joint_rotation.rs`: a scalar bilinear reference, the roll, the dtypes, the draws and the draw
 //! scope (the options and the thread bytes are in `tests_joint_rotation_b`).
 
-use super::super::super::core::error::Error;
+use super::super::super::core::error::{Error, Result};
 use super::super::super::core::half::F16;
 use super::super::super::degrade::rotation_grid;
 use super::super::super::rng::Stream;
+use super::super::super::rng::replay::{REPLAYABLE, Replay};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::sample::{Domain as ImageDomain, Image, Kind};
-use super::super::stage::Stage;
+use super::super::stage::{Stage, StageCtx};
 use super::super::testkit::ctx;
 use super::joint_rotation::{Element, JointRotation};
 use num_complex::Complex;
@@ -38,15 +39,31 @@ pub(super) fn subject(entries: Vec<(&str, Array<'static>, Kind)>) -> Subject<'st
     Subject::new(e).unwrap()
 }
 
-pub(super) fn stage(se2: bool, max_shift_px: i64, given: Option<Element>) -> JointRotation {
-    JointRotation {
+/// The stage with an element replayed into each call's scope, as the owner's draw is injected.
+pub(super) struct Replaying(JointRotation, Option<Element>);
+
+impl Stage for Replaying {
+    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
+        if let Some(el) = self.1 {
+            let mut r = Replay::new(REPLAYABLE);
+            let shift = Meta::List(vec![Meta::Int(el.shift.0), Meta::Int(el.shift.1)]);
+            r.inject("JointKSpaceImageRotation", "angle", Meta::Float(el.angle))?;
+            r.inject("JointKSpaceImageRotation", "shift", shift)?;
+            ctx.scope.replay = r;
+        }
+        self.0.apply(s, ctx)
+    }
+}
+
+pub(super) fn stage(se2: bool, max_shift_px: i64, given: Option<Element>) -> Replaying {
+    let st = JointRotation {
         se2,
         max_shift_px,
         seed: Some(1),
         run_seed: Some(3),
         include_keys: vec!["input".into(), "target".into(), "mri".into()],
-        given,
-    }
+    };
+    Replaying(st, given)
 }
 
 /// torch's bilinear `grid_sample` (zeros, `align_corners=False`) of one `(H, W)` plane in float64.

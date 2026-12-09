@@ -7,7 +7,7 @@ use super::super::core::publish::FORMATS;
 use super::super::datasets::family;
 use super::super::degrade::{self, Status as DegradeStatus};
 use super::super::masks::family::GEOMETRIES;
-use super::super::transforms::stage_kinds::{PYTHON_STEPS, STAGES, TREES};
+use super::super::transforms::stage_kinds::{ALIASES, PYTHON_STEPS, STAGES, TREES};
 use super::rules::rules;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,6 +104,9 @@ pub fn plane_table() -> Vec<Row> {
     for r in STAGES {
         let names = r.spec.map(|s| s.names());
         out.push(served("stage", r.name, names.as_deref().map(owned)));
+    }
+    for (alias, _) in ALIASES {
+        out.push(served("stage", alias, None));
     }
     for name in TREES {
         out.push(served("stage", name, None));

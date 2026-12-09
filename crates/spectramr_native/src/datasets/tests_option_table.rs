@@ -81,7 +81,11 @@ static VALUES: Spec = Spec {
     name: "png_paired",
     options: &[opt("f", Ty::Float), opt("n", Ty::Ints)],
 };
-static RESOURCES: [Spec; 3] = [
+static RESOURCES: [Spec; 4] = [
+    Spec {
+        name: "png_paired",
+        options: &[opt("a", Ty::ArrayList)],
+    },
     Spec {
         name: "png_paired",
         options: &[opt("a", Ty::Array)],

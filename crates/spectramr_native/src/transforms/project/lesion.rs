@@ -8,17 +8,21 @@
 //! Equivalence: the blob and tissue sums run in float32 as the owner's, the exponentials are libm
 //! (SLEEF in torch), so the output is allclose at `1e-5` relative. A float64 input is computed in
 //! float32 and cast back (the owner computes it in float64): a further `1e-7` relative. The draws
-//! are the owner's torch generator's in distribution only (a Philox stream); `given` injects
-//! `(frac_z, frac_y, frac_x, radius, amplitude)` per lesion for parity.
+//! are the owner's torch generator's in distribution only (a Philox stream off the counter); the
+//! owner's `(frac_z, frac_y, frac_x, radius, amplitude)` per lesion replays as
+//! `SyntheticLesionTransform.lesions` for parity. Built from the shell's `_plane_options`.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::refusal::Refusal;
 use super::super::super::kernels::bloch::{normalize, synthesize};
 use super::super::super::rng::{DrawId, Item};
+use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Subject};
-use super::super::stage::{Stage, StageCtx};
+use super::super::stage::{Stage, StageCtx, StageSpec};
 use super::lesion_tissue::{Tissue, crude, sequence};
+use super::marker::maybe_int;
 
 /// One lesion: centre as a fraction of the reference shape, radius (voxels), amplitude.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -38,8 +42,42 @@ pub struct SyntheticLesion {
     pub require_tissue_params: bool,
     pub seed: Option<i64>,
     pub run_seed: Option<i64>,
-    /// The owner's draws (parity), one per lesion.
-    pub given: Option<Vec<Lesion>>,
+}
+
+const OP: &str = "SyntheticLesionTransform";
+/// A replayed lesion row: `(frac_z, frac_y, frac_x, radius, amplitude)`.
+const ROW: usize = 5;
+
+impl StageSpec for SyntheticLesion {
+    const SPEC: Spec = Spec {
+        name: OP,
+        options: &[
+            Opt::required("d_rho", Ty::Number),
+            Opt::required("d_t1", Ty::Number),
+            Opt::required("d_t2", Ty::Number),
+            Opt::required("n_lesions", Ty::Int),
+            Opt::required("radius_voxels", Ty::Any),
+            Opt::required("intensity_jitter", Ty::Number),
+            Opt::required("keys", Ty::Texts),
+            Opt::required("require_tissue_params", Ty::Bool),
+            Opt::required("seed", Ty::Maybe(&Ty::Int)),
+            Opt::required("run_seed", Ty::Maybe(&Ty::Int)),
+        ],
+    };
+
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        Ok(SyntheticLesion {
+            shifts: [a.number("d_rho")?, a.number("d_t1")?, a.number("d_t2")?],
+            n_lesions: usize::try_from(a.int("n_lesions")?)
+                .map_err(|_| a.wrong_value("n_lesions"))?,
+            radius_voxels: a.range("radius_voxels")?,
+            intensity_jitter: a.number("intensity_jitter")?,
+            keys: a.texts("keys")?.into_iter().map(str::to_owned).collect(),
+            require_tissue_params: a.flag("require_tissue_params")?,
+            seed: maybe_int(a, "seed")?,
+            run_seed: maybe_int(a, "run_seed")?,
+        })
+    }
 }
 
 /// The four uniforms a lesion draws (three centre axes, radius) and its normal (amplitude).
@@ -61,12 +99,24 @@ impl SyntheticLesion {
     fn lesions(
         &self,
         s: &Subject<'_>,
-        ctx: &StageCtx,
+        ctx: &mut StageCtx,
         ref_shape: [usize; 3],
         voxels: &[[usize; 3]],
     ) -> Result<Vec<Lesion>> {
-        if let Some(g) = &self.given {
-            return Ok(g.clone());
+        if let Some(g) = ctx.replayed_as::<Vec<f64>>(OP, "lesions", 0)? {
+            if g.len() != ROW * self.n_lesions {
+                return Err(Error::Value(format!(
+                    "{} replayed lesion values for {} lesions of {ROW}",
+                    g.len(),
+                    self.n_lesions
+                )));
+            }
+            let row = |r: &[f64; ROW]| Lesion {
+                frac: [r[0], r[1], r[2]],
+                radius: r[3],
+                amp: r[4],
+            };
+            return Ok(g.as_chunks::<ROW>().0.iter().map(row).collect());
         }
         let stream = match self.seed {
             Some(v) => DrawId::Lesion.stream(Item::Int(i128::from(v)))?,
