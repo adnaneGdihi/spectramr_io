@@ -5,6 +5,7 @@
 //! `draw`: bounded integers, permutations and weighted sampling without replacement.
 //! `scope`: the draw key and the seeds a sample's draws take from it.
 //! `id`: the one spelling of every draw's key (`DrawId`); nothing outside `rng` derives a seed.
+//! `torch_perm`: torch's seeded CPU `randperm`, bitwise, for owners that fix a torch seed.
 //!
 //! Equivalence: `derive_seed` is bitwise to Python. The draws are distribution-only against
 //! torch/NumPy generators; their own layout is fixed (documented in `stream.rs`, pinned by tests).
@@ -18,6 +19,7 @@ pub mod replay;
 pub mod scope;
 pub mod seed;
 pub mod stream;
+pub mod torch_perm;
 
 pub use id::DrawId;
 pub use seed::{Item, derive_seed};

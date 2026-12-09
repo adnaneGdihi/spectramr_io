@@ -16,6 +16,8 @@ use super::project::bookkeeping::{
 };
 use super::project::kept::KeptMeasurementCheck;
 use super::project::resample_ref::ResampleToReference;
+use super::stage::artifacts::{Ghosting, RandomSpike, Spike};
+use super::stage::filters::{Blur, RandomBlur};
 use super::stage::gamma_bias::{BiasField, Gamma, RandomBiasField, RandomGamma};
 use super::stage::intensity::{Noise, RandomNoise};
 use super::stage::{Stage, StageSpec};
@@ -118,12 +120,12 @@ stages! {
     "RandomGamma" => RandomGamma shell RandomGamma,
     "BiasField" => BiasField shell BiasField,
     "RandomBiasField" => RandomBiasField shell RandomBiasField,
-    "Blur" => Blur,
-    "RandomBlur" => RandomBlur,
-    "Ghosting" => Ghosting,
+    "Blur" => Blur shell Blur,
+    "RandomBlur" => RandomBlur shell RandomBlur,
+    "Ghosting" => Ghosting shell Ghosting,
     "RandomGhosting" => RandomGhosting,
-    "Spike" => Spike,
-    "RandomSpike" => RandomSpike,
+    "Spike" => Spike shell Spike,
+    "RandomSpike" => RandomSpike shell RandomSpike,
     "Flip" => Flip,
     "RandomFlip" => RandomFlip,
     "Crop" => Crop,
@@ -191,7 +193,8 @@ stages! {
     "ResolutionDegradation" => ResolutionDegradation names ["fractions"],
     "SmartGeometricStandardization" => SmartGeometricStandardization,
     "Sim2RankDegradationTransform" => Sim2RankDegradation names ["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"],
-    "DigitalTwinDegradation" => DigitalTwinDegradation;
+    "DigitalTwinDegradation" => DigitalTwinDegradation,
+    "MetaTaskUndersample" => MetaTaskUndersample names ["acceleration"];
     "coil_whitening" => CoilWhitening,
     "svd_coil_compression" => SVDCoilCompressionOnInput,
     "complementary_rep_masking" => ComplementaryRepMasking,

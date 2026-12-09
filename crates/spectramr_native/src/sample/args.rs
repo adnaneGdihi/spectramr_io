@@ -158,6 +158,25 @@ pub fn wide_of(v: &Meta) -> Option<u64> {
     }
 }
 
+/// Rows of three numbers (`np.asarray(v).reshape(-1, 3)`), from a list of lists.
+pub fn rows_of(v: &Meta) -> Option<Vec<[f64; 3]>> {
+    match v {
+        Meta::List(l) | Meta::Tuple(l) => l
+            .iter()
+            .map(|r| numbers_of(r).and_then(|x| <[f64; 3]>::try_from(x).ok()))
+            .collect(),
+        _ => None,
+    }
+}
+
+/// A count, read as the owner's `int(v) as u64`.
+pub fn count_of(v: &Meta) -> Option<u64> {
+    match v {
+        Meta::Int(i) => Some(*i as u64),
+        _ => None,
+    }
+}
+
 /// An int or a float.
 pub fn number_of(v: &Meta) -> Option<f64> {
     match v {
@@ -318,6 +337,28 @@ impl<'a> Args<'a> {
     pub fn numbers(&self, k: &'static str) -> Result<Vec<f64>, Refusal> {
         let v = self.get(k)?;
         numbers_of(v).ok_or_else(|| Self::wrong(self.spec, k, v, Ty::Any))
+    }
+
+    /// A pair of counts, `(low, high)`.
+    pub fn count_range(&self, k: &'static str) -> Result<(u64, u64), Refusal> {
+        let v = self.get(k)?;
+        match v {
+            Meta::List(l) | Meta::Tuple(l) if l.len() == 2 => {
+                match (count_of(&l[0]), count_of(&l[1])) {
+                    (Some(lo), Some(hi)) => Ok((lo, hi)),
+                    _ => Err(Self::wrong(self.spec, k, v, Ty::Any)),
+                }
+            }
+            _ => Err(Self::wrong(self.spec, k, v, Ty::Any)),
+        }
+    }
+
+    /// Six numbers.
+    pub fn six(&self, k: &'static str) -> Result<[f64; 6], Refusal> {
+        let v = self.get(k)?;
+        numbers_of(v)
+            .and_then(|x| <[f64; 6]>::try_from(x).ok())
+            .ok_or_else(|| Self::wrong(self.spec, k, v, Ty::Any))
     }
 
     /// A pair of numbers, `(low, high)`.
