@@ -88,6 +88,12 @@ fn the_head_mount_reads_the_mode_the_axes_and_the_precision_plan() {
         panic!("a per-coil magnitude with combine none is a head mount");
     };
     assert!(matches!(h.mode, HeadMode::Axes(_)));
+    // The triple the fastMRI family read before M4 (`fastmri_composable_reads_its_three_plan_axes`).
+    let sense = [axes[0].clone(), ("combine", s("sense")), axes[2].clone(), axes[3].clone()];
+    let Ok(CoilStage::Head(h)) = build(head_given(), &sense) else {
+        panic!("composable fastMRI refused its plan axes at the head mount");
+    };
+    assert!(matches!(h.mode, HeadMode::Axes(_)));
     let e = build(head_given(), &[("method", s("sum"))]).err().unwrap();
     assert!(e.contains("Unknown coil_processing_mode: sum"), "{e}");
 }

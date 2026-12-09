@@ -161,7 +161,7 @@ fn unlisted_areas_and_unlisted_options_refuse() {
     assert_eq!(refusal(&opt), ("writer".into(), "nifti".into(), named));
     let tiff = writer(r#"{"kind":"tiff","options":{}}"#);
     assert_eq!(refusal(&tiff), ("writer".into(), "tiff".into(), None));
-    let ds = text.replacen(r#""options":{"coil"#, r#""options":{"a":1,"coil"#, 1);
+    let ds = text.replacen(r#""options":{"compute"#, r#""options":{"a":1,"compute"#, 1);
     assert_eq!(
         refusal(&ds),
         (
