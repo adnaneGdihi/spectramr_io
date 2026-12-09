@@ -7,7 +7,7 @@ use super::super::core::hdf5_writer::{Dataset, Storage, write};
 use super::super::core::reader::as_bytes;
 use super::super::core::strided::View;
 use super::super::sample::{Entry as Slot, Meta};
-use super::family::{Family, Key, Missing, declared};
+use super::family::{Family, Key, Missing, spec};
 use super::index::Entry;
 use super::m4raw::M4Raw;
 use super::options::Options;
@@ -85,8 +85,7 @@ fn family() -> M4Raw {
     .into_iter()
     .map(|(k, v)| (k.to_owned(), v))
     .collect();
-    let decl = declared("m4raw_repetition").unwrap();
-    let o = Options::new("m4raw_repetition", &all, decl);
+    let o = Options::new(spec("m4raw_repetition").unwrap(), &all).unwrap();
     let f = M4Raw::parse(&o).unwrap();
     o.finish().unwrap();
     f
