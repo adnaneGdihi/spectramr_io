@@ -7,6 +7,7 @@
 pub mod acquired;
 pub mod b0_distortion;
 pub mod bookkeeping;
+mod bookkeeping_spec;
 pub mod checks;
 pub mod checks_b;
 pub mod checks_c;
@@ -21,6 +22,7 @@ mod combine_spec;
 #[cfg(test)]
 mod combine_spec_tests;
 pub mod compress;
+mod core_spec;
 pub mod degrade_spec;
 pub mod digital_twin;
 pub mod espirit_run;
@@ -71,6 +73,7 @@ pub mod truncation;
 pub mod ulf_spec;
 pub mod undersample;
 pub mod whiten;
+mod whiten_spec;
 
 #[cfg(test)]
 mod tests;

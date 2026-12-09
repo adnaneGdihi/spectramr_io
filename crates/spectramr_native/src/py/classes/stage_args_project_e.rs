@@ -3,12 +3,11 @@
 //! Peak memory: the stage arguments (the injected noise).
 
 use super::super::super::transforms::project::meta_task::MetaTaskUndersample;
-use super::super::super::transforms::project::mrf_spiral::MrfSpiral;
 use super::super::super::transforms::project::non_cartesian::NonCartesian;
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
 use super::super::plane::err;
-use super::non_cartesian_py::{MrfSpiralCore, NonCartesianCore};
+use super::non_cartesian_py::NonCartesianCore;
 use super::stage_args_project_check::known_keys;
 use super::stages::over;
 use pyo3::exceptions::PyKeyError;
@@ -40,13 +39,6 @@ pub fn stage<'py>(
         K::NonCartesianSimulationTransform => {
             o.map_or(Ok(()), |o| known_keys(kind, o, &["noise"]))?;
             Box::new(non_cartesian(op, o)?)
-        }
-        K::MRFSpiralTrajectorySimulation => {
-            o.map_or(Ok(()), |o| known_keys(kind, o, &[]))?;
-            let core: PyRef<'_, MrfSpiralCore> = op.getattr("_native_core")?.extract()?;
-            Box::new(MrfSpiral {
-                windows: core.inner.clone(),
-            })
         }
         K::MetaTaskUndersample => {
             o.map_or(Ok(()), |o| known_keys(kind, o, &[]))?;

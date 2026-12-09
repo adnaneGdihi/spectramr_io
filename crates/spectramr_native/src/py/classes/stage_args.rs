@@ -2,7 +2,7 @@
 //! transform's attributes (or the `overrides` its Python `apply_transform` derived) -> its
 //! `transforms::stage`. None means the call needs Python inputs
 //! the transform must derive itself (it then runs as a Python step). The intensity operations
-//! are here, the spatial ones in `stage_args_spatial`. Each argument is read the way the
+//! are here. Each argument is read the way the
 //! operation's Python `apply_transform` read it (`int(...)`, `float(...)`, `to_tuple`).
 //! Peak memory: the stage arguments (mask tensors are borrowed, not copied).
 
@@ -12,9 +12,10 @@ use super::super::super::sample::subject::Meta;
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage_kinds::{Built, Source, row};
 use super::super::plane::err;
+use super::core_handles::handle_of;
 use super::lift_entries::borrow_tensor;
 use super::meta_py::meta_in;
-use super::stage_args_spatial as spatial;
+use super::stage_args_project as project;
 use super::stages::{Plan, masks};
 use pyo3::exceptions::{PyKeyError, PyTypeError};
 use pyo3::prelude::*;
@@ -86,6 +87,18 @@ fn arrays_res(k: &str, v: &Bound<'_, PyAny>, plan: &mut Plan) -> PyResult<Res> {
     Ok(Res::Arrays(masks(v, plan).map_err(named)?))
 }
 
+/// The ordered tensors of option `k`, each item named `k[i]` when it is no tensor.
+fn array_list_res(k: &str, v: &Bound<'_, PyAny>, plan: &mut Plan) -> PyResult<Res> {
+    let items = v
+        .try_iter()
+        .map_err(|e| PyTypeError::new_err(format!("option {k}: {}", e.value(v.py()))))?;
+    let mut out = Vec::new();
+    for (i, t) in items.enumerate() {
+        out.push(borrow_tensor(&t?, &format!("{k}[{i}]"), &mut plan.held)?);
+    }
+    Ok(Res::ArrayList(out))
+}
+
 /// Splits a call's pairs by the type its spec gives each option: values to `Meta`, resources to
 /// `Res`. A resource option given as None is absent.
 fn split(spec: &'static Spec, pairs: Pairs<'_>, plan: &mut Plan) -> PyResult<Split> {
@@ -94,11 +107,15 @@ fn split(spec: &'static Spec, pairs: Pairs<'_>, plan: &mut Plan) -> PyResult<Spl
         match spec.options.iter().find(|o| o.name == k).map(|o| o.ty) {
             Some(Ty::Array) if !v.is_none() => res.push((k.clone(), array_res(&k, &v, plan)?)),
             Some(Ty::Arrays) if !v.is_none() => res.push((k.clone(), arrays_res(&k, &v, plan)?)),
-            Some(Ty::Array | Ty::Arrays) => {}
+            Some(Ty::ArrayList) if !v.is_none() => {
+                res.push((k.clone(), array_list_res(&k, &v, plan)?));
+            }
+            Some(Ty::Array | Ty::Arrays | Ty::ArrayList) => {}
+            Some(Ty::Core) if v.is_none() => {}
             Some(Ty::Core) => {
-                return Err(PyTypeError::new_err(format!(
-                    "option {k}: no core handle form"
-                )));
+                if let Some(h) = handle_of(&k, &v)? {
+                    res.push((k.clone(), Res::Core(h)));
+                }
             }
             _ => {
                 let m = meta_pair(&k, &v)?;
@@ -161,5 +178,5 @@ pub fn stage<'py>(
     if let Some(b) = &r.build {
         return built(b, op, o, plan);
     }
-    spatial::stage(kind, r.kind, op, o, plan)
+    project::stage(kind, r.kind, op, o, plan).map(Some)
 }

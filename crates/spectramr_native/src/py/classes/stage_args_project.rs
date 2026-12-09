@@ -3,12 +3,9 @@
 
 use super::super::super::coils::compress::Solver;
 use super::super::super::core::names::named;
-use super::super::super::kernels::linalg::C64;
 use super::super::super::sample::layout::PeAxis;
 use super::super::super::transforms::project::acquired::AcquiredMeasurement;
-use super::super::super::transforms::project::bookkeeping::EnsureSpatialConsistency;
 use super::super::super::transforms::project::compress::SvdCompression;
-use super::super::super::transforms::project::espirit_stage::EspiritSensitivity;
 use super::super::super::transforms::project::kspace_norm::KSpaceNormalization;
 use super::super::super::transforms::project::kspace_scale::{Domain, PatchDims, ScaleSpec};
 use super::super::super::transforms::project::noise_gate::NoiseGate;
@@ -19,10 +16,8 @@ use super::super::super::transforms::project::physics_mask::PhysicsMasking;
 use super::super::super::transforms::project::scout::ScoutAcquisition;
 use super::super::super::transforms::project::sync::PhysicsSynchronization;
 use super::super::super::transforms::project::truncation::KSpaceTruncation;
-use super::super::super::transforms::project::whiten::CoilWhitening;
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
-use super::espirit_py::EspiritCacheCore;
 use super::loader_mask_py::LoaderMaskCore;
 use super::stages::{Plan, over};
 use pyo3::exceptions::PyValueError;
@@ -38,46 +33,6 @@ pub fn stage<'py>(
     _plan: &mut Plan,
 ) -> PyResult<Box<dyn Stage>> {
     Ok(match sk {
-        K::EnsureSpatialConsistency => {
-            let np = op.py().import("numpy")?;
-            let a = np
-                .call_method1(
-                    "asarray",
-                    (op.getattr("reference_affine")?, np.getattr("float64")?),
-                )?
-                .call_method0("tolist")?;
-            let rows: Vec<[f64; 4]> = a.extract()?;
-            let affine: [[f64; 4]; 4] = rows.try_into().map_err(|_| {
-                PyValueError::new_err("EnsureSpatialConsistency reference_affine must be 4x4")
-            })?;
-            Box::new(EnsureSpatialConsistency { affine })
-        }
-        K::CoilWhitening => {
-            let cov = op.getattr("_committed_cov")?;
-            let committed = if cov.is_none() {
-                None
-            } else {
-                let torch = op.py().import("torch")?;
-                let pairs: Vec<f64> = torch
-                    .call_method1("view_as_real", (cov,))?
-                    .call_method0("flatten")?
-                    .call_method0("tolist")?
-                    .extract()?;
-                Some(
-                    pairs
-                        .as_chunks::<2>()
-                        .0
-                        .iter()
-                        .map(|&[re, im]| C64::new(re, im))
-                        .collect(),
-                )
-            };
-            Box::new(CoilWhitening {
-                committed,
-                source: op.getattr("source")?.extract()?,
-                non_coil: op.getattr("_non_coil_keys")?.extract()?,
-            })
-        }
         K::ImageNormalizationTransform => {
             let c = op.getattr("spec")?.getattr("config")?;
             let name: String = c.getattr("strategy")?.getattr("value")?.extract()?;
@@ -138,17 +93,6 @@ pub fn stage<'py>(
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             Box::new(AcquiredMeasurement {
                 pe_last: pe == PeAxis::H,
-            })
-        }
-        K::ESPIRiTSensitivityTransform => {
-            let core: PyRef<'_, EspiritCacheCore> = op.getattr("_native_cache")?.extract()?;
-            Box::new(EspiritSensitivity {
-                acs_size: op.getattr("acs_size")?.extract()?,
-                kernel_size: op.getattr("kernel_size")?.extract()?,
-                eigen_threshold: op.getattr("eigen_threshold")?.extract()?,
-                keys: op.getattr("keys")?.extract()?,
-                strict: op.getattr("strict")?.extract()?,
-                cache: core.cache.clone(),
             })
         }
         K::KSpaceTruncation => {

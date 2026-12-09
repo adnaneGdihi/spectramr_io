@@ -6,6 +6,7 @@
 pub(super) mod chain;
 mod chain_api;
 mod collate;
+mod core_handles;
 mod draws;
 mod espirit_py;
 mod image;
@@ -30,7 +31,6 @@ mod stage_args_project_c;
 mod stage_args_project_check;
 mod stage_args_project_d;
 mod stage_args_project_e;
-mod stage_args_spatial;
 mod stages;
 mod subject;
 mod subject_geom;
@@ -55,6 +55,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     loader_mask_py::register(m)?;
     non_cartesian_py::register(m)?;
     espirit_py::register(m)?;
+    core_handles::register(m)?;
     meta_task_py::register(m)?;
     collate::register(m)?;
     item_pass::register(m)?;

@@ -11,6 +11,7 @@
 use super::super::core::refusal::Refusal;
 use super::super::sample::args::{Args, Opt, Spec};
 use super::project::b0_distortion::B0Distortion;
+use super::project::bookkeeping::EnsureSpatialConsistency as SpatialConsistency;
 use super::project::bookkeeping::{
     KSpaceToInput, NoOp, RefuseSpatialAugmentationOfPaddedSlice, StampAcquiredExtent,
     SyncSubjectAttributes,
@@ -29,12 +30,15 @@ use super::project::checks_c::{ComplementaryRepMaskingCheck, MetaTaskUndersample
 use super::project::coils_spec::{CoilDropoutStage, CoilSubsetStage};
 use super::project::combine::CoilCombine;
 use super::project::digital_twin::DigitalTwin;
+use super::project::espirit_stage::EspiritSensitivity;
 use super::project::intensity_aug::{Brightness, Contrast, RicianNoise};
 use super::project::joint_rotation::JointRotation;
 use super::project::kept::KeptMeasurementCheck;
 use super::project::lesion::SyntheticLesion;
 use super::project::marker::SyntheticMarker;
 use super::project::motion_blur::MotionBlur;
+use super::project::mrf_spiral::MrfSpiral;
+use super::project::multi_echo::BundleMultiEcho as MultiEcho;
 use super::project::operator_consistent::OperatorConsistent;
 use super::project::qmap_ulf::QmapUlf;
 use super::project::rep_masking::ComplementaryRepMasking as ComplementaryRepMaskingStage;
@@ -43,13 +47,14 @@ use super::project::resolution::ResolutionDegradation as ResolutionStage;
 use super::project::sim2rank::Sim2Rank;
 use super::project::temporal::{FrameDropout, PhaseShift, TemporalFlip};
 use super::project::undersample::ImageUndersampling;
+use super::project::whiten::CoilWhitening;
 use super::stage::artifacts::{Ghosting, RandomGhosting, RandomSpike, Spike};
 use super::stage::crop_pad::{Crop, CropOrPad, Pad};
 use super::stage::filters::{Blur, RandomBlur, RescaleIntensity};
 use super::stage::flip::{Flip, RandomFlip};
 use super::stage::gamma_bias::{BiasField, Gamma, RandomBiasField, RandomGamma};
 use super::stage::intensity::{Noise, RandomNoise, ZNormalization};
-use super::stage::resample::{RandomAnisotropy, Resize};
+use super::stage::resample::{RandomAnisotropy, Resample, Resize};
 use super::stage::warp::{Affine as AffineStage, Elastic, RandomAffine, RandomElastic};
 use super::stage::{Stage, StageSpec};
 
@@ -148,6 +153,11 @@ macro_rules! stages {
     (@build check_call ($c:ty, $b:ty)) => { stages!(@make OpAndOverrides $b) };
     (@build listed ($o:tt, $b:ty)) => { stages!(@make OpAndOverrides $b) };
     (@build call $ty:ty) => { stages!(@make OpAndOverrides $ty) };
+    (@spec $name:tt named_call ([ $( $o:literal ),* ], $ty:ty)) => {
+        Some(&Spec { name: $name, options: &[ $( Opt::any($o) ),* ] })
+    };
+    (@build named_call ([ $( $o:literal ),* ], $ty:ty)) => { stages!(@make OpAndOverrides $ty) };
+    (@check named_call $t:tt) => { None };
     (@spec $name:tt call $ty:ty) => { None };
     (@check call $ty:ty) => { None };
     (@build built $ty:ty) => { stages!(@make Overrides $ty) };
@@ -199,7 +209,7 @@ stages! {
     "Crop" => Crop shell Crop,
     "Pad" => Pad shell Pad,
     "CropOrPad" => CropOrPad call CropOrPad,
-    "Resample" => Resample,
+    "Resample" => Resample call Resample,
     "Resize" => Resize shell Resize,
     "RandomAnisotropy" => RandomAnisotropy shell RandomAnisotropy,
     "Affine" => Affine shell AffineStage,
@@ -211,17 +221,17 @@ stages! {
     "_NoOpTransform" => NoOpTransform unit NoOp,
     "_SyncSubjectAttributes" => SyncSubjectAttributes unit SyncSubjectAttributes,
     "_KSpaceToInputTransform" => KSpaceToInputTransform unit KSpaceToInput,
-    "EnsureSpatialConsistency" => EnsureSpatialConsistency,
+    "EnsureSpatialConsistency" => EnsureSpatialConsistency shell SpatialConsistency,
     "CoilSubset" => CoilSubset check_call (CoilSubsetCheck, CoilSubsetStage),
     "CoilDropout" => CoilDropout check_call (CoilDropoutCheck, CoilDropoutStage),
-    "CoilWhitening" => CoilWhitening check CoilWhiteningCheck,
+    "CoilWhitening" => CoilWhitening check_shell (CoilWhiteningCheck, CoilWhitening),
     "CoilCombineTransform" => CoilCombineTransform check_shell (CoilCombineTransformCheck, CoilCombine),
     "ImageNormalizationTransform" => ImageNormalizationTransform,
     "KSpaceNormalizationTransform" => KSpaceNormalizationTransform,
     "NoiseGateTransform" => NoiseGateTransform check NoiseGateTransformCheck,
     "RetrospectiveImageUndersampling" => RetrospectiveImageUndersampling check_call (RetrospectiveImageUndersamplingCheck, ImageUndersampling),
     "AcquiredMeasurement" => AcquiredMeasurement check AcquiredMeasurementCheck,
-    "ESPIRiTSensitivityTransform" => ESPIRiTSensitivityTransform names ["acs_size", "kernel_size", "eigen_threshold", "keys", "strict", "cache_max_mb", "loader_chain"],
+    "ESPIRiTSensitivityTransform" => ESPIRiTSensitivityTransform named_call (["acs_size", "kernel_size", "eigen_threshold", "keys", "strict", "cache_max_mb", "loader_chain"], EspiritSensitivity),
     "KeptMeasurementCheck" => KeptMeasurementCheck unit KeptMeasurementCheck,
     "KSpaceTruncation" => KSpaceTruncation,
     "PhysicsInformedMasking" => PhysicsInformedMasking,
@@ -249,8 +259,8 @@ stages! {
     "HardwareUnwarp" => HardwareUnwarp,
     "SimulateULFFromQMaps" => SimulateULFFromQMaps listed (["b0_source", "b0_target", "rho_map", "t1_map", "t2_map", "output_image", "render_target", "target_image", "beta", "gamma_t2", "tr", "te", "enable_noise", "enable_emi", "enable_gnl", "enable_maxwell", "run_seed"], QmapUlf),
     "NonCartesianSimulationTransform" => NonCartesianSimulationTransform,
-    "MRFSpiralTrajectorySimulation" => MRFSpiralTrajectorySimulation names ["schedule", "n_timepoints", "seed", "frames_per_input", "n_interleaves", "dcf_iterations"],
-    "BundleMultiEcho" => BundleMultiEcho names ["echoes", "compute", "te_len", "validate"],
+    "MRFSpiralTrajectorySimulation" => MRFSpiralTrajectorySimulation named_call (["schedule", "n_timepoints", "seed", "frames_per_input", "n_interleaves", "dcf_iterations"], MrfSpiral),
+    "BundleMultiEcho" => BundleMultiEcho built MultiEcho,
     "_ResampleToReferenceTransform" => ResampleToReferenceTransform built ResampleToReference,
     "RandomB0Distortion" => RandomB0Distortion call B0Distortion,
     "RandomMotionBlur" => RandomMotionBlur call MotionBlur,
