@@ -25,8 +25,10 @@ use super::kspace::{abs, field_mul};
 use super::{Applied, C32, Ctx, DataMut, Pool};
 use std::f32::consts::PI;
 
-pub(super) fn bias(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let scale = (ctx.theta * ctx.opt("max_log_b", 1.2)?) as f32;
+super::op::numbers!(Complex Bias = "bias" by bias { max_log_b = 1.2 });
+
+fn bias(o: &Bias, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let scale = (ctx.theta * o.max_log_b) as f32;
     bias_gain(ctx, buf, "rand", |cx, cy| (scale * cx * cy).exp())
 }
 

@@ -142,7 +142,7 @@ const REGISTRY: [(&str, Entry); 70] = [
     ("nyquist_ghost", op(super::op::complex!(lines::NyquistGhost), &["max_phase_rad"], &[])),
     ("gibbs", op(Kernel::Complex(windows::gibbs), &["min_truncation_radius", "truncation_fraction"], &[])), ("b0", op(Kernel::Complex(field_maps::b0), &["strength", "max_strength"], &["randn"])),
     ("b0_geometric_distortion", op(Kernel::Gather(geometric::b0_geometric), &["max_b0_strength", "b0_strength", "dwell_time", "sequence"], &["randn"])),
-    ("bias", op(Kernel::Complex(level::bias), &["max_log_b"], &["rand"])),
+    ("bias", op(super::op::complex!(level::Bias), &["max_log_b"], &["rand"])),
     ("t2star_blur", op(Kernel::Complex(windows::t2star), &["max_readout_over_t2", "echo"], &[])), ("slice_pve", op(Kernel::Complex(windows::slice_pve), &["max_kernel_px"], &[])), ("eddy", op(Kernel::Complex(phase::eddy), &["linear_phase_scale", "strength"], &["randn"])),
     ("spike", op(Kernel::Complex(interference::spike_noise), &["max_probability", "probability"], &["rand"])),
     ("chemical_shift", needs(op(Kernel::Complex(chemical::chemical_shift), &["max_shift_pixels", "shift_pixels", "b0_T", "bw_per_pixel_hz", "sigma_cs_ppm", "fat_fraction"], &[]), &["fat_fraction_map"])), ("susceptibility", op(Kernel::Complex(dipole::susceptibility), &["max_dropout_pct", "b0_axis", "slice_plane"], &["randn"])), ("coil_miscal", op(super::op::complex!(fields::CoilMiscal), &["max_relative_error"], &["rand"])),
