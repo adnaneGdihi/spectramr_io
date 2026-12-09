@@ -287,10 +287,13 @@ fn core_apply(ctx: &Ctx, mut out: DataMut, rician: bool) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn core_gaussian(ctx: &Ctx, out: DataMut) -> Result<()> {
+super::op::numbers!(Core CoreGaussian = "gaussian_noise" by core_gaussian {});
+super::op::numbers!(Core CoreRician = "rician_noise" by core_rician {});
+
+fn core_gaussian(_: &CoreGaussian, ctx: &Ctx, out: DataMut) -> Result<()> {
     core_apply(ctx, out, false)
 }
 
-pub(super) fn core_rician(ctx: &Ctx, out: DataMut) -> Result<()> {
+fn core_rician(_: &CoreRician, ctx: &Ctx, out: DataMut) -> Result<()> {
     core_apply(ctx, out, true)
 }

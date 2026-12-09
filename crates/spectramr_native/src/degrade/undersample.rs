@@ -192,7 +192,9 @@ pub(super) fn weighted_outer(
     })
 }
 
-pub(super) fn core(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+super::op::numbers!(Complex CoreUndersample = "kspace_undersample" by core {});
+
+fn core(_: &CoreUndersample, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let h = ctx.shape[2];
     let kept = (1.0 - ctx.theta).max(0.05);
     let n_keep = py_round(finite(kept * h as f64)?).max(1);

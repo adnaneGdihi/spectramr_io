@@ -3,7 +3,6 @@
 //! `NATIVE_DEGRADATION_AXES`), which `test_degrade_table.py` checks against the live tables.
 
 use super::super::core::error::{Error, Result};
-use super::{Applied, C32, Ctx, DataMut};
 use super::{
     blur, burst, chemical, coils, cs, dipole, drift, fat_water, field_contrast, field_maps, fields,
     flow, fold, geometric, geowarp, gradwarp, interference, level, lines, magic, metal, motion,
@@ -47,15 +46,9 @@ impl Source {
     }
 }
 
-pub type ComplexOp = fn(&Ctx, &mut [C32]) -> Result<Applied>;
-pub type CoreOp = fn(&Ctx, DataMut) -> Result<()>;
 
 #[derive(Clone, Copy)]
 pub enum Kernel {
-    /// On `_ensure_complex(x)` in place; a real input gets `|y|` back.
-    Complex(ComplexOp),
-    /// On `x` in its own dtype.
-    Core(CoreOp),
     /// A digital-twin stage chain ([`super::twin::chain`]), run as a gather.
     Twin,
     Bound(super::op::Bound),
@@ -168,14 +161,14 @@ const REGISTRY: [(&str, Entry); 70] = [
 
 #[rustfmt::skip]
 const CORE: [(&str, Entry); 8] = [
-    ("gaussian_noise", pooled(op(Kernel::Core(noise::core_gaussian), &[], &["re", "im"]))),
-    ("rician_noise", pooled(op(Kernel::Core(noise::core_rician), &[], &["re", "im"]))),
-    ("gaussian_blur", op(Kernel::Core(blur::core_gaussian_blur), &[], &[])),
-    ("kspace_undersample", op(Kernel::Complex(undersample::core), &[], &["perm"])),
-    ("motion", op(Kernel::Complex(motion::core), &[], &["perm", "rand"])),
-    ("bias_field", op(Kernel::Core(level::core_bias_field), &[], &["rand"])),
-    ("gamma", op(Kernel::Core(level::core_gamma), &[], &["rand"])),
-    ("contrast", pooled(op(Kernel::Core(level::core_contrast), &[], &["rand"]))),
+    ("gaussian_noise", pooled(op(super::op::core_op!(noise::CoreGaussian), &[], &["re", "im"]))),
+    ("rician_noise", pooled(op(super::op::core_op!(noise::CoreRician), &[], &["re", "im"]))),
+    ("gaussian_blur", op(super::op::core_op!(blur::CoreGaussianBlur), &[], &[])),
+    ("kspace_undersample", op(super::op::complex!(undersample::CoreUndersample), &[], &["perm"])),
+    ("motion", op(super::op::complex!(motion::CoreMotion), &[], &["perm", "rand"])),
+    ("bias_field", op(super::op::core_op!(level::CoreBiasField), &[], &["rand"])),
+    ("gamma", op(super::op::core_op!(level::CoreGamma), &[], &["rand"])),
+    ("contrast", pooled(op(super::op::core_op!(level::CoreContrast), &[], &["rand"]))),
 ];
 
 #[rustfmt::skip]

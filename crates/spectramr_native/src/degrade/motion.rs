@@ -91,7 +91,9 @@ fn random(o: &Random, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     shift_lines(ctx, buf, &d)
 }
 
-pub(super) fn core(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+super::op::numbers!(Complex CoreMotion = "motion" by core {});
+
+fn core(_: &CoreMotion, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let h = ctx.shape[2];
     // Python's min(max(θ, 0), 1) keeps a NaN θ (and then round raises).
     let frac = if ctx.theta.is_nan() {
