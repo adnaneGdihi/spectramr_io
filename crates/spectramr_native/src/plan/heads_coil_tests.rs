@@ -96,8 +96,7 @@ fn a_planted_row_without_its_head_refuses_the_coil_options() {
         head: NO_HEAD,
         ..*row
     };
-    let Err(Error::Value(text)) = split(planted.name, planted.spec, planted.head, &options("rss"))
-    else {
+    let Err(Error::Value(text)) = split(planted.name, planted.head, &options("rss")) else {
         panic!("a fastMRI row without its head must refuse the coil options")
     };
     assert!(
