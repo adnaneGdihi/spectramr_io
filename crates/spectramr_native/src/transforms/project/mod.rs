@@ -13,6 +13,9 @@ pub mod checks_b;
 mod checks_tests;
 pub mod coils;
 pub mod combine;
+mod combine_spec;
+#[cfg(test)]
+mod combine_spec_tests;
 pub mod compress;
 pub mod digital_twin;
 pub mod espirit_run;
