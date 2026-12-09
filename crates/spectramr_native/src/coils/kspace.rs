@@ -98,8 +98,7 @@ pub fn rss_to_kspace<T: FftReal + Real>(
     Ok((z, shape))
 }
 
-/// The coil RSS `(groups, H, W, D)` of k-space `(C, H, W, D)` in the image domain: `ifft2c`, then
-/// [`grouped_rss`] (`groups = 1`: the whole coil set).
+/// [`image_rss_owned`] of a copy of `k`, for a caller that keeps its k-space.
 pub fn image_rss<T: FftReal + Real>(
     k: &[Complex<T>],
     s: [usize; 4],
@@ -109,9 +108,22 @@ pub fn image_rss<T: FftReal + Real>(
 where
     Complex<T>: Elem<R = T>,
 {
-    let mut img = k.to_vec();
-    fft2c(&mut img, (s[1], s[2], s[3]), Dir::Inverse, threads)?;
-    grouped_rss(&img, s[0], groups, T::ZERO, threads)
+    image_rss_owned(k.to_vec(), s, groups, threads)
+}
+
+/// The coil RSS `(groups, H, W, D)` of k-space `(C, H, W, D)` in the image domain: `ifft2c` in
+/// place over the owned buffer, then [`grouped_rss`] (`groups = 1`: the whole coil set).
+pub fn image_rss_owned<T: FftReal + Real>(
+    mut k: Vec<Complex<T>>,
+    s: [usize; 4],
+    groups: usize,
+    threads: usize,
+) -> Result<Vec<T>>
+where
+    Complex<T>: Elem<R = T>,
+{
+    fft2c(&mut k, (s[1], s[2], s[3]), Dir::Inverse, threads)?;
+    grouped_rss(&k, s[0], groups, T::ZERO, threads)
 }
 
 /// k-space `(C, H, W, D)` to its coil RSS back in k-space: [`image_rss`], [`rss_to_kspace`].
