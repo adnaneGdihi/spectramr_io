@@ -40,6 +40,8 @@ pub enum Ty {
     Array,
     /// A resource: tensors by image name.
     Arrays,
+    /// A resource: tensors in the order given.
+    ArrayList,
     /// A resource: a handle to a built core.
     Core,
 }
@@ -78,6 +80,7 @@ impl Ty {
             Ty::Maybe(inner) => format!("{} or None", inner.label()),
             Ty::Array => "a tensor resource".into(),
             Ty::Arrays => "a map of tensor resources".into(),
+            Ty::ArrayList => "a list of tensor resources".into(),
             Ty::Core => "a core handle".into(),
         }
     }

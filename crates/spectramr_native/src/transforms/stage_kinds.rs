@@ -10,6 +10,7 @@
 
 use super::super::core::refusal::Refusal;
 use super::super::sample::args::{Args, Opt, Spec};
+use super::project::bookkeeping::EnsureSpatialConsistency as SpatialConsistency;
 use super::project::bookkeeping::{
     KSpaceToInput, NoOp, RefuseSpatialAugmentationOfPaddedSlice, StampAcquiredExtent,
     SyncSubjectAttributes,
@@ -29,6 +30,7 @@ use super::project::combine::CoilCombine;
 use super::project::espirit_stage::EspiritSensitivity;
 use super::project::kept::KeptMeasurementCheck;
 use super::project::mrf_spiral::MrfSpiral;
+use super::project::multi_echo::BundleMultiEcho as MultiEcho;
 use super::project::resample_ref::ResampleToReference;
 use super::project::whiten::CoilWhitening;
 use super::stage::artifacts::{Ghosting, RandomGhosting, RandomSpike, Spike};
@@ -193,7 +195,7 @@ stages! {
     "_NoOpTransform" => NoOpTransform unit NoOp,
     "_SyncSubjectAttributes" => SyncSubjectAttributes unit SyncSubjectAttributes,
     "_KSpaceToInputTransform" => KSpaceToInputTransform unit KSpaceToInput,
-    "EnsureSpatialConsistency" => EnsureSpatialConsistency,
+    "EnsureSpatialConsistency" => EnsureSpatialConsistency shell SpatialConsistency,
     "CoilSubset" => CoilSubset check CoilSubsetCheck,
     "CoilDropout" => CoilDropout check CoilDropoutCheck,
     "CoilWhitening" => CoilWhitening check_shell (CoilWhiteningCheck, CoilWhitening),
@@ -232,7 +234,7 @@ stages! {
     "SimulateULFFromQMaps" => SimulateULFFromQMaps names ["b0_source", "b0_target", "rho_map", "t1_map", "t2_map", "output_image", "render_target", "target_image", "beta", "gamma_t2", "tr", "te", "enable_noise", "enable_emi", "enable_gnl", "enable_maxwell", "run_seed"],
     "NonCartesianSimulationTransform" => NonCartesianSimulationTransform,
     "MRFSpiralTrajectorySimulation" => MRFSpiralTrajectorySimulation named_call (["schedule", "n_timepoints", "seed", "frames_per_input", "n_interleaves", "dcf_iterations"], MrfSpiral),
-    "BundleMultiEcho" => BundleMultiEcho names ["echoes", "compute", "te_len", "validate"],
+    "BundleMultiEcho" => BundleMultiEcho built MultiEcho,
     "_ResampleToReferenceTransform" => ResampleToReferenceTransform built ResampleToReference,
     "RandomB0Distortion" => RandomB0Distortion,
     "RandomMotionBlur" => RandomMotionBlur,

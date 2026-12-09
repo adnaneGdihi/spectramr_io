@@ -2,19 +2,13 @@
 //! where and as the owner's constructor raises it (messages print the value as given), and an
 //! unknown option name is refused.
 
-use super::super::super::sample::args::{Args, Spec, unknown_option};
-use super::super::super::transforms::stage_kinds::{Check, row, spec};
+use super::super::super::sample::args::{Args, unknown_option};
+use super::super::super::transforms::stage_kinds::{Check, row};
 use super::super::plane::{err, refuse_unknown};
 use super::stage_args::given_of;
 use pyo3::exceptions::PyKeyError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-
-/// Refuses any option of `given` that `kind`'s row in `stage_kinds::STAGES` does not name.
-pub(super) fn knobs(kind: &str, given: &Bound<'_, PyDict>) -> PyResult<()> {
-    let allowed = spec(kind).map(Spec::names).unwrap_or_default();
-    known_keys(kind, given, &allowed)
-}
 
 /// Refuses any key of `given` outside `allowed`, naming `kind`.
 pub(super) fn known_keys(kind: &str, given: &Bound<'_, PyDict>, allowed: &[&str]) -> PyResult<()> {
