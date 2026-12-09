@@ -4,6 +4,7 @@
 use super::super::super::sample::args::{Opt, Spec};
 use super::super::project::acquired::AcquiredMeasurement as Acquired;
 use super::super::project::b0_distortion::B0Distortion;
+use super::super::project::b0_from_echo::B0FromEcho;
 use super::super::project::bookkeeping::EnsureSpatialConsistency as SpatialConsistency;
 use super::super::project::bookkeeping::{
     KSpaceToInput, NoOp, RefuseSpatialAugmentationOfPaddedSlice, StampAcquiredExtent,
@@ -161,4 +162,5 @@ stages! {
     "Sim2RankDegradationTransform" => listed (["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"], Sim2Rank),
     "DigitalTwinDegradation" => call DigitalTwin,
     "MetaTaskUndersample" => check_shell (MetaTaskUndersampleCheck, MetaTaskUndersample, sealed),
+    "B0FromEcho" => built B0FromEcho,
 }
