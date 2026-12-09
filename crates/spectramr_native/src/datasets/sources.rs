@@ -54,7 +54,7 @@ sources! {
     "pde_burgers" => super::burgers::Burgers, s::PDE_BURGERS, NOTHING_PLANNED;
     "pde_darcy" => super::darcy::Darcy, s::PDE_DARCY, NOTHING_PLANNED;
     "universal_fastmri_h5" => super::kspace_h5::Universal, f::UNIVERSAL_FASTMRI_H5,
-        Some(&super::planned::UNIVERSAL);
+        Some(&super::planned::UNIVERSAL), head f::UNIVERSAL_FASTMRI_H5_HEAD;
     "universal_nifti" => super::nifti_volume::UniversalNifti, f::UNIVERSAL_NIFTI,
         Some(&super::planned::UNIVERSAL_NIFTI);
     "bids_paired" => super::nifti_volume::NiftiImages, f::BIDS_PAIRED,

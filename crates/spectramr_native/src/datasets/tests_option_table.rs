@@ -130,10 +130,26 @@ fn a_source_added_to_the_table_makes_the_file_stale() {
 }
 
 #[test]
-fn a_row_with_a_head_lists_its_stage_options_and_the_real_table_lists_none() {
+fn a_row_with_a_head_lists_its_stage_options_and_only_fastmri_declares_one() {
+    let headed: Vec<(&str, &str)> = SOURCES
+        .iter()
+        .flat_map(|s| s.head.iter().map(move |h| (s.name, h.stage)))
+        .collect();
+    assert_eq!(
+        headed,
+        [("universal_fastmri_h5", "CoilCombineTransform")],
+        "update this test: the rows declaring a head changed"
+    );
+    let real = render(SOURCES);
     assert!(
-        SOURCES.iter().all(|s| s.head.is_empty()),
-        "update this test: a row declares a head"
+        real.contains("(\"head.CoilCombineTransform.method\", True, \"text\"),"),
+        "{real}"
+    );
+    // Pinned (`mount`) and mapped (`precision_mode`) options are not per-arm options.
+    assert!(!real.contains("head.CoilCombineTransform.mount"), "{real}");
+    assert!(
+        !real.contains("head.CoilCombineTransform.precision_mode"),
+        "{real}"
     );
     let headed: Vec<Source> = SOURCES
         .iter()

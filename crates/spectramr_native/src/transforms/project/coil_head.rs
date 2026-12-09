@@ -214,7 +214,10 @@ impl Stage for CoilHead {
         for key in self.keys.iter().filter(|k| s.contains(k)) {
             let data = s.image(key)?.data();
             let (id, shape) = (buffer_id(data), data.shape().to_vec());
-            match groups.iter_mut().find(|(i, sh, _)| *i == id && *sh == shape) {
+            match groups
+                .iter_mut()
+                .find(|(i, sh, _)| *i == id && *sh == shape)
+            {
                 Some((_, _, keys)) => keys.push(key),
                 None => groups.push((id, shape, vec![key])),
             }

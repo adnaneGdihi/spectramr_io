@@ -195,10 +195,7 @@ fn dataset_rows_list_the_options_each_family_declares() {
     let options = row.options.unwrap();
     assert!(options.iter().any(|o| o == "coil_maps"));
     let required: Vec<&str> = row.required.iter().map(String::as_str).collect();
-    assert_eq!(
-        required,
-        ["precision", "compute"]
-    );
+    assert_eq!(required, ["precision", "compute"]);
 }
 
 #[test]
