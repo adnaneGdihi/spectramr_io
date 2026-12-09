@@ -13,6 +13,7 @@ DOCUMENTED = {
     "NotPorted": "NotImplementedError",
     "NoScope": "RuntimeError",
     "NoSeed": "RuntimeError",
+    "NeedsPython": "TypeError",
     "Shape": "ValueError",
     "Owner:OSError": "OSError",
     "Owner:ValueError": "ValueError",

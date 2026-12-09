@@ -201,6 +201,56 @@ fn restore_of(v: &Meta) -> Option<Option<f64>> {
     }
 }
 
+impl StageSpec for RandomGhosting {
+    const SPEC: Spec = Spec {
+        name: "RandomGhosting",
+        options: &[
+            Opt::required("num_ghosts_range", Ty::Any),
+            Opt::required("axes", Ty::Any),
+            Opt::required("intensity_range", Ty::Any),
+            Opt::required("restore", Ty::Any),
+            Opt::required("record", Ty::Bool),
+            Opt::any("orientation_checked"),
+            SELECT_OPTIONS[0],
+            SELECT_OPTIONS[1],
+        ],
+    };
+
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        let axes = a.value("axes")?;
+        let (Meta::List(l) | Meta::Tuple(l)) = axes else {
+            return Err(a.wrong_value("axes"));
+        };
+        let mut ints = Vec::new();
+        for x in l {
+            match x {
+                Meta::Int(i) => ints.push(*i as u64),
+                Meta::Str(_)
+                    if a.optional("orientation_checked")?
+                        .is_some_and(|c| *c != Meta::None) => {}
+                Meta::Str(_) => {
+                    return Err(Refusal::NeedsPython {
+                        kind: Self::SPEC.name.into(),
+                    });
+                }
+                _ => return Err(a.wrong_value("axes")),
+            }
+        }
+        let restore = match a.value("restore")? {
+            Meta::None => None,
+            _ => Some(a.range("restore")?),
+        };
+        Ok(RandomGhosting {
+            num_ghosts: a.count_range("num_ghosts_range")?,
+            axes: ints,
+            intensity: a.range("intensity_range")?,
+            restore,
+            select: select_of(a)?,
+            record: a.flag("record")?,
+        })
+    }
+}
+
 impl StageSpec for Ghosting {
     const SPEC: Spec = Spec {
         name: "Ghosting",

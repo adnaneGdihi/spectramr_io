@@ -265,6 +265,15 @@ impl<'a> Args<'a> {
             .ok_or_else(|| self.spec.option(k, "is required and was not given".into()))
     }
 
+    /// The value of option `k` when it was given.
+    pub fn optional(&self, k: &'static str) -> Result<Option<&'a Meta>, Refusal> {
+        if self.spec.opt(k).is_none() {
+            return Err(self.spec.option(k, "is not declared by its spec".into()));
+        }
+        self.read.borrow_mut().push(k);
+        Ok(self.given.iter().find(|(n, _)| n == k).map(|(_, v)| v))
+    }
+
     /// The value of option `k`, whatever its type.
     pub fn value(&self, k: &'static str) -> Result<&'a Meta, Refusal> {
         self.get(k)

@@ -6,10 +6,10 @@
 //! operation's Python `apply_transform` read it (`int(...)`, `float(...)`, `to_tuple`).
 //! Peak memory: the stage arguments (mask tensors are borrowed, not copied).
 
+use super::super::super::core::refusal::Refusal;
 use super::super::super::sample::args::Args;
 use super::super::super::sample::subject::Meta;
 use super::super::super::transforms::stage::Stage;
-use super::super::super::transforms::stage::artifacts::RandomGhosting;
 use super::super::super::transforms::stage::filters::RescaleIntensity;
 use super::super::super::transforms::stage::intensity::ZNormalization;
 use super::super::super::transforms::stage_kinds::{Built, Source, StageKind as K, row};
@@ -19,7 +19,7 @@ use super::stage_args_spatial as spatial;
 use super::stages::{Plan, masks, over, select};
 use pyo3::exceptions::{PyKeyError, PyTypeError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyString};
+use pyo3::types::PyDict;
 
 pub fn range(v: &Bound<'_, PyAny>) -> PyResult<(f64, f64)> {
     v.extract()
@@ -69,7 +69,7 @@ fn built(
     b: &Built,
     op: &Bound<'_, PyAny>,
     o: Option<&Bound<'_, PyDict>>,
-) -> PyResult<Box<dyn Stage>> {
+) -> PyResult<Option<Box<dyn Stage>>> {
     let given = match b.from {
         Source::Nothing => o.map(given_of).transpose()?.unwrap_or_default(),
         Source::Overrides => {
@@ -82,11 +82,20 @@ fn built(
             given_of(o.ok_or_else(|| PyKeyError::new_err(first.to_owned()))?)?
         }
         Source::Op => given_of(op.call_method0("_plane_options")?.cast::<PyDict>()?)?,
+        Source::OpAndOverrides => {
+            let mut given = given_of(op.call_method0("_plane_options")?.cast::<PyDict>()?)?;
+            given.extend(o.map(given_of).transpose()?.unwrap_or_default());
+            given
+        }
     };
     let args = Args::new(b.spec, &given).map_err(|r| err(r.into()))?;
-    let stage = (b.make)(&args).map_err(|r| err(r.into()))?;
+    let stage = match (b.make)(&args) {
+        Ok(stage) => stage,
+        Err(Refusal::NeedsPython { .. }) => return Ok(None),
+        Err(r) => return Err(err(r.into())),
+    };
     args.finish().map_err(|r| err(r.into()))?;
-    Ok(stage)
+    Ok(Some(stage))
 }
 
 /// The stage `kind` names for `op`; None when this call needs Python inputs.
@@ -102,7 +111,7 @@ pub fn stage<'py>(
         )));
     };
     if let Some(b) = &r.build {
-        return built(b, op, o).map(Some);
+        return built(b, op, o);
     }
     let sk = r.kind;
     let record = op.getattr("parse_input")?.is_truthy()?;
@@ -135,34 +144,6 @@ pub fn stage<'py>(
                     select: select(op)?,
                 })
             }
-        }
-        K::RandomGhosting => {
-            let mut axes = Vec::new();
-            for a in op.getattr("axes")?.try_iter()? {
-                let a = a?;
-                if a.is_instance_of::<PyString>() {
-                    if over(o, "orientation_checked")?.is_none() {
-                        return Ok(None);
-                    }
-                    continue;
-                }
-                axes.push(int(&a)? as u64);
-            }
-            let (lo, hi): (Bound<'_, PyAny>, Bound<'_, PyAny>) =
-                op.getattr("num_ghosts_range")?.extract()?;
-            let restore = op.getattr("restore")?;
-            Box::new(RandomGhosting {
-                num_ghosts: (int(&lo)? as u64, int(&hi)? as u64),
-                axes,
-                intensity: range(&op.getattr("intensity_range")?)?,
-                restore: if restore.is_none() {
-                    None
-                } else {
-                    Some(range(&restore)?)
-                },
-                select: select(op)?,
-                record,
-            })
         }
         _ => return spatial::stage(kind, sk, op, o, plan, record),
     };
