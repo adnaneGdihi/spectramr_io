@@ -40,7 +40,9 @@ fn check_options(c: &Check, options: &Bound<'_, PyDict>) -> PyResult<()> {
 fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> {
     match row(kind).and_then(|r| r.check.as_ref()) {
         Some(c) => check_options(c, options),
-        None => super::stage_args_project_b::check(kind, options),
+        None => Err(PyKeyError::new_err(format!(
+            "no project stage checks options for {kind:?}"
+        ))),
     }
 }
 

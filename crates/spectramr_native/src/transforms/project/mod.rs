@@ -9,6 +9,9 @@ pub mod b0_distortion;
 pub mod bookkeeping;
 pub mod checks;
 pub mod checks_b;
+pub mod checks_c;
+#[cfg(test)]
+mod checks_c_tests;
 #[cfg(test)]
 mod checks_tests;
 pub mod coils;
