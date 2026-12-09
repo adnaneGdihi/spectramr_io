@@ -16,10 +16,15 @@ pub const REPLAYABLE: Legal = &[
     ("CoilDropout", &["keep"]),
     ("FrameDropoutTransform", &["keep"]),
     ("PhaseShiftTransform", &["shift"]),
+    ("RandomB0Distortion", &["field", "noise", "u"]),
     ("RandomBrightness", &["factors"]),
     ("RandomContrast", &["factors"]),
+    ("RandomMotionBlur", &["direction"]),
     ("RandomRicianNoise", &["fields"]),
+    ("ResolutionDegradation", &["indices"]),
     ("RetrospectiveImageUndersampling", &["mask"]),
+    ("SyntheticLesionTransform", &["lesions"]),
+    ("SyntheticMarkerTransform", &["centres"]),
     ("TemporalFlipTransform", &["u"]),
 ];
 

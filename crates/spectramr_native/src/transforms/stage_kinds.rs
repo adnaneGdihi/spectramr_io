@@ -10,6 +10,7 @@
 
 use super::super::core::refusal::Refusal;
 use super::super::sample::args::{Args, Opt, Spec};
+use super::project::b0_distortion::B0Distortion;
 use super::project::bookkeeping::{
     KSpaceToInput, NoOp, RefuseSpatialAugmentationOfPaddedSlice, StampAcquiredExtent,
     SyncSubjectAttributes,
@@ -29,7 +30,11 @@ use super::project::coils_spec::{CoilDropoutStage, CoilSubsetStage};
 use super::project::combine::CoilCombine;
 use super::project::intensity_aug::{Brightness, Contrast, RicianNoise};
 use super::project::kept::KeptMeasurementCheck;
+use super::project::lesion::SyntheticLesion;
+use super::project::marker::SyntheticMarker;
+use super::project::motion_blur::MotionBlur;
 use super::project::resample_ref::ResampleToReference;
+use super::project::resolution::ResolutionDegradation as ResolutionStage;
 use super::project::temporal::{FrameDropout, PhaseShift, TemporalFlip};
 use super::project::undersample::ImageUndersampling;
 use super::stage::artifacts::{Ghosting, RandomGhosting, RandomSpike, Spike};
@@ -90,8 +95,10 @@ pub struct Row {
 
 /// `$name => $kind` rows, each with `names [..]` (options listed, none read by a typed build),
 /// `built $Type` (listed; built from the call's overrides), `shell $Type` (built from the
-/// transform's `_plane_options()`, not listed), `unit $Type` (reads no option, not listed) or
-/// nothing; then the alias names, which serve no options of their own.
+/// transform's `_plane_options()`, not listed), `call $Type` (that map and the call's overrides),
+/// `check_shell`/`check_call ($Check, $Type)` (the constructor check's options listed),
+/// `listed ([..], $Type)` (the constructor's options listed, built as `call`), `unit $Type`
+/// (reads no option, not listed) or nothing; then the alias names, which serve no options.
 macro_rules! stages {
     (
         $( $name:tt => $kind:ident $( $form:ident $spec:tt )? ),* $(,)? ;
@@ -124,12 +131,16 @@ macro_rules! stages {
     (@spec $name:tt check $ty:ty) => { Some(&<$ty as OptionCheck>::SPEC) };
     (@spec $name:tt check_shell ($c:ty, $b:ty)) => { Some(&<$c as OptionCheck>::SPEC) };
     (@spec $name:tt check_call ($c:ty, $b:ty)) => { Some(&<$c as OptionCheck>::SPEC) };
+    (@spec $name:tt listed ([ $( $o:literal ),* ], $b:ty)) => {
+        Some(&Spec { name: $name, options: &[ $( Opt::any($o) ),* ] })
+    };
     (@spec $name:tt unit $t:tt) => { None };
     (@build) => { None };
     (@build names $o:tt) => { None };
     (@build check $ty:ty) => { None };
     (@build check_shell ($c:ty, $b:ty)) => { stages!(@make Op $b) };
     (@build check_call ($c:ty, $b:ty)) => { stages!(@make OpAndOverrides $b) };
+    (@build listed ($o:tt, $b:ty)) => { stages!(@make OpAndOverrides $b) };
     (@build call $ty:ty) => { stages!(@make OpAndOverrides $ty) };
     (@spec $name:tt call $ty:ty) => { None };
     (@check call $ty:ty) => { None };
@@ -224,8 +235,8 @@ stages! {
     "RandomBrightness" => RandomBrightness call Brightness,
     "RandomContrast" => RandomContrast call Contrast,
     "RandomRicianNoise" => RandomRicianNoise call RicianNoise,
-    "SyntheticMarkerTransform" => SyntheticMarkerTransform names ["num_markers", "sigma_px", "amplitude", "seed", "run_seed"],
-    "SyntheticLesionTransform" => SyntheticLesionTransform names ["lesion_type", "n_lesions", "radius_voxels", "intensity_jitter", "keys", "require_tissue_params", "seed", "run_seed"],
+    "SyntheticMarkerTransform" => SyntheticMarkerTransform listed (["num_markers", "sigma_px", "amplitude", "seed", "run_seed"], SyntheticMarker),
+    "SyntheticLesionTransform" => SyntheticLesionTransform listed (["lesion_type", "n_lesions", "radius_voxels", "intensity_jitter", "keys", "require_tissue_params", "seed", "run_seed"], SyntheticLesion),
     "GraphEncodingTransform" => GraphEncodingTransform,
     "JointKSpaceImageRotation" => JointKSpaceImageRotation,
     "OperatorConsistentAugmentation" => OperatorConsistentAugmentation,
@@ -235,13 +246,13 @@ stages! {
     "MRFSpiralTrajectorySimulation" => MRFSpiralTrajectorySimulation names ["schedule", "n_timepoints", "seed", "frames_per_input", "n_interleaves", "dcf_iterations"],
     "BundleMultiEcho" => BundleMultiEcho names ["echoes", "compute", "te_len", "validate"],
     "_ResampleToReferenceTransform" => ResampleToReferenceTransform built ResampleToReference,
-    "RandomB0Distortion" => RandomB0Distortion,
-    "RandomMotionBlur" => RandomMotionBlur,
+    "RandomB0Distortion" => RandomB0Distortion call B0Distortion,
+    "RandomMotionBlur" => RandomMotionBlur call MotionBlur,
     "HomomorphicBiasFieldDecomposition" => HomomorphicBiasFieldDecomposition check HomomorphicBiasFieldDecompositionCheck,
     "HomomorphicBiasFieldCorrection" => HomomorphicBiasFieldCorrection check HomomorphicBiasFieldCorrectionCheck,
     "PhaseResidualTransform" => PhaseResidualTransform check PhaseResidualTransformCheck,
     "SliceProfileTransform" => SliceProfileTransform check SliceProfileTransformCheck,
-    "ResolutionDegradation" => ResolutionDegradation check ResolutionDegradationCheck,
+    "ResolutionDegradation" => ResolutionDegradation check_call (ResolutionDegradationCheck, ResolutionStage),
     "SmartGeometricStandardization" => SmartGeometricStandardization,
     "Sim2RankDegradationTransform" => Sim2RankDegradation names ["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"],
     "DigitalTwinDegradation" => DigitalTwinDegradation,

@@ -2,21 +2,15 @@
 //! by class name.
 //! Peak memory: the stage arguments.
 
-use super::super::super::sample::pyrepr;
-use super::super::super::transforms::project::b0_distortion::{B0Distortion, Given};
 use super::super::super::transforms::project::graph_encoding::GraphEncoding;
 use super::super::super::transforms::project::homomorphic::{Correction, Decomposition};
-use super::super::super::transforms::project::lesion::{Lesion, SyntheticLesion};
-use super::super::super::transforms::project::marker::SyntheticMarker;
-use super::super::super::transforms::project::motion_blur::MotionBlur;
 use super::super::super::transforms::project::phase_residual::PhaseResidual;
-use super::super::super::transforms::project::resolution::ResolutionDegradation;
 use super::super::super::transforms::project::slice_profile::{Profile, SliceProfile};
 use super::super::super::transforms::project::smart_geometric::SmartGeometric;
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
 use super::stage_args_project_check::known_keys;
-use super::stages::{Plan, over, select};
+use super::stages::Plan;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -32,40 +26,6 @@ fn profile(name: &str) -> PyResult<Profile> {
     })
 }
 
-/// `ResolutionDegradation` with one `SliceProfileTransform(decimate=False)` per thickness.
-fn resolution<'py>(
-    op: &Bound<'py, PyAny>,
-    o: Option<&Bound<'py, PyDict>>,
-) -> PyResult<ResolutionDegradation> {
-    let thicknesses: Vec<f64> = op.getattr("thicknesses")?.extract()?;
-    // The owner reads `profile` only through a thickness's `SliceProfileTransform`.
-    let p = match thicknesses.is_empty() {
-        true => Profile::SincGauss,
-        false => profile(&op.getattr("profile")?.extract::<String>()?)?,
-    };
-    let keys: Vec<String> = op.getattr("keys")?.extract()?;
-    let profiles = thicknesses
-        .iter()
-        .map(|&t| SliceProfile {
-            profile: p,
-            thickness_mm: t,
-            thickness_text: pyrepr::float(t),
-            kernel_length: if p == Profile::Slr { 33 } else { 21 },
-            decimate: false,
-            z_axis: 3,
-            keys: keys.clone(),
-        })
-        .collect();
-    Ok(ResolutionDegradation {
-        fractions: op.getattr("fractions")?.extract()?,
-        thicknesses,
-        keys,
-        profiles,
-        run_seed: op.getattr("run_seed")?.extract()?,
-        given: over(o, "indices")?.map(|v| v.extract()).transpose()?,
-    })
-}
-
 pub fn stage<'py>(
     kind: &str,
     sk: StageKind,
@@ -74,75 +34,6 @@ pub fn stage<'py>(
     _plan: &mut Plan,
 ) -> PyResult<Box<dyn Stage>> {
     Ok(match sk {
-        K::RandomB0Distortion => {
-            given_keys(kind, o, &["field", "noise", "u"])?;
-            let flat = |v: Bound<'py, PyAny>| -> PyResult<Vec<f32>> {
-                v.call_method0("flatten")?.call_method0("tolist")?.extract()
-            };
-            let given = match (over(o, "field")?, over(o, "noise")?) {
-                (Some(f), _) => Some(Given::Field(flat(f)?)),
-                (None, Some(n)) => {
-                    let u = over(o, "u")?
-                        .ok_or_else(|| PyValueError::new_err("given noise needs its uniform u"))?;
-                    Some(Given::Draws(flat(n)?, u.extract()?))
-                }
-                (None, None) => None,
-            };
-            Box::new(B0Distortion {
-                max_displacement: op.getattr("max_displacement")?.extract()?,
-                select: select(op)?,
-                given,
-            })
-        }
-        K::RandomMotionBlur => {
-            given_keys(kind, o, &["direction"])?;
-            Box::new(MotionBlur {
-                intensity: op.getattr("motion_intensity")?.extract()?,
-                kernel_size: op.getattr("blur_kernel_size")?.extract()?,
-                select: select(op)?,
-                instance: op.getattr("instance_key")?.extract()?,
-                given: over(o, "direction")?
-                    .map(|v| v.call_method0("tolist")?.extract::<[f32; 3]>())
-                    .transpose()?,
-            })
-        }
-        K::SyntheticMarkerTransform => Box::new(SyntheticMarker {
-            num_markers: op.getattr("num_markers")?.extract()?,
-            sigma_px: op.getattr("sigma_px")?.extract()?,
-            amplitude: op.getattr("amplitude")?.extract()?,
-            seed: op.getattr("seed")?.extract()?,
-            run_seed: op.getattr("run_seed")?.extract()?,
-            given: over(o, "centres")?
-                .map(|v| v.call_method0("flatten")?.call_method0("tolist")?.extract())
-                .transpose()?,
-        }),
-        K::SyntheticLesionTransform => Box::new(SyntheticLesion {
-            shifts: [
-                op.getattr("d_rho")?.extract()?,
-                op.getattr("d_t1")?.extract()?,
-                op.getattr("d_t2")?.extract()?,
-            ],
-            n_lesions: op.getattr("n_lesions")?.extract()?,
-            radius_voxels: op.getattr("radius_voxels")?.extract()?,
-            intensity_jitter: op.getattr("intensity_jitter")?.extract()?,
-            keys: op.getattr("keys")?.extract()?,
-            require_tissue_params: op.getattr("require_tissue_params")?.extract()?,
-            seed: op.getattr("seed")?.extract()?,
-            run_seed: op.getattr("run_seed")?.extract()?,
-            given: over(o, "lesions")?
-                .map(|v| -> PyResult<Vec<Lesion>> {
-                    let rows: Vec<[f64; 5]> = v.call_method0("tolist")?.extract()?;
-                    Ok(rows
-                        .into_iter()
-                        .map(|r| Lesion {
-                            frac: [r[0], r[1], r[2]],
-                            radius: r[3],
-                            amp: r[4],
-                        })
-                        .collect())
-                })
-                .transpose()?,
-        }),
         K::GraphEncodingTransform => Box::new(GraphEncoding {
             k_neighbors: op.getattr("k_neighbors")?.extract()?,
             max_nodes: op.getattr("max_nodes")?.extract()?,
@@ -182,10 +73,6 @@ pub fn stage<'py>(
                 z_axis: op.getattr("z_axis")?.extract()?,
                 keys: op.getattr("keys")?.extract()?,
             })
-        }
-        K::ResolutionDegradation => {
-            given_keys(kind, o, &["indices"])?;
-            Box::new(resolution(op, o)?)
         }
         K::SmartGeometricStandardization => {
             let t: Vec<usize> = op.getattr("target_shape")?.extract()?;

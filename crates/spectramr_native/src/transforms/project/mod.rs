@@ -95,6 +95,10 @@ mod tests_refusals;
 #[cfg(test)]
 mod tests_replay;
 #[cfg(test)]
+mod tests_replay_cases;
+#[cfg(test)]
+mod tests_replay_cases_b;
+#[cfg(test)]
 mod tests_sim2rank;
 #[cfg(test)]
 mod tests_threads;

@@ -11,20 +11,24 @@
 //! `KSpaceTruncation`); a full window returns the data unchanged (bitwise); the slice profile at
 //! its own level; stamp, history, errors and messages as the owner's. float32, float64 and complex
 //! images; integer and half images refused by name (the owner low-passes in complex64 and casts
-//! back). Draws: the owner's indices (`given`, parity) else the stage stream, a uniform index per
-//! choice. SIMD: the FFTs are rustfft's (run-time AVX dispatch); the window zeroing and the
+//! back). Draws: the per-sample stream (off the counter), a uniform index per choice, or for
+//! parity the owner's `[fraction]` or `[fraction, thickness]` replayed as
+//! `ResolutionDegradation.indices`. Built from the shell's `_plane_options`. SIMD: the FFTs are rustfft's (run-time AVX dispatch); the window zeroing and the
 //! real/complex conversions are memory-bound copies, left to the compiler. Peak memory: one complex copy of an image plus the output.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::refusal::{Class, Refusal};
 use super::super::super::kernels::fft::{Dir, FftReal, fft2c};
 use super::super::super::kernels::math::Real;
 use super::super::super::masks::rules::centred;
+use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
-use super::super::stage::{Stage, StageCtx, put};
-use super::slice_profile::SliceProfile;
+use super::super::stage::{Stage, StageCtx, StageSpec, put};
+use super::marker::maybe_int;
+use super::slice_profile::{Profile, SliceProfile};
 use num_complex::Complex;
 
 pub const STAMP_KEY: &str = "resolution_degradation_record";
@@ -36,10 +40,59 @@ pub struct ResolutionDegradation {
     pub keys: Vec<String>,
     /// The blur of each thickness (`thicknesses[i]` -> `profiles[i]`), built at construction.
     pub profiles: Vec<SliceProfile>,
-    /// The owner's drawn indices `(fraction, thickness)` (parity).
     /// `run.seed`, the root of the per-sample stream.
     pub run_seed: Option<i64>,
-    pub given: Option<(usize, Option<usize>)>,
+}
+
+impl StageSpec for ResolutionDegradation {
+    const SPEC: Spec = Spec {
+        name: OP,
+        options: &[
+            Opt::required("fractions", Ty::Any),
+            Opt::required("thicknesses", Ty::Any),
+            Opt::required("profile", Ty::Text),
+            Opt::required("keys", Ty::Texts),
+            Opt::required("run_seed", Ty::Maybe(&Ty::Int)),
+        ],
+    };
+
+    /// One `SliceProfileTransform(decimate=False)` per thickness; the owner reads `profile` only
+    /// through those, so no thickness leaves it unread.
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        let thicknesses = a.numbers("thicknesses")?;
+        let keys: Vec<String> = a.texts("keys")?.into_iter().map(str::to_owned).collect();
+        let p = match thicknesses.is_empty() {
+            true => Profile::SincGauss,
+            false => {
+                let name = a.text("profile")?;
+                Profile::parse(name).ok_or_else(|| {
+                    Refusal::owner(
+                        Class::Value,
+                        format!("SliceProfileTransform has no profile {name:?}"),
+                    )
+                })?
+            }
+        };
+        let profiles = thicknesses
+            .iter()
+            .map(|&t| SliceProfile {
+                profile: p,
+                thickness_mm: t,
+                thickness_text: pyrepr::float(t),
+                kernel_length: if p == Profile::Slr { 33 } else { 21 },
+                decimate: false,
+                z_axis: 3,
+                keys: keys.clone(),
+            })
+            .collect();
+        Ok(ResolutionDegradation {
+            fractions: a.numbers("fractions")?,
+            thicknesses,
+            keys,
+            profiles,
+            run_seed: maybe_int(a, "run_seed")?,
+        })
+    }
 }
 
 /// The centred window of `x` `(C, H, W, D)` kept in k-space, the rest zeroed, back in image space.
@@ -90,10 +143,19 @@ where
 impl ResolutionDegradation {
     /// The fraction and thickness indices from the sample's stream (`per_sample_generator`):
     /// the same on every pass. The `file_id` check runs before any injected draw, as the owner's.
-    fn draw(&self, s: &Subject<'_>, ctx: &StageCtx) -> Result<(usize, Option<usize>)> {
+    fn draw(&self, s: &Subject<'_>, ctx: &mut StageCtx) -> Result<(usize, Option<usize>)> {
         let stream = StageCtx::per_sample_stream(s, "resolution_degradation", self.run_seed, None)?;
-        if let Some(g) = self.given {
-            return Ok(g);
+        if let Some(g) = ctx.replayed_as::<Vec<usize>>(OP, "indices", 0)? {
+            return match (g.as_slice(), self.thicknesses.is_empty()) {
+                ([f], true) => Ok((*f, None)),
+                ([f, t], false) => Ok((*f, Some(*t))),
+                _ => Err(Error::Value(format!(
+                    "{OP}: {} replayed indices for {} thicknesses (one fraction index, then one \
+                     thickness index when thicknesses are given)",
+                    g.len(),
+                    self.thicknesses.len()
+                ))),
+            };
         }
         ctx.open("resolution_degradation")?;
         let mut f = [0u64; 1];

@@ -5,165 +5,10 @@
 use super::super::super::core::error::Error;
 use super::super::super::core::meta::Meta;
 use super::super::super::rng::replay::{REPLAYABLE, Replay};
-use super::super::super::sample::array::Array;
-use super::super::super::sample::subject::{Entry, Subject};
-use super::super::super::sample::{Domain, Image, Kind};
-use super::super::stage::{Select, Stage, StageCtx};
+use super::super::stage::{Stage, StageCtx};
 use super::super::testkit::ctx;
-use super::coils::{CoilKeep, Rule};
-use super::coils_spec::CoilDropoutStage;
-use super::intensity_aug::{Brightness, Contrast, Kind as Scale, RicianNoise, ScaleAug};
-use super::temporal::{FrameDropout, PhaseShift, TemporalFlip};
-use super::undersample::ImageUndersampling;
-use num_complex::Complex;
-
-const EYE: [[f64; 4]; 4] = [
-    [1.0, 0.0, 0.0, 0.0],
-    [0.0, 1.0, 0.0, 0.0],
-    [0.0, 0.0, 1.0, 0.0],
-    [0.0, 0.0, 0.0, 1.0],
-];
-
-fn image(a: Array<'static>) -> Entry<'static> {
-    Entry::Image(Image::held(a, EYE, Kind::Scalar, Domain::Image).unwrap())
-}
-
-fn real(shape: &[usize]) -> Subject<'static> {
-    let n: usize = shape.iter().product();
-    let v: Vec<f32> = (0..n).map(|i| 1.0 + (i % 7) as f32).collect();
-    Subject::new(vec![(
-        "input".into(),
-        image(Array::owned(shape, v).unwrap()),
-    )])
-    .unwrap()
-}
-
-fn coils(c: usize) -> Subject<'static> {
-    let v: Vec<Complex<f32>> = (0..c * 8).map(|i| Complex::new(i as f32, 1.0)).collect();
-    let a = Array::owned(&[c, 2, 4, 1], v).unwrap();
-    Subject::new(vec![("input".into(), image(a))]).unwrap()
-}
-
-fn all() -> Select {
-    Select {
-        include: None,
-        exclude: None,
-    }
-}
-
-fn floats(shape: &[usize], x: f64) -> Meta {
-    Meta::Floats {
-        shape: shape.to_vec(),
-        values: vec![x; shape.iter().product()],
-        f32: false,
-    }
-}
-
-/// One replayable draw: its key, its stage, a subject it draws on and a value to replay.
-struct Case {
-    op: &'static str,
-    role: &'static str,
-    stage: Box<dyn Stage>,
-    subject: fn() -> Subject<'static>,
-    value: Meta,
-}
-
-fn cases() -> Vec<Case> {
-    let scale = |kind| ScaleAug {
-        kind,
-        range: (0.5, 1.5),
-        select: all(),
-    };
-    let keys = vec!["input".to_owned()];
-    vec![
-        Case {
-            op: "CoilDropout",
-            role: "keep",
-            stage: Box::new(CoilDropoutStage(CoilKeep {
-                rule: Rule::Dropout {
-                    probability: 0.5,
-                    min_coils: 2,
-                },
-                full_reference: false,
-                non_coil: vec![],
-            })),
-            subject: || coils(4),
-            value: Meta::List([true, false, true, true].map(Meta::Bool).to_vec()),
-        },
-        Case {
-            op: "FrameDropoutTransform",
-            role: "keep",
-            stage: Box::new(FrameDropout {
-                rate: 0.1,
-                keys: keys.clone(),
-                only_input: true,
-            }),
-            subject: || real(&[6, 4, 3, 2]),
-            value: Meta::List(
-                [true, false, true, true, true, true]
-                    .map(Meta::Bool)
-                    .to_vec(),
-            ),
-        },
-        Case {
-            op: "PhaseShiftTransform",
-            role: "shift",
-            stage: Box::new(PhaseShift {
-                max_shift: 2,
-                keys: keys.clone(),
-                include_zero: true,
-            }),
-            subject: || real(&[6, 4, 3, 2]),
-            value: Meta::Int(-1),
-        },
-        Case {
-            op: "TemporalFlipTransform",
-            role: "u",
-            stage: Box::new(TemporalFlip { p: 0.5, keys }),
-            subject: || real(&[6, 4, 3, 2]),
-            value: Meta::Float(0.25),
-        },
-        Case {
-            op: "RandomBrightness",
-            role: "factors",
-            stage: Box::new(Brightness(scale(Scale::Brightness))),
-            subject: || real(&[1, 4, 3, 2]),
-            value: Meta::List(vec![Meta::Float(1.25)]),
-        },
-        Case {
-            op: "RandomContrast",
-            role: "factors",
-            stage: Box::new(Contrast(scale(Scale::Contrast))),
-            subject: || real(&[1, 4, 3, 2]),
-            value: Meta::List(vec![Meta::Float(0.75)]),
-        },
-        Case {
-            op: "RandomRicianNoise",
-            role: "fields",
-            stage: Box::new(RicianNoise {
-                sigma: 0.3,
-                select: all(),
-            }),
-            subject: || real(&[1, 4, 3, 2]),
-            value: Meta::List(vec![Meta::List(vec![
-                floats(&[1, 4, 3, 2], 0.5),
-                floats(&[1, 4, 3, 2], -0.5),
-            ])]),
-        },
-        Case {
-            op: "RetrospectiveImageUndersampling",
-            role: "mask",
-            stage: Box::new(ImageUndersampling {
-                acceleration: 4.0,
-                center_fraction: 0.08,
-                mask_type: "radial".into(),
-                image_key: "input".into(),
-            }),
-            subject: || real(&[1, 8, 6, 1]),
-            value: floats(&[8, 6], 1.0),
-        },
-    ]
-}
+use super::temporal::PhaseShift;
+use super::tests_replay_cases::{Case, cases, real};
 
 fn replaying(c: &mut StageCtx, op: &str, role: &str, value: Meta) {
     let mut r = Replay::new(REPLAYABLE);
@@ -171,16 +16,24 @@ fn replaying(c: &mut StageCtx, op: &str, role: &str, value: Meta) {
     c.scope.replay = r;
 }
 
-/// The subject's image bytes after `stage`, and the counter it leaves.
+/// `c`'s value (or `value` in its place) and the roles replayed with it.
+fn replaying_case(cx: &mut StageCtx, c: &Case, value: Meta) {
+    replaying(cx, c.op, c.role, value);
+    for (role, v) in &c.others {
+        cx.scope.replay.inject(c.op, role, v.clone()).unwrap();
+    }
+}
+
+/// The bytes of `c.out` after `stage`, and the counter it leaves.
 fn run(c: &Case, value: Option<&Meta>, threads: usize) -> (Vec<u8>, u64) {
     let mut s = (c.subject)();
     let mut cx = ctx(true, threads);
     if let Some(v) = value {
-        replaying(&mut cx, c.op, c.role, v.clone());
+        replaying_case(&mut cx, c, v.clone());
     }
     c.stage.apply(&mut s, &mut cx).unwrap();
     cx.scope.finish().unwrap();
-    let bytes = s.image("input").unwrap().data().bytes().to_vec();
+    let bytes = s.image(c.out).unwrap().data().bytes().to_vec();
     (bytes, cx.draws)
 }
 
@@ -216,7 +69,7 @@ fn a_replayed_call_gives_the_same_bytes_at_one_and_four_threads() {
 fn refused(c: &Case, value: Meta) -> String {
     let mut s = (c.subject)();
     let mut cx = ctx(true, 1);
-    replaying(&mut cx, c.op, c.role, value);
+    replaying_case(&mut cx, c, value);
     let r = c
         .stage
         .apply(&mut s, &mut cx)

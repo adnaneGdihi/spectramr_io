@@ -139,7 +139,6 @@ fn motion_blur_and_resolution_refuse_empty_axes_by_name() {
         kernel_size: k,
         select: Select::default(),
         instance: "0".into(),
-        given: Some([1.0, 0.0, 0.0]),
     };
     let empty = || Array::owned(&[1, 0, 5, 5], Vec::<f32>::new()).unwrap();
     assert!(apply(&blur(3), subject("input", empty())).contains("at least blur_kernel_size=3"));
@@ -151,7 +150,6 @@ fn motion_blur_and_resolution_refuse_empty_axes_by_name() {
         keys: vec!["input".into()],
         profiles: vec![],
         run_seed: None,
-        given: Some((0, None)),
     };
     let mut s = subject("input", empty());
     s.insert(
@@ -170,7 +168,6 @@ fn synthetic_marker_refuses_a_draw_outside_a_draw_scope() {
         amplitude: 1.0,
         seed: None,
         run_seed: None,
-        given: None,
     };
     let x = Array::owned(&[1, 8, 8, 1], vec![0f32; 64]).unwrap();
     let mut s = subject("input", x);
@@ -197,7 +194,6 @@ fn resolution_refuses_a_draw_outside_a_draw_scope() {
         keys: vec!["input".into()],
         profiles: vec![],
         run_seed: None,
-        given: None,
     };
     let x = Array::owned(&[1, 8, 8, 1], vec![0f32; 64]).unwrap();
     let mut s = subject("input", x);

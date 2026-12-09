@@ -355,7 +355,6 @@ fn motion_blur_b0_and_resolution_give_the_same_bytes_at_one_and_four_threads() {
                 kernel_size: 5,
                 select: Select::default(),
                 instance: "0".into(),
-                given: None,
             }),
         ),
         (
@@ -363,7 +362,6 @@ fn motion_blur_b0_and_resolution_give_the_same_bytes_at_one_and_four_threads() {
             Box::new(B0Distortion {
                 max_displacement: 0.03,
                 select: Select::default(),
-                given: None,
             }),
         ),
         (
@@ -374,7 +372,6 @@ fn motion_blur_b0_and_resolution_give_the_same_bytes_at_one_and_four_threads() {
                 keys: vec!["input".into()],
                 profiles: vec![],
                 run_seed: None,
-                given: None,
             }),
         ),
     ];
