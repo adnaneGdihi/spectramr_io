@@ -1,7 +1,7 @@
 //! The digital twin's native stages (`twin_native/<axis>`, `DigitalTwinSimulator._native_stages`
 //! run by `sim2rank_twin_source._TwinAxis` with every other axis at cf 0) as one chain over the
 //! registry's kernels. Each stage builds an op's options from the twin's levels ([`Levels`]) at the
-//! twin's θ (the corruption factor, unclamped), run in the twin's order ([`ORDER`]); the receiver
+//! twin's θ (the corruption factor, unclamped), run in the twin's order (`twin_stage::ORDER`); the receiver
 //! noise always runs, at its clean anchor ([`CLEAN_DB`]) unless `noise` is in the chain:
 //!
 //! | stage | op and options |
@@ -38,6 +38,7 @@ use super::super::core::meta::Meta;
 use super::super::rng::{DrawId, Item};
 use super::draws::Kind;
 use super::twin_levels::Levels;
+use super::twin_stage::{Stage, ordered};
 use super::{
     Applied, C32, Ctx, chemical, field_maps, geometric, geowarp, interference, level, magic, noise,
     phase, undersample, warp, windows,
@@ -54,99 +55,6 @@ pub(super) const B1_ALPHA: f64 = std::f64::consts::FRAC_PI_2;
 
 /// `magic_angle_tissue_class`'s default.
 pub(super) const TISSUE_CLASS: &str = "msk";
-
-/// A stage of the twin.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Stage {
-    Motion,
-    B0Distortion,
-    GradientNonlinearity,
-    MagicAngle,
-    B1,
-    B0,
-    Gibbs,
-    ChemicalShift,
-    EddyCurrent,
-    SpikeNoise,
-    RfZipper,
-    Noise,
-    Undersampling,
-    RfCrosstalk,
-}
-
-impl Stage {
-    /// The stages in the order `_native_stages` applies them.
-    const ALL: [Stage; 14] = [
-        Stage::Motion,
-        Stage::B0Distortion,
-        Stage::GradientNonlinearity,
-        Stage::MagicAngle,
-        Stage::B1,
-        Stage::B0,
-        Stage::Gibbs,
-        Stage::ChemicalShift,
-        Stage::EddyCurrent,
-        Stage::SpikeNoise,
-        Stage::RfZipper,
-        Stage::Noise,
-        Stage::Undersampling,
-        Stage::RfCrosstalk,
-    ];
-
-    pub(super) const fn name(self) -> &'static str {
-        match self {
-            Stage::Motion => "motion",
-            Stage::B0Distortion => "b0_distortion",
-            Stage::GradientNonlinearity => "gradient_nonlinearity",
-            Stage::MagicAngle => "magic_angle",
-            Stage::B1 => "b1",
-            Stage::B0 => "b0",
-            Stage::Gibbs => "gibbs",
-            Stage::ChemicalShift => "chemical_shift",
-            Stage::EddyCurrent => "eddy_current",
-            Stage::SpikeNoise => "spike_noise",
-            Stage::RfZipper => "rf_zipper",
-            Stage::Noise => "noise",
-            Stage::Undersampling => "undersampling",
-            Stage::RfCrosstalk => "rf_crosstalk",
-        }
-    }
-
-    /// The stage named `name`.
-    pub(super) fn of(name: &str) -> Result<Stage> {
-        Stage::ALL
-            .into_iter()
-            .find(|s| s.name() == name)
-            .ok_or_else(|| {
-                Error::Value(format!("the twin has no stage {name:?}; stages: {ORDER:?}"))
-            })
-    }
-}
-
-/// The stages' names in the order `_native_stages` applies them.
-pub(super) const ORDER: [&str; 14] = {
-    let mut out = [""; 14];
-    let mut i = 0;
-    while i < out.len() {
-        out[i] = Stage::ALL[i].name();
-        i += 1;
-    }
-    out
-};
-
-/// Validate `stages` (the axis first) and return them in the twin's order, noise always in.
-fn ordered(stages: &[&str]) -> Result<Vec<Stage>> {
-    for (i, s) in stages.iter().enumerate() {
-        Stage::of(s)?;
-        if stages[..i].contains(s) {
-            return Err(Error::Value(format!("stage {s:?} is given twice")));
-        }
-    }
-    Ok(Stage::ALL
-        .into_iter()
-        .filter(|s| *s == Stage::Noise || stages.contains(&s.name()))
-        .collect())
-}
 
 /// `stages` of the twin on `x` into `out` (complex, `ctx.shape`), every stage at `ctx.theta`;
 /// the receiver noise stays at its clean anchor unless `noise` is among them.

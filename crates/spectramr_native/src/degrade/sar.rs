@@ -15,7 +15,7 @@ use super::super::core::error::{Error, Result};
 use super::super::kernels::epg::{Epg, FseTrain};
 use super::inputs::voxel_mm_or_none;
 use super::kspace::{Mul, Per, through_kspace};
-use super::op_read::repr;
+use super::op_read::retired_repr;
 use super::timing::line_rank;
 use super::{Applied, C32, Ctx};
 
@@ -67,7 +67,7 @@ fn sar_limited_flip(o: &SarLimitedFlip, ctx: &Ctx, buf: &mut [C32]) -> Result<Ap
     let etl = match &o.etl {
         Ok(n) if *n >= 1 => *n as usize,
         bad => {
-            let shown = bad.as_ref().map_or_else(repr, |n| n.to_string());
+            let shown = bad.as_ref().map_or_else(retired_repr, |n| n.to_string());
             return Err(Error::Value(format!(
                 "etl must be a positive integer, got {shown}"
             )));

@@ -12,7 +12,7 @@
 //! Owner: `DigitalTwinSimulator.snr_range`, `max_translation` (`mm_to_pixels`), `_b0_field_scale`,
 //! `readout_dwell_s`, `chemical_shift_pixels`, `_b0_sequence` and `simulate_b1_bias_field(b0_T)`.
 
-use super::super::core::error::Result;
+use super::super::core::error::{Error, Result};
 use super::super::core::refusal::Refusal;
 use super::op::Args;
 use super::twin::{SNR_DB, TISSUE_CLASS};
@@ -80,7 +80,10 @@ impl Levels {
     /// The twin kwarg `name` of [`LEVELS`].
     pub(super) fn level(&self, name: &str) -> Result<f64> {
         let i = LEVELS.iter().position(|(k, _)| *k == name);
-        kept(&self.levels[i.expect("a level the table lists")])
+        kept(
+            i.and_then(|i| self.levels.get(i))
+                .ok_or_else(|| Error::Value(format!("the twin has no level {name:?}")))?,
+        )
     }
 
     pub(super) fn tissue_class(&self) -> Result<String> {

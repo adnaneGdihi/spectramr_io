@@ -28,7 +28,7 @@ use super::grid::field_axes;
 use super::inputs::Input;
 use super::inputs::voxel_mm_or_none;
 use super::noise::{add_scaled, normal_pair, signal_levels};
-use super::op_read::{debug, repr};
+use super::op_read::{debug, retired_repr};
 use super::{Applied, C32, Ctx};
 
 super::op::opts!(Complex GfactorNoise = "gfactor_noise" by gfactor_noise {
@@ -67,7 +67,7 @@ fn whole(r: &Meta, what: &str) -> Result<usize> {
     if v.fract() != 0.0 || !(1.0..=1e9).contains(&v) {
         return Err(Error::Value(format!(
             "{what} must be a whole number >= 1 to alias the FOV; got {}",
-            repr(r)
+            retired_repr(r)
         )));
     }
     Ok(v as usize)
@@ -82,7 +82,7 @@ fn acceleration(given: &Option<Meta>, name: &str) -> Result<(usize, usize)> {
         Some(o @ (Meta::List(_) | Meta::Tuple(_))) => {
             return Err(Error::Value(format!(
                 "{what} must hold (R_pe, R_slice); got {}",
-                repr(o)
+                retired_repr(o)
             )));
         }
         Some(o) => {
@@ -135,7 +135,7 @@ impl<'a> Setup<'a> {
             Some(o) => {
                 return Err(Error::Value(format!(
                     "{name}: caipi_shift must be an integer >= 0; got {}",
-                    repr(o)
+                    retired_repr(o)
                 )));
             }
         }

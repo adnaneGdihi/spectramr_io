@@ -29,7 +29,7 @@ use super::super::kernels::nufft::{
 };
 use super::super::masks::traj::{golden_angle_radial, ramp_dcf};
 use super::draws::Kind;
-use super::op_read::repr;
+use super::op_read::retired_repr;
 use super::smooth::smooth_field;
 use super::{Applied, C32, Ctx};
 
@@ -76,7 +76,7 @@ fn count(name: &str, given: &Option<Meta>) -> Result<Option<i64>> {
         Some(Meta::Float(v)) if v.fract() == 0.0 && v.abs() < 1e15 => Ok(Some(*v as i64)),
         Some(v) => Err(Error::Value(format!(
             "offres_blur_noncartesian: {name} must be an integer or None, got {}",
-            repr(v)
+            retired_repr(v)
         ))),
     }
 }
@@ -90,7 +90,7 @@ fn t_ro_s(given: &Option<Meta>) -> Result<f64> {
         Some(v) => {
             return Err(Error::Value(format!(
                 "t_ro_ms must be positive, got {}",
-                repr(v)
+                retired_repr(v)
             )));
         }
     };

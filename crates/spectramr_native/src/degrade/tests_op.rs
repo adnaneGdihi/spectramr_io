@@ -183,12 +183,39 @@ fn the_int_read_hands_back_the_value_the_owners_text_quotes() {
         let given = vec![("k".to_owned(), v.clone())];
         let a = Args::new(&KINDS, &given).expect("binds");
         let bad = a.opt_int("k", 7).expect("read").expect_err("not an int");
-        assert_eq!(op_read::repr(&bad), shown);
+        assert_eq!(op_read::retired_repr(&bad), shown);
         assert_eq!(op_read::debug(&bad), debugged);
     }
     let given = vec![("k".to_owned(), Meta::Bool(true))];
     let a = Args::new(&KINDS, &given).expect("binds");
     assert_eq!(a.opt_int("k", 7).expect("read"), Ok(1));
+}
+
+/// Planted: a wrong-typed twin level is refused by the stage that reads it and by no other, so an
+/// eager `Levels::read` turns the first half red.
+#[test]
+fn a_wrong_typed_twin_level_is_refused_only_by_its_stage() {
+    let (x, bad) = (x(), num("b0_strength", Meta::Str("x".into())));
+    let twin = |axis| {
+        let d = Draws::default();
+        run(
+            Source::Twin,
+            axis,
+            [2, 1, 4, 4],
+            0.5,
+            Data::Complex(&x),
+            &bad,
+            &d,
+            1,
+        )
+    };
+    assert!(
+        twin("noise").is_ok(),
+        "no stage of the chain reads b0_strength"
+    );
+    let e = twin("b0").err().expect("b0 reads b0_strength");
+    let want = r#"option "b0_strength" must be a number, got Str("x")"#;
+    assert!(matches!(&e, Error::Type(m) if m == want), "{e}");
 }
 
 #[test]

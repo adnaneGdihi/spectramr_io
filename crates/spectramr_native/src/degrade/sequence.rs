@@ -18,7 +18,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::kspace::{Mul, Per, through_kspace};
-use super::op_read::repr;
+use super::op_read::retired_repr;
 use super::timing::line_rank;
 use super::{Applied, C32, Ctx};
 
@@ -49,7 +49,7 @@ fn positive_number(name: &str, raw: &Option<Meta>, default: f64) -> Result<f64> 
     if v > 0.0 {
         return Ok(v);
     }
-    let shown = raw.as_ref().map_or(String::new(), repr);
+    let shown = raw.as_ref().map_or(String::new(), retired_repr);
     Err(Error::Value(format!(
         "{name} must be a positive number, got {shown}"
     )))
@@ -64,7 +64,7 @@ fn ranks(ctx: &Ctx, order: &Option<Meta>) -> Result<Vec<usize>> {
         Some(v) => {
             return Err(Error::Value(format!(
                 "order must be one of ['centric', 'linear'], got {}",
-                repr(v)
+                retired_repr(v)
             )));
         }
     };
@@ -79,7 +79,7 @@ fn tse_t2_blur(o: &TseT2Blur, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         Some(v) => {
             return Err(Error::Value(format!(
                 "etl must be an integer >= 2 (one echo has no train to decay in), got {}",
-                repr(v)
+                retired_repr(v)
             )));
         }
     };
@@ -115,7 +115,7 @@ fn t1_shot_blur(o: &T1ShotBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         Some(v) => {
             return Err(Error::Value(format!(
                 "profile_ti_fa_ignored must be a sequence name, got {}",
-                repr(v)
+                retired_repr(v)
             )));
         }
     }
@@ -126,7 +126,7 @@ fn t1_shot_blur(o: &T1ShotBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     if fa >= 90.0 {
         return Err(Error::Value(format!(
             "fa_deg must be in (0, 90) degrees, got {}",
-            repr(&Meta::Float(fa))
+            retired_repr(&Meta::Float(fa))
         )));
     }
     let max = o.max_train_over_t1;

@@ -13,9 +13,10 @@ use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::rng::{DrawId, Item};
 use super::op;
-use super::twin::{self, ORDER, Stage};
-use super::twin_kwargs::{LEVELS, SPEC};
-use super::twin_levels::{EXTRAS, Levels};
+use super::twin;
+use super::twin_kwargs::{SPEC, declared, unread};
+use super::twin_levels::Levels;
+use super::twin_stage::{ORDER, Stage};
 use super::{C32, Ctx, Draws, Inputs, Pool};
 
 /// What one planned twin call runs.
@@ -27,10 +28,9 @@ pub struct TwinPlan {
     pub levels: Vec<(String, Meta)>,
 }
 
+/// A level a plan may set: a name of [`SPEC`] other than the kwargs no stage reads.
 fn known(level: &str) -> bool {
-    LEVELS.iter().any(|(k, _)| *k == level)
-        || EXTRAS.contains(&level)
-        || level == "magic_angle_tissue_class"
+    declared(level) && unread().all(|k| k != level)
 }
 
 impl TwinPlan {

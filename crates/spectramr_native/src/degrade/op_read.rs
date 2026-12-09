@@ -33,11 +33,13 @@ pub(super) fn debug(v: &Meta) -> String {
     }
 }
 
-/// Python's `repr` of the value, for messages that quote the owner's.
-pub(super) fn repr(v: &Meta) -> String {
+/// The retired `Opt::py_repr`, for messages that quote the owner's `repr`. Not
+/// `transforms/project/checks::repr`: a list prints as a tuple, an integral float as `{:.1}` (so
+/// `1e20` is not `1e+20`) and a 1-tuple has no trailing comma, and the texts pinned on it keep that.
+pub(super) fn retired_repr(v: &Meta) -> String {
     match v {
         Meta::List(l) | Meta::Tuple(l) => {
-            let items: Vec<String> = l.iter().map(repr).collect();
+            let items: Vec<String> = l.iter().map(retired_repr).collect();
             format!("({})", items.join(", "))
         }
         Meta::Float(x) if x.is_finite() && x.fract() == 0.0 => format!("{x:.1}"),
@@ -130,12 +132,12 @@ impl<'a> Args<'a> {
         let num = |v: f64| match v {
             v if v.is_nan() => "nan".to_owned(),
             v if v.is_infinite() => (if v > 0.0 { "inf" } else { "-inf" }).to_owned(),
-            v => repr(&Meta::Float(v)),
+            v => retired_repr(&Meta::Float(v)),
         };
         Ok(match self.optional(k)? {
             None => num(default),
             Some(Meta::Float(v)) => num(*v),
-            Some(o) => repr(o),
+            Some(o) => retired_repr(o),
         })
     }
 

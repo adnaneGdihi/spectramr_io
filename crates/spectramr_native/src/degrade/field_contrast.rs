@@ -22,7 +22,7 @@ use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::elementwise::try_for_chunks;
 use super::super::kernels::select::peak_abs;
 use super::kspace::{abs, fft2c};
-use super::op_read::repr;
+use super::op_read::retired_repr;
 use super::{C32, Ctx, DataMut};
 
 const AXIS: &str = "field_contrast";
@@ -81,7 +81,7 @@ fn flip(o: &FieldContrast) -> Result<f64> {
                 "{AXIS}: sequence {} is not described by the Ernst equation of the ULF forward \
                  operator; supported: ['spin_echo', 'spoiled_gre'] (inversion, echo-train, bSSFP \
                  and EPI signals need their own equations)",
-                repr(&Meta::Str(seq.to_owned()))
+                retired_repr(&Meta::Str(seq.to_owned()))
             )));
         }
     };
@@ -98,7 +98,7 @@ fn flip(o: &FieldContrast) -> Result<f64> {
     if !gre && fa != 90.0 {
         return Err(Error::Value(format!(
             "{AXIS}: {seq} is a 90 degree sequence, got fa_deg={}",
-            repr(&Meta::Float(fa))
+            retired_repr(&Meta::Float(fa))
         )));
     }
     Ok(fa * (std::f64::consts::PI / 180.0))
@@ -195,7 +195,7 @@ fn field_contrast(o: &FieldContrast, ctx: &Ctx, out: DataMut) -> Result<()> {
     if b_src <= floor {
         return Err(Error::Value(format!(
             "{AXIS}: b0_T must exceed {} T, got {}",
-            repr(&Meta::Float(floor)),
+            retired_repr(&Meta::Float(floor)),
             o.b0_T.1
         )));
     }
@@ -211,8 +211,8 @@ fn field_contrast(o: &FieldContrast, ctx: &Ctx, out: DataMut) -> Result<()> {
     if te >= tr {
         return Err(Error::Value(format!(
             "{AXIS}: te_ms={} must be < tr_ms={}",
-            repr(&Meta::Float(te)),
-            repr(&Meta::Float(tr))
+            retired_repr(&Meta::Float(te)),
+            retired_repr(&Meta::Float(tr))
         )));
     }
     let alpha = flip(o)?;

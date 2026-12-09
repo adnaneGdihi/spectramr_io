@@ -23,7 +23,7 @@ use super::super::kernels::math::elementwise::{magnitude_threads, mul_real};
 use super::super::kernels::math::pad::{PadMode, source_index};
 use super::kspace::abs;
 use super::noise::signal_levels;
-use super::op_read::repr;
+use super::op_read::retired_repr;
 use super::undersample::{band_budget, weighted_outer};
 use super::{Applied, C32, Ctx};
 
@@ -72,7 +72,7 @@ fn cs_recon(o: &CsRecon, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let iterations = match o.iterations.clone() {
         Ok(n) if n >= 1 => n as usize,
         bad => {
-            let shown = bad.map_or_else(|m| repr(&m), |n| n.to_string());
+            let shown = bad.map_or_else(|m| retired_repr(&m), |n| n.to_string());
             return Err(Error::Value(format!(
                 "{AXIS}: iterations must be an integer >= 1; got {shown}"
             )));
@@ -81,7 +81,7 @@ fn cs_recon(o: &CsRecon, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let levels = match o.wavelet_levels.clone() {
         Ok(n) if (0..=16).contains(&n) => n as usize,
         bad => {
-            let shown = bad.map_or_else(|m| repr(&m), |n| n.to_string());
+            let shown = bad.map_or_else(|m| retired_repr(&m), |n| n.to_string());
             return Err(Error::Value(format!(
                 "{AXIS}: wavelet_levels must be an integer in [0, 16]; got {shown}"
             )));

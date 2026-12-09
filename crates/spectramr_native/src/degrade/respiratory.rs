@@ -27,7 +27,7 @@ use super::super::kernels::interp::grid_sample::Padding;
 use super::draws::call_uniform_f64;
 use super::inputs::voxel_mm;
 use super::kspace::{Mul, Per, centred_freqs, fft2c, ramp, scale};
-use super::op_read::repr;
+use super::op_read::retired_repr;
 use super::slab::{slab_grid, warp_slab};
 use super::timing::{Trace, breathing_state, line_times};
 use super::warp::pose_lines_by;
@@ -122,7 +122,7 @@ fn respiratory(o: &RespiratoryMotion, ctx: &Ctx, buf: &mut [C32]) -> Result<Appl
             )));
         }
         Err(v) => {
-            let got = repr(&v);
+            let got = retired_repr(&v);
             return Err(Error::Value(format!(
                 "{AXIS}: n_states must be an int >= 2; got {got}"
             )));

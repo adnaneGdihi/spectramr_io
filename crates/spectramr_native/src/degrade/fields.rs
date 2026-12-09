@@ -13,32 +13,15 @@
 //! sample when the samples are fewer than the threads).
 
 use super::super::core::error::Result;
-use super::super::core::refusal::Refusal;
 use super::super::kernels::math::axis::linspace_f32;
-use super::super::sample::args::{Args, Spec};
 use super::draws::Kind;
 use super::kspace::field_mul;
-use super::op::{ComplexRun, OpSpec, spec};
 use super::{Applied, C32, Ctx};
 
-pub(super) struct CoilMiscal {
-    max_relative_error: f64,
-}
+super::op::numbers!(Complex CoilMiscal = "coil_miscal" by miscal { max_relative_error = 1.0 });
 
-impl OpSpec for CoilMiscal {
-    const SPEC: Spec = spec!("coil_miscal", ["max_relative_error"]);
-
-    fn read(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
-        let max_relative_error = a.opt("max_relative_error", 1.0)?;
-        Ok(CoilMiscal { max_relative_error })
-    }
-}
-
-impl ComplexRun for CoilMiscal {
-    fn run(&self, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-        let a = (ctx.theta * self.max_relative_error) as f32;
-        coil_miscal(ctx, a, buf)
-    }
+fn miscal(o: &CoilMiscal, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    coil_miscal(ctx, (ctx.theta * o.max_relative_error) as f32, buf)
 }
 
 fn coil_miscal(ctx: &Ctx, a: f32, buf: &mut [C32]) -> Result<Applied> {

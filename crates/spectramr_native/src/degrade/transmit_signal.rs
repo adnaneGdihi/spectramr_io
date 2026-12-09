@@ -10,7 +10,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::kspace::{Mul, Per, scale};
-use super::op_read::repr;
+use super::op_read::retired_repr;
 use super::{Ctx, DataMut};
 
 const MODELS: &str = "['gre', 'spin_echo', 'spoiled_gre', 'tse']";
@@ -29,7 +29,7 @@ pub(super) enum Signal {
 }
 
 fn py(v: f64) -> String {
-    repr(&Meta::Float(v))
+    retired_repr(&Meta::Float(v))
 }
 
 impl Signal {

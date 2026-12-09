@@ -32,7 +32,7 @@ use super::super::kernels::math::elementwise::{add_alpha, mul_field_threads, mul
 use super::draws::Kind;
 use super::inputs::voxel_mm_or_none;
 use super::kspace::{Mul, Per, through_kspace};
-use super::op_read::repr;
+use super::op_read::retired_repr;
 use super::timing::line_times;
 use super::{Applied, C32, Ctx, Data, DataMut};
 
@@ -52,7 +52,7 @@ fn positive(axis: &str, name: &str, given: &(f64, Option<Meta>)) -> Result<f64> 
         Ok(v)
     } else {
         let shown = match raw {
-            Some(o @ Meta::Bool(_)) => repr(o),
+            Some(o @ Meta::Bool(_)) => retired_repr(o),
             _ => format!("{v:?}"),
         };
         let text = format!("{axis}: {name} must be a finite number > 0; got {shown}");

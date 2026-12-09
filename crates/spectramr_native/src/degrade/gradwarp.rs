@@ -31,7 +31,7 @@ use super::draws::Kind;
 use super::grid::{field_axes, mm_axis, unit_axis};
 use super::inputs::voxel_mm_or_none;
 use super::kspace::fft2c;
-use super::op_read::repr;
+use super::op_read::retired_repr;
 use super::slab::{slab_grid, warp_slab};
 use super::warp::pose_lines_by;
 use super::{Applied, C32, Ctx};
@@ -118,7 +118,7 @@ fn gradient_scaling_drift(o: &GradientScalingDrift, ctx: &Ctx, buf: &mut [C32]) 
     let states = o.n_states.clone();
     let ok = max >= 0.0 && (0.0..=1.0).contains(&f) && matches!(states, Ok(n) if n >= 1);
     if !ok {
-        let n = states.map_or_else(|m| repr(&m), |n| n.to_string());
+        let n = states.map_or_else(|m| retired_repr(&m), |n| n.to_string());
         return Err(Error::Value(format!(
             "need max_scale >= 0, static_fraction in [0, 1], n_states >= 1; got {}, {}, {n}",
             o.max_scale.1, o.static_fraction.1

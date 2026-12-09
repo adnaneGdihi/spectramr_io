@@ -33,7 +33,7 @@ use super::super::kernels::math::elementwise::{
 use super::super::kernels::select::quantile::{QUANTILE_MAX_ELEMS, quantile_torch_threads};
 use super::draws::Kind;
 use super::inputs::{lifted_dims, lifted_map, lifted_map_to, voxel_mm_or_none};
-use super::op_read::repr;
+use super::op_read::retired_repr;
 use super::smooth::smooth_field;
 use super::support::object_support_by;
 use super::{C32, Ctx, DataMut};
@@ -103,7 +103,7 @@ fn imperfect_inversion(o: &ImperfectInversion, ctx: &Ctx, out: DataMut) -> Resul
         Some(Meta::Int(v)) if *v > 0 => *v as f64,
         Some(Meta::Bool(true)) => 1.0,
         v => {
-            let shown = v.as_ref().map_or_else(|| "None".to_owned(), repr);
+            let shown = v.as_ref().map_or_else(|| "None".to_owned(), retired_repr);
             return Err(Error::Value(format!(
                 "imperfect_inversion needs a positive ti_ms (no default), got {shown}"
             )));

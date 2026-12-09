@@ -33,7 +33,7 @@ use super::super::kernels::math::pow_int;
 use super::super::kernels::select::peak_abs;
 use super::draws::Kind;
 use super::kspace::table;
-use super::op_read::{endpoint_override, repr};
+use super::op_read::{endpoint_override, retired_repr};
 use super::{Applied, C32, Ctx};
 
 super::op::opts!(Gather GeometricWarp = "geometric_warp" by geometric_warp {
@@ -57,7 +57,7 @@ fn geometric_warp(o: &GeometricWarp, ctx: &Ctx, x: &[C32], out: &mut [C32]) -> R
         Err(v) => {
             return Err(Error::Type(format!(
                 "geometric_warp: n_modes must be an int; got {}",
-                repr(&v)
+                retired_repr(&v)
             )));
         }
     };

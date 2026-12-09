@@ -45,6 +45,7 @@ mod motion;
 mod noise;
 mod offres;
 mod op;
+mod op_macros;
 mod op_read;
 mod phase;
 mod receive;
@@ -83,6 +84,7 @@ mod twin;
 mod twin_kwargs;
 mod twin_levels;
 mod twin_plan;
+mod twin_stage;
 mod undersample;
 mod warp;
 mod windows;
@@ -222,16 +224,6 @@ fn check_io(shape: [usize; 4], x: &Data, out: &DataMut) -> Result<()> {
     Ok(())
 }
 
-/// Whether an axis kwarg is a value the kernels read: a number, a string, a bool, `None`, or a
-/// list of those (`acceleration` alone may be one).
-fn plain(v: &Meta) -> bool {
-    match v {
-        Meta::Float(_) | Meta::Int(_) | Meta::Bool(_) | Meta::Str(_) | Meta::None => true,
-        Meta::List(l) | Meta::Tuple(l) => l.iter().all(plain),
-        Meta::Map(_) | Meta::Floats { .. } => false,
-    }
-}
-
 /// Whether `name` pools a statistic, so a call to it must state its [`Pool`].
 pub fn pooled(source: Source, name: &str) -> Result<bool> {
     table::lookup(source, name).map(|op| op.pooled)
@@ -258,9 +250,12 @@ pub fn apply(
 ) -> Result<()> {
     let op = table::lookup(call.source, call.name)?;
     check_io(call.shape, &x, &out)?;
-    if let Some((k, _)) = opts.iter().find(|(k, v)| {
-        !plain(v) || (k != "acceleration" && matches!(v, Meta::List(_) | Meta::Tuple(_)))
-    }) {
+    // A map or array value is refused where options enter (`degrade_spec::opts_of`, the
+    // binding's `opt_of`); only `acceleration` may be a list.
+    if let Some((k, _)) = opts
+        .iter()
+        .find(|(k, v)| k != "acceleration" && matches!(v, Meta::List(_) | Meta::Tuple(_)))
+    {
         return Err(Error::Type(format!(
             "option {k:?} must be a number, a string, a bool or None"
         )));
