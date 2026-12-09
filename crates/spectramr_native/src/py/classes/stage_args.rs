@@ -110,7 +110,6 @@ pub fn stage<'py>(
         return built(b, op, o);
     }
     let sk = r.kind;
-    let record = op.getattr("parse_input")?.is_truthy()?;
     let s: Box<dyn Stage> = match sk {
         K::ZNormalization | K::RescaleIntensity => {
             let masks = match over(o, "masks")? {
@@ -141,7 +140,7 @@ pub fn stage<'py>(
                 })
             }
         }
-        _ => return spatial::stage(kind, sk, op, o, plan, record),
+        _ => return spatial::stage(kind, sk, op, o, plan),
     };
     Ok(Some(s))
 }

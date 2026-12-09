@@ -5,11 +5,8 @@
 
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage::resample::{Onto, Resample};
-use super::super::super::transforms::stage::warp::{
-    Affine as AffineStage, Elastic, PadValue, RandomAffine, RandomElastic,
-};
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
-use super::super::super::transforms::warp::{AffineParams, Target};
+use super::super::super::transforms::warp::Target;
 use super::image::affine_of;
 use super::stages::{Plan, over, select};
 use pyo3::prelude::*;
@@ -37,53 +34,12 @@ fn interp(op: &Bound<'_, PyAny>, name: &str) -> PyResult<String> {
     op.getattr(name)?.extract()
 }
 
-fn pad_value(v: &Bound<'_, PyAny>) -> PyResult<PadValue> {
-    if v.is_instance_of::<PyString>() {
-        return Ok(match v.extract::<String>()?.as_str() {
-            "minimum" => PadValue::Minimum,
-            "otsu" => PadValue::Borders { otsu: true },
-            _ => PadValue::Borders { otsu: false },
-        });
-    }
-    Ok(PadValue::Number(v.extract()?))
-}
-
-fn affine_stage(op: &Bound<'_, PyAny>, params: AffineParams) -> PyResult<AffineStage> {
-    Ok(AffineStage {
-        params,
-        image_interp: interp(op, "image_interpolation")?,
-        label_interp: interp(op, "label_interpolation")?,
-        pad_value: pad_value(&op.getattr("default_pad_value")?)?,
-        pad_label: op.getattr("default_pad_label")?.extract()?,
-        check_shape: op.getattr("check_shape")?.is_truthy()?,
-        select: select(op)?,
-    })
-}
-
-fn elastic(
-    op: &Bound<'_, PyAny>,
-    shape: [usize; 4],
-    points: Vec<f64>,
-    invert: bool,
-) -> PyResult<Elastic> {
-    Ok(Elastic {
-        shape,
-        points,
-        max_displacement: triple(&op.getattr("max_displacement")?)?,
-        invert,
-        image_interp: interp(op, "image_interpolation")?,
-        label_interp: interp(op, "label_interpolation")?,
-        select: select(op)?,
-    })
-}
-
 pub fn stage<'py>(
     kind: &str,
     sk: StageKind,
     op: &Bound<'py, PyAny>,
     o: Option<&Bound<'py, PyDict>>,
     _plan: &mut Plan,
-    record: bool,
 ) -> PyResult<Option<Box<dyn Stage>>> {
     let s: Box<dyn Stage> = match sk {
         K::Resample => {
@@ -130,63 +86,6 @@ pub fn stage<'py>(
                 select: select(op)?,
             })
         }
-        K::Affine => {
-            let params = AffineParams {
-                scales: triple(&op.getattr("scales")?)?,
-                degrees: triple(&op.getattr("degrees")?)?,
-                translation: triple(&op.getattr("translation")?)?,
-                image_centre: op.getattr("use_image_center")?.is_truthy()?,
-                invert: op.getattr("invert_transform")?.is_truthy()?,
-            };
-            Box::new(affine_stage(op, params)?)
-        }
-        K::RandomAffine => {
-            let image_centre = op.getattr("center")?.extract::<String>()? == "image";
-            let params = AffineParams {
-                scales: [1.0; 3],
-                degrees: [0.0; 3],
-                translation: [0.0; 3],
-                image_centre,
-                invert: false,
-            };
-            Box::new(RandomAffine {
-                scales: op.getattr("scales")?.extract()?,
-                degrees: op.getattr("degrees")?.extract()?,
-                translation: op.getattr("translation")?.extract()?,
-                isotropic: op.getattr("isotropic")?.is_truthy()?,
-                twin: affine_stage(op, params)?,
-                record,
-            })
-        }
-        K::ElasticDeformation => {
-            let np = op.py().import("numpy")?;
-            let cp = np.call_method1(
-                "ascontiguousarray",
-                (op.getattr("control_points")?, np.getattr("float64")?),
-            )?;
-            let shape: Vec<usize> = cp.getattr("shape")?.extract()?;
-            let Ok(shape) = <[usize; 4]>::try_from(shape.as_slice()) else {
-                return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                    "control points {shape:?} must be (nx, ny, nz, 3) with at least 4 per axis"
-                )));
-            };
-            let points = cp
-                .call_method0("ravel")?
-                .call_method0("tolist")?
-                .extract()?;
-            Box::new(elastic(
-                op,
-                shape,
-                points,
-                op.getattr("invert_transform")?.is_truthy()?,
-            )?)
-        }
-        K::RandomElasticDeformation => Box::new(RandomElastic {
-            control: op.getattr("num_control_points")?.extract()?,
-            locked: op.getattr("num_locked_borders")?.extract()?,
-            twin: elastic(op, [0; 4], Vec::new(), false)?,
-            record,
-        }),
         _ => return super::stage_args_project::stage(kind, sk, op, o, _plan).map(Some),
     };
     Ok(Some(s))
