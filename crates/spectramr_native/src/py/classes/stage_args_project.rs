@@ -3,13 +3,11 @@
 
 use super::super::super::coils::compress::Solver;
 use super::super::super::core::names::named;
-use super::super::super::kernels::linalg::C64;
 use super::super::super::sample::layout::PeAxis;
 use super::super::super::transforms::project::acquired::AcquiredMeasurement;
 use super::super::super::transforms::project::bookkeeping::EnsureSpatialConsistency;
 use super::super::super::transforms::project::coils::{CoilKeep, Rule};
 use super::super::super::transforms::project::compress::SvdCompression;
-use super::super::super::transforms::project::espirit_stage::EspiritSensitivity;
 use super::super::super::transforms::project::kspace_norm::KSpaceNormalization;
 use super::super::super::transforms::project::kspace_scale::{Domain, PatchDims, ScaleSpec};
 use super::super::super::transforms::project::noise_gate::NoiseGate;
@@ -21,10 +19,8 @@ use super::super::super::transforms::project::scout::ScoutAcquisition;
 use super::super::super::transforms::project::sync::PhysicsSynchronization;
 use super::super::super::transforms::project::truncation::KSpaceTruncation;
 use super::super::super::transforms::project::undersample::ImageUndersampling;
-use super::super::super::transforms::project::whiten::CoilWhitening;
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
-use super::espirit_py::EspiritCacheCore;
 use super::loader_mask_py::LoaderMaskCore;
 use super::stages::{Plan, over};
 use pyo3::exceptions::PyValueError;
@@ -73,32 +69,6 @@ pub fn stage<'py>(
                 full_reference,
                 non_coil: op.getattr("_non_coil_keys")?.extract()?,
                 given,
-            })
-        }
-        K::CoilWhitening => {
-            let cov = op.getattr("_committed_cov")?;
-            let committed = if cov.is_none() {
-                None
-            } else {
-                let torch = op.py().import("torch")?;
-                let pairs: Vec<f64> = torch
-                    .call_method1("view_as_real", (cov,))?
-                    .call_method0("flatten")?
-                    .call_method0("tolist")?
-                    .extract()?;
-                Some(
-                    pairs
-                        .as_chunks::<2>()
-                        .0
-                        .iter()
-                        .map(|&[re, im]| C64::new(re, im))
-                        .collect(),
-                )
-            };
-            Box::new(CoilWhitening {
-                committed,
-                source: op.getattr("source")?.extract()?,
-                non_coil: op.getattr("_non_coil_keys")?.extract()?,
             })
         }
         K::ImageNormalizationTransform => {
@@ -177,17 +147,6 @@ pub fn stage<'py>(
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             Box::new(AcquiredMeasurement {
                 pe_last: pe == PeAxis::H,
-            })
-        }
-        K::ESPIRiTSensitivityTransform => {
-            let core: PyRef<'_, EspiritCacheCore> = op.getattr("_native_cache")?.extract()?;
-            Box::new(EspiritSensitivity {
-                acs_size: op.getattr("acs_size")?.extract()?,
-                kernel_size: op.getattr("kernel_size")?.extract()?,
-                eigen_threshold: op.getattr("eigen_threshold")?.extract()?,
-                keys: op.getattr("keys")?.extract()?,
-                strict: op.getattr("strict")?.extract()?,
-                cache: core.cache.clone(),
             })
         }
         K::KSpaceTruncation => {

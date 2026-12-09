@@ -26,15 +26,18 @@ use super::project::checks_b::{
 };
 use super::project::checks_c::{ComplementaryRepMaskingCheck, MetaTaskUndersampleCheck};
 use super::project::combine::CoilCombine;
+use super::project::espirit_stage::EspiritSensitivity;
 use super::project::kept::KeptMeasurementCheck;
+use super::project::mrf_spiral::MrfSpiral;
 use super::project::resample_ref::ResampleToReference;
+use super::project::whiten::CoilWhitening;
 use super::stage::artifacts::{Ghosting, RandomGhosting, RandomSpike, Spike};
 use super::stage::crop_pad::{Crop, CropOrPad, Pad};
 use super::stage::filters::{Blur, RandomBlur, RescaleIntensity};
 use super::stage::flip::{Flip, RandomFlip};
 use super::stage::gamma_bias::{BiasField, Gamma, RandomBiasField, RandomGamma};
 use super::stage::intensity::{Noise, RandomNoise, ZNormalization};
-use super::stage::resample::{RandomAnisotropy, Resize};
+use super::stage::resample::{RandomAnisotropy, Resample, Resize};
 use super::stage::warp::{Affine as AffineStage, Elastic, RandomAffine, RandomElastic};
 use super::stage::{Stage, StageSpec};
 
@@ -125,6 +128,11 @@ macro_rules! stages {
     (@build check $ty:ty) => { None };
     (@build check_shell ($c:ty, $b:ty)) => { stages!(@make Op $b) };
     (@build call $ty:ty) => { stages!(@make OpAndOverrides $ty) };
+    (@spec $name:tt named_call ([ $( $o:literal ),* ], $ty:ty)) => {
+        Some(&Spec { name: $name, options: &[ $( Opt::any($o) ),* ] })
+    };
+    (@build named_call ([ $( $o:literal ),* ], $ty:ty)) => { stages!(@make OpAndOverrides $ty) };
+    (@check named_call $t:tt) => { None };
     (@spec $name:tt call $ty:ty) => { None };
     (@check call $ty:ty) => { None };
     (@build built $ty:ty) => { stages!(@make Overrides $ty) };
@@ -173,7 +181,7 @@ stages! {
     "Crop" => Crop shell Crop,
     "Pad" => Pad shell Pad,
     "CropOrPad" => CropOrPad call CropOrPad,
-    "Resample" => Resample,
+    "Resample" => Resample call Resample,
     "Resize" => Resize shell Resize,
     "RandomAnisotropy" => RandomAnisotropy shell RandomAnisotropy,
     "Affine" => Affine shell AffineStage,
@@ -188,14 +196,14 @@ stages! {
     "EnsureSpatialConsistency" => EnsureSpatialConsistency,
     "CoilSubset" => CoilSubset check CoilSubsetCheck,
     "CoilDropout" => CoilDropout check CoilDropoutCheck,
-    "CoilWhitening" => CoilWhitening check CoilWhiteningCheck,
+    "CoilWhitening" => CoilWhitening check_shell (CoilWhiteningCheck, CoilWhitening),
     "CoilCombineTransform" => CoilCombineTransform check_shell (CoilCombineTransformCheck, CoilCombine),
     "ImageNormalizationTransform" => ImageNormalizationTransform,
     "KSpaceNormalizationTransform" => KSpaceNormalizationTransform,
     "NoiseGateTransform" => NoiseGateTransform check NoiseGateTransformCheck,
     "RetrospectiveImageUndersampling" => RetrospectiveImageUndersampling check RetrospectiveImageUndersamplingCheck,
     "AcquiredMeasurement" => AcquiredMeasurement check AcquiredMeasurementCheck,
-    "ESPIRiTSensitivityTransform" => ESPIRiTSensitivityTransform names ["acs_size", "kernel_size", "eigen_threshold", "keys", "strict", "cache_max_mb", "loader_chain"],
+    "ESPIRiTSensitivityTransform" => ESPIRiTSensitivityTransform named_call (["acs_size", "kernel_size", "eigen_threshold", "keys", "strict", "cache_max_mb", "loader_chain"], EspiritSensitivity),
     "KeptMeasurementCheck" => KeptMeasurementCheck unit KeptMeasurementCheck,
     "KSpaceTruncation" => KSpaceTruncation,
     "PhysicsInformedMasking" => PhysicsInformedMasking,
@@ -223,7 +231,7 @@ stages! {
     "HardwareUnwarp" => HardwareUnwarp,
     "SimulateULFFromQMaps" => SimulateULFFromQMaps names ["b0_source", "b0_target", "rho_map", "t1_map", "t2_map", "output_image", "render_target", "target_image", "beta", "gamma_t2", "tr", "te", "enable_noise", "enable_emi", "enable_gnl", "enable_maxwell", "run_seed"],
     "NonCartesianSimulationTransform" => NonCartesianSimulationTransform,
-    "MRFSpiralTrajectorySimulation" => MRFSpiralTrajectorySimulation names ["schedule", "n_timepoints", "seed", "frames_per_input", "n_interleaves", "dcf_iterations"],
+    "MRFSpiralTrajectorySimulation" => MRFSpiralTrajectorySimulation named_call (["schedule", "n_timepoints", "seed", "frames_per_input", "n_interleaves", "dcf_iterations"], MrfSpiral),
     "BundleMultiEcho" => BundleMultiEcho names ["echoes", "compute", "te_len", "validate"],
     "_ResampleToReferenceTransform" => ResampleToReferenceTransform built ResampleToReference,
     "RandomB0Distortion" => RandomB0Distortion,

@@ -6,6 +6,7 @@
 pub(super) mod chain;
 mod chain_api;
 mod collate;
+mod core_handles;
 mod draws;
 mod espirit_py;
 mod image;
@@ -32,7 +33,6 @@ mod stage_args_project_check;
 mod stage_args_project_d;
 mod stage_args_project_e;
 mod stage_args_sim2rank;
-mod stage_args_spatial;
 mod stages;
 mod subject;
 mod subject_geom;
