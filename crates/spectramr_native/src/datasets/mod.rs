@@ -97,6 +97,8 @@ mod tests_fmri_volume;
 #[cfg(test)]
 mod tests_heads;
 #[cfg(test)]
+mod tests_heads_faults;
+#[cfg(test)]
 mod tests_kinds;
 #[cfg(test)]
 mod tests_kinds_table;

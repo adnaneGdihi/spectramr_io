@@ -78,11 +78,11 @@ pub const PREFIX: &str = "head.";
 /// options, then its `head.<Stage>.*` options, each under the stage's own option name.
 pub type Given = Vec<(&'static str, Vec<(String, Meta)>)>;
 
-/// `options` split for source `source`: what the family reads (every option but the `head.` ones
-/// and those only a head reads) and what each head is given.
+/// `options` split for source `source`: what the family reads (every option but the `head.` ones)
+/// and what each head is given. A mapped index option is one the row's spec lists (`heads_fault`),
+/// so the family reads it too and it is advertised like any other.
 pub fn split(
     source: &str,
-    spec: &Spec,
     heads: &[Head],
     options: &[(String, Meta)],
 ) -> Result<(Vec<(String, Meta)>, Given)> {
@@ -125,12 +125,7 @@ pub fn split(
             slot.1.push((option.to_owned(), value.clone()));
             continue;
         }
-        let mapped = heads
-            .iter()
-            .any(|h| h.options.iter().any(|(_, index)| index == name));
-        if !mapped || spec.names().contains(&name.as_str()) {
-            family.push((name.clone(), value.clone()));
-        }
+        family.push((name.clone(), value.clone()));
     }
     for (h, (_, opts)) in heads.iter().zip(given.iter_mut()) {
         let mut mapped: Vec<(String, Meta)> = h
@@ -148,11 +143,23 @@ pub fn split(
     Ok((family, given))
 }
 
-/// What is wrong with one row's heads, or `None`: a stage declared twice, a stage option one head
+/// What is wrong with one row's heads, or `None`: a stage declared twice, an index option the row's
+/// `spec` does not list mapped (it would be read but never advertised), a stage option one head
 /// maps or pins twice, or a per-arm option listed twice or also mapped or pinned. Whether the stage
 /// reads a per-arm option is `plan::heads::head_fault`'s, which can name stages.
-pub fn heads_fault(source: &str, heads: &[Head]) -> Option<String> {
+pub fn heads_fault(source: &str, spec: &Spec, heads: &[Head]) -> Option<String> {
     for (i, h) in heads.iter().enumerate() {
+        if let Some((_, index)) = h
+            .options
+            .iter()
+            .find(|(_, index)| !spec.names().contains(index))
+        {
+            return Some(format!(
+                "source {source:?} head stage {:?} maps index option {index:?}, which the source \
+                 does not list",
+                h.stage
+            ));
+        }
         if heads[..i].iter().any(|p| p.stage == h.stage) {
             return Some(format!(
                 "source {source:?} declares head stage {:?} twice",
