@@ -13,7 +13,7 @@
 //! sample when the samples are fewer than the threads).
 
 use super::super::core::error::Result;
-use super::super::masks::traj::linspace_f32;
+use super::super::kernels::math::axis::linspace_f32;
 use super::draws::Kind;
 use super::kspace::field_mul;
 use super::{Applied, C32, Ctx};
