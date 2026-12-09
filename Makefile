@@ -16,6 +16,9 @@ DEVICE ?= auto
 # Scalene refuses to profile < 1 s of runtime, so it needs more repetitions than `profile`.
 REPS   ?= 150
 SCEN   := $(basename $(notdir $(filter-out profile/_%.py,$(wildcard profile/*.py))))
+# The bindings only native/tests and tests/unit/data/plane call. Dev and test builds carry them;
+# `make build` (the shipped wheel) does not. PARITY= builds the production export list.
+PARITY ?= --features parity
 
 .PHONY: help coverage doctor env setup develop develop-native build test lint fmt check-simd profile profile-% scalene-% clean
 
@@ -23,9 +26,9 @@ help:
 	@echo "make doctor         - what this machine can build/run: toolchain, nvcc, MKL in torch, CPU/GPU (exit 1 if a required tool is missing)"
 	@echo "make env            - toolchain, CPU vector width, cache sizes, GPU, MKL (what we build/measure on)"
 	@echo "make setup          - install maturin into the venv (rust comes from: mise install rust@stable)"
-	@echo "make develop        - build the extension (release, portable x86-64-v2 + run-time AVX2/AVX-512) into the venv"
+	@echo "make develop        - build the extension (release, portable x86-64-v2 + run-time AVX2/AVX-512, parity bindings) into the venv"
 	@echo "make develop-native - same with -C target-cpu=native; LOCAL ONLY, never ship this wheel"
-	@echo "make build          - manylinux-style wheel into target/wheels/"
+	@echo "make build          - manylinux-style wheel into target/wheels/ (production: no parity bindings)"
 	@echo "make test           - cargo test + pytest native/tests"
 	@echo "make lint           - clippy -D warnings, rustfmt --check, ruff on native/"
 	@echo "make check-simd     - count zmm/ymm instructions in the built .so (proves vectorization)"
@@ -49,20 +52,21 @@ setup:
 	$(VENV)/bin/pip install "maturin>=1.7,<2"
 
 develop:
-	$(MATURIN) develop --release
+	$(MATURIN) develop --release $(PARITY)
 
 develop-native:
-	RUSTFLAGS="-C target-cpu=native" $(MATURIN) develop --release
+	RUSTFLAGS="-C target-cpu=native" $(MATURIN) develop --release $(PARITY)
 
 build:
 	$(MATURIN) build --release --out target/wheels
 
 test:
-	cargo test --release
+	cargo test --release $(PARITY)
 	cd .. && PYTHONPATH=src:. $(PY) -m pytest native/tests -q
 
 lint:
 	cargo clippy --all-targets --release -- -D warnings
+	cargo clippy --all-targets --release --features parity -- -D warnings
 	cargo fmt --check
 	cd .. && $(VENV)/bin/ruff check native/
 

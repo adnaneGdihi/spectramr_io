@@ -158,6 +158,7 @@ fn alloc_like<'py>(py: Python<'py>, x: &Bound<'py, PyAny>) -> PyResult<Bound<'py
 /// Centred transform of `x` over `axes` into `out` (same shape and dtype, not overlapping `x`).
 #[pyfunction]
 #[pyo3(signature = (x, out, axes, inverse=false, convention="centred"))]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn fftc_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -172,6 +173,7 @@ fn fftc_into(
 /// [`fftc_into`] in place on `x`.
 #[pyfunction]
 #[pyo3(signature = (x, axes, inverse=false, convention="centred"))]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn fftc_inplace(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -236,6 +238,7 @@ where
 /// `subpixel_registration.fourier_shift` in place on the `(H, W)` planes of `x`, plane `p` moved
 /// by `shifts[p] = (dy, dx)` pixels (float32, as the owner reads them).
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn fourier_shift_inplace(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -250,6 +253,7 @@ fn fourier_shift_inplace(
 
 /// `m4raw_registration.shift_kspace` in place on the `(H, W)` planes of centred k-space `x`.
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn shift_kspace_inplace(py: Python<'_>, x: &Bound<'_, PyAny>, dy: f64, dx: f64) -> PyResult<()> {
     if width(py, "x", x)? == 0 {
         shift_run::<f32>(x, None, (dy, dx))
@@ -259,9 +263,13 @@ fn shift_kspace_inplace(py: Python<'_>, x: &Bound<'_, PyAny>, dy: f64, dx: f64) 
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(fourier_shift_inplace, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(shift_kspace_inplace, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(fftc_into, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(fftc_inplace, m)?)?;
     m.add_function(wrap_pyfunction!(fft2c_into, m)?)?;
     m.add_function(wrap_pyfunction!(fft2c, m)?)?;

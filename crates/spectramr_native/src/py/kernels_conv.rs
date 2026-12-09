@@ -68,6 +68,7 @@ fn dispatch_op(
 #[pyfunction]
 #[pyo3(signature = (x, out, sigmas, truncate=4.0, mode="reflect", cval=0.0, threads=None))]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn gaussian_filter_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -89,6 +90,7 @@ fn gaussian_filter_into(
 #[pyfunction]
 #[pyo3(signature = (x, out, weights, axis, mode="reflect", cval=0.0, threads=None))]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn correlate1d_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -121,7 +123,9 @@ fn gaussian_weights(sigma: f64, truncate: f64) -> PyResult<Vec<f64>> {
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(gaussian_filter_into, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(correlate1d_into, m)?)?;
     m.add_function(wrap_pyfunction!(gaussian_weights, m)?)
 }

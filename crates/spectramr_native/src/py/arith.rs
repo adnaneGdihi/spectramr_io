@@ -48,6 +48,7 @@ fn unary_typed<T: Real + Element>(
 /// `clamp(a=lo, b=hi)`, `pow(a)`, `nan_to_num(a=nan, b=posinf, c=neginf)`) into `out`.
 #[pyfunction]
 #[pyo3(name = "unary_into", signature = (x, out, op, a=None, b=None, c=None))]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn unary_into_py(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -229,6 +230,7 @@ fn rss_into_py(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(unary_into_py, m)?)?;
     m.add_function(wrap_pyfunction!(complex_abs_into, m)?)?;
     m.add_function(wrap_pyfunction!(reduce_py, m)?)?;

@@ -21,6 +21,9 @@ mkl = []
 # pure-Rust core (`src/core/`) alone, which proves it holds no Python types.
 default = ["python"]
 python = ["dep:pyo3", "dep:numpy"]
+# Off by default: Python bindings that only the parity tests call (no caller in src/spectramr).
+# The test builds turn it on (`make -C native develop`, `maturin build --features parity`).
+parity = ["python"]
 
 [dependencies]
 blake2b_simd = "1.0.5"

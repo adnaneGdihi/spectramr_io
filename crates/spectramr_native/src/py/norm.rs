@@ -57,6 +57,7 @@ pub fn magnitude(
 /// `normalize_zscore` (`eps`) or `ZNormalization` (no `eps`; `None` and `out` untouched at std 0).
 #[pyfunction]
 #[pyo3(signature = (x, out, eps=None, mask=None, threads=None))]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn zscore_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -80,6 +81,7 @@ fn zscore_into(
 /// `normalize_minmax`; returns `(min, max, applied)`.
 #[pyfunction]
 #[pyo3(signature = (x, out, out_range=(0.0, 1.0), eps=1e-8, threads=None))]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn minmax_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -100,6 +102,7 @@ fn minmax_into(
 #[pyfunction]
 #[pyo3(signature = (x, out, percentile=0.99, eps=1e-8, out_range=(0.0, 1.0), clamp=true, min_scale=0.0, pairs=None, threads=None))]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn percentile_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -131,6 +134,7 @@ fn percentile_into(
 #[pyfunction]
 #[pyo3(signature = (x, out, percentile=0.99, log_scaling=false, scale=None, pairs=None, log_pairs=None, eps=1e-8, threads=None))]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn kspace_normalize_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -172,6 +176,7 @@ fn kspace_normalize_into(
 #[pyfunction]
 #[pyo3(signature = (x, out, scale, log_scaling=false, pairs=None, eps=1e-8, ceiling=30.0, threads=None))]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn kspace_denormalize_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -205,10 +210,15 @@ fn kspace_denormalize_into(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(zscore_into, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(minmax_into, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(percentile_into, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(kspace_normalize_into, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(kspace_denormalize_into, m)?)?;
     super::norm_scale::register(m)
 }
