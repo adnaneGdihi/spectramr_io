@@ -45,6 +45,7 @@ use super::super::project::multi_echo::BundleMultiEcho as MultiEcho;
 use super::super::project::noise_gate::NoiseGate;
 use super::super::project::non_cartesian::NonCartesian;
 use super::super::project::normalize::ImageNormalization;
+use super::super::project::nufft_recon::NufftRecon;
 use super::super::project::operator_consistent::OperatorConsistent;
 use super::super::project::phase_residual::PhaseResidual;
 use super::super::project::physics_mask::PhysicsMasking;
@@ -156,4 +157,5 @@ stages! {
     "Sim2RankDegradationTransform" => listed (["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"], Sim2Rank),
     "DigitalTwinDegradation" => call DigitalTwin,
     "MetaTaskUndersample" => check_shell (MetaTaskUndersampleCheck, MetaTaskUndersample, sealed),
+    "NufftAdjointRecon" => built NufftRecon,
 }

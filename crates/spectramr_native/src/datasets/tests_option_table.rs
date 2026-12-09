@@ -184,17 +184,27 @@ fn a_kind_with_a_head_lists_its_stage_options_and_so_does_each_of_its_aliases() 
 }
 
 #[test]
-fn fastmri_is_the_one_kind_with_a_head_and_its_aliases_list_the_same_options() {
+fn fastmri_and_ismrmrd_are_the_kinds_with_heads_and_fastmri_aliases_list_the_same_options() {
     let headed: Vec<(&str, &str)> = SOURCES
         .iter()
         .flat_map(|s| s.head.iter().map(move |h| (s.name, h.stage)))
         .collect();
     assert_eq!(
         headed,
-        [("universal_fastmri_h5", "CoilCombineTransform")],
+        [
+            ("universal_fastmri_h5", "CoilCombineTransform"),
+            ("ismrmrd", "NufftAdjointRecon"),
+            ("ismrmrd", "CoilCombineTransform"),
+        ],
         "update this test: the rows declaring a head changed"
     );
     let real = render(SOURCES, ALIASES);
+    let ismrmrd = section(&real, "ismrmrd");
+    for listed in ["density_compensation", "trajectory_scale"] {
+        let option = format!("(\"head.NufftAdjointRecon.{listed}\", True,");
+        assert!(ismrmrd.contains(&option), "{ismrmrd}");
+    }
+    assert!(!ismrmrd.contains("head.CoilCombineTransform."), "{ismrmrd}");
     let names = std::iter::once("universal_fastmri_h5").chain(
         ALIASES
             .iter()

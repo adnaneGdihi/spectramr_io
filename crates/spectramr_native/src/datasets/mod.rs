@@ -19,7 +19,8 @@
 //! - `burgers`, `darcy` (`grf`, `pde_item`): `BurgersDataset`, `DarcyDataset` (family F, no file).
 //! - `flow` (`flow_phantom`, `flow_mask`): `FlowSyntheticDataset` (family F, no file);
 //!   `synthetic`: the instantiator's in-memory smoke-test subjects (family F, no file).
-//! - `bart`: `BartKspaceDataset`'s Cartesian route on `core::cfl` (family G).
+//! - `bart`: `BartKspaceDataset`'s Cartesian route on `core::cfl` (family G); `ismrmrd`:
+//!   `IsmrmrdKspaceDataset`'s reads on `core::ismrmrd`, its recon a head (family G).
 //! - `fmri_volume`, `cine`: `FMRIVolumeDataset` and `CineMRIDataset` (family D);
 //!   `unpaired`: `UnpairedDomainDataset` (family C, a keyed B draw over row 5's read).
 //! - `slice_npy`, `png_pair`: `SliceDataset` and `PngPairedDataset` (family C);
@@ -44,6 +45,7 @@ pub mod grf;
 pub mod heads;
 pub mod held;
 pub mod index;
+pub mod ismrmrd;
 pub mod item;
 pub mod kinds;
 pub mod kspace_h5;
@@ -98,6 +100,8 @@ mod tests_fmri_volume;
 mod tests_heads;
 #[cfg(test)]
 mod tests_heads_faults;
+#[cfg(test)]
+mod tests_ismrmrd;
 #[cfg(test)]
 mod tests_kinds;
 #[cfg(test)]
