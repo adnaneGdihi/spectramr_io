@@ -9,7 +9,8 @@
 use super::super::core::error::{Error, Result};
 use super::super::sample::Meta;
 use super::super::sample::args::{Opt, Spec, Ty};
-use super::family::Planned;
+use super::family::{Family, Planned};
+use super::heads::{self, Given, Head, NO_HEAD};
 use super::kinds::{ALIASES, Alias, Build, By, build, kind_fault, member_listing};
 use super::options::Options;
 use super::{specs_files as f, specs_m4raw as m, specs_synth as s};
@@ -29,17 +30,28 @@ pub struct Source {
     pub spec: &'static Spec,
     pub make: Make,
     pub planned: Option<&'static Planned>,
+    /// The stages every item of this source passes through first (`heads`).
+    pub head: &'static [Head],
 }
 
 const NOTHING_PLANNED: Option<&Planned> = None;
 
-/// `name => make, SPEC, planned;` per source, in the order `plane_table()` lists them.
+/// `name => make, SPEC, planned[, head HEADS];` per source, in the order `plane_table()` lists
+/// them; a row without `head` requires no head stage. An alias of a kind has the kind's heads.
 macro_rules! sources {
-    ( $( $name:literal => $make:expr, $spec:path, $planned:expr; )* ) => {
+    ( $( $name:literal => $make:expr, $spec:path, $planned:expr $(, head $head:expr)?; )* ) => {
         pub const SOURCES: &[Source] = &[
-            $( Source { name: $name, spec: &$spec, make: $make, planned: $planned }, )*
+            $( Source {
+                name: $name,
+                spec: &$spec,
+                make: $make,
+                planned: $planned,
+                head: sources!(@head $($head)?),
+            }, )*
         ];
     };
+    (@head) => { NO_HEAD };
+    (@head $head:expr) => { $head };
 }
 
 sources! {
@@ -99,6 +111,9 @@ pub fn table_fault(rows: &[Source], aliases: &[Alias]) -> Option<String> {
             .find(|(j, n)| names[..*j].contains(n))
         {
             return Some(format!("source {:?} lists option {:?} twice", r.name, d.1));
+        }
+        if let Some(fault) = heads::heads_fault(r.name, r.spec, r.head) {
+            return Some(fault);
         }
         if let Make::By(by) = r.make
             && let Some(fault) = kind_fault(r.spec, by)
@@ -196,28 +211,45 @@ pub fn spec(name: &str) -> Result<&'static Spec> {
     Ok(alias.map_or(source.spec, |a| &a.spec))
 }
 
-/// The family `name` built from `options`, every option read or refused. A planned option is
-/// refused before any other option is read, as the owners' shells refused it first. An alias
-/// builds its kind with its member fixed ahead of `options`.
-pub fn parse(name: &str, options: &[(String, Meta)]) -> Result<Box<dyn super::family::Family>> {
+/// The stages `name` requires at its head (an alias: its kind's).
+pub fn head(name: &str) -> Result<&'static [Head]> {
+    Ok(resolve(name)?.0.head)
+}
+
+/// The family `name` built from `options`, every option read or refused, and what each of its
+/// head stages is given (`heads::split`, which takes the `head.` options). A planned option is
+/// refused before any other option is read, `head.` ones included, as the owners' shells refused it
+/// first. An alias builds its kind with its member fixed ahead of `options`, and has
+/// its kind's heads.
+pub fn parse_with_heads(
+    name: &str,
+    options: &[(String, Meta)],
+) -> Result<(Box<dyn Family>, Given)> {
     let (source, alias) = resolve(name)?;
     if let Some(p) = alias.map_or(source.planned, |a| a.planned) {
         p.refuse(options)?;
     }
-    match (source.make, alias) {
+    let (own, given) = heads::split(name, source.head, options)?;
+    let family = match (source.make, alias) {
         (One(make), _) => {
-            let o = Options::new(source.spec, options)?;
+            let o = Options::new(source.spec, &own)?;
             let family = make(&o)?;
             o.finish()?;
-            Ok(family)
+            family
         }
-        (Make::By(by), None) => by.parse(source.spec, options, false),
+        (Make::By(by), None) => by.parse(source.spec, &own, false)?,
         (Make::By(by), Some(a)) => {
             let mut all = vec![(by.option.to_owned(), Meta::Str(a.member.into()))];
-            all.extend_from_slice(options);
-            by.parse(&a.spec, &all, true)
+            all.extend(own);
+            by.parse(&a.spec, &all, true)?
         }
-    }
+    };
+    Ok((family, given))
+}
+
+/// The family `name` built from `options` (`parse_with_heads` without the heads).
+pub fn parse(name: &str, options: &[(String, Meta)]) -> Result<Box<dyn Family>> {
+    Ok(parse_with_heads(name, options)?.0)
 }
 
 /// Refuses `options`, which a shell passes only when its owner serves them and the family does

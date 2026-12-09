@@ -78,6 +78,15 @@ pub fn plane_table() -> Vec<Row> {
             ..served("dataset", f, None)
         });
     }
+    // Kinds and aliases alike: an alias runs its kind's heads.
+    for (f, _) in sources::listing() {
+        for h in sources::head(f).expect("a listed source resolves") {
+            // Mapped index options by name, pinned ones as `option=value`.
+            let mut mapped: Vec<String> = h.options.iter().map(|o| o.1.to_owned()).collect();
+            mapped.extend(h.fixed.iter().map(|(k, v)| format!("{k}={}", v.repr())));
+            out.push(served("head", &format!("{f}/{}", h.stage), Some(mapped)));
+        }
+    }
     for l in degrade::listing() {
         let status = match l.status {
             DegradeStatus::Ported => Status::Served,

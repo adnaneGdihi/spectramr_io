@@ -13,7 +13,7 @@ use super::super::sample::pyrepr::scalar_repr;
 use super::index::{Entry, Index};
 use super::item::Item;
 use super::options::Options;
-pub use super::sources::{names, parse, refuse, spec};
+pub use super::sources::{head, names, parse, refuse, spec};
 
 /// The active draw scope's key, or why there is none.
 pub type Key = std::result::Result<DrawKey, Missing>;
