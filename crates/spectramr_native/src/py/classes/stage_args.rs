@@ -34,13 +34,29 @@ pub fn int(v: &Bound<'_, PyAny>) -> PyResult<i64> {
         .extract()
 }
 
+/// `meta_in`, keeping a tuple a tuple so a message prints it as the owner does.
+fn meta_of(v: &Bound<'_, PyAny>) -> PyResult<Option<Meta>> {
+    let parts = |it: Vec<Bound<'_, PyAny>>| -> PyResult<Vec<Meta>> {
+        it.iter()
+            .map(|x| meta_of(x)?.ok_or_else(|| PyTypeError::new_err("an entry has no plane form")))
+            .collect()
+    };
+    if let Ok(t) = v.cast::<pyo3::types::PyTuple>() {
+        return Ok(Some(Meta::Tuple(parts(t.iter().collect())?)));
+    }
+    if let Ok(l) = v.cast::<pyo3::types::PyList>() {
+        return Ok(Some(Meta::List(parts(l.iter().collect())?)));
+    }
+    meta_in(v, false)
+}
+
 /// The options of a build as `Meta`; a value with no `Meta` form is refused by its option name.
 pub fn given_of(d: &Bound<'_, PyDict>) -> PyResult<Vec<(String, Meta)>> {
     d.iter()
         .map(|(k, v)| {
             let k = k.extract::<String>()?;
             let named = |e: PyErr| PyTypeError::new_err(format!("option {k}: {}", e.value(v.py())));
-            match meta_in(&v, false).map_err(named)? {
+            match meta_of(&v).map_err(named)? {
                 Some(m) => Ok((k, m)),
                 None => Err(PyTypeError::new_err(format!("option {k}: no plane form"))),
             }

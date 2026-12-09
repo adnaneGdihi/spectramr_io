@@ -19,6 +19,11 @@ use super::project::checks::{
     PhaseResidualTransformCheck, PhysicsSynchronizationCheck, ResolutionDegradationCheck,
     RetrospectiveImageUndersamplingCheck,
 };
+use super::project::checks_b::{
+    CoilCombineTransformCheck, CoilSubsetCheck, CoilWhiteningCheck,
+    HomomorphicBiasFieldCorrectionCheck, HomomorphicBiasFieldDecompositionCheck,
+    SVDCoilCompressionOnInputCheck, ScoutAcquisitionTransformCheck, SliceProfileTransformCheck,
+};
 use super::project::kept::KeptMeasurementCheck;
 use super::project::resample_ref::ResampleToReference;
 use super::stage::artifacts::{Ghosting, RandomSpike, Spike};
@@ -165,10 +170,10 @@ stages! {
     "_SyncSubjectAttributes" => SyncSubjectAttributes unit SyncSubjectAttributes,
     "_KSpaceToInputTransform" => KSpaceToInputTransform unit KSpaceToInput,
     "EnsureSpatialConsistency" => EnsureSpatialConsistency,
-    "CoilSubset" => CoilSubset names ["keep", "reference"],
+    "CoilSubset" => CoilSubset check CoilSubsetCheck,
     "CoilDropout" => CoilDropout check CoilDropoutCheck,
-    "CoilWhitening" => CoilWhitening names ["source", "dataset_type", "m4raw"],
-    "CoilCombineTransform" => CoilCombineTransform names ["method", "keys", "sensitivity_key", "channel_groups"],
+    "CoilWhitening" => CoilWhitening check CoilWhiteningCheck,
+    "CoilCombineTransform" => CoilCombineTransform check CoilCombineTransformCheck,
     "ImageNormalizationTransform" => ImageNormalizationTransform,
     "KSpaceNormalizationTransform" => KSpaceNormalizationTransform,
     "NoiseGateTransform" => NoiseGateTransform check NoiseGateTransformCheck,
@@ -179,8 +184,8 @@ stages! {
     "KSpaceTruncation" => KSpaceTruncation,
     "PhysicsInformedMasking" => PhysicsInformedMasking,
     "PhysicsSynchronization" => PhysicsSynchronization check PhysicsSynchronizationCheck,
-    "ScoutAcquisitionTransform" => ScoutAcquisitionTransform names ["scout_resolution", "domain", "keys"],
-    "SVDCoilCompressionOnInput" => SVDCoilCompressionOnInput names ["num_virtual_coils", "calibration_lines", "basis_solver"],
+    "ScoutAcquisitionTransform" => ScoutAcquisitionTransform check ScoutAcquisitionTransformCheck,
+    "SVDCoilCompressionOnInput" => SVDCoilCompressionOnInput check SVDCoilCompressionOnInputCheck,
     "ComplementaryRepMasking" => ComplementaryRepMasking names ["acceleration", "center_fraction", "mode", "seed", "pattern"],
     "ForegroundMaskExtractor" => ForegroundMaskExtractor,
     "PhaseShiftTransform" => PhaseShiftTransform,
@@ -207,10 +212,10 @@ stages! {
     "_ResampleToReferenceTransform" => ResampleToReferenceTransform built ResampleToReference,
     "RandomB0Distortion" => RandomB0Distortion,
     "RandomMotionBlur" => RandomMotionBlur,
-    "HomomorphicBiasFieldDecomposition" => HomomorphicBiasFieldDecomposition names ["smoothness", "kernel_size"],
-    "HomomorphicBiasFieldCorrection" => HomomorphicBiasFieldCorrection names ["smoothness", "kernel_size", "foreground_fraction"],
+    "HomomorphicBiasFieldDecomposition" => HomomorphicBiasFieldDecomposition check HomomorphicBiasFieldDecompositionCheck,
+    "HomomorphicBiasFieldCorrection" => HomomorphicBiasFieldCorrection check HomomorphicBiasFieldCorrectionCheck,
     "PhaseResidualTransform" => PhaseResidualTransform check PhaseResidualTransformCheck,
-    "SliceProfileTransform" => SliceProfileTransform names ["profile", "slice_thickness_mm", "kernel_length", "decimate", "z_axis", "keys"],
+    "SliceProfileTransform" => SliceProfileTransform check SliceProfileTransformCheck,
     "ResolutionDegradation" => ResolutionDegradation check ResolutionDegradationCheck,
     "SmartGeometricStandardization" => SmartGeometricStandardization,
     "Sim2RankDegradationTransform" => Sim2RankDegradation names ["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"],

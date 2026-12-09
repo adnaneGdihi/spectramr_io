@@ -8,6 +8,7 @@ pub mod acquired;
 pub mod b0_distortion;
 pub mod bookkeeping;
 pub mod checks;
+pub mod checks_b;
 #[cfg(test)]
 mod checks_tests;
 pub mod coils;

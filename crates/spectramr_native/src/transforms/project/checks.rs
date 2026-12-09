@@ -19,11 +19,11 @@ pub trait OptionCheck {
     fn run(a: &Args<'_>) -> Result<(), Refusal>;
 }
 
-fn value(text: String) -> Refusal {
+pub(super) fn value(text: String) -> Refusal {
     Refusal::owner(Class::Value, text)
 }
 
-fn owned(e: Error) -> Refusal {
+pub(super) fn owned(e: Error) -> Refusal {
     value(e.to_string())
 }
 
@@ -55,7 +55,7 @@ pub fn text(v: &Meta) -> String {
 }
 
 /// A number as Python compares it: an int, a float or a bool.
-fn num(k: &str, v: &Meta) -> Result<f64, Refusal> {
+pub(super) fn num(k: &str, v: &Meta) -> Result<f64, Refusal> {
     match v {
         Meta::Int(i) => Ok(*i as f64),
         Meta::Float(x) => Ok(*x),
@@ -68,7 +68,7 @@ fn num(k: &str, v: &Meta) -> Result<f64, Refusal> {
 }
 
 /// `float(v)`: a number, or a string Python parses.
-fn float(k: &str, v: &Meta) -> Result<f64, Refusal> {
+pub(super) fn float(k: &str, v: &Meta) -> Result<f64, Refusal> {
     match v {
         Meta::Str(s) => s.trim().parse().map_err(|_| {
             value(format!(
@@ -81,7 +81,7 @@ fn float(k: &str, v: &Meta) -> Result<f64, Refusal> {
 }
 
 /// `int(v)`, as the owner's counts convert.
-fn int(k: &str, v: &Meta) -> Result<i128, Refusal> {
+pub(super) fn int(k: &str, v: &Meta) -> Result<i128, Refusal> {
     match v {
         Meta::Str(s) => s.trim().parse().map_err(|_| {
             value(format!(
@@ -100,7 +100,7 @@ fn int(k: &str, v: &Meta) -> Result<i128, Refusal> {
     }
 }
 
-fn truthy(v: &Meta) -> bool {
+pub(super) fn truthy(v: &Meta) -> bool {
     match v {
         Meta::None => false,
         Meta::Bool(b) => *b,
@@ -123,7 +123,9 @@ macro_rules! rule {
     };
 }
 
-const fn read(name: &'static str) -> Opt {
+pub(super) use rule;
+
+pub(super) const fn read(name: &'static str) -> Opt {
     Opt::required(name, Ty::Any)
 }
 
