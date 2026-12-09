@@ -34,8 +34,8 @@ fn known(level: &str) -> bool {
 }
 
 impl TwinPlan {
-    /// Refuse, by name, a plan the twin could not run on `h` lines of PE.
-    pub fn check(&self, h: usize) -> Result<()> {
+    /// Refuse, by name, a plan whose stages or level names the twin could not run.
+    pub fn check(&self) -> Result<()> {
         let names: Vec<&str> = self.stages.iter().map(|(s, _)| s.as_str()).collect();
         let want: Vec<&str> = ORDER
             .iter()
@@ -65,14 +65,16 @@ impl TwinPlan {
                 "twin plan rejects level {k:?}: unexpected keyword argument {k:?}"
             )));
         }
-        let level = |n: &str| self.levels.iter().find(|(k, _)| k == n).map(|(_, v)| v);
-        let num = |n: &str, d: f64| match level(n) {
-            Some(Meta::Float(v)) => *v,
-            Some(Meta::Int(v)) => *v as f64,
-            _ => d,
+        Ok(())
+    }
+
+    /// Refuse an undersampling mask `h` lines of PE cannot realise, at the levels as the one
+    /// reader bound them (`lv`). A level that reader refuses is left for the stage to raise.
+    fn realisable(&self, h: usize, lv: &Levels) -> Result<()> {
+        let (Ok(accel), Ok(cf)) = (lv.level("acceleration"), lv.level("center_fraction")) else {
+            return Ok(());
         };
-        let (accel, cf) = (num("acceleration", 4.0), num("center_fraction", 0.08));
-        if names.contains(&"undersampling") && accel > 1.0 {
+        if self.stages.iter().any(|(s, _)| s == "undersampling") && accel > 1.0 {
             let cap = h as f64 / ((h as f64 * cf) as i64).max(1) as f64;
             if accel > cap {
                 return Err(Error::Value(format!(
@@ -103,8 +105,9 @@ pub fn apply_plan(
             out.len()
         )));
     }
-    plan.check(shape[2])?;
+    plan.check()?;
     let lv = op::bind(&SPEC, &plan.levels, Levels::read)?;
+    plan.realisable(shape[2], &lv)?;
     let stream = master_seed
         .map(|m| {
             DrawId::Axis {
@@ -128,4 +131,42 @@ pub fn apply_plan(
         .collect::<Result<Vec<_>>>()?;
     twin::run(&ctx, &lv, &sched, x, out)?;
     draws.check_used()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(levels: &[(&str, Meta)]) -> Result<()> {
+        let plan = TwinPlan {
+            stages: vec![("noise".into(), 1.0), ("undersampling".into(), 1.0)],
+            levels: levels
+                .iter()
+                .map(|(k, v)| ((*k).into(), v.clone()))
+                .collect(),
+        };
+        let x: Vec<C32> = (0..256).map(|i| C32::new(i as f32, 1.0)).collect();
+        let mut out = vec![C32::new(0.0, 0.0); 256];
+        apply_plan(
+            [1, 1, 16, 16],
+            &plan,
+            Some(3),
+            1,
+            &x,
+            &mut out,
+            &Draws::default(),
+        )
+    }
+
+    #[test]
+    fn realisability_reads_the_levels_as_the_one_reader_binds_them() {
+        let half = ("center_fraction", Meta::Float(0.5));
+        let refused =
+            |r: Result<()>| matches!(r, Err(Error::Value(m)) if m.contains("not realisable"));
+        // 16 lines with 8 ACS lines cap the mask at 2x; a bool is 0 or 1 to the owner, never 4.
+        assert!(refused(run(std::slice::from_ref(&half))));
+        assert!(run(&[("acceleration", Meta::Bool(true)), half.clone()]).is_ok());
+        assert!(refused(run(&[("acceleration", Meta::Int(3)), half])));
+        assert!(refused(run(&[("center_fraction", Meta::Bool(true))])));
+    }
 }

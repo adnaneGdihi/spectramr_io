@@ -149,6 +149,37 @@ fn the_acceleration_checks_are_the_owners() {
 }
 
 #[test]
+fn a_coil_count_too_large_to_size_is_refused_by_name() {
+    // i64::MAX overflows `coils * 8`; 2^60 does not, but its draw exceeds isize::MAX bytes.
+    let huge = [
+        (Meta::Int(i64::MAX), "n_coils = 9223372036854775807"),
+        (Meta::Float(1e30), "n_coils = 18446744073709551615"),
+        (Meta::Int(1 << 60), "n_coils = 1152921504606846976"),
+    ];
+    for (n, want) in huge {
+        match go("gfactor_noise", 0.5, &[("n_coils", n)], vec![], 1) {
+            Err(Error::Value(m)) => {
+                assert!(m.contains(want) && m.contains("too large to size"), "{m}")
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(super::sense::csm_len("d", 4, (16, 6)).unwrap(), 32);
+    let d = Draws::new(vec![("csm".into(), uniform(5))]);
+    let r = super::draws::Src::new(
+        &d,
+        None,
+        "csm",
+        super::draws::Kind::Uniform,
+        usize::MAX,
+        2,
+        0,
+        0,
+    );
+    assert!(matches!(r, Err(Error::Value(m)) if m.contains(&format!("needs {} x 2", usize::MAX))));
+}
+
+#[test]
 fn maps_and_covariance_shapes_are_checked_by_name() {
     let bad = Input {
         name: "coil_maps".into(),
