@@ -16,15 +16,17 @@
 //! support mean in float64. Peak memory: one `H W` map per sample (per coil with a `kappa_map`).
 
 use super::super::core::error::{Error, Result};
+use super::super::core::meta::Meta;
 use super::super::kernels::select::peak_abs;
 use super::chemical::GAMMA_BAR;
 use super::draws::Kind;
 use super::grid::{field_axes, mm_axis};
 use super::inputs::{lifted_map, voxel_mm, voxel_mm_or_none};
+use super::op_read::repr;
 use super::smooth::smooth_field;
 use super::support::object_support_by;
 use super::transmit_signal::{Signal, apply_ratio, calibrated_kappa};
-use super::{Ctx, DataMut, Opt};
+use super::{Ctx, DataMut};
 
 const C_MM_PER_S: f64 = 299_792_458.0e3;
 
@@ -107,8 +109,8 @@ fn dielectric_b1(o: &DielectricB1, ctx: &Ctx, out: DataMut) -> Result<()> {
     if !(b0 > 0.0 && eps > 0.0) {
         return Err(Error::Value(format!(
             "b0_T and eps_r must be positive, got {}, {}",
-            Opt::Num(b0).py_repr(),
-            Opt::Num(eps).py_repr()
+            repr(&Meta::Float(b0)),
+            repr(&Meta::Float(eps))
         )));
     }
     if ctx.theta <= 0.0 {

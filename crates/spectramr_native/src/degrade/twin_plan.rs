@@ -10,12 +10,13 @@
 //! (`twin.rs`); no master seed and a native draw raises. Equivalence: each stage's own (`twin.rs`).
 
 use super::super::core::error::{Error, Result};
+use super::super::core::meta::Meta;
 use super::super::rng::{DrawId, Item};
 use super::op;
 use super::twin::{self, ORDER, Stage};
 use super::twin_kwargs::{LEVELS, SPEC};
 use super::twin_levels::{EXTRAS, Levels};
-use super::{C32, Ctx, Draws, Inputs, Opt, Pool};
+use super::{C32, Ctx, Draws, Inputs, Pool};
 
 /// What one planned twin call runs.
 pub struct TwinPlan {
@@ -23,7 +24,7 @@ pub struct TwinPlan {
     pub stages: Vec<(String, f64)>,
     /// The twin's levels by name: the kwargs of `twin_kwargs::LEVELS`, `magic_angle_tissue_class`
     /// and the plan-only names of `twin_levels::EXTRAS`.
-    pub levels: Vec<(String, Opt)>,
+    pub levels: Vec<(String, Meta)>,
 }
 
 fn known(level: &str) -> bool {
@@ -66,8 +67,8 @@ impl TwinPlan {
         }
         let level = |n: &str| self.levels.iter().find(|(k, _)| k == n).map(|(_, v)| v);
         let num = |n: &str, d: f64| match level(n) {
-            Some(Opt::Num(v)) => *v,
-            Some(Opt::Int(v)) => *v as f64,
+            Some(Meta::Float(v)) => *v,
+            Some(Meta::Int(v)) => *v as f64,
             _ => d,
         };
         let (accel, cf) = (num("acceleration", 4.0), num("center_fraction", 0.08));
@@ -119,7 +120,6 @@ pub fn apply_plan(
         stream,
         threads: threads.max(1),
         pool: Pool::Call,
-        opts: &[],
         draws,
         inputs: &inputs,
     };

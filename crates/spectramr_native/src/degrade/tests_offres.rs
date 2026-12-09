@@ -2,6 +2,7 @@
 //! (parity with the owner's draws injected is in `native/tests/test_degrade_offres.py`).
 
 use super::super::core::error::Error;
+use super::super::core::meta::Meta;
 use super::super::masks::traj::{golden_angle_radial, linspace_f32, ramp_dcf};
 use super::smooth::smooth_field;
 use super::tests::run;
@@ -151,7 +152,6 @@ fn a_draw_outside_a_draw_scope_raises_at_any_theta() {
             stream: None,
             threads: 1,
             pool: Pool::Call,
-            opts: &[],
             draws: &draws,
             inputs: &inputs,
         };
@@ -194,7 +194,7 @@ fn zero_theta_is_x_and_reads_the_injected_draws() {
 fn unserved_and_invalid_options_raise() {
     let x = cplx(48, 0);
     let d = Draws::default();
-    let call = |opts: &[(String, Opt)]| {
+    let call = |opts: &[(String, Meta)]| {
         run(
             Source::Registry,
             NAME,
@@ -208,10 +208,10 @@ fn unserved_and_invalid_options_raise() {
         .err()
         .expect("refused")
     };
-    let o = |k: &str, v: Opt| vec![(k.to_owned(), v)];
+    let o = |k: &str, v: Meta| vec![(k.to_owned(), v)];
     for name in ["b0_map_hz", "trajectory", "readout_times_s"] {
         assert!(
-            matches!(call(&o(name, Opt::Num(1.0))), Error::Value(m) if m.contains("not served"))
+            matches!(call(&o(name, Meta::Float(1.0))), Error::Value(m) if m.contains("not served"))
         );
         assert!(
             run(
@@ -220,7 +220,7 @@ fn unserved_and_invalid_options_raise() {
                 [1, 1, 8, 6],
                 0.5,
                 Data::Complex(&x),
-                &o(name, Opt::Null),
+                &o(name, Meta::None),
                 &d,
                 1
             )
@@ -228,28 +228,28 @@ fn unserved_and_invalid_options_raise() {
         );
     }
     for v in [
-        Opt::Num(0.0),
-        Opt::Int(-1),
-        Opt::Bool(true),
-        Opt::Str("5".into()),
+        Meta::Float(0.0),
+        Meta::Int(-1),
+        Meta::Bool(true),
+        Meta::Str("5".into()),
     ] {
         assert!(
             matches!(call(&o("t_ro_ms", v)), Error::Value(m) if m.starts_with("t_ro_ms must be positive"))
         );
     }
     for (k, v) in [
-        ("n_spokes", Opt::Int(0)),
-        ("samples_per_spoke", Opt::Int(1)),
+        ("n_spokes", Meta::Int(0)),
+        ("samples_per_spoke", Meta::Int(1)),
     ] {
         assert!(
             matches!(call(&o(k, v)), Error::Value(m) if m.contains("n_spokes >= 1 and samples_per_spoke >= 2"))
         );
     }
     assert!(
-        matches!(call(&o("n_spokes", Opt::Num(2.5))), Error::Value(m) if m.contains("an integer"))
+        matches!(call(&o("n_spokes", Meta::Float(2.5))), Error::Value(m) if m.contains("an integer"))
     );
     assert!(
-        matches!(call(&o("max_cycles", Opt::Num(f64::INFINITY))), Error::Value(m) if m.contains("time segments"))
+        matches!(call(&o("max_cycles", Meta::Float(f64::INFINITY))), Error::Value(m) if m.contains("time segments"))
     );
 }
 

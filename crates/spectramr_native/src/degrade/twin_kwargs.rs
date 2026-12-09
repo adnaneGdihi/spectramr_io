@@ -2,9 +2,10 @@
 //! marker-free twin never reads, those taken only at one value, and those the source owns.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::meta::Meta;
 use super::super::sample::args::{Opt as Declared, Spec};
-use super::Opt;
 use super::interference::AMPLITUDE;
+use super::op_read::repr;
 use super::twin::{B1_ALPHA, CLEAN_DB, SNR_DB, TISSUE_CLASS};
 use super::twin_levels::EXTRAS;
 use super::{chemical, geowarp};
@@ -121,7 +122,7 @@ pub(super) fn known(name: &str) -> bool {
 }
 
 /// The owner's checks on `axis_kwargs`, then the native refusals, each by name.
-pub(super) fn check_opts(axis: &str, opts: &[(String, Opt)]) -> Result<()> {
+pub(super) fn check_opts(axis: &str, opts: &[(String, Meta)]) -> Result<()> {
     let owned: Vec<&str> = opts
         .iter()
         .map(|(k, _)| k.as_str())
@@ -134,10 +135,10 @@ pub(super) fn check_opts(axis: &str, opts: &[(String, Opt)]) -> Result<()> {
     }
     for (k, v) in opts {
         if let Some((_, want)) = FIXED.iter().find(|(n, _)| n == k) {
-            if v.py_repr() != *want {
+            if repr(v) != *want {
                 return Err(Error::Value(format!(
                     "twin_native axis {axis:?}: {k}={} is not ported natively (only {want})",
-                    v.py_repr()
+                    repr(v)
                 )));
             }
         } else if !known(k) {
@@ -188,9 +189,9 @@ pub fn twin_defaults() -> TwinDefaults {
     let mut reprs: Vec<(&str, String)> = FIXED.iter().map(|(k, v)| (*k, (*v).to_owned())).collect();
     reprs.push((
         "magic_angle_tissue_class",
-        Opt::Str(TISSUE_CLASS.to_owned()).py_repr(),
+        repr(&Meta::Str(TISSUE_CLASS.to_owned())),
     ));
-    reprs.extend(ABSENT.iter().map(|k| (*k, Opt::Null.py_repr())));
+    reprs.extend(ABSENT.iter().map(|k| (*k, repr(&Meta::None))));
     TwinDefaults {
         numbers,
         reprs,

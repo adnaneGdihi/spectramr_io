@@ -46,7 +46,6 @@ impl Source {
     }
 }
 
-
 #[derive(Clone, Copy)]
 pub enum Kernel {
     /// A digital-twin stage chain ([`super::twin::chain`]), run as a gather.

@@ -8,8 +8,10 @@
 //! against SLEEF. The support mean is a float64 sum against torch's float32 cascade.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::meta::Meta;
 use super::kspace::{Mul, Per, scale};
-use super::{Ctx, DataMut, Opt};
+use super::op_read::repr;
+use super::{Ctx, DataMut};
 
 const MODELS: &str = "['gre', 'spin_echo', 'spoiled_gre', 'tse']";
 const MAX_GRE_FA_DEG: f64 = 120.0;
@@ -27,7 +29,7 @@ pub(super) enum Signal {
 }
 
 fn py(v: f64) -> String {
-    Opt::Num(v).py_repr()
+    repr(&Meta::Float(v))
 }
 
 impl Signal {

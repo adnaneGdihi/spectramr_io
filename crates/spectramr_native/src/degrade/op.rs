@@ -10,7 +10,7 @@ use super::super::core::meta::Meta;
 use super::super::core::refusal::Refusal;
 pub(super) use super::super::sample::args::{Args, Spec};
 use super::domain;
-use super::{Applied, C32, Ctx, Data, DataMut, Opt};
+use super::{Applied, C32, Ctx, Data, DataMut};
 
 pub(super) type Refused<T> = std::result::Result<T, Refusal>;
 
@@ -73,7 +73,7 @@ impl Bound {
     pub(super) fn apply(
         self,
         ctx: &Ctx,
-        opts: &[(String, Opt)],
+        opts: &[(String, Meta)],
         x: Data,
         out: DataMut,
     ) -> Result<()> {
@@ -127,26 +127,13 @@ pub(super) fn bind_gather<O: OpSpec + GatherRun>(a: &Args<'_>) -> Refused<Box<dy
 /// Binds `opts` to `spec`, reads them with `bind` and refuses any given option no read took.
 pub(super) fn bind<T>(
     spec: &'static Spec,
-    opts: &[(String, Opt)],
+    opts: &[(String, Meta)],
     bind: fn(&Args<'_>) -> Refused<T>,
 ) -> Result<T> {
-    let given: Vec<(String, Meta)> = opts.iter().map(|(k, v)| (k.clone(), meta(v))).collect();
-    let a = Args::new(spec, &given)?;
+    let a = Args::new(spec, opts)?;
     let bound = bind(&a)?;
     a.finish()?;
     Ok(bound)
-}
-
-/// The call's value as the one reader takes it.
-pub(super) fn meta(v: &Opt) -> Meta {
-    match v {
-        Opt::Num(x) => Meta::Float(*x),
-        Opt::Int(i) => Meta::Int(*i),
-        Opt::Bool(b) => Meta::Bool(*b),
-        Opt::Str(s) => Meta::Str(s.clone()),
-        Opt::Null => Meta::None,
-        Opt::List(l) => Meta::Tuple(l.iter().map(meta).collect()),
-    }
 }
 
 /// `$name`'s options, each checked by the read that takes it.
