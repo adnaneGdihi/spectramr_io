@@ -80,6 +80,16 @@ pub fn plane_table() -> Vec<Row> {
             ..served("dataset", f, None)
         });
     }
+    for f in family::names() {
+        for h in family::head(f).expect("a registered family declares its heads") {
+            let mapped = h.options.iter().map(|o| o.1).collect::<Vec<_>>();
+            out.push(served(
+                "head",
+                &format!("{f}/{}", h.stage),
+                Some(owned(&mapped)),
+            ));
+        }
+    }
     for l in degrade::listing() {
         let status = match l.status {
             DegradeStatus::Ported => Status::Served,

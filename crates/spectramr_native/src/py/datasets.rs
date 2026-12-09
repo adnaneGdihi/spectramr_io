@@ -7,9 +7,10 @@
 //! `Subject` (`datasets_item`).
 
 use super::super::core::refusal::Refusal;
-use super::super::datasets::family::{self, Family, Missing};
+use super::super::datasets::family::{Family, Missing};
 use super::super::datasets::index::{Entry, Index};
 use super::super::datasets::kspace_h5;
+use super::super::plan::heads::{self, Heads};
 use super::super::sample::Meta;
 use super::classes::chain::key;
 use super::classes::meta_py::meta_in;
@@ -55,12 +56,17 @@ fn pairs_in<T>(
 pub struct DatasetIndex {
     index: Index,
     family: Box<dyn Family>,
+    heads: Heads,
 }
 
 impl DatasetIndex {
     fn of(index: Index) -> PyResult<Self> {
-        let family = family::parse(&index.family, &index.options).map_err(err)?;
-        Ok(DatasetIndex { index, family })
+        let (family, heads) = heads::open(&index.family, &index.options).map_err(err)?;
+        Ok(DatasetIndex {
+            index,
+            family,
+            heads,
+        })
     }
 
     pub(super) fn index(&self) -> &Index {
@@ -103,7 +109,7 @@ impl DatasetIndex {
             }
             out.push(entry);
         }
-        let built = family::parse(&family, &options).map_err(err)?;
+        let (built, heads) = heads::open(&family, &options).map_err(err)?;
         py.detach(|| built.derive(&mut out)).map_err(err)?;
         let index = Index {
             family,
@@ -113,6 +119,7 @@ impl DatasetIndex {
         Ok(DatasetIndex {
             index,
             family: built,
+            heads,
         })
     }
 
@@ -120,7 +127,7 @@ impl DatasetIndex {
     /// serves and `family` plans) and `ValueError` for a name `family` does not plan.
     #[staticmethod]
     fn refuse(family: &str, options: &Bound<'_, PyAny>) -> PyResult<()> {
-        family::refuse(family, &pairs_in(options, loose)?).map_err(err)
+        super::super::datasets::family::refuse(family, &pairs_in(options, loose)?).map_err(err)
     }
 
     /// The text of the refusal of `what` of plane `class` (`Refusal::not_ported`).
@@ -190,7 +197,7 @@ impl DatasetIndex {
             Err(Missing::Scope)
         };
         let item = py
-            .detach(|| self.family.item_at(&self.index, i, &key))
+            .detach(|| heads::item_at(&*self.family, &self.heads, &self.index, i, &key))
             .map_err(err)?;
         if let Some(f) = notes.filter(|_| !item.notes.is_empty()) {
             f.call1((item.notes.clone(),))?;
