@@ -23,6 +23,7 @@
 //! torch, its taps shared by every coil; the grid build keeps the owner's f32 sum order.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::meta::Meta;
 use super::super::kernels::fft::Dir;
 use super::super::kernels::interp::grid_sample::Padding;
 use super::super::kernels::math::pow_int;
@@ -30,9 +31,19 @@ use super::draws::Kind;
 use super::grid::{field_axes, mm_axis, unit_axis};
 use super::inputs::voxel_mm_or_none;
 use super::kspace::fft2c;
+use super::op_read::repr;
 use super::slab::{slab_grid, warp_slab};
 use super::warp::pose_lines_by;
-use super::{Applied, C32, Ctx, Opt};
+use super::{Applied, C32, Ctx};
+
+super::op::opts!(Gather GradwarpResidual = "gradwarp_residual" by gradwarp_residual {
+    eps_max: (f64, String) = opt_shown(0.5),
+});
+super::op::opts!(Complex GradientScalingDrift = "gradient_scaling_drift" by gradient_scaling_drift {
+    max_scale: (f64, String) = opt_shown(0.02),
+    static_fraction: (f64, String) = opt_shown(0.5),
+    n_states: std::result::Result<i64, Meta> = opt_int(8),
+});
 
 /// `(a, b, c)` of `z^a y^b x^c`, `2 <= a + b + c <= 3`, in `itertools.product` order.
 fn exponents() -> Vec<[u8; 3]> {
@@ -49,12 +60,17 @@ fn exponents() -> Vec<[u8; 3]> {
     e
 }
 
-pub(super) fn gradwarp_residual(ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Applied> {
-    let eps_max = ctx.opt("eps_max", 0.5)?;
+fn gradwarp_residual(
+    o: &GradwarpResidual,
+    ctx: &Ctx,
+    x: &[C32],
+    out: &mut [C32],
+) -> Result<Applied> {
+    let eps_max = o.eps_max.0;
     if eps_max < 0.0 {
         return Err(Error::Value(format!(
             "gradwarp_residual: eps_max must be >= 0; got {}",
-            ctx.shown("eps_max", 0.5)
+            o.eps_max.1
         )));
     }
     let voxel = voxel_mm_or_none(ctx, "gradwarp_residual")?;
@@ -97,17 +113,15 @@ pub(super) fn gradwarp_residual(ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result
     Ok(Applied::Done)
 }
 
-pub(super) fn gradient_scaling_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let max = ctx.opt("max_scale", 0.02)?;
-    let f = ctx.opt("static_fraction", 0.5)?;
-    let states = ctx.opt_int("n_states", 8);
+fn gradient_scaling_drift(o: &GradientScalingDrift, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (max, f) = (o.max_scale.0, o.static_fraction.0);
+    let states = o.n_states.clone();
     let ok = max >= 0.0 && (0.0..=1.0).contains(&f) && matches!(states, Ok(n) if n >= 1);
     if !ok {
-        let n = states.map_or_else(Opt::py_repr, |n| n.to_string());
+        let n = states.map_or_else(|m| repr(&m), |n| n.to_string());
         return Err(Error::Value(format!(
             "need max_scale >= 0, static_fraction in [0, 1], n_states >= 1; got {}, {}, {n}",
-            ctx.shown("max_scale", 0.02),
-            ctx.shown("static_fraction", 0.5)
+            o.max_scale.1, o.static_fraction.1
         )));
     }
     voxel_mm_or_none(ctx, "gradient_scaling_drift")?;
