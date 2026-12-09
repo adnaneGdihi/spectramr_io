@@ -1887,7 +1887,7 @@ not the cap; memory bandwidth is the likely one, though that is not measured dir
 files and 1024 records against about 0 ms for the owner, which defers that work to the items.
 
 **Row 16, `M4RawRepetitionDataset` single-contrast route** (`datasets/m4raw.rs`,
-`m4raw_target.rs`, `nex.rs`; the combine is `coils::kspace::phase_reference_rss`). The owner
+`m4raw_target.rs`, `kernels/repetition`; the combine is `coils::kspace::phase_reference_rss`). The owner
 constructs the record list, the groups and its refusals (`open_files=False`); the index has one
 entry per group or per (group, slice), group = patient id, links = the repetition files in the
 owner's order. Item keys in the owner's order: `input` (`(2C, H, W, S)` float32 `[Re c0, Im c0, ..]`
