@@ -2,7 +2,7 @@ use super::super::error::Error;
 use super::{Class, Refusal, samples};
 
 /// `(variant, exception class, text)` of each sample, as the binding and the owners print them.
-const EXPECTED: [(&str, &str, &str); 8] = [
+const EXPECTED: [(&str, &str, &str); 9] = [
     ("UnknownName", "ValueError", "\"x\" not in ['a', 'b']"),
     (
         "Option",
@@ -28,6 +28,11 @@ const EXPECTED: [(&str, &str, &str); 8] = [
         "RuntimeError",
         "Noise draws random parameters, the draw scope gives no seed and no SeedPlan is \
          installed (seed_and_check_health installs one per run)",
+    ),
+    (
+        "NeedsPython",
+        "TypeError",
+        "RandomGhosting: its Python inputs were not given to the stage",
     ),
     (
         "Shape",

@@ -75,6 +75,9 @@ pub enum Refusal {
         got: Vec<usize>,
         want: Vec<usize>,
     },
+    /// `TypeError`: the call needs Python inputs the shell did not give `kind`; a chain mount runs
+    /// the member as a Python step instead.
+    NeedsPython { kind: String },
     /// `ValueError`: an injected draw the replay store refuses (unknown, duplicate, unconsumed).
     Replay(ReplayFault),
     /// A text a parity test pins, in the exception class its owner raises.
@@ -126,7 +129,7 @@ impl Refusal {
             | Refusal::Option { .. }
             | Refusal::Shape { .. }
             | Refusal::Replay(_) => Class::Value,
-            Refusal::Dtype { .. } => Class::Type,
+            Refusal::Dtype { .. } | Refusal::NeedsPython { .. } => Class::Type,
             Refusal::NotPorted { .. } => Class::NotImplemented,
             Refusal::NoScope { .. } | Refusal::NoSeed { .. } => Class::Runtime,
             Refusal::Owner { class, .. } => *class,
@@ -187,6 +190,9 @@ impl fmt::Display for Refusal {
             Refusal::Shape { what, got, want } => {
                 write!(f, "{what} has shape {got:?}, the result is {want:?}")
             }
+            Refusal::NeedsPython { kind } => {
+                write!(f, "{kind}: its Python inputs were not given to the stage")
+            }
             Refusal::Replay(fault) => fault.fmt(f),
             Refusal::Owner { text, .. } => f.write_str(text),
         }
@@ -240,6 +246,12 @@ pub fn samples() -> Vec<(String, Refusal)> {
             Refusal::NoScope { op: "Noise".into() },
         ),
         ("NoSeed".to_owned(), Refusal::NoSeed { op: "Noise".into() }),
+        (
+            "NeedsPython".to_owned(),
+            Refusal::NeedsPython {
+                kind: "RandomGhosting".into(),
+            },
+        ),
         (
             "Shape".to_owned(),
             Refusal::Shape {

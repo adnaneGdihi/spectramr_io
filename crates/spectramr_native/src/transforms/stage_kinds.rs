@@ -27,7 +27,7 @@ use super::project::checks_b::{
 use super::project::combine::CoilCombine;
 use super::project::kept::KeptMeasurementCheck;
 use super::project::resample_ref::ResampleToReference;
-use super::stage::artifacts::{Ghosting, RandomSpike, Spike};
+use super::stage::artifacts::{Ghosting, RandomGhosting, RandomSpike, Spike};
 use super::stage::filters::{Blur, RandomBlur};
 use super::stage::gamma_bias::{BiasField, Gamma, RandomBiasField, RandomGamma};
 use super::stage::intensity::{Noise, RandomNoise};
@@ -45,6 +45,8 @@ pub enum Source {
     Overrides,
     /// The transform's `_plane_options()` map.
     Op,
+    /// That map and the call's `overrides`, the per-call values the shell derived.
+    OpAndOverrides,
 }
 
 /// How a row's stage is made from its options.
@@ -117,6 +119,9 @@ macro_rules! stages {
     (@build names $o:tt) => { None };
     (@build check $ty:ty) => { None };
     (@build check_shell ($c:ty, $b:ty)) => { stages!(@make Op $b) };
+    (@build call $ty:ty) => { stages!(@make OpAndOverrides $ty) };
+    (@spec $name:tt call $ty:ty) => { None };
+    (@check call $ty:ty) => { None };
     (@build built $ty:ty) => { stages!(@make Overrides $ty) };
     (@build shell $ty:ty) => { stages!(@make Op $ty) };
     (@build unit $t:tt) => {
@@ -155,7 +160,7 @@ stages! {
     "Blur" => Blur shell Blur,
     "RandomBlur" => RandomBlur shell RandomBlur,
     "Ghosting" => Ghosting shell Ghosting,
-    "RandomGhosting" => RandomGhosting,
+    "RandomGhosting" => RandomGhosting call RandomGhosting,
     "Spike" => Spike shell Spike,
     "RandomSpike" => RandomSpike shell RandomSpike,
     "Flip" => Flip,
