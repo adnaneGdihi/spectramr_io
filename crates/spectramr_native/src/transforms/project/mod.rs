@@ -67,6 +67,7 @@ pub mod qmap_ulf_draws;
 pub mod rep_draw;
 pub mod rep_masking;
 pub mod rep_spec;
+pub mod repetition;
 pub mod resample_ref;
 pub mod resolution;
 pub mod scout;

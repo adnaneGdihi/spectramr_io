@@ -7,6 +7,7 @@
 //! Equivalence and memory: `sense.rs`.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::meta::Meta;
 use super::super::core::scoped_par;
 use super::super::kernels::linalg::C64;
 use super::draws::Kind;
@@ -15,14 +16,20 @@ use super::sense::{Setup, leave_draws};
 use super::smooth::smooth_field;
 use super::{Applied, C32, Ctx};
 
-pub(super) fn pi_residual_aliasing(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+super::op::opts!(Complex PiResidualAliasing = "pi_residual_aliasing" by pi_residual_aliasing {
+    acceleration: Option<Meta> = opt_raw(),
+    caipi_shift: Option<Meta> = opt_raw(),
+    eps_max: (f64, String) = opt_shown(0.2),
+});
+
+fn pi_residual_aliasing(o: &PiResidualAliasing, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     const NAME: &str = "pi_residual_aliasing";
     voxel_mm_or_none(ctx, NAME)?;
-    let eps_max = ctx.opt("eps_max", 0.2)?;
+    let eps_max = o.eps_max.0;
     if eps_max < 0.0 {
         return Err(Error::Value(format!(
             "{NAME}: eps_max must be >= 0; got {}",
-            ctx.shown("eps_max", 0.2)
+            o.eps_max.1
         )));
     }
     if ctx.theta <= 0.0 {
@@ -31,7 +38,8 @@ pub(super) fn pi_residual_aliasing(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied
     }
     let [b, c, h, w] = ctx.shape;
     let (hw, stride) = (h * w, c * 24);
-    let setup = Setup::new(ctx, NAME, c, stride, 0)?;
+    let pi = (&o.acceleration, &o.caipi_shift);
+    let setup = Setup::new(ctx, NAME, c, (stride, 0), pi)?;
     let u = ctx.draw_at("eps", Kind::Uniform, b, c * 16, stride, c * 8)?;
     let sense = setup.sense(w);
     let amp = (ctx.theta * eps_max) as f32;

@@ -18,8 +18,13 @@ use super::draws::Kind;
 use super::kspace::field_mul;
 use super::{Applied, C32, Ctx};
 
-pub(super) fn coil_miscal(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let a = (ctx.theta * ctx.opt("max_relative_error", 1.0)?) as f32;
+super::op::numbers!(Complex CoilMiscal = "coil_miscal" by miscal { max_relative_error = 1.0 });
+
+fn miscal(o: &CoilMiscal, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    coil_miscal(ctx, (ctx.theta * o.max_relative_error) as f32, buf)
+}
+
+fn coil_miscal(ctx: &Ctx, a: f32, buf: &mut [C32]) -> Result<Applied> {
     let [b, _, h, w] = ctx.shape;
     let u = ctx.draw("rand", Kind::Uniform, b, 12)?;
     let (ys, xs) = (linspace_f32(-1.0, 1.0, h), linspace_f32(-1.0, 1.0, w));

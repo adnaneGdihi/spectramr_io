@@ -54,6 +54,7 @@ fn held(h: &Handle) -> Option<&'static str> {
 /// `plane_core_kind(obj)`: the Rust value `handle_of` takes from `obj` (None for a disabled
 /// cache), refused as a stage option named `core` would be. A probe of the resource conversion.
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn plane_core_kind(v: &Bound<'_, PyAny>) -> PyResult<Option<&'static str>> {
     let Some(h) = handle_of("core", v)? else {
         return Ok(None);
@@ -63,6 +64,7 @@ fn plane_core_kind(v: &Bound<'_, PyAny>) -> PyResult<Option<&'static str>> {
         .ok_or_else(|| PyTypeError::new_err("option core: the handle holds no known core value"))
 }
 
+#[cfg(feature = "parity")]
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(plane_core_kind, m)?)
 }

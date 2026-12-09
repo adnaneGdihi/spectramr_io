@@ -51,6 +51,7 @@ use super::super::project::phase_residual::PhaseResidual;
 use super::super::project::physics_mask::PhysicsMasking;
 use super::super::project::qmap_ulf::QmapUlf;
 use super::super::project::rep_masking::ComplementaryRepMasking as ComplementaryRepMaskingStage;
+use super::super::project::repetition::RepetitionAverage;
 use super::super::project::resample_ref::ResampleToReference;
 use super::super::project::resolution::ResolutionDegradation as ResolutionStage;
 use super::super::project::scout::ScoutAcquisition;
@@ -63,12 +64,15 @@ use super::super::project::truncation::KSpaceTruncation as Truncation;
 use super::super::project::undersample::ImageUndersampling;
 use super::super::project::whiten::CoilWhitening;
 use super::super::stage::artifacts::{Ghosting, RandomGhosting, RandomSpike, Spike};
+use super::super::stage::centred_fit::CentredFit;
+use super::super::stage::concat_role::ConcatRole;
 use super::super::stage::crop_pad::{Crop, CropOrPad, Pad};
 use super::super::stage::filters::{Blur, RandomBlur, RescaleIntensity};
 use super::super::stage::flip::{Flip, RandomFlip};
 use super::super::stage::gamma_bias::{BiasField, Gamma, RandomBiasField, RandomGamma};
 use super::super::stage::intensity::{Noise, RandomNoise, ZNormalization};
 use super::super::stage::resample::{RandomAnisotropy, Resample, Resize};
+use super::super::stage::source_scale::{FixedScale, UnitRange};
 use super::super::stage::warp::{Affine as AffineStage, Elastic, RandomAffine, RandomElastic};
 use super::super::stage::{Stage, StageSpec};
 use super::{Built, Check, NO_OPTIONS, Row, Source};
@@ -93,6 +97,10 @@ stages! {
     "Crop" => shell Crop,
     "Pad" => shell Pad,
     "CropOrPad" => call CropOrPad,
+    "CentredFit" => built CentredFit,
+    "FixedScale" => built FixedScale,
+    "UnitRange" => built UnitRange,
+    "ConcatRole" => built ConcatRole,
     "Resample" => call Resample,
     "Resize" => shell Resize,
     "RandomAnisotropy" => shell RandomAnisotropy,
@@ -158,4 +166,5 @@ stages! {
     "Sim2RankDegradationTransform" => listed (["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"], Sim2Rank),
     "DigitalTwinDegradation" => call DigitalTwin,
     "MetaTaskUndersample" => check_shell (MetaTaskUndersampleCheck, MetaTaskUndersample, sealed),
+    "RepetitionAverage" => built RepetitionAverage,
 }

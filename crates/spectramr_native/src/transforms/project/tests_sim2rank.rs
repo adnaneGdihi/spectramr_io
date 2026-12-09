@@ -1,13 +1,16 @@
 //! `Sim2Rank`'s history entry: the applied `(θ, master)` under the owner's names, one entry per
 //! call, none without `record`; replaying the recorded draws gives equal bytes.
 
+use super::super::super::core::error::Error;
 use super::super::super::degrade::Source;
 use super::super::super::rng::replay::{REPLAYABLE, Replay};
+use super::super::super::sample::args::{Args, Opt, Spec};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::sample::{Domain, Image, Kind};
 use super::super::stage::Stage;
 use super::super::testkit::ctx;
+use super::degrade_spec::opts_of;
 use super::sim2rank::{Sim2Rank, TAG};
 
 const EYE: [[f64; 4]; 4] = [
@@ -94,6 +97,37 @@ fn the_entry_records_the_applied_draws_and_replays_to_the_same_bytes() {
 #[test]
 fn no_record_leaves_the_history_empty() {
     assert!(apply(&stage(false), None).history().is_empty());
+}
+
+/// Planted: the one owner of "an axis kwarg is plain" (`degrade_spec::opts_of`) refuses a map and
+/// an array value, bare or inside a list; `degrade::apply` no longer checks them.
+#[test]
+fn a_map_or_array_axis_kwarg_is_refused_where_it_enters() {
+    static KW: Spec = Spec {
+        name: "kw",
+        options: &[Opt::any("axis_kwargs")],
+    };
+    let floats = Meta::Floats {
+        shape: vec![1],
+        values: vec![1.0],
+        f32: false,
+    };
+    let read = |v: Meta| {
+        let given = vec![("axis_kwargs".to_owned(), Meta::Map(vec![("k".into(), v)]))];
+        let a = Args::new(&KW, &given).expect("binds");
+        opts_of(&a, "axis_kwargs").map_err(Error::from)
+    };
+    let want = r#"option "k" must be a number, a string, a bool or None"#;
+    for bad in [
+        Meta::Map(vec![]),
+        floats.clone(),
+        Meta::List(vec![Meta::Int(1), floats]),
+    ] {
+        let e = read(bad.clone()).expect_err("refused");
+        assert!(matches!(&e, Error::Type(m) if m == want), "{bad:?}: {e}");
+    }
+    let plain = Meta::Tuple(vec![Meta::Int(2), Meta::Float(4.0)]);
+    assert_eq!(read(plain.clone()).unwrap(), vec![("k".to_owned(), plain)]);
 }
 
 #[test]

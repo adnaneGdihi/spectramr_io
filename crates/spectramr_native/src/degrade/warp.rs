@@ -35,7 +35,20 @@ use super::super::kernels::interp::grid_sample::{Padding, grid_sample_2d};
 use super::super::kernels::math::axis::linspace_f32;
 use super::draws::Kind;
 use super::kspace::{Mul, Per, centred_freqs, fft2c, ramp, scale};
+use super::op_read::endpoint_override;
 use super::{Applied, C32, Ctx};
+
+super::op::opts!(Complex RigidMotion = "rigid_motion" by rigid {
+    max_translation: Option<f64> = opt_given(),
+    max_translation_px: f64 = opt(10.0),
+    max_rotation: Option<f64> = opt_given(),
+});
+super::op::numbers!(Complex Pulsatile = "pulsatile_motion" by pulsatile {
+    max_amplitude_px = 9.0,
+    base_freq_hz = 1.2,
+    tr_s = 0.5,
+    n_phase_bins = 16.0,
+});
 
 /// Centred k-space into `buf` where line `ky` of every sample comes from pose `lines[ky]`, each
 /// pose rendered from the sample's image by `grid(s, p)` (`[H, W, 2]`).
@@ -125,20 +138,22 @@ pub fn rotation_grid(h: usize, w: usize, c: f32, s: f32) -> Vec<f32> {
     g
 }
 
-pub(super) fn rigid(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    rigid_scaled(ctx, buf, 0.1)
+fn rigid(o: &RigidMotion, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    rigid_scaled(o, ctx, buf, 0.1)
 }
 
 /// D6 with `max_rotation` defaulting to `rotation_scale θ`.
-pub(super) fn rigid_scaled(ctx: &Ctx, buf: &mut [C32], rotation_scale: f64) -> Result<Applied> {
-    let (given, px) = ctx.endpoint_override(
-        "rigid_motion",
-        "max_translation",
-        "max_translation_px",
-        10.0,
-    )?;
+pub(super) fn rigid_scaled(
+    o: &RigidMotion,
+    ctx: &Ctx,
+    buf: &mut [C32],
+    rotation_scale: f64,
+) -> Result<Applied> {
+    let over = ("max_translation", o.max_translation);
+    let endpoint = ("max_translation_px", o.max_translation_px);
+    let (given, px) = endpoint_override("rigid_motion", over, endpoint, 10.0)?;
     let mt = given.unwrap_or(ctx.theta * px) as f32;
-    let mr = ctx.opt("max_rotation", ctx.theta * rotation_scale)?;
+    let mr = o.max_rotation.unwrap_or(ctx.theta * rotation_scale);
     let [b, _, h, w] = ctx.shape;
     let np = h.min(8);
     let per = 2 * h + np;
@@ -191,10 +206,10 @@ pub(super) fn rigid_scaled(ctx: &Ctx, buf: &mut [C32], rotation_scale: f64) -> R
     Ok(Applied::Done)
 }
 
-pub(super) fn pulsatile(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let amp_px = ctx.opt("max_amplitude_px", 9.0)?;
-    let (f, tr) = (ctx.opt("base_freq_hz", 1.2)?, ctx.opt("tr_s", 0.5)?);
-    let bins = ctx.opt("n_phase_bins", 16.0)?;
+fn pulsatile(o: &Pulsatile, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let amp_px = o.max_amplitude_px;
+    let (f, tr) = (o.base_freq_hz, o.tr_s);
+    let bins = o.n_phase_bins;
     if bins.fract() != 0.0 || bins < 1.0 {
         return Err(Error::Value(format!(
             "n_phase_bins must be an integer >= 1; got {bins:?}"

@@ -153,6 +153,7 @@ fn a_kind_with_a_head_lists_its_stage_options_and_so_does_each_of_its_aliases() 
                         fixed: &[],
                         options: &[("masked", "precision")],
                         per_arm: &["include"],
+                        member: None,
                     }],
                     ..*s
                 }
@@ -193,9 +194,14 @@ fn the_headed_rows_are_pinned_and_fastmris_aliases_list_the_same_options() {
         headed,
         [
             ("universal_fastmri_h5", "CoilCombineTransform"),
+            ("m4raw_group", "RepetitionAverage"),
+            ("png_paired", "FixedScale"),
             ("bart_kspace", "CoilCombineTransform"),
             ("bart_kspace", "SlabToChannel"),
             ("bart_kspace", "DoubleAngleB1"),
+            ("fmri_volume", "CentredFit"),
+            ("quantitative", "UnitRange"),
+            ("quantitative", "ConcatRole"),
         ],
         "update this test: the rows declaring a head changed"
     );

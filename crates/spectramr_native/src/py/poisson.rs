@@ -186,6 +186,7 @@ fn poisson_radius(
 /// The per-bin quarter-bin radius `q` as int32 `(H, W)`, for parity with the Python function.
 #[pyfunction]
 #[pyo3(signature = (height, width, radius, density_slope=3.0))]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn poisson_quantised_radius<'py>(
     py: Python<'py>,
     height: usize,
@@ -212,6 +213,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(poisson_masks_into, m)?)?;
     m.add_function(wrap_pyfunction!(poisson_masks, m)?)?;
     m.add_function(wrap_pyfunction!(poisson_radius, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(poisson_quantised_radius, m)?)?;
     Ok(())
 }

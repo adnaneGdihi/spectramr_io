@@ -60,15 +60,20 @@ const AXES: Names<bool> = Names::pairs(
     List::Brackets,
 );
 
-pub(super) fn fov_foldover(ctx: &Ctx, out: DataMut) -> Result<()> {
-    let axes = ctx.opt_str("axes", "pe")?;
+super::op::opts!(Core FovFoldover = "fov_foldover" by fov_foldover {
+    axes: String = opt_str("pe"),
+    max_reduction: f64 = opt(0.5),
+});
+
+fn fov_foldover(o: &FovFoldover, ctx: &Ctx, out: DataMut) -> Result<()> {
+    let axes = o.axes.as_str();
     if !AXES.parse(axes)? {
         return Err(Error::Value(format!(
             "axes={axes:?} folds kz, which only a 3-D acquisition encodes; mode slice_2d can \
              fold 'pe' only"
         )));
     }
-    let red = ctx.opt("max_reduction", 0.5)?;
+    let red = o.max_reduction;
     let [b, c, h, w] = ctx.shape;
     if ctx.theta == 0.0 || h == 1 {
         return Ok(());

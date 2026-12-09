@@ -42,6 +42,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<subject::SubjectCore>()?;
     m.add_class::<transform::TransformCore>()?;
     m.add_function(wrap_pyfunction!(subject_items::_plane_bind, m)?)?;
+    #[cfg(feature = "parity")]
     ops::register(m)?;
     loader::register(m)?;
     patches::register(m)?;
@@ -50,6 +51,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     loader_mask_py::register(m)?;
     non_cartesian_py::register(m)?;
     espirit_py::register(m)?;
+    #[cfg(feature = "parity")]
     core_handles::register(m)?;
     meta_task_py::register(m)?;
     collate::register(m)?;

@@ -43,6 +43,14 @@ use super::kspace::{Mul, Per, grid, through_kspace};
 use super::lines::finite;
 use super::{Applied, C32, Ctx};
 
+super::op::numbers!(Complex Cartesian = "cartesian_undersamp" by cartesian { R_max = 8.0, center_fraction = 0.08 });
+super::op::numbers!(Complex Vd2d = "vd_undersamp" by vd_2d { R_max = 8.0, alpha = 3.0 });
+super::op::numbers!(Complex VdCartesian = "vd_cartesian" by vd_cartesian {
+    R_max = 8.0,
+    alpha = 3.0,
+    center_fraction = 0.08,
+});
+
 /// The outer-line permutation: the owner's `perm` draw, or the stream's.
 pub(super) fn permutation(ctx: &Ctx, n: usize) -> Result<Vec<usize>> {
     permutation_at(ctx, n, 0)
@@ -87,8 +95,7 @@ fn keep(ctx: &Ctx, buf: &mut [C32], band: Range<usize>, outer: &[usize]) -> Resu
 }
 
 /// D3/D4b's `(R, band, n_outer)`, or `None` at `R <= 1`.
-fn budget(ctx: &Ctx) -> Result<Option<(Range<usize>, usize)>> {
-    let (r_max, cf) = (ctx.opt("R_max", 8.0)?, ctx.opt("center_fraction", 0.08)?);
+fn budget(ctx: &Ctx, r_max: f64, cf: f64) -> Result<Option<(Range<usize>, usize)>> {
     let r = 1.0 + (r_max - 1.0) * ctx.theta;
     if r <= 1.0 {
         return Ok(None);
@@ -109,8 +116,8 @@ pub(super) fn band_budget(h: usize, r: f64, cf: f64) -> Result<(Range<usize>, us
     Ok((cs..cs + n_center as usize, n_outer))
 }
 
-pub(super) fn cartesian(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let Some((band, n_outer)) = budget(ctx)? else {
+fn cartesian(o: &Cartesian, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let Some((band, n_outer)) = budget(ctx, o.R_max, o.center_fraction)? else {
         return Ok(Applied::Done);
     };
     let pool = pool(ctx.shape[2], &band);
@@ -138,9 +145,9 @@ pub(super) fn twin(ctx: &Ctx, buf: &mut [C32], r: f64, cf: f64, index: u64) -> R
     keep(ctx, buf, band, &outer)
 }
 
-pub(super) fn vd_cartesian(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let alpha = ctx.opt("alpha", 3.0)?;
-    let Some((band, n_outer)) = budget(ctx)? else {
+fn vd_cartesian(o: &VdCartesian, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let alpha = o.alpha;
+    let Some((band, n_outer)) = budget(ctx, o.R_max, o.center_fraction)? else {
         return Ok(Applied::Done);
     };
     let outer = weighted_outer(ctx, ctx.shape[2], &band, n_outer, alpha)?;
@@ -185,7 +192,9 @@ pub(super) fn weighted_outer(
     })
 }
 
-pub(super) fn core(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+super::op::numbers!(Complex CoreUndersample = "kspace_undersample" by core {});
+
+fn core(_: &CoreUndersample, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let h = ctx.shape[2];
     let kept = (1.0 - ctx.theta).max(0.05);
     let n_keep = py_round(finite(kept * h as f64)?).max(1);
@@ -225,8 +234,8 @@ fn calibrate(p: &[f32], target: f32) -> f32 {
     0.5 * (lo + hi)
 }
 
-pub(super) fn vd_2d(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let (r_max, alpha) = (ctx.opt("R_max", 8.0)?, ctx.opt("alpha", 3.0)?);
+fn vd_2d(o: &Vd2d, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (r_max, alpha) = (o.R_max, o.alpha);
     let [_, _, h, w] = ctx.shape;
     let u = ctx.draw("rand", Kind::Uniform, 1, h * w)?;
     let r = 1.0 + (r_max - 1.0) * ctx.theta;

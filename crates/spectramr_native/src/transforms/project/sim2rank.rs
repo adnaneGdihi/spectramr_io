@@ -21,7 +21,7 @@
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::degrade::inputs::{Input, Values};
-use super::super::super::degrade::{self, Call, Data, DataMut, Draws, Inputs, Opt, Pool, Source};
+use super::super::super::degrade::{self, Call, Data, DataMut, Draws, Inputs, Pool, Source};
 use super::super::super::rng::replay::Replayed;
 use super::super::super::sample::Image;
 use super::super::super::sample::array::Array;
@@ -40,7 +40,7 @@ pub struct Sim2Rank {
     pub theta: (f64, f64),
     /// `True` for TorchIO `W` (PE on the canonical PE axis), `False` for `H`.
     pub pe_w: bool,
-    pub options: Vec<(String, Opt)>,
+    pub options: Vec<(String, Meta)>,
     pub run_seed: Option<i64>,
     /// Append the history entry (the shell's `parse_input`).
     pub record: bool,

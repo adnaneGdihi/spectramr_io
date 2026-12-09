@@ -10,6 +10,7 @@
 //! allocates more than its stated peak (in each module doc).
 
 pub mod axis;
+pub mod cat;
 pub mod crop_or_pad;
 pub mod elem;
 pub mod elementwise;

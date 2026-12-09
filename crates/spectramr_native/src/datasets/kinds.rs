@@ -168,6 +168,16 @@ aliases! {
 }
 
 impl By {
+    /// The member `options` pick, the first text under `self.option` (the head filter's rule too).
+    pub fn picked<'o>(&self, options: &'o [(String, Meta)]) -> Option<&'o str> {
+        for (k, v) in options {
+            if let (true, Meta::Str(s)) = (k == self.option, v) {
+                return Some(s.as_str());
+            }
+        }
+        None
+    }
+
     fn member(&self, of: &str, value: &str) -> Result<&'static Member> {
         let members: &'static [Member] = self.members;
         members.iter().find(|m| m.value == value).ok_or_else(|| {
@@ -188,11 +198,9 @@ impl By {
         all: &[(String, Meta)],
         alias: bool,
     ) -> Result<Box<dyn Family>> {
-        let picked = all.iter().find_map(|(k, v)| match v {
-            Meta::Str(s) if k == self.option => Some(s.as_str()),
-            _ => None,
-        });
-        let member = picked.map(|v| self.member(spec.name, v)).transpose()?;
+        let member = (self.picked(all))
+            .map(|v| self.member(spec.name, v))
+            .transpose()?;
         if let Some(m) = member {
             let reads: Vec<&str> = m.options.iter().map(|o| o.0).collect();
             if let Some((k, _)) = all

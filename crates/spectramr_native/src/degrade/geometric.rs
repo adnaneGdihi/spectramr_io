@@ -27,6 +27,7 @@ use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::select::peak_abs;
 use super::draws::Kind;
 use super::field_maps::{Mono, poly2};
+use super::op_read::endpoint_override;
 use super::{Applied, C32, Ctx};
 
 /// The synthetic Halbach field (Hz) of one sample from its draws `r`.
@@ -63,12 +64,28 @@ const SEQUENCE: Names<f64> = Names::pairs(
     List::Brackets,
 );
 
-pub(super) fn b0_geometric(ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Applied> {
+super::op::opts!(Gather B0Geometric = "b0_geometric_distortion" by b0_geometric {
+    max_b0_strength: f64 = opt(1.0),
+    b0_strength: Option<f64> = opt_given(),
+    dwell_time: f64 = opt(5e-5),
+    sequence: String = opt_str("spin_warp"),
+});
+
+pub(super) fn b0_geometric(
+    o: &B0Geometric,
+    ctx: &Ctx,
+    x: &[C32],
+    out: &mut [C32],
+) -> Result<Applied> {
     let axis = "b0_geometric_distortion";
-    let (given, max) = ctx.endpoint_override(axis, "b0_strength", "max_b0_strength", 1.0)?;
+    let (over, endpoint) = (
+        ("b0_strength", o.b0_strength),
+        ("max_b0_strength", o.max_b0_strength),
+    );
+    let (given, max) = endpoint_override(axis, over, endpoint, 1.0)?;
     let strength = given.unwrap_or(ctx.theta * max);
-    let dwell = ctx.opt("dwell_time", 5e-5)?;
-    let pe_divisor = SEQUENCE.parse(ctx.opt_str("sequence", "spin_warp")?)?;
+    let dwell = o.dwell_time;
+    let pe_divisor = SEQUENCE.parse(&o.sequence)?;
     let [b, c, h, w] = ctx.shape;
     let per = 6 + (h / 16).max(2) * (w / 16).max(2);
     let z = ctx.draw("randn", Kind::Normal, b, per)?;
