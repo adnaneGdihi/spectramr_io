@@ -50,7 +50,7 @@ pub(super) fn bind<T>(
 }
 
 /// The call's value as the one reader takes it.
-fn meta(v: &Opt) -> Meta {
+pub(super) fn meta(v: &Opt) -> Meta {
     match v {
         Opt::Num(x) => Meta::Float(*x),
         Opt::Int(i) => Meta::Int(*i),

@@ -1,6 +1,7 @@
 //! The one option reader for degradations (`op.rs`), each rule with a planted violation.
 
 use super::super::core::error::Error;
+use super::super::core::meta::Meta;
 use super::super::core::refusal::Refusal;
 use super::super::sample::args::{Args, Spec};
 use super::op::{OpSpec, bind, spec};
@@ -66,10 +67,93 @@ fn a_value_of_the_wrong_type_is_a_type_error_naming_the_option() {
     let e = coil_miscal(&num("max_relative_error", Opt::Str("a".into())))
         .err()
         .expect("refused");
-    assert!(
-        matches!(&e, Error::Type(m) if m.contains("coil_miscal option max_relative_error")),
-        "{e}"
-    );
+    let want = r#"option "max_relative_error" must be a number, got Str("a")"#;
+    assert!(matches!(&e, Error::Type(m) if m == want), "{e}");
+}
+
+/// The one spec every read kind below binds to.
+static KINDS: Spec = spec!("kinds", ["k"]);
+
+/// `read` on option `k` given as `v`, as the error the caller sees.
+fn refused<T: std::fmt::Debug>(
+    v: &Opt,
+    read: impl Fn(&Args<'_>) -> std::result::Result<T, Refusal>,
+) -> Error {
+    let given = vec![("k".to_owned(), op::meta(v))];
+    let a = Args::new(&KINDS, &given).expect("binds");
+    Error::from(read(&a).expect_err("refused"))
+}
+
+/// Each read kind refuses a wrong value with the text the retired `Ctx` reader gave, pinned.
+#[test]
+fn every_read_kind_keeps_the_retired_readers_text() {
+    let cases: [(&str, Opt, Error, &str); 6] = [
+        (
+            "a number",
+            Opt::Str("x".into()),
+            refused(&Opt::Str("x".into()), |a| a.opt("k", 1.0)),
+            r#"option "k" must be a number, got Str("x")"#,
+        ),
+        (
+            "a number",
+            Opt::Str("x".into()),
+            refused(&Opt::Str("x".into()), |a| a.opt_nullable("k")),
+            r#"option "k" must be a number, got Str("x")"#,
+        ),
+        (
+            "a string",
+            Opt::Num(1.0),
+            refused(&Opt::Num(1.0), |a| a.opt_str("k", "d").map(str::len)),
+            r#"option "k" must be a string, got Num(1.0)"#,
+        ),
+        (
+            "a string",
+            Opt::Int(2),
+            refused(&Opt::Int(2), |a| a.opt_name("k", "d").map(str::len)),
+            r#"option "k" must be a string, got Int(2)"#,
+        ),
+        (
+            "a non-negative integer or None",
+            Opt::Num(1.5),
+            refused(&Opt::Num(1.5), |a| a.opt_count("k")),
+            r#"option "k" must be a non-negative integer or None, got Num(1.5)"#,
+        ),
+        (
+            "a number",
+            Opt::List(vec![Opt::Num(1.0), Opt::Int(2)]),
+            refused(&Opt::List(vec![Opt::Num(1.0), Opt::Int(2)]), |a| {
+                a.opt_given("k")
+            }),
+            r#"option "k" must be a number, got List([Num(1.0), Int(2)])"#,
+        ),
+    ];
+    for (want, v, new, text) in cases {
+        let old = Ctx::wrong("k", want, &v);
+        assert_eq!(format!("{new:?}"), format!("{old:?}"), "{v:?}");
+        assert!(matches!(&new, Error::Type(m) if m == text), "{new}");
+    }
+}
+
+/// The int read hands back the value it refuses; its `repr` is the one the owners' texts quote.
+#[test]
+fn the_int_read_hands_back_the_value_the_owners_text_quotes() {
+    for (v, shown) in [
+        (Opt::Num(2.5), "2.5"),
+        (Opt::Num(3.0), "3.0"),
+        (Opt::Str("x".into()), "'x'"),
+        (Opt::Null, "None"),
+        (Opt::List(vec![Opt::Int(1), Opt::Bool(true)]), "(1, True)"),
+    ] {
+        let given = vec![("k".to_owned(), op::meta(&v))];
+        let a = Args::new(&KINDS, &given).expect("binds");
+        let bad = a.opt_int("k", 7).expect("read").expect_err("not an int");
+        assert_eq!(op_read::repr(bad), v.py_repr());
+        assert_eq!(op_read::repr(bad), shown);
+        assert_eq!(op_read::debug(bad), format!("{v:?}"));
+    }
+    let given = vec![("k".to_owned(), Meta::Bool(true))];
+    let a = Args::new(&KINDS, &given).expect("binds");
+    assert_eq!(a.opt_int("k", 7).expect("read"), Ok(1));
 }
 
 #[test]

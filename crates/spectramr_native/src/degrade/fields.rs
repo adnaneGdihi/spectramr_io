@@ -29,7 +29,7 @@ impl OpSpec for CoilMiscal {
     const SPEC: Spec = spec!("coil_miscal", ["max_relative_error"]);
 
     fn read(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
-        let max_relative_error = a.number_or_bool("max_relative_error")?.unwrap_or(1.0);
+        let max_relative_error = a.opt("max_relative_error", 1.0)?;
         Ok(CoilMiscal { max_relative_error })
     }
 }
