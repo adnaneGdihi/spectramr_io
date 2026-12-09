@@ -95,6 +95,19 @@ fn acceleration(given: &Option<Meta>, name: &str) -> Result<(usize, usize)> {
     Ok((whole(&pair[0], &what)?, whole(&pair[1], &what)?))
 }
 
+/// The `csm` draw per sample, `coils * 8`, refused by name when that draw or the `(C, H, W)` maps
+/// cannot be sized: `n_coils` is the caller's, unbounded.
+pub(super) fn csm_len(name: &str, coils: usize, (h, w): (usize, usize)) -> Result<usize> {
+    let fits = |n: Option<usize>, size: usize| n.filter(|&n| n <= isize::MAX as usize / size);
+    let maps = coils.checked_mul(h).and_then(|n| n.checked_mul(w));
+    match (fits(coils.checked_mul(8), 4), fits(maps, size_of::<C64>())) {
+        (Some(per), Some(_)) => Ok(per),
+        _ => Err(Error::Value(format!(
+            "{name}: n_coils = {coils} is too large to size the coil maps and draws"
+        ))),
+    }
+}
+
 /// The owner's `sense_setup` for one call: validated acceleration, the maps (given or drawn) and
 /// `Psi^-1`.
 pub(super) struct Setup<'a> {
@@ -139,12 +152,13 @@ impl<'a> Setup<'a> {
                 )));
             }
         }
+        let per = csm_len(name, coils, (h, w))?;
         let voxel = voxel_mm_or_none(ctx, name)?;
         let (given, drawn) = match ctx.inputs.get("coil_maps") {
             Some(m) => (Some(maps(m, name, (b, coils, h, w))?), None),
             None => (
                 None,
-                Some(ctx.draw_at("csm", Kind::Uniform, b, coils * 8, stride, offset)?),
+                Some(ctx.draw_at("csm", Kind::Uniform, b, per, stride, offset)?),
             ),
         };
         let psi_inv = match ctx.inputs.get("coil_covariance") {
@@ -261,7 +275,7 @@ fn gfactor_noise(o: &GfactorNoise, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied
     let [b, _, h, w] = ctx.shape;
     let (hw, n) = (h * w, ctx.per_sample());
     let pi = (&o.acceleration, &o.caipi_shift);
-    let setup = Setup::new(ctx, NAME, coils, (coils * 8, 0), pi)?;
+    let setup = Setup::new(ctx, NAME, coils, (csm_len(NAME, coils, (h, w))?, 0), pi)?;
     let sense = setup.sense(w);
     let mut g = Vec::with_capacity(b * hw);
     for s in 0..b {
