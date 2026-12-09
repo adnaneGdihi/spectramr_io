@@ -4,36 +4,17 @@
 //! Peak memory: the stage arguments (mask tensors are borrowed, not copied).
 
 use super::super::super::transforms::stage::Stage;
-use super::super::super::transforms::stage::crop_pad::{Crop, CropOrPad, Pad, Six};
-use super::super::super::transforms::stage::flip::{Flip, RandomFlip};
 use super::super::super::transforms::stage::resample::{Onto, RandomAnisotropy, Resample, Resize};
 use super::super::super::transforms::stage::warp::{
     Affine as AffineStage, Elastic, PadValue, RandomAffine, RandomElastic,
 };
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
 use super::super::super::transforms::warp::{AffineParams, Target};
-use super::super::plane::pad_spec;
 use super::image::affine_of;
 use super::stage_args::int;
-use super::stages::{Plan, arg, over, select};
+use super::stages::{Plan, over, select};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString};
-
-/// Integer axes, or None when one is named by orientation.
-fn axes(v: &Bound<'_, PyAny>) -> PyResult<Option<Vec<usize>>> {
-    let mut out = Vec::new();
-    for a in v.try_iter()? {
-        match a?.extract::<usize>() {
-            Ok(i) => out.push(i),
-            Err(_) => return Ok(None),
-        }
-    }
-    Ok(Some(out))
-}
-
-fn six_of(v: &Bound<'_, PyAny>) -> PyResult<Option<Six>> {
-    v.extract()
-}
 
 fn triple(v: &Bound<'_, PyAny>) -> PyResult<[f64; 3]> {
     let np = v.py().import("numpy")?;
@@ -106,61 +87,6 @@ pub fn stage<'py>(
     record: bool,
 ) -> PyResult<Option<Box<dyn Stage>>> {
     let s: Box<dyn Stage> = match sk {
-        K::Flip | K::RandomFlip => {
-            let Some(axes) = axes(&arg(op, o, "axes")?)? else {
-                return Ok(None);
-            };
-            if sk == K::Flip {
-                Box::new(Flip {
-                    axes,
-                    select: select(op)?,
-                })
-            } else {
-                let flip_probability = op.getattr("flip_probability")?.extract()?;
-                Box::new(RandomFlip {
-                    axes,
-                    flip_probability,
-                    select: select(op)?,
-                    record,
-                })
-            }
-        }
-        K::Crop => Box::new(Crop {
-            bounds: op.getattr("bounds_parameters")?.extract()?,
-            select: select(op)?,
-        }),
-        K::Pad => Box::new(Pad {
-            bounds: op.getattr("bounds_parameters")?.extract()?,
-            mode: pad_spec(&op.getattr("padding_mode")?)?,
-            select: select(op)?,
-        }),
-        K::CropOrPad => {
-            let fixed = match over(o, "plan")? {
-                Some(p) => {
-                    let (a, b): (Bound<'_, PyAny>, Bound<'_, PyAny>) = p.extract()?;
-                    Some((six_of(&a)?, six_of(&b)?))
-                }
-                None if !op.getattr("mask_name")?.is_none() => return Ok(None),
-                None => None,
-            };
-            let target: Option<Vec<Option<f64>>> = op.call_method0("_target")?.extract()?;
-            let target = target.map_or([None; 3], |t| [t[0], t[1], t[2]]);
-            let pad = Pad {
-                bounds: [0; 6],
-                mode: pad_spec(&op.getattr("padding_mode")?)?,
-                select: select(op)?,
-            };
-            Box::new(CropOrPad {
-                target,
-                units: op.getattr("units")?.extract()?,
-                only_crop: op.getattr("only_crop")?.is_truthy()?,
-                only_pad: op.getattr("only_pad")?.is_truthy()?,
-                random: op.getattr("location")?.extract::<String>()? == "random",
-                pad,
-                fixed,
-                record,
-            })
-        }
         K::Resample => {
             let t = op.getattr("target")?;
             let (onto, skip) = match over(o, "target")? {

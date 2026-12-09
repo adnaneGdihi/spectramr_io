@@ -29,7 +29,9 @@ use super::project::combine::CoilCombine;
 use super::project::kept::KeptMeasurementCheck;
 use super::project::resample_ref::ResampleToReference;
 use super::stage::artifacts::{Ghosting, RandomGhosting, RandomSpike, Spike};
+use super::stage::crop_pad::{Crop, CropOrPad, Pad};
 use super::stage::filters::{Blur, RandomBlur};
+use super::stage::flip::{Flip, RandomFlip};
 use super::stage::gamma_bias::{BiasField, Gamma, RandomBiasField, RandomGamma};
 use super::stage::intensity::{Noise, RandomNoise};
 use super::stage::{Stage, StageSpec};
@@ -164,11 +166,11 @@ stages! {
     "RandomGhosting" => RandomGhosting call RandomGhosting,
     "Spike" => Spike shell Spike,
     "RandomSpike" => RandomSpike shell RandomSpike,
-    "Flip" => Flip,
-    "RandomFlip" => RandomFlip,
-    "Crop" => Crop,
-    "Pad" => Pad,
-    "CropOrPad" => CropOrPad,
+    "Flip" => Flip call Flip,
+    "RandomFlip" => RandomFlip call RandomFlip,
+    "Crop" => Crop shell Crop,
+    "Pad" => Pad shell Pad,
+    "CropOrPad" => CropOrPad call CropOrPad,
     "Resample" => Resample,
     "Resize" => Resize,
     "RandomAnisotropy" => RandomAnisotropy,

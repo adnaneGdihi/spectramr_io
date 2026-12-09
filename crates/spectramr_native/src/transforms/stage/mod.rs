@@ -19,6 +19,7 @@ pub mod flip;
 pub mod gamma_bias;
 pub mod intensity;
 pub mod resample;
+pub mod spatial_spec;
 pub mod warp;
 
 #[cfg(test)]

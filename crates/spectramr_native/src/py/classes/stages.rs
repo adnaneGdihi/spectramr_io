@@ -28,18 +28,6 @@ pub struct Plan {
     pub held: Vec<Held>,
 }
 
-/// An argument: `overrides[name]` when given, else the transform's attribute.
-pub fn arg<'py>(
-    op: &Bound<'py, PyAny>,
-    o: Option<&Bound<'py, PyDict>>,
-    name: &str,
-) -> PyResult<Bound<'py, PyAny>> {
-    if let Some(v) = over(o, name)? {
-        return Ok(v);
-    }
-    op.getattr(name)
-}
-
 /// `overrides[name]` when given and not None.
 pub fn over<'py>(
     o: Option<&Bound<'py, PyDict>>,
