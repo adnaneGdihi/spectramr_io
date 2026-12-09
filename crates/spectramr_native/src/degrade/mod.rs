@@ -490,7 +490,6 @@ pub fn apply(
     match op.kernel {
         table::Kernel::Complex(f) => domain::run_complex(&ctx, f, x, out),
         table::Kernel::Bound(b) => b.apply(&ctx, opts, x, out),
-        table::Kernel::Magnitude(f) => domain::run_magnitude(&ctx, f, x, out),
         table::Kernel::Core(f) => domain::run_core(&ctx, f, x, out),
         table::Kernel::CoreGather(f) => domain::run_core_gather(&ctx, f, x, out),
         table::Kernel::Gather(f) => domain::run_gather(&ctx, f, x, out),
