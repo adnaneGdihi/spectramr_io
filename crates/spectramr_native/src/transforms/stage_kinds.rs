@@ -1,5 +1,5 @@
 //! Every stage the plane builds from a transform object, declared once by `stages!`: the name a
-//! class gives in `_plane_stage` (or the registry name some shells pass), its `StageKind` and the
+//! class gives in `_plane_stage`, its `StageKind` and the
 //! options it serves. A plan's declared options outside the spec are refused, and a project
 //! shell's constructor check (`plane_project_check`) accepts no other name. A `built` row names a
 //! `StageSpec` whose `build(&Args)` makes the stage from its options alone; the other rows are
@@ -145,12 +145,10 @@ pub struct Row {
 /// `check_shell`/`check_call ($Check, $Type)` (the constructor check's options listed; built as
 /// `shell`/`call`), `check_shell (C, B, sealed)` (a `check_shell` whose build refuses every
 /// override), `listed ([..], $Type)` (the constructor's options listed, built as `call`),
-/// `unit $Type` (reads no option, not listed) or nothing; then the alias names, which serve no
-/// options of their own.
+/// `unit $Type` (reads no option, not listed) or nothing.
 macro_rules! stages {
     (
-        $( $name:tt => $kind:ident $( $form:ident $spec:tt )? ),* $(,)? ;
-        $( $alias:tt => $akind:ident ),* $(,)?
+        $( $name:tt => $kind:ident $( $form:ident $spec:tt )? ),* $(,)?
     ) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum StageKind { $( $kind ),* }
@@ -167,7 +165,6 @@ macro_rules! stages {
                 build: stages!(@build $( $form $spec )?),
                 check: stages!(@check $( $form $spec )?),
             }, )*
-            $( Row { name: $alias, kind: StageKind::$akind, spec: None, build: None, check: None }, )*
         ];
     };
     (@spec $name:tt) => { None };
@@ -309,21 +306,7 @@ stages! {
     "SmartGeometricStandardization" => SmartGeometricStandardization shell SmartGeometric,
     "Sim2RankDegradationTransform" => Sim2RankDegradation listed (["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"], Sim2Rank),
     "DigitalTwinDegradation" => DigitalTwinDegradation call DigitalTwin,
-    "MetaTaskUndersample" => MetaTaskUndersample check_shell (MetaTaskUndersampleCheck, MetaTaskUndersample, sealed);
-    "coil_whitening" => CoilWhitening,
-    "svd_coil_compression" => SVDCoilCompressionOnInput,
-    "complementary_rep_masking" => ComplementaryRepMasking,
-    "foreground_mask" => ForegroundMaskExtractor,
-    "slab_to_channel" => SlabToChannel,
-    "select_middle_slice" => SelectMiddleSlice,
-    "synthetic_marker" => SyntheticMarkerTransform,
-    "synthetic_lesion" => SyntheticLesionTransform,
-    "graph_encoding" => GraphEncodingTransform,
-    "joint_rotation" => JointKSpaceImageRotation,
-    "operator_consistent_augmentation" => OperatorConsistentAugmentation,
-    "hardware_unwarp" => HardwareUnwarp,
-    "simulate_ulf_from_qmaps" => SimulateULFFromQMaps,
-    "mrf_spiral_trajectory_sim" => MRFSpiralTrajectorySimulation,
+    "MetaTaskUndersample" => MetaTaskUndersample check_shell (MetaTaskUndersampleCheck, MetaTaskUndersample, sealed),
 }
 
 /// The containers whose members are stages of their own.
@@ -338,8 +321,26 @@ pub const PYTHON_STEPS: [&str; 4] = [
     "_ValDebugStats",
 ];
 
-/// The row of `name`; None for a name no stage serves.
+/// The registry names experiment YAML gives a transform, each served by its class's row. They
+/// list no options of their own in `plane_table()`.
+pub const ALIASES: [(&str, &str); 9] = [
+    ("svd_coil_compression", "SVDCoilCompressionOnInput"),
+    ("complementary_rep_masking", "ComplementaryRepMasking"),
+    ("foreground_mask", "ForegroundMaskExtractor"),
+    ("synthetic_marker", "SyntheticMarkerTransform"),
+    ("synthetic_lesion", "SyntheticLesionTransform"),
+    ("graph_encoding", "GraphEncodingTransform"),
+    ("hardware_unwarp", "HardwareUnwarp"),
+    ("simulate_ulf_from_qmaps", "SimulateULFFromQMaps"),
+    ("mrf_spiral_trajectory_sim", "MRFSpiralTrajectorySimulation"),
+];
+
+/// The row of `name`, an alias resolving to its class's row; None for a name no stage serves.
 pub fn row(name: &str) -> Option<&'static Row> {
+    let name = ALIASES
+        .iter()
+        .find(|(a, _)| *a == name)
+        .map_or(name, |(_, class)| *class);
     STAGES.iter().find(|r| r.name == name)
 }
 
@@ -372,6 +373,7 @@ mod tests {
         STAGES
             .iter()
             .map(|r| r.name)
+            .chain(ALIASES.map(|(a, _)| a))
             .chain(TREES)
             .chain(PYTHON_STEPS)
     }
@@ -380,8 +382,14 @@ mod tests {
     fn names_are_unique_and_disjoint_from_trees_and_python_steps() {
         assert_eq!(repeated(every_name()), None);
         assert_eq!(checked("CoilDropout"), Some(StageKind::CoilDropout));
-        assert_eq!(checked("coil_whitening"), None);
-        assert_eq!(lookup("coil_whitening"), Some(StageKind::CoilWhitening));
+        assert!(
+            row("coil_whitening").is_none(),
+            "a deleted alias is no stage name"
+        );
+        assert_eq!(
+            lookup("svd_coil_compression"),
+            Some(StageKind::SVDCoilCompressionOnInput)
+        );
         assert_eq!(lookup("Compose"), None);
     }
 
@@ -416,5 +424,34 @@ mod tests {
         )];
         let r = Args::new(&NO_OPTIONS, &given).expect_err("an option nothing reads");
         assert!(r.to_string().contains("probability"), "{r}");
+    }
+
+    /// The aliases whose class has no row with a build.
+    fn unbuilt<'a>(aliases: &[(&'a str, &str)]) -> Vec<&'a str> {
+        aliases
+            .iter()
+            .filter(|(_, class)| row(class).is_none_or(|r| r.build.is_none()))
+            .map(|(alias, _)| *alias)
+            .collect()
+    }
+
+    #[test]
+    fn an_alias_resolves_to_its_class_row_and_its_build() {
+        assert_eq!(unbuilt(&ALIASES), Vec::<&str>::new());
+        for (alias, class) in ALIASES {
+            assert!(
+                std::ptr::eq(row(alias).unwrap(), row(class).unwrap()),
+                "{alias}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_alias_to_a_missing_or_unbuilt_class_turns_the_check_red() {
+        let planted = [
+            ("to_nothing", "NoSuchClass"),
+            ("to_unbuilt", "NonCartesianSimulationTransform"),
+        ];
+        assert_eq!(unbuilt(&planted), vec!["to_nothing", "to_unbuilt"]);
     }
 }
