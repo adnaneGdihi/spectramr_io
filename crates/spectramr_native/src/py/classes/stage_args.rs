@@ -7,23 +7,18 @@
 //! Peak memory: the stage arguments (mask tensors are borrowed, not copied).
 
 use super::super::super::core::refusal::Refusal;
-use super::super::super::sample::args::Args;
+use super::super::super::sample::args::{Args, Res, Spec, Ty};
 use super::super::super::sample::subject::Meta;
 use super::super::super::transforms::stage::Stage;
-use super::super::super::transforms::stage::filters::RescaleIntensity;
-use super::super::super::transforms::stage::intensity::ZNormalization;
-use super::super::super::transforms::stage_kinds::{Built, Source, StageKind as K, row};
+use super::super::super::transforms::stage_kinds::{Built, Source, row};
 use super::super::plane::err;
+use super::lift_entries::borrow_tensor;
 use super::meta_py::meta_in;
 use super::stage_args_spatial as spatial;
-use super::stages::{Plan, masks, over, select};
+use super::stages::{Plan, masks};
 use pyo3::exceptions::{PyKeyError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-
-pub fn range(v: &Bound<'_, PyAny>) -> PyResult<(f64, f64)> {
-    v.extract()
-}
 
 /// `meta_in`, keeping a tuple a tuple so a message prints it as the owner does.
 fn meta_of(v: &Bound<'_, PyAny>) -> PyResult<Option<Meta>> {
@@ -41,18 +36,77 @@ fn meta_of(v: &Bound<'_, PyAny>) -> PyResult<Option<Meta>> {
     meta_in(v, false)
 }
 
+fn meta_pair(k: &str, v: &Bound<'_, PyAny>) -> PyResult<Meta> {
+    let named = |e: PyErr| PyTypeError::new_err(format!("option {k}: {}", e.value(v.py())));
+    meta_of(v)
+        .map_err(named)?
+        .ok_or_else(|| PyTypeError::new_err(format!("option {k}: no plane form")))
+}
+
 /// The options of a build as `Meta`; a value with no `Meta` form is refused by its option name.
 pub fn given_of(d: &Bound<'_, PyDict>) -> PyResult<Vec<(String, Meta)>> {
     d.iter()
         .map(|(k, v)| {
             let k = k.extract::<String>()?;
-            let named = |e: PyErr| PyTypeError::new_err(format!("option {k}: {}", e.value(v.py())));
-            match meta_of(&v).map_err(named)? {
-                Some(m) => Ok((k, m)),
-                None => Err(PyTypeError::new_err(format!("option {k}: no plane form"))),
-            }
+            let m = meta_pair(&k, &v)?;
+            Ok((k, m))
         })
         .collect()
+}
+
+/// A call's values and its resources.
+type Split = (Vec<(String, Meta)>, Vec<(String, Res)>);
+
+type Pairs<'py> = Vec<(String, Bound<'py, PyAny>)>;
+
+fn pairs_of<'py>(d: Option<&Bound<'py, PyDict>>) -> PyResult<Pairs<'py>> {
+    d.map_or(Ok(Vec::new()), |d| {
+        d.iter().map(|(k, v)| Ok((k.extract()?, v))).collect()
+    })
+}
+
+/// `over`'s pairs replace `base`'s of the same name.
+fn merged<'py>(mut base: Pairs<'py>, over: Pairs<'py>) -> Pairs<'py> {
+    for (k, v) in over {
+        match base.iter_mut().find(|(n, _)| *n == k) {
+            Some(slot) => slot.1 = v,
+            None => base.push((k, v)),
+        }
+    }
+    base
+}
+
+/// A tensor resource of option `k`; a value that is no tensor is refused by the option's name.
+fn array_res(k: &str, v: &Bound<'_, PyAny>, plan: &mut Plan) -> PyResult<Res> {
+    Ok(Res::Array(borrow_tensor(v, k, &mut plan.held)?))
+}
+
+fn arrays_res(k: &str, v: &Bound<'_, PyAny>, plan: &mut Plan) -> PyResult<Res> {
+    let named = |e: PyErr| PyTypeError::new_err(format!("option {k}: {}", e.value(v.py())));
+    Ok(Res::Arrays(masks(v, plan).map_err(named)?))
+}
+
+/// Splits a call's pairs by the type its spec gives each option: values to `Meta`, resources to
+/// `Res`. A resource option given as None is absent.
+fn split(spec: &'static Spec, pairs: Pairs<'_>, plan: &mut Plan) -> PyResult<Split> {
+    let (mut given, mut res) = (Vec::new(), Vec::new());
+    for (k, v) in pairs {
+        match spec.options.iter().find(|o| o.name == k).map(|o| o.ty) {
+            Some(Ty::Array) if !v.is_none() => res.push((k.clone(), array_res(&k, &v, plan)?)),
+            Some(Ty::Arrays) if !v.is_none() => res.push((k.clone(), arrays_res(&k, &v, plan)?)),
+            Some(Ty::Array | Ty::Arrays) => {}
+            Some(Ty::Core) => {
+                return Err(PyTypeError::new_err(format!(
+                    "option {k}: no core handle form"
+                )));
+            }
+            _ => {
+                let m = meta_pair(&k, &v)?;
+                given.push((k, m));
+            }
+        }
+    }
+    Ok((given, res))
 }
 
 /// The stage a row with a `build` makes, its options read from the source the row names.
@@ -60,9 +114,10 @@ fn built(
     b: &Built,
     op: &Bound<'_, PyAny>,
     o: Option<&Bound<'_, PyDict>>,
+    plan: &mut Plan,
 ) -> PyResult<Option<Box<dyn Stage>>> {
-    let given = match b.from {
-        Source::Nothing => o.map(given_of).transpose()?.unwrap_or_default(),
+    let pairs = match b.from {
+        Source::Nothing => pairs_of(o)?,
         Source::Overrides => {
             let first = b
                 .spec
@@ -70,21 +125,18 @@ fn built(
                 .iter()
                 .find(|o| o.required)
                 .map_or("", |o| o.name);
-            given_of(o.ok_or_else(|| PyKeyError::new_err(first.to_owned()))?)?
+            pairs_of(Some(
+                o.ok_or_else(|| PyKeyError::new_err(first.to_owned()))?,
+            ))?
         }
-        Source::Op => given_of(op.call_method0("_plane_options")?.cast::<PyDict>()?)?,
-        Source::OpAndOverrides => {
-            let mut given = given_of(op.call_method0("_plane_options")?.cast::<PyDict>()?)?;
-            for (k, v) in o.map(given_of).transpose()?.unwrap_or_default() {
-                match given.iter_mut().find(|(n, _)| *n == k) {
-                    Some(slot) => slot.1 = v,
-                    None => given.push((k, v)),
-                }
-            }
-            given
-        }
+        Source::Op => pairs_of(Some(op.call_method0("_plane_options")?.cast::<PyDict>()?))?,
+        Source::OpAndOverrides => merged(
+            pairs_of(Some(op.call_method0("_plane_options")?.cast::<PyDict>()?))?,
+            pairs_of(o)?,
+        ),
     };
-    let args = Args::new(b.spec, &given).map_err(|r| err(r.into()))?;
+    let (given, res) = split(b.spec, pairs, plan)?;
+    let args = Args::with_resources(b.spec, &given, &res).map_err(|r| err(r.into()))?;
     let stage = match (b.make)(&args) {
         Ok(stage) => stage,
         Err(Refusal::NeedsPython { .. }) => return Ok(None),
@@ -107,40 +159,7 @@ pub fn stage<'py>(
         )));
     };
     if let Some(b) = &r.build {
-        return built(b, op, o);
+        return built(b, op, o, plan);
     }
-    let sk = r.kind;
-    let s: Box<dyn Stage> = match sk {
-        K::ZNormalization | K::RescaleIntensity => {
-            let masks = match over(o, "masks")? {
-                Some(m) => Some(masks(&m, plan)?),
-                None if !op.getattr("masking_method")?.is_none() => return Ok(None),
-                None => None,
-            };
-            if sk == K::ZNormalization {
-                Box::new(ZNormalization {
-                    select: select(op)?,
-                    masks,
-                })
-            } else {
-                let in_min_max = op.getattr("in_min_max")?;
-                Box::new(RescaleIntensity {
-                    percentiles: op.getattr("percentiles")?.extract()?,
-                    out_min_max: (
-                        op.getattr("out_min")?.extract()?,
-                        op.getattr("out_max")?.extract()?,
-                    ),
-                    in_min_max: if in_min_max.is_none() {
-                        None
-                    } else {
-                        Some(range(&in_min_max)?)
-                    },
-                    masks,
-                    select: select(op)?,
-                })
-            }
-        }
-        _ => return spatial::stage(kind, sk, op, o, plan),
-    };
-    Ok(Some(s))
+    spatial::stage(kind, r.kind, op, o, plan)
 }

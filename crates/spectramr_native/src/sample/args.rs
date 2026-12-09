@@ -10,6 +10,14 @@ use super::super::core::refusal::{Class, Refusal};
 use super::subject::Meta;
 use std::cell::RefCell;
 
+#[path = "args_res.rs"]
+mod res;
+#[cfg(test)]
+#[path = "args_res_tests.rs"]
+mod res_tests;
+
+pub use res::Res;
+
 /// The shape a value of one option must have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ty {
@@ -28,6 +36,12 @@ pub enum Ty {
     Texts,
     /// `None`, or a value of the inner type.
     Maybe(&'static Ty),
+    /// A resource, not a value: one tensor (`args_res`).
+    Array,
+    /// A resource: tensors by image name.
+    Arrays,
+    /// A resource: a handle to a built core.
+    Core,
 }
 
 impl Ty {
@@ -62,6 +76,9 @@ impl Ty {
             Ty::Text => "text".into(),
             Ty::Texts => "a list of texts".into(),
             Ty::Maybe(inner) => format!("{} or None", inner.label()),
+            Ty::Array => "a tensor resource".into(),
+            Ty::Arrays => "a map of tensor resources".into(),
+            Ty::Core => "a core handle".into(),
         }
     }
 }
@@ -102,6 +119,15 @@ impl Opt {
         Opt {
             name,
             ty: Ty::Any,
+            required: false,
+        }
+    }
+
+    /// A typed option a build may leave out.
+    pub const fn optional(name: &'static str, ty: Ty) -> Self {
+        Opt {
+            name,
+            ty,
             required: false,
         }
     }
@@ -217,6 +243,7 @@ pub fn numbers_of(v: &Meta) -> Option<Vec<f64>> {
 pub struct Args<'a> {
     spec: &'static Spec,
     given: &'a [(String, Meta)],
+    res: &'a [(String, Res)],
     read: RefCell<Vec<&'static str>>,
 }
 
@@ -224,26 +251,56 @@ impl<'a> Args<'a> {
     /// Binds `given` to `spec`, refusing an unknown name, a repeated name, a value its option's
     /// type does not admit, and a required option that is absent.
     pub fn new(spec: &'static Spec, given: &'a [(String, Meta)]) -> Result<Self, Refusal> {
-        spec.refuse_unknown(given.iter().map(|(k, _)| k.as_str()))?;
-        for (i, (k, v)) in given.iter().enumerate() {
-            if given[..i].iter().any(|(p, _)| p == k) {
-                return Err(spec.option(k, "is given twice".into()));
-            }
+        Self::with_resources(spec, given, &[])
+    }
+
+    /// `new`, with the resources (tensors, core handles) the call carries beside its values; they
+    /// are refused by the same rules, by option name.
+    pub fn with_resources(
+        spec: &'static Spec,
+        given: &'a [(String, Meta)],
+        res: &'a [(String, Res)],
+    ) -> Result<Self, Refusal> {
+        let names = || {
+            given
+                .iter()
+                .map(|(k, _)| k.as_str())
+                .chain(res.iter().map(|(k, _)| k.as_str()))
+        };
+        spec.refuse_unknown(names())?;
+        let all: Vec<&str> = names().collect();
+        if let Some((_, k)) = all.iter().enumerate().find(|(i, k)| all[..*i].contains(k)) {
+            return Err(spec.option(k, "is given twice".into()));
+        }
+        for (k, v) in given {
             let want = spec.opt(k).map_or(Ty::Any, |o| o.ty);
             if !want.admits(v) {
                 return Err(Self::wrong(spec, k, v, want));
             }
         }
+        for (k, r) in res {
+            let want = spec.opt(k).map_or(Ty::Any, |o| o.ty);
+            if !r.fits(want) {
+                let text = format!(
+                    "{} option {k}: {} is not {}",
+                    spec.name,
+                    r.label(),
+                    want.label()
+                );
+                return Err(Refusal::owner(Class::Type, text));
+            }
+        }
         if let Some(o) = spec
             .options
             .iter()
-            .find(|o| o.required && !given.iter().any(|(k, _)| k == o.name))
+            .find(|o| o.required && !names().any(|k| k == o.name))
         {
             return Err(spec.option(o.name, "is required and was not given".into()));
         }
         Ok(Args {
             spec,
             given,
+            res,
             read: RefCell::new(Vec::new()),
         })
     }
@@ -425,8 +482,13 @@ impl<'a> Args<'a> {
     /// Refuses a given option no read asked for.
     pub fn finish(self) -> Result<(), Refusal> {
         let read = self.read.into_inner();
-        match self.given.iter().find(|(k, _)| !read.contains(&k.as_str())) {
-            Some((k, _)) => Err(self.spec.option(k, "was given and not read".into())),
+        let names = self
+            .given
+            .iter()
+            .map(|(k, _)| k.as_str())
+            .chain(self.res.iter().map(|(k, _)| k.as_str()));
+        match names.into_iter().find(|k| !read.contains(k)) {
+            Some(k) => Err(self.spec.option(k, "was given and not read".into())),
             None => Ok(()),
         }
     }

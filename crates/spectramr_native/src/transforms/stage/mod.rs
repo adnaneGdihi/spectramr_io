@@ -18,6 +18,7 @@ pub mod filters;
 pub mod flip;
 pub mod gamma_bias;
 pub mod intensity;
+pub mod normalize_spec;
 pub mod resample;
 pub mod resample_spec;
 pub mod spatial_spec;
