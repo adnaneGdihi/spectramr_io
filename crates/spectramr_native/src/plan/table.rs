@@ -4,7 +4,7 @@
 
 use super::super::collate::STRATEGIES;
 use super::super::core::publish::FORMATS;
-use super::super::datasets::sources;
+use super::super::datasets::{sources, sources_py};
 use super::super::degrade::{self, Status as DegradeStatus};
 use super::super::masks::family::GEOMETRIES;
 use super::super::transforms::stage_kinds::{ALIASES, PYTHON_STEPS, STAGES, TREES};
@@ -68,13 +68,12 @@ pub fn plane_table() -> Vec<Row> {
         out.push(served("collate", s, None));
     }
     for (f, options) in sources::listing() {
+        let mut listed: Vec<(String, bool)> =
+            options.iter().map(|o| (o.0.to_owned(), o.1)).collect();
+        listed.extend(sources_py::head_listing(f, super::heads::stage_spec));
         out.push(Row {
-            options: Some(options.iter().map(|o| o.0.to_owned()).collect()),
-            required: options
-                .iter()
-                .filter(|o| o.1)
-                .map(|o| o.0.to_owned())
-                .collect(),
+            required: listed.iter().filter(|o| o.1).map(|o| o.0.clone()).collect(),
+            options: Some(listed.into_iter().map(|o| o.0).collect()),
             ..served("dataset", f, None)
         });
     }

@@ -151,7 +151,7 @@ pub fn derive(path: &str, slice: Option<i64>) -> Vec<(String, Meta)> {
 
 /// One item: the subject in the owner's key order, with `input` the primary image and `target`
 /// (and, for an image, `kspace`) the same tensor under another image.
-pub fn item(e: &Entry, plan: &PrecisionPlan, maps: bool) -> Result<Item> {
+pub fn item(e: &Entry, plan: &PrecisionPlan) -> Result<Item> {
     let single = e.slice.is_some();
     let (primary, is_kspace) = match read(&e.path, e.slice, "kspace")? {
         Some(k) => (k, true),
@@ -203,17 +203,6 @@ pub fn item(e: &Entry, plan: &PrecisionPlan, maps: bool) -> Result<Item> {
     let mut order: Vec<String> = slots.iter().map(|(k, _)| k.clone()).collect();
     order.extend(links.iter().map(|l| l.name.clone()));
     stamp(&mut slots, &mut order, e.derived.iter().chain(&e.meta));
-    if maps {
-        let Some((_, Slot::Image(k))) = slots.get(1) else {
-            return Err(Error::Value("the item has no k-space image".into()));
-        };
-        let grid = (
-            k.data().shape().to_vec(),
-            k.data().dtype().is_complex(),
-            *k.affine(),
-        );
-        super::coil_maps::fastmri(e, &grid, &mut slots, &mut order)?;
-    }
     Ok(Item {
         subject: Subject::new(slots)?,
         links,
@@ -249,6 +238,31 @@ impl Family for Universal {
     }
 
     fn item(&self, _i: usize, e: &Entry, _key: &Key) -> Result<Item> {
-        item(e, &self.plan, self.maps)
+        item(e, &self.plan)
+    }
+
+    /// The store maps, checked against the k-space the coil head stage left (the owner attaches
+    /// them after its coil processing, so a combined k-space raises the coil-count mismatch).
+    fn after_heads(&self, e: &Entry, it: &mut Item) -> Result<()> {
+        if !self.maps {
+            return Ok(());
+        }
+        let name = if it.subject.contains("kspace") {
+            "kspace"
+        } else {
+            "image"
+        };
+        let k = it.subject.image(name)?;
+        let grid = (
+            k.data().shape().to_vec(),
+            k.data().dtype().is_complex(),
+            *k.affine(),
+        );
+        let mut slots = Vec::new();
+        super::coil_maps::fastmri(e, &grid, &mut slots, &mut it.order)?;
+        for (n, v) in slots {
+            it.subject.insert(n, v);
+        }
+        Ok(())
     }
 }

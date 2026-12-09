@@ -133,3 +133,29 @@ fn an_arm_cannot_give_the_chain_mounts_options() {
         );
     }
 }
+
+#[test]
+fn the_plane_table_serves_the_head_options_the_option_table_lists() {
+    // The spec check reads this row: without the head options every fastMRI arm is refused.
+    let rows = super::table::plane_table();
+    let row = rows
+        .iter()
+        .find(|r| r.area == "dataset" && r.kind == FASTMRI)
+        .expect("the fastMRI row is listed");
+    let head = |o: &str| format!("head.CoilCombineTransform.{o}");
+    let mut want: Vec<String> = vec!["coil_maps".into(), "precision".into(), "compute".into()];
+    want.extend(["method", "combine", "domain", "channels", "pairing"].map(head));
+    assert_eq!(row.options.as_ref(), Some(&want));
+    for required in [head("method"), head("pairing")] {
+        assert!(
+            row.required.contains(&required),
+            "{required}: {:?}",
+            row.required
+        );
+    }
+    assert!(
+        !row.required.contains(&head("combine")),
+        "{:?}",
+        row.required
+    );
+}

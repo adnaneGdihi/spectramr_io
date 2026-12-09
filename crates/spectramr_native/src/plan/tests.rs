@@ -45,7 +45,7 @@ fn spec(rules: &str, stage: &str, version: &str) -> String {
         concat!(
             r#"{{"chain":{{"inference":{c},"test":{c},"train":{c},"validation":{c}}},"#,
             r#""collate":{{"by_role":{{}},"strategy":"image"}},"#,
-            r#""datasets":[{{"declared":{{}},"kind":"universal_fastmri_h5","options":{{"compute":null,"precision":"single"}},"roles":["train"],"route":"kspace"}}],"#,
+            r#""datasets":[{{"declared":{{}},"kind":"universal_fastmri_h5","options":{{"compute":null,"head.CoilCombineTransform.method":"none","head.CoilCombineTransform.pairing":"slice_interleave","precision":"single"}},"roles":["train"],"route":"kspace"}}],"#,
             r#""loader":{{"declared":{{}},"plan":{{"prefetch_factor":2}}}},"#,
             r#""patches":{{"plan":{{"auto":{{}},"kspace_truncation":null,"loader_patch":[64,64],"pads_smaller_slices":false,"post_twin_crop":null,"slice_size":null,"slice_source":"x","source":"y"}}}},"#,
             r#""plane_spec":{v},"#,
@@ -195,7 +195,15 @@ fn dataset_rows_list_the_options_each_family_declares() {
     let options = row.options.unwrap();
     assert!(options.iter().any(|o| o == "coil_maps"));
     let required: Vec<&str> = row.required.iter().map(String::as_str).collect();
-    assert_eq!(required, ["precision", "compute"]);
+    assert_eq!(
+        required,
+        [
+            "precision",
+            "compute",
+            "head.CoilCombineTransform.method",
+            "head.CoilCombineTransform.pairing"
+        ]
+    );
 }
 
 #[test]
