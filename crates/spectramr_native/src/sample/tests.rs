@@ -173,6 +173,24 @@ fn subjects_need_an_image_keep_order_and_check_consistency() {
 }
 
 #[test]
+fn a_named_plan_is_the_plan_of_its_parsed_names() {
+    let named = PrecisionPlan::named("double", Some("torch.float32")).unwrap();
+    assert_eq!(
+        named,
+        PrecisionPlan::new(Mode::Double, Some(DType::F32)).unwrap()
+    );
+    assert_eq!(
+        PrecisionPlan::named("single", None).unwrap(),
+        PrecisionPlan::new(Mode::Single, None).unwrap()
+    );
+    let Err(Error::Value(text)) = PrecisionPlan::named("single", Some("float32")) else {
+        panic!("a compute name without the torch prefix must raise")
+    };
+    assert_eq!(text, "compute dtype \"float32\" is not a torch dtype");
+    assert!(PrecisionPlan::named("quarter", None).is_err());
+}
+
+#[test]
 fn precision_plan_answers_as_the_owner() {
     let half = PrecisionPlan::new(Mode::Half, None).unwrap();
     assert_eq!(

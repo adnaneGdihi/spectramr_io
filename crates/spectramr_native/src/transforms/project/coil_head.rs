@@ -145,7 +145,8 @@ pub fn apply(
     if mode == HeadMode::Flatten {
         let out = match dt {
             DType::C64 => channel_stacked_array(a.view::<Complex<f32>>()?, &s)?,
-            _ => channel_stacked_array(a.view::<Complex<f64>>()?, &s)?,
+            DType::C128 => channel_stacked_array(a.view::<Complex<f64>>()?, &s)?,
+            d => return Err(Error::Unsupported(format!("coil flatten of {}", d.name()))),
         };
         let to = plan.float_dtype(out.dtype());
         return held(out, to);
@@ -162,13 +163,19 @@ pub fn apply(
                     return channel_stacked_array(&k, &shape);
                 }
                 HeadMode::RssImage => Array::owned(&one(s), complex_rss(z, s, is_kspace)?)?,
-                _ => Array::owned(&one(s), complex_rss(z, s, false)?)?,
+                HeadMode::Rss(_) | HeadMode::Svd | HeadMode::Magnitude => {
+                    Array::owned(&one(s), complex_rss(z, s, false)?)?
+                }
+                HeadMode::None | HeadMode::Flatten | HeadMode::Axes(_) => {
+                    return Err(Error::Value(format!("coil mode {mode:?} returned above")));
+                }
             }
         }};
     }
     let r = match dt {
         DType::C64 => go!(f32),
-        _ => go!(f64),
+        DType::C128 => go!(f64),
+        d => return Err(Error::Unsupported(format!("coil RSS of {}", d.name()))),
     };
     if mode == HeadMode::Magnitude {
         return Ok(r);

@@ -79,6 +79,19 @@ pub struct PrecisionPlan {
 }
 
 impl PrecisionPlan {
+    /// The plan of a mode name and a torch compute dtype name: the one parse the dataset options
+    /// and the coil head mount share. The mode is parsed first.
+    pub fn named(mode: &str, compute: Option<&str>) -> Result<Self> {
+        let mode = Mode::parse(mode)?;
+        let compute = match compute {
+            None => None,
+            Some(n) => Some(DType::from_torch_name(n).ok_or_else(|| {
+                Error::Value(format!("compute dtype {n:?} is not a torch dtype"))
+            })?),
+        };
+        PrecisionPlan::new(mode, compute)
+    }
+
     /// `compute = None` is data-only use: f64 for double, f32 otherwise.
     pub fn new(mode: Mode, compute: Option<DType>) -> Result<Self> {
         let compute = compute.unwrap_or(if mode == Mode::Double {

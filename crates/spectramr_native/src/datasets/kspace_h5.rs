@@ -252,7 +252,10 @@ impl Family for Universal {
         } else {
             "image"
         };
-        let k = it.subject.image(name)?;
+        let k = it
+            .subject
+            .image(name)
+            .map_err(|_| Error::Value("the item has no k-space image".into()))?;
         let grid = (
             k.data().shape().to_vec(),
             k.data().dtype().is_complex(),

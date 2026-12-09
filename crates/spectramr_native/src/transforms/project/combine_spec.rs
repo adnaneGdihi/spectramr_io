@@ -14,13 +14,12 @@
 //! Peak memory: the key list.
 
 use super::super::super::coils::kspace::Pairing;
-use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::names::named;
 use super::super::super::core::refusal::{Class, Refusal};
 use super::super::super::sample::Subject;
 use super::super::super::sample::args::{Args, Opt, Spec, Ty};
-use super::super::super::sample::precision::{Mode, PrecisionPlan};
+use super::super::super::sample::precision::PrecisionPlan;
 use super::super::super::sample::subject::Meta;
 use super::super::stage::{Stage, StageCtx, StageSpec};
 use super::coil_head::{CoilHead, HeadMode};
@@ -94,18 +93,15 @@ fn head(a: &Args<'_>, pairing: Pairing, real: &str) -> std::result::Result<CoilS
     }
     let compute = match a.optional("compute")? {
         None | Some(Meta::None) => None,
-        Some(Meta::Str(n)) => Some(
-            DType::from_torch_name(n)
-                .ok_or_else(|| value(format!("compute dtype {n:?} is not a torch dtype")))?,
-        ),
+        Some(Meta::Str(n)) => Some(n.as_str()),
         Some(_) => return Err(a.wrong_value("compute")),
     };
-    let precision = Mode::parse(a.text("precision_mode")?).map_err(err)?;
+    let plan = PrecisionPlan::named(a.text("precision_mode")?, compute).map_err(err)?;
     Ok(CoilStage::Head(CoilHead {
         mode,
         keys: a.texts("keys")?.into_iter().map(str::to_owned).collect(),
         image_key: a.text("image_key")?.to_owned(),
-        plan: PrecisionPlan::new(precision, compute).map_err(err)?,
+        plan,
     }))
 }
 
