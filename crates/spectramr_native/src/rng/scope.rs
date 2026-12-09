@@ -78,6 +78,14 @@ impl DrawScope {
         DrawId::PerRun { op, tag }.stream(Item::Dec(root))
     }
 
+    /// The stream of `op`'s draw `tag` for one `instance`, fixed for the run: a parameter the
+    /// owner draws once per constructed instance.
+    pub fn instance_stream(&self, op: &str, tag: &str, instance: &str) -> Result<Stream> {
+        self.open(op)?;
+        let root = &self.key_of(op)?.root;
+        DrawId::PerInstance { op, tag, instance }.stream(Item::Dec(root))
+    }
+
     pub fn open(&self, op: &str) -> Result<()> {
         if matches!(self.key, Err(Missing::Scope)) {
             return Err(Refusal::NoScope { op: op.to_owned() }.into());
@@ -112,6 +120,12 @@ impl DrawScope {
     /// The stream of draw `k` of `op`, which leaves the subject's counter alone.
     pub fn stream_at(&self, op: &str, k: &str) -> Result<Stream> {
         Ok(Stream::from_seed(self.seed_of(op, k)?))
+    }
+
+    /// The stream of the scope's own draw `n` of `op` (`s<n>`, a draw with no subject counter),
+    /// which leaves the counter alone.
+    pub fn scope_stream_at(&self, op: &str, n: u64) -> Result<Stream> {
+        self.stream_at(op, &format!("s{n}"))
     }
 
     /// `n` uniforms in `[low, high)` from one stream (`draws.uniform`).
