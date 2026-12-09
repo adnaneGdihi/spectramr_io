@@ -40,6 +40,22 @@ use super::lines::finite;
 use super::noise::{add_noise_at, normal_pair, sample_rms};
 use super::{Applied, C32, Ctx};
 
+super::op::opts!(Complex T2star = "t2star_blur" by t2star {
+    max_readout_over_t2: f64 = opt(4.0),
+    echo: String = opt_str("spin"),
+});
+super::op::numbers!(Complex SlicePve = "slice_pve" by slice_pve { max_kernel_px = 20.0 });
+super::op::numbers!(Complex ResolutionSnr = "resolution_snr" by resolution_snr { fwhm_max_px = 2.5, snr_floor_db = 20.0 });
+super::op::numbers!(Complex Antialias = "antialias_rolloff" by antialias {
+    noise_sigma = 0.0,
+    max_inverse_cutoff = 1.0 / 0.6,
+});
+super::op::opts!(Complex Apodization = "recon_apodization" by apodization {
+    window: String = opt_str("hamming"),
+    max_strength: f64 = opt(1.0),
+});
+super::op::numbers!(Complex ZeroFill = "zero_fill_interp" by zero_fill { max_fraction = 0.5 });
+
 /// The multiplier through k-space unless every factor is one.
 fn window(ctx: &Ctx, buf: &mut [C32], m: &[f32]) -> Result<Applied> {
     through_kspace_unless_one(ctx, buf, Mul::Real(m), Per::Point)
@@ -79,9 +95,9 @@ fn window_1d(name: &str) -> Result<fn(f32) -> f32> {
     }
 }
 
-pub(super) fn apodization(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let w1 = window_1d(ctx.opt_str("window", "hamming")?)?;
-    let s = ctx.opt("max_strength", 1.0)?;
+fn apodization(o: &Apodization, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let w1 = window_1d(&o.window)?;
+    let s = o.max_strength;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Done);
     }
@@ -92,8 +108,8 @@ pub(super) fn apodization(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     window(ctx, buf, &m)
 }
 
-pub(super) fn zero_fill(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let f = ctx.opt("max_fraction", 0.5)?;
+fn zero_fill(o: &ZeroFill, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let f = o.max_fraction;
     if !(0.0..1.0).contains(&f) {
         return Err(Error::Value(format!(
             "zero_fill_interp: max_fraction must be in [0, 1); got {f:?}"
@@ -122,8 +138,8 @@ pub(super) fn zero_fill(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     window(ctx, buf, &m)
 }
 
-pub(super) fn t2star(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let echo = ctx.opt_str("echo", "spin")?;
+fn t2star(o: &T2star, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let echo = o.echo.as_str();
     let spin = match echo {
         "spin" => true,
         "gradient" => false,
@@ -133,7 +149,7 @@ pub(super) fn t2star(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             )));
         }
     };
-    let r = (ctx.theta * ctx.opt("max_readout_over_t2", 4.0)?).max(0.0);
+    let r = (ctx.theta * o.max_readout_over_t2).max(0.0);
     if r.is_nan() || r <= 0.0 {
         return Ok(Applied::Identity);
     }
@@ -146,8 +162,8 @@ pub(super) fn t2star(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     through_kspace_unless_one(ctx, buf, Mul::Real(&col), Per::Column)
 }
 
-pub(super) fn slice_pve(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let sigma = ctx.theta * (ctx.opt("max_kernel_px", 20.0)? / 4.0);
+fn slice_pve(o: &SlicePve, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let sigma = ctx.theta * (o.max_kernel_px / 4.0);
     if sigma < 1e-3 {
         return Ok(Applied::Identity);
     }
@@ -159,9 +175,8 @@ pub(super) fn slice_pve(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     through_kspace_unless_one(ctx, buf, Mul::Real(&col), Per::Column)
 }
 
-pub(super) fn resolution_snr(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let fwhm_max = ctx.opt("fwhm_max_px", 2.5)?;
-    let snr_floor = ctx.opt("snr_floor_db", 20.0)?;
+fn resolution_snr(o: &ResolutionSnr, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (fwhm_max, snr_floor) = (o.fwhm_max_px, o.snr_floor_db);
     let (re, im) = normal_pair(ctx, "re", "im")?;
     let t = ctx.theta;
     if t <= 0.0 {
@@ -219,14 +234,14 @@ pub(super) fn rf_crosstalk(ctx: &Ctx, buf: &mut [C32], fraction: f64) -> Result<
     window(ctx, buf, &m).map(|_| ())
 }
 
-pub(super) fn antialias(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let ns = ctx.opt("noise_sigma", 0.0)?;
+fn antialias(o: &Antialias, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let ns = o.noise_sigma;
     if !(ns.is_finite() && ns >= 0.0) {
         return Err(Error::Value(format!(
             "noise_sigma must be a finite number >= 0, got {ns:?}"
         )));
     }
-    let inv = ctx.opt("max_inverse_cutoff", 1.0 / 0.6)?;
+    let inv = o.max_inverse_cutoff;
     let (re, im) = normal_pair(ctx, "re", "im")?;
     if ctx.theta <= 0.0 && ns == 0.0 {
         return Ok(Applied::Identity);
