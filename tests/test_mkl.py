@@ -1,7 +1,8 @@
 """The opt-in ``mkl`` build: provenance, the named refusal, and the CBWR pin.
 
 The default build answers ``mkl_provenance() == {"feature": False}`` and never raises
-``NativeMklUnavailable``. With ``--features mkl`` the coil Gram runs one ``zherk`` per leaf; a
+``NativeMklUnavailable``. With ``--features mkl`` the coil Gram runs one ``zherk`` per leaf, the
+ESPIRiT calibration eigh ``zheevd`` and coil mixing ``cgemm``/``zgemm``; a
 library that cannot be opened (``SPECTRAMR_MKL_RT``, the test seam) raises the named class from
 every MKL kernel instead of falling back, and ``MKL_CBWR`` in the environment cannot move the pin.
 Each case that needs a fresh MKL runs in its own interpreter, since the library opens once.
@@ -55,6 +56,7 @@ def test_provenance_reads_the_pin_back():
         "lp64",
         "zherk",
     )
+    assert (p["espirit_calibration_eigh"], p["mix"]) == ("zheevd", "cgemm/zgemm")
     assert "2025.1" in p["version"] and p["library"]
 
 
@@ -80,6 +82,40 @@ except n.NativeMklUnavailable:
     assert r.returncode == 0, r.stderr
     assert r.stdout.startswith("refused native MKL unavailable"), r.stdout
     assert "provenance refused" in r.stdout
+
+
+MIX_AND_ESPIRIT = """
+import numpy as np, spectramr_native as n
+r = np.random.default_rng(1)
+x = (r.standard_normal((2, 4, 3000)) + 1j * r.standard_normal((2, 4, 3000))).astype(np.complex64)
+k = (r.standard_normal((1, 4, 32, 32)) + 1j * r.standard_normal((1, 4, 32, 32))).astype(np.complex64)
+calls = {
+    "mix": lambda: n.coil_mix_into(np.eye(4, dtype=np.complex64), x, np.zeros_like(x)),
+    "espirit": lambda: n.espirit_maps_into(k, np.zeros_like(k), (4, 28), (4, 28)),
+}
+"""
+
+
+@needs_mkl
+@pytest.mark.parametrize("kernel", ["mix", "espirit"])
+def test_mix_and_espirit_refuse_an_unopenable_mkl(kernel):
+    # Planted: a fallback to the hand-written mixing or calibration eigh would print "served".
+    code = (
+        MIX_AND_ESPIRIT
+        + f"""
+try:
+    calls["{kernel}"]()
+    print("served")
+except n.NativeMklUnavailable as e:
+    print("refused", e)
+"""
+    )
+    r = _python(code, SPECTRAMR_MKL_RT="/nonexistent/libmkl_rt.so.2")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.startswith("refused native MKL unavailable"), r.stdout
+    assert "cannot open /nonexistent/libmkl_rt.so.2" in r.stdout
+    served = _python(code)
+    assert served.returncode == 0 and served.stdout.startswith("served"), served.stderr
 
 
 @needs_mkl

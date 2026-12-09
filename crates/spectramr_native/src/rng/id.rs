@@ -5,6 +5,7 @@
 //! The `data_sample` shapes take one string token:
 //! - `PerDraw`: `plane|<pass>|<sample>|<op>|<k>`, the subject's `k`-th draw of `op` (or `s<n>`)
 //! - `PerRun`: `plane|run|<op>|<tag>`, fixed for the run (the root alone)
+//! - `PerInstance`: `plane|run|<op>|<tag>|<instance>`, fixed for the run, one per instance
 //! - `PerSample`: `<op>|<file_id>|<slice>|<salt>`, the same on every pass, worker and resume
 //! - `Role`: `plane|role|<role>`, the root a loader of a role gives its samples
 //!
@@ -26,6 +27,11 @@ pub enum DrawId<'a> {
     PerRun {
         op: &'a str,
         tag: &'a str,
+    },
+    PerInstance {
+        op: &'a str,
+        tag: &'a str,
+        instance: &'a str,
     },
     PerSample {
         op: &'a str,
@@ -99,6 +105,9 @@ impl DrawId<'_> {
                 k,
             } => token(format!("plane|{pass}|{sample}|{op}|{k}")),
             DrawId::PerRun { op, tag } => token(format!("plane|run|{op}|{tag}")),
+            DrawId::PerInstance { op, tag, instance } => {
+                token(format!("plane|run|{op}|{tag}|{instance}"))
+            }
             DrawId::PerSample {
                 op,
                 file_id,

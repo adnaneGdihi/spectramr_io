@@ -4,9 +4,10 @@
 //!
 //! - `index`, `codec`: the entries, their canonical bytes and digest.
 //! - `item`: a `sample::Subject` plus the owner's aliases and key order.
-//! - `family`: the `Family` trait (parse, derive, item) and the name-to-constructor registry;
-//!   `steps`, `options`: the steps and the option reader the families share; `planned`: the
-//!   options each owner serves that its family does not yet.
+//! - `family`: the `Family` trait (parse, derive, item); `sources`: the `sources!` table (name,
+//!   constructor, option `Spec`, planned options) and `specs_*` the option specs it names;
+//!   `steps`, `options`: the steps and the option reader the families share (`Options` over
+//!   `sample::args::Args`); `planned`: the options each owner serves that its family does not yet.
 //! - `kspace_h5`, `coil`, `coil_plan`, `held`, `spacing`: `UniversalMRIDataset` on `fastmri_h5` (family A);
 //!   `nifti_volume`: the same class on `nifti` (the `nifti` and `nifti_paired` routes);
 //!   `nifti_shapes`: the image shapes of `OracleBssfpDataset` and `FMRIBoldSeriesDataset`.
@@ -54,6 +55,7 @@ pub mod m4raw_split;
 pub mod m4raw_stores;
 pub mod m4raw_target;
 pub mod m4raw_triplet;
+pub mod m4raw_vendor;
 pub mod meta_task;
 pub mod nex;
 pub mod nifti_shapes;
@@ -66,7 +68,12 @@ pub mod preprocessed;
 pub mod quantitative;
 pub mod read_layout;
 pub mod slice_npy;
+pub mod sources;
+pub mod sources_py;
 pub mod spacing;
+pub mod specs_files;
+pub mod specs_m4raw;
+pub mod specs_synth;
 pub mod steps;
 pub mod synthetic;
 pub mod universal_dicom;
@@ -95,11 +102,17 @@ mod tests_m4raw_registration;
 #[cfg(test)]
 mod tests_m4raw_skip;
 #[cfg(test)]
+mod tests_m4raw_vendor;
+#[cfg(test)]
+mod tests_option_table;
+#[cfg(test)]
 mod tests_pde;
 #[cfg(test)]
 mod tests_preprocessed;
 #[cfg(test)]
 mod tests_quantitative;
+#[cfg(test)]
+mod tests_sources;
 #[cfg(test)]
 mod tests_steps;
 #[cfg(test)]
