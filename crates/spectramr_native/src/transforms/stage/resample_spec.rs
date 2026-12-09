@@ -3,6 +3,7 @@
 
 use super::super::super::core::refusal::{Class, Refusal};
 use super::super::super::sample::args::{Args, Opt, Spec, Ty, numbers_of};
+use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::Meta;
 use super::super::warp::Target;
 use super::resample::{Onto, RandomAnisotropy, Resample, Resize};
@@ -81,16 +82,24 @@ fn grid_of(a: &Args<'_>, v: &Meta) -> Result<Target, Refusal> {
     else {
         return Err(a.wrong_value("target"));
     };
-    let shape = numbers_of(shape).and_then(|n| {
-        let n: Vec<usize> = n.iter().map(|&x| x as usize).collect();
-        <[usize; 3]>::try_from(n).ok()
-    });
-    let (Some(shape), true) = (shape, values.len() == 16 && dims == &[4, 4]) else {
+    let shape = match shape {
+        Meta::List(s) | Meta::Tuple(s) => s
+            .iter()
+            .map(|m| match m {
+                Meta::Int(i) => usize::try_from(*i).ok(),
+                _ => None,
+            })
+            .collect::<Option<Vec<usize>>>()
+            .and_then(|n| <[usize; 3]>::try_from(n).ok()),
+        _ => None,
+    }
+    .ok_or_else(|| a.wrong_value("target"))?;
+    if values.len() != 16 || dims != &[4, 4] {
         return Err(Refusal::owner(
             Class::Value,
-            format!("Affine shape must be (4, 4), not {dims:?}"),
+            format!("Affine shape must be (4, 4), not {}", pyrepr::shape(dims)),
         ));
-    };
+    }
     let mut affine = [[0.0; 4]; 4];
     for (i, x) in values.iter().enumerate() {
         affine[i / 4][i % 4] = *x;
