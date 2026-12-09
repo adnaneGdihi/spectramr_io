@@ -167,7 +167,7 @@ const REGISTRY: [(&str, Entry); 70] = [
     ("pi_residual_aliasing", Entry::Ported(Op { kernel: Kernel::Complex(sense_pi::pi_residual_aliasing), opts: &["acceleration", "caipi_shift", "eps_max"], draws: &["csm", "eps"], inputs: SENSE_INPUTS, multicoil: true, pooled: false })),
     ("cs_recon_artifacts", op(super::op::complex!(cs::CsRecon), &["r_max", "lambda_max", "lambda_ramp", "iterations", "wavelet_levels", "center_fraction", "alpha"], &["lines"])),
     ("recon_apodization", op(super::op::complex!(windows::Apodization), &["window", "max_strength"], &[])), ("zero_fill_interp", op(super::op::complex!(windows::ZeroFill), &["max_fraction"], &[])), ("gradwarp_residual", needs(op(super::op::gather!(gradwarp::GradwarpResidual), &["eps_max"], &["randn"]), &["voxel_mm"])),
-    ("field_contrast", needs(op(Kernel::Core(field_contrast::field_contrast), &["b0_T", "tr_ms", "te_ms", "ti_ms", "fa_deg", "sequence", "beta", "gamma_t2", "floor_field_T"], &[]), &["qmaps.t1", "qmaps.t2", "qmaps.pd"])),
+    ("field_contrast", needs(op(super::op::core_op!(field_contrast::FieldContrast), &["b0_T", "tr_ms", "te_ms", "ti_ms", "fa_deg", "sequence", "beta", "gamma_t2", "floor_field_T"], &[]), &["qmaps.t1", "qmaps.t2", "qmaps.pd"])),
 ];
 
 #[rustfmt::skip]

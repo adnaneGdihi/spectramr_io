@@ -15,28 +15,45 @@
 //! support mask `N` bytes.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::meta::Meta;
 use super::super::core::refusal::{Class, Refusal};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::elementwise::try_for_chunks;
 use super::super::kernels::select::peak_abs;
 use super::kspace::{abs, fft2c};
-use super::{C32, Ctx, DataMut, Opt};
+use super::op_read::repr;
+use super::{C32, Ctx, DataMut};
 
 const AXIS: &str = "field_contrast";
 const MAPS: [&str; 3] = ["qmaps.t1", "qmaps.t2", "qmaps.pd"];
 
+/// An option as given, with its `shown` text at the owner's default.
+type Given = (Option<Meta>, String);
+
+super::op::opts!(Core FieldContrast = "field_contrast" by field_contrast {
+    b0_T: Given = opt_raw_shown(3.0),
+    tr_ms: Given = opt_raw_shown(500.0),
+    te_ms: Given = opt_raw_shown(14.0),
+    ti_ms: Option<Meta> = opt_raw(),
+    fa_deg: Given = opt_raw_shown(90.0),
+    sequence: String = opt_str("spoiled_gre"),
+    beta: Given = opt_raw_shown(0.35),
+    gamma_t2: Given = opt_raw_shown(0.05),
+    floor_field_T: Given = opt_raw_shown(0.05),
+});
+
 /// `_positive`: a finite number above zero. Its texts are this owner's, apart from
 /// `core::error::positive` and `flow::positive`.
-fn positive(ctx: &Ctx, name: &str, default: f64) -> Result<f64> {
+fn positive(name: &str, (raw, shown): &Given, default: f64) -> Result<f64> {
     let refuse = |what: &str| {
-        let text = format!("{AXIS}: {name} {what}, got {}", ctx.shown(name, default));
+        let text = format!("{AXIS}: {name} {what}, got {shown}");
         Error::from(Refusal::owner(Class::Value, text))
     };
-    let v = match ctx.opt_raw(name) {
+    let v = match raw {
         None => default,
-        Some(Opt::Num(v)) if v.is_finite() => *v,
-        Some(Opt::Int(v)) => *v as f64,
+        Some(Meta::Float(v)) if v.is_finite() => *v,
+        Some(Meta::Int(v)) => *v as f64,
         Some(_) => return Err(refuse("must be a finite number")),
     };
     if v <= 0.0 {
@@ -46,16 +63,16 @@ fn positive(ctx: &Ctx, name: &str, default: f64) -> Result<f64> {
 }
 
 /// [`positive`], `default` when absent or `None`.
-fn positive_or(ctx: &Ctx, name: &str, default: f64) -> Result<f64> {
-    match ctx.opt_raw(name) {
-        None | Some(Opt::Null) => Ok(default),
-        _ => positive(ctx, name, default),
+fn positive_or(name: &str, given: &Given, default: f64) -> Result<f64> {
+    match given.0 {
+        None | Some(Meta::None) => Ok(default),
+        _ => positive(name, given, default),
     }
 }
 
 /// `_alpha`: the flip angle in radians (`math.radians`).
-fn flip(ctx: &Ctx) -> Result<f64> {
-    let seq = ctx.opt_str("sequence", "spoiled_gre")?;
+fn flip(o: &FieldContrast) -> Result<f64> {
+    let seq = o.sequence.as_str();
     let gre = match seq {
         "spoiled_gre" => true,
         "spin_echo" => false,
@@ -64,24 +81,24 @@ fn flip(ctx: &Ctx) -> Result<f64> {
                 "{AXIS}: sequence {} is not described by the Ernst equation of the ULF forward \
                  operator; supported: ['spin_echo', 'spoiled_gre'] (inversion, echo-train, bSSFP \
                  and EPI signals need their own equations)",
-                Opt::Str(seq.to_owned()).py_repr()
+                repr(&Meta::Str(seq.to_owned()))
             )));
         }
     };
-    if matches!(ctx.opt_raw("fa_deg"), None | Some(Opt::Null)) {
+    if matches!(o.fa_deg.0, None | Some(Meta::None)) {
         return Ok(std::f64::consts::PI / 2.0);
     }
-    let fa = positive(ctx, "fa_deg", 90.0)?;
+    let fa = positive("fa_deg", &o.fa_deg, 90.0)?;
     if fa > 180.0 {
         return Err(Error::Value(format!(
             "{AXIS}: fa_deg must be <= 180, got {}",
-            ctx.shown("fa_deg", fa)
+            o.fa_deg.1
         )));
     }
     if !gre && fa != 90.0 {
         return Err(Error::Value(format!(
             "{AXIS}: {seq} is a 90 degree sequence, got fa_deg={}",
-            Opt::Num(fa).py_repr()
+            repr(&Meta::Float(fa))
         )));
     }
     Ok(fa * (std::f64::consts::PI / 180.0))
@@ -172,36 +189,36 @@ fn signal(e: &Ernst, t1: &[f32], t2: &[f32], h: usize, w: usize, t: usize) -> Re
     Ok(m.iter().map(|&z| abs(z)).collect())
 }
 
-pub(super) fn field_contrast(ctx: &Ctx, out: DataMut) -> Result<()> {
-    let b_src = positive(ctx, "b0_T", 3.0)?;
-    let floor = positive(ctx, "floor_field_T", 0.05)?;
+fn field_contrast(o: &FieldContrast, ctx: &Ctx, out: DataMut) -> Result<()> {
+    let b_src = positive("b0_T", &o.b0_T, 3.0)?;
+    let floor = positive("floor_field_T", &o.floor_field_T, 0.05)?;
     if b_src <= floor {
         return Err(Error::Value(format!(
             "{AXIS}: b0_T must exceed {} T, got {}",
-            Opt::Num(floor).py_repr(),
-            ctx.shown("b0_T", 3.0)
+            repr(&Meta::Float(floor)),
+            o.b0_T.1
         )));
     }
-    if !matches!(ctx.opt_raw("ti_ms"), None | Some(Opt::Null)) {
+    if !matches!(o.ti_ms, None | Some(Meta::None)) {
         return Err(Error::Value(format!(
             "{AXIS}: ti_ms is not read; the operator has no inversion signal"
         )));
     }
     let (tr, te) = (
-        positive_or(ctx, "tr_ms", 500.0)?,
-        positive_or(ctx, "te_ms", 14.0)?,
+        positive_or("tr_ms", &o.tr_ms, 500.0)?,
+        positive_or("te_ms", &o.te_ms, 14.0)?,
     );
     if te >= tr {
         return Err(Error::Value(format!(
             "{AXIS}: te_ms={} must be < tr_ms={}",
-            Opt::Num(te).py_repr(),
-            Opt::Num(tr).py_repr()
+            repr(&Meta::Float(te)),
+            repr(&Meta::Float(tr))
         )));
     }
-    let alpha = flip(ctx)?;
+    let alpha = flip(o)?;
     let (beta, gamma) = (
-        positive(ctx, "beta", 0.35)?,
-        positive(ctx, "gamma_t2", 0.05)?,
+        positive("beta", &o.beta, 0.35)?,
+        positive("gamma_t2", &o.gamma_t2, 0.05)?,
     );
     let cm = check_maps(ctx)?;
     if ctx.theta == 0.0 {

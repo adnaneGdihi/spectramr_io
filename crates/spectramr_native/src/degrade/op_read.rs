@@ -152,6 +152,27 @@ impl<'a> Args<'a> {
         Ok((self.opt(k, default)?, self.shown(k, default)?))
     }
 
+    /// The option `k` as given with its [`Self::shown`] text, for owners that check the value
+    /// themselves.
+    pub(super) fn opt_raw_shown(
+        &self,
+        k: &'static str,
+        default: f64,
+    ) -> Refused<(Option<Meta>, String)> {
+        Ok((self.opt_raw(k)?, self.shown(k, default)?))
+    }
+
+    /// [`Self::opt_nullable`] with the value's [`Self::shown`] text (empty when absent or `None`).
+    pub(super) fn opt_nullable_shown(&self, k: &'static str) -> Refused<(Option<f64>, String)> {
+        let v = self.opt_nullable(k)?;
+        let shown = if v.is_some() {
+            self.shown(k, 0.0)?
+        } else {
+            String::new()
+        };
+        Ok((v, shown))
+    }
+
     /// The string `k` (the owner's default when absent), `"None"` when given as `None`.
     pub(super) fn opt_str_none(&self, k: &'static str, default: &'a str) -> Refused<&'a str> {
         match self.optional(k)? {
