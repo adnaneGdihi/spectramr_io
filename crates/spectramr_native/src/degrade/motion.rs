@@ -39,6 +39,15 @@ use super::lines::finite;
 use super::undersample::permutation;
 use super::{Applied, C32, Ctx};
 
+super::op::numbers!(Complex TranslationDrift = "translation_drift" by translation_drift { max_drift_px = 10.0 });
+super::op::numbers!(Complex Sudden = "sudden_motion" by sudden { max_shift_px = 12.0 });
+super::op::numbers!(Complex Random = "random_motion" by random { max_shift_px = 3.0 });
+super::op::numbers!(Complex Vibration = "mechanical_vibration" by vibration {
+    max_amplitude_mm = 1.0,
+    frequency_hz = 20.0,
+    tr_s = 0.010,
+});
+
 /// `exp(-2πi kx d(ky))` through k-space, `d` one shift per line.
 pub(super) fn shift_lines(ctx: &Ctx, buf: &mut [C32], d: &[f32]) -> Result<Applied> {
     let [_, _, h, w] = ctx.shape;
@@ -48,8 +57,8 @@ pub(super) fn shift_lines(ctx: &Ctx, buf: &mut [C32], d: &[f32]) -> Result<Appli
     through_kspace(ctx, buf, Mul::Complex(&t), Per::Point)
 }
 
-pub(super) fn translation_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let a = (ctx.theta * ctx.opt("max_drift_px", 10.0)?) as f32;
+fn translation_drift(o: &TranslationDrift, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let a = (ctx.theta * o.max_drift_px) as f32;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Done);
     }
@@ -59,8 +68,8 @@ pub(super) fn translation_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     shift_lines(ctx, buf, &d)
 }
 
-pub(super) fn sudden(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let a = (ctx.theta * ctx.opt("max_shift_px", 12.0)?) as f32;
+fn sudden(o: &Sudden, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let a = (ctx.theta * o.max_shift_px) as f32;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Done);
     }
@@ -69,8 +78,8 @@ pub(super) fn sudden(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     shift_lines(ctx, buf, &d)
 }
 
-pub(super) fn random(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let a = (ctx.theta * ctx.opt("max_shift_px", 3.0)?) as f32;
+fn random(o: &Random, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let a = (ctx.theta * o.max_shift_px) as f32;
     let h = ctx.shape[2];
     let u = ctx.draw("rand", Kind::Uniform, 1, h)?;
     if ctx.theta <= 0.0 {
@@ -82,7 +91,9 @@ pub(super) fn random(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     shift_lines(ctx, buf, &d)
 }
 
-pub(super) fn core(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+super::op::numbers!(Complex CoreMotion = "motion" by core {});
+
+fn core(_: &CoreMotion, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let h = ctx.shape[2];
     // Python's min(max(θ, 0), 1) keeps a NaN θ (and then round raises).
     let frac = if ctx.theta.is_nan() {
@@ -107,9 +118,8 @@ pub(super) fn core(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     through_kspace(ctx, buf, Mul::Complex(&m), Per::Line)
 }
 
-pub(super) fn vibration(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let amp = ctx.opt("max_amplitude_mm", 1.0)?;
-    let (freq, tr) = (ctx.opt("frequency_hz", 20.0)?, ctx.opt("tr_s", 0.010)?);
+fn vibration(o: &Vibration, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (amp, freq, tr) = (o.max_amplitude_mm, o.frequency_hz, o.tr_s);
     if amp.is_nan() || amp < 0.0 || freq.is_nan() || freq < 0.0 || tr.is_nan() || tr <= 0.0 {
         return Err(Error::Value(format!(
             "need max_amplitude_mm >= 0, frequency_hz >= 0, tr_s > 0; got {amp:?}, {freq:?}, \

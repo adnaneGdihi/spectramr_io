@@ -15,10 +15,23 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::elementwise::{add_alpha, mul_real};
 use super::kspace::{Mul, Per, centred_freqs, ramp, through_kspace};
+use super::op_read::endpoint_override;
 use super::{Applied, C32, Ctx};
 
 /// `simulate_chemical_shift`'s default `fat_fraction`.
 pub(super) const FAT_FRACTION: f64 = 0.15;
+
+/// `simulate_chemical_shift`'s default `sigma_cs_ppm`.
+pub(super) const SIGMA_CS_PPM: f64 = 3.5;
+
+super::op::opts!(Complex ChemicalShift = "chemical_shift" by chemical_shift {
+    max_shift_pixels: f64 = opt(14.0),
+    shift_pixels: Option<f64> = opt_given(),
+    b0_T: Option<f64> = opt_given(),
+    bw_per_pixel_hz: Option<f64> = opt_given(),
+    sigma_cs_ppm: f64 = opt(SIGMA_CS_PPM),
+    fat_fraction: f64 = opt(FAT_FRACTION),
+});
 
 /// `kspace_phase.GAMMA_BAR_HZ_PER_T`, the one native copy.
 pub(super) const GAMMA_BAR: f64 = 42.577e6;
@@ -28,15 +41,18 @@ pub(super) fn chemical_shift_pixels(b0: f64, bw: f64, sigma_ppm: f64) -> f64 {
     GAMMA_BAR * b0 * (sigma_ppm * 1e-6) / bw
 }
 
-pub(super) fn chemical_shift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let (b0, bw) = (ctx.opt_given("b0_T")?, ctx.opt_given("bw_per_pixel_hz")?);
+pub(super) fn chemical_shift(o: &ChemicalShift, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (b0, bw) = (o.b0_T, o.bw_per_pixel_hz);
     if b0.is_some() != bw.is_some() {
         return Err(Error::Value(
             "chemical_shift needs both b0_T and bw_per_pixel_hz, or neither.".into(),
         ));
     }
-    let (over, max) =
-        ctx.endpoint_override("chemical_shift", "shift_pixels", "max_shift_pixels", 14.0)?;
+    let (over, endpoint) = (
+        ("shift_pixels", o.shift_pixels),
+        ("max_shift_pixels", o.max_shift_pixels),
+    );
+    let (over, max) = endpoint_override("chemical_shift", over, endpoint, 14.0)?;
     if b0.is_some() && max != 14.0 {
         return Err(Error::Value(format!(
             "chemical_shift: max_shift_pixels={max:?} is ignored when b0_T and bw_per_pixel_hz \
@@ -48,7 +64,7 @@ pub(super) fn chemical_shift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             "chemical_shift takes shift_pixels or b0_T/bw_per_pixel_hz, not both.".into(),
         ));
     }
-    let sigma = ctx.opt("sigma_cs_ppm", 3.5)?;
+    let sigma = o.sigma_cs_ppm;
     let shift = match (b0, bw) {
         (Some(b0), Some(bw)) => {
             if bw <= 0.0 {
@@ -60,7 +76,7 @@ pub(super) fn chemical_shift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         }
         _ => over.unwrap_or(ctx.theta * max),
     };
-    let ff64 = ctx.opt("fat_fraction", FAT_FRACTION)?;
+    let ff64 = o.fat_fraction;
     let ff = ff64 as f32;
     let [_, _, h, w] = ctx.shape;
     let kx = centred_freqs(w);

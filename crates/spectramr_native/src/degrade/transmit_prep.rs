@@ -26,15 +26,27 @@
 //! is the floor of both ops (measured in `native/README.md`).
 
 use super::super::core::error::{Error, Result};
+use super::super::core::meta::Meta;
 use super::super::kernels::math::elementwise::{
     CHUNK, add_alpha, magnitude_threads, mul_real, try_for_chunks,
 };
 use super::super::kernels::select::quantile::{QUANTILE_MAX_ELEMS, quantile_torch_threads};
 use super::draws::Kind;
 use super::inputs::{lifted_dims, lifted_map, lifted_map_to, voxel_mm_or_none};
+use super::op_read::retired_repr;
 use super::smooth::smooth_field;
 use super::support::object_support_by;
-use super::{C32, Ctx, DataMut, Opt};
+use super::{C32, Ctx, DataMut};
+
+super::op::opts!(Core ImperfectFatSat = "imperfect_fat_sat" by imperfect_fat_sat {
+    fat_fraction: (f64, String) = opt_shown(0.1),
+    band_hz: (f64, String) = opt_shown(100.0),
+    max_db0_hz: f64 = opt(300.0),
+});
+super::op::opts!(Core ImperfectInversion = "imperfect_inversion" by imperfect_inversion {
+    ti_ms: Option<Meta> = opt_raw(),
+    max_inefficiency: f64 = opt(0.3),
+});
 
 /// `x + Δ u(x)` element-wise; `delta(plane, p0, d)` fills `d` with `Δ` of plane `plane` (of `n`
 /// elements) at positions `p0..p0 + d.len()`.
@@ -75,7 +87,7 @@ fn add_in_phase(
     }
 }
 
-pub(super) fn imperfect_inversion(ctx: &Ctx, out: DataMut) -> Result<()> {
+fn imperfect_inversion(o: &ImperfectInversion, ctx: &Ctx, out: DataMut) -> Result<()> {
     let axis = "imperfect_inversion";
     voxel_mm_or_none(ctx, axis)?;
     let (Some(t1_dims), Some(pd_dims)) = (
@@ -86,18 +98,18 @@ pub(super) fn imperfect_inversion(ctx: &Ctx, out: DataMut) -> Result<()> {
             "degradation '{axis}' requires input qmaps but none was given"
         )));
     };
-    let ti = match ctx.opt_raw("ti_ms") {
-        Some(Opt::Num(v)) if *v > 0.0 => *v,
-        Some(Opt::Int(v)) if *v > 0 => *v as f64,
-        Some(Opt::Bool(true)) => 1.0,
+    let ti = match &o.ti_ms {
+        Some(Meta::Float(v)) if *v > 0.0 => *v,
+        Some(Meta::Int(v)) if *v > 0 => *v as f64,
+        Some(Meta::Bool(true)) => 1.0,
         v => {
-            let shown = v.map_or_else(|| "None".to_owned(), Opt::py_repr);
+            let shown = v.as_ref().map_or_else(|| "None".to_owned(), retired_repr);
             return Err(Error::Value(format!(
                 "imperfect_inversion needs a positive ti_ms (no default), got {shown}"
             )));
         }
     };
-    let ineff = ctx.opt("max_inefficiency", 0.3)?;
+    let ineff = o.max_inefficiency;
     if ctx.theta <= 0.0 {
         return Ok(());
     }
@@ -139,24 +151,24 @@ pub(super) fn imperfect_inversion(ctx: &Ctx, out: DataMut) -> Result<()> {
     })
 }
 
-pub(super) fn imperfect_fat_sat(ctx: &Ctx, out: DataMut) -> Result<()> {
+fn imperfect_fat_sat(o: &ImperfectFatSat, ctx: &Ctx, out: DataMut) -> Result<()> {
     let axis = "imperfect_fat_sat";
     voxel_mm_or_none(ctx, axis)?;
-    let band = ctx.opt("band_hz", 100.0)?;
+    let band = o.band_hz.0;
     if band.is_nan() || band <= 0.0 {
         return Err(Error::Value(format!(
             "band_hz must be positive, got {}",
-            ctx.shown("band_hz", 100.0)
+            o.band_hz.1
         )));
     }
-    let ff = ctx.opt("fat_fraction", 0.1)?;
+    let ff = o.fat_fraction.0;
     if !(0.0..=1.0).contains(&ff) {
         return Err(Error::Value(format!(
             "fat_fraction must be in [0, 1], got {}",
-            ctx.shown("fat_fraction", 0.1)
+            o.fat_fraction.1
         )));
     }
-    let max_db0 = ctx.opt("max_db0_hz", 300.0)?;
+    let max_db0 = o.max_db0_hz;
     if ctx.theta <= 0.0 {
         return Ok(());
     }

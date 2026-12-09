@@ -22,6 +22,12 @@ use super::draws::Kind;
 use super::kspace::{Mul, Per, centred_freqs, grid, through_kspace};
 use super::{Applied, C32, Ctx};
 
+super::op::opts!(Complex Susceptibility = "susceptibility" by susceptibility {
+    max_dropout_pct: f64 = opt(0.5),
+    b0_axis: String = opt_str("y"),
+    slice_plane: String = opt_str("coronal"),
+});
+
 /// The real `H x W` dipole kernel of a slice.
 fn dipole(h: usize, w: usize, along_y: bool, axial: bool) -> Vec<f32> {
     let (ky, kx) = (centred_freqs(h), centred_freqs(w));
@@ -41,12 +47,12 @@ fn dipole(h: usize, w: usize, along_y: bool, axial: bool) -> Vec<f32> {
     d
 }
 
-pub(super) fn susceptibility(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let drop_pct = ctx.opt("max_dropout_pct", 0.5)?;
+fn susceptibility(o: &Susceptibility, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let drop_pct = o.max_dropout_pct;
     let [b, _, h, w] = ctx.shape;
     let (hl, wl) = (h / 16 + 1, w / 16 + 1);
     let z = ctx.draw("randn", Kind::Normal, b, hl * wl)?;
-    let along_y = match ctx.opt_str("b0_axis", "y")? {
+    let along_y = match o.b0_axis.as_str() {
         "y" => true,
         "x" => false,
         a => {
@@ -55,7 +61,7 @@ pub(super) fn susceptibility(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             )));
         }
     };
-    let axial = match ctx.opt_str("slice_plane", "coronal")? {
+    let axial = match o.slice_plane.as_str() {
         "axial" => true,
         "sagittal" | "coronal" => false,
         p => {

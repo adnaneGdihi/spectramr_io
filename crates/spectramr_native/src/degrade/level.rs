@@ -25,8 +25,10 @@ use super::kspace::{abs, field_mul};
 use super::{Applied, C32, Ctx, DataMut, Pool};
 use std::f32::consts::PI;
 
-pub(super) fn bias(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let scale = (ctx.theta * ctx.opt("max_log_b", 1.2)?) as f32;
+super::op::numbers!(Complex Bias = "bias" by bias { max_log_b = 1.2 });
+
+fn bias(o: &Bias, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let scale = (ctx.theta * o.max_log_b) as f32;
     bias_gain(ctx, buf, "rand", |cx, cy| (scale * cx * cy).exp())
 }
 
@@ -71,7 +73,11 @@ fn scale_planes(ctx: &Ctx, mut out: DataMut, field: &[f32]) -> Result<()> {
     }
 }
 
-pub(super) fn core_bias_field(ctx: &Ctx, out: DataMut) -> Result<()> {
+super::op::numbers!(Core CoreBiasField = "bias_field" by core_bias_field {});
+super::op::numbers!(Core CoreGamma = "gamma" by core_gamma {});
+super::op::numbers!(Core CoreContrast = "contrast" by core_contrast {});
+
+fn core_bias_field(_: &CoreBiasField, ctx: &Ctx, out: DataMut) -> Result<()> {
     let [_, _, h, w] = ctx.shape;
     let r = uniforms(ctx, 2)?;
     let (a, b) = (
@@ -87,7 +93,7 @@ pub(super) fn core_bias_field(ctx: &Ctx, out: DataMut) -> Result<()> {
     scale_planes(ctx, out, &field)
 }
 
-pub(super) fn core_gamma(ctx: &Ctx, mut out: DataMut) -> Result<()> {
+fn core_gamma(_: &CoreGamma, ctx: &Ctx, mut out: DataMut) -> Result<()> {
     let r = uniforms(ctx, 1)?;
     let offset = (f64::from(r[0]) - 0.5) * 2.0;
     let g = (1.0 + 0.4 * ctx.theta * offset) as f32;
@@ -111,7 +117,7 @@ pub(super) fn core_gamma(ctx: &Ctx, mut out: DataMut) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn core_contrast(ctx: &Ctx, mut out: DataMut) -> Result<()> {
+fn core_contrast(_: &CoreContrast, ctx: &Ctx, mut out: DataMut) -> Result<()> {
     let r = uniforms(ctx, 1)?;
     let s = (1.0 + ctx.theta * ((f64::from(r[0]) - 0.5) * 0.6)) as f32;
     let len = match &out {

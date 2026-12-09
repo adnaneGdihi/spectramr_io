@@ -22,14 +22,16 @@
 //! (`Plan::bytes`), one grid `8 (2H)(2W)`, three sample vectors `8 M` and the segment indices.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::meta::Meta;
 use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::nufft::{
     Geometry, Plan, adjoint_into, forward_into, image_to_grid, interp_at,
 };
 use super::super::masks::traj::{golden_angle_radial, ramp_dcf};
 use super::draws::Kind;
+use super::op_read::retired_repr;
 use super::smooth::smooth_field;
-use super::{Applied, C32, Ctx, Opt};
+use super::{Applied, C32, Ctx};
 
 const MAX_CYCLES: f64 = 2.0;
 const DEFAULT_T_RO_MS: f64 = 5.0;
@@ -37,10 +39,25 @@ const DEFAULT_T_RO_MS: f64 = 5.0;
 const MAX_SEGMENTS: f64 = 1_048_576.0;
 const PI32: f32 = std::f32::consts::PI;
 
+super::op::opts!(Complex OffresBlur = "offres_blur_noncartesian" by offres_blur {
+    t_ro_ms: Option<Meta> = opt_raw(),
+    b0_map_hz: Option<Meta> = opt_raw(),
+    trajectory: Option<Meta> = opt_raw(),
+    readout_times_s: Option<Meta> = opt_raw(),
+    n_spokes: Option<Meta> = opt_raw(),
+    samples_per_spoke: Option<Meta> = opt_raw(),
+    max_cycles: f64 = opt(MAX_CYCLES),
+});
+
 /// The owner's tensor options, served only as `None`.
-fn refuse_unserved(ctx: &Ctx) -> Result<()> {
-    for name in ["b0_map_hz", "trajectory", "readout_times_s"] {
-        if !matches!(ctx.opt_raw(name), None | Some(Opt::Null)) {
+fn refuse_unserved(o: &OffresBlur) -> Result<()> {
+    let tensors = [
+        ("b0_map_hz", &o.b0_map_hz),
+        ("trajectory", &o.trajectory),
+        ("readout_times_s", &o.readout_times_s),
+    ];
+    for (name, given) in tensors {
+        if !matches!(given, None | Some(Meta::None)) {
             return Err(Error::Value(format!(
                 "offres_blur_noncartesian: {name} is not served natively (the default \
                  golden-angle trajectory and the seeded field are); pass None"
@@ -51,29 +68,29 @@ fn refuse_unserved(ctx: &Ctx) -> Result<()> {
 }
 
 /// `n_spokes` / `samples_per_spoke` as given (`None` when absent), as an integer.
-fn count(ctx: &Ctx, name: &str) -> Result<Option<i64>> {
-    match ctx.opt_raw(name) {
-        None | Some(Opt::Null) => Ok(None),
-        Some(Opt::Int(v)) => Ok(Some(*v)),
-        Some(Opt::Bool(b)) => Ok(Some(i64::from(*b))),
-        Some(Opt::Num(v)) if v.fract() == 0.0 && v.abs() < 1e15 => Ok(Some(*v as i64)),
+fn count(name: &str, given: &Option<Meta>) -> Result<Option<i64>> {
+    match given {
+        None | Some(Meta::None) => Ok(None),
+        Some(Meta::Int(v)) => Ok(Some(*v)),
+        Some(Meta::Bool(b)) => Ok(Some(i64::from(*b))),
+        Some(Meta::Float(v)) if v.fract() == 0.0 && v.abs() < 1e15 => Ok(Some(*v as i64)),
         Some(v) => Err(Error::Value(format!(
             "offres_blur_noncartesian: {name} must be an integer or None, got {}",
-            v.py_repr()
+            retired_repr(v)
         ))),
     }
 }
 
 /// `T_ro` in seconds, as `_trajectory` checks `t_ro_ms`.
-fn t_ro_s(ctx: &Ctx) -> Result<f64> {
-    let ms = match ctx.opt_raw("t_ro_ms") {
-        None | Some(Opt::Null) => DEFAULT_T_RO_MS,
-        Some(Opt::Num(v)) if *v > 0.0 => *v,
-        Some(Opt::Int(v)) if *v > 0 => *v as f64,
+fn t_ro_s(given: &Option<Meta>) -> Result<f64> {
+    let ms = match given {
+        None | Some(Meta::None) => DEFAULT_T_RO_MS,
+        Some(Meta::Float(v)) if *v > 0.0 => *v,
+        Some(Meta::Int(v)) if *v > 0 => *v as f64,
         Some(v) => {
             return Err(Error::Value(format!(
                 "t_ro_ms must be positive, got {}",
-                v.py_repr()
+                retired_repr(v)
             )));
         }
     };
@@ -103,20 +120,20 @@ pub(super) fn segment_weights(times: &[f32], l: usize) -> (Vec<f32>, Vec<Vec<(us
     (tau, by_seg)
 }
 
-pub(super) fn offres_blur(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(super) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let [b, c, h, w] = ctx.shape;
-    refuse_unserved(ctx)?;
-    let t_ro = t_ro_s(ctx)?;
+    refuse_unserved(o)?;
+    let t_ro = t_ro_s(&o.t_ro_ms)?;
     let n = h.max(w) as i64;
-    let sps = count(ctx, "samples_per_spoke")?.unwrap_or(n);
+    let sps = count("samples_per_spoke", &o.samples_per_spoke)?.unwrap_or(n);
     let default_spokes = (std::f64::consts::PI / 2.0 * n as f64).ceil() as i64;
-    let spokes = count(ctx, "n_spokes")?.unwrap_or(default_spokes);
+    let spokes = count("n_spokes", &o.n_spokes)?.unwrap_or(default_spokes);
     if sps < 2 || spokes < 1 {
         return Err(Error::Value(format!(
             "n_spokes >= 1 and samples_per_spoke >= 2 required, got {spokes}, {sps}"
         )));
     }
-    let max_cycles = ctx.opt("max_cycles", MAX_CYCLES)?;
+    let max_cycles = o.max_cycles;
     let u = ctx.draw("rand", Kind::Uniform, b, 16)?;
     // The owner draws before its θ = 0 return; an unscoped call raises here at any θ.
     u.sample(0)?;
