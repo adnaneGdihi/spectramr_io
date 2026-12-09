@@ -131,8 +131,8 @@ const MS_VOL: &str = "['multislice_2d', 'volume_3d']";
 
 #[rustfmt::skip]
 const REGISTRY: [(&str, Entry); 70] = [
-    ("complex_gaussian", op(Kernel::Complex(noise::complex_gaussian), &["snr_max_db", "snr_min_db"], &["re", "im"])),
-    ("rician", op(Kernel::Magnitude(noise::rician), &["sigma_max"], &["eta1", "eta2"])),
+    ("complex_gaussian", op(super::op::complex!(noise::ComplexGaussian), &["snr_max_db", "snr_min_db"], &["re", "im"])),
+    ("rician", op(super::op::mag!(noise::Rician), &["sigma_max"], &["eta1", "eta2"])),
     ("emi", op(Kernel::Complex(interference::emi), &["n_tones", "max_amp_ratio"], &["pos", "amp", "rows"])),
     ("cartesian_undersamp", op(Kernel::Complex(undersample::cartesian), &["R_max", "center_fraction"], &["perm"])),
     ("vd_undersamp", op(Kernel::Complex(undersample::vd_2d), &["R_max", "alpha"], &["rand"])),

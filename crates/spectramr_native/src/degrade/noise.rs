@@ -33,6 +33,12 @@ use super::draws::{Kind, Src, segments};
 use super::kspace::fft2c;
 use super::{Applied, C32, Ctx, DataMut, Pool};
 
+super::op::numbers!(Complex ComplexGaussian = "complex_gaussian" by complex_gaussian {
+    snr_max_db = 40.0,
+    snr_min_db = 2.0,
+});
+super::op::numbers!(Magnitude Rician = "rician" by rician { sigma_max = 0.3 });
+
 /// The two normal fields of a call, `n` values per sample each, in the owner's order.
 pub(super) fn normal_pair<'a>(ctx: &Ctx<'a>, a: &str, b: &str) -> Result<(Src<'a>, Src<'a>)> {
     let (s, n) = (ctx.shape[0], ctx.per_sample());
@@ -120,9 +126,8 @@ pub(super) fn add_scaled(d: &mut C32, w: C32, unit: Option<f32>, g: f32) {
     *d = add_alpha(*d, mul_real(w, g));
 }
 
-pub(super) fn complex_gaussian(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let snr_max = ctx.opt("snr_max_db", 40.0)?;
-    let snr_min = ctx.opt("snr_min_db", 2.0)?;
+pub(super) fn complex_gaussian(o: &ComplexGaussian, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (snr_max, snr_min) = (o.snr_max_db, o.snr_min_db);
     let snr_db = snr_max + (snr_min - snr_max) * ctx.theta;
     let [_, _, h, w] = ctx.shape;
     let n = ctx.per_sample();
@@ -168,8 +173,8 @@ pub(super) fn signal_levels(ctx: &Ctx, mag: &[f32]) -> Result<Vec<f32>> {
         .collect()
 }
 
-pub(super) fn rician(ctx: &Ctx, mag: &mut [f32]) -> Result<Applied> {
-    let sigma_max = ctx.opt("sigma_max", 0.3)?;
+fn rician(o: &Rician, ctx: &Ctx, mag: &mut [f32]) -> Result<Applied> {
+    let sigma_max = o.sigma_max;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Identity);
     }

@@ -237,17 +237,11 @@ fn run_stage(sub: &Ctx, twin: &Ctx, stage: &str, buf: &mut [C32], n_noise: u64) 
             let (lo, hi) = lv::snr(twin)?;
             let (lo, hi) = (lo as f32, hi as f32);
             let target = lo + u * (hi - lo);
-            let opts = [
-                num("snr_max_db", CLEAN_DB),
-                num("snr_min_db", f64::from(target)),
-            ];
-            noise::complex_gaussian(
-                &Ctx {
-                    opts: &opts,
-                    ..*sub
-                },
-                buf,
-            )?;
+            let o = noise::ComplexGaussian {
+                snr_max_db: CLEAN_DB,
+                snr_min_db: f64::from(target),
+            };
+            noise::complex_gaussian(&o, sub, buf)?;
         }
         "undersampling" => {
             let r = 1.0 + (level(twin, "acceleration")? - 1.0) * sub.theta;
