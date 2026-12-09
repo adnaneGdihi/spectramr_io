@@ -15,6 +15,31 @@ use num_complex::Complex;
 
 pub const NAME: &str = "NufftAdjointRecon";
 type C32 = Complex<f32>;
+/// The bound on one recon's images and grids: a header `matrixSize` past it is corrupt, and is
+/// refused rather than aborting the worker on an allocation.
+pub const MAX_RECON_BYTES: usize = 16 << 30;
+
+/// `keys` complex64 `(C, H, W)` images, the adjoint's and Pipe-Menon's `grid_factor^2 H W` grids:
+/// refused by name past [`MAX_RECON_BYTES`] or on overflow, before anything is allocated.
+pub fn budget(coils: usize, (h, w): (usize, usize), keys: usize, grid_factor: usize) -> Result<()> {
+    let image = coils.checked_mul(h).and_then(|v| v.checked_mul(w));
+    let grid = h
+        .checked_mul(w)
+        .and_then(|v| v.checked_mul(grid_factor))
+        .and_then(|v| v.checked_mul(grid_factor));
+    let total = image
+        .zip(grid)
+        .and_then(|(i, g)| i.checked_mul(keys + 1)?.checked_add(g.checked_mul(2)?))
+        .and_then(|v| v.checked_mul(8));
+    match total {
+        Some(b) if b <= MAX_RECON_BYTES => Ok(()),
+        _ => Err(Error::Value(format!(
+            "{NAME}: a {coils}-coil {h} x {w} recon (grid x{grid_factor}, {keys} keys) needs \
+             more than the {} GiB bound: is the header's matrixSize corrupt?",
+            MAX_RECON_BYTES >> 30
+        ))),
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
@@ -96,6 +121,13 @@ pub fn samples(k: &Array<'_>, layout: Layout) -> Result<(Vec<C32>, usize, (usize
         Layout::AcquisitionMajor => (d1, d2),
         Layout::ReadoutMajor => (d2, d1),
     };
+    if a == 0 || s == 0 {
+        return Err(Error::Value(format!(
+            "{NAME}: k-space {:?} holds no samples ({a} acquisitions of {s}): nothing remains \
+             after the discards",
+            k.shape()
+        )));
+    }
     let p = a * s;
     let mut z = Vec::with_capacity(c2 / 2 * p);
     for pair in src.chunks_exact(2 * p) {

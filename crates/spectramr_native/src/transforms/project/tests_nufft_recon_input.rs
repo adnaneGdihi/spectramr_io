@@ -5,7 +5,7 @@
 
 use super::super::super::masks::traj::golden_angle_radial;
 use super::super::super::sample::Array;
-use super::nufft_recon_input::{Layout, Source, golden_angle, samples};
+use super::nufft_recon_input::{Layout, MAX_RECON_BYTES, Source, budget, golden_angle, samples};
 
 const C: usize = 2;
 const A: usize = 3;
@@ -98,4 +98,31 @@ fn an_odd_channel_count_or_a_float64_kspace_is_refused() {
         e.contains("precision 'double' (float64 k-space) is refused"),
         "{e}"
     );
+}
+
+#[test]
+fn a_kspace_with_no_samples_left_is_refused_in_either_layout() {
+    for (shape, layout) in [
+        ([2, A, 0, 1], Layout::AcquisitionMajor),
+        ([2, 0, S, 1], Layout::AcquisitionMajor),
+        ([2, 0, A, 1], Layout::ReadoutMajor),
+    ] {
+        let empty = Array::owned(&shape, Vec::<f32>::new()).unwrap();
+        let e = samples(&empty, layout).unwrap_err().to_string();
+        assert!(e.contains("holds no samples"), "{shape:?}: {e}");
+    }
+}
+
+#[test]
+fn a_recon_past_the_byte_bound_or_overflowing_is_refused_before_allocating() {
+    assert!(budget(32, (190, 230), 2, 2).is_ok());
+    let e = budget(32, (100_000, 100_000), 2, 2)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("is the header's matrixSize corrupt?"), "{e}");
+    assert!(budget(usize::MAX, (2, 2), 2, 2).is_err());
+    assert!(budget(1, (usize::MAX, 2), 1, 2).is_err());
+    let side = ((MAX_RECON_BYTES / 8 / 4) as f64).sqrt() as usize;
+    assert!(budget(1, (side, side), 1, 1).is_ok());
+    assert!(budget(1, (side + 2, side + 2), 1, 1).is_err());
 }

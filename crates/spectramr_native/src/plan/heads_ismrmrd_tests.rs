@@ -33,6 +33,20 @@ fn options(precision: &str) -> Vec<(String, Meta)> {
 fn the_ismrmrd_row_mounts_the_adjoint_then_the_coil_rss() {
     let names: Vec<&str> = head("ismrmrd").unwrap().iter().map(|h| h.stage).collect();
     assert_eq!(names, ["NufftAdjointRecon", "CoilCombineTransform"]);
+    // The stage's defaulted modes are pinned, so the row never relies on a default.
+    let fixed: Vec<&str> = head("ismrmrd").unwrap()[0]
+        .fixed
+        .iter()
+        .map(|(k, _)| *k)
+        .collect();
+    for pinned in [
+        "kspace_layout",
+        "trajectory",
+        "trajectory_key",
+        "dcf_iterations",
+    ] {
+        assert!(fixed.contains(&pinned), "{pinned}");
+    }
     let (_, given) = parse_with_heads("ismrmrd", &options("single")).unwrap();
     let heads = Heads::build("ismrmrd", &given).unwrap();
     assert!(!heads.is_empty());
