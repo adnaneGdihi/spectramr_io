@@ -171,7 +171,7 @@ const REGISTRY: [(&str, Entry); 70] = [
     ("off_resonance_slice_shift", Entry::Refused(MS_VOL, "the slice-select shift moves or mixes content between slices, so it needs the slice axis; a lone 2-D slice has no neighbours")),
     ("gfactor_noise", needs(op(Kernel::Complex(sense::gfactor_noise), &["acceleration", "n_coils", "caipi_shift", "sigma_max"], &["csm", "re", "im"]), SENSE_INPUTS)),
     ("pi_residual_aliasing", Entry::Ported(Op { kernel: Kernel::Complex(sense_pi::pi_residual_aliasing), opts: &["acceleration", "caipi_shift", "eps_max"], draws: &["csm", "eps"], inputs: SENSE_INPUTS, multicoil: true, pooled: false })),
-    ("cs_recon_artifacts", op(Kernel::Complex(cs::cs_recon), &["r_max", "lambda_max", "lambda_ramp", "iterations", "wavelet_levels", "center_fraction", "alpha"], &["lines"])),
+    ("cs_recon_artifacts", op(super::op::complex!(cs::CsRecon), &["r_max", "lambda_max", "lambda_ramp", "iterations", "wavelet_levels", "center_fraction", "alpha"], &["lines"])),
     ("recon_apodization", op(super::op::complex!(windows::Apodization), &["window", "max_strength"], &[])), ("zero_fill_interp", op(super::op::complex!(windows::ZeroFill), &["max_fraction"], &[])), ("gradwarp_residual", needs(op(Kernel::Gather(gradwarp::gradwarp_residual), &["eps_max"], &["randn"]), &["voxel_mm"])),
     ("field_contrast", needs(op(Kernel::Core(field_contrast::field_contrast), &["b0_T", "tr_ms", "te_ms", "ti_ms", "fa_deg", "sequence", "beta", "gamma_t2", "floor_field_T"], &[]), &["qmaps.t1", "qmaps.t2", "qmaps.pd"])),
 ];

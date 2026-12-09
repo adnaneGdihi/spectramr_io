@@ -146,6 +146,22 @@ impl<'a> Args<'a> {
         })
     }
 
+    /// The number `k` (the owner's default when absent) with its [`Self::shown`] text, for checks
+    /// that quote the value as given.
+    pub(super) fn opt_shown(&self, k: &'static str, default: f64) -> Refused<(f64, String)> {
+        Ok((self.opt(k, default)?, self.shown(k, default)?))
+    }
+
+    /// The number `k` (the owner's default when absent) with the value as given, for checks that
+    /// tell a Python `bool` apart.
+    pub(super) fn opt_with_raw(
+        &self,
+        k: &'static str,
+        default: f64,
+    ) -> Refused<(f64, Option<Meta>)> {
+        Ok((self.opt(k, default)?, self.opt_raw(k)?))
+    }
+
     /// `(override, endpoint)`: the θ-scaled `over` when given, and the θ = 1 `endpoint` (default
     /// `default`); both given with a changed endpoint raises, as `reject_override_with_endpoint`.
     pub(super) fn endpoint_override(
