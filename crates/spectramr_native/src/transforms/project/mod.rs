@@ -19,6 +19,7 @@ mod checks_c_tests;
 mod checks_tests;
 pub mod coil_head;
 pub mod coil_head_axes;
+pub mod coil_head_groups;
 pub mod coils;
 pub mod coils_spec;
 pub mod combine;

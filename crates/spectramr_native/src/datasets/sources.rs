@@ -69,8 +69,10 @@ sources! {
         Some(&super::planned::SLICE);
     "png_paired" => One(build::<super::png_pair::PngPair>), f::PNG_PAIRED, NOTHING_PLANNED,
         head f::PNG_PAIRED_HEAD;
-    "bart_kspace" => One(build::<super::bart::Bart>), f::BART_KSPACE,
-        Some(&super::planned::BART);
+    "bart_kspace" => One(build::<super::bart::Bart>), f::BART_KSPACE, NOTHING_PLANNED;
+    "bart_kspace_radial" => One(build::<super::bart_radial::BartRadial>), f::BART_KSPACE_RADIAL,
+        NOTHING_PLANNED,
+        head f::BART_KSPACE_RADIAL_HEAD;
     "ismrmrd" => One(build::<super::ismrmrd::IsmrmrdSource>), f::ISMRMRD, NOTHING_PLANNED,
         head f::ISMRMRD_HEAD;
     "synthetic" => One(build::<super::synthetic::Synthetic>), s::SYNTHETIC, NOTHING_PLANNED;

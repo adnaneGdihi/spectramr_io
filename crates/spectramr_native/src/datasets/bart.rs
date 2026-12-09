@@ -5,8 +5,8 @@
 //! k-space as `(2L, H, W, 1)` re/im channels; `b1_map` (given `b1_nominal_flip_deg`) =
 //! `arccos(clamp(|S_1| / (2 |S_0| + 1e-8))) / alpha` from the recon's flip 0 and 1 channels (other
 //! leading roles at 0, the owner's `[0]`). Dtypes are the owner's: complex64 held as the plan holds
-//! it, the recon in that precision, every key `as_float`. The radial recon (a non-uniform FFT) is a
-//! planned option (`planned::BART`). Equivalence: `kspace` bitwise; the recon and `b1_map`
+//! it, the recon in that precision, every key `as_float`. The radial recon is the source
+//! `bart_kspace_radial` (`bart_radial`). Equivalence: `kspace` bitwise; the recon and `b1_map`
 //! allclose (FFT; measured in `test_bart.py`); bitwise across thread counts. Peak memory: three
 //! complex arrays of the payload's size plus the outputs.
 
@@ -61,32 +61,74 @@ pub struct Bart {
     plan: PrecisionPlan,
 }
 
-impl Family for Bart {
-    fn parse(o: &Options<'_>) -> Result<Self> {
-        let raw = o.ints("role_dims")?;
-        if raw.len() != ROLES.len() {
+/// Option `role_dims` as the declared `(role, BART dim)` pairs in canonical order, each checked.
+pub(super) fn parse_roles(o: &Options<'_>) -> Result<Vec<(&'static str, usize)>> {
+    let raw = o.ints("role_dims")?;
+    if raw.len() != ROLES.len() {
+        return Err(Error::Value(format!(
+            "bart_kspace option role_dims holds {} dims; one per role of {ROLES:?}",
+            raw.len()
+        )));
+    }
+    let mut roles = Vec::new();
+    for (&role, &d) in ROLES.iter().zip(&raw) {
+        if d == -1 {
+            continue;
+        }
+        if !(0..=15).contains(&d) {
             return Err(Error::Value(format!(
-                "bart_kspace option role_dims holds {} dims; one per role of {ROLES:?}",
-                raw.len()
+                "bart_dim_map['{role}']={d} is outside the BART dim range [0, 15]."
             )));
         }
-        let mut roles = Vec::new();
-        for (&role, &d) in ROLES.iter().zip(&raw) {
-            if d == -1 {
-                continue;
-            }
-            if !(0..=15).contains(&d) {
-                return Err(Error::Value(format!(
-                    "bart_dim_map['{role}']={d} is outside the BART dim range [0, 15]."
-                )));
-            }
-            if roles.iter().any(|&(_, e)| e == d as usize) {
-                return Err(Error::Value(format!(
-                    "bart_dim_map assigns the same BART dim index to two roles: dim {d}."
-                )));
-            }
-            roles.push((role, d as usize));
+        if roles.iter().any(|&(_, e)| e == d as usize) {
+            return Err(Error::Value(format!(
+                "bart_dim_map assigns the same BART dim index to two roles: dim {d}."
+            )));
         }
+        roles.push((role, d as usize));
+    }
+    Ok(roles)
+}
+
+/// `canonicalize_bart_array` of `a` under `roles`: the payload in canonical role order and its
+/// shape, with the owner's two refusals.
+pub(super) fn canonical(
+    roles: &[(&'static str, usize)],
+    a: &Array<'static>,
+    t: usize,
+) -> Result<(Vec<Complex<f32>>, Vec<usize>)> {
+    let dims = a.shape().to_vec();
+    let nd = dims.len();
+    for &(role, d) in roles {
+        if d >= nd {
+            return Err(Error::Value(format!(
+                "bart_dim_map['{role}']={d} exceeds BART array rank {nd} (shape {}).",
+                pyrepr::shape(&dims)
+            )));
+        }
+    }
+    let mapped = |d: usize| roles.iter().any(|&(_, e)| e == d);
+    if let Some(d) = (0..nd).find(|&d| !mapped(d) && dims[d] != 1) {
+        let map: Vec<String> = roles.iter().map(|(r, e)| format!("'{r}': {e}")).collect();
+        return Err(Error::Value(format!(
+            "BART dim {d} has size {} but no role in bart_dim_map={{{}}}; refusing to \
+             silently drop a non-singleton dimension (pitfall #9).",
+            dims[d],
+            map.join(", ")
+        )));
+    }
+    // `read_file` hands a Fortran-ordered file back in `numpy.load`'s order: C over `dims`.
+    let mut perm: Vec<usize> = roles.iter().map(|&(_, d)| d).collect();
+    perm.extend((0..nd).filter(|&d| !mapped(d)));
+    let src = a.view::<Complex<f32>>()?;
+    let mut out = vec![Complex::new(0.0f32, 0.0); src.len()];
+    permute_threads(src, &dims, &perm, &mut out, t)?;
+    Ok((out, roles.iter().map(|&(_, d)| dims[d]).collect()))
+}
+
+impl Family for Bart {
+    fn parse(o: &Options<'_>) -> Result<Self> {
+        let roles = parse_roles(o)?;
         let has = |r: &str| roles.iter().any(|&(n, _)| n == r);
         if !has("readout") || !has("phase") {
             return Err(Error::Value(
@@ -119,7 +161,7 @@ impl Family for Bart {
 impl Bart {
     /// The item of the pair at `path` on exactly `t` threads.
     pub fn item_threads(&self, path: &str, t: usize) -> Result<Item> {
-        let (k, shape) = self.canonical(&read_file::<Cfl>(path)?, t)?;
+        let (k, shape) = canonical(&self.roles, &read_file::<Cfl>(path)?, t)?;
         if self.plan.target(DType::C64) == DType::C128 {
             let k = k
                 .iter()
@@ -128,41 +170,6 @@ impl Bart {
             return self.serve::<f64>(k, &shape, t);
         }
         self.serve::<f32>(k, &shape, t)
-    }
-
-    /// `canonicalize_bart_array`: the payload in canonical role order and its shape.
-    fn canonical(&self, a: &Array<'static>, t: usize) -> Result<(Vec<Complex<f32>>, Vec<usize>)> {
-        let dims = a.shape().to_vec();
-        let nd = dims.len();
-        for &(role, d) in &self.roles {
-            if d >= nd {
-                return Err(Error::Value(format!(
-                    "bart_dim_map['{role}']={d} exceeds BART array rank {nd} (shape {}).",
-                    pyrepr::shape(&dims)
-                )));
-            }
-        }
-        let mapped = |d: usize| self.roles.iter().any(|&(_, e)| e == d);
-        if let Some(d) = (0..nd).find(|&d| !mapped(d) && dims[d] != 1) {
-            let map: Vec<String> = self
-                .roles
-                .iter()
-                .map(|(r, e)| format!("'{r}': {e}"))
-                .collect();
-            return Err(Error::Value(format!(
-                "BART dim {d} has size {} but no role in bart_dim_map={{{}}}; refusing to \
-                 silently drop a non-singleton dimension (pitfall #9).",
-                dims[d],
-                map.join(", ")
-            )));
-        }
-        // `read_file` hands a Fortran-ordered file back in `numpy.load`'s order: C over `dims`.
-        let mut perm: Vec<usize> = self.roles.iter().map(|&(_, d)| d).collect();
-        perm.extend((0..nd).filter(|&d| !mapped(d)));
-        let src = a.view::<Complex<f32>>()?;
-        let mut out = vec![Complex::new(0.0f32, 0.0); src.len()];
-        permute_threads(src, &dims, &perm, &mut out, t)?;
-        Ok((out, self.roles.iter().map(|&(_, d)| dims[d]).collect()))
     }
 
     fn at(&self, role: &str) -> Option<usize> {

@@ -19,7 +19,8 @@
 //! - `burgers`, `darcy` (`grf`, `pde_item`): `BurgersDataset`, `DarcyDataset` (family F, no file).
 //! - `flow` (`flow_phantom`, `flow_mask`): `FlowSyntheticDataset` (family F, no file);
 //!   `synthetic`: the instantiator's in-memory smoke-test subjects (family F, no file).
-//! - `bart`: `BartKspaceDataset`'s Cartesian route on `core::cfl` (family G); `ismrmrd`:
+//! - `bart`: `BartKspaceDataset`'s Cartesian route on `core::cfl` (family G); `bart_radial`: its
+//!   radial route, one `(file, slice, repetition)` block, its recon heads; `ismrmrd`:
 //!   `IsmrmrdKspaceDataset`'s reads on `core::ismrmrd`, its recon a head (family G).
 //! - `fmri_volume`, `cine`: `FMRIVolumeDataset` and `CineMRIDataset` (family D);
 //!   `unpaired`: `UnpairedDomainDataset` (family C, a keyed B draw over row 5's read).
@@ -30,6 +31,7 @@
 //! decodes a format.
 
 pub mod bart;
+pub mod bart_radial;
 pub mod burgers;
 pub mod cine;
 pub mod clean_refs;

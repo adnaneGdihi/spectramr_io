@@ -193,12 +193,27 @@ fn fastmri_and_ismrmrd_are_the_kinds_with_heads_and_fastmri_aliases_list_the_sam
         headed,
         [
             ("universal_fastmri_h5", "CoilCombineTransform"),
+            ("png_paired", "FixedScale"),
+            ("bart_kspace_radial", "NufftAdjointRecon"),
+            ("bart_kspace_radial", "B0FromEcho"),
+            ("bart_kspace_radial", "CoilCombineTransform"),
             ("ismrmrd", "NufftAdjointRecon"),
             ("ismrmrd", "CoilCombineTransform"),
+            ("quantitative", "UnitRange"),
+            ("quantitative", "ConcatRole"),
         ],
         "update this test: the rows declaring a head changed"
     );
     let real = render(SOURCES, ALIASES);
+    let radial = section(&real, "bart_kspace_radial");
+    for listed in [
+        "NufftAdjointRecon.density_compensation\", True,",
+        "B0FromEcho.delta_te\", True,",
+    ] {
+        assert!(radial.contains(&format!("(\"head.{listed}")), "{radial}");
+    }
+    // The golden-angle trajectory is pinned at scale 1: no arm gives it.
+    assert!(!radial.contains("trajectory_scale"), "{radial}");
     let ismrmrd = section(&real, "ismrmrd");
     for listed in ["density_compensation", "trajectory_scale"] {
         let option = format!("(\"head.NufftAdjointRecon.{listed}\", True,");

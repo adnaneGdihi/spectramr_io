@@ -192,6 +192,8 @@ pub struct CoilHead {
     pub keys: Vec<String>,
     pub image_key: String,
     pub plan: PrecisionPlan,
+    /// `rss_image` per coil-major group, the `[C, G]` read from this metadata (`coil_head_groups`).
+    pub layout_key: Option<String>,
 }
 
 /// What identifies an array's buffer: its address, length and dtype.
@@ -217,6 +219,10 @@ impl Stage for CoilHead {
             return Ok(());
         }
         let is_kspace = !s.contains(&self.image_key);
+        let layout = match &self.layout_key {
+            Some(k) => Some(super::coil_head_groups::take_layout(s, k)?),
+            None => None,
+        };
         let mut groups: Vec<(BufferId, Vec<usize>, Vec<&str>)> = Vec::new();
         for key in self.keys.iter().filter(|k| s.contains(k)) {
             let data = s.image(key)?.data();
@@ -231,7 +237,10 @@ impl Stage for CoilHead {
         }
         for (_, _, keys) in groups {
             let a = s.image_mut(keys[0])?.take_data()?.into_owned();
-            let out = apply(a, self.mode, is_kspace, &self.plan)?;
+            let out = match layout {
+                Some(cg) => super::coil_head_groups::grouped(a, cg, is_kspace, &self.plan)?,
+                None => apply(a, self.mode, is_kspace, &self.plan)?,
+            };
             for k in &keys[1..] {
                 put(s, k, out.clone())?;
             }

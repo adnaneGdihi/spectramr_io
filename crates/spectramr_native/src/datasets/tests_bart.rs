@@ -1,7 +1,7 @@
 //! `bart_kspace` against a scalar reference (a direct centred inverse DFT, RSS and the
 //! double-angle inversion in float64), the same bytes on 1 and 4 threads, the owner's dtypes per
 //! precision mode, and the refusals: a missing or corrupt pair, an undeclared or out-of-rank dim,
-//! bad options and the planned radial recon.
+//! bad options and a radial `sampling` (another source's).
 
 use super::super::core::dtype::DType;
 use super::super::core::error::Result;
@@ -254,11 +254,7 @@ fn bad_options_and_the_radial_recon_are_refused_by_name() {
     let flip = Some(1.0);
     let mut o = options(&MAP, flip, "single");
     o.push(("sampling".into(), Meta::Str("radial".into())));
+    // The radial recon is the source `bart_kspace_radial`: this row reads no `sampling`.
     let e = family::parse("bart_kspace", &o).err().unwrap().to_string();
-    assert!(
-        e.contains("sampling='radial' (its recon is a non-uniform FFT adjoint"),
-        "{e}"
-    );
-    let one = [("sampling".to_owned(), Meta::Str("radial".into()))];
-    assert!(family::refuse("bart_kspace", &one).is_err());
+    assert!(e.contains("sampling"), "{e}");
 }
