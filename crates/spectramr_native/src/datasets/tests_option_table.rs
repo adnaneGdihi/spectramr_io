@@ -77,6 +77,36 @@ fn a_change_to_a_spec_makes_the_file_stale() {
     assert_eq!(stale(&file, &render(SOURCES)), None);
 }
 
+static VALUES: Spec = Spec {
+    name: "png_paired",
+    options: &[opt("f", Ty::Float), opt("n", Ty::Ints)],
+};
+static RESOURCES: [Spec; 3] = [
+    Spec {
+        name: "png_paired",
+        options: &[opt("a", Ty::Array)],
+    },
+    Spec {
+        name: "png_paired",
+        options: &[opt("a", Ty::Arrays)],
+    },
+    Spec {
+        name: "png_paired",
+        options: &[opt("a", Ty::Core)],
+    },
+];
+
+#[test]
+fn a_float_and_an_int_list_render_and_a_stage_resource_is_refused_by_name() {
+    let text = render(&with(&VALUES));
+    assert!(text.contains("(\"f\", False, \"float\"),"), "{text}");
+    assert!(text.contains("(\"n\", False, \"ints\"),"), "{text}");
+    for planted in &RESOURCES {
+        let refused = std::panic::catch_unwind(|| render(&with(planted)));
+        assert!(refused.is_err(), "{planted:?} rendered as a dataset option");
+    }
+}
+
 #[test]
 fn a_source_added_to_the_table_makes_the_file_stale() {
     let file = render(SOURCES);
