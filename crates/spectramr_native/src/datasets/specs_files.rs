@@ -2,7 +2,7 @@
 //! stores. Each `Spec` names every option its family's `parse` may read; `Ty::Any` marks a value
 //! `Args` has no type for (lists of numbers, floats), which `Options` checks at the read.
 
-use super::super::sample::args::{Spec, Ty};
+use super::super::sample::args::{Opt, Spec, Ty};
 use super::heads::{Fixed, Head};
 use super::options::{COMPUTE, MAYBE_INT, PRECISION, opt, req};
 
@@ -20,33 +20,21 @@ pub const UNIVERSAL_FASTMRI_H5: Spec = Spec {
     ],
 };
 
-pub const UNIVERSAL_NIFTI: Spec = Spec {
-    name: "universal_nifti",
-    options: &[PRECISION, COMPUTE],
+/// `volume`: `layout` picks the item a member serves (`kinds::VOLUME`).
+pub const VOLUME_OPTIONS: &[Opt] = &[
+    req("layout", Ty::Text),
+    opt("skip_nan_samples", Ty::Bool),
+    PRECISION,
+    COMPUTE,
+];
+
+pub const VOLUME: Spec = Spec {
+    name: "volume",
+    options: VOLUME_OPTIONS,
 };
 
-pub const BIDS_PAIRED: Spec = Spec {
-    name: "bids_paired",
-    options: &[PRECISION, COMPUTE],
-};
-
-pub const FIELD_REF: Spec = Spec {
-    name: "field_ref",
-    options: &[PRECISION, COMPUTE],
-};
-
-pub const ORACLE_BSSFP: Spec = Spec {
-    name: "oracle_bssfp",
-    options: &[PRECISION, COMPUTE],
-};
-
-pub const CONTRAST_AWARE_PAIRED: Spec = Spec {
-    name: "contrast_aware_paired",
-    options: &[req("skip_nan_samples", Ty::Bool), PRECISION, COMPUTE],
-};
-
-pub const FMRI_BOLD_SERIES: Spec = Spec {
-    name: "fmri_bold_series",
+pub const DICOM_SERIES: Spec = Spec {
+    name: "dicom_series",
     options: &[PRECISION, COMPUTE],
 };
 
@@ -60,25 +48,10 @@ pub const PNG_PAIRED: Spec = Spec {
     options: &[PRECISION, COMPUTE],
 };
 
-pub const KSPACE_VOLUME: Spec = Spec {
-    name: "kspace_volume",
-    options: &[PRECISION, COMPUTE],
-};
-
 pub const FMRI_VOLUME: Spec = Spec {
     name: "fmri_volume",
     options: &[opt("target_shape", Ty::Any), PRECISION, COMPUTE],
 };
-
-/// `_center_fit`: `target_shape` is in the owner's `(T, H, W, D)` order, the item frames first.
-pub const FMRI_VOLUME_HEAD: &[Head] = &[Head {
-    stage: "CentredFit",
-    options: &[("shape", "target_shape")],
-    fixed: &[
-        ("key", Fixed::Text("image")),
-        ("order", Fixed::Ints(&[3, 0, 1, 2])),
-    ],
-}];
 
 pub const CINE: Spec = Spec {
     name: "cine",
@@ -125,3 +98,13 @@ pub const META_EVAL_CLEAN_REFS: Spec = Spec {
     name: "meta_eval_clean_refs",
     options: &[],
 };
+
+/// `_center_fit`: `target_shape` is in the owner's `(T, H, W, D)` order, the item frames first.
+pub const FMRI_VOLUME_HEAD: &[Head] = &[Head {
+    stage: "CentredFit",
+    options: &[("shape", "target_shape")],
+    fixed: &[
+        ("key", Fixed::Text("image")),
+        ("order", Fixed::Ints(&[3, 0, 1, 2])),
+    ],
+}];
