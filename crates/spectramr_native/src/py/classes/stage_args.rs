@@ -25,15 +25,6 @@ pub fn range(v: &Bound<'_, PyAny>) -> PyResult<(f64, f64)> {
     v.extract()
 }
 
-/// `int(v)`, as the operations convert their per-image integers.
-pub fn int(v: &Bound<'_, PyAny>) -> PyResult<i64> {
-    v.py()
-        .import("builtins")?
-        .getattr("int")?
-        .call1((v,))?
-        .extract()
-}
-
 /// `meta_in`, keeping a tuple a tuple so a message prints it as the owner does.
 fn meta_of(v: &Bound<'_, PyAny>) -> PyResult<Option<Meta>> {
     let parts = |it: Vec<Bound<'_, PyAny>>| -> PyResult<Vec<Meta>> {

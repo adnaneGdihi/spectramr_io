@@ -34,6 +34,7 @@ use super::stage::filters::{Blur, RandomBlur};
 use super::stage::flip::{Flip, RandomFlip};
 use super::stage::gamma_bias::{BiasField, Gamma, RandomBiasField, RandomGamma};
 use super::stage::intensity::{Noise, RandomNoise};
+use super::stage::resample::{RandomAnisotropy, Resize};
 use super::stage::{Stage, StageSpec};
 
 /// Makes a stage from its options.
@@ -172,8 +173,8 @@ stages! {
     "Pad" => Pad shell Pad,
     "CropOrPad" => CropOrPad call CropOrPad,
     "Resample" => Resample,
-    "Resize" => Resize,
-    "RandomAnisotropy" => RandomAnisotropy,
+    "Resize" => Resize shell Resize,
+    "RandomAnisotropy" => RandomAnisotropy shell RandomAnisotropy,
     "Affine" => Affine,
     "RandomAffine" => RandomAffine,
     "ElasticDeformation" => ElasticDeformation,
