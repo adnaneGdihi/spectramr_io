@@ -25,6 +25,23 @@ use super::super::core::scoped_par;
 use super::super::kernels::linalg::gram::gram_threads;
 use super::super::kernels::linalg::{C64, Eigh, Planes};
 use num_complex::Complex;
+use std::ops::Range;
+
+type Gram = fn(
+    Planes<'_, f32>,
+    (usize, usize, usize),
+    Range<usize>,
+    Option<&[u8]>,
+    bool,
+    &mut [C64],
+    usize,
+) -> Result<usize>;
+/// The calibration eigendecomposition: `(a, n, w, v)` with `linalg::Eigh::run`'s contract.
+type CalibEigh = fn(&[C64], usize, &mut [f64], &mut [C64]) -> Result<()>;
+
+fn eigh_native(a: &[C64], n: usize, w: &mut [f64], v: &mut [C64]) -> Result<()> {
+    Eigh::new(n).run(a, w, v)
+}
 
 /// The owner's settings (`estimate_csm_espirit` keywords of the same names).
 #[derive(Clone, Copy, Debug)]
@@ -45,6 +62,7 @@ fn correlation(
     aw: usize,
     e: &Espirit,
     threads: usize,
+    (gram, calib_eigh): (Gram, CalibEigh),
 ) -> Result<(Vec<C64>, usize)> {
     let k = e.kernel_size;
     let (rows, cols) = ((ah + 1).saturating_sub(k), (aw + 1).saturating_sub(k));
@@ -70,7 +88,7 @@ fn correlation(
         }
     }
     let mut g = vec![C64::default(); u * u];
-    gram_threads(
+    gram(
         Planes::Complex(&at),
         (1, u, patches),
         0..patches,
@@ -81,7 +99,7 @@ fn correlation(
     )?;
     drop(at);
     let (mut lam, mut v) = (vec![0f64; u], vec![C64::default(); u * u]);
-    Eigh::new(u).run(&g, &mut lam, &mut v)?;
+    calib_eigh(&g, u, &mut lam, &mut v)?;
     let top = lam[u - 1];
     let kept = lam
         .iter()
@@ -115,15 +133,56 @@ fn correlation(
 
 /// `estimate_csm_espirit(kspace[None], C, ...)[0]` for `kspace` `(C, H, W)` (DC at the centre) with
 /// the ACS window `rows`, `cols`, into `maps` `(C, H, W)`. Returns the number of kept vectors.
-#[allow(clippy::too_many_arguments)]
+/// With the `mkl` feature the calibration eigh is MKL `zheevd` (and its Gram `zherk`); an
+/// unavailable MKL raises. The per-pixel eigh is hand-written in every build.
 pub fn espirit_threads(
     kspace: &[Complex<f32>],
-    (c, h, w): (usize, usize, usize),
-    rows: std::ops::Range<usize>,
-    cols: std::ops::Range<usize>,
+    shape: (usize, usize, usize),
+    rows: Range<usize>,
+    cols: Range<usize>,
     e: &Espirit,
     maps: &mut [Complex<f32>],
     threads: usize,
+) -> Result<usize> {
+    #[cfg(feature = "mkl")]
+    let solvers: (Gram, CalibEigh) = {
+        super::super::kernels::mkl::lib()?;
+        (gram_threads::<f32>, super::super::kernels::mkl::eigh::eigh)
+    };
+    #[cfg(not(feature = "mkl"))]
+    let solvers: (Gram, CalibEigh) = (gram_threads::<f32>, eigh_native);
+    espirit_with(kspace, shape, rows, cols, e, maps, threads, solvers)
+}
+
+/// [`espirit_threads`] on the hand-written Gram and eigh: the reference the MKL build is measured
+/// against until the owner re-pins its digests.
+#[cfg(feature = "mkl")]
+pub fn espirit_threads_native(
+    kspace: &[Complex<f32>],
+    shape: (usize, usize, usize),
+    rows: Range<usize>,
+    cols: Range<usize>,
+    e: &Espirit,
+    maps: &mut [Complex<f32>],
+    threads: usize,
+) -> Result<usize> {
+    let solvers: (Gram, CalibEigh) = (
+        super::super::kernels::linalg::gram::gram_threads_native::<f32>,
+        eigh_native,
+    );
+    espirit_with(kspace, shape, rows, cols, e, maps, threads, solvers)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn espirit_with(
+    kspace: &[Complex<f32>],
+    (c, h, w): (usize, usize, usize),
+    rows: Range<usize>,
+    cols: Range<usize>,
+    e: &Espirit,
+    maps: &mut [Complex<f32>],
+    threads: usize,
+    solvers: (Gram, CalibEigh),
 ) -> Result<usize> {
     if kspace.len() != c * h * w || maps.len() != c * h * w || rows.end > h || cols.end > w {
         return Err(Error::Value(format!(
@@ -142,7 +201,7 @@ pub fn espirit_threads(
             acs.extend_from_slice(&kspace[(ch * h + y) * w..][cols.clone()]);
         }
     }
-    let (r, keep) = correlation(&acs, c, ah, aw, e, threads)?;
+    let (r, keep) = correlation(&acs, c, ah, aw, e, threads, solvers)?;
     let span = 2 * e.kernel_size - 1;
     let off = e.kernel_size as isize - 1;
     let tw = |q: usize, n: usize, d: usize| {

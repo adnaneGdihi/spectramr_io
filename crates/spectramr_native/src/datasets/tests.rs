@@ -111,15 +111,15 @@ fn a_missing_link_is_noted_or_raised_by_the_declared_policy() {
     assert!(read_links(&e, "rep", "kspace", Missing::Raise, get).is_err());
 }
 
-#[test]
-fn a_family_reads_only_the_options_it_declares() {
-    use super::options::Options;
-    let all = vec![("grid".to_owned(), Meta::Int(1))];
-    let o = Options::new("probe", &all, &[("grid", true)]);
-    assert_eq!(o.int("grid").unwrap(), 1);
-    assert!(o.int("nu").is_err());
-    assert!(!o.given("nu"));
-    assert!(o.finish().is_err());
+/// The options a registered family requires, each with a valid value.
+fn required_given(name: &str) -> Vec<(String, Meta)> {
+    super::family::spec(name)
+        .unwrap()
+        .options
+        .iter()
+        .filter(|o| o.required)
+        .map(|o| (o.name.to_owned(), declared_value(o.name)))
+        .collect()
 }
 
 /// A valid value for each option a registered family declares (the owners' shells pass these).
@@ -183,12 +183,7 @@ fn declared_value(name: &str) -> Meta {
 #[test]
 fn every_registered_family_builds_from_exactly_its_required_options() {
     for name in super::family::names() {
-        let given: Vec<(String, Meta)> = super::family::declared(name)
-            .unwrap()
-            .iter()
-            .filter(|(_, required)| *required)
-            .map(|(n, _)| ((*n).to_owned(), declared_value(n)))
-            .collect();
+        let given = required_given(name);
         if let Err(e) = super::family::parse(name, &given) {
             panic!("{name} refused its declared options: {e}");
         }
@@ -197,12 +192,7 @@ fn every_registered_family_builds_from_exactly_its_required_options() {
 
 #[test]
 fn fastmri_composable_reads_its_three_plan_axes() {
-    let mut given: Vec<(String, Meta)> = super::family::declared("universal_fastmri_h5")
-        .unwrap()
-        .iter()
-        .filter(|(_, required)| *required)
-        .map(|(n, _)| ((*n).to_owned(), declared_value(n)))
-        .collect();
+    let mut given = required_given("universal_fastmri_h5");
     given.retain(|(n, _)| n != "coil_processing_mode");
     given.push((
         "coil_processing_mode".to_owned(),

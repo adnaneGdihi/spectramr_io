@@ -68,13 +68,14 @@ pub fn plane_table() -> Vec<Row> {
         out.push(served("collate", s, None));
     }
     for f in family::names() {
-        let decl = family::declared(f).expect("a registered family declares its options");
+        let spec = family::spec(f).expect("a registered family declares its options");
         out.push(Row {
-            options: Some(decl.iter().map(|(n, _)| (*n).to_owned()).collect()),
-            required: decl
+            options: Some(spec.names().into_iter().map(str::to_owned).collect()),
+            required: spec
+                .options
                 .iter()
-                .filter(|(_, req)| *req)
-                .map(|(n, _)| (*n).to_owned())
+                .filter(|o| o.required)
+                .map(|o| o.name.to_owned())
                 .collect(),
             ..served("dataset", f, None)
         });
