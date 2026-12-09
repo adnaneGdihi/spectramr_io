@@ -44,8 +44,18 @@ use super::{Applied, C32, Ctx};
 
 const TWO_PI: f32 = std::f64::consts::TAU as f32;
 
-pub(super) fn stimulated_echo(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let (amp, shift) = (ctx.opt("max_amp", 0.4)?, ctx.opt("max_shift_px", 6.0)?);
+super::op::numbers!(Complex StimulatedEcho = "stimulated_echo" by stimulated_echo { max_amp = 0.4, max_shift_px = 6.0 });
+super::op::numbers!(Complex IqGhost = "iq_ghost" by iq_ghost { max_dc_offset = 0.2, max_iq_imbalance = 0.35 });
+super::op::numbers!(Complex Concomitant = "concomitant_phase" by concomitant {
+    b0_T = 0.3,
+    max_gradient_mT_per_m = 30.0,
+    voxel_size_mm = 1.0,
+    duration_ms = 5.0,
+});
+super::op::numbers!(Complex GradientDelay = "gradient_delay" by gradient_delay { max_delay_dwell = 0.5 });
+
+fn stimulated_echo(o: &StimulatedEcho, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (amp, shift) = (o.max_amp, o.max_shift_px);
     let u = ctx.draw("rand", Kind::Uniform, 1, 1)?;
     let a = (ctx.theta * amp) as f32;
     if a == 0.0 {
@@ -61,11 +71,8 @@ pub(super) fn stimulated_echo(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     through_kspace(ctx, buf, Mul::Complex(&m), Per::Line)
 }
 
-pub(super) fn iq_ghost(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let (dc_max, iq_max) = (
-        ctx.opt("max_dc_offset", 0.2)?,
-        ctx.opt("max_iq_imbalance", 0.35)?,
-    );
+fn iq_ghost(o: &IqGhost, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (dc_max, iq_max) = (o.max_dc_offset, o.max_iq_imbalance);
     let u = ctx.draw("rand", Kind::Uniform, 1, 2)?;
     let mut r = [0f32; 2];
     u.fill(0, &mut r)?;
@@ -104,10 +111,10 @@ pub(super) fn iq_ghost(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     Ok(Applied::Done)
 }
 
-pub(super) fn concomitant(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let b0 = ctx.opt("b0_T", 0.3)?;
-    let g = ctx.theta * ctx.opt("max_gradient_mT_per_m", 30.0)?;
-    let (voxel, dur) = (ctx.opt("voxel_size_mm", 1.0)?, ctx.opt("duration_ms", 5.0)?);
+fn concomitant(o: &Concomitant, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let b0 = o.b0_T;
+    let g = ctx.theta * o.max_gradient_mT_per_m;
+    let (voxel, dur) = (o.voxel_size_mm, o.duration_ms);
     if b0 <= 0.0 || b0.is_nan() {
         return Err(Error::Value(format!("b0_T must be > 0; got {b0:?}.")));
     }
@@ -144,10 +151,10 @@ pub(super) fn eddy(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     through_kspace(ctx, buf, Mul::Complex(&m), Per::Line)
 }
 
-pub(super) fn gradient_delay(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+fn gradient_delay(o: &GradientDelay, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     // The owner takes the geometry's voxel size and does not read it; required as every voxel op.
     voxel_mm(ctx, "gradient_delay")?;
-    let max = ctx.opt("max_delay_dwell", 0.5)?;
+    let max = o.max_delay_dwell;
     if max.is_nan() || max < 0.0 {
         return Err(Error::Value(format!(
             "max_delay_dwell must be >= 0, got {max:?}"
