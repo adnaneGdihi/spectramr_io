@@ -14,6 +14,8 @@ pub const CBWR_SUCCESS: c_int = 0;
 pub const ROW_MAJOR: c_int = 101;
 pub const NO_TRANS: c_int = 111;
 pub const LOWER: c_int = 122;
+/// `LAPACK_ROW_MAJOR` of `mkl_lapacke.h` (the CBLAS value).
+pub const LAPACK_ROW_MAJOR: c_int = 101;
 
 type SetLayer = unsafe extern "C" fn(c_int) -> c_int;
 type Cbwr = unsafe extern "C" fn(c_int) -> c_int;
@@ -33,10 +35,35 @@ pub type Zherk = unsafe extern "C" fn(
     c_int,
 );
 
+/// `cblas_cgemm` / `cblas_zgemm(layout, transa, transb, m, n, k, alpha, a, lda, b, ldb, beta, c,
+/// ldc)`, LP64 integers; `alpha` and `beta` point to one complex value of the matrices' precision.
+pub type Gemm = unsafe extern "C" fn(
+    c_int,
+    c_int,
+    c_int,
+    c_int,
+    c_int,
+    c_int,
+    *const c_void,
+    *const c_void,
+    c_int,
+    *const c_void,
+    c_int,
+    *const c_void,
+    *mut c_void,
+    c_int,
+);
+/// `LAPACKE_zheevd(matrix_layout, jobz, uplo, n, a, lda, w) -> info`, LP64 integers.
+pub type Heevd =
+    unsafe extern "C" fn(c_int, c_char, c_char, c_int, *mut c_void, c_int, *mut f64) -> c_int;
+
 /// An opened, initialised MKL. The handle is never closed: the pointers live as long as the
 /// process.
 pub struct Mkl {
     pub zherk: Zherk,
+    pub cgemm: Gemm,
+    pub zgemm: Gemm,
+    pub zheevd: Heevd,
     cbwr_get: Cbwr,
     pub path: String,
     pub version: String,
@@ -96,7 +123,8 @@ pub fn load(path: &str) -> Result<Mkl, String> {
     if h.is_null() {
         return Err(format!("cannot open {path}: {}", dl_error()));
     }
-    // SAFETY: each type matches the prototype in `mkl_service.h` / `mkl_cblas.h` (2025.1).
+    // SAFETY: each type matches the prototype in `mkl_service.h` / `mkl_cblas.h` /
+    // `mkl_lapacke.h` (2025.1).
     unsafe {
         let set_interface: SetLayer = sym(h, path, "MKL_Set_Interface_Layer")?;
         let set_threading: SetLayer = sym(h, path, "MKL_Set_Threading_Layer")?;
@@ -104,6 +132,9 @@ pub fn load(path: &str) -> Result<Mkl, String> {
         let cbwr_get: Cbwr = sym(h, path, "MKL_CBWR_Get")?;
         let version: Version = sym(h, path, "MKL_Get_Version_String")?;
         let zherk: Zherk = sym(h, path, "cblas_zherk")?;
+        let cgemm: Gemm = sym(h, path, "cblas_cgemm")?;
+        let zgemm: Gemm = sym(h, path, "cblas_zgemm")?;
+        let zheevd: Heevd = sym(h, path, "LAPACKE_zheevd")?;
         expect(
             "the LP64 interface",
             set_interface(INTERFACE_LP64),
@@ -128,6 +159,9 @@ pub fn load(path: &str) -> Result<Mkl, String> {
             .to_owned();
         Ok(Mkl {
             zherk,
+            cgemm,
+            zgemm,
+            zheevd,
             cbwr_get,
             path: path.to_owned(),
             version,

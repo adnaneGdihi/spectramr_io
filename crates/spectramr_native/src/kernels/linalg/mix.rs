@@ -47,7 +47,9 @@ enum Seg<'a, T> {
 }
 
 /// `y = M x` for `x` `(pre, C, post)`, `m` `(K, C)` shared or `(pre, K, C)` per slice
-/// (`per_slice`), into `y` `(pre, K, post)` of the same layout as `x`.
+/// (`per_slice`), into `y` `(pre, K, post)` of the same layout as `x`. With the `mkl` feature each
+/// fixed column block is one MKL `cgemm` (`zgemm` for float64, `mkl::mix`) and an unavailable MKL
+/// raises; the hand-written tiles stay the default build's.
 pub fn mix_threads<T: Real>(
     m: &[Complex<T>],
     per_slice: bool,
@@ -57,7 +59,42 @@ pub fn mix_threads<T: Real>(
     y: PlanesMut<'_, T>,
     threads: usize,
 ) -> Result<()> {
-    let (pre, c, post) = shape;
+    #[cfg(feature = "mkl")]
+    {
+        super::super::mkl::lib()?;
+        if !check(m, per_slice, &x, shape, k, &y)? {
+            return Ok(());
+        }
+        super::super::mkl::mix::mix(m, per_slice, x, shape, k, y, threads)
+    }
+    #[cfg(not(feature = "mkl"))]
+    mix_native(m, per_slice, x, shape, k, y, threads)
+}
+
+/// [`mix_threads`] on the hand-written tiles: the reference the MKL build is measured against
+/// until the owner re-pins its digests.
+#[cfg(feature = "mkl")]
+pub fn mix_threads_native<T: Real>(
+    m: &[Complex<T>],
+    per_slice: bool,
+    x: Planes<'_, T>,
+    shape: (usize, usize, usize),
+    k: usize,
+    y: PlanesMut<'_, T>,
+    threads: usize,
+) -> Result<()> {
+    mix_native(m, per_slice, x, shape, k, y, threads)
+}
+
+/// Shapes and layouts; `false` when there is nothing to compute.
+fn check<T>(
+    m: &[Complex<T>],
+    per_slice: bool,
+    x: &Planes<'_, T>,
+    (pre, c, post): (usize, usize, usize),
+    k: usize,
+    y: &PlanesMut<'_, T>,
+) -> Result<bool> {
     x.check(pre, c, post)?;
     y.check(pre, k, post)?;
     if m.len() != if per_slice { pre * k * c } else { k * c } {
@@ -72,14 +109,27 @@ pub fn mix_threads<T: Real>(
         )));
     }
     if matches!(
-        (&x, &y),
+        (x, y),
         (Planes::Complex(_), PlanesMut::Pairs(_)) | (Planes::Pairs(_), PlanesMut::Complex(_))
     ) {
         return Err(Error::Value("mix: input and output layouts differ".into()));
     }
-    if pre == 0 || k == 0 || post == 0 {
+    Ok(pre != 0 && k != 0 && post != 0)
+}
+
+fn mix_native<T: Real>(
+    m: &[Complex<T>],
+    per_slice: bool,
+    x: Planes<'_, T>,
+    shape: (usize, usize, usize),
+    k: usize,
+    y: PlanesMut<'_, T>,
+    threads: usize,
+) -> Result<()> {
+    if !check(m, per_slice, &x, shape, k, &y)? {
         return Ok(());
     }
+    let (pre, c, post) = shape;
     let bytes = pre * (c + k) * post * 2 * std::mem::size_of::<T>();
     let t = scoped_par::threads_for(bytes, threads);
     let span = post.div_ceil(t).div_ceil(TILE).max(1) * TILE;

@@ -95,5 +95,6 @@ pub fn copy<'py>(
     let attrs = copier.call_method1("deepcopy", (slf.getattr("__dict__")?, &memo))?;
     new.getattr("__dict__")?.call_method1("update", (attrs,))?;
     new.get().set_draws(slf.get().draws());
+    new.get().put_links(slf.get().links());
     Ok(new.into_any())
 }

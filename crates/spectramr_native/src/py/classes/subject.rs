@@ -5,19 +5,25 @@
 //! history (`applied_transforms`) is a list in `__dict__`. `draws` counts the random draws made
 //! on this subject, so each draw of a chain gets its own stream key; it travels with copies and
 //! pickles. `_plane_copy` is the copy the transform protocol makes: images copy-on-write
-//! (`shared`) or deep, metadata deep-copied through one memo.
+//! (`shared`) or deep, metadata deep-copied through one memo. `links` are the dataset item's
+//! declared aliases (`collate::links`), which the collate reads; they travel with copies, not
+//! with pickles.
 
+use super::super::super::collate::links::{self, Links};
+use super::super::plane::err;
 use super::image::ImageCore;
 use super::subject_geom;
 use super::subject_items::{self, check_name, images};
 use pyo3::exceptions::{PyAttributeError, PyKeyError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple, PyType};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[pyclass(name = "SubjectCore", module = "spectramr_native", subclass, extends = PyDict, frozen)]
 pub struct SubjectCore {
     pub(super) draws: AtomicU64,
+    links: Mutex<Links>,
 }
 
 pub fn dict<'a, 'py>(slf: &'a Bound<'py, SubjectCore>) -> PyResult<&'a Bound<'py, PyDict>> {
@@ -31,6 +37,7 @@ impl SubjectCore {
     fn new(_args: &Bound<'_, PyTuple>, _kwargs: Option<&Bound<'_, PyDict>>) -> Self {
         SubjectCore {
             draws: AtomicU64::new(0),
+            links: Mutex::new(Links::new()),
         }
     }
 
@@ -238,6 +245,25 @@ impl SubjectCore {
         self.draws.store(n, Ordering::Relaxed)
     }
 
+    /// The declared aliases `(name, of)`: `name` serves the image `of` again.
+    #[getter]
+    fn _plane_links(&self) -> Links {
+        self.links()
+    }
+
+    /// Checked against the subject's keys (`collate::links::check`) before they are kept.
+    #[setter(_plane_links)]
+    fn set_plane_links(slf: &Bound<'_, Self>, value: Links) -> PyResult<()> {
+        let keys: Vec<String> = dict(slf)?
+            .keys()
+            .iter()
+            .filter_map(|k| k.extract().ok())
+            .collect();
+        links::check(&value, &keys).map_err(err)?;
+        slf.get().put_links(value);
+        Ok(())
+    }
+
     /// A copy for the transform protocol: images copy-on-write (`deep=False`) or with their own
     /// data, every other value deep-copied through `memo`.
     #[pyo3(signature = (deep, memo=None))]
@@ -290,5 +316,14 @@ impl SubjectCore {
 
     pub fn draws(&self) -> u64 {
         self.draws.load(Ordering::Relaxed)
+    }
+
+    pub fn links(&self) -> Links {
+        self.links.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    /// Unchecked: for a copy of a subject whose links were checked.
+    pub fn put_links(&self, value: Links) {
+        *self.links.lock().unwrap_or_else(|p| p.into_inner()) = value;
     }
 }
