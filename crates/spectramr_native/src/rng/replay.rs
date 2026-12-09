@@ -68,14 +68,19 @@ impl Replay {
         Ok(())
     }
 
-    /// The injected value of `(op, role)`, once: marked consumed, so a second ask finds nothing.
-    pub(super) fn take(&mut self, op: &str, role: &str) -> Option<&Meta> {
-        let s = self
-            .slots
-            .iter_mut()
-            .find(|s| !s.used && s.op == op && s.role == role)?;
+    /// The injected value of `(op, role)`, once: marked consumed; a second ask is refused.
+    pub(super) fn take(&mut self, op: &str, role: &str) -> Result<Option<&Meta>, Refusal> {
+        let Some(s) = self.slots.iter_mut().find(|s| s.op == op && s.role == role) else {
+            return Ok(None);
+        };
+        if s.used {
+            return Err(fault(ReplayFault::Reused {
+                op: op.to_owned(),
+                role: role.to_owned(),
+            }));
+        }
         s.used = true;
-        Some(&s.value)
+        Ok(Some(&s.value))
     }
 
     /// Refuses, naming each, the injected values nobody consumed.

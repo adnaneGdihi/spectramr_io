@@ -20,6 +20,8 @@ pub enum ReplayFault {
     },
     /// `(op, role)` is injected twice.
     Duplicate { op: String, role: String },
+    /// `(op, role)` is asked for again after its value was consumed.
+    Reused { op: String, role: String },
     /// Injected values the call never consumed, as `(op, role)`.
     Unconsumed { names: Vec<(String, String)> },
 }
@@ -39,6 +41,12 @@ impl fmt::Display for ReplayFault {
             ),
             ReplayFault::Duplicate { op, role } => {
                 write!(f, "injected draw {op}.{role} is given twice")
+            }
+            ReplayFault::Reused { op, role } => {
+                write!(
+                    f,
+                    "injected draw {op}.{role} was already consumed by the call"
+                )
             }
             ReplayFault::Unconsumed { names } => {
                 let all: Vec<String> = names.iter().map(|(o, r)| format!("{o}.{r}")).collect();

@@ -48,10 +48,13 @@ impl DrawScope {
 
     /// The value injected for draw `role` of `op`, standing for the draw `seed(op)` would take:
     /// the counter advances by one when it is found, so both branches leave it in the same place.
-    pub fn replayed(&mut self, op: &str, role: &str) -> Option<&Meta> {
-        let value = self.replay.take(op, role)?;
+    /// Asking again for a consumed value is refused, never answered with `None`.
+    pub fn replayed(&mut self, op: &str, role: &str) -> Result<Option<&Meta>> {
+        let Some(value) = self.replay.take(op, role)? else {
+            return Ok(None);
+        };
         self.draws += 1;
-        Some(value)
+        Ok(Some(value))
     }
 
     /// The end of the call: refuses the injected values nobody consumed.

@@ -33,7 +33,10 @@ fn injected(values: &[(&str, &str)]) -> Replay {
 fn an_injected_value_nobody_consumed_is_refused_by_name() {
     let mut s =
         DrawScope::new(key(), 0).with_replay(injected(&[("Noise", "sigma"), ("Noise", "seed")]));
-    assert_eq!(s.replayed("Noise", "sigma"), Some(&Meta::Float(0.5)));
+    assert_eq!(
+        s.replayed("Noise", "sigma").unwrap(),
+        Some(&Meta::Float(0.5))
+    );
     let want = Refusal::Replay(ReplayFault::Unconsumed {
         names: vec![("Noise".into(), "seed".into())],
     });
@@ -44,7 +47,10 @@ fn an_injected_value_nobody_consumed_is_refused_by_name() {
         }
         other => panic!("{other:?}"),
     }
-    assert_eq!(s.replayed("Noise", "seed"), Some(&Meta::Float(0.5)));
+    assert_eq!(
+        s.replayed("Noise", "seed").unwrap(),
+        Some(&Meta::Float(0.5))
+    );
     s.finish().unwrap();
 }
 
@@ -92,10 +98,23 @@ fn a_duplicate_injection_is_refused() {
 }
 
 #[test]
-fn a_consumed_value_serves_one_draw() {
+fn asking_again_for_a_consumed_value_is_refused_not_answered_with_none() {
     let mut s = DrawScope::new(key(), 0).with_replay(injected(&[("Noise", "sigma")]));
-    assert!(s.replayed("Noise", "sigma").is_some());
-    assert!(s.replayed("Noise", "sigma").is_none());
+    assert!(s.replayed("Noise", "sigma").unwrap().is_some());
+    let want = ReplayFault::Reused {
+        op: "Noise".into(),
+        role: "sigma".into(),
+    };
+    match s.replayed("Noise", "sigma") {
+        Err(Error::Value(t)) => {
+            assert_eq!(t, Refusal::Replay(want).to_string());
+            assert_eq!(
+                t,
+                "injected draw Noise.sigma was already consumed by the call"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
     assert_eq!(s.draws, 1);
 }
 
@@ -107,7 +126,7 @@ fn consuming_a_replayed_value_leaves_the_counter_where_a_fresh_draw_does() {
 
     // replayed first, fresh second: the fresh draw is the all-fresh run's second.
     let mut s = DrawScope::new(key(), 0).with_replay(injected(&[("Noise", "sigma")]));
-    assert!(s.replayed("Noise", "sigma").is_some());
+    assert!(s.replayed("Noise", "sigma").unwrap().is_some());
     assert_eq!(s.draws, 1);
     assert_eq!(s.seed("Noise").unwrap(), a1);
     assert_eq!(s.draws, fresh.draws);
@@ -115,14 +134,14 @@ fn consuming_a_replayed_value_leaves_the_counter_where_a_fresh_draw_does() {
     // fresh first, replayed second: the fresh draw is the all-fresh run's first.
     let mut s = DrawScope::new(key(), 0).with_replay(injected(&[("Noise", "sigma")]));
     assert_eq!(s.seed("Noise").unwrap(), a0);
-    assert!(s.replayed("Noise", "sigma").is_some());
+    assert!(s.replayed("Noise", "sigma").unwrap().is_some());
     assert_eq!(s.draws, fresh.draws);
 }
 
 #[test]
 fn a_draw_that_is_not_injected_stays_fresh_and_advances_once() {
     let mut s = DrawScope::new(key(), 4).with_replay(injected(&[("Noise", "sigma")]));
-    assert!(s.replayed("Noise", "seed").is_none());
+    assert!(s.replayed("Noise", "seed").unwrap().is_none());
     assert_eq!(s.draws, 4);
     s.seed("Noise").unwrap();
     assert_eq!(s.draws, 5);
@@ -131,7 +150,7 @@ fn a_draw_that_is_not_injected_stays_fresh_and_advances_once() {
 #[test]
 fn a_replayed_value_needs_no_scope() {
     let mut s = DrawScope::new(Err(Missing::Scope), 0).with_replay(injected(&[("Flip", "axes")]));
-    assert!(s.replayed("Flip", "axes").is_some());
+    assert!(s.replayed("Flip", "axes").unwrap().is_some());
     assert_eq!(s.draws, 1);
     assert!(s.seed("Flip").is_err());
 }
