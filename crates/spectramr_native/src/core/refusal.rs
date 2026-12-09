@@ -4,6 +4,7 @@
 
 use super::error::Error;
 use super::names::List;
+use super::refusal_replay::ReplayFault;
 use std::fmt;
 
 /// The Python exception a refusal raises.
@@ -77,6 +78,8 @@ pub enum Refusal {
     /// `TypeError`: the call needs Python inputs the shell did not give `kind`; a chain mount runs
     /// the member as a Python step instead.
     NeedsPython { kind: String },
+    /// `ValueError`: an injected draw the replay store refuses (unknown, duplicate, unconsumed).
+    Replay(ReplayFault),
     /// A text a parity test pins, in the exception class its owner raises.
     Owner { class: Class, text: String },
 }
@@ -122,9 +125,10 @@ impl Refusal {
 
     pub fn class(&self) -> Class {
         match self {
-            Refusal::UnknownName { .. } | Refusal::Option { .. } | Refusal::Shape { .. } => {
-                Class::Value
-            }
+            Refusal::UnknownName { .. }
+            | Refusal::Option { .. }
+            | Refusal::Shape { .. }
+            | Refusal::Replay(_) => Class::Value,
             Refusal::Dtype { .. } | Refusal::NeedsPython { .. } => Class::Type,
             Refusal::NotPorted { .. } => Class::NotImplemented,
             Refusal::NoScope { .. } | Refusal::NoSeed { .. } => Class::Runtime,
@@ -189,6 +193,7 @@ impl fmt::Display for Refusal {
             Refusal::NeedsPython { kind } => {
                 write!(f, "{kind}: its Python inputs were not given to the stage")
             }
+            Refusal::Replay(fault) => fault.fmt(f),
             Refusal::Owner { text, .. } => f.write_str(text),
         }
     }
@@ -254,6 +259,13 @@ pub fn samples() -> Vec<(String, Refusal)> {
                 got: vec![2, 3],
                 want: vec![3, 2],
             },
+        ),
+        (
+            "Replay".to_owned(),
+            Refusal::Replay(ReplayFault::Duplicate {
+                op: "Noise".into(),
+                role: "sigma".into(),
+            }),
         ),
     ];
     all.extend(classes.iter().map(|&c| {

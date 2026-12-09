@@ -39,6 +39,11 @@ const EXPECTED: [(&str, &str, &str); 8] = [
         "ValueError",
         "out has shape [2, 3], the result is [3, 2]",
     ),
+    (
+        "Replay",
+        "ValueError",
+        "injected draw Noise.sigma is given twice",
+    ),
 ];
 
 #[test]

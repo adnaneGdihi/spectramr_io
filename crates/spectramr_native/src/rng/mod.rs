@@ -15,6 +15,7 @@
 pub mod draw;
 pub mod id;
 pub mod normal;
+pub mod replay;
 pub mod scope;
 pub mod seed;
 pub mod stream;
@@ -30,5 +31,7 @@ mod seed_golden_tests;
 mod tests;
 #[cfg(test)]
 mod tests_dist;
+#[cfg(test)]
+mod tests_replay;
 #[cfg(test)]
 mod tests_tokens;

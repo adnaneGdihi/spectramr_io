@@ -15,6 +15,7 @@ DOCUMENTED = {
     "NoSeed": "RuntimeError",
     "NeedsPython": "TypeError",
     "Shape": "ValueError",
+    "Replay": "ValueError",
     "Owner:OSError": "OSError",
     "Owner:ValueError": "ValueError",
     "Owner:IndexError": "IndexError",
