@@ -9,7 +9,7 @@
 //! containers, and steps whose work is Python by design.
 
 use super::super::core::refusal::Refusal;
-use super::super::sample::args::{Args, Opt, Spec};
+use super::super::sample::args::{Args, Opt, Spec, unknown_option};
 use super::project::acquired::AcquiredMeasurement as Acquired;
 use super::project::bookkeeping::EnsureSpatialConsistency as SpatialConsistency;
 use super::project::bookkeeping::{
@@ -75,6 +75,20 @@ pub struct Built {
     pub spec: &'static Spec,
     pub make: Build,
     pub from: Source,
+}
+
+impl Built {
+    /// Refuses, by name, a call value this build does not read. A build from the shell alone
+    /// (`Op`) reads none; the other sources pass call values to `Args`, which refuses unknown ones.
+    pub fn refuse_call_values<'k>(
+        &self,
+        mut names: impl Iterator<Item = &'k str>,
+    ) -> Result<(), Refusal> {
+        match (self.from, names.next()) {
+            (Source::Op, Some(k)) => Err(unknown_option(self.spec.name, k, &[])),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// The spec of a stage that reads no option.
