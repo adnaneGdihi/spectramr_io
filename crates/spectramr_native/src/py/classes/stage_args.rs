@@ -9,20 +9,17 @@
 use super::super::super::sample::args::Args;
 use super::super::super::sample::subject::Meta;
 use super::super::super::transforms::stage::Stage;
-use super::super::super::transforms::stage::artifacts::{
-    Ghosting, RandomGhosting, RandomSpike, Spike,
-};
-use super::super::super::transforms::stage::filters::{Blur, RandomBlur, RescaleIntensity};
-use super::super::super::transforms::stage::gamma_bias::Channels;
+use super::super::super::transforms::stage::artifacts::RandomGhosting;
+use super::super::super::transforms::stage::filters::RescaleIntensity;
 use super::super::super::transforms::stage::intensity::ZNormalization;
 use super::super::super::transforms::stage_kinds::{Built, Source, StageKind as K, row};
 use super::super::plane::err;
 use super::meta_py::meta_in;
 use super::stage_args_spatial as spatial;
-use super::stages::{Plan, masks, over, per_image, select};
+use super::stages::{Plan, masks, over, select};
 use pyo3::exceptions::{PyKeyError, PyTypeError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyString};
+use pyo3::types::{PyDict, PyString};
 
 pub fn range(v: &Bound<'_, PyAny>) -> PyResult<(f64, f64)> {
     v.extract()
@@ -35,39 +32,6 @@ pub fn int(v: &Bound<'_, PyAny>) -> PyResult<i64> {
         .getattr("int")?
         .call1((v,))?
         .extract()
-}
-
-/// A number, or the floats of an iterable (not a string), as `to_tuple` reads it.
-fn channels(v: &Bound<'_, PyAny>) -> PyResult<Channels> {
-    if v.is_instance_of::<PyString>() || v.is_instance_of::<PyBytes>() || v.try_iter().is_err() {
-        return Ok(Channels::One(v.extract()?));
-    }
-    Ok(Channels::Each(floats(v)?))
-}
-
-pub fn floats(v: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> {
-    v.try_iter()?.map(|x| x?.extract::<f64>()).collect()
-}
-
-fn opt_float(v: &Bound<'_, PyAny>) -> PyResult<Option<f64>> {
-    if v.is_none() {
-        Ok(None)
-    } else {
-        Ok(Some(v.extract()?))
-    }
-}
-
-/// `np.asarray(v).astype(float64).reshape(-1, 3)` as rows; none when `len(v) == 0`.
-fn rows(v: &Bound<'_, PyAny>) -> PyResult<Vec<[f64; 3]>> {
-    let np = v.py().import("numpy")?;
-    let a = np.call_method1("asarray", (v,))?;
-    if a.len()? == 0 {
-        return Ok(Vec::new());
-    }
-    let f = a
-        .call_method1("astype", (np.getattr("float64")?,))?
-        .call_method1("reshape", (-1, 3))?;
-    f.call_method0("tolist")?.extract()
 }
 
 /// The options of a build as `Meta`; a value with no `Meta` form is refused by its option name.
@@ -126,7 +90,6 @@ pub fn stage<'py>(
     }
     let sk = r.kind;
     let record = op.getattr("parse_input")?.is_truthy()?;
-    let invert = || -> PyResult<bool> { op.getattr("invert_transform")?.is_truthy() };
     let s: Box<dyn Stage> = match sk {
         K::ZNormalization | K::RescaleIntensity => {
             let masks = match over(o, "masks")? {
@@ -157,25 +120,6 @@ pub fn stage<'py>(
                 })
             }
         }
-        K::Blur => Box::new(Blur {
-            std: per_image(&op.getattr("std")?, |v| match channels(v)? {
-                Channels::One(x) => Ok(vec![x]),
-                Channels::Each(x) => Ok(x),
-            })?,
-            select: select(op)?,
-        }),
-        K::RandomBlur => Box::new(RandomBlur {
-            ranges: op.getattr("std_ranges")?.extract()?,
-            select: select(op)?,
-            record,
-        }),
-        K::Ghosting => Box::new(Ghosting {
-            num_ghosts: per_image(&op.getattr("num_ghosts")?, |v| Ok(int(v)? as u64))?,
-            axis: per_image(&op.getattr("axis")?, |v| Ok(int(v)? as u64))?,
-            intensity: per_image(&op.getattr("intensity")?, |v| v.extract())?,
-            restore: per_image(&op.getattr("restore")?, opt_float)?,
-            select: select(op)?,
-        }),
         K::RandomGhosting => {
             let mut axes = Vec::new();
             for a in op.getattr("axes")?.try_iter()? {
@@ -200,22 +144,6 @@ pub fn stage<'py>(
                 } else {
                     Some(range(&restore)?)
                 },
-                select: select(op)?,
-                record,
-            })
-        }
-        K::Spike => Box::new(Spike {
-            positions: per_image(&op.getattr("spikes_positions")?, rows)?,
-            intensity: per_image(&op.getattr("intensity")?, |v| v.extract())?,
-            invert: invert()?,
-            select: select(op)?,
-        }),
-        K::RandomSpike => {
-            let (lo, hi): (Bound<'_, PyAny>, Bound<'_, PyAny>) =
-                op.getattr("num_spikes_range")?.extract()?;
-            Box::new(RandomSpike {
-                num_spikes: (int(&lo)? as u64, int(&hi)? as u64),
-                intensity: range(&op.getattr("intensity_range")?)?,
                 select: select(op)?,
                 record,
             })
