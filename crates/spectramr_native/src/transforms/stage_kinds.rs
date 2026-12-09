@@ -193,7 +193,8 @@ stages! {
     "ResolutionDegradation" => ResolutionDegradation names ["fractions"],
     "SmartGeometricStandardization" => SmartGeometricStandardization,
     "Sim2RankDegradationTransform" => Sim2RankDegradation names ["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"],
-    "DigitalTwinDegradation" => DigitalTwinDegradation;
+    "DigitalTwinDegradation" => DigitalTwinDegradation,
+    "MetaTaskUndersample" => MetaTaskUndersample names ["acceleration"];
     "coil_whitening" => CoilWhitening,
     "svd_coil_compression" => SVDCoilCompressionOnInput,
     "complementary_rep_masking" => ComplementaryRepMasking,
