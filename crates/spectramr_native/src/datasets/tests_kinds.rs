@@ -201,3 +201,24 @@ fn dicom_series_refuses_a_nifti_file_at_build() {
     let mut dicom = vec![Entry::new("/x/series_dir".into(), None)];
     f.derive(&mut dicom).unwrap();
 }
+
+#[test]
+fn universal_nifti_refuses_a_dicom_file_at_build_so_dicom_has_one_reader() {
+    for name in ["universal_nifti", "volume"] {
+        let o = match name {
+            "volume" => with(&[("layout", Meta::Str("universal".into()))], pc()),
+            _ => pc(),
+        };
+        let f = family::parse(name, &o).unwrap();
+        let mut paired = Entry::new("/x/a.nii".into(), None);
+        paired.links.push(("target".into(), "/x/series_dir".into()));
+        for e in [Entry::new("/x/s1.dcm".into(), None), paired] {
+            let Err(Error::Value(text)) = f.derive(&mut [e]) else {
+                panic!("{name}: a DICOM path must raise at build");
+            };
+            assert!(text.contains("is dicom_series"), "{text}");
+        }
+        let mut nifti = vec![Entry::new("/x/a.NII.GZ".into(), None)];
+        f.derive(&mut nifti).unwrap();
+    }
+}

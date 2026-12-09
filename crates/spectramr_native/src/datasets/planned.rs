@@ -43,6 +43,10 @@ pub const UNIVERSAL_NIFTI: Planned = Planned {
             "file_format",
             "a {value} file under io_strategy='nifti' (only .nii and .nii.gz are read)",
         ),
+        (
+            "mixed_formats",
+            "NIfTI and DICOM files in one index under io_strategy='nifti'",
+        ),
     ],
 };
 
