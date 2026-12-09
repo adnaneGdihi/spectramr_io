@@ -81,6 +81,7 @@ pub mod specs_synth;
 pub mod steps;
 pub mod synthetic;
 pub mod universal_dicom;
+pub mod universal_image;
 pub mod unpaired;
 
 #[cfg(test)]

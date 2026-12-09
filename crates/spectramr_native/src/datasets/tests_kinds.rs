@@ -193,11 +193,41 @@ fn a_missing_member_option_is_refused_under_the_old_name_and_the_kind() {
 #[test]
 fn dicom_series_refuses_a_nifti_file_at_build() {
     let f = family::parse("dicom_series", &pc()).unwrap();
-    let mut entries = vec![Entry::new("/x/a.nii.gz".into(), None)];
-    let Err(Error::Value(text)) = f.derive(&mut entries) else {
-        panic!("a NIfTI file under dicom_series must raise");
-    };
-    assert!(text.contains("is NIfTI"), "{text}");
+    let mut paired = Entry::new("/x/series_dir".into(), None);
+    paired.links.push(("target".into(), "/x/b.NII".into()));
+    for e in [Entry::new("/x/a.nii.gz".into(), None), paired] {
+        let Err(Error::Value(text)) = f.derive(&mut [e]) else {
+            panic!("a NIfTI primary or target under dicom_series must raise");
+        };
+        assert!(
+            text.contains("is NIfTI (planned refusal nifti_files"),
+            "{text}"
+        );
+    }
     let mut dicom = vec![Entry::new("/x/series_dir".into(), None)];
+    dicom[0]
+        .links
+        .push(("target".into(), "/x/other_dir".into()));
     f.derive(&mut dicom).unwrap();
+}
+
+#[test]
+fn universal_nifti_refuses_a_dicom_file_at_build_so_dicom_has_one_reader() {
+    for name in ["universal_nifti", "volume"] {
+        let o = match name {
+            "volume" => with(&[("layout", Meta::Str("universal".into()))], pc()),
+            _ => pc(),
+        };
+        let f = family::parse(name, &o).unwrap();
+        let mut paired = Entry::new("/x/a.nii".into(), None);
+        paired.links.push(("target".into(), "/x/series_dir".into()));
+        for e in [Entry::new("/x/s1.dcm".into(), None), paired] {
+            let Err(Error::Value(text)) = f.derive(&mut [e]) else {
+                panic!("{name}: a DICOM path must raise at build");
+            };
+            assert!(text.contains("planned refusal dicom_files"), "{text}");
+        }
+        let mut nifti = vec![Entry::new("/x/a.NII.GZ".into(), None)];
+        f.derive(&mut nifti).unwrap();
+    }
 }
