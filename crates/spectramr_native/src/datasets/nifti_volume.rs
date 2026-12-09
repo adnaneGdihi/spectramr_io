@@ -291,10 +291,9 @@ impl NiftiImages {
 impl Family for NiftiImages {
     fn parse(o: &Options<'_>) -> Result<Self> {
         let layout = o.text("layout")?;
-        let contrast = match layout {
-            "contrast" => Some(o.flag("skip_nan_samples")?),
-            _ => None,
-        };
+        let contrast = (layout == "contrast")
+            .then(|| o.flag("skip_nan_samples"))
+            .transpose()?;
         Ok(NiftiImages {
             plan: o.precision()?,
             shape: Shape::of(layout),
