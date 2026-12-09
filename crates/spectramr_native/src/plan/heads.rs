@@ -13,7 +13,7 @@ use super::super::datasets::heads::{Given, Head};
 use super::super::datasets::item::Item;
 use super::super::datasets::sources::{self, Source};
 use super::super::sample::Meta;
-use super::super::sample::args::Args;
+use super::super::sample::args::{Args, Spec};
 use super::super::transforms::stage::{Stage, StageCtx};
 use super::super::transforms::stage_kinds::row;
 
@@ -99,6 +99,11 @@ pub fn item_at(
     let mut item = family.item_at(index, i, key)?;
     heads.apply(&mut item, key)?;
     Ok(item)
+}
+
+/// The spec a head stage `name` is built with, or None for a name no stage serves.
+pub fn stage_spec(name: &str) -> Option<&'static Spec> {
+    row(name).map(|r| r.build.spec)
 }
 
 /// A head of a row in `rows` that names no stage `STAGES` serves, as `(source, stage)`.

@@ -82,12 +82,10 @@ pub fn plane_table() -> Vec<Row> {
     }
     for f in family::names() {
         for h in family::head(f).expect("a registered family declares its heads") {
-            let mapped = h.options.iter().map(|o| o.1).collect::<Vec<_>>();
-            out.push(served(
-                "head",
-                &format!("{f}/{}", h.stage),
-                Some(owned(&mapped)),
-            ));
+            // Mapped index options by name, pinned ones as `option=value`.
+            let mut mapped: Vec<String> = h.options.iter().map(|o| o.1.to_owned()).collect();
+            mapped.extend(h.fixed.iter().map(|(k, v)| format!("{k}={}", v.repr())));
+            out.push(served("head", &format!("{f}/{}", h.stage), Some(mapped)));
         }
     }
     for l in degrade::listing() {

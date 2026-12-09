@@ -1,12 +1,13 @@
 //! `heads::split` and `heads_fault`, each rule with a planted violation: a per-arm `head.` option
 //! forwarded under the stage's name, an index option only a head reads kept from the family, a
 //! `head.` option for an undeclared stage and a malformed one raising at index build naming the
-//! source and the stage, and a row declaring a stage or a mapped option twice.
+//! source and the stage, a pinned option given first and refused per arm, and a row declaring a
+//! stage or an option twice.
 
 use super::super::core::error::Error;
 use super::super::sample::Meta;
 use super::super::sample::args::{Spec, Ty};
-use super::heads::{Head, heads_fault, split};
+use super::heads::{Fixed, Head, heads_fault, split};
 use super::options::req;
 use super::sources::{SOURCES, table_fault};
 
@@ -18,10 +19,12 @@ static PROBE: Spec = Spec {
 const HEADS: &[Head] = &[
     Head {
         stage: "ZNormalization",
+        fixed: &[],
         options: &[("masked", "znorm_masked")],
     },
     Head {
         stage: "Fit",
+        fixed: &[],
         options: &[("size", "shared")],
     },
 ];
@@ -98,6 +101,7 @@ fn a_row_declaring_a_head_twice_is_a_table_fault() {
     );
     let mapped = [Head {
         stage: "Fit",
+        fixed: &[],
         options: &[("size", "a"), ("size", "b")],
     }];
     let fault = heads_fault("probe", &mapped).unwrap();
@@ -107,4 +111,62 @@ fn a_row_declaring_a_head_twice_is_a_table_fault() {
     );
     assert_eq!(heads_fault("probe", HEADS), None);
     assert_eq!(table_fault(SOURCES), None);
+}
+
+const PINNED: &[Head] = &[Head {
+    stage: "ZNormalization",
+    options: &[("masked", "znorm_masked")],
+    fixed: &[("exclude", Fixed::None), ("include", Fixed::Texts(&["t1"]))],
+}];
+
+#[test]
+fn a_pinned_option_is_given_first_and_stays_out_of_the_index_options() {
+    let options = given(&[
+        ("n", Meta::Int(1)),
+        ("shared", Meta::Int(8)),
+        ("znorm_masked", Meta::Bool(false)),
+    ]);
+    let (family, heads) = split("probe", &PROBE, PINNED, &options).unwrap();
+    assert_eq!(
+        family,
+        given(&[("n", Meta::Int(1)), ("shared", Meta::Int(8))])
+    );
+    let include = Meta::List(vec![Meta::Str("t1".into())]);
+    assert_eq!(
+        heads[0].1,
+        given(&[
+            ("exclude", Meta::None),
+            ("include", include),
+            ("masked", Meta::Bool(false))
+        ])
+    );
+}
+
+#[test]
+fn a_per_arm_option_colliding_with_a_pinned_one_is_refused() {
+    let options = given(&[("head.ZNormalization.include", Meta::None)]);
+    let Err(Error::Value(text)) = split("probe", &PROBE, PINNED, &options) else {
+        panic!("a per-arm option naming a pinned one must raise a ValueError")
+    };
+    assert!(
+        text.contains("dataset \"probe\" head stage \"ZNormalization\" pins option \"include\""),
+        "{text}"
+    );
+}
+
+#[test]
+fn an_option_both_mapped_and_pinned_is_a_table_fault() {
+    let both = [Head {
+        stage: "ZNormalization",
+        options: &[("masked", "znorm_masked")],
+        fixed: &[("masked", Fixed::Bool(true))],
+    }];
+    let fault = heads_fault("probe", &both).unwrap();
+    assert!(
+        fault.contains("maps head option \"masked\" of \"ZNormalization\" twice"),
+        "{fault}"
+    );
+    assert_eq!(heads_fault("probe", PINNED), None);
+    assert_eq!(Fixed::Texts(&["a", "b"]).repr(), "['a', 'b']");
+    assert_eq!(Fixed::Float(1.0).repr(), "1.0");
 }
