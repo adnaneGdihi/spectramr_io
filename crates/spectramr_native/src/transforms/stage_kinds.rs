@@ -14,6 +14,11 @@ use super::project::bookkeeping::{
     KSpaceToInput, NoOp, RefuseSpatialAugmentationOfPaddedSlice, StampAcquiredExtent,
     SyncSubjectAttributes,
 };
+use super::project::checks::{
+    AcquiredMeasurementCheck, CoilDropoutCheck, NoiseGateTransformCheck, OptionCheck,
+    PhaseResidualTransformCheck, PhysicsSynchronizationCheck, ResolutionDegradationCheck,
+    RetrospectiveImageUndersamplingCheck,
+};
 use super::project::kept::KeptMeasurementCheck;
 use super::project::resample_ref::ResampleToReference;
 use super::stage::artifacts::{Ghosting, RandomSpike, Spike};
@@ -49,6 +54,12 @@ pub static NO_OPTIONS: Spec = Spec {
     options: &[],
 };
 
+/// A row's constructor check: the options it lists and the rule over them.
+pub struct Check {
+    pub spec: &'static Spec,
+    pub run: fn(&Args<'_>) -> Result<(), Refusal>,
+}
+
 /// One name the plane serves.
 pub struct Row {
     pub name: &'static str,
@@ -56,6 +67,8 @@ pub struct Row {
     /// The options the name lists in `plane_table()`; None where no check names them.
     pub spec: Option<&'static Spec>,
     pub build: Option<Built>,
+    /// The rule over the options a shell's constructor gives, run before the shell builds.
+    pub check: Option<Check>,
 }
 
 /// `$name => $kind` rows, each with `names [..]` (options listed, none read by a typed build),
@@ -80,8 +93,9 @@ macro_rules! stages {
                 kind: StageKind::$kind,
                 spec: stages!(@spec $name $( $form $spec )?),
                 build: stages!(@build $( $form $spec )?),
+                check: stages!(@check $( $form $spec )?),
             }, )*
-            $( Row { name: $alias, kind: StageKind::$akind, spec: None, build: None }, )*
+            $( Row { name: $alias, kind: StageKind::$akind, spec: None, build: None, check: None }, )*
         ];
     };
     (@spec $name:tt) => { None };
@@ -90,9 +104,11 @@ macro_rules! stages {
     };
     (@spec $name:tt built $ty:ty) => { Some(&<$ty as StageSpec>::SPEC) };
     (@spec $name:tt shell $ty:ty) => { None };
+    (@spec $name:tt check $ty:ty) => { Some(&<$ty as OptionCheck>::SPEC) };
     (@spec $name:tt unit $t:tt) => { None };
     (@build) => { None };
     (@build names $o:tt) => { None };
+    (@build check $ty:ty) => { None };
     (@build built $ty:ty) => { stages!(@make Overrides $ty) };
     (@build shell $ty:ty) => { stages!(@make Op $ty) };
     (@build unit $t:tt) => {
@@ -102,6 +118,11 @@ macro_rules! stages {
             from: Source::Nothing,
         })
     };
+    (@check) => { None };
+    (@check check $ty:ty) => {
+        Some(Check { spec: &<$ty as OptionCheck>::SPEC, run: <$ty as OptionCheck>::run })
+    };
+    (@check $f:ident $t:tt) => { None };
     (@make $from:ident $ty:ty) => {
         Some(Built {
             spec: &<$ty as StageSpec>::SPEC,
@@ -145,19 +166,19 @@ stages! {
     "_KSpaceToInputTransform" => KSpaceToInputTransform unit KSpaceToInput,
     "EnsureSpatialConsistency" => EnsureSpatialConsistency,
     "CoilSubset" => CoilSubset names ["keep", "reference"],
-    "CoilDropout" => CoilDropout names ["probability", "min_coils"],
+    "CoilDropout" => CoilDropout check CoilDropoutCheck,
     "CoilWhitening" => CoilWhitening names ["source", "dataset_type", "m4raw"],
     "CoilCombineTransform" => CoilCombineTransform names ["method", "keys", "sensitivity_key", "channel_groups"],
     "ImageNormalizationTransform" => ImageNormalizationTransform,
     "KSpaceNormalizationTransform" => KSpaceNormalizationTransform,
-    "NoiseGateTransform" => NoiseGateTransform names ["keys", "threshold_percentile", "mask_value"],
-    "RetrospectiveImageUndersampling" => RetrospectiveImageUndersampling names ["acceleration", "center_fraction", "mask_type", "image_key", "target_key"],
-    "AcquiredMeasurement" => AcquiredMeasurement names ["phase_encode_axis"],
+    "NoiseGateTransform" => NoiseGateTransform check NoiseGateTransformCheck,
+    "RetrospectiveImageUndersampling" => RetrospectiveImageUndersampling check RetrospectiveImageUndersamplingCheck,
+    "AcquiredMeasurement" => AcquiredMeasurement check AcquiredMeasurementCheck,
     "ESPIRiTSensitivityTransform" => ESPIRiTSensitivityTransform names ["acs_size", "kernel_size", "eigen_threshold", "keys", "strict", "cache_max_mb", "loader_chain"],
     "KeptMeasurementCheck" => KeptMeasurementCheck unit KeptMeasurementCheck,
     "KSpaceTruncation" => KSpaceTruncation,
     "PhysicsInformedMasking" => PhysicsInformedMasking,
-    "PhysicsSynchronization" => PhysicsSynchronization names ["source_key", "kspace_key", "fft_norm"],
+    "PhysicsSynchronization" => PhysicsSynchronization check PhysicsSynchronizationCheck,
     "ScoutAcquisitionTransform" => ScoutAcquisitionTransform names ["scout_resolution", "domain", "keys"],
     "SVDCoilCompressionOnInput" => SVDCoilCompressionOnInput names ["num_virtual_coils", "calibration_lines", "basis_solver"],
     "ComplementaryRepMasking" => ComplementaryRepMasking names ["acceleration", "center_fraction", "mode", "seed", "pattern"],
@@ -188,9 +209,9 @@ stages! {
     "RandomMotionBlur" => RandomMotionBlur,
     "HomomorphicBiasFieldDecomposition" => HomomorphicBiasFieldDecomposition names ["smoothness", "kernel_size"],
     "HomomorphicBiasFieldCorrection" => HomomorphicBiasFieldCorrection names ["smoothness", "kernel_size", "foreground_fraction"],
-    "PhaseResidualTransform" => PhaseResidualTransform names ["kernel_size", "keys", "output_key"],
+    "PhaseResidualTransform" => PhaseResidualTransform check PhaseResidualTransformCheck,
     "SliceProfileTransform" => SliceProfileTransform names ["profile", "slice_thickness_mm", "kernel_length", "decimate", "z_axis", "keys"],
-    "ResolutionDegradation" => ResolutionDegradation names ["fractions"],
+    "ResolutionDegradation" => ResolutionDegradation check ResolutionDegradationCheck,
     "SmartGeometricStandardization" => SmartGeometricStandardization,
     "Sim2RankDegradationTransform" => Sim2RankDegradation names ["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"],
     "DigitalTwinDegradation" => DigitalTwinDegradation;

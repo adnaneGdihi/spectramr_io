@@ -3,15 +3,13 @@
 //! unknown option name is refused.
 
 use super::super::super::coils::compress::Solver;
-use super::super::super::coils::dropout::{
-    keep_error, keep_ok, min_coils_error, min_coils_ok, probability_error, probability_ok,
-};
-use super::super::super::sample::args::{Spec, unknown_option};
+use super::super::super::coils::dropout::{keep_error, keep_ok};
+use super::super::super::sample::args::{Args, Spec, unknown_option};
 use super::super::super::sample::pyrepr;
 use super::super::super::transforms::project::slice_profile::Profile;
-use super::super::super::transforms::stage_kinds::{StageKind as K, checked, spec};
+use super::super::super::transforms::stage_kinds::{Check, StageKind as K, checked, row, spec};
 use super::super::plane::{err, refuse_unknown};
-use super::stage_args::int;
+use super::stage_args::{given_of, int};
 use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -37,34 +35,21 @@ pub(super) fn get<'py>(d: &Bound<'py, PyDict>, k: &str) -> PyResult<Bound<'py, P
         .ok_or_else(|| PyKeyError::new_err(k.to_owned()))
 }
 
+/// Runs a row's check over the options a shell gave.
+fn check_options(c: &Check, options: &Bound<'_, PyDict>) -> PyResult<()> {
+    let given = given_of(options)?;
+    let args = Args::new(c.spec, &given).map_err(|r| err(r.into()))?;
+    (c.run)(&args).map_err(|r| err(r.into()))
+}
+
 /// The owner constructor's checks of `kind`'s `options` (unknown options refused).
 #[pyfunction]
 fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> {
+    if let Some(c) = row(kind).and_then(|r| r.check.as_ref()) {
+        return check_options(c, options);
+    }
     let builtins = options.py().import("builtins")?;
     match checked(kind) {
-        Some(K::AcquiredMeasurement) => {
-            knobs(kind, options)?;
-            let pe = get(options, "phase_encode_axis")?;
-            if !pyo3::types::PyTuple::new(options.py(), [-1i64, -2])?.contains(&pe)? {
-                return Err(PyValueError::new_err(format!(
-                    "input_sampling='acquired' with data.coils.keep_measurement reads the mask \
-                     off the file along the phase-encode axis; declare \
-                     data.acquisition.phase_encode_axis (-1 or -2), got {}.",
-                    pe.repr()?
-                )));
-            }
-        }
-        Some(K::CoilDropout) => {
-            knobs(kind, options)?;
-            let (p, m) = (get(options, "probability")?, get(options, "min_coils")?);
-            let pf: f64 = builtins.getattr("float")?.call1((&p,))?.extract()?;
-            if !probability_ok(pf) {
-                return Err(err(probability_error(&p.str()?.to_string())));
-            }
-            if !min_coils_ok(i128::from(int(&m)?)) {
-                return Err(err(min_coils_error(&m.str()?.to_string())));
-            }
-        }
         Some(K::CoilSubset) => {
             knobs(kind, options)?;
             let keep = get(options, "keep")?;
@@ -85,32 +70,6 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
                 return Err(PyValueError::new_err(format!(
                     "coil_subset reference must be one of ['full', 'subset'], got {}.",
                     reference.repr()?
-                )));
-            }
-        }
-        Some(K::PhaseResidualTransform) => {
-            knobs(kind, options)?;
-            let k = get(options, "kernel_size")?;
-            if k.lt(1)? || k.rem(2)?.eq(0)? {
-                return Err(PyValueError::new_err(format!(
-                    "kernel_size must be a positive odd integer; got {}",
-                    k.str()?
-                )));
-            }
-        }
-        Some(K::ResolutionDegradation) => {
-            knobs(kind, options)?;
-            let fr = get(options, "fractions")?;
-            let float = builtins.getattr("float")?;
-            let mut bad = !fr.is_truthy()?;
-            for f in fr.try_iter()? {
-                let v: f64 = float.call1((f?,))?.extract()?;
-                bad |= !(v > 0.0 && v <= 1.0);
-            }
-            if bad {
-                return Err(PyValueError::new_err(format!(
-                    "fractions must be a non-empty list in (0, 1], got {}.",
-                    builtins.getattr("list")?.call1((fr,))?.repr()?
                 )));
             }
         }
@@ -215,48 +174,6 @@ fn plane_project_check(kind: &str, options: &Bound<'_, PyDict>) -> PyResult<()> 
                     "channel_groups={} is implemented for method='rss_image' only, got method={}.",
                     groups.str()?,
                     method.repr()?
-                )));
-            }
-        }
-        Some(K::NoiseGateTransform) => {
-            knobs(kind, options)?;
-            if !get(options, "keys")?.is_truthy()? {
-                return Err(PyValueError::new_err(
-                    "NoiseGateTransform needs at least one image key to gate.",
-                ));
-            }
-        }
-        Some(K::PhysicsSynchronization) => {
-            knobs(kind, options)?;
-            let norm = get(options, "fft_norm")?;
-            if !norm.eq("ortho")? {
-                return Err(PyValueError::new_err(format!(
-                    "PhysicsSynchronization.fft_norm must be 'ortho' — fft2c from \
-                     infrastructure.physics.fft_ops is always ortho-normalised; got {}. \
-                     (CLAUDE.md pitfall #15)",
-                    norm.repr()?
-                )));
-            }
-            if !get(options, "source_key")?.is_truthy()? {
-                return Err(PyValueError::new_err(
-                    "PhysicsSynchronization needs an explicit source_key.",
-                ));
-            }
-        }
-        Some(K::RetrospectiveImageUndersampling) => {
-            knobs(kind, options)?;
-            let r = get(options, "acceleration")?;
-            if r.lt(1.0)? {
-                return Err(PyValueError::new_err(format!(
-                    "acceleration must be >= 1, got {}",
-                    r.str()?
-                )));
-            }
-            let cf = get(options, "center_fraction")?;
-            if !(cf.gt(0.0)? && cf.le(1.0)?) {
-                return Err(PyValueError::new_err(format!(
-                    "center_fraction must be in (0, 1], got {}",
-                    cf.str()?
                 )));
             }
         }
