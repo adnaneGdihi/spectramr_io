@@ -1917,7 +1917,7 @@ the owner, items match (bitwise where no FFT or phase rotation runs), and the dr
 (`test_m4raw_draw.py`). Indexing outside a `draw_scope` raises under `random`; the plane loader
 and queue open one per sample, a torch `DataLoader` does not. Targets: `complex_mean`
 (sequential sum times `1/n`, bitwise torch's `mean(0)`), `phase_aligned_mean` and `rep_pair`
-(`nex::phase_align`, the angle summed in float64), `same_repetition`, leave-one-out with the
+(`kernels::repetition::phase_align`, the angle summed in float64), `same_repetition`, leave-one-out with the
 owner's fallback and refusal texts, the partial-load warning and the unreadable-group
 `RuntimeError` texts. A drawn `input_repetition` is served as above (row 16). Parity: 11 option sets x
 group/slice records, bitwise without a phase rotation or `rss`, otherwise allclose at
@@ -2075,7 +2075,7 @@ each `rep` link read whole and held complex (`held_kspace`, which is `kspace_to_
 rule), a coil-less `(S, H, W)` file given one coil, another rank refused with the owner's text;
 the shape most repetitions share (`_select_consistent_reps`' ranking, first seen on ties), the
 others dropped with the owner's warning; each kept repetition phase-aligned onto the first and
-averaged (`nex::phase_aligned_mean`, new beside `phase_align` and `mean`). `KspaceVolumeDataset`
+averaged (`kernels::repetition::phase_aligned_mean`, run by the head stage `RepetitionAverage`). `KspaceVolumeDataset`
 serves that merge per content key as `kspace` `(S, C, H, W)` and `n_reps`; ESPIRiT, SENSE and the
 p99 stay the owner's torch code. Equivalence: the merge allclose at `2e-5 * max|want|` in single
 and double precision (the inner products are float64 sums where the owner sums in the data's

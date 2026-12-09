@@ -171,7 +171,7 @@ fn member_fault(r: &Source) -> Option<String> {
     ))
 }
 
-/// The member of a kind row `options` pick, or `alias` fixes.
+/// The member of a kind row `options` pick (`By::picked`, the family's own rule), or `alias` fixes.
 fn picked<'o>(
     source: &Source,
     alias: Option<&'static Alias>,
@@ -180,10 +180,7 @@ fn picked<'o>(
     match (alias, source.make) {
         (Some(a), _) => Some(a.member),
         (None, One(_)) => None,
-        (None, Make::By(by)) => options.iter().find_map(|(k, v)| match v {
-            Meta::Str(s) if k == by.option => Some(s.as_str()),
-            _ => None,
-        }),
+        (None, Make::By(by)) => by.picked(options),
     }
 }
 

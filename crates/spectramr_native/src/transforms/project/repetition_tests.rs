@@ -1,6 +1,6 @@
 //! `RepetitionAverage`: built from its row, it merges to the kernels' bytes in both modes and in
 //! both complex widths; each refusal (unknown mode, missing count, uneven stack, image domain,
-//! real dtype) has a planted violation.
+//! real dtype, a stack not of rank 4) has a planted violation.
 
 use super::super::super::super::core::dtype::as_bytes;
 use super::super::super::super::kernels::math::Real;
@@ -143,4 +143,16 @@ fn each_unservable_subject_raises() {
     let mut s = subject(real, Domain::KSpace, Meta::Int(3));
     let err = run(&*stage, &mut s).expect_err("a real stack is refused");
     assert!(err.contains("held as float32"), "{err}");
+}
+
+#[test]
+fn a_stack_that_is_not_rank_four_is_refused() {
+    // An image is always 4-D, so the plant goes to the merge itself.
+    let flat: Vec<Complex<f32>> = reps::<f32>(3).concat();
+    let x = Array::owned(&[6, 3, 2], flat).unwrap();
+    let err = super::merged::<f32>(&x, 3, super::Merge::PhaseAligned).expect_err("rank 3");
+    assert!(
+        err.to_string().contains("needs a (N*S, C, H, W) k-space"),
+        "{err}"
+    );
 }

@@ -95,11 +95,12 @@ where
 
 impl Stage for RepetitionAverage {
     fn apply(&self, s: &mut Subject<'_>, _ctx: &mut StageCtx) -> Result<()> {
-        let n = match s.get(&self.count) {
-            Some(Entry::Meta(Meta::Int(n))) => usize::try_from(*n).ok().filter(|&n| n > 0),
-            _ => None,
-        }
-        .ok_or_else(|| {
+        let stamp = if let Some(Entry::Meta(Meta::Int(n))) = s.get(&self.count) {
+            usize::try_from(*n).ok().filter(|&n| n > 0)
+        } else {
+            None
+        };
+        let n = stamp.ok_or_else(|| {
             Error::Value(format!(
                 "RepetitionAverage: {:?} must be a positive int stamp",
                 self.count
