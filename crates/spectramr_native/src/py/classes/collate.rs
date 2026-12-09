@@ -47,10 +47,13 @@ fn reads(t: &Bound<'_, PyAny>) -> PyResult<Reads> {
 
 /// The `data` tensor of a sample's image `key`, if it holds one.
 fn image_data<'py>(s: &Bound<'py, PyAny>, key: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
-    let Ok(Some(v)) = s.cast::<PyDict>().map(|d| d.get_item(key)) else {
+    let Ok(d) = s.cast::<PyDict>() else {
         return Ok(None);
     };
-    let Ok(image) = v?.cast_into::<PyDict>() else {
+    let Some(v) = d.get_item(key)? else {
+        return Ok(None);
+    };
+    let Ok(image) = v.cast_into::<PyDict>() else {
         return Ok(None);
     };
     let tensor = torch(s.py())?.getattr("Tensor")?;
