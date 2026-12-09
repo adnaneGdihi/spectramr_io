@@ -43,6 +43,7 @@ fn check_out(out: &Bound<'_, PyAny>, want: &[usize]) -> PyResult<()> {
 /// TorchIO `(C, W, H, D)` <-> canonical `(S, C, PE, RO)` with the declared phase-encode axis.
 #[pyfunction]
 #[pyo3(signature = (x, out, src, dst, pe_axis))]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn layout_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -140,6 +141,7 @@ fn complex_to_channel_stacked_into(
 
 /// `channel_stacked_to_complex(x)` into a complex `out`.
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn channel_stacked_to_complex_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -158,6 +160,7 @@ fn channel_stacked_to_complex_into(
 
 /// `encodings._to_channels_first` of an on-disk array (2-D to 5-D) into a `(C, X, Y, Z)` out.
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn channels_first_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -173,6 +176,7 @@ fn channels_first_into(
 
 /// `{spacing, origin, orientation}` of an affine, as `Image` derives them.
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn geometry_of<'py>(
     py: Python<'py>,
     affine: PyReadonlyArray2<'py, f64>,
@@ -200,6 +204,7 @@ const KINDS: Names<Kind> = Names::pairs(
 
 #[pyfunction]
 #[pyo3(signature = (x, affine=None, kind="intensity", domain="image"))]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn image_info<'py>(
     py: Python<'py>,
     x: &Bound<'py, PyAny>,
@@ -237,10 +242,16 @@ fn image_info<'py>(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(layout_into, m)?)?;
     m.add_function(wrap_pyfunction!(complex_to_channel_stacked_into, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(channel_stacked_to_complex_into, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(channels_first_into, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(geometry_of, m)?)?;
-    m.add_function(wrap_pyfunction!(image_info, m)?)
+    #[cfg(feature = "parity")]
+    m.add_function(wrap_pyfunction!(image_info, m)?)?;
+    Ok(())
 }

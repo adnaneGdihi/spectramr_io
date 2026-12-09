@@ -186,12 +186,14 @@ fn degrade_into(
 
 /// The call seed `derive_seed(master, "degradation_axis", (scope,))` of `(source, axis)`.
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn degrade_seed(source: &str, axis: &str, master_seed: i128) -> PyResult<u64> {
     degrade::axis_seed(Source::parse(source).map_err(err)?, axis, master_seed).map_err(err)
 }
 
 /// Every `(source, axis, status)`, status `"ported"` or `"refused"`.
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn degrade_table() -> Vec<(&'static str, &'static str, String)> {
     [Source::Registry, Source::Core, Source::Twin]
         .into_iter()
@@ -212,6 +214,7 @@ fn degrade_table() -> Vec<(&'static str, &'static str, String)> {
 /// mirrors (`twin_kwargs.rs`; a test compares them with the live twin).
 #[pyfunction]
 #[allow(clippy::type_complexity)]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn degrade_twin_defaults() -> (
     HashMap<&'static str, f64>,
     HashMap<&'static str, String>,
@@ -229,7 +232,11 @@ fn degrade_twin_defaults() -> (
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(degrade_into, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(degrade_seed, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(degrade_twin_defaults, m)?)?;
-    m.add_function(wrap_pyfunction!(degrade_table, m)?)
+    #[cfg(feature = "parity")]
+    m.add_function(wrap_pyfunction!(degrade_table, m)?)?;
+    Ok(())
 }
