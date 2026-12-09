@@ -12,8 +12,8 @@
 //! Differences: libm `cos`/`sin`/`exp` where torch uses SLEEF, and plain sums where torch's
 //! `einsum`/`matmul` call sgemm, each up to an ulp or two (`gen_flow_golden.py` measures them).
 
-use super::super::kernels::math::pow_int;
-use super::super::masks::traj::linspace_f32;
+use super::super::math::linspace::linspace_f32;
+use super::super::math::pow_int;
 use num_complex::Complex;
 use std::f64::consts::PI;
 

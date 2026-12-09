@@ -1,9 +1,13 @@
 //! What `BurgersDataset` and `DarcyDataset` share (`pde_synthetic.py`): the random-field options,
-//! the item seed, the compute dtype, and the item: `input` and `target` images (identity affine)
-//! held as `plan.as_float`, `mri` a second image over the target's tensor, then the entry's stamps.
+//! the item seed and its noise draw, the compute dtype, and the item: `input` and `target` images
+//! (identity affine) held as `plan.as_float`, `mri` a second image over the target's tensor, then
+//! the entry's stamps. The field and the solves are `kernels::synth`'s.
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
+use super::super::kernels::fft::FftReal;
+use super::super::kernels::math::Real;
+use super::super::rng::{DrawId, Item as SeedItem};
 use super::super::sample::array::PlaneElem;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Subject};
@@ -55,6 +59,15 @@ impl Grf {
     pub fn double(&self, plan: &PrecisionPlan) -> bool {
         plan.float_dtype(DType::F32) == DType::F64
     }
+}
+
+/// `n` standard normals of item seed `seed` (`np.random.default_rng(seed).standard_normal`), the
+/// `pde_synthetic` stream rooted at the owner's seed, cast to `T`.
+pub fn noise<T: FftReal>(seed: i64, family: &str, n: usize) -> Result<Vec<T>> {
+    let s = DrawId::PdeNoise { family }.stream(SeedItem::Int(i128::from(seed)))?;
+    let mut z = vec![0.0f64; n];
+    s.fill_normal_f64(0, &mut z)?;
+    Ok(z.into_iter().map(<T as Real>::from_f64).collect())
 }
 
 /// The `(input, target)` vectors as arrays of `shape`.
@@ -128,4 +141,23 @@ pub fn pde_item_with(
         plain: Vec::new(),
         notes: Vec::new(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::rng::{Stream, derive_seed};
+    use super::*;
+
+    #[test]
+    fn the_noise_stream_is_keyed_seed_family() {
+        let mut z = vec![0.0f64; 5];
+        let key = derive_seed(
+            SeedItem::Int(-4),
+            "pde_synthetic",
+            &[SeedItem::Str("darcy")],
+        )
+        .unwrap();
+        Stream::from_seed(key).fill_normal_f64(0, &mut z).unwrap();
+        assert_eq!(noise::<f64>(-4, "darcy", 5).unwrap(), z);
+    }
 }

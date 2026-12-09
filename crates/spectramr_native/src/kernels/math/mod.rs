@@ -14,6 +14,7 @@ pub mod elem;
 pub mod elementwise;
 pub mod fill;
 pub mod gather;
+pub mod linspace;
 pub mod pad;
 pub mod permute;
 pub mod reduce;

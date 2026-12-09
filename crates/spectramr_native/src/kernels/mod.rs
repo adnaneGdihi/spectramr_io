@@ -14,6 +14,7 @@ pub mod norm;
 pub mod nufft;
 pub mod select;
 pub mod shift;
+pub mod synth;
 
 #[cfg(test)]
 mod tests_bloch;
