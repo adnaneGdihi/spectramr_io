@@ -3,8 +3,8 @@
 //! group and route; a rewritten file is estimated again.
 
 use super::super::core::dtype::DType;
+use super::super::core::dtype::as_bytes;
 use super::super::core::hdf5_writer::{Dataset, Storage, write};
-use super::super::core::reader::as_bytes;
 use super::super::core::strided::View;
 use super::super::sample::{Entry as Slot, Meta};
 use super::family::{Family, Key, Missing, declared};
