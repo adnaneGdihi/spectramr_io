@@ -15,16 +15,12 @@ fn every_name() -> impl Iterator<Item = &'static str> {
 #[test]
 fn names_are_unique_and_disjoint_from_trees_and_python_steps() {
     assert_eq!(repeated(every_name()), None);
-    assert_eq!(checked("CoilDropout"), Some(StageKind::CoilDropout));
+    assert!(row("CoilDropout").is_some_and(|r| r.check.is_some()));
     assert!(
         row("coil_whitening").is_none(),
         "a deleted alias is no stage name"
     );
-    assert_eq!(
-        lookup("svd_coil_compression"),
-        Some(StageKind::SVDCoilCompressionOnInput)
-    );
-    assert_eq!(lookup("Compose"), None);
+    assert!(row("Compose").is_none());
 }
 
 #[test]
@@ -45,9 +41,8 @@ fn a_spec_carries_the_name_of_its_row() {
 
 #[test]
 fn a_unit_row_lists_no_options_and_a_built_row_lists_its_spec() {
-    let built: Vec<_> = STAGES.iter().filter(|r| r.build.is_some()).collect();
-    assert!(built.iter().any(|r| r.spec.is_none()));
-    assert!(built.iter().any(|r| r.spec.is_some()));
+    assert!(STAGES.iter().any(|r| r.spec.is_none()));
+    assert!(STAGES.iter().any(|r| r.spec.is_some()));
 }
 
 #[test]
@@ -60,28 +55,25 @@ fn a_stage_that_reads_no_option_refuses_one_that_is_given() {
     assert!(r.to_string().contains("probability"), "{r}");
 }
 
-/// The aliases whose class has no row with a build.
-fn unbuilt<'a>(aliases: &[(&'a str, &str)]) -> Vec<&'a str> {
-    aliases
-        .iter()
-        .filter(|(_, class)| row(class).is_none_or(|r| r.build.is_none()))
-        .map(|(alias, _)| *alias)
-        .collect()
+/// The names among `names` no row serves; a row always carries its build.
+fn without_a_build<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
+    names.into_iter().filter(|n| row(n).is_none()).collect()
 }
 
 #[test]
-fn an_alias_resolves_to_its_class_row_and_its_build() {
-    assert_eq!(unbuilt(&ALIASES), Vec::<&str>::new());
+fn every_listed_stage_and_alias_resolves_to_a_build() {
+    let listed = STAGES.iter().map(|r| r.name).chain(ALIASES.map(|(a, _)| a));
+    assert_eq!(without_a_build(listed), Vec::<&str>::new());
     for (alias, class) in ALIASES {
         assert!(
-            std::ptr::eq(row(alias).unwrap(), row(class).unwrap()),
+            std::ptr::eq(row(alias).expect(alias), row(class).expect(class)),
             "{alias}"
         );
     }
 }
 
 #[test]
-fn an_alias_to_a_missing_or_unbuilt_class_turns_the_check_red() {
-    let planted = [("to_nothing", "NoSuchClass"), ("to_a_container", "Compose")];
-    assert_eq!(unbuilt(&planted), vec!["to_nothing", "to_a_container"]);
+fn a_name_with_no_build_turns_the_check_red() {
+    let planted = ["NoSuchClass", "Compose", "Lambda"];
+    assert_eq!(without_a_build(planted), planted.to_vec());
 }

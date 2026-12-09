@@ -1,9 +1,7 @@
-//! The dispatch of stages, by the `StageKind` of `transforms/stage_kinds.rs`: a stock plane
-//! transform's attributes (or the `overrides` its Python `apply_transform` derived) -> its
-//! `transforms::stage`. None means the call needs Python inputs
-//! the transform must derive itself (it then runs as a Python step). The intensity operations
-//! are here. Each argument is read the way the
-//! operation's Python `apply_transform` read it (`int(...)`, `float(...)`, `to_tuple`).
+//! A stage from its row of `transforms/stage_kinds.rs`: the options its build reads (the
+//! transform's `_plane_options()`, the `overrides` its Python `apply_transform` derived, or both),
+//! split by the spec into values and resources, then made. None means the call needs Python
+//! inputs the transform must derive itself (it then runs as a Python step).
 //! Peak memory: the stage arguments (mask tensors are borrowed, not copied).
 
 use super::super::super::core::refusal::Refusal;
@@ -15,7 +13,6 @@ use super::super::plane::err;
 use super::core_handles::handle_of;
 use super::lift_entries::borrow_tensor;
 use super::meta_py::meta_in;
-use super::stage_args_project as project;
 use super::stages::{Plan, masks};
 use pyo3::exceptions::{PyKeyError, PyTypeError};
 use pyo3::prelude::*;
@@ -187,8 +184,5 @@ pub fn stage<'py>(
             "no plane stage is registered as {kind:?}"
         )));
     };
-    if let Some(b) = &r.build {
-        return built(kind, b, op, o, plan);
-    }
-    project::stage(kind, r.kind, op, o, plan).map(Some)
+    built(kind, &r.build, op, o, plan)
 }

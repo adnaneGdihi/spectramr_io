@@ -12,7 +12,7 @@ const PLANTED: &str = "planted_call_value";
 fn every_row_with_a_build_refuses_a_call_value_it_does_not_read() {
     let mut shell_rows = Vec::new();
     for r in STAGES {
-        let Some(b) = r.build.as_ref() else { continue };
+        let b = &r.build;
         let text = if b.from == Source::Op {
             shell_rows.push(r.name);
             assert!(

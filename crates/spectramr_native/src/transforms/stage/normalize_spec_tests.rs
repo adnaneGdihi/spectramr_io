@@ -17,7 +17,7 @@ fn mask() -> Res {
 
 fn build(masked: bool, res: Vec<(String, Res)>) -> Result<(), Refusal> {
     let b = row("ZNormalization")
-        .and_then(|r| r.build.as_ref())
+        .map(|r| &r.build)
         .expect("a built row");
     let given = vec![
         ("masked".to_owned(), Meta::Bool(masked)),
@@ -56,9 +56,7 @@ fn a_resource_of_the_wrong_type_or_name_is_refused_by_option_name() {
 
 #[test]
 fn masks_a_build_never_reads_are_refused_by_name() {
-    let b = row("ZNormalization")
-        .and_then(|r| r.build.as_ref())
-        .unwrap();
+    let b = row("ZNormalization").map(|r| &r.build).unwrap();
     let given = vec![
         ("masked".to_owned(), Meta::Bool(false)),
         ("include".to_owned(), Meta::None),

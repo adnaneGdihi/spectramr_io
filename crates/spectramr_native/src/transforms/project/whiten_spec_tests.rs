@@ -6,9 +6,7 @@ use super::super::super::super::sample::subject::Meta;
 use super::super::super::stage_kinds::row;
 
 fn build(cov: Meta, extra: Option<&str>) -> Result<(), String> {
-    let b = row("CoilWhitening")
-        .and_then(|r| r.build.as_ref())
-        .expect("a built row");
+    let b = row("CoilWhitening").map(|r| &r.build).expect("a built row");
     let mut given = vec![
         ("source".to_owned(), Meta::Str("committed".into())),
         ("committed_cov".to_owned(), cov),

@@ -32,5 +32,3 @@ mod testkit;
 mod tests;
 #[cfg(test)]
 mod tests_call_values;
-#[cfg(test)]
-mod tests_stage_arms;

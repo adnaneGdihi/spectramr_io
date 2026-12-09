@@ -22,12 +22,10 @@ mod meta_task_py;
 mod non_cartesian_py;
 mod ops;
 mod patches;
+mod project_check;
 mod queue;
 mod replay_py;
 mod stage_args;
-mod stage_args_project;
-mod stage_args_project_check;
-mod stage_args_project_e;
 mod stages;
 mod subject;
 mod subject_geom;
@@ -56,6 +54,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     meta_task_py::register(m)?;
     collate::register(m)?;
     item_pass::register(m)?;
-    stage_args_project_check::register(m)?;
+    project_check::register(m)?;
     draws::register(m)
 }

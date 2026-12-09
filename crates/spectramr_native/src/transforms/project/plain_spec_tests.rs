@@ -14,9 +14,7 @@ fn pairs(given: Vec<(&str, Meta)>) -> Vec<(String, Meta)> {
 }
 
 fn build(kind: &str, given: Vec<(&str, Meta)>) -> Result<(), String> {
-    let b = row(kind)
-        .and_then(|r| r.build.as_ref())
-        .expect("a built row");
+    let b = row(kind).map(|r| &r.build).expect("a built row");
     let given = pairs(given);
     let args = Args::new(b.spec, &given).map_err(|r| r.to_string())?;
     (b.make)(&args).map_err(|r| r.to_string())?;
@@ -163,7 +161,7 @@ fn the_smart_geometric_target_is_two_non_negative_ints_with_the_owner_text() {
 #[test]
 fn meta_task_reads_its_shell_alone_and_refuses_a_non_finite_acceleration() {
     let b = row("MetaTaskUndersample")
-        .and_then(|r| r.build.as_ref())
+        .map(|r| &r.build)
         .expect("a built row");
     assert_eq!(b.from, Source::OpOnly);
     let run = |v: Meta| build("MetaTaskUndersample", vec![("acceleration", v)]);
@@ -187,6 +185,6 @@ fn a_check_shell_row_lists_its_check_options_not_the_build_s() {
         let r = row(kind).expect("a row");
         let listed = r.spec.expect("a check spec").names();
         assert!(!listed.contains(&built_only), "{kind} lists {built_only}");
-        assert!(r.check.is_some() && r.build.is_some(), "{kind}");
+        assert!(r.check.is_some(), "{kind}");
     }
 }

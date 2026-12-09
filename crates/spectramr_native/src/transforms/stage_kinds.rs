@@ -1,12 +1,11 @@
-//! Every stage the plane builds from a transform object, declared once by `stages!` (the table is
-//! `stage_table.rs`): the name a class gives in `_plane_stage`, its `StageKind` and the options it
-//! serves. A plan's declared options outside the spec are refused, and a project
-//! shell's constructor check (`plane_project_check`) accepts no other name. A `built` row names a
-//! `StageSpec` whose `build(&Args)` makes the stage from its options alone; the other rows are
-//! still made from the transform's attributes by `py/classes/stage_args*`, which match on the
-//! row's `StageKind`. `plane_table()` lists the rows, so a name lives once. `TREES` and
-//! `PYTHON_STEPS` are the classes the tree builder (`py/classes/stages.rs`) hosts without a stage:
-//! containers, and steps whose work is Python by design.
+//! Every stage the plane builds from a transform object, declared once by `stages!` (the table
+//! is `stage_table.rs`): the name a class gives in `_plane_stage`, the options it lists and the
+//! build that makes it. A plan's declared options outside the spec are refused, and a project
+//! shell's constructor check (`plane_project_check`) accepts no other name. Every row has a
+//! build: the macro has no form without one, so such a row does not compile.
+//! `plane_table()` lists the rows, so a name lives once. `TREES` and `PYTHON_STEPS` are the
+//! classes the tree builder (`py/classes/stages.rs`) hosts without a stage: containers, and
+//! steps whose work is Python by design.
 
 use super::super::core::refusal::Refusal;
 use super::super::sample::args::{Args, Spec, unknown_option};
@@ -66,78 +65,54 @@ pub struct Check {
 /// One name the plane serves.
 pub struct Row {
     pub name: &'static str,
-    pub kind: StageKind,
     /// The options the name lists in `plane_table()`; None where no check names them.
     pub spec: Option<&'static Spec>,
-    pub build: Option<Built>,
+    pub build: Built,
     /// The rule over the options a shell's constructor gives, run before the shell builds.
     pub check: Option<Check>,
 }
 
-/// `$name => $kind` rows, each with `names [..]` (options listed, none read by a typed build),
+/// `$name => $form` rows, the form saying where the build's options come from and which it lists:
 /// `built $Type` (listed; built from the call's overrides), `shell $Type` (built from the
 /// transform's `_plane_options()`, not listed), `call $Type` (that map and the call's overrides),
 /// `check_shell`/`check_call ($Check, $Type)` (the constructor check's options listed; built as
 /// `shell`/`call`), `check_shell (C, B, sealed)` (a `check_shell` whose build refuses every
-/// override), `listed ([..], $Type)` (the constructor's options listed, built as `call`),
-/// `unit $Type` (reads no option, not listed) or nothing.
+/// override), `listed ([..], $Type)` (the constructor's options listed, built as `call`) or
+/// `unit $Type` (reads no option, not listed). There is no form without a build.
 macro_rules! stages {
-    (
-        $( $name:tt => $kind:ident $( $form:ident $spec:tt )? ),* $(,)?
-    ) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum StageKind { $( $kind ),* }
-
-        impl StageKind {
-            pub const ALL: &[StageKind] = &[ $( StageKind::$kind ),* ];
-        }
-
+    ( $( $name:tt => $form:ident $spec:tt ),* $(,)? ) => {
         pub const STAGES: &[Row] = &[
             $( Row {
                 name: $name,
-                kind: StageKind::$kind,
-                spec: stages!(@spec $name $( $form $spec )?),
-                build: stages!(@build $( $form $spec )?),
-                check: stages!(@check $( $form $spec )?),
+                spec: stages!(@spec $name $form $spec),
+                build: stages!(@build $form $spec),
+                check: stages!(@check $form $spec),
             }, )*
         ];
     };
-    (@spec $name:tt) => { None };
-    (@spec $name:tt names [ $( $o:literal ),* ]) => {
-        Some(&Spec { name: $name, options: &[ $( Opt::any($o) ),* ] })
-    };
     (@spec $name:tt built $ty:ty) => { Some(&<$ty as StageSpec>::SPEC) };
     (@spec $name:tt shell $ty:ty) => { None };
-    (@spec $name:tt check $ty:ty) => { Some(&<$ty as OptionCheck>::SPEC) };
+    (@spec $name:tt call $ty:ty) => { None };
+    (@spec $name:tt unit $t:tt) => { None };
     (@spec $name:tt check_shell ($c:ty, $b:ty, sealed)) => { Some(&<$c as OptionCheck>::SPEC) };
     (@spec $name:tt check_shell ($c:ty, $b:ty)) => { Some(&<$c as OptionCheck>::SPEC) };
     (@spec $name:tt check_call ($c:ty, $b:ty)) => { Some(&<$c as OptionCheck>::SPEC) };
     (@spec $name:tt listed ([ $( $o:literal ),* ], $b:ty)) => {
         Some(&Spec { name: $name, options: &[ $( Opt::any($o) ),* ] })
     };
-    (@spec $name:tt unit $t:tt) => { None };
-    (@build) => { None };
-    (@build names $o:tt) => { None };
-    (@build check $ty:ty) => { None };
+    (@build built $ty:ty) => { stages!(@make Overrides $ty) };
+    (@build shell $ty:ty) => { stages!(@make Op $ty) };
+    (@build call $ty:ty) => { stages!(@make OpAndOverrides $ty) };
     (@build check_shell ($c:ty, $b:ty, sealed)) => { stages!(@make OpOnly $b) };
     (@build check_shell ($c:ty, $b:ty)) => { stages!(@make Op $b) };
     (@build check_call ($c:ty, $b:ty)) => { stages!(@make OpAndOverrides $b) };
     (@build listed ($o:tt, $b:ty)) => { stages!(@make OpAndOverrides $b) };
-    (@build call $ty:ty) => { stages!(@make OpAndOverrides $ty) };
-    (@spec $name:tt call $ty:ty) => { None };
-    (@check call $ty:ty) => { None };
-    (@build built $ty:ty) => { stages!(@make Overrides $ty) };
-    (@build shell $ty:ty) => { stages!(@make Op $ty) };
     (@build unit $t:tt) => {
-        Some(Built {
+        Built {
             spec: &NO_OPTIONS,
             make: |_| Ok(Box::new($t) as Box<dyn Stage>),
             from: Source::Nothing,
-        })
-    };
-    (@check) => { None };
-    (@check check $ty:ty) => {
-        Some(Check { spec: &<$ty as OptionCheck>::SPEC, run: <$ty as OptionCheck>::run })
+        }
     };
     (@check check_shell ($c:ty, $b:ty, sealed)) => {
         Some(Check { spec: &<$c as OptionCheck>::SPEC, run: <$c as OptionCheck>::run })
@@ -150,18 +125,18 @@ macro_rules! stages {
     };
     (@check $f:ident $t:tt) => { None };
     (@make $from:ident $ty:ty) => {
-        Some(Built {
+        Built {
             spec: &<$ty as StageSpec>::SPEC,
             make: |a| Ok(Box::new(<$ty as StageSpec>::build(a)?) as Box<dyn Stage>),
             from: Source::$from,
-        })
+        }
     };
 }
 
 #[path = "stage_table.rs"]
 mod table;
 
-pub use table::{STAGES, StageKind};
+pub use table::STAGES;
 
 /// The containers whose members are stages of their own.
 pub const TREES: [&str; 3] = ["Compose", "OneOf", "TracedCompose"];
@@ -196,21 +171,6 @@ pub fn row(name: &str) -> Option<&'static Row> {
         .find(|(a, _)| *a == name)
         .map_or(name, |(_, class)| *class);
     STAGES.iter().find(|r| r.name == name)
-}
-
-/// The kind `name` names; None for a name no stage serves.
-pub fn lookup(name: &str) -> Option<StageKind> {
-    row(name).map(|r| r.kind)
-}
-
-/// The options `name`'s constructor check accepts; None for a kind with no declared check.
-pub fn spec(name: &str) -> Option<&'static Spec> {
-    row(name).and_then(|r| r.spec)
-}
-
-/// The kind of `name` when Rust checks its constructor's options.
-pub fn checked(name: &str) -> Option<StageKind> {
-    spec(name).and(lookup(name))
 }
 
 /// The first of `names` that an earlier one already named.

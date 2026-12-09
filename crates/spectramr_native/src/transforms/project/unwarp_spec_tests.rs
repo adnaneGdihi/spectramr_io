@@ -37,7 +37,7 @@ fn block(poly: usize) -> Meta {
 
 fn unwarp(blocks: Meta, center: Meta) -> Result<(), String> {
     let b = row("HardwareUnwarp")
-        .and_then(|r| r.build.as_ref())
+        .map(|r| &r.build)
         .expect("a built row");
     assert_eq!(
         b.from,
