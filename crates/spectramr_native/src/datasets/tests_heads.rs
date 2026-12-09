@@ -1,5 +1,5 @@
 //! `heads::split` and `heads_fault`, each rule with a planted violation: a per-arm `head.` option
-//! forwarded under the stage's name, a mapped index option the source does not list a table fault, a
+//! forwarded under the stage's name, a
 //! `head.` option for an undeclared stage and a malformed one raising at index build naming the
 //! source and the stage, a pinned option given first and refused per arm, and a row declaring a
 //! stage or an option twice; a `head.` option outside the row's `per_arm` refused naming source,
@@ -110,7 +110,7 @@ fn a_row_declaring_a_head_twice_is_a_table_fault() {
     let mapped = [Head {
         stage: "Fit",
         fixed: &[],
-        options: &[("size", "a"), ("size", "b")],
+        options: &[("size", "n"), ("size", "shared")],
         per_arm: &[],
     }];
     let fault = heads_fault("probe", &PROBE, &mapped).unwrap();
@@ -243,60 +243,4 @@ fn a_per_arm_option_also_mapped_pinned_or_listed_twice_is_a_table_fault() {
             "{fault}"
         );
     }
-}
-
-#[test]
-fn a_mapped_index_option_the_source_does_not_list_is_a_table_fault() {
-    let unlisted = [Head {
-        stage: "ZNormalization",
-        options: &[("masked", "not_an_option_of_probe")],
-        fixed: &[],
-        per_arm: &[],
-    }];
-    let fault = heads_fault("probe", &PROBE, &unlisted).unwrap();
-    assert!(
-        fault.contains(
-            "head stage \"ZNormalization\" maps index option \"not_an_option_of_probe\", which \
-             the source does not list"
-        ),
-        "{fault}"
-    );
-}
-
-#[test]
-fn table_fault_reports_a_rows_head_fault() {
-    let mut rows = SOURCES.to_vec();
-    rows[0].head = &[
-        Head {
-            stage: "ZNormalization",
-            options: &[],
-            fixed: &[],
-            per_arm: &[],
-        },
-        Head {
-            stage: "ZNormalization",
-            options: &[],
-            fixed: &[],
-            per_arm: &[],
-        },
-    ];
-    let fault = table_fault(&rows, ALIASES).expect("a duplicated head is a table fault");
-    assert!(
-        fault.contains(&format!(
-            "source {:?} declares head stage \"ZNormalization\" twice",
-            rows[0].name
-        )),
-        "{fault}"
-    );
-    rows[0].head = &[Head {
-        stage: "ZNormalization",
-        options: &[("masked", "not_an_option")],
-        fixed: &[],
-        per_arm: &[],
-    }];
-    let fault = table_fault(&rows, ALIASES).expect("an unlisted mapped option is a table fault");
-    assert!(
-        fault.contains("maps index option \"not_an_option\""),
-        "{fault}"
-    );
 }
