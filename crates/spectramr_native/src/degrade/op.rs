@@ -166,7 +166,7 @@ macro_rules! numbers {
     ($dom:ident $t:ident = $name:literal by $f:path { $( $o:ident = $d:expr ),* $(,)? }) => {
         #[allow(non_snake_case)]
         pub(super) struct $t {
-            $( $o: f64 ),*
+            $( pub(super) $o: f64 ),*
         }
 
         impl super::op::OpSpec for $t {
