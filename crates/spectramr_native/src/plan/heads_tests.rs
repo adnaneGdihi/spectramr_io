@@ -152,15 +152,15 @@ fn a_source_without_heads_parses_as_before() {
     let options = vec![("precision".to_owned(), Meta::Str("single".into()))];
     let mut with_compute = options.clone();
     with_compute.push(("compute".to_owned(), Meta::None));
-    assert!(parse("png_paired", &with_compute).is_ok());
+    assert!(parse("slice_npy", &with_compute).is_ok());
     let Err(Error::Value(text)) = parse(
-        "png_paired",
+        "slice_npy",
         &[("head.FixedScale.scale".to_owned(), Meta::Float(1.0))],
     ) else {
         panic!("a head option for a source with no head stage must raise")
     };
     assert!(
-        text.contains("dataset \"png_paired\" has no head stage \"FixedScale\""),
+        text.contains("dataset \"slice_npy\" has no head stage \"FixedScale\""),
         "{text}"
     );
 }

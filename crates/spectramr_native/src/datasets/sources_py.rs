@@ -1,12 +1,14 @@
-//! The Python mirror of the `sources!` table, `plane_spec/dataset_option_table.py`: each source's
-//! options in spec order with whether each is required and its type, then per declared head stage
-//! the options an arm gives it, as `head.<Stage>.<option>` from that stage's own `Spec` (an option
-//! the row maps from an index option or pins, and a resource a call carries, is no arm's to give). The file
-//! is rendered here and only here, so the option lists the Python plan builders know cannot drift
-//! from the specs; `tests_option_table` fails on a stale file and rewrites it under `SPECTRAMR_BLESS=1`.
+//! The Python mirror of the `sources!` table, `plane_spec/dataset_option_table.py`: each kind's
+//! and each old name's options in spec order with whether each is required and its type, then per
+//! head stage of its kind the options an arm gives it, as `head.<Stage>.<option>` from that stage's
+//! own `Spec` (an option the row maps or pins, and a resource a call carries, is no arm's to give),
+//! and the kind and member each old name builds. The file is rendered here and only here, so the
+//! option lists the Python plan builders know cannot drift from the specs; `tests_option_table`
+//! fails on a stale file and rewrites it under `SPECTRAMR_BLESS=1`.
 
 use super::super::sample::args::{Opt, Spec, Ty};
-use super::sources::Source;
+use super::kinds::Alias;
+use super::sources::{Source, listing_of};
 use std::fmt::Write;
 
 /// The generated file, from the crate directory.
@@ -21,6 +23,8 @@ Generated from the ``sources!`` table (``native/crates/spectramr_native/src/data
 do not edit. A change to a spec fails ``datasets::tests_option_table`` until this file is rewritten
 with ``SPECTRAMR_BLESS=1 cargo test -p spectramr_native option_table``. A type is ``any``, ``bool``,
 ``int``, ``number``, ``float``, ``ints``, ``text``, ``texts``, or one of them followed by ``?`` for ``None``-able.
+``DATASET_OPTIONS`` lists the kinds, then each old source name with the options its member reads;
+``DATASET_ALIASES`` maps an old name to its kind and the option that fixes its member.
 Native-free on purpose: the plan builders import it without loading the extension.
 """
 
@@ -49,9 +53,9 @@ fn ty(t: Ty) -> String {
 /// A stage's spec by name; `datasets/` names no stage, so the caller resolves it (`plan::heads`).
 pub type StageSpecOf = fn(&str) -> Option<&'static Spec>;
 
-fn line(out: &mut String, name: &str, o: &Opt) {
-    let required = if o.required { "True" } else { "False" };
-    let _ = writeln!(out, "        (\"{name}\", {required}, \"{}\"),", ty(o.ty));
+fn line(out: &mut String, name: &str, required: bool, t: Ty) {
+    let required = if required { "True" } else { "False" };
+    let _ = writeln!(out, "        (\"{name}\", {required}, \"{}\"),", ty(t));
 }
 
 fn resource(t: Ty) -> bool {
@@ -81,23 +85,49 @@ fn head_options(r: &Source, stage_spec: StageSpecOf) -> Vec<(String, Opt)> {
     out
 }
 
-/// The file's text for `rows`.
-pub fn render(rows: &[Source], stage_spec: StageSpecOf) -> String {
+/// The row a listed name builds: itself, or an alias's kind.
+fn row_of<'r>(rows: &'r [Source], aliases: &[Alias], name: &str) -> Option<&'r Source> {
+    let kind = aliases
+        .iter()
+        .find(|a| a.spec.name == name)
+        .map_or(name, |a| a.kind);
+    rows.iter().find(|r| r.name == kind)
+}
+
+/// The file's text for `rows` and `aliases`.
+pub fn render(rows: &[Source], aliases: &[Alias], stage_spec: StageSpecOf) -> String {
     let mut out = String::from(HEAD);
-    for r in rows {
-        let heads = head_options(r, stage_spec);
-        if r.spec.options.is_empty() && heads.is_empty() {
-            let _ = writeln!(out, "    \"{}\": (),", r.name);
+    for (name, options) in listing_of(rows, aliases) {
+        let heads =
+            row_of(rows, aliases, name).map_or_else(Vec::new, |r| head_options(r, stage_spec));
+        if options.is_empty() && heads.is_empty() {
+            let _ = writeln!(out, "    \"{name}\": (),");
             continue;
         }
-        let _ = writeln!(out, "    \"{}\": (", r.name);
-        for o in r.spec.options {
-            line(&mut out, o.name, o);
+        let _ = writeln!(out, "    \"{name}\": (");
+        for (o, required, t) in options {
+            line(&mut out, o, required, t);
         }
-        for (name, o) in &heads {
-            line(&mut out, name, o);
+        for (o, opt) in &heads {
+            line(&mut out, o, opt.required, opt.ty);
         }
         out.push_str("    ),\n");
+    }
+    out.push_str("}\n\nDATASET_ALIASES: dict[str, tuple[str, tuple[tuple[str, str], ...]]] = {\n");
+    for a in aliases {
+        let by = rows
+            .iter()
+            .find(|r| r.name == a.kind)
+            .and_then(|r| match r.make {
+                super::sources::Make::By(by) => Some(by.option),
+                super::sources::Make::One(_) => None,
+            });
+        let Some(by) = by else { continue };
+        let _ = writeln!(
+            out,
+            "    \"{}\": (\"{}\", ((\"{by}\", \"{}\"),)),",
+            a.spec.name, a.kind, a.member
+        );
     }
     out.push_str("}\n");
     out

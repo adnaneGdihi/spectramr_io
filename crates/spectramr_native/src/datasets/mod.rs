@@ -6,6 +6,8 @@
 //! - `item`: a `sample::Subject` plus the owner's aliases and key order.
 //! - `family`: the `Family` trait (parse, derive, item); `sources`: the `sources!` table (name,
 //!   constructor, option `Spec`, planned options) and `specs_*` the option specs it names;
+//!   `kinds`: the kinds that serve several old sources (`volume`, `m4raw_group`) and the aliases
+//!   that keep the old names;
 //!   `steps`, `options`: the steps and the option reader the families share (`Options` over
 //!   `sample::args::Args`); `planned`: the options each owner serves that its family does not yet;
 //!   `heads`: the stages a row requires at the head of every item, as data (`plan::heads` runs them).
@@ -45,6 +47,7 @@ pub mod heads;
 pub mod held;
 pub mod index;
 pub mod item;
+pub mod kinds;
 pub mod kspace_h5;
 pub mod kspace_volume;
 pub mod m4raw;
@@ -99,6 +102,10 @@ mod tests_flow;
 mod tests_fmri_volume;
 #[cfg(test)]
 mod tests_heads;
+#[cfg(test)]
+mod tests_kinds;
+#[cfg(test)]
+mod tests_kinds_table;
 #[cfg(test)]
 mod tests_m4raw_memo;
 #[cfg(test)]
