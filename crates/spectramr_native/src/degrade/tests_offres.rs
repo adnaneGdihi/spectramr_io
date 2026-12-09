@@ -156,7 +156,16 @@ fn a_draw_outside_a_draw_scope_raises_at_any_theta() {
             inputs: &inputs,
         };
         let mut buf = cplx(48, 0);
-        let err = offres::offres_blur(&ctx, &mut buf).unwrap_err();
+        let defaults = offres::OffresBlur {
+            t_ro_ms: None,
+            b0_map_hz: None,
+            trajectory: None,
+            readout_times_s: None,
+            n_spokes: None,
+            samples_per_spoke: None,
+            max_cycles: 2.0,
+        };
+        let err = offres::offres_blur(&defaults, &ctx, &mut buf).unwrap_err();
         assert!(
             matches!(err, Error::Value(m) if m.contains("outside a draw scope")),
             "{theta}"
