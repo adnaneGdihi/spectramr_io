@@ -39,7 +39,6 @@ use super::item::Item;
 use super::nifti_volume::read_raw;
 use super::options::Options;
 use super::steps::{read, read_file, read_pt, stamp};
-use num_complex::Complex;
 use std::path::Path;
 
 const IMAGE_KEYS: &[&str] = &["reconstruction_rss", "image", "data", "target"];
