@@ -3,7 +3,7 @@
 //! drives every format through these four calls; nothing format-specific crosses it.
 
 use super::dtype::DType;
-use super::error::{Error, Result};
+use super::error::Result;
 use super::select::Selector;
 use super::uninit;
 use std::mem::MaybeUninit;
@@ -142,65 +142,6 @@ pub trait Reader: Sized + Send {
         // SAFETY: the fill above initialised every byte.
         self.read_with_attrs(unsafe { uninit::assume_init(out) })
     }
-}
-
-/// Element types a reader decodes into. Every bit pattern is a valid value, so a byte buffer may
-/// be viewed as them; `bool` is excluded.
-pub trait Sample: Copy + sealed::Sealed {}
-
-mod sealed {
-    pub trait Sealed {}
-    macro_rules! sample {
-        ($($t:ty),*) => { $(impl Sealed for $t {} impl super::Sample for $t {})* };
-    }
-    sample!(u8, i8, u16, i16, u32, i32, u64, i64, f32, f64, [f64; 2]);
-    // The data plane's element types: every bit pattern is a valid value of each.
-    sample!(
-        num_complex::Complex<f32>,
-        num_complex::Complex<f64>,
-        super::super::half::F16,
-        super::super::half::BF16,
-        super::super::dtype::BoolByte
-    );
-}
-
-/// `bytes` as `n` values of `T`, read-only (the twin of [`cast_mut`]).
-pub fn cast<T: Sample>(bytes: &[u8], n: usize) -> Result<&[T]> {
-    // SAFETY: as in `cast_mut`.
-    let (pre, mid, _) = unsafe { bytes.align_to::<T>() };
-    if !pre.is_empty() || mid.len() < n {
-        return Err(Error::Value(format!(
-            "buffer is not an aligned {} buffer of {n} elements",
-            std::any::type_name::<T>()
-        )));
-    }
-    Ok(&mid[..n])
-}
-
-/// The bytes of `v`; a `Sample` has no padding.
-pub fn as_bytes<T: Sample>(v: &[T]) -> &[u8] {
-    // SAFETY: the view covers exactly the initialised memory of `v`.
-    unsafe { std::slice::from_raw_parts(v.as_ptr().cast(), std::mem::size_of_val(v)) }
-}
-
-/// The bytes of `v`, writable: any bytes written leave a valid `T` (a `Sample`).
-pub fn as_bytes_mut<T: Sample>(v: &mut [T]) -> &mut [u8] {
-    // SAFETY: as `as_bytes`; every bit pattern is a valid `T`.
-    unsafe { std::slice::from_raw_parts_mut(v.as_mut_ptr().cast(), std::mem::size_of_val(v)) }
-}
-
-/// `out` as `n` values of `T`. The binding allocates typed arrays, so a misaligned buffer is a bug.
-pub fn cast_mut<T: Sample>(out: &mut [u8], n: usize) -> Result<&mut [T]> {
-    // SAFETY: `T` is a `Sample`, so any bytes form a valid value; the prefix and length are
-    // checked before the slice is used.
-    let (pre, mid, _) = unsafe { out.align_to_mut::<T>() };
-    if !pre.is_empty() || mid.len() < n {
-        return Err(Error::Value(format!(
-            "output buffer is not an aligned {} buffer of {n} elements",
-            std::any::type_name::<T>()
-        )));
-    }
-    Ok(&mut mid[..n])
 }
 
 #[cfg(test)]

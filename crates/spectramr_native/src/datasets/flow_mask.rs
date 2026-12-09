@@ -8,9 +8,10 @@
 //! the mask only where two keys tie within that ulp at the budget's edge.
 
 use super::super::core::error::{Error, Result};
+use super::super::kernels::math::axis::centred;
+use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::select::topk_into;
-use super::super::masks::rules::{centred, py_round};
-use super::super::masks::traj::linspace_f32;
+use super::super::masks::rules::py_round;
 
 /// The pattern's parameters and grid.
 #[derive(Clone, Debug)]

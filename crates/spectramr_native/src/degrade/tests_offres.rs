@@ -2,7 +2,8 @@
 //! (parity with the owner's draws injected is in `native/tests/test_degrade_offres.py`).
 
 use super::super::core::error::Error;
-use super::super::masks::traj::{golden_angle_radial, linspace_f32, ramp_dcf};
+use super::super::kernels::math::axis::linspace_f32;
+use super::super::masks::traj::{golden_angle_radial, ramp_dcf};
 use super::smooth::smooth_field;
 use super::tests::run;
 use super::*;

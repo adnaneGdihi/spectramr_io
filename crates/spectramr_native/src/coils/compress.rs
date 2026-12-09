@@ -22,7 +22,7 @@ use super::super::kernels::linalg::gram::gram_threads;
 use super::super::kernels::linalg::mix::mix_threads;
 use super::super::kernels::linalg::{C64, Eigh, Planes, PlanesMut, fix_phase};
 use super::super::kernels::math::Real;
-use super::super::masks::rules::centred;
+use super::super::kernels::math::axis::centred;
 use num_complex::Complex;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
