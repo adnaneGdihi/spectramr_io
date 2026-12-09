@@ -86,7 +86,6 @@ fn num(name: &str, v: f64) -> (String, Opt) {
 fn stage_opts(ctx: &Ctx, stage: &str) -> Result<Vec<(String, Opt)>> {
     let l = |n| level(ctx, n);
     Ok(match stage {
-        "gradient_nonlinearity" => vec![num("max_severity", l("gradient_nonlinearity_severity")?)],
         "magic_angle" => vec![
             num("te", l("magic_angle_te")?),
             num("t2_base", l("magic_angle_t2_base")?),
@@ -216,7 +215,15 @@ fn run_stage(sub: &Ctx, twin: &Ctx, stage: &str, buf: &mut [C32], n_noise: u64) 
             };
             gathered(sub, buf, |c, x, y| geometric::b0_geometric(&o, c, x, y))?;
         }
-        "gradient_nonlinearity" => gathered(sub, buf, geowarp::gradient_nonlinearity)?,
+        "gradient_nonlinearity" => {
+            let o = geowarp::GradientNonlinearity {
+                severity: None,
+                max_severity: level(twin, "gradient_nonlinearity_severity")?,
+            };
+            gathered(sub, buf, |c, x, y| {
+                geowarp::gradient_nonlinearity(&o, c, x, y)
+            })?;
+        }
         "magic_angle" => _ = magic::magic_angle(sub, buf)?,
         "b1" => {
             let s = (level(twin, "b1_strength")? * sub.theta * lv::b1_scale(twin)?) as f32;

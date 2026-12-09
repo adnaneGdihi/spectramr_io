@@ -491,7 +491,6 @@ pub fn apply(
         table::Kernel::Complex(f) => domain::run_complex(&ctx, f, x, out),
         table::Kernel::Bound(b) => b.apply(&ctx, opts, x, out),
         table::Kernel::Core(f) => domain::run_core(&ctx, f, x, out),
-        table::Kernel::Gather(f) => domain::run_gather(&ctx, f, x, out),
         table::Kernel::Twin => {
             let stages: Vec<&str> = std::iter::once(call.name)
                 .chain(call.chain.iter().copied())

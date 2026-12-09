@@ -49,7 +49,6 @@ impl Source {
 
 pub type ComplexOp = fn(&Ctx, &mut [C32]) -> Result<Applied>;
 pub type CoreOp = fn(&Ctx, DataMut) -> Result<()>;
-pub type GatherOp = fn(&Ctx, &[C32], &mut [C32]) -> Result<Applied>;
 
 #[derive(Clone, Copy)]
 pub enum Kernel {
@@ -57,10 +56,7 @@ pub enum Kernel {
     Complex(ComplexOp),
     /// On `x` in its own dtype.
     Core(CoreOp),
-    /// As [`Kernel::Complex`], reading `_ensure_complex(x)` and writing `out` (a resampling
-    /// cannot run in place, so `x` is not first copied to `out`).
-    Gather(GatherOp),
-    /// A digital-twin stage chain ([`super::twin::chain`]), run as [`Kernel::Gather`].
+    /// A digital-twin stage chain ([`super::twin::chain`]), run as a gather.
     Twin,
     Bound(super::op::Bound),
 }
@@ -140,7 +136,7 @@ const REGISTRY: [(&str, Entry); 70] = [
     ("t2star_blur", op(super::op::complex!(windows::T2star), &["max_readout_over_t2", "echo"], &[])), ("slice_pve", op(super::op::complex!(windows::SlicePve), &["max_kernel_px"], &[])), ("eddy", op(Kernel::Complex(phase::eddy), &["linear_phase_scale", "strength"], &["randn"])),
     ("spike", op(Kernel::Complex(interference::spike_noise), &["max_probability", "probability"], &["rand"])),
     ("chemical_shift", needs(op(Kernel::Complex(chemical::chemical_shift), &["max_shift_pixels", "shift_pixels", "b0_T", "bw_per_pixel_hz", "sigma_cs_ppm", "fat_fraction"], &[]), &["fat_fraction_map"])), ("susceptibility", op(super::op::complex!(dipole::Susceptibility), &["max_dropout_pct", "b0_axis", "slice_plane"], &["randn"])), ("coil_miscal", op(super::op::complex!(fields::CoilMiscal), &["max_relative_error"], &["rand"])),
-    ("geometric_warp", op(Kernel::Gather(geowarp::geometric_warp), &["max_amplitude_px", "n_modes"], &["rand"])), ("gradient_nonlinearity", op(Kernel::Gather(geowarp::gradient_nonlinearity), &["severity", "max_severity"], &["randn"])), ("magic_angle", needs(op(Kernel::Complex(magic::magic_angle), &["te", "t2_base", "t2_magic", "collagen_fraction", "tissue_class"], &["rand"]), &["foreground_mask"])),
+    ("geometric_warp", op(super::op::gather!(geowarp::GeometricWarp), &["max_amplitude_px", "n_modes"], &["rand"])), ("gradient_nonlinearity", op(super::op::gather!(geowarp::GradientNonlinearity), &["severity", "max_severity"], &["randn"])), ("magic_angle", needs(op(Kernel::Complex(magic::magic_angle), &["te", "t2_base", "t2_magic", "collagen_fraction", "tissue_class"], &["rand"]), &["foreground_mask"])),
     ("concomitant_phase", op(super::op::complex!(phase::Concomitant), &["b0_T", "max_gradient_mT_per_m", "voxel_size_mm", "duration_ms"], &[])),
     ("partial_fourier", op(super::op::complex!(lines::PartialFourier), &["min_fraction"], &[])),
     ("iq_ghost", op(super::op::complex!(phase::IqGhost), &["max_dc_offset", "max_iq_imbalance"], &["rand"])),
