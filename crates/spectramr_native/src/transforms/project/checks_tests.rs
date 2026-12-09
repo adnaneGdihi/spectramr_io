@@ -146,3 +146,142 @@ fn a_name_the_spec_does_not_list_and_a_non_number_are_refused() {
     );
     assert!(r.unwrap_err().contains("kernel_size must be a number"));
 }
+
+fn s(x: &str) -> Meta {
+    Meta::Str(x.into())
+}
+
+fn ints(v: &[i64]) -> Meta {
+    Meta::List(v.iter().map(|i| Meta::Int(*i)).collect())
+}
+
+fn sp(p: &str, t: f64, k: i64) -> Result<(), String> {
+    let given = [
+        ("profile", s(p)),
+        ("slice_thickness_mm", f(t)),
+        ("kernel_length", Meta::Int(k)),
+    ];
+    run("SliceProfileTransform", &given)
+}
+
+fn hb(sm: f64, k: i64, ff: f64) -> Result<(), String> {
+    let given = [
+        ("smoothness", f(sm)),
+        ("kernel_size", Meta::Int(k)),
+        ("foreground_fraction", f(ff)),
+    ];
+    run("HomomorphicBiasFieldCorrection", &given)
+}
+
+#[test]
+fn the_coil_subset_slice_profile_and_bias_field_checks_read_as_the_owners_do() {
+    let keep = |k: &[i64], r: &str| run("CoilSubset", &[("keep", ints(k)), ("reference", s(r))]);
+    assert!(keep(&[0, 2], "subset").is_ok());
+    assert_eq!(
+        keep(&[1, 1], "full").unwrap_err(),
+        "coil_subset keep must be unique indices >= 0, got [1, 1]."
+    );
+    assert_eq!(
+        keep(&[0], "x").unwrap_err(),
+        "coil_subset reference must be one of ['full', 'subset'], got 'x'."
+    );
+    assert!(sp("gauss", 2.0, 21).is_ok());
+    assert!(sp("shinnar_le_roux", 2.0, 20).is_ok());
+    assert_eq!(
+        sp("gauss", 0.0, 21).unwrap_err(),
+        "slice_thickness_mm must be > 0, got 0.0"
+    );
+    assert_eq!(
+        sp("gauss", 2.0, 2).unwrap_err(),
+        "kernel_length must be >= 3, got 2"
+    );
+    assert_eq!(
+        sp("gauss", 2.0, 20).unwrap_err(),
+        "kernel_length must be odd, got 20; use 19 or 21"
+    );
+    assert!(sp("box", 2.0, 21).unwrap_err().ends_with("got 'box'"));
+    assert!(hb(1.0, 3, 0.5).is_ok());
+    assert_eq!(
+        hb(1.0, 3, 1.0).unwrap_err(),
+        "foreground_fraction must lie in (0, 1), got 1.0"
+    );
+    assert_eq!(
+        hb(0.0, 3, 0.5).unwrap_err(),
+        "smoothness must be positive, got 0.0"
+    );
+    assert_eq!(
+        hb(1.0, 4, 0.5).unwrap_err(),
+        "kernel_size must be odd, got 4"
+    );
+}
+
+#[test]
+fn the_combine_scout_svd_and_whitening_checks_read_as_the_owners_do() {
+    let cc = |m: &str, g: i64| {
+        run(
+            "CoilCombineTransform",
+            &[("method", s(m)), ("channel_groups", Meta::Int(g))],
+        )
+    };
+    assert!(cc("rss_image", 2).is_ok());
+    assert_eq!(
+        cc("sos", 2).unwrap_err(),
+        "channel_groups=2 is implemented for method='rss_image' only, got method='sos'."
+    );
+    assert_eq!(
+        cc("sos", 0).unwrap_err(),
+        "channel_groups must be >= 1, got 0."
+    );
+    let sc = |r: Meta, d: &str| {
+        run(
+            "ScoutAcquisitionTransform",
+            &[("scout_resolution", r), ("domain", s(d))],
+        )
+    };
+    assert!(sc(Meta::Tuple(vec![f(2.0), f(2.0)]), "image").is_ok());
+    assert_eq!(
+        sc(Meta::Tuple(vec![f(2.0), f(0.0)]), "image").unwrap_err(),
+        "scout_resolution components must be > 0; got (2.0, 0.0)"
+    );
+    assert_eq!(
+        sc(Meta::Tuple(vec![f(2.0)]), "x").unwrap_err(),
+        "domain must be 'kspace' or 'image'; got 'x'"
+    );
+    let sv = |k: i64, l: Meta, b: &str| {
+        let given = [
+            ("num_virtual_coils", Meta::Int(k)),
+            ("calibration_lines", l),
+            ("basis_solver", s(b)),
+        ];
+        run("SVDCoilCompressionOnInput", &given)
+    };
+    assert!(sv(4, Meta::None, "svd").is_ok());
+    assert_eq!(
+        sv(0, Meta::None, "svd").unwrap_err(),
+        "num_virtual_coils must be >= 1, got 0."
+    );
+    assert_eq!(
+        sv(4, Meta::Int(0), "svd").unwrap_err(),
+        "calibration_lines must be >= 1 or None, got 0."
+    );
+    assert_eq!(
+        sv(4, Meta::None, "qr").unwrap_err(),
+        "basis_solver must be one of ('svd', 'eigh'), got 'qr'."
+    );
+    let cw = |src: &str, d: Meta| {
+        let given = [
+            ("source", s(src)),
+            ("dataset_type", d),
+            ("m4raw", Meta::List(vec![s("m4raw")])),
+        ];
+        run("CoilWhitening", &given)
+    };
+    assert!(cw("committed", s("m4raw")).is_ok());
+    assert!(cw("scan", Meta::None).is_ok());
+    assert!(
+        cw("committed", Meta::None)
+            .unwrap_err()
+            .contains("data.dataset_type is None, not one of ['m4raw']")
+    );
+    assert!(cw("x", Meta::None).unwrap_err().ends_with("got 'x'."));
+}
