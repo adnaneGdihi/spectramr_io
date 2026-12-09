@@ -21,6 +21,7 @@ mod non_cartesian_py;
 mod ops;
 mod patches;
 mod queue;
+mod replay_py;
 mod stage_args;
 mod stage_args_digital_twin;
 mod stage_args_project;
