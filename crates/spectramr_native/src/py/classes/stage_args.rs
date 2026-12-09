@@ -35,7 +35,7 @@ pub fn int(v: &Bound<'_, PyAny>) -> PyResult<i64> {
 }
 
 /// The options of a build as `Meta`; a value with no `Meta` form is refused by its option name.
-fn given_of(d: &Bound<'_, PyDict>) -> PyResult<Vec<(String, Meta)>> {
+pub fn given_of(d: &Bound<'_, PyDict>) -> PyResult<Vec<(String, Meta)>> {
     d.iter()
         .map(|(k, v)| {
             let k = k.extract::<String>()?;

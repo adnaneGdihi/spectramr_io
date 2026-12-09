@@ -19,6 +19,10 @@ pub enum Ty {
     Int,
     /// An int or a float.
     Number,
+    /// A float; an int is not one.
+    Float,
+    /// A list or tuple of ints.
+    Ints,
     Text,
     /// A list or tuple of texts.
     Texts,
@@ -33,8 +37,12 @@ impl Ty {
             | (Ty::Bool, Meta::Bool(_))
             | (Ty::Int, Meta::Int(_))
             | (Ty::Number, Meta::Int(_) | Meta::Float(_))
+            | (Ty::Float, Meta::Float(_))
             | (Ty::Text, Meta::Str(_))
             | (Ty::Maybe(_), Meta::None) => true,
+            (Ty::Ints, Meta::List(l) | Meta::Tuple(l)) => {
+                l.iter().all(|m| matches!(m, Meta::Int(_)))
+            }
             (Ty::Texts, Meta::List(l) | Meta::Tuple(l)) => {
                 l.iter().all(|m| matches!(m, Meta::Str(_)))
             }
@@ -49,6 +57,8 @@ impl Ty {
             Ty::Bool => "a bool".into(),
             Ty::Int => "an int".into(),
             Ty::Number => "a number".into(),
+            Ty::Float => "a float".into(),
+            Ty::Ints => "a list of ints".into(),
             Ty::Text => "text".into(),
             Ty::Texts => "a list of texts".into(),
             Ty::Maybe(inner) => format!("{} or None", inner.label()),
@@ -255,6 +265,11 @@ impl<'a> Args<'a> {
             .ok_or_else(|| self.spec.option(k, "is required and was not given".into()))
     }
 
+    /// The value of option `k`, whatever its type.
+    pub fn value(&self, k: &'static str) -> Result<&'a Meta, Refusal> {
+        self.get(k)
+    }
+
     fn typed<T>(
         &self,
         k: &'static str,
@@ -290,6 +305,26 @@ impl<'a> Args<'a> {
         self.typed(k, Ty::Number, |v| match v {
             Meta::Int(i) => Some(*i as f64),
             Meta::Float(x) => Some(*x),
+            _ => None,
+        })
+    }
+
+    pub fn float(&self, k: &'static str) -> Result<f64, Refusal> {
+        self.typed(k, Ty::Float, |v| match v {
+            Meta::Float(x) => Some(*x),
+            _ => None,
+        })
+    }
+
+    pub fn ints(&self, k: &'static str) -> Result<Vec<i64>, Refusal> {
+        self.typed(k, Ty::Ints, |v| match v {
+            Meta::List(l) | Meta::Tuple(l) => l
+                .iter()
+                .map(|m| match m {
+                    Meta::Int(i) => Some(*i),
+                    _ => None,
+                })
+                .collect(),
             _ => None,
         })
     }
