@@ -126,7 +126,7 @@ M4RAW_OPTIONS = [
 )
 def test_each_family_refuses_an_unknown_a_missing_and_a_repeated_option(family, options):
     native.DatasetIndex(family, [], options)
-    with pytest.raises(ValueError, match="does not take the option"):
+    with pytest.raises(ValueError, match='no option "bogus"'):
         native.DatasetIndex(family, [], [*options, ("bogus", 1)])
     with pytest.raises(ValueError, match="precision is required"):
         native.DatasetIndex(family, [], [o for o in options if o[0] != "precision"])
