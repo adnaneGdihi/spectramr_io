@@ -15,6 +15,7 @@ mod checks_c_tests;
 #[cfg(test)]
 mod checks_tests;
 pub mod coils;
+pub mod coils_spec;
 pub mod combine;
 mod combine_spec;
 #[cfg(test)]
@@ -91,6 +92,8 @@ mod tests_operator_consistent_b;
 mod tests_qmap_ulf;
 #[cfg(test)]
 mod tests_refusals;
+#[cfg(test)]
+mod tests_replay;
 #[cfg(test)]
 mod tests_sim2rank;
 #[cfg(test)]

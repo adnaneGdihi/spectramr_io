@@ -11,7 +11,6 @@ use super::super::super::transforms::project::layout::{
 use super::super::super::transforms::project::multi_echo::BundleMultiEcho;
 use super::super::super::transforms::project::rep_draw::{Given, Pattern};
 use super::super::super::transforms::project::rep_masking::ComplementaryRepMasking;
-use super::super::super::transforms::project::temporal::{FrameDropout, PhaseShift, TemporalFlip};
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
 use super::lift_entries::borrow_tensor;
@@ -101,25 +100,6 @@ pub fn stage<'py>(
             source: op.getattr("source_image")?.extract()?,
             mask_name: op.getattr("mask_name")?.extract()?,
             threshold: op.getattr("threshold")?.extract()?,
-        }),
-        K::PhaseShiftTransform => Box::new(PhaseShift {
-            max_shift: op.getattr("max_shift")?.extract()?,
-            keys: op.getattr("image_keys")?.extract()?,
-            include_zero: op.getattr("include_zero")?.extract()?,
-            given: over(o, "shift")?.map(|v| v.extract()).transpose()?,
-        }),
-        K::TemporalFlipTransform => Box::new(TemporalFlip {
-            p: op.getattr("p")?.extract()?,
-            keys: op.getattr("image_keys")?.extract()?,
-            given: over(o, "u")?.map(|v| v.extract()).transpose()?,
-        }),
-        K::FrameDropoutTransform => Box::new(FrameDropout {
-            rate: op.getattr("dropout_rate")?.extract()?,
-            keys: op.getattr("image_keys")?.extract()?,
-            only_input: op.getattr("only_input")?.extract()?,
-            given: over(o, "keep")?
-                .map(|v| v.call_method0("tolist")?.extract())
-                .transpose()?,
         }),
         K::SlabToChannel => Box::new(SlabToChannel {
             include: op.getattr("include")?.extract()?,

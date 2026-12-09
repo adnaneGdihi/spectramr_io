@@ -1,4 +1,4 @@
-//! Why an injected draw is refused: the replay store's three faults, each naming the draw.
+//! Why an injected draw is refused: the replay store's faults, each naming the draw.
 
 use super::names::List;
 use std::fmt;
@@ -24,6 +24,12 @@ pub enum ReplayFault {
     Reused { op: String, role: String },
     /// Injected values the call never consumed, as `(op, role)`.
     Unconsumed { names: Vec<(String, String)> },
+    /// `(op, role)` holds a value its stage cannot read as `want`.
+    WrongType {
+        op: String,
+        role: String,
+        want: String,
+    },
 }
 
 impl fmt::Display for ReplayFault {
@@ -55,6 +61,9 @@ impl fmt::Display for ReplayFault {
                     "injected draw(s) {} not consumed by the call",
                     all.join(", ")
                 )
+            }
+            ReplayFault::WrongType { op, role, want } => {
+                write!(f, "injected draw {op}.{role} is not {want}")
             }
         }
     }

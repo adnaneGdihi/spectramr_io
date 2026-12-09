@@ -25,9 +25,13 @@ use super::project::checks_b::{
     SVDCoilCompressionOnInputCheck, ScoutAcquisitionTransformCheck, SliceProfileTransformCheck,
 };
 use super::project::checks_c::{ComplementaryRepMaskingCheck, MetaTaskUndersampleCheck};
+use super::project::coils_spec::{CoilDropoutStage, CoilSubsetStage};
 use super::project::combine::CoilCombine;
+use super::project::intensity_aug::{Brightness, Contrast, RicianNoise};
 use super::project::kept::KeptMeasurementCheck;
 use super::project::resample_ref::ResampleToReference;
+use super::project::temporal::{FrameDropout, PhaseShift, TemporalFlip};
+use super::project::undersample::ImageUndersampling;
 use super::stage::artifacts::{Ghosting, RandomGhosting, RandomSpike, Spike};
 use super::stage::crop_pad::{Crop, CropOrPad, Pad};
 use super::stage::filters::{Blur, RandomBlur, RescaleIntensity};
@@ -119,11 +123,13 @@ macro_rules! stages {
     (@spec $name:tt shell $ty:ty) => { None };
     (@spec $name:tt check $ty:ty) => { Some(&<$ty as OptionCheck>::SPEC) };
     (@spec $name:tt check_shell ($c:ty, $b:ty)) => { Some(&<$c as OptionCheck>::SPEC) };
+    (@spec $name:tt check_call ($c:ty, $b:ty)) => { Some(&<$c as OptionCheck>::SPEC) };
     (@spec $name:tt unit $t:tt) => { None };
     (@build) => { None };
     (@build names $o:tt) => { None };
     (@build check $ty:ty) => { None };
     (@build check_shell ($c:ty, $b:ty)) => { stages!(@make Op $b) };
+    (@build check_call ($c:ty, $b:ty)) => { stages!(@make OpAndOverrides $b) };
     (@build call $ty:ty) => { stages!(@make OpAndOverrides $ty) };
     (@spec $name:tt call $ty:ty) => { None };
     (@check call $ty:ty) => { None };
@@ -141,6 +147,9 @@ macro_rules! stages {
         Some(Check { spec: &<$ty as OptionCheck>::SPEC, run: <$ty as OptionCheck>::run })
     };
     (@check check_shell ($c:ty, $b:ty)) => {
+        Some(Check { spec: &<$c as OptionCheck>::SPEC, run: <$c as OptionCheck>::run })
+    };
+    (@check check_call ($c:ty, $b:ty)) => {
         Some(Check { spec: &<$c as OptionCheck>::SPEC, run: <$c as OptionCheck>::run })
     };
     (@check $f:ident $t:tt) => { None };
@@ -186,14 +195,14 @@ stages! {
     "_SyncSubjectAttributes" => SyncSubjectAttributes unit SyncSubjectAttributes,
     "_KSpaceToInputTransform" => KSpaceToInputTransform unit KSpaceToInput,
     "EnsureSpatialConsistency" => EnsureSpatialConsistency,
-    "CoilSubset" => CoilSubset check CoilSubsetCheck,
-    "CoilDropout" => CoilDropout check CoilDropoutCheck,
+    "CoilSubset" => CoilSubset check_call (CoilSubsetCheck, CoilSubsetStage),
+    "CoilDropout" => CoilDropout check_call (CoilDropoutCheck, CoilDropoutStage),
     "CoilWhitening" => CoilWhitening check CoilWhiteningCheck,
     "CoilCombineTransform" => CoilCombineTransform check_shell (CoilCombineTransformCheck, CoilCombine),
     "ImageNormalizationTransform" => ImageNormalizationTransform,
     "KSpaceNormalizationTransform" => KSpaceNormalizationTransform,
     "NoiseGateTransform" => NoiseGateTransform check NoiseGateTransformCheck,
-    "RetrospectiveImageUndersampling" => RetrospectiveImageUndersampling check RetrospectiveImageUndersamplingCheck,
+    "RetrospectiveImageUndersampling" => RetrospectiveImageUndersampling check_call (RetrospectiveImageUndersamplingCheck, ImageUndersampling),
     "AcquiredMeasurement" => AcquiredMeasurement check AcquiredMeasurementCheck,
     "ESPIRiTSensitivityTransform" => ESPIRiTSensitivityTransform names ["acs_size", "kernel_size", "eigen_threshold", "keys", "strict", "cache_max_mb", "loader_chain"],
     "KeptMeasurementCheck" => KeptMeasurementCheck unit KeptMeasurementCheck,
@@ -204,17 +213,17 @@ stages! {
     "SVDCoilCompressionOnInput" => SVDCoilCompressionOnInput check SVDCoilCompressionOnInputCheck,
     "ComplementaryRepMasking" => ComplementaryRepMasking check ComplementaryRepMaskingCheck,
     "ForegroundMaskExtractor" => ForegroundMaskExtractor,
-    "PhaseShiftTransform" => PhaseShiftTransform,
-    "TemporalFlipTransform" => TemporalFlipTransform,
-    "FrameDropoutTransform" => FrameDropoutTransform,
+    "PhaseShiftTransform" => PhaseShiftTransform call PhaseShift,
+    "TemporalFlipTransform" => TemporalFlipTransform call TemporalFlip,
+    "FrameDropoutTransform" => FrameDropoutTransform call FrameDropout,
     "SlabToChannel" => SlabToChannel,
     "SelectMiddleSlice" => SelectMiddleSlice,
     "ComplexToRealTransform" => ComplexToRealTransform,
     "_EnsureMinimumSpatialSize" => EnsureMinimumSpatialSize,
     "CoordinateGridTransform" => CoordinateGridTransform,
-    "RandomBrightness" => RandomBrightness,
-    "RandomContrast" => RandomContrast,
-    "RandomRicianNoise" => RandomRicianNoise,
+    "RandomBrightness" => RandomBrightness call Brightness,
+    "RandomContrast" => RandomContrast call Contrast,
+    "RandomRicianNoise" => RandomRicianNoise call RicianNoise,
     "SyntheticMarkerTransform" => SyntheticMarkerTransform names ["num_markers", "sigma_px", "amplitude", "seed", "run_seed"],
     "SyntheticLesionTransform" => SyntheticLesionTransform names ["lesion_type", "n_lesions", "radius_voxels", "intensity_jitter", "keys", "require_tissue_params", "seed", "run_seed"],
     "GraphEncodingTransform" => GraphEncodingTransform,

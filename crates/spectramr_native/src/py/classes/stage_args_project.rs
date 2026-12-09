@@ -7,7 +7,6 @@ use super::super::super::kernels::linalg::C64;
 use super::super::super::sample::layout::PeAxis;
 use super::super::super::transforms::project::acquired::AcquiredMeasurement;
 use super::super::super::transforms::project::bookkeeping::EnsureSpatialConsistency;
-use super::super::super::transforms::project::coils::{CoilKeep, Rule};
 use super::super::super::transforms::project::compress::SvdCompression;
 use super::super::super::transforms::project::espirit_stage::EspiritSensitivity;
 use super::super::super::transforms::project::kspace_norm::KSpaceNormalization;
@@ -20,7 +19,6 @@ use super::super::super::transforms::project::physics_mask::PhysicsMasking;
 use super::super::super::transforms::project::scout::ScoutAcquisition;
 use super::super::super::transforms::project::sync::PhysicsSynchronization;
 use super::super::super::transforms::project::truncation::KSpaceTruncation;
-use super::super::super::transforms::project::undersample::ImageUndersampling;
 use super::super::super::transforms::project::whiten::CoilWhitening;
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
@@ -53,27 +51,6 @@ pub fn stage<'py>(
                 PyValueError::new_err("EnsureSpatialConsistency reference_affine must be 4x4")
             })?;
             Box::new(EnsureSpatialConsistency { affine })
-        }
-        K::CoilSubset | K::CoilDropout => {
-            let rule = if sk == K::CoilSubset {
-                Rule::Subset(op.getattr("kept_coils")?.extract()?)
-            } else {
-                Rule::Dropout {
-                    probability: op.getattr("drop_probability")?.extract()?,
-                    min_coils: op.getattr("min_coils")?.extract()?,
-                }
-            };
-            let full_reference = matches!(rule, Rule::Subset(_))
-                && op.getattr("reference")?.extract::<String>()? == "full";
-            let given = over(o, "keep")?
-                .map(|k| k.call_method0("tolist")?.extract::<Vec<bool>>())
-                .transpose()?;
-            Box::new(CoilKeep {
-                rule,
-                full_reference,
-                non_coil: op.getattr("_non_coil_keys")?.extract()?,
-                given,
-            })
         }
         K::CoilWhitening => {
             let cov = op.getattr("_committed_cov")?;
@@ -156,22 +133,6 @@ pub fn stage<'py>(
             percentile: op.getattr("threshold_percentile")?.extract()?,
             mask_value: op.getattr("mask_value")?.extract()?,
         }),
-        K::RetrospectiveImageUndersampling => {
-            let given = over(o, "mask")?
-                .map(|m| {
-                    let flat = m.call_method0("flatten")?.call_method0("tolist")?;
-                    let v: Vec<f64> = flat.extract()?;
-                    Ok::<_, PyErr>(v.iter().map(|&x| u8::from(x != 0.0)).collect::<Vec<u8>>())
-                })
-                .transpose()?;
-            Box::new(ImageUndersampling {
-                acceleration: op.getattr("acceleration")?.extract()?,
-                center_fraction: op.getattr("center_fraction")?.extract()?,
-                mask_type: op.getattr("mask_type")?.getattr("value")?.extract()?,
-                image_key: op.getattr("image_key")?.extract()?,
-                given,
-            })
-        }
         K::AcquiredMeasurement => {
             let pe = PeAxis::from_int(op.getattr("phase_encode_axis")?.extract()?)
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;

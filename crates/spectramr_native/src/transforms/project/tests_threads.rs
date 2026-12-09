@@ -189,7 +189,6 @@ fn project_stages_give_the_same_bytes_at_one_and_four_threads() {
                 center_fraction: 0.08,
                 mask_type: "radial".into(),
                 image_key: "input".into(),
-                given: None,
             }),
         ),
         (
