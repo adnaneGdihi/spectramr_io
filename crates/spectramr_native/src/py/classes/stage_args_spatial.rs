@@ -4,14 +4,13 @@
 //! Peak memory: the stage arguments (mask tensors are borrowed, not copied).
 
 use super::super::super::transforms::stage::Stage;
-use super::super::super::transforms::stage::resample::{Onto, RandomAnisotropy, Resample, Resize};
+use super::super::super::transforms::stage::resample::{Onto, Resample};
 use super::super::super::transforms::stage::warp::{
     Affine as AffineStage, Elastic, PadValue, RandomAffine, RandomElastic,
 };
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
 use super::super::super::transforms::warp::{AffineParams, Target};
 use super::image::affine_of;
-use super::stage_args::int;
 use super::stages::{Plan, over, select};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString};
@@ -131,31 +130,6 @@ pub fn stage<'py>(
                 select: select(op)?,
             })
         }
-        K::Resize => {
-            let t: Vec<i64> = op
-                .getattr("target_shape")?
-                .call_method0("tolist")?
-                .extract()?;
-            Box::new(Resize {
-                target: [t[0], t[1], t[2]],
-                image_interp: interp(op, "image_interpolation")?,
-                label_interp: interp(op, "label_interpolation")?,
-                select: select(op)?,
-                record,
-            })
-        }
-        K::RandomAnisotropy => Box::new(RandomAnisotropy {
-            axes: op
-                .getattr("axes")?
-                .try_iter()?
-                .map(|a| Ok(int(&a?)? as usize))
-                .collect::<PyResult<_>>()?,
-            range: op.getattr("downsampling_range")?.extract()?,
-            image_interp: interp(op, "image_interpolation")?,
-            scalars_only: op.getattr("scalars_only")?.is_truthy()?,
-            select: select(op)?,
-            record,
-        }),
         K::Affine => {
             let params = AffineParams {
                 scales: triple(&op.getattr("scales")?)?,
