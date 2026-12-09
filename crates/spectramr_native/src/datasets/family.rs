@@ -136,11 +136,6 @@ const REGISTRY: &[(&str, Build, Option<&Planned>, &[Decl])] = &[
         build::<super::kspace_h5::Universal>,
         Some(&super::planned::UNIVERSAL),
         &[
-            ("coil_processing_mode", true),
-            ("rss_volume_pairing", true),
-            ("coil_combine", false),
-            ("coil_domain", false),
-            ("coil_channels", false),
             ("coil_maps", false),
             ("precision", true),
             ("compute", true),

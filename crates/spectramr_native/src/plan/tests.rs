@@ -45,7 +45,7 @@ fn spec(rules: &str, stage: &str, version: &str) -> String {
         concat!(
             r#"{{"chain":{{"inference":{c},"test":{c},"train":{c},"validation":{c}}},"#,
             r#""collate":{{"by_role":{{}},"strategy":"image"}},"#,
-            r#""datasets":[{{"declared":{{}},"kind":"universal_fastmri_h5","options":{{"coil_processing_mode":"none","compute":null,"precision":"single","rss_volume_pairing":"zero_imag"}},"roles":["train"],"route":"kspace"}}],"#,
+            r#""datasets":[{{"declared":{{}},"kind":"universal_fastmri_h5","options":{{"compute":null,"precision":"single"}},"roles":["train"],"route":"kspace"}}],"#,
             r#""loader":{{"declared":{{}},"plan":{{"prefetch_factor":2}}}},"#,
             r#""patches":{{"plan":{{"auto":{{}},"kspace_truncation":null,"loader_patch":[64,64],"pads_smaller_slices":false,"post_twin_crop":null,"slice_size":null,"slice_source":"x","source":"y"}}}},"#,
             r#""plane_spec":{v},"#,
@@ -197,12 +197,7 @@ fn dataset_rows_list_the_options_each_family_declares() {
     let required: Vec<&str> = row.required.iter().map(String::as_str).collect();
     assert_eq!(
         required,
-        [
-            "coil_processing_mode",
-            "rss_volume_pairing",
-            "precision",
-            "compute"
-        ]
+        ["precision", "compute"]
     );
 }
 

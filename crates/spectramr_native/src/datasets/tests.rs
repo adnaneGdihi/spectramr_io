@@ -155,7 +155,6 @@ fn declared_value(name: &str) -> Meta {
         "patch" => Meta::List(vec![Meta::Int(4), Meta::Int(4), Meta::Int(1)]),
         "pairs" => s("first"),
         "coil_processing_mode" => s("none"),
-        "rss_volume_pairing" => s("zero_imag"),
         "target_mode" => s("complex_mean"),
         "nex_fallback" => s("all_reps"),
         "precision" => s("single"),
@@ -192,30 +191,5 @@ fn every_registered_family_builds_from_exactly_its_required_options() {
         if let Err(e) = super::family::parse(name, &given) {
             panic!("{name} refused its declared options: {e}");
         }
-    }
-}
-
-#[test]
-fn fastmri_composable_reads_its_three_plan_axes() {
-    let mut given: Vec<(String, Meta)> = super::family::declared("universal_fastmri_h5")
-        .unwrap()
-        .iter()
-        .filter(|(_, required)| *required)
-        .map(|(n, _)| ((*n).to_owned(), declared_value(n)))
-        .collect();
-    given.retain(|(n, _)| n != "coil_processing_mode");
-    given.push((
-        "coil_processing_mode".to_owned(),
-        Meta::Str("composable".into()),
-    ));
-    for (axis, value) in [
-        ("coil_combine", "sense"),
-        ("coil_domain", "kspace"),
-        ("coil_channels", "magnitude"),
-    ] {
-        given.push((axis.to_owned(), Meta::Str(value.into())));
-    }
-    if let Err(e) = super::family::parse("universal_fastmri_h5", &given) {
-        panic!("composable fastMRI refused its plan axes: {e}");
     }
 }
