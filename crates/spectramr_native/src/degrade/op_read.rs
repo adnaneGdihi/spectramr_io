@@ -152,6 +152,14 @@ impl<'a> Args<'a> {
         Ok((self.opt(k, default)?, self.shown(k, default)?))
     }
 
+    /// The string `k` (the owner's default when absent), `"None"` when given as `None`.
+    pub(super) fn opt_str_none(&self, k: &'static str, default: &'a str) -> Refused<&'a str> {
+        match self.optional(k)? {
+            Some(Meta::None) => Ok("None"),
+            _ => self.opt_str(k, default),
+        }
+    }
+
     /// The number `k` (the owner's default when absent) with the value as given, for checks that
     /// tell a Python `bool` apart.
     pub(super) fn opt_with_raw(

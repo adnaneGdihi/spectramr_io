@@ -32,13 +32,7 @@ fn py(v: f64) -> String {
 
 impl Signal {
     /// `check_signal_args` on the options `sequence`, `fa_deg`, `tr_ms`, `t1_ms`.
-    pub(super) fn from_ctx(ctx: &Ctx) -> Result<Self> {
-        let seq = match ctx.find("sequence") {
-            Some(Opt::Null) => "None",
-            _ => ctx.opt_str("sequence", "spin_echo")?,
-        };
-        let (fa, tr) = (ctx.opt_nullable("fa_deg")?, ctx.opt_nullable("tr_ms")?);
-        let t1 = ctx.opt("t1_ms", 1000.0)?;
+    pub(super) fn of(seq: &str, fa: Option<f64>, tr: Option<f64>, t1: f64) -> Result<Self> {
         let gre = match seq {
             "gre" | "spoiled_gre" => true,
             "spin_echo" | "tse" => false,

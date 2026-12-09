@@ -28,6 +28,23 @@ use super::{Ctx, DataMut, Opt};
 
 const C_MM_PER_S: f64 = 299_792_458.0e3;
 
+super::op::opts!(Core B1Transmit = "b1_transmit" by b1_transmit {
+    sequence: String = opt_str_none("spin_echo"),
+    fa_deg: Option<f64> = opt_nullable(),
+    tr_ms: Option<f64> = opt_nullable(),
+    t1_ms: f64 = opt(1000.0),
+    kappa_peak: f64 = opt(0.4),
+});
+super::op::opts!(Core DielectricB1 = "dielectric_b1" by dielectric_b1 {
+    b0_T: f64 = opt(3.0),
+    eps_r: f64 = opt(50.0),
+    sequence: String = opt_str_none("spin_echo"),
+    fa_deg: Option<f64> = opt_nullable(),
+    tr_ms: Option<f64> = opt_nullable(),
+    t1_ms: f64 = opt(1000.0),
+    standing_wave_amplitude: f64 = opt(0.5),
+});
+
 fn support(ctx: &Ctx, out: &DataMut) -> Vec<f32> {
     match out {
         DataMut::Complex(z) => object_support_by(|i| z[i].norm(), ctx.shape, 0.0),
@@ -35,10 +52,10 @@ fn support(ctx: &Ctx, out: &DataMut) -> Vec<f32> {
     }
 }
 
-pub(super) fn b1_transmit(ctx: &Ctx, out: DataMut) -> Result<()> {
+fn b1_transmit(o: &B1Transmit, ctx: &Ctx, out: DataMut) -> Result<()> {
     let voxel = voxel_mm_or_none(ctx, "b1_transmit")?;
-    let signal = Signal::from_ctx(ctx)?;
-    let peak = ctx.opt("kappa_peak", 0.4)? as f32;
+    let signal = Signal::of(&o.sequence, o.fa_deg, o.tr_ms, o.t1_ms)?;
+    let peak = o.kappa_peak as f32;
     let map = lifted_map(ctx, "kappa_map", "b1_transmit")?;
     if ctx.theta <= 0.0 {
         return Ok(());
@@ -82,12 +99,11 @@ pub(super) fn b1_transmit(ctx: &Ctx, out: DataMut) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn dielectric_b1(ctx: &Ctx, out: DataMut) -> Result<()> {
+fn dielectric_b1(o: &DielectricB1, ctx: &Ctx, out: DataMut) -> Result<()> {
     let [_, vy, vx] = voxel_mm(ctx, "dielectric_b1")?;
-    let signal = Signal::from_ctx(ctx)?;
-    let b0 = ctx.opt("b0_T", 3.0)?;
-    let eps = ctx.opt("eps_r", 50.0)?;
-    let amp = ctx.opt("standing_wave_amplitude", 0.5)? as f32;
+    let signal = Signal::of(&o.sequence, o.fa_deg, o.tr_ms, o.t1_ms)?;
+    let (b0, eps) = (o.b0_T, o.eps_r);
+    let amp = o.standing_wave_amplitude as f32;
     if !(b0 > 0.0 && eps > 0.0) {
         return Err(Error::Value(format!(
             "b0_T and eps_r must be positive, got {}, {}",
