@@ -11,7 +11,6 @@
 
 use super::super::core::error::Result;
 use super::super::kernels::math::elementwise::{magnitude_threads, map_chunks, try_for_chunks};
-use super::table::{CoreGatherOp, CoreOp, MagOp};
 use super::{Applied, C32, Ctx, Data, DataMut};
 
 /// `dst = src`, chunk-parallel.
@@ -80,7 +79,10 @@ where
     Ok(())
 }
 
-pub(super) fn run_magnitude(ctx: &Ctx, f: MagOp, x: Data, out: DataMut) -> Result<()> {
+pub(super) fn run_magnitude<F>(ctx: &Ctx, f: F, x: Data, out: DataMut) -> Result<()>
+where
+    F: Fn(&Ctx, &mut [f32]) -> Result<Applied>,
+{
     let t = ctx.threads;
     match (x, out) {
         (Data::Complex(x), DataMut::Complex(out)) => {
@@ -108,7 +110,10 @@ pub(super) fn run_magnitude(ctx: &Ctx, f: MagOp, x: Data, out: DataMut) -> Resul
     }
 }
 
-pub(super) fn run_core_gather(ctx: &Ctx, f: CoreGatherOp, x: Data, mut out: DataMut) -> Result<()> {
+pub(super) fn run_core_gather<F>(ctx: &Ctx, f: F, x: Data, mut out: DataMut) -> Result<()>
+where
+    F: Fn(&Ctx, Data, DataMut) -> Result<Applied>,
+{
     if f(ctx, x, out.reborrow())? == Applied::Identity {
         match (x, out) {
             (Data::Complex(x), DataMut::Complex(o)) => copy(x, o, ctx.threads)?,
@@ -119,7 +124,10 @@ pub(super) fn run_core_gather(ctx: &Ctx, f: CoreGatherOp, x: Data, mut out: Data
     Ok(())
 }
 
-pub(super) fn run_core(ctx: &Ctx, f: CoreOp, x: Data, mut out: DataMut) -> Result<()> {
+pub(super) fn run_core<F>(ctx: &Ctx, f: F, x: Data, mut out: DataMut) -> Result<()>
+where
+    F: Fn(&Ctx, DataMut) -> Result<()>,
+{
     match (&x, &mut out) {
         (Data::Complex(x), DataMut::Complex(o)) => copy(x, o, ctx.threads)?,
         (Data::Real(x), DataMut::Real(o)) => copy(x, o, ctx.threads)?,

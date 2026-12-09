@@ -42,8 +42,9 @@ fn complex(d: Data) -> Vec<C32> {
 fn a_bound_ops_listed_options_are_its_spec() {
     for name in names(Source::Registry) {
         if let Ok(op) = table::lookup(Source::Registry, name)
-            && let table::Kernel::Bound(op::Bound::Complex(_, spec)) = op.kernel
+            && let table::Kernel::Bound(b) = op.kernel
         {
+            let spec = b.spec();
             assert_eq!(op.opts, spec.names().as_slice(), "{name}");
             assert_eq!(spec.name, name);
         }
