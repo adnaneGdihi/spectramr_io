@@ -66,7 +66,7 @@ fn options(map: &[(&str, i64)], flip: Option<f64>, mode: &str) -> Vec<(String, M
 const MAP: [(&str, i64); 4] = [("readout", 0), ("phase", 1), ("coil", 3), ("flip", 11)];
 
 fn bart(o: &[(String, Meta)]) -> Result<Bart> {
-    let opts = Options::new("bart_kspace", o, family::declared("bart_kspace")?);
+    let opts = Options::new(family::spec("bart_kspace")?, o)?;
     let b = Bart::parse(&opts)?;
     opts.finish()?;
     Ok(b)
