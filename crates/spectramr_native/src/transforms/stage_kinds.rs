@@ -10,24 +10,56 @@
 
 use super::super::core::refusal::Refusal;
 use super::super::sample::args::{Args, Opt, Spec};
+use super::project::bookkeeping::{
+    KSpaceToInput, NoOp, RefuseSpatialAugmentationOfPaddedSlice, StampAcquiredExtent,
+    SyncSubjectAttributes,
+};
+use super::project::kept::KeptMeasurementCheck;
 use super::project::resample_ref::ResampleToReference;
+use super::stage::gamma_bias::{BiasField, Gamma, RandomBiasField, RandomGamma};
+use super::stage::intensity::{Noise, RandomNoise};
 use super::stage::{Stage, StageSpec};
 
 /// Makes a stage from its options.
 pub type Build = fn(&Args<'_>) -> Result<Box<dyn Stage>, Refusal>;
 
+/// Where a build's options come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// The stage reads none.
+    Nothing,
+    /// The call's `overrides`.
+    Overrides,
+    /// The transform's `_plane_options()` map.
+    Op,
+}
+
+/// How a row's stage is made from its options.
+pub struct Built {
+    pub spec: &'static Spec,
+    pub make: Build,
+    pub from: Source,
+}
+
+/// The spec of a stage that reads no option.
+pub static NO_OPTIONS: Spec = Spec {
+    name: "",
+    options: &[],
+};
+
 /// One name the plane serves.
 pub struct Row {
     pub name: &'static str,
     pub kind: StageKind,
-    /// The options the name serves; None where no check names them.
+    /// The options the name lists in `plane_table()`; None where no check names them.
     pub spec: Option<&'static Spec>,
-    pub build: Option<Build>,
+    pub build: Option<Built>,
 }
 
-/// `$name => $kind` rows, each with `names [..]` (options named, not yet read by a typed
-/// build), `built $Type` (the type's `StageSpec`) or nothing; then the alias names, which serve
-/// no options of their own.
+/// `$name => $kind` rows, each with `names [..]` (options listed, none read by a typed build),
+/// `built $Type` (listed; built from the call's overrides), `shell $Type` (built from the
+/// transform's `_plane_options()`, not listed), `unit $Type` (reads no option, not listed) or
+/// nothing; then the alias names, which serve no options of their own.
 macro_rules! stages {
     (
         $( $name:tt => $kind:ident $( $form:ident $spec:tt )? ),* $(,)? ;
@@ -55,22 +87,37 @@ macro_rules! stages {
         Some(&Spec { name: $name, options: &[ $( Opt::any($o) ),* ] })
     };
     (@spec $name:tt built $ty:ty) => { Some(&<$ty as StageSpec>::SPEC) };
+    (@spec $name:tt shell $ty:ty) => { None };
+    (@spec $name:tt unit $t:tt) => { None };
     (@build) => { None };
     (@build names $o:tt) => { None };
-    (@build built $ty:ty) => {
-        Some(|a| Ok(Box::new(<$ty as StageSpec>::build(a)?) as Box<dyn Stage>))
+    (@build built $ty:ty) => { stages!(@make Overrides $ty) };
+    (@build shell $ty:ty) => { stages!(@make Op $ty) };
+    (@build unit $t:tt) => {
+        Some(Built {
+            spec: &NO_OPTIONS,
+            make: |_| Ok(Box::new($t) as Box<dyn Stage>),
+            from: Source::Nothing,
+        })
+    };
+    (@make $from:ident $ty:ty) => {
+        Some(Built {
+            spec: &<$ty as StageSpec>::SPEC,
+            make: |a| Ok(Box::new(<$ty as StageSpec>::build(a)?) as Box<dyn Stage>),
+            from: Source::$from,
+        })
     };
 }
 
 stages! {
     "ZNormalization" => ZNormalization,
     "RescaleIntensity" => RescaleIntensity,
-    "Noise" => Noise,
-    "RandomNoise" => RandomNoise,
-    "Gamma" => Gamma,
-    "RandomGamma" => RandomGamma,
-    "BiasField" => BiasField,
-    "RandomBiasField" => RandomBiasField,
+    "Noise" => Noise shell Noise,
+    "RandomNoise" => RandomNoise shell RandomNoise,
+    "Gamma" => Gamma shell Gamma,
+    "RandomGamma" => RandomGamma shell RandomGamma,
+    "BiasField" => BiasField shell BiasField,
+    "RandomBiasField" => RandomBiasField shell RandomBiasField,
     "Blur" => Blur,
     "RandomBlur" => RandomBlur,
     "Ghosting" => Ghosting,
@@ -89,11 +136,11 @@ stages! {
     "RandomAffine" => RandomAffine,
     "ElasticDeformation" => ElasticDeformation,
     "RandomElasticDeformation" => RandomElasticDeformation,
-    "StampAcquiredExtent" => StampAcquiredExtent,
-    "RefuseSpatialAugmentationOfPaddedSlice" => RefuseSpatialAugmentationOfPaddedSlice,
-    "_NoOpTransform" => NoOpTransform,
-    "_SyncSubjectAttributes" => SyncSubjectAttributes,
-    "_KSpaceToInputTransform" => KSpaceToInputTransform,
+    "StampAcquiredExtent" => StampAcquiredExtent unit StampAcquiredExtent,
+    "RefuseSpatialAugmentationOfPaddedSlice" => RefuseSpatialAugmentationOfPaddedSlice unit RefuseSpatialAugmentationOfPaddedSlice,
+    "_NoOpTransform" => NoOpTransform unit NoOp,
+    "_SyncSubjectAttributes" => SyncSubjectAttributes unit SyncSubjectAttributes,
+    "_KSpaceToInputTransform" => KSpaceToInputTransform unit KSpaceToInput,
     "EnsureSpatialConsistency" => EnsureSpatialConsistency,
     "CoilSubset" => CoilSubset names ["keep", "reference"],
     "CoilDropout" => CoilDropout names ["probability", "min_coils"],
@@ -105,7 +152,7 @@ stages! {
     "RetrospectiveImageUndersampling" => RetrospectiveImageUndersampling names ["acceleration", "center_fraction", "mask_type", "image_key", "target_key"],
     "AcquiredMeasurement" => AcquiredMeasurement names ["phase_encode_axis"],
     "ESPIRiTSensitivityTransform" => ESPIRiTSensitivityTransform names ["acs_size", "kernel_size", "eigen_threshold", "keys", "strict", "cache_max_mb", "loader_chain"],
-    "KeptMeasurementCheck" => KeptMeasurementCheck,
+    "KeptMeasurementCheck" => KeptMeasurementCheck unit KeptMeasurementCheck,
     "KSpaceTruncation" => KSpaceTruncation,
     "PhysicsInformedMasking" => PhysicsInformedMasking,
     "PhysicsSynchronization" => PhysicsSynchronization names ["source_key", "kspace_key", "fft_norm"],
@@ -238,9 +285,19 @@ mod tests {
     }
 
     #[test]
-    fn a_built_row_has_a_spec() {
-        for r in STAGES.iter().filter(|r| r.build.is_some()) {
-            assert!(r.spec.is_some(), "{} builds without a spec", r.name);
-        }
+    fn a_unit_row_lists_no_options_and_a_built_row_lists_its_spec() {
+        let built: Vec<_> = STAGES.iter().filter(|r| r.build.is_some()).collect();
+        assert!(built.iter().any(|r| r.spec.is_none()));
+        assert!(built.iter().any(|r| r.spec.is_some()));
+    }
+
+    #[test]
+    fn a_stage_that_reads_no_option_refuses_one_that_is_given() {
+        let given = [(
+            "probability".to_owned(),
+            super::super::super::sample::subject::Meta::Float(0.5),
+        )];
+        let r = Args::new(&NO_OPTIONS, &given).expect_err("an option nothing reads");
+        assert!(r.to_string().contains("probability"), "{r}");
     }
 }

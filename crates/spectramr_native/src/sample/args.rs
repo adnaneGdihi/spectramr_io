@@ -5,6 +5,7 @@
 //! served or refused, never ignored. Pure Rust, no Python types.
 //! Peak memory: the given values are borrowed, a read returns a view or one scalar.
 
+use super::super::core::error::Error;
 use super::super::core::refusal::{Class, Refusal};
 use super::subject::Meta;
 use std::cell::RefCell;
@@ -51,6 +52,28 @@ impl Ty {
             Ty::Text => "text".into(),
             Ty::Texts => "a list of texts".into(),
             Ty::Maybe(inner) => format!("{} or None", inner.label()),
+        }
+    }
+}
+
+/// A parameter given once for every image or per image name (`IntensityTransform.get_parameter`).
+#[derive(Clone, Debug)]
+pub enum PerImage<T> {
+    All(T),
+    By(Vec<(String, T)>),
+}
+
+impl<T: Clone> PerImage<T> {
+    /// The value for image `name`; a name the map does not hold is the KeyError the owner's dict
+    /// lookup raises.
+    pub fn get(&self, name: &str) -> std::result::Result<T, Error> {
+        match self {
+            PerImage::All(v) => Ok(v.clone()),
+            PerImage::By(m) => m
+                .iter()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| v.clone())
+                .ok_or_else(|| Error::Key(name.to_owned())),
         }
     }
 }
@@ -122,6 +145,41 @@ impl Spec {
             option: format!("{} option {k}", self.name),
             rule,
         }
+    }
+}
+
+/// A 64-bit unsigned value: an int read as its two's complement (`int(v) & (2**64 - 1)`), or the
+/// decimal text a shell gives for a value above `i64::MAX`.
+pub fn wide_of(v: &Meta) -> Option<u64> {
+    match v {
+        Meta::Int(i) => Some(*i as u64),
+        Meta::Str(s) => s.parse().ok(),
+        _ => None,
+    }
+}
+
+/// An int or a float.
+pub fn number_of(v: &Meta) -> Option<f64> {
+    match v {
+        Meta::Int(i) => Some(*i as f64),
+        Meta::Float(x) => Some(*x),
+        _ => None,
+    }
+}
+
+/// The numbers of a list, tuple or float array value.
+pub fn numbers_of(v: &Meta) -> Option<Vec<f64>> {
+    match v {
+        Meta::List(l) | Meta::Tuple(l) => l
+            .iter()
+            .map(|m| match m {
+                Meta::Int(i) => Some(*i as f64),
+                Meta::Float(x) => Some(*x),
+                _ => None,
+            })
+            .collect(),
+        Meta::Floats { values, .. } => Some(values.clone()),
+        _ => None,
     }
 }
 
@@ -228,6 +286,55 @@ impl<'a> Args<'a> {
                 .collect(),
             _ => None,
         })
+    }
+
+    /// A value given once or as a map of image name to value, each read by `pick`; a value `pick`
+    /// refuses is named with its option.
+    pub fn per_image<T>(
+        &self,
+        k: &'static str,
+        want: Ty,
+        pick: impl Fn(&'a Meta) -> Option<T>,
+    ) -> Result<PerImage<T>, Refusal> {
+        let v = self.get(k)?;
+        let bad = || Self::wrong(self.spec, k, v, want);
+        match v {
+            Meta::Map(m) => m
+                .iter()
+                .map(|(n, x)| Ok((n.clone(), pick(x).ok_or_else(bad)?)))
+                .collect::<Result<_, Refusal>>()
+                .map(PerImage::By),
+            x => pick(x).map(PerImage::All).ok_or_else(bad),
+        }
+    }
+
+    /// The refusal of option `k`'s value, which a build found out of range.
+    pub fn wrong_value(&self, k: &'static str) -> Refusal {
+        let v = self.get(k).unwrap_or(&Meta::None);
+        Self::wrong(self.spec, k, v, Ty::Any)
+    }
+
+    /// A list or tuple of numbers.
+    pub fn numbers(&self, k: &'static str) -> Result<Vec<f64>, Refusal> {
+        let v = self.get(k)?;
+        numbers_of(v).ok_or_else(|| Self::wrong(self.spec, k, v, Ty::Any))
+    }
+
+    /// A pair of numbers, `(low, high)`.
+    pub fn range(&self, k: &'static str) -> Result<(f64, f64), Refusal> {
+        let v = self.get(k)?;
+        match numbers_of(v).as_deref() {
+            Some(&[lo, hi]) => Ok((lo, hi)),
+            _ => Err(Self::wrong(self.spec, k, v, Ty::Any)),
+        }
+    }
+
+    /// A list of texts, or `None`.
+    pub fn maybe_texts(&self, k: &'static str) -> Result<Option<Vec<&'a str>>, Refusal> {
+        match self.get(k)? {
+            Meta::None => Ok(None),
+            _ => self.texts(k).map(Some),
+        }
     }
 
     /// Refuses a given option no read asked for.

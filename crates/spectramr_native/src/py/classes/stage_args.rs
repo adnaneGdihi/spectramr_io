@@ -6,23 +6,21 @@
 //! operation's Python `apply_transform` read it (`int(...)`, `float(...)`, `to_tuple`).
 //! Peak memory: the stage arguments (mask tensors are borrowed, not copied).
 
-use super::super::super::sample::args::{Args, Spec};
+use super::super::super::sample::args::Args;
 use super::super::super::sample::subject::Meta;
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage::artifacts::{
     Ghosting, RandomGhosting, RandomSpike, Spike,
 };
 use super::super::super::transforms::stage::filters::{Blur, RandomBlur, RescaleIntensity};
-use super::super::super::transforms::stage::gamma_bias::{
-    BiasField, Channels, Gamma, RandomBiasField, RandomGamma,
-};
-use super::super::super::transforms::stage::intensity::{Noise, RandomNoise, ZNormalization};
-use super::super::super::transforms::stage_kinds::{Build, StageKind as K, row};
+use super::super::super::transforms::stage::gamma_bias::Channels;
+use super::super::super::transforms::stage::intensity::ZNormalization;
+use super::super::super::transforms::stage_kinds::{Built, Source, StageKind as K, row};
 use super::super::plane::err;
 use super::meta_py::meta_in;
 use super::stage_args_spatial as spatial;
 use super::stages::{Plan, masks, over, per_image, select};
-use pyo3::exceptions::PyKeyError;
+use pyo3::exceptions::{PyKeyError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyString};
 
@@ -37,12 +35,6 @@ pub fn int(v: &Bound<'_, PyAny>) -> PyResult<i64> {
         .getattr("int")?
         .call1((v,))?
         .extract()
-}
-
-/// `int(v) & (2**64 - 1)`, as `Noise` turns a seed into the stream key.
-fn seed(v: &Bound<'_, PyAny>) -> PyResult<u64> {
-    let i = v.py().import("builtins")?.getattr("int")?.call1((v,))?;
-    i.bitand(u64::MAX)?.extract()
 }
 
 /// A number, or the floats of an iterable (not a string), as `to_tuple` reads it.
@@ -78,29 +70,41 @@ fn rows(v: &Bound<'_, PyAny>) -> PyResult<Vec<[f64; 3]>> {
     f.call_method0("tolist")?.extract()
 }
 
-/// The stage a `built` row makes from the call's `overrides`, which are its options.
+/// The options of a build as `Meta`; a value with no `Meta` form is refused by its option name.
+fn given_of(d: &Bound<'_, PyDict>) -> PyResult<Vec<(String, Meta)>> {
+    d.iter()
+        .map(|(k, v)| {
+            let k = k.extract::<String>()?;
+            let named = |e: PyErr| PyTypeError::new_err(format!("option {k}: {}", e.value(v.py())));
+            match meta_in(&v, false).map_err(named)? {
+                Some(m) => Ok((k, m)),
+                None => Err(PyTypeError::new_err(format!("option {k}: no plane form"))),
+            }
+        })
+        .collect()
+}
+
+/// The stage a row with a `build` makes, its options read from the source the row names.
 fn built(
-    build: Build,
-    spec: &'static Spec,
+    b: &Built,
+    op: &Bound<'_, PyAny>,
     o: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<Box<dyn Stage>> {
-    let first = spec
-        .options
-        .iter()
-        .find(|o| o.required)
-        .map_or("", |o| o.name);
-    let o = o.ok_or_else(|| PyKeyError::new_err(first.to_owned()))?;
-    let given = o
-        .iter()
-        .map(|(k, v)| {
-            Ok((
-                k.extract::<String>()?,
-                meta_in(&v, false)?.unwrap_or(Meta::None),
-            ))
-        })
-        .collect::<PyResult<Vec<_>>>()?;
-    let args = Args::new(spec, &given).map_err(|r| err(r.into()))?;
-    let stage = build(&args).map_err(|r| err(r.into()))?;
+    let given = match b.from {
+        Source::Nothing => o.map(given_of).transpose()?.unwrap_or_default(),
+        Source::Overrides => {
+            let first = b
+                .spec
+                .options
+                .iter()
+                .find(|o| o.required)
+                .map_or("", |o| o.name);
+            given_of(o.ok_or_else(|| PyKeyError::new_err(first.to_owned()))?)?
+        }
+        Source::Op => given_of(op.call_method0("_plane_options")?.cast::<PyDict>()?)?,
+    };
+    let args = Args::new(b.spec, &given).map_err(|r| err(r.into()))?;
+    let stage = (b.make)(&args).map_err(|r| err(r.into()))?;
     args.finish().map_err(|r| err(r.into()))?;
     Ok(stage)
 }
@@ -117,8 +121,8 @@ pub fn stage<'py>(
             "no plane stage is registered as {kind:?}"
         )));
     };
-    if let (Some(build), Some(spec)) = (r.build, r.spec) {
-        return built(build, spec, o).map(Some);
+    if let Some(b) = &r.build {
+        return built(b, op, o).map(Some);
     }
     let sk = r.kind;
     let record = op.getattr("parse_input")?.is_truthy()?;
@@ -153,41 +157,6 @@ pub fn stage<'py>(
                 })
             }
         }
-        K::Noise => Box::new(Noise {
-            mean: per_image(&op.getattr("noise_mean")?, |v| v.extract())?,
-            std: per_image(&op.getattr("noise_std")?, |v| v.extract())?,
-            seed: per_image(&op.getattr("seed")?, seed)?,
-            invert: invert()?,
-            select: select(op)?,
-        }),
-        K::RandomNoise => Box::new(RandomNoise {
-            mean_range: range(&op.getattr("mean_range")?)?,
-            std_range: range(&op.getattr("std_range")?)?,
-            select: select(op)?,
-            record,
-        }),
-        K::Gamma => Box::new(Gamma {
-            gamma: per_image(&op.getattr("gamma")?, channels)?,
-            invert: invert()?,
-            select: select(op)?,
-        }),
-        K::RandomGamma => Box::new(RandomGamma {
-            log_range: range(&op.getattr("log_gamma_range")?)?,
-            select: select(op)?,
-            record,
-        }),
-        K::BiasField => Box::new(BiasField {
-            coefficients: per_image(&op.getattr("coefficients")?, floats)?,
-            order: per_image(&op.getattr("order")?, |v| Ok(int(v)? as usize))?,
-            invert: invert()?,
-            select: select(op)?,
-        }),
-        K::RandomBiasField => Box::new(RandomBiasField {
-            range: range(&op.getattr("coefficients_range")?)?,
-            order: int(&op.getattr("order")?)? as usize,
-            select: select(op)?,
-            record,
-        }),
         K::Blur => Box::new(Blur {
             std: per_image(&op.getattr("std")?, |v| match channels(v)? {
                 Channels::One(x) => Ok(vec![x]),

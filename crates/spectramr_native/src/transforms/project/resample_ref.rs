@@ -117,7 +117,7 @@ mod tests {
     #[test]
     fn the_table_row_builds_the_stage_from_its_options_and_refuses_the_rest() {
         let r = row("_ResampleToReferenceTransform").unwrap();
-        let (spec, build) = (r.spec.unwrap(), r.build.unwrap());
+        let (spec, build) = (r.spec.unwrap(), r.build.as_ref().unwrap().make);
         let all = [
             ("name", Meta::Str("seg".into())),
             ("reference", Meta::Str("input".into())),
