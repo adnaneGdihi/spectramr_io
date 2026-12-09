@@ -13,6 +13,7 @@ use super::super::core::error::{Error, Result};
 use super::super::core::names::{List, Names};
 use super::super::core::shape::permuted_shape;
 use super::super::kernels::math::Real;
+// Temporary shim for datasets/coil.rs and coil_plan.rs; removed once lane C4 deletes them.
 pub use super::super::kernels::math::pairs::{join_pairs, split_pairs};
 use super::super::kernels::math::permute::permute_threads;
 use super::array::{Array, PlaneElem};
