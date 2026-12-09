@@ -192,6 +192,7 @@ const REGISTRY: &[(&str, Build, Option<&Planned>, &[Decl])] = &[
         Some(&super::planned::M4RAW),
         &[
             ("substitute_unreadable_groups", false),
+            ("vendor_ids", false),
             ("use_repetitions", true),
             ("target_mode", true),
             ("nex_target_exclude_input", true),

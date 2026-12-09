@@ -54,6 +54,7 @@ pub mod m4raw_split;
 pub mod m4raw_stores;
 pub mod m4raw_target;
 pub mod m4raw_triplet;
+pub mod m4raw_vendor;
 pub mod meta_task;
 pub mod nex;
 pub mod nifti_shapes;
@@ -94,6 +95,8 @@ mod tests_m4raw_memo;
 mod tests_m4raw_registration;
 #[cfg(test)]
 mod tests_m4raw_skip;
+#[cfg(test)]
+mod tests_m4raw_vendor;
 #[cfg(test)]
 mod tests_pde;
 #[cfg(test)]

@@ -1,11 +1,10 @@
-//! Project stages past `stage_args_project_c` (family 6: the joint rotation, the
-//! operator-consistent augmentation, the ULF render), by class name; parity injections (`given`)
-//! are refused when misspelt.
+//! Project stages past `stage_args_project_b` (family 6: the operator-consistent
+//! augmentation, the ULF render), by class name; parity injections (`given`) are refused
+//! when misspelt.
 //! Peak memory: the stage arguments (the augmentation's noise factor).
 
 use super::super::super::kernels::linalg::C64;
 use super::super::super::sample::layout::PeAxis;
-use super::super::super::transforms::project::joint_rotation::{Element, JointRotation};
 use super::super::super::transforms::project::operator_consistent::{Given, OperatorConsistent};
 use super::super::super::transforms::project::operator_sim::{self, Group};
 use super::super::super::transforms::project::qmap_ulf::QmapUlf;
@@ -36,31 +35,6 @@ fn complex_values(t: &Bound<'_, PyAny>) -> PyResult<Vec<C64>> {
         .iter()
         .map(|&[re, im]| C64::new(re, im))
         .collect())
-}
-
-fn rotation(op: &Bound<'_, PyAny>, o: Option<&Bound<'_, PyDict>>) -> PyResult<JointRotation> {
-    let group: String = op.getattr("group")?.extract()?;
-    let dist: String = op.getattr("angle_distribution")?.extract()?;
-    let given = match (over(o, "angle")?, over(o, "shift")?) {
-        (None, None) => None,
-        (Some(a), s) => Some(Element {
-            angle: a.extract()?,
-            shift: s.map(|s| s.extract()).transpose()?.unwrap_or((0, 0)),
-        }),
-        (None, Some(_)) => {
-            return Err(PyValueError::new_err(
-                "JointKSpaceImageRotation parity injection needs the angle with the shift",
-            ));
-        }
-    };
-    Ok(JointRotation {
-        se2: JointRotation::parse(&group, &dist).map_err(err)?,
-        max_shift_px: op.getattr("max_shift_px")?.extract()?,
-        seed: op.getattr("seed")?.extract()?,
-        run_seed: op.getattr("run_seed")?.extract()?,
-        include_keys: op.getattr("include_keys")?.extract()?,
-        given,
-    })
 }
 
 fn augmentation(
@@ -161,10 +135,6 @@ pub fn stage<'py>(
     o: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Box<dyn Stage>> {
     Ok(match sk {
-        K::JointKSpaceImageRotation => {
-            o.map_or(Ok(()), |o| known_keys(kind, o, &["angle", "shift"]))?;
-            Box::new(rotation(op, o)?)
-        }
         K::OperatorConsistentAugmentation => {
             o.map_or(Ok(()), |o| known_keys(kind, o, &["element", "noise"]))?;
             Box::new(augmentation(op, o)?)

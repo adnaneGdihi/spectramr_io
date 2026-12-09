@@ -1,11 +1,12 @@
-//! `lesion.rs` and `lesion_tissue.rs`: refusals, the given (injected) path, thread bytes.
+//! `lesion.rs` and `lesion_tissue.rs`: refusals, the replayed path, thread bytes.
 
+use super::super::super::rng::replay::{REPLAYABLE, Replay};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::sample::{Domain as ImageDomain, Image, Kind};
 use super::super::stage::Stage;
 use super::super::testkit::ctx;
-use super::lesion::{Lesion, SyntheticLesion};
+use super::lesion::SyntheticLesion;
 use super::lesion_tissue::sequence;
 
 const EYE: [[f64; 4]; 4] = [
@@ -15,7 +16,7 @@ const EYE: [[f64; 4]; 4] = [
     [0.0, 0.0, 0.0, 1.0],
 ];
 
-fn stage(given: Option<Vec<Lesion>>) -> SyntheticLesion {
+fn stage() -> SyntheticLesion {
     SyntheticLesion {
         shifts: [0.0, 0.0, 200.0],
         n_lesions: 2,
@@ -25,7 +26,6 @@ fn stage(given: Option<Vec<Lesion>>) -> SyntheticLesion {
         require_tissue_params: false,
         seed: None,
         run_seed: None,
-        given,
     }
 }
 
@@ -56,7 +56,7 @@ fn bytes(stage: &dyn Stage, threads: usize) -> Vec<u8> {
 #[test]
 fn a_draw_outside_a_draw_scope_is_refused_by_name() {
     let mut s = subject(true);
-    let e = stage(None)
+    let e = stage()
         .apply(&mut s, &mut ctx(false, 1))
         .unwrap_err()
         .to_string();
@@ -69,7 +69,7 @@ fn a_draw_outside_a_draw_scope_is_refused_by_name() {
 #[test]
 fn a_subject_without_file_id_is_refused_by_the_owner_message() {
     let mut s = subject(false);
-    let e = stage(None)
+    let e = stage()
         .apply(&mut s, &mut ctx(true, 1))
         .unwrap_err()
         .to_string();
@@ -83,7 +83,7 @@ fn a_subject_without_file_id_is_refused_by_the_owner_message() {
 fn a_subject_tissue_params_entry_raises_by_name() {
     let mut s = subject(true);
     s.insert("tissue_params".into(), Entry::Meta(Meta::None));
-    let e = stage(None)
+    let e = stage()
         .apply(&mut s, &mut ctx(true, 1))
         .unwrap_err()
         .to_string();
@@ -105,15 +105,22 @@ fn a_non_numeric_echo_time_raises_instead_of_taking_the_default() {
 }
 
 #[test]
-fn the_given_lesions_run_without_draws_and_are_deterministic() {
-    let given = vec![Lesion {
-        frac: [0.3, 0.5, 0.5],
-        radius: 3.0,
-        amp: 1.0,
-    }];
-    let st = stage(Some(given));
+fn the_replayed_lesions_run_without_draws_and_are_deterministic() {
+    let rows = vec![0.3, 0.5, 0.5, 3.0, 1.0, 0.6, 0.2, 0.5, 4.0, 0.9];
+    let lesions = Meta::Floats {
+        shape: vec![2, 5],
+        values: rows,
+        f32: false,
+    };
+    let mut replay = Replay::new(REPLAYABLE);
+    replay
+        .inject("SyntheticLesionTransform", "lesions", lesions)
+        .unwrap();
+    let mut cx = ctx(false, 1);
+    cx.scope.replay = replay;
     let mut s = subject(false);
-    st.apply(&mut s, &mut ctx(false, 1)).unwrap();
+    stage().apply(&mut s, &mut cx).unwrap();
+    cx.scope.finish().unwrap();
     let out = s
         .image("input")
         .unwrap()
@@ -126,6 +133,6 @@ fn the_given_lesions_run_without_draws_and_are_deterministic() {
 
 #[test]
 fn one_thread_and_four_threads_give_the_same_bytes() {
-    let st = stage(None);
+    let st = stage();
     assert_eq!(bytes(&st, 1), bytes(&st, 4));
 }

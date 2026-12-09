@@ -11,6 +11,7 @@
 use super::super::core::refusal::Refusal;
 use super::super::sample::args::{Args, Opt, Spec, unknown_option};
 use super::project::acquired::AcquiredMeasurement as Acquired;
+use super::project::b0_distortion::B0Distortion;
 use super::project::bookkeeping::EnsureSpatialConsistency as SpatialConsistency;
 use super::project::bookkeeping::{
     KSpaceToInput, NoOp, RefuseSpatialAugmentationOfPaddedSlice, StampAcquiredExtent,
@@ -27,30 +28,41 @@ use super::project::checks_b::{
     SVDCoilCompressionOnInputCheck, ScoutAcquisitionTransformCheck, SliceProfileTransformCheck,
 };
 use super::project::checks_c::{ComplementaryRepMaskingCheck, MetaTaskUndersampleCheck};
+use super::project::coils_spec::{CoilDropoutStage, CoilSubsetStage};
 use super::project::combine::CoilCombine;
 use super::project::compress::SvdCompression;
+use super::project::digital_twin::DigitalTwin;
 use super::project::espirit_stage::EspiritSensitivity;
 use super::project::foreground::ForegroundMask;
 use super::project::graph_encoding::GraphEncoding;
 use super::project::hardware_unwarp::HardwareUnwarp as Unwarp;
 use super::project::homomorphic::{Correction, Decomposition};
+use super::project::intensity_aug::{Brightness, Contrast, RicianNoise};
+use super::project::joint_rotation::JointRotation;
 use super::project::kept::KeptMeasurementCheck;
 use super::project::kspace_norm::KSpaceNormalization;
 use super::project::layout::{
     ComplexToReal, CoordinateGrid, MinimumSpatialSize, SelectMiddleSlice, SlabToChannel,
 };
+use super::project::lesion::SyntheticLesion;
+use super::project::marker::SyntheticMarker;
 use super::project::meta_task::MetaTaskUndersample;
+use super::project::motion_blur::MotionBlur;
 use super::project::mrf_spiral::MrfSpiral;
 use super::project::multi_echo::BundleMultiEcho as MultiEcho;
 use super::project::noise_gate::NoiseGate;
 use super::project::normalize::ImageNormalization;
 use super::project::phase_residual::PhaseResidual;
 use super::project::resample_ref::ResampleToReference;
+use super::project::resolution::ResolutionDegradation as ResolutionStage;
 use super::project::scout::ScoutAcquisition;
+use super::project::sim2rank::Sim2Rank;
 use super::project::slice_profile::SliceProfile;
 use super::project::smart_geometric::SmartGeometric;
 use super::project::sync::PhysicsSynchronization as PhysicsSync;
+use super::project::temporal::{FrameDropout, PhaseShift, TemporalFlip};
 use super::project::truncation::KSpaceTruncation as Truncation;
+use super::project::undersample::ImageUndersampling;
 use super::project::whiten::CoilWhitening;
 use super::stage::artifacts::{Ghosting, RandomGhosting, RandomSpike, Spike};
 use super::stage::crop_pad::{Crop, CropOrPad, Pad};
@@ -126,9 +138,12 @@ pub struct Row {
 
 /// `$name => $kind` rows, each with `names [..]` (options listed, none read by a typed build),
 /// `built $Type` (listed; built from the call's overrides), `shell $Type` (built from the
-/// transform's `_plane_options()`, not listed), `unit $Type` (reads no option, not listed) or
-/// nothing; then the alias names, which serve no options of their own. `check_shell (C, B,
-/// sealed)` is `check_shell (C, B)` whose build refuses every override.
+/// transform's `_plane_options()`, not listed), `call $Type` (that map and the call's overrides),
+/// `check_shell`/`check_call ($Check, $Type)` (the constructor check's options listed; built as
+/// `shell`/`call`), `check_shell (C, B, sealed)` (a `check_shell` whose build refuses every
+/// override), `listed ([..], $Type)` (the constructor's options listed, built as `call`),
+/// `unit $Type` (reads no option, not listed) or nothing; then the alias names, which serve no
+/// options of their own.
 macro_rules! stages {
     (
         $( $name:tt => $kind:ident $( $form:ident $spec:tt )? ),* $(,)? ;
@@ -161,18 +176,19 @@ macro_rules! stages {
     (@spec $name:tt check $ty:ty) => { Some(&<$ty as OptionCheck>::SPEC) };
     (@spec $name:tt check_shell ($c:ty, $b:ty, sealed)) => { Some(&<$c as OptionCheck>::SPEC) };
     (@spec $name:tt check_shell ($c:ty, $b:ty)) => { Some(&<$c as OptionCheck>::SPEC) };
+    (@spec $name:tt check_call ($c:ty, $b:ty)) => { Some(&<$c as OptionCheck>::SPEC) };
+    (@spec $name:tt listed ([ $( $o:literal ),* ], $b:ty)) => {
+        Some(&Spec { name: $name, options: &[ $( Opt::any($o) ),* ] })
+    };
     (@spec $name:tt unit $t:tt) => { None };
     (@build) => { None };
     (@build names $o:tt) => { None };
     (@build check $ty:ty) => { None };
     (@build check_shell ($c:ty, $b:ty, sealed)) => { stages!(@make OpOnly $b) };
     (@build check_shell ($c:ty, $b:ty)) => { stages!(@make Op $b) };
+    (@build check_call ($c:ty, $b:ty)) => { stages!(@make OpAndOverrides $b) };
+    (@build listed ($o:tt, $b:ty)) => { stages!(@make OpAndOverrides $b) };
     (@build call $ty:ty) => { stages!(@make OpAndOverrides $ty) };
-    (@spec $name:tt named_call ([ $( $o:literal ),* ], $ty:ty)) => {
-        Some(&Spec { name: $name, options: &[ $( Opt::any($o) ),* ] })
-    };
-    (@build named_call ([ $( $o:literal ),* ], $ty:ty)) => { stages!(@make OpAndOverrides $ty) };
-    (@check named_call $t:tt) => { None };
     (@spec $name:tt call $ty:ty) => { None };
     (@check call $ty:ty) => { None };
     (@build built $ty:ty) => { stages!(@make Overrides $ty) };
@@ -192,6 +208,9 @@ macro_rules! stages {
         Some(Check { spec: &<$c as OptionCheck>::SPEC, run: <$c as OptionCheck>::run })
     };
     (@check check_shell ($c:ty, $b:ty)) => {
+        Some(Check { spec: &<$c as OptionCheck>::SPEC, run: <$c as OptionCheck>::run })
+    };
+    (@check check_call ($c:ty, $b:ty)) => {
         Some(Check { spec: &<$c as OptionCheck>::SPEC, run: <$c as OptionCheck>::run })
     };
     (@check $f:ident $t:tt) => { None };
@@ -237,16 +256,16 @@ stages! {
     "_SyncSubjectAttributes" => SyncSubjectAttributes unit SyncSubjectAttributes,
     "_KSpaceToInputTransform" => KSpaceToInputTransform unit KSpaceToInput,
     "EnsureSpatialConsistency" => EnsureSpatialConsistency shell SpatialConsistency,
-    "CoilSubset" => CoilSubset check CoilSubsetCheck,
-    "CoilDropout" => CoilDropout check CoilDropoutCheck,
+    "CoilSubset" => CoilSubset check_call (CoilSubsetCheck, CoilSubsetStage),
+    "CoilDropout" => CoilDropout check_call (CoilDropoutCheck, CoilDropoutStage),
     "CoilWhitening" => CoilWhitening check_shell (CoilWhiteningCheck, CoilWhitening),
     "CoilCombineTransform" => CoilCombineTransform check_shell (CoilCombineTransformCheck, CoilCombine),
     "ImageNormalizationTransform" => ImageNormalizationTransform shell ImageNormalization,
     "KSpaceNormalizationTransform" => KSpaceNormalizationTransform shell KSpaceNormalization,
     "NoiseGateTransform" => NoiseGateTransform check_shell (NoiseGateTransformCheck, NoiseGate),
-    "RetrospectiveImageUndersampling" => RetrospectiveImageUndersampling check RetrospectiveImageUndersamplingCheck,
+    "RetrospectiveImageUndersampling" => RetrospectiveImageUndersampling check_call (RetrospectiveImageUndersamplingCheck, ImageUndersampling),
     "AcquiredMeasurement" => AcquiredMeasurement check_shell (AcquiredMeasurementCheck, Acquired),
-    "ESPIRiTSensitivityTransform" => ESPIRiTSensitivityTransform named_call (["acs_size", "kernel_size", "eigen_threshold", "keys", "strict", "cache_max_mb", "loader_chain"], EspiritSensitivity),
+    "ESPIRiTSensitivityTransform" => ESPIRiTSensitivityTransform listed (["acs_size", "kernel_size", "eigen_threshold", "keys", "strict", "cache_max_mb", "loader_chain"], EspiritSensitivity),
     "KeptMeasurementCheck" => KeptMeasurementCheck unit KeptMeasurementCheck,
     "KSpaceTruncation" => KSpaceTruncation shell Truncation,
     "PhysicsInformedMasking" => PhysicsInformedMasking,
@@ -255,38 +274,38 @@ stages! {
     "SVDCoilCompressionOnInput" => SVDCoilCompressionOnInput check_shell (SVDCoilCompressionOnInputCheck, SvdCompression),
     "ComplementaryRepMasking" => ComplementaryRepMasking check ComplementaryRepMaskingCheck,
     "ForegroundMaskExtractor" => ForegroundMaskExtractor shell ForegroundMask,
-    "PhaseShiftTransform" => PhaseShiftTransform,
-    "TemporalFlipTransform" => TemporalFlipTransform,
-    "FrameDropoutTransform" => FrameDropoutTransform,
+    "PhaseShiftTransform" => PhaseShiftTransform call PhaseShift,
+    "TemporalFlipTransform" => TemporalFlipTransform call TemporalFlip,
+    "FrameDropoutTransform" => FrameDropoutTransform call FrameDropout,
     "SlabToChannel" => SlabToChannel shell SlabToChannel,
     "SelectMiddleSlice" => SelectMiddleSlice shell SelectMiddleSlice,
     "ComplexToRealTransform" => ComplexToRealTransform shell ComplexToReal,
     "_EnsureMinimumSpatialSize" => EnsureMinimumSpatialSize shell MinimumSpatialSize,
     "CoordinateGridTransform" => CoordinateGridTransform shell CoordinateGrid,
-    "RandomBrightness" => RandomBrightness,
-    "RandomContrast" => RandomContrast,
-    "RandomRicianNoise" => RandomRicianNoise,
-    "SyntheticMarkerTransform" => SyntheticMarkerTransform names ["num_markers", "sigma_px", "amplitude", "seed", "run_seed"],
-    "SyntheticLesionTransform" => SyntheticLesionTransform names ["lesion_type", "n_lesions", "radius_voxels", "intensity_jitter", "keys", "require_tissue_params", "seed", "run_seed"],
+    "RandomBrightness" => RandomBrightness call Brightness,
+    "RandomContrast" => RandomContrast call Contrast,
+    "RandomRicianNoise" => RandomRicianNoise call RicianNoise,
+    "SyntheticMarkerTransform" => SyntheticMarkerTransform listed (["num_markers", "sigma_px", "amplitude", "seed", "run_seed"], SyntheticMarker),
+    "SyntheticLesionTransform" => SyntheticLesionTransform listed (["lesion_type", "n_lesions", "radius_voxels", "intensity_jitter", "keys", "require_tissue_params", "seed", "run_seed"], SyntheticLesion),
     "GraphEncodingTransform" => GraphEncodingTransform shell GraphEncoding,
-    "JointKSpaceImageRotation" => JointKSpaceImageRotation,
+    "JointKSpaceImageRotation" => JointKSpaceImageRotation call JointRotation,
     "OperatorConsistentAugmentation" => OperatorConsistentAugmentation,
     "HardwareUnwarp" => HardwareUnwarp shell Unwarp,
     "SimulateULFFromQMaps" => SimulateULFFromQMaps names ["b0_source", "b0_target", "rho_map", "t1_map", "t2_map", "output_image", "render_target", "target_image", "beta", "gamma_t2", "tr", "te", "enable_noise", "enable_emi", "enable_gnl", "enable_maxwell", "run_seed"],
     "NonCartesianSimulationTransform" => NonCartesianSimulationTransform,
-    "MRFSpiralTrajectorySimulation" => MRFSpiralTrajectorySimulation named_call (["schedule", "n_timepoints", "seed", "frames_per_input", "n_interleaves", "dcf_iterations"], MrfSpiral),
+    "MRFSpiralTrajectorySimulation" => MRFSpiralTrajectorySimulation listed (["schedule", "n_timepoints", "seed", "frames_per_input", "n_interleaves", "dcf_iterations"], MrfSpiral),
     "BundleMultiEcho" => BundleMultiEcho built MultiEcho,
     "_ResampleToReferenceTransform" => ResampleToReferenceTransform built ResampleToReference,
-    "RandomB0Distortion" => RandomB0Distortion,
-    "RandomMotionBlur" => RandomMotionBlur,
+    "RandomB0Distortion" => RandomB0Distortion call B0Distortion,
+    "RandomMotionBlur" => RandomMotionBlur call MotionBlur,
     "HomomorphicBiasFieldDecomposition" => HomomorphicBiasFieldDecomposition check_shell (HomomorphicBiasFieldDecompositionCheck, Decomposition),
     "HomomorphicBiasFieldCorrection" => HomomorphicBiasFieldCorrection check_shell (HomomorphicBiasFieldCorrectionCheck, Correction),
     "PhaseResidualTransform" => PhaseResidualTransform check_shell (PhaseResidualTransformCheck, PhaseResidual),
     "SliceProfileTransform" => SliceProfileTransform check_shell (SliceProfileTransformCheck, SliceProfile),
-    "ResolutionDegradation" => ResolutionDegradation check ResolutionDegradationCheck,
+    "ResolutionDegradation" => ResolutionDegradation check_call (ResolutionDegradationCheck, ResolutionStage),
     "SmartGeometricStandardization" => SmartGeometricStandardization shell SmartGeometric,
-    "Sim2RankDegradationTransform" => Sim2RankDegradation names ["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"],
-    "DigitalTwinDegradation" => DigitalTwinDegradation,
+    "Sim2RankDegradationTransform" => Sim2RankDegradation listed (["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"], Sim2Rank),
+    "DigitalTwinDegradation" => DigitalTwinDegradation call DigitalTwin,
     "MetaTaskUndersample" => MetaTaskUndersample check_shell (MetaTaskUndersampleCheck, MetaTaskUndersample, sealed);
     "coil_whitening" => CoilWhitening,
     "svd_coil_compression" => SVDCoilCompressionOnInput,

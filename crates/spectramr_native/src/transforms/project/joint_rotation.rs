@@ -17,21 +17,24 @@
 //! computes them in float64). Integer and bool images raise the owner's `affine_grid` error;
 //! float16 and bfloat16 are refused by name (the owner samples on a half-precision grid, which is
 //! not reproduced). Draws: Philox streams keyed as the owner's `per_sample_generator`
-//! `(run_seed, file_id, slice_index, seed)`, equal in distribution only; `given` injects the
-//! owner's `(angle, dy, dx)`. The owner records no draw, and neither does the stage.
+//! `(run_seed, file_id, slice_index, seed)` (off the counter), equal in distribution only; the
+//! owner's angle and `(dy, dx)` replay as `JointKSpaceImageRotation.angle` and `.shift`. The owner records no draw, and neither does the stage.
 //! Peak memory: per image size, a float32 (complex64) copy of its images, their sampled planes
 //! and the outputs beside the originals, and the grid `2 H W` float32.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::names::{List, Names};
+use super::super::super::core::refusal::Refusal;
 use super::super::super::degrade::rotation_grid;
 use super::super::super::kernels::interp::grid_sample::{F32Parts, Padding, grid_sample_2d};
 use super::super::super::kernels::math::pad::roll_maps;
 use super::super::super::kernels::math::permute::permute_threads;
+use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::subject::Subject;
-use super::super::stage::{Stage, StageCtx, put};
+use super::super::stage::{Stage, StageCtx, StageSpec, put};
+use super::marker::maybe_int;
 use num_complex::Complex;
 
 const OP: &str = "joint_rotation";
@@ -50,8 +53,39 @@ pub struct JointRotation {
     pub seed: Option<i64>,
     pub run_seed: Option<i64>,
     pub include_keys: Vec<String>,
-    /// The owner's element (parity).
-    pub given: Option<Element>,
+}
+
+/// The replay key: the shell's class name (`OP` is the owner's stream salt).
+const ROW: &str = "JointKSpaceImageRotation";
+
+impl StageSpec for JointRotation {
+    const SPEC: Spec = Spec {
+        name: ROW,
+        options: &[
+            Opt::required("group", Ty::Text),
+            Opt::required("angle_distribution", Ty::Text),
+            Opt::required("max_shift_px", Ty::Int),
+            Opt::required("seed", Ty::Maybe(&Ty::Int)),
+            Opt::required("run_seed", Ty::Maybe(&Ty::Int)),
+            Opt::required("include_keys", Ty::Texts),
+        ],
+    };
+
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        let se2 = JointRotation::parse(a.text("group")?, a.text("angle_distribution")?)
+            .map_err(Refusal::of_error)?;
+        Ok(JointRotation {
+            se2,
+            max_shift_px: a.int("max_shift_px")?,
+            seed: maybe_int(a, "seed")?,
+            run_seed: maybe_int(a, "run_seed")?,
+            include_keys: a
+                .texts("include_keys")?
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+        })
+    }
 }
 
 impl JointRotation {
@@ -71,8 +105,9 @@ impl JointRotation {
         Ok(GROUPS.parse(group)?)
     }
 
-    /// The sample's element: given, else drawn after the owner's `file_id` and shift checks.
-    fn element(&self, s: &Subject<'_>, ctx: &StageCtx) -> Result<Element> {
+    /// The sample's element: replayed, else drawn, after the owner's `file_id` and shift checks.
+    /// A replayed angle alone keeps the shift at zero; a shift needs its angle.
+    fn element(&self, s: &Subject<'_>, ctx: &mut StageCtx) -> Result<Element> {
         let salt = self.seed.map(|v| v.to_string());
         let st = StageCtx::per_sample_stream(s, OP, self.run_seed, salt.as_deref())?;
         let m = self.max_shift_px;
@@ -83,10 +118,21 @@ impl JointRotation {
                 m + 1
             )));
         }
-        if let Some(g) = self.given {
-            return Ok(g);
+        let angle = ctx.replayed_as::<f64>(ROW, "angle", 0)?;
+        match (angle, ctx.replayed_as::<(i64, i64)>(ROW, "shift", 0)?) {
+            (Some(angle), shift) => {
+                let shift = shift.unwrap_or((0, 0));
+                return Ok(Element { angle, shift });
+            }
+            (None, Some(_)) => {
+                return Err(Error::Value(
+                    "JointKSpaceImageRotation parity injection needs the angle with the shift"
+                        .into(),
+                ));
+            }
+            (None, None) => {}
         }
-        ctx.open("JointKSpaceImageRotation")?;
+        ctx.open(ROW)?;
         let mut u = [0f32; 1];
         st.fill_uniform_f32(0, &mut u)?;
         let angle = f64::from(u[0] * std::f64::consts::TAU as f32);

@@ -4,7 +4,6 @@
 use super::super::super::masks::rep::Mode;
 use super::super::super::transforms::project::rep_draw::{Given, Pattern};
 use super::super::super::transforms::project::rep_masking::ComplementaryRepMasking;
-use super::super::super::transforms::project::temporal::{FrameDropout, PhaseShift, TemporalFlip};
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K};
 use super::stages::{Plan, over};
@@ -78,25 +77,6 @@ pub fn stage<'py>(
                 given: given(o)?,
             })
         }
-        K::PhaseShiftTransform => Box::new(PhaseShift {
-            max_shift: op.getattr("max_shift")?.extract()?,
-            keys: op.getattr("image_keys")?.extract()?,
-            include_zero: op.getattr("include_zero")?.extract()?,
-            given: over(o, "shift")?.map(|v| v.extract()).transpose()?,
-        }),
-        K::TemporalFlipTransform => Box::new(TemporalFlip {
-            p: op.getattr("p")?.extract()?,
-            keys: op.getattr("image_keys")?.extract()?,
-            given: over(o, "u")?.map(|v| v.extract()).transpose()?,
-        }),
-        K::FrameDropoutTransform => Box::new(FrameDropout {
-            rate: op.getattr("dropout_rate")?.extract()?,
-            keys: op.getattr("image_keys")?.extract()?,
-            only_input: op.getattr("only_input")?.extract()?,
-            given: over(o, "keep")?
-                .map(|v| v.call_method0("tolist")?.extract())
-                .transpose()?,
-        }),
-        _ => return super::stage_args_project_c::stage(kind, sk, op, o, _plan),
+        _ => return super::stage_args_project_d::stage(kind, sk, op, o),
     })
 }

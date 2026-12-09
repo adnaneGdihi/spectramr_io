@@ -34,6 +34,12 @@ pub fn repr(v: &Meta) -> String {
         Meta::Tuple(l) if l.len() == 1 => format!("({},)", join(l)),
         Meta::Tuple(l) => format!("({})", join(l)),
         Meta::Floats { values, .. } => format!("[{}]", join(&floats(values))),
+        Meta::Map(kv) => {
+            let items = kv
+                .iter()
+                .map(|(k, v)| format!("{}: {}", repr(&Meta::Str(k.clone())), repr(v)));
+            format!("{{{}}}", items.collect::<Vec<_>>().join(", "))
+        }
         m => pyrepr::scalar_repr(m).unwrap_or_else(|| format!("{m:?}")),
     }
 }

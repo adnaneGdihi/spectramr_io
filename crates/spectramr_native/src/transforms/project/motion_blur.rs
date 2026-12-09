@@ -14,19 +14,22 @@
 //! division) giving at most as much again. Draws: the direction is drawn once per instance, as
 //! the owner's `__init__` (`torch.randn(3)`); here from the run's root and the instance's key
 //! (`instance`, fixed at Python construction): fixed for every sample, pass and worker of the run,
-//! different between instances, or the owner's (`given`, parity). Errors as the
+//! different between instances (off the counter), or the owner's replayed as
+//! `RandomMotionBlur.direction` (parity). Errors as the
 //! owner's, except `blur_kernel_size = 0`, refused by name (torch's error there depends on the
 //! input: its shape check or a oneDNN descriptor failure). SIMD: the correlation's row update is `multiversion` (`kernels::conv::dense`); the `k^3`
 //! kernel build is not dense work. Peak memory: the output plus one float64 `(H, D)` plane per thread.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::refusal::Refusal;
 use super::super::super::kernels::conv::dense::correlate3_zero_threads;
 use super::super::super::masks::traj::linspace_f32;
+use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::Subject;
-use super::super::stage::{Select, Stage, StageCtx, put};
+use super::super::stage::{SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, put, select_of};
 use super::intensity_aug::torch_int_name;
 
 pub struct MotionBlur {
@@ -35,8 +38,32 @@ pub struct MotionBlur {
     pub select: Select,
     /// The instance's key, fixed at construction: two instances draw two directions.
     pub instance: String,
-    /// The owner's normalised `motion_direction` `(d, h, w)` (parity).
-    pub given: Option<[f32; 3]>,
+}
+
+const OP: &str = "RandomMotionBlur";
+
+const OPTIONS: [Opt; 5] = [
+    Opt::required("motion_intensity", Ty::Number),
+    Opt::required("blur_kernel_size", Ty::Int),
+    Opt::required("instance_key", Ty::Text),
+    SELECT_OPTIONS[0],
+    SELECT_OPTIONS[1],
+];
+
+impl StageSpec for MotionBlur {
+    const SPEC: Spec = Spec {
+        name: OP,
+        options: &OPTIONS,
+    };
+
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        Ok(MotionBlur {
+            intensity: a.number("motion_intensity")?,
+            kernel_size: a.int("blur_kernel_size")?,
+            select: select_of(a)?,
+            instance: a.text("instance_key")?.to_owned(),
+        })
+    }
 }
 
 /// The owner's normalised kernel `[d, h, w]` transposed to `[w, h, d]`, as float64 values.
@@ -63,12 +90,17 @@ pub fn unit(v: [f64; 3]) -> [f32; 3] {
 }
 
 impl MotionBlur {
-    fn direction(&self, ctx: &StageCtx) -> Result<[f32; 3]> {
-        if let Some(u) = self.given {
-            return Ok(u);
+    fn direction(&self, ctx: &mut StageCtx) -> Result<[f32; 3]> {
+        if let Some(u) = ctx.replayed_as::<Vec<f32>>(OP, "direction", 0)? {
+            return <[f32; 3]>::try_from(u.as_slice()).map_err(|_| {
+                Error::Value(format!(
+                    "{OP}: a replayed direction of {} values, not 3",
+                    u.len()
+                ))
+            });
         }
         let mut v = [0f64; 3];
-        ctx.run_stream("RandomMotionBlur", &format!("direction|{}", self.instance))?
+        ctx.instance_stream(OP, "direction", &self.instance)?
             .fill_normal_f64(0, &mut v)?;
         Ok(unit(v))
     }
@@ -188,7 +220,6 @@ mod tests {
             kernel_size: 3,
             select: Select::default(),
             instance: instance.into(),
-            given: None,
         };
         let dir = |m: &MotionBlur, sample: &str, pass: i64| {
             let key = DrawKey {
@@ -196,7 +227,7 @@ mod tests {
                 pass,
                 sample: sample.into(),
             };
-            m.direction(&StageCtx::new(Ok(key), 0, 1)).unwrap()
+            m.direction(&mut StageCtx::new(Ok(key), 0, 1)).unwrap()
         };
         let (a, b) = (blur("0"), blur("1"));
         assert_ne!(dir(&a, "s", 0), dir(&b, "s", 0));

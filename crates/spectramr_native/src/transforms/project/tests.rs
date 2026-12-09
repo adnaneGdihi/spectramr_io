@@ -80,7 +80,6 @@ fn a_subset_zeroes_dropped_coils_and_publishes_the_keep_mask() {
         rule: Rule::Subset(vec![0, 2]),
         full_reference: true,
         non_coil: vec![],
-        given: None,
     };
     stage.apply(&mut s, &mut ctx(true, 1)).unwrap();
     let x = s
@@ -111,7 +110,6 @@ fn dropout_draws_are_keyed_and_respect_min_coils() {
         },
         full_reference: false,
         non_coil: vec![],
-        given: None,
     };
     let e = stage.apply(&mut s, &mut ctx(true, 1)).unwrap_err();
     assert!(

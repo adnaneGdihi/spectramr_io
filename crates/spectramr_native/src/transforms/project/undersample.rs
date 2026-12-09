@@ -5,8 +5,9 @@
 //! The owner's mask is `MaskGenerator().generate_mask(mask_type, ...)`, fixed per shape. Its
 //! random types draw from NumPy's MT19937 with seed 42 (`sle_kappa` from torch's global
 //! generator); here they draw from a Philox stream of seed 42, also fixed per shape, so those
-//! geometries match the owner's in distribution only and `mask` replaces the draw with the
-//! owner's `(h, w)` mask (parity). float32 and float64 images are undersampled in their precision
+//! geometries match the owner's in distribution only, and a replayed `mask` (op
+//! `RetrospectiveImageUndersampling`) replaces the draw with the owner's `(h, w)` mask (parity;
+//! no counter draw on either path). float32 and float64 images are undersampled in their precision
 //! (complex64 / complex128 k-space, as `fft2c`), through `kernels::fft::fft2c` in place; FFTs
 //! agree with torch to rounding. Peak memory: one complex copy of `input` and the real output.
 
@@ -30,15 +31,16 @@ pub struct ImageUndersampling {
     pub center_fraction: f64,
     pub mask_type: String,
     pub image_key: String,
-    /// The owner's `(h, w)` mask, replacing the draw (parity).
-    pub given: Option<Vec<u8>>,
 }
 
+/// The op a replayed `(h, w)` mask is injected under (role `mask`).
+pub const UNDERSAMPLE: &str = "RetrospectiveImageUndersampling";
+
 impl ImageUndersampling {
-    /// The `(h, w)` mask.
-    fn mask(&self, h: usize, w: usize) -> Result<Vec<u8>> {
-        match &self.given {
-            Some(m) if m.len() == h * w => Ok(m.clone()),
+    /// The `(h, w)` mask: the replayed one (nonzero bins kept), else the fixed per-shape draw.
+    fn mask(&self, given: Option<&[u8]>, h: usize, w: usize) -> Result<Vec<u8>> {
+        match given {
+            Some(m) if m.len() == h * w => Ok(m.to_vec()),
             Some(m) => Err(Error::Value(format!(
                 "a given mask of {} bins for {h}x{w}",
                 m.len()
@@ -55,10 +57,11 @@ impl ImageUndersampling {
         &self,
         src: &[T],
         sh: &[usize],
+        given: Option<&[u8]>,
         t: usize,
     ) -> Result<Array<'static>> {
         let (h, w, d) = (sh[1], sh[2], sh[3]);
-        let mask = self.mask(h, w)?;
+        let mask = self.mask(given, h, w)?;
         let mut k: Vec<Complex<T>> = src.iter().map(|&v| Complex::new(v, T::ZERO)).collect();
         fft2c(&mut k, (h, w, d), Dir::Forward, t)?;
         for (i, z) in k.iter_mut().enumerate() {
@@ -86,10 +89,16 @@ impl Stage for ImageUndersampling {
         if self.acceleration == 1.0 {
             return Ok(());
         }
+        // The fresh mask is keyed off the counter, so the replayed one stands for no draw.
+        let given: Option<Vec<u8>> = ctx
+            .replayed_as::<Vec<f64>>(UNDERSAMPLE, "mask", 0)?
+            .map(|m| m.into_iter().map(|x| u8::from(x != 0.0)).collect());
+        let given = given.as_deref();
         let x = s.image(&self.image_key)?.data();
+        let t = ctx.threads;
         let out = match x.dtype() {
-            DType::F32 => self.run(x.view::<f32>()?, x.shape(), ctx.threads)?,
-            DType::F64 => self.run(x.view::<f64>()?, x.shape(), ctx.threads)?,
+            DType::F32 => self.run(x.view::<f32>()?, x.shape(), given, t)?,
+            DType::F64 => self.run(x.view::<f64>()?, x.shape(), given, t)?,
             d => {
                 return Err(Error::Type(format!(
                     "RetrospectiveImageUndersampling on the plane reads a float32 or float64 \
