@@ -32,7 +32,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::interp::grid_sample::{Padding, grid_sample_2d};
-use super::super::masks::traj::linspace_f32;
+use super::super::kernels::math::axis::linspace_f32;
 use super::draws::Kind;
 use super::kspace::{Mul, Per, centred_freqs, fft2c, ramp, scale};
 use super::{Applied, C32, Ctx};

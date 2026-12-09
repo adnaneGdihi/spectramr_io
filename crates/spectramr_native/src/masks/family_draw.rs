@@ -3,12 +3,12 @@
 //! owners' draws; ties break by index where torch's sort leaves them unspecified.
 
 use super::super::core::error::{Error, Result};
+use super::super::kernels::math::axis::linspace_f32;
 use super::super::rng::Stream;
 use super::family::{Draws, Family};
 use super::line_sets::{gaussian_weights, variable_density_weights};
 use super::points::{core_disc, patch_ranked, random_cartesian_ranking};
 use super::rules::{AcsRule, acs_lines, center_patch, lines_of, py_round, radius_grid};
-use super::traj::linspace_f32;
 
 fn perm(s: &Stream, index: u64, slot: u64, n: usize) -> Result<Vec<i64>> {
     let mut p = vec![0u64; n];

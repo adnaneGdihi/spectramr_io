@@ -14,7 +14,7 @@
 //! Peak memory: one `H W` modulation per sample.
 
 use super::super::core::error::Result;
-use super::super::masks::traj::linspace_f32;
+use super::super::kernels::math::axis::linspace_f32;
 use super::draws::Kind;
 use super::kspace::{Mul, Per, scale};
 use super::support::object_support;
