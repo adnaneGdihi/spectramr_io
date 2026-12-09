@@ -136,7 +136,7 @@ const REGISTRY: [(&str, Entry); 70] = [
     ("emi", op(Kernel::Complex(interference::emi), &["n_tones", "max_amp_ratio"], &["pos", "amp", "rows"])),
     ("cartesian_undersamp", op(Kernel::Complex(undersample::cartesian), &["R_max", "center_fraction"], &["perm"])),
     ("vd_undersamp", op(Kernel::Complex(undersample::vd_2d), &["R_max", "alpha"], &["rand"])),
-    ("vd_cartesian", op(Kernel::Complex(undersample::vd_cartesian), &["R_max", "alpha", "center_fraction"], &["lines"])), ("radial_undersamp", op(Kernel::Complex(spokes::radial), &["R_max"], &["rand"])), ("rigid_motion", op(Kernel::Complex(warp::rigid), &["max_translation", "max_translation_px", "max_rotation"], &["rand"])),
+    ("vd_cartesian", op(Kernel::Complex(undersample::vd_cartesian), &["R_max", "alpha", "center_fraction"], &["lines"])), ("radial_undersamp", op(super::op::complex!(spokes::Radial), &["R_max"], &["rand"])), ("rigid_motion", op(Kernel::Complex(warp::rigid), &["max_translation", "max_translation_px", "max_rotation"], &["rand"])),
     ("pulsatile_motion", op(Kernel::Complex(warp::pulsatile), &["max_amplitude_px", "base_freq_hz", "tr_s", "n_phase_bins"], &["rand"])), ("translation_drift", op(super::op::complex!(motion::TranslationDrift), &["max_drift_px"], &[])), ("sudden_motion", op(super::op::complex!(motion::Sudden), &["max_shift_px"], &[])),
     ("random_motion", op(super::op::complex!(motion::Random), &["max_shift_px"], &["rand"])),
     ("nyquist_ghost", op(super::op::complex!(lines::NyquistGhost), &["max_phase_rad"], &[])),
