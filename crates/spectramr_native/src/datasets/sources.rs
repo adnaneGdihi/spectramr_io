@@ -72,7 +72,8 @@ sources! {
         Some(&super::planned::BART);
     "synthetic" => One(build::<super::synthetic::Synthetic>), s::SYNTHETIC, NOTHING_PLANNED;
     "fmri_volume" => One(build::<super::fmri_volume::FmriVolume>), f::FMRI_VOLUME,
-        Some(&super::planned::CORTICAL_SURFACE);
+        Some(&super::planned::CORTICAL_SURFACE),
+        head f::FMRI_VOLUME_HEAD;
     "cine" => One(build::<super::cine::Cine>), f::CINE, NOTHING_PLANNED;
     "unpaired_domain" => One(build::<super::unpaired::Unpaired>), f::UNPAIRED_DOMAIN,
         Some(&super::planned::UNPAIRED_DOMAIN);

@@ -99,6 +99,17 @@ pub const META_EVAL_CLEAN_REFS: Spec = Spec {
     options: &[],
 };
 
+/// `_center_fit`: `target_shape` is in the owner's `(T, H, W, D)` order, the item frames first.
+pub const FMRI_VOLUME_HEAD: &[Head] = &[Head {
+    stage: "CentredFit",
+    options: &[("shape", "target_shape")],
+    fixed: &[
+        ("key", Fixed::Text("image")),
+        ("order", Fixed::Ints(&[3, 0, 1, 2])),
+    ],
+    per_arm: &[],
+}];
+
 /// `load_grayscale_png`'s `/ 255` into the plan's float, on every role including the lesion map.
 pub const PNG_PAIRED_HEAD: &[Head] = &[Head {
     stage: "FixedScale",
