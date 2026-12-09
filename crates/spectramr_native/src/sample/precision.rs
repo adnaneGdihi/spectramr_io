@@ -79,10 +79,10 @@ pub struct PrecisionPlan {
 }
 
 impl PrecisionPlan {
-    /// The plan of a mode name and a torch compute dtype name: the one parse the dataset options
-    /// and the coil head mount share. The mode is parsed first.
-    pub fn named(mode: &str, compute: Option<&str>) -> Result<Self> {
-        let mode = Mode::parse(mode)?;
+    /// The plan the option values `precision` and `compute` (a torch dtype name, or `None`) name:
+    /// the one reading of those two options, for a source's `Options` and a stage's `Args` alike.
+    pub fn named(precision: &str, compute: Option<&str>) -> Result<Self> {
+        let mode = Mode::parse(precision)?;
         let compute = match compute {
             None => None,
             Some(n) => Some(DType::from_torch_name(n).ok_or_else(|| {

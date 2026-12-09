@@ -180,8 +180,7 @@ impl<'a> Options<'a> {
 
     /// `precision` (a mode) and `compute` (a torch dtype name, or `None`).
     pub fn precision(&self) -> Result<PrecisionPlan> {
-        let mode = self.text("precision")?;
-        PrecisionPlan::named(mode, self.maybe_text("compute")?)
+        PrecisionPlan::named(self.text("precision")?, self.maybe_text("compute")?)
     }
 
     /// Raises on a name `given` asked about that the spec lacks, then on any option no read asked
