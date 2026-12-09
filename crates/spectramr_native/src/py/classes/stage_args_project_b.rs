@@ -12,7 +12,6 @@ use super::super::super::transforms::project::layout::{
 use super::super::super::transforms::project::multi_echo::BundleMultiEcho;
 use super::super::super::transforms::project::rep_draw::{Given, Pattern};
 use super::super::super::transforms::project::rep_masking::ComplementaryRepMasking;
-use super::super::super::transforms::project::resample_ref::ResampleToReference;
 use super::super::super::transforms::project::temporal::{FrameDropout, PhaseShift, TemporalFlip};
 use super::super::super::transforms::stage::Stage;
 use super::super::super::transforms::stage_kinds::{StageKind, StageKind as K, checked};
@@ -148,15 +147,6 @@ pub fn stage<'py>(
                 compute,
                 te_len: get(o, "te_len")?.extract()?,
                 validate: get(o, "validate")?.extract()?,
-            })
-        }
-        K::ResampleToReferenceTransform => {
-            let o = o.ok_or_else(|| PyKeyError::new_err("name"))?;
-            knobs(kind, o)?;
-            Box::new(ResampleToReference {
-                name: get(o, "name")?.extract()?,
-                reference: get(o, "reference")?.extract()?,
-                crop_pad: get(o, "crop_pad")?.extract()?,
             })
         }
         K::SelectMiddleSlice => Box::new(SelectMiddleSlice {
