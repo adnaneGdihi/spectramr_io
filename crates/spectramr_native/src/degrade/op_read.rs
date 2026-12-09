@@ -190,26 +190,25 @@ impl<'a> Args<'a> {
     ) -> Refused<(f64, Option<Meta>)> {
         Ok((self.opt(k, default)?, self.opt_raw(k)?))
     }
+}
 
-    /// `(override, endpoint)`: the θ-scaled `over` when given, and the θ = 1 `endpoint` (default
-    /// `default`); both given with a changed endpoint raises, as `reject_override_with_endpoint`.
-    pub(super) fn endpoint_override(
-        &self,
-        axis: &str,
-        over: &'static str,
-        endpoint: &'static str,
-        default: f64,
-    ) -> Refused<(Option<f64>, f64)> {
-        let (given, value) = (self.opt_given(over)?, self.opt(endpoint, default)?);
-        if given.is_some() && value != default {
-            return Err(Refusal::owner(
-                Class::Value,
-                format!(
-                    "{axis}: {over} (the theta-scaled value itself) and {endpoint}={value:?} \
-                     (a non-default theta=1 endpoint) cannot be combined; pass one"
-                ),
-            ));
-        }
-        Ok((given, value))
+/// `(override, endpoint)` as read: the θ-scaled `over` when given, and the θ = 1 `endpoint`
+/// (default `default`); both given with a changed endpoint raises, as
+/// `reject_override_with_endpoint`.
+pub(super) fn endpoint_override(
+    axis: &str,
+    (over, given): (&str, Option<f64>),
+    (endpoint, value): (&str, f64),
+    default: f64,
+) -> Refused<(Option<f64>, f64)> {
+    if given.is_some() && value != default {
+        return Err(Refusal::owner(
+            Class::Value,
+            format!(
+                "{axis}: {over} (the theta-scaled value itself) and {endpoint}={value:?} \
+                 (a non-default theta=1 endpoint) cannot be combined; pass one"
+            ),
+        ));
     }
+    Ok((given, value))
 }

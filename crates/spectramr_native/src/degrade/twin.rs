@@ -105,10 +105,6 @@ fn stage_opts(ctx: &Ctx, stage: &str) -> Result<Vec<(String, Opt)>> {
                 ),
             ),
         ],
-        "b0" => vec![num(
-            "max_strength",
-            l("b0_strength")? * lv::field_scale(ctx)?,
-        )],
         "gibbs" => vec![num("min_truncation_radius", l("gibbs_truncation")?)],
         "chemical_shift" => {
             let own = l("chemical_shift_hz")? * ctx.shape[3] as f64 * l("b0_dwell_time")?;
@@ -220,7 +216,13 @@ fn run_stage(sub: &Ctx, twin: &Ctx, stage: &str, buf: &mut [C32], n_noise: u64) 
                 (alpha * (1.0 + s * (cx * cy)).clamp(0.3, 1.7)).sin() / den
             })?;
         }
-        "b0" => _ = field_maps::b0(sub, buf)?,
+        "b0" => {
+            let o = field_maps::B0 {
+                strength: None,
+                max_strength: level(twin, "b0_strength")? * lv::field_scale(twin)?,
+            };
+            _ = field_maps::b0(&o, sub, buf)?;
+        }
         "gibbs" if level(twin, "gibbs_truncation")? < 1.0 => _ = windows::gibbs(sub, buf)?,
         "gibbs" => {}
         "chemical_shift" => _ = chemical::chemical_shift(sub, buf)?,
