@@ -2,8 +2,6 @@
 //! `None` is the default where the owner says so) and their refusal texts, kept byte-identical to
 //! the retired per-kernel reader (`option "k" must be ..., got Num(1.0)`). Each read marks its
 //! option read, so `Args::finish` refuses a given option no `OpSpec::read` took.
-// Kernels move onto these reads one file per commit; the allowance goes with `Ctx::opt*`.
-#![allow(dead_code)]
 
 use super::super::core::meta::Meta;
 use super::super::core::refusal::{Class, Refusal};

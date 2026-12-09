@@ -2,8 +2,6 @@
 //! and reads every one, once, at bind time, through `Args` into its own struct; the kernel then
 //! branches on that struct, so `Args::finish` holds on every path (a θ = 0 or override branch
 //! never decides what was read). The table row names the type and its domain; `bind_*` erases it.
-// Domains without a bound op yet; the allowance goes with `Ctx::opt*`.
-#![allow(dead_code, unused_macros, unused_imports)]
 
 use super::super::core::error::Result;
 use super::super::core::meta::Meta;
@@ -135,6 +133,20 @@ pub(super) fn bind<T>(
     a.finish()?;
     Ok(bound)
 }
+
+/// A served row of the degrade table: its kernel and draws, then any of `inputs`, `multicoil` and
+/// `pooled` (`table::Op::BASE` for the rest). Its options are its kernel's spec.
+macro_rules! row {
+    ($kernel:expr, $draws:expr $(, $field:ident: $v:expr)* $(,)?) => {
+        super::table::Row::Ported(super::table::Op {
+            kernel: $kernel,
+            draws: $draws,
+            $( $field: $v, )*
+            ..super::table::Op::BASE
+        })
+    };
+}
+pub(super) use row;
 
 /// `$name`'s options, each checked by the read that takes it.
 macro_rules! spec {

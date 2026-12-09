@@ -190,7 +190,7 @@ fn degrade_seed(source: &str, axis: &str, master_seed: i128) -> PyResult<u64> {
     degrade::axis_seed(Source::parse(source).map_err(err)?, axis, master_seed).map_err(err)
 }
 
-/// Every `(source, axis, status)`, status `"ported"`, `"refused"` or `"planned:<family>"`.
+/// Every `(source, axis, status)`, status `"ported"` or `"refused"`.
 #[pyfunction]
 fn degrade_table() -> Vec<(&'static str, &'static str, String)> {
     [Source::Registry, Source::Core, Source::Twin]
@@ -200,7 +200,6 @@ fn degrade_table() -> Vec<(&'static str, &'static str, String)> {
                 let st = match degrade::status(s, n) {
                     Some(Status::Ported) => "ported".to_owned(),
                     Some(Status::Refused) => "refused".to_owned(),
-                    Some(Status::Planned(f)) => format!("planned:{f}"),
                     None => unreachable!("names come from the table"),
                 };
                 (s.label(), n, st)

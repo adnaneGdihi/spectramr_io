@@ -38,16 +38,48 @@ fn complex(d: Data) -> Vec<C32> {
     }
 }
 
+/// `l`'s listed options against its row's spec; `Err` names the row when they differ.
+fn listed_is_spec(l: &Listed, op: &table::Op) -> std::result::Result<(), String> {
+    let spec = op.names();
+    if l.opts == spec {
+        return Ok(());
+    }
+    let (s, n, o) = (l.source.label(), l.name, &l.opts);
+    Err(format!("{s}/{n}: listed {o:?}, spec {spec:?}"))
+}
+
 #[test]
-fn a_bound_ops_listed_options_are_its_spec() {
-    for name in names(Source::Registry) {
-        if let Ok(op) = table::lookup(Source::Registry, name)
-            && let table::Kernel::Bound(b) = op.kernel
-        {
-            let spec = b.spec();
-            assert_eq!(op.opts, spec.names().as_slice(), "{name}");
-            assert_eq!(spec.name, name);
+fn every_ported_rows_listed_options_are_its_specs_names() {
+    let mut ported = 0;
+    for l in listing() {
+        let Ok(op) = table::lookup(l.source, l.name) else {
+            assert!(l.opts.is_empty(), "{}", l.name);
+            continue;
+        };
+        listed_is_spec(&l, &op).unwrap();
+        if let table::Kernel::Bound(b) = op.kernel {
+            assert_eq!(b.spec().name, l.name);
         }
+        ported += 1;
+    }
+    assert_eq!(ported, 87);
+}
+
+/// Planted: a listing that drops, reorders or adds an option is caught.
+#[test]
+fn a_listing_that_is_not_the_spec_is_caught() {
+    let op = table::lookup(Source::Registry, "complex_gaussian").unwrap();
+    let good = || {
+        let mut all = listing().into_iter();
+        all.find(|l| l.name == "complex_gaussian").unwrap()
+    };
+    assert_eq!(listed_is_spec(&good(), &op), Ok(()));
+    let (mut dropped, mut swapped, mut added) = (good(), good(), good());
+    dropped.opts.pop();
+    swapped.opts.reverse();
+    added.opts.push("sigma");
+    for bad in [dropped, swapped, added] {
+        assert!(listed_is_spec(&bad, &op).is_err(), "{:?}", bad.opts);
     }
 }
 

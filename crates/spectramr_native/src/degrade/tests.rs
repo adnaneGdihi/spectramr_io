@@ -121,7 +121,6 @@ fn names_refusals_and_planned() {
     };
     assert_eq!(of(|s| s == Status::Ported), 87);
     assert_eq!(of(|s| s == Status::Refused), 5);
-    assert_eq!(of(|s| matches!(s, Status::Planned(_))), 0);
 }
 
 #[test]

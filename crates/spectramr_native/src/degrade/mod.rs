@@ -286,7 +286,7 @@ pub fn apply(
                 call.name
             )));
         }
-        if !op.opts.contains(&k.as_str()) {
+        if !op.names().contains(&k.as_str()) {
             return Err(Error::Type(format!(
                 "axis {:?} rejects axis_kwargs [{k:?}]: unexpected keyword argument {k:?}",
                 call.name
