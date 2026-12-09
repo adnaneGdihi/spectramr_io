@@ -27,12 +27,25 @@ use super::super::kernels::interp::grid_sample::Padding;
 use super::draws::call_uniform_f64;
 use super::inputs::voxel_mm;
 use super::kspace::{Mul, Per, centred_freqs, fft2c, ramp, scale};
+use super::op_read::repr;
 use super::slab::{slab_grid, warp_slab};
 use super::timing::{Trace, breathing_state, line_times};
 use super::warp::pose_lines_by;
 use super::{Applied, C32, Ctx};
 
 const AXIS: &str = "respiratory_motion";
+
+super::op::opts!(Complex RespiratoryMotion = "respiratory_motion" by respiratory {
+    si_axis: String = opt_name("pe"),
+    ap_axis: String = opt_name("ro"),
+    peak_si_mm: f64 = opt(20.0),
+    peak_ap_scale: f64 = opt(0.04),
+    trace: String = opt_str("breathing"),
+    reference: String = opt_str("mean"),
+    period_s: f64 = opt(4.0),
+    tr_s: f64 = opt(0.5),
+    n_states: std::result::Result<i64, super::super::core::meta::Meta> = opt_int(16),
+});
 
 #[derive(Clone, Copy)]
 enum Axis {
@@ -54,8 +67,8 @@ const REFERENCES: Names<bool> = Names::pairs(
 );
 
 /// `resolve_axes` on a slice: `true` when the axis is `pe`.
-fn axis_is_pe(ctx: &Ctx, key: &str, default: &str) -> Result<bool> {
-    match AXES.parse_after(&format!("{AXIS}: {key}"), ctx.opt_name(key, default)?)? {
+fn axis_is_pe(key: &str, value: &str) -> Result<bool> {
+    match AXES.parse_after(&format!("{AXIS}: {key}"), value)? {
         Axis::Pe => Ok(true),
         Axis::Ro => Ok(false),
         Axis::Slice => Err(Error::Value(format!(
@@ -67,10 +80,10 @@ fn axis_is_pe(ctx: &Ctx, key: &str, default: &str) -> Result<bool> {
 /// Breathing levels above this are not distinguishable in the float64 trace (native-only bound).
 const MAX_STATES: i64 = 1 << 52;
 
-pub(super) fn respiratory(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+fn respiratory(o: &RespiratoryMotion, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let (si_pe, ap_pe) = (
-        axis_is_pe(ctx, "si_axis", "pe")?,
-        axis_is_pe(ctx, "ap_axis", "ro")?,
+        axis_is_pe("si_axis", &o.si_axis)?,
+        axis_is_pe("ap_axis", &o.ap_axis)?,
     );
     if si_pe == ap_pe {
         let a = if si_pe { "pe" } else { "ro" };
@@ -78,13 +91,10 @@ pub(super) fn respiratory(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             "{AXIS}: si_axis and ap_axis must be distinct; both {a:?}"
         )));
     }
-    let trace = Trace::parse(AXIS, ctx.opt_str("trace", "breathing")?)?;
-    let exhale = REFERENCES.parse_after(&format!("{AXIS}:"), ctx.opt_str("reference", "mean")?)?;
-    let (si_mm, ap_scale) = (
-        ctx.opt("peak_si_mm", 20.0)?,
-        ctx.opt("peak_ap_scale", 0.04)?,
-    );
-    let (period, tr) = (ctx.opt("period_s", 4.0)?, ctx.opt("tr_s", 0.5)?);
+    let trace = Trace::parse(AXIS, &o.trace)?;
+    let exhale = REFERENCES.parse_after(&format!("{AXIS}:"), &o.reference)?;
+    let (si_mm, ap_scale) = (o.peak_si_mm, o.peak_ap_scale);
+    let (period, tr) = (o.period_s, o.tr_s);
     let bad = |what: &str, v: f64| Err(Error::Value(format!("{AXIS}: {what}; got {v}")));
     if si_mm.is_nan() || si_mm < 0.0 {
         return bad("peak_si_mm must be >= 0", si_mm);
@@ -98,7 +108,7 @@ pub(super) fn respiratory(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     if tr.is_nan() || tr <= 0.0 {
         return bad("tr_s must be > 0", tr);
     }
-    let states = match ctx.opt_int("n_states", 16) {
+    let states = match o.n_states.clone() {
         Ok(n) if n > MAX_STATES => {
             return Err(Error::Value(format!(
                 "{AXIS}: n_states must be <= {MAX_STATES} (a level finer than float64 resolves); \
@@ -112,7 +122,7 @@ pub(super) fn respiratory(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             )));
         }
         Err(v) => {
-            let got = v.py_repr();
+            let got = repr(&v);
             return Err(Error::Value(format!(
                 "{AXIS}: n_states must be an int >= 2; got {got}"
             )));
