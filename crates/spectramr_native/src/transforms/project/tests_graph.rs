@@ -2,7 +2,7 @@
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::Error;
-use super::super::super::masks::traj::linspace_f32;
+use super::super::super::kernels::math::axis::linspace_f32;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::sample::{Domain as ImageDomain, Image, Kind};

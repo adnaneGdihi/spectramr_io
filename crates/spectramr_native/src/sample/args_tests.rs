@@ -98,6 +98,31 @@ fn an_untyped_option_is_checked_by_the_read_that_takes_it() {
 }
 
 #[test]
+fn only_number_or_bool_reads_a_bool_as_a_number() {
+    let mut g = ok();
+    g.push(("free".into(), Meta::Bool(true)));
+    let a = Args::new(&SPEC, &g).unwrap();
+    assert_eq!(a.number_or_bool("free").unwrap(), Some(1.0));
+    let r = a.number("free").unwrap_err();
+    assert_eq!(r.class(), Class::Type);
+    assert_eq!(
+        r.to_string(),
+        "Probe option free: Bool(true) is not a number"
+    );
+    let mut g = ok();
+    g.push(("free".into(), Meta::Str("x".into())));
+    let a = Args::new(&SPEC, &g).unwrap();
+    assert_eq!(a.number_or_bool("free").unwrap_err().class(), Class::Type);
+    assert_eq!(
+        Args::new(&SPEC, &ok())
+            .unwrap()
+            .number_or_bool("free")
+            .unwrap(),
+        None
+    );
+}
+
+#[test]
 fn an_option_no_read_asked_for_is_refused_at_finish() {
     let g = ok();
     let a = Args::new(&SPEC, &g).unwrap();

@@ -53,9 +53,10 @@ use super::dicom::{Error, Header, Kind, Samples, pixel_samples, read_header, ser
 use super::dicom_geometry::{Slice, Spacing, volume};
 use super::dicom_pixels::{Sample, decode};
 use super::dtype::DType;
+use super::dtype::cast_mut;
 use super::geometry::Affine;
 use super::names::{List, Names};
-use super::reader::{Attrs, Layout, Order, Reader, cast_mut};
+use super::reader::{Attrs, Layout, Order, Reader};
 use super::scoped_par;
 use super::select::{Ax, Dim, Form, Selector, gather, resolve};
 use std::path::Path;

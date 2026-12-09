@@ -19,6 +19,7 @@ use super::super::coils::alias::AliasPlan;
 use super::super::coils::maps_seeded::seeded_smooth_csm;
 use super::super::coils::sense::Sense;
 use super::super::core::error::{Error, Result};
+use super::super::core::meta::Meta;
 use super::super::kernels::linalg::C64;
 use super::super::kernels::linalg::inv::invert;
 use super::super::kernels::math::elementwise::{CHUNK, magnitude_threads, try_for_chunks};
@@ -27,7 +28,15 @@ use super::grid::field_axes;
 use super::inputs::Input;
 use super::inputs::voxel_mm_or_none;
 use super::noise::{add_scaled, normal_pair, signal_levels};
-use super::{Applied, C32, Ctx, Opt};
+use super::op_read::{debug, retired_repr};
+use super::{Applied, C32, Ctx};
+
+super::op::opts!(Complex GfactorNoise = "gfactor_noise" by gfactor_noise {
+    acceleration: Option<Meta> = opt_raw(),
+    n_coils: Option<usize> = opt_count(),
+    caipi_shift: Option<Meta> = opt_raw(),
+    sigma_max: (f64, String) = opt_shown(0.1),
+});
 
 fn tuple(shape: &[usize]) -> String {
     match shape {
@@ -43,45 +52,60 @@ fn tuple(shape: &[usize]) -> String {
     }
 }
 
-fn whole(r: &Opt, what: &str) -> Result<usize> {
+fn whole(r: &Meta, what: &str) -> Result<usize> {
     let v = match r {
-        Opt::Num(v) => *v,
-        Opt::Int(v) => *v as f64,
-        Opt::Bool(b) => f64::from(u8::from(*b)),
+        Meta::Float(v) => *v,
+        Meta::Int(v) => *v as f64,
+        Meta::Bool(b) => f64::from(u8::from(*b)),
         other => {
             return Err(Error::Type(format!(
-                "{what} must be a number, got {other:?}"
+                "{what} must be a number, got {}",
+                debug(other)
             )));
         }
     };
     if v.fract() != 0.0 || !(1.0..=1e9).contains(&v) {
         return Err(Error::Value(format!(
             "{what} must be a whole number >= 1 to alias the FOV; got {}",
-            r.py_repr()
+            retired_repr(r)
         )));
     }
     Ok(v as usize)
 }
 
 /// `(R_pe, R_slice)`: `acceleration`, default `(2, 1)`.
-fn acceleration(ctx: &Ctx, name: &str) -> Result<(usize, usize)> {
+fn acceleration(given: &Option<Meta>, name: &str) -> Result<(usize, usize)> {
     let what = format!("{name}: acceleration");
-    let pair = match ctx.opt_raw("acceleration") {
+    let pair = match given {
         None => return Ok((2, 1)),
-        Some(Opt::List(v)) if v.len() == 2 => v,
-        Some(o @ Opt::List(_)) => {
+        Some(Meta::List(v) | Meta::Tuple(v)) if v.len() == 2 => v,
+        Some(o @ (Meta::List(_) | Meta::Tuple(_))) => {
             return Err(Error::Value(format!(
                 "{what} must hold (R_pe, R_slice); got {}",
-                o.py_repr()
+                retired_repr(o)
             )));
         }
         Some(o) => {
             return Err(Error::Type(format!(
-                "{what} must be a (R_pe, R_slice) pair, got {o:?}"
+                "{what} must be a (R_pe, R_slice) pair, got {}",
+                debug(o)
             )));
         }
     };
     Ok((whole(&pair[0], &what)?, whole(&pair[1], &what)?))
+}
+
+/// The `csm` draw per sample, `coils * 8`, refused by name when that draw or the `(C, H, W)` maps
+/// cannot be sized: `n_coils` is the caller's, unbounded.
+pub(super) fn csm_len(name: &str, coils: usize, (h, w): (usize, usize)) -> Result<usize> {
+    let fits = |n: Option<usize>, size: usize| n.filter(|&n| n <= isize::MAX as usize / size);
+    let maps = coils.checked_mul(h).and_then(|n| n.checked_mul(w));
+    match (fits(coils.checked_mul(8), 4), fits(maps, size_of::<C64>())) {
+        (Some(per), Some(_)) => Ok(per),
+        _ => Err(Error::Value(format!(
+            "{name}: n_coils = {coils} is too large to size the coil maps and draws"
+        ))),
+    }
 }
 
 /// The owner's `sense_setup` for one call: validated acceleration, the maps (given or drawn) and
@@ -96,16 +120,17 @@ pub(super) struct Setup<'a> {
 }
 
 impl<'a> Setup<'a> {
-    /// `stride` and `offset` place the `csm` draw in each sample's uniform range.
+    /// `stride` and `offset` place the `csm` draw in each sample's uniform range; `pi` is the
+    /// call's `(acceleration, caipi_shift)` as given.
     pub fn new(
         ctx: &Ctx<'a>,
         name: &str,
         coils: usize,
-        stride: usize,
-        offset: usize,
+        (stride, offset): (usize, usize),
+        pi: (&Option<Meta>, &Option<Meta>),
     ) -> Result<Self> {
         let [b, _, h, w] = ctx.shape;
-        let (r_pe, r_sl) = acceleration(ctx, name)?;
+        let (r_pe, r_sl) = acceleration(pi.0, name)?;
         if r_sl != 1 {
             return Err(Error::Value(format!(
                 "{name}: a 2-D slice has no slice/kz acceleration; got R_slice = {r_sl}"
@@ -117,22 +142,23 @@ impl<'a> Setup<'a> {
                 r_pe * r_sl
             )));
         }
-        match ctx.opt_raw("caipi_shift") {
-            None | Some(Opt::Null | Opt::Bool(_)) => {}
-            Some(Opt::Int(v)) if *v >= 0 => {}
+        match pi.1 {
+            None | Some(Meta::None | Meta::Bool(_)) => {}
+            Some(Meta::Int(v)) if *v >= 0 => {}
             Some(o) => {
                 return Err(Error::Value(format!(
                     "{name}: caipi_shift must be an integer >= 0; got {}",
-                    o.py_repr()
+                    retired_repr(o)
                 )));
             }
         }
+        let per = csm_len(name, coils, (h, w))?;
         let voxel = voxel_mm_or_none(ctx, name)?;
         let (given, drawn) = match ctx.inputs.get("coil_maps") {
             Some(m) => (Some(maps(m, name, (b, coils, h, w))?), None),
             None => (
                 None,
-                Some(ctx.draw_at("csm", Kind::Uniform, b, coils * 8, stride, offset)?),
+                Some(ctx.draw_at("csm", Kind::Uniform, b, per, stride, offset)?),
             ),
         };
         let psi_inv = match ctx.inputs.get("coil_covariance") {
@@ -218,14 +244,14 @@ pub(super) fn leave_draws(ctx: &Ctx, names: &[&str]) {
     });
 }
 
-pub(super) fn gfactor_noise(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+fn gfactor_noise(o: &GfactorNoise, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     const NAME: &str = "gfactor_noise";
     voxel_mm_or_none(ctx, NAME)?;
-    let sigma_max = ctx.opt("sigma_max", 0.1)?;
+    let sigma_max = o.sigma_max.0;
     if sigma_max < 0.0 {
         return Err(Error::Value(format!(
             "{NAME}: sigma_max must be >= 0; got {}",
-            ctx.shown("sigma_max", 0.1)
+            o.sigma_max.1
         )));
     }
     if ctx.theta <= 0.0 {
@@ -233,10 +259,10 @@ pub(super) fn gfactor_noise(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         return Ok(Applied::Identity);
     }
     let coils = match ctx.inputs.get("coil_maps") {
-        None => ctx.opt_count("n_coils")?.unwrap_or(8),
+        None => o.n_coils.unwrap_or(8),
         Some(m) => {
             let c = *m.shape.get(1).unwrap_or(&0);
-            match ctx.opt_count("n_coils")? {
+            match o.n_coils {
                 Some(n) if n != c => {
                     return Err(Error::Value(format!(
                         "{NAME}: n_coils = {n} (kwarg or scanner profile) disagrees with the {c} coils of coil_maps"
@@ -248,7 +274,8 @@ pub(super) fn gfactor_noise(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     };
     let [b, _, h, w] = ctx.shape;
     let (hw, n) = (h * w, ctx.per_sample());
-    let setup = Setup::new(ctx, NAME, coils, coils * 8, 0)?;
+    let pi = (&o.acceleration, &o.caipi_shift);
+    let setup = Setup::new(ctx, NAME, coils, (csm_len(NAME, coils, (h, w))?, 0), pi)?;
     let sense = setup.sense(w);
     let mut g = Vec::with_capacity(b * hw);
     for s in 0..b {

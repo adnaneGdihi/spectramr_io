@@ -9,6 +9,7 @@
 //! so every kernel is fork-safe. Inputs are slices; outputs are caller-owned slices; no kernel
 //! allocates more than its stated peak (in each module doc).
 
+pub mod axis;
 pub mod cat;
 pub mod crop_or_pad;
 pub mod elem;
@@ -16,6 +17,7 @@ pub mod elementwise;
 pub mod fill;
 pub mod gather;
 pub mod pad;
+pub mod pairs;
 pub mod permute;
 pub mod reduce;
 pub mod stack;

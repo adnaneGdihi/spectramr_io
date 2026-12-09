@@ -8,8 +8,10 @@
 //! against SLEEF. The support mean is a float64 sum against torch's float32 cascade.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::meta::Meta;
 use super::kspace::{Mul, Per, scale};
-use super::{Ctx, DataMut, Opt};
+use super::op_read::retired_repr;
+use super::{Ctx, DataMut};
 
 const MODELS: &str = "['gre', 'spin_echo', 'spoiled_gre', 'tse']";
 const MAX_GRE_FA_DEG: f64 = 120.0;
@@ -27,18 +29,12 @@ pub(super) enum Signal {
 }
 
 fn py(v: f64) -> String {
-    Opt::Num(v).py_repr()
+    retired_repr(&Meta::Float(v))
 }
 
 impl Signal {
     /// `check_signal_args` on the options `sequence`, `fa_deg`, `tr_ms`, `t1_ms`.
-    pub(super) fn from_ctx(ctx: &Ctx) -> Result<Self> {
-        let seq = match ctx.find("sequence") {
-            Some(Opt::Null) => "None",
-            _ => ctx.opt_str("sequence", "spin_echo")?,
-        };
-        let (fa, tr) = (ctx.opt_nullable("fa_deg")?, ctx.opt_nullable("tr_ms")?);
-        let t1 = ctx.opt("t1_ms", 1000.0)?;
+    pub(super) fn of(seq: &str, fa: Option<f64>, tr: Option<f64>, t1: f64) -> Result<Self> {
         let gre = match seq {
             "gre" | "spoiled_gre" => true,
             "spin_echo" | "tse" => false,
