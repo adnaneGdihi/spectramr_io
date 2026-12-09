@@ -4,7 +4,7 @@
 
 use super::super::collate::STRATEGIES;
 use super::super::core::publish::FORMATS;
-use super::super::datasets::family;
+use super::super::datasets::sources;
 use super::super::degrade::{self, Status as DegradeStatus};
 use super::super::masks::family::GEOMETRIES;
 use super::super::transforms::stage_kinds::{ALIASES, PYTHON_STEPS, STAGES, TREES};
@@ -67,15 +67,13 @@ pub fn plane_table() -> Vec<Row> {
     for s in STRATEGIES {
         out.push(served("collate", s, None));
     }
-    for f in family::names() {
-        let spec = family::spec(f).expect("a registered family declares its options");
+    for (f, options) in sources::listing() {
         out.push(Row {
-            options: Some(spec.names().into_iter().map(str::to_owned).collect()),
-            required: spec
-                .options
+            options: Some(options.iter().map(|o| o.0.to_owned()).collect()),
+            required: options
                 .iter()
-                .filter(|o| o.required)
-                .map(|o| o.name.to_owned())
+                .filter(|o| o.1)
+                .map(|o| o.0.to_owned())
                 .collect(),
             ..served("dataset", f, None)
         });
