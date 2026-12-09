@@ -3,7 +3,8 @@
 //! stem, type `intensity`, `check_nans` off, the default reader), the subject through
 //! `Subject._plane_rebuild` (its entries as attributes, an empty history, draw counter 0), so no
 //! Python `__init__` runs per item. `same` links reuse the image object, `shared` links get a new
-//! image over the same tensor.
+//! image over the same tensor; the links themselves ride on the subject (`_plane_links`) for the
+//! collate, which stacks each linked buffer once.
 //!
 //! Stamps go out by one convention: text stays `str`; ints and int lists become int64 and float arrays
 //! float32/float64 tensors without a copy (`tensor::from_array`), bools a torch bool tensor.
@@ -127,6 +128,12 @@ pub fn subject<'py>(py: Python<'py>, item: Item, c: &Classes<'py>) -> PyResult<B
     }
     let attrs = fields.copy()?;
     attrs.set_item(intern!(py, "applied_transforms"), PyList::empty(py))?;
-    c.subject
-        .call_method1(intern!(py, "_plane_rebuild"), (fields.items(), attrs, 0u64))
+    let s = c
+        .subject
+        .call_method1(intern!(py, "_plane_rebuild"), (fields.items(), attrs, 0u64))?;
+    if !item.links.is_empty() {
+        let links: Vec<(String, String)> = item.links.into_iter().map(|l| (l.name, l.of)).collect();
+        s.setattr(intern!(py, "_plane_links"), links)?;
+    }
+    Ok(s)
 }

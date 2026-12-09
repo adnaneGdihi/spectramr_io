@@ -24,7 +24,7 @@ fn options(patch: &[i64], mode: &str) -> Vec<(String, Meta)> {
 }
 
 fn synthetic(o: &[(String, Meta)]) -> Result<Synthetic> {
-    let opts = Options::new("synthetic", o, super::family::declared("synthetic")?);
+    let opts = Options::new(super::family::spec("synthetic")?, o)?;
     let s = Synthetic::parse(&opts)?;
     opts.finish()?;
     Ok(s)
