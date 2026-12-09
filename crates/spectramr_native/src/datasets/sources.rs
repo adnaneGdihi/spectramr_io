@@ -112,7 +112,7 @@ pub fn table_fault(rows: &[Source], aliases: &[Alias]) -> Option<String> {
         {
             return Some(format!("source {:?} lists option {:?} twice", r.name, d.1));
         }
-        if let Some(fault) = heads::heads_fault(r.name, r.head) {
+        if let Some(fault) = heads::heads_fault(r.name, r.spec, r.head) {
             return Some(fault);
         }
         if let Make::By(by) = r.make
@@ -217,20 +217,19 @@ pub fn head(name: &str) -> Result<&'static [Head]> {
 }
 
 /// The family `name` built from `options`, every option read or refused, and what each of its
-/// head stages is given (`heads::split`, which takes the `head.` options and those only a head
-/// reads). A planned option is refused before any other option is read, as the owners' shells
-/// refused it first. An alias builds its kind with its member fixed ahead of `options`, and has
+/// head stages is given (`heads::split`, which takes the `head.` options). A planned option is
+/// refused before any other option is read, `head.` ones included, as the owners' shells refused it
+/// first. An alias builds its kind with its member fixed ahead of `options`, and has
 /// its kind's heads.
 pub fn parse_with_heads(
     name: &str,
     options: &[(String, Meta)],
 ) -> Result<(Box<dyn Family>, Given)> {
     let (source, alias) = resolve(name)?;
-    let spec = alias.map_or(source.spec, |a| &a.spec);
-    let (own, given) = heads::split(name, spec, source.head, options)?;
     if let Some(p) = alias.map_or(source.planned, |a| a.planned) {
-        p.refuse(&own)?;
+        p.refuse(options)?;
     }
+    let (own, given) = heads::split(name, source.head, options)?;
     let family = match (source.make, alias) {
         (One(make), _) => {
             let o = Options::new(source.spec, &own)?;
