@@ -3,7 +3,7 @@
 //! (C-contiguous, same dtype, not overlapping), checks `out`'s shape against the one the op
 //! produces, and runs with the GIL released. They exist for the parity tests; production wiring is a later phase.
 
-use super::super::core::reader::{Sample, as_bytes, as_bytes_mut};
+use super::super::core::dtype::{Sample, as_bytes, as_bytes_mut};
 use super::super::core::shape::permuted_shape;
 use super::super::kernels::math::crop_or_pad::Plan;
 use super::super::kernels::math::fill::{Fill, fill_for};

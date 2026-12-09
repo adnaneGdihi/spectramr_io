@@ -1,5 +1,5 @@
 use super::super::core::dtype::DType;
-use super::super::core::reader::as_bytes;
+use super::super::core::dtype::as_bytes;
 use super::super::sample::precision::{Mode, PrecisionPlan};
 use super::column::{Column, prefix_mask, write};
 use super::finite::{Bad, count};

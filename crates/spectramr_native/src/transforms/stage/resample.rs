@@ -7,9 +7,9 @@
 //! first image's grid. Peak memory: one output image at a time.
 
 use super::super::super::core::dtype::DType;
+use super::super::super::core::dtype::{Sample, cast, cast_mut};
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::geometry::Affine;
-use super::super::super::core::reader::{Sample, cast, cast_mut};
 use super::super::super::kernels::interp::{self, Pixel};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::itk_grid::affine_of;

@@ -2,8 +2,8 @@
 //! (nothing reimplemented). Inputs are read in place,
 //! the work runs with the GIL released, outputs are new tensors or the caller's arrays.
 
+use super::super::super::core::dtype::as_bytes;
 use super::super::super::core::half::F16;
-use super::super::super::core::reader::as_bytes;
 use super::super::super::core::shape::unravel;
 use super::super::super::rng::Stream;
 use super::super::super::sampling::{aggregate, grid, weighted};

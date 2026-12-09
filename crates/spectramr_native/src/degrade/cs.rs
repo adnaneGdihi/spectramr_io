@@ -15,6 +15,7 @@
 //! complex, plus their measured k-space (`2 B C H' W'`) and one FFT scratch per thread.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::meta::Meta;
 use super::super::core::scoped_par;
 use super::super::kernels::fft::{Conv, Dir, UnitPlan};
 use super::super::kernels::haar;
@@ -22,10 +23,21 @@ use super::super::kernels::math::elementwise::{magnitude_threads, mul_real};
 use super::super::kernels::math::pad::{PadMode, source_index};
 use super::kspace::abs;
 use super::noise::signal_levels;
+use super::op_read::retired_repr;
 use super::undersample::{band_budget, weighted_outer};
-use super::{Applied, C32, Ctx, Opt};
+use super::{Applied, C32, Ctx};
 
 const AXIS: &str = "cs_recon_artifacts";
+
+super::op::opts!(Complex CsRecon = "cs_recon_artifacts" by cs_recon {
+    r_max: f64 = opt(6.0),
+    lambda_max: f64 = opt(0.01),
+    lambda_ramp: f64 = opt(0.05),
+    iterations: std::result::Result<i64, Meta> = opt_int(20),
+    wavelet_levels: std::result::Result<i64, Meta> = opt_int(2),
+    center_fraction: f64 = opt(0.08),
+    alpha: (f64, String) = opt_shown(3.0),
+});
 
 /// The `h' x w'` edge-padded copy of an `h x w` plane.
 fn padded(src: &[C32], h: usize, w: usize, hp: usize, wp: usize) -> Vec<C32> {
@@ -48,31 +60,28 @@ fn shrink(z: C32, t: f32) -> C32 {
     mul_real(z, if mag > t { 1.0 - t / mag } else { 0.0 })
 }
 
-pub(super) fn cs_recon(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let (r_max, lam_max) = (ctx.opt("r_max", 6.0)?, ctx.opt("lambda_max", 0.01)?);
-    let (ramp, cf) = (
-        ctx.opt("lambda_ramp", 0.05)?,
-        ctx.opt("center_fraction", 0.08)?,
-    );
-    let alpha = ctx.opt("alpha", 3.0)?;
+fn cs_recon(o: &CsRecon, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (r_max, lam_max) = (o.r_max, o.lambda_max);
+    let (ramp, cf) = (o.lambda_ramp, o.center_fraction);
+    let alpha = o.alpha.0;
     if !(r_max >= 1.0 && lam_max >= 0.0 && ramp > 0.0 && 0.0 < cf && cf <= 1.0) {
         return Err(Error::Value(format!(
             "{AXIS}: need r_max >= 1, lambda_max >= 0, lambda_ramp > 0, 0 < center_fraction <= 1"
         )));
     }
-    let iterations = match ctx.opt_int("iterations", 20) {
+    let iterations = match o.iterations.clone() {
         Ok(n) if n >= 1 => n as usize,
         bad => {
-            let shown = bad.map_or_else(Opt::py_repr, |n| n.to_string());
+            let shown = bad.map_or_else(|m| retired_repr(&m), |n| n.to_string());
             return Err(Error::Value(format!(
                 "{AXIS}: iterations must be an integer >= 1; got {shown}"
             )));
         }
     };
-    let levels = match ctx.opt_int("wavelet_levels", 2) {
+    let levels = match o.wavelet_levels.clone() {
         Ok(n) if (0..=16).contains(&n) => n as usize,
         bad => {
-            let shown = bad.map_or_else(Opt::py_repr, |n| n.to_string());
+            let shown = bad.map_or_else(|m| retired_repr(&m), |n| n.to_string());
             return Err(Error::Value(format!(
                 "{AXIS}: wavelet_levels must be an integer in [0, 16]; got {shown}"
             )));
@@ -85,7 +94,7 @@ pub(super) fn cs_recon(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     if alpha.is_nan() || alpha < 0.0 {
         return Err(Error::Value(format!(
             "alpha must be >= 0, got {}",
-            ctx.shown("alpha", 3.0)
+            o.alpha.1
         )));
     }
     if buf.is_empty() {

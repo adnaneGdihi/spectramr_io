@@ -24,13 +24,24 @@ use super::super::kernels::math::elementwise::mul_real;
 use super::draws::{Kind, Src};
 use super::kspace::{Steps, centred_freqs, cis, fft2c, planes};
 use super::noise::{add_scaled, floor_at, sample_rms, sample_rms_floor};
+use super::op_read::endpoint_override;
 use super::{Applied, C32, Ctx};
 
 /// `spike_amplitude`, the spike stage's default (`simulate_spike_noise`).
 pub(super) const AMPLITUDE: f32 = 5.0;
 
-pub(super) fn spike_noise(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let (given, max_p) = ctx.endpoint_override("spike", "probability", "max_probability", 0.05)?;
+super::op::opts!(Complex SpikeNoise = "spike" by spike_noise {
+    max_probability: f64 = opt(0.05),
+    probability: Option<f64> = opt_given(),
+});
+super::op::numbers!(Complex Emi = "emi" by emi { n_tones = 4.0, max_amp_ratio = 0.3 });
+
+pub(super) fn spike_noise(o: &SpikeNoise, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (over, endpoint) = (
+        ("probability", o.probability),
+        ("max_probability", o.max_probability),
+    );
+    let (given, max_p) = endpoint_override("spike", over, endpoint, 0.05)?;
     let p = given.unwrap_or(ctx.theta * max_p) as f32;
     let [b, c, h, w] = ctx.shape;
     let n = h * w;
@@ -85,8 +96,8 @@ pub(super) fn spike_noise(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
 /// runs a complex `einsum`, `FFT_RTOL`. Peak memory: in place, plus the `J W` complex tone table,
 /// the `B (H + C) J` float32 row draws (both refused with a named error when they cannot be
 /// allocated), `J` complex weights per plane and the FFT's per-thread tiles.
-pub(super) fn emi(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let tones = ctx.opt("n_tones", 4.0)?;
+fn emi(o: &Emi, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let tones = o.n_tones;
     if tones.fract() != 0.0 {
         return Err(Error::Type(format!(
             "n_tones must be an integer; got {tones:?}"
@@ -95,7 +106,7 @@ pub(super) fn emi(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     if tones < 1.0 {
         return Err(Error::Value(format!("n_tones must be >= 1; got {tones}.")));
     }
-    let ratio = ctx.theta * ctx.opt("max_amp_ratio", 0.3)?;
+    let ratio = ctx.theta * o.max_amp_ratio;
     let j = tones as usize;
     let [b, c, h, w] = ctx.shape;
     let sizes = (h.checked_add(c).and_then(|n| n.checked_mul(j)))

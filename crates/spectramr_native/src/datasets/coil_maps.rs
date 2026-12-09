@@ -9,7 +9,8 @@
 //!   range), with the owner's texts as `ValueError` (the owner's `CoilMapMismatchError` is a
 //!   `ValueError`). A slice record reads its slice of the file only.
 //! - M4Raw (`_attach_coil_maps`): `sensitivity_complex` `(C, H, W, S)` in the file's complex dtype
-//!   (no precision cast) and `sensitivity`, its magnitude (`magnitude_threads`, torch's `abs`).
+//!   (no precision cast) and `sensitivity`, its magnitude (torch's `abs`) through
+//!   `sample::cast::magnitude`, the one map-magnitude owner `set_coil_maps` also calls.
 //! - fastMRI (`kept_measurement.attach_store_maps`): `sensitivity_complex` on the `kspace` image's
 //!   grid and affine, its coil count read off that image, and `measurement_grid` int64 `(H, W)`.
 //!
@@ -21,9 +22,9 @@ use super::super::core::geometry::Affine;
 use super::super::core::pt_read::PtTensor;
 use super::super::core::reader::Reader;
 use super::super::kernels::math::Real;
-use super::super::kernels::math::elementwise::magnitude_threads;
 use super::super::kernels::math::permute::permute_threads;
 use super::super::sample::array::PlaneElem;
+use super::super::sample::cast;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta};
 use super::index::Entry;
 use super::steps::{read_as, selector};
@@ -99,14 +100,9 @@ where
     let z = maps.view::<Complex<T>>()?;
     let mut out = vec![Complex::new(T::ZERO, T::ZERO); z.len()];
     permute_threads(z, &[s, c, h, w], &[1, 2, 3, 0], &mut out, 1)?;
-    let mag = if abs {
-        let mut m = vec![T::ZERO; out.len()];
-        magnitude_threads(&out, &mut m, 1)?;
-        Some(Array::owned(&[c, h, w, s], m)?)
-    } else {
-        None
-    };
-    Ok((Array::owned(&[c, h, w, s], out)?, mag))
+    let out = Array::owned(&[c, h, w, s], out)?;
+    let mag = abs.then(|| cast::magnitude(&out, 1)).transpose()?;
+    Ok((out, mag))
 }
 
 /// `(S, C, H, W)` maps as `(C, H, W, S)` (`permute(1, 2, 3, 0)`), and with `abs` their magnitude.
