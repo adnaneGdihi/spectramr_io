@@ -84,7 +84,12 @@ fn built(
         Source::Op => given_of(op.call_method0("_plane_options")?.cast::<PyDict>()?)?,
         Source::OpAndOverrides => {
             let mut given = given_of(op.call_method0("_plane_options")?.cast::<PyDict>()?)?;
-            given.extend(o.map(given_of).transpose()?.unwrap_or_default());
+            for (k, v) in o.map(given_of).transpose()?.unwrap_or_default() {
+                match given.iter_mut().find(|(n, _)| *n == k) {
+                    Some(slot) => slot.1 = v,
+                    None => given.push((k, v)),
+                }
+            }
             given
         }
     };
