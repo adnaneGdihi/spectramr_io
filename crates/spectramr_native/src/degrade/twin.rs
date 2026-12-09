@@ -34,6 +34,7 @@
 //! reproduced on purpose (`native/README.md`).
 
 use super::super::core::error::{Error, Result};
+use super::super::core::meta::Meta;
 use super::super::rng::{DrawId, Item};
 use super::draws::Kind;
 use super::twin_kwargs::LEVELS;
@@ -80,27 +81,6 @@ fn level(ctx: &Ctx, name: &str) -> Result<f64> {
 
 fn num(name: &str, v: f64) -> (String, Opt) {
     (name.to_owned(), Opt::Num(v))
-}
-
-/// The op options `stage` runs with, from the twin's kwargs.
-fn stage_opts(ctx: &Ctx, stage: &str) -> Result<Vec<(String, Opt)>> {
-    let l = |n| level(ctx, n);
-    Ok(match stage {
-        "magic_angle" => vec![
-            num("te", l("magic_angle_te")?),
-            num("t2_base", l("magic_angle_t2_base")?),
-            num("t2_magic", l("magic_angle_t2_magic")?),
-            num("collagen_fraction", l("magic_angle_collagen_fraction")?),
-            (
-                "tissue_class".to_owned(),
-                Opt::Str(
-                    ctx.opt_str("magic_angle_tissue_class", TISSUE_CLASS)?
-                        .to_owned(),
-                ),
-            ),
-        ],
-        _ => Vec::new(),
-    })
 }
 
 /// Validate `stages` (the axis first) and return them in the twin's order, noise always in.
@@ -157,7 +137,6 @@ pub(super) fn run(ctx: &Ctx, sched: &[(&str, f64)], x: &[C32], out: &mut [C32]) 
     let n_noise = 2 * ctx.shape[0] as u64 * ctx.per_sample() as u64;
     for &(stage, theta) in sched {
         let draws = ctx.draws.scoped(stage);
-        let opts = stage_opts(ctx, stage)?;
         let stream = match ctx.stream {
             Some(s) => Some(DrawId::TwinStage { stage }.stream(Item::Int(i128::from(s.seed())))?),
             None => None,
@@ -165,7 +144,7 @@ pub(super) fn run(ctx: &Ctx, sched: &[(&str, f64)], x: &[C32], out: &mut [C32]) 
         let sub = Ctx {
             theta,
             stream,
-            opts: &opts,
+            opts: &[],
             draws: &draws,
             ..*ctx
         };
@@ -215,7 +194,19 @@ fn run_stage(sub: &Ctx, twin: &Ctx, stage: &str, buf: &mut [C32], n_noise: u64) 
                 geowarp::gradient_nonlinearity(&o, c, x, y)
             })?;
         }
-        "magic_angle" => _ = magic::magic_angle(sub, buf)?,
+        "magic_angle" => {
+            let o = magic::MagicAngle {
+                te: level(twin, "magic_angle_te")?,
+                t2_base: level(twin, "magic_angle_t2_base")?,
+                t2_magic: level(twin, "magic_angle_t2_magic")?,
+                collagen_fraction: level(twin, "magic_angle_collagen_fraction")?,
+                tissue_class: Some(Meta::Str(
+                    twin.opt_str("magic_angle_tissue_class", TISSUE_CLASS)?
+                        .to_owned(),
+                )),
+            };
+            _ = magic::magic_angle(&o, sub, buf)?;
+        }
         "b1" => {
             let s = (level(twin, "b1_strength")? * sub.theta * lv::b1_scale(twin)?) as f32;
             let (alpha, den) = (B1_ALPHA as f32, B1_ALPHA.sin() as f32);

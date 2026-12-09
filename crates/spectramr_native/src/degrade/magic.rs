@@ -14,6 +14,7 @@
 //! Peak memory: one `H W` modulation per sample.
 
 use super::super::core::error::Result;
+use super::super::core::meta::Meta;
 use super::super::masks::traj::linspace_f32;
 use super::draws::Kind;
 use super::kspace::{Mul, Per, scale};
@@ -21,6 +22,14 @@ use super::support::object_support;
 use super::{Applied, C32, Ctx};
 
 const SLOTS: usize = 64;
+
+super::op::opts!(Complex MagicAngle = "magic_angle" by magic_angle {
+    te: f64 = opt(20.0),
+    t2_base: f64 = opt(10.0),
+    t2_magic: f64 = opt(30.0),
+    collagen_fraction: f64 = opt(0.30),
+    tissue_class: Option<Meta> = opt_raw(),
+});
 
 /// `_anatomy_support`: per sample `|x|` over the coils above `0.05` of its peak (floored at 1e-8),
 /// the whole FOV when empty, times the `foreground_mask` input.
@@ -45,13 +54,18 @@ fn anatomy_support(ctx: &Ctx, x: &[C32]) -> Result<Vec<f32>> {
     Ok(s)
 }
 
-pub(super) fn magic_angle(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let te = ctx.opt("te", 20.0)?;
-    let t2_base = ctx.opt("t2_base", 10.0)?;
-    let t2_magic = t2_base + (ctx.opt("t2_magic", 30.0)? - t2_base) * ctx.theta;
-    let cf = ctx.opt("collagen_fraction", 0.30)?;
-    // Any tissue_class but "msk" (None included) is the owner's no-op.
-    let msk = ctx.opt_str("tissue_class", "msk").is_ok_and(|t| t == "msk");
+pub(super) fn magic_angle(o: &MagicAngle, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let te = o.te;
+    let t2_base = o.t2_base;
+    let t2_magic = t2_base + (o.t2_magic - t2_base) * ctx.theta;
+    let cf = o.collagen_fraction;
+    // Any tissue_class but "msk" (None or a non-string included) is the owner's no-op, so the
+    // value is read as given rather than refused.
+    let msk = match &o.tissue_class {
+        None => true,
+        Some(Meta::Str(t)) => t == "msk",
+        Some(_) => false,
+    };
     let [b, _, h, w] = ctx.shape;
     let u = ctx.draw("rand", Kind::Uniform, b, 2 + 3 * SLOTS)?;
     if !msk {
