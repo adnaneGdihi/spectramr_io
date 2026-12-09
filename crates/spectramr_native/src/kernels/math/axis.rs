@@ -1,5 +1,7 @@
-//! `torch.linspace` in float32, shared by the mask trajectories, the degradations and the
-//! synthetic generators (V38: a generic grid does not belong to `masks/traj.rs`).
+//! One-axis index helpers shared by masks, coils, degradations and generators: torch's float32
+//! `linspace` and the centred window. Pure functions of their arguments; bitwise by construction.
+
+use std::ops::Range;
 
 /// `torch.linspace(start, end, steps)` in float32: torch 2.13's CPU kernel contracts
 /// `start + step * i` (and `end - step * j` past the half) into one fused multiply-add.
@@ -18,4 +20,12 @@ pub fn linspace_f32(start: f32, end: f32, steps: usize) -> Vec<f32> {
             }
         })
         .collect()
+}
+
+/// The centred window `[n // 2 - a // 2, + a)` of `a = min(k, n)` bins on an axis of `n`
+/// (`espirit_acs_window`, the kept-measurement check, `KSpaceTruncation`, `coils::compress::band`).
+pub fn centred(n: usize, k: usize) -> Range<usize> {
+    let a = k.min(n);
+    let start = n / 2 - a / 2;
+    start..start + a
 }

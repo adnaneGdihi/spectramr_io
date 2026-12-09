@@ -10,7 +10,7 @@
 //! the mask only where two keys tie within that ulp at the budget's edge.
 
 use super::super::core::error::{Error, Result};
-use super::super::kernels::math::linspace::linspace_f32;
+use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::select::topk_into;
 use super::rules::{AcsRule, acs_lines, py_round};
 

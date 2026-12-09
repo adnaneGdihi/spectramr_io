@@ -3,9 +3,9 @@
 //! array; the views allocate nothing.
 
 use super::super::super::core::dtype::DType;
+use super::super::super::core::dtype::{as_bytes, as_bytes_mut, cast};
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::half::{BF16, F16};
-use super::super::super::core::reader::{as_bytes, as_bytes_mut, cast};
 use super::super::super::core::shape::numel;
 use super::{Array, Data};
 use num_complex::Complex;

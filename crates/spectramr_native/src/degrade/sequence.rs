@@ -16,61 +16,76 @@
 //! loop is the shared per-line multiply (`kspace::through_kspace`); the weights are `H` scalars.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::meta::Meta;
 use super::kspace::{Mul, Per, through_kspace};
+use super::op_read::retired_repr;
 use super::timing::line_rank;
-use super::{Applied, C32, Ctx, Opt};
+use super::{Applied, C32, Ctx};
+
+super::op::opts!(Complex TseT2Blur = "tse_t2_blur" by tse_t2_blur {
+    etl: Option<Meta> = opt_raw(),
+    esp_ms: Option<Meta> = opt_raw(),
+    order: Option<Meta> = opt_raw(),
+    max_train_over_t2: f64 = opt(2.0),
+});
+super::op::opts!(Complex T1ShotBlur = "t1_shot_blur" by t1_shot_blur {
+    t1_ms: Option<Meta> = opt_raw(),
+    ti_ms: Option<Meta> = opt_raw(),
+    fa_deg: Option<Meta> = opt_raw(),
+    tr_ro_ms: Option<Meta> = opt_raw(),
+    order: Option<Meta> = opt_raw(),
+    profile_ti_fa_ignored: Option<Meta> = opt_raw(),
+    max_train_over_t1: f64 = opt(1.0),
+});
 
 /// `check_positive(name, v)`: a number above zero (inf passes, NaN does not).
-fn positive_number(ctx: &Ctx, name: &str, default: f64) -> Result<f64> {
-    let v = match ctx.opt_raw(name) {
+fn positive_number(name: &str, raw: &Option<Meta>, default: f64) -> Result<f64> {
+    let v = match raw {
         None => return Ok(default),
-        Some(Opt::Num(v)) => *v,
-        Some(Opt::Int(v)) => *v as f64,
+        Some(Meta::Float(v)) => *v,
+        Some(Meta::Int(v)) => *v as f64,
         Some(_) => f64::NAN,
     };
     if v > 0.0 {
         return Ok(v);
     }
-    let shown = ctx.opt_raw(name).map_or(String::new(), Opt::py_repr);
+    let shown = raw.as_ref().map_or(String::new(), retired_repr);
     Err(Error::Value(format!(
         "{name} must be a positive number, got {shown}"
     )))
 }
 
 /// The line ranks of `ordered_line_times` for the `order` option.
-fn ranks(ctx: &Ctx) -> Result<Vec<usize>> {
-    let centric = match ctx.opt_raw("order") {
-        None | Some(Opt::Null) => false,
-        Some(Opt::Str(s)) if s == "linear" => false,
-        Some(Opt::Str(s)) if s == "centric" => true,
+fn ranks(ctx: &Ctx, order: &Option<Meta>) -> Result<Vec<usize>> {
+    let centric = match order {
+        None | Some(Meta::None) => false,
+        Some(Meta::Str(s)) if s == "linear" => false,
+        Some(Meta::Str(s)) if s == "centric" => true,
         Some(v) => {
             return Err(Error::Value(format!(
                 "order must be one of ['centric', 'linear'], got {}",
-                v.py_repr()
+                retired_repr(v)
             )));
         }
     };
     Ok(line_rank(ctx.shape[2], centric))
 }
 
-pub(super) fn tse_t2_blur(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let etl = match ctx.opt_int("etl", 16) {
-        Ok(n) if n >= 2 && !ctx.is_bool("etl") => n as f64,
-        bad => {
-            let shown = match bad {
-                Ok(_) if ctx.is_bool("etl") => {
-                    ctx.opt_raw("etl").map_or_else(String::new, Opt::py_repr)
-                }
-                bad => bad.map_or_else(Opt::py_repr, |n| n.to_string()),
-            };
+fn tse_t2_blur(o: &TseT2Blur, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    // A bool is refused as the owner's `isinstance(etl, bool)`; its repr is the value's.
+    let etl = match &o.etl {
+        None => 16.0,
+        Some(Meta::Int(n)) if *n >= 2 => *n as f64,
+        Some(v) => {
             return Err(Error::Value(format!(
-                "etl must be an integer >= 2 (one echo has no train to decay in), got {shown}"
+                "etl must be an integer >= 2 (one echo has no train to decay in), got {}",
+                retired_repr(v)
             )));
         }
     };
-    let esp = positive_number(ctx, "esp_ms", 10.0)?;
-    let max = ctx.opt("max_train_over_t2", 2.0)?;
-    let rank = ranks(ctx)?;
+    let esp = positive_number("esp_ms", &o.esp_ms, 10.0)?;
+    let max = o.max_train_over_t2;
+    let rank = ranks(ctx, &o.order)?;
     if ctx.theta == 0.0 {
         return Ok(Applied::Identity);
     }
@@ -94,28 +109,28 @@ pub(super) fn tse_t2_blur(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     through_kspace(ctx, buf, Mul::Real(&w), Per::Line)
 }
 
-pub(super) fn t1_shot_blur(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    match ctx.opt_raw("profile_ti_fa_ignored") {
-        None | Some(Opt::Null | Opt::Str(_)) => {}
+fn t1_shot_blur(o: &T1ShotBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    match &o.profile_ti_fa_ignored {
+        None | Some(Meta::None | Meta::Str(_)) => {}
         Some(v) => {
             return Err(Error::Value(format!(
                 "profile_ti_fa_ignored must be a sequence name, got {}",
-                v.py_repr()
+                retired_repr(v)
             )));
         }
     }
-    let t1 = positive_number(ctx, "t1_ms", 1000.0)?;
-    let ti = positive_number(ctx, "ti_ms", 900.0)?;
-    let tr = positive_number(ctx, "tr_ro_ms", 7.0)?;
-    let fa = positive_number(ctx, "fa_deg", 5.0)?;
+    let t1 = positive_number("t1_ms", &o.t1_ms, 1000.0)?;
+    let ti = positive_number("ti_ms", &o.ti_ms, 900.0)?;
+    let tr = positive_number("tr_ro_ms", &o.tr_ro_ms, 7.0)?;
+    let fa = positive_number("fa_deg", &o.fa_deg, 5.0)?;
     if fa >= 90.0 {
         return Err(Error::Value(format!(
             "fa_deg must be in (0, 90) degrees, got {}",
-            Opt::Num(fa).py_repr()
+            retired_repr(&Meta::Float(fa))
         )));
     }
-    let max = ctx.opt("max_train_over_t1", 1.0)?;
-    let rank = ranks(ctx)?;
+    let max = o.max_train_over_t1;
+    let rank = ranks(ctx, &o.order)?;
     if ctx.theta == 0.0 {
         return Ok(Applied::Identity);
     }

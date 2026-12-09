@@ -186,11 +186,12 @@ impl<'a> Src<'a> {
             let g = draws
                 .take(name)
                 .ok_or_else(|| Error::Value(format!("draws were given without {name:?}")))?;
-            if g.len() != samples * per {
+            let need = samples.checked_mul(per);
+            if need != Some(g.len()) {
                 return Err(Error::Value(format!(
                     "draw {name:?} has {} values, the call needs {}",
                     g.len(),
-                    samples * per
+                    need.map_or_else(|| format!("{samples} x {per}"), |n| n.to_string())
                 )));
             }
             Some(g)

@@ -28,6 +28,8 @@ use super::draws::Kind;
 use super::kspace::{Mul, Per, through_kspace};
 use super::{Applied, C32, Ctx};
 
+super::op::numbers!(Complex Radial = "radial_undersamp" by radial { R_max = 8.0 });
+
 /// The 0/1 mask of the first `n` spokes of the owner's golden-angle cover for phase `phi0`, `n`
 /// the first count whose coverage reaches `target` plus one (the owner's rule): spokes are
 /// laid in order, each on the cells within half a pixel of it (the same float32 test), a cell
@@ -81,8 +83,8 @@ pub(super) fn spoke_mask(h: usize, w: usize, phi0: f64, target: f32) -> Vec<f32>
     vec![1.0; h * w]
 }
 
-pub(super) fn radial(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let r_max = ctx.opt("R_max", 8.0)?;
+fn radial(o: &Radial, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let r_max = o.R_max;
     let u = ctx.draw("rand", Kind::Uniform, 1, 1)?;
     let r = 1.0 + (r_max - 1.0) * ctx.theta;
     if r.is_nan() || r <= 1.0 {

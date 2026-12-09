@@ -17,10 +17,11 @@
 //! place, plus one complex and one float32 factor per `(sample, pixel)`.
 
 use super::super::core::error::Result;
+use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::select::peak_abs;
-use super::super::masks::traj::linspace_f32;
 use super::draws::Kind;
 use super::kspace::{Mul, Per, cis, scale};
+use super::op_read::endpoint_override;
 use super::{Applied, C32, Ctx};
 
 /// A monomial of the normalised grid.
@@ -62,8 +63,14 @@ pub(super) fn poly2(terms: &[(f32, Mono, Option<f32>)], h: usize, w: usize) -> V
     out
 }
 
-pub(super) fn b0(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let (given, max) = ctx.endpoint_override("b0", "strength", "max_strength", 1.0)?;
+super::op::opts!(Complex B0 = "b0" by b0 {
+    strength: Option<f64> = opt_given(),
+    max_strength: f64 = opt(1.0),
+});
+
+pub(super) fn b0(o: &B0, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let over = ("strength", o.strength);
+    let (given, max) = endpoint_override("b0", over, ("max_strength", o.max_strength), 1.0)?;
     let strength_d = given.unwrap_or(ctx.theta * max);
     let strength = strength_d as f32;
     let [b, _, h, w] = ctx.shape;

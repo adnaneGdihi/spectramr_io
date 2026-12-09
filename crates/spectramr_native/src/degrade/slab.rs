@@ -11,7 +11,7 @@
 
 use super::super::core::error::Result;
 use super::super::kernels::interp::grid_sample::{Padding, grid_sample_3d};
-use super::super::masks::traj::linspace_f32;
+use super::super::kernels::math::axis::linspace_f32;
 use super::C32;
 
 /// The `[1, 1, H, W, 3]` grid of the displacement `disp(i) = (dy, dx)` at pixel `i`.

@@ -11,7 +11,7 @@
 //! per sample) and its bins (16 bytes per sample).
 
 use super::super::core::error::{Error, Result};
-pub use super::super::kernels::math::linspace::linspace_f32;
+use super::super::kernels::math::axis::linspace_f32;
 
 const PI32: f32 = std::f32::consts::PI;
 

@@ -1,8 +1,9 @@
 //! The k-t mask's centre box through the named ACS rule is the box the flow mask drew before it
 //! moved here (`centred(n, max(1, round(n f)))`), on every grid and fraction `KtMask::plan` admits.
 
+use super::super::kernels::math::axis::centred;
 use super::kt::{KT_ACS, KtMask};
-use super::rules::{AcsRule, acs_lines, centred, py_round};
+use super::rules::{AcsRule, acs_lines, py_round};
 use std::ops::Range;
 
 fn former(n: usize, f: f64) -> Range<usize> {
