@@ -23,6 +23,7 @@ pub const UNIVERSAL_FASTMRI_H5_HEAD: &[Head] = &[Head {
         ("precision", Fixed::Text("plan")),
     ],
     per_arm: &["method", "combine", "domain", "channels", "pairing"],
+    member: None,
 }];
 
 pub const UNIVERSAL_FASTMRI_H5: Spec = Spec {
@@ -118,6 +119,7 @@ pub const FMRI_VOLUME_HEAD: &[Head] = &[Head {
         ("order", Fixed::Ints(&[3, 0, 1, 2])),
     ],
     per_arm: &[],
+    member: None,
 }];
 
 /// `load_grayscale_png`'s `/ 255` into the plan's float, on every role including the lesion map.
@@ -129,6 +131,7 @@ pub const PNG_PAIRED_HEAD: &[Head] = &[Head {
         ("divisor", Fixed::Float(255.0)),
     ],
     per_arm: &[],
+    member: None,
 }];
 
 /// The maps min-max scaled when `units` is `normalized`, then `target` as the maps concatenated.
@@ -138,11 +141,13 @@ pub const QUANTITATIVE_HEAD: &[Head] = &[
         options: &[("keys", "target_maps"), ("units", "units")],
         fixed: &[],
         per_arm: &[],
+        member: None,
     },
     Head {
         stage: "ConcatRole",
         options: &[("keys", "target_maps")],
         fixed: &[("into", Fixed::Text("target"))],
         per_arm: &[],
+        member: None,
     },
 ];
