@@ -22,6 +22,7 @@ pub mod resample;
 pub mod resample_spec;
 pub mod spatial_spec;
 pub mod warp;
+pub mod warp_spec;
 
 #[cfg(test)]
 mod tests;

@@ -35,6 +35,7 @@ use super::stage::flip::{Flip, RandomFlip};
 use super::stage::gamma_bias::{BiasField, Gamma, RandomBiasField, RandomGamma};
 use super::stage::intensity::{Noise, RandomNoise};
 use super::stage::resample::{RandomAnisotropy, Resize};
+use super::stage::warp::{Affine as AffineStage, Elastic, RandomAffine, RandomElastic};
 use super::stage::{Stage, StageSpec};
 
 /// Makes a stage from its options.
@@ -175,10 +176,10 @@ stages! {
     "Resample" => Resample,
     "Resize" => Resize shell Resize,
     "RandomAnisotropy" => RandomAnisotropy shell RandomAnisotropy,
-    "Affine" => Affine,
-    "RandomAffine" => RandomAffine,
-    "ElasticDeformation" => ElasticDeformation,
-    "RandomElasticDeformation" => RandomElasticDeformation,
+    "Affine" => Affine shell AffineStage,
+    "RandomAffine" => RandomAffine shell RandomAffine,
+    "ElasticDeformation" => ElasticDeformation shell Elastic,
+    "RandomElasticDeformation" => RandomElasticDeformation shell RandomElastic,
     "StampAcquiredExtent" => StampAcquiredExtent unit StampAcquiredExtent,
     "RefuseSpatialAugmentationOfPaddedSlice" => RefuseSpatialAugmentationOfPaddedSlice unit RefuseSpatialAugmentationOfPaddedSlice,
     "_NoOpTransform" => NoOpTransform unit NoOp,
