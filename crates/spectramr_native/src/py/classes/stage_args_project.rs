@@ -32,6 +32,6 @@ pub fn stage<'py>(
                 given,
             })
         }
-        _ => return super::stage_args_project_b::stage(kind, sk, op, o, _plan),
+        _ => return super::stage_args_project_e::stage(kind, sk, op, o),
     })
 }

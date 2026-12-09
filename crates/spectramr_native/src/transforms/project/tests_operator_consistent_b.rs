@@ -109,7 +109,7 @@ fn resimulation_matches_a_float64_reference() {
             let y = dft2(&prod, p, r, -1.0);
             for q in 0..p * r {
                 let wq = |cc: usize| w_owner[((dd * p + q / r) * r + q % r) * c + cc];
-                let z: C64 = (0..c).map(|cc| st.chol[ch * c + cc] * wq(cc)).sum();
+                let z: C64 = (0..c).map(|cc| st.0.chol[ch * c + cc] * wq(cc)).sum();
                 let v = y[q] * mask[q] + z * 0.5 * mask[q];
                 ymax = ymax.max(v.norm());
                 want[tio(2 * ch, q / r, q % r, dd)] = C64::new(v.re, 0.0);

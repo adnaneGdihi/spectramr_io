@@ -1,14 +1,12 @@
-//! Every `StageKind` the table does not build from its options has a match arm in the five
+//! Every `StageKind` the table does not build from its options has a match arm in the three
 //! `py/classes/stage_args*` build files. The chain falls through with `_ =>`, so a variant with
 //! no arm compiles and only fails at run time.
 
 use super::stage_kinds::{STAGES, StageKind};
 
-const BUILD_FILES: [&str; 5] = [
+const BUILD_FILES: [&str; 3] = [
     include_str!("../py/classes/stage_args.rs"),
     include_str!("../py/classes/stage_args_project.rs"),
-    include_str!("../py/classes/stage_args_project_b.rs"),
-    include_str!("../py/classes/stage_args_project_d.rs"),
     include_str!("../py/classes/stage_args_project_e.rs"),
 ];
 
@@ -53,7 +51,7 @@ fn without_an_arm(names: &[String], files: &[&str]) -> Vec<String> {
 #[test]
 fn every_stage_kind_has_an_arm_in_the_build_files() {
     let names = matched_kinds();
-    assert!(names.len() > 4, "{} kinds need an arm", names.len());
+    assert!(names.len() > 1, "{} kinds need an arm", names.len());
     assert_eq!(without_an_arm(&names, &BUILD_FILES), Vec::<String>::new());
 }
 

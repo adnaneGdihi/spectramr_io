@@ -99,6 +99,7 @@ pub(super) fn cases() -> Vec<Case> {
     let mut v = family_one();
     v.extend(super::tests_replay_cases_b::family_two());
     v.extend(super::tests_replay_cases_c::family_three());
+    v.extend(super::tests_replay_cases_d::family_four());
     v
 }
 
