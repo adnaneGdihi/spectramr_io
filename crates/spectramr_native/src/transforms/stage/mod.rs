@@ -30,12 +30,13 @@ use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::refusal::Refusal;
 use super::super::rng::{DrawId, Item, Stream};
-use super::super::sample::args::{Args, Spec};
+use super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::sample::pyrepr;
 use super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::sample::{Domain, Image, Kind};
 
 pub use super::super::rng::scope::{DrawKey, DrawScope, Missing};
+pub use super::super::sample::args::PerImage;
 pub use chain::{Gate, Host, Node};
 
 /// One operation on a subject.
@@ -48,6 +49,21 @@ pub trait Stage: Send + Sync {
 pub trait StageSpec: Stage + Sized {
     const SPEC: Spec;
     fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal>;
+}
+
+/// The options every selecting stage reads besides its own.
+pub const SELECT_OPTIONS: [Opt; 2] = [
+    Opt::required("include", Ty::Maybe(&Ty::Texts)),
+    Opt::required("exclude", Ty::Maybe(&Ty::Texts)),
+];
+
+/// `include` and `exclude` of a stage's options.
+pub fn select_of(a: &Args<'_>) -> std::result::Result<Select, Refusal> {
+    let own = |l: Option<Vec<&str>>| l.map(|v| v.into_iter().map(str::to_owned).collect());
+    Ok(Select {
+        include: own(a.maybe_texts("include")?),
+        exclude: own(a.maybe_texts("exclude")?),
+    })
 }
 
 /// A warning a stage raises, emitted by the binding once the GIL is held.
@@ -151,27 +167,6 @@ impl Select {
             })
             .map(|(n, _)| n.to_owned())
             .collect()
-    }
-}
-
-/// A parameter given once for every image or per image name (`IntensityTransform.get_parameter`).
-#[derive(Clone, Debug)]
-pub enum PerImage<T> {
-    All(T),
-    By(Vec<(String, T)>),
-}
-
-impl<T: Clone> PerImage<T> {
-    /// The value for image `name`; a missing name is the KeyError the owner's dict lookup raises.
-    pub fn get(&self, name: &str) -> Result<T> {
-        match self {
-            PerImage::All(v) => Ok(v.clone()),
-            PerImage::By(m) => m
-                .iter()
-                .find(|(k, _)| k == name)
-                .map(|(_, v)| v.clone())
-                .ok_or_else(|| Error::Key(name.to_owned())),
-        }
     }
 }
 

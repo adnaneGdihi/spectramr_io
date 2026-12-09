@@ -14,6 +14,7 @@ DOCUMENTED = {
     "NoScope": "RuntimeError",
     "NoSeed": "RuntimeError",
     "Shape": "ValueError",
+    "Replay": "ValueError",
     "Owner:OSError": "OSError",
     "Owner:ValueError": "ValueError",
     "Owner:IndexError": "IndexError",

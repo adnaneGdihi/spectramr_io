@@ -4,6 +4,7 @@
 
 use super::error::Error;
 use super::names::List;
+use super::refusal_replay::ReplayFault;
 use std::fmt;
 
 /// The Python exception a refusal raises.
@@ -74,6 +75,8 @@ pub enum Refusal {
         got: Vec<usize>,
         want: Vec<usize>,
     },
+    /// `ValueError`: an injected draw the replay store refuses (unknown, duplicate, unconsumed).
+    Replay(ReplayFault),
     /// A text a parity test pins, in the exception class its owner raises.
     Owner { class: Class, text: String },
 }
@@ -119,9 +122,10 @@ impl Refusal {
 
     pub fn class(&self) -> Class {
         match self {
-            Refusal::UnknownName { .. } | Refusal::Option { .. } | Refusal::Shape { .. } => {
-                Class::Value
-            }
+            Refusal::UnknownName { .. }
+            | Refusal::Option { .. }
+            | Refusal::Shape { .. }
+            | Refusal::Replay(_) => Class::Value,
             Refusal::Dtype { .. } => Class::Type,
             Refusal::NotPorted { .. } => Class::NotImplemented,
             Refusal::NoScope { .. } | Refusal::NoSeed { .. } => Class::Runtime,
@@ -183,6 +187,7 @@ impl fmt::Display for Refusal {
             Refusal::Shape { what, got, want } => {
                 write!(f, "{what} has shape {got:?}, the result is {want:?}")
             }
+            Refusal::Replay(fault) => fault.fmt(f),
             Refusal::Owner { text, .. } => f.write_str(text),
         }
     }
@@ -242,6 +247,13 @@ pub fn samples() -> Vec<(String, Refusal)> {
                 got: vec![2, 3],
                 want: vec![3, 2],
             },
+        ),
+        (
+            "Replay".to_owned(),
+            Refusal::Replay(ReplayFault::Duplicate {
+                op: "Noise".into(),
+                role: "sigma".into(),
+            }),
         ),
     ];
     all.extend(classes.iter().map(|&c| {
