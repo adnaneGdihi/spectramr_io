@@ -62,7 +62,7 @@ mod writers_files;
 mod writers_h5;
 mod writers_h5_attrs;
 
-use super::core;
+use super::{core, kernels};
 use numpy::ndarray::Dimension;
 use numpy::{Element, PyReadonlyArray, PyReadwriteArray, PyUntypedArrayMethods};
 use pyo3::exceptions::PyValueError;

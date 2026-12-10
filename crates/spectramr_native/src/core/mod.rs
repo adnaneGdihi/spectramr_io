@@ -3,10 +3,6 @@
 //! `select::Selector`; `py/` turns them into Python functions.
 
 pub mod body;
-pub mod canonical_json;
-#[cfg(test)]
-mod canonical_json_tests;
-mod canonical_number;
 pub mod cast_kernel;
 pub mod cfl;
 pub mod convert;
@@ -97,11 +93,9 @@ pub mod nrrd;
 mod nrrd_header;
 #[cfg(test)]
 mod nrrd_tests;
-pub mod philox;
 pub mod png_luma;
 pub mod png_read;
 pub mod png_writer;
-pub mod poisson;
 pub mod pt_archive;
 pub mod pt_elem;
 #[cfg(test)]
@@ -128,8 +122,6 @@ pub mod scoped_par;
 pub mod select;
 pub mod shape;
 pub mod strided;
-pub mod svd;
-mod svd_netlib;
 mod text_header;
 pub mod twix;
 mod twix_mdh;
