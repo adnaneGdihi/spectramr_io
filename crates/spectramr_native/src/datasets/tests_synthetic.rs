@@ -205,3 +205,23 @@ fn bad_options_and_entries_are_refused() {
         .unwrap();
     assert!(e.to_string().contains("draw index"));
 }
+
+/// Served on the calling thread (kernels at the process thread count) and on three loader workers
+/// (kernels inline, one thread each): the same bytes. The count is fixed once per process, so the
+/// loader workers are the in-process way to change it.
+#[test]
+fn the_bytes_do_not_depend_on_the_thread_count() {
+    use super::super::core::scoped_par::{Ordered, Panicked};
+    let bits = |j: usize| -> Vec<u32> {
+        let s = synthetic(&options(&[64, 64, 2], "single")).unwrap();
+        let item = s.item(0, &entry(j as i64), &key("7", 0)).unwrap();
+        let (i, t, p) = (f32s(&item, "input"), f32s(&item, "target"), physics(&item));
+        i.iter().chain(&t).chain(&p).map(|v| v.to_bits()).collect()
+    };
+    let here: Vec<_> = (0..4).map(bits).collect();
+    let mut pool = Ordered::new(4, 3, 4, move |j| Ok::<_, Panicked>(bits(j))).unwrap();
+    let pooled: Vec<_> = std::iter::from_fn(|| pool.recv())
+        .map(|r| r.unwrap())
+        .collect();
+    assert_eq!(here, pooled);
+}

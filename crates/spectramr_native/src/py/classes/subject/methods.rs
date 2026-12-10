@@ -21,6 +21,7 @@ impl SubjectCore {
         SubjectCore {
             draws: AtomicU64::new(0),
             links: Mutex::new(Links::new()),
+            watches: Mutex::new(Vec::new()),
         }
     }
 
@@ -243,6 +244,9 @@ impl SubjectCore {
             .filter_map(|k| k.extract().ok())
             .collect();
         links::check(&value, &keys).map_err(err)?;
+        let mut watches = slf.get().watches();
+        watches.retain(|(n, o, _, _)| value.iter().any(|(a, b)| a == n && b == o));
+        slf.get().put_watches(watches);
         slf.get().put_links(value);
         Ok(())
     }

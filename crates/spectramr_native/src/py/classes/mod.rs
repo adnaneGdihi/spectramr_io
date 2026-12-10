@@ -16,6 +16,7 @@ mod item_pass;
 mod lift;
 pub(super) mod lift_entries;
 mod lift_sync;
+pub(super) mod link_watch;
 mod loader;
 mod loader_mask_py;
 pub(super) mod meta_py;
@@ -57,6 +58,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     core_handles::register(m)?;
     meta_task_py::register(m)?;
     collate::register(m)?;
+    link_watch::register(m)?;
     item_pass::register(m)?;
     project_check::register(m)?;
     draws::register(m)

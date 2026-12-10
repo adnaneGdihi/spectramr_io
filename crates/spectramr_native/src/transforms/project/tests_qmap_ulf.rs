@@ -107,7 +107,7 @@ fn reference(s: &Subject<'_>, [c, x, y, z]: [usize; 4], b0: f64, d: &UlfDraws) -
             }
         }
         for (q, v) in dft2(&k, x, y, 1.0).iter().enumerate() {
-            out[at(q / y, q % y)] = v.norm();
+            out[at(q / y, q % y)] = crate::kernels::math::exact::cabs(*v);
         }
     }
     out
