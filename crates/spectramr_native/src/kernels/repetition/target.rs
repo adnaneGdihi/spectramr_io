@@ -41,7 +41,7 @@ pub fn value<T: Real>(
             Rc::new(mean(&views)?)
         }
         Nex::AlignedMean => {
-            let all = kept.map(|j| aligned(j)).collect::<Result<Vec<_>>>()?;
+            let all = kept.map(aligned).collect::<Result<Vec<_>>>()?;
             Rc::new(mean(&all.iter().map(|a| a.as_slice()).collect::<Vec<_>>())?)
         }
     })
