@@ -29,6 +29,8 @@ mod tests_box;
 #[cfg(test)]
 mod tests_gather_fold;
 #[cfg(test)]
+mod tests_permute;
+#[cfg(test)]
 mod tests_reduce;
 
 use std::ops::{Add, Div, Mul, Sub};

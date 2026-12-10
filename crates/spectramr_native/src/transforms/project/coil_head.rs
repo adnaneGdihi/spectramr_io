@@ -240,8 +240,10 @@ pub struct CoilHead {
     pub keys: Vec<String>,
     pub served: Served,
     pub plan: PrecisionPlan,
-    /// The key `PhaseReferenceRss` reads its coils off; given under that mode only.
-    pub reference: Option<String>,
+    /// The options of `PhaseReferenceRss`; given under that mode only.
+    pub phase_ref: Option<super::coil_head_phase_ref::PhaseRef>,
+    /// `rss_image` per coil-major group, the `[C, G]` read from this metadata (`coil_head_groups`).
+    pub layout_key: Option<String>,
 }
 
 /// What identifies an array's buffer: its address, length and dtype.
@@ -266,10 +268,14 @@ impl Stage for CoilHead {
         if self.mode == HeadMode::None {
             return Ok(());
         }
-        if let (HeadMode::PhaseReferenceRss, Some(r)) = (self.mode, &self.reference) {
-            return super::coil_head_phase_ref::apply(s, &self.keys, r, &self.plan);
+        if let (HeadMode::PhaseReferenceRss, Some(p)) = (self.mode, &self.phase_ref) {
+            return super::coil_head_phase_ref::apply(s, &self.keys, p, &self.plan);
         }
         let is_kspace = self.served.is_kspace(s);
+        let layout = match &self.layout_key {
+            Some(k) => Some(super::coil_head_groups::take_layout(s, k)?),
+            None => None,
+        };
         let mut groups: Vec<(BufferId, Vec<usize>, Vec<&str>)> = Vec::new();
         for key in self.keys.iter().filter(|k| s.contains(k)) {
             let data = s.image(key)?.data();
@@ -284,7 +290,10 @@ impl Stage for CoilHead {
         }
         for (_, _, keys) in groups {
             let a = s.image_mut(keys[0])?.take_data()?.into_owned();
-            let out = apply(a, self.mode, is_kspace, &self.plan)?;
+            let out = match layout {
+                Some(cg) => super::coil_head_groups::grouped(a, cg, is_kspace, &self.plan)?,
+                None => apply(a, self.mode, is_kspace, &self.plan)?,
+            };
             for k in &keys[1..] {
                 put(s, k, out.clone())?;
             }

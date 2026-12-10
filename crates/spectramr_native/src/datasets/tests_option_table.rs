@@ -200,6 +200,9 @@ fn the_headed_rows_are_pinned_and_fastmris_aliases_list_the_same_options() {
             ("bart_kspace", "CoilCombineTransform"),
             ("bart_kspace", "SlabToChannel"),
             ("bart_kspace", "DoubleAngleB1"),
+            ("bart_kspace_radial", "NufftAdjointRecon"),
+            ("bart_kspace_radial", "B0FromEcho"),
+            ("bart_kspace_radial", "CoilCombineTransform"),
             ("ismrmrd", "NufftAdjointRecon"),
             ("ismrmrd", "CoilCombineTransform"),
             ("fmri_volume", "CentredFit"),
@@ -209,6 +212,15 @@ fn the_headed_rows_are_pinned_and_fastmris_aliases_list_the_same_options() {
         "update this test: the rows declaring a head changed"
     );
     let real = render(SOURCES, ALIASES);
+    let radial = section(&real, "bart_kspace_radial");
+    for listed in [
+        "NufftAdjointRecon.density_compensation\", True,",
+        "B0FromEcho.delta_te\", True,",
+    ] {
+        assert!(radial.contains(&format!("(\"head.{listed}")), "{radial}");
+    }
+    // The golden-angle trajectory is pinned at scale 1: no arm gives it.
+    assert!(!radial.contains("trajectory_scale"), "{radial}");
     let ismrmrd = section(&real, "ismrmrd");
     for listed in ["density_compensation", "trajectory_scale"] {
         let option = format!("(\"head.NufftAdjointRecon.{listed}\", True,");
