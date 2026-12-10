@@ -58,8 +58,10 @@ pub fn zca(
     let (mut asym, mut big) = (0f64, 0f64);
     for i in 0..m {
         for j in 0..m {
-            asym = asym.max((block[i * m + j] - block[j * m + i].conj()).norm());
-            big = big.max(block[i * m + j].norm());
+            asym = asym.max(crate::kernels::math::exact::cabs(
+                block[i * m + j] - block[j * m + i].conj(),
+            ));
+            big = big.max(crate::kernels::math::exact::cabs(block[i * m + j]));
         }
     }
     if asym > 100.0 * eps * big {

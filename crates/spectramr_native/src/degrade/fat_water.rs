@@ -103,7 +103,10 @@ fn chemical_shift_phase(o: &ChemicalShiftPhase, ctx: &Ctx, buf: &mut [f32]) -> R
             }
             (None, None) => unreachable!("the draws are read without a map"),
         };
-        gain.extend(f.iter().map(|&f| ((1.0 - f) + f * cs).hypot(f * sn)));
+        gain.extend(
+            f.iter()
+                .map(|&f| crate::kernels::math::Real::hypot((1.0 - f) + f * cs, f * sn)),
+        );
     }
     let c = ctx.shape[1];
     for (i, v) in buf.iter_mut().enumerate() {

@@ -69,10 +69,9 @@ fn gram_matches_the_naive_sum_and_ignores_the_thread_count() {
         }
         assert_eq!(got, first, "threads {t}");
     }
-    let err = first
-        .iter()
-        .zip(&want)
-        .fold(0f64, |m, (a, b)| m.max((a - b).norm()));
+    let err = first.iter().zip(&want).fold(0f64, |m, (a, b)| {
+        m.max(crate::kernels::math::exact::cabs(a - b))
+    });
     assert!(err < 1e-12, "{err}");
     let xp = pairs_of(&x, pre, c, post);
     let mut gp = vec![C64::default(); pre * c * c];
@@ -86,10 +85,9 @@ fn gram_matches_the_naive_sum_and_ignores_the_thread_count() {
         2,
     )
     .unwrap();
-    let err = gp
-        .iter()
-        .zip(&first)
-        .fold(0f64, |m, (a, b)| m.max((a - b).norm()));
+    let err = gp.iter().zip(&first).fold(0f64, |m, (a, b)| {
+        m.max(crate::kernels::math::exact::cabs(a - b))
+    });
     assert!(err < 1e-13, "pairs layout {err}");
 }
 
@@ -117,7 +115,7 @@ fn gram_masked_and_pooled() {
             want += C64::new(a.re.into(), a.im.into()) * C64::new(b.re.into(), -f64::from(b.im));
         }
     }
-    assert!((got[1] - want / 44.0).norm() < 1e-14);
+    assert!(crate::kernels::math::exact::cabs(got[1] - want / 44.0) < 1e-14);
     assert_eq!(got[c], got[1].conj());
     let none = vec![0u8; post];
     gram_threads(
@@ -167,7 +165,9 @@ fn mix_matches_the_naive_product_in_both_layouts_and_any_thread_count() {
                     })
                     .sum();
                 let g = first[(p * k + kk) * post + q];
-                worst = worst.max((C64::new(g.re.into(), g.im.into()) - s).norm());
+                worst = worst.max(crate::kernels::math::exact::cabs(
+                    C64::new(g.re.into(), g.im.into()) - s,
+                ));
             }
         }
     }
@@ -211,8 +211,8 @@ fn zca_whitens_and_unwhitens() {
     let uu = mul(&z.unwhiten, &z.unwhiten);
     for t in 0..n * n {
         let eye = if t / n == t % n { 1.0 } else { 0.0 };
-        assert!((wsw[t] - eye).norm() < 1e-12);
-        assert!((uu[t] - cov[t]).norm() < 1e-12);
+        assert!(crate::kernels::math::exact::cabs(wsw[t] - eye) < 1e-12);
+        assert!(crate::kernels::math::exact::cabs(uu[t] - cov[t]) < 1e-12);
     }
     assert!(z.condition > 1.0 && z.kept == n);
 }
