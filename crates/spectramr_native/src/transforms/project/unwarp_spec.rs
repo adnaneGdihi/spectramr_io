@@ -1,5 +1,5 @@
 //! `HardwareUnwarp` built from the options its shell derives (`_plane_options`); the degree
-//! blocks and centre are the owner-built basis, derived and not listed.
+//! blocks (built by `harmonic_basis.rs`) and centre are derived and not listed.
 //! Equivalence: bitwise; only where the options come from changes, and the block-length refusal
 //! keeps its text. Exponents from the caller are checked (`u32::try_from`).
 //! Peak memory: the basis values, once per build.
