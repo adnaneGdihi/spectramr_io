@@ -12,6 +12,7 @@ mod espirit_py;
 mod harmonic_basis_py;
 mod image;
 mod image_ops;
+mod item_collate;
 mod item_pass;
 mod item_stock;
 mod lift;

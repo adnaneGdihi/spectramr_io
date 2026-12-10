@@ -16,8 +16,9 @@
 
 use super::super::super::batch::run::{ItemPath, batch};
 use super::super::super::transforms::stage::{DrawKey, Missing, StageCtx};
-use super::chain::{PyHost, plan_root, warn};
+use super::chain::{PyHost, plan_root};
 use super::collate::collate;
+use super::item_collate::{Host, native, settled};
 use super::item_stock::Stock;
 use super::lift::Lifted;
 use super::loader::PlanePass;
@@ -45,14 +46,6 @@ struct ItemPass {
     collate: Option<Py<PyAny>>,
     /// A queue's visit: each job is one subject, sampled into patches.
     visit: Option<Visit>,
-}
-
-/// One sample between its lift and the batch's finish.
-// A batch's hosts live for one job; boxing the chain would allocate once per sample instead.
-#[allow(clippy::large_enum_variant)]
-enum Host<'a> {
-    Chain(PyHost<'a>, StageCtx),
-    Item(Py<PyAny>),
 }
 
 fn note(py: Python<'_>, e: PyErr, text: String) -> PyErr {
@@ -142,33 +135,6 @@ impl ItemPass {
         }
     }
 
-    /// The default collate: the lifted subjects' arrays are stacked without a hand-back.
-    fn native<'py>(&self, py: Python<'py>, hosts: &mut [Host<'_>]) -> PyResult<Bound<'py, PyAny>> {
-        for h in hosts.iter_mut() {
-            if let Host::Chain(_, ctx) = h {
-                warn(py, ctx)?;
-            }
-        }
-        let (mut subjects, mut lifted) = (Vec::new(), Vec::new());
-        for h in hosts.iter() {
-            match h {
-                Host::Chain(host, _) => {
-                    subjects.push(host.work.bind(py).clone());
-                    lifted.push(
-                        &host
-                            .lifted
-                            .as_ref()
-                            .expect("lifted after the chain")
-                            .subject,
-                    );
-                }
-                Host::Item(item) => subjects.push(item.bind(py).clone()),
-            }
-        }
-        let lifted = (lifted.len() == subjects.len()).then_some(&lifted[..]);
-        collate(py, &subjects, lifted).map(|b| b.into_any())
-    }
-
     /// The batch: the loader's `collate_fn` on the samples, or the native collate.
     fn collated(
         &self,
@@ -179,23 +145,11 @@ impl ItemPass {
     ) -> PyResult<Py<PyAny>> {
         let mut hosts = hosts;
         let out = match (&self.collate, patches) {
-            (None, None) => self.native(py, &mut hosts),
+            (None, None) => native(py, &mut hosts),
             (f, patches) => {
                 let samples = match patches {
                     Some(p) => vec![p.into_bound(py)],
-                    None => (hosts.into_iter())
-                        .map(|h| match h {
-                            Host::Chain(mut host, mut ctx) => {
-                                host.settle(py, &mut ctx)?;
-                                // A collate may keep or write the images: none may still share
-                                // the dataset's buffers (as `call_owned` before a Python step).
-                                let work = host.work.into_bound(py);
-                                work.call_method0("_plane_materialize")?;
-                                Ok(work)
-                            }
-                            Host::Item(item) => Ok(item.into_bound(py)),
-                        })
-                        .collect::<PyResult<Vec<_>>>()?,
+                    None => settled(py, hosts)?,
                 };
                 match f {
                     Some(f) => f.bind(py).call1((PyList::new(py, samples)?,)),
