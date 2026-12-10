@@ -2,12 +2,16 @@
 //! (`spec`), the read plan of a built index (`read_plan`) and a source's head stages (`heads`).
 //! Pure Rust: the binding in `py/plane_spec.rs` raises a refusal as `PlaneRefused`.
 
+pub mod canonical_json;
+mod canonical_number;
 pub mod heads;
 pub mod read_plan;
 pub mod rules;
 pub mod spec;
 pub mod table;
 
+#[cfg(test)]
+mod canonical_json_tests;
 #[cfg(test)]
 mod heads_bart_radial_tests;
 #[cfg(test)]
