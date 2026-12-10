@@ -1,7 +1,7 @@
 //! Gaussian random fields of the synthetic PDE datasets (`pde_synthetic.py`, `_grf_1d`, `_grf_2d`):
 //! white noise filtered in Fourier space by `(1 + q)^(-(s + 1) / 2)` and normalised to zero mean
-//! and unit population std. The noise is the owner's `standard_normal` (float64) drawn from a
-//! `rng::Stream`, cast to the compute dtype `T` (float32, or float64 under `precision: double`).
+//! and unit population std. The noise is the caller's, in the compute dtype `T` (float32, or
+//! float64 under `precision: double`); the PDE sources draw it (`datasets::pde_item::noise`).
 //!
 //! Arithmetic in the owner's order and dtypes (NumPy 2): the forward and inverse FFTs run in `T`
 //! (`kernels/fft`, `Conv::Plain`), the filter in float64 (`1D: q = (k l)^2`, `2D: q = (kx^2 + ky^2)
@@ -11,11 +11,10 @@
 //! Equivalence given the owner's noise: allclose, `|err| <= 2e-6` on the unit-variance field in
 //! float32 (pocketfft and rustfft round differently, `native/tests/goldens/gen_pde_golden.py`).
 
-use super::super::core::error::Result;
-use super::super::kernels::fft::{Conv, Dir, FftReal, UnitPlan};
-use super::super::kernels::math::Real;
-use super::super::kernels::math::reduce::{Ddof, mean, std};
-use super::super::rng::{DrawId, Item};
+use super::super::super::core::error::Result;
+use super::super::fft::{Conv, Dir, FftReal, UnitPlan};
+use super::super::math::Real;
+use super::super::math::reduce::{Ddof, mean, std};
 use num_complex::Complex;
 
 /// `np.fft.fftfreq(n, d=1.0 / n)`: integer frequencies times `1 / (n d)` in float64.
@@ -25,15 +24,6 @@ pub fn fftfreq(n: usize) -> Vec<f64> {
     (0..n)
         .map(|i| (i as i64 - if i < half { 0 } else { n as i64 }) as f64 * val)
         .collect()
-}
-
-/// `n` standard normals of item seed `seed` (`np.random.default_rng(seed).standard_normal`), the
-/// `pde_synthetic` stream rooted at the owner's seed, cast to `T`.
-pub fn noise<T: FftReal>(seed: i64, family: &str, n: usize) -> Result<Vec<T>> {
-    let s = DrawId::PdeNoise { family }.stream(Item::Int(i128::from(seed)))?;
-    let mut z = vec![0.0f64; n];
-    s.fill_normal_f64(0, &mut z)?;
-    Ok(z.into_iter().map(<T as Real>::from_f64).collect())
 }
 
 fn transform<T: FftReal>(buf: &mut [Complex<T>], shape: &[usize], dir: Dir) {
@@ -87,18 +77,4 @@ pub fn grf_2d<T: FftReal>(
         spec.extend(k.iter().map(|&ky| (1.0 + (kx * kx + ky * ky) * l2).powf(e)));
     }
     filtered(noise, &[n, n], &spec)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::super::rng::{Stream, derive_seed};
-    use super::*;
-
-    #[test]
-    fn the_noise_stream_is_keyed_seed_family() {
-        let mut z = vec![0.0f64; 5];
-        let key = derive_seed(Item::Int(-4), "pde_synthetic", &[Item::Str("darcy")]).unwrap();
-        Stream::from_seed(key).fill_normal_f64(0, &mut z).unwrap();
-        assert_eq!(noise::<f64>(-4, "darcy", 5).unwrap(), z);
-    }
 }
