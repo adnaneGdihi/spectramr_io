@@ -167,6 +167,7 @@ fn the_declared_domain_decides_and_an_image_key_on_the_item_does_not() {
             served,
             plan: single(),
             phase_ref: None,
+            divisors: Vec::new(),
             layout_key: None,
         };
         let mut ctx = StageCtx::new(Err(Missing::Scope), 0, 1);

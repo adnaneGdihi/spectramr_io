@@ -1,11 +1,16 @@
 //! The adjoint stage's inputs for BART radial (T9): the readout-major layout gives the samples
 //! of the transposed acquisition-major k-space, and the built golden-angle coordinates are
-//! `masks::traj::golden_angle_radial`. Planted: an unknown layout or trajectory mode, a key mode
-//! with no key, a built mode given a key, and a golden-angle shape under 2 samples are refused.
+//! `masks::traj::golden_angle_radial`. Handed axes pick their columns and scale each axis.
+//! Planted: an unknown layout or trajectory mode, a key mode with no key, a built mode given a key
+//! or an axes key, a golden-angle shape under 2 samples, both or neither of a scale and an axes
+//! key, and malformed handed axes are refused.
 
 use super::super::super::masks::traj::golden_angle_radial;
-use super::super::super::sample::Array;
-use super::nufft_recon_input::{Layout, MAX_RECON_BYTES, Source, budget, golden_angle, samples};
+use super::super::super::sample::subject::{Entry, Meta};
+use super::super::super::sample::{Array, Domain, Image, Kind, Subject};
+use super::nufft_recon_input::{
+    Layout, MAX_RECON_BYTES, Scaling, Source, axes_of, budget, from_array, golden_angle, samples,
+};
 
 const C: usize = 2;
 const A: usize = 3;
@@ -110,6 +115,83 @@ fn a_kspace_with_no_samples_left_is_refused_in_either_layout() {
         let empty = Array::owned(&shape, Vec::<f32>::new()).unwrap();
         let e = samples(&empty, layout).unwrap_err().to_string();
         assert!(e.contains("holds no samples"), "{shape:?}: {e}");
+    }
+}
+
+#[test]
+fn handed_axes_pick_their_columns_and_scale_each_and_are_consumed() {
+    // (A, S, 3) rows [k0-term, x, y]: a field-camera layout with kx and ky in columns 1 and 2.
+    let rows: Vec<f32> = (0..A * S)
+        .flat_map(|i| [9.0, i as f32, -(i as f32)])
+        .collect();
+    let t = Array::owned(&[A, S, 3], rows).unwrap();
+    let (k0, k1) = from_array(&t, A * S, ([1, 2], [0.5, 0.25])).unwrap();
+    assert_eq!(k0[3], 1.5);
+    assert_eq!(k1[3], -0.75);
+    let e = from_array(&t, A * S, ([1, 3], [1.0, 1.0]))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("with columns [1, 3]"), "{e}");
+    let image = Image::new(both().0, None, Kind::Scalar, Domain::Image).unwrap();
+    let mut sub = Subject::new(vec![
+        ("kspace".into(), Entry::Image(image)),
+        (
+            "axes".into(),
+            Entry::Meta(Meta::List(vec![
+                Meta::Int(1),
+                Meta::Int(2),
+                Meta::Float(0.5),
+                Meta::Float(0.25),
+            ])),
+        ),
+    ])
+    .unwrap();
+    let handed = Scaling::parse(None, Some("axes"), false).unwrap();
+    assert_eq!(handed.take(&mut sub).unwrap(), ([1, 2], [0.5, 0.25]));
+    assert!(!sub.contains("axes"));
+    assert!(handed.take(&mut sub).is_err());
+    assert_eq!(
+        Scaling::Fixed(2.0).take(&mut sub).unwrap(),
+        ([0, 1], [2.0, 2.0])
+    );
+}
+
+#[test]
+fn the_scaling_is_exactly_one_of_a_finite_scale_and_an_axes_key() {
+    for (scale, key) in [(None, None), (Some(1.0), Some("a"))] {
+        let e = Scaling::parse(scale, key, false).unwrap_err().to_string();
+        assert!(
+            e.contains("exactly one of trajectory_scale and axes_key"),
+            "{e}"
+        );
+    }
+    assert!(Scaling::parse(Some(f64::NAN), None, false).is_err());
+    let e = Scaling::parse(None, Some("a"), true)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("give trajectory_scale, not axes_key"), "{e}");
+    for bad in [
+        Meta::List(vec![
+            Meta::Int(1),
+            Meta::Int(1),
+            Meta::Float(1.0),
+            Meta::Float(1.0),
+        ]),
+        Meta::List(vec![
+            Meta::Int(0),
+            Meta::Int(1),
+            Meta::Float(f64::INFINITY),
+            Meta::Float(1.0),
+        ]),
+        Meta::List(vec![
+            Meta::Int(-1),
+            Meta::Int(1),
+            Meta::Float(1.0),
+            Meta::Float(1.0),
+        ]),
+        Meta::Int(3),
+    ] {
+        assert_eq!(axes_of(&bad), None, "{bad:?}");
     }
 }
 

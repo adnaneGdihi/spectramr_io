@@ -1968,9 +1968,9 @@ page cache, network filesystems, the cluster.
 once (header protocols, `registration_valid_slices`, the noise fit `scan_noise_power`, the
 exclusions and refusals); the entry links the subject's T1, T2, FLAIR files and carries each one's
 `sqrt(sigma2)` and `sqrt(nex)` as derived values (computed by the owner, not stamped). Item keys
-in the owner's order: `input` and `target` (two float tensors `(3, H, W, 1)`: per series the
-slice's image-domain coil RSS, `coils::kspace::image_rss`, divided by `sqrt(sigma2)` then by
-`sqrt(nex)` in the data's precision), `subject_id`, `slice_index` (a Python int), the seven
+in the owner's order: `input` and `target` (float `(3, H, W, 1)`, target a copy: the heads make each
+series' image-domain coil RSS / `sqrt(sigma2)` / `sqrt(nex)` in the held precision, `ConcatRole`
+joins, `ContrastViews` slices), `subject_id`, `slice_index` (a Python int), the seven
 protocol tensors (`acq_tr`, `acq_te`, `acq_ti`, `acq_esp`, `acq_refocus_deg` float32 `(3,)`;
 `acq_etl`, `sequence_family` int64 `(3,)`), and with views `view_a`/`view_b` float `(1, H, W)`,
 `contrast_idx_a`/`_b` int64, `subject_index` int64. Validation views are the owner's rotation;
@@ -2025,7 +2025,7 @@ ordered pair of distinct ones keyed on the draw scope (op `m4raw_rep_triplet.pai
 uniform as the owner's global `random.sample` (distribution-only; given the plane's draw the
 items match). Per repetition the slice `s - offset` (a negative one raises the owner's
 `IndexError`), the acquired fraction in float32, the sub-pixel move into the T1 frame (`ifft2c`,
-`fourier_shift`, `fft2c`, as the owner) and the noise-unit RSS of row 23. Keys: `input`,
+`fourier_shift`, `fft2c`, as the owner); the heads of row 23 make the RSS. Keys: `input`,
 `target` `(3, H, W, 1)`, `noise_power` float32 `(3,)` (bitwise), `subject_id`, `slice_index`, the
 protocol tensors. Allclose at `2e-5 * max|want|` in single and double precision, on whole-pixel
 and sub-pixel fits (`tests/unit/data/plane/datasets/test_m4raw_repetition_triplet.py`).

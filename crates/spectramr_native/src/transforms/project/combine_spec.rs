@@ -111,12 +111,20 @@ fn head(a: &Args<'_>, pairing: Pairing, real: &str) -> std::result::Result<CoilS
                 .into(),
         ));
     }
+    let divisors = super::coil_head_scale::parse(a, mode)?;
+    // The scaled path combines each key whole: one divisor per key has no meaning per group.
+    if layout_key.is_some() && !divisors.is_empty() {
+        return Err(value(
+            "CoilCombineTransform takes layout_key or divisors, not both".into(),
+        ));
+    }
     Ok(CoilStage::Head(CoilHead {
         mode,
         keys: a.texts("keys")?.into_iter().map(str::to_owned).collect(),
         served: served(a)?,
         plan,
         phase_ref: PhaseRef::parse(a, mode)?,
+        divisors,
         layout_key,
     }))
 }
@@ -162,6 +170,7 @@ impl StageSpec for CoilStage {
             Opt::optional("split_key", Ty::Text),
             Opt::optional("self_referenced", Ty::Texts),
             Opt::optional("phase_encode_axis", Ty::Maybe(&Ty::Int)),
+            Opt::optional("divisors", Ty::Texts),
         ],
     };
 

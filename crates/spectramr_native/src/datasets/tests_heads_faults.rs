@@ -72,3 +72,39 @@ fn table_fault_reports_a_rows_head_fault() {
         "{fault}"
     );
 }
+
+const fn on(stage: &'static str, member: Option<&'static str>) -> Head {
+    Head {
+        stage,
+        options: &[],
+        fixed: &[],
+        per_arm: &[],
+        member,
+    }
+}
+
+/// A stage repeats in a row only over pairwise disjoint members: planted, one per shape.
+#[test]
+fn a_stage_repeats_only_over_disjoint_members() {
+    let disjoint = [on("ConcatRole", Some("a")), on("ConcatRole", Some("b"))];
+    assert_eq!(heads_fault("probe", &PROBE, &disjoint), None);
+    let refused: [(&[Head], &str); 3] = [
+        (
+            &[on("ConcatRole", None), on("ConcatRole", Some("b"))],
+            "Some(\"b\")",
+        ),
+        (
+            &[on("ConcatRole", Some("a")), on("ConcatRole", None)],
+            "None",
+        ),
+        (
+            &[on("ConcatRole", Some("a")), on("ConcatRole", Some("a"))],
+            "Some(\"a\")",
+        ),
+    ];
+    for (heads, member) in refused {
+        let fault = heads_fault("probe", &PROBE, heads).unwrap_or_default();
+        let want = format!("declares head stage \"ConcatRole\" twice over member {member}");
+        assert!(fault.contains(&want), "{heads:?}: {fault}");
+    }
+}
