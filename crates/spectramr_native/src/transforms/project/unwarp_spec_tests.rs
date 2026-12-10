@@ -77,6 +77,23 @@ fn a_block_whose_lengths_disagree_keeps_the_attribute_read_text() {
 }
 
 #[test]
+fn a_block_above_degree_four_is_refused_at_plan_time() {
+    let block = |d: i64| {
+        Meta::Tuple(vec![
+            exps(&[[d, 0, 0], [0, d, 0]]),
+            floats(&[0.5, 0.5]),
+            floats(&[1.0]),
+        ])
+    };
+    unwarp(list(vec![block(4)]), center()).unwrap();
+    let text = unwarp(list(vec![block(4), block(5)]), center()).unwrap_err();
+    assert!(
+        text.starts_with("HardwareUnwarp refuses harmonic degree 5 (max 4): the basis above degree 4 is not node-stable"),
+        "{text}"
+    );
+}
+
+#[test]
 fn a_malformed_block_exponent_or_centre_is_refused_by_option_name() {
     let short = Meta::Tuple(vec![exps(&[[0, 0, 0]]), floats(&[1.0])]);
     let negative = Meta::Tuple(vec![exps(&[[0, -1, 0]]), floats(&[1.0]), floats(&[1.0])]);

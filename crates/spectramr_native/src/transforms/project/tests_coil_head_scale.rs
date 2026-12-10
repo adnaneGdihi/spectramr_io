@@ -195,6 +195,9 @@ fn each_misdeclared_divisor_is_refused() {
         options("rss_image", "single", &["sigma_root"]),
         "must be a private stamp",
     );
+    let mut grouped = options("rss_image", "single", &["_sigma_root"]);
+    grouped.push(("layout_key".into(), Meta::Str("bart_layout".into())));
+    refused(grouped, "takes layout_key or divisors, not both");
     let st = stage(&options("rss_image", "single", &["_sigma_root"])).unwrap();
     let mut short = subject(DType::C64);
     let m = Meta::Floats {

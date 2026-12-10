@@ -244,6 +244,9 @@ pub struct CoilHead {
     pub phase_ref: Option<super::coil_head_phase_ref::PhaseRef>,
     /// Private stamps dividing each key's RSS under `RssImage` (`coil_head_scale`); else empty.
     pub divisors: Vec<String>,
+    /// `rss_image` per coil-major group, the `[C, G]` read from this metadata (`coil_head_groups`).
+    /// Never given with `divisors` (refused in `combine_spec`).
+    pub layout_key: Option<String>,
 }
 
 /// What identifies an array's buffer: its address, length and dtype.
@@ -276,6 +279,10 @@ impl Stage for CoilHead {
             let (keys, by) = (&self.keys, &self.divisors);
             return super::coil_head_scale::apply(s, keys, by, is_kspace, &self.plan);
         }
+        let layout = match &self.layout_key {
+            Some(k) => Some(super::coil_head_groups::take_layout(s, k)?),
+            None => None,
+        };
         let mut groups: Vec<(BufferId, Vec<usize>, Vec<&str>)> = Vec::new();
         for key in self.keys.iter().filter(|k| s.contains(k)) {
             let data = s.image(key)?.data();
@@ -290,7 +297,10 @@ impl Stage for CoilHead {
         }
         for (_, _, keys) in groups {
             let a = s.image_mut(keys[0])?.take_data()?.into_owned();
-            let out = apply(a, self.mode, is_kspace, &self.plan)?;
+            let out = match layout {
+                Some(cg) => super::coil_head_groups::grouped(a, cg, is_kspace, &self.plan)?,
+                None => apply(a, self.mode, is_kspace, &self.plan)?,
+            };
             for k in &keys[1..] {
                 put(s, k, out.clone())?;
             }

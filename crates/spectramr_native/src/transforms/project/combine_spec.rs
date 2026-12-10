@@ -99,13 +99,33 @@ fn head(a: &Args<'_>, pairing: Pairing, real: &str) -> std::result::Result<CoilS
         Some(_) => return Err(a.wrong_value("compute")),
     };
     let plan = PrecisionPlan::named(a.text("precision_mode")?, compute).map_err(err)?;
+    let layout_key = match a.optional("layout_key")? {
+        None | Some(Meta::None) => None,
+        Some(Meta::Str(k)) => Some(k.clone()),
+        Some(_) => return Err(a.wrong_value("layout_key")),
+    };
+    if layout_key.is_some() && mode != HeadMode::RssImage {
+        return Err(value(
+            "CoilCombineTransform layout_key reduces coil-major groups under method 'rss_image' \
+             only"
+                .into(),
+        ));
+    }
+    let divisors = super::coil_head_scale::parse(a, mode)?;
+    // The scaled path combines each key whole: one divisor per key has no meaning per group.
+    if layout_key.is_some() && !divisors.is_empty() {
+        return Err(value(
+            "CoilCombineTransform takes layout_key or divisors, not both".into(),
+        ));
+    }
     Ok(CoilStage::Head(CoilHead {
         mode,
         keys: a.texts("keys")?.into_iter().map(str::to_owned).collect(),
         served: served(a)?,
         plan,
         phase_ref: PhaseRef::parse(a, mode)?,
-        divisors: super::coil_head_scale::parse(a, mode)?,
+        divisors,
+        layout_key,
     }))
 }
 
@@ -146,6 +166,7 @@ impl StageSpec for CoilStage {
             Opt::optional("domain", Ty::Text),
             Opt::optional("channels", Ty::Text),
             Opt::optional("reference", Ty::Text),
+            Opt::optional("layout_key", Ty::Maybe(&Ty::Text)),
             Opt::optional("split_key", Ty::Text),
             Opt::optional("self_referenced", Ty::Texts),
             Opt::optional("phase_encode_axis", Ty::Maybe(&Ty::Int)),
