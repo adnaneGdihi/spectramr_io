@@ -54,6 +54,7 @@ mod refusal;
 mod rng;
 mod runtime;
 mod sample;
+mod shift_store;
 mod twix;
 mod volumes;
 mod writers;
@@ -128,6 +129,7 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     writers_cast::register(m)?;
     writers_files::register(m)?;
     writers_h5::register(m)?;
+    shift_store::register(m)?;
     volumes::register(m)?;
     fft::register(m)?;
     nufft::register(m)?;

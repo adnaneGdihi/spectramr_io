@@ -111,6 +111,7 @@ mod pt_tests;
 pub mod pt_value;
 pub mod pt_vm;
 pub mod publish;
+pub mod py_json;
 pub mod read_cache;
 mod read_cache_store;
 #[cfg(test)]
@@ -121,6 +122,7 @@ pub mod refusal_replay;
 pub mod scoped_par;
 pub mod select;
 pub mod shape;
+pub mod shift_store;
 pub mod strided;
 mod text_header;
 pub mod twix;
