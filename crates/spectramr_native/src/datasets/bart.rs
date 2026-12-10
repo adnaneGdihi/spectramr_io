@@ -207,22 +207,23 @@ impl Bart {
         let lead = self.lead(n);
         let c = self.at("coil").map_or(1, |a| shape[a]);
         let d = lead.iter().map(|&a| shape[a]).product::<usize>();
+        // The coil stage's order keeps the canonical buffer when the reorder moves only singletons.
+        // The strided reorder runs before the split, while `k` is still in cache from the read.
+        let cf = self.coil_first(shape);
+        let moved: Vec<usize> = cf.iter().copied().filter(|&a| shape[a] != 1).collect();
+        let reordered = if moved.windows(2).all(|w| w[0] < w[1]) {
+            None
+        } else {
+            let mut coils = vec![Complex::new(T::ZERO, T::ZERO); k.len()];
+            permute_threads(&k, shape, &cf, &mut coils, t)?;
+            Some(coils)
+        };
         let (kh, kw) = (shape[n - 2], shape[n - 1]);
         let planes = k.len() / (kh * kw).max(1);
         let mut ks = vec![T::ZERO; 2 * k.len()];
         complex_to_channel_stacked(&k, &[planes, kh, kw], 0, &mut ks)?;
         let ks = Array::owned(&[2 * planes, kh, kw, 1], ks)?;
-        // The coil stage's order keeps the canonical buffer when the reorder moves only singletons.
-        let cf = self.coil_first(shape);
-        let moved: Vec<usize> = cf.iter().copied().filter(|&a| shape[a] != 1).collect();
-        let coils = if moved.windows(2).all(|w| w[0] < w[1]) {
-            k
-        } else {
-            let mut coils = vec![Complex::new(T::ZERO, T::ZERO); k.len()];
-            permute_threads(&k, shape, &cf, &mut coils, t)?;
-            coils
-        };
-        let coils = Array::owned(&[c, shape[r], shape[p], d], coils)?;
+        let coils = Array::owned(&[c, shape[r], shape[p], d], reordered.unwrap_or(k))?;
         let input = Image::new(coils, None, Kind::Scalar, Domain::KSpace)?;
         let mut slots = vec![
             ("input".to_owned(), Slot::Image(input)),
