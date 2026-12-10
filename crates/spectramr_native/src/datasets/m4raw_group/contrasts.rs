@@ -18,7 +18,7 @@
 use super::super::super::core::error::{Error, Result};
 use super::super::super::sample::precision::PrecisionPlan;
 use super::super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
-use super::super::family::{Family, Key};
+use super::super::family::Key;
 use super::super::held::held_kspace;
 use super::super::index::Entry;
 use super::super::item::Item;
@@ -128,8 +128,8 @@ pub struct Triplet {
     plan: PrecisionPlan,
 }
 
-impl Family for Triplet {
-    fn parse(o: &Options<'_>) -> Result<Self> {
+impl Triplet {
+    pub(super) fn parse(o: &Options<'_>) -> Result<Self> {
         let plan = o.precision()?;
         let views = match o.text("views")? {
             "none" => Views::None,
@@ -152,11 +152,11 @@ impl Family for Triplet {
         Ok(Triplet { views, plan })
     }
 
-    fn draws(&self) -> bool {
+    pub(super) fn draws(&self) -> bool {
         matches!(self.views, Views::Drawn(_))
     }
 
-    fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {
+    pub(super) fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {
         let paths: Vec<&str> = e
             .links
             .iter()

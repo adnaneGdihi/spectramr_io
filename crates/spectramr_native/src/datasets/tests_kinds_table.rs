@@ -4,7 +4,8 @@
 //! a kind whose members cannot serve its spec.
 
 use super::super::sample::args::{Spec, Ty};
-use super::kinds::{ALIASES, Alias, By, M4RAW_GROUP, Member, VOLUME, build, kind_fault};
+use super::kinds::{ALIASES, Alias, By, Member, VOLUME, build, kind_fault};
+use super::m4raw_group::kind::M4RAW_GROUP;
 use super::options::{COMPUTE, PRECISION, opt, req};
 use super::sources::{SOURCES, listing, table_fault};
 use super::specs_files;
@@ -75,12 +76,12 @@ static TWO_SAME: By = By {
     members: &[
         Member {
             value: "a",
-            build: build::<super::m4raw_group::merged::KspaceVolume>,
+            build: build::<super::m4raw_group::M4RawGroup>,
             options: PC,
         },
         Member {
             value: "a",
-            build: build::<super::m4raw_group::merged::KspaceVolume>,
+            build: build::<super::m4raw_group::M4RawGroup>,
             options: PC,
         },
     ],
@@ -89,7 +90,7 @@ static ONE: By = By {
     option: "layout",
     members: &[Member {
         value: "a",
-        build: build::<super::m4raw_group::merged::KspaceVolume>,
+        build: build::<super::m4raw_group::M4RawGroup>,
         options: PC,
     }],
 };
@@ -97,7 +98,7 @@ static READS_UNDECLARED: By = By {
     option: "layout",
     members: &[Member {
         value: "a",
-        build: build::<super::m4raw_group::merged::KspaceVolume>,
+        build: build::<super::m4raw_group::M4RawGroup>,
         options: &[("nope", false), ("precision", true), ("compute", true)],
     }],
 };
@@ -105,7 +106,7 @@ static OPTIONAL_PRECISION: By = By {
     option: "layout",
     members: &[Member {
         value: "a",
-        build: build::<super::m4raw_group::merged::KspaceVolume>,
+        build: build::<super::m4raw_group::M4RawGroup>,
         options: &[("precision", false), ("compute", true), ("orphan", false)],
     }],
 };

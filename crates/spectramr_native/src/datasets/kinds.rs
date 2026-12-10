@@ -1,9 +1,10 @@
 //! Source kinds that serve several of the old sources (step C9): `volume` (the six NIfTI owners,
-//! already one reader) and `m4raw_group` (the four M4Raw routes). A kind has one `Spec`, the union
-//! of its members' options plus the option that picks the member (`By::option`); each `Member`
-//! lists the options it reads, in its old source's order, and which of them it requires. An old
-//! source name is an `Alias`: the kind's options under the old name, the member fixed, and the old
-//! planned refusals, so the old name builds the same family with the same refusal texts.
+//! already one reader) and `m4raw_group` (the four M4Raw routes; its table is `m4raw_group::kind`).
+//! A kind has one `Spec`, the union of its members' options plus the option that picks the member
+//! (`By::option`); each `Member` lists the options it reads, in its old source's order, and which
+//! of them it requires. An old source name is an `Alias`: the kind's options under the old name,
+//! the member fixed, and the old planned refusals, so the old name builds the same family with the
+//! same refusal texts.
 //!
 //! A call under a kind or an alias is checked in the old order: an option the member does not
 //! read, then (through `Args`) a repeated, mistyped or missing kind option, then a missing member
@@ -47,7 +48,7 @@ pub struct Alias {
     pub planned: Option<&'static Planned>,
 }
 
-const PC: &[(&str, bool)] = &[("precision", true), ("compute", true)];
+pub(super) const PC: &[(&str, bool)] = &[("precision", true), ("compute", true)];
 
 pub static VOLUME: By = By {
     option: "layout",
@@ -79,61 +80,6 @@ pub static VOLUME: By = By {
         Member {
             value: "series",
             build: build::<super::nifti_volume::NiftiImages>,
-            options: PC,
-        },
-    ],
-};
-
-const REPETITIONS: &[(&str, bool)] = &[
-    ("substitute_unreadable_groups", false),
-    ("vendor_ids", false),
-    ("use_repetitions", true),
-    ("target_mode", true),
-    ("nex_target_exclude_input", true),
-    ("nex_fallback", true),
-    ("coil_processing_mode", true),
-    ("emit_alternate_input", true),
-    ("emit_heldout_repetitions", true),
-    ("emit_target_alt", true),
-    ("repetition_stack", true),
-    ("nex_registration", false),
-    ("nex_shifts", false),
-    ("coil_maps", false),
-    ("phase_encode_axis", false),
-    ("input_repetition", false),
-    ("pair_seed", false),
-    ("source_layout", false),
-    ("stacked_combine", false),
-    ("precision", true),
-    ("compute", true),
-];
-
-pub static M4RAW_GROUP: By = By {
-    option: "group",
-    members: &[
-        Member {
-            value: "repetitions",
-            build: build::<super::m4raw_group::repetitions::M4Raw>,
-            options: REPETITIONS,
-        },
-        Member {
-            value: "contrasts",
-            build: build::<super::m4raw_group::contrasts::Triplet>,
-            options: &[
-                ("views", true),
-                ("contrast_ids", false),
-                ("precision", true),
-                ("compute", true),
-            ],
-        },
-        Member {
-            value: "repetitions_x_contrasts",
-            build: build::<super::m4raw_group::rep_contrasts::RepTriplet>,
-            options: &[("pairs", true), ("precision", true), ("compute", true)],
-        },
-        Member {
-            value: "merged",
-            build: build::<super::m4raw_group::merged::KspaceVolume>,
             options: PC,
         },
     ],

@@ -22,7 +22,7 @@
 use super::super::super::core::error::{Error, Result};
 use super::super::super::sample::precision::PrecisionPlan;
 use super::super::super::sample::{Array, Entry as Slot, Meta, Subject};
-use super::super::family::{Family, Key};
+use super::super::family::Key;
 use super::super::index::Entry;
 use super::super::item::Item;
 use super::super::options::Options;
@@ -73,8 +73,8 @@ pub struct RepTriplet {
     plan: PrecisionPlan,
 }
 
-impl Family for RepTriplet {
-    fn parse(o: &Options<'_>) -> Result<Self> {
+impl RepTriplet {
+    pub(super) fn parse(o: &Options<'_>) -> Result<Self> {
         let plan = o.precision()?;
         let drawn = match o.text("pairs")? {
             "first" => false,
@@ -88,11 +88,11 @@ impl Family for RepTriplet {
         Ok(RepTriplet { drawn, plan })
     }
 
-    fn draws(&self) -> bool {
+    pub(super) fn draws(&self) -> bool {
         self.drawn
     }
 
-    fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {
+    pub(super) fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {
         let floats = |k: &str| {
             e.derived_floats(k)
                 .ok_or_else(|| Error::Value(format!("{}: no derived {k}", e.path)))
