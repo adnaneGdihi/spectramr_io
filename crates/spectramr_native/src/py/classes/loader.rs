@@ -1,4 +1,4 @@
-//! `PlanePass`: one pass of the plane's loader over `core::scoped_par::Ordered`. Worker threads
+//! `PlanePass`: the binding of one loader pass (`batch::run::Pass`). Worker threads
 //! (not processes) claim jobs in index order; each job takes the GIL only to call the Python
 //! `fetch(job)` (subject load, transforms, collate), whose kernels release it again. Batches come
 //! back in job order, and the consumer waits with the GIL released.
@@ -10,7 +10,8 @@
 //! instead of joining threads that do not exist. Peak memory: `window` batches in flight.
 //! Also here: the collate's byte stack (`kernels::math::stack`) and the shuffle permutation.
 
-use super::super::super::core::scoped_par::{Ordered, Panicked};
+use super::super::super::batch::run::Pass;
+use super::super::super::core::scoped_par::Panicked;
 use super::super::super::kernels::math::stack::stack_threads;
 use super::super::super::kernels::math::stack::{Stacked, stackable};
 use super::super::super::rng::Stream;
@@ -26,7 +27,7 @@ impl From<Panicked> for PyErr {
     }
 }
 
-type Pool = Ordered<Py<PyAny>, PyErr>;
+type Pool = Pass<Py<PyAny>, PyErr>;
 
 #[pyclass(name = "PlanePass", module = "spectramr_native", weakref)]
 pub struct PlanePass {
@@ -106,7 +107,7 @@ impl PlanePass {
         window: usize,
         job: impl Fn(usize) -> PyResult<Py<PyAny>> + Send + Sync + 'static,
     ) -> PyResult<Self> {
-        let pool = Ordered::new(jobs, workers, window, job)
+        let pool = Pass::start(jobs, workers, window, job)
             .map_err(|e| PyRuntimeError::new_err(format!("cannot start a loader thread: {e}")))?;
         Ok(Self {
             pool: Some(pool),
