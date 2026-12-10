@@ -1,7 +1,7 @@
 //! `DoubleAngleB1`, each rule with a planted violation: the map from channels 0 and `stride`
 //! against the closed form in float64, the layout field consumed with or without a flip angle,
 //! and the refusals: a non-positive or non-finite angle, a missing or malformed layout, fewer
-//! than two flips (the owner's text), a stride past the channels and a complex recon.
+//! than two flips (the owner's text), a layout past the channels and a complex recon.
 
 use super::super::super::super::core::error::Error;
 use super::super::super::super::sample::Meta;
@@ -126,17 +126,20 @@ fn fewer_than_two_flips_raise_the_owners_text() {
 }
 
 #[test]
-fn a_stride_past_the_channels_or_a_complex_recon_is_refused() {
+fn a_layout_past_the_channels_or_a_complex_recon_is_refused() {
     let st = build(Some(Meta::Float(45.0))).unwrap();
-    for stride in [0, 2, 5] {
-        let e = run(&st, &mut subject(2, Some(ints(&[2, stride])), mag))
+    // (channels, count, stride): channel `stride` exists in the last two, but not `count` flips.
+    for (c, count, stride) in [(2, 2, 0), (2, 2, 2), (2, 2, 5), (3, 2, 2), (2, 3, 1)] {
+        let e = run(&st, &mut subject(c, Some(ints(&[count, stride])), mag))
             .err()
             .unwrap();
         assert!(
-            e.to_string().contains("holds no flip channel"),
-            "{stride}: {e}"
+            e.to_string().contains("flip channels at stride"),
+            "{c} {count} {stride}: {e}"
         );
     }
+    let fits = run(&st, &mut subject(4, Some(ints(&[2, 2])), mag));
+    assert!(fits.is_ok(), "{fits:?}");
     let z = Array::owned(&[2, 3, 4, 1], vec![Complex::new(1f32, 0.0); 24]).unwrap();
     let img = Image::held(z, [[0.0; 4]; 4], Kind::Scalar, Domain::KSpace).unwrap();
     let mut s = Subject::new(vec![("input".into(), Entry::Image(img))]).unwrap();

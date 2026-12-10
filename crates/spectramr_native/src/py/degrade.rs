@@ -4,7 +4,9 @@
 
 use super::super::core::meta::Meta;
 use super::super::core::names::named;
-use super::super::degrade::{self, Call, Data, DataMut, Draws, Pool, Source, Status};
+#[cfg(feature = "parity")]
+use super::super::degrade::Status;
+use super::super::degrade::{self, Call, Data, DataMut, Draws, Pool, Source};
 use super::degrade_inputs::inputs_of;
 use super::plane::{dtype_name, err, no_overlap, shape_of, threads_of};
 use num_complex::Complex;
@@ -12,6 +14,7 @@ use numpy::{PyReadonlyArrayDyn, PyReadwriteArrayDyn};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt, PyList, PyTuple};
+#[cfg(feature = "parity")]
 use std::collections::HashMap;
 
 fn opt_of(name: &str, v: &Bound<'_, PyAny>) -> PyResult<Meta> {
@@ -186,14 +189,14 @@ fn degrade_into(
 
 /// The call seed `derive_seed(master, "degradation_axis", (scope,))` of `(source, axis)`.
 #[pyfunction]
-#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+#[cfg(feature = "parity")]
 fn degrade_seed(source: &str, axis: &str, master_seed: i128) -> PyResult<u64> {
     degrade::axis_seed(Source::parse(source).map_err(err)?, axis, master_seed).map_err(err)
 }
 
 /// Every `(source, axis, status)`, status `"ported"` or `"refused"`.
 #[pyfunction]
-#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+#[cfg(feature = "parity")]
 fn degrade_table() -> Vec<(&'static str, &'static str, String)> {
     [Source::Registry, Source::Core, Source::Twin]
         .into_iter()
@@ -214,7 +217,7 @@ fn degrade_table() -> Vec<(&'static str, &'static str, String)> {
 /// mirrors (`twin_kwargs.rs`; a test compares them with the live twin).
 #[pyfunction]
 #[allow(clippy::type_complexity)]
-#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+#[cfg(feature = "parity")]
 fn degrade_twin_defaults() -> (
     HashMap<&'static str, f64>,
     HashMap<&'static str, String>,

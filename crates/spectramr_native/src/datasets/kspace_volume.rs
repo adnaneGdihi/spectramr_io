@@ -11,7 +11,8 @@
 //!   passes through (`plan::heads`): each repetition phase-aligned onto the first, then the mean,
 //!   inner products in float64 (allclose to the owner), into the `(S, C, H, W)` image.
 //!
-//! Peak memory: every repetition held, then the stack (the held copies dropped).
+//! Peak memory: every repetition held, then the stack (the held copies dropped); a single
+//! repetition is served as held, with no stack.
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
@@ -137,8 +138,8 @@ impl Family for KspaceVolume {
             .map(|p| volume(p, &self.plan))
             .collect::<Result<Vec<_>>>()?;
         let shapes: Vec<Vec<usize>> = held.iter().map(|a| a.shape().to_vec()).collect();
-        let (kept, note) = consistent(&paths, &shapes);
-        let kept: Vec<&Array<'static>> = kept.iter().map(|&j| &held[j]).collect();
+        let (kept_at, note) = consistent(&paths, &shapes);
+        let kept: Vec<&Array<'static>> = kept_at.iter().map(|&j| &held[j]).collect();
         let Some(first) = kept.first() else {
             return Err(Error::Value(format!("{}: no repetitions", e.path)));
         };
@@ -149,13 +150,21 @@ impl Family for KspaceVolume {
                 e.path
             )));
         }
-        let y = match dt {
-            DType::C64 => stacked::<f32>(&kept, &shape)?,
-            _ => stacked::<f64>(&kept, &shape)?,
-        };
         let n = kept.len();
-        drop(kept);
-        drop(held);
+        // One repetition already is its own `(1 S, C, H, W)` stack.
+        let y = if let [j] = kept_at[..] {
+            drop(kept);
+            let mut held = held;
+            held.swap_remove(j).into_owned()
+        } else {
+            let y = match dt {
+                DType::C64 => stacked::<f32>(&kept, &shape)?,
+                _ => stacked::<f64>(&kept, &shape)?,
+            };
+            drop(kept);
+            drop(held);
+            y
+        };
         let slots = vec![
             (
                 "kspace".to_owned(),

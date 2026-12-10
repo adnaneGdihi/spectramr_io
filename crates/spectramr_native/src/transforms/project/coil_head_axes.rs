@@ -15,7 +15,8 @@
 //!   magnitude, which the owner serves.
 //!
 //! Equivalence: allclose against the owner (`hypot` against torch's complex `abs`; FFTs where
-//! the domain asks). Peak memory: the input, one complex copy of it, one FFT output.
+//! the domain asks). Peak memory: the input (a real one once more as complex), the FFT in place
+//! over it, and the output.
 
 use super::super::super::coils::kspace::{Pairing, coil_rss, rss_to_kspace};
 use super::super::super::core::error::{Error, Result};
@@ -90,17 +91,17 @@ enum Combined<T> {
     Complex(Vec<Complex<T>>, [usize; 4]),
 }
 
-/// The real RSS of the input, an inverse FFT first for complex k-space.
-fn combined_rss<T: FftReal + Real + Elem<R = T>>(x: &Combined<T>, is_kspace: bool) -> Result<Vec<T>>
+/// The real RSS of the input, an inverse FFT (in place) first for complex k-space.
+fn combined_rss<T: FftReal + Real + Elem<R = T>>(x: Combined<T>, is_kspace: bool) -> Result<Vec<T>>
 where
     Complex<T>: Elem<R = T>,
 {
     match x {
-        Combined::Complex(z, s) => complex_rss(z, *s, is_kspace),
+        Combined::Complex(z, s) => complex_rss(z, s, is_kspace),
         Combined::Real(_, _) if is_kspace => Err(Error::Unsupported(
             "a coil plan's image-domain combine of real k-space (the owner reinterprets it)".into(),
         )),
-        Combined::Real(r, s) => coil_rss(r, s[0], T::ZERO, 1),
+        Combined::Real(r, s) => coil_rss(&r, s[0], T::ZERO, 1),
     }
 }
 
@@ -122,9 +123,9 @@ where
             Combined::Complex(z, _) => Combined::Real(coil_rss(z, s[0], T::ZERO, 1)?, one(s)),
             Combined::Real(r, _) => Combined::Real(coil_rss(r, s[0], T::ZERO, 1)?, one(s)),
         },
-        CombineIn::Image => Combined::Real(combined_rss(&x, is_kspace)?, one(s)),
+        CombineIn::Image => Combined::Real(combined_rss(x, is_kspace)?, one(s)),
         CombineIn::KSpace => {
-            let (k, shape) = rss_to_kspace(combined_rss(&x, is_kspace)?, one(s), p.pairing, 1)?;
+            let (k, shape) = rss_to_kspace(combined_rss(x, is_kspace)?, one(s), p.pairing, 1)?;
             Combined::Complex(k, shape)
         }
     };
