@@ -6,7 +6,7 @@
 //! - Per series: the slice of `kspace` held as complex (`held_kspace`), served as the private
 //!   k-space `specs_m4raw::CONTRASTS[j]` `(C_j, H, W, 1)`; the roots as the private stamps
 //!   `SIGMA_ROOT`, `NEX_ROOT`. The heads (`specs_m4raw`) make the noise-unit RSS, `input`
-//!   `(3, H, W, 1)` as float, and the views; `target` is a second image over `input`'s tensor.
+//!   `(3, H, W, 1)` as float, `target` as its own copy (the owner's `x.clone()`), and the views.
 //! - Views (`ContrastiveViews`): a fixed rotation `(i % 3, i % 3 + 1)`, or a pair drawn uniformly
 //!   over the 6 ordered pairs, keyed on the draw scope's root and pass and the item (the owner
 //!   draws from torch's global generator: distribution-only), served as the private `VIEW_PAIR`;
@@ -21,7 +21,7 @@ use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subj
 use super::family::{Family, Key};
 use super::held::held_kspace;
 use super::index::Entry;
-use super::item::{Item, Link};
+use super::item::Item;
 use super::m4raw_draw::drawn_pair;
 use super::options::Options;
 use super::specs_m4raw::{CONTRASTS, NEX_ROOT, SIGMA_ROOT, VIEW_PAIR};
@@ -115,7 +115,7 @@ fn build(i: usize, e: &Entry, held: Vec<Array<'static>>, o: &Triplet, key: &Key)
     }
     Ok(Item {
         subject: Subject::new(slots)?,
-        links: vec![Link::shared("target", "input")],
+        links: Vec::new(),
         order,
         plain: vec!["slice_index".into()],
         notes: Vec::new(),

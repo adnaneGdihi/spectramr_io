@@ -1,6 +1,6 @@
 //! The triplet members of `m4raw_group` through their heads (M8e-3): `input` is bitwise the
 //! families' noise-unit RSS before M8e-3 under single and half precision, no private key survives,
-//! the item order and the `target` link are the owner's, and the order of the heads is pinned: a
+//! the item order and the `target` copy are the owner's, and the order of the heads is pinned: a
 //! swap of the combine and the concatenation, or of the concatenation and the views, moves or fails.
 
 use super::super::coils::kspace::image_rss;
@@ -9,7 +9,7 @@ use super::super::core::hdf5_writer::{Dataset, Storage, write};
 use super::super::core::strided::View;
 use super::super::datasets::family::{Key, Missing};
 use super::super::datasets::index::Entry as IndexEntry;
-use super::super::datasets::item::{Item, Link};
+use super::super::datasets::item::Item;
 use super::super::datasets::sources::parse_with_heads;
 use super::super::sample::Array;
 use super::super::sample::Meta;
@@ -150,7 +150,9 @@ fn the_triplet_heads_serve_the_families_bytes_in_the_owners_order() {
             .collect();
         assert_eq!(image_bytes(&item, "input"), want, "{precision}");
         no_private(&item);
-        assert_eq!(item.links, vec![Link::shared("target", "input")]);
+        // `target` is a copy, not a link: a write to one never reaches the other.
+        assert!(item.links.is_empty());
+        assert_eq!(image_bytes(&item, "target"), want, "{precision}");
         let order: Vec<&str> = item.order.iter().map(String::as_str).collect();
         let owner = [
             "input",

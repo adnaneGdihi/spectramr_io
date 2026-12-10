@@ -139,7 +139,14 @@ pub const M4RAW_GROUP_HEADS: &[Head] = &[
     Head {
         stage: "ConcatRole",
         options: &[],
-        fixed: &[("groups", Fixed::Groups(&[(&CONTRASTS as &[&str], "input")]))],
+        // `target` is its own copy of `input`, as the owner's `x.clone()`: no write reaches both.
+        fixed: &[(
+            "groups",
+            Fixed::Groups(&[
+                (&CONTRASTS as &[&str], "input"),
+                (&["input"] as &[&str], "target"),
+            ]),
+        )],
         per_arm: &[],
         member: Some("contrasts"),
     },

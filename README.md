@@ -1968,7 +1968,7 @@ page cache, network filesystems, the cluster.
 once (header protocols, `registration_valid_slices`, the noise fit `scan_noise_power`, the
 exclusions and refusals); the entry links the subject's T1, T2, FLAIR files and carries each one's
 `sqrt(sigma2)` and `sqrt(nex)` as derived values (computed by the owner, not stamped). Item keys
-in the owner's order: `input` and `target` (float `(3, H, W, 1)`, target a link: the heads make each
+in the owner's order: `input` and `target` (float `(3, H, W, 1)`, target a copy: the heads make each
 series' image-domain coil RSS / `sqrt(sigma2)` / `sqrt(nex)` in the held precision, `ConcatRole`
 joins, `ContrastViews` slices), `subject_id`, `slice_index` (a Python int), the seven
 protocol tensors (`acq_tr`, `acq_te`, `acq_ti`, `acq_esp`, `acq_refocus_deg` float32 `(3,)`;
