@@ -1,4 +1,4 @@
-//! A queue visit's patches (`Queue._visit`), drawn and cropped without the GIL: patch `k`'s
+//! A queue visit's patches (one subject's, `Queue`), drawn and cropped without the GIL: patch `k`'s
 //! corner is the `k`-th draw of the stream keyed by the sampler's class name, from the counter
 //! the subject's chain left. `UniformSampler` draws each axis uniformly; a weighted sampler draws
 //! a centre from its map's cumulative weights and the corner is the centre less half the patch.
