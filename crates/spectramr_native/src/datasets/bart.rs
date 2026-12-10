@@ -7,24 +7,25 @@
 //! channels `(L, H, W, 1)`, and `DoubleAngleB1` (given `b1_nominal_flip_deg`) from the flip
 //! layout this family stamps. `after_heads` casts every real key `as_float` and serves `target`
 //! as a real copy of `input`, as the owner does: a `Link::shared` aliases the tensor, so an in-place
-//! op on either key would write through. One read pass permutes the file straight into the coil
-//! stage's order (widening for the double plan) and `kspace` is a permute of that buffer's reals,
-//! bitwise with the former canonical buffer and reorder (`tests_bart_fold.rs`). Dtypes are the owner's: complex64 held as the plan
+//! op on either key would write through. The read pass widens for the double plan, and the coil-first
+//! reorder is skipped when it moves only singleton axes; both are bitwise with the former path
+//! (`tests_bart_fold.rs`). Dtypes are the owner's: complex64 held as the plan
 //! holds it, the recon in that precision. The radial recon (a non-uniform FFT) is a planned
 //! option (`planned::BART`).
 //!
 //! Equivalence: `kspace` bitwise; the recon and `b1_map` allclose (FFT; measured in
 //! `test_bart.py`); bitwise across thread counts. Without a coil role the recon is a one-coil RSS
 //! `sqrt(re^2 + im^2)`, within about one ulp of the owner's `abs` (hypot). Peak memory: the
-//! payload, the coil-first buffer and `kspace`.
+//! payload, the canonical buffer, the coil-first one when the reorder moves data, and `kspace`.
 
 use super::super::core::cfl::Cfl;
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::math::Real;
-use super::super::kernels::math::permute::{permute_bytes, permute_map_threads, permute_threads};
+use super::super::kernels::math::permute::{permute_map_threads, permute_threads};
 use super::super::sample::array::PlaneElem;
+use super::super::sample::layout::complex_to_channel_stacked;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::pyrepr;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
@@ -124,20 +125,17 @@ impl Bart {
     pub fn item_threads(&self, path: &str, t: usize) -> Result<Item> {
         let a = read_file::<Cfl>(path)?;
         let (to_canon, shape) = self.canonical(&a)?;
-        let cf = self.coil_first(&shape);
-        // The one read pass: file dims in the coil stage's order, the unmapped singletons last.
-        let mut read: Vec<usize> = cf.iter().map(|&x| to_canon[x]).collect();
-        read.extend(&to_canon[shape.len()..]);
         let src = a.view::<Complex<f32>>()?;
+        // The double plan widens on the read pass rather than in a pass of its own.
         if self.plan.target(DType::C64) == DType::C128 {
-            let mut coils = vec![Complex::new(0.0f64, 0.0); src.len()];
+            let mut k = vec![Complex::new(0.0f64, 0.0); src.len()];
             let widen = |z: Complex<f32>| Complex::new(f64::from(z.re), f64::from(z.im));
-            permute_map_threads(src, a.shape(), &read, &mut coils, widen, t)?;
-            return self.serve::<f64>(coils, &shape, &cf, t);
+            permute_map_threads(src, a.shape(), &to_canon, &mut k, widen, t)?;
+            return self.serve::<f64>(k, &shape, t);
         }
-        let mut coils = vec![Complex::new(0.0f32, 0.0); src.len()];
-        permute_threads(src, a.shape(), &read, &mut coils, t)?;
-        self.serve::<f32>(coils, &shape, &cf, t)
+        let mut k = vec![Complex::new(0.0f32, 0.0); src.len()];
+        permute_threads(src, a.shape(), &to_canon, &mut k, t)?;
+        self.serve::<f32>(k, &shape, t)
     }
 
     /// `canonicalize_bart_array`, checked: the file dim of each canonical axis (then the
@@ -193,12 +191,11 @@ impl Bart {
         cf
     }
 
-    /// `coils` holds the canonical payload in `cf` order.
+    /// `k` is the canonical payload.
     fn serve<T: Real + PlaneElem>(
         &self,
-        coils: Vec<Complex<T>>,
+        k: Vec<Complex<T>>,
         shape: &[usize],
-        cf: &[usize],
         t: usize,
     ) -> Result<Item>
     where
@@ -210,19 +207,22 @@ impl Bart {
         let lead = self.lead(n);
         let c = self.at("coil").map_or(1, |a| shape[a]);
         let d = lead.iter().map(|&a| shape[a]).product::<usize>();
-        let coils = Array::owned(&[c, shape[r], shape[p], d], coils)?;
-        // `kspace` is the canonical payload as `(planes, re/im, H, W)` over the last two canonical
-        // axes: a permute of the coil-first buffer's reals with re/im as a trailing axis.
         let (kh, kw) = (shape[n - 2], shape[n - 1]);
-        let pos = |a: usize| cf.iter().position(|&x| x == a).unwrap_or(0);
-        let mut split: Vec<usize> = cf.iter().map(|&a| shape[a]).collect();
-        split.push(2);
-        let mut kp: Vec<usize> = (0..n - 2).map(pos).collect();
-        kp.extend([n, pos(n - 2), pos(n - 1)]);
-        let planes = coils.len() / (kh * kw).max(1);
-        let mut ks = Array::zeros::<T>(&[2 * planes, kh, kw, 1])?;
-        let size = std::mem::size_of::<T>();
-        permute_bytes(coils.bytes(), size, &split, &kp, ks.bytes_mut()?, t)?;
+        let planes = k.len() / (kh * kw).max(1);
+        let mut ks = vec![T::ZERO; 2 * k.len()];
+        complex_to_channel_stacked(&k, &[planes, kh, kw], 0, &mut ks)?;
+        let ks = Array::owned(&[2 * planes, kh, kw, 1], ks)?;
+        // The coil stage's order keeps the canonical buffer when the reorder moves only singletons.
+        let cf = self.coil_first(shape);
+        let moved: Vec<usize> = cf.iter().copied().filter(|&a| shape[a] != 1).collect();
+        let coils = if moved.windows(2).all(|w| w[0] < w[1]) {
+            k
+        } else {
+            let mut coils = vec![Complex::new(T::ZERO, T::ZERO); k.len()];
+            permute_threads(&k, shape, &cf, &mut coils, t)?;
+            coils
+        };
+        let coils = Array::owned(&[c, shape[r], shape[p], d], coils)?;
         let input = Image::new(coils, None, Kind::Scalar, Domain::KSpace)?;
         let mut slots = vec![
             ("input".to_owned(), Slot::Image(input)),
