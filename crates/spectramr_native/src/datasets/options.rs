@@ -133,6 +133,15 @@ impl<'a> Options<'a> {
         self.all.iter().any(|(n, _)| n == k)
     }
 
+    /// Whether option `k`, which a head stage reads and validates, is given; counts as a read
+    /// whatever its value, so the stage is the one place that checks it.
+    pub fn head_owned(&self, k: &'static str) -> Result<bool> {
+        if !self.given(k) {
+            return Ok(false);
+        }
+        self.raw(k).map(|_| true)
+    }
+
     /// An integer, or `None` when the option is given as `None`.
     pub fn maybe_int(&self, k: &'static str) -> Result<Option<i64>> {
         match self.raw(k)? {

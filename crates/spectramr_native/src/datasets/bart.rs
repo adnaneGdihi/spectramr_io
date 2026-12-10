@@ -6,23 +6,25 @@
 //! make the recon: `ifft2c` over (readout, phase) and the coil RSS on the coil stage, `L` to
 //! channels `(L, H, W, 1)`, and `DoubleAngleB1` (given `b1_nominal_flip_deg`) from the flip
 //! layout this family stamps. `after_heads` casts every real key `as_float` and serves `target`
-//! as a copy of `input`, as the owner does. Dtypes are the owner's: complex64 held as the plan
+//! as a real copy of `input`, as the owner does: a `Link::shared` aliases the tensor, so an in-place
+//! op on either key would write through. One read pass permutes the file straight into the coil
+//! stage's order (widening for the double plan) and `kspace` is a permute of that buffer's reals,
+//! bitwise with the former canonical buffer and reorder (`tests_bart_fold.rs`). Dtypes are the owner's: complex64 held as the plan
 //! holds it, the recon in that precision. The radial recon (a non-uniform FFT) is a planned
 //! option (`planned::BART`).
 //!
 //! Equivalence: `kspace` bitwise; the recon and `b1_map` allclose (FFT; measured in
 //! `test_bart.py`); bitwise across thread counts. Without a coil role the recon is a one-coil RSS
-//! `sqrt(re^2 + im^2)`, within about one ulp of the owner's `abs` (hypot). Peak memory: two
-//! complex arrays of the payload's size plus the outputs.
+//! `sqrt(re^2 + im^2)`, within about one ulp of the owner's `abs` (hypot). Peak memory: the
+//! payload, the coil-first buffer and `kspace`.
 
 use super::super::core::cfl::Cfl;
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::math::Real;
-use super::super::kernels::math::permute::permute_threads;
+use super::super::kernels::math::permute::{permute_bytes, permute_map_threads, permute_threads};
 use super::super::sample::array::PlaneElem;
-use super::super::sample::layout::complex_to_channel_stacked;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::pyrepr;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
@@ -82,15 +84,12 @@ impl Family for Bart {
                 "bart_kspace: the Cartesian recon reads the 'readout' and 'phase' roles".into(),
             ));
         }
-        // The angle's value is `DoubleAngleB1`'s to validate; the family owns only the role.
-        let b1 = o.given("b1_nominal_flip_deg");
-        if b1 {
-            o.float("b1_nominal_flip_deg")?;
-            if !has("flip") {
-                return Err(Error::Value(
-                    "bart_kspace: b1_nominal_flip_deg needs a 'flip' role".into(),
-                ));
-            }
+        // `DoubleAngleB1` reads and validates the angle; the family owns only the role.
+        let b1 = o.head_owned("b1_nominal_flip_deg")?;
+        if b1 && !has("flip") {
+            return Err(Error::Value(
+                "bart_kspace: b1_nominal_flip_deg needs a 'flip' role".into(),
+            ));
         }
         Ok(Bart {
             roles,
@@ -103,9 +102,9 @@ impl Family for Bart {
         self.item_threads(&e.path, scoped_par::threads()?)
     }
 
-    /// The owner's `as_float` on the recon keys, then `target` as a copy of `input`.
+    /// The owner's `as_float` on every real key, then `target` as a copy of `input`.
     fn after_heads(&self, _e: &Entry, it: &mut Item) -> Result<()> {
-        for key in ["input", "b1_map"] {
+        for key in ["input", "kspace", "b1_map"] {
             if !it.subject.contains(key) {
                 continue;
             }
@@ -123,19 +122,27 @@ impl Family for Bart {
 impl Bart {
     /// The item of the pair at `path` on exactly `t` threads.
     pub fn item_threads(&self, path: &str, t: usize) -> Result<Item> {
-        let (k, shape) = self.canonical(&read_file::<Cfl>(path)?, t)?;
+        let a = read_file::<Cfl>(path)?;
+        let (to_canon, shape) = self.canonical(&a)?;
+        let cf = self.coil_first(&shape);
+        // The one read pass: file dims in the coil stage's order, the unmapped singletons last.
+        let mut read: Vec<usize> = cf.iter().map(|&x| to_canon[x]).collect();
+        read.extend(&to_canon[shape.len()..]);
+        let src = a.view::<Complex<f32>>()?;
         if self.plan.target(DType::C64) == DType::C128 {
-            let k = k
-                .iter()
-                .map(|z| Complex::new(f64::from(z.re), f64::from(z.im)))
-                .collect();
-            return self.serve::<f64>(k, &shape, t);
+            let mut coils = vec![Complex::new(0.0f64, 0.0); src.len()];
+            let widen = |z: Complex<f32>| Complex::new(f64::from(z.re), f64::from(z.im));
+            permute_map_threads(src, a.shape(), &read, &mut coils, widen, t)?;
+            return self.serve::<f64>(coils, &shape, &cf, t);
         }
-        self.serve::<f32>(k, &shape, t)
+        let mut coils = vec![Complex::new(0.0f32, 0.0); src.len()];
+        permute_threads(src, a.shape(), &read, &mut coils, t)?;
+        self.serve::<f32>(coils, &shape, &cf, t)
     }
 
-    /// `canonicalize_bart_array`: the payload in canonical role order and its shape.
-    fn canonical(&self, a: &Array<'static>, t: usize) -> Result<(Vec<Complex<f32>>, Vec<usize>)> {
+    /// `canonicalize_bart_array`, checked: the file dim of each canonical axis (then the
+    /// unmapped singleton dims) and the canonical shape.
+    fn canonical(&self, a: &Array<'static>) -> Result<(Vec<usize>, Vec<usize>)> {
         let dims = a.shape().to_vec();
         let nd = dims.len();
         for &(role, d) in &self.roles {
@@ -163,20 +170,35 @@ impl Bart {
         // `read_file` hands a Fortran-ordered file back in `numpy.load`'s order: C over `dims`.
         let mut perm: Vec<usize> = self.roles.iter().map(|&(_, d)| d).collect();
         perm.extend((0..nd).filter(|&d| !mapped(d)));
-        let src = a.view::<Complex<f32>>()?;
-        let mut out = vec![Complex::new(0.0f32, 0.0); src.len()];
-        permute_threads(src, &dims, &perm, &mut out, t)?;
-        Ok((out, self.roles.iter().map(|&(_, d)| dims[d]).collect()))
+        Ok((perm, self.roles.iter().map(|&(_, d)| dims[d]).collect()))
     }
 
     fn at(&self, role: &str) -> Option<usize> {
         self.roles.iter().position(|&(r, _)| r == role)
     }
 
+    /// The other leading roles: every canonical axis but coil, readout and phase, in order.
+    fn lead(&self, n: usize) -> Vec<usize> {
+        let (r, p, coil) = (self.at("readout"), self.at("phase"), self.at("coil"));
+        (0..n)
+            .filter(|&a| Some(a) != r && Some(a) != p && Some(a) != coil)
+            .collect()
+    }
+
+    /// The coil stage's `(C, H, W, D)` as canonical axes: coil, readout, phase, the lead innermost.
+    fn coil_first(&self, shape: &[usize]) -> Vec<usize> {
+        let mut cf: Vec<usize> = self.at("coil").into_iter().collect();
+        cf.extend([self.at("readout"), self.at("phase")].map(|a| a.unwrap_or(0)));
+        cf.extend(self.lead(shape.len()));
+        cf
+    }
+
+    /// `coils` holds the canonical payload in `cf` order.
     fn serve<T: Real + PlaneElem>(
         &self,
-        k: Vec<Complex<T>>,
+        coils: Vec<Complex<T>>,
         shape: &[usize],
+        cf: &[usize],
         t: usize,
     ) -> Result<Item>
     where
@@ -185,31 +207,23 @@ impl Bart {
         let n = shape.len();
         let (r, p) = (self.at("readout"), self.at("phase"));
         let (r, p) = (r.unwrap_or(0), p.unwrap_or(0));
-        let coil = self.at("coil");
-        let lead: Vec<usize> = (0..n)
-            .filter(|&a| a != r && a != p && Some(a) != coil)
-            .collect();
-        // The coil stage's `(C, H, W, D)`: coil first, the other leading roles innermost.
-        let mut perm: Vec<usize> = coil.into_iter().collect();
-        perm.extend([r, p]);
-        perm.extend(&lead);
-        let c = coil.map_or(1, |a| shape[a]);
+        let lead = self.lead(n);
+        let c = self.at("coil").map_or(1, |a| shape[a]);
         let d = lead.iter().map(|&a| shape[a]).product::<usize>();
-        let mut coils = vec![Complex::new(T::ZERO, T::ZERO); k.len()];
-        permute_threads(&k, shape, &perm, &mut coils, t)?;
-        let input = Image::new(
-            Array::owned(&[c, shape[r], shape[p], d], coils)?,
-            None,
-            Kind::Scalar,
-            Domain::KSpace,
-        )?;
+        let coils = Array::owned(&[c, shape[r], shape[p], d], coils)?;
+        // `kspace` is the canonical payload as `(planes, re/im, H, W)` over the last two canonical
+        // axes: a permute of the coil-first buffer's reals with re/im as a trailing axis.
         let (kh, kw) = (shape[n - 2], shape[n - 1]);
-        let planes = k.len() / (kh * kw).max(1);
-        let mut ks = vec![T::ZERO; 2 * k.len()];
-        complex_to_channel_stacked(&k, &[planes, kh, kw], 0, &mut ks)?;
-        let ks = Array::owned(&[2 * planes, kh, kw, 1], ks)?;
-        let to = self.plan.as_float(ks.dtype())?;
-        let ks = held(ks, to)?;
+        let pos = |a: usize| cf.iter().position(|&x| x == a).unwrap_or(0);
+        let mut split: Vec<usize> = cf.iter().map(|&a| shape[a]).collect();
+        split.push(2);
+        let mut kp: Vec<usize> = (0..n - 2).map(pos).collect();
+        kp.extend([n, pos(n - 2), pos(n - 1)]);
+        let planes = coils.len() / (kh * kw).max(1);
+        let mut ks = Array::zeros::<T>(&[2 * planes, kh, kw, 1])?;
+        let size = std::mem::size_of::<T>();
+        permute_bytes(coils.bytes(), size, &split, &kp, ks.bytes_mut()?, t)?;
+        let input = Image::new(coils, None, Kind::Scalar, Domain::KSpace)?;
         let mut slots = vec![
             ("input".to_owned(), Slot::Image(input)),
             (

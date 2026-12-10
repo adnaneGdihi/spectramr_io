@@ -88,6 +88,8 @@ mod tests;
 #[cfg(test)]
 mod tests_bart;
 #[cfg(test)]
+mod tests_bart_fold;
+#[cfg(test)]
 mod tests_bart_heads;
 #[cfg(test)]
 mod tests_cine;
