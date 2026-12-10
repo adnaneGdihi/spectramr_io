@@ -64,6 +64,10 @@ fn an_alias_lists_its_members_heads_and_the_kind_lists_all() {
         stages("m4raw_group"),
         vec![
             "RepetitionAverage",
+            "RepetitionRegister",
+            "RepetitionTarget",
+            "FederatedPair",
+            "RepetitionLayout",
             coil,
             coil,
             "ConcatRole",
@@ -74,7 +78,14 @@ fn an_alias_lists_its_members_heads_and_the_kind_lists_all() {
             "ConcatRole"
         ]
     );
-    assert_eq!(stages("m4raw_repetition"), vec![coil]);
+    let repetitions = [
+        "RepetitionRegister",
+        "RepetitionTarget",
+        "FederatedPair",
+        "RepetitionLayout",
+        coil,
+    ];
+    assert_eq!(stages("m4raw_repetition"), repetitions);
     assert_eq!(
         stages("m4raw_triplet"),
         vec![coil, "ConcatRole", "ContrastViews"]

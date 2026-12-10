@@ -55,6 +55,10 @@ pub use chain::{Gate, Host, Node};
 /// One operation on a subject.
 pub trait Stage: Send + Sync {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()>;
+    /// The shifts this stage keeps, for its source to consult read-only; none by default.
+    fn known_shifts(&self) -> Option<super::super::sample::repetition::Known> {
+        None
+    }
 }
 
 /// A stage built from its declared options: the table row takes `SPEC` and `build`, so the
