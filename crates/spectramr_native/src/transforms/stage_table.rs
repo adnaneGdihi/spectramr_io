@@ -44,6 +44,7 @@ use super::super::project::motion_blur::MotionBlur;
 use super::super::project::mrf_spiral::MrfSpiral;
 use super::super::project::multi_echo::BundleMultiEcho as MultiEcho;
 use super::super::project::noise_gate::NoiseGate;
+use super::super::project::noise_power::AcquiredNoisePower;
 use super::super::project::non_cartesian::NonCartesian;
 use super::super::project::normalize::ImageNormalization;
 use super::super::project::nufft_recon::NufftRecon;
@@ -52,6 +53,7 @@ use super::super::project::phase_residual::PhaseResidual;
 use super::super::project::physics_mask::PhysicsMasking;
 use super::super::project::qmap_ulf::QmapUlf;
 use super::super::project::rep_masking::ComplementaryRepMasking as ComplementaryRepMaskingStage;
+use super::super::project::rep_register::RepetitionRegister;
 use super::super::project::repetition::RepetitionAverage;
 use super::super::project::resample_ref::ResampleToReference;
 use super::super::project::resolution::ResolutionDegradation as ResolutionStage;
@@ -170,5 +172,7 @@ stages! {
     "DigitalTwinDegradation" => call DigitalTwin,
     "MetaTaskUndersample" => check_shell (MetaTaskUndersampleCheck, MetaTaskUndersample, sealed),
     "RepetitionAverage" => built RepetitionAverage,
+    "RepetitionRegister" => built RepetitionRegister,
+    "AcquiredNoisePower" => built AcquiredNoisePower,
     "NufftAdjointRecon" => built NufftRecon,
 }
