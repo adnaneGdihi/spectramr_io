@@ -1,9 +1,10 @@
-//! The Rician magnitude, the one kernel of the registry axis `rician` (`degrade::noise`) and the
-//! stage `RandomRicianNoise` (`transforms::project::intensity_aug`).
+//! The Rician magnitude, the one kernel of the registry axis `rician` and the core op
+//! `rician_noise` (`degrade::noise`) and the stage `RandomRicianNoise`
+//! (`transforms::project::intensity_aug`).
 //!
 //! `sqrt((x + a s)^2 + (b s)^2)` on the signed `x`, each product rounded before its add (Rust
 //! never contracts to a fused multiply-add) and IEEE's square root: bitwise the owners' float32
-//! order. The core op `rician_noise` is not this kernel: it computes `sign(x)` times it on `|x|`.
+//! order. The core op calls it on `|x|` and multiplies by `sign(x)`.
 
 use super::Real;
 

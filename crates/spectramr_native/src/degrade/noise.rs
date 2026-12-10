@@ -232,13 +232,11 @@ fn core_sigma(ctx: &Ctx, out: &DataMut) -> Result<Vec<f32>> {
     })
 }
 
-/// The core op's real Rician: `sign(x) sqrt((|x| + a s)^2 + (b s)^2)`, odd in `x` and zero at
-/// `x = ±0`. Not [`rician_magnitude`]: it is that kernel on `|x|` times `sign(x)`, so the two
-/// differ wherever `x <= 0` (`tests_rician_sites`).
+/// The core op's real Rician: [`rician_magnitude`] on `|x|` times `sign(x)`, odd in `x` and zero
+/// at `x = ±0`, so it differs from D2 wherever `x <= 0` (`tests_rician_sites`).
 #[inline(always)]
 fn signed_rician(x: f32, a: f32, b: f32, s: f32) -> f32 {
-    let (u, w) = (x.abs() + a * s, b * s);
-    sign(x) * (u * u + w * w).sqrt()
+    sign(x) * rician_magnitude(x.abs(), a, b, s)
 }
 
 /// Core noise on `out`: `f(x, n1 sigma, n2 sigma)` per element, the draws laid out per sample.
