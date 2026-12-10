@@ -18,11 +18,15 @@
 //! `samples_per_spoke`, `max_cycles`; `b0_map_hz`, `trajectory` and `readout_times_s` (tensors)
 //! are refused by name unless `None`. Equivalence: allclose; the tolerance is set on the change
 //! `out - x` against the exact time-segmented operator (`native/README.md`, D59). A non-finite
-//! pixel spreads through the NUFFT to the whole slice, as with the owner. Peak memory: the plan
-//! (`Plan::bytes`), one grid `8 (2H)(2W)`, three sample vectors `8 M` and the segment indices.
+//! pixel spreads through the NUFFT to the whole slice, as with the owner. Coils run in parallel,
+//! each in the serial order, so the output does not depend on the thread count. Peak memory: the
+//! plan (`Plan::bytes`), the phase table `8 L' H W` over the `L' <= min(L, 3 samples_per_spoke)`
+//! segments a sample reaches, per coil thread two grids `8 (2H)(2W)` (its own and the adjoint's)
+//! and three sample vectors `8 M`, and the segment indices.
 
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
+use super::super::core::scoped_par::{threads_for, try_for_each_run};
 use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::nufft::{
     Geometry, Plan, adjoint_into, forward_into, image_to_grid, interp_at,
@@ -181,46 +185,75 @@ pub(super) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<
         })
         .collect();
     let (m, hw, t) = (plan.samples(), h * w, ctx.threads);
+    let zero = C32::new(0.0, 0.0);
     let gain = {
-        let mut delta = vec![C32::new(0.0, 0.0); hw];
+        let mut delta = vec![zero; hw];
         delta[(h / 2) * w + w / 2] = C32::new(1.0, 0.0);
-        let mut y = vec![C32::new(0.0, 0.0); m];
+        let mut y = vec![zero; m];
         forward_into(&plan, &delta, &mut y, t)?;
         adjoint_into(&plan, &y, Some(&dcf), &mut delta, t)?;
         delta[(h / 2) * w + w / 2].re
     };
     let scale = (2.0 * std::f64::consts::PI * (cycles / t_ro)) as f32;
-    let mut grid = vec![C32::new(0.0, 0.0); plan.geo.grid_len()];
-    let (mut tmp, mut rec) = (vec![C32::new(0.0, 0.0); hw], vec![C32::new(0.0, 0.0); hw]);
-    let (mut acc, mut y0) = (vec![C32::new(0.0, 0.0); m], vec![C32::new(0.0, 0.0); m]);
-    let mut kbin = vec![C32::new(0.0, 0.0); idx.iter().map(Vec::len).max().unwrap_or(0)];
+    let kmax = idx.iter().map(Vec::len).max().unwrap_or(0);
+    // Coils split evenly over the threads, each in serial order; spare threads go to the NUFFTs.
+    let runs = c.div_ceil(c.div_ceil(t).max(1)).max(1);
+    let inner = t / runs;
+    let live: Vec<_> = by_seg
+        .iter()
+        .zip(&idx)
+        .zip(&tau)
+        .filter(|((_, ix), _)| !ix.is_empty())
+        .collect();
+    let mut phase = vec![zero; live.len() * hw];
+    let tp = threads_for(size_of_val(phase.as_slice()), t);
     for s in 0..b {
         let omega: Vec<f32> = smooth_field(&u.sample(s)?, 1.5, h, w, t)?
             .into_iter()
             .map(|v| scale * v)
             .collect();
-        for x in buf[s * c * hw..][..c * hw].chunks_exact_mut(hw) {
-            acc.fill(C32::new(0.0, 0.0));
-            for ((seg, ix), &tl) in by_seg.iter().zip(&idx).zip(&tau) {
-                if ix.is_empty() {
-                    continue;
-                }
-                for ((d, &v), &om) in tmp.iter_mut().zip(x.iter()).zip(&omega) {
+        try_for_each_run(&mut phase, hw, tp, |first, run| -> Result<()> {
+            for (rows, &(_, &tl)) in run.chunks_exact_mut(hw).zip(&live[first..]) {
+                for (d, &om) in rows.iter_mut().zip(&omega) {
                     let (sn, cs) = (om * tl).sin_cos();
-                    *d = v * C32::new(cs, -sn);
-                }
-                image_to_grid(&plan, &tmp, &mut grid, t)?;
-                let out = &mut kbin[..ix.len()];
-                interp_at(&plan, &grid, ix, out, t)?;
-                for ((&j, k), q) in ix.iter().zip(out.iter()).zip(0..) {
-                    acc[j as usize] += *k * seg[q % seg.len()].1;
+                    *d = C32::new(cs, -sn);
                 }
             }
-            forward_into(&plan, x, &mut y0, t)?;
-            acc.iter_mut().zip(&y0).for_each(|(a, z)| *a -= *z);
-            adjoint_into(&plan, &acc, Some(&dcf), &mut rec, t)?;
-            x.iter_mut().zip(&rec).for_each(|(v, r)| *v += *r / gain);
-        }
+            Ok(())
+        })?;
+        let coils = &mut buf[s * c * hw..][..c * hw];
+        try_for_each_run(coils, hw, runs, |_, run| -> Result<()> {
+            let mut grid = vec![zero; plan.geo.grid_len()];
+            let (mut tmp, mut rec) = (vec![zero; hw], vec![zero; hw]);
+            let (mut acc, mut y0) = (vec![zero; m], vec![zero; m]);
+            let mut kbin = vec![zero; kmax];
+            for x in run.chunks_exact_mut(hw) {
+                acc.fill(zero);
+                for (&((seg, ix), _), ph) in live.iter().zip(phase.chunks_exact(hw)) {
+                    for ((d, &v), &p) in tmp.iter_mut().zip(x.iter()).zip(ph) {
+                        *d = v * p;
+                    }
+                    image_to_grid(&plan, &tmp, &mut grid, inner)?;
+                    let out = &mut kbin[..ix.len()];
+                    interp_at(&plan, &grid, ix, out, inner)?;
+                    for ((&j, k), q) in ix.iter().zip(out.iter()).zip(0..) {
+                        acc[j as usize] += *k * seg[q % seg.len()].1;
+                    }
+                }
+                forward_into(&plan, x, &mut y0, inner)?;
+                acc.iter_mut().zip(&y0).for_each(|(a, z)| *a -= *z);
+                adjoint_into(&plan, &acc, Some(&dcf), &mut rec, inner)?;
+                x.iter_mut().zip(&rec).for_each(|(v, r)| *v += *r / gain);
+            }
+            Ok(())
+        })?;
     }
     Ok(Applied::Done)
 }
+
+#[cfg(test)]
+#[path = "tests_offres.rs"]
+mod tests;
+#[cfg(test)]
+#[path = "tests_offres_par.rs"]
+mod tests_par;
