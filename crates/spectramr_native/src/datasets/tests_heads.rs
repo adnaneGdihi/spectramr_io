@@ -28,12 +28,14 @@ const HEADS: &[Head] = &[
         fixed: &[],
         options: &[("masked", "znorm_masked")],
         per_arm: &["include", "exclude"],
+        member: None,
     },
     Head {
         stage: "Fit",
         fixed: &[],
         options: &[("size", "shared")],
         per_arm: &[],
+        member: None,
     },
 ];
 
@@ -112,6 +114,7 @@ fn a_row_declaring_a_head_twice_is_a_table_fault() {
         fixed: &[],
         options: &[("size", "n"), ("size", "shared")],
         per_arm: &[],
+        member: None,
     }];
     let fault = heads_fault("probe", &PROBE, &mapped).unwrap();
     assert!(
@@ -127,6 +130,7 @@ const PINNED: &[Head] = &[Head {
     options: &[("masked", "znorm_masked")],
     fixed: &[("exclude", Fixed::None), ("include", Fixed::Texts(&["t1"]))],
     per_arm: &[],
+    member: None,
 }];
 
 #[test]
@@ -175,6 +179,7 @@ fn an_option_both_mapped_and_pinned_is_a_table_fault() {
         options: &[("masked", "znorm_masked")],
         fixed: &[("masked", Fixed::Bool(true))],
         per_arm: &[],
+        member: None,
     }];
     let fault = heads_fault("probe", &PROBE, &both).unwrap();
     assert!(
@@ -187,12 +192,16 @@ fn an_option_both_mapped_and_pinned_is_a_table_fault() {
 }
 
 #[test]
-fn an_alias_has_exactly_its_kinds_heads() {
+fn an_alias_has_exactly_its_kinds_heads_for_its_member() {
     for a in ALIASES {
         let kind = SOURCES.iter().find(|r| r.name == a.kind).unwrap();
-        let got = head(a.spec.name).unwrap();
+        let got: Vec<&str> = head(a.spec.name).unwrap().iter().map(|h| h.stage).collect();
+        let want: Vec<&str> = (kind.head.iter())
+            .filter(|h| h.serves(Some(a.member)))
+            .map(|h| h.stage)
+            .collect();
         assert!(
-            std::ptr::eq(got, kind.head),
+            got == want,
             "{} does not resolve to {}'s heads",
             a.spec.name,
             a.kind
@@ -222,18 +231,21 @@ fn a_per_arm_option_also_mapped_pinned_or_listed_twice_is_a_table_fault() {
             options: &[("masked", "znorm_masked")],
             fixed: &[],
             per_arm: &["masked"],
+            member: None,
         }],
         &[Head {
             stage: "ZNormalization",
             options: &[],
             fixed: &[("include", Fixed::None)],
             per_arm: &["include"],
+            member: None,
         }],
         &[Head {
             stage: "ZNormalization",
             options: &[],
             fixed: &[],
             per_arm: &["include", "include"],
+            member: None,
         }],
     ];
     for heads in planted {

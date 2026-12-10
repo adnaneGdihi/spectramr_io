@@ -1,6 +1,7 @@
 //! The per-line multiplier against a scalar loop, and the line ops' θ = 0 and option rules.
 
 use super::super::core::error::Error;
+use super::super::core::meta::Meta;
 use super::kspace::{Mul, Per, scale};
 use super::tests::run;
 use super::*;
@@ -70,7 +71,7 @@ fn line_ops_return_x_where_their_multiplier_is_one() {
 fn line_op_options_are_the_loaders() {
     let x = z(2 * 2 * 8 * 6);
     let d = Draws::default();
-    let go = |name: &str, theta: f64, o: &[(String, Opt)], d: &Draws| {
+    let go = |name: &str, theta: f64, o: &[(String, Meta)], d: &Draws| {
         run(
             Source::Registry,
             name,
@@ -83,12 +84,12 @@ fn line_op_options_are_the_loaders() {
         )
     };
     // The loader cannot pass partial_fourier's `axis`: it is apply_registry_axis's own argument.
-    let axis = [("axis".to_owned(), Opt::Str("kx".into()))];
+    let axis = [("axis".to_owned(), Meta::Str("kx".into()))];
     assert!(matches!(
         go("partial_fourier", 0.5, &axis, &d),
         Err(Error::Type(_))
     ));
-    let nan = [("min_fraction".to_owned(), Opt::Num(f64::NAN))];
+    let nan = [("min_fraction".to_owned(), Meta::Float(f64::NAN))];
     assert!(
         matches!(go("partial_fourier", 0.5, &nan, &d), Err(Error::Value(m)) if m.contains("NaN"))
     );

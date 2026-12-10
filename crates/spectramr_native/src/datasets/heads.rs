@@ -11,6 +11,7 @@
 //! at index build, naming source, stage and option.
 //! A row may also pin options that never vary per arm (`fixed`); they are not index options, so
 //! they stay out of the index digest, and a per-arm option that names one is refused.
+//! On a kind's row a head may name one `member`; only that member's items pass through it.
 
 use super::super::core::error::{Error, Result};
 use super::super::sample::Meta;
@@ -27,6 +28,16 @@ pub struct Head {
     pub fixed: &'static [(&'static str, Fixed)],
     /// The stage options an arm may give as `head.<Stage>.<option>`, and the only ones listed.
     pub per_arm: &'static [&'static str],
+    /// On a kind's row, the one member whose items pass through this head; `None` for every item.
+    pub member: Option<&'static str>,
+}
+
+impl Head {
+    /// Whether this head runs on the items of `member` (`None`: a one-family row, or no member
+    /// picked yet).
+    pub fn serves(&self, member: Option<&str>) -> bool {
+        self.member.is_none() || self.member == member
+    }
 }
 
 /// A pinned head option's value, a `Meta` a row can spell as a constant.
@@ -35,6 +46,7 @@ pub enum Fixed {
     None,
     Bool(bool),
     Int(i64),
+    Ints(&'static [i64]),
     Float(f64),
     Text(&'static str),
     Texts(&'static [&'static str]),
@@ -46,6 +58,7 @@ impl Fixed {
             Fixed::None => Meta::None,
             Fixed::Bool(b) => Meta::Bool(b),
             Fixed::Int(i) => Meta::Int(i),
+            Fixed::Ints(l) => Meta::List(l.iter().map(|i| Meta::Int(*i)).collect()),
             Fixed::Float(x) => Meta::Float(x),
             Fixed::Text(t) => Meta::Str(t.to_owned()),
             Fixed::Texts(l) => Meta::List(l.iter().map(|t| Meta::Str((*t).to_owned())).collect()),
@@ -58,6 +71,10 @@ impl Fixed {
             Fixed::None => "None".into(),
             Fixed::Bool(b) => (if b { "True" } else { "False" }).into(),
             Fixed::Int(i) => i.to_string(),
+            Fixed::Ints(l) => {
+                let items: Vec<String> = l.iter().map(i64::to_string).collect();
+                format!("[{}]", items.join(", "))
+            }
             Fixed::Float(x) => format!("{x:?}"),
             Fixed::Text(t) => format!("'{t}'"),
             Fixed::Texts(l) => {

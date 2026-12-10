@@ -3,6 +3,7 @@
 //! `native/tests/test_degrade_sense.py`.
 
 use super::super::core::error::Error;
+use super::super::core::meta::Meta;
 use super::inputs::{Input, Values};
 use super::*;
 
@@ -42,12 +43,12 @@ fn call(name: &str, theta: f64, seed: Option<i128>, threads: usize) -> Call<'_> 
 fn go(
     name: &str,
     theta: f64,
-    opts: &[(&str, Opt)],
+    opts: &[(&str, Meta)],
     extra: Vec<Input>,
     threads: usize,
 ) -> Result<Vec<C32>> {
     let (x, mut out) = (x(), vec![C32::new(0.0, 0.0); x().len()]);
-    let opts: Vec<(String, Opt)> = opts
+    let opts: Vec<(String, Meta)> = opts
         .iter()
         .map(|(k, v)| ((*k).to_owned(), v.clone()))
         .collect();
@@ -64,8 +65,11 @@ fn go(
     Ok(out)
 }
 
-fn accel(a: f64, b: f64) -> (&'static str, Opt) {
-    ("acceleration", Opt::List(vec![Opt::Num(a), Opt::Num(b)]))
+fn accel(a: f64, b: f64) -> (&'static str, Meta) {
+    (
+        "acceleration",
+        Meta::Tuple(vec![Meta::Float(a), Meta::Float(b)]),
+    )
 }
 
 #[test]
@@ -87,11 +91,11 @@ fn theta_zero_returns_the_input_after_the_option_checks() {
         let r = go(name, 0.0, &[accel(2.5, 1.0)], vec![], 1).unwrap();
         assert_eq!(r, x(), "{name}");
     }
-    let bad = [("sigma_max", Opt::Num(-1.0))];
+    let bad = [("sigma_max", Meta::Float(-1.0))];
     assert!(
         matches!(go("gfactor_noise", 0.0, &bad, vec![], 1), Err(Error::Value(m)) if m.contains("sigma_max must be >= 0"))
     );
-    let bad = [("eps_max", Opt::Num(-1.0))];
+    let bad = [("eps_max", Meta::Float(-1.0))];
     assert!(
         matches!(go("pi_residual_aliasing", 0.5, &bad, vec![], 1), Err(Error::Value(m)) if m.contains("eps_max must be >= 0"))
     );
@@ -99,7 +103,8 @@ fn theta_zero_returns_the_input_after_the_option_checks() {
 
 #[test]
 fn the_acceleration_checks_are_the_owners() {
-    let value = |opts: &[(&str, Opt)], want: &str| match go("gfactor_noise", 0.5, opts, vec![], 1) {
+    let value = |opts: &[(&str, Meta)], want: &str| match go("gfactor_noise", 0.5, opts, vec![], 1)
+    {
         Err(Error::Value(m)) => assert!(m.contains(want), "{m}"),
         other => panic!("{other:?}"),
     };
@@ -113,28 +118,65 @@ fn the_acceleration_checks_are_the_owners() {
         "a 2-D slice has no slice/kz acceleration; got R_slice = 2",
     );
     value(
-        &[accel(4.0, 1.0), ("n_coils", Opt::Int(3))],
+        &[accel(4.0, 1.0), ("n_coils", Meta::Int(3))],
         "needs at least 4 coils; got 3",
     );
     value(
-        &[("caipi_shift", Opt::Num(1.0))],
+        &[("caipi_shift", Meta::Float(1.0))],
         "caipi_shift must be an integer >= 0; got 1.0",
     );
-    value(&[("caipi_shift", Opt::Int(-1))], "got -1");
+    value(&[("caipi_shift", Meta::Int(-1))], "got -1");
     assert!(matches!(
         go(
             "gfactor_noise",
             0.5,
-            &[("acceleration", Opt::Num(2.0))],
+            &[("acceleration", Meta::Float(2.0))],
             vec![],
             1
         ),
         Err(Error::Type(_))
     ));
     assert!(matches!(
-        go("gfactor_noise", 0.5, &[("nope", Opt::Num(1.0))], vec![], 1),
+        go(
+            "gfactor_noise",
+            0.5,
+            &[("nope", Meta::Float(1.0))],
+            vec![],
+            1
+        ),
         Err(Error::Type(_))
     ));
+}
+
+#[test]
+fn a_coil_count_too_large_to_size_is_refused_by_name() {
+    // i64::MAX overflows `coils * 8`; 2^60 does not, but its draw exceeds isize::MAX bytes.
+    let huge = [
+        (Meta::Int(i64::MAX), "n_coils = 9223372036854775807"),
+        (Meta::Float(1e30), "n_coils = 18446744073709551615"),
+        (Meta::Int(1 << 60), "n_coils = 1152921504606846976"),
+    ];
+    for (n, want) in huge {
+        match go("gfactor_noise", 0.5, &[("n_coils", n)], vec![], 1) {
+            Err(Error::Value(m)) => {
+                assert!(m.contains(want) && m.contains("too large to size"), "{m}")
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(super::sense::csm_len("d", 4, (16, 6)).unwrap(), 32);
+    let d = Draws::new(vec![("csm".into(), uniform(5))]);
+    let r = super::draws::Src::new(
+        &d,
+        None,
+        "csm",
+        super::draws::Kind::Uniform,
+        usize::MAX,
+        2,
+        0,
+        0,
+    );
+    assert!(matches!(r, Err(Error::Value(m)) if m.contains(&format!("needs {} x 2", usize::MAX))));
 }
 
 #[test]

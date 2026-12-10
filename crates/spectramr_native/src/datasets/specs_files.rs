@@ -23,6 +23,7 @@ pub const UNIVERSAL_FASTMRI_H5_HEAD: &[Head] = &[Head {
         ("precision", Fixed::Text("plan")),
     ],
     per_arm: &["method", "combine", "domain", "channels", "pairing"],
+    member: None,
 }];
 
 pub const UNIVERSAL_FASTMRI_H5: Spec = Spec {
@@ -109,6 +110,7 @@ pub const ISMRMRD_HEAD: &[Head] = &[
             ("kbwidth", Fixed::Float(2.34)),
         ],
         per_arm: &["density_compensation"],
+        member: None,
     },
     Head {
         stage: "CoilCombineTransform",
@@ -123,6 +125,7 @@ pub const ISMRMRD_HEAD: &[Head] = &[
             ("pairing", Fixed::Text("slice_interleave")),
         ],
         per_arm: &[],
+        member: None,
     },
 ];
 
@@ -162,3 +165,45 @@ pub const META_EVAL_CLEAN_REFS: Spec = Spec {
     name: "meta_eval_clean_refs",
     options: &[],
 };
+
+/// `_center_fit`: `target_shape` is in the owner's `(T, H, W, D)` order, the item frames first.
+pub const FMRI_VOLUME_HEAD: &[Head] = &[Head {
+    stage: "CentredFit",
+    options: &[("shape", "target_shape")],
+    fixed: &[
+        ("key", Fixed::Text("image")),
+        ("order", Fixed::Ints(&[3, 0, 1, 2])),
+    ],
+    per_arm: &[],
+    member: None,
+}];
+
+/// `load_grayscale_png`'s `/ 255` into the plan's float, on every role including the lesion map.
+pub const PNG_PAIRED_HEAD: &[Head] = &[Head {
+    stage: "FixedScale",
+    options: &[("precision", "precision"), ("compute", "compute")],
+    fixed: &[
+        ("keys", Fixed::Texts(&["input", "target", "lesion"])),
+        ("divisor", Fixed::Float(255.0)),
+    ],
+    per_arm: &[],
+    member: None,
+}];
+
+/// The maps min-max scaled when `units` is `normalized`, then `target` as the maps concatenated.
+pub const QUANTITATIVE_HEAD: &[Head] = &[
+    Head {
+        stage: "UnitRange",
+        options: &[("keys", "target_maps"), ("units", "units")],
+        fixed: &[],
+        per_arm: &[],
+        member: None,
+    },
+    Head {
+        stage: "ConcatRole",
+        options: &[("keys", "target_maps")],
+        fixed: &[("into", Fixed::Text("target"))],
+        per_arm: &[],
+        member: None,
+    },
+];

@@ -26,17 +26,28 @@
 //! the grid. Peak memory: the grid, `2 H W` float32.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::meta::Meta;
 use super::super::kernels::interp::grid_sample::{Padding, grid_sample_2d};
 use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::math::pow_int;
 use super::super::kernels::select::peak_abs;
 use super::draws::Kind;
 use super::kspace::table;
+use super::op_read::{endpoint_override, retired_repr};
 use super::{Applied, C32, Ctx};
 
-pub(super) fn geometric_warp(ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Applied> {
-    let amp = ctx.opt("max_amplitude_px", 16.0)?;
-    let modes = match ctx.opt_int("n_modes", 5) {
+super::op::opts!(Gather GeometricWarp = "geometric_warp" by geometric_warp {
+    max_amplitude_px: f64 = opt(16.0),
+    n_modes: std::result::Result<i64, Meta> = opt_int(5),
+});
+super::op::opts!(Gather GradientNonlinearity = "gradient_nonlinearity" by gradient_nonlinearity {
+    severity: Option<f64> = opt_given(),
+    max_severity: f64 = opt(7e-5),
+});
+
+fn geometric_warp(o: &GeometricWarp, ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Applied> {
+    let amp = o.max_amplitude_px;
+    let modes = match o.n_modes.clone() {
         Ok(n) if n >= 0 => n as usize,
         Ok(n) => {
             return Err(Error::Value(format!(
@@ -46,7 +57,7 @@ pub(super) fn geometric_warp(ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Ap
         Err(v) => {
             return Err(Error::Type(format!(
                 "geometric_warp: n_modes must be an int; got {}",
-                v.py_repr()
+                retired_repr(&v)
             )));
         }
     };
@@ -116,9 +127,15 @@ pub(super) fn gnl_max_order() -> u8 {
     GNL_TERMS.iter().map(|(p, q)| p + q).max().unwrap_or(0)
 }
 
-pub(super) fn gradient_nonlinearity(ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Applied> {
+pub(super) fn gradient_nonlinearity(
+    o: &GradientNonlinearity,
+    ctx: &Ctx,
+    x: &[C32],
+    out: &mut [C32],
+) -> Result<Applied> {
     let axis = "gradient_nonlinearity";
-    let (given, max) = ctx.endpoint_override(axis, "severity", "max_severity", 7e-5)?;
+    let (over, endpoint) = (("severity", o.severity), ("max_severity", o.max_severity));
+    let (given, max) = endpoint_override(axis, over, endpoint, 7e-5)?;
     let severity = given.unwrap_or(ctx.theta * max);
     let [_, _, h, w] = ctx.shape;
     let r = ctx.draw("randn", Kind::Normal, 1, 20)?.sample(0)?;

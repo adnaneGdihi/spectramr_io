@@ -5,7 +5,9 @@ mod alloc;
 mod arith;
 mod bart;
 mod classes;
+#[cfg(feature = "parity")]
 mod coils;
+#[cfg(feature = "parity")]
 mod coils_maps;
 mod collate;
 mod collate_image;
@@ -19,12 +21,17 @@ mod degrade_twin;
 mod fft;
 mod ismrmrd;
 mod kernels_conv;
+#[cfg(feature = "parity")]
 mod kernels_resample;
 mod kernels_select;
 mod linalg;
+#[cfg(feature = "parity")]
 mod linalg_inv;
+#[cfg(feature = "parity")]
 mod masks;
+#[cfg(feature = "parity")]
 mod masks_rep;
+#[cfg(feature = "parity")]
 mod masks_traj;
 mod mat;
 mod math;
@@ -42,6 +49,7 @@ mod pt;
 mod read;
 mod read_cache;
 mod readers;
+#[cfg(feature = "parity")]
 mod refusal;
 mod rng;
 mod runtime;
@@ -89,10 +97,22 @@ fn c_slice_mut<'a, T: Element, D: Dimension>(
     a.as_slice_mut().map_err(|_| not_c_order(name))
 }
 
+/// Modules whose every binding only the parity tests call (the `parity` feature).
+#[cfg(feature = "parity")]
+fn register_parity(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    masks::register(m)?;
+    kernels_resample::register(m)?;
+    coils::register(m)?;
+    coils_maps::register(m)?;
+    linalg_inv::register(m)?;
+    refusal::register(m)
+}
+
 #[pymodule]
 fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    #[cfg(feature = "parity")]
+    register_parity(m)?;
     poisson::register(m)?;
-    masks::register(m)?;
     norm::register(m)?;
     norm_map::register(m)?;
     nifti::register(m)?;
@@ -113,20 +133,15 @@ fn spectramr_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     nufft::register(m)?;
     kernels_select::register(m)?;
     kernels_conv::register(m)?;
-    kernels_resample::register(m)?;
     rng::register(m)?;
     math::register(m)?;
     arith::register(m)?;
     sample::register(m)?;
     classes::register(m)?;
     precision::register(m)?;
-    coils::register(m)?;
-    coils_maps::register(m)?;
     linalg::register(m)?;
-    linalg_inv::register(m)?;
     datasets::register(m)?;
     plane_spec::register(m)?;
-    refusal::register(m)?;
     degrade::register(m)?;
     degrade_twin::register(m)?;
     collate::register(m)?;

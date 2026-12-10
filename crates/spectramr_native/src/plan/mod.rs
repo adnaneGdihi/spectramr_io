@@ -13,6 +13,8 @@ mod heads_coil_tests;
 #[cfg(test)]
 mod heads_ismrmrd_tests;
 #[cfg(test)]
+mod heads_member_tests;
+#[cfg(test)]
 mod heads_tests;
 #[cfg(test)]
 mod read_plan_tests;
