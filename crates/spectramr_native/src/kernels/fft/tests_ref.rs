@@ -65,9 +65,12 @@ pub(super) fn rel_err(a: &[C64], b: &[C64]) -> f64 {
     let diff = a
         .iter()
         .zip(b)
-        .map(|(p, q)| (p - q).norm())
+        .map(|(p, q)| crate::kernels::math::exact::cabs(p - q))
         .fold(0.0, f64::max);
-    diff / b.iter().map(|q| q.norm()).fold(f64::MIN_POSITIVE, f64::max)
+    diff / b
+        .iter()
+        .map(|q| crate::kernels::math::exact::cabs(*q))
+        .fold(f64::MIN_POSITIVE, f64::max)
 }
 
 const CASES: &[(&[usize], &[usize])] = &[

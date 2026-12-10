@@ -45,7 +45,11 @@ fn even_slices_pair_under_the_owners_rule_and_stay_under_zero_imag() {
         .map(|&[a, b]| C::new(a, b))
         .collect();
     fft2c(&mut want, (shape[1], shape[2], shape[3]), Dir::Forward, 1).unwrap();
-    assert!(k.iter().zip(&want).all(|(a, b)| (a - b).norm() < 1e-12));
+    assert!(
+        k.iter()
+            .zip(&want)
+            .all(|(a, b)| crate::kernels::math::exact::cabs(a - b) < 1e-12)
+    );
 
     let (z, shape) = rss_to_kspace(r.clone(), s, Pairing::ZeroImag, 1).unwrap();
     assert_eq!(shape, [1, h, w, 2]);
@@ -121,9 +125,12 @@ fn each_slice_carries_the_phase_of_its_own_reference_coil() {
     let mut checked = 0;
     for (i, z) in img.iter().enumerate() {
         let r = coil[(i / 4) * 12 + i % 4];
-        if r.norm() > 1e-9 {
+        if crate::kernels::math::exact::cabs(r) > 1e-9 {
             assert!((z.arg() - r.arg()).abs() < 1e-12, "{i}");
-            assert!((z.norm() - (2.0 * r.norm_sqr()).sqrt()).abs() < 1e-9, "{i}");
+            assert!(
+                (crate::kernels::math::exact::cabs(*z) - (2.0 * r.norm_sqr()).sqrt()).abs() < 1e-9,
+                "{i}"
+            );
             checked += 1;
         }
     }
@@ -138,7 +145,14 @@ fn kspace_rss_of_one_coil_is_the_transform_of_its_magnitude() {
     assert_eq!(shape, s);
     let mut img = k.clone();
     fft2c(&mut img, (4, 6, 1), Dir::Inverse, 1).unwrap();
-    let mut want: Vec<C> = img.iter().map(|z| C::new(z.norm(), 0.0)).collect();
+    let mut want: Vec<C> = img
+        .iter()
+        .map(|z| C::new(crate::kernels::math::exact::cabs(*z), 0.0))
+        .collect();
     fft2c(&mut want, (4, 6, 1), Dir::Forward, 1).unwrap();
-    assert!(got.iter().zip(&want).all(|(a, b)| (a - b).norm() < 1e-12));
+    assert!(
+        got.iter()
+            .zip(&want)
+            .all(|(a, b)| crate::kernels::math::exact::cabs(a - b) < 1e-12)
+    );
 }
