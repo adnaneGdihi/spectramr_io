@@ -200,6 +200,8 @@ pub const ISMRMRD_HEAD: &[Head] = &[
         options: &[("precision_mode", "precision"), ("compute", "compute")],
         fixed: &[
             ("kspace_key", Fixed::Text("kspace")),
+            ("kspace_layout", Fixed::Text("acquisition_major")),
+            ("trajectory", Fixed::Text("key")),
             ("trajectory_key", Fixed::Text("trajectory")),
             ("keys", Fixed::Texts(&["input", "target"])),
             ("size_key", Fixed::Text("ismrmrd_im_size")),

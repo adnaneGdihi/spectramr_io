@@ -27,8 +27,9 @@ use super::super::sample::{Array, Entry as Slot, Meta, Subject};
 use super::family::Key;
 use super::index::Entry;
 use super::item::{Item, Link};
-use super::m4raw::{M4Raw, group, partial_load, read_rep, served, skip};
+use super::m4raw::{M4Raw, group, partial_load, read_rep, skip};
 use super::m4raw_draw::InputDraw;
+use super::m4raw_served::{rss_refs, served};
 use super::m4raw_target::{Options as Target, Served, target};
 use super::options::Options as Opts;
 use super::steps::{Linked, Missing, by_complex, float_image, insert_before, read_links, stamp};
@@ -142,11 +143,11 @@ where
         notes.push(format!("loo_declined:{n}"));
     }
     let s4 = reps.shape4();
-    let rss = m.options.rss && reps.coils.is_some();
-    let (input, shape) = served(reps.input(), s4, rss)?;
+    let refs = rss_refs(&reps, m.options.rss)?;
+    let (input, shape) = served(reps.input(), s4, refs.as_deref())?;
     let target = match tgt {
         Some(Served::Input) => input.clone(),
-        Some(Served::Own(t)) => served(t.as_slice(), s4, rss)?.0,
+        Some(Served::Own(t)) => served(t.as_slice(), s4, refs.as_deref())?.0,
         None => {
             return Err(Error::Value(
                 "[M4Raw] a cross-contrast side has no target".into(),

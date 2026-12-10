@@ -215,6 +215,15 @@ fn a_double_precision_plan_is_refused_at_build_by_name() {
 }
 
 #[test]
+fn a_half_precision_plan_is_refused_at_build_by_name() {
+    let e = build(&options("none", "half")).err().unwrap();
+    assert!(
+        e.contains("NufftAdjointRecon: precision 'half' (float16"),
+        "{e}"
+    );
+}
+
+#[test]
 fn float64_kspace_is_refused_at_apply_by_name() {
     let stage = build(&options("none", "single")).unwrap();
     let (mut sub, _, _) = subject(true);

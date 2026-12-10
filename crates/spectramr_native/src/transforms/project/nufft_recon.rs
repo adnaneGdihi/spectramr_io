@@ -17,8 +17,8 @@
 //! source hands over in metadata `size_key`, removed once read so it never reaches the item.
 //!
 //! Precision: the NUFFT is float32 only, so a plan holding float64 (`precision: double`) is
-//! refused at build, naming the stage, rather than narrowed; float64 k-space reaching `apply` is
-//! refused the same way. A scaled coordinate past +-pi is refused by the NUFFT plan, where
+//! refused at build, naming the stage, rather than narrowed, as is `precision: half` (float16
+//! channels); float64 k-space reaching `apply` is refused the same way. A scaled coordinate past +-pi is refused by the NUFFT plan, where
 //! `torchkbnufft` wraps it. Bytes do not depend on the thread count (Pipe-Menon is serial).
 //! Peak memory: the complex samples `8 C A S`, the coordinates `8 A S`, the NUFFT plan and grid
 //! (and Pipe-Menon's, `kernels::nufft`), and the outputs `8 C H W` per key.
@@ -34,7 +34,7 @@ use super::super::super::sample::subject::{Entry, Meta};
 use super::super::super::sample::{Array, Domain, Image, Kind, Subject};
 use super::super::stage::{Stage, StageCtx, StageSpec};
 pub use super::nufft_recon_input::{Layout, NAME, Source};
-use super::nufft_recon_input::{from_array, golden_angle, samples};
+use super::nufft_recon_input::{budget, from_array, golden_angle, samples};
 use num_complex::Complex;
 
 type C32 = Complex<f32>;
@@ -98,15 +98,22 @@ fn size_of(m: &Meta) -> Option<(usize, usize)> {
     }
 }
 
-/// The refusal of a plan that holds float64 complex data.
+/// The refusal of a plan that holds float64 complex data, or serves float16 re/im channels.
 pub fn refuse_double(plan: &PrecisionPlan) -> std::result::Result<(), Refusal> {
-    if plan.target(DType::C64) == DType::C64 {
-        return Ok(());
+    if plan.target(DType::C64) != DType::C64 {
+        return Err(value(format!(
+            "{NAME}: precision 'double' (float64 k-space) is refused: kernels::nufft runs in \
+             float32/complex64 only, and narrowing would change the owner's double-precision \
+             recon"
+        )));
     }
-    Err(value(format!(
-        "{NAME}: precision 'double' (float64 k-space) is refused: kernels::nufft runs in \
-         float32/complex64 only, and narrowing would change the owner's double-precision recon"
-    )))
+    if plan.float_dtype(DType::F32) == DType::F16 {
+        return Err(value(format!(
+            "{NAME}: precision 'half' (float16 k-space channels) is refused: kernels::nufft \
+             reads float32 re/im channels only"
+        )));
+    }
+    Ok(())
 }
 
 /// An optional text option, `None` when absent or given as `None`.
@@ -275,6 +282,7 @@ impl Stage for NufftRecon {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         let size = self.size(s)?;
         let (z, coils, shape) = samples(s.image(&self.kspace_key)?.data(), self.layout)?;
+        budget(coils, size, self.keys.len(), self.grid_factor)?;
         let (k0, k1) = self.coordinates(s, shape)?;
         let t = ctx.threads.max(1);
         let plan = Plan::new(self.geometry(size)?, &k0, &k1, t)?;
