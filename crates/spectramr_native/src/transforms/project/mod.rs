@@ -57,6 +57,8 @@ pub mod noise_gate;
 pub mod non_cartesian;
 mod norm_spec;
 pub mod normalize;
+pub mod nufft_recon;
+pub mod nufft_recon_input;
 pub mod operator_consistent;
 pub mod operator_sim;
 pub mod operator_spec;
@@ -79,6 +81,8 @@ pub mod slice_profile;
 pub mod smart_geometric;
 pub mod sync;
 pub mod temporal;
+#[cfg(test)]
+mod tests_nufft_recon_input;
 pub mod truncation;
 pub mod ulf_spec;
 pub mod undersample;
