@@ -2,14 +2,17 @@
 //! Coil data is complex `(pre, C, post...)` or interleaved real `(pre, 2C, post...)`. Outputs are
 //! the caller's, checked for overlap; the GIL is released around every kernel.
 
+#[cfg(feature = "parity")]
 use super::super::core::scoped_par;
-use super::super::kernels::linalg::{
-    C64, Eigh, Planes, PlanesMut, gram::gram_threads, mix::mix_threads, zca::zca,
-};
+#[cfg(feature = "parity")]
+use super::super::kernels::linalg::{C64, Eigh, gram::gram_threads, zca::zca};
+use super::super::kernels::linalg::{Planes, PlanesMut, mix::mix_threads};
 use super::super::kernels::math::Real;
 use super::plane::{dtype_name, err, no_overlap, shape_of, threads_of};
 use num_complex::Complex;
-use numpy::{Element, PyReadonlyArrayDyn, PyReadwriteArrayDyn, PyUntypedArrayMethods};
+#[cfg(feature = "parity")]
+use numpy::PyUntypedArrayMethods;
+use numpy::{Element, PyReadonlyArrayDyn, PyReadwriteArrayDyn};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 
@@ -82,7 +85,7 @@ pub(super) use planes_mut_of;
 /// `(..., n)` float64 ascending and `v` `(..., n, n)` complex128 (eigenvectors as columns).
 #[pyfunction]
 #[pyo3(signature = (a, w, v, threads=None))]
-#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+#[cfg(feature = "parity")]
 fn eigh_into(
     py: Python<'_>,
     a: PyReadonlyArrayDyn<'_, C64>,
@@ -129,6 +132,7 @@ fn eigh_into(
     .map_err(err)
 }
 
+#[cfg(feature = "parity")]
 #[allow(clippy::too_many_arguments)]
 fn gram_t<T: Real + Element>(
     py: Python<'_>,
@@ -156,7 +160,7 @@ where
 #[pyfunction]
 #[pyo3(signature = (x, out, cols=None, mask=None, pooled=false, threads=None))]
 #[allow(clippy::too_many_arguments)]
-#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+#[cfg(feature = "parity")]
 fn coil_gram_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -239,7 +243,7 @@ fn coil_mix_into(
 /// `(condition, kept)`.
 #[pyfunction]
 #[pyo3(signature = (cov, whiten, unwhiten, keep=None, max_condition=1e6))]
-#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+#[cfg(feature = "parity")]
 fn zca_whitener_into(
     py: Python<'_>,
     cov: &Bound<'_, PyAny>,
@@ -296,6 +300,7 @@ fn zca_whitener_into(
 }
 
 /// `src` rounded to complex64 into the `(n, n)` output, as the owner's final cast.
+#[cfg(feature = "parity")]
 fn narrow(o: &mut PyReadwriteArrayDyn<'_, Complex<f32>>, src: &[C64], n: usize) -> PyResult<()> {
     if o.shape() != [n, n] {
         return Err(PyValueError::new_err(format!("outputs must be ({n}, {n})")));

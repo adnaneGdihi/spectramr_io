@@ -5,9 +5,10 @@ use super::alloc::zeros;
 use super::core::error::Error;
 use super::core::poisson::{self, Geometry, MaskProblem};
 use super::plane::no_overlap;
+#[cfg(feature = "parity")]
+use numpy::PyArray2;
 use numpy::{
-    PyArray1, PyArray2, PyArray3, PyArrayMethods, PyReadonlyArray2, PyReadwriteArray3,
-    PyUntypedArrayMethods,
+    PyArray1, PyArray3, PyArrayMethods, PyReadonlyArray2, PyReadwriteArray3, PyUntypedArrayMethods,
 };
 use pyo3::prelude::*;
 
@@ -186,7 +187,7 @@ fn poisson_radius(
 /// The per-bin quarter-bin radius `q` as int32 `(H, W)`, for parity with the Python function.
 #[pyfunction]
 #[pyo3(signature = (height, width, radius, density_slope=3.0))]
-#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+#[cfg(feature = "parity")]
 fn poisson_quantised_radius<'py>(
     py: Python<'py>,
     height: usize,

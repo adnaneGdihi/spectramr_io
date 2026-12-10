@@ -1,4 +1,4 @@
-//! `RepetitionAverage`: the NEX merge of a repetition group as a stage (RULING §8 row M8d). The
+//! `RepetitionAverage`: the NEX merge of a repetition group as a stage. The
 //! k-space image `key` holds the group's `count` repetitions concatenated along its first axis,
 //! `(N S, C, H, W)`, `count` naming the subject's int stamp `N`; the stage replaces it by their
 //! merge `(S, C, H, W)`, kind, domain and affine kept.
@@ -8,8 +8,8 @@
 //! - `mode: mean`: the plain mean (`kernels::repetition::mean`).
 //!
 //! The order is the arithmetic: aligning after the mean is a different value (pinned by a test).
-//! Equivalence: bitwise the merge the `kspace_volume` family made before (same kernel, same
-//! operands in the same order). Peak memory: the stack, one aligned copy per repetition, the merge.
+//! Equivalence: bitwise the `kernels::repetition` reductions on the same operands in the same
+//! order. Peak memory: the stack and the merge.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
@@ -67,7 +67,7 @@ impl StageSpec for RepetitionAverage {
 }
 
 /// `x` `(N S, C, H, W)` merged into `(S, C, H, W)`.
-pub fn merged<T: Real>(x: &Array<'_>, n: usize, mode: Merge) -> Result<Array<'static>>
+fn merged<T: Real>(x: &Array<'_>, n: usize, mode: Merge) -> Result<Array<'static>>
 where
     Complex<T>: PlaneElem,
 {

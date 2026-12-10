@@ -2,9 +2,13 @@
 //! (`_native_cache`, `_native_core`, `_native_mask`) as the shared Rust value its core built.
 //! Peak memory: one `Arc` clone.
 
+#[cfg(feature = "parity")]
 use super::super::super::transforms::project::espirit_stage::MapCache;
+#[cfg(feature = "parity")]
 use super::super::super::transforms::project::loader_mask::LoaderMask;
+#[cfg(feature = "parity")]
 use super::super::super::transforms::project::mrf_spiral::SpiralWindows;
+#[cfg(feature = "parity")]
 use super::super::super::transforms::project::non_cartesian::Acquisitions;
 use super::espirit_py::EspiritCacheCore;
 use super::loader_mask_py::LoaderMaskCore;
@@ -38,9 +42,11 @@ pub fn handle_of(k: &str, v: &Bound<'_, PyAny>) -> PyResult<Option<Handle>> {
 }
 
 /// A type name and the test that a handle holds a value of that type.
+#[cfg(feature = "parity")]
 type Probe = (&'static str, fn(&Handle) -> bool);
 
 /// The Rust value a handle holds, by type name, for each type `handle_of` can return.
+#[cfg(feature = "parity")]
 fn held(h: &Handle) -> Option<&'static str> {
     let kinds: [Probe; 4] = [
         ("MapCache", |h| h.is::<MapCache>()),
@@ -54,7 +60,7 @@ fn held(h: &Handle) -> Option<&'static str> {
 /// `plane_core_kind(obj)`: the Rust value `handle_of` takes from `obj` (None for a disabled
 /// cache), refused as a stage option named `core` would be. A probe of the resource conversion.
 #[pyfunction]
-#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+#[cfg(feature = "parity")]
 fn plane_core_kind(v: &Bound<'_, PyAny>) -> PyResult<Option<&'static str>> {
     let Some(h) = handle_of("core", v)? else {
         return Ok(None);

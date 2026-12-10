@@ -13,11 +13,11 @@
 //! - Split targets (`r2r`, `nullspace_r2r`): the Noise2Noise strategy splits the input, so the
 //!   measured input is served unsplit and the n2n stack holds it alone (`m4raw_target`). The
 //!   cross-contrast route is `m4raw_cross`, built from the same `group`.
-//! - `rss`: `m4raw_served`, one reference per item read off the input, on every served tensor of
-//!   a coil volume; with `phase_encode_axis`, the input's acquired lines per slice before the
-//!   combine as the uint8 `acquired_pe_support` label `(1, H, W, S)` (`project::acquired`'s
-//!   `lines`).
-//! - Layout `_to_torchio_stacked` (`m4raw_served::reps_stacked`), as float.
+//! - `rss` on a coil volume: every k-space tensor is served as held complex `(S, C, H, W)` (the
+//!   stack `(N S, C, H, W)`), and the row's coil head `phase_reference_rss` combines and lays it
+//!   out, and with `phase_encode_axis` adds the `acquired_pe_support` label, whose place in the
+//!   key order the family holds.
+//! - Otherwise the layout `_to_torchio_stacked` (`sample::layout::reps_stacked`), as float.
 //!
 //! A skipped group raises the owner's validation-split `RuntimeError` text. Equivalence: bitwise
 //! without a phase rotation or `rss`; allclose with them. Peak memory: the group's repetitions
@@ -29,20 +29,19 @@ use super::super::kernels::math::Real;
 use super::super::kernels::math::elem::Elem;
 use super::super::kernels::repetition::register::{group_shifts, window};
 use super::super::sample::array::PlaneElem;
+use super::super::sample::layout::reps_stacked;
 use super::super::sample::precision::PrecisionPlan;
-use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
-use super::super::transforms::project::acquired;
+use super::super::sample::{Array, Entry as Slot, Meta, Subject};
 use super::family::{Family, Key};
 use super::held::held_kspace;
 use super::index::{Entry, Index};
 use super::item::{Item, Link};
 use super::kspace_h5::kspace_shape;
 use super::m4raw_draw::{InputDraw, draw};
-use super::m4raw_served::{rss_refs, served};
 use super::m4raw_target::{Options, Reps, Served, extras, target};
 use super::options::Options as Opts;
 use super::steps::{
-    Linked, Missing, by_complex, float_image, insert_before, read, read_links, stamp,
+    Linked, Missing, by_complex, float_image, image_slot, insert_before, read, read_links, stamp,
 };
 use num_complex::Complex;
 
@@ -73,23 +72,6 @@ pub(super) fn read_rep(
     plan: &PrecisionPlan,
 ) -> Result<Option<Array<'static>>> {
     read(path, e.slice, "kspace").and_then(|a| a.map(|a| held(a, e.slice, plan)).transpose())
-}
-
-/// `acquired_pe_support` of the `(S, C, H, W)` input before the combine (`support_volume`).
-fn acquired_support<T: Real + PlaneElem>(
-    z: &[Complex<T>],
-    s: [usize; 4],
-    last: bool,
-) -> Result<Image<'static>> {
-    let [n, _, h, w] = s;
-    let lines = acquired::lines_slice_major(z, s, last);
-    let plane = acquired::support_plane(&lines, [h, w, n], last, 1u8, 0u8);
-    Image::new(
-        Array::owned(&[1, h, w, n], plane)?,
-        None,
-        Kind::Label,
-        Domain::Image,
-    )
 }
 
 /// The entry's stamps, a per-link one (a list under a random input) as the served link's value.
@@ -198,7 +180,6 @@ where
     if let Some(n) = declined {
         notes.push(format!("loo_declined:{n}"));
     }
-    let refs = rss_refs(&reps, o.rss)?;
     let tgt_view = match &tgt {
         Some(Served::Input) => Some(reps.input()),
         Some(Served::Own(t)) => Some(t.as_slice()),
@@ -213,60 +194,49 @@ where
             reps.context
         )));
     }
+    // Under `rss` the coil head combines (`phase_reference_rss`): the family serves the held
+    // complex k-space, `(N S, C, H, W)` for `N` tensors.
+    let combine = o.rss && reps.coils.is_some();
     let s4 = reps.shape4();
-    let serve = |z: &[Complex<T>]| served(z, s4, refs.as_deref());
+    let serve = |parts: &[&[Complex<T>]]| -> Result<Slot<'static>> {
+        let [s, c, h, w] = s4;
+        if combine {
+            let z: Vec<Complex<T>> = parts.concat();
+            return image_slot(Array::owned(&[parts.len() * s, c, h, w], z)?);
+        }
+        let mut v = Vec::with_capacity(2 * parts.iter().map(|p| p.len()).sum::<usize>());
+        for z in parts {
+            v.extend(reps_stacked(z, s4)?);
+        }
+        float_image(Array::owned(&[2 * c * parts.len(), h, w, s], v)?, plan)
+    };
     let mut slots: Vec<(String, Slot<'static>)> = Vec::new();
     let mut links = Vec::new();
     let mut order = Vec::new();
-    let image = |v: Vec<T>, shape: &[usize]| float_image(Array::owned(shape, v)?, plan);
-    let put =
-        |name: &str, z: &[Complex<T>], slots: &mut Vec<(String, Slot<'static>)>| -> Result<()> {
-            let (v, s) = serve(z)?;
-            slots.push((name.into(), image(v, &[2 * s[1], s[2], s[3], s[0]])?));
-            Ok(())
-        };
-    // The input is served once: its bytes also open the repetition stack or stand for a
-    // target equal to it (a copy, never a second combine).
-    let (input, si) = serve(reps.input())?;
-    let ishape = [2 * si[1], si[2], si[3], si[0]];
-    let mut stacked = None;
-    let mut target_copy = None;
-    match (&tgt, &ex.stack) {
-        (_, Some(stack)) => {
-            let mut parts = Vec::with_capacity(input.len() * (1 + stack.len()));
-            parts.extend_from_slice(&input);
-            let mut shape = ishape;
-            for z in stack {
-                let (v, s) = serve(z)?;
-                shape[0] += 2 * s[1];
-                parts.extend(v);
-            }
-            stacked = Some((parts, shape));
-        }
-        (Some(Served::Input), None) => target_copy = Some(input.clone()),
-        _ => {}
-    }
-    slots.push(("input".into(), image(input, &ishape)?));
+    let input = serve(&[reps.input()])?;
+    let target_copy =
+        matches!((&tgt, &ex.stack), (Some(Served::Input), None)).then(|| input.clone());
+    slots.push(("input".into(), input));
     order.extend(["input".to_owned(), "measured_kspace".to_owned()]);
     links.push(Link::shared("measured_kspace", "input"));
-    match (&tgt, stacked) {
-        (_, Some((parts, shape))) => {
-            slots.push((
-                "kspace_reps".into(),
-                float_image(Array::owned(&shape, parts)?, plan)?,
-            ));
+    match (&tgt, &ex.stack) {
+        (_, Some(stack)) => {
+            let mut parts: Vec<&[Complex<T>]> = vec![reps.input()];
+            parts.extend(stack.iter().map(|z| &z[..]));
+            slots.push(("kspace_reps".into(), serve(&parts)?));
             order.push("kspace_reps".into());
         }
         (Some(t), None) => {
-            match (t, target_copy) {
-                (Served::Own(t), _) => put("target", t, &mut slots)?,
-                (Served::Input, Some(v)) => slots.push(("target".into(), image(v, &ishape)?)),
+            let slot = match (t, target_copy) {
+                (Served::Own(t), _) => serve(&[&t[..]])?,
+                (Served::Input, Some(copy)) => copy,
                 (Served::Input, None) => {
                     return Err(Error::Runtime(
                         "[M4Raw] the input target was not copied".into(),
                     ));
                 }
-            }
+            };
+            slots.push(("target".into(), slot));
             order.extend(["target".to_owned(), "kspace".to_owned()]);
             links.push(Link::shared("kspace", "target"));
         }
@@ -277,7 +247,7 @@ where
         }
     }
     for (name, z) in &ex.images {
-        put(name, z, &mut slots)?;
+        slots.push((name.clone(), serve(&[&z[..]])?));
         order.push(name.clone());
         if let Some(flag) = ex.flags.iter().find(|(after, _, _)| after == name) {
             slots.push((flag.1.clone(), Slot::Meta(Meta::Bool(flag.2))));
@@ -290,10 +260,10 @@ where
     }
     stamp(&mut slots, &mut order, &stamps(e, o, link)?);
     super::m4raw_stores::covariance(&mut slots)?;
-    if let Some(last) = o.pe_last.filter(|_| refs.is_some()) {
-        let support = acquired_support(reps.input(), s4, last)?;
-        let added = [("acquired_pe_support".into(), Slot::Image(support))];
-        insert_before(&mut slots, &mut order, "slice_index", added);
+    if o.pe_last.is_some() && combine {
+        // The coil head adds the label (`coil_head_phase_ref::SUPPORT`); its place is held here.
+        let at = order.iter().position(|k| k == "slice_index");
+        order.insert(at.unwrap_or(order.len()), "acquired_pe_support".into());
     }
     if let Some(source) = shift_source {
         let added = [(

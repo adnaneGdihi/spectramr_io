@@ -9,8 +9,8 @@
 //! stage (`specs_files::FMRI_VOLUME_HEAD`), which the item path runs on the served `image`. The
 //! fit is per axis, so fitting the frames-first array to the permuted `target_shape` is the
 //! owner's fit before the permutation, and it runs after the cast: a cast is elementwise and maps
-//! zero to `+0`, so the bytes are the owner's fit-then-cast. The source keeps refusing a
-//! `target_shape` on a volume of another rank.
+//! zero to `+0`, so the bytes are the owner's fit-then-cast. The stage owns the check of the
+//! `target_shape` sizes; the source keeps refusing a `target_shape` on a volume of another rank.
 //!
 //! `CorticalSurfaceDataset` (`cortical_surface_dataset.py`) is this family over the owner's
 //! default options with a `grid` link: the `.npy` flattening grid companion, read `.astype(float32)`
@@ -33,6 +33,10 @@ use super::nifti_shapes::{read_volume, volume_float};
 use super::options::Options;
 use super::steps::{read_file, stamp};
 
+/// The served axes of a C-order 4-D volume, frames first: the family's permutation and the
+/// `order` its `CentredFit` head fits through.
+pub const FRAMES_FIRST: &[i64] = &[3, 0, 1, 2];
+
 pub struct FmriVolume {
     plan: PrecisionPlan,
     /// Whether `target_shape` is given (its head stage fits the item).
@@ -48,7 +52,7 @@ impl FmriVolume {
         let n = a.ndim();
         let perm: Vec<usize> = match (n, fortran) {
             (4, true) => vec![0, 3, 2, 1],
-            (4, false) => vec![3, 0, 1, 2],
+            (4, false) => FRAMES_FIRST.iter().map(|&a| a as usize).collect(),
             (_, true) => (0..n).rev().collect(),
             (_, false) => (0..n).collect(),
         };
@@ -65,18 +69,11 @@ impl FmriVolume {
 
 impl Family for FmriVolume {
     fn parse(o: &Options<'_>) -> Result<Self> {
-        let fit = if o.given("target_shape") {
-            let v = o.ints("target_shape")?;
-            if v.len() != 4 || v.iter().any(|&d| d < 0) {
-                return Err(Error::Value(format!(
-                    "FMRIVolumeDataset target_shape must be four sizes >= 0 (T, H, W, D), got \
-                     {v:?}"
-                )));
-            }
-            true
-        } else {
-            false
-        };
+        // The head stage validates the sizes it fits to; the family only marks the option read.
+        let fit = o.given("target_shape");
+        if fit {
+            o.ints("target_shape")?;
+        }
         Ok(FmriVolume {
             plan: o.precision()?,
             fit,

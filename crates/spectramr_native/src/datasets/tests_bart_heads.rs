@@ -2,13 +2,15 @@
 //! is byte for byte the family's former inline recon (`fft2c` per slab, the coil RSS, the
 //! double-angle map from the stride the family stamps) in single and double precision, including
 //! a role after `flip`; without a coil role the one-coil RSS stays within two ulps of `hypot`.
-//! Planted: the row declares the three heads in order, the family alone serves no recon, and an
-//! arm cannot give a head option.
+//! Planted: the row declares the three heads in order, the family alone serves no recon, an arm
+//! cannot give a head option, a bad angle is the stage's refusal alone, and a layout value past
+//! int64 is refused by name.
 
 use super::super::coils::kspace::coil_rss;
 use super::super::kernels::fft::{Dir, FftReal, fft2c};
 use super::super::kernels::math::Real;
 use super::super::sample::Meta;
+use super::bart::layout_int;
 use super::family::{self, head};
 use super::item::Item;
 use super::tests_bart::{bart, full, options};
@@ -200,6 +202,28 @@ fn the_row_declares_the_recon_heads_and_the_family_alone_serves_no_recon() {
     let input = bare.subject.image("input").unwrap().data();
     assert!(input.dtype().is_complex() && input.shape() == [2, 6, 4, 6]);
     assert!(!bare.subject.contains("target") && !bare.subject.contains("b1_map"));
+}
+
+/// One owner for the angle: the family takes any float, the `DoubleAngleB1` head refuses a bad one.
+#[test]
+fn a_bad_angle_is_refused_by_the_stage_alone() {
+    let path = write("angle", &DIMS, &value);
+    for bad in [0.0, -30.0, f64::NAN, f64::INFINITY] {
+        let o = options(&MAP, Some(bad), "single");
+        assert!(bart(&o).is_ok(), "{bad}");
+        let e = full(&o, &path, 1).err().unwrap().to_string();
+        assert!(e.contains("DoubleAngleB1 option flip_deg"), "{bad}: {e}");
+    }
+}
+
+#[test]
+fn a_layout_value_past_int64_is_refused_by_name() {
+    assert!(matches!(layout_int(7), Ok(Meta::Int(7))));
+    let e = layout_int(usize::MAX).unwrap_err().to_string();
+    assert!(
+        e.contains("flip layout value 18446744073709551615 exceeds int64"),
+        "{e}"
+    );
 }
 
 #[test]

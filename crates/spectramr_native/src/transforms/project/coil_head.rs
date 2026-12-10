@@ -9,6 +9,8 @@
 //!   `as_float`.
 //! - `rss_image`: k-space -> image first; RSS; `as_float`. `magnitude`: RSS, dtype kept.
 //! - `svd`: k-space passes (chain-owned); a complex image is RSS-collapsed, `as_float`.
+//! - `phase_reference_rss`: M4Raw's combine with the coils of the `reference` key, on the subject
+//!   (`coil_head_phase_ref`).
 //! - Real input to `rss`/`rss_image`/`magnitude` with C >= 2: an even C is `[R0, I0, ..]`
 //!   (an inverse FFT first for `rss_image` on k-space), an odd C is RSS over channels
 //!   (`RealInput::OddChannelsAreMagnitudes`).
@@ -19,15 +21,17 @@
 //! Equivalence: allclose. The coil sum is bitwise torch's; the square root differs by at most one
 //! ulp (torch's float32 `sqrt` is not correctly rounded on the measured build, the kernel's is),
 //! and the FFT paths differ by the owner's even-size sign trick against rustfft. Peak memory: the
-//! input plus the FFT output plus the RSS (1/C of the input), one item at a time on one thread.
+//! input (the inverse FFT runs in place over it) plus the RSS (1/C of the input), one item at a
+//! time on one thread.
 
-use super::super::super::coils::kspace::{Pairing, coil_rss, image_rss, kspace_rss};
+use super::super::super::coils::kspace::{Pairing, coil_rss, image_rss_owned, rss_to_kspace};
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::fft::FftReal;
 use super::super::super::kernels::math::Real;
 use super::super::super::kernels::math::elem::Elem;
 use super::super::super::sample::Array;
+use super::super::super::sample::array::PlaneElem;
 use super::super::super::sample::cast_held::{as_float, held};
 use super::super::super::sample::layout::{channel_stacked_array, join_pairs, plane_after};
 use super::super::super::sample::precision::PrecisionPlan;
@@ -45,6 +49,8 @@ pub enum HeadMode {
     RssImage,
     Magnitude,
     Axes(Axes),
+    /// M4Raw's combine, with the coils of a reference key (`coil_head_phase_ref`).
+    PhaseReferenceRss,
 }
 
 impl HeadMode {
@@ -56,6 +62,7 @@ impl HeadMode {
             "rss" => HeadMode::Rss(pairing),
             "rss_image" => HeadMode::RssImage,
             "magnitude" => HeadMode::Magnitude,
+            "phase_reference_rss" => HeadMode::PhaseReferenceRss,
             _ => {
                 return Err(Error::Value(format!(
                     "[COIL] Unknown coil_processing_mode: {s}. Valid modes are: 'flatten', 'rss', \
@@ -79,9 +86,10 @@ pub(super) fn one(s: [usize; 4]) -> [usize; 4] {
     [1, s[1], s[2], s[3]]
 }
 
-/// The coil RSS `(1, H, W, D)` of complex data, in the image domain when `image` asks for it.
+/// The coil RSS `(1, H, W, D)` of complex data, in the image domain when `image` asks for it
+/// (the inverse FFT in place over `z`).
 pub(super) fn complex_rss<T: FftReal + Real>(
-    z: &[Complex<T>],
+    z: Vec<Complex<T>>,
     s: [usize; 4],
     image: bool,
 ) -> Result<Vec<T>>
@@ -89,10 +97,20 @@ where
     Complex<T>: Elem<R = T>,
 {
     if image {
-        image_rss(z, s, 1, 1)
+        image_rss_owned(z, s, 1, 1)
     } else {
-        coil_rss(z, s[0], T::ZERO, 1)
+        coil_rss(&z, s[0], T::ZERO, 1)
     }
+}
+
+/// The elements of `a` as a buffer the caller owns: moved out of an owned array, copied once
+/// out of a borrowed one.
+pub(super) fn owned_vec<T: PlaneElem>(a: Array<'static>) -> Result<Vec<T>> {
+    let dt = a.dtype();
+    let mut d = a.into_data();
+    T::peek_mut(&mut d)
+        .map(|c| std::mem::take(c).into_owned())
+        .ok_or_else(|| Error::Type(format!("array is {}, not {}", dt.name(), T::DTYPE.name())))
 }
 
 pub fn apply(
@@ -103,6 +121,11 @@ pub fn apply(
 ) -> Result<Array<'static>> {
     if let HeadMode::Axes(p) = mode {
         return super::coil_head_axes::apply(a, p, is_kspace, plan);
+    }
+    if mode == HeadMode::PhaseReferenceRss {
+        return Err(Error::Value(
+            "phase_reference_rss combines a subject's keys together, not one array".into(),
+        ));
     }
     let s = dims(&a)?;
     let dt = a.dtype();
@@ -132,7 +155,7 @@ pub fn apply(
                 let src = a.view::<$T>()?;
                 let mut z = vec![Complex::<$T>::new(0.0, 0.0); src.len() / 2];
                 join_pairs(src, plane_after(&s, 0), &mut z, |v| v);
-                Array::owned(&one(s), complex_rss(&z, half, image)?)?
+                Array::owned(&one(s), complex_rss(z, half, image)?)?
             }};
         }
         let r = match dt {
@@ -156,17 +179,20 @@ pub fn apply(
     }
     macro_rules! go {
         ($T:ty) => {{
-            let z = a.view::<Complex<$T>>()?;
+            let z = owned_vec::<Complex<$T>>(a)?;
             match mode {
                 HeadMode::Rss(p) if is_kspace => {
-                    let (k, shape) = kspace_rss(z, s, p, 1)?;
+                    let (k, shape) = rss_to_kspace(image_rss_owned(z, s, 1, 1)?, s, p, 1)?;
                     return channel_stacked_array(&k, &shape);
                 }
                 HeadMode::RssImage => Array::owned(&one(s), complex_rss(z, s, is_kspace)?)?,
                 HeadMode::Rss(_) | HeadMode::Svd | HeadMode::Magnitude => {
                     Array::owned(&one(s), complex_rss(z, s, false)?)?
                 }
-                HeadMode::None | HeadMode::Flatten | HeadMode::Axes(_) => {
+                HeadMode::None
+                | HeadMode::Flatten
+                | HeadMode::Axes(_)
+                | HeadMode::PhaseReferenceRss => {
                     return Err(Error::Value(format!("coil mode {mode:?} returned above")));
                 }
             }
@@ -183,15 +209,41 @@ pub fn apply(
     as_float(r, plan)
 }
 
-/// The head mount of `CoilCombineTransform`: the mode on each of `keys` the subject holds. The
-/// dataset served k-space unless the subject holds `image_key` (a file with no k-space, whose
-/// image every key aliases). Keys over one buffer (the dataset's `input`/`target` links) are
+/// What the source serves the head, declared on its row: always k-space (`kspace`), always the
+/// image domain (`image`: a recon head before it), or k-space unless the subject holds the named
+/// image key (`by_image_key`: fastMRI, whose file without k-space serves its image under every
+/// key).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Served {
+    KSpace,
+    Image,
+    ByImageKey(String),
+}
+
+impl Served {
+    pub const NAMES: [&str; 3] = ["kspace", "image", "by_image_key"];
+
+    fn is_kspace(&self, s: &Subject<'_>) -> bool {
+        match self {
+            Served::KSpace => true,
+            Served::Image => false,
+            Served::ByImageKey(key) => !s.contains(key),
+        }
+    }
+}
+
+/// The head mount of `CoilCombineTransform`: the mode on each of `keys` the subject holds, in the
+/// domain `served` declares. Keys over one buffer (the dataset's `input`/`target` links) are
 /// processed once and get copies of that result; the domain follows the dtype served.
 pub struct CoilHead {
     pub mode: HeadMode,
     pub keys: Vec<String>,
-    pub image_key: String,
+    pub served: Served,
     pub plan: PrecisionPlan,
+    /// The options of `PhaseReferenceRss`; given under that mode only.
+    pub phase_ref: Option<super::coil_head_phase_ref::PhaseRef>,
+    /// `rss_image` per coil-major group, the `[C, G]` read from this metadata (`coil_head_groups`).
+    pub layout_key: Option<String>,
 }
 
 /// What identifies an array's buffer: its address, length and dtype.
@@ -216,7 +268,14 @@ impl Stage for CoilHead {
         if self.mode == HeadMode::None {
             return Ok(());
         }
-        let is_kspace = !s.contains(&self.image_key);
+        if let (HeadMode::PhaseReferenceRss, Some(p)) = (self.mode, &self.phase_ref) {
+            return super::coil_head_phase_ref::apply(s, &self.keys, p, &self.plan);
+        }
+        let is_kspace = self.served.is_kspace(s);
+        let layout = match &self.layout_key {
+            Some(k) => Some(super::coil_head_groups::take_layout(s, k)?),
+            None => None,
+        };
         let mut groups: Vec<(BufferId, Vec<usize>, Vec<&str>)> = Vec::new();
         for key in self.keys.iter().filter(|k| s.contains(k)) {
             let data = s.image(key)?.data();
@@ -231,7 +290,10 @@ impl Stage for CoilHead {
         }
         for (_, _, keys) in groups {
             let a = s.image_mut(keys[0])?.take_data()?.into_owned();
-            let out = apply(a, self.mode, is_kspace, &self.plan)?;
+            let out = match layout {
+                Some(cg) => super::coil_head_groups::grouped(a, cg, is_kspace, &self.plan)?,
+                None => apply(a, self.mode, is_kspace, &self.plan)?,
+            };
             for k in &keys[1..] {
                 put(s, k, out.clone())?;
             }

@@ -9,6 +9,7 @@
 //!
 //! All conversions are pure index moves: bitwise against the Python owners (goldens).
 
+use super::super::core::dtype::{as_bytes, cast};
 use super::super::core::error::{Error, Result};
 use super::super::core::names::{List, Names};
 use super::super::core::shape::permuted_shape;
@@ -154,6 +155,19 @@ pub fn channel_stacked_array<T: Real + PlaneElem>(
     let mut out = vec![T::ZERO; 2 * z.len()];
     let s = complex_to_channel_stacked(z, shape, 0, &mut out)?;
     Array::owned(&s, out)
+}
+
+/// `_to_torchio_stacked`: `(S, C, H, W)` complex as `(2C, H, W, S)` real `[Re c0, Im c0, ..]`, one
+/// permute of the interleaved reals `(S, C, H, W, 2)` to `(C, 2, H, W, S)`.
+pub fn reps_stacked<T: Real + PlaneElem>(z: &[Complex<T>], s: [usize; 4]) -> Result<Vec<T>>
+where
+    Complex<T>: PlaneElem,
+{
+    let [n, c, h, w] = s;
+    let reals = cast::<T>(as_bytes(z), 2 * z.len())?;
+    let mut out = vec![T::ZERO; 2 * z.len()];
+    permute_threads(reals, &[n, c, h, w, 2], &[1, 4, 2, 3, 0], &mut out, 1)?;
+    Ok(out)
 }
 
 /// `channel_stacked_to_complex(x)`: `(.., 2C, H, W)` real -> `(.., C, H, W)` complex (axis -3).

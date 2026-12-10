@@ -2,11 +2,19 @@
 //! above 1 MiB (bitwise the same for any thread count).
 //! Items follow `seeding._encode`: int (any size, through `str(int)`) or str; bool is refused.
 
+#[cfg(feature = "parity")]
 use super::super::core::error::Result;
+#[cfg(feature = "parity")]
 use super::super::core::scoped_par;
+#[cfg(feature = "parity")]
+use super::super::rng::Stream;
+#[cfg(feature = "parity")]
 use super::super::rng::stream::end_of as end_check;
-use super::super::rng::{DrawId, Item, Stream, derive_seed as derive};
-use super::plane::{err, threads_of};
+use super::super::rng::{DrawId, Item, derive_seed as derive};
+use super::plane::err;
+#[cfg(feature = "parity")]
+use super::plane::threads_of;
+#[cfg(feature = "parity")]
 use numpy::{PyArrayDescrMethods, PyReadwriteArrayDyn, PyUntypedArray, PyUntypedArrayMethods};
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
@@ -43,6 +51,7 @@ fn owned(v: &Bound<'_, PyAny>) -> PyResult<Owned> {
     }
 }
 
+#[cfg(feature = "parity")]
 fn stream_of(root: &Bound<'_, PyAny>, name: &str, scope: &[Bound<'_, PyAny>]) -> PyResult<Stream> {
     Ok(Stream::from_owner_seed(seed_of(root, name, scope)?))
 }
@@ -92,6 +101,7 @@ fn plane_role_seed(root: &Bound<'_, PyAny>, role: &str) -> PyResult<u64> {
 }
 
 /// Which fill a call asks for.
+#[cfg(feature = "parity")]
 #[derive(Clone, Copy)]
 enum Kind {
     Uniform,
@@ -99,8 +109,10 @@ enum Kind {
 }
 
 /// Draws per piece: a draw is a pure function of its index, so any cut gives the same bytes.
+#[cfg(feature = "parity")]
 const UNIT: usize = 1 << 14;
 
+#[cfg(feature = "parity")]
 fn threads_for<T>(s: &[T]) -> PyResult<usize> {
     if std::mem::size_of_val(s) < scoped_par::PAR_MIN_BYTES {
         Ok(1)
@@ -109,6 +121,7 @@ fn threads_for<T>(s: &[T]) -> PyResult<usize> {
     }
 }
 
+#[cfg(feature = "parity")]
 fn par<T: Send>(
     s: &mut [T],
     start: u64,
@@ -121,6 +134,7 @@ fn par<T: Send>(
     })
 }
 
+#[cfg(feature = "parity")]
 fn fill(
     py: Python<'_>,
     st: Stream,
@@ -160,7 +174,7 @@ fn fill(
 /// Uniform `[0, 1)` draws `start ..` of stream (root, name, scope) into `out` (float32/float64).
 #[pyfunction]
 #[pyo3(signature = (root, name, scope_items, out, start=0))]
-#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+#[cfg(feature = "parity")]
 fn stream_fill_uniform(
     py: Python<'_>,
     root: &Bound<'_, PyAny>,
@@ -181,7 +195,7 @@ fn stream_fill_uniform(
 /// Standard-normal draws `start ..` of stream (root, name, scope) into `out` (float32/float64).
 #[pyfunction]
 #[pyo3(signature = (root, name, scope_items, out, start=0))]
-#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+#[cfg(feature = "parity")]
 fn stream_fill_normal(
     py: Python<'_>,
     root: &Bound<'_, PyAny>,

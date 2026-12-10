@@ -4,9 +4,13 @@
 //! With the reader cache on, a filtered chunk the selection uses partly is decoded once into
 //! `read_cache` and copied from there on later reads. A chunk used whole never touches the cache:
 //! a lookup gained under 2x on a full read (native/profile/read_cache.py), so it was dropped.
+//! Partial chunks whose runs along the last axis are under a cache line are copied in groups
+//! (`hdf5_group`); peak memory adds one group of decoded chunks, at most `GROUP_BYTES`.
 
 use super::hdf5::{Error, Layout, Plan, Result};
 use super::hdf5_filters::{chunk_fits, decode_chunk};
+use super::hdf5_group::{Held, LINE, Waiting, flush_group, group_len};
+use super::hdf5_runs::{copy_box, run_axis, runs, strides};
 use super::limits::try_zeroed;
 use super::read_cache::{self, BlockKey, FileId};
 use std::fs::File;
@@ -18,65 +22,6 @@ use std::sync::Arc;
 pub struct Dim {
     pub start: u64,
     pub count: u64,
-}
-
-fn strides(shape: &[u64]) -> Vec<u64> {
-    let mut s = vec![1u64; shape.len()];
-    for k in (0..shape.len().saturating_sub(1)).rev() {
-        s[k] = s[k + 1] * shape[k + 1];
-    }
-    s
-}
-
-/// The first axis that is part of the innermost contiguous run of box `ext` in both arrays.
-fn run_axis(ss: &[u64], ds: &[u64], ext: &[u64]) -> usize {
-    let mut d = ext.len().saturating_sub(1);
-    while d > 0 && ext[d] == ss[d] && ext[d] == ds[d] {
-        d -= 1;
-    }
-    d
-}
-
-/// Calls `f(src_elem, dst_elem, len)` for each contiguous run of the box `ext` placed at `so`
-/// in an array of shape `ss` and at `dof` in one of shape `ds`.
-fn runs(
-    ss: &[u64],
-    so: &[u64],
-    ds: &[u64],
-    dof: &[u64],
-    ext: &[u64],
-    mut f: impl FnMut(u64, u64, u64) -> Result<()>,
-) -> Result<()> {
-    if ext.is_empty() {
-        return f(0, 0, 1);
-    }
-    if ext.contains(&0) {
-        return Ok(());
-    }
-    let (sst, dst) = (strides(ss), strides(ds));
-    let d = run_axis(ss, ds, ext);
-    let run: u64 = ext[d..].iter().product();
-    let mut idx = vec![0u64; d];
-    loop {
-        let (mut s, mut t) = (so[d] * sst[d], dof[d] * dst[d]);
-        for k in 0..d {
-            s += (so[k] + idx[k]) * sst[k];
-            t += (dof[k] + idx[k]) * dst[k];
-        }
-        f(s, t, run)?;
-        let mut k = d;
-        loop {
-            if k == 0 {
-                return Ok(());
-            }
-            k -= 1;
-            idx[k] += 1;
-            if idx[k] < ext[k] {
-                break;
-            }
-            idx[k] = 0;
-        }
-    }
 }
 
 /// The value of storage that was never written, or a refusal when the file defines none.
@@ -159,10 +104,9 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
     let b = |x: u64| x as usize * es as usize;
     match &plan.layout {
         Layout::Contiguous(None, _) => fill(out, unwritten(plan)?),
-        Layout::Compact(data) => runs(shape, &start, &count, &zero, &count, |s, t, n| {
-            out[b(t)..b(t + n)].copy_from_slice(&data[b(s)..b(s + n)]);
-            Ok(())
-        })?,
+        Layout::Compact(data) => {
+            copy_box(data, out, b(1), (shape, &start), (&count, &zero), &count)?
+        }
         Layout::Contiguous(Some(at), _) => {
             runs(shape, &start, &count, &zero, &count, |s, t, n| {
                 file.read_exact_at(&mut out[b(t)..b(t + n)], at + s * es)
@@ -187,7 +131,6 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
                 .map(|k| (start[k] + count[k] - 1) / dims[k])
                 .collect();
             let mut c = first.clone();
-            let mut buf = Vec::new();
             // Unfiltered chunks are plain file bytes: the page cache holds them already. Filtered
             // ones are cached unless this process turned the cache off (default on, 2026-12-06).
             let name: Option<Arc<str>> = (!plan.filters.is_empty()
@@ -207,6 +150,12 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
                     )))
                 }
             };
+            let n = dims.len();
+            // Narrow partial chunks along the last axis wait in `group` and are copied together.
+            let narrow = count[n - 1] > dims[n - 1];
+            let mut group: Vec<Waiting> = Vec::new();
+            let mut pool: Vec<Vec<u8>> = Vec::new();
+            let cap = group_len(dims[n - 1] * es, chunk_bytes);
             loop {
                 let origin: Vec<u64> = c.iter().zip(dims).map(|(i, d)| i * d).collect();
                 let lo: Vec<u64> = (0..dims.len()).map(|k| start[k].max(origin[k])).collect();
@@ -217,7 +166,13 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
                 let dst_o: Vec<u64> = (0..dims.len()).map(|k| lo[k] - start[k]).collect();
                 let whole =
                     ext == *dims && ext[..run_axis(dims, &count, &ext)].iter().all(|&x| x == 1);
-                match entries.get(&origin) {
+                let entry = entries.get(&origin);
+                let grouped = narrow && !whole && entry.is_some() && (ext[n - 1] * es) < LINE;
+                if !group.is_empty() && (!grouped || c[n - 1] == first[n - 1] || group.len() == cap)
+                {
+                    flush_group(&mut group, &mut pool, out, b(1), dims, &count)?;
+                }
+                match entry {
                     None => {
                         let pattern = unwritten(plan)?;
                         runs(dims, &src_o, &count, &dst_o, &ext, |_, t, n| {
@@ -244,24 +199,34 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
                             }
                             _ => None,
                         };
-                        let src: &[u8] = match &blk {
-                            Some(b) => b.as_slice(),
+                        let held = match blk {
+                            Some(b) => Held::Cached(b),
                             None => {
-                                buf.resize(chunk_bytes, 0);
-                                decode_chunk(file, file_len, plan, e, &mut buf)?;
-                                &buf
+                                let mut v = pool.pop().unwrap_or_default();
+                                v.resize(chunk_bytes, 0);
+                                decode_chunk(file, file_len, plan, e, &mut v)?;
+                                Held::Owned(v)
                             }
                         };
-                        runs(dims, &src_o, &count, &dst_o, &ext, |s, t, n| {
-                            out[b(t)..b(t + n)].copy_from_slice(&src[b(s)..b(s + n)]);
-                            Ok(())
-                        })?
+                        if grouped {
+                            group.push((held, src_o, dst_o, ext));
+                        } else {
+                            copy_box(
+                                held.bytes(),
+                                out,
+                                b(1),
+                                (dims, &src_o),
+                                (&count, &dst_o),
+                                &ext,
+                            )?;
+                            held.recycle(&mut pool);
+                        }
                     }
                 }
                 let mut k = dims.len();
                 loop {
                     if k == 0 {
-                        return Ok(());
+                        return flush_group(&mut group, &mut pool, out, b(1), dims, &count);
                     }
                     k -= 1;
                     c[k] += 1;
