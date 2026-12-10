@@ -3,7 +3,7 @@
 
 use super::alloc::zeros;
 use super::core::error::Error;
-use super::core::poisson::{self, Geometry, MaskProblem};
+use super::kernels::poisson::{self, Geometry, MaskProblem};
 use super::plane::no_overlap;
 #[cfg(feature = "parity")]
 use numpy::PyArray2;

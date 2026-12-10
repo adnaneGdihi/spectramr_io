@@ -1,6 +1,6 @@
 //! One slice's repetition masks for `ComplementaryRepMasking`: `draw_rep_masks` (lines) and
 //! `draw_rep_masks_2d` (`poisson_disk`, `radial`/`golden_angle`, `spiral`) over `masks::rep`,
-//! `masks::traj` and `core::poisson`, with the owner's refusals and messages.
+//! `masks::traj` and `kernels::poisson`, with the owner's refusals and messages.
 //!
 //! Draws: the owner's per slice (`Given`, parity), else Philox streams keyed by the seed salt,
 //! `file_id`, the slice and `m1`/`m2` and never by the pass, so a scan keeps its masks across
@@ -10,7 +10,7 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::names::{List, Names};
-use super::super::super::core::poisson::{MaskProblem, bisect_radius, draw_batch_into};
+use super::super::super::kernels::poisson::{MaskProblem, bisect_radius, draw_batch_into};
 use super::super::super::masks::rep::{self, Mode, on};
 use super::super::super::masks::rules::{AcsRule, acs_lines, py_round};
 use super::super::super::masks::traj::{self, Trajectory};
