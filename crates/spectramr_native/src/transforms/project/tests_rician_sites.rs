@@ -113,12 +113,16 @@ fn differ(x: &[f32], p: &[f32], q: &[f32]) -> [usize; 4] {
     let mut n = [0; 4];
     for ((&x, p), q) in x.iter().zip(p).zip(q) {
         if p.to_bits() != q.to_bits() {
-            n[match x {
-                x if !x.is_finite() => 3,
-                x if x > 0.0 => 0,
-                x if x == 0.0 => 1,
-                _ => 2,
-            }] += 1;
+            let class = if !x.is_finite() {
+                3
+            } else if x > 0.0 {
+                0
+            } else if x == 0.0 {
+                1
+            } else {
+                2
+            };
+            n[class] += 1;
         }
     }
     n
