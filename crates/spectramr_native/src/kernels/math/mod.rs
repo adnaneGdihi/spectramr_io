@@ -24,6 +24,7 @@ mod log1p64_tables;
 pub mod pad;
 pub mod pairs;
 pub mod permute;
+mod permute_blocks;
 pub mod reduce;
 pub mod stack;
 
@@ -43,6 +44,8 @@ mod tests_log1p64;
 mod tests_log1p64_cases;
 #[cfg(test)]
 mod tests_permute;
+#[cfg(test)]
+mod tests_permute_blocks;
 #[cfg(test)]
 mod tests_reduce;
 
