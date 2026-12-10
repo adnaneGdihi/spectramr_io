@@ -211,6 +211,7 @@ fn dicom_series_refuses_a_nifti_file_at_build() {
     for (e, p) in [
         (Entry::new("/x/a.nii.gz".into(), None), "/x/a.nii.gz"),
         (paired, "/x/b.NII"),
+        (Entry::new("/x/pair.HDR".into(), None), "/x/pair.HDR"),
     ] {
         refuses_as_planned(f.as_ref(), e, "nifti_files", p);
     }

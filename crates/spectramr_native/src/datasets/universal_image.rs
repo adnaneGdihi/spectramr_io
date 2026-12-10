@@ -49,8 +49,9 @@ impl Format for Nifti {
 impl Format for Dicom {
     const READ: Read = universal_dicom::volume;
     const PLANNED: &'static str = "nifti_files";
+    /// A NIfTI file, or the `.hdr` of a NIfTI/Analyze pair, which the facade also reads as NIfTI.
     fn refuses(path: &str) -> bool {
-        is_nifti(path)
+        is_nifti(path) || path.to_lowercase().ends_with(".hdr")
     }
 }
 
