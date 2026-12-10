@@ -1,5 +1,5 @@
 use super::super::rng::Stream;
-use super::aggregate::{accumulate, crop_box, paste};
+use super::aggregate::{accumulate, accumulate_batch, crop_box, paste, paste_batch};
 use super::grid::locations;
 use super::weighted::{
     admissible, clear_borders, cumulative, label_probability, normalised_cumulative,
@@ -121,4 +121,31 @@ fn crop_mode_pastes_the_inner_part_and_accumulate_adds_in_order() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn batch_paste_and_accumulate_equal_the_per_patch_calls_in_order() {
+    let (os, ps) = ([1, 4, 4, 4], [1, 2, 2, 2]);
+    let locs = [[0, 0, 0, 2, 2, 2], [2, 2, 2, 4, 4, 4], [1, 1, 1, 3, 3, 3]];
+    let batch: Vec<f64> = (0..24).map(|v| v as f64 * 0.3).collect();
+    let w: Vec<f64> = (0..8).map(|v| 0.1 + v as f64 * 0.07).collect();
+    let (mut a, mut b) = (vec![0.0f64; 64], vec![0.0f64; 64]);
+    paste_batch(&mut a, os, &batch, ps, &locs, [0; 3], false).unwrap();
+    for (n, l) in locs.iter().enumerate() {
+        let boxes = crop_box(*l, [0; 3], [4, 4, 4], false, [2, 2, 2]).unwrap();
+        paste(&mut b, os, &batch[n * 8..(n + 1) * 8], ps, boxes).unwrap();
+    }
+    assert_eq!(a, b);
+    let (mut am, mut bm) = (vec![0.0f64; 64], vec![0.0f64; 64]);
+    accumulate_batch(&mut a, &mut am, os, &batch, ps, &locs, Some(&w)).unwrap();
+    for (n, l) in locs.iter().enumerate() {
+        let p = &batch[n * 8..(n + 1) * 8];
+        accumulate(&mut b, &mut bm, os, p, ps, [l[0], l[1], l[2]], Some(&w)).unwrap();
+    }
+    assert_eq!(
+        (a.iter().map(|x| x.to_bits()).collect::<Vec<_>>(), am),
+        (b.iter().map(|x| x.to_bits()).collect(), bm)
+    );
+    let far = [[3, 3, 3, 5, 5, 5]];
+    assert!(paste_batch(&mut a, os, &batch[..8], ps, &far, [0; 3], false).is_err());
 }
