@@ -3,44 +3,48 @@
 //! made by the owner's constructor in the shell), or one slice of it; it links the source
 //! contrast's repetitions as `source` and the target contrast's as `target`.
 //!
-//! - Each side (`process_reps`), source first: read as the single-contrast route reads a group,
-//!   input repetition 0, the NEX target of `m4raw_target`, registration through `m4raw::group`
-//!   (the shifts memo keyed on that side's loaded files). The side's context is
-//!   `idx=<i> <side>=<repetition group>`, without the slice.
-//! - `rss` on coil volumes: every tensor is served held complex `(S, C, H, W)` and the row's coil
-//!   head combines it with the coils of its side's input. `stacked` serves the source's coil count
-//!   as the private stamp `_coil_split` (the head's `split_key`), and `kspace_source` is combined
-//!   with coils read off itself (`self_referenced`). Otherwise the family lays out as float.
-//! - Layout: `stacked` puts the source's coil channels before the target's in `input` and
-//!   `target` (`torch.cat` on the coil axis) and stamps `federated_target_channel_start` (1 under
-//!   `stacked_combine: per_contrast`, else half the channels); `separate` and `target_only` serve
-//!   the target side, `separate` the source's input as `kspace_source`. The source is processed
-//!   under every layout, so its skips and refusals are the owner's.
-//! - Keys: `input`, `target`, `kspace` (the target's tensor), `measured_kspace` (the input's),
-//!   `kspace_source`, then the entry's stamps, the channel start before `slice_index`.
+//! The family reads; the heads compute (`specs_m4raw_heads`). Each side, source first, is served
+//! as a private repetition group (`sample::repetition`, prefixes `SIDES`) in load order, the input
+//! repetition 0: the stack, its order, its context, the target decision (`m4raw_options::decide`)
+//! and what registration reads (the shift store's `nex_shifts_<side>`, or under `nex_shifts:
+//! estimate` the file tokens and, on a slice entry, the window). The family keeps the owner's skips
+//! and refusals in the owner's order: a side whose files all failed, the partial-load note, the
+//! store's partial-load refusal or the window reads, the count rules, the leave-one-out note, the
+//! dtype of the two sides, and under `rss` a pair with a coil axis on one side only. A side's
+//! context is `idx=<i> <side>=<repetition group>`, without the slice.
 //!
-//! Equivalence: as the single-contrast route (bitwise without a phase rotation or `rss`, allclose
-//! with them). Peak memory: one side's repetitions at a time, plus both sides' served tensors.
+//! `_pair_combine` says whether the coil head combines (`rss` on coil volumes). The family reserves
+//! the heads' keys in the owner's order: `input`, `target`, `kspace` (the target's tensor),
+//! `measured_kspace` (the input's), `kspace_source` under `separate`, then the entry's stamps,
+//! `federated_target_channel_start` before `slice_index` under `stacked`.
+//!
+//! Under `estimate` a slice entry's window is read only when the registering head does not hold
+//! the shifts of its files (`Cross`, read-only), as the family memo did before M8d-3; on a hit
+//! `p_window` is served as None.
+//!
+//! Equivalence: the heads' output is the family's before M8d-3, bitwise. Peak memory: both sides'
+//! stacks, and on a miss a slice entry's two windows under `estimate`.
 
 use super::super::core::error::{Error, Result};
-use super::super::kernels::fft::FftReal;
 use super::super::kernels::math::Real;
-use super::super::kernels::math::elem::Elem;
 use super::super::sample::array::PlaneElem;
-use super::super::sample::layout::reps_stacked;
-use super::super::sample::{Array, Entry as Slot, Meta, Subject};
-use super::family::Key;
+use super::super::sample::repetition::{
+    AS_INPUT, CONTEXT, EXCLUDE, FILES, INCLUDE, Known, LOO, ORDER, SHIFTS, WINDOW, key,
+};
+use super::super::sample::{Entry as Slot, Meta, Subject};
 use super::index::Entry;
 use super::item::{Item, Link};
-use super::m4raw::{M4Raw, group, partial_load, read_rep, skip};
+use super::m4raw::{M4Raw, partial_load};
 use super::m4raw_draw::InputDraw;
-use super::m4raw_target::{Options as Target, Served, target};
+use super::m4raw_options::{Decision, Options as Target, decide};
+use super::m4raw_stack::{Read, links};
+use super::m4raw_stores::served_shifts;
+use super::m4raw_window::{known_files, read_window, tokens};
 use super::options::Options as Opts;
-use super::specs_m4raw::COIL_SPLIT;
-use super::steps::{
-    Linked, Missing, by_complex, float_image, image_slot, insert_before, read_links, stamp,
-};
+use super::specs_m4raw::{PAIR_COMBINE, SIDES};
+use super::steps::{by_complex, image_slot, stamp};
 use num_complex::Complex;
+use std::sync::OnceLock;
 
 /// `source_layout` (and `stacked_combine` under `stacked`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,149 +109,142 @@ impl Layout {
     }
 }
 
-/// One side: its input and target `(S, C, H, W)` held complex, their shape, and whether the coil
-/// head combines them (`rss` on a coil volume).
-type Side<T> = (Vec<Complex<T>>, Vec<Complex<T>>, [usize; 4], bool);
+/// The route's layout, and once bound (`Family::bind_known`) read access to the shifts the
+/// registering head keeps: a slice entry whose files it holds is served no window read.
+pub struct Cross {
+    layout: Layout,
+    known: OnceLock<Known>,
+}
 
-/// The entry's derived repetition group of `role` (`repetition_group_key` of its first file).
-fn group_name<'e>(e: &'e Entry, role: &str) -> Result<&'e str> {
-    let name = format!("group_{role}");
-    match e.derived(&name) {
-        Some(Meta::Str(s)) => Ok(s),
-        _ => Err(Error::Value(format!("{}: no derived {name}", e.path))),
+impl Cross {
+    pub fn parse(o: &Opts<'_>, t: &Target) -> Result<Option<Cross>> {
+        let known = OnceLock::new();
+        Ok(Layout::parse(o, t)?.map(|layout| Cross { layout, known }))
     }
 }
 
-fn links(idx: usize, e: &Entry, m: &M4Raw, role: &str) -> Result<(Linked, String)> {
-    let get = |p: &str| read_rep(p, e, &m.plan);
-    let l = read_links(e, role, "kspace", Missing::Note, get)?;
-    let context = format!("idx={idx} {role}={}", group_name(e, role)?);
-    if l.arrays.is_empty() {
-        return Err(skip(format!(
-            "[M4Raw] {context}: all {} repetition files failed to load. Failures: {}",
-            l.n_links,
-            l.failures.join("; ")
-        )));
+/// Binds the head's hint to the route, when it is taken.
+pub fn bind(c: &Option<Cross>, k: Known) {
+    if let Some(c) = c {
+        let _ = c.known.set(k);
     }
-    Ok((l, context))
 }
 
+/// One side `role` read into `l`, served as group `p`; `(S, C, H, W)` of one repetition and
+/// whether the files carry a coil axis.
 fn side<T>(
-    idx: usize,
     e: &Entry,
     m: &M4Raw,
-    (l, role, context): (Linked, &str, String),
-    key: &Key,
-    notes: &mut Vec<String>,
-) -> Result<Side<T>>
+    ((l, parts), role, context): (Read, &str, String),
+    (p, known): (&str, Option<&Known>),
+    (slots, notes): (&mut Vec<(String, Slot<'static>)>, &mut Vec<String>),
+) -> Result<([usize; 4], bool)>
 where
-    T: FftReal + Real + PlaneElem,
-    Complex<T>: Elem<R = T> + PlaneElem,
+    T: Real + PlaneElem,
+    Complex<T>: PlaneElem,
 {
+    let o = &m.options;
     notes.extend(partial_load(&context, &l));
-    let (reps, _, _) = group::<T>(idx, e, m, (l, role), context, key)?;
-    let (tgt, declined) = target(&reps, &m.options)?;
+    let shape = l.arrays[0].shape.clone();
+    if l.arrays.iter().any(|a| a.shape != shape) || !(3..=4).contains(&shape.len()) {
+        return Err(Error::Value(format!(
+            "[M4Raw] {context}: repetitions of unequal or non-volume shape"
+        )));
+    }
+    let (rank, coil_axis) = (shape.len(), shape.len() == 4);
+    let c = if coil_axis { shape[1] } else { 1 };
+    let s4 = [shape[0], c, shape[rank - 2], shape[rank - 1]];
+    let (n, n_paths) = (l.arrays.len(), l.n_links);
+    let dt = <Complex<T> as PlaneElem>::DTYPE;
+    if let Some(a) = l.arrays.iter().find(|a| a.dtype != dt) {
+        let held = a.dtype.name();
+        return Err(Error::Type(format!(
+            "[M4Raw] {context}: repetition held as {held}"
+        )));
+    }
+    let stack = parts.stack(n, &shape, dt)?;
+    let mut put = |suffix: &str, v: Slot<'static>| slots.push((key(p, suffix), v));
+    if o.estimate {
+        if n >= 2 {
+            let t = tokens(e, role, &l.positions)?;
+            let window = match e.slice {
+                None => None,
+                Some(_) if known_files(known, &t) => Some(Slot::Meta(Meta::None)),
+                Some(_) => {
+                    let win = read_window(e, role, &l.positions, [c, s4[2], s4[3]], &m.plan)?;
+                    Some(image_slot(win)?)
+                }
+            };
+            put(FILES, Slot::Meta(t));
+            if let Some(w) = window {
+                put(WINDOW, w);
+            }
+        }
+    } else if let Some(all) = served_shifts(e, role, o.registration, (n, n_paths), &context)? {
+        let values = all.iter().flat_map(|&(y, x)| [y, x]).collect();
+        put(
+            SHIFTS,
+            Slot::Meta(Meta::Floats {
+                shape: vec![n, 2],
+                values,
+                f32: false,
+            }),
+        );
+    }
+    let first = l.positions.first() == Some(&0);
+    let (d, declined) = decide(n, first, n_paths, &context, o)?;
     if let Some(n) = declined {
         notes.push(format!("loo_declined:{n}"));
     }
-    let combine = m.options.rss && reps.coils.is_some();
-    let input = reps.input().to_vec();
-    let target = match tgt {
-        Some(Served::Input) => input.clone(),
-        Some(Served::Own(t)) => std::rc::Rc::unwrap_or_clone(t),
-        None => {
+    let loo = match d {
+        Decision::Input => AS_INPUT,
+        Decision::Value { exclude: true } => EXCLUDE,
+        Decision::Value { exclude: false } => INCLUDE,
+        Decision::Stack => {
             return Err(Error::Value(
                 "[M4Raw] a cross-contrast side has no target".into(),
             ));
         }
     };
-    Ok((input, target, reps.shape4(), combine))
+    put(LOO, Slot::Meta(Meta::Str(loo.into())));
+    put(
+        ORDER,
+        Slot::Meta(Meta::List((0..n as i64).map(Meta::Int).collect())),
+    );
+    put(CONTEXT, Slot::Meta(Meta::Str(context)));
+    let stacked = stack.reshaped(&[n * s4[0], c, s4[2], s4[3]])?;
+    slots.push((p.to_owned(), image_slot(stacked)?));
+    Ok((s4, coil_axis))
 }
 
-/// `(S, C_a, H, W)` and `(S, C_b, H, W)` concatenated on the coil axis (`torch.cat(dim=1)`).
-fn coil_cat<T: Copy>(a: &[T], b: &[T], [s, ca, h, w]: [usize; 4], cb: usize) -> Vec<T> {
-    let (na, nb) = (ca * h * w, cb * h * w);
-    let mut out = Vec::with_capacity(a.len() + b.len());
-    for sl in 0..s {
-        out.extend_from_slice(&a[sl * na..(sl + 1) * na]);
-        out.extend_from_slice(&b[sl * nb..(sl + 1) * nb]);
-    }
-    out
-}
-
-fn pair<T>(
-    idx: usize,
-    e: &Entry,
-    m: &M4Raw,
-    (layout, key): (Layout, &Key),
-    first: (Linked, String),
-) -> Result<Item>
+fn pair<T>(idx: usize, e: &Entry, m: &M4Raw, cross: &Cross, first: (Read, String)) -> Result<Item>
 where
-    T: FftReal + Real + PlaneElem,
-    Complex<T>: Elem<R = T> + PlaneElem,
+    T: Real + PlaneElem,
+    Complex<T>: PlaneElem,
 {
-    let mut notes = Vec::new();
+    let (layout, known) = (cross.layout, cross.known.get());
+    let (mut slots, mut notes) = (Vec::new(), Vec::new());
     let (l, context) = first;
-    let dtype = l.arrays[0].dtype();
-    let source = side::<T>(idx, e, m, (l, "source", context), key, &mut notes)?;
+    let dtype = l.0.arrays[0].dtype;
+    let sink = (&mut slots, &mut notes);
+    let (_, src_coils) = side::<T>(e, m, (l, "source", context), (SIDES[0], known), sink)?;
     let (l, context) = links(idx, e, m, "target")?;
-    if l.arrays[0].dtype() != dtype {
+    if l.0.arrays[0].dtype != dtype {
         return Err(Error::Type(
             "[M4Raw] the source and target k-space are held in different dtypes".into(),
         ));
     }
-    let tgt = side::<T>(idx, e, m, (l, "target", context), key, &mut notes)?;
-    let combine = source.3;
-    if tgt.3 != combine {
+    let sink = (&mut slots, &mut notes);
+    let (_, tgt_coils) = side::<T>(e, m, (l, "target", context), (SIDES[1], known), sink)?;
+    let combine = m.options.rss && src_coils;
+    if (m.options.rss && tgt_coils) != combine {
         return Err(Error::Value(
             "[M4Raw] coil_processing_mode='rss' combines coil volumes, and one side of this \
              pair has a coil axis and the other none"
                 .into(),
         ));
     }
-    // Under `rss` the coil head combines (`phase_reference_rss`); otherwise the family lays out.
-    let image = |v: Vec<Complex<T>>, s4: [usize; 4]| -> Result<Slot<'static>> {
-        if combine {
-            return image_slot(Array::owned(&s4, v)?);
-        }
-        let [s, c, h, w] = s4;
-        float_image(
-            Array::owned(&[2 * c, h, w, s], reps_stacked(&v, s4)?)?,
-            &m.plan,
-        )
-    };
-    let (ss, ts) = (source.2, tgt.2);
-    let mut slots: Vec<(String, Slot<'static>)> = Vec::new();
-    let mut start = None;
-    match layout {
-        Layout::Stacked { per_contrast } => {
-            if (ss[0], ss[2], ss[3]) != (ts[0], ts[2], ts[3]) {
-                return Err(Error::Runtime(format!(
-                    "Sizes of tensors must match except in dimension 1: the source k-space is \
-                     {ss:?} and the target {ts:?} (S, C, H, W)"
-                )));
-            }
-            let shape = [ss[0], ss[1] + ts[1], ss[2], ss[3]];
-            let input = coil_cat(&source.0, &tgt.0, ss, ts[1]);
-            let target = coil_cat(&source.1, &tgt.1, ss, ts[1]);
-            slots.push(("input".into(), image(input, shape)?));
-            slots.push(("target".into(), image(target, shape)?));
-            // The served channels: one per side once combined, else every coil.
-            let channels = if combine { 2 } else { shape[1] as i64 };
-            start = Some(if per_contrast { 1 } else { channels });
-            if combine {
-                let split = Slot::Meta(Meta::Int(ss[1] as i64));
-                slots.push((COIL_SPLIT.into(), split));
-            }
-        }
-        Layout::Separate | Layout::TargetOnly => {
-            slots.push(("input".into(), image(tgt.0, ts)?));
-            slots.push(("target".into(), image(tgt.1, ts)?));
-            if layout == Layout::Separate {
-                slots.push(("kspace_source".into(), image(source.0, ss)?));
-            }
-        }
-    }
+    slots.push((PAIR_COMBINE.into(), Slot::Meta(Meta::Bool(combine))));
     let mut order: Vec<String> = ["input", "target", "kspace", "measured_kspace"]
         .map(String::from)
         .to_vec();
@@ -255,12 +252,12 @@ where
         order.push("kspace_source".into());
     }
     stamp(&mut slots, &mut order, &e.meta);
-    if let Some(start) = start {
-        let added = [(
+    if matches!(layout, Layout::Stacked { .. }) {
+        let at = order.iter().position(|k| k == "slice_index");
+        order.insert(
+            at.unwrap_or(order.len()),
             "federated_target_channel_start".into(),
-            Slot::Meta(Meta::Int(start)),
-        )];
-        insert_before(&mut slots, &mut order, "slice_index", added);
+        );
     }
     Ok(Item {
         subject: Subject::new(slots)?,
@@ -275,11 +272,11 @@ where
 }
 
 /// Item `idx` of the pair entry `e`.
-pub fn item(idx: usize, e: &Entry, m: &M4Raw, layout: &Layout, key: &Key) -> Result<Item> {
+pub fn item(idx: usize, e: &Entry, m: &M4Raw, cross: &Cross) -> Result<Item> {
     let first = links(idx, e, m, "source")?;
     by_complex!(
-        first.0.arrays[0].dtype(),
+        first.0.0.arrays[0].dtype,
         "M4Raw k-space held as",
-        |T| pair::<T>(idx, e, m, (*layout, key), first)
+        |T| pair::<T>(idx, e, m, cross, first)
     )
 }

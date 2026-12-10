@@ -104,7 +104,7 @@ fn a_missing_link_is_noted_or_raised_by_the_declared_policy() {
     let mut e = Entry::new("/nowhere/a.h5".into(), None);
     e.links.push(("rep".into(), "/nowhere/a.h5".into()));
     e.links.push(("other".into(), "/nowhere/b.h5".into()));
-    let get = |_: &str| -> super::super::core::error::Result<_> { Ok(None) };
+    let get = |_: &str| -> super::super::core::error::Result<Option<()>> { Ok(None) };
     let noted = read_links(&e, "rep", "kspace", Missing::Note, get).unwrap();
     assert_eq!((noted.n_links, noted.arrays.len()), (1, 0));
     assert!(noted.failures[0].starts_with("a.h5: FileNotFoundError: "));

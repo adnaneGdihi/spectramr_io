@@ -1,11 +1,13 @@
 //! The chunked read against index arithmetic on the written array, for chunk shapes whose runs
 //! along the last axis are narrower than a cache line (the grouped copy), as wide as one, and
-//! partial at the end; filtered (cached blocks) and unfiltered (owned buffers) storage.
+//! partial at the end; filtered (cached blocks) and unfiltered (owned buffers) storage. The
+//! column copy against the former per-element walk, with a planted near miss.
 
 use super::dtype::DType;
 use super::hdf5;
 use super::hdf5_data::{Dim, read};
-use super::hdf5_group::group_len;
+use super::hdf5_group::{Part, copy_group, group_len};
+use super::hdf5_runs::rows;
 use super::hdf5_writer::{Dataset, Filters, Storage, write};
 use super::strided::View;
 use std::io::Cursor;
@@ -99,10 +101,67 @@ fn narrow_wide_and_partial_chunks_read_every_box_as_index_arithmetic() {
 }
 
 #[test]
-fn a_group_holds_a_cache_line_of_runs_within_its_byte_cap() {
-    assert_eq!(group_len(8, 147_456), 8);
-    assert_eq!(group_len(16, 1000), 4);
-    assert_eq!(group_len(64, 1000), 1);
+fn a_group_spans_wide_rows_within_its_byte_cap() {
+    assert_eq!(group_len(8, 147_456), 28);
+    assert_eq!(group_len(8, 1000), 32);
+    assert_eq!(group_len(16, 1000), 16);
     assert_eq!(group_len(8, 4 << 20), 1);
-    assert_eq!(group_len(0, 0), 64);
+    assert_eq!(group_len(0, 0), 256);
+}
+
+type Box3<'a> = [&'a [u64]; 3];
+
+/// The former per-element walk: element `i` of each part's row, one checked move at a time.
+fn former(parts: &[Part<'_>], out: &mut [u8], dims: &[u64], count: &[u64], b: Box3<'_>) {
+    let (s0, t0) = (b[0][3], b[1][3]);
+    rows(dims, b[0], count, b[1], b[2], |w| {
+        for i in 0..w.rows {
+            let (s, t) = (w.s + i * w.s_step - s0, w.t + i * w.t_step - t0);
+            for p in parts {
+                let (a, d) = ((s + p.src_at) as usize * ES, (t + p.dst_at) as usize * ES);
+                out[d..d + ES].copy_from_slice(&p.src[a..a + ES]);
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn column_parts_copy_as_the_former_walk_and_a_swapped_pair_is_seen() {
+    let (dims, count) = ([3u64, 2, 9, 1], [3u64, 2, 9, 11]);
+    let n = 3 * 2 * 9 * 11 * ES;
+    let src: Vec<Vec<u8>> = (0..11)
+        .map(|c| {
+            (0..3 * 2 * 9 * ES)
+                .map(|i| (i * 5 + c * 41) as u8)
+                .collect()
+        })
+        .collect();
+    let boxes = [
+        ([0u64, 0, 0, 0], [0u64, 0, 0, 2], [3u64, 2, 9, 1]),
+        ([1, 1, 2, 0], [1, 1, 2, 4], [2, 1, 6, 1]),
+    ];
+    for (so, dof, ext) in boxes {
+        let first = dof[3] as usize;
+        let parts: Vec<Part<'_>> = (first..first + 7)
+            .map(|c| Part {
+                src: &src[c],
+                src_at: 0,
+                dst_at: c as u64,
+                ext: 1,
+            })
+            .collect();
+        let (mut got, mut want) = (vec![0u8; n], vec![0u8; n]);
+        copy_group(&parts, &mut got, ES, &dims, &count, (&so, &dof, &ext)).unwrap();
+        former(&parts, &mut want, &dims, &count, [&so, &dof, &ext]);
+        assert_eq!(got, want, "{so:?} {dof:?} {ext:?}");
+        // A near miss: two adjacent columns written from each other's chunk.
+        let mut swapped = parts;
+        let (a, b) = (swapped[0].src, swapped[1].src);
+        (swapped[0].src, swapped[1].src) = (b, a);
+        let mut near = vec![0u8; n];
+        copy_group(&swapped, &mut near, ES, &dims, &count, (&so, &dof, &ext)).unwrap();
+        assert_ne!(near, want, "the comparison must see two columns swapped");
+    }
 }
