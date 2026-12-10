@@ -96,5 +96,6 @@ pub fn copy<'py>(
     new.getattr("__dict__")?.call_method1("update", (attrs,))?;
     new.get().set_draws(slf.get().draws());
     new.get().put_links(slf.get().links());
+    new.get().put_watches(slf.get().watches());
     Ok(new.into_any())
 }
