@@ -5,15 +5,19 @@
 //! encodings}.py`, `data/transforms/layout.py`, `data/precision.py`,
 //! `data/collation/device_lift.py`.
 
+pub mod args;
 pub mod array;
 pub mod cast;
+pub mod cast_held;
 pub mod cast_output;
+pub mod concat;
 pub mod geometry;
 pub mod image;
 pub mod itk_grid;
 pub mod layout;
 pub mod precision;
 pub mod pyrepr;
+pub mod repetition;
 pub mod subject;
 
 #[cfg(test)]

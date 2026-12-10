@@ -5,7 +5,7 @@
 //! computes it. One walk collects every kind, option and rule id, which `validate` then looks up
 //! in `plane_table()`. Peak memory: the value tree, O(input), plus the table (a few hundred rows).
 
-use super::super::core::canonical_json::{self, Value};
+use super::super::plan::canonical_json::{self, Value};
 use super::Refusal;
 use super::table::{Row, plane_table};
 use std::borrow::Cow;

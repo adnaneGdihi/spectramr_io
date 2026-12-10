@@ -4,17 +4,19 @@
 use super::super::super::core::error::Error;
 use super::super::super::kernels::linalg::C64;
 use super::super::super::sample::array::Array;
-use super::super::super::sample::subject::Subject;
+use super::super::super::sample::subject::{Meta, Subject};
 use super::super::super::sample::{Domain, Kind};
 use super::super::stage::Stage;
+use super::super::testkit::ctx;
 use super::qmap_ulf::QmapUlf;
 use super::qmap_ulf_draws::UlfDraws;
-use super::tests_joint_rotation::{ctx, subject, values};
+use super::tests_joint_rotation::{subject, values};
 use super::tests_operator_consistent_b::dft2;
+use super::tests_replaying::{Replaying, array};
 
 const EMI: [(f64, f64); 3] = [(60.0, 5e-3), (120.0, 2e-3), (180.0, 1e-3)];
 
-fn maps([c, x, y, z]: [usize; 4]) -> Subject<'static> {
+pub(super) fn maps([c, x, y, z]: [usize; 4]) -> Subject<'static> {
     let n = c * x * y * z;
     let u = |seed| {
         values(n, seed)
@@ -32,7 +34,19 @@ fn maps([c, x, y, z]: [usize; 4]) -> Subject<'static> {
     ])
 }
 
-fn stage(given: Option<Vec<UlfDraws>>) -> QmapUlf {
+/// The owner's draws as the binding replays them: per render, float32 `(re, im, u)`.
+fn stage(given: Option<Vec<UlfDraws>>) -> Replaying<QmapUlf> {
+    let f = |v: &[f32]| array(v.iter().map(|&x| f64::from(x)).collect(), true);
+    let replay = given.map(|g| {
+        let renders = (g.iter())
+            .map(|d| Meta::Tuple(vec![f(&d.re), f(&d.im), f(&d.u)]))
+            .collect();
+        vec![("SimulateULFFromQMaps", "draws", Meta::List(renders))]
+    });
+    Replaying(ulf(), replay.unwrap_or_default())
+}
+
+pub(super) fn ulf() -> QmapUlf {
     QmapUlf {
         b0_source: 3.0,
         b0_target: 0.064,
@@ -51,7 +65,6 @@ fn stage(given: Option<Vec<UlfDraws>>) -> QmapUlf {
         thermal_scale: 1e-5,
         emi: EMI.to_vec(),
         run_seed: Some(4),
-        given,
     }
 }
 
@@ -94,7 +107,7 @@ fn reference(s: &Subject<'_>, [c, x, y, z]: [usize; 4], b0: f64, d: &UlfDraws) -
             }
         }
         for (q, v) in dft2(&k, x, y, 1.0).iter().enumerate() {
-            out[at(q / y, q % y)] = v.norm();
+            out[at(q / y, q % y)] = crate::kernels::math::exact::cabs(*v);
         }
     }
     out
@@ -156,7 +169,7 @@ fn a_draw_outside_a_draw_scope_raises() {
     let err = stage(None).apply(&mut maps([1, 4, 4, 1]), &mut ctx(false, 1));
     assert!(matches!(err, Err(Error::Runtime(m)) if m.contains("draw_scope")));
     let mut quiet = stage(None);
-    quiet.enable_noise = false;
+    quiet.0.enable_noise = false;
     quiet
         .apply(&mut maps([1, 4, 4, 1]), &mut ctx(false, 1))
         .unwrap();
@@ -164,14 +177,14 @@ fn a_draw_outside_a_draw_scope_raises() {
 
 #[test]
 fn refusals_name_their_cause() {
-    let msg = |st: QmapUlf, mut s: Subject<'static>| {
+    let msg = |st: Replaying<QmapUlf>, mut s: Subject<'static>| {
         st.apply(&mut s, &mut ctx(true, 1)).unwrap_err().to_string()
     };
     let mut mx = stage(None);
-    mx.maxwell = true;
+    mx.0.maxwell = true;
     assert!(msg(mx, maps([1, 4, 4, 1])).contains("enable_maxwell"));
     let mut wrong = stage(None);
-    wrong.maps[2] = "t3".into();
+    wrong.0.maps[2] = "t3".into();
     assert!(msg(wrong, maps([1, 4, 4, 1])).contains("missing ['t3']"));
     let sec = subject(vec![
         (

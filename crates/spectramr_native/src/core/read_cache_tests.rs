@@ -74,6 +74,32 @@ fn a_new_version_of_a_path_drops_the_old_blocks() {
 }
 
 #[test]
+fn a_forked_child_never_serves_the_parents_blocks() {
+    use super::read_cache::{decoded, lookup};
+    let key = chunk(u64::MAX - 1, 0);
+    decoded(key.clone(), || Ok(vec![7; 16])).unwrap();
+    assert!(lookup(&key).is_some(), "the parent keeps its block");
+    // SAFETY: the child only takes the cache lock (released by the atfork child handler) and
+    // leaves through `_exit`, so it runs no destructor or test-harness code.
+    let pid = unsafe { libc::fork() };
+    assert!(pid >= 0, "fork failed");
+    if pid == 0 {
+        let reused = lookup(&key).is_some();
+        // SAFETY: `_exit` has no precondition.
+        unsafe { libc::_exit(i32::from(reused)) };
+    }
+    let mut status = 0;
+    // SAFETY: `pid` is this process's child and `status` is a valid out pointer.
+    assert_eq!(unsafe { libc::waitpid(pid, &mut status, 0) }, pid);
+    assert!(libc::WIFEXITED(status), "the child did not exit");
+    assert_eq!(
+        libc::WEXITSTATUS(status),
+        0,
+        "the child served a block its parent cached"
+    );
+}
+
+#[test]
 fn configure_keeps_the_first_value_and_refuses_a_change() {
     configure(1 << 20).unwrap();
     configure(1 << 20).unwrap();

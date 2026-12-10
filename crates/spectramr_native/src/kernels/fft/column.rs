@@ -31,7 +31,7 @@ pub(super) fn by_column<T: FftReal>(
     let plan = UnitPlan::new(sub, axes, dir, conv);
     let n = plan.len();
     let unit = n * tail;
-    let mut planes = vec![Complex::new(T::of(0.0), T::of(0.0)); dst.len()];
+    let mut planes = vec![Complex::new(T::ZERO, T::ZERO); dst.len()];
     {
         let from: &[Complex<T>] = src.unwrap_or(&*dst);
         scoped_par::try_for_each_run(&mut planes, n, threads, |first, run| -> Result<()> {

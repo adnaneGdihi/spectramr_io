@@ -8,10 +8,10 @@
 //! copy of the voxels when the stored dtype is not float32 (or a kept float64).
 
 use super::super::core::dtype::{BoolByte, DType};
+use super::super::core::dtype::{Sample, cast};
 use super::super::core::error::{Error, Result};
 use super::super::core::half::{BF16, F16};
 use super::super::core::limits::try_zeroed;
-use super::super::core::reader::{Sample, cast};
 use super::super::sample::cast::{ToFloat, cast_real};
 use std::borrow::Cow;
 

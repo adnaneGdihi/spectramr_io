@@ -12,15 +12,21 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 # Off by default; cudarc loads CUDA at run time, so it builds without CUDA (kernels/nufft/cuda).
-cuda = ["dep:cudarc"]
+cuda = ["dep:cudarc", "dep:libloading"]
+# Off by default: Intel MKL (sequential layer, CBWR=AVX2) for the coil Gram, opened at run time
+# from the MKLROOT the build saw (build.rs). It has its own digests; see native/README.md.
+mkl = []
 # The PyO3 binding layer (`src/py/`). `cargo test --no-default-features` builds and tests the
 # pure-Rust core (`src/core/`) alone, which proves it holds no Python types.
 default = ["python"]
 python = ["dep:pyo3", "dep:numpy"]
+# Off by default: Python bindings that only the parity tests call (no caller in src/spectramr).
+# The test builds turn it on (`make -C native develop`, `maturin build --features parity`).
+parity = ["python"]
 
 [dependencies]
 blake2b_simd = "1.0.5"
-cudarc = { version = "0.19.10", optional = true, default-features = false, features = ["std", "driver", "nvrtc", "cufft", "dynamic-loading", "cuda-12060"] }
+cudarc = { version = "0.19.10", optional = true, default-features = false, features = ["std", "driver", "dynamic-loading", "cuda-12060"] }
 dicom-core = "0.10.1"
 dicom-dictionary-std = "0.10.1"
 dicom-object = "0.10.1"
@@ -29,6 +35,8 @@ hdf5-reader = { version = "0.13.0", default-features = false }
 libc = "0.2"
 libdeflate-sys = "1.26.1"
 libdeflater = "1.26.1"
+libloading = { version = "0.9.1", optional = true }
+libm = "0.2.16"
 multiversion = "0.9.2"
 num-complex = "0.4.6"
 numpy = { version = "0.30.0", optional = true }

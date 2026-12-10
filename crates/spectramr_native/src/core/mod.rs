@@ -3,10 +3,6 @@
 //! `select::Selector`; `py/` turns them into Python functions.
 
 pub mod body;
-pub mod canonical_json;
-#[cfg(test)]
-mod canonical_json_tests;
-mod canonical_number;
 pub mod cast_kernel;
 pub mod cfl;
 pub mod convert;
@@ -27,9 +23,15 @@ pub mod half;
 pub mod hdf5;
 pub mod hdf5_data;
 mod hdf5_filters;
+mod hdf5_group;
+#[cfg(test)]
+mod hdf5_group_tests;
 mod hdf5_index;
 pub mod hdf5_list;
 mod hdf5_open;
+mod hdf5_runs;
+#[cfg(test)]
+mod hdf5_runs_tests;
 pub mod hdf5_source;
 #[cfg(test)]
 mod hdf5_tests;
@@ -45,6 +47,8 @@ mod ismrmrd_bound;
 mod ismrmrd_flags;
 mod ismrmrd_head;
 mod ismrmrd_heap;
+pub mod ismrmrd_matrix;
+mod ismrmrd_slice;
 pub(super) mod ismrmrd_xml;
 pub mod mat;
 mod mat5;
@@ -59,6 +63,12 @@ mod metaimage_tests;
 
 mod le;
 pub mod limits;
+pub mod meta;
+pub mod names;
+#[cfg(test)]
+mod names_sites_tests;
+#[cfg(test)]
+mod names_texts_tests;
 pub mod nifti;
 mod nifti_affine;
 mod nifti_attrs;
@@ -83,11 +93,9 @@ pub mod nrrd;
 mod nrrd_header;
 #[cfg(test)]
 mod nrrd_tests;
-pub mod philox;
 pub mod png_luma;
 pub mod png_read;
 pub mod png_writer;
-pub mod poisson;
 pub mod pt_archive;
 pub mod pt_elem;
 #[cfg(test)]
@@ -108,12 +116,12 @@ mod read_cache_store;
 #[cfg(test)]
 mod read_cache_tests;
 pub mod reader;
+pub mod refusal;
+pub mod refusal_replay;
 pub mod scoped_par;
 pub mod select;
 pub mod shape;
 pub mod strided;
-pub mod svd;
-mod svd_netlib;
 mod text_header;
 pub mod twix;
 mod twix_mdh;

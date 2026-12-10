@@ -41,6 +41,14 @@ impl FileId {
     pub fn stat(path: &Path) -> Result<Self> {
         Ok(Self::of_meta(&std::fs::metadata(path)?))
     }
+
+    /// The identity as one text, equal exactly when the identities are equal.
+    pub fn token(&self) -> String {
+        format!(
+            "{}:{}:{}:{}:{}",
+            self.dev, self.ino, self.size, self.mtime_ns, self.ctime_ns
+        )
+    }
 }
 
 /// A decoded block: keyed by the resolved storage address, never by the caller's selector.

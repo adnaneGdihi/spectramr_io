@@ -104,10 +104,16 @@ pub fn nan_repair<T: Real>(x: &mut [T], fill: f64, threads: usize) -> Result<boo
     Ok(true)
 }
 
+/// Pairs per pass of [`log_rescale`], held in two stack buffers (2 KiB each in float64).
+const PASS: usize = 256;
+
 /// The log magnitude rescale of `_log_magnitude_rescale` on `(pre, 2, post)` pairs (`post == 0`:
 /// interleaved complex, magnitude `hypot` without `eps`; else stacked, `sqrt(re^2 + im^2 + eps)`).
 /// `inverse` is `expm1(min(m, ceiling))`, else `log1p(m)`; each pair is scaled by
-/// `f(m) / max(m, eps)`.
+/// `f(m) / max(m, eps)`. Up to [`PASS`] pairs at a time run as three passes: the magnitudes, the
+/// scalar libm calls, then the divide and both scales. The first and last vectorise, and each element
+/// keeps the operations and their order of the fused loop, so the output is bitwise unchanged
+/// (`tests_log_rescale.rs`).
 #[allow(clippy::too_many_arguments)]
 pub fn log_rescale<T: Real>(
     x: &[T],
@@ -121,13 +127,6 @@ pub fn log_rescale<T: Real>(
     super::check_pairs(x.len(), out.len(), pre, post)?;
     let e = T::from_f64(eps);
     let ceil = inverse.map(T::from_f64);
-    let factor = |m: T| {
-        let f = match ceil {
-            Some(c) => clamp(m, None, Some(c)).exp_m1(),
-            None => m.ln_1p(),
-        };
-        f / clamp(m, Some(e), None)
-    };
     let (stride, groups) = if post == 0 {
         (1, x.len() / 2)
     } else {
@@ -139,21 +138,57 @@ pub fn log_rescale<T: Real>(
         2 * stride,
         n.min(groups.max(1)),
         |first, run_| -> Result<()> {
-            for (g, o) in run_.chunks_exact_mut(2 * stride).enumerate() {
-                let s = &x[(first + g) * 2 * stride..(first + g + 1) * 2 * stride];
-                for j in 0..stride {
-                    let (re, im) = (s[j], s[stride + j]);
-                    let m = if post == 0 {
-                        T::hypot(re, im)
-                    } else {
-                        (re * re + im * im + e).sqrt()
-                    };
-                    let k = factor(m);
-                    o[j] = re * k;
-                    o[stride + j] = im * k;
+            let src = &x[first * 2 * stride..first * 2 * stride + run_.len()];
+            let (mut m, mut f) = ([T::ZERO; PASS], [T::ZERO; PASS]);
+            if post == 0 {
+                for (s, o) in src.chunks(2 * PASS).zip(run_.chunks_mut(2 * PASS)) {
+                    let (s, o) = (s.as_chunks::<2>().0, o.as_chunks_mut::<2>().0);
+                    let k = s.len();
+                    for (m, &[re, im]) in m[..k].iter_mut().zip(s) {
+                        *m = T::hypot(re, im);
+                    }
+                    logs(&m[..k], &mut f[..k], ceil);
+                    for ((o, &[re, im]), (&m, &f)) in o.iter_mut().zip(s).zip(m.iter().zip(&f)) {
+                        let q = f / clamp(m, Some(e), None);
+                        *o = [re * q, im * q];
+                    }
+                }
+                return Ok(());
+            }
+            for (s, o) in src
+                .chunks_exact(2 * stride)
+                .zip(run_.chunks_exact_mut(2 * stride))
+            {
+                let (re, im) = s.split_at(stride);
+                let (out_re, out_im) = o.split_at_mut(stride);
+                let parts = out_re.chunks_mut(PASS).zip(out_im.chunks_mut(PASS));
+                for (j, (out_re, out_im)) in parts.enumerate() {
+                    let (a, k) = (j * PASS, out_re.len());
+                    let (re, im, m, f) = (&re[a..a + k], &im[a..a + k], &mut m[..k], &mut f[..k]);
+                    for i in 0..k {
+                        m[i] = (re[i] * re[i] + im[i] * im[i] + e).sqrt();
+                    }
+                    logs(m, f, ceil);
+                    let out_im = &mut out_im[..k];
+                    for i in 0..k {
+                        let q = f[i] / clamp(m[i], Some(e), None);
+                        out_re[i] = re[i] * q;
+                        out_im[i] = im[i] * q;
+                    }
                 }
             }
             Ok(())
         },
     )
+}
+
+/// The libm pass of [`log_rescale`]: `expm1(min(m, ceiling))`, else `log1p(m)`.
+fn logs<T: Real>(m: &[T], f: &mut [T], ceil: Option<T>) {
+    match ceil {
+        Some(c) => f
+            .iter_mut()
+            .zip(m)
+            .for_each(|(f, &m)| *f = clamp(m, None, Some(c)).exp_m1()),
+        None => f.iter_mut().zip(m).for_each(|(f, &m)| *f = T::ln_1p(m)),
+    }
 }

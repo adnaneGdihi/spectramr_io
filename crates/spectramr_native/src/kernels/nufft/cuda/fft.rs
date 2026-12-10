@@ -1,8 +1,8 @@
-//! The grid DFT through cuFFT (cudarc), plans cached per device, grid and batch.
+//! The grid DFT through the cuFFT `libs::init` opened, plans cached per device, grid and batch.
 
 use super::super::super::super::core::error::Result;
+use super::libs::{self, CUFFT_C2C};
 use super::{Launch, rt};
-use cudarc::cufft::{result as fft, sys as fft_sys};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
@@ -22,7 +22,7 @@ pub fn fft_grids(
     items: usize,
     inverse: bool,
 ) -> Result<()> {
-    super::require_libraries(true)?;
+    let f = libs::get()?;
     let mut plans = fft_plans()
         .lock()
         .map_err(|_| rt("cuFFT cache", "poisoned"))?;
@@ -32,9 +32,11 @@ pub fn fft_grids(
         None => {
             let mut n = [k0 as i32, k1 as i32];
             let null = std::ptr::null_mut();
-            // SAFETY: `n` outlives the call; null embeds select the contiguous layout.
-            let h = unsafe {
-                fft::plan_many(
+            let mut h = 0;
+            // SAFETY: `n` and `h` outlive the call; null embeds select the contiguous layout.
+            let s = unsafe {
+                (f.plan_many)(
+                    &mut h,
                     2,
                     n.as_mut_ptr(),
                     null,
@@ -43,21 +45,23 @@ pub fn fft_grids(
                     null,
                     1,
                     0,
-                    fft_sys::cufftType::CUFFT_C2C,
+                    CUFFT_C2C,
                     items as i32,
                 )
-            }
-            .map_err(|e| rt("cufftPlanMany", e))?;
+            };
+            libs::check("cufftPlanMany", s)?;
             plans.insert(key, h);
             h
         }
     };
     let dir = if inverse { 1 } else { -1 };
+    let g = grid as usize as *mut std::ffi::c_void;
     // SAFETY: live plan, caller-vouched grids; the held lock serialises set_stream and exec.
     unsafe {
-        fft::set_stream(plan, l.stream() as usize as fft_sys::cudaStream_t)
-            .map_err(|e| rt("cufftSetStream", e))?;
-        let g = grid as usize as *mut fft_sys::cufftComplex;
-        fft::exec_c2c(plan, g, g, dir).map_err(|e| rt("cufftExecC2C", e))
+        libs::check(
+            "cufftSetStream",
+            (f.set_stream)(plan, l.stream() as usize as *mut std::ffi::c_void),
+        )?;
+        libs::check("cufftExecC2C", (f.exec_c2c)(plan, g, g, dir))
     }
 }

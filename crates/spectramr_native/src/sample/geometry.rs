@@ -90,7 +90,7 @@ fn jacobi(mut m: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
 }
 
 /// The polar factor of `rs` restricted to its numerical rank (nibabel's `P[:, keep] @ Qs[keep]`).
-/// Not `core::svd::polar`: that needs a nonsingular matrix; orientation labels need this rank cut.
+/// Not `kernels::svd::polar`: that needs a nonsingular matrix; orientation labels need this rank cut.
 fn polar_rank_cut(rs: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
     let mut g = [[0.0; 3]; 3];
     for i in 0..3 {
@@ -157,10 +157,10 @@ pub fn orientation(a: &Affine) -> Result<[Option<char>; 3]> {
     Ok(out)
 }
 
-/// `"".join(orientation)`; a dropped axis is refused (Python's join would raise on `None`).
+/// `"".join(orientation)`; a dropped axis raises as Python's join on `None` does (`TypeError`).
 pub fn orientation_str(a: &Affine) -> Result<String> {
     orientation(a)?
         .iter()
-        .map(|c| c.ok_or_else(|| Error::Value("an axis of the affine has no orientation".into())))
+        .map(|c| c.ok_or_else(|| Error::Type("an axis of the affine has no orientation".into())))
         .collect()
 }

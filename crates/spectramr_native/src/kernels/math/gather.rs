@@ -5,7 +5,9 @@
 //! Trailing axes whose map is the identity over the whole source axis are merged into one
 //! contiguous block (a `(C, W, H, 1)` volume copies `H` elements per row, not one). The innermost
 //! non-identity map is compiled once per call into segments (copy, reversed copy, fill, single
-//! element), so a row is a few `copy_from_slice` calls. Parallel over output rows with
+//! element), so a row is a few `copy_from_slice` calls. A one-index innermost map (a depth-1 patch
+//! of a `(C, H, W, D)` volume) folds into the row's offset instead, and the axis above it is the
+//! row, read with a stride, so a row is not one element and one `memmove` call. Parallel over output rows with
 //! `scoped_par::try_for_each_run` above [`scoped_par::PAR_MIN_BYTES`]; each element is written by exactly one
 //! thread from the same source element, so the result is bitwise independent of the thread count.
 //! Peak memory: the output plus `sum(out dims)` map entries; no per-thread scratch.
@@ -164,6 +166,10 @@ pub fn gather_threads<T: Copy + Send + Sync>(
         block *= src_shape[k];
     }
     let k = k - 1;
+    // A one-index innermost map (a depth-1 patch) would make every row one element.
+    if block == 1 && k >= 1 && out[k] == 1 && maps[k][0] != FILL {
+        return strided(src, src_shape, maps, fill, dst, k, threads);
+    }
     let segs = segments(&maps[k], block);
     let row_out = out[k] * block;
     let row_src = src_shape[k] * block;
@@ -197,7 +203,97 @@ pub fn gather_threads<T: Copy + Send + Sync>(
     scoped_par::try_for_each_run(dst, row_out, t, rows)
 }
 
+/// [`gather_threads`] when axis `k` (the innermost not merged, with only singleton axes after it)
+/// reads one source index `c`: `c` folds into the row's offset and the rows run over axis `k - 1`,
+/// one strided element at a time, `src[off + c + m[j] * n_k]`.
+fn strided<T: Copy + Send + Sync>(
+    src: &[T],
+    shape: &[usize],
+    maps: &[Vec<isize>],
+    fill: T,
+    dst: &mut [T],
+    k: usize,
+    threads: usize,
+) -> Result<()> {
+    let j = k - 1;
+    let c = maps[k][0] as usize;
+    let out: Vec<usize> = maps.iter().map(Vec::len).collect();
+    let mut strides = vec![shape[k]; k];
+    for a in (0..j).rev() {
+        strides[a] = strides[a + 1] * shape[a + 1];
+    }
+    let (inner, step, row) = (&maps[j], strides[j], out[j]);
+    let lead = &maps[..j];
+    let rows = |first: usize, run: &mut [T]| -> Result<()> {
+        let mut idx = unravel(first, &out[..j]);
+        for dst_row in run.chunks_exact_mut(row) {
+            let at = |((&i, m), &s): ((&usize, &Vec<isize>), &usize)| (m[i] != FILL, m[i], s);
+            let off = (idx.iter().zip(lead).zip(&strides).map(at))
+                .try_fold(c, |o, (hit, v, s)| hit.then(|| o + v as usize * s));
+            let Some(o) = off else {
+                dst_row.fill(fill);
+                advance(&mut idx, &out[..j]);
+                continue;
+            };
+            for (d, &v) in dst_row.iter_mut().zip(inner) {
+                *d = if v == FILL {
+                    fill
+                } else {
+                    src[o + v as usize * step]
+                };
+            }
+            advance(&mut idx, &out[..j]);
+        }
+        Ok(())
+    };
+    let t = scoped_par::threads_for(std::mem::size_of_val(dst), threads);
+    scoped_par::try_for_each_run(dst, row, t, rows)
+}
+
 /// Identity maps of `shape`.
 pub fn identity_maps(shape: &[usize]) -> Vec<Vec<isize>> {
     shape.iter().map(|&n| (0..n as isize).collect()).collect()
+}
+
+fn gather_typed<const N: usize>(
+    src: &[u8],
+    shape: &[usize],
+    maps: &[Vec<isize>],
+    fill: &[u8],
+    dst: &mut [u8],
+    threads: usize,
+) -> Result<()> {
+    let (s, sr) = src.as_chunks::<N>();
+    let (d, dr) = dst.as_chunks_mut::<N>();
+    let f: [u8; N] = fill
+        .try_into()
+        .map_err(|_| Error::Value(format!("fill has {} bytes, elements {N}", fill.len())))?;
+    if !sr.is_empty() || !dr.is_empty() {
+        return Err(Error::Value(format!(
+            "buffer is not a whole number of {N}-byte elements"
+        )));
+    }
+    gather_threads(s, shape, maps, f, d, threads)
+}
+
+/// `dst = gather(src)` over `itemsize`-byte elements.
+pub fn gather_bytes(
+    src: &[u8],
+    itemsize: usize,
+    shape: &[usize],
+    maps: &[Vec<isize>],
+    fill: &[u8],
+    dst: &mut [u8],
+    threads: usize,
+) -> Result<()> {
+    match itemsize {
+        1 => gather_typed::<1>(src, shape, maps, fill, dst, threads),
+        2 => gather_typed::<2>(src, shape, maps, fill, dst, threads),
+        4 => gather_typed::<4>(src, shape, maps, fill, dst, threads),
+        8 => gather_typed::<8>(src, shape, maps, fill, dst, threads),
+        16 => gather_typed::<16>(src, shape, maps, fill, dst, threads),
+        n => Err(Error::Unsupported(format!(
+            "elements of {n} bytes; the plane moves 1, 2, 4, 8 or 16-byte elements"
+        ))),
+    }
 }

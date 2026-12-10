@@ -2,8 +2,8 @@
 //! (nothing reimplemented). Inputs are read in place,
 //! the work runs with the GIL released, outputs are new tensors or the caller's arrays.
 
+use super::super::super::core::dtype::as_bytes;
 use super::super::super::core::half::F16;
-use super::super::super::core::reader::as_bytes;
 use super::super::super::core::shape::unravel;
 use super::super::super::rng::Stream;
 use super::super::super::sampling::{aggregate, grid, weighted};
@@ -21,7 +21,7 @@ use pyo3::prelude::*;
 /// The corner of a uniformly drawn patch: axis `a` uniform in `[0, valid[a]]`.
 #[pyfunction]
 fn plane_patch_corner(seed: u64, valid: [u64; 3]) -> PyResult<[u64; 3]> {
-    let s = Stream::from_seed(seed);
+    let s = Stream::from_owner_seed(seed);
     let mut out = [0u64; 3];
     for a in 0..3 {
         s.fill_below(valid[a] + 1, a as u64, &mut out[a..=a])
@@ -113,7 +113,7 @@ fn plane_sample_cdf(
         )));
     }
     let k = py
-        .detach(|| Stream::from_seed(seed).sample_cdf(0, c))
+        .detach(|| Stream::from_owner_seed(seed).sample_cdf(0, c))
         .map_err(err)?;
     let v = unravel(k, &shape);
     Ok([v[0], v[1], v[2]])
@@ -216,15 +216,8 @@ fn plane_aggregate_paste(
         let ps = shape4(&bs[1..])?;
         let src = super::super::c_slice("batch", &b)?;
         let dst = super::super::c_slice_mut("out", &mut o)?;
-        let unit = ps.iter().product::<usize>();
-        py.detach(|| {
-            for (n, loc) in locations.iter().enumerate() {
-                let boxes = aggregate::crop_box(*loc, overlap, [os[1], os[2], os[3]], padded, [ps[1], ps[2], ps[3]])?;
-                aggregate::paste(dst, os, &src[n * unit..(n + 1) * unit], ps, boxes)?;
-            }
-            Ok(())
-        })
-        .map_err(err)
+        py.detach(|| aggregate::paste_batch(dst, os, src, ps, &locations, overlap, padded))
+            .map_err(err)
     }, [f32 => "float32", f64 => "float64", F16 => "float16", i64 => "int64", i32 => "int32",
         i16 => "int16", u8 => "uint8", bool => "bool"])
 }
@@ -259,15 +252,8 @@ fn plane_aggregate_add(
         let ws = w.as_ref().map(|w| super::super::c_slice("window", w)).transpose()?;
         let dst = super::super::c_slice_mut("out", &mut o)?;
         let msk = super::super::c_slice_mut("mask", &mut m)?;
-        let unit = ps.iter().product::<usize>();
-        py.detach(|| {
-            for (n, loc) in locations.iter().enumerate() {
-                let at = [loc[0], loc[1], loc[2]];
-                aggregate::accumulate(dst, msk, os, &src[n * unit..(n + 1) * unit], ps, at, ws)?;
-            }
-            Ok(())
-        })
-        .map_err(err)
+        py.detach(|| aggregate::accumulate_batch(dst, msk, os, src, ps, &locations, ws))
+            .map_err(err)
     }, [f32 => "float32", f64 => "float64"])
 }
 

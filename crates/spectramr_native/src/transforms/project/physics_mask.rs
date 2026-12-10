@@ -24,10 +24,11 @@ use super::loader_mask::LoaderMask;
 use num_complex::Complex;
 use std::sync::Arc;
 
+pub const NAME: &str = "PhysicsInformedMasking";
+
+/// The owner's `(n1, n2)` mask, replayed as `mask`, replaces the native one.
 pub struct PhysicsMasking {
     pub mask: Arc<LoaderMask>,
-    /// The owner's `(n1, n2)` mask, replacing the native one (parity).
-    pub given: Option<Vec<f32>>,
 }
 
 fn masked<T: Real + PlaneElem>(x: &Array<'_>, m: &[f32]) -> Result<Array<'static>> {
@@ -59,7 +60,7 @@ where
 }
 
 impl Stage for PhysicsMasking {
-    fn apply(&self, s: &mut Subject<'_>, _ctx: &mut StageCtx) -> Result<()> {
+    fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         let key = if s.contains("kspace_raw") {
             "kspace_raw"
         } else {
@@ -80,7 +81,8 @@ impl Stage for PhysicsMasking {
         }
         let (n1, n2) = (sh[1], sh[2]);
         let built = self.mask.get(n1, n2)?;
-        let m: &[f32] = match &self.given {
+        let given = ctx.replayed_as::<Vec<f32>>(NAME, "mask", 0)?;
+        let m: &[f32] = match &given {
             Some(g) if g.len() == n1 * n2 => g,
             Some(g) => return Err(Error::Value(format!("a given mask of {} bins", g.len()))),
             None => &built.mask,
@@ -96,7 +98,7 @@ impl Stage for PhysicsMasking {
                 )));
             }
         };
-        let realised = if self.given.is_some() {
+        let realised = if given.is_some() {
             let sum: f64 = m.iter().map(|&v| f64::from(v)).sum();
             let (n, other) = if self.mask.rows { (n1, n2) } else { (n2, n1) };
             n as f64 / (sum / other as f64).max(1.0)

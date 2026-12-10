@@ -8,10 +8,18 @@ pub mod haar;
 pub mod interp;
 pub mod linalg;
 pub mod math;
+#[cfg(feature = "mkl")]
+pub mod mkl;
 pub mod norm;
 pub mod nufft;
+pub mod philox;
+pub mod poisson;
+pub mod repetition;
 pub mod select;
 pub mod shift;
+pub mod svd;
+mod svd_netlib;
+pub mod synth;
 
 #[cfg(test)]
 mod tests_bloch;

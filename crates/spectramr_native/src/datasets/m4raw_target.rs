@@ -1,11 +1,11 @@
 //! The NEX target and the extra repetitions of an M4Raw item, input fixed at repetition 0
 //! (`_nex_target`, `_average_reps`, `_in_input_frame` and the `emit_*` blocks of `_load_item`).
 //!
-//! - `complex_mean`: the mean of the kept repetitions (`nex::mean`); `phase_aligned_mean`: the
-//!   mean of each aligned onto the input (`nex::phase_align`); `rep_pair`: repetition 1 aligned
+//! - `complex_mean`: the mean of the kept repetitions (`repetition::mean`); `phase_aligned_mean`:
+//!   the mean of each aligned onto the input (`repetition::phase_align`); `rep_pair`: rep 1 aligned
 //!   onto the input; `same_repetition`, `use_repetitions=False` or one repetition: repetition 0.
-//! - `r2r`, `nullspace_r2r` (`m4raw_split`): both halves come from the input repetition; here
-//!   only the owner's first-repetition check runs, the identity refusal does not.
+//! - `r2r`, `nullspace_r2r` (split by the Noise2Noise strategy): read only under the stack, which
+//!   holds the input alone, no target; the first-repetition check runs, the identity one does not.
 //! - Leave-one-out drops the input when at least 3 (`rep_pair`: 2) repetitions loaded; otherwise
 //!   `nex_fallback` refuses (`error`, and always under `rep_pair`) or notes the all-reps average.
 //! - Extras, each aligned onto the input: `input_alt` (repetition 1), `target_alt` (repetition 2,
@@ -14,138 +14,16 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::Real;
+use super::super::kernels::repetition::phase_align;
+use super::super::kernels::repetition::target::value as nex_value;
 use super::super::sample::Array;
 use super::super::sample::array::PlaneElem;
 use super::m4raw::skip;
-use super::m4raw_draw::{InputDraw, position};
-use super::nex::{mean, phase_align};
-use super::options::Options as Opts;
+use super::m4raw_draw::position;
+pub use super::m4raw_options::{Decision, Options, TargetMode, decide};
 use num_complex::Complex;
 use std::cell::RefCell;
 use std::rc::Rc;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TargetMode {
-    ComplexMean,
-    PhaseAlignedMean,
-    RepPair,
-    SameRepetition,
-    R2r,
-    NullspaceR2r,
-}
-
-impl TargetMode {
-    /// `_SINGLE_REP_SPLIT_MODES`: input and target are two halves of one repetition.
-    pub fn is_split(self) -> bool {
-        matches!(self, TargetMode::R2r | TargetMode::NullspaceR2r)
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct Options {
-    pub use_repetitions: bool,
-    pub target: TargetMode,
-    pub loo: bool,
-    pub fallback_all_reps: bool,
-    pub rss: bool,
-    pub alt: bool,
-    pub heldout: bool,
-    pub target_alt: bool,
-    pub stack: bool,
-    pub draw: InputDraw,
-    /// `phase_encode_axis` under `rss` (given only then): `true` for -1, `false` for -2.
-    pub pe_last: Option<bool>,
-    /// Maps from the coil-map store (`coil_maps`, given only when a root is declared).
-    pub coil_maps: bool,
-    /// `nex_registration: translation`, from the shift store or, under `estimate`, estimated.
-    pub registration: bool,
-    /// `nex_shifts: estimate`: no store is declared, so the shifts are estimated per group.
-    pub estimate: bool,
-}
-
-impl Options {
-    pub fn parse(o: &Opts<'_>) -> Result<Options> {
-        let target = match o.text("target_mode")? {
-            "complex_mean" => TargetMode::ComplexMean,
-            "phase_aligned_mean" => TargetMode::PhaseAlignedMean,
-            "rep_pair" => TargetMode::RepPair,
-            "same_repetition" => TargetMode::SameRepetition,
-            "r2r" => TargetMode::R2r,
-            "nullspace_r2r" => TargetMode::NullspaceR2r,
-            m => return Err(Error::Unsupported(format!("M4Raw target_mode={m:?}"))),
-        };
-        let rss = match o.text("coil_processing_mode")? {
-            "rss" => true,
-            "none" | "flatten" => false,
-            m => {
-                return Err(Error::Unsupported(format!(
-                    "M4Raw coil_processing_mode={m:?}"
-                )));
-            }
-        };
-        let fallback_all_reps = match o.text("nex_fallback")? {
-            "all_reps" => true,
-            "error" => false,
-            m => {
-                return Err(Error::Value(format!(
-                    "M4Raw nex_fallback={m:?}: 'error' or 'all_reps'"
-                )));
-            }
-        };
-        let draw = InputDraw::parse(o, target)?;
-        let pe_last = match o
-            .given("phase_encode_axis")
-            .then(|| o.maybe_int("phase_encode_axis"))
-        {
-            None => None,
-            Some(v) => match v? {
-                Some(-1) => Some(true),
-                Some(-2) => Some(false),
-                v => {
-                    return Err(Error::Value(format!(
-                        "M4Raw phase_encode_axis={v:?}: -1 or -2"
-                    )));
-                }
-            },
-        };
-        let registration = if o.given("nex_registration") {
-            match o.text("nex_registration")? {
-                "translation" => true,
-                m => return Err(Error::Unsupported(format!("M4Raw nex_registration={m:?}"))),
-            }
-        } else {
-            false
-        };
-        let estimate = match o.given("nex_shifts").then(|| o.text("nex_shifts")) {
-            None => false,
-            Some(v) => match v? {
-                "estimate" => true,
-                m => return Err(Error::Unsupported(format!("M4Raw nex_shifts={m:?}"))),
-            },
-        };
-        if estimate && !registration {
-            return Err(Error::Value(
-                "M4Raw nex_shifts='estimate' needs nex_registration: translation".into(),
-            ));
-        }
-        Ok(Options {
-            estimate,
-            draw,
-            pe_last,
-            registration,
-            coil_maps: o.given("coil_maps") && o.flag("coil_maps")?,
-            use_repetitions: o.flag("use_repetitions")?,
-            target,
-            loo: o.flag("nex_target_exclude_input")?,
-            fallback_all_reps,
-            rss,
-            alt: o.flag("emit_alternate_input")?,
-            heldout: o.flag("emit_heldout_repetitions")?,
-            target_alt: o.flag("emit_target_alt")?,
-            stack: o.flag("repetition_stack")?,
-        })
-    }
-}
 
 /// The loaded repetitions of one group, `(S, C, H, W)` or `(S, H, W)` each.
 pub struct Reps<T> {
@@ -258,69 +136,15 @@ pub fn target<T: Real + 'static>(r: &Reps<T>, o: &Options) -> Result<Target<T>>
 where
     Complex<T>: super::super::sample::array::PlaneElem,
 {
-    let n = r.reps.len();
-    let ctx = &r.context;
-    let exempt = o.target == TargetMode::SameRepetition || o.target.is_split();
-    if o.use_repetitions && !exempt && n < 2 {
-        return Err(skip(format!(
-            "[M4Raw] {ctx}: only {n} of {} repetitions loaded. The NEX target would be the input \
-             itself (SNR boost sqrt(1)=1.0), so the sample teaches the identity rather than \
-             denoising. Fix the unreadable file(s), or set data.use_repetitions: false to declare \
-             that intent.",
-            r.n_paths
-        )));
-    }
-    if o.draw == InputDraw::First && r.loaded.first() != Some(&0) {
-        return Err(skip(format!(
-            "[M4Raw] {ctx}: repetition 0 did not load, so the fixed input (repetition 0) cannot be served."
-        )));
-    }
-    // A split's halves are made by `m4raw_split` after these checks.
-    if o.stack || o.target.is_split() {
-        return Ok((None, None));
-    }
-    if o.target == TargetMode::SameRepetition || !(o.use_repetitions && n > 1) {
-        return Ok((Some(Served::Input), None));
-    }
-    let min = if o.target == TargetMode::RepPair {
-        2
-    } else {
-        3
+    let first = r.loaded.first() == Some(&0);
+    let (d, declined) = decide(r.reps.len(), first, r.n_paths, &r.context, o)?;
+    let exclude = match d {
+        Decision::Stack => return Ok((None, None)),
+        Decision::Input => return Ok((Some(Served::Input), None)),
+        Decision::Value { exclude } => exclude,
     };
-    let exclude = o.loo && n >= min;
-    let mut declined = None;
-    if o.loo && !exclude {
-        if !o.fallback_all_reps || o.target == TargetMode::RepPair {
-            return Err(Error::Value(format!(
-                "[M4Raw] {ctx}: leave-one-out NEX target requested but only {n} repetition(s) \
-                 loaded (needs >= {min}); data.nex_fallback='error' refuses the correlated \
-                 all-reps reference. Declare data.nex_fallback: all_reps to accept it."
-            )));
-        }
-        declined = Some(n);
-    }
-    let kept = if exclude { 1..n } else { 0..n };
-    let value = match o.target {
-        TargetMode::RepPair if !exclude => {
-            return Err(Error::Value(
-                "[M4Raw] target_mode='rep_pair' needs the input repetition's index (exclude_index) \
-                 so the pair never contains it."
-                    .into(),
-            ));
-        }
-        TargetMode::RepPair => r.aligned(r.pair)?,
-        TargetMode::ComplexMean if kept.len() == 1 => Rc::new(r.reps[kept.start].clone()),
-        TargetMode::ComplexMean => {
-            let views: Vec<&[Complex<T>]> = kept.map(|j| r.reps[j].as_slice()).collect();
-            Rc::new(mean(&views)?)
-        }
-        _ => {
-            let aligned = kept.map(|j| r.aligned(j)).collect::<Result<Vec<_>>>()?;
-            Rc::new(mean(
-                &aligned.iter().map(|a| a.as_slice()).collect::<Vec<_>>(),
-            )?)
-        }
-    };
+    let views: Vec<&[Complex<T>]> = r.reps.iter().map(Vec::as_slice).collect();
+    let value = nex_value(o.target.nex(r.pair), &views, exclude, &mut |j| r.aligned(j))?;
     Ok((Some(Served::Own(value)), declined))
 }
 
@@ -341,10 +165,11 @@ where
 {
     let n = r.reps.len();
     let zeros = |len: usize| Rc::new(vec![Complex::new(T::ZERO, T::ZERO); len]);
-    let stack = if o.stack && !o.target.is_split() {
-        Some((1..n).map(|j| r.aligned(j)).collect::<Result<_>>()?)
-    } else {
-        None
+    // Slot 0 is the served input, so a split target's stack is that input alone.
+    let stack = match (o.stack, o.target.is_split()) {
+        (true, true) => Some(Vec::new()),
+        (true, false) => Some((1..n).map(|j| r.aligned(j)).collect::<Result<_>>()?),
+        (false, _) => None,
     };
     let mut images = Vec::new();
     let mut flags = Vec::new();

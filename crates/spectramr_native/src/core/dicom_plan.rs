@@ -53,8 +53,10 @@ use super::dicom::{Error, Header, Kind, Samples, pixel_samples, read_header, ser
 use super::dicom_geometry::{Slice, Spacing, volume};
 use super::dicom_pixels::{Sample, decode};
 use super::dtype::DType;
+use super::dtype::cast_mut;
 use super::geometry::Affine;
-use super::reader::{Attrs, Layout, Order, Reader, cast_mut};
+use super::names::{List, Names};
+use super::reader::{Attrs, Layout, Order, Reader};
 use super::scoped_par;
 use super::select::{Ax, Dim, Form, Selector, gather, resolve};
 use std::path::Path;
@@ -79,13 +81,12 @@ pub enum Float {
 impl Float {
     /// `"float32"` or `"float64"`; anything else raises.
     pub fn parse(name: &str) -> Res<Float> {
-        match name {
-            "float32" => Ok(Float::F32),
-            "float64" => Ok(Float::F64),
-            _ => Err(Error::Value(format!(
-                "float_dtype is 'float32' or 'float64'; got {name:?}"
-            ))),
-        }
+        const NAMES: Names<Float> = Names::pairs(
+            &[("float32", Float::F32), ("float64", Float::F64)],
+            "float_dtype is 'float32' or 'float64'; got {name:?}",
+            List::Brackets,
+        );
+        Ok(NAMES.parse(name)?)
     }
 }
 

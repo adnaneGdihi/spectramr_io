@@ -7,15 +7,14 @@
 //! owner's NaN warnings of the skipped attempts travel as the item's notes.
 //!
 //! The B draw is keyed on (scope root, pass, item `i`) as the plane's other keyed draws are
-//! (`m4raw_draw::seed`), op `unpaired.domain_b`, draw `k` = attempt `k`: Philox through
+//! (`m4raw_draw::stream`), op `unpaired.domain_b`, draw `k` = attempt `k`: Philox through
 //! `rng::Stream`, so distribution-equal to the owner's `random.Random(worker seed)` only. No
 //! draw scope raises. The item serves `input` (A) and `target` (B) plus the pool positions
 //! `a_entry` and `b_entry` for the shell; equivalence given the draw: bitwise.
 
 use super::super::core::error::{Error, Result};
-use super::super::rng::Stream;
+use super::super::rng::scope::{DrawKey, DrawScope};
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
-use super::super::transforms::stage::{DrawKey, StageCtx};
 use super::family::{Family, Key};
 use super::index::{Entry, Index};
 use super::item::Item;
@@ -85,14 +84,15 @@ impl Family for Unpaired {
             pass: k.pass,
             sample: i.to_string(),
         });
-        let mut ctx = StageCtx::new(keyed, 0, 1);
+        let mut ctx = DrawScope::new(keyed, 0);
         let mut a = i % na;
         let mut notes = Vec::new();
         for _ in 0..self.max_skip_attempts {
             let ea = &entries[a];
             let x = self.images.read(&ea.path, "input")?;
             let mut drawn = [0u64; 1];
-            Stream::from_seed(ctx.seed(OP_DOMAIN_B)?).fill_below(nb as u64, 0, &mut drawn)?;
+            ctx.stream(OP_DOMAIN_B)?
+                .fill_below(nb as u64, 0, &mut drawn)?;
             let b = drawn[0] as usize;
             let eb = &entries[na + b];
             let y = self.images.read(&eb.path, "input")?;

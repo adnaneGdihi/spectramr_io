@@ -52,10 +52,15 @@ pub(super) fn nudft(x: &[C32], (n0, n1): (usize, usize), k0: &[f32], k1: &[f32])
 }
 
 pub(super) fn rel_peak(got: &[C32], want: &[C64]) -> f64 {
-    let peak = want.iter().map(|v| v.norm()).fold(0.0, f64::max);
+    let peak = want
+        .iter()
+        .map(|v| crate::kernels::math::exact::cabs(*v))
+        .fold(0.0, f64::max);
     got.iter()
         .zip(want)
-        .map(|(g, w)| (C64::new(f64::from(g.re), f64::from(g.im)) - w).norm())
+        .map(|(g, w)| {
+            crate::kernels::math::exact::cabs(C64::new(f64::from(g.re), f64::from(g.im)) - w)
+        })
         .fold(0.0, f64::max)
         / peak
 }
@@ -148,7 +153,10 @@ fn adjoint_is_the_adjoint() {
         })
     };
     let (l, r) = (dot(&ax, &y), dot(&x, &ahy));
-    assert!((l - r).norm() < 1e-5 * l.norm(), "{l} {r}");
+    assert!(
+        crate::kernels::math::exact::cabs(l - r) < 1e-5 * crate::kernels::math::exact::cabs(l),
+        "{l} {r}"
+    );
 }
 
 #[test]

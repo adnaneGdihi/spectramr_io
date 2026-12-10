@@ -1,4 +1,5 @@
-//! Spike bindings: `data_ptr()` integers plus torch's ordinal and `cuda_stream`; callers check dtypes.
+//! CUDA NUFFT bindings: `data_ptr()` integers plus torch's ordinal and `cuda_stream`; the Python
+//! backend checks dtypes and devices. `nufft2d_cuda_init` must run first.
 
 use super::super::super::kernels::nufft::Geometry;
 use super::super::super::kernels::nufft::cuda::{self, Launch, fft, ops};
@@ -140,6 +141,30 @@ fn nufft2d_cuda_apply(
     .map_err(err)
 }
 
+/// Open cuFFT and NVRTC from these absolute paths (torch's own copies) before any other call.
+#[pyfunction]
+fn nufft2d_cuda_init(
+    cufft_path: std::path::PathBuf,
+    nvrtc_path: std::path::PathBuf,
+) -> PyResult<()> {
+    cuda::libs::init(&cufft_path, &nvrtc_path)
+        .map(|_| ())
+        .map_err(err)
+}
+
+/// `(cufft_path, nvrtc_path, cufft_version, (nvrtc_major, nvrtc_minor))`, or None before init.
+#[pyfunction]
+fn nufft2d_cuda_libraries() -> Option<(String, String, i32, (i32, i32))> {
+    cuda::libs::get().ok().map(|l| {
+        (
+            l.cufft_path.display().to_string(),
+            l.nvrtc_path.display().to_string(),
+            l.cufft_version,
+            l.nvrtc_version,
+        )
+    })
+}
+
 /// `(current context, device primary context, (major, minor))` as integers.
 #[pyfunction]
 fn nufft2d_cuda_contexts(device: i32) -> PyResult<(u64, u64, (i32, i32))> {
@@ -149,6 +174,8 @@ fn nufft2d_cuda_contexts(device: i32) -> PyResult<(u64, u64, (i32, i32))> {
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(nufft2d_cuda_init, m)?)?;
+    m.add_function(wrap_pyfunction!(nufft2d_cuda_libraries, m)?)?;
     m.add_function(wrap_pyfunction!(nufft2d_cuda_plan_layout, m)?)?;
     m.add_function(wrap_pyfunction!(nufft2d_cuda_plan, m)?)?;
     m.add_function(wrap_pyfunction!(nufft2d_cuda_stage, m)?)?;

@@ -5,12 +5,17 @@
 //! three per-image maps. Peak memory: one output and one float32 promotion per image at a time.
 
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::refusal::Refusal;
 use super::super::super::rng::Stream;
+use super::super::super::sample::args::{Args, Opt, Spec, Ty, number_of, wide_of};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Meta, Subject};
 use super::super::intensity::{add_noise, znorm};
 use super::super::promote::{Work, working};
-use super::{PerImage, Select, Stage, StageCtx, mask_of, per_image, put};
+use super::{
+    PerImage, SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, mask_of, per_image, put,
+    select_of,
+};
 
 /// A new float array of `x`'s shape (float32, or float64 when `keep_f64` keeps it) filled by
 /// `f32_fill` or `f64_fill` over the promoted voxels, with the fill's result.
@@ -81,7 +86,7 @@ impl Stage for Noise {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         for name in self.select.names(s, true) {
             let (mean, std) = (self.mean.get(&name)? as f32, self.std.get(&name)? as f32);
-            let noise = Stream::from_seed(self.seed.get(&name)?);
+            let noise = Stream::from_owner_seed(self.seed.get(&name)?);
             let (t, neg) = (ctx.threads, self.invert);
             let (out, ()) = on_work(
                 s.image(&name)?.data(),
@@ -140,5 +145,51 @@ impl Stage for RandomNoise {
             s.add_stage("Noise", params);
         }
         Ok(())
+    }
+}
+
+impl StageSpec for Noise {
+    const SPEC: Spec = Spec {
+        name: "Noise",
+        options: &[
+            Opt::required("mean", Ty::Any),
+            Opt::required("std", Ty::Any),
+            Opt::required("seed", Ty::Any),
+            Opt::required("invert", Ty::Bool),
+            SELECT_OPTIONS[0],
+            SELECT_OPTIONS[1],
+        ],
+    };
+
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        Ok(Noise {
+            mean: a.per_image("mean", Ty::Number, number_of)?,
+            std: a.per_image("std", Ty::Number, number_of)?,
+            seed: a.per_image("seed", Ty::Int, wide_of)?,
+            invert: a.flag("invert")?,
+            select: select_of(a)?,
+        })
+    }
+}
+
+impl StageSpec for RandomNoise {
+    const SPEC: Spec = Spec {
+        name: "RandomNoise",
+        options: &[
+            Opt::required("mean_range", Ty::Any),
+            Opt::required("std_range", Ty::Any),
+            Opt::required("record", Ty::Bool),
+            SELECT_OPTIONS[0],
+            SELECT_OPTIONS[1],
+        ],
+    };
+
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        Ok(RandomNoise {
+            mean_range: a.range("mean_range")?,
+            std_range: a.range("std_range")?,
+            select: select_of(a)?,
+            record: a.flag("record")?,
+        })
     }
 }

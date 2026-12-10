@@ -13,8 +13,9 @@
 //! deviation, accumulated in float64 and rounded once (torch: a float32 cascade and its own
 //! accumulator). Equivalence: given the owner's field, bitwise; given its draws, the field to that
 //! rounding and the image within the derived bound in the parity test. float32 and complex64
-//! images; other dtypes as the owner's errors or refused by name. Draws: the owner's (`given`,
-//! parity) else the stage stream: the normals and one uniform per subject, by distribution.
+//! images; other dtypes as the owner's errors or refused by name. Draws: the stage stream (one
+//! counter draw: the normals and one uniform per subject, by distribution), or for parity the
+//! owner's replayed as `RandomB0Distortion.field`, or `.noise` with `.u`.
 //! SIMD: none at run time; the field and grid fills are `H W` and `3 D H W` scalar passes and the
 //! sampler is torch's scalar 3-D rule (`grid_sample_3d`), reproduced as written. Peak memory: the
 //! field and grid (`3 D H W` float32) plus two image copies beside the input (permuted, sampled;
@@ -22,32 +23,80 @@
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::refusal::Refusal;
 use super::super::super::kernels::interp::bicubic::bicubic;
 use super::super::super::kernels::interp::grid_sample::{Padding, grid_sample_3d};
+use super::super::super::kernels::math::axis::linspace_f32;
 use super::super::super::kernels::math::permute::permute_threads;
-use super::super::super::masks::traj::linspace_f32;
+use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::layout::{join_pairs, split_pairs};
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::Subject;
-use super::super::stage::{Select, Stage, StageCtx, put};
+use super::super::stage::{SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, put, select_of};
 use super::intensity_aug::torch_int_name;
 use num_complex::Complex;
 
 const OP: &str = "RandomB0Distortion";
 
-/// The owner's draws or field, for parity.
-pub enum Given {
-    /// The low-resolution normals (`max(2, int(H / 8)) x max(2, int(W / 8))`) and `u`.
-    Draws(Vec<f32>, f32),
-    /// `b0_weighted` itself, `(H, W)`.
-    Field(Vec<f32>),
-}
-
 pub struct B0Distortion {
     pub max_displacement: f64,
     pub select: Select,
-    pub given: Option<Given>,
+}
+
+const OPTIONS: [Opt; 3] = [
+    Opt::required("max_displacement", Ty::Number),
+    SELECT_OPTIONS[0],
+    SELECT_OPTIONS[1],
+];
+
+impl StageSpec for B0Distortion {
+    const SPEC: Spec = Spec {
+        name: OP,
+        options: &OPTIONS,
+    };
+
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        Ok(B0Distortion {
+            max_displacement: a.number("max_displacement")?,
+            select: select_of(a)?,
+        })
+    }
+}
+
+impl B0Distortion {
+    /// The replayed field `(H, W)`, else the field of the replayed normals and `u`, else the
+    /// field of the stage stream. Each replay stands for the stream's one counter draw.
+    fn field_of(&self, ctx: &mut StageCtx, [h, w]: [usize; 2]) -> Result<Vec<f32>> {
+        if let Some(f) = ctx.replayed_as::<Vec<f32>>(OP, "field", 1)? {
+            return Ok(f);
+        }
+        let noise = ctx.replayed_as::<Vec<f32>>(OP, "noise", 1)?;
+        let u = ctx.replayed_as::<f32>(OP, "u", 0)?;
+        match (noise, u) {
+            (Some(noise), Some(u)) => {
+                if noise.len() != small(h) * small(w) {
+                    return Err(Error::Value(format!(
+                        "{OP}: {} replayed normals for a ({}, {}) grid",
+                        noise.len(),
+                        small(h),
+                        small(w)
+                    )));
+                }
+                field(&noise, u, self.max_displacement, [h, w], ctx.threads)
+            }
+            (Some(_), None) => Err(Error::Value("given noise needs its uniform u".into())),
+            (None, Some(_)) => Err(Error::Value("given u needs its noise".into())),
+            (None, None) => {
+                let st = ctx.stream(OP)?;
+                let mut noise = vec![0f32; small(h) * small(w)];
+                st.fill_normal_f32(0, &mut noise)?;
+                let mut u = [0f32; 1];
+                st.fill_uniform_f32(noise.len() as u64, &mut u)?;
+                field(&noise, u[0], self.max_displacement, [h, w], ctx.threads)
+            }
+        }
+    }
 }
 
 fn small(n: usize) -> usize {
@@ -124,20 +173,7 @@ impl Stage for B0Distortion {
                 small(w)
             )));
         }
-        let f = match &self.given {
-            Some(Given::Field(f)) => f.clone(),
-            Some(Given::Draws(noise, u)) => {
-                field(noise, *u, self.max_displacement, [h, w], ctx.threads)?
-            }
-            None => {
-                let st = ctx.stream(OP)?;
-                let mut noise = vec![0f32; small(h) * small(w)];
-                st.fill_normal_f32(0, &mut noise)?;
-                let mut u = [0f32; 1];
-                st.fill_uniform_f32(noise.len() as u64, &mut u)?;
-                field(&noise, u[0], self.max_displacement, [h, w], ctx.threads)?
-            }
-        };
+        let f = self.field_of(ctx, [h, w])?;
         if f.len() != h * w {
             return Err(Error::Value(format!(
                 "{OP}: a field of {} for ({h}, {w})",

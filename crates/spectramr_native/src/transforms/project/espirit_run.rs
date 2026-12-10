@@ -3,8 +3,8 @@
 
 use super::super::super::coils::espirit::{Espirit, espirit_threads};
 use super::super::super::core::error::{Error, Result};
+use super::super::super::kernels::math::axis::centred;
 use super::super::super::kernels::math::permute::permute_threads;
-use super::super::super::masks::rules::centred;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::cast::magnitude;
 use super::super::super::sample::image::{Domain, Image, Kind};

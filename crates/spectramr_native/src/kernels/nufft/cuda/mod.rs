@@ -1,13 +1,14 @@
-//! Spike: the gridding NUFFT on torch's device, stream and buffers (rust_test_runs/nufft_cuda/DESIGN.md).
+//! The gridding NUFFT on torch's device, stream and buffers; cuFFT and NVRTC are the files
+//! `libs::init` opened, the driver is cudarc's.
 
 pub mod fft;
+pub mod libs;
 pub mod ops;
 
 use super::super::super::core::error::{Error, Result};
 use cudarc::driver::{result as drv, sys};
-use cudarc::nvrtc::{result as nvrtc, sys as nvrtc_sys};
 use std::collections::HashMap;
-use std::ffi::{CString, c_void};
+use std::ffi::{CString, c_char, c_void};
 use std::sync::{Mutex, OnceLock};
 
 const SOURCE: &str = include_str!("kernels.cu");
@@ -49,44 +50,49 @@ pub(crate) fn rt(what: &str, e: impl std::fmt::Debug) -> Error {
     Error::Runtime(format!("NUFFT CUDA: {what} failed: {e:?}"))
 }
 
-/// The libraries the path needs are present (checked before the first call into them).
-pub fn require_libraries(cufft: bool) -> Result<()> {
-    // SAFETY: probing loads each library by name and calls nothing in it.
-    let (cu, rtc) = unsafe { (sys::is_culib_present(), nvrtc_sys::is_culib_present()) };
-    let ff = !cufft || unsafe { cudarc::cufft::sys::is_culib_present() };
-    if cu && rtc && ff {
-        return Ok(());
+/// The driver library is present; cuFFT and NVRTC come from `libs::init`, which must have run.
+pub fn require_libraries() -> Result<&'static libs::Libs> {
+    // SAFETY: probing loads the driver library by name and calls nothing in it.
+    if !unsafe { sys::is_culib_present() } {
+        return Err(Error::Runtime(
+            "NUFFT CUDA: the CUDA driver library (libcuda) is not loadable".into(),
+        ));
     }
-    Err(Error::Runtime(format!(
-        "NUFFT CUDA: libraries missing: libcuda {cu}, libnvrtc {rtc}, libcufft {ff} (true = found)"
-    )))
+    libs::get()
 }
 
-/// The cubin of `kernels.cu` for `sm_{major}{minor}`.
-fn compile(arch: (i32, i32)) -> Result<Vec<u8>> {
+/// The cubin of `kernels.cu` for `sm_{major}{minor}`, through the NVRTC `libs::init` opened.
+fn compile(f: &libs::Libs, arch: (i32, i32)) -> Result<Vec<u8>> {
     let src = CString::new(SOURCE).map_err(|e| rt("source", e))?;
-    let prog = nvrtc::create_program(&src, Some(c"nufft.cu")).map_err(|e| rt("nvrtc", e))?;
-    let opts = [format!("--gpu-architecture=sm_{}{}", arch.0, arch.1)];
-    // SAFETY: `prog` is live until `destroy_program` below.
+    let opt = CString::new(format!("--gpu-architecture=sm_{}{}", arch.0, arch.1))
+        .map_err(|e| rt("option", e))?;
+    let opts = [opt.as_ptr()];
+    let mut prog: libs::NvrtcProgram = std::ptr::null_mut();
+    let null = std::ptr::null();
+    // SAFETY: every pointer outlives its call; `prog` is live until `destroy` below.
     unsafe {
-        if let Err(e) = nvrtc::compile_program(prog, &opts) {
-            let log = nvrtc::get_program_log(prog).unwrap_or_default();
-            let log: Vec<u8> = log.iter().map(|&c| c as u8).collect();
-            let _ = nvrtc::destroy_program(prog);
-            return Err(rt(
-                &format!("compile ({})", String::from_utf8_lossy(&log)),
-                e,
-            ));
+        let name = c"nufft.cu".as_ptr();
+        libs::check(
+            "nvrtcCreateProgram",
+            (f.create)(&mut prog, src.as_ptr(), name, 0, null, null),
+        )?;
+        let status = (f.compile)(prog, 1, opts.as_ptr());
+        if status != 0 {
+            let mut n = 0usize;
+            let mut log = Vec::new();
+            if (f.log_size)(prog, &mut n) == 0 {
+                log = vec![0u8; n];
+                (f.log)(prog, log.as_mut_ptr().cast::<c_char>());
+            }
+            (f.destroy)(&mut prog);
+            let log = String::from_utf8_lossy(&log);
+            return Err(rt(&format!("compile ({log})"), status));
         }
         let mut n = 0usize;
-        nvrtc_sys::nvrtcGetCUBINSize(prog, &mut n)
-            .result()
-            .map_err(|e| rt("cubin", e))?;
+        libs::check("nvrtcGetCUBINSize", (f.cubin_size)(prog, &mut n))?;
         let mut bin = vec![0u8; n];
-        nvrtc_sys::nvrtcGetCUBIN(prog, bin.as_mut_ptr().cast())
-            .result()
-            .map_err(|e| rt("cubin", e))?;
-        nvrtc::destroy_program(prog).map_err(|e| rt("nvrtc", e))?;
+        libs::check("nvrtcGetCUBIN", (f.cubin)(prog, bin.as_mut_ptr().cast()))?;
+        libs::check("nvrtcDestroyProgram", (f.destroy)(&mut prog))?;
         Ok(bin)
     }
 }
@@ -98,7 +104,7 @@ fn device(ordinal: i32) -> Result<&'static Device> {
     if let Some(d) = map.get(&ordinal) {
         return Ok(d);
     }
-    require_libraries(false)?;
+    let f = require_libraries()?;
     drv::init().map_err(|e| rt("cuInit", e))?;
     let dev = drv::device::get(ordinal).map_err(|e| rt("cuDeviceGet", e))?;
     use sys::CUdevice_attribute::*;
@@ -115,7 +121,7 @@ fn device(ordinal: i32) -> Result<&'static Device> {
             drv::primary_ctx::retain(dev).map_err(|e| rt("primary context", e))?,
         )
     };
-    let bin = compile(arch)?;
+    let bin = compile(f, arch)?;
     let _cur = Current::push(ctx as usize)?;
     // SAFETY: the cubin is a complete image and the context is current.
     let module =

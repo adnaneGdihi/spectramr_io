@@ -7,13 +7,18 @@
 //! data. Peak memory: one output (and one float32 promotion) per image at a time.
 
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::refusal::Refusal;
 use super::super::super::kernels::conv::{ExtendMode, gaussian_filter_threads};
 use super::super::super::kernels::math::Real;
+use super::super::super::sample::args::{Args, Opt, Spec, Ty, number_of, numbers_of};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Meta, Subject};
 use super::super::rescale::{Rescaled, rescale};
 use super::intensity::on_work;
-use super::{PerImage, Select, Stage, StageCtx, Warning, mask_of, per_image, put};
+use super::{
+    PerImage, SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, Warning, mask_of, per_image, put,
+    select_of,
+};
 
 fn blur_channels<T: Real>(
     src: &[T],
@@ -150,5 +155,44 @@ impl Stage for RescaleIntensity {
             });
         }
         Ok(())
+    }
+}
+
+impl StageSpec for Blur {
+    const SPEC: Spec = Spec {
+        name: "Blur",
+        options: &[
+            Opt::required("std", Ty::Any),
+            SELECT_OPTIONS[0],
+            SELECT_OPTIONS[1],
+        ],
+    };
+
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        let std = |v: &Meta| number_of(v).map(|x| vec![x]).or_else(|| numbers_of(v));
+        Ok(Blur {
+            std: a.per_image("std", Ty::Any, std)?,
+            select: select_of(a)?,
+        })
+    }
+}
+
+impl StageSpec for RandomBlur {
+    const SPEC: Spec = Spec {
+        name: "RandomBlur",
+        options: &[
+            Opt::required("std_ranges", Ty::Any),
+            Opt::required("record", Ty::Bool),
+            SELECT_OPTIONS[0],
+            SELECT_OPTIONS[1],
+        ],
+    };
+
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal> {
+        Ok(RandomBlur {
+            ranges: a.six("std_ranges")?,
+            select: select_of(a)?,
+            record: a.flag("record")?,
+        })
     }
 }

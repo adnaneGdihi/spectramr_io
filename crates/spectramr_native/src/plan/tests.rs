@@ -45,7 +45,7 @@ fn spec(rules: &str, stage: &str, version: &str) -> String {
         concat!(
             r#"{{"chain":{{"inference":{c},"test":{c},"train":{c},"validation":{c}}},"#,
             r#""collate":{{"by_role":{{}},"strategy":"image"}},"#,
-            r#""datasets":[{{"declared":{{}},"kind":"universal_fastmri_h5","options":{{"coil_processing_mode":"none","compute":null,"precision":"single","rss_volume_pairing":"zero_imag"}},"roles":["train"],"route":"kspace"}}],"#,
+            r#""datasets":[{{"declared":{{}},"kind":"universal_fastmri_h5","options":{{"compute":null,"head.CoilCombineTransform.method":"none","head.CoilCombineTransform.pairing":"slice_interleave","precision":"single"}},"roles":["train"],"route":"kspace"}}],"#,
             r#""loader":{{"declared":{{}},"plan":{{"prefetch_factor":2}}}},"#,
             r#""patches":{{"plan":{{"auto":{{}},"kspace_truncation":null,"loader_patch":[64,64],"pads_smaller_slices":false,"post_twin_crop":null,"slice_size":null,"slice_source":"x","source":"y"}}}},"#,
             r#""plane_spec":{v},"#,
@@ -121,6 +121,27 @@ fn planted_violations_name_the_offender() {
 }
 
 #[test]
+fn a_plan_naming_an_option_a_shell_derives_is_refused() {
+    for (kind, derived) in [
+        ("SlabToChannel", "flatten_when"),
+        ("SlabToChannel", "_flatten_when"),
+        ("HomomorphicBiasFieldDecomposition", "image_key"),
+        ("SliceProfileTransform", "thickness_text"),
+        ("MetaTaskUndersample", "task_input"),
+    ] {
+        let st = format!(
+            r#"{{"kind":"{kind}","options":{{"{derived}":1}},"placement":"p","slot":"s","stages":[]}}"#
+        );
+        let want = (
+            "stage".to_owned(),
+            kind.to_owned(),
+            Some(derived.to_owned()),
+        );
+        assert_eq!(refusal(&spec(RULES, &st, "1")), want);
+    }
+}
+
+#[test]
 fn extra_and_missing_top_level_keys_are_refused() {
     let text = spec(RULES, STAGE, "1");
     let extra = text.replacen(r#""writers":[]"#, r#""writers":[],"zzz":1"#, 1);
@@ -140,7 +161,7 @@ fn unlisted_areas_and_unlisted_options_refuse() {
     assert_eq!(refusal(&opt), ("writer".into(), "nifti".into(), named));
     let tiff = writer(r#"{"kind":"tiff","options":{}}"#);
     assert_eq!(refusal(&tiff), ("writer".into(), "tiff".into(), None));
-    let ds = text.replacen(r#""options":{"coil"#, r#""options":{"a":1,"coil"#, 1);
+    let ds = text.replacen(r#""options":{"compute"#, r#""options":{"a":1,"compute"#, 1);
     assert_eq!(
         refusal(&ds),
         (
@@ -177,10 +198,10 @@ fn dataset_rows_list_the_options_each_family_declares() {
     assert_eq!(
         required,
         [
-            "coil_processing_mode",
-            "rss_volume_pairing",
             "precision",
-            "compute"
+            "compute",
+            "head.CoilCombineTransform.method",
+            "head.CoilCombineTransform.pairing"
         ]
     );
 }

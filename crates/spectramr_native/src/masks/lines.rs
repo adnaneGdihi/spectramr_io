@@ -4,6 +4,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::rank::{ensure_budget, scatter_lines, scatter_points, stable_by_key};
+use super::rep::for_chosen;
 use super::rules::{AcsRule, acs_lines, center_patch, lines_of, plane, py_round, radius_grid};
 
 /// `UniformCartesianKSpaceAccelerator`: the centred band of `center_fraction` (the caller's
@@ -32,29 +33,12 @@ pub fn uniform_cartesian(
         .filter(|l| !band.contains(&(*l as usize)))
         .collect();
     if remaining > 0 && !pool.is_empty() {
-        if perm.len() != pool.len() {
-            return Err(Error::Value(format!(
-                "permutation of {} for {} lines outside the band",
-                perm.len(),
-                pool.len()
-            )));
-        }
-        let chosen = gather(&pool, &perm[..(remaining as usize).min(pool.len())])?;
+        let mut chosen = Vec::new();
+        for_chosen(&pool, perm, remaining as usize, |l| chosen.push(l))?;
         scatter_lines(out, h, w, rows, &chosen, chosen.len())?;
     }
     let desired = py_round((h * w) as f64 * effective).max(1);
     ensure_budget(out, h, w, desired, Some(rows), budget_perm)
-}
-
-fn gather(pool: &[i64], at: &[i64]) -> Result<Vec<i64>> {
-    at.iter()
-        .map(|&p| {
-            usize::try_from(p)
-                .ok()
-                .and_then(|p| pool.get(p).copied())
-                .ok_or_else(|| Error::Index(format!("index {p} out of range for {}", pool.len())))
-        })
-        .collect()
 }
 
 /// `VDCartesian1DAccelerator`: one line ranking, the nominal band of `center_fraction`

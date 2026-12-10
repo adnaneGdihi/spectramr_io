@@ -9,11 +9,6 @@ use super::super::transforms::project::layout::INTERLEAVED_DTYPE;
 use super::super::transforms::project::normalize::{Magnitude, ZeroStd};
 use super::super::transforms::project::undersample::MASK_SEED;
 
-/// The value `table` names `s`; the one lookup every rule's parse site uses.
-pub fn named<T: Copy>(table: &[(&str, T)], s: &str) -> Option<T> {
-    table.iter().find(|(n, _)| *n == s).map(|(_, v)| *v)
-}
-
 fn names<T>(table: &[(&'static str, T)]) -> Vec<String> {
     table.iter().map(|(n, _)| (*n).to_owned()).collect()
 }

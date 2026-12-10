@@ -1,6 +1,7 @@
 //! The one error type of the readers. Each variant names the Python exception the binding layer
 //! raises, so a format decides the class here and the binding never guesses it.
 
+use super::refusal::Refusal;
 use std::fmt;
 
 #[derive(Debug)]
@@ -23,6 +24,9 @@ pub enum Error {
     Overflow(String),
     /// `_SkipSampleError`: one item's group cannot be read; a substituting split serves the next.
     Skip(String),
+    /// `NativeMklUnavailable` (a `RuntimeError`): the `mkl` build cannot open MKL or pin its
+    /// settings. Never answered by the hand-written kernel instead.
+    MklUnavailable(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -38,7 +42,8 @@ impl fmt::Display for Error {
             | Self::Unsupported(m)
             | Self::Runtime(m)
             | Self::Overflow(m)
-            | Self::Skip(m) => f.write_str(m),
+            | Self::Skip(m)
+            | Self::MklUnavailable(m) => f.write_str(m),
         }
     }
 }
@@ -54,9 +59,11 @@ pub fn positive(name: &str, v: f64) -> Result<f64> {
     if v.is_finite() && v > 0.0 {
         Ok(v)
     } else {
-        Err(Error::Value(format!(
-            "{name} must be a finite number > 0, got {v:?}"
-        )))
+        Err(Refusal::Option {
+            option: name.to_owned(),
+            rule: format!("must be a finite number > 0, got {v:?}"),
+        }
+        .into())
     }
 }
 

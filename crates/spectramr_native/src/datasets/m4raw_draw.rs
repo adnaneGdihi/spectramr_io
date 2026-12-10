@@ -5,13 +5,14 @@
 //! owner's `group_index`), and as root the declared `pair_seed` under `rep_pair` and
 //! `same_repetition` (the owner's key) or the scope's root under `phase_aligned_mean` (the owner
 //! draws there from an unkeyed per-process NumPy stream; the plane replaces it, owner ruling of
-//! 2026-11-29). The stream is `StageCtx`'s (`derive_seed(root, "data_sample", ["plane|<pass>|
+//! 2026-11-29). The stream is `DrawScope`'s (`derive_seed(root, "data_sample", ["plane|<pass>|
 //! <item>|<op>|0"])`, Philox), so the draws are distribution-only against the owner's: uniform
 //! over the `n` loaded repetitions, or over the `n(n-1)` ordered pairs `(k, j != k)` numbered as
 //! `ordered_pair_from_code`. Fewer than two loaded repetitions serve repetition 0 undrawn.
 
 use super::super::core::error::{Error, Result};
-use super::super::transforms::stage::{DrawKey, StageCtx};
+use super::super::rng::Stream;
+use super::super::rng::scope::{DrawKey, DrawScope};
 use super::family::Key;
 use super::m4raw_target::TargetMode;
 use super::options::Options as Opts;
@@ -71,14 +72,21 @@ pub fn ordered_pair(n: usize, u: usize) -> (usize, usize) {
     (k, r + usize::from(r >= k))
 }
 
-/// The seed of item `idx`'s draw `op`: `key`'s pass, the item as the sample, `root` if given.
-pub fn seed(key: &Key, root: Option<i64>, idx: usize, op: &str) -> Result<u64> {
+/// The stream of item `idx`'s draw `op`: `key`'s pass, the item as the sample, `root` if given.
+pub fn stream(key: &Key, root: Option<i64>, idx: usize, op: &str) -> Result<Stream> {
     let keyed = key.clone().map(|k| DrawKey {
         root: root.map_or(k.root, |r| r.to_string()),
         pass: k.pass,
         sample: idx.to_string(),
     });
-    StageCtx::new(keyed, 0, 1).seed(op)
+    DrawScope::new(keyed, 0).stream(op)
+}
+
+/// The ordered pair of `n` items drawn uniformly for item `i` under `op`.
+pub fn drawn_pair(key: &Key, i: usize, op: &str, n: usize) -> Result<(usize, usize)> {
+    let mut u = [0u64; 1];
+    stream(key, None, i, op)?.fill_below((n * (n - 1)) as u64, 0, &mut u)?;
+    Ok(ordered_pair(n, u[0] as usize))
 }
 
 /// `(input, target)` positions among the `n` loaded repetitions; the target only under `rep_pair`.
@@ -97,11 +105,7 @@ pub fn draw(
     }
     let below = |op: &str, root: Option<i64>, bound: usize| -> Result<usize> {
         let mut out = [0u64; 1];
-        super::super::rng::Stream::from_seed(seed(key, root, idx, op)?).fill_below(
-            bound as u64,
-            0,
-            &mut out,
-        )?;
+        stream(key, root, idx, op)?.fill_below(bound as u64, 0, &mut out)?;
         Ok(out[0] as usize)
     };
     // `parse` proved the state: a seed exactly under the keyed modes, never `complex_mean`.

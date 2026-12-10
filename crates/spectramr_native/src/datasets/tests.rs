@@ -104,22 +104,22 @@ fn a_missing_link_is_noted_or_raised_by_the_declared_policy() {
     let mut e = Entry::new("/nowhere/a.h5".into(), None);
     e.links.push(("rep".into(), "/nowhere/a.h5".into()));
     e.links.push(("other".into(), "/nowhere/b.h5".into()));
-    let get = |_: &str| -> super::super::core::error::Result<_> { Ok(None) };
+    let get = |_: &str| -> super::super::core::error::Result<Option<()>> { Ok(None) };
     let noted = read_links(&e, "rep", "kspace", Missing::Note, get).unwrap();
     assert_eq!((noted.n_links, noted.arrays.len()), (1, 0));
     assert!(noted.failures[0].starts_with("a.h5: FileNotFoundError: "));
     assert!(read_links(&e, "rep", "kspace", Missing::Raise, get).is_err());
 }
 
-#[test]
-fn a_family_reads_only_the_options_it_declares() {
-    use super::options::Options;
-    let all = vec![("grid".to_owned(), Meta::Int(1))];
-    let o = Options::new("probe", &all, &[("grid", true)]);
-    assert_eq!(o.int("grid").unwrap(), 1);
-    assert!(o.int("nu").is_err());
-    assert!(!o.given("nu"));
-    assert!(o.finish().is_err());
+/// The options a registered kind or alias requires, each with a valid value.
+fn required_given(name: &str) -> Vec<(String, Meta)> {
+    let listed = super::sources::listing();
+    let (_, options) = listed.iter().find(|(n, _)| *n == name).unwrap();
+    options
+        .iter()
+        .filter(|o| o.1)
+        .map(|o| (o.0.to_owned(), declared_value(o.0)))
+        .collect()
 }
 
 /// A valid value for each option a registered family declares (the owners' shells pass these).
@@ -139,6 +139,8 @@ fn declared_value(name: &str) -> Meta {
         "encoding_scheme" => s("four_point_reference"),
         "split" => s("train"),
         "views" => s("none"),
+        "layout" => s("images"),
+        "group" => s("merged"),
         "role_dims" => Meta::List(
             (0..11)
                 .map(|r| {
@@ -146,6 +148,8 @@ fn declared_value(name: &str) -> Meta {
                         0
                     } else if r == 8 {
                         1
+                    } else if r == 10 {
+                        2
                     } else {
                         -1
                     })
@@ -155,13 +159,13 @@ fn declared_value(name: &str) -> Meta {
         "patch" => Meta::List(vec![Meta::Int(4), Meta::Int(4), Meta::Int(1)]),
         "pairs" => s("first"),
         "coil_processing_mode" => s("none"),
-        "rss_volume_pairing" => s("zero_imag"),
         "target_mode" => s("complex_mean"),
         "nex_fallback" => s("all_reps"),
         "precision" => s("single"),
         "units" => s("physical"),
         "target_maps" => Meta::List(vec![s("t1")]),
         "kspace_roles" => Meta::List(vec![s("input")]),
+        "include" => Meta::List(vec![s("noise")]),
         "compute" => Meta::None,
         "use_repetitions"
         | "nex_target_exclude_input"
@@ -169,7 +173,8 @@ fn declared_value(name: &str) -> Meta {
         | "emit_heldout_repetitions"
         | "emit_target_alt"
         | "repetition_stack"
-        | "skip_nan_samples" => Meta::Bool(false),
+        | "skip_nan_samples"
+        | "paired_trajectory" => Meta::Bool(false),
         "acceleration" => Meta::Float(2.0),
         "peak_velocity" | "venc" | "final_time" | "f_const" | "smoothness" => Meta::Float(1.0),
         "nu" => Meta::Float(0.01),
@@ -182,40 +187,10 @@ fn declared_value(name: &str) -> Meta {
 
 #[test]
 fn every_registered_family_builds_from_exactly_its_required_options() {
-    for name in super::family::names() {
-        let given: Vec<(String, Meta)> = super::family::declared(name)
-            .unwrap()
-            .iter()
-            .filter(|(_, required)| *required)
-            .map(|(n, _)| ((*n).to_owned(), declared_value(n)))
-            .collect();
+    for (name, _) in super::sources::listing() {
+        let given = required_given(name);
         if let Err(e) = super::family::parse(name, &given) {
             panic!("{name} refused its declared options: {e}");
         }
-    }
-}
-
-#[test]
-fn fastmri_composable_reads_its_three_plan_axes() {
-    let mut given: Vec<(String, Meta)> = super::family::declared("universal_fastmri_h5")
-        .unwrap()
-        .iter()
-        .filter(|(_, required)| *required)
-        .map(|(n, _)| ((*n).to_owned(), declared_value(n)))
-        .collect();
-    given.retain(|(n, _)| n != "coil_processing_mode");
-    given.push((
-        "coil_processing_mode".to_owned(),
-        Meta::Str("composable".into()),
-    ));
-    for (axis, value) in [
-        ("coil_combine", "sense"),
-        ("coil_domain", "kspace"),
-        ("coil_channels", "magnitude"),
-    ] {
-        given.push((axis.to_owned(), Meta::Str(value.into())));
-    }
-    if let Err(e) = super::family::parse("universal_fastmri_h5", &given) {
-        panic!("composable fastMRI refused its plan axes: {e}");
     }
 }

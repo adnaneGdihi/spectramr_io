@@ -9,11 +9,20 @@
 //! so every kernel is fork-safe. Inputs are slices; outputs are caller-owned slices; no kernel
 //! allocates more than its stated peak (in each module doc).
 
+pub mod axis;
+pub mod cat;
 pub mod crop_or_pad;
+pub mod elem;
 pub mod elementwise;
+pub mod exact;
 pub mod fill;
 pub mod gather;
+pub mod log1p;
+pub mod log1p64;
+mod log1p64_dd;
+mod log1p64_tables;
 pub mod pad;
+pub mod pairs;
 pub mod permute;
 pub mod reduce;
 pub mod stack;
@@ -22,6 +31,18 @@ pub mod stack;
 mod tests;
 #[cfg(test)]
 mod tests_box;
+#[cfg(test)]
+mod tests_exact;
+#[cfg(test)]
+mod tests_exact_cases;
+#[cfg(test)]
+mod tests_gather_fold;
+#[cfg(test)]
+mod tests_log1p64;
+#[cfg(test)]
+mod tests_log1p64_cases;
+#[cfg(test)]
+mod tests_permute;
 #[cfg(test)]
 mod tests_reduce;
 
@@ -40,14 +61,20 @@ pub trait Real:
     + 'static
 {
     const ZERO: Self;
+    const ONE: Self;
     const MAX: Self;
     const LOWEST: Self;
     const INFINITY: Self;
     const NEG_INFINITY: Self;
+    const NAN: Self;
     fn from_f64(v: f64) -> Self;
     fn to_f64(self) -> f64;
     fn is_nan(self) -> bool;
     fn abs(self) -> Self;
+    fn floor(self) -> Self;
+    fn ceil(self) -> Self;
+    /// The fused `self * a + b`.
+    fn mul_add(self, a: Self, b: Self) -> Self;
     fn sqrt(self) -> Self;
     fn exp(self) -> Self;
     fn ln_1p(self) -> Self;
@@ -60,10 +87,12 @@ pub trait Real:
 macro_rules! real {
     ($t:ty) => {
         const ZERO: Self = 0.0;
+        const ONE: Self = 1.0;
         const MAX: Self = <$t>::MAX;
         const LOWEST: Self = <$t>::MIN;
         const INFINITY: Self = <$t>::INFINITY;
         const NEG_INFINITY: Self = <$t>::NEG_INFINITY;
+        const NAN: Self = <$t>::NAN;
         #[inline(always)]
         fn is_nan(self) -> bool {
             <$t>::is_nan(self)
@@ -73,16 +102,24 @@ macro_rules! real {
             <$t>::abs(self)
         }
         #[inline(always)]
+        fn floor(self) -> Self {
+            <$t>::floor(self)
+        }
+        #[inline(always)]
+        fn ceil(self) -> Self {
+            <$t>::ceil(self)
+        }
+        #[inline(always)]
+        fn mul_add(self, a: Self, b: Self) -> Self {
+            <$t>::mul_add(self, a, b)
+        }
+        #[inline(always)]
         fn sqrt(self) -> Self {
             <$t>::sqrt(self)
         }
         #[inline(always)]
         fn exp(self) -> Self {
             <$t>::exp(self)
-        }
-        #[inline(always)]
-        fn ln_1p(self) -> Self {
-            <$t>::ln_1p(self)
         }
         #[inline(always)]
         fn exp_m1(self) -> Self {
@@ -105,14 +142,13 @@ impl Real for f32 {
     fn to_f64(self) -> f64 {
         f64::from(self)
     }
-    /// glibc `hypotf` is the float64 `sqrt(a^2 + b^2)` rounded once; that form vectorises.
+    #[inline(always)]
+    fn ln_1p(self) -> Self {
+        exact::log1pf(self)
+    }
     #[inline(always)]
     fn hypot(a: f32, b: f32) -> f32 {
-        if a.is_infinite() || b.is_infinite() {
-            return f32::INFINITY;
-        }
-        let (a, b) = (f64::from(a), f64::from(b));
-        (a * a + b * b).sqrt() as f32
+        exact::hypotf(a, b)
     }
 }
 
@@ -127,8 +163,12 @@ impl Real for f64 {
         self
     }
     #[inline(always)]
+    fn ln_1p(self) -> Self {
+        exact::log1p(self)
+    }
+    #[inline(always)]
     fn hypot(a: f64, b: f64) -> f64 {
-        a.hypot(b)
+        exact::hypot(a, b)
     }
 }
 

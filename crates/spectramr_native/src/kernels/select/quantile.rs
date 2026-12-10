@@ -1,9 +1,10 @@
 //! The two quantile rules of the data layer, each named for its owner.
 //!
 //! - [`quantile_torch`]: `core/quantile.py::robust_quantile(x, q)` with `dim=None`, i.e.
-//!   `torch.quantile` (torch 2.13, linear) on the flattened input, stride-decimated above
-//!   `max_elems`. The rank `q * (n - 1)` is evaluated in the data dtype, as torch <= 2.13 does
-//!   (2.14 ranks in float64 and this rule then no longer matches it), and the interpolation is
+//!   `torch.quantile` (linear) on the flattened input, stride-decimated above `max_elems`. The
+//!   rank `q * (n - 1)` follows the installed torch: in the data dtype (<= 2.13) or in float64
+//!   after rounding `q` to the data dtype (2.14), as [`set_torch_ranks_in_input_dtype`] was told
+//!   by `core/native_extension.py`. The interpolation is
 //!   torch's CPU `lerp`, which on its AVX2/AVX-512 kernels is fused:
 //!   `fma(w, hi - lo, lo)` for `|w| < 0.5`, else `fma(w - 1, hi - lo, hi)`.
 //! - [`percentile_numpy`]: `np.percentile(values, percentiles)` (method `linear`) as
@@ -15,73 +16,26 @@
 //! Both return NaN when any element is NaN. Equivalence: bitwise, except that when `-0.0` and
 //! `0.0` tie at a selected rank either sign may be returned (the owners leave it unspecified too).
 //! Scratch: `quantile_torch` takes one copy of the (decimated) input, `n` elements;
-//! `percentile_numpy` copies only the histogram buckets that hold its ranks.
+//! `percentile_numpy` copies only the histogram buckets that hold its ranks, and nothing at
+//! percentiles 0 and 100 alone, which one extremum pass answers.
 
 use super::super::super::core::error::{Error, Result};
+use super::super::math::Real;
 use super::bracket::{Bracket, stats_bracketed};
 use super::order::{Ordered, any_nan, stats_at, stats_of};
-
-/// torch's float dtypes, with the dtype-rounded arithmetic the rank rule needs.
-pub trait RankReal: Ordered + std::ops::Sub<Output = Self> {
-    fn of(v: f64) -> Self;
-    fn to_f64(self) -> f64;
-    fn floor(self) -> Self;
-    fn ceil(self) -> Self;
-    fn fma(self, a: Self, b: Self) -> Self;
-    fn mul(self, b: Self) -> Self;
-    fn abs(self) -> Self;
-    const NAN: Self;
-}
-
-macro_rules! real {
-    ($t:ty) => {
-        impl RankReal for $t {
-            #[inline]
-            fn of(v: f64) -> Self {
-                v as $t
-            }
-            #[inline]
-            fn to_f64(self) -> f64 {
-                self as f64
-            }
-            #[inline]
-            fn floor(self) -> Self {
-                <$t>::floor(self)
-            }
-            #[inline]
-            fn ceil(self) -> Self {
-                <$t>::ceil(self)
-            }
-            #[inline]
-            fn fma(self, a: Self, b: Self) -> Self {
-                <$t>::mul_add(self, a, b)
-            }
-            #[inline]
-            fn mul(self, b: Self) -> Self {
-                self * b
-            }
-            #[inline]
-            fn abs(self) -> Self {
-                <$t>::abs(self)
-            }
-            const NAN: Self = <$t>::NAN;
-        }
-    };
-}
-real!(f32);
-real!(f64);
+use std::sync::atomic::{AtomicU8, Ordering as AtomicOrdering};
 
 /// torch's `QUANTILE_MAX_ELEMS` (`core/quantile.py`), the default decimation threshold.
 pub const QUANTILE_MAX_ELEMS: usize = 1 << 24;
 
 /// torch's CPU `lerp(lo, hi, w)` (fused form).
 #[inline]
-pub fn lerp_torch<T: RankReal>(lo: T, hi: T, w: T) -> T {
+pub fn lerp_torch<T: Real>(lo: T, hi: T, w: T) -> T {
     let d = hi - lo;
-    if w.abs() < T::of(0.5) {
-        w.fma(d, lo)
+    if w.abs() < T::from_f64(0.5) {
+        w.mul_add(d, lo)
     } else {
-        (w - T::of(1.0)).fma(d, hi)
+        (w - T::ONE).mul_add(d, hi)
     }
 }
 
@@ -111,16 +65,59 @@ fn check_quantile(n: usize, q: f64, max_elems: usize) -> Result<()> {
     Ok(())
 }
 
-/// The two ranks and the weight of `robust_quantile` over `m` elements: the rank is computed in
-/// the data dtype, `f32(q) * f32(m - 1)`, exact for `m - 1 < 2^24`.
-fn ranks_of<T: RankReal>(q: f64, m: usize) -> (usize, usize, T) {
-    let pos = T::of(q).mul(T::of((m - 1) as f64));
+const RANK_UNSET: u8 = 0;
+const RANK_IN_DTYPE: u8 = 1;
+const RANK_IN_F64: u8 = 2;
+/// How the installed torch ranks. `core/native_extension.py` sets it at import from
+/// `core/quantile.py::_torch_ranks_in_input_dtype`, the owner of that fact; the extension never
+/// imports torch itself (it must load under address-space caps where libtorch cannot).
+static RANK_RULE: AtomicU8 = AtomicU8::new(RANK_UNSET);
+
+/// Record whether torch ranks in the data dtype (<= 2.13) or in float64 (2.14).
+pub fn set_torch_ranks_in_input_dtype(in_dtype: bool) {
+    let rule = if in_dtype { RANK_IN_DTYPE } else { RANK_IN_F64 };
+    RANK_RULE.store(rule, AtomicOrdering::SeqCst);
+}
+
+/// The rule in force: `Some(true)` torch <= 2.13, `Some(false)` 2.14, `None` never set.
+pub fn torch_ranks_in_input_dtype() -> Option<bool> {
+    match RANK_RULE.load(AtomicOrdering::SeqCst) {
+        RANK_IN_DTYPE => Some(true),
+        RANK_IN_F64 => Some(false),
+        _ => None,
+    }
+}
+
+fn rank_rule() -> Result<u8> {
+    match RANK_RULE.load(AtomicOrdering::SeqCst) {
+        // Pure-Rust tests have no torch to ask; they pin the torch <= 2.13 rule.
+        RANK_UNSET if cfg!(test) => Ok(RANK_IN_DTYPE),
+        RANK_UNSET => Err(Error::Value(
+            "quantile rank rule not set: import spectramr.core.native_extension first".into(),
+        )),
+        r => Ok(r),
+    }
+}
+
+/// The two ranks and the weight of `robust_quantile` over `m` elements. torch <= 2.13 ranks in
+/// the data dtype, `f32(q) * f32(m - 1)`; torch 2.14 ranks `f64(f32(q)) * (m - 1)` in float64
+/// and casts the weight to the data dtype.
+fn ranks_of<T: Real>(q: f64, m: usize) -> Result<(usize, usize, T)> {
+    if rank_rule()? == RANK_IN_F64 {
+        let pos = T::from_f64(q).to_f64() * (m - 1) as f64;
+        return Ok((
+            pos.floor() as usize,
+            pos.ceil() as usize,
+            T::from_f64(pos - pos.floor()),
+        ));
+    }
+    let pos = T::from_f64(q) * T::from_f64((m - 1) as f64);
     let (lo, hi) = (pos.floor().to_f64() as usize, pos.ceil().to_f64() as usize);
-    (lo, hi, pos - pos.floor())
+    Ok((lo, hi, pos - pos.floor()))
 }
 
 /// `robust_quantile(x, q, max_elems=max_elems)`; `scratch` holds `decimated_len(x.len(), max_elems)`.
-pub fn quantile_torch<T: RankReal>(
+pub fn quantile_torch<T: Real + Ordered>(
     x: &[T],
     q: f64,
     max_elems: usize,
@@ -145,7 +142,7 @@ pub fn quantile_torch<T: RankReal>(
     if any_nan(scratch) {
         return Ok(T::NAN);
     }
-    let (lo_i, hi_i, w) = ranks_of::<T>(q, m);
+    let (lo_i, hi_i, w) = ranks_of::<T>(q, m)?;
     let mut v = [scratch[0]; 2];
     if lo_i == hi_i {
         stats_at(scratch, &[lo_i], &mut v[..1]);
@@ -159,7 +156,7 @@ pub fn quantile_torch<T: RankReal>(
 /// [`quantile_torch`] without copying `x` when it is not decimated (`x.len() <= max_elems`): the
 /// two ranks are bracketed and selected in one threaded read ([`stats_bracketed`]); bitwise the
 /// same value at any thread count. A decimated `x` takes the copying path (`max_elems` elements).
-pub fn quantile_torch_threads<T: RankReal>(
+pub fn quantile_torch_threads<T: Real + Ordered>(
     x: &[T],
     q: f64,
     max_elems: usize,
@@ -170,7 +167,7 @@ pub fn quantile_torch_threads<T: RankReal>(
         let mut scratch = vec![x[0]; decimated_len(x.len(), max_elems)];
         return quantile_torch(x, q, max_elems, &mut scratch);
     }
-    let (lo_i, hi_i, w) = ranks_of::<T>(q, x.len());
+    let (lo_i, hi_i, w) = ranks_of::<T>(q, x.len())?;
     let mut v = [x[0]; 2];
     let ranks: &[usize] = if lo_i == hi_i { &[lo_i] } else { &[lo_i, hi_i] };
     if stats_bracketed(x, ranks, &mut v[..ranks.len()], threads) == Bracket::Nan {
@@ -182,18 +179,51 @@ pub fn quantile_torch_threads<T: RankReal>(
     Ok(lerp_torch(v[0], v[1], w))
 }
 
+/// numpy's `_get_indexes` and `_lerp` weight for percentile `p` of `n` values: floor and floor + 1,
+/// both the last index at or above `n - 1` (weight `virtual + 1`), both 0 below 0.
+fn index_numpy(n: usize, p: f64) -> (usize, usize, f64) {
+    let last = (n - 1) as f64;
+    let virt = last * (p / 100.0);
+    if virt >= last {
+        (n - 1, n - 1, virt + 1.0)
+    } else if virt < 0.0 {
+        (0, 0, virt)
+    } else {
+        let f = virt.floor();
+        (f as usize, f as usize + 1, virt - f)
+    }
+}
+
+/// numpy's `_lerp` in float64 from a difference taken in the dtype.
+fn lerp_numpy<T: Real>(a: T, b: T, t: f64) -> f64 {
+    let diff = (b - a).to_f64();
+    if t >= 0.5 {
+        b.to_f64() - diff * (1.0 - t)
+    } else {
+        a.to_f64() + diff * t
+    }
+}
+
 /// `np.percentile(values, percentiles)` (linear) into `out` (float64, one per percentile).
-/// `values` is read, not reordered ([`stats_of`]).
-pub fn percentile_numpy<T: RankReal>(
+/// `values` is read, not reordered. Percentiles 0 and 100 alone take one extremum pass
+/// ([`percentile_ends`]), the rest the select ([`percentile_select`]); bitwise the same.
+pub fn percentile_numpy<T: Real + Ordered>(
     values: &[T],
     percentiles: &[f64],
     out: &mut [f64],
 ) -> Result<()> {
-    let n = values.len();
+    check_percentile(values.len(), percentiles, out.len())?;
+    if !percentile_ends(values, percentiles, out) {
+        percentile_select(values, percentiles, out);
+    }
+    Ok(())
+}
+
+fn check_percentile(n: usize, percentiles: &[f64], out: usize) -> Result<()> {
     if n == 0 {
         return Err(Error::Value("percentile of an empty array".into()));
     }
-    if out.len() != percentiles.len() {
+    if out != percentiles.len() {
         return Err(Error::Value(
             "percentile: out must match percentiles".into(),
         ));
@@ -203,31 +233,50 @@ pub fn percentile_numpy<T: RankReal>(
             "Percentiles must be in the range [0, 100]".into(),
         ));
     }
+    Ok(())
+}
+
+/// Percentiles 0 and 100 from [`min_max_by`](super::min_max_by): their ranks are 0, 1 and
+/// `n - 1`, and rank 1 enters only at p = 0, with weight 0, as `(b - a) * 0`. For every `b` in
+/// `[min, max]` that is `+0` once `max - min` is finite in the dtype (rounding is monotone), so the
+/// minimum stands in for rank 1 exactly; a tied zero's sign is erased by the `+ 0` (p = 0, `n > 1`)
+/// and by `b - (b - b) * (1 - t)` (p = 100). Declines on NaN or a non-finite range.
+pub(super) fn percentile_ends<T: Real + Ordered>(
+    values: &[T],
+    percentiles: &[f64],
+    out: &mut [f64],
+) -> bool {
+    if !percentiles.iter().all(|&p| p == 0.0 || p == 100.0) {
+        return false;
+    }
+    let Some((lo, hi)) = super::min_max_by(values, |v| v) else {
+        return false;
+    };
+    if !(hi - lo).to_f64().is_finite() {
+        return false;
+    }
+    let last = values.len() - 1;
+    let at = |k: usize| if k == last { hi } else { lo };
+    for (o, &p) in out.iter_mut().zip(percentiles) {
+        let (prev, next, t) = index_numpy(values.len(), p);
+        *o = lerp_numpy(at(prev), at(next), t);
+    }
+    true
+}
+
+/// [`percentile_numpy`] by the select ([`stats_of`]) at every rank; arguments already checked.
+pub(super) fn percentile_select<T: Real + Ordered>(
+    values: &[T],
+    percentiles: &[f64],
+    out: &mut [f64],
+) {
     if any_nan(values) {
         out.fill(f64::NAN);
-        return Ok(());
+        return;
     }
-    // `_get_indexes`: floor and floor + 1, both -1 (the last index) at or above n - 1, both 0 below 0.
-    let last = (n - 1) as f64;
     let plan: Vec<(usize, usize, f64)> = percentiles
         .iter()
-        .map(|p| {
-            let virt = last * (p / 100.0);
-            let (prev, gamma_base) = if virt >= last {
-                (n - 1, -1.0)
-            } else if virt < 0.0 {
-                (0, 0.0)
-            } else {
-                let f = virt.floor();
-                (f as usize, f)
-            };
-            let next = if virt >= last || virt < 0.0 {
-                prev
-            } else {
-                prev + 1
-            };
-            (prev, next, virt - gamma_base)
-        })
+        .map(|&p| index_numpy(values.len(), p))
         .collect();
     let mut ranks: Vec<usize> = plan.iter().flat_map(|&(a, b, _)| [a, b]).collect();
     ranks.sort_unstable();
@@ -236,13 +285,6 @@ pub fn percentile_numpy<T: RankReal>(
     stats_of(values, &ranks, &mut stats);
     let at = |k: usize| stats[ranks.partition_point(|&r| r < k)];
     for (o, &(prev, next, t)) in out.iter_mut().zip(&plan) {
-        let (a, b) = (at(prev), at(next));
-        let diff = (b - a).to_f64();
-        *o = if t >= 0.5 {
-            b.to_f64() - diff * (1.0 - t)
-        } else {
-            a.to_f64() + diff * t
-        };
+        *o = lerp_numpy(at(prev), at(next), t);
     }
-    Ok(())
 }

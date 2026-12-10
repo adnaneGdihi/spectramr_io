@@ -3,8 +3,8 @@
 //! (`hardware_warp_commutator.py::evaluate_polynomial_{gradients,hessians}`), the field
 //! `v = sum_blocks sum_b c_b grad_b` (`HarmonicGradientBasis.synthesize`), the six fixed-point
 //! iterations `x <- r - v(x)` and `det(I + sum c_b H_b)`. The blocks (exponents and polynomial
-//! coefficients) are the owner's basis, built once at construction from the artefact by the
-//! owner's code (its SVD null space and QR are not unique, so they are not recomputed here).
+//! coefficients) are built once at construction by `harmonic_basis.rs` from the owner's SVD null
+//! space (the owner's MKL QR is node-dependent).
 //! Equivalence: the owner's products and sums in float64, but its `matmul`/`einsum` sum in their
 //! own order, so a point agrees to a few float64 ulps, far below the float32 sampling grid. The
 //! powers `p[a] ** e` are taken once per point evaluation (the same `pow` values every monomial

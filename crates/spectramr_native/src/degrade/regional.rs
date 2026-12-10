@@ -28,6 +28,12 @@ use super::{Applied, C32, Ctx};
 
 const AXIS: &str = "local_intermittent_motion";
 
+super::op::numbers!(Complex LocalIntermittent = "local_intermittent_motion" by local_intermittent {
+    peak_mm = 10.0,
+    max_block_fraction = 0.3,
+    tr_s = 0.5,
+});
+
 /// `((2 f_i - centre) / semi)²` along one axis of `n` from the draws `u_centre`, `u_semi`; an
 /// axis of one pixel does not bound the region.
 fn axis_term(n: usize, u_centre: f32, u_semi: f32) -> Vec<f32> {
@@ -50,10 +56,8 @@ fn axis_term(n: usize, u_centre: f32, u_semi: f32) -> Vec<f32> {
         .collect()
 }
 
-pub(super) fn local_intermittent(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let peak_mm = ctx.opt("peak_mm", 10.0)?;
-    let frac = ctx.opt("max_block_fraction", 0.3)?;
-    let tr = ctx.opt("tr_s", 0.5)?;
+fn local_intermittent(o: &LocalIntermittent, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (peak_mm, frac, tr) = (o.peak_mm, o.max_block_fraction, o.tr_s);
     if peak_mm.is_nan() || peak_mm < 0.0 {
         return Err(Error::Value(format!(
             "{AXIS}: peak_mm must be >= 0; got {peak_mm}"

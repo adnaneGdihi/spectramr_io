@@ -43,6 +43,14 @@ pub const UNIVERSAL_NIFTI: Planned = Planned {
             "file_format",
             "a {value} file under io_strategy='nifti' (only .nii and .nii.gz are read)",
         ),
+        (
+            "dicom_files",
+            "DICOM files under dataset_type={value} (dataset_type 'dicom' reads them)",
+        ),
+        (
+            "nifti_files",
+            "NIfTI files under dataset_type='dicom' (dataset_type 'nifti' reads them)",
+        ),
     ],
 };
 
@@ -143,17 +151,6 @@ pub const CONTRAST_AWARE_PAIRED: Planned = Planned {
             "a {value} file (only .nii and .nii.gz are read)",
         ),
     ],
-};
-
-/// `BartKspaceDataset` (`bart_kspace`): the non-Cartesian recon is a NUFFT adjoint (golden-angle
-/// trajectory, density compensation), and the library has no non-uniform FFT.
-pub const BART: Planned = Planned {
-    class: "BartKspaceDataset",
-    owner: "bart_dataset.py",
-    options: &[(
-        "sampling",
-        "sampling={value} (its recon is a non-uniform FFT adjoint, which the plane lacks)",
-    )],
 };
 
 /// `UnpairedDomainDataset` (`unpaired_domain`): the plane reads the `nifti` loader only.

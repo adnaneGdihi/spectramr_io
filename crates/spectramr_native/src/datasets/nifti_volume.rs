@@ -1,5 +1,5 @@
-//! The item of `UniversalMRIDataset` on its `nifti` strategy (`NiftiStrategy.load`, then
-//! `FastMRISubjectBuilder.build` with coil mode `none`): the `nifti` and `nifti_paired` routes.
+//! The NIfTI read of `NiftiStrategy.load`, as `UniversalMRIDataset` holds it on its `nifti` and
+//! `nifti_paired` routes (its item is `universal_image::item`).
 //!
 //! - Read: the NIfTI reader (`core::nifti_source`) with the entry's slice as `(Ellipsis, k)` on
 //!   the last on-disk axis, so a slice item decodes that run only; a paired entry reads its
@@ -9,8 +9,7 @@
 //! - Layout, the owner's: `(X, Y)` -> `(1, X, Y, 1)`; `(X, Y, Z)` -> `(1, X, Y, Z)`, or after a
 //!   slice `(X, Y, C)` -> `(C, X, Y, 1)`; `(X, Y, Z, C)` -> `(C, X, Y, Z)`. A slice of a 4-D file
 //!   indexes its last axis `C`, not `Z` (the owner's). Rank 5 and above is refused by name.
-//! - Affines: the primary's header affine; the target keeps its own when `np.allclose` to it,
-//!   else takes the primary's (`_enforce_consistent_affines`).
+//! - Affine: the header's.
 //!
 //! `BidsPairedDataset` (family `bids_paired`) and `FieldRefDataset` (`field_ref`) read the same
 //! way, whole, with the identity affine on every image (the owners pass none);
@@ -26,13 +25,14 @@ use super::super::core::geometry::Affine;
 use super::super::core::half::F16;
 use super::super::core::nifti_data::Opened;
 use super::super::core::reader::Reader;
+use super::super::core::refusal::Refusal;
 use super::super::core::select::{Ax, Form, Selector};
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
 use super::family::{Family, Key};
 use super::held::held_permuted;
 use super::index::Entry;
-use super::item::{Item, Link};
+use super::item::Item;
 use super::nifti_shapes::{Shape, bssfp_map, bssfp_stack, series};
 use super::options::Options;
 use super::steps::stamp;
@@ -96,12 +96,15 @@ fn layout(disk: &[usize], sliced: bool) -> Result<([usize; 4], Vec<usize>)> {
             )));
         }
         _ => {
-            return Err(Error::Unsupported(format!(
-                "plane UniversalMRIDataset: a {}-D NIfTI read (shape {disk:?}) is not ported yet \
-                 (data/datasets/universal_dataset.py serves its first row); see the port table \
-                 in native/README.md.",
-                disk.len()
-            )));
+            return Err(Refusal::unserved(
+                "UniversalMRIDataset",
+                format!(
+                    "a {}-D NIfTI read (shape {disk:?}) is not ported yet \
+                     (data/datasets/universal_dataset.py serves its first row)",
+                    disk.len()
+                ),
+            )
+            .into());
         }
     })
 }
@@ -121,71 +124,11 @@ pub(super) fn volume(
     Ok((out, affine))
 }
 
-/// `np.allclose(a, b)`: `|a - b| <= 1e-8 + 1e-5 * |b|` everywhere.
-fn allclose(a: &Affine, b: &Affine) -> bool {
-    a.iter()
-        .flatten()
-        .zip(b.iter().flatten())
-        .all(|(x, y)| (x - y).abs() <= 1e-8 + 1e-5 * y.abs())
-}
-
-/// `UniversalMRIDataset` on `nifti`: the precision plan.
-pub struct UniversalNifti {
-    plan: PrecisionPlan,
-}
-
-impl Family for UniversalNifti {
-    fn parse(o: &Options<'_>) -> Result<Self> {
-        Ok(UniversalNifti {
-            plan: o.precision()?,
-        })
-    }
-
-    fn item(&self, _i: usize, e: &Entry, _key: &Key) -> Result<Item> {
-        let volume = super::universal_dicom::volume;
-        let (x, affine) = volume(&e.path, e.slice, &self.plan)?;
-        let scale = Meta::Floats {
-            shape: Vec::new(),
-            values: vec![1.0],
-            f32: true,
-        };
-        let image = Image::new(x, Some(affine), Kind::Scalar, Domain::Image)?;
-        let mut slots = vec![
-            ("kspace_scale".to_owned(), Slot::Meta(scale)),
-            ("image".to_owned(), Slot::Image(image)),
-        ];
-        let mut links = vec![
-            Link::shared("kspace", "image"),
-            Link::same("input", "image"),
-        ];
-        match e.links.iter().find(|(r, _)| r == "target") {
-            Some((_, path)) => {
-                let (t, own) = volume(path, e.slice, &self.plan)?;
-                let a = if allclose(&own, &affine) { own } else { affine };
-                let target = Image::new(t, Some(a), Kind::Scalar, Domain::Image)?;
-                slots.push(("target".to_owned(), Slot::Image(target)));
-            }
-            None => links.push(Link::shared("target", "image")),
-        }
-        let mut order: Vec<String> = ["kspace_scale", "image", "kspace", "input", "target"]
-            .map(String::from)
-            .to_vec();
-        stamp(&mut slots, &mut order, &e.meta);
-        Ok(Item {
-            subject: Subject::new(slots)?,
-            links,
-            order,
-            plain: Vec::new(),
-            notes: Vec::new(),
-        })
-    }
-}
-
 /// `BidsPairedDataset`, `FieldRefDataset`, `OracleBssfpDataset`, `FMRIBoldSeriesDataset`: whole
 /// NIfTI images with the identity affine, `input` the entry's file, then each link as the image of
 /// its role in link order; without a `target` link the target is a copy of the input
-/// (`anatomy.clone()`). The family name picks the owner's image shape (`nifti_shapes::Shape`).
-///
+/// (`anatomy.clone()`). The `volume` kind's `layout` picks the owner's image shape
+/// (`nifti_shapes::Shape`).
 pub struct NiftiImages {
     plan: PrecisionPlan,
     shape: Shape,
@@ -286,13 +229,13 @@ impl NiftiImages {
 
 impl Family for NiftiImages {
     fn parse(o: &Options<'_>) -> Result<Self> {
-        let contrast = match o.family() {
-            "contrast_aware_paired" => Some(o.flag("skip_nan_samples")?),
-            _ => None,
-        };
+        let layout = o.text("layout")?;
+        let contrast = (layout == "contrast")
+            .then(|| o.flag("skip_nan_samples"))
+            .transpose()?;
         Ok(NiftiImages {
             plan: o.precision()?,
-            shape: Shape::of(o.family()),
+            shape: Shape::of(layout),
             contrast,
         })
     }

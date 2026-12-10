@@ -3,7 +3,8 @@
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::super::sample::{Domain, Image, Kind};
-use super::super::stage::{DrawKey, Stage, StageCtx};
+use super::super::stage::Stage;
+use super::super::testkit::ctx;
 use super::bookkeeping::{
     KSpaceToInput, RefuseSpatialAugmentationOfPaddedSlice, StampAcquiredExtent,
 };
@@ -30,19 +31,12 @@ fn complex(c: usize) -> Image<'static> {
     .unwrap()
 }
 
-fn ctx() -> StageCtx {
-    let key = DrawKey {
-        root: "7".into(),
-        pass: 0,
-        sample: "s".into(),
-    };
-    StageCtx::new(Ok(key), 0, 1)
-}
-
 #[test]
 fn the_stamp_is_the_first_images_grid_and_the_guard_refuses_a_moved_one() {
     let mut s = Subject::new(vec![("input".into(), Entry::Image(complex(2)))]).unwrap();
-    StampAcquiredExtent.apply(&mut s, &mut ctx()).unwrap();
+    StampAcquiredExtent
+        .apply(&mut s, &mut ctx(true, 1))
+        .unwrap();
     let (stamp, bool) = s.array("acquired_extent").unwrap();
     assert_eq!(
         (stamp.view::<i64>().unwrap(), bool),
@@ -50,7 +44,7 @@ fn the_stamp_is_the_first_images_grid_and_the_guard_refuses_a_moved_one() {
     );
     assert!(s.wants_sync());
     RefuseSpatialAugmentationOfPaddedSlice
-        .apply(&mut s, &mut ctx())
+        .apply(&mut s, &mut ctx(true, 1))
         .unwrap();
     s.insert_array(
         "acquired_extent",
@@ -58,7 +52,7 @@ fn the_stamp_is_the_first_images_grid_and_the_guard_refuses_a_moved_one() {
         false,
     );
     let e = RefuseSpatialAugmentationOfPaddedSlice
-        .apply(&mut s, &mut ctx())
+        .apply(&mut s, &mut ctx(true, 1))
         .unwrap_err();
     assert!(
         e.to_string()
@@ -74,7 +68,7 @@ fn kspace_to_input_aliases_kspace_and_keeps_an_existing_target() {
         ("target".into(), Entry::Image(complex(1))),
     ])
     .unwrap();
-    KSpaceToInput.apply(&mut s, &mut ctx()).unwrap();
+    KSpaceToInput.apply(&mut s, &mut ctx(true, 1)).unwrap();
     assert_eq!(s.image("input").unwrap().data().shape(), &[2, 2, 4, 1]);
     assert_eq!(s.image("target").unwrap().data().shape(), &[1, 2, 4, 1]);
 }
@@ -86,9 +80,8 @@ fn a_subset_zeroes_dropped_coils_and_publishes_the_keep_mask() {
         rule: Rule::Subset(vec![0, 2]),
         full_reference: true,
         non_coil: vec![],
-        given: None,
     };
-    stage.apply(&mut s, &mut ctx()).unwrap();
+    stage.apply(&mut s, &mut ctx(true, 1)).unwrap();
     let x = s
         .image("input")
         .unwrap()
@@ -100,7 +93,7 @@ fn a_subset_zeroes_dropped_coils_and_publishes_the_keep_mask() {
     let (keep, bool) = s.array("coil_keep").unwrap();
     assert_eq!((keep.view::<u8>().unwrap(), bool), (&[1, 0, 1][..], true));
     assert!(!s.contains("target_full_coil"), "no target, no reference");
-    let e = stage.apply(&mut s, &mut ctx()).unwrap_err();
+    let e = stage.apply(&mut s, &mut ctx(true, 1)).unwrap_err();
     assert!(
         e.to_string().contains("two coil subsets in one chain"),
         "{e}"
@@ -117,9 +110,8 @@ fn dropout_draws_are_keyed_and_respect_min_coils() {
         },
         full_reference: false,
         non_coil: vec![],
-        given: None,
     };
-    let e = stage.apply(&mut s, &mut ctx()).unwrap_err();
+    let e = stage.apply(&mut s, &mut ctx(true, 1)).unwrap_err();
     assert!(
         e.to_string()
             .contains("min_coils=2 is not below the 2 coils"),
