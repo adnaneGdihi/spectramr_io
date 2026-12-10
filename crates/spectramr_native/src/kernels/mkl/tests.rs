@@ -20,11 +20,14 @@ fn data(n: usize, seed: u64) -> Vec<Complex<f32>> {
 }
 
 fn rel(a: &[C64], b: &[C64]) -> f64 {
-    let scale = b.iter().map(|v| v.norm()).fold(0f64, f64::max);
+    let scale = b
+        .iter()
+        .map(|v| crate::kernels::math::exact::cabs(v))
+        .fold(0f64, f64::max);
     let diff = a
         .iter()
         .zip(b)
-        .map(|(x, y)| (x - y).norm())
+        .map(|(x, y)| crate::kernels::math::exact::cabs(x - y))
         .fold(0f64, f64::max);
     diff / scale
 }

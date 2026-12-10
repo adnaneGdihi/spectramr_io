@@ -110,7 +110,7 @@ fn partial_zeroes_the_dead_coils_lines_from_the_first_on() {
                 *b
             };
             assert!(
-                (a - expect).norm() < 1e-4,
+                crate::kernels::math::exact::cabs(a - expect) < 1e-4,
                 "plane {plane} index {i}: {a} vs {expect}"
             );
         }
