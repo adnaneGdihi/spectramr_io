@@ -66,6 +66,17 @@ impl Family for IsmrmrdSource {
         })
     }
 
+    /// Each file's header once, at build: the geometry refusal that needs no sample.
+    fn derive(&self, entries: &mut [Entry]) -> Result<()> {
+        let mut seen = std::collections::HashSet::new();
+        for e in entries.iter().filter(|e| seen.insert(e.path.clone())) {
+            let src = Ismrmrd::open_with(Path::new(&e.path), &Selector::all(), &self.include)?;
+            let (xml, td) = src.header();
+            self.geometry.refuse_factor_on_basis(xml, td, &e.path)?;
+        }
+        Ok(())
+    }
+
     fn item(&self, _i: usize, e: &Entry, _key: &Key) -> Result<Item> {
         self.read(e)
     }

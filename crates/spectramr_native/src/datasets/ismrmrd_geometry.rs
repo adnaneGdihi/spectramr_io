@@ -9,8 +9,9 @@
 //!   which maps a trajectory stored in rad/m onto radians per voxel.
 //!
 //! Under `trajectory_scale: reconspace` the image must be the reconSpace matrix, since the scale
-//! fixes the voxel; any other size is refused by name. Out-of-range coordinates stay the NUFFT
-//! plan's refusal.
+//! fixes the voxel; any other size is refused by name. A header declaring a `kBasisType` stores k
+//! in rad/m, so a numeric scale on it is refused by name at index build (the vf_35 arms' `2*pi`);
+//! out-of-range coordinates stay the NUFFT plan's refusal.
 
 use super::super::core::error::{Error, Result};
 use super::super::core::ismrmrd_matrix::{first_encoded_matrix, first_recon_space, k_columns};
@@ -103,6 +104,26 @@ impl Geometry {
         Ok(Geometry { size, scale })
     }
 
+    /// At index build: a numeric scale on a header declaring a `kBasisType` (k in rad/m), refused
+    /// by name. A Cartesian file (`td` 0) is left to the read's own refusal.
+    pub fn refuse_factor_on_basis(&self, xml: &str, td: usize, path: &str) -> Result<()> {
+        let Scale::Factor(f) = self.scale else {
+            return Ok(());
+        };
+        if td == 0
+            || !k_columns(xml, td)
+                .map_err(|e| Error::Value(format!("{path}: {e}")))?
+                .1
+        {
+            return Ok(());
+        }
+        Err(Error::Value(format!(
+            "ismrmrd: {path} declares a kBasisType, so its k is in rad/m, and trajectory_scale \
+             {f} does not convert it to radians per voxel: declare trajectory_scale \
+             {RECONSPACE:?} and im_size {RECONSPACE:?}"
+        )))
+    }
+
     /// The `[H, W]` and `[c0, c1, s0, s1]` metadata of a file with header `xml` and `td`
     /// trajectory dimensions.
     pub fn resolve(&self, xml: &str, td: usize, path: &str) -> Result<(Meta, Meta)> {
@@ -119,7 +140,7 @@ impl Geometry {
             Size::Encoded => encoded_size(xml)?,
             Size::Recon => recon()?.matrix,
         };
-        let [c0, c1] = k_columns(xml, td).map_err(|e| Error::Value(format!("{path}: {e}")))?;
+        let ([c0, c1], _) = k_columns(xml, td).map_err(|e| Error::Value(format!("{path}: {e}")))?;
         let [s0, s1] = match self.scale {
             Scale::Factor(f) => [f, f],
             Scale::Recon => {

@@ -17,6 +17,11 @@ const SLICE: usize = 3;
 const SHARED: [usize; 5] = [2, 4, 5, 6, 7];
 
 impl Ismrmrd {
+    /// The XML header and the trajectory dimensions, off the head table already parsed.
+    pub fn header(&self) -> (&str, usize) {
+        (&self.xml, self.geom.2)
+    }
+
     /// The distinct `idx.slice` of the kept acquisitions, ascending; refused when one slice's
     /// acquisitions differ in a [`SHARED`] field.
     pub fn slices(&self, path: &str) -> Result<Vec<u16>> {

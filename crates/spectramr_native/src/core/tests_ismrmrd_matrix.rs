@@ -71,13 +71,13 @@ fn the_field_camera_basis_takes_kx_and_ky_from_the_x_and_y_labels() {
         ("kBasisLabels", LABELS),
         ("kBasisMask", MEASURED),
     ]);
-    assert_eq!(k_columns(&measured, 13).unwrap(), [1, 2]);
+    assert_eq!(k_columns(&measured, 13).unwrap(), ([1, 2], true));
     let nominal = header(&[
         ("kBasisType", super::HARMONICS),
         ("kBasisLabels", LABELS),
         ("kBasisMask", NOMINAL),
     ]);
-    assert_eq!(k_columns(&nominal, 8).unwrap(), [1, 2]);
+    assert_eq!(k_columns(&nominal, 8).unwrap(), ([1, 2], true));
     let e = k_columns(&measured, 8).unwrap_err().to_string();
     assert!(
         e.contains("13 masked labels for 8 trajectory dimensions"),
@@ -102,9 +102,9 @@ fn the_slice_geometry_or_no_basis_at_td_2_or_3_takes_columns_0_and_1() {
         ("kBasisType", super::SLICE_GEOMETRY),
         ("kBasisLabels", "Measurement, Phase, Slice"),
     ]);
-    assert_eq!(k_columns(&slice, 3).unwrap(), [0, 1]);
-    assert_eq!(k_columns(&header(&[]), 2).unwrap(), [0, 1]);
-    assert_eq!(k_columns("<ismrmrdHeader/>", 3).unwrap(), [0, 1]);
+    assert_eq!(k_columns(&slice, 3).unwrap(), ([0, 1], true));
+    assert_eq!(k_columns(&header(&[]), 2).unwrap(), ([0, 1], false));
+    assert_eq!(k_columns("<ismrmrdHeader/>", 3).unwrap(), ([0, 1], false));
 }
 
 #[test]

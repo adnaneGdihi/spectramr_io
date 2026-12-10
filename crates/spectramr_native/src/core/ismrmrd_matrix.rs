@@ -133,13 +133,18 @@ fn harmonic_columns(labels: Option<&str>, mask: Option<&str>, td: usize) -> Resu
 /// The trajectory columns holding kx and ky in a file of `td` trajectory dimensions: 0 and 1 for
 /// [`SLICE_GEOMETRY`] or no `kBasisType` at td 2 or 3 (the owner's `traj[..., :2]`), the `X` and
 /// `Y` labels for [`HARMONICS`] (column 0 is the B0 phase term). Anything else is refused by name.
-pub fn k_columns(xml: &str, td: usize) -> Result<[usize; 2]> {
+/// The flag is whether the header declares a `kBasisType`, whose k is stored in rad/m.
+pub fn k_columns(xml: &str, td: usize) -> Result<([usize; 2], bool)> {
     let leaves = leaves(xml)?;
     let strings = trajectory_strings(&leaves);
     let get = |n: &str| strings.iter().find(|(k, _)| *k == n).map(|(_, v)| *v);
-    match get("kBasisType") {
-        None | Some(SLICE_GEOMETRY) if td == 2 || td == 3 => Ok([0, 1]),
-        Some(HARMONICS) => harmonic_columns(get("kBasisLabels"), get("kBasisMask"), td),
+    let basis = get("kBasisType");
+    match basis {
+        None | Some(SLICE_GEOMETRY) if td == 2 || td == 3 => Ok(([0, 1], basis.is_some())),
+        Some(HARMONICS) => Ok((
+            harmonic_columns(get("kBasisLabels"), get("kBasisMask"), td)?,
+            true,
+        )),
         basis => Err(Error::Value(format!(
             "ISMRMRD trajectory of {td} dimensions with kBasisType {basis:?} is not served: \
              which columns hold kx and ky is known for {SLICE_GEOMETRY:?} or none at td 2 or 3, \

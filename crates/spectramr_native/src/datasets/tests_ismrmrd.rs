@@ -160,6 +160,38 @@ fn a_reconspace_scale_on_another_image_size_or_without_a_recon_space_is_refused(
 }
 
 #[test]
+fn a_numeric_scale_on_a_header_declaring_a_k_basis_is_refused_and_reconspace_is_not() {
+    let basis = "<trajectoryDescription><userParameterString><name>kBasisType</name>\
+                 <value>RotatedToSubjectSliceGeometry</value></userParameterString>\
+                 </trajectoryDescription></encoding>";
+    let slice_geometry = KASPER.replace("</encoding>", basis);
+    let vf35 = Geometry {
+        size: Size::Fixed(190, 230),
+        scale: Scale::Factor(std::f64::consts::TAU),
+    };
+    let e = vf35
+        .refuse_factor_on_basis(&slice_geometry, 3, "f.h5")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("f.h5 declares a kBasisType, so its k is in rad/m"),
+        "{e}"
+    );
+    // No basis, a Cartesian file, or a reconspace scale: nothing to refuse at build.
+    assert!(vf35.refuse_factor_on_basis(KASPER, 3, "f.h5").is_ok());
+    assert!(
+        vf35.refuse_factor_on_basis(&slice_geometry, 0, "f.h5")
+            .is_ok()
+    );
+    let g = Geometry {
+        size: Size::Recon,
+        scale: Scale::Recon,
+    };
+    assert!(g.refuse_factor_on_basis(&slice_geometry, 3, "f.h5").is_ok());
+    assert!(g.resolve(&slice_geometry, 3, "f.h5").is_ok());
+}
+
+#[test]
 fn an_unknown_td_is_refused_naming_the_file() {
     let g = Geometry {
         size: Size::Recon,
