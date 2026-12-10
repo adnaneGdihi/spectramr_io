@@ -44,25 +44,27 @@ fn cast<T: Real>(steps: &[Step]) -> Vec<Cast<T>> {
         .collect()
 }
 
-fn run<T: Real>(steps: &[Cast<T>], mut v: T) -> T {
+/// Elements per block of the step pass: each step sweeps the block (in L1) before the next runs.
+const BLOCK: usize = 1024;
+
+/// The steps over one block, one sweep per step. Each sweep is a branch-free loop that
+/// vectorises, and each element still meets the steps in order with the same operations, so the
+/// block is bitwise the per-element sequence (`tests_step_pass.rs`).
+fn steps_block<T: Real>(steps: &[Cast<T>], d: &mut [T]) {
     for s in steps {
-        v = match *s {
-            Cast::Sub(a) => v - a,
-            Cast::Div(a) => v / a,
-            Cast::Mul(a) => v * a,
-            Cast::Add(a) => v + a,
-            Cast::Clamp(lo, hi) => clamp(v, lo, hi),
-            Cast::Clip(lo, hi) => {
+        match *s {
+            Cast::Sub(a) => d.iter_mut().for_each(|v| *v = *v - a),
+            Cast::Div(a) => d.iter_mut().for_each(|v| *v = *v / a),
+            Cast::Mul(a) => d.iter_mut().for_each(|v| *v = *v * a),
+            Cast::Add(a) => d.iter_mut().for_each(|v| *v = *v + a),
+            Cast::Clamp(lo, hi) => d.iter_mut().for_each(|v| *v = clamp(*v, lo, hi)),
+            Cast::Clip(lo, hi) if lo.is_nan() || hi.is_nan() => d.fill(T::from_f64(f64::NAN)),
+            Cast::Clip(lo, hi) => d.iter_mut().for_each(|v| {
                 let f = v.to_f64();
-                T::from_f64(if f.is_nan() || lo.is_nan() || hi.is_nan() {
-                    f64::NAN
-                } else {
-                    f.max(lo).min(hi)
-                })
-            }
-        };
+                *v = T::from_f64(if f.is_nan() { f } else { f.max(lo).min(hi) });
+            }),
+        }
     }
-    v
 }
 
 /// `out[i] = steps(x[i])`.
@@ -70,7 +72,10 @@ pub fn apply<T: Real>(x: &[T], out: &mut [T], steps: &[Step], threads: usize) ->
     let c = cast::<T>(steps);
     let n = scoped_par::threads_for(std::mem::size_of_val(out), threads);
     map_chunks(x, out, n, |s, d| {
-        d.iter_mut().zip(s).for_each(|(d, &s)| *d = run(&c, s))
+        for (s, d) in s.chunks(BLOCK).zip(d.chunks_mut(BLOCK)) {
+            d.copy_from_slice(s);
+            steps_block(&c, d);
+        }
     })
 }
 
@@ -79,7 +84,7 @@ pub fn apply_inplace<T: Real>(x: &mut [T], steps: &[Step], threads: usize) -> Re
     let c = cast::<T>(steps);
     let n = scoped_par::threads_for(std::mem::size_of_val(x), threads);
     scoped_par::try_for_each_run(x, CHUNK, n, |_, run_| -> Result<()> {
-        run_.iter_mut().for_each(|v| *v = run(&c, *v));
+        run_.chunks_mut(BLOCK).for_each(|d| steps_block(&c, d));
         Ok(())
     })
 }
