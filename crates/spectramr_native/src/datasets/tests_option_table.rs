@@ -198,6 +198,9 @@ fn the_headed_rows_are_pinned_and_fastmris_aliases_list_the_same_options() {
             ("volume", "ConcatRole"),
             ("m4raw_group", "RepetitionAverage"),
             ("png_paired", "FixedScale"),
+            ("bart_kspace", "CoilCombineTransform"),
+            ("bart_kspace", "SlabToChannel"),
+            ("bart_kspace", "DoubleAngleB1"),
             ("fmri_volume", "CentredFit"),
         ],
         "update this test: the rows declaring a head changed"

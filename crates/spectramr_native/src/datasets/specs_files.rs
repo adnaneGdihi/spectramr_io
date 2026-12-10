@@ -77,6 +77,54 @@ pub const CINE: Spec = Spec {
     ],
 };
 
+/// The field `bart_kspace` stamps for `DoubleAngleB1`: `[flip count, flip channel stride]`.
+pub const BART_FLIP_LAYOUT: &str = "bart_flip_layout";
+
+/// `BartKspaceDataset`'s Cartesian recon: the coil stage's raw image-domain RSS of `input`
+/// `(coil, H, W, L)` (kept uncast, so the B1 map reads the recon's precision), the `L` leading
+/// roles moved to channels, then the double-angle B1 map from flips 0 and 1.
+pub const BART_KSPACE_HEAD: &[Head] = &[
+    Head {
+        stage: "CoilCombineTransform",
+        options: &[("precision_mode", "precision"), ("compute", "compute")],
+        fixed: &[
+            ("keys", Fixed::Texts(&["input"])),
+            ("image_key", Fixed::Text("image")),
+            ("real_input", Fixed::Text("odd_channels_are_magnitudes")),
+            ("mount", Fixed::Text("head")),
+            ("precision", Fixed::Text("plan")),
+            ("method", Fixed::Text("composable")),
+            ("combine", Fixed::Text("rss")),
+            ("domain", Fixed::Text("image")),
+            ("channels", Fixed::Text("complex")),
+            ("pairing", Fixed::Text("slice_interleave")),
+        ],
+        per_arm: &[],
+        member: None,
+    },
+    Head {
+        stage: "SlabToChannel",
+        options: &[],
+        fixed: &[
+            ("include", Fixed::Texts(&["input"])),
+            ("flatten_when", Fixed::Text("depth_above_one")),
+        ],
+        per_arm: &[],
+        member: None,
+    },
+    Head {
+        stage: "DoubleAngleB1",
+        options: &[("flip_deg", "b1_nominal_flip_deg")],
+        fixed: &[
+            ("key", Fixed::Text("input")),
+            ("output", Fixed::Text("b1_map")),
+            ("layout", Fixed::Text(BART_FLIP_LAYOUT)),
+        ],
+        per_arm: &[],
+        member: None,
+    },
+];
+
 pub const BART_KSPACE: Spec = Spec {
     name: "bart_kspace",
     options: &[
