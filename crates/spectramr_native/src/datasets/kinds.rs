@@ -1,5 +1,5 @@
-//! Source kinds that serve several of the old sources (step C9): `volume` (the six NIfTI owners,
-//! already one reader, and the quantitative maps, M9b) and `m4raw_group` (the four M4Raw routes). A kind has one `Spec`, the union
+//! Source kinds that serve several of the old sources (step C9): `volume` (`kinds_volume`: the
+//! whole-file readers) and `m4raw_group` (the four M4Raw routes). A kind has one `Spec`, the union
 //! of its members' options plus the option that picks the member (`By::option`); each `Member`
 //! lists the options it reads, in its old source's order, and which of them it requires. An old
 //! source name is an `Alias`: the kind's options under the old name, the member fixed, and the old
@@ -17,9 +17,6 @@ use super::family::{Family, Planned};
 use super::options::{Options, value};
 use super::specs_files::VOLUME_OPTIONS;
 use super::specs_m4raw::M4RAW_GROUP_OPTIONS;
-use super::{
-    nifti_volume::NiftiImages, quantitative::Quantitative, universal_image::UniversalNifti,
-};
 
 pub type Build = fn(&Options<'_>) -> Result<Box<dyn Family>>;
 
@@ -50,9 +47,9 @@ pub struct Alias {
     pub planned: Option<&'static Planned>,
 }
 
-type Reads = &'static [(&'static str, bool)];
+pub(super) type Reads = &'static [(&'static str, bool)];
 
-const fn member(value: &'static str, build: Build, options: Reads) -> Member {
+pub(super) const fn member(value: &'static str, build: Build, options: Reads) -> Member {
     Member {
         value,
         build,
@@ -60,30 +57,7 @@ const fn member(value: &'static str, build: Build, options: Reads) -> Member {
     }
 }
 
-const PC: Reads = &[("precision", true), ("compute", true)];
-const CONTRAST: Reads = &[
-    ("skip_nan_samples", true),
-    ("precision", true),
-    ("compute", true),
-];
-const MAPS: Reads = &[
-    ("target_maps", true),
-    ("units", true),
-    ("precision", true),
-    ("compute", true),
-];
-
-pub static VOLUME: By = By {
-    option: "layout",
-    members: &[
-        member("universal", build::<UniversalNifti>, PC),
-        member("images", build::<NiftiImages>, PC),
-        member("contrast", build::<NiftiImages>, CONTRAST),
-        member("bssfp", build::<NiftiImages>, PC),
-        member("series", build::<NiftiImages>, PC),
-        member("maps", build::<Quantitative>, MAPS),
-    ],
-};
+pub(super) const PC: Reads = &[("precision", true), ("compute", true)];
 
 const REPETITIONS: &[(&str, bool)] = &[
     ("substitute_unreadable_groups", false),
@@ -151,6 +125,9 @@ aliases! {
         Some(&p::CONTRAST_AWARE_PAIRED);
     "fmri_bold_series" => "volume": "series", VOLUME_OPTIONS, Some(&p::FMRI_BOLD_SERIES);
     "quantitative" => "volume": "maps", VOLUME_OPTIONS, None;
+    "cine" => "volume": "frames", VOLUME_OPTIONS, None;
+    "fmri_volume" => "volume": "fmri", VOLUME_OPTIONS, Some(&p::CORTICAL_SURFACE);
+    "unpaired_domain" => "volume": "unpaired", VOLUME_OPTIONS, Some(&p::UNPAIRED_DOMAIN);
     "m4raw_repetition" => "m4raw_group": "repetitions", M4RAW_GROUP_OPTIONS, Some(&p::M4RAW);
     "m4raw_triplet" => "m4raw_group": "contrasts", M4RAW_GROUP_OPTIONS, None;
     "m4raw_repetition_triplet" => "m4raw_group": "repetitions_x_contrasts", M4RAW_GROUP_OPTIONS,

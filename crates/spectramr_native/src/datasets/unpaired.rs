@@ -1,4 +1,5 @@
-//! `UnpairedDomainDataset` (`unpaired_domain_pair.py`, family `unpaired_domain`): domain A is the
+//! `UnpairedDomainDataset` (`unpaired_domain_pair.py`), member `unpaired` of the `volume` kind
+//! (old name `unpaired_domain`): domain A is the
 //! entries of group `a` (each record's primary volume), domain B those of group `b` (each record's
 //! target volume), A before B, both pools built by the owner's `_build_pools` in the shell. Item
 //! `i` walks A from `i % len(A)`; per attempt it reads A, draws one B uniformly and reads it,

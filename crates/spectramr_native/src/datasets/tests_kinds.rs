@@ -70,6 +70,9 @@ fn an_old_name_maps_to_its_kind_and_member() {
         ("contrast_aware_paired", "volume", "contrast"),
         ("fmri_bold_series", "volume", "series"),
         ("quantitative", "volume", "maps"),
+        ("cine", "volume", "frames"),
+        ("fmri_volume", "volume", "fmri"),
+        ("unpaired_domain", "volume", "unpaired"),
         ("m4raw_repetition", "m4raw_group", "repetitions"),
         ("m4raw_triplet", "m4raw_group", "contrasts"),
         (
