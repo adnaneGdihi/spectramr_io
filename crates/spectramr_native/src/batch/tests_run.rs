@@ -79,13 +79,23 @@ fn a_batch_lifts_under_one_enter_then_runs_then_finishes_in_order() {
 }
 
 #[test]
-fn a_failed_lift_stops_the_lifts_and_runs_no_chain() {
+fn a_failed_lift_stops_the_lifts_runs_the_earlier_chains_and_raises() {
     let f = Fake {
         fail_lift: Some(1),
         ..Fake::default()
     };
     assert_eq!(batch(&f, &[0, 1, 2]), Err(E("lift 1".into())));
-    assert_eq!(f.log(), ["enter", "lift 0", "lift 1", "leave"]);
+    assert_eq!(f.log(), ["enter", "lift 0", "lift 1", "leave", "run 0"]);
+}
+
+#[test]
+fn an_earlier_failing_chain_wins_over_a_later_failing_lift() {
+    let f = Fake {
+        fail_lift: Some(1),
+        fail_run: Some(0),
+        ..Fake::default()
+    };
+    assert_eq!(batch(&f, &[0, 1, 2]), Err(E("run 0".into())));
 }
 
 #[test]

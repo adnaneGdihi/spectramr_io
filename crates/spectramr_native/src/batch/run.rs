@@ -69,15 +69,25 @@ pub trait ItemPath: Send + Sync {
     fn finish(&self, idx: &[usize], hosts: Vec<Self::Host<'_>>) -> Result<Self::Out, Self::Err>;
 }
 
-/// The batch of samples `idx`: lift each, run each chain, finish (see the module doc).
+/// The batch of samples `idx`: lift each, run each chain, finish (see the module doc). The error
+/// is the first failing sample's in index order, whichever step failed: lifts stop at the first
+/// failing one, and the chains of the samples before it still run.
 pub fn batch<P: ItemPath>(path: &P, idx: &[usize]) -> Result<P::Out, P::Err> {
-    let mut hosts = path.enter(|| {
-        idx.iter()
-            .map(|&i| path.lift(i))
-            .collect::<Result<Vec<_>, _>>()
-    })?;
+    let mut hosts = Vec::with_capacity(idx.len());
+    let lift_error = path.enter(|| {
+        for &i in idx {
+            match path.lift(i) {
+                Ok(host) => hosts.push(host),
+                Err(e) => return Some(e),
+            }
+        }
+        None
+    });
     for (&i, host) in idx.iter().zip(hosts.iter_mut()) {
         path.run(i, host)?;
     }
-    path.finish(idx, hosts)
+    match lift_error {
+        Some(e) => Err(e),
+        None => path.finish(idx, hosts),
+    }
 }

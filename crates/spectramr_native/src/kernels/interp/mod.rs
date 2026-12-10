@@ -37,7 +37,7 @@ pub mod grid_sample;
 pub mod prefilter;
 pub mod run;
 pub mod sample;
-pub use super::super::core::svd;
+pub use super::super::kernels::svd;
 #[cfg(test)]
 mod tests;
 

@@ -8,7 +8,7 @@
 //! Cephes' float32 polynomials evaluated here (about 2 ulp), not libm, and no operation is fused,
 //! so a draw is bitwise the same on every x86-64 instruction set and platform. `|z| <= 5.77`.
 
-use super::super::core::philox::philox4x32_10;
+use super::super::kernels::philox::philox4x32_10;
 use multiversion::multiversion;
 
 /// Blocks per batch: 1 KiB of normals.
