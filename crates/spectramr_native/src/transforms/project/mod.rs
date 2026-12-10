@@ -36,6 +36,7 @@ pub mod foreground;
 pub mod graph_encoding;
 pub mod hardware_field;
 pub mod hardware_unwarp;
+pub mod harmonic_basis;
 pub mod homomorphic;
 pub mod intensity_aug;
 pub mod joint_rotation;
