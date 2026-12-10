@@ -1,8 +1,8 @@
 //! `M4RawRepetitionDataset.__getitem__` on a substituting split (`substitute_unreadable_groups`):
-//! a group the source skips (`m4raw::skip`) is noted and the probe moves on to the next group.
+//! a group the source skips (`repetitions::skip`) is noted and the probe moves on to the next group.
 
-use super::super::core::error::{Error, Result};
-use super::index::{Entry, Index};
+use super::super::super::core::error::{Error, Result};
+use super::super::index::{Entry, Index};
 
 /// The owner's retry bound in `__getitem__` on a substituting split.
 const RETRIES: usize = 5;

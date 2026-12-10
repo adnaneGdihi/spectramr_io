@@ -3,15 +3,15 @@
 //! links are the group's files in manifest order.
 //!
 //! The family reads and decides; the heads compute (`specs_m4raw_heads`). The group is served as
-//! the private group `SINGLE` (`m4raw_serve`), read straight into its stack: the input repetition
-//! 0, or under `input_repetition: random` the one `m4raw_draw` draws (served first, the others in
+//! the private group `SINGLE` (`serve`), read straight into its stack: the input repetition
+//! 0, or under `input_repetition: random` the one `draw` draws (served first, the others in
 //! load order, the drawn `rep_pair` target's position stamped); `repetition_index` and
 //! `source_path` are then the drawn file's (one value per link in the entry). `RepetitionTarget`
 //! serves `input`, the `target` or the n2n stack `kspace_reps`, and the extras (`input_alt`,
 //! `heldout_*`, `target_alt`) under their public names.
 //!
 //! The family keeps the owner's reads, skips and refusals in the owner's order: a group whose files
-//! all failed, the partial-load note, `m4raw_serve`'s (the coil maps right before the decision),
+//! all failed, the partial-load note, `serve`'s (the coil maps right before the decision),
 //! then the extras' count rules (`target_alt` needs every repetition loaded, the held-out pair
 //! two), and `phase_encode_axis` under `rss` without a coil axis. It serves the presence flags
 //! (`heldout_b_present`, `target_alt_present`: three or more loaded), the coil maps, the entry's
@@ -24,24 +24,24 @@
 //! A skipped group raises the owner's validation-split `RuntimeError` text. Equivalence: bitwise
 //! the family's item before M8d-3. Peak memory: the group's stack plus the served tensors.
 
-use super::super::core::error::{Error, Result};
-use super::super::kernels::math::Real;
-use super::super::sample::array::PlaneElem;
-use super::super::sample::precision::PrecisionPlan;
-use super::super::sample::repetition::Known;
-use super::super::sample::{Array, Entry as Slot, Meta, Subject};
-use super::family::{Family, Key};
-use super::held::held_kspace;
-use super::index::{Entry, Index};
-use super::item::{Item, Link};
-use super::m4raw_cross::Layout;
-use super::m4raw_draw::{InputDraw, draw, position};
-use super::m4raw_options::{Decision, Options, extras_counts};
-use super::m4raw_serve::{Drawn, Side, partial_load, serve};
-use super::m4raw_stack::{Read, read_side};
-use super::options::Options as Opts;
-use super::specs_m4raw::{PAIR_COMBINE, SINGLE};
-use super::steps::{by_complex, insert_before, read, stamp};
+use super::super::super::core::error::{Error, Result};
+use super::super::super::kernels::math::Real;
+use super::super::super::sample::array::PlaneElem;
+use super::super::super::sample::precision::PrecisionPlan;
+use super::super::super::sample::repetition::Known;
+use super::super::super::sample::{Array, Entry as Slot, Meta, Subject};
+use super::super::family::{Family, Key};
+use super::super::held::held_kspace;
+use super::super::index::{Entry, Index};
+use super::super::item::{Item, Link};
+use super::super::options::Options as Opts;
+use super::super::specs_m4raw::{PAIR_COMBINE, SINGLE};
+use super::super::steps::{by_complex, insert_before, read, stamp};
+use super::cross::Layout;
+use super::draw::{InputDraw, draw, position};
+use super::options::{Decision, Options, extras_counts};
+use super::serve::{Drawn, Side, partial_load, serve};
+use super::stack::{Read, read_side};
 use num_complex::Complex;
 use std::sync::OnceLock;
 
@@ -125,7 +125,7 @@ where
         Ok((order.collect(), j.map_or(1, |j| position(j, k))))
     };
     let before = |shape: &[usize]| -> Result<()> {
-        maps = super::coil_maps::m4raw(e, o.coil_maps, shape)?.1;
+        maps = super::super::coil_maps::m4raw(e, o.coil_maps, shape)?.1;
         Ok(())
     };
     let side = Side {
@@ -171,7 +171,7 @@ where
         slots.push((name, slot));
     }
     stamp(&mut slots, &mut order, &stamps(e, o, link)?);
-    super::m4raw_stores::covariance(&mut slots)?;
+    super::stores::covariance(&mut slots)?;
     if o.pe_last.is_some() && combine {
         // The coil head adds the label (`coil_head_phase_ref::SUPPORT`); its place is held here.
         let at = order.iter().position(|k| k == "slice_index");
@@ -201,7 +201,7 @@ where
 /// Item `idx` of entry `e`.
 fn item(idx: usize, e: &Entry, m: &M4Raw, key: &Key) -> Result<Item> {
     if let Some(layout) = m.cross {
-        return super::m4raw_cross::item(idx, e, m, layout);
+        return super::cross::item(idx, e, m, layout);
     }
     let read = read_side(e, "rep", &m.plan)?;
     let contrast = match e.meta.iter().find(|(k, _)| k == "contrast") {
@@ -272,15 +272,15 @@ impl Family for M4Raw {
             plan,
             substitute: o.given("substitute_unreadable_groups")
                 && o.flag("substitute_unreadable_groups")?,
-            vendor: super::m4raw_vendor::parse(o)?,
+            vendor: super::vendor::parse(o)?,
             known: OnceLock::new(),
         })
     }
 
     fn derive(&self, entries: &mut [Entry]) -> Result<()> {
-        super::m4raw_vendor::check(entries, self.vendor)?;
+        super::vendor::check(entries, self.vendor)?;
         let roles = ["rep", "source", "target"];
-        super::read_layout::derive_layouts(entries, &roles, "kspace")
+        super::super::read_layout::derive_layouts(entries, &roles, "kspace")
     }
 
     fn draws(&self) -> bool {
@@ -292,7 +292,7 @@ impl Family for M4Raw {
     }
 
     fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {
-        item(i, e, self, key).map(super::m4raw_vendor::last)
+        item(i, e, self, key).map(super::vendor::last)
     }
 
     fn item_at(&self, index: &Index, i: usize, key: &Key) -> Result<Item> {
@@ -306,7 +306,7 @@ impl Family for M4Raw {
                 x => x,
             });
         }
-        super::m4raw_skip::substitute(
+        super::skip::substitute(
             index,
             i,
             |p| self.item(p, index.entry(p)?, key),

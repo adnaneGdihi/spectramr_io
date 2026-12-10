@@ -1,9 +1,9 @@
 //! `substitute_unreadable_groups` on the M4Raw family: the owner's `__getitem__` retry, with a
 //! fake item source so the probe order and the notes are the only things under test.
 
-use super::super::core::error::{Error, Result};
-use super::index::{Entry, Index};
-use super::m4raw_skip::{retry_step, substitute};
+use super::super::super::core::error::{Error, Result};
+use super::super::index::{Entry, Index};
+use super::skip::{retry_step, substitute};
 
 fn index(groups: &[(&str, Option<i64>)]) -> Index {
     let entries = groups

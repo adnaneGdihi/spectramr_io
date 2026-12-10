@@ -113,12 +113,12 @@ pub static M4RAW_GROUP: By = By {
     members: &[
         Member {
             value: "repetitions",
-            build: build::<super::m4raw::M4Raw>,
+            build: build::<super::m4raw_group::repetitions::M4Raw>,
             options: REPETITIONS,
         },
         Member {
             value: "contrasts",
-            build: build::<super::m4raw_triplet::Triplet>,
+            build: build::<super::m4raw_group::contrasts::Triplet>,
             options: &[
                 ("views", true),
                 ("contrast_ids", false),
@@ -128,12 +128,12 @@ pub static M4RAW_GROUP: By = By {
         },
         Member {
             value: "repetitions_x_contrasts",
-            build: build::<super::m4raw_rep_triplet::RepTriplet>,
+            build: build::<super::m4raw_group::rep_contrasts::RepTriplet>,
             options: &[("pairs", true), ("precision", true), ("compute", true)],
         },
         Member {
             value: "merged",
-            build: build::<super::kspace_volume::KspaceVolume>,
+            build: build::<super::m4raw_group::merged::KspaceVolume>,
             options: PC,
         },
     ],

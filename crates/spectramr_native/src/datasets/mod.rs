@@ -15,8 +15,8 @@
 //!   `domain_mix` refusing a file list that mixes k-space and image-only files;
 //!   `nifti_volume`: the same class on `nifti` (the `nifti` and `nifti_paired` routes);
 //!   `nifti_shapes`: the image shapes of `OracleBssfpDataset` and `FMRIBoldSeriesDataset`.
-//! - `m4raw`, `m4raw_options`, `m4raw_serve`: `M4RawRepetitionDataset`'s single-contrast route
-//!   (family B; the repetition arithmetic is `kernels::repetition`, in head stages);
+//! - `m4raw_group`: the four M4Raw members (`M4RawRepetitionDataset`'s routes, the two triplet
+//!   datasets and `load_kspace_volume`'s reads, family B);
 //!   `read_layout`: the storage layout of the files an entry reads, for `plan::read_plan`.
 //! - `burgers`, `darcy` (`pde_item`): `BurgersDataset`, `DarcyDataset` (family F, no file).
 //! - `flow`: `FlowSyntheticDataset` (family F, no file); `synthetic`: the instantiator's
@@ -27,9 +27,7 @@
 //!   `IsmrmrdKspaceDataset`'s reads on `core::ismrmrd`, its recon a head (family G).
 //! - `fmri_volume`, `cine`: `FMRIVolumeDataset` and `CineMRIDataset` (family D);
 //!   `unpaired`: `UnpairedDomainDataset` (family C, a keyed B draw over row 5's read).
-//! - `slice_npy`, `png_pair`: `SliceDataset` and `PngPairedDataset` (family C);
-//!   `kspace_volume`: the reads of `load_kspace_volume` (family B; its NEX merge is the head stage
-//!   `RepetitionAverage`).
+//! - `slice_npy`, `png_pair`: `SliceDataset` and `PngPairedDataset` (family C).
 //!
 //! File decoding goes through the `core` readers with the entry's selection; nothing here
 //! decodes a format.
@@ -54,19 +52,7 @@ pub mod ismrmrd_geometry;
 pub mod item;
 pub mod kinds;
 pub mod kspace_h5;
-pub mod kspace_volume;
-pub mod m4raw;
-pub mod m4raw_cross;
-pub mod m4raw_draw;
-pub mod m4raw_options;
-pub mod m4raw_rep_triplet;
-pub mod m4raw_serve;
-pub mod m4raw_skip;
-pub mod m4raw_stack;
-pub mod m4raw_stores;
-pub mod m4raw_triplet;
-pub mod m4raw_vendor;
-pub mod m4raw_window;
+pub mod m4raw_group;
 pub mod meta_task;
 pub mod nifti_shapes;
 pub mod nifti_volume;
@@ -119,10 +105,6 @@ mod tests_ismrmrd;
 mod tests_kinds;
 #[cfg(test)]
 mod tests_kinds_table;
-#[cfg(test)]
-mod tests_m4raw_skip;
-#[cfg(test)]
-mod tests_m4raw_vendor;
 #[cfg(test)]
 mod tests_option_table;
 #[cfg(test)]

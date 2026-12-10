@@ -1,5 +1,5 @@
 //! One M4Raw repetition group served as a private group (`sample::repetition`) for the head stages,
-//! by both routes (`m4raw` the single, `m4raw_cross` each side of a pair). The source reads and
+//! by both routes (`repetitions` the single, `cross` each side of a pair). The source reads and
 //! decides; the heads compute.
 //!
 //! In the owner's order: the shape and dtype checks, the stack in load order, what registration
@@ -7,27 +7,27 @@
 //! slice entry the window, unless the registering head already keeps those files' shifts), the
 //! route's input draw, the store's shifts (whose partial-load refusal is the store's), the route's
 //! step before the decision (the single route's coil maps), then the target decision
-//! (`m4raw_options::decide`: its skips, refusals and the leave-one-out note). The served order is
+//! (`options::decide`: its skips, refusals and the leave-one-out note). The served order is
 //! the drawn input first, then the others in load order; under `rep_pair` the target's served
 //! position is stamped `p_pair`.
 //!
 //! Peak memory: the group's stack, and on a miss a slice entry's window.
 
-use super::super::core::error::{Error, Result};
-use super::super::kernels::math::Real;
-use super::super::sample::array::PlaneElem;
-use super::super::sample::repetition::{
+use super::super::super::core::error::{Error, Result};
+use super::super::super::kernels::math::Real;
+use super::super::super::sample::array::PlaneElem;
+use super::super::super::sample::repetition::{
     AS_INPUT, CONTEXT, EXCLUDE, FILES, INCLUDE, LOO, ORDER, PAIR, SHIFTS, STACK, TargetMode,
     WINDOW, key,
 };
-use super::super::sample::{Entry as Slot, Meta};
-use super::index::Entry;
-use super::m4raw::M4Raw;
-use super::m4raw_options::{Decision, decide};
-use super::m4raw_stack::Read;
-use super::m4raw_stores::served_shifts;
-use super::m4raw_window::{known_files, read_window, tokens};
-use super::steps::image_slot;
+use super::super::super::sample::{Entry as Slot, Meta};
+use super::super::index::Entry;
+use super::super::steps::image_slot;
+use super::options::{Decision, decide};
+use super::repetitions::M4Raw;
+use super::stack::Read;
+use super::stores::served_shifts;
+use super::window::{known_files, read_window, tokens};
 use num_complex::Complex;
 
 /// The group's links `role`, served under prefix `p`, with the owner's repetition `context`.
@@ -148,7 +148,7 @@ pub fn undrawn(n: usize) -> Result<Drawn> {
 }
 
 /// The owner's note when some but not all repetitions loaded.
-pub fn partial_load<A>(context: &str, l: &super::steps::Linked<A>) -> Vec<String> {
+pub fn partial_load<A>(context: &str, l: &super::super::steps::Linked<A>) -> Vec<String> {
     if l.failures.is_empty() {
         return Vec::new();
     }
