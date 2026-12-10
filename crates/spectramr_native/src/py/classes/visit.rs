@@ -11,13 +11,12 @@
 //! copy-on-write copy with every image cropped (no history entry, as `crop_subject`), its
 //! `location` and the counter of its draw. The GIL is taken to hand the chain back, to run the
 //! Python checks, and to wrap the cropped arrays into patch subjects (no voxel is copied there).
-//! Peak memory: the subject after its chain plus the visit's patches.
+//! Peak memory: the subject after its chain plus the visit's patches. The draws and crops are
+//! `batch::visit`'s; this file holds the Python side.
 
-use super::super::super::core::error::{Error, Result};
-use super::super::super::core::shape::unravel;
-use super::super::super::sample::subject::Subject;
-use super::super::super::transforms::stage::crop_pad::{Crop, Six};
-use super::super::super::transforms::stage::{DrawKey, Missing, Select, Stage, StageCtx};
+use super::super::super::batch::visit::{Draw, crops};
+use super::super::super::transforms::stage::crop_pad::Crop;
+use super::super::super::transforms::stage::{DrawKey, Missing, Select, StageCtx};
 use super::super::plane::err;
 use super::chain::PyHost;
 use super::lift::Lifted;
@@ -55,78 +54,6 @@ impl Visit {
             kind,
         })
     }
-}
-
-/// Patch `k`'s first voxel: a uniform corner, or a centre drawn from `cdf` less half the patch.
-fn corner(
-    v: &Visit,
-    shape: [usize; 3],
-    cdf: Option<&[f64]>,
-    ctx: &mut StageCtx,
-) -> Result<[usize; 3]> {
-    let stream = ctx.stream(&v.kind)?;
-    let Some(cdf) = cdf else {
-        let mut ini = [0u64; 3];
-        for a in 0..3 {
-            let valid = (shape[a] - v.size[a]) as u64;
-            stream.fill_below(valid + 1, a as u64, &mut ini[a..=a])?;
-        }
-        return Ok(ini.map(|x| x as usize));
-    };
-    let c = unravel(stream.sample_cdf(0, cdf)?, &shape);
-    let mut ini = [0usize; 3];
-    for a in 0..3 {
-        ini[a] = c[a]
-            .checked_sub(v.size[a] / 2)
-            .filter(|i| i + v.size[a] <= shape[a])
-            .ok_or_else(|| Error::Value(format!("centre {c:?} leaves the image")))?;
-    }
-    Ok(ini)
-}
-
-struct Patch {
-    subject: Subject<'static>,
-    location: [i64; 6],
-    draws: u64,
-}
-
-/// Corners and crops of `count` patches of `base` (no GIL).
-fn crops(
-    v: &Visit,
-    base: &Subject<'static>,
-    count: usize,
-    cdf: Option<&[f64]>,
-    ctx: &mut StageCtx,
-) -> Result<Vec<Patch>> {
-    let shape = base.spatial_shape()?;
-    let mut out = Vec::with_capacity(count);
-    for _ in 0..count {
-        let ini = corner(v, shape, cdf, ctx)?;
-        let mut bounds: Six = [0; 6];
-        for a in 0..3 {
-            bounds[2 * a] = ini[a];
-            bounds[2 * a + 1] = shape[a] - ini[a] - v.size[a];
-        }
-        let mut subject = base.clone();
-        let crop = Crop {
-            bounds,
-            select: Select::default(),
-        };
-        crop.apply(&mut subject, ctx)?;
-        let location = [0, 1, 2, 0, 1, 2]
-            .iter()
-            .enumerate()
-            .map(|(k, &a)| (ini[a] + if k < 3 { 0 } else { v.size[a] }) as i64)
-            .collect::<Vec<_>>()
-            .try_into()
-            .expect("six coordinates");
-        out.push(Patch {
-            subject,
-            location,
-            draws: ctx.draws,
-        });
-    }
-    Ok(out)
 }
 
 /// The patches of the visit of sample `index`, whose chain `host` has just run under `ctx`.
@@ -167,7 +94,15 @@ pub fn patches(
     })?;
     let mut pctx = StageCtx::new(key, draws, threads);
     // A pool worker holds no GIL here.
-    let cut = crops(v, &base.subject, count, cdf.as_deref(), &mut pctx).map_err(err)?;
+    let d = Draw {
+        kind: &v.kind,
+        size: v.size,
+    };
+    let crop = |bounds| Crop {
+        bounds,
+        select: Select::default(),
+    };
+    let cut = crops(&d, &base.subject, count, cdf.as_deref(), &mut pctx, crop).map_err(err)?;
     Python::attach(|py| {
         let work = host.work.bind(py);
         let out = PyList::empty(py);
