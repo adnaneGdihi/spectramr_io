@@ -141,6 +141,8 @@ mod tests_replay_cases_e;
 #[cfg(test)]
 mod tests_replaying;
 #[cfg(test)]
+mod tests_rician_sites;
+#[cfg(test)]
 mod tests_sim2rank;
 #[cfg(test)]
 mod tests_threads;
