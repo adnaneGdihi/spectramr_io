@@ -137,10 +137,9 @@ fn a_member_scoped_head_runs_on_its_member_only() {
         given("m4raw_group", &[("group", "merged")]),
         vec!["RepetitionAverage"]
     );
-    let none: Vec<&str> = Vec::new();
     assert_eq!(
         given("m4raw_repetition_triplet", &[("pairs", "first")]),
-        none
+        vec!["CoilCombineTransform", "ConcatRole"]
     );
     let refused = parse_with_heads("m4raw_repetition_triplet", &{
         let mut o = pc();

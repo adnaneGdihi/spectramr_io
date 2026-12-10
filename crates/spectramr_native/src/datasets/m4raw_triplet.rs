@@ -3,35 +3,29 @@
 //! exclusions); each entry links the subject's T1, T2 and FLAIR files (`series`) and carries each
 //! one's `sqrt(sigma2)` and `sqrt(nex)` as derived values.
 //!
-//! - Per series: the slice of `kspace` held as complex (`held_kspace`), its image-domain coil RSS
-//!   (`coils::kspace::image_rss`), divided by `sqrt(sigma2)` then by `sqrt(nex)` in the data's
-//!   precision, as the owner's two scalar divisions; stacked `(3, H, W, 1)` as float.
-//! - `input` and `target` are two copies; the stamps follow in the owner's order.
+//! - Per series: the slice of `kspace` held as complex (`held_kspace`), served as the private
+//!   k-space `specs_m4raw::CONTRASTS[j]` `(C_j, H, W, 1)`; the roots as the private stamps
+//!   `SIGMA_ROOT`, `NEX_ROOT`. The heads (`specs_m4raw`) make the noise-unit RSS, `input`
+//!   `(3, H, W, 1)` as float, and the views; `target` is a second image over `input`'s tensor.
 //! - Views (`ContrastiveViews`): a fixed rotation `(i % 3, i % 3 + 1)`, or a pair drawn uniformly
 //!   over the 6 ordered pairs, keyed on the draw scope's root and pass and the item (the owner
-//!   draws from torch's global generator: distribution-only). `view_a`/`view_b` `(1, H, W)`, their
-//!   contrast ids int64, before `subject_index`.
+//!   draws from torch's global generator: distribution-only), served as the private `VIEW_PAIR`;
+//!   the contrast ids int64 here, the views by the head, all before `subject_index`.
 //!
-//! Equivalence: allclose (an FFT and an RSS root). Peak memory: the three series' k-space slices
-//! (all read before the first is reduced, so a read error raises before any work), one image at a
-//! time, plus the stack.
+//! Peak memory: the three series' k-space slices (all read before any is served, so a read error
+//! raises before any work).
 
 use super::super::core::error::{Error, Result};
-use super::super::kernels::fft::FftReal;
-use super::super::kernels::math::Real;
-use super::super::kernels::math::elem::Elem;
-use super::super::sample::array::PlaneElem;
 use super::super::sample::precision::PrecisionPlan;
-use super::super::sample::{Array, Entry as Slot, Meta, Subject};
+use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
 use super::family::{Family, Key};
-use super::held::as_float;
 use super::held::held_kspace;
 use super::index::Entry;
-use super::item::Item;
+use super::item::{Item, Link};
 use super::m4raw_draw::drawn_pair;
 use super::options::Options;
-use super::steps::{by_complex, image_slot, insert_before, read, stamp};
-use num_complex::Complex;
+use super::specs_m4raw::{CONTRASTS, NEX_ROOT, SIGMA_ROOT, VIEW_PAIR};
+use super::steps::{insert_before, read, stamp};
 
 /// `ContrastiveViews`: none, the validation rotation, or a draw per item; the series' ids.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,11 +37,13 @@ pub enum Views {
 
 pub const OP_VIEWS: &str = "m4raw_triplet.views";
 
-fn floats(e: &Entry, k: &str) -> Result<[f64; 3]> {
+fn floats(e: &Entry, k: &str) -> Result<Meta> {
     match e.derived(k) {
-        Some(Meta::Floats { values, .. }) if values.len() == 3 => {
-            Ok([values[0], values[1], values[2]])
-        }
+        Some(Meta::Floats { values, .. }) if values.len() == 3 => Ok(Meta::Floats {
+            shape: vec![3],
+            values: values.clone(),
+            f32: false,
+        }),
         _ => Err(Error::Value(format!(
             "M4Raw triplet entry {}: derived {k} is not three floats",
             e.path
@@ -72,74 +68,54 @@ pub(super) fn held_slice(
     Ok(a)
 }
 
-/// One series' noise-unit RSS `(H, W)`.
-pub(super) fn series<T>(a: &Array<'static>, sigma: f64, nex: f64) -> Result<Vec<T>>
-where
-    T: FftReal + Real + PlaneElem,
-    Complex<T>: Elem<R = T> + PlaneElem,
-{
-    let sh = a.shape();
-    let k = a.view::<Complex<T>>()?;
-    let rss = super::super::coils::kspace::image_rss(k, [sh[0], sh[1], sh[2], 1], 1, 1)?;
-    let (s, n) = (<T as Real>::from_f64(sigma), <T as Real>::from_f64(nex));
-    Ok(rss.into_iter().map(|v| v / s / n).collect())
+/// A held `(coils, H, W)` slice as the private k-space image `(coils, H, W, 1)` a head combines.
+pub(super) fn private_kspace(a: Array<'static>) -> Result<Slot<'static>> {
+    let mut shape = a.shape().to_vec();
+    shape.push(1);
+    let image = Image::new(a.reshaped(&shape)?, None, Kind::Scalar, Domain::KSpace)?;
+    Ok(Slot::Image(image))
 }
 
-fn build<T>(i: usize, e: &Entry, held: &[Array<'static>], o: &Triplet, key: &Key) -> Result<Item>
-where
-    T: FftReal + Real + PlaneElem,
-    Complex<T>: Elem<R = T> + PlaneElem,
-{
+fn build(i: usize, e: &Entry, held: Vec<Array<'static>>, o: &Triplet, key: &Key) -> Result<Item> {
     let (sigma, nex) = (floats(e, "sigma_root")?, floats(e, "nex_root")?);
-    let sh = held[0].shape();
-    let (h, w) = (sh[1], sh[2]);
-    let mut stack: Vec<T> = Vec::with_capacity(3 * h * w);
-    for (j, a) in held.iter().enumerate() {
-        if a.shape()[1..] != sh[1..] {
-            return Err(Error::Value(format!(
-                "M4Raw triplet entry {}: series of in-plane shapes {:?} and {:?}",
-                e.path,
-                &sh[1..],
-                &a.shape()[1..]
-            )));
-        }
-        stack.extend(series::<T>(a, sigma[j], nex[j])?);
+    let sh = held[0].shape().to_vec();
+    if let Some(a) = held.iter().find(|a| a.shape()[1..] != sh[1..]) {
+        return Err(Error::Value(format!(
+            "M4Raw triplet entry {}: series of in-plane shapes {:?} and {:?}",
+            e.path,
+            &sh[1..],
+            &a.shape()[1..]
+        )));
     }
-    let (views, plan) = (&o.views, &o.plan);
-    let x = as_float(Array::owned(&[3, h, w, 1], stack)?, plan)?;
-    let mut slots = vec![
-        ("input".to_owned(), image_slot(x.clone())?),
-        ("target".to_owned(), image_slot(x.clone())?),
-    ];
+    let mut slots = Vec::with_capacity(8);
+    for (name, a) in CONTRASTS.iter().zip(held) {
+        slots.push(((*name).to_owned(), private_kspace(a)?));
+    }
+    slots.push((SIGMA_ROOT.to_owned(), Slot::Meta(sigma)));
+    slots.push((NEX_ROOT.to_owned(), Slot::Meta(nex)));
     let mut order = vec!["input".to_owned(), "target".to_owned()];
     stamp(&mut slots, &mut order, &e.meta);
-    let pair = match views {
+    let pair = match &o.views {
         Views::None => None,
         Views::Fixed(ids) => Some(((i % 3, (i % 3 + 1) % 3), ids)),
         Views::Drawn(ids) => Some((drawn_pair(key, i, OP_VIEWS, 3)?, ids)),
     };
     if let Some(((a, b), ids)) = pair {
-        let view = |c: usize| -> Result<Slot<'static>> {
-            let data = x.bytes();
-            let n = data.len() / 3;
-            let mut v = Array::zeros_of(x.dtype(), &[1, h, w])?;
-            v.bytes_mut()?.copy_from_slice(&data[c * n..(c + 1) * n]);
-            Ok(Slot::Array {
-                data: v,
-                bool: false,
-            })
-        };
         let added = [
-            ("view_a".to_owned(), view(a)?),
-            ("view_b".to_owned(), view(b)?),
             ("contrast_idx_a".to_owned(), Slot::Meta(Meta::Int(ids[a]))),
             ("contrast_idx_b".to_owned(), Slot::Meta(Meta::Int(ids[b]))),
         ];
         insert_before(&mut slots, &mut order, "subject_index", added);
+        // The views head adds `view_a` and `view_b`; their places are held here.
+        let at = order.iter().position(|k| k == "contrast_idx_a");
+        let at = at.unwrap_or(order.len());
+        order.splice(at..at, ["view_a".to_owned(), "view_b".to_owned()]);
+        let ints = Meta::List(vec![Meta::Int(a as i64), Meta::Int(b as i64)]);
+        slots.push((VIEW_PAIR.to_owned(), Slot::Meta(ints)));
     }
     Ok(Item {
         subject: Subject::new(slots)?,
-        links: Vec::new(),
+        links: vec![Link::shared("target", "input")],
         order,
         plain: vec!["slice_index".into()],
         notes: Vec::new(),
@@ -198,8 +174,6 @@ impl Family for Triplet {
             .iter()
             .map(|p| held_slice(p, e.slice, &self.plan))
             .collect::<Result<Vec<_>>>()?;
-        by_complex!(held[0].dtype(), "M4Raw triplet held as", |T| build::<T>(
-            i, e, &held, self, key
-        ))
+        build(i, e, held, self, key)
     }
 }

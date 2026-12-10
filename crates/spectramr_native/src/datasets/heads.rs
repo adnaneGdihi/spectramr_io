@@ -50,6 +50,17 @@ pub enum Fixed {
     Float(f64),
     Text(&'static str),
     Texts(&'static [&'static str]),
+    /// `ConcatRole`'s `groups`: `(keys, into)` per group.
+    Groups(&'static [(&'static [&'static str], &'static str)]),
+}
+
+fn texts(l: &[&str]) -> Meta {
+    Meta::List(l.iter().map(|t| Meta::Str((*t).to_owned())).collect())
+}
+
+fn texts_repr(l: &[&str]) -> String {
+    let items: Vec<String> = l.iter().map(|t| format!("'{t}'")).collect();
+    format!("[{}]", items.join(", "))
 }
 
 impl Fixed {
@@ -61,7 +72,17 @@ impl Fixed {
             Fixed::Ints(l) => Meta::List(l.iter().map(|i| Meta::Int(*i)).collect()),
             Fixed::Float(x) => Meta::Float(x),
             Fixed::Text(t) => Meta::Str(t.to_owned()),
-            Fixed::Texts(l) => Meta::List(l.iter().map(|t| Meta::Str((*t).to_owned())).collect()),
+            Fixed::Texts(l) => texts(l),
+            Fixed::Groups(g) => Meta::List(
+                g.iter()
+                    .map(|(keys, into)| {
+                        Meta::Map(vec![
+                            ("keys".into(), texts(keys)),
+                            ("into".into(), Meta::Str((*into).to_owned())),
+                        ])
+                    })
+                    .collect(),
+            ),
         }
     }
 
@@ -77,8 +98,12 @@ impl Fixed {
             }
             Fixed::Float(x) => format!("{x:?}"),
             Fixed::Text(t) => format!("'{t}'"),
-            Fixed::Texts(l) => {
-                let items: Vec<String> = l.iter().map(|t| format!("'{t}'")).collect();
+            Fixed::Texts(l) => texts_repr(l),
+            Fixed::Groups(g) => {
+                let items: Vec<String> = g
+                    .iter()
+                    .map(|(k, i)| format!("{{'keys': {}, 'into': '{i}'}}", texts_repr(k)))
+                    .collect();
                 format!("[{}]", items.join(", "))
             }
         }

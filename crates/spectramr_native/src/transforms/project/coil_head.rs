@@ -207,6 +207,8 @@ pub struct CoilHead {
     pub plan: PrecisionPlan,
     /// The options of `PhaseReferenceRss`; given under that mode only.
     pub phase_ref: Option<super::coil_head_phase_ref::PhaseRef>,
+    /// Private stamps dividing each key's RSS under `RssImage` (`coil_head_scale`); else empty.
+    pub divisors: Vec<String>,
 }
 
 /// What identifies an array's buffer: its address, length and dtype.
@@ -216,7 +218,7 @@ fn buffer_id(a: &Array<'_>) -> BufferId {
     (a.bytes().as_ptr() as usize, a.nbytes(), a.dtype())
 }
 
-fn put(s: &mut Subject<'_>, key: &str, out: Array<'static>) -> Result<()> {
+pub(super) fn put(s: &mut Subject<'_>, key: &str, out: Array<'static>) -> Result<()> {
     let image = s.image_mut(key)?;
     image.domain = if out.dtype().is_complex() {
         Domain::KSpace
@@ -235,6 +237,10 @@ impl Stage for CoilHead {
             return super::coil_head_phase_ref::apply(s, &self.keys, p, &self.plan);
         }
         let is_kspace = !s.contains(&self.image_key);
+        if !self.divisors.is_empty() {
+            let (keys, by) = (&self.keys, &self.divisors);
+            return super::coil_head_scale::apply(s, keys, by, is_kspace, &self.plan);
+        }
         let mut groups: Vec<(BufferId, Vec<usize>, Vec<&str>)> = Vec::new();
         for key in self.keys.iter().filter(|k| s.contains(k)) {
             let data = s.image(key)?.data();

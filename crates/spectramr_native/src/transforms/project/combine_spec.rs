@@ -104,6 +104,7 @@ fn head(a: &Args<'_>, pairing: Pairing, real: &str) -> std::result::Result<CoilS
         image_key: a.text("image_key")?.to_owned(),
         plan,
         phase_ref: PhaseRef::parse(a, mode)?,
+        divisors: super::coil_head_scale::parse(a, mode)?,
     }))
 }
 
@@ -129,6 +130,7 @@ impl StageSpec for CoilStage {
             Opt::optional("split_key", Ty::Text),
             Opt::optional("self_referenced", Ty::Texts),
             Opt::optional("phase_encode_axis", Ty::Maybe(&Ty::Int)),
+            Opt::optional("divisors", Ty::Texts),
         ],
     };
 

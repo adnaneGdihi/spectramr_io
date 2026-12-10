@@ -67,6 +67,7 @@ use super::super::project::whiten::CoilWhitening;
 use super::super::stage::artifacts::{Ghosting, RandomGhosting, RandomSpike, Spike};
 use super::super::stage::centred_fit::CentredFit;
 use super::super::stage::concat_role::ConcatRole;
+use super::super::stage::contrast_views::ContrastViews;
 use super::super::stage::crop_pad::{Crop, CropOrPad, Pad};
 use super::super::stage::filters::{Blur, RandomBlur, RescaleIntensity};
 use super::super::stage::flip::{Flip, RandomFlip};
@@ -102,6 +103,7 @@ stages! {
     "FixedScale" => built FixedScale,
     "UnitRange" => built UnitRange,
     "ConcatRole" => built ConcatRole,
+    "ContrastViews" => built ContrastViews,
     "Resample" => call Resample,
     "Resize" => shell Resize,
     "RandomAnisotropy" => shell RandomAnisotropy,

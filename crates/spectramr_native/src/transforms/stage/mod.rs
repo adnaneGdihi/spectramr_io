@@ -16,6 +16,7 @@ mod artifacts_spec;
 pub mod centred_fit;
 pub mod chain;
 pub mod concat_role;
+pub mod contrast_views;
 pub mod crop_pad;
 pub mod filters;
 pub mod flip;

@@ -17,6 +17,8 @@ mod heads_member_tests;
 #[cfg(test)]
 mod heads_tests;
 #[cfg(test)]
+mod heads_triplet_tests;
+#[cfg(test)]
 mod read_plan_tests;
 #[cfg(test)]
 mod tests;
