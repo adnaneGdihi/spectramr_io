@@ -5,12 +5,15 @@
 //! gathered through strides with no transposed copy. Coordinates come from a float32 array
 //! `(..., td >= 2)` under `trajectory_key`, or are built as `masks::traj::golden_angle_radial(S,
 //! A)` (`GoldenAngleTrajectory`) for a source that carries none; either is multiplied by
-//! `trajectory_scale` in float32.
+//! `trajectory_scale` in float32, or an array's columns and per-axis scales are handed over by
+//! its source (`Scaling::Handed`: the ISMRMRD header's basis and reconSpace).
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::masks::traj::golden_angle_radial;
 use super::super::super::sample::Array;
+use super::super::super::sample::Subject;
+use super::super::super::sample::subject::{Entry, Meta};
 use num_complex::Complex;
 
 pub const NAME: &str = "NufftAdjointRecon";
@@ -146,21 +149,90 @@ pub fn samples(k: &Array<'_>, layout: Layout) -> Result<(Vec<C32>, usize, (usize
     Ok((z, c2 / 2, (a, s)))
 }
 
-/// The scaled `(k0, k1)` of a float32 trajectory array over `p` samples.
-pub fn from_array(t: &Array<'_>, p: usize, scale: f32) -> Result<(Vec<f32>, Vec<f32>)> {
+/// Which trajectory columns hold `(k0, k1)` and the scale of each.
+pub type Axes = ([usize; 2], [f32; 2]);
+/// The scaled `(k0, k1)` coordinates.
+pub type Coords = (Vec<f32>, Vec<f32>);
+
+/// How the stage scales the coordinates: `trajectory_scale` for columns 0 and 1 alike, or the
+/// [`Axes`] a source hands over per item in metadata `axes_key` as `[c0, c1, s0, s1]`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Scaling {
+    Fixed(f32),
+    Handed(String),
+}
+
+impl Scaling {
+    /// Exactly one of `trajectory_scale` (finite) and `axes_key`; the built golden-angle
+    /// coordinates take no handed columns.
+    pub fn parse(scale: Option<f64>, key: Option<&str>, built: bool) -> Result<Scaling> {
+        match (scale, key) {
+            (Some(s), None) if s.is_finite() => Ok(Scaling::Fixed(s as f32)),
+            (Some(s), None) => Err(Error::Value(format!(
+                "{NAME}: trajectory_scale {s} is not finite"
+            ))),
+            (None, Some(k)) if !built => Ok(Scaling::Handed(k.to_owned())),
+            (None, Some(_)) => Err(Error::Value(format!(
+                "{NAME}: trajectory 'golden_angle' builds its coordinates; give trajectory_scale, \
+                 not axes_key"
+            ))),
+            _ => Err(Error::Value(format!(
+                "{NAME}: give exactly one of trajectory_scale and axes_key"
+            ))),
+        }
+    }
+
+    /// The columns and scales, a handed one removed from `s` once read.
+    pub fn take(&self, s: &mut Subject<'_>) -> Result<Axes> {
+        match self {
+            Scaling::Fixed(v) => Ok(([0, 1], [*v, *v])),
+            Scaling::Handed(key) => match s.remove(key)? {
+                Entry::Meta(m) => axes_of(&m).ok_or_else(|| {
+                    Error::Value(format!(
+                        "{NAME}: {key} holds no [c0, c1, s0, s1] axes: {m:?}"
+                    ))
+                }),
+                _ => Err(Error::Value(format!("{NAME}: {key} is not metadata"))),
+            },
+        }
+    }
+}
+
+/// The handed `[c0, c1, s0, s1]`: two distinct columns and two finite scales.
+pub fn axes_of(m: &Meta) -> Option<Axes> {
+    let Meta::List(l) = m else {
+        return None;
+    };
+    match l.as_slice() {
+        [
+            Meta::Int(c0),
+            Meta::Int(c1),
+            Meta::Float(s0),
+            Meta::Float(s1),
+        ] => {
+            let c = [usize::try_from(*c0).ok()?, usize::try_from(*c1).ok()?];
+            let s = [*s0 as f32, *s1 as f32];
+            (c[0] != c[1] && s.iter().all(|v| v.is_finite())).then_some((c, s))
+        }
+        _ => None,
+    }
+}
+
+/// The scaled `(k0, k1)` of a float32 trajectory array over `p` samples, from columns `c`.
+pub fn from_array(t: &Array<'_>, p: usize, (c, s): Axes) -> Result<(Vec<f32>, Vec<f32>)> {
     let td = t.shape().last().copied().unwrap_or(0);
     let lead: usize = t.shape().iter().rev().skip(1).product();
-    if t.dtype() != DType::F32 || td < 2 || lead != p {
+    if t.dtype() != DType::F32 || td < 2 || c[0].max(c[1]) >= td || lead != p {
         return Err(Error::Value(format!(
             "{NAME}: the trajectory must be float32 (..., td >= 2) over the k-space's {p} \
-             samples, got {} {:?}",
+             samples with columns {c:?}, got {} {:?}",
             t.dtype().name(),
             t.shape()
         )));
     }
     let v = t.view::<f32>()?;
-    let k0 = v.chunks_exact(td).map(|r| r[0] * scale).collect();
-    let k1 = v.chunks_exact(td).map(|r| r[1] * scale).collect();
+    let k0 = v.chunks_exact(td).map(|r| r[c[0]] * s[0]).collect();
+    let k1 = v.chunks_exact(td).map(|r| r[c[1]] * s[1]).collect();
     Ok((k0, k1))
 }
 
