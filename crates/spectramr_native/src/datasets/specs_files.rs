@@ -182,7 +182,7 @@ pub const BART_KSPACE_RADIAL_HEAD: &[Head] = &[
         options: &[("precision_mode", "precision"), ("compute", "compute")],
         fixed: &[
             ("keys", Fixed::Texts(&["input", "target"])),
-            ("image_key", Fixed::Text("input")),
+            ("served", Fixed::Text("image")),
             ("real_input", Fixed::Text("odd_channels_are_magnitudes")),
             ("mount", Fixed::Text("head")),
             ("precision", Fixed::Text("plan")),

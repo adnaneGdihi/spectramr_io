@@ -25,7 +25,7 @@ fn head(method: &str, layout: bool) -> Result<CoilStage, String> {
         ("pairing".into(), s("slice_interleave")),
         ("mount".into(), s("head")),
         ("precision".into(), s("plan")),
-        ("image_key".into(), s("input")),
+        ("served".into(), s("image")),
         ("precision_mode".into(), s("single")),
         ("compute".into(), Meta::None),
     ];
