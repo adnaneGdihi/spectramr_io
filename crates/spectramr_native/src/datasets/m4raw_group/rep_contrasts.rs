@@ -28,8 +28,8 @@ use super::super::item::Item;
 use super::super::options::Options;
 use super::super::specs_m4raw::{REP_INPUTS, REP_SHIFTS, REP_TARGETS, SIGMA_ROOT};
 use super::super::steps::stamp;
-use super::contrasts::{held_slice, private_kspace};
 use super::draw::drawn_pair;
+use super::read::{held_slice, private_kspace};
 use std::path::Path;
 
 pub const OP_PAIR: &str = "m4raw_rep_triplet.pair";
