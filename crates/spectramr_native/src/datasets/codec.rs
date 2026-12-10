@@ -4,6 +4,7 @@
 //! unknown tag, trailing bytes or a nesting deeper than 64.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::shape;
 use super::super::sample::Meta;
 
 const MAX_DEPTH: usize = 64;
@@ -180,7 +181,7 @@ impl<'a> Reader<'a> {
                     .map(|_| self.u64().map(|d| d as usize))
                     .collect::<Result<Vec<_>>>()?;
                 let n = self.count()?;
-                if shape.iter().try_fold(1usize, |a, &d| a.checked_mul(d)) != Some(n) {
+                if shape::count(&shape) != Some(n) {
                     return Err(corrupt("an array's shape does not hold its values"));
                 }
                 let values = (0..n)

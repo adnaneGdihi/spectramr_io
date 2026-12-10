@@ -11,6 +11,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
+use super::super::core::shape::count;
 use super::super::rng::{DrawId, Item};
 use super::op;
 use super::twin;
@@ -97,7 +98,7 @@ pub fn apply_plan(
     out: &mut [C32],
     draws: &Draws,
 ) -> Result<()> {
-    let n = shape.iter().try_fold(1usize, |a, &d| a.checked_mul(d));
+    let n = count(&shape);
     if shape.contains(&0) || n != Some(x.len()) || x.len() != out.len() {
         return Err(Error::Value(format!(
             "shape {shape:?} does not match x ({}) and out ({}) elements",

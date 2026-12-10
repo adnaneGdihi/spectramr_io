@@ -14,6 +14,7 @@ use super::convert::swap_in_place;
 use super::error::{Error, Result};
 use super::read_cache::{self, BlockKey, BodyKey, FileId};
 use flate2::read::{MultiGzDecoder, ZlibDecoder};
+use std::borrow::Borrow;
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom};
 use std::os::unix::fs::FileExt;
@@ -45,6 +46,36 @@ pub struct Stored {
     /// Decoded bytes to discard before the first element of a compressed body (NRRD `byte skip`
     /// on gzip counts decompressed bytes, as pynrrd and SimpleITK read it). Zero for raw bodies.
     pub decoded_skip: u64,
+}
+
+/// The bytes `[pos, end)` of an owned or borrowed file as a `Read` over `pread`.
+pub struct Span<F: Borrow<File>> {
+    file: F,
+    pos: u64,
+    end: u64,
+}
+
+impl<F: Borrow<File>> Span<F> {
+    pub fn new(file: F, start: u64, len: u64) -> Self {
+        Span {
+            file,
+            pos: start,
+            end: start.saturating_add(len),
+        }
+    }
+}
+
+impl<F: Borrow<File>> Read for Span<F> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let want = buf.len().min((self.end - self.pos) as usize);
+        if want == 0 {
+            return Ok(0);
+        }
+        let file: &File = self.file.borrow();
+        let n = file.read_at(&mut buf[..want], self.pos)?;
+        self.pos += n as u64;
+        Ok(n)
+    }
 }
 
 pub struct Body {

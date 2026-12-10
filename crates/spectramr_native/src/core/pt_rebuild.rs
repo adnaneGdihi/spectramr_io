@@ -4,6 +4,7 @@
 
 use super::error::{Error, Result};
 use super::pt_value::{Callable, Elem, StorageRef, Tensor, Val, refuse};
+use super::shape::count;
 use std::rc::Rc;
 
 pub const MAX_RANK: usize = 64;
@@ -140,10 +141,7 @@ pub fn tensor(
             strides.len()
         )));
     }
-    let numel = shape
-        .iter()
-        .try_fold(1usize, |acc, &d| acc.checked_mul(d))
-        .ok_or_else(overflow)?;
+    let numel = count(&shape).ok_or_else(overflow)?;
     if numel == 0 {
         if offset as u64 > n {
             return Err(Error::Value(format!(

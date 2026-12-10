@@ -17,6 +17,7 @@
 //! lines, bitwise independent of the thread count. Peak memory: `dst` plus the line tiles.
 
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::shape::count;
 use super::super::math::Real;
 use super::lines::{Geom, LANES, for_each_line};
 
@@ -151,7 +152,7 @@ pub fn smoothing_recursive_gaussian_threads<S: Real>(
     sigma: [f64; 3],
     threads: usize,
 ) -> Result<()> {
-    let total = size.iter().try_fold(1usize, |a, &n| a.checked_mul(n));
+    let total = count(&size);
     if total != Some(src.len()) || src.len() != dst.len() {
         return Err(Error::Value(format!(
             "size {size:?} does not match buffers of {} and {} elements",

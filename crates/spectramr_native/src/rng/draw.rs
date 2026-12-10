@@ -79,6 +79,13 @@ impl Stream {
         Ok(())
     }
 
+    /// Permutation number `index` of `0..n` as `i64`.
+    pub fn permutation_i64(&self, index: u64, n: usize) -> Result<Vec<i64>> {
+        let mut p = vec![0u64; n];
+        self.permutation_into(index, &mut p)?;
+        Ok(p.into_iter().map(|v| v as i64).collect())
+    }
+
     /// Permutation number `index` of `0..out.len()`, written into `out`.
     pub fn permutation_into(&self, index: u64, out: &mut [u64]) -> Result<()> {
         if u32::try_from(out.len()).is_err() {

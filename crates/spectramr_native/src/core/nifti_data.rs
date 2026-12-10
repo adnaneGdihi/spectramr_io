@@ -12,13 +12,14 @@
 //! parent touched the rayon pool inherits a pool without threads, so `par_iter` would hang.
 //! The conversion loops are `multiversion` SIMD and sequential; inflate is sequential anyway.
 
+use super::body::Span;
 use super::convert::{scale_into, swap_in_place};
 use super::dtype::cast_mut;
 use super::limits::{inflate_bound, try_zeroed};
 use super::nifti::{DType, Error, Header, Result, fmt_err, header_len, parse_header};
 use super::nifti_complex::scale_complex_into;
 use super::nifti_ext;
-use super::nifti_gzip::{At, Stream};
+use super::nifti_gzip::Stream;
 pub use super::nifti_gzip::{inflate_into, isize_hint};
 use super::read_cache::{self, Block, BlockKey, FileId};
 pub use super::volume_select::Select;
@@ -172,7 +173,7 @@ pub fn read_all(file: &File) -> Result<Vec<u8>> {
             "cannot allocate {len} bytes for the compressed file"
         ));
     }
-    At::new(file).read_to_end(&mut gz)?;
+    Span::new(file, 0, u64::MAX).read_to_end(&mut gz)?;
     Ok(gz)
 }
 

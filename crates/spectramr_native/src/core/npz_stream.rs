@@ -14,37 +14,18 @@
 //! tail is checked only when a read reaches the member's end; a selection that stops earlier does
 //! not verify it. The zip CRC is not checked (`np.load` checks it).
 
+use super::body::Span;
 use super::error::{Error, Result};
 use flate2::read::DeflateDecoder;
 use std::fs::File;
 use std::io::{self, Read};
-use std::os::unix::fs::FileExt;
-
-/// The packed bytes `[pos, end)` of the file, read with `pread` so the decoder owns its position.
-struct Span {
-    file: File,
-    pos: u64,
-    end: u64,
-}
-
-impl Read for Span {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let want = buf.len().min((self.end - self.pos) as usize);
-        if want == 0 {
-            return Ok(0);
-        }
-        let n = self.file.read_at(&mut buf[..want], self.pos)?;
-        self.pos += n as u64;
-        Ok(n)
-    }
-}
 
 pub struct Stream {
     file: File,
     start: u64,
     packed: u64,
     size: u64,
-    dec: DeflateDecoder<Span>,
+    dec: DeflateDecoder<Span<File>>,
     /// Decoded bytes consumed so far.
     at: u64,
 }
@@ -63,11 +44,7 @@ fn io_err(e: io::Error, key: &str) -> Error {
 impl Stream {
     /// The member whose `packed` deflate bytes start at `start` and which inflates to `size`.
     pub fn new(file: File, start: u64, packed: u64, size: u64) -> Result<Self> {
-        let dec = DeflateDecoder::new(Span {
-            file: file.try_clone()?,
-            pos: start,
-            end: start.saturating_add(packed),
-        });
+        let dec = DeflateDecoder::new(Span::new(file.try_clone()?, start, packed));
         Ok(Stream {
             file,
             start,
@@ -79,11 +56,7 @@ impl Stream {
     }
 
     fn restart(&mut self) -> Result<()> {
-        self.dec = DeflateDecoder::new(Span {
-            file: self.file.try_clone()?,
-            pos: self.start,
-            end: self.start.saturating_add(self.packed),
-        });
+        self.dec = DeflateDecoder::new(Span::new(self.file.try_clone()?, self.start, self.packed));
         self.at = 0;
         Ok(())
     }

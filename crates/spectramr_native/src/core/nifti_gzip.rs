@@ -3,12 +3,12 @@
 //! through the `_ex` API so concatenated members (the native gzip writer's multi-thread output)
 //! are read in full.
 
+use super::body::Span;
 use super::nifti::{Result, fmt_err};
 use flate2::bufread::GzDecoder;
 use libdeflate_sys as sys;
 use std::fs::File;
 use std::io::{BufRead, BufReader, ErrorKind, Read};
-use std::os::unix::fs::FileExt;
 
 struct Inflater(*mut sys::libdeflate_decompressor);
 impl Drop for Inflater {
@@ -86,31 +86,10 @@ impl<R: Read> Read for Members<R> {
     }
 }
 
-/// A file read forward with `pread`: no shared offset, so a forked worker or a second reader of
-/// the same handle cannot move it.
-pub struct At<'a> {
-    file: &'a File,
-    pos: u64,
-}
-
-impl<'a> At<'a> {
-    pub fn new(file: &'a File) -> Self {
-        Self { file, pos: 0 }
-    }
-}
-
-impl Read for At<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let n = self.file.read_at(buf, self.pos)?;
-        self.pos += n as u64;
-        Ok(n)
-    }
-}
-
-impl<'a> Stream<At<'a>> {
+impl<'a> Stream<Span<&'a File>> {
     /// The compressed bytes are read as the inflater asks for them, 256 KiB at a time.
     pub fn of_file(file: &'a File) -> Self {
-        Self::new(At::new(file))
+        Self::new(Span::new(file, 0, u64::MAX))
     }
 }
 

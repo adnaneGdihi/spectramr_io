@@ -11,9 +11,7 @@ use super::points::{core_disc, patch_ranked, random_cartesian_ranking};
 use super::rules::{AcsRule, acs_lines, center_patch, lines_of, py_round, radius_grid};
 
 fn perm(s: &Stream, index: u64, slot: u64, n: usize) -> Result<Vec<i64>> {
-    let mut p = vec![0u64; n];
-    s.permutation_into(index * 4 + slot, &mut p)?;
-    Ok(p.into_iter().map(|v| v as i64).collect())
+    s.permutation_i64(index * 4 + slot, n)
 }
 
 /// A weighted order of every positive weight (sampling without replacement to exhaustion).
