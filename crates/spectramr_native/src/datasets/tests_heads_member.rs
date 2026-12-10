@@ -68,6 +68,8 @@ fn an_alias_lists_its_members_heads_and_the_kind_lists_all() {
             coil,
             "ConcatRole",
             "ContrastViews",
+            "AcquiredNoisePower",
+            "RepetitionRegister",
             coil,
             "ConcatRole"
         ]
@@ -77,5 +79,13 @@ fn an_alias_lists_its_members_heads_and_the_kind_lists_all() {
         stages("m4raw_triplet"),
         vec![coil, "ConcatRole", "ContrastViews"]
     );
-    assert_eq!(stages("m4raw_repetition_triplet"), vec![coil, "ConcatRole"]);
+    assert_eq!(
+        stages("m4raw_repetition_triplet"),
+        vec![
+            "AcquiredNoisePower",
+            "RepetitionRegister",
+            coil,
+            "ConcatRole"
+        ]
+    );
 }
