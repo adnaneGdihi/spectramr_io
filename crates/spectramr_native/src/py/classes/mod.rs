@@ -13,6 +13,7 @@ mod harmonic_basis_py;
 mod image;
 mod image_ops;
 mod item_pass;
+mod item_stock;
 mod lift;
 pub(super) mod lift_entries;
 mod lift_sync;

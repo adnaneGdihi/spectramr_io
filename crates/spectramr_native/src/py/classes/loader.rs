@@ -1,7 +1,7 @@
-//! `PlanePass`: the binding of one loader pass (`batch::run::Pass`). Worker threads
-//! (not processes) claim jobs in index order; each job takes the GIL only to call the Python
-//! `fetch(job)` (subject load, transforms, collate), whose kernels release it again. Batches come
-//! back in job order, and the consumer waits with the GIL released.
+//! `PlanePass`: the binding of one loader pass (`batch::run::Pass`), built only by
+//! `plane_item_pass`. Worker threads (not processes) claim jobs in index order; each job is one
+//! batch of the item path, which takes the GIL where it runs Python. Batches come back in job
+//! order, and the consumer waits with the GIL released.
 //!
 //! A job's exception ends the pass after every earlier batch; it is raised once, unchanged. The
 //! pass shuts down (joining its threads with the GIL released) when it ends, on `close()` and when
@@ -19,7 +19,6 @@ use super::super::plane::{err, threads_of};
 use super::tensor::alloc as new_tensor;
 use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError};
 use pyo3::prelude::*;
-use std::sync::Arc;
 
 impl From<Panicked> for PyErr {
     fn from(p: Panicked) -> PyErr {
@@ -46,16 +45,6 @@ fn shut(py: Python<'_>, pool: Option<Pool>) {
 
 #[pymethods]
 impl PlanePass {
-    /// `fetch(job)` for `job in 0..jobs` on `workers` threads (0: on the caller's thread), at most
-    /// `window` batches ahead of the consumer.
-    #[new]
-    fn new(fetch: Py<PyAny>, jobs: usize, workers: usize, window: usize) -> PyResult<Self> {
-        let fetch = Arc::new(fetch);
-        Self::of(jobs, workers, window, move |k| {
-            Python::attach(|py| fetch.call1(py, (k,)))
-        })
-    }
-
     fn __iter__(slf: PyRef<'_, Self>) -> PyRef<'_, Self> {
         slf
     }
@@ -100,7 +89,8 @@ impl PlanePass {
 }
 
 impl PlanePass {
-    /// A pass running `job(k)` for `k in 0..jobs` (see `new`).
+    /// A pass running `job(k)` for `k in 0..jobs` on `workers` threads (0: on the caller's
+    /// thread), at most `window` batches ahead of the consumer.
     pub fn of(
         jobs: usize,
         workers: usize,
