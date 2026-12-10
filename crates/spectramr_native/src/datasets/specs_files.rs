@@ -155,6 +155,7 @@ pub const ISMRMRD_HEAD: &[Head] = &[
             ("kbwidth", Fixed::Float(2.34)),
         ],
         per_arm: &["density_compensation", "trajectory_scale"],
+        member: None,
     },
     Head {
         stage: "CoilCombineTransform",
@@ -169,6 +170,7 @@ pub const ISMRMRD_HEAD: &[Head] = &[
             ("pairing", Fixed::Text("slice_interleave")),
         ],
         per_arm: &[],
+        member: None,
     },
 ];
 
