@@ -15,8 +15,8 @@
 //!   cross-contrast route is `m4raw_cross`, built from the same `group`.
 //! - `rss` on a coil volume: every k-space tensor is served as held complex `(S, C, H, W)` (the
 //!   stack `(N S, C, H, W)`), and the row's coil head `phase_reference_rss` combines and lays it
-//!   out; with `phase_encode_axis`, the input's acquired lines per slice before the combine as the
-//!   uint8 `acquired_pe_support` label `(1, H, W, S)` (`project::acquired`'s `lines`).
+//!   out, and with `phase_encode_axis` adds the `acquired_pe_support` label, whose place in the
+//!   key order the family holds.
 //! - Otherwise the layout `_to_torchio_stacked` (`sample::layout::reps_stacked`), as float.
 //!
 //! A skipped group raises the owner's validation-split `RuntimeError` text. Equivalence: bitwise
@@ -31,8 +31,7 @@ use super::super::kernels::repetition::register::{group_shifts, window};
 use super::super::sample::array::PlaneElem;
 use super::super::sample::layout::reps_stacked;
 use super::super::sample::precision::PrecisionPlan;
-use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
-use super::super::transforms::project::acquired;
+use super::super::sample::{Array, Entry as Slot, Meta, Subject};
 use super::family::{Family, Key};
 use super::held::held_kspace;
 use super::index::{Entry, Index};
@@ -73,23 +72,6 @@ pub(super) fn read_rep(
     plan: &PrecisionPlan,
 ) -> Result<Option<Array<'static>>> {
     read(path, e.slice, "kspace").and_then(|a| a.map(|a| held(a, e.slice, plan)).transpose())
-}
-
-/// `acquired_pe_support` of the `(S, C, H, W)` input before the combine (`support_volume`).
-fn acquired_support<T: Real + PlaneElem>(
-    z: &[Complex<T>],
-    s: [usize; 4],
-    last: bool,
-) -> Result<Image<'static>> {
-    let [n, _, h, w] = s;
-    let lines = acquired::lines_slice_major(z, s, last);
-    let plane = acquired::support_plane(&lines, [h, w, n], last, 1u8, 0u8);
-    Image::new(
-        Array::owned(&[1, h, w, n], plane)?,
-        None,
-        Kind::Label,
-        Domain::Image,
-    )
 }
 
 /// The entry's stamps, a per-link one (a list under a random input) as the served link's value.
@@ -278,10 +260,10 @@ where
     }
     stamp(&mut slots, &mut order, &stamps(e, o, link)?);
     super::m4raw_stores::covariance(&mut slots)?;
-    if let Some(last) = o.pe_last.filter(|_| combine) {
-        let support = acquired_support(reps.input(), s4, last)?;
-        let added = [("acquired_pe_support".into(), Slot::Image(support))];
-        insert_before(&mut slots, &mut order, "slice_index", added);
+    if o.pe_last.is_some() && combine {
+        // The coil head adds the label (`coil_head_phase_ref::SUPPORT`); its place is held here.
+        let at = order.iter().position(|k| k == "slice_index");
+        order.insert(at.unwrap_or(order.len()), "acquired_pe_support".into());
     }
     if let Some(source) = shift_source {
         let added = [(
