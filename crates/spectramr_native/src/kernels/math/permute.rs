@@ -5,8 +5,9 @@
 //! the kernel copies rows. Otherwise it is a transpose of the source-innermost axis `q` with the
 //! flattened output axes after it, done in [`TILE`] x [`TILE`] tiles: each tile is read row by row from the
 //! source into a buffer and written row by row from it, so a power-of-two source stride (an fMRI
-//! frame) costs no cache-set conflicts. [`permute_map_threads`] applies an element map on the way
-//! (a cast), so a cast and a permutation are one pass over memory.
+//! frame) costs no cache-set conflicts. The transposes whose tiles are not square (a flattened
+//! suffix; a short `q` such as re/im) are in `permute_blocks.rs`. [`permute_map_threads`] applies
+//! an element map on the way (a cast), so a cast and a permutation are one pass over memory.
 //! Parallel over output slabs (rows, or tile rows of `q`) above `scoped_par::PAR_MIN_BYTES`; each
 //! element is written once from one source element, so the result is independent of threads.
 //! Peak memory: the output plus O(ndim) indices.
@@ -16,6 +17,7 @@
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par;
 use super::super::super::core::shape::{advance, c_strides, numel, permuted_shape, unravel};
+use super::permute_blocks::{blocks, walk_block, walk_flat};
 
 /// Tile edge of the transpose: 32 x 32 x 16 B = 16 KiB per tile side, inside L1.
 pub const TILE: usize = 32;
@@ -48,7 +50,7 @@ where
 }
 
 /// The element map of a walk: one element, and one contiguous run (a `memcpy` for [`Same`]).
-trait Map<S, D>: Sync {
+pub(super) trait Map<S, D>: Sync {
     fn one(&self, v: S) -> D;
     fn run(&self, out: &mut [D], from: &[S]);
 }
@@ -158,6 +160,9 @@ where
     if split < last {
         return walk_flat(src, dst, f, (&axes, &dims, &d_str), (q, split, unit), t);
     }
+    if blocks(&axes, q) {
+        return walk_block(src, dst, f, (&axes, &dims, &d_str), (q, unit), t);
+    }
     let pre_dims = &dims[..q];
     let mid: Vec<usize> = (q + 1..last).collect();
     let mid_dims: Vec<usize> = mid.iter().map(|&a| dims[a]).collect();
@@ -201,86 +206,6 @@ where
         }
         Ok(())
     })
-}
-
-/// The transpose of [`walk`] with q tiled against the flattened output axes `split..`: contiguous
-/// in `dst` for one q and mid index, so every tile row is written `TILE` wide.
-fn walk_flat<S, D, M>(
-    src: &[S],
-    dst: &mut [D],
-    f: &M,
-    (axes, dims, d_str): (&[(usize, usize)], &[usize], &[usize]),
-    (q, split, unit): (usize, usize, usize),
-    t: usize,
-) -> Result<()>
-where
-    S: Copy + Send + Sync,
-    D: Copy + Send + Sync,
-    M: Map<S, D>,
-{
-    let pre_dims = &dims[..q];
-    let mid: Vec<usize> = (q + 1..split).collect();
-    let mid_dims: Vec<usize> = mid.iter().map(|&a| dims[a]).collect();
-    let mid_count: usize = mid_dims.iter().product();
-    let l_dims = &dims[split..];
-    let l_str: Vec<usize> = axes[split..].iter().map(|a| a.1).collect();
-    let (qn, q_d, l_len) = (dims[q], d_str[q], d_str[split - 1]);
-    let fill = f.one(src[0]);
-    scoped_par::try_for_each_run(dst, unit, t, |first, run| -> Result<()> {
-        let mut buf = [fill; TILE * TILE];
-        let mut pre = unravel(first, pre_dims);
-        let mut li = vec![0usize; l_dims.len()];
-        let mut m = vec![0usize; mid.len()];
-        for slab in run.chunks_exact_mut(unit) {
-            let s_pre: usize = pre.iter().zip(axes).map(|(i, a)| i * a.1).sum();
-            m.fill(0);
-            for _ in 0..mid_count {
-                let s0 = s_pre
-                    + mid
-                        .iter()
-                        .zip(&m)
-                        .map(|(&a, i)| i * axes[a].1)
-                        .sum::<usize>();
-                let d0: usize = mid.iter().zip(&m).map(|(&a, i)| i * d_str[a]).sum();
-                for qb in (0..qn).step_by(TILE) {
-                    let qw = TILE.min(qn - qb);
-                    li.fill(0);
-                    let mut off = 0usize;
-                    for lb in (0..l_len).step_by(TILE) {
-                        let lw = TILE.min(l_len - lb);
-                        for k in 0..lw {
-                            let at = s0 + qb + off;
-                            for (qi, &v) in src[at..at + qw].iter().enumerate() {
-                                buf[qi * TILE + k] = f.one(v);
-                            }
-                            step(&mut li, &mut off, l_dims, &l_str);
-                        }
-                        for qi in 0..qw {
-                            let o = d0 + (qb + qi) * q_d + lb;
-                            slab[o..o + lw].copy_from_slice(&buf[qi * TILE..qi * TILE + lw]);
-                        }
-                    }
-                }
-                advance(&mut m, &mid_dims);
-            }
-            advance(&mut pre, pre_dims);
-        }
-        Ok(())
-    })
-}
-
-/// Next C-order index of `dims`, carrying the source offset `off` along with it.
-#[inline(always)]
-fn step(idx: &mut [usize], off: &mut usize, dims: &[usize], strides: &[usize]) {
-    for a in (0..idx.len()).rev() {
-        idx[a] += 1;
-        *off += strides[a];
-        if idx[a] < dims[a] {
-            return;
-        }
-        *off -= dims[a] * strides[a];
-        idx[a] = 0;
-    }
 }
 
 pub fn permute_into<T: Copy + Send + Sync>(
