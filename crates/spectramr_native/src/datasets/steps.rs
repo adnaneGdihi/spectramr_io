@@ -170,9 +170,10 @@ pub enum Missing {
     Note,
 }
 
-/// The linked files of one role that were read, their link positions, and the noted failures.
-pub struct Linked {
-    pub arrays: Vec<Array<'static>>,
+/// The linked files of one role that were read (what `get` returned for each: its array, or what
+/// a reader that places the values itself reports), their link positions, and the noted failures.
+pub struct Linked<A = Array<'static>> {
+    pub arrays: Vec<A>,
     pub positions: Vec<usize>,
     pub n_links: usize,
     pub failures: Vec<String>,
@@ -193,13 +194,13 @@ fn python_name(e: &Error) -> &'static str {
 
 /// Dataset `key` of every `role` link of `e` through `get` (the read and its held dtype), in
 /// link order. An out-of-range slice always raises; other failures follow `missing`.
-pub fn read_links(
+pub fn read_links<A>(
     e: &Entry,
     role: &str,
     key: &str,
     missing: Missing,
-    get: impl Fn(&str) -> Result<Option<Array<'static>>>,
-) -> Result<Linked> {
+    mut get: impl FnMut(&str) -> Result<Option<A>>,
+) -> Result<Linked<A>> {
     let mut out = Linked {
         arrays: Vec::new(),
         positions: Vec::new(),

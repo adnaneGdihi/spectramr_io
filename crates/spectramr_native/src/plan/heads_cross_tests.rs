@@ -3,7 +3,8 @@
 //! target files, and `separate` serves the single route's `input` on the source files as
 //! `kspace_source`: under the store and the estimate, group and slice entries, `rss` and none,
 //! three target modes. The declared head order is pinned (registering after the target raises),
-//! one head set serves every slice of a group as fresh heads do, no private key survives, the
+//! one head set serves every slice of a group as fresh heads do (reading the window only on its
+//! first, `KnownShifts`), no private key survives, the
 //! reserved order holds, and the source's notes come in the owner's order.
 
 use super::super::core::dtype::{DType, as_bytes};
@@ -141,9 +142,18 @@ fn arm(opts: &[(String, Meta)], perm: Option<[usize; 2]>) -> Arm {
     if let Some([a, b]) = perm {
         given.swap(a, b);
     }
-    Arm {
-        family,
-        heads: Heads::build("m4raw_repetition", &given).unwrap(),
+    let heads = Heads::build("m4raw_repetition", &given).unwrap();
+    super::heads::bind(family.as_ref(), &heads);
+    Arm { family, heads }
+}
+
+/// What the source served as the source side's window for `e`, before the heads.
+fn window(a: &Arm, e: &IndexEntry) -> &'static str {
+    let item = a.family.item(0, e, &Err(Missing::Scope)).unwrap();
+    match item.subject.get("_source_window") {
+        Some(Entry::Image(_)) => "read",
+        Some(Entry::Meta(Meta::None)) => "known",
+        _ => "absent",
     }
 }
 
@@ -234,10 +244,16 @@ fn one_head_set_serves_every_slice_as_fresh_heads_do() {
     let (src, tgt) = (files("memo", "T1", 5), files("memo", "T2", 6));
     let opts = options(("phase_aligned_mean", false, "none", true), Some("stacked"));
     let kept = arm(&opts, None);
+    assert_eq!(window(&kept, &cross(&src, &tgt, Some(0))), "read");
     for round in 0..2 {
         for s in 0..SHAPE[0] as i64 {
             let e = cross(&src, &tgt, Some(s));
-            let fresh = served(&arm(&opts, None), &e).unwrap();
+            let fresh = arm(&opts, None);
+            assert_eq!(window(&fresh, &e), "read", "a fresh head holds nothing");
+            let fresh = served(&fresh, &e).unwrap();
+            if round + s > 0 {
+                assert_eq!(window(&kept, &e), "known", "round {round} slice {s}");
+            }
             let got = served(&kept, &e).unwrap();
             assert_eq!(
                 bytes(&got, "input"),
@@ -249,6 +265,33 @@ fn one_head_set_serves_every_slice_as_fresh_heads_do() {
                 bytes(&fresh, "target"),
                 "round {round} slice {s}"
             );
+        }
+    }
+}
+
+/// A side read apart (double precision converts, so no file is read into the stack) or partly
+/// loaded (the stack is cut to its loaded rows) serves the single route's bytes.
+#[test]
+fn a_side_read_apart_or_partly_loaded_serves_the_single_routes_bytes() {
+    let (src, tgt) = (files("apart", "T1", 31), files("apart", "T2", 32));
+    std::fs::remove_file(&tgt[1]).unwrap();
+    let dropped = ["nex_registration", "nex_fallback", "precision"];
+    for precision in ["single", "double"] {
+        let opts = |layout: Option<&str>| {
+            let mut o = options(("complex_mean", false, "none", false), layout);
+            o.retain(|(k, _)| !dropped.contains(&k.as_str()));
+            o.push(("nex_fallback".into(), Meta::Str("all_reps".into())));
+            o.push(("precision".into(), Meta::Str(precision.into())));
+            o
+        };
+        for slice in [None, Some(3)] {
+            let e = single(&tgt, &SHIFTS_T, slice);
+            let want = served(&arm(&opts(None), None), &e).unwrap();
+            let e = cross(&src, &tgt, slice);
+            let got = served(&arm(&opts(Some("target_only")), None), &e).unwrap();
+            for k in ["input", "target"] {
+                assert_eq!(bytes(&got, k), bytes(&want, k), "{precision} {slice:?} {k}");
+            }
         }
     }
 }

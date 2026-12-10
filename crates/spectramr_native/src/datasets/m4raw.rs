@@ -38,7 +38,7 @@ use super::index::{Entry, Index};
 use super::item::{Item, Link};
 use super::m4raw_draw::{InputDraw, draw};
 use super::m4raw_target::{Options, Reps, Served, extras, target};
-use super::m4raw_window::{read_window, rep_paths};
+use super::m4raw_window::rep_paths;
 use super::options::Options as Opts;
 use super::steps::{
     Linked, Missing, by_complex, float_image, image_slot, insert_before, read, read_links, stamp,
@@ -103,7 +103,7 @@ fn with_slice(context: &str, e: &Entry) -> String {
 }
 
 /// The owner's note when some but not all repetitions loaded.
-pub(super) fn partial_load(context: &str, l: &Linked) -> Vec<String> {
+pub(super) fn partial_load<A>(context: &str, l: &Linked<A>) -> Vec<String> {
     if l.failures.is_empty() {
         return Vec::new();
     }
@@ -332,15 +332,7 @@ where
             .collect();
         return group_shifts(&volumes, [win.len(), c, h, w], threads);
     }
-    let win = read_window(e, role, &reps.loaded, [c, h, w], plan)?;
-    let n = reps.loaded.len();
-    let sw = win.shape()[0] / n;
-    let z = win.view::<Complex<T>>()?;
-    let volumes: Vec<Vec<Complex<T>>> = z
-        .chunks((sw * c * h * w).max(1))
-        .map(<[_]>::to_vec)
-        .collect();
-    group_shifts(&volumes, [sw, c, h, w], threads)
+    super::m4raw_window::window_shifts::<T>(e, role, &reps.loaded, [c, h, w], plan, threads)
 }
 
 /// `M4RawRepetitionDataset`'s single-contrast route: its target and extras options and precision
@@ -350,7 +342,7 @@ pub struct M4Raw {
     pub(super) options: Options,
     pub(super) plan: PrecisionPlan,
     /// The cross-contrast route (`single_contrast=False`): the layout of the pair.
-    cross: Option<super::m4raw_cross::Layout>,
+    cross: Option<super::m4raw_cross::Cross>,
     substitute: bool,
     /// `vendor_ids`: each entry carries the last stamp `vendor_id`.
     vendor: bool,
@@ -438,7 +430,7 @@ impl Family for M4Raw {
             )));
         }
         Ok(M4Raw {
-            cross: super::m4raw_cross::Layout::parse(o, &options)?,
+            cross: super::m4raw_cross::Cross::parse(o, &options)?,
             options,
             plan,
             substitute: o.given("substitute_unreadable_groups")
@@ -456,6 +448,10 @@ impl Family for M4Raw {
 
     fn draws(&self) -> bool {
         self.options.draw != InputDraw::First
+    }
+
+    fn bind_known(&self, k: super::super::sample::repetition::Known) {
+        super::m4raw_cross::bind(&self.cross, k)
     }
 
     fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {

@@ -22,6 +22,7 @@ use super::super::super::kernels::math::Real;
 use super::super::super::kernels::shift::fourier_shift;
 use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::PlaneElem;
+use super::super::super::sample::repetition::Known;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::sample::{Array, Domain};
 use super::super::stage::concat_role::private;
@@ -160,6 +161,15 @@ impl Stage for RepetitionRegister {
         match self {
             RepetitionRegister::PerKeyImage { keys, shifts } => by_key(s, keys, shifts),
             RepetitionRegister::OntoInputKspace(g) => g.apply(s),
+        }
+    }
+
+    fn known_shifts(&self) -> Option<Known> {
+        match self {
+            RepetitionRegister::OntoInputKspace(g) if g.source == Source::Estimate => {
+                Some(g.memo.clone() as Known)
+            }
+            _ => None,
         }
     }
 }

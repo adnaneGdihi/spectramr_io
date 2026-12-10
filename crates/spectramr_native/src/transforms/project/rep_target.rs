@@ -11,7 +11,8 @@
 //! Raised: a missing or unknown `p_loo`, a decision the served set contradicts (`exclude` with fewer
 //! repetitions than the mode needs; `rep_pair` without `exclude`), a group without `target_mode`.
 //! An absent group passes. Equivalence: bitwise the family's target before M8d-3. Peak memory: the
-//! stack, the kept alignments and the two outputs.
+//! stack, the kept alignments and the target; the input is the stack's own buffer cut to its first
+//! block when served position 0 leads the stack, else a copy.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
@@ -88,9 +89,18 @@ fn image(a: Array<'static>) -> Result<Entry<'static>> {
     )?))
 }
 
-/// The input and target `(S, C, H, W)` of `z` `(N S, C, H, W)` in load order.
+/// The owned values of `a` as `E` (a borrowed array is copied).
+fn owned<E: PlaneElem + Clone>(a: Array<'_>) -> Result<Vec<E>> {
+    let mut d = a.into_data();
+    let c = E::peek_mut(&mut d)
+        .ok_or_else(|| Error::Type(format!("{STAGE}: the stack is not {}", E::DTYPE.name())))?;
+    Ok(std::mem::take(c).into_owned())
+}
+
+/// The input and target `(S, C, H, W)` of `stack` `(N S, C, H, W)` in load order. When the input
+/// is the stack's first block, the stack's own buffer, cut to that block, becomes the input.
 fn compute<T: Real>(
-    z: &[Complex<T>],
+    stack: Array<'_>,
     o: &[usize],
     s4: [usize; 4],
     nex: Option<(TargetMode, bool)>,
@@ -99,16 +109,34 @@ where
     Complex<T>: PlaneElem,
 {
     let len = s4.iter().product::<usize>();
-    let views: Vec<&[Complex<T>]> = o.iter().map(|&i| &z[i * len..(i + 1) * len]).collect();
-    let input = views[0].to_vec();
-    let target = match nex {
-        None => input.clone(),
-        Some((mode, exclude)) => {
-            let plane = s4[2] * s4[3];
-            let mut aligned = |j: usize| Ok(Rc::new(phase_align(views[j], views[0], plane)?));
-            Rc::unwrap_or_clone(value(mode.nex(1), &views, exclude, &mut aligned)?)
+    let (copied, target) = {
+        let z = stack.view::<Complex<T>>()?;
+        let views: Vec<&[Complex<T>]> = o.iter().map(|&i| &z[i * len..(i + 1) * len]).collect();
+        let target = match nex {
+            None => None,
+            Some((mode, exclude)) => {
+                let plane = s4[2] * s4[3];
+                let mut aligned = |j: usize| Ok(Rc::new(phase_align(views[j], views[0], plane)?));
+                Some(Rc::unwrap_or_clone(value(
+                    mode.nex(1),
+                    &views,
+                    exclude,
+                    &mut aligned,
+                )?))
+            }
+        };
+        ((o[0] != 0).then(|| views[0].to_vec()), target)
+    };
+    let input = match copied {
+        Some(v) => v,
+        None => {
+            let mut v = owned::<Complex<T>>(stack)?;
+            v.truncate(len);
+            v.shrink_to_fit();
+            v
         }
     };
+    let target = target.unwrap_or_else(|| input.clone());
     Ok((Array::owned(&s4, input)?, Array::owned(&s4, target)?))
 }
 
@@ -136,10 +164,10 @@ impl RepetitionTarget {
                 Some((mode, exclude))
             }
         };
-        let z = s.image(p)?.data();
+        let stack = s.image_mut(p)?.take_data()?;
         let (input, target) = match dt {
-            DType::C64 => compute(z.view::<Complex<f32>>()?, &o, s4, nex)?,
-            _ => compute(z.view::<Complex<f64>>()?, &o, s4, nex)?,
+            DType::C64 => compute::<f32>(stack, &o, s4, nex)?,
+            _ => compute::<f64>(stack, &o, s4, nex)?,
         };
         s.insert(key(p, INPUT), image(input)?);
         s.insert(key(p, TARGET), image(target)?);

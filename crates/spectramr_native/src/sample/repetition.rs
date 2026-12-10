@@ -76,6 +76,16 @@ pub const EXCLUDE: &str = "exclude";
 pub const INCLUDE: &str = "include";
 pub const AS_INPUT: &str = "input";
 
+/// What a registration stage keeps, read by the source that would serve its window: whether the
+/// shifts of `tokens` (the loaded files' identities in load order) on the window route are held,
+/// so a hit skips the read. Read-only: the stage owns what it keeps.
+pub trait KnownShifts: Send + Sync {
+    fn known(&self, tokens: &[Option<String>]) -> bool;
+}
+
+/// A stage's [`KnownShifts`], shared with its source (`plan::heads::bind`).
+pub type Known = std::sync::Arc<dyn KnownShifts>;
+
 /// Group `prefix`'s key with `suffix`.
 pub fn key(prefix: &str, suffix: &str) -> String {
     format!("{prefix}{suffix}")

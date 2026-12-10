@@ -18,27 +18,33 @@
 //! `measured_kspace` (the input's), `kspace_source` under `separate`, then the entry's stamps,
 //! `federated_target_channel_start` before `slice_index` under `stacked`.
 //!
+//! Under `estimate` a slice entry's window is read only when the registering head does not hold
+//! the shifts of its files (`Cross`, read-only), as the family memo did before M8d-3; on a hit
+//! `p_window` is served as None.
+//!
 //! Equivalence: the heads' output is the family's before M8d-3, bitwise. Peak memory: both sides'
-//! stacks, and a slice entry's two windows under `estimate`.
+//! stacks, and on a miss a slice entry's two windows under `estimate`.
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::Real;
 use super::super::sample::array::PlaneElem;
 use super::super::sample::repetition::{
-    AS_INPUT, CONTEXT, EXCLUDE, FILES, INCLUDE, LOO, ORDER, SHIFTS, WINDOW, key,
+    AS_INPUT, CONTEXT, EXCLUDE, FILES, INCLUDE, Known, LOO, ORDER, SHIFTS, WINDOW, key,
 };
-use super::super::sample::{Array, Entry as Slot, Meta, Subject};
+use super::super::sample::{Entry as Slot, Meta, Subject};
 use super::index::Entry;
 use super::item::{Item, Link};
-use super::m4raw::{M4Raw, partial_load, read_rep, skip};
+use super::m4raw::{M4Raw, partial_load};
 use super::m4raw_draw::InputDraw;
 use super::m4raw_options::{Decision, Options as Target, decide};
+use super::m4raw_stack::{Read, links};
 use super::m4raw_stores::served_shifts;
-use super::m4raw_window::{read_window, tokens};
+use super::m4raw_window::{known_files, read_window, tokens};
 use super::options::Options as Opts;
 use super::specs_m4raw::{PAIR_COMBINE, SIDES};
-use super::steps::{Linked, Missing, by_complex, image_slot, read_links, stamp};
+use super::steps::{by_complex, image_slot, stamp};
 use num_complex::Complex;
+use std::sync::OnceLock;
 
 /// `source_layout` (and `stacked_combine` under `stacked`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,27 +109,25 @@ impl Layout {
     }
 }
 
-/// The entry's derived repetition group of `role` (`repetition_group_key` of its first file).
-fn group_name<'e>(e: &'e Entry, role: &str) -> Result<&'e str> {
-    let name = format!("group_{role}");
-    match e.derived(&name) {
-        Some(Meta::Str(s)) => Ok(s),
-        _ => Err(Error::Value(format!("{}: no derived {name}", e.path))),
+/// The route's layout, and once bound (`Family::bind_known`) read access to the shifts the
+/// registering head keeps: a slice entry whose files it holds is served no window read.
+pub struct Cross {
+    layout: Layout,
+    known: OnceLock<Known>,
+}
+
+impl Cross {
+    pub fn parse(o: &Opts<'_>, t: &Target) -> Result<Option<Cross>> {
+        let known = OnceLock::new();
+        Ok(Layout::parse(o, t)?.map(|layout| Cross { layout, known }))
     }
 }
 
-fn links(idx: usize, e: &Entry, m: &M4Raw, role: &str) -> Result<(Linked, String)> {
-    let get = |p: &str| read_rep(p, e, &m.plan);
-    let l = read_links(e, role, "kspace", Missing::Note, get)?;
-    let context = format!("idx={idx} {role}={}", group_name(e, role)?);
-    if l.arrays.is_empty() {
-        return Err(skip(format!(
-            "[M4Raw] {context}: all {} repetition files failed to load. Failures: {}",
-            l.n_links,
-            l.failures.join("; ")
-        )));
+/// Binds the head's hint to the route, when it is taken.
+pub fn bind(c: &Option<Cross>, k: Known) {
+    if let Some(c) = c {
+        let _ = c.known.set(k);
     }
-    Ok((l, context))
 }
 
 /// One side `role` read into `l`, served as group `p`; `(S, C, H, W)` of one repetition and
@@ -131,8 +135,8 @@ fn links(idx: usize, e: &Entry, m: &M4Raw, role: &str) -> Result<(Linked, String
 fn side<T>(
     e: &Entry,
     m: &M4Raw,
-    (l, role, context): (Linked, &str, String),
-    p: &str,
+    ((l, parts), role, context): (Read, &str, String),
+    (p, known): (&str, Option<&Known>),
     (slots, notes): (&mut Vec<(String, Slot<'static>)>, &mut Vec<String>),
 ) -> Result<([usize; 4], bool)>
 where
@@ -141,8 +145,8 @@ where
 {
     let o = &m.options;
     notes.extend(partial_load(&context, &l));
-    let shape = l.arrays[0].shape().to_vec();
-    if l.arrays.iter().any(|a| a.shape() != shape.as_slice()) || !(3..=4).contains(&shape.len()) {
+    let shape = l.arrays[0].shape.clone();
+    if l.arrays.iter().any(|a| a.shape != shape) || !(3..=4).contains(&shape.len()) {
         return Err(Error::Value(format!(
             "[M4Raw] {context}: repetitions of unequal or non-volume shape"
         )));
@@ -151,22 +155,29 @@ where
     let c = if coil_axis { shape[1] } else { 1 };
     let s4 = [shape[0], c, shape[rank - 2], shape[rank - 1]];
     let (n, n_paths) = (l.arrays.len(), l.n_links);
-    let mut stack: Vec<Complex<T>> = Vec::with_capacity(n * s4.iter().product::<usize>());
-    for a in &l.arrays {
-        stack.extend_from_slice(a.view::<Complex<T>>().map_err(|_| {
-            Error::Type(format!(
-                "[M4Raw] {context}: repetition held as {}",
-                a.dtype().name()
-            ))
-        })?);
+    let dt = <Complex<T> as PlaneElem>::DTYPE;
+    if let Some(a) = l.arrays.iter().find(|a| a.dtype != dt) {
+        let held = a.dtype.name();
+        return Err(Error::Type(format!(
+            "[M4Raw] {context}: repetition held as {held}"
+        )));
     }
+    let stack = parts.stack(n, &shape, dt)?;
     let mut put = |suffix: &str, v: Slot<'static>| slots.push((key(p, suffix), v));
     if o.estimate {
         if n >= 2 {
-            put(FILES, Slot::Meta(tokens(e, role, &l.positions)?));
-            if e.slice.is_some() {
-                let win = read_window(e, role, &l.positions, [c, s4[2], s4[3]], &m.plan)?;
-                put(WINDOW, image_slot(win)?);
+            let t = tokens(e, role, &l.positions)?;
+            let window = match e.slice {
+                None => None,
+                Some(_) if known_files(known, &t) => Some(Slot::Meta(Meta::None)),
+                Some(_) => {
+                    let win = read_window(e, role, &l.positions, [c, s4[2], s4[3]], &m.plan)?;
+                    Some(image_slot(win)?)
+                }
+            };
+            put(FILES, Slot::Meta(t));
+            if let Some(w) = window {
+                put(WINDOW, w);
             }
         }
     } else if let Some(all) = served_shifts(e, role, o.registration, (n, n_paths), &context)? {
@@ -201,35 +212,30 @@ where
         Slot::Meta(Meta::List((0..n as i64).map(Meta::Int).collect())),
     );
     put(CONTEXT, Slot::Meta(Meta::Str(context)));
-    let stacked = Array::owned(&[n * s4[0], c, s4[2], s4[3]], stack)?;
+    let stacked = stack.reshaped(&[n * s4[0], c, s4[2], s4[3]])?;
     slots.push((p.to_owned(), image_slot(stacked)?));
     Ok((s4, coil_axis))
 }
 
-fn pair<T>(
-    idx: usize,
-    e: &Entry,
-    m: &M4Raw,
-    layout: Layout,
-    first: (Linked, String),
-) -> Result<Item>
+fn pair<T>(idx: usize, e: &Entry, m: &M4Raw, cross: &Cross, first: (Read, String)) -> Result<Item>
 where
     T: Real + PlaneElem,
     Complex<T>: PlaneElem,
 {
+    let (layout, known) = (cross.layout, cross.known.get());
     let (mut slots, mut notes) = (Vec::new(), Vec::new());
     let (l, context) = first;
-    let dtype = l.arrays[0].dtype();
+    let dtype = l.0.arrays[0].dtype;
     let sink = (&mut slots, &mut notes);
-    let (_, src_coils) = side::<T>(e, m, (l, "source", context), SIDES[0], sink)?;
+    let (_, src_coils) = side::<T>(e, m, (l, "source", context), (SIDES[0], known), sink)?;
     let (l, context) = links(idx, e, m, "target")?;
-    if l.arrays[0].dtype() != dtype {
+    if l.0.arrays[0].dtype != dtype {
         return Err(Error::Type(
             "[M4Raw] the source and target k-space are held in different dtypes".into(),
         ));
     }
     let sink = (&mut slots, &mut notes);
-    let (_, tgt_coils) = side::<T>(e, m, (l, "target", context), SIDES[1], sink)?;
+    let (_, tgt_coils) = side::<T>(e, m, (l, "target", context), (SIDES[1], known), sink)?;
     let combine = m.options.rss && src_coils;
     if (m.options.rss && tgt_coils) != combine {
         return Err(Error::Value(
@@ -266,11 +272,11 @@ where
 }
 
 /// Item `idx` of the pair entry `e`.
-pub fn item(idx: usize, e: &Entry, m: &M4Raw, layout: &Layout) -> Result<Item> {
+pub fn item(idx: usize, e: &Entry, m: &M4Raw, cross: &Cross) -> Result<Item> {
     let first = links(idx, e, m, "source")?;
     by_complex!(
-        first.0.arrays[0].dtype(),
+        first.0.0.arrays[0].dtype,
         "M4Raw k-space held as",
-        |T| pair::<T>(idx, e, m, *layout, first)
+        |T| pair::<T>(idx, e, m, cross, first)
     )
 }

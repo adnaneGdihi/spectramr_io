@@ -93,7 +93,16 @@ impl Heads {
 /// The family of source `name` and its built head stages, from the index's options.
 pub fn open(name: &str, options: &[(String, Meta)]) -> Result<(Box<dyn Family>, Heads)> {
     let (family, given) = sources::parse_with_heads(name, options)?;
-    Ok((family, Heads::build(name, &given)?))
+    let heads = Heads::build(name, &given)?;
+    bind(family.as_ref(), &heads);
+    Ok((family, heads))
+}
+
+/// Gives `family` read access to what its first registering head keeps (`KnownShifts`).
+pub fn bind(family: &dyn Family, heads: &Heads) {
+    if let Some(k) = heads.stages.iter().find_map(|s| s.known_shifts()) {
+        family.bind_known(k);
+    }
 }
 
 /// Item `i` of `index` read by `family`, its head stages applied: the one item path.

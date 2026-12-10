@@ -21,6 +21,7 @@ use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::rep_estimate::{ShiftMemo, estimate, take_tokens, take_window};
 use super::rep_group::{context, order, present, stack_shape};
 use num_complex::Complex;
+use std::sync::Arc;
 
 /// Where a group's shifts come from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,7 +35,8 @@ pub struct Group {
     pub source: Source,
     /// `registration: translation`; off, nothing moves.
     pub registration: bool,
-    pub memo: ShiftMemo,
+    /// Shared read-only with the source (`KnownShifts`), so a slice entry reads its window once.
+    pub memo: Arc<ShiftMemo>,
 }
 
 const STAGE: &str = "RepetitionRegister";
@@ -114,10 +116,14 @@ impl Group {
             Source::Store => stored(s, p, n, &ctx)?.into(),
             Source::Estimate => {
                 let tokens = take_tokens(s, p, n)?;
-                let win = take_window(s, p, dt)?;
+                let (sliced, win) = take_window(s, p, dt)?;
                 let stack = s.image(p)?.data();
-                self.memo.get_or(win.is_some(), tokens, || {
-                    estimate(stack, win.as_ref(), n, s4)
+                self.memo.get_or(sliced, tokens, || match (sliced, &win) {
+                    (true, None) => Err(Error::Runtime(format!(
+                        "{STAGE}: {:?} said the shifts were known, and the stage holds none",
+                        key(p, WINDOW)
+                    ))),
+                    _ => estimate(stack, win.as_ref(), n, s4),
                 })?
             }
         };

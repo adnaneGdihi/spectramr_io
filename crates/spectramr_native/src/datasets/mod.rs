@@ -61,6 +61,7 @@ pub mod m4raw_draw;
 pub mod m4raw_memo;
 pub mod m4raw_options;
 pub mod m4raw_rep_triplet;
+pub mod m4raw_stack;
 pub mod m4raw_stores;
 pub mod m4raw_target;
 pub mod m4raw_triplet;

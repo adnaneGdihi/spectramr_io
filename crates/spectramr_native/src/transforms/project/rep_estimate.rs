@@ -17,7 +17,7 @@ use super::super::super::kernels::math::Real;
 use super::super::super::kernels::repetition::register::{group_shifts, window};
 use super::super::super::sample::Array;
 use super::super::super::sample::array::PlaneElem;
-use super::super::super::sample::repetition::{FILES, WINDOW, key};
+use super::super::super::sample::repetition::{FILES, KnownShifts, WINDOW, key};
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use num_complex::Complex;
 use std::collections::HashMap;
@@ -68,6 +68,15 @@ impl ShiftMemo {
             return Ok(s);
         };
         Ok(self.lock()?.entry(k).or_insert(s).clone())
+    }
+}
+
+impl KnownShifts for ShiftMemo {
+    fn known(&self, tokens: &[Option<String>]) -> bool {
+        let Some(t) = tokens.iter().cloned().collect::<Option<Vec<String>>>() else {
+            return false;
+        };
+        self.lock().is_ok_and(|h| h.contains_key(&(true, t)))
     }
 }
 
@@ -144,14 +153,19 @@ where
 #[path = "tests_rep_estimate.rs"]
 mod tests;
 
-/// `p_window` removed, when the source served one (a slice entry's route), held as `dt`.
-pub fn take_window<'a>(s: &mut Subject<'a>, p: &str, dt: DType) -> Result<Option<Array<'a>>> {
+type Window<'a> = (bool, Option<Array<'a>>);
+
+/// `p_window` removed: whether the source served one (a slice entry's route), and the window held
+/// as `dt`, or None when the source found its shifts known (`KnownShifts`) and read none.
+pub fn take_window<'a>(s: &mut Subject<'a>, p: &str, dt: DType) -> Result<Window<'a>> {
     let wk = key(p, WINDOW);
     if !s.contains(&wk) {
-        return Ok(None);
+        return Ok((false, None));
     }
-    let Entry::Image(im) = s.remove(&wk)? else {
-        return Err(Error::Value(format!("{wk:?} must be an image")));
+    let im = match s.remove(&wk)? {
+        Entry::Image(im) => im,
+        Entry::Meta(Meta::None) => return Ok((true, None)),
+        _ => return Err(Error::Value(format!("{wk:?} must be an image or None"))),
     };
     if im.data().dtype() != dt {
         return Err(Error::Value(format!(
@@ -160,7 +174,7 @@ pub fn take_window<'a>(s: &mut Subject<'a>, p: &str, dt: DType) -> Result<Option
             dt.name()
         )));
     }
-    Ok(Some(im.into_data()))
+    Ok((true, Some(im.into_data())))
 }
 
 /// The group's shifts in load order, estimated on the window: `win`, else cut from `stack`
