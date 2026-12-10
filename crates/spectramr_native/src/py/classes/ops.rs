@@ -1,10 +1,14 @@
 //! The tensor helpers left outside the stages: the copy-on-write materialisation and the affine
 //! origin shift. The stock operations' voxel work is `transforms::stage`.
 
+#[cfg(feature = "parity")]
 use super::super::super::sample::geometry::shift;
+#[cfg(feature = "parity")]
 use super::super::plane::affine_of;
 use super::tensor::{alloc, readable, view};
+#[cfg(feature = "parity")]
 use numpy::{PyArray2, PyReadonlyArray2};
+#[cfg(feature = "parity")]
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -21,7 +25,7 @@ pub fn clone_tensor<'py>(x: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
 
 /// The affine with its origin moved to voxel `v`: crop passes `ini`, pad `-pad_ini`.
 #[pyfunction]
-#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+#[cfg(feature = "parity")]
 fn plane_affine_shift<'py>(
     affine: PyReadonlyArray2<'py, f64>,
     v: [i64; 3],

@@ -2,21 +2,34 @@
 //! image geometry and the `Image` constructor rules, for the parity tests.
 
 use super::super::core::dtype::DType;
+#[cfg(feature = "parity")]
 use super::super::core::names::{List, Names};
 use super::super::core::refusal::Refusal;
 use super::super::kernels::math::Real;
+#[cfg(feature = "parity")]
 use super::super::kernels::math::permute::permute_into;
+#[cfg(feature = "parity")]
 use super::super::sample::array::Array;
+#[cfg(feature = "parity")]
 use super::super::sample::geometry;
+#[cfg(feature = "parity")]
 use super::super::sample::image::{Domain, Image, Kind};
-use super::super::sample::layout::{self, PeAxis, TensorLayout};
-use super::plane::{affine_of, by_dtype, dtype_of, err, no_overlap, same_dtype, shape_of, with_io};
+use super::super::sample::layout;
+#[cfg(feature = "parity")]
+use super::super::sample::layout::{PeAxis, TensorLayout};
+#[cfg(feature = "parity")]
+use super::plane::{affine_of, by_dtype, same_dtype, with_io};
+use super::plane::{dtype_of, err, no_overlap, shape_of};
 use num_complex::Complex;
-use numpy::{Element, PyReadonlyArray2, PyReadonlyArrayDyn};
+#[cfg(feature = "parity")]
+use numpy::PyReadonlyArray2;
+use numpy::{Element, PyReadonlyArrayDyn};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+#[cfg(feature = "parity")]
 use pyo3::types::PyDict;
 
+#[cfg(feature = "parity")]
 fn layout_of(s: &str) -> PyResult<TensorLayout> {
     match s {
         "tio" => Ok(TensorLayout::Tio),
@@ -43,7 +56,7 @@ fn check_out(out: &Bound<'_, PyAny>, want: &[usize]) -> PyResult<()> {
 /// TorchIO `(C, W, H, D)` <-> canonical `(S, C, PE, RO)` with the declared phase-encode axis.
 #[pyfunction]
 #[pyo3(signature = (x, out, src, dst, pe_axis))]
-#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+#[cfg(feature = "parity")]
 fn layout_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -141,7 +154,7 @@ fn complex_to_channel_stacked_into(
 
 /// `channel_stacked_to_complex(x)` into a complex `out`.
 #[pyfunction]
-#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+#[cfg(feature = "parity")]
 fn channel_stacked_to_complex_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -160,7 +173,7 @@ fn channel_stacked_to_complex_into(
 
 /// `encodings._to_channels_first` of an on-disk array (2-D to 5-D) into a `(C, X, Y, Z)` out.
 #[pyfunction]
-#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+#[cfg(feature = "parity")]
 fn channels_first_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -176,7 +189,7 @@ fn channels_first_into(
 
 /// `{spacing, origin, orientation}` of an affine, as `Image` derives them.
 #[pyfunction]
-#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+#[cfg(feature = "parity")]
 fn geometry_of<'py>(
     py: Python<'py>,
     affine: PyReadonlyArray2<'py, f64>,
@@ -196,6 +209,7 @@ fn geometry_of<'py>(
 
 /// What `Image(tensor=x, affine=affine, type=kind)` reports: the held dtype after the
 /// constructor's rules, the shapes and the derived geometry.
+#[cfg(feature = "parity")]
 const KINDS: Names<Kind> = Names::pairs(
     &[("intensity", Kind::Scalar), ("label", Kind::Label)],
     "image type must be one of {legal}, got {name:?}",
@@ -204,7 +218,7 @@ const KINDS: Names<Kind> = Names::pairs(
 
 #[pyfunction]
 #[pyo3(signature = (x, affine=None, kind="intensity", domain="image"))]
-#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+#[cfg(feature = "parity")]
 fn image_info<'py>(
     py: Python<'py>,
     x: &Bound<'py, PyAny>,
