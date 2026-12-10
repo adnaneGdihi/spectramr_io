@@ -9,6 +9,7 @@ use super::plane::err;
 use numpy::{PyArrayDescrMethods, PyReadonlyArray2, PyUntypedArray, PyUntypedArrayMethods, dtype};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::{PyFloat, PySequence};
 use std::path::PathBuf;
 
 /// `(key, [(dy, dx), ...])` per group, as Python receives them.
@@ -19,15 +20,17 @@ const HEADER: Header = Header {
     upsample: UPSAMPLE as i64,
 };
 
-/// One group's shifts from a float64 `(n, 2)` ndarray; any other dtype or shape is refused,
-/// never cast.
+/// One group's shifts from a float64 `(n, 2)` ndarray or a sequence of `(float, float)` pairs.
+/// Any other dtype, element type or shape is refused, never cast: an int is not a float here.
 fn shifts_of(key: &str, a: &Bound<'_, PyAny>) -> PyResult<Vec<(f64, f64)>> {
-    let u = a.cast::<PyUntypedArray>().map_err(|_| {
-        PyTypeError::new_err(format!(
-            "shifts of {key:?} must be a numpy array, got {}",
-            a.get_type()
+    let shape_err = |got: String| {
+        PyValueError::new_err(format!(
+            "shifts of {key:?} must be (n, 2) (dy, dx), got {got}"
         ))
-    })?;
+    };
+    let Ok(u) = a.cast::<PyUntypedArray>() else {
+        return pairs_of(key, a, shape_err);
+    };
     if !u.dtype().is_equiv_to(&dtype::<f64>(a.py())) {
         return Err(PyTypeError::new_err(format!(
             "shifts of {key:?} must be float64, got {}",
@@ -35,17 +38,44 @@ fn shifts_of(key: &str, a: &Bound<'_, PyAny>) -> PyResult<Vec<(f64, f64)>> {
         )));
     }
     if u.ndim() != 2 || u.shape()[1] != 2 {
-        return Err(PyValueError::new_err(format!(
-            "shifts of {key:?} must be (n, 2) (dy, dx), got shape {:?}",
-            u.shape()
-        )));
+        return Err(shape_err(format!("shape {:?}", u.shape())));
     }
     let r: PyReadonlyArray2<'_, f64> = a.extract()?;
     let v = r.as_array();
     Ok(v.rows().into_iter().map(|row| (row[0], row[1])).collect())
 }
 
-/// Merges `groups` (`(key, float64 (n, 2))` pairs) into the store under `root`; the store's path.
+/// The sequence form: each row a 2-sequence of Python floats (`np.float64` is one).
+fn pairs_of(
+    key: &str,
+    a: &Bound<'_, PyAny>,
+    shape_err: impl Fn(String) -> PyErr,
+) -> PyResult<Vec<(f64, f64)>> {
+    let not_float = |v: &Bound<'_, PyAny>| {
+        PyTypeError::new_err(format!(
+            "shifts of {key:?} must be float64 or Python floats, got {}",
+            v.get_type()
+        ))
+    };
+    let rows = a.cast::<PySequence>().map_err(|_| not_float(a))?;
+    let mut out = Vec::with_capacity(rows.len()?);
+    for row in rows.try_iter()? {
+        let row = row?;
+        let pair = row.cast::<PySequence>().map_err(|_| not_float(&row))?;
+        if pair.len()? != 2 {
+            return Err(shape_err(format!("a row of {}", pair.len()?)));
+        }
+        let mut f = [0.0; 2];
+        for (i, slot) in f.iter_mut().enumerate() {
+            let v = pair.get_item(i)?;
+            *slot = v.cast::<PyFloat>().map_err(|_| not_float(&v))?.value();
+        }
+        out.push((f[0], f[1]));
+    }
+    Ok(out)
+}
+
+/// Merges `groups` (`(key, shifts)` pairs, shifts as [`shifts_of`] takes them) into the store under `root`; the store's path.
 #[pyfunction]
 fn write_shift_groups(
     py: Python<'_>,

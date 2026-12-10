@@ -23,7 +23,7 @@ fn groups(items: &[(&str, &[(f64, f64)])]) -> Groups {
 
 fn repr(x: f64) -> String {
     let mut s = String::new();
-    super::super::py_json::float_repr(x, &mut s).unwrap();
+    super::super::py_float::float_repr(x, &mut s).unwrap();
     s
 }
 

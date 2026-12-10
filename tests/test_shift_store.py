@@ -105,9 +105,19 @@ def test_a_wrong_shape_is_refused_and_nothing_is_written(tmp_path, shifts):
 def test_a_wrong_dtype_is_refused_not_cast(tmp_path, dtype):
     with pytest.raises(TypeError, match="float64"):
         native.write_shift_groups(tmp_path, [("g", np.zeros((2, 2), dtype=dtype))])
-    with pytest.raises(TypeError, match="numpy array"):
-        native.write_shift_groups(tmp_path, [("g", [(0.0, 0.0)])])
+    for pairs in ([(0, 1)], [(0.0, np.float32(1.0))], [(0.0, True)], [0.0, 1.0]):
+        with pytest.raises(TypeError, match="float64 or Python floats"):
+            native.write_shift_groups(tmp_path, [("g", pairs)])
     assert not (tmp_path / "nex_shifts.json").exists()
+
+
+def test_float_pairs_write_the_same_bytes_as_the_array(tmp_path):
+    pairs = [(0.0, 0.0), (0.08, -0.12), (np.float64(0.12), -0.34)]
+    a = native.write_shift_groups(tmp_path / "a", [("g", pairs)]).read_bytes()
+    b = _write(tmp_path / "b", {"g": pairs}).read_bytes()
+    assert a == b == _oracle({"g": pairs})
+    with pytest.raises(ValueError, match=r"\(n, 2\)"):
+        native.write_shift_groups(tmp_path / "c", [("g", [(0.0, 1.0, 2.0)])])
 
 
 def test_a_non_finite_shift_is_refused(tmp_path):

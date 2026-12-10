@@ -11,7 +11,8 @@
 
 use super::error::{Error, Result};
 use super::publish::{publish, put};
-use super::py_json::{Value, float_repr, parse, string};
+use super::py_float::float_repr;
+use super::py_json::{Value, parse, string};
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io;
@@ -44,7 +45,10 @@ pub type Groups = BTreeMap<String, Vec<(f64, f64)>>;
 
 /// The file's bytes for `groups`: `json.dumps({**header, "groups": {sorted groups}})`.
 pub fn render(h: Header, groups: &Groups) -> Result<String> {
-    let mut out = String::from("{");
+    // About 30 bytes a shift and 60 a key: one allocation for a typical store.
+    let shifts: usize = groups.values().map(Vec::len).sum();
+    let mut out = String::with_capacity(96 + 60 * groups.len() + 30 * shifts);
+    out.push('{');
     for (name, v) in h.fields() {
         out.push_str(&format!("\"{name}\": {v}, "));
     }

@@ -6,6 +6,8 @@
 use super::error::{Error, Result};
 use std::fmt::Write;
 
+pub use super::py_float::float_repr;
+
 /// A parsed JSON value. A number keeps its source text, so a message can quote it as written.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -15,88 +17,6 @@ pub enum Value {
     Str(String),
     Arr(Vec<Value>),
     Obj(Vec<(String, Value)>),
-}
-
-/// `float.__repr__`: the shortest round-trip digits, positional for `1e-4 <= |x| < 1e16`, else
-/// `d.ddde±XX`. Non-finite values are refused here: `json.dumps` would write `NaN`, which no
-/// strict reader accepts.
-pub fn float_repr(x: f64, out: &mut String) -> Result<()> {
-    if !x.is_finite() {
-        return Err(Error::Value(format!("{x} is not a finite float")));
-    }
-    // `{:e}` is Rust's shortest round-trip form, as `repr`'s digits: `-1.25e-5`, `0e0`.
-    let sci = format!("{x:e}");
-    let (sign, body) = sci
-        .strip_prefix('-')
-        .map_or(("", sci.as_str()), |b| ("-", b));
-    let (mant, exp) = body
-        .split_once('e')
-        .expect("{:e} always writes an exponent");
-    let digits: String = mant.chars().filter(|&c| c != '.').collect();
-    let exp = exp.parse::<i32>().expect("{:e} writes an integer exponent");
-    let (digits, exp) = half_even(digits, exp, x.abs());
-    let decpt = exp + 1;
-    out.push_str(sign);
-    if decpt <= -4 || decpt > 16 {
-        out.push_str(&digits[..1]);
-        if digits.len() > 1 {
-            out.push('.');
-            out.push_str(&digits[1..]);
-        }
-        let e = decpt - 1;
-        let _ = write!(out, "e{}{:02}", if e < 0 { '-' } else { '+' }, e.abs());
-    } else if decpt <= 0 {
-        out.push_str("0.");
-        out.extend(std::iter::repeat_n('0', (-decpt) as usize));
-        out.push_str(&digits);
-    } else {
-        let d = decpt as usize;
-        if d >= digits.len() {
-            out.push_str(&digits);
-            out.extend(std::iter::repeat_n('0', d - digits.len()));
-            out.push_str(".0");
-        } else {
-            out.push_str(&digits[..d]);
-            out.push('.');
-            out.push_str(&digits[d..]);
-        }
-    }
-    Ok(())
-}
-
-/// `(digits, exponent)` of `d.ddd x 10^e` in scientific form.
-fn sci_parts(s: &str) -> (String, i32) {
-    let (mant, exp) = s.split_once('e').expect("{:e} always writes an exponent");
-    let digits = mant.chars().filter(|&c| c != '.').collect();
-    (
-        digits,
-        exp.parse().expect("{:e} writes an integer exponent"),
-    )
-}
-
-/// Where two shortest digit strings lie equally close to `x` (its exact decimal value is the
-/// shortest plus one trailing 5), `repr` keeps the even last digit while `{:e}` rounds up. Only
-/// a truncation ending in an even digit differs; that one is taken if it reads back as `x`.
-fn half_even(digits: String, exp: i32, x: f64) -> (String, i32) {
-    // One digit more, correctly rounded: no tie unless it ends in 5 (cheap, so checked first).
-    let (one_more, _) = sci_parts(&format!("{x:.*e}", digits.len()));
-    if !one_more.ends_with('5') {
-        return (digits, exp);
-    }
-    // 800 places hold every finite double exactly, so this is the exact value, not a rounding.
-    let (exact, e2) = sci_parts(&format!("{x:.800e}"));
-    let exact = exact.trim_end_matches('0');
-    let n = digits.len();
-    if exact.len() != n + 1 || !exact.ends_with('5') || (exact.as_bytes()[n - 1] - b'0') % 2 == 1 {
-        return (digits, exp);
-    }
-    let cand = exact[..n].trim_end_matches('0');
-    let cand = if cand.is_empty() { "0" } else { cand };
-    let text = format!("{}.{}e{e2}", &cand[..1], &cand[1..]);
-    if text.parse::<f64>().ok() == Some(x) {
-        return (cand.to_owned(), e2);
-    }
-    (digits, exp)
 }
 
 /// A JSON string as `json.dumps` writes it with `ensure_ascii=True` (lower-case `\uXXXX`, a

@@ -111,6 +111,7 @@ mod pt_tests;
 pub mod pt_value;
 pub mod pt_vm;
 pub mod publish;
+pub mod py_float;
 pub mod py_json;
 pub mod read_cache;
 mod read_cache_store;
