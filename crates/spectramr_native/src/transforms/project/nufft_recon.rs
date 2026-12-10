@@ -5,7 +5,7 @@
 //! (`CoilCombineTransform` at its head mount, `rss_image`), mounted after this one.
 //!
 //! Reads `kspace_key` and the coordinates as `nufft_recon_input` states (`kspace_layout`,
-//! `trajectory`, `trajectory_key`, `trajectory_scale`). The geometry is explicit: grid
+//! `trajectory`, `trajectory_key`, and `trajectory_scale` or the source's `axes_key`). The geometry is explicit: grid
 //! `grid_factor * [H, W]` and a Kaiser-Bessel window of `kernel_width` cells and `kbwidth`.
 //! Density compensation: `none`; `radial`, the owners' `RadialDCF(A, S)`
 //! (`masks::traj::ramp_dcf`); `iterative`, Pipe-Menon on that grid (`kernels::nufft::
@@ -33,8 +33,8 @@ use super::super::super::sample::precision::PrecisionPlan;
 use super::super::super::sample::subject::{Entry, Meta};
 use super::super::super::sample::{Array, Domain, Image, Kind, Subject};
 use super::super::stage::{Stage, StageCtx, StageSpec};
-pub use super::nufft_recon_input::{Layout, NAME, Source};
-use super::nufft_recon_input::{budget, from_array, golden_angle, samples};
+use super::nufft_recon_input::{Coords, budget, from_array, golden_angle, samples};
+pub use super::nufft_recon_input::{Layout, NAME, Scaling, Source};
 use num_complex::Complex;
 
 type C32 = Complex<f32>;
@@ -73,7 +73,7 @@ pub struct NufftRecon {
     pub keys: Vec<String>,
     pub size: Size,
     pub dcf: Dcf,
-    pub scale: f32,
+    pub scaling: Scaling,
     pub iterations: usize,
     pub grid_factor: usize,
     pub window: Window,
@@ -135,7 +135,8 @@ impl StageSpec for NufftRecon {
             Opt::required("kspace_key", Ty::Text),
             Opt::required("keys", Ty::Texts),
             Opt::required("density_compensation", Ty::Text),
-            Opt::required("trajectory_scale", Ty::Number),
+            Opt::optional("trajectory_scale", Ty::Maybe(&Ty::Number)),
+            Opt::optional("axes_key", Ty::Maybe(&Ty::Text)),
             Opt::required("dcf_iterations", Ty::Int),
             Opt::required("grid_factor", Ty::Int),
             Opt::required("kernel_width", Ty::Int),
@@ -168,10 +169,12 @@ impl StageSpec for NufftRecon {
                 )));
             }
         };
-        let scale = a.number("trajectory_scale")?;
-        if !scale.is_finite() {
-            return Err(a.wrong_value("trajectory_scale"));
-        }
+        let scale = match a.optional("trajectory_scale")? {
+            None | Some(Meta::None) => None,
+            Some(Meta::Float(v)) => Some(*v),
+            Some(Meta::Int(v)) => Some(*v as f64),
+            Some(_) => return Err(a.wrong_value("trajectory_scale")),
+        };
         let keys: Vec<String> = a.texts("keys")?.into_iter().map(str::to_owned).collect();
         if keys.is_empty() {
             return Err(a.wrong_value("keys"));
@@ -197,6 +200,9 @@ impl StageSpec for NufftRecon {
         let key = maybe_text(a, "trajectory_key")?.map(str::to_owned);
         let coordinates =
             Source::parse(maybe_text(a, "trajectory")?, key).map_err(|e| value(e.to_string()))?;
+        let built = coordinates == Source::GoldenAngle;
+        let scaling = Scaling::parse(scale, maybe_text(a, "axes_key")?, built)
+            .map_err(|e| value(e.to_string()))?;
         Ok(NufftRecon {
             kspace_key: a.text("kspace_key")?.to_owned(),
             layout,
@@ -204,7 +210,7 @@ impl StageSpec for NufftRecon {
             keys,
             size,
             dcf: Dcf::parse(a.text("density_compensation")?).map_err(|e| value(e.to_string()))?,
-            scale: scale as f32,
+            scaling,
             iterations,
             grid_factor,
             window: Window::kaiser_bessel(width, kbwidth),
@@ -234,14 +240,15 @@ impl NufftRecon {
         Geometry::new((h, w), (g(h)?, g(w)?), self.window)
     }
 
-    fn coordinates(&self, s: &Subject<'_>, shape: (usize, usize)) -> Result<(Vec<f32>, Vec<f32>)> {
+    fn coordinates(&self, s: &mut Subject<'_>, shape: (usize, usize)) -> Result<Coords> {
+        let axes = self.scaling.take(s)?;
         match &self.coordinates {
-            Source::GoldenAngle => golden_angle(shape, self.scale),
+            Source::GoldenAngle => golden_angle(shape, axes.1[0]),
             Source::Key(key) => {
                 let traj = s
                     .array(key)
                     .ok_or_else(|| Error::Key(format!("{NAME}: no trajectory array {key:?}")))?;
-                from_array(traj.0, shape.0 * shape.1, self.scale)
+                from_array(traj.0, shape.0 * shape.1, axes)
             }
         }
     }

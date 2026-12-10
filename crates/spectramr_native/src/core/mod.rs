@@ -52,6 +52,7 @@ mod ismrmrd_flags;
 mod ismrmrd_head;
 mod ismrmrd_heap;
 pub mod ismrmrd_matrix;
+mod ismrmrd_slice;
 pub(super) mod ismrmrd_xml;
 pub mod mat;
 mod mat5;

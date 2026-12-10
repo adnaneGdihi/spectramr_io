@@ -79,11 +79,19 @@ pub fn plane_table() -> Vec<Row> {
     }
     // Kinds and aliases alike: an alias runs its kind's heads.
     for (f, _) in sources::listing() {
-        for h in sources::head(f).expect("a listed source resolves") {
+        let heads = sources::head(f).expect("a listed source resolves");
+        for h in heads.iter() {
             // Mapped index options by name, pinned ones as `option=value`.
             let mut mapped: Vec<String> = h.options.iter().map(|o| o.1.to_owned()).collect();
             mapped.extend(h.fixed.iter().map(|(k, v)| format!("{k}={}", v.repr())));
-            out.push(served("head", &format!("{f}/{}", h.stage), Some(mapped)));
+            // A stage a row repeats over disjoint members is named with its member.
+            let kind = match h.member {
+                Some(m) if heads.iter().filter(|o| o.stage == h.stage).count() > 1 => {
+                    format!("{f}/{}@{m}", h.stage)
+                }
+                _ => format!("{f}/{}", h.stage),
+            };
+            out.push(served("head", &kind, Some(mapped)));
         }
     }
     for l in degrade::listing() {
