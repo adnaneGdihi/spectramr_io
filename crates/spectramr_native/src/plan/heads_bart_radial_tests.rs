@@ -27,8 +27,8 @@ fn opts(precision: &str, delta_te: Meta) -> Vec<(String, Meta)> {
 }
 
 /// The item of block `(1, 1)` with the heads `keep` of the row applied.
-fn run(o: &[(String, Meta)], keep: usize) -> Item {
-    let path = pair("heads", &DIMS);
+fn run(tag: &str, o: &[(String, Meta)], keep: usize) -> Item {
+    let path = pair(tag, &DIMS);
     let (family, mut given) = parse_with_heads("bart_kspace_radial", o).unwrap();
     given.truncate(keep);
     let heads = Heads::build("bart_kspace_radial", &given).unwrap();
@@ -55,10 +55,10 @@ fn the_row_mounts_the_adjoint_the_b0_then_the_coil_rss() {
 #[test]
 fn the_chain_serves_the_coil_rss_per_echo_and_the_owners_b0() {
     let o = opts("single", Meta::Float(DELTA_TE));
-    let full = run(&o, 3);
+    let full = run("heads_chain", &o, 3);
     assert_eq!(full.order, ["input", "target", "kspace", "b0_map"]);
     assert!(!full.subject.contains(SIZE_KEY) && !full.subject.contains(LAYOUT_KEY));
-    let adj = run(&o, 1);
+    let adj = run("heads_adjoint", &o, 1);
     let z = adj.subject.image("input").unwrap().data();
     assert_eq!(z.shape(), &[4, 4, 4, 1]);
     let z = z.view::<Complex<f32>>().unwrap();
@@ -90,7 +90,7 @@ fn the_chain_serves_the_coil_rss_per_echo_and_the_owners_b0() {
 
 #[test]
 fn without_delta_te_no_b0_map_is_served() {
-    let item = run(&opts("single", Meta::None), 3);
+    let item = run("heads_no_b0", &opts("single", Meta::None), 3);
     assert_eq!(item.order, ["input", "target", "kspace"]);
     assert!(!item.subject.contains("b0_map"));
 }
