@@ -39,14 +39,9 @@ pub struct Visit {
 }
 
 impl Visit {
+    /// The sampler is one of `queue.STOCK_SAMPLERS`, which `Queue` checks when it is built.
     pub fn new(sampler: &Bound<'_, PyAny>, per_volume: usize, max_length: usize) -> PyResult<Self> {
         let kind = sampler.get_type().name()?.to_string();
-        if !matches!(
-            kind.as_str(),
-            "UniformSampler" | "WeightedSampler" | "LabelSampler"
-        ) {
-            return Err(PyValueError::new_err(format!("no Rust visit for a {kind}")));
-        }
         Ok(Visit {
             size: sampler.call_method0("_size")?.extract()?,
             sampler: sampler.clone().unbind(),

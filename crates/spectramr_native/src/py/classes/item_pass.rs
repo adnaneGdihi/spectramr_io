@@ -187,7 +187,11 @@ impl ItemPass {
                         .map(|h| match h {
                             Host::Chain(mut host, mut ctx) => {
                                 host.settle(py, &mut ctx)?;
-                                Ok(host.work.into_bound(py))
+                                // A collate may keep or write the images: none may still share
+                                // the dataset's buffers (as `call_owned` before a Python step).
+                                let work = host.work.into_bound(py);
+                                work.call_method0("_plane_materialize")?;
+                                Ok(work)
                             }
                             Host::Item(item) => Ok(item.into_bound(py)),
                         })
