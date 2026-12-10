@@ -110,10 +110,10 @@ impl ItemPath for ItemPass {
                 let lifted = Lifted::new(&s)?;
                 let mut host = PyHost::new(&self.plan, &s, lifted);
                 host.copy_first = shared;
-                let scope = self
-                    .scope_class
-                    .bind(py)
-                    .call1((i.to_string(), self.pass, &self.seed))?;
+                let scope =
+                    self.scope_class
+                        .bind(py)
+                        .call1((i.to_string(), self.pass, &self.seed))?;
                 host.scope = Some(scope.unbind());
                 let ctx = self.ctx(i, s.cast::<SubjectCore>()?.get().draws(), threads);
                 Ok((host, ctx))
