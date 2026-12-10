@@ -222,10 +222,14 @@ fn the_headed_rows_are_pinned_and_fastmris_aliases_list_the_same_options() {
     // The golden-angle trajectory is pinned at scale 1: no arm gives it.
     assert!(!radial.contains("trajectory_scale"), "{radial}");
     let ismrmrd = section(&real, "ismrmrd");
-    for listed in ["density_compensation", "trajectory_scale"] {
-        let option = format!("(\"head.NufftAdjointRecon.{listed}\", True,");
-        assert!(ismrmrd.contains(&option), "{ismrmrd}");
-    }
+    assert!(
+        ismrmrd.contains("(\"head.NufftAdjointRecon.density_compensation\", True,"),
+        "{ismrmrd}"
+    );
+    assert!(
+        !ismrmrd.contains("head.NufftAdjointRecon.trajectory_scale"),
+        "{ismrmrd}"
+    );
     assert!(!ismrmrd.contains("head.CoilCombineTransform."), "{ismrmrd}");
     let names = std::iter::once("universal_fastmri_h5").chain(
         ALIASES
