@@ -93,7 +93,7 @@ fn all_ops() -> Vec<(Source, &'static str)> {
     r.chain(CORE.iter().map(|&n| (Source::Core, n))).collect()
 }
 
-fn bits(d: Data) -> Vec<u32> {
+pub(super) fn bits(d: Data) -> Vec<u32> {
     match d {
         Data::Complex(z) => z
             .iter()

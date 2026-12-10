@@ -35,6 +35,21 @@ where
     K: Eq + Hash,
     D: Fn(&Entry) -> Vec<(String, Meta)> + Sync,
 {
+    let got = map_distinct(entries, key, f)?;
+    for (e, d) in entries.iter_mut().zip(got) {
+        e.derived = d;
+    }
+    Ok(())
+}
+
+/// `f` of each entry, run once per distinct `key` (on its first entry) over the distinct keys in
+/// parallel, as [`derive_each`] does; the results are in entry order.
+pub fn map_distinct<K, T, D>(entries: &[Entry], key: impl Fn(&Entry) -> K, f: D) -> Result<Vec<T>>
+where
+    K: Eq + Hash,
+    T: Clone + Send,
+    D: Fn(&Entry) -> T + Sync,
+{
     let mut slot: HashMap<K, usize> = HashMap::new();
     let mut first: Vec<usize> = Vec::new();
     let which: Vec<usize> = entries
@@ -47,15 +62,11 @@ where
             })
         })
         .collect();
-    let shared: &[Entry] = entries;
     let runs = map_runs(&first, unpinned()?, |run| {
-        run.iter().map(|&i| f(&shared[i])).collect::<Vec<_>>()
+        run.iter().map(|&i| f(&entries[i])).collect::<Vec<_>>()
     });
-    let got: Vec<Vec<(String, Meta)>> = runs.into_iter().flatten().collect();
-    for (e, w) in entries.iter_mut().zip(which) {
-        e.derived = got[w].clone();
-    }
-    Ok(())
+    let got: Vec<T> = runs.into_iter().flatten().collect();
+    Ok(which.into_iter().map(|w| got[w].clone()).collect())
 }
 
 impl Entry {

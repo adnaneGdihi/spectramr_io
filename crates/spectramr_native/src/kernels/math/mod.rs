@@ -33,6 +33,8 @@ mod tests_exact;
 #[cfg(test)]
 mod tests_exact_cases;
 #[cfg(test)]
+mod tests_permute;
+#[cfg(test)]
 mod tests_reduce;
 
 use std::ops::{Add, Div, Mul, Sub};

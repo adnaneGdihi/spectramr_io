@@ -11,7 +11,8 @@
 //!   `steps`, `options`: the steps and the option reader the families share (`Options` over
 //!   `sample::args::Args`); `planned`: the options each owner serves that its family does not yet;
 //!   `heads`: the stages a row requires at the head of every item, as data (`plan::heads` runs them).
-//! - `kspace_h5`, `held`, `spacing`: `UniversalMRIDataset` on `fastmri_h5` (family A);
+//! - `kspace_h5`, `held`, `spacing`: `UniversalMRIDataset` on `fastmri_h5` (family A), with
+//!   `domain_mix` refusing a file list that mixes k-space and image-only files;
 //!   `nifti_volume`: the same class on `nifti` (the `nifti` and `nifti_paired` routes);
 //!   `nifti_shapes`: the image shapes of `OracleBssfpDataset` and `FMRIBoldSeriesDataset`.
 //! - `m4raw`, `m4raw_target`, `m4raw_memo`: `M4RawRepetitionDataset`'s single-contrast route
@@ -21,7 +22,8 @@
 //! - `flow`: `FlowSyntheticDataset` (family F, no file); `synthetic`: the instantiator's
 //!   in-memory smoke-test subjects (family F, no file). The generators' field and solve arithmetic
 //!   is `kernels::synth`'s and the k-t mask `masks::kt`'s.
-//! - `bart`: `BartKspaceDataset`'s Cartesian route on `core::cfl` (family G); `ismrmrd`:
+//! - `bart`: `BartKspaceDataset`'s Cartesian route on `core::cfl` (family G); `bart_radial`: its
+//!   radial route, one `(file, slice, repetition)` block, its recon heads; `ismrmrd`:
 //!   `IsmrmrdKspaceDataset`'s reads on `core::ismrmrd`, its recon a head (family G).
 //! - `fmri_volume`, `cine`: `FMRIVolumeDataset` and `CineMRIDataset` (family D);
 //!   `unpaired`: `UnpairedDomainDataset` (family C, a keyed B draw over row 5's read).
@@ -33,12 +35,14 @@
 //! decodes a format.
 
 pub mod bart;
+pub mod bart_radial;
 pub mod burgers;
 pub mod cine;
 pub mod clean_refs;
 pub mod codec;
 pub mod coil_maps;
 pub mod darcy;
+pub mod domain_mix;
 pub mod family;
 pub mod flow;
 pub mod fmri_volume;
@@ -55,7 +59,6 @@ pub mod m4raw_cross;
 pub mod m4raw_draw;
 pub mod m4raw_memo;
 pub mod m4raw_rep_triplet;
-pub mod m4raw_served;
 pub mod m4raw_stores;
 pub mod m4raw_target;
 pub mod m4raw_triplet;

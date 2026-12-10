@@ -142,7 +142,9 @@ fn the_plane_table_serves_the_head_options_the_option_table_lists() {
         .find(|r| r.area == "dataset" && r.kind == FASTMRI)
         .expect("the fastMRI row is listed");
     let head = |o: &str| format!("head.CoilCombineTransform.{o}");
-    let mut want: Vec<String> = vec!["coil_maps".into(), "precision".into(), "compute".into()];
+    let mut want: Vec<String> = ["coil_maps", "domain_mix", "precision", "compute"]
+        .map(String::from)
+        .to_vec();
     want.extend(["method", "combine", "domain", "channels", "pairing"].map(head));
     assert_eq!(row.options.as_ref(), Some(&want));
     for required in [head("method"), head("pairing")] {
