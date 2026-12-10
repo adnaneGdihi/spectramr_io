@@ -9,6 +9,8 @@
 //!   `as_float`.
 //! - `rss_image`: k-space -> image first; RSS; `as_float`. `magnitude`: RSS, dtype kept.
 //! - `svd`: k-space passes (chain-owned); a complex image is RSS-collapsed, `as_float`.
+//! - `phase_reference_rss`: M4Raw's combine with the coils of the `reference` key, on the subject
+//!   (`coil_head_phase_ref`).
 //! - Real input to `rss`/`rss_image`/`magnitude` with C >= 2: an even C is `[R0, I0, ..]`
 //!   (an inverse FFT first for `rss_image` on k-space), an odd C is RSS over channels
 //!   (`RealInput::OddChannelsAreMagnitudes`).
@@ -47,6 +49,8 @@ pub enum HeadMode {
     RssImage,
     Magnitude,
     Axes(Axes),
+    /// M4Raw's combine, with the coils of a reference key (`coil_head_phase_ref`).
+    PhaseReferenceRss,
 }
 
 impl HeadMode {
@@ -58,6 +62,7 @@ impl HeadMode {
             "rss" => HeadMode::Rss(pairing),
             "rss_image" => HeadMode::RssImage,
             "magnitude" => HeadMode::Magnitude,
+            "phase_reference_rss" => HeadMode::PhaseReferenceRss,
             _ => {
                 return Err(Error::Value(format!(
                     "[COIL] Unknown coil_processing_mode: {s}. Valid modes are: 'flatten', 'rss', \
@@ -116,6 +121,11 @@ pub fn apply(
 ) -> Result<Array<'static>> {
     if let HeadMode::Axes(p) = mode {
         return super::coil_head_axes::apply(a, p, is_kspace, plan);
+    }
+    if mode == HeadMode::PhaseReferenceRss {
+        return Err(Error::Value(
+            "phase_reference_rss combines a subject's keys together, not one array".into(),
+        ));
     }
     let s = dims(&a)?;
     let dt = a.dtype();
@@ -179,7 +189,10 @@ pub fn apply(
                 HeadMode::Rss(_) | HeadMode::Svd | HeadMode::Magnitude => {
                     Array::owned(&one(s), complex_rss(z, s, false)?)?
                 }
-                HeadMode::None | HeadMode::Flatten | HeadMode::Axes(_) => {
+                HeadMode::None
+                | HeadMode::Flatten
+                | HeadMode::Axes(_)
+                | HeadMode::PhaseReferenceRss => {
                     return Err(Error::Value(format!("coil mode {mode:?} returned above")));
                 }
             }
@@ -227,6 +240,8 @@ pub struct CoilHead {
     pub keys: Vec<String>,
     pub served: Served,
     pub plan: PrecisionPlan,
+    /// The key `PhaseReferenceRss` reads its coils off; given under that mode only.
+    pub reference: Option<String>,
 }
 
 /// What identifies an array's buffer: its address, length and dtype.
@@ -250,6 +265,9 @@ impl Stage for CoilHead {
     fn apply(&self, s: &mut Subject<'_>, _ctx: &mut StageCtx) -> Result<()> {
         if self.mode == HeadMode::None {
             return Ok(());
+        }
+        if let (HeadMode::PhaseReferenceRss, Some(r)) = (self.mode, &self.reference) {
+            return super::coil_head_phase_ref::apply(s, &self.keys, r, &self.plan);
         }
         let is_kspace = self.served.is_kspace(s);
         let mut groups: Vec<(BufferId, Vec<usize>, Vec<&str>)> = Vec::new();

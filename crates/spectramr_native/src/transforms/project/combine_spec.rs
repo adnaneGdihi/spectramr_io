@@ -98,11 +98,30 @@ fn head(a: &Args<'_>, pairing: Pairing, real: &str) -> std::result::Result<CoilS
         Some(_) => return Err(a.wrong_value("compute")),
     };
     let plan = PrecisionPlan::named(a.text("precision_mode")?, compute).map_err(err)?;
+    let reference = match (mode, a.optional("reference")?) {
+        (HeadMode::PhaseReferenceRss, Some(Meta::Str(k))) => Some(k.clone()),
+        (HeadMode::PhaseReferenceRss, _) => {
+            return Err(value(
+                "CoilCombineTransform method 'phase_reference_rss' reads its coils off the key \
+                 `reference` names, and none is given"
+                    .into(),
+            ));
+        }
+        (_, None) => None,
+        (_, Some(_)) => {
+            return Err(value(format!(
+                "CoilCombineTransform reference is read by method 'phase_reference_rss' only, \
+                 not {:?}",
+                a.text("method")?
+            )));
+        }
+    };
     Ok(CoilStage::Head(CoilHead {
         mode,
         keys: a.texts("keys")?.into_iter().map(str::to_owned).collect(),
         served: served(a)?,
         plan,
+        reference,
     }))
 }
 
@@ -142,6 +161,7 @@ impl StageSpec for CoilStage {
             Opt::optional("combine", Ty::Text),
             Opt::optional("domain", Ty::Text),
             Opt::optional("channels", Ty::Text),
+            Opt::optional("reference", Ty::Text),
         ],
     };
 
