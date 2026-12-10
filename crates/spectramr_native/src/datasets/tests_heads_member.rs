@@ -1,6 +1,6 @@
 //! Member-scoped heads (`Head.member`), each rule with a planted violation: a head scoped to a
-//! member the kind does not have, and a scoped head on a one-family row, are table faults; the
-//! shipped table has neither. `sources::head` gives an alias its member's heads only.
+//! member the kind does not have, and a scoped head on a one-family row, are table faults (that the
+//! shipped table has none is `tests_heads`). `sources::head` gives an alias its member's heads only.
 
 use super::heads::Head;
 use super::kinds::ALIASES;
@@ -18,11 +18,6 @@ const fn scoped(member: &'static str) -> Head {
 
 static UNKNOWN: [Head; 1] = [scoped("not_a_member")];
 static MERGED: [Head; 1] = [scoped("merged")];
-
-#[test]
-fn the_shipped_table_has_no_member_fault() {
-    assert_eq!(table_fault(SOURCES, ALIASES), None);
-}
 
 #[test]
 fn a_head_scoped_to_an_unknown_member_is_a_table_fault() {

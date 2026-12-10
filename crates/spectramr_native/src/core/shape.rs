@@ -52,6 +52,18 @@ pub fn permuted_shape(shape: &[usize], perm: &[usize]) -> Result<Vec<usize>> {
     Ok(perm.iter().map(|&p| shape[p]).collect())
 }
 
+/// Python's `repr` of a shape tuple, each size printed exactly.
+pub fn repr(shape: &[usize]) -> String {
+    match shape {
+        [] => "()".into(),
+        [n] => format!("({n},)"),
+        _ => {
+            let parts: Vec<String> = shape.iter().map(usize::to_string).collect();
+            format!("({})", parts.join(", "))
+        }
+    }
+}
+
 /// Row-major multi-index of `flat` within `dims`.
 pub fn unravel(mut flat: usize, dims: &[usize]) -> Vec<usize> {
     let mut idx = vec![0; dims.len()];
@@ -88,5 +100,8 @@ mod tests {
         assert!(count(&[usize::MAX, 2]).is_none());
         assert!(numel(&[usize::MAX / 2, 2], 1).is_err());
         assert!(numel(&[1 << 62], 4).is_err());
+        assert_eq!(repr(&[]), "()");
+        assert_eq!(repr(&[3]), "(3,)");
+        assert_eq!(repr(&[usize::MAX, 0]), format!("({}, 0)", usize::MAX));
     }
 }

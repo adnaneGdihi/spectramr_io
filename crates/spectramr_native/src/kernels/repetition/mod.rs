@@ -10,7 +10,7 @@
 //!
 //! - [`phase_aligned_mean`]: every repetition aligned onto the first, then [`mean`].
 //!
-//! Peak memory: one output the size of a repetition ([`phase_aligned_mean`]: one per repetition).
+//! Peak memory: one output the size of a repetition.
 
 pub mod register;
 
@@ -21,12 +21,7 @@ use super::super::core::error::{Error, Result};
 use super::math::Real;
 use num_complex::Complex;
 
-/// `rep` rotated per `plane`-long run by the phase that best aligns it to `reference`.
-pub fn phase_align<T: Real>(
-    rep: &[Complex<T>],
-    reference: &[Complex<T>],
-    plane: usize,
-) -> Result<Vec<Complex<T>>> {
+fn check_runs<T>(rep: &[Complex<T>], reference: &[Complex<T>], plane: usize) -> Result<()> {
     if rep.len() != reference.len() || plane == 0 || !rep.len().is_multiple_of(plane) {
         return Err(Error::Value(format!(
             "phase_align: repetition {} and reference {} values in runs of {plane}",
@@ -34,22 +29,46 @@ pub fn phase_align<T: Real>(
             reference.len()
         )));
     }
+    Ok(())
+}
+
+/// The `(cos, -sin)` of `angle(sum r conj(q))`, summed in float64.
+fn rotation<T: Real>(r: &[Complex<T>], q: &[Complex<T>]) -> (T, T) {
+    let (mut re, mut im) = (0f64, 0f64);
+    for (a, b) in r.iter().zip(q) {
+        let (ar, ai, br, bi) = (a.re.to_f64(), a.im.to_f64(), b.re.to_f64(), b.im.to_f64());
+        re += ar * br + ai * bi;
+        im += ai * br - ar * bi;
+    }
+    let theta = im.atan2(re);
+    (T::from_f64(theta.cos()), T::from_f64(-theta.sin()))
+}
+
+fn rotate<T: Real>(z: &Complex<T>, c: T, s: T) -> Complex<T> {
+    Complex::new(z.re * c - z.im * s, z.re * s + z.im * c)
+}
+
+/// `rep` rotated per `plane`-long run by the phase that best aligns it to `reference`.
+pub fn phase_align<T: Real>(
+    rep: &[Complex<T>],
+    reference: &[Complex<T>],
+    plane: usize,
+) -> Result<Vec<Complex<T>>> {
+    check_runs(rep, reference, plane)?;
     let mut out = Vec::with_capacity(rep.len());
     for (r, q) in rep.chunks_exact(plane).zip(reference.chunks_exact(plane)) {
-        let (mut re, mut im) = (0f64, 0f64);
-        for (a, b) in r.iter().zip(q) {
-            let (ar, ai, br, bi) = (a.re.to_f64(), a.im.to_f64(), b.re.to_f64(), b.im.to_f64());
-            re += ar * br + ai * bi;
-            im += ai * br - ar * bi;
-        }
-        let theta = im.atan2(re);
-        let (c, s) = (T::from_f64(theta.cos()), T::from_f64(-theta.sin()));
-        out.extend(
-            r.iter()
-                .map(|z| Complex::new(z.re * c - z.im * s, z.re * s + z.im * c)),
-        );
+        let (c, s) = rotation(r, q);
+        out.extend(r.iter().map(|z| rotate(z, c, s)));
     }
     Ok(out)
+}
+
+/// Every component times `1 / n` rounded to the element type, as torch's `mean`.
+fn scale_by_count<T: Real>(out: &mut [Complex<T>], n: usize) {
+    let k = T::from_f64(1.0 / n as f64);
+    for o in out {
+        *o = Complex::new(o.re * k, o.im * k);
+    }
 }
 
 /// The mean of equally long repetitions, as torch's `stack(reps).mean(0)`.
@@ -70,14 +89,13 @@ pub fn mean<T: Real>(reps: &[&[Complex<T>]]) -> Result<Vec<Complex<T>>> {
             *o = Complex::new(o.re + z.re, o.im + z.im);
         }
     }
-    let k = T::from_f64(1.0 / reps.len() as f64);
-    for o in &mut out {
-        *o = Complex::new(o.re * k, o.im * k);
-    }
+    scale_by_count(&mut out, reps.len());
     Ok(out)
 }
 
 /// `phase_aligned_mean(reps, reps[0])`: each repetition aligned onto the first, then the mean.
+/// Each aligned repetition is added into the sum as it is rotated, the same operations in the same
+/// order as [`phase_align`] then [`mean`], so one output buffer is the whole footprint.
 pub fn phase_aligned_mean<T: Real>(
     reps: &[&[Complex<T>]],
     plane: usize,
@@ -85,11 +103,20 @@ pub fn phase_aligned_mean<T: Real>(
     let Some(anchor) = reps.first() else {
         return mean::<T>(&[]);
     };
-    let aligned = reps
-        .iter()
-        .map(|r| phase_align(r, anchor, plane))
-        .collect::<Result<Vec<_>>>()?;
-    mean(&aligned.iter().map(Vec::as_slice).collect::<Vec<_>>())
+    let mut out = phase_align(anchor, anchor, plane)?;
+    for rep in &reps[1..] {
+        check_runs(rep, anchor, plane)?;
+        let runs = rep.chunks_exact(plane).zip(anchor.chunks_exact(plane));
+        for (o, (r, q)) in out.chunks_exact_mut(plane).zip(runs) {
+            let (c, s) = rotation(r, q);
+            for (o, z) in o.iter_mut().zip(r) {
+                let a = rotate(z, c, s);
+                *o = Complex::new(o.re + a.re, o.im + a.im);
+            }
+        }
+    }
+    scale_by_count(&mut out, reps.len());
+    Ok(out)
 }
 
 #[cfg(test)]
