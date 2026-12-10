@@ -4,7 +4,8 @@
 //! (`family.rs`, `points.rs`, `lines.rs`), the static `MaskGenerator` line, trajectory and SLE
 //! masks (`line_sets.rs`, `traj.rs`, `sle.rs`), the loader's `PhysicsInformedMasking` lines
 //! (`line_sets.rs`), the repetition pair of `complementary_rep_masking` (`rep.rs`) and the
-//! cold-diffusion first-drop map (`rank.rs`). Poisson-disc masks stay in `core::poisson`.
+//! cold-diffusion first-drop map (`rank.rs`) and the 4D-flow k-t mask (`kt.rs`). Poisson-disc
+//! masks stay in `core::poisson`.
 //!
 //! Equivalence: every geometry is bitwise the owner's given the owner's random draws, which the
 //! callers inject (rankings, permutations, trajectory coordinates). The draws made here from a
@@ -22,6 +23,7 @@
 
 pub mod family;
 pub mod family_draw;
+pub mod kt;
 pub mod line_draw;
 pub mod line_sets;
 pub mod lines;
@@ -36,6 +38,8 @@ pub mod traj;
 mod tests;
 #[cfg(test)]
 mod tests_dist;
+#[cfg(test)]
+mod tests_kt;
 
 use super::core::error::{Error, Result};
 use super::core::scoped_par;

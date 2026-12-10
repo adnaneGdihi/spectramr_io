@@ -1,9 +1,10 @@
-//! The `dicom` route of `UniversalMRIDataset`: the instantiator builds it with
-//! `io_strategy="nifti"`, so `NiftiStrategy.load` reads a DICOM file or series directory through
-//! the reader facade (the crate's DICOM reader: raw samples, float64 where a slice is rescaled,
-//! slices along the slice normal), holds it as `.to(float_dtype(read))` and lays it out by rank
-//! as for NIfTI, without the axis reversal: `(H, W)` -> `(1, H, W, 1)`, `(D, H, W)` ->
-//! `(1, D, H, W)`, after a slice `(A, B, C)` -> `(C, A, B, 1)`, `(A, B, C, E)` -> `(E, A, B, C)`.
+//! `dicom_series`, the `dicom` route of `UniversalMRIDataset` under its own name (V28): the
+//! instantiator builds it with `io_strategy="nifti"`, so `NiftiStrategy.load` reads a DICOM file or
+//! series directory through the reader facade (the crate's DICOM reader: raw samples, float64
+//! where a slice is rescaled, slices along the slice normal), holds it as `.to(float_dtype(read))`
+//! and lays it out by rank as for NIfTI, without the axis reversal: `(H, W)` -> `(1, H, W, 1)`,
+//! `(D, H, W)` -> `(1, D, H, W)`, after a slice `(A, B, C)` -> `(C, A, B, 1)`, `(A, B, C, E)` ->
+//! `(E, A, B, C)`. The item is `universal_image::item`, as `universal_nifti` serves it.
 //! The affine is the reader's (LPS). A file without one (a single slice, a legacy multi-frame
 //! file) and a read of 5 or more axes are refused by name; a sliced series is refused by the
 //! reader's selector check, as in the owner. Equivalence: bitwise against the owner on the native
@@ -20,52 +21,46 @@ use super::family::{Family, Key};
 use super::held::held_permuted;
 use super::index::Entry;
 use super::item::Item;
-use super::nifti_volume::UniversalNifti;
-use super::nifti_volume::{select, volume as nifti};
+use super::nifti_volume::select;
 use super::options::Options;
+use super::universal_image::{is_nifti, item, paths};
 use std::path::Path;
 
-/// `dicom_series`: the DICOM branch of `UniversalMRIDataset` under its own name (V28), the item
-/// `universal_nifti` serves for a DICOM path. A NIfTI file in its index is refused at build.
-pub struct DicomSeries(UniversalNifti);
+/// `dicom_series`: the item `UniversalMRIDataset` serves for DICOM files. A NIfTI file in its
+/// index is refused at build.
+pub struct DicomSeries {
+    plan: PrecisionPlan,
+}
 
 impl Family for DicomSeries {
     fn parse(o: &Options<'_>) -> Result<Self> {
-        UniversalNifti::parse(o).map(DicomSeries)
+        Ok(DicomSeries {
+            plan: o.precision()?,
+        })
     }
 
     fn derive(&self, entries: &mut [Entry]) -> Result<()> {
-        let paths = entries
-            .iter()
-            .flat_map(|e| std::iter::once(&e.path).chain(e.links.iter().map(|(_, p)| p)));
-        match paths.into_iter().find(|p| is_nifti(p)) {
+        match paths(entries).find(|p| is_nifti(p)) {
             Some(p) => Err(Error::Value(format!(
-                "dicom_series reads DICOM files and series; {p:?} is NIfTI (use volume)"
+                "dicom_series reads DICOM files and series; {p:?} is NIfTI (planned refusal \
+                 nifti_files: NIfTI is universal_nifti)"
             ))),
             None => Ok(()),
         }
     }
 
-    fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {
-        self.0.item(i, e, key)
+    fn item(&self, _i: usize, e: &Entry, _key: &Key) -> Result<Item> {
+        item(e, &self.plan, volume)
     }
 }
 
-/// Whether the universal item reads `path` as NIfTI (else the shell admitted it as DICOM).
-fn is_nifti(path: &str) -> bool {
-    let lower = path.to_lowercase();
-    lower.ends_with(".nii") || lower.ends_with(".nii.gz")
-}
-
-/// One file's selection as `NiftiStrategy.load` holds and lays it out, with its affine.
+/// One DICOM file's or series' selection as `NiftiStrategy.load` holds and lays it out, with its
+/// affine.
 pub(super) fn volume(
     path: &str,
     slice: Option<i64>,
     plan: &PrecisionPlan,
 ) -> Result<(Array<'static>, Affine)> {
-    if is_nifti(path) {
-        return nifti(path, slice, plan);
-    }
     let src = Plan::open(Path::new(path), &select(slice))?;
     let affine = src.affine.ok_or_else(|| {
         Refusal::unserved(

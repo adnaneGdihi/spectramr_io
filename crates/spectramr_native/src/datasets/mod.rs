@@ -17,9 +17,10 @@
 //! - `m4raw`, `m4raw_target`, `m4raw_memo`: `M4RawRepetitionDataset`'s single-contrast route
 //!   (family B; the repetition arithmetic is `kernels::repetition`);
 //!   `read_layout`: the storage layout of the files an entry reads, for `plan::read_plan`.
-//! - `burgers`, `darcy` (`grf`, `pde_item`): `BurgersDataset`, `DarcyDataset` (family F, no file).
-//! - `flow` (`flow_phantom`, `flow_mask`): `FlowSyntheticDataset` (family F, no file);
-//!   `synthetic`: the instantiator's in-memory smoke-test subjects (family F, no file).
+//! - `burgers`, `darcy` (`pde_item`): `BurgersDataset`, `DarcyDataset` (family F, no file).
+//! - `flow`: `FlowSyntheticDataset` (family F, no file); `synthetic`: the instantiator's
+//!   in-memory smoke-test subjects (family F, no file). The generators' field and solve arithmetic
+//!   is `kernels::synth`'s and the k-t mask `masks::kt`'s.
 //! - `bart`: `BartKspaceDataset`'s Cartesian route on `core::cfl` (family G).
 //! - `fmri_volume`, `cine`: `FMRIVolumeDataset` and `CineMRIDataset` (family D);
 //!   `unpaired`: `UnpairedDomainDataset` (family C, a keyed B draw over row 5's read).
@@ -39,10 +40,7 @@ pub mod coil_maps;
 pub mod darcy;
 pub mod family;
 pub mod flow;
-pub mod flow_mask;
-pub mod flow_phantom;
 pub mod fmri_volume;
-pub mod grf;
 pub mod heads;
 pub mod held;
 pub mod index;
@@ -81,12 +79,15 @@ pub mod specs_synth;
 pub mod steps;
 pub mod synthetic;
 pub mod universal_dicom;
+pub mod universal_image;
 pub mod unpaired;
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_bart;
+#[cfg(test)]
+mod tests_bart_heads;
 #[cfg(test)]
 mod tests_cine;
 #[cfg(test)]

@@ -1,17 +1,21 @@
 //! `kt_vd_gaussian` (`infrastructure/physics/kt_sampling.py`, `kt_variable_density_mask`): a
 //! Gaussian variable-density k-t mask over a `(ky, kz)` grid, one per leading `(E, T)` frame, each
 //! with exactly `round(N / R)` samples: the centred box, then Gumbel-top-k of the log density.
+//! The box's side on each axis is the band of [`AcsRule::RoundOnDc`] with `min: 1`, the owner's
+//! `max(1, round(n f))` lines starting at `n // 2 - k // 2`.
 //!
 //! Given the owner's uniforms the selection is the owner's: keys `log p - log(-log u)` in float32
-//! (`linspace` as torch's, `masks/traj.rs`), centre keys `+inf`, the top `budget` per frame
+//! (`linspace` as torch's), centre keys `+inf`, the top `budget` per frame
 //! (`kernels/select::topk_into`). libm `ln` against torch's can move a key by an ulp, which changes
 //! the mask only where two keys tie within that ulp at the budget's edge.
 
 use super::super::core::error::{Error, Result};
-use super::super::kernels::math::axis::centred;
 use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::select::topk_into;
-use super::super::masks::rules::py_round;
+use super::rules::{AcsRule, acs_lines, py_round};
+
+/// The centre box's rule on each axis.
+pub const KT_ACS: AcsRule = AcsRule::RoundOnDc { min: 1 };
 
 /// The pattern's parameters and grid.
 #[derive(Clone, Debug)]
@@ -36,7 +40,7 @@ impl KtMask {
         }
         let [h, w] = self.grid;
         let budget = py_round((h * w) as f64 / r) as usize;
-        let box_of = |n: usize| centred(n, py_round(n as f64 * cf).max(1) as usize);
+        let box_of = |n: usize| acs_lines(n, cf, KT_ACS);
         let (rows, cols) = (box_of(h), box_of(w));
         let centre: Vec<bool> = (0..h * w)
             .map(|i| rows.contains(&(i / w)) && cols.contains(&(i % w)))
