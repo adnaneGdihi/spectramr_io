@@ -13,21 +13,20 @@
 //! - Split targets (`r2r`, `nullspace_r2r`): the Noise2Noise strategy splits the input, so the
 //!   measured input is served unsplit and the n2n stack holds it alone (`m4raw_target`). The
 //!   cross-contrast route is `m4raw_cross`, built from the same `group`.
-//! - `rss`: `coils::kspace::phase_reference_rss` on every served tensor of a coil volume; with
-//!   `phase_encode_axis`, the input's acquired lines per slice before the combine as the uint8
-//!   `acquired_pe_support` label `(1, H, W, S)` (`project::acquired`'s `lines`).
-//! - Layout `_to_torchio_stacked`: `(S, C, H, W)` -> `(2C, H, W, S)` `[Re c0, Im c0, ..]`, as float.
+//! - `rss`: `m4raw_served`, one reference per item read off the input, on every served tensor of
+//!   a coil volume; with `phase_encode_axis`, the input's acquired lines per slice before the
+//!   combine as the uint8 `acquired_pe_support` label `(1, H, W, S)` (`project::acquired`'s
+//!   `lines`).
+//! - Layout `_to_torchio_stacked` (`m4raw_served::reps_stacked`), as float.
 //!
 //! A skipped group raises the owner's validation-split `RuntimeError` text. Equivalence: bitwise
 //! without a phase rotation or `rss`; allclose with them. Peak memory: the group's repetitions
 //! plus the served tensors.
 
-use super::super::core::dtype::{as_bytes, cast};
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::FftReal;
 use super::super::kernels::math::Real;
 use super::super::kernels::math::elem::Elem;
-use super::super::kernels::math::permute::permute_threads;
 use super::super::kernels::repetition::register::{group_shifts, window};
 use super::super::sample::array::PlaneElem;
 use super::super::sample::precision::PrecisionPlan;
@@ -39,6 +38,7 @@ use super::index::{Entry, Index};
 use super::item::{Item, Link};
 use super::kspace_h5::kspace_shape;
 use super::m4raw_draw::{InputDraw, draw};
+use super::m4raw_served::{rss_refs, served};
 use super::m4raw_target::{Options, Reps, Served, extras, target};
 use super::options::Options as Opts;
 use super::steps::{
@@ -73,35 +73,6 @@ pub(super) fn read_rep(
     plan: &PrecisionPlan,
 ) -> Result<Option<Array<'static>>> {
     read(path, e.slice, "kspace").and_then(|a| a.map(|a| held(a, e.slice, plan)).transpose())
-}
-
-/// `z` `(S, C, H, W)` served as `(2C, H, W, S)` reals, after the phase-referenced coil RSS (one
-/// coil) when `rss`; with the shape served.
-pub(super) fn served<T>(z: &[Complex<T>], s4: [usize; 4], rss: bool) -> Result<(Vec<T>, [usize; 4])>
-where
-    T: FftReal + Real + PlaneElem,
-    Complex<T>: Elem<R = T> + PlaneElem,
-{
-    if rss {
-        let k = super::super::coils::kspace::phase_reference_rss(z, s4, 1)?;
-        let s = [s4[0], 1, s4[2], s4[3]];
-        Ok((reps_stacked(&k, s)?, s))
-    } else {
-        Ok((reps_stacked(z, s4)?, s4))
-    }
-}
-
-/// `(S, C, H, W)` (or `(S, H, W)`) complex as `(2C, H, W, S)` real `[Re c0, Im c0, ..]`: one
-/// permute of the interleaved reals `(S, C, H, W, 2)` to `(C, 2, H, W, S)`.
-pub(super) fn reps_stacked<T: Real + PlaneElem>(z: &[Complex<T>], s: [usize; 4]) -> Result<Vec<T>>
-where
-    Complex<T>: PlaneElem,
-{
-    let [n, c, h, w] = s;
-    let reals = cast::<T>(as_bytes(z), 2 * z.len())?;
-    let mut out = vec![T::ZERO; 2 * z.len()];
-    permute_threads(reals, &[n, c, h, w, 2], &[1, 4, 2, 3, 0], &mut out, 1)?;
-    Ok(out)
 }
 
 /// `acquired_pe_support` of the `(S, C, H, W)` input before the combine (`support_volume`).
@@ -227,13 +198,13 @@ where
     if let Some(n) = declined {
         notes.push(format!("loo_declined:{n}"));
     }
+    let refs = rss_refs(&reps, o.rss)?;
     let tgt_view = match &tgt {
         Some(Served::Input) => Some(reps.input()),
         Some(Served::Own(t)) => Some(t.as_slice()),
         None => None,
     };
     let ex = extras(&reps, o, tgt_view)?;
-    let rss = o.rss && reps.coils.is_some();
     if o.rss && o.pe_last.is_some() && reps.coils.is_none() {
         // The owner drops `acquired_pe_support` here without notice (rule 3: raise instead).
         return Err(Error::Value(format!(
@@ -243,7 +214,7 @@ where
         )));
     }
     let s4 = reps.shape4();
-    let serve = |z: &[Complex<T>]| served(z, s4, rss);
+    let serve = |z: &[Complex<T>]| served(z, s4, refs.as_deref());
     let mut slots: Vec<(String, Slot<'static>)> = Vec::new();
     let mut links = Vec::new();
     let mut order = Vec::new();
@@ -319,7 +290,7 @@ where
     }
     stamp(&mut slots, &mut order, &stamps(e, o, link)?);
     super::m4raw_stores::covariance(&mut slots)?;
-    if let Some(last) = o.pe_last.filter(|_| rss) {
+    if let Some(last) = o.pe_last.filter(|_| refs.is_some()) {
         let support = acquired_support(reps.input(), s4, last)?;
         let added = [("acquired_pe_support".into(), Slot::Image(support))];
         insert_before(&mut slots, &mut order, "slice_index", added);
