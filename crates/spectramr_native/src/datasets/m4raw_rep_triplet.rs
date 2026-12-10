@@ -11,12 +11,14 @@
 //! - Per repetition (`_image`): slice `s - offset` held as complex (a negative one raises the
 //!   owner's `IndexError`); the acquired fraction (pixels with a non-zero coil sum of `|k|`) in
 //!   float32; a non-zero fit moves it (`ifft2c`, `kernels::shift::fourier_shift` on every coil,
-//!   `fft2c`, as the owner); then the noise-unit RSS (`m4raw_triplet::series`).
-//! - `input`, `target` `(3, H, W, 1)` as float; `noise_power` float32 `(3,)`, each the target's
-//!   acquired fraction times its coil count (the owner's `float(f) * C`, then `torch.tensor`).
+//!   `fft2c`, as the owner); served as the private k-space `specs_m4raw::REP_INPUTS[j]` or
+//!   `REP_TARGETS[j]` `(C, H, W, 1)`, the six `sqrt(sigma2)` in that key order as `SIGMA_ROOT`.
+//! - The heads (`specs_m4raw`) make the noise-unit RSS and `input`, `target` `(3, H, W, 1)` as
+//!   float; `noise_power` float32 `(3,)`, each the target's acquired fraction times its coil count
+//!   (the owner's `float(f) * C`, then `torch.tensor`).
 //!
-//! Equivalence: allclose (FFTs, SLEEF against glibc `cos`/`sin` in the ramp, an RSS root);
-//! `noise_power` bitwise. Peak memory: one repetition's slice and its image at a time, the stacks.
+//! Equivalence: allclose (FFTs, SLEEF against glibc `cos`/`sin` in the ramp);
+//! `noise_power` bitwise. Peak memory: the six repetitions' slices.
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::{Dir, FftReal, fft2c};
@@ -30,17 +32,19 @@ use super::family::{Family, Key};
 use super::index::Entry;
 use super::item::Item;
 use super::m4raw_draw::drawn_pair;
-use super::m4raw_triplet::{held_slice, series};
+use super::m4raw_triplet::{held_slice, private_kspace};
 use super::options::Options;
-use super::steps::{by_complex, float_image, stamp};
+use super::specs_m4raw::{REP_INPUTS, REP_TARGETS, SIGMA_ROOT};
+use super::steps::{by_complex, stamp};
 use num_complex::Complex;
 use std::path::Path;
 
 pub const OP_PAIR: &str = "m4raw_rep_triplet.pair";
 const ROLES: [&str; 3] = ["T1", "T2", "FLAIR"];
 
-/// One repetition's noise-unit image `(H, W)` in the held dtype, acquired fraction, coil count.
-fn image<T>(a: Array<'static>, fit: (f64, f64), sigma: f64) -> Result<(Array<'static>, f32, usize)>
+/// One repetition's k-space `(C, H, W)` in the held dtype, moved by `fit`, acquired fraction, and
+/// coil count.
+fn image<T>(a: Array<'static>, fit: (f64, f64)) -> Result<(Array<'static>, f32, usize)>
 where
     T: FftReal + Real + PlaneElem,
     Complex<T>: Elem<R = T> + PlaneElem,
@@ -63,16 +67,14 @@ where
         fourier_shift(&mut z, (h, w), &vec![(fit.0 as f32, fit.1 as f32); c], 1)?;
         fft2c(&mut z, (h, w, 1), Dir::Forward, 1)?;
     }
-    let rss = series::<T>(&Array::owned(&[c, h, w], z)?, sigma, 1.0)?;
-    Ok((Array::owned(&[h, w], rss)?, acquired, c))
+    Ok((Array::owned(&[c, h, w], z)?, acquired, c))
 }
 
-/// `_image` of repetition `path` at slice `s` under `fit` `(dy, dx, offset)`.
+/// `_image` of repetition `path` at slice `s` under `fit` `(dy, dx, offset)`, before its RSS.
 fn repetition(
     path: &str,
     s: i64,
     fit: &[f64],
-    sigma: f64,
     plan: &PrecisionPlan,
 ) -> Result<(Array<'static>, f32, usize)> {
     let offset = fit[2] as i64;
@@ -87,28 +89,27 @@ fn repetition(
     let a = held_slice(path, Some(s - offset), plan)?;
     by_complex!(a.dtype(), "M4Raw k-space held as", |T| image::<T>(
         a,
-        (fit[0], fit[1]),
-        sigma
+        (fit[0], fit[1])
     ))
 }
 
-/// The three `(H, W)` images as one `(3, H, W, 1)` float image.
-fn stacked(parts: Vec<Array<'static>>, plan: &PrecisionPlan) -> Result<Slot<'static>> {
-    let (dt, shape) = (parts[0].dtype(), parts[0].shape().to_vec());
-    if parts
-        .iter()
-        .any(|p| p.dtype() != dt || p.shape() != shape.as_slice())
-    {
+/// The three repetitions under `names`, refused as the owner's `torch.stack` refuses unequal
+/// images (its RSS is `(H, W)`, so only the in-plane shapes must agree).
+fn served(
+    names: &[&str; 3],
+    parts: Vec<Array<'static>>,
+    slots: &mut Vec<(String, Slot<'static>)>,
+) -> Result<()> {
+    let plane = parts[0].shape()[1..].to_vec();
+    if parts.iter().any(|p| p.shape()[1..] != plane[..]) {
         return Err(Error::Runtime(
             "stack expects each tensor to be equal size (the contrasts' matrices differ)".into(),
         ));
     }
-    let mut out = Array::zeros_of(dt, &[3, shape[0], shape[1], 1])?;
-    let n = parts[0].nbytes();
-    for (j, p) in parts.iter().enumerate() {
-        out.bytes_mut()?[j * n..(j + 1) * n].copy_from_slice(p.bytes());
+    for (name, p) in names.iter().zip(parts) {
+        slots.push(((*name).to_owned(), private_kspace(p)?));
     }
-    float_image(out, plan)
+    Ok(())
 }
 
 /// `M4RawRepetitionTripletDataset`: fixed or drawn pairs, and the precision plan.
@@ -153,6 +154,7 @@ impl Family for RepTriplet {
             )));
         }
         let (mut xs, mut ys, mut noise) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut sx, mut sy) = (Vec::with_capacity(3), Vec::with_capacity(3));
         for (j, role) in ROLES.iter().enumerate() {
             let at: Vec<usize> = (0..e.links.len())
                 .filter(|&l| e.links[l].0 == *role)
@@ -170,15 +172,23 @@ impl Family for RepTriplet {
             };
             let fit = &fits[3 * j..3 * j + 3];
             let (la, lb) = (at[a], at[b]);
-            xs.push(repetition(&e.links[la].1, s, fit, sigma[la], &self.plan)?.0);
-            let (y, acquired, coils) = repetition(&e.links[lb].1, s, fit, sigma[lb], &self.plan)?;
+            xs.push(repetition(&e.links[la].1, s, fit, &self.plan)?.0);
+            let (y, acquired, coils) = repetition(&e.links[lb].1, s, fit, &self.plan)?;
             ys.push(y);
+            sx.push(sigma[la]);
+            sy.push(sigma[lb]);
             noise.push(f64::from((f64::from(acquired) * coils as f64) as f32));
         }
-        let mut slots = vec![
-            ("input".to_owned(), stacked(xs, &self.plan)?),
-            ("target".to_owned(), stacked(ys, &self.plan)?),
-        ];
+        let mut slots = Vec::with_capacity(9);
+        served(&REP_INPUTS, xs, &mut slots)?;
+        served(&REP_TARGETS, ys, &mut slots)?;
+        sx.extend(sy);
+        let roots = Meta::Floats {
+            shape: vec![6],
+            values: sx,
+            f32: false,
+        };
+        slots.push((SIGMA_ROOT.into(), Slot::Meta(roots)));
         let power = Meta::Floats {
             shape: vec![3],
             values: noise,

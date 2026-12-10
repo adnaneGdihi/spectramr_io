@@ -50,6 +50,17 @@ pub enum Fixed {
     Float(f64),
     Text(&'static str),
     Texts(&'static [&'static str]),
+    /// `ConcatRole`'s `groups`: `(keys, into)` per group.
+    Groups(&'static [(&'static [&'static str], &'static str)]),
+}
+
+fn texts(l: &[&str]) -> Meta {
+    Meta::List(l.iter().map(|t| Meta::Str((*t).to_owned())).collect())
+}
+
+fn texts_repr(l: &[&str]) -> String {
+    let items: Vec<String> = l.iter().map(|t| format!("'{t}'")).collect();
+    format!("[{}]", items.join(", "))
 }
 
 impl Fixed {
@@ -61,7 +72,17 @@ impl Fixed {
             Fixed::Ints(l) => Meta::List(l.iter().map(|i| Meta::Int(*i)).collect()),
             Fixed::Float(x) => Meta::Float(x),
             Fixed::Text(t) => Meta::Str(t.to_owned()),
-            Fixed::Texts(l) => Meta::List(l.iter().map(|t| Meta::Str((*t).to_owned())).collect()),
+            Fixed::Texts(l) => texts(l),
+            Fixed::Groups(g) => Meta::List(
+                g.iter()
+                    .map(|(keys, into)| {
+                        Meta::Map(vec![
+                            ("keys".into(), texts(keys)),
+                            ("into".into(), Meta::Str((*into).to_owned())),
+                        ])
+                    })
+                    .collect(),
+            ),
         }
     }
 
@@ -77,8 +98,12 @@ impl Fixed {
             }
             Fixed::Float(x) => format!("{x:?}"),
             Fixed::Text(t) => format!("'{t}'"),
-            Fixed::Texts(l) => {
-                let items: Vec<String> = l.iter().map(|t| format!("'{t}'")).collect();
+            Fixed::Texts(l) => texts_repr(l),
+            Fixed::Groups(g) => {
+                let items: Vec<String> = g
+                    .iter()
+                    .map(|(k, i)| format!("{{'keys': {}, 'into': '{i}'}}", texts_repr(k)))
+                    .collect();
                 format!("[{}]", items.join(", "))
             }
         }
@@ -160,7 +185,8 @@ pub fn split(
     Ok((family, given))
 }
 
-/// What is wrong with one row's heads, or `None`: a stage declared twice, an index option the row's
+/// What is wrong with one row's heads, or `None`: a stage declared twice over one member (`None`,
+/// every member, meets any other declaration of the stage), an index option the row's
 /// `spec` does not list mapped (it would be read but never advertised), a stage option one head
 /// maps or pins twice, or a per-arm option listed twice or also mapped or pinned. Whether the stage
 /// reads a per-arm option is `plan::heads::head_fault`'s, which can name stages.
@@ -177,10 +203,12 @@ pub fn heads_fault(source: &str, spec: &Spec, heads: &[Head]) -> Option<String> 
                 h.stage
             ));
         }
-        if heads[..i].iter().any(|p| p.stage == h.stage) {
+        // A stage repeats only over disjoint members, so one item meets it at most once.
+        let overlaps = |p: &Head| p.member.is_none() || h.member.is_none() || p.member == h.member;
+        if heads[..i].iter().any(|p| p.stage == h.stage && overlaps(p)) {
             return Some(format!(
-                "source {source:?} declares head stage {:?} twice",
-                h.stage
+                "source {source:?} declares head stage {:?} twice over member {:?}",
+                h.stage, h.member
             ));
         }
         let own: Vec<&str> = h
