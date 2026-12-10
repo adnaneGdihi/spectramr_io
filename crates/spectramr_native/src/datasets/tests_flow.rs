@@ -4,11 +4,11 @@
 
 use super::super::core::npy::Npy;
 use super::super::core::reader::Reader;
+use super::super::kernels::synth::flow_phantom::Phantom;
 use super::super::rng::{Item as SeedItem, derive_seed};
 use super::super::sample::{Array, Meta};
 use super::family::{Family, Missing};
 use super::flow::{Draws, Flow};
-use super::flow_phantom::Phantom;
 use super::index::Entry;
 use super::options::Options;
 use super::steps::selector;

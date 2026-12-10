@@ -54,7 +54,7 @@ pub static VOLUME: By = By {
     members: &[
         Member {
             value: "universal",
-            build: build::<super::nifti_volume::UniversalNifti>,
+            build: build::<super::universal_image::UniversalNifti>,
             options: PC,
         },
         Member {
