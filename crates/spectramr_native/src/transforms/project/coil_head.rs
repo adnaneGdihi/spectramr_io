@@ -240,8 +240,8 @@ pub struct CoilHead {
     pub keys: Vec<String>,
     pub served: Served,
     pub plan: PrecisionPlan,
-    /// The key `PhaseReferenceRss` reads its coils off; given under that mode only.
-    pub reference: Option<String>,
+    /// The options of `PhaseReferenceRss`; given under that mode only.
+    pub phase_ref: Option<super::coil_head_phase_ref::PhaseRef>,
     /// `rss_image` per coil-major group, the `[C, G]` read from this metadata (`coil_head_groups`).
     pub layout_key: Option<String>,
 }
@@ -268,8 +268,8 @@ impl Stage for CoilHead {
         if self.mode == HeadMode::None {
             return Ok(());
         }
-        if let (HeadMode::PhaseReferenceRss, Some(r)) = (self.mode, &self.reference) {
-            return super::coil_head_phase_ref::apply(s, &self.keys, r, &self.plan);
+        if let (HeadMode::PhaseReferenceRss, Some(p)) = (self.mode, &self.phase_ref) {
+            return super::coil_head_phase_ref::apply(s, &self.keys, p, &self.plan);
         }
         let is_kspace = self.served.is_kspace(s);
         let layout = match &self.layout_key {

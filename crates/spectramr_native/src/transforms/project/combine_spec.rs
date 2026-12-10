@@ -25,6 +25,7 @@ use super::super::super::sample::subject::Meta;
 use super::super::stage::{Stage, StageCtx, StageSpec};
 use super::coil_head::{CoilHead, HeadMode, Served};
 use super::coil_head_axes::Axes;
+use super::coil_head_phase_ref::PhaseRef;
 use super::combine::{CoilCombine, Method, RealInput};
 
 /// The row's stage: the combine at one of its two mounts.
@@ -98,24 +99,6 @@ fn head(a: &Args<'_>, pairing: Pairing, real: &str) -> std::result::Result<CoilS
         Some(_) => return Err(a.wrong_value("compute")),
     };
     let plan = PrecisionPlan::named(a.text("precision_mode")?, compute).map_err(err)?;
-    let reference = match (mode, a.optional("reference")?) {
-        (HeadMode::PhaseReferenceRss, Some(Meta::Str(k))) => Some(k.clone()),
-        (HeadMode::PhaseReferenceRss, _) => {
-            return Err(value(
-                "CoilCombineTransform method 'phase_reference_rss' reads its coils off the key \
-                 `reference` names, and none is given"
-                    .into(),
-            ));
-        }
-        (_, None) => None,
-        (_, Some(_)) => {
-            return Err(value(format!(
-                "CoilCombineTransform reference is read by method 'phase_reference_rss' only, \
-                 not {:?}",
-                a.text("method")?
-            )));
-        }
-    };
     let layout_key = match a.optional("layout_key")? {
         None | Some(Meta::None) => None,
         Some(Meta::Str(k)) => Some(k.clone()),
@@ -133,7 +116,7 @@ fn head(a: &Args<'_>, pairing: Pairing, real: &str) -> std::result::Result<CoilS
         keys: a.texts("keys")?.into_iter().map(str::to_owned).collect(),
         served: served(a)?,
         plan,
-        reference,
+        phase_ref: PhaseRef::parse(a, mode)?,
         layout_key,
     }))
 }
@@ -176,6 +159,9 @@ impl StageSpec for CoilStage {
             Opt::optional("channels", Ty::Text),
             Opt::optional("reference", Ty::Text),
             Opt::optional("layout_key", Ty::Maybe(&Ty::Text)),
+            Opt::optional("split_key", Ty::Text),
+            Opt::optional("self_referenced", Ty::Texts),
+            Opt::optional("phase_encode_axis", Ty::Maybe(&Ty::Int)),
         ],
     };
 
