@@ -36,9 +36,9 @@ use super::family::{Family, Key};
 use super::held::held_kspace;
 use super::index::{Entry, Index};
 use super::item::{Item, Link};
-use super::kspace_h5::kspace_shape;
 use super::m4raw_draw::{InputDraw, draw};
 use super::m4raw_target::{Options, Reps, Served, extras, target};
+use super::m4raw_window::{read_window, rep_paths};
 use super::options::Options as Opts;
 use super::steps::{
     Linked, Missing, by_complex, float_image, image_slot, insert_before, read, read_links, stamp,
@@ -284,7 +284,7 @@ where
 /// Item `idx` of entry `e`.
 fn item(idx: usize, e: &Entry, m: &M4Raw, key: &Key) -> Result<Item> {
     if let Some(layout) = &m.cross {
-        return super::m4raw_cross::item(idx, e, m, layout, key);
+        return super::m4raw_cross::item(idx, e, m, layout);
     }
     let get = |p: &str| read_rep(p, e, &m.plan);
     let l = read_links(e, "rep", "kspace", Missing::Note, get)?;
@@ -332,46 +332,12 @@ where
             .collect();
         return group_shifts(&volumes, [win.len(), c, h, w], threads);
     }
-    let paths = rep_paths(e, role);
-    let Some(shape) = paths.get(reps.loaded[0]).and_then(|p| kspace_shape(p)) else {
-        return Err(Error::Value(format!(
-            "{}: no kspace shape to register on",
-            e.path
-        )));
-    };
-    let win = window(shape[0]);
-    let mut volumes = Vec::with_capacity(reps.loaded.len());
-    for &pos in &reps.loaded {
-        let path = paths[pos];
-        let mut vol = Vec::with_capacity(win.len() * c * h * w);
-        for sl in win.clone() {
-            let got = read(path, Some(sl as i64), "kspace").map_err(|err| {
-                skip(format!(
-                    "[M4Raw] {path}: slice {sl} the registration reads failed: {err}"
-                ))
-            })?;
-            let Some(a) = got else {
-                return Err(skip(format!("[M4Raw] {path}: slice {sl} has no kspace")));
-            };
-            let one = held(a, Some(sl as i64), plan)?;
-            vol.extend(
-                Reps::<T>::new(vec![one], vec![0], 1, path.to_owned())?
-                    .reps
-                    .swap_remove(0),
-            );
-        }
-        volumes.push(vol);
-    }
-    group_shifts(&volumes, [win.len(), c, h, w], threads)
-}
-
-/// The entry's repetition paths linked as `role`, in link order (`Reps::loaded` indexes them).
-fn rep_paths<'e>(e: &'e Entry, role: &str) -> Vec<&'e str> {
-    e.links
-        .iter()
-        .filter(|(r, _)| r == role)
-        .map(|(_, p)| p.as_str())
-        .collect()
+    let win = read_window(e, role, &reps.loaded, [c, h, w], plan)?;
+    let n = reps.loaded.len();
+    let sw = win.shape()[0] / n;
+    let z = win.view::<Complex<T>>()?;
+    let volumes: Vec<Vec<Complex<T>>> = z.chunks((sw * c * h * w).max(1)).map(<[_]>::to_vec).collect();
+    group_shifts(&volumes, [sw, c, h, w], threads)
 }
 
 /// `M4RawRepetitionDataset`'s single-contrast route: its target and extras options and precision

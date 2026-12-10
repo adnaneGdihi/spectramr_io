@@ -4,7 +4,8 @@
 //!
 //! A head stage's options are validated by its own `Spec` and `Args::finish`; an unknown name or
 //! a refused option raises at index build with the refusal's class, naming the source and the
-//! stage. A key a head adds joins the item's order after the keys the source declared.
+//! stage. A key a head adds keeps the slot the source reserved for it in the item's order, else
+//! joins the end; a private key (leading underscore) left unserved after the heads raises.
 
 use super::super::core::error::{Error, Result};
 use super::super::core::refusal::Refusal;
@@ -60,14 +61,16 @@ impl Heads {
     }
 
     /// Runs the stages over `item` in their declared order under `key`; a stage's warnings join
-    /// the item's notes.
+    /// the item's notes. A key the source reserved in `item.order` keeps its slot; any other key a
+    /// head added joins the end. A private key the order does not serve raises: no head consumed it.
     pub fn apply(&self, item: &mut Item, key: &Key) -> Result<()> {
-        if self.stages.is_empty() {
-            return Ok(());
-        }
-        let mut ctx = StageCtx::new(key.clone(), 0, 1);
-        for s in &self.stages {
-            s.apply(&mut item.subject, &mut ctx)?;
+        if !self.stages.is_empty() {
+            let mut ctx = StageCtx::new(key.clone(), 0, 1);
+            for s in &self.stages {
+                s.apply(&mut item.subject, &mut ctx)?;
+            }
+            item.notes
+                .extend(ctx.warnings.into_iter().map(|w| w.message));
         }
         let added: Vec<String> = item
             .subject
@@ -75,9 +78,14 @@ impl Heads {
             .filter(|k| !item.order.iter().any(|o| o == k))
             .map(str::to_owned)
             .collect();
-        item.order.extend(added);
-        item.notes
-            .extend(ctx.warnings.into_iter().map(|w| w.message));
+        if let Some(k) = added.iter().find(|k| k.starts_with('_')) {
+            return Err(Error::Runtime(format!(
+                "private key {k:?} is left in the item after its head stages: no stage consumed it"
+            )));
+        }
+        if !self.stages.is_empty() {
+            item.order.extend(added);
+        }
         Ok(())
     }
 }

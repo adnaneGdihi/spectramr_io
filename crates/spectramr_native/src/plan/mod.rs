@@ -13,7 +13,11 @@ mod heads_bart_radial_tests;
 #[cfg(test)]
 mod heads_coil_tests;
 #[cfg(test)]
+mod heads_cross_tests;
+#[cfg(test)]
 mod heads_ismrmrd_tests;
+#[cfg(test)]
+mod heads_order_tests;
 #[cfg(test)]
 mod heads_member_tests;
 #[cfg(test)]

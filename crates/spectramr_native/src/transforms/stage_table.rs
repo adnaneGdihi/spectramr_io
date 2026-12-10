@@ -54,7 +54,10 @@ use super::super::project::phase_residual::PhaseResidual;
 use super::super::project::physics_mask::PhysicsMasking;
 use super::super::project::qmap_ulf::QmapUlf;
 use super::super::project::rep_masking::ComplementaryRepMasking as ComplementaryRepMaskingStage;
+use super::super::project::federated_pair::FederatedPair;
+use super::super::project::rep_layout::RepetitionLayout;
 use super::super::project::rep_register::RepetitionRegister;
+use super::super::project::rep_target::RepetitionTarget;
 use super::super::project::repetition::RepetitionAverage;
 use super::super::project::resample_ref::ResampleToReference;
 use super::super::project::resolution::ResolutionDegradation as ResolutionStage;
@@ -174,6 +177,9 @@ stages! {
     "MetaTaskUndersample" => check_shell (MetaTaskUndersampleCheck, MetaTaskUndersample, sealed),
     "RepetitionAverage" => built RepetitionAverage,
     "RepetitionRegister" => built RepetitionRegister,
+    "RepetitionTarget" => built RepetitionTarget,
+    "FederatedPair" => built FederatedPair,
+    "RepetitionLayout" => built RepetitionLayout,
     "AcquiredNoisePower" => built AcquiredNoisePower,
     "NufftAdjointRecon" => built NufftRecon,
     "B0FromEcho" => built B0FromEcho,
