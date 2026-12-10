@@ -3,7 +3,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::index::{Entry, Index};
-use super::m4raw::{retry_step, substitute};
+use super::m4raw_skip::{retry_step, substitute};
 
 fn index(groups: &[(&str, Option<i64>)]) -> Index {
     let entries = groups

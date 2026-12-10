@@ -165,3 +165,20 @@ pub fn decide(
     }
     Ok((Decision::Value { exclude }, declined))
 }
+
+/// The extras' count rules, after the decision (`_load_item`'s `emit_*` blocks): `target_alt`
+/// needs every repetition loaded (a skip), the held-out pair two (a refusal).
+pub fn extras_counts(o: &Options, (n, n_paths): (usize, usize), ctx: &str) -> Result<()> {
+    if o.target_alt && n != n_paths {
+        return Err(skip(format!(
+            "[M4Raw] {ctx}: {n} of {n_paths} repetitions loaded; all_other_reps scores against every one of them."
+        )));
+    }
+    if o.heldout && n < 2 {
+        return Err(Error::Value(format!(
+            "[M4Raw] {ctx}: only the input repetition loaded; emit_heldout_repetitions has \
+             nothing held out to publish."
+        )));
+    }
+    Ok(())
+}

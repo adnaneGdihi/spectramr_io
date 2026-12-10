@@ -1,4 +1,4 @@
-//! A cross-contrast side's repetitions read straight into its group stack (`m4raw_cross`), so the
+//! A repetition group's files read straight into its group stack (`m4raw_serve`), so the
 //! stack costs what reading the files did and no copy. Each loaded file's `kspace` (the entry's
 //! slice) is decoded into its row block of one array sized for every link of the side, when the
 //! file is C-ordered complex that the precision plan holds as read. Any other file is read and held
@@ -58,7 +58,7 @@ pub fn links(idx: usize, e: &Entry, m: &M4Raw, role: &str) -> Result<(Read, Stri
 }
 
 /// Every `role` link of `e` read as [`read_links`] reads them, into [`Parts`].
-fn read_side(e: &Entry, role: &str, plan: &PrecisionPlan) -> Result<Read> {
+pub fn read_side(e: &Entry, role: &str, plan: &PrecisionPlan) -> Result<Read> {
     let n_links = e.links.iter().filter(|(r, _)| r == role).count();
     let mut parts = Parts {
         stack: None,

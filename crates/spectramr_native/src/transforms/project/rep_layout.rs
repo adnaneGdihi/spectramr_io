@@ -2,7 +2,8 @@
 //! (`_to_torchio_stacked`, `sample::layout::reps_stacked`: `(2 C, H, W, S)`), cast to the plan's
 //! float dtype, unless the coil head combines them. That is the source's private bool `combine`,
 //! which the stage removes; with it set the keys stay complex for the coil head. Without the stamp
-//! the stage passes (an item served already laid out); a key absent from the item is skipped.
+//! the stage passes (an item served already laid out); a key absent from the item is skipped, and
+//! the stamp with none of the keys raises (a layout placed before the head that writes them).
 //!
 //! Equivalence: bitwise the family's layout before M8d-3. Peak memory: one key and its layout.
 
@@ -83,6 +84,12 @@ impl Stage for RepetitionLayout {
     fn apply(&self, s: &mut Subject<'_>, _ctx: &mut StageCtx) -> Result<()> {
         if !s.contains(&self.combine) || take_bool(s, &self.combine)? {
             return Ok(());
+        }
+        if !self.keys.iter().any(|k| s.contains(k)) {
+            return Err(Error::Value(format!(
+                "{STAGE}: {:?} was served and none of {:?} is there to lay out",
+                self.combine, self.keys
+            )));
         }
         for k in &self.keys {
             if !s.contains(k) {

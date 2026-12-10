@@ -2,21 +2,33 @@
 //!
 //! - `merged` serves its `n_reps` repetitions stacked along the first axis of `kspace`; the NEX
 //!   merge is its head.
-//! - `repetitions`: the cross-contrast route serves each side's repetitions as a private group
-//!   (`sample::repetition`, prefixes `SOURCE_GROUP`, `TARGET_GROUP`); the heads register them onto
-//!   their inputs, compute each side's target, assemble the pair and lay it out, in that order.
-//!   Under `coil_processing_mode: rss` the k-space stays complex and the coil combine with the
-//!   input's reference coils is the last head (a combined, real item passes it). The single route
-//!   serves no group yet, so the first four heads pass it.
+//! - `repetitions`: both routes serve their repetitions as private groups (`sample::repetition`;
+//!   the cross route one per side, `SIDES`, the single route `SINGLE`); the heads register them
+//!   onto their inputs, compute the targets (the single route's under public names, with its
+//!   extras and stack), assemble the pair and lay the k-space out, in that order. Under
+//!   `coil_processing_mode: rss` the k-space stays complex and the coil combine with the input's
+//!   reference coils is the last head (a combined, real item passes it).
 //! - The triplets serve each contrast's k-space privately: for `repetitions_x_contrasts` the noise
 //!   power of the targets as acquired, then the moves; the noise-unit RSS, the concatenation into
 //!   `input` (and `target`), then, for `contrasts`, the views.
 
 use super::heads::{Fixed, Head};
 use super::specs_m4raw::{
-    COIL_SPLIT, CONTRASTS, NEX_ROOT, PAIR_COMBINE, REP_INPUTS, REP_SHIFTS, REP_TARGETS, SIDES,
-    SIGMA_ROOT, VIEW_PAIR,
+    COIL_SPLIT, CONTRASTS, GROUPS, NEX_ROOT, PAIR_COMBINE, REP_INPUTS, REP_SHIFTS, REP_TARGETS,
+    SIDES, SIGMA_ROOT, SINGLE, VIEW_PAIR,
 };
+
+/// The k-space keys of the `repetitions` member, laid out as float unless the coil head combines.
+const LAID_OUT: [&str; 8] = [
+    "input",
+    "target",
+    "kspace_source",
+    "kspace_reps",
+    "input_alt",
+    "heldout_a",
+    "heldout_b",
+    "target_alt",
+];
 
 const REP_KEYS: [&str; 6] = [
     REP_INPUTS[0],
@@ -82,13 +94,22 @@ pub const M4RAW_GROUP_HEADS: &[Head] = &[
         ],
         &[
             ("mode", Fixed::Text("onto_input_kspace")),
-            ("groups", Fixed::Texts(&SIDES)),
+            ("groups", Fixed::Texts(&GROUPS)),
         ]
     ),
     rep_head!(
         "RepetitionTarget",
-        &[("target_mode", "target_mode")],
-        &[("groups", Fixed::Texts(&SIDES))]
+        &[
+            ("target_mode", "target_mode"),
+            ("alt", "emit_alternate_input"),
+            ("heldout", "emit_heldout_repetitions"),
+            ("target_alt", "emit_target_alt"),
+        ],
+        &[
+            ("groups", Fixed::Texts(&GROUPS)),
+            ("public", Fixed::Text(SINGLE)),
+            ("combine", Fixed::Text(PAIR_COMBINE)),
+        ]
     ),
     rep_head!(
         "FederatedPair",
@@ -106,7 +127,7 @@ pub const M4RAW_GROUP_HEADS: &[Head] = &[
         "RepetitionLayout",
         &[("precision_mode", "precision"), ("compute", "compute")],
         &[
-            ("keys", Fixed::Texts(&["input", "target", "kspace_source"])),
+            ("keys", Fixed::Texts(&LAID_OUT)),
             ("combine", Fixed::Text(PAIR_COMBINE)),
         ]
     ),
