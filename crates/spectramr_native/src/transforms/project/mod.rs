@@ -29,6 +29,7 @@ pub mod compress;
 mod core_spec;
 pub mod degrade_spec;
 pub mod digital_twin;
+pub mod double_angle_b1;
 pub mod espirit_run;
 pub mod espirit_stage;
 pub mod foreground;
