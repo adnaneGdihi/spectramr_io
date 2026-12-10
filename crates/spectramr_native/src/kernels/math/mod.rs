@@ -18,6 +18,9 @@ pub mod exact;
 pub mod fill;
 pub mod gather;
 pub mod log1p;
+pub mod log1p64;
+mod log1p64_dd;
+mod log1p64_tables;
 pub mod pad;
 pub mod pairs;
 pub mod permute;
@@ -32,6 +35,12 @@ mod tests_box;
 mod tests_exact;
 #[cfg(test)]
 mod tests_exact_cases;
+#[cfg(test)]
+mod tests_gather_fold;
+#[cfg(test)]
+mod tests_log1p64;
+#[cfg(test)]
+mod tests_log1p64_cases;
 #[cfg(test)]
 mod tests_permute;
 #[cfg(test)]
