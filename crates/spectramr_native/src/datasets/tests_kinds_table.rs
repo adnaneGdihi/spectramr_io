@@ -1,4 +1,4 @@
-//! The C9 table rules, each failing on a planted violation: seventeen kinds and ten aliases as
+//! The C9 table rules, each failing on a planted violation: eighteen kinds and ten aliases as
 //! shipped; a name two rows or aliases share; an alias of no kind or member, or with another
 //! kind's options; a kind whose members cannot serve its spec.
 
@@ -9,11 +9,11 @@ use super::sources::{SOURCES, listing, table_fault};
 use super::specs_files;
 
 #[test]
-fn the_table_has_seventeen_kinds_and_ten_old_names() {
+fn the_table_has_eighteen_kinds_and_ten_old_names() {
     assert_eq!(table_fault(SOURCES, ALIASES), None);
-    assert_eq!(SOURCES.len(), 17);
+    assert_eq!(SOURCES.len(), 18);
     assert_eq!(ALIASES.len(), 10);
-    assert_eq!(listing().len(), 27);
+    assert_eq!(listing().len(), 28);
 }
 
 fn alias(name: &'static str, kind: &'static str, member: &'static str) -> Alias {
