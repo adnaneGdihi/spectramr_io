@@ -4,6 +4,7 @@
 use super::super::super::sample::args::{Opt, Spec};
 use super::super::project::acquired::AcquiredMeasurement as Acquired;
 use super::super::project::b0_distortion::B0Distortion;
+use super::super::project::b0_from_echo::B0FromEcho;
 use super::super::project::bookkeeping::EnsureSpatialConsistency as SpatialConsistency;
 use super::super::project::bookkeeping::{
     KSpaceToInput, NoOp, RefuseSpatialAugmentationOfPaddedSlice, StampAcquiredExtent,
@@ -175,4 +176,5 @@ stages! {
     "RepetitionRegister" => built RepetitionRegister,
     "AcquiredNoisePower" => built AcquiredNoisePower,
     "NufftAdjointRecon" => built NufftRecon,
+    "B0FromEcho" => built B0FromEcho,
 }

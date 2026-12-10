@@ -9,6 +9,8 @@ pub mod spec;
 pub mod table;
 
 #[cfg(test)]
+mod heads_bart_radial_tests;
+#[cfg(test)]
 mod heads_coil_tests;
 #[cfg(test)]
 mod heads_ismrmrd_tests;
