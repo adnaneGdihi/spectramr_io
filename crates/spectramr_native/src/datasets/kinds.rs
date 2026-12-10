@@ -1,5 +1,5 @@
 //! Source kinds that serve several of the old sources (step C9): `volume` (the six NIfTI owners,
-//! already one reader) and `m4raw_group` (the four M4Raw routes). A kind has one `Spec`, the union
+//! already one reader, and the quantitative maps, M9b) and `m4raw_group` (the four M4Raw routes). A kind has one `Spec`, the union
 //! of its members' options plus the option that picks the member (`By::option`); each `Member`
 //! lists the options it reads, in its old source's order, and which of them it requires. An old
 //! source name is an `Alias`: the kind's options under the old name, the member fixed, and the old
@@ -17,6 +17,9 @@ use super::family::{Family, Planned};
 use super::options::{Options, value};
 use super::specs_files::VOLUME_OPTIONS;
 use super::specs_m4raw::M4RAW_GROUP_OPTIONS;
+use super::{
+    nifti_volume::NiftiImages, quantitative::Quantitative, universal_image::UniversalNifti,
+};
 
 pub type Build = fn(&Options<'_>) -> Result<Box<dyn Family>>;
 
@@ -47,40 +50,38 @@ pub struct Alias {
     pub planned: Option<&'static Planned>,
 }
 
-const PC: &[(&str, bool)] = &[("precision", true), ("compute", true)];
+type Reads = &'static [(&'static str, bool)];
+
+const fn member(value: &'static str, build: Build, options: Reads) -> Member {
+    Member {
+        value,
+        build,
+        options,
+    }
+}
+
+const PC: Reads = &[("precision", true), ("compute", true)];
+const CONTRAST: Reads = &[
+    ("skip_nan_samples", true),
+    ("precision", true),
+    ("compute", true),
+];
+const MAPS: Reads = &[
+    ("target_maps", true),
+    ("units", true),
+    ("precision", true),
+    ("compute", true),
+];
 
 pub static VOLUME: By = By {
     option: "layout",
     members: &[
-        Member {
-            value: "universal",
-            build: build::<super::universal_image::UniversalNifti>,
-            options: PC,
-        },
-        Member {
-            value: "images",
-            build: build::<super::nifti_volume::NiftiImages>,
-            options: PC,
-        },
-        Member {
-            value: "contrast",
-            build: build::<super::nifti_volume::NiftiImages>,
-            options: &[
-                ("skip_nan_samples", true),
-                ("precision", true),
-                ("compute", true),
-            ],
-        },
-        Member {
-            value: "bssfp",
-            build: build::<super::nifti_volume::NiftiImages>,
-            options: PC,
-        },
-        Member {
-            value: "series",
-            build: build::<super::nifti_volume::NiftiImages>,
-            options: PC,
-        },
+        member("universal", build::<UniversalNifti>, PC),
+        member("images", build::<NiftiImages>, PC),
+        member("contrast", build::<NiftiImages>, CONTRAST),
+        member("bssfp", build::<NiftiImages>, PC),
+        member("series", build::<NiftiImages>, PC),
+        member("maps", build::<Quantitative>, MAPS),
     ],
 };
 
@@ -111,11 +112,7 @@ const REPETITIONS: &[(&str, bool)] = &[
 pub static M4RAW_GROUP: By = By {
     option: "group",
     members: &[
-        Member {
-            value: "repetitions",
-            build: build::<super::m4raw::M4Raw>,
-            options: REPETITIONS,
-        },
+        member("repetitions", build::<super::m4raw::M4Raw>, REPETITIONS),
         Member {
             value: "contrasts",
             build: build::<super::m4raw_triplet::Triplet>,
@@ -131,11 +128,7 @@ pub static M4RAW_GROUP: By = By {
             build: build::<super::m4raw_rep_triplet::RepTriplet>,
             options: &[("pairs", true), ("precision", true), ("compute", true)],
         },
-        Member {
-            value: "merged",
-            build: build::<super::kspace_volume::KspaceVolume>,
-            options: PC,
-        },
+        member("merged", build::<super::kspace_volume::KspaceVolume>, PC),
     ],
 };
 
@@ -157,6 +150,7 @@ aliases! {
     "contrast_aware_paired" => "volume": "contrast", VOLUME_OPTIONS,
         Some(&p::CONTRAST_AWARE_PAIRED);
     "fmri_bold_series" => "volume": "series", VOLUME_OPTIONS, Some(&p::FMRI_BOLD_SERIES);
+    "quantitative" => "volume": "maps", VOLUME_OPTIONS, None;
     "m4raw_repetition" => "m4raw_group": "repetitions", M4RAW_GROUP_OPTIONS, Some(&p::M4RAW);
     "m4raw_triplet" => "m4raw_group": "contrasts", M4RAW_GROUP_OPTIONS, None;
     "m4raw_repetition_triplet" => "m4raw_group": "repetitions_x_contrasts", M4RAW_GROUP_OPTIONS,

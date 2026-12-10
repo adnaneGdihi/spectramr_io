@@ -115,10 +115,22 @@ pub(super) fn volume(
     slice: Option<i64>,
     plan: &PrecisionPlan,
 ) -> Result<(Array<'static>, Affine)> {
-    let src = Opened::open(Path::new(path), &select(slice))?;
+    opened(
+        Opened::open(Path::new(path), &select(slice))?,
+        slice.is_some(),
+        plan,
+    )
+}
+
+/// `volume` of a file already opened with its selection (`sliced`: the selection takes a slice).
+pub(super) fn opened(
+    src: Opened,
+    sliced: bool,
+    plan: &PrecisionPlan,
+) -> Result<(Array<'static>, Affine)> {
     let affine = src.header.affine()?;
     let lay = src.layout();
-    let (shape, perm) = layout(&lay.shape, slice.is_some())?;
+    let (shape, perm) = layout(&lay.shape, sliced)?;
     let to = plan.float_dtype(lay.dtype);
     let out = held_permuted(read_raw(src)?, None, to, &perm)?.reshaped(&shape)?;
     Ok((out, affine))

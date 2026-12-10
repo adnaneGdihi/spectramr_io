@@ -1,7 +1,7 @@
-//! The C9 table rules, each failing on a planted violation: nineteen kinds (the eighteen of the
-//! C9 ruling and `bart_kspace_radial`, owner ruling 2026-12-08) and ten aliases as shipped; a
-//! name two rows or aliases share; an alias of no kind or member, or with another kind's options;
-//! a kind whose members cannot serve its spec.
+//! The C9 table rules, each failing on a planted violation: eighteen kinds (the eighteen of the
+//! C9 ruling and `bart_kspace_radial`, owner ruling 2026-12-08, less `quantitative`, which M9b
+//! folded into `volume`) and eleven aliases as shipped; a name two rows or aliases share; an alias
+//! of no kind or member, or with another kind's options; a kind whose members cannot serve its spec.
 
 use super::super::sample::args::{Spec, Ty};
 use super::kinds::{ALIASES, Alias, By, M4RAW_GROUP, Member, VOLUME, build, kind_fault};
@@ -10,10 +10,10 @@ use super::sources::{SOURCES, listing, table_fault};
 use super::specs_files;
 
 #[test]
-fn the_table_has_nineteen_kinds_and_ten_old_names() {
+fn the_table_has_eighteen_kinds_and_eleven_old_names() {
     assert_eq!(table_fault(SOURCES, ALIASES), None);
-    assert_eq!(SOURCES.len(), 19);
-    assert_eq!(ALIASES.len(), 10);
+    assert_eq!(SOURCES.len(), 18);
+    assert_eq!(ALIASES.len(), 11);
     assert_eq!(listing().len(), 29);
 }
 

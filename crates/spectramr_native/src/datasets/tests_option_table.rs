@@ -194,6 +194,8 @@ fn the_headed_rows_are_pinned_and_fastmris_aliases_list_the_same_options() {
         headed,
         [
             ("universal_fastmri_h5", "CoilCombineTransform"),
+            ("volume", "UnitRange"),
+            ("volume", "ConcatRole"),
             ("m4raw_group", "RepetitionAverage"),
             ("m4raw_group", "RepetitionRegister"),
             ("m4raw_group", "RepetitionTarget"),
@@ -217,8 +219,6 @@ fn the_headed_rows_are_pinned_and_fastmris_aliases_list_the_same_options() {
             ("ismrmrd", "NufftAdjointRecon"),
             ("ismrmrd", "CoilCombineTransform"),
             ("fmri_volume", "CentredFit"),
-            ("quantitative", "UnitRange"),
-            ("quantitative", "ConcatRole"),
         ],
         "update this test: the rows declaring a head changed"
     );
