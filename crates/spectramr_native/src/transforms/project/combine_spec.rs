@@ -5,7 +5,8 @@
 //!   rules the shell resolves, `real_input` and `pairing`, at `precision: single`.
 //! - `mount: head`, the dataset's coil processing as the first stage (`coil_head.rs`): `method` is
 //!   the legacy mode or `composable` with the `combine`, `domain` and `channels` axes, and
-//!   `image_key` names the dataset's image-read key; at
+//!   `served` declares the domain the source serves (`kspace`, or `by_image_key` with
+//!   `image_key` naming the dataset's image-read key); at
 //!   `precision: plan` (`precision_mode`, `compute`) with `real_input:
 //!   odd_channels_are_magnitudes`.
 //!
@@ -22,7 +23,7 @@ use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::precision::PrecisionPlan;
 use super::super::super::sample::subject::Meta;
 use super::super::stage::{Stage, StageCtx, StageSpec};
-use super::coil_head::{CoilHead, HeadMode};
+use super::coil_head::{CoilHead, HeadMode, Served};
 use super::coil_head_axes::Axes;
 use super::combine::{CoilCombine, Method, RealInput};
 
@@ -100,9 +101,26 @@ fn head(a: &Args<'_>, pairing: Pairing, real: &str) -> std::result::Result<CoilS
     Ok(CoilStage::Head(CoilHead {
         mode,
         keys: a.texts("keys")?.into_iter().map(str::to_owned).collect(),
-        image_key: a.text("image_key")?.to_owned(),
+        served: served(a)?,
         plan,
     }))
+}
+
+/// The head's declared domain; `image_key` is read only by `by_image_key`.
+fn served(a: &Args<'_>) -> std::result::Result<Served, Refusal> {
+    match a.text("served")? {
+        k @ ("kspace" | "image") if a.optional("image_key")?.is_some() => Err(value(format!(
+            "CoilCombineTransform served '{k}' reads no image_key; it is read only by \
+             'by_image_key'"
+        ))),
+        "kspace" => Ok(Served::KSpace),
+        "image" => Ok(Served::Image),
+        "by_image_key" => Ok(Served::ByImageKey(a.text("image_key")?.to_owned())),
+        other => Err(value(format!(
+            "CoilCombineTransform served {other:?}: one of {:?}",
+            Served::NAMES
+        ))),
+    }
 }
 
 impl StageSpec for CoilStage {
@@ -117,6 +135,7 @@ impl StageSpec for CoilStage {
             Opt::required("precision", Ty::Text),
             Opt::optional("sensitivity_key", Ty::Text),
             Opt::optional("channel_groups", Ty::Int),
+            Opt::optional("served", Ty::Text),
             Opt::optional("image_key", Ty::Text),
             Opt::optional("precision_mode", Ty::Text),
             Opt::optional("compute", Ty::Maybe(&Ty::Text)),

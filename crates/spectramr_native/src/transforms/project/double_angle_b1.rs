@@ -3,9 +3,10 @@
 //! 1e-8), -1, 1)) / alpha` as a new image `output` of shape `(1, H, W, D)` in the recon's dtype,
 //! with `S_0` channel 0 and `S_1` channel `stride`. The source stamps `[flip count, stride]` per
 //! item under `layout` (the channel stride of the flip role is a fact of the file, not of the
-//! arm); the stage consumes that field. No `flip_deg` (absent or None) means the arm derives no
-//! map (`b1_from_dam` false; the schema refuses the flag without a positive angle), so a stamped
-//! layout without an angle raises.
+//! arm); the stage consumes that field and refuses a layout whose `count * stride` channels the
+//! recon does not hold. No `flip_deg` (absent or None) means the arm derives no map
+//! (`b1_from_dam` false; the schema refuses the flag without a positive angle), so a stamped
+//! layout without an angle raises. A given angle is validated here alone (positive, finite).
 //! A head of `bart_kspace`.
 //!
 //! Equivalence: bitwise with the family's former inline computation (same operations, same
@@ -125,9 +126,11 @@ impl Stage for DoubleAngleB1 {
         let recon = s.image(&self.key)?;
         let a = recon.data();
         let sh = a.shape();
-        if sh.len() != 4 || stride == 0 || sh[0] <= stride {
+        let span = count.checked_mul(stride);
+        if sh.len() != 4 || stride == 0 || span.is_none_or(|n| n > sh[0]) {
             return Err(Error::Value(format!(
-                "DoubleAngleB1: {:?} of shape {sh:?} holds no flip channel {stride}",
+                "DoubleAngleB1: {:?} of shape {sh:?} holds no {count} flip channels at stride \
+                 {stride}",
                 self.key
             )));
         }
