@@ -20,6 +20,8 @@ pub mod stats;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_log_rescale;
 
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
