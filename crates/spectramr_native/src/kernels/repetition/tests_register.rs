@@ -53,7 +53,7 @@ fn reference(ref_: &[Complex<f64>], mov: &[Complex<f64>], [s, c, h, w]: [usize; 
                         acc += p[ci * plane + u * w + v] * Complex::new(phi.cos(), phi.sin());
                     }
                 }
-                surface[y * w + x] += (acc * norm).norm();
+                surface[y * w + x] += crate::kernels::math::exact::cabs(acc * norm);
             }
         }
     }
@@ -75,7 +75,7 @@ fn reference(ref_: &[Complex<f64>], mov: &[Complex<f64>], [s, c, h, w]: [usize; 
                         acc += Complex::new(phi.cos(), phi.sin()) * p[ci * plane + y * w + x];
                     }
                 }
-                fine[r * region + k] += acc.norm();
+                fine[r * region + k] += crate::kernels::math::exact::cabs(acc);
             }
         }
     }

@@ -13,6 +13,7 @@
 
 use super::chain;
 use super::image::ImageCore;
+use super::link_watch;
 use super::subject::SubjectCore;
 use super::tensor::torch;
 use numpy::PyUntypedArray;
@@ -92,6 +93,7 @@ fn call<'py>(
         return Ok(data.clone());
     }
     let (subject, kind) = parse(slf, data)?;
+    link_watch::check(&subject)?;
     if let Ok(core) = subject.cast::<SubjectCore>()
         && let Some((plan, node)) = chain::plan_of(slf.as_any())?
     {

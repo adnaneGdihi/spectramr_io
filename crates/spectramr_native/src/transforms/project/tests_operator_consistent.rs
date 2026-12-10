@@ -46,7 +46,10 @@ pub(super) fn subject([c, w, h, d]: [usize; 4]) -> Subject<'static> {
             }
         })
         .collect();
-    let mag: Vec<f32> = maps.iter().map(|z| z.norm()).collect();
+    let mag: Vec<f32> = maps
+        .iter()
+        .map(|z| crate::kernels::math::exact::cabs(*z))
+        .collect();
     let k = normals(2 * n, 2);
     Subject::new(vec![
         (
@@ -194,7 +197,8 @@ fn the_floored_sense_combine_is_the_owners_clamp() {
             .sum();
         let want = num / den[q].max(floor);
         assert!(
-            (out[q] - want).norm() <= 1e-12 * want.norm().max(1.0),
+            crate::kernels::math::exact::cabs(out[q] - want)
+                <= 1e-12 * crate::kernels::math::exact::cabs(want).max(1.0),
             "{q}"
         );
     }

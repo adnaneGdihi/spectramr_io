@@ -103,7 +103,7 @@ fn peak(
     for coil in out.chunks_exact(region * region) {
         for (s, row) in coil.chunks_exact(region).enumerate() {
             for (r, z) in row.iter().enumerate() {
-                fine[r * region + s] += z.norm();
+                fine[r * region + s] += crate::kernels::math::exact::cabs(*z);
             }
         }
     }

@@ -147,7 +147,7 @@ fn every_key_is_the_owners_from_its_draws() {
                 let want = golden(&format!("{p}{k}"));
                 assert_eq!(a.shape(), want.shape(), "{k}");
                 let (e, m) = if a.dtype().is_complex() {
-                    let mag = |z: Complex<f32>| f64::from(z.norm());
+                    let mag = |z: Complex<f32>| f64::from(crate::kernels::math::exact::cabs(z));
                     err(
                         a.view::<Complex<f32>>().unwrap(),
                         want.view().unwrap(),
@@ -214,7 +214,10 @@ fn served_draws_match_the_owner_in_distribution() {
                 .view::<Complex<f32>>()
                 .unwrap()
                 .to_vec();
-            t.iter().map(|z| f64::from(z.norm())).sum::<f64>() / t.len() as f64
+            t.iter()
+                .map(|z| f64::from(crate::kernels::math::exact::cabs(*z)))
+                .sum::<f64>()
+                / t.len() as f64
         })
         .collect();
     let owner = golden("dist__flow_a_mean_abs_target")
