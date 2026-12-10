@@ -1,5 +1,5 @@
-//! Source kinds that serve several of the old sources (step C9): `volume` (the six NIfTI owners,
-//! already one reader) and `m4raw_group` (the four M4Raw routes). A kind has one `Spec`, the union
+//! Source kinds that serve several of the old sources (step C9): `volume` (`kinds_volume`: the
+//! whole-file readers) and `m4raw_group` (the four M4Raw routes). A kind has one `Spec`, the union
 //! of its members' options plus the option that picks the member (`By::option`); each `Member`
 //! lists the options it reads, in its old source's order, and which of them it requires. An old
 //! source name is an `Alias`: the kind's options under the old name, the member fixed, and the old
@@ -47,42 +47,17 @@ pub struct Alias {
     pub planned: Option<&'static Planned>,
 }
 
-const PC: &[(&str, bool)] = &[("precision", true), ("compute", true)];
+pub(super) type Reads = &'static [(&'static str, bool)];
 
-pub static VOLUME: By = By {
-    option: "layout",
-    members: &[
-        Member {
-            value: "universal",
-            build: build::<super::universal_image::UniversalNifti>,
-            options: PC,
-        },
-        Member {
-            value: "images",
-            build: build::<super::nifti_volume::NiftiImages>,
-            options: PC,
-        },
-        Member {
-            value: "contrast",
-            build: build::<super::nifti_volume::NiftiImages>,
-            options: &[
-                ("skip_nan_samples", true),
-                ("precision", true),
-                ("compute", true),
-            ],
-        },
-        Member {
-            value: "bssfp",
-            build: build::<super::nifti_volume::NiftiImages>,
-            options: PC,
-        },
-        Member {
-            value: "series",
-            build: build::<super::nifti_volume::NiftiImages>,
-            options: PC,
-        },
-    ],
-};
+pub(super) const fn member(value: &'static str, build: Build, options: Reads) -> Member {
+    Member {
+        value,
+        build,
+        options,
+    }
+}
+
+pub(super) const PC: Reads = &[("precision", true), ("compute", true)];
 
 const REPETITIONS: &[(&str, bool)] = &[
     ("substitute_unreadable_groups", false),
@@ -111,11 +86,11 @@ const REPETITIONS: &[(&str, bool)] = &[
 pub static M4RAW_GROUP: By = By {
     option: "group",
     members: &[
-        Member {
-            value: "repetitions",
-            build: build::<super::m4raw_group::repetitions::M4Raw>,
-            options: REPETITIONS,
-        },
+        member(
+            "repetitions",
+            build::<super::m4raw_group::repetitions::M4Raw>,
+            REPETITIONS,
+        ),
         Member {
             value: "contrasts",
             build: build::<super::m4raw_group::contrasts::Triplet>,
@@ -131,11 +106,11 @@ pub static M4RAW_GROUP: By = By {
             build: build::<super::m4raw_group::rep_contrasts::RepTriplet>,
             options: &[("pairs", true), ("precision", true), ("compute", true)],
         },
-        Member {
-            value: "merged",
-            build: build::<super::m4raw_group::merged::KspaceVolume>,
-            options: PC,
-        },
+        member(
+            "merged",
+            build::<super::m4raw_group::merged::KspaceVolume>,
+            PC,
+        ),
     ],
 };
 
@@ -157,6 +132,10 @@ aliases! {
     "contrast_aware_paired" => "volume": "contrast", VOLUME_OPTIONS,
         Some(&p::CONTRAST_AWARE_PAIRED);
     "fmri_bold_series" => "volume": "series", VOLUME_OPTIONS, Some(&p::FMRI_BOLD_SERIES);
+    "quantitative" => "volume": "maps", VOLUME_OPTIONS, None;
+    "cine" => "volume": "frames", VOLUME_OPTIONS, None;
+    "fmri_volume" => "volume": "fmri", VOLUME_OPTIONS, Some(&p::CORTICAL_SURFACE);
+    "unpaired_domain" => "volume": "unpaired", VOLUME_OPTIONS, Some(&p::UNPAIRED_DOMAIN);
     "m4raw_repetition" => "m4raw_group": "repetitions", M4RAW_GROUP_OPTIONS, Some(&p::M4RAW);
     "m4raw_triplet" => "m4raw_group": "contrasts", M4RAW_GROUP_OPTIONS, None;
     "m4raw_repetition_triplet" => "m4raw_group": "repetitions_x_contrasts", M4RAW_GROUP_OPTIONS,

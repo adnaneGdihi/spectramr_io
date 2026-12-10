@@ -36,6 +36,7 @@ UNARY = {
 UNARY.update(
     {f"pow/{p}": (lambda x, p=p: torch.pow(x, p)) for p in (2.0, 3.0, -0.5, -1.0, -2.0, 0.5, 0.7)}
 )
+POW10 = np.array([float(f"1e{k}") for k in range(-5, 5)])  # decimal parsing, not np.power
 SIZES = (1, 2, 7, 4095, 4096, 4097, 100_003, 1_000_003)
 UNARY_N = {"float32": 2048, "float64": 1024}
 
@@ -53,7 +54,8 @@ def lcg(n: int, salt: int) -> np.ndarray:
 def inputs(n: int, dtype: str, salt: int = 0) -> np.ndarray:
     """Values spanning ten decades with both signs; the first entries are the IEEE specials."""
     u, v = lcg(n, salt), lcg(n, salt + 1)
-    x = (u - 0.4) * 10.0 ** np.floor(v * 10 - 5)  # one rounding: exact power-of-ten table
+    # np.power on AVX-512 (SVML) is off by 1 ulp at 10**-5; parsed literals are correctly rounded everywhere.
+    x = (u - 0.4) * POW10[np.floor(v * 10 - 5).astype(np.int64) + 5]
     if n >= len(SPECIALS):
         x[: len(SPECIALS)] = SPECIALS
     return x.astype(dtype)

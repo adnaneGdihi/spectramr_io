@@ -1,4 +1,5 @@
-//! `CineMRIDataset` (`cine_dataset.py`, family `cine`): `_load_4d_volume` per file, the
+//! `CineMRIDataset` (`cine_dataset.py`), member `frames` of the `volume` kind (old name `cine`):
+//! `_load_4d_volume` per file, the
 //! `total_frames` check on the input, the frame axis moved to the channel slot, and the target the
 //! declared `target_source` names (`sibling`: the entry's `target` link, read the same way;
 //! `self`: a copy of the input).
