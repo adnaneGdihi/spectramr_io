@@ -176,7 +176,10 @@ mod tests {
         for r in 0..h {
             for c in 0..w {
                 let src = x[((r + h - 2) % h) * w + (c + 1) % w];
-                assert!((y[r * w + c] - src).norm() < 1e-5, "({r}, {c})");
+                assert!(
+                    crate::kernels::math::exact::cabs(y[r * w + c] - src) < 1e-5,
+                    "({r}, {c})"
+                );
             }
         }
     }

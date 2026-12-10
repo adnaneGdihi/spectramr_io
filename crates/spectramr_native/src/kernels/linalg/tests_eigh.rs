@@ -23,9 +23,11 @@ pub fn residuals(a: &[C64], w: &[f64], v: &[C64], n: usize) -> (f64, f64) {
     for i in 0..n {
         for j in 0..n {
             let av: C64 = (0..n).map(|k| a[i * n + k] * v[k * n + j]).sum();
-            r = r.max((av - v[i * n + j] * w[j]).norm());
+            r = r.max(crate::kernels::math::exact::cabs(av - v[i * n + j] * w[j]));
             let g: C64 = (0..n).map(|k| v[k * n + i].conj() * v[k * n + j]).sum();
-            o = o.max((g - if i == j { 1.0 } else { 0.0 }).norm());
+            o = o.max(crate::kernels::math::exact::cabs(
+                g - if i == j { 1.0 } else { 0.0 },
+            ));
         }
     }
     (r, o)

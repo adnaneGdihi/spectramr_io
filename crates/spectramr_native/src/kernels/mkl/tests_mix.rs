@@ -92,11 +92,14 @@ fn mkl_mix_matches_the_hand_written_on_the_spike_shapes() {
         let m = data(if per { pre * k * c } else { k * c }, seed + 10);
         let want = run(mix_threads_native, &m, per, &x, (pre, c, post), k, 4);
         let got = run(mix_threads, &m, per, &x, (pre, c, post), k, 4);
-        let s = want.iter().map(|v| v.norm()).fold(0f32, f32::max);
+        let s = want
+            .iter()
+            .map(|v| crate::kernels::math::exact::cabs(v))
+            .fold(0f32, f32::max);
         let r = want
             .iter()
             .zip(&got)
-            .map(|(a, b)| (a - b).norm())
+            .map(|(a, b)| crate::kernels::math::exact::cabs(a - b))
             .fold(0f32, f32::max)
             / s;
         eprintln!("mix {k}x{c} by {c}x{post} (pre {pre}): max rel {r:.3e}");
@@ -165,11 +168,14 @@ fn mkl_mix_float64_pairs_threads_and_alignment() {
     let (x, m) = (wide(data(pre * c * post, 5)), wide(data(pre * k * c, 6)));
     let want = run(mix_threads_native, &m, true, &x, s, k, 2);
     let first = run(mix_threads, &m, true, &x, s, k, 1);
-    let sc = want.iter().map(|v| v.norm()).fold(0f64, f64::max);
+    let sc = want
+        .iter()
+        .map(|v| crate::kernels::math::exact::cabs(v))
+        .fold(0f64, f64::max);
     let r = want
         .iter()
         .zip(&first)
-        .map(|(a, b)| (a - b).norm())
+        .map(|(a, b)| crate::kernels::math::exact::cabs(a - b))
         .fold(0f64, f64::max)
         / sc;
     eprintln!("mix float64: max rel {r:.3e}");

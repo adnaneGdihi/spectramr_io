@@ -27,7 +27,7 @@ fn the_inverse_times_the_matrix_is_the_identity() {
         for (i, v) in product(&a, &inv, n).iter().enumerate() {
             let want = if i / n == i % n { 1.0 } else { 0.0 };
             assert!(
-                (v - C64::new(want, 0.0)).norm() < 1e-12,
+                crate::kernels::math::exact::cabs(v - C64::new(want, 0.0)) < 1e-12,
                 "n={n} entry {i}: {v}"
             );
         }
@@ -50,7 +50,11 @@ fn a_row_swap_is_needed_and_found() {
         C64::new(0.5, 0.0),
         C64::new(0.0, 0.0),
     ];
-    assert!(inv.iter().zip(&want).all(|(g, w)| (g - w).norm() < 1e-15));
+    assert!(
+        inv.iter()
+            .zip(&want)
+            .all(|(g, w)| crate::kernels::math::exact::cabs(g - w) < 1e-15)
+    );
 }
 
 #[test]
