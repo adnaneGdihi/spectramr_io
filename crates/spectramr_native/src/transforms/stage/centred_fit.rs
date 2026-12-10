@@ -9,7 +9,7 @@
 //! gather). Peak memory: the field and its fitted copy.
 
 use super::super::super::core::error::{Error, Result};
-use super::super::super::core::refusal::Refusal;
+use super::super::super::core::refusal::{Class, Refusal};
 use super::super::super::kernels::math::pad::centred_fit_map;
 use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::subject::{Entry, Subject};
@@ -47,7 +47,10 @@ impl StageSpec for CentredFit {
             Some(_) => {
                 let s = a.ints("shape")?;
                 if s.len() != n || s.iter().any(|&d| d < 0) {
-                    return Err(a.wrong_value("shape"));
+                    return Err(Refusal::owner(
+                        Class::Value,
+                        format!("CentredFit shape must be {n} sizes >= 0, got {s:?}"),
+                    ));
                 }
                 Some(order.iter().map(|&o| s[o as usize] as usize).collect())
             }

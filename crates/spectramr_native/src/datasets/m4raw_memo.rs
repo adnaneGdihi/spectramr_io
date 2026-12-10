@@ -1,8 +1,7 @@
 //! The M4Raw shift memo: the estimates of `kernels::repetition::register` kept by the family that
-//! reads the files they are estimated on (a stage opens no file, B5).
+//! reads the files they are estimated on (a stage opens no file).
 //!
-//! [`ShiftMemo`] keeps each estimate for the life of one dataset (owner ruling 2026-12-06: in
-//! memory, never on disk). Key: the route and the ordered paths of the repetitions that loaded (the
+//! [`ShiftMemo`] keeps each estimate for the life of one dataset, in memory, never on disk. Key: the route and the ordered paths of the repetitions that loaded (the
 //! first is the reference, and a partial load changes it), checked against each file's
 //! [`FileId`], so a rewritten file is estimated again. The precision plan and options are fixed per
 //! dataset. A lookup and an insert lock the map; the estimate runs outside the lock, so threads
