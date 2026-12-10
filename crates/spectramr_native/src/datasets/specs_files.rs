@@ -86,9 +86,11 @@ pub const BART_KSPACE: Spec = Spec {
 
 /// `ismrmrd`: the owner's recon as heads (data-layer ruling, section 8.2), the adjoint NUFFT per
 /// coil then the coil stage's RSS, both at the dataset's precision plan; the density compensation
-/// and the trajectory scale arrive per arm as `head.NufftAdjointRecon.*`. The NUFFT geometry and
-/// the Pipe-Menon iterations are pinned to `torchkbnufft`'s defaults (grid 2N, J = 6, kbwidth
-/// 2.34, 10 iterations; owner ruling 2026-12-09).
+/// arrives per arm as `head.NufftAdjointRecon.density_compensation`. The image size and the
+/// coordinate columns and scales come from the source per item (`ismrmrd_geometry`, which reads
+/// `im_size` and `trajectory_scale`). The NUFFT geometry and the Pipe-Menon iterations are pinned
+/// to `torchkbnufft`'s defaults (grid 2N, J = 6, kbwidth 2.34, 10 iterations; owner ruling
+/// 2026-12-09).
 pub const ISMRMRD_HEAD: &[Head] = &[
     Head {
         stage: "NufftAdjointRecon",
@@ -100,12 +102,13 @@ pub const ISMRMRD_HEAD: &[Head] = &[
             ("trajectory_key", Fixed::Text("trajectory")),
             ("keys", Fixed::Texts(&["input", "target"])),
             ("size_key", Fixed::Text("ismrmrd_im_size")),
+            ("axes_key", Fixed::Text("ismrmrd_k_axes")),
             ("dcf_iterations", Fixed::Int(10)),
             ("grid_factor", Fixed::Int(2)),
             ("kernel_width", Fixed::Int(6)),
             ("kbwidth", Fixed::Float(2.34)),
         ],
-        per_arm: &["density_compensation", "trajectory_scale"],
+        per_arm: &["density_compensation"],
     },
     Head {
         stage: "CoilCombineTransform",
@@ -128,6 +131,7 @@ pub const ISMRMRD: Spec = Spec {
     options: &[
         req("include", Ty::Texts),
         opt("im_size", Ty::Any),
+        req("trajectory_scale", Ty::Any),
         req("paired_trajectory", Ty::Bool),
         PRECISION,
         COMPUTE,

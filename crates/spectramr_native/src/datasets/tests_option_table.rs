@@ -200,10 +200,14 @@ fn fastmri_and_ismrmrd_are_the_kinds_with_heads_and_fastmri_aliases_list_the_sam
     );
     let real = render(SOURCES, ALIASES);
     let ismrmrd = section(&real, "ismrmrd");
-    for listed in ["density_compensation", "trajectory_scale"] {
-        let option = format!("(\"head.NufftAdjointRecon.{listed}\", True,");
-        assert!(ismrmrd.contains(&option), "{ismrmrd}");
-    }
+    assert!(
+        ismrmrd.contains("(\"head.NufftAdjointRecon.density_compensation\", True,"),
+        "{ismrmrd}"
+    );
+    assert!(
+        !ismrmrd.contains("head.NufftAdjointRecon.trajectory_scale"),
+        "{ismrmrd}"
+    );
     assert!(!ismrmrd.contains("head.CoilCombineTransform."), "{ismrmrd}");
     let names = std::iter::once("universal_fastmri_h5").chain(
         ALIASES

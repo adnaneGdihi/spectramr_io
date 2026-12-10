@@ -76,7 +76,7 @@ impl<'a> Options<'a> {
 
     /// `k`'s given value. `Args` records a name as read before it checks the value, so this read
     /// counts whatever its type; an absent or undeclared `k` raises `Args`' own refusal.
-    fn raw(&self, k: &'static str) -> Result<&'a Meta> {
+    pub(super) fn raw(&self, k: &'static str) -> Result<&'a Meta> {
         let marked = self.args.number(k);
         match self.all.iter().find(|(n, _)| n == k) {
             Some((_, v)) => Ok(v),

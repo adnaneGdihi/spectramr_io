@@ -46,6 +46,7 @@ pub mod heads;
 pub mod held;
 pub mod index;
 pub mod ismrmrd;
+pub mod ismrmrd_geometry;
 pub mod item;
 pub mod kinds;
 pub mod kspace_h5;

@@ -3,17 +3,21 @@
 //! head: `NufftAdjointRecon` (density compensation and the adjoint NUFFT, per coil) then
 //! `CoilCombineTransform` at its head mount (`rss_image`), which write `input` and `target`.
 //!
-//! Per entry, through `core::ismrmrd` with the owner's `include` (the native reader path of
-//! `IsmrmrdStrategy.load`): `kspace` = the acquisitions `(A, C, S)` as `(2C, A, S, 1)` re/im
-//! channels (`complex_to_channel_stacked` of `permute(1, 0, 2)`, `as_float`); `trajectory` = the
-//! stored `(A, S, td)` float32 in `coordinate_dtype`; under `paired_trajectory`,
-//! `trajectory_measured` (the same tensor object, as the owner's no-op `.to`) and
-//! `trajectory_nominal` (the trajectory of the entry's `trajectory_nominal` link, resolved by the
-//! shell with the owner's `resolve_nominal_file`). The image size for the head, `im_size` or the
-//! first encoding's `encodedSpace/matrixSize` `[x, y]`, is handed over as metadata
-//! [`SIZE_KEY`], which the head removes. Key order is the owner's.
+//! One entry per `(file, idx.slice)` (`core::ismrmrd_slice`), through `core::ismrmrd` with the
+//! owner's `include` (the native reader path of `IsmrmrdStrategy.load`): `kspace` = the slice's
+//! acquisitions `(A, C, S)` as `(2C, A, S, 1)` re/im channels (`complex_to_channel_stacked` of
+//! `permute(1, 0, 2)`, `as_float`); `trajectory` = the stored `(A, S, td)` float32 in
+//! `coordinate_dtype`; under `paired_trajectory`, `trajectory_measured` (the same tensor object,
+//! as the owner's no-op `.to`) and `trajectory_nominal` (the same slice of the entry's
+//! `trajectory_nominal` link, resolved by the shell with the owner's `resolve_nominal_file`). The
+//! image size and the coordinate axes are handed to the head as metadata [`SIZE_KEY`] and
+//! [`AXES_KEY`] (`ismrmrd_geometry`), which it removes. Key order is the owner's.
 //!
-//! Differences from the owner, each pinned in `tests/unit/data/plane/datasets/test_ismrmrd.py`:
+//! Declared value changes from the owner (owner ruling 2026-12-09): the owner flattens every
+//! acquisition of a file into one 2-D adjoint, summing its slices, and reads kx and ky from
+//! columns 0 and 1 whatever the basis (on a field-camera td-13 file those are k0 and kx). Here an
+//! item is one slice, the columns follow the header's `kBasisType`, and `trajectory_scale` may be
+//! `reconspace`. Other differences, each pinned in `tests/unit/data/plane/datasets/test_ismrmrd.py`:
 //! the nominal file's k-space is not read (the owner reads and drops it), so only its trajectory's
 //! faults raise; the nominal link is resolved at construction (the owner globs per item), and a
 //! fault in it raises before one in the recon; a nominal trajectory over other samples than the
@@ -26,51 +30,37 @@
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::ismrmrd::Ismrmrd;
-use super::super::core::ismrmrd_matrix::first_encoded_matrix;
 use super::super::core::reader::{Attr, Attrs, Reader};
 use super::super::core::select::Selector;
 use super::super::kernels::math::permute::permute_threads;
 use super::super::sample::layout::complex_to_channel_stacked;
 use super::super::sample::precision::PrecisionPlan;
-use super::super::sample::{Array, Entry as Slot, Meta, Subject};
+use super::super::sample::{Array, Entry as Slot, Subject};
 use super::family::{Family, Key};
 use super::index::Entry;
+pub use super::ismrmrd_geometry::{AXES_KEY, SIZE_KEY};
+use super::ismrmrd_geometry::{Geometry, xml_of};
 use super::item::{Item, Link};
 use super::options::Options;
 use super::steps::float_image;
 use num_complex::Complex;
 use std::path::Path;
 
-/// The metadata key the source hands the head its image size under.
-pub const SIZE_KEY: &str = "ismrmrd_im_size";
 /// The link role of an entry's nominal-trajectory file.
 pub const NOMINAL: &str = "trajectory_nominal";
 
 pub struct IsmrmrdSource {
     include: Vec<String>,
-    im_size: Option<(i64, i64)>,
+    geometry: Geometry,
     paired: bool,
     plan: PrecisionPlan,
 }
 
 impl Family for IsmrmrdSource {
     fn parse(o: &Options<'_>) -> Result<Self> {
-        let im_size = if o.given("im_size") {
-            match o.ints("im_size")?.as_slice() {
-                &[h, w] if h > 0 && w > 0 => Some((h, w)),
-                v => {
-                    return Err(Error::Value(format!(
-                        "ismrmrd.im_size must be [H, W] (two ints) or null; both positive, \
-                         got {v:?}."
-                    )));
-                }
-            }
-        } else {
-            None
-        };
         Ok(IsmrmrdSource {
             include: o.texts("include")?,
-            im_size,
+            geometry: Geometry::parse(o)?,
             paired: o.flag("paired_trajectory")?,
             plan: o.precision()?,
         })
@@ -119,26 +109,15 @@ pub(super) fn trajectory(
     Ok(Some(a))
 }
 
-/// The first encoding's `matrixSize` `[x, y]` from `path`'s XML header, the owner's text when
-/// there is none; a non-text header is refused by name.
-pub(super) fn encoded_size(attrs: &Attrs, path: &str) -> Result<(i64, i64)> {
-    let xml = match attr(attrs, "xml") {
-        Some(Attr::Str(x)) => x.as_str(),
-        None | Some(Attr::None) => "",
-        Some(_) => {
-            return Err(Error::Value(format!(
-                "ISMRMRD xml header of {path} is not text"
-            )));
-        }
-    };
-    match first_encoded_matrix(xml)? {
-        Some([x, y, _]) if x > 0 && y > 0 => Ok((x, y)),
-        _ => Err(Error::Value(
-            "ismrmrd_kspace: no im_size set and the XML header carries no encodedSpace \
-             matrixSize — declare data.ismrmrd.im_size=[H, W]."
-                .into(),
-        )),
-    }
+/// The entry's slice: the shell serves one entry per slice (`native.ismrmrd_slices`).
+fn slice_of(e: &Entry) -> Result<u16> {
+    e.slice.and_then(|k| u16::try_from(k).ok()).ok_or_else(|| {
+        Error::Value(format!(
+            "ismrmrd entry {} names no slice in 0..=65535 ({:?}): the source serves one item \
+                 per slice",
+            e.path, e.slice
+        ))
+    })
 }
 
 fn traj_shape(slots: &[(String, Slot<'_>)]) -> Vec<usize> {
@@ -148,8 +127,10 @@ fn traj_shape(slots: &[(String, Slot<'_>)]) -> Vec<usize> {
     }
 }
 
-fn open(path: &str, include: &[String]) -> Result<(Ismrmrd, Attrs)> {
-    let src = Ismrmrd::open_with(Path::new(path), &Selector::all(), include)?;
+/// Slice `slice` of `path`, and its read record.
+fn open(path: &str, include: &[String], slice: u16) -> Result<(Ismrmrd, Attrs)> {
+    let src =
+        Ismrmrd::open_with(Path::new(path), &Selector::all(), include)?.keep_slice(slice, path)?;
     let attrs = src.attrs()?;
     Ok((src, attrs))
 }
@@ -172,15 +153,9 @@ where
 }
 
 impl IsmrmrdSource {
-    fn size(&self, attrs: &Attrs, path: &str) -> Result<(i64, i64)> {
-        match self.im_size {
-            Some(s) => Ok(s),
-            None => encoded_size(attrs, path),
-        }
-    }
-
     pub fn read(&self, e: &Entry) -> Result<Item> {
-        let (src, attrs) = open(&e.path, &self.include)?;
+        let slice = slice_of(e)?;
+        let (src, attrs) = open(&e.path, &self.include, slice)?;
         let lay = src.layout();
         let mut raw = Array::zeros_of(DType::C64, &lay.shape)?;
         src.read_into(raw.bytes_mut()?)?;
@@ -191,7 +166,10 @@ impl IsmrmrdSource {
                 e.path
             ))
         })?;
-        let (h, w) = self.size(&attrs, &e.path)?;
+        let td = traj.shape().last().copied().unwrap_or(0);
+        let (size, axes) = self
+            .geometry
+            .resolve(xml_of(&attrs, &e.path)?, td, &e.path)?;
         let &[a, c, s] = lay.shape.as_slice() else {
             return Err(Error::Value(format!(
                 "ismrmrd read of shape {:?}",
@@ -215,10 +193,8 @@ impl IsmrmrdSource {
                     bool: false,
                 },
             ),
-            (
-                SIZE_KEY.to_owned(),
-                Slot::Meta(Meta::List(vec![Meta::Int(h), Meta::Int(w)])),
-            ),
+            (SIZE_KEY.to_owned(), Slot::Meta(size)),
+            (AXES_KEY.to_owned(), Slot::Meta(axes)),
         ];
         let mut order: Vec<String> = ["input", "target", "kspace", "trajectory"]
             .map(str::to_owned)
@@ -229,7 +205,7 @@ impl IsmrmrdSource {
             slots.push((
                 NOMINAL.to_owned(),
                 Slot::Array {
-                    data: self.nominal(e, &measured)?,
+                    data: self.nominal(e, slice, &measured)?,
                     bool: false,
                 },
             ));
@@ -247,7 +223,7 @@ impl IsmrmrdSource {
 
     /// The nominal trajectory, refused unless it has the measured one's shape: `Δk_true` is
     /// their difference.
-    fn nominal(&self, e: &Entry, measured: &[usize]) -> Result<Array<'static>> {
+    fn nominal(&self, e: &Entry, slice: u16, measured: &[usize]) -> Result<Array<'static>> {
         let path = e
             .links
             .iter()
@@ -256,7 +232,7 @@ impl IsmrmrdSource {
             .ok_or_else(|| {
                 Error::Value(format!("ismrmrd entry {} has no {NOMINAL} link", e.path))
             })?;
-        let (_, attrs) = open(path, &self.include)?;
+        let (_, attrs) = open(path, &self.include, slice)?;
         let nom = trajectory(&attrs, &self.plan, path)?.ok_or_else(|| {
             Error::Value(format!(
                 "paired nominal file {path} carries no measured trajectory \
