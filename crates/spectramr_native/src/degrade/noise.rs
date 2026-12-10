@@ -12,9 +12,8 @@
 //!   with `p99` the sample's `robust_quantile(q = 0.99)` floored at 1e-12; θ = 0 returns `x`.
 //! - core: `sigma = max(0.3 θ std(|x|), 0.05 θ)`, the unbiased std over the whole call (the
 //!   owner's) or each sample, as the call's `Pool` states; gaussian adds
-//!   `sigma n` (complex: `sigma (n_re + i n_im)`); rician on a real input is
-//!   `sign(x) sqrt((|x| + sigma n1)^2 + (sigma n2)^2)` ([`signed_rician`], not D2's kernel), on
-//!   a complex one `x + sigma (n1 + i n2)`.
+//!   `sigma n` (complex: `sigma (n_re + i n_im)`); rician on a real input is D2's kernel on `|x|`
+//!   times `sign(x)`, on a complex one `x + sigma (n1 + i n2)`.
 //!
 //! Draws: two normal fields per sample, first then second (owner: `per_sample_normal_pair`, or
 //! two whole-tensor `randn` for core). Equivalence given the owner's draws: D2 and the core
@@ -232,16 +231,7 @@ fn core_sigma(ctx: &Ctx, out: &DataMut) -> Result<Vec<f32>> {
     })
 }
 
-/// The core op's real Rician: [`rician_magnitude`] on `|x|` times `sign(x)`, odd in `x` and zero
-/// at `x = ±0`, so it differs from D2 wherever `x <= 0` (`tests_rician_sites`).
-#[inline(always)]
-fn signed_rician(x: f32, a: f32, b: f32, s: f32) -> f32 {
-    sign(x) * rician_magnitude(x.abs(), a, b, s)
-}
-
 /// Core noise on `out`: `f(x, n1 sigma, n2 sigma)` per element, the draws laid out per sample.
-/// `signed_rician_noise` selects `rician_noise`: [`signed_rician`] on a real input, the
-/// parts-scaled complex add on a complex one; otherwise `gaussian_noise`.
 fn core_apply(ctx: &Ctx, mut out: DataMut, signed_rician_noise: bool) -> Result<()> {
     let sigma = core_sigma(ctx, &out)?;
     let n = ctx.per_sample();
@@ -285,7 +275,8 @@ fn core_apply(ctx: &Ctx, mut out: DataMut, signed_rician_noise: bool) -> Result<
                 for k in at..at + len {
                     let v = &mut piece[k];
                     *v = if signed_rician_noise {
-                        signed_rician(*v, a[k], b[k], sigma)
+                        // Odd in x, so it differs from D2 wherever x <= 0 (tests_rician_sites).
+                        sign(*v) * rician_magnitude(v.abs(), a[k], b[k], sigma)
                     } else {
                         *v + sigma * a[k]
                     };
