@@ -52,6 +52,7 @@ pub mod index;
 pub mod ismrmrd;
 pub mod item;
 pub mod kinds;
+pub mod kinds_volume;
 pub mod kspace_h5;
 pub mod kspace_volume;
 pub mod m4raw;
@@ -112,6 +113,8 @@ mod tests_ismrmrd;
 mod tests_kinds;
 #[cfg(test)]
 mod tests_kinds_table;
+#[cfg(test)]
+mod tests_kinds_volume;
 #[cfg(test)]
 mod tests_m4raw_measured;
 #[cfg(test)]

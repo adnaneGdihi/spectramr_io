@@ -61,7 +61,7 @@ sources! {
     "universal_fastmri_h5" => One(build::<super::kspace_h5::Universal>),
         f::UNIVERSAL_FASTMRI_H5, Some(&super::planned::UNIVERSAL),
         head f::UNIVERSAL_FASTMRI_H5_HEAD;
-    "volume" => Make::By(&super::kinds::VOLUME), f::VOLUME, NOTHING_PLANNED, head f::VOLUME_HEAD;
+    "volume" => Make::By(&super::kinds_volume::VOLUME), f::VOLUME, NOTHING_PLANNED, head f::VOLUME_HEAD;
     "dicom_series" => One(build::<super::universal_image::DicomSeries>), f::DICOM_SERIES,
         NOTHING_PLANNED;
     "m4raw_group" => Make::By(&super::kinds::M4RAW_GROUP), m::M4RAW_GROUP, NOTHING_PLANNED,
@@ -77,11 +77,6 @@ sources! {
     "ismrmrd" => One(build::<super::ismrmrd::IsmrmrdSource>), f::ISMRMRD, NOTHING_PLANNED,
         head f::ISMRMRD_HEAD;
     "synthetic" => One(build::<super::synthetic::Synthetic>), s::SYNTHETIC, NOTHING_PLANNED;
-    "fmri_volume" => One(build::<super::fmri_volume::FmriVolume>), f::FMRI_VOLUME,
-        Some(&super::planned::CORTICAL_SURFACE), head f::FMRI_VOLUME_HEAD;
-    "cine" => One(build::<super::cine::Cine>), f::CINE, NOTHING_PLANNED;
-    "unpaired_domain" => One(build::<super::unpaired::Unpaired>), f::UNPAIRED_DOMAIN,
-        Some(&super::planned::UNPAIRED_DOMAIN);
     "preprocessed" => One(build::<super::preprocessed::Preprocessed>), f::PREPROCESSED,
         NOTHING_PLANNED;
     "meta_eval_clean_refs" => One(build::<super::clean_refs::CleanRefs>),
