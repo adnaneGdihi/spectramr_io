@@ -40,6 +40,8 @@ mod tests_log1p64;
 #[cfg(test)]
 mod tests_log1p64_cases;
 #[cfg(test)]
+mod tests_gather_fold;
+#[cfg(test)]
 mod tests_permute;
 #[cfg(test)]
 mod tests_reduce;
