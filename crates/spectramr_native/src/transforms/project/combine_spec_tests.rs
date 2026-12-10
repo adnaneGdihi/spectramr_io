@@ -168,3 +168,36 @@ fn a_plan_that_names_a_derived_option_is_refused_as_unknown() {
         assert!(e.contains(&format!("{name:?}")), "{e}");
     }
 }
+
+/// `reference` belongs to `phase_reference_rss` at the head: planted, one per rule.
+#[test]
+fn phase_reference_rss_reads_its_reference_and_no_other_method_does() {
+    let pr = [
+        ("method", s("phase_reference_rss")),
+        ("reference", s("input")),
+    ];
+    let Ok(CoilStage::Head(h)) = build(head_given(), &pr) else {
+        panic!("phase_reference_rss with a reference builds at the head");
+    };
+    assert_eq!(h.mode, HeadMode::PhaseReferenceRss);
+    assert_eq!(h.reference.as_deref(), Some("input"));
+    let cases: [(Vec<(&str, Meta)>, &str); 3] = [
+        (vec![("method", s("phase_reference_rss"))], "none is given"),
+        (
+            vec![("reference", s("input"))],
+            "read by method 'phase_reference_rss' only",
+        ),
+        (
+            vec![("reference", Meta::Int(0)), pr[0].clone()],
+            "reference",
+        ),
+    ];
+    for (extra, want) in cases {
+        let e = build(head_given(), &extra).err().unwrap_or_default();
+        assert!(e.contains(want), "{extra:?}: {e}");
+    }
+    let e = build(chain_given(), &[("reference", s("input"))])
+        .err()
+        .unwrap_or_default();
+    assert!(e.contains("was given and not read"), "{e}");
+}
