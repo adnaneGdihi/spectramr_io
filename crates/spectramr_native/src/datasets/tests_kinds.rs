@@ -9,6 +9,7 @@ use super::family;
 use super::index::Entry;
 use super::item::Item;
 use super::kinds::ALIASES;
+use super::planned::UNIVERSAL_NIFTI;
 use super::tests_files::{index, item, nifti, no_scope, scratch};
 
 fn given(items: &[(&str, Meta)]) -> Vec<(String, Meta)> {
@@ -191,19 +192,27 @@ fn a_missing_member_option_is_refused_under_the_old_name_and_the_kind() {
     assert!(value_error("volume", &pc()).contains("volume option layout is required"));
 }
 
+/// The build check raises exactly the planned refusal `name` of `UniversalMRIDataset` for `path`
+/// (`NotImplementedError` in Python): the one text, which the Python shell no longer repeats.
+fn refuses_as_planned(f: &dyn family::Family, e: Entry, name: &str, path: &str) {
+    let got = f.derive(&mut [e]).expect_err(path);
+    let want = UNIVERSAL_NIFTI
+        .refuse(&given(&[(name, Meta::Str(path.into()))]))
+        .unwrap_err();
+    assert_eq!(format!("{got:?}"), format!("{want:?}"));
+    assert!(matches!(got, Error::Unsupported(_)), "{got:?}");
+}
+
 #[test]
 fn dicom_series_refuses_a_nifti_file_at_build() {
     let f = family::parse("dicom_series", &pc()).unwrap();
     let mut paired = Entry::new("/x/series_dir".into(), None);
     paired.links.push(("target".into(), "/x/b.NII".into()));
-    for e in [Entry::new("/x/a.nii.gz".into(), None), paired] {
-        let Err(Error::Value(text)) = f.derive(&mut [e]) else {
-            panic!("a NIfTI primary or target under dicom_series must raise");
-        };
-        assert!(
-            text.contains("is NIfTI (planned refusal nifti_files"),
-            "{text}"
-        );
+    for (e, p) in [
+        (Entry::new("/x/a.nii.gz".into(), None), "/x/a.nii.gz"),
+        (paired, "/x/b.NII"),
+    ] {
+        refuses_as_planned(f.as_ref(), e, "nifti_files", p);
     }
     let mut dicom = vec![Entry::new("/x/series_dir".into(), None)];
     dicom[0]
@@ -222,11 +231,11 @@ fn universal_nifti_refuses_a_dicom_file_at_build_so_dicom_has_one_reader() {
         let f = family::parse(name, &o).unwrap();
         let mut paired = Entry::new("/x/a.nii".into(), None);
         paired.links.push(("target".into(), "/x/series_dir".into()));
-        for e in [Entry::new("/x/s1.dcm".into(), None), paired] {
-            let Err(Error::Value(text)) = f.derive(&mut [e]) else {
-                panic!("{name}: a DICOM path must raise at build");
-            };
-            assert!(text.contains("planned refusal dicom_files"), "{text}");
+        for (e, p) in [
+            (Entry::new("/x/s1.dcm".into(), None), "/x/s1.dcm"),
+            (paired, "/x/series_dir"),
+        ] {
+            refuses_as_planned(f.as_ref(), e, "dicom_files", p);
         }
         let mut nifti = vec![Entry::new("/x/a.NII.GZ".into(), None)];
         f.derive(&mut nifti).unwrap();

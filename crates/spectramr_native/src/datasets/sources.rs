@@ -62,7 +62,7 @@ sources! {
         f::UNIVERSAL_FASTMRI_H5, Some(&super::planned::UNIVERSAL),
         head f::UNIVERSAL_FASTMRI_H5_HEAD;
     "volume" => Make::By(&super::kinds::VOLUME), f::VOLUME, NOTHING_PLANNED, head f::VOLUME_HEAD;
-    "dicom_series" => One(build::<super::universal_dicom::DicomSeries>), f::DICOM_SERIES,
+    "dicom_series" => One(build::<super::universal_image::DicomSeries>), f::DICOM_SERIES,
         NOTHING_PLANNED;
     "m4raw_group" => Make::By(&super::kinds::M4RAW_GROUP), m::M4RAW_GROUP, NOTHING_PLANNED,
         head m::M4RAW_GROUP_HEADS;
