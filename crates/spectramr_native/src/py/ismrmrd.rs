@@ -53,7 +53,24 @@ fn read_ismrmrd_into<'py>(
     read_src_out(py, src, out, PyValueError::new_err)
 }
 
+/// The distinct `idx.slice` of the kept acquisitions, ascending: the items the `ismrmrd` source
+/// serves for `path`. Reads the head table only; a slice holding a series is refused.
+#[pyfunction]
+#[pyo3(signature = (path, group=None, include=None))]
+fn ismrmrd_slices(
+    py: Python<'_>,
+    path: PathBuf,
+    group: Option<&str>,
+    include: Option<Vec<String>>,
+) -> PyResult<Vec<u16>> {
+    let src = open(py, &path, group, None, include)?;
+    let name = path.to_string_lossy().into_owned();
+    py.detach(move || src.slices(&name))
+        .map_err(|e| to_py(Ismrmrd::FORMAT, e))
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(ismrmrd_slices, m)?)?;
     m.add_function(wrap_pyfunction!(read_ismrmrd, m)?)?;
     m.add_function(wrap_pyfunction!(read_ismrmrd_into, m)?)
 }

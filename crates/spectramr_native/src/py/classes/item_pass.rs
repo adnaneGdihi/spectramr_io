@@ -10,8 +10,10 @@
 //! is deep-copied and loaded first, as the Python path does. Errors carry the Python path's note
 //! (`sample i, pass p, stage 'load' | 'transform'`, or the batch's `'collate'`). Peak memory per
 //! worker: the stage outputs of one batch plus the stacked batch (about twice the batch).
-//! A queue's pass runs each subject's visit instead of the collate (`visit`).
+//! A queue's pass runs each subject's visit instead of the collate (`visit`). The batch loop is
+//! `batch::run::batch`; this file says what one sample is (`ItemPath`).
 
+use super::super::super::batch::run::{ItemPath, batch};
 use super::super::super::transforms::stage::{DrawKey, Missing, Node, StageCtx};
 use super::chain::{PyHost, warn};
 use super::collate::collate;
@@ -33,6 +35,8 @@ struct ItemPass {
     root: Result<String, Missing>,
     pass: i64,
     seed: Py<PyAny>,
+    /// `spectramr.data.plane.draws.DrawScope`, looked up once per pass.
+    scope_class: Py<PyAny>,
     load: bool,
     /// A queue's visit: each job is one subject, sampled into patches instead of collated.
     visit: Option<Visit>,
@@ -73,65 +77,65 @@ impl ItemPass {
         StageCtx::new(key, draws, threads)
     }
 
-    fn batch(&self, k: usize) -> PyResult<Py<PyAny>> {
-        let idx = &self.batches[k];
+    fn noted(&self, py: Python<'_>, e: PyErr, i: usize, stage: &str) -> PyErr {
         let pass = self.pass;
+        note(
+            py,
+            e,
+            format!("spectramr.data.plane loader: sample {i}, pass {pass}, stage '{stage}'"),
+        )
+    }
+}
+
+impl ItemPath for ItemPass {
+    type Host<'a> = (PyHost<'a>, StageCtx);
+    type Out = Py<PyAny>;
+    type Err = PyErr;
+
+    fn enter<R>(&self, f: impl FnOnce() -> R) -> R {
+        Python::attach(|_| f())
+    }
+
+    fn lift(&self, i: usize) -> PyResult<(PyHost<'_>, StageCtx)> {
         // On a pool worker this is 1: the kernels of one item do not start threads of their own.
         let threads = super::super::plane::threads_of(None)?;
-        let mut hosts = Vec::with_capacity(idx.len());
-        let mut ctxs = Vec::with_capacity(idx.len());
-        Python::attach(|py| -> PyResult<()> {
-            let draws = py.import("spectramr.data.plane.draws")?;
-            for &i in idx {
-                // Without `load_getitem` the Python path reads a file when the chain first
-                // lifts the image, so a read error is the 'transform' stage's.
-                let mut stage = "load";
-                let lifted = self.source(py, i).and_then(|(s, shared)| {
-                    if !self.load {
-                        stage = "transform";
-                    }
-                    let lifted = Lifted::new(&s)?;
-                    let mut host = PyHost::new(&self.plan, &s, lifted);
-                    host.copy_first = shared;
-                    let scope =
-                        draws
-                            .getattr("DrawScope")?
-                            .call1((i.to_string(), pass, &self.seed))?;
-                    host.scope = Some(scope.unbind());
-                    ctxs.push(self.ctx(i, s.cast::<SubjectCore>()?.get().draws(), threads));
-                    Ok(host)
-                });
-                let host = lifted.map_err(|e| {
-                    note(
-                        py,
-                        e,
-                        format!(
-                            "spectramr.data.plane loader: sample {i}, pass {pass}, stage '{stage}'"
-                        ),
-                    )
-                })?;
-                hosts.push(host);
-            }
-            Ok(())
-        })?;
-        for (n, (host, ctx)) in hosts.iter_mut().zip(ctxs.iter_mut()).enumerate() {
-            if let Err(e) = self.node.run(host, ctx) {
-                return Python::attach(|py| {
-                    let e = host
-                        .error
-                        .take()
-                        .unwrap_or_else(|| super::super::plane::err(e));
-                    let i = idx[n];
-                    Err(note(
-                        py,
-                        e,
-                        format!(
-                            "spectramr.data.plane loader: sample {i}, pass {pass}, stage 'transform'"
-                        ),
-                    ))
-                });
-            }
-        }
+        Python::attach(|py| {
+            // Without `load_getitem` the Python path reads a file when the chain first lifts the
+            // image, so a read error is the 'transform' stage's.
+            let mut stage = "load";
+            let lifted = self.source(py, i).and_then(|(s, shared)| {
+                if !self.load {
+                    stage = "transform";
+                }
+                let lifted = Lifted::new(&s)?;
+                let mut host = PyHost::new(&self.plan, &s, lifted);
+                host.copy_first = shared;
+                let scope =
+                    self.scope_class
+                        .bind(py)
+                        .call1((i.to_string(), self.pass, &self.seed))?;
+                host.scope = Some(scope.unbind());
+                let ctx = self.ctx(i, s.cast::<SubjectCore>()?.get().draws(), threads);
+                Ok((host, ctx))
+            });
+            lifted.map_err(|e| self.noted(py, e, i, stage))
+        })
+    }
+
+    fn run(&self, i: usize, (host, ctx): &mut (PyHost<'_>, StageCtx)) -> PyResult<()> {
+        self.node.run(host, ctx).map_err(|e| {
+            Python::attach(|py| {
+                let e = host
+                    .error
+                    .take()
+                    .unwrap_or_else(|| super::super::plane::err(e));
+                self.noted(py, e, i, "transform")
+            })
+        })
+    }
+
+    fn finish(&self, idx: &[usize], mut hosts: Vec<(PyHost<'_>, StageCtx)>) -> PyResult<Py<PyAny>> {
+        let pass = self.pass;
         if let Some(v) = &self.visit {
             let i = idx[0];
             let key = self.root.clone().map(|root| DrawKey {
@@ -139,24 +143,20 @@ impl ItemPass {
                 pass,
                 sample: format!("patch:{i}"),
             });
-            return patches(v, &mut hosts[0], &mut ctxs[0], key, threads).map_err(|e| {
-                Python::attach(|py| {
-                    let text = format!(
-                        "spectramr.data.plane loader: sample {i}, pass {pass}, stage 'sample'"
-                    );
-                    note(py, e, text)
-                })
-            });
+            let threads = super::super::plane::threads_of(None)?;
+            let (host, ctx) = &mut hosts[0];
+            return patches(v, host, ctx, key, threads)
+                .map_err(|e| Python::attach(|py| self.noted(py, e, i, "sample")));
         }
         Python::attach(|py| {
-            for ctx in &mut ctxs {
+            for (_, ctx) in &mut hosts {
                 warn(py, ctx)?;
             }
             let subjects: Vec<Bound<'_, PyAny>> =
-                hosts.iter().map(|h| h.work.bind(py).clone()).collect();
+                hosts.iter().map(|(h, _)| h.work.bind(py).clone()).collect();
             let lifted: Vec<_> = hosts
                 .iter()
-                .map(|h| &h.lifted.as_ref().expect("lifted after the chain").subject)
+                .map(|(h, _)| &h.lifted.as_ref().expect("lifted after the chain").subject)
                 .collect();
             collate(py, &subjects, Some(&lifted))
                 .map(|b| b.into_any().unbind())
@@ -202,6 +202,10 @@ fn plane_item_pass(
         Ok(seed.bind(py).str()?.to_string())
     };
     let jobs = batches.len();
+    let scope_class = py
+        .import("spectramr.data.plane.draws")?
+        .getattr("DrawScope")?
+        .unbind();
     let pass_ = Arc::new(ItemPass {
         subjects,
         batches,
@@ -210,10 +214,13 @@ fn plane_item_pass(
         root,
         pass,
         seed,
+        scope_class,
         load,
         visit,
     });
-    PlanePass::of(jobs, workers, window, move |k| pass_.batch(k))
+    PlanePass::of(jobs, workers, window, move |k| {
+        batch(&*pass_, &pass_.batches[k])
+    })
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

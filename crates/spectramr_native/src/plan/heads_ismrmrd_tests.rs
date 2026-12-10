@@ -21,11 +21,14 @@ fn options(precision: &str) -> Vec<(String, Meta)> {
             "im_size".into(),
             Meta::List(vec![Meta::Int(8), Meta::Int(8)]),
         ),
+        (
+            "trajectory_scale".into(),
+            Meta::Float(std::f64::consts::TAU),
+        ),
         ("paired_trajectory".into(), Meta::Bool(false)),
         ("precision".into(), s(precision)),
         ("compute".into(), Meta::None),
         stage("density_compensation", s("iterative")),
-        stage("trajectory_scale", Meta::Float(std::f64::consts::TAU)),
     ]
 }
 
@@ -43,6 +46,8 @@ fn the_ismrmrd_row_mounts_the_adjoint_then_the_coil_rss() {
         "kspace_layout",
         "trajectory",
         "trajectory_key",
+        "size_key",
+        "axes_key",
         "dcf_iterations",
     ] {
         assert!(fixed.contains(&pinned), "{pinned}");
@@ -84,4 +89,14 @@ fn an_arm_cannot_give_a_pinned_recon_key() {
     o.push(("head.NufftAdjointRecon.kspace_key".into(), s("image")));
     let e = parse_with_heads("ismrmrd", &o).err().unwrap().to_string();
     assert!(e.contains("pins option \"kspace_key\""), "{e}");
+}
+
+#[test]
+fn the_trajectory_scale_is_the_sources_and_no_longer_a_head_option() {
+    let mut o = options("single");
+    o.push((
+        "head.NufftAdjointRecon.trajectory_scale".into(),
+        Meta::Float(1.0),
+    ));
+    assert!(parse_with_heads("ismrmrd", &o).is_err());
 }
