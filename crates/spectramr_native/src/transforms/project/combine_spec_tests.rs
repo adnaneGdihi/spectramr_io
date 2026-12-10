@@ -180,7 +180,9 @@ fn phase_reference_rss_reads_its_reference_and_no_other_method_does() {
         panic!("phase_reference_rss with a reference builds at the head");
     };
     assert_eq!(h.mode, HeadMode::PhaseReferenceRss);
-    assert_eq!(h.reference.as_deref(), Some("input"));
+    let p = h.phase_ref.as_ref().unwrap();
+    assert_eq!(p.reference, "input");
+    assert_eq!((p.split_key.as_deref(), p.pe_last), (None, None));
     let cases: [(Vec<(&str, Meta)>, &str); 3] = [
         (vec![("method", s("phase_reference_rss"))], "none is given"),
         (
@@ -200,4 +202,37 @@ fn phase_reference_rss_reads_its_reference_and_no_other_method_does() {
         .err()
         .unwrap_or_default();
     assert!(e.contains("was given and not read"), "{e}");
+}
+
+/// The cross-contrast and support options are read under `phase_reference_rss` only, and a bad
+/// phase-encode axis is refused: planted, one per rule.
+#[test]
+fn the_phase_reference_options_are_read_by_that_method_only() {
+    let full = [
+        ("method", s("phase_reference_rss")),
+        ("reference", s("input")),
+        ("split_key", s("_coil_split")),
+        ("self_referenced", Meta::List(vec![s("kspace_source")])),
+        ("phase_encode_axis", Meta::Int(-2)),
+    ];
+    let Ok(CoilStage::Head(h)) = build(head_given(), &full) else {
+        panic!("phase_reference_rss with its options builds at the head");
+    };
+    let p = h.phase_ref.unwrap();
+    assert_eq!(p.split_key.as_deref(), Some("_coil_split"));
+    assert_eq!(p.self_referenced, ["kspace_source"]);
+    assert_eq!(p.pe_last, Some(false));
+    for extra in &full[2..] {
+        let e = build(head_given(), std::slice::from_ref(extra))
+            .err()
+            .unwrap_or_default();
+        assert!(e.contains("was given and not read"), "{extra:?}: {e}");
+    }
+    let bad = [
+        full[0].clone(),
+        full[1].clone(),
+        ("phase_encode_axis", Meta::Int(0)),
+    ];
+    let e = build(head_given(), &bad).err().unwrap_or_default();
+    assert!(e.contains("phase_encode_axis"), "{e}");
 }

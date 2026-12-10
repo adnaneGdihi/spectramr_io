@@ -5,8 +5,12 @@
 //!
 //! - Each side (`process_reps`), source first: read as the single-contrast route reads a group,
 //!   input repetition 0, the NEX target of `m4raw_target`, registration through `m4raw::group`
-//!   (the shifts memo keyed on that side's loaded files), `rss` per served tensor. The side's
-//!   context is `idx=<i> <side>=<repetition group>`, without the slice.
+//!   (the shifts memo keyed on that side's loaded files). The side's context is
+//!   `idx=<i> <side>=<repetition group>`, without the slice.
+//! - `rss` on coil volumes: every tensor is served held complex `(S, C, H, W)` and the row's coil
+//!   head combines it with the coils of its side's input. `stacked` serves the source's coil count
+//!   as the private stamp `_coil_split` (the head's `split_key`), and `kspace_source` is combined
+//!   with coils read off itself (`self_referenced`). Otherwise the family lays out as float.
 //! - Layout: `stacked` puts the source's coil channels before the target's in `input` and
 //!   `target` (`torch.cat` on the coil axis) and stamps `federated_target_channel_start` (1 under
 //!   `stacked_combine: per_contrast`, else half the channels); `separate` and `target_only` serve
@@ -23,16 +27,19 @@ use super::super::kernels::fft::FftReal;
 use super::super::kernels::math::Real;
 use super::super::kernels::math::elem::Elem;
 use super::super::sample::array::PlaneElem;
+use super::super::sample::layout::reps_stacked;
 use super::super::sample::{Array, Entry as Slot, Meta, Subject};
 use super::family::Key;
 use super::index::Entry;
 use super::item::{Item, Link};
 use super::m4raw::{M4Raw, group, partial_load, read_rep, skip};
 use super::m4raw_draw::InputDraw;
-use super::m4raw_served::{rss_refs, served};
 use super::m4raw_target::{Options as Target, Served, target};
 use super::options::Options as Opts;
-use super::steps::{Linked, Missing, by_complex, float_image, insert_before, read_links, stamp};
+use super::specs_m4raw::COIL_SPLIT;
+use super::steps::{
+    Linked, Missing, by_complex, float_image, image_slot, insert_before, read_links, stamp,
+};
 use num_complex::Complex;
 
 /// `source_layout` (and `stacked_combine` under `stacked`).
@@ -98,8 +105,9 @@ impl Layout {
     }
 }
 
-/// One side served: its input and target as `(2C, H, W, S)` reals, and their `(S, C, H, W)`.
-type Side<T> = (Vec<T>, Vec<T>, [usize; 4]);
+/// One side: its input and target `(S, C, H, W)` held complex, their shape, and whether the coil
+/// head combines them (`rss` on a coil volume).
+type Side<T> = (Vec<Complex<T>>, Vec<Complex<T>>, [usize; 4], bool);
 
 /// The entry's derived repetition group of `role` (`repetition_group_key` of its first file).
 fn group_name<'e>(e: &'e Entry, role: &str) -> Result<&'e str> {
@@ -142,19 +150,29 @@ where
     if let Some(n) = declined {
         notes.push(format!("loo_declined:{n}"));
     }
-    let s4 = reps.shape4();
-    let refs = rss_refs(&reps, m.options.rss)?;
-    let (input, shape) = served(reps.input(), s4, refs.as_deref())?;
+    let combine = m.options.rss && reps.coils.is_some();
+    let input = reps.input().to_vec();
     let target = match tgt {
         Some(Served::Input) => input.clone(),
-        Some(Served::Own(t)) => served(t.as_slice(), s4, refs.as_deref())?.0,
+        Some(Served::Own(t)) => std::rc::Rc::unwrap_or_clone(t),
         None => {
             return Err(Error::Value(
                 "[M4Raw] a cross-contrast side has no target".into(),
             ));
         }
     };
-    Ok((input, target, shape))
+    Ok((input, target, reps.shape4(), combine))
+}
+
+/// `(S, C_a, H, W)` and `(S, C_b, H, W)` concatenated on the coil axis (`torch.cat(dim=1)`).
+fn coil_cat<T: Copy>(a: &[T], b: &[T], [s, ca, h, w]: [usize; 4], cb: usize) -> Vec<T> {
+    let (na, nb) = (ca * h * w, cb * h * w);
+    let mut out = Vec::with_capacity(a.len() + b.len());
+    for sl in 0..s {
+        out.extend_from_slice(&a[sl * na..(sl + 1) * na]);
+        out.extend_from_slice(&b[sl * nb..(sl + 1) * nb]);
+    }
+    out
 }
 
 fn pair<T>(
@@ -179,8 +197,24 @@ where
         ));
     }
     let tgt = side::<T>(idx, e, m, (l, "target", context), key, &mut notes)?;
-    let image = |v: Vec<T>, [s, c, h, w]: [usize; 4]| {
-        float_image(Array::owned(&[2 * c, h, w, s], v)?, &m.plan)
+    let combine = source.3;
+    if tgt.3 != combine {
+        return Err(Error::Value(
+            "[M4Raw] coil_processing_mode='rss' combines coil volumes, and one side of this \
+             pair has a coil axis and the other none"
+                .into(),
+        ));
+    }
+    // Under `rss` the coil head combines (`phase_reference_rss`); otherwise the family lays out.
+    let image = |v: Vec<Complex<T>>, s4: [usize; 4]| -> Result<Slot<'static>> {
+        if combine {
+            return image_slot(Array::owned(&s4, v)?);
+        }
+        let [s, c, h, w] = s4;
+        float_image(
+            Array::owned(&[2 * c, h, w, s], reps_stacked(&v, s4)?)?,
+            &m.plan,
+        )
     };
     let (ss, ts) = (source.2, tgt.2);
     let mut slots: Vec<(String, Slot<'static>)> = Vec::new();
@@ -194,12 +228,17 @@ where
                 )));
             }
             let shape = [ss[0], ss[1] + ts[1], ss[2], ss[3]];
-            let (mut input, mut target) = (source.0, source.1);
-            input.extend(tgt.0);
-            target.extend(tgt.1);
+            let input = coil_cat(&source.0, &tgt.0, ss, ts[1]);
+            let target = coil_cat(&source.1, &tgt.1, ss, ts[1]);
             slots.push(("input".into(), image(input, shape)?));
             slots.push(("target".into(), image(target, shape)?));
-            start = Some(if per_contrast { 1 } else { shape[1] as i64 });
+            // The served channels: one per side once combined, else every coil.
+            let channels = if combine { 2 } else { shape[1] as i64 };
+            start = Some(if per_contrast { 1 } else { channels });
+            if combine {
+                let split = Slot::Meta(Meta::Int(ss[1] as i64));
+                slots.push((COIL_SPLIT.into(), split));
+            }
         }
         Layout::Separate | Layout::TargetOnly => {
             slots.push(("input".into(), image(tgt.0, ts)?));

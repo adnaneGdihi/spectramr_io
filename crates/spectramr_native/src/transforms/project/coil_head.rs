@@ -205,8 +205,8 @@ pub struct CoilHead {
     pub keys: Vec<String>,
     pub image_key: String,
     pub plan: PrecisionPlan,
-    /// The key `PhaseReferenceRss` reads its coils off; given under that mode only.
-    pub reference: Option<String>,
+    /// The options of `PhaseReferenceRss`; given under that mode only.
+    pub phase_ref: Option<super::coil_head_phase_ref::PhaseRef>,
 }
 
 /// What identifies an array's buffer: its address, length and dtype.
@@ -231,8 +231,8 @@ impl Stage for CoilHead {
         if self.mode == HeadMode::None {
             return Ok(());
         }
-        if let (HeadMode::PhaseReferenceRss, Some(r)) = (self.mode, &self.reference) {
-            return super::coil_head_phase_ref::apply(s, &self.keys, r, &self.plan);
+        if let (HeadMode::PhaseReferenceRss, Some(p)) = (self.mode, &self.phase_ref) {
+            return super::coil_head_phase_ref::apply(s, &self.keys, p, &self.plan);
         }
         let is_kspace = !s.contains(&self.image_key);
         let mut groups: Vec<(BufferId, Vec<usize>, Vec<&str>)> = Vec::new();
