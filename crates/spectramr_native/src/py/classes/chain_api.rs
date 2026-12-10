@@ -42,7 +42,7 @@ fn plane_stage_apply<'py>(
 
 /// The class names of the members of `op`'s tree that run as Python steps, in tree order.
 #[pyfunction]
-#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+#[cfg(feature = "parity")]
 fn plane_python_steps(op: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
     let mut plan = Plan::default();
     stages::node(op, &mut plan)?;
