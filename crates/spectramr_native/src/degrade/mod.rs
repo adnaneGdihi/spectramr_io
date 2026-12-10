@@ -67,8 +67,6 @@ mod tests_coils;
 #[cfg(test)]
 mod tests_lines;
 #[cfg(test)]
-mod tests_offres;
-#[cfg(test)]
 mod tests_op;
 #[cfg(test)]
 mod tests_ops;

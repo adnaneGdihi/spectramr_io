@@ -139,6 +139,62 @@ pub const BART_KSPACE: Spec = Spec {
     ],
 };
 
+pub const BART_KSPACE_RADIAL: Spec = Spec {
+    name: "bart_kspace_radial",
+    options: &[req("role_dims", Ty::Any), PRECISION, COMPUTE],
+};
+
+/// `bart_kspace_radial`: the owner's `_noncartesian_recon` as heads, the geometry pinned as
+/// `ISMRMRD_HEAD`'s; the golden-angle trajectory spans the readout (scale 1). The density
+/// compensation and `delta_te` (None: no `b0_map`) arrive per arm.
+pub const BART_KSPACE_RADIAL_HEAD: &[Head] = &[
+    Head {
+        stage: "NufftAdjointRecon",
+        options: &[("precision_mode", "precision"), ("compute", "compute")],
+        fixed: &[
+            ("kspace_key", Fixed::Text("kspace")),
+            ("kspace_layout", Fixed::Text("readout_major")),
+            ("trajectory", Fixed::Text("golden_angle")),
+            ("trajectory_scale", Fixed::Float(1.0)),
+            ("keys", Fixed::Texts(&["input", "target"])),
+            ("size_key", Fixed::Text("bart_im_size")),
+            ("dcf_iterations", Fixed::Int(10)),
+            ("grid_factor", Fixed::Int(2)),
+            ("kernel_width", Fixed::Int(6)),
+            ("kbwidth", Fixed::Float(2.34)),
+        ],
+        per_arm: &["density_compensation"],
+        member: None,
+    },
+    Head {
+        stage: "B0FromEcho",
+        options: &[("precision_mode", "precision"), ("compute", "compute")],
+        fixed: &[
+            ("image_key", Fixed::Text("input")),
+            ("out_key", Fixed::Text("b0_map")),
+            ("layout_key", Fixed::Text("bart_layout")),
+        ],
+        per_arm: &["delta_te"],
+        member: None,
+    },
+    Head {
+        stage: "CoilCombineTransform",
+        options: &[("precision_mode", "precision"), ("compute", "compute")],
+        fixed: &[
+            ("keys", Fixed::Texts(&["input", "target"])),
+            ("served", Fixed::Text("image")),
+            ("real_input", Fixed::Text("odd_channels_are_magnitudes")),
+            ("mount", Fixed::Text("head")),
+            ("precision", Fixed::Text("plan")),
+            ("method", Fixed::Text("rss_image")),
+            ("pairing", Fixed::Text("slice_interleave")),
+            ("layout_key", Fixed::Text("bart_layout")),
+        ],
+        per_arm: &[],
+        member: None,
+    },
+];
+
 /// `ismrmrd`: the owner's recon as heads (data-layer ruling, section 8.2), the adjoint NUFFT per
 /// coil then the coil stage's RSS, both at the dataset's precision plan; the density compensation
 /// and the trajectory scale arrive per arm as `head.NufftAdjointRecon.*`. The NUFFT geometry and
