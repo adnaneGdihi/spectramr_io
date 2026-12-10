@@ -35,6 +35,8 @@ struct ItemPass {
     root: Result<String, Missing>,
     pass: i64,
     seed: Py<PyAny>,
+    /// `spectramr.data.plane.draws.DrawScope`, looked up once per pass.
+    scope_class: Py<PyAny>,
     load: bool,
     /// A queue's visit: each job is one subject, sampled into patches instead of collated.
     visit: Option<Visit>,
@@ -108,11 +110,10 @@ impl ItemPath for ItemPass {
                 let lifted = Lifted::new(&s)?;
                 let mut host = PyHost::new(&self.plan, &s, lifted);
                 host.copy_first = shared;
-                let draws = py.import("spectramr.data.plane.draws")?;
-                let scope =
-                    draws
-                        .getattr("DrawScope")?
-                        .call1((i.to_string(), self.pass, &self.seed))?;
+                let scope = self
+                    .scope_class
+                    .bind(py)
+                    .call1((i.to_string(), self.pass, &self.seed))?;
                 host.scope = Some(scope.unbind());
                 let ctx = self.ctx(i, s.cast::<SubjectCore>()?.get().draws(), threads);
                 Ok((host, ctx))
@@ -201,6 +202,10 @@ fn plane_item_pass(
         Ok(seed.bind(py).str()?.to_string())
     };
     let jobs = batches.len();
+    let scope_class = py
+        .import("spectramr.data.plane.draws")?
+        .getattr("DrawScope")?
+        .unbind();
     let pass_ = Arc::new(ItemPass {
         subjects,
         batches,
@@ -209,6 +214,7 @@ fn plane_item_pass(
         root,
         pass,
         seed,
+        scope_class,
         load,
         visit,
     });
