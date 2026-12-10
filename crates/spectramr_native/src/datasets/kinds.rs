@@ -1,5 +1,5 @@
 //! Source kinds that serve several of the old sources (step C9): `volume` (the six NIfTI owners,
-//! already one reader) and `m4raw_group` (the four M4Raw routes). A kind has one `Spec`, the union
+//! already one reader, and the quantitative maps, M9b) and `m4raw_group` (the four M4Raw routes). A kind has one `Spec`, the union
 //! of its members' options plus the option that picks the member (`By::option`); each `Member`
 //! lists the options it reads, in its old source's order, and which of them it requires. An old
 //! source name is an `Alias`: the kind's options under the old name, the member fixed, and the old
@@ -81,6 +81,16 @@ pub static VOLUME: By = By {
             build: build::<super::nifti_volume::NiftiImages>,
             options: PC,
         },
+        Member {
+            value: "maps",
+            build: build::<super::quantitative::Quantitative>,
+            options: &[
+                ("target_maps", true),
+                ("units", true),
+                ("precision", true),
+                ("compute", true),
+            ],
+        },
     ],
 };
 
@@ -160,6 +170,7 @@ aliases! {
     "contrast_aware_paired" => "volume": "contrast", VOLUME_OPTIONS,
         Some(&p::CONTRAST_AWARE_PAIRED);
     "fmri_bold_series" => "volume": "series", VOLUME_OPTIONS, Some(&p::FMRI_BOLD_SERIES);
+    "quantitative" => "volume": "maps", VOLUME_OPTIONS, None;
     "m4raw_repetition" => "m4raw_group": "repetitions", M4RAW_GROUP_OPTIONS, Some(&p::M4RAW);
     "m4raw_triplet" => "m4raw_group": "contrasts", M4RAW_GROUP_OPTIONS, None;
     "m4raw_repetition_triplet" => "m4raw_group": "repetitions_x_contrasts", M4RAW_GROUP_OPTIONS,

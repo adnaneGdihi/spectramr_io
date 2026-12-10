@@ -61,8 +61,8 @@ pub(super) fn volume(
     slice: Option<i64>,
     plan: &PrecisionPlan,
 ) -> Result<(Array<'static>, Affine)> {
-    let src = Plan::open(Path::new(path), &select(slice))?;
-    let affine = src.affine.ok_or_else(|| {
+    let (x, affine) = image(path, slice, plan)?;
+    let affine = affine.ok_or_else(|| {
         Refusal::unserved(
             "UniversalMRIDataset",
             format!(
@@ -71,6 +71,18 @@ pub(super) fn volume(
             ),
         )
     })?;
+    Ok((x, affine))
+}
+
+/// The one DICOM read of the plane: `volume`'s array and the reader's affine, if it has one.
+/// `quantitative` (a `volume` member) reads its map directories here and serves no affine.
+pub(super) fn image(
+    path: &str,
+    slice: Option<i64>,
+    plan: &PrecisionPlan,
+) -> Result<(Array<'static>, Option<Affine>)> {
+    let src = Plan::open(Path::new(path), &select(slice))?;
+    let affine = src.affine;
     let lay = src.layout();
     let mut raw = Array::zeros_of(lay.dtype, &lay.shape)?;
     src.read_into(raw.bytes_mut()?)?;

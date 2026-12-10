@@ -194,11 +194,11 @@ fn the_headed_rows_are_pinned_and_fastmris_aliases_list_the_same_options() {
         headed,
         [
             ("universal_fastmri_h5", "CoilCombineTransform"),
+            ("volume", "UnitRange"),
+            ("volume", "ConcatRole"),
             ("m4raw_group", "RepetitionAverage"),
             ("png_paired", "FixedScale"),
             ("fmri_volume", "CentredFit"),
-            ("quantitative", "UnitRange"),
-            ("quantitative", "ConcatRole"),
         ],
         "update this test: the rows declaring a head changed"
     );

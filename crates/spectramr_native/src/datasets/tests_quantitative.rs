@@ -1,6 +1,7 @@
-//! `quantitative` against a scalar reference: inputs concatenated on axis 0, the maps by name and
-//! stacked as `target`, the leading axes of 2-D and 3-D volumes, the min-max map, float promotion
-//! in the concatenation, thread independence and the refusals.
+//! `quantitative` (`volume` member `maps`) against a scalar reference: inputs concatenated on axis
+//! 0, the maps by name and stacked as `target`, the leading axes of 2-D and 3-D volumes, the
+//! min-max map, float promotion in the concatenation, thread independence, the old name against the
+//! kind, the shared NIfTI read, and the refusals.
 
 use super::super::core::dtype::DType;
 use super::super::core::error::Error;
@@ -161,6 +162,91 @@ fn one_and_four_threads_serve_the_same_bytes() {
 
 fn first_err(idx: &Index) -> Error {
     item(idx, 0, &no_scope()).expect_err("an error")
+}
+
+fn kind_opts(units: &str) -> Vec<(String, Meta)> {
+    let mut o = opts(units, "single");
+    o.insert(0, ("layout".into(), Meta::Str("maps".into())));
+    o
+}
+
+#[test]
+fn the_old_name_is_volume_member_maps_with_its_heads() {
+    let old = index(
+        "quantitative",
+        opts("normalized", "single"),
+        corpus("q_old", DType::F32),
+    );
+    let kind = index(
+        "volume",
+        kind_opts("normalized"),
+        corpus("q_kind", DType::F32),
+    );
+    let (a, b) = (
+        item(&old, 0, &no_scope()).unwrap(),
+        item(&kind, 0, &no_scope()).unwrap(),
+    );
+    assert_eq!(a.order, b.order);
+    for k in ["input", "t1", "pd", "target"] {
+        let (x, y) = (a.subject.image(k).unwrap(), b.subject.image(k).unwrap());
+        assert_eq!(x.data().bytes(), y.data().bytes(), "{k}");
+    }
+}
+
+#[test]
+fn the_maps_options_are_member_maps_own() {
+    let mut images = opts("physical", "single");
+    images.insert(0, ("layout".into(), Meta::Str("images".into())));
+    let e = super::family::parse("volume", &images)
+        .err()
+        .expect("refused");
+    assert!(
+        matches!(&e, Error::Value(m) if m.contains(r#"volume has no option "target_maps""#)),
+        "{e:?}"
+    );
+    let mut bare = kind_opts("physical");
+    bare.retain(|(k, _)| k != "units");
+    let e = super::family::parse("volume", &bare)
+        .err()
+        .expect("refused");
+    assert!(
+        matches!(&e, Error::Value(m) if m.contains("volume option units is required")),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn a_nifti_is_read_as_universal_nifti_reads_it_and_a_5d_one_is_refused() {
+    let d = scratch("q_ranks");
+    let four = nifti(&d.join("four.nii"), &[4, 3, 2, 2], &val);
+    let maps = [("t1", four.clone()), ("pd", four.clone())];
+    let q = index(
+        "quantitative",
+        opts("physical", "single"),
+        vec![entry(std::slice::from_ref(&four), &maps)],
+    );
+    let it = item(&q, 0, &no_scope()).unwrap();
+    let u = index(
+        "universal_nifti",
+        options(&[]),
+        vec![Entry::new(four, None)],
+    );
+    let want = item(&u, 0, &no_scope()).unwrap();
+    let got = it.subject.image("input").unwrap();
+    assert_eq!(got.data().shape(), [2, 4, 3, 2]);
+    assert_eq!(
+        got.data().bytes(),
+        want.subject.image("image").unwrap().data().bytes()
+    );
+    let five = nifti(&d.join("five.nii"), &[2, 2, 2, 2, 2], &val);
+    let maps = [("t1", five.clone()), ("pd", five.clone())];
+    let q = index(
+        "quantitative",
+        opts("physical", "single"),
+        vec![entry(&[five], &maps)],
+    );
+    let e = first_err(&q);
+    assert!(matches!(e, Error::Unsupported(_)), "{e:?}");
 }
 
 #[test]

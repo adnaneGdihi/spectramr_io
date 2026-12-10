@@ -68,6 +68,7 @@ fn an_old_name_maps_to_its_kind_and_member() {
         ("oracle_bssfp", "volume", "bssfp"),
         ("contrast_aware_paired", "volume", "contrast"),
         ("fmri_bold_series", "volume", "series"),
+        ("quantitative", "volume", "maps"),
         ("m4raw_repetition", "m4raw_group", "repetitions"),
         ("m4raw_triplet", "m4raw_group", "contrasts"),
         (

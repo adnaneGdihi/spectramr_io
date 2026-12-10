@@ -35,6 +35,8 @@ pub const UNIVERSAL_FASTMRI_H5: Spec = Spec {
 pub const VOLUME_OPTIONS: &[Opt] = &[
     req("layout", Ty::Text),
     opt("skip_nan_samples", Ty::Bool),
+    opt("target_maps", Ty::Texts),
+    opt("units", Ty::Text),
     PRECISION,
     COMPUTE,
 ];
@@ -90,16 +92,6 @@ pub const UNPAIRED_DOMAIN: Spec = Spec {
     options: &[req("max_skip_attempts", Ty::Int), PRECISION, COMPUTE],
 };
 
-pub const QUANTITATIVE: Spec = Spec {
-    name: "quantitative",
-    options: &[
-        req("target_maps", Ty::Texts),
-        req("units", Ty::Text),
-        PRECISION,
-        COMPUTE,
-    ],
-};
-
 pub const PREPROCESSED: Spec = Spec {
     name: "preprocessed",
     options: &[req("kspace_roles", Ty::Texts), PRECISION, COMPUTE],
@@ -134,20 +126,21 @@ pub const PNG_PAIRED_HEAD: &[Head] = &[Head {
     member: None,
 }];
 
-/// The maps min-max scaled when `units` is `normalized`, then `target` as the maps concatenated.
-pub const QUANTITATIVE_HEAD: &[Head] = &[
+/// `volume` member `maps` (`quantitative`): the maps min-max scaled when `units` is `normalized`,
+/// then `target` as the maps concatenated.
+pub const VOLUME_HEAD: &[Head] = &[
     Head {
         stage: "UnitRange",
         options: &[("keys", "target_maps"), ("units", "units")],
         fixed: &[],
         per_arm: &[],
-        member: None,
+        member: Some("maps"),
     },
     Head {
         stage: "ConcatRole",
         options: &[("keys", "target_maps")],
         fixed: &[("into", Fixed::Text("target"))],
         per_arm: &[],
-        member: None,
+        member: Some("maps"),
     },
 ];
