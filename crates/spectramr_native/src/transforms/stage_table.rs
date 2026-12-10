@@ -45,6 +45,7 @@ use super::super::project::motion_blur::MotionBlur;
 use super::super::project::mrf_spiral::MrfSpiral;
 use super::super::project::multi_echo::BundleMultiEcho as MultiEcho;
 use super::super::project::noise_gate::NoiseGate;
+use super::super::project::noise_power::AcquiredNoisePower;
 use super::super::project::non_cartesian::NonCartesian;
 use super::super::project::normalize::ImageNormalization;
 use super::super::project::nufft_recon::NufftRecon;
@@ -53,6 +54,7 @@ use super::super::project::phase_residual::PhaseResidual;
 use super::super::project::physics_mask::PhysicsMasking;
 use super::super::project::qmap_ulf::QmapUlf;
 use super::super::project::rep_masking::ComplementaryRepMasking as ComplementaryRepMaskingStage;
+use super::super::project::rep_register::RepetitionRegister;
 use super::super::project::repetition::RepetitionAverage;
 use super::super::project::resample_ref::ResampleToReference;
 use super::super::project::resolution::ResolutionDegradation as ResolutionStage;
@@ -68,6 +70,7 @@ use super::super::project::whiten::CoilWhitening;
 use super::super::stage::artifacts::{Ghosting, RandomGhosting, RandomSpike, Spike};
 use super::super::stage::centred_fit::CentredFit;
 use super::super::stage::concat_role::ConcatRole;
+use super::super::stage::contrast_views::ContrastViews;
 use super::super::stage::crop_pad::{Crop, CropOrPad, Pad};
 use super::super::stage::filters::{Blur, RandomBlur, RescaleIntensity};
 use super::super::stage::flip::{Flip, RandomFlip};
@@ -103,6 +106,7 @@ stages! {
     "FixedScale" => built FixedScale,
     "UnitRange" => built UnitRange,
     "ConcatRole" => built ConcatRole,
+    "ContrastViews" => built ContrastViews,
     "Resample" => call Resample,
     "Resize" => shell Resize,
     "RandomAnisotropy" => shell RandomAnisotropy,
@@ -169,6 +173,8 @@ stages! {
     "DigitalTwinDegradation" => call DigitalTwin,
     "MetaTaskUndersample" => check_shell (MetaTaskUndersampleCheck, MetaTaskUndersample, sealed),
     "RepetitionAverage" => built RepetitionAverage,
+    "RepetitionRegister" => built RepetitionRegister,
+    "AcquiredNoisePower" => built AcquiredNoisePower,
     "NufftAdjointRecon" => built NufftRecon,
     "B0FromEcho" => built B0FromEcho,
 }

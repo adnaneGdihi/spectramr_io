@@ -76,7 +76,7 @@ impl<'a> Options<'a> {
 
     /// `k`'s given value. `Args` records a name as read before it checks the value, so this read
     /// counts whatever its type; an absent or undeclared `k` raises `Args`' own refusal.
-    fn raw(&self, k: &'static str) -> Result<&'a Meta> {
+    pub(super) fn raw(&self, k: &'static str) -> Result<&'a Meta> {
         let marked = self.args.number(k);
         match self.all.iter().find(|(n, _)| n == k) {
             Some((_, v)) => Ok(v),
@@ -131,6 +131,15 @@ impl<'a> Options<'a> {
             return false;
         }
         self.all.iter().any(|(n, _)| n == k)
+    }
+
+    /// Whether option `k`, which a head stage reads and validates, is given; counts as a read
+    /// whatever its value, so the stage is the one place that checks it.
+    pub fn head_owned(&self, k: &'static str) -> Result<bool> {
+        if !self.given(k) {
+            return Ok(false);
+        }
+        self.raw(k).map(|_| true)
     }
 
     /// An integer, or `None` when the option is given as `None`.

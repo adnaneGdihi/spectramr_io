@@ -59,10 +59,33 @@ fn an_alias_lists_its_members_heads_and_the_kind_lists_all() {
             .collect::<Vec<_>>()
     };
     assert_eq!(stages("kspace_volume"), vec!["RepetitionAverage"]);
+    let coil = "CoilCombineTransform";
     assert_eq!(
         stages("m4raw_group"),
-        vec!["RepetitionAverage", "CoilCombineTransform"]
+        vec![
+            "RepetitionAverage",
+            coil,
+            coil,
+            "ConcatRole",
+            "ContrastViews",
+            "AcquiredNoisePower",
+            "RepetitionRegister",
+            coil,
+            "ConcatRole"
+        ]
     );
-    assert_eq!(stages("m4raw_repetition"), vec!["CoilCombineTransform"]);
-    assert!(stages("m4raw_triplet").is_empty());
+    assert_eq!(stages("m4raw_repetition"), vec![coil]);
+    assert_eq!(
+        stages("m4raw_triplet"),
+        vec![coil, "ConcatRole", "ContrastViews"]
+    );
+    assert_eq!(
+        stages("m4raw_repetition_triplet"),
+        vec![
+            "AcquiredNoisePower",
+            "RepetitionRegister",
+            coil,
+            "ConcatRole"
+        ]
+    );
 }

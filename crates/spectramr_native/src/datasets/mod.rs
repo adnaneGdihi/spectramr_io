@@ -50,6 +50,7 @@ pub mod heads;
 pub mod held;
 pub mod index;
 pub mod ismrmrd;
+pub mod ismrmrd_geometry;
 pub mod item;
 pub mod kinds;
 pub mod kinds_volume;
@@ -91,6 +92,8 @@ pub mod unpaired;
 mod tests;
 #[cfg(test)]
 mod tests_bart;
+#[cfg(test)]
+mod tests_bart_fold;
 #[cfg(test)]
 mod tests_bart_heads;
 #[cfg(test)]
