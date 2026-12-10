@@ -241,8 +241,9 @@ fn espirit_with(
                 let wt =
                     ((lam[c - 1] - e.eigen_threshold) / (1.0 - e.eigen_threshold)).clamp(0.0, 1.0);
                 let rf = v[e.phase_ref_coil * c + c - 1];
-                let ph = if rf.norm() > 0.0 {
-                    rf.conj() / rf.norm()
+                let abs_rf = crate::kernels::math::exact::cabs(rf);
+                let ph = if abs_rf > 0.0 {
+                    rf.conj() / abs_rf
                 } else {
                     C64::new(1.0, 0.0)
                 };

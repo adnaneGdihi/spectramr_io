@@ -179,7 +179,7 @@ impl QmapUlf {
             let src = &k[first * hw..][..run.len()];
             run.iter_mut()
                 .zip(src)
-                .for_each(|(m, v)| *m = v.re.hypot(v.im));
+                .for_each(|(m, v)| *m = crate::kernels::math::Real::hypot(v.re, v.im));
             Ok(())
         })?;
         Ok(mag)

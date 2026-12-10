@@ -28,7 +28,7 @@ fn elementwise_matches_the_scalar_definition_across_chunks_at_every_thread_count
         (Unary::Abs, f32::abs),
         (Unary::Sqrt, f32::sqrt),
         (Unary::Exp, f32::exp),
-        (Unary::Log1p, f32::ln_1p),
+        (Unary::Log1p, super::exact::log1pf),
         (
             Unary::ScaleOffset {
                 scale: 1.37,
@@ -123,7 +123,10 @@ fn magnitude_is_hypot_with_its_special_cases() {
         .chunks(1)
         .map(|c| Complex::new(c[0], c[0] * 0.3))
         .collect();
-    let want: Vec<u32> = big.iter().map(|c| c.re.hypot(c.im).to_bits()).collect();
+    let want: Vec<u32> = big
+        .iter()
+        .map(|c| super::exact::hypotf(c.re, c.im).to_bits())
+        .collect();
     for t in THREADS {
         let mut got = vec![0f32; big.len()];
         magnitude_threads(&big, &mut got, t).unwrap();
@@ -204,7 +207,7 @@ fn rss_sums_coils_in_order_and_is_thread_independent() {
             let mut acc = 0f32;
             for k in 0..c {
                 let w = z[(p * c + k) * post + q];
-                let m = w.re.hypot(w.im);
+                let m = super::exact::hypotf(w.re, w.im);
                 acc += m * m;
             }
             want[p * post + q] = acc.sqrt();

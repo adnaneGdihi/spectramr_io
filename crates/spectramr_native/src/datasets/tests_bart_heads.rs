@@ -1,7 +1,8 @@
-//! `bart_kspace` on its head stages (data-layer ruling M8c). The recon of a pair with a coil role
-//! is byte for byte the family's former inline recon (`fft2c` per slab, the coil RSS, the
-//! double-angle map from the stride the family stamps) in single and double precision, including
-//! a role after `flip`; without a coil role the one-coil RSS stays within two ulps of `hypot`.
+//! `bart_kspace` on its head stages. The recon of a pair with a coil role is byte for byte a
+//! step-by-step reference (`fft2c` per slab, the coil RSS, the double-angle map from the stride
+//! the family stamps) in single and double precision, with frames after `flip`, which neither the
+//! `datasets[bart]` golden nor `tests_bart` covers; without a coil role the one-coil RSS stays
+//! within two ulps of `hypot`.
 //! Planted: the row declares the three heads in order, the family alone serves no recon, an arm
 //! cannot give a head option, a bad angle is the stage's refusal alone, and a layout value past
 //! int64 is refused by name.
@@ -83,8 +84,8 @@ fn canonical<T: Real>() -> Vec<Complex<T>> {
     k
 }
 
-/// The family's former recon and B1 map, step for step.
-fn former<T: FftReal + Real>(acos: fn(T) -> T) -> (Vec<T>, Vec<T>)
+/// The recon and B1 map, step for step.
+fn reference<T: FftReal + Real>(acos: fn(T) -> T) -> (Vec<T>, Vec<T>)
 where
     Complex<T>: super::super::kernels::math::elem::Elem<R = T>,
 {
@@ -123,10 +124,10 @@ fn le<T: Copy>(v: &[T], f: fn(T) -> Vec<u8>) -> Vec<u8> {
 }
 
 #[test]
-fn a_coil_recon_on_the_heads_is_the_former_recon_byte_for_byte() {
+fn a_coil_recon_on_the_heads_is_the_reference_byte_for_byte() {
     let path = write("coil", &DIMS, &value);
     let single = full(&options(&MAP, Some(45.0), "single"), &path, 3).unwrap();
-    let (mag, b1) = former::<f32>(f32::acos);
+    let (mag, b1) = reference::<f32>(f32::acos);
     assert_eq!(
         single.subject.image("input").unwrap().data().shape(),
         [6, 6, 4, 1]
@@ -141,7 +142,7 @@ fn a_coil_recon_on_the_heads_is_the_former_recon_byte_for_byte() {
         le(&b1, |x| x.to_le_bytes().to_vec())
     );
     let double = full(&options(&MAP, Some(45.0), "double"), &path, 1).unwrap();
-    let (mag, b1) = former::<f64>(f64::acos);
+    let (mag, b1) = reference::<f64>(f64::acos);
     assert_eq!(
         bytes(&double, "input"),
         le(&mag, |x| x.to_le_bytes().to_vec())
@@ -170,7 +171,7 @@ fn without_a_coil_role_the_recon_is_within_two_ulps_of_hypot() {
     fft2c(&mut img, (6, 4, 1), Dir::Inverse, 1).unwrap();
     let mut moved = 0;
     for (g, z) in got.iter().zip(&img) {
-        let want = z.re.hypot(z.im);
+        let want = crate::kernels::math::Real::hypot(z.re, z.im);
         assert!(
             (g - want).abs() <= 2.0 * f32::EPSILON * want,
             "{g} vs {want}"
