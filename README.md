@@ -2024,8 +2024,8 @@ every repetition under its contrast's role and derives the fits `(3, 3)` and eac
 ordered pair of distinct ones keyed on the draw scope (op `m4raw_rep_triplet.pair.<contrast>`),
 uniform as the owner's global `random.sample` (distribution-only; given the plane's draw the
 items match). Per repetition the slice `s - offset` (a negative one raises the owner's
-`IndexError`), the acquired fraction in float32, the sub-pixel move into the T1 frame (`ifft2c`,
-`fourier_shift`, `fft2c`, as the owner); the heads of row 23 make the RSS. Keys: `input`,
+`IndexError`); the heads of row 23 take the acquired fraction (`AcquiredNoisePower`), the move into
+the T1 frame (`RepetitionRegister`: `ifft2c`, `fourier_shift`, `fft2c`) and the RSS. Keys: `input`,
 `target` `(3, H, W, 1)`, `noise_power` float32 `(3,)` (bitwise), `subject_id`, `slice_index`, the
 protocol tensors. Allclose at `2e-5 * max|want|` in single and double precision, on whole-pixel
 and sub-pixel fits (`tests/unit/data/plane/datasets/test_m4raw_repetition_triplet.py`).

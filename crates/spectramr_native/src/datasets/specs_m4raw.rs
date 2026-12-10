@@ -59,6 +59,8 @@ const REP_KEYS: [&str; 6] = [
 /// Private float stamps, one value per key of the coil head: `sqrt(sigma2)` and `sqrt(nex)`.
 pub const SIGMA_ROOT: &str = "_sigma_root";
 pub const NEX_ROOT: &str = "_nex_root";
+/// The repetition triplet's in-plane moves, one `(dy, dx)` per key of `REP_KEYS`.
+pub const REP_SHIFTS: &str = "_rep_shifts";
 /// The triplet's drawn or fixed pair of contrasts, two private ints.
 pub const VIEW_PAIR: &str = "_view_pair";
 
@@ -88,8 +90,9 @@ macro_rules! noise_unit {
 /// the NEX merge is the first head. Under `coil_processing_mode: rss` the `repetitions` member
 /// serves its k-space uncombined and complex; the coil combine with the input's reference coils is
 /// the second (a combined, real item passes it), with the phase-encode support before it. The
-/// triplets serve each contrast's k-space privately: the noise-unit RSS, the concatenation into
-/// `input` (and `target`), then, for `contrasts`, the views.
+/// triplets serve each contrast's k-space privately: for `repetitions_x_contrasts` the noise power
+/// of the targets as acquired, then the moves; the noise-unit RSS, the concatenation into `input`
+/// (and `target`), then, for `contrasts`, the views.
 pub const M4RAW_GROUP_HEADS: &[Head] = &[
     Head {
         stage: "RepetitionAverage",
@@ -160,6 +163,26 @@ pub const M4RAW_GROUP_HEADS: &[Head] = &[
         ],
         per_arm: &[],
         member: Some("contrasts"),
+    },
+    Head {
+        stage: "AcquiredNoisePower",
+        options: &[],
+        fixed: &[
+            ("keys", Fixed::Texts(&REP_TARGETS)),
+            ("into", Fixed::Text("noise_power")),
+        ],
+        per_arm: &[],
+        member: Some("repetitions_x_contrasts"),
+    },
+    Head {
+        stage: "RepetitionRegister",
+        options: &[],
+        fixed: &[
+            ("keys", Fixed::Texts(&REP_KEYS)),
+            ("shifts", Fixed::Text(REP_SHIFTS)),
+        ],
+        per_arm: &[],
+        member: Some("repetitions_x_contrasts"),
     },
     noise_unit!(REP_KEYS, [SIGMA_ROOT], "repetitions_x_contrasts"),
     Head {

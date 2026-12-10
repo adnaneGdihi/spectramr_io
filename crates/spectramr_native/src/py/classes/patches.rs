@@ -216,15 +216,8 @@ fn plane_aggregate_paste(
         let ps = shape4(&bs[1..])?;
         let src = super::super::c_slice("batch", &b)?;
         let dst = super::super::c_slice_mut("out", &mut o)?;
-        let unit = ps.iter().product::<usize>();
-        py.detach(|| {
-            for (n, loc) in locations.iter().enumerate() {
-                let boxes = aggregate::crop_box(*loc, overlap, [os[1], os[2], os[3]], padded, [ps[1], ps[2], ps[3]])?;
-                aggregate::paste(dst, os, &src[n * unit..(n + 1) * unit], ps, boxes)?;
-            }
-            Ok(())
-        })
-        .map_err(err)
+        py.detach(|| aggregate::paste_batch(dst, os, src, ps, &locations, overlap, padded))
+            .map_err(err)
     }, [f32 => "float32", f64 => "float64", F16 => "float16", i64 => "int64", i32 => "int32",
         i16 => "int16", u8 => "uint8", bool => "bool"])
 }
@@ -259,15 +252,8 @@ fn plane_aggregate_add(
         let ws = w.as_ref().map(|w| super::super::c_slice("window", w)).transpose()?;
         let dst = super::super::c_slice_mut("out", &mut o)?;
         let msk = super::super::c_slice_mut("mask", &mut m)?;
-        let unit = ps.iter().product::<usize>();
-        py.detach(|| {
-            for (n, loc) in locations.iter().enumerate() {
-                let at = [loc[0], loc[1], loc[2]];
-                aggregate::accumulate(dst, msk, os, &src[n * unit..(n + 1) * unit], ps, at, ws)?;
-            }
-            Ok(())
-        })
-        .map_err(err)
+        py.detach(|| aggregate::accumulate_batch(dst, msk, os, src, ps, &locations, ws))
+            .map_err(err)
     }, [f32 => "float32", f64 => "float64"])
 }
 
