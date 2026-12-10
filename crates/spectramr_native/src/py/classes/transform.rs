@@ -9,7 +9,8 @@
 //! operation (`_plane_native_apply`) gets a copy-on-write copy, since it only ever replaces data
 //! with new buffers; any other `apply_transform` gets a deep copy. Composites run their members
 //! "owned" (`_plane_call_owned`): no copy of their own, copy-on-write images materialised before
-//! Python code sees them. Images still shared at the end of a call are materialised then.
+//! Python code sees them. Images still shared at the end of a call are materialised then. A
+//! dataset's fresh item (`_plane_call_fresh`) gets one copy-on-write copy and the owned call.
 
 use super::chain;
 use super::image::ImageCore;
@@ -207,5 +208,19 @@ impl TransformCore {
         data: &Bound<'py, PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
         call(slf, data, true)
+    }
+
+    /// The call on an item its dataset just built and nobody else holds: one copy-on-write copy
+    /// splits the item's aliases, then the owned call; nothing is materialised afterwards, so
+    /// entries no stage replaced keep sharing one buffer.
+    fn _plane_call_fresh<'py>(
+        slf: &Bound<'py, Self>,
+        data: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        if data.is_instance_of::<SubjectCore>() && slf.getattr("copy")?.is_truthy()? {
+            let work = data.call_method1("_plane_copy", (false,))?;
+            return call(slf, &work, true);
+        }
+        slf.call1((data,))
     }
 }
