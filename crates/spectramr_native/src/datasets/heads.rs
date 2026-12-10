@@ -160,7 +160,8 @@ pub fn split(
     Ok((family, given))
 }
 
-/// What is wrong with one row's heads, or `None`: a stage declared twice, an index option the row's
+/// What is wrong with one row's heads, or `None`: a stage declared twice over one member (`None`,
+/// every member, meets any other declaration of the stage), an index option the row's
 /// `spec` does not list mapped (it would be read but never advertised), a stage option one head
 /// maps or pins twice, or a per-arm option listed twice or also mapped or pinned. Whether the stage
 /// reads a per-arm option is `plan::heads::head_fault`'s, which can name stages.
@@ -177,10 +178,12 @@ pub fn heads_fault(source: &str, spec: &Spec, heads: &[Head]) -> Option<String> 
                 h.stage
             ));
         }
-        if heads[..i].iter().any(|p| p.stage == h.stage) {
+        // A stage repeats only over disjoint members, so one item meets it at most once.
+        let overlaps = |p: &Head| p.member.is_none() || h.member.is_none() || p.member == h.member;
+        if heads[..i].iter().any(|p| p.stage == h.stage && overlaps(p)) {
             return Some(format!(
-                "source {source:?} declares head stage {:?} twice",
-                h.stage
+                "source {source:?} declares head stage {:?} twice over member {:?}",
+                h.stage, h.member
             ));
         }
         let own: Vec<&str> = h
