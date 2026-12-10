@@ -107,7 +107,10 @@ pub fn read_file<R: Reader>(path: &str) -> Result<Array<'static>> {
     read_selected::<R>(path, &whole)?.ok_or_else(|| Error::Key(format!("{path}: no array")))
 }
 
-fn read_selected<R: Reader>(path: &str, sel: &Selector) -> Result<Option<Array<'static>>> {
+pub(super) fn read_selected<R: Reader>(
+    path: &str,
+    sel: &Selector,
+) -> Result<Option<Array<'static>>> {
     let src = match R::open(Path::new(path), sel) {
         Ok(s) => s,
         Err(Error::Key(_)) => return Ok(None),

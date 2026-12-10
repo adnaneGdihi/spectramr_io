@@ -1,13 +1,13 @@
 //! D59 `offres.rs`: the exact time-segmented reference, the draw scope, θ = 0 and the refusals
 //! (parity with the owner's draws injected is in `native/tests/test_degrade_offres.py`).
 
-use super::super::core::error::Error;
-use super::super::core::meta::Meta;
-use super::super::kernels::math::axis::linspace_f32;
-use super::super::masks::traj::{golden_angle_radial, ramp_dcf};
-use super::smooth::smooth_field;
-use super::tests::run;
-use super::*;
+use super::super::super::core::error::Error;
+use super::super::super::core::meta::Meta;
+use super::super::super::kernels::math::axis::linspace_f32;
+use super::super::super::masks::traj::{golden_angle_radial, ramp_dcf};
+use super::super::smooth::smooth_field;
+use super::super::tests::run;
+use super::super::*;
 
 type C64 = Complex<f64>;
 const NAME: &str = "offres_blur_noncartesian";
@@ -15,7 +15,7 @@ const NAME: &str = "offres_blur_noncartesian";
 /// Of the exact change's peak, the change `out - x` (measured <= 2.4e-5).
 const EXACT_RTOL: f64 = 2e-4;
 
-fn cplx(n: usize, k: usize) -> Vec<C32> {
+pub(super) fn cplx(n: usize, k: usize) -> Vec<C32> {
     (0..n)
         .map(|i| {
             C32::new(
@@ -26,7 +26,7 @@ fn cplx(n: usize, k: usize) -> Vec<C32> {
         .collect()
 }
 
-fn uniforms(n: usize) -> Vec<f32> {
+pub(super) fn uniforms(n: usize) -> Vec<f32> {
     (0..n)
         .map(|i| ((i * 7919 + 13) % 1000) as f32 / 1000.0)
         .collect()

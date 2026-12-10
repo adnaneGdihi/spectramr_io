@@ -9,6 +9,7 @@ mod collate;
 mod core_handles;
 mod draws;
 mod espirit_py;
+mod harmonic_basis_py;
 mod image;
 mod image_ops;
 mod item_pass;
@@ -52,6 +53,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     loader_mask_py::register(m)?;
     non_cartesian_py::register(m)?;
     espirit_py::register(m)?;
+    harmonic_basis_py::register(m)?;
     #[cfg(feature = "parity")]
     core_handles::register(m)?;
     meta_task_py::register(m)?;
