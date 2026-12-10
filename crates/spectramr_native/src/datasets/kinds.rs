@@ -105,9 +105,6 @@ const REPETITIONS: &[(&str, bool)] = &[
     ("pair_seed", false),
     ("source_layout", false),
     ("stacked_combine", false),
-    ("r2r_alpha", false),
-    ("r2r_split_angle_deg", false),
-    ("input_measured", false),
     ("precision", true),
     ("compute", true),
 ];

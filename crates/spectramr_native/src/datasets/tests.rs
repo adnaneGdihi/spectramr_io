@@ -163,6 +163,7 @@ fn declared_value(name: &str) -> Meta {
         "units" => s("physical"),
         "target_maps" => Meta::List(vec![s("t1")]),
         "kspace_roles" => Meta::List(vec![s("input")]),
+        "include" => Meta::List(vec![s("noise")]),
         "compute" => Meta::None,
         "use_repetitions"
         | "nex_target_exclude_input"
@@ -170,7 +171,8 @@ fn declared_value(name: &str) -> Meta {
         | "emit_heldout_repetitions"
         | "emit_target_alt"
         | "repetition_stack"
-        | "skip_nan_samples" => Meta::Bool(false),
+        | "skip_nan_samples"
+        | "paired_trajectory" => Meta::Bool(false),
         "acceleration" => Meta::Float(2.0),
         "peak_velocity" | "venc" | "final_time" | "f_const" | "smoothness" => Meta::Float(1.0),
         "nu" => Meta::Float(0.01),

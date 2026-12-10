@@ -10,7 +10,7 @@ use super::reader::{Attr, Attrs};
 const MAX_DEPTH: usize = 256;
 
 /// `(path, text, encoding ordinal)` of every element holding only text, in document order.
-type Leaf = (String, String, usize);
+pub(super) type Leaf = (String, String, usize);
 
 fn bad(msg: &str) -> Error {
     Error::Value(format!("ISMRMRD XML header: {msg}"))
@@ -28,7 +28,7 @@ fn unescape(s: &str) -> String {
         .replace("&amp;", "&")
 }
 
-fn leaves(xml: &str) -> Result<Vec<Leaf>> {
+pub(super) fn leaves(xml: &str) -> Result<Vec<Leaf>> {
     let mut out = Vec::new();
     let mut stack: Vec<&str> = Vec::new();
     let (mut text, mut leaf, mut enc, mut i) = (String::new(), false, 0usize, 0usize);
@@ -102,7 +102,7 @@ fn leaves(xml: &str) -> Result<Vec<Leaf>> {
     Ok(out)
 }
 
-struct Header {
+pub(super) struct Header {
     leaves: Vec<Leaf>,
     /// 1-based ordinal of the `<encoding>` the acquisitions reference.
     enc: usize,
@@ -117,7 +117,7 @@ impl Header {
             .map(|(_, t, _)| t.as_str())
     }
 
-    fn num<T: std::str::FromStr>(path: &str, t: &str) -> Result<T> {
+    pub(super) fn num<T: std::str::FromStr>(path: &str, t: &str) -> Result<T> {
         t.parse()
             .map_err(|_| bad(&format!("{path} = {t:?} is not a number")))
     }
