@@ -148,6 +148,8 @@ fn declared_value(name: &str) -> Meta {
                         0
                     } else if r == 8 {
                         1
+                    } else if r == 10 {
+                        2
                     } else {
                         -1
                     })

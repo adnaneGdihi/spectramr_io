@@ -22,7 +22,8 @@
 //! - `flow`: `FlowSyntheticDataset` (family F, no file); `synthetic`: the instantiator's
 //!   in-memory smoke-test subjects (family F, no file). The generators' field and solve arithmetic
 //!   is `kernels::synth`'s and the k-t mask `masks::kt`'s.
-//! - `bart`: `BartKspaceDataset`'s Cartesian route on `core::cfl` (family G); `ismrmrd`:
+//! - `bart`: `BartKspaceDataset`'s Cartesian route on `core::cfl` (family G); `bart_radial`: its
+//!   radial route, one `(file, slice, repetition)` block, its recon heads; `ismrmrd`:
 //!   `IsmrmrdKspaceDataset`'s reads on `core::ismrmrd`, its recon a head (family G).
 //! - `fmri_volume`, `cine`: `FMRIVolumeDataset` and `CineMRIDataset` (family D);
 //!   `unpaired`: `UnpairedDomainDataset` (family C, a keyed B draw over row 5's read).
@@ -34,6 +35,7 @@
 //! decodes a format.
 
 pub mod bart;
+pub mod bart_radial;
 pub mod burgers;
 pub mod cine;
 pub mod clean_refs;

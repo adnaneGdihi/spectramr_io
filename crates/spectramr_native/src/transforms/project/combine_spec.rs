@@ -116,12 +116,25 @@ fn head(a: &Args<'_>, pairing: Pairing, real: &str) -> std::result::Result<CoilS
             )));
         }
     };
+    let layout_key = match a.optional("layout_key")? {
+        None | Some(Meta::None) => None,
+        Some(Meta::Str(k)) => Some(k.clone()),
+        Some(_) => return Err(a.wrong_value("layout_key")),
+    };
+    if layout_key.is_some() && mode != HeadMode::RssImage {
+        return Err(value(
+            "CoilCombineTransform layout_key reduces coil-major groups under method 'rss_image' \
+             only"
+                .into(),
+        ));
+    }
     Ok(CoilStage::Head(CoilHead {
         mode,
         keys: a.texts("keys")?.into_iter().map(str::to_owned).collect(),
         served: served(a)?,
         plan,
         reference,
+        layout_key,
     }))
 }
 
@@ -162,6 +175,7 @@ impl StageSpec for CoilStage {
             Opt::optional("domain", Ty::Text),
             Opt::optional("channels", Ty::Text),
             Opt::optional("reference", Ty::Text),
+            Opt::optional("layout_key", Ty::Maybe(&Ty::Text)),
         ],
     };
 

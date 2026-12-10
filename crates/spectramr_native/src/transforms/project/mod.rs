@@ -7,6 +7,7 @@
 mod acquire_spec;
 pub mod acquired;
 pub mod b0_distortion;
+pub mod b0_from_echo;
 pub mod bookkeeping;
 mod bookkeeping_spec;
 pub mod checks;
@@ -19,6 +20,7 @@ mod checks_tests;
 pub mod coil_head;
 pub mod coil_head_axes;
 pub mod coil_head_phase_ref;
+pub mod coil_head_groups;
 pub mod coils;
 pub mod coils_spec;
 pub mod combine;

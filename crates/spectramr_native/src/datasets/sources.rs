@@ -70,8 +70,10 @@ sources! {
         Some(&super::planned::SLICE);
     "png_paired" => One(build::<super::png_pair::PngPair>), f::PNG_PAIRED, NOTHING_PLANNED,
         head f::PNG_PAIRED_HEAD;
-    "bart_kspace" => One(build::<super::bart::Bart>), f::BART_KSPACE,
-        Some(&super::planned::BART), head f::BART_KSPACE_HEAD;
+    "bart_kspace" => One(build::<super::bart::Bart>), f::BART_KSPACE, NOTHING_PLANNED,
+        head f::BART_KSPACE_HEAD;
+    "bart_kspace_radial" => One(build::<super::bart_radial::BartRadial>), f::BART_KSPACE_RADIAL,
+        NOTHING_PLANNED, head f::BART_KSPACE_RADIAL_HEAD;
     "ismrmrd" => One(build::<super::ismrmrd::IsmrmrdSource>), f::ISMRMRD, NOTHING_PLANNED,
         head f::ISMRMRD_HEAD;
     "synthetic" => One(build::<super::synthetic::Synthetic>), s::SYNTHETIC, NOTHING_PLANNED;
@@ -88,10 +90,9 @@ sources! {
         f::META_EVAL_CLEAN_REFS, Some(&super::planned::META_EVAL_CLEAN_REFS);
 }
 
-/// What is wrong with `rows` and `aliases` as a table, or `None`: a name two rows or aliases
-/// share, a spec that names another source, an option a spec lists twice, a kind its members
-/// cannot serve (`kind_fault`), an alias of no kind or member, or one that renames another
-/// kind's options.
+/// What is wrong with `rows` and `aliases` as a table, or `None`: a name two rows or aliases share,
+/// a spec that names another source, an option a spec lists twice, a kind its members cannot serve
+/// (`kind_fault`), an alias of no kind or member, or one that renames another kind's options.
 pub fn table_fault(rows: &[Source], aliases: &[Alias]) -> Option<String> {
     let mut seen: Vec<&str> = Vec::new();
     for name in rows
@@ -259,11 +260,10 @@ pub fn head(name: &str) -> Result<Vec<Head>> {
         .collect())
 }
 
-/// The family `name` built from `options`, every option read or refused, and what each of its
-/// head stages is given (`heads::split`, which takes the `head.` options). A planned option is
-/// refused before any other option is read, `head.` ones included, as the owners' shells refused it
-/// first. An alias builds its kind with its member fixed ahead of `options`, and has
-/// its kind's heads.
+/// The family `name` built from `options`, every option read or refused, and what each of its head
+/// stages is given (`heads::split`, which takes the `head.` options). A planned option is refused
+/// before any other option is read, `head.` ones included, as the owners' shells refused it first.
+/// An alias builds its kind with its member fixed ahead of `options`, and has its kind's heads.
 pub fn parse_with_heads(
     name: &str,
     options: &[(String, Meta)],
