@@ -71,6 +71,28 @@ where
     Ok(())
 }
 
+/// The store's shifts of the group linked as `role` when it registers (`on`, at least two of
+/// `n_paths` loaded), in load order: `None` when it does not. A partly loaded group raises.
+pub fn served_shifts(
+    e: &Entry,
+    role: &str,
+    on: bool,
+    (loaded, n_paths): (usize, usize),
+    context: &str,
+) -> Result<Option<Vec<(f64, f64)>>> {
+    if !on || loaded < 2 {
+        return Ok(None);
+    }
+    let all = shifts(e, &shifts_name(role))?;
+    if loaded != n_paths || all.len() != n_paths {
+        return Err(Error::Key(format!(
+            "[M4Raw] {context}: {loaded} of {n_paths} repetitions loaded, and the shift store \
+             holds the whole group's shifts only (the owner registers on the loaded subset's entry)"
+        )));
+    }
+    Ok(Some(all))
+}
+
 /// Translates every repetition but the input (drawn link `link`, now at position 0) onto it by the
 /// shifts of `role`; whether it did (the owner stamps `nex_shift_source` then).
 pub fn register<T: Real>(
@@ -83,19 +105,10 @@ pub fn register<T: Real>(
 where
     Complex<T>: super::super::sample::array::PlaneElem,
 {
-    if !on || reps.reps.len() < 2 {
+    let counts = (reps.loaded.len(), reps.n_paths);
+    let Some(all) = served_shifts(e, role, on, counts, &reps.context)? else {
         return Ok(false);
-    }
-    let all = shifts(e, &shifts_name(role))?;
-    if reps.loaded.len() != reps.n_paths || all.len() != reps.n_paths {
-        return Err(Error::Key(format!(
-            "[M4Raw] {}: {} of {} repetitions loaded, and the shift store holds the whole \
-             group's shifts only (the owner registers on the loaded subset's entry)",
-            reps.context,
-            reps.loaded.len(),
-            reps.n_paths
-        )));
-    }
+    };
     apply(reps, &all, link)?;
     Ok(true)
 }

@@ -17,10 +17,15 @@ fn texts(v: &[&str]) -> Meta {
 
 fn built(keys: &[&str], shifts: &str) -> Result<RepetitionRegister, String> {
     let given = vec![
+        ("mode".to_owned(), Meta::Str("per_key_image".into())),
         ("keys".to_owned(), texts(keys)),
         ("shifts".to_owned(), Meta::Str(shifts.into())),
     ];
-    let a = Args::new(&RepetitionRegister::SPEC, &given).map_err(|e| e.to_string())?;
+    given_built(&given)
+}
+
+fn given_built(given: &[(String, Meta)]) -> Result<RepetitionRegister, String> {
+    let a = Args::new(&RepetitionRegister::SPEC, given).map_err(|e| e.to_string())?;
     let s = RepetitionRegister::build(&a).map_err(|e| e.to_string())?;
     a.finish().map_err(|e| e.to_string())?;
     Ok(s)
@@ -121,6 +126,67 @@ fn each_misdeclared_option_is_refused_at_build() {
     refused(&[], "_moves", "needs at least one key");
     refused(&["_a", "_b", "_a"], "_moves", "names key \"_a\" twice");
     refused(&["_a"], "moves", "must be a private stamp");
+}
+
+#[test]
+fn each_misdeclared_mode_or_source_is_refused_at_build() {
+    let text = |v: &str| Meta::Str(v.into());
+    let refused = |given: Vec<(&str, Meta)>, want: &str| {
+        let given: Vec<(String, Meta)> =
+            given.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
+        let err = given_built(&given).err().expect("must be refused");
+        assert!(err.contains(want), "{err:?} lacks {want:?}");
+    };
+    let groups = || texts(&["_g"]);
+    refused(
+        vec![("mode", text("anywhere"))],
+        "mode must be 'per_key_image' or 'onto_input_kspace'",
+    );
+    refused(
+        vec![
+            ("mode", text("onto_input_kspace")),
+            ("source", text("guess")),
+            ("groups", groups()),
+        ],
+        "source must be 'store' or 'estimate'",
+    );
+    refused(
+        vec![
+            ("mode", text("per_key_image")),
+            ("source", text("estimate")),
+        ],
+        "'per_key_image' moves by given shifts only",
+    );
+    refused(
+        vec![
+            ("mode", text("onto_input_kspace")),
+            ("groups", texts(&["g"])),
+        ],
+        "group \"g\" must be a private prefix",
+    );
+    refused(
+        vec![
+            ("mode", text("onto_input_kspace")),
+            ("source", text("estimate")),
+            ("groups", groups()),
+        ],
+        "'estimate' needs registration 'translation'",
+    );
+    refused(
+        vec![
+            ("mode", text("onto_input_kspace")),
+            ("groups", groups()),
+            ("keys", texts(&["_a"])),
+        ],
+        "was given and not read",
+    );
+    let ok = vec![
+        ("mode".to_owned(), text("onto_input_kspace")),
+        ("source".to_owned(), text("estimate")),
+        ("registration".to_owned(), text("translation")),
+        ("groups".to_owned(), groups()),
+    ];
+    assert!(given_built(&ok).is_ok());
 }
 
 #[test]

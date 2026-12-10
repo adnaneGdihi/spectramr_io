@@ -17,6 +17,7 @@ pub mod itk_grid;
 pub mod layout;
 pub mod precision;
 pub mod pyrepr;
+pub mod repetition;
 pub mod subject;
 
 #[cfg(test)]
