@@ -5,8 +5,7 @@
 //!   inputs that it misrounds are corrected from `FIX`. Correctly rounded for every float32 input:
 //!   `log1pf_rounding_is_safe_for_every_float32` (run by hand, `--ignored`) lists every near input
 //!   and checks each against values computed in 300-bit arithmetic outside the crate.
-//! - `log1p` (float64): `libm::log1p`, pure Rust and host-independent, within 1 ulp; not
-//!   correctly rounded.
+//! - `log1p` (float64): `super::log1p64`, CORE-MATH's correctly rounded `log1p` ported to Rust.
 
 pub fn log1pf(x: f32) -> f32 {
     let y = libm::log1p(f64::from(x));
@@ -18,9 +17,7 @@ pub fn log1pf(x: f32) -> f32 {
     y as f32
 }
 
-pub fn log1p(x: f64) -> f64 {
-    libm::log1p(x)
-}
+pub use super::log1p64::log1p;
 
 /// Whether `y` (`libm::log1p` of a float32, within 1 float64 ulp of exact) is too close to a
 /// float32 midpoint for its rounding to be proven: the 29 bits float32 drops are within 4 of the

@@ -77,6 +77,53 @@ pub fn paste<T: Copy>(
     Ok(())
 }
 
+/// Crop mode over a batch: [`paste`] each `(C, px, py, pz)` patch of `batch` at its location's
+/// [`crop_box`], in order.
+pub fn paste_batch<T: Copy>(
+    out: &mut [T],
+    out_shape: [usize; 4],
+    batch: &[T],
+    patch_shape: [usize; 4],
+    locations: &[[usize; 6]],
+    overlap: [usize; 3],
+    padded: bool,
+) -> Result<()> {
+    let unit = patch_shape.iter().product::<usize>();
+    let spatial = [out_shape[1], out_shape[2], out_shape[3]];
+    let patch = [patch_shape[1], patch_shape[2], patch_shape[3]];
+    for (n, loc) in locations.iter().enumerate() {
+        let boxes = crop_box(*loc, overlap, spatial, padded, patch)?;
+        paste(
+            out,
+            out_shape,
+            &batch[n * unit..(n + 1) * unit],
+            patch_shape,
+            boxes,
+        )?;
+    }
+    Ok(())
+}
+
+/// Average / Hann mode over a batch: [`accumulate`] each patch of `batch` at its location's
+/// corner, in order.
+pub fn accumulate_batch<T: Real>(
+    out: &mut [T],
+    mask: &mut [T],
+    out_shape: [usize; 4],
+    batch: &[T],
+    patch_shape: [usize; 4],
+    locations: &[[usize; 6]],
+    weight: Option<&[T]>,
+) -> Result<()> {
+    let unit = patch_shape.iter().product::<usize>();
+    for (n, loc) in locations.iter().enumerate() {
+        let at = [loc[0], loc[1], loc[2]];
+        let patch = &batch[n * unit..(n + 1) * unit];
+        accumulate(out, mask, out_shape, patch, patch_shape, at, weight)?;
+    }
+    Ok(())
+}
+
 /// `out[:, box] += patch * weight` and `mask[:, box] += weight` (`weight` 1 when `None`, the
 /// average mode), the box starting at `dst`. The product is rounded before the add, as torch does.
 pub fn accumulate<T: Real>(
