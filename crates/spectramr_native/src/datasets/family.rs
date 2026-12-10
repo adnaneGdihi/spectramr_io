@@ -41,6 +41,8 @@ pub trait Family: Send + Sync {
     fn after_heads(&self, _e: &Entry, _item: &mut Item) -> Result<()> {
         Ok(())
     }
+    /// Read access to what a head stage keeps (`plan::heads::bind`); unused by default.
+    fn bind_known(&self, _known: super::super::sample::repetition::Known) {}
 }
 
 /// What a family's Python owner serves that the family does not yet: the plane class, the
