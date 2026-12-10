@@ -1,8 +1,10 @@
 //! Narrow chunks copied together: chunks adjacent along the last axis whose runs are shorter than
 //! a cache line (an M4Raw column chunk `(18, 4, 256, 1)` gives 8-byte runs) are copied as one
 //! group, so each output row takes one contiguous write across the group instead of one strided
-//! 8-byte write per chunk (a line fill per element). Every output byte comes from the same chunk
-//! byte as in the one-chunk copy ([`super::hdf5_runs::copy_box`]); only the write order changes.
+//! 8-byte write per chunk (a line fill per element). A group spans [`WIDE`] bytes of a row, within
+//! [`GROUP_BYTES`], and a group of equal runs moves them at a constant size chosen once per call.
+//! Every output byte comes from the same chunk byte as in the one-chunk copy
+//! ([`super::hdf5_runs::copy_box`]); only the write order changes.
 
 use super::hdf5::Result;
 use super::hdf5_runs::{copy_box, rows};
@@ -65,13 +67,16 @@ pub(super) fn flush_group(
 
 /// Runs at least this many bytes long are copied a chunk at a time.
 pub(super) const LINE: u64 = 64;
+/// Row bytes a group aims to write per output row: wider rows cut the strided line and page
+/// misses (M4Raw volume, 1 thread: 60 to 20 ms on gen9 against one line), wider still spills L2.
+pub(super) const WIDE: u64 = 256;
 /// Decoded bytes a group may hold beside the output.
 pub(super) const GROUP_BYTES: usize = 4 << 20;
 
-/// The chunks a group holds: `LINE` bytes of runs, at most `GROUP_BYTES` of chunks, at least 1.
+/// The chunks a group holds: `WIDE` bytes of runs, at most `GROUP_BYTES` of chunks, at least 1.
 pub(super) fn group_len(run_bytes: u64, chunk_bytes: usize) -> usize {
-    let by_line = LINE.div_ceil(run_bytes.max(1)) as usize;
-    by_line.min(GROUP_BYTES / chunk_bytes.max(1)).max(1)
+    let by_row = WIDE.div_ceil(run_bytes.max(1)) as usize;
+    by_row.min(GROUP_BYTES / chunk_bytes.max(1)).max(1)
 }
 
 /// One decoded chunk of a group: its bytes, and its box's start in the chunk and in the output
@@ -106,14 +111,39 @@ pub(super) fn copy_group(
 ) -> Result<()> {
     let n = dims.len();
     let (s0, t0) = (src_o[n - 1], dst_o[n - 1]);
+    // One run length for the whole group lets the move be a constant size, decided once.
+    let lb = parts[0].ext as usize * es;
+    let uniform = parts.iter().all(|p| p.ext as usize * es == lb);
     rows(dims, src_o, count, dst_o, ext, |w| {
-        for i in 0..w.rows {
-            let (s, t) = (w.s + i * w.s_step - s0, w.t + i * w.t_step - t0);
-            for p in parts {
-                let (a, b) = ((s + p.src_at) as usize * es, (t + p.dst_at) as usize * es);
-                mv(out, p.src, b, a, p.ext as usize * es);
+        let at = [w.s - s0, w.t - t0, w.rows, w.s_step, w.t_step].map(|x| x as usize);
+        match (uniform, lb) {
+            (true, 8) => fixed::<8>(parts, out, es, at),
+            (true, 16) => fixed::<16>(parts, out, es, at),
+            (true, 4) => fixed::<4>(parts, out, es, at),
+            _ => {
+                for i in 0..w.rows {
+                    let (s, t) = (w.s + i * w.s_step - s0, w.t + i * w.t_step - t0);
+                    for p in parts {
+                        let (a, b) = ((s + p.src_at) as usize * es, (t + p.dst_at) as usize * es);
+                        mv(out, p.src, b, a, p.ext as usize * es);
+                    }
+                }
             }
         }
         Ok(())
     })
+}
+
+/// The row loop of [`copy_group`] for parts whose runs are all `L` bytes: the same moves, each a
+/// fixed-size copy.
+#[inline(always)]
+fn fixed<const L: usize>(parts: &[Part<'_>], out: &mut [u8], es: usize, at: [usize; 5]) {
+    let [s, t, rows, ss, ts] = at;
+    for i in 0..rows {
+        let (s, t) = (s + i * ss, t + i * ts);
+        for p in parts {
+            let (a, b) = ((s + p.src_at as usize) * es, (t + p.dst_at as usize) * es);
+            out[b..b + L].copy_from_slice(&p.src[a..a + L]);
+        }
+    }
 }
