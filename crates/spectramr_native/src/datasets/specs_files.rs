@@ -29,7 +29,12 @@ pub const UNIVERSAL_FASTMRI_H5_HEAD: &[Head] = &[Head {
 
 pub const UNIVERSAL_FASTMRI_H5: Spec = Spec {
     name: "universal_fastmri_h5",
-    options: &[opt("coil_maps", Ty::Bool), PRECISION, COMPUTE],
+    options: &[
+        opt("coil_maps", Ty::Bool),
+        opt("domain_mix", Ty::Text),
+        PRECISION,
+        COMPUTE,
+    ],
 };
 
 /// `volume`: `layout` picks the item a member serves (`kinds::VOLUME`).

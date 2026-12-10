@@ -3,7 +3,8 @@
 //!
 //! - Read: `kspace` through `Hdf5Source` with the entry's slice as the selection, so a slice item
 //!   decodes that slice only. A file without `kspace` serves `reconstruction_rss` (else `_esc`) as
-//!   an image; neither raises the owner's ValueError. The owner's unconditional target read is
+//!   an image; neither raises the owner's ValueError. A list mixing the two is refused at build
+//!   unless `domain_mix` is `per_file` (`domain_mix`). The owner's unconditional target read is
 //!   skipped: no item it builds reads it.
 //! - Held dtype (`data/precision.py`): complex as `target`, a trailing (re, im) axis as the
 //!   complex of `as_float`, other floats as `target`, integers kept.
@@ -25,9 +26,10 @@ use super::super::core::select::{out_shape, resolve};
 use super::super::kernels::math::permute::permute_bytes;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
+use super::domain_mix::{DomainMix, FileDomain, check, file_domain};
 use super::family::{Family, Key};
 use super::held::{held, held_kspace};
-use super::index::{Entry, derive_each};
+use super::index::{Entry, map_distinct};
 use super::item::{Item, Link};
 use super::options::Options;
 use super::spacing::inplane_spacing;
@@ -117,17 +119,22 @@ fn selected_shape(
     ))
 }
 
-/// The voxel spacing an entry's item is stamped with, from the file header and the array shape
-/// (no samples read; the file is opened once). A file that cannot be opened derives nothing: its
-/// item raises on read.
-pub fn derive(path: &str, slice: Option<i64>) -> Vec<(String, Meta)> {
+/// What an entry derives at build, with the file opened once and no samples read: the domain its
+/// file serves (`domain_mix`) and its derived values. A file that cannot be opened derives
+/// nothing: its item raises on read.
+pub fn probe(path: &str, slice: Option<i64>) -> (Vec<(String, Meta)>, Option<FileDomain>) {
     let Ok(open) = hdf5::open(path) else {
-        return Vec::new();
+        return (Vec::new(), None);
     };
+    (derive(&open, path, slice), file_domain(&open))
+}
+
+/// The voxel spacing an entry's item is stamped with, from the file header and the array shape.
+fn derive(open: &hdf5::Open, path: &str, slice: Option<i64>) -> Vec<(String, Meta)> {
     let shape = ["kspace", "reconstruction_rss", "reconstruction_esc"]
         .iter()
-        .find_map(|k| selected_shape(&open, path, slice, k));
-    let (Some(mut shape), Ok(Some(xml))) = (shape, header_text(&open)) else {
+        .find_map(|k| selected_shape(open, path, slice, k));
+    let (Some(mut shape), Ok(Some(xml))) = (shape, header_text(open)) else {
         return Vec::new();
     };
     if shape.len() > 2 && shape.last() == Some(&2) {
@@ -218,23 +225,42 @@ pub struct Universal {
     plan: PrecisionPlan,
     /// `kept_measurement`'s maps from the coil-map store (`coil_maps`, given only then).
     maps: bool,
+    /// `domain_mix`, given only when it is `per_file`, so a refusing index keeps its bytes.
+    mix: DomainMix,
 }
 
 impl Family for Universal {
     fn parse(o: &Options<'_>) -> Result<Self> {
         let plan = o.precision()?;
+        let mix = if o.given("domain_mix") {
+            DomainMix::parse(o.text("domain_mix")?)?
+        } else {
+            DomainMix::Refuse
+        };
         Ok(Universal {
             plan,
             maps: o.given("coil_maps") && o.flag("coil_maps")?,
+            mix,
         })
     }
 
     fn derive(&self, entries: &mut [Entry]) -> Result<()> {
-        derive_each(
+        let got = map_distinct(
             entries,
             |e| (e.path.clone(), e.slice.is_some()),
-            |e| derive(&e.path, e.slice),
-        )
+            |e| probe(&e.path, e.slice),
+        )?;
+        let mut domains = Vec::with_capacity(got.len());
+        for (e, (derived, domain)) in entries.iter_mut().zip(got) {
+            e.derived = derived;
+            domains.push(domain);
+        }
+        let files: Vec<_> = entries
+            .iter()
+            .map(|e| e.path.as_str())
+            .zip(domains)
+            .collect();
+        check(self.mix, &files)
     }
 
     fn item(&self, _i: usize, e: &Entry, _key: &Key) -> Result<Item> {
