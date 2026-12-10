@@ -3,7 +3,7 @@
 //! it: ITK's 3x3 inverse (`itk::Matrix::GetInverse`, bitwise, which decides nearest-neighbour ties
 //! on oblique grids) and the orthogonal polar factor `U V^T` of NIfTI's qform (`nifti_qform`).
 
-use super::error::{Error, Result};
+use super::super::core::error::{Error, Result};
 use super::svd_netlib::{A4, axpy, dot, nrm2, rot, rotg, sign};
 pub type M3 = [[f64; 3]; 3];
 
