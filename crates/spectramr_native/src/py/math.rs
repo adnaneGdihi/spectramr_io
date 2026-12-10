@@ -4,11 +4,15 @@
 //! produces, and runs with the GIL released. They exist for the parity tests; production wiring is a later phase.
 
 use super::super::core::dtype::{Sample, as_bytes, as_bytes_mut};
+#[cfg(feature = "parity")]
 use super::super::core::shape::permuted_shape;
 use super::super::kernels::math::crop_or_pad::Plan;
 use super::super::kernels::math::fill::{Fill, fill_for};
 use super::super::kernels::math::gather::gather_bytes;
-use super::super::kernels::math::pad::{PadMode, crop_maps, flip_maps, pad_maps};
+use super::super::kernels::math::pad::{PadMode, pad_maps};
+#[cfg(feature = "parity")]
+use super::super::kernels::math::pad::{crop_maps, flip_maps};
+#[cfg(feature = "parity")]
 use super::super::kernels::math::permute::permute_into;
 use super::super::kernels::math::stack::stack_threads;
 use super::super::kernels::math::stack::{Stacked, stackable};
@@ -50,7 +54,7 @@ fn gather<T: Sample + numpy::Element>(
 
 /// `x[start[0]:start[0]+out.shape[0], ...]` into `out`.
 #[pyfunction]
-#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+#[cfg(feature = "parity")]
 fn crop_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -89,7 +93,7 @@ fn pad_into(
 
 /// `torch.flip(x, axes)` into `out`.
 #[pyfunction]
-#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+#[cfg(feature = "parity")]
 fn flip_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -128,7 +132,7 @@ fn crop_or_pad_into(
 /// `x.permute(perm).contiguous()` into `out`.
 #[pyfunction]
 #[pyo3(name = "permute_into")]
-#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+#[cfg(feature = "parity")]
 fn permute_into_py(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,

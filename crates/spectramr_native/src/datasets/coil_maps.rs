@@ -21,6 +21,7 @@ use super::super::core::error::{Error, Result};
 use super::super::core::geometry::Affine;
 use super::super::core::pt_read::PtTensor;
 use super::super::core::reader::Reader;
+use super::super::core::shape::repr as tuple;
 use super::super::kernels::math::Real;
 use super::super::kernels::math::permute::permute_threads;
 use super::super::sample::array::PlaneElem;
@@ -32,15 +33,6 @@ use num_complex::Complex;
 use std::path::Path;
 
 pub const LINK: &str = "coil_maps";
-
-/// A shape as Python prints a tuple.
-fn tuple(s: &[usize]) -> String {
-    let parts: Vec<String> = s.iter().map(usize::to_string).collect();
-    match parts.len() {
-        1 => format!("({},)", parts[0]),
-        _ => format!("({})", parts.join(", ")),
-    }
-}
 
 /// The file's `maps` for k-space of `expect` `(S, C, H, W)`: whole, or with `slice` that slice of
 /// the file as `(1, C, H, W)` (`expect` then `(1, C, H, W)`).

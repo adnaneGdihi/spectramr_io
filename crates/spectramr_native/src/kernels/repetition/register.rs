@@ -18,7 +18,7 @@ use super::super::shift::centred_freqs;
 use num_complex::Complex;
 
 /// Central slices a group's shifts are estimated on (`REGISTRATION_SLICES`).
-pub const SLICES: usize = 4;
+const SLICES: usize = 4;
 /// Sub-pixel grid of the refinement (`SHIFT_UPSAMPLE`): shifts land on `1/UPSAMPLE` px.
 pub const UPSAMPLE: usize = 50;
 

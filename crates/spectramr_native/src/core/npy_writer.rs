@@ -11,6 +11,7 @@
 use super::dtype::{DType, NPY_CODES};
 use super::error::{Error, Result};
 use super::publish::{BUF, put, write_err};
+use super::shape;
 use super::strided::View;
 use std::io::Write;
 
@@ -34,25 +35,13 @@ pub fn descr(dtype: DType, big: bool) -> Result<String> {
     Ok(format!("{order}{code}"))
 }
 
-/// Python's `repr` of a shape tuple.
-fn shape_repr(shape: &[usize]) -> String {
-    match shape {
-        [] => "()".into(),
-        [n] => format!("({n},)"),
-        _ => {
-            let parts: Vec<String> = shape.iter().map(usize::to_string).collect();
-            format!("({})", parts.join(", "))
-        }
-    }
-}
-
 /// The whole header (magic, version, length, dict, padding, newline) numpy writes.
 pub fn header(dtype: DType, big: bool, fortran: bool, shape: &[usize]) -> Result<Vec<u8>> {
     let mut dict = format!(
         "{{'descr': '{}', 'fortran_order': {}, 'shape': {}, }}",
         descr(dtype, big)?,
         if fortran { "True" } else { "False" },
-        shape_repr(shape)
+        shape::repr(shape)
     );
     let growth = if fortran { shape.last() } else { shape.first() };
     if let Some(n) = growth {
