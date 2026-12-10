@@ -3,6 +3,7 @@
 //! (floats, int lists), which `Options` checks at the read.
 
 use super::super::sample::args::{Opt, Spec, Ty};
+use super::heads::{Fixed, Head};
 use super::options::{COMPUTE, MAYBE_INT, PRECISION, opt, req};
 
 pub const M4RAW_GROUP_OPTIONS: &[Opt] = &[
@@ -40,3 +41,17 @@ pub const M4RAW_GROUP: Spec = Spec {
     name: "m4raw_group",
     options: M4RAW_GROUP_OPTIONS,
 };
+
+/// The `merged` member serves its `n_reps` repetitions stacked along the first axis of `kspace`;
+/// the NEX merge is this head.
+pub const M4RAW_GROUP_HEADS: &[Head] = &[Head {
+    stage: "RepetitionAverage",
+    options: &[],
+    fixed: &[
+        ("mode", Fixed::Text("phase_aligned")),
+        ("key", Fixed::Text("kspace")),
+        ("count", Fixed::Text("n_reps")),
+    ],
+    per_arm: &[],
+    member: Some("merged"),
+}];

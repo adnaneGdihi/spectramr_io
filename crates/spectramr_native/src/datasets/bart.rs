@@ -1,34 +1,37 @@
 //! `BartKspaceDataset` (`bart_dataset.py`), Cartesian: one BART pair per item read whole
 //! (`core::cfl`), permuted into the owner's canonical role order (`canonicalize_bart_array`, its
-//! two refusals), then `input`/`target` (a copy) = `ifft2c` over (readout, phase), RSS over `coil`
-//! (or the magnitude), leading roles folded into channels `(C, H, W, 1)`; `kspace` = the canonical
-//! k-space as `(2L, H, W, 1)` re/im channels; `b1_map` (given `b1_nominal_flip_deg`) =
-//! `arccos(clamp(|S_1| / (2 |S_0| + 1e-8))) / alpha` from the recon's flip 0 and 1 channels (other
-//! leading roles at 0, the owner's `[0]`). Dtypes are the owner's: complex64 held as the plan holds
-//! it, the recon in that precision, every key `as_float`. The radial recon is the source
-//! `bart_kspace_radial` (`bart_radial`). Equivalence: `kspace` bitwise; the recon and `b1_map`
-//! allclose (FFT; measured in `test_bart.py`); bitwise across thread counts. Peak memory: three
+//! two refusals). The family serves `input` as complex k-space `(coil, H, W, L)` (coil 1 when the
+//! role is absent; `L` the other leading roles in canonical order) and `kspace` = the canonical
+//! k-space as `(2L', H, W, 1)` re/im channels. The row's heads (`specs_files::BART_KSPACE_HEAD`)
+//! make the recon: `ifft2c` over (readout, phase) and the coil RSS on the coil stage, `L` to
+//! channels `(L, H, W, 1)`, and `DoubleAngleB1` (given `b1_nominal_flip_deg`) from the flip
+//! layout this family stamps. `after_heads` casts every real key `as_float` and serves `target`
+//! as a copy of `input`, as the owner does. Dtypes are the owner's: complex64 held as the plan
+//! holds it, the recon in that precision. The radial recon is the source `bart_kspace_radial`
+//! (`bart_radial`).
+//!
+//! Equivalence: `kspace` bitwise; the recon and `b1_map` allclose (FFT; measured in
+//! `test_bart.py`); bitwise across thread counts. Without a coil role the recon is a one-coil RSS
+//! `sqrt(re^2 + im^2)`, within about one ulp of the owner's `abs` (hypot). Peak memory: two
 //! complex arrays of the payload's size plus the outputs.
 
-use super::super::coils::kspace::coil_rss;
 use super::super::core::cfl::Cfl;
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
-use super::super::kernels::fft::{Dir, FftReal, fft2c};
 use super::super::kernels::math::Real;
-use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::permute::permute_threads;
 use super::super::sample::array::PlaneElem;
 use super::super::sample::layout::complex_to_channel_stacked;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::pyrepr;
-use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Subject};
+use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
 use super::family::{Family, Key};
 use super::held::held;
 use super::index::Entry;
 use super::item::Item;
 use super::options::Options;
+use super::specs_files::BART_FLIP_LAYOUT;
 use super::steps::read_file;
 use num_complex::Complex;
 
@@ -38,21 +41,6 @@ pub const ROLES: [&str; 11] = [
     "coil", "echo", "flip", "frame", "repetition", "slice", "map", "readout", "phase", "phase2",
     "spoke",
 ];
-
-/// Real types the recon runs in.
-pub trait Precision: FftReal + PlaneElem {
-    fn acos(self) -> Self;
-}
-impl Precision for f32 {
-    fn acos(self) -> f32 {
-        f32::acos(self)
-    }
-}
-impl Precision for f64 {
-    fn acos(self) -> f64 {
-        f64::acos(self)
-    }
-}
 
 pub struct Bart {
     /// `(role, BART dim)` of the declared roles, in canonical order.
@@ -156,6 +144,22 @@ impl Family for Bart {
     fn item(&self, _i: usize, e: &Entry, _key: &Key) -> Result<Item> {
         self.item_threads(&e.path, scoped_par::threads()?)
     }
+
+    /// The owner's `as_float` on the recon keys, then `target` as a copy of `input`.
+    fn after_heads(&self, _e: &Entry, it: &mut Item) -> Result<()> {
+        for key in ["input", "b1_map"] {
+            if !it.subject.contains(key) {
+                continue;
+            }
+            let image = it.subject.image_mut(key)?;
+            let a = image.take_data()?;
+            let to = self.plan.as_float(a.dtype())?;
+            image.replace_data(held(a, to)?)?;
+        }
+        let target = it.subject.image("input")?.clone();
+        it.subject.insert("target".to_owned(), Slot::Image(target));
+        Ok(())
+    }
 }
 
 impl Bart {
@@ -176,110 +180,74 @@ impl Bart {
         self.roles.iter().position(|&(r, _)| r == role)
     }
 
-    fn image<T: PlaneElem>(&self, shape: &[usize], v: Vec<T>) -> Result<Slot<'static>> {
-        let a = Array::owned(shape, v)?;
-        let to = self.plan.as_float(a.dtype())?;
-        Ok(Slot::Image(Image::new(
-            held(a, to)?,
-            None,
-            Kind::Scalar,
-            Domain::Image,
-        )?))
-    }
-
-    fn serve<T: Precision>(&self, k: Vec<Complex<T>>, shape: &[usize], t: usize) -> Result<Item>
+    fn serve<T: Real + PlaneElem>(
+        &self,
+        k: Vec<Complex<T>>,
+        shape: &[usize],
+        t: usize,
+    ) -> Result<Item>
     where
-        Complex<T>: Elem<R = T> + PlaneElem,
+        Complex<T>: PlaneElem,
     {
         let n = shape.len();
         let (r, p) = (self.at("readout"), self.at("phase"));
         let (r, p) = (r.unwrap_or(0), p.unwrap_or(0));
-        let others: Vec<usize> = (0..n).filter(|&a| a != r && a != p).collect();
-        let mut perm = others.clone();
+        let coil = self.at("coil");
+        let lead: Vec<usize> = (0..n)
+            .filter(|&a| a != r && a != p && Some(a) != coil)
+            .collect();
+        // The coil stage's `(C, H, W, D)`: coil first, the other leading roles innermost.
+        let mut perm: Vec<usize> = coil.into_iter().collect();
         perm.extend([r, p]);
-        let (h, w) = (shape[r], shape[p]);
-        let hw = h * w;
-        let mut img = vec![Complex::new(T::ZERO, T::ZERO); k.len()];
-        permute_threads(&k, shape, &perm, &mut img, t)?;
-        fft2c(&mut img, (h, w, 1), Dir::Inverse, t)?;
-        // Coil is the first canonical role, so it leads the recon's axes when present.
-        let mag: Vec<T> = match self.at("coil") {
-            Some(_) => coil_rss(&img, shape[0], T::ZERO, t)?,
-            None => img.iter().map(|z| z.magnitude()).collect(),
-        };
-        drop(img);
-        let channels = mag.len() / hw.max(1);
-        let b1 = self.b1(&mag, shape, &others, hw)?;
+        perm.extend(&lead);
+        let c = coil.map_or(1, |a| shape[a]);
+        let d = lead.iter().map(|&a| shape[a]).product::<usize>();
+        let mut coils = vec![Complex::new(T::ZERO, T::ZERO); k.len()];
+        permute_threads(&k, shape, &perm, &mut coils, t)?;
+        let input = Image::new(
+            Array::owned(&[c, shape[r], shape[p], d], coils)?,
+            None,
+            Kind::Scalar,
+            Domain::KSpace,
+        )?;
         let (kh, kw) = (shape[n - 2], shape[n - 1]);
-        let lead = k.len() / (kh * kw).max(1);
+        let planes = k.len() / (kh * kw).max(1);
         let mut ks = vec![T::ZERO; 2 * k.len()];
-        complex_to_channel_stacked(&k, &[lead, kh, kw], 0, &mut ks)?;
-        let one = [channels, h, w, 1];
+        complex_to_channel_stacked(&k, &[planes, kh, kw], 0, &mut ks)?;
+        let ks = Array::owned(&[2 * planes, kh, kw, 1], ks)?;
+        let to = self.plan.as_float(ks.dtype())?;
+        let ks = held(ks, to)?;
         let mut slots = vec![
-            ("input".to_owned(), self.image(&one, mag.clone())?),
-            ("target".to_owned(), self.image(&one, mag)?),
-            ("kspace".to_owned(), self.image(&[2 * lead, kh, kw, 1], ks)?),
+            ("input".to_owned(), Slot::Image(input)),
+            (
+                "kspace".to_owned(),
+                Slot::Image(Image::new(ks, None, Kind::Scalar, Domain::Image)?),
+            ),
         ];
-        if let Some(b1) = b1 {
-            slots.push(("b1_map".to_owned(), self.image(&[1, h, w, 1], b1)?));
+        if let Some(layout) = self.flip_layout(shape, &lead) {
+            slots.push((BART_FLIP_LAYOUT.to_owned(), Slot::Meta(layout)));
         }
-        let order = slots.iter().map(|(k, _)| k.clone()).collect();
         Ok(Item {
             subject: Subject::new(slots)?,
             links: Vec::new(),
-            order,
+            order: ["input", "target", "kspace"].map(str::to_owned).to_vec(),
             plain: Vec::new(),
             notes: Vec::new(),
         })
     }
 
-    /// `_b1_map_from_dam` from the recon magnitudes `(leading..., H, W)` (coil reduced).
-    fn b1<T: Precision>(
-        &self,
-        mag: &[T],
-        shape: &[usize],
-        others: &[usize],
-        hw: usize,
-    ) -> Result<Option<Vec<T>>> {
-        let (Some(deg), Some(f)) = (self.flip_deg, self.at("flip")) else {
-            return Ok(None);
+    /// `[flip count, channel stride]` of the recon's channels for `DoubleAngleB1`: the stride is
+    /// the product of the leading roles after `flip` (the owner's `[0]` on the others).
+    fn flip_layout(&self, shape: &[usize], lead: &[usize]) -> Option<Meta> {
+        let (Some(_), Some(f)) = (self.flip_deg, self.at("flip")) else {
+            return None;
         };
-        if shape[f] < 2 {
-            return Err(Error::Value(format!(
-                "bart.b1_from_dam requires >= 2 flip measurements; got {} along the 'flip' axis.",
-                shape[f]
-            )));
-        }
-        let coil = self.at("coil");
-        let after = others
+        let stride = lead
             .iter()
-            .skip_while(|&&a| a != f)
-            .skip(1)
-            .filter(|&&a| Some(a) != coil);
-        let stride = after.map(|&a| shape[a]).product::<usize>() * hw;
-        let (s1, s2) = (&mag[..hw], &mag[stride..stride + hw]);
-        let alpha = <T as Real>::from_f64(deg.to_radians());
-        let (two, eps, one) = (
-            <T as Real>::from_f64(2.0),
-            <T as Real>::from_f64(1e-8),
-            <T as Real>::from_f64(1.0),
-        );
-        Ok(Some(
-            s1.iter()
-                .zip(s2)
-                .map(|(&a, &b)| {
-                    let q = b / (two * a + eps);
-                    // torch's clamp: NaN passes through.
-                    let q = if q < T::ZERO - one {
-                        T::ZERO - one
-                    } else if q > one {
-                        one
-                    } else {
-                        q
-                    };
-                    q.acos() / alpha
-                })
-                .collect(),
-        ))
+            .filter(|&&a| a > f)
+            .map(|&a| shape[a])
+            .product::<usize>();
+        let int = |v: usize| Meta::Int(i64::try_from(v).unwrap_or(i64::MAX));
+        Some(Meta::List(vec![int(shape[f]), int(stride)]))
     }
 }

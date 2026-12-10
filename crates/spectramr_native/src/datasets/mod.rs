@@ -14,18 +14,21 @@
 //! - `kspace_h5`, `held`, `spacing`: `UniversalMRIDataset` on `fastmri_h5` (family A);
 //!   `nifti_volume`: the same class on `nifti` (the `nifti` and `nifti_paired` routes);
 //!   `nifti_shapes`: the image shapes of `OracleBssfpDataset` and `FMRIBoldSeriesDataset`.
-//! - `m4raw`, `m4raw_target`, `nex`: `M4RawRepetitionDataset`'s single-contrast route (family B);
+//! - `m4raw`, `m4raw_target`, `m4raw_memo`: `M4RawRepetitionDataset`'s single-contrast route
+//!   (family B; the repetition arithmetic is `kernels::repetition`);
 //!   `read_layout`: the storage layout of the files an entry reads, for `plan::read_plan`.
-//! - `burgers`, `darcy` (`grf`, `pde_item`): `BurgersDataset`, `DarcyDataset` (family F, no file).
-//! - `flow` (`flow_phantom`, `flow_mask`): `FlowSyntheticDataset` (family F, no file);
-//!   `synthetic`: the instantiator's in-memory smoke-test subjects (family F, no file).
+//! - `burgers`, `darcy` (`pde_item`): `BurgersDataset`, `DarcyDataset` (family F, no file).
+//! - `flow`: `FlowSyntheticDataset` (family F, no file); `synthetic`: the instantiator's
+//!   in-memory smoke-test subjects (family F, no file). The generators' field and solve arithmetic
+//!   is `kernels::synth`'s and the k-t mask `masks::kt`'s.
 //! - `bart`: `BartKspaceDataset`'s Cartesian route on `core::cfl` (family G); `bart_radial`: its
 //!   radial route, one `(file, slice, repetition)` block, its recon heads; `ismrmrd`:
 //!   `IsmrmrdKspaceDataset`'s reads on `core::ismrmrd`, its recon a head (family G).
 //! - `fmri_volume`, `cine`: `FMRIVolumeDataset` and `CineMRIDataset` (family D);
 //!   `unpaired`: `UnpairedDomainDataset` (family C, a keyed B draw over row 5's read).
 //! - `slice_npy`, `png_pair`: `SliceDataset` and `PngPairedDataset` (family C);
-//!   `kspace_volume`: the reads and NEX merge of `load_kspace_volume` (family B).
+//!   `kspace_volume`: the reads of `load_kspace_volume` (family B; its NEX merge is the head stage
+//!   `RepetitionAverage`).
 //!
 //! File decoding goes through the `core` readers with the entry's selection; nothing here
 //! decodes a format.
@@ -40,10 +43,7 @@ pub mod coil_maps;
 pub mod darcy;
 pub mod family;
 pub mod flow;
-pub mod flow_mask;
-pub mod flow_phantom;
 pub mod fmri_volume;
-pub mod grf;
 pub mod heads;
 pub mod held;
 pub mod index;
@@ -55,8 +55,8 @@ pub mod kspace_volume;
 pub mod m4raw;
 pub mod m4raw_cross;
 pub mod m4raw_draw;
+pub mod m4raw_memo;
 pub mod m4raw_nullspace;
-pub mod m4raw_registration;
 pub mod m4raw_rep_triplet;
 pub mod m4raw_split;
 pub mod m4raw_stores;
@@ -64,7 +64,6 @@ pub mod m4raw_target;
 pub mod m4raw_triplet;
 pub mod m4raw_vendor;
 pub mod meta_task;
-pub mod nex;
 pub mod nifti_shapes;
 pub mod nifti_volume;
 pub mod options;
@@ -84,12 +83,15 @@ pub mod specs_synth;
 pub mod steps;
 pub mod synthetic;
 pub mod universal_dicom;
+pub mod universal_image;
 pub mod unpaired;
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_bart;
+#[cfg(test)]
+mod tests_bart_heads;
 #[cfg(test)]
 mod tests_cine;
 #[cfg(test)]
@@ -103,6 +105,8 @@ mod tests_heads;
 #[cfg(test)]
 mod tests_heads_faults;
 #[cfg(test)]
+mod tests_heads_member;
+#[cfg(test)]
 mod tests_ismrmrd;
 #[cfg(test)]
 mod tests_kinds;
@@ -110,8 +114,6 @@ mod tests_kinds;
 mod tests_kinds_table;
 #[cfg(test)]
 mod tests_m4raw_memo;
-#[cfg(test)]
-mod tests_m4raw_registration;
 #[cfg(test)]
 mod tests_m4raw_skip;
 #[cfg(test)]

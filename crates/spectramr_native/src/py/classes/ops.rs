@@ -21,6 +21,7 @@ pub fn clone_tensor<'py>(x: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
 
 /// The affine with its origin moved to voxel `v`: crop passes `ini`, pad `-pad_ini`.
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn plane_affine_shift<'py>(
     affine: PyReadonlyArray2<'py, f64>,
     v: [i64; 3],
@@ -30,6 +31,7 @@ fn plane_affine_shift<'py>(
     PyArray2::from_vec2(affine.py(), &rows).map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
+#[cfg(feature = "parity")]
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(plane_affine_shift, m)?)
 }

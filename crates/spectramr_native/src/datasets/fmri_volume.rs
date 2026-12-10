@@ -5,10 +5,12 @@
 //! same tensor), any other rank as it is. The item is the owner's plain dict: `image` (a tensor),
 //! then the entry's stamps (`source_path`, `tr`, `phase_encode_axis`).
 //!
-//! `_center_fit` puts the odd voxel after the kept window on both crop and pad (start
-//! `(src - dst) // 2`, pad `(dst - src) // 2`), not `CropOrPad`'s before it, so its per-axis maps
-//! are built here and run through `kernels::math::gather`. The fit runs after the cast: a cast is
-//! elementwise and maps zero to `+0`, so the bytes are the owner's fit-then-cast.
+//! `_center_fit` is not done here: the source's `sources!` row declares `CentredFit` as its head
+//! stage (`specs_files::FMRI_VOLUME_HEAD`), which the item path runs on the served `image`. The
+//! fit is per axis, so fitting the frames-first array to the permuted `target_shape` is the
+//! owner's fit before the permutation, and it runs after the cast: a cast is elementwise and maps
+//! zero to `+0`, so the bytes are the owner's fit-then-cast. The source keeps refusing a
+//! `target_shape` on a volume of another rank.
 //!
 //! `CorticalSurfaceDataset` (`cortical_surface_dataset.py`) is this family over the owner's
 //! default options with a `grid` link: the `.npy` flattening grid companion, read `.astype(float32)`
@@ -20,10 +22,7 @@
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
-use super::super::core::half::F16;
 use super::super::core::npy::Npy;
-use super::super::kernels::math::gather::gather_threads;
-use super::super::kernels::math::pad::centred_fit_map;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Entry as Slot, Subject};
 use super::family::{Family, Key};
@@ -36,43 +35,8 @@ use super::steps::{read_file, stamp};
 
 pub struct FmriVolume {
     plan: PrecisionPlan,
-    /// `target_shape` in the owner's axis order, when given.
-    fit: Option<Vec<usize>>,
-}
-
-/// `x` fitted to `shape` along each axis (zeros where padded), on one thread.
-fn center_fit(x: &Array<'static>, shape: &[usize]) -> Result<Array<'static>> {
-    let maps: Vec<Vec<isize>> = x
-        .shape()
-        .iter()
-        .zip(shape)
-        .map(|(&s, &d)| centred_fit_map(s, d))
-        .collect();
-    let mut out = Array::zeros_of(x.dtype(), shape)?;
-    macro_rules! go {
-        ($T:ty, $zero:expr) => {
-            gather_threads(
-                x.view::<$T>()?,
-                x.shape(),
-                &maps,
-                $zero,
-                out.view_mut::<$T>()?,
-                1,
-            )?
-        };
-    }
-    match x.dtype() {
-        DType::F16 => go!(F16, F16::ZERO),
-        DType::F32 => go!(f32, 0.0),
-        DType::F64 => go!(f64, 0.0),
-        d => {
-            return Err(Error::Type(format!(
-                "FMRIVolumeDataset fits no {} array",
-                d.name()
-            )));
-        }
-    }
-    Ok(out)
+    /// Whether `target_shape` is given (its head stage fits the item).
+    fit: bool,
 }
 
 impl FmriVolume {
@@ -88,22 +52,14 @@ impl FmriVolume {
             (_, true) => (0..n).rev().collect(),
             (_, false) => (0..n).collect(),
         };
-        let Some(fit) = &self.fit else {
-            return held_permuted(a, via, to, &perm);
-        };
-        if n != 4 {
+        if self.fit && n != 4 {
             return Err(Error::Unsupported(format!(
                 "plane FMRIVolumeDataset: target_shape on a {n}-D volume ({path:?}) is not \
                  served (the owner's _center_fit broadcasts it or raises); see the port \
                  table in native/README.md."
             )));
         }
-        let mut shape = fit.clone();
-        if fortran {
-            shape.reverse();
-        }
-        let x = held_permuted(a, via, to, &[0, 1, 2, 3])?;
-        held_permuted(center_fit(&x, &shape)?, None, to, &perm)
+        held_permuted(a, via, to, &perm)
     }
 }
 
@@ -117,9 +73,9 @@ impl Family for FmriVolume {
                      {v:?}"
                 )));
             }
-            Some(v.into_iter().map(|d| d as usize).collect())
+            true
         } else {
-            None
+            false
         };
         Ok(FmriVolume {
             plan: o.precision()?,

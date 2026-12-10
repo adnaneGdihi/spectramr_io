@@ -19,6 +19,7 @@ const HEADS: &[Head] = &[Head {
     fixed: &[],
     options: &[("masked", "znorm_masked")],
     per_arm: &["include", "exclude"],
+    member: None,
 }];
 
 fn item() -> Item {
@@ -154,6 +155,7 @@ fn every_row_is_served_and_reads_its_per_arm_options_and_planted_rows_are_not() 
                 fixed: &[],
                 options: &[],
                 per_arm: &[],
+                member: None,
             }],
             "head stage \"NoSuchStage\": no stage serves that name",
         ),
@@ -163,6 +165,7 @@ fn every_row_is_served_and_reads_its_per_arm_options_and_planted_rows_are_not() 
                 fixed: &[],
                 options: &[],
                 per_arm: &["sensitivity_key"],
+                member: None,
             }],
             "lists per-arm option \"sensitivity_key\", which the stage does not read",
         ),
@@ -172,6 +175,7 @@ fn every_row_is_served_and_reads_its_per_arm_options_and_planted_rows_are_not() 
                 fixed: &[],
                 options: &[],
                 per_arm: &["masks"],
+                member: None,
             }],
             "lists per-arm option \"masks\", a resource a call carries",
         ),

@@ -23,6 +23,7 @@ pub const UNIVERSAL_FASTMRI_H5_HEAD: &[Head] = &[Head {
         ("precision", Fixed::Text("plan")),
     ],
     per_arm: &["method", "combine", "domain", "channels", "pairing"],
+    member: None,
 }];
 
 pub const UNIVERSAL_FASTMRI_H5: Spec = Spec {
@@ -74,6 +75,54 @@ pub const CINE: Spec = Spec {
     ],
 };
 
+/// The field `bart_kspace` stamps for `DoubleAngleB1`: `[flip count, flip channel stride]`.
+pub const BART_FLIP_LAYOUT: &str = "bart_flip_layout";
+
+/// `BartKspaceDataset`'s Cartesian recon: the coil stage's raw image-domain RSS of `input`
+/// `(coil, H, W, L)` (kept uncast, so the B1 map reads the recon's precision), the `L` leading
+/// roles moved to channels, then the double-angle B1 map from flips 0 and 1.
+pub const BART_KSPACE_HEAD: &[Head] = &[
+    Head {
+        stage: "CoilCombineTransform",
+        options: &[("precision_mode", "precision"), ("compute", "compute")],
+        fixed: &[
+            ("keys", Fixed::Texts(&["input"])),
+            ("image_key", Fixed::Text("image")),
+            ("real_input", Fixed::Text("odd_channels_are_magnitudes")),
+            ("mount", Fixed::Text("head")),
+            ("precision", Fixed::Text("plan")),
+            ("method", Fixed::Text("composable")),
+            ("combine", Fixed::Text("rss")),
+            ("domain", Fixed::Text("image")),
+            ("channels", Fixed::Text("complex")),
+            ("pairing", Fixed::Text("slice_interleave")),
+        ],
+        per_arm: &[],
+        member: None,
+    },
+    Head {
+        stage: "SlabToChannel",
+        options: &[],
+        fixed: &[
+            ("include", Fixed::Texts(&["input"])),
+            ("flatten_when", Fixed::Text("depth_above_one")),
+        ],
+        per_arm: &[],
+        member: None,
+    },
+    Head {
+        stage: "DoubleAngleB1",
+        options: &[("flip_deg", "b1_nominal_flip_deg")],
+        fixed: &[
+            ("key", Fixed::Text("input")),
+            ("output", Fixed::Text("b1_map")),
+            ("layout", Fixed::Text(BART_FLIP_LAYOUT)),
+        ],
+        per_arm: &[],
+        member: None,
+    },
+];
+
 pub const BART_KSPACE: Spec = Spec {
     name: "bart_kspace",
     options: &[
@@ -109,6 +158,7 @@ pub const BART_KSPACE_RADIAL_HEAD: &[Head] = &[
             ("kbwidth", Fixed::Float(2.34)),
         ],
         per_arm: &["density_compensation"],
+        member: None,
     },
     Head {
         stage: "B0FromEcho",
@@ -119,6 +169,7 @@ pub const BART_KSPACE_RADIAL_HEAD: &[Head] = &[
             ("layout_key", Fixed::Text("bart_layout")),
         ],
         per_arm: &["delta_te"],
+        member: None,
     },
     Head {
         stage: "CoilCombineTransform",
@@ -134,6 +185,7 @@ pub const BART_KSPACE_RADIAL_HEAD: &[Head] = &[
             ("layout_key", Fixed::Text("bart_layout")),
         ],
         per_arm: &[],
+        member: None,
     },
 ];
 
@@ -157,6 +209,7 @@ pub const ISMRMRD_HEAD: &[Head] = &[
             ("kbwidth", Fixed::Float(2.34)),
         ],
         per_arm: &["density_compensation", "trajectory_scale"],
+        member: None,
     },
     Head {
         stage: "CoilCombineTransform",
@@ -171,6 +224,7 @@ pub const ISMRMRD_HEAD: &[Head] = &[
             ("pairing", Fixed::Text("slice_interleave")),
         ],
         per_arm: &[],
+        member: None,
     },
 ];
 
@@ -210,6 +264,18 @@ pub const META_EVAL_CLEAN_REFS: Spec = Spec {
     options: &[],
 };
 
+/// `_center_fit`: `target_shape` is in the owner's `(T, H, W, D)` order, the item frames first.
+pub const FMRI_VOLUME_HEAD: &[Head] = &[Head {
+    stage: "CentredFit",
+    options: &[("shape", "target_shape")],
+    fixed: &[
+        ("key", Fixed::Text("image")),
+        ("order", Fixed::Ints(&[3, 0, 1, 2])),
+    ],
+    per_arm: &[],
+    member: None,
+}];
+
 /// `load_grayscale_png`'s `/ 255` into the plan's float, on every role including the lesion map.
 pub const PNG_PAIRED_HEAD: &[Head] = &[Head {
     stage: "FixedScale",
@@ -219,6 +285,7 @@ pub const PNG_PAIRED_HEAD: &[Head] = &[Head {
         ("divisor", Fixed::Float(255.0)),
     ],
     per_arm: &[],
+    member: None,
 }];
 
 /// The maps min-max scaled when `units` is `normalized`, then `target` as the maps concatenated.
@@ -228,11 +295,13 @@ pub const QUANTITATIVE_HEAD: &[Head] = &[
         options: &[("keys", "target_maps"), ("units", "units")],
         fixed: &[],
         per_arm: &[],
+        member: None,
     },
     Head {
         stage: "ConcatRole",
         options: &[("keys", "target_maps")],
         fixed: &[("into", Fixed::Text("target"))],
         per_arm: &[],
+        member: None,
     },
 ];

@@ -58,6 +58,7 @@ macro_rules! planes_of {
         }
     }};
 }
+#[cfg(feature = "parity")]
 pub(super) use planes_of;
 
 /// Writable coil data of `out` as [`PlanesMut`].
@@ -74,12 +75,14 @@ macro_rules! planes_mut_of {
         }
     }};
 }
+#[cfg(feature = "parity")]
 pub(super) use planes_mut_of;
 
 /// Hermitian eigendecomposition of `a` `(..., n, n)` complex128 (lower triangle read) into `w`
 /// `(..., n)` float64 ascending and `v` `(..., n, n)` complex128 (eigenvectors as columns).
 #[pyfunction]
 #[pyo3(signature = (a, w, v, threads=None))]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn eigh_into(
     py: Python<'_>,
     a: PyReadonlyArrayDyn<'_, C64>,
@@ -153,6 +156,7 @@ where
 #[pyfunction]
 #[pyo3(signature = (x, out, cols=None, mask=None, pooled=false, threads=None))]
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn coil_gram_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -235,6 +239,7 @@ fn coil_mix_into(
 /// `(condition, kept)`.
 #[pyfunction]
 #[pyo3(signature = (cov, whiten, unwhiten, keep=None, max_condition=1e6))]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn zca_whitener_into(
     py: Python<'_>,
     cov: &Bound<'_, PyAny>,
@@ -302,8 +307,12 @@ fn narrow(o: &mut PyReadwriteArrayDyn<'_, Complex<f32>>, src: &[C64], n: usize) 
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(eigh_into, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(coil_gram_into, m)?)?;
     m.add_function(wrap_pyfunction!(coil_mix_into, m)?)?;
-    m.add_function(wrap_pyfunction!(zca_whitener_into, m)?)
+    #[cfg(feature = "parity")]
+    m.add_function(wrap_pyfunction!(zca_whitener_into, m)?)?;
+    Ok(())
 }

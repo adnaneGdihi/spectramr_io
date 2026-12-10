@@ -28,6 +28,16 @@ gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two la
 - `src/py/` (cargo feature `python`, on by default): the PyO3 layer. `read.rs` converts the
   selector, releases the GIL, maps `core::error::Error` to the Python exception and turns `Attrs`
   into a dict for every reader; each `read_*` function is a shim over it.
+- **Parity-only bindings** (cargo feature `parity`, off by default): bindings that only the tests
+  call, absent from the production wheel (`make -C native build`, `pip install ./native`). These are
+  every binding of `py/coils.rs`, `coils_maps.rs`, `kernels_resample.rs`, `linalg_inv.rs`,
+  `masks.rs`, `masks_rep.rs`, `masks_traj.rs` and `refusal.rs`, plus each registration marked
+  `#[cfg(feature = "parity")]` in the other `py/` files. Several functions this README documents
+  below are among them (the masks, coil, resample, select, norm, `fftc_*` and `stream_fill_*`
+  bindings), so they are test API, not production API. The list is read from the source by
+  `tests/architecture/test_parity_bindings_unreferenced.py::parity_bindings()`, which also fails
+  when `src/spectramr`, `scripts/` or `profile/` names one. `make -C native develop` builds with
+  the feature; `NATIVE_PARITY=` builds the production export list.
 
 ## Rules the code follows
 
@@ -1724,7 +1734,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 
 | # | dataset | file | fam | formats | item contract | pairing | status |
 |---|---|---|---|---|---|---|---|
-| 1 | BartKspaceDataset | bart_dataset.py:120 | G | `.cfl`/`.hdr` | file: `input`/`target` recon (C,H,W,1), `kspace` re/im (2L,H,W,1), opt. `b0_map`/`b1_map` | target = input (copy) | **ported** for `sampling: cartesian` (`datasets/bart.rs`, family `bart_kspace`, on `core::cfl`, `kernels::fft::fft2c`, `reduce::rss_threads`): the owner's canonical permute and its two refusals, the RSS recon, re/im k-space, the double-angle `b1_map`; `kspace` bitwise, recon and `b1_map` allclose (recon against a float64 scalar reference: 5.5e-7 at max 10.3, float32; against the owner: bound 1e-5 x max, `b1_map` 1e-3 absolute, `plane/datasets/test_bart.py`); a non-Cartesian `sampling` is planned (its NUFFT adjoint, `b0_from_echo`'s radial coil images: the library has no non-uniform FFT) and refused by name; inert knobs refused by `plane_spec/bart_options.py` (`b0_from_echo` or a trajectory/density option on Cartesian, `delta_te` without `b0_from_echo`, `b1_nominal_flip_deg` without `b1_from_dam`) |
+| 1 | BartKspaceDataset | bart_dataset.py:120 | G | `.cfl`/`.hdr` | file: `input`/`target` recon (C,H,W,1), `kspace` re/im (2L,H,W,1), opt. `b0_map`/`b1_map` | target = input (copy) | **ported** for `sampling: cartesian` (`datasets/bart.rs`, family `bart_kspace`, on `core::cfl`): the owner's canonical permute and its two refusals and re/im k-space in the family; the RSS recon on the head stages `CoilCombineTransform` (head mount) and `SlabToChannel`, the double-angle `b1_map` on the head stage `DoubleAngleB1` (M8c); `kspace` bitwise, recon and `b1_map` allclose (recon against a float64 scalar reference: 5.5e-7 at max 10.3, float32; against the owner: bound 1e-5 x max, `b1_map` 1e-3 absolute, `plane/datasets/test_bart.py`); a non-Cartesian `sampling` is planned (its NUFFT adjoint, `b0_from_echo`'s radial coil images: the library has no non-uniform FFT) and refused by name; inert knobs refused by `plane_spec/bart_options.py` (`b0_from_echo` or a trajectory/density option on Cartesian, `delta_te` without `b0_from_echo`, `b1_nominal_flip_deg` without `b1_from_dam`) |
 | 2 | BidsPairedDataset | bids_paired_dataset.py:144 | C | NIfTI | pair: `input` LF, `target` HF (1,X,Y,Z), `subject_id`, `contrast` | BIDS (subject, suffix) across fields | **ported** (`datasets/nifti_volume.rs`, family `bids_paired`), below; every option served; a non-NIfTI file raises by name |
 | 3 | CineMRIDataset | cine_dataset.py:119 | D | NIfTI, npy, pt | file: frames in channels (T,·,·,·), `frame_order`, `n_frames` | sibling by suffix, or self | **ported** (`datasets/cine.rs`, family `cine`): NIfTI through row 2's read (`read_raw`, cast as it is permuted by `held_permuted`), `.npy`, a top-level `.pt` tensor; every option served, derived by `cine_options` (shell and spec); another suffix raises the owner's `ValueError` |
 | 4 | ContrastAwareSubjectBuilder | contrast_aware.py:67 | C | via IO strategy | builder of #5, #38 | record paths, swap | **ported** in #5 and #38: its `build` is their families' item (`contrast_aware_paired`, `unpaired_domain`); its `detect_contrast` runs at construction in the plane shell; no other caller |
@@ -1733,7 +1743,7 @@ generators; **G** other k-space formats (BART, ISMRMRD); **H** index, split, sta
 | 7 | CorticalSurfaceDataset | cortical_surface_dataset.py:64 | D | npy, GIFTI/CIFTI/curv | #12 dict + flatten grid | sibling grid file | **ported** as a configuration of row 12's family `fmri_volume` (no family of its own; shell `plane/datasets/cortical_surface.py`): a `.npy` grid companion is a `grid` link, read `.astype(float32)` and served as `_cortex_flatten_grid_override`; a GIFTI, CIFTI or FreeSurfer companion raises `NotImplementedError` by name at construction (no Rust reader; planned: readers under `core/` behind `reader::Reader`); no route, so no spec derivation |
 | 8 | FieldRefDataset | field_ref_dataset.py:79 | D | NIfTI | file: `input`/`target` anatomy, `b0_map`, `b1_map` | shared field maps | **ported** (`datasets/nifti_volume.rs`, family `field_ref`, row 2's), below; every option served; a non-NIfTI file raises by name |
 | 9 | FlowSample | flow_sample.py:24 | F | — | TypedDict of #10 | — | Python by design: a type declaration, no code runs per item |
-| 10 | FlowSyntheticDataset | flow_synthetic_dataset.py:35 | F | synthetic | readout slice: `input`/`target` c64 (C,E,T,H,W), `mask`, `coil_maps`, `velocity` | input = target * mask | **ported** (`datasets/flow.rs`, `flow_phantom.rs`, `flow_mask.rs`): the owner's `SeedPlan` seeds per (split, subject) and (split, slice) recorded per entry, Philox draws; distribution-equal (KS); from injected owner draws every key <= 8 eps32 x max (measured 1.3), mask and boolean planes exact; the creator's four refusals and the options are `plane_spec/family_options.py`'s (`flow_synthetic_split`), so they arrive at spec time |
+| 10 | FlowSyntheticDataset | flow_synthetic_dataset.py:35 | F | synthetic | readout slice: `input`/`target` c64 (C,E,T,H,W), `mask`, `coil_maps`, `velocity` | input = target * mask | **ported** (`datasets/flow.rs` over `kernels/synth/flow_phantom.rs` and `masks/kt.rs`): the owner's `SeedPlan` seeds per (split, subject) and (split, slice) recorded per entry, Philox draws; distribution-equal (KS); from injected owner draws every key <= 8 eps32 x max (measured 1.3), mask and boolean planes exact; the creator's four refusals and the options are `plane_spec/family_options.py`'s (`flow_synthetic_split`), so they arrive at spec time |
 | 11 | FMRIBoldSeriesDataset | fmri_bold_series_dataset.py:38 | D | NIfTI, npy | file: `input`/`target` (T,H,W,D), `tr`, `phase_encode_axis` | sibling by suffix | **ported** (`datasets/nifti_shapes.rs`, family `fmri_bold_series`, on row 2's `NiftiImages`); every constructor option served; the owner's `target_source` refusal kept; a missing sibling raises the owner's `FileNotFoundError` at the item; a volume of another format raises by name (the owner reads it through nibabel's float64 `get_fdata`) |
 | 12 | FMRIVolumeDataset | fmri_volume_dataset.py:65 | D | NIfTI, npy | dict `image` (T,H,W,D), `tr` | none | **ported** (`datasets/fmri_volume.rs`, family `fmri_volume`): row 11's `_read_volume`, `_center_fit` through `kernels/math/gather`; every option served; no route, so no spec derivation; `target_shape` on a volume that is not 4-D raises by name (the owner broadcasts or raises) |
 | 13 | IsmrmrdKspaceDataset | ismrmrd_dataset.py:78 | G | ISMRMRD | file: NUFFT RSS recon, `kspace`, `trajectory` | nominal sibling by glob | planned (G): the index and the k-space/trajectory read are portable now (not started); the adjoint waits on `kernels/nufft` and will raise naming it |
@@ -1887,7 +1897,7 @@ not the cap; memory bandwidth is the likely one, though that is not measured dir
 files and 1024 records against about 0 ms for the owner, which defers that work to the items.
 
 **Row 16, `M4RawRepetitionDataset` single-contrast route** (`datasets/m4raw.rs`,
-`m4raw_target.rs`, `nex.rs`; the combine is `coils::kspace::phase_reference_rss`). The owner
+`m4raw_target.rs`, `kernels/repetition`; the combine is `coils::kspace::phase_reference_rss`). The owner
 constructs the record list, the groups and its refusals (`open_files=False`); the index has one
 entry per group or per (group, slice), group = patient id, links = the repetition files in the
 owner's order. Item keys in the owner's order: `input` (`(2C, H, W, S)` float32 `[Re c0, Im c0, ..]`
@@ -1917,7 +1927,7 @@ the owner, items match (bitwise where no FFT or phase rotation runs), and the dr
 (`test_m4raw_draw.py`). Indexing outside a `draw_scope` raises under `random`; the plane loader
 and queue open one per sample, a torch `DataLoader` does not. Targets: `complex_mean`
 (sequential sum times `1/n`, bitwise torch's `mean(0)`), `phase_aligned_mean` and `rep_pair`
-(`nex::phase_align`, the angle summed in float64), `same_repetition`, leave-one-out with the
+(`kernels::repetition::phase_align`, the angle summed in float64), `same_repetition`, leave-one-out with the
 owner's fallback and refusal texts, the partial-load warning and the unreadable-group
 `RuntimeError` texts. A drawn `input_repetition` is served as above (row 16). Parity: 11 option sets x
 group/slice records, bitwise without a phase rotation or `rss`, otherwise allclose at
@@ -2075,7 +2085,7 @@ each `rep` link read whole and held complex (`held_kspace`, which is `kspace_to_
 rule), a coil-less `(S, H, W)` file given one coil, another rank refused with the owner's text;
 the shape most repetitions share (`_select_consistent_reps`' ranking, first seen on ties), the
 others dropped with the owner's warning; each kept repetition phase-aligned onto the first and
-averaged (`nex::phase_aligned_mean`, new beside `phase_align` and `mean`). `KspaceVolumeDataset`
+averaged (`kernels::repetition::phase_aligned_mean`, run by the head stage `RepetitionAverage`). `KspaceVolumeDataset`
 serves that merge per content key as `kspace` `(S, C, H, W)` and `n_reps`; ESPIRiT, SENSE and the
 p99 stay the owner's torch code. Equivalence: the merge allclose at `2e-5 * max|want|` in single
 and double precision (the inner products are float64 sums where the owner sums in the data's

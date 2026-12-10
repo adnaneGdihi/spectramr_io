@@ -43,6 +43,7 @@ fn plan_of(mode: &str, compute: Option<&str>) -> PyResult<PrecisionPlan> {
 /// Every answer the plan gives, per torch dtype, plus its provenance stamp.
 #[pyfunction]
 #[pyo3(signature = (mode, compute=None))]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn precision_table<'py>(
     py: Python<'py>,
     mode: &str,
@@ -122,6 +123,7 @@ macro_rules! from_src {
 
 /// `x.to(out.dtype)` as torch casts: real -> float16/32/64, complex -> complex64/128.
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn cast_into(py: Python<'_>, x: &Bound<'_, PyAny>, out: &Bound<'_, PyAny>) -> PyResult<()> {
     no_overlap(py, x, out)?;
     if shape_of(x)? != shape_of(out)? {
@@ -174,6 +176,7 @@ where
 
 /// `device_lift.hold_as_pair(x)`: `(C, *S)` complex into a `(2C, *S)` float16 `out`.
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn hold_as_pair_into(py: Python<'_>, x: &Bound<'_, PyAny>, out: &Bound<'_, PyAny>) -> PyResult<()> {
     no_overlap(py, x, out)?;
     match (dtype_of(py, "x", x)?, dtype_of(py, "out", out)?) {
@@ -218,6 +221,7 @@ where
 
 /// `device_lift.rebuild_from_pair(x, compute)`: `(B, 2C, *S)` float16 into a complex `out`.
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn rebuild_from_pair_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -237,6 +241,7 @@ fn rebuild_from_pair_into(
 
 /// The keys the items of one batch hold as pairs (`_paired_keys` over their markers).
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn paired_keys(markers: Vec<String>) -> PyResult<Vec<String>> {
     let refs: Vec<&str> = markers.iter().map(String::as_str).collect();
     precision::paired_keys(&refs).map_err(err)
@@ -244,9 +249,15 @@ fn paired_keys(markers: Vec<String>) -> PyResult<Vec<String>> {
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PAIR_MARKER", precision::PAIR_MARKER)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(precision_table, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(cast_into, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(hold_as_pair_into, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(rebuild_from_pair_into, m)?)?;
-    m.add_function(wrap_pyfunction!(paired_keys, m)?)
+    #[cfg(feature = "parity")]
+    m.add_function(wrap_pyfunction!(paired_keys, m)?)?;
+    Ok(())
 }

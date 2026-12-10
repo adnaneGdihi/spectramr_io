@@ -12,8 +12,10 @@ pub mod math;
 pub mod mkl;
 pub mod norm;
 pub mod nufft;
+pub mod repetition;
 pub mod select;
 pub mod shift;
+pub mod synth;
 
 #[cfg(test)]
 mod tests_bloch;

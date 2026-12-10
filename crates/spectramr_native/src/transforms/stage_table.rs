@@ -25,6 +25,7 @@ use super::super::project::coils_spec::{CoilDropoutStage, CoilSubsetStage};
 use super::super::project::combine_spec::CoilStage;
 use super::super::project::compress::SvdCompression;
 use super::super::project::digital_twin::DigitalTwin;
+use super::super::project::double_angle_b1::DoubleAngleB1;
 use super::super::project::espirit_stage::EspiritSensitivity;
 use super::super::project::foreground::ForegroundMask;
 use super::super::project::graph_encoding::GraphEncoding;
@@ -52,6 +53,7 @@ use super::super::project::phase_residual::PhaseResidual;
 use super::super::project::physics_mask::PhysicsMasking;
 use super::super::project::qmap_ulf::QmapUlf;
 use super::super::project::rep_masking::ComplementaryRepMasking as ComplementaryRepMaskingStage;
+use super::super::project::repetition::RepetitionAverage;
 use super::super::project::resample_ref::ResampleToReference;
 use super::super::project::resolution::ResolutionDegradation as ResolutionStage;
 use super::super::project::scout::ScoutAcquisition;
@@ -64,6 +66,7 @@ use super::super::project::truncation::KSpaceTruncation as Truncation;
 use super::super::project::undersample::ImageUndersampling;
 use super::super::project::whiten::CoilWhitening;
 use super::super::stage::artifacts::{Ghosting, RandomGhosting, RandomSpike, Spike};
+use super::super::stage::centred_fit::CentredFit;
 use super::super::stage::concat_role::ConcatRole;
 use super::super::stage::crop_pad::{Crop, CropOrPad, Pad};
 use super::super::stage::filters::{Blur, RandomBlur, RescaleIntensity};
@@ -96,6 +99,7 @@ stages! {
     "Crop" => shell Crop,
     "Pad" => shell Pad,
     "CropOrPad" => call CropOrPad,
+    "CentredFit" => built CentredFit,
     "FixedScale" => built FixedScale,
     "UnitRange" => built UnitRange,
     "ConcatRole" => built ConcatRole,
@@ -116,6 +120,7 @@ stages! {
     "CoilDropout" => check_call (CoilDropoutCheck, CoilDropoutStage),
     "CoilWhitening" => check_shell (CoilWhiteningCheck, CoilWhitening),
     "CoilCombineTransform" => check_shell (CoilCombineTransformCheck, CoilStage),
+    "DoubleAngleB1" => built DoubleAngleB1,
     "ImageNormalizationTransform" => shell ImageNormalization,
     "KSpaceNormalizationTransform" => shell KSpaceNormalization,
     "NoiseGateTransform" => check_shell (NoiseGateTransformCheck, NoiseGate),
@@ -163,6 +168,7 @@ stages! {
     "Sim2RankDegradationTransform" => listed (["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"], Sim2Rank),
     "DigitalTwinDegradation" => call DigitalTwin,
     "MetaTaskUndersample" => check_shell (MetaTaskUndersampleCheck, MetaTaskUndersample, sealed),
+    "RepetitionAverage" => built RepetitionAverage,
     "NufftAdjointRecon" => built NufftRecon,
     "B0FromEcho" => built B0FromEcho,
 }

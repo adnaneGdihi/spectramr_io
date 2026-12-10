@@ -1,16 +1,17 @@
 //! The k-space half of `load_kspace_volume` (`kspace_volume_stack.py:225`): one content's
-//! repetitions read whole, NEX-merged into one `(S, C, H, W)` k-space volume. The header voxel,
-//! ESPIRiT, SENSE and the p99 stay with the owner (Python, torch).
+//! repetitions read whole and stacked for the NEX merge. The header voxel, ESPIRiT, SENSE and the
+//! p99 stay with the owner (Python, torch).
 //!
 //! - Each `rep` link is read whole and held as complex (`held_kspace`, the owner's
 //!   `kspace_to_held_complex`); a `(S, H, W)` file is one coil; another rank raises the owner's text.
 //! - `_select_consistent_reps`: the shape most repetitions share (ties: more slices, then coils,
 //!   then rows; first seen), the others dropped with the owner's warning as a note.
-//! - `nex_merge`: each kept repetition phase-aligned onto the first, then the mean
-//!   (`nex::phase_aligned_mean`, inner products in float64: allclose to the owner).
-//! - Served as `kspace`, an image over the `(S, C, H, W)` tensor, then `n_reps` (kept).
+//! - Served as `kspace`, the kept repetitions concatenated `(N S, C, H, W)`, then `n_reps` (N).
+//!   `nex_merge` is the row's head stage `RepetitionAverage(mode=phase_aligned)`, which every item
+//!   passes through (`plan::heads`): each repetition phase-aligned onto the first, then the mean,
+//!   inner products in float64 (allclose to the owner), into the `(S, C, H, W)` image.
 //!
-//! Peak memory: every repetition held, plus one aligned copy each and the mean.
+//! Peak memory: every repetition held, then the stack (the held copies dropped).
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
@@ -23,7 +24,6 @@ use super::family::{Family, Key};
 use super::held::held_kspace;
 use super::index::Entry;
 use super::item::Item;
-use super::nex::phase_aligned_mean;
 use super::options::Options;
 use super::steps::read;
 use num_complex::Complex;
@@ -101,18 +101,19 @@ fn consistent(paths: &[&str], shapes: &[Vec<usize>]) -> (Vec<usize>, Option<Stri
     (kept, Some(note))
 }
 
-fn merged<T: Real>(held: &[&Array<'static>], shape: &[usize]) -> Result<Array<'static>>
+/// The kept repetitions `(S, C, H, W)` each, concatenated in order as `(N S, C, H, W)`.
+fn stacked<T: Real>(held: &[&Array<'static>], shape: &[usize]) -> Result<Array<'static>>
 where
     Complex<T>: PlaneElem,
 {
-    let reps = held
-        .iter()
-        .map(|a| a.view::<Complex<T>>())
-        .collect::<Result<Vec<_>>>()?;
-    Array::owned(shape, phase_aligned_mean(&reps, shape[2] * shape[3])?)
+    let mut out = Vec::with_capacity(held.len() * shape.iter().product::<usize>());
+    for a in held {
+        out.extend_from_slice(a.view::<Complex<T>>()?);
+    }
+    Array::owned(&[held.len() * shape[0], shape[1], shape[2], shape[3]], out)
 }
 
-/// `load_kspace_volume`'s reads and NEX merge: the precision plan.
+/// `load_kspace_volume`'s reads: the precision plan.
 pub struct KspaceVolume {
     plan: PrecisionPlan,
 }
@@ -149,18 +150,18 @@ impl Family for KspaceVolume {
             )));
         }
         let y = match dt {
-            DType::C64 => merged::<f32>(&kept, &shape)?,
-            _ => merged::<f64>(&kept, &shape)?,
+            DType::C64 => stacked::<f32>(&kept, &shape)?,
+            _ => stacked::<f64>(&kept, &shape)?,
         };
+        let n = kept.len();
+        drop(kept);
+        drop(held);
         let slots = vec![
             (
                 "kspace".to_owned(),
                 Slot::Image(Image::new(y, None, Kind::Scalar, Domain::KSpace)?),
             ),
-            (
-                "n_reps".to_owned(),
-                Slot::Meta(Meta::Int(kept.len() as i64)),
-            ),
+            ("n_reps".to_owned(), Slot::Meta(Meta::Int(n as i64))),
         ];
         Ok(Item {
             subject: Subject::new(slots)?,

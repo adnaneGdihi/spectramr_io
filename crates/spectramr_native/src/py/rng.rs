@@ -160,6 +160,7 @@ fn fill(
 /// Uniform `[0, 1)` draws `start ..` of stream (root, name, scope) into `out` (float32/float64).
 #[pyfunction]
 #[pyo3(signature = (root, name, scope_items, out, start=0))]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn stream_fill_uniform(
     py: Python<'_>,
     root: &Bound<'_, PyAny>,
@@ -180,6 +181,7 @@ fn stream_fill_uniform(
 /// Standard-normal draws `start ..` of stream (root, name, scope) into `out` (float32/float64).
 #[pyfunction]
 #[pyo3(signature = (root, name, scope_items, out, start=0))]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn stream_fill_normal(
     py: Python<'_>,
     root: &Bound<'_, PyAny>,
@@ -201,6 +203,9 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(derive_seed, m)?)?;
     m.add_function(wrap_pyfunction!(plane_draw_seed, m)?)?;
     m.add_function(wrap_pyfunction!(plane_role_seed, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(stream_fill_uniform, m)?)?;
-    m.add_function(wrap_pyfunction!(stream_fill_normal, m)?)
+    #[cfg(feature = "parity")]
+    m.add_function(wrap_pyfunction!(stream_fill_normal, m)?)?;
+    Ok(())
 }

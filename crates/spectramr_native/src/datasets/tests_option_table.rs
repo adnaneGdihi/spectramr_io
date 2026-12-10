@@ -153,6 +153,7 @@ fn a_kind_with_a_head_lists_its_stage_options_and_so_does_each_of_its_aliases() 
                         fixed: &[],
                         options: &[("masked", "precision")],
                         per_arm: &["include"],
+                        member: None,
                     }],
                     ..*s
                 }
@@ -184,7 +185,7 @@ fn a_kind_with_a_head_lists_its_stage_options_and_so_does_each_of_its_aliases() 
 }
 
 #[test]
-fn fastmri_and_ismrmrd_are_the_kinds_with_heads_and_fastmri_aliases_list_the_same_options() {
+fn the_headed_rows_are_pinned_and_fastmris_aliases_list_the_same_options() {
     let headed: Vec<(&str, &str)> = SOURCES
         .iter()
         .flat_map(|s| s.head.iter().map(move |h| (s.name, h.stage)))
@@ -193,12 +194,17 @@ fn fastmri_and_ismrmrd_are_the_kinds_with_heads_and_fastmri_aliases_list_the_sam
         headed,
         [
             ("universal_fastmri_h5", "CoilCombineTransform"),
+            ("m4raw_group", "RepetitionAverage"),
             ("png_paired", "FixedScale"),
+            ("bart_kspace", "CoilCombineTransform"),
+            ("bart_kspace", "SlabToChannel"),
+            ("bart_kspace", "DoubleAngleB1"),
             ("bart_kspace_radial", "NufftAdjointRecon"),
             ("bart_kspace_radial", "B0FromEcho"),
             ("bart_kspace_radial", "CoilCombineTransform"),
             ("ismrmrd", "NufftAdjointRecon"),
             ("ismrmrd", "CoilCombineTransform"),
+            ("fmri_volume", "CentredFit"),
             ("quantitative", "UnitRange"),
             ("quantitative", "ConcatRole"),
         ],

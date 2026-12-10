@@ -64,36 +64,35 @@ sources! {
     "volume" => Make::By(&super::kinds::VOLUME), f::VOLUME, NOTHING_PLANNED;
     "dicom_series" => One(build::<super::universal_dicom::DicomSeries>), f::DICOM_SERIES,
         NOTHING_PLANNED;
-    "m4raw_group" => Make::By(&super::kinds::M4RAW_GROUP), m::M4RAW_GROUP, NOTHING_PLANNED;
+    "m4raw_group" => Make::By(&super::kinds::M4RAW_GROUP), m::M4RAW_GROUP, NOTHING_PLANNED,
+        head m::M4RAW_GROUP_HEADS;
     "slice_npy" => One(build::<super::slice_npy::SliceNpy>), f::SLICE_NPY,
         Some(&super::planned::SLICE);
     "png_paired" => One(build::<super::png_pair::PngPair>), f::PNG_PAIRED, NOTHING_PLANNED,
         head f::PNG_PAIRED_HEAD;
-    "bart_kspace" => One(build::<super::bart::Bart>), f::BART_KSPACE, NOTHING_PLANNED;
+    "bart_kspace" => One(build::<super::bart::Bart>), f::BART_KSPACE, NOTHING_PLANNED,
+        head f::BART_KSPACE_HEAD;
     "bart_kspace_radial" => One(build::<super::bart_radial::BartRadial>), f::BART_KSPACE_RADIAL,
-        NOTHING_PLANNED,
-        head f::BART_KSPACE_RADIAL_HEAD;
+        NOTHING_PLANNED, head f::BART_KSPACE_RADIAL_HEAD;
     "ismrmrd" => One(build::<super::ismrmrd::IsmrmrdSource>), f::ISMRMRD, NOTHING_PLANNED,
         head f::ISMRMRD_HEAD;
     "synthetic" => One(build::<super::synthetic::Synthetic>), s::SYNTHETIC, NOTHING_PLANNED;
     "fmri_volume" => One(build::<super::fmri_volume::FmriVolume>), f::FMRI_VOLUME,
-        Some(&super::planned::CORTICAL_SURFACE);
+        Some(&super::planned::CORTICAL_SURFACE), head f::FMRI_VOLUME_HEAD;
     "cine" => One(build::<super::cine::Cine>), f::CINE, NOTHING_PLANNED;
     "unpaired_domain" => One(build::<super::unpaired::Unpaired>), f::UNPAIRED_DOMAIN,
         Some(&super::planned::UNPAIRED_DOMAIN);
     "quantitative" => One(build::<super::quantitative::Quantitative>), f::QUANTITATIVE,
-        NOTHING_PLANNED,
-        head f::QUANTITATIVE_HEAD;
+        NOTHING_PLANNED, head f::QUANTITATIVE_HEAD;
     "preprocessed" => One(build::<super::preprocessed::Preprocessed>), f::PREPROCESSED,
         NOTHING_PLANNED;
     "meta_eval_clean_refs" => One(build::<super::clean_refs::CleanRefs>),
         f::META_EVAL_CLEAN_REFS, Some(&super::planned::META_EVAL_CLEAN_REFS);
 }
 
-/// What is wrong with `rows` and `aliases` as a table, or `None`: a name two rows or aliases
-/// share, a spec that names another source, an option a spec lists twice, a kind its members
-/// cannot serve (`kind_fault`), an alias of no kind or member, or one that renames another
-/// kind's options.
+/// What is wrong with `rows` and `aliases` as a table, or `None`: a name two rows or aliases share,
+/// a spec that names another source, an option a spec lists twice, a kind its members cannot serve
+/// (`kind_fault`), an alias of no kind or member, or one that renames another kind's options.
 pub fn table_fault(rows: &[Source], aliases: &[Alias]) -> Option<String> {
     let mut seen: Vec<&str> = Vec::new();
     for name in rows
@@ -120,6 +119,9 @@ pub fn table_fault(rows: &[Source], aliases: &[Alias]) -> Option<String> {
             return Some(format!("source {:?} lists option {:?} twice", r.name, d.1));
         }
         if let Some(fault) = heads::heads_fault(r.name, r.spec, r.head) {
+            return Some(fault);
+        }
+        if let Some(fault) = member_fault(r) {
             return Some(fault);
         }
         if let Make::By(by) = r.make
@@ -157,6 +159,34 @@ pub fn table_fault(rows: &[Source], aliases: &[Alias]) -> Option<String> {
         }
     }
     None
+}
+
+/// A head of `r` scoped to a member that `r` does not have: any member on a one-family row.
+fn member_fault(r: &Source) -> Option<String> {
+    let h = r.head.iter().find(|h| match (h.member, r.make) {
+        (None, _) => false,
+        (Some(_), One(_)) => true,
+        (Some(m), Make::By(by)) => by.members.iter().all(|x| x.value != m),
+    })?;
+    Some(format!(
+        "source {:?} head stage {:?} is scoped to member {:?}, which the source does not have",
+        r.name,
+        h.stage,
+        h.member.unwrap_or_default()
+    ))
+}
+
+/// The member of a kind row `options` pick (`By::picked`, the family's own rule), or `alias` fixes.
+fn picked<'o>(
+    source: &Source,
+    alias: Option<&'static Alias>,
+    options: &'o [(String, Meta)],
+) -> Option<&'o str> {
+    match (alias, source.make) {
+        (Some(a), _) => Some(a.member),
+        (None, One(_)) => None,
+        (None, Make::By(by)) => by.picked(options),
+    }
 }
 
 /// The source (kind) names, in the table's order.
@@ -218,16 +248,22 @@ pub fn spec(name: &str) -> Result<&'static Spec> {
     Ok(alias.map_or(source.spec, |a| &a.spec))
 }
 
-/// The stages `name` requires at its head (an alias: its kind's).
-pub fn head(name: &str) -> Result<&'static [Head]> {
-    Ok(resolve(name)?.0.head)
+/// The stages `name` requires at its head: a kind's, every one; an alias's, those of its member.
+pub fn head(name: &str) -> Result<Vec<Head>> {
+    let (source, alias) = resolve(name)?;
+    let member = alias.map(|a| a.member);
+    Ok(source
+        .head
+        .iter()
+        .filter(|h| alias.is_none() || h.serves(member))
+        .copied()
+        .collect())
 }
 
-/// The family `name` built from `options`, every option read or refused, and what each of its
-/// head stages is given (`heads::split`, which takes the `head.` options). A planned option is
-/// refused before any other option is read, `head.` ones included, as the owners' shells refused it
-/// first. An alias builds its kind with its member fixed ahead of `options`, and has
-/// its kind's heads.
+/// The family `name` built from `options`, every option read or refused, and what each of its head
+/// stages is given (`heads::split`, which takes the `head.` options). A planned option is refused
+/// before any other option is read, `head.` ones included, as the owners' shells refused it first.
+/// An alias builds its kind with its member fixed ahead of `options`, and has its kind's heads.
 pub fn parse_with_heads(
     name: &str,
     options: &[(String, Meta)],
@@ -236,7 +272,14 @@ pub fn parse_with_heads(
     if let Some(p) = alias.map_or(source.planned, |a| a.planned) {
         p.refuse(options)?;
     }
-    let (own, given) = heads::split(name, source.head, options)?;
+    let member = picked(source, alias, options);
+    let served: Vec<Head> = source
+        .head
+        .iter()
+        .filter(|h| h.serves(member))
+        .copied()
+        .collect();
+    let (own, given) = heads::split(name, &served, options)?;
     let family = match (source.make, alias) {
         (One(make), _) => {
             let o = Options::new(source.spec, &own)?;
