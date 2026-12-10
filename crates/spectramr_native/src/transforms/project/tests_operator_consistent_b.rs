@@ -96,7 +96,7 @@ fn resimulation_matches_a_float64_reference() {
         let xf = flip(&x);
         let mask: Vec<f64> = (0..p * r)
             .map(|q| {
-                if (0..c).any(|ch| ksl(ch)[q].norm() > 0.0) {
+                if (0..c).any(|ch| crate::kernels::math::exact::cabs(ksl(ch)[q]) > 0.0) {
                     1.0
                 } else {
                     0.0
@@ -111,7 +111,7 @@ fn resimulation_matches_a_float64_reference() {
                 let wq = |cc: usize| w_owner[((dd * p + q / r) * r + q % r) * c + cc];
                 let z: C64 = (0..c).map(|cc| st.0.chol[ch * c + cc] * wq(cc)).sum();
                 let v = y[q] * mask[q] + z * 0.5 * mask[q];
-                ymax = ymax.max(v.norm());
+                ymax = ymax.max(crate::kernels::math::exact::cabs(v));
                 want[tio(2 * ch, q / r, q % r, dd)] = C64::new(v.re, 0.0);
                 want[tio(2 * ch + 1, q / r, q % r, dd)] = C64::new(v.im, 0.0);
             }
@@ -151,7 +151,8 @@ fn resimulation_matches_a_float64_reference() {
     assert!(
         mag.iter()
             .zip(&maps)
-            .all(|(&a, z)| (a - z.norm()).abs() <= 1e-6 * z.norm())
+            .all(|(&a, z)| (a - crate::kernels::math::exact::cabs(*z)).abs()
+                <= 1e-6 * crate::kernels::math::exact::cabs(*z))
     );
     match s.get("operator_consistent_augmentation_record") {
         Some(Entry::Meta(Meta::Str(v))) => assert_eq!(v, "group=flip_pe;shift=(0, 0);sigma=1.5"),

@@ -124,7 +124,7 @@ pub fn log_rescale<T: Real>(
     let factor = |m: T| {
         let f = match ceil {
             Some(c) => clamp(m, None, Some(c)).exp_m1(),
-            None => m.ln_1p(),
+            None => T::ln_1p(m),
         };
         f / clamp(m, Some(e), None)
     };

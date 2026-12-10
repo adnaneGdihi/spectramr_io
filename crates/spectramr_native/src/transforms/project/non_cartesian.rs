@@ -166,9 +166,13 @@ pub struct NonCartesian {
 /// `input`'s values as the owner's `.float()` (complex by `|z|`).
 pub fn magnitude(a: &Array<'_>) -> Result<Vec<f32>> {
     Ok(match a.dtype() {
-        DType::C64 => a.view::<C32>()?.iter().map(|z| z.re.hypot(z.im)).collect(),
+        DType::C64 => a
+            .view::<C32>()?
+            .iter()
+            .map(|z| crate::kernels::math::Real::hypot(z.re, z.im))
+            .collect(),
         DType::C128 => (a.view::<Complex<f64>>()?.iter())
-            .map(|z| z.re.hypot(z.im) as f32)
+            .map(|z| crate::kernels::math::Real::hypot(z.re, z.im) as f32)
             .collect(),
         dt => match working(dt, a.bytes(), false)? {
             Work::F32(v) => v.into_owned(),
@@ -236,7 +240,10 @@ impl Stage for NonCartesian {
         }
         let mut back = vec![C32::new(0.0, 0.0); d * c * hw];
         adjoint_into(&acq.plan, &k, Some(&acq.dcf), &mut back, t)?;
-        let mag: Vec<f32> = back.iter().map(|z| z.re.hypot(z.im)).collect();
+        let mag: Vec<f32> = back
+            .iter()
+            .map(|z| crate::kernels::math::Real::hypot(z.re, z.im))
+            .collect();
         let mut out = vec![0f32; mag.len()];
         permute_threads(&mag, &[d, c, h, w], &[1, 2, 3, 0], &mut out, t)?;
         if let Some(o) = original {

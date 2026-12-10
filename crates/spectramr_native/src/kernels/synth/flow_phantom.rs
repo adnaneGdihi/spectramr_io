@@ -248,7 +248,7 @@ pub fn slice(spec: &Spec, ph: &Phantom, x: usize) -> Fields {
                 let e = (-d2 / denom).exp();
                 let ang = ph.coil_phase[k] + 0.5f32 * unit[1] - 0.3f32 * unit[2];
                 *r = Complex::new(e * ang.cos(), e * ang.sin());
-                let a = r.re.hypot(r.im);
+                let a = crate::kernels::math::Real::hypot(r.re, r.im);
                 rss += a * a;
             }
             let rss = rss.sqrt();

@@ -10,7 +10,7 @@ use super::super::kernels::select::peak_abs;
 const FRACTION: f32 = 0.05;
 
 pub(super) fn object_support(x: &[super::C32], shape: [usize; 4], floor: f32) -> Vec<f32> {
-    object_support_by(|i| x[i].norm(), shape, floor)
+    object_support_by(|i| crate::kernels::math::exact::cabs(x[i]), shape, floor)
 }
 
 /// [`object_support`] of the magnitudes `mag(i)` at flat index `i` (a real input's `|x|`).

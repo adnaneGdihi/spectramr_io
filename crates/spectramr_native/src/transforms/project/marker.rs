@@ -131,7 +131,11 @@ impl Stage for SyntheticMarker {
             DType::F32 | DType::C64 => {
                 let peak = match x.dtype() {
                     DType::F32 => peak_abs(x.view::<f32>()?, |v| v, tiny),
-                    _ => peak_abs(x.view::<Complex<f32>>()?, |z| z.norm(), tiny),
+                    _ => peak_abs(
+                        x.view::<Complex<f32>>()?,
+                        crate::kernels::math::exact::cabs,
+                        tiny,
+                    ),
                 };
                 let k = self.amplitude as f32 * peak;
                 Array::owned(&sh, (0..n).map(|q| k * at(q)).collect::<Vec<f32>>())?
@@ -139,7 +143,11 @@ impl Stage for SyntheticMarker {
             DType::F64 | DType::C128 => {
                 let peak = match x.dtype() {
                     DType::F64 => peak_abs(x.view::<f64>()?, |v| v, f64::from(tiny)),
-                    _ => peak_abs(x.view::<Complex<f64>>()?, |z| z.norm(), f64::from(tiny)),
+                    _ => peak_abs(
+                        x.view::<Complex<f64>>()?,
+                        crate::kernels::math::exact::cabs,
+                        f64::from(tiny),
+                    ),
                 };
                 let k = self.amplitude * peak;
                 Array::owned(
