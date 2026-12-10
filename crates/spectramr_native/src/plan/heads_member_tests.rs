@@ -139,7 +139,12 @@ fn a_member_scoped_head_runs_on_its_member_only() {
     );
     assert_eq!(
         given("m4raw_repetition_triplet", &[("pairs", "first")]),
-        vec!["CoilCombineTransform", "ConcatRole"]
+        vec![
+            "AcquiredNoisePower",
+            "RepetitionRegister",
+            "CoilCombineTransform",
+            "ConcatRole"
+        ]
     );
     let refused = parse_with_heads("m4raw_repetition_triplet", &{
         let mut o = pc();
