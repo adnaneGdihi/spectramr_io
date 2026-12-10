@@ -27,9 +27,6 @@ pub const M4RAW_GROUP_OPTIONS: &[Opt] = &[
     opt("pair_seed", MAYBE_INT),
     opt("source_layout", Ty::Text),
     opt("stacked_combine", Ty::Text),
-    opt("r2r_alpha", Ty::Any),
-    opt("r2r_split_angle_deg", Ty::Any),
-    opt("input_measured", Ty::Bool),
     opt("views", Ty::Text),
     opt("contrast_ids", Ty::Any),
     opt("pairs", Ty::Text),
@@ -43,15 +40,46 @@ pub const M4RAW_GROUP: Spec = Spec {
 };
 
 /// The `merged` member serves its `n_reps` repetitions stacked along the first axis of `kspace`;
-/// the NEX merge is this head.
-pub const M4RAW_GROUP_HEADS: &[Head] = &[Head {
-    stage: "RepetitionAverage",
-    options: &[],
-    fixed: &[
-        ("mode", Fixed::Text("phase_aligned")),
-        ("key", Fixed::Text("kspace")),
-        ("count", Fixed::Text("n_reps")),
-    ],
-    per_arm: &[],
-    member: Some("merged"),
-}];
+/// the NEX merge is the first head. Under `coil_processing_mode: rss` the `repetitions` member
+/// serves its k-space uncombined and complex; the coil combine with the input's reference coils is
+/// the second (a combined, real item passes it).
+pub const M4RAW_GROUP_HEADS: &[Head] = &[
+    Head {
+        stage: "RepetitionAverage",
+        options: &[],
+        fixed: &[
+            ("mode", Fixed::Text("phase_aligned")),
+            ("key", Fixed::Text("kspace")),
+            ("count", Fixed::Text("n_reps")),
+        ],
+        per_arm: &[],
+        member: Some("merged"),
+    },
+    Head {
+        stage: "CoilCombineTransform",
+        options: &[("precision_mode", "precision"), ("compute", "compute")],
+        fixed: &[
+            ("method", Fixed::Text("phase_reference_rss")),
+            ("reference", Fixed::Text("input")),
+            (
+                "keys",
+                Fixed::Texts(&[
+                    "input",
+                    "target",
+                    "kspace_reps",
+                    "input_alt",
+                    "heldout_a",
+                    "heldout_b",
+                    "target_alt",
+                ]),
+            ),
+            ("served", Fixed::Text("kspace")),
+            ("real_input", Fixed::Text("odd_channels_are_magnitudes")),
+            ("pairing", Fixed::Text("slice_interleave")),
+            ("mount", Fixed::Text("head")),
+            ("precision", Fixed::Text("plan")),
+        ],
+        per_arm: &[],
+        member: Some("repetitions"),
+    },
+];

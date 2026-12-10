@@ -45,7 +45,8 @@ pub const ROLES: [&str; 11] = [
 pub struct Bart {
     /// `(role, BART dim)` of the declared roles, in canonical order.
     roles: Vec<(&'static str, usize)>,
-    flip_deg: Option<f64>,
+    /// Whether the arm derives the B1 map (`b1_nominal_flip_deg` given).
+    b1: bool,
     plan: PrecisionPlan,
 }
 
@@ -81,20 +82,19 @@ impl Family for Bart {
                 "bart_kspace: the Cartesian recon reads the 'readout' and 'phase' roles".into(),
             ));
         }
-        let flip_deg = if o.given("b1_nominal_flip_deg") {
-            let f = o.float("b1_nominal_flip_deg")?;
-            if !(f.is_finite() && f > 0.0) || !has("flip") {
-                return Err(Error::Value(format!(
-                    "bart_kspace: b1_nominal_flip_deg={f} needs a positive value and a 'flip' role"
-                )));
+        // The angle's value is `DoubleAngleB1`'s to validate; the family owns only the role.
+        let b1 = o.given("b1_nominal_flip_deg");
+        if b1 {
+            o.float("b1_nominal_flip_deg")?;
+            if !has("flip") {
+                return Err(Error::Value(
+                    "bart_kspace: b1_nominal_flip_deg needs a 'flip' role".into(),
+                ));
             }
-            Some(f)
-        } else {
-            None
-        };
+        }
         Ok(Bart {
             roles,
-            flip_deg,
+            b1,
             plan: o.precision()?,
         })
     }
@@ -217,7 +217,7 @@ impl Bart {
                 Slot::Image(Image::new(ks, None, Kind::Scalar, Domain::Image)?),
             ),
         ];
-        if let Some(layout) = self.flip_layout(shape, &lead) {
+        if let Some(layout) = self.flip_layout(shape, &lead)? {
             slots.push((BART_FLIP_LAYOUT.to_owned(), Slot::Meta(layout)));
         }
         Ok(Item {
@@ -231,16 +231,25 @@ impl Bart {
 
     /// `[flip count, channel stride]` of the recon's channels for `DoubleAngleB1`: the stride is
     /// the product of the leading roles after `flip` (the owner's `[0]` on the others).
-    fn flip_layout(&self, shape: &[usize], lead: &[usize]) -> Option<Meta> {
-        let (Some(_), Some(f)) = (self.flip_deg, self.at("flip")) else {
-            return None;
+    fn flip_layout(&self, shape: &[usize], lead: &[usize]) -> Result<Option<Meta>> {
+        let (true, Some(f)) = (self.b1, self.at("flip")) else {
+            return Ok(None);
         };
         let stride = lead
             .iter()
             .filter(|&&a| a > f)
             .map(|&a| shape[a])
             .product::<usize>();
-        let int = |v: usize| Meta::Int(i64::try_from(v).unwrap_or(i64::MAX));
-        Some(Meta::List(vec![int(shape[f]), int(stride)]))
+        Ok(Some(Meta::List(vec![
+            layout_int(shape[f])?,
+            layout_int(stride)?,
+        ])))
     }
+}
+
+/// One stamped layout value as the `Meta` int the stage reads; a value past int64 is refused.
+pub(super) fn layout_int(v: usize) -> Result<Meta> {
+    i64::try_from(v)
+        .map(Meta::Int)
+        .map_err(|_| Error::Value(format!("bart_kspace: flip layout value {v} exceeds int64")))
 }

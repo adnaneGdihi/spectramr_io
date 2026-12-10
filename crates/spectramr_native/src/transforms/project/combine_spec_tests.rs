@@ -6,7 +6,7 @@ use super::super::super::sample::precision::Mode;
 use super::super::super::sample::subject::Meta;
 use super::super::stage::StageSpec;
 use super::super::stage_kinds::row;
-use super::coil_head::HeadMode;
+use super::coil_head::{HeadMode, Served};
 use super::combine::Method;
 use super::combine_spec::CoilStage;
 
@@ -31,6 +31,7 @@ fn head_given() -> Vec<(&'static str, Meta)> {
     vec![
         ("method", s("rss")),
         ("keys", Meta::List(vec![s("kspace"), s("image")])),
+        ("served", s("by_image_key")),
         ("image_key", s("image")),
         ("real_input", s("odd_channels_are_magnitudes")),
         ("pairing", s("zero_imag")),
@@ -111,7 +112,7 @@ fn each_mount_refuses_the_other_mounts_rules() {
         (&'static str, Meta),
         &'static str,
     );
-    let cases: [Case; 7] = [
+    let cases: [Case; 9] = [
         (
             chain_given(),
             ("precision", s("plan")),
@@ -147,11 +148,53 @@ fn each_mount_refuses_the_other_mounts_rules() {
             ("channel_groups", Meta::Int(1)),
             "was given and not read",
         ),
+        (
+            chain_given(),
+            ("served", s("kspace")),
+            "was given and not read",
+        ),
+        (
+            head_given(),
+            ("served", s("by_dtype")),
+            "served \"by_dtype\": one of [\"kspace\", \"image\", \"by_image_key\"]",
+        ),
     ];
     for (base, (k, v), want) in cases {
         let e = build(base, &[(k, v)]).err().unwrap_or_default();
         assert!(e.contains(want), "{k}: {e}");
     }
+}
+
+/// The head's domain is declared, never inferred: `served` is required at the head mount, and
+/// `kspace` refuses an `image_key` it would not read.
+#[test]
+fn the_head_reads_its_declared_domain_and_refuses_an_image_key_it_does_not_read() {
+    let Ok(CoilStage::Head(h)) = build(head_given(), &[]) else {
+        panic!("by_image_key builds");
+    };
+    assert_eq!(h.served, Served::ByImageKey("image".into()));
+    let mut kspace = head_given();
+    kspace.retain(|(k, _)| *k != "image_key");
+    for (name, want) in [("kspace", Served::KSpace), ("image", Served::Image)] {
+        let e = build(head_given(), &[("served", s(name))])
+            .err()
+            .unwrap_or_default();
+        assert!(
+            e.contains(&format!("served '{name}' reads no image_key")),
+            "{e}"
+        );
+        let Ok(CoilStage::Head(h)) = build(kspace.clone(), &[("served", s(name))]) else {
+            panic!("{name} without image_key builds");
+        };
+        assert_eq!(h.served, want);
+    }
+    kspace.retain(|(k, _)| *k != "served");
+    let e = build(kspace, &[]).err().unwrap_or_default();
+    assert!(e.contains("served is required and was not given"), "{e}");
+    let mut no_key = head_given();
+    no_key.retain(|(k, _)| *k != "image_key");
+    let e = build(no_key, &[]).err().unwrap_or_default();
+    assert!(e.contains("image_key is required and was not given"), "{e}");
 }
 
 #[test]
@@ -162,9 +205,42 @@ fn a_plan_that_names_a_derived_option_is_refused_as_unknown() {
         listed,
         ["method", "keys", "sensitivity_key", "channel_groups"]
     );
-    for name in ["pairing", "real_input", "mount", "precision"] {
+    for name in ["pairing", "real_input", "mount", "precision", "served"] {
         let g = vec![(name.to_owned(), s("x"))];
         let e = Args::new(r.spec.unwrap(), &g).unwrap_err().to_string();
         assert!(e.contains(&format!("{name:?}")), "{e}");
     }
+}
+
+/// `reference` belongs to `phase_reference_rss` at the head: planted, one per rule.
+#[test]
+fn phase_reference_rss_reads_its_reference_and_no_other_method_does() {
+    let pr = [
+        ("method", s("phase_reference_rss")),
+        ("reference", s("input")),
+    ];
+    let Ok(CoilStage::Head(h)) = build(head_given(), &pr) else {
+        panic!("phase_reference_rss with a reference builds at the head");
+    };
+    assert_eq!(h.mode, HeadMode::PhaseReferenceRss);
+    assert_eq!(h.reference.as_deref(), Some("input"));
+    let cases: [(Vec<(&str, Meta)>, &str); 3] = [
+        (vec![("method", s("phase_reference_rss"))], "none is given"),
+        (
+            vec![("reference", s("input"))],
+            "read by method 'phase_reference_rss' only",
+        ),
+        (
+            vec![("reference", Meta::Int(0)), pr[0].clone()],
+            "reference",
+        ),
+    ];
+    for (extra, want) in cases {
+        let e = build(head_given(), &extra).err().unwrap_or_default();
+        assert!(e.contains(want), "{extra:?}: {e}");
+    }
+    let e = build(chain_given(), &[("reference", s("input"))])
+        .err()
+        .unwrap_or_default();
+    assert!(e.contains("was given and not read"), "{e}");
 }

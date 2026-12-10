@@ -54,7 +54,7 @@ fn write_rep(path: &Path, r: usize, seed: u64) {
     write(f, &[d], &[], 1).unwrap();
 }
 
-fn files(tag: &str) -> Vec<String> {
+pub(super) fn files(tag: &str) -> Vec<String> {
     let d = dir(tag);
     (0..3)
         .map(|r| {
@@ -93,7 +93,7 @@ fn family() -> M4Raw {
     f
 }
 
-fn entries(paths: &[String], slices: &[Option<i64>]) -> Vec<Entry> {
+pub(super) fn entries(paths: &[String], slices: &[Option<i64>]) -> Vec<Entry> {
     slices
         .iter()
         .map(|&s| {

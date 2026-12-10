@@ -22,7 +22,8 @@
 //! - `flow`: `FlowSyntheticDataset` (family F, no file); `synthetic`: the instantiator's
 //!   in-memory smoke-test subjects (family F, no file). The generators' field and solve arithmetic
 //!   is `kernels::synth`'s and the k-t mask `masks::kt`'s.
-//! - `bart`: `BartKspaceDataset`'s Cartesian route on `core::cfl` (family G).
+//! - `bart`: `BartKspaceDataset`'s Cartesian route on `core::cfl` (family G); `ismrmrd`:
+//!   `IsmrmrdKspaceDataset`'s reads on `core::ismrmrd`, its recon a head (family G).
 //! - `fmri_volume`, `cine`: `FMRIVolumeDataset` and `CineMRIDataset` (family D);
 //!   `unpaired`: `UnpairedDomainDataset` (family C, a keyed B draw over row 5's read).
 //! - `slice_npy`, `png_pair`: `SliceDataset` and `PngPairedDataset` (family C);
@@ -46,6 +47,7 @@ pub mod fmri_volume;
 pub mod heads;
 pub mod held;
 pub mod index;
+pub mod ismrmrd;
 pub mod item;
 pub mod kinds;
 pub mod kspace_h5;
@@ -54,9 +56,8 @@ pub mod m4raw;
 pub mod m4raw_cross;
 pub mod m4raw_draw;
 pub mod m4raw_memo;
-pub mod m4raw_nullspace;
 pub mod m4raw_rep_triplet;
-pub mod m4raw_split;
+pub mod m4raw_served;
 pub mod m4raw_stores;
 pub mod m4raw_target;
 pub mod m4raw_triplet;
@@ -105,9 +106,13 @@ mod tests_heads_faults;
 #[cfg(test)]
 mod tests_heads_member;
 #[cfg(test)]
+mod tests_ismrmrd;
+#[cfg(test)]
 mod tests_kinds;
 #[cfg(test)]
 mod tests_kinds_table;
+#[cfg(test)]
+mod tests_m4raw_measured;
 #[cfg(test)]
 mod tests_m4raw_memo;
 #[cfg(test)]

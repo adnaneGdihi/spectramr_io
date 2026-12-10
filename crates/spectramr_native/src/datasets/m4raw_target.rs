@@ -4,8 +4,8 @@
 //! - `complex_mean`: the mean of the kept repetitions (`repetition::mean`); `phase_aligned_mean`:
 //!   the mean of each aligned onto the input (`repetition::phase_align`); `rep_pair`: rep 1 aligned
 //!   onto the input; `same_repetition`, `use_repetitions=False` or one repetition: repetition 0.
-//! - `r2r`, `nullspace_r2r` (`m4raw_split`): both halves come from the input repetition; here
-//!   only the owner's first-repetition check runs, the identity refusal does not.
+//! - `r2r`, `nullspace_r2r` (split by the Noise2Noise strategy): read only under the stack, which
+//!   holds the input alone, no target; the first-repetition check runs, the identity one does not.
 //! - Leave-one-out drops the input when at least 3 (`rep_pair`: 2) repetitions loaded; otherwise
 //!   `nex_fallback` refuses (`error`, and always under `rep_pair`) or notes the all-reps average.
 //! - Extras, each aligned onto the input: `input_alt` (repetition 1), `target_alt` (repetition 2,
@@ -268,8 +268,7 @@ where
             "[M4Raw] {ctx}: repetition 0 did not load, so the fixed input (repetition 0) cannot be served."
         )));
     }
-    // A split's halves are made by `m4raw_split` after these checks.
-    if o.stack || o.target.is_split() {
+    if o.stack {
         return Ok((None, None));
     }
     if o.target == TargetMode::SameRepetition || !(o.use_repetitions && n > 1) {
@@ -334,10 +333,11 @@ where
 {
     let n = r.reps.len();
     let zeros = |len: usize| Rc::new(vec![Complex::new(T::ZERO, T::ZERO); len]);
-    let stack = if o.stack && !o.target.is_split() {
-        Some((1..n).map(|j| r.aligned(j)).collect::<Result<_>>()?)
-    } else {
-        None
+    // Slot 0 is the served input, so a split target's stack is that input alone.
+    let stack = match (o.stack, o.target.is_split()) {
+        (true, true) => Some(Vec::new()),
+        (true, false) => Some((1..n).map(|j| r.aligned(j)).collect::<Result<_>>()?),
+        (false, _) => None,
     };
     let mut images = Vec::new();
     let mut flags = Vec::new();

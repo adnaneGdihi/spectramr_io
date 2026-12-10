@@ -7,8 +7,8 @@ use super::heads::{Fixed, Head};
 use super::options::{COMPUTE, MAYBE_INT, PRECISION, opt, req};
 
 /// fastMRI's coil processing: `CoilCombineTransform` at its head mount (data-layer ruling,
-/// section 6), at the dataset's precision plan; the mode, its axes and the RSS pairing arrive per
-/// arm as `head.CoilCombineTransform.*`.
+/// section 6), at the dataset's precision plan, on k-space unless the item holds `image`; the
+/// mode, its axes and the RSS pairing arrive per arm as `head.CoilCombineTransform.*`.
 pub const UNIVERSAL_FASTMRI_H5_HEAD: &[Head] = &[Head {
     stage: "CoilCombineTransform",
     options: &[("precision_mode", "precision"), ("compute", "compute")],
@@ -17,6 +17,7 @@ pub const UNIVERSAL_FASTMRI_H5_HEAD: &[Head] = &[Head {
             "keys",
             Fixed::Texts(&["kspace", "image", "input", "target"]),
         ),
+        ("served", Fixed::Text("by_image_key")),
         ("image_key", Fixed::Text("image")),
         ("real_input", Fixed::Text("odd_channels_are_magnitudes")),
         ("mount", Fixed::Text("head")),
@@ -83,16 +84,16 @@ pub const CINE: Spec = Spec {
 /// The field `bart_kspace` stamps for `DoubleAngleB1`: `[flip count, flip channel stride]`.
 pub const BART_FLIP_LAYOUT: &str = "bart_flip_layout";
 
-/// `BartKspaceDataset`'s Cartesian recon: the coil stage's raw image-domain RSS of `input`
-/// `(coil, H, W, L)` (kept uncast, so the B1 map reads the recon's precision), the `L` leading
-/// roles moved to channels, then the double-angle B1 map from flips 0 and 1.
+/// `BartKspaceDataset`'s Cartesian recon: the coil stage's raw image-domain RSS of the k-space
+/// `input` `(coil, H, W, L)` (kept uncast, so the B1 map reads the recon's precision), the `L`
+/// leading roles moved to channels, then the double-angle B1 map from flips 0 and 1.
 pub const BART_KSPACE_HEAD: &[Head] = &[
     Head {
         stage: "CoilCombineTransform",
         options: &[("precision_mode", "precision"), ("compute", "compute")],
         fixed: &[
             ("keys", Fixed::Texts(&["input"])),
-            ("image_key", Fixed::Text("image")),
+            ("served", Fixed::Text("kspace")),
             ("real_input", Fixed::Text("odd_channels_are_magnitudes")),
             ("mount", Fixed::Text("head")),
             ("precision", Fixed::Text("plan")),
@@ -133,6 +134,58 @@ pub const BART_KSPACE: Spec = Spec {
     options: &[
         req("role_dims", Ty::Any),
         opt("b1_nominal_flip_deg", Ty::Any),
+        PRECISION,
+        COMPUTE,
+    ],
+};
+
+/// `ismrmrd`: the owner's recon as heads (data-layer ruling, section 8.2), the adjoint NUFFT per
+/// coil then the coil stage's RSS, both at the dataset's precision plan; the density compensation
+/// and the trajectory scale arrive per arm as `head.NufftAdjointRecon.*`. The NUFFT geometry and
+/// the Pipe-Menon iterations are pinned to `torchkbnufft`'s defaults (grid 2N, J = 6, kbwidth
+/// 2.34, 10 iterations; owner ruling 2026-12-09).
+pub const ISMRMRD_HEAD: &[Head] = &[
+    Head {
+        stage: "NufftAdjointRecon",
+        options: &[("precision_mode", "precision"), ("compute", "compute")],
+        fixed: &[
+            ("kspace_key", Fixed::Text("kspace")),
+            ("kspace_layout", Fixed::Text("acquisition_major")),
+            ("trajectory", Fixed::Text("key")),
+            ("trajectory_key", Fixed::Text("trajectory")),
+            ("keys", Fixed::Texts(&["input", "target"])),
+            ("size_key", Fixed::Text("ismrmrd_im_size")),
+            ("dcf_iterations", Fixed::Int(10)),
+            ("grid_factor", Fixed::Int(2)),
+            ("kernel_width", Fixed::Int(6)),
+            ("kbwidth", Fixed::Float(2.34)),
+        ],
+        per_arm: &["density_compensation", "trajectory_scale"],
+        member: None,
+    },
+    Head {
+        stage: "CoilCombineTransform",
+        options: &[("precision_mode", "precision"), ("compute", "compute")],
+        fixed: &[
+            ("keys", Fixed::Texts(&["input", "target"])),
+            ("served", Fixed::Text("image")),
+            ("real_input", Fixed::Text("odd_channels_are_magnitudes")),
+            ("mount", Fixed::Text("head")),
+            ("precision", Fixed::Text("plan")),
+            ("method", Fixed::Text("rss_image")),
+            ("pairing", Fixed::Text("slice_interleave")),
+        ],
+        per_arm: &[],
+        member: None,
+    },
+];
+
+pub const ISMRMRD: Spec = Spec {
+    name: "ismrmrd",
+    options: &[
+        req("include", Ty::Texts),
+        opt("im_size", Ty::Any),
+        req("paired_trajectory", Ty::Bool),
         PRECISION,
         COMPUTE,
     ],

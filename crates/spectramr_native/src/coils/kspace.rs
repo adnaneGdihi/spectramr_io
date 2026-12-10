@@ -10,8 +10,10 @@
 //!   hand the real RSS to `fft2c`, whose `_to_complex` (`fft_ops.py:69`) reads an even slice
 //!   count as interleaved re/im (`SliceInterleave`, `D' = D / 2`); `ZeroImag` keeps `D' = D`.
 //!   They agree when D is odd, which includes every slice record.
-//! - [`phase_reference_rss`]: `m4raw_dataset._rss_combine`, `rss * exp(j angle(I_ref))` with the
-//!   reference the coil of largest mean magnitude over every slice of the tensor.
+//! - [`reference_coils`]: `m4raw_dataset._reference_coils` of one repetition, per slice the coil
+//!   of most k-space energy, ties to the lowest index: the one owner of the reference choice.
+//! - [`phase_reference_rss`]: `m4raw_dataset._rss_combine`, `rss * exp(j angle(I_ref))` with
+//!   `I_ref` each slice's coil of a given [`reference_coils`].
 //!
 //! Elementwise over the image plane, so results do not depend on the thread count. Peak memory:
 //! the coil images plus the combined output.
@@ -98,8 +100,7 @@ pub fn rss_to_kspace<T: FftReal + Real>(
     Ok((z, shape))
 }
 
-/// The coil RSS `(groups, H, W, D)` of k-space `(C, H, W, D)` in the image domain: `ifft2c`, then
-/// [`grouped_rss`] (`groups = 1`: the whole coil set).
+/// [`image_rss_owned`] of a copy of `k`, for a caller that keeps its k-space.
 pub fn image_rss<T: FftReal + Real>(
     k: &[Complex<T>],
     s: [usize; 4],
@@ -109,9 +110,22 @@ pub fn image_rss<T: FftReal + Real>(
 where
     Complex<T>: Elem<R = T>,
 {
-    let mut img = k.to_vec();
-    fft2c(&mut img, (s[1], s[2], s[3]), Dir::Inverse, threads)?;
-    grouped_rss(&img, s[0], groups, T::ZERO, threads)
+    image_rss_owned(k.to_vec(), s, groups, threads)
+}
+
+/// The coil RSS `(groups, H, W, D)` of k-space `(C, H, W, D)` in the image domain: `ifft2c` in
+/// place over the owned buffer, then [`grouped_rss`] (`groups = 1`: the whole coil set).
+pub fn image_rss_owned<T: FftReal + Real>(
+    mut k: Vec<Complex<T>>,
+    s: [usize; 4],
+    groups: usize,
+    threads: usize,
+) -> Result<Vec<T>>
+where
+    Complex<T>: Elem<R = T>,
+{
+    fft2c(&mut k, (s[1], s[2], s[3]), Dir::Inverse, threads)?;
+    grouped_rss(&k, s[0], groups, T::ZERO, threads)
 }
 
 /// k-space `(C, H, W, D)` to its coil RSS back in k-space: [`image_rss`], [`rss_to_kspace`].
@@ -127,11 +141,45 @@ where
     rss_to_kspace(image_rss(k, s, 1, threads)?, s, pairing, threads)
 }
 
-/// `m4raw_dataset._rss_combine` of `(S, C, H, W)` k-space: `(S, H, W)` single-coil k-space. The
-/// reference coil's phase is taken in float64 (the owner: float32 `angle`, `exp`).
+/// `m4raw_dataset._reference_coils([k])` of one repetition `(S, C, H, W)`: per slice the coil of
+/// most k-space energy `sum |k|^2` (Parseval: image energy), ties to the lowest index and a NaN
+/// energy winning as in `torch.argmax`. Summed in float64 (the owner: in the data's dtype).
+pub fn reference_coils<T: Real>(k: &[Complex<T>], s: [usize; 4]) -> Result<Vec<usize>> {
+    let [n, c, h, w] = s;
+    let block = c * h * w;
+    if block == 0 || k.len() != n * block {
+        return Err(Error::Value(format!(
+            "reference_coils: {} k-space values do not fill a non-empty {s:?}",
+            k.len()
+        )));
+    }
+    let energy = |coil: &[Complex<T>]| -> f64 {
+        coil.iter()
+            .map(|z| z.re.to_f64().powi(2) + z.im.to_f64().powi(2))
+            .sum()
+    };
+    let beats = |e: f64, best: f64| e > best || (e.is_nan() && !best.is_nan());
+    Ok(k.chunks_exact(block)
+        .map(|slice| {
+            let mut coils = slice.chunks_exact(h * w).map(energy).enumerate();
+            let first = coils.next().map_or(0.0, |(_, e)| e);
+            coils
+                .fold(
+                    (0, first),
+                    |b, (i, e)| if beats(e, b.1) { (i, e) } else { b },
+                )
+                .0
+        })
+        .collect())
+}
+
+/// `m4raw_dataset._rss_combine(k, refs)` of `(S, C, H, W)` k-space: `(S, H, W)` single-coil
+/// k-space, `refs` one coil per slice ([`reference_coils`]). The reference coil's phase is taken
+/// in float64 (the owner: float32 `angle`, `exp`).
 pub fn phase_reference_rss<T: FftReal + Real>(
     k: &[Complex<T>],
     s: [usize; 4],
+    refs: &[usize],
     threads: usize,
 ) -> Result<Vec<Complex<T>>>
 where
@@ -139,19 +187,23 @@ where
 {
     let [n, c, h, w] = s;
     let plane = h * w;
+    let fits = plane > 0 && k.len() == n * c * plane;
+    if !fits || refs.len() != n || refs.iter().any(|&r| r >= c) {
+        return Err(Error::Value(format!(
+            "phase_reference_rss: ref_coils must name one of {c} coils for each of {n} slices of \
+             {} values, got {} references",
+            k.len(),
+            refs.len()
+        )));
+    }
     let mut img = k.to_vec();
     fft2c(&mut img, (h, w, 1), Dir::Inverse, threads)?;
-    let mut energy = vec![0f64; c];
-    for (i, z) in img.iter().enumerate() {
-        energy[(i / plane) % c] += z.magnitude().to_f64();
-    }
-    let ref_coil = (0..c).fold(0, |best, i| if energy[i] > energy[best] { i } else { best });
     let eps = <T as Real>::from_f64(1e-12);
     let mut out = vec![Complex::new(T::ZERO, T::ZERO); n * plane];
-    for (sl, row) in out.chunks_exact_mut(plane).enumerate() {
+    for ((sl, row), &r) in out.chunks_exact_mut(plane).enumerate().zip(refs) {
         let coils = &img[sl * c * plane..(sl + 1) * c * plane];
         let mag = coil_rss(coils, c, eps, 1)?;
-        let reference = &coils[ref_coil * plane..(ref_coil + 1) * plane];
+        let reference = &coils[r * plane..(r + 1) * plane];
         for ((o, &m), z) in row.iter_mut().zip(&mag).zip(reference) {
             let phase = z.im.to_f64().atan2(z.re.to_f64());
             let m = m.to_f64();
