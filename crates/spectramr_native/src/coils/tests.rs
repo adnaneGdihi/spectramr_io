@@ -91,7 +91,9 @@ fn compression_bases_are_orthonormal_ordered_and_thread_independent() {
                             * Complex::new(b.re.into(), b.im.into())
                     })
                     .sum();
-                assert!((g - if j == j2 { 1.0 } else { 0.0 }).norm() < 1e-6);
+                assert!(
+                    crate::kernels::math::exact::cabs(g - if j == j2 { 1.0 } else { 0.0 }) < 1e-6
+                );
             }
             assert!(first[(p * c) * k + j].im == 0.0 && first[(p * c) * k + j].re > 0.0);
         }
@@ -203,8 +205,9 @@ fn unit_rss_and_sense_match_their_definitions() {
             let want = num / (den + 1e-8);
             let got = out[p * post + q];
             assert!(
-                (Complex::new(f64::from(got.re), f64::from(got.im)) - want).norm()
-                    < 1e-5 * want.norm().max(1.0)
+                crate::kernels::math::exact::cabs(
+                    Complex::new(f64::from(got.re), f64::from(got.im)) - want
+                ) < 1e-5 * crate::kernels::math::exact::cabs(want).max(1.0)
             );
         }
     }

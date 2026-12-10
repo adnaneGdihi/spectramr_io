@@ -84,7 +84,7 @@ impl SpiralWindows {
             scale: 1.0,
         };
         let flat = win.normal(&vec![C32::new(1.0, 0.0); h * w], t)?;
-        let centre = flat[(h / 2) * w + w / 2].norm();
+        let centre = crate::kernels::math::exact::cabs(flat[(h / 2) * w + w / 2]);
         win.scale = 1.0 / centre.max(1e-12);
         Ok(win)
     }
@@ -119,7 +119,10 @@ impl Stage for MrfSpiral {
         permute_threads(&x, &[c, h, w, d], &[3, 0, 1, 2], &mut batch, t)?;
         let batch: Vec<C32> = batch.into_iter().map(|v| C32::new(v, 0.0)).collect();
         let y = win.normal(&batch, t)?;
-        let mag: Vec<f32> = y.iter().map(|z| (z * win.scale).norm()).collect();
+        let mag: Vec<f32> = y
+            .iter()
+            .map(|z| crate::kernels::math::exact::cabs(z * win.scale))
+            .collect();
         let mut out = vec![0f32; mag.len()];
         permute_threads(&mag, &[d, c, h, w], &[1, 2, 3, 0], &mut out, t)?;
         if let Some(o) = original {

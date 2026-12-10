@@ -87,7 +87,7 @@ pub fn pipe_dcf_into(
                 }
                 acc += part * ta;
             }
-            out[s] /= acc.norm();
+            out[s] /= crate::kernels::math::exact::cabs(acc);
         }
     }
     Ok(())

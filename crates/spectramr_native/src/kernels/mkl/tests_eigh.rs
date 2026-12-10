@@ -79,12 +79,11 @@ fn mkl_eigh_matches_the_hand_written() {
         let dot: C64 = (0..n)
             .map(|i| vn[i * n + n - 1].conj() * vm[i * n + n - 1])
             .sum();
-        let topvec = 1.0 - dot.norm();
+        let topvec = 1.0 - crate::kernels::math::exact::cabs(dot);
         let (pn, pm) = (projector(&vn, n), projector(&vm, n));
-        let proj = pn
-            .iter()
-            .zip(&pm)
-            .fold(0f64, |m, (a, b)| m.max((a - b).norm()));
+        let proj = pn.iter().zip(&pm).fold(0f64, |m, (a, b)| {
+            m.max(crate::kernels::math::exact::cabs(a - b))
+        });
         eprintln!("eigh {n}: lambda rel {lam:.3e}, 1-|<v,v>| {topvec:.3e}, projector {proj:.3e}");
         assert!(lam <= LAMBDA_RTOL, "{n}: {lam:e}");
         assert!(topvec.abs() <= TOPVEC_TOL, "{n}: {topvec:e}");
