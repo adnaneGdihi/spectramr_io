@@ -1,6 +1,6 @@
 //! Stream layout, purity in the draw index, and independence of names, scopes and kinds.
 
-use super::super::core::philox::philox4x32_10;
+use super::super::kernels::philox::philox4x32_10;
 use super::draw::{D_BELOW, Sub};
 use super::seed::Item;
 use super::stream::{D_F64, D_NORMAL_F32, D_U32, D_U64, Stream};
