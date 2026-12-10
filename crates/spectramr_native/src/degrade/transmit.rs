@@ -49,7 +49,9 @@ super::op::opts!(Core DielectricB1 = "dielectric_b1" by dielectric_b1 {
 
 fn support(ctx: &Ctx, out: &DataMut) -> Vec<f32> {
     match out {
-        DataMut::Complex(z) => object_support_by(|i| z[i].norm(), ctx.shape, 0.0),
+        DataMut::Complex(z) => {
+            object_support_by(|i| crate::kernels::math::exact::cabs(z[i]), ctx.shape, 0.0)
+        }
         DataMut::Real(x) => object_support_by(|i| x[i].abs(), ctx.shape, 0.0),
     }
 }

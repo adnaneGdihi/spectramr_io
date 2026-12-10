@@ -82,10 +82,16 @@ fn unit_maps_with_eps_zero_leave_no_residual_and_the_residual_grows_with_eps() {
         .collect();
     let zero = vec![0f32; csm.len()];
     let r0 = s.unfold_difference(&csm, &zero, &x, 1).unwrap();
-    assert!(r0.iter().all(|v| v.norm() < 1e-6));
+    assert!(
+        r0.iter()
+            .all(|v| crate::kernels::math::exact::cabs(*v) < 1e-6)
+    );
     let eps = vec![0.2f32; csm.len()];
     let r1 = s.unfold_difference(&csm, &eps, &x, 1).unwrap();
-    assert!(r1.iter().any(|v| v.norm() > 1e-3));
+    assert!(
+        r1.iter()
+            .any(|v| crate::kernels::math::exact::cabs(*v) > 1e-3)
+    );
 }
 
 #[test]

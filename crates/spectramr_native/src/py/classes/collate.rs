@@ -23,6 +23,7 @@ use super::super::super::core::error::Error;
 use super::super::super::sample::subject::Subject;
 use super::super::plane::err;
 use super::image::ImageCore;
+use super::link_watch;
 use super::loader::{plane_stack, stack_new};
 use super::tensor::torch;
 use numpy::{PyArrayMethods, PyUntypedArray};
@@ -130,6 +131,7 @@ pub fn collate<'py>(
     subjects: &[Bound<'py, PyAny>],
     lifted: Option<&[&Subject<'static>]>,
 ) -> PyResult<Bound<'py, PyDict>> {
+    subjects.iter().try_for_each(link_watch::check)?;
     let copier = py.import("copy")?;
     let out = PyDict::new(py);
     let first = subjects[0].cast::<PyDict>()?;

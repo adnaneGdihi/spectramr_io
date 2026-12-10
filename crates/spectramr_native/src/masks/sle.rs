@@ -22,10 +22,10 @@ fn csqrt(z: Complex64) -> Complex64 {
     let (ax, ay) = (z.re.abs(), z.im.abs());
     let s = if ax < f64::MIN_POSITIVE && ay < f64::MIN_POSITIVE {
         let ax = ax * 2f64.powi(53);
-        (ax + ax.hypot(ay * 2f64.powi(53))).sqrt() * 2f64.powi(-27)
+        (ax + crate::kernels::math::Real::hypot(ax, ay * 2f64.powi(53))).sqrt() * 2f64.powi(-27)
     } else {
         let ax = ax / 8.0;
-        2.0 * (ax + ax.hypot(ay / 8.0)).sqrt()
+        2.0 * (ax + crate::kernels::math::Real::hypot(ax, ay / 8.0)).sqrt()
     };
     let d = ay / (2.0 * s);
     if z.re >= 0.0 {
