@@ -14,8 +14,10 @@ pub mod cat;
 pub mod crop_or_pad;
 pub mod elem;
 pub mod elementwise;
+pub mod exact;
 pub mod fill;
 pub mod gather;
+pub mod log1p;
 pub mod pad;
 pub mod pairs;
 pub mod permute;
@@ -26,6 +28,10 @@ pub mod stack;
 mod tests;
 #[cfg(test)]
 mod tests_box;
+#[cfg(test)]
+mod tests_exact;
+#[cfg(test)]
+mod tests_exact_cases;
 #[cfg(test)]
 mod tests_reduce;
 
@@ -105,10 +111,6 @@ macro_rules! real {
             <$t>::exp(self)
         }
         #[inline(always)]
-        fn ln_1p(self) -> Self {
-            <$t>::ln_1p(self)
-        }
-        #[inline(always)]
         fn exp_m1(self) -> Self {
             <$t>::exp_m1(self)
         }
@@ -129,14 +131,13 @@ impl Real for f32 {
     fn to_f64(self) -> f64 {
         f64::from(self)
     }
-    /// glibc `hypotf` is the float64 `sqrt(a^2 + b^2)` rounded once; that form vectorises.
+    #[inline(always)]
+    fn ln_1p(self) -> Self {
+        exact::log1pf(self)
+    }
     #[inline(always)]
     fn hypot(a: f32, b: f32) -> f32 {
-        if a.is_infinite() || b.is_infinite() {
-            return f32::INFINITY;
-        }
-        let (a, b) = (f64::from(a), f64::from(b));
-        (a * a + b * b).sqrt() as f32
+        exact::hypotf(a, b)
     }
 }
 
@@ -151,8 +152,12 @@ impl Real for f64 {
         self
     }
     #[inline(always)]
+    fn ln_1p(self) -> Self {
+        exact::log1p(self)
+    }
+    #[inline(always)]
     fn hypot(a: f64, b: f64) -> f64 {
-        a.hypot(b)
+        exact::hypot(a, b)
     }
 }
 

@@ -126,8 +126,8 @@ fn the_change_matches_the_exact_time_segmented_operator() {
                 for ((xi, gi), wi) in xs.iter().zip(gs).zip(&want) {
                     let xi = C64::new(xi.re.into(), xi.im.into());
                     let gi = C64::new(gi.re.into(), gi.im.into());
-                    peak = peak.max((wi - xi).norm());
-                    worst = worst.max((gi - wi).norm());
+                    peak = peak.max(crate::kernels::math::exact::cabs(wi - xi));
+                    worst = worst.max(crate::kernels::math::exact::cabs(gi - wi));
                 }
             }
         }

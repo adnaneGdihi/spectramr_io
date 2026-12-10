@@ -170,7 +170,7 @@ fn without_a_coil_role_the_recon_is_within_two_ulps_of_hypot() {
     fft2c(&mut img, (6, 4, 1), Dir::Inverse, 1).unwrap();
     let mut moved = 0;
     for (g, z) in got.iter().zip(&img) {
-        let want = z.re.hypot(z.im);
+        let want = crate::kernels::math::Real::hypot(z.re, z.im);
         assert!(
             (g - want).abs() <= 2.0 * f32::EPSILON * want,
             "{g} vs {want}"

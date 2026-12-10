@@ -72,7 +72,7 @@ impl Eigh {
         let mut d = C64::new(1.0, 0.0);
         for k in 0..n.saturating_sub(1) {
             let s = self.b[(k + 1) * n + k];
-            let r = s.norm();
+            let r = crate::kernels::math::exact::cabs(s);
             self.e[k] = r;
             if r > 0.0 {
                 d *= s / r;
@@ -93,7 +93,9 @@ impl Eigh {
         let n = self.n;
         for k in 0..n.saturating_sub(2) {
             let m = n - k - 1;
-            let scale = (k + 1..n).fold(0f64, |s, i| s.max(self.b[i * n + k].norm()));
+            let scale = (k + 1..n).fold(0f64, |s, i| {
+                s.max(crate::kernels::math::exact::cabs(self.b[i * n + k]))
+            });
             if scale == 0.0 {
                 continue;
             }
@@ -104,13 +106,14 @@ impl Eigh {
             }
             let r = scale * r2.sqrt();
             let alpha = self.u[0];
-            let phi = if alpha.norm() > 0.0 {
-                alpha / alpha.norm()
+            let abs_alpha = crate::kernels::math::exact::cabs(alpha);
+            let phi = if abs_alpha > 0.0 {
+                alpha / abs_alpha
             } else {
                 C64::new(1.0, 0.0)
             };
             self.u[0] = alpha + phi * r;
-            let beta = 1.0 / (r * (r + alpha.norm()));
+            let beta = 1.0 / (r * (r + abs_alpha));
             let u = &self.u[..m];
             for i in 0..m {
                 let row = &self.b[(k + 1 + i) * n + k + 1..(k + 1 + i) * n + n];
@@ -168,7 +171,7 @@ fn tql2(d: &mut [f64], e: &mut [f64], v: &mut [C64], n: usize) -> Result<()> {
                 }
                 let g = d[l];
                 let mut p = (d[l + 1] - g) / (2.0 * e[l]);
-                let mut r = p.hypot(1.0);
+                let mut r = crate::kernels::math::Real::hypot(p, 1.0);
                 if p < 0.0 {
                     r = -r;
                 }
@@ -190,7 +193,7 @@ fn tql2(d: &mut [f64], e: &mut [f64], v: &mut [C64], n: usize) -> Result<()> {
                     s2 = s;
                     let g = c * e[i];
                     let h = c * p;
-                    r = p.hypot(e[i]);
+                    r = crate::kernels::math::Real::hypot(p, e[i]);
                     e[i + 1] = s * r;
                     s = e[i] / r;
                     c = p / r;
@@ -232,10 +235,14 @@ fn sort(d: &mut [f64], v: &mut [C64], n: usize) {
 /// Rotates column `j` of `v` so its first component above `tiny * max|v_j|` is real and
 /// positive (the convention of `kernels::linalg`; a zero column is left alone).
 pub fn fix_phase(v: &mut [C64], n: usize, j: usize, tiny: f64) {
-    let big = (0..n).fold(0f64, |m, i| m.max(v[i * n + j].norm()));
-    if let Some(i) = (0..n).find(|&i| v[i * n + j].norm() > tiny * big) {
+    let big = (0..n).fold(0f64, |m, i| {
+        m.max(crate::kernels::math::exact::cabs(v[i * n + j]))
+    });
+    if let Some(i) =
+        (0..n).find(|&i| crate::kernels::math::exact::cabs_gt(v[i * n + j], tiny * big))
+    {
         let z = v[i * n + j];
-        let rot = z.conj() / z.norm();
+        let rot = z.conj() / crate::kernels::math::exact::cabs(z);
         for row in v.chunks_exact_mut(n) {
             row[j] *= rot;
         }

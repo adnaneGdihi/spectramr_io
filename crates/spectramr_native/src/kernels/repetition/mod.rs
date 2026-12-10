@@ -115,7 +115,7 @@ mod tests {
         let rep: Vec<_> = reference.iter().map(|z| z * rot).collect();
         let got = phase_align(&rep, &reference, 4).unwrap();
         for (g, r) in got.iter().zip(&reference) {
-            assert!((g - r).norm() < 1e-12);
+            assert!(crate::kernels::math::exact::cabs(g - r) < 1e-12);
         }
     }
 
