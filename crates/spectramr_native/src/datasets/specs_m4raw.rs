@@ -45,8 +45,13 @@ pub const COIL_SPLIT: &str = "_coil_split";
 /// The cross-contrast route's repetition groups (`sample::repetition`): the source side, then the
 /// target side.
 pub const SIDES: [&str; 2] = ["_source", "_target"];
-/// The cross-contrast route's private bool: whether the coil head combines the pair (`rss` on coil
-/// volumes), read by `FederatedPair` and removed by `RepetitionLayout`.
+/// The single route's repetition group, which `RepetitionTarget` serves under public names.
+pub const SINGLE: &str = "_rep";
+/// Every repetition group of the `repetitions` member: the cross route's sides, then the single's.
+pub const GROUPS: [&str; 3] = [SIDES[0], SIDES[1], SINGLE];
+/// The `repetitions` member's private bool: whether the coil head combines the served k-space
+/// (`rss` on coil volumes), read by `RepetitionTarget` and `FederatedPair`, removed by
+/// `RepetitionLayout`.
 pub const PAIR_COMBINE: &str = "_pair_combine";
 
 /// The triplet's private keys: each contrast's k-space `(C_j, H, W, 1)`, then its noise-unit RSS.

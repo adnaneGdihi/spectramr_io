@@ -14,7 +14,7 @@ use super::super::core::error::{Error, Result};
 use super::super::rng::Stream;
 use super::super::rng::scope::{DrawKey, DrawScope};
 use super::family::Key;
-use super::m4raw_target::TargetMode;
+use super::m4raw_options::TargetMode;
 use super::options::Options as Opts;
 
 /// The input draw of an M4Raw family: none (`first`), or random with the `pair_seed` root.

@@ -7,13 +7,32 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::core::refusal::{Class, Refusal};
 use super::super::super::sample::args::Args;
 use super::super::super::sample::repetition::{
-    CONTEXT, FILES, INPUT, LOO, ORDER, SHIFTS, TARGET, WINDOW, key,
+    CONTEXT, FILES, INPUT, LOO, ORDER, PAIR, SHIFTS, TARGET, WINDOW, key,
 };
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::stage::concat_role::private;
 
 /// Every suffix a group's keys can carry.
-const SUFFIXES: [&str; 8] = [ORDER, LOO, CONTEXT, SHIFTS, FILES, WINDOW, INPUT, TARGET];
+const SUFFIXES: [&str; 9] = [
+    ORDER, PAIR, LOO, CONTEXT, SHIFTS, FILES, WINDOW, INPUT, TARGET,
+];
+
+/// The groups of `groups` that are present; none present raises: every item of the member these
+/// stages serve carries one, so an item without is a source that forgot to serve it.
+pub fn served<'g>(s: &Subject<'_>, stage: &str, groups: &'g [String]) -> Result<Vec<&'g str>> {
+    let mut out = Vec::new();
+    for p in groups {
+        if present(s, stage, p)? {
+            out.push(p.as_str());
+        }
+    }
+    if out.is_empty() {
+        return Err(Error::Value(format!(
+            "{stage}: none of the groups {groups:?} was served"
+        )));
+    }
+    Ok(out)
+}
 
 /// The `groups` option: private prefixes, at least one, none twice.
 pub fn prefixes(a: &Args<'_>, stage: &str) -> std::result::Result<Vec<String>, Refusal> {

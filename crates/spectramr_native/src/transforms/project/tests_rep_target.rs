@@ -1,8 +1,8 @@
 //! `RepetitionTarget` reads the source's decision `p_loo` and never redoes it (Corrections 8), each
 //! with a planted violation: the decision missing, a decision the served set contradicts, an unknown
-//! one, a stamp served without its group; an absent group passes, as it does through
-//! `FederatedPair` and `RepetitionLayout` (Corrections 9). The value arithmetic is pinned against
-//! the single route in `plan/heads_cross_tests.rs`.
+//! one, a stamp served without its group, the pair stamp misused, the stack on a private group. No
+//! group served raises (Corrections 9, 3b); an absent pair passes `FederatedPair` and
+//! `RepetitionLayout`. The bytes are pinned by the M4Raw digests and `plan/heads_*_tests.rs`.
 
 use super::super::super::super::sample::args::Args;
 use super::super::super::super::sample::subject::{Entry, Meta, Subject};
@@ -105,18 +105,16 @@ fn a_missing_unknown_or_contradicted_decision_raises() {
     raises(
         "complex_mean",
         group(3, Some("maybe")),
-        "must be 'input', 'include' or 'exclude'",
+        "must be 'input', 'stack', 'include' or 'exclude'",
     );
     raises(
         "phase_aligned_mean",
         group(2, Some("exclude")),
         "contradicts the 2 served repetitions",
     );
-    raises(
-        "rep_pair",
-        group(3, Some("include")),
-        "rep_pair always leaves the input out",
-    );
+    let mut paired = group(3, Some("include"));
+    paired.insert("_g_pair".into(), Entry::Meta(Meta::Int(1)));
+    raises("rep_pair", paired, "rep_pair always leaves the input out");
     let mut orphan = group(3, Some("include"));
     orphan.insert("_h_loo".into(), Entry::Meta(Meta::Str("include".into())));
     let two: RepetitionTarget = built(vec![
@@ -130,8 +128,89 @@ fn a_missing_unknown_or_contradicted_decision_raises() {
     );
 }
 
+/// PLANTED: `p_pair` missing under `rep_pair`, served under another mode, out of range; `stack`
+/// decided for a group not served publicly.
 #[test]
-fn an_absent_group_passes_every_new_stage() {
+fn the_pair_stamp_is_rep_pairs_alone_and_the_stack_is_the_public_groups() {
+    let raises = |mode: &str, pair: Option<i64>, loo: &str, want: &str| {
+        let mut s = group(3, Some(loo));
+        if let Some(j) = pair {
+            s.insert("_g_pair".into(), Entry::Meta(Meta::Int(j)));
+        }
+        let err = run(&target(mode), &mut s).expect_err("must raise");
+        assert!(err.contains(want), "{err:?} lacks {want:?}");
+    };
+    raises(
+        "rep_pair",
+        None,
+        "exclude",
+        "under rep_pair without \"_g_pair\"",
+    );
+    raises("complex_mean", Some(1), "include", "which has no pair");
+    raises("rep_pair", Some(3), "exclude", "a served position in 1..3");
+    raises("rep_pair", Some(0), "exclude", "a served position in 1..3");
+    raises(
+        "complex_mean",
+        None,
+        "stack",
+        "which is not served publicly",
+    );
+    let mut s = group(3, Some("exclude"));
+    s.insert("_g_pair".into(), Entry::Meta(Meta::Int(2)));
+    run(&target("rep_pair"), &mut s).unwrap();
+    assert_eq!(s.keys().collect::<Vec<_>>(), ["_g_input", "_g_target"]);
+}
+
+/// The public group serves `input`, the stack (the input first) and each extra by name, and its
+/// stack's shape follows the private `combine` stamp; extras without a public group are refused.
+#[test]
+fn the_public_group_serves_its_extras_and_stack_by_name() {
+    let public = |combine: bool| {
+        let st: RepetitionTarget = built(vec![
+            ("groups", texts(&["_g"])),
+            ("target_mode", Meta::Str("phase_aligned_mean".into())),
+            ("public", Meta::Str("_g".into())),
+            ("combine", Meta::Str("_c".into())),
+            ("alt", Meta::Bool(true)),
+            ("heldout", Meta::Bool(true)),
+            ("target_alt", Meta::Bool(true)),
+        ]);
+        let mut s = group(3, Some("stack"));
+        s.insert("_c".into(), Entry::Meta(Meta::Bool(combine)));
+        run(&st, &mut s).unwrap();
+        s
+    };
+    for (combine, shape) in [(false, [2, 3, 2, 3]), (true, [6, 1, 2, 3])] {
+        let s = public(combine);
+        let keys: Vec<&str> = s.keys().collect();
+        for k in [
+            "input",
+            "kspace_reps",
+            "input_alt",
+            "heldout_a",
+            "heldout_b",
+            "target_alt",
+        ] {
+            assert!(keys.contains(&k), "{k} missing from {keys:?}");
+        }
+        assert!(!keys.contains(&"target"), "the stack replaces the target");
+        assert!(keys.contains(&"_c"), "combine is left for the layout");
+        let reps = s.image("kspace_reps").unwrap();
+        assert_eq!(reps.shape(), shape, "combine={combine}");
+    }
+    let given: Vec<(String, Meta)> = vec![
+        ("groups".into(), texts(&["_g"])),
+        ("alt".into(), Meta::Bool(true)),
+    ];
+    let a = Args::new(&RepetitionTarget::SPEC, &given).unwrap();
+    assert!(
+        RepetitionTarget::build(&a).is_err(),
+        "extras need a public group"
+    );
+}
+
+#[test]
+fn no_group_raises_and_an_absent_pair_passes_the_pair_and_layout() {
     let plain = || {
         let a = Array::owned(&[1, 2, 2, 1], vec![0.0f32; 4]).unwrap();
         let im = Image::new(a, None, Kind::Scalar, Domain::Image).unwrap();
@@ -147,11 +226,22 @@ fn an_absent_group_passes_every_new_stage() {
         ("combine", Meta::Str("_pair_combine".into())),
         ("precision_mode", Meta::Str("single".into())),
     ]);
-    for st in [&target("complex_mean") as &dyn Stage, &pair, &layout] {
+    for st in [&pair as &dyn Stage, &layout] {
         let mut s = plain();
         run(st, &mut s).unwrap();
         assert_eq!(s.keys().collect::<Vec<_>>(), ["input"]);
     }
+    let err = run(&target("complex_mean"), &mut plain()).unwrap_err();
+    assert!(
+        err.contains("none of the groups [\"_g\"] was served"),
+        "{err}"
+    );
+    let mut early = plain();
+    early.insert("_pair_combine".into(), Entry::Meta(Meta::Bool(false)));
+    early.insert("other".into(), image(1));
+    early.remove("input").unwrap();
+    let err = run(&layout, &mut early).unwrap_err();
+    assert!(err.contains("none of"), "{err}");
     let mut served = plain();
     served.insert("_source_input".into(), image(1));
     let err = run(&pair, &mut served).unwrap_err();

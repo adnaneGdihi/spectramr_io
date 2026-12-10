@@ -3,21 +3,16 @@
 //!
 //! - `nex_registration: translation` (`_register_to_anchor`, `_in_input_frame`): the group's shifts
 //!   are the entry's derived `nex_shifts` `(n, 2)` float64 (`nex_shifts_<role>` per side of a
-//!   cross-contrast pair), one per repetition in link order. Every
-//!   repetition other than the input is translated onto it by `kernels::shift::shift_kspace`
-//!   (`(ay - dy, ax - dx)` in float64), once, before the target and the extras: the owner registers
-//!   the same repetition with the same shift each time it reads one, so this is its result
-//!   (within the shift's 2 ulp, `kernels::shift`). The store is keyed on the repetitions that loaded; it holds the whole group's, so a
-//!   group with some but not all repetitions loaded raises (the owner looks the subset up).
+//!   cross-contrast pair), one per repetition in link order, served to `RepetitionRegister`
+//!   (`p_shifts`), which translates every repetition but the input onto it. The store is keyed on
+//!   the repetitions that loaded; it holds the whole group's, so a group with some but not all
+//!   repetitions loaded raises (the owner looks the subset up).
 //! - The published `noise_covariance` (`_scan_covariance` from the store): the entry stamp
 //!   `(C, C, 2)` float32 re/im, served as the owner's `(C, C)` complex64 tensor, bitwise.
 
 use super::super::core::error::{Error, Result};
-use super::super::kernels::math::Real;
-use super::super::kernels::shift::shift_kspace;
 use super::super::sample::{Array, Entry as Slot, Meta};
 use super::index::Entry;
-use super::m4raw_target::Reps;
 use num_complex::Complex;
 
 pub const SHIFTS: &str = "nex_shifts";
@@ -47,30 +42,6 @@ fn shifts(e: &Entry, name: &str) -> Result<Vec<(f64, f64)>> {
         .collect())
 }
 
-/// Translates every repetition but the anchor onto it, `all[i]` being repetition `i`'s shift in
-/// the order of `reps` (the anchor first, after `put_first`). Shared by the store and the estimate.
-pub fn apply<T: Real>(reps: &mut Reps<T>, all: &[(f64, f64)], anchor: usize) -> Result<()>
-where
-    Complex<T>: super::super::sample::array::PlaneElem,
-{
-    if all.len() != reps.reps.len() || anchor >= all.len() {
-        return Err(Error::Value(format!(
-            "[M4Raw] {}: {} repetitions but {} registration shifts",
-            reps.context,
-            reps.reps.len(),
-            all.len()
-        )));
-    }
-    let s = reps.shape4();
-    let (ay, ax) = all[anchor];
-    let others = (0..all.len()).filter(|&i| i != anchor);
-    for (rep, i) in reps.reps.iter_mut().skip(1).zip(others) {
-        let (dy, dx) = all[i];
-        shift_kspace(rep, (s[2], s[3]), ay - dy, ax - dx)?;
-    }
-    Ok(())
-}
-
 /// The store's shifts of the group linked as `role` when it registers (`on`, at least two of
 /// `n_paths` loaded), in load order: `None` when it does not. A partly loaded group raises.
 pub fn served_shifts(
@@ -91,26 +62,6 @@ pub fn served_shifts(
         )));
     }
     Ok(Some(all))
-}
-
-/// Translates every repetition but the input (drawn link `link`, now at position 0) onto it by the
-/// shifts of `role`; whether it did (the owner stamps `nex_shift_source` then).
-pub fn register<T: Real>(
-    e: &Entry,
-    role: &str,
-    on: bool,
-    reps: &mut Reps<T>,
-    link: usize,
-) -> Result<bool>
-where
-    Complex<T>: super::super::sample::array::PlaneElem,
-{
-    let counts = (reps.loaded.len(), reps.n_paths);
-    let Some(all) = served_shifts(e, role, on, counts, &reps.context)? else {
-        return Ok(false);
-    };
-    apply(reps, &all, link)?;
-    Ok(true)
 }
 
 /// The `noise_covariance` stamp as a `(C, C)` complex64 array.

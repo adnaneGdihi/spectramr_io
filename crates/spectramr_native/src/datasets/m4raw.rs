@@ -2,48 +2,48 @@
 //! `single_contrast` branch): one entry is one repetition group, or one slice of it; its `rep`
 //! links are the group's files in manifest order.
 //!
-//! - Read: each repetition's `kspace` (the entry's slice only) through `kspace_h5::read`, held as
-//!   complex (`held_kspace`), `(S, C, H, W)`. A missing or unreadable file is dropped and noted
-//!   (the owner's warning); an out-of-range slice raises `IndexError`; none loaded skips.
-//! - Input: repetition 0, or under `input_repetition: random` the one `m4raw_draw` draws, moved
-//!   to the front with the others in order (`_nex_target`'s reorder); `repetition_index` and
-//!   `source_path` are then the drawn file's (one value per link in the entry).
-//! - Target (`_nex_target`): `m4raw_target`. Extra repetitions (`input_alt`, `heldout_*`,
-//!   `target_alt`, the n2n stack) are `kernels::repetition::phase_align` onto the input.
-//! - Split targets (`r2r`, `nullspace_r2r`): the Noise2Noise strategy splits the input, so the
-//!   measured input is served unsplit and the n2n stack holds it alone (`m4raw_target`). The
-//!   cross-contrast route is `m4raw_cross`, built from the same `group`.
-//! - `rss` on a coil volume: every k-space tensor is served as held complex `(S, C, H, W)` (the
-//!   stack `(N S, C, H, W)`), and the row's coil head `phase_reference_rss` combines and lays it
-//!   out, and with `phase_encode_axis` adds the `acquired_pe_support` label, whose place in the
-//!   key order the family holds.
-//! - Otherwise the layout `_to_torchio_stacked` (`sample::layout::reps_stacked`), as float.
+//! The family reads and decides; the heads compute (`specs_m4raw_heads`). The group is served as
+//! the private group `SINGLE` (`m4raw_serve`), read straight into its stack: the input repetition
+//! 0, or under `input_repetition: random` the one `m4raw_draw` draws (served first, the others in
+//! load order, the drawn `rep_pair` target's position stamped); `repetition_index` and
+//! `source_path` are then the drawn file's (one value per link in the entry). `RepetitionTarget`
+//! serves `input`, the `target` or the n2n stack `kspace_reps`, and the extras (`input_alt`,
+//! `heldout_*`, `target_alt`) under their public names.
+//!
+//! The family keeps the owner's reads, skips and refusals in the owner's order: a group whose files
+//! all failed, the partial-load note, `m4raw_serve`'s (the coil maps right before the decision),
+//! then the extras' count rules (`target_alt` needs every repetition loaded, the held-out pair
+//! two), and `phase_encode_axis` under `rss` without a coil axis. It serves the presence flags
+//! (`heldout_b_present`, `target_alt_present`: three or more loaded), the coil maps, the entry's
+//! stamps, the published `noise_covariance`, `nex_shift_source`, and `_pair_combine` (`rss` on a
+//! coil volume: the coil head `phase_reference_rss` combines and lays out, and with
+//! `phase_encode_axis` adds `acquired_pe_support`). It reserves every head key's place in the
+//! owner's order. Split targets (`r2r`, `nullspace_r2r`): the Noise2Noise strategy splits the
+//! input, so the measured input is served unsplit and the stack holds it alone.
 //!
 //! A skipped group raises the owner's validation-split `RuntimeError` text. Equivalence: bitwise
-//! without a phase rotation or `rss`; allclose with them. Peak memory: the group's repetitions
-//! plus the served tensors.
+//! the family's item before M8d-3. Peak memory: the group's stack plus the served tensors.
 
 use super::super::core::error::{Error, Result};
-use super::super::kernels::fft::FftReal;
 use super::super::kernels::math::Real;
-use super::super::kernels::math::elem::Elem;
-use super::super::kernels::repetition::register::{group_shifts, window};
 use super::super::sample::array::PlaneElem;
-use super::super::sample::layout::reps_stacked;
 use super::super::sample::precision::PrecisionPlan;
+use super::super::sample::repetition::Known;
 use super::super::sample::{Array, Entry as Slot, Meta, Subject};
 use super::family::{Family, Key};
 use super::held::held_kspace;
 use super::index::{Entry, Index};
 use super::item::{Item, Link};
-use super::m4raw_draw::{InputDraw, draw};
-use super::m4raw_target::{Options, Reps, Served, extras, target};
-use super::m4raw_window::rep_paths;
+use super::m4raw_cross::Layout;
+use super::m4raw_draw::{InputDraw, draw, position};
+use super::m4raw_options::{Decision, Options, extras_counts};
+use super::m4raw_serve::{Drawn, Side, partial_load, serve};
+use super::m4raw_stack::{Read, read_side};
 use super::options::Options as Opts;
-use super::steps::{
-    Linked, Missing, by_complex, float_image, image_slot, insert_before, read, read_links, stamp,
-};
+use super::specs_m4raw::{PAIR_COMBINE, SINGLE};
+use super::steps::{by_complex, insert_before, read, stamp};
 use num_complex::Complex;
+use std::sync::OnceLock;
 
 /// The owner's `_SkipSampleError`: this item's group cannot be read.
 pub(super) fn skip(why: String) -> Error {
@@ -102,156 +102,68 @@ fn with_slice(context: &str, e: &Entry) -> String {
     }
 }
 
-/// The owner's note when some but not all repetitions loaded.
-pub(super) fn partial_load<A>(context: &str, l: &Linked<A>) -> Vec<String> {
-    if l.failures.is_empty() {
-        return Vec::new();
-    }
-    let (n_paths, n, k) = (l.n_links, l.n_links as f64, l.arrays.len() as f64);
-    vec![format!(
-        "[M4Raw] {context}: {} of {n_paths} repetitions unreadable — the NEX target is an \
-         average of {k}, so its SNR boost is sqrt({k})={:.2}, not sqrt({n_paths})={:.2}. \
-         Failures: {}",
-        l.failures.len(),
-        k.sqrt(),
-        n.sqrt(),
-        l.failures.join("; ")
-    )]
-}
-
-/// One repetition group (the links `role` of `e`, read into `l`): its input drawn and moved to
-/// the front, every other repetition registered onto it; the drawn link and where the shifts came
-/// from (`computed`: estimated once per loaded tuple, `store`: the entry's).
-pub(super) fn group<T>(
+fn build<T>(
     idx: usize,
     e: &Entry,
     m: &M4Raw,
-    (l, role): (Linked, &str),
+    read: Read,
     context: String,
     key: &Key,
-) -> Result<(Reps<T>, usize, Option<&'static str>)>
+) -> Result<Item>
 where
-    T: FftReal + Real + PlaneElem,
+    T: Real + PlaneElem,
     Complex<T>: PlaneElem,
 {
-    let (o, plan) = (&m.options, &m.plan);
-    let mut reps = Reps::<T>::new(l.arrays, l.positions, l.n_links, context)?;
-    // Estimated in load order, before the input moves to the front (the shifts are relative to it).
-    let estimated = if o.estimate && reps.reps.len() > 1 {
-        let sliced = e.slice.is_some();
-        let all = rep_paths(e, role);
-        let paths = (reps
-            .loaded
-            .iter()
-            .map(|&p| all.get(p).map(|s| (*s).to_owned())))
-        .collect::<Option<Vec<_>>>()
-        .ok_or_else(|| Error::Value(format!("{}: a loaded repetition has no link", e.path)))?;
-        Some(
-            m.shifts
-                .get_or(sliced, paths, || estimate_shifts(e, role, &reps, plan))?,
-        )
-    } else {
-        None
+    let o = &m.options;
+    let mut notes = partial_load(&with_slice(&context, e), &read.0);
+    let positions = read.0.positions.clone();
+    let (mut slots, mut link, mut maps) = (Vec::new(), 0, Vec::new());
+    let drawn = |n: usize| -> Result<Drawn> {
+        let (k, j) = draw(o.draw, o.target, key, idx, n)?;
+        link = positions[k];
+        let order = std::iter::once(k).chain((0..n).filter(|&i| i != k));
+        Ok((order.collect(), j.map_or(1, |j| position(j, k))))
     };
-    let (k, j) = draw(o.draw, o.target, key, idx, reps.reps.len())?;
-    let link = reps.loaded[k];
-    reps.put_first(k, j);
-    let source = match estimated {
-        Some(all) => {
-            super::m4raw_stores::apply(&mut reps, &all, k)?;
-            Some("computed")
-        }
-        None => super::m4raw_stores::register(e, role, o.registration, &mut reps, link)?
-            .then_some("store"),
+    let before = |shape: &[usize]| -> Result<()> {
+        maps = super::coil_maps::m4raw(e, o.coil_maps, shape)?.1;
+        Ok(())
     };
-    Ok((reps, link, source))
-}
-
-fn build<T>(idx: usize, e: &Entry, m: &M4Raw, l: Linked, context: String, key: &Key) -> Result<Item>
-where
-    T: FftReal + Real + PlaneElem,
-    Complex<T>: Elem<R = T> + PlaneElem,
-{
-    let (o, plan) = (&m.options, &m.plan);
-    let mut notes = partial_load(&with_slice(&context, e), &l);
-    let (reps, link, shift_source) = group::<T>(idx, e, m, (l, "rep"), context, key)?;
-    let (_, maps) = super::coil_maps::m4raw(e, o.coil_maps, &reps.shape)?;
-    let (tgt, declined) = target(&reps, o)?;
-    if let Some(n) = declined {
-        notes.push(format!("loo_declined:{n}"));
-    }
-    let tgt_view = match &tgt {
-        Some(Served::Input) => Some(reps.input()),
-        Some(Served::Own(t)) => Some(t.as_slice()),
-        None => None,
+    let side = Side {
+        role: "rep",
+        p: SINGLE,
+        context: context.clone(),
     };
-    let ex = extras(&reps, o, tgt_view)?;
-    if o.rss && o.pe_last.is_some() && reps.coils.is_none() {
+    let sv = serve::<T>(e, m, (read, side), drawn, before, (&mut slots, &mut notes))?;
+    extras_counts(o, (sv.n, sv.n_paths), &context)?;
+    if o.rss && o.pe_last.is_some() && !sv.coil_axis {
         // The owner drops `acquired_pe_support` here without notice (rule 3: raise instead).
         return Err(Error::Value(format!(
-            "[M4Raw] {}: phase_encode_axis under coil_processing_mode='rss' serves \
-             acquired_pe_support from coil-resolved k-space only, and this k-space has no coil axis",
-            reps.context
+            "[M4Raw] {context}: phase_encode_axis under coil_processing_mode='rss' serves \
+             acquired_pe_support from coil-resolved k-space only, and this k-space has no coil axis"
         )));
     }
-    // Under `rss` the coil head combines (`phase_reference_rss`): the family serves the held
-    // complex k-space, `(N S, C, H, W)` for `N` tensors.
-    let combine = o.rss && reps.coils.is_some();
-    let s4 = reps.shape4();
-    let serve = |parts: &[&[Complex<T>]]| -> Result<Slot<'static>> {
-        let [s, c, h, w] = s4;
-        if combine {
-            let z: Vec<Complex<T>> = parts.concat();
-            return image_slot(Array::owned(&[parts.len() * s, c, h, w], z)?);
-        }
-        let mut v = Vec::with_capacity(2 * parts.iter().map(|p| p.len()).sum::<usize>());
-        for z in parts {
-            v.extend(reps_stacked(z, s4)?);
-        }
-        float_image(Array::owned(&[2 * c * parts.len(), h, w, s], v)?, plan)
-    };
-    let mut slots: Vec<(String, Slot<'static>)> = Vec::new();
-    let mut links = Vec::new();
-    let mut order = Vec::new();
-    let input = serve(&[reps.input()])?;
-    let target_copy =
-        matches!((&tgt, &ex.stack), (Some(Served::Input), None)).then(|| input.clone());
-    slots.push(("input".into(), input));
-    order.extend(["input".to_owned(), "measured_kspace".to_owned()]);
-    links.push(Link::shared("measured_kspace", "input"));
-    match (&tgt, &ex.stack) {
-        (_, Some(stack)) => {
-            let mut parts: Vec<&[Complex<T>]> = vec![reps.input()];
-            parts.extend(stack.iter().map(|z| &z[..]));
-            slots.push(("kspace_reps".into(), serve(&parts)?));
-            order.push("kspace_reps".into());
-        }
-        (Some(t), None) => {
-            let slot = match (t, target_copy) {
-                (Served::Own(t), _) => serve(&[&t[..]])?,
-                (Served::Input, Some(copy)) => copy,
-                (Served::Input, None) => {
-                    return Err(Error::Runtime(
-                        "[M4Raw] the input target was not copied".into(),
-                    ));
-                }
-            };
-            slots.push(("target".into(), slot));
-            order.extend(["target".to_owned(), "kspace".to_owned()]);
-            links.push(Link::shared("kspace", "target"));
-        }
-        (None, None) => {
-            return Err(Error::Value(
-                "[M4Raw] no target and no repetition stack".into(),
-            ));
-        }
+    let combine = o.rss && sv.coil_axis;
+    slots.push((PAIR_COMBINE.into(), Slot::Meta(Meta::Bool(combine))));
+    let mut order: Vec<String> = vec!["input".into(), "measured_kspace".into()];
+    let mut links = vec![Link::shared("measured_kspace", "input")];
+    if sv.decision == Decision::Stack {
+        order.push("kspace_reps".into());
+    } else {
+        order.extend(["target".to_owned(), "kspace".to_owned()]);
+        links.push(Link::shared("kspace", "target"));
     }
-    for (name, z) in &ex.images {
-        slots.push((name.clone(), serve(&[&z[..]])?));
-        order.push(name.clone());
-        if let Some(flag) = ex.flags.iter().find(|(after, _, _)| after == name) {
-            slots.push((flag.1.clone(), Slot::Meta(Meta::Bool(flag.2))));
-            order.push(flag.1.clone());
+    let three = sv.n >= 3;
+    let flags = [
+        (o.alt, "input_alt", None),
+        (o.heldout, "heldout_a", None),
+        (o.heldout, "heldout_b", Some("heldout_b_present")),
+        (o.target_alt, "target_alt", Some("target_alt_present")),
+    ];
+    for (_, name, flag) in flags.iter().filter(|f| f.0) {
+        order.push((*name).into());
+        if let Some(f) = flag {
+            order.push((*f).into());
+            slots.push(((*f).into(), Slot::Meta(Meta::Bool(three))));
         }
     }
     for (name, slot) in maps {
@@ -265,7 +177,12 @@ where
         let at = order.iter().position(|k| k == "slice_index");
         order.insert(at.unwrap_or(order.len()), "acquired_pe_support".into());
     }
-    if let Some(source) = shift_source {
+    let source = match (sv.n >= 2, o.estimate, o.registration) {
+        (true, true, _) => Some("computed"),
+        (true, false, true) => Some("store"),
+        _ => None,
+    };
+    if let Some(source) = source {
         let added = [(
             "nex_shift_source".into(),
             Slot::Meta(Meta::Str(source.into())),
@@ -283,16 +200,16 @@ where
 
 /// Item `idx` of entry `e`.
 fn item(idx: usize, e: &Entry, m: &M4Raw, key: &Key) -> Result<Item> {
-    if let Some(layout) = &m.cross {
+    if let Some(layout) = m.cross {
         return super::m4raw_cross::item(idx, e, m, layout);
     }
-    let get = |p: &str| read_rep(p, e, &m.plan);
-    let l = read_links(e, "rep", "kspace", Missing::Note, get)?;
+    let read = read_side(e, "rep", &m.plan)?;
     let contrast = match e.meta.iter().find(|(k, _)| k == "contrast") {
         Some((_, Meta::Str(c))) => c.as_str(),
         _ => "UNKNOWN",
     };
     let context = format!("idx={idx} contrast={contrast}");
+    let l = &read.0;
     if l.arrays.is_empty() {
         return Err(skip(format!(
             "[M4Raw] {}: all {} repetition files failed to load. Failures: {}",
@@ -301,105 +218,25 @@ fn item(idx: usize, e: &Entry, m: &M4Raw, key: &Key) -> Result<Item> {
             l.failures.join("; ")
         )));
     }
-    by_complex!(
-        l.arrays[0].dtype(),
-        "M4Raw k-space held as",
-        |T| build::<T>(idx, e, m, l, context, key)
-    )
+    by_complex!(l.arrays[0].dtype, "M4Raw k-space held as", |T| build::<T>(
+        idx, e, m, read, context, key
+    ))
 }
 
-/// `_group_shifts` with no store: the loaded group's shifts in load order, estimated on the
-/// registration window (the central slices of each repetition; a slice entry reads them from disk).
-fn estimate_shifts<T>(
-    e: &Entry,
-    role: &str,
-    reps: &Reps<T>,
-    plan: &PrecisionPlan,
-) -> Result<Vec<(f64, f64)>>
-where
-    T: FftReal + Real + PlaneElem,
-    Complex<T>: PlaneElem,
-{
-    let [s, c, h, w] = reps.shape4();
-    let threads = super::super::core::scoped_par::threads()?;
-    if e.slice.is_none() {
-        let win = window(s);
-        let stride = c * h * w;
-        let volumes: Vec<Vec<Complex<T>>> = reps
-            .reps
-            .iter()
-            .map(|r| r[win.start * stride..win.end * stride].to_vec())
-            .collect();
-        return group_shifts(&volumes, [win.len(), c, h, w], threads);
-    }
-    super::m4raw_window::window_shifts::<T>(e, role, &reps.loaded, [c, h, w], plan, threads)
-}
-
-/// `M4RawRepetitionDataset`'s single-contrast route: its target and extras options and precision
-/// plan. The owner's record pass reads the header shapes; `derive` adds each linked file's
-/// `kspace` storage layout for the read plan.
+/// `M4RawRepetitionDataset`: its target and extras options, precision plan and route. The owner's
+/// record pass reads the header shapes; `derive` adds each linked file's `kspace` storage layout
+/// for the read plan.
 pub struct M4Raw {
     pub(super) options: Options,
     pub(super) plan: PrecisionPlan,
     /// The cross-contrast route (`single_contrast=False`): the layout of the pair.
-    cross: Option<super::m4raw_cross::Cross>,
+    cross: Option<Layout>,
     substitute: bool,
     /// `vendor_ids`: each entry carries the last stamp `vendor_id`.
     vendor: bool,
-    pub(super) shifts: super::m4raw_memo::ShiftMemo,
-}
-
-/// The owner's retry bound in `__getitem__` on a substituting split.
-const RETRIES: usize = 5;
-
-/// `retry_step`: how far the probe moves to leave a skipped entry's group (its slice count for a
-/// slice entry, one for a group entry).
-pub(super) fn retry_step(index: &Index, e: &Entry) -> usize {
-    match e.slice {
-        None => 1,
-        // The owner's `num_slices`: the records of this entry's files (`group` is the patient).
-        Some(_) => index
-            .entries
-            .iter()
-            .filter(|x| x.path == e.path)
-            .count()
-            .max(1),
-    }
-}
-
-/// `__getitem__` of a substituting split: a skipped group is noted and the probe moves on, at
-/// most `RETRIES` groups; the served item carries the notes first. Every group skipped raises the
-/// owner's systemic-failure error.
-pub(super) fn substitute<T>(
-    index: &Index,
-    i: usize,
-    get: impl Fn(usize) -> Result<T>,
-    served: impl FnOnce(T, Vec<String>) -> T,
-) -> Result<T> {
-    let n = index.len();
-    let attempts = RETRIES.min(n);
-    let mut probe = i;
-    let mut notes = Vec::new();
-    for attempt in 0..attempts {
-        let p = probe % n;
-        match get(p) {
-            Ok(item) => return Ok(served(item, notes)),
-            Err(Error::Skip(why)) => {
-                notes.push(format!(
-                    "[M4Raw] Skipping idx={p} (attempt {}/{attempts}): {why}",
-                    attempt + 1
-                ));
-                probe += retry_step(index, index.entry(p)?);
-            }
-            Err(e) => return Err(e),
-        }
-    }
-    Err(Error::Runtime(format!(
-        "[M4Raw] All {attempts} retries exhausted for idx={i}: every probed repetition group \
-         raised _SkipSampleError. This is a systemic data-loading failure (check data.data_root \
-         resolves on this host, the manifest is present, and the k-space files are readable) — \
-         refusing to substitute a zero-filled sample and train on garbage."
-    )))
+    /// Once bound (`Family::bind_known`), read access to the shifts the registering head keeps:
+    /// a slice entry whose files it holds is served no window read.
+    pub(super) known: OnceLock<Known>,
 }
 
 impl Family for M4Raw {
@@ -430,13 +267,13 @@ impl Family for M4Raw {
             )));
         }
         Ok(M4Raw {
-            cross: super::m4raw_cross::Cross::parse(o, &options)?,
+            cross: Layout::parse(o, &options)?,
             options,
             plan,
             substitute: o.given("substitute_unreadable_groups")
                 && o.flag("substitute_unreadable_groups")?,
             vendor: super::m4raw_vendor::parse(o)?,
-            shifts: Default::default(),
+            known: OnceLock::new(),
         })
     }
 
@@ -450,8 +287,8 @@ impl Family for M4Raw {
         self.options.draw != InputDraw::First
     }
 
-    fn bind_known(&self, k: super::super::sample::repetition::Known) {
-        super::m4raw_cross::bind(&self.cross, k)
+    fn bind_known(&self, k: Known) {
+        let _ = self.known.set(k);
     }
 
     fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {
@@ -469,7 +306,7 @@ impl Family for M4Raw {
                 x => x,
             });
         }
-        substitute(
+        super::m4raw_skip::substitute(
             index,
             i,
             |p| self.item(p, index.entry(p)?, key),

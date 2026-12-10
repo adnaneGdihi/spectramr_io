@@ -4,17 +4,19 @@
 //!
 //! A group `p` is `p` itself, the loaded repetitions stacked `(N S, C, H, W)` complex in load
 //! order (`C = 1` for files without a coil axis), with:
-//! - `p_order` (ints): the `N` load positions in served order, the input first (a `rep_pair`
-//!   target is served position 1);
+//! - `p_order` (ints): the `N` load positions in served order, the input first;
+//! - `p_pair` (int, under `rep_pair` only): the served position of the `rep_pair` target;
 //! - `p_loo` (str): the source's target decision (`m4raw_options::decide`), which also notes a
-//!   declined leave-one-out: `"input"` (the target is the input), else a computed target that
-//!   leaves the input out (`"exclude"`) or keeps it (`"include"`);
+//!   declined leave-one-out: `"input"` (the target is the input), `"stack"` (the n2n stack
+//!   replaces the target), else a computed target that leaves the input out (`"exclude"`) or
+//!   keeps it (`"include"`);
 //! - `p_context` (str): the owner's repetition context, for error texts;
 //! - registration, served only for `N >= 2` under `nex_registration`: `p_shifts` (`(N, 2)` floats,
 //!   the store's, in load order), or `p_files` (one file token per repetition, `None` when the file
 //!   could not be identified) and, on a slice entry, `p_window` (the registration slices,
 //!   `(N S_w, C, H, W)` complex);
-//! - written by `RepetitionTarget` for a later head: `p_input`, `p_target` (`(S, C, H, W)`).
+//! - written by `RepetitionTarget` for a later head: `p_input`, `p_target` (`(S, C, H, W)`),
+//!   except for the group it serves under public names.
 
 use super::super::kernels::repetition::target::Nex;
 
@@ -64,6 +66,7 @@ impl TargetMode {
 }
 
 pub const ORDER: &str = "_order";
+pub const PAIR: &str = "_pair";
 pub const LOO: &str = "_loo";
 pub const CONTEXT: &str = "_context";
 pub const SHIFTS: &str = "_shifts";
@@ -75,6 +78,7 @@ pub const TARGET: &str = "_target";
 pub const EXCLUDE: &str = "exclude";
 pub const INCLUDE: &str = "include";
 pub const AS_INPUT: &str = "input";
+pub const STACK: &str = "stack";
 
 /// What a registration stage keeps, read by the source that would serve its window: whether the
 /// shifts of `tokens` (the loaded files' identities in load order) on the window route are held,

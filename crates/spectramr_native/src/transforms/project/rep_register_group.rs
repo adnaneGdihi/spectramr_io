@@ -6,7 +6,8 @@
 //!
 //! The shifts come from the store (`p_shifts`, `(N, 2)` floats) or are estimated (`rep_estimate`,
 //! needing `p_files`). With registration off, a group passes and a served shift or token raises; a
-//! group of one repetition is not registered and is served none. An absent group passes.
+//! group of one repetition is not registered and is served none. An item with none of the groups
+//! raises.
 //!
 //! Equivalence: bitwise the family's registration before M8d-3 (the same ramp on the same held
 //! operands, the same estimate). Peak memory: the stack, moved in place, plus one window copy.
@@ -19,7 +20,7 @@ use super::super::super::sample::array::PlaneElem;
 use super::super::super::sample::repetition::{FILES, SHIFTS, WINDOW, key};
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::rep_estimate::{ShiftMemo, estimate, take_tokens, take_window};
-use super::rep_group::{context, order, present, stack_shape};
+use super::rep_group::{context, order, served, stack_shape};
 use num_complex::Complex;
 use std::sync::Arc;
 
@@ -143,10 +144,8 @@ impl Group {
     }
 
     pub fn apply(&self, s: &mut Subject<'_>) -> Result<()> {
-        for p in &self.prefixes {
-            if present(s, STAGE, p)? {
-                self.one(s, p)?;
-            }
+        for p in served(s, STAGE, &self.prefixes)? {
+            self.one(s, p)?;
         }
         Ok(())
     }

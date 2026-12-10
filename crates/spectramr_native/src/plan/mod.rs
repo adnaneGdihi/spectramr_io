@@ -27,6 +27,8 @@ mod heads_order_tests;
 #[cfg(test)]
 mod heads_rep_triplet_tests;
 #[cfg(test)]
+mod heads_repetitions_tests;
+#[cfg(test)]
 mod heads_tests;
 #[cfg(test)]
 mod heads_triplet_tests;

@@ -20,11 +20,11 @@ use super::heads::Heads;
 use num_complex::Complex;
 use std::path::Path;
 
-const SHAPE: [usize; 4] = [6, 2, 16, 12];
-const SHIFTS_T: [f64; 6] = [0.0, 0.0, 0.5, -1.25, 1.0, 0.75];
+pub(super) const SHAPE: [usize; 4] = [6, 2, 16, 12];
+pub(super) const SHIFTS_T: [f64; 6] = [0.0, 0.0, 0.5, -1.25, 1.0, 0.75];
 const SHIFTS_S: [f64; 6] = [0.25, 0.0, -0.5, 1.5, 0.0, 2.0];
 
-fn write_rep(path: &Path, r: usize, seed: u64) {
+pub(super) fn write_rep(path: &Path, r: usize, seed: u64) {
     let [s, c, h, w] = SHAPE;
     let mut st = seed * 31 + 5;
     let mut noise = || {
@@ -52,7 +52,7 @@ fn write_rep(path: &Path, r: usize, seed: u64) {
 }
 
 /// Three repetitions of one group, `side` naming its files and seeding its data.
-fn files(tag: &str, side: &str, seed: u64) -> Vec<String> {
+pub(super) fn files(tag: &str, side: &str, seed: u64) -> Vec<String> {
     let d = std::env::temp_dir().join(format!("spectramr_m8d3_{tag}_{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
     (0..3)
@@ -79,7 +79,7 @@ fn stamps(e: &mut IndexEntry, slice: Option<i64>) {
     }
 }
 
-fn single(paths: &[String], shifts: &[f64], slice: Option<i64>) -> IndexEntry {
+pub(super) fn single(paths: &[String], shifts: &[f64], slice: Option<i64>) -> IndexEntry {
     let mut e = IndexEntry::new(paths[0].clone(), slice);
     e.links = paths.iter().map(|p| ("rep".into(), p.clone())).collect();
     e.derived = vec![("nex_shifts".into(), floats(shifts))];
@@ -106,7 +106,7 @@ fn cross(src: &[String], tgt: &[String], slice: Option<i64>) -> IndexEntry {
 }
 
 /// The arm's options: `(target_mode, leave-one-out, coil mode, estimate)` and the layout, if any.
-fn options(case: (&str, bool, &str, bool), layout: Option<&str>) -> Vec<(String, Meta)> {
+pub(super) fn options(case: (&str, bool, &str, bool), layout: Option<&str>) -> Vec<(String, Meta)> {
     let s = |v: &str| Meta::Str(v.into());
     let (mode, loo, cpm, estimate) = case;
     let mut o = vec![
@@ -132,12 +132,12 @@ fn options(case: (&str, bool, &str, bool), layout: Option<&str>) -> Vec<(String,
     o.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()
 }
 
-struct Arm {
-    family: Box<dyn super::super::datasets::family::Family>,
-    heads: Heads,
+pub(super) struct Arm {
+    pub(super) family: Box<dyn super::super::datasets::family::Family>,
+    pub(super) heads: Heads,
 }
 
-fn arm(opts: &[(String, Meta)], perm: Option<[usize; 2]>) -> Arm {
+pub(super) fn arm(opts: &[(String, Meta)], perm: Option<[usize; 2]>) -> Arm {
     let (family, mut given) = parse_with_heads("m4raw_repetition", opts).unwrap();
     if let Some([a, b]) = perm {
         given.swap(a, b);
@@ -148,7 +148,7 @@ fn arm(opts: &[(String, Meta)], perm: Option<[usize; 2]>) -> Arm {
 }
 
 /// What the source served as the source side's window for `e`, before the heads.
-fn window(a: &Arm, e: &IndexEntry) -> &'static str {
+pub(super) fn window(a: &Arm, e: &IndexEntry) -> &'static str {
     let item = a.family.item(0, e, &Err(Missing::Scope)).unwrap();
     match item.subject.get("_source_window") {
         Some(Entry::Image(_)) => "read",
@@ -157,14 +157,14 @@ fn window(a: &Arm, e: &IndexEntry) -> &'static str {
     }
 }
 
-fn served(a: &Arm, e: &IndexEntry) -> Result<Item, String> {
+pub(super) fn served(a: &Arm, e: &IndexEntry) -> Result<Item, String> {
     let key: Key = Err(Missing::Scope);
     let mut item = a.family.item(0, e, &key).map_err(|x| x.to_string())?;
     a.heads.apply(&mut item, &key).map_err(|x| x.to_string())?;
     Ok(item)
 }
 
-fn bytes(item: &Item, k: &str) -> Vec<u8> {
+pub(super) fn bytes(item: &Item, k: &str) -> Vec<u8> {
     match item.subject.get(k) {
         Some(Entry::Image(im)) => im.data().bytes().to_vec(),
         other => panic!("{k} is {other:?}"),

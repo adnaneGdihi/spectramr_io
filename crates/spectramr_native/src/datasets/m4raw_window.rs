@@ -12,9 +12,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::read_cache::FileId;
-use super::super::kernels::fft::FftReal;
-use super::super::kernels::math::Real;
-use super::super::kernels::repetition::register::{group_shifts, window};
+use super::super::kernels::repetition::register::window;
 use super::super::sample::array::PlaneElem;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::repetition::Known;
@@ -127,29 +125,6 @@ pub fn read_window(
     by_complex!(first.dtype(), "M4Raw k-space held as", |T| concat::<T>(
         parts, chw, paths[0]
     ))
-}
-
-/// The single route's shifts on a slice entry, estimated on the window read from disk.
-pub fn window_shifts<T>(
-    e: &Entry,
-    role: &str,
-    loaded: &[usize],
-    [c, h, w]: [usize; 3],
-    plan: &PrecisionPlan,
-    threads: usize,
-) -> Result<Vec<(f64, f64)>>
-where
-    T: FftReal + Real + PlaneElem,
-    Complex<T>: PlaneElem,
-{
-    let win = read_window(e, role, loaded, [c, h, w], plan)?;
-    let sw = win.shape()[0] / loaded.len();
-    let z = win.view::<Complex<T>>()?;
-    let volumes: Vec<Vec<Complex<T>>> = z
-        .chunks((sw * c * h * w).max(1))
-        .map(<[_]>::to_vec)
-        .collect();
-    group_shifts(&volumes, [sw, c, h, w], threads)
 }
 
 /// Whether the registering head already keeps the shifts of the files `t` (`tokens`).

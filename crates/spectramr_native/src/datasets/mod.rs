@@ -15,8 +15,8 @@
 //!   `domain_mix` refusing a file list that mixes k-space and image-only files;
 //!   `nifti_volume`: the same class on `nifti` (the `nifti` and `nifti_paired` routes);
 //!   `nifti_shapes`: the image shapes of `OracleBssfpDataset` and `FMRIBoldSeriesDataset`.
-//! - `m4raw`, `m4raw_options`, `m4raw_target`, `m4raw_memo`: `M4RawRepetitionDataset`'s single-contrast route
-//!   (family B; the repetition arithmetic is `kernels::repetition`);
+//! - `m4raw`, `m4raw_options`, `m4raw_serve`: `M4RawRepetitionDataset`'s single-contrast route
+//!   (family B; the repetition arithmetic is `kernels::repetition`, in head stages);
 //!   `read_layout`: the storage layout of the files an entry reads, for `plan::read_plan`.
 //! - `burgers`, `darcy` (`pde_item`): `BurgersDataset`, `DarcyDataset` (family F, no file).
 //! - `flow`: `FlowSyntheticDataset` (family F, no file); `synthetic`: the instantiator's
@@ -58,12 +58,12 @@ pub mod kspace_volume;
 pub mod m4raw;
 pub mod m4raw_cross;
 pub mod m4raw_draw;
-pub mod m4raw_memo;
 pub mod m4raw_options;
 pub mod m4raw_rep_triplet;
+pub mod m4raw_serve;
+pub mod m4raw_skip;
 pub mod m4raw_stack;
 pub mod m4raw_stores;
-pub mod m4raw_target;
 pub mod m4raw_triplet;
 pub mod m4raw_vendor;
 pub mod m4raw_window;
@@ -119,10 +119,6 @@ mod tests_ismrmrd;
 mod tests_kinds;
 #[cfg(test)]
 mod tests_kinds_table;
-#[cfg(test)]
-mod tests_m4raw_measured;
-#[cfg(test)]
-mod tests_m4raw_memo;
 #[cfg(test)]
 mod tests_m4raw_skip;
 #[cfg(test)]
