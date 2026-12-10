@@ -1,7 +1,8 @@
 //! `HardwareUnwarp` built from the options its shell derives (`_plane_options`); the degree
 //! blocks (built by `harmonic_basis.rs`) and centre are derived and not listed.
 //! Equivalence: bitwise; only where the options come from changes, and the block-length refusal
-//! keeps its text. Exponents from the caller are checked (`u32::try_from`).
+//! keeps its text. Exponents from the caller are checked (`u32::try_from`), and a block above
+//! `harmonic_basis::MAX_STABLE_DEGREE` is refused at plan time.
 //! Peak memory: the basis values, once per build.
 
 use super::super::super::core::refusal::{Class, Refusal};
@@ -10,6 +11,7 @@ use super::super::super::sample::subject::Meta;
 use super::super::stage::StageSpec;
 use super::hardware_field::Block;
 use super::hardware_unwarp::HardwareUnwarp;
+use super::harmonic_basis::stable_degree;
 
 fn items(v: &Meta) -> Option<&[Meta]> {
     match v {
@@ -38,6 +40,7 @@ fn block(a: &Args<'_>, m: &Meta) -> Result<Block, Refusal> {
     let exps = items(e)
         .and_then(|e| e.iter().map(exponent).collect::<Option<Vec<_>>>())
         .ok_or_else(|| a.wrong_value("blocks"))?;
+    stable_degree(&exps).map_err(Refusal::of_error)?;
     let (Some(poly), Some(coeffs)) = (numbers_of(p), numbers_of(c)) else {
         return Err(a.wrong_value("blocks"));
     };

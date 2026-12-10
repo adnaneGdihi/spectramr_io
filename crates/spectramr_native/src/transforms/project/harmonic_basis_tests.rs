@@ -125,4 +125,11 @@ fn refusals() {
         value_text(block_poly(2, 5.0, &exps, &HARMONIC)),
         "harmonic basis: 0 points cannot span 2 fields"
     );
+    let d5 = monomial_exponents(5);
+    let text = value_text(block_poly(6, 50.0, &d5, &vec![1.0; d5.len()]));
+    assert!(
+        text.starts_with("HardwareUnwarp refuses harmonic degree 5 (max 4)"),
+        "{text}"
+    );
+    assert_eq!(stable_degree(&monomial_exponents(4)).unwrap(), 4);
 }

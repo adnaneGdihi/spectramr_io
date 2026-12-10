@@ -8,6 +8,10 @@
 //! Householder over modified Gram-Schmidt: only `R` is used, and Householder's `R` is backward
 //! stable whatever the conditioning of the gradient matrix, where Gram-Schmidt's loses
 //! orthogonality with it. Every sum runs in one fixed order on one thread.
+//! The null space `C` stays the owner's SVD: it is a free choice of basis that the artefact's
+//! coefficients were fitted in, so only the owner's choice reads them right. It is bitwise the
+//! same on AVX2 and AVX-512 up to degree 4 and not above (degree 6 rotates by O(1)), so a block
+//! above `MAX_STABLE_DEGREE` is refused here and at plan time.
 //! Equivalence: declared value change of float64-ulp order against the owner's MKL basis.
 //! Peak memory: the `3 n_points x n_fields` gradient matrix of one block.
 
@@ -15,6 +19,27 @@ use super::super::super::core::error::{Error, Result};
 
 /// Relative size below which a diagonal of `R` counts as zero.
 pub const RANK_RTOL: f64 = 1e-10;
+
+/// The largest degree whose owner null space is the same bits on every node.
+pub const MAX_STABLE_DEGREE: u32 = 4;
+
+/// A block's degree (the largest total degree of its exponents), refused above
+/// `MAX_STABLE_DEGREE`.
+pub fn stable_degree(exps: &[[u32; 3]]) -> Result<u32> {
+    let degree = (exps.iter())
+        .map(|e| e.iter().map(|&x| u64::from(x)).sum::<u64>())
+        .max()
+        .unwrap_or(0);
+    if degree > u64::from(MAX_STABLE_DEGREE) {
+        return Err(Error::Value(format!(
+            "HardwareUnwarp refuses harmonic degree {degree} (max {MAX_STABLE_DEGREE}): the \
+             basis above degree {MAX_STABLE_DEGREE} is not node-stable (the SVD null space \
+             differs between AVX2 and AVX-512 nodes), so the artifact's coefficients would be \
+             read in another basis; calibrate with max_degree <= {MAX_STABLE_DEGREE}"
+        )));
+    }
+    Ok(degree as u32)
+}
 
 /// `monomial_exponents(degree)`: `(a, b, degree - a - b)` for `a` from `degree` down, `b` from
 /// `degree - a` down.
@@ -170,6 +195,7 @@ pub fn block_poly(
             exps.len()
         )));
     }
+    stable_degree(exps)?;
     let points = ball_points(n_per_axis, radius)?;
     let n = harmonic.len() / exps.len();
     let m = 3 * points.len();
