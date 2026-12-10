@@ -227,26 +227,20 @@ fn strided<T: Copy + Send + Sync>(
     let rows = |first: usize, run: &mut [T]| -> Result<()> {
         let mut idx = unravel(first, &out[..j]);
         for dst_row in run.chunks_exact_mut(row) {
-            let mut off = Some(c);
-            for (a, &i) in idx.iter().enumerate() {
-                let v = lead[a][i];
-                off = if v == FILL {
-                    None
+            let at = |((&i, m), &s): ((&usize, &Vec<isize>), &usize)| (m[i] != FILL, m[i], s);
+            let off = (idx.iter().zip(lead).zip(&strides).map(at))
+                .try_fold(c, |o, (hit, v, s)| hit.then(|| o + v as usize * s));
+            let Some(o) = off else {
+                dst_row.fill(fill);
+                advance(&mut idx, &out[..j]);
+                continue;
+            };
+            for (d, &v) in dst_row.iter_mut().zip(inner) {
+                *d = if v == FILL {
+                    fill
                 } else {
-                    off.map(|o| o + v as usize * strides[a])
+                    src[o + v as usize * step]
                 };
-            }
-            match off {
-                Some(o) => {
-                    for (d, &v) in dst_row.iter_mut().zip(inner) {
-                        *d = if v == FILL {
-                            fill
-                        } else {
-                            src[o + v as usize * step]
-                        };
-                    }
-                }
-                None => dst_row.fill(fill),
             }
             advance(&mut idx, &out[..j]);
         }
