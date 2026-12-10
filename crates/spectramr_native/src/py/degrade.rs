@@ -2,42 +2,78 @@
 //! `degrade_table` and `degrade_twin_defaults`. `x` is the loader's canonical `(slices, C, PE, RO)`, complex64 or float32;
 //! `out` has its shape and dtype and does not overlap it. The GIL is released around the kernel.
 
-use super::super::degrade::{self, Call, Data, DataMut, Draws, Opt, Pool, Source, Status};
-use super::super::plan::rules::named;
+use super::super::core::meta::Meta;
+use super::super::core::names::named;
+use super::super::degrade::{self, Call, Data, DataMut, Draws, Pool, Source, Status};
 use super::degrade_inputs::inputs_of;
 use super::plane::{dtype_name, err, no_overlap, shape_of, threads_of};
 use num_complex::Complex;
 use numpy::{PyReadonlyArrayDyn, PyReadwriteArrayDyn};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyInt};
+use pyo3::types::{PyBool, PyDict, PyInt, PyList, PyTuple};
 use std::collections::HashMap;
 
-/// The axis kwargs of a call as the kernels read them: numbers, strings, bools, ints and `None`.
-pub(super) fn opts_of(options: Option<&Bound<'_, PyDict>>) -> PyResult<Vec<(String, Opt)>> {
+fn opt_of(name: &str, v: &Bound<'_, PyAny>) -> PyResult<Meta> {
+    Ok(if v.is_none() {
+        Meta::None
+    } else if let Ok(s) = v.extract::<String>() {
+        Meta::Str(s)
+    } else if let Ok(b) = v.cast::<PyBool>() {
+        Meta::Bool(b.is_true())
+    } else if v.is_instance_of::<PyInt>()
+        && let Ok(i) = v.extract::<i64>()
+    {
+        Meta::Int(i)
+    } else if v.cast::<PyList>().is_ok() || v.cast::<PyTuple>().is_ok() {
+        let items: Vec<Bound<'_, PyAny>> = v.extract()?;
+        Meta::Tuple(
+            items
+                .iter()
+                .map(|e| opt_of(name, e))
+                .collect::<PyResult<_>>()?,
+        )
+    } else {
+        Meta::Float(v.extract::<f64>().map_err(|_| {
+            PyTypeError::new_err(format!(
+                "option {name:?} must be a number, a string, a bool or None"
+            ))
+        })?)
+    })
+}
+
+/// The axis kwargs of a call as the kernels read them: numbers, strings, bools, ints, lists and
+/// `None`.
+pub(super) fn opts_of(options: Option<&Bound<'_, PyDict>>) -> PyResult<Vec<(String, Meta)>> {
     let mut opts = Vec::new();
     for (k, v) in options.into_iter().flat_map(|d| d.iter()) {
-        let v = if v.is_none() {
-            Opt::Null
-        } else if let Ok(s) = v.extract::<String>() {
-            Opt::Str(s)
-        } else if let Ok(b) = v.cast::<PyBool>() {
-            Opt::Bool(b.is_true())
-        } else if v.is_instance_of::<PyInt>()
-            && let Ok(i) = v.extract::<i64>()
-        {
-            Opt::Int(i)
-        } else {
-            Opt::Num(v.extract::<f64>().map_err(|_| {
-                PyTypeError::new_err(format!(
-                    "option {:?} must be a number, a string, a bool or None",
-                    k.to_string()
-                ))
-            })?)
-        };
-        opts.push((k.extract::<String>()?, v));
+        let name = k.extract::<String>()?;
+        opts.push((name.clone(), opt_of(&name, &v)?));
     }
     Ok(opts)
+}
+
+/// The owner's recorded draws by name, float32 and float64 apart.
+pub(super) type NamedDraws = (Vec<(String, Vec<f32>)>, Vec<(String, Vec<f64>)>);
+
+pub(super) fn named_draws_of(draws: Option<&Bound<'_, PyDict>>) -> PyResult<NamedDraws> {
+    let (mut given, mut given64) = (Vec::new(), Vec::new());
+    for (k, v) in draws.into_iter().flat_map(|d| d.iter()) {
+        let name = k.extract::<String>()?;
+        if let Ok(a) = v.extract::<PyReadonlyArrayDyn<'_, f64>>() {
+            given64.push((name, a.as_array().iter().copied().collect()));
+            continue;
+        }
+        let a: PyReadonlyArrayDyn<'_, f32> = v.extract()?;
+        given.push((name, a.as_array().iter().copied().collect()));
+    }
+    Ok((given, given64))
+}
+
+/// The owner's recorded draws by name: float32 arrays, or float64 for a float64 draw.
+pub(super) fn draws_of(draws: Option<&Bound<'_, PyDict>>) -> PyResult<Draws> {
+    let (given, given64) = named_draws_of(draws)?;
+    Ok(Draws::new(given).with_f64(given64))
 }
 
 /// `(source, axis)` at severity `theta` on `x` into `out`, seeded from `master_seed` as the owner
@@ -79,17 +115,7 @@ fn degrade_into(
         return Err(PyValueError::new_err("out must have the shape of x"));
     }
     let opts = opts_of(options)?;
-    let (mut given, mut given64) = (Vec::new(), Vec::new());
-    for (k, v) in draws.into_iter().flat_map(|d| d.iter()) {
-        let name = k.extract::<String>()?;
-        if let Ok(a) = v.extract::<PyReadonlyArrayDyn<'_, f64>>() {
-            given64.push((name, a.as_array().iter().copied().collect()));
-            continue;
-        }
-        let a: PyReadonlyArrayDyn<'_, f32> = v.extract()?;
-        given.push((name, a.as_array().iter().copied().collect()));
-    }
-    let draws = Draws::new(given).with_f64(given64);
+    let draws = draws_of(draws)?;
     let inputs = inputs_of(inputs)?;
     let chain = chain.unwrap_or_default();
     let chain: Vec<&str> = chain.iter().map(String::as_str).collect();
@@ -160,12 +186,14 @@ fn degrade_into(
 
 /// The call seed `derive_seed(master, "degradation_axis", (scope,))` of `(source, axis)`.
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn degrade_seed(source: &str, axis: &str, master_seed: i128) -> PyResult<u64> {
     degrade::axis_seed(Source::parse(source).map_err(err)?, axis, master_seed).map_err(err)
 }
 
-/// Every `(source, axis, status)`, status `"ported"`, `"refused"` or `"planned:<family>"`.
+/// Every `(source, axis, status)`, status `"ported"` or `"refused"`.
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn degrade_table() -> Vec<(&'static str, &'static str, String)> {
     [Source::Registry, Source::Core, Source::Twin]
         .into_iter()
@@ -174,7 +202,6 @@ fn degrade_table() -> Vec<(&'static str, &'static str, String)> {
                 let st = match degrade::status(s, n) {
                     Some(Status::Ported) => "ported".to_owned(),
                     Some(Status::Refused) => "refused".to_owned(),
-                    Some(Status::Planned(f)) => format!("planned:{f}"),
                     None => unreachable!("names come from the table"),
                 };
                 (s.label(), n, st)
@@ -187,6 +214,7 @@ fn degrade_table() -> Vec<(&'static str, &'static str, String)> {
 /// mirrors (`twin_kwargs.rs`; a test compares them with the live twin).
 #[pyfunction]
 #[allow(clippy::type_complexity)]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn degrade_twin_defaults() -> (
     HashMap<&'static str, f64>,
     HashMap<&'static str, String>,
@@ -204,7 +232,11 @@ fn degrade_twin_defaults() -> (
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(degrade_into, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(degrade_seed, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(degrade_twin_defaults, m)?)?;
-    m.add_function(wrap_pyfunction!(degrade_table, m)?)
+    #[cfg(feature = "parity")]
+    m.add_function(wrap_pyfunction!(degrade_table, m)?)?;
+    Ok(())
 }

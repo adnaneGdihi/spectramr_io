@@ -45,6 +45,7 @@ mod ismrmrd_bound;
 mod ismrmrd_flags;
 mod ismrmrd_head;
 mod ismrmrd_heap;
+pub mod ismrmrd_matrix;
 pub(super) mod ismrmrd_xml;
 pub mod mat;
 mod mat5;
@@ -59,6 +60,12 @@ mod metaimage_tests;
 
 mod le;
 pub mod limits;
+pub mod meta;
+pub mod names;
+#[cfg(test)]
+mod names_sites_tests;
+#[cfg(test)]
+mod names_texts_tests;
 pub mod nifti;
 mod nifti_affine;
 mod nifti_attrs;
@@ -108,6 +115,8 @@ mod read_cache_store;
 #[cfg(test)]
 mod read_cache_tests;
 pub mod reader;
+pub mod refusal;
+pub mod refusal_replay;
 pub mod scoped_par;
 pub mod select;
 pub mod shape;

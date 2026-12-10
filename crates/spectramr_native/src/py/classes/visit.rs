@@ -15,7 +15,6 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::shape::unravel;
-use super::super::super::rng::Stream;
 use super::super::super::sample::subject::Subject;
 use super::super::super::transforms::stage::crop_pad::{Crop, Six};
 use super::super::super::transforms::stage::{DrawKey, Missing, Select, Stage, StageCtx};
@@ -65,7 +64,7 @@ fn corner(
     cdf: Option<&[f64]>,
     ctx: &mut StageCtx,
 ) -> Result<[usize; 3]> {
-    let stream = Stream::from_seed(ctx.seed(&v.kind)?);
+    let stream = ctx.stream(&v.kind)?;
     let Some(cdf) = cdf else {
         let mut ini = [0u64; 3];
         for a in 0..3 {

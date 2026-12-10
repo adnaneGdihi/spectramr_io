@@ -17,6 +17,7 @@
 use super::super::coils::apply::{ZeroRule, zero_coils_threads};
 use super::super::coils::dropout::{d50_dead_from, d50_dead_stream, d50_n_drop};
 use super::super::core::error::{Error, Result, positive};
+use super::super::core::names::{List, Names};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::linalg::chol::cholesky;
 use super::super::kernels::linalg::mix::mix_threads;
@@ -27,8 +28,8 @@ use super::noise::{add_noise, add_scaled, normal_pair, sample_rms};
 use super::{Applied, C32, Ctx};
 
 /// The profile's `n_coils`, when given, must be the input's coil count.
-fn check_n_coils(ctx: &Ctx, c: usize) -> Result<()> {
-    match ctx.opt_count("n_coils")? {
+fn check_n_coils(n_coils: Option<usize>, c: usize) -> Result<()> {
+    match n_coils {
         Some(n) if n != c => Err(Error::Value(format!(
             "the scanner profile declares n_coils={n} but the input has {c} channels"
         ))),
@@ -36,19 +37,27 @@ fn check_n_coils(ctx: &Ctx, c: usize) -> Result<()> {
     }
 }
 
-pub(super) fn coil_dropout(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let partial = match ctx.opt_str("mode", "full")? {
-        "full" => false,
-        "partial" => true,
-        m => {
-            return Err(Error::Value(format!(
-                "coil_dropout mode must be one of ('full', 'partial'), got '{m}'"
-            )));
-        }
-    };
+const MODE: Names<bool> = Names::pairs(
+    &[("full", false), ("partial", true)],
+    "coil_dropout mode must be one of {legal}, got '{name}'",
+    List::Parens,
+);
+
+super::op::opts!(Complex CoilDropout = "coil_dropout" by coil_dropout {
+    mode: String = opt_str("full"),
+    n_coils: Option<usize> = opt_count(),
+    max_fraction: f64 = opt(0.5),
+});
+super::op::opts!(Complex CorrelatedCoilNoise = "correlated_coil_noise" by correlated_coil_noise {
+    n_coils: Option<usize> = opt_count(),
+    sigma_max: f64 = opt(0.3),
+});
+
+fn coil_dropout(o: &CoilDropout, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let partial = MODE.parse(&o.mode)?;
     let [b, c, h, w] = ctx.shape;
-    check_n_coils(ctx, c)?;
-    let n_drop = d50_n_drop(ctx.theta, ctx.opt("max_fraction", 0.5)?, c)?;
+    check_n_coils(o.n_coils, c)?;
+    let n_drop = d50_n_drop(ctx.theta, o.max_fraction, c)?;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Identity);
     }
@@ -90,10 +99,10 @@ pub(super) fn coil_dropout(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
 /// are checked. The coil mixing is `kernels::linalg::mix` (coil-order sums where the owner runs a
 /// complex `einsum`): `FFT_RTOL` given the owner's draws; natively one white field at every θ,
 /// scaled by θ (nested). Peak memory: two complex copies (`w`, `L w`) plus the FFT tiles.
-pub(super) fn correlated_coil_noise(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+fn correlated_coil_noise(o: &CorrelatedCoilNoise, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let [b, c, h, w] = ctx.shape;
-    check_n_coils(ctx, c)?;
-    let sigma_max = positive("sigma_max", ctx.opt("sigma_max", 0.3)?)?;
+    check_n_coils(o.n_coils, c)?;
+    let sigma_max = positive("sigma_max", o.sigma_max)?;
     let (re, im) = normal_pair(ctx, "re", "im")?;
     let rho: Vec<f64> = (0..c * c)
         .map(|i| 0.3f64.powi((i / c).abs_diff(i % c) as i32))

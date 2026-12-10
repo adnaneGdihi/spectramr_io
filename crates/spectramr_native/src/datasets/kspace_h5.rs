@@ -10,8 +10,8 @@
 //! - Layout `_fastmri_to_torchio`: `(H, W)` -> `(1, H, W, 1)`; a slice `(C, H, W)` -> `(C, H, W,
 //!   1)`; a volume `(S, H, W)` -> `(1, H, W, S)`; `(S, C, H, W)` -> `(C, H, W, S)`. Phase encode is
 //!   the stored last axis, which is dim 2 of the item (dim -1 holds the slices).
-//! - Coil modes: `none` and `svd` (chain-owned on k-space) keep the coils; `flatten` stacks
-//!   `[Re c0, Im c0, ..]` in `float_dtype`; real data passes every mode unchanged.
+//! - Coils as stored: the coil processing is the chain's first stage (`CoilCombineTransform` at
+//!   its head mount, `transforms/project/coil_head.rs`).
 //!
 //! Equivalence: bitwise (data, dtype, shape, order of keys). Peak memory: the read selection plus
 //! one converted copy when a cast, a permute or a flatten applies.
@@ -22,10 +22,9 @@ use super::super::core::hdf5;
 use super::super::core::hdf5_source::Hdf5Source;
 use super::super::core::reader::Reader;
 use super::super::core::select::{out_shape, resolve};
-use super::super::sample::layout::permute_bytes;
+use super::super::kernels::math::permute::permute_bytes;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
-use super::coil::{self, CoilMode};
 use super::family::{Family, Key};
 use super::held::{held, held_kspace};
 use super::index::{Entry, derive_each};
@@ -152,7 +151,7 @@ pub fn derive(path: &str, slice: Option<i64>) -> Vec<(String, Meta)> {
 
 /// One item: the subject in the owner's key order, with `input` the primary image and `target`
 /// (and, for an image, `kspace`) the same tensor under another image.
-pub fn item(e: &Entry, mode: CoilMode, plan: &PrecisionPlan, maps: bool) -> Result<Item> {
+pub fn item(e: &Entry, plan: &PrecisionPlan) -> Result<Item> {
     let single = e.slice.is_some();
     let (primary, is_kspace) = match read(&e.path, e.slice, "kspace")? {
         Some(k) => (k, true),
@@ -180,7 +179,7 @@ pub fn item(e: &Entry, mode: CoilMode, plan: &PrecisionPlan, maps: bool) -> Resu
     } else {
         primary
     };
-    let primary = coil::apply(to_tio(primary, single)?, mode, is_kspace, plan)?;
+    let primary = to_tio(primary, single)?;
     let domain = if primary.dtype().is_complex() {
         Domain::KSpace
     } else {
@@ -204,17 +203,6 @@ pub fn item(e: &Entry, mode: CoilMode, plan: &PrecisionPlan, maps: bool) -> Resu
     let mut order: Vec<String> = slots.iter().map(|(k, _)| k.clone()).collect();
     order.extend(links.iter().map(|l| l.name.clone()));
     stamp(&mut slots, &mut order, e.derived.iter().chain(&e.meta));
-    if maps {
-        let Some((_, Slot::Image(k))) = slots.get(1) else {
-            return Err(Error::Value("the item has no k-space image".into()));
-        };
-        let grid = (
-            k.data().shape().to_vec(),
-            k.data().dtype().is_complex(),
-            *k.affine(),
-        );
-        super::coil_maps::fastmri(e, &grid, &mut slots, &mut order)?;
-    }
     Ok(Item {
         subject: Subject::new(slots)?,
         links,
@@ -224,10 +212,9 @@ pub fn item(e: &Entry, mode: CoilMode, plan: &PrecisionPlan, maps: bool) -> Resu
     })
 }
 
-/// `UniversalMRIDataset` on `fastmri_h5`: the coil mode and precision plan every item is served
-/// with; the build reads each distinct file's header once for its voxel spacing.
+/// `UniversalMRIDataset` on `fastmri_h5`: the precision plan every item is served with; the
+/// build reads each distinct file's header once for its voxel spacing.
 pub struct Universal {
-    coil: CoilMode,
     plan: PrecisionPlan,
     /// `kept_measurement`'s maps from the coil-map store (`coil_maps`, given only then).
     maps: bool,
@@ -237,7 +224,6 @@ impl Family for Universal {
     fn parse(o: &Options<'_>) -> Result<Self> {
         let plan = o.precision()?;
         Ok(Universal {
-            coil: CoilMode::read(o)?,
             plan,
             maps: o.given("coil_maps") && o.flag("coil_maps")?,
         })
@@ -252,6 +238,34 @@ impl Family for Universal {
     }
 
     fn item(&self, _i: usize, e: &Entry, _key: &Key) -> Result<Item> {
-        item(e, self.coil, &self.plan, self.maps)
+        item(e, &self.plan)
+    }
+
+    /// The store maps, checked against the k-space the coil head stage left (the owner attaches
+    /// them after its coil processing, so a combined k-space raises the coil-count mismatch).
+    fn after_heads(&self, e: &Entry, it: &mut Item) -> Result<()> {
+        if !self.maps {
+            return Ok(());
+        }
+        let name = if it.subject.contains("kspace") {
+            "kspace"
+        } else {
+            "image"
+        };
+        let k = it
+            .subject
+            .image(name)
+            .map_err(|_| Error::Value("the item has no k-space image".into()))?;
+        let grid = (
+            k.data().shape().to_vec(),
+            k.data().dtype().is_complex(),
+            *k.affine(),
+        );
+        let mut slots = Vec::new();
+        super::coil_maps::fastmri(e, &grid, &mut slots, &mut it.order)?;
+        for (n, v) in slots {
+            it.subject.insert(n, v);
+        }
+        Ok(())
     }
 }

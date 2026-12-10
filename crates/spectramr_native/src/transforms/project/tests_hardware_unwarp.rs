@@ -8,7 +8,8 @@ use super::super::super::rng::Stream;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::super::sample::{Domain as ImageDomain, Image, Kind};
-use super::super::stage::{DrawKey, Stage, StageCtx};
+use super::super::stage::Stage;
+use super::super::testkit::ctx;
 use super::hardware_field::{Block, Scratch, Tables, det3, field, inv3, jacobian_det, observed};
 use super::hardware_unwarp::HardwareUnwarp;
 
@@ -44,15 +45,6 @@ fn stage(c: f64, jac: bool, chunk: i64) -> HardwareUnwarp {
         blocks: vec![block(c)],
         center: [0.5, -0.25, 1.0],
     }
-}
-
-fn ctx(threads: usize) -> StageCtx {
-    let key = DrawKey {
-        root: "7".into(),
-        pass: 0,
-        sample: "s".into(),
-    };
-    StageCtx::new(Ok(key), 0, threads)
 }
 
 fn subject(a: Array<'static>) -> Subject<'static> {
@@ -119,7 +111,7 @@ fn the_pull_back_matches_a_scalar_reference_with_and_without_the_jacobian() {
     for jac in [false, true] {
         let st = stage(0.002, jac, 7);
         let mut s = subject(Array::owned(&sh, x.clone()).unwrap());
-        st.apply(&mut s, &mut ctx(1)).unwrap();
+        st.apply(&mut s, &mut ctx(true, 1)).unwrap();
         let got = s
             .image("input")
             .unwrap()
@@ -159,7 +151,9 @@ fn a_zero_warp_returns_the_input_and_a_zero_displacement() {
     let sh = [2, 3, 4, 5];
     let x = values(120);
     let mut s = subject(Array::owned(&sh, x.clone()).unwrap());
-    stage(0.0, true, 65536).apply(&mut s, &mut ctx(1)).unwrap();
+    stage(0.0, true, 65536)
+        .apply(&mut s, &mut ctx(true, 1))
+        .unwrap();
     let got = s
         .image("input")
         .unwrap()
@@ -180,7 +174,7 @@ fn a_zero_warp_returns_the_input_and_a_zero_displacement() {
 fn refusals_are_the_owners() {
     let e = |a: Array<'static>| {
         stage(0.0, false, 8)
-            .apply(&mut subject(a), &mut ctx(1))
+            .apply(&mut subject(a), &mut ctx(true, 1))
             .unwrap_err()
     };
     let thin = e(Array::owned(&[1, 1, 4, 5], vec![0f32; 20]).unwrap());
@@ -200,12 +194,12 @@ fn refusals_are_the_owners() {
     let mut s = subject(Array::owned(&[1, 2, 2, 2], vec![0f32; 8]).unwrap());
     let mut st = stage(0.0, false, 8);
     st.image_key = "target".into();
-    let missing = st.apply(&mut s, &mut ctx(1)).unwrap_err();
+    let missing = st.apply(&mut s, &mut ctx(true, 1)).unwrap_err();
     assert!(matches!(missing, Error::Key(_)) && missing.to_string().contains("no 'target' image"));
     st.image_key = "input".into();
     st.chunk_size = 0;
     assert!(
-        st.apply(&mut s, &mut ctx(1))
+        st.apply(&mut s, &mut ctx(true, 1))
             .unwrap_err()
             .to_string()
             .contains("chunk_size must be >= 1")
@@ -220,7 +214,7 @@ fn bytes_do_not_depend_on_chunk_size_or_threads() {
     let run = |chunk: i64, t: usize| {
         let mut s = subject(Array::owned(&sh, x.clone()).unwrap());
         stage(0.003, true, chunk)
-            .apply(&mut s, &mut ctx(t))
+            .apply(&mut s, &mut ctx(true, t))
             .unwrap();
         let a = s.image("input").unwrap().data().bytes().to_vec();
         let b = s

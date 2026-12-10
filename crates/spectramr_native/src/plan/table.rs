@@ -4,10 +4,10 @@
 
 use super::super::collate::STRATEGIES;
 use super::super::core::publish::FORMATS;
-use super::super::datasets::family;
+use super::super::datasets::{sources, sources_py};
 use super::super::degrade::{self, Status as DegradeStatus};
 use super::super::masks::family::GEOMETRIES;
-use super::super::transforms::stage_kinds::{PYTHON_STEPS, STAGES, TREES};
+use super::super::transforms::stage_kinds::{ALIASES, PYTHON_STEPS, STAGES, TREES};
 use super::rules::rules;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,29 +67,35 @@ pub fn plane_table() -> Vec<Row> {
     for s in STRATEGIES {
         out.push(served("collate", s, None));
     }
-    for f in family::names() {
-        let decl = family::declared(f).expect("a registered family declares its options");
+    for (f, options) in sources::listing() {
+        let mut listed: Vec<(String, bool)> =
+            options.iter().map(|o| (o.0.to_owned(), o.1)).collect();
+        listed.extend(sources_py::head_listing(f, super::heads::stage_spec));
         out.push(Row {
-            options: Some(decl.iter().map(|(n, _)| (*n).to_owned()).collect()),
-            required: decl
-                .iter()
-                .filter(|(_, req)| *req)
-                .map(|(n, _)| (*n).to_owned())
-                .collect(),
+            required: listed.iter().filter(|o| o.1).map(|o| o.0.clone()).collect(),
+            options: Some(listed.into_iter().map(|o| o.0).collect()),
             ..served("dataset", f, None)
         });
+    }
+    // Kinds and aliases alike: an alias runs its kind's heads.
+    for (f, _) in sources::listing() {
+        for h in sources::head(f).expect("a listed source resolves") {
+            // Mapped index options by name, pinned ones as `option=value`.
+            let mut mapped: Vec<String> = h.options.iter().map(|o| o.1.to_owned()).collect();
+            mapped.extend(h.fixed.iter().map(|(k, v)| format!("{k}={}", v.repr())));
+            out.push(served("head", &format!("{f}/{}", h.stage), Some(mapped)));
+        }
     }
     for l in degrade::listing() {
         let status = match l.status {
             DegradeStatus::Ported => Status::Served,
-            DegradeStatus::Planned(_) => Status::Planned,
             DegradeStatus::Refused => Status::Refused,
         };
         out.push(Row {
             area: "degrade",
             kind: format!("{}/{}", l.source.label(), l.name),
             status,
-            options: Some(owned(l.opts)),
+            options: Some(owned(&l.opts)),
             required: Vec::new(),
             reason: l.reason,
         });
@@ -100,8 +106,12 @@ pub fn plane_table() -> Vec<Row> {
     for r in rules() {
         out.push(served("rule", r.id, Some(r.choices)));
     }
-    for (name, _, opts) in STAGES {
-        out.push(served("stage", name, opts.map(owned)));
+    for r in STAGES {
+        let names = r.spec.map(|s| s.names());
+        out.push(served("stage", r.name, names.as_deref().map(owned)));
+    }
+    for (alias, _) in ALIASES {
+        out.push(served("stage", alias, None));
     }
     for name in TREES {
         out.push(served("stage", name, None));

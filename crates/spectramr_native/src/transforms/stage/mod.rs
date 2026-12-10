@@ -12,25 +12,43 @@
 //! Peak memory: the stages' own (one output per image at a time); the context holds only keys.
 
 pub mod artifacts;
+mod artifacts_spec;
+pub mod centred_fit;
 pub mod chain;
+pub mod concat_role;
 pub mod crop_pad;
 pub mod filters;
 pub mod flip;
 pub mod gamma_bias;
 pub mod intensity;
+pub mod normalize_spec;
 pub mod resample;
+pub mod resample_spec;
+pub mod source_scale;
+pub mod spatial_spec;
 pub mod warp;
+pub mod warp_spec;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_centred_fit;
+#[cfg(test)]
+mod tests_source_heads;
+#[cfg(test)]
+mod tests_tokens;
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
-use super::super::rng::{Item, Stream, derive_seed};
+use super::super::core::refusal::Refusal;
+use super::super::rng::{DrawId, Item, Stream};
+use super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::sample::pyrepr;
 use super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::sample::{Domain, Image, Kind};
 
+pub use super::super::rng::scope::{DrawKey, DrawScope, Missing};
+pub use super::super::sample::args::PerImage;
 pub use chain::{Gate, Host, Node};
 
 /// One operation on a subject.
@@ -38,19 +56,26 @@ pub trait Stage: Send + Sync {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()>;
 }
 
-/// Where a sample's draws come from: a root seed (decimal, any size), the pass and the sample.
-#[derive(Clone, Debug)]
-pub struct DrawKey {
-    pub root: String,
-    pub pass: i64,
-    pub sample: String,
+/// A stage built from its declared options: the table row takes `SPEC` and `build`, so the
+/// options a stage serves are declared where it is built.
+pub trait StageSpec: Stage + Sized {
+    const SPEC: Spec;
+    fn build(a: &Args<'_>) -> std::result::Result<Self, Refusal>;
 }
 
-/// Why no draw is possible: no scope is open, or the scope gives no seed and no plan exists.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Missing {
-    Scope,
-    Root,
+/// The options every selecting stage reads besides its own.
+pub const SELECT_OPTIONS: [Opt; 2] = [
+    Opt::required("include", Ty::Maybe(&Ty::Texts)),
+    Opt::required("exclude", Ty::Maybe(&Ty::Texts)),
+];
+
+/// `include` and `exclude` of a stage's options.
+pub fn select_of(a: &Args<'_>) -> std::result::Result<Select, Refusal> {
+    let own = |l: Option<Vec<&str>>| l.map(|v| v.into_iter().map(str::to_owned).collect());
+    Ok(Select {
+        include: own(a.maybe_texts("include")?),
+        exclude: own(a.maybe_texts("exclude")?),
+    })
 }
 
 /// A warning a stage raises, emitted by the binding once the GIL is held.
@@ -60,42 +85,35 @@ pub struct Warning {
 }
 
 pub struct StageCtx {
-    pub key: std::result::Result<DrawKey, Missing>,
-    /// The subject's draw counter: the index of its next draw.
-    pub draws: u64,
+    pub scope: DrawScope,
     pub threads: usize,
     pub warnings: Vec<Warning>,
     /// For each history entry a node adds, the id of that node (the binding's argument source).
     pub owners: Vec<u32>,
 }
 
+// The scope's key, counter and seed methods read through the context unchanged.
+impl std::ops::Deref for StageCtx {
+    type Target = DrawScope;
+    fn deref(&self) -> &DrawScope {
+        &self.scope
+    }
+}
+
+impl std::ops::DerefMut for StageCtx {
+    fn deref_mut(&mut self) -> &mut DrawScope {
+        &mut self.scope
+    }
+}
+
 impl StageCtx {
     pub fn new(key: std::result::Result<DrawKey, Missing>, draws: u64, threads: usize) -> Self {
         StageCtx {
-            key,
-            draws,
+            scope: DrawScope::new(key, draws),
             threads,
             warnings: Vec::new(),
             owners: Vec::new(),
         }
-    }
-
-    /// The seed of the next draw of `op` (`draws.stream_seed`, with its two refusals).
-    pub fn seed(&mut self, op: &str) -> Result<u64> {
-        self.open(op)?;
-        let k = self.draws;
-        self.draws += 1;
-        self.seed_of(op, &k.to_string())
-    }
-
-    /// The stream of `op`'s draw `tag` fixed for the run (the root alone: every sample, pass and
-    /// worker reads the same), for a parameter the owner draws once per instance.
-    pub fn run_stream(&self, op: &str, tag: &str) -> Result<Stream> {
-        self.open(op)?;
-        let token = format!("plane|run|{op}|{tag}");
-        let root = &self.key_of(op)?.root;
-        let seed = derive_seed(Item::Dec(root), "data_sample", &[Item::Str(&token)])?;
-        Ok(Stream::from_seed(seed))
     }
 
     /// `per_sample_seed.per_sample_generator(subject, op, run_seed=run_seed, salt=salt)`'s
@@ -120,65 +138,13 @@ impl StageCtx {
                 ))
             })?;
         let slice = sample_key(s.get("slice_index"), op)?.unwrap_or_else(|| "None".into());
-        let token = format!("{op}|{fid}|{slice}|{}", salt.unwrap_or("None"));
-        let root = i128::from(run_seed.unwrap_or(0));
-        let seed = derive_seed(Item::Int(root), "data_sample", &[Item::Str(&token)])?;
-        Ok(Stream::from_seed(seed))
-    }
-
-    pub fn open(&self, op: &str) -> Result<()> {
-        if matches!(self.key, Err(Missing::Scope)) {
-            return Err(Error::Runtime(format!(
-                "{op} draws random parameters and no spectramr.data.plane.draw_scope is active; \
-                 the plane never draws from an unseeded or global generator. Open \
-                 draw_scope(sample, pass_index=..., seed=...) around the call (the loader opens \
-                 one per sample)."
-            )));
-        }
-        Ok(())
-    }
-
-    fn key_of(&self, op: &str) -> Result<&DrawKey> {
-        self.key.as_ref().map_err(|_| {
-            Error::Runtime(format!(
-                "{op} draws random parameters, the draw scope gives no seed and no SeedPlan is \
-                 installed (seed_and_check_health installs one per run)"
-            ))
-        })
-    }
-
-    /// The seed of draw `k` of `op` in this key's scope (`k` is the subject's counter, or
-    /// `s<n>` for the scope's own `n`-th draw when there is no subject).
-    pub fn seed_of(&self, op: &str, k: &str) -> Result<u64> {
-        let key = self.key_of(op)?;
-        let token = format!("plane|{}|{}|{op}|{k}", key.pass, key.sample);
-        derive_seed(Item::Dec(&key.root), "data_sample", &[Item::Str(&token)])
-    }
-
-    pub fn stream(&mut self, op: &str) -> Result<Stream> {
-        Ok(Stream::from_seed(self.seed(op)?))
-    }
-
-    /// `n` uniforms in `[low, high)` from one stream (`draws.uniform`).
-    pub fn uniform(&mut self, op: &str, n: usize, low: f64, high: f64) -> Result<Vec<f64>> {
-        let mut out = vec![0.0; n];
-        self.stream(op)?.fill_uniform_f64(0, &mut out)?;
-        Ok(out.into_iter().map(|u| low + (high - low) * u).collect())
-    }
-
-    /// `n` integers uniform in `[0, bound)` from one stream (`draws.below`).
-    pub fn below(&mut self, op: &str, bound: u64, n: usize) -> Result<Vec<u64>> {
-        let mut out = vec![0; n];
-        self.stream(op)?.fill_below(bound, 0, &mut out)?;
-        Ok(out)
-    }
-
-    /// One index drawn with probability proportional to `weights` (`draws.choose`).
-    pub fn choose(&mut self, op: &str, weights: &[f64]) -> Result<usize> {
-        let mut out = [0u64; 1];
-        self.stream(op)?
-            .sample_weighted_into(0, weights, &mut out)?;
-        Ok(out[0] as usize)
+        let id = DrawId::PerSample {
+            op,
+            file_id: &fid,
+            slice: &slice,
+            salt: salt.unwrap_or("None"),
+        };
+        id.stream(Item::Int(i128::from(run_seed.unwrap_or(0))))
     }
 }
 
@@ -213,27 +179,6 @@ impl Select {
             })
             .map(|(n, _)| n.to_owned())
             .collect()
-    }
-}
-
-/// A parameter given once for every image or per image name (`IntensityTransform.get_parameter`).
-#[derive(Clone, Debug)]
-pub enum PerImage<T> {
-    All(T),
-    By(Vec<(String, T)>),
-}
-
-impl<T: Clone> PerImage<T> {
-    /// The value for image `name`; a missing name is the KeyError the owner's dict lookup raises.
-    pub fn get(&self, name: &str) -> Result<T> {
-        match self {
-            PerImage::All(v) => Ok(v.clone()),
-            PerImage::By(m) => m
-                .iter()
-                .find(|(k, _)| k == name)
-                .map(|(_, v)| v.clone())
-                .ok_or_else(|| Error::Key(name.to_owned())),
-        }
     }
 }
 

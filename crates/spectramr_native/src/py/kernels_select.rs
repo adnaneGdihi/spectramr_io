@@ -1,7 +1,8 @@
 //! Python bindings of `kernels/select`: any C-contiguous numpy array is read flattened and
 //! borrowed; top-k and argsort write caller-owned outputs. The GIL is released around the work.
 
-use super::super::kernels::select::{self, Ordered, RankReal};
+use super::super::kernels::math::Real;
+use super::super::kernels::select::{self, Ordered};
 use super::plane::err;
 use super::plane::{dispatch, dtype_name, no_overlap};
 use numpy::{Element, PyReadonlyArrayDyn, PyReadwriteArrayDyn};
@@ -29,6 +30,7 @@ fn kth_t<'py, T: Ordered + Element + IntoPyObjectExt<'py>>(
 
 /// `torch.kthvalue(x.flatten(), k).values` (k 1-based; NaN is the largest value).
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn kth_value(py: Python<'_>, x: &Bound<'_, PyAny>, k: usize) -> PyResult<Py<PyAny>> {
     let d = dtype_name("x", x)?;
     dispatch!(d, "kth_value", |T| kth_t::<T>(py, x, k), [
@@ -37,7 +39,7 @@ fn kth_value(py: Python<'_>, x: &Bound<'_, PyAny>, k: usize) -> PyResult<Py<PyAn
     ])
 }
 
-fn quantile_t<T: RankReal + Element>(
+fn quantile_t<T: Real + Ordered + Element>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
     q: f64,
@@ -45,13 +47,14 @@ fn quantile_t<T: RankReal + Element>(
 ) -> PyResult<f64> {
     let a: PyReadonlyArrayDyn<'_, T> = x.extract()?;
     let s = super::c_slice("x", &a)?;
-    py.detach(|| select::quantile_torch_threads(s, q, m, 1).map(RankReal::to_f64))
+    py.detach(|| select::quantile_torch_threads(s, q, m, 1).map(<T as Real>::to_f64))
         .map_err(err)
 }
 
 /// `core/quantile.py::robust_quantile(x, q, max_elems=max_elems)` (float32/float64), as a float.
 #[pyfunction]
 #[pyo3(signature = (x, q, max_elems=select::QUANTILE_MAX_ELEMS))]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn quantile_torch(py: Python<'_>, x: &Bound<'_, PyAny>, q: f64, max_elems: usize) -> PyResult<f64> {
     let d = dtype_name("x", x)?;
     dispatch!(d, "quantile_torch", |T| quantile_t::<T>(py, x, q, max_elems), [
@@ -59,7 +62,21 @@ fn quantile_torch(py: Python<'_>, x: &Bound<'_, PyAny>, q: f64, max_elems: usize
     ])
 }
 
-fn percentile_t<T: RankReal + Element>(
+/// Set the rank rule of `quantile_torch` to the installed torch's; `in_dtype` is
+/// `core/quantile.py::_torch_ranks_in_input_dtype()` (`core/native_extension.py` passes it).
+#[pyfunction]
+fn set_quantile_rank_rule(in_dtype: bool) {
+    select::quantile::set_torch_ranks_in_input_dtype(in_dtype);
+}
+
+/// The rank rule in force: True torch <= 2.13, False 2.14, None never set.
+#[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+fn quantile_rank_rule() -> Option<bool> {
+    select::quantile::torch_ranks_in_input_dtype()
+}
+
+fn percentile_t<T: Real + Ordered + Element>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
     p: &[f64],
@@ -75,6 +92,7 @@ fn percentile_t<T: RankReal + Element>(
 
 /// `np.percentile(x, tuple(percentiles))` (linear, float64 results), as `RescaleIntensity` calls it.
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn percentile_numpy(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -98,6 +116,7 @@ fn min_max_t<'py, T: Ordered + Element + IntoPyObjectExt<'py>>(
 
 /// `(x.min(), x.max())`; NaN when any element is NaN.
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn min_max(py: Python<'_>, x: &Bound<'_, PyAny>) -> PyResult<(Py<PyAny>, Py<PyAny>)> {
     let d = dtype_name("x", x)?;
     dispatch!(d, "min_max", |T| min_max_t::<T>(py, x), [
@@ -134,6 +153,7 @@ fn topk_t<T: Ordered + Element>(
 /// (int64), both of length k. Ties come back in index order.
 #[pyfunction]
 #[pyo3(signature = (x, values, indices, largest=true))]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn topk_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -163,6 +183,7 @@ fn argsort_t<T: Ordered + Element>(
 
 /// `np.argsort(x.flatten(), kind="stable")` into `out` (int64, same size).
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn argsort_into(py: Python<'_>, x: &Bound<'_, PyAny>, out: &Bound<'_, PyAny>) -> PyResult<()> {
     let d = dtype_name("x", x)?;
     dispatch!(d, "argsort_into", |T| argsort_t::<T>(py, x, out), [
@@ -172,10 +193,20 @@ fn argsort_into(py: Python<'_>, x: &Bound<'_, PyAny>, out: &Bound<'_, PyAny>) ->
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(kth_value, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(quantile_torch, m)?)?;
+    m.add_function(wrap_pyfunction!(set_quantile_rank_rule, m)?)?;
+    #[cfg(feature = "parity")]
+    m.add_function(wrap_pyfunction!(quantile_rank_rule, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(percentile_numpy, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(min_max, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(topk_into, m)?)?;
-    m.add_function(wrap_pyfunction!(argsort_into, m)?)
+    #[cfg(feature = "parity")]
+    m.add_function(wrap_pyfunction!(argsort_into, m)?)?;
+    Ok(())
 }

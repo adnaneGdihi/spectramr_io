@@ -1,15 +1,14 @@
-//! The 92 `(source, axis)` names, each ported (with its kernel, options and draws), planned (its
-//! port family) or refused (the owner's reason). Names and order are the owners':
-//! `registry._ORDER`, `DEGRADATION_LIBRARY`, `NATIVE_DEGRADATION_AXES`; `test_degrade_table.py`
-//! checks them against the live Python tables.
+//! The 92 `(source, axis)` names, each ported (kernel and draws; its options are its kernel's spec)
+//! or refused (the owner's reason), in the owners' order (`registry._ORDER`, `DEGRADATION_LIBRARY`,
+//! `NATIVE_DEGRADATION_AXES`), which `test_degrade_table.py` checks against the live tables.
 
 use super::super::core::error::{Error, Result};
-use super::{Applied, C32, Ctx, Data, DataMut};
+use super::op::{complex, core_gather, core_op, gather, mag, row};
 use super::{
     blur, burst, chemical, coils, cs, dipole, drift, fat_water, field_contrast, field_maps, fields,
     flow, fold, geometric, geowarp, gradwarp, interference, level, lines, magic, metal, motion,
-    noise, offres, phase, receive, regional, respiratory, sar, sequence, spokes, transmit,
-    transmit_prep, undersample, warp, windows,
+    noise, offres, phase, receive, regional, respiratory, sar, sense, sense_pi, sequence, spokes,
+    transmit, transmit_prep, undersample, warp, windows,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,33 +47,16 @@ impl Source {
     }
 }
 
-pub type ComplexOp = fn(&Ctx, &mut [C32]) -> Result<Applied>;
-pub type MagOp = fn(&Ctx, &mut [f32]) -> Result<Applied>;
-pub type CoreOp = fn(&Ctx, DataMut) -> Result<()>;
-pub type GatherOp = fn(&Ctx, &[C32], &mut [C32]) -> Result<Applied>;
-pub type CoreGatherOp = fn(&Ctx, Data, DataMut) -> Result<Applied>;
-
 #[derive(Clone, Copy)]
 pub enum Kernel {
-    /// On `_ensure_complex(x)` in place; a real input gets `|y|` back.
-    Complex(ComplexOp),
-    /// On the magnitude (`|x|`, or a real `x` as it is); a complex input gets its phase back.
-    Magnitude(MagOp),
-    /// On `x` in its own dtype.
-    Core(CoreOp),
-    /// As [`Kernel::Core`], reading `x` and writing `out` in one pass (`Identity`: `out = x`).
-    CoreGather(CoreGatherOp),
-    /// As [`Kernel::Complex`], reading `_ensure_complex(x)` and writing `out` (a resampling
-    /// cannot run in place, so `x` is not first copied to `out`).
-    Gather(GatherOp),
-    /// A digital-twin stage chain ([`super::twin::chain`]), run as [`Kernel::Gather`].
+    /// A digital-twin stage chain ([`super::twin::chain`]), run as a gather.
     Twin,
+    Bound(super::op::Bound),
 }
 
 #[derive(Clone, Copy)]
 pub struct Op {
     pub kernel: Kernel,
-    pub opts: &'static [&'static str],
     pub draws: &'static [&'static str],
     /// The named inputs it reads ([`super::inputs`]).
     pub inputs: &'static [&'static str],
@@ -83,105 +65,94 @@ pub struct Op {
     pub pooled: bool,
 }
 
+impl Op {
+    /// What a row leaves unsaid: no draws, no inputs, single-coil, nothing pooled.
+    pub(super) const BASE: Op = Op {
+        kernel: Kernel::Twin,
+        draws: &[],
+        inputs: &[],
+        multicoil: false,
+        pooled: false,
+    };
+
+    /// The options it takes: its kernel's spec, in the spec's order (the twin's are its own).
+    pub fn names(&self) -> Vec<&'static str> {
+        match self.kernel {
+            Kernel::Bound(b) => b.spec().names(),
+            Kernel::Twin => Vec::new(),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
-enum Entry {
+pub(super) enum Row {
     Ported(Op),
-    Planned(&'static str),
     /// `(supported modes, detail)` of a registry op with no 2-D slice implementation.
     Refused(&'static str, &'static str),
 }
 
-const fn op(
-    kernel: Kernel,
-    opts: &'static [&'static str],
-    draws: &'static [&'static str],
-) -> Entry {
-    Entry::Ported(Op {
-        kernel,
-        opts,
-        draws,
-        inputs: &[],
-        multicoil: false,
-        pooled: false,
-    })
-}
-
-/// `e` reading the named inputs `inputs`.
-const fn needs(e: Entry, inputs: &'static [&'static str]) -> Entry {
-    match e {
-        Entry::Ported(o) => Entry::Ported(Op { inputs, ..o }),
-        other => other,
-    }
-}
-
-/// `e` with its statistic pooled as the call states.
-const fn pooled(e: Entry) -> Entry {
-    match e {
-        Entry::Ported(o) => Entry::Ported(Op { pooled: true, ..o }),
-        other => other,
-    }
-}
-
-use Entry::Planned as P;
+const SENSE_INPUTS: &[&str] = &["voxel_mm", "coil_maps", "coil_covariance"];
 const NO_DEPTH: &str =
     "a single slice has no entry depth, so there is no inflow gradient to simulate";
 const MS_VOL: &str = "['multislice_2d', 'volume_3d']";
 
 #[rustfmt::skip]
-const REGISTRY: [(&str, Entry); 70] = [
-    ("complex_gaussian", op(Kernel::Complex(noise::complex_gaussian), &["snr_max_db", "snr_min_db"], &["re", "im"])),
-    ("rician", op(Kernel::Magnitude(noise::rician), &["sigma_max"], &["eta1", "eta2"])),
-    ("emi", op(Kernel::Complex(interference::emi), &["n_tones", "max_amp_ratio"], &["pos", "amp", "rows"])),
-    ("cartesian_undersamp", op(Kernel::Complex(undersample::cartesian), &["R_max", "center_fraction"], &["perm"])),
-    ("vd_undersamp", op(Kernel::Complex(undersample::vd_2d), &["R_max", "alpha"], &["rand"])),
-    ("vd_cartesian", op(Kernel::Complex(undersample::vd_cartesian), &["R_max", "alpha", "center_fraction"], &["lines"])), ("radial_undersamp", op(Kernel::Complex(spokes::radial), &["R_max"], &["rand"])), ("rigid_motion", op(Kernel::Complex(warp::rigid), &["max_translation", "max_translation_px", "max_rotation"], &["rand"])),
-    ("pulsatile_motion", op(Kernel::Complex(warp::pulsatile), &["max_amplitude_px", "base_freq_hz", "tr_s", "n_phase_bins"], &["rand"])), ("translation_drift", op(Kernel::Complex(motion::translation_drift), &["max_drift_px"], &[])), ("sudden_motion", op(Kernel::Complex(motion::sudden), &["max_shift_px"], &[])),
-    ("random_motion", op(Kernel::Complex(motion::random), &["max_shift_px"], &["rand"])),
-    ("nyquist_ghost", op(Kernel::Complex(lines::nyquist_ghost), &["max_phase_rad"], &[])),
-    ("gibbs", op(Kernel::Complex(windows::gibbs), &["min_truncation_radius", "truncation_fraction"], &[])), ("b0", op(Kernel::Complex(field_maps::b0), &["strength", "max_strength"], &["randn"])),
-    ("b0_geometric_distortion", op(Kernel::Gather(geometric::b0_geometric), &["max_b0_strength", "b0_strength", "dwell_time", "sequence"], &["randn"])),
-    ("bias", op(Kernel::Complex(level::bias), &["max_log_b"], &["rand"])),
-    ("t2star_blur", op(Kernel::Complex(windows::t2star), &["max_readout_over_t2", "echo"], &[])), ("slice_pve", op(Kernel::Complex(windows::slice_pve), &["max_kernel_px"], &[])), ("eddy", op(Kernel::Complex(phase::eddy), &["linear_phase_scale", "strength"], &["randn"])),
-    ("spike", op(Kernel::Complex(interference::spike_noise), &["max_probability", "probability"], &["rand"])),
-    ("chemical_shift", needs(op(Kernel::Complex(chemical::chemical_shift), &["max_shift_pixels", "shift_pixels", "b0_T", "bw_per_pixel_hz", "sigma_cs_ppm", "fat_fraction"], &[]), &["fat_fraction_map"])), ("susceptibility", op(Kernel::Complex(dipole::susceptibility), &["max_dropout_pct", "b0_axis", "slice_plane"], &["randn"])), ("coil_miscal", op(Kernel::Complex(fields::coil_miscal), &["max_relative_error"], &["rand"])),
-    ("geometric_warp", op(Kernel::Gather(geowarp::geometric_warp), &["max_amplitude_px", "n_modes"], &["rand"])), ("gradient_nonlinearity", op(Kernel::Gather(geowarp::gradient_nonlinearity), &["severity", "max_severity"], &["randn"])), ("magic_angle", needs(op(Kernel::Complex(magic::magic_angle), &["te", "t2_base", "t2_magic", "collagen_fraction", "tissue_class"], &["rand"]), &["foreground_mask"])),
-    ("concomitant_phase", op(Kernel::Complex(phase::concomitant), &["b0_T", "max_gradient_mT_per_m", "voxel_size_mm", "duration_ms"], &[])),
-    ("partial_fourier", op(Kernel::Complex(lines::partial_fourier), &["min_fraction"], &[])),
-    ("iq_ghost", op(Kernel::Complex(phase::iq_ghost), &["max_dc_offset", "max_iq_imbalance"], &["rand"])),
-    ("stimulated_echo", op(Kernel::Complex(phase::stimulated_echo), &["max_amp", "max_shift_px"], &["rand"])), ("resolution_snr", op(Kernel::Complex(windows::resolution_snr), &["fwhm_max_px", "snr_floor_db"], &["re", "im"])), ("respiratory_motion", needs(op(Kernel::Complex(respiratory::respiratory), &["si_axis", "ap_axis", "peak_si_mm", "peak_ap_scale", "trace", "reference", "period_s", "tr_s", "n_states"], &["t0"]), &["voxel_mm"])),
-    ("local_intermittent_motion", needs(op(Kernel::Complex(regional::local_intermittent), &["peak_mm", "max_block_fraction", "tr_s"], &["block", "rand"]), &["voxel_mm"])), ("metal_artifact", needs(op(Kernel::Core(metal::metal_artifact), &["max_radius_mm", "delta_chi_ppm", "b0_T", "readout_bw_hz_per_px", "te_ms", "gradient_echo", "rf_bandwidth_hz"], &["rand", "z0"]), &["voxel_mm"])),
-    ("chemical_shift_phase", needs(op(Kernel::Magnitude(fat_water::chemical_shift_phase), &["b0_T", "fat_fraction", "sigma_ppm", "max_te_sweep"], &["rand"]), &["fat_map"])), ("flow_ghosts", needs(op(Kernel::Complex(flow::flow_ghosts), &["tr_ms", "t_card_ms", "max_depth"], &["rand"]), &["vessel_map"])), ("flow_voids", needs(op(Kernel::CoreGather(flow::flow_voids), &["te_ms", "max_velocity_cm_s"], &["rand"]), &["vessel_map", "voxel_mm"])),
-    ("inflow_enhancement", Entry::Refused(MS_VOL, NO_DEPTH)),
-    ("b0_drift", needs(op(Kernel::Complex(drift::b0_drift), &["max_offset_hz", "bw_hz_per_px", "sequence", "esp_s"], &[]), &["voxel_mm"])), ("gradient_delay", needs(op(Kernel::Complex(phase::gradient_delay), &["max_delay_dwell"], &[]), &["voxel_mm"])), ("gradient_scaling_drift", needs(op(Kernel::Complex(gradwarp::gradient_scaling_drift), &["max_scale", "static_fraction", "n_states"], &["rand"]), &["voxel_mm"])),
-    ("mechanical_vibration", needs(op(Kernel::Complex(motion::vibration), &["max_amplitude_mm", "frequency_hz", "tr_s"], &["rand"]), &["voxel_mm"])), ("correlated_coil_noise", needs(op(Kernel::Complex(coils::correlated_coil_noise), &["n_coils", "sigma_max"], &["re", "im"]), &["coil_covariance"])), ("emi_burst", op(Kernel::Complex(burst::emi_burst), &["sigma_max", "frac_max"], &["re", "im", "start"])),
-    ("receiver_gain_drift", op(Kernel::Complex(receive::gain_drift), &["drift_max", "step_max_db"], &["rand"])),
-    ("adc_clipping", op(Kernel::Complex(receive::clipping), &["depth", "min_clip_level"], &[])),
-    ("adc_quantization", op(Kernel::Complex(receive::quantization), &["min_enob"], &[])),
-    ("antialias_rolloff", op(Kernel::Complex(windows::antialias), &["noise_sigma", "max_inverse_cutoff"], &["re", "im"])),
-    ("coil_dropout", Entry::Ported(Op { kernel: Kernel::Complex(coils::coil_dropout), opts: &["mode", "n_coils", "max_fraction"], draws: &["rand"], inputs: &[], multicoil: true, pooled: false })),
-    ("b1_transmit", needs(op(Kernel::Core(transmit::b1_transmit), &["sequence", "fa_deg", "tr_ms", "t1_ms", "kappa_peak"], &["rand"]), &["voxel_mm", "kappa_map"])),
-    ("dielectric_b1", needs(op(Kernel::Core(transmit::dielectric_b1), &["b0_T", "eps_r", "sequence", "fa_deg", "tr_ms", "t1_ms", "standing_wave_amplitude"], &[]), &["voxel_mm"])), ("imperfect_fat_sat", needs(op(Kernel::Core(transmit_prep::imperfect_fat_sat), &["fat_fraction", "band_hz", "max_db0_hz"], &["rand", "fat"]), &["voxel_mm", "fat_map", "b0_map_hz"])), ("imperfect_inversion", needs(op(Kernel::Core(transmit_prep::imperfect_inversion), &["ti_ms", "max_inefficiency"], &[]), &["voxel_mm", "qmaps.t1", "qmaps.t2", "qmaps.pd"])),
-    ("sar_limited_flip", needs(op(Kernel::Complex(sar::sar_limited_flip), &["etl", "esp_ms", "te_ms", "t1_ms", "t2_ms", "max_reduction_deg"], &[]), &["voxel_mm"])), ("fov_foldover", op(Kernel::Core(fold::fov_foldover), &["axes", "max_reduction"], &[])), ("tse_t2_blur", op(Kernel::Complex(sequence::tse_t2_blur), &["etl", "esp_ms", "order", "max_train_over_t2"], &[])),
-    ("t1_shot_blur", op(Kernel::Complex(sequence::t1_shot_blur), &["t1_ms", "ti_ms", "fa_deg", "tr_ro_ms", "order", "profile_ti_fa_ignored", "max_train_over_t1"], &[])), ("offres_blur_noncartesian", op(Kernel::Complex(offres::offres_blur), &["t_ro_ms", "b0_map_hz", "trajectory", "readout_times_s", "n_spokes", "samples_per_spoke", "max_cycles"], &["rand"])),
-    ("slice_crosstalk", Entry::Refused("['multislice_2d']", "a single 2-D slice has no neighbouring slice to saturate it (the digital twin's rf_crosstalk stage is the in-plane proxy)")),
-    ("through_plane_pve", Entry::Refused(MS_VOL, "it needs the slice axis D to average across; slice_pve is the 2-D readout-blur proxy")),
-    ("spin_history", Entry::Refused(MS_VOL, "spin history moves or mixes content between slices, so it needs the slice axis; a lone 2-D slice has no neighbours")),
-    ("off_resonance_slice_shift", Entry::Refused(MS_VOL, "the slice-select shift moves or mixes content between slices, so it needs the slice axis; a lone 2-D slice has no neighbours")),
-    ("gfactor_noise", P("v")), ("pi_residual_aliasing", P("v")), ("cs_recon_artifacts", op(Kernel::Complex(cs::cs_recon), &["r_max", "lambda_max", "lambda_ramp", "iterations", "wavelet_levels", "center_fraction", "alpha"], &["lines"])),
-    ("recon_apodization", op(Kernel::Complex(windows::apodization), &["window", "max_strength"], &[])), ("zero_fill_interp", op(Kernel::Complex(windows::zero_fill), &["max_fraction"], &[])), ("gradwarp_residual", needs(op(Kernel::Gather(gradwarp::gradwarp_residual), &["eps_max"], &["randn"]), &["voxel_mm"])),
-    ("field_contrast", needs(op(Kernel::Core(field_contrast::field_contrast), &["b0_T", "tr_ms", "te_ms", "ti_ms", "fa_deg", "sequence", "beta", "gamma_t2", "floor_field_T"], &[]), &["qmaps.t1", "qmaps.t2", "qmaps.pd"])),
+const REGISTRY: [(&str, Row); 70] = [
+    ("complex_gaussian", row!(complex!(noise::ComplexGaussian), &["re", "im"])),
+    ("rician", row!(mag!(noise::Rician), &["eta1", "eta2"])),
+    ("emi", row!(complex!(interference::Emi), &["pos", "amp", "rows"])),
+    ("cartesian_undersamp", row!(complex!(undersample::Cartesian), &["perm"])),
+    ("vd_undersamp", row!(complex!(undersample::Vd2d), &["rand"])),
+    ("vd_cartesian", row!(complex!(undersample::VdCartesian), &["lines"])), ("radial_undersamp", row!(complex!(spokes::Radial), &["rand"])), ("rigid_motion", row!(complex!(warp::RigidMotion), &["rand"])),
+    ("pulsatile_motion", row!(complex!(warp::Pulsatile), &["rand"])), ("translation_drift", row!(complex!(motion::TranslationDrift), &[])), ("sudden_motion", row!(complex!(motion::Sudden), &[])),
+    ("random_motion", row!(complex!(motion::Random), &["rand"])),
+    ("nyquist_ghost", row!(complex!(lines::NyquistGhost), &[])),
+    ("gibbs", row!(complex!(windows::Gibbs), &[])), ("b0", row!(complex!(field_maps::B0), &["randn"])),
+    ("b0_geometric_distortion", row!(gather!(geometric::B0Geometric), &["randn"])),
+    ("bias", row!(complex!(level::Bias), &["rand"])),
+    ("t2star_blur", row!(complex!(windows::T2star), &[])), ("slice_pve", row!(complex!(windows::SlicePve), &[])), ("eddy", row!(complex!(phase::Eddy), &["randn"])),
+    ("spike", row!(complex!(interference::SpikeNoise), &["rand"])),
+    ("chemical_shift", row!(complex!(chemical::ChemicalShift), &[], inputs: &["fat_fraction_map"])), ("susceptibility", row!(complex!(dipole::Susceptibility), &["randn"])), ("coil_miscal", row!(complex!(fields::CoilMiscal), &["rand"])),
+    ("geometric_warp", row!(gather!(geowarp::GeometricWarp), &["rand"])), ("gradient_nonlinearity", row!(gather!(geowarp::GradientNonlinearity), &["randn"])), ("magic_angle", row!(complex!(magic::MagicAngle), &["rand"], inputs: &["foreground_mask"])),
+    ("concomitant_phase", row!(complex!(phase::Concomitant), &[])),
+    ("partial_fourier", row!(complex!(lines::PartialFourier), &[])),
+    ("iq_ghost", row!(complex!(phase::IqGhost), &["rand"])),
+    ("stimulated_echo", row!(complex!(phase::StimulatedEcho), &["rand"])), ("resolution_snr", row!(complex!(windows::ResolutionSnr), &["re", "im"])), ("respiratory_motion", row!(complex!(respiratory::RespiratoryMotion), &["t0"], inputs: &["voxel_mm"])),
+    ("local_intermittent_motion", row!(complex!(regional::LocalIntermittent), &["block", "rand"], inputs: &["voxel_mm"])), ("metal_artifact", row!(core_op!(metal::MetalArtifact), &["rand", "z0"], inputs: &["voxel_mm"])),
+    ("chemical_shift_phase", row!(mag!(fat_water::ChemicalShiftPhase), &["rand"], inputs: &["fat_map"])), ("flow_ghosts", row!(complex!(flow::FlowGhosts), &["rand"], inputs: &["vessel_map"])), ("flow_voids", row!(core_gather!(flow::FlowVoids), &["rand"], inputs: &["vessel_map", "voxel_mm"])),
+    ("inflow_enhancement", Row::Refused(MS_VOL, NO_DEPTH)),
+    ("b0_drift", row!(complex!(drift::B0Drift), &[], inputs: &["voxel_mm"])), ("gradient_delay", row!(complex!(phase::GradientDelay), &[], inputs: &["voxel_mm"])), ("gradient_scaling_drift", row!(complex!(gradwarp::GradientScalingDrift), &["rand"], inputs: &["voxel_mm"])),
+    ("mechanical_vibration", row!(complex!(motion::Vibration), &["rand"], inputs: &["voxel_mm"])), ("correlated_coil_noise", row!(complex!(coils::CorrelatedCoilNoise), &["re", "im"], inputs: &["coil_covariance"])), ("emi_burst", row!(complex!(burst::EmiBurst), &["re", "im", "start"])),
+    ("receiver_gain_drift", row!(complex!(receive::GainDrift), &["rand"])),
+    ("adc_clipping", row!(complex!(receive::Clipping), &[])),
+    ("adc_quantization", row!(complex!(receive::Quantization), &[])),
+    ("antialias_rolloff", row!(complex!(windows::Antialias), &["re", "im"])),
+    ("coil_dropout", row!(complex!(coils::CoilDropout), &["rand"], multicoil: true)),
+    ("b1_transmit", row!(core_op!(transmit::B1Transmit), &["rand"], inputs: &["voxel_mm", "kappa_map"])),
+    ("dielectric_b1", row!(core_op!(transmit::DielectricB1), &[], inputs: &["voxel_mm"])), ("imperfect_fat_sat", row!(core_op!(transmit_prep::ImperfectFatSat), &["rand", "fat"], inputs: &["voxel_mm", "fat_map", "b0_map_hz"])), ("imperfect_inversion", row!(core_op!(transmit_prep::ImperfectInversion), &[], inputs: &["voxel_mm", "qmaps.t1", "qmaps.t2", "qmaps.pd"])),
+    ("sar_limited_flip", row!(complex!(sar::SarLimitedFlip), &[], inputs: &["voxel_mm"])), ("fov_foldover", row!(core_op!(fold::FovFoldover), &[])), ("tse_t2_blur", row!(complex!(sequence::TseT2Blur), &[])),
+    ("t1_shot_blur", row!(complex!(sequence::T1ShotBlur), &[])), ("offres_blur_noncartesian", row!(complex!(offres::OffresBlur), &["rand"])),
+    ("slice_crosstalk", Row::Refused("['multislice_2d']", "a single 2-D slice has no neighbouring slice to saturate it (the digital twin's rf_crosstalk stage is the in-plane proxy)")),
+    ("through_plane_pve", Row::Refused(MS_VOL, "it needs the slice axis D to average across; slice_pve is the 2-D readout-blur proxy")),
+    ("spin_history", Row::Refused(MS_VOL, "spin history moves or mixes content between slices, so it needs the slice axis; a lone 2-D slice has no neighbours")),
+    ("off_resonance_slice_shift", Row::Refused(MS_VOL, "the slice-select shift moves or mixes content between slices, so it needs the slice axis; a lone 2-D slice has no neighbours")),
+    ("gfactor_noise", row!(complex!(sense::GfactorNoise), &["csm", "re", "im"], inputs: SENSE_INPUTS)),
+    ("pi_residual_aliasing", row!(complex!(sense_pi::PiResidualAliasing), &["csm", "eps"], inputs: SENSE_INPUTS, multicoil: true)),
+    ("cs_recon_artifacts", row!(complex!(cs::CsRecon), &["lines"])),
+    ("recon_apodization", row!(complex!(windows::Apodization), &[])), ("zero_fill_interp", row!(complex!(windows::ZeroFill), &[])), ("gradwarp_residual", row!(gather!(gradwarp::GradwarpResidual), &["randn"], inputs: &["voxel_mm"])),
+    ("field_contrast", row!(core_op!(field_contrast::FieldContrast), &[], inputs: &["qmaps.t1", "qmaps.t2", "qmaps.pd"])),
 ];
 
 #[rustfmt::skip]
-const CORE: [(&str, Entry); 8] = [
-    ("gaussian_noise", pooled(op(Kernel::Core(noise::core_gaussian), &[], &["re", "im"]))),
-    ("rician_noise", pooled(op(Kernel::Core(noise::core_rician), &[], &["re", "im"]))),
-    ("gaussian_blur", op(Kernel::Core(blur::core_gaussian_blur), &[], &[])),
-    ("kspace_undersample", op(Kernel::Complex(undersample::core), &[], &["perm"])),
-    ("motion", op(Kernel::Complex(motion::core), &[], &["perm", "rand"])),
-    ("bias_field", op(Kernel::Core(level::core_bias_field), &[], &["rand"])),
-    ("gamma", op(Kernel::Core(level::core_gamma), &[], &["rand"])),
-    ("contrast", pooled(op(Kernel::Core(level::core_contrast), &[], &["rand"]))),
+const CORE: [(&str, Row); 8] = [
+    ("gaussian_noise", row!(core_op!(noise::CoreGaussian), &["re", "im"], pooled: true)),
+    ("rician_noise", row!(core_op!(noise::CoreRician), &["re", "im"], pooled: true)),
+    ("gaussian_blur", row!(core_op!(blur::CoreGaussianBlur), &[])),
+    ("kspace_undersample", row!(complex!(undersample::CoreUndersample), &["perm"])),
+    ("motion", row!(complex!(motion::CoreMotion), &["perm", "rand"])),
+    ("bias_field", row!(core_op!(level::CoreBiasField), &["rand"])),
+    ("gamma", row!(core_op!(level::CoreGamma), &["rand"])),
+    ("contrast", row!(core_op!(level::CoreContrast), &["rand"], pooled: true)),
 ];
 
 #[rustfmt::skip]
@@ -191,12 +162,12 @@ const TWIN: [&str; 14] = [
     "spike_noise", "undersampling",
 ];
 
-fn entry(source: Source, name: &str) -> Option<Entry> {
-    let find = |t: &[(&str, Entry)]| t.iter().find(|(n, _)| *n == name).map(|(_, e)| *e);
+fn row(source: Source, name: &str) -> Option<Row> {
+    let find = |t: &[(&str, Row)]| t.iter().find(|(n, _)| *n == name).map(|(_, e)| *e);
     match source {
         Source::Registry => find(&REGISTRY),
         Source::Core => find(&CORE),
-        Source::Twin => TWIN.contains(&name).then_some(op(Kernel::Twin, &[], &[])),
+        Source::Twin => TWIN.contains(&name).then_some(Row::Ported(Op::BASE)),
     }
 }
 
@@ -212,15 +183,13 @@ pub fn names(source: Source) -> Vec<&'static str> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Ported,
-    Planned(&'static str),
     Refused,
 }
 
 pub fn status(source: Source, name: &str) -> Option<Status> {
-    entry(source, name).map(|e| match e {
-        Entry::Ported(_) => Status::Ported,
-        Entry::Planned(f) => Status::Planned(f),
-        Entry::Refused(..) => Status::Refused,
+    row(source, name).map(|e| match e {
+        Row::Ported(_) => Status::Ported,
+        Row::Refused(..) => Status::Refused,
     })
 }
 
@@ -236,27 +205,18 @@ fn unknown(source: Source, name: &str) -> Error {
     }
 }
 
-/// Why `name` of `source` is not served (its planned family or the owner's refusal), or None.
-fn not_served(source: Source, name: &str, e: Entry) -> Option<Error> {
-    match e {
-        Entry::Ported(_) => None,
-        Entry::Planned(fam) => Some(Error::Unsupported(format!(
-            "{}/{name} is not ported to the native plane yet (planned, family {fam})",
-            source.label()
-        ))),
-        Entry::Refused(modes, detail) => Some(Error::Value(format!(
-            "axis {name:?} has no 2-D slice implementation (supported: {modes}); this transform \
-             degrades each slice independently: {detail}"
-        ))),
-    }
+/// The owner's refusal of a refused row.
+fn refusal(name: &str, modes: &str, detail: &str) -> Error {
+    Error::Value(format!(
+        "axis {name:?} has no 2-D slice implementation (supported: {modes}); this transform \
+         degrades each slice independently: {detail}"
+    ))
 }
 
 pub(super) fn lookup(source: Source, name: &str) -> Result<Op> {
-    let e = entry(source, name).ok_or_else(|| unknown(source, name))?;
-    match (e, not_served(source, name, e)) {
-        (Entry::Ported(op), _) => Ok(op),
-        (_, Some(err)) => Err(err),
-        (_, None) => Err(unknown(source, name)),
+    match row(source, name).ok_or_else(|| unknown(source, name))? {
+        Row::Ported(op) => Ok(op),
+        Row::Refused(modes, detail) => Err(refusal(name, modes, detail)),
     }
 }
 
@@ -265,7 +225,7 @@ pub struct Listed {
     pub source: Source,
     pub name: &'static str,
     pub status: Status,
-    pub opts: &'static [&'static str],
+    pub opts: Vec<&'static str>,
     pub reason: Option<String>,
 }
 
@@ -274,15 +234,17 @@ pub fn listing() -> Vec<Listed> {
     let mut out = Vec::new();
     for source in [Source::Registry, Source::Core, Source::Twin] {
         for name in names(source) {
-            let Some(e) = entry(source, name) else {
+            let Some(e) = row(source, name) else {
                 continue;
             };
-            let (status, opts) = match e {
-                Entry::Ported(op) => (Status::Ported, op.opts),
-                Entry::Planned(f) => (Status::Planned(f), &[][..]),
-                Entry::Refused(..) => (Status::Refused, &[][..]),
+            let (status, opts, reason) = match e {
+                Row::Ported(op) => (Status::Ported, op.names(), None),
+                Row::Refused(modes, detail) => (
+                    Status::Refused,
+                    Vec::new(),
+                    Some(refusal(name, modes, detail).to_string()),
+                ),
             };
-            let reason = not_served(source, name, e).map(|err| err.to_string());
             out.push(Listed {
                 source,
                 name,

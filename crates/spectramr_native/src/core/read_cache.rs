@@ -9,10 +9,11 @@
 //! - Peak memory per process: output + `budget` + one block being decoded per reading thread.
 //!   A block larger than the budget is decoded, used and dropped (`oversize`).
 //! - The lock is held for map operations only; decoding runs outside it, so two threads that
-//!   miss the same block both decode it and the first insert wins.
+//!   miss the same block both decode it and the first insert wins. A hit takes it once, a miss
+//!   twice. One lookup per selection measured slower at 16 threads (perf plan P3).
 //! - Fork: `pthread_atfork` takes the lock before `fork`, and the child empties both maps through
 //!   the parked guard, so a child never inherits a held lock or the parent's handles and blocks.
-//!   The pid check catches a child created without the handlers.
+//!   Only when registering the handlers failed does each call compare the pid instead.
 //!
 //! Equivalence: bitwise against the uncached read, cold and warm, for every HDF5 layout and NIfTI
 //! fixture of the reader tests (native/tests/test_read_cache.py). One exception: a compressed
@@ -23,13 +24,14 @@ use super::read_cache_store::Inner;
 pub use super::read_cache_store::{Block, BlockKey, BodyKey, FileId, Handle, Stats};
 use std::cell::RefCell;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
 
 static STATE: Mutex<Option<Inner>> = Mutex::new(None);
 const UNSET: u64 = u64::MAX;
 static BUDGET: AtomicU64 = AtomicU64::new(UNSET);
 static ATFORK: Once = Once::new();
+static HOOKED: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     static PARKED: RefCell<Option<MutexGuard<'static, Option<Inner>>>> = const { RefCell::new(None) };
@@ -57,12 +59,13 @@ fn with<R>(f: impl FnOnce(&mut Inner) -> R) -> R {
     ATFORK.call_once(|| {
         // SAFETY: the handlers only lock, clear and unlock `STATE`; registering them has no
         // other precondition. A failed registration leaves the pid check below as the guard.
-        unsafe { libc::pthread_atfork(Some(prepare), Some(parent), Some(child)) };
+        let rc = unsafe { libc::pthread_atfork(Some(prepare), Some(parent), Some(child)) };
+        HOOKED.store(rc == 0, Ordering::Release);
     });
     let mut g = STATE.lock().unwrap_or_else(PoisonError::into_inner);
-    let pid = std::process::id();
     let inner = g.get_or_insert_with(Inner::new);
-    if inner.pid != pid {
+    // `getpid` is a syscall per call; with the handlers registered the child handler owns reset.
+    if !HOOKED.load(Ordering::Acquire) && inner.pid != std::process::id() {
         *inner = Inner::new();
     }
     f(inner)
@@ -85,8 +88,9 @@ pub fn configure(budget_bytes: u64) -> Result<()> {
     }
 }
 
-/// The budget a filtered (chunked and compressed) HDF5 chunk is cached under when this process
-/// configured none: the schema's `ram_budget_mb` default (owner ruling, 2026-12-06).
+/// The budget a filtered (chunked and compressed) HDF5 chunk, or the `.nii.gz` stream a slice is
+/// read from, is cached under when this process configured none: the schema's `ram_budget_mb`
+/// default (owner ruling, 2026-12-06).
 pub const DEFAULT_CHUNK_BUDGET: u64 = 512 << 20;
 
 /// The configured budget; 0 when off or never configured.
@@ -97,16 +101,13 @@ pub fn budget() -> u64 {
     }
 }
 
-pub fn enabled() -> bool {
-    budget() > 0
-}
-
 /// Whether the budget was set in this process (or inherited across a fork).
 pub fn configured() -> bool {
     BUDGET.load(Ordering::Relaxed) != UNSET
 }
 
-/// The budget filtered HDF5 chunks are cached under: the configured one, else the default.
+/// The budget filtered HDF5 chunks and inflated `.nii.gz` streams are cached under: the
+/// configured one, else the default.
 pub fn chunk_budget() -> u64 {
     match BUDGET.load(Ordering::Relaxed) {
         UNSET => DEFAULT_CHUNK_BUDGET,
@@ -114,11 +115,12 @@ pub fn chunk_budget() -> u64 {
     }
 }
 
-/// The budget `key` is cached under: chunks follow [`chunk_budget`], everything else [`budget`].
-fn budget_for(key: &BlockKey) -> u64 {
+/// The budget `key` is cached under: chunks and inflated streams follow [`chunk_budget`],
+/// compressed bodies [`budget`].
+pub fn budget_for(key: &BlockKey) -> u64 {
     match key {
-        BlockKey::H5Chunk(..) => chunk_budget(),
-        _ => budget(),
+        BlockKey::H5Chunk(..) | BlockKey::Inflated(_) => chunk_budget(),
+        BlockKey::Body(..) => budget(),
     }
 }
 
@@ -134,21 +136,29 @@ pub fn lookup(key: &BlockKey) -> Option<Block> {
     })
 }
 
+/// The block for `key` after a lookup missed: decoded outside the lock, then counted as a miss
+/// and kept within the budget under one lock.
+fn fill(key: BlockKey, decode: impl FnOnce() -> Result<Vec<u8>>) -> Result<Block> {
+    let budget = budget_for(&key);
+    let b = decode().map(Arc::new);
+    if budget > 0 {
+        with(|i| {
+            i.stats.misses += 1;
+            if let Ok(b) = &b {
+                i.insert(key, b.clone(), budget);
+            }
+        });
+    }
+    b
+}
+
 /// The block for `key`: cached, or decoded outside the lock and kept within the budget. Only a
 /// block the caller will read again belongs here (a chunk used partly, a whole gzip stream).
 pub fn decoded(key: BlockKey, decode: impl FnOnce() -> Result<Vec<u8>>) -> Result<Block> {
-    if let Some(b) = lookup(&key) {
-        return Ok(b);
+    match lookup(&key) {
+        Some(b) => Ok(b),
+        None => fill(key, decode),
     }
-    let budget = budget_for(&key);
-    if budget > 0 {
-        with(|i| i.stats.misses += 1);
-    }
-    let b = Arc::new(decode()?);
-    if budget > 0 {
-        with(|i| i.insert(key, b.clone(), budget));
-    }
-    Ok(b)
 }
 
 /// Drop every block and handle of the file at `path`, whatever version of it was read.
@@ -212,9 +222,4 @@ pub fn stats() -> Stats {
         budget_bytes: budget(),
         ..i.stats
     })
-}
-
-/// Empty the state when this process is a fork child that has not touched it yet.
-pub fn reset_if_forked() {
-    with(|_| ());
 }

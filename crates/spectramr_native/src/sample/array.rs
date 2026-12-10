@@ -7,10 +7,10 @@
 //! with checked arithmetic, so a shape from a file or a caller cannot overflow later.
 
 use super::super::core::dtype::DType;
+use super::super::core::dtype::Sample;
 use super::super::core::error::{Error, Result};
 use super::super::core::half::{BF16, F16};
 use super::super::core::limits::try_zeroed;
-use super::super::core::reader::Sample;
 use super::super::core::shape::{c_strides, numel};
 use num_complex::Complex;
 use std::borrow::Cow;

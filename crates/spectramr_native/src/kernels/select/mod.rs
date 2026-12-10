@@ -32,14 +32,17 @@ pub mod quantile;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_ends;
+#[cfg(test)]
+mod tests_ends_fast;
+#[cfg(test)]
 mod tests_extrema;
 #[cfg(test)]
 mod tests_radix;
 
 pub use order::{Ordered, cmp, kth};
 pub use quantile::{
-    QUANTILE_MAX_ELEMS, RankReal, decimated_len, percentile_numpy, quantile_torch,
-    quantile_torch_threads,
+    QUANTILE_MAX_ELEMS, decimated_len, percentile_numpy, quantile_torch, quantile_torch_threads,
 };
 
 use std::cmp::Ordering;

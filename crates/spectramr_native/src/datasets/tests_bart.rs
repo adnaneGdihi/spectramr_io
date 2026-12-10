@@ -1,16 +1,18 @@
-//! `bart_kspace` against a scalar reference (a direct centred inverse DFT, RSS and the
-//! double-angle inversion in float64), the same bytes on 1 and 4 threads, the owner's dtypes per
-//! precision mode, and the refusals: a missing or corrupt pair, an undeclared or out-of-rank dim,
-//! bad options and the planned radial recon.
+//! `bart_kspace` with its head stages against a scalar reference (a direct centred inverse DFT,
+//! RSS and the double-angle inversion in float64), the same bytes on 1 and 4 threads, the owner's
+//! dtypes per precision mode, and the refusals: a missing or corrupt pair, an undeclared or
+//! out-of-rank dim, bad options and the planned radial recon.
 
 use super::super::core::dtype::DType;
 use super::super::core::error::Result;
+use super::super::plan::heads::Heads;
 use super::super::sample::Meta;
 use super::bart::{Bart, ROLES};
 use super::family::{self, Family, Missing};
 use super::index::Entry;
 use super::item::Item;
 use super::options::Options;
+use super::sources::parse_with_heads;
 use std::f64::consts::PI;
 use std::fs;
 
@@ -49,7 +51,7 @@ fn pair(tag: &str, dims: &[usize], short: bool) -> String {
     base.to_string_lossy().into_owned()
 }
 
-fn options(map: &[(&str, i64)], flip: Option<f64>, mode: &str) -> Vec<(String, Meta)> {
+pub(super) fn options(map: &[(&str, i64)], flip: Option<f64>, mode: &str) -> Vec<(String, Meta)> {
     let dims = ROLES
         .iter()
         .map(|r| Meta::Int(map.iter().find(|(n, _)| n == r).map_or(-1, |&(_, d)| d)))
@@ -65,11 +67,23 @@ fn options(map: &[(&str, i64)], flip: Option<f64>, mode: &str) -> Vec<(String, M
 
 const MAP: [(&str, i64); 4] = [("readout", 0), ("phase", 1), ("coil", 3), ("flip", 11)];
 
-fn bart(o: &[(String, Meta)]) -> Result<Bart> {
-    let opts = Options::new("bart_kspace", o, family::declared("bart_kspace")?);
+pub(super) fn bart(o: &[(String, Meta)]) -> Result<Bart> {
+    let opts = Options::new(family::spec("bart_kspace")?, o)?;
     let b = Bart::parse(&opts)?;
     opts.finish()?;
     Ok(b)
+}
+
+/// The item at `path` on `t` threads as the item path serves it: the family, its heads, then
+/// `after_heads`.
+pub(super) fn full(o: &[(String, Meta)], path: &str, t: usize) -> Result<Item> {
+    let (_, given) = parse_with_heads("bart_kspace", o)?;
+    let heads = Heads::build("bart_kspace", &given)?;
+    let b = bart(o)?;
+    let mut it = b.item_threads(path, t)?;
+    heads.apply(&mut it, &Err(Missing::Scope))?;
+    b.after_heads(&Entry::new(path.into(), None), &mut it)?;
+    Ok(it)
 }
 
 fn f32s(item: &Item, key: &str) -> Vec<f32> {
@@ -108,11 +122,13 @@ fn rss(f: usize, x: usize, y: usize) -> f64 {
 #[test]
 fn every_key_matches_the_scalar_reference() {
     let path = pair("ref", &DIMS, false);
-    let item = bart(&options(&MAP, Some(60.0), "single"))
-        .unwrap()
-        .item_threads(&path, 1)
-        .unwrap();
+    let item = full(&options(&MAP, Some(60.0), "single"), &path, 1).unwrap();
     assert_eq!(item.order, ["input", "target", "kspace", "b1_map"]);
+    assert_eq!(
+        item.subject.keys().count(),
+        4,
+        "the flip layout must not reach the item"
+    );
     let (h, w) = (DIMS[0], DIMS[1]);
     let recon = f32s(&item, "input");
     assert_eq!(
@@ -162,11 +178,8 @@ fn every_key_matches_the_scalar_reference() {
 #[test]
 fn the_bytes_do_not_depend_on_the_thread_count() {
     let path = pair("threads", &DIMS, false);
-    let b = bart(&options(&MAP, Some(45.0), "double")).unwrap();
-    let (one, four) = (
-        b.item_threads(&path, 1).unwrap(),
-        b.item_threads(&path, 4).unwrap(),
-    );
+    let o = options(&MAP, Some(45.0), "double");
+    let (one, four) = (full(&o, &path, 1).unwrap(), full(&o, &path, 4).unwrap());
     for key in ["input", "target", "kspace", "b1_map"] {
         let a = one.subject.image(key).unwrap().data();
         assert_eq!(a.dtype(), DType::F64, "{key}");
@@ -186,10 +199,7 @@ fn each_precision_mode_holds_the_owners_dtype() {
         ("half", DType::F16),
         ("header", DType::F32),
     ] {
-        let item = bart(&options(&MAP, None, mode))
-            .unwrap()
-            .item_threads(&path, 2)
-            .unwrap();
+        let item = full(&options(&MAP, None, mode), &path, 2).unwrap();
         assert_eq!(item.order, ["input", "target", "kspace"]);
         for key in ["input", "kspace"] {
             assert_eq!(

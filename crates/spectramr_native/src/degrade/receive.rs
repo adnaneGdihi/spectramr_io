@@ -22,6 +22,13 @@ use super::kspace::{Mul, Per, Steps, fft2c, planes, through_kspace};
 use super::noise::floor_at;
 use super::{Applied, C32, Ctx};
 
+super::op::numbers!(Complex GainDrift = "receiver_gain_drift" by gain_drift {
+    drift_max = 0.05,
+    step_max_db = 6.0,
+});
+super::op::numbers!(Complex Clipping = "adc_clipping" by clipping { depth = 0.9, min_clip_level = 0.1 });
+super::op::numbers!(Complex Quantization = "adc_quantization" by quantization { min_enob = 4.0 });
+
 /// `subject_peak`: per sample, `max(amax |Re|, amax |Im|)` floored at `f32::MIN_POSITIVE`; a NaN
 /// anywhere in the sample makes it NaN, as `amax` does.
 fn peaks(ctx: &Ctx, k: &[C32]) -> Vec<f32> {
@@ -54,9 +61,9 @@ fn per_part(
     })
 }
 
-pub(super) fn gain_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let drift = ctx.theta * positive("drift_max", ctx.opt("drift_max", 0.05)?)?;
-    let step_exp = ctx.theta * positive("step_max_db", ctx.opt("step_max_db", 6.0)?)? / 6.0;
+fn gain_drift(o: &GainDrift, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let drift = ctx.theta * positive("drift_max", o.drift_max)?;
+    let step_exp = ctx.theta * positive("step_max_db", o.step_max_db)? / 6.0;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Identity);
     }
@@ -78,8 +85,8 @@ pub(super) fn gain_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     through_kspace(ctx, buf, Mul::Real(&gains), Per::Line)
 }
 
-pub(super) fn clipping(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let (mut depth, min_clip) = (ctx.opt("depth", 0.9)?, ctx.opt("min_clip_level", 0.1)?);
+fn clipping(o: &Clipping, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (mut depth, min_clip) = (o.depth, o.min_clip_level);
     if min_clip != 0.1 {
         if depth != 0.9 {
             return Err(Error::Value(format!(
@@ -118,8 +125,8 @@ pub(super) fn clipping(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     Ok(Applied::Done)
 }
 
-pub(super) fn quantization(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let min_enob = ctx.opt("min_enob", 4.0)?;
+fn quantization(o: &Quantization, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let min_enob = o.min_enob;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Identity);
     }

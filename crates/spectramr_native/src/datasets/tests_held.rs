@@ -3,8 +3,8 @@
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::half::F16;
+use super::super::super::kernels::math::permute::permute_bytes;
 use super::super::super::sample::Array;
-use super::super::super::sample::layout::permute_bytes;
 use super::{held, held_permuted};
 
 const SHAPE: [usize; 4] = [3, 5, 34, 2];

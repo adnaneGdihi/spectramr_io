@@ -13,29 +13,36 @@
 //! `FFT_RTOL`. Peak memory: in place plus one `H W` complex factor table.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::names::{List, Names};
 use super::inputs::voxel_mm;
 use super::kspace::{Mul, Per, centred_freqs, ramp, through_kspace};
 use super::motion::shift_lines;
 use super::timing::line_times;
 use super::{Applied, C32, Ctx};
 
-pub(super) fn b0_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+// Parenthesised in the owner's order, no full stop: b0_geometric prints its own spelling.
+const SEQUENCE: Names<bool> = Names::pairs(
+    &[("spin_warp", false), ("epi", true)],
+    "sequence must be one of {legal}, got {name:?}",
+    List::Parens,
+);
+
+super::op::opts!(Complex B0Drift = "b0_drift" by b0_drift {
+    max_offset_hz: f64 = opt(50.0),
+    bw_hz_per_px: f64 = opt(250.0),
+    sequence: String = opt_str("spin_warp"),
+    esp_s: Option<f64> = opt_given(),
+});
+
+fn b0_drift(o: &B0Drift, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     // The owner takes the geometry's voxel size and does not read it; required as every voxel op.
     voxel_mm(ctx, "b0_drift")?;
-    let bw = ctx.opt("bw_hz_per_px", 250.0)?;
+    let bw = o.bw_hz_per_px;
     if bw.is_nan() || bw <= 0.0 {
         return Err(Error::Value(format!("bw_hz_per_px must be > 0, got {bw}")));
     }
-    let epi = match ctx.opt_str("sequence", "spin_warp")? {
-        "spin_warp" => false,
-        "epi" => true,
-        s => {
-            return Err(Error::Value(format!(
-                "sequence must be one of ('spin_warp', 'epi'), got {s:?}"
-            )));
-        }
-    };
-    let esp = ctx.opt_given("esp_s")?;
+    let epi = SEQUENCE.parse(&o.sequence)?;
+    let esp = o.esp_s;
     if let Some(e) = esp.filter(|e| e.is_nan() || *e <= 0.0) {
         return Err(Error::Value(format!("esp_s must be > 0, got {e}")));
     }
@@ -44,7 +51,7 @@ pub(super) fn b0_drift(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             "an EPI B0 drift needs the echo spacing: set profile.esp_ms (or esp_s=)".into(),
         ));
     }
-    let max = ctx.opt("max_offset_hz", 50.0)?;
+    let max = o.max_offset_hz;
     if max.is_nan() || max < 0.0 {
         return Err(Error::Value(format!(
             "max_offset_hz must be >= 0, got {max}"

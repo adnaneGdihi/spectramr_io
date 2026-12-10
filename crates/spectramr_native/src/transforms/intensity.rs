@@ -13,6 +13,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::math::Real;
+use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::elementwise::{
     CHUNK, Unary, mul_field_threads, npow, same_len, sign, try_for_chunks, unary_threads,
 };
@@ -151,7 +152,7 @@ pub fn bias_field(
 }
 
 /// `x * field`, the `(X, Y, Z)` field broadcast over the channels.
-pub fn multiply_field<T: Real>(
+pub fn multiply_field<T: Real + Elem>(
     x: &[T],
     field: &[f32],
     out: &mut [T],

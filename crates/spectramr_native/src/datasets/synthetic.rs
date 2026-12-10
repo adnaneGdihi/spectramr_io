@@ -5,7 +5,7 @@
 //! tensor, `physics` float32 `(1, 4)` uniforms in `[0, 1)`, then the entry's `file_id`.
 //!
 //! The owner draws every subject once, from torch's global generator; here draw `j` is
-//! `StageCtx::run_stream("synthetic", j)`, keyed on the draw scope's root alone, so an item is
+//! `DrawScope::run_stream("synthetic", j)`, keyed on the draw scope's root alone, so an item is
 //! the same on every pass and worker of a run, as the owner's, and differs between items. A draw
 //! outside a draw scope raises. Values equal the owner's in distribution only (Philox normals and
 //! uniforms, `rng::Stream`). Peak memory: the item plus `2 H W D` draws.
@@ -14,9 +14,9 @@ use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::Real;
 use super::super::rng::Stream;
+use super::super::rng::scope::DrawScope;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Entry as Slot};
-use super::super::transforms::stage::StageCtx;
 use super::family::{Family, Key};
 use super::index::Entry;
 use super::item::Item;
@@ -58,7 +58,7 @@ impl Family for Synthetic {
         let j = e
             .slice
             .ok_or_else(|| Error::Value("synthetic entry lacks its draw index".into()))?;
-        let stream = StageCtx::new(key.clone(), 0, 1).run_stream(OP, &j.to_string())?;
+        let stream = DrawScope::new(key.clone(), 0).run_stream(OP, &j.to_string())?;
         self.assemble(e, &stream)
     }
 }

@@ -5,7 +5,19 @@
 //! `torch.tensor`, anything else a list. When the items come from the stages (`Lifted`), an
 //! image's `data` and `affine` are the stages' arrays, stacked into one new tensor with the GIL
 //! released, and the subject supplies only the other keys (deep-copied, as the item copy the
-//! Python path makes). Peak memory: the stacked batch, beside the stage outputs it is read from.
+//! Python path makes).
+//!
+//! Peak memory: `B x (sum over the batch's distinct buffers of one sample's bytes)` beside the
+//! samples it reads: a group of linked keys counts once, an unlinked key once each. No scratch;
+//! the stack writes each new tensor once (`kernels::math::stack`, GIL released, `scoped_par` or
+//! inline, so no global pool). Equivalence: bitwise per key with `torch.stack` of the samples.
+//!
+//! Aliases come from the subjects' declared links (`SubjectCore._plane_links`, the dataset item's
+//! `Item.links`), never from addresses: a link every sample declares groups an image with its
+//! root, and the group's `data` is stacked once. The link is honoured only where, in every
+//! sample, both images' `data` read the same bytes (address, shape, strides, dtype); otherwise
+//! each key is stacked on its own, as without links. A member's batch `data` is the root's tensor
+//! where every sample held one tensor object, else a view of it.
 
 use super::super::super::core::error::Error;
 use super::super::super::sample::subject::Subject;
@@ -16,6 +28,30 @@ use super::tensor::torch;
 use numpy::{PyArrayMethods, PyUntypedArray};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList};
+
+mod aliases;
+use aliases::Aliases;
+
+/// An image's batch dict with `data` given: the other entries as `stack_values` walks them.
+fn image_with<'py>(
+    py: Python<'py>,
+    column: &[Bound<'py, PyAny>],
+    data: Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let out = PyDict::new(py);
+    for k in column[0].cast::<PyDict>()?.keys() {
+        if k.extract::<String>().ok().as_deref() == Some("data") {
+            out.set_item(&k, &data)?;
+            continue;
+        }
+        let c = column
+            .iter()
+            .map(|v| v.get_item(&k))
+            .collect::<PyResult<Vec<_>>>()?;
+        out.set_item(&k, stack_values(py, c)?)?;
+    }
+    Ok(out.into_any())
+}
 
 /// `_stack`: the batch value of one field across the samples.
 pub fn stack_values<'py>(
@@ -97,19 +133,38 @@ pub fn collate<'py>(
     let copier = py.import("copy")?;
     let out = PyDict::new(py);
     let first = subjects[0].cast::<PyDict>()?;
+    let mut aliases = Aliases::of(subjects, lifted)?;
     for key in first.keys() {
         let column = subjects
             .iter()
             .map(|s| s.get_item(&key))
             .collect::<PyResult<Vec<_>>>()?;
+        let name = key.extract::<String>().unwrap_or_default();
         let value = match lifted {
-            None => stack_values(py, column)?,
+            None => {
+                let grouped = aliases.data(&name, || {
+                    let data = column
+                        .iter()
+                        .map(|v| v.get_item("data"))
+                        .collect::<PyResult<Vec<_>>>()?;
+                    plane_stack(data)
+                })?;
+                match grouped {
+                    Some(data) => image_with(py, &column, data)?,
+                    None => stack_values(py, column)?,
+                }
+            }
             Some(items) if column[0].is_instance_of::<ImageCore>() => {
                 let name: String = key.extract()?;
                 let image = PyDict::new(py);
                 for ik in column[0].cast::<PyDict>()?.keys() {
                     let v = match ik.extract::<String>().ok().as_deref() {
-                        Some("data") => stacked_data(py, items, &name)?,
+                        Some("data") => {
+                            match aliases.data(&name, || stacked_data(py, items, &name))? {
+                                Some(data) => data,
+                                None => stacked_data(py, items, &name)?,
+                            }
+                        }
                         Some("affine") => stacked_affines(py, items, &name)?,
                         _ => {
                             let c = column

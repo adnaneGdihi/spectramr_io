@@ -15,7 +15,7 @@ use super::super::plane::err;
 pub use super::image_ops::affine_of;
 use super::image_ops::{self, own_copy};
 
-use pyo3::exceptions::{PyKeyError, PyRuntimeError, PyTypeError};
+use pyo3::exceptions::{PyKeyError, PyRuntimeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString, PyTuple, PyType};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -204,12 +204,7 @@ impl ImageCore {
 
     #[getter]
     fn orientation_str(slf: &Bound<'_, Self>) -> PyResult<String> {
-        let c = geometry::orientation(&affine_of(&Self::affine(slf)?)?).map_err(err)?;
-        c.iter()
-            .map(|x| {
-                x.ok_or_else(|| PyTypeError::new_err("an axis of the affine has no orientation"))
-            })
-            .collect()
+        geometry::orientation_str(&affine_of(&Self::affine(slf)?)?).map_err(err)
     }
 
     #[getter]

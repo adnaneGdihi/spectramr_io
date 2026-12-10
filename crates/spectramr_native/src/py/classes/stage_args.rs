@@ -1,77 +1,175 @@
-//! The dispatch of stages, by the `StageKind` of `transforms/stage_kinds.rs`: a stock plane
-//! transform's attributes (or the `overrides` its Python `apply_transform` derived) -> its
-//! `transforms::stage`. None means the call needs Python inputs
-//! the transform must derive itself (it then runs as a Python step). The intensity operations
-//! are here, the spatial ones in `stage_args_spatial`. Each argument is read the way the
-//! operation's Python `apply_transform` read it (`int(...)`, `float(...)`, `to_tuple`).
+//! A stage from its row of `transforms/stage_kinds.rs`: the options its build reads (the
+//! transform's `_plane_options()`, the `overrides` its Python `apply_transform` derived, or both),
+//! split by the spec into values and resources, then made. None means the call needs Python
+//! inputs the transform must derive itself (it then runs as a Python step).
 //! Peak memory: the stage arguments (mask tensors are borrowed, not copied).
 
+use super::super::super::core::refusal::Refusal;
+use super::super::super::sample::args::{Args, Res, Spec, Ty, unknown_option};
+use super::super::super::sample::subject::Meta;
 use super::super::super::transforms::stage::Stage;
-use super::super::super::transforms::stage::artifacts::{
-    Ghosting, RandomGhosting, RandomSpike, Spike,
-};
-use super::super::super::transforms::stage::filters::{Blur, RandomBlur, RescaleIntensity};
-use super::super::super::transforms::stage::gamma_bias::{
-    BiasField, Channels, Gamma, RandomBiasField, RandomGamma,
-};
-use super::super::super::transforms::stage::intensity::{Noise, RandomNoise, ZNormalization};
-use super::super::super::transforms::stage_kinds::{StageKind as K, lookup};
-use super::stage_args_spatial as spatial;
-use super::stages::{Plan, masks, over, per_image, select};
-use pyo3::exceptions::PyKeyError;
+use super::super::super::transforms::stage_kinds::{Built, Source, row};
+use super::super::plane::err;
+use super::core_handles::handle_of;
+use super::lift_entries::borrow_tensor;
+use super::meta_py::meta_in;
+use super::stages::{Plan, masks};
+use pyo3::exceptions::{PyKeyError, PyTypeError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyString};
+use pyo3::types::PyDict;
 
-pub fn range(v: &Bound<'_, PyAny>) -> PyResult<(f64, f64)> {
-    v.extract()
-}
-
-/// `int(v)`, as the operations convert their per-image integers.
-pub fn int(v: &Bound<'_, PyAny>) -> PyResult<i64> {
-    v.py()
-        .import("builtins")?
-        .getattr("int")?
-        .call1((v,))?
-        .extract()
-}
-
-/// `int(v) & (2**64 - 1)`, as `Noise` turns a seed into the stream key.
-fn seed(v: &Bound<'_, PyAny>) -> PyResult<u64> {
-    let i = v.py().import("builtins")?.getattr("int")?.call1((v,))?;
-    i.bitand(u64::MAX)?.extract()
-}
-
-/// A number, or the floats of an iterable (not a string), as `to_tuple` reads it.
-fn channels(v: &Bound<'_, PyAny>) -> PyResult<Channels> {
-    if v.is_instance_of::<PyString>() || v.is_instance_of::<PyBytes>() || v.try_iter().is_err() {
-        return Ok(Channels::One(v.extract()?));
+/// `meta_in`, keeping a tuple a tuple so a message prints it as the owner does.
+fn meta_of(v: &Bound<'_, PyAny>) -> PyResult<Option<Meta>> {
+    let parts = |it: Vec<Bound<'_, PyAny>>| -> PyResult<Vec<Meta>> {
+        it.iter()
+            .map(|x| meta_of(x)?.ok_or_else(|| PyTypeError::new_err("an entry has no plane form")))
+            .collect()
+    };
+    if let Ok(t) = v.cast::<pyo3::types::PyTuple>() {
+        return Ok(Some(Meta::Tuple(parts(t.iter().collect())?)));
     }
-    Ok(Channels::Each(floats(v)?))
-}
-
-pub fn floats(v: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> {
-    v.try_iter()?.map(|x| x?.extract::<f64>()).collect()
-}
-
-fn opt_float(v: &Bound<'_, PyAny>) -> PyResult<Option<f64>> {
-    if v.is_none() {
-        Ok(None)
-    } else {
-        Ok(Some(v.extract()?))
+    if let Ok(l) = v.cast::<pyo3::types::PyList>() {
+        return Ok(Some(Meta::List(parts(l.iter().collect())?)));
     }
+    meta_in(v, false)
 }
 
-/// `np.asarray(v).astype(float64).reshape(-1, 3)` as rows; none when `len(v) == 0`.
-fn rows(v: &Bound<'_, PyAny>) -> PyResult<Vec<[f64; 3]>> {
-    let np = v.py().import("numpy")?;
-    let a = np.call_method1("asarray", (v,))?;
-    if a.len()? == 0 {
-        return Ok(Vec::new());
+fn meta_pair(k: &str, v: &Bound<'_, PyAny>) -> PyResult<Meta> {
+    let named = |e: PyErr| PyTypeError::new_err(format!("option {k}: {}", e.value(v.py())));
+    meta_of(v)
+        .map_err(named)?
+        .ok_or_else(|| PyTypeError::new_err(format!("option {k}: no plane form")))
+}
+
+/// The options of a build as `Meta`; a value with no `Meta` form is refused by its option name.
+pub fn given_of(d: &Bound<'_, PyDict>) -> PyResult<Vec<(String, Meta)>> {
+    d.iter()
+        .map(|(k, v)| {
+            let k = k.extract::<String>()?;
+            let m = meta_pair(&k, &v)?;
+            Ok((k, m))
+        })
+        .collect()
+}
+
+/// A call's values and its resources.
+type Split = (Vec<(String, Meta)>, Vec<(String, Res)>);
+
+type Pairs<'py> = Vec<(String, Bound<'py, PyAny>)>;
+
+fn pairs_of<'py>(d: Option<&Bound<'py, PyDict>>) -> PyResult<Pairs<'py>> {
+    d.map_or(Ok(Vec::new()), |d| {
+        d.iter().map(|(k, v)| Ok((k.extract()?, v))).collect()
+    })
+}
+
+/// `over`'s pairs replace `base`'s of the same name.
+fn merged<'py>(mut base: Pairs<'py>, over: Pairs<'py>) -> Pairs<'py> {
+    for (k, v) in over {
+        match base.iter_mut().find(|(n, _)| *n == k) {
+            Some(slot) => slot.1 = v,
+            None => base.push((k, v)),
+        }
     }
-    let f = a
-        .call_method1("astype", (np.getattr("float64")?,))?
-        .call_method1("reshape", (-1, 3))?;
-    f.call_method0("tolist")?.extract()
+    base
+}
+
+/// A tensor resource of option `k`; a value that is no tensor is refused by the option's name.
+fn array_res(k: &str, v: &Bound<'_, PyAny>, plan: &mut Plan) -> PyResult<Res> {
+    Ok(Res::Array(borrow_tensor(v, k, &mut plan.held)?))
+}
+
+fn arrays_res(k: &str, v: &Bound<'_, PyAny>, plan: &mut Plan) -> PyResult<Res> {
+    let named = |e: PyErr| PyTypeError::new_err(format!("option {k}: {}", e.value(v.py())));
+    Ok(Res::Arrays(masks(v, plan).map_err(named)?))
+}
+
+/// The ordered tensors of option `k`, each item named `k[i]` when it is no tensor.
+fn array_list_res(k: &str, v: &Bound<'_, PyAny>, plan: &mut Plan) -> PyResult<Res> {
+    let items = v
+        .try_iter()
+        .map_err(|e| PyTypeError::new_err(format!("option {k}: {}", e.value(v.py()))))?;
+    let mut out = Vec::new();
+    for (i, t) in items.enumerate() {
+        out.push(borrow_tensor(&t?, &format!("{k}[{i}]"), &mut plan.held)?);
+    }
+    Ok(Res::ArrayList(out))
+}
+
+/// Splits a call's pairs by the type its spec gives each option: values to `Meta`, resources to
+/// `Res`. A resource option given as None is absent.
+fn split(spec: &'static Spec, pairs: Pairs<'_>, plan: &mut Plan) -> PyResult<Split> {
+    let (mut given, mut res) = (Vec::new(), Vec::new());
+    for (k, v) in pairs {
+        match spec.options.iter().find(|o| o.name == k).map(|o| o.ty) {
+            Some(Ty::Array) if !v.is_none() => res.push((k.clone(), array_res(&k, &v, plan)?)),
+            Some(Ty::Arrays) if !v.is_none() => res.push((k.clone(), arrays_res(&k, &v, plan)?)),
+            Some(Ty::ArrayList) if !v.is_none() => {
+                res.push((k.clone(), array_list_res(&k, &v, plan)?));
+            }
+            Some(Ty::Array | Ty::Arrays | Ty::ArrayList) => {}
+            Some(Ty::Core) if v.is_none() => {}
+            Some(Ty::Core) => {
+                if let Some(h) = handle_of(&k, &v)? {
+                    res.push((k.clone(), Res::Core(h)));
+                }
+            }
+            _ => {
+                let m = meta_pair(&k, &v)?;
+                given.push((k, m));
+            }
+        }
+    }
+    Ok((given, res))
+}
+
+/// The stage a row with a `build` makes, its options read from the source the row names.
+fn built(
+    kind: &str,
+    b: &Built,
+    op: &Bound<'_, PyAny>,
+    o: Option<&Bound<'_, PyDict>>,
+    plan: &mut Plan,
+) -> PyResult<Option<Box<dyn Stage>>> {
+    let pairs = match b.from {
+        Source::OpOnly => {
+            if let Some((k, _)) = pairs_of(o)?.first() {
+                return Err(err(unknown_option(kind, k, &[]).into()));
+            }
+            pairs_of(Some(op.call_method0("_plane_options")?.cast::<PyDict>()?))?
+        }
+        Source::Nothing => pairs_of(o)?,
+        Source::Overrides => {
+            let first = b
+                .spec
+                .options
+                .iter()
+                .find(|o| o.required)
+                .map_or("", |o| o.name);
+            pairs_of(Some(
+                o.ok_or_else(|| PyKeyError::new_err(first.to_owned()))?,
+            ))?
+        }
+        Source::Op => {
+            let call = pairs_of(o)?;
+            b.refuse_call_values(call.iter().map(|(k, _)| k.as_str()))
+                .map_err(|r| err(r.into()))?;
+            pairs_of(Some(op.call_method0("_plane_options")?.cast::<PyDict>()?))?
+        }
+        Source::OpAndOverrides => merged(
+            pairs_of(Some(op.call_method0("_plane_options")?.cast::<PyDict>()?))?,
+            pairs_of(o)?,
+        ),
+    };
+    let (given, res) = split(b.spec, pairs, plan)?;
+    let args = Args::with_resources(b.spec, &given, &res).map_err(|r| err(r.into()))?;
+    let stage = match (b.make)(&args) {
+        Ok(stage) => stage,
+        Err(Refusal::NeedsPython { .. }) => return Ok(None),
+        Err(r) => return Err(err(r.into())),
+    };
+    args.finish().map_err(|r| err(r.into()))?;
+    Ok(Some(stage))
 }
 
 /// The stage `kind` names for `op`; None when this call needs Python inputs.
@@ -81,142 +179,10 @@ pub fn stage<'py>(
     o: Option<&Bound<'py, PyDict>>,
     plan: &mut Plan,
 ) -> PyResult<Option<Box<dyn Stage>>> {
-    let record = op.getattr("parse_input")?.is_truthy()?;
-    let invert = || -> PyResult<bool> { op.getattr("invert_transform")?.is_truthy() };
-    let Some(sk) = lookup(kind) else {
+    let Some(r) = row(kind) else {
         return Err(PyKeyError::new_err(format!(
             "no plane stage is registered as {kind:?}"
         )));
     };
-    let s: Box<dyn Stage> = match sk {
-        K::ZNormalization | K::RescaleIntensity => {
-            let masks = match over(o, "masks")? {
-                Some(m) => Some(masks(&m, plan)?),
-                None if !op.getattr("masking_method")?.is_none() => return Ok(None),
-                None => None,
-            };
-            if sk == K::ZNormalization {
-                Box::new(ZNormalization {
-                    select: select(op)?,
-                    masks,
-                })
-            } else {
-                let in_min_max = op.getattr("in_min_max")?;
-                Box::new(RescaleIntensity {
-                    percentiles: op.getattr("percentiles")?.extract()?,
-                    out_min_max: (
-                        op.getattr("out_min")?.extract()?,
-                        op.getattr("out_max")?.extract()?,
-                    ),
-                    in_min_max: if in_min_max.is_none() {
-                        None
-                    } else {
-                        Some(range(&in_min_max)?)
-                    },
-                    masks,
-                    select: select(op)?,
-                })
-            }
-        }
-        K::Noise => Box::new(Noise {
-            mean: per_image(&op.getattr("noise_mean")?, |v| v.extract())?,
-            std: per_image(&op.getattr("noise_std")?, |v| v.extract())?,
-            seed: per_image(&op.getattr("seed")?, seed)?,
-            invert: invert()?,
-            select: select(op)?,
-        }),
-        K::RandomNoise => Box::new(RandomNoise {
-            mean_range: range(&op.getattr("mean_range")?)?,
-            std_range: range(&op.getattr("std_range")?)?,
-            select: select(op)?,
-            record,
-        }),
-        K::Gamma => Box::new(Gamma {
-            gamma: per_image(&op.getattr("gamma")?, channels)?,
-            invert: invert()?,
-            select: select(op)?,
-        }),
-        K::RandomGamma => Box::new(RandomGamma {
-            log_range: range(&op.getattr("log_gamma_range")?)?,
-            select: select(op)?,
-            record,
-        }),
-        K::BiasField => Box::new(BiasField {
-            coefficients: per_image(&op.getattr("coefficients")?, floats)?,
-            order: per_image(&op.getattr("order")?, |v| Ok(int(v)? as usize))?,
-            invert: invert()?,
-            select: select(op)?,
-        }),
-        K::RandomBiasField => Box::new(RandomBiasField {
-            range: range(&op.getattr("coefficients_range")?)?,
-            order: int(&op.getattr("order")?)? as usize,
-            select: select(op)?,
-            record,
-        }),
-        K::Blur => Box::new(Blur {
-            std: per_image(&op.getattr("std")?, |v| match channels(v)? {
-                Channels::One(x) => Ok(vec![x]),
-                Channels::Each(x) => Ok(x),
-            })?,
-            select: select(op)?,
-        }),
-        K::RandomBlur => Box::new(RandomBlur {
-            ranges: op.getattr("std_ranges")?.extract()?,
-            select: select(op)?,
-            record,
-        }),
-        K::Ghosting => Box::new(Ghosting {
-            num_ghosts: per_image(&op.getattr("num_ghosts")?, |v| Ok(int(v)? as u64))?,
-            axis: per_image(&op.getattr("axis")?, |v| Ok(int(v)? as u64))?,
-            intensity: per_image(&op.getattr("intensity")?, |v| v.extract())?,
-            restore: per_image(&op.getattr("restore")?, opt_float)?,
-            select: select(op)?,
-        }),
-        K::RandomGhosting => {
-            let mut axes = Vec::new();
-            for a in op.getattr("axes")?.try_iter()? {
-                let a = a?;
-                if a.is_instance_of::<PyString>() {
-                    if over(o, "orientation_checked")?.is_none() {
-                        return Ok(None);
-                    }
-                    continue;
-                }
-                axes.push(int(&a)? as u64);
-            }
-            let (lo, hi): (Bound<'_, PyAny>, Bound<'_, PyAny>) =
-                op.getattr("num_ghosts_range")?.extract()?;
-            let restore = op.getattr("restore")?;
-            Box::new(RandomGhosting {
-                num_ghosts: (int(&lo)? as u64, int(&hi)? as u64),
-                axes,
-                intensity: range(&op.getattr("intensity_range")?)?,
-                restore: if restore.is_none() {
-                    None
-                } else {
-                    Some(range(&restore)?)
-                },
-                select: select(op)?,
-                record,
-            })
-        }
-        K::Spike => Box::new(Spike {
-            positions: per_image(&op.getattr("spikes_positions")?, rows)?,
-            intensity: per_image(&op.getattr("intensity")?, |v| v.extract())?,
-            invert: invert()?,
-            select: select(op)?,
-        }),
-        K::RandomSpike => {
-            let (lo, hi): (Bound<'_, PyAny>, Bound<'_, PyAny>) =
-                op.getattr("num_spikes_range")?.extract()?;
-            Box::new(RandomSpike {
-                num_spikes: (int(&lo)? as u64, int(&hi)? as u64),
-                intensity: range(&op.getattr("intensity_range")?)?,
-                select: select(op)?,
-                record,
-            })
-        }
-        _ => return spatial::stage(kind, sk, op, o, plan, record),
-    };
-    Ok(Some(s))
+    built(kind, &r.build, op, o, plan)
 }

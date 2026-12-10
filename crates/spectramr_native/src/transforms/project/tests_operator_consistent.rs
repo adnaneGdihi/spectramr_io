@@ -9,9 +9,11 @@ use super::super::super::sample::array::Array;
 use super::super::super::sample::layout::PeAxis;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::sample::{Domain as ImageDomain, Image, Kind};
-use super::super::stage::{DrawKey, Missing, Stage, StageCtx};
+use super::super::stage::Stage;
+use super::super::testkit::ctx;
 use super::operator_consistent::{Given, OperatorConsistent};
 use super::operator_sim::{Element, Group, apply_element};
+use super::tests_replaying::Replaying;
 use num_complex::Complex;
 
 const EYE: [[f64; 4]; 4] = [
@@ -29,19 +31,6 @@ pub(super) fn normals(n: usize, seed: u64) -> Vec<f32> {
 
 fn image(a: Array<'static>) -> Entry<'static> {
     Entry::Image(Image::held(a, EYE, Kind::Scalar, ImageDomain::Image).unwrap())
-}
-
-pub(super) fn ctx(scope: bool, threads: usize) -> StageCtx {
-    let key = DrawKey {
-        root: "7".into(),
-        pass: 0,
-        sample: "s".into(),
-    };
-    StageCtx::new(
-        if scope { Ok(key) } else { Err(Missing::Scope) },
-        0,
-        threads,
-    )
 }
 
 /// `(C, W, H, D)` complex maps (zero on the first W column), interleaved k-space, a magnitude.
@@ -77,7 +66,40 @@ pub(super) fn subject([c, w, h, d]: [usize; 4]) -> Subject<'static> {
     .unwrap()
 }
 
-pub(super) fn stage(groups: Vec<Group>, c: usize, given: Option<Given>) -> OperatorConsistent {
+/// The owner's draws as the binding replays them: the element, and each key's normals as
+/// float64 `(n, 2)` pairs.
+fn replay(g: Given) -> Vec<(&'static str, &'static str, Meta)> {
+    let (group, (a, b)) = (g.element.group.value(), g.element.shift);
+    let element = Meta::Tuple(vec![
+        Meta::Str(group.into()),
+        Meta::Tuple(vec![Meta::Int(a), Meta::Int(b)]),
+    ]);
+    let noise = (g.noise.into_iter())
+        .map(|(k, w)| {
+            let n = w.len();
+            let values = w.iter().flat_map(|z| [z.re, z.im]).collect();
+            let shape = vec![n, 2];
+            (
+                k,
+                Meta::Floats {
+                    shape,
+                    values,
+                    f32: false,
+                },
+            )
+        })
+        .collect();
+    let op = "OperatorConsistentAugmentation";
+    vec![(op, "element", element), (op, "noise", Meta::Map(noise))]
+}
+
+pub(super) fn stage(groups: Vec<Group>, c: usize, given: Option<Given>) -> Op {
+    Replaying(op(groups, c), given.map(replay).unwrap_or_default())
+}
+
+pub(super) type Op = Replaying<OperatorConsistent>;
+
+pub(super) fn op(groups: Vec<Group>, c: usize) -> OperatorConsistent {
     let mut chol = vec![C64::new(0.0, 0.0); c * c];
     for i in 0..c {
         for j in 0..=i {
@@ -99,7 +121,6 @@ pub(super) fn stage(groups: Vec<Group>, c: usize, given: Option<Given>) -> Opera
         chol,
         noise_scale: 0.5,
         non_coil: vec!["mask".into()],
-        given,
     }
 }
 
@@ -181,7 +202,7 @@ fn the_floored_sense_combine_is_the_owners_clamp() {
 
 #[test]
 fn refusals_are_the_owners() {
-    let e = |mut s: Subject<'static>, st: OperatorConsistent| {
+    let e = |mut s: Subject<'static>, st: Op| {
         st.apply(&mut s, &mut ctx(true, 1)).unwrap_err().to_string()
     };
     let el = || {

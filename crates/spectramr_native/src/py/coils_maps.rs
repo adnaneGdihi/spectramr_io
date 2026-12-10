@@ -1,9 +1,10 @@
 //! Bindings for the per-pixel coil maps: unit-RSS renormalisation, the SENSE combine and the
 //! ESPIRiT estimate. Caller-owned outputs, the GIL released, inputs and outputs may not overlap.
 
-use super::super::coils::combine::{OverRoot, sense_threads, unit_coil_rss_threads};
+use super::super::coils::combine::{sense_threads, unit_coil_rss_threads};
 use super::super::coils::espirit::{Espirit, espirit_threads};
 use super::super::kernels::math::Real;
+use super::super::kernels::math::elem::Elem;
 use super::linalg::coil_shape;
 use super::plane::{dtype_name, err, no_overlap, shape_of, threads_of};
 use num_complex::Complex;
@@ -11,7 +12,7 @@ use numpy::{Element, PyReadonlyArrayDyn, PyReadwriteArrayDyn, PyUntypedArrayMeth
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 
-fn unit_t<M: OverRoot + Element>(
+fn unit_t<M: Elem + Element>(
     py: Python<'_>,
     maps: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,

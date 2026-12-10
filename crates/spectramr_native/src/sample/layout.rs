@@ -10,8 +10,11 @@
 //! All conversions are pure index moves: bitwise against the Python owners (goldens).
 
 use super::super::core::error::{Error, Result};
+use super::super::core::names::{List, Names};
 use super::super::core::shape::permuted_shape;
 use super::super::kernels::math::Real;
+// Temporary shim for datasets/coil.rs and coil_plan.rs; removed once lane C4 deletes them.
+pub use super::super::kernels::math::pairs::{join_pairs, split_pairs};
 use super::super::kernels::math::permute::permute_threads;
 use super::array::{Array, PlaneElem};
 use num_complex::Complex;
@@ -29,14 +32,35 @@ pub enum PeAxis {
 }
 
 impl PeAxis {
-    pub fn parse(s: &str) -> Result<PeAxis> {
-        match s {
-            "W" => Ok(PeAxis::W),
-            "H" => Ok(PeAxis::H),
+    const NAMES: Names<PeAxis> = Names::pairs(
+        &[("W", PeAxis::W), ("H", PeAxis::H)],
+        "pe_axis must be one of {legal}, got {name:?}",
+        List::Brackets,
+    );
+
+    /// `data.acquisition.phase_encode_axis`: plane dim -2 is TorchIO's first spatial axis `W`.
+    pub fn from_int(v: i64) -> Result<PeAxis> {
+        match v {
+            -2 => Ok(PeAxis::W),
+            -1 => Ok(PeAxis::H),
             _ => Err(Error::Value(format!(
-                "pe_axis must be one of ['W', 'H'], got {s:?}"
+                "phase_encode_axis must be -1 or -2, got {v}"
             ))),
         }
+    }
+
+    /// A declared `phase_encode_axis`: `None` or anything but -1 or -2 raises, naming `what`.
+    pub fn from_declared(v: Option<i64>, what: &str) -> Result<PeAxis> {
+        let v = v.ok_or_else(|| {
+            Error::Value(format!(
+                "{what} needs phase_encode_axis (-1 or -2), got None"
+            ))
+        })?;
+        PeAxis::from_int(v).map_err(|e| Error::Value(format!("{what} {e}")))
+    }
+
+    pub fn parse(s: &str) -> Result<PeAxis> {
+        Ok(Self::NAMES.parse(s)?)
     }
 }
 
@@ -92,40 +116,6 @@ fn axis_of(dim: isize, ndim: usize) -> Result<usize> {
 /// The element count of one channel's plane: the product of the axes after `axis`.
 pub fn plane_after(shape: &[usize], axis: usize) -> usize {
     shape[axis + 1..].iter().product()
-}
-
-/// Every `plane`-long run of complex `src` becomes a real run then an imaginary run of `dst`,
-/// each element through `f`. The caller checks `dst.len() == 2 * src.len()`.
-pub fn split_pairs<S: Copy, D>(
-    src: &[Complex<S>],
-    plane: usize,
-    dst: &mut [D],
-    f: impl Fn(S) -> D,
-) {
-    if plane == 0 {
-        return;
-    }
-    for (z, out) in src.chunks_exact(plane).zip(dst.chunks_exact_mut(2 * plane)) {
-        let (re, im) = out.split_at_mut(plane);
-        for ((r, i), v) in re.iter_mut().zip(im.iter_mut()).zip(z) {
-            *r = f(v.re);
-            *i = f(v.im);
-        }
-    }
-}
-
-/// The inverse of [`split_pairs`]: each real run and the imaginary run after it form one complex
-/// run of `dst`. The caller checks `src.len() == 2 * dst.len()`.
-pub fn join_pairs<S: Copy, D>(src: &[S], plane: usize, dst: &mut [Complex<D>], f: impl Fn(S) -> D) {
-    if plane == 0 {
-        return;
-    }
-    for (pair, out) in src.chunks_exact(2 * plane).zip(dst.chunks_exact_mut(plane)) {
-        let (re, im) = pair.split_at(plane);
-        for ((o, &r), &i) in out.iter_mut().zip(re).zip(im) {
-            *o = Complex::new(f(r), f(i));
-        }
-    }
 }
 
 /// `complex_to_channel_stacked(x, dim)`: `(.., C, ..)` complex -> `(.., 2C, ..)` real with
@@ -224,35 +214,4 @@ pub fn channels_first(disk: &[usize]) -> Result<ChannelsFirst> {
             )));
         }
     })
-}
-
-/// A permutation of elements of `itemsize` bytes: one copy kernel per element size, whatever
-/// the dtype. Callers that serve only some dtypes refuse the others before calling.
-pub fn permute_bytes(
-    src: &[u8],
-    itemsize: usize,
-    shape: &[usize],
-    perm: &[usize],
-    dst: &mut [u8],
-    threads: usize,
-) -> Result<()> {
-    fn typed<const N: usize>(
-        s: &[u8],
-        shape: &[usize],
-        p: &[usize],
-        d: &mut [u8],
-        t: usize,
-    ) -> Result<()> {
-        let (s, _) = s.as_chunks::<N>();
-        let (d, _) = d.as_chunks_mut::<N>();
-        permute_threads(s, shape, p, d, t)
-    }
-    match itemsize {
-        1 => typed::<1>(src, shape, perm, dst, threads),
-        2 => typed::<2>(src, shape, perm, dst, threads),
-        4 => typed::<4>(src, shape, perm, dst, threads),
-        8 => typed::<8>(src, shape, perm, dst, threads),
-        16 => typed::<16>(src, shape, perm, dst, threads),
-        n => Err(Error::Unsupported(format!("elements of {n} bytes"))),
-    }
 }

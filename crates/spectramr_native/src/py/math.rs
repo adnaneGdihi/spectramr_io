@@ -3,10 +3,11 @@
 //! (C-contiguous, same dtype, not overlapping), checks `out`'s shape against the one the op
 //! produces, and runs with the GIL released. They exist for the parity tests; production wiring is a later phase.
 
-use super::super::core::reader::{Sample, as_bytes, as_bytes_mut};
+use super::super::core::dtype::{Sample, as_bytes, as_bytes_mut};
 use super::super::core::shape::permuted_shape;
 use super::super::kernels::math::crop_or_pad::Plan;
 use super::super::kernels::math::fill::{Fill, fill_for};
+use super::super::kernels::math::gather::gather_bytes;
 use super::super::kernels::math::pad::{PadMode, crop_maps, flip_maps, pad_maps};
 use super::super::kernels::math::permute::permute_into;
 use super::super::kernels::math::stack::stack_threads;
@@ -28,7 +29,7 @@ fn want_shape(out: &[usize], want: &[usize]) -> PyResult<()> {
 }
 
 /// The movement ops' one body: `out = gather(x, maps)` over the elements' bytes
-/// (`transforms::spatial::gather_bytes`, which the tensor entries `plane_*` run too).
+/// (`kernels::math::gather::gather_bytes`, which the tensor entries `plane_*` run too).
 fn gather<T: Sample + numpy::Element>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -42,13 +43,14 @@ fn gather<T: Sample + numpy::Element>(
         let size = std::mem::size_of::<T>();
         let fill = as_bytes(std::slice::from_ref(&fill)).to_vec();
         let (s, d) = (as_bytes(src), as_bytes_mut(dst));
-        py.detach(|| spatial::gather_bytes(s, size, &shape, &maps, &fill, d, t))
+        py.detach(|| gather_bytes(s, size, &shape, &maps, &fill, d, t))
             .map_err(err)
     })
 }
 
 /// `x[start[0]:start[0]+out.shape[0], ...]` into `out`.
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn crop_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -87,6 +89,7 @@ fn pad_into(
 
 /// `torch.flip(x, axes)` into `out`.
 #[pyfunction]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn flip_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -125,6 +128,7 @@ fn crop_or_pad_into(
 /// `x.permute(perm).contiguous()` into `out`.
 #[pyfunction]
 #[pyo3(name = "permute_into")]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn permute_into_py(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -170,10 +174,13 @@ fn stack_into_py(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(crop_into, m)?)?;
     m.add_function(wrap_pyfunction!(pad_into, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(flip_into, m)?)?;
     m.add_function(wrap_pyfunction!(crop_or_pad_into, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(permute_into_py, m)?)?;
     m.add_function(wrap_pyfunction!(stack_into_py, m)?)
 }

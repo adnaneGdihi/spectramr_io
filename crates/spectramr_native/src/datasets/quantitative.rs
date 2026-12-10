@@ -11,10 +11,12 @@
 //! - `.npy` and `.pt` (one top-level tensor): `as_float`; any other suffix the owner's `ValueError`.
 //!
 //! A 3-D volume gains a leading axis, a 2-D one a leading and a trailing axis. `input` is the
-//! contrasts concatenated on axis 0 (`torch.cat`: ranks and trailing sizes must agree, dtypes are
-//! promoted); each map is served under its name, min-max scaled to [0, 1] first when `units` is
-//! `normalized` (`kernels::norm::minmax`; a float16 map is refused by name); `target` is the maps
-//! concatenated. Keys: `input`, the stamps (`subject_id`, `file_id`), the maps, `target`.
+//! contrasts concatenated on axis 0 (`sample::concat`, `torch.cat`: ranks and trailing sizes must
+//! agree, dtypes are promoted); each map is served under its name as read. The source's head
+//! stages (`specs_files::QUANTITATIVE_HEAD`) then min-max scale the maps to [0, 1] when `units` is
+//! `normalized` (`UnitRange`; a float16 map is refused here, by name, when it is read) and add
+//! `target`, the maps concatenated (`ConcatRole`). Keys: `input`, the stamps (`subject_id`,
+//! `file_id`), the maps, `target`.
 //!
 //! Equivalence: bitwise (reads, casts, permutations, concatenations, the min-max map). DICOM
 //! slices are ordered along the slice normal, as the owner's native route orders them.
@@ -25,9 +27,9 @@ use super::super::core::error::{Error, Result};
 use super::super::core::nifti_data::Opened;
 use super::super::core::npy::Npy;
 use super::super::core::reader::Reader;
+use super::super::core::refusal::Refusal;
 use super::super::core::select::Selector;
-use super::super::kernels::math::stack::concat_rows;
-use super::super::kernels::norm::minmax;
+use super::super::sample::concat::cat;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Subject};
 use super::cine::suffixes;
@@ -78,12 +80,12 @@ fn nifti(path: &str, plan: &PrecisionPlan) -> Result<Array<'static>> {
     }
     let to = plan.float_dtype(stored);
     if src.scaling.is_some() && to != DType::F32 {
-        return Err(Error::Unsupported(format!(
-            "plane QuantitativeMapDataset: the scaled NIfTI {path:?} held as {} is not served \
-             (the owner scales in float64, the reader in float32); see the port table in \
-             native/README.md.",
-            to.name()
-        )));
+        return Err(Refusal::not_served(
+            "QuantitativeMapDataset",
+            &format!("the scaled NIfTI {path:?} held as {}", to.name()),
+            Some("the owner scales in float64, the reader in float32"),
+        )
+        .into());
     }
     let a = read_raw(src)?;
     let perm: Vec<usize> = (0..a.ndim()).rev().collect();
@@ -120,95 +122,21 @@ pub fn volume(path: &str, plan: &PrecisionPlan) -> Result<Array<'static>> {
     }
 }
 
-/// The wider of two float dtypes (`torch.cat`'s promotion of float16/32/64).
-fn wider(a: DType, b: DType) -> DType {
-    let rank = |d: DType| {
-        [DType::F16, DType::F32, DType::F64]
-            .iter()
-            .position(|&x| x == d)
-    };
-    if rank(b) > rank(a) { b } else { a }
-}
-
-/// `torch.cat(parts, dim=0)` into a new array, with torch's checks and float promotion.
-pub fn cat(parts: &[&Array<'static>]) -> Result<Array<'static>> {
-    let first = parts[0].shape();
-    for (k, p) in parts.iter().enumerate().skip(1) {
-        let s = p.shape();
-        if s.len() != first.len() {
-            return Err(Error::Runtime(format!(
-                "Tensors must have same number of dimensions: got {} and {}",
-                first.len(),
-                s.len()
-            )));
-        }
-        if let Some(d) = (1..s.len()).find(|&d| s[d] != first[d]) {
-            return Err(Error::Runtime(format!(
-                "Sizes of tensors must match except in dimension 0. Expected size {} but got \
-                 size {} for tensor number {k} in the list.",
-                first[d], s[d]
-            )));
-        }
+/// `units='normalized'` on a float16 map, refused by name before the head scales it.
+fn refuse_half(m: &Array<'static>, path: &str) -> Result<()> {
+    if matches!(m.dtype(), DType::F32 | DType::F64) {
+        return Ok(());
     }
-    if first.is_empty() {
-        return Err(Error::Runtime(
-            "zero-dimensional tensor (at position 0) cannot be concatenated".into(),
-        ));
-    }
-    let to = parts
-        .iter()
-        .map(|p| p.dtype())
-        .fold(parts[0].dtype(), wider);
-    // A part of a narrower dtype is cast first (exactly: float16 -> 32 -> 64 is lossless).
-    let widened = parts
-        .iter()
-        .filter(|p| p.dtype() != to)
-        .map(|p| {
-            let mut c = Array::zeros_of(p.dtype(), p.shape())?;
-            c.bytes_mut()?.copy_from_slice(p.bytes());
-            held(c, to)
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let mut wide = widened.iter();
-    let bytes = parts
-        .iter()
-        .map(|p| match p.dtype() == to {
-            true => Ok(p.bytes()),
-            false => wide
-                .next()
-                .map(Array::bytes)
-                .ok_or_else(|| Error::Runtime("internal: a widened part is missing".into())),
-        })
-        .collect::<Result<Vec<&[u8]>>>()?;
-    let mut shape = first.to_vec();
-    shape[0] = parts.iter().map(|p| p.shape()[0]).sum();
-    let mut out = Array::zeros_of(to, &shape)?;
-    concat_rows(&bytes, 1, out.bytes_mut()?)?;
-    Ok(out)
-}
-
-/// `normalize_minmax(x, (0, 1), eps=1e-9)[0]`.
-fn unit_range(x: Array<'static>, path: &str) -> Result<Array<'static>> {
-    let t = 1;
-    let mut out = Array::zeros_of(x.dtype(), x.shape())?;
-    match x.dtype() {
-        DType::F32 => {
-            minmax(x.view::<f32>()?, (0.0, 1.0), 1e-9, out.view_mut()?, t)?;
-        }
-        DType::F64 => {
-            minmax(x.view::<f64>()?, (0.0, 1.0), 1e-9, out.view_mut()?, t)?;
-        }
-        d => {
-            return Err(Error::Unsupported(format!(
-                "plane QuantitativeMapDataset: units='normalized' on the {} map {path:?} is not \
-                 served (torch's {} min-max rounds per operation); see the port table in \
-                 native/README.md.",
-                d.name(),
-                d.name()
-            )));
-        }
-    };
-    Ok(out)
+    let d = m.dtype();
+    Err(Refusal::not_served(
+        "QuantitativeMapDataset",
+        &format!("units='normalized' on the {} map {path:?}", d.name()),
+        Some(&format!(
+            "torch's {} min-max rounds per operation",
+            d.name()
+        )),
+    )
+    .into())
 }
 
 impl Family for Quantitative {
@@ -263,19 +191,16 @@ impl Family for Quantitative {
             let path = e
                 .link(&format!("map:{name}"))
                 .ok_or_else(|| Error::Key(format!("entry {:?} links no map {name:?}", e.path)))?;
-            let mut m = volume(path, &self.plan)?;
+            let m = volume(path, &self.plan)?;
             if self.normalized {
-                m = unit_range(m, path)?;
+                refuse_half(&m, path)?;
             }
             maps.push((name.clone(), m));
         }
-        let target = cat(&maps.iter().map(|(_, m)| m).collect::<Vec<_>>())?;
         for (name, m) in maps {
             slots.push((name.clone(), image(m)?));
             order.push(name);
         }
-        slots.push(("target".to_owned(), image(target)?));
-        order.push("target".to_owned());
         Ok(Item {
             subject: Subject::new(slots)?,
             links: Vec::new(),

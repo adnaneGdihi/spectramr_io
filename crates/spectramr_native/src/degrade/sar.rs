@@ -15,11 +15,21 @@ use super::super::core::error::{Error, Result};
 use super::super::kernels::epg::{Epg, FseTrain};
 use super::inputs::voxel_mm_or_none;
 use super::kspace::{Mul, Per, through_kspace};
+use super::op_read::retired_repr;
 use super::timing::line_rank;
-use super::{Applied, C32, Ctx, Opt};
+use super::{Applied, C32, Ctx};
+
+super::op::opts!(Complex SarLimitedFlip = "sar_limited_flip" by sar_limited_flip {
+    etl: std::result::Result<i64, super::super::core::meta::Meta> = opt_int(16),
+    esp_ms: (f64, String) = opt_shown(10.0),
+    te_ms: (Option<f64>, String) = opt_nullable_shown(),
+    t1_ms: (f64, String) = opt_shown(1000.0),
+    t2_ms: (f64, String) = opt_shown(80.0),
+    max_reduction_deg: f64 = opt(120.0),
+});
 
 /// `tse_forward.echo_index`: the 1-based echo nearest `te_ms`, `round` half to even.
-fn echo_index(ctx: &Ctx, te: f64, esp: f64, etl: usize) -> Result<usize> {
+fn echo_index(o: &SarLimitedFlip, te: f64, esp: f64, etl: usize) -> Result<usize> {
     let r = (te / esp).round_ties_even();
     if r.is_nan() {
         return Err(Error::Value("cannot convert float NaN to integer".into()));
@@ -38,8 +48,7 @@ fn echo_index(ctx: &Ctx, te: f64, esp: f64, etl: usize) -> Result<usize> {
         };
         return Err(Error::Value(format!(
             "TE={} ms with echo spacing {} ms puts the echo at {k}, outside 1..{etl}",
-            ctx.shown("te_ms", te),
-            ctx.shown("esp_ms", esp)
+            o.te_ms.1, o.esp_ms.1
         )));
     }
     Ok(r as usize)
@@ -53,35 +62,29 @@ fn amplitudes(refocus: f64, etl: usize, esp: f64, t1: f32, t2: f32) -> Result<Ve
     Ok(a)
 }
 
-pub(super) fn sar_limited_flip(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+fn sar_limited_flip(o: &SarLimitedFlip, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     voxel_mm_or_none(ctx, "sar_limited_flip")?;
-    let etl = match ctx.opt_int("etl", 16) {
-        Ok(n) if n >= 1 => n as usize,
+    let etl = match &o.etl {
+        Ok(n) if *n >= 1 => *n as usize,
         bad => {
-            let shown = bad.map_or_else(Opt::py_repr, |n| n.to_string());
+            let shown = bad.as_ref().map_or_else(retired_repr, |n| n.to_string());
             return Err(Error::Value(format!(
                 "etl must be a positive integer, got {shown}"
             )));
         }
     };
-    let (esp, t1, t2) = (
-        ctx.opt("esp_ms", 10.0)?,
-        ctx.opt("t1_ms", 1000.0)?,
-        ctx.opt("t2_ms", 80.0)?,
-    );
+    let (esp, t1, t2) = (o.esp_ms.0, o.t1_ms.0, o.t2_ms.0);
     if !(esp > 0.0 && t1 > 0.0 && t2 > 0.0) {
         return Err(Error::Value(format!(
             "esp_ms, t1_ms and t2_ms must be positive, got {}, {}, {}",
-            ctx.shown("esp_ms", 10.0),
-            ctx.shown("t1_ms", 1000.0),
-            ctx.shown("t2_ms", 80.0)
+            o.esp_ms.1, o.t1_ms.1, o.t2_ms.1
         )));
     }
-    let centre = match ctx.opt_nullable("te_ms")? {
+    let centre = match o.te_ms.0 {
         None => (etl / 2).max(1),
-        Some(te) => echo_index(ctx, te, esp, etl)?,
+        Some(te) => echo_index(o, te, esp, etl)?,
     };
-    let reduction = ctx.opt("max_reduction_deg", 120.0)?;
+    let reduction = o.max_reduction_deg;
     if ctx.theta <= 0.0 {
         return Ok(Applied::Identity);
     }

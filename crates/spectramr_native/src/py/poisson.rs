@@ -2,19 +2,19 @@
 //! Every array is C-contiguous bool; sample `b` of a call is drawn from `(seed, first_index + b)`.
 
 use super::alloc::zeros;
+use super::core::error::Error;
 use super::core::poisson::{self, Geometry, MaskProblem};
 use super::plane::no_overlap;
 use numpy::{
     PyArray1, PyArray2, PyArray3, PyArrayMethods, PyReadonlyArray2, PyReadwriteArray3,
     PyUntypedArrayMethods,
 };
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 type MasksAndTopups<'py> = (Bound<'py, PyArray3<bool>>, Bound<'py, PyArray1<u32>>);
 
 fn err(msg: impl Into<String>) -> PyErr {
-    PyValueError::new_err(msg.into())
+    super::plane::err(Error::Value(msg.into()))
 }
 
 fn grid<'a>(name: &str, a: &'a PyReadonlyArray2<'_, bool>) -> PyResult<(&'a [bool], usize, usize)> {
@@ -186,6 +186,7 @@ fn poisson_radius(
 /// The per-bin quarter-bin radius `q` as int32 `(H, W)`, for parity with the Python function.
 #[pyfunction]
 #[pyo3(signature = (height, width, radius, density_slope=3.0))]
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
 fn poisson_quantised_radius<'py>(
     py: Python<'py>,
     height: usize,
@@ -212,6 +213,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(poisson_masks_into, m)?)?;
     m.add_function(wrap_pyfunction!(poisson_masks, m)?)?;
     m.add_function(wrap_pyfunction!(poisson_radius, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(poisson_quantised_radius, m)?)?;
     Ok(())
 }

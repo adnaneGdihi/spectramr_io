@@ -7,40 +7,29 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::shape::permuted_shape;
 use super::super::super::kernels::math::Real;
+use super::super::super::kernels::math::axis::linspace_f32;
 use super::super::super::kernels::math::pad::PadMode;
-use super::super::super::kernels::math::permute::permute_threads;
-use super::super::super::masks::traj::linspace_f32;
+use super::super::super::kernels::math::permute::permute_bytes;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::image::{Domain, Image};
-use super::super::super::sample::layout::complex_to_channel_stacked;
+use super::super::super::sample::layout::{complex_to_channel_stacked, split_pairs};
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::stage::crop_pad::{cropped, padded};
 use super::super::stage::{Stage, StageCtx, put};
 use super::bookkeeping::ACQUIRED_EXTENT_KEY;
 use num_complex::Complex;
 
-fn typed<const N: usize>(
-    x: &Array<'_>,
-    perm: &[usize],
-    out: &mut Array<'_>,
-    t: usize,
-) -> Result<()> {
-    let src = x.bytes().as_chunks::<N>().0;
-    let dst = out.bytes_mut()?.as_chunks_mut::<N>().0;
-    permute_threads(src, x.shape(), perm, dst, t)
-}
-
 /// `x.permute(perm)` made contiguous, in its own dtype.
 pub fn permuted(x: &Array<'_>, perm: &[usize], t: usize) -> Result<Array<'static>> {
     let mut out = Array::zeros_of(x.dtype(), &permuted_shape(x.shape(), perm)?)?;
-    match x.itemsize() {
-        1 => typed::<1>(x, perm, &mut out, t)?,
-        2 => typed::<2>(x, perm, &mut out, t)?,
-        4 => typed::<4>(x, perm, &mut out, t)?,
-        8 => typed::<8>(x, perm, &mut out, t)?,
-        16 => typed::<16>(x, perm, &mut out, t)?,
-        n => return Err(Error::Unsupported(format!("elements of {n} bytes"))),
-    }
+    permute_bytes(
+        x.bytes(),
+        x.itemsize(),
+        x.shape(),
+        perm,
+        out.bytes_mut()?,
+        t,
+    )?;
     Ok(out)
 }
 
@@ -118,10 +107,7 @@ fn stacked<T: Real>(v: &[Complex<T>], sh: &[usize], interleave: bool) -> Result<
     if interleave {
         complex_to_channel_stacked(v, sh, 0, &mut out)?;
     } else {
-        let (re, im) = out.split_at_mut(v.len());
-        for ((r, i), z) in re.iter_mut().zip(im.iter_mut()).zip(v) {
-            (*r, *i) = (z.re, z.im);
-        }
+        split_pairs(v, v.len(), &mut out[..], |x| x);
     }
     Ok(out)
 }

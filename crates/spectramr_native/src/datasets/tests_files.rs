@@ -5,7 +5,7 @@ use super::super::core::dtype::DType;
 use super::super::core::nifti_writer::{Recipe, Spec, header};
 use super::super::core::npy_writer;
 use super::super::sample::Meta;
-use super::family::{self, Family, Missing};
+use super::family::{self, Missing};
 use super::index::{Entry, Index};
 use super::item::Item;
 use std::path::{Path, PathBuf};
@@ -109,8 +109,9 @@ pub fn index(family: &str, options: Vec<(String, Meta)>, entries: Vec<Entry>) ->
 
 /// Item `i` of `idx`, drawn under `key`.
 pub fn item(idx: &Index, i: usize, key: &family::Key) -> super::super::core::error::Result<Item> {
-    let f: Box<dyn Family> = family::parse(&idx.family, &idx.options)?;
-    f.item_at(idx, i, key)
+    // The one item path: the family's item, then the source's head stages.
+    let (f, heads) = super::super::plan::heads::open(&idx.family, &idx.options)?;
+    super::super::plan::heads::item_at(&*f, &heads, idx, i, key)
 }
 
 pub fn no_scope() -> family::Key {

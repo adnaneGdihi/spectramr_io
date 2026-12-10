@@ -6,6 +6,7 @@
 pub(super) mod chain;
 mod chain_api;
 mod collate;
+mod core_handles;
 mod draws;
 mod espirit_py;
 mod image;
@@ -17,19 +18,14 @@ mod lift_sync;
 mod loader;
 mod loader_mask_py;
 pub(super) mod meta_py;
+mod meta_task_py;
 mod non_cartesian_py;
 mod ops;
 mod patches;
+mod project_check;
 mod queue;
+mod replay_py;
 mod stage_args;
-mod stage_args_project;
-mod stage_args_project_b;
-mod stage_args_project_c;
-mod stage_args_project_check;
-mod stage_args_project_d;
-mod stage_args_project_e;
-mod stage_args_sim2rank;
-mod stage_args_spatial;
 mod stages;
 mod subject;
 mod subject_geom;
@@ -46,6 +42,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<subject::SubjectCore>()?;
     m.add_class::<transform::TransformCore>()?;
     m.add_function(wrap_pyfunction!(subject_items::_plane_bind, m)?)?;
+    #[cfg(feature = "parity")]
     ops::register(m)?;
     loader::register(m)?;
     patches::register(m)?;
@@ -54,8 +51,11 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     loader_mask_py::register(m)?;
     non_cartesian_py::register(m)?;
     espirit_py::register(m)?;
+    #[cfg(feature = "parity")]
+    core_handles::register(m)?;
+    meta_task_py::register(m)?;
     collate::register(m)?;
     item_pass::register(m)?;
-    stage_args_project_check::register(m)?;
+    project_check::register(m)?;
     draws::register(m)
 }

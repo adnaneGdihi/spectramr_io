@@ -1,11 +1,11 @@
 //! The NEX target and the extra repetitions of an M4Raw item, input fixed at repetition 0
 //! (`_nex_target`, `_average_reps`, `_in_input_frame` and the `emit_*` blocks of `_load_item`).
 //!
-//! - `complex_mean`: the mean of the kept repetitions (`nex::mean`); `phase_aligned_mean`: the
-//!   mean of each aligned onto the input (`nex::phase_align`); `rep_pair`: repetition 1 aligned
+//! - `complex_mean`: the mean of the kept repetitions (`repetition::mean`); `phase_aligned_mean`:
+//!   the mean of each aligned onto the input (`repetition::phase_align`); `rep_pair`: rep 1 aligned
 //!   onto the input; `same_repetition`, `use_repetitions=False` or one repetition: repetition 0.
-//! - `r2r`, `nullspace_r2r` (`m4raw_split`): both halves come from the input repetition; here
-//!   only the owner's first-repetition check runs, the identity refusal does not.
+//! - `r2r`, `nullspace_r2r` (split by the Noise2Noise strategy): read only under the stack, which
+//!   holds the input alone, no target; the first-repetition check runs, the identity one does not.
 //! - Leave-one-out drops the input when at least 3 (`rep_pair`: 2) repetitions loaded; otherwise
 //!   `nex_fallback` refuses (`error`, and always under `rep_pair`) or notes the all-reps average.
 //! - Extras, each aligned onto the input: `input_alt` (repetition 1), `target_alt` (repetition 2,
@@ -14,11 +14,12 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::Real;
+use super::super::kernels::repetition::{mean, phase_align};
 use super::super::sample::Array;
 use super::super::sample::array::PlaneElem;
+use super::super::sample::layout::PeAxis;
 use super::m4raw::skip;
 use super::m4raw_draw::{InputDraw, position};
-use super::nex::{mean, phase_align};
 use super::options::Options as Opts;
 use num_complex::Complex;
 use std::cell::RefCell;
@@ -98,15 +99,7 @@ impl Options {
             .then(|| o.maybe_int("phase_encode_axis"))
         {
             None => None,
-            Some(v) => match v? {
-                Some(-1) => Some(true),
-                Some(-2) => Some(false),
-                v => {
-                    return Err(Error::Value(format!(
-                        "M4Raw phase_encode_axis={v:?}: -1 or -2"
-                    )));
-                }
-            },
+            Some(v) => Some(PeAxis::from_declared(v?, "M4Raw")? == PeAxis::H),
         };
         let registration = if o.given("nex_registration") {
             match o.text("nex_registration")? {
@@ -275,8 +268,7 @@ where
             "[M4Raw] {ctx}: repetition 0 did not load, so the fixed input (repetition 0) cannot be served."
         )));
     }
-    // A split's halves are made by `m4raw_split` after these checks.
-    if o.stack || o.target.is_split() {
+    if o.stack {
         return Ok((None, None));
     }
     if o.target == TargetMode::SameRepetition || !(o.use_repetitions && n > 1) {
@@ -341,10 +333,11 @@ where
 {
     let n = r.reps.len();
     let zeros = |len: usize| Rc::new(vec![Complex::new(T::ZERO, T::ZERO); len]);
-    let stack = if o.stack && !o.target.is_split() {
-        Some((1..n).map(|j| r.aligned(j)).collect::<Result<_>>()?)
-    } else {
-        None
+    // Slot 0 is the served input, so a split target's stack is that input alone.
+    let stack = match (o.stack, o.target.is_split()) {
+        (true, true) => Some(Vec::new()),
+        (true, false) => Some((1..n).map(|j| r.aligned(j)).collect::<Result<_>>()?),
+        (false, _) => None,
     };
     let mut images = Vec::new();
     let mut flags = Vec::new();

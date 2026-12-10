@@ -1,16 +1,17 @@
 //! D59 `offres.rs`: the coil-parallel kernel against the serial kernel it replaced, bitwise at
 //! every thread count.
 
-use super::super::kernels::nufft::{
+use super::super::super::kernels::math::axis::linspace_f32;
+use super::super::super::kernels::nufft::{
     Geometry, Plan, adjoint_into, forward_into, image_to_grid, interp_at,
 };
-use super::super::masks::traj::{golden_angle_radial, linspace_f32, ramp_dcf};
-use super::offres::segment_weights;
-use super::smooth::smooth_field;
-use super::tests::run;
-use super::tests_offres::{cplx, uniforms};
-use super::tests_ops::bits;
-use super::*;
+use super::super::super::masks::traj::{golden_angle_radial, ramp_dcf};
+use super::super::offres::segment_weights;
+use super::super::smooth::smooth_field;
+use super::super::tests::run;
+use super::super::tests_ops::bits;
+use super::super::*;
+use super::tests::{cplx, uniforms};
 
 /// The kernel as it was before the coils ran in parallel: default options, one thread.
 fn serial(x: &mut [C32], [b, c, h, w]: [usize; 4], theta: f64, u: &[f32]) {
