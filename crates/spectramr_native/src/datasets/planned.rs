@@ -20,7 +20,7 @@ pub const UNIVERSAL: Planned = Planned {
 };
 
 /// `UniversalMRIDataset` on `nifti` (`universal_nifti`): what `_create_nifti_universal` never
-/// passes, and a file the NIfTI reader does not decode.
+/// passes, and a file of the other route's format (raised by the family's build check).
 pub const UNIVERSAL_NIFTI: Planned = Planned {
     class: "UniversalMRIDataset",
     owner: "universal_dataset.py",
@@ -41,15 +41,17 @@ pub const UNIVERSAL_NIFTI: Planned = Planned {
         ),
         (
             "file_format",
-            "a {value} file under io_strategy='nifti' (only .nii and .nii.gz are read)",
+            "a {value} file under dataset_type='dicom', which the reader facade reads as \
+             neither DICOM nor NIfTI",
         ),
         (
             "dicom_files",
-            "DICOM files under dataset_type={value} (dataset_type 'dicom' reads them)",
+            "the file {value} under dataset_type='nifti', which reads only .nii and .nii.gz \
+             (dataset_type 'dicom' reads DICOM files and series)",
         ),
         (
             "nifti_files",
-            "NIfTI files under dataset_type='dicom' (dataset_type 'nifti' reads them)",
+            "the NIfTI file {value} under dataset_type='dicom' (dataset_type 'nifti' reads it)",
         ),
     ],
 };

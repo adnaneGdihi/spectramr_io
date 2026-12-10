@@ -1,27 +1,27 @@
-//! `QuantitativeMapDataset` (`quantitative_dataset.py`, family `quantitative`): per entry the input
-//! contrasts (the entry's file, then its `input` links) and the declared maps (links `map:<name>`,
-//! in the option `target_maps`' order), each read as `_load_volume` reads it:
+//! `QuantitativeMapDataset` (`quantitative_dataset.py`), member `maps` of the `volume` kind (old
+//! name `quantitative`): per entry the input contrasts (the entry's file, then its `input` links)
+//! and the declared maps (links `map:<name>`, in the option `target_maps`' order), each read by
+//! path through the plane's one reader of its format (RULING row 33):
 //!
-//! - a directory: the crate's DICOM reader (`DicomStrategy.load` on the native route: rescaled in
-//!   `float_plan(int16)`'s compute float, `.to(held)`, a leading axis);
-//! - NIfTI: `get_fdata()` then `.to(float_dtype(stored))`, as the stored samples cast through
-//!   float64 (row 2's `read_raw`, one `held_permuted` pass from the reader's reversed axes). A
-//!   scaled file is scaled by the reader in float32, so it is served only where the held dtype is
-//!   float32; a complex file is refused (nibabel's `get_fdata` refuses it);
-//! - `.npy` and `.pt` (one top-level tensor): `as_float`; any other suffix the owner's `ValueError`.
+//! - a directory: `dicom_series`' read (`universal_dicom::image`), its affine dropped;
+//! - NIfTI: `universal_nifti`'s whole-file read (`nifti_volume::volume`), its affine dropped;
+//! - `.npy` and `.pt` (one top-level tensor): `as_float`, then a 3-D array gains a leading axis
+//!   and a 2-D one a leading and a trailing axis; any other suffix the owner's `ValueError`.
 //!
-//! A 3-D volume gains a leading axis, a 2-D one a leading and a trailing axis. `input` is the
-//! contrasts concatenated on axis 0 (`sample::concat`, `torch.cat`: ranks and trailing sizes must
-//! agree, dtypes are promoted); each map is served under its name as read. The source's head
-//! stages (`specs_files::QUANTITATIVE_HEAD`) then min-max scale the maps to [0, 1] when `units` is
-//! `normalized` (`UnitRange`; a float16 map is refused here, by name, when it is read) and add
-//! `target`, the maps concatenated (`ConcatRole`). Keys: `input`, the stamps (`subject_id`,
-//! `file_id`), the maps, `target`.
+//! `input` is the contrasts concatenated on axis 0 (`sample::concat`, `torch.cat`: ranks and
+//! trailing sizes must agree, dtypes are promoted); each map is served under its name as read. The
+//! kind's head stages for this member (`specs_files::VOLUME_HEAD`) then min-max scale the maps to
+//! [0, 1] when `units` is `normalized` (`UnitRange`; a float16 map is refused here, by name, when it
+//! is read) and add `target`, the maps concatenated (`ConcatRole`). Keys: `input`, the stamps
+//! (`subject_id`, `file_id`), the maps, `target`.
 //!
-//! Equivalence: bitwise (reads, casts, permutations, concatenations, the min-max map). DICOM
-//! slices are ordered along the slice normal, as the owner's native route orders them.
+//! Equivalence: bitwise with the shared readers. Declared moves from the Python owner, none on the
+//! live arms (the NIST MRF maps are DICOM directories, measured equal in every precision mode):
+//! a rescaled DICOM series under `header` is held float64, as `dicom_series` holds it; a scaled
+//! NIfTI is served in every mode, a 4-D one is `(C, X, Y, Z)` and a 5-D one is refused, as
+//! `universal_nifti` reads them. A complex NIfTI stays refused by name (no imaginary part is
+//! dropped).
 
-use super::super::core::dicom_plan::{Float, Plan as Dicom};
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::nifti_data::Opened;
@@ -34,12 +34,12 @@ use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Subject};
 use super::cine::suffixes;
 use super::family::{Family, Key};
-use super::held::{held, held_permuted};
+use super::held::held;
 use super::index::Entry;
 use super::item::Item;
-use super::nifti_volume::read_raw;
 use super::options::Options;
 use super::steps::{read_file, read_pt, stamp};
+use super::{nifti_volume, universal_dicom};
 use std::path::Path;
 
 pub struct Quantitative {
@@ -48,71 +48,36 @@ pub struct Quantitative {
     normalized: bool,
 }
 
-/// `DicomStrategy.load(dir)["data"]` on the native route, then `as_float`.
-fn dicom(path: &str, plan: &PrecisionPlan) -> Result<Array<'static>> {
-    let to = plan.float_dtype(DType::I16);
-    let compute = if to == DType::F64 {
-        Float::F64
-    } else {
-        Float::F32
-    };
-    let src = Dicom::open_as(Path::new(path), &Selector::all(), Some(compute))?;
-    let lay = src.layout();
-    let mut a = Array::zeros_of(lay.dtype, &lay.shape)?;
-    src.read_into(a.bytes_mut()?)?;
-    let a = held(a, to)?;
-    let a = held(a, plan.as_float(to)?)?;
-    let mut shape = vec![1];
-    shape.extend_from_slice(a.shape());
-    a.reshaped(&shape)
-}
-
-/// `torch.as_tensor(img.get_fdata()).to(float_dtype(stored))`.
-fn nifti(path: &str, plan: &PrecisionPlan) -> Result<Array<'static>> {
-    let src = Opened::open(Path::new(path), &Selector::all())?;
-    let stored = src.header.dtype;
-    if stored.is_complex() {
-        return Err(Error::Type(format!(
-            "QuantitativeMapDataset: {path} holds {} samples; nibabel's get_fdata reads no \
-             complex image",
-            stored.name()
-        )));
-    }
-    let to = plan.float_dtype(stored);
-    if src.scaling.is_some() && to != DType::F32 {
-        return Err(Refusal::not_served(
-            "QuantitativeMapDataset",
-            &format!("the scaled NIfTI {path:?} held as {}", to.name()),
-            Some("the owner scales in float64, the reader in float32"),
-        )
-        .into());
-    }
-    let a = read_raw(src)?;
-    let perm: Vec<usize> = (0..a.ndim()).rev().collect();
-    held_permuted(a, Some(DType::F64), to, &perm)
-}
-
-/// `_load_volume`: the volume at `path`, a 2-D or 3-D one given the owner's leading axes.
+/// `_load_volume`: the volume at `path`, read by the plane's reader of its format.
 pub fn volume(path: &str, plan: &PrecisionPlan) -> Result<Array<'static>> {
-    let x = if Path::new(path).is_dir() {
-        dicom(path, plan)?
-    } else {
-        let suffix = suffixes(path);
-        if suffix.ends_with(".nii") || suffix.ends_with(".nii.gz") {
-            nifti(path, plan)?
-        } else if suffix.ends_with(".npy") {
-            let a = read_file::<Npy>(path)?;
-            let to = plan.as_float(a.dtype())?;
-            held(a, to)?
-        } else if suffix.ends_with(".pt") {
-            let a = read_pt(path, None)?;
-            let to = plan.as_float(a.dtype())?;
-            held(a, to)?
-        } else {
-            return Err(Error::Value(format!(
-                "Unsupported quantitative volume format: {path}. Use .nii / .nii.gz / .npy / .pt."
-            )));
+    if Path::new(path).is_dir() {
+        return Ok(universal_dicom::image(path, None, plan)?.0);
+    }
+    let suffix = suffixes(path);
+    if suffix.ends_with(".nii") || suffix.ends_with(".nii.gz") {
+        let src = Opened::open(Path::new(path), &Selector::all())?;
+        if src.header.dtype.is_complex() {
+            return Err(Refusal::not_served(
+                "QuantitativeMapDataset",
+                &format!("the complex NIfTI {path:?}"),
+                Some("a quantitative map is real; dropping the imaginary part loses data"),
+            )
+            .into());
         }
+        return Ok(nifti_volume::opened(src, false, plan)?.0);
+    }
+    let x = if suffix.ends_with(".npy") {
+        let a = read_file::<Npy>(path)?;
+        let to = plan.as_float(a.dtype())?;
+        held(a, to)?
+    } else if suffix.ends_with(".pt") {
+        let a = read_pt(path, None)?;
+        let to = plan.as_float(a.dtype())?;
+        held(a, to)?
+    } else {
+        return Err(Error::Value(format!(
+            "Unsupported quantitative volume format: {path}. Use .nii / .nii.gz / .npy / .pt."
+        )));
     };
     let sh = x.shape().to_vec();
     match sh.len() {

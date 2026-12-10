@@ -98,6 +98,12 @@ fn unreadable(path: &str, e: &Error) -> Error {
     Error::Runtime(format!("fmri_dataset: cannot read volume {path}: {e}"))
 }
 
+/// Whether `path` is a NIfTI file by its suffix, `.nii` or `.nii.gz` in any case.
+pub(super) fn is_nifti(path: &str) -> bool {
+    let lower = path.to_lowercase();
+    lower.ends_with(".nii") || lower.ends_with(".nii.gz")
+}
+
 /// `_read_volume` before its cast: a NIfTI file as stored (its real part, in the reader's Fortran
 /// order, so `true`; the owner's `.to(float32)` is the caller's `held_permuted` via float32), an
 /// `.npy` file as stored, with the owner's `RuntimeError` on a failed read; any other format is
@@ -108,8 +114,7 @@ pub(super) fn read_volume(path: &str, class: &str) -> Result<(Array<'static>, bo
             .map(|a| (a, false))
             .map_err(|e| unreadable(path, &e));
     }
-    let lower = path.to_lowercase();
-    if !lower.ends_with(".nii") && !lower.ends_with(".nii.gz") {
+    if !is_nifti(path) {
         return Err(Refusal::unserved(
             class,
             format!(

@@ -1,12 +1,13 @@
-//! `FMRIVolumeDataset` (`fmri_volume_dataset.py`, family `fmri_volume`): each file read by row 11's
+//! `FMRIVolumeDataset` (`fmri_volume_dataset.py`), member `fmri` of the `volume` kind (old name
+//! `fmri_volume`): each file read by row 11's
 //! `_read_volume` (`nifti_shapes::read_volume`: a NIfTI file `.to(float32)`, an `.npy` file as
 //! stored), then `_center_fit` to `target_shape` when given, then `as_float`; a 4-D array is served
 //! `permute(3, 0, 1, 2)` (the owner's `squeeze(-1).unsqueeze(0)` for a trailing size of one is the
 //! same tensor), any other rank as it is. The item is the owner's plain dict: `image` (a tensor),
 //! then the entry's stamps (`source_path`, `tr`, `phase_encode_axis`).
 //!
-//! `_center_fit` is not done here: the source's `sources!` row declares `CentredFit` as its head
-//! stage (`specs_files::FMRI_VOLUME_HEAD`), which the item path runs on the served `image`. The
+//! `_center_fit` is not done here: the kind declares `CentredFit` as this member's head stage
+//! (`specs_files::VOLUME_HEAD`), which the item path runs on the served `image`. The
 //! fit is per axis, so fitting the frames-first array to the permuted `target_shape` is the
 //! owner's fit before the permutation, and it runs after the cast: a cast is elementwise and maps
 //! zero to `+0`, so the bytes are the owner's fit-then-cast. The stage owns the check of the

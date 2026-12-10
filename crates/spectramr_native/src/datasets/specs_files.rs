@@ -37,10 +37,17 @@ pub const UNIVERSAL_FASTMRI_H5: Spec = Spec {
     ],
 };
 
-/// `volume`: `layout` picks the item a member serves (`kinds::VOLUME`).
+/// `volume`: `layout` picks the item a member serves (`kinds_volume::VOLUME`).
 pub const VOLUME_OPTIONS: &[Opt] = &[
     req("layout", Ty::Text),
     opt("skip_nan_samples", Ty::Bool),
+    opt("target_maps", Ty::Texts),
+    opt("units", Ty::Text),
+    opt("frame_axis", Ty::Int),
+    opt("total_frames", MAYBE_INT),
+    opt("target_source", Ty::Text),
+    opt("target_shape", Ty::Any),
+    opt("max_skip_attempts", Ty::Int),
     PRECISION,
     COMPUTE,
 ];
@@ -63,22 +70,6 @@ pub const SLICE_NPY: Spec = Spec {
 pub const PNG_PAIRED: Spec = Spec {
     name: "png_paired",
     options: &[PRECISION, COMPUTE],
-};
-
-pub const FMRI_VOLUME: Spec = Spec {
-    name: "fmri_volume",
-    options: &[opt("target_shape", Ty::Any), PRECISION, COMPUTE],
-};
-
-pub const CINE: Spec = Spec {
-    name: "cine",
-    options: &[
-        req("frame_axis", Ty::Int),
-        req("total_frames", MAYBE_INT),
-        req("target_source", Ty::Text),
-        PRECISION,
-        COMPUTE,
-    ],
 };
 
 /// The field `bart_kspace` stamps for `DoubleAngleB1`: `[flip count, flip channel stride]`.
@@ -251,21 +242,6 @@ pub const ISMRMRD: Spec = Spec {
     ],
 };
 
-pub const UNPAIRED_DOMAIN: Spec = Spec {
-    name: "unpaired_domain",
-    options: &[req("max_skip_attempts", Ty::Int), PRECISION, COMPUTE],
-};
-
-pub const QUANTITATIVE: Spec = Spec {
-    name: "quantitative",
-    options: &[
-        req("target_maps", Ty::Texts),
-        req("units", Ty::Text),
-        PRECISION,
-        COMPUTE,
-    ],
-};
-
 pub const PREPROCESSED: Spec = Spec {
     name: "preprocessed",
     options: &[req("kspace_roles", Ty::Texts), PRECISION, COMPUTE],
@@ -275,18 +251,6 @@ pub const META_EVAL_CLEAN_REFS: Spec = Spec {
     name: "meta_eval_clean_refs",
     options: &[],
 };
-
-/// `_center_fit`: `target_shape` is in the owner's `(T, H, W, D)` order, the item frames first.
-pub const FMRI_VOLUME_HEAD: &[Head] = &[Head {
-    stage: "CentredFit",
-    options: &[("shape", "target_shape")],
-    fixed: &[
-        ("key", Fixed::Text("image")),
-        ("order", Fixed::Ints(&[3, 0, 1, 2])),
-    ],
-    per_arm: &[],
-    member: None,
-}];
 
 /// `load_grayscale_png`'s `/ 255` into the plan's float, on every role including the lesion map.
 pub const PNG_PAIRED_HEAD: &[Head] = &[Head {
@@ -300,20 +264,32 @@ pub const PNG_PAIRED_HEAD: &[Head] = &[Head {
     member: None,
 }];
 
-/// The maps min-max scaled when `units` is `normalized`, then `target` as the maps concatenated.
-pub const QUANTITATIVE_HEAD: &[Head] = &[
+/// `volume` member `maps` (`quantitative`): the maps min-max scaled when `units` is `normalized`,
+/// then `target` as the maps concatenated. Member `fmri` (`fmri_volume`): `_center_fit`, with
+/// `target_shape` in the owner's `(T, H, W, D)` order, the item frames first.
+pub const VOLUME_HEAD: &[Head] = &[
     Head {
         stage: "UnitRange",
         options: &[("keys", "target_maps"), ("units", "units")],
         fixed: &[],
         per_arm: &[],
-        member: None,
+        member: Some("maps"),
     },
     Head {
         stage: "ConcatRole",
         options: &[("keys", "target_maps")],
         fixed: &[("into", Fixed::Text("target"))],
         per_arm: &[],
-        member: None,
+        member: Some("maps"),
+    },
+    Head {
+        stage: "CentredFit",
+        options: &[("shape", "target_shape")],
+        fixed: &[
+            ("key", Fixed::Text("image")),
+            ("order", Fixed::Ints(&[3, 0, 1, 2])),
+        ],
+        per_arm: &[],
+        member: Some("fmri"),
     },
 ];

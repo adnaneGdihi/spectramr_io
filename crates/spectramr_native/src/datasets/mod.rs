@@ -51,6 +51,7 @@ pub mod ismrmrd;
 pub mod ismrmrd_geometry;
 pub mod item;
 pub mod kinds;
+pub mod kinds_volume;
 pub mod kspace_h5;
 pub mod m4raw_group;
 pub mod meta_task;
@@ -105,6 +106,8 @@ mod tests_ismrmrd;
 mod tests_kinds;
 #[cfg(test)]
 mod tests_kinds_table;
+#[cfg(test)]
+mod tests_kinds_volume;
 #[cfg(test)]
 mod tests_option_table;
 #[cfg(test)]

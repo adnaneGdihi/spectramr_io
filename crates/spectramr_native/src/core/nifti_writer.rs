@@ -178,7 +178,7 @@ pub fn header(s: &Spec) -> Result<[u8; HEADER_LEN]> {
 }
 
 /// `np.allclose(a, b)`: `|a - b| <= 1e-8 + 1e-5 * |b|` everywhere.
-fn allclose(a: &Affine, b: &Affine) -> bool {
+pub fn allclose(a: &Affine, b: &Affine) -> bool {
     a.iter()
         .flatten()
         .zip(b.iter().flatten())
