@@ -110,6 +110,14 @@ impl<'p> PyHost<'p> {
     pub fn new(plan: &'p Plan, work: &Bound<'_, PyAny>, lifted: Lifted) -> Self {
         PyHost {
             lifted: Some(lifted),
+            ..Self::held(plan, work)
+        }
+    }
+
+    /// A subject no stage has lifted (a dataset's own item): settling it only warns.
+    pub fn held(plan: &'p Plan, work: &Bound<'_, PyAny>) -> Self {
+        PyHost {
+            lifted: None,
             work: work.clone().unbind(),
             plan,
             error: None,

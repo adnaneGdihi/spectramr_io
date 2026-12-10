@@ -1,4 +1,4 @@
-//! The netlib BLAS level-1 routines `dsvdc` calls (`core/svd.rs`), on 1-based 4x4 arrays whose
+//! The netlib BLAS level-1 routines `dsvdc` calls (`kernels/svd.rs`), on 1-based 4x4 arrays whose
 //! row and column 0 are unused, as f2c leaves the Fortran: `dnrm2` with scaling, `drotg`,
 //! `drot`, and `ddot`/`daxpy` over one column range.
 

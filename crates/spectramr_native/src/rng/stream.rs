@@ -21,7 +21,7 @@
 //! sampling) read a sub-stream `[i_lo, i_hi, domain, j]`, `j = 0, 1, ...`: see `draw.rs`.
 
 use super::super::core::error::{Error, Result};
-use super::super::core::philox::philox4x32_10;
+use super::super::kernels::philox::philox4x32_10;
 use super::normal;
 #[cfg(test)]
 use super::seed::{Item, derive_seed};

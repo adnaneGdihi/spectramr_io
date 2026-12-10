@@ -1,8 +1,9 @@
-//! A queue visit on the item path: after the subject's chain, the `UniformSampler`,
-//! `WeightedSampler` or `LabelSampler` patches of `Queue._visit`, drawn and cropped on the worker
-//! with the GIL released.
+//! A queue visit on the item path: after the subject's chain (or its `dataset[i]` item), the
+//! `UniformSampler`, `WeightedSampler` or `LabelSampler` patches of one subject, drawn and cropped
+//! on the worker with the GIL released.
 //!
-//! Bitwise the Python visit: the patch count is the subject's `num_samples` (else
+//! Bitwise the owner's sampler (`sampler(subject)` inside `draw_scope("patch:i", pass)`, frozen
+//! in the digest gate's `queue` sections): the patch count is the subject's `num_samples` (else
 //! `samples_per_volume`) and must fit `max_length`; the sampler's own consistency and size checks
 //! run on the subject; patch `k`'s corner is the `k`-th draw keyed by the sampler's class name in
 //! `draw_scope("patch:i", pass)` from the counter the chain left (a weighted sampler's centre is
@@ -27,7 +28,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 
-/// `Queue._visit`'s arguments for a stock sampler (the queue passes only the exact classes).
+/// A visit's sampler, patch count and queue length (the queue passes only the exact classes).
 pub struct Visit {
     pub sampler: Py<PyAny>,
     pub size: [usize; 3],
@@ -38,14 +39,9 @@ pub struct Visit {
 }
 
 impl Visit {
+    /// The sampler is one of `queue.STOCK_SAMPLERS`, which `Queue` checks when it is built.
     pub fn new(sampler: &Bound<'_, PyAny>, per_volume: usize, max_length: usize) -> PyResult<Self> {
         let kind = sampler.get_type().name()?.to_string();
-        if !matches!(
-            kind.as_str(),
-            "UniformSampler" | "WeightedSampler" | "LabelSampler"
-        ) {
-            return Err(PyValueError::new_err(format!("no Rust visit for a {kind}")));
-        }
         Ok(Visit {
             size: sampler.call_method0("_size")?.extract()?,
             sampler: sampler.clone().unbind(),
