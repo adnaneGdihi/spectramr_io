@@ -3,21 +3,15 @@
 //! uncombined, then the `_to_torchio_stacked` layout `(S, C, H, W)` -> `(2, H, W, S)`, as the
 //! plan's float.
 //!
-//! - `reference` names the key the coils are read from, `(S, C, H, W)` complex: one coil per
-//!   slice, chosen by `coils::kspace::reference_coils`, its one owner.
-//! - A key holds `N` blocks of `S` slices, `(N S, C, H, W)` (the repetition stack: the input, then
-//!   the stack's repetitions). Each block is combined with the reference's coils; the blocks are
-//!   concatenated on the channel axis, `(2N, H, W, S)`.
-//! - `split_key` names a private int stamp the family serves when it stacked two acquisitions on
-//!   the coil axis (the cross-contrast `stacked` layout): the coils `[0, n)` and `[n, C)` are
-//!   combined each with the reference's coils of that block, and the outputs concatenated on the
-//!   channel axis. The stage removes the stamp.
-//! - `self_referenced` keys are combined with coils read off themselves (the cross-contrast
-//!   `kspace_source`, the source's input, whose phase frame is its own).
+//! - `reference`: the `(S, C, H, W)` complex key whose coils (one per slice,
+//!   `coils::kspace::reference_coils`) combine each `(S, C, H, W)` block of a key `(N S, C, H, W)`;
+//!   the blocks are concatenated on the channel axis, `(2N, H, W, S)`.
+//! - `split_key`: a private int stamp `n` (the cross-contrast `stacked` layout); coils `[0, n)`
+//!   and `[n, C)` are combined each with that block's reference coils, then concatenated. Removed.
+//! - `self_referenced` keys take coils read off themselves (the cross-contrast `kspace_source`).
 //! - `phase_encode_axis` (-1 or -2): the reference's acquired lines per slice, before the combine,
 //!   as the uint8 label `acquired_pe_support` `(1, H, W, S)` (`project::acquired`).
-//! - A real reference means the family combined nothing (no coil axis): the keys pass. A complex key
-//!   beside it refuses.
+//! - A real reference (the family combined nothing): the keys pass; a complex key beside it refuses.
 //!
 //! Equivalence: bitwise the family's combine before M8e (the same kernels on the same held
 //! operands, the cast to float last). Peak memory: one key, its combine and its layout.
