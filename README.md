@@ -2266,11 +2266,10 @@ for a ruling:
   (`zero_imag`) is available on the dataset (`rss_volume_pairing=`) and the stage
   (`_rss_volume_pairing`); both call `coils::kspace::rss_to_kspace`.
 
-- **M4Raw reference coil per tensor.** `_rss_combine` (`m4raw_dataset.py:713`) picks the
-  reference coil as the largest mean magnitude over every slice of the tensor it is given, so the
-  input and each target repetition can carry different phase frames, and a slice record can pick
-  a different coil from its group record. Reproduced (`coils::kspace::phase_reference_rss`); no
-  alternative is offered yet, as the correct frame (one coil per group) needs a ruling.
+- **M4Raw reference coil (ruled, #4749).** The reference is chosen once per item, per slice, as
+  the coil of most k-space energy in the input repetition alone, ties to the lowest index
+  (`_reference_coils`; `coils::kspace::reference_coils`), and every served tensor of the item
+  takes its phase from it. A slice record now equals its group record.
 - **M4Raw `dry_iter` file id.** On single-contrast records the owner yields `file_id` "unknown"
   (`m4raw_dataset.py:2615`); reproduced.
 - **M4Raw split key.** `record_split_key` (`splits/split_utils.py:74`) keys an M4Raw file on its

@@ -167,6 +167,6 @@ stages! {
     "Sim2RankDegradationTransform" => listed (["axis", "theta", "phase_encode_axis", "source", "seeding", "axis_kwargs", "input_keys", "run_seed"], Sim2Rank),
     "DigitalTwinDegradation" => call DigitalTwin,
     "MetaTaskUndersample" => check_shell (MetaTaskUndersampleCheck, MetaTaskUndersample, sealed),
-    "NufftAdjointRecon" => built NufftRecon,
     "RepetitionAverage" => built RepetitionAverage,
+    "NufftAdjointRecon" => built NufftRecon,
 }

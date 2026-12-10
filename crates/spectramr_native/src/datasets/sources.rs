@@ -81,8 +81,7 @@ sources! {
     "unpaired_domain" => One(build::<super::unpaired::Unpaired>), f::UNPAIRED_DOMAIN,
         Some(&super::planned::UNPAIRED_DOMAIN);
     "quantitative" => One(build::<super::quantitative::Quantitative>), f::QUANTITATIVE,
-        NOTHING_PLANNED,
-        head f::QUANTITATIVE_HEAD;
+        NOTHING_PLANNED, head f::QUANTITATIVE_HEAD;
     "preprocessed" => One(build::<super::preprocessed::Preprocessed>), f::PREPROCESSED,
         NOTHING_PLANNED;
     "meta_eval_clean_refs" => One(build::<super::clean_refs::CleanRefs>),
