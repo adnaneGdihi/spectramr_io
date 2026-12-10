@@ -20,8 +20,11 @@ pub mod stats;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_log_rescale;
 
 use super::super::core::error::{Error, Result};
+use super::super::core::scoped_par;
 use super::math::Real;
 use super::select::Ordered;
 pub use map::Step;
@@ -151,10 +154,50 @@ pub fn robust<T: Real>(
     out: &mut [T],
     threads: usize,
 ) -> Result<()> {
-    divide(x, scale, complex, (0.0, 1.0), false, false, out, threads)?;
-    if let Some((pre, post)) = log {
-        let divided = out.to_vec();
-        map::log_rescale(&divided, out, pre, post, eps, None, threads)?;
-    }
-    Ok(())
+    let Some((pre, post)) = log else {
+        return divide(x, scale, complex, (0.0, 1.0), false, false, out, threads);
+    };
+    check_pairs(x.len(), out.len(), pre, post)?;
+    robust_log_blocks(x, scale, complex, post, eps, out, threads, LOG_BLOCK)
+}
+
+/// Elements per block of the fused divide and log rescale (64 KiB of float32, cache resident).
+const LOG_BLOCK: usize = 1 << 14;
+
+/// [`robust`] with `log`, fused over blocks of whole `(2, post)` pair groups: each block is
+/// divided into a per-thread scratch and log-rescaled into `out`, so no whole-output copy is taken.
+/// Every element depends on its own pair only, so neither `block` nor `threads` moves a bit.
+#[allow(clippy::too_many_arguments)]
+fn robust_log_blocks<T: Real>(
+    x: &[T],
+    scale: T,
+    complex: bool,
+    post: usize,
+    eps: f64,
+    out: &mut [T],
+    threads: usize,
+    block: usize,
+) -> Result<()> {
+    let group = 2 * post.max(1);
+    let unit = (block / group).max(1) * group;
+    let n = scoped_par::threads_for(std::mem::size_of_val(out), threads);
+    scoped_par::try_for_each_run(out, unit, n, |first, run| -> Result<()> {
+        let mut tmp = vec![T::ZERO; unit.min(run.len())];
+        for (k, o) in run.chunks_mut(unit).enumerate() {
+            let at = (first + k) * unit;
+            let t = &mut tmp[..o.len()];
+            divide(
+                &x[at..at + o.len()],
+                scale,
+                complex,
+                (0.0, 1.0),
+                false,
+                false,
+                t,
+                1,
+            )?;
+            map::log_rescale(t, o, o.len() / group, post, eps, None, 1)?;
+        }
+        Ok(())
+    })
 }

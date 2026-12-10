@@ -8,12 +8,15 @@
 //! Equivalence per module. Peak memory is stated in each module; none holds more than one Gram's
 //! leaves or one row of scratch per thread beyond its output, except ESPIRiT (see there).
 
+pub mod alias;
 pub mod apply;
 pub mod combine;
 pub mod compress;
 pub mod dropout;
 pub mod espirit;
 pub mod kspace;
+pub mod maps_seeded;
+pub mod sense;
 
 #[cfg(test)]
 mod tests;
@@ -23,3 +26,5 @@ mod tests_dropout;
 mod tests_espirit;
 #[cfg(test)]
 mod tests_kspace;
+#[cfg(test)]
+mod tests_sense;

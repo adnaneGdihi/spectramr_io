@@ -3,7 +3,8 @@
 //! parameter that leaves an image unchanged (no ghost, zero intensity, no spike) leaves its data
 //! untouched. The random versions draw per image, in the owner's order, from
 //! `"RandomGhosting.{num_ghosts,axis,intensity,restore}"` and `"RandomSpike.{num_spikes,
-//! intensity,positions}"`, and record their twins. Peak memory: one output per image at a time.
+//! intensity,positions}"`, and record their twins. Their builds are `artifacts_spec.rs`.
+//! Peak memory: one output per image at a time.
 
 use super::super::super::core::error::Result;
 use super::super::super::sample::subject::{Meta, Subject};

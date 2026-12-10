@@ -3,11 +3,11 @@
 //! `draws` injects the owner's random draws (bitwise parity); without it the draw is `(seed,
 //! index)` of a `rng::Stream`. An unknown family, kind or parameter raises.
 
+use super::super::core::names::named;
 use super::super::masks::family::{Draws, Family, GEOMETRIES, Geometry};
 use super::super::masks::line_draw::random_gap_lines;
 use super::super::masks::line_sets::LinePlan;
 use super::super::masks::{self, rank};
-use super::super::plan::rules::named;
 use super::super::rng::Stream;
 use super::plane::{Params, err, no_overlap, refuse_unknown, threads_of};
 use super::{c_slice, c_slice_mut};
@@ -133,7 +133,7 @@ fn mask_into(
     py.detach(|| {
         let d = match given {
             Some(d) => d,
-            None => f.draw(h, w, &Stream::from_seed(seed), index)?,
+            None => f.draw(h, w, &Stream::from_owner_seed(seed), index)?,
         };
         f.mask_into(h, w, &d, dst)
     })
@@ -155,8 +155,18 @@ fn mask_batch_into(
     let f = family(family_name, params.as_ref())?;
     let (h, w, n) = (out.shape()[1], out.shape()[2], threads_of(threads)?);
     let dst = c_slice_mut("out", &mut out)?;
-    py.detach(|| masks::batch_into(&f, h, w, &Stream::from_seed(seed), first_index, dst, n))
-        .map_err(err)
+    py.detach(|| {
+        masks::batch_into(
+            &f,
+            h,
+            w,
+            &Stream::from_owner_seed(seed),
+            first_index,
+            dst,
+            n,
+        )
+    })
+    .map_err(err)
 }
 
 fn plan(kind: &str, n: usize, params: Option<&Bound<'_, PyDict>>) -> PyResult<(LinePlan, i64)> {
@@ -208,7 +218,7 @@ fn line_mask_into(
     let dst = c_slice_mut("out", &mut out)?;
     py.detach(|| {
         dst.fill(0);
-        let s = Stream::from_seed(seed);
+        let s = Stream::from_owner_seed(seed);
         match (kind, given) {
             ("random", Some(g)) => {
                 plan.lines_with(&random_gap_lines(&g[2], plan.count, gap, &g[3]), dst)

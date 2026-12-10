@@ -13,7 +13,7 @@
 //! while it is built). Peak memory: the cached kernel `8 (2H)(2W)` bytes, the complex images
 //! `8 D C H W` bytes twice, one `(2H, 2W)` grid and the DFT's scratch.
 
-use super::super::super::core::error::{Error, Result};
+use super::super::super::core::error::Result;
 use super::super::super::kernels::math::permute::permute_threads;
 use super::super::super::kernels::nufft::{Geometry, Plan, Toeplitz, pipe_dcf_into};
 use super::super::super::masks::traj;
@@ -21,15 +21,15 @@ use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::stage::{Stage, StageCtx};
 use super::non_cartesian::magnitude;
+use super::size_memo::SizeMemo;
 use num_complex::Complex;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 const NAME: &str = "MRFSpiralTrajectorySimulation";
 type C32 = Complex<f32>;
 
 /// One image size's operator: the Toeplitz `A^H D A` and the flat-image scale.
 pub struct SpiralWindow {
-    size: (usize, usize),
     op: Toeplitz,
     scale: f32,
 }
@@ -39,7 +39,7 @@ pub struct SpiralWindows {
     pub angles: Vec<f32>,
     pub n_interleaves: usize,
     pub dcf_iterations: usize,
-    cache: Mutex<Option<Arc<SpiralWindow>>>,
+    cache: SizeMemo<SpiralWindow>,
 }
 
 impl SpiralWindows {
@@ -48,7 +48,7 @@ impl SpiralWindows {
             angles,
             n_interleaves,
             dcf_iterations,
-            cache: Mutex::new(None),
+            cache: SizeMemo::new(NAME, "operator"),
         }
     }
 
@@ -80,27 +80,17 @@ impl SpiralWindows {
         pipe_dcf_into(&plan, &k0, &k1, self.dcf_iterations, &mut dcf)?;
         drop(plan);
         let mut win = SpiralWindow {
-            size: (h, w),
             op: Toeplitz::new(geo, &k0, &k1, Some(&dcf), t)?,
             scale: 1.0,
         };
         let flat = win.normal(&vec![C32::new(1.0, 0.0); h * w], t)?;
-        let centre = flat[(h / 2) * w + w / 2].norm();
+        let centre = crate::kernels::math::exact::cabs(flat[(h / 2) * w + w / 2]);
         win.scale = 1.0 / centre.max(1e-12);
         Ok(win)
     }
 
     fn get(&self, h: usize, w: usize, t: usize) -> Result<Arc<SpiralWindow>> {
-        let mut slot = self
-            .cache
-            .lock()
-            .map_err(|_| Error::Runtime(format!("{NAME}: the operator cache is poisoned")))?;
-        if let Some(a) = slot.as_ref().filter(|a| a.size == (h, w)) {
-            return Ok(Arc::clone(a));
-        }
-        let a = Arc::new(self.build(h, w, t)?);
-        *slot = Some(Arc::clone(&a));
-        Ok(a)
+        self.cache.get((h, w), || self.build(h, w, t))
     }
 }
 
@@ -129,7 +119,10 @@ impl Stage for MrfSpiral {
         permute_threads(&x, &[c, h, w, d], &[3, 0, 1, 2], &mut batch, t)?;
         let batch: Vec<C32> = batch.into_iter().map(|v| C32::new(v, 0.0)).collect();
         let y = win.normal(&batch, t)?;
-        let mag: Vec<f32> = y.iter().map(|z| (z * win.scale).norm()).collect();
+        let mag: Vec<f32> = y
+            .iter()
+            .map(|z| crate::kernels::math::exact::cabs(z * win.scale))
+            .collect();
         let mut out = vec![0f32; mag.len()];
         permute_threads(&mag, &[d, c, h, w], &[1, 2, 3, 0], &mut out, t)?;
         if let Some(o) = original {

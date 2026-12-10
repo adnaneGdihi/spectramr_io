@@ -65,7 +65,7 @@ EXTRA = {"field_contrast": {"inputs": NATIVE_QMAPS}}
 
 
 @pytest.mark.parametrize("axis", sorted(DIGESTS))
-def test_the_native_realisation_is_pinned_at_any_thread_count(axis):
+def test_the_native_realisation_is_pinned_at_any_thread_count(axis, torch213_rank_rule):
     kw = EXTRA.get(axis, {})
     one = hashlib.sha256(degrade(axis, X, 0.6, threads=1, **kw).tobytes()).hexdigest()
     assert one == hashlib.sha256(degrade(axis, X, 0.6, threads=4, **kw).tobytes()).hexdigest()

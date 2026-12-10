@@ -20,7 +20,8 @@ pub(super) fn coil_noise_factor(a: &Input, c: usize) -> Result<Vec<C32>> {
     let cov = a.complex();
     let hermitian = (0..c * c).all(|i| {
         let (x, y) = (cov[i], cov[(i % c) * c + i / c].conj());
-        (x - y).norm() <= 1e-8 + 1e-5 * y.norm()
+        crate::kernels::math::exact::cabs(x - y)
+            <= 1e-8 + 1e-5 * crate::kernels::math::exact::cabs(y)
     });
     if !hermitian {
         return Err(Error::Value("coil_covariance must be Hermitian".into()));

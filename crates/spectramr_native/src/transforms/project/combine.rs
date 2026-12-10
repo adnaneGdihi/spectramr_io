@@ -13,16 +13,17 @@
 //! `subject[name] = ScalarImage(...)`). Real input: one or two channels pass through; an even
 //! count is read as interleaved coil pairs only under [`RealInput::EvenChannelsArePairs`], the
 //! owner's choice (F2/E10), which the caller names explicitly; an odd count is refused with the
-//! owner's message. Data are complex64 (the owner's `ifft2c` casts), so complex128 is narrowed.
+//! owner's message. Data are complex64 (the owner's `ifft2c` casts), so complex128 is narrowed:
+//! the mid-chain mount is `precision: single`. The head mount (`coil_head.rs`) is the dataset's
+//! coil processing under the same row, `precision: plan` with `RealInput::OddChannelsAreMagnitudes`.
 //! FFTs and sums agree with torch to float32 rounding, not bitwise.
 //! Peak memory: the coil images of one key and its output.
 
 use super::super::super::coils::combine::sense_threads;
-use super::super::super::coils::kspace::{Pairing, kspace_rss};
+use super::super::super::coils::kspace::{Pairing, coil_rss, image_rss, kspace_rss};
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::fft::{Dir, fft2c};
-use super::super::super::kernels::math::reduce::rss_threads;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::cast::cast_complex;
 use super::super::super::sample::layout::{channel_stacked_array, join_pairs, plane_after};
@@ -49,13 +50,22 @@ pub enum RealInput {
     EvenChannelsArePairs,
     /// Refused, as an odd count is.
     Refuse,
+    /// An even count is pairs and an odd count is magnitudes, RSS-combined: the dataset's rule
+    /// (`torchio_subject_builder.py`), read by the head mount only (`coil_head.rs`).
+    OddChannelsAreMagnitudes,
 }
 
 impl RealInput {
+    /// The mid-chain mount's values, which rule `coil.real_input` serves.
     pub const NAMES: [(&str, RealInput); 2] = [
         ("even_channels_are_pairs", RealInput::EvenChannelsArePairs),
         ("refuse", RealInput::Refuse),
     ];
+    /// The head mount's one value.
+    pub const HEAD: (&str, RealInput) = (
+        "odd_channels_are_magnitudes",
+        RealInput::OddChannelsAreMagnitudes,
+    );
 }
 
 pub struct CoilCombine {
@@ -175,16 +185,13 @@ impl CoilCombine {
                         self.groups
                     )));
                 }
-                let img = image()?;
-                let mut r = vec![0f32; self.groups * post];
-                rss_threads(&img, &[self.groups, c / self.groups, post], 1, &mut r, t)?;
+                let r = image_rss(k, [c, sh[1], sh[2], sh[3]], self.groups, t)?;
                 return Array::owned(&[self.groups, sh[1], sh[2], sh[3]], r);
             }
             Method::RssPerChannel => {
                 let img = image()?;
                 let flat: Vec<f32> = img.iter().flat_map(|z| [z.re, z.im]).collect();
-                let mut r = vec![0f32; 2 * post];
-                rss_threads(&flat, &[1, c, 2 * post], 1, &mut r, t)?;
+                let r = coil_rss(&flat, c, 0f32, t)?;
                 r.as_chunks::<2>()
                     .0
                     .iter()

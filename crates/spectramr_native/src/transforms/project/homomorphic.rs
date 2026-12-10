@@ -51,7 +51,7 @@ pub fn smooth(v: &[f64], shape: &[usize], sigma: f64, k: usize, t: usize) -> Res
 }
 
 /// `|x|` in float64 and the real dtype it is computed in (torch's `abs` is `hypot` for complex).
-fn magnitude(x: &Array<'_>, complex_ok: bool, op: &str, t: usize) -> Result<(Vec<f64>, DType)> {
+fn abs_f64(x: &Array<'_>, complex_ok: bool, op: &str, t: usize) -> Result<(Vec<f64>, DType)> {
     Ok(match x.dtype() {
         DType::F32 => (
             x.view::<f32>()?
@@ -134,7 +134,7 @@ impl Stage for Decomposition {
         let img = s.image(&self.image_key)?;
         let affine = *img.affine();
         let sh = img.data().shape().to_vec();
-        let (m, dt) = magnitude(
+        let (m, dt) = abs_f64(
             img.data(),
             true,
             "HomomorphicBiasFieldDecomposition",
@@ -180,7 +180,7 @@ impl Stage for Correction {
                 pyrepr::shape(&sh)
             )));
         }
-        let (m, dt) = magnitude(x, false, "HomomorphicBiasFieldCorrection", ctx.threads)?;
+        let (m, dt) = abs_f64(x, false, "HomomorphicBiasFieldCorrection", ctx.threads)?;
         let per = m.len().checked_div(sh[0]).unwrap_or(0);
         let mut fg = vec![0f64; m.len()];
         let mut num = vec![0f64; m.len()];

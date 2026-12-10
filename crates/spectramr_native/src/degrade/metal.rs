@@ -27,6 +27,16 @@ use super::{C32, Ctx, DataMut};
 
 const AXIS: &str = "metal_artifact";
 
+super::op::numbers!(Core MetalArtifact = "metal_artifact" by metal_artifact {
+    max_radius_mm = 5.0,
+    delta_chi_ppm = 200.0,
+    b0_T = 3.0,
+    readout_bw_hz_per_px = 250.0,
+    te_ms = 10.0,
+    gradient_echo = 0.0,
+    rf_bandwidth_hz = 1000.0,
+});
+
 /// Per pixel of one sample: the kept fraction, the readout shift and the slice shift.
 struct Map {
     keep: Vec<f32>,
@@ -119,28 +129,27 @@ fn splat(row: &mut [f32], src: &[f32], shift: &[f32], dz: &[f32]) {
     }
 }
 
-fn number(ctx: &Ctx, name: &str, default: f64) -> Result<f64> {
-    let v = ctx.opt(name, default)?;
+fn number(name: &str, v: f64) -> Result<f64> {
     if v.is_nan() || v <= 0.0 {
         return Err(Error::Value(format!("{AXIS}: {name} must be > 0; got {v}")));
     }
     Ok(v)
 }
 
-pub(super) fn metal_artifact(ctx: &Ctx, out: DataMut) -> Result<()> {
+fn metal_artifact(o: &MetalArtifact, ctx: &Ctx, out: DataMut) -> Result<()> {
     let vox = voxel_mm(ctx, AXIS)?;
-    let radius = number(ctx, "max_radius_mm", 5.0)?;
-    let chi = ctx.opt("delta_chi_ppm", 200.0)?;
-    let b0 = number(ctx, "b0_T", 3.0)?;
-    let bw = number(ctx, "readout_bw_hz_per_px", 250.0)?;
-    let te = number(ctx, "te_ms", 10.0)?;
-    let rf = number(ctx, "rf_bandwidth_hz", 1000.0)?;
+    let radius = number("max_radius_mm", o.max_radius_mm)?;
+    let chi = o.delta_chi_ppm;
+    let b0 = number("b0_T", o.b0_T)?;
+    let bw = number("readout_bw_hz_per_px", o.readout_bw_hz_per_px)?;
+    let te = number("te_ms", o.te_ms)?;
+    let rf = number("rf_bandwidth_hz", o.rf_bandwidth_hz)?;
     if !chi.is_finite() || chi == 0.0 {
         return Err(Error::Value(format!(
             "{AXIS}: delta_chi_ppm must be finite and non-zero; got {chi}"
         )));
     }
-    let gradient_echo = ctx.opt("gradient_echo", 0.0)? != 0.0;
+    let gradient_echo = o.gradient_echo != 0.0;
     let a = ctx.theta * radius;
     if a <= 0.0 {
         return Ok(());

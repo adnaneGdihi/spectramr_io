@@ -22,8 +22,15 @@ use super::super::masks::rules::{py_round, py_slice};
 use super::kspace::{Mul, Per, cis, through_kspace_unless_one};
 use super::{Applied, C32, Ctx};
 
-pub(super) fn nyquist_ghost(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let phi = (ctx.theta * ctx.opt("max_phase_rad", std::f64::consts::PI)?) as f32;
+super::op::numbers!(Complex NyquistGhost = "nyquist_ghost" by nyquist_ghost {
+    max_phase_rad = std::f64::consts::PI,
+});
+super::op::numbers!(Complex PartialFourier = "partial_fourier" by partial_fourier {
+    min_fraction = 0.625,
+});
+
+fn nyquist_ghost(o: &NyquistGhost, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let phi = (ctx.theta * o.max_phase_rad) as f32;
     let odd = cis(phi);
     let m: Vec<C32> = (0..ctx.shape[2])
         .map(|ky| if ky % 2 == 1 { odd } else { C32::new(1.0, 0.0) })
@@ -43,8 +50,8 @@ pub(super) fn finite(v: f64) -> Result<f64> {
     }
 }
 
-pub(super) fn partial_fourier(ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let frac = 1.0 - (1.0 - ctx.opt("min_fraction", 0.625)?) * ctx.theta;
+fn partial_fourier(o: &PartialFourier, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let frac = 1.0 - (1.0 - o.min_fraction) * ctx.theta;
     let h = ctx.shape[2];
     let cut = py_round(finite(h as f64 * (1.0 - frac))?);
     let zeroed = if cut > 0 {

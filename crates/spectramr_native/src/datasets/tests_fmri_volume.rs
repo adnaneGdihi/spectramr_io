@@ -149,6 +149,19 @@ fn missing_corrupt_files_and_bad_options_raise() {
             "{k}"
         );
     }
+    // The head stage owns the size check: three sizes, or a negative one, refused by CentredFit.
+    for sizes in [&[1i64, 2, 3][..], &[1, -2, 3, 4][..]] {
+        let ts = Meta::List(sizes.iter().map(|&v| Meta::Int(v)).collect());
+        let idx = index(
+            "fmri_volume",
+            options(&[("target_shape", ts)]),
+            vec![entry(&good)],
+        );
+        match item(&idx, 0, &no_scope()) {
+            Err(Error::Value(m)) => assert!(m.contains("CentredFit shape must be 4 sizes"), "{m}"),
+            other => panic!("{sizes:?}: {:?}", other.map(|_| ())),
+        }
+    }
     let ts = Meta::List([1, 2, 3, 4].map(Meta::Int).to_vec());
     let idx = index(
         "fmri_volume",

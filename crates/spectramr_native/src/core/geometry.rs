@@ -40,11 +40,3 @@ pub fn affine(cols: [[f64; 3]; 3], origin: [f64; 3]) -> Affine {
 pub fn affine_attr(m: &Affine) -> Attr {
     f64_array(&[4, 4], m.iter().flatten().copied())
 }
-
-/// `np.allclose(a, b)`: `|a - b| <= 1e-8 + 1e-5 * |b|` everywhere.
-pub fn allclose(a: &Affine, b: &Affine) -> bool {
-    a.iter()
-        .flatten()
-        .zip(b.iter().flatten())
-        .all(|(x, y)| (x - y).abs() <= 1e-8 + 1e-5 * y.abs())
-}

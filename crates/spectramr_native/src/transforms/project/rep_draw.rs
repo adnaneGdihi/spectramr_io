@@ -1,6 +1,6 @@
 //! One slice's repetition masks for `ComplementaryRepMasking`: `draw_rep_masks` (lines) and
 //! `draw_rep_masks_2d` (`poisson_disk`, `radial`/`golden_angle`, `spiral`) over `masks::rep`,
-//! `masks::traj` and `core::poisson`, with the owner's refusals and messages.
+//! `masks::traj` and `kernels::poisson`, with the owner's refusals and messages.
 //!
 //! Draws: the owner's per slice (`Given`, parity), else Philox streams keyed by the seed salt,
 //! `file_id`, the slice and `m1`/`m2` and never by the pass, so a scan keeps its masks across
@@ -9,11 +9,12 @@
 //! Peak memory: a few `(H, W)` byte planes.
 
 use super::super::super::core::error::{Error, Result};
-use super::super::super::core::poisson::{MaskProblem, bisect_radius, draw_batch_into};
+use super::super::super::core::names::{List, Names};
+use super::super::super::kernels::poisson::{MaskProblem, bisect_radius, draw_batch_into};
 use super::super::super::masks::rep::{self, Mode, on};
 use super::super::super::masks::rules::{AcsRule, acs_lines, py_round};
 use super::super::super::masks::traj::{self, Trajectory};
-use super::super::super::rng::{Item, Stream};
+use super::super::super::rng::{DrawId, Item, Stream};
 use super::super::super::sample::pyrepr::general;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -33,14 +34,18 @@ pub enum Pattern {
 impl Pattern {
     /// The canonical name `resolve_pattern` returns (`golden_angle` draws as `radial`).
     pub fn parse(name: &str) -> Result<(Self, String)> {
-        let p = match name {
-            "cartesian_1d" => Pattern::Lines,
-            "poisson_disk" => Pattern::Poisson,
-            "radial" | "golden_angle" => Pattern::Radial,
-            "spiral" => Pattern::Spiral,
-            other => return Err(Error::Value(format!("pattern {other:?}"))),
-        };
-        Ok((p, name.to_owned()))
+        const NAMES: Names<Pattern> = Names::pairs(
+            &[
+                ("cartesian_1d", Pattern::Lines),
+                ("poisson_disk", Pattern::Poisson),
+                ("radial", Pattern::Radial),
+                ("golden_angle", Pattern::Radial),
+                ("spiral", Pattern::Spiral),
+            ],
+            "pattern {name:?}",
+            List::Plain,
+        );
+        Ok((NAMES.parse(name)?, name.to_owned()))
     }
 }
 
@@ -88,19 +93,18 @@ fn radius(allowed: &[u8], h: usize, w: usize, need: usize) -> Result<f64> {
 
 impl Draw<'_> {
     fn stream(&self, slice: i64, tag: &str) -> Result<Stream> {
-        Stream::new(
-            Item::Int(i128::from(self.seed)),
-            "complementary_rep_masking",
-            &[
-                Item::Str(self.file_id),
-                Item::Int(i128::from(slice)),
-                Item::Str(tag),
-            ],
-        )
+        let id = DrawId::RepMask {
+            file_id: self.file_id,
+            slice,
+            tag,
+        };
+        id.stream(Item::Int(i128::from(self.seed)))
     }
 
     fn perm(&self, slice: i64, tag: &str, n: usize) -> Result<Vec<i64>> {
-        self.stream(slice, tag)?.permutation_i64(0, n)
+        let mut p = vec![0u64; n];
+        self.stream(slice, tag)?.permutation_into(0, &mut p)?;
+        Ok(p.into_iter().map(|v| v as i64).collect())
     }
 
     /// `(M1, M2)` over `(W,)` lines; `M1 ⊆ support`, `M2` carries `~support`.
@@ -223,5 +227,34 @@ impl Draw<'_> {
         };
         let m2 = rep::m2_2d(self.mode, &grid, &calib, &m1, r, again.as_deref(), &perm)?;
         Ok((m1, m2, achieved))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::super::rng::derive_seed;
+    use super::*;
+
+    #[test]
+    fn a_mask_stream_is_keyed_seed_file_slice_tag() {
+        let d = Draw {
+            pattern: Pattern::Lines,
+            name: "cartesian_1d",
+            acceleration: 4.0,
+            center_fraction: 0.08,
+            mode: Mode::Independent,
+            seed: -7,
+            file_id: "scan_01",
+            given: None,
+        };
+        for (slice, tag) in [(0, "m1"), (12, "m2"), (-1, "perm1")] {
+            let items = [
+                Item::Str("scan_01"),
+                Item::Int(slice.into()),
+                Item::Str(tag),
+            ];
+            let want = derive_seed(Item::Int(-7), "complementary_rep_masking", &items).unwrap();
+            assert_eq!(d.stream(slice, tag).unwrap().seed(), want);
+        }
     }
 }

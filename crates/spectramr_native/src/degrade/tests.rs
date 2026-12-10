@@ -1,6 +1,7 @@
 //! The entry point: names, refusals, options, draws, seeds and θ, against the owners' rules.
 
 use super::super::core::error::Error;
+use super::super::core::meta::Meta;
 use super::super::rng::{Item, derive_seed};
 use super::inputs::{Input, Values};
 use super::*;
@@ -12,7 +13,7 @@ pub(super) fn run(
     shape: [usize; 4],
     theta: f64,
     x: Data,
-    opts: &[(String, Opt)],
+    opts: &[(String, Meta)],
     draws: &Draws,
     threads: usize,
 ) -> Result<Data<'static>> {
@@ -98,10 +99,6 @@ fn names_refusals_and_planned() {
             "{name}"
         );
     }
-    assert!(matches!(
-        err_of(Source::Registry, "gfactor_noise"),
-        Error::Unsupported(_)
-    ));
     let count = |s| names(s).len();
     assert_eq!(
         (
@@ -122,7 +119,7 @@ fn names_refusals_and_planned() {
             })
             .sum()
     };
-    assert_eq!(of(|s| s == Status::Ported), 85);
+    assert_eq!(of(|s| s == Status::Ported), 87);
     assert_eq!(of(|s| s == Status::Refused), 5);
 }
 
@@ -130,7 +127,7 @@ fn names_refusals_and_planned() {
 fn options_and_draws_are_checked() {
     let x = real(32);
     let d = Draws::default();
-    let bad = [("nope".to_owned(), Opt::Num(1.0))];
+    let bad = [("nope".to_owned(), Meta::Float(1.0))];
     let r = run(
         Source::Registry,
         "rician",
@@ -142,7 +139,7 @@ fn options_and_draws_are_checked() {
         1,
     );
     assert!(matches!(r, Err(Error::Type(_))));
-    let any = [("sigma_max".to_owned(), Opt::Num(1.0))];
+    let any = [("sigma_max".to_owned(), Meta::Float(1.0))];
     let r = run(
         Source::Core,
         "gamma",
@@ -205,7 +202,7 @@ fn validation_precedes_the_zero_shortcut() {
         ("receiver_gain_drift", "drift_max", -1.0),
         ("receiver_gain_drift", "step_max_db", f64::NAN),
     ] {
-        let o = [(key.to_owned(), Opt::Num(v))];
+        let o = [(key.to_owned(), Meta::Float(v))];
         let r = run(
             Source::Registry,
             name,

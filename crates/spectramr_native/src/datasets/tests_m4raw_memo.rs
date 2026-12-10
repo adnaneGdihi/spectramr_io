@@ -3,11 +3,11 @@
 //! group and route; a rewritten file is estimated again.
 
 use super::super::core::dtype::DType;
+use super::super::core::dtype::as_bytes;
 use super::super::core::hdf5_writer::{Dataset, Storage, write};
-use super::super::core::reader::as_bytes;
 use super::super::core::strided::View;
 use super::super::sample::{Entry as Slot, Meta};
-use super::family::{Family, Key, Missing, declared};
+use super::family::{Family, Key, Missing, spec};
 use super::index::Entry;
 use super::m4raw::M4Raw;
 use super::options::Options;
@@ -54,7 +54,7 @@ fn write_rep(path: &Path, r: usize, seed: u64) {
     write(f, &[d], &[], 1).unwrap();
 }
 
-fn files(tag: &str) -> Vec<String> {
+pub(super) fn files(tag: &str) -> Vec<String> {
     let d = dir(tag);
     (0..3)
         .map(|r| {
@@ -68,6 +68,7 @@ fn files(tag: &str) -> Vec<String> {
 fn family() -> M4Raw {
     let s = |v: &str| Meta::Str(v.into());
     let all: Vec<(String, Meta)> = [
+        ("group", s("repetitions")),
         ("use_repetitions", Meta::Bool(true)),
         ("target_mode", s("complex_mean")),
         ("nex_target_exclude_input", Meta::Bool(false)),
@@ -85,14 +86,14 @@ fn family() -> M4Raw {
     .into_iter()
     .map(|(k, v)| (k.to_owned(), v))
     .collect();
-    let decl = declared("m4raw_repetition").unwrap();
-    let o = Options::new("m4raw_repetition", &all, decl);
+    let o = Options::new(spec("m4raw_repetition").unwrap(), &all).unwrap();
     let f = M4Raw::parse(&o).unwrap();
+    o.text("group").unwrap();
     o.finish().unwrap();
     f
 }
 
-fn entries(paths: &[String], slices: &[Option<i64>]) -> Vec<Entry> {
+pub(super) fn entries(paths: &[String], slices: &[Option<i64>]) -> Vec<Entry> {
     slices
         .iter()
         .map(|&s| {

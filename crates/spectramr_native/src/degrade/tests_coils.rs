@@ -2,6 +2,7 @@
 //! owner's option checks, and thread-count independence of `partial`.
 
 use super::super::core::error::Error;
+use super::super::core::meta::Meta;
 use super::super::kernels::fft::{Conv, Dir, transform_threads};
 use super::tests::run;
 use super::*;
@@ -15,8 +16,8 @@ fn x() -> Vec<C32> {
         .collect()
 }
 
-fn opts(mode: &str) -> Vec<(String, Opt)> {
-    vec![("mode".to_owned(), Opt::Str(mode.to_owned()))]
+fn opts(mode: &str) -> Vec<(String, Meta)> {
+    vec![("mode".to_owned(), Meta::Str(mode.to_owned()))]
 }
 
 fn complex<'a>(d: Data<'a>) -> &'a [C32] {
@@ -109,7 +110,7 @@ fn partial_zeroes_the_dead_coils_lines_from_the_first_on() {
                 *b
             };
             assert!(
-                (a - expect).norm() < 1e-4,
+                crate::kernels::math::exact::cabs(a - expect) < 1e-4,
                 "plane {plane} index {i}: {a} vs {expect}"
             );
         }
@@ -186,7 +187,7 @@ fn partial_does_not_depend_on_the_thread_count() {
 fn options_are_checked_as_the_owner_checks_them_before_the_zero_shortcut() {
     let x = x();
     let d = Draws::default();
-    let bad = |o: Vec<(String, Opt)>| {
+    let bad = |o: Vec<(String, Meta)>| {
         run(
             Source::Registry,
             "coil_dropout",
@@ -203,24 +204,24 @@ fn options_are_checked_as_the_owner_checks_them_before_the_zero_shortcut() {
     let value = |e: Error, has: &str| matches!(&e, Error::Value(m) if m.contains(has));
     assert!(value(bad(opts("half")), "mode must be one of"));
     assert!(value(
-        bad(vec![("n_coils".into(), Opt::Num(3.0))]),
+        bad(vec![("n_coils".into(), Meta::Float(3.0))]),
         "declares n_coils=3"
     ));
     assert!(value(
-        bad(vec![("max_fraction".into(), Opt::Num(0.6))]),
+        bad(vec![("max_fraction".into(), Meta::Float(0.6))]),
         "<= 0.5"
     ));
     assert!(value(
-        bad(vec![("max_fraction".into(), Opt::Num(0.0))]),
+        bad(vec![("max_fraction".into(), Meta::Float(0.0))]),
         "finite number > 0"
     ));
     assert!(matches!(
-        bad(vec![("mode".into(), Opt::Num(1.0))]),
+        bad(vec![("mode".into(), Meta::Float(1.0))]),
         Error::Type(_)
     ));
     let ok = vec![
-        ("n_coils".into(), Opt::Null),
-        ("max_fraction".into(), Opt::Num(0.5)),
+        ("n_coils".into(), Meta::None),
+        ("max_fraction".into(), Meta::Float(0.5)),
     ];
     let o = run(
         Source::Registry,

@@ -1,19 +1,29 @@
 //! Bindings of `sample/precision`: the plan's answers per dtype, the casts and the float16 pair
 //! encoding, for parity against `data/precision.py` and `data/collation/device_lift.py`.
 
+#[cfg(feature = "parity")]
 use super::super::core::dtype::{DType, for_dtype};
+#[cfg(feature = "parity")]
 use super::super::core::half::F16;
+use super::super::sample::precision;
+#[cfg(feature = "parity")]
 use super::super::sample::precision::{
-    self, FromFloat, Mode, PrecisionPlan, ToFloat, cast_complex, cast_real, hold_as_pair,
+    FromFloat, Mode, PrecisionPlan, ToFloat, cast_complex, cast_real, hold_as_pair,
     rebuild_from_pair,
 };
+#[cfg(feature = "parity")]
 use super::plane::{dtype_of, err, no_overlap, shape_of};
+#[cfg(feature = "parity")]
 use num_complex::Complex;
+#[cfg(feature = "parity")]
 use numpy::{Element, PyReadonlyArrayDyn, PyReadwriteArrayDyn};
+#[cfg(feature = "parity")]
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
+#[cfg(feature = "parity")]
 use pyo3::types::PyDict;
 
+#[cfg(feature = "parity")]
 const ALL: [DType; 11] = [
     DType::Bool,
     DType::U8,
@@ -28,6 +38,7 @@ const ALL: [DType; 11] = [
     DType::C128,
 ];
 
+#[cfg(feature = "parity")]
 fn plan_of(mode: &str, compute: Option<&str>) -> PyResult<PrecisionPlan> {
     let c = compute
         .map(|c| {
@@ -43,6 +54,7 @@ fn plan_of(mode: &str, compute: Option<&str>) -> PyResult<PrecisionPlan> {
 /// Every answer the plan gives, per torch dtype, plus its provenance stamp.
 #[pyfunction]
 #[pyo3(signature = (mode, compute=None))]
+#[cfg(feature = "parity")]
 fn precision_table<'py>(
     py: Python<'py>,
     mode: &str,
@@ -78,6 +90,7 @@ fn precision_table<'py>(
     Ok(d)
 }
 
+#[cfg(feature = "parity")]
 fn real_cast<S: ToFloat + Element, D: FromFloat + Element>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -92,6 +105,7 @@ fn real_cast<S: ToFloat + Element, D: FromFloat + Element>(
     py.detach(|| cast_real(s, d)).map_err(err)
 }
 
+#[cfg(feature = "parity")]
 fn complex_cast<S: ToFloat, D: FromFloat>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -110,6 +124,7 @@ where
     py.detach(|| cast_complex(s, d)).map_err(err)
 }
 
+#[cfg(feature = "parity")]
 macro_rules! from_src {
     ($py:expr, $x:expr, $out:expr, $src:expr, $D:ty) => {
         for_dtype!($src, S => real_cast::<S, $D>($py, $x, $out), [U8, I16, U16, I32, F16, F32, F64],
@@ -122,6 +137,7 @@ macro_rules! from_src {
 
 /// `x.to(out.dtype)` as torch casts: real -> float16/32/64, complex -> complex64/128.
 #[pyfunction]
+#[cfg(feature = "parity")]
 fn cast_into(py: Python<'_>, x: &Bound<'_, PyAny>, out: &Bound<'_, PyAny>) -> PyResult<()> {
     no_overlap(py, x, out)?;
     if shape_of(x)? != shape_of(out)? {
@@ -143,6 +159,7 @@ fn cast_into(py: Python<'_>, x: &Bound<'_, PyAny>, out: &Bound<'_, PyAny>) -> Py
     }
 }
 
+#[cfg(feature = "parity")]
 fn hold_typed<S: ToFloat>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -174,6 +191,7 @@ where
 
 /// `device_lift.hold_as_pair(x)`: `(C, *S)` complex into a `(2C, *S)` float16 `out`.
 #[pyfunction]
+#[cfg(feature = "parity")]
 fn hold_as_pair_into(py: Python<'_>, x: &Bound<'_, PyAny>, out: &Bound<'_, PyAny>) -> PyResult<()> {
     no_overlap(py, x, out)?;
     match (dtype_of(py, "x", x)?, dtype_of(py, "out", out)?) {
@@ -187,6 +205,7 @@ fn hold_as_pair_into(py: Python<'_>, x: &Bound<'_, PyAny>, out: &Bound<'_, PyAny
     }
 }
 
+#[cfg(feature = "parity")]
 fn rebuild_typed<D: FromFloat>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -218,6 +237,7 @@ where
 
 /// `device_lift.rebuild_from_pair(x, compute)`: `(B, 2C, *S)` float16 into a complex `out`.
 #[pyfunction]
+#[cfg(feature = "parity")]
 fn rebuild_from_pair_into(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -237,6 +257,7 @@ fn rebuild_from_pair_into(
 
 /// The keys the items of one batch hold as pairs (`_paired_keys` over their markers).
 #[pyfunction]
+#[cfg(feature = "parity")]
 fn paired_keys(markers: Vec<String>) -> PyResult<Vec<String>> {
     let refs: Vec<&str> = markers.iter().map(String::as_str).collect();
     precision::paired_keys(&refs).map_err(err)
@@ -244,9 +265,15 @@ fn paired_keys(markers: Vec<String>) -> PyResult<Vec<String>> {
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PAIR_MARKER", precision::PAIR_MARKER)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(precision_table, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(cast_into, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(hold_as_pair_into, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(rebuild_from_pair_into, m)?)?;
-    m.add_function(wrap_pyfunction!(paired_keys, m)?)
+    #[cfg(feature = "parity")]
+    m.add_function(wrap_pyfunction!(paired_keys, m)?)?;
+    Ok(())
 }

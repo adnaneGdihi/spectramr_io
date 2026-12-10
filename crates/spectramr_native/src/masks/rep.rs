@@ -1,13 +1,14 @@
 //! The repetition mask pair `(M1, M2)` of `complementary_rep_masking`: the 1-D line pair
 //! (`complementary_rep_masking.py::draw_rep_masks`) and the 2-D trajectory pair
 //! (`rep_mask_patterns.py::draw_rep_masks_2d`, radial and spiral; its Poisson-disc `M1` is the
-//! existing `core::poisson` draw and enters [`m2_2d`] as given).
+//! existing `kernels::poisson` draw and enters [`m2_2d`] as given).
 //!
 //! Equivalence: bitwise given the owner's permutations and the trajectory's bins; the trajectory
 //! coordinates carry `traj.rs`'s caveat, and the rotation by the drawn offset is a float32 2x2
 //! product that torch runs through BLAS.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::names::{List, Names};
 use super::rank::Ladder;
 use super::rules::{AcsRule, acs_lines, acs_window, py_round};
 use super::traj::{Trajectory, bin_indices, rotated};
@@ -31,14 +32,15 @@ impl Mode {
         Mode::Same,
     ];
 
+    const TABLE: Names<Mode> = Names::parallel(
+        &Self::NAMES,
+        &Self::ALL,
+        "unknown mode {name:?}; one of {legal}",
+        List::Plain,
+    );
+
     pub fn parse(name: &str) -> Result<Self> {
-        match Self::NAMES.iter().position(|&n| n == name) {
-            Some(i) => Ok(Self::ALL[i]),
-            None => Err(Error::Value(format!(
-                "unknown mode {name:?}; one of {}",
-                Self::NAMES.join(", ")
-            ))),
-        }
+        Ok(Self::TABLE.parse(name)?)
     }
 }
 
@@ -67,8 +69,13 @@ fn draw_1d(support: &[u8], acs: &[u8], r: f64, perm: &[i64]) -> Result<Vec<u8>> 
     Ok(mask)
 }
 
-/// `mask[cand[perm[..k]]] = 1`; `perm` must permute `cand`.
-fn pick(mask: &mut [u8], cand: &[usize], perm: &[i64], k: usize) -> Result<()> {
+/// Hands `f` each `cand[perm[i]]` for `i < k`; `perm` must permute `cand`.
+pub(super) fn for_chosen<T: Copy>(
+    cand: &[T],
+    perm: &[i64],
+    k: usize,
+    mut f: impl FnMut(T),
+) -> Result<()> {
     if perm.len() != cand.len() {
         return Err(Error::Value(format!(
             "permutation of {} for {} candidates",
@@ -81,9 +88,14 @@ fn pick(mask: &mut [u8], cand: &[usize], perm: &[i64], k: usize) -> Result<()> {
             .ok()
             .and_then(|p| cand.get(p))
             .ok_or_else(|| Error::Index(format!("index {p} out of range for {}", cand.len())))?;
-        mask[*c] = 1;
+        f(*c);
     }
     Ok(())
+}
+
+/// `mask[cand[perm[..k]]] = 1`.
+pub(super) fn pick(mask: &mut [u8], cand: &[usize], perm: &[i64], k: usize) -> Result<()> {
+    for_chosen(cand, perm, k, |c| mask[c] = 1)
 }
 
 /// `draw_rep_masks`: `(M1, M2 | ~support)` over `(W,)` lines. `perm1` permutes the candidate

@@ -4,6 +4,7 @@
 
 use super::dicom_acq::{Acq, acquisition};
 use super::dicom_tags::{Plane, err_at, mosaic, one, planes, text, uint};
+use super::shape::count;
 use dicom_core::value::{PrimitiveValue, Value};
 use dicom_dictionary_std::tags;
 use dicom_object::file::ReadPreamble;
@@ -102,9 +103,7 @@ fn header_of(obj: &DefaultDicomObject, path: &Path, have: u64) -> Res<Header> {
         ));
     }
     // PixelData is not read yet: the file length bounds every allocation sized from the header.
-    let declared = [rows, cols, frames, bits_alloc.div_ceil(8) as usize]
-        .iter()
-        .try_fold(1usize, |a, &n| a.checked_mul(n));
+    let declared = count(&[rows, cols, frames, bits_alloc.div_ceil(8) as usize]);
     if !declared.is_some_and(|n| n as u64 <= have) {
         return bad(format!(
             "{}: Rows x Columns x NumberOfFrames x BitsAllocated/8 = {} bytes exceeds the \
@@ -173,9 +172,7 @@ impl Header {
     }
     /// Bytes of one frame's stored samples; `None` when the product overflows.
     pub fn frame_len(&self) -> Option<usize> {
-        [self.rows, self.cols, self.kind().0]
-            .iter()
-            .try_fold(1usize, |a, &n| a.checked_mul(n))
+        count(&[self.rows, self.cols, self.kind().0])
     }
     /// Bytes of stored samples the header declares; `None` when the product overflows.
     pub fn pixel_len(&self) -> Option<usize> {

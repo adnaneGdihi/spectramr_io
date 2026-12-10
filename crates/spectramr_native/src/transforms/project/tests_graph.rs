@@ -2,11 +2,12 @@
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::Error;
-use super::super::super::masks::traj::linspace_f32;
+use super::super::super::kernels::math::axis::linspace_f32;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::sample::{Domain as ImageDomain, Image, Kind};
-use super::super::stage::{DrawKey, Missing, Stage, StageCtx};
+use super::super::stage::Stage;
+use super::super::testkit::ctx;
 use super::graph_encoding::GraphEncoding;
 use num_complex::Complex;
 
@@ -40,19 +41,6 @@ fn subject_f32(shape: [usize; 4], file_id: bool) -> Subject<'static> {
         s.insert("file_id".into(), Entry::Meta(Meta::Str("scan".into())));
     }
     s
-}
-
-fn ctx(scope: bool, threads: usize) -> StageCtx {
-    let key = DrawKey {
-        root: "7".into(),
-        pass: 0,
-        sample: "s".into(),
-    };
-    StageCtx::new(
-        if scope { Ok(key) } else { Err(Missing::Scope) },
-        0,
-        threads,
-    )
 }
 
 fn nodes_f32(s: &Subject<'_>) -> (Vec<usize>, Vec<f32>) {

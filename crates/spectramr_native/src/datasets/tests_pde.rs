@@ -5,11 +5,11 @@
 
 use super::super::core::npy::Npy;
 use super::super::core::reader::Reader;
+use super::super::kernels::synth::{burgers, darcy, grf};
 use super::super::sample::{Array, Meta};
 use super::family::{self, Missing};
 use super::index::Entry;
 use super::steps::selector;
-use super::{burgers, darcy, grf};
 use std::path::Path;
 
 const GOLDEN: &str = concat!(
@@ -184,4 +184,24 @@ fn items_are_fixed_per_seed_and_options_are_checked() {
     let f = family::parse("pde_darcy", &o).unwrap();
     let e = Entry::new(String::new(), None);
     assert!(f.item(1, &e, &Err(Missing::Scope)).is_err());
+}
+
+/// Served on the calling thread (kernels at the process thread count) and on three loader workers
+/// (kernels inline, one thread each): the same bytes. The count is fixed once per process, so the
+/// loader workers are the in-process way to change it.
+#[test]
+fn the_bytes_do_not_depend_on_the_thread_count() {
+    use super::super::core::scoped_par::{Ordered, Panicked};
+    let bits = |(a, b): (Vec<f32>, Vec<f32>)| -> Vec<u32> {
+        a.iter().chain(&b).map(|v| v.to_bits()).collect()
+    };
+    let here: Vec<_> = (0..4).map(|s| bits(served("pde_burgers", 64, s))).collect();
+    let mut pool = Ordered::new(4, 3, 4, move |s| {
+        Ok::<_, Panicked>(bits(served("pde_burgers", 64, s)))
+    })
+    .unwrap();
+    let pooled: Vec<_> = std::iter::from_fn(|| pool.recv())
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(here, pooled);
 }

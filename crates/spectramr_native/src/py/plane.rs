@@ -197,7 +197,7 @@ pub fn same_dtype(py: Python<'_>, x: &Bound<'_, PyAny>, out: &Bound<'_, PyAny>) 
     Ok(dt)
 }
 
-/// A core error as its Python exception.
+/// A core error or refusal as its Python exception: the one mapper of the binding.
 pub fn err(e: Error) -> PyErr {
     match e {
         Error::Io(m) => pyo3::exceptions::PyOSError::new_err(m),
@@ -209,6 +209,7 @@ pub fn err(e: Error) -> PyErr {
         Error::Runtime(m) => pyo3::exceptions::PyRuntimeError::new_err(m),
         Error::Overflow(m) => pyo3::exceptions::PyOverflowError::new_err(m),
         Error::Skip(m) => pyo3::exceptions::PyRuntimeError::new_err(m),
+        Error::MklUnavailable(m) => super::runtime::NativeMklUnavailable::new_err(m),
     }
 }
 
@@ -276,12 +277,14 @@ impl<'a, 'py> Params<'a, 'py> {
         }
     }
 
+    #[cfg(feature = "parity")]
     pub fn f(&mut self, k: &'static str) -> PyResult<f64> {
         self.opt(k)?
             .ok_or_else(|| PyKeyError::new_err(format!("missing parameter {k:?}")))
     }
 
     /// `line_axis`: `"y"` (lines along dim -2) is `Some(true)`, `"x"` `Some(false)`.
+    #[cfg(feature = "parity")]
     pub fn axis(&mut self, k: &'static str, required: bool) -> PyResult<Option<bool>> {
         match self.opt::<String>(k)?.as_deref() {
             Some("y") => Ok(Some(true)),

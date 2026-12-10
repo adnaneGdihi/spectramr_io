@@ -16,25 +16,7 @@ use super::array::Array;
 use super::image::{Image, Kind};
 use super::pyrepr;
 
-/// A metadata value: the types a `Subject` carries besides images.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Meta {
-    Int(i64),
-    Float(f64),
-    Str(String),
-    Bool(bool),
-    List(Vec<Meta>),
-    /// The values below are what a history record needs to rebuild a transform's arguments.
-    None,
-    Tuple(Vec<Meta>),
-    Map(Vec<(String, Meta)>),
-    /// A float64 (or, `f32`, float32) numpy array; float32 values are held exactly.
-    Floats {
-        shape: Vec<usize>,
-        values: Vec<f64>,
-        f32: bool,
-    },
-}
+pub use super::super::core::meta::Meta;
 
 #[derive(Clone, Debug)]
 pub enum Entry<'a> {
@@ -283,9 +265,5 @@ impl<'a> Subject<'a> {
     /// The entries and the history, by value (the binding moves stage outputs out).
     pub fn into_parts(self) -> (Vec<(String, Entry<'a>)>, Vec<Stage>) {
         (self.entries, self.history)
-    }
-
-    pub fn clear_history(&mut self) {
-        self.history.clear();
     }
 }

@@ -19,8 +19,8 @@ native = pytest.importorskip("spectramr_native")
 plane = pytest.importorskip("spectramr.data.plane", exc_type=ImportError)
 
 OPTIONS = [
-    ("coil_processing_mode", "rss"),
-    ("rss_volume_pairing", "slice_interleave"),
+    ("head.CoilCombineTransform.method", "rss"),
+    ("head.CoilCombineTransform.pairing", "slice_interleave"),
     ("precision", "single"),
     ("compute", None),
 ]
@@ -32,7 +32,8 @@ from spectramr.data import plane
 from spectramr.data.volumes.encodings import read_nifti
 paths = sys.argv[1:]
 entries = [(p, s, "g", [], []) for p in paths for s in (None, 0, 1)]
-options = [("coil_processing_mode", "rss"), ("rss_volume_pairing", "slice_interleave"),
+options = [("head.CoilCombineTransform.method", "rss"),
+           ("head.CoilCombineTransform.pairing", "slice_interleave"),
            ("precision", "single"), ("compute", None)]
 idx = native.DatasetIndex("universal_fastmri_h5", entries, options)
 h = hashlib.blake2b(idx.to_bytes())
@@ -111,7 +112,8 @@ _BUILD_THEN_SET = """
 import sys
 import spectramr_native as native
 entries = [(p, s, "g", [], []) for p in sys.argv[1:] for s in (None, 0)]
-options = [("coil_processing_mode", "rss"), ("rss_volume_pairing", "slice_interleave"),
+options = [("head.CoilCombineTransform.method", "rss"),
+           ("head.CoilCombineTransform.pairing", "slice_interleave"),
            ("precision", "single"), ("compute", None)]
 native.DatasetIndex("universal_fastmri_h5", entries, options)
 native.set_num_threads(3)

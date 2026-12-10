@@ -3,15 +3,16 @@
 //!
 //! - Read: `kspace` through `Hdf5Source` with the entry's slice as the selection, so a slice item
 //!   decodes that slice only. A file without `kspace` serves `reconstruction_rss` (else `_esc`) as
-//!   an image; neither raises the owner's ValueError. The owner's unconditional target read is
+//!   an image; neither raises the owner's ValueError. A list mixing the two is refused at build
+//!   unless `domain_mix` is `per_file` (`domain_mix`). The owner's unconditional target read is
 //!   skipped: no item it builds reads it.
 //! - Held dtype (`data/precision.py`): complex as `target`, a trailing (re, im) axis as the
 //!   complex of `as_float`, other floats as `target`, integers kept.
 //! - Layout `_fastmri_to_torchio`: `(H, W)` -> `(1, H, W, 1)`; a slice `(C, H, W)` -> `(C, H, W,
 //!   1)`; a volume `(S, H, W)` -> `(1, H, W, S)`; `(S, C, H, W)` -> `(C, H, W, S)`. Phase encode is
 //!   the stored last axis, which is dim 2 of the item (dim -1 holds the slices).
-//! - Coil modes: `none` and `svd` (chain-owned on k-space) keep the coils; `flatten` stacks
-//!   `[Re c0, Im c0, ..]` in `float_dtype`; real data passes every mode unchanged.
+//! - Coils as stored: the coil processing is the chain's first stage (`CoilCombineTransform` at
+//!   its head mount, `transforms/project/coil_head.rs`).
 //!
 //! Equivalence: bitwise (data, dtype, shape, order of keys). Peak memory: the read selection plus
 //! one converted copy when a cast, a permute or a flatten applies.
@@ -22,13 +23,13 @@ use super::super::core::hdf5;
 use super::super::core::hdf5_source::Hdf5Source;
 use super::super::core::reader::Reader;
 use super::super::core::select::{out_shape, resolve};
-use super::super::sample::layout::permute_bytes;
+use super::super::kernels::math::permute::permute_bytes;
 use super::super::sample::precision::PrecisionPlan;
 use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
-use super::coil::{self, CoilMode};
+use super::domain_mix::{DomainMix, FileDomain, check, file_domain};
 use super::family::{Family, Key};
 use super::held::{held, held_kspace};
-use super::index::{Entry, derive_each};
+use super::index::{Entry, map_distinct};
 use super::item::{Item, Link};
 use super::options::Options;
 use super::spacing::inplane_spacing;
@@ -118,17 +119,22 @@ fn selected_shape(
     ))
 }
 
-/// The voxel spacing an entry's item is stamped with, from the file header and the array shape
-/// (no samples read; the file is opened once). A file that cannot be opened derives nothing: its
-/// item raises on read.
-pub fn derive(path: &str, slice: Option<i64>) -> Vec<(String, Meta)> {
+/// What an entry derives at build, with the file opened once and no samples read: the domain its
+/// file serves (`domain_mix`) and its derived values. A file that cannot be opened derives
+/// nothing: its item raises on read.
+pub fn probe(path: &str, slice: Option<i64>) -> (Vec<(String, Meta)>, Option<FileDomain>) {
     let Ok(open) = hdf5::open(path) else {
-        return Vec::new();
+        return (Vec::new(), None);
     };
+    (derive(&open, path, slice), file_domain(&open))
+}
+
+/// The voxel spacing an entry's item is stamped with, from the file header and the array shape.
+fn derive(open: &hdf5::Open, path: &str, slice: Option<i64>) -> Vec<(String, Meta)> {
     let shape = ["kspace", "reconstruction_rss", "reconstruction_esc"]
         .iter()
-        .find_map(|k| selected_shape(&open, path, slice, k));
-    let (Some(mut shape), Ok(Some(xml))) = (shape, header_text(&open)) else {
+        .find_map(|k| selected_shape(open, path, slice, k));
+    let (Some(mut shape), Ok(Some(xml))) = (shape, header_text(open)) else {
         return Vec::new();
     };
     if shape.len() > 2 && shape.last() == Some(&2) {
@@ -152,7 +158,7 @@ pub fn derive(path: &str, slice: Option<i64>) -> Vec<(String, Meta)> {
 
 /// One item: the subject in the owner's key order, with `input` the primary image and `target`
 /// (and, for an image, `kspace`) the same tensor under another image.
-pub fn item(e: &Entry, mode: CoilMode, plan: &PrecisionPlan, maps: bool) -> Result<Item> {
+pub fn item(e: &Entry, plan: &PrecisionPlan) -> Result<Item> {
     let single = e.slice.is_some();
     let (primary, is_kspace) = match read(&e.path, e.slice, "kspace")? {
         Some(k) => (k, true),
@@ -180,7 +186,7 @@ pub fn item(e: &Entry, mode: CoilMode, plan: &PrecisionPlan, maps: bool) -> Resu
     } else {
         primary
     };
-    let primary = coil::apply(to_tio(primary, single)?, mode, is_kspace, plan)?;
+    let primary = to_tio(primary, single)?;
     let domain = if primary.dtype().is_complex() {
         Domain::KSpace
     } else {
@@ -204,17 +210,6 @@ pub fn item(e: &Entry, mode: CoilMode, plan: &PrecisionPlan, maps: bool) -> Resu
     let mut order: Vec<String> = slots.iter().map(|(k, _)| k.clone()).collect();
     order.extend(links.iter().map(|l| l.name.clone()));
     stamp(&mut slots, &mut order, e.derived.iter().chain(&e.meta));
-    if maps {
-        let Some((_, Slot::Image(k))) = slots.get(1) else {
-            return Err(Error::Value("the item has no k-space image".into()));
-        };
-        let grid = (
-            k.data().shape().to_vec(),
-            k.data().dtype().is_complex(),
-            *k.affine(),
-        );
-        super::coil_maps::fastmri(e, &grid, &mut slots, &mut order)?;
-    }
     Ok(Item {
         subject: Subject::new(slots)?,
         links,
@@ -224,34 +219,79 @@ pub fn item(e: &Entry, mode: CoilMode, plan: &PrecisionPlan, maps: bool) -> Resu
     })
 }
 
-/// `UniversalMRIDataset` on `fastmri_h5`: the coil mode and precision plan every item is served
-/// with; the build reads each distinct file's header once for its voxel spacing.
+/// `UniversalMRIDataset` on `fastmri_h5`: the precision plan every item is served with; the
+/// build reads each distinct file's header once for its voxel spacing.
 pub struct Universal {
-    coil: CoilMode,
     plan: PrecisionPlan,
     /// `kept_measurement`'s maps from the coil-map store (`coil_maps`, given only then).
     maps: bool,
+    /// `domain_mix`, given only when it is `per_file`, so a refusing index keeps its bytes.
+    mix: DomainMix,
 }
 
 impl Family for Universal {
     fn parse(o: &Options<'_>) -> Result<Self> {
         let plan = o.precision()?;
+        let mix = if o.given("domain_mix") {
+            DomainMix::parse(o.text("domain_mix")?)?
+        } else {
+            DomainMix::Refuse
+        };
         Ok(Universal {
-            coil: CoilMode::read(o)?,
             plan,
             maps: o.given("coil_maps") && o.flag("coil_maps")?,
+            mix,
         })
     }
 
     fn derive(&self, entries: &mut [Entry]) -> Result<()> {
-        derive_each(
+        let got = map_distinct(
             entries,
             |e| (e.path.clone(), e.slice.is_some()),
-            |e| derive(&e.path, e.slice),
-        )
+            |e| probe(&e.path, e.slice),
+        )?;
+        let mut domains = Vec::with_capacity(got.len());
+        for (e, (derived, domain)) in entries.iter_mut().zip(got) {
+            e.derived = derived;
+            domains.push(domain);
+        }
+        let files: Vec<_> = entries
+            .iter()
+            .map(|e| e.path.as_str())
+            .zip(domains)
+            .collect();
+        check(self.mix, &files)
     }
 
     fn item(&self, _i: usize, e: &Entry, _key: &Key) -> Result<Item> {
-        item(e, self.coil, &self.plan, self.maps)
+        item(e, &self.plan)
+    }
+
+    /// The store maps, checked against the k-space the coil head stage left (the owner attaches
+    /// them after its coil processing, so a combined k-space raises the coil-count mismatch).
+    fn after_heads(&self, e: &Entry, it: &mut Item) -> Result<()> {
+        if !self.maps {
+            return Ok(());
+        }
+        let name = if it.subject.contains("kspace") {
+            "kspace"
+        } else {
+            "image"
+        };
+        let k = it
+            .subject
+            .image(name)
+            .map_err(|_| Error::Value("the item has no k-space image".into()))?;
+        let grid = (
+            k.data().shape().to_vec(),
+            k.data().dtype().is_complex(),
+            *k.affine(),
+        );
+        let mut slots = Vec::new();
+        super::coil_maps::fastmri(e, &grid, &mut slots, &mut it.order)?;
+        for (n, v) in slots {
+            it.subject.insert(n, v);
+        }
+        Ok(())
     }
 }

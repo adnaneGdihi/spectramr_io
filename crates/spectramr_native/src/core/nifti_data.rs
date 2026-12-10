@@ -1,7 +1,8 @@
 //! NIfTI voxel decoding: locate the selected bytes (seek for `.nii`, a forward inflate that stops
 //! at the selection's end for `.nii.gz`), then
-//! byte-swap or scale them into the caller's buffer. With the reader cache on, a `.nii.gz` whose
-//! header-declared stream fits the budget is inflated whole once and served from the cache.
+//! byte-swap or scale them into the caller's buffer. With the reader cache on (by default for a
+//! slice read), a `.nii.gz` whose header-declared stream fits the budget is inflated whole once
+//! and served from the cache.
 //! Peak memory: the output, plus the selection's raw bytes when it is scaled, plus one inflated
 //! stream (at most the cache budget) while a cached file is filled; nothing else grows with the
 //! file. Scaling is `f32(f64(x) * slope + inter)`,
@@ -13,6 +14,7 @@
 
 use super::body::Span;
 use super::convert::{scale_into, swap_in_place};
+use super::dtype::cast_mut;
 use super::limits::{inflate_bound, try_zeroed};
 use super::nifti::{DType, Error, Header, Result, fmt_err, header_len, parse_header};
 use super::nifti_complex::scale_complex_into;
@@ -20,7 +22,6 @@ use super::nifti_ext;
 use super::nifti_gzip::Stream;
 pub use super::nifti_gzip::{inflate_into, isize_hint};
 use super::read_cache::{self, Block, BlockKey, FileId};
-use super::reader::cast_mut;
 pub use super::volume_select::Select;
 use super::volume_select::{element_count, select};
 use std::cell::RefCell;
@@ -107,31 +108,42 @@ fn plan(header: Header, sel: Select, source: Source) -> Result<Opened> {
 
 /// An opened file, told apart by the gzip magic. With the reader cache on, a gzip file whose
 /// inflated stream fits the budget is that stream, cached under the file's identity, so a hit
-/// reads no compressed byte; a larger one is read forward like an uncached file.
+/// reads no compressed byte; a larger one is read forward like an uncached file. With no budget
+/// configured, only a slice read (`sel` other than `All`) caches the stream, under the default.
 pub enum Input {
     Gz(File),
     File(File),
     Inflated(Block),
 }
 
-pub fn read_input(path: &Path) -> Result<Input> {
+pub fn read_input(path: &Path, sel: Select) -> Result<Input> {
     let file = File::open(path)?;
     let mut head = [0u8; 2];
     if file.read_at(&mut head, 0)? != 2 || head != [0x1f, 0x8b] {
         return Ok(Input::File(file));
     }
-    if read_cache::enabled() {
-        let id = FileId::of(&file)?;
+    let configured = read_cache::configured();
+    if !configured && sel == Select::All {
+        // A whole volume read with no budget set is usually read once: streamed, as before.
+        return Ok(Input::Gz(file));
+    }
+    let id = FileId::of(&file)?;
+    let key = BlockKey::Inflated(id);
+    let budget = read_cache::budget_for(&key);
+    if budget > 0 {
         read_cache::note_path(path, id);
-        let key = BlockKey::Inflated(id);
         if let Some(block) = read_cache::lookup(&key) {
             return Ok(Input::Inflated(block));
         }
         // A stream the budget cannot hold would be inflated whole on every read and dropped.
         let end = gz_end(&file, Select::All)?;
-        if end as u64 <= read_cache::budget() {
-            let block = read_cache::decoded(key, || inflate_all(&file, end))?;
-            return Ok(Input::Inflated(block));
+        if end as u64 <= budget {
+            match read_cache::decoded(key, || inflate_all(&file, end)) {
+                Ok(block) => return Ok(Input::Inflated(block)),
+                // By default a stream that fails whole is read as uncached, which raises or not.
+                Err(_) if !configured => {}
+                Err(e) => return Err(e),
+            }
         }
     }
     Ok(Input::Gz(file))

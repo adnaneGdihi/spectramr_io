@@ -93,7 +93,7 @@ fn all_ops() -> Vec<(Source, &'static str)> {
     r.chain(CORE.iter().map(|&n| (Source::Core, n))).collect()
 }
 
-fn bits(d: Data) -> Vec<u32> {
+pub(super) fn bits(d: Data) -> Vec<u32> {
     match d {
         Data::Complex(z) => z
             .iter()
@@ -280,10 +280,13 @@ fn gain_drift_keeps_the_centre_line() {
     }
     let c = (h / 2) * w;
     for j in 0..w {
-        assert!((kx[c + j] - ky[c + j]).norm() <= 1e-5 * (1.0 + kx[c + j].norm()));
+        assert!(
+            crate::kernels::math::exact::cabs(kx[c + j] - ky[c + j])
+                <= 1e-5 * (1.0 + crate::kernels::math::exact::cabs(kx[c + j]))
+        );
     }
     // Lines at or after t0 = 0.3 carry the 6 dB step (u0 = 0.7: +1 stage) on the drift.
-    let ratio = (ky[w + 1] / kx[w + 1]).norm();
+    let ratio = crate::kernels::math::exact::cabs(ky[w + 1] / kx[w + 1]);
     assert!(
         (ratio - (1.0 + 0.05 / 12.0) / (2.0 * (1.0 + 0.05 * 0.5))).abs() < 1e-4,
         "{ratio}"

@@ -1,7 +1,7 @@
 //! `FlowSyntheticDataset` (`flow_synthetic_dataset.py`): readout slice `x` of subject `s` of the
-//! analytic 4D-flow phantom (`flow_phantom.rs`) as the owner's `FlowSample` dict: four-point
-//! referenced phase encoding (`flow_encoding.referenced_encode`), coil images, centred 2-D FFT
-//! over `(H, W)` (`kernels/fft`), complex noise and the subject's k-t mask (`flow_mask.rs`).
+//! analytic 4D-flow phantom (`kernels::synth::flow_phantom`) as the owner's `FlowSample` dict:
+//! four-point referenced phase encoding (`flow_encoding.referenced_encode`), coil images, centred
+//! 2-D FFT over `(H, W)` (`kernels/fft`), complex noise and the subject's k-t mask (`masks::kt`).
 //!
 //! Seeding is the owner's keying: the shell derives `SeedPlan.stream("flow_synthetic", split, s)`
 //! (phantom, then mask) and `(f"{split}.noise", s * X + x)` (noise) at construction and records
@@ -14,11 +14,11 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::fft::{Dir, fft2c};
+use super::super::kernels::synth::flow_phantom::{Phantom, Spec, slice};
+use super::super::masks::kt::KtMask;
 use super::super::rng::Stream;
 use super::super::sample::{Array, Entry as Slot, Meta, Subject};
 use super::family::{Family, Key};
-use super::flow_mask::KtMask;
-use super::flow_phantom::{Phantom, Spec, slice};
 use super::index::Entry;
 use super::item::Item;
 use super::options::Options;
@@ -68,7 +68,7 @@ impl Flow {
     pub fn draws(&self, subject_seed: u64, noise_seed: u64) -> Result<Draws> {
         let (c, _, h, w, frames) = self.sizes();
         let (nu, nz) = self.spec.draws();
-        let s = Stream::from_seed(subject_seed);
+        let s = Stream::from_owner_seed(subject_seed);
         let mut d = Draws {
             uniform: vec![0.0; nu],
             normal: vec![0.0; nz],
@@ -78,7 +78,7 @@ impl Flow {
         s.fill_uniform_f32(0, &mut d.uniform)?;
         s.fill_uniform_f32(nu as u64, &mut d.mask)?;
         s.fill_normal_f32(0, &mut d.normal)?;
-        Stream::from_seed(noise_seed).fill_normal_f32(0, &mut d.noise)?;
+        Stream::from_owner_seed(noise_seed).fill_normal_f32(0, &mut d.noise)?;
         Ok(d)
     }
 

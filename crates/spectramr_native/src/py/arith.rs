@@ -3,10 +3,16 @@
 //! (a held precision is lifted before anything computes on it).
 
 use super::super::core::dtype::DType;
+use super::super::core::names::{List, Names};
 use super::super::kernels::math::Real;
-use super::super::kernels::math::elementwise::{Unary, magnitude_into, unary_into};
-use super::super::kernels::math::reduce::{self, Ddof, Magnitude, rss_into};
-use super::plane::{dtype_of, err, no_overlap, same_dtype, shape_of, with_io};
+use super::super::kernels::math::elem::Elem;
+use super::super::kernels::math::elementwise::magnitude_into;
+#[cfg(feature = "parity")]
+use super::super::kernels::math::elementwise::{Unary, unary_into};
+use super::super::kernels::math::reduce::{self, Ddof, rss_into};
+use super::plane::{dtype_of, err, no_overlap, shape_of};
+#[cfg(feature = "parity")]
+use super::plane::{same_dtype, with_io};
 use num_complex::Complex;
 use numpy::Element;
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -31,6 +37,7 @@ fn shapes_match(x: &Bound<'_, PyAny>, out: &Bound<'_, PyAny>) -> PyResult<()> {
     Ok(())
 }
 
+#[cfg(feature = "parity")]
 fn unary_typed<T: Real + Element>(
     py: Python<'_>,
     op: Unary,
@@ -46,6 +53,7 @@ fn unary_typed<T: Real + Element>(
 /// `clamp(a=lo, b=hi)`, `pow(a)`, `nan_to_num(a=nan, b=posinf, c=neginf)`) into `out`.
 #[pyfunction]
 #[pyo3(name = "unary_into", signature = (x, out, op, a=None, b=None, c=None))]
+#[cfg(feature = "parity")]
 fn unary_into_py(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -103,6 +111,27 @@ fn complex_abs_into(py: Python<'_>, x: &Bound<'_, PyAny>, out: &Bound<'_, PyAny>
     }
 }
 
+#[derive(Clone, Copy)]
+enum Red {
+    Sum,
+    Mean,
+    Std,
+    Min,
+    Max,
+}
+
+const REDUCTIONS: Names<Red> = Names::pairs(
+    &[
+        ("sum", Red::Sum),
+        ("mean", Red::Mean),
+        ("std", Red::Std),
+        ("min", Red::Min),
+        ("max", Red::Max),
+    ],
+    "unknown reduction {name:?}; one of {legal}",
+    List::Plain,
+);
+
 fn reduce_typed<T: Real + Element>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
@@ -112,15 +141,13 @@ fn reduce_typed<T: Real + Element>(
     let xr: numpy::PyReadonlyArrayDyn<'_, T> = x.extract()?;
     let src = super::c_slice("x", &xr)?;
     let t = super::plane::threads_of(None)?;
+    let op = REDUCTIONS.parse(op).map_err(|r| err(r.into()))?;
     let r = py.detach(|| match op {
-        "sum" => reduce::sum(src, t),
-        "mean" => reduce::mean(src, t),
-        "std" => reduce::std(src, ddof, t),
-        "min" => reduce::min(src, t),
-        "max" => reduce::max(src, t),
-        _ => Err(super::super::core::error::Error::Value(format!(
-            "unknown reduction {op:?}; one of sum, mean, std, min, max"
-        ))),
+        Red::Sum => reduce::sum(src, t),
+        Red::Mean => reduce::mean(src, t),
+        Red::Std => reduce::std(src, ddof, t),
+        Red::Min => reduce::min(src, t),
+        Red::Max => reduce::max(src, t),
     });
     r.map(T::to_f64).map_err(err)
 }
@@ -146,7 +173,7 @@ fn reduce_py(py: Python<'_>, x: &Bound<'_, PyAny>, op: &str, correction: &str) -
     }
 }
 
-fn rss_typed<M: Magnitude + Element>(
+fn rss_typed<M: Elem + Element>(
     py: Python<'_>,
     x: &Bound<'_, PyAny>,
     out: &Bound<'_, PyAny>,
@@ -208,6 +235,7 @@ fn rss_into_py(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(unary_into_py, m)?)?;
     m.add_function(wrap_pyfunction!(complex_abs_into, m)?)?;
     m.add_function(wrap_pyfunction!(reduce_py, m)?)?;

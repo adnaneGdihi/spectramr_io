@@ -21,8 +21,9 @@
 //! sampling) read a sub-stream `[i_lo, i_hi, domain, j]`, `j = 0, 1, ...`: see `draw.rs`.
 
 use super::super::core::error::{Error, Result};
-use super::super::core::philox::philox4x32_10;
+use super::super::kernels::philox::philox4x32_10;
 use super::normal;
+#[cfg(test)]
 use super::seed::{Item, derive_seed};
 
 pub(super) const D_U32: u32 = 1;
@@ -43,12 +44,25 @@ pub struct Stream {
 
 impl Stream {
     /// The stream `name` under `root` with `scope`, keyed by [`derive_seed`].
-    pub fn new(root: Item<'_>, name: &str, scope: &[Item<'_>]) -> Result<Self> {
+    #[cfg(test)]
+    pub(super) fn new(root: Item<'_>, name: &str, scope: &[Item<'_>]) -> Result<Self> {
         Ok(Self::from_seed(derive_seed(root, name, scope)?))
     }
 
-    /// A stream keyed by a seed already derived (e.g. by Python's `SeedPlan.stream`).
+    /// Private to `rng` outside tests: a draw is keyed by a `DrawId` or by a scope.
+    #[cfg(not(test))]
+    pub(super) fn from_seed(seed: u64) -> Self {
+        Self { seed }
+    }
+
+    #[cfg(test)]
     pub fn from_seed(seed: u64) -> Self {
+        Self { seed }
+    }
+
+    /// A seed the owner already derived (Python's `SeedPlan`) or a stage's declared `seed` option;
+    /// each user is listed in `tests/architecture/test_native_stream_seeds.py`.
+    pub fn from_owner_seed(seed: u64) -> Self {
         Self { seed }
     }
 

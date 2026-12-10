@@ -1,11 +1,16 @@
 //! `Sim2Rank`'s history entry: the applied `(θ, master)` under the owner's names, one entry per
-//! call, none without `record`; replaying the recorded draws through `given` gives equal bytes.
+//! call, none without `record`; replaying the recorded draws gives equal bytes.
 
+use super::super::super::core::error::Error;
 use super::super::super::degrade::Source;
+use super::super::super::rng::replay::{REPLAYABLE, Replay};
+use super::super::super::sample::args::{Args, Opt, Spec};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::super::sample::{Domain, Image, Kind};
-use super::super::stage::{DrawKey, Stage, StageCtx};
+use super::super::stage::Stage;
+use super::super::testkit::ctx;
+use super::degrade_spec::opts_of;
 use super::sim2rank::{Sim2Rank, TAG};
 
 const EYE: [[f64; 4]; 4] = [
@@ -31,7 +36,7 @@ fn subject() -> Subject<'static> {
     .unwrap()
 }
 
-fn stage(given: Option<(f64, i128)>, record: bool) -> Sim2Rank {
+fn stage(record: bool) -> Sim2Rank {
     Sim2Rank {
         source: Source::Registry,
         axis: "rician".into(),
@@ -39,20 +44,27 @@ fn stage(given: Option<(f64, i128)>, record: bool) -> Sim2Rank {
         pe_w: false,
         options: vec![],
         run_seed: Some(3),
-        given,
         record,
     }
 }
 
-fn apply(st: &Sim2Rank) -> Subject<'static> {
-    let key = DrawKey {
-        root: "7".into(),
-        pass: 0,
-        sample: "s".into(),
-    };
+/// A master seed past int64 replays as its decimal text, as the binding passes a big int.
+fn run(st: &Sim2Rank, given: Option<(f64, i128)>) -> Result<Subject<'static>, String> {
     let mut s = subject();
-    st.apply(&mut s, &mut StageCtx::new(Ok(key), 0, 1)).unwrap();
-    s
+    let mut cx = ctx(true, 1);
+    if let Some((theta, master)) = given {
+        let m = i64::try_from(master).map_or(Meta::Str(master.to_string()), Meta::Int);
+        let mut r = Replay::new(REPLAYABLE);
+        r.inject(TAG, "theta", Meta::Float(theta)).unwrap();
+        r.inject(TAG, "master_seed", m).unwrap();
+        cx.scope.replay = r;
+    }
+    st.apply(&mut s, &mut cx).map_err(|e| e.to_string())?;
+    Ok(s)
+}
+
+fn apply(st: &Sim2Rank, given: Option<(f64, i128)>) -> Subject<'static> {
+    run(st, given).unwrap()
 }
 
 fn input_bytes(s: &Subject<'_>) -> Vec<u8> {
@@ -61,7 +73,7 @@ fn input_bytes(s: &Subject<'_>) -> Vec<u8> {
 
 #[test]
 fn the_entry_records_the_applied_draws_and_replays_to_the_same_bytes() {
-    let drawn = apply(&stage(None, true));
+    let drawn = apply(&stage(true), None);
     let h = drawn.history();
     assert_eq!(h.len(), 1);
     assert_eq!(h[0].name, TAG);
@@ -75,28 +87,51 @@ fn the_entry_records_the_applied_draws_and_replays_to_the_same_bytes() {
     };
     assert!((0.2..0.8).contains(&theta), "{theta}");
     assert!((0..(1i64 << 31) - 1).contains(&master), "{master}");
-    let replay = apply(&stage(Some((theta, i128::from(master))), true));
+    let replay = apply(&stage(true), Some((theta, i128::from(master))));
     assert_eq!(input_bytes(&replay), input_bytes(&drawn));
     assert_eq!(replay.history(), h);
-    let other = apply(&stage(Some((theta, i128::from(master) + 1)), true));
+    let other = apply(&stage(true), Some((theta, i128::from(master) + 1)));
     assert_ne!(input_bytes(&other), input_bytes(&drawn));
 }
 
 #[test]
 fn no_record_leaves_the_history_empty() {
-    assert!(apply(&stage(None, false)).history().is_empty());
+    assert!(apply(&stage(false), None).history().is_empty());
+}
+
+/// Planted: the one owner of "an axis kwarg is plain" (`degrade_spec::opts_of`) refuses a map and
+/// an array value, bare or inside a list; `degrade::apply` no longer checks them.
+#[test]
+fn a_map_or_array_axis_kwarg_is_refused_where_it_enters() {
+    static KW: Spec = Spec {
+        name: "kw",
+        options: &[Opt::any("axis_kwargs")],
+    };
+    let floats = Meta::Floats {
+        shape: vec![1],
+        values: vec![1.0],
+        f32: false,
+    };
+    let read = |v: Meta| {
+        let given = vec![("axis_kwargs".to_owned(), Meta::Map(vec![("k".into(), v)]))];
+        let a = Args::new(&KW, &given).expect("binds");
+        opts_of(&a, "axis_kwargs").map_err(Error::from)
+    };
+    let want = r#"option "k" must be a number, a string, a bool or None"#;
+    for bad in [
+        Meta::Map(vec![]),
+        floats.clone(),
+        Meta::List(vec![Meta::Int(1), floats]),
+    ] {
+        let e = read(bad.clone()).expect_err("refused");
+        assert!(matches!(&e, Error::Type(m) if m == want), "{bad:?}: {e}");
+    }
+    let plain = Meta::Tuple(vec![Meta::Int(2), Meta::Float(4.0)]);
+    assert_eq!(read(plain.clone()).unwrap(), vec![("k".to_owned(), plain)]);
 }
 
 #[test]
 fn a_master_seed_beyond_int64_raises() {
-    let key = DrawKey {
-        root: "7".into(),
-        pass: 0,
-        sample: "s".into(),
-    };
-    let st = stage(Some((0.5, i128::from(i64::MAX) + 1)), true);
-    let err = st
-        .apply(&mut subject(), &mut StageCtx::new(Ok(key), 0, 1))
-        .unwrap_err();
-    assert!(err.to_string().contains("exceeds int64"), "{err}");
+    let err = run(&stage(true), Some((0.5, i128::from(i64::MAX) + 1))).unwrap_err();
+    assert!(err.contains("exceeds int64"), "{err}");
 }

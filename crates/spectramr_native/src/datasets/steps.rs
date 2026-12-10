@@ -7,10 +7,66 @@ use super::super::core::hdf5_source::Hdf5Source;
 use super::super::core::pt_read::PtTensor;
 use super::super::core::reader::{Attr, Order, Reader};
 use super::super::core::select::{Ax, Form, Selector};
-use super::super::sample::layout::permute_bytes;
-use super::super::sample::{Array, Entry as Slot, Meta};
+use super::super::kernels::math::permute::permute_bytes;
+use super::super::sample::precision::PrecisionPlan;
+use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta};
+use super::held::as_float;
 use super::index::Entry;
 use std::path::Path;
+
+/// `$body` with `$T` the real type of complex k-space `$d` (complex64: `f32`, complex128: `f64`).
+macro_rules! by_complex {
+    ($d:expr, $what:expr, |$T:ident| $body:expr) => {
+        match $d {
+            $crate::core::dtype::DType::C64 => {
+                type $T = f32;
+                $body
+            }
+            $crate::core::dtype::DType::C128 => {
+                type $T = f64;
+                $body
+            }
+            d => Err($crate::core::error::Error::Type(format!(
+                "{} {}",
+                $what,
+                d.name()
+            ))),
+        }
+    };
+}
+pub(super) use by_complex;
+
+/// `a` as an image slot: scalar, image domain, no affine.
+pub fn image_slot(a: Array<'static>) -> Result<Slot<'static>> {
+    Ok(Slot::Image(Image::new(
+        a,
+        None,
+        Kind::Scalar,
+        Domain::Image,
+    )?))
+}
+
+/// `a` held in the plan's float dtype, as an image slot.
+pub fn float_image(a: Array<'static>, plan: &PrecisionPlan) -> Result<Slot<'static>> {
+    image_slot(as_float(a, plan)?)
+}
+
+/// `added` placed in `order` just before `anchor` (at the end when absent) and pushed to `slots`.
+pub fn insert_before(
+    slots: &mut Vec<(String, Slot<'static>)>,
+    order: &mut Vec<String>,
+    anchor: &str,
+    added: impl IntoIterator<Item = (String, Slot<'static>)>,
+) {
+    let at = order
+        .iter()
+        .position(|k| k == anchor)
+        .unwrap_or(order.len());
+    for (n, (k, v)) in added.into_iter().enumerate() {
+        order.insert(at + n, k.clone());
+        slots.push((k, v));
+    }
+}
 
 /// Dataset `key` of a file, at leading-axis index `slice` or whole.
 pub fn selector(slice: Option<i64>, key: &str) -> Selector {
@@ -51,7 +107,10 @@ pub fn read_file<R: Reader>(path: &str) -> Result<Array<'static>> {
     read_selected::<R>(path, &whole)?.ok_or_else(|| Error::Key(format!("{path}: no array")))
 }
 
-fn read_selected<R: Reader>(path: &str, sel: &Selector) -> Result<Option<Array<'static>>> {
+pub(super) fn read_selected<R: Reader>(
+    path: &str,
+    sel: &Selector,
+) -> Result<Option<Array<'static>>> {
     let src = match R::open(Path::new(path), sel) {
         Ok(s) => s,
         Err(Error::Key(_)) => return Ok(None),
@@ -111,9 +170,10 @@ pub enum Missing {
     Note,
 }
 
-/// The linked files of one role that were read, their link positions, and the noted failures.
-pub struct Linked {
-    pub arrays: Vec<Array<'static>>,
+/// The linked files of one role that were read (what `get` returned for each: its array, or what
+/// a reader that places the values itself reports), their link positions, and the noted failures.
+pub struct Linked<A = Array<'static>> {
+    pub arrays: Vec<A>,
     pub positions: Vec<usize>,
     pub n_links: usize,
     pub failures: Vec<String>,
@@ -128,18 +188,19 @@ fn python_name(e: &Error) -> &'static str {
         Error::Unsupported(_) => "NotImplementedError",
         Error::Runtime(_) | Error::Index(_) | Error::Skip(_) => "RuntimeError",
         Error::Overflow(_) => "OverflowError",
+        Error::MklUnavailable(_) => "NativeMklUnavailable",
     }
 }
 
 /// Dataset `key` of every `role` link of `e` through `get` (the read and its held dtype), in
 /// link order. An out-of-range slice always raises; other failures follow `missing`.
-pub fn read_links(
+pub fn read_links<A>(
     e: &Entry,
     role: &str,
     key: &str,
     missing: Missing,
-    get: impl Fn(&str) -> Result<Option<Array<'static>>>,
-) -> Result<Linked> {
+    mut get: impl FnMut(&str) -> Result<Option<A>>,
+) -> Result<Linked<A>> {
     let mut out = Linked {
         arrays: Vec::new(),
         positions: Vec::new(),

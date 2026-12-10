@@ -334,10 +334,12 @@ def test_an_input_the_op_does_not_read_raises():
 
 def test_the_unit_voxel_given_is_the_unknown_voxel():
     # Owners whose result reads the size: b1_transmit's grid is per-FOV without one, flow_voids'
-    # slice defaults to 5 mm, gradwarp_residual's grid is in mm.
+    # slice defaults to 5 mm, gradwarp_residual's grid is in mm, and the SENSE axes' coil maps sit
+    # on the field grid, normalised by the largest half-extent in mm.
     t1 = np.full(X.shape[2:], 800.0, np.float32)
     needs = {"imperfect_inversion": ({"ti_ms": 600.0}, {"qmaps.t1": t1, "qmaps.pd": t1 / 800})}
-    for axis in sorted(VOXEL_AXES - {"b1_transmit", "flow_voids", "gradwarp_residual"}):
+    reads_size = {"b1_transmit", "flow_voids", "gradwarp_residual", "gfactor_noise"}
+    for axis in sorted(VOXEL_AXES - reads_size - {"pi_residual_aliasing"}):
         opts, maps = needs.get(axis, (None, {}))
         np.testing.assert_array_equal(
             degrade(axis, X, 0.7, options=opts, inputs={"voxel_mm": None, **maps}),

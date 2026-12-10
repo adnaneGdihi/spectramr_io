@@ -107,9 +107,7 @@ pub fn pair_dict<'s>(a: &'s str, x: &'s str, b: &'s str, y: &'s str) -> String {
 }
 
 /// `repr(tuple(shape))`.
-pub fn shape(sh: &[usize]) -> String {
-    tuple(&sh.iter().map(|&n| n as f64).collect::<Vec<_>>(), true)
-}
+pub use super::super::core::shape::repr as shape;
 
 /// Python's `str(value)` of a scalar entry (`None`, a string, an int, a float, a bool); `None`
 /// for any other entry, whose text each caller words itself.

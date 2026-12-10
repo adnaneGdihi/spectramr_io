@@ -2,11 +2,19 @@
 //! above 1 MiB (bitwise the same for any thread count).
 //! Items follow `seeding._encode`: int (any size, through `str(int)`) or str; bool is refused.
 
+#[cfg(feature = "parity")]
 use super::super::core::error::Result;
+#[cfg(feature = "parity")]
 use super::super::core::scoped_par;
+#[cfg(feature = "parity")]
+use super::super::rng::Stream;
+#[cfg(feature = "parity")]
 use super::super::rng::stream::end_of as end_check;
-use super::super::rng::{Item, Stream, derive_seed as derive};
-use super::plane::{err, threads_of};
+use super::super::rng::{DrawId, Item, derive_seed as derive};
+use super::plane::err;
+#[cfg(feature = "parity")]
+use super::plane::threads_of;
+#[cfg(feature = "parity")]
 use numpy::{PyArrayDescrMethods, PyReadwriteArrayDyn, PyUntypedArray, PyUntypedArrayMethods};
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
@@ -43,12 +51,16 @@ fn owned(v: &Bound<'_, PyAny>) -> PyResult<Owned> {
     }
 }
 
+#[cfg(feature = "parity")]
 fn stream_of(root: &Bound<'_, PyAny>, name: &str, scope: &[Bound<'_, PyAny>]) -> PyResult<Stream> {
+    Ok(Stream::from_owner_seed(seed_of(root, name, scope)?))
+}
+
+fn seed_of(root: &Bound<'_, PyAny>, name: &str, scope: &[Bound<'_, PyAny>]) -> PyResult<u64> {
     let r = owned(root)?;
     let items = scope.iter().map(owned).collect::<PyResult<Vec<Owned>>>()?;
     let scope: Vec<Item<'_>> = items.iter().map(Owned::item).collect();
-    let seed = derive(r.item(), name, &scope).map_err(err)?;
-    Ok(Stream::from_seed(seed))
+    derive(r.item(), name, &scope).map_err(err)
 }
 
 /// The 63-bit seed `spectramr.core.seeding._hash(root, name, scope_items)` returns.
@@ -59,10 +71,37 @@ fn derive_seed(
     name: &str,
     scope_items: Vec<Bound<'_, PyAny>>,
 ) -> PyResult<u64> {
-    Ok(stream_of(root, name, &scope_items)?.seed())
+    seed_of(root, name, &scope_items)
+}
+
+/// The seed of draw `k` of `op` on `sample` in pass `pass` under `root` (`DrawId::PerDraw`).
+#[pyfunction]
+fn plane_draw_seed(
+    root: &Bound<'_, PyAny>,
+    pass: i64,
+    sample: &str,
+    op: &str,
+    k: &str,
+) -> PyResult<u64> {
+    let r = owned(root)?;
+    let id = DrawId::PerDraw {
+        pass,
+        sample,
+        op,
+        k,
+    };
+    id.seed(r.item()).map_err(err)
+}
+
+/// The root a loader of `role` gives its samples' scopes (`DrawId::Role`).
+#[pyfunction]
+fn plane_role_seed(root: &Bound<'_, PyAny>, role: &str) -> PyResult<u64> {
+    let r = owned(root)?;
+    DrawId::Role { role }.seed(r.item()).map_err(err)
 }
 
 /// Which fill a call asks for.
+#[cfg(feature = "parity")]
 #[derive(Clone, Copy)]
 enum Kind {
     Uniform,
@@ -70,8 +109,10 @@ enum Kind {
 }
 
 /// Draws per piece: a draw is a pure function of its index, so any cut gives the same bytes.
+#[cfg(feature = "parity")]
 const UNIT: usize = 1 << 14;
 
+#[cfg(feature = "parity")]
 fn threads_for<T>(s: &[T]) -> PyResult<usize> {
     if std::mem::size_of_val(s) < scoped_par::PAR_MIN_BYTES {
         Ok(1)
@@ -80,6 +121,7 @@ fn threads_for<T>(s: &[T]) -> PyResult<usize> {
     }
 }
 
+#[cfg(feature = "parity")]
 fn par<T: Send>(
     s: &mut [T],
     start: u64,
@@ -92,6 +134,7 @@ fn par<T: Send>(
     })
 }
 
+#[cfg(feature = "parity")]
 fn fill(
     py: Python<'_>,
     st: Stream,
@@ -131,6 +174,7 @@ fn fill(
 /// Uniform `[0, 1)` draws `start ..` of stream (root, name, scope) into `out` (float32/float64).
 #[pyfunction]
 #[pyo3(signature = (root, name, scope_items, out, start=0))]
+#[cfg(feature = "parity")]
 fn stream_fill_uniform(
     py: Python<'_>,
     root: &Bound<'_, PyAny>,
@@ -151,6 +195,7 @@ fn stream_fill_uniform(
 /// Standard-normal draws `start ..` of stream (root, name, scope) into `out` (float32/float64).
 #[pyfunction]
 #[pyo3(signature = (root, name, scope_items, out, start=0))]
+#[cfg(feature = "parity")]
 fn stream_fill_normal(
     py: Python<'_>,
     root: &Bound<'_, PyAny>,
@@ -170,6 +215,11 @@ fn stream_fill_normal(
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(derive_seed, m)?)?;
+    m.add_function(wrap_pyfunction!(plane_draw_seed, m)?)?;
+    m.add_function(wrap_pyfunction!(plane_role_seed, m)?)?;
+    #[cfg(feature = "parity")]
     m.add_function(wrap_pyfunction!(stream_fill_uniform, m)?)?;
-    m.add_function(wrap_pyfunction!(stream_fill_normal, m)?)
+    #[cfg(feature = "parity")]
+    m.add_function(wrap_pyfunction!(stream_fill_normal, m)?)?;
+    Ok(())
 }

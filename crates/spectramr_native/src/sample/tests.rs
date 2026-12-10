@@ -5,7 +5,7 @@ use super::super::core::error::Error;
 use super::super::core::half::F16;
 use super::super::core::shape::numel;
 use super::array::{Array, HELD, PlaneElem, plane_dtype, supported};
-use super::geometry::{IDENTITY, orientation, shift, spacing};
+use super::geometry::{IDENTITY, orientation, orientation_str, shift, spacing};
 use super::image::{Domain, Image, Kind};
 use super::layout::{
     PeAxis, TensorLayout, channel_stacked_to_complex, channels_first, complex_to_channel_stacked,
@@ -78,6 +78,8 @@ fn geometry_follows_nibabel_on_flips_permutations_and_degenerate_columns() {
     let mut z = IDENTITY;
     z[2][2] = 0.0; // a zero column is dropped
     assert_eq!(orientation(&z).unwrap(), [Some('R'), Some('A'), None]);
+    assert_eq!(orientation_str(&a).unwrap(), "LSA");
+    assert!(matches!(orientation_str(&z), Err(Error::Type(_))));
     let mut nan = IDENTITY;
     nan[0][0] = f64::NAN;
     assert!(orientation(&nan).is_err());
@@ -171,6 +173,24 @@ fn subjects_need_an_image_keep_order_and_check_consistency() {
 }
 
 #[test]
+fn a_named_plan_is_the_plan_of_its_parsed_names() {
+    let named = PrecisionPlan::named("double", Some("torch.float32")).unwrap();
+    assert_eq!(
+        named,
+        PrecisionPlan::new(Mode::Double, Some(DType::F32)).unwrap()
+    );
+    assert_eq!(
+        PrecisionPlan::named("single", None).unwrap(),
+        PrecisionPlan::new(Mode::Single, None).unwrap()
+    );
+    let Err(Error::Value(text)) = PrecisionPlan::named("single", Some("float32")) else {
+        panic!("a compute name without the torch prefix must raise")
+    };
+    assert_eq!(text, "compute dtype \"float32\" is not a torch dtype");
+    assert!(PrecisionPlan::named("quarter", None).is_err());
+}
+
+#[test]
 fn precision_plan_answers_as_the_owner() {
     let half = PrecisionPlan::new(Mode::Half, None).unwrap();
     assert_eq!(
@@ -258,4 +278,29 @@ fn held_set_agrees_with_data_elem_and_plane_dtype() {
         }
     }
     assert!(Array::zeros_of(DType::Bool, &[2]).is_err());
+}
+
+#[test]
+fn the_integer_phase_encode_axis_is_minus_two_for_w_minus_one_for_h_and_nothing_else() {
+    assert_eq!(PeAxis::from_int(-2).unwrap(), PeAxis::W);
+    assert_eq!(PeAxis::from_int(-1).unwrap(), PeAxis::H);
+    for bad in [0, 1, -3, i64::MIN] {
+        let e = PeAxis::from_int(bad).unwrap_err().to_string();
+        assert!(e.contains(&format!("must be -1 or -2, got {bad}")), "{e}");
+    }
+    assert_eq!(PeAxis::from_declared(Some(-1), "x").unwrap(), PeAxis::H);
+    let e = PeAxis::from_declared(None, "M4Raw")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("M4Raw needs phase_encode_axis (-1 or -2), got None"),
+        "{e}"
+    );
+    let e = PeAxis::from_declared(Some(3), "M4Raw")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("M4Raw phase_encode_axis must be -1 or -2, got 3"),
+        "{e}"
+    );
 }

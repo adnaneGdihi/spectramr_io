@@ -21,6 +21,13 @@ use super::{Applied, Ctx};
 
 const AXIS: &str = "chemical_shift_phase";
 
+super::op::opts!(Magnitude ChemicalShiftPhase = "chemical_shift_phase" by chemical_shift_phase {
+    b0_T: f64 = opt(3.0),
+    fat_fraction: f64 = opt(0.1),
+    sigma_ppm: f64 = opt_or_none(3.5),
+    max_te_sweep: f64 = opt(1.0),
+});
+
 /// The `fat_map` input as `B` planes, checked as the owner (its 5-D shapes in the messages).
 fn fat_map(ctx: &Ctx) -> Result<Option<Vec<f32>>> {
     let Some(a) = ctx.inputs.get("fat_map") else {
@@ -52,11 +59,8 @@ fn fat_map(ctx: &Ctx) -> Result<Option<Vec<f32>>> {
     Ok(Some(f))
 }
 
-pub(super) fn chemical_shift_phase(ctx: &Ctx, buf: &mut [f32]) -> Result<Applied> {
-    let b0 = ctx.opt("b0_T", 3.0)?;
-    let ff = ctx.opt("fat_fraction", 0.1)?;
-    let sigma = ctx.opt_or_none("sigma_ppm", 3.5)?;
-    let sweep = ctx.opt("max_te_sweep", 1.0)?;
+fn chemical_shift_phase(o: &ChemicalShiftPhase, ctx: &Ctx, buf: &mut [f32]) -> Result<Applied> {
+    let (b0, ff, sigma, sweep) = (o.b0_T, o.fat_fraction, o.sigma_ppm, o.max_te_sweep);
     if !(b0 > 0.0 && sigma > 0.0) {
         return Err(Error::Value(format!(
             "{AXIS}: b0_T and sigma_ppm must be > 0; got {b0}, {sigma}"
@@ -99,7 +103,10 @@ pub(super) fn chemical_shift_phase(ctx: &Ctx, buf: &mut [f32]) -> Result<Applied
             }
             (None, None) => unreachable!("the draws are read without a map"),
         };
-        gain.extend(f.iter().map(|&f| ((1.0 - f) + f * cs).hypot(f * sn)));
+        gain.extend(
+            f.iter()
+                .map(|&f| crate::kernels::math::Real::hypot((1.0 - f) + f * cs, f * sn)),
+        );
     }
     let c = ctx.shape[1];
     for (i, v) in buf.iter_mut().enumerate() {

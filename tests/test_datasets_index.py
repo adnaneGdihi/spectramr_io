@@ -15,8 +15,8 @@ plane = pytest.importorskip("spectramr.data.plane", exc_type=ImportError)
 
 FAMILY = "universal_fastmri_h5"
 OPTIONS = [
-    ("coil_processing_mode", "none"),
-    ("rss_volume_pairing", "slice_interleave"),
+    ("head.CoilCombineTransform.method", "none"),
+    ("head.CoilCombineTransform.pairing", "slice_interleave"),
     ("precision", "single"),
     ("compute", None),
 ]
@@ -126,7 +126,7 @@ M4RAW_OPTIONS = [
 )
 def test_each_family_refuses_an_unknown_a_missing_and_a_repeated_option(family, options):
     native.DatasetIndex(family, [], options)
-    with pytest.raises(ValueError, match="does not take the option"):
+    with pytest.raises(ValueError, match='no option "bogus"'):
         native.DatasetIndex(family, [], [*options, ("bogus", 1)])
     with pytest.raises(ValueError, match="precision is required"):
         native.DatasetIndex(family, [], [o for o in options if o[0] != "precision"])
