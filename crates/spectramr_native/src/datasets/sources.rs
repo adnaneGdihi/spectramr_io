@@ -76,14 +76,12 @@ sources! {
         head f::ISMRMRD_HEAD;
     "synthetic" => One(build::<super::synthetic::Synthetic>), s::SYNTHETIC, NOTHING_PLANNED;
     "fmri_volume" => One(build::<super::fmri_volume::FmriVolume>), f::FMRI_VOLUME,
-        Some(&super::planned::CORTICAL_SURFACE),
-        head f::FMRI_VOLUME_HEAD;
+        Some(&super::planned::CORTICAL_SURFACE), head f::FMRI_VOLUME_HEAD;
     "cine" => One(build::<super::cine::Cine>), f::CINE, NOTHING_PLANNED;
     "unpaired_domain" => One(build::<super::unpaired::Unpaired>), f::UNPAIRED_DOMAIN,
         Some(&super::planned::UNPAIRED_DOMAIN);
     "quantitative" => One(build::<super::quantitative::Quantitative>), f::QUANTITATIVE,
-        NOTHING_PLANNED,
-        head f::QUANTITATIVE_HEAD;
+        NOTHING_PLANNED, head f::QUANTITATIVE_HEAD;
     "preprocessed" => One(build::<super::preprocessed::Preprocessed>), f::PREPROCESSED,
         NOTHING_PLANNED;
     "meta_eval_clean_refs" => One(build::<super::clean_refs::CleanRefs>),
