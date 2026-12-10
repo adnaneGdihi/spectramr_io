@@ -137,8 +137,9 @@ fn planted_one_rounding_differences_turn_the_comparison_red() {
     let x = data::<f32>(2 * pre * post);
     let mut got = vec![0f32; x.len()];
     log_rescale(&x, &mut got, pre, post, 1e-8, None, 1).unwrap();
-    // Each plant changes one rounding: the magnitude without `eps`, or the factor as a reciprocal.
-    for (no_eps, recip) in [(true, false), (false, true)] {
+    // Each plant changes one rounding: the magnitude without `eps`, or the factor as a reciprocal;
+    // the unplanted control must match.
+    for (no_eps, recip) in [(false, false), (true, false), (false, true)] {
         let mut planted = vec![0f32; x.len()];
         for (g, o) in planted.chunks_exact_mut(2 * post).enumerate() {
             let s = &x[g * 2 * post..(g + 1) * 2 * post];
@@ -146,19 +147,15 @@ fn planted_one_rounding_differences_turn_the_comparison_red() {
                 let (re, im) = (s[j], s[post + j]);
                 let m = (re * re + im * im + if no_eps { 0.0 } else { 1e-8 }).sqrt();
                 let d = m.max(1e-8);
-                let k = if recip {
-                    m.ln_1p() * (1.0 / d)
-                } else {
-                    m.ln_1p() / d
-                };
+                let f = <f32 as Real>::ln_1p(m);
+                let k = if recip { f * (1.0 / d) } else { f / d };
                 o[j] = re * k;
                 o[post + j] = im * k;
             }
         }
-        assert!(
-            same_bits(&got, &planted).is_some(),
-            "plant {no_eps} {recip}"
-        );
+        let planted_any = no_eps || recip;
+        let differs = same_bits(&got, &planted).is_some();
+        assert_eq!(differs, planted_any, "plant {no_eps} {recip}");
     }
     let mut ulp = got.clone();
     ulp[x.len() - 1] = f32::from_bits(ulp[x.len() - 1].to_bits() + 1);
