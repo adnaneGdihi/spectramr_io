@@ -7,8 +7,8 @@ use super::heads::{Fixed, Head};
 use super::options::{COMPUTE, MAYBE_INT, PRECISION, opt, req};
 
 /// fastMRI's coil processing: `CoilCombineTransform` at its head mount (data-layer ruling,
-/// section 6), at the dataset's precision plan; the mode, its axes and the RSS pairing arrive per
-/// arm as `head.CoilCombineTransform.*`.
+/// section 6), at the dataset's precision plan, on k-space unless the item holds `image`; the
+/// mode, its axes and the RSS pairing arrive per arm as `head.CoilCombineTransform.*`.
 pub const UNIVERSAL_FASTMRI_H5_HEAD: &[Head] = &[Head {
     stage: "CoilCombineTransform",
     options: &[("precision_mode", "precision"), ("compute", "compute")],
@@ -17,6 +17,7 @@ pub const UNIVERSAL_FASTMRI_H5_HEAD: &[Head] = &[Head {
             "keys",
             Fixed::Texts(&["kspace", "image", "input", "target"]),
         ),
+        ("served", Fixed::Text("by_image_key")),
         ("image_key", Fixed::Text("image")),
         ("real_input", Fixed::Text("odd_channels_are_magnitudes")),
         ("mount", Fixed::Text("head")),
@@ -78,16 +79,16 @@ pub const CINE: Spec = Spec {
 /// The field `bart_kspace` stamps for `DoubleAngleB1`: `[flip count, flip channel stride]`.
 pub const BART_FLIP_LAYOUT: &str = "bart_flip_layout";
 
-/// `BartKspaceDataset`'s Cartesian recon: the coil stage's raw image-domain RSS of `input`
-/// `(coil, H, W, L)` (kept uncast, so the B1 map reads the recon's precision), the `L` leading
-/// roles moved to channels, then the double-angle B1 map from flips 0 and 1.
+/// `BartKspaceDataset`'s Cartesian recon: the coil stage's raw image-domain RSS of the k-space
+/// `input` `(coil, H, W, L)` (kept uncast, so the B1 map reads the recon's precision), the `L`
+/// leading roles moved to channels, then the double-angle B1 map from flips 0 and 1.
 pub const BART_KSPACE_HEAD: &[Head] = &[
     Head {
         stage: "CoilCombineTransform",
         options: &[("precision_mode", "precision"), ("compute", "compute")],
         fixed: &[
             ("keys", Fixed::Texts(&["input"])),
-            ("image_key", Fixed::Text("image")),
+            ("served", Fixed::Text("kspace")),
             ("real_input", Fixed::Text("odd_channels_are_magnitudes")),
             ("mount", Fixed::Text("head")),
             ("precision", Fixed::Text("plan")),
@@ -162,7 +163,7 @@ pub const ISMRMRD_HEAD: &[Head] = &[
         options: &[("precision_mode", "precision"), ("compute", "compute")],
         fixed: &[
             ("keys", Fixed::Texts(&["input", "target"])),
-            ("image_key", Fixed::Text("input")),
+            ("served", Fixed::Text("image")),
             ("real_input", Fixed::Text("odd_channels_are_magnitudes")),
             ("mount", Fixed::Text("head")),
             ("precision", Fixed::Text("plan")),

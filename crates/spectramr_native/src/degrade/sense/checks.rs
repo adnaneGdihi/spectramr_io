@@ -3,24 +3,11 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::meta::Meta;
+use super::super::super::core::shape::repr as tuple;
 use super::super::super::kernels::linalg::C64;
 use super::super::super::kernels::linalg::inv::invert;
 use super::super::inputs::Input;
 use super::super::op_read::{debug, retired_repr};
-
-fn tuple(shape: &[usize]) -> String {
-    match shape {
-        [one] => format!("({one},)"),
-        _ => format!(
-            "({})",
-            shape
-                .iter()
-                .map(usize::to_string)
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-    }
-}
 
 fn whole(r: &Meta, what: &str) -> Result<usize> {
     let v = match r {

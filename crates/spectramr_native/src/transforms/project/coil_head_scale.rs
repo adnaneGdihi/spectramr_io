@@ -27,7 +27,7 @@ use super::super::super::sample::cast_held::as_float;
 use super::super::super::sample::precision::PrecisionPlan;
 use super::super::super::sample::subject::{Entry, Meta};
 use super::super::super::sample::{Array, Subject};
-use super::coil_head::{HeadMode, complex_rss, dims, one, put};
+use super::coil_head::{HeadMode, complex_rss, dims, one, owned_vec, put};
 use num_complex::Complex;
 
 fn value(text: String) -> Refusal {
@@ -69,13 +69,18 @@ fn take(s: &mut Subject<'_>, name: &str, n: usize) -> Result<Vec<f64>> {
     }
 }
 
-fn scaled<T>(a: &Array<'_>, image: bool, by: &[f64], plan: &PrecisionPlan) -> Result<Array<'static>>
+fn scaled<T>(
+    a: Array<'static>,
+    image: bool,
+    by: &[f64],
+    plan: &PrecisionPlan,
+) -> Result<Array<'static>>
 where
     T: FftReal + Real + PlaneElem,
     Complex<T>: Elem<R = T> + PlaneElem,
 {
-    let s = dims(a)?;
-    let mut r = complex_rss(a.view::<Complex<T>>()?, s, image)?;
+    let s = dims(&a)?;
+    let mut r = complex_rss(owned_vec::<Complex<T>>(a)?, s, image)?;
     for d in by {
         let d = <T as Real>::from_f64(*d);
         r.iter_mut().for_each(|v| *v = *v / d);
@@ -100,16 +105,17 @@ pub fn apply(
             continue;
         }
         let mine: Vec<f64> = by.iter().map(|v| v[i]).collect();
-        let a = s.image(key)?.data();
-        let out = match a.dtype() {
+        let dt = s.image(key)?.data().dtype();
+        if !matches!(dt, DType::C64 | DType::C128) {
+            return Err(Error::Value(format!(
+                "CoilCombineTransform divisors scale a complex key's RSS; {key:?} is {}",
+                dt.name()
+            )));
+        }
+        let a = s.image_mut(key)?.take_data()?.into_owned();
+        let out = match dt {
             DType::C64 => scaled::<f32>(a, image, &mine, plan)?,
-            DType::C128 => scaled::<f64>(a, image, &mine, plan)?,
-            d => {
-                return Err(Error::Value(format!(
-                    "CoilCombineTransform divisors scale a complex key's RSS; {key:?} is {}",
-                    d.name()
-                )));
-            }
+            _ => scaled::<f64>(a, image, &mine, plan)?,
         };
         put(s, key, out)?;
     }

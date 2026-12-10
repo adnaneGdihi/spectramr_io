@@ -31,7 +31,7 @@ fn options(method: &str, precision: &str, divisors: &[&str]) -> Vec<(String, Met
         ("pairing", s("slice_interleave")),
         ("mount", s("head")),
         ("precision", s("plan")),
-        ("image_key", s("image")),
+        ("served", s("kspace")),
         ("precision_mode", s(precision)),
         ("compute", Meta::None),
     ];
