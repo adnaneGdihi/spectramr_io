@@ -336,7 +336,10 @@ where
     let n = reps.loaded.len();
     let sw = win.shape()[0] / n;
     let z = win.view::<Complex<T>>()?;
-    let volumes: Vec<Vec<Complex<T>>> = z.chunks((sw * c * h * w).max(1)).map(<[_]>::to_vec).collect();
+    let volumes: Vec<Vec<Complex<T>>> = z
+        .chunks((sw * c * h * w).max(1))
+        .map(<[_]>::to_vec)
+        .collect();
     group_shifts(&volumes, [sw, c, h, w], threads)
 }
 

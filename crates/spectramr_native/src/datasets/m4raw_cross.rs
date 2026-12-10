@@ -196,14 +196,23 @@ where
         }
     };
     put(LOO, Slot::Meta(Meta::Str(loo.into())));
-    put(ORDER, Slot::Meta(Meta::List((0..n as i64).map(Meta::Int).collect())));
+    put(
+        ORDER,
+        Slot::Meta(Meta::List((0..n as i64).map(Meta::Int).collect())),
+    );
     put(CONTEXT, Slot::Meta(Meta::Str(context)));
     let stacked = Array::owned(&[n * s4[0], c, s4[2], s4[3]], stack)?;
     slots.push((p.to_owned(), image_slot(stacked)?));
     Ok((s4, coil_axis))
 }
 
-fn pair<T>(idx: usize, e: &Entry, m: &M4Raw, layout: Layout, first: (Linked, String)) -> Result<Item>
+fn pair<T>(
+    idx: usize,
+    e: &Entry,
+    m: &M4Raw,
+    layout: Layout,
+    first: (Linked, String),
+) -> Result<Item>
 where
     T: Real + PlaneElem,
     Complex<T>: PlaneElem,
@@ -239,7 +248,10 @@ where
     stamp(&mut slots, &mut order, &e.meta);
     if matches!(layout, Layout::Stacked { .. }) {
         let at = order.iter().position(|k| k == "slice_index");
-        order.insert(at.unwrap_or(order.len()), "federated_target_channel_start".into());
+        order.insert(
+            at.unwrap_or(order.len()),
+            "federated_target_channel_start".into(),
+        );
     }
     Ok(Item {
         subject: Subject::new(slots)?,

@@ -48,7 +48,9 @@ impl StageSpec for RepetitionLayout {
         if !private(&combine) {
             return Err(Refusal::owner(
                 Class::Value,
-                format!("{STAGE} combine {combine:?} must be a private stamp (a leading underscore)"),
+                format!(
+                    "{STAGE} combine {combine:?} must be a private stamp (a leading underscore)"
+                ),
             ));
         }
         let compute = match a.optional("compute")? {
@@ -56,9 +58,13 @@ impl StageSpec for RepetitionLayout {
             Some(Meta::Str(n)) => Some(n.as_str()),
             Some(_) => return Err(a.wrong_value("compute")),
         };
-        let plan = PrecisionPlan::named(a.text("precision_mode")?, compute)
-            .map_err(Refusal::of_error)?;
-        Ok(RepetitionLayout { keys, combine, plan })
+        let plan =
+            PrecisionPlan::named(a.text("precision_mode")?, compute).map_err(Refusal::of_error)?;
+        Ok(RepetitionLayout {
+            keys,
+            combine,
+            plan,
+        })
     }
 }
 
@@ -67,7 +73,10 @@ where
     Complex<T>: PlaneElem,
 {
     let [s, c, h, w] = s4;
-    Array::owned(&[2 * c, h, w, s], reps_stacked(x.view::<Complex<T>>()?, s4)?)
+    Array::owned(
+        &[2 * c, h, w, s],
+        reps_stacked(x.view::<Complex<T>>()?, s4)?,
+    )
 }
 
 impl Stage for RepetitionLayout {
@@ -82,14 +91,28 @@ impl Stage for RepetitionLayout {
             let x = s.image(k)?.data();
             let s4 = match x.shape() {
                 &[a, b, c, d] => [a, b, c, d],
-                sh => return Err(Error::Value(format!("{STAGE}: {k:?} must be (S, C, H, W), got {sh:?}"))),
+                sh => {
+                    return Err(Error::Value(format!(
+                        "{STAGE}: {k:?} must be (S, C, H, W), got {sh:?}"
+                    )));
+                }
             };
             let out = match x.dtype() {
                 DType::C64 => laid_out::<f32>(x, s4)?,
                 DType::C128 => laid_out::<f64>(x, s4)?,
-                d => return Err(Error::Value(format!("{STAGE}: {k:?} must be complex, got {}", d.name()))),
+                d => {
+                    return Err(Error::Value(format!(
+                        "{STAGE}: {k:?} must be complex, got {}",
+                        d.name()
+                    )));
+                }
             };
-            let im = Image::new(as_float(out, &self.plan)?, None, Kind::Scalar, Domain::Image)?;
+            let im = Image::new(
+                as_float(out, &self.plan)?,
+                None,
+                Kind::Scalar,
+                Domain::Image,
+            )?;
             s.insert(k.clone(), Entry::Image(im));
         }
         Ok(())

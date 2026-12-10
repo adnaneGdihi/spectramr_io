@@ -14,7 +14,7 @@
 
 use super::heads::{Fixed, Head};
 use super::specs_m4raw::{
-    CONTRASTS, COIL_SPLIT, NEX_ROOT, PAIR_COMBINE, REP_INPUTS, REP_SHIFTS, REP_TARGETS, SIDES,
+    COIL_SPLIT, CONTRASTS, NEX_ROOT, PAIR_COMBINE, REP_INPUTS, REP_SHIFTS, REP_TARGETS, SIDES,
     SIGMA_ROOT, VIEW_PAIR,
 };
 
@@ -76,7 +76,10 @@ pub const M4RAW_GROUP_HEADS: &[Head] = &[
     },
     rep_head!(
         "RepetitionRegister",
-        &[("source", "nex_shifts"), ("registration", "nex_registration")],
+        &[
+            ("source", "nex_shifts"),
+            ("registration", "nex_registration")
+        ],
         &[
             ("mode", Fixed::Text("onto_input_kspace")),
             ("groups", Fixed::Texts(&SIDES)),
@@ -89,7 +92,10 @@ pub const M4RAW_GROUP_HEADS: &[Head] = &[
     ),
     rep_head!(
         "FederatedPair",
-        &[("layout", "source_layout"), ("stacked_combine", "stacked_combine")],
+        &[
+            ("layout", "source_layout"),
+            ("stacked_combine", "stacked_combine")
+        ],
         &[
             ("sides", Fixed::Texts(&SIDES)),
             ("combine", Fixed::Text(PAIR_COMBINE)),

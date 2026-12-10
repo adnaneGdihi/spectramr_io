@@ -52,7 +52,10 @@ impl StageSpec for RepetitionTarget {
         let mode = match a.optional("target_mode")? {
             None => None,
             Some(Meta::Str(t)) => Some(TargetMode::parse(t).ok_or_else(|| {
-                Refusal::owner(Class::Value, format!("{STAGE} target_mode={t:?} is not a NEX target"))
+                Refusal::owner(
+                    Class::Value,
+                    format!("{STAGE} target_mode={t:?} is not a NEX target"),
+                )
             })?),
             Some(_) => return Err(a.wrong_value("target_mode")),
         };
@@ -77,7 +80,12 @@ fn decision(s: &mut Subject<'_>, p: &str) -> Result<Option<bool>> {
 }
 
 fn image(a: Array<'static>) -> Result<Entry<'static>> {
-    Ok(Entry::Image(Image::new(a, None, Kind::Scalar, Domain::Image)?))
+    Ok(Entry::Image(Image::new(
+        a,
+        None,
+        Kind::Scalar,
+        Domain::Image,
+    )?))
 }
 
 /// The input and target `(S, C, H, W)` of `z` `(N S, C, H, W)` in load order.

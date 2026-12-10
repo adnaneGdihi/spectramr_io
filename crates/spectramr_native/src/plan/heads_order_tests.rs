@@ -27,7 +27,11 @@ fn item(order: &[&str], private: &[&str]) -> Item {
     let a = Array::owned(&[1, 2, 2, 1], vec![0.0f32; 4]).unwrap();
     let image = Image::new(a, None, Kind::Scalar, Domain::Image).unwrap();
     let mut slots = vec![("input".to_owned(), Entry::Image(image))];
-    slots.extend(private.iter().map(|k| ((*k).to_owned(), Entry::Meta(Meta::Int(0)))));
+    slots.extend(
+        private
+            .iter()
+            .map(|k| ((*k).to_owned(), Entry::Meta(Meta::Int(0)))),
+    );
     Item {
         subject: Subject::new(slots).unwrap(),
         links: Vec::new(),
@@ -39,13 +43,19 @@ fn item(order: &[&str], private: &[&str]) -> Item {
 
 fn applied(stages: Vec<&'static str>, mut it: Item) -> std::result::Result<Item, String> {
     let heads = Heads::of(vec![Box::new(Adds(stages))]);
-    heads.apply(&mut it, &Err(Missing::Scope)).map_err(|e| e.to_string())?;
+    heads
+        .apply(&mut it, &Err(Missing::Scope))
+        .map_err(|e| e.to_string())?;
     Ok(it)
 }
 
 #[test]
 fn a_reserved_key_keeps_its_slot_and_an_unreserved_one_joins_the_end() {
-    let it = applied(vec!["late", "target"], item(&["input", "target", "slice_index"], &[])).unwrap();
+    let it = applied(
+        vec!["late", "target"],
+        item(&["input", "target", "slice_index"], &[]),
+    )
+    .unwrap();
     assert_eq!(it.order, ["input", "target", "slice_index", "late"]);
 }
 
@@ -56,16 +66,30 @@ fn a_private_key_no_stage_consumed_raises() {
     let err = applied(vec![], item(&["input"], &["_served_unconsumed"])).unwrap_err();
     assert!(err.contains("\"_served_unconsumed\""), "{err}");
     let mut headless = item(&["input"], &["_stray"]);
-    let err = Heads::of(Vec::new()).apply(&mut headless, &Err(Missing::Scope)).unwrap_err();
+    let err = Heads::of(Vec::new())
+        .apply(&mut headless, &Err(Missing::Scope))
+        .unwrap_err();
     assert!(err.to_string().contains("\"_stray\""), "{err}");
 }
 
 #[test]
 fn a_private_key_the_source_orders_is_served() {
-    let it = applied(vec![], item(&["input", "_grid_override"], &["_grid_override"])).unwrap();
+    let it = applied(
+        vec![],
+        item(&["input", "_grid_override"], &["_grid_override"]),
+    )
+    .unwrap();
     assert_eq!(it.order, ["input", "_grid_override"]);
     let mut headless = item(&["input"], &[]);
-    headless.subject.insert("extra".into(), Entry::Meta(Meta::Int(2)));
-    Heads::of(Vec::new()).apply(&mut headless, &Err(Missing::Scope)).unwrap();
-    assert_eq!(headless.order, ["input"], "a source without heads keeps its own order");
+    headless
+        .subject
+        .insert("extra".into(), Entry::Meta(Meta::Int(2)));
+    Heads::of(Vec::new())
+        .apply(&mut headless, &Err(Missing::Scope))
+        .unwrap();
+    assert_eq!(
+        headless.order,
+        ["input"],
+        "a source without heads keeps its own order"
+    );
 }

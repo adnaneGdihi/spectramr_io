@@ -50,7 +50,9 @@ fn refused(t: String) -> Refusal {
 fn private_text(a: &Args<'_>, k: &'static str) -> std::result::Result<String, Refusal> {
     let v = a.text(k)?.to_owned();
     if !private(&v) {
-        return Err(refused(format!("{STAGE} {k} {v:?} must be a private key (a leading underscore)")));
+        return Err(refused(format!(
+            "{STAGE} {k} {v:?} must be a private key (a leading underscore)"
+        )));
     }
     Ok(v)
 }
@@ -84,14 +86,20 @@ impl StageSpec for FederatedPair {
             Some(_) => return Err(a.wrong_value("layout")),
         };
         if per_contrast && !matches!(layout, Some(Layout::Stacked { .. })) {
-            return Err(refused(format!("{STAGE} stacked_combine is the 'stacked' layout's")));
+            return Err(refused(format!(
+                "{STAGE} stacked_combine is the 'stacked' layout's"
+            )));
         }
         let sides: Vec<&str> = a.texts("sides")?;
         let [src, tgt] = sides[..] else {
-            return Err(refused(format!("{STAGE} sides are two group prefixes, source then target")));
+            return Err(refused(format!(
+                "{STAGE} sides are two group prefixes, source then target"
+            )));
         };
         if !private(src) || !private(tgt) || src == tgt {
-            return Err(refused(format!("{STAGE} sides must be two private prefixes, got {sides:?}")));
+            return Err(refused(format!(
+                "{STAGE} sides must be two private prefixes, got {sides:?}"
+            )));
         }
         Ok(FederatedPair {
             layout,
@@ -131,42 +139,66 @@ fn cat(a: &Array<'_>, b: &Array<'_>, sa: [usize; 4], cb: usize) -> Result<Array<
 fn take(s: &mut Subject<'_>, k: &str) -> Result<Array<'static>> {
     match s.remove(k) {
         Ok(Entry::Image(im)) => Ok(im.into_data().into_owned()),
-        _ => Err(Error::Value(format!("{STAGE}: {k:?} must be a served image"))),
+        _ => Err(Error::Value(format!(
+            "{STAGE}: {k:?} must be a served image"
+        ))),
     }
 }
 
 fn shape4(a: &Array<'_>, k: &str) -> Result<[usize; 4]> {
     match a.shape() {
         &[s, c, h, w] => Ok([s, c, h, w]),
-        sh => Err(Error::Value(format!("{STAGE}: {k:?} must be (S, C, H, W), got {sh:?}"))),
+        sh => Err(Error::Value(format!(
+            "{STAGE}: {k:?} must be (S, C, H, W), got {sh:?}"
+        ))),
     }
 }
 
 fn put(s: &mut Subject<'_>, k: &str, a: Array<'static>) -> Result<()> {
-    s.insert(k.to_owned(), Entry::Image(Image::new(a, None, Kind::Scalar, Domain::Image)?));
+    s.insert(
+        k.to_owned(),
+        Entry::Image(Image::new(a, None, Kind::Scalar, Domain::Image)?),
+    );
     Ok(())
 }
 
 impl Stage for FederatedPair {
     fn apply(&self, s: &mut Subject<'_>, _ctx: &mut StageCtx) -> Result<()> {
         let [src, tgt] = &self.sides;
-        let keys = [key(src, INPUT), key(src, TARGET), key(tgt, INPUT), key(tgt, TARGET)];
+        let keys = [
+            key(src, INPUT),
+            key(src, TARGET),
+            key(tgt, INPUT),
+            key(tgt, TARGET),
+        ];
         if !keys.iter().any(|k| s.contains(k)) {
             return Ok(());
         }
         let Some(layout) = self.layout else {
-            return Err(Error::Value(format!("{STAGE}: a pair was served and no layout was given")));
+            return Err(Error::Value(format!(
+                "{STAGE}: a pair was served and no layout was given"
+            )));
         };
         let combine = match s.get(&self.combine) {
             Some(Entry::Meta(Meta::Bool(b))) => *b,
-            _ => return Err(Error::Value(format!("{STAGE}: {:?} must be a bool stamp", self.combine))),
+            _ => {
+                return Err(Error::Value(format!(
+                    "{STAGE}: {:?} must be a bool stamp",
+                    self.combine
+                )));
+            }
         };
         if !keys.iter().all(|k| s.contains(k)) {
-            return Err(Error::Value(format!("{STAGE}: a pair needs all of {keys:?}")));
+            return Err(Error::Value(format!(
+                "{STAGE}: a pair needs all of {keys:?}"
+            )));
         }
         // Each public key lands before the last private image leaves: a subject keeps one image.
         let (src_in, src_t) = (take(s, &keys[0])?, take(s, &keys[1])?);
-        let (ss, ts) = (shape4(&src_in, &keys[0])?, shape4(s.image(&keys[2])?.data(), &keys[2])?);
+        let (ss, ts) = (
+            shape4(&src_in, &keys[0])?,
+            shape4(s.image(&keys[2])?.data(), &keys[2])?,
+        );
         match layout {
             Layout::Stacked { per_contrast } => {
                 if (ss[0], ss[2], ss[3]) != (ts[0], ts[2], ts[3]) {
@@ -181,7 +213,10 @@ impl Stage for FederatedPair {
                 put(s, "target", cat(&src_t, &tgt_t, ss, ts[1])?)?;
                 let channels = if combine { 2 } else { (ss[1] + ts[1]) as i64 };
                 let start = if per_contrast { 1 } else { channels };
-                s.insert("federated_target_channel_start".into(), Entry::Meta(Meta::Int(start)));
+                s.insert(
+                    "federated_target_channel_start".into(),
+                    Entry::Meta(Meta::Int(start)),
+                );
                 if combine {
                     s.insert(self.split.clone(), Entry::Meta(Meta::Int(ss[1] as i64)));
                 }

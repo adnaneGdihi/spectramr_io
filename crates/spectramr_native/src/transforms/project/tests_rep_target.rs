@@ -26,11 +26,16 @@ fn built<S: StageSpec>(given: Vec<(&str, Meta)>) -> S {
 }
 
 fn target(mode: &str) -> RepetitionTarget {
-    built(vec![("groups", texts(&["_g"])), ("target_mode", Meta::Str(mode.into()))])
+    built(vec![
+        ("groups", texts(&["_g"])),
+        ("target_mode", Meta::Str(mode.into())),
+    ])
 }
 
 fn image(n: usize) -> Entry<'static> {
-    let v: Vec<Complex<f32>> = (0..n * 2 * 2 * 3).map(|i| Complex::new(i as f32, 1.0)).collect();
+    let v: Vec<Complex<f32>> = (0..n * 2 * 2 * 3)
+        .map(|i| Complex::new(i as f32, 1.0))
+        .collect();
     let a = Array::owned(&[n * 2, 1, 2, 3], v).unwrap();
     Entry::Image(Image::new(a, None, Kind::Scalar, Domain::Image).unwrap())
 }
@@ -39,8 +44,14 @@ fn image(n: usize) -> Entry<'static> {
 fn group(n: usize, loo: Option<&str>) -> Subject<'static> {
     let mut e = vec![
         ("_g".to_owned(), image(n)),
-        ("_g_order".to_owned(), Entry::Meta(Meta::List((0..n as i64).map(Meta::Int).collect()))),
-        ("_g_context".to_owned(), Entry::Meta(Meta::Str("idx=0 target=g".into()))),
+        (
+            "_g_order".to_owned(),
+            Entry::Meta(Meta::List((0..n as i64).map(Meta::Int).collect())),
+        ),
+        (
+            "_g_context".to_owned(),
+            Entry::Meta(Meta::Str("idx=0 target=g".into())),
+        ),
     ];
     if let Some(l) = loo {
         e.push(("_g_loo".to_owned(), Entry::Meta(Meta::Str(l.into()))));
@@ -49,7 +60,8 @@ fn group(n: usize, loo: Option<&str>) -> Subject<'static> {
 }
 
 fn run(st: &dyn Stage, s: &mut Subject<'static>) -> Result<(), String> {
-    st.apply(s, &mut StageCtx::new(Err(Missing::Scope), 0, 1)).map_err(|e| e.to_string())
+    st.apply(s, &mut StageCtx::new(Err(Missing::Scope), 0, 1))
+        .map_err(|e| e.to_string())
 }
 
 #[test]
@@ -57,14 +69,26 @@ fn the_decision_is_the_stamps_alone() {
     let mut s = group(3, Some("input"));
     run(&target("phase_aligned_mean"), &mut s).unwrap();
     let bytes = |k: &str| s.image(k).unwrap().data().bytes().to_vec();
-    assert_eq!(bytes("_g_input"), bytes("_g_target"), "'input' serves the input as the target");
+    assert_eq!(
+        bytes("_g_input"),
+        bytes("_g_target"),
+        "'input' serves the input as the target"
+    );
     let keys: Vec<&str> = s.keys().collect();
-    assert_eq!(keys, ["_g_input", "_g_target"], "the stack and its stamps are consumed");
+    assert_eq!(
+        keys,
+        ["_g_input", "_g_target"],
+        "the stack and its stamps are consumed"
+    );
     let (mut inc, mut exc) = (group(3, Some("include")), group(3, Some("exclude")));
     run(&target("complex_mean"), &mut inc).unwrap();
     run(&target("complex_mean"), &mut exc).unwrap();
     let t = |s: &Subject<'_>| s.image("_g_target").unwrap().data().bytes().to_vec();
-    assert_ne!(t(&inc), t(&exc), "the stamp decides whether the input is kept");
+    assert_ne!(
+        t(&inc),
+        t(&exc),
+        "the stamp decides whether the input is kept"
+    );
 }
 
 #[test]
@@ -73,10 +97,26 @@ fn a_missing_unknown_or_contradicted_decision_raises() {
         let err = run(&target(mode), &mut s).expect_err("must raise");
         assert!(err.contains(want), "{err:?} lacks {want:?}");
     };
-    raises("complex_mean", group(3, None), "served without its target decision \"_g_loo\"");
-    raises("complex_mean", group(3, Some("maybe")), "must be 'input', 'include' or 'exclude'");
-    raises("phase_aligned_mean", group(2, Some("exclude")), "contradicts the 2 served repetitions");
-    raises("rep_pair", group(3, Some("include")), "rep_pair always leaves the input out");
+    raises(
+        "complex_mean",
+        group(3, None),
+        "served without its target decision \"_g_loo\"",
+    );
+    raises(
+        "complex_mean",
+        group(3, Some("maybe")),
+        "must be 'input', 'include' or 'exclude'",
+    );
+    raises(
+        "phase_aligned_mean",
+        group(2, Some("exclude")),
+        "contradicts the 2 served repetitions",
+    );
+    raises(
+        "rep_pair",
+        group(3, Some("include")),
+        "rep_pair always leaves the input out",
+    );
     let mut orphan = group(3, Some("include"));
     orphan.insert("_h_loo".into(), Entry::Meta(Meta::Str("include".into())));
     let two: RepetitionTarget = built(vec![
@@ -84,7 +124,10 @@ fn a_missing_unknown_or_contradicted_decision_raises() {
         ("target_mode", Meta::Str("complex_mean".into())),
     ]);
     let err = run(&two, &mut orphan).unwrap_err();
-    assert!(err.contains("\"_h_loo\" was served without its group \"_h\""), "{err}");
+    assert!(
+        err.contains("\"_h_loo\" was served without its group \"_h\""),
+        "{err}"
+    );
 }
 
 #[test]

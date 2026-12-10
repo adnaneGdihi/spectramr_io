@@ -94,8 +94,12 @@ pub fn take_tokens(s: &mut Subject<'_>, p: &str, n: usize) -> Result<Vec<Option<
 }
 
 /// The window volumes of `n` repetitions: `(window, [S_w, C, H, W])`.
-fn volumes<T>(z: &[Complex<T>], n: usize, [s, c, h, w]: [usize; 4], win: std::ops::Range<usize>)
--> (Vec<Vec<Complex<T>>>, [usize; 4])
+fn volumes<T>(
+    z: &[Complex<T>],
+    n: usize,
+    [s, c, h, w]: [usize; 4],
+    win: std::ops::Range<usize>,
+) -> (Vec<Vec<Complex<T>>>, [usize; 4])
 where
     Complex<T>: Copy,
 {
@@ -106,7 +110,12 @@ where
     (v, [win.len(), c, h, w])
 }
 
-fn estimate_as<T>(stack: &[Complex<T>], win: Option<&[Complex<T>]>, n: usize, s4: [usize; 4]) -> Result<Vec<(f64, f64)>>
+fn estimate_as<T>(
+    stack: &[Complex<T>],
+    win: Option<&[Complex<T>]>,
+    n: usize,
+    s4: [usize; 4],
+) -> Result<Vec<(f64, f64)>>
 where
     T: FftReal + Real,
     Complex<T>: PlaneElem,
@@ -156,7 +165,12 @@ pub fn take_window<'a>(s: &mut Subject<'a>, p: &str, dt: DType) -> Result<Option
 
 /// The group's shifts in load order, estimated on the window: `win`, else cut from `stack`
 /// `(N S, C, H, W)`, `s4` one repetition's `(S, C, H, W)`.
-pub fn estimate(stack: &Array<'_>, win: Option<&Array<'_>>, n: usize, s4: [usize; 4]) -> Result<Vec<(f64, f64)>> {
+pub fn estimate(
+    stack: &Array<'_>,
+    win: Option<&Array<'_>>,
+    n: usize,
+    s4: [usize; 4],
+) -> Result<Vec<(f64, f64)>> {
     match stack.dtype() {
         DType::C64 => estimate_as::<f32>(stack.view()?, win.map(|a| a.view()).transpose()?, n, s4),
         _ => estimate_as::<f64>(stack.view()?, win.map(|a| a.view()).transpose()?, n, s4),

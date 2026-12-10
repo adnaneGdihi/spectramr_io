@@ -17,15 +17,36 @@ fn shifts(seed: f64) -> Result<Vec<(f64, f64)>> {
 #[test]
 fn estimates_once_per_group_and_route_and_again_for_a_rewritten_file() {
     let m = ShiftMemo::default();
-    let a = m.get_or(false, tok(&["1:1", "1:2"]), || shifts(0.5)).unwrap();
-    let b = m.get_or(false, tok(&["1:1", "1:2"]), || shifts(9.0)).unwrap();
-    assert_eq!((a.clone(), m.estimates()), (b, 1), "a kept estimate is served again");
-    m.get_or(true, tok(&["1:1", "1:2"]), || shifts(0.5)).unwrap();
+    let a = m
+        .get_or(false, tok(&["1:1", "1:2"]), || shifts(0.5))
+        .unwrap();
+    let b = m
+        .get_or(false, tok(&["1:1", "1:2"]), || shifts(9.0))
+        .unwrap();
+    assert_eq!(
+        (a.clone(), m.estimates()),
+        (b, 1),
+        "a kept estimate is served again"
+    );
+    m.get_or(true, tok(&["1:1", "1:2"]), || shifts(0.5))
+        .unwrap();
     assert_eq!(m.estimates(), 2, "the slice route is its own key");
-    let c = m.get_or(false, tok(&["1:1", "1:3"]), || shifts(2.0)).unwrap();
-    assert_eq!((c[1], m.estimates()), ((2.0, -2.0), 3), "a rewritten file is estimated again");
-    let d = m.get_or(false, tok(&["1:2", "1:1"]), || shifts(4.0)).unwrap();
-    assert_eq!((d[1], m.estimates()), ((4.0, -4.0), 4), "load order is part of the key");
+    let c = m
+        .get_or(false, tok(&["1:1", "1:3"]), || shifts(2.0))
+        .unwrap();
+    assert_eq!(
+        (c[1], m.estimates()),
+        ((2.0, -2.0), 3),
+        "a rewritten file is estimated again"
+    );
+    let d = m
+        .get_or(false, tok(&["1:2", "1:1"]), || shifts(4.0))
+        .unwrap();
+    assert_eq!(
+        (d[1], m.estimates()),
+        ((4.0, -4.0), 4),
+        "load order is part of the key"
+    );
 }
 
 #[test]
@@ -38,7 +59,11 @@ fn an_error_is_not_kept_and_a_missing_token_is_not_keyed() {
     let unkeyed = vec![Some("a".to_owned()), None];
     m.get_or(false, unkeyed.clone(), || shifts(1.0)).unwrap();
     m.get_or(false, unkeyed, || shifts(1.0)).unwrap();
-    assert_eq!(m.estimates(), 4, "a file without a token is estimated every time");
+    assert_eq!(
+        m.estimates(),
+        4,
+        "a file without a token is estimated every time"
+    );
 }
 
 #[test]
@@ -48,7 +73,11 @@ fn racing_threads_all_get_the_first_kept_estimate() {
         let hs: Vec<_> = (0..4)
             .map(|_| {
                 let m = &m;
-                sc.spawn(move || m.get_or(false, tok(&["x", "y"]), || shifts(0.25)).unwrap().to_vec())
+                sc.spawn(move || {
+                    m.get_or(false, tok(&["x", "y"]), || shifts(0.25))
+                        .unwrap()
+                        .to_vec()
+                })
             })
             .collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
@@ -56,5 +85,8 @@ fn racing_threads_all_get_the_first_kept_estimate() {
     assert!(got.iter().all(|g| *g == got[0]));
     assert!((1..=4).contains(&m.estimates()));
     m.get_or(false, tok(&["x", "y"]), || shifts(7.0)).unwrap();
-    assert!((1..=4).contains(&m.estimates()), "later lookups hit the kept entry");
+    assert!(
+        (1..=4).contains(&m.estimates()),
+        "later lookups hit the kept entry"
+    );
 }

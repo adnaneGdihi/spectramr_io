@@ -27,7 +27,9 @@ fn write_rep(path: &Path, r: usize, seed: u64) {
     let [s, c, h, w] = SHAPE;
     let mut st = seed * 31 + 5;
     let mut noise = || {
-        st = st.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        st = st
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         ((st >> 11) as f32) / ((1u64 << 53) as f32) - 0.5
     };
     let k: Vec<Complex<f32>> = (0..s * c * h * w)
@@ -38,7 +40,13 @@ fn write_rep(path: &Path, r: usize, seed: u64) {
         })
         .collect();
     let v = View::contiguous(as_bytes(&k), SHAPE.to_vec(), 8).unwrap();
-    let d = Dataset { name: "kspace", view: &v, dtype: DType::C64, big: false, storage: Storage::Contiguous };
+    let d = Dataset {
+        name: "kspace",
+        view: &v,
+        dtype: DType::C64,
+        big: false,
+        storage: Storage::Contiguous,
+    };
     write(std::fs::File::create(path).unwrap(), &[d], &[], 1).unwrap();
 }
 
@@ -56,7 +64,11 @@ fn files(tag: &str, side: &str, seed: u64) -> Vec<String> {
 }
 
 fn floats(v: &[f64]) -> Meta {
-    Meta::Floats { shape: vec![v.len() / 2, 2], values: v.to_vec(), f32: false }
+    Meta::Floats {
+        shape: vec![v.len() / 2, 2],
+        values: v.to_vec(),
+        f32: false,
+    }
 }
 
 fn stamps(e: &mut IndexEntry, slice: Option<i64>) {
@@ -76,7 +88,11 @@ fn single(paths: &[String], shifts: &[f64], slice: Option<i64>) -> IndexEntry {
 
 fn cross(src: &[String], tgt: &[String], slice: Option<i64>) -> IndexEntry {
     let mut e = IndexEntry::new(tgt[0].clone(), slice);
-    let role = |r: &str, ps: &[String]| ps.iter().map(|p| (r.to_owned(), p.clone())).collect::<Vec<_>>();
+    let role = |r: &str, ps: &[String]| {
+        ps.iter()
+            .map(|p| (r.to_owned(), p.clone()))
+            .collect::<Vec<_>>()
+    };
     e.links = [role("source", src), role("target", tgt)].concat();
     e.derived = vec![
         ("group_source".into(), Meta::Str("1001_T1".into())),
@@ -125,7 +141,10 @@ fn arm(opts: &[(String, Meta)], perm: Option<[usize; 2]>) -> Arm {
     if let Some([a, b]) = perm {
         given.swap(a, b);
     }
-    Arm { family, heads: Heads::build("m4raw_repetition", &given).unwrap() }
+    Arm {
+        family,
+        heads: Heads::build("m4raw_repetition", &given).unwrap(),
+    }
 }
 
 fn served(a: &Arm, e: &IndexEntry) -> Result<Item, String> {
@@ -142,7 +161,11 @@ fn bytes(item: &Item, k: &str) -> Vec<u8> {
     }
 }
 
-const MODES: [(&str, bool); 3] = [("complex_mean", false), ("phase_aligned_mean", true), ("rep_pair", true)];
+const MODES: [(&str, bool); 3] = [
+    ("complex_mean", false),
+    ("phase_aligned_mean", true),
+    ("rep_pair", true),
+];
 
 #[test]
 fn target_only_and_separate_serve_the_single_routes_bytes() {
@@ -163,9 +186,14 @@ fn target_only_and_separate_serve_the_single_routes_bytes() {
                     assert_eq!(bytes(&got, "target"), bytes(&want_t, "target"), "{tag}");
                     assert_ne!(bytes(&got, "input"), bytes(&got, "target"), "{tag}");
                     let got = served(&sep, &cross(&src, &tgt, slice)).unwrap();
-                    assert_eq!(bytes(&got, "kspace_source"), bytes(&want_s, "input"), "{tag}");
+                    assert_eq!(
+                        bytes(&got, "kspace_source"),
+                        bytes(&want_s, "input"),
+                        "{tag}"
+                    );
                     assert_eq!(bytes(&got, "target"), bytes(&want_t, "target"), "{tag}");
-                    let left: Vec<&str> = got.subject.keys().filter(|k| k.starts_with('_')).collect();
+                    let left: Vec<&str> =
+                        got.subject.keys().filter(|k| k.starts_with('_')).collect();
                     assert!(left.is_empty(), "{tag}: private keys left: {left:?}");
                 }
             }
@@ -191,7 +219,10 @@ fn the_declared_order_is_reserved_and_swapping_register_and_target_fails() {
     ];
     assert_eq!(order, owner);
     let start = item.subject.get("federated_target_channel_start");
-    assert!(matches!(start, Some(Entry::Meta(Meta::Int(4)))), "{start:?}");
+    assert!(
+        matches!(start, Some(Entry::Meta(Meta::Int(4)))),
+        "{start:?}"
+    );
     // `given` holds the coil head after the four new heads; 0 and 1 are the register and target.
     let swapped = arm(&options(case, Some("stacked")), Some([0, 1]));
     let err = served(&swapped, &cross(&src, &tgt, Some(1))).unwrap_err();
@@ -208,8 +239,16 @@ fn one_head_set_serves_every_slice_as_fresh_heads_do() {
             let e = cross(&src, &tgt, Some(s));
             let fresh = served(&arm(&opts, None), &e).unwrap();
             let got = served(&kept, &e).unwrap();
-            assert_eq!(bytes(&got, "input"), bytes(&fresh, "input"), "round {round} slice {s}");
-            assert_eq!(bytes(&got, "target"), bytes(&fresh, "target"), "round {round} slice {s}");
+            assert_eq!(
+                bytes(&got, "input"),
+                bytes(&fresh, "input"),
+                "round {round} slice {s}"
+            );
+            assert_eq!(
+                bytes(&got, "target"),
+                bytes(&fresh, "target"),
+                "round {round} slice {s}"
+            );
         }
     }
 }
@@ -218,7 +257,10 @@ fn one_head_set_serves_every_slice_as_fresh_heads_do() {
 fn the_partial_load_note_comes_before_the_declined_leave_one_out() {
     let (src, tgt) = (files("notes", "T1", 21), files("notes", "T2", 22));
     std::fs::remove_file(&src[2]).unwrap();
-    let mut opts = options(("phase_aligned_mean", true, "none", false), Some("target_only"));
+    let mut opts = options(
+        ("phase_aligned_mean", true, "none", false),
+        Some("target_only"),
+    );
     opts.retain(|(k, _)| k != "nex_registration" && k != "nex_fallback");
     opts.push(("nex_fallback".into(), Meta::Str("all_reps".into())));
     let item = served(&arm(&opts, None), &cross(&src, &tgt, None)).unwrap();
@@ -226,5 +268,10 @@ fn the_partial_load_note_comes_before_the_declined_leave_one_out() {
     let (partial, declined) = (at("1 of 3 repetitions unreadable"), at("loo_declined:2"));
     assert!(partial.is_some() && declined.is_some(), "{:?}", item.notes);
     assert!(partial < declined, "{:?}", item.notes);
-    assert_eq!(item.notes.last().map(String::as_str), Some("loo_declined:2"), "{:?}", item.notes);
+    assert_eq!(
+        item.notes.last().map(String::as_str),
+        Some("loo_declined:2"),
+        "{:?}",
+        item.notes
+    );
 }

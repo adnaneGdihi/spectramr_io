@@ -132,30 +132,52 @@ fn each_misdeclared_option_is_refused_at_build() {
 fn each_misdeclared_mode_or_source_is_refused_at_build() {
     let text = |v: &str| Meta::Str(v.into());
     let refused = |given: Vec<(&str, Meta)>, want: &str| {
-        let given: Vec<(String, Meta)> = given.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
+        let given: Vec<(String, Meta)> =
+            given.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
         let err = given_built(&given).err().expect("must be refused");
         assert!(err.contains(want), "{err:?} lacks {want:?}");
     };
     let groups = || texts(&["_g"]);
-    refused(vec![("mode", text("anywhere"))], "mode must be 'per_key_image' or 'onto_input_kspace'");
     refused(
-        vec![("mode", text("onto_input_kspace")), ("source", text("guess")), ("groups", groups())],
+        vec![("mode", text("anywhere"))],
+        "mode must be 'per_key_image' or 'onto_input_kspace'",
+    );
+    refused(
+        vec![
+            ("mode", text("onto_input_kspace")),
+            ("source", text("guess")),
+            ("groups", groups()),
+        ],
         "source must be 'store' or 'estimate'",
     );
     refused(
-        vec![("mode", text("per_key_image")), ("source", text("estimate"))],
+        vec![
+            ("mode", text("per_key_image")),
+            ("source", text("estimate")),
+        ],
         "'per_key_image' moves by given shifts only",
     );
     refused(
-        vec![("mode", text("onto_input_kspace")), ("groups", texts(&["g"]))],
+        vec![
+            ("mode", text("onto_input_kspace")),
+            ("groups", texts(&["g"])),
+        ],
         "group \"g\" must be a private prefix",
     );
     refused(
-        vec![("mode", text("onto_input_kspace")), ("source", text("estimate")), ("groups", groups())],
+        vec![
+            ("mode", text("onto_input_kspace")),
+            ("source", text("estimate")),
+            ("groups", groups()),
+        ],
         "'estimate' needs registration 'translation'",
     );
     refused(
-        vec![("mode", text("onto_input_kspace")), ("groups", groups()), ("keys", texts(&["_a"]))],
+        vec![
+            ("mode", text("onto_input_kspace")),
+            ("groups", groups()),
+            ("keys", texts(&["_a"])),
+        ],
         "was given and not read",
     );
     let ok = vec![

@@ -56,7 +56,11 @@ pub fn tokens(e: &Entry, role: &str, loaded: &[usize]) -> Result<Meta> {
     ))
 }
 
-fn concat<T>(parts: Vec<Array<'static>>, [c, h, w]: [usize; 3], path: &str) -> Result<Array<'static>>
+fn concat<T>(
+    parts: Vec<Array<'static>>,
+    [c, h, w]: [usize; 3],
+    path: &str,
+) -> Result<Array<'static>>
 where
     T: Copy,
     Complex<T>: PlaneElem,
@@ -64,7 +68,10 @@ where
     let mut out: Vec<Complex<T>> = Vec::with_capacity(parts.len() * c * h * w);
     for a in &parts {
         let v = a.view::<Complex<T>>().map_err(|_| {
-            Error::Type(format!("[M4Raw] {path}: repetition held as {}", a.dtype().name()))
+            Error::Type(format!(
+                "[M4Raw] {path}: repetition held as {}",
+                a.dtype().name()
+            ))
         })?;
         if v.len() != c * h * w {
             return Err(Error::Value(format!(
@@ -114,5 +121,7 @@ pub fn read_window(
             paths[0]
         )));
     };
-    by_complex!(first.dtype(), "M4Raw k-space held as", |T| concat::<T>(parts, chw, paths[0]))
+    by_complex!(first.dtype(), "M4Raw k-space held as", |T| concat::<T>(
+        parts, chw, paths[0]
+    ))
 }

@@ -43,7 +43,9 @@ const STAGE: &str = "RepetitionRegister";
 fn stored(s: &mut Subject<'_>, p: &str, n: usize, ctx: &str) -> Result<Vec<(f64, f64)>> {
     let k = key(p, SHIFTS);
     let values = match s.remove(&k) {
-        Ok(Entry::Meta(Meta::Floats { shape, values, .. })) if shape.len() == 2 && shape[1] == 2 => {
+        Ok(Entry::Meta(Meta::Floats { shape, values, .. }))
+            if shape.len() == 2 && shape[1] == 2 =>
+        {
             values
         }
         Ok(_) => return Err(Error::Value(format!("{k:?} is (n, 2) floats"))),
@@ -53,7 +55,12 @@ fn stored(s: &mut Subject<'_>, p: &str, n: usize, ctx: &str) -> Result<Vec<(f64,
             )));
         }
     };
-    let all: Vec<(f64, f64)> = values.as_chunks::<2>().0.iter().map(|&[y, x]| (y, x)).collect();
+    let all: Vec<(f64, f64)> = values
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&[y, x]| (y, x))
+        .collect();
     if all.len() != n {
         return Err(Error::Value(format!(
             "[M4Raw] {ctx}: {n} repetitions but {} registration shifts",
@@ -63,7 +70,13 @@ fn stored(s: &mut Subject<'_>, p: &str, n: usize, ctx: &str) -> Result<Vec<(f64,
     Ok(all)
 }
 
-fn moved<T: Real>(z: &mut [Complex<T>], n: usize, [s, c, h, w]: [usize; 4], all: &[(f64, f64)], anchor: usize) -> Result<()>
+fn moved<T: Real>(
+    z: &mut [Complex<T>],
+    n: usize,
+    [s, c, h, w]: [usize; 4],
+    all: &[(f64, f64)],
+    anchor: usize,
+) -> Result<()>
 where
     Complex<T>: PlaneElem,
 {
@@ -80,7 +93,10 @@ impl Group {
     fn one(&self, s: &mut Subject<'_>, p: &str) -> Result<()> {
         let (k_shifts, k_files) = (key(p, SHIFTS), key(p, FILES));
         if !self.registration {
-            return match [&k_shifts, &k_files, &key(p, WINDOW)].into_iter().find(|k| s.contains(k)) {
+            return match [&k_shifts, &k_files, &key(p, WINDOW)]
+                .into_iter()
+                .find(|k| s.contains(k))
+            {
                 Some(k) => Err(Error::Value(format!(
                     "{STAGE}: {k:?} was served with registration off"
                 ))),
@@ -100,8 +116,9 @@ impl Group {
                 let tokens = take_tokens(s, p, n)?;
                 let win = take_window(s, p, dt)?;
                 let stack = s.image(p)?.data();
-                self.memo
-                    .get_or(win.is_some(), tokens, || estimate(stack, win.as_ref(), n, s4))?
+                self.memo.get_or(win.is_some(), tokens, || {
+                    estimate(stack, win.as_ref(), n, s4)
+                })?
             }
         };
         if all.len() != n {
