@@ -16,6 +16,10 @@
 //!   the parked guard, so a child never inherits a held lock or the parent's handles and blocks.
 //!   Only when registering the handlers failed does each call compare the pid instead.
 //!
+//! Eviction follows the configured policy (`read_cache_tier::policy`, Belady by default, which
+//! without a loader schedule is exactly LRU); the item tier and the schedules live in
+//! `read_cache_tier`, under this same lock and fork reset.
+//!
 //! Equivalence: bitwise against the uncached read, cold and warm, for every HDF5 layout and NIfTI
 //! fixture of the reader tests (native/tests/test_read_cache.py). One exception: a compressed
 //! MetaImage/NRRD body truncated after the selected plane raises cached, where uncached returns it.
@@ -59,7 +63,7 @@ extern "C" fn child() {
 }
 
 /// The state of this process, emptied first when it was inherited across a fork.
-fn with<R>(f: impl FnOnce(&mut Inner) -> R) -> R {
+pub(super) fn with<R>(f: impl FnOnce(&mut Inner) -> R) -> R {
     ATFORK.call_once(|| {
         // SAFETY: the handlers only lock, clear and unlock `STATE`; registering them has no
         // other precondition. A failed registration leaves the pid check below as the guard.
@@ -211,9 +215,13 @@ pub fn lookup(key: &BlockKey) -> Option<Block> {
     if budget_for(key) == 0 {
         return None;
     }
+    let reader = super::read_cache_tier::current();
     with(|i| {
         let b = i.touch(key)?;
         i.stats.hits += 1;
+        if let Some(r) = reader.filter(|r| i.plan.scheduled(r.0)) {
+            i.note_user(key, r);
+        }
         Some(b)
     })
 }
@@ -224,10 +232,15 @@ fn fill(key: BlockKey, decode: impl FnOnce() -> Result<Vec<u8>>) -> Result<Block
     let budget = budget_for(&key);
     let b = decode().map(Arc::new);
     if budget > 0 {
+        let reader = super::read_cache_tier::current();
+        let policy = super::read_cache_tier::policy();
         with(|i| {
             i.stats.misses += 1;
+            if let Some(r) = reader.filter(|r| i.plan.scheduled(r.0)) {
+                i.note_user(&key, r);
+            }
             if let Ok(b) = &b {
-                i.insert(key, b.clone(), budget);
+                i.insert(key, b.clone(), budget, policy);
             }
         });
     }
@@ -241,6 +254,11 @@ pub fn decoded(key: BlockKey, decode: impl FnOnce() -> Result<Vec<u8>>) -> Resul
         Some(b) => Ok(b),
         None => fill(key, decode),
     }
+}
+
+/// Keep `bytes`, already decoded by the caller, as the block of `key` (counted as a miss).
+pub fn keep(key: BlockKey, bytes: Vec<u8>) {
+    let _ = fill(key, || Ok(bytes));
 }
 
 /// Drop every block, handle and memo of the file at `path`, whatever version of it was read.

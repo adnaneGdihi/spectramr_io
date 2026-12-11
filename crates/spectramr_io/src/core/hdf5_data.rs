@@ -136,6 +136,8 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
             let name: Option<Arc<str>> = (!plan.filters.is_empty()
                 && read_cache::chunk_budget() > 0)
                 .then(|| plan.name.as_str().into());
+            let keep_whole =
+                read_cache::configured() && chunk_bytes as u64 <= read_cache::chunk_budget();
             let key = |addr: u64| {
                 name.as_ref()
                     .map(|n| BlockKey::H5Chunk(id, n.clone(), addr))
@@ -182,7 +184,19 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
                     }
                     Some(e) if whole => {
                         let t0 = b(dst_o.iter().zip(strides(&count)).map(|(o, s)| o * s).sum());
-                        decode_chunk(file, file_len, plan, e, &mut out[t0..t0 + chunk_bytes])?
+                        let dst = &mut out[t0..t0 + chunk_bytes];
+                        // A chunk used whole is cached only under an explicitly configured
+                        // budget: a later whole read is then a copy, not a decode.
+                        match key(e.address).filter(|_| keep_whole) {
+                            Some(k) => match read_cache::lookup(&k) {
+                                Some(blk) => dst.copy_from_slice(&sized(blk)?),
+                                None => {
+                                    decode_chunk(file, file_len, plan, e, dst)?;
+                                    read_cache::keep(k, dst.to_vec());
+                                }
+                            },
+                            None => decode_chunk(file, file_len, plan, e, dst)?,
+                        }
                     }
                     Some(e) => {
                         let filtered = !plan.filters.is_empty();

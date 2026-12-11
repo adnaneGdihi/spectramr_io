@@ -5,10 +5,17 @@
 //! Entry values come in as Python values (bool, int, str, None, float32/float64 numpy arrays);
 //! `get(i, ...)` reads and builds item `i` with the GIL released and hands it back as one plane
 //! `Subject` (`datasets_item`).
+//!
+//! Every read goes through the reader cache's item tier (`core::read_cache_tier`): a family that
+//! draws nothing and whose head stages keep no state builds a function of (index, item, files), so
+//! its items may be served from the tier; any other family's reads only record which blocks each
+//! item reads, for the block tier's eviction.
 
+use super::super::core::read_cache_tier;
 use super::super::core::refusal::Refusal;
 use super::super::datasets::family::{Family, Missing};
 use super::super::datasets::index::{Entry, Index};
+use super::super::datasets::item::Item;
 use super::super::datasets::kspace_h5;
 use super::super::plan::heads::{self, Heads};
 use super::super::sample::Meta;
@@ -57,20 +64,62 @@ pub struct DatasetIndex {
     index: Index,
     family: Box<dyn Family>,
     heads: Heads,
+    /// The index's identity in the reader cache: the leading 128 bits of its digest.
+    cache_id: u128,
+    /// Whether its items may be served from the item tier.
+    cacheable: bool,
+}
+
+fn cache_id(index: &Index) -> u128 {
+    let h = blake2b_simd::Params::new()
+        .hash_length(16)
+        .hash(&index.encode());
+    let mut b = [0u8; 16];
+    b.copy_from_slice(h.as_bytes());
+    u128::from_le_bytes(b)
 }
 
 impl DatasetIndex {
     fn of(index: Index) -> PyResult<Self> {
         let (family, heads) = heads::open(&index.family, &index.options).map_err(err)?;
-        Ok(DatasetIndex {
+        Ok(Self::with(index, family, heads))
+    }
+
+    fn with(index: Index, family: Box<dyn Family>, heads: Heads) -> Self {
+        let cacheable = !family.draws() && !heads.keeps_state();
+        DatasetIndex {
+            cache_id: cache_id(&index),
+            cacheable,
             index,
             family,
             heads,
-        })
+        }
     }
 
     pub(super) fn index(&self) -> &Index {
         &self.index
+    }
+
+    pub(super) fn cache_id(&self) -> u128 {
+        self.cache_id
+    }
+
+    /// Item `i`, through the reader cache's item tier when the family allows it.
+    fn item(
+        &self,
+        i: usize,
+        key: &super::super::datasets::family::Key,
+    ) -> super::super::core::error::Result<Item> {
+        let r = (self.cache_id, i as u32);
+        let build = || heads::item_at(&*self.family, &self.heads, &self.index, i, key);
+        if !self.cacheable {
+            return read_cache_tier::reading(r, build);
+        }
+        let e = self.index.entry(i)?;
+        let paths: Vec<String> = std::iter::once(e.path.clone())
+            .chain(e.links.iter().map(|(_, p)| p.clone()))
+            .collect();
+        read_cache_tier::item(r, &paths, Item::nbytes, build)
     }
 }
 
@@ -116,11 +165,7 @@ impl DatasetIndex {
             options,
             entries: out,
         };
-        Ok(DatasetIndex {
-            index,
-            family: built,
-            heads,
-        })
+        Ok(Self::with(index, built, heads))
     }
 
     /// Raises `NotImplementedError` for the first of `options` (each one an option the owner
@@ -196,9 +241,7 @@ impl DatasetIndex {
         } else {
             Err(Missing::Scope)
         };
-        let item = py
-            .detach(|| heads::item_at(&*self.family, &self.heads, &self.index, i, &key))
-            .map_err(err)?;
+        let item = py.detach(|| self.item(i, &key)).map_err(err)?;
         if let Some(f) = notes.filter(|_| !item.notes.is_empty()) {
             f.call1((item.notes.clone(),))?;
         }

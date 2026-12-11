@@ -10,7 +10,8 @@
 //! yet loaded is deep-copied and loaded first. Any other dataset's item is `dataset[i]`.
 //! Finish: a queue's subject loader samples the subject's visit (`visit`); the batch is the native
 //! collate of the lifted subjects (the default collate) or the loader's `collate_fn` called on the
-//! settled subjects. Errors carry the loader's note (`sample i, pass p, stage 'getitem' | 'load' |
+//! settled subjects. The pass's read order is handed to the reader cache first
+//! (`item_schedule`), and each job moves its cursor. Errors carry the loader's note (`sample i, pass p, stage 'getitem' | 'load' |
 //! 'transform' | 'sample'`, or the batch's `'collate'`). Peak memory per worker: one batch's stage
 //! outputs plus the batch.
 
@@ -250,6 +251,8 @@ fn plane_item_pass(
     };
     let draws = py.import("spectramr.data.plane.draws")?;
     let jobs = batches.len();
+    let sched =
+        super::item_schedule::register(py, dataset.bind(py), &batches, pass, seed.bind(py))?;
     let pass_ = Arc::new(ItemPass {
         dataset,
         stock,
@@ -265,6 +268,9 @@ fn plane_item_pass(
         visit,
     });
     PlanePass::of(jobs, workers, window, move |k| {
+        if let Some(s) = &sched {
+            s.advance(k);
+        }
         batch(&*pass_, &pass_.batches[k])
     })
 }

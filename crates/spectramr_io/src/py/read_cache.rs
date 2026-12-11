@@ -1,6 +1,6 @@
 //! The reader cache from Python: set this process's budget, read its counters, drop a file.
 
-use super::core::read_cache;
+use super::core::{read_cache, read_cache_tier};
 use super::read::to_py;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -13,8 +13,18 @@ fn reader_cache_configure(budget_bytes: u64) -> PyResult<()> {
     read_cache::configure(budget_bytes).map_err(|e| to_py("reader cache", e))
 }
 
-/// This process's counters: hits, misses, inserts, evictions, oversize, bytes_resident,
-/// budget_bytes, and the memo slot's as `memo_*`.
+/// Set this process's item-tier budget in bytes (0 = off) and the eviction policy of both tiers
+/// (`'belady'` or `'lru'`; anything else raises). The first call wins; a different value later
+/// raises `ValueError`.
+#[pyfunction]
+#[pyo3(signature = (budget_bytes, policy = "belady"))]
+fn reader_cache_configure_items(budget_bytes: u64, policy: &str) -> PyResult<()> {
+    read_cache_tier::configure_items(budget_bytes, policy).map_err(|e| to_py("reader cache", e))
+}
+
+/// This process's counters: hits, misses, inserts, evictions, oversize, bypassed,
+/// bytes_resident, budget_bytes; the item tier's as `item_*`, the memo slot's as `memo_*`; and
+/// `policy`.
 #[pyfunction]
 fn reader_cache_stats(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
     let s = read_cache::stats();
@@ -25,6 +35,7 @@ fn reader_cache_stats(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
         ("inserts", s.inserts),
         ("evictions", s.evictions),
         ("oversize", s.oversize),
+        ("bypassed", s.bypassed),
         ("bytes_resident", s.bytes_resident),
         ("budget_bytes", s.budget_bytes),
     ] {
@@ -42,6 +53,22 @@ fn reader_cache_stats(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
     ] {
         d.set_item(k, v)?;
     }
+    let (t, resident, budget) = read_cache_tier::item_stats();
+    for (k, v) in [
+        ("item_hits", t.hits),
+        ("item_misses", t.misses),
+        ("item_inserts", t.inserts),
+        ("item_evictions", t.evictions),
+        ("item_bypassed", t.bypassed),
+        ("item_oversize", t.oversize),
+        ("item_stale", t.stale),
+        ("item_unscheduled", t.unscheduled),
+        ("item_bytes_resident", resident),
+        ("item_budget_bytes", budget),
+    ] {
+        d.set_item(k, v)?;
+    }
+    d.set_item("policy", read_cache_tier::policy_name())?;
     Ok(d)
 }
 
@@ -53,6 +80,7 @@ fn reader_cache_invalidate(py: Python<'_>, path: PathBuf) {
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(reader_cache_configure, m)?)?;
+    m.add_function(wrap_pyfunction!(reader_cache_configure_items, m)?)?;
     m.add_function(wrap_pyfunction!(reader_cache_stats, m)?)?;
     m.add_function(wrap_pyfunction!(reader_cache_invalidate, m)?)?;
     Ok(())

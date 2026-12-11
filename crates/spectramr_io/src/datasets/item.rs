@@ -3,6 +3,7 @@
 //! stamps served as Python values and `notes` carries the owner's warnings.
 
 use super::super::sample::Subject;
+use super::super::sample::subject::Entry;
 
 /// `name` serves image `of` again: as the same image object (`same_object`, the owner's
 /// `input` alias) or as a new image over the same tensor (its `target = ScalarImage(t)`).
@@ -40,4 +41,18 @@ pub struct Item {
     pub plain: Vec<String>,
     /// What the owner logs while building the item, for the Python class to log.
     pub notes: Vec<String>,
+}
+
+impl Item {
+    /// The bytes of the item's images and arrays (stamps and names not counted).
+    pub fn nbytes(&self) -> u64 {
+        let s = &self.subject;
+        s.keys()
+            .filter_map(|k| match s.get(k)? {
+                Entry::Image(img) => Some(img.data().nbytes() as u64),
+                Entry::Array { data, .. } => Some(data.nbytes() as u64),
+                Entry::Meta(_) => None,
+            })
+            .sum()
+    }
 }

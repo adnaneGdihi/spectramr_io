@@ -1,9 +1,13 @@
-//! The reader cache's store: file identity, block keys, and the byte-budgeted LRU of decoded
-//! blocks next to the open-handle map. No locking here; `read_cache` owns the one lock and fork.
+//! The reader cache's store: file identity, block keys, the byte-budgeted decoded blocks with the
+//! items that read each, the item tier (`read_cache_items`), the memos (`read_cache_memo`) and the
+//! open-handle map. Eviction follows the policy (`read_cache_plan`). No locking here;
+//! `read_cache` owns the one lock and fork.
 
 use super::body::Encoding;
 use super::error::Result;
+use super::read_cache_items::Items;
 use super::read_cache_memo::Memos;
+use super::read_cache_plan::{ItemRef, Plan, Policy, rank};
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{File, Metadata};
@@ -92,6 +96,8 @@ pub struct Stats {
     pub inserts: u64,
     pub evictions: u64,
     pub oversize: u64,
+    /// Blocks not kept because each resident one is read sooner (Belady).
+    pub bypassed: u64,
     pub bytes_resident: u64,
     pub budget_bytes: u64,
 }
@@ -107,6 +113,10 @@ pub struct Inner {
     pub by_path: HashMap<PathBuf, FileId>,
     pub stats: Stats,
     pub memos: Memos,
+    /// The items that read each block, learned as they read it.
+    users: HashMap<BlockKey, Vec<ItemRef>>,
+    pub plan: Plan,
+    pub items: Items,
 }
 
 impl Inner {
@@ -121,11 +131,19 @@ impl Inner {
             by_path: HashMap::new(),
             stats: Stats::default(),
             memos: Memos::default(),
+            users: HashMap::new(),
+            plan: Plan::default(),
+            items: Items::default(),
         }
     }
 
     pub fn next(&mut self) -> u64 {
         self.tick += 1;
+        self.tick
+    }
+
+    /// The last tick handed out.
+    pub fn tick(&self) -> u64 {
         self.tick
     }
 
@@ -138,7 +156,20 @@ impl Inner {
         Some(b)
     }
 
-    pub fn insert(&mut self, key: BlockKey, b: Block, budget: u64) {
+    /// Item `r` read block `key`: its next use is now at most `r`'s.
+    pub fn note_user(&mut self, key: &BlockKey, r: ItemRef) {
+        let u = self.users.entry(key.clone()).or_default();
+        if !u.contains(&r) {
+            u.push(r);
+        }
+    }
+
+    fn next_use(&self, key: &BlockKey) -> Option<u64> {
+        self.plan
+            .next_of(self.users.get(key).map_or(&[], Vec::as_slice))
+    }
+
+    pub fn insert(&mut self, key: BlockKey, b: Block, budget: u64, policy: Policy) {
         let n = b.len() as u64;
         if self.blocks.contains_key(&key) {
             return;
@@ -148,15 +179,37 @@ impl Inner {
             return;
         }
         let t = self.next();
+        // Belady ranks the residents once per full insert: the ones read latest go first, and
+        // the incoming block is not kept when it is read later than every one that would go.
+        let mut doomed: Vec<((u64, u64), BlockKey)> = Vec::new();
+        if policy == Policy::Belady && self.bytes + n > budget {
+            doomed = self
+                .blocks
+                .iter()
+                .map(|(k, (_, at))| (rank(self.next_use(k), *at), k.clone()))
+                .collect();
+            doomed.sort_unstable_by_key(|e| std::cmp::Reverse(e.0));
+            if doomed
+                .first()
+                .is_some_and(|w| w.0 <= rank(self.next_use(&key), t))
+            {
+                self.stats.bypassed += 1;
+                return;
+            }
+        }
         self.order.insert(t, key.clone());
         self.blocks.insert(key, (b, t));
         self.bytes += n;
         self.stats.inserts += 1;
+        let mut doomed = doomed.into_iter();
         while self.bytes > budget {
-            let Some((_, k)) = self.order.pop_first() else {
-                break;
+            let k = match policy {
+                Policy::Lru => self.order.first_key_value().map(|(_, k)| k.clone()),
+                Policy::Belady => doomed.next().map(|(_, k)| k),
             };
-            if let Some((b, _)) = self.blocks.remove(&k) {
+            let Some(k) = k else { break };
+            if let Some((b, at)) = self.blocks.remove(&k) {
+                self.order.remove(&at);
                 self.bytes -= b.len() as u64;
                 self.stats.evictions += 1;
             }
@@ -166,6 +219,8 @@ impl Inner {
     /// Forget every block and the handle of `id`.
     pub fn drop_file(&mut self, id: FileId) {
         self.handles.remove(&id);
+        self.users.retain(|k, _| k.file() != id);
+        self.items.drop_file(id);
         let gone: Vec<(BlockKey, u64)> = self
             .blocks
             .iter()
