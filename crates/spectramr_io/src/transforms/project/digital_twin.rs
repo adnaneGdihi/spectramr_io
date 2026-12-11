@@ -34,7 +34,7 @@ type C32 = Complex<f32>;
 pub(crate) const MASTER: &str = "digital_twin_degradation|master";
 /// The history tag, the shell's class name.
 pub const TAG: &str = "DigitalTwinDegradation";
-const EXTENT: &str = "acquired_extent";
+pub(crate) const EXTENT: &str = "acquired_extent";
 
 pub struct DigitalTwin {
     /// `True` for TorchIO `W` (PE on the canonical PE axis), `False` for `H`.
@@ -48,7 +48,11 @@ fn region(s: &Subject<'_>, pe_w: bool) -> Result<Option<([i64; 2], [i64; 2])>> {
     let Some((stamp, _)) = s.array(EXTENT) else {
         return Ok(None);
     };
-    let v = stamp.view::<i64>()?;
+    extent_region(stamp.view::<i64>()?, pe_w).map(Some)
+}
+
+/// The `(offset, size)` in the canonical `(PE, RO)` plane of a stamped `(ox, oy, oz, nx, ny, nz)`.
+pub(crate) fn extent_region(v: &[i64], pe_w: bool) -> Result<([i64; 2], [i64; 2])> {
     if v.len() != 6 {
         return Err(Error::Value(format!(
             "'{EXTENT}' must hold (ox, oy, oz, nx, ny, nz); got {} values",
@@ -56,7 +60,7 @@ fn region(s: &Subject<'_>, pe_w: bool) -> Result<Option<([i64; 2], [i64; 2])>> {
         )));
     }
     let (pe, ro) = if pe_w { (0, 1) } else { (1, 0) };
-    Ok(Some(([v[pe], v[ro]], [v[3 + pe], v[3 + ro]])))
+    Ok(([v[pe], v[ro]], [v[3 + pe], v[3 + ro]]))
 }
 
 /// The native `(offset, size)` of a padded slice, `None` for a whole input; a crop raises.
@@ -112,6 +116,25 @@ fn window<T: Copy + Default>(
 }
 
 impl DigitalTwin {
+    /// The native window of a padded slice (`None`: the whole input), refusing a crop and an
+    /// undersampling twin on a padded slice.
+    pub(crate) fn window(
+        &self,
+        r: Option<([i64; 2], [i64; 2])>,
+        input: [usize; 2],
+    ) -> Result<Option<([usize; 2], [usize; 2])>> {
+        let pad = padded(r, input)?;
+        if pad.is_some() && self.plan.stages.iter().any(|(n, _)| n == "undersampling") {
+            let [pe_len, ro_len] = input;
+            return Err(Error::Value(format!(
+                "the twin undersamples k-space on the native grid, which is not the k-space of the \
+                 padded {pe_len}x{ro_len} input; serve slices of at least data.sampling.patch_size \
+                 for an undersampling twin"
+            )));
+        }
+        Ok(pad)
+    }
+
     fn master(&self, s: &Subject<'_>, ctx: &mut StageCtx) -> Result<i128> {
         if let Some(m) = ctx.replayed_as::<i128>(TAG, "master_seed", 0)? {
             return Ok(m);
@@ -163,14 +186,7 @@ impl Stage for DigitalTwin {
         join_pairs(x.view::<f32>()?, plane_after(&sh, 0), &mut z, |v| v);
         let mut k = to_canon(&z, dims, self.pe_w);
         let master = self.master(s, ctx)?;
-        let pad = padded(region(s, self.pe_w)?, [pe_len, ro_len])?;
-        if pad.is_some() && self.plan.stages.iter().any(|(n, _)| n == "undersampling") {
-            return Err(Error::Value(format!(
-                "the twin undersamples k-space on the native grid, which is not the k-space of the \
-                 padded {pe_len}x{ro_len} input; serve slices of at least data.sampling.patch_size \
-                 for an undersampling twin"
-            )));
-        }
+        let pad = self.window(region(s, self.pe_w)?, [pe_len, ro_len])?;
         let t = ctx.threads;
         fft2c(&mut k, (pe_len, ro_len, 1), Dir::Inverse, t)?;
         let rows = d * coils;

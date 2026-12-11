@@ -17,6 +17,7 @@ mod rep;
 mod scale;
 mod sim;
 mod sim2rank;
+mod twin;
 
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::backend::cuda::status;
@@ -129,7 +130,7 @@ type Bytes = fn(&Plan, &Call) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 17] = [
+const OPS: [(&str, Bytes, Run); 18] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -151,6 +152,7 @@ const OPS: [(&str, Bytes, Run); 17] = [
         sim2rank::bytes,
         sim2rank::run,
     ),
+    ("DigitalTwinDegradation", twin::bytes, twin::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its

@@ -8,7 +8,16 @@ use crate::core::error::{Error, Result};
 static MODULE: Module = Module {
     name: "sim.cu",
     source: include_str!("sim.cu"),
-    kernels: &["s2_canon4", "s2_canon8", "s2_negative", "s2_fold"],
+    kernels: &[
+        "s2_canon4",
+        "s2_canon8",
+        "s2_negative",
+        "s2_fold",
+        "tw_join",
+        "tw_split",
+        "tw_cut",
+        "tw_place",
+    ],
 };
 
 const BLOCK: u32 = 256;

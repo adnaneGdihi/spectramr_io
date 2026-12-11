@@ -131,7 +131,32 @@ CASES = {
         lambda: {"input": _x((4, 6, 5, 3), torch.complex64)}),
     "_KSpaceToInputTransform": _shelled(
         "_KSpaceToInputTransform", {}, lambda: {"kspace": _x((2, 6, 5, 1), torch.complex64)}, image="kspace"),
+    "Sim2RankDegradationTransform": _real(
+        lambda: _project().Sim2RankDegradationTransform(axis="gibbs", theta=0.5, phase_encode_axis=-1),
+        {"input": _x((2, 16, 12, 1), torch.complex64)}),
+    "DigitalTwinDegradation": _real(lambda: _twin(("b0", "gibbs")), {"kspace": _x((4, 16, 12, 1))},
+                                    image="kspace"),
 }  # fmt: skip
+
+
+def _project():
+    import spectramr.data.plane.project as P
+
+    return P
+
+
+def _twin(chain):
+    from spectramr.infrastructure.physics.digital_twin.levels import _NATIVE_STAGE_FLAGS
+    from spectramr.infrastructure.physics.digital_twin.provider import TwinProvider
+    from spectramr.infrastructure.physics.digital_twin.simulator import DigitalTwinSimulator
+
+    def make(size):
+        flags = dict.fromkeys(_NATIVE_STAGE_FLAGS.values(), False)
+        flags.update({_NATIVE_STAGE_FLAGS[s]: True for s in chain})
+        return DigitalTwinSimulator(im_size=size, marker_type="none", mask_axis="phase",
+                                    phase_encode_axis=-2, **flags)  # fmt: skip
+
+    return _project().DigitalTwinDegradation(TwinProvider(make, size=(16, 12)), pe_axis="W")
 
 
 def _subject(entries, arrays, k):

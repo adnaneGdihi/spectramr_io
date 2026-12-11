@@ -88,7 +88,7 @@ pub(crate) mod transmit_signal;
 pub(crate) mod twin;
 pub(crate) mod twin_kwargs;
 pub(crate) mod twin_levels;
-mod twin_plan;
+pub(crate) mod twin_plan;
 pub(crate) mod twin_stage;
 pub(crate) mod twin_steps;
 pub(crate) mod undersample;
