@@ -37,6 +37,7 @@ static MODULE: Module = Module {
         include_str!("../runtime/select.cu"),
         include_str!("kernels.cu"),
         include_str!("offres.cu"),
+        include_str!("../runtime/hypot.cu"),
         include_str!("cs.cu")
     ),
     kernels: &[

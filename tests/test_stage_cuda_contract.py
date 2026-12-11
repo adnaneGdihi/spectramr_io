@@ -115,6 +115,15 @@ CASES = {
     "CoordinateGridTransform": _shelled(
         "CoordinateGridTransform", {"enabled": True, "normalize": True, "include_batch_dim": False},
         lambda: {"input": _x((1, 6, 5, 3))}),
+    "CoilSubset": _shelled(
+        "CoilSubset", {"keep": [0, 2], "reference": "full", "non_coil_keys": []},
+        lambda: {"input": _x((4, 6, 5, 3), torch.complex64),
+                 "target": _x((4, 6, 5, 3), torch.complex64, seed=1),
+                 "noise_covariance": _x((4, 4), torch.complex64, seed=2)},
+        arrays=("noise_covariance",)),
+    "CoilDropout": _shelled(
+        "CoilDropout", {"probability": 1.0, "min_coils": 1, "non_coil_keys": []},
+        lambda: {"input": _x((4, 6, 5, 3), torch.complex64)}),
 }  # fmt: skip
 
 
@@ -142,7 +151,8 @@ def test_the_device_batch_is_the_host_collated_batch(name) -> None:
             host.append(stage(_subject(entries, arrays, k)))
     want = nat.plane_collate(host)
     batch = {k: v.cuda() for k, v in entries.items()} | {"file_id": list(IDS)}
-    dev = dict(gpu_stage.stage(name, batch, opts, image=image).check())
+    seeds = [nat.plane_draw_seed(13, 0, f, name, "0") for f in IDS]
+    dev = dict(gpu_stage.stage(name, batch, opts, image=image, seeds=seeds).check())
     assert set(dev) == set(want), (sorted(dev), sorted(want))
     for key, w in want.items():
         d = dev[key]

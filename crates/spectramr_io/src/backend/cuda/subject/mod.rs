@@ -9,6 +9,7 @@
 //! naming it; nothing falls back to the host.
 
 mod acquired;
+mod coil;
 mod crop_pad;
 mod layout;
 mod rep;
@@ -28,7 +29,9 @@ static MODULE: Module = Module {
         include_str!("rep.cu"),
         include_str!("crop_pad.cu"),
         include_str!("scale.cu"),
-        include_str!("layout.cu")
+        include_str!("layout.cu"),
+        include_str!("../runtime/hypot.cu"),
+        include_str!("coil.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -46,6 +49,19 @@ static MODULE: Module = Module {
         "cp_gather8",
         "cp_gather16",
         "fs_scale",
+        "ck_mask_f4",
+        "ck_mask_f8",
+        "ck_mask_c8",
+        "ck_mask_c16",
+        "ck_cov_f4",
+        "ck_cov_f8",
+        "ck_cov_c8",
+        "ck_cov_c16",
+        "ck_unit_f4",
+        "ck_unit_f8",
+        "ck_unit_c8",
+        "ck_abs",
+        "ck_copy",
         "ly_slab1",
         "ly_slab2",
         "ly_slab4",
@@ -98,7 +114,7 @@ type Bytes = fn(&Plan, &Call) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 13] = [
+const OPS: [(&str, Bytes, Run); 15] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -112,6 +128,8 @@ const OPS: [(&str, Bytes, Run); 13] = [
     ("ComplexToRealTransform", layout::bytes, layout::run),
     ("_EnsureMinimumSpatialSize", layout::bytes, layout::run),
     ("CoordinateGridTransform", layout::bytes, layout::run),
+    ("CoilSubset", coil::bytes, coil::run),
+    ("CoilDropout", coil::bytes, coil::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its
