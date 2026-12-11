@@ -39,7 +39,8 @@ use super::super::kernels::select::peak_abs;
 use super::super::masks::rules::{py_round, py_slice};
 use super::draws::Kind;
 use super::grid::unit_axis;
-use super::kspace::{Mul, Per, grid, through_kspace};
+use super::kplan::{Domain, Factors, KPlan};
+use super::kspace::{Per, grid};
 use super::lines::finite;
 use super::{Applied, C32, Ctx};
 
@@ -85,14 +86,21 @@ fn pool(h: usize, band: &Range<usize>) -> Vec<usize> {
 }
 
 /// `band` plus `outer`, as a 0/1 line mask through k-space.
-fn keep(ctx: &Ctx, buf: &mut [C32], band: Range<usize>, outer: &[usize]) -> Result<Applied> {
+fn keep(ctx: &Ctx, band: Range<usize>, outer: &[usize]) -> KPlan<'static> {
     let mut mask = vec![0f32; ctx.shape[2]];
     mask[band].fill(1.0);
     for &l in outer {
         mask[l] = 1.0;
     }
-    through_kspace(ctx, buf, Mul::Real(&mask), Per::Line)
+    KPlan::Mul(Factors::Real(mask), Per::Line, Domain::Always)
 }
+
+super::kplan::host!(
+    cartesian(Cartesian) = cartesian_plan,
+    vd_cartesian(VdCartesian) = vd_cartesian_plan,
+    core(CoreUndersample) = core_plan,
+    vd_2d(Vd2d) = vd_2d_plan,
+);
 
 /// D3/D4b's `(R, band, n_outer)`, or `None` at `R <= 1`.
 fn budget(ctx: &Ctx, r_max: f64, cf: f64) -> Result<Option<(Range<usize>, usize)>> {
@@ -116,20 +124,20 @@ pub(super) fn band_budget(h: usize, r: f64, cf: f64) -> Result<(Range<usize>, us
     Ok((cs..cs + n_center as usize, n_outer))
 }
 
-fn cartesian(o: &Cartesian, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(crate) fn cartesian_plan(o: &Cartesian, ctx: &Ctx) -> Result<KPlan<'static>> {
     let Some((band, n_outer)) = budget(ctx, o.R_max, o.center_fraction)? else {
-        return Ok(Applied::Done);
+        return Ok(KPlan::Skip(Applied::Done));
     };
     let pool = pool(ctx.shape[2], &band);
     let perm = permutation(ctx, pool.len())?;
     let outer: Vec<usize> = perm.iter().take(n_outer).map(|&j| pool[j]).collect();
-    keep(ctx, buf, band, &outer)
+    Ok(keep(ctx, band, &outer))
 }
 
 /// The digital twin's mask (`digital_twin/undersampling.py::simulate_undersampling`, rows) at
 /// acceleration `r`: the band `int(h cf)` lines from `h // 2 - band // 2` (no floor or cap, unlike
 /// D3), `outer_line_count` more in the order of permutation `index`.
-pub(super) fn twin(ctx: &Ctx, buf: &mut [C32], r: f64, cf: f64, index: u64) -> Result<Applied> {
+pub(crate) fn twin_plan(ctx: &Ctx, r: f64, cf: f64, index: u64) -> Result<KPlan<'static>> {
     let h = ctx.shape[2];
     let n_center = finite(h as f64 * cf)? as i64;
     let cs = (h as i64 / 2 - n_center / 2) as usize;
@@ -142,16 +150,16 @@ pub(super) fn twin(ctx: &Ctx, buf: &mut [C32], r: f64, cf: f64, index: u64) -> R
         .take(n_outer as usize)
         .map(|&j| pool[j])
         .collect();
-    keep(ctx, buf, band, &outer)
+    Ok(keep(ctx, band, &outer))
 }
 
-fn vd_cartesian(o: &VdCartesian, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(crate) fn vd_cartesian_plan(o: &VdCartesian, ctx: &Ctx) -> Result<KPlan<'static>> {
     let alpha = o.alpha;
     let Some((band, n_outer)) = budget(ctx, o.R_max, o.center_fraction)? else {
-        return Ok(Applied::Done);
+        return Ok(KPlan::Skip(Applied::Done));
     };
     let outer = weighted_outer(ctx, ctx.shape[2], &band, n_outer, alpha)?;
-    keep(ctx, buf, band, &outer)
+    Ok(keep(ctx, band, &outer))
 }
 
 /// `n_outer` distinct lines of `h` outside `band`, drawn without replacement with weight
@@ -194,7 +202,7 @@ pub(super) fn weighted_outer(
 
 super::op::numbers!(Complex CoreUndersample = "kspace_undersample" by core {});
 
-fn core(_: &CoreUndersample, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(crate) fn core_plan(_: &CoreUndersample, ctx: &Ctx) -> Result<KPlan<'static>> {
     let h = ctx.shape[2];
     let kept = (1.0 - ctx.theta).max(0.05);
     let n_keep = py_round(finite(kept * h as f64)?).max(1);
@@ -211,7 +219,7 @@ fn core(_: &CoreUndersample, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     } else {
         Vec::new()
     };
-    keep(ctx, buf, band, &outer)
+    Ok(keep(ctx, band, &outer))
 }
 
 /// `_calibrate_bernoulli_scale`: the float32 bisection for `mean(min(c p, 1)) = target`.
@@ -234,13 +242,13 @@ fn calibrate(p: &[f32], target: f32) -> f32 {
     0.5 * (lo + hi)
 }
 
-fn vd_2d(o: &Vd2d, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(crate) fn vd_2d_plan<'a>(o: &Vd2d, ctx: &Ctx<'a>) -> Result<KPlan<'a>> {
     let (r_max, alpha) = (o.R_max, o.alpha);
     let [_, _, h, w] = ctx.shape;
     let u = ctx.draw("rand", Kind::Uniform, 1, h * w)?;
     let r = 1.0 + (r_max - 1.0) * ctx.theta;
     if r <= 1.0 {
-        return Ok(Applied::Done);
+        return Ok(KPlan::Skip(Applied::Done));
     }
     let (ky, kx) = (unit_axis(h), unit_axis(w));
     let mut p = grid(h, w, ctx.threads, |y, x| {
@@ -251,18 +259,12 @@ fn vd_2d(o: &Vd2d, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let n = (h * w) as f64;
     let n_dc = (h.min(5) * w.min(5)) as f64;
     let c = calibrate(&p, ((n / r - n_dc) / n).max(0.0) as f32);
-    let mut m = vec![0f32; h * w];
-    u.fill(0, &mut m)?;
-    for (v, &q) in m.iter_mut().zip(&p) {
-        *v = if *v < (c * q).min(1.0) { 1.0 } else { 0.0 };
-    }
+    p.iter_mut().for_each(|q| *q = (c * *q).min(1.0));
     let (cy, cx) = (h / 2, w / 2);
-    let (rows, cols) = (
-        py_slice(cy as i64 - 2, cy as i64 + 3, h),
-        py_slice(cx as i64 - 2, cx as i64 + 3, w),
-    );
-    for y in rows {
-        m[y * w + cols.start..y * w + cols.end].fill(1.0);
-    }
-    through_kspace(ctx, buf, Mul::Real(&m), Per::Point)
+    Ok(KPlan::Bernoulli {
+        thr: p,
+        u,
+        rows: py_slice(cy as i64 - 2, cy as i64 + 3, h),
+        cols: py_slice(cx as i64 - 2, cx as i64 + 3, w),
+    })
 }

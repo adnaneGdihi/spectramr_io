@@ -16,64 +16,37 @@
 
 mod cs;
 mod dev;
+mod fold;
+mod kart;
+mod kline;
+mod knoise;
+mod kplan;
+mod kpose;
+mod krf;
 mod levels;
+mod module;
+mod noise;
 mod offres;
 mod ops;
+mod phys;
 pub mod rigid;
+mod sense;
+mod table;
+mod twin;
 
 pub(super) use dev::Dev;
 use dev::{abs, lift};
+use module::MODULE;
+use table::{Body, lookup};
+use table::{Extra, Run, no_extra};
+pub use table::{names, reasons};
 
 use crate::backend::cuda::runtime::plan;
-use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
+use crate::backend::cuda::runtime::rt::{Arg, Launch};
+use crate::backend::cuda::status;
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
-use crate::degrade::{Call, Ctx, Draws, Inputs, Source, context};
-
-static MODULE: Module = Module {
-    name: "degrade.cu",
-    source: concat!(
-        include_str!("../runtime/rng.cu"),
-        include_str!("../runtime/select.cu"),
-        include_str!("kernels.cu"),
-        include_str!("offres.cu"),
-        include_str!("../runtime/hypot.cu"),
-        include_str!("cs.cu")
-    ),
-    kernels: &[
-        "st_lift",
-        "st_abs",
-        "st_window",
-        "st_rigid_cols",
-        "st_rigid_render",
-        "st_dft_matrix",
-        "st_rigid_gather",
-        "st_draws",
-        "st_sumsq",
-        "st_sigma",
-        "st_corr_noise",
-        "st_add_shifted",
-        "of_field",
-        "of_impulse",
-        "of_pad",
-        "of_accum",
-        "of_crop_add",
-        "cs_keys",
-        "q_init",
-        "q_hist",
-        "q_pick",
-        "q_level",
-        "cs_pad",
-        "cs_mask",
-        "cs_scale",
-        "cs_dc",
-        "cs_tile_l1",
-        "cs_tile_l2",
-        "cs_tile_l3",
-        "cs_tile_l4",
-        "cs_crop",
-    ],
-};
+use crate::degrade::{Call, Draws, Inputs, Source, context};
 
 /// Partial sums per sample of `st_sumsq` (its `RBLK`).
 pub(super) const RBLK: usize = 256;
@@ -88,48 +61,6 @@ pub(super) enum Outcome {
     Unchanged,
     /// `x` itself, unlifted (the host's `Applied::Identity`).
     Identity,
-}
-
-/// An op's device body on complex `(x, out)`.
-type Run = fn(&Dev, &Ctx, &[(String, Meta)], (u64, u64)) -> Result<Outcome>;
-/// The workspace bytes an op needs past the shared [`Layout`] (its `extra` region).
-type Extra = fn(&Call, &[(String, Meta)], &Launch, i32) -> Result<usize>;
-
-fn no_extra(_: &Call, _: &[(String, Meta)], _: &Launch, _: i32) -> Result<usize> {
-    Ok(0)
-}
-
-/// The registry ops the device stage runs.
-const OPS: [(&str, Run, Extra); 9] = [
-    ("rigid_motion", rigid::rigid, rigid::rigid_extra),
-    ("correlated_coil_noise", ops::corr, no_extra),
-    ("gibbs", ops::gibbs, no_extra),
-    ("recon_apodization", ops::apodization, no_extra),
-    ("zero_fill_interp", ops::zero_fill, no_extra),
-    ("t2star_blur", ops::t2star, no_extra),
-    ("slice_pve", ops::slice_pve, no_extra),
-    ("offres_blur_noncartesian", offres::run, offres::extra),
-    ("cs_recon_artifacts", cs::run, cs::extra),
-];
-
-/// The `(source, axis)` names the device stage runs.
-pub fn names() -> Vec<(&'static str, &'static str)> {
-    OPS.iter()
-        .map(|(n, _, _)| (Source::Registry.label(), *n))
-        .collect()
-}
-
-fn lookup(source: Source, name: &str) -> Result<(Run, Extra)> {
-    crate::degrade::check_name(source, name)?;
-    match (source, OPS.iter().find(|(n, _, _)| *n == name)) {
-        (Source::Registry, Some((_, f, e))) => Ok((*f, *e)),
-        _ => Err(Error::Unsupported(format!(
-            "{}/{name} has no CUDA stage yet; the device stage runs physics_registry {:?} \
-             (degrade_into runs every op on the host)",
-            source.label(),
-            OPS.iter().map(|(n, _, _)| *n).collect::<Vec<_>>()
-        ))),
-    }
 }
 
 /// Byte offsets into the caller's workspace, each 256-byte aligned: the complex scratch `buf`
@@ -185,12 +116,18 @@ fn layout(
     })
 }
 
+/// Whether a real input is lifted to complex for the body (the native and field bodies run in
+/// the input's own dtype).
+fn lifts(real: bool, body: Body) -> bool {
+    real && matches!(body, Body::Complex(_) | Body::Twin(_))
+}
+
 /// The workspace bytes of `call` with `opts` on `real` (float32) input on device `ordinal`.
 pub fn workspace(call: &Call, real: bool, ordinal: i32, opts: &[(String, Meta)]) -> Result<Layout> {
-    let (_, extra) = lookup(call.source, call.name)?;
+    let (body, extra) = lookup(call.source, call.name)?;
     let l = Launch::new(&MODULE, ordinal, 0)?;
     let e = extra(call, opts, &l, ordinal)?;
-    layout(&l, ordinal, call.shape, real, e)
+    layout(&l, ordinal, call.shape, lifts(real, body), e)
 }
 
 fn check_shape(shape: [usize; 4]) -> Result<()> {
@@ -207,6 +144,10 @@ pub struct Buffers {
     pub x: u64,
     pub out: u64,
     pub workspace: (u64, usize),
+    /// `int32 (B,)` for an op with status reasons ([`reasons`]), else 0.
+    pub status: u64,
+    /// `gpu_status.reserve`'s record the status folds into (`(0, 0, 0)`: none).
+    pub record: status::Record,
 }
 
 /// Degrade the device batch `x` into `out` on `ordinal`'s `stream`, as [`crate::degrade::apply`] would.
@@ -218,18 +159,29 @@ pub fn apply(
     opts: &[(String, Meta)],
     inputs: &Inputs,
 ) -> Result<()> {
-    let (run, extra) = lookup(call.source, call.name)?;
+    let (body, extra) = lookup(call.source, call.name)?;
     check_shape(call.shape)?;
     let draws = Draws::default();
     let (_, ctx) = context(call, opts, &draws, inputs)?;
     let l = Launch::new(&MODULE, ordinal, stream)?;
     let e = extra(call, opts, &l, ordinal)?;
-    let lay = layout(&l, ordinal, call.shape, real, e)?;
+    let lay = layout(&l, ordinal, call.shape, lifts(real, body), e)?;
     if buffers.workspace.1 < lay.bytes {
         return Err(Error::Value(format!(
             "workspace of {} bytes, the call needs {}",
             buffers.workspace.1, lay.bytes
         )));
+    }
+    if !reasons(call.source, call.name).is_empty() {
+        if buffers.status == 0 {
+            return Err(Error::Value(format!(
+                "{}/{} writes a status vector: pass an int32 ({},) status buffer",
+                call.source.label(),
+                call.name,
+                call.shape[0]
+            )));
+        }
+        l.zero(buffers.status, 4 * call.shape[0])?;
     }
     let dev = Dev {
         l,
@@ -237,22 +189,72 @@ pub fn apply(
         shape: call.shape,
         ws: buffers.workspace.0,
         lay,
+        status: buffers.status,
     };
+    run(&dev, &ctx, call, body, real, opts, &buffers)?;
+    status::fold(
+        (ordinal, stream),
+        buffers.status,
+        call.shape[0],
+        buffers.record,
+    )
+}
+
+/// `body` on the call's buffers, through the lift and `|y|` of a real input where it needs them.
+fn run(
+    dev: &Dev,
+    ctx: &crate::degrade::Ctx,
+    call: &Call,
+    body: Body,
+    real: bool,
+    opts: &[(String, Meta)],
+    buffers: &Buffers,
+) -> Result<()> {
+    let lay = dev.lay;
     let n = dev.elems();
+    match body {
+        Body::Native(f) => return f(dev, ctx, opts, real, (buffers.x, buffers.out)),
+        Body::Phys(f) => {
+            let io = phys::Io {
+                x: buffers.x,
+                out: buffers.out,
+                real,
+            };
+            if f(dev, ctx, opts, io)? == Outcome::Identity {
+                dev.l
+                    .copy(buffers.out, buffers.x, n * if real { 4 } else { 8 })?;
+            }
+            return Ok(());
+        }
+        Body::Complex(_) | Body::Twin(_) => {}
+    }
     let (xc, oc) = if real {
         let (a, b) = (dev.at(lay.lift), dev.at(lay.lift_out));
-        lift(&dev, buffers.x, a)?;
+        lift(dev, buffers.x, a)?;
         (a, b)
     } else {
         (buffers.x, buffers.out)
     };
-    let outcome = run(&dev, &ctx, opts, (xc, oc))?;
+    let outcome = match body {
+        Body::Complex(f) => f(dev, ctx, opts, (xc, oc))?,
+        Body::Twin(f) => {
+            let stages: Vec<&str> = std::iter::once(call.name)
+                .chain(call.chain.iter().copied())
+                .collect();
+            f(dev, ctx, &stages, opts, (xc, oc))?
+        }
+        Body::Native(_) | Body::Phys(_) => {
+            return Err(Error::Value(
+                "a native or field body has no complex outcome".into(),
+            ));
+        }
+    };
     let bytes = n * if real { 4 } else { 8 };
     match (outcome, real) {
         (Outcome::Identity, _) => dev.l.copy(buffers.out, buffers.x, bytes)?,
         (Outcome::Unchanged, false) => dev.l.copy(buffers.out, buffers.x, bytes)?,
-        (Outcome::Unchanged, true) => abs(&dev, xc, buffers.out)?,
-        (Outcome::Written, true) => abs(&dev, oc, buffers.out)?,
+        (Outcome::Unchanged, true) => abs(dev, xc, buffers.out)?,
+        (Outcome::Written, true) => abs(dev, oc, buffers.out)?,
         (Outcome::Written, false) => {}
     }
     Ok(())

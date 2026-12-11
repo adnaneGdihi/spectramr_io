@@ -5,7 +5,7 @@ use super::super::core::error::{Error, Result};
 
 /// A stage of the twin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Stage {
+pub(crate) enum Stage {
     Motion,
     B0Distortion,
     GradientNonlinearity,
@@ -41,7 +41,7 @@ impl Stage {
         Stage::RfCrosstalk,
     ];
 
-    pub(super) const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             Stage::Motion => "motion",
             Stage::B0Distortion => "b0_distortion",

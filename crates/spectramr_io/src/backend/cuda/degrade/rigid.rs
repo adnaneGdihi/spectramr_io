@@ -77,8 +77,24 @@ pub(super) fn rigid_extra(call: &Call, _: Opts, l: &Launch, ord: i32) -> Result<
 /// D6 `rigid_motion`: with rotation, each run of lines' column DFT from its own pose by the
 /// shape's [`route`], completed by one row FFT; without, one 2-D FFT. The lines are then
 /// gathered with their translation ramp, and the inverse runs in place.
-pub(super) fn rigid(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) -> Result<Outcome> {
-    let o = bind(&RigidMotion::SPEC, opts, RigidMotion::read)?;
+pub(super) fn rigid(dev: &Dev, ctx: &Ctx, opts: Opts, io: (u64, u64)) -> Result<Outcome> {
+    rigid_with(
+        dev,
+        ctx,
+        &bind(&RigidMotion::SPEC, opts, RigidMotion::read)?,
+        0.1,
+        io,
+    )
+}
+
+/// [`rigid`] with bound options and `max_rotation`'s default scale (the twin's `motion`).
+pub(super) fn rigid_with(
+    dev: &Dev,
+    ctx: &Ctx,
+    o: &RigidMotion,
+    rotation_scale: f64,
+    (x, out): (u64, u64),
+) -> Result<Outcome> {
     let Some(RigidPlan {
         d,
         per,
@@ -86,7 +102,7 @@ pub(super) fn rigid(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) -> R
         mr,
         rotate,
         lines,
-    }) = rigid_plan(&o, ctx, 0.1)?
+    }) = rigid_plan(o, ctx, rotation_scale)?
     else {
         return Ok(Outcome::Unchanged);
     };

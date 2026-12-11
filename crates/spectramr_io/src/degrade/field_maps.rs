@@ -68,21 +68,33 @@ super::op::opts!(Complex B0 = "b0" by b0 {
     max_strength: f64 = opt(1.0),
 });
 
-pub(super) fn b0(o: &B0, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// D10 past its checks and draw: `θ max_strength` (or the given strength) in float64 and the six
+/// coefficients `f32(randn) strength` per sample; `None` at strength 0.
+pub(crate) fn b0_setup(o: &B0, ctx: &Ctx) -> Result<Option<(f64, Vec<f32>)>> {
     let over = ("strength", o.strength);
     let (given, max) = endpoint_override("b0", over, ("max_strength", o.max_strength), 1.0)?;
     let strength_d = given.unwrap_or(ctx.theta * max);
     let strength = strength_d as f32;
-    let [b, _, h, w] = ctx.shape;
-    let z = ctx.draw("randn", Kind::Normal, b, 6)?;
+    let z = ctx.draw("randn", Kind::Normal, ctx.shape[0], 6)?;
     if strength == 0.0 {
-        return Ok(Applied::Done);
+        return Ok(None);
     }
+    let mut c = Vec::with_capacity(6 * ctx.shape[0]);
+    for s in 0..ctx.shape[0] {
+        c.extend(z.sample(s)?.iter().map(|&v| v * strength));
+    }
+    Ok(Some((strength_d, c)))
+}
+
+pub(super) fn b0(o: &B0, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let Some((strength_d, coef)) = b0_setup(o, ctx)? else {
+        return Ok(Applied::Done);
+    };
+    let [b, _, h, w] = ctx.shape;
     let pi = std::f32::consts::PI;
     let (mut ph, mut drop) = (Vec::with_capacity(b * h * w), Vec::with_capacity(b * h * w));
     for s in 0..b {
-        let r = z.sample(s)?;
-        let c: Vec<f32> = r.iter().map(|&v| v * strength).collect();
+        let c = &coef[6 * s..6 * s + 6];
         let f = poly2(
             &[
                 (c[0], Mono::X2, None),

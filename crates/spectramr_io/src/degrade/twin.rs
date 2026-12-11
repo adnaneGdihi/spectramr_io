@@ -16,10 +16,10 @@
 //! | chemical_shift | `chemical_shift`, `max_shift_pixels = chemical_shift_hz W b0_dwell_time` |
 //! | eddy_current | `eddy`, `linear_phase_scale = eddy_strength` |
 //! | spike_noise | `spike`, `max_probability = spike_probability` |
-//! | rf_zipper | `emi`'s tone kernel, one tone at `(rf_zipper_location - 0.5) W` px, ratio `rf_zipper_intensity θ` ([`interference::rf_zipper`]) |
+//! | rf_zipper | `emi`'s tone kernel, one tone at `(rf_zipper_location - 0.5) W` px, ratio `rf_zipper_intensity θ` ([`interference::zipper_plan`]) |
 //! | noise | `complex_gaussian`, `snr_max_db = CLEAN_DB`, `snr_min_db = 6.9897 + 15 u` |
-//! | undersampling | the twin's own band ([`undersample::twin`]) at `1 + (acceleration - 1) θ` |
-//! | rf_crosstalk | the σ = 2 px Gaussian window mixed in at `crosstalk_fraction θ` ([`windows::rf_crosstalk`]) |
+//! | undersampling | the twin's own band ([`undersample::twin_plan`]) at `1 + (acceleration - 1) θ` |
+//! | rf_crosstalk | the σ = 2 px Gaussian window mixed in at `crosstalk_fraction θ` ([`windows::rf_crosstalk_window`]) |
 //!
 //! The twin runs its k-space stages between one FFT pair; here each op keeps its own pair, so a
 //! stage differs from the twin by the op's bound plus one `FFT_RTOL` (the twin's pair).
@@ -34,18 +34,14 @@
 //! reproduced on purpose (`native/README.md`).
 
 use super::super::core::error::{Error, Result};
-use super::super::core::meta::Meta;
 use super::super::rng::{DrawId, Item};
-use super::draws::Kind;
 use super::twin_levels::Levels;
 use super::twin_stage::{Stage, ordered};
-use super::{
-    Applied, C32, Ctx, chemical, field_maps, geometric, geowarp, interference, level, magic, noise,
-    phase, undersample, warp, windows,
-};
+use super::twin_steps::{run_step, step};
+use super::{Applied, C32, Ctx};
 
 /// `RECEIVER_SNR_CLEAN_DB`, the receiver noise's clean anchor (`receiver_noise.py`).
-pub(super) const CLEAN_DB: f64 = 96.9897;
+pub(crate) const CLEAN_DB: f64 = 96.9897;
 
 /// The twin's default `snr_range`, `(snr_min, snr_max)` dB; the option parser takes no tuple.
 pub(super) const SNR_DB: (f64, f64) = (6.9897, 21.9897);
@@ -65,8 +61,13 @@ pub(super) fn chain(
     x: &[C32],
     out: &mut [C32],
 ) -> Result<Applied> {
+    run(ctx, lv, &schedule(ctx, stages)?, x, out)
+}
+
+/// The chain's stages in the twin's order, each at its corruption factor.
+pub(crate) fn schedule(ctx: &Ctx, stages: &[&str]) -> Result<Vec<(Stage, f64)>> {
     let noise = stages.contains(&"noise");
-    let sched: Vec<(Stage, f64)> = ordered(stages)?
+    Ok(ordered(stages)?
         .into_iter()
         .map(|s| {
             (
@@ -78,8 +79,7 @@ pub(super) fn chain(
                 },
             )
         })
-        .collect();
-    run(ctx, lv, &sched, x, out)
+        .collect())
 }
 
 /// The twin's stages in `sched` order, each at its own corruption factor (`_get_effective_cf`).
@@ -90,6 +90,26 @@ pub(super) fn run(
     x: &[C32],
     out: &mut [C32],
 ) -> Result<Applied> {
+    out.copy_from_slice(x);
+    let n_noise = noise_count(ctx);
+    each_stage(ctx, sched, |sub, stage| {
+        run_stage(sub, lv, stage, out, n_noise)
+    })?;
+    Ok(Applied::Done)
+}
+
+/// The call's noise normal count, `2 B (C H W)`.
+pub(crate) fn noise_count(ctx: &Ctx) -> u64 {
+    2 * ctx.shape[0] as u64 * ctx.per_sample() as u64
+}
+
+/// `f(sub, stage)` for each stage of `sched` under its own context: θ the stage's, draws scoped
+/// to `<stage>.`, the native stream `Stream::new(call seed, "twin_stage", (stage,))`.
+pub(crate) fn each_stage(
+    ctx: &Ctx,
+    sched: &[(Stage, f64)],
+    mut f: impl FnMut(&Ctx, Stage) -> Result<()>,
+) -> Result<()> {
     let names: Vec<&str> = sched.iter().map(|(s, _)| s.name()).collect();
     let given: Vec<String> = ctx.draws.names().map(str::to_owned).collect();
     if let Some(k) = given.iter().find(|k| {
@@ -100,8 +120,6 @@ pub(super) fn run(
             "unknown draw {k:?}: draws are named <stage>.<name> for the stages {names:?}"
         )));
     }
-    out.copy_from_slice(x);
-    let n_noise = 2 * ctx.shape[0] as u64 * ctx.per_sample() as u64;
     for &(stage, theta) in sched {
         let draws = ctx.draws.scoped(stage.name());
         let stream = match ctx.stream {
@@ -119,136 +137,12 @@ pub(super) fn run(
             draws: &draws,
             ..*ctx
         };
-        run_stage(&sub, lv, stage, out, n_noise)?;
+        f(&sub, stage)?;
         draws.check_used()?;
     }
-    Ok(Applied::Done)
-}
-
-/// A resampling stage `f` on a copy of `buf`, written back into it.
-fn gathered(
-    sub: &Ctx,
-    buf: &mut [C32],
-    f: impl Fn(&Ctx, &[C32], &mut [C32]) -> Result<Applied>,
-) -> Result<()> {
-    let x = buf.to_vec();
-    f(sub, &x, buf).map(|_| ())
+    Ok(())
 }
 
 fn run_stage(sub: &Ctx, lv: &Levels, stage: Stage, buf: &mut [C32], n_noise: u64) -> Result<()> {
-    match stage {
-        Stage::Motion => {
-            let s = lv.level("motion_severity")?.max(0.0);
-            let px = lv.level("max_translation_mm")? / lv.voxel_mm()? * s;
-            let o = warp::RigidMotion {
-                max_translation: None,
-                max_translation_px: px,
-                max_rotation: None,
-            };
-            warp::rigid_scaled(&o, sub, buf, lv.level("max_rotation")? * s)?;
-        }
-        Stage::B0Distortion => {
-            let o = geometric::B0Geometric {
-                max_b0_strength: lv.level("b0_strength")? * lv.field_scale()?,
-                b0_strength: None,
-                dwell_time: lv.dwell(sub.shape[3], lv.level("b0_dwell_time")?)?,
-                sequence: lv.sequence()?,
-            };
-            gathered(sub, buf, |c, x, y| geometric::b0_geometric(&o, c, x, y))?;
-        }
-        Stage::GradientNonlinearity => {
-            let o = geowarp::GradientNonlinearity {
-                severity: None,
-                max_severity: lv.level("gradient_nonlinearity_severity")?,
-            };
-            gathered(sub, buf, |c, x, y| {
-                geowarp::gradient_nonlinearity(&o, c, x, y)
-            })?;
-        }
-        Stage::MagicAngle => {
-            let o = magic::MagicAngle {
-                te: lv.level("magic_angle_te")?,
-                t2_base: lv.level("magic_angle_t2_base")?,
-                t2_magic: lv.level("magic_angle_t2_magic")?,
-                collagen_fraction: lv.level("magic_angle_collagen_fraction")?,
-                tissue_class: Some(Meta::Str(lv.tissue_class()?)),
-            };
-            _ = magic::magic_angle(&o, sub, buf)?;
-        }
-        Stage::B1 => {
-            let s = (lv.level("b1_strength")? * sub.theta * lv.b1_scale()?) as f32;
-            let (alpha, den) = (B1_ALPHA as f32, B1_ALPHA.sin() as f32);
-            level::bias_gain(sub, buf, "rand", |cx, cy| {
-                (alpha * (1.0 + s * (cx * cy)).clamp(0.3, 1.7)).sin() / den
-            })?;
-        }
-        Stage::B0 => {
-            let o = field_maps::B0 {
-                strength: None,
-                max_strength: lv.level("b0_strength")? * lv.field_scale()?,
-            };
-            _ = field_maps::b0(&o, sub, buf)?;
-        }
-        Stage::Gibbs if lv.level("gibbs_truncation")? < 1.0 => {
-            let o = windows::Gibbs {
-                min_truncation_radius: lv.level("gibbs_truncation")?,
-                truncation_fraction: None,
-            };
-            _ = windows::gibbs(&o, sub, buf)?;
-        }
-        Stage::Gibbs => {}
-        Stage::ChemicalShift => {
-            let w = sub.shape[3] as f64;
-            let own = lv.level("chemical_shift_hz")? * w * lv.level("b0_dwell_time")?;
-            let o = chemical::ChemicalShift {
-                max_shift_pixels: lv.chemical_px(own)?,
-                shift_pixels: None,
-                b0_T: None,
-                bw_per_pixel_hz: None,
-                sigma_cs_ppm: chemical::SIGMA_CS_PPM,
-                fat_fraction: lv.fat_fraction()?.unwrap_or(chemical::FAT_FRACTION),
-            };
-            _ = chemical::chemical_shift(&o, sub, buf)?;
-        }
-        Stage::EddyCurrent => {
-            let o = phase::Eddy {
-                linear_phase_scale: lv.level("eddy_strength")?,
-                strength: None,
-            };
-            _ = phase::eddy(&o, sub, buf)?;
-        }
-        Stage::SpikeNoise => {
-            let o = interference::SpikeNoise {
-                max_probability: lv.level("spike_probability")?,
-                probability: None,
-            };
-            _ = interference::spike_noise(&o, sub, buf)?;
-        }
-        Stage::RfZipper => interference::rf_zipper(
-            sub,
-            buf,
-            lv.level("rf_zipper_location")?,
-            lv.level("rf_zipper_intensity")?,
-        )?,
-        Stage::Noise => {
-            let u = sub.draw("u", Kind::Uniform, 1, 1)?.sample(0)?[0];
-            let (lo, hi) = lv.snr()?;
-            let (lo, hi) = (lo as f32, hi as f32);
-            let target = lo + u * (hi - lo);
-            let o = noise::ComplexGaussian {
-                snr_max_db: CLEAN_DB,
-                snr_min_db: f64::from(target),
-            };
-            noise::complex_gaussian(&o, sub, buf)?;
-        }
-        Stage::Undersampling => {
-            let r = 1.0 + (lv.level("acceleration")? - 1.0) * sub.theta;
-            if lv.level("acceleration")? > 1.0 && r > 1.0 {
-                let cf = lv.level("center_fraction")?;
-                undersample::twin(sub, buf, r, cf, n_noise + 1)?;
-            }
-        }
-        Stage::RfCrosstalk => windows::rf_crosstalk(sub, buf, lv.level("crosstalk_fraction")?)?,
-    }
-    Ok(())
+    run_step(sub, step(sub, lv, stage, n_noise)?, buf)
 }

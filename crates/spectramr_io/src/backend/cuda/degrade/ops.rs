@@ -94,7 +94,7 @@ pub(super) fn corr(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) -> Re
 
 /// A k-space window as `ifft(fft(x) ifftshift(m))`: the centring shifts cancel around a
 /// pointwise multiply, so there is no permute pass; both orthonormal scales fold into `st_window`.
-fn window(dev: &Dev, wnd: Window, (x, out): (u64, u64)) -> Result<Outcome> {
+pub(super) fn window(dev: &Dev, wnd: Window, (x, out): (u64, u64)) -> Result<Outcome> {
     if wnd.all_one() {
         return Ok(Outcome::Unchanged);
     }

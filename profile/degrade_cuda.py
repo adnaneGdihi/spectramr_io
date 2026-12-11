@@ -27,6 +27,23 @@ OPS = {
     "slice_pve": {},
     "offres_blur_noncartesian": {},
     "cs_recon_artifacts": {},
+    "spike": {},
+    "adc_clipping": {},
+    "adc_quantization": {},
+    "iq_ghost": {},
+    "coil_dropout": {},
+    "antialias_rolloff": {},
+    "resolution_snr": {},
+    "pulsatile_motion": {},
+    "radial_undersamp": {},
+    "emi_burst": {},
+    "fov_foldover": {},
+    "cartesian_undersamp": {},
+    "complex_gaussian": {},
+    "nyquist_ghost": {},
+    "gfactor_noise": {},
+    "pi_residual_aliasing": {},
+    "random_motion": {},
 }
 
 

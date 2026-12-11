@@ -46,9 +46,9 @@ fn sum4(t: [f32; 4], w: [f32; 4]) -> f32 {
 }
 
 /// One output index's four `(source index, weight)` taps along an axis.
-type Taps = [(usize, f32); 4];
+pub(crate) type Taps = [(usize, f32); 4];
 
-fn axis_taps(n_in: usize, n_out: usize, align_corners: bool) -> Vec<Taps> {
+pub(crate) fn axis_taps(n_in: usize, n_out: usize, align_corners: bool) -> Vec<Taps> {
     let scale = area_scale::<f32>(n_in, n_out, align_corners);
     let last = n_in as i64 - 1;
     (0..n_out)
