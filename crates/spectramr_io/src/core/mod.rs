@@ -114,11 +114,15 @@ pub mod publish;
 pub mod py_float;
 pub mod py_json;
 pub mod read_cache;
+mod read_cache_blocks;
 mod read_cache_items;
 mod read_cache_memo;
 #[cfg(test)]
 mod read_cache_memo_tests;
 pub mod read_cache_plan;
+mod read_cache_racy;
+#[cfg(test)]
+mod read_cache_racy_tests;
 mod read_cache_store;
 #[cfg(test)]
 mod read_cache_tests;

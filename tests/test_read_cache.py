@@ -500,3 +500,30 @@ def test_a_whole_read_under_a_configured_budget_is_cached_and_bitwise(tmp_path):
     assert got["got"] == [want, want]
     s = got["stats"]
     assert s["hits"] > 0 and s["inserts"] > 0, s
+
+
+def test_a_same_size_rewrite_in_the_same_tick_is_never_served_stale(tmp_path):
+    """mtime put back and ctime unchanged (coarse clock): only the racy fingerprint sees it."""
+    got = _child(
+        """
+        import gzip, os
+        native.reader_cache_configure(64 << 20)
+        head = open(ARGS + "/template.nii", "rb").read()[:352]
+        stale = 0
+        for n in range(50):
+            p = f"{ARGS}/r{n}.nii.gz"
+            make = lambda s: gzip.compress(head + np.random.default_rng(s).bytes(4000), 0, mtime=0)
+            open(p, "wb").write(make(2 * n))
+            native.read_nifti(p)
+            st = os.stat(p)
+            new = make(2 * n + 1)
+            with open(p, "r+b") as f:
+                f.write(new)
+            os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns))
+            stale += native.read_nifti(p)[0].tobytes(order="A") != gzip.decompress(new)[352:]
+        print(json.dumps({"stale": stale, "stats": native.reader_cache_stats()}))
+        """,
+        str(_template(tmp_path)),
+    )
+    assert got["stale"] == 0, got
+    assert got["stats"]["stale"] > 0, "the fingerprint never caught a same-tick rewrite"

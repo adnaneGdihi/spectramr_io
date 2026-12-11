@@ -187,12 +187,13 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
                         let dst = &mut out[t0..t0 + chunk_bytes];
                         // A chunk used whole is cached only under an explicitly configured
                         // budget: a later whole read is then a copy, not a decode.
+                        let fp = || read_cache::fingerprint(file, e.address, e.size);
                         match key(e.address).filter(|_| keep_whole) {
-                            Some(k) => match read_cache::lookup(&k) {
+                            Some(k) => match read_cache::lookup(&k, &fp) {
                                 Some(blk) => dst.copy_from_slice(&sized(blk)?),
                                 None => {
                                     decode_chunk(file, file_len, plan, e, dst)?;
-                                    read_cache::keep(k, dst.to_vec());
+                                    read_cache::keep(k, &fp, dst.to_vec());
                                 }
                             },
                             None => decode_chunk(file, file_len, plan, e, dst)?,
@@ -205,7 +206,8 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
                         // selection reuses the rest of it. One used whole decodes as uncached.
                         let blk = match key(e.address) {
                             Some(k) if ext != *dims => {
-                                Some(sized(read_cache::decoded(k, || {
+                                let fp = || read_cache::fingerprint(file, e.address, e.size);
+                                Some(sized(read_cache::decoded(k, &fp, || {
                                     let mut v = try_zeroed(chunk_bytes, "an HDF5 chunk")?;
                                     decode_chunk(file, file_len, plan, e, &mut v)?;
                                     Ok(v)

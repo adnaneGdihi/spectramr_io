@@ -23,7 +23,7 @@ fn reader_cache_configure_items(budget_bytes: u64, policy: &str) -> PyResult<()>
 }
 
 /// This process's counters: hits, misses, inserts, evictions, oversize, bypassed,
-/// bytes_resident, budget_bytes; the item tier's as `item_*`, the memo slot's as `memo_*`; and
+/// stale, bytes_resident, budget_bytes; the item tier's as `item_*`, the memo slot's as `memo_*`; and
 /// `policy`.
 #[pyfunction]
 fn reader_cache_stats(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
@@ -36,6 +36,7 @@ fn reader_cache_stats(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
         ("evictions", s.evictions),
         ("oversize", s.oversize),
         ("bypassed", s.bypassed),
+        ("stale", s.stale),
         ("bytes_resident", s.bytes_resident),
         ("budget_bytes", s.budget_bytes),
     ] {
@@ -48,6 +49,7 @@ fn reader_cache_stats(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
         ("memo_inserts", m.inserts),
         ("memo_evictions", m.evictions),
         ("memo_oversize", m.oversize),
+        ("memo_racy", m.racy),
         ("memo_bytes_resident", resident),
         ("memo_budget_bytes", budget),
     ] {

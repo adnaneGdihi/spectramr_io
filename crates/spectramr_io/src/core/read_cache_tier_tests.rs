@@ -125,7 +125,13 @@ fn block_tier_belady_keeps_the_block_its_items_read_next() {
     }
     i.plan.advance(IX, 3);
     for a in 0..3u64 {
-        i.insert(chunk(a), Arc::new(vec![a as u8; 100]), 250, Policy::Belady);
+        i.insert(
+            chunk(a),
+            Arc::new(vec![a as u8; 100]),
+            250,
+            Policy::Belady,
+            None,
+        );
     }
     assert!(i.bytes <= 250);
     assert!(

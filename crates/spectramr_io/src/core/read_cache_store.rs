@@ -79,7 +79,7 @@ pub struct BodyKey {
 }
 
 impl BlockKey {
-    fn file(&self) -> FileId {
+    pub fn file(&self) -> FileId {
         match self {
             BlockKey::H5Chunk(id, ..) | BlockKey::Inflated(id) | BlockKey::Body(id, _) => *id,
         }
@@ -98,6 +98,8 @@ pub struct Stats {
     pub oversize: u64,
     /// Blocks not kept because each resident one is read sooner (Belady).
     pub bypassed: u64,
+    /// Racy blocks dropped because their source bytes changed (`read_cache_racy`).
+    pub stale: u64,
     pub bytes_resident: u64,
     pub budget_bytes: u64,
 }
@@ -117,6 +119,8 @@ pub struct Inner {
     users: HashMap<BlockKey, Vec<ItemRef>>,
     pub plan: Plan,
     pub items: Items,
+    /// The source fingerprint of each racy block (`read_cache_racy`).
+    pub racy: HashMap<BlockKey, u64>,
 }
 
 impl Inner {
@@ -134,6 +138,7 @@ impl Inner {
             users: HashMap::new(),
             plan: Plan::default(),
             items: Items::default(),
+            racy: HashMap::new(),
         }
     }
 
@@ -169,7 +174,25 @@ impl Inner {
             .next_of(self.users.get(key).map_or(&[], Vec::as_slice))
     }
 
-    pub fn insert(&mut self, key: BlockKey, b: Block, budget: u64, policy: Policy) {
+    /// Drop the block of `key`.
+    pub fn forget(&mut self, key: &BlockKey) {
+        if let Some((b, at)) = self.blocks.remove(key) {
+            self.order.remove(&at);
+            self.bytes -= b.len() as u64;
+        }
+        self.racy.remove(key);
+    }
+
+    /// Keep `b` as the block of `key` within `budget`; `racy` is its source fingerprint when its
+    /// file's identity is ambiguous.
+    pub fn insert(
+        &mut self,
+        key: BlockKey,
+        b: Block,
+        budget: u64,
+        policy: Policy,
+        racy: Option<u64>,
+    ) {
         let n = b.len() as u64;
         if self.blocks.contains_key(&key) {
             return;
@@ -197,6 +220,9 @@ impl Inner {
                 return;
             }
         }
+        if let Some(fp) = racy {
+            self.racy.insert(key.clone(), fp);
+        }
         self.order.insert(t, key.clone());
         self.blocks.insert(key, (b, t));
         self.bytes += n;
@@ -208,9 +234,8 @@ impl Inner {
                 Policy::Belady => doomed.next().map(|(_, k)| k),
             };
             let Some(k) = k else { break };
-            if let Some((b, at)) = self.blocks.remove(&k) {
-                self.order.remove(&at);
-                self.bytes -= b.len() as u64;
+            if self.blocks.contains_key(&k) {
+                self.forget(&k);
                 self.stats.evictions += 1;
             }
         }
@@ -229,6 +254,7 @@ impl Inner {
             .collect();
         for (k, t) in gone {
             self.order.remove(&t);
+            self.racy.remove(&k);
             if let Some((b, _)) = self.blocks.remove(&k) {
                 self.bytes -= b.len() as u64;
             }
