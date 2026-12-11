@@ -10,6 +10,7 @@
 
 mod acquired;
 mod crop_pad;
+mod layout;
 mod rep;
 mod scale;
 
@@ -26,7 +27,8 @@ static MODULE: Module = Module {
         include_str!("acquired.cu"),
         include_str!("rep.cu"),
         include_str!("crop_pad.cu"),
-        include_str!("scale.cu")
+        include_str!("scale.cu"),
+        include_str!("layout.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -44,6 +46,14 @@ static MODULE: Module = Module {
         "cp_gather8",
         "cp_gather16",
         "fs_scale",
+        "ly_slab1",
+        "ly_slab2",
+        "ly_slab4",
+        "ly_slab8",
+        "ly_slab16",
+        "ly_c2r",
+        "ly_coords",
+        "ly_extent",
         "cp_xinit",
         "cp_x1_u1",
         "cp_x2_u1",
@@ -88,7 +98,7 @@ type Bytes = fn(&Plan, &Call) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 8] = [
+const OPS: [(&str, Bytes, Run); 13] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -97,6 +107,11 @@ const OPS: [(&str, Bytes, Run); 8] = [
     ("CropOrPad", crop_pad::bytes, crop_pad::run),
     ("CentredFit", crop_pad::bytes, crop_pad::run),
     ("FixedScale", scale::bytes, scale::run),
+    ("SlabToChannel", layout::bytes, layout::run),
+    ("SelectMiddleSlice", layout::bytes, layout::run),
+    ("ComplexToRealTransform", layout::bytes, layout::run),
+    ("_EnsureMinimumSpatialSize", layout::bytes, layout::run),
+    ("CoordinateGridTransform", layout::bytes, layout::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its

@@ -16,6 +16,7 @@ pub mod acquired;
 pub mod centred_fit;
 pub mod crop_pad;
 pub mod fixed_scale;
+pub mod layout;
 pub mod rep;
 pub mod znorm;
 
@@ -67,6 +68,13 @@ pub struct Plan {
 }
 
 type Describe = fn(&Call) -> Result<Plan>;
+
+/// One `SUBJECT` row of a description module.
+macro_rules! row {
+    ($name:literal, $m:ident) => {
+        ($name, $m::describe, $m::REASONS, $m::message)
+    };
+}
 type Message = fn(i32, &str) -> String;
 /// A stage's status codes and what each means (code 0 is "the host would have passed").
 pub type Reasons = &'static [(i32, &'static str)];
@@ -74,7 +82,7 @@ pub type Reasons = &'static [(i32, &'static str)];
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
 /// description computes on the host from the inputs' shapes, dtypes and options (never from data).
-const SUBJECT: [(&str, Describe, Reasons, Message); 8] = [
+const SUBJECT: [(&str, Describe, Reasons, Message); 13] = [
     (
         "AcquiredMeasurement",
         acquired::describe,
@@ -87,42 +95,17 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 8] = [
         rep::REASONS,
         rep::message,
     ),
-    (
-        "ZNormalization",
-        znorm::describe,
-        znorm::REASONS,
-        znorm::message,
-    ),
-    (
-        "Crop",
-        crop_pad::describe,
-        crop_pad::REASONS,
-        crop_pad::message,
-    ),
-    (
-        "Pad",
-        crop_pad::describe,
-        crop_pad::REASONS,
-        crop_pad::message,
-    ),
-    (
-        "CropOrPad",
-        crop_pad::describe,
-        crop_pad::REASONS,
-        crop_pad::message,
-    ),
-    (
-        "CentredFit",
-        centred_fit::describe,
-        centred_fit::REASONS,
-        centred_fit::message,
-    ),
-    (
-        "FixedScale",
-        fixed_scale::describe,
-        fixed_scale::REASONS,
-        fixed_scale::message,
-    ),
+    row!("ZNormalization", znorm),
+    row!("Crop", crop_pad),
+    row!("Pad", crop_pad),
+    row!("CropOrPad", crop_pad),
+    row!("CentredFit", centred_fit),
+    row!("FixedScale", fixed_scale),
+    row!("SlabToChannel", layout),
+    row!("SelectMiddleSlice", layout),
+    row!("ComplexToRealTransform", layout),
+    row!("_EnsureMinimumSpatialSize", layout),
+    row!("CoordinateGridTransform", layout),
 ];
 
 /// The multi-output stage names that have a description.
