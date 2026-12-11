@@ -33,10 +33,7 @@ use super::super::kernels::fft::Dir;
 use super::super::masks::rules::py_round;
 use super::factor::{Window, run_window};
 use super::grid::unit_axis;
-use super::kspace::{
-    Mul, Per, Steps, centred_freqs, fft2c, grid, planes, scale, scale_plane,
-    through_kspace_unless_one,
-};
+use super::kspace::{Mul, Per, Steps, centred_freqs, fft2c, grid, planes, scale, scale_plane};
 use super::lines::finite;
 use super::noise::{add_noise_at, normal_pair, sample_rms};
 use super::op_read::endpoint_override;
@@ -61,11 +58,6 @@ super::op::opts!(Complex Gibbs = "gibbs" by gibbs {
     min_truncation_radius: f64 = opt(0.085),
     truncation_fraction: Option<f64> = opt_given(),
 });
-
-/// The multiplier through k-space unless every factor is one.
-fn window(ctx: &Ctx, buf: &mut [C32], m: &[f32]) -> Result<Applied> {
-    through_kspace_unless_one(ctx, buf, Mul::Real(m), Per::Point)
-}
 
 /// The host kernels: each op's window on `buf`.
 macro_rules! on_host {
@@ -194,28 +186,34 @@ pub(crate) fn slice_pve_window(o: &SlicePve, ctx: &Ctx) -> Result<Window> {
     Ok(Window::Mul(col, Per::Column))
 }
 
-fn resolution_snr(o: &ResolutionSnr, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let (fwhm_max, snr_floor) = (o.fwhm_max_px, o.snr_floor_db);
-    let (re, im) = normal_pair(ctx, "re", "im")?;
+/// D-`resolution_snr`'s parameters at θ > 0: the PSF's `σ` px (`None` below a 1e-6 px FWHM) and
+/// the noise divisors `(f32(θ), f32(10^(floor/20)), f32(sqrt 2))`; `None` at θ <= 0.
+pub(crate) type ResPlan = (Option<f64>, (f32, f32, f32));
+
+pub(crate) fn resolution_plan(o: &ResolutionSnr, ctx: &Ctx) -> Option<ResPlan> {
     let t = ctx.theta;
     if t <= 0.0 {
-        return Ok(Applied::Done);
+        return None;
     }
+    let fwhm = t * o.fwhm_max_px;
+    let sigma = (fwhm > 1e-6).then_some(fwhm / 2.35482);
+    let den = 10f64.powf(o.snr_floor_db / 20.0) as f32;
+    Some((sigma, (t as f32, den, std::f64::consts::SQRT_2 as f32)))
+}
+
+fn resolution_snr(o: &ResolutionSnr, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (re, im) = normal_pair(ctx, "re", "im")?;
+    let Some((psf, (tf, den, root2))) = resolution_plan(o, ctx) else {
+        return Ok(Applied::Done);
+    };
     let [_, _, h, w] = ctx.shape;
     let n = ctx.per_sample();
     fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
     let rms = sample_rms(buf, n, ctx.threads)?;
-    let fwhm = t * fwhm_max;
-    let m = if fwhm > 1e-6 {
-        gaussian(h, w, fwhm / 2.35482, ctx.threads, |g| g)?
-    } else {
-        Vec::new()
+    let m = match psf {
+        Some(sigma) => gaussian(h, w, sigma, ctx.threads, |g| g)?,
+        None => Vec::new(),
     };
-    let (tf, den, root2) = (
-        t as f32,
-        10f64.powf(snr_floor / 20.0) as f32,
-        std::f64::consts::SQRT_2 as f32,
-    );
     let sigma: Vec<f32> = rms.iter().map(|r| tf * r / den / root2).collect();
     let hw = h * w;
     planes(ctx, buf, &[1, 2], None, Steps::Inverse, |p, plane, _| {
@@ -227,6 +225,11 @@ fn resolution_snr(o: &ResolutionSnr, ctx: &Ctx, buf: &mut [C32]) -> Result<Appli
     Ok(Applied::Done)
 }
 
+/// The Gaussian window's exponent scale `f32(-2 π^2 σ^2)`.
+pub(crate) fn gaussian_c(sigma: f64) -> f32 {
+    (-2.0 * std::f64::consts::PI.powi(2) * (sigma * sigma)) as f32
+}
+
 /// `f(exp(f32(-2 π^2 σ^2) (fy^2 + fx^2)))` per `(ky, kx)`, the Gaussian PSF of `σ` px as a
 /// k-space window.
 fn gaussian(
@@ -236,7 +239,7 @@ fn gaussian(
     threads: usize,
     f: impl Fn(f32) -> f32 + Sync,
 ) -> Result<Vec<f32>> {
-    let c = (-2.0 * std::f64::consts::PI.powi(2) * (sigma * sigma)) as f32;
+    let c = gaussian_c(sigma);
     let (fy, fx) = (centred_freqs(h), centred_freqs(w));
     grid(h, w, threads, |y, x| {
         f((c * (fy[y] * fy[y] + fx[x] * fx[x])).exp())
@@ -245,47 +248,58 @@ fn gaussian(
 
 /// The twin's `rf_crosstalk` (`rf_interference.simulate_rf_crosstalk`): `(1 - f) x + f blur(x)`,
 /// `blur` the σ = 2 px Gaussian, `f = fraction θ`, as one window `f32(1 - f) + f32(f) G`.
-pub(crate) fn rf_crosstalk(ctx: &Ctx, buf: &mut [C32], fraction: f64) -> Result<()> {
+pub(crate) fn rf_crosstalk_window(ctx: &Ctx, fraction: f64) -> Result<Window> {
     let f = fraction * ctx.theta;
     let (keep, mix) = ((1.0 - f) as f32, f as f32);
     let [_, _, h, w] = ctx.shape;
     let m = gaussian(h, w, 2.0, ctx.threads, |g| keep + mix * g)?;
-    window(ctx, buf, &m).map(|_| ())
+    Ok(Window::Mul(m, Per::Point))
 }
 
-fn antialias(o: &Antialias, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// `antialias_rolloff`'s k-space noise gain `f32(noise_sigma)` (`None`: no noise) and readout
+/// column gains (`None` at θ <= 0), after the option check; `None` when it returns `x`.
+pub(crate) type AntialiasPlan = (Option<f32>, Option<Vec<f32>>);
+
+pub(crate) fn antialias_plan(o: &Antialias, ctx: &Ctx) -> Result<Option<AntialiasPlan>> {
     let ns = o.noise_sigma;
     if !(ns.is_finite() && ns >= 0.0) {
         return Err(Error::Value(format!(
             "noise_sigma must be a finite number >= 0, got {ns:?}"
         )));
     }
-    let inv = o.max_inverse_cutoff;
-    let (re, im) = normal_pair(ctx, "re", "im")?;
     if ctx.theta <= 0.0 && ns == 0.0 {
-        return Ok(Applied::Identity);
+        return Ok(None);
     }
+    let gain = (ctx.theta > 0.0).then(|| {
+        let cutoff = (1.0 / (o.max_inverse_cutoff * ctx.theta)) as f32;
+        unit_axis(ctx.shape[3])
+            .iter()
+            .map(|nu| 1.0 / (1.0 + (nu.abs() / cutoff).powf(8.0)).sqrt())
+            .collect()
+    });
+    Ok(Some(((ns > 0.0).then_some(ns as f32), gain)))
+}
+
+fn antialias(o: &Antialias, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (re, im) = normal_pair(ctx, "re", "im")?;
+    let Some((noise, gain)) = antialias_plan(o, ctx)? else {
+        return Ok(Applied::Identity);
+    };
     let [_, _, h, w] = ctx.shape;
-    if ns > 0.0 {
+    if let Some(ns) = noise {
         let n = ctx.per_sample();
         fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
         let sigma: Vec<f32> = sample_rms(buf, n, ctx.threads)?
             .iter()
-            .map(|r| ns as f32 * r)
+            .map(|r| ns * r)
             .collect();
         let unit = Some(std::f64::consts::FRAC_1_SQRT_2 as f32);
         planes(ctx, buf, &[1, 2], None, Steps::Inverse, |p, plane, _| {
             add_noise_at(plane, p * h * w, n, &sigma, &re, &im, unit)
         })?;
     }
-    if ctx.theta <= 0.0 {
-        return Ok(Applied::Done);
+    if let Some(gain) = gain {
+        scale(buf, ctx.shape, Mul::Real(&gain), Per::Column, ctx.threads)?;
     }
-    let cutoff = (1.0 / (inv * ctx.theta)) as f32;
-    let gain: Vec<f32> = unit_axis(w)
-        .iter()
-        .map(|nu| 1.0 / (1.0 + (nu.abs() / cutoff).powf(8.0)).sqrt())
-        .collect();
-    scale(buf, ctx.shape, Mul::Real(&gain), Per::Column, ctx.threads)?;
     Ok(Applied::Done)
 }

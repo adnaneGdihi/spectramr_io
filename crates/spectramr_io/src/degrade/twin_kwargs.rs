@@ -108,7 +108,7 @@ const DECLARED: [Declared; N_DECLARED] = {
 };
 
 /// The twin's levels as the one reader binds them.
-pub(super) const SPEC: Spec = Spec {
+pub(crate) const SPEC: Spec = Spec {
     name: "twin_native",
     options: &DECLARED,
 };

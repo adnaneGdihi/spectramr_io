@@ -15,7 +15,7 @@ a device stage raises.
 from __future__ import annotations
 
 import importlib.util
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -128,11 +128,13 @@ def degrade(
     inputs: Mapping[str, Any] | None = None,
     out: Any | None = None,
     pool: str | None = None,
+    chain: Sequence[str] | None = None,
 ) -> Any:
     """``(source, axis)`` at ``theta`` on the device batch ``x``, as ``degrade_into`` on the host.
 
     ``pool`` (``"call"`` or ``"sample"``) is required by, and only read by, the core ops that pool
-    a statistic, as ``degrade_into``'s. Returns ``out`` (allocated like ``x`` when not given; it must not overlap ``x``). Enqueued on
+    a statistic, as ``degrade_into``'s; ``chain`` names further twin stages run with ``axis``
+    (``twin_native`` only), as ``degrade_into``'s. Returns ``out`` (allocated like ``x`` when not given; it must not overlap ``x``). Enqueued on
     ``x``'s device's current stream; nothing waits for it.
     """
     import torch
@@ -151,15 +153,17 @@ def degrade(
     dtype = str(xb.dtype).removeprefix("torch.")
     shape = list(xb.shape)
     opts = dict(options) if options else None
+    chain = list(chain) if chain else None
     nbytes = _native.gpu_degrade_workspace(
-        source, axis, shape, dtype, dev, float(theta), master_seed, options=opts, pool=pool
+        source, axis, shape, dtype, dev, float(theta), master_seed, options=opts, pool=pool,
+        chain=chain,
     )
     ws = torch.empty(nbytes, dtype=torch.uint8, device=xb.device)
     stream = torch.cuda.current_stream(xb.device).cuda_stream
     _native.gpu_degrade(
         source, axis, dev, stream, xb.data_ptr(), ob.data_ptr(), shape, dtype, float(theta),
         master_seed, ws.data_ptr(), nbytes, options=opts,
-        inputs=dict(inputs) if inputs else None, pool=pool,
+        inputs=dict(inputs) if inputs else None, pool=pool, chain=chain,
     )  # fmt: skip
     return out
 

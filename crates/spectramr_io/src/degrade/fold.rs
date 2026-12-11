@@ -65,7 +65,9 @@ super::op::opts!(Core FovFoldover = "fov_foldover" by fov_foldover {
     max_reduction: f64 = opt(0.5),
 });
 
-fn fov_foldover(o: &FovFoldover, ctx: &Ctx, out: DataMut) -> Result<()> {
+/// The FOV shrink `f32(1 - max_reduction θ)` after the options are checked; `None` when the
+/// op returns `x` (θ = 0 or a one-line slice).
+pub(crate) fn fold_shrink(o: &FovFoldover, ctx: &Ctx) -> Result<Option<f32>> {
     let axes = o.axes.as_str();
     if !AXES.parse(axes)? {
         return Err(Error::Value(format!(
@@ -73,11 +75,18 @@ fn fov_foldover(o: &FovFoldover, ctx: &Ctx, out: DataMut) -> Result<()> {
              fold 'pe' only"
         )));
     }
-    let red = o.max_reduction;
-    let [b, c, h, w] = ctx.shape;
+    let h = ctx.shape[2];
     if ctx.theta == 0.0 || h == 1 {
-        return Ok(());
+        return Ok(None);
     }
+    Ok(Some((1.0 - o.max_reduction * ctx.theta) as f32))
+}
+
+fn fov_foldover(o: &FovFoldover, ctx: &Ctx, out: DataMut) -> Result<()> {
+    let Some(shrink) = fold_shrink(o, ctx)? else {
+        return Ok(());
+    };
+    let [b, c, h, w] = ctx.shape;
     let sup = match &out {
         DataMut::Complex(z) => support(|i| abs(z[i]), ctx.shape),
         DataMut::Real(x) => support(|i| x[i].abs(), ctx.shape),
@@ -95,7 +104,6 @@ fn fov_foldover(o: &FovFoldover, ctx: &Ctx, out: DataMut) -> Result<()> {
             }
         }
     }
-    let shrink = (1.0 - red * ctx.theta) as f32;
     let fov: Vec<f32> = sup.iter().map(|&(_, e)| e * shrink).collect();
     let (f, two_pi) = (centred_freqs(n3), std::f64::consts::TAU as f32);
     let gain: Vec<f32> = fov

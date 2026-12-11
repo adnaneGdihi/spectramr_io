@@ -83,13 +83,19 @@ pub(crate) fn stimulated_echo_plan(o: &StimulatedEcho, ctx: &Ctx) -> Result<KPla
     Ok(KPlan::Mul(Factors::Complex(m), Per::Line, Domain::Always))
 }
 
-fn iq_ghost(o: &IqGhost, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// D25's `(dc, iq)` gains from the call's two uniforms.
+pub(crate) fn iq_gains(o: &IqGhost, ctx: &Ctx) -> Result<(f32, f32)> {
     let (dc_max, iq_max) = (o.max_dc_offset, o.max_iq_imbalance);
     let u = ctx.draw("rand", Kind::Uniform, 1, 2)?;
     let mut r = [0f32; 2];
     u.fill(0, &mut r)?;
     let dc = (dc_max * ctx.theta) as f32 * (1.0 + 0.1 * (r[0] - 0.5));
     let iq = (iq_max * ctx.theta) as f32 * (1.0 + 0.1 * (r[1] - 0.5));
+    Ok((dc, iq))
+}
+
+fn iq_ghost(o: &IqGhost, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (dc, iq) = iq_gains(o, ctx)?;
     let [_, c, h, w] = ctx.shape;
     // flip then roll by 1 - n % 2: sample i reads n - 1 - ((i - s) mod n).
     let mirror = |n: usize| -> Vec<usize> {
@@ -173,7 +179,8 @@ pub(crate) fn eddy_plan(o: &Eddy, ctx: &Ctx) -> Result<KPlan<'static>> {
     Ok(KPlan::Mul(Factors::Complex(m), Per::Line, Domain::Always))
 }
 
-fn gradient_delay(o: &GradientDelay, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// The ramp constant `f32(-π θ max_delay_dwell)` of [`gradient_delay`]; `None` at θ <= 0.
+pub(crate) fn gradient_delay_c(o: &GradientDelay, ctx: &Ctx) -> Result<Option<f32>> {
     // The owner takes the geometry's voxel size and does not read it; required as every voxel op.
     voxel_mm(ctx, "gradient_delay")?;
     let max = o.max_delay_dwell;
@@ -183,10 +190,17 @@ fn gradient_delay(o: &GradientDelay, ctx: &Ctx, buf: &mut [C32]) -> Result<Appli
         )));
     }
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Done);
+        return Ok(None);
     }
+    Ok(Some((-std::f64::consts::PI * (ctx.theta * max)) as f32))
+}
+
+/// `gradient_delay`: the hybrid `(ky, x)` space times `exp(i c s (x - W/2) / W)`, `s = ±1` by `ky`'s parity.
+fn gradient_delay(o: &GradientDelay, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let Some(c) = gradient_delay_c(o, ctx)? else {
+        return Ok(Applied::Done);
+    };
     let [_, _, h, w] = ctx.shape;
-    let c = (-std::f64::consts::PI * (ctx.theta * max)) as f32;
     let (wf, half) = (w as f32, (w / 2) as f32);
     let t = ramp(
         h,

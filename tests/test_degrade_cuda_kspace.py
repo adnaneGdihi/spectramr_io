@@ -45,6 +45,27 @@ CASES = [
     (CORE, "gaussian_noise", {}, 0.6, 1e-5, "sample", None),
     (CORE, "rician_noise", {}, 0.6, 1e-5, "call", None),
     (CORE, "rician_noise", {}, 0.6, 1e-5, "sample", None),
+    (REG, "adc_clipping", {}, 0.6, 2e-5, None, None),
+    (REG, "adc_quantization", {"min_enob": 6.0}, 0.6, 2e-5, None, None),
+    (REG, "spike", {}, 0.6, 2e-5, None, None),
+    (REG, "spike", {}, 0.0, 1e-6, None, None),
+    (REG, "emi", {}, 0.6, 2e-5, None, None),
+    (REG, "iq_ghost", {}, 0.6, 2e-5, None, None),
+    (REG, "coil_dropout", {}, 0.8, 2e-5, None, None),
+    (REG, "coil_dropout", {"mode": "partial"}, 0.8, 2e-5, None, None),
+    (REG, "antialias_rolloff", {}, 0.7, 2e-5, None, None),
+    (REG, "antialias_rolloff", {"noise_sigma": 0.05}, 0.7, 2e-5, None, None),
+    (REG, "resolution_snr", {}, 0.6, 2e-5, None, None),
+    (REG, "pulsatile_motion", {}, 0.7, 2e-5, None, None),
+    (REG, "respiratory_motion", {}, 0.7, 2e-5, None, VOX),
+    (REG, "respiratory_motion", {"si_axis": "ro", "ap_axis": "pe"}, 0.7, 2e-5, None, VOX),
+    (REG, "respiratory_motion", {"peak_ap_scale": 0.0}, 0.7, 2e-5, None, VOX),
+    (REG, "local_intermittent_motion", {}, 0.8, 2e-5, None, VOX),
+    (REG, "radial_undersamp", {}, 0.6, 2e-5, None, None),
+    (REG, "emi_burst", {}, 0.6, 2e-5, None, None),
+    (REG, "gradient_delay", {}, 0.6, 2e-5, None, VOX),
+    (REG, "fov_foldover", {}, 0.6, 2e-5, None, None),
+    (REG, "fov_foldover", {}, 0.0, 1e-7, None, None),
 ]
 SHAPES = [(2, 4, 64, 48), (3, 1, 33, 47)]
 
@@ -83,7 +104,12 @@ def _ids(v):
 @pytest.mark.parametrize(("source", "axis", "opts", "theta", "rtol", "pool", "inputs"), CASES, ids=_ids)
 def test_device_matches_host(source, axis, opts, theta, rtol, pool, inputs, shape, dtype) -> None:
     x = _x(shape, dtype)
-    ref = _host(source, axis, x, theta, opts, pool, inputs)
+    try:
+        ref = _host(source, axis, x, theta, opts, pool, inputs)
+    except Exception as exc:  # noqa: BLE001  (the device must refuse it the same way)
+        with pytest.raises(type(exc)):
+            _dev(source, axis, x, theta, opts, pool, inputs)
+        return
     got = _dev(source, axis, x, theta, opts, pool, inputs)
     scale = float(np.abs(ref).max())
     err = float(np.abs(got - ref).max())
@@ -134,3 +160,28 @@ def test_core_ops_are_listed() -> None:
     names = set(gpu.ops())
     for pair in [(CORE, "kspace_undersample"), (CORE, "gaussian_noise"), (REG, "vd_undersamp")]:
         assert pair in names
+
+
+TWIN = "twin_native"
+CHAINS = [
+    ["motion"], ["gibbs"], ["spike_noise"], ["rf_zipper"], ["noise"], ["undersampling"],
+    ["rf_crosstalk"], ["spike_noise", "rf_zipper", "noise"],
+    ["motion", "gibbs", "noise", "undersampling", "rf_crosstalk"],
+]  # fmt: skip
+
+
+@GPU
+@pytest.mark.parametrize("dtype", ["complex64", "float32"])
+@pytest.mark.parametrize("theta", [0.0, 0.7])
+@pytest.mark.parametrize("stages", CHAINS, ids=lambda s: "+".join(s))
+def test_twin_chain_matches_host(stages, theta, dtype) -> None:
+    x = _x((2, 3, 40, 36), dtype)
+    ref = np.empty_like(x)
+    nat.degrade_into(TWIN, stages[0], x, ref, theta, SEED, chain=stages[1:] or None)
+    got = gpu.degrade(TWIN, stages[0], torch.from_numpy(x).cuda(), theta, SEED, chain=stages[1:])
+    got = got.cpu().numpy()
+    scale = float(np.abs(ref).max())
+    err = float(np.abs(got - ref).max())
+    print(f"twin {stages} th={theta} {dtype}: max abs {err:.3e} rel {err / scale:.3e}")
+    assert err <= 5e-5 * scale
+

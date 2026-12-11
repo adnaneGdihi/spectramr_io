@@ -54,13 +54,17 @@ super::op::opts!(Complex CorrelatedCoilNoise = "correlated_coil_noise" by correl
     sigma_max: f64 = opt(0.3),
 });
 
-fn coil_dropout(o: &CoilDropout, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// D50's dead coils (`B C` flags), each sample's first zeroed line and the mode (`partial`).
+pub(crate) type Dropout = (Vec<bool>, Vec<usize>, bool);
+
+/// [`Dropout`] after the option checks; `None` at θ <= 0 (the owner returns `x`).
+pub(crate) fn dropout_plan(o: &CoilDropout, ctx: &Ctx) -> Result<Option<Dropout>> {
     let partial = MODE.parse(&o.mode)?;
-    let [b, c, h, w] = ctx.shape;
+    let [b, c, h, _] = ctx.shape;
     check_n_coils(o.n_coils, c)?;
     let n_drop = d50_n_drop(ctx.theta, o.max_fraction, c)?;
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Identity);
+        return Ok(None);
     }
     let given = ctx.draws.take("rand");
     if let Some(u) = given
@@ -80,6 +84,14 @@ fn coil_dropout(o: &CoilDropout, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> 
             None => d50_dead_stream(&ctx.stream()?, s as u64, n_drop, h, d)?,
         };
     }
+    Ok(Some((dead, first, partial)))
+}
+
+fn coil_dropout(o: &CoilDropout, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let Some((dead, first, partial)) = dropout_plan(o, ctx)? else {
+        return Ok(Applied::Identity);
+    };
+    let [b, c, h, w] = ctx.shape;
     if !partial {
         let rule = ZeroRule::Select;
         zero_coils_threads(None, (b, c, h * w), 1, &dead, None, rule, buf, ctx.threads)?;

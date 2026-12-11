@@ -39,7 +39,7 @@ use super::super::kernels::select::peak_abs;
 use super::super::masks::rules::{py_round, py_slice};
 use super::draws::Kind;
 use super::grid::unit_axis;
-use super::kplan::{self, Domain, Factors, KPlan};
+use super::kplan::{Domain, Factors, KPlan};
 use super::kspace::{Per, grid};
 use super::lines::finite;
 use super::{Applied, C32, Ctx};
@@ -137,7 +137,7 @@ pub(crate) fn cartesian_plan(o: &Cartesian, ctx: &Ctx) -> Result<KPlan<'static>>
 /// The digital twin's mask (`digital_twin/undersampling.py::simulate_undersampling`, rows) at
 /// acceleration `r`: the band `int(h cf)` lines from `h // 2 - band // 2` (no floor or cap, unlike
 /// D3), `outer_line_count` more in the order of permutation `index`.
-pub(super) fn twin(ctx: &Ctx, buf: &mut [C32], r: f64, cf: f64, index: u64) -> Result<Applied> {
+pub(crate) fn twin_plan(ctx: &Ctx, r: f64, cf: f64, index: u64) -> Result<KPlan<'static>> {
     let h = ctx.shape[2];
     let n_center = finite(h as f64 * cf)? as i64;
     let cs = (h as i64 / 2 - n_center / 2) as usize;
@@ -150,7 +150,7 @@ pub(super) fn twin(ctx: &Ctx, buf: &mut [C32], r: f64, cf: f64, index: u64) -> R
         .take(n_outer as usize)
         .map(|&j| pool[j])
         .collect();
-    kplan::run(ctx, buf, keep(ctx, band, &outer))
+    Ok(keep(ctx, band, &outer))
 }
 
 pub(crate) fn vd_cartesian_plan(o: &VdCartesian, ctx: &Ctx) -> Result<KPlan<'static>> {
