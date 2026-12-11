@@ -19,6 +19,7 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::degrade::{self, Draws, TwinPlan};
 use super::super::super::kernels::fft::{Dir, fft2c};
+use super::super::super::rng::Stream;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::layout::{channel_stacked_array, join_pairs, plane_after};
 use super::super::super::sample::subject::{Entry, Subject};
@@ -30,7 +31,7 @@ use num_complex::Complex;
 type C32 = Complex<f32>;
 
 /// The stream salt of the master seed (the owner's `twin_seed` generator).
-const MASTER: &str = "digital_twin_degradation|master";
+pub(crate) const MASTER: &str = "digital_twin_degradation|master";
 /// The history tag, the shell's class name.
 pub const TAG: &str = "DigitalTwinDegradation";
 const EXTENT: &str = "acquired_extent";
@@ -116,14 +117,20 @@ impl DigitalTwin {
             return Ok(m);
         }
         ctx.open(TAG)?;
-        let mut m = [0u64; 1];
-        StageCtx::per_sample_stream(s, MASTER, self.run_seed, None)?.fill_below(
-            (1u64 << 31) - 1,
-            0,
-            &mut m,
-        )?;
-        Ok(i128::from(m[0]))
+        master_of(&StageCtx::per_sample_stream(
+            s,
+            MASTER,
+            self.run_seed,
+            None,
+        )?)
     }
+}
+
+/// The twin's master seed from the sample's keyed stream (salt [`MASTER`]).
+pub(crate) fn master_of(stream: &Stream) -> Result<i128> {
+    let mut m = [0u64; 1];
+    stream.fill_below((1u64 << 31) - 1, 0, &mut m)?;
+    Ok(i128::from(m[0]))
 }
 
 impl Stage for DigitalTwin {
