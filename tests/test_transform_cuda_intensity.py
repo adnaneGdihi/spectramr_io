@@ -298,6 +298,8 @@ def test_metadata_stages_copy_the_device_batch_bitwise(name) -> None:
     v.view(-1)[3] = float("nan")
     out = gpu.transform(name, v, {})
     assert out.data_ptr() != v.data_ptr()
+    rows = (out.view(torch.int32) == v.view(torch.int32)).flatten(2).all(-1).cpu().tolist()
+    print(f"{name}: rows bitwise {rows}")
     assert torch.equal(out.view(torch.int32), v.view(torch.int32))
 
 

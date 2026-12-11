@@ -186,3 +186,32 @@ extern "C" __global__ void rd_hist(const unsigned* keys, unsigned per, unsigned 
         if (c) atomicAdd(hist + 512 * s + t, c);
     }
 }
+
+// Each segment's smallest and largest value-order key (atomicMin/Max on u32: exact and
+// order-free); kmm (2 per segment) must hold (~0, 0). The radix select's rank 0 and n - 1.
+extern "C" __global__ void rd_kmm(const float* x, u64 per, u32* kmm) {
+    const float* s = x + (u64)blockIdx.y * per;
+    u32 lo = 0xffffffffu, hi = 0;
+    for (u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x; i < per;
+         i += (u64)gridDim.x * blockDim.x) {
+        u32 k = rd_key(s[i]);
+        lo = min(lo, k);
+        hi = max(hi, k);
+    }
+    for (int o = 16; o > 0; o >>= 1) {
+        lo = min(lo, __shfl_xor_sync(0xffffffffu, lo, o));
+        hi = max(hi, __shfl_xor_sync(0xffffffffu, hi, o));
+    }
+    if ((threadIdx.x & 31) == 0) {
+        atomicMin(kmm + 2 * blockIdx.y, lo);
+        atomicMax(kmm + 2 * blockIdx.y + 1, hi);
+    }
+}
+// stats[2 s] = stats[2 s + 1] = the smallest (hi = 0) or largest (hi = 1) value of segment s.
+extern "C" __global__ void rd_kpick(const u32* kmm, u32 nseg, u32 hi, float* stats) {
+    u32 s = blockIdx.x * blockDim.x + threadIdx.x;
+    if (s >= nseg) return;
+    float v = rd_unkey(kmm[2 * s + hi]);
+    stats[2 * s] = v;
+    stats[2 * s + 1] = v;
+}

@@ -93,7 +93,15 @@ pub(super) fn rescale(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()
     let plan = pcts.map(|p| index_numpy(per, p));
     let st = [sc.take(8 * b)?, sc.take(8 * b)?];
     for (s, &(lo, hi, _)) in st.iter().zip(&plan) {
-        reduce::order_stats(dev, &mut sc, (x, per, b), (1, per), (lo, hi), *s)?;
+        match (lo, hi) {
+            (0, 0) => reduce::extreme_stats(dev, &mut sc, (x, per, b), false, *s)?,
+            (l, h) if l == per - 1 && h == per - 1 => {
+                reduce::extreme_stats(dev, &mut sc, (x, per, b), true, *s)?
+            }
+            _ => {
+                reduce::order_stats(dev, &mut sc, (x, per, b), (1, per), (lo, hi), *s)?;
+            }
+        }
     }
     let cut = sc.take(16 * b)?;
     let mut a = [

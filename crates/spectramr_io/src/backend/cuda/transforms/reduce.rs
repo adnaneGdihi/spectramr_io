@@ -107,6 +107,24 @@ pub(super) fn min_max(
     dev.c.run("rd_mm_fold", (nseg as u32, 1), BLOCK, &mut a)
 }
 
+/// The rank-0 (`hi` false) or rank-(n-1) order statistic of each segment, twice, as
+/// `order_stats` gives it for a pair of equal ranks, in one pass of exact key min/max.
+pub(super) fn extreme_stats(
+    dev: &Dev,
+    sc: &mut Scratch,
+    (x, per, nseg): (u64, usize, usize),
+    hi: bool,
+    stats: u64,
+) -> Result<()> {
+    let init: Vec<u32> = (0..nseg).flat_map(|_| [u32::MAX, 0]).collect();
+    let kmm = super::intensity::up(dev, sc, &init)?;
+    let parts = per.div_ceil(BLOCK as usize * 8).clamp(1, MM_PARTS) as u32;
+    let mut a = [Arg::P(x), Arg::L(per as u64), Arg::P(kmm)];
+    dev.c.run("rd_kmm", (parts, nseg as u32), BLOCK, &mut a)?;
+    let mut a = [Arg::P(kmm), u(nseg), u(usize::from(hi)), Arg::P(stats)];
+    dev.runc("rd_kpick", nseg, &mut a)
+}
+
 /// `stats[2 s], stats[2 s + 1]` = order statistics `ranks` (ascending, NaN keys last) of every
 /// `step`-th element of segment `s`, `m` of them; returns the per-segment u32 NaN flags.
 pub(super) fn order_stats(

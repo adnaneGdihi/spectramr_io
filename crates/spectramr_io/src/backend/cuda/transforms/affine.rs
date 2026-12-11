@@ -176,5 +176,10 @@ pub(super) fn affine(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()>
         u(nz),
         Arg::U(mode),
     ];
-    dev.c.run("af_sample", (blocks, b as u32), 256, &mut a)
+    let kernel = if mode == 2 {
+        "af_sample_bs"
+    } else {
+        "af_sample"
+    };
+    dev.c.run(kernel, (blocks, b as u32), 256, &mut a)
 }

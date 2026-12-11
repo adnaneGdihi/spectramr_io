@@ -51,8 +51,17 @@ pub(super) fn flip(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
 /// `gm_flip` over every channel volume with the per-item flags at `t`.
 fn gather(dev: &Dev, call: &Call, (x, out): (u64, u64), t: u64) -> Result<()> {
     let [_, c, nx, ny, nz] = call.shape;
+    let _ = grid(call)?;
     let mut a = [Arg::P(x), Arg::P(out), Arg::P(t), u(c), u(nx), u(ny), u(nz)];
-    dev.c.run("gm_flip", grid(call)?, BLOCK, &mut a)
+    let [b, _, nx, ny, nz] = call.shape;
+    let rows = u32::try_from(b * c * nx)
+        .ok()
+        .filter(|&r| r < 65536)
+        .ok_or_else(|| {
+            Error::Unsupported(format!("{} planes exceed one flip launch", b * c * nx))
+        })?;
+    let blocks = ((ny * nz).div_ceil(1024)) as u32;
+    dev.c.run("gm_flip", (blocks, rows), BLOCK, &mut a)
 }
 
 /// The (voxel blocks, items * channels) grid of one channel volume per row.

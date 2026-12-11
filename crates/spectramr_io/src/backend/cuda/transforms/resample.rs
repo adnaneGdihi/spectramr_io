@@ -88,7 +88,10 @@ fn plan(call: &Call) -> Result<Plan> {
 
 pub(super) fn table_bytes(call: &Call) -> Result<usize> {
     let p = plan(call)?;
-    Ok(aligned(8 * p.rows.len()) + aligned(4 * p.mid) + aligned(48 * (p.lines[0] + p.lines[1])))
+    Ok(aligned(8 * p.rows.len())
+        + aligned(4 * p.mid)
+        + aligned(48 * p.lines[0])
+        + aligned(48 * p.lines[1]))
 }
 
 fn blocks(n: usize) -> Result<u32> {

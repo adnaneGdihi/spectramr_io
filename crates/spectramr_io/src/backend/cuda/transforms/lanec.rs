@@ -48,6 +48,7 @@ pub(super) static MODULE: Module = Module {
         "tf_min_fold",
         "af_lines",
         "af_sample",
+        "af_sample_bs",
         "bs_lift",
         "bs_line",
         "rs_lines",
@@ -57,6 +58,8 @@ pub(super) static MODULE: Module = Module {
         "pd_borders",
         "pd_leaf",
         "pd_tree",
+        "rd_kmm",
+        "rd_kpick",
     ],
 };
 
