@@ -40,7 +40,18 @@ def reasons(name: str) -> dict[int, str]:
     return dict(_native.gpu_stage_reasons(name))
 
 
-def record(name: str, status: Any, ids: tuple[str, ...] = ()) -> None:
+def forget(call: int, device: Any) -> None:
+    """Clear the record on ``device`` if it holds call ``call``'s failure (raised elsewhere)."""
+    import torch
+
+    if device in _BUF:
+        rec, host, event = _BUF[device]
+        rec.copy_(torch.where(rec[4] == call, torch.zeros_like(rec), rec))
+        host.copy_(rec, non_blocking=True)
+        event.record(torch.cuda.current_stream(device))
+
+
+def record(name: str, status: Any, ids: tuple[str, ...] = ()) -> int:
     """Fold the first failed item of ``status`` (``int32 (B,)`` on the device) into the record."""
     import torch
 
@@ -61,6 +72,7 @@ def record(name: str, status: Any, ids: tuple[str, ...] = ()) -> None:
     rec.copy_(torch.where(keep, rec, new))
     host.copy_(rec, non_blocking=True)
     event.record(torch.cuda.current_stream(status.device))
+    return call
 
 
 def check(device: Any = None, *, block: bool = True) -> None:

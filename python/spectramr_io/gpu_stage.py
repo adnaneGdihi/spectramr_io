@@ -36,12 +36,14 @@ class DeviceBatch(dict):
     backend: str = "cuda"
     status: Any = None
     _ids: tuple[str, ...] = ()
+    _call: int = 0
 
     def check(self) -> DeviceBatch:
         """Wait for the status vector and raise the host's message for the first failed item."""
         if self.status is None:
             return self
         codes = self.status.cpu().tolist()  # the one, explicit, host sync
+        gpu_status.forget(self._call, self.status.device)  # raised here, not again by gpu.check()
         for k, code in enumerate(codes):
             if code:
                 fid = self._ids[k] if k < len(self._ids) else f"item {k}"
@@ -139,5 +141,5 @@ def stage(
     res.stage, res.status = name, status
     res._ids = tuple(str(e.get("file_id", f"item {k}")) for k, e in enumerate(entries))
     if status is not None:
-        gpu_status.record(name, status, res._ids)
+        res._call = gpu_status.record(name, status, res._ids)
     return res

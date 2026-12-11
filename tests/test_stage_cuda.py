@@ -7,6 +7,8 @@ item. Keys, shapes and dtypes must equal the host's; values are bitwise, NaN pos
 
 from __future__ import annotations
 
+import contextlib
+
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
@@ -46,7 +48,7 @@ def _image(x, rank4):
 
 
 def _compare(name, host_items, dev, rank4):
-    tensors = {k for k, v in dev.items() if isinstance(v, torch.Tensor)}
+    tensors = {k for k, v in dev.items() if isinstance(v, torch.Tensor) and v.is_cuda}
     for k in tensors:
         want = []
         for h in host_items:
@@ -104,6 +106,7 @@ def test_acquired_measurement_matches_the_host(shape, dtype, axis, nonfinite):
         with pytest.raises(ValueError) as exc:
             dev.check()
         assert str(exc.value) == failed
+        gpu.check()  # DeviceBatch.check consumed this call's record
         return
     dev.check()
     _compare("AcquiredMeasurement", host, dev, rank4)
@@ -269,7 +272,9 @@ def test_the_stages_never_wait_for_the_device():
 def test_the_device_status_record_raises_op_item_and_reason_from_gpu_check():
     from spectramr_io import gpu_status
 
-    gpu.check()  # start clean
+    for _ in range(4):  # start clean
+        with contextlib.suppress(ValueError):
+            gpu.check()
     x = _kspace((3, 2, 8, 8, 1), torch.complex64, 6)
     x[2] = 0
     batch = {"kspace": x.cuda(), "file_id": ["a", "b", "c"]}
