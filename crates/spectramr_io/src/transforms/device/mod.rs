@@ -87,6 +87,16 @@ pub struct Plan {
     /// Entries the stage consumes (private stamps and stacks the host stage removes): the device
     /// batch drops them, so its keys are the host-collated batch's.
     pub drops: Vec<String>,
+    /// New images, as `(output, source, kind)`: on a batch of the collate's image dicts the
+    /// output comes back as the source's dict with this data, `type` = `kind` (`"intensity"`,
+    /// `"label"`, or `""` to keep the source's) and, unless the stage writes
+    /// `"<output>.affine"`, the source's affine.
+    pub like: Vec<(String, String, String)>,
+}
+
+/// One [`Plan::like`] row.
+pub fn like(out: &str, source: &str, kind: &str) -> (String, String, String) {
+    (out.into(), source.into(), kind.into())
 }
 
 type Describe = fn(&Call) -> Result<Plan>;

@@ -165,6 +165,9 @@ pub fn describe(call: &Call) -> Result<Plan> {
     Ok(Plan {
         host: Vec::new(),
         drops: Vec::new(),
+        like: ["mask", "measured_kspace", "loss_mask", "support_mask"]
+            .map(|k| super::like(k, "input", "intensity"))
+            .to_vec(),
         reads,
         outputs,
         tables: keys,

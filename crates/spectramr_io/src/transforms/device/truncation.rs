@@ -1,16 +1,18 @@
 //! `KSpaceTruncation` (`project::truncation`) on a device batch, whose images are its 5-D
 //! tensors `(B, C, H, W, D)`. A k-space image (`kspace_dataset` and the name `input`, `target` or
 //! `kspace`) is cut to its centred window; any other float or complex image is Fourier-resampled
-//! through cuFFT in complex64 (complex128 for float64). The device batch carries neither image
-//! kinds nor affines, so a label map is resampled like any image rather than refused, and no
-//! affine is scaled. `native_matrix` and a `voxel_spacing_mm` tensor follow the host.
+//! through cuFFT in complex64 (complex128 for float64). A label map (item meta `<key>.type`)
+//! raises the host's error; each image's `<key>.affine` scales its first two columns by
+//! `H / kh` and `W / kw` on the device. `native_matrix` and a `voxel_spacing_mm` tensor follow
+//! the host.
 //!
-//! params: `[kh, kw, h, w, then one mode per image: 0 cut, 1 complex64, 2 complex128]`.
+//! params: `[kh, kw, h, w, n, then one mode per image: 0 cut, 1 complex64, 2 complex128]`; the
+//! reads are the `n` images, their affines, then `voxel_spacing_mm`.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::project::truncation::KSpaceTruncation;
-use super::{Call, Output, Plan, batch, built_shared};
+use super::{Call, Output, Plan, batch, built_shared, has, image_kind};
 
 const KSPACE_KEYS: [&str; 3] = ["input", "target", "kspace"];
 pub const SPACING: &str = "voxel_spacing_mm";
@@ -39,6 +41,11 @@ pub fn describe(call: &Call) -> Result<Plan> {
         }
         let mode = if cut && KSPACE_KEYS.contains(&name) {
             0.0
+        } else if (0..b).any(|k| image_kind(call, k, name) == Some("label")) {
+            return Err(Error::Value(format!(
+                "image '{name}' is a label map in the image domain, which cannot be \
+                 Fourier-resampled; drop it from the subject or the truncation"
+            )));
         } else {
             match t.dtype {
                 DType::F32 | DType::C64 => 1.0,
@@ -66,6 +73,18 @@ pub fn describe(call: &Call) -> Result<Plan> {
     let Some((h, w)) = grid else {
         return Ok(Plan::default());
     };
+    let n = plan.reads.len();
+    for j in 0..n {
+        let key = format!("{}.affine", plan.reads[j]);
+        if has(call, &key) {
+            plan.reads.push(key.clone());
+            plan.outputs.push(Output {
+                key,
+                shape: vec![b, 4, 4],
+                dtype: DType::F64,
+            });
+        }
+    }
     plan.outputs.push(Output {
         key: "native_matrix".into(),
         shape: vec![b, 2],
@@ -98,7 +117,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
             dtype: DType::F32,
         });
     }
-    plan.params = [kh as f64, kw as f64, h as f64, w as f64]
+    plan.params = [kh as f64, kw as f64, h as f64, w as f64, n as f64]
         .into_iter()
         .chain(modes)
         .collect();

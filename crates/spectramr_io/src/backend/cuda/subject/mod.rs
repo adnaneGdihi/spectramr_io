@@ -114,6 +114,7 @@ static MODULE: Module = Module {
         "tr_cut8",
         "tr_cut16",
         "tr_matrix",
+        "tr_affine",
         "tr_spacing_f4",
         "tr_spacing_f8",
         "tr_spacing_i4",

@@ -17,7 +17,9 @@ An image may also come as the host collate's image dict (``path``, ``stem``, ``t
 collate's ``(B, 4, 4)`` float64 array, the host copy) reaches the stage as item meta
 ``"<key>.affine"`` for planning and as the device input ``"<key>.affine"``; its ``type``
 (``intensity``/``label``) as item meta ``"<key>.type"``. A stage that writes ``"<key>.affine"``
-replaces the dict's ``affine`` with a device tensor; the dict's other fields pass through.
+replaces the dict's ``affine`` with a device tensor; the dict's other fields pass through. An
+image the stage creates comes back as its source's dict (the plan's ``like`` rows) with its own
+data and ``type``.
 
 Data checks the host stage raises on (an empty slice, a swapped phase-encode axis, an ACS band
 filling the line budget) cannot raise here without waiting for the device. The stage writes one
@@ -39,6 +41,7 @@ _META_KEYS = (
     "measurement_grid",
     "coil_maps_calibration",
     "kspace_log_scaled",
+    "coil_maps_source",
 )
 
 
@@ -160,7 +163,7 @@ def stage(
             tensors[f"{k}.affine"] = torch.as_tensor(v["affine"], dtype=torch.float64).to(dev)
     descs = [(k, list(v.shape), str(v.dtype).removeprefix("torch.")) for k, v in tensors.items()]
     keys = None if seeds is None else [int(s) for s in seeds]
-    reads, outs, has_status, nbytes, host, drops = _native.gpu_stage_plan(
+    reads, outs, has_status, nbytes, host, drops, like = _native.gpu_stage_plan(
         name, descs, per, entries, dev.index, image=image, seeds=keys
     )
     for k in reads:
@@ -180,7 +183,7 @@ def stage(
     res = DeviceBatch(batch)
     for k in drops:  # consumed by the stage, as the host stage removes them
         res.pop(k, None)
-    _merge_outputs(res, images, out, host)
+    _merge_outputs(res, images, out, host, like, b)
     res.stage, res.status = name, status
     res._ids, res._call = ids, record[2]
     if status is not None:
@@ -193,11 +196,19 @@ def _fields(res, key):
     return v if isinstance(v, dict) else {}
 
 
-def _merge_outputs(res, images, out, host):
-    """The stage's outputs and host entries into ``res``. ``<key>`` and ``<key>.affine`` set an
-    image dict's data and affine; an ``.affine`` output for a key the batch held no image under
-    makes a new image dict; a host entry ``<key>.<field>`` sets that field of an image dict."""
+def _merge_outputs(res, images, out, host, like, b):
+    """The stage's outputs and host entries into ``res``, the one place image dicts are built.
+
+    A ``like`` row ``(new, source, kind)`` decides which dict a new image starts from: the
+    source's, with ``type`` set to ``kind`` (kept when empty). On top of that, ``<key>`` and
+    ``<key>.affine`` set an image dict's data and affine; an ``.affine`` output for a key with no
+    image and no ``like`` row makes a new image dict; a host entry ``<key>.<field>`` sets that
+    field of an image dict."""
+    for new, src, kind in like:
+        if src in images and new in out:
+            res[new] = {**images[src], **({"type": [kind] * b} if kind else {})}
     made = {k.partition(".")[0] for k in out if k.endswith(".affine")} - set(images)
+    made |= {new for new, src, _ in like if src in images and new in out}
     for k, v in out.items():
         key, _, field = k.partition(".")
         if (key in images or key in made) and field in ("", "affine"):

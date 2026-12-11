@@ -119,6 +119,7 @@ fn gpu_stage_plan<'py>(
     usize,
     Vec<(String, Vec<Bound<'py, PyAny>>)>,
     Vec<String>,
+    Vec<(String, String, String)>,
 )> {
     let (inputs, (items, res), meta) = (descs(inputs)?, split(name, &items)?, entries(&meta)?);
     let call = Call {
@@ -144,7 +145,7 @@ fn gpu_stage_plan<'py>(
             Ok((k.clone(), vals.collect::<PyResult<Vec<_>>>()?))
         })
         .collect::<PyResult<Vec<_>>>()?;
-    Ok((p.reads, outs, p.status, bytes, host, p.drops))
+    Ok((p.reads, outs, p.status, bytes, host, p.drops, p.like))
 }
 
 /// Stage `name` on the batch: the read tensors at `in_ptrs`, the planned outputs at `out_ptrs`,

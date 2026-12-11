@@ -12,10 +12,8 @@ use crate::transforms::device::{Call, Plan, input};
 fn grids(p: &Plan, call: &Call) -> Result<Vec<(usize, [usize; 5], bool)>> {
     let (kh, kw) = (p.params[0] as usize, p.params[1] as usize);
     let mut out = Vec::new();
-    for (j, key) in p.reads.iter().enumerate() {
-        let Some(&mode) = p.params.get(4 + j) else {
-            break;
-        };
+    for (j, key) in p.reads.iter().enumerate().take(p.params[4] as usize) {
+        let mode = p.params[5 + j];
         if mode == 0.0 {
             continue;
         }
@@ -52,12 +50,9 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
     let ([spec, win, fft], _, work) = layout(p, call, dev.ordinal)?;
     let (z, u, work) = (dev.at(spec), dev.at(win), (dev.at(fft), work));
     let (kh, kw) = (kh as usize, kw as usize);
-    let mut images = 0;
-    for (j, key) in p.reads.iter().enumerate() {
-        let Some(&mode) = p.params.get(4 + j) else {
-            break;
-        };
-        images += 1;
+    let images = p.params[4] as usize;
+    for (j, key) in p.reads.iter().enumerate().take(images) {
+        let mode = p.params[5 + j];
         let t = input(call, key)?;
         let [_, _, h, w, d] = [t.shape[0], t.shape[1], t.shape[2], t.shape[3], t.shape[4]];
         let planes = t.shape[0] * t.shape[1];
@@ -126,14 +121,28 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         dev.run(&format!("tr_unpack_{tag}"), planes * kh * kw * d, &mut a)?;
     }
     let b = input(call, &p.reads[0])?.shape[0];
+    let mut at = images;
+    while let Some(key) = p.reads.get(at).and_then(|k| k.strip_suffix(".affine")) {
+        let s = &input(call, key)?.shape;
+        let (fh, fw) = (s[2] as f64 / kh as f64, s[3] as f64 / kw as f64);
+        let mut a = [
+            Arg::P(bufs.inputs[at]),
+            Arg::P(bufs.outputs[at]),
+            Arg::U(b as u32),
+            Arg::D(fh),
+            Arg::D(fw),
+        ];
+        dev.run("tr_affine", b * 16, &mut a)?;
+        at += 1;
+    }
     let mut a = [
-        Arg::P(bufs.outputs[images]),
+        Arg::P(bufs.outputs[at]),
         Arg::U(b as u32),
         Arg::L(h0 as u64),
         Arg::L(w0 as u64),
     ];
     dev.run("tr_matrix", b, &mut a)?;
-    if let Some(key) = p.reads.get(images) {
+    if let Some(key) = p.reads.get(at) {
         let s = input(call, key)?;
         let tag = match s.dtype {
             DType::F32 => "f4",
@@ -144,9 +153,9 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         let n = s.shape.get(1).copied().unwrap_or(1);
         let (sh, sw) = ((h0 / kh as f64) as f32, (w0 / kw as f64) as f32);
         let mut a = [
-            Arg::P(bufs.inputs[images]),
+            Arg::P(bufs.inputs[at]),
             Arg::U(n as u32),
-            Arg::P(bufs.outputs[images + 1]),
+            Arg::P(bufs.outputs[at + 1]),
             Arg::U(b as u32),
             Arg::F(sh),
             Arg::F(sw),
