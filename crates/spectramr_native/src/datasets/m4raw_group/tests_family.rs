@@ -86,8 +86,11 @@ fn linked(path: &str, slice: Option<i64>, links: Vec<(&str, String)>) -> Entry {
     e
 }
 
+/// An alias, its member, its options and one entry.
+type Case = (&'static str, &'static str, Vec<(String, Meta)>, Entry);
+
 /// Per alias: its member, its options and one entry over files written under `tag`.
-fn cases(tag: &str) -> Vec<(&'static str, &'static str, Vec<(String, Meta)>, Entry)> {
+fn cases(tag: &str) -> Vec<Case> {
     let d = scratch(tag);
     let shape = [2, 2, 4, 3];
     let reps: Vec<String> = (0..3)

@@ -1,4 +1,5 @@
-//! `UnpairedDomainDataset` (`unpaired_domain_pair.py`, family `unpaired_domain`): domain A is the
+//! `UnpairedDomainDataset` (`unpaired_domain_pair.py`), member `unpaired` of the `volume` kind
+//! (old name `unpaired_domain`): domain A is the
 //! entries of group `a` (each record's primary volume), domain B those of group `b` (each record's
 //! target volume), A before B, both pools built by the owner's `_build_pools` in the shell. Item
 //! `i` walks A from `i % len(A)`; per attempt it reads A, draws one B uniformly and reads it,
@@ -7,7 +8,7 @@
 //! owner's NaN warnings of the skipped attempts travel as the item's notes.
 //!
 //! The B draw is keyed on (scope root, pass, item `i`) as the plane's other keyed draws are
-//! (`m4raw_draw::stream`), op `unpaired.domain_b`, draw `k` = attempt `k`: Philox through
+//! (`m4raw_group::draw::stream`), op `unpaired.domain_b`, draw `k` = attempt `k`: Philox through
 //! `rng::Stream`, so distribution-equal to the owner's `random.Random(worker seed)` only. No
 //! draw scope raises. The item serves `input` (A) and `target` (B) plus the pool positions
 //! `a_entry` and `b_entry` for the shell; equivalence given the draw: bitwise.
