@@ -16,7 +16,9 @@
 
 mod cs;
 mod dev;
+mod kplan;
 mod levels;
+mod noise;
 mod offres;
 mod ops;
 mod phys;
@@ -38,7 +40,9 @@ static MODULE: Module = Module {
         include_str!("../runtime/hypot.cu"),
         include_str!("kernels.cu"),
         include_str!("offres.cu"),
-        include_str!("cs.cu")
+        include_str!("cs.cu"),
+        include_str!("kplan.cu"),
+        include_str!("noise.cu")
     ),
     kernels: &[
         "st_lift",
@@ -70,6 +74,12 @@ static MODULE: Module = Module {
         "cs_tile_l3",
         "cs_tile_l4",
         "cs_crop",
+        "kp_mul",
+        "ns_sum",
+        "ns_mean",
+        "ns_core_sigma",
+        "ns_cg_sigma",
+        "ns_add",
     ],
 };
 
@@ -90,6 +100,15 @@ pub(super) enum Outcome {
 
 /// An op's device body on complex `(x, out)`.
 type Run = fn(&Dev, &Ctx, &[(String, Meta)], (u64, u64)) -> Result<Outcome>;
+/// A core op's device body on `(x, out)` in the input's own dtype (`real`: float32).
+type Native = fn(&Dev, &Ctx, bool, (u64, u64)) -> Result<()>;
+
+#[derive(Clone, Copy)]
+enum Body {
+    Complex(Run),
+    Native(Native),
+    Phys(phys::Run),
+}
 /// The workspace bytes an op needs past the shared [`Layout`] (its `extra` region).
 pub(super) type Extra = fn(&Call, &[(String, Meta)], &Launch, i32) -> Result<usize>;
 
@@ -98,7 +117,7 @@ fn no_extra(_: &Call, _: &[(String, Meta)], _: &Launch, _: i32) -> Result<usize>
 }
 
 /// The registry ops the device stage runs.
-const OPS: [(&str, Run, Extra); 9] = [
+const OPS: [(&str, Run, Extra); 23] = [
     ("rigid_motion", ops::rigid, ops::rigid_extra),
     ("correlated_coil_noise", ops::corr, no_extra),
     ("gibbs", ops::gibbs, no_extra),
@@ -108,39 +127,84 @@ const OPS: [(&str, Run, Extra); 9] = [
     ("slice_pve", ops::slice_pve, no_extra),
     ("offres_blur_noncartesian", offres::run, offres::extra),
     ("cs_recon_artifacts", cs::run, cs::extra),
+    ("cartesian_undersamp", kplan::cartesian, no_extra),
+    ("vd_undersamp", kplan::vd_undersamp, no_extra),
+    ("vd_cartesian", kplan::vd_cartesian, no_extra),
+    ("partial_fourier", kplan::partial_fourier, no_extra),
+    ("nyquist_ghost", kplan::nyquist_ghost, no_extra),
+    ("stimulated_echo", kplan::stimulated_echo, no_extra),
+    ("random_motion", kplan::random_motion, no_extra),
+    ("translation_drift", kplan::translation_drift, no_extra),
+    ("sudden_motion", kplan::sudden_motion, no_extra),
+    ("mechanical_vibration", kplan::vibration, no_extra),
+    ("receiver_gain_drift", kplan::gain_drift, no_extra),
+    ("tse_t2_blur", kplan::tse_t2_blur, no_extra),
+    ("t1_shot_blur", kplan::t1_shot_blur, no_extra),
+    ("complex_gaussian", noise::complex_gaussian, no_extra),
 ];
+
+/// The core-library ops the device stage runs.
+const CORE_OPS: [(&str, Run, Extra); 2] = [
+    ("kspace_undersample", kplan::kspace_undersample, no_extra),
+    ("motion", kplan::core_motion, no_extra),
+];
+
+/// The core-library ops that run in the input's dtype (`domain::run_core`).
+const CORE_NATIVE: [(&str, Native, Extra); 2] = [
+    ("gaussian_noise", noise::gaussian_noise, noise::core_extra),
+    ("rician_noise", noise::rician_noise, noise::core_extra),
+];
+
+fn native(source: Source) -> &'static [(&'static str, Native, Extra)] {
+    match source {
+        Source::Core => &CORE_NATIVE,
+        _ => &[],
+    }
+}
+
+/// The physics-field ops, run in the input's own domain (`phys`).
+fn phys_ops(source: Source) -> &'static [(&'static str, phys::Run, Extra)] {
+    match source {
+        Source::Registry => &phys::OPS,
+        _ => &[],
+    }
+}
+
+fn table(source: Source) -> &'static [(&'static str, Run, Extra)] {
+    match source {
+        Source::Registry => &OPS,
+        Source::Core => &CORE_OPS,
+        Source::Twin => &[],
+    }
+}
 
 /// The `(source, axis)` names the device stage runs.
 pub fn names() -> Vec<(&'static str, &'static str)> {
-    let phys = phys::OPS.iter().map(|(n, _, _)| *n);
-    OPS.iter()
-        .map(|(n, _, _)| *n)
-        .chain(phys)
-        .map(|n| (Source::Registry.label(), n))
+    [Source::Registry, Source::Core, Source::Twin]
+        .into_iter()
+        .flat_map(|s| {
+            let a = table(s).iter().map(move |(n, _, _)| (s.label(), *n));
+            let b = native(s).iter().map(move |(n, _, _)| (s.label(), *n));
+            let p = phys_ops(s).iter().map(move |(n, _, _)| (s.label(), *n));
+            a.chain(b).chain(p)
+        })
         .collect()
-}
-
-/// An op body: on the lifted complex batch (the table above) or in the input's own domain.
-#[derive(Clone, Copy)]
-enum Body {
-    Lifted(Run),
-    Native(phys::Run),
 }
 
 fn lookup(source: Source, name: &str) -> Result<(Body, Extra)> {
     crate::degrade::check_name(source, name)?;
-    let found = OPS
-        .iter()
-        .find(|(n, _, _)| *n == name)
-        .map(|&(_, f, e)| (Body::Lifted(f), e))
-        .or_else(|| phys::find(name).map(|(f, e)| (Body::Native(f), e)));
-    match (source, found) {
-        (Source::Registry, Some(found)) => Ok(found),
-        _ => Err(Error::Unsupported(format!(
-            "{}/{name} has no CUDA stage yet; the device stage runs physics_registry {:?} \
+    let complex = table(source).iter().find(|(n, _, _)| *n == name);
+    let core = native(source).iter().find(|(n, _, _)| *n == name);
+    let field = phys_ops(source).iter().find(|(n, _, _)| *n == name);
+    match (complex, core, field) {
+        (Some((_, f, e)), _, _) => Ok((Body::Complex(*f), *e)),
+        (None, Some((_, f, e)), _) => Ok((Body::Native(*f), *e)),
+        (None, None, Some((_, f, e))) => Ok((Body::Phys(*f), *e)),
+        (None, None, None) => Err(Error::Unsupported(format!(
+            "{}/{name} has no CUDA stage yet; the device stage runs {:?} \
              (degrade_into runs every op on the host)",
             source.label(),
-            names().iter().map(|(_, n)| *n).collect::<Vec<_>>()
+            names()
         ))),
     }
 }
@@ -200,10 +264,16 @@ fn layout(
 
 /// The workspace bytes of `call` with `opts` on `real` (float32) input on device `ordinal`.
 pub fn workspace(call: &Call, real: bool, ordinal: i32, opts: &[(String, Meta)]) -> Result<Layout> {
-    let (_, extra) = lookup(call.source, call.name)?;
+    let (body, extra) = lookup(call.source, call.name)?;
     let l = Launch::new(&MODULE, ordinal, 0)?;
     let e = extra(call, opts, &l, ordinal)?;
-    layout(&l, ordinal, call.shape, real, e)
+    layout(
+        &l,
+        ordinal,
+        call.shape,
+        real && matches!(body, Body::Complex(_)),
+        e,
+    )
 }
 
 fn check_shape(shape: [usize; 4]) -> Result<()> {
@@ -231,13 +301,14 @@ pub fn apply(
     opts: &[(String, Meta)],
     inputs: &Inputs,
 ) -> Result<()> {
-    let (run, extra) = lookup(call.source, call.name)?;
+    let (body, extra) = lookup(call.source, call.name)?;
     check_shape(call.shape)?;
     let draws = Draws::default();
     let (_, ctx) = context(call, opts, &draws, inputs)?;
     let l = Launch::new(&MODULE, ordinal, stream)?;
     let e = extra(call, opts, &l, ordinal)?;
-    let lay = layout(&l, ordinal, call.shape, real, e)?;
+    let lifts = real && matches!(body, Body::Complex(_));
+    let lay = layout(&l, ordinal, call.shape, lifts, e)?;
     if buffers.workspace.1 < lay.bytes {
         return Err(Error::Value(format!(
             "workspace of {} bytes, the call needs {}",
@@ -252,8 +323,10 @@ pub fn apply(
         lay,
     };
     let n = dev.elems();
-    let run = match run {
-        Body::Native(f) => {
+    let run = match body {
+        Body::Complex(f) => f,
+        Body::Native(f) => return f(&dev, &ctx, real, (buffers.x, buffers.out)),
+        Body::Phys(f) => {
             let io = phys::Io {
                 x: buffers.x,
                 out: buffers.out,
@@ -265,7 +338,6 @@ pub fn apply(
             }
             return Ok(());
         }
-        Body::Lifted(f) => f,
     };
     let (xc, oc) = if real {
         let (a, b) = (dev.at(lay.lift), dev.at(lay.lift_out));

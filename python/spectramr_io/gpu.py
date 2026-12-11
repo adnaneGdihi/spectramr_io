@@ -126,10 +126,12 @@ def degrade(
     options: Mapping[str, Any] | None = None,
     inputs: Mapping[str, Any] | None = None,
     out: Any | None = None,
+    pool: str | None = None,
 ) -> Any:
     """``(source, axis)`` at ``theta`` on the device batch ``x``, as ``degrade_into`` on the host.
 
-    Returns ``out`` (allocated like ``x`` when not given; it must not overlap ``x``). Enqueued on
+    ``pool`` (``"call"`` or ``"sample"``) is required by, and only read by, the core ops that pool
+    a statistic, as ``degrade_into``'s. Returns ``out`` (allocated like ``x`` when not given; it must not overlap ``x``). Enqueued on
     ``x``'s device's current stream; nothing waits for it.
     """
     import torch
@@ -149,14 +151,14 @@ def degrade(
     shape = list(xb.shape)
     opts = dict(options) if options else None
     nbytes = _native.gpu_degrade_workspace(
-        source, axis, shape, dtype, dev, float(theta), master_seed, options=opts
+        source, axis, shape, dtype, dev, float(theta), master_seed, options=opts, pool=pool
     )
     ws = torch.empty(nbytes, dtype=torch.uint8, device=xb.device)
     stream = torch.cuda.current_stream(xb.device).cuda_stream
     _native.gpu_degrade(
         source, axis, dev, stream, xb.data_ptr(), ob.data_ptr(), shape, dtype, float(theta),
         master_seed, ws.data_ptr(), nbytes, options=opts,
-        inputs=dict(inputs) if inputs else None,
+        inputs=dict(inputs) if inputs else None, pool=pool,
     )  # fmt: skip
     return out
 

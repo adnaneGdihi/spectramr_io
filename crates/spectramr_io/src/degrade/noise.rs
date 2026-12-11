@@ -128,13 +128,18 @@ pub(super) fn add_scaled(d: &mut C32, w: C32, unit: Option<f32>, g: f32) {
     *d = add_alpha(*d, mul_real(w, g));
 }
 
-pub(super) fn complex_gaussian(o: &ComplexGaussian, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// D1's divisors at θ, float32: `sigma = rms / den / root2`.
+pub(crate) fn complex_gaussian_den(o: &ComplexGaussian, ctx: &Ctx) -> (f32, f32) {
     let (snr_max, snr_min) = (o.snr_max_db, o.snr_min_db);
     let snr_db = snr_max + (snr_min - snr_max) * ctx.theta;
+    (10f64.powf(snr_db / 20.0) as f32, 2f64.sqrt() as f32)
+}
+
+pub(super) fn complex_gaussian(o: &ComplexGaussian, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let [_, _, h, w] = ctx.shape;
     let n = ctx.per_sample();
     let (re, im) = normal_pair(ctx, "re", "im")?;
-    let (den, root2) = (10f64.powf(snr_db / 20.0) as f32, 2f64.sqrt() as f32);
+    let (den, root2) = complex_gaussian_den(o, ctx);
     let sigma: Vec<f32> = sample_rms(buf, n, ctx.threads)?
         .iter()
         .map(|rms| rms / den / root2)

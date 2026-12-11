@@ -112,12 +112,6 @@ pub(super) const OPS: &[(&str, Run, Extra)] = &[
     ("rician", rician::run, rician::extra),
 ];
 
-pub(super) fn find(name: &str) -> Option<(Run, Extra)> {
-    OPS.iter()
-        .find(|(n, _, _)| *n == name)
-        .map(|&(_, r, e)| (r, e))
-}
-
 /// This module's launch context on the call's device and stream.
 pub(super) struct Ph<'a> {
     pub dev: &'a Dev,

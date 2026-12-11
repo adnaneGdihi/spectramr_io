@@ -18,7 +18,8 @@ use super::super::core::error::{Error, Result, positive};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::select::min_max_by_threads;
 use super::draws::Kind;
-use super::kspace::{Mul, Per, Steps, fft2c, planes, through_kspace};
+use super::kplan::{Domain, Factors, KPlan};
+use super::kspace::{Per, Steps, fft2c, planes};
 use super::noise::floor_at;
 use super::{Applied, C32, Ctx};
 
@@ -61,11 +62,13 @@ fn per_part(
     })
 }
 
-fn gain_drift(o: &GainDrift, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+super::kplan::host!(gain_drift(GainDrift) = gain_drift_plan,);
+
+pub(crate) fn gain_drift_plan(o: &GainDrift, ctx: &Ctx) -> Result<KPlan<'static>> {
     let drift = ctx.theta * positive("drift_max", o.drift_max)?;
     let step_exp = ctx.theta * positive("step_max_db", o.step_max_db)? / 6.0;
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Identity);
+        return Ok(KPlan::Skip(Applied::Identity));
     }
     let [s, _, h, _] = ctx.shape;
     let u = ctx.draw("rand", Kind::Uniform, s, 2)?;
@@ -82,7 +85,7 @@ fn gain_drift(o: &GainDrift, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         let centre = gain[h / 2];
         gain.iter_mut().for_each(|g| *g /= centre);
     }
-    through_kspace(ctx, buf, Mul::Real(&gains), Per::Line)
+    Ok(KPlan::Mul(Factors::Real(gains), Per::Line, Domain::Always))
 }
 
 fn clipping(o: &Clipping, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {

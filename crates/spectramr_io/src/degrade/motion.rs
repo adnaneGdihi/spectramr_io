@@ -34,7 +34,8 @@ use super::super::core::error::{Error, Result};
 use super::super::masks::rules::py_round;
 use super::draws::Kind;
 use super::inputs::voxel_mm;
-use super::kspace::{Mul, Per, centred_freqs, ramp, through_kspace};
+use super::kplan::{self, Domain, Factors, KPlan, Phase};
+use super::kspace::Per;
 use super::lines::finite;
 use super::undersample::permutation;
 use super::{Applied, C32, Ctx};
@@ -50,50 +51,56 @@ super::op::numbers!(Complex Vibration = "mechanical_vibration" by vibration {
 
 /// `exp(-2πi kx d(ky))` through k-space, `d` one shift per line.
 pub(super) fn shift_lines(ctx: &Ctx, buf: &mut [C32], d: &[f32]) -> Result<Applied> {
-    let [_, _, h, w] = ctx.shape;
-    let kx = centred_freqs(w);
-    let c = (-std::f64::consts::TAU) as f32;
-    let t = ramp(h, w, |ky, x| c * kx[x] * d[ky], ctx.threads)?;
-    through_kspace(ctx, buf, Mul::Complex(&t), Per::Point)
+    kplan::run(ctx, buf, KPlan::Ramp(Phase::Shift(d.to_vec())))
 }
 
-fn translation_drift(o: &TranslationDrift, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+kplan::host!(
+    translation_drift(TranslationDrift) = translation_drift_plan,
+    sudden(Sudden) = sudden_plan,
+    random(Random) = random_plan,
+    core(CoreMotion) = core_plan,
+    vibration(Vibration) = vibration_plan,
+);
+
+type Plan = Result<KPlan<'static>>;
+
+pub(crate) fn translation_drift_plan(o: &TranslationDrift, ctx: &Ctx) -> Plan {
     let a = (ctx.theta * o.max_drift_px) as f32;
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Done);
+        return Ok(KPlan::Skip(Applied::Done));
     }
     let h = ctx.shape[2];
     let den = h.saturating_sub(1).max(1) as f32;
     let d: Vec<f32> = (0..h).map(|ky| a * (2.0 * ky as f32 / den - 1.0)).collect();
-    shift_lines(ctx, buf, &d)
+    Ok(KPlan::Ramp(Phase::Shift(d)))
 }
 
-fn sudden(o: &Sudden, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(crate) fn sudden_plan(o: &Sudden, ctx: &Ctx) -> Plan {
     let a = (ctx.theta * o.max_shift_px) as f32;
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Done);
+        return Ok(KPlan::Skip(Applied::Done));
     }
     let h = ctx.shape[2];
     let d: Vec<f32> = (0..h).map(|ky| if ky >= h / 2 { a } else { 0.0 }).collect();
-    shift_lines(ctx, buf, &d)
+    Ok(KPlan::Ramp(Phase::Shift(d)))
 }
 
-fn random(o: &Random, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(crate) fn random_plan(o: &Random, ctx: &Ctx) -> Plan {
     let a = (ctx.theta * o.max_shift_px) as f32;
     let h = ctx.shape[2];
     let u = ctx.draw("rand", Kind::Uniform, 1, h)?;
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Done);
+        return Ok(KPlan::Skip(Applied::Done));
     }
     let mut d = vec![0f32; h];
     u.fill(0, &mut d)?;
     d.iter_mut().for_each(|v| *v = (*v * 2.0 - 1.0) * a);
-    shift_lines(ctx, buf, &d)
+    Ok(KPlan::Ramp(Phase::Shift(d)))
 }
 
 super::op::numbers!(Complex CoreMotion = "motion" by core {});
 
-fn core(_: &CoreMotion, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(crate) fn core_plan(_: &CoreMotion, ctx: &Ctx) -> Plan {
     let h = ctx.shape[2];
     // Python's min(max(θ, 0), 1) keeps a NaN θ (and then round raises).
     let frac = if ctx.theta.is_nan() {
@@ -105,7 +112,7 @@ fn core(_: &CoreMotion, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let perm = permutation(ctx, h)?;
     let u = ctx.draw("rand", Kind::Uniform, 1, n)?;
     if n == 0 {
-        return Ok(Applied::Done);
+        return Ok(KPlan::Skip(Applied::Done));
     }
     let mut phi = vec![0f32; n];
     u.fill(0, &mut phi)?;
@@ -115,10 +122,10 @@ fn core(_: &CoreMotion, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         let p = f64::from((v - 0.5) * 2.0 * pi * th);
         m[line] = C32::new(p.cos() as f32, p.sin() as f32);
     }
-    through_kspace(ctx, buf, Mul::Complex(&m), Per::Line)
+    Ok(KPlan::Mul(Factors::Complex(m), Per::Line, Domain::Always))
 }
 
-fn vibration(o: &Vibration, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(crate) fn vibration_plan(o: &Vibration, ctx: &Ctx) -> Plan {
     let (amp, freq, tr) = (o.max_amplitude_mm, o.frequency_hz, o.tr_s);
     if amp.is_nan() || amp < 0.0 || freq.is_nan() || freq < 0.0 || tr.is_nan() || tr <= 0.0 {
         return Err(Error::Value(format!(
@@ -126,37 +133,28 @@ fn vibration(o: &Vibration, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
              {tr:?}"
         )));
     }
-    let [b, _, h, w] = ctx.shape;
+    let [b, _, h, _] = ctx.shape;
     let u = ctx.draw("rand", Kind::Uniform, b, 2)?;
     let vox = voxel_mm(ctx, "mechanical_vibration")?;
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Done);
+        return Ok(KPlan::Skip(Applied::Done));
     }
     let a_of = |i: usize| f64::from((ctx.theta * amp / vox[i]) as f32);
     let tau = std::f64::consts::TAU;
     // (pe, ro) shift of each (sample, line).
-    let mut shift = Vec::with_capacity(b * h);
+    let (mut pe, mut ro) = (Vec::with_capacity(b * h), Vec::with_capacity(b * h));
     for s in 0..b {
         let r = u.sample(s)?;
-        let ro = (r[0] * 2.0).floor() >= 1.0;
-        let a = a_of(if ro { 2 } else { 1 });
+        let on_ro = (r[0] * 2.0).floor() >= 1.0;
+        let a = a_of(if on_ro { 2 } else { 1 });
         let phase = tau * f64::from(r[1]);
-        shift.extend((0..h).map(|ky| {
+        for ky in 0..h {
             let t = f64::from((ky as f64 * tr) as f32);
             let v = (a * (tau * freq * t + phase).sin()) as f32;
-            if ro { (0.0, v) } else { (v, 0.0) }
-        }));
+            let (p, q) = if on_ro { (0.0, v) } else { (v, 0.0) };
+            pe.push(p);
+            ro.push(q);
+        }
     }
-    let (fy, fx) = (centred_freqs(h), centred_freqs(w));
-    let c = (-tau) as f32;
-    let t = ramp(
-        b * h,
-        w,
-        |line, x| {
-            let (pe, ro) = shift[line];
-            c * (fy[line % h] * pe + fx[x] * ro)
-        },
-        ctx.threads,
-    )?;
-    through_kspace(ctx, buf, Mul::Complex(&t), Per::Point)
+    Ok(KPlan::Ramp(Phase::PeRo(pe, ro)))
 }
