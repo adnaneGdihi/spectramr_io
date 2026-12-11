@@ -21,9 +21,9 @@ use super::super::kernels::fft::Dir;
 use super::super::kernels::interp::grid_sample::Padding;
 use super::draws::{Kind, call_uniform_f64};
 use super::inputs::voxel_mm;
-use super::kspace::{centred_freqs, fft2c};
+use super::kspace::{centred_freqs, fftc};
 use super::slab::{slab_grid, warp_slab};
-use super::warp::pose_lines_by;
+use super::warp::{Space, pose_lines_by};
 use super::{Applied, C32, Ctx};
 
 const AXIS: &str = "local_intermittent_motion";
@@ -89,7 +89,7 @@ fn local_intermittent(o: &LocalIntermittent, ctx: &Ctx, buf: &mut [C32]) -> Resu
         .map(|ky| usize::from(ky >= start && ky < start + n_block))
         .collect();
     // Each sample's grid is built when its moved pose is rendered.
-    pose_lines_by(ctx, buf, &lines, |s, p, src, dst| {
+    pose_lines_by(ctx, buf, &lines, Space::Hybrid, |s, p, src, dst| {
         if p == 0 {
             return Ok(false);
         }
@@ -107,6 +107,6 @@ fn local_intermittent(o: &LocalIntermittent, ctx: &Ctx, buf: &mut [C32]) -> Resu
         warp_slab(&g, [c, h, w], src, dst, Padding::Border, ctx.threads)?;
         Ok(true)
     })?;
-    fft2c(buf, (h, w, 1), Dir::Inverse, ctx.threads)?;
+    fftc(buf, h, w, &[1], Dir::Inverse, ctx.threads)?;
     Ok(Applied::Done)
 }

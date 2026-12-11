@@ -30,10 +30,10 @@ use super::super::kernels::math::pow_int;
 use super::draws::Kind;
 use super::grid::{field_axes, mm_axis, unit_axis};
 use super::inputs::voxel_mm_or_none;
-use super::kspace::fft2c;
+use super::kspace::fftc;
 use super::op_read::retired_repr;
 use super::slab::{slab_grid, warp_slab};
-use super::warp::pose_lines_by;
+use super::warp::{Space, pose_lines_by};
 use super::{Applied, C32, Ctx};
 
 super::op::opts!(Gather GradwarpResidual = "gradwarp_residual" by gradwarp_residual {
@@ -151,7 +151,7 @@ fn gradient_scaling_drift(o: &GradientScalingDrift, ctx: &Ctx, buf: &mut [C32]) 
             Ok([sign(us[1]), sign(us[2])])
         })
         .collect::<Result<_>>()?;
-    pose_lines_by(ctx, buf, &lines, |s, p, src, dst| {
+    pose_lines_by(ctx, buf, &lines, Space::Hybrid, |s, p, src, dst| {
         let tau = if n > 1 {
             p as f64 / (n - 1) as f64
         } else {
@@ -163,6 +163,6 @@ fn gradient_scaling_drift(o: &GradientScalingDrift, ctx: &Ctx, buf: &mut [C32]) 
         warp_slab(&g, [c, h, w], src, dst, Padding::Zeros, ctx.threads)?;
         Ok(true)
     })?;
-    fft2c(buf, (h, w, 1), Dir::Inverse, ctx.threads)?;
+    fftc(buf, h, w, &[1], Dir::Inverse, ctx.threads)?;
     Ok(Applied::Done)
 }
