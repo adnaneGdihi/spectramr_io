@@ -70,7 +70,8 @@ def test_ulf_matches_host(noise, emi, dtype, b):
     for k, h in enumerate(host):
         for key in ("input", "target"):
             _close(dev[key]["data"][k], h[key].data, f"{key} {k} noise={noise} emi={emi}")
-            assert torch.equal(dev[key]["affine"][k].cpu().double(), torch.eye(4, dtype=torch.float64))
+            eye = torch.eye(4, dtype=torch.float64)
+            assert torch.equal(dev[key]["affine"][k].cpu().double(), eye)
 
 
 def test_ulf_units_check_raises_the_host_text():
