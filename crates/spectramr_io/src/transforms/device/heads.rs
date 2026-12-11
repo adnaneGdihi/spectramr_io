@@ -159,7 +159,11 @@ impl<'a> Builder<'a> {
 pub fn table_parts(t: &[u8]) -> Result<(&[u8], Vec<(usize, &[u8])>)> {
     let bad = || Error::Value("malformed copy tables".into());
     let word = |at: usize| -> Result<usize> {
-        let b: [u8; 8] = t.get(at..at + 8).ok_or_else(bad)?.try_into().map_err(|_| bad())?;
+        let b: [u8; 8] = t
+            .get(at..at + 8)
+            .ok_or_else(bad)?
+            .try_into()
+            .map_err(|_| bad())?;
         Ok(u64::from_ne_bytes(b) as usize)
     };
     let n = word(0)?;
@@ -207,12 +211,21 @@ pub fn concat_role(call: &Call) -> Result<Plan> {
         made.push((into.clone(), parts));
     }
     let n = batch(call)?;
-    for (into, parts) in made.iter().filter(|(m, _)| !super::super::stage::concat_role::private(m)) {
-        let descs: Vec<&TensorDesc> =
-            parts.iter().map(|p| input(call, p)).collect::<Result<_>>()?;
+    for (into, parts) in made
+        .iter()
+        .filter(|(m, _)| !super::super::stage::concat_role::private(m))
+    {
+        let descs: Vec<&TensorDesc> = parts
+            .iter()
+            .map(|p| input(call, p))
+            .collect::<Result<_>>()?;
         let (first, wide) = (descs[0], widest(call, &descs)?);
         let mut shape = first.shape.clone();
-        if shape.len() < 2 || descs.iter().any(|d| d.shape.len() != shape.len() || d.shape[2..] != shape[2..]) {
+        if shape.len() < 2
+            || descs
+                .iter()
+                .any(|d| d.shape.len() != shape.len() || d.shape[2..] != shape[2..])
+        {
             let got: Vec<&Vec<usize>> = descs.iter().map(|d| &d.shape).collect();
             return Err(Error::Runtime(format!(
                 "ConcatRole {into:?}: torch.cat needs parts that match except in dimension 0, got \
@@ -228,7 +241,10 @@ pub fn concat_role(call: &Call) -> Result<Plan> {
         }
     }
     for (keys, _) in &groups {
-        for k in keys.iter().filter(|k| super::super::stage::concat_role::private(k)) {
+        for k in keys
+            .iter()
+            .filter(|k| super::super::stage::concat_role::private(k))
+        {
             b.drop_key(k);
         }
     }
@@ -241,8 +257,16 @@ fn widest(call: &Call, parts: &[&TensorDesc]) -> Result<DType> {
     if parts.iter().all(|p| p.dtype == d0) {
         return Ok(d0);
     }
-    let rank = |d: DType| [DType::F16, DType::F32, DType::F64].iter().position(|&x| x == d);
-    match parts.iter().map(|p| rank(p.dtype)).collect::<Option<Vec<_>>>() {
+    let rank = |d: DType| {
+        [DType::F16, DType::F32, DType::F64]
+            .iter()
+            .position(|&x| x == d)
+    };
+    match parts
+        .iter()
+        .map(|p| rank(p.dtype))
+        .collect::<Option<Vec<_>>>()
+    {
         Some(r) => Ok([DType::F16, DType::F32, DType::F64][*r.iter().max().unwrap_or(&0)]),
         None => Err(Error::Type(format!(
             "{}: torch.cat promotes float16/32/64 parts only, got {:?}",
@@ -297,7 +321,14 @@ pub fn contrast_views(call: &Call) -> Result<Plan> {
         let o = b.output(name, vec![t.shape[0], 1, h, w], t.dtype);
         let s = [0, w as i64, 1];
         let d = [(h * w) as i64, w as i64, 1];
-        b.copy((i, t.dtype), (o, t.dtype), &[t.shape[0], h, w], (0, &s), (0, &d), Some(p))?;
+        b.copy(
+            (i, t.dtype),
+            (o, t.dtype),
+            &[t.shape[0], h, w],
+            (0, &s),
+            (0, &d),
+            Some(p),
+        )?;
     }
     b.drop_key(pair);
     Ok(b.finish())

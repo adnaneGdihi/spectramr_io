@@ -102,7 +102,9 @@ pub fn kind(from: DType, to: DType) -> Result<(Kind, usize)> {
         _ => (from, from, 0),
     };
     match (f, t) {
-        (F16, F32) | (F16, F64) | (F32, F64) | (F64, F32) | (F32, F16) | (F64, F16) if k > 0 => Ok((Kind::Cast(f, t), k)),
+        (F16, F32) | (F16, F64) | (F32, F64) | (F64, F32) | (F32, F16) | (F64, F16) if k > 0 => {
+            Ok((Kind::Cast(f, t), k))
+        }
         (a, b) if a == b && k == 2 => Ok((Kind::Raw(a.size()), 2)),
         _ => Err(Error::Unsupported(format!(
             "a device copy of {} into {}",
@@ -221,7 +223,10 @@ mod tests {
 
     #[test]
     fn kinds_follow_widening() {
-        assert_eq!(kind(DType::C64, DType::C128).unwrap(), (Kind::Cast(DType::F32, DType::F64), 2));
+        assert_eq!(
+            kind(DType::C64, DType::C128).unwrap(),
+            (Kind::Cast(DType::F32, DType::F64), 2)
+        );
         assert_eq!(kind(DType::C64, DType::F32).unwrap(), (Kind::Raw(4), 2));
         assert!(kind(DType::I32, DType::F32).is_err());
     }

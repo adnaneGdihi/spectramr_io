@@ -47,25 +47,41 @@ fn shape4(call: &Call, k: &str) -> Result<[usize; 4]> {
 pub fn federated_pair(call: &Call) -> Result<Plan> {
     let st: FederatedPair = build(shared_options(call)?.clone())?;
     let (layout, [src, tgt], combine, split) = st.parts();
-    let keys = [key(src, INPUT), key(src, TARGET), key(tgt, INPUT), key(tgt, TARGET)];
+    let keys = [
+        key(src, INPUT),
+        key(src, TARGET),
+        key(tgt, INPUT),
+        key(tgt, TARGET),
+    ];
     let mut b = Builder::new(call);
     if !keys.iter().any(|k| has(call, k)) {
         return Ok(b.finish());
     }
     let Some(layout) = layout else {
-        return Err(Error::Value("FederatedPair: a pair was served and no layout was given".into()));
+        return Err(Error::Value(
+            "FederatedPair: a pair was served and no layout was given".into(),
+        ));
     };
     let Some(combined) = shared_bool(call, combine, "FederatedPair")? else {
-        return Err(Error::Value(format!("FederatedPair: {combine:?} must be a bool stamp")));
+        return Err(Error::Value(format!(
+            "FederatedPair: {combine:?} must be a bool stamp"
+        )));
     };
     if !keys.iter().all(|k| has(call, k)) {
-        return Err(Error::Value(format!("FederatedPair: a pair needs all of {keys:?}")));
+        return Err(Error::Value(format!(
+            "FederatedPair: a pair needs all of {keys:?}"
+        )));
     }
     let n = batch(call)?;
     let (ss, ts) = (shape4(call, &keys[0])?, shape4(call, &keys[2])?);
     let dt = input(call, &keys[0])?.dtype;
-    if keys.iter().any(|k| !input(call, k).is_ok_and(|t| t.dtype == dt)) {
-        return Err(Error::Type("FederatedPair: the four keys must share one dtype".into()));
+    if keys
+        .iter()
+        .any(|k| !input(call, k).is_ok_and(|t| t.dtype == dt))
+    {
+        return Err(Error::Type(
+            "FederatedPair: the four keys must share one dtype".into(),
+        ));
     }
     match layout {
         Layout::Stacked { per_contrast } => {
@@ -125,17 +141,28 @@ pub fn repetition_layout(call: &Call) -> Result<Plan> {
     for k in keys.iter().filter(|k| has(call, k)) {
         let (i, t) = b.read(k)?;
         let [n, s, c, h, w] = <[usize; 5]>::try_from(t.shape.as_slice()).map_err(|_| {
-            Error::Value(format!("RepetitionLayout: {k:?} must be (S, C, H, W), got {:?}", &t.shape[1..]))
+            Error::Value(format!(
+                "RepetitionLayout: {k:?} must be (S, C, H, W), got {:?}",
+                &t.shape[1..]
+            ))
         })?;
         let real = match t.dtype {
             DType::C64 => DType::F32,
             DType::C128 => DType::F64,
-            d => return Err(Error::Value(format!("RepetitionLayout: {k:?} must be complex, got {}", d.name()))),
+            d => {
+                return Err(Error::Value(format!(
+                    "RepetitionLayout: {k:?} must be complex, got {}",
+                    d.name()
+                )));
+            }
         };
         let to = plan.as_float(real)?;
         let o = b.output(k, vec![n, 2 * c, h, w, s], to);
         let (kd, _) = kind(real, to)?;
-        let x = strides(&[n, s, c, h, w]).iter().map(|v| 2 * v).collect::<Vec<_>>();
+        let x = strides(&[n, s, c, h, w])
+            .iter()
+            .map(|v| 2 * v)
+            .collect::<Vec<_>>();
         let d = strides(&[n, 2 * c, h, w, s]);
         let cp = Copy {
             src: i,

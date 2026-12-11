@@ -211,7 +211,11 @@ const OPS: [(&str, Bytes, Run); 24] = [
         checks::extent_bytes,
         checks::extent_run,
     ),
-    ("PhaseResidualTransform", checks::phase_bytes, checks::phase_run),
+    (
+        "PhaseResidualTransform",
+        checks::phase_bytes,
+        checks::phase_run,
+    ),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its

@@ -52,6 +52,10 @@ pub(super) fn launch(dev: &Dev, c: &Copy, bufs: &Buffers) -> Result<()> {
     a.extend(ss.iter().map(|&v| Arg::L(v as u64)));
     a.extend(ds.iter().map(|&v| Arg::L(v as u64)));
     a.extend([Arg::L(c.so as u64), Arg::L(c.dof as u64), Arg::P(tab)]);
-    dev.l
-        .run(&format!("lf_copy_{}", c.kind.tag()), (bx, by), BLOCK, &mut a)
+    dev.l.run(
+        &format!("lf_copy_{}", c.kind.tag()),
+        (bx, by),
+        BLOCK,
+        &mut a,
+    )
 }

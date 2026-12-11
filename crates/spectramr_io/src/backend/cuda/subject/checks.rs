@@ -15,13 +15,25 @@ pub(super) fn extent_bytes(_: &Plan, _: &Call) -> Result<usize> {
 pub(super) fn extent_run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
     let b = batch(call)?;
     let g = |i: usize| Arg::L(p.params[i] as i64 as u64);
-    let mut a = [Arg::P(bufs.inputs[0]), Arg::P(bufs.status), Arg::U(b as u32), g(0), g(1), g(2)];
+    let mut a = [
+        Arg::P(bufs.inputs[0]),
+        Arg::P(bufs.status),
+        Arg::U(b as u32),
+        g(0),
+        g(1),
+        g(2),
+    ];
     dev.run("hd_extent", b, &mut a)
 }
 
 /// The largest key's phasor table: 32 bytes per output voxel.
 pub(super) fn phase_bytes(p: &Plan, _: &Call) -> Result<usize> {
-    let most = p.outputs.iter().map(|o| o.shape.iter().product::<usize>()).max().unwrap_or(0);
+    let most = p
+        .outputs
+        .iter()
+        .map(|o| o.shape.iter().product::<usize>())
+        .max()
+        .unwrap_or(0);
     Ok(aligned(32 * most))
 }
 
@@ -36,7 +48,11 @@ pub(super) fn phase_run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Res
             continue;
         }
         let cplx = u32::from(t.dtype.is_complex());
-        let s = if matches!(t.dtype, DType::F32 | DType::C64) { "f" } else { "d" };
+        let s = if matches!(t.dtype, DType::F32 | DType::C64) {
+            "f"
+        } else {
+            "d"
+        };
         let mut a = [
             Arg::P(bufs.inputs[j]),
             Arg::P(dev.ws),

@@ -128,14 +128,24 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 24] = [
     ("ConcatRole", heads::concat_role, NONE, silent),
     ("ContrastViews", heads::contrast_views, NONE, silent),
     ("FederatedPair", heads_rep::federated_pair, NONE, silent),
-    ("RepetitionLayout", heads_rep::repetition_layout, NONE, silent),
+    (
+        "RepetitionLayout",
+        heads_rep::repetition_layout,
+        NONE,
+        silent,
+    ),
     (
         "RefuseSpatialAugmentationOfPaddedSlice",
         checks::refuse_padded,
         checks::REASONS,
         checks::message,
     ),
-    ("PhaseResidualTransform", checks::phase_residual, NONE, silent),
+    (
+        "PhaseResidualTransform",
+        checks::phase_residual,
+        NONE,
+        silent,
+    ),
 ];
 
 /// The reasons of a stage that checks no data.

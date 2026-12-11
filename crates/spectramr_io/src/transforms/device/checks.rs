@@ -11,13 +11,14 @@
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::project::bookkeeping::ACQUIRED_EXTENT_KEY;
-use super::super::project::phase_residual::PhaseResidual;
 use super::super::project::intensity_aug::torch_int_name;
+use super::super::project::phase_residual::PhaseResidual;
 use super::heads::shared_options;
 use super::{Call, Output, Plan, build, has, input};
 
 pub const OFF_GRID: i32 = 1;
-pub const REASONS: super::Reasons = &[(OFF_GRID, "a spatial augmentation moved the acquired region")];
+pub const REASONS: super::Reasons =
+    &[(OFF_GRID, "a spatial augmentation moved the acquired region")];
 
 pub fn message(code: i32, file_id: &str) -> String {
     match code {

@@ -13,6 +13,8 @@ import pytest
 nat = pytest.importorskip("spectramr_io")
 from spectramr_io import gpu  # noqa: E402
 
+import _heads_cases as H  # noqa: E402
+
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
 GPU = pytest.mark.skipif(
@@ -38,7 +40,7 @@ def _shell(name, options):
     return Shell()
 
 
-DATASET_LEVEL = {"CentredFit", "FixedScale"}
+DATASET_LEVEL = {"CentredFit", "FixedScale"} | H.DATASET_LEVEL
 
 
 def _x(shape, dtype=torch.float32, seed=0):
@@ -135,14 +137,15 @@ CASES = {
         "NoiseGateTransform", {"keys": ["input"], "threshold_percentile": 40.0, "mask_value": 0.0},
         lambda: {"input": torch.randint(0, 9, (B, 1, 5, 4, 3), dtype=torch.int16)}),
 }  # fmt: skip
+CASES.update(H.cases(_shell))
 
 
-def _subject(entries, arrays, k):
+def _subject(entries, arrays, k, stamps=None):
     fields = {
         key: v[k].clone() if key in arrays else T.ScalarImage(tensor=v[k].clone())
         for key, v in entries.items()
     }
-    return T.Subject(**fields, file_id=IDS[k])
+    return T.Subject(**fields, **(stamps or {}), file_id=IDS[k])
 
 
 @GPU
@@ -155,14 +158,18 @@ def test_every_subject_stage_has_a_case() -> None:
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_the_device_batch_is_the_host_collated_batch(name) -> None:
     stage, entries, opts, arrays, image = CASES[name]()
+    stamps = H.STAMPS.get(name, [{}] * B)
     host = []
     for k in range(B):
         with T.draw_scope(IDS[k], pass_index=0, seed=13):
-            host.append(stage(_subject(entries, arrays, k)))
+            host.append(stage(_subject(entries, arrays, k, stamps[k])))
     want = nat.plane_collate(host)
+    for key in stamps[0]:  # stamps passed as meta stay with the caller
+        want.pop(key, None)
     batch = {k: v.cuda() for k, v in entries.items()} | {"file_id": list(IDS)}
     seeds = [nat.plane_draw_seed(13, 0, f, name, "0") for f in IDS]
-    dev = dict(gpu_stage.stage(name, batch, opts, image=image, seeds=seeds).check())
+    meta = [{"file_id": IDS[k], **stamps[k]} for k in range(B)]
+    dev = dict(gpu_stage.stage(name, batch, opts, image=image, seeds=seeds, meta=meta).check())
     assert set(dev) == set(want), (sorted(dev), sorted(want))
     for key, w in want.items():
         d = dev[key]
@@ -171,5 +178,9 @@ def test_the_device_batch_is_the_host_collated_batch(name) -> None:
         if torch.is_tensor(w):
             assert torch.is_tensor(d), (key, type(d))
             assert (tuple(d.shape), d.dtype) == (tuple(w.shape), w.dtype), key
+            if name in H.BITWISE:
+                assert H.same_bits(d, w), key
+            elif name in H.TOLERANCE:
+                assert H.ulps(d, w) <= H.TOLERANCE[name], (key, H.ulps(d, w))
         else:
             assert type(d) is type(w) and d == w, (key, d, w)

@@ -40,11 +40,21 @@ fn complex_of(x: &Array<'_>, key: &str) -> Result<(Vec<f64>, Vec<f64>, usize, DT
     let (re, im, cc, dt) = match x.dtype() {
         DType::C64 => {
             let v = x.view::<num_complex::Complex<f32>>()?;
-            (v.iter().map(|z| f64::from(z.re)).collect(), v.iter().map(|z| f64::from(z.im)).collect(), c, DType::F32)
+            (
+                v.iter().map(|z| f64::from(z.re)).collect(),
+                v.iter().map(|z| f64::from(z.im)).collect(),
+                c,
+                DType::F32,
+            )
         }
         DType::C128 => {
             let v = x.view::<num_complex::Complex<f64>>()?;
-            (v.iter().map(|z| z.re).collect(), v.iter().map(|z| z.im).collect(), c, DType::F64)
+            (
+                v.iter().map(|z| z.re).collect(),
+                v.iter().map(|z| z.im).collect(),
+                c,
+                DType::F64,
+            )
         }
         d @ (DType::F32 | DType::F64) => {
             let v: Vec<f64> = match d {
@@ -78,7 +88,11 @@ fn complex_of(x: &Array<'_>, key: &str) -> Result<(Vec<f64>, Vec<f64>, usize, DT
 /// The unit phasor of `(re, im)`: `z / |z|`, `(1, 0)` at zero, NaN propagated.
 pub fn phasor(re: f64, im: f64) -> (f64, f64) {
     let m = (re * re + im * im).sqrt();
-    if m == 0.0 { (1.0, 0.0) } else { (re / m, im / m) }
+    if m == 0.0 {
+        (1.0, 0.0)
+    } else {
+        (re / m, im / m)
+    }
 }
 
 /// `a - b` of two angles in `[-pi, pi]` wrapped into `(-pi, pi]`.
@@ -149,7 +163,9 @@ impl Stage for PhaseResidual {
             let r = residual(&re, &im, [cc, sh[1], sh[2], sh[3]], self.kernel_size);
             let shape = [cc, sh[1], sh[2], sh[3]];
             let data = match dt {
-                DType::F32 => Array::owned(&shape, r.iter().map(|&v| v as f32).collect::<Vec<_>>())?,
+                DType::F32 => {
+                    Array::owned(&shape, r.iter().map(|&v| v as f32).collect::<Vec<_>>())?
+                }
                 _ => Array::owned(&shape, r)?,
             };
             let mut copy = img.clone();
