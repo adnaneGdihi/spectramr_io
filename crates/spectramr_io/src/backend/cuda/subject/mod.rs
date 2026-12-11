@@ -32,6 +32,7 @@ static MODULE: Module = Module {
         include_str!("scale.cu"),
         include_str!("layout.cu"),
         include_str!("../runtime/hypot.cu"),
+        include_str!("../runtime/hypot64.cu"),
         include_str!("coil.cu")
     ),
     kernels: &[
@@ -66,6 +67,8 @@ static MODULE: Module = Module {
         "ck_unit_f4",
         "ck_unit_f8",
         "ck_unit_c8",
+        "ck_unit_c16",
+        "ck_abs16",
         "ck_abs",
         "ck_copy",
         "ly_slab1",

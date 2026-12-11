@@ -150,11 +150,7 @@ const MISSING_MODES: &[(&str, &str)] = &[
         "stage:RescaleIntensity[masking_method]",
         "masked percentiles need a device masked quantile",
     ),
-    (
-        "stage:CoilSubset[complex128_maps]",
-        "unit-RSS maps of complex128 need a correctly rounded device float64 |z|",
-    ),
 ];
 
 /// The most rows [`MISSING_MODES`] may hold.
-const MODES_CEILING: usize = 4;
+const MODES_CEILING: usize = 3;
