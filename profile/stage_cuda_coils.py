@@ -134,7 +134,8 @@ def main() -> None:
                     params = f"B={b} C={c} {n}x{n} complex64"
                     batch = {k: v.to(device) for k, v in e.items()}
                     rec.add(f"{name}/cuda", params,
-                            bench(lambda: gpu_stage.stage(name, batch, st._plane_options()).check(),
+                            bench(lambda name=name, batch=batch, st=st:
+                                  gpu_stage.stage(name, batch, st._plane_options()).check(),
                                   on_cuda=True, warmup=2, reps=max(3, args.reps // 4),
                                   items=b))  # fmt: skip
                     if b == 1:
@@ -144,17 +145,18 @@ def main() -> None:
             params = f"B={b} C={args.coils} {n}x{n} complex64"
             batch = {k: v.to(device) for k, v in e.items()}
             rec.add(f"{name}/cuda", params,
-                    bench(lambda: gpu_stage.stage(name, batch, o).check(), on_cuda=True,
+                    bench(lambda name=name, batch=batch, o=o: gpu_stage.stage(name, batch, o).check(),
+                          on_cuda=True,
                           warmup=3, reps=args.reps, items=b))  # fmt: skip
             dev = {k: v.to(device) for k, v in e.items()}
             src = dev["input"]
             if name == "CoilWhitening":
                 rec.add(f"{name}/torch_cuda", params, bench(
-                    lambda: _whiten_torch(src, dev["noise_covariance"]), on_cuda=True,
+                    lambda src=src, dev=dev: _whiten_torch(src, dev["noise_covariance"]), on_cuda=True,
                     warmup=3, reps=args.reps, items=b))  # fmt: skip
             else:
                 rec.add(f"{name}/torch_cuda", params, bench(
-                    lambda tc=tc: tc(src), on_cuda=True, warmup=3, reps=args.reps,
+                    lambda tc=tc, src=src: tc(src), on_cuda=True, warmup=3, reps=args.reps,
                     items=b))  # fmt: skip
             if b == 1:
                 host(_shell(name, o), e, arrays, name, params)
