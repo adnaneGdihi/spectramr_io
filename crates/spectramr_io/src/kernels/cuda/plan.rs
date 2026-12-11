@@ -1,6 +1,6 @@
-//! Batched 2-D complex64 cuFFT plans whose work area the caller owns: made once per device, grid
-//! and batch with auto-allocation off, so a transform allocates nothing; each execution is handed
-//! a slice of torch's workspace tensor.
+//! Batched 1-, 2- and 3-D complex64 cuFFT plans whose work area the caller owns: made once per
+//! device, grid and batch with auto-allocation off, so a transform allocates nothing; each
+//! execution is handed a slice of torch's workspace tensor. The one plan cache of the crate.
 
 use super::super::super::core::error::{Error, Result};
 use super::libs::{self, CUFFT_C2C};
@@ -9,15 +9,16 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::{Mutex, OnceLock};
 
-type PlanKey = (i32, usize, usize, usize);
+/// `(ordinal, grid dims padded with 0, batch)`.
+type PlanKey = (i32, [usize; 3], usize);
 
 fn plans() -> &'static Mutex<HashMap<PlanKey, (i32, usize)>> {
     static P: OnceLock<Mutex<HashMap<PlanKey, (i32, usize)>>> = OnceLock::new();
     P.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// The plan of `batch` contiguous `(h, w)` grids and its work-area bytes, made on first use (the
-/// device's context must be current: `l` holds it).
+/// The plan of `batch` contiguous grids of `key.1`'s non-zero dims and its work-area bytes, made
+/// on first use (the device's context must be current: `l` holds it).
 fn plan_of(
     _l: &Launch,
     map: &mut HashMap<PlanKey, (i32, usize)>,
@@ -26,15 +27,18 @@ fn plan_of(
     if let Some(&p) = map.get(&key) {
         return Ok(p);
     }
-    let (_, h, w, batch) = key;
+    let (_, dims, batch) = key;
+    let rank = dims.iter().take_while(|&&d| d > 0).count();
+    let grid: usize = dims[..rank].iter().product();
     let too_big = |v: usize| i32::try_from(v).is_err();
-    if too_big(h) || too_big(w) || too_big(batch) || too_big(h * w) {
+    if rank == 0 || dims[..rank].iter().any(|&d| too_big(d)) || too_big(batch) || too_big(grid) {
         return Err(Error::Unsupported(format!(
-            "cuFFT plan of {batch} grids of ({h}, {w}) exceeds 32-bit sizes"
+            "cuFFT plan of {batch} grids of {:?} exceeds 32-bit sizes",
+            &dims[..rank]
         )));
     }
     let f = libs::get()?;
-    let mut n = [h as i32, w as i32];
+    let mut n = [dims[0] as i32, dims[1] as i32, dims[2] as i32];
     let null = std::ptr::null_mut();
     let (mut handle, mut work) = (0, 0usize);
     // SAFETY: `n`, `handle` and `work` outlive the calls; null embeds select the contiguous layout.
@@ -45,7 +49,7 @@ fn plan_of(
             "cufftMakePlanMany",
             (f.make_plan_many)(
                 handle,
-                2,
+                rank as i32,
                 n.as_mut_ptr(),
                 null,
                 1,
@@ -63,10 +67,28 @@ fn plan_of(
     Ok((handle, work))
 }
 
+/// `dims` (1 to 3 of them, outermost first) as a cache key.
+fn key(ordinal: i32, dims: &[usize], batch: usize) -> Result<PlanKey> {
+    if dims.is_empty() || dims.len() > 3 || dims.contains(&0) {
+        return Err(Error::Value(format!(
+            "a cuFFT grid takes 1 to 3 positive dims, got {dims:?}"
+        )));
+    }
+    let mut d = [0usize; 3];
+    d[..dims.len()].copy_from_slice(dims);
+    Ok((ordinal, d, batch))
+}
+
+/// Work-area bytes the transform of `batch` grids of `dims` needs on `l`'s device.
+pub fn work_bytes_n(l: &Launch, ordinal: i32, dims: &[usize], batch: usize) -> Result<usize> {
+    let k = key(ordinal, dims, batch)?;
+    let mut map = plans().lock().map_err(|_| rt("cuFFT cache", "poisoned"))?;
+    plan_of(l, &mut map, k).map(|p| p.1)
+}
+
 /// Work-area bytes the transform of `batch` `(h, w)` grids needs on `l`'s device.
 pub fn work_bytes(l: &Launch, ordinal: i32, h: usize, w: usize, batch: usize) -> Result<usize> {
-    let mut map = plans().lock().map_err(|_| rt("cuFFT cache", "poisoned"))?;
-    plan_of(l, &mut map, (ordinal, h, w, batch)).map(|p| p.1)
+    work_bytes_n(l, ordinal, &[h, w], batch)
 }
 
 /// The unnormalised 2-D DFT (`inverse`: `e^{+i}`) of `batch` grids from `src` into `dst` (equal
@@ -82,9 +104,24 @@ pub fn fft2(
     work: (u64, usize),
     inverse: bool,
 ) -> Result<()> {
+    fftn(l, ordinal, &[h, w], batch, (src, dst), work, inverse)
+}
+
+/// The unnormalised DFT over `dims` (1 to 3, outermost first) of `batch` contiguous grids from
+/// `io.0` into `io.1` (equal for in place), with `work` (at least [`work_bytes_n`]).
+pub fn fftn(
+    l: &Launch,
+    ordinal: i32,
+    dims: &[usize],
+    batch: usize,
+    (src, dst): (u64, u64),
+    work: (u64, usize),
+    inverse: bool,
+) -> Result<()> {
     let f = libs::get()?;
+    let k = key(ordinal, dims, batch)?;
     let mut map = plans().lock().map_err(|_| rt("cuFFT cache", "poisoned"))?;
-    let (plan, need) = plan_of(l, &mut map, (ordinal, h, w, batch))?;
+    let (plan, need) = plan_of(l, &mut map, k)?;
     if work.1 < need {
         return Err(Error::Value(format!(
             "cuFFT work area of {} bytes, the plan needs {need}",

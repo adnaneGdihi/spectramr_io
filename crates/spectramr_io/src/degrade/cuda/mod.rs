@@ -28,7 +28,10 @@ use super::{Call, Ctx, Draws, Inputs, Source, context};
 
 static MODULE: Module = Module {
     name: "degrade.cu",
-    source: include_str!("kernels.cu"),
+    source: concat!(
+        include_str!("../../kernels/cuda/rng.cu"),
+        include_str!("kernels.cu")
+    ),
     kernels: &[
         "st_lift",
         "st_abs",

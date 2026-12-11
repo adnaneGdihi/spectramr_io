@@ -17,6 +17,8 @@ mod datasets;
 mod datasets_item;
 mod degrade;
 #[cfg(feature = "cuda")]
+mod cuda_work;
+#[cfg(feature = "cuda")]
 mod degrade_cuda;
 mod degrade_inputs;
 mod degrade_twin;

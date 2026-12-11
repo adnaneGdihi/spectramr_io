@@ -103,10 +103,26 @@ fn nufft2d_cuda_stage(
     .map_err(err)
 }
 
-/// The whole forward (`adjoint=False`, images to samples) or adjoint on the stream with cuFFT;
-/// `grid` is a caller workspace of `items * 4 * height * width` complex64.
+/// cuFFT work-area bytes `nufft2d_cuda_apply` needs for `items` grids of `(height, width)`.
 #[pyfunction]
-#[pyo3(signature = (adjoint, device, stream, plan, m, height, width, src, dst, grid, items, weights=0, sorted=true))]
+fn nufft2d_cuda_work_bytes(
+    device: i32,
+    height: usize,
+    width: usize,
+    items: usize,
+) -> PyResult<usize> {
+    let g = geo(height, width)?;
+    let l = cuda::launch(device, 0).map_err(err)?;
+    fft::work_bytes(&l, device, g.grid, items).map_err(err)
+}
+
+/// The whole forward (`adjoint=False`, images to samples) or adjoint on the stream with cuFFT;
+/// `grid` is a caller workspace of `items * 4 * height * width` complex64 and `work` one of at
+/// least `nufft2d_cuda_work_bytes` bytes (cuFFT's work area: the plan allocates nothing). Without
+/// `work`, one is allocated through torch on the caller's stream and held per (device, stream,
+/// grid, items).
+#[pyfunction]
+#[pyo3(signature = (adjoint, device, stream, plan, m, height, width, src, dst, grid, items, weights=0, sorted=true, work=0, work_bytes=0))]
 #[allow(clippy::too_many_arguments)]
 fn nufft2d_cuda_apply(
     py: Python<'_>,
@@ -123,18 +139,29 @@ fn nufft2d_cuda_apply(
     items: usize,
     weights: u64,
     sorted: bool,
+    work: u64,
+    work_bytes: usize,
 ) -> PyResult<()> {
     let g = geo(height, width)?;
     let p = planned(&g, m, plan)?;
+    let wk = if work == 0 {
+        let need = cuda::launch(device, stream)
+            .and_then(|l| fft::work_bytes(&l, device, g.grid, items))
+            .map_err(err)?;
+        let key = (device, stream, [g.grid.0, g.grid.1, 0], items);
+        super::super::cuda_work::torch_work(py, key, need)?
+    } else {
+        (work, work_bytes)
+    };
     py.detach(|| {
         let l = cuda::launch(device, stream)?;
         if adjoint {
             p.spread(&l, src, weights, grid, items, sorted)?;
-            fft::fft_grids(&l, device, grid, g.grid, items, true)?;
+            fft::fft_grids(&l, device, grid, g.grid, items, wk, true)?;
             p.crop(&l, grid, dst, items)
         } else {
             p.pad(&l, src, grid, items)?;
-            fft::fft_grids(&l, device, grid, g.grid, items, false)?;
+            fft::fft_grids(&l, device, grid, g.grid, items, wk, false)?;
             p.interp(&l, grid, dst, items)
         }
     })
@@ -180,5 +207,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(nufft2d_cuda_plan, m)?)?;
     m.add_function(wrap_pyfunction!(nufft2d_cuda_stage, m)?)?;
     m.add_function(wrap_pyfunction!(nufft2d_cuda_apply, m)?)?;
+    m.add_function(wrap_pyfunction!(nufft2d_cuda_work_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(nufft2d_cuda_contexts, m)?)
 }

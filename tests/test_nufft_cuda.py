@@ -134,9 +134,12 @@ def _apply(dev, adjoint, buf, src, items, weights=None, sorted_=True) -> torch.T
     out = torch.empty(shape, dtype=torch.complex64, device=dev)
     grid = torch.empty(items, 2 * H, 2 * W, dtype=torch.complex64, device=dev)
     wp = 0 if weights is None else weights.data_ptr()
+    nb = nat.nufft2d_cuda_work_bytes(dev.index, H, W, items)
+    work = torch.empty(max(nb, 1), dtype=torch.uint8, device=dev)
     nat.nufft2d_cuda_apply(
         adjoint, dev.index, _stream(dev), buf.data_ptr(), M, H, W,
         src.data_ptr(), out.data_ptr(), grid.data_ptr(), items, weights=wp, sorted=sorted_,
+        work=work.data_ptr(), work_bytes=nb,
     )  # fmt: skip
     return out
 
