@@ -82,18 +82,20 @@ extern "C" __global__ void ka_parts(float2* y, const float* v, u32 h, u32 w, u64
     y[i] = ka_true(make_float2(r[0], r[1]), rr, h, w, o, true);
 }
 
-// D15: per sample, hit[s] |= any (y, x) with uniform s per + i below p.
-extern "C" __global__ void ka_spike_hits(u32* hit, u32 nb, u64 n, u64 per, float p, u64 seed) {
+// D15: per sample, hit[s] |= any (y, x) whose uniform (counter s per + off + i) is below p.
+extern "C" __global__ void ka_spike_hits(u32* hit, u32 nb, u64 n, u64 per, u64 off, float p,
+                                         u64 seed) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= (u64)nb * n) return;
     u64 s = i / n, q = i % n;
-    if (uniform_f32((u32)seed, (u32)(seed >> 32), s * per + q) < p) atomicOr(hit + s, 1u);
+    if (uniform_f32((u32)seed, (u32)(seed >> 32), s * per + off + q) < p) atomicOr(hit + s, 1u);
 }
 
 // D15 on the unnormalised FFT y in place: each hit position of each coil gains
 // sqrt(-2 ln u1) exp(2 pi i u2) / sqrt 2 times scale[s]; every value leaves times o o.
 extern "C" __global__ void ka_spike_add(float2* y, const float* scale, u32 c, u32 h, u32 w,
-                                        u64 total, u64 per, float p, u64 seed, float o) {
+                                        u64 total, u64 per, u64 off, float p, u64 seed,
+                                        float o) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= total) return;
     u64 hw = (u64)h * w, plane = i / hw, s = plane / c, coil = plane % c;
@@ -101,10 +103,11 @@ extern "C" __global__ void ka_spike_add(float2* y, const float* scale, u32 c, u3
     u64 q = (u64)ush(r / w, h) * w + ush(r % w, w);
     u32 k0 = (u32)seed, k1 = (u32)(seed >> 32);
     float2 z = ka_true(y[i], r, h, w, o, false);
-    if (uniform_f32(k0, k1, s * per + q) < p) {
-        float u1 = uniform_f32(k0, k1, s * per + hw + coil * hw + q);
+    u64 base = s * per + off;
+    if (uniform_f32(k0, k1, base + q) < p) {
+        float u1 = uniform_f32(k0, k1, base + hw + coil * hw + q);
         if (u1 < 1e-12f) u1 = 1e-12f;
-        float t = __fmul_rn(uniform_f32(k0, k1, s * per + hw + (c + coil) * hw + q),
+        float t = __fmul_rn(uniform_f32(k0, k1, base + hw + (c + coil) * hw + q),
                             6.28318530717958647692f);
         float2 v = mul_real(cis_f32(t), __fsqrt_rn(__fmul_rn(-2.0f, logf(u1))));
         const float root2 = 1.41421356237309504880f;

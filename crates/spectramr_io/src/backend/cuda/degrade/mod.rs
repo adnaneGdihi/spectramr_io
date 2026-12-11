@@ -17,7 +17,9 @@
 mod cs;
 mod dev;
 mod kart;
+mod knoise;
 mod kplan;
+mod krf;
 mod levels;
 mod noise;
 mod offres;
@@ -156,12 +158,12 @@ const OPS: [(&str, Run, Extra); 31] = [
     ("complex_gaussian", noise::complex_gaussian, no_extra),
     ("adc_clipping", kart::clipping, no_extra),
     ("adc_quantization", kart::quantization, no_extra),
-    ("spike", kart::spike, kart::spike_extra),
-    ("emi", kart::emi, kart::emi_extra),
+    ("spike", krf::spike, krf::spike_extra),
+    ("emi", krf::emi, krf::emi_extra),
     ("iq_ghost", kart::iq_ghost, no_extra),
     ("coil_dropout", kart::dropout, no_extra),
-    ("antialias_rolloff", kart::antialias, no_extra),
-    ("resolution_snr", kart::resolution, no_extra),
+    ("antialias_rolloff", knoise::antialias, no_extra),
+    ("resolution_snr", knoise::resolution, no_extra),
 ];
 
 /// The core-library ops the device stage runs.
