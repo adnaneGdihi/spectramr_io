@@ -19,6 +19,7 @@ mod dev;
 mod levels;
 mod offres;
 mod ops;
+mod phys;
 
 pub(super) use dev::Dev;
 use dev::{abs, lift};
@@ -89,7 +90,7 @@ pub(super) enum Outcome {
 /// An op's device body on complex `(x, out)`.
 type Run = fn(&Dev, &Ctx, &[(String, Meta)], (u64, u64)) -> Result<Outcome>;
 /// The workspace bytes an op needs past the shared [`Layout`] (its `extra` region).
-type Extra = fn(&Call, &[(String, Meta)], &Launch, i32) -> Result<usize>;
+pub(super) type Extra = fn(&Call, &[(String, Meta)], &Launch, i32) -> Result<usize>;
 
 fn no_extra(_: &Call, _: &[(String, Meta)], _: &Launch, _: i32) -> Result<usize> {
     Ok(0)
@@ -110,20 +111,35 @@ const OPS: [(&str, Run, Extra); 9] = [
 
 /// The `(source, axis)` names the device stage runs.
 pub fn names() -> Vec<(&'static str, &'static str)> {
+    let phys = phys::OPS.iter().map(|(n, _, _)| *n);
     OPS.iter()
-        .map(|(n, _, _)| (Source::Registry.label(), *n))
+        .map(|(n, _, _)| *n)
+        .chain(phys)
+        .map(|n| (Source::Registry.label(), n))
         .collect()
 }
 
-fn lookup(source: Source, name: &str) -> Result<(Run, Extra)> {
+/// An op body: on the lifted complex batch (the table above) or in the input's own domain.
+#[derive(Clone, Copy)]
+enum Body {
+    Lifted(Run),
+    Native(phys::Run),
+}
+
+fn lookup(source: Source, name: &str) -> Result<(Body, Extra)> {
     super::check_name(source, name)?;
-    match (source, OPS.iter().find(|(n, _, _)| *n == name)) {
-        (Source::Registry, Some((_, f, e))) => Ok((*f, *e)),
+    let found = OPS
+        .iter()
+        .find(|(n, _, _)| *n == name)
+        .map(|&(_, f, e)| (Body::Lifted(f), e))
+        .or_else(|| phys::find(name).map(|(f, e)| (Body::Native(f), e)));
+    match (source, found) {
+        (Source::Registry, Some(found)) => Ok(found),
         _ => Err(Error::Unsupported(format!(
             "{}/{name} has no CUDA stage yet; the device stage runs physics_registry {:?} \
              (degrade_into runs every op on the host)",
             source.label(),
-            OPS.iter().map(|(n, _, _)| *n).collect::<Vec<_>>()
+            names().iter().map(|(_, n)| *n).collect::<Vec<_>>()
         ))),
     }
 }
@@ -235,6 +251,21 @@ pub fn apply(
         lay,
     };
     let n = dev.elems();
+    let run = match run {
+        Body::Native(f) => {
+            let io = phys::Io {
+                x: buffers.x,
+                out: buffers.out,
+                real,
+            };
+            if f(&dev, &ctx, opts, io)? == Outcome::Identity {
+                dev.l
+                    .copy(buffers.out, buffers.x, n * if real { 4 } else { 8 })?;
+            }
+            return Ok(());
+        }
+        Body::Lifted(f) => f,
+    };
     let (xc, oc) = if real {
         let (a, b) = (dev.at(lay.lift), dev.at(lay.lift_out));
         lift(&dev, buffers.x, a)?;

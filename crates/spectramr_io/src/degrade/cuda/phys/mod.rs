@@ -1,0 +1,125 @@
+//! The physics-field degradations on the device (lane L9a): per-sample field maps synthesised on
+//! the device from the host's draws and options, per-sample reductions (peak, extrema, support
+//! means) by exact atomics or fixed-order partials, and one pass that multiplies or gathers `x`.
+//! The op description (options, draws, scalars, the host's own plan functions) stays in the host
+//! op's module; this module only enqueues kernels from its own NVRTC module on the call's stream.
+//!
+//! Unlike the shared table's ops, these run in the host op's own domain: a float32 input is not
+//! lifted first, so a core op keeps its sign and a gather op returns `|y|` (`Io::real`).
+
+mod maps;
+mod regions;
+mod transmit;
+
+use super::super::super::core::error::Result;
+use super::super::super::core::meta::Meta;
+use super::super::super::kernels::cuda::rt::{Arg, Launch, Module};
+use super::super::Ctx;
+use super::{BLOCK, Dev, Outcome};
+
+static PHYS: Module = Module {
+    name: "degrade_phys.cu",
+    source: concat!(
+        include_str!("../../../kernels/cuda/rng.cu"),
+        include_str!("field.cu"),
+        include_str!("maps.cu"),
+    ),
+    kernels: &[
+        "ph_sm_tab",
+        "ph_sm_field",
+        "ph_div_peak",
+        "ph_minmax",
+        "ph_mul",
+        "ph_supmag",
+        "ph_sup_sums",
+        "ph_sup_mean",
+        "ph_ratio",
+        "ph_miscal_tab",
+        "ph_affine",
+        "ph_csp_gain",
+        "ph_b1_shape",
+        "ph_dielectric",
+    ],
+};
+
+/// Partials per sample of `ph_sup_sums` (its `PRB`).
+pub(super) const PRB: usize = 256;
+
+pub(super) type Opts<'a> = &'a [(String, Meta)];
+
+/// The call's input and output, in the input's dtype.
+#[derive(Clone, Copy)]
+pub(super) struct Io {
+    pub x: u64,
+    pub out: u64,
+    pub real: bool,
+}
+
+/// A native-domain device body.
+pub(super) type Run = fn(&Dev, &Ctx, Opts, Io) -> Result<Outcome>;
+pub(super) use super::Extra;
+
+/// The physics-field ops this module runs (appended as one block, so lanes rebase cleanly).
+pub(super) const OPS: &[(&str, Run, Extra)] = &[
+    ("coil_miscal", maps::coil_miscal, maps::plain_extra),
+    (
+        "chemical_shift_phase",
+        maps::chemical_shift_phase,
+        maps::plain_extra,
+    ),
+    ("b1_transmit", transmit::b1_transmit, maps::coil_extra),
+    ("dielectric_b1", transmit::dielectric_b1, maps::plain_extra),
+];
+
+pub(super) fn find(name: &str) -> Option<(Run, Extra)> {
+    OPS.iter()
+        .find(|(n, _, _)| *n == name)
+        .map(|&(_, r, e)| (r, e))
+}
+
+/// This module's launch context on the call's device and stream.
+pub(super) struct Ph<'a> {
+    pub dev: &'a Dev,
+    pub l: Launch,
+}
+
+impl<'a> Ph<'a> {
+    pub fn new(dev: &'a Dev) -> Result<Self> {
+        Ok(Ph {
+            dev,
+            l: Launch::new(&PHYS, dev.ordinal, dev.l.stream())?,
+        })
+    }
+
+    /// `n` threads in blocks of [`BLOCK`].
+    pub fn run(&self, name: &str, n: usize, args: &mut [Arg]) -> Result<()> {
+        self.l.run(name, Dev::grid(n)?, BLOCK, args)
+    }
+
+    /// A pointer `off` bytes into the op's extra region.
+    pub fn at(&self, off: usize) -> u64 {
+        self.dev.at(self.dev.lay.extra + off)
+    }
+
+    /// `out = x f` in the input's domain: `per` consecutive `(sample, coil)` planes share a plane
+    /// of `f`; `absval` returns a real input's `|x f|` (a gather op's lifted magnitude).
+    pub fn mul(&self, io: Io, f: u64, per: usize, absval: bool) -> Result<()> {
+        let [_, _, h, w] = self.dev.shape;
+        let n = self.dev.elems();
+        let mut a = [
+            Arg::P(io.x),
+            Arg::P(io.out),
+            Arg::P(f),
+            Arg::L((h * w) as u64),
+            Arg::U(per as u32),
+            Arg::L(n as u64),
+            Arg::U(io.real.into()),
+            Arg::U(absval.into()),
+        ];
+        self.run("ph_mul", n, &mut a)
+    }
+}
+
+pub(super) fn u(v: usize) -> Arg {
+    Arg::U(v as u32)
+}

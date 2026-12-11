@@ -31,7 +31,7 @@ use super::support::{object_support, object_support_by};
 use super::transmit_signal::{Signal, apply_ratio, calibrated_kappa};
 use super::{Applied, Ctx, Data, DataMut};
 
-const C_MM_PER_S: f64 = 299_792_458.0e3;
+pub(super) const C_MM_PER_S: f64 = 299_792_458.0e3;
 
 super::op::opts!(CoreGather B1Transmit = "b1_transmit" by b1_transmit {
     sequence: String = opt_str_none("spin_echo"),
