@@ -24,6 +24,7 @@ use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::linalg::gram::gram_threads;
 use super::super::kernels::linalg::{C64, Eigh, Planes};
+use super::espirit_dft::{QB, RowDft};
 use super::espirit_pixel::Pixel;
 use num_complex::Complex;
 use std::ops::Range;
@@ -153,8 +154,8 @@ fn correlation(
 /// `estimate_csm_espirit(kspace[None], C, ...)[0]` for `kspace` `(C, H, W)` (DC at the centre) with
 /// the ACS window `rows`, `cols`, into `maps` `(C, H, W)`. Returns the number of kept vectors.
 /// Under the MKL backend (`kernels::backend`) the calibration eigh is MKL `zheevr` (and its Gram
-/// `zherk`), and so is the per-pixel top pair from 16 coils (`espirit_pixel`); a
-/// required MKL that cannot open raises.
+/// `zherk`), the per-pixel matrices along each row are `zgemm` (`espirit_dft`), and so is the
+/// per-pixel top pair from 16 coils (`espirit_pixel`); a required MKL that cannot open raises.
 pub fn espirit_threads(
     kspace: &[Complex<f32>],
     shape: (usize, usize, usize),
@@ -238,40 +239,47 @@ fn espirit_with(
         .flat_map(|q| (0..span).map(move |d| tw(q, w, d)))
         .collect();
     let mut pix = vec![Complex::<f32>::default(); h * w * c];
+    let cc = c * c;
     scoped_par::try_for_each_run(&mut pix, w * c, threads, |first, out| -> Result<()> {
-        let (mut t, mut m) = (
-            vec![C64::default(); span * c * c],
-            vec![C64::default(); c * c],
+        let (mut t, mut mb) = (
+            vec![C64::default(); span * cc],
+            vec![C64::default(); QB * cc],
         );
         let mut eigh = Pixel::new(c, pixel_mkl)?;
+        let dft = RowDft::new(pixel_mkl)?;
         for (i, row) in out.chunks_exact_mut(w * c).enumerate() {
             t.iter_mut().for_each(|z| *z = C64::default());
             for dy in 0..span {
                 let f = tw(first + i, h, dy);
-                for (z, &rv) in t.iter_mut().zip(&r[dy * span * c * c..][..span * c * c]) {
+                for (z, &rv) in t.iter_mut().zip(&r[dy * span * cc..][..span * cc]) {
                     *z += f * rv;
                 }
             }
-            for (qx, px) in row.chunks_exact_mut(c).enumerate() {
-                m.iter_mut().for_each(|z| *z = C64::default());
-                for dx in 0..span {
-                    let f = wx[qx * span + dx];
-                    for (z, &tv) in m.iter_mut().zip(&t[dx * c * c..][..c * c]) {
-                        *z += f * tv;
+            for (blk, pxs) in row.chunks_mut(QB * c).enumerate() {
+                let n = pxs.len() / c;
+                let q0 = blk * QB;
+                dft.apply(
+                    &wx[q0 * span..(q0 + n) * span],
+                    &t,
+                    span,
+                    cc,
+                    &mut mb[..n * cc],
+                )?;
+                for (px, m) in pxs.chunks_exact_mut(c).zip(mb.chunks_exact(cc)) {
+                    let (lam, v) = eigh.top(m)?;
+                    let wt =
+                        ((lam - e.eigen_threshold) / (1.0 - e.eigen_threshold)).clamp(0.0, 1.0);
+                    let rf = v[e.phase_ref_coil];
+                    let abs_rf = crate::kernels::math::exact::cabs(rf);
+                    let ph = if abs_rf > 0.0 {
+                        rf.conj() / abs_rf
+                    } else {
+                        C64::new(1.0, 0.0)
+                    };
+                    for (ch, o) in px.iter_mut().enumerate() {
+                        let z = v[ch] * ph * wt;
+                        *o = Complex::new(z.re as f32, z.im as f32);
                     }
-                }
-                let (lam, v) = eigh.top(&m)?;
-                let wt = ((lam - e.eigen_threshold) / (1.0 - e.eigen_threshold)).clamp(0.0, 1.0);
-                let rf = v[e.phase_ref_coil];
-                let abs_rf = crate::kernels::math::exact::cabs(rf);
-                let ph = if abs_rf > 0.0 {
-                    rf.conj() / abs_rf
-                } else {
-                    C64::new(1.0, 0.0)
-                };
-                for (ch, o) in px.iter_mut().enumerate() {
-                    let z = v[ch] * ph * wt;
-                    *o = Complex::new(z.re as f32, z.im as f32);
                 }
             }
         }

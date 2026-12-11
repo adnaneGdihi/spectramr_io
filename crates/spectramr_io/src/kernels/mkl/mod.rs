@@ -75,6 +75,7 @@ pub fn provenance() -> Result<Vec<(&'static str, String)>> {
             "zheevr top pair at >= 16 coils".into(),
         ),
         ("mix", "cgemm/zgemm".into()),
+        ("espirit_pixel_dft", "zgemm per 32-column block".into()),
         (
             "fft",
             "dfti (centred by (-1)^j modulation, even lengths)".into(),

@@ -14,6 +14,7 @@ pub mod combine;
 pub mod compress;
 pub mod dropout;
 pub mod espirit;
+mod espirit_dft;
 mod espirit_pixel;
 pub mod kspace;
 pub mod maps_seeded;
@@ -25,6 +26,8 @@ mod tests;
 mod tests_dropout;
 #[cfg(test)]
 mod tests_espirit;
+#[cfg(test)]
+mod tests_espirit_dft;
 #[cfg(test)]
 mod tests_kspace;
 #[cfg(test)]
