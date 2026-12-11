@@ -447,3 +447,11 @@ def test_coil_head_phase_reference_rss_matches_the_host(dtype, split, pe) -> Non
         host = {"_split": [split] * B}
     _assert_close(*_host_and_device("CoilCombineTransform", _shell("CoilCombineTransform", o), e,
                                     opts=o, host=host))  # fmt: skip
+
+
+@GPU
+def test_coil_head_half_plan_is_refused_by_name() -> None:
+    o = _head("rss_image", served="image", mode="half")
+    batch = {"input": _c((B, 4, 8, 6, 1), 12).cuda(), "file_id": list(IDS)}
+    with pytest.raises(NotImplementedError, match="half-precision plan"):
+        gpu_stage.stage("CoilCombineTransform", batch, o)
