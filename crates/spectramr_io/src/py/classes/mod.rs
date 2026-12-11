@@ -3,6 +3,7 @@
 //! plane's buffers; `transform` is the call protocol Python subclasses extend; `stages`/`stage_args` build the
 //! stock operations as `transforms::stage`s, `chain` runs them, `draws` the parameter streams, `tensor` the zero-copy bridge to torch.
 
+mod census_py;
 pub(super) mod chain;
 mod chain_api;
 mod collate;
@@ -51,6 +52,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     loader::register(m)?;
     patches::register(m)?;
     queue::register(m)?;
+    census_py::register(m)?;
     chain_api::register(m)?;
     loader_mask_py::register(m)?;
     non_cartesian_py::register(m)?;
