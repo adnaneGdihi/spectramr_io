@@ -85,6 +85,9 @@ pub struct Plan {
     /// `"label"`, or `""` to keep the source's) and, unless the stage writes
     /// `"<output>.affine"`, the source's affine.
     pub like: Vec<(String, String, String)>,
+    /// `RuntimeWarning` messages the host stage would raise for this call, one per time the host
+    /// raises it (per item when it warns per item), built by the host stage's own message fn.
+    pub warnings: Vec<String>,
 }
 
 /// One [`Plan::like`] row.

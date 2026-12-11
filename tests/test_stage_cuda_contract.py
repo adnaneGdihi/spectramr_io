@@ -10,6 +10,8 @@ in container and value. A Subject stage without a case here fails `test_every_su
 
 from __future__ import annotations
 
+import warnings
+
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
@@ -185,14 +187,20 @@ def test_every_subject_stage_has_a_case() -> None:
 def test_the_device_batch_is_the_host_collated_batch(name) -> None:
     stage, entries, opts, arrays, image = CASES[name]()
     host = []
-    for k in range(B):
-        with T.draw_scope(IDS[k], pass_index=0, seed=13):
-            host.append(stage(_subject(entries, arrays, k, name)))
+    with warnings.catch_warnings(record=True) as host_warned:
+        warnings.simplefilter("always")
+        for k in range(B):
+            with T.draw_scope(IDS[k], pass_index=0, seed=13):
+                host.append(stage(_subject(entries, arrays, k, name)))
     want = nat.plane_collate(host)
     given = nat.plane_collate([_subject(entries, arrays, k, name) for k in range(B)])
     batch = {k: _to_device(v) for k, v in given.items()}
     seeds = [nat.plane_draw_seed(13, 0, f, name, "0") for f in IDS]
-    dev = dict(gpu_stage.stage(name, batch, opts, image=image, seeds=seeds).check())
+    with warnings.catch_warnings(record=True) as dev_warned:
+        warnings.simplefilter("always")
+        dev = dict(gpu_stage.stage(name, batch, opts, image=image, seeds=seeds).check())
+    shown = [[(w.category, str(w.message)) for w in r] for r in (dev_warned, host_warned)]
+    assert shown[0] == shown[1], "the device stage's warnings are not the host's"
     assert set(dev) == set(want), (sorted(dev), sorted(want))
     for key, w in want.items():
         d = dev[key]
