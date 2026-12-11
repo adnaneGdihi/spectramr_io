@@ -2,9 +2,10 @@
 //!
 //! cudarc's loaders try the unversioned `libcufft.so` first, which on Sabine is the
 //! `/share/apps/cuda-12.9` copy rather than the one torch mapped, so two cuFFTs end up in one process.
-//! The caller (the Python backend) passes torch's own files and every call goes through them.
+//! The caller (the Python backend) passes torch's own files and every call goes through them;
+//! the NUFFT and the degrade stage share them.
 
-use super::super::super::super::core::error::{Error, Result};
+use super::super::super::core::error::{Error, Result};
 use libloading::Library;
 use std::ffi::{c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
@@ -26,6 +27,23 @@ type PlanMany = unsafe extern "C" fn(
     c_int,
     c_int,
 ) -> c_int;
+type Create0 = unsafe extern "C" fn(*mut CufftHandle) -> c_int;
+type SetAuto = unsafe extern "C" fn(CufftHandle, c_int) -> c_int;
+type MakePlanMany = unsafe extern "C" fn(
+    CufftHandle,
+    c_int,
+    *mut c_int,
+    *mut c_int,
+    c_int,
+    c_int,
+    *mut c_int,
+    c_int,
+    c_int,
+    c_int,
+    c_int,
+    *mut usize,
+) -> c_int;
+type SetWorkArea = unsafe extern "C" fn(CufftHandle, *mut c_void) -> c_int;
 type SetStream = unsafe extern "C" fn(CufftHandle, *mut c_void) -> c_int;
 type ExecC2C = unsafe extern "C" fn(CufftHandle, *mut c_void, *mut c_void, c_int) -> c_int;
 type CufftVersion = unsafe extern "C" fn(*mut c_int) -> c_int;
@@ -54,6 +72,12 @@ pub struct Libs {
     pub nvrtc_version: (i32, i32),
     pub plan_many: PlanMany,
     pub set_stream: SetStream,
+    /// `cufftCreate`, `cufftSetAutoAllocation`, `cufftMakePlanMany`, `cufftSetWorkArea`: plans
+    /// whose work area the caller (torch) owns.
+    pub plan_create: Create0,
+    pub set_auto_allocation: SetAuto,
+    pub make_plan_many: MakePlanMany,
+    pub set_work_area: SetWorkArea,
     pub exec_c2c: ExecC2C,
     pub create: Create,
     pub compile: Compile,
@@ -68,17 +92,30 @@ pub struct Libs {
 
 static LIBS: OnceLock<Libs> = OnceLock::new();
 
-fn open(path: &Path, what: &str) -> Result<Library> {
+/// A path that can never be opened is refused before the once-per-process comparison, so the
+/// refusal does not depend on whether another caller initialised first.
+fn check_path(path: &Path, what: &str) -> Result<()> {
     if !path.is_absolute() {
         return Err(Error::Runtime(format!(
-            "NUFFT CUDA: the {what} path must be absolute, got {}",
+            "CUDA: the {what} path must be absolute, got {}",
             path.display()
         )));
     }
+    if !path.is_file() {
+        return Err(Error::Runtime(format!(
+            "CUDA: cannot open {what} at {}: no such file",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+fn open(path: &Path, what: &str) -> Result<Library> {
+    check_path(path, what)?;
     // SAFETY: loading runs the library's initialisers; cuFFT and NVRTC have no unsound ones.
     unsafe { Library::new(path) }.map_err(|e| {
         Error::Runtime(format!(
-            "NUFFT CUDA: cannot open {what} at {}: {e}",
+            "CUDA: cannot open {what} at {}: {e}",
             path.display()
         ))
     })
@@ -88,7 +125,7 @@ fn sym<T: Copy>(lib: &Library, name: &[u8]) -> Result<T> {
     // SAFETY: each `T` above is the C signature of `name` in the CUDA 12 headers.
     unsafe { lib.get::<T>(name) }.map(|s| *s).map_err(|e| {
         let n = String::from_utf8_lossy(&name[..name.len() - 1]);
-        Error::Runtime(format!("NUFFT CUDA: symbol {n} missing: {e}"))
+        Error::Runtime(format!("CUDA: symbol {n} missing: {e}"))
     })
 }
 
@@ -102,7 +139,7 @@ fn load(cufft_path: &Path, nvrtc_path: &Path) -> Result<Libs> {
     let (rc, rn) = unsafe { (cv(&mut c), nv(&mut a, &mut b)) };
     if rc != 0 || rn != 0 {
         return Err(Error::Runtime(format!(
-            "NUFFT CUDA: version query failed (cufft {rc}, nvrtc {rn})"
+            "CUDA: version query failed (cufft {rc}, nvrtc {rn})"
         )));
     }
     Ok(Libs {
@@ -112,6 +149,10 @@ fn load(cufft_path: &Path, nvrtc_path: &Path) -> Result<Libs> {
         nvrtc_version: (a, b),
         plan_many: sym(&cufft, b"cufftPlanMany\0")?,
         set_stream: sym(&cufft, b"cufftSetStream\0")?,
+        plan_create: sym(&cufft, b"cufftCreate\0")?,
+        set_auto_allocation: sym(&cufft, b"cufftSetAutoAllocation\0")?,
+        make_plan_many: sym(&cufft, b"cufftMakePlanMany\0")?,
+        set_work_area: sym(&cufft, b"cufftSetWorkArea\0")?,
         exec_c2c: sym(&cufft, b"cufftExecC2C\0")?,
         create: sym(&nvrtc, b"nvrtcCreateProgram\0")?,
         compile: sym(&nvrtc, b"nvrtcCompileProgram\0")?,
@@ -127,12 +168,14 @@ fn load(cufft_path: &Path, nvrtc_path: &Path) -> Result<Libs> {
 
 /// Open both libraries; a second call with the same paths is a no-op, with others an error.
 pub fn init(cufft_path: &Path, nvrtc_path: &Path) -> Result<&'static Libs> {
+    check_path(cufft_path, "cuFFT")?;
+    check_path(nvrtc_path, "NVRTC")?;
     if let Some(l) = LIBS.get() {
         if l.cufft_path == cufft_path && l.nvrtc_path == nvrtc_path {
             return Ok(l);
         }
         return Err(Error::Runtime(format!(
-            "NUFFT CUDA: already initialised with {} and {}; refusing {} and {}",
+            "CUDA: already initialised with {} and {}; refusing {} and {}",
             l.cufft_path.display(),
             l.nvrtc_path.display(),
             cufft_path.display(),
@@ -149,7 +192,8 @@ pub fn init(cufft_path: &Path, nvrtc_path: &Path) -> Result<&'static Libs> {
 pub fn get() -> Result<&'static Libs> {
     LIBS.get().ok_or_else(|| {
         Error::Runtime(
-            "NUFFT CUDA: nufft2d_cuda_init(cufft_path, nvrtc_path) has not been called".into(),
+            "CUDA: nufft2d_cuda_init or gpu_init(cufft_path, nvrtc_path) has not been called"
+                .into(),
         )
     })
 }
@@ -160,6 +204,6 @@ pub fn check(what: &str, status: c_int) -> Result<()> {
         return Ok(());
     }
     Err(Error::Runtime(format!(
-        "NUFFT CUDA: {what} failed with status {status}"
+        "CUDA: {what} failed with status {status}"
     )))
 }

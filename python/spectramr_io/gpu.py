@@ -1,0 +1,166 @@
+"""The batch-level CUDA degrade stage: degradations on whole batches already on the device.
+
+Opt-in. Build the extension with ``--features cuda``; the default wheel has no device stage and
+every call here raises. torch owns every buffer and the stream: the stage reads ``data_ptr()``,
+enqueues NVRTC kernels and cuFFT transforms on ``torch.cuda.current_stream()`` and never
+synchronises the host, allocates device memory outside torch or copies to the host. cuFFT and
+NVRTC are opened from the files torch itself uses, so the process holds one of each.
+
+A call takes the options, seed and ``theta`` that ``degrade_into`` takes and runs the same checks;
+draws come from the same stream at the same counters, so a device batch matches the host batch to
+the FFT's rounding. Nothing falls back to the host: no CUDA device, a CPU tensor or an op without
+a device stage raises.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+from collections.abc import Iterable, Mapping
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+from spectramr_io import _native
+
+_LIBS = (("nvidia.cufft", "libcufft"), ("nvidia.cuda_nvrtc", "libnvrtc"))
+
+
+def available() -> bool:
+    """Whether this extension was built with the device stage (not whether a GPU is present)."""
+    return hasattr(_native, "gpu_degrade")
+
+
+def _require_build() -> None:
+    if not available():
+        raise RuntimeError(
+            "spectramr_io was built without the CUDA device stage; rebuild with "
+            "`maturin build --features cuda` (degrade_into runs every op on the host)"
+        )
+
+
+def _mapped(stem: str) -> set[str]:
+    try:
+        with open("/proc/self/maps") as fh:
+            return {ln.split()[-1] for ln in fh if f"/{stem}.so." in ln}
+    except OSError:
+        return set()
+
+
+def _torch_library(package: str, stem: str) -> str:
+    """The copy torch has mapped, else the one its ``nvidia`` wheel ships; never a system copy."""
+    mapped = _mapped(stem)
+    if len(mapped) > 1:
+        raise RuntimeError(f"the CUDA stage found {len(mapped)} {stem} copies: {sorted(mapped)}")
+    if mapped:
+        return mapped.pop()
+    spec = importlib.util.find_spec(package)
+    hits: list[Path] = []
+    if spec is not None and spec.submodule_search_locations:
+        hits = sorted(Path(next(iter(spec.submodule_search_locations)), "lib").glob(f"{stem}.so.*"))
+    if not hits:
+        raise RuntimeError(f"the CUDA stage needs torch's {stem} ({package}), not installed")
+    return str(hits[0])
+
+
+@cache  # a failure raises and is not cached
+def init() -> None:
+    """Open torch's cuFFT and NVRTC once; raises without the build feature or a CUDA device."""
+    _require_build()
+    import torch
+
+    if not torch.cuda.is_available():
+        raise RuntimeError("the CUDA degrade stage needs a CUDA device and torch sees none")
+    torch.cuda.init()
+    _native.gpu_init(*(_torch_library(p, s) for p, s in _LIBS))
+
+
+def ops() -> list[tuple[str, str]]:
+    """The ``(source, axis)`` pairs the device stage runs."""
+    _require_build()
+    return list(_native.gpu_degrade_ops())
+
+
+def _as_batch(t: Any, name: str) -> Any:
+    import torch
+
+    if not isinstance(t, torch.Tensor) or t.device.type != "cuda":
+        raise ValueError(f"{name} must be a CUDA tensor; the device stage never runs on the host")
+    if t.dtype not in (torch.complex64, torch.float32):
+        raise TypeError(f"{name} must be complex64 or float32, got {t.dtype}")
+    if t.dim() == 5 and t.shape[-1] == 1:
+        t = t.squeeze(-1)
+    if t.dim() != 4:
+        raise ValueError(f"{name} must be (B, C, H, W) or (B, C, H, W, 1), got {tuple(t.shape)}")
+    if not t.is_contiguous():
+        raise ValueError(f"{name} must be contiguous (tensor.contiguous())")
+    return t
+
+
+def degrade(
+    source: str,
+    axis: str,
+    x: Any,
+    theta: float,
+    master_seed: int | None,
+    *,
+    options: Mapping[str, Any] | None = None,
+    inputs: Mapping[str, Any] | None = None,
+    out: Any | None = None,
+) -> Any:
+    """``(source, axis)`` at ``theta`` on the device batch ``x``, as ``degrade_into`` on the host.
+
+    Returns ``out`` (allocated like ``x`` when not given; it must not overlap ``x``). Enqueued on
+    ``x``'s device's current stream; nothing waits for it.
+    """
+    import torch
+
+    init()
+    xb = _as_batch(x, "x")
+    if out is None:
+        out = torch.empty_like(x)
+    ob = _as_batch(out, "out")
+    if ob.shape != xb.shape or ob.dtype != xb.dtype or ob.device != xb.device:
+        raise ValueError("out must have x's shape, dtype and device")
+    lo, hi = xb.data_ptr(), xb.data_ptr() + xb.numel() * xb.element_size()
+    if ob.data_ptr() < hi and lo < ob.data_ptr() + ob.numel() * ob.element_size():
+        raise ValueError("out overlaps x; the device stage writes out while it reads x")
+    dev = xb.device.index
+    dtype = str(xb.dtype).removeprefix("torch.")
+    shape = list(xb.shape)
+    nbytes = _native.gpu_degrade_workspace(source, axis, shape, dtype, dev)
+    ws = torch.empty(nbytes, dtype=torch.uint8, device=xb.device)
+    stream = torch.cuda.current_stream(xb.device).cuda_stream
+    _native.gpu_degrade(
+        source, axis, dev, stream, xb.data_ptr(), ob.data_ptr(), shape, dtype, float(theta),
+        master_seed, ws.data_ptr(), nbytes, options=dict(options) if options else None,
+        inputs=dict(inputs) if inputs else None,
+    )  # fmt: skip
+    return out
+
+
+class DeviceStage:
+    """A chain of degradations run on one key of a batch dict of CUDA tensors.
+
+    ``steps`` are ``(source, axis, options)``; each step reads the previous step's output, two
+    buffers ping-pong, and the batch's tensor is replaced by the result. ``theta`` and
+    ``master_seed`` are per call, as ``degrade_into`` takes them.
+    """
+
+    def __init__(self, steps: Iterable[tuple[str, str, Mapping[str, Any] | None]]) -> None:
+        self.steps = [(s, a, dict(o or {})) for s, a, o in steps]
+        supported = set(ops())
+        for s, a, _ in self.steps:
+            if (s, a) not in supported:
+                raise NotImplementedError(f"{s}/{a} has no CUDA stage; it runs {sorted(supported)}")
+
+    def __call__(
+        self, batch: dict[str, Any], theta: float, master_seed: int | None, key: str = "input"
+    ) -> dict[str, Any]:
+        import torch
+
+        x = batch[key]
+        bufs = [torch.empty_like(x), torch.empty_like(x)]
+        for i, (s, a, o) in enumerate(self.steps):
+            x = degrade(s, a, x, theta, master_seed, options=o, out=bufs[i % 2])
+        batch[key] = x
+        return batch

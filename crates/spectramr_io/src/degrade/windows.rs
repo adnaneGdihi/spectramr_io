@@ -31,6 +31,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
 use super::super::masks::rules::py_round;
+use super::factor::{Window, run_window};
 use super::grid::unit_axis;
 use super::kspace::{
     Mul, Per, Steps, centred_freqs, fft2c, grid, planes, scale, scale_plane,
@@ -66,13 +67,29 @@ fn window(ctx: &Ctx, buf: &mut [C32], m: &[f32]) -> Result<Applied> {
     through_kspace_unless_one(ctx, buf, Mul::Real(m), Per::Point)
 }
 
-pub(super) fn gibbs(o: &Gibbs, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// The host kernels: each op's window on `buf`.
+macro_rules! on_host {
+    ($( $f:ident($t:ty) = $w:ident ),* $(,)?) => {$(
+        pub(super) fn $f(o: &$t, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+            run_window(ctx, buf, $w(o, ctx)?)
+        }
+    )*};
+}
+on_host!(
+    gibbs(Gibbs) = gibbs_window,
+    apodization(Apodization) = apodization_window,
+    zero_fill(ZeroFill) = zero_fill_window,
+    t2star(T2star) = t2star_window,
+    slice_pve(SlicePve) = slice_pve_window
+);
+
+pub(super) fn gibbs_window(o: &Gibbs, ctx: &Ctx) -> Result<Window> {
     let over = ("truncation_fraction", o.truncation_fraction);
     let endpoint = ("min_truncation_radius", o.min_truncation_radius);
     let (given, min_r) = endpoint_override("gibbs", over, endpoint, 0.085)?;
     let t = given.unwrap_or(1.0 - ctx.theta * (1.0 - min_r));
     if t >= 1.0 {
-        return Ok(Applied::Done);
+        return Ok(Window::Skip(Applied::Done));
     }
     let [_, _, h, w] = ctx.shape;
     let (ky, kx, t) = (unit_axis(h), unit_axis(w), t as f32);
@@ -81,7 +98,7 @@ pub(super) fn gibbs(o: &Gibbs, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         let r = (kx[x] * kx[x] + ky[y] * ky[y]).sqrt() / root2;
         if r <= t { 1.0 } else { 0.0 }
     })?;
-    window(ctx, buf, &m)
+    Ok(Window::Mul(m, Per::Point))
 }
 
 /// The owner's 1-D window of `rho` in `[0, 1]`.
@@ -97,20 +114,20 @@ fn window_1d(name: &str) -> Result<fn(f32) -> f32> {
     }
 }
 
-fn apodization(o: &Apodization, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(super) fn apodization_window(o: &Apodization, ctx: &Ctx) -> Result<Window> {
     let w1 = window_1d(&o.window)?;
     let s = o.max_strength;
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Done);
+        return Ok(Window::Skip(Applied::Done));
     }
     let [_, _, h, w] = ctx.shape;
     let rho = |n| -> Vec<f32> { centred_freqs(n).iter().map(|f| w1(2.0 * f.abs())).collect() };
     let (wy, wx, a) = (rho(h), rho(w), (ctx.theta * s) as f32);
     let m = grid(h, w, ctx.threads, |y, x| 1.0 - a * (1.0 - wy[y] * wx[x]))?;
-    window(ctx, buf, &m)
+    Ok(Window::Mul(m, Per::Point))
 }
 
-fn zero_fill(o: &ZeroFill, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(super) fn zero_fill_window(o: &ZeroFill, ctx: &Ctx) -> Result<Window> {
     let f = o.max_fraction;
     if !(0.0..1.0).contains(&f) {
         return Err(Error::Value(format!(
@@ -118,7 +135,7 @@ fn zero_fill(o: &ZeroFill, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         )));
     }
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Done);
+        return Ok(Window::Skip(Applied::Done));
     }
     let keep_frac = 1.0 - ctx.theta * f;
     let keep = |n: usize| -> Result<Vec<bool>> {
@@ -137,10 +154,10 @@ fn zero_fill(o: &ZeroFill, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         ctx.threads,
         |y, x| if ky[y] && kx[x] { 1.0 } else { 0.0 },
     )?;
-    window(ctx, buf, &m)
+    Ok(Window::Mul(m, Per::Point))
 }
 
-fn t2star(o: &T2star, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(super) fn t2star_window(o: &T2star, ctx: &Ctx) -> Result<Window> {
     let echo = o.echo.as_str();
     let spin = match echo {
         "spin" => true,
@@ -153,7 +170,7 @@ fn t2star(o: &T2star, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     };
     let r = (ctx.theta * o.max_readout_over_t2).max(0.0);
     if r.is_nan() || r <= 0.0 {
-        return Ok(Applied::Identity);
+        return Ok(Window::Skip(Applied::Identity));
     }
     let w = ctx.shape[3];
     let nr = -r as f32;
@@ -161,20 +178,20 @@ fn t2star(o: &T2star, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         .iter()
         .map(|&f| (nr * if spin { f.abs() } else { f }).exp())
         .collect();
-    through_kspace_unless_one(ctx, buf, Mul::Real(&col), Per::Column)
+    Ok(Window::Mul(col, Per::Column))
 }
 
-fn slice_pve(o: &SlicePve, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(super) fn slice_pve_window(o: &SlicePve, ctx: &Ctx) -> Result<Window> {
     let sigma = ctx.theta * (o.max_kernel_px / 4.0);
     if sigma < 1e-3 {
-        return Ok(Applied::Identity);
+        return Ok(Window::Skip(Applied::Identity));
     }
     let c = (-2.0 * std::f64::consts::PI.powi(2) * (sigma * sigma)) as f32;
     let col: Vec<f32> = centred_freqs(ctx.shape[3])
         .iter()
         .map(|&f| (c * (f * f)).exp())
         .collect();
-    through_kspace_unless_one(ctx, buf, Mul::Real(&col), Per::Column)
+    Ok(Window::Mul(col, Per::Column))
 }
 
 fn resolution_snr(o: &ResolutionSnr, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {

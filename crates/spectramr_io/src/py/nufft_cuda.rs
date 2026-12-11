@@ -2,7 +2,7 @@
 //! backend checks dtypes and devices. `nufft2d_cuda_init` must run first.
 
 use super::super::super::kernels::nufft::Geometry;
-use super::super::super::kernels::nufft::cuda::{self, Launch, fft, ops};
+use super::super::super::kernels::nufft::cuda::{self, fft, ops};
 use super::super::plane::err;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -58,7 +58,7 @@ fn nufft2d_cuda_plan(
 ) -> PyResult<()> {
     let g = geo(height, width)?;
     py.detach(|| {
-        let l = Launch::new(device, stream)?;
+        let l = cuda::launch(device, stream)?;
         ops::build_plan(&l, &g, traj, m, plan).map(|_| ())
     })
     .map_err(err)
@@ -92,7 +92,7 @@ fn nufft2d_cuda_stage(
         )));
     }
     py.detach(|| {
-        let l = Launch::new(device, stream)?;
+        let l = cuda::launch(device, stream)?;
         match stage {
             "pad" => p.pad(&l, src, dst, items),
             "interp" => p.interp(&l, src, dst, items),
@@ -127,7 +127,7 @@ fn nufft2d_cuda_apply(
     let g = geo(height, width)?;
     let p = planned(&g, m, plan)?;
     py.detach(|| {
-        let l = Launch::new(device, stream)?;
+        let l = cuda::launch(device, stream)?;
         if adjoint {
             p.spread(&l, src, weights, grid, items, sorted)?;
             fft::fft_grids(&l, device, grid, g.grid, items, true)?;
@@ -169,7 +169,7 @@ fn nufft2d_cuda_libraries() -> Option<(String, String, i32, (i32, i32))> {
 #[pyfunction]
 fn nufft2d_cuda_contexts(device: i32) -> PyResult<(u64, u64, (i32, i32))> {
     let (cur, primary) = cuda::contexts(device).map_err(err)?;
-    let arch = Launch::new(device, 0).map_err(err)?.arch();
+    let arch = cuda::launch(device, 0).map_err(err)?.arch();
     Ok((cur, primary, arch))
 }
 

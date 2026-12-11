@@ -210,6 +210,16 @@ impl<'a> Src<'a> {
         self.given.is_some()
     }
 
+    /// A native draw's stream, kind and layout `(stride, offset)`, for a device that generates
+    /// the same counters itself; `None` for injected draws.
+    #[cfg(feature = "cuda")]
+    pub(super) fn counters(&self) -> Option<(Stream, Kind, u64, u64)> {
+        match (self.given, self.stream) {
+            (None, Some(s)) => Some((s, self.kind, self.stride, self.offset)),
+            _ => None,
+        }
+    }
+
     /// Values `[start, start + out.len())` of the flat draw.
     pub fn fill(&self, start: usize, out: &mut [f32]) -> Result<()> {
         if let Some(g) = self.given {

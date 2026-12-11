@@ -16,6 +16,8 @@ mod collate_sequence;
 mod datasets;
 mod datasets_item;
 mod degrade;
+#[cfg(feature = "cuda")]
+mod degrade_cuda;
 mod degrade_inputs;
 mod degrade_twin;
 mod fft;
@@ -146,6 +148,8 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     datasets::register(m)?;
     plane_spec::register(m)?;
     degrade::register(m)?;
+    #[cfg(feature = "cuda")]
+    degrade_cuda::register(m)?;
     degrade_twin::register(m)?;
     collate::register(m)?;
     runtime::register(m)
