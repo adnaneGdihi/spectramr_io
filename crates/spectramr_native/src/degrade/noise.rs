@@ -7,12 +7,13 @@
 //!   the image RMS: the kernel adds `sigma ifft2c(n)` for the owner's k-space draws and
 //!   `sigma n` for native draws (white circular noise is invariant under a unitary map), with
 //!   no FFT of the image. θ = 0 still adds noise at `snr_max` (the owner's endpoint).
-//! - D2: `sqrt((m + sigma e1)^2 + (sigma e2)^2)` on the magnitude, `sigma = f32(θ sigma_max) p99`
+//! - D2: `sqrt((m + sigma e1)^2 + (sigma e2)^2)` on the magnitude (`kernels::math::rician`,
+//!   shared with the stage `RandomRicianNoise`), `sigma = f32(θ sigma_max) p99`
 //!   with `p99` the sample's `robust_quantile(q = 0.99)` floored at 1e-12; θ = 0 returns `x`.
 //! - core: `sigma = max(0.3 θ std(|x|), 0.05 θ)`, the unbiased std over the whole call (the
 //!   owner's) or each sample, as the call's `Pool` states; gaussian adds
-//!   `sigma n` (complex: `sigma (n_re + i n_im)`); rician on a real input is
-//!   `sign(x) sqrt((|x| + sigma n1)^2 + (sigma n2)^2)`, on a complex one `x + sigma (n1 + i n2)`.
+//!   `sigma n` (complex: `sigma (n_re + i n_im)`); rician on a real input is D2's kernel on `|x|`
+//!   times `sign(x)`, on a complex one `x + sigma (n1 + i n2)`.
 //!
 //! Draws: two normal fields per sample, first then second (owner: `per_sample_normal_pair`, or
 //! two whole-tensor `randn` for core). Equivalence given the owner's draws: D2 and the core
@@ -28,6 +29,7 @@ use super::super::kernels::math::elementwise::{
     CHUNK, add_alpha, clamp, magnitude_threads, mul_real, sign, try_for_chunks,
 };
 use super::super::kernels::math::reduce::{Ddof, std, sum_sq_f64};
+use super::super::kernels::math::rician::rician_magnitude;
 use super::super::kernels::select::quantile::{QUANTILE_MAX_ELEMS, quantile_torch_threads};
 use super::draws::{Kind, Src, segments};
 use super::kspace::fft2c;
@@ -191,8 +193,7 @@ fn rician(o: &Rician, ctx: &Ctx, mag: &mut [f32]) -> Result<Applied> {
         e2.fill(start, &mut b[..piece.len()])?;
         for (s, at, len) in segments(start, piece.len(), n) {
             for k in at..at + len {
-                let (u, v) = (piece[k] + a[k] * sigma[s], b[k] * sigma[s]);
-                piece[k] = (u * u + v * v).sqrt();
+                piece[k] = rician_magnitude(piece[k], a[k], b[k], sigma[s]);
             }
         }
         Ok(())
@@ -231,11 +232,11 @@ fn core_sigma(ctx: &Ctx, out: &DataMut) -> Result<Vec<f32>> {
 }
 
 /// Core noise on `out`: `f(x, n1 sigma, n2 sigma)` per element, the draws laid out per sample.
-fn core_apply(ctx: &Ctx, mut out: DataMut, rician: bool) -> Result<()> {
+fn core_apply(ctx: &Ctx, mut out: DataMut, signed_rician_noise: bool) -> Result<()> {
     let sigma = core_sigma(ctx, &out)?;
     let n = ctx.per_sample();
     let real = matches!(out, DataMut::Real(_));
-    let (re, im) = if real && !rician {
+    let (re, im) = if real && !signed_rician_noise {
         let one = ctx.draw("re", Kind::Normal, ctx.shape[0], n)?;
         (one, None)
     } else {
@@ -257,7 +258,7 @@ fn core_apply(ctx: &Ctx, mut out: DataMut, rician: bool) -> Result<()> {
                 let sigma = sigma[smp];
                 for k in at..at + len {
                     let v = &mut piece[k];
-                    if rician {
+                    if signed_rician_noise {
                         // The owner scales each real part, then adds the complex tensor.
                         *v = add_alpha(*v, C32::new(a[k] * sigma, b[k] * sigma));
                     } else {
@@ -273,9 +274,9 @@ fn core_apply(ctx: &Ctx, mut out: DataMut, rician: bool) -> Result<()> {
                 let sigma = sigma[smp];
                 for k in at..at + len {
                     let v = &mut piece[k];
-                    *v = if rician {
-                        let (u, w) = (v.abs() + a[k] * sigma, b[k] * sigma);
-                        sign(*v) * (u * u + w * w).sqrt()
+                    *v = if signed_rician_noise {
+                        // Odd in x, so it differs from D2 wherever x <= 0 (tests_rician_sites).
+                        sign(*v) * rician_magnitude(v.abs(), a[k], b[k], sigma)
                     } else {
                         *v + sigma * a[k]
                     };

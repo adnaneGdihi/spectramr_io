@@ -17,6 +17,7 @@ use super::super::super::core::refusal::Refusal;
 use super::super::super::kernels::math::Real;
 use super::super::super::kernels::math::elementwise::mul_real;
 use super::super::super::kernels::math::reduce::mean;
+use super::super::super::kernels::math::rician::rician_magnitude;
 use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::cast::cast_real;
@@ -255,11 +256,7 @@ fn rician<T: Real + PlaneElem>(
     let out = v
         .iter()
         .zip(re.iter().zip(im))
-        .map(|(&x, (&a, &b))| {
-            let (r, i) = (T::from_f64(a) * s, T::from_f64(b) * s);
-            let y = x + r;
-            (y * y + i * i).sqrt()
-        })
+        .map(|(&x, (&a, &b))| rician_magnitude(x, T::from_f64(a), T::from_f64(b), s))
         .collect();
     Array::owned(sh, out)
 }

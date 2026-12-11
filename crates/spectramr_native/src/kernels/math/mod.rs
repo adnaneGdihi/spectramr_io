@@ -26,6 +26,7 @@ pub mod pairs;
 pub mod permute;
 mod permute_blocks;
 pub mod reduce;
+pub mod rician;
 pub mod stack;
 
 #[cfg(test)]
