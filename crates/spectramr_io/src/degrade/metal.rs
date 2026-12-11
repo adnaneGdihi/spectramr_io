@@ -14,7 +14,9 @@
 //! `r⁵` and `r⁷` libm `powf` against SLEEF, `sinc` as torch's scalar kernel); the splat adds in
 //! `scatter_add_`'s order (corner by corner, sources in readout order), so out-of-FOV sources still
 //! add `c 0` to the clamped edge pixel as the owner's do (a non-finite source turns it NaN).
-//! Peak memory: three `H W` tables per sample and one row per thread.
+//! The splat targets and weights are built once per sample and shared by its coils, and the op
+//! reads `x` and writes `out` in one pass. Peak memory: nine `H W` tables per sample and two rows
+//! per thread.
 
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
@@ -23,11 +25,11 @@ use super::chemical::chemical_shift_pixels;
 use super::draws::Kind;
 use super::grid::mm_axis;
 use super::inputs::voxel_mm;
-use super::{C32, Ctx, DataMut};
+use super::{Applied, C32, Ctx, Data, DataMut};
 
 const AXIS: &str = "metal_artifact";
 
-super::op::numbers!(Core MetalArtifact = "metal_artifact" by metal_artifact {
+super::op::numbers!(CoreGather MetalArtifact = "metal_artifact" by metal_artifact {
     max_radius_mm = 5.0,
     delta_chi_ppm = 200.0,
     b0_T = 3.0,
@@ -37,11 +39,18 @@ super::op::numbers!(Core MetalArtifact = "metal_artifact" by metal_artifact {
     rf_bandwidth_hz = 1000.0,
 });
 
-/// Per pixel of one sample: the kept fraction, the readout shift and the slice shift.
+/// Per pixel of one sample: the kept fraction and, per splat corner (corner-major), the clamped
+/// target column and the weight, from the readout and slice shifts.
 struct Map {
     keep: Vec<f32>,
-    shift: Vec<f32>,
-    dz: Vec<f32>,
+    taps: [Vec<(u32, f32)>; 4],
+}
+
+impl Map {
+    /// The four corners' taps of the `w` pixels from `o` on (one row).
+    fn row_taps(&self, o: usize, w: usize) -> [&[(u32, f32)]; 4] {
+        std::array::from_fn(|k| &self.taps[k][o..o + w])
+    }
 }
 
 struct Params {
@@ -83,11 +92,10 @@ fn sample_map(p: &Params, r: &[f32], z0: f32, h: usize, w: usize, vox: [f64; 3])
     let (thk, v0) = (vox[0] as f32, vox[0] as f32);
     let mut m = Map {
         keep: Vec::with_capacity(h * w),
-        shift: Vec::with_capacity(h * w),
-        dz: Vec::with_capacity(h * w),
+        taps: std::array::from_fn(|_| Vec::with_capacity(h * w)),
     };
     for &y in &ys {
-        for &x in &xs {
+        for (j, &x) in xs.iter().enumerate() {
             let s2 = (z * z + y * y) + x * x;
             let r2 = s2.max(a2);
             let rr = r2.sqrt();
@@ -101,30 +109,39 @@ fn sample_map(p: &Params, r: &[f32], z0: f32, h: usize, w: usize, vox: [f64; 3])
                 keep *= sinc(((grad * thk) * p.te) * 1e-3f32).abs();
             }
             m.keep.push(keep);
-            m.shift.push(-(hz / p.bw));
-            m.dz.push((((-thk) * hz) / p.rf) / v0);
+            let taps = corner_taps(j, w, -(hz / p.bw), (((-thk) * hz) / p.rf) / v0);
+            m.taps.iter_mut().zip(taps).for_each(|(t, v)| t.push(v));
         }
     }
     m
 }
 
-/// One row's sources `src` splatted into `row` (zeroed first), as the owner's four `scatter_add_`.
-fn splat(row: &mut [f32], src: &[f32], shift: &[f32], dz: &[f32]) {
-    let w = row.len();
+/// The four `(column, weight)` splats of the source at column `j` of a `w`-wide row moved by
+/// `shift` columns and `dz` slices: the owner's four `scatter_add_` (an out-of-plane or out-of-FOV
+/// corner weighs 0 at the clamped edge column).
+fn corner_taps(j: usize, w: usize, shift: f32, dz: f32) -> [(u32, f32); 4] {
     let top = (w - 1) as f32;
-    row.fill(0.0);
-    for (cz, cx) in [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (1.0, 1.0)] {
-        for j in 0..w {
-            let pos = j as f32 + shift[j];
-            let zpos = 0.0 + dz[j];
-            let (xi, zi) = (pos.floor(), zpos.floor());
-            let (xf, zf) = (pos - xi, zpos - zi);
-            let wz = if cz == 0.0 { 1.0 - zf } else { zf };
-            let wx = if cx == 0.0 { 1.0 - xf } else { xf };
-            let (ix, iz) = (xi + cx, zi + cz);
-            let ok = ix >= 0.0 && ix <= top && iz >= 0.0 && iz <= 0.0;
-            let wt = if ok { wz * wx } else { 0.0 };
-            row[ix.clamp(0.0, top) as usize] += src[j] * wt;
+    let pos = j as f32 + shift;
+    let zpos = 0.0 + dz;
+    let (xi, zi) = (pos.floor(), zpos.floor());
+    let (xf, zf) = (pos - xi, zpos - zi);
+    [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (1.0, 1.0)].map(|(cz, cx)| {
+        let wz = if cz == 0.0 { 1.0 - zf } else { zf };
+        let wx = if cx == 0.0 { 1.0 - xf } else { xf };
+        let (ix, iz) = (xi + cx, zi + cz);
+        let ok = ix >= 0.0 && ix <= top && iz >= 0.0 && iz <= 0.0;
+        (ix.clamp(0.0, top) as u32, if ok { wz * wx } else { 0.0 })
+    })
+}
+
+/// One row's sources (`src(j)`, as `(re, im)`; `im` unused for a real row) added into the zeroed
+/// accumulators corner by corner, sources in readout order, as the owner's `scatter_add_`.
+fn splat(acc: &mut [(f32, f32)], src: &[(f32, f32)], taps: &[&[(u32, f32)]; 4]) {
+    acc.fill((0.0, 0.0));
+    for t in taps {
+        for (&(re, im), &(ix, wt)) in src.iter().zip(*t) {
+            let a = &mut acc[ix as usize];
+            (a.0, a.1) = (a.0 + re * wt, a.1 + im * wt);
         }
     }
 }
@@ -136,7 +153,7 @@ fn number(name: &str, v: f64) -> Result<f64> {
     Ok(v)
 }
 
-fn metal_artifact(o: &MetalArtifact, ctx: &Ctx, out: DataMut) -> Result<()> {
+fn metal_artifact(o: &MetalArtifact, ctx: &Ctx, x: Data, out: DataMut) -> Result<Applied> {
     let vox = voxel_mm(ctx, AXIS)?;
     let radius = number("max_radius_mm", o.max_radius_mm)?;
     let chi = o.delta_chi_ppm;
@@ -152,7 +169,7 @@ fn metal_artifact(o: &MetalArtifact, ctx: &Ctx, out: DataMut) -> Result<()> {
     let gradient_echo = o.gradient_echo != 0.0;
     let a = ctx.theta * radius;
     if a <= 0.0 {
-        return Ok(());
+        return Ok(Applied::Identity);
     }
     let [b, c, h, w] = ctx.shape;
     let u = ctx.draw_at("rand", Kind::Uniform, b, 3, 4, 0)?;
@@ -170,34 +187,41 @@ fn metal_artifact(o: &MetalArtifact, ctx: &Ctx, out: DataMut) -> Result<()> {
         .collect::<Result<Vec<Map>>>()?;
     let maps = &maps;
     let at = move |r: usize| (&maps[r / (c * h)], (r % h) * w);
-    match out {
-        DataMut::Real(x) => scoped_par::try_for_each_run(x, w, ctx.threads, |first, run| {
-            let mut src = vec![0f32; w];
-            for (k, row) in run.chunks_exact_mut(w).enumerate() {
-                let (m, o) = at(first + k);
-                for (s, (&v, &kp)) in src.iter_mut().zip(row.iter().zip(&m.keep[o..])) {
-                    *s = v * kp;
+    match (x, out) {
+        (Data::Real(x), DataMut::Real(out)) => {
+            scoped_par::try_for_each_run(out, w, ctx.threads, |first, run| {
+                let (mut src, mut acc) = (vec![(0f32, 0f32); w], vec![(0f32, 0f32); w]);
+                for (k, row) in run.chunks_exact_mut(w).enumerate() {
+                    let (m, o) = at(first + k);
+                    let xr = &x[(first + k) * w..][..w];
+                    for (s, (&v, &kp)) in src.iter_mut().zip(xr.iter().zip(&m.keep[o..])) {
+                        *s = (v * kp, 0.0);
+                    }
+                    splat(&mut acc, &src, &m.row_taps(o, w));
+                    row.iter_mut().zip(&acc).for_each(|(v, a)| *v = a.0);
                 }
-                splat(row, &src, &m.shift[o..o + w], &m.dz[o..o + w]);
-            }
-            Ok::<(), Error>(())
-        }),
-        DataMut::Complex(z) => scoped_par::try_for_each_run(z, w, ctx.threads, |first, run| {
-            let (mut re, mut im, mut acc) = (vec![0f32; w], vec![0f32; w], vec![0f32; w]);
-            for (k, row) in run.chunks_exact_mut(w).enumerate() {
-                let (m, o) = at(first + k);
-                for (j, v) in row.iter().enumerate() {
-                    let y: C32 = mul_real(*v, m.keep[o + j]);
-                    (re[j], im[j]) = (y.re, y.im);
+                Ok::<(), Error>(())
+            })
+        }
+        (Data::Complex(x), DataMut::Complex(out)) => {
+            scoped_par::try_for_each_run(out, w, ctx.threads, |first, run| {
+                let (mut src, mut acc) = (vec![(0f32, 0f32); w], vec![(0f32, 0f32); w]);
+                for (k, row) in run.chunks_exact_mut(w).enumerate() {
+                    let (m, o) = at(first + k);
+                    let xr = &x[(first + k) * w..][..w];
+                    for (s, (&v, &kp)) in src.iter_mut().zip(xr.iter().zip(&m.keep[o..])) {
+                        let y: C32 = mul_real(v, kp);
+                        *s = (y.re, y.im);
+                    }
+                    splat(&mut acc, &src, &m.row_taps(o, w));
+                    row.iter_mut()
+                        .zip(&acc)
+                        .for_each(|(v, a)| *v = C32::new(a.0, a.1));
                 }
-                let (sh, dz) = (&m.shift[o..o + w], &m.dz[o..o + w]);
-                splat(&mut acc, &re, sh, dz);
-                row.iter_mut().zip(&acc).for_each(|(v, &a)| v.re = a);
-                splat(&mut acc, &im, sh, dz);
-                row.iter_mut().zip(&acc).for_each(|(v, &a)| v.im = a);
-            }
-            Ok::<(), Error>(())
-        }),
+                Ok::<(), Error>(())
+            })
+        }
+        _ => unreachable!("dtypes checked by apply"),
     }?;
-    Ok(())
+    Ok(Applied::Done)
 }

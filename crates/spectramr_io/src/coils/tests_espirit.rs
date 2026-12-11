@@ -92,7 +92,9 @@ fn mkl_calibration_gives_the_hand_written_maps() {
             vec![Complex::default(); c * n * n],
         );
         let kn = espirit_threads_native(&k, (c, n, n), acs.clone(), acs.clone(), &e, &mut want, 4);
-        let km = espirit_threads(&k, (c, n, n), acs.clone(), acs, &e, &mut got, 4);
+        let km = crate::kernels::backend::scoped(true, || {
+            espirit_threads(&k, (c, n, n), acs.clone(), acs, &e, &mut got, 4)
+        });
         assert_eq!(km.unwrap(), kn.unwrap());
         let d = got.iter().zip(&want).fold(0f32, |m, (a, b)| {
             m.max(crate::kernels::math::exact::cabs(a - b))

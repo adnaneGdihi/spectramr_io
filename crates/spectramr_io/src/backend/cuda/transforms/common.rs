@@ -5,7 +5,6 @@ use crate::backend::cuda::runtime::rt::Arg;
 use crate::backend::cuda::transforms::Call;
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
-use crate::sample::args::Args;
 use crate::transforms::stage::StageSpec;
 
 /// Item `k`'s stage, built from its options through the stage's own `Spec` (an absent
@@ -14,16 +13,9 @@ pub(super) fn built<S: StageSpec>(call: &Call, k: usize) -> Result<S> {
     build_opts(call.items[k].clone())
 }
 
-/// `S` from one item's options, the selection options defaulted where the stage declares them.
-pub(super) fn build_opts<S: StageSpec>(mut o: Vec<(String, Meta)>) -> Result<S> {
-    let declared = S::SPEC.names();
-    for sel in ["include", "exclude"] {
-        if declared.contains(&sel) && !o.iter().any(|(n, _)| n == sel) {
-            o.push((sel.into(), Meta::None));
-        }
-    }
-    let a = Args::new(&S::SPEC, &o)?;
-    Ok(S::build(&a)?)
+/// `S` from one item's options (the description module's reader, the one owner).
+pub(super) fn build_opts<S: StageSpec>(o: Vec<(String, Meta)>) -> Result<S> {
+    crate::transforms::device::build(o)
 }
 
 /// One item's stage options.
