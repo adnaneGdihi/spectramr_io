@@ -62,7 +62,41 @@ def cases(c, nx, ny):
                        "input", (c, nx, ny, 8), "f"),
         "B0": ("RandomB0Distortion", P.RandomB0Distortion(max_displacement=2.0, p=1.0), "input",
                (c, nx, ny, 8), "f"),
+        "HardwareUnwarp": ("HardwareUnwarp", P.HardwareUnwarp(_unwarp_artifact()), "input",
+                           (c, nx, ny, 8), "f"),
+        "ULF": ("SimulateULFFromQMaps", P.SimulateULFFromQMaps(run_seed=7), ULF, (c, nx, ny, 1), "f"),
+        "NufftRecon/iterative": ("NufftAdjointRecon", _nufft(nx, ny), "kspace",
+                                 (2 * c, nx // 2, 2 * ny, 1), "f"),
     }  # fmt: skip
+
+
+# SimulateULFFromQMaps' maps from one uniform draw: PD, T1 in ms, T2 in ms.
+ULF = {"pd": lambda v: v, "t1": lambda v: 300.0 + 1000.0 * v, "t2": lambda v: 40.0 + 80.0 * v}
+
+
+def _nufft(nx, ny):
+    from spectramr.data.plane.transform import NativeStage, Transform
+
+    class Recon(NativeStage, Transform):
+        _plane_stage = "NufftAdjointRecon"
+
+        def _plane_options(self):
+            return {"kspace_key": "kspace", "keys": ["input"], "density_compensation": "iterative",
+                    "dcf_iterations": 3, "grid_factor": 2, "kernel_width": 6, "kbwidth": 2.34,
+                    "precision_mode": "single", "im_size": [nx, ny], "trajectory": "golden_angle",
+                    "trajectory_scale": 1.0}  # fmt: skip
+
+    return Recon()
+
+
+def _unwarp_artifact():
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+    from _stage_cuda_sim_cases import _unwarp_artifact as make
+
+    return make()
 
 
 def _enqueue(fn, reps):
@@ -106,16 +140,17 @@ def main() -> None:
                 v = torch.rand((b, *shape), generator=g)
                 if kind == "c":
                     v = torch.complex(v, torch.rand((b, *shape), generator=g))
-                x, ids = v.to(device), [f"p{k}" for k in range(b)]
+                maps = key if isinstance(key, dict) else {key: lambda v: v}
+                ids = [f"p{k}" for k in range(b)]
                 o, params = st._plane_options(), f"B={b} {shape} {v.dtype}"
 
                 eye = torch.eye(4, dtype=torch.float64).expand(b, 4, 4).clone()
-                img = {"data": x, "affine": eye}
+                imgs = {k: {"data": f(v).to(device), "affine": eye} for k, f in maps.items()}
 
                 seeds = [nat.plane_draw_seed(ROOT, 0, f, stage_name, "0") for f in ids]
 
-                def fn(img=img, o=o, ids=ids, stage_name=stage_name, key=key, seeds=seeds):
-                    return gpu_stage.stage(stage_name, {key: img, "file_id": ids}, o, seeds=seeds)
+                def fn(imgs=imgs, o=o, ids=ids, stage_name=stage_name, seeds=seeds):
+                    return gpu_stage.stage(stage_name, imgs | {"file_id": ids}, o, seeds=seeds)
 
                 rec.add(f"{name}/cuda r{rnd}", params,
                         bench(fn, on_cuda=True, warmup=3, reps=args.reps, items=b))
@@ -125,8 +160,9 @@ def main() -> None:
                 # The pool is sized once per process: one process per thread count (bench.sbatch).
                 for t in [nat.num_threads()]:
 
-                    def hf(st=st, v=v, key=key):
-                        s = T.Subject(**{key: T.ScalarImage(tensor=v[0].clone())}, file_id="p0")
+                    def hf(st=st, v=v, maps=maps):
+                        e = {k: T.ScalarImage(tensor=f(v)[0].clone()) for k, f in maps.items()}
+                        s = T.Subject(**e, file_id="p0")
                         with T.draw_scope("p0", pass_index=0, seed=ROOT):
                             return st(s)
 

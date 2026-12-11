@@ -57,24 +57,27 @@ def _trajectory():
 
 
 def _compare(options, kspace, traj=None):
-    stage = _shell(options)
+    per = options if isinstance(options, list) else [options] * kspace.shape[0]
     host = []
-    for k in range(B):
+    for k in range(kspace.shape[0]):
+        stage = _shell(per[k])
         fields = {"kspace": T.ScalarImage(tensor=kspace[k].clone())}
         if traj is not None:
             fields["traj"] = traj[k].clone()
         host.append(stage(T.Subject(**fields, file_id=f"n{k}")))
-    batch = {"kspace": {"data": kspace.cuda()}, "file_id": [f"n{k}" for k in range(B)]}
+    batch = {"kspace": {"data": kspace.cuda()},
+             "file_id": [f"n{k}" for k in range(kspace.shape[0])]}  # fmt: skip
     if traj is not None:
         batch["traj"] = traj.cuda()
-    dev = dict(gpu_stage.stage(NAME, batch, options).check())
+    dev = dict(gpu_stage.stage(NAME, batch, per).check())
     for k, h in enumerate(host):
         for key in ("input", "target"):
             want, got = h[key].data, dev[key]["data"][k].cpu()
             assert got.shape == want.shape and got.dtype == want.dtype == torch.complex64
             err = (got - want).abs().max() / want.abs().max().clamp_min(1e-30)
             assert err <= RTOL, f"{key} item {k}: {float(err):.3g}"
-            assert torch.equal(dev[key]["affine"][k].cpu().double(), torch.eye(4, dtype=torch.float64))
+            eye = torch.eye(4, dtype=torch.float64)
+            assert torch.equal(dev[key]["affine"][k].cpu().double(), eye)
 
 
 @pytest.mark.parametrize("dcf", ["none", "radial", "iterative"])
@@ -99,3 +102,29 @@ def test_double_kspace_raises_like_the_host():
     batch = {"kspace": {"data": _kspace().double().cuda()}, "file_id": ["a", "b"]}
     with pytest.raises(ValueError, match="precision 'double'"):
         gpu_stage.stage(NAME, batch, opts).check()
+
+
+def test_grid_past_one_million_cells():
+    # 2 x 724 squared: 2.1M cells, past the one-level scan's 1024 x 1024.
+    opts = _options("radial", 2, 4, trajectory="golden_angle", trajectory_scale=1.0)
+    opts["im_size"] = [724, 724]
+    k = torch.randn((1, 2, 8, 64, 1), generator=torch.Generator().manual_seed(1))
+    _compare(opts, k)
+
+
+def test_mixed_options_in_one_batch():
+    golden = {"trajectory": "golden_angle", "trajectory_scale": 0.9}
+    per = [_options("iterative", 2, 6, **golden), _options("none", 1, 3, **golden),
+           _options("radial", 2, 4, **golden, kspace_layout="readout_major"),
+           _options("iterative", 2, 6, **golden)]  # fmt: skip
+    g = torch.Generator().manual_seed(5)
+    _compare(per, torch.randn((4, 2 * C, A, A, 1), generator=g))
+
+
+def test_mixed_sizes_raise_the_collate_refusal():
+    golden = {"trajectory": "golden_angle", "trajectory_scale": 1.0}
+    a, b = _options("none", 2, 6, **golden), _options("none", 2, 6, **golden)
+    b["im_size"] = [H + 2, W]
+    batch = {"kspace": {"data": _kspace().cuda()}, "file_id": ["a", "b"]}
+    with pytest.raises(ValueError, match="one batch tensor cannot hold both"):
+        gpu_stage.stage(NAME, batch, [a, b]).check()
