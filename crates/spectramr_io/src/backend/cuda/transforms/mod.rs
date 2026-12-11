@@ -41,7 +41,6 @@ pub(crate) static MODULE: Module = Module {
         include_str!("../runtime/hypot.cu"),
         include_str!("stage.cu"),
         include_str!("blur.cu"),
-        include_str!("elastic.cu"),
         include_str!("lesion.cu")
     ),
     kernels: &[
@@ -54,9 +53,6 @@ pub(crate) static MODULE: Module = Module {
         "tf_spike",
         "tf_normal64",
         "tf_blur",
-        "tf_elastic",
-        "tf_min_part",
-        "tf_min_fold",
         "q_init_count",
         "q_hist",
         "q_pick",

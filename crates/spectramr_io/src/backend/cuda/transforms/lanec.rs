@@ -46,6 +46,7 @@ pub(crate) static MODULE: Module = Module {
         "gm_flip",
         "q_hist",
         "q_pick",
+        "tf_elastic",
         "tf_min_part",
         "tf_min_fold",
         "af_lines",
