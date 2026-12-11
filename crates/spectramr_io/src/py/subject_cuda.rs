@@ -6,15 +6,19 @@
 use super::super::backend::cuda::subject::{self as cuda, Buffers};
 use super::super::core::dtype::DType;
 use super::super::core::meta::Meta;
+use super::super::sample::args::Res;
 use super::super::transforms::device::{self, Call, TensorDesc};
+use super::classes::core_handles::handle_of;
 use super::classes::meta_py::{As, meta_out};
-use super::classes::stage_args::given_of;
+use super::classes::stage_args::{given_of, meta_pair};
 use super::plane::err;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 type Entries = Vec<Vec<(String, Meta)>>;
+/// Each item's resources (core handles).
+type Resources = Vec<Vec<(String, Res)>>;
 /// A planned output: `(key, shape, dtype)`.
 type Out = (String, Vec<usize>, &'static str);
 
@@ -31,6 +35,28 @@ fn descs(inputs: Vec<(String, Vec<usize>, String)>) -> PyResult<Vec<(String, Ten
 
 fn entries(v: &[Bound<'_, PyDict>]) -> PyResult<Entries> {
     v.iter().map(given_of).collect()
+}
+
+/// Each item's options, with its core handles split off as resources (`Args::with_resources`).
+fn split(v: &[Bound<'_, PyDict>]) -> PyResult<(Entries, Resources)> {
+    let (mut items, mut res) = (Vec::new(), Vec::new());
+    for d in v {
+        let (mut given, mut held) = (Vec::new(), Vec::new());
+        for (k, val) in d.iter() {
+            let k = k.extract::<String>()?;
+            match handle_of(&k, &val) {
+                Ok(Some(h)) => held.push((k, Res::Core(h))),
+                Ok(None) => {}
+                Err(_) => {
+                    let m = meta_pair(&k, &val)?;
+                    given.push((k, m));
+                }
+            }
+        }
+        items.push(given);
+        res.push(held);
+    }
+    Ok((items, res))
 }
 
 /// Every stage name the CUDA backend runs on a batch dict.
@@ -72,7 +98,7 @@ fn gpu_stage_plan<'py>(
     usize,
     Vec<(String, Vec<Bound<'py, PyAny>>)>,
 )> {
-    let (inputs, items, meta) = (descs(inputs)?, entries(&items)?, entries(&meta)?);
+    let (inputs, (items, res), meta) = (descs(inputs)?, split(&items)?, entries(&meta)?);
     let call = Call {
         name,
         inputs: &inputs,
@@ -80,6 +106,7 @@ fn gpu_stage_plan<'py>(
         meta: &meta,
         seeds: seeds.as_deref(),
         image,
+        res: &res,
     };
     let (p, bytes) = cuda::plan(&call, device).map_err(err)?;
     let outs = p
@@ -120,7 +147,7 @@ fn gpu_stage_apply(
     seeds: Option<Vec<u64>>,
     record: (u64, i32, i32),
 ) -> PyResult<()> {
-    let (inputs, items, meta) = (descs(inputs)?, entries(&items)?, entries(&meta)?);
+    let (inputs, (items, res), meta) = (descs(inputs)?, split(&items)?, entries(&meta)?);
     py.detach(|| {
         let call = Call {
             name,
@@ -129,6 +156,7 @@ fn gpu_stage_apply(
             meta: &meta,
             seeds: seeds.as_deref(),
             image,
+            res: &res,
         };
         let bufs = Buffers {
             inputs: &in_ptrs,

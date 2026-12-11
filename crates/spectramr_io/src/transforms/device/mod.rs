@@ -28,6 +28,7 @@ use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::sample::args::Args;
+use super::super::sample::args::Res;
 use super::stage::StageSpec;
 
 /// A tensor of the batch: its shape and dtype.
@@ -54,6 +55,8 @@ pub struct Call<'a> {
     pub meta: &'a [Vec<(String, Meta)>],
     pub seeds: Option<&'a [u64]>,
     pub image: &'a str,
+    /// Each item's resources beside its options (core handles); empty when the stage takes none.
+    pub res: &'a [Vec<(String, Res)>],
 }
 
 /// What a backend launches.
@@ -261,7 +264,18 @@ pub fn build<S: StageSpec>(mut o: Vec<(String, Meta)>) -> Result<S> {
             o.push((sel.into(), Meta::None));
         }
     }
-    let a = Args::new(&S::SPEC, &o)?;
+    build_with(o, &[])
+}
+
+/// [`build`] with the item's resources (core handles) beside its options.
+pub fn build_with<S: StageSpec>(mut o: Vec<(String, Meta)>, res: &[(String, Res)]) -> Result<S> {
+    let declared = S::SPEC.names();
+    for sel in ["include", "exclude"] {
+        if declared.contains(&sel) && !o.iter().any(|(n, _)| n == sel) {
+            o.push((sel.into(), Meta::None));
+        }
+    }
+    let a = Args::with_resources(&S::SPEC, &o, res)?;
     Ok(S::build(&a)?)
 }
 
