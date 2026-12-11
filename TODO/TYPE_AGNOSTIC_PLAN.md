@@ -91,9 +91,9 @@ New variants:
 |---|---|---|---|---|
 | `F8E4M3`, `F8E5M2` | 1 | float8 | `float8_e4m3fn` / `float8_e5m2` | none (held only) |
 | `F80X` | 16 | x87 80-bit in 16 bytes: numpy `float128` on x86-64 Linux, NIfTI 1536 as numpy writes it (decoder: `core/nifti_x87.rs`) | none | none; converts to F128 losslessly, to F64 only by declaration |
-| `F128` | 16 | IEEE binary128, held as `u128` bits (stable Rust has no `f128`) | none | behind cargo feature `f128` (soft-float), CPU only (decision 1) |
+| `F128` | 16 | IEEE binary128, held as `u128` bits (stable Rust has no `f128`) | none | **none** (owner, 2026-12-11: avoided); held and converted only |
 | `C32` | 4 | complex half | `complex32` | none (held only) |
-| `C256` | 32 | complex of F128 (NIfTI 2048) | none | as F128 |
+| `C256` | 32 | complex of F128 (NIfTI 2048) | none | none; held and converted only |
 
 Rules:
 
@@ -104,7 +104,7 @@ Rules:
   (complex → magnitude, coil combine, arithmetic on a label map). §5 never lists lossy pairs by hand.
 - **Held-only types** (fp8, f16 and bf16 on the CPU, ints, F80X) are converted at entry by
   `cast_kernel` (§4). They never reach an arithmetic kernel.
-- **uint16 stops being widened.** `Image::new` serves `torch.uint16` (decision 4).
+- **uint16 stops being widened.** `Image::new` serves `torch.uint16` (owner, 2026-12-11; gan_mri pins torch ≥ 2.8).
 - **Byte order is fixed once, at cache fill.** That fill is already a copy, so the swap costs no extra
   pass, and data is native-endian from then on. Endian is a property of the stored block, not of the
   flow.
@@ -125,7 +125,9 @@ enum PlanarLayout {
 }
 ```
 
-Moving between `Complex` and a planar layout is a permute. The existing split/join fuses it with the
+Under `half`, complex is held as interleaved f16 (owner, 2026-12-11), replacing today's `Blocks`
+layout; `Blocks` stays only where a model consumes `2C` channels. Moving between `Complex` and a planar
+layout is a permute. The existing split/join fuses it with the
 element conversion, so encoding and narrowing are one pass. **The planner picks one layout per chain
 segment** and changes layout only at an entry, an exit or a declaration (law TP-4).
 
@@ -152,7 +154,7 @@ segment** and changes layout only at an entry, an exit or a declaration (law TP-
 - Kernels are bound on the existing `kernels::math::{Real, Elem}` traits, extended where an op needs
   more. They are dispatched with `for_dtype!`, over the list in that op's stage-table row. Only listed
   cells are compiled, so the cell list is the instantiation budget.
-- Kernels compute in `C ∈ {F32, F64, C64, C128}` (+F128/C256 under the feature).
+- Kernels compute in `C ∈ {F32, F64, C64, C128}`. There is no F128 arithmetic.
 
 **Entry conversion (held → compute):**
 
@@ -251,11 +253,20 @@ and devices are derived: arithmetic on a label map is a semantic loss, and devic
 
 ## 6. Bend laws: the flow keeps its type
 
-The decision is discrete, so Bend applies (Article 10). Each law set models one Rust function. Its
-facts come from the production binding, and a `type_plan` fact and plan part in gan_mri
-`plan_facts/PLAN_PARTS` make `spectramr audit` check **every arm's** plan, not only the law set
-(Article 14). Differentials follow `tests/verification/bend/<rule>_{harness,mutants}.py` and register
-in `coverage_baseline.json`. Every law set also carries `model_is_spec` (Article 12).
+The decision is discrete, so Bend applies (Article 10). Each law set models one Rust function.
+
+**The law sets live in a Bend layer inside spectramr_io** (owner, 2026-12-11):
+
+- `verification/bend/<stage>/<rule>/` holds the three files of Article 11.
+- The gan_mri constitution governs it; a README there points to it until the repos split.
+- `tests/test_bend_proofs.py` ports the gan_mri checks this layer needs: `--verdict` (Article 17), one
+  planted mutation per law, named and rejected by that law alone (Article 16), and the layout test.
+- Differentials (`tests/bend/<rule>_{harness,mutants}.py`) call the crate's own functions, so the facts
+  come from the production code (Article 14).
+
+Per-arm checking stays in gan_mri: a `type_plan` fact and plan part in `plan_facts/PLAN_PARTS` call
+the spectramr_io binding, so `spectramr audit` checks **every arm's** plan. Every law set also carries
+`model_is_spec` (Article 12).
 
 **The law text is a proposal.** The owner applies it, or grants a write naming the files (Article 3).
 The prover writes only `model.bend`, `PROOF.bend` and the differential.
@@ -332,7 +343,7 @@ law kspace_is_complex:
 | G1 compiler | `Array::view`/`view_mut` become `pub(in crate::core::dtype)`, so `for_dtype!` is the only door. Deleting the `degrade::C32` alias stops the token compiling. Each ported directory gets `#![deny(clippy::as_conversions)]`, with conversions going through `cast_kernel`. NVRTC `float`/`double` (invisible to rustc) become a column of `profile/coverage_matrix.py`, a shrink-only count | T0 adds the column. Each port closes its own directory |
 | G2 edge check | the executor is bound from the plan (`TypedPlan::bind() -> Chain`), so each stage runs the cell its edge names. A full spec check runs on the first item of each plan; after that, a `debug_assert` on `DType` | T5 |
 | G3 provenance | typed edges, adapters, conversions with bytes moved, and backend per stage go into the item provenance and the snapshot manifest (declared vs applied); `audit` prints them | T5 |
-| G4 coverage matrix | the CUDA coverage matrix the CPU+CUDA ruling requires (none exists yet), keyed `op × DType × device` and shrink-only. CUDA host checks keep reusing the CPU validators, now with the cell's `DType` | T7 |
+| G4 coverage matrix | extend L9's `backend/cuda/coverage_missing.rs` (`MISSING`/`CEILING`, gate `cargo test coverage_tests --features cuda`) with the `DType` dimension; shrink-only. CUDA host checks keep reusing the CPU validators, now with the cell's `DType` | T7 |
 | G5 Bend | §6 law sets, differentials and the `type_plan` plan part | T9 |
 
 **Performance** (non-negotiable 25), measured with `rust_test_runs/perf_io` on gen9 (E5-2680 v4, AVX2)
@@ -346,8 +357,7 @@ and on P100/V100 at every step:
 is cached on disk under `/project`, keyed by `(source hash, NVRTC version, compute capability)`, and
 held in a `OnceLock` as the cuFFT plan cache is.
 
-**`audit` flags** F128 arithmetic on a per-item path (soft-float, roughly 50–100× slower than f64) and
-f64 device compute on Ada (1/64 rate).
+**`audit` flags** f64 device compute on Ada (1/64 rate).
 
 ## 8. Steps
 
@@ -361,19 +371,19 @@ One PR each, against `feat/package-spectramr-io`.
 | T3 | Port the `on_work` stages and the L4 stages onto `math::Elem` + `for_dtype!`; entry conversion through `cast_kernel`; delete `on_work`, `ToFloat` and the alias | T1, L4 + L10b merged | `transforms/*`, `transforms/promote.rs` | bitwise f32/f64 |
 | T4 | Generic degradations; `Bound` lifts become adapter rows; c128 cells; delete `Bound`, `run_*`, `degrade::Data` | T3, L2b + L10a + L8-blas merged | `degrade/*` | bitwise f32/c64; f64/c128 newly pinned |
 | T5 | Planner enforcing; `Cap` on every row; G2 and G3 | T2, T4 | `plan/`, `transforms/stage_table.rs`, `degrade/table.rs` | none (a plan that would change refuses) |
-| T6 | Readers onto `ScalarDesc`; no uint16 widening; affine scale in the entry pass; planar layouts on `pairs.rs`/`Planes`; exit fused into the collate copy; gan_mri reads `precision_table`; delete `PAIR_MARKER` and the gan_mri decisions | T5, L1 + L7 + #22/#23 merged | `core/reader.rs`, `core/nifti.rs`, `datasets/*`, `collate/`; gan_mri `data/` | uint16 sources change dtype (values equal); held bytes under `half` change, model input does not |
+| T6 | Readers onto `ScalarDesc`; no uint16 widening; affine scale in the entry pass; planar layouts on `pairs.rs`/`Planes`; exit fused into the collate copy; gan_mri reads `precision_table`; delete `PAIR_MARKER` and the gan_mri decisions | T5, L1 + L7 + #22/#23 merged | `core/reader.rs`, `core/nifti.rs`, `datasets/*`, `collate/`; gan_mri `data/` | uint16 sources change dtype (values equal); `half` held bytes become interleaved and their digests are repinned once; model input unchanged |
 | T7 | CUDA: NVRTC `template<typename C>` with name expressions per planned cell; disk cubin cache; G4 | T4, L9a–d + L8-cublas merged | `backend/cuda/**` | GPU within the ruled tolerance of the host |
 | T8 | Close each ported directory under G1 | each port | per directory | none |
-| T9 | Bend: models, proofs, differentials, `type_plan` plan part (the owner applies the law text) | T5, T6 | gan_mri `verification/bend/`, `tests/verification/bend/`, `plan_facts/` | none |
+| T9 | Bend layer in spectramr_io: models, proofs, differentials, proof tests; `type_plan` plan part in gan_mri (the owner applies the law text) | T5, T6 | spectramr_io `verification/bend/`, `tests/`; gan_mri `plan_facts/` | none |
 
-## 9. Owner decisions needed
+## 9. Owner decisions (2026-12-11)
 
-1. **F128 arithmetic:** a soft-float crate behind `f128` now, or bits-only until Rust stabilises `f128`?
-2. **F80X:** read-only, converting to F128 losslessly and to F64 only by declaration. Confirm.
-3. **Planar layout under `half`:** may it change from `Blocks` to the interleaved complex view (the held
-   bytes change, the model input does not)?
-4. **uint16 served natively** needs torch ≥ 2.3 in gan_mri's pin. If the pin is older, keep widening
-   as a declared exit conversion.
-5. **Where the law sets live:** gan_mri now, moved with the repo split, or a Bend layer inside
-   spectramr_io from the start.
-6. **The `lanes/COMMON.md` rules in §2:** apply now, so that L9/L10 write new kernels generically.
+1. **F128 arithmetic: avoided.** F128 and C256 are held as bits and converted; no soft-float, no
+   `f128` feature.
+2. **F80X:** read-only. Converts to F128 losslessly, and to F64 only by declaration.
+3. **`half` complex layout:** interleaved, replacing planar `Blocks`. The held bytes change, and their
+   digests are repinned once. The model input is unchanged.
+4. **uint16:** served natively (gan_mri pins torch ≥ 2.8).
+5. **Bend law sets:** a Bend layer inside spectramr_io (§6). Per-arm checks go through gan_mri
+   `plan_facts`.
+6. **Lane rules:** the §2 coordination rules were added to `lanes/COMMON.md` on 2026-12-11.
