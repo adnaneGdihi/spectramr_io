@@ -2,7 +2,8 @@
 //! the workspace its `extra` region needs; a host-known op without one is refused by name.
 
 use super::{
-    Dev, Outcome, cs, fold, kart, kline, knoise, kplan, kpose, krf, noise, offres, ops, phys, twin,
+    Dev, Outcome, cs, fold, kart, kline, knoise, kplan, kpose, krf, noise, offres, ops, phys,
+    sense, twin,
 };
 use crate::backend::cuda::runtime::rt::Launch;
 use crate::core::error::{Error, Result};
@@ -32,7 +33,7 @@ pub(super) fn no_extra(_: &Call, _: &[(String, Meta)], _: &Launch, _: i32) -> Re
 }
 
 /// The registry ops the device stage runs.
-const OPS: [(&str, Run, Extra); 37] = [
+const OPS: [(&str, Run, Extra); 39] = [
     ("rigid_motion", ops::rigid, ops::rigid_extra),
     ("correlated_coil_noise", ops::corr, no_extra),
     ("gibbs", ops::gibbs, no_extra),
@@ -74,6 +75,8 @@ const OPS: [(&str, Run, Extra); 37] = [
     ("radial_undersamp", kplan::radial, no_extra),
     ("emi_burst", kline::emi_burst, no_extra),
     ("gradient_delay", kline::gradient_delay, kline::gdelay_extra),
+    ("gfactor_noise", sense::gfactor, sense::gf_extra),
+    ("pi_residual_aliasing", sense::pi_residual, sense::pi_extra),
 ];
 
 /// The core-library ops the device stage runs.
@@ -172,6 +175,26 @@ fn resolve(
             source.label(),
             names()
         ))),
+    }
+}
+
+/// A SENSE solve the host raises on (`kernels::linalg::inv`); the pivot value stays on the device.
+const SINGULAR: &[(i32, &str)] = &[(1, "inverse: the matrix is singular")];
+
+/// The ops that write per-item status codes, with their reasons.
+const STATUS: &[(&str, &[(i32, &str)])] = &[
+    ("gfactor_noise", SINGULAR),
+    ("pi_residual_aliasing", SINGULAR),
+];
+
+/// The status codes `(source, axis)` writes and their reasons; empty when it reports none.
+pub fn reasons(source: Source, name: &str) -> &'static [(i32, &'static str)] {
+    match source {
+        Source::Registry => STATUS
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map_or(&[], |(_, r)| *r),
+        _ => &[],
     }
 }
 

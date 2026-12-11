@@ -66,6 +66,10 @@ CASES = [
     (REG, "gradient_delay", {}, 0.6, 2e-5, None, VOX),
     (REG, "fov_foldover", {}, 0.6, 2e-5, None, None),
     (REG, "fov_foldover", {}, 0.0, 1e-7, None, None),
+    (REG, "gfactor_noise", {}, 0.6, 2e-5, None, VOX),
+    (REG, "gfactor_noise", {"sigma_max": 0.3}, 0.9, 2e-5, None, VOX),
+    (REG, "pi_residual_aliasing", {}, 0.6, 2e-5, None, VOX),
+    (REG, "pi_residual_aliasing", {"eps_max": 0.5}, 0.9, 2e-5, None, VOX),
 ]
 SHAPES = [(2, 4, 64, 48), (3, 1, 33, 47)]
 

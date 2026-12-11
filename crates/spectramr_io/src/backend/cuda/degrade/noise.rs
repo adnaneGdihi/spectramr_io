@@ -20,7 +20,7 @@ fn u(v: usize) -> Arg {
 }
 
 /// `(seed, stride, offset)` of a native normal draw.
-fn normal(src: &Src) -> Result<(u64, u64, u64)> {
+pub(super) fn normal(src: &Src) -> Result<(u64, u64, u64)> {
     match src.counters() {
         Some((st, Kind::Normal, stride, off)) => Ok((st.seed(), stride, off)),
         _ => Err(native_only()),
