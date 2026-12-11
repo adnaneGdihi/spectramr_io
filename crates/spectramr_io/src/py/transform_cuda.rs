@@ -4,7 +4,7 @@
 
 use super::super::core::meta::Meta;
 use super::super::transforms::cuda::{self, Call};
-use super::degrade::opts_of;
+use super::classes::stage_args::given_of;
 use super::plane::err;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -18,8 +18,9 @@ fn shape5(shape: Vec<usize>) -> PyResult<[usize; 5]> {
     })
 }
 
+/// Each item's options as the plane reads a stage's (`given_of`: arrays, tuples and lists kept).
 fn items_of(items: &[Bound<'_, PyDict>]) -> PyResult<Vec<Vec<(String, Meta)>>> {
-    items.iter().map(|d| opts_of(Some(d))).collect()
+    items.iter().map(given_of).collect()
 }
 
 /// The stage names the device runs.
@@ -28,22 +29,24 @@ fn gpu_transform_ops() -> Vec<&'static str> {
     cuda::names()
 }
 
-/// Workspace bytes of stage `name` on a `shape` batch with these per-item options on `device`.
+/// Workspace bytes of stage `name` on a `shape` batch with these per-item options and stream
+/// keys (a drawn stage's tables follow its draws) on `device`.
 #[pyfunction]
-#[pyo3(signature = (name, shape, items, device, image="input"))]
+#[pyo3(signature = (name, shape, items, device, image="input", seeds=None))]
 fn gpu_transform_workspace(
     name: &str,
     shape: Vec<usize>,
     items: Vec<Bound<'_, PyDict>>,
     device: i32,
     image: &str,
+    seeds: Option<Vec<u64>>,
 ) -> PyResult<usize> {
     let items = items_of(&items)?;
     let c = Call {
         name,
         shape: shape5(shape)?,
         items: &items,
-        seeds: None,
+        seeds: seeds.as_deref(),
         image,
     };
     cuda::workspace(&c, device).map(|l| l.bytes).map_err(err)

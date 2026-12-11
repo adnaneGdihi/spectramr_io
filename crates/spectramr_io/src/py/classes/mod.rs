@@ -29,7 +29,7 @@ mod patches;
 mod project_check;
 mod queue;
 mod replay_py;
-mod stage_args;
+pub(super) mod stage_args;
 mod stages;
 mod subject;
 mod subject_geom;

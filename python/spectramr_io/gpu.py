@@ -215,10 +215,10 @@ def transform(
     if out.data_ptr() < hi and lo < out.data_ptr() + out.numel() * 4:
         raise ValueError("out overlaps x; the device stage writes out while it reads x")
     dev, shape = x.device.index, list(x.shape)
-    nbytes = _native.gpu_transform_workspace(name, shape, per, dev, image=image)
+    keys = None if seeds is None else [int(s) for s in seeds]
+    nbytes = _native.gpu_transform_workspace(name, shape, per, dev, image=image, seeds=keys)
     ws = torch.empty(max(nbytes, 1), dtype=torch.uint8, device=x.device)
     stream = torch.cuda.current_stream(x.device).cuda_stream
-    keys = None if seeds is None else [int(s) for s in seeds]
     _native.gpu_transform(
         name, dev, stream, x.data_ptr(), out.data_ptr(), shape, per, ws.data_ptr(), nbytes,
         seeds=keys, image=image,

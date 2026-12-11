@@ -12,6 +12,8 @@
 //! against libm. An op without a device body raises; nothing falls back to the host.
 
 mod blur;
+mod common;
+mod elastic;
 mod ops;
 
 use super::super::core::error::{Error, Result};
@@ -23,7 +25,9 @@ static MODULE: Module = Module {
     name: "stage.cu",
     source: concat!(
         include_str!("../../kernels/cuda/rng.cu"),
-        include_str!("stage.cu")
+        include_str!("stage.cu"),
+        include_str!("blur.cu"),
+        include_str!("elastic.cu")
     ),
     kernels: &[
         "tf_rician",
@@ -35,6 +39,9 @@ static MODULE: Module = Module {
         "tf_spike",
         "tf_normal64",
         "tf_blur",
+        "tf_elastic",
+        "tf_min_part",
+        "tf_min_fold",
     ],
 };
 
@@ -61,12 +68,14 @@ enum Needs {
     Spectrum,
 }
 
-const OPS: [(&str, Needs, Run); 5] = [
+const OPS: [(&str, Needs, Run); 7] = [
     ("RandomRicianNoise", Needs::Plain, ops::rician),
     ("BiasField", Needs::Plain, ops::bias),
     ("Ghosting", Needs::Spectrum, ops::ghosting),
     ("Spike", Needs::Spectrum, ops::spike),
     ("RandomMotionBlur", Needs::Plain, blur::blur),
+    ("ElasticDeformation", Needs::Plain, elastic::elastic),
+    ("RandomElasticDeformation", Needs::Plain, elastic::elastic),
 ];
 
 /// The stage names the device runs.

@@ -116,7 +116,7 @@ def test_non_finite_input_lands_where_the_host_puts_it(name, items, tol) -> None
 @GPU
 def test_an_untouched_item_is_copied_bitwise() -> None:
     items = [{"num_ghosts": 0, "axis": 0, "intensity": 0.5, "restore": None}] * 2
-    host, dev, x = _run("Ghosting", items, SHAPES[0])
+    _, dev, x = _run("Ghosting", items, SHAPES[0])
     np.testing.assert_array_equal(dev, x.cpu().numpy())
 
 
@@ -196,7 +196,7 @@ def test_motion_blur_is_bitwise_the_host_stage(shape, k) -> None:
 
 @GPU
 def test_motion_blur_at_zero_intensity_copies_and_refuses_like_the_host() -> None:
-    stage, item, seed = _blur_case((1, 1, 8, 8, 8), intensity=0.0)
+    _, item, seed = _blur_case((1, 1, 8, 8, 8), intensity=0.0)
     x = _vol((1, 1, 8, 8, 8)).cuda()
     np.testing.assert_array_equal(gpu.transform("RandomMotionBlur", x, item, seeds=[seed]).cpu(), x.cpu())
     small = _vol((1, 1, 8, 8, 4)).cuda()

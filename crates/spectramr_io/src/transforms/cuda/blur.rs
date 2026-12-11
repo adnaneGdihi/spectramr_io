@@ -7,7 +7,7 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::cuda::rt::Arg;
 use super::super::super::rng::Stream;
 use super::super::project::motion_blur::{self, MotionBlur};
-use super::ops::{aligned, built, same, u};
+use super::common::{aligned, built, same, u};
 use super::{Call, Dev};
 
 /// Outputs per thread along the last axis (`ZR` of `stage.cu`).

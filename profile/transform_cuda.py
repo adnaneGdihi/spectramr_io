@@ -24,7 +24,9 @@ OPS = {
     "Spike": {"spikes_positions": [[0.1, 0.2, 0.3], [0.6, 0.7, 0.4]], "intensity": 2.0,
               "invert": False},
     "RandomMotionBlur": {"motion_intensity": 0.8, "blur_kernel_size": 5},
+    "RandomElasticDeformation": {},
 }  # fmt: skip
+DRAWN = ("RandomRicianNoise", "RandomElasticDeformation")
 _BLUR = {}
 
 
@@ -49,6 +51,12 @@ def plane_stage(name, o):
 
     if name == "RandomMotionBlur":
         return blur_stage()[0]
+    if name == "RandomElasticDeformation":
+        from spectramr.data.plane.elastic import RandomElasticDeformation
+
+        st = RandomElasticDeformation(7, 7.5)
+        o.update(st._plane_options())
+        return st
     return {
         "Ghosting": lambda: Ghosting(o.get("num_ghosts"), o.get("axis"), o.get("intensity"),
                                      o.get("restore")),
@@ -116,11 +124,13 @@ def main() -> None:
         nbytes = 2 * v.numel() * 4
         roof = bench(lambda: out.copy_(xt), on_cuda=True, warmup=5, reps=args.reps)
         rec.add("memcpy_d2d/roof", f"B={b}", roof | {"GBps": nbytes / roof["median_ms"] / 1e6})
-        seeds = [nat.plane_draw_seed(ROOT, 0, "p0", "RandomRicianNoise", "0")] * b
         for name in args.ops:
             o = OPS[name]
+            if name == "RandomElasticDeformation" and not o:
+                plane_stage(name, o)
             params = f"B={b} {c}x{nx}x{ny}x{nz}"
-            kw = {"seeds": seeds} if name == "RandomRicianNoise" else {}
+            seeds = [nat.plane_draw_seed(ROOT, 0, "p0", name, "0")] * b
+            kw = {"seeds": seeds} if name in DRAWN else {}
             if name == "RandomMotionBlur":
                 kw = {"seeds": [blur_stage()[1]] * b}
             fn = lambda: gpu.transform(name, xt, o, out=out, **kw)  # noqa: E731

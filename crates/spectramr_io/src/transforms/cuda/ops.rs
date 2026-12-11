@@ -2,50 +2,17 @@
 //! takes the host kernel's plan (`restored`, `spike_voxels`, `ramp`, `bias_terms`).
 
 use super::super::super::core::error::{Error, Result};
-use super::super::super::core::meta::Meta;
 use super::super::super::kernels::cuda::rt::Arg;
-use super::super::super::sample::args::Args;
 use super::super::intensity::bias_terms;
 use super::super::kspace::{ramp, restored, spike_voxels};
 use super::super::project::intensity_aug::RicianNoise;
-use super::super::stage::StageSpec;
 use super::super::stage::artifacts::{Ghosting, Spike};
 use super::super::stage::gamma_bias::BiasField;
+use super::common::{aligned, built, same, u};
 use super::{Call, Dev, RBLK};
-
-pub(super) fn u(v: usize) -> Arg {
-    Arg::U(v as u32)
-}
-
-/// Item `k`'s stage, built from its options through the stage's own `Spec` (an absent
-/// `include`/`exclude` is `None`: the device item is the selected image).
-pub(super) fn built<S: StageSpec>(call: &Call, k: usize) -> Result<S> {
-    let mut o = call.items[k].clone();
-    for sel in ["include", "exclude"] {
-        if !o.iter().any(|(n, _)| n == sel) {
-            o.push((sel.into(), Meta::None));
-        }
-    }
-    let a = Args::new(&S::SPEC, &o)?;
-    Ok(S::build(&a)?)
-}
 
 fn spatial(call: &Call) -> [usize; 3] {
     [call.shape[2], call.shape[3], call.shape[4]]
-}
-
-pub(super) fn aligned(b: usize) -> usize {
-    b.div_ceil(256) * 256
-}
-
-/// One flag per item that every item agrees on (a stage-level option).
-pub(super) fn same<T: PartialEq + Copy + std::fmt::Debug>(v: &[T], what: &str) -> Result<T> {
-    match v.split_first() {
-        Some((f, rest)) if rest.iter().all(|x| x == f) => Ok(*f),
-        _ => Err(Error::Value(format!(
-            "the items of one device call must share {what}, got {v:?}"
-        ))),
-    }
 }
 
 /// Table bytes of `call`'s op (its host plan, built and dropped).
@@ -60,6 +27,7 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
             aligned(4 * p.tab.len()) + aligned(4 * b) + 4 * p.idx.len()
         }
         "RandomMotionBlur" => super::blur::table_bytes(call)?,
+        "ElasticDeformation" | "RandomElasticDeformation" => super::elastic::table_bytes(call)?,
         _ => 0,
     })
 }
