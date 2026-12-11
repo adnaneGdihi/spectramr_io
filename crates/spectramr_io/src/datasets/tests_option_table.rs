@@ -1,4 +1,4 @@
-//! `plane_spec/dataset_option_table.py` is the `sources!` table rendered: current when it equals
+//! `spectramr_io/dataset_option_table.py` is the `sources!` table rendered: current when it equals
 //! the render, and a planted change to a spec (an option dropped, a required flag flipped, a type
 //! changed, a source added) makes the comparison name the first line that differs. A row's head
 //! stage adds exactly its `per_arm` options as `head.<Stage>.<option>`, typed by the stage's spec.

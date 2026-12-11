@@ -1,4 +1,4 @@
-//! The Python mirror of the `sources!` table, `plane_spec/dataset_option_table.py`: each kind's
+//! The Python mirror of the `sources!` table, `spectramr_io/dataset_option_table.py`: each kind's
 //! and each old name's options in spec order with whether each is required and its type, then per
 //! head stage of its kind the options its row lists as `per_arm`, as `head.<Stage>.<option>` typed
 //! by that stage's own `Spec` (the stage may read others, for another mount, that no arm may give),
@@ -14,12 +14,12 @@ use std::fmt::Write;
 /// The generated file, from the crate directory.
 pub const PATH: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../src/spectramr/data/plane_spec/dataset_option_table.py"
+    "/../../python/spectramr_io/dataset_option_table.py"
 );
 
 const HEAD: &str = r#""""The options each Rust dataset source reads, as ``(name, required, type)`` in spec order.
 
-Generated from the ``sources!`` table (``native/crates/spectramr_io/src/datasets/sources.rs``);
+Generated from the ``sources!`` table (``crates/spectramr_io/src/datasets/sources.rs``);
 do not edit. A change to a spec fails ``datasets::tests_option_table`` until this file is rewritten
 with ``SPECTRAMR_BLESS=1 cargo test -p spectramr_io option_table``. A type is ``any``, ``bool``,
 ``int``, ``number``, ``float``, ``ints``, ``text``, ``texts``, or one of them followed by ``?`` for ``None``-able.
