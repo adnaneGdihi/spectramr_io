@@ -32,10 +32,11 @@ pub struct Field<'a> {
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 /// One thread's partial sums: `(field id, ci0 bits, ci1 bits)` and, per axis-2 control index,
-/// the axis-0/1 weighted sum of the three coefficient components.
+/// the axis-0/1 weighted sum of the three coefficient components, filled on first use (`None`
+/// until then) so a voxel that shares no scanline costs what the direct sum does.
 struct Partial {
     key: Option<(u64, u64, u64)>,
-    sums: Vec<[f64; 3]>,
+    sums: Vec<Option<[f64; 3]>>,
 }
 
 thread_local! {
@@ -91,26 +92,28 @@ impl<'a> Field<'a> {
             let mut part = cell.borrow_mut();
             if part.key != Some(key) {
                 part.sums.clear();
-                for z in 0..nz {
+                part.sums.resize(nz, None);
+                part.key = Some(key);
+            }
+            let mut out = [0f64; 3];
+            for (c, &wc) in w1[2].iter().enumerate() {
+                let z = start[2] + c;
+                let pc = *part.sums[z].get_or_insert_with(|| {
                     let mut pc = [0f64; 3];
                     for (b, &wb) in w1[1].iter().enumerate() {
                         let mut pb = [0f64; 3];
                         for (a, &wa) in w1[0].iter().enumerate() {
                             let at = (((start[0] + a) * ny + start[1] + b) * nz + z) * 3;
-                            for (v, &c) in pb.iter_mut().zip(&self.coef[at..at + 3]) {
-                                *v += wa * c;
+                            for (v, &k) in pb.iter_mut().zip(&self.coef[at..at + 3]) {
+                                *v += wa * k;
                             }
                         }
                         for (p, v) in pc.iter_mut().zip(pb) {
                             *p += wb * v;
                         }
                     }
-                    part.sums.push(pc);
-                }
-                part.key = Some(key);
-            }
-            let mut out = [0f64; 3];
-            for (&wc, pc) in w1[2].iter().zip(&part.sums[start[2]..start[2] + 4]) {
+                    pc
+                });
                 for (o, v) in out.iter_mut().zip(pc) {
                     *o += wc * v;
                 }
