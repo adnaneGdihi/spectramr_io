@@ -103,7 +103,9 @@ CASES = [
     ("sar_limited_flip", {"etl": 8, "te_ms": 30.0}, None, 1.0, 1e-5),
     ("chemical_shift", {}, None, 0.6, 1e-5),
     ("chemical_shift", {}, "ffmap", 0.8, 1e-5),
-    ("geometric_warp", {}, None, 0.6, 2e-6),
+    # The host's sinf is glibc's (under 0.56 ulp, ifunc-chosen per CPU), the device's is correctly
+    # rounded; one ulp of grid coordinate moves a random image by about w/2 ulp, hence 1e-5.
+    ("geometric_warp", {}, None, 0.6, 1e-5),
     ("geometric_warp", {}, None, 0.0, 0.0),
     ("gradient_nonlinearity", {}, None, 0.7, 2e-6),
     ("flow_ghosts", {}, None, 0.7, 1e-5),
