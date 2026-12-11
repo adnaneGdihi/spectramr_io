@@ -22,10 +22,23 @@ extern "C" __global__ void hb_mag_c16(const double2* x, double* m, unsigned long
     if (e < n) m[e] = hypot64_cr(x[e].x, x[e].y);
 }
 
+// ln and exp in the precision the host rounds to: a float32 image takes runtime/powpos.cu's
+// branch-free float64 ln/exp (a few float64 ulp, so the float32 rounding is the correctly rounded
+// one but within ~1e-15 of a midpoint); a float64 image, or an argument outside their domain,
+// takes CUDA's within-an-ulp log/exp against the host's glibc.
+__device__ __forceinline__ double hb_ln(double a, int f32) {
+    if (f32 && a > 0.0 && a < INFINITY) return pp_ln_f32((float)a);
+    return log(a);
+}
+__device__ __forceinline__ double hb_exp(double y, int f32) {
+    if (f32 && fabs(y) < 700.0) return pp_exp_f64(y);
+    return exp(y);
+}
+
 extern "C" __global__ void hb_log(const double* m, double* l, double eps, int f32,
                                   unsigned long long n) {
     unsigned long long e = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;
-    if (e < n) l[e] = hb_r(log(hb_r(__dadd_rn(m[e], hb_r(eps, f32)), f32)), f32);
+    if (e < n) l[e] = hb_r(hb_ln(hb_r(__dadd_rn(m[e], hb_r(eps, f32)), f32), f32), f32);
 }
 
 // One output per thread over (planes, W, H, D); `axis` 1 runs along W, 2 along H.
@@ -104,7 +117,7 @@ extern "C" __global__ void hb_fg(const double* m, const double* peak, double* fg
     double v = m[e];
     double f = v > thr ? 1.0 : 0.0;
     fg[e] = f;
-    num[e] = hb_r(__dmul_rn(f, hb_r(log(fmax(v, 1e-12)), f32)), f32);
+    num[e] = hb_r(__dmul_rn(f, hb_r(hb_ln(fmax(v, 1e-12), f32 && (float)fmax(v, 1e-12) == fmax(v, 1e-12)), f32)), f32);
 }
 
 extern "C" __global__ void hb_ratio(const double* a, const double* d, double* b, int f32,
@@ -145,7 +158,7 @@ extern "C" __global__ void hb_cor_out(const void* x, const double* b, const doub
     double v = hb_r(__dmul_rn(hb_r(__dsub_rn(b[e], centre[e / per]), f32), fg[e]), f32);
     if (y) {
         double xv = f32 ? (double)((const float*)x)[e] : ((const double*)x)[e];
-        hb_store(y, e, __dmul_rn(xv, hb_r(exp(-v), f32)), f32);
+        hb_store(y, e, __dmul_rn(xv, hb_r(hb_exp(-v, f32), f32)), f32);
     }
     hb_store(bias, e, v, f32);
 }

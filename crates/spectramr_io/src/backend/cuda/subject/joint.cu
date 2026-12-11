@@ -1,6 +1,6 @@
 // JointKSpaceImageRotation (transforms/device/joint.rs): out (B, C, H, W, D) at point (y, x) is
-// the bilinear zeros-padded grid sample (torch's taps, as degrade/kernels.cu::rigid_px) of its
-// plane at the rotation grid point of the rolled position ((y - dy) mod h, (x - dx) mod w).
+// the bilinear grid sample (runtime/grid_tap.cu) of its plane at the rotation grid point of the
+// rolled position ((y - dy) mod h, (x - dx) mod w).
 __device__ __forceinline__ long long jr_mod(long long a, long long n) { return ((a % n) + n) % n; }
 __device__ __forceinline__ float jr_ld(const float* x, unsigned long long i, unsigned q) { return x[i]; }
 __device__ __forceinline__ float jr_ld(const double* x, unsigned long long i, unsigned q) { return __double2float_rn(x[i]); }
@@ -25,32 +25,19 @@ __device__ void jr_rot(const X* x, X* y, const float* cs, const int* sh, const f
     unsigned b = (unsigned)(p / c);
     unsigned yy = (unsigned)jr_mod((long long)yo - sh[2 * b], h);
     unsigned xx = (unsigned)jr_mod((long long)xo - sh[2 * b + 1], w);
-    const float *bx = ax, *by = ax + w;
-    float co = cs[2 * b], si = cs[2 * b + 1];
-    float gx = __fadd_rn(__fmul_rn(bx[xx], co), __fmul_rn(by[yy], -si));
-    float gy = __fadd_rn(__fmul_rn(bx[xx], si), __fmul_rn(by[yy], co));
-    float fx = __fmaf_rn(__fadd_rn(gx, 1.0f), (float)w / 2.0f, -0.5f);
-    float fy = __fmaf_rn(__fadd_rn(gy, 1.0f), (float)h / 2.0f, -0.5f);
-    float xw = floorf(fx), yn = floorf(fy);
-    float we = __fsub_rn(fx, xw), ns = __fsub_rn(fy, yn);
+    GtTaps t = gt_taps(ax[xx], ax[w + yy], cs[2 * b], cs[2 * b + 1], h, w);
     unsigned long long out = el;
-    if (isnan(we) || isnan(ns)) {
-        jr_st(y, out, q, isnan(we) ? we : ns);
+    if (t.nan) {
+        jr_st(y, out, q, t.nanv);
         return;
     }
-    float ea = __fsub_rn(1.0f, we), so = __fsub_rn(1.0f, ns);
-    long long ixw = (long long)xw, iyn = (long long)yn;
-    bool vw = ixw >= 0 && ixw < w, ve = ixw + 1 >= 0 && ixw + 1 < w;
-    bool vn = iyn >= 0 && iyn < h, vs = iyn + 1 >= 0 && iyn + 1 < h;
-    float w0 = __fmul_rn(so, ea), w1 = __fmul_rn(so, we), w2 = __fmul_rn(ns, ea), w3 = __fmul_rn(ns, we);
 #define JR_AT(r, cc) ((((p * h + (unsigned long long)(r)) * w + (unsigned long long)(cc)) * d) + dd)
-    float t0 = vw && vn ? jr_ld(x, JR_AT(iyn, ixw), q) : 0.0f;
-    float t1 = ve && vn ? jr_ld(x, JR_AT(iyn, ixw + 1), q) : 0.0f;
-    float t2 = vw && vs ? jr_ld(x, JR_AT(iyn + 1, ixw), q) : 0.0f;
-    float t3 = ve && vs ? jr_ld(x, JR_AT(iyn + 1, ixw + 1), q) : 0.0f;
+    float t0 = t.v[0] ? jr_ld(x, JR_AT(t.iy, t.ix), q) : 0.0f;
+    float t1 = t.v[1] ? jr_ld(x, JR_AT(t.iy, t.ix + 1), q) : 0.0f;
+    float t2 = t.v[2] ? jr_ld(x, JR_AT(t.iy + 1, t.ix), q) : 0.0f;
+    float t3 = t.v[3] ? jr_ld(x, JR_AT(t.iy + 1, t.ix + 1), q) : 0.0f;
 #undef JR_AT
-    float v = __fmaf_rn(t1, w1, __fmul_rn(t0, w0));
-    v = __fmaf_rn(t3, w3, __fmaf_rn(t2, w2, v));
+    float v = gt_mix(t, t0, t1, t2, t3);
     jr_st(y, out, q, v);
 }
 #define JR(TAG, X)                                                                               \

@@ -69,6 +69,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("homomorphic.cu"),
         include_str!("smart.cu"),
         include_str!("graph.cu"),
+        include_str!("../runtime/grid_tap.cu"),
         include_str!("joint.cu")
     ),
     kernels: &[
