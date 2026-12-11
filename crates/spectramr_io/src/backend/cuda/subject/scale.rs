@@ -1,11 +1,11 @@
 //! The body of `FixedScale` (`transforms::device::fixed_scale`): one elementwise launch per key.
 
-use super::{Buffers, Dev};
+use super::{Buffers, Dev, SizeCtx};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::Result;
 use crate::transforms::device::{Call, Plan, input};
 
-pub(super) fn bytes(_: &Plan, _: &Call) -> Result<usize> {
+pub(super) fn bytes(_: &Plan, _: &Call, _: &SizeCtx) -> Result<usize> {
     Ok(0)
 }
 

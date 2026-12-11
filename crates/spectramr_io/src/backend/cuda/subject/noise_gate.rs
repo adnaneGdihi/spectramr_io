@@ -1,6 +1,6 @@
 //! The body of `NoiseGateTransform` (`transforms::device::noise_gate`).
 
-use super::{Buffers, Dev, aligned};
+use super::{Buffers, Dev, SizeCtx, aligned};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
@@ -8,7 +8,7 @@ use crate::transforms::device::{Call, Plan, batch, input};
 
 const BLOCK: u32 = 256;
 
-pub(super) fn bytes(_: &Plan, call: &Call) -> Result<usize> {
+pub(super) fn bytes(_: &Plan, call: &Call, _: &SizeCtx) -> Result<usize> {
     let b = batch(call)?;
     Ok(aligned(16 * b) + aligned(1024 * b))
 }

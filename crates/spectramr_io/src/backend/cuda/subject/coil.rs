@@ -1,6 +1,6 @@
 //! The body of `CoilSubset` / `CoilDropout` (`transforms::device::coil_keep`).
 
-use super::{Buffers, Dev, aligned};
+use super::{Buffers, Dev, SizeCtx, aligned};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
@@ -8,7 +8,7 @@ use crate::transforms::device::{Call, Plan, batch, input};
 
 const BLOCK: u32 = 256;
 
-pub(super) fn bytes(p: &Plan, _: &Call) -> Result<usize> {
+pub(super) fn bytes(p: &Plan, _: &Call, _: &SizeCtx) -> Result<usize> {
     Ok(aligned(p.tables.len()))
 }
 

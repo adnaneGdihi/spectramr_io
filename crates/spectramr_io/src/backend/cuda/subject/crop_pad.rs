@@ -5,7 +5,7 @@
 //! Plan tables: per item `ox + oy + oz` int32 maps; with `params[4] = oc > 0`, per item `oc`
 //! int32 channel maps; padding to 16 bytes; then per key and item a 16-byte fill.
 
-use super::{Buffers, Dev, aligned};
+use super::{Buffers, Dev, SizeCtx, aligned};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
@@ -29,7 +29,7 @@ fn dims5(shape: &[usize]) -> Result<[usize; 5]> {
     Ok(d)
 }
 
-pub(super) fn bytes(p: &Plan, call: &Call) -> Result<usize> {
+pub(super) fn bytes(p: &Plan, call: &Call, _: &SizeCtx) -> Result<usize> {
     let stat = if p.params[3] != 0.0 {
         aligned(24 * batch(call)?)
     } else {
