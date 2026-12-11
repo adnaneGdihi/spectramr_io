@@ -34,10 +34,7 @@ use super::super::masks::rules::py_round;
 use super::factor::{Window, run_window};
 use super::grid::unit_axis;
 use super::kscale::scale_from;
-use super::kspace::{
-    Mul, Per, Steps, centred_freqs, fft2c, grid, planes, scale, scale_plane,
-    through_kspace_unless_one,
-};
+use super::kspace::{Mul, Per, Steps, centred_freqs, fft2c, grid, planes, scale, scale_plane};
 use super::lines::finite;
 use super::noise::{add_noise_at, normal_pair, sample_rms};
 use super::op_read::endpoint_override;
