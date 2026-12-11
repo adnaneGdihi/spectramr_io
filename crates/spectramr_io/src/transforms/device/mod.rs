@@ -24,6 +24,7 @@ pub mod fft_heads;
 pub mod fixed_scale;
 pub mod heads;
 pub mod heads_rep;
+pub mod homomorphic;
 pub mod kept;
 pub mod kspace_input;
 pub mod layout;
@@ -122,7 +123,7 @@ pub type Reasons = &'static [(i32, &'static str)];
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
 /// description computes on the host from the inputs' shapes, dtypes and options (never from data).
-const SUBJECT: [(&str, Describe, Reasons, Message); 35] = [
+const SUBJECT: [(&str, Describe, Reasons, Message); 37] = [
     (
         "AcquiredMeasurement",
         acquired::describe,
@@ -183,6 +184,18 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 35] = [
     ("MetaTaskUndersample", meta_task::describe, NONE, silent),
     ("SyntheticMarkerTransform", marker::describe, NONE, silent),
     row!("_ResampleToReferenceTransform", resample_ref),
+    (
+        "HomomorphicBiasFieldDecomposition",
+        homomorphic::decomposition,
+        NONE,
+        silent,
+    ),
+    (
+        "HomomorphicBiasFieldCorrection",
+        homomorphic::correction,
+        NONE,
+        silent,
+    ),
 ];
 
 /// The reasons of a stage that checks no data.

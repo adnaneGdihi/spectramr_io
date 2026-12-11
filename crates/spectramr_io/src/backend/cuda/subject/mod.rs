@@ -17,6 +17,7 @@ mod copy;
 mod crop_pad;
 mod echoes;
 mod fft_heads;
+mod homomorphic;
 mod kept;
 mod layout;
 mod marker;
@@ -60,7 +61,8 @@ static MODULE: Module = Module {
         include_str!("rep_estimate.cu"),
         include_str!("fft_heads.cu"),
         include_str!("b0.cu"),
-        include_str!("marker.cu")
+        include_str!("marker.cu"),
+        include_str!("homomorphic.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -250,6 +252,18 @@ static MODULE: Module = Module {
         "mk_plane",
         "mk_out_f",
         "mk_out_d",
+        "hb_mag_f4",
+        "hb_mag_f8",
+        "hb_mag_c8",
+        "hb_mag_c16",
+        "hb_log",
+        "hb_corr",
+        "hb_dec_out",
+        "hb_peak",
+        "hb_fg",
+        "hb_ratio",
+        "hb_centre",
+        "hb_cor_out",
     ],
 };
 
@@ -278,7 +292,7 @@ type Bytes = fn(&Plan, &Call, &SizeCtx) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 35] = [
+const OPS: [(&str, Bytes, Run); 37] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -329,6 +343,16 @@ const OPS: [(&str, Bytes, Run); 35] = [
         "_ResampleToReferenceTransform",
         resample_ref::bytes,
         resample_ref::run,
+    ),
+    (
+        "HomomorphicBiasFieldDecomposition",
+        homomorphic::bytes,
+        homomorphic::run,
+    ),
+    (
+        "HomomorphicBiasFieldCorrection",
+        homomorphic::bytes,
+        homomorphic::run,
     ),
 ];
 

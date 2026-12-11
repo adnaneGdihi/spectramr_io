@@ -80,6 +80,16 @@ def cases(shell):
         "SyntheticMarkerTransform": built("SyntheticMarkerTransform", {"num_markers": 4, "sigma_px": 1.5,
                                           "amplitude": 0.3, "seed": None, "run_seed": 7},
                                           lambda: {"input": _nf(_x((2, 13, 11, 2), torch.complex64))}, image="input"),
+        "HomomorphicBiasFieldDecomposition": built(
+            "HomomorphicBiasFieldDecomposition",
+            {"epsilon": 1e-6, "smoothness": 1.3, "kernel_size": 5, "image_key": "input",
+             "store_bias_key": "bias", "store_anatomy_key": "anat", "enabled": True},
+            lambda: {"input": _nf(_x((2, 12, 9, 2), torch.complex64))}),
+        "HomomorphicBiasFieldCorrection": built(
+            "HomomorphicBiasFieldCorrection",
+            {"smoothness": 2.0, "kernel_size": 4, "foreground_fraction": 0.1, "image_key": "input",
+             "store_bias_key": "bias"},
+            lambda: {"input": _x((2, 11, 13, 1)).abs()}),
         "PhysicsSynchronization": built("PhysicsSynchronization", {"source_key": "input", "kspace_key": "k"},
                                         lambda: {"input": _nf(_x((2, 8, 6, 3)))}),
         "ScoutAcquisitionTransform": built("ScoutAcquisitionTransform", {
@@ -197,7 +207,8 @@ def ulps(d, w):
     return int((a - b).abs().max()) if a.numel() else 0
 
 # FFT stages: |device - host| <= rel * max|host| over the finite values, non-finite positions equal.
-ATOL = {"PhysicsSynchronization": 2e-6, "MetaTaskUndersample": 2e-6}
+ATOL = {"PhysicsSynchronization": 2e-6, "MetaTaskUndersample": 2e-6,
+        "HomomorphicBiasFieldDecomposition": 2e-6, "HomomorphicBiasFieldCorrection": 2e-6}
 
 
 def close(d, w, rel):

@@ -265,3 +265,19 @@ def test_meta_task_is_the_host_to_fft_rounding(acceleration) -> None:
     get = lambda k: dev[k]["data"] if isinstance(dev[k], dict) else dev[k]  # noqa: E731
     assert H.same_bits(get("task_target"), want["task_target"])
     assert H.close(get("task_input"), want["task_input"], 1e-12)
+
+
+@GPU
+@pytest.mark.parametrize("same", [False, True])
+def test_homomorphic_float64_and_coinciding_keys(same) -> None:
+    import _heads_cases as H
+
+    x = H._x((2, 15, 10, 3), torch.float64).abs()
+    opts = {"smoothness": 1.0, "kernel_size": 3, "foreground_fraction": 0.2, "image_key": "input",
+            "store_bias_key": "input" if same else "bias"}  # fmt: skip
+    _, want, dev = _both("HomomorphicBiasFieldCorrection", opts, {"input": x}, [{}, {}])
+    get = lambda k: dev[k]["data"] if isinstance(dev[k], dict) else dev[k]  # noqa: E731
+    assert set(dev) >= set(want)
+    for key in want:
+        if torch.is_tensor(want[key]) and want[key].is_floating_point():
+            assert H.close(get(key), want[key], 1e-12), key
