@@ -80,8 +80,19 @@ def _aliased():
     }
 
 
+def _groups(batch) -> list[list[int]]:
+    """Leaf indices partitioned by data pointer: which views alias which."""
+    leaves: list = []
+    transfer._leaves(batch, leaves)
+    g: dict[int, list[int]] = {}
+    for i, x in enumerate(leaves):
+        if x.numel():
+            g.setdefault(x.data_ptr(), []).append(i)
+    return sorted(g.values())
+
+
 def _assert_same_structure(got, ref) -> None:
-    assert _storages(got) == _storages(ref)
+    assert _groups(got) == _groups(ref)
     a, b = [], []
     transfer._leaves(got, a), transfer._leaves(ref, b)
     for x, y in zip(a, b, strict=True):
@@ -113,11 +124,13 @@ def test_an_offset_view_copies_only_its_span():
 
 
 @cuda
-def test_pin_batch_pins_each_storage_once():
+def test_pin_batch_packs_every_storage_into_one_slab():
     batch = _aliased()
     got = transfer.pin_batch(batch)
     _assert_same_structure(got, batch)
     assert all(x.is_pinned() for x in transfer.device_storages(got))
+    assert _storages(got) == 2  # the slab, and the conj view moved on its own
+    assert got["kspace"]["data"].data_ptr() % transfer._ALIGN == 0
     assert transfer.pin_batch(got)["kspace"]["data"] is got["kspace"]["data"]
 
 
@@ -159,6 +172,16 @@ def test_the_prefetcher_refuses_a_non_cuda_device():
         transfer.DevicePrefetcher([], "cpu")
 
 
+@pytest.mark.parametrize("depth", [0, -1, 1.5, True, "2"])
+def test_the_prefetcher_refuses_a_depth_that_is_not_a_positive_int(depth):
+    with pytest.raises(ValueError, match="int >= 1"):
+        transfer.DevicePrefetcher([], "cuda", depth=depth)
+
+
+def test_the_prefetch_depth_defaults_to_two_and_reads_back():
+    assert transfer.DevicePrefetcher([], "cuda").depth == 2
+
+
 @cuda
 def test_the_item_pass_pins_in_the_native_collate():
     plane = pytest.importorskip("spectramr.data.plane", exc_type=ImportError)
@@ -166,7 +189,10 @@ def test_the_item_pass_pins_in_the_native_collate():
 
     g = torch.Generator().manual_seed(3)
     subjects = [
-        plane.Subject(a=plane.ScalarImage(tensor=torch.randn(1, 4, 5, 2, generator=g)))
+        plane.Subject(
+            a=plane.ScalarImage(tensor=torch.randn(1, 4, 5, 2, generator=g)),
+            b=plane.ScalarImage(tensor=torch.randn(1, 3, 5, 2, generator=g)),
+        )
         for _ in range(6)
     ]
     ds = plane.SubjectsDataset(subjects)
@@ -175,5 +201,9 @@ def test_the_item_pass_pins_in_the_native_collate():
         live = native.plane_item_pass(ds, True, [[0, 1, 2], [3, 4, 5]], 0, 5, None, 2, 2, pin=pin)
         out[pin] = list(live)
     for a, b in zip(out[False], out[True], strict=True):
-        assert b["a"]["data"].is_pinned() and not a["a"]["data"].is_pinned()
-        assert torch.equal(a["a"]["data"], b["a"]["data"])
+        for k in ("a", "b"):
+            assert b[k]["data"].is_pinned() and not a[k]["data"].is_pinned()
+            assert torch.equal(a[k]["data"], b[k]["data"])
+    # The first batch sizes the slab; from the second on, the batch is one pinned storage.
+    assert _storages(out[True][0]) >= 2 and _storages(out[True][1]) == 1
+    assert _storages(transfer.to_device(out[True][1], "cuda")) == 1

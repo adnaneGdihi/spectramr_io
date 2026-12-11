@@ -10,19 +10,23 @@ Stable API (the GPU batch stage builds on these; signatures change only with a v
 
 ``to_device(batch, device, non_blocking=True, stream=None) -> batch``
     Every CPU tensor of ``batch`` (nested dict/list/tuple; other leaves unchanged) on
-    ``device``. Each distinct storage is copied once as one byte span covering its views, on
-    ``stream`` if given (allocation too), else on the current stream. A caller that passes a
+    ``device``. Each distinct storage is copied once as one byte span covering its views, into
+    one device allocation per batch, on ``stream`` if given (allocation too), else on the
+    current stream. A batch from the native pinned collate is one slab, so it moves as one
+    ``cudaMemcpyAsync``. A caller that passes a
     side stream must make the consuming stream wait on it and call ``record_stream`` on the
     results before use; ``DevicePrefetcher`` does both. Tensors already on ``device`` pass
     through. Bytes are copied, never converted: the result is bitwise the input.
 ``pin_batch(batch) -> batch``
-    Every pageable CPU storage copied once into torch's caching host allocator (page-locked),
-    views rebuilt; storages already pinned pass through. The fallback for a Python
+    Every pageable CPU storage copied once into one pinned slab from torch's caching host
+    allocator, views rebuilt; storages already pinned pass through. The fallback for a Python
     ``collate_fn`` (the native collate pins in place, ``plane_item_pass(..., pin=True)``).
-``DevicePrefetcher(batches, device, depth=1, stream=None)``
-    Iterates ``batches`` and yields them on ``device``: batch k+1's copy (``to_device`` on a
-    side stream) is issued before batch k is yielded, so the H2D overlaps the consumer's work on
-    batch k. On hand-off the current stream waits on the copy's event and every device storage
+``DevicePrefetcher(batches, device, depth=2, stream=None)``
+    Iterates ``batches`` and yields them on ``device``: the copies of the next ``depth``
+    batches (``to_device`` on a side stream) are issued before batch k is yielded, so the H2D
+    overlaps the consumer's work on batch k and absorbs loader jitter up to ``depth`` batches.
+    ``depth`` is an int >= 1 (anything else raises) and is readable back as ``.depth``; each
+    batch in flight holds its device copy, so device memory grows by ``depth`` batches. On hand-off the current stream waits on the copy's event and every device storage
     is ``record_stream``-ed on it, so the allocator never reuses it early.
 ``device_storages(batch) -> list[Tensor]``
     One tensor per distinct storage of ``batch`` (what to ``record_stream`` or to count bytes).
@@ -41,9 +45,9 @@ import torch
 
 __all__ = ["DevicePrefetcher", "device_storages", "pin_batch", "to_device"]
 
-#: Span starts are rounded down to this, so every itemsize divides a rebuilt view's offset and a
-#: view keeps its alignment modulo 64 bytes on the copy.
-_ALIGN = 64
+#: Span starts are rounded down to this (the native slab's alignment), so every itemsize divides
+#: a rebuilt view's offset and a view keeps its alignment modulo 256 bytes on the copy.
+_ALIGN = 256
 
 
 def _leaves(obj: Any, out: list[torch.Tensor]) -> None:
@@ -91,11 +95,12 @@ def _span(x: torch.Tensor) -> tuple[int, int]:
 def _remap(
     batch: Any,
     wanted: Callable[[torch.Tensor], bool],
-    copy: Callable[[torch.Tensor], torch.Tensor],
+    copy: Callable[[list[torch.Tensor]], list[torch.Tensor]],
     single: Callable[[torch.Tensor], torch.Tensor],
 ) -> Any:
-    """``batch`` with each storage of a wanted tensor copied once by ``copy`` (a uint8 span ->
-    a uint8 copy) and its views rebuilt over the copy; ``single`` moves one uncarried tensor."""
+    """``batch`` with each storage of a wanted tensor copied once by ``copy`` (the uint8 spans
+    -> one uint8 copy of each, at a 64-byte-aligned offset) and its views rebuilt over the copy;
+    ``single`` moves one uncarried tensor."""
     leaves: list[torch.Tensor] = []
     _leaves(batch, leaves)
     groups: dict[tuple[int, str], list[torch.Tensor]] = {}
@@ -109,6 +114,7 @@ def _remap(
         st = x.untyped_storage()
         groups.setdefault((st.data_ptr(), str(x.device)), []).append(x)
         new[id(x)] = x  # placeholder: claimed once, rebuilt below
+    plans, srcs = [], []
     for members in groups.values():
         spans = [_span(x) for x in members]
         lo = min(s[0] for s in spans) // _ALIGN * _ALIGN
@@ -116,12 +122,26 @@ def _remap(
         # Storages over one address may differ in length (two views of one numpy array).
         st = max((x.untyped_storage() for x in members), key=lambda s: s.nbytes())
         src = torch.empty(0, dtype=torch.uint8, device=members[0].device)
-        src.set_(st, lo, (hi - lo,), (1,))
-        dst = copy(src).untyped_storage()
+        srcs.append(src.set_(st, lo, (hi - lo,), (1,)))
+        plans.append((members, spans, lo))
+    for (members, spans, lo), dst in zip(plans, copy(srcs) if srcs else [], strict=True):
+        base, storage = dst.storage_offset(), dst.untyped_storage()
         for x, (a, _) in zip(members, spans, strict=True):
             v = torch.empty(0, dtype=x.dtype, device=dst.device)
-            new[id(x)] = v.set_(dst, (a - lo) // x.element_size(), x.shape, x.stride())
+            off = (base + a - lo) // x.element_size()
+            new[id(x)] = v.set_(storage, off, x.shape, x.stride())
     return _rebuild(batch, new)
+
+
+def _packed(srcs: list[torch.Tensor], **empty_kw: Any) -> tuple[torch.Tensor, list[torch.Tensor]]:
+    """One uint8 buffer holding every span of ``srcs`` at ``_ALIGN``-aligned offsets, and the
+    span-sized region of it each one is copied into."""
+    offs, total = [], 0
+    for s in srcs:
+        offs.append(total)
+        total += -(-s.numel() // _ALIGN) * _ALIGN
+    buf = torch.empty(total, dtype=torch.uint8, **empty_kw)
+    return buf, [buf[o : o + s.numel()] for o, s in zip(offs, srcs, strict=True)]
 
 
 def to_device(
@@ -138,9 +158,9 @@ def to_device(
     def wanted(x: torch.Tensor) -> bool:
         return x.device != device
 
-    def copy(src: torch.Tensor) -> torch.Tensor:
-        dst = torch.empty(src.shape, dtype=torch.uint8, device=device)
-        return dst.copy_(src, non_blocking=non_blocking)
+    def copy(srcs: list[torch.Tensor]) -> list[torch.Tensor]:
+        _, dsts = _packed(srcs, device=device)  # one device allocation per batch
+        return [d.copy_(s, non_blocking=non_blocking) for d, s in zip(dsts, srcs, strict=True)]
 
     def single(x: torch.Tensor) -> torch.Tensor:
         return x.to(device, non_blocking=non_blocking)
@@ -157,8 +177,9 @@ def pin_batch(batch: Any) -> Any:
     def wanted(x: torch.Tensor) -> bool:
         return x.device.type == "cpu" and not x.is_pinned()
 
-    def copy(src: torch.Tensor) -> torch.Tensor:
-        return torch.empty(src.shape, dtype=torch.uint8, pin_memory=True).copy_(src)
+    def copy(srcs: list[torch.Tensor]) -> list[torch.Tensor]:
+        _, dsts = _packed(srcs, pin_memory=True)  # one pinned slab per batch
+        return [d.copy_(s) for d, s in zip(dsts, srcs, strict=True)]
 
     return _remap(batch, wanted, copy, lambda x: x.pin_memory())
 
@@ -181,11 +202,11 @@ class DevicePrefetcher:
         self,
         batches: Iterable[Any],
         device: torch.device | str | int,
-        depth: int = 1,
+        depth: int = 2,
         stream: torch.cuda.Stream | None = None,
     ) -> None:
-        if depth < 1:
-            raise ValueError(f"depth={depth}: at least one batch must be in flight")
+        if isinstance(depth, bool) or not isinstance(depth, int) or depth < 1:
+            raise ValueError(f"depth={depth!r}: an int >= 1 (batches in flight) is required")
         self.batches, self.depth = batches, depth
         self.device = torch.device(device)
         if self.device.type != "cuda":

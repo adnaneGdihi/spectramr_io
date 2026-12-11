@@ -4,6 +4,7 @@
 use super::super::super::transforms::stage::StageCtx;
 use super::chain::{PyHost, warn};
 use super::collate::collate;
+use super::slab::Dest;
 use pyo3::prelude::*;
 
 /// One sample between its lift and the batch's finish.
@@ -15,11 +16,11 @@ pub enum Host<'a> {
 }
 
 /// The default collate: the lifted subjects' arrays are stacked without a hand-back, straight
-/// into page-locked memory with `pin`.
+/// into `dest`.
 pub fn native<'py>(
     py: Python<'py>,
     hosts: &mut [Host<'_>],
-    pin: bool,
+    dest: &Dest<'py>,
 ) -> PyResult<Bound<'py, PyAny>> {
     for h in hosts.iter_mut() {
         if let Host::Chain(_, ctx) = h {
@@ -43,7 +44,7 @@ pub fn native<'py>(
         }
     }
     let lifted = (lifted.len() == subjects.len()).then_some(&lifted[..]);
-    collate(py, &subjects, lifted, pin).map(|b| b.into_any())
+    collate(py, &subjects, lifted, dest).map(|b| b.into_any())
 }
 
 /// The samples a Python collate receives: each chain handed back into its subject.

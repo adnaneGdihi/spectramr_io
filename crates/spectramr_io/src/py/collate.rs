@@ -152,12 +152,12 @@ pub fn shape_tuple<'py>(py: Python<'py>, s: &[usize]) -> PyResult<Bound<'py, PyT
 }
 
 /// `torch.stack(tensors)` with the GIL released, into `out["out"]` when given, else a new
-/// uninitialised tensor the stack fills (page-locked with `pin`).
+/// uninitialised tensor in `dest` the stack fills.
 pub fn stack_tensors<'py>(
     tensors: &[Bound<'py, PyAny>],
     out: Option<&Bound<'py, PyDict>>,
     threads: Option<usize>,
-    pin: bool,
+    dest: &super::classes::slab::Dest<'py>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let Some(first) = tensors.first() else {
         return Err(PyValueError::new_err(
@@ -172,7 +172,7 @@ pub fn stack_tensors<'py>(
     let items = src.bytes();
     let write = |dst: &mut [u8]| super::super::kernels::math::stack::stack_threads(&items, dst, t);
     if out.is_none() {
-        return alloc_empty(first.py(), &src.dtype, &shape, pin, write);
+        return alloc_empty(first.py(), &src.dtype, &shape, dest, write);
     }
     emit(first.py(), out, "out", &src.dtype, &shape, &[&src], write)
 }
@@ -187,7 +187,12 @@ fn collate_stack_into<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let d = PyDict::new(out.py());
     d.set_item("out", &out)?;
-    stack_tensors(&tensors, Some(&d), threads, false)
+    stack_tensors(
+        &tensors,
+        Some(&d),
+        threads,
+        &super::classes::slab::Dest::new(false),
+    )
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

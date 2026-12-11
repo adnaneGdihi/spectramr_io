@@ -21,10 +21,12 @@
 
 use super::super::super::core::error::Error;
 use super::super::super::sample::subject::Subject;
+use super::super::collate::stack_tensors;
 use super::super::plane::err;
 use super::image::ImageCore;
 use super::link_watch;
 use super::loader::{plane_stack, stack_new};
+use super::slab::Dest;
 use super::tensor::torch;
 use numpy::{PyArrayMethods, PyUntypedArray};
 use pyo3::prelude::*;
@@ -38,7 +40,7 @@ fn image_with<'py>(
     py: Python<'py>,
     column: &[Bound<'py, PyAny>],
     data: Bound<'py, PyAny>,
-    pin: bool,
+    dest: &Dest<'py>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let out = PyDict::new(py);
     for k in column[0].cast::<PyDict>()?.keys() {
@@ -50,21 +52,21 @@ fn image_with<'py>(
             .iter()
             .map(|v| v.get_item(&k))
             .collect::<PyResult<Vec<_>>>()?;
-        out.set_item(&k, stack_values(py, c, pin)?)?;
+        out.set_item(&k, stack_values(py, c, dest)?)?;
     }
     Ok(out.into_any())
 }
 
-/// `_stack`: the batch value of one field across the samples. With `pin` every tensor of it is
-/// page-locked (as torch's `pin_memory` leaves a batch); numpy values stay pageable numpy.
+/// `_stack`: the batch value of one field across the samples, its tensors in `dest` (pinned, as
+/// torch's `pin_memory` leaves a batch, when `dest` pins); numpy values stay pageable numpy.
 pub fn stack_values<'py>(
     py: Python<'py>,
     values: Vec<Bound<'py, PyAny>>,
-    pin: bool,
+    dest: &Dest<'py>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let first = &values[0];
     if first.is_instance(&torch(py)?.getattr("Tensor")?)? {
-        return plane_stack(values, pin);
+        return stack_tensors(&values, None, None, dest);
     }
     if first.cast::<PyUntypedArray>().is_ok() {
         let np = py.import("numpy")?;
@@ -82,7 +84,7 @@ pub fn stack_values<'py>(
                 .iter()
                 .map(|v| v.get_item(&key))
                 .collect::<PyResult<Vec<_>>>()?;
-            out.set_item(&key, stack_values(py, column, pin)?)?;
+            out.set_item(&key, stack_values(py, column, dest)?)?;
         }
         return Ok(out.into_any());
     }
@@ -92,11 +94,7 @@ pub fn stack_values<'py>(
         || first.is_instance_of::<PyBool>()
     {
         let t = torch(py)?.call_method1("tensor", (list,))?;
-        return if pin {
-            t.call_method0("pin_memory")
-        } else {
-            Ok(t)
-        };
+        return dest.adopt(py, t);
     }
     Ok(list.into_any())
 }
@@ -106,7 +104,7 @@ fn stacked_data<'py>(
     py: Python<'py>,
     items: &[&Subject<'static>],
     key: &str,
-    pin: bool,
+    dest: &Dest<'py>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let arrays = items
         .iter()
@@ -117,7 +115,7 @@ fn stacked_data<'py>(
     let shapes: Vec<Vec<usize>> = arrays.iter().map(|a| a.shape().to_vec()).collect();
     let bytes: Vec<&[u8]> = arrays.iter().map(|a| a.bytes()).collect();
     let dtype = torch(py)?.getattr(arrays[0].dtype().name())?;
-    stack_new(py, &dtype, &names, &shapes, &bytes, pin)
+    stack_new(py, &dtype, &names, &shapes, &bytes, dest)
 }
 
 fn stacked_affines<'py>(
@@ -135,13 +133,13 @@ fn stacked_affines<'py>(
 }
 
 /// The batch of `subjects`; with `lifted` (one per subject), images' data and affine are those.
-/// With `pin`, each distinct tensor buffer is written once into page-locked memory, so a linked
-/// group stays one pinned storage.
+/// Each distinct tensor buffer is written once into `dest` (pageable, pinned, or the batch's
+/// pinned slab), so a linked group stays one buffer.
 pub fn collate<'py>(
     py: Python<'py>,
     subjects: &[Bound<'py, PyAny>],
     lifted: Option<&[&Subject<'static>]>,
-    pin: bool,
+    dest: &Dest<'py>,
 ) -> PyResult<Bound<'py, PyDict>> {
     subjects.iter().try_for_each(link_watch::check)?;
     let copier = py.import("copy")?;
@@ -161,11 +159,11 @@ pub fn collate<'py>(
                         .iter()
                         .map(|v| v.get_item("data"))
                         .collect::<PyResult<Vec<_>>>()?;
-                    plane_stack(data, pin)
+                    stack_tensors(&data, None, None, dest)
                 })?;
                 match grouped {
-                    Some(data) => image_with(py, &column, data, pin)?,
-                    None => stack_values(py, column, pin)?,
+                    Some(data) => image_with(py, &column, data, dest)?,
+                    None => stack_values(py, column, dest)?,
                 }
             }
             Some(items) if column[0].is_instance_of::<ImageCore>() => {
@@ -174,9 +172,9 @@ pub fn collate<'py>(
                 for ik in column[0].cast::<PyDict>()?.keys() {
                     let v = match ik.extract::<String>().ok().as_deref() {
                         Some("data") => {
-                            match aliases.data(&name, || stacked_data(py, items, &name, pin))? {
+                            match aliases.data(&name, || stacked_data(py, items, &name, dest))? {
                                 Some(data) => data,
-                                None => stacked_data(py, items, &name, pin)?,
+                                None => stacked_data(py, items, &name, dest)?,
                             }
                         }
                         Some("affine") => stacked_affines(py, items, &name)?,
@@ -190,7 +188,7 @@ pub fn collate<'py>(
                                 copier
                                     .call_method1("deepcopy", (PyList::new(py, c)?,))?
                                     .extract()?,
-                                pin,
+                                dest,
                             )?
                         }
                     };
@@ -200,7 +198,7 @@ pub fn collate<'py>(
             }
             Some(_) => {
                 let copied = copier.call_method1("deepcopy", (PyList::new(py, column)?,))?;
-                stack_values(py, copied.extract()?, pin)?
+                stack_values(py, copied.extract()?, dest)?
             }
         };
         out.set_item(&key, value)?;
@@ -208,14 +206,15 @@ pub fn collate<'py>(
     Ok(out)
 }
 
-/// `SubjectsLoader`'s default collate over Python subjects; `pin` as `collate`'s.
+/// `SubjectsLoader`'s default collate over Python subjects; with `pin`, one pinned buffer per
+/// distinct storage (the loader's pass carves them from one slab instead).
 #[pyfunction]
 #[pyo3(signature = (subjects, pin=false))]
 fn plane_collate<'py>(subjects: Vec<Bound<'py, PyAny>>, pin: bool) -> PyResult<Bound<'py, PyDict>> {
     let first = subjects.first().ok_or_else(|| {
         pyo3::exceptions::PyValueError::new_err("collate expects a non-empty list")
     })?;
-    collate(first.py(), &subjects, None, pin)
+    collate(first.py(), &subjects, None, &Dest::new(pin))
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

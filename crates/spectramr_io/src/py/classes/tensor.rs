@@ -162,29 +162,23 @@ pub fn alloc<'py>(
     Ok(t)
 }
 
-/// A new uninitialised tensor of `dtype` and `shape` from torch's allocator, every byte written
-/// by `fill` with the GIL released; `fill` must write every byte. With `pin` it comes from torch's
-/// caching host allocator (page-locked, reused without faulting, raises where CUDA is absent);
-/// without, from the CPU allocator. Both are 64-byte aligned.
+/// A new uninitialised tensor of `dtype` and `shape` in `dest` (pageable, pinned, or a view of
+/// the batch's pinned slab: `slab::Dest`), every byte written by `fill` with the GIL released;
+/// `fill` must write every byte. Never zeroed; 64-byte aligned (256 within a slab).
 pub fn alloc_empty<'py>(
     py: Python<'py>,
     dtype: &Bound<'py, PyAny>,
     shape: &[usize],
-    pin: bool,
+    dest: &super::slab::Dest<'py>,
     fill: impl FnOnce(&mut [u8]) -> Result<()> + Send,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let kw = pyo3::types::PyDict::new(py);
-    kw.set_item("dtype", dtype)?;
-    kw.set_item("pin_memory", pin)?;
-    let shape_t = pyo3::types::PyTuple::new(py, shape)?;
-    let t = torch(py)?.getattr("empty")?.call((shape_t,), Some(&kw))?;
-    let v = view(&t)?;
-    let dst: &mut [u8] = if v.nbytes == 0 {
+    let (t, ptr, nbytes) = dest.alloc(py, dtype, shape)?;
+    let dst: &mut [u8] = if nbytes == 0 {
         &mut []
     } else {
-        // SAFETY: `t` is a new contiguous CPU tensor of `v.nbytes` bytes that nothing else
-        // references until it is returned; the bound `t` keeps it alive across the fill.
-        unsafe { std::slice::from_raw_parts_mut(v.ptr as *mut u8, v.nbytes) }
+        // SAFETY: `t` is a new contiguous CPU tensor (or a slab view no other tensor overlaps) of
+        // `nbytes` bytes at `ptr`; the bound `t` keeps its storage alive across the fill.
+        unsafe { std::slice::from_raw_parts_mut(ptr as *mut u8, nbytes) }
     };
     py.detach(|| fill(dst)).map_err(err)?;
     Ok(t)
