@@ -9,7 +9,7 @@
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::{Error, Result};
 
-static STATUS: Module = Module {
+pub(crate) static STATUS: Module = Module {
     name: "status.cu",
     source: include_str!("status.cu"),
     kernels: &["st_fold"],
