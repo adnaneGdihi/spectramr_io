@@ -103,7 +103,9 @@ def _assert_same_structure(got, ref) -> None:
 
 def test_remap_keeps_one_storage_per_group_and_every_view():
     batch = _aliased()
-    got = transfer._remap(batch, lambda x: True, lambda s: s.clone(), lambda x: x.clone())
+    got = transfer._remap(
+        batch, lambda x: True, lambda ss: [s.clone() for s in ss], lambda x: x.clone()
+    )
     _assert_same_structure(got, batch)
     k = got["kspace"]["data"]
     assert got["input"]["data"].untyped_storage().data_ptr() == k.untyped_storage().data_ptr()
@@ -115,12 +117,12 @@ def test_an_offset_view_copies_only_its_span():
     base = torch.arange(1000.0)
     seen = []
 
-    def copy(s):
-        seen.append(s.numel())
-        return s.clone()
+    def copy(ss):
+        seen.extend(s.numel() for s in ss)
+        return [s.clone() for s in ss]
 
     got = transfer._remap({"v": base[700:710]}, lambda x: True, copy, lambda x: x)
-    assert torch.equal(got["v"], base[700:710]) and seen[0] <= 10 * 4 + 64
+    assert torch.equal(got["v"], base[700:710]) and seen[0] <= 10 * 4 + transfer._ALIGN
 
 
 @cuda
@@ -198,7 +200,9 @@ def test_the_item_pass_pins_in_the_native_collate():
     ds = plane.SubjectsDataset(subjects)
     out = {}
     for pin in (False, True):
-        live = native.plane_item_pass(ds, True, [[0, 1, 2], [3, 4, 5]], 0, 5, None, 2, 2, pin=pin)
+        # One thread: batch 2 starts after batch 1 has sized the slab (with N workers, the
+        # first N batches start before any size is known and are pinned per buffer).
+        live = native.plane_item_pass(ds, True, [[0, 1, 2], [3, 4, 5]], 0, 5, None, 0, 1, pin=pin)
         out[pin] = list(live)
     for a, b in zip(out[False], out[True], strict=True):
         for k in ("a", "b"):
