@@ -51,7 +51,7 @@ pub(super) fn bias_gain(
         cx.extend(xs.iter().map(|&x| (fx * PI * x + px).cos()));
         cy.extend(ys.iter().map(|&y| (fy * PI * y + py).cos()));
     }
-    field_mul(ctx, buf, |line, row| {
+    field_mul(ctx, None, buf, |line, row| {
         let (cx, cy) = (&cx[line / h * w..], cy[line]);
         for (f, &c) in row.iter_mut().zip(cx) {
             *f = gain(c, cy);
