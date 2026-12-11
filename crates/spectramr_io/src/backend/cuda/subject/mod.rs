@@ -170,7 +170,7 @@ type Bytes = fn(&Plan, &Call, &SizeCtx) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 21] = [
+const OPS: [(&str, Bytes, Run); 22] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -200,6 +200,7 @@ const OPS: [(&str, Bytes, Run); 21] = [
         coils::compress::bytes,
         coils::compress::run,
     ),
+    ("CoilCombineTransform", coils::combine::bytes, coils::combine::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its

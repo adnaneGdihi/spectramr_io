@@ -4,6 +4,7 @@
 //! `eigh_top.cu`) ports `kernels::linalg` statement for statement in float64, so a device item
 //! gives the host's bits.
 
+pub(super) mod combine;
 pub(super) mod compress;
 pub(super) mod noise_power;
 pub(super) mod whiten;
@@ -23,6 +24,7 @@ static MODULE: Module = Module {
         include_str!("noise_power.cu"),
         include_str!("whiten.cu"),
         include_str!("compress.cu"),
+        include_str!("combine.cu"),
     ),
     kernels: &[
         "np_power_c8",
@@ -43,6 +45,10 @@ static MODULE: Module = Module {
         "cc_basis",
         "cc_mix_f4",
         "cc_mix_f8",
+        "cb_gather",
+        "cb_combine",
+        "cb_rss_image",
+        "cb_scatter",
     ],
 };
 
