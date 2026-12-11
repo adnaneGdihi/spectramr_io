@@ -167,7 +167,7 @@ HOST_FIELDS = {
 
 
 # Entries a case hands the host as label maps rather than scalar images.
-LABELS = {"_ResampleToReferenceTransform": {"seg"}}
+LABELS = {"_ResampleToReferenceTransform": {"seg"}, "SmartGeometricStandardization": {"mri"}}
 
 
 def _subject(entries, arrays, k, name, stamps=None):

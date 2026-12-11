@@ -72,9 +72,9 @@ pub(super) fn area_source<T: Lerp>(scale: T, i: usize, align_corners: bool) -> T
 }
 
 /// One output index's `(i0, i1, λ0, λ1)` along an axis.
-type Tap<T> = (usize, usize, T, T);
+pub type Tap<T> = (usize, usize, T, T);
 
-fn linear_taps<T: Lerp>(n_in: usize, n_out: usize, align_corners: bool) -> Vec<Tap<T>> {
+pub fn linear_taps<T: Lerp>(n_in: usize, n_out: usize, align_corners: bool) -> Vec<Tap<T>> {
     let scale = area_scale::<T>(n_in, n_out, align_corners);
     let last = n_in as i64 - 1;
     (0..n_out)

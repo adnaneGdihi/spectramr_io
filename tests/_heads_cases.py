@@ -90,6 +90,11 @@ def cases(shell):
             {"smoothness": 2.0, "kernel_size": 4, "foreground_fraction": 0.1, "image_key": "input",
              "store_bias_key": "bias"},
             lambda: {"input": _x((2, 11, 13, 1)).abs()}),
+        "SmartGeometricStandardization": built(
+            "SmartGeometricStandardization", {"target_shape": [12, 20, 1]},
+            lambda: {"input": _nf(_x((2, 16, 16, 2))), "target": _x((1, 9, 23, 1), torch.complex64),
+                     "mri": (_x((1, 10, 10, 1)) > 0).to(torch.uint8),
+                     "sensitivity_complex": _x((2, 70, 70, 1), torch.complex128)}),
         "PhysicsSynchronization": built("PhysicsSynchronization", {"source_key": "input", "kspace_key": "k"},
                                         lambda: {"input": _nf(_x((2, 8, 6, 3)))}),
         "ScoutAcquisitionTransform": built("ScoutAcquisitionTransform", {
@@ -175,7 +180,8 @@ STAMPS = {
 }
 
 BITWISE = {"ConcatRole", "ContrastViews", "FederatedPair", "RepetitionLayout",
-           "RefuseSpatialAugmentationOfPaddedSlice", "BundleMultiEcho", "ScoutAcquisitionTransform"}  # fmt: skip
+           "RefuseSpatialAugmentationOfPaddedSlice", "BundleMultiEcho", "ScoutAcquisitionTransform",
+           "SmartGeometricStandardization"}  # fmt: skip
 
 # Ulps of float32 the device may differ by (its float64 atan2 is CUDA's, rounded once).
 TOLERANCE = {"PhaseResidualTransform": 1, "RepetitionAverage": 1, "RepetitionTarget": 1,

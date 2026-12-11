@@ -29,6 +29,7 @@ mod rep_nex;
 mod rep_shift;
 mod resample_ref;
 mod scale;
+mod smart;
 mod truncation;
 
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
@@ -62,7 +63,8 @@ static MODULE: Module = Module {
         include_str!("fft_heads.cu"),
         include_str!("b0.cu"),
         include_str!("marker.cu"),
-        include_str!("homomorphic.cu")
+        include_str!("homomorphic.cu"),
+        include_str!("smart.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -264,6 +266,13 @@ static MODULE: Module = Module {
         "hb_ratio",
         "hb_centre",
         "hb_cor_out",
+        "sg_gather_1",
+        "sg_gather_2",
+        "sg_gather_4",
+        "sg_gather_8",
+        "sg_gather_16",
+        "sg_bil_f",
+        "sg_bil_d",
     ],
 };
 
@@ -292,7 +301,7 @@ type Bytes = fn(&Plan, &Call, &SizeCtx) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 37] = [
+const OPS: [(&str, Bytes, Run); 38] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -354,6 +363,7 @@ const OPS: [(&str, Bytes, Run); 37] = [
         homomorphic::bytes,
         homomorphic::run,
     ),
+    ("SmartGeometricStandardization", smart::bytes, smart::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its
