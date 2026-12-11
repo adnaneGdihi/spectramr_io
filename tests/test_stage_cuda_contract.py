@@ -159,6 +159,9 @@ CASES = {
         lambda: _project().MRFSpiralTrajectorySimulation(schedule="golden_angle", n_timepoints=20,
                                                          seed=3, frames_per_input=6),
         {"input": _x((2, 16, 16, 1))}),
+    "SliceProfileTransform": _real(
+        lambda: _project().SliceProfileTransform(slice_thickness_mm=2.0, decimate=True),
+        {"input": _x((2, 6, 5, 7)), "target": _x((2, 6, 5, 7), seed=1)}),
 }  # fmt: skip
 
 

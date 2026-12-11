@@ -1,13 +1,12 @@
 //! `SliceProfileTransform` on the device: each present key's `(B, C, X, Y, Z)` float32/float64
 //! image is correlated along `z_axis` with the item's profile (`project::slice_profile::
-//! profile_kernel`, built on the host from the item's `spacing` and rounded to float32 as the
+//! profile_kernel`, built on the host from the item's z spacing and rounded to float32 as the
 //! host's), in float64 in the host's tap order (`kernels::conv::correlate1d_threads`, symmetric,
 //! antisymmetric or general loop), rounded once to float32, and with `decimate` every `r`-th plane
 //! repeated back to the axis length. Bitwise with the host. `slice_profile_ratio` and
 //! `slice_profile_z_axis` are stamped per item.
 //!
-//! Geometry: the z spacing comes from the item's `spacing` `(W, H, D)` mm in `meta` (the device
-//! batch carries no affine); a call without it raises by name.
+//! Geometry: the z spacing comes from each key's `<key>.affine` (`geometry::spacing`, the host's).
 //! Tables: per item the `K` float64 taps, then per item `(sym, r, rep)` as int32.
 //! Params: `[K, s1, axis]`.
 
@@ -44,12 +43,7 @@ fn item(
     k: usize,
     n: usize,
 ) -> Result<(Vec<f64>, [i32; 3])> {
-    let sp = spacing(call, k)?.ok_or_else(|| {
-        Error::Unsupported(format!(
-            "{NAME} reads the z spacing, and the device batch carries no affine; pass each item's \
-             spacing in meta"
-        ))
-    })?;
+    let sp = spacing(call, k, key)?;
     let i = st.z_axis - 1;
     let z = usize::try_from(if i < 0 { 3 + i } else { i })
         .ok()

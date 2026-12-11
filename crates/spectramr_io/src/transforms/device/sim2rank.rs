@@ -5,19 +5,18 @@
 //! and `slice_index`, so they are bitwise the host's; they are planned here from host values and
 //! never read from the device.
 //!
-//! Geometry: `voxel_mm` comes from the item's `spacing` `(W, H, D)` mm in `meta` (the device batch
-//! carries no affine). An op that reads `voxel_mm` with no `spacing` given raises by name; any
-//! other op takes the host's identity-affine spacing when none is given. Data checks as status: a
+//! Geometry: `voxel_mm` comes from the item's `input.affine` (`geometry::spacing`, the host's
+//! function); an item without one raises. Data checks as status: a
 //! negative float32 input (code [`NEGATIVE`]), and a degradation op's own codes shifted by
 //! [`OP_BASE`]. Params: `[pe_w, θ_0, master_0, θ_1, master_1, ...]`.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
-use super::super::super::core::meta::Meta;
 use super::super::super::degrade::{self, Inputs};
+use super::super::super::sample::geometry;
 use super::super::project::sim2rank::{Sim2Rank, fresh, geometry_of};
 use super::super::stage::StageCtx;
-use super::{Call, Plan, build, input, meta, same_as};
+use super::{Call, Plan, build, host_affine, input, meta, same_as};
 
 pub const NEGATIVE: i32 = 1;
 /// A degradation op's status code `c` is reported as `OP_BASE + c`.
@@ -68,39 +67,20 @@ pub(crate) fn stage(call: &Call) -> Result<Sim2Rank> {
     Ok(f)
 }
 
-/// Item `k`'s `(W, H, D)` spacing from `meta`, `None` when not given.
-pub(crate) fn spacing(call: &Call, k: usize) -> Result<Option<[f64; 3]>> {
-    let v: Vec<f64> = match meta(call, k, "spacing") {
-        None | Some(Meta::None) => return Ok(None),
-        Some(Meta::Floats { values, .. }) => values.clone(),
-        Some(Meta::List(l) | Meta::Tuple(l)) => l
-            .iter()
-            .map(|m| match m {
-                Meta::Float(f) => Ok(*f),
-                Meta::Int(i) => Ok(*i as f64),
-                _ => Err(Error::Type("spacing holds a non-number".into())),
-            })
-            .collect::<Result<_>>()?,
-        Some(m) => return Err(Error::Type(format!("spacing must be 3 numbers, got {m:?}"))),
-    };
-    <[f64; 3]>::try_from(v.as_slice())
-        .map(Some)
-        .map_err(|_| Error::Value(format!("spacing must be 3 numbers, got {v:?}")))
+/// Item `k`'s spacing of `key`, from its affine as the host's `geometry::spacing` (bitwise).
+pub(crate) fn spacing(call: &Call, k: usize, key: &str) -> Result<[f64; 3]> {
+    let a = host_affine(call, k, key)?.ok_or_else(|| {
+        Error::Value(format!(
+            "{}: item {k} has no {key}.affine (the host image always has one)",
+            call.name
+        ))
+    })?;
+    Ok(geometry::spacing(&a))
 }
 
 /// Item `k`'s degradation inputs (`voxel_mm`), as the host's `geometry`.
 pub(crate) fn inputs(call: &Call, st: &Sim2Rank, k: usize) -> Result<Inputs> {
-    match spacing(call, k)? {
-        Some(s) => geometry_of(st, s),
-        None if degrade::reads_input(st.source, &st.axis, "voxel_mm")? => {
-            Err(Error::Unsupported(format!(
-                "{}: {} reads voxel_mm, and the device batch carries no affine; pass each item's \
-                 spacing (W, H, D) mm in meta",
-                call.name, st.axis
-            )))
-        }
-        None => geometry_of(st, [1.0; 3]),
-    }
+    geometry_of(st, spacing(call, k, "input")?)
 }
 
 pub fn describe(call: &Call) -> Result<Plan> {

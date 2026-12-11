@@ -48,9 +48,18 @@ def _host(stage, entries, ids, image_keys, seed=13):
     return out
 
 
-def _device(name, stage, entries, ids):
-    batch = {k: v.cuda() for k, v in entries.items()} | {"file_id": list(ids)}
-    return gpu_stage.stage(name, batch, stage._plane_options())
+def _image(v):
+    eye = torch.eye(4, dtype=torch.float64).expand(v.shape[0], 4, 4).clone()
+    return {"data": v.cuda(), "affine": eye, "type": ["intensity"] * v.shape[0]}
+
+
+def _device(name, stage, entries, ids, check=True):
+    batch = {k: _image(v) for k, v in entries.items()} | {"file_id": list(ids)}
+    res = gpu_stage.stage(name, batch, stage._plane_options())
+    if not check:
+        return res
+    out = dict(res.check())
+    return {k: v["data"] if isinstance(v, dict) and "data" in v else v for k, v in out.items()}
 
 
 def _close(got, want, what):
@@ -88,7 +97,7 @@ def test_sim2rank_matches_the_host(axis, kwargs, dtype, b):
     if dtype == torch.float32:
         x = x.abs()
     host = _host(stage, {"input": x}, ids, {"input"})
-    dev = _device("Sim2RankDegradationTransform", stage, {"input": x}, ids).check()
+    dev = _device("Sim2RankDegradationTransform", stage, {"input": x}, ids)
     for k in range(b):
         _close(dev["input"][k], host[k]["input"].data, f"{axis} item {k}")
 
@@ -98,7 +107,7 @@ def test_sim2rank_non_finite_positions():
     ids = ["n0", "n1"]
     x = _x((2, 16, 12, 1), 2, torch.complex64, special=True)
     host = _host(stage, {"input": x}, ids, {"input"})
-    dev = _device("Sim2RankDegradationTransform", stage, {"input": x}, ids).check()
+    dev = _device("Sim2RankDegradationTransform", stage, {"input": x}, ids)
     for k in range(2):
         _close(dev["input"][k], host[k]["input"].data, f"non-finite item {k}")
 
@@ -106,7 +115,7 @@ def test_sim2rank_non_finite_positions():
 def test_sim2rank_negative_input_raises_the_host_message():
     stage = P.Sim2RankDegradationTransform(axis="gibbs", theta=0.5, phase_encode_axis=-1)
     x = _x((1, 8, 8, 1), 2)
-    res = _device("Sim2RankDegradationTransform", stage, {"input": x}, ["a", "b"])
+    res = _device("Sim2RankDegradationTransform", stage, {"input": x}, ["a", "b"], check=False)
     with pytest.raises(ValueError, match="negative values"):
         res.check()
 
@@ -139,7 +148,7 @@ def test_digital_twin_matches_the_host(chain, b):
     ids = [f"t{k}" for k in range(b)]
     k = _x((4, 16, 12, 2), b)
     host = _host(stage, {"kspace": k}, ids, {"kspace"})
-    dev = _device("DigitalTwinDegradation", stage, {"kspace": k}, ids).check()
+    dev = _device("DigitalTwinDegradation", stage, {"kspace": k}, ids)
     for j in range(b):
         _close(dev["input"][j], host[j]["input"].data, f"{chain} item {j}")
         assert torch.equal(dev["target"][j].cpu(), host[j]["target"].data)

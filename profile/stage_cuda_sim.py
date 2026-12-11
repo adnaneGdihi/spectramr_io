@@ -94,8 +94,11 @@ def main() -> None:
                 x, ids = v.to(device), [f"p{k}" for k in range(b)]
                 o, params = st._plane_options(), f"B={b} {shape} {v.dtype}"
 
-                def fn(x=x, o=o, ids=ids, stage_name=stage_name, key=key):
-                    return gpu_stage.stage(stage_name, {key: x, "file_id": ids}, o)
+                eye = torch.eye(4, dtype=torch.float64).expand(b, 4, 4).clone()
+                img = {"data": x, "affine": eye}
+
+                def fn(img=img, o=o, ids=ids, stage_name=stage_name, key=key):
+                    return gpu_stage.stage(stage_name, {key: img, "file_id": ids}, o)
 
                 rec.add(f"{name}/cuda r{rnd}", params,
                         bench(fn, on_cuda=True, warmup=3, reps=args.reps, items=b))

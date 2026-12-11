@@ -59,9 +59,10 @@ def _run(name, stage, x, ids, seeds=None):
     for k, fid in enumerate(ids):
         with T.draw_scope(fid, pass_index=0, seed=SEED):
             host.append(stage(T.Subject(input=T.ScalarImage(tensor=x[k].clone()), file_id=fid)))
-    batch = {"input": x.cuda(), "file_id": list(ids)}
+    eye = torch.eye(4, dtype=torch.float64).expand(len(ids), 4, 4).clone()
+    batch = {"input": {"data": x.cuda(), "affine": eye}, "file_id": list(ids)}
     dev = dict(gpu_stage.stage(name, batch, stage._plane_options(), seeds=seeds).check())
-    return host, dev
+    return host, {k: v["data"] if isinstance(v, dict) and "data" in v else v for k, v in dev.items()}
 
 
 NC = "NonCartesianSimulationTransform"
