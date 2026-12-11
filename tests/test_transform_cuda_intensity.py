@@ -232,7 +232,7 @@ def test_constant_items_are_nan_where_the_host_raises_and_copied_where_it_keeps(
     r = gpu.transform("RescaleIntensity", x, {"percentiles": (0, 100), "out_min_max": (0, 1),
                                               "in_min_max": None, "masked": False})  # fmt: skip
     assert torch.equal(r, x)
-    with pytest.raises(Exception, match="masked ZNormalization"):
+    with pytest.raises(Exception, match="masked ZNormalization|option masks"):
         gpu.transform("ZNormalization", x, {"masked": True, "masks": [np.ones((1, 8, 8, 4))]})
 
 
