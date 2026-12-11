@@ -16,9 +16,9 @@
 //!   the parked guard, so a child never inherits a held lock or the parent's handles and blocks.
 //!   Only when registering the handlers failed does each call compare the pid instead.
 //!
-//! Eviction follows the configured policy (`read_cache_tier::policy`, Belady by default, which
-//! without a loader schedule is exactly LRU); the item tier and the schedules live in
-//! `read_cache_tier`, under this same lock and fork reset.
+//! Blocks are evicted least recently used first. The item tier, its schedules and its eviction
+//! policy (`read_cache_tier::item_policy`) live in `read_cache_tier`, under this same lock and
+//! fork reset.
 //!
 //! Equivalence: bitwise against the uncached read, cold and warm, for every HDF5 layout and NIfTI
 //! fixture of the reader tests (native/tests/test_read_cache.py). One exception: a compressed

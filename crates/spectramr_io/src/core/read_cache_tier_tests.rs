@@ -1,8 +1,8 @@
-//! Belady and LRU eviction of both tiers on planted schedules, byte accounting, staleness.
+//! Belady and LRU eviction of the item tier on planted schedules, byte accounting, staleness.
 
 use super::read_cache_items::{Files, Found, Items, Value};
 use super::read_cache_plan::{BELADY_WINDOW, Plan, Policy, belady_victims, rank};
-use super::read_cache_store::{BlockKey, FileId, Inner};
+use super::read_cache_store::FileId;
 use std::sync::Arc;
 
 const IX: u128 = 7;
@@ -15,10 +15,6 @@ fn id(ino: u64) -> FileId {
         mtime_ns: 0,
         ctime_ns: 0,
     }
-}
-
-fn chunk(addr: u64) -> BlockKey {
-    BlockKey::H5Chunk(id(1), Arc::from("/kspace"), addr)
 }
 
 fn val(v: u8) -> Value {
@@ -114,31 +110,6 @@ fn cyclic_order_beats_lru_and_bypasses_the_furthest() {
     }
     assert_eq!(hits[0], 0, "LRU thrashes on a cycle longer than its budget");
     assert!(hits[1] >= 3, "Belady hits {}", hits[1]);
-}
-
-#[test]
-fn block_tier_belady_keeps_the_block_its_items_read_next() {
-    let mut i = Inner::new();
-    i.plan.schedule(IX, &[0, 1, 2, 0]);
-    for a in 0..3u32 {
-        i.note_user(&chunk(u64::from(a)), (IX, a));
-    }
-    i.plan.advance(IX, 3);
-    for a in 0..3u64 {
-        i.insert(
-            chunk(a),
-            Arc::new(vec![a as u8; 100]),
-            250,
-            Policy::Belady,
-            None,
-        );
-    }
-    assert!(i.bytes <= 250);
-    assert!(
-        i.touch(&chunk(0)).is_some(),
-        "block 0 is read next and stays"
-    );
-    assert_eq!(i.stats.inserts + i.stats.bypassed, 3);
 }
 
 #[test]

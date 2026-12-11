@@ -1,7 +1,7 @@
 //! The reader cache's knowledge of the future: per dataset index, the item order the running loader
 //! pass will read (this pass, then the next when it is known) and a cursor at the batch being
-//! served; and, per cached block, the items that read it. From those, the next use of an item or a
-//! block, which Belady eviction compares. No locking here; `read_cache` owns the one lock.
+//! served. From those, the next use of an item, which the item tier's Belady eviction compares; the
+//! block tier is least recently used. No locking here; `read_cache` owns the one lock.
 //!
 //! The plan decides only which entries stay resident, never a value: a wrong or missing schedule
 //! costs hits, nothing else. An entry with no known next use is the furthest of all; ties (all
@@ -62,19 +62,15 @@ impl Schedule {
         Schedule { at, cursor: 0 }
     }
 
-    /// The position of item `i`'s next read at or after the cursor; `None`: not read again.
-    fn next_at(&self, i: u32) -> Option<u32> {
-        let ps = self.at.get(&i)?;
-        ps.get(ps.partition_point(|&p| p < self.cursor)).copied()
-    }
-
     /// Positions from the cursor to item `i`'s next read; `None` when it is not read again.
     fn next(&self, i: u32) -> Option<u64> {
-        self.next_at(i).map(|p| u64::from(p - self.cursor))
+        let ps = self.at.get(&i)?;
+        let k = ps.partition_point(|&p| p < self.cursor);
+        ps.get(k).map(|&p| u64::from(p - self.cursor))
     }
 }
 
-/// Every index's schedule and every block's readers.
+/// Every index's schedule.
 #[derive(Default)]
 pub struct Plan {
     schedules: HashMap<IndexId, Schedule>,
@@ -105,23 +101,6 @@ impl Plan {
     pub fn next_item(&self, r: ItemRef) -> Option<u64> {
         self.schedules.get(&r.0)?.next(r.1)
     }
-
-    /// Index `id`'s cursor, when it has a schedule.
-    pub fn cursor(&self, id: IndexId) -> Option<u32> {
-        self.schedules.get(&id).map(|s| s.cursor)
-    }
-
-    /// The earliest position at or after the cursor where any of `users`, all items of index `id`,
-    /// is read; `None`: never in this schedule. It stays exact until the cursor passes it.
-    pub fn next_at_of(&self, id: IndexId, users: &[ItemRef]) -> Option<u32> {
-        let s = self.schedules.get(&id)?;
-        users.iter().filter_map(|r| s.next_at(r.1)).min()
-    }
-
-    /// Positions until any of `users` is read again; `None`: unknown or never.
-    pub fn next_of(&self, users: &[ItemRef]) -> Option<u64> {
-        users.iter().filter_map(|&r| self.next_item(r)).min()
-    }
 }
 
 /// The Belady rank of an entry: larger is evicted first. Unknown next use ranks above every known
@@ -131,7 +110,7 @@ pub fn rank(next: Option<u64>, tick: u64) -> (u64, u64) {
 }
 
 /// How many of the least recently used entries a Belady eviction ranks at a time. Ranking every
-/// resident per insert cost 12x the decode with ~1e5 small chunks resident (m4raw, 512 MiB).
+/// resident per insert is quadratic in the resident count.
 pub const BELADY_WINDOW: usize = 64;
 
 /// The entries Belady evicts to free `need` bytes for an entry ranked `incoming`: walk `lru`

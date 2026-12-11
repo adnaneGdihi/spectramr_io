@@ -91,7 +91,7 @@ pub fn register(
     pass: i64,
     seed: &Bound<'_, PyAny>,
 ) -> PyResult<Option<Scheduled>> {
-    if read_cache_tier::policy() != Policy::Belady {
+    if read_cache_tier::item_policy() != Policy::Belady {
         return Ok(None);
     }
     let Some(core) = dataset.getattr_opt("_core")? else {

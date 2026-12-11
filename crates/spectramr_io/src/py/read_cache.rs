@@ -13,18 +13,35 @@ fn reader_cache_configure(budget_bytes: u64) -> PyResult<()> {
     read_cache::configure(budget_bytes).map_err(|e| to_py("reader cache", e))
 }
 
-/// Set this process's item-tier budget in bytes (0 = off) and the eviction policy of both tiers
-/// (`'belady'` or `'lru'`; anything else raises). The first call wins; a different value later
-/// raises `ValueError`.
+/// Set this process's item-tier budget in bytes (0 = off) and the item tier's eviction policy
+/// (`'belady'` or `'lru'`; anything else raises). Decoded blocks are always least recently used.
+/// The first call wins; a different value later raises `ValueError`.
 #[pyfunction]
-#[pyo3(signature = (budget_bytes, policy = "belady"))]
-fn reader_cache_configure_items(budget_bytes: u64, policy: &str) -> PyResult<()> {
-    read_cache_tier::configure_items(budget_bytes, policy).map_err(|e| to_py("reader cache", e))
+#[pyo3(signature = (budget_bytes, item_policy = "belady"))]
+fn reader_cache_configure_items(budget_bytes: u64, item_policy: &str) -> PyResult<()> {
+    read_cache_tier::configure_items(budget_bytes, item_policy)
+        .map_err(|e| to_py("reader cache", e))
 }
 
-/// This process's counters: hits, misses, inserts, evictions, oversize, bypassed,
-/// stale, bytes_resident, budget_bytes; the item tier's as `item_*`, the memo slot's as `memo_*`; and
-/// `policy`.
+/// What this process's reader cache was configured with, for a run's provenance: whether it was
+/// configured, the chunk, body and memo budgets, the block eviction (`'lru'`), the item budget and
+/// `item_policy`, and the racy window in ns.
+#[pyfunction]
+fn reader_cache_provenance(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("configured", read_cache::configured())?;
+    d.set_item("chunk_budget_bytes", read_cache::chunk_budget())?;
+    d.set_item("body_budget_bytes", read_cache::budget())?;
+    d.set_item("memo_budget_bytes", read_cache::memo_budget())?;
+    d.set_item("block_eviction", "lru")?;
+    d.set_item("item_budget_bytes", read_cache_tier::item_budget())?;
+    d.set_item("item_policy", read_cache_tier::item_policy_name())?;
+    d.set_item("racy_window_ns", read_cache::RACY_NS)?;
+    Ok(d)
+}
+
+/// This process's counters: hits, misses, inserts, evictions, oversize, stale, bytes_resident,
+/// budget_bytes; the item tier's as `item_*` (with `item_policy`), the memo slot's as `memo_*`.
 #[pyfunction]
 fn reader_cache_stats(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
     let s = read_cache::stats();
@@ -35,7 +52,6 @@ fn reader_cache_stats(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
         ("inserts", s.inserts),
         ("evictions", s.evictions),
         ("oversize", s.oversize),
-        ("bypassed", s.bypassed),
         ("stale", s.stale),
         ("bytes_resident", s.bytes_resident),
         ("budget_bytes", s.budget_bytes),
@@ -71,7 +87,7 @@ fn reader_cache_stats(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
     ] {
         d.set_item(k, v)?;
     }
-    d.set_item("policy", read_cache_tier::policy_name())?;
+    d.set_item("item_policy", read_cache_tier::item_policy_name())?;
     Ok(d)
 }
 
@@ -85,6 +101,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(reader_cache_configure, m)?)?;
     m.add_function(wrap_pyfunction!(reader_cache_configure_items, m)?)?;
     m.add_function(wrap_pyfunction!(reader_cache_stats, m)?)?;
+    m.add_function(wrap_pyfunction!(reader_cache_provenance, m)?)?;
     m.add_function(wrap_pyfunction!(reader_cache_invalidate, m)?)?;
     Ok(())
 }

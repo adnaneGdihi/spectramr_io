@@ -44,10 +44,10 @@ fn code(p: Policy) -> u8 {
     }
 }
 
-/// Set this process's item budget in bytes (0 = off) and the eviction policy of both tiers. The
+/// Set this process's item budget in bytes (0 = off) and the item tier's eviction policy. The
 /// first call wins; a different value later raises, as `read_cache::configure` does.
-pub fn configure_items(budget_bytes: u64, policy: &str) -> Result<()> {
-    let p = code(Policy::parse(policy)?);
+pub fn configure_items(budget_bytes: u64, item_policy: &str) -> Result<()> {
+    let p = code(Policy::parse(item_policy)?);
     if budget_bytes == UNSET {
         return Err(Error::Value("item cache budget is out of range".into()));
     }
@@ -68,9 +68,9 @@ pub fn configure_items(budget_bytes: u64, policy: &str) -> Result<()> {
         Ok(_) => Ok(()),
         Err(cur) if cur == p => Ok(()),
         Err(_) => Err(Error::Value(format!(
-            "reader cache policy of pid {pid} is already {:?}; it cannot change to {policy:?} \
+            "item cache policy of pid {pid} is already {:?}; it cannot change to {item_policy:?} \
              within a process",
-            policy_name()
+            item_policy_name()
         ))),
     }
 }
@@ -82,15 +82,16 @@ pub fn item_budget() -> u64 {
     }
 }
 
-pub fn policy() -> Policy {
+/// The item tier's eviction policy; the block tier is always least recently used.
+pub fn item_policy() -> Policy {
     match POLICY.load(Ordering::Relaxed) {
         2 => Policy::Lru,
         _ => Policy::Belady,
     }
 }
 
-pub fn policy_name() -> &'static str {
-    policy().name()
+pub fn item_policy_name() -> &'static str {
+    item_policy().name()
 }
 
 /// The item whose build is running on this thread, if any.
@@ -185,14 +186,14 @@ pub fn item<T: Clone + Send + Sync + 'static>(
             return false;
         }
         let t = i.tick();
-        i.items.admits(r, n, t, budget, policy(), &i.plan)
+        i.items.admits(r, n, t, budget, item_policy(), &i.plan)
     });
     if admit {
         let kept: Value = Arc::new(v.clone());
         with(|i| {
             let at = (i.next(), i.plan.generation);
             i.items
-                .insert(r, kept, n, files, at, budget, policy(), &i.plan);
+                .insert(r, kept, n, files, at, budget, item_policy(), &i.plan);
         });
     }
     Ok(v)

@@ -7,9 +7,8 @@ use super::body::Encoding;
 use super::error::Result;
 use super::read_cache_items::Items;
 use super::read_cache_memo::Memos;
-use super::read_cache_plan::{ItemRef, Plan, Policy, belady_victims, rank};
+use super::read_cache_plan::Plan;
 use std::any::Any;
-use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{File, Metadata};
 use std::os::unix::fs::MetadataExt;
@@ -97,8 +96,6 @@ pub struct Stats {
     pub inserts: u64,
     pub evictions: u64,
     pub oversize: u64,
-    /// Blocks not kept because each resident one is read sooner (Belady).
-    pub bypassed: u64,
     /// Racy blocks dropped because their source bytes changed (`read_cache_racy`).
     pub stale: u64,
     pub bytes_resident: u64,
@@ -116,10 +113,6 @@ pub struct Inner {
     pub by_path: HashMap<PathBuf, FileId>,
     pub stats: Stats,
     pub memos: Memos,
-    /// The items that read each block, learned as they read it.
-    users: HashMap<BlockKey, Vec<ItemRef>>,
-    /// Each block's next read position, per plan generation (`next_use`).
-    next_memo: RefCell<HashMap<BlockKey, (u64, Option<u32>)>>,
     pub plan: Plan,
     pub items: Items,
     /// The source fingerprint of each racy block (`read_cache_racy`).
@@ -138,8 +131,6 @@ impl Inner {
             by_path: HashMap::new(),
             stats: Stats::default(),
             memos: Memos::default(),
-            users: HashMap::new(),
-            next_memo: RefCell::new(HashMap::new()),
             plan: Plan::default(),
             items: Items::default(),
             racy: HashMap::new(),
@@ -165,38 +156,6 @@ impl Inner {
         Some(b)
     }
 
-    /// Item `r` read block `key`: its next use is now at most `r`'s.
-    pub fn note_user(&mut self, key: &BlockKey, r: ItemRef) {
-        let u = self.users.entry(key.clone()).or_default();
-        if !u.contains(&r) {
-            u.push(r);
-            self.next_memo.get_mut().remove(key);
-        }
-    }
-
-    /// Positions until block `key` is read again. A block read by one index keeps the absolute
-    /// position, which stays exact until the cursor passes it, so a Belady window does not
-    /// re-scan the readers of every block on every insert.
-    fn next_use(&self, key: &BlockKey) -> Option<u64> {
-        let users = self.users.get(key).map_or(&[][..], Vec::as_slice);
-        let id = users.first()?.0;
-        if users.iter().any(|r| r.0 != id) {
-            return self.plan.next_of(users);
-        }
-        let cursor = self.plan.cursor(id)?;
-        let generation = self.plan.generation;
-        let mut memo = self.next_memo.borrow_mut();
-        let at = match memo.get(key) {
-            Some(&(g, at)) if g == generation && at.is_none_or(|p| p >= cursor) => at,
-            _ => {
-                let at = self.plan.next_at_of(id, users);
-                memo.insert(key.clone(), (generation, at));
-                at
-            }
-        };
-        at.map(|p| u64::from(p - cursor))
-    }
-
     /// Drop the block of `key`.
     pub fn forget(&mut self, key: &BlockKey) {
         if let Some((b, at)) = self.blocks.remove(key) {
@@ -208,14 +167,10 @@ impl Inner {
 
     /// Keep `b` as the block of `key` within `budget`; `racy` is its source fingerprint when its
     /// file's identity is ambiguous.
-    pub fn insert(
-        &mut self,
-        key: BlockKey,
-        b: Block,
-        budget: u64,
-        policy: Policy,
-        racy: Option<u64>,
-    ) {
+    /// Blocks are evicted least recently used first; the loader schedule drives only the item
+    /// tier (Belady on blocks lost with workers: its per-hit bookkeeping under the lock cost more
+    /// than its extra hits saved).
+    pub fn insert(&mut self, key: BlockKey, b: Block, budget: u64, racy: Option<u64>) {
         let n = b.len() as u64;
         if self.blocks.contains_key(&key) {
             return;
@@ -225,24 +180,6 @@ impl Inner {
             return;
         }
         let t = self.next();
-        // Belady ranks the least recently used residents a window at a time (`belady_victims`).
-        let mut doomed: Vec<BlockKey> = Vec::new();
-        if policy == Policy::Belady && self.bytes + n > budget {
-            let found = belady_victims(
-                self.order.iter().map(|(at, k)| (*at, k)),
-                |k| self.next_use(k),
-                |k| self.blocks.get(k).map_or(0, |(b, _)| b.len() as u64),
-                self.bytes + n - budget,
-                rank(self.next_use(&key), t),
-            );
-            match found {
-                Some(d) => doomed = d,
-                None => {
-                    self.stats.bypassed += 1;
-                    return;
-                }
-            }
-        }
         if let Some(fp) = racy {
             self.racy.insert(key.clone(), fp);
         }
@@ -250,15 +187,10 @@ impl Inner {
         self.blocks.insert(key, (b, t));
         self.bytes += n;
         self.stats.inserts += 1;
-        let mut doomed = doomed.into_iter();
         while self.bytes > budget {
-            let k = match policy {
-                Policy::Lru => self.order.first_key_value().map(|(_, k)| k.clone()),
-                Policy::Belady => doomed
-                    .next()
-                    .or_else(|| self.order.first_key_value().map(|(_, k)| k.clone())),
+            let Some(k) = self.order.first_key_value().map(|(_, k)| k.clone()) else {
+                break;
             };
-            let Some(k) = k else { break };
             if self.blocks.contains_key(&k) {
                 self.forget(&k);
                 self.stats.evictions += 1;
@@ -269,8 +201,6 @@ impl Inner {
     /// Forget every block and the handle of `id`.
     pub fn drop_file(&mut self, id: FileId) {
         self.handles.remove(&id);
-        self.users.retain(|k, _| k.file() != id);
-        self.next_memo.get_mut().retain(|k, _| k.file() != id);
         self.items.drop_file(id);
         let gone: Vec<(BlockKey, u64)> = self
             .blocks

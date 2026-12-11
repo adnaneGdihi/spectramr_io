@@ -32,7 +32,7 @@ _CHILD = textwrap.dedent(
 
     cfg = json.loads(sys.argv[1])
     if cfg["budget"] is not None:
-        native.reader_cache_configure_items(cfg["budget"], cfg["policy"])
+        native.reader_cache_configure_items(cfg["budget"], item_policy=cfg["policy"])
 
     class DS:
         def __init__(self, paths):
@@ -114,7 +114,7 @@ def test_values_do_not_depend_on_the_cache(paths, workers, policy, frac):
     on = run(paths, budget=budget, policy=policy, workers=workers)
     assert on["digests"] == off["digests"]
     assert on["peak"] <= budget
-    assert on["stats"]["item_budget_bytes"] == budget and on["stats"]["policy"] == policy
+    assert on["stats"]["item_budget_bytes"] == budget and on["stats"]["item_policy"] == policy
     if frac is None:
         assert on["stats"]["item_hits"] >= 2 * 20 - 1, on["stats"]
 
@@ -160,3 +160,16 @@ def test_an_unknown_policy_and_a_changed_budget_raise():
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                        timeout=60, check=False)
     assert r.stdout.split() == ["policy", "budget"], r.stderr[-800:]
+
+
+def test_provenance_states_what_each_tier_was_configured_with():
+    code = (
+        "import json, spectramr_io as n\n"
+        "n.reader_cache_configure_items(123, item_policy='lru')\n"
+        "print(json.dumps(n.reader_cache_provenance()))\n"
+    )
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                       timeout=60, check=False)
+    got = json.loads(r.stdout.strip().splitlines()[-1])
+    assert got["item_policy"] == "lru" and got["item_budget_bytes"] == 123, got
+    assert got["block_eviction"] == "lru" and got["racy_window_ns"] == 2_000_000_000, got
