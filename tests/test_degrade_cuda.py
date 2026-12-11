@@ -155,3 +155,38 @@ def test_device_stage_chains_on_a_batch_dict() -> None:
     ref = _host("slice_pve", _host("gibbs", x, 0.5, {}), 0.5, {"max_kernel_px": 8.0})
     got = batch["input"].cpu().numpy()
     assert np.abs(got - ref).max() <= 2e-5 * np.abs(ref).max()
+
+
+def _poison(x: np.ndarray) -> np.ndarray:
+    """``x`` with a NaN in sample 0 and +Inf / -Inf in the last sample (NaN, +Inf for real input)."""
+    y = x.copy()
+    y[0, 0, 1, 2] = np.nan
+    y[-1, -1, -2, -1] = np.inf
+    y[-1, 0, 0, 0] = -np.inf if np.iscomplexobj(y) else np.inf
+    return y
+
+
+def assert_nonfinite_match(got: np.ndarray, ref: np.ndarray, rtol: float) -> None:
+    """NaN, +Inf and -Inf at the same positions (each part of a complex value), finite values
+    within ``rtol`` of the finite reference's peak."""
+    for part in (np.real, np.imag) if np.iscomplexobj(ref) else (lambda v: v,):
+        g, r = part(got), part(ref)
+        np.testing.assert_array_equal(np.isnan(g), np.isnan(r))
+        np.testing.assert_array_equal(np.isposinf(g), np.isposinf(r))
+        np.testing.assert_array_equal(np.isneginf(g), np.isneginf(r))
+    fin = np.isfinite(ref)
+    if fin.any():
+        scale = max(float(np.abs(ref[fin]).max()), 1e-30)
+        assert float(np.abs(got[fin] - ref[fin]).max()) <= rtol * scale
+
+
+@GPU
+@pytest.mark.parametrize("dtype", ["complex64", "float32"])
+@pytest.mark.parametrize(("axis", "opts", "theta", "rtol"), CASES, ids=lambda v: str(v)[:24])
+def test_non_finite_input_lands_where_the_host_puts_it(axis, opts, theta, rtol, dtype) -> None:
+    x = _poison(_x((3, 2, 24, 20), dtype))
+    ref = _host(axis, x, theta, opts)
+    got = gpu.degrade(REG, axis, torch.from_numpy(x).cuda(), theta, SEED, options=opts)
+    got = got.cpu().numpy()
+    print(f"{axis} {dtype}: host non-finite {int((~np.isfinite(ref)).sum())}")
+    assert_nonfinite_match(got, ref, rtol)
