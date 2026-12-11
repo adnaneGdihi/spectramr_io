@@ -173,6 +173,9 @@ impl SyntheticLesion {
             });
             let sigma = (l.radius * scale / 2.0).max(1e-3);
             let den = 2.0 * sigma * sigma;
+            // Below this exponent `amp * exp(e)` is under 2^-152, so its float32 is a zero of
+            // amp's sign: the exp is skipped there and the sum keeps every bit.
+            let cut = -(l.amp.abs().ln() + 151.0 * std::f64::consts::LN_2 + 1.0);
             for ix in 0..x {
                 for iy in 0..y {
                     for iz in 0..zn {
@@ -180,7 +183,12 @@ impl SyntheticLesion {
                             + (iy as f64 - centre[1]).powi(2)
                             + (iz as f64 - centre[2]).powi(2);
                         let q = (ix * y + iy) * zn + iz;
-                        let blob = (l.amp * (-r2 / den).exp()) as f32;
+                        let e = -r2 / den;
+                        let blob = if e < cut {
+                            (l.amp * 0.0) as f32
+                        } else {
+                            (l.amp * e.exp()) as f32
+                        };
                         t.rho[q] += blob * self.shifts[0] as f32;
                         t.t1[q] += blob * self.shifts[1] as f32;
                         t.t2[q] += blob * self.shifts[2] as f32;
