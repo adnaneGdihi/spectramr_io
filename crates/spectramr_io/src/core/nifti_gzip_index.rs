@@ -209,3 +209,16 @@ pub fn memoised(gz: &File) -> Result<Option<Arc<GzIndex>>> {
 #[cfg(test)]
 #[path = "nifti_gzip_index_tests.rs"]
 mod tests;
+
+/// A part of the volume from the nearest checkpoint of the memoised index, whose build pass
+/// checked the stream's CRC: the bytes read, or `None` for a whole volume (`whole`, streamed as
+/// before) or a stream with no index.
+pub fn read_part(gz: &File, whole: bool, at: u64, out: &mut [u8]) -> Result<Option<usize>> {
+    if whole {
+        return Ok(None);
+    }
+    match memoised(gz)? {
+        Some(idx) => read_at(gz, &idx, at, out).map(Some),
+        None => Ok(None),
+    }
+}

@@ -373,15 +373,8 @@ impl Opened {
     /// The selection's stored bytes into `raw`: skip to its start, read it, stop. Peak memory
     /// is the inflater's window, whatever the volume or the stream holds beyond the selection.
     fn inflate_selection(&self, gz: &File, raw: &mut [u8]) -> Result<()> {
-        // A part of the volume resumes at the nearest checkpoint of the memoised index, whose
-        // build pass checked the stream's CRC; a whole volume streams as before.
         let whole = self.ends_volume && self.byte_start as u64 == self.header.vox_offset;
-        if let Some(idx) = (!whole)
-            .then(|| gz_index::memoised(gz))
-            .transpose()?
-            .flatten()
-        {
-            let got = gz_index::read_at(gz, &idx, self.byte_start as u64, raw)?;
+        if let Some(got) = gz_index::read_part(gz, whole, self.byte_start as u64, raw)? {
             return check_extent(self, (self.byte_start + got) as u64, "inflated stream");
         }
         let mut s = Stream::of_file(gz);
