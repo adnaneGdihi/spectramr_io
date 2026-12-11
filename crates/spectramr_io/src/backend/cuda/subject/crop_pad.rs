@@ -91,8 +91,20 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
             u(oy),
             u(oz),
         ];
-        let name = format!("cp_gather{}", t.dtype.size());
-        dev.l.run(&name, (blocks.max(1), rows), BLOCK, &mut a)?;
+        let sz = t.dtype.size();
+        let xrows = u32::try_from(b * rc * ox).ok().filter(|&r| r < 65536);
+        let xblocks = u32::try_from((oy * oz).div_ceil(BLOCK as usize)).ok();
+        if let (Some(xr), Some(xb)) = (xrows, xblocks) {
+            dev.l
+                .run(&format!("cp_gather_x{sz}"), (xb.max(1), xr), BLOCK, &mut a)?;
+        } else {
+            dev.l.run(
+                &format!("cp_gather{sz}"),
+                (blocks.max(1), rows),
+                BLOCK,
+                &mut a,
+            )?;
+        }
     }
     Ok(())
 }
