@@ -19,7 +19,7 @@ use super::super::core::meta::Meta;
 use super::super::core::refusal::{Class, Refusal};
 use super::super::kernels::fft::Dir;
 use super::super::kernels::math::elem::Elem;
-use super::super::kernels::math::elementwise::try_for_chunks;
+use super::super::kernels::math::elementwise::{magnitude_threads, mul_field_threads};
 use super::super::kernels::select::peak_abs;
 use super::kspace::{abs, fft2c};
 use super::op_read::retired_repr;
@@ -246,49 +246,54 @@ fn field_contrast(o: &FieldContrast, ctx: &Ctx, out: DataMut) -> Result<()> {
         })
         .collect();
     match out {
-        DataMut::Complex(o) => rescale(ctx, o, &ratio, cm, abs),
-        DataMut::Real(o) => rescale(ctx, o, &ratio, cm, f32::abs),
+        DataMut::Complex(o) => rescale(ctx, o, &ratio, |z, d| magnitude_threads(z, d, t)),
+        DataMut::Real(o) => rescale(ctx, o, &ratio, |x, d| {
+            d.iter_mut().zip(x).for_each(|(d, v)| *d = v.abs());
+            Ok(())
+        }),
     }
 }
 
 /// `x` times the ratio (`(B, C', H, W)`, `C'` 1 or C), then each sample scaled so its `Σ |y|` over
-/// `x`'s support (`|x| > 0.1 max |x|`) equals `Σ |x|` there.
+/// `x`'s support (`|x| > 0.1 max |x|`) equals `Σ |x|` there. `mags` fills `|v|` for a slice (one
+/// SIMD pass, the same values as the per-element `abs`); each sum runs in element order.
 fn rescale<T: Elem>(
     ctx: &Ctx,
     buf: &mut [T],
     ratio: &[f32],
-    cm: usize,
-    mag: impl Fn(T) -> f32 + Sync + Copy,
+    mags: impl Fn(&[T], &mut [f32]) -> Result<()>,
 ) -> Result<()> {
-    let [b, c, h, w] = ctx.shape;
-    let (n, per) = (h * w, c * h * w);
+    let [_, c, h, w] = ctx.shape;
+    let per = c * h * w;
     let mut support = vec![0u8; buf.len()];
-    let mut sum_x = vec![0f32; b];
-    for (s, (z, m)) in buf.chunks(per).zip(support.chunks_mut(per)).enumerate() {
-        let cut = 0.1f32 * peak_abs(z, mag, 0.0);
-        let mut acc = 0f64;
-        for (v, m) in z.iter().zip(m.iter_mut()) {
-            let a = mag(*v);
-            *m = u8::from(a > cut);
-            acc += f64::from(a * f32::from(*m));
-        }
-        sum_x[s] = acc as f32;
-    }
-    try_for_chunks(buf, ctx.threads, |start, piece| {
-        for (i, z) in (start..).zip(piece.iter_mut()) {
-            let (s, k, p) = (i / per, i / n % c, i % n);
-            let q = (s * cm + if cm > 1 { k } else { 0 }) * n + p;
-            *z = z.scale(ratio[q]);
-        }
-        Ok(())
-    })?;
-    for (s, (z, m)) in buf.chunks_mut(per).zip(support.chunks(per)).enumerate() {
-        let acc: f64 = z
+    let mut mag = vec![0f32; buf.len()];
+    mags(buf, &mut mag)?;
+    let sum_x: Vec<f32> = mag
+        .chunks(per.max(1))
+        .zip(support.chunks_mut(per.max(1)))
+        .map(|(a, m)| {
+            let cut = 0.1f32 * peak_abs(a, |v| v, 0.0);
+            let mut acc = 0f64;
+            for (&a, m) in a.iter().zip(m.iter_mut()) {
+                *m = u8::from(a > cut);
+                acc += f64::from(a * f32::from(*m));
+            }
+            acc as f32
+        })
+        .collect();
+    mul_field_threads(None, ratio, h * w, buf, ctx.threads)?;
+    mags(buf, &mut mag)?;
+    for ((z, m), (a, &sx)) in buf
+        .chunks_mut(per.max(1))
+        .zip(support.chunks(per.max(1)))
+        .zip(mag.chunks(per.max(1)).zip(&sum_x))
+    {
+        let acc: f64 = a
             .iter()
             .zip(m)
-            .map(|(v, &m)| f64::from(mag(*v) * f32::from(m)))
+            .map(|(&a, &m)| f64::from(a * f32::from(m)))
             .sum();
-        let scale = sum_x[s] / clamp_min(acc as f32, f32::MIN_POSITIVE);
+        let scale = sx / clamp_min(acc as f32, f32::MIN_POSITIVE);
         z.iter_mut().for_each(|v| *v = v.scale(scale));
     }
     Ok(())
