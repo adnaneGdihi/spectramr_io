@@ -37,6 +37,7 @@ mod gradwarp;
 mod grid;
 pub mod inputs;
 mod interference;
+mod kscale;
 mod kspace;
 mod level;
 mod lines;

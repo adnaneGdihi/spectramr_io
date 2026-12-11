@@ -20,6 +20,7 @@ use super::super::core::scoped_par;
 use super::super::kernels::fft::{Conv, Dir, UnitPlan, transform_threads};
 use super::super::kernels::math::Real;
 use super::super::kernels::math::elementwise::{mul_field_threads, mul_real};
+use super::kscale::fast_row;
 use super::{Applied, C32, Ctx};
 
 pub(super) use super::super::kernels::fft::fft2c;
@@ -173,7 +174,7 @@ impl Mul<'_> {
 }
 
 /// Whether the factors are per sample, after checking their count against `shape`.
-fn per_sample(shape: [usize; 4], m: Mul, per: Per, len: usize) -> Result<bool> {
+pub(super) fn per_sample(shape: [usize; 4], m: Mul, per: Per, len: usize) -> Result<bool> {
     let [b, c, h, w] = shape;
     let n = per.count(h, w);
     if m.len() != n && m.len() != b * n || len != b * c * h * w {
@@ -186,11 +187,21 @@ fn per_sample(shape: [usize; 4], m: Mul, per: Per, len: usize) -> Result<bool> {
 }
 
 /// The multiplier on `run`, whole rows of k-space from row `first` on.
-fn scale_rows(run: &mut [C32], first: usize, shape: [usize; 4], m: Mul, per: Per, ps: bool) {
+pub(super) fn scale_rows(
+    run: &mut [C32],
+    first: usize,
+    shape: [usize; 4],
+    m: Mul,
+    per: Per,
+    ps: bool,
+) {
     let [_, c, h, w] = shape;
     for (j, row) in run.chunks_exact_mut(w).enumerate() {
         let r = first + j;
         let line = if ps { r / (c * h) * h } else { 0 } + r % h;
+        if fast_row(row, m, per, line, if ps { r / (c * h) * w } else { 0 }) {
+            continue;
+        }
         let at = match per {
             Per::Line => {
                 row.iter_mut().for_each(|z| *z = m.apply(*z, line));
