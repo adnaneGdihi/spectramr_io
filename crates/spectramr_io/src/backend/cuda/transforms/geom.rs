@@ -50,10 +50,8 @@ pub(super) fn flip(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
 
 /// `gm_flip` over every channel volume with the per-item flags at `t`.
 fn gather(dev: &Dev, call: &Call, (x, out): (u64, u64), t: u64) -> Result<()> {
-    let [_, c, nx, ny, nz] = call.shape;
-    let _ = grid(call)?;
+    let [b, c, nx, ny, nz] = call.shape;
     let mut a = [Arg::P(x), Arg::P(out), Arg::P(t), u(c), u(nx), u(ny), u(nz)];
-    let [b, _, nx, ny, nz] = call.shape;
     let rows = u32::try_from(b * c * nx)
         .ok()
         .filter(|&r| r < 65536)
@@ -83,17 +81,5 @@ pub(super) fn grid(call: &Call) -> Result<(u32, u32)> {
 /// through `gm_flip` with no axis set.
 pub(super) fn identity(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
     let t = dev.table(0, &vec![0u32; call.shape[0]])?;
-    let [_, c, nx, ny, nz] = call.shape;
-    let n = dev.elems();
-    let mut a = [
-        Arg::P(x),
-        Arg::P(out),
-        Arg::P(t),
-        u(c),
-        u(nx),
-        u(ny),
-        u(nz),
-        Arg::L(n as u64),
-    ];
-    dev.runc("gm_flip", n, &mut a)
+    gather(dev, call, (x, out), t)
 }

@@ -83,15 +83,7 @@ pub(super) fn frames(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()>
     }
     let t = dev.table(0, &src)?;
     let [_, c, nx, ny, nz] = call.shape;
-    let n = dev.elems();
-    let vox = (nx * ny * nz) as u64;
-    let mut a = [
-        Arg::P(x),
-        Arg::P(out),
-        Arg::P(t),
-        u(c),
-        Arg::L(vox),
-        Arg::L(n as u64),
-    ];
-    dev.runc("gm_frames", n, &mut a)
+    let mut a = [Arg::P(x), Arg::P(out), Arg::P(t), u(c), u(nx * ny * nz)];
+    dev.c
+        .run("gm_frames", super::geom::grid(call)?, super::BLOCK, &mut a)
 }
