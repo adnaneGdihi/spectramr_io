@@ -62,11 +62,15 @@ impl Schedule {
         Schedule { at, cursor: 0 }
     }
 
+    /// The position of item `i`'s next read at or after the cursor; `None`: not read again.
+    fn next_at(&self, i: u32) -> Option<u32> {
+        let ps = self.at.get(&i)?;
+        ps.get(ps.partition_point(|&p| p < self.cursor)).copied()
+    }
+
     /// Positions from the cursor to item `i`'s next read; `None` when it is not read again.
     fn next(&self, i: u32) -> Option<u64> {
-        let ps = self.at.get(&i)?;
-        let k = ps.partition_point(|&p| p < self.cursor);
-        ps.get(k).map(|&p| u64::from(p - self.cursor))
+        self.next_at(i).map(|p| u64::from(p - self.cursor))
     }
 }
 
@@ -100,6 +104,18 @@ impl Plan {
     /// Positions until item `r` is read again; `None`: unknown or never.
     pub fn next_item(&self, r: ItemRef) -> Option<u64> {
         self.schedules.get(&r.0)?.next(r.1)
+    }
+
+    /// Index `id`'s cursor, when it has a schedule.
+    pub fn cursor(&self, id: IndexId) -> Option<u32> {
+        self.schedules.get(&id).map(|s| s.cursor)
+    }
+
+    /// The earliest position at or after the cursor where any of `users`, all items of index `id`,
+    /// is read; `None`: never in this schedule. It stays exact until the cursor passes it.
+    pub fn next_at_of(&self, id: IndexId, users: &[ItemRef]) -> Option<u32> {
+        let s = self.schedules.get(&id)?;
+        users.iter().filter_map(|r| s.next_at(r.1)).min()
     }
 
     /// Positions until any of `users` is read again; `None`: unknown or never.

@@ -9,6 +9,7 @@ use super::read_cache_items::Items;
 use super::read_cache_memo::Memos;
 use super::read_cache_plan::{ItemRef, Plan, Policy, belady_victims, rank};
 use std::any::Any;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{File, Metadata};
 use std::os::unix::fs::MetadataExt;
@@ -117,6 +118,8 @@ pub struct Inner {
     pub memos: Memos,
     /// The items that read each block, learned as they read it.
     users: HashMap<BlockKey, Vec<ItemRef>>,
+    /// Each block's next read position, per plan generation (`next_use`).
+    next_memo: RefCell<HashMap<BlockKey, (u64, Option<u32>)>>,
     pub plan: Plan,
     pub items: Items,
     /// The source fingerprint of each racy block (`read_cache_racy`).
@@ -136,6 +139,7 @@ impl Inner {
             stats: Stats::default(),
             memos: Memos::default(),
             users: HashMap::new(),
+            next_memo: RefCell::new(HashMap::new()),
             plan: Plan::default(),
             items: Items::default(),
             racy: HashMap::new(),
@@ -166,12 +170,31 @@ impl Inner {
         let u = self.users.entry(key.clone()).or_default();
         if !u.contains(&r) {
             u.push(r);
+            self.next_memo.get_mut().remove(key);
         }
     }
 
+    /// Positions until block `key` is read again. A block read by one index keeps the absolute
+    /// position, which stays exact until the cursor passes it, so a Belady window does not
+    /// re-scan the readers of every block on every insert.
     fn next_use(&self, key: &BlockKey) -> Option<u64> {
-        self.plan
-            .next_of(self.users.get(key).map_or(&[], Vec::as_slice))
+        let users = self.users.get(key).map_or(&[][..], Vec::as_slice);
+        let id = users.first()?.0;
+        if users.iter().any(|r| r.0 != id) {
+            return self.plan.next_of(users);
+        }
+        let cursor = self.plan.cursor(id)?;
+        let generation = self.plan.generation;
+        let mut memo = self.next_memo.borrow_mut();
+        let at = match memo.get(key) {
+            Some(&(g, at)) if g == generation && at.is_none_or(|p| p >= cursor) => at,
+            _ => {
+                let at = self.plan.next_at_of(id, users);
+                memo.insert(key.clone(), (generation, at));
+                at
+            }
+        };
+        at.map(|p| u64::from(p - cursor))
     }
 
     /// Drop the block of `key`.
@@ -247,6 +270,7 @@ impl Inner {
     pub fn drop_file(&mut self, id: FileId) {
         self.handles.remove(&id);
         self.users.retain(|k, _| k.file() != id);
+        self.next_memo.get_mut().retain(|k, _| k.file() != id);
         self.items.drop_file(id);
         let gone: Vec<(BlockKey, u64)> = self
             .blocks
