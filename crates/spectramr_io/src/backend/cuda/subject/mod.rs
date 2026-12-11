@@ -9,7 +9,15 @@
 //! naming it; nothing falls back to the host.
 
 mod acquired;
+mod alias;
+mod coil;
+mod crop_pad;
+mod layout;
 mod rep;
+mod scale;
+mod sim;
+mod sim2rank;
+mod twin;
 
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::backend::cuda::status;
@@ -23,7 +31,13 @@ static MODULE: Module = Module {
     source: concat!(
         include_str!("../runtime/rng.cu"),
         include_str!("acquired.cu"),
-        include_str!("rep.cu")
+        include_str!("rep.cu"),
+        include_str!("crop_pad.cu"),
+        include_str!("scale.cu"),
+        include_str!("layout.cu"),
+        include_str!("../runtime/hypot.cu"),
+        include_str!("../runtime/hypot64.cu"),
+        include_str!("coil.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -35,6 +49,65 @@ static MODULE: Module = Module {
         "rp_mean",
         "rp_apply",
         "rp_masks",
+        "cp_gather1",
+        "cp_gather2",
+        "cp_gather4",
+        "cp_gather8",
+        "cp_gather16",
+        "cp_gather_x1",
+        "cp_gather_x2",
+        "cp_gather_x4",
+        "cp_gather_x8",
+        "cp_gather_x16",
+        "fs_scale",
+        "ck_mask_f4",
+        "ck_mask_f8",
+        "ck_mask_c8",
+        "ck_mask_c16",
+        "ck_cov_f4",
+        "ck_cov_f8",
+        "ck_cov_c8",
+        "ck_cov_c16",
+        "ck_unit_f4",
+        "ck_unit_f8",
+        "ck_unit_c8",
+        "ck_unit_c16",
+        "ck_abs16",
+        "ck_abs",
+        "ck_copy",
+        "ly_slab1",
+        "ly_slab2",
+        "ly_slab4",
+        "ly_slab8",
+        "ly_slab16",
+        "ly_c2r",
+        "ly_coords",
+        "ly_extent",
+        "cp_xinit",
+        "cp_x1_u1",
+        "cp_x2_u1",
+        "cp_xf_u1",
+        "cp_x1_i1",
+        "cp_x2_i1",
+        "cp_xf_i1",
+        "cp_x1_i2",
+        "cp_x2_i2",
+        "cp_xf_i2",
+        "cp_x1_f2",
+        "cp_x2_f2",
+        "cp_xf_f2",
+        "cp_x1_i4",
+        "cp_x2_i4",
+        "cp_xf_i4",
+        "cp_x1_f4",
+        "cp_x2_f4",
+        "cp_xf_f4",
+        "cp_x1_i8",
+        "cp_x2_i8",
+        "cp_xf_i8",
+        "cp_x1_f8",
+        "cp_x2_f8",
+        "cp_xf_f8",
     ],
 };
 
@@ -57,21 +130,64 @@ type Bytes = fn(&Plan, &Call) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 2] = [
+const OPS: [(&str, Bytes, Run); 18] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
+    ("ZNormalization", checked_bytes, checked_run),
+    ("Crop", crop_pad::bytes, crop_pad::run),
+    ("Pad", crop_pad::bytes, crop_pad::run),
+    ("CropOrPad", crop_pad::bytes, crop_pad::run),
+    ("CentredFit", crop_pad::bytes, crop_pad::run),
+    ("FixedScale", scale::bytes, scale::run),
+    ("SlabToChannel", layout::bytes, layout::run),
+    ("SelectMiddleSlice", layout::bytes, layout::run),
+    ("ComplexToRealTransform", layout::bytes, layout::run),
+    ("_EnsureMinimumSpatialSize", layout::bytes, layout::run),
+    ("CoordinateGridTransform", layout::bytes, layout::run),
+    ("CoilSubset", coil::bytes, coil::run),
+    ("CoilDropout", coil::bytes, coil::run),
+    ("_KSpaceToInputTransform", alias::bytes, alias::run),
+    (
+        "Sim2RankDegradationTransform",
+        sim2rank::bytes,
+        sim2rank::run,
+    ),
+    ("DigitalTwinDegradation", twin::bytes, twin::run),
 ];
+
+/// A single-output transform that checks its data: the transform's own workspace, and its
+/// launch with the status vector.
+fn checked_bytes(_: &Plan, call: &Call) -> Result<usize> {
+    single::plain_bytes(&single_call(call)?.call())
+}
+
+fn checked_run(dev: &Dev, _: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
+    let c = single_call(call)?;
+    single::apply_status(
+        &c.call(),
+        (dev.ordinal, dev.l.stream()),
+        (bufs.inputs[0], bufs.outputs[0]),
+        bufs.workspace,
+        bufs.status,
+    )
+}
 
 /// Every stage name the CUDA backend runs: the multi-output stages, then the single-output
 /// stage transforms.
 pub fn names() -> Vec<&'static str> {
     let mut v: Vec<&str> = OPS.iter().map(|o| o.0).collect();
-    v.extend(single::names());
+    v.extend(
+        single::names()
+            .into_iter()
+            .filter(|n| !v.contains(n))
+            .collect::<Vec<_>>(),
+    );
     v
 }
 
 /// `call`'s plan and workspace bytes on device `ordinal`.
 pub fn plan(call: &Call, ordinal: i32) -> Result<(Plan, usize)> {
+    ORDINAL.with(|o| o.set(ordinal));
     if let Some(p) = device::describe(call)? {
         let (_, bytes, _) = lookup(call.name)?;
         let n = bytes(&p, call)?;
@@ -107,7 +223,15 @@ pub fn apply(call: &Call, (ordinal, stream): (i32, u64), bufs: &Buffers) -> Resu
             call.name
         )));
     }
-    if device::describe(call)?.is_none() {
+    // A SUBJECT row has an OPS body; anything else is the degenerate single-output case.
+    if let Ok((_, _, run)) = lookup(call.name) {
+        let dev = Dev {
+            l: Launch::new(&MODULE, ordinal, stream)?,
+            ws: bufs.workspace.0,
+            ordinal,
+        };
+        run(&dev, &p, call, bufs)?;
+    } else {
         let c = single_call(call)?;
         single::apply(
             &c.call(),
@@ -116,13 +240,6 @@ pub fn apply(call: &Call, (ordinal, stream): (i32, u64), bufs: &Buffers) -> Resu
             bufs.outputs[0],
             bufs.workspace,
         )?;
-    } else {
-        let (_, _, run) = lookup(call.name)?;
-        let dev = Dev {
-            l: Launch::new(&MODULE, ordinal, stream)?,
-            ws: bufs.workspace.0,
-        };
-        run(&dev, &p, call, bufs)?;
     }
     fold(&p, call, (ordinal, stream), bufs)
 }
@@ -197,6 +314,7 @@ fn single_call<'a>(call: &'a Call<'a>) -> Result<SingleCall<'a>> {
 pub(super) struct Dev {
     pub l: Launch,
     pub ws: u64,
+    pub ordinal: i32,
 }
 
 impl Dev {
@@ -209,6 +327,17 @@ impl Dev {
             .map_err(|_| Error::Unsupported(format!("{n} threads exceed one launch")))?;
         self.l.run(name, (blocks.max(1), 1), BLOCK, args)
     }
+}
+
+thread_local! {
+    /// The device of the call being planned: a body whose workspace depends on the device's
+    /// libraries (cuFFT work areas) reads it in `bytes`, which takes no ordinal.
+    static ORDINAL: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+}
+
+/// The device [`plan`] is sizing.
+pub(super) fn ordinal() -> i32 {
+    ORDINAL.with(|o| o.get())
 }
 
 /// `bytes` rounded up to the 256-byte alignment of a workspace region.

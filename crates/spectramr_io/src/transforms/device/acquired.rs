@@ -60,6 +60,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     }
     let pe_last = built_shared(call, |o: &AcquiredMeasurement| o.pe_last)?;
     Ok(Plan {
+        host: Vec::new(),
         reads: vec![key.into()],
         outputs: vec![
             same_as("input", x),

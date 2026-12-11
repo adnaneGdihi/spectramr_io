@@ -29,6 +29,7 @@ pub struct Eigh {
 
 #[path = "eigh_top.rs"]
 mod top;
+pub use top::keep_threshold;
 
 impl Eigh {
     pub fn new(n: usize) -> Self {

@@ -24,7 +24,8 @@ fn check(a: &[C64], n: usize, rel: f64, max_keep: usize, what: &str) {
     let (mut w, mut v) = (vec![0f64; n], vec![C64::default(); n * n]);
     Eigh::new(n).run(a, &mut w, &mut v).unwrap();
     let top = w[n - 1];
-    let kept = w.iter().rev().take_while(|&&l| l > rel * top).count();
+    let cut = super::keep_threshold(rel, top, n);
+    let kept = w.iter().rev().take_while(|&&l| l > cut).count();
     let want_keep = kept.min(max_keep).max(1);
     let mut rows = Vec::new();
     let mut e = Eigh::new(n);

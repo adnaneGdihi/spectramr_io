@@ -11,7 +11,10 @@
 
 pub mod axis;
 pub mod cat;
+pub mod cmag;
+pub(super) mod cmag_avx2;
 pub mod crop_or_pad;
+pub mod cscale;
 pub mod elem;
 pub mod elementwise;
 pub mod exact;
@@ -26,6 +29,7 @@ pub mod pairs;
 pub mod permute;
 mod permute_blocks;
 pub mod phasor;
+pub mod powpos;
 pub mod reduce;
 pub mod rician;
 pub mod sign;
@@ -35,6 +39,10 @@ pub mod stack;
 mod tests;
 #[cfg(test)]
 mod tests_box;
+#[cfg(test)]
+mod tests_cmag;
+#[cfg(test)]
+mod tests_cmag_stress;
 #[cfg(test)]
 mod tests_exact;
 #[cfg(test)]
@@ -49,6 +57,8 @@ mod tests_log1p64_cases;
 mod tests_permute;
 #[cfg(test)]
 mod tests_permute_blocks;
+#[cfg(test)]
+mod tests_powpos;
 #[cfg(test)]
 mod tests_reduce;
 
@@ -88,6 +98,12 @@ pub trait Real:
     fn powf(self, e: Self) -> Self;
     /// torch's complex `abs`.
     fn hypot(a: Self, b: Self) -> Self;
+    /// `dst[i] = hypot(src[i])` over `min(len)` elements.
+    fn magnitudes(src: &[num_complex::Complex<Self>], dst: &mut [Self]) {
+        for (o, z) in dst.iter_mut().zip(src) {
+            *o = Self::hypot(z.re, z.im);
+        }
+    }
 }
 
 macro_rules! real {
@@ -155,6 +171,10 @@ impl Real for f32 {
     #[inline(always)]
     fn hypot(a: f32, b: f32) -> f32 {
         exact::hypotf(a, b)
+    }
+    #[inline(always)]
+    fn magnitudes(src: &[num_complex::Complex<f32>], dst: &mut [f32]) {
+        cmag::magnitude_f32(src, dst)
     }
 }
 

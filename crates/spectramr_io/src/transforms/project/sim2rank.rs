@@ -22,6 +22,7 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::degrade::inputs::{Input, Values};
 use super::super::super::degrade::{self, Call, Data, DataMut, Draws, Inputs, Pool, Source};
+use super::super::super::rng::Stream;
 use super::super::super::rng::replay::Replayed;
 use super::super::super::sample::Image;
 use super::super::super::sample::array::Array;
@@ -88,19 +89,23 @@ fn draws(s: &Subject<'_>, ctx: &mut StageCtx, st: &Sim2Rank) -> Result<(f64, i12
         }
     }
     ctx.open(TAG)?;
+    fresh(st, |salt| {
+        StageCtx::per_sample_stream(s, salt, st.run_seed, None)
+    })
+}
+
+/// `(θ, master)` drawn from the sample's keyed streams (`stream(salt)`), the master first: the
+/// one draw rule of the host stage and of a device batch item.
+pub(crate) fn fresh(st: &Sim2Rank, stream: impl Fn(&str) -> Result<Stream>) -> Result<(f64, i128)> {
     let mut m = [0u64; 1];
-    StageCtx::per_sample_stream(s, MASTER, st.run_seed, None)?.fill_below(
-        (1u64 << 31) - 1,
-        0,
-        &mut m,
-    )?;
+    stream(MASTER)?.fill_below((1u64 << 31) - 1, 0, &mut m)?;
     let master = i128::from(m[0]);
     let (lo, hi) = st.theta;
     if hi == lo {
         return Ok((lo, master));
     }
     let mut u = [0f64; 1];
-    StageCtx::per_sample_stream(s, THETA, st.run_seed, None)?.fill_uniform_f64(0, &mut u)?;
+    stream(THETA)?.fill_uniform_f64(0, &mut u)?;
     Ok((lo + (hi - lo) * u[0], master))
 }
 
@@ -108,7 +113,11 @@ fn draws(s: &Subject<'_>, ctx: &mut StageCtx, st: &Sim2Rank) -> Result<(f64, i12
 /// `_geometry`) for an op that declares it. The owner builds the geometry for every op, so the
 /// spacing is checked for every op. No other input is served here (`input_keys` raises).
 fn geometry(st: &Sim2Rank, img: &Image<'_>) -> Result<Inputs> {
-    let s = img.spacing();
+    geometry_of(st, img.spacing())
+}
+
+/// [`geometry`] from the image's `(W, H, D)` spacing in mm.
+pub(crate) fn geometry_of(st: &Sim2Rank, s: [f64; 3]) -> Result<Inputs> {
     let (pe, ro) = if st.pe_w { (s[0], s[1]) } else { (s[1], s[0]) };
     let voxel = vec![s[2], pe, ro];
     if !voxel.iter().all(|v| v.is_finite() && *v > 0.0) {

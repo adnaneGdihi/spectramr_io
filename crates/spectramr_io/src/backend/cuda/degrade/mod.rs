@@ -30,13 +30,17 @@ mod noise;
 mod offres;
 mod ops;
 mod phys;
+mod planned;
+pub mod rigid;
 mod sense;
+mod sense_solve;
 mod table;
 mod twin;
 
 pub(super) use dev::Dev;
 use dev::{abs, lift};
 use module::MODULE;
+pub use planned::{apply_twin_plan, twin_plan_workspace};
 use table::{Body, lookup};
 use table::{Extra, Run, no_extra};
 pub use table::{names, reasons};

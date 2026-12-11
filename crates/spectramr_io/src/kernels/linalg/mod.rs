@@ -32,6 +32,7 @@ mod tests_eigh_top;
 #[cfg(test)]
 mod tests_inv;
 
+pub use eigh::keep_threshold;
 pub use eigh::{C64, Eigh, fix_phase};
 
 use super::super::core::error::{Error, Result};

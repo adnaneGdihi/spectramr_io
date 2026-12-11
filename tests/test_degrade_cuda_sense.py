@@ -1,6 +1,7 @@
 """D64 gfactor_noise and D65 pi_residual_aliasing on the CUDA device stage against the host:
-R > 2 with padded alias sets, the coil_maps input (batch 1 and B), coil_covariance, non-finite
-input, and a singular solve, which the host raises and the device reports through its status."""
+R > 2 with padded alias sets, more than 32 coils or R > 8 (the workspace solve), the coil_maps
+input (batch 1 and B), coil_covariance, non-finite input, and a singular solve, which the host
+raises and the device reports through its status."""
 
 from __future__ import annotations
 
@@ -53,6 +54,26 @@ def _pair(axis, x, opts, inputs):
 @pytest.mark.parametrize("kind", ["seeded", "maps1", "mapsB", "cov"])
 @pytest.mark.parametrize("shape", [(2, 4, 64, 48), (2, 5, 33, 47)])
 def test_sense_matches_host(axis, r, kind, shape) -> None:
+    x = _x(shape)
+    ref, got = _pair(axis, x, {"acceleration": [r, 1]}, _inputs(kind, shape))
+    err = float(np.abs(got - ref).max()) / float(np.abs(ref).max())
+    print(f"{axis} R={r} {kind} {shape}: rel {err:.3e}")
+    assert err <= 2e-5
+
+
+# Past 32 coils or R = 8 the solve runs on workspace arrays; the last case spans two chunks.
+LARGE = [
+    ((2, 40, 32, 24), 2, "cov"),
+    ((2, 4, 40, 24), 10, "seeded"),
+    ((1, 36, 30, 20), 9, "mapsB"),
+    ((2, 40, 200, 360), 10, "seeded"),
+]
+
+
+@GPU
+@pytest.mark.parametrize("axis", OPS)
+@pytest.mark.parametrize(("shape", "r", "kind"), LARGE, ids=lambda v: str(v))
+def test_sense_past_the_fixed_size_solve_matches_host(axis, shape, r, kind) -> None:
     x = _x(shape)
     ref, got = _pair(axis, x, {"acceleration": [r, 1]}, _inputs(kind, shape))
     err = float(np.abs(got - ref).max()) / float(np.abs(ref).max())

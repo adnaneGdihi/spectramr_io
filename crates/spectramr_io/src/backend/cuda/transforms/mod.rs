@@ -11,11 +11,21 @@
 //! host stage to the FFT's rounding (cuFFT against rustfft) and CUDA's double `exp`/`log`/`sincos`
 //! against libm. An op without a device body raises; nothing falls back to the host.
 
+mod affine;
 mod blur;
 mod common;
 mod elastic;
+mod gauss;
+mod geom;
+mod intensity;
+mod lanec;
 mod lesion;
 mod ops;
+mod pad;
+mod reduce;
+mod resample;
+mod rescale;
+mod temporal;
 
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
@@ -58,7 +68,7 @@ static MODULE: Module = Module {
 };
 
 pub(super) const RBLK: usize = 256;
-const BLOCK: u32 = 256;
+pub(super) const BLOCK: u32 = 256;
 
 /// One call: the stage, the batch shape, each item's options and the items' stream keys.
 pub struct Call<'a> {
@@ -71,11 +81,11 @@ pub struct Call<'a> {
 }
 
 /// An op's device body on `(x, out)`.
-type Run = fn(&Dev, &Call, (u64, u64)) -> Result<()>;
+pub(super) type Run = fn(&Dev, &Call, (u64, u64)) -> Result<()>;
 
 /// What an op needs from the workspace besides its tables.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Needs {
+pub(super) enum Needs {
     Plain,
     Spectrum,
 }
@@ -93,11 +103,12 @@ const OPS: [(&str, Needs, Run); 8] = [
 
 /// The stage names the device runs.
 pub fn names() -> Vec<&'static str> {
-    OPS.iter().map(|o| o.0).collect()
+    OPS.iter().chain(&lanec::OPS).map(|o| o.0).collect()
 }
 
 fn lookup(name: &str) -> Result<(Needs, Run)> {
     OPS.iter()
+        .chain(&lanec::OPS)
         .find(|o| o.0 == name)
         .map(|o| (o.1, o.2))
         .ok_or_else(|| {
@@ -180,12 +191,18 @@ pub fn workspace(call: &Call, ordinal: i32) -> Result<Layout> {
 }
 
 /// Run `call` on the device batch `x` into `out` on `ordinal`'s `stream`.
-pub fn apply(
+pub fn apply(call: &Call, stream: (i32, u64), x: u64, out: u64, ws: (u64, usize)) -> Result<()> {
+    apply_status(call, stream, (x, out), ws, 0)
+}
+
+/// [`apply`] with an `int32 (B,)` status vector for a stage that checks its data (0: none; such
+/// a stage then refuses).
+pub fn apply_status(
     call: &Call,
     (ordinal, stream): (i32, u64),
-    x: u64,
-    out: u64,
+    (x, out): (u64, u64),
     ws: (u64, usize),
+    status: u64,
 ) -> Result<()> {
     check(call)?;
     let (needs, run) = lookup(call.name)?;
@@ -197,14 +214,29 @@ pub fn apply(
             ws.1, lay.bytes
         )));
     }
+    let c = Launch::new(&lanec::MODULE, ordinal, stream)?;
     let dev = Dev {
+        c,
         l,
         ordinal,
         shape: call.shape,
         ws: ws.0,
         lay,
+        status,
     };
     run(&dev, call, (x, out))
+}
+
+/// The workspace bytes of a call whose op needs no spectrum (no device query).
+pub fn plain_bytes(call: &Call) -> Result<usize> {
+    check(call)?;
+    match lookup(call.name)? {
+        (Needs::Plain, _) => Ok(ops::table_bytes(call)?.div_ceil(256) * 256),
+        _ => Err(Error::Unsupported(format!(
+            "{} needs a spectrum",
+            call.name
+        ))),
+    }
 }
 
 /// Draws `start .. start + n` of stream `seed`'s float64 normal into the device buffer `out`.
@@ -226,10 +258,14 @@ pub fn normal64(
 /// The launch context of one call.
 pub(super) struct Dev {
     pub l: Launch,
+    /// The launch of `lanec::MODULE` on the same stream.
+    pub c: Launch,
     pub ordinal: i32,
     pub shape: [usize; 5],
     pub ws: u64,
     pub lay: Layout,
+    /// The call's status vector (0 when the caller passed none).
+    pub status: u64,
 }
 
 impl Dev {
@@ -239,6 +275,13 @@ impl Dev {
 
     pub fn elems(&self) -> usize {
         self.shape.iter().product()
+    }
+
+    /// `run` on `lanec::MODULE`.
+    pub fn runc(&self, name: &str, n: usize, args: &mut [Arg]) -> Result<()> {
+        let blocks = u32::try_from(n.div_ceil(BLOCK as usize))
+            .map_err(|_| Error::Unsupported(format!("{n} threads exceed one launch")))?;
+        self.c.run(name, (blocks, 1), BLOCK, args)
     }
 
     pub fn run(&self, name: &str, n: usize, args: &mut [Arg]) -> Result<()> {

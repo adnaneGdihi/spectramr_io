@@ -32,7 +32,7 @@ const IDENTITY: Affine = [
 
 /// An item's `affine` option (4 x 4, the image's), removed from the stage options; identity when
 /// absent.
-fn split_affine(opts: &[(String, Meta)]) -> Result<(Vec<(String, Meta)>, Affine)> {
+pub(super) fn split_affine(opts: &[(String, Meta)]) -> Result<(Vec<(String, Meta)>, Affine)> {
     let (aff, rest): (Vec<_>, Vec<_>) = opts.iter().cloned().partition(|(n, _)| n == "affine");
     let Some((_, m)) = aff.into_iter().next() else {
         return Ok((rest, IDENTITY));

@@ -13,7 +13,16 @@
 //! back with the same shape and dtype.
 
 pub mod acquired;
+pub mod centred_fit;
+pub mod coil_keep;
+pub mod crop_pad;
+pub mod digital_twin;
+pub mod fixed_scale;
+pub mod kspace_input;
+pub mod layout;
 pub mod rep;
+pub mod sim2rank;
+pub mod znorm;
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
@@ -60,9 +69,19 @@ pub struct Plan {
     pub status: bool,
     /// The op's launch parameters (backend-neutral numbers: sizes, flags, fractions).
     pub params: Vec<f64>,
+    /// Non-tensor entries the stage adds, one value per item: they stay host-side on the
+    /// device batch as the B-long list the host collate gives (`file_id`'s form).
+    pub host: Vec<(String, Vec<Meta>)>,
 }
 
 type Describe = fn(&Call) -> Result<Plan>;
+
+/// One `SUBJECT` row of a description module.
+macro_rules! row {
+    ($name:literal, $m:ident) => {
+        ($name, $m::describe, $m::REASONS, $m::message)
+    };
+}
 type Message = fn(i32, &str) -> String;
 /// A stage's status codes and what each means (code 0 is "the host would have passed").
 pub type Reasons = &'static [(i32, &'static str)];
@@ -70,7 +89,7 @@ pub type Reasons = &'static [(i32, &'static str)];
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
 /// description computes on the host from the inputs' shapes, dtypes and options (never from data).
-const SUBJECT: [(&str, Describe, Reasons, Message); 2] = [
+const SUBJECT: [(&str, Describe, Reasons, Message); 18] = [
     (
         "AcquiredMeasurement",
         acquired::describe,
@@ -83,6 +102,22 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 2] = [
         rep::REASONS,
         rep::message,
     ),
+    row!("ZNormalization", znorm),
+    row!("Crop", crop_pad),
+    row!("Pad", crop_pad),
+    row!("CropOrPad", crop_pad),
+    row!("CentredFit", centred_fit),
+    row!("FixedScale", fixed_scale),
+    row!("SlabToChannel", layout),
+    row!("SelectMiddleSlice", layout),
+    row!("ComplexToRealTransform", layout),
+    row!("_EnsureMinimumSpatialSize", layout),
+    row!("CoordinateGridTransform", layout),
+    row!("CoilSubset", coil_keep),
+    row!("CoilDropout", coil_keep),
+    row!("_KSpaceToInputTransform", kspace_input),
+    row!("Sim2RankDegradationTransform", sim2rank),
+    row!("DigitalTwinDegradation", digital_twin),
 ];
 
 /// The multi-output stage names that have a description.

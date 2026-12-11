@@ -18,10 +18,10 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::math::elementwise::mul_real;
-use super::super::kernels::math::elementwise::{clamp, mul_field_threads, sign, try_for_chunks};
+use super::super::kernels::math::elementwise::{mul_field_threads, try_for_chunks};
 use super::super::kernels::math::reduce::{mean, mean_complex};
 use super::draws::{Kind, segments};
-use super::kspace::{abs, field_mul};
+use super::kspace::field_mul;
 use super::{Applied, C32, Ctx, DataMut, Pool};
 use std::f32::consts::PI;
 
@@ -123,24 +123,10 @@ fn core_bias_field(_: &CoreBiasField, ctx: &Ctx, out: DataMut) -> Result<()> {
 
 fn core_gamma(_: &CoreGamma, ctx: &Ctx, mut out: DataMut) -> Result<()> {
     let g = gamma_exponent(ctx)?;
-    let eps = 1e-6f32;
-    let clamp = |m: f32| clamp(m, Some(eps), None);
     match &mut out {
-        DataMut::Complex(z) => try_for_chunks(z, ctx.threads, |_, piece| {
-            for v in piece.iter_mut() {
-                let m = clamp(abs(*v));
-                *v = mul_real(C32::new(v.re / m, v.im / m), m.powf(g));
-            }
-            Ok(())
-        }),
-        DataMut::Real(x) => try_for_chunks(x, ctx.threads, |_, piece| {
-            for v in piece.iter_mut() {
-                *v = sign(*v) * clamp(v.abs()).powf(g);
-            }
-            Ok(())
-        }),
-    }?;
-    Ok(())
+        DataMut::Complex(z) => super::gamma::complex(z, g, ctx.threads),
+        DataMut::Real(x) => super::gamma::real(x, g, ctx.threads),
+    }
 }
 
 fn core_contrast(_: &CoreContrast, ctx: &Ctx, mut out: DataMut) -> Result<()> {

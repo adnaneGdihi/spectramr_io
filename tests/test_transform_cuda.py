@@ -142,7 +142,7 @@ def test_calls_never_sync_the_host_and_repeat_bitwise(name, items, tol) -> None:
 def test_refusals_name_the_problem() -> None:
     x = _vol(SHAPES[0]).cuda()
     with pytest.raises(Exception, match="has no CUDA stage yet"):
-        gpu.transform("Gamma", x, {"gamma": 2.0})
+        gpu.transform("Resize", x, {"target_shape": (8, 8, 8)})
     with pytest.raises(Exception, match="stream key"):
         gpu.transform("RandomRicianNoise", x, {"noise_level": 0.1})
     with pytest.raises(ValueError, match="CUDA tensor"):
