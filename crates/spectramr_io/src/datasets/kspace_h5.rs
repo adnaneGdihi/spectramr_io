@@ -17,6 +17,7 @@
 //! Equivalence: bitwise (data, dtype, shape, order of keys). Peak memory: the read selection plus
 //! one converted copy when a cast, a permute or a flatten applies.
 
+use super::super::core::advise::advise_hdf5;
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::hdf5;
@@ -265,6 +266,17 @@ impl Family for Universal {
 
     fn item(&self, _i: usize, e: &Entry, _key: &Key) -> Result<Item> {
         item(e, &self.plan)
+    }
+
+    /// The chunks of the entry's slice of `kspace`, else of the reconstruction `item` falls back to.
+    fn advise(&self, e: &Entry) -> Result<u64> {
+        for key in ["kspace", "reconstruction_rss", "reconstruction_esc"] {
+            match advise_hdf5(Path::new(&e.path), &selector(e.slice, key)) {
+                Err(Error::Key(_)) => continue,
+                r => return r,
+            }
+        }
+        Ok(0)
     }
 
     /// The store maps, checked against the k-space the coil head stage left (the owner attaches

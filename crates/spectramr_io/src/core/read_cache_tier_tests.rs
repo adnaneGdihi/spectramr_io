@@ -162,3 +162,14 @@ fn belady_ranks_one_window_of_the_least_recent_at_a_time() {
         "read latest: bypassed"
     );
 }
+
+#[test]
+fn each_batch_ahead_is_claimed_once_and_never_the_one_being_served() {
+    use super::read_cache_ahead::Claim;
+    let c = Claim::default();
+    assert_eq!(c.take(0, 2, 10), 1..3);
+    assert_eq!(c.take(1, 2, 10), 3..4);
+    assert_eq!(c.take(1, 2, 10), 4..4, "already claimed");
+    assert_eq!(c.take(8, 2, 10), 9..10, "never past the last batch");
+    assert_eq!(c.take(9, 2, 10), 10..10);
+}

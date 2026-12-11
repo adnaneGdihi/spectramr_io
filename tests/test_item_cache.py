@@ -33,6 +33,8 @@ _CHILD = textwrap.dedent(
     cfg = json.loads(sys.argv[1])
     if cfg["budget"] is not None:
         native.reader_cache_configure_items(cfg["budget"], item_policy=cfg["policy"])
+    if cfg.get("readahead"):
+        native.reader_cache_configure_readahead(cfg["readahead"])
 
     class DS:
         def __init__(self, paths):
@@ -173,3 +175,29 @@ def test_provenance_states_what_each_tier_was_configured_with():
     got = json.loads(r.stdout.strip().splitlines()[-1])
     assert got["item_policy"] == "lru" and got["item_budget_bytes"] == 123, got
     assert got["block_eviction"] == "lru" and got["racy_window_ns"] == 2_000_000_000, got
+
+
+@pytest.mark.parametrize("workers", [0, 4])
+def test_readahead_hints_the_next_batches_and_changes_no_value(paths, workers):
+    off = run(paths, workers=workers)
+    on = run(paths, workers=workers, readahead=2)
+    assert on["digests"] == off["digests"]
+    assert on["stats"]["readahead_items"] > 0 and on["stats"]["readahead_failed"] == 0
+    held = run(paths, workers=workers, readahead=2, budget=1 << 30)
+    assert held["digests"] == off["digests"]
+    # Items the item tier holds are not hinted again in later passes.
+    assert held["stats"]["readahead_items"] < on["stats"]["readahead_items"]
+
+
+def test_the_readahead_depth_is_checked_and_stamped():
+    code = (
+        "import json, spectramr_io as n\n"
+        "n.reader_cache_configure_readahead(3)\n"
+        "try:\n    n.reader_cache_configure_readahead(4)\nexcept ValueError: print('depth')\n"
+        "print(json.dumps(n.reader_cache_provenance()))\n"
+    )
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                       timeout=60, check=False)
+    lines = r.stdout.strip().splitlines()
+    assert lines[0] == "depth", r.stderr[-800:]
+    assert json.loads(lines[-1])["readahead_batches"] == 3

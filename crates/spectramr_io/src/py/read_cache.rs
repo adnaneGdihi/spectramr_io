@@ -1,6 +1,6 @@
 //! The reader cache from Python: set this process's budget, read its counters, drop a file.
 
-use super::core::{read_cache, read_cache_tier};
+use super::core::{read_cache, read_cache_ahead, read_cache_tier};
 use super::read::to_py;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -23,9 +23,17 @@ fn reader_cache_configure_items(budget_bytes: u64, item_policy: &str) -> PyResul
         .map_err(|e| to_py("reader cache", e))
 }
 
+/// Set this process's read-ahead depth in loader batches (0 = off): while a batch is served, the
+/// items of the next `batches` batches that the item tier does not hold are hinted to the kernel.
+/// The first call wins; a different value later raises `ValueError`.
+#[pyfunction]
+fn reader_cache_configure_readahead(batches: u64) -> PyResult<()> {
+    read_cache_ahead::configure_readahead(batches).map_err(|e| to_py("reader cache", e))
+}
+
 /// What this process's reader cache was configured with, for a run's provenance: whether it was
 /// configured, the chunk, body and memo budgets, the block eviction (`'lru'`), the item budget and
-/// `item_policy`, and the racy window in ns.
+/// `item_policy`, the racy window in ns and the read-ahead depth.
 #[pyfunction]
 fn reader_cache_provenance(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
     let d = PyDict::new(py);
@@ -37,6 +45,7 @@ fn reader_cache_provenance(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
     d.set_item("item_budget_bytes", read_cache_tier::item_budget())?;
     d.set_item("item_policy", read_cache_tier::item_policy_name())?;
     d.set_item("racy_window_ns", read_cache::RACY_NS)?;
+    d.set_item("readahead_batches", read_cache_ahead::readahead())?;
     Ok(d)
 }
 
@@ -88,6 +97,10 @@ fn reader_cache_stats(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
         d.set_item(k, v)?;
     }
     d.set_item("item_policy", read_cache_tier::item_policy_name())?;
+    let (hinted, bytes, failed) = read_cache_ahead::stats();
+    d.set_item("readahead_items", hinted)?;
+    d.set_item("readahead_bytes", bytes)?;
+    d.set_item("readahead_failed", failed)?;
     Ok(d)
 }
 
@@ -102,6 +115,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(reader_cache_configure_items, m)?)?;
     m.add_function(wrap_pyfunction!(reader_cache_stats, m)?)?;
     m.add_function(wrap_pyfunction!(reader_cache_provenance, m)?)?;
+    m.add_function(wrap_pyfunction!(reader_cache_configure_readahead, m)?)?;
     m.add_function(wrap_pyfunction!(reader_cache_invalidate, m)?)?;
     Ok(())
 }

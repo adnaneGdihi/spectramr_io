@@ -200,6 +200,11 @@ pub fn item<T: Clone + Send + Sync + 'static>(
 }
 
 /// The item tier's counters, resident bytes and budget.
+/// Whether item `r` is held, without counting a lookup.
+pub fn resident(r: ItemRef) -> bool {
+    with(|i| i.items.contains(r))
+}
+
 pub fn item_stats() -> (ItemStats, u64, u64) {
     with(|i| (i.items.stats, i.items.bytes, item_budget()))
 }

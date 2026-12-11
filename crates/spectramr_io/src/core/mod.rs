@@ -120,6 +120,7 @@ pub mod publish;
 pub mod py_float;
 pub mod py_json;
 pub mod read_cache;
+pub mod read_cache_ahead;
 mod read_cache_blocks;
 mod read_cache_items;
 mod read_cache_memo;

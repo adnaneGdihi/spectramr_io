@@ -96,7 +96,6 @@ impl Items {
         self.map.is_empty()
     }
 
-    #[cfg(test)]
     pub fn contains(&self, r: ItemRef) -> bool {
         self.map.contains_key(&r)
     }

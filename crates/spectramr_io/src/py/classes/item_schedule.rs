@@ -8,23 +8,42 @@
 //! when this pass is `0..n` or a part of it; otherwise this pass alone. The schedule decides which
 //! entries stay resident and never a value, so a wrong guess costs hits only.
 
+use super::super::super::core::read_cache_ahead::{self, Claim};
 use super::super::super::core::read_cache_plan::Policy;
 use super::super::super::core::read_cache_tier;
 use super::super::datasets::DatasetIndex;
 use pyo3::exceptions::PyImportError;
 use pyo3::prelude::*;
 
-/// A registered schedule: the index and, per batch, the position just past it.
+/// A registered schedule: the index, its items in batch order and, per batch, the position just
+/// past it; and which batches were hinted (`read_cache_ahead`).
 pub struct Scheduled {
     id: u128,
+    core: Py<DatasetIndex>,
+    seq: Vec<u32>,
     ends: Vec<u32>,
+    hinted: Claim,
 }
 
 impl Scheduled {
-    /// Batch `k` is being served: the cursor moves past it.
+    /// Batch `k` is being served: the cursor moves past it, and the items of the next batches
+    /// up to the read-ahead depth that the item tier does not hold are hinted.
     pub fn advance(&self, k: usize) {
         if let Some(&end) = self.ends.get(k) {
             read_cache_tier::advance(self.id, end);
+        }
+        let depth = read_cache_ahead::readahead();
+        if depth == 0 {
+            return;
+        }
+        let core = self.core.get();
+        for j in self.hinted.take(k, depth, self.ends.len()) {
+            let from = if j == 0 { 0 } else { self.ends[j - 1] as usize };
+            for &i in &self.seq[from..self.ends[j] as usize] {
+                if !read_cache_tier::resident((self.id, i)) {
+                    read_cache_ahead::note(&core.advise(i as usize));
+                }
+            }
         }
     }
 }
@@ -83,7 +102,8 @@ fn next_pass(
     Ok(Vec::new())
 }
 
-/// Registers the schedule of a pass over `dataset` reading `batches`, when the policy uses one.
+/// Registers the schedule of a pass over `dataset` reading `batches`, when the item policy or the
+/// read-ahead uses one.
 pub fn register(
     py: Python<'_>,
     dataset: &Bound<'_, PyAny>,
@@ -91,7 +111,7 @@ pub fn register(
     pass: i64,
     seed: &Bound<'_, PyAny>,
 ) -> PyResult<Option<Scheduled>> {
-    if read_cache_tier::item_policy() != Policy::Belady {
+    if read_cache_tier::item_policy() != Policy::Belady && read_cache_ahead::readahead() == 0 {
         return Ok(None);
     }
     let Some(core) = dataset.getattr_opt("_core")? else {
@@ -104,15 +124,22 @@ pub fn register(
         let c = core.get();
         (c.cache_id(), c.index().entries.len())
     };
-    let mut seq: Vec<u32> = batches.iter().flatten().map(|&i| i as u32).collect();
+    let core = core.clone().unbind();
+    let seq: Vec<u32> = batches.iter().flatten().map(|&i| i as u32).collect();
     let mut ends = Vec::with_capacity(batches.len());
     let mut at = 0u32;
     for b in batches {
         at += b.len() as u32;
         ends.push(at);
     }
-    let next = next_pass(py, n, &seq, pass, seed)?;
-    seq.extend(next);
-    py.detach(|| read_cache_tier::schedule(id, &seq));
-    Ok(Some(Scheduled { id, ends }))
+    let mut whole = seq.clone();
+    whole.extend(next_pass(py, n, &seq, pass, seed)?);
+    py.detach(|| read_cache_tier::schedule(id, &whole));
+    Ok(Some(Scheduled {
+        id,
+        core,
+        seq,
+        ends,
+        hinted: Claim::default(),
+    }))
 }
