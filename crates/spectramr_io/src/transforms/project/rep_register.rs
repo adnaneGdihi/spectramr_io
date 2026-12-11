@@ -31,6 +31,7 @@ use super::rep_group::prefixes;
 use super::rep_register_group::{Group, Source};
 use num_complex::Complex;
 
+/// The two calculations; the device description reads the variant (`transforms::device::rep_shift`).
 pub enum RepetitionRegister {
     PerKeyImage { keys: Vec<String>, shifts: String },
     OntoInputKspace(Group),

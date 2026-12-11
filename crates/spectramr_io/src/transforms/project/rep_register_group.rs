@@ -44,15 +44,22 @@ const STAGE: &str = "RepetitionRegister";
 
 /// `p_shifts` removed: `(N, 2)` floats, one `(dy, dx)` per repetition in load order.
 fn stored(s: &mut Subject<'_>, p: &str, n: usize, ctx: &str) -> Result<Vec<(f64, f64)>> {
+    let got = s.remove(&key(p, SHIFTS)).ok();
+    stored_of(p, n, ctx, got.as_ref())
+}
+
+/// The shifts a served `p_shifts` entry states, as [`stored`] (`None`: not served). One owner for
+/// the host and the device description.
+pub fn stored_of(p: &str, n: usize, ctx: &str, got: Option<&Entry<'_>>) -> Result<Vec<(f64, f64)>> {
     let k = key(p, SHIFTS);
-    let values = match s.remove(&k) {
-        Ok(Entry::Meta(Meta::Floats { shape, values, .. }))
+    let values = match got {
+        Some(Entry::Meta(Meta::Floats { shape, values, .. }))
             if shape.len() == 2 && shape[1] == 2 =>
         {
             values
         }
-        Ok(_) => return Err(Error::Value(format!("{k:?} is (n, 2) floats"))),
-        Err(_) => {
+        Some(_) => return Err(Error::Value(format!("{k:?} is (n, 2) floats"))),
+        None => {
             return Err(Error::Value(format!(
                 "{STAGE} source 'store' needs {k:?}: the group {p:?} was served without its shifts"
             )));

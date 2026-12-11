@@ -130,3 +130,50 @@ def test_repetition_average_is_the_include_target() -> None:
         assert H.same_bits(a, t), mode
         ref = H.merge(x.cpu().numpy()[0], 3, mode == "phase_aligned")
         assert H.ulps(a[0].cpu(), torch.from_numpy(ref)) <= 1, mode
+
+
+def _fft2c(z, inverse=False):
+    f = np.fft.ifft2 if inverse else np.fft.fft2
+    return np.fft.fftshift(f(np.fft.ifftshift(z, axes=(-2, -1)), norm="ortho"), axes=(-2, -1))
+
+
+@GPU
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_per_key_image_is_the_host_move_without_its_transforms(dtype) -> None:
+    """The host moves through ifft2c, fourier_shift (fft2c, ramp, ifft2c) and fft2c; the four
+    centred transforms cancel, so the device applies the ramp alone, within their rounding."""
+    import _heads_cases as H
+    from spectramr_io import gpu_stage
+
+    x = H._x((2, 3, 8, 6, 1), dtype)
+    shifts = [np.array([[0.25, -1.5]]), np.array([[0.0, 0.0]])]
+    opts = {"mode": "per_key_image", "keys": ["k"], "shifts": "_s"}
+    dev = gpu_stage.stage("RepetitionRegister", {"k": x.cuda()}, opts, image="k",
+                          meta=[{"_s": s} for s in shifts])["k"].cpu().numpy()  # fmt: skip
+    real = np.float32 if dtype == torch.complex64 else np.float64
+    for b, s in enumerate(shifts):
+        z = x[b, ..., 0].numpy().astype(np.complex128)
+        dy, dx = (float(np.float32(v)) for v in s[0])
+        if (dy, dx) == (0.0, 0.0):
+            assert H.same_bits(torch.from_numpy(dev[b]), x[b]), b
+            continue
+        f32 = np.float32
+        fy = (np.arange(8, dtype=f32) - f32(4)) / f32(8)
+        fx = (np.arange(6, dtype=f32) - f32(3)) / f32(6)
+        phi = f32(-2 * np.pi) * ((f32(0) + fy[:, None] * f32(dy)) + fx[None, :] * f32(dx))
+        ramp = np.cos(phi.astype(np.float64)).astype(f32) + 1j * np.sin(phi.astype(np.float64)).astype(f32)
+        img = _fft2c(_fft2c(z, inverse=True))
+        want = _fft2c(_fft2c(_fft2c(img * ramp, inverse=True)), inverse=True)
+        tol = (2e-5 if real is np.float32 else 1e-6) * np.abs(want).max()
+        np.testing.assert_allclose(dev[b, ..., 0], want, atol=tol, rtol=0)
+
+
+@GPU
+def test_estimate_on_cuda_needs_the_resolved_shifts() -> None:
+    from spectramr_io import gpu_stage
+
+    x = torch.zeros((1, 3, 1, 4, 4), dtype=torch.complex64, device="cuda")
+    opts = {"mode": "onto_input_kspace", "source": "estimate", "groups": ["_g"], "registration": "translation"}
+    with pytest.raises(NotImplementedError, match="resolved"):
+        gpu_stage.stage("RepetitionRegister", {"_g": x}, opts, image="_g",
+                        meta=[{"_g_order": [0, 1, 2], "_g_context": "c"}])  # fmt: skip

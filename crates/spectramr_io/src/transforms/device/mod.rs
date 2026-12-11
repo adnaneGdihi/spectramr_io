@@ -27,6 +27,7 @@ pub mod layout;
 pub mod noise_gate;
 pub mod rep;
 pub mod rep_nex;
+pub mod rep_shift;
 pub mod znorm;
 
 use super::super::core::dtype::DType;
@@ -97,7 +98,7 @@ pub type Reasons = &'static [(i32, &'static str)];
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
 /// description computes on the host from the inputs' shapes, dtypes and options (never from data).
-const SUBJECT: [(&str, Describe, Reasons, Message); 26] = [
+const SUBJECT: [(&str, Describe, Reasons, Message); 27] = [
     (
         "AcquiredMeasurement",
         acquired::describe,
@@ -147,6 +148,9 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 26] = [
         NONE,
         silent,
     ),
+    ("RepetitionAverage", rep_nex::average, NONE, silent),
+    ("RepetitionTarget", rep_nex::target, NONE, silent),
+    ("RepetitionRegister", rep_shift::describe, NONE, silent),
 ];
 
 /// The reasons of a stage that checks no data.

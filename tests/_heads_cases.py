@@ -69,9 +69,12 @@ def cases(shell):
                                       AVERAGE, (), "kspace"),
         "RepetitionTarget": built("RepetitionTarget", TARGET, lambda: {"_g": _nf(_x((6, 4, 8, 6), torch.complex64))},
                                   image="_g"),
+        "RepetitionRegister": built("RepetitionRegister", REGISTER, lambda: {"_g": _nf(_x((6, 4, 8, 6), torch.complex64))},
+                                    image="_g"),
     }  # fmt: skip
 
 
+REGISTER = {"mode": "onto_input_kspace", "groups": ["_g"], "registration": "translation"}
 AVERAGE = {"mode": "phase_aligned", "key": "kspace", "count": "_n"}
 TARGET = {"groups": ["_g"], "target_mode": "phase_aligned_mean", "public": "_g", "alt": True,
           "heldout": True, "target_alt": True}  # fmt: skip
@@ -119,7 +122,7 @@ def _average(mode):
 
 
 DATASET_LEVEL = {"ConcatRole", "ContrastViews", "FederatedPair", "RepetitionLayout",
-                 "RepetitionTarget"}  # fmt: skip
+                 "RepetitionTarget", "RepetitionRegister"}  # fmt: skip
 
 STAMPS = {
     "ContrastViews": [{"_pair": [0, 2]}, {"_pair": [2, 1]}],
@@ -128,13 +131,18 @@ STAMPS = {
     "RepetitionAverage": [{"_n": 3}] * B,
     "RepetitionTarget": [{"_g_order": [1, 0, 2], "_g_loo": "include", "_g_context": "c"},
                          {"_g_order": [2, 1, 0], "_g_loo": "exclude", "_g_context": "c"}],
+    "RepetitionRegister": [{"_g_order": [1, 0, 2], "_g_context": "c",
+                            "_g_shifts": np.array([[0.25, -1.5], [0.0, 0.0], [3.0, 0.75]])},
+                           {"_g_order": [0, 1, 2], "_g_context": "c",
+                            "_g_shifts": np.array([[0.0, 0.0], [0.0, 0.0], [-2.5, 1e-3]])}],
 }
 
 BITWISE = {"ConcatRole", "ContrastViews", "FederatedPair", "RepetitionLayout",
            "RefuseSpatialAugmentationOfPaddedSlice"}  # fmt: skip
 
 # Ulps of float32 the device may differ by (its float64 atan2 is CUDA's, rounded once).
-TOLERANCE = {"PhaseResidualTransform": 1, "RepetitionAverage": 1, "RepetitionTarget": 1}
+TOLERANCE = {"PhaseResidualTransform": 1, "RepetitionAverage": 1, "RepetitionTarget": 1,
+             "RepetitionRegister": 2}  # fmt: skip
 
 
 def same_bits(d, w):
