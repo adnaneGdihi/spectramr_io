@@ -17,12 +17,12 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::core::meta::Meta;
 use super::super::super::sample::repetition::{CONTEXT, FILES, ORDER, SHIFTS, WINDOW, key};
 use super::super::super::sample::subject::Entry;
+use super::super::project::rep_estimate::tokens_of;
 use super::super::project::rep_group::order_of;
 use super::super::project::rep_register::RepetitionRegister;
-use super::super::project::rep_estimate::tokens_of;
 use super::super::project::rep_register_group::{Source, stored_of};
-use super::rep_window;
 use super::heads::shared_options;
+use super::rep_window;
 use super::{Call, Output, Plan, batch, build, has, input, meta};
 
 const STAGE: &str = "RepetitionRegister";
@@ -184,7 +184,8 @@ pub fn describe(call: &Call) -> Result<Plan> {
                 let r = plan.reads.len();
                 plan.reads.push(p.clone());
                 if g.source == Source::Estimate {
-                    let win = rep_window::window(call, p, (n, ns / n, [c, h, w]), t.dtype, &mut plan)?;
+                    let win =
+                        rep_window::window(call, p, (n, ns / n, [c, h, w]), t.dtype, &mut plan)?;
                     est.extend([r as f64, n as f64]);
                     est.extend(win);
                     est.extend([c, h, w, at].map(|v| v as f64));

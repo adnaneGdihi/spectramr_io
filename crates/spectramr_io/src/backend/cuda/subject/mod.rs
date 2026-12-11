@@ -19,6 +19,7 @@ mod kept;
 mod layout;
 mod noise_gate;
 mod rep;
+mod rep_estimate;
 mod rep_nex;
 mod rep_shift;
 mod scale;
@@ -50,7 +51,8 @@ static MODULE: Module = Module {
         include_str!("checks.cu"),
         include_str!("rep_nex.cu"),
         include_str!("rep_shift.cu"),
-        include_str!("echoes.cu")
+        include_str!("echoes.cu"),
+        include_str!("rep_estimate.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -198,6 +200,15 @@ static MODULE: Module = Module {
         "rs_ramp_d",
         "me_echo_f",
         "me_echo_d",
+        "rr_cross_f",
+        "rr_cross_d",
+        "rr_surface",
+        "rr_argmax_f",
+        "rr_argmax_d",
+        "rr_dft",
+        "rr_tmp",
+        "rr_fine",
+        "rr_table",
     ],
 };
 

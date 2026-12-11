@@ -27,7 +27,7 @@ __device__ void rs_ramp(const T* x, T* out, const double* tab, unsigned slabs,
     const double* d = tab + 2 * ((unsigned long long)b * slabs + s);
     T re = x[2 * at], im = x[2 * at + 1];
     double dy = d[0], dx = d[1];
-    if (!(dy != dy)) {
+    if (!(dy != dy) && !(dy == 0.0 && dx == 0.0)) {
         unsigned long long hw = (unsigned long long)h * w, pix = e % hw;
         unsigned y = (unsigned)(pix / w), xi = (unsigned)(pix % w);
         T cr, ci;

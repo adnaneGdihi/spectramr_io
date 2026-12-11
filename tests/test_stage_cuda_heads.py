@@ -168,15 +168,44 @@ def test_per_key_image_is_the_host_move_without_its_transforms(dtype) -> None:
         np.testing.assert_allclose(dev[b, ..., 0], want, atol=tol, rtol=0)
 
 
+def _moved_stack(n, s, c, h, w, shifts, dtype, seed=0):
+    """`n` repetitions of one smooth k-space volume, repetition i moved by shifts[i] pixels."""
+    g = np.random.default_rng(seed)
+    yy, xx = np.mgrid[:h, :w]
+    img = np.exp(-((yy - h / 2 - 1.3) ** 2 + (xx - w / 2 + 0.7) ** 2) / 6.0)
+    img = img[None, None] * (1 + 0.1 * g.standard_normal((s, c, h, w)))
+    k = _fft2c(img.astype(np.complex128))
+    fy = (np.arange(h) - h // 2) / h
+    fx = (np.arange(w) - w // 2) / w
+    reps = [k * np.exp(-2j * np.pi * (fy[:, None] * dy + fx[None, :] * dx)) for dy, dx in shifts]
+    return torch.from_numpy(np.concatenate(reps).astype(dtype))
+
+
 @GPU
-def test_estimate_on_cuda_needs_the_resolved_shifts() -> None:
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+def test_estimate_on_the_device_is_the_host_estimate(dtype) -> None:
+    """The device estimates the group's shifts (cross-power, coarse surface through cuFFT, the
+    75 x 75 refinement) and applies them: within the ramp's 2 ulps of the host's estimate."""
+    import _heads_cases as H
+
+    n, s, c, h, w = 3, 6, 2, 16, 18
+    x = torch.stack([_moved_stack(n, s, c, h, w, [(0, 0), (1.26, -2.5), (-0.74, 0.32)], dtype),
+                     _moved_stack(n, s, c, h, w, [(0, 0), (0.5, 0.5), (3.1, -1.02)], dtype, 1)])  # fmt: skip
+    st = [{"_g_order": o, "_g_context": "c", "_g_files": ["a", "b", None]} for o in ([1, 0, 2], [0, 2, 1])]
+    opts = {"mode": "onto_input_kspace", "source": "estimate", "groups": ["_g"], "registration": "translation"}
+    _, want, dev = _both("RepetitionRegister", opts, {"_g": x}, st)
+    assert H.ulps(dev["_g"].cpu(), want["_g"]) <= 2
+
+
+@GPU
+def test_a_window_served_as_known_needs_the_memo() -> None:
     from spectramr_io import gpu_stage
 
     x = torch.zeros((1, 3, 1, 4, 4), dtype=torch.complex64, device="cuda")
     opts = {"mode": "onto_input_kspace", "source": "estimate", "groups": ["_g"], "registration": "translation"}
-    with pytest.raises(NotImplementedError, match="resolved"):
-        gpu_stage.stage("RepetitionRegister", {"_g": x}, opts, image="_g",
-                        meta=[{"_g_order": [0, 1, 2], "_g_context": "c"}])  # fmt: skip
+    meta = [{"_g_order": [0, 1, 2], "_g_context": "c", "_g_files": ["a", "b", "c"], "_g_window": None}]
+    with pytest.raises(RuntimeError, match="said the shifts were known"):
+        gpu_stage.stage("RepetitionRegister", {"_g": x}, opts, image="_g", meta=meta)
 
 
 @GPU

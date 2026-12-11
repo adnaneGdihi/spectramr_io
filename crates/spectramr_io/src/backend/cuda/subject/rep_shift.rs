@@ -1,15 +1,22 @@
 //! The body of `RepetitionRegister` (`transforms::device::rep_shift`): the shift table uploaded,
 //! then one ramp launch per moved key or group.
 
-use super::{Buffers, Dev, SizeCtx, aligned};
+use super::{Buffers, Dev, SizeCtx, aligned, rep_estimate};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::transforms::device::{Call, Plan, batch};
 
 const BLOCK: u32 = 256;
 
-pub(super) fn bytes(p: &Plan, _: &Call, _: &SizeCtx) -> Result<usize> {
-    Ok(aligned(p.tables.len()))
+/// The estimated groups after the moves.
+fn ests(p: &Plan, call: &Call) -> Result<Vec<rep_estimate::Est>> {
+    let moves = p.params.get(2).copied().unwrap_or(0.0) as usize;
+    rep_estimate::parse(&p.params, 3 + 7 * moves, batch(call)?)
+}
+
+pub(super) fn bytes(p: &Plan, call: &Call, ctx: &SizeCtx) -> Result<usize> {
+    let est = rep_estimate::bytes(&ests(p, call)?, batch(call)?, ctx.ordinal)?;
+    Ok(aligned(p.tables.len()) + est)
 }
 
 pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
@@ -23,6 +30,11 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
     );
     if !p.tables.is_empty() {
         dev.l.upload(dev.at(0), &p.tables)?;
+    }
+    let e = ests(p, call)?;
+    if !e.is_empty() {
+        let base = dev.at(aligned(p.tables.len()));
+        rep_estimate::run(dev, &e, bufs, (b as usize, f64_, dev.at(0), base))?;
     }
     let tag = if f64_ { "rs_ramp_d" } else { "rs_ramp_f" };
     for m in 0..moves {
