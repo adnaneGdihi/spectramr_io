@@ -1,9 +1,11 @@
 """The batch contract of every CUDA Subject stage: the device batch carries the keys, containers,
 dtypes and shapes that the host stage plus `spectramr_io`'s collate gives for the same items.
 
-An image comes out of the host collate as a dict whose `data` the device batch holds as a
-tensor; any other entry (a tensor, a list of tuples, `file_id`'s list) must match in container
-and value. A Subject stage without a case here fails `test_every_subject_stage_has_a_case`.
+The device batch is built from the host collate of the input subjects: an image is the
+collate's dict with `data` on the device. On the way out an image dict must match field by field
+(`data` and `affine` in shape and dtype, the rest in value); an image the stage creates may come
+back as its bare tensor. Any other entry (a tensor, a list of tuples, `file_id`'s list) must match
+in container and value. A Subject stage without a case here fails `test_every_subject_stage_has_a_case`.
 """
 
 from __future__ import annotations
@@ -212,17 +214,38 @@ def test_the_device_batch_is_the_host_collated_batch(name) -> None:
         with T.draw_scope(IDS[k], pass_index=0, seed=13):
             host.append(stage(_subject(entries, arrays, k, name)))
     want = nat.plane_collate(host)
-    batch = {k: v.cuda() for k, v in entries.items()} | {"file_id": list(IDS)}
-    batch |= {k: [v] * B for k, v in HOST_FIELDS.get(name, {}).items()}
+    given = nat.plane_collate([_subject(entries, arrays, k, name) for k in range(B)])
+    batch = {k: _to_device(v) for k, v in given.items()}
     seeds = [nat.plane_draw_seed(13, 0, f, name, "0") for f in IDS]
     dev = dict(gpu_stage.stage(name, batch, opts, image=image, seeds=seeds).check())
     assert set(dev) == set(want), (sorted(dev), sorted(want))
     for key, w in want.items():
         d = dev[key]
-        if isinstance(w, dict) and "data" in w:
-            w = w["data"]
-        if torch.is_tensor(w):
-            assert torch.is_tensor(d), (key, type(d))
-            assert (tuple(d.shape), d.dtype) == (tuple(w.shape), w.dtype), key
+        if isinstance(w, dict) and "data" in w and isinstance(d, dict):
+            assert set(d) == set(w), (key, sorted(d), sorted(w))
+            for field, wf in w.items():
+                _same(f"{key}.{field}", d[field], wf)
         else:
-            assert type(d) is type(w) and d == w, (key, d, w)
+            _same(key, d, w["data"] if isinstance(w, dict) and "data" in w else w)
+
+
+def _to_device(v):
+    if torch.is_tensor(v):
+        return v.cuda()
+    if isinstance(v, dict) and torch.is_tensor(v.get("data")):
+        return {**v, "data": v["data"].cuda()}
+    return v
+
+
+def _same(key, d, w):
+    import numpy as np
+
+    if isinstance(w, np.ndarray):
+        w = torch.from_numpy(w)
+    if isinstance(d, np.ndarray):
+        d = torch.from_numpy(d)
+    if torch.is_tensor(w):
+        assert torch.is_tensor(d), (key, type(d))
+        assert (tuple(d.shape), d.dtype) == (tuple(w.shape), w.dtype), key
+    else:
+        assert type(d) is type(w) and d == w, (key, d, w)
