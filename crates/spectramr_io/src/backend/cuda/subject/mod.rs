@@ -1,0 +1,207 @@
+//! The CUDA launcher of the Subject-level stages (`transforms::device`): a batch dict of device
+//! tensors in, the description's named outputs out. torch owns every input, output, the status
+//! vector, the workspace and the stream; this enqueues NVRTC kernels on that stream and never
+//! synchronises, allocates or copies to the host (host tables go through pinned staging).
+//!
+//! A single-output stage transform is the degenerate case: its description reads and writes
+//! `image`, and the launch is `backend::cuda::transforms::apply` on the `(B, C, X, Y, Z)` view of
+//! the image (a 2-D `(B, C, X, Y)` image runs as `Z = 1`). A stage with no CUDA body raises
+//! naming it; nothing falls back to the host.
+
+mod acquired;
+mod rep;
+
+use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
+use crate::backend::cuda::transforms as single;
+use crate::core::dtype::DType;
+use crate::core::error::{Error, Result};
+use crate::transforms::device::{self, Call, Plan};
+
+static MODULE: Module = Module {
+    name: "subject.cu",
+    source: concat!(
+        include_str!("../runtime/rng.cu"),
+        include_str!("acquired.cu"),
+        include_str!("rep.cu")
+    ),
+    kernels: &[
+        "am_scan_f32",
+        "am_scan_f64",
+        "am_mask",
+        "am_status",
+        "rp_support",
+        "rp_draw",
+        "rp_mean",
+        "rp_apply",
+        "rp_masks",
+    ],
+};
+
+const BLOCK: u32 = 256;
+
+/// The caller's device buffers, in the plan's `reads` / `outputs` order.
+pub struct Buffers<'a> {
+    pub inputs: &'a [u64],
+    pub outputs: &'a [u64],
+    /// `int32 (B,)` when the plan reports a status, else 0.
+    pub status: u64,
+    pub workspace: (u64, usize),
+}
+
+/// A multi-output stage's workspace bytes and launch.
+type Bytes = fn(&Plan, &Call) -> Result<usize>;
+type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
+
+/// The multi-output stages with a CUDA body. Lanes append at the end.
+const OPS: [(&str, Bytes, Run); 2] = [
+    ("AcquiredMeasurement", acquired::bytes, acquired::run),
+    ("ComplementaryRepMasking", rep::bytes, rep::run),
+];
+
+/// Every stage name the CUDA backend runs: the multi-output stages, then the single-output
+/// stage transforms.
+pub fn names() -> Vec<&'static str> {
+    let mut v: Vec<&str> = OPS.iter().map(|o| o.0).collect();
+    v.extend(single::names());
+    v
+}
+
+/// `call`'s plan and workspace bytes on device `ordinal`.
+pub fn plan(call: &Call, ordinal: i32) -> Result<(Plan, usize)> {
+    if let Some(p) = device::describe(call)? {
+        let (_, bytes, _) = lookup(call.name)?;
+        let n = bytes(&p, call)?;
+        return Ok((p, n));
+    }
+    let p = single_plan(call)?;
+    let c = single_call(call)?;
+    Ok((p, single::workspace(&c.call(), ordinal)?.bytes))
+}
+
+/// Run `call` on `ordinal`'s `stream` into the caller's buffers.
+pub fn apply(call: &Call, (ordinal, stream): (i32, u64), bufs: &Buffers) -> Result<()> {
+    let (p, need) = plan(call, ordinal)?;
+    if bufs.workspace.1 < need {
+        return Err(Error::Value(format!(
+            "workspace of {} bytes, the call needs {need}",
+            bufs.workspace.1
+        )));
+    }
+    if bufs.inputs.len() != p.reads.len() || bufs.outputs.len() != p.outputs.len() {
+        return Err(Error::Value(format!(
+            "{}: {} inputs and {} outputs for a plan of {} and {}",
+            call.name,
+            bufs.inputs.len(),
+            bufs.outputs.len(),
+            p.reads.len(),
+            p.outputs.len()
+        )));
+    }
+    if p.status && bufs.status == 0 {
+        return Err(Error::Value(format!(
+            "{} writes a status vector",
+            call.name
+        )));
+    }
+    if device::describe(call)?.is_none() {
+        let c = single_call(call)?;
+        return single::apply(
+            &c.call(),
+            (ordinal, stream),
+            bufs.inputs[0],
+            bufs.outputs[0],
+            bufs.workspace,
+        );
+    }
+    let (_, _, run) = lookup(call.name)?;
+    let dev = Dev {
+        l: Launch::new(&MODULE, ordinal, stream)?,
+        ws: bufs.workspace.0,
+    };
+    run(&dev, &p, call, bufs)
+}
+
+fn lookup(name: &str) -> Result<(&'static str, Bytes, Run)> {
+    OPS.iter()
+        .find(|o| o.0 == name)
+        .copied()
+        .ok_or_else(|| unsupported(name))
+}
+
+fn unsupported(name: &str) -> Error {
+    Error::Unsupported(format!(
+        "{name} has no CUDA path; the CUDA backend runs {:?} (a CUDA tensor never falls back \
+         to the host)",
+        names()
+    ))
+}
+
+fn single_plan(call: &Call) -> Result<Plan> {
+    if !single::names().contains(&call.name) {
+        return Err(unsupported(call.name));
+    }
+    let p = device::single(call)?;
+    let x = device::input(call, call.image)?;
+    if x.dtype != DType::F32 {
+        return Err(Error::Unsupported(format!(
+            "{} on the device takes a float32 image, got {}",
+            call.name,
+            x.dtype.name()
+        )));
+    }
+    Ok(p)
+}
+
+/// The single-output call on the 5-D view of `image`.
+struct SingleCall<'a> {
+    src: &'a Call<'a>,
+    shape: [usize; 5],
+}
+
+impl SingleCall<'_> {
+    fn call(&self) -> single::Call<'_> {
+        single::Call {
+            name: self.src.name,
+            shape: self.shape,
+            items: self.src.items,
+            seeds: self.src.seeds,
+            image: self.src.image,
+        }
+    }
+}
+
+fn single_call<'a>(call: &'a Call<'a>) -> Result<SingleCall<'a>> {
+    single_plan(call)?;
+    let x = device::input(call, call.image)?;
+    Ok(SingleCall {
+        src: call,
+        shape: device::image5(call.name, call.image, x)?,
+    })
+}
+
+/// The launch context of one multi-output call.
+pub(super) struct Dev {
+    pub l: Launch,
+    pub ws: u64,
+}
+
+impl Dev {
+    pub fn at(&self, offset: usize) -> u64 {
+        self.ws + offset as u64
+    }
+
+    pub fn run(&self, name: &str, n: usize, args: &mut [Arg]) -> Result<()> {
+        let blocks = u32::try_from(n.div_ceil(BLOCK as usize))
+            .map_err(|_| Error::Unsupported(format!("{n} threads exceed one launch")))?;
+        self.l.run(name, (blocks.max(1), 1), BLOCK, args)
+    }
+}
+
+/// `bytes` rounded up to the 256-byte alignment of a workspace region.
+pub(super) fn aligned(bytes: usize) -> usize {
+    bytes.div_ceil(256) * 256
+}
+
+pub(super) fn u(v: usize) -> Arg {
+    Arg::U(v as u32)
+}

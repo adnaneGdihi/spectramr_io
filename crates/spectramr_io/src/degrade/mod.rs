@@ -60,7 +60,7 @@ mod slab;
 mod smooth;
 mod spokes;
 mod support;
-mod table;
+pub(crate) mod table;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
