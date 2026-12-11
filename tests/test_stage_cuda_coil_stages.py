@@ -292,3 +292,57 @@ def test_coil_combine_refusals() -> None:
     odd = {"input": torch.randn((B, 3, 6, 5)).cuda(), "file_id": list(IDS)}
     with pytest.raises(ValueError, match="odd channel count"):
         gpu_stage.stage("CoilCombineTransform", odd, opts | {"method": "rss"})
+
+
+def _espirit_input(c, data, d, seed=6):
+    if data == "pairs32":
+        x = torch.randn((B, 2 * c, 16, 14, d), generator=torch.Generator().manual_seed(seed))
+    else:
+        x = _c((B, c, 16, 14, d), seed, torch.complex64 if data == "c64" else torch.complex128)
+    x[:, :, 7] = 0  # an unsampled ACS line: the sampled fraction below 1
+    x.view(-1)[(4 * 14 + 5) * d] = complex(1e-45, -3e-39) if x.is_complex() else 1e-45
+    x[:, :, 0, 0] = float("nan")  # outside the ACS: no map reads it
+    return x
+
+
+# The parity reference is the host's default Rust backend (the wheel has no `mkl` feature);
+# the MKL backend moves ESPIRiT by design.
+@GPU
+@pytest.mark.parametrize("c", [3, 4, 6])
+@pytest.mark.parametrize("data", ["c64", "c128", "pairs32"])
+@pytest.mark.parametrize("d", [1, 2])
+def test_espirit_is_bitwise_the_host(c, data, d) -> None:
+    from spectramr.data.plane.project.espirit_sensitivity import ESPIRiTSensitivityTransform
+
+    stage = ESPIRiTSensitivityTransform(acs_size=10, kernel_size=3, eigen_threshold=0.9,
+                                        keys=("kspace",))  # fmt: skip
+    e = {"kspace": _espirit_input(c, data, d)}
+    _assert_bitwise(*_host_and_device("ESPIRiTSensitivityTransform", stage, e))
+
+
+@GPU
+def test_espirit_non_finite_acs_raises_per_item() -> None:
+    from spectramr.data.plane.project.espirit_sensitivity import ESPIRiTSensitivityTransform
+
+    x = _c((B, 3, 16, 14, 1), 7)
+    x[2, 1, 8, 7, 0] = complex(float("inf"), 0.0)
+    stage = ESPIRiTSensitivityTransform(acs_size=10, kernel_size=3, keys=("kspace",))
+    batch = {"kspace": x.cuda(), "file_id": list(IDS)}
+    with pytest.raises(ValueError, match="s2: eigh: the matrix holds a non-finite value"):
+        gpu_stage.stage("ESPIRiTSensitivityTransform", batch, stage._plane_options()).check()
+
+
+@GPU
+def test_espirit_refusals_are_the_hosts() -> None:
+    from spectramr.data.plane.project.espirit_sensitivity import ESPIRiTSensitivityTransform
+
+    stage = ESPIRiTSensitivityTransform(acs_size=6, kernel_size=3, keys=("kspace",))
+    batch = {"kspace": _c((B, 8, 16, 14, 1), 1).cuda(), "file_id": list(IDS)}
+    with pytest.raises(ValueError, match="rank-deficient"):
+        gpu_stage.stage("ESPIRiTSensitivityTransform", batch, stage._plane_options())
+    odd = {"kspace": torch.randn((B, 3, 16, 14, 1)).cuda(), "file_id": list(IDS)}
+    with pytest.raises(ValueError, match="odd count"):
+        gpu_stage.stage("ESPIRiTSensitivityTransform", odd, stage._plane_options())
+    with pytest.raises(ValueError, match="found no k-space"):
+        gpu_stage.stage("ESPIRiTSensitivityTransform", {"input": odd["kspace"]},
+                        stage._plane_options())  # fmt: skip

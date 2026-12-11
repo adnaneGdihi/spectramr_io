@@ -107,6 +107,15 @@ def _noise_power():
     return host, entries, {"keys": ["_a"], "into": "noise_power"}, (), "_a"
 
 
+
+def _espirit():
+    from spectramr.data.plane.project.espirit_sensitivity import ESPIRiTSensitivityTransform
+
+    stage = ESPIRiTSensitivityTransform(acs_size=8, kernel_size=3, keys=("kspace",))
+    return (stage, {"kspace": _x((2, 12, 10, 1), torch.complex64)}, stage._plane_options(), (),
+            "kspace")
+
+
 CASES = {
     "AcquiredMeasurement": _acquired,
     "ComplementaryRepMasking": _rep,
@@ -178,6 +187,7 @@ CASES = {
                                  "pairing": "slice_interleave", "mount": "chain",
                                  "precision": "single"},
         lambda: {"input": _x((4, 8, 6, 2), torch.complex64)}),
+    "ESPIRiTSensitivityTransform": _espirit,
 }  # fmt: skip
 
 

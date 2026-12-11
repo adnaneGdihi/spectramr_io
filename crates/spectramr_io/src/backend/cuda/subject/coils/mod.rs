@@ -6,6 +6,7 @@
 
 pub(super) mod combine;
 pub(super) mod compress;
+pub(super) mod espirit;
 pub(super) mod noise_power;
 pub(super) mod whiten;
 
@@ -25,6 +26,7 @@ static MODULE: Module = Module {
         include_str!("whiten.cu"),
         include_str!("compress.cu"),
         include_str!("combine.cu"),
+        include_str!("espirit.cu"),
     ),
     kernels: &[
         "np_power_c8",
@@ -49,6 +51,11 @@ static MODULE: Module = Module {
         "cb_combine",
         "cb_rss_image",
         "cb_scatter",
+        "ec_leaf",
+        "ec_calib",
+        "ec_rows",
+        "ec_pixel",
+        "ec_fraction",
     ],
 };
 
