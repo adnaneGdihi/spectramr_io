@@ -19,7 +19,9 @@ use super::super::super::sample::repetition::{CONTEXT, FILES, ORDER, SHIFTS, WIN
 use super::super::super::sample::subject::Entry;
 use super::super::project::rep_group::order_of;
 use super::super::project::rep_register::RepetitionRegister;
+use super::super::project::rep_estimate::tokens_of;
 use super::super::project::rep_register_group::{Source, stored_of};
+use super::rep_window;
 use super::heads::shared_options;
 use super::{Call, Output, Plan, batch, build, has, input, meta};
 
@@ -54,6 +56,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     let bn = batch(call)?;
     let mut plan = Plan::default();
     let (mut moves, mut tab, mut dt) = (Vec::new(), Vec::<f64>::new(), None);
+    let (mut est, mut nest) = (Vec::<f64>::new(), 0usize);
     let mut same = |d: DType| match dt.replace(d) {
         Some(o) if o != d => Err(Error::Unsupported(format!(
             "{STAGE}: the keys of one call must share a dtype"
@@ -118,7 +121,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
                 if !g.registration {
                     if let Some(k) = [&sk, &key(p, FILES), &key(p, WINDOW)]
                         .into_iter()
-                        .find(|k| (0..bn).any(|b| meta(call, b, k).is_some()))
+                        .find(|k| has(call, k) || (0..bn).any(|b| meta(call, b, k).is_some()))
                     {
                         return Err(Error::Value(format!(
                             "{STAGE}: {k:?} was served with registration off"
@@ -163,14 +166,12 @@ pub fn describe(call: &Call) -> Result<Plan> {
                             )));
                         }
                     };
-                    let got = entry(call, b, &sk);
-                    if got.is_none() && g.source == Source::Estimate {
-                        return Err(Error::Unsupported(format!(
-                            "{STAGE} source 'estimate' on CUDA applies the shifts the host's memo resolved: \
-                             stamp {sk:?}"
-                        )));
+                    if g.source == Source::Estimate {
+                        tokens_of(p, n, entry(call, b, &key(p, FILES)).as_ref())?;
+                        tab.extend((0..n).flat_map(|_| [f64::NAN; 2]));
+                        continue;
                     }
-                    let all = stored_of(p, n, &ctx, got.as_ref())?;
+                    let all = stored_of(p, n, &ctx, entry(call, b, &sk).as_ref())?;
                     let (ay, ax) = all[o[0]];
                     for (i, &(dy, dx)) in all.iter().enumerate() {
                         tab.extend(if i == o[0] {
@@ -182,6 +183,14 @@ pub fn describe(call: &Call) -> Result<Plan> {
                 }
                 let r = plan.reads.len();
                 plan.reads.push(p.clone());
+                if g.source == Source::Estimate {
+                    let win = rep_window::window(call, p, (n, ns / n, [c, h, w]), t.dtype, &mut plan)?;
+                    est.extend([r as f64, n as f64]);
+                    est.extend(win);
+                    est.extend([c, h, w, at].map(|v| v as f64));
+                    est.extend(orders.iter().map(|o| o[0] as f64));
+                    nest += 1;
+                }
                 plan.outputs.push(Output {
                     key: p.clone(),
                     shape: t.shape.clone(),
@@ -201,6 +210,8 @@ pub fn describe(call: &Call) -> Result<Plan> {
     .to_vec();
     plan.params
         .extend(moves.iter().flatten().map(|&v| v as f64));
+    plan.params.push(nest as f64);
+    plan.params.extend(est);
     plan.tables = tab.iter().flat_map(|v| v.to_ne_bytes()).collect();
     Ok(plan)
 }

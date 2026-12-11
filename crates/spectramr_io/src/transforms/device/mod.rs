@@ -29,6 +29,7 @@ pub mod noise_gate;
 pub mod rep;
 pub mod rep_nex;
 pub mod rep_shift;
+pub mod rep_window;
 pub mod truncation;
 pub mod znorm;
 
