@@ -1,9 +1,9 @@
 //! The core library's `gamma`, `contrast`, `bias_field` and `gaussian_blur` on device batches, in
 //! the input's dtype. The draws, exponent, slope, field axes and blur weights are the host's own
 //! functions (`degrade::level`, `degrade::blur`); the kernels (core_lv.cu) evaluate the host's
-//! float32 expressions in its order. `gamma`'s power is float64 `pow` rounded once (libm `powf`
-//! is correctly rounded in practice); the contrast mean is a float64 sum in a fixed tree order
-//! against the host's, both rounded once; the blur taps are bitwise the host's `correlate1d`.
+//! float32 expressions in its order. `gamma`'s power is `pow_pos` (runtime/powpos.cu, bitwise
+//! the CPU's); the contrast mean is a float64 sum in a fixed tree order against the host's, both
+//! rounded once; the blur taps follow the host's `correlate1d` order.
 //! Workspace: the extra region (`*_extra`), nothing else; no host sync.
 
 use crate::backend::cuda::degrade::{BLOCK, Dev};

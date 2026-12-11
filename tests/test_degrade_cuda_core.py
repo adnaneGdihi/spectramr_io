@@ -1,7 +1,7 @@
 """The core library's gamma, contrast, bias_field and gaussian_blur on the device against the host.
 
 Tolerances are on max |device - host| / max |host|: bias_field is the host's float32 expression
-(bitwise), gamma's power is float64 pow rounded once against libm powf, contrast's mean is a
+(bitwise), gamma's power is the CPU's pow_pos ported op for op (bitwise), contrast's mean is a
 float64 sum in another order, the blur's taps follow correlate1d's float64 order. Non-finite
 inputs must land NaN and +-Inf exactly where the host puts them. Skips without a CUDA device.
 """
@@ -22,8 +22,8 @@ CORE, SEED = "core_library", 20261211
 
 # (axis, theta, pool, rtol)
 CASES = [
-    ("gamma", 0.7, "call", 2e-6),
-    ("gamma", 0.0, "call", 2e-6),
+    ("gamma", 0.7, "call", 0.0),
+    ("gamma", 0.0, "call", 0.0),
     ("contrast", 0.6, "call", 2e-6),
     ("contrast", 0.9, "sample", 2e-6),
     ("bias_field", 0.8, "call", 0.0),
@@ -103,3 +103,17 @@ def test_no_host_sync(axis, theta, pool, rtol) -> None:
         gpu.degrade(CORE, axis, xt, theta, SEED, pool=pool)
     finally:
         torch.cuda.set_sync_debug_mode("default")
+
+
+@GPU
+@pytest.mark.parametrize("dtype", ["complex64", "float32"])
+@pytest.mark.parametrize("theta", [0.3, 1.0])
+def test_gamma_pow_pos_is_bitwise_over_magnitudes(dtype, theta) -> None:
+    # Magnitudes from subnormal to 1e30, so ln m and exp cover their whole range reduction.
+    rng = np.random.default_rng(11)
+    mag = 10.0 ** rng.uniform(-44.0, 30.0, (2, 4, 64, 64))
+    x = mag * np.exp(1j * rng.uniform(0, 2 * np.pi, mag.shape))
+    x = x.astype(np.complex64) if dtype == "complex64" else (x.real * 0.7).astype(np.float32)
+    r = _host("gamma", x, theta, "call").view(np.uint32)
+    g = _dev("gamma", x, theta, "call").view(np.uint32)
+    assert np.array_equal(r, g), int((r != g).sum())

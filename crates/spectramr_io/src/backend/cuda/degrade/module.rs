@@ -8,6 +8,7 @@ pub(super) static MODULE: Module = Module {
         include_str!("../runtime/rng.cu"),
         include_str!("../runtime/select.cu"),
         include_str!("../runtime/hypot.cu"),
+        include_str!("../runtime/powpos.cu"),
         include_str!("../runtime/warp.cu"),
         include_str!("kernels.cu"),
         include_str!("offres.cu"),

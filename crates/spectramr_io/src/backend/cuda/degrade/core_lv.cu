@@ -2,10 +2,9 @@
 // dtype: cplx selects float2 values. Each value is the host's float32 expression in its order
 // (degrade/level.rs, degrade/blur.rs); the module compiles with -fmad=false, so nothing contracts.
 
-// `gamma`: sign(x) max(|x|, 1e-6)^g, or z / m m^g with m = max(|z|, 1e-6). The power is the
-// float64 pow rounded once, which is libm powf's correctly rounded value away from ties.
-__device__ __forceinline__ float cl_pow(float m, float g) { return (float)pow((double)m, (double)g); }
-
+// `gamma` (degrade/gamma.rs): sign(x) max(|x|, 1e-6)^g, or z / m m^g with m = max(|z|, 1e-6).
+// A finite element's power is pow_pos (runtime/powpos.cu, bitwise the CPU's); an element with a
+// non-finite part takes powf, whose special values are C99's as libm's.
 __device__ __forceinline__ float cl_floor(float m) { return isnan(m) ? m : (m < 1e-6f ? 1e-6f : m); }
 
 extern "C" __global__ void cl_gamma(const void* x, void* out, u64 total, u32 cplx, float g) {
@@ -13,13 +12,14 @@ extern "C" __global__ void cl_gamma(const void* x, void* out, u64 total, u32 cpl
     if (i >= total) return;
     if (cplx) {
         float2 v = ((const float2*)x)[i];
-        float m = cl_floor(hypot_cr(v.x, v.y)), p = cl_pow(m, g);
-        ((float2*)out)[i] = make_float2(__fdiv_rn(v.x, m) * p, __fdiv_rn(v.y, m) * p);
+        float m = cl_floor(hypot_cr(v.x, v.y));
+        float p = isfinite(v.x) && isfinite(v.y) ? pow_pos(m, (double)g) : powf(m, g);
+        ((float2*)out)[i] = make_float2(__fmul_rn(__fdiv_rn(v.x, m), p), __fmul_rn(__fdiv_rn(v.y, m), p));
         return;
     }
     float v = ((const float*)x)[i];
-    float s = (float)((0.0f < v) - (v < 0.0f));
-    ((float*)out)[i] = s * cl_pow(cl_floor(fabsf(v)), g);
+    float s = (float)((0.0f < v) - (v < 0.0f)), m = cl_floor(fabsf(v));
+    ((float*)out)[i] = __fmul_rn(s, isfinite(v) ? pow_pos(m, (double)g) : powf(m, g));
 }
 
 // `bias_field`: x (1 + t (a X + b Y)), X and Y the host's linspace tables (ax: Y[h], then X[w]).
