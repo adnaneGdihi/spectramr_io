@@ -1,6 +1,6 @@
 //! Closed-form checks of `bloch.rs` against the owner's equations, evaluated in f64.
 
-use super::bloch::{Contrast, Seq, normalize, synthesize};
+use super::bloch::{Contrast, Seq, normalize, synthesize, synthesize_threads};
 
 fn seq(tr: f32, te: f32, ti: f32, alpha: f32) -> Seq {
     Seq {
@@ -114,4 +114,21 @@ fn a_varied_volume_is_min_max_normalised_to_zero_one() {
         (s[0] - 0.0).abs() < 1e-6 && (s[2] - 1.0).abs() < 1e-6,
         "{s:?}"
     );
+}
+
+#[test]
+fn threaded_synthesis_is_bitwise_the_serial_one() {
+    let n = 300_001;
+    let rho: Vec<f32> = (0..n).map(|i| (i % 97) as f32 / 97.0).collect();
+    let t1: Vec<f32> = (0..n).map(|i| 300.0 + (i % 1013) as f32).collect();
+    let t2: Vec<f32> = (0..n).map(|i| 20.0 + (i % 211) as f32).collect();
+    let p = seq(2000.0, 90.0, 0.0, 1.2);
+    let mut one = vec![0f32; n];
+    synthesize(Contrast::SpinEcho, &rho, &t1, &t2, &p, &mut one);
+    for threads in [2, 3, 8] {
+        let mut many = vec![0f32; n];
+        synthesize_threads(Contrast::SpinEcho, &rho, &t1, &t2, &p, &mut many, threads).unwrap();
+        let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&one), bits(&many), "threads={threads}");
+    }
 }

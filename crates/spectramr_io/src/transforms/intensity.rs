@@ -107,6 +107,19 @@ pub fn bias_field(
     coefficients: &[f64],
     invert: bool,
 ) -> Result<Vec<f32>> {
+    bias_field_threads(spatial, order, coefficients, invert, 1)
+}
+
+/// [`bias_field`] on `threads`, one `X` plane at a time: each voxel sums the terms in the
+/// owner's order with the owner's products (`(c x^i y^j) z^k`), so the field is bitwise the
+/// term-by-term sum over whole volumes it replaces, at any thread count.
+pub fn bias_field_threads(
+    spatial: [usize; 3],
+    order: usize,
+    coefficients: &[f64],
+    invert: bool,
+    threads: usize,
+) -> Result<Vec<f32>> {
     let terms = (0..=order)
         .map(|x| (0..=order - x).map(|y| order - x - y + 1).sum::<usize>())
         .sum::<usize>();
@@ -121,34 +134,67 @@ pub fn bias_field(
         r
     });
     let [nx, ny, nz] = spatial;
-    let mut field = vec![0f64; nx * ny * nz];
+    // Per term: the scaled x powers and the y and z powers, in the owner's term order.
+    let (mut xp, mut yp, mut zp) = (Vec::new(), Vec::new(), Vec::new());
     let mut i = 0;
     for xo in 0..=order {
         for yo in 0..=order - xo {
             for zo in 0..=order - xo - yo {
                 let c = coefficients[i];
-                let xp: Vec<f64> = axes[0].iter().map(|&v| c * npow(v, xo as f64)).collect();
-                let yp: Vec<f64> = axes[1].iter().map(|&v| npow(v, yo as f64)).collect();
-                let zp: Vec<f64> = axes[2].iter().map(|&v| npow(v, zo as f64)).collect();
-                for (a, &xv) in xp.iter().enumerate() {
-                    for (b, &yv) in yp.iter().enumerate() {
-                        let row = &mut field[(a * ny + b) * nz..(a * ny + b + 1) * nz];
-                        for (f, &zv) in row.iter_mut().zip(&zp) {
-                            *f += xv * yv * zv;
-                        }
-                    }
-                }
+                xp.push(
+                    axes[0]
+                        .iter()
+                        .map(|&v| c * npow(v, xo as f64))
+                        .collect::<Vec<_>>(),
+                );
+                yp.push(
+                    axes[1]
+                        .iter()
+                        .map(|&v| npow(v, yo as f64))
+                        .collect::<Vec<_>>(),
+                );
+                zp.push(
+                    axes[2]
+                        .iter()
+                        .map(|&v| npow(v, zo as f64))
+                        .collect::<Vec<_>>(),
+                );
                 i += 1;
             }
         }
     }
-    Ok(field
-        .iter()
-        .map(|&v| {
-            let e = v.exp() as f32;
-            if invert { 1.0 / e } else { e }
-        })
-        .collect())
+    let mut out = vec![0f32; nx * ny * nz];
+    let plane = ny * nz;
+    let n = scoped_par::threads_for(8 * out.len(), threads);
+    scoped_par::try_for_each_run(&mut out, plane.max(1), n, |first, run| -> Result<()> {
+        let mut acc = vec![0f64; plane];
+        for (k, o) in run.chunks_mut(plane.max(1)).enumerate() {
+            let a = first + k;
+            acc.fill(0.0);
+            for t in 0..terms {
+                let (xv, y, z) = (xp[t][a], &yp[t], &zp[t]);
+                if nz == 1 {
+                    let zv = z[0];
+                    for (f, &yv) in acc.iter_mut().zip(y) {
+                        *f += xv * yv * zv;
+                    }
+                    continue;
+                }
+                for (row, &yv) in acc.chunks_exact_mut(nz).zip(y) {
+                    let xy = xv * yv;
+                    for (f, &zv) in row.iter_mut().zip(z) {
+                        *f += xy * zv;
+                    }
+                }
+            }
+            for (o, &v) in o.iter_mut().zip(&acc) {
+                let e = v.exp() as f32;
+                *o = if invert { 1.0 / e } else { e };
+            }
+        }
+        Ok(())
+    })?;
+    Ok(out)
 }
 
 /// `x * field`, the `(X, Y, Z)` field broadcast over the channels.

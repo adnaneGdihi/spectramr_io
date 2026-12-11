@@ -14,6 +14,7 @@
 //!
 //! Volumes are torchio's `(C, X, Y, Z)`; every entry point takes the 4-D shape explicitly.
 
+pub mod census;
 pub mod fill;
 pub mod intensity;
 pub mod kspace;
@@ -30,5 +31,7 @@ pub mod warp;
 mod testkit;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_bias_field;
 #[cfg(test)]
 mod tests_call_values;

@@ -9,7 +9,7 @@ use super::super::super::core::error::Result;
 use super::super::super::core::refusal::Refusal;
 use super::super::super::sample::args::{Args, Opt, Spec, Ty, number_of, numbers_of};
 use super::super::super::sample::subject::{Meta, Subject};
-use super::super::intensity::{bias_field, gamma, multiply_field};
+use super::super::intensity::{bias_field_threads, gamma, multiply_field};
 use super::intensity::on_work;
 use super::{
     PerImage, SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, per_image, put, select_of,
@@ -110,7 +110,7 @@ impl Stage for BiasField {
         for name in self.select.names(s, true) {
             let image = s.image(&name)?;
             let (c, o) = (self.coefficients.get(&name)?, self.order.get(&name)?);
-            let field = bias_field(image.spatial_shape(), o, &c, self.invert)?;
+            let field = bias_field_threads(image.spatial_shape(), o, &c, self.invert, ctx.threads)?;
             let t = ctx.threads;
             let (out, ()) = on_work(
                 image.data(),
