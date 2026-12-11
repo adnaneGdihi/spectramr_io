@@ -88,6 +88,28 @@ fn read_hdf5_into<'py>(
     read_out::<Hdf5Source>(py, &path, &sel, out, PyValueError::new_err)
 }
 
+/// Hints the kernel to fetch the stored bytes of a selection (`posix_fadvise(WILLNEED)`), for a
+/// read that comes later; returns the bytes hinted. Moves no data and changes no value.
+#[pyfunction]
+#[pyo3(signature = (path, dataset=None, selector=None))]
+fn advise_hdf5(
+    py: Python<'_>,
+    path: PathBuf,
+    dataset: Option<&str>,
+    selector: Option<&Bound<'_, PyAny>>,
+) -> PyResult<u64> {
+    let sel = self::selector(selector, dataset);
+    py.detach(|| super::core::advise::advise_hdf5(&path, &sel))
+        .map_err(|e| to_py("hdf5", e))
+}
+
+/// [`advise_hdf5`] for any file: the whole file is hinted.
+#[pyfunction]
+fn advise_file(py: Python<'_>, path: PathBuf) -> PyResult<u64> {
+    py.detach(|| super::core::advise::advise_file(&path))
+        .map_err(|e| to_py("file", e))
+}
+
 /// Closes every cached handle of this process.
 #[pyfunction]
 fn hdf5_close_all() {
@@ -154,6 +176,8 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(read_hdf5, m)?)?;
     m.add_function(wrap_pyfunction!(read_hdf5_into, m)?)?;
     m.add_function(wrap_pyfunction!(hdf5_close_all, m)?)?;
+    m.add_function(wrap_pyfunction!(advise_hdf5, m)?)?;
+    m.add_function(wrap_pyfunction!(advise_file, m)?)?;
     m.add_function(wrap_pyfunction!(hdf5_open_files, m)?)?;
     m.add_function(wrap_pyfunction!(read_npy, m)?)?;
     m.add_function(wrap_pyfunction!(read_npy_into, m)?)?;

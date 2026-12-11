@@ -2,6 +2,7 @@
 //! by `cargo test --no-default-features`. Every reader implements `reader::Reader` over the one
 //! `select::Selector`; `py/` turns them into Python functions.
 
+pub mod advise;
 pub mod body;
 pub mod cast_kernel;
 pub mod cfl;
