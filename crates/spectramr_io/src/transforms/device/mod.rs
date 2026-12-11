@@ -316,3 +316,35 @@ pub(crate) fn built_shared<S: StageSpec, T: PartialEq + std::fmt::Debug>(
 
 #[cfg(test)]
 mod tests;
+
+/// Item `k`'s kind of image `key` (`"intensity"`, `"label"`), when the batch carried the
+/// collate's image dict.
+pub fn image_kind<'a>(call: &'a Call, k: usize, key: &str) -> Option<&'a str> {
+    match meta(call, k, &format!("{key}.type")) {
+        Some(Meta::Str(s)) => Some(s.as_str()),
+        _ => None,
+    }
+}
+
+/// Item `k`'s host copy of image `key`'s affine (row-major), when the batch carried one.
+pub fn host_affine(call: &Call, k: usize, key: &str) -> Result<Option<[[f64; 4]; 4]>> {
+    let bad = || Error::Value(format!("{}: {key}.affine is not 16 numbers", call.name));
+    let v: Vec<f64> = match meta(call, k, &format!("{key}.affine")) {
+        None => return Ok(None),
+        Some(Meta::List(v) | Meta::Tuple(v)) => (v.iter())
+            .map(|m| match m {
+                Meta::Float(x) => Ok(*x),
+                Meta::Int(x) => Ok(*x as f64),
+                _ => Err(bad()),
+            })
+            .collect::<Result<_>>()?,
+        Some(Meta::Floats { values, .. }) => values.clone(),
+        Some(_) => return Err(bad()),
+    };
+    if v.len() != 16 {
+        return Err(bad());
+    }
+    Ok(Some(std::array::from_fn(|r| {
+        std::array::from_fn(|c| v[4 * r + c])
+    })))
+}

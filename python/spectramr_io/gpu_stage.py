@@ -12,6 +12,13 @@ entries the stage reads (``file_id``, ``slice_index``) are taken from the batch 
 (a list or tuple of ``B`` values, or a CPU tensor); a CUDA tensor there would need a host sync
 and raises, so pass ``meta`` instead.
 
+An image may also come as the host collate's image dict (``path``, ``stem``, ``type``, ``data``,
+``affine``) with ``data`` on the device. Its ``data`` is the image tensor; its ``affine`` (the
+collate's ``(B, 4, 4)`` float64 array, the host copy) reaches the stage as item meta
+``"<key>.affine"`` for planning and as the device input ``"<key>.affine"``; its ``type``
+(``intensity``/``label``) as item meta ``"<key>.type"``. A stage that writes ``"<key>.affine"``
+replaces the dict's ``affine`` with a device tensor; the dict's other fields pass through.
+
 Data checks the host stage raises on (an empty slice, a swapped phase-encode axis, an ACS band
 filling the line budget) cannot raise here without waiting for the device. The stage writes one
 ``int32`` status per item instead (0 where the host would have passed): it is folded into the
@@ -95,6 +102,26 @@ def _meta(batch: Mapping[str, Any], b: int, meta: Iterable[Mapping[str, Any]] | 
     return out
 
 
+def _is_image(v: Any) -> bool:
+    import torch
+
+    return isinstance(v, Mapping) and isinstance(v.get("data"), torch.Tensor) and v["data"].is_cuda
+
+
+def _image_meta(key: str, v: Mapping[str, Any], b: int, entries: list[dict]) -> None:
+    """The collate's per-item ``type`` and host ``affine`` of image ``key`` as item meta."""
+    kinds, affine = v.get("type"), v.get("affine")
+    if kinds is not None:
+        for k, t in enumerate(_host_values(f"{key}.type", kinds, b)):
+            entries[k][f"{key}.type"] = t
+    if affine is not None and not (hasattr(affine, "is_cuda") and affine.is_cuda):
+        rows = [[float(x) for x in a.reshape(-1).tolist()] for a in affine]
+        if len(rows) != b:
+            raise ValueError(f"batch[{key!r}]['affine'] holds {len(rows)} affines for {b} items")
+        for k, r in enumerate(rows):
+            entries[k][f"{key}.affine"] = r
+
+
 def stage(
     name: str,
     batch: Mapping[str, Any],
@@ -113,7 +140,9 @@ def stage(
     import torch
 
     gpu.init()
+    images = {k: v for k, v in batch.items() if _is_image(v)}
     tensors = {k: v for k, v in batch.items() if isinstance(v, torch.Tensor) and v.is_cuda}
+    tensors |= {k: v["data"] for k, v in images.items()}
     if not tensors:
         raise ValueError(
             f"{name}: the batch holds no CUDA tensor; the device stage never runs on the host"
@@ -124,8 +153,12 @@ def stage(
     dev = devs.pop()
     b = next(iter(tensors.values())).shape[0] if next(iter(tensors.values())).dim() else 0
     per = [dict(items)] * b if isinstance(items, Mapping) else [dict(i) for i in items]
-    descs = [(k, list(v.shape), str(v.dtype).removeprefix("torch.")) for k, v in tensors.items()]
     entries = _meta(batch, b, meta)
+    for k, v in images.items():
+        _image_meta(k, v, b, entries)
+        if v.get("affine") is not None:
+            tensors[f"{k}.affine"] = torch.as_tensor(v["affine"], dtype=torch.float64).to(dev)
+    descs = [(k, list(v.shape), str(v.dtype).removeprefix("torch.")) for k, v in tensors.items()]
     keys = None if seeds is None else [int(s) for s in seeds]
     reads, outs, has_status, nbytes, host, drops = _native.gpu_stage_plan(
         name, descs, per, entries, dev.index, image=image, seeds=keys
@@ -147,7 +180,14 @@ def stage(
     res = DeviceBatch(batch)
     for k in drops:  # consumed by the stage, as the host stage removes them
         res.pop(k, None)
-    res.update(out)
+    for k, v in out.items():
+        key, _, field = k.partition(".")
+        if field == "affine" and key in images:
+            res[key] = {**res[key], "affine": v}
+        elif key in images and not field:
+            res[key] = {**res[key], "data": v}
+        else:
+            res[k] = v
     res.update({k: list(v) for k, v in host})
     res.stage, res.status = name, status
     res._ids, res._call = ids, record[2]
