@@ -127,8 +127,10 @@ fn minimum(call: &Call) -> Result<Plan> {
         )));
     }
     let mut plan = gather_plan(call, &keys, maps)?;
-    if let Some((k, t)) = call.inputs.iter().find(|(k, _)| k == ACQUIRED_EXTENT_KEY) {
-        if lead != [0; 3] {
+    if let Some((k, t)) = call.inputs.iter().find(|(k, _)| k == ACQUIRED_EXTENT_KEY)
+        && lead != [0; 3]
+    {
+        {
             if t.dtype != DType::I64 || t.shape.len() != 2 || t.shape[1] < 3 {
                 return Err(Error::Type(format!(
                     "{k} must be int64 (B, >=3), got {t:?}"

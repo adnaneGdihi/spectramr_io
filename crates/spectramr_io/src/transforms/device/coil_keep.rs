@@ -123,7 +123,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
         any.push(u8::from(!kp.iter().all(|&v| v)));
         keep.extend(kp.into_iter().map(u8::from));
     }
-    let dropped = any.iter().any(|&a| a == 1);
+    let dropped = any.contains(&1);
     let rank = x.shape.len();
     let mut plan = Plan::default();
     let out = |plan: &mut Plan, k: &str, t: &TensorDesc| {
@@ -162,8 +162,10 @@ pub fn describe(call: &Call) -> Result<Plan> {
             )));
         }
         out(&mut plan, key, t);
-        if key == MAPS {
-            if let Some((_, m)) = call.inputs.iter().find(|(n, _)| n == MAGNITUDE_MAPS) {
+        if key == MAPS
+            && let Some((_, m)) = call.inputs.iter().find(|(n, _)| n == MAGNITUDE_MAPS)
+        {
+            {
                 if !m.dtype.is_complex() && !t.dtype.is_complex() {
                     return Err(Error::Type(format!(
                         "maps must be complex, not {}",
@@ -190,8 +192,9 @@ pub fn describe(call: &Call) -> Result<Plan> {
         .iter()
         .find(|(n, _)| n == NOISE)
         .filter(|_| dropped)
+        && t.dtype != DType::Bool
     {
-        if t.dtype != DType::Bool {
+        {
             kind(k, t)?;
             out(&mut plan, k, t);
             params[4] = 1.0;

@@ -55,7 +55,7 @@ fn gpu_stage_reasons(name: &str) -> Vec<(i32, &'static str)> {
 /// these tensors; a host entry is `(key, B values)`.
 #[pyfunction]
 #[pyo3(signature = (name, inputs, items, meta, device, image="input", seeds=None))]
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn gpu_stage_plan<'py>(
     py: Python<'py>,
     name: &str,
