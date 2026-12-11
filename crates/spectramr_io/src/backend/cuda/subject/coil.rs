@@ -92,7 +92,12 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
                     u(b),
                     Arg::L((coils * post) as u64),
                 ];
-                dev.run("ck_abs", n, &mut a)?;
+                let abs = if t.dtype == DType::C128 {
+                    "ck_abs16"
+                } else {
+                    "ck_abs"
+                };
+                dev.run(abs, n, &mut a)?;
             }
             j += 1;
         }

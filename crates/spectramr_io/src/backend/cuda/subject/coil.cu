@@ -27,6 +27,7 @@ __device__ void ck_mask(const T* x, T* out, const unsigned char* keep, unsigned 
 __device__ __forceinline__ float ck_mag(float v) { return fabsf(v); }
 __device__ __forceinline__ double ck_mag(double v) { return fabs(v); }
 __device__ __forceinline__ float ck_mag(float2 v) { return hypot_cr(v.x, v.y); }
+__device__ __forceinline__ double ck_mag(double2 v) { return hypot64_cr(v.x, v.y); }
 __device__ __forceinline__ float ck_sqrt(float v) { return __fsqrt_rn(v); }
 __device__ __forceinline__ double ck_sqrt(double v) { return __dsqrt_rn(v); }
 __device__ __forceinline__ float ck_over(float v, float d) { return __fdiv_rn(v, d); }
@@ -34,6 +35,10 @@ __device__ __forceinline__ double ck_over(double v, double d) { return __ddiv_rn
 __device__ __forceinline__ float2 ck_over(float2 v, float d) {
     float r = __fdiv_rn(1.f, d);
     return make_float2(__fmul_rn(v.x, r), __fmul_rn(v.y, r));
+}
+__device__ __forceinline__ double2 ck_over(double2 v, double d) {
+    double r = __ddiv_rn(1.0, d);
+    return make_double2(__dmul_rn(v.x, r), __dmul_rn(v.y, r));
 }
 
 // maps (B, coils, post) masked then over sqrt(sum |m|^2 + 1e-8), the coil sum in torch's
@@ -74,6 +79,15 @@ extern "C" __global__ void ck_abs(const float2* unit, const float* own, float* o
     out[i] = keep[(unsigned long long)coils * b + item] ? hypot_cr(unit[i].x, unit[i].y) : own[i];
 }
 
+extern "C" __global__ void ck_abs16(const double2* unit, const double* own, double* out,
+                                    const unsigned char* keep, unsigned coils, unsigned b,
+                                    unsigned long long per) {
+    unsigned long long i = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= per * b) return;
+    unsigned item = (unsigned)(i / per);
+    out[i] = keep[(unsigned long long)coils * b + item] ? hypot64_cr(unit[i].x, unit[i].y) : own[i];
+}
+
 // cov (B, coils, coils) * (keep_i & keep_j).
 template <typename T, typename R>
 __device__ void ck_cov(const T* x, T* out, const unsigned char* keep, unsigned coils, unsigned b) {
@@ -107,6 +121,7 @@ CK_TYPE(c16, double2, double)
 CK_UNIT(f4, float, float)
 CK_UNIT(f8, double, double)
 CK_UNIT(c8, float2, float)
+CK_UNIT(c16, double2, double)
 
 extern "C" __global__ void ck_copy(const unsigned char* x, unsigned char* out, unsigned long long n) {
     unsigned long long i = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;

@@ -80,9 +80,9 @@ def _znorm():
     return intensity.ZNormalization()
 
 
-def _shelled(name, opts, entries, arrays=()):
+def _shelled(name, opts, entries, arrays=(), image="input"):
     def build():
-        return _shell(name, opts), entries(), opts, arrays, "input"
+        return _shell(name, opts), entries(), opts, arrays, image
 
     return build
 
@@ -129,6 +129,8 @@ CASES = {
     "CoilDropout": _shelled(
         "CoilDropout", {"probability": 0.9, "min_coils": 1, "non_coil_keys": []},
         lambda: {"input": _x((4, 6, 5, 3), torch.complex64)}),
+    "_KSpaceToInputTransform": _shelled(
+        "_KSpaceToInputTransform", {}, lambda: {"kspace": _x((2, 6, 5, 1), torch.complex64)}, image="kspace"),
 }  # fmt: skip
 
 

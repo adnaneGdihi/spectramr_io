@@ -108,3 +108,38 @@ def test_a_second_subset_and_a_whitened_batch_raise_the_hosts_errors() -> None:
     with pytest.raises(Exception, match="ran after coil_whitening"):
         gpu_stage.stage("CoilSubset", batch | {"coil_unwhitener": torch.ones(B, C, C,
                                                                             device="cuda")}, opts)
+
+
+@GPU
+@pytest.mark.parametrize("name,opts", [CASES[0], CASES[3]])
+def test_complex128_maps_take_the_correctly_rounded_float64_magnitude(name, opts) -> None:
+    """Planted voxels reach both halves of the host's float64 hypot: subnormal unit maps (the
+    exact 256-bit path), a 2^27 exponent gap, Pythagorean triples and huge equal parts."""
+    e = _entries(False)
+    g = torch.Generator().manual_seed(9)
+    maps = torch.complex(torch.randn((B, C, 8, 7, 3), generator=g, dtype=torch.float64),
+                         torch.randn((B, C, 8, 7, 3), generator=g, dtype=torch.float64))
+    flat = maps.view(B, C, -1)
+    flat[:, :, 0] = complex(1e-320, -3e-321)  # unit maps ~1e-316: subnormal magnitudes
+    flat[:, :, 1] = complex(1.0, 2.0**-27)
+    flat[:, :, 2] = complex(3e-160, 4e-160)
+    flat[:, :, 3] = complex(1e150, 1e150)
+    flat[:, :, 4] = complex(5e-324, 0.0)
+    e["sensitivity_complex"], e["sensitivity"] = maps, maps.abs()
+    stage = _shell(name, opts)
+    host = []
+    for k in range(B):
+        fields = {key: (v[k].clone() if key == "noise_covariance" else
+                        T.ScalarImage(tensor=v[k].clone())) for key, v in e.items()}  # fmt: skip
+        with T.draw_scope(IDS[k], pass_index=0, seed=13):
+            host.append(stage(T.Subject(**fields, file_id=IDS[k])))
+    seeds = [nat.plane_draw_seed(13, 0, f, "CoilDropout", "0") for f in IDS]
+    dev = gpu_stage.stage(name, {k: v.cuda() for k, v in e.items()}, opts, seeds=seeds).check()
+    for key in ("sensitivity_complex", "sensitivity"):
+        want = torch.stack([h[key].data for h in host])
+        got = dev[key].cpu()
+        assert got.dtype == want.dtype, key
+        if got.is_complex():
+            got, want = torch.view_as_real(got), torch.view_as_real(want)
+        assert torch.equal(torch.isnan(got), torch.isnan(want)), key
+        assert torch.equal(_bits(got.nan_to_num(0.0)), _bits(want.nan_to_num(0.0))), key

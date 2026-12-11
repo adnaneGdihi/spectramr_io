@@ -9,6 +9,7 @@
 //! naming it; nothing falls back to the host.
 
 mod acquired;
+mod alias;
 mod coil;
 mod crop_pad;
 mod layout;
@@ -32,6 +33,7 @@ static MODULE: Module = Module {
         include_str!("scale.cu"),
         include_str!("layout.cu"),
         include_str!("../runtime/hypot.cu"),
+        include_str!("../runtime/hypot64.cu"),
         include_str!("coil.cu")
     ),
     kernels: &[
@@ -66,6 +68,8 @@ static MODULE: Module = Module {
         "ck_unit_f4",
         "ck_unit_f8",
         "ck_unit_c8",
+        "ck_unit_c16",
+        "ck_abs16",
         "ck_abs",
         "ck_copy",
         "ly_slab1",
@@ -123,7 +127,7 @@ type Bytes = fn(&Plan, &Call) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 15] = [
+const OPS: [(&str, Bytes, Run); 16] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -139,6 +143,7 @@ const OPS: [(&str, Bytes, Run); 15] = [
     ("CoordinateGridTransform", layout::bytes, layout::run),
     ("CoilSubset", coil::bytes, coil::run),
     ("CoilDropout", coil::bytes, coil::run),
+    ("_KSpaceToInputTransform", alias::bytes, alias::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its
