@@ -28,6 +28,7 @@ pub mod pairs;
 pub mod permute;
 mod permute_blocks;
 pub mod phasor;
+pub mod powpos;
 pub mod reduce;
 pub mod rician;
 pub mod sign;
@@ -53,6 +54,8 @@ mod tests_log1p64_cases;
 mod tests_permute;
 #[cfg(test)]
 mod tests_permute_blocks;
+#[cfg(test)]
+mod tests_powpos;
 #[cfg(test)]
 mod tests_reduce;
 

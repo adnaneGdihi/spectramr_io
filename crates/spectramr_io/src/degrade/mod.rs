@@ -31,6 +31,7 @@ mod field_rescale;
 mod fields;
 mod flow;
 mod fold;
+mod gamma;
 mod geometric;
 mod geowarp;
 mod gradwarp;
