@@ -3,8 +3,8 @@ dtypes and shapes that the host stage plus `spectramr_io`'s collate gives for th
 
 The device batch is built from the host collate of the input subjects: an image is the
 collate's dict with `data` on the device. On the way out an image dict must match field by field
-(`data` and `affine` in shape and dtype, the rest in value); an image the stage creates may come
-back as its bare tensor. Any other entry (a tensor, a list of tuples, `file_id`'s list) must match
+(`data` and `affine` in shape and dtype, the rest in value), an image the stage creates
+included. Any other entry (a tensor, a list of tuples, `file_id`'s list) must match
 in container and value. A Subject stage without a case here fails `test_every_subject_stage_has_a_case`.
 """
 
@@ -187,12 +187,13 @@ def test_the_device_batch_is_the_host_collated_batch(name) -> None:
     assert set(dev) == set(want), (sorted(dev), sorted(want))
     for key, w in want.items():
         d = dev[key]
-        if isinstance(w, dict) and "data" in w and isinstance(d, dict):
+        if isinstance(w, dict) and "data" in w:
+            assert isinstance(d, dict), (key, type(d))
             assert set(d) == set(w), (key, sorted(d), sorted(w))
             for field, wf in w.items():
                 _same(f"{key}.{field}", d[field], wf)
         else:
-            _same(key, d, w["data"] if isinstance(w, dict) and "data" in w else w)
+            _same(key, d, w)
 
 
 def _to_device(v):
