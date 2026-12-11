@@ -58,18 +58,31 @@ fn gpu_degrade_ops() -> Vec<(&'static str, &'static str)> {
     cuda::names()
 }
 
-/// Workspace bytes of `(source, axis)` on a `shape` batch of `dtype` on `device`.
+/// Workspace bytes of `(source, axis)` on a `shape` batch of `dtype` on `device`; an op whose
+/// region depends on the call (`offres_blur_noncartesian`) reads `theta` and `options`.
 #[pyfunction]
+#[pyo3(signature = (source, axis, shape, dtype, device, theta=0.0, master_seed=None, options=None))]
+#[allow(clippy::too_many_arguments)]
 fn gpu_degrade_workspace(
     source: &str,
     axis: &str,
     shape: Vec<usize>,
     dtype: &str,
     device: i32,
+    theta: f64,
+    master_seed: Option<i128>,
+    options: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<usize> {
-    let c = call(Source::parse(source).map_err(err)?, axis, shape, 0.0, None)?;
+    let c = call(
+        Source::parse(source).map_err(err)?,
+        axis,
+        shape,
+        theta,
+        master_seed,
+    )?;
     let real = real_of(dtype)?;
-    cuda::workspace(&c, real, device)
+    let opts = opts_of(options)?;
+    cuda::workspace(&c, real, device, &opts)
         .map(|l| l.bytes)
         .map_err(err)
 }

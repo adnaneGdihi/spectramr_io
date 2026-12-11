@@ -25,6 +25,7 @@ OPS = {
     "zero_fill_interp": {},
     "t2star_blur": {},
     "slice_pve": {},
+    "offres_blur_noncartesian": {},
 }
 
 
@@ -54,6 +55,7 @@ def main() -> None:
     p.add_argument("--reps", type=int, default=30)
     p.add_argument("--host-reps", type=int, default=5)
     p.add_argument("--no-owner", action="store_true")
+    p.add_argument("--host-max-batch", type=int, default=8, help="host rows only up to this B")
     args = p.parse_args()
     nat = load_native()
     if nat is None:
@@ -82,7 +84,7 @@ def main() -> None:
             fn = lambda: gpu.degrade(REG, name, xt, THETA, SEED, options=opts, out=out)  # noqa: E731
             st = bench(fn, on_cuda=True, warmup=5, reps=args.reps, items=b, bytes_moved=nbytes)
             rec.add(f"{name}/cuda", params, st)
-            if b <= 8:
+            if b <= args.host_max_batch:
                 host_out = np.empty_like(x)
                 for t in args.threads:
                     os.environ["RAYON_NUM_THREADS"] = str(t)

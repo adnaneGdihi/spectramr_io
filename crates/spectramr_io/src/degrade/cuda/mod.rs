@@ -15,6 +15,7 @@
 //! host's `domain` does. Workspace: [`Layout`].
 
 mod dev;
+mod offres;
 mod ops;
 
 pub(super) use dev::Dev;
@@ -30,7 +31,8 @@ static MODULE: Module = Module {
     name: "degrade.cu",
     source: concat!(
         include_str!("../../kernels/cuda/rng.cu"),
-        include_str!("kernels.cu")
+        include_str!("kernels.cu"),
+        include_str!("offres.cu")
     ),
     kernels: &[
         "st_lift",
@@ -43,6 +45,11 @@ static MODULE: Module = Module {
         "st_sigma",
         "st_corr_noise",
         "st_add_shifted",
+        "of_field",
+        "of_impulse",
+        "of_pad",
+        "of_accum",
+        "of_crop_add",
     ],
 };
 
@@ -63,41 +70,48 @@ pub(super) enum Outcome {
 
 /// An op's device body on complex `(x, out)`.
 type Run = fn(&Dev, &Ctx, &[(String, Meta)], (u64, u64)) -> Result<Outcome>;
+/// The workspace bytes an op needs past the shared [`Layout`] (its `extra` region).
+type Extra = fn(&Call, &[(String, Meta)], &Launch, i32) -> Result<usize>;
+
+fn no_extra(_: &Call, _: &[(String, Meta)], _: &Launch, _: i32) -> Result<usize> {
+    Ok(0)
+}
 
 /// The registry ops the device stage runs.
-const OPS: [(&str, Run); 7] = [
-    ("rigid_motion", ops::rigid),
-    ("correlated_coil_noise", ops::corr),
-    ("gibbs", ops::gibbs),
-    ("recon_apodization", ops::apodization),
-    ("zero_fill_interp", ops::zero_fill),
-    ("t2star_blur", ops::t2star),
-    ("slice_pve", ops::slice_pve),
+const OPS: [(&str, Run, Extra); 8] = [
+    ("rigid_motion", ops::rigid, no_extra),
+    ("correlated_coil_noise", ops::corr, no_extra),
+    ("gibbs", ops::gibbs, no_extra),
+    ("recon_apodization", ops::apodization, no_extra),
+    ("zero_fill_interp", ops::zero_fill, no_extra),
+    ("t2star_blur", ops::t2star, no_extra),
+    ("slice_pve", ops::slice_pve, no_extra),
+    ("offres_blur_noncartesian", offres::run, offres::extra),
 ];
 
 /// The `(source, axis)` names the device stage runs.
 pub fn names() -> Vec<(&'static str, &'static str)> {
     OPS.iter()
-        .map(|(n, _)| (Source::Registry.label(), *n))
+        .map(|(n, _, _)| (Source::Registry.label(), *n))
         .collect()
 }
 
-fn lookup(source: Source, name: &str) -> Result<Run> {
+fn lookup(source: Source, name: &str) -> Result<(Run, Extra)> {
     super::check_name(source, name)?;
-    match (source, OPS.iter().find(|(n, _)| *n == name)) {
-        (Source::Registry, Some((_, f))) => Ok(*f),
+    match (source, OPS.iter().find(|(n, _, _)| *n == name)) {
+        (Source::Registry, Some((_, f, e))) => Ok((*f, *e)),
         _ => Err(Error::Unsupported(format!(
             "{}/{name} has no CUDA stage yet; the device stage runs physics_registry {:?} \
              (degrade_into runs every op on the host)",
             source.label(),
-            OPS.iter().map(|(n, _)| *n).collect::<Vec<_>>()
+            OPS.iter().map(|(n, _, _)| *n).collect::<Vec<_>>()
         ))),
     }
 }
 
 /// Byte offsets into the caller's workspace, each 256-byte aligned: the complex scratch `buf`
 /// (`B C H W`), the lifted input and complex output of a real call, the host tables, the
-/// reduction partials and the cuFFT work area.
+/// reduction partials, the cuFFT work area and the op's own region (`extra`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub buf: usize,
@@ -109,10 +123,18 @@ pub struct Layout {
     pub sigma: usize,
     pub fft: usize,
     pub fft_bytes: usize,
+    pub extra: usize,
+    pub extra_bytes: usize,
     pub bytes: usize,
 }
 
-fn layout(l: &Launch, ordinal: i32, shape: [usize; 4], real: bool) -> Result<Layout> {
+fn layout(
+    l: &Launch,
+    ordinal: i32,
+    shape: [usize; 4],
+    real: bool,
+    extra_bytes: usize,
+) -> Result<Layout> {
     let [b, c, h, w] = shape;
     let n = b * c * h * w;
     let tab_bytes = 4 * (h * w + 4 * (h + w) + b * (2 * h + 32) + 2 * c * c + 64);
@@ -134,15 +156,18 @@ fn layout(l: &Launch, ordinal: i32, shape: [usize; 4], real: bool) -> Result<Lay
         sigma: take(4 * b),
         fft: take(fft_bytes),
         fft_bytes,
+        extra: take(extra_bytes),
+        extra_bytes,
         bytes: at,
     })
 }
 
-/// The workspace bytes of `call` on `real` (float32) input on device `ordinal`.
-pub fn workspace(call: &Call, real: bool, ordinal: i32) -> Result<Layout> {
-    lookup(call.source, call.name)?;
+/// The workspace bytes of `call` with `opts` on `real` (float32) input on device `ordinal`.
+pub fn workspace(call: &Call, real: bool, ordinal: i32, opts: &[(String, Meta)]) -> Result<Layout> {
+    let (_, extra) = lookup(call.source, call.name)?;
     let l = Launch::new(&MODULE, ordinal, 0)?;
-    layout(&l, ordinal, call.shape, real)
+    let e = extra(call, opts, &l, ordinal)?;
+    layout(&l, ordinal, call.shape, real, e)
 }
 
 fn check_shape(shape: [usize; 4]) -> Result<()> {
@@ -170,12 +195,13 @@ pub fn apply(
     opts: &[(String, Meta)],
     inputs: &Inputs,
 ) -> Result<()> {
-    let run = lookup(call.source, call.name)?;
+    let (run, extra) = lookup(call.source, call.name)?;
     check_shape(call.shape)?;
     let draws = Draws::default();
     let (_, ctx) = context(call, opts, &draws, inputs)?;
     let l = Launch::new(&MODULE, ordinal, stream)?;
-    let lay = layout(&l, ordinal, call.shape, real)?;
+    let e = extra(call, opts, &l, ordinal)?;
+    let lay = layout(&l, ordinal, call.shape, real, e)?;
     if buffers.workspace.1 < lay.bytes {
         return Err(Error::Value(format!(
             "workspace of {} bytes, the call needs {}",

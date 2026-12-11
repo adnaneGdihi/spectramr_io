@@ -127,12 +127,15 @@ def degrade(
     dev = xb.device.index
     dtype = str(xb.dtype).removeprefix("torch.")
     shape = list(xb.shape)
-    nbytes = _native.gpu_degrade_workspace(source, axis, shape, dtype, dev)
+    opts = dict(options) if options else None
+    nbytes = _native.gpu_degrade_workspace(
+        source, axis, shape, dtype, dev, float(theta), master_seed, options=opts
+    )
     ws = torch.empty(nbytes, dtype=torch.uint8, device=xb.device)
     stream = torch.cuda.current_stream(xb.device).cuda_stream
     _native.gpu_degrade(
         source, axis, dev, stream, xb.data_ptr(), ob.data_ptr(), shape, dtype, float(theta),
-        master_seed, ws.data_ptr(), nbytes, options=dict(options) if options else None,
+        master_seed, ws.data_ptr(), nbytes, options=opts,
         inputs=dict(inputs) if inputs else None,
     )  # fmt: skip
     return out

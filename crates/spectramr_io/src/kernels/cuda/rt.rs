@@ -16,6 +16,7 @@ pub struct Module {
 }
 
 /// A kernel argument; the launch passes the address of each.
+#[derive(Clone, Copy)]
 pub enum Arg {
     P(u64),
     U(u32),

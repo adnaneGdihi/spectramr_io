@@ -34,6 +34,7 @@ CASES = [
     ("zero_fill_interp", {}, 0.5, 2e-5),
     ("t2star_blur", {"echo": "gradient"}, 0.5, 2e-5),
     ("slice_pve", {}, 0.9, 2e-5),
+    ("offres_blur_noncartesian", {}, 0.6, 2e-5),
 ]
 SHAPES = [(2, 4, 64, 48), (1, 3, 33, 47)]
 
@@ -190,3 +191,19 @@ def test_non_finite_input_lands_where_the_host_puts_it(axis, opts, theta, rtol, 
     got = got.cpu().numpy()
     print(f"{axis} {dtype}: host non-finite {int((~np.isfinite(ref)).sum())}")
     assert_nonfinite_match(got, ref, rtol)
+
+
+@GPU
+@pytest.mark.parametrize("theta", [0.3, 1.0])
+@pytest.mark.parametrize("shape", [(2, 3, 40, 32), (1, 2, 31, 37)], ids=lambda s: "x".join(map(str, s)))
+def test_offres_change_matches_host(shape, theta) -> None:
+    """The change ``out - x`` (what the op adds) against the host's, not the output's peak."""
+    axis, opts = "offres_blur_noncartesian", {"n_spokes": 40}
+    x = _x(shape, "complex64")
+    ref = _host(axis, x, theta, opts) - x
+    got = gpu.degrade(REG, axis, torch.from_numpy(x).cuda(), theta, SEED, options=opts)
+    got = got.cpu().numpy() - x
+    err = float(np.abs(got - ref).max()) / float(np.abs(ref).max())
+    print(f"offres change {shape} theta={theta}: rel {err:.3e}")
+    assert err <= 2e-4
+
