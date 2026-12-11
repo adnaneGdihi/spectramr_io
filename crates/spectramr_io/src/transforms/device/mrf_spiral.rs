@@ -44,14 +44,17 @@ pub fn describe(call: &Call) -> Result<Plan> {
         shape: vec![b, c, h, w, d],
         dtype: DType::F32,
     }];
+    let mut likes = Vec::new();
     if !has(call, "target") {
         outputs.push(same_as("target", x));
+        likes.push(super::like("target", "input", ""));
     }
     Ok(Plan {
         reads: vec!["input".into()],
         outputs,
         tables,
         params: vec![f64::from(scale)],
+        like: likes,
         ..Plan::default()
     })
 }

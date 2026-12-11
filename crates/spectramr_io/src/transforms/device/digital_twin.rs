@@ -132,13 +132,16 @@ pub fn describe(call: &Call) -> Result<Plan> {
         shape: x.shape.clone(),
         dtype: x.dtype,
     }];
+    let mut likes = Vec::new();
     if !has(call, "target") {
         outputs.push(same_as("target", x));
+        likes.push(super::like("target", key, ""));
     }
     Ok(Plan {
         reads: vec![key.into()],
         outputs,
         params,
+        like: likes,
         ..Plan::default()
     })
 }

@@ -108,14 +108,17 @@ pub fn describe(call: &Call) -> Result<Plan> {
         out("trajectory", vec![b, 2, m], DType::F32),
         out("dcf", vec![b, m], DType::F32),
     ];
+    let mut likes = Vec::new();
     if !has(call, "target") {
         outputs.push(same_as("target", x));
+        likes.push(super::like("target", "input", ""));
     }
     Ok(Plan {
         reads: vec!["input".into()],
         outputs,
         tables,
         params: vec![m as f64, st.noise_level, f64::from(u8::from(noise))],
+        like: likes,
         ..Plan::default()
     })
 }

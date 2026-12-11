@@ -10,7 +10,9 @@ static MODULE: Module = Module {
     source: concat!(
         include_str!("../runtime/hypot.cu"),
         include_str!("../runtime/hypot64.cu"),
-        include_str!("sim.cu")
+        include_str!("sim.cu"),
+        include_str!("sim_filter.cu"),
+        include_str!("sim_warp.cu")
     ),
     kernels: &[
         "s2_canon4",
@@ -45,6 +47,12 @@ static MODULE: Module = Module {
         "rs_out_c16",
         "b0_warp_f4",
         "b0_warp_c8",
+        "hu_field_f4",
+        "hu_field_f8",
+        "hu_pull_f4",
+        "hu_pull_c8",
+        "hu_pull_f8",
+        "hu_pull_c16",
     ],
 };
 

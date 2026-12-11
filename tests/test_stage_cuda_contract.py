@@ -167,6 +167,8 @@ CASES = {
         {"input": _x((2, 8, 6, 5))}),
     "RandomB0Distortion": _real(lambda: _project().RandomB0Distortion(max_displacement=2.0, p=1.0),
                                 {"input": _x((2, 9, 8, 3))}),
+    "HardwareUnwarp": _real(lambda: _project().HardwareUnwarp(_unwarp_artifact()),
+                            {"input": _x((2, 5, 4, 3))}),
 }  # fmt: skip
 
 
@@ -181,6 +183,18 @@ def _project():
     import spectramr.data.plane.project as P
 
     return P
+
+
+def _unwarp_artifact():
+    import tempfile
+    from pathlib import Path
+
+    from spectramr.data.hardware_warp_artifacts import identity_artifact, write_artifact
+
+    a = identity_artifact(min_degree=2, max_degree=3, ball_radius_mm=60.0, basis_points_per_axis=6,
+                          unit_id="unit", software_version="v1", center_mm=(1.0, -2.0, 3.0))  # fmt: skip
+    a["coeffs"] = [10.0 * (-1) ** i / len(a["coeffs"]) for i in range(len(a["coeffs"]))]
+    return write_artifact(a, Path(tempfile.mkdtemp()) / "warp.json")
 
 
 def _twin(chain):

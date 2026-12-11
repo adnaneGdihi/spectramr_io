@@ -19,6 +19,7 @@ pub mod coil_keep;
 pub mod crop_pad;
 pub mod digital_twin;
 pub mod fixed_scale;
+pub mod hardware_unwarp;
 pub mod kept;
 pub mod kspace_input;
 pub mod layout;
@@ -113,7 +114,7 @@ pub type Reasons = &'static [(i32, &'static str)];
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
 /// description computes on the host from the inputs' shapes, dtypes and options (never from data).
-const SUBJECT: [(&str, Describe, Reasons, Message); 26] = [
+const SUBJECT: [(&str, Describe, Reasons, Message); 27] = [
     (
         "AcquiredMeasurement",
         acquired::describe,
@@ -150,6 +151,7 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 26] = [
     row!("SliceProfileTransform", slice_profile),
     row!("ResolutionDegradation", resolution),
     row!("RandomB0Distortion", b0_distortion),
+    row!("HardwareUnwarp", hardware_unwarp),
 ];
 
 /// The multi-output stage names that have a description.
