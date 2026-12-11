@@ -99,7 +99,7 @@ impl B0Distortion {
     }
 }
 
-fn small(n: usize) -> usize {
+pub(crate) fn small(n: usize) -> usize {
     // `max(2, int(n / 8.0))`
     ((n as f64 / 8.0) as usize).max(2)
 }

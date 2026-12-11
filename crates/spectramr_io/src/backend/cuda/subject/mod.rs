@@ -10,6 +10,7 @@
 
 mod acquired;
 mod alias;
+mod b0;
 mod coil;
 mod crop_pad;
 mod kept;
@@ -18,6 +19,7 @@ mod mrf;
 mod noise_gate;
 mod non_cartesian;
 mod rep;
+mod resolution;
 mod scale;
 mod sim;
 mod sim2rank;
@@ -197,7 +199,7 @@ type Bytes = fn(&Plan, &Call, &SizeCtx) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 24] = [
+const OPS: [(&str, Bytes, Run); 26] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -234,6 +236,8 @@ const OPS: [(&str, Bytes, Run); 24] = [
         slice_profile::bytes,
         slice_profile::run,
     ),
+    ("ResolutionDegradation", resolution::bytes, resolution::run),
+    ("RandomB0Distortion", b0::bytes, b0::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its

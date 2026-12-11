@@ -235,3 +235,127 @@ extern "C" __global__ void sp_corr_f8(const double* x, double* y, const double* 
                                       unsigned long long per, unsigned long long total) {
     sp_body(x, y, w, f, K, s1, n, st, per, total);
 }
+
+// ResolutionDegradation: `(B, C, H, W, D)` to complex planes `(B C D, H, W)` with `ifftshift`
+// folded into the gather, the centred window kept at `s` (both ortho scales) in the unshifted
+// spectrum, and `fftshift` folded into the way back; `win` is `(kh, kw, pass)` per item.
+__device__ __forceinline__ unsigned long long rs_src(unsigned long long j, unsigned c, unsigned h,
+                                                     unsigned w, unsigned d, unsigned sh,
+                                                     unsigned sw) {
+    unsigned q = j % w, r = (j / w) % h;
+    unsigned long long p = j / ((unsigned long long)h * w);
+    unsigned dd = p % d, cc = (p / d) % c;
+    unsigned long long b = p / ((unsigned long long)d * c);
+    unsigned rr = (r + sh) % h, qq = (q + sw) % w;
+    return (((b * c + cc) * h + rr) * w + qq) * d + dd;
+}
+#define RS_LIFT(NAME, T, Z, MK)                                                                   \
+extern "C" __global__ void NAME(const T* x, Z* z, unsigned c, unsigned h, unsigned w, unsigned d,   \
+                                unsigned long long n) {                                           \
+    unsigned long long j = blockIdx.x * (unsigned long long)blockDim.x + threadIdx.x;             \
+    if (j >= n) return;                                                                           \
+    T v = x[rs_src(j, c, h, w, d, h / 2, w / 2)];                                                 \
+    z[j] = MK;                                                                                    \
+}
+RS_LIFT(rs_lift_f4, float, float2, make_float2(v, 0.0f))
+RS_LIFT(rs_lift_f8, double, double2, make_double2(v, 0.0))
+RS_LIFT(rs_lift_c8, float2, float2, v)
+RS_LIFT(rs_lift_c16, double2, double2, v)
+
+__device__ __forceinline__ bool rs_keep(unsigned u, unsigned n, unsigned k) {
+    unsigned i = (u + n / 2) % n, a = k < n ? k : n, lo = n / 2 - a / 2;
+    return i >= lo && i < lo + a;
+}
+#define RS_MASK(NAME, Z, S, MUL)                                                                  \
+extern "C" __global__ void NAME(Z* z, const int* win, unsigned h, unsigned w, S s,                \
+                                unsigned long long planes, unsigned long long n) {                \
+    unsigned long long j = blockIdx.x * (unsigned long long)blockDim.x + threadIdx.x;             \
+    if (j >= n) return;                                                                           \
+    unsigned long long k = j / ((unsigned long long)h * w) / planes;                              \
+    unsigned q = j % w, r = (j / w) % h;                                                          \
+    Z v = z[j];                                                                                   \
+    bool keep = rs_keep(r, h, win[3 * k]) && rs_keep(q, w, win[3 * k + 1]);                       \
+    v.x = keep ? MUL(v.x, s) : (S)0;                                                              \
+    v.y = keep ? MUL(v.y, s) : (S)0;                                                              \
+    z[j] = v;                                                                                     \
+}
+RS_MASK(rs_mask_c8, float2, float, __fmul_rn)
+RS_MASK(rs_mask_c16, double2, double, __dmul_rn)
+
+#define RS_OUT(NAME, T, Z, GET)                                                                   \
+extern "C" __global__ void NAME(const T* x, const Z* z, T* y, const int* win, unsigned c,          \
+                                unsigned h, unsigned w, unsigned d, unsigned long long n) {        \
+    unsigned long long i = blockIdx.x * (unsigned long long)blockDim.x + threadIdx.x;             \
+    if (i >= n) return;                                                                           \
+    unsigned long long per = (unsigned long long)c * h * w * d, k = i / per;                       \
+    if (win[3 * k + 2]) { y[i] = x[i]; return; }                                                   \
+    unsigned dd = i % d, q = (i / d) % w, r = (i / ((unsigned long long)d * w)) % h;               \
+    unsigned cc = (i / ((unsigned long long)d * w * h)) % c;                                       \
+    unsigned rr = (r + (h + 1) / 2) % h, qq = (q + (w + 1) / 2) % w;                               \
+    Z v = z[(((k * c + cc) * d + dd) * h + rr) * w + qq];                                          \
+    y[i] = GET;                                                                                   \
+}
+RS_OUT(rs_out_f4, float, float2, v.x)
+RS_OUT(rs_out_f8, double, double2, v.x)
+RS_OUT(rs_out_c8, float2, float2, v)
+RS_OUT(rs_out_c16, double2, double2, v)
+
+// RandomB0Distortion: the host's `source_scalar` (align_corners, border) and 3-D trilinear taps;
+// output voxel `(b, c, i, j, l)` of a `(B, C, W, H, D)` image (P parts per element) is sampled
+// at `(lx[i] + 2 f_b[j, i] / sx * mx, ly[j], lz[l])` with the taps' float32 products and sum in
+// torch's corner order. `tab`: the fields `(B, H, W)`, then `lx`, `ly`, `lz` at their offsets.
+__device__ __forceinline__ float b0_src(float g, unsigned n) {
+    float nf = (float)n, hi = __fsub_rn(nf, 1.0f);
+    float x = __fmul_rn(__fdiv_rn(__fadd_rn(g, 1.0f), 2.0f), hi);
+    float lo = x < 0.0f ? 0.0f : x;
+    x = lo < hi ? lo : hi;
+    if (!isfinite(x) || x > 2147483646.0f || x < -2147483648.0f) return -100.0f;
+    return x;
+}
+template <int P>
+__device__ void b0_body(const float* x, float* y, const float* tab, unsigned c, unsigned w,
+                        unsigned h, unsigned d, unsigned lxo, unsigned lyo, unsigned lzo,
+                        unsigned long long n) {
+    unsigned long long t = blockIdx.x * (unsigned long long)blockDim.x + threadIdx.x;
+    if (t >= n) return;
+    unsigned l = t % d, j = (t / d) % h, i = (t / ((unsigned long long)d * h)) % w;
+    unsigned long long bc = t / ((unsigned long long)d * h * w), k = bc / c;
+    float fv = tab[(k * h + j) * w + i];
+    float sx = (float)((w > 2 ? w : 2) - 1), mx = w > 1 ? 1.0f : 0.0f;
+    float sy = (float)((h > 2 ? h : 2) - 1), my = h > 1 ? 1.0f : 0.0f;
+    float sz = (float)((d > 2 ? d : 2) - 1), mz = d > 1 ? 1.0f : 0.0f;
+    float gx = __fadd_rn(tab[lxo + i], __fmul_rn(__fdiv_rn(__fmul_rn(2.0f, fv), sx), mx));
+    float gy = __fadd_rn(tab[lyo + j], __fmul_rn(__fdiv_rn(0.0f, sy), my));
+    float gz = __fadd_rn(tab[lzo + l], __fmul_rn(__fdiv_rn(0.0f, sz), mz));
+    float sxx = b0_src(gx, w), syy = b0_src(gy, h), szz = b0_src(gz, d);
+    long long x0 = (long long)floorf(sxx), y0 = (long long)floorf(syy), z0 = (long long)floorf(szz);
+    float fx0 = (float)x0, fy0 = (float)y0, fz0 = (float)z0;
+    float fx1 = (float)(x0 + 1), fy1 = (float)(y0 + 1), fz1 = (float)(z0 + 1);
+    float wx = __fsub_rn(fx1, sxx), ex = __fsub_rn(sxx, fx0);
+    float ny = __fsub_rn(fy1, syy), sy_ = __fsub_rn(syy, fy0);
+    float tz = __fsub_rn(fz1, szz), bz = __fsub_rn(szz, fz0);
+    const float* src = x + bc * (unsigned long long)w * h * d * P;
+    float acc[P];
+    for (int p = 0; p < P; ++p) acc[p] = 0.0f;
+    for (int q = 0; q < 8; ++q) {
+        long long ii = x0 + (q & 1), jj = y0 + ((q >> 1) & 1), ll = z0 + (q >> 2);
+        float a = (q & 1) ? ex : wx, bb = ((q >> 1) & 1) ? sy_ : ny, cc = (q >> 2) ? bz : tz;
+        float wt = __fmul_rn(__fmul_rn(a, bb), cc);
+        if (ii < 0 || ii >= (long long)w || jj < 0 || jj >= (long long)h || ll < 0 ||
+            ll >= (long long)d)
+            continue;
+        unsigned long long s = (((unsigned long long)ii * h + jj) * d + ll) * P;
+        for (int p = 0; p < P; ++p) acc[p] = __fadd_rn(acc[p], __fmul_rn(src[s + p], wt));
+    }
+    for (int p = 0; p < P; ++p) y[t * P + p] = acc[p];
+}
+extern "C" __global__ void b0_warp_f4(const float* x, float* y, const float* tab, unsigned c,
+                                      unsigned w, unsigned h, unsigned d, unsigned lxo,
+                                      unsigned lyo, unsigned lzo, unsigned long long n) {
+    b0_body<1>(x, y, tab, c, w, h, d, lxo, lyo, lzo, n);
+}
+extern "C" __global__ void b0_warp_c8(const float* x, float* y, const float* tab, unsigned c,
+                                      unsigned w, unsigned h, unsigned d, unsigned lxo,
+                                      unsigned lyo, unsigned lzo, unsigned long long n) {
+    b0_body<2>(x, y, tab, c, w, h, d, lxo, lyo, lzo, n);
+}

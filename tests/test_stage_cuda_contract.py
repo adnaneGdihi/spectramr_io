@@ -162,6 +162,11 @@ CASES = {
     "SliceProfileTransform": _real(
         lambda: _project().SliceProfileTransform(slice_thickness_mm=2.0, decimate=True),
         {"input": _x((2, 6, 5, 7)), "target": _x((2, 6, 5, 7), seed=1)}),
+    "ResolutionDegradation": _real(
+        lambda: _project().ResolutionDegradation(fractions=[0.5], slice_thickness_mm_choices=[2.0]),
+        {"input": _x((2, 8, 6, 5))}),
+    "RandomB0Distortion": _real(lambda: _project().RandomB0Distortion(max_displacement=2.0, p=1.0),
+                                {"input": _x((2, 9, 8, 3))}),
 }  # fmt: skip
 
 

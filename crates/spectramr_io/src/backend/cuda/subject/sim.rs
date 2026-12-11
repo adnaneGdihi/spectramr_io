@@ -33,6 +33,18 @@ static MODULE: Module = Module {
         "mr_mag",
         "sp_corr_f4",
         "sp_corr_f8",
+        "rs_lift_f4",
+        "rs_lift_f8",
+        "rs_lift_c8",
+        "rs_lift_c16",
+        "rs_mask_c8",
+        "rs_mask_c16",
+        "rs_out_f4",
+        "rs_out_f8",
+        "rs_out_c8",
+        "rs_out_c16",
+        "b0_warp_f4",
+        "b0_warp_c8",
     ],
 };
 

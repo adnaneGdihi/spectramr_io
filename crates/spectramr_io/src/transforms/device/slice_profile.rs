@@ -36,7 +36,7 @@ fn shared(call: &Call) -> Result<SliceProfile> {
 }
 
 /// Item `k`'s taps and `(sym, r, rep)` along an axis of `n` planes, with the host's refusals.
-fn item(
+pub(crate) fn item(
     call: &Call,
     st: &SliceProfile,
     key: &str,
@@ -124,6 +124,22 @@ pub fn describe(call: &Call) -> Result<Plan> {
             if key == first {
                 taps.extend(w);
                 flags.extend(f);
+            } else if st.decimate && f[1] != flags[3 * k + 1] {
+                let mut r = [f[1], flags[3 * k + 1]];
+                r.sort_unstable();
+                let names: Vec<String> = st.keys.iter().map(|k| pyrepr::string(k)).collect();
+                let names = match names.as_slice() {
+                    [one] => format!("({one},)"),
+                    _ => format!("({})", names.join(", ")),
+                };
+                return Err(Error::Value(format!(
+                    "slice_profile decimated keys {names} by different ratios {r:?}; their z \
+                     spacings disagree"
+                )));
+            } else if w[..] != taps[k * w.len()..(k + 1) * w.len()] {
+                return Err(Error::Unsupported(format!(
+                    "{NAME}: the keys of one device item must share the z spacing"
+                )));
             }
         }
         outputs.push(same_as(key, x));
