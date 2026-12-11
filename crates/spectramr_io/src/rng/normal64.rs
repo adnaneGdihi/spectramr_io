@@ -8,6 +8,9 @@
 //! operation is fused, so a draw is bitwise the same on every x86-64 instruction set. Against
 //! glibc a draw differs by at most a few ulp (`tests_normal64.rs` measures it).
 
+// fdlibm's literals are kept digit for digit so they can be checked against the source.
+#![allow(clippy::excessive_precision)]
+
 use super::normal::{BATCH, philox_batch};
 use multiversion::multiversion;
 
@@ -86,18 +89,15 @@ fn sincos(x: f64) -> (f64, f64) {
     const TOINT: f64 = 1.5 / f64::EPSILON;
     const INVPIO2: f64 = 6.366_197_723_675_813_824_33e-01;
     const P1: f64 = 1.570_796_326_734_125_614_17e+00;
-    const P1T: f64 = 6.077_100_506_506_192_249_32e-11;
     const P2: f64 = 6.077_100_506_303_965_976_60e-11;
-    const P2T: f64 = 2.022_266_248_795_950_631_54e-21;
     const P3: f64 = 2.022_266_248_711_166_455_80e-21;
     const P3T: f64 = 8.478_427_660_368_899_569_97e-32;
     let fnn = x * INVPIO2 + TOINT - TOINT;
     let n = fnn as i32;
+    // Each later stage replaces the previous tail term, as `__rem_pio2.c` does.
     let r = x - fnn * P1;
-    let w = fnn * P1T;
     let (t, w) = (r, fnn * P2);
     let r = t - w;
-    let w = fnn * P2T - ((t - r) - w);
     let (t, w) = (r, fnn * P3);
     let r = t - w;
     let w = fnn * P3T - ((t - r) - w);
