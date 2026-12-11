@@ -25,6 +25,7 @@ OPS = {
               "invert": False},
     "RandomMotionBlur": {"motion_intensity": 0.8, "blur_kernel_size": 5},
     "RandomElasticDeformation": {},
+    "SyntheticLesionTransform": {},
 }  # fmt: skip
 DRAWN = ("RandomRicianNoise", "RandomElasticDeformation")
 _BLUR = {}
@@ -51,6 +52,12 @@ def plane_stage(name, o):
 
     if name == "RandomMotionBlur":
         return blur_stage()[0]
+    if name == "SyntheticLesionTransform":
+        from spectramr.data.plane.project.synthetic_lesion import SyntheticLesionTransform
+
+        st = SyntheticLesionTransform(n_lesions=3, keys=("input",), seed=7)
+        o.update(st._plane_options())
+        return st
     if name == "RandomElasticDeformation":
         from spectramr.data.plane.elastic import RandomElasticDeformation
 
@@ -126,7 +133,7 @@ def main() -> None:
         rec.add("memcpy_d2d/roof", f"B={b}", roof | {"GBps": nbytes / roof["median_ms"] / 1e6})
         for name in args.ops:
             o = OPS[name]
-            if name == "RandomElasticDeformation" and not o:
+            if name in ("RandomElasticDeformation", "SyntheticLesionTransform") and not o:
                 plane_stage(name, o)
             params = f"B={b} {c}x{nx}x{ny}x{nz}"
             seeds = [nat.plane_draw_seed(ROOT, 0, "p0", name, "0")] * b

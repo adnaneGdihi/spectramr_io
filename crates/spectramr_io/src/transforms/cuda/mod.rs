@@ -14,6 +14,7 @@
 mod blur;
 mod common;
 mod elastic;
+mod lesion;
 mod ops;
 
 use super::super::core::error::{Error, Result};
@@ -25,9 +26,11 @@ static MODULE: Module = Module {
     name: "stage.cu",
     source: concat!(
         include_str!("../../kernels/cuda/rng.cu"),
+        include_str!("../../kernels/cuda/select.cu"),
         include_str!("stage.cu"),
         include_str!("blur.cu"),
-        include_str!("elastic.cu")
+        include_str!("elastic.cu"),
+        include_str!("lesion.cu")
     ),
     kernels: &[
         "tf_rician",
@@ -42,6 +45,15 @@ static MODULE: Module = Module {
         "tf_elastic",
         "tf_min_part",
         "tf_min_fold",
+        "q_init_count",
+        "q_hist",
+        "q_pick",
+        "ls_partial",
+        "ls_mean",
+        "ls_keys",
+        "ls_quantile",
+        "ls_synth",
+        "ls_norm",
     ],
 };
 
@@ -68,7 +80,7 @@ enum Needs {
     Spectrum,
 }
 
-const OPS: [(&str, Needs, Run); 7] = [
+const OPS: [(&str, Needs, Run); 8] = [
     ("RandomRicianNoise", Needs::Plain, ops::rician),
     ("BiasField", Needs::Plain, ops::bias),
     ("Ghosting", Needs::Spectrum, ops::ghosting),
@@ -76,6 +88,7 @@ const OPS: [(&str, Needs, Run); 7] = [
     ("RandomMotionBlur", Needs::Plain, blur::blur),
     ("ElasticDeformation", Needs::Plain, elastic::elastic),
     ("RandomElasticDeformation", Needs::Plain, elastic::elastic),
+    ("SyntheticLesionTransform", Needs::Plain, lesion::lesion),
 ];
 
 /// The stage names the device runs.

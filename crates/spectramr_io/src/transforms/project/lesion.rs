@@ -16,7 +16,7 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::refusal::Refusal;
 use super::super::super::kernels::bloch::{normalize, synthesize};
-use super::super::super::rng::{DrawId, Item};
+use super::super::super::rng::{DrawId, Item, Stream};
 use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Subject};
@@ -127,6 +127,16 @@ impl SyntheticLesion {
                 st
             }
         };
+        self.draw_lesions(&stream, ref_shape, voxels)
+    }
+
+    /// The lesions drawn from `stream`: per lesion four uniforms (centre, radius) and a normal.
+    pub(crate) fn draw_lesions(
+        &self,
+        stream: &Stream,
+        ref_shape: [usize; 3],
+        voxels: &[[usize; 3]],
+    ) -> Result<Vec<Lesion>> {
         let n = self.n_lesions;
         let mut u = vec![0f64; UNIFORMS_PER_LESION * n];
         stream.fill_uniform_f64(0, &mut u)?;
@@ -163,16 +173,19 @@ impl SyntheticLesion {
         Ok(out)
     }
 
+    /// A lesion's `(centre x, y, z, 2 sigma^2, amplitude)` on a `shape` volume at `scale`.
+    pub(crate) fn blob_terms(l: &Lesion, shape: [usize; 3], scale: f64) -> [f64; 5] {
+        let c = [0, 1, 2].map(|d| (l.frac[d] * (shape[d] - 1) as f64).round_ties_even());
+        let sigma = (l.radius * scale / 2.0).max(1e-3);
+        [c[0], c[1], c[2], 2.0 * sigma * sigma, l.amp]
+    }
+
     /// Adds every lesion's blob to `t`, the owner's order: centre, `sigma = max(radius/2, 1e-3)`.
     fn add_blobs(&self, t: &mut Tissue, shape: [usize; 3], lesions: &[Lesion], scale: f64) {
         let [x, y, zn] = shape;
         for l in lesions {
-            let centre = [0, 1, 2].map(|d| {
-                let n = shape[d];
-                (l.frac[d] * (n - 1) as f64).round_ties_even()
-            });
-            let sigma = (l.radius * scale / 2.0).max(1e-3);
-            let den = 2.0 * sigma * sigma;
+            let [c0, c1, c2, den, _] = Self::blob_terms(l, shape, scale);
+            let centre = [c0, c1, c2];
             for ix in 0..x {
                 for iy in 0..y {
                     for iz in 0..zn {

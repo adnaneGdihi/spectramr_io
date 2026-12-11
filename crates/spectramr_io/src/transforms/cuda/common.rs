@@ -14,10 +14,11 @@ pub(super) fn built<S: StageSpec>(call: &Call, k: usize) -> Result<S> {
     build_opts(call.items[k].clone())
 }
 
-/// `S` from one item's options, the selection options defaulted.
+/// `S` from one item's options, the selection options defaulted where the stage declares them.
 pub(super) fn build_opts<S: StageSpec>(mut o: Vec<(String, Meta)>) -> Result<S> {
+    let declared = S::SPEC.names();
     for sel in ["include", "exclude"] {
-        if !o.iter().any(|(n, _)| n == sel) {
+        if declared.contains(&sel) && !o.iter().any(|(n, _)| n == sel) {
             o.push((sel.into(), Meta::None));
         }
     }

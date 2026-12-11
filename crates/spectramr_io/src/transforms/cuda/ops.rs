@@ -28,6 +28,7 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
         }
         "RandomMotionBlur" => super::blur::table_bytes(call)?,
         "ElasticDeformation" | "RandomElasticDeformation" => super::elastic::table_bytes(call)?,
+        "SyntheticLesionTransform" => super::lesion::table_bytes(call)?,
         _ => 0,
     })
 }
