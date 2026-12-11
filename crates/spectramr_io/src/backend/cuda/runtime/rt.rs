@@ -67,6 +67,8 @@ fn compile(f: &libs::Libs, m: &Module, arch: (i32, i32)) -> Result<Vec<u8>> {
         c"-prec-div=true",
         c"-prec-sqrt=true",
         c"-fmad=false",
+        // runtime/hypot64.cu's exact |z| needs __int128, which Linux NVRTC gates behind this.
+        c"--device-int128",
     ];
     let mut opts = vec![opt.as_ptr()];
     opts.extend(mode.iter().map(|m| m.as_ptr()));
