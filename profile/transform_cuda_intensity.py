@@ -187,8 +187,8 @@ def main() -> None:
                     rec.add(f"{name}/host t={t} r{rnd}", params, hs)
             if hf is not None:
                 ref = hf().numpy()
-                fn()
-                got = out[0].cpu().numpy()
+                r = fn()
+                got = (r["input"] if sn == "ZNormalization" else out)[0].cpu().numpy()
                 fin = np.isfinite(ref)
                 err = float(np.abs(got[fin] - ref[fin]).max() / np.abs(ref[fin]).max())
                 print(f"  parity {name}: rel {err:.3e}, {(got != ref).sum()} voxels not bitwise")

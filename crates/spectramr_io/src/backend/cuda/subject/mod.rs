@@ -199,7 +199,8 @@ pub fn apply(call: &Call, (ordinal, stream): (i32, u64), bufs: &Buffers) -> Resu
             call.name
         )));
     }
-    if device::describe(call)?.is_none() {
+    // A SUBJECT row has an OPS body; anything else is the degenerate single-output case.
+    let Ok((_, _, run)) = lookup(call.name) else {
         let c = single_call(call)?;
         return single::apply(
             &c.call(),
@@ -208,8 +209,7 @@ pub fn apply(call: &Call, (ordinal, stream): (i32, u64), bufs: &Buffers) -> Resu
             bufs.outputs[0],
             bufs.workspace,
         );
-    }
-    let (_, _, run) = lookup(call.name)?;
+    };
     let dev = Dev {
         l: Launch::new(&MODULE, ordinal, stream)?,
         ws: bufs.workspace.0,

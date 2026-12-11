@@ -241,6 +241,8 @@ def test_constant_items_raise_through_the_status_where_the_host_raises() -> None
     assert torch.equal(r["input"][0], x[0]) and torch.isfinite(r["input"][1]).all()
     with pytest.raises(ValueError, match="Standard deviation is 0"):
         r.check()
+    with pytest.raises(ValueError, match="standard deviation is 0"):
+        gpu.check()  # drains the device status record, which a raised check clears
     with pytest.raises(Exception, match="checks its data"):
         gpu.transform("ZNormalization", x, opts)
     x = torch.full((2, 1, 8, 8, 4), 0.25, device="cuda")
