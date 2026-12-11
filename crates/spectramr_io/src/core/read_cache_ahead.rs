@@ -17,6 +17,7 @@ static DEPTH: AtomicU64 = AtomicU64::new(UNSET);
 static HINTED: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
 static FAILED: AtomicU64 = AtomicU64::new(0);
+static NANOS: AtomicU64 = AtomicU64::new(0);
 
 /// Set this process's read-ahead depth in batches (0 = off).
 pub fn configure_readahead(batches: u64) -> Result<()> {
@@ -42,9 +43,12 @@ pub fn readahead() -> usize {
     }
 }
 
-/// Count one hint: the bytes it covered, or its failure.
-pub fn note(r: &Result<u64>) {
-    match r {
+/// Run one hint and count it: its time, the bytes it covered, or its failure.
+pub fn hint(f: impl FnOnce() -> Result<u64>) {
+    let t = std::time::Instant::now();
+    let r = f();
+    NANOS.fetch_add(t.elapsed().as_nanos() as u64, Ordering::Relaxed);
+    match &r {
         Ok(n) => {
             HINTED.fetch_add(1, Ordering::Relaxed);
             BYTES.fetch_add(*n, Ordering::Relaxed);
@@ -55,12 +59,13 @@ pub fn note(r: &Result<u64>) {
     }
 }
 
-/// Items hinted, bytes hinted, hints failed.
-pub fn stats() -> (u64, u64, u64) {
+/// Items hinted, bytes hinted, hints failed, ns spent hinting.
+pub fn stats() -> (u64, u64, u64, u64) {
     (
         HINTED.load(Ordering::Relaxed),
         BYTES.load(Ordering::Relaxed),
         FAILED.load(Ordering::Relaxed),
+        NANOS.load(Ordering::Relaxed),
     )
 }
 

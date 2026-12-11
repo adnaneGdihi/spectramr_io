@@ -97,10 +97,11 @@ fn reader_cache_stats(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
         d.set_item(k, v)?;
     }
     d.set_item("item_policy", read_cache_tier::item_policy_name())?;
-    let (hinted, bytes, failed) = read_cache_ahead::stats();
+    let (hinted, bytes, failed, nanos) = read_cache_ahead::stats();
     d.set_item("readahead_items", hinted)?;
     d.set_item("readahead_bytes", bytes)?;
     d.set_item("readahead_failed", failed)?;
+    d.set_item("readahead_ns", nanos)?;
     Ok(d)
 }
 

@@ -41,7 +41,7 @@ impl Scheduled {
             let from = if j == 0 { 0 } else { self.ends[j - 1] as usize };
             for &i in &self.seq[from..self.ends[j] as usize] {
                 if !read_cache_tier::resident((self.id, i)) {
-                    read_cache_ahead::note(&core.advise(i as usize));
+                    read_cache_ahead::hint(|| core.advise(i as usize));
                 }
             }
         }
