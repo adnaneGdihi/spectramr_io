@@ -60,6 +60,26 @@ pub(super) enum Space {
     Hybrid,
 }
 
+impl Space {
+    /// `Hybrid` for finite input. A non-finite value takes the full 2-D transform, as the owner
+    /// does, since only that spreads it over the whole slice.
+    pub(super) fn hybrid_if_finite(buf: &[C32]) -> Self {
+        if buf.iter().all(|z| z.re.is_finite() && z.im.is_finite()) {
+            Space::Hybrid
+        } else {
+            Space::KSpace
+        }
+    }
+
+    /// The centred-FFT axes that take this space back to the image.
+    pub(super) fn axes(self) -> &'static [usize] {
+        match self {
+            Space::KSpace => &[1, 2],
+            Space::Hybrid => &[1],
+        }
+    }
+}
+
 /// Centred k-space (or `space`) into `buf` where line `ky` of every sample comes from pose
 /// `lines[ky]`, each pose rendered from the sample's image by `grid(s, p)` (`[H, W, 2]`).
 fn pose_lines(
@@ -92,8 +112,10 @@ fn pose_lines(
 /// from its image, or returns `false` for a pose that is the image itself. `buf` holds the images
 /// on entry and the gathered k-space on return (`lines` has one pose per phase-encode line, so
 /// every line is written); each sample's image is read from a copy, since its lines overwrite it.
-/// Each pose gets only the phase-encode FFT; the readout FFT runs once on the gathered lines
-/// (`Space::KSpace`) or not at all (`Space::Hybrid`), since a pose contributes whole lines.
+/// With finite input each pose gets only the phase-encode FFT, and the readout FFT runs once on the
+/// gathered lines (`Space::KSpace`) or not at all (`Space::Hybrid`), since a pose contributes whole
+/// lines. Non-finite input takes the full transform per pose, which is the owner's NaN spread, and
+/// asks for `Space::KSpace`.
 pub(super) fn pose_lines_by(
     ctx: &Ctx,
     buf: &mut [C32],
@@ -102,6 +124,7 @@ pub(super) fn pose_lines_by(
     render: impl Fn(usize, usize, &[C32], &mut [C32]) -> Result<bool>,
 ) -> Result<()> {
     let [b, c, h, w] = ctx.shape;
+    let hybrid = Space::hybrid_if_finite(buf) == Space::Hybrid;
     if lines.len() != h {
         return Err(Error::Value(format!(
             "{} pose lines for {h} phase-encode lines",
@@ -119,7 +142,11 @@ pub(super) fn pose_lines_by(
             if !render(s, p, &x, &mut z)? {
                 z.copy_from_slice(&x);
             }
-            fftc(&mut z, h, w, &[1], Dir::Forward, ctx.threads)?;
+            if hybrid {
+                fftc(&mut z, h, w, &[1], Dir::Forward, ctx.threads)?;
+            } else {
+                fft2c(&mut z, (h, w, 1), Dir::Forward, ctx.threads)?;
+            }
             for coil in 0..c {
                 for (ky, _) in lines.iter().enumerate().filter(|&(_, &q)| q == p) {
                     let at = (coil * h + ky) * w;
@@ -128,7 +155,7 @@ pub(super) fn pose_lines_by(
             }
         }
     }
-    if space == Space::KSpace {
+    if hybrid && space == Space::KSpace {
         fftc(buf, h, w, &[2], Dir::Forward, ctx.threads)?;
     }
     Ok(())
@@ -259,11 +286,12 @@ fn pulsatile(o: &Pulsatile, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         })
         .collect();
     let amp = (ctx.theta * amp_px * 2.0 / (h.max(w).saturating_sub(1).max(1)) as f64) as f32;
+    let space = Space::hybrid_if_finite(buf);
     pose_lines(
         ctx,
         buf,
         &lines,
-        Space::Hybrid,
+        space,
         |_, p| {
             let a = amp * ((p as f32 + 0.5) * width).sin();
             let mut g = Vec::with_capacity(2 * h * w);
@@ -278,6 +306,6 @@ fn pulsatile(o: &Pulsatile, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         Padding::Border,
         true,
     )?;
-    fftc(buf, h, w, &[1], Dir::Inverse, ctx.threads)?;
+    fftc(buf, h, w, space.axes(), Dir::Inverse, ctx.threads)?;
     Ok(Applied::Done)
 }

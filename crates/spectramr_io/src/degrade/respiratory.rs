@@ -143,8 +143,12 @@ fn respiratory(o: &RespiratoryMotion, ctx: &Ctx, buf: &mut [C32]) -> Result<Appl
     let shift_px = ctx.theta * si_mm / vox[if si_pe { 1 } else { 2 }];
     let s = ctx.theta * ap_scale;
     // A shift along phase-encode is one factor per line, so the readout FFT pair cancels.
-    let space = if si_pe { Space::Hybrid } else { Space::KSpace };
-    let axes: &[usize] = if si_pe { &[1] } else { &[1, 2] };
+    let space = if si_pe {
+        Space::hybrid_if_finite(buf)
+    } else {
+        Space::KSpace
+    };
+    let axes = space.axes();
     if s > 0.0 {
         let top = states - 1.0;
         let level: Vec<usize> = u
