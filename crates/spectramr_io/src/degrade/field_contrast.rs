@@ -17,11 +17,14 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::core::refusal::{Class, Refusal};
+use super::super::core::scoped_par;
 use super::super::kernels::fft::Dir;
 use super::super::kernels::math::elem::Elem;
-use super::super::kernels::math::elementwise::{magnitude_threads, mul_field_threads};
+use super::super::kernels::math::elementwise::{
+    magnitude_threads, map_chunks, mul_field_threads, try_for_chunks,
+};
 use super::super::kernels::select::peak_abs;
-use super::kspace::{abs, fft2c};
+use super::kspace::fft2c;
 use super::op_read::retired_repr;
 use super::{C32, Ctx, DataMut};
 
@@ -181,12 +184,19 @@ impl Ernst {
 
 /// `|ifft2c(fft2c(Mxy))|` of every plane of the maps under `e` (`PD = 1`).
 fn signal(e: &Ernst, t1: &[f32], t2: &[f32], h: usize, w: usize, t: usize) -> Result<Vec<f32>> {
-    let mut m: Vec<C32> = (t1.iter().zip(t2))
-        .map(|(&a, &b)| C32::new(e.mxy(1.0, a, b), 0.0))
-        .collect();
+    let mut m = vec![C32::new(0.0, 0.0); t1.len()];
+    try_for_chunks(&mut m, t, |at, m| {
+        let (a, b) = (&t1[at..at + m.len()], &t2[at..at + m.len()]);
+        for ((z, &a), &b) in m.iter_mut().zip(a).zip(b) {
+            *z = C32::new(e.mxy(1.0, a, b), 0.0);
+        }
+        Ok(())
+    })?;
     fft2c(&mut m, (h, w, 1), Dir::Forward, t)?;
     fft2c(&mut m, (h, w, 1), Dir::Inverse, t)?;
-    Ok(m.iter().map(|&z| abs(z)).collect())
+    let mut s = vec![0f32; m.len()];
+    magnitude_threads(&m, &mut s, t)?;
+    Ok(s)
 }
 
 fn field_contrast(o: &FieldContrast, ctx: &Ctx, out: DataMut) -> Result<()> {
@@ -239,12 +249,17 @@ fn field_contrast(o: &FieldContrast, ctx: &Ctx, out: DataMut) -> Result<()> {
         signal(&at(b_tgt), &t1, &t2, h, w, t)?,
         signal(&at(b_src), &t1, &t2, h, w, t)?,
     );
-    let ratio: Vec<f32> = (0..t1.len())
-        .map(|i| match t1[i] > 0.0 && t2[i] > 0.0 {
-            true => s_tgt[i] / clamp_min(s_src[i], f32::MIN_POSITIVE),
-            false => 1.0,
-        })
-        .collect();
+    let mut ratio = vec![0f32; t1.len()];
+    try_for_chunks(&mut ratio, t, |at, r| {
+        for (k, r) in r.iter_mut().enumerate() {
+            let i = at + k;
+            *r = match t1[i] > 0.0 && t2[i] > 0.0 {
+                true => s_tgt[i] / clamp_min(s_src[i], f32::MIN_POSITIVE),
+                false => 1.0,
+            };
+        }
+        Ok(())
+    })?;
     match out {
         DataMut::Complex(o) => rescale(ctx, o, &ratio, |z, d| magnitude_threads(z, d, t)),
         DataMut::Real(o) => rescale(ctx, o, &ratio, |x, d| {
@@ -255,8 +270,8 @@ fn field_contrast(o: &FieldContrast, ctx: &Ctx, out: DataMut) -> Result<()> {
 }
 
 /// `x` times the ratio (`(B, C', H, W)`, `C'` 1 or C), then each sample scaled so its `Σ |y|` over
-/// `x`'s support (`|x| > 0.1 max |x|`) equals `Σ |x|` there. `mags` fills `|v|` for a slice (one
-/// SIMD pass, the same values as the per-element `abs`); each sum runs in element order.
+/// `x`'s support (`|x| > 0.1 max |x|`) equals `Σ |x|` there. `mags` fills `|v|` (one SIMD pass, the
+/// per-element `abs`'s values); the sums are [`masked_sum`]'s, so any thread count agrees.
 fn rescale<T: Elem>(
     ctx: &Ctx,
     buf: &mut [T],
@@ -264,37 +279,52 @@ fn rescale<T: Elem>(
     mags: impl Fn(&[T], &mut [f32]) -> Result<()>,
 ) -> Result<()> {
     let [_, c, h, w] = ctx.shape;
-    let per = c * h * w;
+    let (per, t) = ((c * h * w).max(1), ctx.threads);
     let mut support = vec![0u8; buf.len()];
     let mut mag = vec![0f32; buf.len()];
     mags(buf, &mut mag)?;
-    let sum_x: Vec<f32> = mag
-        .chunks(per.max(1))
-        .zip(support.chunks_mut(per.max(1)))
-        .map(|(a, m)| {
-            let cut = 0.1f32 * peak_abs(a, |v| v, 0.0);
-            let mut acc = 0f64;
-            for (&a, m) in a.iter().zip(m.iter_mut()) {
-                *m = u8::from(a > cut);
-                acc += f64::from(a * f32::from(*m));
-            }
-            acc as f32
-        })
-        .collect();
-    mul_field_threads(None, ratio, h * w, buf, ctx.threads)?;
+    let mut sum_x = Vec::new();
+    for (a, m) in mag.chunks(per).zip(support.chunks_mut(per)) {
+        let cut = 0.1f32 * peak_abs(a, |v| v, 0.0);
+        map_chunks(a, m, t, |a, m| {
+            m.iter_mut()
+                .zip(a)
+                .for_each(|(m, &a)| *m = u8::from(a > cut));
+        })?;
+        sum_x.push(masked_sum(a, m, t)? as f32);
+    }
+    mul_field_threads(None, ratio, h * w, buf, t)?;
     mags(buf, &mut mag)?;
     for ((z, m), (a, &sx)) in buf
-        .chunks_mut(per.max(1))
-        .zip(support.chunks(per.max(1)))
-        .zip(mag.chunks(per.max(1)).zip(&sum_x))
+        .chunks_mut(per)
+        .zip(support.chunks(per))
+        .zip(mag.chunks(per).zip(&sum_x))
     {
-        let acc: f64 = a
-            .iter()
-            .zip(m)
-            .map(|(&a, &m)| f64::from(a * f32::from(m)))
-            .sum();
-        let scale = sx / clamp_min(acc as f32, f32::MIN_POSITIVE);
-        z.iter_mut().for_each(|v| *v = v.scale(scale));
+        let scale = sx / clamp_min(masked_sum(a, m, t)? as f32, f32::MIN_POSITIVE);
+        try_for_chunks(z, t, |_, z| {
+            z.iter_mut().for_each(|v| *v = v.scale(scale));
+            Ok(())
+        })?;
     }
     Ok(())
 }
+
+/// `Σ a m` in float64, block by fixed block then over the blocks: the same at any thread count.
+fn masked_sum(a: &[f32], m: &[u8], threads: usize) -> Result<f64> {
+    let mut parts = vec![0f64; a.len().div_ceil(SUM_BLOCK)];
+    scoped_par::try_for_each_run(&mut parts, 1, threads, |first, run| -> Result<()> {
+        for (k, p) in run.iter_mut().enumerate() {
+            let at = (first + k) * SUM_BLOCK;
+            let (a, m) = (&a[at..a.len().min(at + SUM_BLOCK)], &m[at..]);
+            *p = a
+                .iter()
+                .zip(m)
+                .map(|(&a, &m)| f64::from(a * f32::from(m)))
+                .sum();
+        }
+        Ok(())
+    })?;
+    Ok(parts.iter().sum())
+}
+
+const SUM_BLOCK: usize = 4096;
