@@ -128,6 +128,11 @@ def _x(shape, dtype, seed=0):
     return x.astype(np.complex64) if dtype == "complex64" else x.real.astype(np.float32)
 
 
+def _tol(axis, rtol, shape):
+    # geometric_warp's grid-coordinate ulp moves the image by about max(H, W) / 2 ulp.
+    return rtol * max(1.0, max(shape[-2:]) / 64) if axis == "geometric_warp" else rtol
+
+
 def _host(axis, x, theta, opts, inputs):
     out = np.empty_like(x)
     nat.degrade_into(REG, axis, x, out, theta, SEED, options=opts or None, inputs=inputs or None)
@@ -151,7 +156,7 @@ def test_device_matches_host(axis, opts, kind, theta, rtol, shape, dtype) -> Non
     scale = float(np.abs(ref).max())
     err = float(np.abs(got - ref).max())
     print(f"{axis} {shape} {dtype}: max abs {err:.3e} rel {err / scale:.3e}")
-    assert err <= rtol * scale
+    assert err <= _tol(axis, rtol, shape) * scale
 
 
 @GPU
@@ -174,8 +179,23 @@ def test_non_finite_lands_where_the_host_puts_it(axis, opts, kind, theta, rtol, 
         assert float(np.abs(got[fin] - ref[fin]).max()) <= max(rtol, 1e-7) * scale
 
 
+# Per-sample tables grow as B (H + W): a batch and extent past the fixed table region.
+LARGE = [(a, o, k, t, r) for i, (a, o, k, t, r) in enumerate(CASES) if t > 0 and CASES[i - 1][0] != a]
+
+
 @GPU
-@pytest.mark.parametrize(("axis", "opts", "kind", "theta", "rtol"), CASES[:6], ids=IDS[:6])
+@pytest.mark.parametrize(("axis", "opts", "kind", "theta", "rtol"), LARGE, ids=[c[0] for c in LARGE])
+def test_large_batch_and_extent(axis, opts, kind, theta, rtol) -> None:
+    shape = (8, 1, 272, 264)
+    x, inputs = _x(shape, "complex64"), _inputs(axis, kind, shape)
+    ref = _host(axis, x, theta, opts, inputs)
+    got = _dev(axis, x, theta, opts, inputs)
+    scale = float(np.abs(ref).max())
+    assert float(np.abs(got - ref).max()) <= _tol(axis, max(rtol, 1e-5), shape) * scale
+
+
+@GPU
+@pytest.mark.parametrize(("axis", "opts", "kind", "theta", "rtol"), CASES, ids=IDS)
 def test_device_call_is_deterministic_and_never_syncs(axis, opts, kind, theta, rtol) -> None:
     shape = SHAPES[0]
     x = torch.from_numpy(_x(shape, "complex64")).cuda()

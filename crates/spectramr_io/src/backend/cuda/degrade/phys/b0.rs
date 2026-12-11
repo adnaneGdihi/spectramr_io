@@ -96,17 +96,26 @@ pub(super) fn concomitant(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Ou
 
 /// D11 `bias`: the host's column and row cosines (`level::bias_tables`), the gain
 /// `exp(f32(θ max_log_b) cx cy)` per sample, one multiply (a real input's `|x f|`).
+/// D11's `B (H + W)` column and row cosines outgrow the shared table region, so they take aux.
+fn bias_ws(shape: [usize; 4]) -> Ws {
+    let [b, _, h, w] = shape;
+    Ws::with_aux(shape, 0, 4 * b * (h + w))
+}
+
+pub(super) fn bias_extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+    Ok(bias_ws(call.shape).bytes)
+}
+
 pub(super) fn bias(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
     let o = bind(&Bias::SPEC, opts, Bias::read)?;
     let scale = (ctx.theta * o.max_log_b) as f32;
     let (cx, cy) = bias_tables(ctx, "rand")?;
     let [b, c, h, w] = dev.shape;
     let ph = Ph::new(dev)?;
-    let ws = Ws::new(dev.shape, 0);
+    let ws = bias_ws(dev.shape);
     ph.check(&ws)?;
-    let mut t = Tables::new();
-    let at = t.push(&[cx, cy].concat());
-    let tab = t.upload(&ph, &ws)? + 4 * at as u64;
+    let tab = ph.at(ws.aux);
+    dev.l.upload(tab, &[cx, cy].concat())?;
     let f = ph.at(ws.field);
     let mut a = [Arg::P(tab), u(b), u(h), u(w), Arg::F(scale), Arg::P(f)];
     ph.run("bs_field", b * h * w, &mut a)?;
