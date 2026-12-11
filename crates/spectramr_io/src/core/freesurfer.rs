@@ -45,8 +45,10 @@ pub fn read_morph_data(path: &Path) -> Result<Vec<f32>> {
             ))
         })?;
         return Ok(body[..need]
-            .chunks_exact(4)
-            .map(|c| f32::from_be_bytes(c.try_into().unwrap()))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| f32::from_be_bytes(*c))
             .collect());
     }
     // Old format: the vertex count is the magic; a 3-byte face count follows.
@@ -60,8 +62,10 @@ pub fn read_morph_data(path: &Path) -> Result<Vec<f32>> {
         )));
     }
     Ok(body[..2 * n]
-        .chunks_exact(2)
-        .map(|c| (f64::from(i16::from_be_bytes([c[0], c[1]])) / 100.0) as f32)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| (f64::from(i16::from_be_bytes(*c)) / 100.0) as f32)
         .collect())
 }
 
