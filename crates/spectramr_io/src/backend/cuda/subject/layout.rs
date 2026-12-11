@@ -1,15 +1,15 @@
 //! The bodies of the layout stages (`transforms::device::layout`).
 
-use super::{Buffers, Dev, crop_pad};
+use super::{Buffers, Dev, SizeCtx, crop_pad};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::transforms::device::{Call, Plan, batch, image5, input};
 
 const BLOCK: u32 = 256;
 
-pub(super) fn bytes(p: &Plan, call: &Call) -> Result<usize> {
+pub(super) fn bytes(p: &Plan, call: &Call, ctx: &SizeCtx) -> Result<usize> {
     match call.name {
-        "SelectMiddleSlice" | "_EnsureMinimumSpatialSize" => crop_pad::bytes(p, call),
+        "SelectMiddleSlice" | "_EnsureMinimumSpatialSize" => crop_pad::bytes(p, call, ctx),
         _ => Ok(super::aligned(p.tables.len())),
     }
 }

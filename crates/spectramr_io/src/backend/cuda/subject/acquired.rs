@@ -2,7 +2,7 @@
 //! copies and raises the line flags of both in-plane axes; the mask and the per-item status
 //! follow from the flags. Workspace: the two flag tables, `u32` per (item, slice, line).
 
-use super::{Buffers, Dev, aligned, u};
+use super::{Buffers, Dev, SizeCtx, aligned, u};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
 use crate::core::error::Result;
@@ -45,7 +45,7 @@ fn flags(g: &Dims) -> (usize, usize) {
     (aligned(4 * g.b * g.d * npe), aligned(4 * g.b * g.d * nro))
 }
 
-pub(super) fn bytes(p: &Plan, call: &Call) -> Result<usize> {
+pub(super) fn bytes(p: &Plan, call: &Call, _: &SizeCtx) -> Result<usize> {
     let g = dims(p, call)?;
     let (a, b) = flags(&g);
     Ok(a + b)
