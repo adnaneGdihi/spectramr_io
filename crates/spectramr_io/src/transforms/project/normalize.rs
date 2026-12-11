@@ -31,6 +31,7 @@ use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::stage::{Stage, StageCtx, put};
 use num_complex::Complex;
+use std::borrow::Cow;
 
 const IMAGE_KEYS: [&str; 5] = ["input", "target", "image", "mri", "gt"];
 pub const SOURCE_KEY: &str = "image_normalization_source";
@@ -129,6 +130,12 @@ pub(super) fn pairs_of<T>(z: &[Complex<T>]) -> &[T] {
     unsafe { std::slice::from_raw_parts(z.as_ptr().cast::<T>(), 2 * z.len()) }
 }
 
+/// [`pairs_of`], writable.
+pub(super) fn pairs_of_mut<T>(z: &mut [Complex<T>]) -> &mut [T] {
+    // SAFETY: as `pairs_of`; the borrow of `z` is moved into the returned slice.
+    unsafe { std::slice::from_raw_parts_mut(z.as_mut_ptr().cast::<T>(), 2 * z.len()) }
+}
+
 impl ImageNormalization {
     fn run<T: Real + Ordered + PlaneElem>(&self, x: &Array<'_>, t: usize) -> Result<Array<'static>>
     where
@@ -141,11 +148,11 @@ impl ImageNormalization {
             magnitude_threads(x.view::<Complex<T>>()?, &mut m, t)?;
             Ok(m)
         };
-        let real = || -> Result<Vec<T>> {
+        let real = || -> Result<Cow<'_, [T]>> {
             if complex {
-                modulus()
+                Ok(Cow::Owned(modulus()?))
             } else {
-                Ok(x.view::<T>()?.to_vec())
+                Ok(Cow::Borrowed(x.view::<T>()?))
             }
         };
         match self.strategy {
@@ -155,7 +162,7 @@ impl ImageNormalization {
                 let mut out = vec![T::ZERO; v.len()];
                 let e = (self.zero_std == ZeroStd::AddEps).then_some(eps);
                 if zscore(&v, None, e, &mut out, t)?.is_none() {
-                    out = v;
+                    out = v.into_owned();
                 }
                 Array::owned(&sh, out)
             }
@@ -186,11 +193,9 @@ impl ImageNormalization {
                 let scale = T::from_f64(f64::from(scale));
                 if complex {
                     let pairs = pairs_of(x.view::<Complex<T>>()?);
-                    let mut out = vec![T::ZERO; pairs.len()];
-                    divide(pairs, scale, true, out_range, clamp, true, &mut out, t)?;
-                    let z: Vec<Complex<T>> = (out.as_chunks::<2>().0.iter())
-                        .map(|&[re, im]| Complex::new(re, im))
-                        .collect();
+                    let mut z = vec![Complex::new(T::ZERO, T::ZERO); pairs.len() / 2];
+                    let out = pairs_of_mut(&mut z);
+                    divide(pairs, scale, true, out_range, clamp, true, out, t)?;
                     Array::owned(&sh, z)
                 } else {
                     let v = x.view::<T>()?;

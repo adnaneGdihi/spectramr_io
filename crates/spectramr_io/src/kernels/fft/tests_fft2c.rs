@@ -3,7 +3,7 @@
 
 use super::super::math::permute::permute_threads;
 use super::tests_ref::noise;
-use super::{Conv, Dir, FftReal, fft2c, transform_threads};
+use super::{Conv, Dir, FftReal, fft2c, fft2c_into, transform_threads};
 use num_complex::Complex;
 
 fn by_planes<T: FftReal>(
@@ -33,6 +33,8 @@ fn same<T: FftReal>(x: Vec<Complex<T>>, dims: [usize; 4], bits: impl Fn(T) -> u6
             // The out-of-place form `coils::kspace::fft_hw(Some(x))` used before it folded in here.
             let mut moved = vec![Complex::new(T::ZERO, T::ZERO); x.len()];
             transform_threads(Some(&x), &mut moved, &dims, &[1, 2], dir, Conv::Centred, t).unwrap();
+            let mut into = vec![Complex::new(T::ZERO, T::ZERO); x.len()];
+            fft2c_into(&x, &mut into, (h, w, d), dir, t).unwrap();
             let b = |v: &[Complex<T>]| -> Vec<(u64, u64)> {
                 v.iter().map(|z| (bits(z.re), bits(z.im))).collect()
             };
@@ -44,6 +46,10 @@ fn same<T: FftReal>(x: Vec<Complex<T>>, dims: [usize; 4], bits: impl Fn(T) -> u6
             assert!(
                 b(&moved) == b(&got),
                 "{dims:?} {dir:?} threads={t} (out of place)"
+            );
+            assert!(
+                b(&into) == b(&got),
+                "{dims:?} {dir:?} threads={t} (fft2c_into)"
             );
         }
     }

@@ -20,7 +20,7 @@ use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::stage::{Stage, StageCtx, put};
 use super::kspace_scale::ScaleSpec;
-use super::normalize::pairs_of;
+use super::normalize::{pairs_of, pairs_of_mut};
 use num_complex::Complex;
 
 const KSPACE_KEYS: [&str; 11] = [
@@ -106,22 +106,15 @@ where
             )));
         }
     };
-    let mut out = vec![T::ZERO; src.len()];
-    robust(
-        src,
-        T::from_f64(f64::from(scale)),
-        complex,
-        log,
-        eps,
-        &mut out,
-        t,
-    )?;
+    let scale = T::from_f64(f64::from(scale));
     if complex {
-        let z: Vec<Complex<T>> = (out.as_chunks::<2>().0.iter())
-            .map(|&[re, im]| Complex::new(re, im))
-            .collect();
+        // Written through its pairs view, so the complex output is not rebuilt from a copy.
+        let mut z = vec![Complex::new(T::ZERO, T::ZERO); src.len() / 2];
+        robust(src, scale, complex, log, eps, pairs_of_mut(&mut z), t)?;
         Array::owned(x.shape(), z)
     } else {
+        let mut out = vec![T::ZERO; src.len()];
+        robust(src, scale, complex, log, eps, &mut out, t)?;
         Array::owned(x.shape(), out)
     }
 }
