@@ -40,13 +40,6 @@ pub struct GzIndex {
     file_len: u64,
 }
 
-impl GzIndex {
-    /// Bytes the index holds, for the cache's budget.
-    pub fn cost(&self) -> usize {
-        self.points.len() * (WIN + std::mem::size_of::<DecompressorOxide>() + 64)
-    }
-}
-
 /// Offset of the deflate data after a gzip member header at the start of `h`; `None` if `h` is
 /// not one or is too short to tell.
 fn deflate_start(h: &[u8]) -> Option<usize> {
@@ -203,6 +196,7 @@ pub fn memoised(gz: &File) -> Result<Option<Arc<GzIndex>>> {
         return Ok(None);
     }
     let points = super::nifti_data::gz_isize(gz)? as u64 / SPAN + 1;
+    // Per checkpoint: the window, the decompressor state and the cursor.
     let cost = points as usize * (WIN + std::mem::size_of::<DecompressorOxide>() + 64);
     let idx: Arc<Option<Arc<GzIndex>>> =
         read_cache::memo(MemoKey::GzIndex(FileId::of(gz)?), cost, || {
