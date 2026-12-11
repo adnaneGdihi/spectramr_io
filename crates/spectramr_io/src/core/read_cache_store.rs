@@ -3,6 +3,7 @@
 
 use super::body::Encoding;
 use super::error::Result;
+use super::read_cache_memo::Memos;
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{File, Metadata};
@@ -105,6 +106,7 @@ pub struct Inner {
     pub handles: HashMap<FileId, (Handle, u64)>,
     pub by_path: HashMap<PathBuf, FileId>,
     pub stats: Stats,
+    pub memos: Memos,
 }
 
 impl Inner {
@@ -118,6 +120,7 @@ impl Inner {
             handles: HashMap::new(),
             by_path: HashMap::new(),
             stats: Stats::default(),
+            memos: Memos::default(),
         }
     }
 
@@ -183,6 +186,7 @@ impl Inner {
             && old != id
         {
             self.drop_file(old);
+            self.memos.drop_file(path, Some(old));
         }
     }
 }
