@@ -5,25 +5,13 @@
 
 use super::super::{Buffers, Dev, SizeCtx, aligned};
 use super::{Coils, u};
-use crate::backend::cuda::runtime::plan;
+use crate::backend::cuda::runtime::plan::{self, Precision, work_bytes_at};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
 use crate::core::error::Result;
 use crate::transforms::device::{Call, Plan, batch, image5, input};
 
 const BLOCK: u32 = 256;
-
-/// Placeholder until the shared base's `plan::work_bytes_at` lands; the merge deletes it.
-mod stub {
-    use crate::core::error::Result;
-    pub enum Precision {
-        Single,
-    }
-    pub fn work_bytes_at(_: i32, dims: &[usize], batch: usize, _: Precision) -> Result<usize> {
-        Ok(2 * 8 * batch * dims.iter().product::<usize>())
-    }
-}
-use stub::{Precision, work_bytes_at};
 
 struct Read {
     kind: u32,
@@ -68,14 +56,21 @@ fn sizes(rs: &[Read], b: usize, ordinal: i32) -> Result<[usize; 3]> {
         z = z.max(b * r.c * r.d * hw * 8);
         f = f.max(b * r.d_out * hw * 8);
         let dims = [r.hw.0, r.hw.1];
-        w = w.max(work_bytes_at(ordinal, &dims, b * r.c * r.d, Precision::Single)?);
-        w = w.max(work_bytes_at(ordinal, &dims, b * r.d_out, Precision::Single)?);
+        w = w.max(work_bytes_at(
+            ordinal,
+            &dims,
+            b * r.c * r.d,
+            Precision::C64,
+        )?);
+        w = w.max(work_bytes_at(ordinal, &dims, b * r.d_out, Precision::C64)?);
     }
     Ok([aligned(z), aligned(f), aligned(w)])
 }
 
 pub(in super::super) fn bytes(p: &Plan, call: &Call, ctx: &SizeCtx) -> Result<usize> {
-    Ok(sizes(&reads(p, call)?, batch(call)?, ctx.ordinal)?.iter().sum())
+    Ok(sizes(&reads(p, call)?, batch(call)?, ctx.ordinal)?
+        .iter()
+        .sum())
 }
 
 pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
@@ -87,7 +82,10 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
     let (method, groups, maps) = (p.params[0] as u32, p.params[1] as usize, p.params[3]);
     let (mp, mk) = if maps >= 0.0 {
         let m = input(call, &p.reads[maps as usize])?;
-        (bufs.inputs[maps as usize], kind(m.dtype, !m.dtype.is_complex()))
+        (
+            bufs.inputs[maps as usize],
+            kind(m.dtype, !m.dtype.is_complex()),
+        )
     } else {
         (0, 0)
     };
@@ -96,9 +94,26 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
         let hw = h * w;
         let s = (1.0 / (hw as f64).sqrt()) as f32;
         let n = b * r.c * r.d * hw;
-        let mut a = [Arg::P(bufs.inputs[j]), Arg::U(r.kind), Arg::P(z), u(b), u(r.c), u(h), u(w), u(r.d)];
+        let mut a = [
+            Arg::P(bufs.inputs[j]),
+            Arg::U(r.kind),
+            Arg::P(z),
+            u(b),
+            u(r.c),
+            u(h),
+            u(w),
+            u(r.d),
+        ];
         co.run("cb_gather", n, BLOCK, &mut a)?;
-        plan::fftn(&co.l, dev.ordinal, &[h, w], b * r.c * r.d, (z, z), work, true)?;
+        plan::fftn(
+            &co.l,
+            dev.ordinal,
+            &[h, w],
+            b * r.c * r.d,
+            (z, z),
+            work,
+            true,
+        )?;
         if method == 1 {
             let mut a = [
                 Arg::P(z),
@@ -131,8 +146,24 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
             Arg::F(s),
         ];
         co.run("cb_combine", b * r.d_out * hw, BLOCK, &mut a)?;
-        plan::fftn(&co.l, dev.ordinal, &[h, w], b * r.d_out, (f, f), work, false)?;
-        let mut a = [Arg::P(f), Arg::P(bufs.outputs[j]), u(b), u(h), u(w), u(r.d_out), Arg::F(s)];
+        plan::fftn(
+            &co.l,
+            dev.ordinal,
+            &[h, w],
+            b * r.d_out,
+            (f, f),
+            work,
+            false,
+        )?;
+        let mut a = [
+            Arg::P(f),
+            Arg::P(bufs.outputs[j]),
+            u(b),
+            u(h),
+            u(w),
+            u(r.d_out),
+            Arg::F(s),
+        ];
         co.run("cb_scatter", b * r.d_out * hw, BLOCK, &mut a)?;
     }
     Ok(())

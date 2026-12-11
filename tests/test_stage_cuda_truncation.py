@@ -1,0 +1,110 @@
+"""The CUDA `KSpaceTruncation`: the k-space cut is bitwise the host's; the Fourier resampling
+runs through cuFFT and agrees with the host's FFT to rounding (relative to the image's norm)."""
+
+from __future__ import annotations
+
+import pytest
+
+nat = pytest.importorskip("spectramr_io")
+from spectramr_io import gpu  # noqa: E402
+
+torch = pytest.importorskip("torch")
+T = pytest.importorskip("spectramr.data.plane")
+GPU = pytest.mark.skipif(
+    not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
+)
+if gpu.available():
+    from spectramr_io import gpu_stage
+B = 3
+
+
+def _shell(options):
+    from spectramr.data.plane.transform import NativeStage, Transform
+
+    class Shell(NativeStage, Transform):
+        _plane_stage = "KSpaceTruncation"
+
+        def _plane_options(self):
+            return dict(options)
+
+    return Shell()
+
+
+def _x(shape, dtype, seed=0):
+    g = torch.Generator().manual_seed(seed)
+    x = torch.randn((B, *shape), generator=g, dtype=torch.float64)
+    if dtype.is_complex:
+        x = torch.complex(x, torch.roll(x, 1, -2))
+    return x.to(dtype)
+
+
+def _host(entries, opts, arrays=()):
+    stage, out = _shell(opts), []
+    for k in range(B):
+        f = {n: (v[k].clone() if n in arrays else T.ScalarImage(tensor=v[k].clone()))
+             for n, v in entries.items()}  # fmt: skip
+        out.append(stage(T.Subject(**f, file_id=f"f{k}")))
+    return nat.plane_collate(out)
+
+
+def _data(v):
+    return v["data"] if isinstance(v, dict) else v
+
+
+def _check(entries, opts, arrays=(), tol=None):
+    want = _host(entries, opts, arrays)
+    batch = {k: v.cuda() for k, v in entries.items()}
+    got = dict(gpu_stage.stage("KSpaceTruncation", batch, opts, image=next(iter(entries))))
+    for key, w in want.items():
+        if key == "file_id":
+            continue
+        w, d = _data(w), got[key]
+        assert (tuple(d.shape), d.dtype) == (tuple(w.shape), w.dtype), key
+        d = d.cpu()
+        if tol is None or key in ("native_matrix", "voxel_spacing_mm"):
+            assert torch.equal(d, w), key
+        else:
+            err = (d - w).abs().max() / w.abs().max()
+            assert err <= tol, (key, float(err))
+    return got
+
+
+@GPU
+@pytest.mark.parametrize("dtype", [torch.float32, torch.complex64, torch.int16, torch.uint8,
+                                   torch.complex128, torch.bool])  # fmt: skip
+@pytest.mark.parametrize("size", [(8, 6), (16, 12), (5, 3), (1, 1)])
+def test_kspace_cut_is_bitwise(dtype, size) -> None:
+    x = _x((2, 16, 12, 3), torch.float32) > 0 if dtype == torch.bool else _x((2, 16, 12, 3), dtype)
+    _check({"kspace": x}, {"size": list(size), "kspace_dataset": True})
+
+
+@GPU
+@pytest.mark.parametrize(
+    "dtype,tol",
+    [(torch.float32, 3e-6), (torch.complex64, 3e-6), (torch.float64, 1e-14),
+     (torch.complex128, 1e-14)],
+)  # fmt: skip
+@pytest.mark.parametrize("grid,size", [((16, 12), (8, 6)), ((15, 11), (7, 4)), ((9, 10), (9, 3)),
+                                       ((32, 30), (31, 1))])  # fmt: skip
+def test_resampling_agrees_with_the_host_fft(dtype, tol, grid, size) -> None:
+    entries = {"image": _x((2, *grid, 2), dtype), "kspace": _x((2, *grid, 2), torch.complex64, 1)}
+    _check(entries, {"size": list(size), "kspace_dataset": True}, tol=tol)
+
+
+@GPU
+@pytest.mark.parametrize("spacing", [(B,), (B, 1), (B, 2)])
+@pytest.mark.parametrize("sdtype", [torch.float32, torch.float64, torch.int64, torch.int32])
+def test_native_matrix_and_spacing_are_the_hosts(spacing, sdtype) -> None:
+    s = (torch.arange(1, 1 + torch.Size(spacing).numel()).reshape(spacing) * 0.7).to(sdtype)
+    entries = {"kspace": _x((1, 12, 10, 1), torch.complex64), "voxel_spacing_mm": s}
+    _check(entries, {"size": [7, 4], "kspace_dataset": True}, arrays=("voxel_spacing_mm",))
+
+
+@GPU
+def test_errors_are_the_hosts() -> None:
+    x = _x((1, 8, 8, 1), torch.float32).cuda()
+    with pytest.raises(ValueError, match=r"\[9, 4\] exceeds the in-plane size \[8, 8\]"):
+        gpu_stage.stage("KSpaceTruncation", {"input": x}, {"size": [9, 4], "kspace_dataset": True})
+    with pytest.raises(TypeError, match="not int16 \\('image'\\)"):
+        gpu_stage.stage("KSpaceTruncation", {"image": x.to(torch.int16)},
+                        {"size": [4, 4], "kspace_dataset": True}, image="image")  # fmt: skip

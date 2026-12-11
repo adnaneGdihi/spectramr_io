@@ -151,6 +151,11 @@ CASES = {
                  "mask": torch.ones((B, 4, 8, 6, 2)),
                  "sensitivity_complex": _x((4, 8, 6, 2), torch.complex64, seed=1)},
         image="measured_kspace"),
+    "KSpaceTruncation": _shelled(
+        "KSpaceTruncation", {"size": [4, 3], "kspace_dataset": True},
+        lambda: {"input": _x((2, 8, 6, 2)), "kspace": _x((2, 8, 6, 2), torch.complex64, seed=1),
+                 "voxel_spacing_mm": torch.tensor([[1.0, 1.5]] * B)},
+        arrays=("voxel_spacing_mm",)),
     "NoiseGateTransform": _shelled(
         "NoiseGateTransform", {"keys": ["input"], "threshold_percentile": 40.0, "mask_value": 0.0},
         lambda: {"input": torch.randint(0, 9, (B, 1, 5, 4, 3), dtype=torch.int16)}),

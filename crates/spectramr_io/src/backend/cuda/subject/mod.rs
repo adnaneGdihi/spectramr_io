@@ -18,6 +18,7 @@ mod layout;
 mod noise_gate;
 mod rep;
 mod scale;
+mod truncation;
 
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::backend::cuda::status;
@@ -39,7 +40,8 @@ static MODULE: Module = Module {
         include_str!("../runtime/hypot64.cu"),
         include_str!("coil.cu"),
         include_str!("noise_gate.cu"),
-        include_str!("kept.cu")
+        include_str!("kept.cu"),
+        include_str!("truncation.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -87,6 +89,26 @@ static MODULE: Module = Module {
         "km_window_i8",
         "km_window_c8",
         "km_window_c16",
+        "tr_pack_f4",
+        "tr_pack_c8",
+        "tr_pack_f8",
+        "tr_pack_c16",
+        "tr_unpack_f4",
+        "tr_unpack_c8",
+        "tr_unpack_f8",
+        "tr_unpack_c16",
+        "tr_window_c8",
+        "tr_window_c16",
+        "tr_cut1",
+        "tr_cut2",
+        "tr_cut4",
+        "tr_cut8",
+        "tr_cut16",
+        "tr_matrix",
+        "tr_spacing_f4",
+        "tr_spacing_f8",
+        "tr_spacing_i4",
+        "tr_spacing_i8",
         "ng_init",
         "ng_pick",
         "ng_hist_f4",
@@ -170,7 +192,7 @@ type Bytes = fn(&Plan, &Call, &SizeCtx) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 22] = [
+const OPS: [(&str, Bytes, Run); 23] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -189,6 +211,7 @@ const OPS: [(&str, Bytes, Run); 22] = [
     ("_KSpaceToInputTransform", alias::bytes, alias::run),
     ("NoiseGateTransform", noise_gate::bytes, noise_gate::run),
     ("KeptMeasurementCheck", kept::bytes, kept::run),
+    ("KSpaceTruncation", truncation::bytes, truncation::run),
     (
         "AcquiredNoisePower",
         coils::noise_power::bytes,
@@ -200,7 +223,11 @@ const OPS: [(&str, Bytes, Run); 22] = [
         coils::compress::bytes,
         coils::compress::run,
     ),
-    ("CoilCombineTransform", coils::combine::bytes, coils::combine::run),
+    (
+        "CoilCombineTransform",
+        coils::combine::bytes,
+        coils::combine::run,
+    ),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its

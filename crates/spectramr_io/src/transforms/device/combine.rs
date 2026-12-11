@@ -39,7 +39,12 @@ fn chain(s: &CoilStage) -> Chain {
 }
 
 /// The coil count of `key` and whether it is interleaved real pairs; `None`: left unchanged.
-fn coils(name: &str, t: &super::TensorDesc, ch: usize, pairs_ok: bool) -> Result<Option<(usize, bool)>> {
+fn coils(
+    name: &str,
+    t: &super::TensorDesc,
+    ch: usize,
+    pairs_ok: bool,
+) -> Result<Option<(usize, bool)>> {
     Ok(match t.dtype {
         DType::C64 | DType::C128 => Some((ch, false)),
         _ if ch == 1 || ch == 2 => None,
@@ -56,7 +61,8 @@ fn coils(name: &str, t: &super::TensorDesc, ch: usize, pairs_ok: bool) -> Result
 }
 
 pub fn describe(call: &Call) -> Result<Plan> {
-    let Some((method, keys, sens, groups, pairs_ok, interleave)) = built_shared(call, chain)? else {
+    let Some((method, keys, sens, groups, pairs_ok, interleave)) = built_shared(call, chain)?
+    else {
         return Err(Error::Unsupported(
             "CoilCombineTransform mount 'head' has no CUDA path; run it on the host".into(),
         ));
@@ -128,7 +134,11 @@ pub fn describe(call: &Call) -> Result<Plan> {
                     md[1]
                 )));
             }
-            let mc = if m.dtype.is_complex() { md[1] } else { md[1] / 2 };
+            let mc = if m.dtype.is_complex() {
+                md[1]
+            } else {
+                md[1] / 2
+            };
             let real_ok = matches!(m.dtype, DType::C64 | DType::C128 | DType::F32 | DType::F64);
             if !real_ok || mc * md[2] * md[3] * md[4] != c * x[2] * x[3] * x[4] || md[2..] != x[2..]
             {
