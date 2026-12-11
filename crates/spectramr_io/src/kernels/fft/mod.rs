@@ -37,6 +37,9 @@ mod tests;
 mod tests_fft2c;
 #[cfg(test)]
 mod tests_ref;
+#[cfg(test)]
+mod tests_transpose;
+mod transpose;
 mod unit;
 
 pub use plan::FftReal;
