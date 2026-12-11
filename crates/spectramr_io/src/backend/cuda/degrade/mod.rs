@@ -191,6 +191,9 @@ const OPS: [(&str, Run, Extra); 37] = [
         kpose::local_intermittent,
         kpose::extra,
     ),
+    ("radial_undersamp", kplan::radial, no_extra),
+    ("emi_burst", kline::emi_burst, no_extra),
+    ("gradient_delay", kline::gradient_delay, kline::gdelay_extra),
 ];
 
 /// The core-library ops the device stage runs.
