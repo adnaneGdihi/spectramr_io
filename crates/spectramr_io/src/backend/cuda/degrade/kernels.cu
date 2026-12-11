@@ -33,10 +33,10 @@ extern "C" __global__ void st_lift(const float* x, float2* z, u64 total) {
     if (i < total) z[i] = make_float2(x[i], 0.0f);
 }
 
-// |z|, torch's complex64 abs (hypotf).
+// |z| correctly rounded (hypot_cr, the host's exact::hypotf).
 extern "C" __global__ void st_abs(const float2* src, float* dst, u64 total) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < total) dst[i] = hypotf(src[i].x, src[i].y);
+    if (i < total) dst[i] = hypot_cr(src[i].x, src[i].y);
 }
 
 // A k-space window on the unnormalised FFT `y` in place: y[i] = mul_real(y[i] s, m[k]), k =
