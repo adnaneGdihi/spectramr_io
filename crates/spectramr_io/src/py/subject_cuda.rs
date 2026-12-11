@@ -7,6 +7,7 @@ use super::super::backend::cuda::subject::{self as cuda, Buffers};
 use super::super::core::dtype::DType;
 use super::super::core::meta::Meta;
 use super::super::transforms::device::{self, Call, TensorDesc};
+use super::classes::meta_py::{As, meta_out};
 use super::classes::stage_args::given_of;
 use super::plane::err;
 use pyo3::exceptions::PyTypeError;
@@ -50,11 +51,13 @@ fn gpu_stage_reasons(name: &str) -> Vec<(i32, &'static str)> {
     device::reasons(name).to_vec()
 }
 
-/// `(reads, outputs, status, workspace bytes)` of stage `name` on a batch with these tensors.
+/// `(reads, outputs, status, workspace bytes, host entries)` of stage `name` on a batch with
+/// these tensors; a host entry is `(key, B values)`.
 #[pyfunction]
 #[pyo3(signature = (name, inputs, items, meta, device, image="input", seeds=None))]
 #[allow(clippy::type_complexity)]
-fn gpu_stage_plan(
+fn gpu_stage_plan<'py>(
+    py: Python<'py>,
     name: &str,
     inputs: Vec<(String, Vec<usize>, String)>,
     items: Vec<Bound<'_, PyDict>>,
@@ -62,7 +65,13 @@ fn gpu_stage_plan(
     device: i32,
     image: &str,
     seeds: Option<Vec<u64>>,
-) -> PyResult<(Vec<String>, Vec<Out>, bool, usize)> {
+) -> PyResult<(
+    Vec<String>,
+    Vec<Out>,
+    bool,
+    usize,
+    Vec<(String, Vec<Bound<'py, PyAny>>)>,
+)> {
     let (inputs, items, meta) = (descs(inputs)?, entries(&items)?, entries(&meta)?);
     let call = Call {
         name,
@@ -78,7 +87,15 @@ fn gpu_stage_plan(
         .into_iter()
         .map(|o| (o.key, o.shape, o.dtype.name()))
         .collect();
-    Ok((p.reads, outs, p.status, bytes))
+    let host = p
+        .host
+        .iter()
+        .map(|(k, v)| {
+            let vals = v.iter().map(|m| meta_out(py, m, As::Python));
+            Ok((k.clone(), vals.collect::<PyResult<Vec<_>>>()?))
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    Ok((p.reads, outs, p.status, bytes, host))
 }
 
 /// Stage `name` on the batch: the read tensors at `in_ptrs`, the planned outputs at `out_ptrs`,

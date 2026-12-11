@@ -223,6 +223,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
         });
     }
     Ok(Plan {
+        host: Vec::new(),
         reads: keys.iter().map(|(k, _)| k.clone()).collect(),
         outputs,
         tables,

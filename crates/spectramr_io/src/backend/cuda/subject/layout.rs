@@ -114,11 +114,10 @@ fn coords(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
     let mut a = [
         Arg::P(vals),
         Arg::P(bufs.outputs[0]),
-        Arg::P(bufs.outputs[1]),
         u(x),
         u(y),
         u(z),
         u(b),
     ];
-    dev.run("ly_coords", (3 * x * y * z * b).max(3 * b), &mut a)
+    dev.run("ly_coords", 3 * x * y * z * b, &mut a)
 }

@@ -38,11 +38,10 @@ extern "C" __global__ void ly_c2r(const void* x, void* out, unsigned long long p
     }
 }
 
-// coords (B, 3, X, Y, Z) from the axis values vals[X + Y + Z]; res (B, 3) int64.
-extern "C" __global__ void ly_coords(const float* vals, float* out, long long* res, unsigned nx,
-                                     unsigned ny, unsigned nz, unsigned b) {
+// coords (B, 3, X, Y, Z) from the axis values vals[X + Y + Z].
+extern "C" __global__ void ly_coords(const float* vals, float* out, unsigned nx, unsigned ny,
+                                     unsigned nz, unsigned b) {
     unsigned long long n = (unsigned long long)nx * ny * nz, i = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < 3ull * b) res[i] = (long long)(i % 3 == 0 ? nx : (i % 3 == 1 ? ny : nz));
     if (i >= 3ull * n * b) return;
     unsigned long long q = i % (3 * n), a = q / n, p = q - a * n;
     unsigned iz = p % nz, iy = (p / nz) % ny, ix = p / ((unsigned long long)nz * ny);

@@ -7,6 +7,7 @@
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::meta::Meta;
 use super::super::super::kernels::math::axis::linspace_f32;
 use super::super::project::bookkeeping::ACQUIRED_EXTENT_KEY;
 use super::super::project::layout::{
@@ -209,7 +210,8 @@ fn c2r(call: &Call) -> Result<Plan> {
     Ok(plan)
 }
 
-/// `CoordinateGridTransform`: tables the three axes' values (float32), params `[X, Y, Z]`.
+/// `CoordinateGridTransform`: tables the three axes' values (float32), params `[X, Y, Z]`;
+/// `coord_resolution` stays host meta, the list of tuples the host collate gives.
 fn coords(call: &Call) -> Result<Plan> {
     let g = shared::<CoordinateGrid>(call, |g| format!("{}{}{}", g.enabled, g.normalize, g.batch))?;
     let Some((_, t)) = call
@@ -235,20 +237,14 @@ fn coords(call: &Call) -> Result<Plan> {
     if g.batch {
         shape.insert(1, 1);
     }
-    let res = Output {
-        key: "coord_resolution".into(),
-        shape: vec![b, 3],
-        dtype: DType::I64,
-    };
+    let res = Meta::Tuple([x, y, z].iter().map(|&n| Meta::Int(n as i64)).collect());
     Ok(Plan {
-        outputs: vec![
-            Output {
-                key: "coords".into(),
-                shape,
-                dtype: DType::F32,
-            },
-            res,
-        ],
+        outputs: vec![Output {
+            key: "coords".into(),
+            shape,
+            dtype: DType::F32,
+        }],
+        host: vec![("coord_resolution".into(), vec![res; b])],
         tables,
         params: vec![x as f64, y as f64, z as f64],
         ..Plan::default()

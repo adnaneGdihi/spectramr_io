@@ -65,6 +65,9 @@ pub struct Plan {
     pub status: bool,
     /// The op's launch parameters (backend-neutral numbers: sizes, flags, fractions).
     pub params: Vec<f64>,
+    /// Non-tensor entries the stage adds, one value per item: they stay host-side on the
+    /// device batch as the B-long list the host collate gives (`file_id`'s form).
+    pub host: Vec<(String, Vec<Meta>)>,
 }
 
 type Describe = fn(&Call) -> Result<Plan>;

@@ -1,0 +1,155 @@
+"""The batch contract of every CUDA Subject stage: the device batch carries the keys, containers,
+dtypes and shapes that the host stage plus `spectramr_io`'s collate gives for the same items.
+
+An image comes out of the host collate as a dict whose `data` the device batch holds as a
+tensor; any other entry (a tensor, a list of tuples, `file_id`'s list) must match in container
+and value. A Subject stage without a case here fails `test_every_subject_stage_has_a_case`.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+nat = pytest.importorskip("spectramr_io")
+from spectramr_io import gpu  # noqa: E402
+
+torch = pytest.importorskip("torch")
+T = pytest.importorskip("spectramr.data.plane")
+GPU = pytest.mark.skipif(
+    not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
+)
+if gpu.available():
+    from spectramr_io import gpu_stage
+B = 2
+IDS = [f"f{k}" for k in range(B)]
+
+
+def _shell(name, options):
+    from spectramr.data.plane.transform import NativeStage, Transform
+
+    class Shell(NativeStage, Transform):
+        _plane_stage = name
+
+        def _plane_options(self):
+            return dict(options)
+
+    return Shell()
+
+
+def _x(shape, dtype=torch.float32, seed=0):
+    g = torch.Generator().manual_seed(seed)
+    x = torch.randn((B, *shape), generator=g, dtype=torch.float64)
+    if dtype.is_complex:
+        x = torch.complex(x, torch.roll(x, 1, -1))
+    return x.to(dtype)
+
+
+def _acquired():
+    from spectramr.data.plane.project.acquired_measurement import AcquiredMeasurement
+
+    x = _x((4, 16, 12, 3), torch.complex64)
+    x[..., 1::3, :] = 0
+    return AcquiredMeasurement(-1), {"kspace": x}, {"phase_encode_axis": -1}, (), "kspace"
+
+
+def _rep():
+    from spectramr.data.plane.project.complementary_rep_masking import ComplementaryRepMasking
+
+    opts = {"acceleration": 4.0, "center_fraction": 0.08, "mode": "independent", "seed": 3,
+            "pattern": "cartesian_1d"}  # fmt: skip
+    e = {"input": _x((2, 6, 40, 2)), "input_alt": _x((1, 6, 40, 2), seed=1)}
+    return ComplementaryRepMasking(**opts), e, opts, (), "input"
+
+
+def _real(make, entries=None, image="input"):
+    def build():
+        st = make()
+        return st, entries or {"input": _x((2, 9, 8, 5)) + 3.0}, st._plane_options(), (), image
+
+    return build
+
+
+def _znorm():
+    from spectramr.data.plane import intensity
+
+    return intensity.ZNormalization()
+
+
+def _shelled(name, opts, entries, arrays=()):
+    def build():
+        return _shell(name, opts), entries(), opts, arrays, "input"
+
+    return build
+
+
+def _u8():
+    return {"input": torch.randint(0, 256, (B, 1, 6, 5, 4), dtype=torch.uint8)}
+
+
+CASES = {
+    "AcquiredMeasurement": _acquired,
+    "ComplementaryRepMasking": _rep,
+    "ZNormalization": _real(_znorm),
+    "Crop": _real(lambda: T.Crop((1, 2, 0, 1, 1, 0))),
+    "Pad": _real(lambda: T.Pad((1, 2, 0, 1, 1, 0), padding_mode="maximum")),
+    "CropOrPad": _real(lambda: T.CropOrPad((6, 10, 5))),
+    "CentredFit": _shelled("CentredFit", {"key": "kspace", "order": [0, 1, 2], "shape": [3, 6, 9]},
+                           lambda: {"input": _x((1, 4, 4, 4)), "kspace": _x((2, 7, 8),
+                                                                           torch.complex64)},
+                           arrays=("kspace",)),
+    "FixedScale": _shelled("FixedScale", {"keys": ["input"], "divisor": 255.0,
+                                          "precision": "single", "compute": None}, _u8),
+    "SelectMiddleSlice": _shelled("SelectMiddleSlice", {"include": ["input"]},
+                                  lambda: {"input": _x((2, 6, 5, 7))}),
+    "_EnsureMinimumSpatialSize": _shelled(
+        "_EnsureMinimumSpatialSize", {"min_size": [9, 5, 9]},
+        lambda: {"input": _x((2, 6, 5, 7)), "acquired_extent": torch.tensor([[6, 5, 7]] * B)},
+        arrays=("acquired_extent",)),
+    "SlabToChannel": _shelled("SlabToChannel", {"include": ["input"],
+                                                "flatten_when": "depth_above_one"},
+                              lambda: {"input": _x((2, 6, 5, 3))}),
+    "ComplexToRealTransform": _shelled(
+        "ComplexToRealTransform",
+        {"keys": ["input"], "interleave": True, "interleaved_dtype": "float32"},
+        lambda: {"input": _x((2, 6, 5, 3), torch.complex64)}),
+    "CoordinateGridTransform": _shelled(
+        "CoordinateGridTransform", {"enabled": True, "normalize": True, "include_batch_dim": False},
+        lambda: {"input": _x((1, 6, 5, 3))}),
+}  # fmt: skip
+
+
+def _subject(entries, arrays, k):
+    fields = {
+        key: v[k].clone() if key in arrays else T.ScalarImage(tensor=v[k].clone())
+        for key, v in entries.items()
+    }
+    return T.Subject(**fields, file_id=IDS[k])
+
+
+@GPU
+def test_every_subject_stage_has_a_case() -> None:
+    subject = set(gpu_stage.stage_ops()) - set(gpu.transform_ops())
+    assert subject - set(CASES) == set(), "Subject stages with no batch-contract case"
+
+
+@GPU
+@pytest.mark.parametrize("name", sorted(CASES))
+def test_the_device_batch_is_the_host_collated_batch(name) -> None:
+    stage, entries, opts, arrays, image = CASES[name]()
+    host = []
+    for k in range(B):
+        with T.draw_scope(IDS[k], pass_index=0, seed=13):
+            host.append(stage(_subject(entries, arrays, k)))
+    want = nat.plane_collate(host)
+    batch = {k: v.cuda() for k, v in entries.items()} | {"file_id": list(IDS)}
+    dev = dict(gpu_stage.stage(name, batch, opts, image=image).check())
+    assert set(dev) == set(want), (sorted(dev), sorted(want))
+    for key, w in want.items():
+        d = dev[key]
+        if isinstance(w, dict) and "data" in w:
+            w = w["data"]
+        if torch.is_tensor(w):
+            assert torch.is_tensor(d), (key, type(d))
+            assert (tuple(d.shape), d.dtype) == (tuple(w.shape), w.dtype), key
+        else:
+            assert type(d) is type(w) and d == w, (key, d, w)
