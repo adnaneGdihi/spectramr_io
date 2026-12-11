@@ -1,7 +1,7 @@
 //! `transpose`'s AVX blocks against the scalar index rule, bit for bit (NaN payloads included),
 //! over odd sizes, rolls that wrap inside a block, and both scale cases.
 
-use super::transpose::{available, gather, scatter};
+use super::transpose::{gather, scatter};
 use num_complex::Complex;
 
 type C32 = Complex<f32>;
@@ -21,8 +21,10 @@ fn bits(v: &[C32]) -> Vec<(u32, u32)> {
 }
 
 #[test]
+#[cfg(target_arch = "x86_64")]
 fn blocks_match_the_scalar_rule() {
-    if !available() {
+    // The blocks need only AVX; `available` further limits where the pass uses them.
+    if !std::arch::is_x86_feature_detected!("avx") {
         return;
     }
     for (n, inner, w, roll) in [
