@@ -143,3 +143,18 @@ def test_antialias_refuses_a_short_axis_with_itks_text() -> None:
     with pytest.raises(RuntimeError) as dev:
         gpu_stage.stage("Resample", batch, stage._plane_options(), image="t1", _piece=True)
     assert str(dev.value) == str(host.value)
+
+
+@GPU
+@pytest.mark.parametrize("dtype", DTYPES)
+@pytest.mark.parametrize("target", [1.5, (0.7, 1.3, 2.5), "ref"])
+def test_bspline_resample_is_the_hosts(dtype, target) -> None:
+    """The prefilter (gain, mirror-sum or truncated causal start, both recursions) and the
+    64-term sum in the host's float64 order, cast by the host's from_interp: bitwise."""
+    _run(T.Resample(target, image_interpolation="bspline", label_interpolation="bspline"), dtype)
+
+
+@GPU
+def test_bspline_after_antialias_and_on_a_flat_axis() -> None:
+    _run(T.Resample(2.5, image_interpolation="bspline", antialias=True), torch.int16)
+    _run(T.Resample((1.0, 0.8, 1.0), image_interpolation="bspline"), torch.float32, (9, 7, 1))

@@ -10,7 +10,8 @@
 //!
 //! Tables, per resampled image `j`: `B` rows of `RS_ROW` float64 (`row`), then `B` output affines
 //! (16 float64 each), then for an antialiased image `B` sets of 3 x 20 recursive coefficients.
-//! Params, `RS_PARAMS` per image: rows offset, affines offset (bytes), linear, output `x y z`,
+//! Params, `RS_PARAMS` per image: rows offset, affines offset (bytes), interpolation mode (0
+//! nearest, 1 linear, 2 cubic B-spline through `bs_lift`/`bs_line`/`rs_bspline`), output `x y z`,
 //! output scanlines per item (`y z`), the coefficients' offset (-1: not antialiased).
 
 use super::super::super::core::dtype::DType;
@@ -82,8 +83,9 @@ fn target(call: &Call, s: &Resample, k: usize) -> Result<Target> {
     }
 }
 
-/// One selected image's `(linear, antialias)`, or `None` when the stage leaves it as it is.
-fn interp(call: &Call, s: &Resample, key: &str) -> Result<Option<(bool, bool)>> {
+/// One selected image's `(mode, antialias)` (mode 0 nearest, 1 linear, 2 cubic B-spline), or
+/// `None` when the stage leaves it as it is.
+fn interp(call: &Call, s: &Resample, key: &str) -> Result<Option<(usize, bool)>> {
     let kinds: Vec<Option<&str>> = (0..call.items.len())
         .map(|k| image_kind(call, k, key))
         .collect();
@@ -103,12 +105,9 @@ fn interp(call: &Call, s: &Resample, key: &str) -> Result<Option<(bool, bool)>> 
         &s.label_interp
     };
     match interp_of(it)? {
-        Interp::Nearest => Ok(Some((false, scalar && s.antialias))),
-        Interp::Linear => Ok(Some((true, scalar && s.antialias))),
-        Interp::BSpline => Err(Error::Unsupported(format!(
-            "{}: B-spline resampling has no device path yet",
-            call.name
-        ))),
+        Interp::Nearest => Ok(Some((0, scalar && s.antialias))),
+        Interp::Linear => Ok(Some((1, scalar && s.antialias))),
+        Interp::BSpline => Ok(Some((2, scalar && s.antialias))),
     }
 }
 
@@ -127,7 +126,7 @@ pub fn plan_of(
         {
             continue;
         }
-        let Some((linear, aa)) = interp(call, s, key)? else {
+        let Some((mode, aa)) = interp(call, s, key)? else {
             continue;
         };
         pixel_tag(t.dtype)?;
@@ -176,7 +175,7 @@ pub fn plan_of(
         let aff = plan.tables.len();
         plan.tables
             .extend(affines.iter().flat_map(|v| v.to_ne_bytes()));
-        let p = [at, aff, usize::from(linear), o[0], o[1], o[2], o[1] * o[2]];
+        let p = [at, aff, mode, o[0], o[1], o[2], o[1] * o[2]];
         plan.params.extend(p.map(|v| v as f64));
         plan.params
             .push(if aa { plan.tables.len() as f64 } else { -1.0 });

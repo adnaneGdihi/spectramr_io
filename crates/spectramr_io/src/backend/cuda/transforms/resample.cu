@@ -115,3 +115,40 @@ RS(rs_sample_u1, unsigned char)
 RS(rs_sample_i2, short)
 RS(rs_sample_i4, int)
 RS(rs_sample_i8, long long)
+
+// Resample's cubic B-spline: rs_sample_t's index and inside test, then bs_value over the
+// prefiltered float64 coefficients `x` (bs_lift/bs_line, laid out as the source), cast as the
+// host's T::from_interp. The `linear` argument keeps rs_sample's signature and is unused.
+template <typename T>
+__device__ void rs_bs_t(const double* x, T* out, const double* g, const double* lines, u32 c) {
+    u64 t = (u64)blockIdx.x * blockDim.x + threadIdx.x, item = blockIdx.y;
+    const double* q = g + item * RG;
+    const u32 n[3] = {(u32)q[24], (u32)q[25], (u32)q[26]};
+    u64 ox = (u64)q[27], oy = (u64)q[28], oz = (u64)q[29];
+    u64 vin = (u64)n[0] * n[1] * n[2], vout = ox * oy * oz;
+    if (t >= vout) return;
+    const double* src = x + (u64)q[30];
+    T* dst = out + (u64)q[31];
+    u64 jk = t % (oy * oz);
+    u32 i = (u32)(t / (oy * oz));
+    const double* l = lines + 6 * ((u64)q[32] + jk);
+    double alpha = __ddiv_rn((double)i, (double)ox), ci[3];
+    for (int a = 0; a < 3; ++a) ci[a] = __dadd_rn(l[a], __dmul_rn(alpha, l[3 + a]));
+    bool in = true;
+    for (int a = 0; a < 3; ++a) in = in && ci[a] >= -0.5 && ci[a] < (double)n[a] - 0.5;
+    for (u32 ch = 0; ch < c; ++ch)
+        dst[ch * vout + t] = in ? rs_cast<T>(bs_value(src + ch * vin, ci, n)) : (T)0;
+}
+#define RSB(NAME, T)                                                                             \
+    extern "C" __global__ void NAME(const double* x, T* out, const double* g,                    \
+                                    const double* lines, u32 c, u32 linear) {                    \
+        (void)linear;                                                                            \
+        rs_bs_t<T>(x, out, g, lines, c);                                                         \
+    }
+RSB(rs_bspline, float)
+RSB(rs_bspline_f8, double)
+RSB(rs_bspline_i1, signed char)
+RSB(rs_bspline_u1, unsigned char)
+RSB(rs_bspline_i2, short)
+RSB(rs_bspline_i4, int)
+RSB(rs_bspline_i8, long long)

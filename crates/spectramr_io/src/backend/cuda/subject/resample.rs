@@ -1,15 +1,16 @@
-//! The body of `Resample` and `Resize` (`transforms::device::resample`): per resampled image, the
-//! scanline ends (`rs_lines`) and the typed sample (`rs_sample_<pixel>`) of the transforms
-//! module, then the host-computed output affines copied over `<key>.affine`. A `Resize` fix-up
-//! (`params` past `7n`) resamples into a workspace copy and gathers it to the target shape with
-//! `CropOrPad`'s gather. Workspace: the plan's tables, 48 bytes per output scanline of the
-//! widest image, then for a fix-up the largest resampled copy.
+//! The body of `Resample` and `Resize` (`transforms::device::resample`): per resampled image an
+//! antialiasing smooth (`aa_pass_<pixel>`) and a B-spline prefilter (`bs_lift`, `bs_line`) when
+//! the plan asks, the scanline ends (`rs_lines`) and the typed sample (`rs_sample_<pixel>` or
+//! `rs_bspline_<pixel>`) of the transforms module, then the host-computed output affines copied
+//! over `<key>.affine`. A `Resize` fix-up (params past `RS_PARAMS n`) resamples into a workspace
+//! copy and gathers it to the target shape with `CropOrPad`'s gather. Workspace: the tables, 48
+//! bytes per output scanline of the widest image, the fix-up copy, the smoothing buffers and the
+//! B-spline coefficients, each sized for the largest image that needs it.
 
 use super::crop_pad::gather;
 use super::{Buffers, Dev, SizeCtx, aligned};
-use crate::backend::cuda::runtime::rt::Arg;
-use crate::backend::cuda::runtime::rt::Launch;
-use crate::backend::cuda::transforms::{lanec, rs_pass};
+use crate::backend::cuda::runtime::rt::{Arg, Launch};
+use crate::backend::cuda::transforms::{bs_prefilter, lanec, rs_pass};
 use crate::core::error::{Error, Result};
 use crate::kernels::conv::recursive::PASSES;
 use crate::transforms::device::resample::{RS_PARAMS, pixel_tag};
@@ -32,15 +33,12 @@ fn fix_up(p: &Plan) -> Option<[usize; 5]> {
     (q.len() == 5).then(|| [0, 1, 2, 3, 4].map(|i| q[i] as usize))
 }
 
-/// The largest antialiased input's smoothing buffers: two float32 copies and a float64 one.
-fn smooth_bytes(p: &Plan, call: &Call) -> Result<usize> {
+/// The voxels (`B C X Y Z`) of the largest input whose params pass `pick`: antialiased inputs
+/// take two float32 smoothing copies and a float64 one, B-spline inputs a float64 coefficient
+/// copy.
+fn most_voxels(p: &Plan, call: &Call, pick: fn(&[f64]) -> bool) -> Result<usize> {
     let mut most = 0;
-    for (key, _) in p
-        .reads
-        .iter()
-        .zip(per_image(p))
-        .filter(|(_, q)| q[7] >= 0.0)
-    {
+    for (key, _) in p.reads.iter().zip(per_image(p)).filter(|(_, q)| pick(q)) {
         let [b, c, x, y, z] = image5(call.name, key, input(call, key)?)?;
         most = most.max(b * c * x * y * z);
     }
@@ -63,8 +61,10 @@ fn copy_bytes(p: &Plan, call: &Call) -> Result<usize> {
 
 pub(super) fn bytes(p: &Plan, call: &Call, _: &SizeCtx) -> Result<usize> {
     let ws = aligned(p.tables.len()) + aligned(lines(p, batch(call)?));
-    let v = smooth_bytes(p, call)?;
-    Ok(ws + aligned(copy_bytes(p, call)?) + 2 * aligned(4 * v) + aligned(8 * v))
+    let v = most_voxels(p, call, |q| q[7] >= 0.0)?;
+    let bs = most_voxels(p, call, |q| q[2] == 2.0)?;
+    let smooth = 2 * aligned(4 * v) + aligned(8 * v);
+    Ok(ws + aligned(copy_bytes(p, call)?) + smooth + aligned(8 * bs))
 }
 
 pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
@@ -73,8 +73,9 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
     dev.l.upload(tab, &p.tables)?;
     let ln = dev.at(aligned(p.tables.len()));
     let copy = dev.at(aligned(p.tables.len()) + aligned(lines(p, b)));
-    let v = smooth_bytes(p, call)?;
+    let v = most_voxels(p, call, |q| q[7] >= 0.0)?;
     let sm = copy + aligned(copy_bytes(p, call)?) as u64;
+    let coef = sm + (2 * aligned(4 * v) + aligned(8 * v)) as u64;
     let bufs3 = (
         sm,
         sm + aligned(4 * v) as u64,
@@ -84,7 +85,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
     for (j, (key, q)) in p.reads.iter().zip(per_image(p)).enumerate() {
         let t = input(call, key)?;
         let c = image5(call.name, key, t)?[1];
-        let [rows, aff, linear, ox, oy, oz, plane] = [0, 1, 2, 3, 4, 5, 6].map(|i| q[i] as usize);
+        let [rows, aff, mode, ox, oy, oz, plane] = [0, 1, 2, 3, 4, 5, 6].map(|i| q[i] as usize);
         let mut kernel = pixel_tag(t.dtype)?;
         let mut x = bufs.inputs[j];
         if q[7] >= 0.0 {
@@ -98,6 +99,13 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
             )?;
             (x, kernel) = (bufs3.0, "rs_sample");
         }
+        let bs = kernel.replace("rs_sample", "rs_bspline");
+        if mode == 2 {
+            let d = image5(call.name, key, t)?;
+            let lift = kernel.replace("rs_sample", "bs_lift");
+            bs_prefilter((&c0, &lift), x, coef, [b, c, d[2], d[3], d[4]])?;
+            (x, kernel) = (coef, bs.as_str());
+        }
         let fix = fix_up(p);
         let io = (
             x,
@@ -108,13 +116,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
             },
         );
         let g = (tab + rows as u64, ln);
-        rs_pass(
-            (&c0, kernel),
-            io,
-            g,
-            [b, c, plane, ox * oy * oz],
-            linear != 0,
-        )?;
+        rs_pass((&c0, kernel), io, g, [b, c, plane, ox * oy * oz], mode == 1)?;
         if let Some([maps, fill, sx, sy, sz]) = fix {
             let (m, f) = (tab + maps as u64, tab + fill as u64);
             let d = [b, c, ox, oy, oz, c];
