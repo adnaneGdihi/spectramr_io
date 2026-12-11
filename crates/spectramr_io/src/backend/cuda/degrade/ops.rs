@@ -1,132 +1,22 @@
-//! The device bodies: each takes the host plan its host kernel takes (`rigid_plan`, `corr_plan`,
+//! The device bodies: each takes the host plan its host kernel takes (`corr_plan`,
 //! the `*_window` factors), so what an op computes has one owner, and enqueues its transforms.
 
-use crate::backend::cuda::degrade::{Call, Dev, Outcome, RBLK};
-use crate::backend::cuda::runtime::plan;
-use crate::backend::cuda::runtime::rt::{Arg, Launch};
+use crate::backend::cuda::degrade::{Dev, Outcome, RBLK};
+use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
 use crate::degrade::coils::{CorrPlan, CorrelatedCoilNoise, corr_plan};
 use crate::degrade::draws::Kind;
 use crate::degrade::factor::Window;
-use crate::degrade::kspace::{Per, centred_freqs};
+use crate::degrade::kspace::Per;
 use crate::degrade::op::{OpSpec, bind};
-use crate::degrade::warp::{RigidMotion, RigidPlan, affine_base, rigid_plan};
 use crate::degrade::windows::{self as win, Apodization, Gibbs, SlicePve, T2star, ZeroFill};
 use crate::degrade::{Applied, Ctx};
 
 type Opts<'a> = &'a [(String, Meta)];
 
-fn u(v: usize) -> Arg {
+pub(super) fn u(v: usize) -> Arg {
     Arg::U(v as u32)
-}
-
-/// Work area of the rotation path's row FFT (`b c h` transforms of length `w`).
-pub(super) fn rigid_extra(call: &Call, _: Opts, l: &Launch, ord: i32) -> Result<usize> {
-    let [b, c, h, w] = call.shape;
-    Ok(plan::work_bytes_n(l, ord, &[w], b * c * h).unwrap_or(0))
-}
-
-/// D6 `rigid_motion`: with rotation, `st_rigid_cols` takes each run of lines' column DFT from
-/// its pose rendered on the fly, and one row FFT completes them; without, one 2-D FFT. The
-/// lines are then gathered with their translation ramp, and the inverse runs in place.
-pub(super) fn rigid(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) -> Result<Outcome> {
-    let o = bind(&RigidMotion::SPEC, opts, RigidMotion::read)?;
-    let Some(RigidPlan {
-        d,
-        per,
-        mt,
-        mr,
-        rotate,
-        lines,
-    }) = rigid_plan(&o, ctx, 0.1)?
-    else {
-        return Ok(Outcome::Unchanged);
-    };
-    let [b, c, h, w] = dev.shape;
-    let np = h.min(8);
-    let mut tab = affine_base(w);
-    tab.extend(affine_base(h));
-    tab.extend(centred_freqs(w));
-    tab.extend(centred_freqs(h));
-    for s in 0..b {
-        for p in 0..np {
-            let a = d[s * per + 2 * h + p] * mr;
-            tab.extend([a.cos(), a.sin()]);
-        }
-    }
-    tab.extend(&d);
-    let mut runs = Vec::new();
-    if rotate {
-        // `lines` is non-decreasing, so each pose owns one run of lines.
-        let mut r0 = 0;
-        while r0 < h {
-            let p = lines[r0];
-            let r1 = r0 + lines[r0..].iter().take_while(|&&q| q == p).count();
-            runs.extend([r0 as f32, r1 as f32, p as f32]);
-            r0 = r1;
-        }
-    }
-    tab.resize(tab.len().next_multiple_of(2), 0.0);
-    let tw_at = tab.len();
-    for j in 0..h {
-        let a = std::f64::consts::TAU * j as f64 / h as f64;
-        tab.extend([a.cos() as f32, -a.sin() as f32]);
-    }
-    let runs_at = tab.len();
-    tab.extend(&runs);
-    let t = dev.table(&tab)?;
-    let buf = dev.at(dev.lay.buf);
-    // Both orthonormal scales fold into the gather; the inverse then runs in place on `out`.
-    let s = dev.ortho() * dev.ortho();
-    let gather = |r0: usize, r1: usize| -> Result<()> {
-        let mut a = [
-            Arg::P(buf),
-            Arg::P(out),
-            Arg::P(t),
-            u(b),
-            u(c),
-            u(h),
-            u(w),
-            u(np),
-            u(per),
-            u(r0),
-            u(r1),
-            Arg::F(mt),
-            Arg::F(s),
-            Arg::U(rotate.into()),
-        ];
-        dev.run("st_rigid_gather", b * c * (r1 - r0) * w, &mut a)
-    };
-    if rotate {
-        let tiles = w.div_ceil(32);
-        let mut a = [
-            Arg::P(x),
-            Arg::P(buf),
-            Arg::P(t),
-            Arg::P(t + 4 * tw_at as u64),
-            Arg::P(t + 4 * runs_at as u64),
-            u(c),
-            u(h),
-            u(w),
-            u(np),
-        ];
-        let grid = u32::try_from(b * c * tiles)
-            .map_err(|_| Error::Unsupported(format!("{} column tiles", b * c * tiles)))?;
-        dev.l.run(
-            "st_rigid_cols",
-            (grid, (runs.len() / 3) as u32),
-            128,
-            &mut a,
-        )?;
-        let ws = (dev.at(dev.lay.extra), dev.lay.extra_bytes);
-        plan::fftn(&dev.l, dev.ordinal, &[w], b * c * h, (buf, buf), ws, false)?;
-    } else {
-        dev.fft(x, buf, false)?;
-    }
-    gather(0, h)?;
-    dev.fft(out, out, true)?;
-    Ok(Outcome::Written)
 }
 
 /// D44 `correlated_coil_noise` as `x + ifft2c(sigma L w)`: the per-sample RMS of `x` (the k-space
