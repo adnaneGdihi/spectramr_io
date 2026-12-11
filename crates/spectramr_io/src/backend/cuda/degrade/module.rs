@@ -2,7 +2,7 @@
 
 use crate::backend::cuda::runtime::rt::Module;
 
-pub(super) static MODULE: Module = Module {
+pub(crate) static MODULE: Module = Module {
     name: "degrade.cu",
     source: concat!(
         include_str!("../runtime/rng.cu"),

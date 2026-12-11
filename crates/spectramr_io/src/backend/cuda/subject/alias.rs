@@ -1,10 +1,10 @@
 //! Stages whose outputs are copies of one read (`_KSpaceToInputTransform`).
 
-use super::{Buffers, Dev};
+use super::{Buffers, Dev, SizeCtx};
 use crate::core::error::Result;
 use crate::transforms::device::{Call, Plan, input};
 
-pub(super) fn bytes(_: &Plan, _: &Call) -> Result<usize> {
+pub(super) fn bytes(_: &Plan, _: &Call, _: &SizeCtx) -> Result<usize> {
     Ok(0)
 }
 

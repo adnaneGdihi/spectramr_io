@@ -12,6 +12,15 @@ entries the stage reads (``file_id``, ``slice_index``) are taken from the batch 
 (a list or tuple of ``B`` values, or a CPU tensor); a CUDA tensor there would need a host sync
 and raises, so pass ``meta`` instead.
 
+An image may also come as the host collate's image dict (``path``, ``stem``, ``type``, ``data``,
+``affine``) with ``data`` on the device. Its ``data`` is the image tensor; its ``affine`` (the
+collate's ``(B, 4, 4)`` float64 array, the host copy) reaches the stage as item meta
+``"<key>.affine"`` for planning and as the device input ``"<key>.affine"``; its ``type``
+(``intensity``/``label``) as item meta ``"<key>.type"``. A stage that writes ``"<key>.affine"``
+replaces the dict's ``affine`` with a device tensor; the dict's other fields pass through. An
+image the stage creates comes back as its source's dict (the plan's ``like`` rows) with its own
+data and ``type``.
+
 Data checks the host stage raises on (an empty slice, a swapped phase-encode axis, an ACS band
 filling the line budget) cannot raise here without waiting for the device. The stage writes one
 ``int32`` status per item instead (0 where the host would have passed): it is folded into the
@@ -21,12 +30,20 @@ device's status record (``gpu.check()``, see ``gpu_status``) and kept on the res
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Iterable, Mapping
 from typing import Any
 
 from spectramr_io import _native, gpu, gpu_status
 
-_META_KEYS = ("file_id", "slice_index")
+_META_KEYS = (
+    "file_id",
+    "slice_index",
+    "measurement_grid",
+    "coil_maps_calibration",
+    "kspace_log_scaled",
+    "coil_maps_source",
+)
 
 
 class DeviceBatch(dict):
@@ -89,6 +106,26 @@ def _meta(batch: Mapping[str, Any], b: int, meta: Iterable[Mapping[str, Any]] | 
     return out
 
 
+def _is_image(v: Any) -> bool:
+    import torch
+
+    return isinstance(v, Mapping) and isinstance(v.get("data"), torch.Tensor) and v["data"].is_cuda
+
+
+def _image_meta(key: str, v: Mapping[str, Any], b: int, entries: list[dict]) -> None:
+    """The collate's per-item ``type`` and host ``affine`` of image ``key`` as item meta."""
+    kinds, affine = v.get("type"), v.get("affine")
+    if kinds is not None:
+        for k, t in enumerate(_host_values(f"{key}.type", kinds, b)):
+            entries[k][f"{key}.type"] = t
+    if affine is not None and not (hasattr(affine, "is_cuda") and affine.is_cuda):
+        rows = [[float(x) for x in a.reshape(-1).tolist()] for a in affine]
+        if len(rows) != b:
+            raise ValueError(f"batch[{key!r}]['affine'] holds {len(rows)} affines for {b} items")
+        for k, r in enumerate(rows):
+            entries[k][f"{key}.affine"] = r
+
+
 def stage(
     name: str,
     batch: Mapping[str, Any],
@@ -107,7 +144,9 @@ def stage(
     import torch
 
     gpu.init()
+    images = {k: v for k, v in batch.items() if _is_image(v)}
     tensors = {k: v for k, v in batch.items() if isinstance(v, torch.Tensor) and v.is_cuda}
+    tensors |= {k: v["data"] for k, v in images.items()}
     if not tensors:
         raise ValueError(
             f"{name}: the batch holds no CUDA tensor; the device stage never runs on the host"
@@ -118,10 +157,14 @@ def stage(
     dev = devs.pop()
     b = next(iter(tensors.values())).shape[0] if next(iter(tensors.values())).dim() else 0
     per = [dict(items)] * b if isinstance(items, Mapping) else [dict(i) for i in items]
-    descs = [(k, list(v.shape), str(v.dtype).removeprefix("torch.")) for k, v in tensors.items()]
     entries = _meta(batch, b, meta)
+    for k, v in images.items():
+        _image_meta(k, v, b, entries)
+        if v.get("affine") is not None:
+            tensors[f"{k}.affine"] = torch.as_tensor(v["affine"], dtype=torch.float64).to(dev)
+    descs = [(k, list(v.shape), str(v.dtype).removeprefix("torch.")) for k, v in tensors.items()]
     keys = None if seeds is None else [int(s) for s in seeds]
-    reads, outs, has_status, nbytes, host = _native.gpu_stage_plan(
+    reads, outs, has_status, nbytes, host, drops, like, warns = _native.gpu_stage_plan(
         name, descs, per, entries, dev.index, image=image, seeds=keys
     )
     for k in reads:
@@ -139,10 +182,45 @@ def stage(
         seeds=keys, record=record,
     )  # fmt: skip
     res = DeviceBatch(batch)
-    res.update(out)
-    res.update({k: list(v) for k, v in host})
+    for k in drops:  # consumed by the stage, as the host stage removes them
+        res.pop(k, None)
+    _merge_outputs(res, images, out, host, like, b)
     res.stage, res.status = name, status
     res._ids, res._call = ids, record[2]
     if status is not None:
         gpu_status.landed(dev)
+    for m in warns:  # the host stage's RuntimeWarnings, as often as the host raises them
+        warnings.warn(m, RuntimeWarning, stacklevel=2)
     return res
+
+
+def _fields(res, key):
+    v = res.get(key)
+    return v if isinstance(v, dict) else {}
+
+
+def _merge_outputs(res, images, out, host, like, b):
+    """The stage's outputs and host entries into ``res``, the one place image dicts are built.
+
+    A ``like`` row ``(new, source, kind)`` decides which dict a new image starts from: the
+    source's, with ``type`` set to ``kind`` (kept when empty). On top of that, ``<key>`` and
+    ``<key>.affine`` set an image dict's data and affine; an ``.affine`` output for a key with no
+    image and no ``like`` row makes a new image dict; a host entry ``<key>.<field>`` sets that
+    field of an image dict."""
+    for new, src, kind in like:
+        if src in images and new in out:
+            res[new] = {**images[src], **({"type": [kind] * b} if kind else {})}
+    made = {k.partition(".")[0] for k in out if k.endswith(".affine")} - set(images)
+    made |= {new for new, src, _ in like if src in images and new in out}
+    for k, v in out.items():
+        key, _, field = k.partition(".")
+        if (key in images or key in made) and field in ("", "affine"):
+            res[key] = {**_fields(res, key), (field or "data"): v}
+        else:
+            res[k] = v
+    for k, v in host:
+        key, _, field = k.partition(".")
+        if field and isinstance(res.get(key), dict):
+            res[key] = {**res[key], field: list(v)}
+        else:
+            res[k] = list(v)

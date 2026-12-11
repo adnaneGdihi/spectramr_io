@@ -55,21 +55,31 @@ pub fn require_libraries() -> Result<&'static libs::Libs> {
 }
 
 /// The cubin of `m` for `sm_{major}{minor}`, through the NVRTC `libs::init` opened.
-fn compile(f: &libs::Libs, m: &Module, arch: (i32, i32)) -> Result<Vec<u8>> {
+/// The fixed NVRTC flags. The float mode is spelled out, not left to NVRTC's defaults: no FTZ,
+/// IEEE div and sqrt, and no FMA contraction (the host never contracts, so a contracted
+/// a * b + c moves bits). `--device-int128` because NVRTC refuses `__int128` without it on every
+/// arch (runtime/hypot64.cu's exact products).
+pub(crate) const FLAGS: [&std::ffi::CStr; 5] = [
+    c"-ftz=false",
+    c"-prec-div=true",
+    c"-prec-sqrt=true",
+    c"-fmad=false",
+    c"--device-int128",
+];
+
+/// `m` compiled for `arch` with `flags` (the runtime passes [`FLAGS`]) into a cubin.
+pub(crate) fn compile(
+    f: &libs::Nvrtc,
+    m: &Module,
+    arch: (i32, i32),
+    flags: &[&std::ffi::CStr],
+) -> Result<Vec<u8>> {
     let src = CString::new(m.source).map_err(|e| rt("source", e))?;
     let name = CString::new(m.name).map_err(|e| rt("name", e))?;
     let opt = CString::new(format!("--gpu-architecture=sm_{}{}", arch.0, arch.1))
         .map_err(|e| rt("option", e))?;
-    // The float mode is spelled out, not left to NVRTC's defaults: no FTZ, IEEE div and sqrt, and
-    // no FMA contraction (the host never contracts, so a contracted a * b + c moves bits).
-    let mode = [
-        c"-ftz=false",
-        c"-prec-div=true",
-        c"-prec-sqrt=true",
-        c"-fmad=false",
-    ];
     let mut opts = vec![opt.as_ptr()];
-    opts.extend(mode.iter().map(|m| m.as_ptr()));
+    opts.extend(flags.iter().map(|m| m.as_ptr()));
     let mut prog: libs::NvrtcProgram = std::ptr::null_mut();
     let null = std::ptr::null();
     // SAFETY: every pointer outlives its call; `prog` is live until `destroy` below.
@@ -123,7 +133,7 @@ fn device(m: &'static Module, ordinal: i32) -> Result<&'static Device> {
             drv::primary_ctx::retain(dev).map_err(|e| rt("primary context", e))?,
         )
     };
-    let bin = compile(f, m, arch)?;
+    let bin = compile(&f.nvrtc, m, arch, &FLAGS)?;
     let _cur = Current::push(ctx as usize)?;
     // SAFETY: the cubin is a complete image and the context is current.
     let module =
@@ -142,6 +152,24 @@ fn device(m: &'static Module, ordinal: i32) -> Result<&'static Device> {
     }));
     map.insert((m.name, ordinal), d);
     Ok(d)
+}
+
+/// `ordinal`'s primary context made current with no module loaded: for library calls (cuFFT plan
+/// sizing) made outside a launch. The context is retained once per device for the process.
+pub fn primary(ordinal: i32) -> Result<Current> {
+    static CTX: OnceLock<Mutex<HashMap<i32, usize>>> = OnceLock::new();
+    let mut map = (CTX.get_or_init(|| Mutex::new(HashMap::new())).lock())
+        .map_err(|_| rt("context cache", "poisoned"))?;
+    if let Some(&c) = map.get(&ordinal) {
+        return Current::push(c);
+    }
+    require_libraries()?;
+    drv::init().map_err(|e| rt("cuInit", e))?;
+    let dev = drv::device::get(ordinal).map_err(|e| rt("cuDeviceGet", e))?;
+    // SAFETY: `dev` came from `device::get`; the primary context is retained for the process.
+    let ctx = unsafe { drv::primary_ctx::retain(dev) }.map_err(|e| rt("primary context", e))?;
+    map.insert(ordinal, ctx as usize);
+    Current::push(ctx as usize)
 }
 
 /// The device's primary context made current for one call, the caller's restored on drop.

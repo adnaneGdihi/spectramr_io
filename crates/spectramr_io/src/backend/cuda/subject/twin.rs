@@ -5,7 +5,7 @@
 //! twin's own workspace (the largest item's), the cuFFT work area.
 
 use super::sim::Sim;
-use super::{Buffers, Dev, aligned, ordinal, u};
+use super::{Buffers, Dev, SizeCtx, aligned, u};
 use crate::backend::cuda::degrade as deg;
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
@@ -48,8 +48,8 @@ fn regions(p: &Plan, call: &Call, l: &Launch, ord: i32) -> Result<Regions> {
     })
 }
 
-pub(super) fn bytes(p: &Plan, call: &Call) -> Result<usize> {
-    let ord = ordinal();
+pub(super) fn bytes(p: &Plan, call: &Call, ctx: &SizeCtx) -> Result<usize> {
+    let ord = ctx.ordinal;
     let sim = Sim::new(ord, 0)?;
     let r = regions(p, call, &sim.0, ord)?;
     Ok(r.grid + 2 * r.win + r.twin + r.fft)

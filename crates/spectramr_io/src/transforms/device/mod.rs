@@ -18,16 +18,21 @@ pub mod coil_keep;
 pub mod crop_pad;
 pub mod digital_twin;
 pub mod fixed_scale;
+pub mod kept;
 pub mod kspace_input;
 pub mod layout;
+pub mod noise_gate;
 pub mod rep;
+pub mod resample_ref;
 pub mod sim2rank;
+pub mod truncation;
 pub mod znorm;
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::sample::args::Args;
+use super::super::sample::args::Res;
 use super::stage::StageSpec;
 
 /// A tensor of the batch: its shape and dtype.
@@ -54,6 +59,8 @@ pub struct Call<'a> {
     pub meta: &'a [Vec<(String, Meta)>],
     pub seeds: Option<&'a [u64]>,
     pub image: &'a str,
+    /// Each item's resources beside its options (core handles); empty when the stage takes none.
+    pub res: &'a [Vec<(String, Res)>],
 }
 
 /// What a backend launches.
@@ -72,6 +79,22 @@ pub struct Plan {
     /// Non-tensor entries the stage adds, one value per item: they stay host-side on the
     /// device batch as the B-long list the host collate gives (`file_id`'s form).
     pub host: Vec<(String, Vec<Meta>)>,
+    /// Entries the stage consumes (private stamps and stacks the host stage removes): the device
+    /// batch drops them, so its keys are the host-collated batch's.
+    pub drops: Vec<String>,
+    /// New images, as `(output, source, kind)`: on a batch of the collate's image dicts the
+    /// output comes back as the source's dict with this data, `type` = `kind` (`"intensity"`,
+    /// `"label"`, or `""` to keep the source's) and, unless the stage writes
+    /// `"<output>.affine"`, the source's affine.
+    pub like: Vec<(String, String, String)>,
+    /// `RuntimeWarning` messages the host stage would raise for this call, one per time the host
+    /// raises it (per item when it warns per item), built by the host stage's own message fn.
+    pub warnings: Vec<String>,
+}
+
+/// One [`Plan::like`] row.
+pub fn like(out: &str, source: &str, kind: &str) -> (String, String, String) {
+    (out.into(), source.into(), kind.into())
 }
 
 type Describe = fn(&Call) -> Result<Plan>;
@@ -89,7 +112,7 @@ pub type Reasons = &'static [(i32, &'static str)];
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
 /// description computes on the host from the inputs' shapes, dtypes and options (never from data).
-const SUBJECT: [(&str, Describe, Reasons, Message); 18] = [
+const SUBJECT: [(&str, Describe, Reasons, Message); 22] = [
     (
         "AcquiredMeasurement",
         acquired::describe,
@@ -118,6 +141,10 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 18] = [
     row!("_KSpaceToInputTransform", kspace_input),
     row!("Sim2RankDegradationTransform", sim2rank),
     row!("DigitalTwinDegradation", digital_twin),
+    row!("NoiseGateTransform", noise_gate),
+    row!("KeptMeasurementCheck", kept),
+    row!("KSpaceTruncation", truncation),
+    row!("_ResampleToReferenceTransform", resample_ref),
 ];
 
 /// The multi-output stage names that have a description.
@@ -261,7 +288,18 @@ pub fn build<S: StageSpec>(mut o: Vec<(String, Meta)>) -> Result<S> {
             o.push((sel.into(), Meta::None));
         }
     }
-    let a = Args::new(&S::SPEC, &o)?;
+    build_with(o, &[])
+}
+
+/// [`build`] with the item's resources (core handles) beside its options.
+pub fn build_with<S: StageSpec>(mut o: Vec<(String, Meta)>, res: &[(String, Res)]) -> Result<S> {
+    let declared = S::SPEC.names();
+    for sel in ["include", "exclude"] {
+        if declared.contains(&sel) && !o.iter().any(|(n, _)| n == sel) {
+            o.push((sel.into(), Meta::None));
+        }
+    }
+    let a = Args::with_resources(&S::SPEC, &o, res)?;
     Ok(S::build(&a)?)
 }
 
@@ -289,3 +327,35 @@ pub(crate) fn built_shared<S: StageSpec, T: PartialEq + std::fmt::Debug>(
 
 #[cfg(test)]
 mod tests;
+
+/// Item `k`'s kind of image `key` (`"intensity"`, `"label"`), when the batch carried the
+/// collate's image dict.
+pub fn image_kind<'a>(call: &'a Call, k: usize, key: &str) -> Option<&'a str> {
+    match meta(call, k, &format!("{key}.type")) {
+        Some(Meta::Str(s)) => Some(s.as_str()),
+        _ => None,
+    }
+}
+
+/// Item `k`'s host copy of image `key`'s affine (row-major), when the batch carried one.
+pub fn host_affine(call: &Call, k: usize, key: &str) -> Result<Option<[[f64; 4]; 4]>> {
+    let bad = || Error::Value(format!("{}: {key}.affine is not 16 numbers", call.name));
+    let v: Vec<f64> = match meta(call, k, &format!("{key}.affine")) {
+        None => return Ok(None),
+        Some(Meta::List(v) | Meta::Tuple(v)) => (v.iter())
+            .map(|m| match m {
+                Meta::Float(x) => Ok(*x),
+                Meta::Int(x) => Ok(*x as f64),
+                _ => Err(bad()),
+            })
+            .collect::<Result<_>>()?,
+        Some(Meta::Floats { values, .. }) => values.clone(),
+        Some(_) => return Err(bad()),
+    };
+    if v.len() != 16 {
+        return Err(bad());
+    }
+    Ok(Some(std::array::from_fn(|r| {
+        std::array::from_fn(|c| v[4 * r + c])
+    })))
+}

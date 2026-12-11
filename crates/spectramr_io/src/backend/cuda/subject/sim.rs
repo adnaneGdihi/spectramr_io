@@ -5,7 +5,7 @@
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::{Error, Result};
 
-static MODULE: Module = Module {
+pub(crate) static MODULE: Module = Module {
     name: "sim.cu",
     source: include_str!("sim.cu"),
     kernels: &[

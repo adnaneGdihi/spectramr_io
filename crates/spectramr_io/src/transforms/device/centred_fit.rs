@@ -63,7 +63,10 @@ pub fn describe(call: &Call) -> Result<Plan> {
     let mut shape = vec![b];
     shape.extend(&dst);
     Ok(Plan {
+        warnings: Vec::new(),
         host: Vec::new(),
+        drops: Vec::new(),
+        like: Vec::new(),
         reads: vec![f.key.clone()],
         outputs: vec![Output {
             key: f.key.clone(),

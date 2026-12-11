@@ -372,3 +372,9 @@ def test_frame_stages_are_bitwise_the_host(shape) -> None:
         host = np.stack([_host(st, v[k], f"p{k}")[0] for k in range(shape[0])])
         dev = gpu.transform(name, v.cuda(), st._plane_options(), seeds=_seeds(name, shape[0]))
         np.testing.assert_array_equal(dev.cpu().numpy().view(np.uint32), host.view(np.uint32))
+
+
+@GPU
+def test_rescale_with_two_order_statistics_fits_its_planned_workspace_at_bench_size() -> None:
+    host, dev = _run("RescaleIntensity", ((-1, 1), (1, 99)), (1, 1, 256, 256, 96), -0.4)
+    _check(host, dev, 0.0)
