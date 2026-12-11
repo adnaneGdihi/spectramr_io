@@ -66,7 +66,7 @@ fn shrink(z: C32, t: f32) -> C32 {
 
 /// What a call runs, shared by the host and device bodies: the ISTA count, the Haar levels, the
 /// padded plane, its ky mask and the threshold scale (`λ = scale p99(|x|)` per sample).
-pub(super) struct CsPlan {
+pub(crate) struct CsPlan {
     pub iterations: usize,
     pub levels: usize,
     pub hp: usize,
@@ -77,7 +77,7 @@ pub(super) struct CsPlan {
 
 /// The options checked and the mask drawn, as the host runs them; `None` returns the complex
 /// input unchanged (θ <= 0 or an empty batch).
-pub(super) fn cs_plan(o: &CsRecon, ctx: &Ctx, empty: bool) -> Result<Option<CsPlan>> {
+pub(crate) fn cs_plan(o: &CsRecon, ctx: &Ctx, empty: bool) -> Result<Option<CsPlan>> {
     let (r_max, lam_max) = (o.r_max, o.lambda_max);
     let (ramp, cf) = (o.lambda_ramp, o.center_fraction);
     let alpha = o.alpha.0;

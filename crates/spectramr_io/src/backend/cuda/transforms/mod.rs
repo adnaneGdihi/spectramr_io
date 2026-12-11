@@ -17,16 +17,16 @@ mod elastic;
 mod lesion;
 mod ops;
 
-use super::super::core::error::{Error, Result};
-use super::super::core::meta::Meta;
-use super::super::kernels::cuda::plan;
-use super::super::kernels::cuda::rt::{Arg, Launch, Module};
+use crate::backend::cuda::runtime::plan;
+use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
+use crate::core::error::{Error, Result};
+use crate::core::meta::Meta;
 
 static MODULE: Module = Module {
     name: "stage.cu",
     source: concat!(
-        include_str!("../../kernels/cuda/rng.cu"),
-        include_str!("../../kernels/cuda/select.cu"),
+        include_str!("../runtime/rng.cu"),
+        include_str!("../runtime/select.cu"),
         include_str!("stage.cu"),
         include_str!("blur.cu"),
         include_str!("elastic.cu"),

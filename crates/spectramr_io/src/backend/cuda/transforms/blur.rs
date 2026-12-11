@@ -2,13 +2,13 @@
 //! the direction its instance stream draws), and the correlation sums the taps in the host's
 //! order in float64, so the result is bitwise the host stage's.
 
-use super::super::super::core::dtype::DType;
-use super::super::super::core::error::{Error, Result};
-use super::super::super::kernels::cuda::rt::Arg;
-use super::super::super::rng::Stream;
-use super::super::project::motion_blur::{self, MotionBlur};
-use super::common::{aligned, built, same, u};
-use super::{Call, Dev};
+use crate::backend::cuda::runtime::rt::Arg;
+use crate::backend::cuda::transforms::common::{aligned, built, same, u};
+use crate::backend::cuda::transforms::{Call, Dev};
+use crate::core::dtype::DType;
+use crate::core::error::{Error, Result};
+use crate::rng::Stream;
+use crate::transforms::project::motion_blur::{self, MotionBlur};
 
 /// Outputs per thread along the last axis (`ZR` of `stage.cu`).
 const ZR: usize = 8;

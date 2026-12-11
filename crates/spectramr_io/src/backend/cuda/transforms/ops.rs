@@ -1,15 +1,15 @@
 //! The device bodies: each item's options go through its stage's `Spec` and build, and each op
 //! takes the host kernel's plan (`restored`, `spike_voxels`, `ramp`, `bias_terms`).
 
-use super::super::super::core::error::{Error, Result};
-use super::super::super::kernels::cuda::rt::Arg;
-use super::super::intensity::bias_terms;
-use super::super::kspace::{ramp, restored, spike_voxels};
-use super::super::project::intensity_aug::RicianNoise;
-use super::super::stage::artifacts::{Ghosting, Spike};
-use super::super::stage::gamma_bias::BiasField;
-use super::common::{aligned, built, same, u};
-use super::{Call, Dev, RBLK};
+use crate::backend::cuda::runtime::rt::Arg;
+use crate::backend::cuda::transforms::common::{aligned, built, same, u};
+use crate::backend::cuda::transforms::{Call, Dev, RBLK};
+use crate::core::error::{Error, Result};
+use crate::transforms::intensity::bias_terms;
+use crate::transforms::kspace::{ramp, restored, spike_voxels};
+use crate::transforms::project::intensity_aug::RicianNoise;
+use crate::transforms::stage::artifacts::{Ghosting, Spike};
+use crate::transforms::stage::gamma_bias::BiasField;
 
 fn spatial(call: &Call) -> [usize; 3] {
     [call.shape[2], call.shape[3], call.shape[4]]
@@ -26,9 +26,11 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
             let p = spike_plan(call)?;
             aligned(4 * p.tab.len()) + aligned(4 * b) + 4 * p.idx.len()
         }
-        "RandomMotionBlur" => super::blur::table_bytes(call)?,
-        "ElasticDeformation" | "RandomElasticDeformation" => super::elastic::table_bytes(call)?,
-        "SyntheticLesionTransform" => super::lesion::table_bytes(call)?,
+        "RandomMotionBlur" => crate::backend::cuda::transforms::blur::table_bytes(call)?,
+        "ElasticDeformation" | "RandomElasticDeformation" => {
+            crate::backend::cuda::transforms::elastic::table_bytes(call)?
+        }
+        "SyntheticLesionTransform" => crate::backend::cuda::transforms::lesion::table_bytes(call)?,
         _ => 0,
     })
 }

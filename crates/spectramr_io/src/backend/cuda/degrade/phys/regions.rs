@@ -1,11 +1,11 @@
 //! The field ops' extra workspace ([`Ws`]) and the stages they share: host tables uploaded once
 //! per call, the device smooth field ([`Ph::smooth`]) and the object support ([`Ph::support`]).
 
-use super::super::super::super::core::error::{Error, Result};
-use super::super::super::super::kernels::cuda::rt::Arg;
-use super::super::super::draws::Src;
-use super::super::super::grid::unit_axis;
 use super::{Io, PRB, Ph, u};
+use crate::backend::cuda::runtime::rt::Arg;
+use crate::core::error::{Error, Result};
+use crate::degrade::draws::Src;
+use crate::degrade::grid::unit_axis;
 
 /// Floats of the host-table region per sample, past a fixed head for axes.
 const TAB_PER_SAMPLE: usize = 256;

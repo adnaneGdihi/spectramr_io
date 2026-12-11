@@ -1,12 +1,12 @@
 //! What every device op reads its items with: the stage's own `Spec` and build, the table
 //! alignment, the stage-level flags the items must share and the `u32` kernel argument.
 
-use super::super::super::core::error::{Error, Result};
-use super::super::super::core::meta::Meta;
-use super::super::super::kernels::cuda::rt::Arg;
-use super::super::super::sample::args::Args;
-use super::super::stage::StageSpec;
-use super::Call;
+use crate::backend::cuda::runtime::rt::Arg;
+use crate::backend::cuda::transforms::Call;
+use crate::core::error::{Error, Result};
+use crate::core::meta::Meta;
+use crate::sample::args::Args;
+use crate::transforms::stage::StageSpec;
 
 /// Item `k`'s stage, built from its options through the stage's own `Spec` (an absent
 /// `include`/`exclude` is `None`: the device item is the selected image).

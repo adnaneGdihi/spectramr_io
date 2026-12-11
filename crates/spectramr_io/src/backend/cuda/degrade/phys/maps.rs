@@ -2,17 +2,17 @@
 //! and one multiply pass. D18 `coil_miscal` and D36 `chemical_shift_phase` (their host modules
 //! document the maths and the owners).
 
-use super::super::super::super::core::error::{Error, Result};
-use super::super::super::super::kernels::cuda::rt::{Arg, Launch};
-use super::super::super::super::kernels::math::axis::linspace_f32;
-use super::super::super::chemical::chemical_shift_pixels;
-use super::super::super::draws::Kind;
-use super::super::super::fat_water::{ChemicalShiftPhase, fat_map};
-use super::super::super::fields::CoilMiscal;
-use super::super::super::op::{OpSpec, bind};
-use super::super::super::{Call, Ctx};
 use super::regions::{Tables, Ws, unit_axes};
 use super::{Dev, Io, Opts, Outcome, Ph, u};
+use crate::backend::cuda::runtime::rt::{Arg, Launch};
+use crate::core::error::{Error, Result};
+use crate::degrade::chemical::chemical_shift_pixels;
+use crate::degrade::draws::Kind;
+use crate::degrade::fat_water::{ChemicalShiftPhase, fat_map};
+use crate::degrade::fields::CoilMiscal;
+use crate::degrade::op::{OpSpec, bind};
+use crate::degrade::{Call, Ctx};
+use crate::kernels::math::axis::linspace_f32;
 
 pub(super) fn plain_extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
     Ok(Ws::new(call.shape, call.shape[0]).bytes)

@@ -1,9 +1,9 @@
 //! The device plan in one caller buffer and the gridding stages; all only enqueue.
 
-use super::super::super::super::core::error::{Error, Result};
-use super::super::plan::Geometry;
-use super::super::window::bessel_i0;
-use super::{Arg, Launch};
+use crate::backend::cuda::nufft::{Arg, Launch};
+use crate::core::error::{Error, Result};
+use crate::kernels::nufft::plan::Geometry;
+use crate::kernels::nufft::window::bessel_i0;
 
 const BLOCK: u32 = 256;
 const SCAN_B: usize = 1024;

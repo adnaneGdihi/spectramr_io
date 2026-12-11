@@ -102,14 +102,14 @@ fn coil_dropout(o: &CoilDropout, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> 
 /// scaled by θ (nested). Peak memory: two complex copies (`w`, `L w`) plus the FFT tiles.
 /// D44's coil factor `L`, gain `f32(θ sigma_max)` and white-noise draws; `None` at θ <= 0, after
 /// the options are checked (the owner returns `x`).
-pub(super) struct CorrPlan<'a> {
+pub(crate) struct CorrPlan<'a> {
     pub l: Vec<C32>,
     pub g: f32,
     pub re: Src<'a>,
     pub im: Src<'a>,
 }
 
-pub(super) fn corr_plan<'a>(
+pub(crate) fn corr_plan<'a>(
     o: &CorrelatedCoilNoise,
     ctx: &Ctx<'a>,
 ) -> Result<Option<CorrPlan<'a>>> {

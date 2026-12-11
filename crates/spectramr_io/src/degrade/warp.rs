@@ -176,7 +176,7 @@ pub fn rotation_grid(h: usize, w: usize, c: f32, s: f32) -> Vec<f32> {
 }
 
 /// `affine_grid`'s base axis with `align_corners=False`: `linspace(-1, 1, n) (n - 1) / n`.
-pub(super) fn affine_base(n: usize) -> Vec<f32> {
+pub(crate) fn affine_base(n: usize) -> Vec<f32> {
     let (m, q) = ((n - 1) as f32, n as f32);
     linspace_f32(-1.0, 1.0, n)
         .iter()
@@ -190,7 +190,7 @@ fn rigid(o: &RigidMotion, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
 
 /// D6's draws and severities: `d = 2 u - 1` (`per = 2 H + P` per sample: `dx`, `dy` per line,
 /// one angle per pose), the translation and rotation scales, and the pose of each line.
-pub(super) struct RigidPlan {
+pub(crate) struct RigidPlan {
     pub d: Vec<f32>,
     pub per: usize,
     pub mt: f32,
@@ -202,7 +202,7 @@ pub(super) struct RigidPlan {
 
 /// D6's plan with `max_rotation` defaulting to `rotation_scale θ`; `None` when there is neither
 /// translation nor rotation (the draws are taken either way).
-pub(super) fn rigid_plan(
+pub(crate) fn rigid_plan(
     o: &RigidMotion,
     ctx: &Ctx,
     rotation_scale: f64,
@@ -238,7 +238,7 @@ pub(super) fn rigid_plan(
 }
 
 /// D6 with `max_rotation` defaulting to `rotation_scale θ`.
-pub(super) fn rigid_scaled(
+pub(crate) fn rigid_scaled(
     o: &RigidMotion,
     ctx: &Ctx,
     buf: &mut [C32],

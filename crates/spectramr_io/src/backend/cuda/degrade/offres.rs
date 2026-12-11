@@ -1,5 +1,5 @@
 //! D59 `offres_blur_noncartesian` on the device: the host kernel's time-segmented NUFFT
-//! ([`super::super::offres`]) with every `(segment, sample, coil)` grid of a chunk of segments
+//! ([`crate::degrade::offres`]) with every `(segment, sample, coil)` grid of a chunk of segments
 //! in one batched cuFFT transform. The options, the segment count, the hat weights and the draw
 //! are the host's own functions; the golden-angle trajectory and its ramp DCF are the host's and
 //! uploaded; the plan (`kernels::nufft::cuda`), the gain probe, the smooth field and its peak are
@@ -9,22 +9,22 @@
 //! sorted, deterministic spread) and `x + rec / g`. A non-finite pixel spreads through the grid
 //! DFT to its whole slice, as on the host. Extra workspace: [`Sizes`].
 
-use super::super::super::core::error::{Error, Result};
-use super::super::super::core::meta::Meta;
-use super::super::super::kernels::cuda::plan;
-use super::super::super::kernels::cuda::rt::{Arg, Launch};
-use super::super::super::kernels::nufft::Geometry;
-use super::super::super::kernels::nufft::cuda::ops::{Layout as PlanLayout, Planned, build_plan};
-use super::super::super::kernels::nufft::cuda::{self as nufft};
-use super::super::super::masks::traj::{golden_angle_radial, ramp_dcf};
-use super::super::draws::Kind;
-use super::super::grid::unit_axis;
-use super::super::offres::{
+use crate::backend::cuda::degrade::{Dev, Outcome};
+use crate::backend::cuda::nufft;
+use crate::backend::cuda::nufft::ops::{Layout as PlanLayout, Planned, build_plan};
+use crate::backend::cuda::runtime::plan;
+use crate::backend::cuda::runtime::rt::{Arg, Launch};
+use crate::core::error::{Error, Result};
+use crate::core::meta::Meta;
+use crate::degrade::draws::Kind;
+use crate::degrade::grid::unit_axis;
+use crate::degrade::offres::{
     OffresBlur, offres_counts, offres_segments, readout_times, segment_weights,
 };
-use super::super::op::{OpSpec, bind};
-use super::super::{Call, Ctx};
-use super::{Dev, Outcome};
+use crate::degrade::op::{OpSpec, bind};
+use crate::degrade::{Call, Ctx};
+use crate::kernels::nufft::Geometry;
+use crate::masks::traj::{golden_angle_radial, ramp_dcf};
 
 /// Bytes of `(segment, item)` grids one chunk may hold; at least one segment always runs.
 const GRID_BUDGET: usize = 256 << 20;

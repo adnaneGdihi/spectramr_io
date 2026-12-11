@@ -2,8 +2,8 @@
 //! backend checks dtypes and devices. `nufft2d_cuda_init` must run first.
 
 use super::super::super::kernels::nufft::Geometry;
-use super::super::super::kernels::nufft::cuda::{self, fft, ops};
 use super::super::plane::err;
+use crate::backend::cuda::nufft::{self as cuda, fft, ops};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;

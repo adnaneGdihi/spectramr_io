@@ -103,7 +103,7 @@ fn t_ro_s(given: &Option<Meta>) -> Result<f64> {
 
 /// The bins `τ` and, per segment, `(readout position, weight)` for the positions its hat weight
 /// reaches, ascending.
-pub(super) fn segment_weights(times: &[f32], l: usize) -> (Vec<f32>, Vec<Vec<(usize, f32)>>) {
+pub(crate) fn segment_weights(times: &[f32], l: usize) -> (Vec<f32>, Vec<Vec<(usize, f32)>>) {
     let lo = times.iter().copied().fold(f32::INFINITY, f32::min);
     let hi = times.iter().copied().fold(f32::NEG_INFINITY, f32::max);
     let tau = linspace_f32(lo, hi, l);
@@ -125,7 +125,7 @@ pub(super) fn segment_weights(times: &[f32], l: usize) -> (Vec<f32>, Vec<Vec<(us
 }
 
 /// `(T_ro, samples_per_spoke, n_spokes)` as given, checked before the draw (host and device).
-pub(super) fn offres_counts(o: &OffresBlur, shape: [usize; 4]) -> Result<(f64, usize, usize)> {
+pub(crate) fn offres_counts(o: &OffresBlur, shape: [usize; 4]) -> Result<(f64, usize, usize)> {
     let [_, _, h, w] = shape;
     refuse_unserved(o)?;
     let t_ro = t_ro_s(&o.t_ro_ms)?;
@@ -142,7 +142,7 @@ pub(super) fn offres_counts(o: &OffresBlur, shape: [usize; 4]) -> Result<(f64, u
 }
 
 /// `(max_cycles θ, L)` for θ != 0, checked after the draw (host and device).
-pub(super) fn offres_segments(
+pub(crate) fn offres_segments(
     max_cycles: f64,
     theta: f64,
     sps: usize,
@@ -168,7 +168,7 @@ pub(super) fn offres_segments(
 }
 
 /// The readout time of each position along a spoke, `t = 0` at the centre.
-pub(super) fn readout_times(sps: usize, t_ro: f64) -> Vec<f32> {
+pub(crate) fn readout_times(sps: usize, t_ro: f64) -> Vec<f32> {
     let two_pi = (2.0 * std::f64::consts::PI) as f32;
     linspace_f32(-PI32, PI32, sps)
         .into_iter()
@@ -176,7 +176,7 @@ pub(super) fn readout_times(sps: usize, t_ro: f64) -> Vec<f32> {
         .collect()
 }
 
-pub(super) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(crate) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let [b, c, h, w] = ctx.shape;
     let (t_ro, sps, spokes) = offres_counts(o, ctx.shape)?;
     let u = ctx.draw("rand", Kind::Uniform, b, 16)?;

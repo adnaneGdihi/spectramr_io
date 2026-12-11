@@ -144,12 +144,12 @@ fn aligned(dims: &[usize], shape: [usize; 4]) -> Option<[usize; 4]> {
 
 /// The map input `name` broadcast to the call's `(B, C, H, W)` as `transmit_signal.lift_maps` then
 /// torch do: rank 4 as the input, 5-D with a slice axis of 1, rank <= 3 against `(1, H, W)`.
-pub(super) fn lifted_map(ctx: &Ctx, name: &str, axis: &str) -> Result<Option<Vec<f32>>> {
+pub(crate) fn lifted_map(ctx: &Ctx, name: &str, axis: &str) -> Result<Option<Vec<f32>>> {
     lifted_map_to(ctx, name, axis, ctx.shape)
 }
 
 /// The rank-4 view `lift_maps` gives the map input `name` (`None` when absent).
-pub(super) fn lifted_dims(ctx: &Ctx, name: &str, axis: &str) -> Result<Option<[usize; 4]>> {
+pub(crate) fn lifted_dims(ctx: &Ctx, name: &str, axis: &str) -> Result<Option<[usize; 4]>> {
     let Some(a) = ctx.inputs.get(name) else {
         return Ok(None);
     };
@@ -179,7 +179,7 @@ pub(super) fn lifted_dims(ctx: &Ctx, name: &str, axis: &str) -> Result<Option<[u
 
 /// [`lifted_map`] broadcast to `shape` instead, a `(B or 1, C or 1, H, W)` the map's view
 /// broadcasts to (the extents it does not vary along left at 1).
-pub(super) fn lifted_map_to(
+pub(crate) fn lifted_map_to(
     ctx: &Ctx,
     name: &str,
     axis: &str,
@@ -195,12 +195,12 @@ pub(super) fn lifted_map_to(
 /// The call's `voxel_mm` `(slice, pe, ro)`: required, so a geometry's voxel size is never
 /// silently taken as 1 mm; `None` is the owners' unknown voxel (`voxel_mm_or_unit`, unit sizes).
 /// Three positive finite sizes or it raises, as `mm_to_px`.
-pub(super) fn voxel_mm(ctx: &Ctx, axis: &str) -> Result<[f64; 3]> {
+pub(crate) fn voxel_mm(ctx: &Ctx, axis: &str) -> Result<[f64; 3]> {
     Ok(voxel_mm_or_none(ctx, axis)?.unwrap_or([1.0; 3]))
 }
 
 /// [`voxel_mm`] keeping `None` apart, for an owner whose grid differs without a voxel size.
-pub(super) fn voxel_mm_or_none(ctx: &Ctx, axis: &str) -> Result<Option<[f64; 3]>> {
+pub(crate) fn voxel_mm_or_none(ctx: &Ctx, axis: &str) -> Result<Option<[f64; 3]>> {
     let Some(a) = ctx.inputs.get("voxel_mm") else {
         if ctx.inputs.stated("voxel_mm") {
             return Ok(None);

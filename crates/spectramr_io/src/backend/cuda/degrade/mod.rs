@@ -2,7 +2,7 @@
 //! the input, the output, a workspace tensor and the stream; this enqueues NVRTC kernels and
 //! cuFFT transforms on that stream and never synchronises, allocates or copies to the host.
 //!
-//! A call runs every check of [`super::apply`] (the shared `context`), binds the op's options
+//! A call runs every check of [`crate::degrade::apply`] (the shared `context`), binds the op's options
 //! through its own `Spec` (the one option reader), takes the op's host-side plan (draw tables,
 //! factors; the same function the host kernel calls) and uploads it into the workspace, then runs
 //! the op's device body. Random fields the host plan does not tabulate are generated on the
@@ -24,17 +24,17 @@ mod phys;
 pub(super) use dev::Dev;
 use dev::{abs, lift};
 
-use super::super::core::error::{Error, Result};
-use super::super::core::meta::Meta;
-use super::super::kernels::cuda::plan;
-use super::super::kernels::cuda::rt::{Arg, Launch, Module};
-use super::{Call, Ctx, Draws, Inputs, Source, context};
+use crate::backend::cuda::runtime::plan;
+use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
+use crate::core::error::{Error, Result};
+use crate::core::meta::Meta;
+use crate::degrade::{Call, Ctx, Draws, Inputs, Source, context};
 
 static MODULE: Module = Module {
     name: "degrade.cu",
     source: concat!(
-        include_str!("../../kernels/cuda/rng.cu"),
-        include_str!("../../kernels/cuda/select.cu"),
+        include_str!("../runtime/rng.cu"),
+        include_str!("../runtime/select.cu"),
         include_str!("kernels.cu"),
         include_str!("offres.cu"),
         include_str!("cs.cu")
@@ -127,7 +127,7 @@ enum Body {
 }
 
 fn lookup(source: Source, name: &str) -> Result<(Body, Extra)> {
-    super::check_name(source, name)?;
+    crate::degrade::check_name(source, name)?;
     let found = OPS
         .iter()
         .find(|(n, _, _)| *n == name)
@@ -221,7 +221,7 @@ pub struct Buffers {
     pub workspace: (u64, usize),
 }
 
-/// Degrade the device batch `x` into `out` on `ordinal`'s `stream`, as [`super::apply`] would.
+/// Degrade the device batch `x` into `out` on `ordinal`'s `stream`, as [`crate::degrade::apply`] would.
 pub fn apply(
     call: &Call,
     real: bool,
@@ -309,5 +309,5 @@ pub fn draws(
 
 /// The call seed's stream key of `(source, axis)` under `master_seed` (what [`draws`] takes).
 pub fn stream_seed(source: Source, name: &str, master_seed: i128) -> Result<u64> {
-    super::axis_seed(source, name, master_seed)
+    crate::degrade::axis_seed(source, name, master_seed)
 }

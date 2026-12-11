@@ -2,9 +2,9 @@
 //! device, grid and batch with auto-allocation off, so a transform allocates nothing; each
 //! execution is handed a slice of torch's workspace tensor. The one plan cache of the crate.
 
-use super::super::super::core::error::{Error, Result};
-use super::libs::{self, CUFFT_C2C};
-use super::rt::{Launch, rt};
+use crate::backend::cuda::runtime::libs::{self, CUFFT_C2C};
+use crate::backend::cuda::runtime::rt::{Launch, rt};
+use crate::core::error::{Error, Result};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::{Mutex, OnceLock};

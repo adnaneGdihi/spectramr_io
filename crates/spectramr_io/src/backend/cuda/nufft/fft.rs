@@ -1,9 +1,9 @@
 //! The grid DFT of the CUDA NUFFT on the shared plan cache (`kernels::cuda::plan`): the work
 //! area is a caller-owned slice of a torch workspace, so the transform allocates nothing.
 
-use super::super::super::super::core::error::Result;
-use super::super::super::cuda::plan;
-use super::Launch;
+use crate::backend::cuda::nufft::Launch;
+use crate::backend::cuda::runtime::plan;
+use crate::core::error::Result;
 
 /// Work-area bytes [`fft_grids`] needs for `items` grids of `(k0, k1)` on `ordinal`.
 pub fn work_bytes(

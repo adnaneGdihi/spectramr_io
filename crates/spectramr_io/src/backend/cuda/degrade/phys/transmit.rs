@@ -2,21 +2,21 @@
 //! the κ map built on the device, calibrated over the object support (fixed-order float64
 //! partials), its signal ratio and one multiply pass (`transmit.rs`, `transmit_signal.rs`).
 
-use super::super::super::super::core::error::{Error, Result};
-use super::super::super::super::core::meta::Meta;
-use super::super::super::super::kernels::cuda::rt::Arg;
-use super::super::super::Ctx;
-use super::super::super::chemical::GAMMA_BAR;
-use super::super::super::draws::Kind;
-use super::super::super::grid::{field_axes, mm_axis};
-use super::super::super::inputs::{lifted_map, voxel_mm, voxel_mm_or_none};
-use super::super::super::op::{OpSpec, bind};
-use super::super::super::op_read::retired_repr;
-use super::super::super::transmit::{B1Transmit, C_MM_PER_S, DielectricB1};
-use super::super::super::transmit_signal::Signal;
 use super::maps::{affine, start};
 use super::regions::{Tables, Ws, unit_axes};
 use super::{Dev, Io, Opts, Outcome, Ph, u};
+use crate::backend::cuda::runtime::rt::Arg;
+use crate::core::error::{Error, Result};
+use crate::core::meta::Meta;
+use crate::degrade::Ctx;
+use crate::degrade::chemical::GAMMA_BAR;
+use crate::degrade::draws::Kind;
+use crate::degrade::grid::{field_axes, mm_axis};
+use crate::degrade::inputs::{lifted_map, voxel_mm, voxel_mm_or_none};
+use crate::degrade::op::{OpSpec, bind};
+use crate::degrade::op_read::retired_repr;
+use crate::degrade::transmit::{B1Transmit, C_MM_PER_S, DielectricB1};
+use crate::degrade::transmit_signal::Signal;
 
 /// `Signal::ratio`'s kernel arguments: mode, alpha, sin alpha, e1, norm.
 fn signal_args(s: &Signal) -> [Arg; 5] {

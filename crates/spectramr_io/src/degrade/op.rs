@@ -6,40 +6,40 @@
 use super::super::core::error::Result;
 use super::super::core::meta::Meta;
 use super::super::core::refusal::Refusal;
-pub(super) use super::super::sample::args::{Args, Spec};
+pub(crate) use super::super::sample::args::{Args, Spec};
 use super::domain;
 use super::{Applied, C32, Ctx, Data, DataMut};
 
-pub(super) type Refused<T> = std::result::Result<T, Refusal>;
+pub(crate) type Refused<T> = std::result::Result<T, Refusal>;
 
 /// One degradation's options, read from its call.
-pub(super) trait OpSpec: Sized + Send + Sync + 'static {
+pub(crate) trait OpSpec: Sized + Send + Sync + 'static {
     const SPEC: Spec;
     fn read(a: &Args<'_>) -> Refused<Self>;
 }
 
 /// Run on `_ensure_complex(x)` in place; a real input gets `|y|` back.
-pub(super) trait ComplexRun: Send + Sync {
+pub(crate) trait ComplexRun: Send + Sync {
     fn run(&self, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied>;
 }
 
 /// Run on the magnitude; a complex input gets its phase back.
-pub(super) trait MagRun: Send + Sync {
+pub(crate) trait MagRun: Send + Sync {
     fn run(&self, ctx: &Ctx, buf: &mut [f32]) -> Result<Applied>;
 }
 
 /// Run on `x` in its own dtype, in place.
-pub(super) trait CoreRun: Send + Sync {
+pub(crate) trait CoreRun: Send + Sync {
     fn run(&self, ctx: &Ctx, out: DataMut) -> Result<()>;
 }
 
 /// As [`CoreRun`], reading `x` and writing `out` in one pass (`Identity`: `out = x`).
-pub(super) trait CoreGatherRun: Send + Sync {
+pub(crate) trait CoreGatherRun: Send + Sync {
     fn run(&self, ctx: &Ctx, x: Data, out: DataMut) -> Result<Applied>;
 }
 
 /// As [`ComplexRun`], reading `_ensure_complex(x)` and writing `out`.
-pub(super) trait GatherRun: Send + Sync {
+pub(crate) trait GatherRun: Send + Sync {
     fn run(&self, ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Applied>;
 }
 
@@ -48,7 +48,7 @@ type Bind<T> = fn(&Args<'_>) -> Refused<Box<T>>;
 /// A table kernel whose options are read through `Args` against its spec: the domain it runs in,
 /// its type-erased bind and its spec.
 #[derive(Clone, Copy)]
-pub(super) enum Bound {
+pub(crate) enum Bound {
     Complex(Bind<dyn ComplexRun>, &'static Spec),
     Magnitude(Bind<dyn MagRun>, &'static Spec),
     Core(Bind<dyn CoreRun>, &'static Spec),
@@ -57,7 +57,7 @@ pub(super) enum Bound {
 }
 
 impl Bound {
-    pub(super) fn spec(self) -> &'static Spec {
+    pub(crate) fn spec(self) -> &'static Spec {
         match self {
             Bound::Complex(_, s)
             | Bound::Magnitude(_, s)
@@ -68,7 +68,7 @@ impl Bound {
     }
 
     /// Reads `opts` into the op's struct, then runs it in its domain.
-    pub(super) fn apply(
+    pub(crate) fn apply(
         self,
         ctx: &Ctx,
         opts: &[(String, Meta)],
@@ -100,30 +100,30 @@ impl Bound {
     }
 }
 
-pub(super) fn bind_complex<O: OpSpec + ComplexRun>(a: &Args<'_>) -> Refused<Box<dyn ComplexRun>> {
+pub(crate) fn bind_complex<O: OpSpec + ComplexRun>(a: &Args<'_>) -> Refused<Box<dyn ComplexRun>> {
     Ok(Box::new(O::read(a)?))
 }
 
-pub(super) fn bind_mag<O: OpSpec + MagRun>(a: &Args<'_>) -> Refused<Box<dyn MagRun>> {
+pub(crate) fn bind_mag<O: OpSpec + MagRun>(a: &Args<'_>) -> Refused<Box<dyn MagRun>> {
     Ok(Box::new(O::read(a)?))
 }
 
-pub(super) fn bind_core<O: OpSpec + CoreRun>(a: &Args<'_>) -> Refused<Box<dyn CoreRun>> {
+pub(crate) fn bind_core<O: OpSpec + CoreRun>(a: &Args<'_>) -> Refused<Box<dyn CoreRun>> {
     Ok(Box::new(O::read(a)?))
 }
 
-pub(super) fn bind_core_gather<O: OpSpec + CoreGatherRun>(
+pub(crate) fn bind_core_gather<O: OpSpec + CoreGatherRun>(
     a: &Args<'_>,
 ) -> Refused<Box<dyn CoreGatherRun>> {
     Ok(Box::new(O::read(a)?))
 }
 
-pub(super) fn bind_gather<O: OpSpec + GatherRun>(a: &Args<'_>) -> Refused<Box<dyn GatherRun>> {
+pub(crate) fn bind_gather<O: OpSpec + GatherRun>(a: &Args<'_>) -> Refused<Box<dyn GatherRun>> {
     Ok(Box::new(O::read(a)?))
 }
 
 /// Binds `opts` to `spec`, reads them with `bind` and refuses any given option no read took.
-pub(super) fn bind<T>(
+pub(crate) fn bind<T>(
     spec: &'static Spec,
     opts: &[(String, Meta)],
     bind: fn(&Args<'_>) -> Refused<T>,
@@ -146,7 +146,7 @@ macro_rules! row {
         })
     };
 }
-pub(super) use row;
+pub(crate) use row;
 
 /// `$name`'s options, each checked by the read that takes it.
 macro_rules! spec {
@@ -157,15 +157,15 @@ macro_rules! spec {
         }
     };
 }
-pub(super) use spec;
+pub(crate) use spec;
 
 /// An op `$t` whose options are all numbers with the owner's defaults (one `f64` field each,
 /// named as the option), run in domain `$dom` by `$f(&self, ..)`.
 macro_rules! numbers {
     ($dom:ident $t:ident = $name:literal by $f:path { $( $o:ident = $d:expr ),* $(,)? }) => {
         #[allow(non_snake_case)]
-        pub(super) struct $t {
-            $( pub(super) $o: f64 ),*
+        pub(crate) struct $t {
+            $( pub(crate) $o: f64 ),*
         }
 
         impl super::op::OpSpec for $t {
@@ -179,10 +179,10 @@ macro_rules! numbers {
         super::op::run_as!($dom $t by $f);
     };
 }
-pub(super) use numbers;
+pub(crate) use numbers;
 
 /// A read's value as the op's struct holds it (`&str` owned, everything else as read).
-pub(super) trait Own<T> {
+pub(crate) trait Own<T> {
     fn own(self) -> T;
 }
 
@@ -205,8 +205,8 @@ macro_rules! opts {
         $( $o:ident : $ty:ty = $read:ident ( $( $arg:expr ),* ) ),* $(,)?
     }) => {
         #[allow(non_snake_case)]
-        pub(super) struct $t {
-            $( pub(super) $o: $ty ),*
+        pub(crate) struct $t {
+            $( pub(crate) $o: $ty ),*
         }
 
         impl super::op::OpSpec for $t {
@@ -221,6 +221,6 @@ macro_rules! opts {
         super::op::run_as!($dom $t by $f);
     };
 }
-pub(super) use opts;
+pub(crate) use opts;
 
 pub(super) use super::op_macros::{bound, complex, core_gather, core_op, gather, mag, run_as};

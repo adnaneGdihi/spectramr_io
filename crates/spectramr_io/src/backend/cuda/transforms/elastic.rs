@@ -5,19 +5,19 @@
 //! host's float64 order, so the output is bitwise the host stage's. The default value is each
 //! channel's minimum (`PadValue::Minimum`, a NaN winning), reduced on the device.
 
-use super::super::super::core::error::{Error, Result};
-use super::super::super::core::geometry::Affine;
-use super::super::super::core::meta::Meta;
-use super::super::super::kernels::cuda::rt::Arg;
-use super::super::super::kernels::interp::bspline_field::control_grid;
-use super::super::super::kernels::interp::grid::Maps;
-use super::super::super::kernels::interp::{Interp, interp_of};
-use super::super::super::rng::Stream;
-use super::super::super::sample::itk_grid::grid_of;
-use super::super::stage::warp::{Elastic, RandomElastic, coarse_points};
-use super::super::warp::elastic_coefficients;
-use super::common::{aligned, build_opts, same, u};
-use super::{Call, Dev};
+use crate::backend::cuda::runtime::rt::Arg;
+use crate::backend::cuda::transforms::common::{aligned, build_opts, same, u};
+use crate::backend::cuda::transforms::{Call, Dev};
+use crate::core::error::{Error, Result};
+use crate::core::geometry::Affine;
+use crate::core::meta::Meta;
+use crate::kernels::interp::bspline_field::control_grid;
+use crate::kernels::interp::grid::Maps;
+use crate::kernels::interp::{Interp, interp_of};
+use crate::rng::Stream;
+use crate::sample::itk_grid::grid_of;
+use crate::transforms::stage::warp::{Elastic, RandomElastic, coarse_points};
+use crate::transforms::warp::elastic_coefficients;
 
 /// Doubles per item in the geometry table (`EG` of `stage.cu`).
 const EG: usize = 40;

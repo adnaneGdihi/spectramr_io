@@ -11,16 +11,16 @@ mod maps;
 mod regions;
 mod transmit;
 
-use super::super::super::core::error::Result;
-use super::super::super::core::meta::Meta;
-use super::super::super::kernels::cuda::rt::{Arg, Launch, Module};
-use super::super::Ctx;
 use super::{BLOCK, Dev, Outcome};
+use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
+use crate::core::error::Result;
+use crate::core::meta::Meta;
+use crate::degrade::Ctx;
 
 static PHYS: Module = Module {
     name: "degrade_phys.cu",
     source: concat!(
-        include_str!("../../../kernels/cuda/rng.cu"),
+        include_str!("../../runtime/rng.cu"),
         include_str!("field.cu"),
         include_str!("maps.cu"),
     ),
