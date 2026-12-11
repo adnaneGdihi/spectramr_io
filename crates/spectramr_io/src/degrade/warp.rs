@@ -55,7 +55,7 @@ super::op::numbers!(Complex Pulsatile = "pulsatile_motion" by pulsatile {
 /// then `ifft2c`) takes `Hybrid` and inverts the phase-encode axis alone, since the readout pair
 /// cancels around anything that acts on whole lines.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Space {
+pub(crate) enum Space {
     KSpace,
     Hybrid,
 }
