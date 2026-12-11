@@ -93,16 +93,16 @@ impl<'a> Field<'a> {
                 part.sums.clear();
                 for z in 0..nz {
                     let mut pc = [0f64; 3];
-                    for b in 0..4 {
+                    for (b, &wb) in w1[1].iter().enumerate() {
                         let mut pb = [0f64; 3];
-                        for a in 0..4 {
+                        for (a, &wa) in w1[0].iter().enumerate() {
                             let at = (((start[0] + a) * ny + start[1] + b) * nz + z) * 3;
-                            for (j, v) in pb.iter_mut().enumerate() {
-                                *v += w1[0][a] * self.coef[at + j];
+                            for (v, &c) in pb.iter_mut().zip(&self.coef[at..at + 3]) {
+                                *v += wa * c;
                             }
                         }
-                        for j in 0..3 {
-                            pc[j] += w1[1][b] * pb[j];
+                        for (p, v) in pc.iter_mut().zip(pb) {
+                            *p += wb * v;
                         }
                     }
                     part.sums.push(pc);
@@ -110,10 +110,9 @@ impl<'a> Field<'a> {
                 part.key = Some(key);
             }
             let mut out = [0f64; 3];
-            for c in 0..4 {
-                let pc = part.sums[start[2] + c];
-                for j in 0..3 {
-                    out[j] += w1[2][c] * pc[j];
+            for (&wc, pc) in w1[2].iter().zip(&part.sums[start[2]..start[2] + 4]) {
+                for (o, v) in out.iter_mut().zip(pc) {
+                    *o += wc * v;
                 }
             }
             out
