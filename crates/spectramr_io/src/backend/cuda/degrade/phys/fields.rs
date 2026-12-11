@@ -1,6 +1,7 @@
 //! The twin's field stages on the device: each [`Field`] the host plan builds
 //! (`degrade::twin_steps`) run by its op's device body on the chain's complex buffers.
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::runtime::rt::Launch;
 use crate::core::error::Result;
 use crate::degrade::Ctx;
@@ -11,7 +12,11 @@ use super::{Dev, Io, Outcome, b0, chem, geo, magic};
 
 /// The largest extra region any field stage takes at `call`'s shape (no stage reads options to
 /// size it).
-pub(in crate::backend::cuda::degrade) fn extra(call: &Call, l: &Launch, ord: i32) -> Result<usize> {
+pub(in crate::backend::cuda::degrade) fn extra(
+    call: &Call,
+    l: &Launch,
+    ws: &WsCtx,
+) -> Result<usize> {
     let mut most = 0;
     for f in [
         geo::extra,
@@ -20,7 +25,7 @@ pub(in crate::backend::cuda::degrade) fn extra(call: &Call, l: &Launch, ord: i32
         b0::bias_extra,
         chem::extra,
     ] {
-        most = most.max(f(call, &[], l, ord)?);
+        most = most.max(f(call, &[], l, ws)?);
     }
     Ok(most)
 }

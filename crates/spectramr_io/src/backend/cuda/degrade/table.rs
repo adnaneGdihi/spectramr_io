@@ -1,6 +1,7 @@
 //! The device stage's op tables: which `(source, axis)` has a device body, of which kind, and
 //! the workspace its `extra` region needs; a host-known op without one is refused by name.
 
+use super::WsCtx;
 use super::{
     Dev, Outcome, cs, fold, kart, kline, knoise, kplan, kpose, krf, noise, offres, ops, phys,
     rigid, sense, twin,
@@ -26,9 +27,9 @@ pub(super) enum Body {
     Twin(Chain),
 }
 /// The workspace bytes an op needs past the shared [`Layout`] (its `extra` region).
-pub(super) type Extra = fn(&Call, &[(String, Meta)], &Launch, i32) -> Result<usize>;
+pub(super) type Extra = fn(&Call, &[(String, Meta)], &Launch, &WsCtx) -> Result<usize>;
 
-pub(super) fn no_extra(_: &Call, _: &[(String, Meta)], _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn no_extra(_: &Call, _: &[(String, Meta)], _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(0)
 }
 

@@ -3,6 +3,7 @@
 //! the hybrid `(ky, x)` space, from `gradient_delay_c`; the phase-encode transform runs on the
 //! transposed planes, so cuFFT sees contiguous columns).
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::degrade::kart::{Opts, rms, u};
 use crate::backend::cuda::degrade::kplan::native_only;
 use crate::backend::cuda::degrade::{Call, Dev, Outcome};
@@ -66,7 +67,8 @@ pub(super) fn emi_burst(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) 
 }
 
 /// The column transforms' work area (`B C W` transforms of length `H`).
-pub(super) fn gdelay_extra(call: &Call, _: Opts, l: &Launch, ord: i32) -> Result<usize> {
+pub(super) fn gdelay_extra(call: &Call, _: Opts, l: &Launch, ws: &WsCtx) -> Result<usize> {
+    let ord = ws.ordinal;
     let [b, c, h, w] = call.shape;
     plan::work_bytes_n(l, ord, &[h], b * c * w)
 }

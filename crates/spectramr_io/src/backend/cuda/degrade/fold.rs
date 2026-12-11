@@ -3,6 +3,7 @@
 //! nothing returns to the host. Workspace: the transposed `3 H` planes, the column transforms'
 //! work area, the float64 profiles and the per-sample support.
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::degrade::kart::{Opts, u};
 use crate::backend::cuda::degrade::{Call, Dev};
 use crate::backend::cuda::runtime::plan;
@@ -23,7 +24,8 @@ fn regions([b, c, h, w]: [usize; 4], l: &Launch, ord: i32) -> Result<[usize; 4]>
     Ok([up(24 * b * c * h * w), up(work), up(8 * b * h), up(12 * b)])
 }
 
-pub(super) fn extra(call: &Call, _: Opts, l: &Launch, ord: i32) -> Result<usize> {
+pub(super) fn extra(call: &Call, _: Opts, l: &Launch, ws: &WsCtx) -> Result<usize> {
+    let ord = ws.ordinal;
     Ok(regions(call.shape, l, ord)?.iter().sum())
 }
 

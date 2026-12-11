@@ -77,6 +77,52 @@ impl Inputs {
     }
 }
 
+/// What sizing may read of an input: its name, shape and kind, never its values.
+#[derive(Clone, Debug)]
+pub struct InputShape {
+    pub name: String,
+    pub shape: Vec<usize>,
+    /// `None`: stated absent.
+    pub complex: Option<bool>,
+}
+
+/// The [`InputShape`] of each input of one call.
+#[derive(Clone, Debug, Default)]
+pub struct InputShapes(Vec<InputShape>);
+
+impl InputShapes {
+    pub fn new(given: Vec<InputShape>) -> Self {
+        Self(given)
+    }
+
+    /// The input `name` unless absent or given as `None`.
+    pub fn get(&self, name: &str) -> Option<&InputShape> {
+        self.0
+            .iter()
+            .find(|a| a.name == name && a.complex.is_some())
+    }
+}
+
+impl From<&Inputs> for InputShapes {
+    fn from(inputs: &Inputs) -> Self {
+        Self(
+            inputs
+                .0
+                .iter()
+                .map(|a| InputShape {
+                    name: a.name.clone(),
+                    shape: a.shape.clone(),
+                    complex: match a.values {
+                        Values::Real(_) => Some(false),
+                        Values::Complex(_) => Some(true),
+                        Values::None => None,
+                    },
+                })
+                .collect(),
+        )
+    }
+}
+
 impl Input {
     pub fn real(&self) -> Result<&[f64]> {
         match &self.values {

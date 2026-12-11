@@ -1,5 +1,6 @@
 //! D6 `rigid_motion` on the device, and the measured route of its rotation path's column DFT.
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::degrade::ops::u;
 use crate::backend::cuda::degrade::{Call, Dev, Outcome};
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
@@ -70,8 +71,8 @@ fn row_fft(dev: &Dev, buf: u64) -> Result<()> {
     plan::fftn(&dev.l, dev.ordinal, &[w], b * c * h, (buf, buf), ws, false)
 }
 
-pub(super) fn rigid_extra(call: &Call, _: Opts, l: &Launch, ord: i32) -> Result<usize> {
-    Ok(region(call.shape, l, ord).3)
+pub(super) fn rigid_extra(call: &Call, _: Opts, l: &Launch, ws: &WsCtx) -> Result<usize> {
+    Ok(region(call.shape, l, ws.ordinal).3)
 }
 
 /// D6 `rigid_motion`: with rotation, each run of lines' column DFT from its own pose by the

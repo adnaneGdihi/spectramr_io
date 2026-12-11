@@ -5,6 +5,7 @@
 //! in the input's phase for a complex input. Extra workspace: one key per element and the
 //! selection's buffers.
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::{Error, Result};
 use crate::degrade::draws::Kind;
@@ -28,7 +29,7 @@ fn regions(shape: [usize; 4], extra: usize) -> (usize, usize, usize, Levels, usi
     (keys, nan, sigma, lv, bytes)
 }
 
-pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(regions(call.shape, 0).4)
 }
 

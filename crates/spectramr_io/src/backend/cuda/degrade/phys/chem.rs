@@ -4,6 +4,7 @@
 //! image (`x (1 - f)` into `out`, `x f` into the stage's scratch), takes the fat part through
 //! k-space with the ramp and adds it back. Extra workspace: the broadcast map (`4 B C H W`).
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::Result;
 use crate::degrade::chemical::{ChemicalShift, chemical_setup, water_fat};
@@ -15,7 +16,7 @@ use crate::degrade::{Call, Ctx};
 use super::super::kplan;
 use super::{Dev, Opts, Outcome, Ph, u};
 
-pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(4 * call.shape.iter().product::<usize>())
 }
 

@@ -5,6 +5,7 @@
 //! input is the lifted op's magnitude. Extra workspace: the field (`8 B H W`), the tap tables,
 //! the normals and the peaks.
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::{Error, Result};
 use crate::degrade::dipole::{SusSetup, Susceptibility, dipole, susceptibility_setup};
@@ -35,7 +36,7 @@ fn regions([b, _, h, w]: [usize; 4]) -> [usize; 5] {
     [r[0], r[1], r[2], r[3], at]
 }
 
-pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(regions(call.shape)[4])
 }
 

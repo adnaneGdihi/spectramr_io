@@ -4,6 +4,7 @@
 //! lifted complex batch: the vessel part through the stage's FFT pair with one real factor per
 //! line, added to `x`. D38 multiplies by the gain in the input's dtype.
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::Result;
 use crate::degrade::draws::Src;
@@ -14,7 +15,7 @@ use crate::degrade::{Call, Ctx};
 use super::{Dev, Io, Opts, Outcome, Ph, u};
 
 /// The draws (`11 B`) then room for a broadcast map (`B C H W`).
-pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(256 + 4 * 11 * call.shape[0] + 4 * call.shape.iter().product::<usize>())
 }
 

@@ -5,6 +5,7 @@
 //! (`levels::select_levels`, bitwise the host's torch rule), its support the object support,
 //! its two fields the device smooth field.
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::Result;
 use crate::degrade::op::{OpSpec, bind};
@@ -23,7 +24,7 @@ fn inv_ws(shape: [usize; 4]) -> Ws {
     Ws::with_aux(shape, 0, 8 * n + 256)
 }
 
-pub(super) fn inversion_extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn inversion_extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(inv_ws(call.shape).bytes)
 }
 
@@ -69,7 +70,7 @@ fn fat_ws(shape: [usize; 4]) -> (Ws, Levels, usize) {
     (Ws::with_aux(shape, b, keys + 8 * n), lv, keys)
 }
 
-pub(super) fn fat_sat_extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn fat_sat_extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(fat_ws(call.shape).0.bytes)
 }
 

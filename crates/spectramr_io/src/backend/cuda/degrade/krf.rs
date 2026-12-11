@@ -1,6 +1,7 @@
 //! RF interference on device batches (`kart.cu`): D15 `spike` and the readout tones of D32 `emi`
 //! (and the twin's `rf_zipper`), from the host plans `spike_p` and `emi_plan` / `zipper_plan`.
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::degrade::kart::{Opts, rms, u, uniform};
 use crate::backend::cuda::degrade::{Call, Dev, Outcome};
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
@@ -10,7 +11,7 @@ use crate::degrade::draws::Kind;
 use crate::degrade::interference::{self as itf, Emi, SpikeNoise, Tones};
 use crate::degrade::op::{OpSpec, bind};
 /// The hit flags of D15 (`B` u32 past the shared layout).
-pub(super) fn spike_extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn spike_extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(4 * call.shape[0])
 }
 
@@ -79,7 +80,7 @@ pub(super) fn spike_with(
 }
 
 /// The tone weights of [`tones`]: `B C H J` complex past the shared layout.
-pub(super) fn emi_extra(call: &Call, opts: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn emi_extra(call: &Call, opts: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     let o = bind(&Emi::SPEC, opts, Emi::read)?;
     let [b, c, h, _] = call.shape;
     let j = if o.n_tones.fract() == 0.0 && o.n_tones >= 1.0 {
