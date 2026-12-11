@@ -54,14 +54,10 @@ extern "C" __global__ void st_window(float2* y, const float* m, u32 h, u32 w, u6
 }
 
 // torch's 2-D bilinear grid_sample, zeros padding, align_corners false, of the rotation grid
-// (grid_sample_rows.rs `Taps2`): sample s rendered in pose `pose` into FFT order.
+// (grid_sample_rows.rs `Taps2`) at FFT-order position (iy, ix) of sample s in pose `pose`.
 // tab: bx[w], by[h], kx[w], ky[h], cs[B * np * 2], d[B * per].
-extern "C" __global__ void st_rigid_render(const float2* x, float2* z, const float* tab,
-                                           u32 nb, u32 c, u32 h, u32 w, u32 np, u32 pose) {
-    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    u64 hw = (u64)h * w;
-    if (i >= (u64)nb * hw) return;
-    u32 s = (u32)(i / hw), r = (u32)(i % hw), iy = r / w, ix = r % w;
+__device__ __forceinline__ float2 rigid_px(const float2* src, const float* tab, u32 s, u32 np,
+                                           u32 pose, u32 h, u32 w, u32 iy, u32 ix) {
     u32 y = ush(iy, h), xo = ush(ix, w);
     const float* bx = tab;
     const float* by = tab + w;
@@ -73,11 +69,9 @@ extern "C" __global__ void st_rigid_render(const float2* x, float2* z, const flo
     float fy = __fmaf_rn(__fadd_rn(gy, 1.0f), (float)h / 2.0f, -0.5f);
     float xw = floorf(fx), yn = floorf(fy);
     float we = __fsub_rn(fx, xw), ns = __fsub_rn(fy, yn);
-    u64 base = (u64)s * c * hw;
     if (isnan(we) || isnan(ns)) {
         float v = isnan(we) ? we : ns;
-        for (u32 ch = 0; ch < c; ++ch) z[base + ch * hw + r] = make_float2(v, v);
-        return;
+        return make_float2(v, v);
     }
     float e = __fsub_rn(1.0f, we), so = __fsub_rn(1.0f, ns);
     long long ixw = (long long)xw, iyn = (long long)yn;
@@ -85,17 +79,74 @@ extern "C" __global__ void st_rigid_render(const float2* x, float2* z, const flo
     bool vn = iyn >= 0 && iyn < h, vs = iyn + 1 >= 0 && iyn + 1 < h;
     float w0 = __fmul_rn(so, e), w1 = __fmul_rn(so, we), w2 = __fmul_rn(ns, e), w3 = __fmul_rn(ns, we);
     long long o0 = iyn * w + ixw;
-    for (u32 ch = 0; ch < c; ++ch) {
-        const float2* src = x + base + ch * hw;
-        float2 t0 = vw && vn ? src[o0] : make_float2(0.0f, 0.0f);
-        float2 t1 = ve && vn ? src[o0 + 1] : make_float2(0.0f, 0.0f);
-        float2 t2 = vw && vs ? src[o0 + w] : make_float2(0.0f, 0.0f);
-        float2 t3 = ve && vs ? src[o0 + w + 1] : make_float2(0.0f, 0.0f);
-        float re = __fmaf_rn(t1.x, w1, __fmul_rn(t0.x, w0));
-        re = __fmaf_rn(t3.x, w3, __fmaf_rn(t2.x, w2, re));
-        float im = __fmaf_rn(t1.y, w1, __fmul_rn(t0.y, w0));
-        im = __fmaf_rn(t3.y, w3, __fmaf_rn(t2.y, w2, im));
-        z[base + ch * hw + r] = make_float2(re, im);
+    float2 t0 = vw && vn ? src[o0] : make_float2(0.0f, 0.0f);
+    float2 t1 = ve && vn ? src[o0 + 1] : make_float2(0.0f, 0.0f);
+    float2 t2 = vw && vs ? src[o0 + w] : make_float2(0.0f, 0.0f);
+    float2 t3 = ve && vs ? src[o0 + w + 1] : make_float2(0.0f, 0.0f);
+    float re = __fmaf_rn(t1.x, w1, __fmul_rn(t0.x, w0));
+    re = __fmaf_rn(t3.x, w3, __fmaf_rn(t2.x, w2, re));
+    float im = __fmaf_rn(t1.y, w1, __fmul_rn(t0.y, w0));
+    im = __fmaf_rn(t3.y, w3, __fmaf_rn(t2.y, w2, im));
+    return make_float2(re, im);
+}
+
+// The rotation path's column DFT with each pose rendered on the fly, never stored: for a run
+// (r0, r1, pose) of lines, t[iy][ix] = sum_y z[y][ix] tw[iy y mod h], z the pose's rendering in
+// FFT order and iy = sh(ky) for ky in [r0, r1). One row FFT then completes every line's 2-D DFT
+// from its own pose, so a pose costs 1/np of a column transform instead of a full 2-D one.
+// Block: RC_T columns of one plane (x) by one run (y); thread: RK rows by 2 columns.
+#define RC_T 32
+#define RY 16
+#define RK 5
+#define RKG 8
+__device__ __forceinline__ float2 cfma(float2 z, float2 t, float2 a) {
+    return make_float2(fmaf(z.x, t.x, fmaf(-z.y, t.y, a.x)), fmaf(z.x, t.y, fmaf(z.y, t.x, a.y)));
+}
+extern "C" __global__ void st_rigid_cols(const float2* x, float2* t, const float* tab,
+                                         const float2* tw, const float* runs, u32 c, u32 h,
+                                         u32 w, u32 np) {
+    __shared__ float2 zs[RY][RC_T];
+    __shared__ float2 ws[RKG * RK][RY];
+    u32 tiles = (w + RC_T - 1) / RC_T;
+    u32 plane = blockIdx.x / tiles, x0 = (blockIdx.x % tiles) * RC_T, s = plane / c;
+    const float* run = runs + 3 * blockIdx.y;
+    u32 r0 = (u32)run[0], r1 = (u32)run[1], pose = (u32)run[2];
+    const float2* src = x + (u64)plane * h * w;
+    u32 cg = threadIdx.x % 16, kg = threadIdx.x / 16;
+    for (u32 k0 = r0; k0 < r1; k0 += RKG * RK) {
+        float2 acc[RK][2];
+        for (u32 i = 0; i < RK; ++i) acc[i][0] = acc[i][1] = make_float2(0.0f, 0.0f);
+        for (u32 y0 = 0; y0 < h; y0 += RY) {
+            __syncthreads();
+            for (u32 q = threadIdx.x; q < RY * RC_T; q += blockDim.x) {
+                u32 y = y0 + q / RC_T, xc = x0 + q % RC_T;
+                zs[q / RC_T][q % RC_T] = y < h && xc < w
+                    ? rigid_px(src, tab, s, np, pose, h, w, y, xc) : make_float2(0.0f, 0.0f);
+            }
+            for (u32 q = threadIdx.x; q < RKG * RK * RY; q += blockDim.x) {
+                u32 ky = k0 + q / RY, y = y0 + q % RY;
+                ws[q / RY][q % RY] = ky < r1 && y < h
+                    ? tw[(u64)sh(ky, h) * y % h] : make_float2(0.0f, 0.0f);
+            }
+            __syncthreads();
+            u32 ny = h - y0 < RY ? h - y0 : RY;
+            for (u32 yy = 0; yy < ny; ++yy) {
+                float2 z0 = zs[yy][cg], z1 = zs[yy][cg + 16];
+#pragma unroll
+                for (u32 i = 0; i < RK; ++i) {
+                    float2 tv = ws[kg + RKG * i][yy];
+                    acc[i][0] = cfma(z0, tv, acc[i][0]);
+                    acc[i][1] = cfma(z1, tv, acc[i][1]);
+                }
+            }
+        }
+        for (u32 i = 0; i < RK; ++i) {
+            u32 ky = k0 + kg + RKG * i;
+            if (ky >= r1) continue;
+            u64 row = ((u64)plane * h + sh(ky, h)) * w;
+            if (x0 + cg < w) t[row + x0 + cg] = acc[i][0];
+            if (x0 + cg + 16 < w) t[row + x0 + cg + 16] = acc[i][1];
+        }
     }
 }
 

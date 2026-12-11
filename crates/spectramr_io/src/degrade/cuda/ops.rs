@@ -3,7 +3,8 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::meta::Meta;
-use super::super::super::kernels::cuda::rt::Arg;
+use super::super::super::kernels::cuda::plan;
+use super::super::super::kernels::cuda::rt::{Arg, Launch};
 use super::super::coils::{CorrPlan, CorrelatedCoilNoise, corr_plan};
 use super::super::draws::Kind;
 use super::super::factor::Window;
@@ -12,7 +13,7 @@ use super::super::op::{OpSpec, bind};
 use super::super::warp::{RigidMotion, RigidPlan, affine_base, rigid_plan};
 use super::super::windows::{self as win, Apodization, Gibbs, SlicePve, T2star, ZeroFill};
 use super::super::{Applied, Ctx};
-use super::{Dev, Outcome, RBLK};
+use super::{Call, Dev, Outcome, RBLK};
 
 type Opts<'a> = &'a [(String, Meta)];
 
@@ -20,8 +21,15 @@ fn u(v: usize) -> Arg {
     Arg::U(v as u32)
 }
 
-/// D6 `rigid_motion`: each used pose rendered for the whole batch (`st_rigid_render`, into FFT
-/// order), one batched FFT, its lines gathered with their translation ramp; then the inverse.
+/// Work area of the rotation path's row FFT (`b c h` transforms of length `w`).
+pub(super) fn rigid_extra(call: &Call, _: Opts, l: &Launch, ord: i32) -> Result<usize> {
+    let [b, c, h, w] = call.shape;
+    Ok(plan::work_bytes_n(l, ord, &[w], b * c * h).unwrap_or(0))
+}
+
+/// D6 `rigid_motion`: with rotation, `st_rigid_cols` takes each run of lines' column DFT from
+/// its pose rendered on the fly, and one row FFT completes them; without, one 2-D FFT. The
+/// lines are then gathered with their translation ramp, and the inverse runs in place.
 pub(super) fn rigid(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) -> Result<Outcome> {
     let o = bind(&RigidMotion::SPEC, opts, RigidMotion::read)?;
     let Some(RigidPlan {
@@ -48,6 +56,25 @@ pub(super) fn rigid(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) -> R
         }
     }
     tab.extend(&d);
+    let mut runs = Vec::new();
+    if rotate {
+        // `lines` is non-decreasing, so each pose owns one run of lines.
+        let mut r0 = 0;
+        while r0 < h {
+            let p = lines[r0];
+            let r1 = r0 + lines[r0..].iter().take_while(|&&q| q == p).count();
+            runs.extend([r0 as f32, r1 as f32, p as f32]);
+            r0 = r1;
+        }
+    }
+    tab.resize(tab.len().next_multiple_of(2), 0.0);
+    let tw_at = tab.len();
+    for j in 0..h {
+        let a = std::f64::consts::TAU * j as f64 / h as f64;
+        tab.extend([a.cos() as f32, -a.sin() as f32]);
+    }
+    let runs_at = tab.len();
+    tab.extend(&runs);
     let t = dev.table(&tab)?;
     let buf = dev.at(dev.lay.buf);
     // Both orthonormal scales fold into the gather; the inverse then runs in place on `out`.
@@ -72,31 +99,32 @@ pub(super) fn rigid(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) -> R
         dev.run("st_rigid_gather", b * c * (r1 - r0) * w, &mut a)
     };
     if rotate {
-        // `lines` is non-decreasing, so each pose owns one run of lines.
-        let mut r0 = 0;
-        while r0 < h {
-            let p = lines[r0];
-            let r1 = r0 + lines[r0..].iter().take_while(|&&q| q == p).count();
-            let mut a = [
-                Arg::P(x),
-                Arg::P(buf),
-                Arg::P(t),
-                u(b),
-                u(c),
-                u(h),
-                u(w),
-                u(np),
-                u(p),
-            ];
-            dev.run("st_rigid_render", b * h * w, &mut a)?;
-            dev.fft(buf, buf, false)?;
-            gather(r0, r1)?;
-            r0 = r1;
-        }
+        let tiles = w.div_ceil(32);
+        let mut a = [
+            Arg::P(x),
+            Arg::P(buf),
+            Arg::P(t),
+            Arg::P(t + 4 * tw_at as u64),
+            Arg::P(t + 4 * runs_at as u64),
+            u(c),
+            u(h),
+            u(w),
+            u(np),
+        ];
+        let grid = u32::try_from(b * c * tiles)
+            .map_err(|_| Error::Unsupported(format!("{} column tiles", b * c * tiles)))?;
+        dev.l.run(
+            "st_rigid_cols",
+            (grid, (runs.len() / 3) as u32),
+            128,
+            &mut a,
+        )?;
+        let ws = (dev.at(dev.lay.extra), dev.lay.extra_bytes);
+        plan::fftn(&dev.l, dev.ordinal, &[w], b * c * h, (buf, buf), ws, false)?;
     } else {
         dev.fft(x, buf, false)?;
-        gather(0, h)?;
     }
+    gather(0, h)?;
     dev.fft(out, out, true)?;
     Ok(Outcome::Written)
 }

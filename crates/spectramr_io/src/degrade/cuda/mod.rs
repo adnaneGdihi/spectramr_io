@@ -42,7 +42,7 @@ static MODULE: Module = Module {
         "st_lift",
         "st_abs",
         "st_window",
-        "st_rigid_render",
+        "st_rigid_cols",
         "st_rigid_gather",
         "st_draws",
         "st_sumsq",
@@ -97,7 +97,7 @@ fn no_extra(_: &Call, _: &[(String, Meta)], _: &Launch, _: i32) -> Result<usize>
 
 /// The registry ops the device stage runs.
 const OPS: [(&str, Run, Extra); 9] = [
-    ("rigid_motion", ops::rigid, no_extra),
+    ("rigid_motion", ops::rigid, ops::rigid_extra),
     ("correlated_coil_noise", ops::corr, no_extra),
     ("gibbs", ops::gibbs, no_extra),
     ("recon_apodization", ops::apodization, no_extra),
