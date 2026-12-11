@@ -148,3 +148,23 @@ fn a_new_listing_stamp_is_a_new_key() {
     let fresh = memo(MemoKey::DicomSeries(p, 2), 8, || Ok(2u8)).unwrap();
     assert_eq!(*fresh, 2);
 }
+
+#[test]
+fn a_memo_of_a_source_changed_within_the_racy_window_is_not_kept() {
+    use super::read_cache::{FileId, is_racy};
+    let dir = std::env::temp_dir().join(format!("memo-racy-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let id = FileId::stat(&dir).unwrap();
+    assert!(is_racy(&id), "a directory made just now is racy");
+    let before = memo_stats().0.racy;
+    for k in [MemoKey::DicomSeries(dir.clone(), 1), MemoKey::GzIndex(id)] {
+        assert_eq!(
+            *memo(k.clone(), 8, || Ok(5u8)).unwrap(),
+            5,
+            "the value is still returned"
+        );
+        assert!(memo_get::<u8>(&k).is_none(), "and not kept");
+    }
+    assert_eq!(memo_stats().0.racy, before + 2);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

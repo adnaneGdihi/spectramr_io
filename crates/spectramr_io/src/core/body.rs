@@ -180,7 +180,9 @@ impl Body {
                 raw_len,
             };
             let key = BlockKey::Body(FileId::of(&file)?, key);
-            let block = read_cache::decoded(key, || {
+            let (fd, at) = (std::os::fd::AsRawFd::as_raw_fd(&file), stored.start);
+            let fp = move || read_cache::fingerprint_fd(fd, at, packed);
+            let block = read_cache::decoded(key, &fp, || {
                 let mut all = vec![0u8; raw_len as usize];
                 inflate(&mut file, &stored, packed, 0, &mut all, false)?;
                 Ok(all)

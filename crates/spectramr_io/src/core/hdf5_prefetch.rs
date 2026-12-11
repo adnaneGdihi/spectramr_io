@@ -134,6 +134,8 @@ pub(super) struct Ahead<'a> {
     pub entries: &'a HashMap<Vec<u64>, ChunkEntry>,
     pub dims: &'a [u64],
     pub sel: (&'a [u64], &'a [u64]),
+    /// Off: every chunk is decoded when the walk reaches it.
+    pub enabled: bool,
     pub grid: (&'a [u64], &'a [u64]),
     pub chunk_bytes: usize,
     held: HashMap<u64, Vec<u8>>,
@@ -159,6 +161,7 @@ impl<'a> Ahead<'a> {
             entries,
             dims,
             sel,
+            enabled: true,
             grid,
             chunk_bytes,
             held,
@@ -167,7 +170,8 @@ impl<'a> Ahead<'a> {
 
     /// Chunk `c`'s decoded bytes (entry `e`), from the window or decoded now.
     pub fn take(&mut self, c: &[u64], e: &ChunkEntry, mut buf: Vec<u8>) -> Result<Vec<u8>> {
-        if !self.held.contains_key(&e.address)
+        if self.enabled
+            && !self.held.contains_key(&e.address)
             && !self.plan.filters.is_empty()
             && scoped_par::threads()? > 1
         {

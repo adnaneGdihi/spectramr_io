@@ -133,13 +133,14 @@ pub fn read_input(path: &Path, sel: Select) -> Result<Input> {
     let budget = read_cache::budget_for(&key);
     if budget > 0 {
         read_cache::note_path(path, id);
-        if let Some(block) = read_cache::lookup(&key) {
+        let fp = || read_cache::fingerprint(&file, 0, id.size);
+        if let Some(block) = read_cache::lookup(&key, &fp) {
             return Ok(Input::Inflated(block));
         }
         // A stream the budget cannot hold would be inflated whole on every read and dropped.
         let end = gz_end(&file, Select::All)?;
         if end as u64 <= budget {
-            match read_cache::decoded(key, || inflate_all(&file, end)) {
+            match read_cache::decoded(key, &fp, || inflate_all(&file, end)) {
                 Ok(block) => return Ok(Input::Inflated(block)),
                 // By default a stream that fails whole is read as uncached, which raises or not.
                 Err(_) if !configured => {}

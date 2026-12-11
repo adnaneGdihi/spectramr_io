@@ -177,6 +177,9 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
                 (&first, &last),
                 chunk_bytes,
             );
+            // A racy file's blocks are fingerprinted per chunk before decoding; decoding ahead
+            // would cache bytes read before their fingerprint.
+            ahead.enabled = !read_cache::is_racy(&id);
             for c in grid(&first, &last) {
                 let ChunkBox {
                     origin,
@@ -211,7 +214,8 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
                         // selection reuses the rest of it. One used whole decodes as uncached.
                         let blk = match key(e.address) {
                             Some(k) if ext != *dims => {
-                                Some(sized(read_cache::decoded(k, || {
+                                let fp = || read_cache::fingerprint(file, e.address, e.size);
+                                Some(sized(read_cache::decoded(k, &fp, || {
                                     ahead.take(&c, e, try_zeroed(chunk_bytes, "an HDF5 chunk")?)
                                 })?)?)
                             }

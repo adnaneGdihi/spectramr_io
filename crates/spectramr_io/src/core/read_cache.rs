@@ -21,7 +21,9 @@
 //! MetaImage/NRRD body truncated after the selected plane raises cached, where uncached returns it.
 
 use super::error::{Error, Result};
+pub use super::read_cache_blocks::{decoded, lookup};
 pub use super::read_cache_memo::{DEFAULT_MEMO_BUDGET, MemoKey, MemoStats};
+pub use super::read_cache_racy::{Fingerprint, RACY_NS, fingerprint, fingerprint_fd, is_racy};
 use super::read_cache_store::Inner;
 pub use super::read_cache_store::{Block, BlockKey, BodyKey, FileId, Handle, Stats};
 use std::any::Any;
@@ -59,7 +61,7 @@ extern "C" fn child() {
 }
 
 /// The state of this process, emptied first when it was inherited across a fork.
-fn with<R>(f: impl FnOnce(&mut Inner) -> R) -> R {
+pub(super) fn with<R>(f: impl FnOnce(&mut Inner) -> R) -> R {
     ATFORK.call_once(|| {
         // SAFETY: the handlers only lock, clear and unlock `STATE`; registering them has no
         // other precondition. A failed registration leaves the pid check below as the guard.
@@ -135,16 +137,32 @@ pub fn memo<T: Any + Send + Sync>(
     {
         return typed(m);
     }
+    // Taken before the build: a source changed within the racy window may differ from its key.
+    let fresh_src = budget > 0 && memo_source_is_racy(&key);
     let fresh: Arc<dyn Any + Send + Sync> = Arc::new(build()?);
     if budget == 0 {
         return typed(fresh);
     }
     let kept = with(|i| {
         i.memos.stats.misses += 1;
+        if fresh_src {
+            i.memos.stats.racy += 1;
+            return fresh;
+        }
         let t = i.next();
         i.memos.put(key, fresh, cost_bytes as u64, t, budget)
     });
     typed(kept)
+}
+
+/// Whether the file or directory a memo is derived from changed within the racy window, so that
+/// its key cannot tell a same-tick change apart and the value is not kept. A directory that cannot
+/// be stat'ed is judged by the caller's stamp alone.
+fn memo_source_is_racy(key: &MemoKey) -> bool {
+    match key {
+        MemoKey::GzIndex(id) => is_racy(id),
+        MemoKey::DicomSeries(dir, _) => FileId::stat(dir).is_ok_and(|id| is_racy(&id)),
+    }
 }
 
 /// The kept memo of `key`, counted as a hit, or `None` (counted as a miss) when absent, of another
@@ -203,43 +221,6 @@ pub fn budget_for(key: &BlockKey) -> u64 {
     match key {
         BlockKey::H5Chunk(..) | BlockKey::Inflated(_) => chunk_budget(),
         BlockKey::Body(..) => budget(),
-    }
-}
-
-/// A cached block, counted as a hit; `None` when absent or the cache is off for `key`.
-pub fn lookup(key: &BlockKey) -> Option<Block> {
-    if budget_for(key) == 0 {
-        return None;
-    }
-    with(|i| {
-        let b = i.touch(key)?;
-        i.stats.hits += 1;
-        Some(b)
-    })
-}
-
-/// The block for `key` after a lookup missed: decoded outside the lock, then counted as a miss
-/// and kept within the budget under one lock.
-fn fill(key: BlockKey, decode: impl FnOnce() -> Result<Vec<u8>>) -> Result<Block> {
-    let budget = budget_for(&key);
-    let b = decode().map(Arc::new);
-    if budget > 0 {
-        with(|i| {
-            i.stats.misses += 1;
-            if let Ok(b) = &b {
-                i.insert(key, b.clone(), budget);
-            }
-        });
-    }
-    b
-}
-
-/// The block for `key`: cached, or decoded outside the lock and kept within the budget. Only a
-/// block the caller will read again belongs here (a chunk used partly, a whole gzip stream).
-pub fn decoded(key: BlockKey, decode: impl FnOnce() -> Result<Vec<u8>>) -> Result<Block> {
-    match lookup(&key) {
-        Some(b) => Ok(b),
-        None => fill(key, decode),
     }
 }
 

@@ -8,7 +8,8 @@
 //!   built, returned and not kept (`oversize`). Eviction: least recently used.
 //! - Staleness is the value's own business: a memo is kept until evicted, invalidated through its
 //!   file (`invalidate`, `note_path`) or the process forks; a value that can go stale carries the
-//!   fingerprint it checks.
+//!   fingerprint it checks. A value whose source changed within the racy window
+//!   (`read_cache::is_racy`) is built and not kept, since its key cannot see a same-tick change.
 
 use super::read_cache_store::FileId;
 use std::any::Any;
@@ -48,6 +49,8 @@ pub struct MemoStats {
     pub inserts: u64,
     pub evictions: u64,
     pub oversize: u64,
+    /// Values built from a source changed within the racy window, returned and not kept.
+    pub racy: u64,
 }
 
 #[derive(Default)]
