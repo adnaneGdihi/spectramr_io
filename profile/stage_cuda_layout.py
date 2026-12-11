@@ -18,6 +18,7 @@ C = 8
 
 
 def _stage(name, o):
+    from spectramr_io import plane_stage_apply
     from spectramr.data.plane.transform import NativeStage, Transform
 
     class Shell(NativeStage, Transform):
@@ -26,6 +27,8 @@ def _stage(name, o):
         def _plane_options(self):
             return dict(o)
 
+    if name == "FixedScale":  # a dataset-level stage: built from the options it is handed
+        return lambda s: plane_stage_apply(Shell(), s, overrides=dict(o))
     return Shell()
 
 
