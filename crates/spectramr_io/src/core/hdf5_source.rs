@@ -120,6 +120,13 @@ fn boxed(sel: &Selector, shape: &[u64]) -> Result<(Vec<Dim>, Vec<usize>)> {
     Ok((boxes, out_shape(&dims)))
 }
 
+impl Hdf5Source {
+    /// The open file, the dataset plan and the box, for a caller that hints rather than reads.
+    pub(super) fn parts(&self) -> (&std::fs::File, &Plan, &[Dim]) {
+        (&self.open.file, &self.plan, &self.dims)
+    }
+}
+
 impl Reader for Hdf5Source {
     const FORMAT: &'static str = "hdf5";
 

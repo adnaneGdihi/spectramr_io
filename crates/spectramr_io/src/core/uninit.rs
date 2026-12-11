@@ -92,3 +92,22 @@ pub unsafe fn as_uninit(out: &mut [u8]) -> &mut [MaybeUninit<u8>] {
     // SAFETY: a `u8` is a valid `MaybeUninit<u8>`, and the view keeps the same length and lifetime.
     unsafe { &mut *(out as *mut [u8] as *mut [MaybeUninit<u8>]) }
 }
+
+/// Bytes each thread of [`pread_exact_par`] gets at least; below two of these the read is one call.
+pub const PAR_READ_PIECE: usize = 4 << 20;
+
+/// [`pread_exact`] split into contiguous pieces read on scoped threads (the `scoped_par` count,
+/// 1 in a loader worker). The kernel copy out of the page cache, or the NFS round trips, then run
+/// on several cores; every byte comes from the same file offset, so the result does not depend
+/// on the thread count.
+pub fn pread_exact_par(file: &File, out: &mut [MaybeUninit<u8>], offset: u64) -> io::Result<()> {
+    let threads = super::scoped_par::threads()
+        .map_err(|e| io::Error::new(ErrorKind::InvalidInput, e.0))?
+        .min(out.len() / PAR_READ_PIECE);
+    if threads <= 1 {
+        return pread_exact(file, out, offset);
+    }
+    super::scoped_par::try_for_each_run(out, PAR_READ_PIECE, threads, |first, run| {
+        pread_exact(file, run, offset + (first * PAR_READ_PIECE) as u64)
+    })
+}

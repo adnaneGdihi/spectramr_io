@@ -135,12 +135,13 @@ pub trait Reader: Sized + Send {
         self.read_into(unsafe { uninit::assume_init(out) })
     }
 
-    /// [`Reader::read_with_attrs`] over `numpy.empty` memory. The default zero-fills and decodes;
-    /// a reader that writes each output byte exactly once overrides it.
+    /// [`Reader::read_with_attrs`] over `numpy.empty` memory: the attrs, then
+    /// [`Reader::read_into_uninit`], so a reader that writes every byte is not zero-filled first
+    /// (a 16 MiB `.cfl` paid a memset per read). A reader overriding `read_with_attrs` overrides this.
     fn read_with_attrs_uninit(self, out: &mut [MaybeUninit<u8>]) -> Result<Attrs> {
-        out.fill(MaybeUninit::new(0));
-        // SAFETY: the fill above initialised every byte.
-        self.read_with_attrs(unsafe { uninit::assume_init(out) })
+        let attrs = self.attrs()?;
+        self.read_into_uninit(out)?;
+        Ok(attrs)
     }
 }
 

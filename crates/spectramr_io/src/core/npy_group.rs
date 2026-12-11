@@ -55,7 +55,7 @@ impl Group {
             for (i, &o) in self.offs.iter().enumerate() {
                 let at = self.at + i * self.len;
                 let src = base + (self.lo + o as usize) as u64;
-                uninit::pread_exact(f, &mut out[at..at + self.len], src)?;
+                uninit::pread_exact_par(f, &mut out[at..at + self.len], src)?;
             }
         }
         self.offs.clear();
