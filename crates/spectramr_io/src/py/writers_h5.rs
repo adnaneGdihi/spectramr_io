@@ -22,7 +22,7 @@ use std::path::PathBuf;
 const DEFAULT_GZIP: i64 = 4;
 
 /// `(compression, compression_opts, shuffle)` as h5py's `fill_dcpl` reads them.
-fn filters(
+pub(super) fn filters(
     compression: Option<&str>,
     opts: Option<&Bound<'_, PyAny>>,
     shuffle: bool,
@@ -52,13 +52,16 @@ fn filters(
 }
 
 /// h5py's `chunks` argument, parsed once: absent, `True` (guess every dataset), or shapes by key.
-enum Chunks {
+pub(super) enum Chunks {
     Default,
     Guess,
     Given(HashMap<String, Vec<usize>>),
 }
 
-fn parse_chunks(chunks: Option<&Bound<'_, PyAny>>, arrays: &Bound<'_, PyDict>) -> PyResult<Chunks> {
+pub(super) fn parse_chunks(
+    chunks: Option<&Bound<'_, PyAny>>,
+    arrays: &Bound<'_, PyDict>,
+) -> PyResult<Chunks> {
     let Some(c) = chunks.filter(|c| !c.is_none()) else {
         return Ok(Chunks::Default);
     };
@@ -87,7 +90,7 @@ fn parse_chunks(chunks: Option<&Bound<'_, PyAny>>, arrays: &Bound<'_, PyDict>) -
 
 /// The storage of `key`: a given chunk shape, else chunked (guessed) when `chunks=True` or a
 /// filter is on, else contiguous.
-fn storage(key: &str, chunks: &Chunks, f: Option<Filters>) -> Storage {
+pub(super) fn storage(key: &str, chunks: &Chunks, f: Option<Filters>) -> Storage {
     let none = Filters {
         shuffle: false,
         deflate: None,

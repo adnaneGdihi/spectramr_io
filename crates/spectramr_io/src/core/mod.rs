@@ -22,6 +22,7 @@ pub mod geometry;
 pub mod gzip_writer;
 pub mod half;
 pub mod hdf5;
+pub mod hdf5_copy;
 pub mod hdf5_data;
 mod hdf5_filters;
 mod hdf5_group;

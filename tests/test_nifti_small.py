@@ -86,7 +86,7 @@ def _masked(raw: bytes, case: str) -> bytes:
 @pytest.mark.parametrize("case", PAIR.cases)
 @pytest.mark.parametrize("name", ["x.hdr", "x.img"])
 def test_pair_bytes_equal_nibabel(tmp_path, case, name):
-    meta = json.loads(str(PAIR.out("meta", case)))
+    meta = json.loads(PAIR.out("meta", case).item())
     out = tmp_path / "out"
     out.mkdir()
     write.write_nifti(

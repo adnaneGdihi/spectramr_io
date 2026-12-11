@@ -100,7 +100,7 @@ MATS = Golden("io_mat_list")
 def test_list_mat_equals_whosmat(tmp_path, case):
     path = MATS.materialize(case, tmp_path)
     got = [(n, tuple(s), c) for n, s, c in read.list_mat(str(path))]
-    want = [(n, tuple(s), c) for n, s, c in json.loads(str(MATS.out("whos", case)))]
+    want = [(n, tuple(s), c) for n, s, c in json.loads(MATS.out("whos", case).item())]
     assert got == want
 
 

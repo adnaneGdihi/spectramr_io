@@ -64,6 +64,7 @@ mod writers_cast;
 mod writers_files;
 mod writers_h5;
 mod writers_h5_attrs;
+mod writers_h5_rewrite;
 
 use super::{core, kernels};
 use numpy::ndarray::Dimension;
@@ -134,6 +135,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     writers_cast::register(m)?;
     writers_files::register(m)?;
     writers_h5::register(m)?;
+    writers_h5_rewrite::register(m)?;
     shift_store::register(m)?;
     volumes::register(m)?;
     fft::register(m)?;
