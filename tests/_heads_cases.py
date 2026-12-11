@@ -77,6 +77,9 @@ def cases(shell):
                             lambda: {"coils": _nf(_x((6, 7, 5, 1), torch.complex64))}, image="coils"),
         "MetaTaskUndersample": built("MetaTaskUndersample", {"acceleration": 4.0},
                                      lambda: {"target": _x((3, 16, 12, 1))}, image="target"),
+        "SyntheticMarkerTransform": built("SyntheticMarkerTransform", {"num_markers": 4, "sigma_px": 1.5,
+                                          "amplitude": 0.3, "seed": None, "run_seed": 7},
+                                          lambda: {"input": _nf(_x((2, 13, 11, 2), torch.complex64))}, image="input"),
         "PhysicsSynchronization": built("PhysicsSynchronization", {"source_key": "input", "kspace_key": "k"},
                                         lambda: {"input": _nf(_x((2, 8, 6, 3)))}),
         "ScoutAcquisitionTransform": built("ScoutAcquisitionTransform", {
@@ -152,6 +155,7 @@ STAMPS = {
     "RepetitionLayout": [{"_combine": False}] * B,
     "RepetitionAverage": [{"_n": 3}] * B,
     "B0FromEcho": [{"_layout": [3, 2]}, {"_layout": [2, 3]}],
+    "SyntheticMarkerTransform": [{"file_id": "a", "slice_index": 3}, {"file_id": "b"}],
     "RepetitionTarget": [{"_g_order": [1, 0, 2], "_g_loo": "include", "_g_context": "c"},
                          {"_g_order": [2, 1, 0], "_g_loo": "exclude", "_g_context": "c"}],
     "RepetitionRegister": [{"_g_order": [1, 0, 2], "_g_context": "c",
@@ -165,7 +169,8 @@ BITWISE = {"ConcatRole", "ContrastViews", "FederatedPair", "RepetitionLayout",
 
 # Ulps of float32 the device may differ by (its float64 atan2 is CUDA's, rounded once).
 TOLERANCE = {"PhaseResidualTransform": 1, "RepetitionAverage": 1, "RepetitionTarget": 1,
-             "RepetitionRegister": 2, "B0FromEcho": 1}  # fmt: skip
+             "RepetitionRegister": 2, "B0FromEcho": 1,
+             "SyntheticMarkerTransform": 2}  # fmt: skip
 
 
 def same_bits(d, w):

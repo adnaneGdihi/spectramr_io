@@ -27,6 +27,7 @@ pub mod heads_rep;
 pub mod kept;
 pub mod kspace_input;
 pub mod layout;
+pub mod marker;
 pub mod meta_task;
 pub mod noise_gate;
 pub mod rep;
@@ -117,7 +118,7 @@ pub type Reasons = &'static [(i32, &'static str)];
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
 /// description computes on the host from the inputs' shapes, dtypes and options (never from data).
-const SUBJECT: [(&str, Describe, Reasons, Message); 33] = [
+const SUBJECT: [(&str, Describe, Reasons, Message); 34] = [
     (
         "AcquiredMeasurement",
         acquired::describe,
@@ -176,6 +177,7 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 33] = [
     ("ScoutAcquisitionTransform", fft_heads::scout, NONE, silent),
     ("B0FromEcho", b0::describe, NONE, silent),
     ("MetaTaskUndersample", meta_task::describe, NONE, silent),
+    ("SyntheticMarkerTransform", marker::describe, NONE, silent),
 ];
 
 /// The reasons of a stage that checks no data.

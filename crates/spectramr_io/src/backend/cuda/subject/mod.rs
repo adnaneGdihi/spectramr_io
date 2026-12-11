@@ -19,6 +19,7 @@ mod echoes;
 mod fft_heads;
 mod kept;
 mod layout;
+mod marker;
 mod meta_task;
 mod noise_gate;
 mod rep;
@@ -57,7 +58,8 @@ static MODULE: Module = Module {
         include_str!("echoes.cu"),
         include_str!("rep_estimate.cu"),
         include_str!("fft_heads.cu"),
-        include_str!("b0.cu")
+        include_str!("b0.cu"),
+        include_str!("marker.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -240,6 +242,13 @@ static MODULE: Module = Module {
         "fh_mask_c16",
         "fh_mag_c8",
         "fh_mag_c16",
+        "mk_peak_f4",
+        "mk_peak_f8",
+        "mk_peak_c8",
+        "mk_peak_c16",
+        "mk_plane",
+        "mk_out_f",
+        "mk_out_d",
     ],
 };
 
@@ -268,7 +277,7 @@ type Bytes = fn(&Plan, &Call, &SizeCtx) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 33] = [
+const OPS: [(&str, Bytes, Run); 34] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -314,6 +323,7 @@ const OPS: [(&str, Bytes, Run); 33] = [
     ),
     ("B0FromEcho", b0::bytes, b0::run),
     ("MetaTaskUndersample", meta_task::bytes, meta_task::run),
+    ("SyntheticMarkerTransform", marker::bytes, marker::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its
