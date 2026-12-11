@@ -9,9 +9,9 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
-use super::kspace::{Mul, Per, scale};
+use super::super::kernels::math::elementwise::mul_field_threads;
 use super::op_read::retired_repr;
-use super::{Ctx, DataMut};
+use super::{Ctx, Data, DataMut};
 
 const MODELS: &str = "['gre', 'spin_echo', 'spoiled_gre', 'tse']";
 const MAX_GRE_FA_DEG: f64 = 120.0;
@@ -137,31 +137,15 @@ pub(super) fn calibrated_kappa(full: &[f32], support: &[f32], n: usize, theta: f
     kappa
 }
 
-/// `x *= ratio`, the ratio per `(sample, pixel)` or, `per_coil`, per `(sample, coil, pixel)`.
-pub(super) fn apply_ratio(ctx: &Ctx, out: DataMut, ratio: &[f32], per_coil: bool) -> Result<()> {
-    let [b, c, h, w] = ctx.shape;
-    let n = h * w;
-    let at = |i: usize| {
-        if per_coil {
-            i
-        } else {
-            (i / (c * n)) * n + i % n
+/// `out = x * ratio` in one pass, the ratio `B` planes (per `(sample, pixel)`) or `B C` (per
+/// `(sample, coil, pixel)`).
+pub(super) fn apply_ratio(ctx: &Ctx, x: Data, out: DataMut, ratio: &[f32]) -> Result<()> {
+    let n = ctx.shape[2] * ctx.shape[3];
+    match (x, out) {
+        (Data::Complex(x), DataMut::Complex(o)) => {
+            mul_field_threads(Some(x), ratio, n, o, ctx.threads)
         }
-    };
-    match out {
-        DataMut::Complex(z) => {
-            let shape = if per_coil {
-                [b * c, 1, h, w]
-            } else {
-                ctx.shape
-            };
-            scale(z, shape, Mul::Real(ratio), Per::Point, ctx.threads)
-        }
-        DataMut::Real(x) => {
-            x.iter_mut()
-                .enumerate()
-                .for_each(|(i, v)| *v *= ratio[at(i)]);
-            Ok(())
-        }
+        (Data::Real(x), DataMut::Real(o)) => mul_field_threads(Some(x), ratio, n, o, ctx.threads),
+        _ => unreachable!("dtypes checked by apply"),
     }
 }
