@@ -191,7 +191,8 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
                         // selection reuses the rest of it. One used whole decodes as uncached.
                         let blk = match key(e.address) {
                             Some(k) if ext != *dims => {
-                                Some(sized(read_cache::decoded(k, || {
+                                let fp = || read_cache::fingerprint(file, e.address, e.size);
+                                Some(sized(read_cache::decoded(k, &fp, || {
                                     let mut v = try_zeroed(chunk_bytes, "an HDF5 chunk")?;
                                     decode_chunk(file, file_len, plan, e, &mut v)?;
                                     Ok(v)

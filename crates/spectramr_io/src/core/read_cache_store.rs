@@ -75,7 +75,7 @@ pub struct BodyKey {
 }
 
 impl BlockKey {
-    fn file(&self) -> FileId {
+    pub fn file(&self) -> FileId {
         match self {
             BlockKey::H5Chunk(id, ..) | BlockKey::Inflated(id) | BlockKey::Body(id, _) => *id,
         }
@@ -92,6 +92,8 @@ pub struct Stats {
     pub inserts: u64,
     pub evictions: u64,
     pub oversize: u64,
+    /// Racy blocks dropped because their source bytes changed (`read_cache_racy`).
+    pub stale: u64,
     pub bytes_resident: u64,
     pub budget_bytes: u64,
 }
@@ -107,6 +109,8 @@ pub struct Inner {
     pub by_path: HashMap<PathBuf, FileId>,
     pub stats: Stats,
     pub memos: Memos,
+    /// The source fingerprint of each racy block (`read_cache_racy`).
+    pub racy: HashMap<BlockKey, u64>,
 }
 
 impl Inner {
@@ -121,6 +125,7 @@ impl Inner {
             by_path: HashMap::new(),
             stats: Stats::default(),
             memos: Memos::default(),
+            racy: HashMap::new(),
         }
     }
 
@@ -138,7 +143,18 @@ impl Inner {
         Some(b)
     }
 
-    pub fn insert(&mut self, key: BlockKey, b: Block, budget: u64) {
+    /// Drop the block of `key`.
+    pub fn forget(&mut self, key: &BlockKey) {
+        if let Some((b, at)) = self.blocks.remove(key) {
+            self.order.remove(&at);
+            self.bytes -= b.len() as u64;
+        }
+        self.racy.remove(key);
+    }
+
+    /// Keep `b` as the block of `key` within `budget`; `racy` is its source fingerprint when its
+    /// file's identity is ambiguous.
+    pub fn insert(&mut self, key: BlockKey, b: Block, budget: u64, racy: Option<u64>) {
         let n = b.len() as u64;
         if self.blocks.contains_key(&key) {
             return;
@@ -148,6 +164,9 @@ impl Inner {
             return;
         }
         let t = self.next();
+        if let Some(fp) = racy {
+            self.racy.insert(key.clone(), fp);
+        }
         self.order.insert(t, key.clone());
         self.blocks.insert(key, (b, t));
         self.bytes += n;
@@ -156,6 +175,7 @@ impl Inner {
             let Some((_, k)) = self.order.pop_first() else {
                 break;
             };
+            self.racy.remove(&k);
             if let Some((b, _)) = self.blocks.remove(&k) {
                 self.bytes -= b.len() as u64;
                 self.stats.evictions += 1;
@@ -174,6 +194,7 @@ impl Inner {
             .collect();
         for (k, t) in gone {
             self.order.remove(&t);
+            self.racy.remove(&k);
             if let Some((b, _)) = self.blocks.remove(&k) {
                 self.bytes -= b.len() as u64;
             }
