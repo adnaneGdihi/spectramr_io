@@ -17,6 +17,7 @@
 pub mod chol;
 pub mod eigh;
 pub mod gram;
+pub mod gram_tile;
 pub mod inv;
 pub mod mix;
 pub mod zca;
@@ -29,6 +30,8 @@ mod tests_eigh;
 mod tests_eigh_subspace;
 #[cfg(test)]
 mod tests_eigh_top;
+#[cfg(test)]
+mod tests_gram_tile;
 #[cfg(test)]
 mod tests_inv;
 
