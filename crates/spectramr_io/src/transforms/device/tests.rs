@@ -29,6 +29,7 @@ fn call<'a>(
         meta,
         seeds: None,
         image: "input",
+        res: &[],
     }
 }
 
