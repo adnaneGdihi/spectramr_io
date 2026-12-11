@@ -51,8 +51,14 @@ fn the_field_is_bitwise_the_term_by_term_sum() {
             let want = reference(spatial, 3, &coefficients, invert);
             for threads in [1, 4] {
                 let got = bias_field_threads(spatial, 3, &coefficients, invert, threads).unwrap();
-                let same = got.iter().zip(&want).all(|(g, w)| g.to_bits() == w.to_bits());
-                assert!(same && got.len() == want.len(), "{spatial:?} {invert} {threads}");
+                let same = got
+                    .iter()
+                    .zip(&want)
+                    .all(|(g, w)| g.to_bits() == w.to_bits());
+                assert!(
+                    same && got.len() == want.len(),
+                    "{spatial:?} {invert} {threads}"
+                );
             }
         }
     }
