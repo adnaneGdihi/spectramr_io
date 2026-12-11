@@ -5,7 +5,7 @@
 //! does not swap. A field stage runs its op's device body (`phys::fields`).
 
 use crate::backend::cuda::degrade::kart::Opts;
-use crate::backend::cuda::degrade::{Call, Dev, Outcome, kplan, krf, noise, ops, phys};
+use crate::backend::cuda::degrade::{Call, Dev, Outcome, kplan, krf, noise, ops, phys, rigid};
 use crate::backend::cuda::runtime::rt::Launch;
 use crate::core::error::{Error, Result};
 use crate::degrade::twin_levels::Levels;
@@ -16,7 +16,7 @@ use crate::degrade::{Ctx, op, twin, twin_kwargs};
 /// The ops' own regions (the largest any stage takes), then the ping buffer (`B C H W` complex).
 pub(super) fn extra(call: &Call, opts: Opts, l: &Launch, ord: i32) -> Result<usize> {
     let [b, c, h, _] = call.shape;
-    let ops = ops::rigid_extra(call, opts, l, ord)?
+    let ops = rigid::rigid_extra(call, opts, l, ord)?
         .max(phys::fields::extra(call, l, ord)?)
         .max(8 * b * c * h)
         .max(4 * b);
@@ -38,6 +38,18 @@ pub(super) fn chain(
 ) -> Result<Outcome> {
     let lv = op::bind(&twin_kwargs::SPEC, opts, Levels::read)?;
     let sched = twin::schedule(ctx, stages)?;
+    scheduled(dev, ctx, &lv, &sched, (x, out))
+}
+
+/// The twin's `sched` (each stage at its own factor) on `x` into `out`: the body of [`chain`]
+/// and of a planned twin (`twin_plan::planned`).
+pub(super) fn scheduled(
+    dev: &Dev,
+    ctx: &Ctx,
+    lv: &Levels,
+    sched: &[(Stage, f64)],
+    (x, out): (u64, u64),
+) -> Result<Outcome> {
     if let Some((s, _)) = sched.iter().find(|(s, _)| !PLANNED.contains(s)) {
         return Err(Error::Unsupported(format!(
             "twin_native/{} has no CUDA stage yet; the device chain runs {:?}",
@@ -51,9 +63,9 @@ pub(super) fn chain(
     let ping = dev.at(dev.lay.extra + ops_bytes);
     let n_noise = twin::noise_count(ctx);
     let mut cur = x;
-    twin::each_stage(ctx, &sched, |sub, stage| {
+    twin::each_stage(ctx, sched, |sub, stage| {
         let next = if cur == out { ping } else { out };
-        let outcome = run(dev, sub, step(sub, &lv, stage, n_noise)?, (cur, next))?;
+        let outcome = run(dev, sub, step(sub, lv, stage, n_noise)?, (cur, next))?;
         if outcome == Outcome::Written {
             cur = next;
         }
@@ -70,7 +82,7 @@ pub(super) fn chain(
 
 fn run(dev: &Dev, sub: &Ctx, step: Step, io: (u64, u64)) -> Result<Outcome> {
     match step {
-        Step::Rigid(o, scale) => ops::rigid_with(dev, sub, &o, scale, io),
+        Step::Rigid(o, scale) => rigid::rigid_with(dev, sub, &o, scale, io),
         Step::Window(w) => ops::window(dev, w, io),
         Step::Spike(o) => krf::spike_with(dev, sub, &o, io),
         Step::Tones(Some(t)) => krf::tones(dev, &t, io),

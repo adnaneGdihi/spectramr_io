@@ -3,7 +3,7 @@
 
 use super::{
     Dev, Outcome, cs, fold, kart, kline, knoise, kplan, kpose, krf, noise, offres, ops, phys,
-    sense, twin,
+    rigid, sense, twin,
 };
 use crate::backend::cuda::runtime::rt::Launch;
 use crate::core::error::{Error, Result};
@@ -34,7 +34,7 @@ pub(super) fn no_extra(_: &Call, _: &[(String, Meta)], _: &Launch, _: i32) -> Re
 
 /// The registry ops the device stage runs.
 const OPS: [(&str, Run, Extra); 39] = [
-    ("rigid_motion", ops::rigid, ops::rigid_extra),
+    ("rigid_motion", rigid::rigid, rigid::rigid_extra),
     ("correlated_coil_noise", ops::corr, no_extra),
     ("gibbs", ops::gibbs, no_extra),
     ("recon_apodization", ops::apodization, no_extra),

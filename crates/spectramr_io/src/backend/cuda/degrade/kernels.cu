@@ -90,6 +90,8 @@ __device__ __forceinline__ float2 rigid_px(const float2* src, const float* tab, 
     return make_float2(re, im);
 }
 
+// One pose of every plane rendered in FFT order, row-major across planes: r[iy][plane][ix], so
+// the pose's column DFT is one GEMM `F[rows] . r` with the planes side by side (`ops::rigid`).
 // The rotation path's column DFT with each pose rendered on the fly, never stored: for a run
 // (r0, r1, pose) of lines, t[iy][ix] = sum_y z[y][ix] tw[iy y mod h], z the pose's rendering in
 // FFT order and iy = sh(ky) for ky in [r0, r1). One row FFT then completes every line's 2-D DFT
@@ -150,6 +152,27 @@ extern "C" __global__ void st_rigid_cols(const float2* x, float2* t, const float
     }
 }
 
+// Grid: x tiles one row, y strides over the (iy, plane) rows; 32-bit indices (checked on the host).
+extern "C" __global__ void st_rigid_render(const float2* x, float2* r, const float* tab, u32 nb,
+                                           u32 c, u32 h, u32 w, u32 np, u32 pose) {
+    u32 ix = blockIdx.x * blockDim.x + threadIdx.x;
+    if (ix >= w) return;
+    u32 planes = nb * c;
+    for (u32 q = blockIdx.y; q < planes * h; q += gridDim.y) {
+        u32 iy = q / planes, plane = q - iy * planes;
+        r[(u64)q * w + ix] = rigid_px(x + (u64)plane * h * w, tab, plane / c, np, pose, h, w, iy, ix);
+    }
+}
+
+// The unnormalised forward DFT matrix f[iy][y] = tw[iy y mod h] (`tw` from the host, float64
+// phases rounded once), the GEMM's left factor.
+extern "C" __global__ void st_dft_matrix(const float2* tw, float2* f, u32 h) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (u64)h * h) return;
+    u64 iy = i / h, y = i % h;
+    f[i] = tw[(iy * y) % h];
+}
+
 // e^{2 pi i (iy c_h / h + ix c_w / w)}, c = ceil(n / 2): taking it into G makes ifft(G) the
 // fftshift of ifft of the unmodulated G, so no permute pass follows the inverse. Exact signs for
 // even sizes, float64 phases otherwise.
@@ -171,7 +194,8 @@ __device__ __forceinline__ float2 out_shift(u32 iy, u32 ix, u32 h, u32 w) {
 // it y is the FFT of x itself and both shifts cancel around the ramp.
 extern "C" __global__ void st_rigid_gather(const float2* y, float2* out, const float* tab,
                                            u32 nb, u32 c, u32 h, u32 w, u32 np, u32 per,
-                                           u32 r0, u32 r1, float mt, float s, u32 fold) {
+                                           u32 r0, u32 r1, float mt, float s, u32 fold,
+                                           u32 rowmaj) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     u32 rows = r1 - r0;
     u64 plane = (u64)rows * w;
@@ -189,7 +213,9 @@ extern "C" __global__ void st_rigid_gather(const float2* y, float2* out, const f
     sincosf(phi, &sn, &cn);
     u32 iy = sh(ky, h), ix = sh(kx, w);
     u64 at = p * h * w + (u64)iy * w + ix;
-    float2 v = cmul(scale2(y[at], s), make_float2(cn, sn));
+    // `rowmaj`: y is r[iy][plane][ix] (the rotation path's GEMM layout), else plane-major.
+    u64 yat = rowmaj ? ((u64)iy * nb * c + p) * w + ix : at;
+    float2 v = cmul(scale2(y[yat], s), make_float2(cn, sn));
     out[at] = fold ? cmul(v, out_shift(iy, ix, h, w)) : v;
 }
 

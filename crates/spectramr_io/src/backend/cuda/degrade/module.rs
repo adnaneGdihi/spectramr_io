@@ -25,6 +25,8 @@ pub(super) static MODULE: Module = Module {
         "st_abs",
         "st_window",
         "st_rigid_cols",
+        "st_rigid_render",
+        "st_dft_matrix",
         "st_rigid_gather",
         "st_draws",
         "st_sumsq",

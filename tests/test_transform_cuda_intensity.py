@@ -1,0 +1,374 @@
+"""The CUDA intensity stages (L9c): parity with the host stage run through the plane, per item.
+
+Deterministic stages take their own options; a ``Random*`` row takes the twin options the host
+records, read back from the subject's history; ``RandomBrightness`` / ``RandomContrast`` draw
+their factor from the item's stream key, as ``RandomRicianNoise`` does. Every op here is bitwise
+except ``Gamma``'s general power (CUDA's float64 ``pow`` rounded once against glibc's ``powf``).
+Non-finite inputs must land where the host puts them.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+nat = pytest.importorskip("spectramr_io")
+from spectramr_io import gpu, gpu_stage  # noqa: E402
+
+torch = pytest.importorskip("torch")
+T = pytest.importorskip("spectramr.data.plane")
+GPU = pytest.mark.skipif(
+    not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
+)
+ROOT = 13
+SHAPES = [(2, 1, 40, 36, 12), (2, 2, 33, 17, 9), (1, 1, 64, 48, 1)]
+STATUS = {"ZNormalization"}  # checks its data, so it runs as a device stage with a status
+COEF = [0.37 * float(np.sin(1.3 * i)) for i in range(20)]
+
+
+def _vol(shape, shift=0.0):
+    g = torch.Generator().manual_seed(sum(shape))
+    return torch.rand(shape, generator=g, dtype=torch.float32) + 0.05 + shift
+
+
+def _subject(v, sample):
+    return T.Subject(input=T.ScalarImage(tensor=v.clone()), file_id=sample, slice_index=0)
+
+
+def _host(stage, v, sample):
+    s = _subject(v, sample)
+    with T.draw_scope(sample, pass_index=0, seed=ROOT):
+        s = stage(s)
+    return s["input"].data.numpy(), s
+
+
+def _shell(name, options):
+    from spectramr.data.plane.transform import NativeStage, Transform
+
+    class Shell(NativeStage, Transform):
+        _plane_stage = name
+
+        def _plane_options(self):
+            return dict(options)
+
+    return Shell()
+
+
+def _stage(name, a):
+    from spectramr.data.plane import artifacts, filters, intensity
+    from spectramr.data.plane.project import intensity_augmentation as aug
+
+    table = {
+        "Noise": lambda: intensity.Noise(*a),
+        "Gamma": lambda: intensity.Gamma(*a),
+        "ZNormalization": lambda: intensity.ZNormalization(),
+        "RescaleIntensity": lambda: filters.RescaleIntensity(*a),
+        "Blur": lambda: filters.Blur(*a),
+        "RandomBrightness": lambda: aug.RandomBrightness(*a),
+        "RandomContrast": lambda: aug.RandomContrast(*a),
+        "RandomNoise": lambda: intensity.RandomNoise(*a),
+        "RandomGamma": lambda: intensity.RandomGamma(*a),
+        "RandomBiasField": lambda: intensity.RandomBiasField(*a),
+        "RandomBlur": lambda: filters.RandomBlur(*a),
+        "RandomGhosting": lambda: artifacts.RandomGhosting(*a),
+        "RandomSpike": lambda: artifacts.RandomSpike(*a),
+        "ImageNormalizationTransform": lambda: _shell(name, a[0]),
+    }
+    return table[name]()
+
+
+_EXTRA = {"Noise": {"invert": False}, "Gamma": {"invert": False}, "BiasField": {"invert": False},
+          "Spike": {"invert": False}}  # fmt: skip
+
+
+def _plain(v):
+    """A recorded option with its arrays as nested lists (the device's option reader takes those)."""
+    if isinstance(v, dict):
+        return {k: _plain(w) for k, w in v.items()}
+    if isinstance(v, np.ndarray):
+        return v.tolist()
+    return v
+
+
+def _items(name, stage, host_subjects):
+    """The device options of each item: the stage's own, or the twin its host run recorded."""
+    if not name.startswith("Random") or name in ("RandomBrightness", "RandomContrast"):
+        return [stage._plane_options()] * len(host_subjects)
+    out = []
+    for s in host_subjects:
+        twin, args = s.applied_transforms[-1]
+        # The twin's record carries the plane's own `copy` flag, which no stage option names.
+        args = {k: _plain(a) for k, a in dict(args).items() if k != "copy"}
+        out.append({**_EXTRA.get(twin, {}), **args, "include": None, "exclude": None})
+    return out
+
+
+def _seeds(name, b):
+    return [nat.plane_draw_seed(ROOT, 0, f"p{k}", name, "0") for k in range(b)]
+
+
+def _imgnorm(strategy, **kw):
+    o = {"strategy": strategy, "eps": 1e-8, "out_range": (0.0, 1.0), "percentile": None,
+         "clamp": None, "min_scale": None, "source": "test", "zero_std": "add_eps",
+         "magnitude": "owner_layouts"}  # fmt: skip
+    o.update(kw)
+    return (o,)
+
+
+CASES = [
+    ("Noise", (0.1, 0.3, 1234), 0.0, 0.0),
+    ("Gamma", (0.7,), 6e-7, 0.0),
+    ("Gamma", (2.0,), 0.0, -0.5),
+    ("Gamma", (0.5,), 0.0, 0.0),
+    ("ZNormalization", (), 0.0, 0.0),
+    ("RescaleIntensity", ((0, 1), (0, 100)), 0.0, 0.0),
+    ("RescaleIntensity", ((-1, 1), (1, 99)), 0.0, -0.4),
+    ("RescaleIntensity", ((0, 1), (0, 100), None, (0.1, 0.9)), 0.0, 0.0),
+    ("Blur", (1.2,), 0.0, 0.0),
+    ("Blur", ((0.5, 1.0, 0.0),), 0.0, 0.0),
+    ("RandomBrightness", ((0.8, 1.2),), 0.0, 0.0),
+    ("RandomContrast", ((0.7, 1.3),), 0.0, 0.0),
+    ("RandomNoise", (0.0, (0.0, 0.25)), 0.0, 0.0),
+    ("RandomGamma", ((-0.3, 0.3),), 6e-7, 0.0),
+    ("RandomBiasField", (0.5, 3), 1e-6, 0.0),
+    ("RandomBlur", ((0, 2),), 0.0, 0.0),
+    ("RandomGhosting", (), 2e-5, 0.0),
+    ("RandomSpike", (), 2e-5, 0.0),
+    ("ImageNormalizationTransform", _imgnorm("zscore"), 0.0, 0.0),
+    ("ImageNormalizationTransform", _imgnorm("minmax", out_range=(-1.0, 1.0)), 0.0, 0.0),
+    ("ImageNormalizationTransform", _imgnorm("percentile", percentile=0.99, clamp=True,
+                                              min_scale=1e-6), 0.0, 0.0),
+    ("ImageNormalizationTransform", _imgnorm("percentile", percentile=0.9, clamp=False,
+                                              min_scale=1e-6, out_range=(-1.0, 2.0)), 0.0, -0.3),
+]  # fmt: skip
+
+
+def _apply(name, x, items, out=None, **kw):
+    """``gpu.transform``, or the device stage for a stage that checks its data."""
+    if name in STATUS:
+        r = gpu_stage.stage(name, {"input": x}, items, image="input", **kw)
+        return r.check()["input"] if out is None else r["input"]
+    return gpu.transform(name, x, items, **({} if out is None else {"out": out}), **kw)
+
+
+def _run(name, args, shape, shift, plant=False):
+    b = shape[0]
+    v = _vol(shape, shift)
+    if plant == "subnormal":  # FTZ/DAZ on either side would flush these
+        v.view(-1)[:6] = torch.tensor([1e-45, -1e-45, 1e-40, -3e-39, 0.0, -0.0])
+    elif plant:
+        v.view(-1)[3] = float("nan")
+        v[-1].view(-1)[7] = float("inf")
+        v[0].view(-1)[-2] = float("-inf")
+    stage = _stage(name, args)
+    runs = [_host(stage, v[k], f"p{k}") for k in range(b)]
+    host = np.stack([r[0] for r in runs])
+    items = _items(name, stage, [r[1] for r in runs])
+    kw = {"seeds": _seeds(name, b)} if name in ("RandomBrightness", "RandomContrast") else {}
+    dev = _apply(name, v.cuda(), items, **kw).cpu().numpy()
+    return host, dev
+
+
+def _check(host, dev, tol):
+    for f in (np.isnan, np.isposinf, np.isneginf):
+        np.testing.assert_array_equal(f(dev), f(host))
+    fin = np.isfinite(host)
+    if not fin.any():
+        return
+    if tol == 0.0:
+        np.testing.assert_array_equal(dev[fin].view(np.uint32), host[fin].view(np.uint32))
+    else:
+        err = float(np.abs(dev[fin] - host[fin]).max() / max(np.abs(host[fin]).max(), 1e-30))
+        assert err <= tol, err
+
+
+@GPU
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("name,args,tol,shift", CASES)
+def test_device_matches_the_host_stage(name, args, tol, shift, shape) -> None:
+    host, dev = _run(name, args, shape, shift)
+    print(f"{name} {shape}: {int((dev != host).sum())}/{host.size} not bitwise")
+    _check(host, dev, tol)
+
+
+@GPU
+@pytest.mark.parametrize("name,args,tol,shift", CASES)
+def test_subnormal_input_is_not_flushed(name, args, tol, shift) -> None:
+    host, dev = _run(name, args, (3, 1, 20, 18, 7), shift, plant="subnormal")
+    _check(host, dev, tol)
+
+
+@GPU
+@pytest.mark.parametrize("name,args,tol,shift", CASES)
+def test_non_finite_input_lands_where_the_host_puts_it(name, args, tol, shift) -> None:
+    host, dev = _run(name, args, (3, 1, 20, 18, 7), shift, plant=True)
+    print(f"{name}: host non-finite {int((~np.isfinite(host)).sum())}")
+    _check(host, dev, tol)
+
+
+@GPU
+@pytest.mark.parametrize("units", ["normalized", "physical"])
+def test_unit_range_is_numpys_float32_min_max(units) -> None:
+    v = _vol((2, 1, 30, 20, 5), -0.3)
+    dev = gpu.transform("UnitRange", v.cuda(), {"keys": ["input"], "units": units}).cpu().numpy()
+    x = v.numpy()
+    if units == "physical":
+        np.testing.assert_array_equal(dev, x)
+        return
+    for k in range(2):
+        lo, hi = x[k].min(), x[k].max()
+        want = (x[k] - lo) / (hi - lo) * np.float32(1.0) + np.float32(0.0)
+        np.testing.assert_array_equal(dev[k].view(np.uint32), want.view(np.uint32))
+
+
+@GPU
+@pytest.mark.parametrize("name,args,tol,shift", CASES[:12])
+def test_calls_never_sync_the_host_and_repeat_bitwise(name, args, tol, shift) -> None:
+    shape = SHAPES[1]
+    v = _vol(shape, shift)
+    stage = _stage(name, args)
+    items = _items(name, stage, [_host(stage, v[k], f"p{k}")[1] for k in range(shape[0])])
+    kw = {"seeds": _seeds(name, shape[0])} if name in ("RandomBrightness", "RandomContrast") else {}
+    x = v.cuda()
+    first = _apply(name, x, items, **kw)
+    torch.cuda.synchronize()
+    torch.cuda.set_sync_debug_mode("error")
+    try:
+        again = _apply(name, x, items, out=torch.empty_like(x), **kw)
+    finally:
+        torch.cuda.set_sync_debug_mode("default")
+    assert torch.equal(first, again)
+
+
+@GPU
+@pytest.mark.parametrize("gamma", [0.7, 1.9, -0.6, 2.5])
+def test_gamma_is_within_four_ulp_of_the_host_including_denormals_and_specials(gamma) -> None:
+    v = _vol((2, 1, 16, 16, 8))
+    tiny = torch.tensor([0.0, -0.0, 1e-45, 1e-40, 1.17e-38, 3e38, float("inf"), float("nan")])
+    v.view(-1)[: tiny.numel()] = tiny
+    v[1].view(-1)[: tiny.numel()] = tiny
+    stage = _stage("Gamma", (gamma,))
+    host = np.stack([_host(stage, v[k], f"p{k}")[0] for k in range(2)])
+    items = _items("Gamma", stage, [_host(stage, v[k], f"p{k}")[1] for k in range(2)])
+    dev = gpu.transform("Gamma", v.cuda(), items).cpu().numpy()
+    for f in (np.isnan, np.isposinf, np.isneginf):
+        np.testing.assert_array_equal(f(dev), f(host))
+    fin = np.isfinite(host)
+    ulp = np.abs(dev[fin].view(np.int32).astype(np.int64) - host[fin].view(np.int32).astype(np.int64))
+    print(f"Gamma {gamma}: max ulp {ulp.max()}, {(ulp > 0).sum()} of {ulp.size} moved")
+    assert ulp.max() <= 4
+
+
+@GPU
+def test_constant_items_raise_through_the_status_where_the_host_raises() -> None:
+    x = torch.full((2, 1, 8, 8, 4), 0.25, device="cuda")
+    x[1] = torch.arange(256, device="cuda", dtype=torch.float32).view(1, 8, 8, 4)
+    opts = {"masked": False, "include": None, "exclude": None}
+    r = gpu_stage.stage("ZNormalization", {"input": x}, opts, image="input")
+    assert r.status.cpu().tolist() == [1, 0]
+    assert torch.equal(r["input"][0], x[0]) and torch.isfinite(r["input"][1]).all()
+    with pytest.raises(ValueError, match="Standard deviation is 0"):
+        r.check()
+    gpu.check()  # DeviceBatch.check consumed its own record: nothing is raised twice
+    with pytest.raises(Exception, match="checks its data"):
+        gpu.transform("ZNormalization", x, opts)
+    x = torch.full((2, 1, 8, 8, 4), 0.25, device="cuda")
+    r = gpu.transform("RescaleIntensity", x, {"percentiles": (0, 100), "out_min_max": (0, 1),
+                                              "in_min_max": None, "masked": False})  # fmt: skip
+    assert torch.equal(r, x)
+    with pytest.raises(Exception, match="masked ZNormalization|option masks"):
+        gpu_stage.stage("ZNormalization", {"input": x}, {"masked": True,
+                        "masks": [np.ones((1, 8, 8, 4))]}, image="input")  # fmt: skip
+
+
+@GPU
+@pytest.mark.parametrize("shape", SHAPES)
+def test_flip_and_random_flip_are_bitwise_the_host(shape) -> None:
+    from spectramr.data.plane.spatial import Flip, RandomFlip
+
+    v = _vol(shape)
+    v.view(-1)[5] = float("nan")
+    for stage, name in [(Flip(axes=(0, 2)), "Flip"),
+                        (RandomFlip(axes=(0, 1, 2), flip_probability=0.5), "RandomFlip")]:  # fmt: skip
+        host = np.stack([_host(stage, v[k], f"p{k}")[0] for k in range(shape[0])])
+        o = stage._plane_options()
+        o["axes"] = [int(a) for a in o["axes"]]
+        kw = {"seeds": _seeds(name, shape[0])} if name == "RandomFlip" else {}
+        dev = gpu.transform(name, v.cuda(), o, **kw).cpu().numpy()
+        np.testing.assert_array_equal(dev.view(np.uint32), host.view(np.uint32))
+
+
+AFFINES = [
+    dict(scales=(1.1, 0.9, 1.0), degrees=(5, -7, 12), translation=(2.5, -1.0, 0.5)),
+    dict(scales=(0.8, 0.8, 0.8), degrees=(0, 0, 30), translation=(0, 0, 0),
+         default_pad_value=0.0, image_interpolation="nearest"),
+    dict(scales=(1.0, 1.2, 0.7), degrees=(10, 0, 0), translation=(0, 3, 0), center="origin"),
+    dict(scales=(1.05, 0.95, 1.0), degrees=(3, 4, -6), translation=(1, 0, -1),
+         image_interpolation="bspline"),
+    dict(scales=(0.9, 1.1, 1.0), degrees=(8, 0, -4), translation=(0, 1, 0), default_pad_value="mean"),
+]  # fmt: skip
+
+
+@GPU
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("kw", AFFINES)
+def test_affine_is_bitwise_the_host_stage(shape, kw) -> None:
+    from spectramr.data.plane.affine import Affine
+
+    st = Affine(**kw)
+    v = _vol(shape)
+    v.view(-1)[11] = float("nan")
+    v[-1].view(-1)[100] = float("inf")
+    host = np.stack([_host(st, v[k], f"p{k}")[0] for k in range(shape[0])])
+    dev = gpu.transform("Affine", v.cuda(), st._plane_options()).cpu().numpy()
+    print(f"affine {shape} {kw}: {int((dev.view(np.uint32) != host.view(np.uint32)).sum())} differ")
+    _check(host, dev, 0.0)
+
+
+@GPU
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("interp", ["linear", "nearest"])
+def test_random_anisotropy_from_the_recorded_target_is_bitwise_the_host(shape, interp) -> None:
+    from spectramr.data.plane.resample import RandomAnisotropy
+
+    st = RandomAnisotropy(axes=(0, 1, 2), downsampling=(1.5, 4), image_interpolation=interp)
+    v = _vol(shape)
+    v.view(-1)[7] = float("nan")
+    runs = [_host(st, v[k], f"p{k}") for k in range(shape[0])]
+    host = np.stack([r[0] for r in runs])
+    items = []
+    for _, s in runs:
+        target = next(dict(a)["target"] for n, a in s.applied_transforms if n == "Resample")
+        items.append({**st._plane_options(), "target": [float(t) for t in target]})
+    dev = gpu.transform("RandomAnisotropy", v.cuda(), items).cpu().numpy()
+    np.testing.assert_array_equal(dev.view(np.uint32), host.view(np.uint32))
+
+
+@GPU
+@pytest.mark.parametrize("name", ["_NoOpTransform", "_SyncSubjectAttributes", "StampAcquiredExtent",
+                                  "EnsureSpatialConsistency"])  # fmt: skip
+def test_metadata_stages_copy_the_device_batch_bitwise(name) -> None:
+    v = _vol((3, 2, 9, 7, 5)).cuda()
+    v.view(-1)[3] = float("nan")
+    out = gpu.transform(name, v, {})
+    assert out.data_ptr() != v.data_ptr()
+    rows = (out.view(torch.int32) == v.view(torch.int32)).flatten(2).all(-1).cpu().tolist()
+    print(f"{name}: rows bitwise {rows}")
+    assert torch.equal(out.view(torch.int32), v.view(torch.int32))
+
+
+@GPU
+@pytest.mark.parametrize("shape", [(4, 6, 9, 7, 5), (2, 3, 16, 16, 8)])
+def test_frame_stages_are_bitwise_the_host(shape) -> None:
+    from spectramr.data.plane.project import temporal_aug as ta
+
+    v = _vol(shape)
+    v.view(-1)[13] = float("nan")
+    for st in [ta.PhaseShiftTransform(max_shift=2, image_keys=("input",)),
+               ta.PhaseShiftTransform(max_shift=1, image_keys=("input",), include_zero=False),
+               ta.TemporalFlipTransform(p=0.5, image_keys=("input",)),
+               ta.FrameDropoutTransform(dropout_rate=0.4, image_keys=("input",))]:  # fmt: skip
+        name = st._plane_stage
+        host = np.stack([_host(st, v[k], f"p{k}")[0] for k in range(shape[0])])
+        dev = gpu.transform(name, v.cuda(), st._plane_options(), seeds=_seeds(name, shape[0]))
+        np.testing.assert_array_equal(dev.cpu().numpy().view(np.uint32), host.view(np.uint32))

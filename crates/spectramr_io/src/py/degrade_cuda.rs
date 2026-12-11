@@ -7,8 +7,8 @@ use super::super::degrade::{Call, Pool, Source};
 use super::degrade::opts_of;
 use super::degrade_inputs::inputs_of;
 use super::plane::err;
-use crate::backend::cuda::degrade::{self as cuda, Buffers};
-use crate::backend::cuda::runtime::{libs, staging};
+use crate::backend::cuda::degrade::{self as cuda, Buffers, rigid};
+use crate::backend::cuda::runtime::{cublas, libs, staging};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -65,6 +65,46 @@ fn gpu_init(cufft_path: std::path::PathBuf, nvrtc_path: std::path::PathBuf) -> P
     libs::init(&cufft_path, &nvrtc_path)
         .map(|_| ())
         .map_err(err)
+}
+
+/// Open cuBLAS from this absolute path (torch's own copy); returns its version
+/// (`major * 10000 + minor * 100 + patch`). The rotation path of `rigid_motion` needs it.
+#[pyfunction]
+fn gpu_init_cublas(path: std::path::PathBuf) -> PyResult<i32> {
+    cublas::init(&path).map(|c| c.version).map_err(err)
+}
+
+/// What the device stage opened and how it routes: library paths and versions, the cuBLAS pins,
+/// and the `rigid_motion` column-DFT route of `shape` when one is given.
+#[pyfunction]
+#[pyo3(signature = (shape=None))]
+fn gpu_provenance(shape: Option<[usize; 4]>) -> Vec<(&'static str, String)> {
+    let mut p = Vec::new();
+    if let Ok(l) = libs::get() {
+        p.push((
+            "cufft",
+            format!("{} ({})", l.cufft_path.display(), l.cufft_version),
+        ));
+        p.push(("nvrtc", l.nvrtc_path.display().to_string()));
+    }
+    match cublas::get() {
+        Ok(c) => p.push(("cublas", format!("{} ({})", c.path.display(), c.version))),
+        Err(_) => p.push(("cublas", "not opened".into())),
+    }
+    p.push(("cublas_math", "pedantic, atomics not allowed".into()));
+    p.push(("cublas_work_bytes", cublas::WORK_BYTES.to_string()));
+    p.push((
+        "rigid_route_rule",
+        format!(
+            "cuBLAS CGEMM at H >= {}, else fused ({})",
+            rigid::GEMM_MIN_H,
+            rigid::ROUTE_EVIDENCE
+        ),
+    ));
+    if let Some(s) = shape {
+        p.push(("rigid_route", rigid::route(s).name().into()));
+    }
+    p
 }
 
 /// Install `alloc(nbytes) -> tensor`, a pinned host uint8 tensor (torch's caching host
@@ -209,6 +249,8 @@ fn gpu_stream_seed(source: &str, axis: &str, master_seed: i128) -> PyResult<u64>
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gpu_init, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_init_cublas, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_provenance, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_set_pinned_allocator, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_degrade_ops, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_degrade_workspace, m)?)?;

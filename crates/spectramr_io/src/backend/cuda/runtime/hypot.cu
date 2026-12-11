@@ -1,7 +1,7 @@
-// |z| correctly rounded, ties to even, shared by the degrade modules: kernels/math/exact.rs::
-// hypotf's float64 candidate, and for a candidate too close to a midpoint the exact comparison of
-// a^2 + b^2 (an exact two-sum of exact squares) against the square of each neighbouring midpoint
-// (25 bits, so exact).
+// The one device |z| of complex64, shared by every module that needs the host's magnitude.
+// |z| correctly rounded, ties to even: kernels/math/exact.rs::hypotf's float64 candidate, and
+// for a candidate too close to a midpoint the exact comparison of a^2 + b^2 (an exact two-sum
+// of exact squares) against the square of each neighbouring midpoint (25 bits, so exact).
 __device__ int cs_cmp(double hi, double lo, double m2) {
     if (hi != m2) return hi > m2 ? 1 : -1;
     return lo > 0.0 ? 1 : (lo < 0.0 ? -1 : 0);

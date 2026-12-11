@@ -121,7 +121,7 @@ def stage(
     descs = [(k, list(v.shape), str(v.dtype).removeprefix("torch.")) for k, v in tensors.items()]
     entries = _meta(batch, b, meta)
     keys = None if seeds is None else [int(s) for s in seeds]
-    reads, outs, has_status, nbytes = _native.gpu_stage_plan(
+    reads, outs, has_status, nbytes, host = _native.gpu_stage_plan(
         name, descs, per, entries, dev.index, image=image, seeds=keys
     )
     for k in reads:
@@ -140,6 +140,7 @@ def stage(
     )  # fmt: skip
     res = DeviceBatch(batch)
     res.update(out)
+    res.update({k: list(v) for k, v in host})
     res.stage, res.status = name, status
     res._ids, res._call = ids, record[2]
     if status is not None:

@@ -33,6 +33,7 @@ use super::super::kernels::fft::Dir;
 use super::super::masks::rules::py_round;
 use super::factor::{Window, run_window};
 use super::grid::unit_axis;
+use super::kscale::scale_from;
 use super::kspace::{Mul, Per, Steps, centred_freqs, fft2c, grid, planes, scale, scale_plane};
 use super::lines::finite;
 use super::noise::{add_noise_at, normal_pair, sample_rms};
@@ -45,7 +46,7 @@ super::op::opts!(Complex T2star = "t2star_blur" by t2star {
 });
 super::op::numbers!(Complex SlicePve = "slice_pve" by slice_pve { max_kernel_px = 20.0 });
 super::op::numbers!(Complex ResolutionSnr = "resolution_snr" by resolution_snr { fwhm_max_px = 2.5, snr_floor_db = 20.0 });
-super::op::numbers!(Complex Antialias = "antialias_rolloff" by antialias {
+super::op::numbers!(Gather Antialias = "antialias_rolloff" by antialias {
     noise_sigma = 0.0,
     max_inverse_cutoff = 1.0 / 0.6,
 });
@@ -280,13 +281,19 @@ pub(crate) fn antialias_plan(o: &Antialias, ctx: &Ctx) -> Result<Option<Antialia
     Ok(Some(((ns > 0.0).then_some(ns as f32), gain)))
 }
 
-fn antialias(o: &Antialias, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// `out = x` times the readout roll-off, one pass per finite row; with noise, the noise pass first
+/// runs on a copy and the roll-off then in place.
+fn antialias(o: &Antialias, ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Applied> {
+    let plan = antialias_plan(o, ctx)?;
     let (re, im) = normal_pair(ctx, "re", "im")?;
-    let Some((noise, gain)) = antialias_plan(o, ctx)? else {
+    let Some((noise, gain)) = plan else {
         return Ok(Applied::Identity);
     };
     let [_, _, h, w] = ctx.shape;
+    let noisy = noise.is_some();
     if let Some(ns) = noise {
+        out.copy_from_slice(x);
+        let buf = &mut *out;
         let n = ctx.per_sample();
         fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
         let sigma: Vec<f32> = sample_rms(buf, n, ctx.threads)?
@@ -298,8 +305,16 @@ fn antialias(o: &Antialias, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             add_noise_at(plane, p * h * w, n, &sigma, &re, &im, unit)
         })?;
     }
-    if let Some(gain) = gain {
-        scale(buf, ctx.shape, Mul::Real(&gain), Per::Column, ctx.threads)?;
+    let Some(gain) = gain else {
+        if !noisy {
+            out.copy_from_slice(x);
+        }
+        return Ok(Applied::Done);
+    };
+    let m = Mul::Real(&gain);
+    match noisy {
+        true => scale(out, ctx.shape, m, Per::Column, ctx.threads)?,
+        false => scale_from(x, out, ctx.shape, m, Per::Column, ctx.threads)?,
     }
     Ok(Applied::Done)
 }

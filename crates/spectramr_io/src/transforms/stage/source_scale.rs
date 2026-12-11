@@ -24,9 +24,9 @@ use super::super::super::sample::subject::Subject;
 use super::{Stage, StageCtx, StageSpec, put};
 
 pub struct FixedScale {
-    keys: Vec<String>,
-    divisor: f64,
-    plan: PrecisionPlan,
+    pub(crate) keys: Vec<String>,
+    pub(crate) divisor: f64,
+    pub(crate) plan: PrecisionPlan,
 }
 
 impl StageSpec for FixedScale {
@@ -108,6 +108,13 @@ impl Stage for FixedScale {
 pub struct UnitRange {
     keys: Vec<String>,
     normalized: bool,
+}
+
+impl UnitRange {
+    /// Whether the stage maps each image onto [0, 1] (`units: normalized`).
+    pub fn normalized(&self) -> bool {
+        self.normalized
+    }
 }
 
 impl StageSpec for UnitRange {

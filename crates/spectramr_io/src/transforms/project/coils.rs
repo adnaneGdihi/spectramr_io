@@ -28,10 +28,10 @@ use num_complex::Complex;
 
 pub const COIL_KEEP_KEY: &str = "coil_keep";
 pub const FULL_COIL_REFERENCE_KEY: &str = "target_full_coil";
-pub(super) const MAPS: &str = "sensitivity_complex";
-pub(super) const MAGNITUDE_MAPS: &str = "sensitivity";
-pub(super) const NOISE: &str = "noise_covariance";
-const WHITENED: [&str; 2] = ["coil_whitening_record", "coil_unwhitener"];
+pub(crate) const MAPS: &str = "sensitivity_complex";
+pub(crate) const MAGNITUDE_MAPS: &str = "sensitivity";
+pub(crate) const NOISE: &str = "noise_covariance";
+pub(crate) const WHITENED: [&str; 2] = ["coil_whitening_record", "coil_unwhitener"];
 
 pub enum Rule {
     Subset(Vec<usize>),
