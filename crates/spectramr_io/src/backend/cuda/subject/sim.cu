@@ -186,3 +186,52 @@ extern "C" __global__ void mr_mag(const float2* g, float* y, float s, unsigned c
     float2 v = g[(it * 2 * h + r / w) * 2 * w + r % w];
     y[i] = hypot_cr(__fmul_rn(v.x, s), __fmul_rn(v.y, s));
 }
+
+// SliceProfile: the host's `correlate1d` (float64, its tap order, zero extension, one rounding)
+// at plane `(j / rep) * r` of each item; `w` holds `K` taps per item, `f` `(sym, r, rep)`.
+__device__ __forceinline__ double sp_at(const float* x, long long c, unsigned n,
+                                        unsigned long long base, unsigned long long st) {
+    return (c < 0 || c >= (long long)n) ? 0.0 : (double)x[base + (unsigned long long)c * st];
+}
+__device__ __forceinline__ double sp_at(const double* x, long long c, unsigned n,
+                                        unsigned long long base, unsigned long long st) {
+    return (c < 0 || c >= (long long)n) ? 0.0 : (double)(float)x[base + (unsigned long long)c * st];
+}
+template <typename T>
+__device__ void sp_body(const T* x, T* y, const double* w, const int* f, unsigned K, unsigned s1,
+                        unsigned n, unsigned long long st, unsigned long long per,
+                        unsigned long long total) {
+    unsigned long long i = blockIdx.x * (unsigned long long)blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    unsigned long long k = i / per;
+    unsigned j = (unsigned)((i / st) % n);
+    unsigned long long base = i - (unsigned long long)j * st;
+    const double* wk = w + k * K;
+    int sym = f[3 * k], r = f[3 * k + 1], rep = f[3 * k + 2];
+    long long c = (long long)((j / rep) * r);
+    unsigned s2 = K - s1 - 1;
+    double acc;
+    if (sym != 0) {
+        acc = __dmul_rn(sp_at(x, c, n, base, st), wk[s1]);
+        for (unsigned d = s1; d >= 1; --d) {
+            double lo = sp_at(x, c - d, n, base, st), hi = sp_at(x, c + d, n, base, st);
+            double v = sym > 0 ? __dadd_rn(lo, hi) : __dsub_rn(lo, hi);
+            acc = __dadd_rn(acc, __dmul_rn(v, wk[s1 - d]));
+        }
+    } else {
+        acc = __dmul_rn(sp_at(x, c + s2, n, base, st), wk[s1 + s2]);
+        for (unsigned t = 0; t < s1 + s2; ++t)
+            acc = __dadd_rn(acc, __dmul_rn(sp_at(x, c - (long long)s1 + t, n, base, st), wk[t]));
+    }
+    y[i] = (T)__double2float_rn(acc);
+}
+extern "C" __global__ void sp_corr_f4(const float* x, float* y, const double* w, const int* f,
+                                      unsigned K, unsigned s1, unsigned n, unsigned long long st,
+                                      unsigned long long per, unsigned long long total) {
+    sp_body(x, y, w, f, K, s1, n, st, per, total);
+}
+extern "C" __global__ void sp_corr_f8(const double* x, double* y, const double* w, const int* f,
+                                      unsigned K, unsigned s1, unsigned n, unsigned long long st,
+                                      unsigned long long per, unsigned long long total) {
+    sp_body(x, y, w, f, K, s1, n, st, per, total);
+}

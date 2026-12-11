@@ -69,7 +69,7 @@ pub(crate) fn stage(call: &Call) -> Result<Sim2Rank> {
 }
 
 /// Item `k`'s `(W, H, D)` spacing from `meta`, `None` when not given.
-fn spacing(call: &Call, k: usize) -> Result<Option<[f64; 3]>> {
+pub(crate) fn spacing(call: &Call, k: usize) -> Result<Option<[f64; 3]>> {
     let v: Vec<f64> = match meta(call, k, "spacing") {
         None | Some(Meta::None) => return Ok(None),
         Some(Meta::Floats { values, .. }) => values.clone(),
