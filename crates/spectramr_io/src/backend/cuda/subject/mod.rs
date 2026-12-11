@@ -297,7 +297,11 @@ const OPS: [(&str, Bytes, Run); 31] = [
     ("RepetitionRegister", rep_shift::bytes, rep_shift::run),
     ("BundleMultiEcho", echoes::bytes, echoes::run),
     ("PhysicsSynchronization", fft_heads::bytes, fft_heads::run),
-    ("ScoutAcquisitionTransform", fft_heads::bytes, fft_heads::run),
+    (
+        "ScoutAcquisitionTransform",
+        fft_heads::bytes,
+        fft_heads::run,
+    ),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its

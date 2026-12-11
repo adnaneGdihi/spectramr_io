@@ -39,12 +39,26 @@ fn sync_code(dt: DType) -> Option<(u8, bool)> {
 fn dims(call: &Call, name: &str, k: &str) -> Result<[usize; 5]> {
     match input(call, k)?.shape[..] {
         [b, c, h, w, d] => Ok([b, c, h, w, d]),
-        ref s => Err(Error::Value(format!("{name}: {k:?} is (C, H, W, D), got {:?}", &s[1..]))),
+        ref s => Err(Error::Value(format!(
+            "{name}: {k:?} is (C, H, W, D), got {:?}",
+            &s[1..]
+        ))),
     }
 }
 
-fn job(mode: u8, (read, out): (usize, usize), (code, wide): (u8, bool), [b, c, h, w, d]: [usize; 5]) -> Vec<f64> {
-    let mut v = vec![f64::from(mode), read as f64, out as f64, f64::from(code), f64::from(u8::from(wide))];
+fn job(
+    mode: u8,
+    (read, out): (usize, usize),
+    (code, wide): (u8, bool),
+    [b, c, h, w, d]: [usize; 5],
+) -> Vec<f64> {
+    let mut v = vec![
+        f64::from(mode),
+        read as f64,
+        out as f64,
+        f64::from(code),
+        f64::from(u8::from(wide)),
+    ];
     v.extend([b * c, h, w, d].map(|x| x as f64));
     v
 }
@@ -52,8 +66,12 @@ fn job(mode: u8, (read, out): (usize, usize), (code, wide): (u8, bool), [b, c, h
 pub fn sync(call: &Call) -> Result<Plan> {
     let st: PhysicsSynchronization = build(shared_options(call)?.clone())?;
     if !has(call, &st.source_key) {
-        let mut names: Vec<String> =
-            call.inputs.iter().filter(|(k, _)| !k.contains('.')).map(|(k, _)| k.clone()).collect();
+        let mut names: Vec<String> = call
+            .inputs
+            .iter()
+            .filter(|(k, _)| !k.contains('.'))
+            .map(|(k, _)| k.clone())
+            .collect();
         names.sort();
         return Err(Error::Key(format!(
             "PhysicsSynchronization: source key '{}' is not in the subject (images: {}).",
@@ -75,8 +93,16 @@ pub fn sync(call: &Call) -> Result<Plan> {
     params.extend([0.0; 5]);
     Ok(Plan {
         reads: vec![st.source_key.clone()],
-        outputs: vec![Output { key: st.kspace_key.clone(), shape: vec![s[0], 2 * s[1], s[2], s[3], s[4]], dtype: real }],
-        like: vec![(st.kspace_key.clone(), st.source_key.clone(), "intensity".into())],
+        outputs: vec![Output {
+            key: st.kspace_key.clone(),
+            shape: vec![s[0], 2 * s[1], s[2], s[3], s[4]],
+            dtype: real,
+        }],
+        like: vec![(
+            st.kspace_key.clone(),
+            st.source_key.clone(),
+            "intensity".into(),
+        )],
         params,
         ..Plan::default()
     })
@@ -110,10 +136,18 @@ pub fn scout(call: &Call) -> Result<Plan> {
                 )));
             }
         };
-        let name = if st.keys.len() == 1 { "scout".to_string() } else { format!("scout_{key}") };
+        let name = if st.keys.len() == 1 {
+            "scout".to_string()
+        } else {
+            format!("scout_{key}")
+        };
         let read = plan.reads.len();
         plan.reads.push(key.clone());
-        plan.outputs.push(Output { key: name.clone(), shape: t.shape.clone(), dtype: dt });
+        plan.outputs.push(Output {
+            key: name.clone(),
+            shape: t.shape.clone(),
+            dtype: dt,
+        });
         plan.like.push((name, key.clone(), String::new()));
         let mut v = job(mode, (read, plan.outputs.len() - 1), code, s);
         v.extend([(s[2] - sx) / 2, (s[3] - sy) / 2, sx, sy, t.dtype.size()].map(|x| x as f64));
