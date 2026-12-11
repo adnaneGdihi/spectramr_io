@@ -146,6 +146,15 @@ CASES = {
     "_KSpaceToInputTransform": _shelled(
         "_KSpaceToInputTransform", {}, lambda: {"kspace": _x((2, 6, 5, 1), torch.complex64)}, image="kspace"),
     "AcquiredNoisePower": _noise_power,
+    "CoilWhitening": _shelled(
+        "CoilWhitening", {"source": "scan", "committed_cov": None, "non_coil": []},
+        lambda: {"input": _x((3, 6, 5, 2), torch.complex64),
+                 "noise_covariance": torch.eye(3, dtype=torch.complex64).expand(B, 3, 3) * 2},
+        arrays=("noise_covariance",)),
+    "SVDCoilCompressionOnInput": _shelled(
+        "SVDCoilCompressionOnInput", {"num_virtual_coils": 2, "calibration_lines": None,
+                                      "basis_solver": "svd", "non_coil": []},
+        lambda: {"input": _x((4, 6, 5, 2), torch.complex64)}),
 }  # fmt: skip
 
 

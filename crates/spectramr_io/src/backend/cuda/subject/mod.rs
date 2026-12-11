@@ -128,7 +128,7 @@ type Bytes = fn(&Plan, &Call) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 17] = [
+const OPS: [(&str, Bytes, Run); 19] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -149,6 +149,12 @@ const OPS: [(&str, Bytes, Run); 17] = [
         "AcquiredNoisePower",
         coils::noise_power::bytes,
         coils::noise_power::run,
+    ),
+    ("CoilWhitening", coils::whiten::bytes, coils::whiten::run),
+    (
+        "SVDCoilCompressionOnInput",
+        coils::compress::bytes,
+        coils::compress::run,
     ),
 ];
 

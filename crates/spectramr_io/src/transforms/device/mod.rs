@@ -15,12 +15,14 @@
 pub mod acquired;
 pub mod centred_fit;
 pub mod coil_keep;
+pub mod compress;
 pub mod crop_pad;
 pub mod fixed_scale;
 pub mod kspace_input;
 pub mod layout;
 pub mod noise_power;
 pub mod rep;
+pub mod whiten;
 pub mod znorm;
 
 use super::super::core::dtype::DType;
@@ -88,7 +90,7 @@ pub type Reasons = &'static [(i32, &'static str)];
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
 /// description computes on the host from the inputs' shapes, dtypes and options (never from data).
-const SUBJECT: [(&str, Describe, Reasons, Message); 17] = [
+const SUBJECT: [(&str, Describe, Reasons, Message); 19] = [
     (
         "AcquiredMeasurement",
         acquired::describe,
@@ -116,6 +118,8 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 17] = [
     row!("CoilDropout", coil_keep),
     row!("_KSpaceToInputTransform", kspace_input),
     row!("AcquiredNoisePower", noise_power),
+    row!("CoilWhitening", whiten),
+    row!("SVDCoilCompressionOnInput", compress),
 ];
 
 /// The multi-output stage names that have a description.

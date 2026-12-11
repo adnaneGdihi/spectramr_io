@@ -4,7 +4,9 @@
 //! `eigh_top.cu`) ports `kernels::linalg` statement for statement in float64, so a device item
 //! gives the host's bits.
 
+pub(super) mod compress;
 pub(super) mod noise_power;
+pub(super) mod whiten;
 
 use super::Dev;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
@@ -19,8 +21,29 @@ static MODULE: Module = Module {
         include_str!("eigh.cu"),
         include_str!("eigh_top.cu"),
         include_str!("noise_power.cu"),
+        include_str!("whiten.cu"),
+        include_str!("compress.cu"),
     ),
-    kernels: &["np_power_c8", "np_power_c16"],
+    kernels: &[
+        "np_power_c8",
+        "np_power_c16",
+        "wh_zca",
+        "wh_mix_f4",
+        "wh_mix_f8",
+        "wh_eye",
+        "wh_unit_f4",
+        "wh_unit_f8",
+        "wh_unit_c8",
+        "wh_unit_c16",
+        "wh_abs_c8",
+        "wh_abs_c16",
+        "cc_leaf_f4",
+        "cc_leaf_f8",
+        "cc_gram",
+        "cc_basis",
+        "cc_mix_f4",
+        "cc_mix_f8",
+    ],
 };
 
 /// This module's launch context on the call's device and stream.
