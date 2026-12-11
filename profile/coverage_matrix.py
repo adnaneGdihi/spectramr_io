@@ -22,7 +22,7 @@ SRC = ROOT / "src" / "spectramr"
 DATA = SRC / "data"
 SAMPLING = SRC / "infrastructure" / "physics" / "sampling"
 DEGRADATIONS = SRC / "infrastructure" / "physics" / "degradations"
-NATIVE_PY = ROOT / "native" / "crates" / "spectramr_native" / "src" / "py"
+NATIVE_PY = ROOT / "native" / "crates" / "spectramr_io" / "src" / "py"
 FUNNEL = ROOT / "tests" / "architecture" / "_data_io_funnel_baseline.json"
 OUT = Path(__file__).resolve().parent / "results" / "coverage.md"
 

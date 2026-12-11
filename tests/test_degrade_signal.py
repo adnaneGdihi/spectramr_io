@@ -26,7 +26,7 @@ import numpy as np
 import pytest
 from _degrade_inputs import with_voxel
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 Z = np.load(Path(__file__).parent / "goldens" / "degrade_signal_golden.npz")
 MASTER = int(Z["meta__master"])
 SLEEF_ULP, POLAR_ULP = 2, 4

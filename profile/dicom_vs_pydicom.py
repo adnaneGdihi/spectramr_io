@@ -7,7 +7,7 @@ reads after `--warmup` discarded reads, in that child. Peak RSS is the child's V
 of an import-only child, so it is the read's own peak above the modules it needs.
 
 pydicom is the library reader; nibabel does not read DICOM, so it is not a baseline here.
-Usage (one niced process, the venv's pydicom and a spectramr_native build on PYTHONPATH):
+Usage (one niced process, the venv's pydicom and a spectramr_io build on PYTHONPATH):
 
     nice -n 10 python native/profile/dicom_vs_pydicom.py [--reps 7] [--warmup 2]
 """
@@ -105,7 +105,7 @@ def main() -> None:
     ap.add_argument("--reps", type=int, default=7)
     ap.add_argument("--warmup", type=int, default=2)
     args = ap.parse_args()
-    imports = "import pydicom\nimport spectramr_native as n"
+    imports = "import pydicom\nimport spectramr_io as n"
     tmp = Path(tempfile.mkdtemp(prefix="dicom_vs_pydicom_"))
     try:
         series = write_series(tmp / "series")

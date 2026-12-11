@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 h5py = pytest.importorskip("h5py")
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 
 def test_numpy_integers_index_like_ints(tmp_path):

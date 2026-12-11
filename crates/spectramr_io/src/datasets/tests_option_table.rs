@@ -36,11 +36,11 @@ fn the_generated_python_table_is_current() {
         return;
     }
     let file = std::fs::read_to_string(PATH).unwrap_or_else(|e| {
-        panic!("{PATH}: {e}; write it with SPECTRAMR_BLESS=1 cargo test -p spectramr_native option_table")
+        panic!("{PATH}: {e}; write it with SPECTRAMR_BLESS=1 cargo test -p spectramr_io option_table")
     });
     if let Some(d) = stale(&file, &want) {
         panic!(
-            "dataset_option_table.py is stale ({d}); rewrite it with SPECTRAMR_BLESS=1 cargo test -p spectramr_native option_table"
+            "dataset_option_table.py is stale ({d}); rewrite it with SPECTRAMR_BLESS=1 cargo test -p spectramr_io option_table"
         );
     }
 }

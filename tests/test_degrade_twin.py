@@ -14,7 +14,7 @@ import contextlib
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
 
 from spectramr.data.transforms.sim2rank_sources import SOURCES  # noqa: E402

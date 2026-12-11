@@ -71,7 +71,7 @@ def _export(side: str, path: Path, a: np.ndarray):
         from spectramr.data.writers.kspace_export import write_kspace_volume
 
         return lambda: write_kspace_volume(path, pred, pred, mask, attrs)
-    import spectramr_native as native
+    import spectramr_io as native
 
     arrays = {"pred": pred, "target": pred, "mask": mask}
     return lambda: native.write_h5(
@@ -110,7 +110,7 @@ def _call(case: str, side: str, path: Path, a: np.ndarray):
             from spectramr.data.writers.service import WriterService
 
             return lambda: WriterService.cast(a, dtype)
-        import spectramr_native as native
+        import spectramr_io as native
 
         return lambda: native.cast_output(a, dtype, nan="raise")
     if side == "owner":
@@ -120,7 +120,7 @@ def _call(case: str, side: str, path: Path, a: np.ndarray):
         if suffix in (".npy", ".npz", ".h5"):
             return lambda: w.write_arrays(path, {"data": a})
         return lambda: w.write_volume(path, a, np.eye(4))
-    import spectramr_native as native
+    import spectramr_io as native
 
     if suffix == ".npz":
         return lambda: native.write_npz(path, {"data": a})

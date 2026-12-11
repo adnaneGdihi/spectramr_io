@@ -12,7 +12,7 @@ import zlib
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 COLOUR = {1: 0, 2: 4, 3: 2, 4: 6}  # channels -> PNG colour type (grey, grey+alpha, RGB, RGBA)
 ADAM7 = [

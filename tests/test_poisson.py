@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 import torch
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 SLOPE = 3.0
 H, W = 48, 40

@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 
 
 def _over(x: np.ndarray, shape: tuple[int, ...]) -> np.ndarray:

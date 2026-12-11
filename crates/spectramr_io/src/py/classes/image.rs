@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const PROTECTED: [&str; 5] = ["data", "affine", "type", "path", "stem"];
 
-#[pyclass(name = "ImageCore", module = "spectramr_native", subclass, extends = PyDict, frozen)]
+#[pyclass(name = "ImageCore", module = "spectramr_io", subclass, extends = PyDict, frozen)]
 pub struct ImageCore {
     pub(super) loaded: AtomicBool,
     pub(super) shared: AtomicBool,

@@ -11,7 +11,7 @@ import inspect
 
 import pytest
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 pytest.importorskip("torch")
 
 from spectramr.data.transforms.sim2rank_twin_source import _OWNED  # noqa: E402

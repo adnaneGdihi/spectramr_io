@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 
 GOLDEN = Path(__file__).parent / "goldens" / "shift_golden.npz"
 
@@ -58,7 +58,7 @@ def test_shift_kspace_matches_the_owner_within_two_ulp(g, name):
 _SHIFT_DIGEST = """
 import hashlib
 import numpy as np
-import spectramr_native as native
+import spectramr_io as native
 g = np.random.default_rng(3)
 x = (g.standard_normal((8, 256, 256)) + 1j * g.standard_normal((8, 256, 256))).astype(np.complex64)
 native.fourier_shift_inplace(x, [(0.37 * p, -1.25 + p) for p in range(8)])

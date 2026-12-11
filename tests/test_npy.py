@@ -10,7 +10,7 @@ import os
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 DTYPES = ["?", "i1", "u1", "<i2", ">i2", "<u2", ">u4", "<i8", ">u8", "<f4", ">f4", ">f8"]
 DTYPES += ["<f2", ">f2", "<c8", ">c8", "<c16", ">c16"]

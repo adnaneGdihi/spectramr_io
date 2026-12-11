@@ -8,7 +8,7 @@ use super::chain::plan_root;
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 
-#[pyclass(name = "PlaneQueue", module = "spectramr_native")]
+#[pyclass(name = "PlaneQueue", module = "spectramr_io")]
 pub struct PlaneQueue {
     q: Queue<Py<PyAny>>,
 }

@@ -22,7 +22,7 @@ use pyo3::exceptions::{PyAssertionError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
 
-#[pyclass(name = "TransformCore", module = "spectramr_native", subclass, frozen)]
+#[pyclass(name = "TransformCore", module = "spectramr_io", subclass, frozen)]
 pub struct TransformCore;
 
 enum Kind {

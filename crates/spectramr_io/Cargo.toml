@@ -1,5 +1,5 @@
 [package]
-name = "spectramr_native"
+name = "spectramr_io"
 version = "0.0.1"
 edition = "2024"
 # let-chains and `<[T]>::as_chunks` are stable from 1.88.
@@ -7,7 +7,7 @@ rust-version = "1.88"
 description = "Rust data-plane kernels for spectramr"
 
 [lib]
-name = "spectramr_native"
+name = "spectramr_io"
 crate-type = ["cdylib", "rlib"]
 
 [features]

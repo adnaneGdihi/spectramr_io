@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 from _degrade_inputs import VOXEL_AXES, with_voxel
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 GOLDENS = Path(__file__).parent / "goldens"
 FILES = {
     f: np.load(GOLDENS / f"degrade_catalogue_{f}_golden.npz")

@@ -1,4 +1,4 @@
-# spectramr-native: Rust data-plane kernels + profiling harness.
+# spectramr-io: Rust data-plane kernels + profiling harness.
 # Self-contained: the repo root Makefile and pyproject.toml are untouched.
 #   make -C native help
 
@@ -9,7 +9,7 @@ export PATH := $(HOME)/.cargo/bin:$(PATH)
 VENV   ?= $(if $(VIRTUAL_ENV),$(VIRTUAL_ENV),$(abspath ../.venv))
 PY     := $(VENV)/bin/python
 MATURIN := VIRTUAL_ENV=$(VENV) $(VENV)/bin/maturin
-SO     = $(shell $(PY) -c "import spectramr_native as m,glob,os;print(glob.glob(os.path.dirname(m.__file__)+'/*.so')[0])" 2>/dev/null)
+SO     = $(shell $(PY) -c "import spectramr_io as m,glob,os;print(glob.glob(os.path.dirname(m.__file__)+'/*.so')[0])" 2>/dev/null)
 # Profiling is one light process by default (see profile/README in this file's help).
 NICE   ?= nice -n 10
 DEVICE ?= auto

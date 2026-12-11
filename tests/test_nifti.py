@@ -11,7 +11,7 @@ from spectramr.data.readers.nifti import read_nifti as python_read
 from spectramr.data.readers.registry import Selector
 from spectramr.data.volumes.encodings import decode
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 DTYPES = [np.uint8, np.int16, np.uint16, np.int32, np.float32, np.float64]
 

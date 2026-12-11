@@ -13,7 +13,7 @@ import zipfile
 import pytest
 
 torch = pytest.importorskip("torch")
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 
 def _zip(path, pkl: bytes) -> str:

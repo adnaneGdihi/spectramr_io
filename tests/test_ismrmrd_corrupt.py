@@ -10,14 +10,14 @@ import numpy as np
 import pytest
 from ismrmrd_helpers import HEAD_DT, NC, NS, acquisitions, same_bits, write
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 if not hasattr(native, "read_ismrmrd"):
-    pytest.skip("spectramr_native predates read_ismrmrd", allow_module_level=True)
+    pytest.skip("spectramr_io predates read_ismrmrd", allow_module_level=True)
 
 
 _PROBE = textwrap.dedent(
     """
-    import re, sys, spectramr_native as n
+    import re, sys, spectramr_io as n
     try:
         n.read_ismrmrd(sys.argv[1])
     except Exception as e:

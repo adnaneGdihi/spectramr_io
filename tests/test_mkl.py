@@ -18,12 +18,12 @@ import textwrap
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 MKL = native.mkl_provenance()["feature"]
 needs_mkl = pytest.mark.skipif(not MKL, reason="the default build; rebuild with --features mkl")
 
 GRAM = """
-import numpy as np, spectramr_native as n
+import numpy as np, spectramr_io as n
 x = (np.random.default_rng(5).standard_normal((1, 16, 4096 * 3))
      + 1j * np.random.default_rng(6).standard_normal((1, 16, 4096 * 3))).astype(np.complex64)
 out = np.zeros((1, 16, 16), np.complex128)
@@ -85,7 +85,7 @@ except n.NativeMklUnavailable:
 
 
 MIX_AND_ESPIRIT = """
-import numpy as np, spectramr_native as n
+import numpy as np, spectramr_io as n
 r = np.random.default_rng(1)
 x = (r.standard_normal((2, 4, 3000)) + 1j * r.standard_normal((2, 4, 3000))).astype(np.complex64)
 k = (r.standard_normal((1, 4, 32, 32)) + 1j * r.standard_normal((1, 4, 32, 32))).astype(np.complex64)

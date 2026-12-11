@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from _golden import Golden, same_bits
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 GOLDEN = Golden("mat_strategy")
 CASES = [c for c in GOLDEN.out_cases("header") if c != "v73@special"]

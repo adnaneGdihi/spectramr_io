@@ -13,7 +13,7 @@ import pytest
 from _golden import Golden, same_bits
 from test_npy_png_robustness import _raises
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 GOLDEN = Golden("png_strategy")
 CASES = GOLDEN.out_cases("L")

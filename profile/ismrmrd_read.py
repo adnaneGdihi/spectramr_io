@@ -4,7 +4,7 @@ The file is written like ismrmrd-python writes it (chunked `data` table, vlen fl
 and mixes noise and calibration lines with the imaging lines. Each path returns the imaging
 acquisitions cropped by discard as complex64 `[acq, channel, sample]`:
 
-- native: `spectramr_native.read_ismrmrd`;
+- native: `spectramr_io.read_ismrmrd`;
 - ismrmrd-python: `Dataset.read_acquisition` per row, flag test, crop, `np.stack`;
 - h5py: `f[...]["data"][:]`, numpy flag filter, crop, stack (what the retired reader read).
 
@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 import ismrmrd_helpers as T
 
 _PATHS = {
-    "native": "import numpy as np, spectramr_native as n\ndef read(p):\n    return n.read_ismrmrd(p)[0]\n",
+    "native": "import numpy as np, spectramr_io as n\ndef read(p):\n    return n.read_ismrmrd(p)[0]\n",
     "ismrmrd-python": (
         "import numpy as np, ismrmrd\n"
         "from ismrmrd_helpers import oracle_keeps\n"

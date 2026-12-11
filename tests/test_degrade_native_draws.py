@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from _degrade_inputs import with_voxel
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 MASTER = 20260412
 RNG = np.random.default_rng(11)
 X = (RNG.standard_normal((3, 2, 12, 10)) + 1j * RNG.standard_normal((3, 2, 12, 10))).astype(

@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 Z = np.load(Path(__file__).parent / "goldens" / "coils_golden.npz")
 #: The FFT round trip of D50 ``partial`` and the combine paths (complex64, ``max|a-b| / max|b|``).
 FFT_RTOL = 2e-6

@@ -17,7 +17,7 @@ def mixed(tmp_path):
 @pytest.fixture
 def torch213_rank_rule():
     """The rank rule the quantile-dependent goldens were recorded under (torch <= 2.13)."""
-    native = pytest.importorskip("spectramr_native")
+    native = pytest.importorskip("spectramr_io")
     before = native.quantile_rank_rule()
     native.set_quantile_rank_rule(True)
     yield

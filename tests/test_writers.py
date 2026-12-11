@@ -1,4 +1,4 @@
-"""gzip and PNG encoders of spectramr_native: oracles, bad arguments, planted violations.
+"""gzip and PNG encoders of spectramr_io: oracles, bad arguments, planted violations.
 
 PNG defaults (compression="fast", filter="adaptive") come from the output sizes below, measured
 2026-12-02 on 256x256 RGB (grey repeated, as `make_grid` produces); sizes are deterministic, speed
@@ -24,7 +24,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 MIB = native.GZIP_MIN_BLOCK
 
 

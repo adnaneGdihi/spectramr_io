@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE / "goldens"))
@@ -112,7 +112,7 @@ def test_complex_abs_and_rss_match_torch(g, dt, rt):
 
 
 _PROBE = r"""
-import hashlib, numpy as np, spectramr_native as n
+import hashlib, numpy as np, spectramr_io as n
 rng = np.random.default_rng(1)
 x = rng.standard_normal((4, 256, 256)).astype(np.float32)
 z = (x + 1j * x[::-1]).astype(np.complex64)

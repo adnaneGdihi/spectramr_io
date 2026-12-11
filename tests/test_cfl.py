@@ -13,7 +13,7 @@ import sys
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 from spectramr.data.io_strategies import BartCflStrategy  # noqa: E402
 
 DIMS16 = 16
@@ -93,7 +93,7 @@ def test_a_dotted_basename_resolves_as_python_does(tmp_path):
 
 
 _PROBE = """
-import sys, numpy as np, spectramr_native as n
+import sys, numpy as np, spectramr_io as n
 try:
     got = eval(sys.argv[1], {"n": n, "np": np})
 except Exception as e:

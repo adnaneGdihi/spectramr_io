@@ -3,7 +3,7 @@
 Fixtures: a 256x256x96 smooth phantom plus noise, int16 (scaled, slope 0.5) and float32, each as
 `.nii.gz` (one gzip member, level 6) and `.nii`. Rows: the full volume and one slice
 `(Ellipsis, 48)` through `readers/nifti.py::read_nifti` (the loader's path) and through
-`spectramr_native.read_nifti` / `read_nifti_into` (a reused Fortran buffer). Every native row is
+`spectramr_io.read_nifti` / `read_nifti_into` (a reused Fortran buffer). Every native row is
 checked bit for bit against the Python reader first. The fixtures sit in the OS page cache, so
 this times inflate + decode, not disk.
 """

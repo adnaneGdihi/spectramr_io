@@ -52,11 +52,11 @@ def resolve_device(requested: str) -> torch.device:
 def load_native():
     """The Rust extension, or None with the reason printed (absent is reported, never inferred)."""
     try:
-        import spectramr_native
+        import spectramr_io
     except ImportError as exc:
         print(f"[native] not available ({exc}); run `make -C native develop`")
         return None
-    return spectramr_native
+    return spectramr_io
 
 
 def _git_sha() -> str:

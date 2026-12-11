@@ -28,7 +28,7 @@ impl From<Panicked> for PyErr {
 
 type Pool = Pass<Py<PyAny>, PyErr>;
 
-#[pyclass(name = "PlanePass", module = "spectramr_native", weakref)]
+#[pyclass(name = "PlanePass", module = "spectramr_io", weakref)]
 pub struct PlanePass {
     pool: Option<Pool>,
     jobs: usize,

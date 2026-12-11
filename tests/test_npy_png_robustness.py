@@ -16,13 +16,13 @@ import zlib
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 import test_png  # noqa: E402
 
 _PROBE = textwrap.dedent(
     """
-    import re, sys, numpy as np, spectramr_native as n
+    import re, sys, numpy as np, spectramr_io as n
     try:
         got = eval(sys.argv[1], {"n": n, "np": np})
     except Exception as e:
@@ -160,7 +160,7 @@ def test_same_bytes_at_one_and_many_threads(tmp_path):
     np.save(tmp_path / "t.npy", np.arange(4096, dtype=">i4").reshape(64, 64))
     (tmp_path / "t.png").write_bytes(test_png._encode(test_png._image(np.uint16, 4, (33, 17))))
     call = "__import__('hashlib').sha256(n.read_npy(sys.argv[1])[0].tobytes() + n.read_png(sys.argv[2])[0].tobytes()).hexdigest()"
-    probe = f"import sys, spectramr_native as n; print({call})"
+    probe = f"import sys, spectramr_io as n; print({call})"
     digests = {
         threads: subprocess.run(
             [sys.executable, "-c", probe, str(tmp_path / "t.npy"), str(tmp_path / "t.png")],

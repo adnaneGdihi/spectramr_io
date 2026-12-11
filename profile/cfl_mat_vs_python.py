@@ -96,7 +96,7 @@ def main() -> None:
     ap.add_argument("--reps", type=int, default=7)
     ap.add_argument("--warmup", type=int, default=2)
     args = ap.parse_args()
-    imports = "import spectramr_native as n\nfrom scipy.io import loadmat"
+    imports = "import spectramr_io as n\nfrom scipy.io import loadmat"
     tmp = Path(tempfile.mkdtemp(prefix="cfl_mat_vs_python_"))
     try:
         base = write_fixtures(tmp)

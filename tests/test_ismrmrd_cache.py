@@ -13,14 +13,14 @@ import h5py
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 if not hasattr(native, "read_ismrmrd"):
-    pytest.skip("spectramr_native predates read_ismrmrd", allow_module_level=True)
+    pytest.skip("spectramr_io predates read_ismrmrd", allow_module_level=True)
 
 from ismrmrd_helpers import ACQ_DT, ROWS, XML, acquisitions, expected  # noqa: E402
 
 _REWRITE = """
-import hashlib, sys, spectramr_native as n
+import hashlib, sys, spectramr_io as n
 path, v2 = sys.argv[1], sys.argv[2]
 n.reader_cache_configure(64 << 20)  # the decoded-block cache, keyed by the file's identity
 n.read_ismrmrd(path)

@@ -8,7 +8,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 torch = pytest.importorskip("torch")
 F = torch.nn.functional
 pytestmark = pytest.mark.skipif(

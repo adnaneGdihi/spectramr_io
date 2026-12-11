@@ -16,12 +16,12 @@ import zlib
 import numpy as np
 import pytest
 
-pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 _CHILD = textwrap.dedent(
     """
     import resource, sys
-    import spectramr_native as n
+    import spectramr_io as n
     cap_mb = int(sys.argv[3])
     vm = int(open("/proc/self/status").read().split("VmSize:")[1].split()[0]) * 1024
     resource.setrlimit(resource.RLIMIT_AS, (vm + cap_mb * 1024 * 1024,) * 2)

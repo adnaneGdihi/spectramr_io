@@ -10,7 +10,7 @@ use super::super::plane::err;
 use pyo3::prelude::*;
 use std::sync::Arc;
 
-#[pyclass(name = "NonCartesianCore", module = "spectramr_native", frozen)]
+#[pyclass(name = "NonCartesianCore", module = "spectramr_io", frozen)]
 pub struct NonCartesianCore {
     pub inner: Arc<Acquisitions>,
 }
@@ -32,7 +32,7 @@ impl NonCartesianCore {
 
 /// `MRFSpiralCore`: the one operator cache of a plane `MRFSpiralTrajectorySimulation` (the
 /// owner's per-instance `_plans`), from the owner's window angles; pickles by its knobs.
-#[pyclass(name = "MRFSpiralCore", module = "spectramr_native", frozen)]
+#[pyclass(name = "MRFSpiralCore", module = "spectramr_io", frozen)]
 pub struct MrfSpiralCore {
     pub inner: Arc<SpiralWindows>,
 }

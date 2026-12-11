@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/spectramr_native"]
+members = ["crates/spectramr_io"]
 resolver = "3"
 
 # Release profile for kernels: fat LTO + one codegen unit lets LLVM inline across the

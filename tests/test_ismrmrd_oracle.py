@@ -17,9 +17,9 @@ from ismrmrd_helpers import (
     same_bits,
 )
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 if not hasattr(native, "read_ismrmrd"):
-    pytest.skip("spectramr_native predates read_ismrmrd", allow_module_level=True)
+    pytest.skip("spectramr_io predates read_ismrmrd", allow_module_level=True)
 
 
 def test_matches_ismrmrd_python_written_and_read(tmp_path):

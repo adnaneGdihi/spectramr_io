@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 import torch
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 sources = pytest.importorskip("spectramr.data.transforms.sim2rank_sources")
 geometry = pytest.importorskip("spectramr.infrastructure.physics.degradations.geometry")
 

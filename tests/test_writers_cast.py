@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from spectramr.data.writers.service import OUTPUT_DTYPES, WriterService
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 TARGETS = sorted(OUTPUT_DTYPES)
 SOURCES = ["?", "i1", "u1", "i2", "u2", "i4", "u4", "i8", "u8", "f2", "f4", "f8"]
 

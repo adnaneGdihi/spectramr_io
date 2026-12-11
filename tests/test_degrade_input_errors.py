@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from _degrade_inputs import with_voxel
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 RECEIVE = np.load(Path(__file__).parent / "goldens" / "degrade_receive_golden.npz")
 CASE = "physics_registry__emi_burst__default__complex__1.0"
 

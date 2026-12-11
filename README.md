@@ -1,4 +1,4 @@
-# native/ — Rust data-plane kernels (`spectramr_native`)
+# native/ — Rust data-plane kernels (`spectramr_io`)
 
 Torch stays the numeric core. This project is for the **host side**: loader manipulations that
 yield batches, and the artifact/snapshot/log writers. Nothing here sits inside the autograd graph.
@@ -17,7 +17,7 @@ phantom), `normalization_ops`, `writers_real` (checkpoint, `OutputWriter`, snaps
 starts only around the timed repetitions (`SPECTRAMR_SCALENE=1`), and `_scalene_top.py` drops the
 constant `threading.py` row (~75%, idle threads) before ranking.
 
-Layout: `crates/spectramr_native/` (abi3-py312) · `profile/` (scenarios + `_harness.py`, results in
+Layout: `crates/spectramr_io/` (abi3-py312) · `profile/` (scenarios + `_harness.py`, results in
 gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two layers:
 
 - `src/core/`: pure Rust, no PyO3 or numpy types (`cargo test --no-default-features` builds and
@@ -253,7 +253,7 @@ the call (`Instant` around `table_bytes` and `attrs`, in a scratch build that is
 
 Measured 2026-12-03 on an Intel i5-1145G7 laptop, one niced process per call, shared box (load
 average 3.7 to 6.4). Median of 31 interleaved reps after one warm-up, rotating order; VmHWM is the
-peak above the value after `import numpy` and `spectramr_native`.
+peak above the value after `import numpy` and `spectramr_io`.
 
 - npy 16 MiB float32, whole array: `np.load` 20.1 ms (IQR 16.6 to 36.6), VmHWM +16.1 MiB; native
   base (`numpy.zeros`) 22.1 ms (19.3 to 32.2), +16.6 MiB; native final (`numpy.empty`) 22.1 ms
@@ -2511,10 +2511,10 @@ Each area is read from the registry that already decides it; nothing is listed t
 | `stage` | `transforms/stage_kinds.rs`: `STAGES` (the names `py/classes/stage_args*` dispatch on, with the option lists a spec's declared options and `plane_project_check` are held to), `TREES` (`Compose`, `OneOf`) and `PYTHON_STEPS` (status `python_step`) |
 | `writer` | `core/publish.rs` `FORMATS` (the plane `WriterService` registry refuses any other format) |
 
-Counts, printed by this script over `spectramr_native.plane_table()` (2026-12-06, the integration branch):
+Counts, printed by this script over `spectramr_io.plane_table()` (2026-12-06, the integration branch):
 
 ```python
-import collections, spectramr_native as n
+import collections, spectramr_io as n
 for area, rows in sorted(n.plane_table().items()):
     c = collections.Counter(r["status"] for r in rows.values())
     opts = "listed" if all(r["options"] is not None for r in rows.values()) else "not yet listed"
@@ -2593,12 +2593,12 @@ cd native && maturin build --release --features mkl --out target/wheels
   library is opened at run time with `RTLD_LOCAL`, so it neither interposes on nor is interposed
   by the MKL linked into torch. `SPECTRAMR_MKL_RT` overrides the path (also the test seam). When
   it cannot be opened, lacks a symbol or refuses a pin, every MKL kernel raises
-  `spectramr_native.NativeMklUnavailable` (a `RuntimeError`, `core::error::Error::MklUnavailable`);
+  `spectramr_io.NativeMklUnavailable` (a `RuntimeError`, `core::error::Error::MklUnavailable`);
   nothing falls back to the hand-written code.
 - **Pins at init, in order:** LP64 interface; the sequential threading layer (no MKL threads, no
   second OpenMP runtime; parallelism stays in `scoped_par`); `MKL_CBWR_Set(MKL_CBWR_AVX2)`, then
   `MKL_CBWR_Get` must read back AVX2. An `MKL_CBWR` environment variable cannot move it.
-- **Provenance:** `spectramr_native.mkl_provenance()` returns `{"feature": False}` in the default
+- **Provenance:** `spectramr_io.mkl_provenance()` returns `{"feature": False}` in the default
   build, else `feature`, `library`, `version`, `interface_layer`, `threading_layer`, `cbwr` (read
   back), `gram`, `espirit_calibration_eigh` and `mix`. The profiling harness (`native_mkl`) and
   `nv_read.py` stamp it.

@@ -9,7 +9,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use std::sync::Arc;
 
-#[pyclass(name = "LoaderMaskCore", module = "spectramr_native", frozen)]
+#[pyclass(name = "LoaderMaskCore", module = "spectramr_io", frozen)]
 pub struct LoaderMaskCore {
     pub inner: Arc<LoaderMask>,
 }

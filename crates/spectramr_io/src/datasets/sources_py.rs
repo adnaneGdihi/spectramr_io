@@ -19,9 +19,9 @@ pub const PATH: &str = concat!(
 
 const HEAD: &str = r#""""The options each Rust dataset source reads, as ``(name, required, type)`` in spec order.
 
-Generated from the ``sources!`` table (``native/crates/spectramr_native/src/datasets/sources.rs``);
+Generated from the ``sources!`` table (``native/crates/spectramr_io/src/datasets/sources.rs``);
 do not edit. A change to a spec fails ``datasets::tests_option_table`` until this file is rewritten
-with ``SPECTRAMR_BLESS=1 cargo test -p spectramr_native option_table``. A type is ``any``, ``bool``,
+with ``SPECTRAMR_BLESS=1 cargo test -p spectramr_io option_table``. A type is ``any``, ``bool``,
 ``int``, ``number``, ``float``, ``ints``, ``text``, ``texts``, or one of them followed by ``?`` for ``None``-able.
 ``DATASET_OPTIONS`` lists the kinds, then each old source name with the options its member reads;
 ``DATASET_ALIASES`` maps an old name to its kind and the option that fixes its member.

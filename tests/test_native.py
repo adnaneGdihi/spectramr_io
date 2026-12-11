@@ -1,10 +1,10 @@
-"""Differential and planted-violation tests for spectramr_native (run: make -C native test)."""
+"""Differential and planted-violation tests for spectramr_io (run: make -C native test)."""
 
 import numpy as np
 import pytest
 import torch
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 CHUNK = 16 * 1024  # mirrors kernels::math::CHUNK; the ragged sizes below straddle it
 

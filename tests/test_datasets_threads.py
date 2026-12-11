@@ -15,7 +15,7 @@ import h5py
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 plane = pytest.importorskip("spectramr.data.plane", exc_type=ImportError)
 
 OPTIONS = [
@@ -27,7 +27,7 @@ OPTIONS = [
 
 _CHILD = """
 import hashlib, sys
-import spectramr_native as native
+import spectramr_io as native
 from spectramr.data import plane
 from spectramr.data.volumes.encodings import read_nifti
 paths = sys.argv[1:]
@@ -110,7 +110,7 @@ def test_a_forked_child_builds_and_reads_after_the_parent_did(paths):
 
 _BUILD_THEN_SET = """
 import sys
-import spectramr_native as native
+import spectramr_io as native
 entries = [(p, s, "g", [], []) for p in sys.argv[1:] for s in (None, 0)]
 options = [("head.CoilCombineTransform.method", "rss"),
            ("head.CoilCombineTransform.pairing", "slice_interleave"),

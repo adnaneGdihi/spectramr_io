@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 
 h5py = pytest.importorskip("h5py")
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 from test_hdf5 import LAYOUTS, SELECTIONS, _data, _write  # noqa: E402
 from test_metaimage import _data as _mha_data  # noqa: E402
@@ -32,7 +32,7 @@ PRELUDE = textwrap.dedent(
     """
     import hashlib, json, os, pickle, sys
     import numpy as np
-    import spectramr_native as native
+    import spectramr_io as native
 
     def digest(a):
         tag = f"{a.dtype.str}{a.shape}{a.flags.f_contiguous}".encode()

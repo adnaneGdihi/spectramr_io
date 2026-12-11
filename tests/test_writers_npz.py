@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from _writer_checks import DTYPES, failing_write, layouts, values
 
-native = pytest.importorskip("spectramr_native", reason="build it first")
+native = pytest.importorskip("spectramr_io", reason="build it first")
 
 
 def _npy(a) -> bytes:

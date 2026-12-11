@@ -9,7 +9,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use std::sync::Arc;
 
-#[pyclass(name = "EspiritCacheCore", module = "spectramr_native", frozen)]
+#[pyclass(name = "EspiritCacheCore", module = "spectramr_io", frozen)]
 pub struct EspiritCacheCore {
     pub cache: Option<Arc<MapCache>>,
     #[pyo3(get)]

@@ -10,7 +10,7 @@ import pytest
 from _dicom_oracle import ds, write
 from pydicom.uid import ExplicitVRBigEndian, ExplicitVRLittleEndian, ImplicitVRLittleEndian
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 from spectramr.data.readers import headers, reader_backend  # noqa: E402
 

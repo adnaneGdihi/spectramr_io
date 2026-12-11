@@ -16,14 +16,14 @@ import numpy as np
 import pytest
 from pydicom.valuerep import IS
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 import _dicom_oracle as dcm  # noqa: E402
 import test_nifti  # noqa: E402
 
 _PROBE = textwrap.dedent(
     """
-    import sys, numpy as np, spectramr_native as n
+    import sys, numpy as np, spectramr_io as n
     try:
         got = eval(sys.argv[1], {"n": n, "np": np})
     except Exception as e:
@@ -101,7 +101,7 @@ def test_truncated_nifti_raises(tmp_path, gz, cut):
 
 _NIFTI_FUZZ = textwrap.dedent(
     """
-    import gzip, sys, numpy as np, spectramr_native as n
+    import gzip, sys, numpy as np, spectramr_io as n
     src, out, cases = sys.argv[1], sys.argv[2], int(sys.argv[3])
     raw = bytearray(open(src, "rb").read())
     rng = np.random.default_rng(1)

@@ -851,7 +851,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "spectramr_native"
+name = "spectramr_io"
 version = "0.0.1"
 dependencies = [
  "blake2b_simd",

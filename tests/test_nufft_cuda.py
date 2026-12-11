@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 import torch
 
-nat = pytest.importorskip("spectramr_native")
+nat = pytest.importorskip("spectramr_io")
 if not hasattr(nat, "nufft2d_cuda_init"):
     pytest.skip("the extension was built without --features cuda", allow_module_level=True)
 
@@ -62,7 +62,7 @@ def test_missing_file_is_refused() -> None:
 
 def test_a_call_before_init_raises() -> None:
     r = _fresh(
-        "import spectramr_native as n\n"
+        "import spectramr_io as n\n"
         "try:\n    n.nufft2d_cuda_contexts(0)\nexcept RuntimeError as e:\n    print('RAISED', e)\n"
     )
     assert r.returncode == 0, r.stderr
@@ -74,7 +74,7 @@ def test_a_call_before_init_raises() -> None:
 def test_init_reports_the_files_it_opened() -> None:
     cufft, nvrtc = torch_libs()
     r = _fresh(
-        "import spectramr_native as n\n"
+        "import spectramr_io as n\n"
         "print(n.nufft2d_cuda_libraries())\n"
         f"n.nufft2d_cuda_init({str(cufft)!r}, {str(nvrtc)!r})\n"
         f"n.nufft2d_cuda_init({str(cufft)!r}, {str(nvrtc)!r})\n"
@@ -91,7 +91,7 @@ def test_a_second_init_with_other_files_is_refused(tmp_path: Path) -> None:
     other = tmp_path / cufft.name
     other.symlink_to(cufft)
     r = _fresh(
-        "import spectramr_native as n\n"
+        "import spectramr_io as n\n"
         f"n.nufft2d_cuda_init({str(cufft)!r}, {str(nvrtc)!r})\n"
         "try:\n"
         f"    n.nufft2d_cuda_init({str(other)!r}, {str(nvrtc)!r})\n"

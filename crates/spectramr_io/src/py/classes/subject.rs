@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 mod methods;
 
-#[pyclass(name = "SubjectCore", module = "spectramr_native", subclass, extends = PyDict, frozen)]
+#[pyclass(name = "SubjectCore", module = "spectramr_io", subclass, extends = PyDict, frozen)]
 pub struct SubjectCore {
     pub(super) draws: AtomicU64,
     links: Mutex<Links>,

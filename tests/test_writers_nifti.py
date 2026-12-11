@@ -13,7 +13,7 @@ import pytest
 import torch
 from _writer_checks import assert_releases_the_gil, failing_write, layouts, values
 
-native = pytest.importorskip("spectramr_native", reason="build it first")
+native = pytest.importorskip("spectramr_io", reason="build it first")
 ACCEPTED = ["i1", "u1", "i2", "u2", "i4", "u4", "f4", "f8", "c8", "c16"]
 QUAT = slice(256, 268)
 PERM = np.array([[-1.0, 0, 0, 5], [0, 0, 2, 0], [0, 1.5, 0, -7], [0, 0, 0, 1]])

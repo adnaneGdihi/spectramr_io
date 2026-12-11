@@ -9,7 +9,7 @@ import h5py
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 from spectramr.data.readers import containers, headers, native_only, reader_backend  # noqa: E402
 from spectramr.data.readers.hdf5 import headers_hdf5  # noqa: E402

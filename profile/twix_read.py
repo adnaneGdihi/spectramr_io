@@ -22,7 +22,7 @@ LINES, CHANNELS, SAMPLES = 16_000, 32, 8
 
 _CHILD = """
 import json, re, sys, time
-import spectramr_native as n
+import spectramr_io as n
 path, reps = sys.argv[1], int(sys.argv[2])
 def syscr():
     return int(re.search(r"syscr:\\s+(\\d+)", open("/proc/self/io").read())[1])
@@ -63,7 +63,7 @@ def _cpu_model() -> str:
 
 def _floor_kib() -> int:
     """VmHWM of a child that only imports the extension: the RSS every read starts from."""
-    code = "import re, spectramr_native\nprint(re.search(r'VmHWM:\\s+(\\d+)', open('/proc/self/status').read())[1])"
+    code = "import re, spectramr_io\nprint(re.search(r'VmHWM:\\s+(\\d+)', open('/proc/self/status').read())[1])"
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     return int(r.stdout)
 

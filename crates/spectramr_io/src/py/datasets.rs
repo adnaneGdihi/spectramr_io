@@ -52,7 +52,7 @@ fn pairs_in<T>(
         .collect()
 }
 
-#[pyclass(name = "DatasetIndex", module = "spectramr_native", frozen)]
+#[pyclass(name = "DatasetIndex", module = "spectramr_io", frozen)]
 pub struct DatasetIndex {
     index: Index,
     family: Box<dyn Family>,

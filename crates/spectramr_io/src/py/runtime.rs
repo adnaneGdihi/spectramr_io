@@ -7,7 +7,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 pyo3::create_exception!(
-    spectramr_native,
+    spectramr_io,
     NativeMklUnavailable,
     PyRuntimeError,
     "The `mkl` build cannot open Intel MKL or pin its settings; no kernel falls back."

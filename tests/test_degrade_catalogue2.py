@@ -13,7 +13,7 @@ import pytest
 import torch
 from _degrade_inputs import with_voxel
 
-native = pytest.importorskip("spectramr_native")
+native = pytest.importorskip("spectramr_io")
 sources = pytest.importorskip("spectramr.data.transforms.sim2rank_sources")
 geometry = pytest.importorskip("spectramr.infrastructure.physics.degradations.geometry")
 

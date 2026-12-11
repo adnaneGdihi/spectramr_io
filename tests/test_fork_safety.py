@@ -13,7 +13,7 @@ import signal
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 DATA = np.random.default_rng(0).integers(0, 50, 3 << 20, dtype=np.uint8)  # 3 blocks of 1 MiB
 Z = (np.arange(1 << 18) * (1 + 1j)).astype(np.complex64)  # 16 chunks

@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-native = pytest.importorskip("spectramr_native", reason="build it first: make -C native develop")
+native = pytest.importorskip("spectramr_io", reason="build it first: make -C native develop")
 
 GOLDENS = Path(__file__).parent / "goldens"
 BOUND = {np.complex64: 1.3e-6, np.complex128: 4e-15}  # measured 3.2e-7 and 8.8e-16
@@ -114,7 +114,7 @@ def test_bad_arguments_raise():
 
 
 _HASH = """
-import hashlib, numpy as np, spectramr_native as n
+import hashlib, numpy as np, spectramr_io as n
 x = (np.random.default_rng(0).standard_normal((12, 4, 33, 32)) * (1 + 0.5j)).astype(np.complex64)
 y = np.empty_like(x); n.fftc_into(x, y, [1, 2, 3], inverse=True)
 print(hashlib.sha256(n.fft2c(x).tobytes() + y.tobytes()).hexdigest())
