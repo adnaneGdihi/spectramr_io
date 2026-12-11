@@ -86,19 +86,42 @@ pub fn meta_out<'py>(py: Python<'py>, m: &Meta, to: As) -> PyResult<Bound<'py, P
     })
 }
 
+/// A subject entry's exact scalar (`str`, `bool`, an `int` in int64, `float`), or `None`.
+fn scalar(v: &Bound<'_, PyAny>) -> PyResult<Option<Meta>> {
+    Ok(if v.is_exact_instance_of::<PyString>() {
+        Some(Meta::Str(v.extract()?))
+    } else if v.is_exact_instance_of::<PyBool>() {
+        Some(Meta::Bool(v.extract()?))
+    } else if v.is_exact_instance_of::<PyInt>() {
+        v.extract::<i64>().ok().map(Meta::Int)
+    } else if v.is_exact_instance_of::<PyFloat>() {
+        Some(Meta::Float(v.extract()?))
+    } else {
+        None
+    })
+}
+
+/// `strict`: a subject entry as the plane lifts it -- an exact scalar, `None`, or a flat
+/// `list` / `tuple` of exact scalars (as `Meta::List` / `Meta::Tuple`); `None` for anything
+/// else, which the caller refuses by name.
 pub fn meta_in(v: &Bound<'_, PyAny>, strict: bool) -> PyResult<Option<Meta>> {
     if strict {
-        return Ok(if v.is_exact_instance_of::<PyString>() {
-            Some(Meta::Str(v.extract()?))
-        } else if v.is_exact_instance_of::<PyBool>() {
-            Some(Meta::Bool(v.extract()?))
-        } else if v.is_exact_instance_of::<PyInt>() {
-            v.extract::<i64>().ok().map(Meta::Int)
-        } else if v.is_exact_instance_of::<PyFloat>() {
-            Some(Meta::Float(v.extract()?))
-        } else {
-            None
-        });
+        if v.is_none() {
+            return Ok(Some(Meta::None));
+        }
+        let flat = |items: Vec<Bound<'_, PyAny>>| -> PyResult<Option<Vec<Meta>>> {
+            items
+                .iter()
+                .map(scalar)
+                .collect::<PyResult<Option<Vec<_>>>>()
+        };
+        if let Ok(l) = v.cast_exact::<PyList>() {
+            return Ok(flat(l.iter().collect())?.map(Meta::List));
+        }
+        if let Ok(t) = v.cast_exact::<PyTuple>() {
+            return Ok(flat(t.iter().collect())?.map(Meta::Tuple));
+        }
+        return scalar(v);
     }
     if v.is_none() {
         return Ok(Some(Meta::None));

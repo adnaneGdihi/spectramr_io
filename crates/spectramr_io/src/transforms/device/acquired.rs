@@ -86,7 +86,8 @@ pub fn describe(call: &Call) -> Result<Plan> {
     })
 }
 
-pub fn message(code: i32, _aux: [f64; 2], file_id: &str) -> String {
+pub fn message(code: i32, m: &super::MsgCtx) -> String {
+    let file_id = m.file_id;
     let swapped = |pe: i32, ro: i32| {
         format!(
             "{file_id}: every line along phase_encode_axis={pe} is acquired while the axis {ro} \
