@@ -5,7 +5,7 @@
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::project::noise_gate::NoiseGate;
-use super::{Call, Output, Plan, batch};
+use super::{Call, Output, Plan, batch, built_shared};
 
 /// The 0-based rank of the host's floor among `n` magnitudes.
 pub fn rank(p: f64, n: usize) -> usize {
@@ -14,10 +14,17 @@ pub fn rank(p: f64, n: usize) -> usize {
 }
 
 pub fn describe(call: &Call) -> Result<Plan> {
-    let s = super::shared_stage::<NoiseGate>(call)?;
+    let (keys, percentile, mask_value) = built_shared(call, |s: &NoiseGate| {
+        (
+            s.keys.clone(),
+            s.percentile.to_bits(),
+            s.mask_value.to_bits(),
+        )
+    })?;
+    let (percentile, mask_value) = (f64::from_bits(percentile), f64::from_bits(mask_value));
     let _ = batch(call)?;
     let mut plan = Plan::default();
-    for key in &s.keys {
+    for key in &keys {
         let Some((_, t)) = call.inputs.iter().find(|(n, _)| n == key) else {
             if key == "target" {
                 continue;
@@ -68,10 +75,10 @@ pub fn describe(call: &Call) -> Result<Plan> {
         plan.params.push(if n == 0 {
             0.0
         } else {
-            rank(s.percentile, n) as f64
+            rank(percentile, n) as f64
         });
     }
-    plan.params.push(s.mask_value);
+    plan.params.push(mask_value);
     Ok(plan)
 }
 
