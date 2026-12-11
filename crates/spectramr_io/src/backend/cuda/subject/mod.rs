@@ -14,6 +14,7 @@ mod checks;
 mod coil;
 mod copy;
 mod crop_pad;
+mod echoes;
 mod kept;
 mod layout;
 mod noise_gate;
@@ -48,7 +49,8 @@ static MODULE: Module = Module {
         include_str!("copy.cu"),
         include_str!("checks.cu"),
         include_str!("rep_nex.cu"),
-        include_str!("rep_shift.cu")
+        include_str!("rep_shift.cu"),
+        include_str!("echoes.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -193,6 +195,8 @@ static MODULE: Module = Module {
         "rn_comb_d",
         "rs_ramp_f",
         "rs_ramp_d",
+        "me_echo_f",
+        "me_echo_d",
     ],
 };
 
@@ -221,7 +225,7 @@ type Bytes = fn(&Plan, &Call, &SizeCtx) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 28] = [
+const OPS: [(&str, Bytes, Run); 29] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -258,6 +262,7 @@ const OPS: [(&str, Bytes, Run); 28] = [
     ("RepetitionAverage", rep_nex::bytes, rep_nex::run),
     ("RepetitionTarget", rep_nex::bytes, rep_nex::run),
     ("RepetitionRegister", rep_shift::bytes, rep_shift::run),
+    ("BundleMultiEcho", echoes::bytes, echoes::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its

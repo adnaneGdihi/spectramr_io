@@ -71,9 +71,21 @@ def cases(shell):
                                   image="_g"),
         "RepetitionRegister": built("RepetitionRegister", REGISTER, lambda: {"_g": _nf(_x((6, 4, 8, 6), torch.complex64))},
                                     image="_g"),
+        "BundleMultiEcho": built("BundleMultiEcho", ECHOES, lambda: {"aux": _x((1, 4, 3, 2))}, image="aux"),
     }  # fmt: skip
 
 
+def _echo_f16():
+    e = torch.arange(24, dtype=torch.float32).reshape(2, 3, 4).to(torch.float16)
+    flat = e.reshape(-1)
+    for i, v in enumerate([float("nan"), float("inf"), float("-inf"), 6e-8, -0.0]):
+        flat[5 * i + 1] = v
+    return e
+
+
+ECHOES = {"echoes": [(torch.arange(24, dtype=torch.int32).reshape(2, 3, 4) * 2731 % 65536).to(torch.uint16),
+                     _echo_f16()],
+          "compute": "float32", "te_len": 2, "validate": True}  # fmt: skip
 REGISTER = {"mode": "onto_input_kspace", "groups": ["_g"], "registration": "translation"}
 AVERAGE = {"mode": "phase_aligned", "key": "kspace", "count": "_n"}
 TARGET = {"groups": ["_g"], "target_mode": "phase_aligned_mean", "public": "_g", "alt": True,
@@ -122,7 +134,7 @@ def _average(mode):
 
 
 DATASET_LEVEL = {"ConcatRole", "ContrastViews", "FederatedPair", "RepetitionLayout",
-                 "RepetitionTarget", "RepetitionRegister"}  # fmt: skip
+                 "RepetitionTarget", "RepetitionRegister", "BundleMultiEcho"}  # fmt: skip
 
 STAMPS = {
     "ContrastViews": [{"_pair": [0, 2]}, {"_pair": [2, 1]}],
@@ -138,7 +150,7 @@ STAMPS = {
 }
 
 BITWISE = {"ConcatRole", "ContrastViews", "FederatedPair", "RepetitionLayout",
-           "RefuseSpatialAugmentationOfPaddedSlice"}  # fmt: skip
+           "RefuseSpatialAugmentationOfPaddedSlice", "BundleMultiEcho"}  # fmt: skip
 
 # Ulps of float32 the device may differ by (its float64 atan2 is CUDA's, rounded once).
 TOLERANCE = {"PhaseResidualTransform": 1, "RepetitionAverage": 1, "RepetitionTarget": 1,

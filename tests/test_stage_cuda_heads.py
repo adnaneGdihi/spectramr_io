@@ -177,3 +177,30 @@ def test_estimate_on_cuda_needs_the_resolved_shifts() -> None:
     with pytest.raises(NotImplementedError, match="resolved"):
         gpu_stage.stage("RepetitionRegister", {"_g": x}, opts, image="_g",
                         meta=[{"_g_order": [0, 1, 2], "_g_context": "c"}])  # fmt: skip
+
+
+@GPU
+@pytest.mark.parametrize("compute", ["float32", "float64"])
+def test_four_d_echoes_stack_on_their_first_axis_bitwise(compute) -> None:
+    """A 4-D echo concatenates on its first spatial axis (the owner's quirk); every read dtype
+    casts as the host's `as` cast."""
+    import _heads_cases as H
+
+    g = torch.Generator().manual_seed(3)
+    e = [(torch.randn((2, 3, 4, 5), generator=g, dtype=torch.float64) * 1e3).to(dt)
+         for dt in (torch.float64, torch.int16, torch.int64)]  # fmt: skip
+    opts = {"echoes": e, "compute": compute, "te_len": None, "validate": True}
+    _, want, dev = _both("BundleMultiEcho", opts, {"aux": H._x((1, 2, 2, 2))}, [{}, {}])
+    assert set(dev) == set(want), (sorted(dev), sorted(want))
+    for k in ("input", "n_echoes"):
+        assert H.same_bits(dev[k] if torch.is_tensor(dev[k]) else dev[k]["data"], want[k]), k
+
+
+@GPU
+def test_a_te_count_that_disagrees_raises_before_launch() -> None:
+    from spectramr_io import gpu_stage
+
+    batch = {"input": torch.zeros((2, 3, 4, 4, 1), device="cuda")}
+    opts = {"echoes": [], "compute": "float32", "te_len": 2, "validate": True}
+    with pytest.raises(ValueError, match="3 channels but acquisition_metadata"):
+        gpu_stage.stage("BundleMultiEcho", batch, opts)

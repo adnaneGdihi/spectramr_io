@@ -18,6 +18,7 @@ pub mod checks;
 pub mod coil_keep;
 pub mod copies;
 pub mod crop_pad;
+pub mod echoes;
 pub mod fixed_scale;
 pub mod heads;
 pub mod heads_rep;
@@ -102,7 +103,7 @@ pub type Reasons = &'static [(i32, &'static str)];
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
 /// description computes on the host from the inputs' shapes, dtypes and options (never from data).
-const SUBJECT: [(&str, Describe, Reasons, Message); 28] = [
+const SUBJECT: [(&str, Describe, Reasons, Message); 29] = [
     (
         "AcquiredMeasurement",
         acquired::describe,
@@ -156,6 +157,7 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 28] = [
     ("RepetitionAverage", rep_nex::average, NONE, silent),
     ("RepetitionTarget", rep_nex::target, NONE, silent),
     ("RepetitionRegister", rep_shift::describe, NONE, silent),
+    ("BundleMultiEcho", echoes::describe, NONE, silent),
 ];
 
 /// The reasons of a stage that checks no data.
