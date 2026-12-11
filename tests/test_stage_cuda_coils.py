@@ -44,6 +44,7 @@ def _entries(mag_complex):
     x = _c((B, C, 8, 7, 3), 1)
     x.view(-1)[4] = complex(float("inf"), 1.0)
     x.view(-1)[30] = complex(float("nan"), 0.0)
+    x.view(-1)[31] = complex(1e-45, -3e-39)  # subnormals: no FTZ on either side
     maps = _c((B, C, 8, 7, 3), 2)
     mag = maps if mag_complex else maps.abs()
     cov = _c((B, C, C), 3)

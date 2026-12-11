@@ -154,7 +154,9 @@ def _apply(name, x, items, out=None, **kw):
 def _run(name, args, shape, shift, plant=False):
     b = shape[0]
     v = _vol(shape, shift)
-    if plant:
+    if plant == "subnormal":  # FTZ/DAZ on either side would flush these
+        v.view(-1)[:6] = torch.tensor([1e-45, -1e-45, 1e-40, -3e-39, 0.0, -0.0])
+    elif plant:
         v.view(-1)[3] = float("nan")
         v[-1].view(-1)[7] = float("inf")
         v[0].view(-1)[-2] = float("-inf")
@@ -186,6 +188,13 @@ def _check(host, dev, tol):
 def test_device_matches_the_host_stage(name, args, tol, shift, shape) -> None:
     host, dev = _run(name, args, shape, shift)
     print(f"{name} {shape}: {int((dev != host).sum())}/{host.size} not bitwise")
+    _check(host, dev, tol)
+
+
+@GPU
+@pytest.mark.parametrize("name,args,tol,shift", CASES)
+def test_subnormal_input_is_not_flushed(name, args, tol, shift) -> None:
+    host, dev = _run(name, args, (3, 1, 20, 18, 7), shift, plant="subnormal")
     _check(host, dev, tol)
 
 

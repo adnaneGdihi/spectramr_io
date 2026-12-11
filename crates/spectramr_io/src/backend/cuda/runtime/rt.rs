@@ -60,7 +60,16 @@ fn compile(f: &libs::Libs, m: &Module, arch: (i32, i32)) -> Result<Vec<u8>> {
     let name = CString::new(m.name).map_err(|e| rt("name", e))?;
     let opt = CString::new(format!("--gpu-architecture=sm_{}{}", arch.0, arch.1))
         .map_err(|e| rt("option", e))?;
-    let opts = [opt.as_ptr()];
+    // The float mode is spelled out, not left to NVRTC's defaults: no FTZ, IEEE div and sqrt, and
+    // no FMA contraction (the host never contracts, so a contracted a * b + c moves bits).
+    let mode = [
+        c"-ftz=false",
+        c"-prec-div=true",
+        c"-prec-sqrt=true",
+        c"-fmad=false",
+    ];
+    let mut opts = vec![opt.as_ptr()];
+    opts.extend(mode.iter().map(|m| m.as_ptr()));
     let mut prog: libs::NvrtcProgram = std::ptr::null_mut();
     let null = std::ptr::null();
     // SAFETY: every pointer outlives its call; `prog` is live until `destroy` below.
@@ -69,7 +78,7 @@ fn compile(f: &libs::Libs, m: &Module, arch: (i32, i32)) -> Result<Vec<u8>> {
             "nvrtcCreateProgram",
             (f.create)(&mut prog, src.as_ptr(), name.as_ptr(), 0, null, null),
         )?;
-        let status = (f.compile)(prog, 1, opts.as_ptr());
+        let status = (f.compile)(prog, opts.len() as i32, opts.as_ptr());
         if status != 0 {
             let mut n = 0usize;
             let mut log = Vec::new();
