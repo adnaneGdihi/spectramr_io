@@ -9,6 +9,8 @@ mod classes;
 mod coils;
 #[cfg(feature = "parity")]
 mod coils_maps;
+#[cfg(feature = "parity")]
+mod coils_ref;
 mod collate;
 mod collate_image;
 mod collate_leaf;
@@ -113,6 +115,7 @@ fn register_parity(m: &Bound<'_, PyModule>) -> PyResult<()> {
     kernels_resample::register(m)?;
     coils::register(m)?;
     coils_maps::register(m)?;
+    coils_ref::register(m)?;
     linalg_inv::register(m)?;
     refusal::register(m)
 }

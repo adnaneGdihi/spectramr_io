@@ -91,6 +91,20 @@ def _u8():
     return {"input": torch.randint(0, 256, (B, 1, 6, 5, 4), dtype=torch.uint8)}
 
 
+def _noise_power():
+    # The host stage reads k-space-domain images, which a Python subject cannot hold; its stamp
+    # is the host math's float32 (K,) array, as the stage writes it into the subject.
+    import numpy as np
+
+    def host(subject):
+        subject["noise_power"] = np.array(
+            [nat.noise_power_ref(subject["_a"].data.numpy())], dtype=np.float32)
+        return subject
+
+    entries = {"_a": _x((3, 6, 5, 1), torch.complex64)}
+    return host, entries, {"keys": ["_a"], "into": "noise_power"}, (), "_a"
+
+
 CASES = {
     "AcquiredMeasurement": _acquired,
     "ComplementaryRepMasking": _rep,
@@ -131,6 +145,7 @@ CASES = {
         lambda: {"input": _x((4, 6, 5, 3), torch.complex64)}),
     "_KSpaceToInputTransform": _shelled(
         "_KSpaceToInputTransform", {}, lambda: {"kspace": _x((2, 6, 5, 1), torch.complex64)}, image="kspace"),
+    "AcquiredNoisePower": _noise_power,
 }  # fmt: skip
 
 

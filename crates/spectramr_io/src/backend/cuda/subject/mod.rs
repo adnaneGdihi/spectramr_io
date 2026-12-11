@@ -11,6 +11,7 @@
 mod acquired;
 mod alias;
 mod coil;
+mod coils;
 mod crop_pad;
 mod layout;
 mod rep;
@@ -127,7 +128,7 @@ type Bytes = fn(&Plan, &Call) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 16] = [
+const OPS: [(&str, Bytes, Run); 17] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -144,6 +145,11 @@ const OPS: [(&str, Bytes, Run); 16] = [
     ("CoilSubset", coil::bytes, coil::run),
     ("CoilDropout", coil::bytes, coil::run),
     ("_KSpaceToInputTransform", alias::bytes, alias::run),
+    (
+        "AcquiredNoisePower",
+        coils::noise_power::bytes,
+        coils::noise_power::run,
+    ),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its
