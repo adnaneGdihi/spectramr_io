@@ -41,6 +41,9 @@ OPS = {
     "cartesian_undersamp": {},
     "complex_gaussian": {},
     "nyquist_ghost": {},
+    "gfactor_noise": {},
+    "pi_residual_aliasing": {},
+    "random_motion": {},
 }
 
 
