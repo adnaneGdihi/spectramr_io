@@ -8,6 +8,7 @@
 //! given the same input). A plane holding a non-finite value comes out NaN throughout, as the
 //! whole-plane DFT of the owner makes it. Extra workspace: [`Sizes`].
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::degrade::levels::{Levels, signal_levels};
 use crate::backend::cuda::degrade::{Dev, Outcome};
 use crate::backend::cuda::runtime::plan;
@@ -68,7 +69,8 @@ fn padded(shape: [usize; 4], levels: usize) -> (usize, usize) {
     )
 }
 
-pub(super) fn extra(call: &Call, opts: &[(String, Meta)], l: &Launch, ord: i32) -> Result<usize> {
+pub(super) fn extra(call: &Call, opts: &[(String, Meta)], l: &Launch, ws: &WsCtx) -> Result<usize> {
+    let ord = ws.ordinal;
     let Ok(o) = bind(&CsRecon::SPEC, opts, CsRecon::read) else {
         return Ok(0);
     };

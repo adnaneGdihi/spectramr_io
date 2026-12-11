@@ -11,6 +11,7 @@
 //! signal planes (`16 B C' H W`), the ratio (`4 B C' H W`), the partials and the cuFFT work area
 //! of `2 B C'` planes; `C'` is sized at `C` because the maps' extent is known only from the inputs.
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::{Error, Result};
@@ -61,7 +62,8 @@ fn regions([b, c, h, w]: [usize; 4], l: &Launch, ord: i32) -> Result<Regions> {
     })
 }
 
-pub(super) fn extra(call: &Call, _: Opts, l: &Launch, ord: i32) -> Result<usize> {
+pub(super) fn extra(call: &Call, _: Opts, l: &Launch, ws: &WsCtx) -> Result<usize> {
+    let ord = ws.ordinal;
     Ok(regions(call.shape, l, ord)?.bytes)
 }
 

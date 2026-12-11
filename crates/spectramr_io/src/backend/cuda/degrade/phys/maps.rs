@@ -4,6 +4,7 @@
 
 use super::regions::{Tables, Ws, unit_axes};
 use super::{Dev, Io, Opts, Outcome, Ph, u};
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::{Error, Result};
 use crate::degrade::chemical::chemical_shift_pixels;
@@ -14,12 +15,12 @@ use crate::degrade::op::{OpSpec, bind};
 use crate::degrade::{Call, Ctx};
 use crate::kernels::math::axis::linspace_f32;
 
-pub(super) fn plain_extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn plain_extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(Ws::new(call.shape, call.shape[0]).bytes)
 }
 
 /// A second field per `(sample, coil)` plane: a `kappa_map` may vary over the coils.
-pub(super) fn coil_extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn coil_extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(Ws::new(call.shape, call.shape[0] * call.shape[1]).bytes)
 }
 

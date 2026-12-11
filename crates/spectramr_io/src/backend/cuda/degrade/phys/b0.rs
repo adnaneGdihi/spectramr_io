@@ -4,6 +4,7 @@
 //! rebuilt per element in the host's float32 order, bitwise; `sincosf`/`expf` against libm). A
 //! real input is the lifted op's magnitude. Workspace: `g` in `field`, the coefficients in `tab`.
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::Result;
 use crate::degrade::field_maps::{B0, b0_setup};
@@ -16,7 +17,7 @@ use crate::degrade::{Call, Ctx};
 use super::regions::{Tables, Ws};
 use super::{Dev, Io, Opts, Outcome, Ph, u};
 
-pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(Ws::new(call.shape, 0).bytes)
 }
 
@@ -106,7 +107,7 @@ fn bias_ws(shape: [usize; 4]) -> Ws {
     Ws::with_aux(shape, 0, 4 * b * (h + w))
 }
 
-pub(super) fn bias_extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn bias_extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(bias_ws(call.shape).bytes)
 }
 

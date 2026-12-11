@@ -7,6 +7,7 @@
 //! grid). A real input gives `|value|`, as the lifted gather. Extra workspace: the two fields
 //! (`8 B H W` each), the taps, the draws and the peaks.
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::{Error, Result};
 use crate::degrade::geometric::{B0Geometric, b0_geometric_setup};
@@ -46,7 +47,7 @@ fn regions([b, _, h, w]: [usize; 4]) -> [usize; 7] {
     [r[0], r[1], r[2], r[3], r[4], r[5], at]
 }
 
-pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(regions(call.shape)[6])
 }
 
@@ -181,7 +182,7 @@ pub(super) fn warp(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> 
     Ok(Outcome::Written)
 }
 
-pub(super) fn warp_extra(call: &Call, opts: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn warp_extra(call: &Call, opts: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     let o = bind(&GeometricWarp::SPEC, opts, GeometricWarp::read)?;
     let modes = warp_modes(&o)?;
     Ok(8 * call.shape[2] * call.shape[3] + 256 + 12 * modes)
@@ -218,6 +219,6 @@ pub(super) fn gnl_with(dev: &Dev, ctx: &Ctx, o: &GradientNonlinearity, io: Io) -
     Ok(Outcome::Written)
 }
 
-pub(super) fn gnl_extra(_: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn gnl_extra(_: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(8 * 20)
 }

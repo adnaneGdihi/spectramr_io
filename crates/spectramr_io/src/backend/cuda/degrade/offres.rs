@@ -10,6 +10,7 @@
 //! `x + rec / g`. A non-finite pixel spreads through the grid DFT to its whole slice, as on the
 //! host. Extra workspace: [`Sizes`].
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::degrade::{Dev, Outcome};
 use crate::backend::cuda::nufft;
 use crate::backend::cuda::nufft::ops::{Layout as PlanLayout, Planned, build_plan};
@@ -132,7 +133,8 @@ fn sizes(
     }))
 }
 
-pub(super) fn extra(call: &Call, opts: &[(String, Meta)], l: &Launch, ord: i32) -> Result<usize> {
+pub(super) fn extra(call: &Call, opts: &[(String, Meta)], l: &Launch, ws: &WsCtx) -> Result<usize> {
+    let ord = ws.ordinal;
     let o = bind(&OffresBlur::SPEC, opts, OffresBlur::read)?;
     // A refused call sizes nothing here; `run` raises it after the draw, in the host's order.
     Ok(sizes(call.shape, call.theta, &o, l, ord)

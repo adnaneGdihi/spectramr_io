@@ -5,6 +5,7 @@
 //! input). The CDF's float64 rounding differs from the host's serial sum only past float32's
 //! resolution, so a patch centre could move only at an exact tie.
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::Result;
 use crate::degrade::magic::{MagicAngle, Scalars, foreground, magic_setup};
@@ -25,7 +26,7 @@ fn ws(shape: [usize; 4]) -> Ws {
     Ws::with_aux(shape, b, 16 * b * SLOTS + 8 * b)
 }
 
-pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(ws(call.shape).bytes)
 }
 
