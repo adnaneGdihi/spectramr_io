@@ -33,7 +33,7 @@ pub(crate) mod fields;
 mod flow;
 pub(crate) mod fold;
 pub(crate) mod geometric;
-mod geowarp;
+pub(crate) mod geowarp;
 mod gradwarp;
 pub(crate) mod grid;
 pub mod inputs;

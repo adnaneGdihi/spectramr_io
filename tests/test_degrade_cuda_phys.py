@@ -93,6 +93,9 @@ CASES = [
     ("sar_limited_flip", {"etl": 8, "te_ms": 30.0}, None, 1.0, 1e-5),
     ("chemical_shift", {}, None, 0.6, 1e-5),
     ("chemical_shift", {}, "ffmap", 0.8, 1e-5),
+    ("geometric_warp", {}, None, 0.6, 2e-6),
+    ("geometric_warp", {}, None, 0.0, 0.0),
+    ("gradient_nonlinearity", {}, None, 0.7, 2e-6),
 ]
 SHAPES = [(2, 4, 64, 48), (1, 3, 33, 47)]
 IDS = [f"{a}-{i}" for i, (a, *_) in enumerate(CASES)]

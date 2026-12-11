@@ -90,6 +90,9 @@ static PHYS: Module = Module {
         "bg_poly",
         "bg_center",
         "bg_apply",
+        "gw_disp",
+        "gw_apply",
+        "gn_apply",
         "ch_split",
         "ch_col",
         "ch_add",
@@ -140,6 +143,8 @@ pub(super) const OPS: &[(&str, Run, Extra)] = &[
     ("bias", b0::bias, b0::extra),
     ("susceptibility", sus::run, sus::extra),
     ("b0_geometric_distortion", geo::run, geo::extra),
+    ("geometric_warp", geo::warp, geo::warp_extra),
+    ("gradient_nonlinearity", geo::gnl, geo::gnl_extra),
 ];
 
 /// This module's launch context on the call's device and stream.

@@ -1,4 +1,5 @@
-//! D10b `b0_geometric_distortion` on the device: the host's checks and draws
+//! The warps on the device: `geometric_warp`, `gradient_nonlinearity` (below) and D10b
+//! `b0_geometric_distortion`: the host's checks and draws
 //! (`geometric::b0_geometric_setup`); the polynomial field (bitwise), centred on its float64 mean
 //! (a fixed tree here, a serial sum on the host: an ulp of the mean at most), the bicubic noise
 //! part (`sc_chi`, bitwise), their exact peaks, and one pass sampling the input on the
@@ -9,10 +10,12 @@
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::{Error, Result};
 use crate::degrade::geometric::{B0Geometric, b0_geometric_setup};
+use crate::degrade::geowarp::{GeometricWarp, GradientNonlinearity, gnl_coefficients, warp_setup};
 use crate::degrade::op::{OpSpec, bind};
 use crate::degrade::{Call, Ctx};
 use crate::kernels::interp::bicubic::axis_taps;
 
+use super::b0::lifted_identity;
 use super::sus::flat;
 use super::{Dev, Io, Opts, Outcome, Ph, u};
 
@@ -122,4 +125,85 @@ pub(super) fn run(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
     ];
     ph.run("bg_apply", n, &mut a)?;
     Ok(Outcome::Written)
+}
+
+/// geometric_warp: one displacement field per call (`gw_disp`, `sinf`/`cosf` against libm), its
+/// exact peak, then the bilinear sample of every plane.
+pub(super) fn warp(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
+    let o = bind(&GeometricWarp::SPEC, opts, GeometricWarp::read)?;
+    let ph = Ph::new(dev)?;
+    let Some((modes, r)) = warp_setup(&o, ctx)? else {
+        return lifted_identity(&ph, io);
+    };
+    let [_, _, h, w] = dev.shape;
+    let (d, pk, rt) = (ph.at(0), ph.at(8 * h * w), ph.at(8 * h * w + 256));
+    dev.l.upload(rt, &r)?;
+    dev.l.zero(pk, 4)?;
+    let (px, py) = (
+        (2.0 / (w.max(2) - 1) as f64) as f32,
+        (2.0 / (h.max(2) - 1) as f64) as f32,
+    );
+    let mut a = [
+        Arg::P(rt),
+        u(modes),
+        u(h),
+        u(w),
+        Arg::F(px),
+        Arg::F(py),
+        Arg::P(d),
+        Arg::P(pk),
+    ];
+    ph.run("gw_disp", h * w, &mut a)?;
+    let n = dev.elems();
+    let ta = (ctx.theta * o.max_amplitude_px) as f32;
+    let mut a = [
+        Arg::P(io.x),
+        Arg::P(io.out),
+        Arg::U(io.real.into()),
+        Arg::P(d),
+        Arg::P(pk),
+        u(h),
+        u(w),
+        Arg::L(n as u64),
+        Arg::F(ta),
+    ];
+    ph.run("gw_apply", n, &mut a)?;
+    Ok(Outcome::Written)
+}
+
+pub(super) fn warp_extra(call: &Call, opts: Opts, _: &Launch, _: i32) -> Result<usize> {
+    let o = bind(&GeometricWarp::SPEC, opts, GeometricWarp::read)?;
+    let modes = o.n_modes.clone().unwrap_or(0).max(0) as usize;
+    Ok(8 * call.shape[2] * call.shape[3] + 256 + 12 * modes)
+}
+
+/// gradient_nonlinearity: the polynomial grid per element (float64 sums, bitwise), sampled.
+pub(super) fn gnl(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
+    let o = bind(
+        &GradientNonlinearity::SPEC,
+        opts,
+        GradientNonlinearity::read,
+    )?;
+    let c = gnl_coefficients(&o, ctx)?;
+    let [_, _, h, w] = dev.shape;
+    let ph = Ph::new(dev)?;
+    let ct = ph.at(0);
+    dev.l.upload(ct, &c)?;
+    let n = dev.elems();
+    let real = Arg::U(io.real.into());
+    let mut a = [
+        Arg::P(io.x),
+        Arg::P(io.out),
+        real,
+        Arg::P(ct),
+        u(h),
+        u(w),
+        Arg::L(n as u64),
+    ];
+    ph.run("gn_apply", n, &mut a)?;
+    Ok(Outcome::Written)
+}
+
+pub(super) fn gnl_extra(_: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+    Ok(8 * 20)
 }

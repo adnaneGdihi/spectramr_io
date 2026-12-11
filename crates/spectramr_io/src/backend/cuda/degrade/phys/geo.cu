@@ -102,3 +102,79 @@ extern "C" __global__ void bg_apply(const void* x, void* out, u32 real, const fl
     else
         ((float2*)out)[i] = v;
 }
+
+// geometric_warp's displacement (dx, dy) per pixel, summed over the modes in order (r: fx[n],
+// fy[n], ph[n] uniforms), and its per-call peak |(dx / px, dy / py)| as float bits.
+extern "C" __global__ void gw_disp(const float* r, u32 modes, u32 h, u32 w, float px, float py,
+                                   float2* d, u32* peak) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (u64)h * w) return;
+    float X = lin11((u32)(i % w), w), Y = lin11((u32)(i / w), h);
+    float sx = 0.0f, sy = 0.0f;
+    for (u32 m = 0; m < modes; ++m) {
+        float fx = FM(r[m], 3.0f), fy = FM(r[modes + m], 3.0f);
+        float ph = FM(r[2 * modes + m], 6.28318548202514648f);
+        float gx = FM(FM(fx, 3.14159274101257324f), X), gy = FM(FM(fy, 3.14159274101257324f), Y);
+        sx = FA(sx, sinf(FA(FA(gx, gy), ph)));
+        sy = FA(sy, cosf(FA(FS(gx, gy), ph)));
+    }
+    d[i] = make_float2(sx, sy);
+    float u = FD(sx, px), v = FD(sy, py);
+    atomicMax(peak, __float_as_uint(fabsf(__fsqrt_rn(FA(FM(u, u), FM(v, v))))));
+}
+
+// out = grid_sample(x) at (X + dx s, Y + dy s), s = (1 / max(peak, 1e-12)) ta; one grid per call.
+extern "C" __global__ void gw_apply(const void* x, void* out, u32 real, const float2* d,
+                                    const u32* peak, u32 h, u32 w, u64 total, float ta) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u64 hw = (u64)h * w, q = i / hw;
+    u32 p = (u32)(i % hw);
+    float pk = __uint_as_float(*peak);
+    float s = FM(FD(1.0f, (isnan(pk) || pk >= 1e-12f) ? pk : 1e-12f), ta);
+    float2 dp = d[p];
+    float gx = FA(lin11(p % w, w), FM(dp.x, s)), gy = FA(lin11(p / w, h), FM(dp.y, s));
+    const void* src = real ? (const void*)((const float*)x + q * hw)
+                           : (const void*)((const float2*)x + q * hw);
+    float2 v = gs_eval(src, !real, h, w, gx, gy, 1, 1);
+    if (real)
+        ((float*)out)[i] = fabsf(v.x);
+    else
+        ((float2*)out)[i] = v;
+}
+
+// f32::clamp(-1, 1): a NaN stays NaN.
+__device__ __forceinline__ float clamp11(float v) { return v < -1.0f ? -1.0f : (v > 1.0f ? 1.0f : v); }
+
+__device__ __forceinline__ float powi(float g, u32 e) {
+    if (e == 0) return 1.0f;
+    float a = g;
+    for (u32 k = 1; k < e; ++k) a = FM(a, g);
+    return a;
+}
+
+// gradient_nonlinearity: the grid clamp(X + f32(sum m c_dx), -1, 1), likewise y, the monomials
+// x^p y^q over GNL_TERMS in float64 (c: 20 coefficients), then the bilinear sample.
+extern "C" __global__ void gn_apply(const void* x, void* out, u32 real, const double* c, u32 h,
+                                    u32 w, u64 total) {
+    const u32 P[7] = {0, 1, 2, 0, 1, 2, 3}, Q[7] = {2, 1, 0, 3, 2, 1, 0};
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u64 hw = (u64)h * w, q = i / hw;
+    u32 p = (u32)(i % hw);
+    float xv = lin11(p % w, w), yv = lin11(p / w, h);
+    double dx = 0.0, dy = 0.0;
+    for (int k = 0; k < 7; ++k) {
+        double m = (double)FM(powi(xv, P[k]), powi(yv, Q[k]));
+        dx = DA(dx, DM(m, c[3 + k]));
+        dy = DA(dy, DM(m, c[13 + k]));
+    }
+    float gx = clamp11(FA(xv, (float)dx)), gy = clamp11(FA(yv, (float)dy));
+    const void* src = real ? (const void*)((const float*)x + q * hw)
+                           : (const void*)((const float2*)x + q * hw);
+    float2 v = gs_eval(src, !real, h, w, gx, gy, 1, 1);
+    if (real)
+        ((float*)out)[i] = fabsf(v.x);
+    else
+        ((float2*)out)[i] = v;
+}
