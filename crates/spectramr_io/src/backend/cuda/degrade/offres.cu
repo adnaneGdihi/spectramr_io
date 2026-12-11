@@ -63,54 +63,81 @@ extern "C" __global__ void of_pad(const float2* x, const float* f, const unsigne
     grid[(unsigned long long)g * k0 * k1 + cell] = o;
 }
 
-// One sample of a transformed grid (nufft_interp's order).
-__device__ float2 of_interp(const float2* g, unsigned s, unsigned k0, unsigned k1, unsigned j,
-                            const unsigned* base, const float* w0, const float* w1) {
+// Coils per thread in of_accum (ACC_ITEMS in offres.rs).
+#define OF_NA 8
+
+// One sample of up to OF_NA transformed grids (nufft_interp's order): the taps are read once, and
+// each coil's sums run in that order, so every coil gets nufft_interp's bits.
+__device__ void of_interp_n(const float2* g, unsigned long long cells, unsigned ni, unsigned s,
+                            unsigned k0, unsigned k1, unsigned j, const unsigned* base,
+                            const float* w0, const float* w1, float2* k) {
     unsigned r = base[2 * s], c0 = base[2 * s + 1];
-    float ax = 0.f, ay = 0.f;
+    float ax[OF_NA], ay[OF_NA];
+#pragma unroll
+    for (unsigned q = 0; q < OF_NA; ++q) ax[q] = ay[q] = 0.f;
     for (unsigned a = 0; a < j; ++a) {
-        const float2* row = g + (unsigned long long)r * k1;
-        float px = 0.f, py = 0.f;
+        unsigned long long row = (unsigned long long)r * k1;
+        float px[OF_NA], py[OF_NA];
+#pragma unroll
+        for (unsigned q = 0; q < OF_NA; ++q) px[q] = py[q] = 0.f;
         unsigned c = c0;
         for (unsigned bb = 0; bb < j; ++bb) {
             float wb = w1[(unsigned long long)s * j + bb];
-            float2 v = row[c];
-            px += v.x * wb; py += v.y * wb;
+#pragma unroll
+            for (unsigned q = 0; q < OF_NA; ++q) {
+                if (q < ni) {
+                    float2 v = g[q * cells + row + c];
+                    px[q] += v.x * wb; py[q] += v.y * wb;
+                }
+            }
             if (++c == k1) c = 0;
         }
         float wa = w0[(unsigned long long)s * j + a];
-        ax += px * wa; ay += py * wa;
+#pragma unroll
+        for (unsigned q = 0; q < OF_NA; ++q) { ax[q] += px[q] * wa; ay[q] += py[q] * wa; }
         if (++r == k0) r = 0;
     }
-    return make_float2(ax, ay);
+#pragma unroll
+    for (unsigned q = 0; q < OF_NA; ++q) k[q] = make_float2(ax[q], ay[q]);
 }
 
 // acc += k w over the n segments of a chunk, in segment order, for the samples a weight
 // reaches; wtab = NULL subtracts the one plain forward (acc -= k). acc is sample-major
-// (acc[s bc + item]), so of_spread reads a sample's coils as one line.
+// (acc[s bc + item]); a thread holds OF_NA coils of one sample, so its reads and writes are one
+// line and of_spread reads a sample's coils as one line.
 extern "C" __global__ void of_accum(const float2* grids, unsigned m, unsigned sps, unsigned k0,
                                     unsigned k1, unsigned j, const unsigned* base,
                                     const float* w0, const float* w1, const float* wtab,
                                     unsigned l0, unsigned n, unsigned bc, float2* acc) {
     unsigned s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= m) return;
-    unsigned item = blockIdx.y;
+    unsigned i0 = blockIdx.y * OF_NA, ni = min((unsigned)OF_NA, bc - i0);
     unsigned long long cells = (unsigned long long)k0 * k1;
-    float2 a = acc[(unsigned long long)s * bc + item];
+    float2* ys = acc + (unsigned long long)s * bc + i0;
+    float2 a[OF_NA], k[OF_NA];
+#pragma unroll
+    for (unsigned q = 0; q < OF_NA; ++q) a[q] = q < ni ? ys[q] : make_float2(0.f, 0.f);
     if (!wtab) {
-        float2 k = of_interp(grids + item * cells, s, k0, k1, j, base, w0, w1);
-        a = make_float2(__fsub_rn(a.x, k.x), __fsub_rn(a.y, k.y));
+        of_interp_n(grids + i0 * cells, cells, ni, s, k0, k1, j, base, w0, w1, k);
+#pragma unroll
+        for (unsigned q = 0; q < OF_NA; ++q)
+            a[q] = make_float2(__fsub_rn(a[q].x, k[q].x), __fsub_rn(a[q].y, k[q].y));
     } else {
         unsigned p = s % sps;
         for (unsigned t = 0; t < n; ++t) {
             float wv = wtab[(unsigned long long)(l0 + t) * sps + p];
             if (wv == 0.f) continue;
-            const float2* g = grids + ((unsigned long long)t * bc + item) * cells;
-            float2 k = of_interp(g, s, k0, k1, j, base, w0, w1);
-            a = make_float2(__fadd_rn(a.x, __fmul_rn(k.x, wv)), __fadd_rn(a.y, __fmul_rn(k.y, wv)));
+            const float2* g = grids + ((unsigned long long)t * bc + i0) * cells;
+            of_interp_n(g, cells, ni, s, k0, k1, j, base, w0, w1, k);
+#pragma unroll
+            for (unsigned q = 0; q < OF_NA; ++q)
+                a[q] = make_float2(__fadd_rn(a[q].x, __fmul_rn(k[q].x, wv)),
+                                   __fadd_rn(a[q].y, __fmul_rn(k[q].y, wv)));
         }
     }
-    acc[(unsigned long long)s * bc + item] = a;
+#pragma unroll
+    for (unsigned q = 0; q < OF_NA; ++q)
+        if (q < ni) ys[q] = a[q];
 }
 
 // Coils per thread in of_spread (ITEMS in offres.rs).

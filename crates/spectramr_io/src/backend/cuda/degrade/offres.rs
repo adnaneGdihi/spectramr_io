@@ -32,8 +32,9 @@ use crate::masks::traj::{golden_angle_radial, ramp_dcf};
 const GRID_BUDGET: usize = 256 << 20;
 /// A launch's grid `y` extent: one block row per grid.
 const MAX_Y: usize = 65_535;
-/// Coils per thread in `of_spread` (`OF_NI` in offres.cu).
+/// Coils per thread in `of_spread` and `of_accum` (`OF_NI`, `OF_NA` in offres.cu).
 const ITEMS: usize = 16;
+const ACC_ITEMS: usize = 8;
 
 /// Byte offsets inside the op's `extra` region, each 256-byte aligned.
 struct Sizes {
@@ -294,7 +295,7 @@ pub(super) fn run(
             u(bc),
             Arg::P(acc),
         ];
-        l.run("of_accum", blocks(z.m, bc), 256, &mut a)
+        l.run("of_accum", blocks(z.m, bc.div_ceil(ACC_ITEMS)), 256, &mut a)
     };
     let mut l0 = 0;
     while l0 < live {
