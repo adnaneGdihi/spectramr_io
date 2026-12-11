@@ -90,6 +90,14 @@ TRC(2, unsigned short)
 TRC(4, unsigned int)
 TRC(8, unsigned long long)
 TRC(16, ulonglong2)
+// Each affine's first two columns (rows 0..2) scaled by H / kh and W / kw, the host's order.
+extern "C" __global__ void tr_affine(const double* a, double* o, unsigned b, double fh, double fw) {
+    unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= b * 16) return;
+    unsigned r = (i / 4) % 4, c = i % 4;
+    double v = a[i];
+    o[i] = r < 3 && c == 0 ? v * fh : r < 3 && c == 1 ? v * fw : v;
+}
 // native_matrix (B, 2) int64 and voxel_spacing_mm (B, 2) float32.
 extern "C" __global__ void tr_matrix(long long* m, unsigned b, long long h, long long w) {
     unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
