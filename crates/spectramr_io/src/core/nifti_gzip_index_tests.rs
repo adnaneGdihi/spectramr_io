@@ -75,6 +75,16 @@ fn multi_member_is_not_indexed_and_corruption_raises() {
 fn the_index_is_built_once_per_file_identity() {
     let d = data(300_000);
     let (p, f) = file("memo", &gz(&[&d]));
+    let fresh = memoised(&f).unwrap().expect("indexed");
+    let again = memoised(&f).unwrap().expect("indexed");
+    assert!(
+        !Arc::ptr_eq(&fresh, &again),
+        "a racy file's index is built and not kept"
+    );
+    // Past the racy window the memo keeps it.
+    std::thread::sleep(std::time::Duration::from_nanos(
+        read_cache::RACY_NS as u64 + 100_000_000,
+    ));
     let a = memoised(&f).unwrap().expect("indexed");
     let b = memoised(&f).unwrap().expect("indexed");
     assert!(Arc::ptr_eq(&a, &b));
