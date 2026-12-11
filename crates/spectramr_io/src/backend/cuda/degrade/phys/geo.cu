@@ -104,7 +104,8 @@ extern "C" __global__ void bg_apply(const void* x, void* out, u32 real, const fl
 }
 
 // geometric_warp's displacement (dx, dy) per pixel, summed over the modes in order (r: fx[n],
-// fy[n], ph[n] uniforms), and its per-call peak |(dx / px, dy / py)| as float bits.
+// fy[n], ph[n] uniforms; sin and cos by fdlibm in float64, rounded once), and its per-call peak
+// |(dx / px, dy / py)| as float bits.
 extern "C" __global__ void gw_disp(const float* r, u32 modes, u32 h, u32 w, float px, float py,
                                    float2* d, u32* peak) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
@@ -115,8 +116,11 @@ extern "C" __global__ void gw_disp(const float* r, u32 modes, u32 h, u32 w, floa
         float fx = FM(r[m], 3.0f), fy = FM(r[modes + m], 3.0f);
         float ph = FM(r[2 * modes + m], 6.28318548202514648f);
         float gx = FM(FM(fx, 3.14159274101257324f), X), gy = FM(FM(fy, 3.14159274101257324f), Y);
-        sx = FA(sx, sinf(FA(FA(gx, gy), ph)));
-        sy = FA(sy, cosf(FA(FS(gx, gy), ph)));
+        double sa, ca, sb, cb;
+        fd_sincos((double)FA(FA(gx, gy), ph), &sa, &ca);
+        fd_sincos((double)FA(FS(gx, gy), ph), &sb, &cb);
+        sx = FA(sx, (float)sa);
+        sy = FA(sy, (float)cb);
     }
     d[i] = make_float2(sx, sy);
     float u = FD(sx, px), v = FD(sy, py);

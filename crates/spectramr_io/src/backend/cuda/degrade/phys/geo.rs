@@ -127,7 +127,7 @@ pub(super) fn run(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
     Ok(Outcome::Written)
 }
 
-/// geometric_warp: one displacement field per call (`gw_disp`, `sinf`/`cosf` against libm), its
+/// geometric_warp: one displacement field per call (`gw_disp`, `sin`/`cos` through fdlibm in float64), its
 /// exact peak, then the bilinear sample of every plane.
 pub(super) fn warp(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
     let o = bind(&GeometricWarp::SPEC, opts, GeometricWarp::read)?;
