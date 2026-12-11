@@ -40,6 +40,7 @@ mod twin;
 pub(super) use dev::Dev;
 use dev::{abs, lift};
 pub(crate) use module::MODULE;
+#[cfg(test)]
 pub(crate) use phys::PHYS;
 pub use planned::{apply_twin_plan, twin_plan_workspace};
 use table::{Body, lookup};
