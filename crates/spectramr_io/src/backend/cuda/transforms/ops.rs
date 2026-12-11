@@ -20,9 +20,9 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
     let b = call.shape[0];
     Ok(match call.name {
         "RandomRicianNoise" => aligned(8 * b) + 4 * b,
-        "BiasField" => 8 * bias_plan(call)?.0.len(),
-        "Ghosting" => 4 * 6 * b,
-        "Spike" => {
+        "BiasField" | "RandomBiasField" => 8 * bias_plan(call)?.0.len(),
+        "Ghosting" | "RandomGhosting" => 4 * 6 * b,
+        "Spike" | "RandomSpike" => {
             let p = spike_plan(call)?;
             aligned(4 * p.tab.len()) + aligned(4 * b) + 4 * p.idx.len()
         }
@@ -31,7 +31,10 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
             crate::backend::cuda::transforms::elastic::table_bytes(call)?
         }
         "SyntheticLesionTransform" => crate::backend::cuda::transforms::lesion::table_bytes(call)?,
-        _ => 0,
+        "Blur" | "RandomBlur" => super::gauss::table_bytes(call)?,
+        "Flip" | "RandomFlip" => super::geom::table_bytes(call)?,
+        "Affine" | "RandomAffine" => super::affine::table_bytes(call)?,
+        _ => super::intensity::table_bytes(call)? + super::rescale::table_bytes(call)?,
     })
 }
 

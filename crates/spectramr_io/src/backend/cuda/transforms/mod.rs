@@ -11,11 +11,18 @@
 //! host stage to the FFT's rounding (cuFFT against rustfft) and CUDA's double `exp`/`log`/`sincos`
 //! against libm. An op without a device body raises; nothing falls back to the host.
 
+mod affine;
 mod blur;
 mod common;
 mod elastic;
+mod gauss;
+mod geom;
+mod intensity;
+mod lanec;
 mod lesion;
 mod ops;
+mod reduce;
+mod rescale;
 
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
@@ -58,7 +65,7 @@ static MODULE: Module = Module {
 };
 
 pub(super) const RBLK: usize = 256;
-const BLOCK: u32 = 256;
+pub(super) const BLOCK: u32 = 256;
 
 /// One call: the stage, the batch shape, each item's options and the items' stream keys.
 pub struct Call<'a> {
@@ -71,11 +78,11 @@ pub struct Call<'a> {
 }
 
 /// An op's device body on `(x, out)`.
-type Run = fn(&Dev, &Call, (u64, u64)) -> Result<()>;
+pub(super) type Run = fn(&Dev, &Call, (u64, u64)) -> Result<()>;
 
 /// What an op needs from the workspace besides its tables.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Needs {
+pub(super) enum Needs {
     Plain,
     Spectrum,
 }
@@ -93,11 +100,12 @@ const OPS: [(&str, Needs, Run); 8] = [
 
 /// The stage names the device runs.
 pub fn names() -> Vec<&'static str> {
-    OPS.iter().map(|o| o.0).collect()
+    OPS.iter().chain(&lanec::OPS).map(|o| o.0).collect()
 }
 
 fn lookup(name: &str) -> Result<(Needs, Run)> {
     OPS.iter()
+        .chain(&lanec::OPS)
         .find(|o| o.0 == name)
         .map(|o| (o.1, o.2))
         .ok_or_else(|| {
@@ -198,6 +206,7 @@ pub fn apply(
         )));
     }
     let dev = Dev {
+        c: Launch::new(&lanec::MODULE, ordinal, stream)?,
         l,
         ordinal,
         shape: call.shape,
@@ -226,6 +235,8 @@ pub fn normal64(
 /// The launch context of one call.
 pub(super) struct Dev {
     pub l: Launch,
+    /// The launch of `lanec::MODULE` on the same stream.
+    pub c: Launch,
     pub ordinal: i32,
     pub shape: [usize; 5],
     pub ws: u64,
@@ -239,6 +250,13 @@ impl Dev {
 
     pub fn elems(&self) -> usize {
         self.shape.iter().product()
+    }
+
+    /// `run` on `lanec::MODULE`.
+    pub fn runc(&self, name: &str, n: usize, args: &mut [Arg]) -> Result<()> {
+        let blocks = u32::try_from(n.div_ceil(BLOCK as usize))
+            .map_err(|_| Error::Unsupported(format!("{n} threads exceed one launch")))?;
+        self.c.run(name, (blocks, 1), BLOCK, args)
     }
 
     pub fn run(&self, name: &str, n: usize, args: &mut [Arg]) -> Result<()> {

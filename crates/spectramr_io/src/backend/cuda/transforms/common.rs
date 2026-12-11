@@ -26,6 +26,9 @@ pub(super) fn build_opts<S: StageSpec>(mut o: Vec<(String, Meta)>) -> Result<S> 
     Ok(S::build(&a)?)
 }
 
+/// One item's stage options.
+pub(super) type Opts = Vec<(String, Meta)>;
+
 pub(super) fn aligned(b: usize) -> usize {
     b.div_ceil(256) * 256
 }

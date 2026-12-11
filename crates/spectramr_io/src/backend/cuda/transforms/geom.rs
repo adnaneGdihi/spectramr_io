@@ -1,0 +1,61 @@
+//! `Flip` / `RandomFlip` on the device: one gather per element (`gm_flip`), the cost of the copy
+//! the host makes (`stage/flip.rs flipped`), so the result is bitwise the host's. `RandomFlip`
+//! draws its axes from the item's stream key as the host does (`u < flip_probability` per axis
+//! among `axes`); an item with no axis drawn is copied.
+
+use super::common::{aligned, built, u};
+use super::{Call, Dev};
+use crate::backend::cuda::runtime::rt::Arg;
+use crate::core::error::{Error, Result};
+use crate::rng::Stream;
+use crate::transforms::stage::flip::{Flip, RandomFlip};
+
+/// Each item's axis bit set.
+fn flags(call: &Call) -> Result<Vec<u32>> {
+    (0..call.shape[0])
+        .map(|k| {
+            let axes = if call.name == "Flip" {
+                built::<Flip>(call, k)?.axes
+            } else {
+                let o = built::<RandomFlip>(call, k)?;
+                let seed = call.seeds.and_then(|s| s.get(k)).ok_or_else(|| {
+                    Error::Value("RandomFlip on the device needs each item's stream key".into())
+                })?;
+                let mut un = [0f64; 3];
+                Stream::from_owner_seed(*seed).fill_uniform_f64(0, &mut un)?;
+                (0..3)
+                    .filter(|&i| o.flip_probability > un[i] && o.axes.contains(&i))
+                    .collect()
+            };
+            axes.iter().try_fold(0u32, |f, &a| {
+                if a > 2 {
+                    Err(Error::Value(format!("flip axis {a} must be 0, 1 or 2")))
+                } else {
+                    Ok(f | 1 << a)
+                }
+            })
+        })
+        .collect()
+}
+
+pub(super) fn table_bytes(call: &Call) -> Result<usize> {
+    Ok(aligned(4 * call.shape[0]))
+}
+
+pub(super) fn flip(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
+    let f = flags(call)?;
+    let t = dev.table(0, &f)?;
+    let [_, c, nx, ny, nz] = call.shape;
+    let n = dev.elems();
+    let mut a = [
+        Arg::P(x),
+        Arg::P(out),
+        Arg::P(t),
+        u(c),
+        u(nx),
+        u(ny),
+        u(nz),
+        Arg::L(n as u64),
+    ];
+    dev.runc("gm_flip", n, &mut a)
+}

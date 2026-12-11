@@ -110,6 +110,13 @@ pub struct UnitRange {
     normalized: bool,
 }
 
+impl UnitRange {
+    /// Whether the stage maps each image onto [0, 1] (`units: normalized`).
+    pub fn normalized(&self) -> bool {
+        self.normalized
+    }
+}
+
 impl StageSpec for UnitRange {
     const SPEC: Spec = Spec {
         name: "UnitRange",

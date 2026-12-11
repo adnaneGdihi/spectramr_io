@@ -1,0 +1,117 @@
+//! `Affine` (`RandomAffine` with its recorded twin options) on the device. Per item the host
+//! builds the image grid (`grid_of` on the item's `affine` option, identity when absent) and the
+//! output-to-input map (`affine_map`); `af_lines` evaluates `interp/run.rs`'s scanline ends on
+//! the device and `af_sample` samples every voxel (linear or nearest) in the host's float64
+//! order, so the output is bitwise the host stage's. The default is the item's number or each
+//! channel's minimum (a NaN winning, reduced on the device); the border-mean defaults
+//! (`mean`/`otsu`) and B-spline interpolation are refused by name.
+
+use super::common::{aligned, build_opts, u};
+use super::elastic::split_affine;
+use super::{Call, Dev};
+use crate::backend::cuda::runtime::rt::Arg;
+use crate::core::error::{Error, Result};
+use crate::kernels::interp::{Interp, interp_of};
+use crate::sample::itk_grid::grid_of;
+use crate::transforms::stage::warp::{Affine, PadValue};
+use crate::transforms::warp::affine_map;
+
+const AG: usize = 34;
+const EP: usize = 64;
+
+/// Per item the geometry row, whether every item samples linearly, and the defaults (`None`:
+/// each channel's minimum).
+fn plan(call: &Call) -> Result<(Vec<f64>, bool, Option<Vec<f32>>)> {
+    let size = [call.shape[2], call.shape[3], call.shape[4]];
+    let (mut g, mut lin, mut num, mut minimum) = (Vec::new(), Vec::new(), Vec::new(), 0usize);
+    for k in 0..call.shape[0] {
+        let (opts, a) = split_affine(&call.items[k])?;
+        let st = build_opts::<Affine>(opts)?;
+        lin.push(match interp_of(&st.image_interp)? {
+            Interp::Linear => true,
+            Interp::Nearest => false,
+            Interp::BSpline => {
+                return Err(Error::Unsupported(
+                    "Affine with B-spline image interpolation has no CUDA stage yet".into(),
+                ));
+            }
+        });
+        match st.pad_value {
+            PadValue::Number(v) => num.extend(std::iter::repeat_n(v as f32, call.shape[1])),
+            PadValue::Minimum => minimum += 1,
+            PadValue::Borders { .. } => {
+                return Err(Error::Unsupported(
+                    "Affine with a border-mean default (mean/otsu) has no CUDA stage yet".into(),
+                ));
+            }
+        }
+        let maps = grid_of(&a, size).maps()?;
+        let pm = affine_map(&st.params, &a, size)?;
+        g.extend(maps.origin);
+        g.extend(maps.to_point.iter().flatten());
+        g.extend(pm.m.iter().flatten());
+        g.extend(pm.offset);
+        g.extend(maps.to_index.iter().flatten());
+        g.push(0.0);
+    }
+    let linear = super::common::same(&lin, "the image interpolation")?;
+    match (minimum, num.is_empty()) {
+        (0, _) => Ok((g, linear, Some(num))),
+        (_, true) => Ok((g, linear, None)),
+        _ => Err(Error::Value(
+            "the items of one device call must share the kind of default pad value".into(),
+        )),
+    }
+}
+
+pub(super) fn table_bytes(call: &Call) -> Result<usize> {
+    let [b, c, _, ny, nz] = call.shape;
+    Ok(aligned(8 * AG * b)
+        + aligned(48 * b * ny * nz)
+        + aligned(4 * b * c * EP)
+        + aligned(4 * b * c))
+}
+
+pub(super) fn affine(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
+    let (g, linear, num) = plan(call)?;
+    let [b, c, nx, ny, nz] = call.shape;
+    let mut sc = super::intensity::scratch(dev);
+    let tg = super::intensity::up(dev, &mut sc, &g)?;
+    let lines = sc.take(48 * b * ny * nz)?;
+    let part = sc.take(4 * b * c * EP)?;
+    let fill = match num {
+        Some(v) => super::intensity::up(dev, &mut sc, &v)?,
+        None => {
+            let fill = sc.take(4 * b * c)?;
+            let vol = (nx * ny * nz) as u64;
+            let rows = (b * c) as u32;
+            let mut a = [Arg::P(x), Arg::P(part), Arg::L(vol)];
+            dev.c.run("tf_min_part", (EP as u32, rows), 256, &mut a)?;
+            dev.c.run(
+                "tf_min_fold",
+                (rows, 1),
+                256,
+                &mut [Arg::P(part), Arg::P(fill)],
+            )?;
+            fill
+        }
+    };
+    let mut a = [Arg::P(tg), u(nx), u(ny), u(nz), u(b), Arg::P(lines)];
+    dev.runc("af_lines", b * ny * nz, &mut a)?;
+    let vol = nx * ny * nz;
+    let blocks = u32::try_from(vol.div_ceil(256))
+        .map_err(|_| Error::Unsupported(format!("{vol} voxels exceed one launch")))?;
+    let mut a = [
+        Arg::P(x),
+        Arg::P(out),
+        Arg::P(tg),
+        Arg::P(lines),
+        Arg::P(fill),
+        u(c),
+        u(nx),
+        u(ny),
+        u(nz),
+        u(usize::from(linear)),
+    ];
+    dev.c.run("af_sample", (blocks, b as u32), 256, &mut a)
+}
