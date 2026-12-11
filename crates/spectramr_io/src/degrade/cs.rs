@@ -11,7 +11,9 @@
 //! weighted order. θ <= 0 returns the complex input (the owner's `_ensure_complex(x)`; a real
 //! image comes back as its magnitude).
 //! The mask keeps whole ky lines, so the readout FFT pair cancels around the data-consistency
-//! step: it runs in the hybrid `(ky, x)` space on the phase-encode transform alone.
+//! step: a finite plane runs it in the hybrid `(ky, x)` space on the phase-encode transform alone.
+//! A plane holding a NaN or infinity takes the full 2-D transform, which spreads it over the plane
+//! as the owner's `fft2c` does.
 //! Equivalence: the FFT pairs (rustfft against pocketfft) feed back through the iterations; the
 //! Haar steps and the threshold are the owner's float32 order. Peak memory: the padded planes,
 //! complex, plus their measured k-space (`2 B C H' W'`) and one FFT scratch per thread.
@@ -120,33 +122,43 @@ fn cs_recon(o: &CsRecon, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         .map(|&l| scale as f32 * l)
         .collect();
     drop(mags);
-    let (fwd, inv) = (
-        UnitPlan::<f32>::new(&[hp, wp], &[0], Dir::Forward, Conv::Centred),
-        UnitPlan::<f32>::new(&[hp, wp], &[0], Dir::Inverse, Conv::Centred),
-    );
+    let plans = |axes: &[usize]| {
+        (
+            UnitPlan::<f32>::new(&[hp, wp], axes, Dir::Forward, Conv::Centred),
+            UnitPlan::<f32>::new(&[hp, wp], axes, Dir::Inverse, Conv::Centred),
+        )
+    };
+    let (hybrid, full) = (plans(&[0]), plans(&[0, 1]));
     let (hl, wl) = (hp >> levels, wp >> levels);
     let t = scoped_par::threads_for(size_of_val(buf) * 4, ctx.threads);
     scoped_par::try_for_each_run(buf, n, t, |first, run| -> Result<()> {
-        let (mut sf, mut si) = (fwd.scratch(), inv.scratch());
+        let (mut sf, mut si) = (hybrid.0.scratch(), hybrid.1.scratch());
+        let (mut ff, mut fi) = (full.0.scratch(), full.1.scratch());
         for (k, plane) in run.chunks_exact_mut(n).enumerate() {
             let thr = lam[(first + k) / c];
+            let finite = plane.iter().all(|z| z.re.is_finite() && z.im.is_finite());
+            let ((fwd, inv), sf, si) = if finite {
+                (&hybrid, &mut sf, &mut si)
+            } else {
+                (&full, &mut ff, &mut fi)
+            };
             let mut y = padded(plane, h, w, hp, wp);
-            fwd.run(None, &mut y, &mut sf);
+            fwd.run(None, &mut y, sf);
             // torch's `k * mask`: the complex multiply by `(m, 0)`, kept lines included.
             for (row, &m) in y.chunks_exact_mut(wp).zip(&mask) {
                 let f = f32::from(u8::from(m));
                 row.iter_mut().for_each(|z| *z = mul_real(*z, f));
             }
             let mut x = y.clone();
-            inv.run(None, &mut x, &mut si);
+            inv.run(None, &mut x, si);
             for _ in 0..iterations {
-                fwd.run(None, &mut x, &mut sf);
+                fwd.run(None, &mut x, sf);
                 for ((row, src), &m) in x.chunks_exact_mut(wp).zip(y.chunks_exact(wp)).zip(&mask) {
                     if m {
                         row.copy_from_slice(src);
                     }
                 }
-                inv.run(None, &mut x, &mut si);
+                inv.run(None, &mut x, si);
                 haar::plane(&mut x, hp, wp, levels, false);
                 for (i, z) in x.iter_mut().enumerate() {
                     if i / wp >= hl || i % wp >= wl {

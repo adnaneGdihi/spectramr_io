@@ -27,6 +27,7 @@ mod drift;
 mod fat_water;
 mod field_contrast;
 mod field_maps;
+mod field_rescale;
 mod fields;
 mod flow;
 mod fold;
