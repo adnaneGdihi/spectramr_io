@@ -86,7 +86,7 @@ fn gpu_stage_plan(
 #[pyfunction]
 #[pyo3(signature = (name, device, stream, inputs, items, meta, in_ptrs, out_ptrs, status, workspace, workspace_bytes, image="input", seeds=None))]
 #[allow(clippy::too_many_arguments)]
-fn gpu_stage(
+fn gpu_stage_apply(
     py: Python<'_>,
     name: &str,
     device: i32,
@@ -128,5 +128,5 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gpu_stage_message, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stage_reasons, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stage_plan, m)?)?;
-    m.add_function(wrap_pyfunction!(gpu_stage, m)?)
+    m.add_function(wrap_pyfunction!(gpu_stage_apply, m)?)
 }
