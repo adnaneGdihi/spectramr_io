@@ -24,6 +24,7 @@ mod ops;
 mod reduce;
 mod resample;
 mod rescale;
+mod temporal;
 
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};

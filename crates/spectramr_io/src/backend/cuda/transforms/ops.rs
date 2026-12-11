@@ -33,8 +33,15 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
         "SyntheticLesionTransform" => crate::backend::cuda::transforms::lesion::table_bytes(call)?,
         "Blur" | "RandomBlur" => super::gauss::table_bytes(call)?,
         "Flip" | "RandomFlip" => super::geom::table_bytes(call)?,
+        "_NoOpTransform"
+        | "_SyncSubjectAttributes"
+        | "StampAcquiredExtent"
+        | "EnsureSpatialConsistency" => super::common::aligned(4 * call.shape[0]),
         "Affine" | "RandomAffine" => super::affine::table_bytes(call)?,
         "RandomAnisotropy" => super::resample::table_bytes(call)?,
+        "PhaseShiftTransform" | "TemporalFlipTransform" | "FrameDropoutTransform" => {
+            super::temporal::table_bytes(call)?
+        }
         _ => super::intensity::table_bytes(call)? + super::rescale::table_bytes(call)?,
     })
 }

@@ -59,3 +59,23 @@ pub(super) fn flip(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
     ];
     dev.runc("gm_flip", n, &mut a)
 }
+
+/// The voxel-identity stages (`_NoOpTransform`, `_SyncSubjectAttributes`, `StampAcquiredExtent`,
+/// `EnsureSpatialConsistency`): they change subject metadata only, so the device batch is copied
+/// through `gm_flip` with no axis set.
+pub(super) fn identity(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
+    let t = dev.table(0, &vec![0u32; call.shape[0]])?;
+    let [_, c, nx, ny, nz] = call.shape;
+    let n = dev.elems();
+    let mut a = [
+        Arg::P(x),
+        Arg::P(out),
+        Arg::P(t),
+        u(c),
+        u(nx),
+        u(ny),
+        u(nz),
+        Arg::L(n as u64),
+    ];
+    dev.runc("gm_flip", n, &mut a)
+}

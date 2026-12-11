@@ -13,3 +13,13 @@ extern "C" __global__ void gm_flip(const float* x, float* out, const u32* flags,
     if (f & 4) z = nz - 1 - z;
     out[i] = x[(i - v) + ((u64)a * ny + b) * nz + z];
 }
+// Frame gathers (transforms/cuda/temporal.rs): channel ch of item b takes channel src[b*c+ch],
+// or zeros when it is negative (project/temporal.rs frames).
+extern "C" __global__ void gm_frames(const float* x, float* out, const int* src, u32 c, u64 vox,
+                                     u64 total) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u64 row = i / vox, v = i % vox, item = row / c;
+    int f = src[row];
+    out[i] = f < 0 ? 0.0f : x[(item * c + (u64)f) * vox + v];
+}

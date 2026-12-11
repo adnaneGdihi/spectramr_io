@@ -285,3 +285,31 @@ def test_random_anisotropy_from_the_recorded_target_is_bitwise_the_host(shape, i
         items.append({**st._plane_options(), "target": [float(t) for t in target]})
     dev = gpu.transform("RandomAnisotropy", v.cuda(), items).cpu().numpy()
     np.testing.assert_array_equal(dev.view(np.uint32), host.view(np.uint32))
+
+
+@GPU
+@pytest.mark.parametrize("name", ["_NoOpTransform", "_SyncSubjectAttributes", "StampAcquiredExtent",
+                                  "EnsureSpatialConsistency"])  # fmt: skip
+def test_metadata_stages_copy_the_device_batch_bitwise(name) -> None:
+    v = _vol((3, 2, 9, 7, 5)).cuda()
+    v.view(-1)[3] = float("nan")
+    out = gpu.transform(name, v, {})
+    assert out.data_ptr() != v.data_ptr()
+    assert torch.equal(out.view(torch.int32), v.view(torch.int32))
+
+
+@GPU
+@pytest.mark.parametrize("shape", [(4, 6, 9, 7, 5), (2, 3, 16, 16, 8)])
+def test_frame_stages_are_bitwise_the_host(shape) -> None:
+    from spectramr.data.plane.project import temporal_aug as ta
+
+    v = _vol(shape)
+    v.view(-1)[13] = float("nan")
+    for st in [ta.PhaseShiftTransform(max_shift=2, image_keys=("input",)),
+               ta.PhaseShiftTransform(max_shift=1, image_keys=("input",), include_zero=False),
+               ta.TemporalFlipTransform(p=0.5, image_keys=("input",)),
+               ta.FrameDropoutTransform(dropout_rate=0.4, image_keys=("input",))]:  # fmt: skip
+        name = st._plane_stage
+        host = np.stack([_host(st, v[k], f"p{k}")[0] for k in range(shape[0])])
+        dev = gpu.transform(name, v.cuda(), st._plane_options(), seeds=_seeds(name, shape[0]))
+        np.testing.assert_array_equal(dev.cpu().numpy().view(np.uint32), host.view(np.uint32))

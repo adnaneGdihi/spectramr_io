@@ -1,7 +1,7 @@
 //! L9c's kernels (intensity, normalization, separable blur, flip) as their own NVRTC module on
 //! the call's stream (`Dev::c`), so the stage module's table stays the earlier lanes'.
 
-use super::{Needs, Run, affine, gauss, geom, intensity, ops, resample, rescale};
+use super::{Needs, Run, affine, gauss, geom, intensity, ops, resample, rescale, temporal};
 use crate::backend::cuda::runtime::rt::Module;
 
 pub(super) static MODULE: Module = Module {
@@ -51,12 +51,13 @@ pub(super) static MODULE: Module = Module {
         "bs_line",
         "rs_lines",
         "rs_sample",
+        "gm_frames",
     ],
 };
 
 /// L9c's rows of the stage table: a `Random*` row takes its twin's recorded options, except
 /// `RandomBrightness`, `RandomContrast` and `RandomFlip`, which draw from the item's stream key.
-pub(super) const OPS: [(&str, Needs, Run); 20] = [
+pub(super) const OPS: [(&str, Needs, Run); 27] = [
     ("Noise", Needs::Plain, intensity::noise),
     ("RandomNoise", Needs::Plain, intensity::noise),
     ("Gamma", Needs::Plain, intensity::gamma),
@@ -81,4 +82,11 @@ pub(super) const OPS: [(&str, Needs, Run); 20] = [
     ("Affine", Needs::Plain, affine::affine),
     ("RandomAffine", Needs::Plain, affine::affine),
     ("RandomAnisotropy", Needs::Plain, resample::anisotropy),
+    ("_NoOpTransform", Needs::Plain, geom::identity),
+    ("_SyncSubjectAttributes", Needs::Plain, geom::identity),
+    ("StampAcquiredExtent", Needs::Plain, geom::identity),
+    ("EnsureSpatialConsistency", Needs::Plain, geom::identity),
+    ("PhaseShiftTransform", Needs::Plain, temporal::frames),
+    ("TemporalFlipTransform", Needs::Plain, temporal::frames),
+    ("FrameDropoutTransform", Needs::Plain, temporal::frames),
 ];
