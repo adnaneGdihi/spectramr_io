@@ -24,6 +24,7 @@ mod levels;
 mod noise;
 mod offres;
 mod ops;
+mod twin;
 
 pub(super) use dev::Dev;
 use dev::{abs, lift};
@@ -119,10 +120,14 @@ type Run = fn(&Dev, &Ctx, &[(String, Meta)], (u64, u64)) -> Result<Outcome>;
 /// A core op's device body on `(x, out)` in the input's own dtype (`real`: float32).
 type Native = fn(&Dev, &Ctx, bool, (u64, u64)) -> Result<()>;
 
+/// The twin's chain: the call's axis and chain stages.
+type Chain = fn(&Dev, &Ctx, &[&str], &[(String, Meta)], (u64, u64)) -> Result<Outcome>;
+
 #[derive(Clone, Copy)]
 enum Body {
     Complex(Run),
     Native(Native),
+    Twin(Chain),
 }
 /// The workspace bytes an op needs past the shared [`Layout`] (its `extra` region).
 type Extra = fn(&Call, &[(String, Meta)], &Launch, i32) -> Result<usize>;
@@ -201,11 +206,15 @@ pub fn names() -> Vec<(&'static str, &'static str)> {
             let a = table(s).iter().map(move |(n, _, _)| (s.label(), *n));
             a.chain(native(s).iter().map(move |(n, _, _)| (s.label(), *n)))
         })
+        .chain(twin::names().map(|n| (Source::Twin.label(), n)))
         .collect()
 }
 
 fn lookup(source: Source, name: &str) -> Result<(Body, Extra)> {
     crate::degrade::check_name(source, name)?;
+    if source == Source::Twin && twin::names().any(|n| n == name) {
+        return Ok((Body::Twin(twin::chain), twin::extra));
+    }
     let complex = table(source).iter().find(|(n, _, _)| *n == name);
     let core = native(source).iter().find(|(n, _, _)| *n == name);
     match (complex, core) {
@@ -282,7 +291,7 @@ pub fn workspace(call: &Call, real: bool, ordinal: i32, opts: &[(String, Meta)])
         &l,
         ordinal,
         call.shape,
-        real && matches!(body, Body::Complex(_)),
+        real && !matches!(body, Body::Native(_)),
         e,
     )
 }
@@ -318,7 +327,7 @@ pub fn apply(
     let (_, ctx) = context(call, opts, &draws, inputs)?;
     let l = Launch::new(&MODULE, ordinal, stream)?;
     let e = extra(call, opts, &l, ordinal)?;
-    let lifts = real && matches!(body, Body::Complex(_));
+    let lifts = real && !matches!(body, Body::Native(_));
     let lay = layout(&l, ordinal, call.shape, lifts, e)?;
     if buffers.workspace.1 < lay.bytes {
         return Err(Error::Value(format!(
@@ -333,10 +342,9 @@ pub fn apply(
         ws: buffers.workspace.0,
         lay,
     };
-    let run = match body {
-        Body::Complex(f) => f,
-        Body::Native(f) => return f(&dev, &ctx, real, (buffers.x, buffers.out)),
-    };
+    if let Body::Native(f) = body {
+        return f(&dev, &ctx, real, (buffers.x, buffers.out));
+    }
     let n = dev.elems();
     let (xc, oc) = if real {
         let (a, b) = (dev.at(lay.lift), dev.at(lay.lift_out));
@@ -345,7 +353,16 @@ pub fn apply(
     } else {
         (buffers.x, buffers.out)
     };
-    let outcome = run(&dev, &ctx, opts, (xc, oc))?;
+    let outcome = match body {
+        Body::Complex(f) => f(&dev, &ctx, opts, (xc, oc))?,
+        Body::Twin(f) => {
+            let stages: Vec<&str> = std::iter::once(call.name)
+                .chain(call.chain.iter().copied())
+                .collect();
+            f(&dev, &ctx, &stages, opts, (xc, oc))?
+        }
+        Body::Native(_) => return Err(Error::Value("a native body has no complex outcome".into())),
+    };
     let bytes = n * if real { 4 } else { 8 };
     match (outcome, real) {
         (Outcome::Identity, _) => dev.l.copy(buffers.out, buffers.x, bytes)?,

@@ -170,15 +170,8 @@ enum Place<'s, 'a> {
 
 /// The twin's `rf_zipper` (`rf_interference.simulate_rf_zipper`): one tone at
 /// `f32((location - 0.5) W)` px, unit amplitude, `rms_ratio = intensity θ`, on [`emi`]'s tone
-/// kernel; draws `rows`, `H + C` uniforms per sample (the owner's `per_sample_rand`).
-pub(super) fn rf_zipper(ctx: &Ctx, buf: &mut [C32], location: f64, intensity: f64) -> Result<()> {
-    match zipper_plan(ctx, location, intensity)? {
-        Some(t) => add_planned_tones(ctx, buf, &t).map(|_| ()),
-        None => Ok(()),
-    }
-}
-
-/// [`rf_zipper`]'s tone; `None` at a zero ratio.
+/// kernel; draws `rows`, `H + C` uniforms per sample (the owner's `per_sample_rand`). `None` at
+/// a zero ratio.
 pub(crate) fn zipper_plan<'a>(
     ctx: &Ctx<'a>,
     location: f64,
@@ -239,7 +232,7 @@ fn tone_weights(place: Place, w: usize, table: usize, rows: usize) -> Result<(Ve
 
 /// `t`'s tones added to every plane's centred k-space: per-line and per-coil phases from the row
 /// draws, summed RMS `ratio` times the sample's k-space RMS.
-fn add_planned_tones(ctx: &Ctx, buf: &mut [C32], t: &Tones) -> Result<Applied> {
+pub(crate) fn add_planned_tones(ctx: &Ctx, buf: &mut [C32], t: &Tones) -> Result<Applied> {
     let [b, c, h, w] = ctx.shape;
     let (j, per) = (t.j, t.per);
     let mut rows = vec![0f32; b * per];

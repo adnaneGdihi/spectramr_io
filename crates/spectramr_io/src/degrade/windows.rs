@@ -33,10 +33,7 @@ use super::super::kernels::fft::Dir;
 use super::super::masks::rules::py_round;
 use super::factor::{Window, run_window};
 use super::grid::unit_axis;
-use super::kspace::{
-    Mul, Per, Steps, centred_freqs, fft2c, grid, planes, scale, scale_plane,
-    through_kspace_unless_one,
-};
+use super::kspace::{Mul, Per, Steps, centred_freqs, fft2c, grid, planes, scale, scale_plane};
 use super::lines::finite;
 use super::noise::{add_noise_at, normal_pair, sample_rms};
 use super::op_read::endpoint_override;
@@ -61,11 +58,6 @@ super::op::opts!(Complex Gibbs = "gibbs" by gibbs {
     min_truncation_radius: f64 = opt(0.085),
     truncation_fraction: Option<f64> = opt_given(),
 });
-
-/// The multiplier through k-space unless every factor is one.
-fn window(ctx: &Ctx, buf: &mut [C32], m: &[f32]) -> Result<Applied> {
-    through_kspace_unless_one(ctx, buf, Mul::Real(m), Per::Point)
-}
 
 /// The host kernels: each op's window on `buf`.
 macro_rules! on_host {
@@ -256,12 +248,12 @@ fn gaussian(
 
 /// The twin's `rf_crosstalk` (`rf_interference.simulate_rf_crosstalk`): `(1 - f) x + f blur(x)`,
 /// `blur` the σ = 2 px Gaussian, `f = fraction θ`, as one window `f32(1 - f) + f32(f) G`.
-pub(crate) fn rf_crosstalk(ctx: &Ctx, buf: &mut [C32], fraction: f64) -> Result<()> {
+pub(crate) fn rf_crosstalk_window(ctx: &Ctx, fraction: f64) -> Result<Window> {
     let f = fraction * ctx.theta;
     let (keep, mix) = ((1.0 - f) as f32, f as f32);
     let [_, _, h, w] = ctx.shape;
     let m = gaussian(h, w, 2.0, ctx.threads, |g| keep + mix * g)?;
-    window(ctx, buf, &m).map(|_| ())
+    Ok(Window::Mul(m, Per::Point))
 }
 
 /// `antialias_rolloff`'s k-space noise gain `f32(noise_sigma)` (`None`: no noise) and readout

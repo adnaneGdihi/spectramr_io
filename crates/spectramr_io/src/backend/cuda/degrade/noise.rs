@@ -67,9 +67,23 @@ pub(super) fn complex_gaussian(
     opts: Opts,
     io: (u64, u64),
 ) -> Result<Outcome> {
-    let o = bind(&ComplexGaussian::SPEC, opts, ComplexGaussian::read)?;
+    cg_with(
+        dev,
+        ctx,
+        &bind(&ComplexGaussian::SPEC, opts, ComplexGaussian::read)?,
+        io,
+    )
+}
+
+/// [`complex_gaussian`] with bound options (the twin's `noise` stage).
+pub(super) fn cg_with(
+    dev: &Dev,
+    ctx: &Ctx,
+    o: &ComplexGaussian,
+    io: (u64, u64),
+) -> Result<Outcome> {
     let (re, im) = normal_pair(ctx, "re", "im")?;
-    let (den, root2) = complex_gaussian_den(&o, ctx);
+    let (den, root2) = complex_gaussian_den(o, ctx);
     let b = dev.shape[0];
     let per = ctx.per_sample();
     let (part, sigma) = (dev.at(dev.lay.part), dev.at(dev.lay.sigma));

@@ -20,6 +20,7 @@ fn call<'a>(
     theta: f64,
     seed: Option<i128>,
     pool: Option<&str>,
+    chain: &'a [&'a str],
 ) -> PyResult<Call<'a>> {
     let pool = match pool {
         None => None,
@@ -44,7 +45,7 @@ fn call<'a>(
         master_seed: seed,
         threads: 1,
         pool,
-        chain: &[],
+        chain,
     })
 }
 
@@ -89,7 +90,7 @@ fn gpu_degrade_ops() -> Vec<(&'static str, &'static str)> {
 /// Workspace bytes of `(source, axis)` on a `shape` batch of `dtype` on `device`; an op whose
 /// region depends on the call (`offres_blur_noncartesian`) reads `theta` and `options`.
 #[pyfunction]
-#[pyo3(signature = (source, axis, shape, dtype, device, theta=0.0, master_seed=None, options=None, pool=None))]
+#[pyo3(signature = (source, axis, shape, dtype, device, theta=0.0, master_seed=None, options=None, pool=None, chain=None))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_degrade_workspace(
     source: &str,
@@ -101,7 +102,10 @@ fn gpu_degrade_workspace(
     master_seed: Option<i128>,
     options: Option<&Bound<'_, PyDict>>,
     pool: Option<&str>,
+    chain: Option<Vec<String>>,
 ) -> PyResult<usize> {
+    let chain = chain.unwrap_or_default();
+    let chain: Vec<&str> = chain.iter().map(String::as_str).collect();
     let c = call(
         Source::parse(source).map_err(err)?,
         axis,
@@ -109,6 +113,7 @@ fn gpu_degrade_workspace(
         theta,
         master_seed,
         pool,
+        &chain,
     )?;
     let real = real_of(dtype)?;
     let opts = opts_of(options)?;
@@ -120,7 +125,7 @@ fn gpu_degrade_workspace(
 /// `(source, axis)` at `theta` on the device batch at `x` into `out` (same shape and dtype, not
 /// overlapping), seeded as `degrade_into` seeds it, enqueued on `stream`.
 #[pyfunction]
-#[pyo3(signature = (source, axis, device, stream, x, out, shape, dtype, theta, master_seed, workspace, workspace_bytes, options=None, inputs=None, pool=None))]
+#[pyo3(signature = (source, axis, device, stream, x, out, shape, dtype, theta, master_seed, workspace, workspace_bytes, options=None, inputs=None, pool=None, chain=None))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_degrade(
     py: Python<'_>,
@@ -139,7 +144,10 @@ fn gpu_degrade(
     options: Option<&Bound<'_, PyDict>>,
     inputs: Option<&Bound<'_, PyDict>>,
     pool: Option<&str>,
+    chain: Option<Vec<String>>,
 ) -> PyResult<()> {
+    let chain = chain.unwrap_or_default();
+    let chain: Vec<&str> = chain.iter().map(String::as_str).collect();
     let c = call(
         Source::parse(source).map_err(err)?,
         axis,
@@ -147,6 +155,7 @@ fn gpu_degrade(
         theta,
         master_seed,
         pool,
+        &chain,
     )?;
     let real = real_of(dtype)?;
     let opts = opts_of(options)?;

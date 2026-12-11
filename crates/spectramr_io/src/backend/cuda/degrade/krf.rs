@@ -16,9 +16,23 @@ pub(super) fn spike_extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<us
 
 /// D15 `spike`: the hit test on the device draws; with no hit anywhere `x` is returned, as the
 /// host's (decided on the device, so the call never waits).
-pub(super) fn spike(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) -> Result<Outcome> {
-    let o = bind(&SpikeNoise::SPEC, opts, SpikeNoise::read)?;
-    let p = itf::spike_p(&o, ctx)?;
+pub(super) fn spike(dev: &Dev, ctx: &Ctx, opts: Opts, io: (u64, u64)) -> Result<Outcome> {
+    spike_with(
+        dev,
+        ctx,
+        &bind(&SpikeNoise::SPEC, opts, SpikeNoise::read)?,
+        io,
+    )
+}
+
+/// [`spike`] with bound options (the twin's `spike_noise` stage).
+pub(super) fn spike_with(
+    dev: &Dev,
+    ctx: &Ctx,
+    o: &SpikeNoise,
+    (x, out): (u64, u64),
+) -> Result<Outcome> {
+    let p = itf::spike_p(o, ctx)?;
     let [b, c, h, w] = dev.shape;
     let (n, per) = (h * w, h * w + 2 * c * h * w);
     let (seed, stride, off) = uniform(&ctx.draw("rand", Kind::Uniform, b, per)?)?;
