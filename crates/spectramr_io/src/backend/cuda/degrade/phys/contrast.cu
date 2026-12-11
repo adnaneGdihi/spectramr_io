@@ -12,7 +12,8 @@ __device__ __forceinline__ float ernst_mxy(float t1, float t2, const float* e) {
     return FM(FD(num, den), e2);
 }
 
-// Both signal planes (target then source, each n = B C' H W) as complex (m, 0).
+// Both signal planes (target then source, each n = B' C' H W, B' the maps' batch extent) as
+// complex (m, 0).
 // e: [tgt r1, r2, sin, cos, -tr, -te, src r1, ...].
 extern "C" __global__ void fc_mxy(const float* t1, const float* t2, u64 n, const float* e,
                                   float2* z) {
@@ -40,8 +41,8 @@ __device__ __forceinline__ float fc_abs(const void* x, u32 real, u64 i) {
 
 // y = x ratio (the ratio plane per `per` consecutive (sample, coil) planes), in x's domain.
 __device__ __forceinline__ float2 fc_y(const void* x, u32 real, const float* ratio, u64 hw,
-                                       u32 per, u64 i) {
-    float m = ratio[(i / hw / per) * hw + i % hw];
+                                       u32 per, u32 planes, u64 i) {
+    float m = ratio[(i / hw / per % planes) * hw + i % hw];
     if (real) return make_float2(FM(((const float*)x)[i], m), 0.0f);
     return pmul_real(((const float2*)x)[i], m);
 }
@@ -54,7 +55,7 @@ extern "C" __global__ void fc_peak(const void* x, u32 real, u64 per, u64 total, 
 
 // Fixed-order float64 partials of (sum |x| m, sum |y| m), m = |x| > 0.1 peak; grid (PRB, B).
 extern "C" __global__ void fc_sums(const void* x, u32 real, const float* ratio, u64 hw, u32 per,
-                                   u64 cnt, const u32* peak, double2* part) {
+                                   u32 planes, u64 cnt, const u32* peak, double2* part) {
     __shared__ double2 red[256];
     u32 s = blockIdx.y;
     float cut = FM(0.1f, __uint_as_float(peak[s]));
@@ -63,7 +64,7 @@ extern "C" __global__ void fc_sums(const void* x, u32 real, const float* ratio, 
         u64 i = (u64)s * cnt + q;
         float a = fc_abs(x, real, i);
         float m = a > cut ? 1.0f : 0.0f;
-        float2 y = fc_y(x, real, ratio, hw, per, i);
+        float2 y = fc_y(x, real, ratio, hw, per, planes, i);
         float ya = real ? fabsf(y.x) : hypot_cr(y.x, y.y);
         ax = DA(ax, (double)FM(a, m));
         ay = DA(ay, (double)FM(ya, m));
@@ -94,11 +95,11 @@ extern "C" __global__ void fc_scale(const double2* part, u32 b, float* scale) {
 
 // out = (x ratio) scale, in x's domain.
 extern "C" __global__ void fc_apply(const void* x, void* out, u32 real, const float* ratio, u64 hw,
-                                    u32 per, u64 cnt, u64 total, const float* scale) {
+                                    u32 per, u32 planes, u64 cnt, u64 total, const float* scale) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= total) return;
     float sc = scale[i / cnt];
-    float2 y = fc_y(x, real, ratio, hw, per, i);
+    float2 y = fc_y(x, real, ratio, hw, per, planes, i);
     if (real) ((float*)out)[i] = FM(y.x, sc);
     else ((float2*)out)[i] = pmul_real(y, sc);
 }

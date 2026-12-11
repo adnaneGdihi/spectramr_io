@@ -195,10 +195,13 @@ fn signal(e: &Ernst, t1: &[f32], t2: &[f32], h: usize, w: usize, t: usize) -> Re
     Ok(s)
 }
 
-/// A call past every check (`None` at θ = 0): the maps' channel extent, `T1` and `T2` broadcast
-/// to `(B, C', H, W)`, and the target and source Ernst constants.
+/// A call past every check (`None` at θ = 0): the maps' batch and channel extents, `T1` and `T2`
+/// broadcast to `(B', C', H, W)`, and the target and source Ernst constants. `B'` is `B` when
+/// `full` was asked (the host) or a map varies over the batch, else 1.
 pub(crate) struct Setup {
-    // The maps' channel extent; the host derives it from the maps' length instead.
+    // The maps' extents; the host derives them from the maps' length instead.
+    #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+    pub bm: usize,
     #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
     pub cm: usize,
     pub t1: Vec<f32>,
@@ -207,7 +210,7 @@ pub(crate) struct Setup {
     pub src: Ernst,
 }
 
-pub(crate) fn contrast_setup(o: &FieldContrast, ctx: &Ctx) -> Result<Option<Setup>> {
+pub(crate) fn contrast_setup(o: &FieldContrast, ctx: &Ctx, full: bool) -> Result<Option<Setup>> {
     let b_src = positive("b0_T", &o.b0_T, 3.0)?;
     let floor = positive("floor_field_T", &o.floor_field_T, 0.05)?;
     if b_src <= floor {
@@ -243,16 +246,21 @@ pub(crate) fn contrast_setup(o: &FieldContrast, ctx: &Ctx) -> Result<Option<Setu
         return Ok(None);
     }
     let [b, _, h, w] = ctx.shape;
+    let varies = MAPS[..2]
+        .iter()
+        .any(|m| ctx.inputs.get(m).is_some_and(|a| a.shape[0] > 1));
+    let bm = if full || varies { b } else { 1 };
     let get = |name| {
         ctx.inputs
             .get(name)
             .expect("checked")
-            .broadcast(AXIS, [b, cm, h, w])
+            .broadcast(AXIS, [bm, cm, h, w])
     };
     let (t1, t2) = (get(MAPS[0])?, get(MAPS[1])?);
     let b_tgt = b_src * (floor / b_src).powf(ctx.theta);
     let at = |b0: f64| Ernst::new(b0 as f32 / b_src as f32, beta, gamma, tr, te, alpha);
     Ok(Some(Setup {
+        bm,
         cm,
         t1,
         t2,
@@ -264,7 +272,7 @@ pub(crate) fn contrast_setup(o: &FieldContrast, ctx: &Ctx) -> Result<Option<Setu
 fn field_contrast(o: &FieldContrast, ctx: &Ctx, out: DataMut) -> Result<()> {
     let Some(Setup {
         t1, t2, tgt, src, ..
-    }) = contrast_setup(o, ctx)?
+    }) = contrast_setup(o, ctx, true)?
     else {
         return Ok(());
     };

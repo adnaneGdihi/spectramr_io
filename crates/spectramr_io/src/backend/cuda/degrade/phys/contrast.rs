@@ -5,9 +5,11 @@
 //! fixed-order float64 partials of `Σ |x|` and `Σ |y|` over the support, and one pass writing
 //! `(x ratio) scale` in the input's dtype (a real image keeps its sign).
 //!
-//! Extra workspace: `T1` and `T2` (`4 B C' H W` each), the two signal planes (`16 B C' H W`), the
-//! ratio (`4 B C' H W`), the partials and the cuFFT work area of `2 B C'` planes; `C'` is sized
-//! at `C` because the maps' channel extent is known only from the inputs.
+//! The map stages run at the maps' batch extent `B'` (1 unless a map varies over the batch).
+//!
+//! Extra workspace, sized at the input's `B` and `C`: `T1` and `T2` (`4 B C' H W` each), the two
+//! signal planes (`16 B C' H W`), the ratio (`4 B C' H W`), the partials and the cuFFT work area
+//! of `2 B C'` planes; `C'` is sized at `C` because the maps' extent is known only from the inputs.
 
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
@@ -70,12 +72,13 @@ fn ernst(e: &Ernst) -> [f32; 6] {
 pub(super) fn run(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
     let o = bind(&FieldContrast::SPEC, opts, FieldContrast::read)?;
     let Some(Setup {
+        bm,
         cm,
         t1,
         t2,
         tgt,
         src,
-    }) = contrast_setup(&o, ctx)?
+    }) = contrast_setup(&o, ctx, false)?
     else {
         return Ok(Outcome::Identity);
     };
@@ -94,7 +97,7 @@ pub(super) fn run(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
     dev.l.upload(at(g.e), &e)?;
     dev.l.upload(at(g.t1), &t1)?;
     dev.l.upload(at(g.t2), &t2)?;
-    let (n, hw) = (b * cm * h * w, (h * w) as u64);
+    let (n, hw) = (bm * cm * h * w, (h * w) as u64);
     let z = at(g.z);
     let mut a = [
         Arg::P(at(g.t1)),
@@ -105,7 +108,7 @@ pub(super) fn run(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
     ];
     ph.run("fc_mxy", 2 * n, &mut a)?;
     let work = (at(g.work), g.work_bytes);
-    let items = 2 * b * cm;
+    let items = 2 * bm * cm;
     plan::fft2(&dev.l, dev.ordinal, (h, w), items, z, z, work, false)?;
     plan::fft2(&dev.l, dev.ordinal, (h, w), items, z, z, work, true)?;
     let sf = (1.0 / (h * w) as f64) as f32;
@@ -139,6 +142,7 @@ pub(super) fn run(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
         Arg::P(ratio),
         Arg::L(hw),
         u(per),
+        u(bm * cm),
         Arg::L(cnt),
         Arg::P(peak),
         Arg::P(part),
@@ -152,6 +156,7 @@ pub(super) fn run(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
         Arg::P(ratio),
         Arg::L(hw),
         u(per),
+        u(bm * cm),
         Arg::L(cnt),
         Arg::L(total as u64),
         Arg::P(scale),
