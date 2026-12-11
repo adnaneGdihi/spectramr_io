@@ -13,14 +13,15 @@ use num_complex::Complex;
 
 type C32 = Complex<f32>;
 
-struct Lobe {
-    centre: [f32; 3],
-    width: f32,
-    tilt: [f32; 3],
-    phi0: f32,
+pub(crate) struct Lobe {
+    pub centre: [f32; 3],
+    pub width: f32,
+    pub tilt: [f32; 3],
+    pub phi0: f32,
 }
 
-fn lobe(i: usize, coils: usize, u: &[f32]) -> Lobe {
+/// Coil `i` of `coils` from its eight uniforms `u`.
+pub(crate) fn lobe(i: usize, coils: usize, u: &[f32]) -> Lobe {
     let (f, golden) = (
         i as f32 + 0.5,
         (std::f64::consts::PI * (3.0 - 5f64.sqrt())) as f32,

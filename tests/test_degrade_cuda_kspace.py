@@ -66,6 +66,10 @@ CASES = [
     (REG, "gradient_delay", {}, 0.6, 2e-5, None, VOX),
     (REG, "fov_foldover", {}, 0.6, 2e-5, None, None),
     (REG, "fov_foldover", {}, 0.0, 1e-7, None, None),
+    (REG, "gfactor_noise", {}, 0.6, 2e-5, None, VOX),
+    (REG, "gfactor_noise", {"sigma_max": 0.3}, 0.9, 2e-5, None, VOX),
+    (REG, "pi_residual_aliasing", {}, 0.6, 2e-5, None, VOX),
+    (REG, "pi_residual_aliasing", {"eps_max": 0.5}, 0.9, 2e-5, None, VOX),
 ]
 SHAPES = [(2, 4, 64, 48), (3, 1, 33, 47)]
 
@@ -128,6 +132,24 @@ def test_non_finite_input_lands_where_the_host_puts_it(
     got = _dev(source, axis, x, theta, opts, pool, inputs)
     print(f"{axis} {dtype}: host non-finite {int((~np.isfinite(ref)).sum())}")
     assert_nonfinite_match(got, ref, rtol)
+
+
+SUB = np.float32(2.0**-132)  # the whole input subnormal: an FTZ/DAZ kernel lands at zero
+
+
+@GPU
+@pytest.mark.parametrize("dtype", ["complex64", "float32"])
+@pytest.mark.parametrize(("source", "axis", "opts", "theta", "rtol", "pool", "inputs"), CASES, ids=_ids)
+def test_subnormal_input_is_not_flushed(source, axis, opts, theta, rtol, pool, inputs, dtype) -> None:
+    x = _x((2, 2, 24, 20), dtype) * SUB
+    ref = _host(source, axis, x, theta, opts, pool, inputs)
+    got = _dev(source, axis, x, theta, opts, pool, inputs)
+    fin = np.isfinite(ref)
+    assert np.array_equal(fin, np.isfinite(got))
+    scale = float(np.abs(ref[fin]).max(initial=0.0))
+    err = float(np.abs(got[fin].astype(np.complex128) - ref[fin]).max(initial=0.0))
+    print(f"{axis} {dtype}: scale {scale:.3e} err {err:.3e}")
+    assert err <= max(rtol * scale, 4 * 2.0**-149)
 
 
 @GPU

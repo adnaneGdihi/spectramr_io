@@ -125,7 +125,7 @@ fn gpu_degrade_workspace(
 /// `(source, axis)` at `theta` on the device batch at `x` into `out` (same shape and dtype, not
 /// overlapping), seeded as `degrade_into` seeds it, enqueued on `stream`.
 #[pyfunction]
-#[pyo3(signature = (source, axis, device, stream, x, out, shape, dtype, theta, master_seed, workspace, workspace_bytes, options=None, inputs=None, pool=None, chain=None))]
+#[pyo3(signature = (source, axis, device, stream, x, out, shape, dtype, theta, master_seed, workspace, workspace_bytes, options=None, inputs=None, pool=None, chain=None, status=0, record=(0, 0, 0)))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_degrade(
     py: Python<'_>,
@@ -145,6 +145,8 @@ fn gpu_degrade(
     inputs: Option<&Bound<'_, PyDict>>,
     pool: Option<&str>,
     chain: Option<Vec<String>>,
+    status: u64,
+    record: (u64, i32, i32),
 ) -> PyResult<()> {
     let chain = chain.unwrap_or_default();
     let chain: Vec<&str> = chain.iter().map(String::as_str).collect();
@@ -164,6 +166,8 @@ fn gpu_degrade(
         x,
         out,
         workspace: (workspace, workspace_bytes),
+        status,
+        record,
     };
     py.detach(|| cuda::apply(&c, real, (device, stream), bufs, &opts, &inputs))
         .map_err(err)
@@ -187,6 +191,16 @@ fn gpu_draws(
         .map_err(err)
 }
 
+/// The status codes `(source, axis)` writes, with their reasons (empty: it reports none).
+#[pyfunction]
+fn gpu_degrade_reasons(source: &str, axis: &str) -> PyResult<Vec<(i32, String)>> {
+    let s = Source::parse(source).map_err(err)?;
+    Ok(cuda::reasons(s, axis)
+        .iter()
+        .map(|(c, r)| (*c, (*r).to_string()))
+        .collect())
+}
+
 /// The stream key of `(source, axis)`'s call under `master_seed`.
 #[pyfunction]
 fn gpu_stream_seed(source: &str, axis: &str, master_seed: i128) -> PyResult<u64> {
@@ -200,5 +214,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gpu_degrade_workspace, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_degrade, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_draws, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_degrade_reasons, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stream_seed, m)?)
 }

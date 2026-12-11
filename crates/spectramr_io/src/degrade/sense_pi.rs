@@ -10,7 +10,7 @@ use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::core::scoped_par;
 use super::super::kernels::linalg::C64;
-use super::draws::Kind;
+use super::draws::{Kind, Src};
 use super::inputs::voxel_mm_or_none;
 use super::sense::{Setup, leave_draws};
 use super::smooth::smooth_field;
@@ -22,7 +22,11 @@ super::op::opts!(Complex PiResidualAliasing = "pi_residual_aliasing" by pi_resid
     eps_max: (f64, String) = opt_shown(0.2),
 });
 
-fn pi_residual_aliasing(o: &PiResidualAliasing, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// D65's checks, maps, the `eps` draw and `f32(θ eps_max)`; `None` when θ <= 0 returns `x`.
+pub(crate) fn pi_setup<'a>(
+    o: &PiResidualAliasing,
+    ctx: &Ctx<'a>,
+) -> Result<Option<(Setup<'a>, Src<'a>, f32)>> {
     const NAME: &str = "pi_residual_aliasing";
     voxel_mm_or_none(ctx, NAME)?;
     let eps_max = o.eps_max.0;
@@ -34,15 +38,23 @@ fn pi_residual_aliasing(o: &PiResidualAliasing, ctx: &Ctx, buf: &mut [C32]) -> R
     }
     if ctx.theta <= 0.0 {
         leave_draws(ctx, &["csm", "eps"]);
-        return Ok(Applied::Identity);
+        return Ok(None);
     }
-    let [b, c, h, w] = ctx.shape;
-    let (hw, stride) = (h * w, c * 24);
+    let [b, c, _, _] = ctx.shape;
+    let stride = c * 24;
     let pi = (&o.acceleration, &o.caipi_shift);
     let setup = Setup::new(ctx, NAME, c, (stride, 0), pi)?;
     let u = ctx.draw_at("eps", Kind::Uniform, b, c * 16, stride, c * 8)?;
+    Ok(Some((setup, u, (ctx.theta * eps_max) as f32)))
+}
+
+fn pi_residual_aliasing(o: &PiResidualAliasing, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let Some((setup, u, amp)) = pi_setup(o, ctx)? else {
+        return Ok(Applied::Identity);
+    };
+    let [_, c, h, w] = ctx.shape;
+    let hw = h * w;
     let sense = setup.sense(w);
-    let amp = (ctx.theta * eps_max) as f32;
     for (s, x) in buf.chunks_mut(c * hw).enumerate() {
         let csm = setup.csm(ctx, s)?;
         let modes = u.sample(s)?;

@@ -24,103 +24,28 @@ mod kplan;
 mod kpose;
 mod krf;
 mod levels;
+mod module;
 mod noise;
 mod offres;
 mod ops;
 mod phys;
+mod sense;
 mod table;
 mod twin;
 
 pub(super) use dev::Dev;
 use dev::{abs, lift};
-pub use table::names;
+use module::MODULE;
 use table::{Body, lookup};
 use table::{Extra, Run, no_extra};
+pub use table::{names, reasons};
 
 use crate::backend::cuda::runtime::plan;
-use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
+use crate::backend::cuda::runtime::rt::{Arg, Launch};
+use crate::backend::cuda::status;
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
 use crate::degrade::{Call, Draws, Inputs, Source, context};
-
-static MODULE: Module = Module {
-    name: "degrade.cu",
-    source: concat!(
-        include_str!("../runtime/rng.cu"),
-        include_str!("../runtime/select.cu"),
-        include_str!("../runtime/hypot.cu"),
-        include_str!("../runtime/warp.cu"),
-        include_str!("kernels.cu"),
-        include_str!("offres.cu"),
-        include_str!("cs.cu"),
-        include_str!("kplan.cu"),
-        include_str!("noise.cu"),
-        include_str!("kart.cu"),
-        include_str!("kpose.cu"),
-        include_str!("fold.cu")
-    ),
-    kernels: &[
-        "st_lift",
-        "st_abs",
-        "st_window",
-        "st_rigid_cols",
-        "st_rigid_gather",
-        "st_draws",
-        "st_sumsq",
-        "st_sigma",
-        "st_corr_noise",
-        "st_add_shifted",
-        "of_field",
-        "of_impulse",
-        "of_pad",
-        "of_accum",
-        "of_crop_add",
-        "cs_keys",
-        "q_init",
-        "q_hist",
-        "q_pick",
-        "q_level",
-        "cs_pad",
-        "cs_mask",
-        "cs_scale",
-        "cs_dc",
-        "cs_tile_l1",
-        "cs_tile_l2",
-        "cs_tile_l3",
-        "cs_tile_l4",
-        "cs_crop",
-        "kp_mul",
-        "ns_sum",
-        "ns_mean",
-        "ns_core_sigma",
-        "ns_cg_sigma",
-        "ns_add",
-        "ka_peak",
-        "ka_peak_fin",
-        "ka_parts",
-        "ka_spike_hits",
-        "ka_spike_add",
-        "ka_keep_if_none",
-        "ka_tone_w",
-        "ka_tone_add",
-        "ka_iq_mirror",
-        "ka_iq_centre",
-        "ka_dropout",
-        "ka_select",
-        "ka_knoise",
-        "ka_res_sigma",
-        "pz_render",
-        "pz_gather",
-        "ka_burst",
-        "ka_transpose",
-        "ka_gdelay",
-        "fd_prof",
-        "fd_sup",
-        "fd_pad",
-        "fd_gain",
-        "fd_crop",
-    ],
-};
 
 /// Partial sums per sample of `st_sumsq` (its `RBLK`).
 pub(super) const RBLK: usize = 256;
@@ -218,6 +143,10 @@ pub struct Buffers {
     pub x: u64,
     pub out: u64,
     pub workspace: (u64, usize),
+    /// `int32 (B,)` for an op with status reasons ([`reasons`]), else 0.
+    pub status: u64,
+    /// `gpu_status.reserve`'s record the status folds into (`(0, 0, 0)`: none).
+    pub record: status::Record,
 }
 
 /// Degrade the device batch `x` into `out` on `ordinal`'s `stream`, as [`crate::degrade::apply`] would.
@@ -242,23 +171,55 @@ pub fn apply(
             buffers.workspace.1, lay.bytes
         )));
     }
+    if !reasons(call.source, call.name).is_empty() {
+        if buffers.status == 0 {
+            return Err(Error::Value(format!(
+                "{}/{} writes a status vector: pass an int32 ({},) status buffer",
+                call.source.label(),
+                call.name,
+                call.shape[0]
+            )));
+        }
+        l.zero(buffers.status, 4 * call.shape[0])?;
+    }
     let dev = Dev {
         l,
         ordinal,
         shape: call.shape,
         ws: buffers.workspace.0,
         lay,
+        status: buffers.status,
     };
+    run(&dev, &ctx, call, body, real, opts, &buffers)?;
+    status::fold(
+        (ordinal, stream),
+        buffers.status,
+        call.shape[0],
+        buffers.record,
+    )
+}
+
+/// `body` on the call's buffers, through the lift and `|y|` of a real input where it needs them.
+fn run(
+    dev: &Dev,
+    ctx: &crate::degrade::Ctx,
+    call: &Call,
+    body: Body,
+    real: bool,
+    opts: &[(String, Meta)],
+    buffers: &Buffers,
+) -> Result<()> {
+    let lay = dev.lay;
     let n = dev.elems();
     match body {
-        Body::Native(f) => return f(&dev, &ctx, opts, real, (buffers.x, buffers.out)),
+        Body::Native(f) => return f(dev, ctx, opts, real, (buffers.x, buffers.out)),
         Body::Phys(f) => {
             let io = phys::Io {
                 x: buffers.x,
                 out: buffers.out,
                 real,
             };
-            if f(&dev, &ctx, opts, io)? == Outcome::Identity {
+            if f(dev, ctx, opts, io)? == Outcome::Identity {
                 dev.l
                     .copy(buffers.out, buffers.x, n * if real { 4 } else { 8 })?;
             }
@@ -268,18 +229,18 @@ pub fn apply(
     }
     let (xc, oc) = if real {
         let (a, b) = (dev.at(lay.lift), dev.at(lay.lift_out));
-        lift(&dev, buffers.x, a)?;
+        lift(dev, buffers.x, a)?;
         (a, b)
     } else {
         (buffers.x, buffers.out)
     };
     let outcome = match body {
-        Body::Complex(f) => f(&dev, &ctx, opts, (xc, oc))?,
+        Body::Complex(f) => f(dev, ctx, opts, (xc, oc))?,
         Body::Twin(f) => {
             let stages: Vec<&str> = std::iter::once(call.name)
                 .chain(call.chain.iter().copied())
                 .collect();
-            f(&dev, &ctx, &stages, opts, (xc, oc))?
+            f(dev, ctx, &stages, opts, (xc, oc))?
         }
         Body::Native(_) | Body::Phys(_) => {
             return Err(Error::Value(
@@ -291,8 +252,8 @@ pub fn apply(
     match (outcome, real) {
         (Outcome::Identity, _) => dev.l.copy(buffers.out, buffers.x, bytes)?,
         (Outcome::Unchanged, false) => dev.l.copy(buffers.out, buffers.x, bytes)?,
-        (Outcome::Unchanged, true) => abs(&dev, xc, buffers.out)?,
-        (Outcome::Written, true) => abs(&dev, oc, buffers.out)?,
+        (Outcome::Unchanged, true) => abs(dev, xc, buffers.out)?,
+        (Outcome::Written, true) => abs(dev, oc, buffers.out)?,
         (Outcome::Written, false) => {}
     }
     Ok(())

@@ -94,6 +94,7 @@ pub(super) fn run(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
         shape: [b, 1, h, w],
         ws: dev.ws,
         lay: dev.lay,
+        status: dev.status,
     };
     let kernel = dipole(h, w, along_y, axial);
     let plan = KPlan::Mul(Factors::Real(kernel), Per::Point, Domain::Always);

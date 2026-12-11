@@ -160,11 +160,20 @@ def degrade(
     )
     ws = torch.empty(nbytes, dtype=torch.uint8, device=xb.device)
     stream = torch.cuda.current_stream(xb.device).cuda_stream
+    status, rec = None, (0, 0, 0)
+    if _native.gpu_degrade_reasons(source, axis):
+        from spectramr_io import gpu_status
+
+        status = torch.empty(shape[0], dtype=torch.int32, device=xb.device)
+        rec = gpu_status.reserve(f"{source}/{axis}", (), xb.device)
     _native.gpu_degrade(
         source, axis, dev, stream, xb.data_ptr(), ob.data_ptr(), shape, dtype, float(theta),
         master_seed, ws.data_ptr(), nbytes, options=opts,
         inputs=dict(inputs) if inputs else None, pool=pool, chain=chain,
+        status=0 if status is None else status.data_ptr(), record=rec,
     )  # fmt: skip
+    if status is not None:
+        gpu_status.landed(xb.device)
     return out
 
 

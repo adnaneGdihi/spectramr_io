@@ -12,6 +12,8 @@ pub(crate) struct Dev {
     pub shape: [usize; 4],
     pub ws: u64,
     pub lay: Layout,
+    /// `int32 (B,)` per-item status codes (0: the host passes), or 0 when the op reports none.
+    pub status: u64,
 }
 
 impl Dev {

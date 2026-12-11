@@ -54,7 +54,7 @@ pub(super) fn csm_len(name: &str, coils: usize, (h, w): (usize, usize)) -> Resul
 
 /// The owner's `sense_setup` for one call: validated acceleration, the maps (given or drawn) and
 /// `Psi^-1`.
-pub(super) struct Setup<'a> {
+pub(crate) struct Setup<'a> {
     pub plan: AliasPlan,
     pub coils: usize,
     pub psi_inv: Option<Vec<f64>>,
@@ -119,6 +119,21 @@ impl<'a> Setup<'a> {
         })
     }
 
+    /// The `coil_maps` input and its batch (1 or B), when given (the device stage's check).
+    #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+    pub(crate) fn given(&self) -> Option<(&[C64], usize)> {
+        self.given.as_ref().map(|(v, b)| (v.as_slice(), *b))
+    }
+
+    /// The `csm` draw and the map coordinate axes, when the maps are seeded.
+    #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+    pub(crate) fn drawn(&self) -> Option<(&Src<'a>, &[f32], &[f32])> {
+        let (ys, xs) = (&self.axes.0, &self.axes.1);
+        self.drawn
+            .as_ref()
+            .map(|u| (u, ys.as_slice(), xs.as_slice()))
+    }
+
     pub fn sense(&self, w: usize) -> Sense<'_> {
         Sense {
             plan: self.plan,
@@ -149,13 +164,17 @@ impl<'a> Setup<'a> {
 }
 
 /// Marks the owner's draws read when a θ <= 0 call returns `x` without drawing.
-pub(super) fn leave_draws(ctx: &Ctx, names: &[&str]) {
+pub(crate) fn leave_draws(ctx: &Ctx, names: &[&str]) {
     names.iter().for_each(|n| {
         ctx.draws.take(n);
     });
 }
 
-fn gfactor_noise(o: &GfactorNoise, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// D64's checks, maps and covariance, and `f32(θ sigma_max)`; `None` when θ <= 0 returns `x`.
+pub(crate) fn gfactor_setup<'a>(
+    o: &GfactorNoise,
+    ctx: &Ctx<'a>,
+) -> Result<Option<(Setup<'a>, f32)>> {
     const NAME: &str = "gfactor_noise";
     voxel_mm_or_none(ctx, NAME)?;
     let sigma_max = o.sigma_max.0;
@@ -167,7 +186,7 @@ fn gfactor_noise(o: &GfactorNoise, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied
     }
     if ctx.theta <= 0.0 {
         leave_draws(ctx, &["csm", "re", "im"]);
-        return Ok(Applied::Identity);
+        return Ok(None);
     }
     let coils = match ctx.inputs.get("coil_maps") {
         None => o.n_coils.unwrap_or(8),
@@ -183,10 +202,18 @@ fn gfactor_noise(o: &GfactorNoise, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied
             }
         }
     };
-    let [b, _, h, w] = ctx.shape;
-    let (hw, n) = (h * w, ctx.per_sample());
+    let [_, _, h, w] = ctx.shape;
     let pi = (&o.acceleration, &o.caipi_shift);
     let setup = Setup::new(ctx, NAME, coils, (csm_len(NAME, coils, (h, w))?, 0), pi)?;
+    Ok(Some((setup, (ctx.theta * sigma_max) as f32)))
+}
+
+fn gfactor_noise(o: &GfactorNoise, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let Some((setup, scale)) = gfactor_setup(o, ctx)? else {
+        return Ok(Applied::Identity);
+    };
+    let [b, _, h, w] = ctx.shape;
+    let (hw, n) = (h * w, ctx.per_sample());
     let sense = setup.sense(w);
     let mut g = Vec::with_capacity(b * hw);
     for s in 0..b {
@@ -194,7 +221,6 @@ fn gfactor_noise(o: &GfactorNoise, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied
     }
     let mut mag = vec![0f32; buf.len()];
     magnitude_threads(buf, &mut mag, ctx.threads)?;
-    let scale = (ctx.theta * sigma_max) as f32;
     let sigma: Vec<f32> = signal_levels(ctx, &mag)?
         .iter()
         .map(|&l| scale * l)

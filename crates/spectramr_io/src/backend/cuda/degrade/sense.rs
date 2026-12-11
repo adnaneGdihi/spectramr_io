@@ -1,0 +1,262 @@
+//! D64 `gfactor_noise` and D65 `pi_residual_aliasing` on device batches (`sense.cu`,
+//! `sense_pi.cu`) from the host's setups (`degrade::sense::gfactor_setup`, `sense_pi::pi_setup`):
+//! the coil maps (seeded on the device from the host's lobes, or the `coil_maps` input uploaded
+//! in float64), `Psi^-1` from `coil_covariance`, the float64 SENSE solve per aliased set, the noise
+//! or residual. A singular solve, where the host raises, writes status code 1 for its item
+//! ([`super::reasons`]). Workspace: lobes, axes and `Psi^-1`, the maps, then each op's planes.
+
+use crate::backend::cuda::degrade::kart::{Opts, u};
+use crate::backend::cuda::degrade::levels::{Levels, signal_levels};
+use crate::backend::cuda::degrade::noise::normal;
+use crate::backend::cuda::degrade::{Call, Dev, Outcome};
+use crate::backend::cuda::runtime::rt::{Arg, Launch};
+use crate::coils::maps_seeded::lobe;
+use crate::core::error::{Error, Result};
+use crate::degrade::Ctx;
+use crate::degrade::grid::unit_axis;
+use crate::degrade::noise::normal_pair;
+use crate::degrade::op::{OpSpec, bind};
+use crate::degrade::sense::{GfactorNoise, Setup, gfactor_setup};
+use crate::degrade::sense_pi::{PiResidualAliasing, pi_setup};
+
+const MAX_C: usize = 32;
+const MAX_R: usize = 8;
+
+fn up(v: usize) -> usize {
+    v.div_ceil(256) * 256
+}
+
+/// `(lobes + axes + Psi^-1, maps)` bytes, shared by both ops (maps sized for float64 input).
+fn common([b, c, h, w]: [usize; 4]) -> [usize; 2] {
+    [
+        up(32 * b * c) + up(4 * (h + w)) + up(8 * c * c),
+        up(16 * b * c * h * w),
+    ]
+}
+
+/// Where [`maps`] left the maps: `(pointer, float64, one per sample)`, and `Psi^-1` (0: none).
+struct Maps {
+    at: u64,
+    dbl: u32,
+    mb: u32,
+    psi: u64,
+}
+
+pub(super) fn gf_extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+    let [b, c, h, w] = call.shape;
+    let [t, m] = common(call.shape);
+    Ok(t + m + up(4 * b * h * w) + Levels::new(0, b, b * c).bytes)
+}
+
+pub(super) fn pi_extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+    let [b, c, h, w] = call.shape;
+    let [t, m] = common(call.shape);
+    Ok(t + m + up(64 * b * c) + up(4 * b * c * h * w) + up(4 * b * c) + up(8 * b * h * w))
+}
+
+/// The maps of every sample into `maps`, tables at `tab`: the `coil_maps` input in float64, else
+/// the seeded maps (complex64, unit RSS); `Psi^-1` when `coil_covariance` is given.
+fn maps(dev: &Dev, setup: &Setup, name: &str, (tab, maps): (u64, u64)) -> Result<Maps> {
+    let [b, c, h, w] = dev.shape;
+    let r = setup.plan.size();
+    if c > MAX_C || r > MAX_R {
+        return Err(Error::Unsupported(format!(
+            "{name}: the CUDA solve holds at most {MAX_C} coils and R = {MAX_R}; got {c}, {r}"
+        )));
+    }
+    let ax = tab + up(32 * b * c) as u64;
+    let pt = ax + up(4 * (h + w)) as u64;
+    let psi = match &setup.psi_inv {
+        Some(p) => {
+            dev.l.upload(pt, p)?;
+            pt
+        }
+        None => 0,
+    };
+    if let Some((v, batch)) = setup.given() {
+        dev.l.upload(maps, v)?;
+        let mb = u32::from(batch != 1);
+        return Ok(Maps {
+            at: maps,
+            dbl: 1,
+            mb,
+            psi,
+        });
+    }
+    let (src, ys, xs) = setup
+        .drawn()
+        .ok_or_else(|| Error::Value(format!("{name}: no coil-map draw")))?;
+    let mut lobes = Vec::with_capacity(8 * b * c);
+    for s in 0..b {
+        let v = src.sample(s)?;
+        for k in 0..c {
+            let l = lobe(k, c, &v[8 * k..8 * k + 8]);
+            lobes.extend(l.centre);
+            lobes.push(l.width);
+            lobes.extend(l.tilt);
+            lobes.push(l.phi0);
+        }
+    }
+    dev.l.upload(tab, &lobes)?;
+    dev.l.upload(ax, ys)?;
+    dev.l.upload(ax + 4 * h as u64, xs)?;
+    let n = dev.elems();
+    let mut a = [
+        Arg::P(tab),
+        Arg::P(ax),
+        Arg::P(ax + 4 * h as u64),
+        Arg::P(maps),
+        Arg::L(n as u64),
+        u(h),
+        u(w),
+    ];
+    dev.run("sn_maps", n, &mut a)?;
+    let mut a = [Arg::P(maps), u(b), u(c), u(h * w)];
+    dev.run("sn_rss", b * h * w, &mut a)?;
+    Ok(Maps {
+        at: maps,
+        dbl: 0,
+        mb: 1,
+        psi,
+    })
+}
+
+/// D64 on complex `(x, out)`.
+pub(super) fn gfactor(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) -> Result<Outcome> {
+    let o = bind(&GfactorNoise::SPEC, opts, GfactorNoise::read)?;
+    let Some((setup, scale)) = gfactor_setup(&o, ctx)? else {
+        return Ok(Outcome::Identity);
+    };
+    let [b, c, h, w] = dev.shape;
+    let [tb, mb] = common(dev.shape);
+    let base = dev.lay.extra;
+    let (tab, mp) = (dev.at(base), dev.at(base + tb));
+    let g = dev.at(base + tb + mb);
+    let m = maps(dev, &setup, "gfactor_noise", (tab, mp))?;
+    let (r, sets) = (setup.plan.size(), setup.plan.sets());
+    let mut a = [
+        Arg::P(m.at),
+        Arg::U(m.dbl),
+        Arg::U(m.mb),
+        Arg::P(m.psi),
+        Arg::P(g),
+        Arg::P(dev.status),
+        u(b),
+        u(c),
+        u(h),
+        u(w),
+        u(r),
+        u(sets),
+    ];
+    dev.run("sn_gfactor", b * sets * w, &mut a)?;
+    let lv = Levels::new(base + tb + mb + up(4 * b * h * w), b, b * c);
+    signal_levels(dev, &lv, x, dev.at(dev.lay.buf), scale)?;
+    let (re, im) = normal_pair(ctx, "re", "im")?;
+    let (seed, stride, off_re) = normal(&re)?;
+    let off_im = normal(&im)?.2;
+    let root = (r as f64 / 2.0).sqrt() as f32;
+    let n = dev.elems();
+    let mut a = [
+        Arg::P(x),
+        Arg::P(out),
+        Arg::P(dev.at(lv.lam)),
+        Arg::P(g),
+        Arg::L(n as u64),
+        Arg::L((c * h * w) as u64),
+        u(h * w),
+        Arg::F(root),
+        Arg::L(seed),
+        Arg::L(stride),
+        Arg::L(off_re),
+        Arg::L(off_im),
+    ];
+    dev.run("sn_noise", n, &mut a)?;
+    Ok(Outcome::Written)
+}
+
+/// D65 on complex `(x, out)`.
+pub(super) fn pi_residual(
+    dev: &Dev,
+    ctx: &Ctx,
+    opts: Opts,
+    (x, out): (u64, u64),
+) -> Result<Outcome> {
+    let o = bind(&PiResidualAliasing::SPEC, opts, PiResidualAliasing::read)?;
+    let Some((setup, eps, amp)) = pi_setup(&o, ctx)? else {
+        return Ok(Outcome::Identity);
+    };
+    let [b, c, h, w] = dev.shape;
+    let [tb, mb] = common(dev.shape);
+    let base = dev.lay.extra;
+    let (tab, mp) = (dev.at(base), dev.at(base + tb));
+    let mut at = base + tb + mb;
+    let mut take = |bytes: usize| {
+        let o = dev.at(at);
+        at += up(bytes);
+        o
+    };
+    let (modes, field, top, dm) = (
+        take(64 * b * c),
+        take(4 * b * c * h * w),
+        take(4 * b * c),
+        take(8 * b * h * w),
+    );
+    let mm = maps(dev, &setup, "pi_residual_aliasing", (tab, mp))?;
+    let two_pi = (2.0 * std::f64::consts::PI) as f32;
+    let mut m = Vec::with_capacity(16 * b * c);
+    for s in 0..b {
+        for r in eps.sample(s)?.chunks(4) {
+            m.extend([0, 1, 2].map(|k| (2.0 * r[k] - 1.0) * 1.5f32));
+            m.push(two_pi * r[3]);
+        }
+    }
+    dev.l.upload(modes, &m)?;
+    let (ys, xs) = (unit_axis(h), unit_axis(w));
+    let ax = tab + up(32 * b * c) as u64;
+    dev.l.upload(ax, &ys)?;
+    dev.l.upload(ax + 4 * h as u64, &xs)?;
+    let n = dev.elems();
+    let mut a = [
+        Arg::P(modes),
+        Arg::P(ax),
+        Arg::P(ax + 4 * h as u64),
+        Arg::P(field),
+        Arg::L(n as u64),
+        u(h),
+        u(w),
+    ];
+    dev.run("sn_field", n, &mut a)?;
+    let mut a = [Arg::P(field), Arg::P(top), u(h * w)];
+    dev.l.run("sn_peak", ((b * c) as u32, 1), 256, &mut a)?;
+    let (r, sets) = (setup.plan.size(), setup.plan.sets());
+    let mut a = [
+        Arg::P(mm.at),
+        Arg::U(mm.dbl),
+        Arg::U(mm.mb),
+        Arg::P(mm.psi),
+        Arg::P(field),
+        Arg::P(top),
+        Arg::P(x),
+        Arg::P(dm),
+        Arg::P(dev.status),
+        u(b),
+        u(c),
+        u(h),
+        u(w),
+        u(r),
+        u(sets),
+        Arg::F(amp),
+    ];
+    dev.run("sn_unfold", b * sets * w, &mut a)?;
+    let mut a = [
+        Arg::P(x),
+        Arg::P(out),
+        Arg::P(mp),
+        Arg::P(dm),
+        Arg::L(n as u64),
+        u(c),
+        u(h * w),
+    ];
+    dev.run("sn_piadd", n, &mut a)?;
+    Ok(Outcome::Written)
+}
