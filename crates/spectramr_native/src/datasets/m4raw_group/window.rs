@@ -10,18 +10,18 @@
 //!
 //! Peak memory: the window, `N S_w` slices.
 
+use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::read_cache::FileId;
 use super::super::super::kernels::repetition::register::window;
-use super::super::super::sample::array::PlaneElem;
 use super::super::super::sample::precision::PrecisionPlan;
 use super::super::super::sample::repetition::Known;
 use super::super::super::sample::{Array, Meta};
 use super::super::index::Entry;
 use super::super::kspace_h5::kspace_shape;
-use super::super::steps::{by_complex, read};
-use super::repetitions::{held, skip};
-use num_complex::Complex;
+use super::super::steps::read;
+use super::read::{concat, held};
+use super::repetitions::skip;
 use std::path::Path;
 
 /// The entry's repetition paths linked as `role`, in link order (load positions index them).
@@ -55,35 +55,6 @@ pub fn tokens(e: &Entry, role: &str, loaded: &[usize]) -> Result<Meta> {
             })
             .collect(),
     ))
-}
-
-fn concat<T>(
-    parts: Vec<Array<'static>>,
-    [c, h, w]: [usize; 3],
-    path: &str,
-) -> Result<Array<'static>>
-where
-    T: Copy,
-    Complex<T>: PlaneElem,
-{
-    let mut out: Vec<Complex<T>> = Vec::with_capacity(parts.len() * c * h * w);
-    for a in &parts {
-        let v = a.view::<Complex<T>>().map_err(|_| {
-            Error::Type(format!(
-                "[M4Raw] {path}: repetition held as {}",
-                a.dtype().name()
-            ))
-        })?;
-        if v.len() != c * h * w {
-            return Err(Error::Value(format!(
-                "[M4Raw] {path}: a registration slice is {:?}, not (C, H, W) = {:?}",
-                a.shape(),
-                [c, h, w]
-            )));
-        }
-        out.extend_from_slice(v);
-    }
-    Array::owned(&[parts.len(), c, h, w], out)
 }
 
 /// The registration window of the loaded repetitions `loaded` of `role`, `(C, H, W)` one slice's.
@@ -122,9 +93,29 @@ pub fn read_window(
             paths[0]
         )));
     };
-    by_complex!(first.dtype(), "M4Raw k-space held as", |T| concat::<T>(
-        parts, chw, paths[0]
-    ))
+    let dt = first.dtype();
+    if !matches!(dt, DType::C64 | DType::C128) {
+        return Err(Error::Type(format!("M4Raw k-space held as {}", dt.name())));
+    }
+    let [c, h, w] = chw;
+    for a in &parts {
+        if a.dtype() != dt {
+            return Err(Error::Type(format!(
+                "[M4Raw] {}: repetition held as {}",
+                paths[0],
+                a.dtype().name()
+            )));
+        }
+        if a.shape().iter().product::<usize>() != c * h * w {
+            return Err(Error::Value(format!(
+                "[M4Raw] {}: a registration slice is {:?}, not (C, H, W) = {:?}",
+                paths[0],
+                a.shape(),
+                [c, h, w]
+            )));
+        }
+    }
+    concat(parts, &[1, c, h, w], dt)
 }
 
 /// Whether the registering head already keeps the shifts of the files `t` (`tokens`).

@@ -4,12 +4,13 @@
 //! only `repetitions` derives build-time values, binds the registering head's shifts and
 //! substitutes an unreadable group on a substituting split (`skip`).
 //!
-//! - `repetitions`, `options`, `serve`, `stack`, `window`, `stores`, `vendor`, `draw`:
+//! - `repetitions`, `options`, `serve`, `window`, `stores`, `vendor`, `draw`:
 //!   `M4RawRepetitionDataset`'s single-contrast route (family B; the repetition arithmetic is
 //!   `kernels::repetition`, in head stages); `cross`: its cross-contrast route.
 //! - `contrasts`: `M4RawTripletDataset`; `rep_contrasts`: `M4RawRepetitionTripletDataset`.
 //! - `merged`: the reads of `load_kspace_volume` (family B; its NEX merge is the head stage
 //!   `RepetitionAverage`).
+//! - `read`: the one read path: every member's k-space reads and every repetition stack.
 
 pub mod contrasts;
 pub mod cross;
@@ -17,11 +18,11 @@ pub mod draw;
 pub mod kind;
 pub mod merged;
 pub mod options;
+pub mod read;
 pub mod rep_contrasts;
 pub mod repetitions;
 pub mod serve;
 pub mod skip;
-pub mod stack;
 pub mod stores;
 pub mod vendor;
 pub mod window;

@@ -29,49 +29,24 @@ use super::super::super::kernels::math::Real;
 use super::super::super::sample::array::PlaneElem;
 use super::super::super::sample::precision::PrecisionPlan;
 use super::super::super::sample::repetition::Known;
-use super::super::super::sample::{Array, Entry as Slot, Meta, Subject};
+use super::super::super::sample::{Entry as Slot, Meta, Subject};
 use super::super::family::Key;
-use super::super::held::held_kspace;
 use super::super::index::Entry;
 use super::super::item::{Item, Link};
 use super::super::options::Options as Opts;
 use super::super::specs_m4raw::{PAIR_COMBINE, SINGLE};
-use super::super::steps::{by_complex, insert_before, read, stamp};
+use super::super::steps::{by_complex, insert_before, stamp};
 use super::cross::Layout;
 use super::draw::{InputDraw, draw, position};
 use super::options::{Decision, Options, extras_counts};
+use super::read::{Read, read_side};
 use super::serve::{Drawn, Side, partial_load, serve};
-use super::stack::{Read, read_side};
 use num_complex::Complex;
 use std::sync::OnceLock;
 
 /// The owner's `_SkipSampleError`: this item's group cannot be read.
 pub(super) fn skip(why: String) -> Error {
     Error::Skip(why)
-}
-
-/// A read repetition held as complex, a slice read given its leading slice axis back.
-pub(super) fn held(
-    a: Array<'static>,
-    slice: Option<i64>,
-    plan: &PrecisionPlan,
-) -> Result<Array<'static>> {
-    let a = held_kspace(a, plan)?;
-    if slice.is_none() {
-        return Ok(a);
-    }
-    let mut s = vec![1];
-    s.extend_from_slice(a.shape());
-    a.reshaped(&s)
-}
-
-/// Repetition `path` of `e`: its `kspace` (the entry's slice) read and held as complex.
-pub(super) fn read_rep(
-    path: &str,
-    e: &Entry,
-    plan: &PrecisionPlan,
-) -> Result<Option<Array<'static>>> {
-    read(path, e.slice, "kspace").and_then(|a| a.map(|a| held(a, e.slice, plan)).transpose())
 }
 
 /// The entry's stamps, a per-link one (a list under a random input) as the served link's value.

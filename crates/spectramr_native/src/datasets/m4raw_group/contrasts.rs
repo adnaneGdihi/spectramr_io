@@ -17,15 +17,15 @@
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::sample::precision::PrecisionPlan;
-use super::super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
+use super::super::super::sample::{Array, Entry as Slot, Meta, Subject};
 use super::super::family::Key;
-use super::super::held::held_kspace;
 use super::super::index::Entry;
 use super::super::item::Item;
 use super::super::options::Options;
 use super::super::specs_m4raw::{CONTRASTS, NEX_ROOT, SIGMA_ROOT, VIEW_PAIR};
-use super::super::steps::{insert_before, read, stamp};
+use super::super::steps::{insert_before, stamp};
 use super::draw::drawn_pair;
+use super::read::{held_slice, private_kspace};
 
 /// `ContrastiveViews`: none, the validation rotation, or a draw per item; the series' ids.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,31 +49,6 @@ fn floats(e: &Entry, k: &str) -> Result<Meta> {
             e.path
         ))),
     }
-}
-
-/// Slice `slice` of one series' `kspace`, held as complex `(coils, H, W)`.
-pub(super) fn held_slice(
-    path: &str,
-    slice: Option<i64>,
-    plan: &PrecisionPlan,
-) -> Result<Array<'static>> {
-    let a = read(path, slice, "kspace")?.ok_or_else(|| Error::Key(format!("{path}: 'kspace'")))?;
-    let a = held_kspace(a, plan)?;
-    if a.ndim() != 3 {
-        return Err(Error::Value(format!(
-            "{path}: a k-space slice of shape {:?} is not (coils, H, W)",
-            a.shape()
-        )));
-    }
-    Ok(a)
-}
-
-/// A held `(coils, H, W)` slice as the private k-space image `(coils, H, W, 1)` a head combines.
-pub(super) fn private_kspace(a: Array<'static>) -> Result<Slot<'static>> {
-    let mut shape = a.shape().to_vec();
-    shape.push(1);
-    let image = Image::new(a.reshaped(&shape)?, None, Kind::Scalar, Domain::KSpace)?;
-    Ok(Slot::Image(image))
 }
 
 fn build(i: usize, e: &Entry, held: Vec<Array<'static>>, o: &Triplet, key: &Key) -> Result<Item> {

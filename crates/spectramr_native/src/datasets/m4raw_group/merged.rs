@@ -14,53 +14,14 @@
 //! Peak memory: every repetition held, then the stack (the held copies dropped); a single
 //! repetition is served as held, with no stack.
 
-use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
-use super::super::super::kernels::math::Real;
-use super::super::super::sample::array::PlaneElem;
 use super::super::super::sample::precision::PrecisionPlan;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
-use super::super::held::held_kspace;
 use super::super::index::Entry;
 use super::super::item::Item;
 use super::super::options::Options;
-use super::super::steps::read;
-use num_complex::Complex;
-use std::path::Path;
-
-fn name(path: &str) -> String {
-    Path::new(path)
-        .file_name()
-        .map_or(path.into(), |n| n.to_string_lossy().into())
-}
-
-/// `_as_volume(load_kspace_from_h5(path))`: the held complex `(S, C, H, W)` volume.
-fn volume(path: &str, plan: &PrecisionPlan) -> Result<Array<'static>> {
-    if !Path::new(path).exists() {
-        return Err(Error::Io(format!("H5 file not found: {path}")));
-    }
-    let raw = read(path, None, "kspace")?.ok_or_else(|| Error::Key(format!("{path}: 'kspace'")))?;
-    let (dt, shape) = (raw.dtype(), raw.shape().to_vec());
-    let a = held_kspace(raw, plan)?;
-    if !a.dtype().is_complex() {
-        return Err(Error::Value(format!(
-            "kspace of dtype {} and shape {} is neither complex nor real with a trailing \
-             real/imaginary axis of 2",
-            dt.name(),
-            pyrepr::shape(&shape)
-        )));
-    }
-    match a.shape().to_vec()[..] {
-        [s, h, w] => a.reshaped(&[s, 1, h, w]),
-        [_, _, _, _] => Ok(a),
-        ref sh => Err(Error::Value(format!(
-            "{}: kspace must be (S, C, H, W) or (S, H, W); got {}",
-            name(path),
-            pyrepr::shape(sh)
-        ))),
-    }
-}
+use super::read::{concat, name, volume};
 
 /// `_select_consistent_reps`: the kept positions and, when some are dropped, the owner's warning.
 fn consistent(paths: &[&str], shapes: &[Vec<usize>]) -> (Vec<usize>, Option<String>) {
@@ -99,18 +60,6 @@ fn consistent(paths: &[&str], shapes: &[Vec<usize>]) -> (Vec<usize>, Option<Stri
         dropped.join(", ")
     );
     (kept, Some(note))
-}
-
-/// The kept repetitions `(S, C, H, W)` each, concatenated in order as `(N S, C, H, W)`.
-fn stacked<T: Real>(held: &[&Array<'static>], shape: &[usize]) -> Result<Array<'static>>
-where
-    Complex<T>: PlaneElem,
-{
-    let mut out = Vec::with_capacity(held.len() * shape.iter().product::<usize>());
-    for a in held {
-        out.extend_from_slice(a.view::<Complex<T>>()?);
-    }
-    Array::owned(&[held.len() * shape[0], shape[1], shape[2], shape[3]], out)
 }
 
 /// `load_kspace_volume`'s reads: the precision plan.
@@ -156,13 +105,12 @@ impl KspaceVolume {
             let mut held = held;
             held.swap_remove(j).into_owned()
         } else {
-            let y = match dt {
-                DType::C64 => stacked::<f32>(&kept, &shape)?,
-                _ => stacked::<f64>(&kept, &shape)?,
-            };
             drop(kept);
-            drop(held);
-            y
+            let kept: Vec<Array<'static>> = (held.into_iter().enumerate())
+                .filter(|(j, _)| kept_at.contains(j))
+                .map(|(_, a)| a)
+                .collect();
+            concat(kept, &shape, dt)?
         };
         let slots = vec![
             (
