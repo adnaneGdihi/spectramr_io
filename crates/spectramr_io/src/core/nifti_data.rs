@@ -19,7 +19,7 @@ use super::limits::{inflate_bound, try_zeroed};
 use super::nifti::{DType, Error, Header, Result, fmt_err, header_len, parse_header};
 use super::nifti_complex::scale_complex_into;
 use super::nifti_ext;
-use super::nifti_gzip::Stream;
+use super::nifti_gzip::{Stream, inflate_exact};
 pub use super::nifti_gzip::{inflate_into, isize_hint};
 use super::read_cache::{self, Block, BlockKey, FileId};
 pub use super::volume_select::Select;
@@ -151,6 +151,9 @@ pub fn read_input(path: &Path, sel: Select) -> Result<Input> {
 
 /// The inflated stream up to `end` (the header-declared end), its last member verified.
 fn inflate_all(gz: &File, end: usize) -> Result<Vec<u8>> {
+    if let Some(out) = inflate_exact(gz, end)? {
+        return Ok(out);
+    }
     let mut out = try_zeroed(end, "the inflated stream")?;
     let mut s = Stream::of_file(gz);
     let got = s.read_up_to(&mut out)?;

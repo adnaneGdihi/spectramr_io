@@ -201,3 +201,24 @@ pub fn inflate_into(gz: &[u8], out: &mut [u8]) -> Result<Option<usize>> {
     }
     Ok(Some(pos))
 }
+
+/// The stream inflated in one libdeflate call (about twice the streaming inflater's speed) when
+/// the last member's ISIZE says it ends exactly at `end`: every member's CRC and length are checked
+/// and the bytes are the streaming inflater's. Anything else (a longer or shorter stream, a corrupt
+/// member, garbage after the last one) is `None`, and the streaming path decides, raising as before.
+/// Peak memory adds the compressed file while it inflates.
+pub fn inflate_exact(gz: &File, end: usize) -> Result<Option<Vec<u8>>> {
+    if super::nifti_data::gz_isize(gz)? as u64 != end as u64 % (1 << 32) {
+        return Ok(None);
+    }
+    let comp = super::nifti_data::read_all(gz)?;
+    let mut out = super::limits::try_zeroed(end, "the inflated stream")?;
+    Ok(match inflate_into(&comp, &mut out) {
+        Ok(Some(n)) if n == end => Some(out),
+        _ => None,
+    })
+}
+
+#[cfg(test)]
+#[path = "nifti_gzip_tests.rs"]
+mod tests;
