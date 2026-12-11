@@ -102,6 +102,9 @@ CASES = [
     ("flow_ghosts", {}, "vessels", 0.5, 1e-5),
     ("flow_voids", {}, None, 0.8, 0.0),
     ("flow_voids", {}, "vessels", 0.6, 0.0),
+    ("gradwarp_residual", {}, None, 0.7, 2e-6),
+    ("gradwarp_residual", {}, "vox", 0.9, 2e-6),
+    ("gradwarp_residual", {}, None, 0.0, 0.0),
 ]
 SHAPES = [(2, 4, 64, 48), (1, 3, 33, 47)]
 IDS = [f"{a}-{i}" for i, (a, *_) in enumerate(CASES)]

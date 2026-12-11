@@ -34,7 +34,7 @@ pub(crate) mod flow;
 pub(crate) mod fold;
 pub(crate) mod geometric;
 pub(crate) mod geowarp;
-mod gradwarp;
+pub(crate) mod gradwarp;
 pub(crate) mod grid;
 pub mod inputs;
 pub(crate) mod interference;

@@ -19,6 +19,7 @@ mod prep;
 mod ramps;
 mod regions;
 mod rician;
+mod slab;
 mod sus;
 mod transmit;
 
@@ -45,6 +46,7 @@ static PHYS: Module = Module {
         include_str!("geo.cu"),
         include_str!("chem.cu"),
         include_str!("flow.cu"),
+        include_str!("slab.cu"),
     ),
     kernels: &[
         "ph_sm_tab",
@@ -102,6 +104,7 @@ static PHYS: Module = Module {
         "fl_line",
         "fl_add",
         "fl_gain",
+        "gr_apply",
     ],
 };
 
@@ -152,6 +155,7 @@ pub(super) const OPS: &[(&str, Run, Extra)] = &[
     ("geometric_warp", geo::warp, geo::warp_extra),
     ("gradient_nonlinearity", geo::gnl, geo::gnl_extra),
     ("flow_voids", flow::voids, flow::extra),
+    ("gradwarp_residual", slab::residual, slab::extra),
 ];
 
 /// This module's launch context on the call's device and stream.
