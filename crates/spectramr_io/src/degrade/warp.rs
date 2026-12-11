@@ -55,7 +55,7 @@ super::op::numbers!(Complex Pulsatile = "pulsatile_motion" by pulsatile {
 /// then `ifft2c`) takes `Hybrid` and inverts the phase-encode axis alone, since the readout pair
 /// cancels around anything that acts on whole lines.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Space {
+pub(crate) enum Space {
     KSpace,
     Hybrid,
 }
@@ -116,7 +116,7 @@ fn pose_lines(
 /// gathered lines (`Space::KSpace`) or not at all (`Space::Hybrid`), since a pose contributes whole
 /// lines. Non-finite input takes the full transform per pose, which is the owner's NaN spread, and
 /// asks for `Space::KSpace`.
-pub(super) fn pose_lines_by(
+pub(crate) fn pose_lines_by(
     ctx: &Ctx,
     buf: &mut [C32],
     lines: &[usize],

@@ -1,0 +1,132 @@
+//! CUDA Subject-stage bindings (`--features cuda`): a batch's tensors as `(key, shape, dtype)`
+//! plus their `data_ptr()` integers, torch's ordinal and `cuda_stream`.
+//! `spectramr_io.gpu_stage.stage` allocates the declared outputs, the status vector and the
+//! workspace through torch. `gpu_init` must run first.
+
+use super::super::backend::cuda::subject::{self as cuda, Buffers};
+use super::super::core::dtype::DType;
+use super::super::core::meta::Meta;
+use super::super::transforms::device::{self, Call, TensorDesc};
+use super::classes::stage_args::given_of;
+use super::plane::err;
+use pyo3::exceptions::PyTypeError;
+use pyo3::prelude::*;
+use pyo3::types::PyDict;
+
+type Entries = Vec<Vec<(String, Meta)>>;
+/// A planned output: `(key, shape, dtype)`.
+type Out = (String, Vec<usize>, &'static str);
+
+fn descs(inputs: Vec<(String, Vec<usize>, String)>) -> PyResult<Vec<(String, TensorDesc)>> {
+    inputs
+        .into_iter()
+        .map(|(k, shape, dt)| {
+            let dtype = DType::from_name(&dt)
+                .ok_or_else(|| PyTypeError::new_err(format!("{k}: unknown dtype {dt:?}")))?;
+            Ok((k, TensorDesc { shape, dtype }))
+        })
+        .collect()
+}
+
+fn entries(v: &[Bound<'_, PyDict>]) -> PyResult<Entries> {
+    v.iter().map(given_of).collect()
+}
+
+/// Every stage name the CUDA backend runs on a batch dict.
+#[pyfunction]
+fn gpu_stage_ops() -> Vec<&'static str> {
+    cuda::names()
+}
+
+/// The host's text for status `code` of item `file_id`.
+#[pyfunction]
+fn gpu_stage_message(name: &str, code: i32, file_id: &str) -> String {
+    device::message(name, code, file_id)
+}
+
+/// The status codes stage `name` writes, with their reasons.
+#[pyfunction]
+fn gpu_stage_reasons(name: &str) -> Vec<(i32, &'static str)> {
+    device::reasons(name).to_vec()
+}
+
+/// `(reads, outputs, status, workspace bytes)` of stage `name` on a batch with these tensors.
+#[pyfunction]
+#[pyo3(signature = (name, inputs, items, meta, device, image="input", seeds=None))]
+#[allow(clippy::type_complexity)]
+fn gpu_stage_plan(
+    name: &str,
+    inputs: Vec<(String, Vec<usize>, String)>,
+    items: Vec<Bound<'_, PyDict>>,
+    meta: Vec<Bound<'_, PyDict>>,
+    device: i32,
+    image: &str,
+    seeds: Option<Vec<u64>>,
+) -> PyResult<(Vec<String>, Vec<Out>, bool, usize)> {
+    let (inputs, items, meta) = (descs(inputs)?, entries(&items)?, entries(&meta)?);
+    let call = Call {
+        name,
+        inputs: &inputs,
+        items: &items,
+        meta: &meta,
+        seeds: seeds.as_deref(),
+        image,
+    };
+    let (p, bytes) = cuda::plan(&call, device).map_err(err)?;
+    let outs = p
+        .outputs
+        .into_iter()
+        .map(|o| (o.key, o.shape, o.dtype.name()))
+        .collect();
+    Ok((p.reads, outs, p.status, bytes))
+}
+
+/// Stage `name` on the batch: the read tensors at `in_ptrs`, the planned outputs at `out_ptrs`,
+/// the status vector at `status` (0 when the plan has none), enqueued on `stream`.
+#[pyfunction]
+#[pyo3(signature = (name, device, stream, inputs, items, meta, in_ptrs, out_ptrs, status, workspace, workspace_bytes, image="input", seeds=None))]
+#[allow(clippy::too_many_arguments)]
+fn gpu_stage_apply(
+    py: Python<'_>,
+    name: &str,
+    device: i32,
+    stream: u64,
+    inputs: Vec<(String, Vec<usize>, String)>,
+    items: Vec<Bound<'_, PyDict>>,
+    meta: Vec<Bound<'_, PyDict>>,
+    in_ptrs: Vec<u64>,
+    out_ptrs: Vec<u64>,
+    status: u64,
+    workspace: u64,
+    workspace_bytes: usize,
+    image: &str,
+    seeds: Option<Vec<u64>>,
+) -> PyResult<()> {
+    let (inputs, items, meta) = (descs(inputs)?, entries(&items)?, entries(&meta)?);
+    py.detach(|| {
+        let call = Call {
+            name,
+            inputs: &inputs,
+            items: &items,
+            meta: &meta,
+            seeds: seeds.as_deref(),
+            image,
+        };
+        let bufs = Buffers {
+            inputs: &in_ptrs,
+            outputs: &out_ptrs,
+            status,
+            workspace: (workspace, workspace_bytes),
+        };
+        cuda::apply(&call, (device, stream), &bufs)
+    })
+    .map_err(err)
+}
+
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(gpu_stage_ops, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_stage_message, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_stage_reasons, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_stage_plan, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_stage_apply, m)?)
+}

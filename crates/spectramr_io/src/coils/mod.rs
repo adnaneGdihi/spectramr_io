@@ -14,6 +14,7 @@ pub mod combine;
 pub mod compress;
 pub mod dropout;
 pub mod espirit;
+mod espirit_pixel;
 pub mod kspace;
 pub mod maps_seeded;
 pub mod sense;

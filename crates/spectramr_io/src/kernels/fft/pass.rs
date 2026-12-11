@@ -65,7 +65,7 @@ fn row_block<T>(n: usize) -> usize {
     ((64 << 10) / (n.max(1) * size_of::<Complex<T>>())).max(1)
 }
 
-fn rows<T: FftReal>(
+pub(super) fn rows<T: FftReal>(
     ax: &Axis<T>,
     src: Option<&[Complex<T>]>,
     buf: &mut [Complex<T>],
@@ -97,7 +97,7 @@ fn rows<T: FftReal>(
     }
 }
 
-fn tiles<T: FftReal>(
+pub(super) fn tiles<T: FftReal>(
     ax: &Axis<T>,
     src: Option<&[Complex<T>]>,
     buf: &mut [Complex<T>],

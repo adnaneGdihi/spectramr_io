@@ -192,8 +192,9 @@ pub fn mul_real<T: Real>(z: Complex<T>, r: T) -> Complex<T> {
     Complex::new(z.re * r - z.im * T::ZERO, z.re * T::ZERO + z.im * r)
 }
 
-/// `o *= f` elementwise: the one loop both modes of [`mul_field_threads`] run.
-#[inline(never)]
+/// `o *= f` elementwise: the one loop both modes of [`mul_field_threads`] run. Rust never
+/// contracts `a b - c d` into an FMA, so every target computes the same bits.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
 fn times_in_place<E: Elem>(o: &mut [E], f: &[f32]) {
     o.iter_mut().zip(f).for_each(|(o, &f)| *o = o.scale(f));
 }

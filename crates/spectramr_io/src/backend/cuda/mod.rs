@@ -1,7 +1,21 @@
 //! The CUDA backend: the shared runtime (NVRTC modules, cuFFT plans, pinned staging) and the
-//! device bodies of the degrade stage, the stage transforms and the NUFFT.
+//! device bodies of the degrade stage, the stage transforms, the Subject stages and the NUFFT.
+//!
+//! Adding a CUDA path (each table row is appended at the END of its table):
+//! - a degradation: a row in `degrade::OPS`; it is then `degrade:<source>/<axis>` to the
+//!   dispatcher and the coverage gate;
+//! - a single-output stage transform with no data check: a row in `transforms::OPS`; the Subject
+//!   launcher runs it as the degenerate stage (`image` in, same shape and dtype out);
+//! - a stage that writes several keys, changes a shape or dtype, or reports a data check: a
+//!   description in `crate::transforms::device` (`SUBJECT`: outputs computed on the host from
+//!   shapes, dtypes and options; its status `REASONS`) and its body in `subject::OPS`;
+//! - then delete its row from `coverage_missing.rs::MISSING` and lower `CEILING` by one.
 
 pub mod degrade;
 pub mod nufft;
 pub mod runtime;
+pub mod subject;
 pub mod transforms;
+
+#[cfg(test)]
+mod coverage_tests;

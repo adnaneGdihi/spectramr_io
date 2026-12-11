@@ -47,7 +47,7 @@ pub(crate) mod metal;
 pub(crate) mod motion;
 pub(crate) mod noise;
 pub(crate) mod offres;
-mod offres_setup;
+pub(crate) mod offres_setup;
 pub(crate) mod op;
 mod op_macros;
 pub(crate) mod op_read;
@@ -63,7 +63,7 @@ mod slab;
 mod smooth;
 pub(crate) mod spokes;
 mod support;
-mod table;
+pub(crate) mod table;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

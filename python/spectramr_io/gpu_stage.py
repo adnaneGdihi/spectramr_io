@@ -1,0 +1,143 @@
+"""Subject-level stages on a batch dict of CUDA tensors: a dict in, a dict out.
+
+Each stage declares its outputs (key, shape, dtype) for the batch it is given; this module
+allocates them through torch's caching allocator on the current stream, with the status vector
+and the workspace, and enqueues the stage. Nothing waits for it and nothing is copied to the host.
+A single-output stage transform (``gpu.transform_ops()``) is the degenerate case: it reads and
+writes ``image``.
+
+The batch contract: an image entry is the host items stacked, ``(B, C, X, Y, Z)`` or
+``(B, C, X, Y)`` for a 2-D image; a 0-d per-item entry comes back as ``(B,)``. Non-tensor
+entries the stage reads (``file_id``, ``slice_index``) are taken from the batch as host values
+(a list or tuple of ``B`` values, or a CPU tensor); a CUDA tensor there would need a host sync
+and raises, so pass ``meta`` instead.
+
+Data checks the host stage raises on (an empty slice, a swapped phase-encode axis, an ACS band
+filling the line budget) cannot raise here without waiting for the device. The stage writes one
+``int32`` status per item instead (0 where the host would have passed): it is folded into the
+device's status record (``gpu.check()``, see ``gpu_status``) and kept on the result as
+``DeviceBatch.status``; ``DeviceBatch.check()`` waits for it and raises the host's own message.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from typing import Any
+
+from spectramr_io import _native, gpu, gpu_status
+
+_META_KEYS = ("file_id", "slice_index")
+
+
+class DeviceBatch(dict):
+    """A batch dict produced by a device stage; ``status`` is the stage's per-item status."""
+
+    stage: str = ""
+    backend: str = "cuda"
+    status: Any = None
+    _ids: tuple[str, ...] = ()
+
+    def check(self) -> DeviceBatch:
+        """Wait for the status vector and raise the host's message for the first failed item."""
+        if self.status is None:
+            return self
+        codes = self.status.cpu().tolist()  # the one, explicit, host sync
+        for k, code in enumerate(codes):
+            if code:
+                fid = self._ids[k] if k < len(self._ids) else f"item {k}"
+                raise ValueError(_native.gpu_stage_message(self.stage, int(code), fid))
+        return self
+
+
+def stage_ops() -> list[str]:
+    """Every stage the CUDA backend runs on a batch dict."""
+    gpu._require_build()
+    return list(_native.gpu_stage_ops())
+
+
+def _host_values(key: str, v: Any, b: int) -> list[Any]:
+    import torch
+
+    if isinstance(v, torch.Tensor):
+        if v.device.type != "cpu":
+            raise ValueError(
+                f"batch[{key!r}] is a {v.device.type} tensor; reading it would wait for the "
+                "device. Pass meta=[{...}] with host values instead"
+            )
+        v = v.reshape(-1).tolist()
+    if isinstance(v, (str, int, float)) or v is None:
+        v = [v] * b
+    v = list(v)
+    if len(v) != b:
+        raise ValueError(f"batch[{key!r}] holds {len(v)} values for a batch of {b}")
+    return v
+
+
+def _meta(batch: Mapping[str, Any], b: int, meta: Iterable[Mapping[str, Any]] | None):
+    if meta is not None:
+        out = [dict(m) for m in meta]
+        if len(out) != b:
+            raise ValueError(f"{len(out)} meta entries for a batch of {b}")
+        return out
+    out = [{} for _ in range(b)]
+    for key in _META_KEYS:
+        if key in batch:
+            for k, v in enumerate(_host_values(key, batch[key], b)):
+                out[k][key] = v.item() if hasattr(v, "item") else v
+    return out
+
+
+def stage(
+    name: str,
+    batch: Mapping[str, Any],
+    items: Mapping[str, Any] | Iterable[Mapping[str, Any]],
+    *,
+    seeds: Iterable[int] | None = None,
+    image: str = "input",
+    meta: Iterable[Mapping[str, Any]] | None = None,
+) -> DeviceBatch:
+    """Stage ``name`` on ``batch``; returns a new dict with the stage's outputs set.
+
+    ``items`` holds each item's stage options (one mapping for all, or ``B`` of them), as
+    ``gpu.transform`` takes them; ``seeds`` are the items' stream keys for a stage that draws
+    through them. Unsupported layouts and stages raise by name.
+    """
+    import torch
+
+    gpu.init()
+    tensors = {k: v for k, v in batch.items() if isinstance(v, torch.Tensor) and v.is_cuda}
+    if not tensors:
+        raise ValueError(
+            f"{name}: the batch holds no CUDA tensor; the device stage never runs on the host"
+        )
+    devs = {v.device for v in tensors.values()}
+    if len(devs) != 1:
+        raise ValueError(f"{name}: the batch spans devices {sorted(map(str, devs))}")
+    dev = devs.pop()
+    b = next(iter(tensors.values())).shape[0] if next(iter(tensors.values())).dim() else 0
+    per = [dict(items)] * b if isinstance(items, Mapping) else [dict(i) for i in items]
+    descs = [(k, list(v.shape), str(v.dtype).removeprefix("torch.")) for k, v in tensors.items()]
+    entries = _meta(batch, b, meta)
+    keys = None if seeds is None else [int(s) for s in seeds]
+    reads, outs, has_status, nbytes = _native.gpu_stage_plan(
+        name, descs, per, entries, dev.index, image=image, seeds=keys
+    )
+    for k in reads:
+        if not tensors[k].is_contiguous():
+            raise ValueError(f"{name}: batch[{k!r}] must be contiguous (tensor.contiguous())")
+    out = {k: torch.empty(s, dtype=getattr(torch, d), device=dev) for k, s, d in outs}
+    status = torch.empty(b, dtype=torch.int32, device=dev) if has_status else None
+    ws = torch.empty(max(nbytes, 1), dtype=torch.uint8, device=dev)
+    _native.gpu_stage_apply(
+        name, dev.index, torch.cuda.current_stream(dev).cuda_stream, descs, per, entries,
+        [tensors[k].data_ptr() for k in reads], [out[k].data_ptr() for k, _, _ in outs],
+        0 if status is None else status.data_ptr(), ws.data_ptr(), nbytes, image=image,
+        seeds=keys,
+    )  # fmt: skip
+    res = DeviceBatch(batch)
+    res.update(out)
+    res.stage, res.status = name, status
+    res._ids = tuple(str(e.get("file_id", f"item {k}")) for k, e in enumerate(entries))
+    if status is not None:
+        gpu_status.record(name, status, res._ids)
+    return res
