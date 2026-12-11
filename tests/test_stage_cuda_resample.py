@@ -121,3 +121,25 @@ def test_resize_is_the_hosts_and_its_fix_up_warns_as_the_host_does(dtype, interp
         warned += _run(stage, dtype, name="Resize", same=True)
     assert warned > 0, "no target exercised the CropOrPad fix-up"
 
+
+
+@GPU
+@pytest.mark.parametrize("dtype", DTYPES)
+@pytest.mark.parametrize("target", [2.5, (0.7, 2.2, 4.0), "ref"])
+def test_antialiased_resample_is_the_hosts(dtype, target) -> None:
+    """ITK's recursive Gaussian per line in float64 stored as float32, then the float32 resample:
+    bitwise, including an axis that does not shrink (sigma 1e-9)."""
+    _run(T.Resample(target, image_interpolation="linear", antialias=True), dtype)
+
+
+@GPU
+def test_antialias_refuses_a_short_axis_with_itks_text() -> None:
+    stage = T.Resample(2.0, antialias=True)
+    with pytest.raises(RuntimeError) as host:
+        stage(_subjects(torch.float32, (9, 7, 3))[0])
+    given = nat.plane_collate(_subjects(torch.float32, (9, 7, 3)))
+    batch = {k: ({**v, "data": v["data"].cuda()} if isinstance(v, dict) else v)
+             for k, v in given.items()}  # fmt: skip
+    with pytest.raises(RuntimeError) as dev:
+        gpu_stage.stage("Resample", batch, stage._plane_options(), image="t1", _piece=True)
+    assert str(dev.value) == str(host.value)

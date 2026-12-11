@@ -17,6 +17,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("bspline.cu"),
         include_str!("affine.cu"),
         include_str!("resample.cu"),
+        include_str!("antialias.cu"),
         include_str!("pad.cu")
     ),
     kernels: &[
@@ -59,6 +60,13 @@ pub(crate) static MODULE: Module = Module {
         "rs_sample_i2",
         "rs_sample_i4",
         "rs_sample_i8",
+        "aa_pass",
+        "aa_pass_f8",
+        "aa_pass_i1",
+        "aa_pass_u1",
+        "aa_pass_i2",
+        "aa_pass_i4",
+        "aa_pass_i8",
         "gm_frames",
         "rd_hist",
         "pd_borders",

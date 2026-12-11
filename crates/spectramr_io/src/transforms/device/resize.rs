@@ -5,8 +5,7 @@
 //! moved as that `CropOrPad` moves them.
 //!
 //! Tables and params: `plan_of`'s, then for a fix-up the gather's per-item `x + y + z` int32
-//! maps (from byte `params[7n]`, 16-aligned) and `16 B` zero fill bytes (from `params[7n + 1]`),
-//! and `params[7n + 2..7n + 5]` the target shape.
+//! maps and `16 B` zero fill bytes, then `[maps, fill, x, y, z]` after the per-image params.
 
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::math::crop_or_pad::Plan as Placement;
@@ -15,7 +14,7 @@ use super::super::super::sample::subject::consistent_values;
 use super::super::stage::crop_pad::NOT_ONE_SPACE;
 use super::super::stage::resample::{Onto, Resample, Resize, resize_miss};
 use super::super::warp::Target;
-use super::resample::{plan_of, shared};
+use super::resample::{RS_PARAMS, plan_of, shared};
 use super::{Call, Plan, space};
 
 /// One axis's gather map: the centred zero pad of `n` to `t`, sliced by the centred crop.
@@ -62,7 +61,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     };
     let mut plan = plan_of(call, &rs, &|k| Ok(Target::Spacing(spacings[k])))?;
     let n = plan.reads.len();
-    let now = |j: usize| [3, 4, 5].map(|i| plan.params[7 * j + i] as usize);
+    let now = |j: usize| [3, 4, 5].map(|i| plan.params[RS_PARAMS * j + i] as usize);
     // The host reads `spatial_shape` over every image after the resample.
     let shapes = |k: usize| -> Result<Vec<(String, Vec<f64>)>> {
         Ok(space::images(call, k)?
@@ -130,7 +129,7 @@ fn fix_up(call: &Call, plan: &mut Plan, (now, so): ([usize; 3], [usize; 3])) -> 
             for m in moves.iter().flatten() {
                 a = shift(&a, *m);
             }
-            let at = plan.params[7 * j + 1] as usize + 128 * k;
+            let at = plan.params[RS_PARAMS * j + 1] as usize + 128 * k;
             let bytes: Vec<u8> = a.iter().flatten().flat_map(|x| x.to_ne_bytes()).collect();
             plan.tables[at..at + 128].copy_from_slice(&bytes);
         }
@@ -158,7 +157,7 @@ fn fix_up(call: &Call, plan: &mut Plan, (now, so): ([usize; 3], [usize; 3])) -> 
 }
 
 fn read_affine(plan: &Plan, j: usize, k: usize) -> Vec<f64> {
-    let at = plan.params[7 * j + 1] as usize + 128 * k;
+    let at = plan.params[RS_PARAMS * j + 1] as usize + 128 * k;
     plan.tables[at..at + 128]
         .chunks(8)
         .map(|c| f64::from_ne_bytes(c.try_into().unwrap_or_default()))

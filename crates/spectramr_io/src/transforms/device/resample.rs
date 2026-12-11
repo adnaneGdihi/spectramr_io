@@ -5,24 +5,32 @@
 //! `scalars_only`). The grids come from each item's host affine (`<key>.affine` meta), so items
 //! may differ in geometry but must reach one output shape.
 //!
+//! `antialias` smooths a scalar image first with ITK's recursive Gaussian (`aa_pass_<pixel>`,
+//! three passes along axes 2, 0, 1) and resamples the float32 result into float32.
+//!
 //! Tables, per resampled image `j`: `B` rows of `RS_ROW` float64 (`row`), then `B` output affines
-//! (16 float64 each). Params, 7 per image: rows offset, affines offset (bytes), linear, output
-//! `x y z`, output scanlines per item (`y z`).
+//! (16 float64 each), then for an antialiased image `B` sets of 3 x 20 recursive coefficients.
+//! Params, `RS_PARAMS` per image: rows offset, affines offset (bytes), linear, output `x y z`,
+//! output scanlines per item (`y z`), the coefficients' offset (-1: not antialiased).
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::geometry::Affine;
+use super::super::super::kernels::conv::recursive::{PASSES, RecursiveGaussian, at_least_four};
 use super::super::super::kernels::interp::grid::Maps;
 use super::super::super::kernels::interp::{Interp, interp_of};
 use super::super::super::sample::itk_grid::affine_of;
 use super::super::stage::StageSpec;
 use super::super::stage::resample::{Onto, Resample, missing_target, pixel_type_refusal};
-use super::super::warp::{Target, resample_grids};
+use super::super::warp::{Target, antialias_sigmas, resample_grids};
 use super::crop_pad::selected;
 use super::{Call, Output, Plan, build, host_affine, image_kind, image5, input};
 
 /// `kernels::interp`'s float64 row per item, as `backend::cuda::transforms::resample::row`.
 pub const RS_ROW: usize = 33;
+
+/// Params per resampled image.
+pub const RS_PARAMS: usize = 8;
 
 /// The `rs_sample` kernel of a dtype the host resamples, or the host's refusal.
 pub fn pixel_tag(d: DType) -> Result<&'static str> {
@@ -74,8 +82,8 @@ fn target(call: &Call, s: &Resample, k: usize) -> Result<Target> {
     }
 }
 
-/// One selected image's interpolation, or `None` when the stage leaves it as it is.
-fn interp(call: &Call, s: &Resample, key: &str) -> Result<Option<bool>> {
+/// One selected image's `(linear, antialias)`, or `None` when the stage leaves it as it is.
+fn interp(call: &Call, s: &Resample, key: &str) -> Result<Option<(bool, bool)>> {
     let kinds: Vec<Option<&str>> = (0..call.items.len())
         .map(|k| image_kind(call, k, key))
         .collect();
@@ -89,20 +97,14 @@ fn interp(call: &Call, s: &Resample, key: &str) -> Result<Option<bool>> {
     if !scalar && s.scalars_only {
         return Ok(None);
     }
-    if scalar && s.antialias {
-        return Err(Error::Unsupported(format!(
-            "{}: antialiased resampling has no device path yet",
-            call.name
-        )));
-    }
     let it = if scalar {
         &s.image_interp
     } else {
         &s.label_interp
     };
     match interp_of(it)? {
-        Interp::Nearest => Ok(Some(false)),
-        Interp::Linear => Ok(Some(true)),
+        Interp::Nearest => Ok(Some((false, scalar && s.antialias))),
+        Interp::Linear => Ok(Some((true, scalar && s.antialias))),
         Interp::BSpline => Err(Error::Unsupported(format!(
             "{}: B-spline resampling has no device path yet",
             call.name
@@ -125,7 +127,7 @@ pub fn plan_of(
         {
             continue;
         }
-        let Some(linear) = interp(call, s, key)? else {
+        let Some((linear, aa)) = interp(call, s, key)? else {
             continue;
         };
         pixel_tag(t.dtype)?;
@@ -133,6 +135,7 @@ pub fn plan_of(
         let (c, size) = (d[1], [d[2], d[3], d[4]]);
         let (mut rows, mut affines, mut out): (Vec<f64>, Vec<f64>, _) =
             (Vec::new(), Vec::new(), None);
+        let mut coeffs: Vec<f64> = Vec::new();
         for k in 0..b {
             let (src, dst) = resample_grids(&affine(call, k, key)?, size, &targets(k)?)?;
             let o = dst.size;
@@ -152,6 +155,13 @@ pub fn plan_of(
                 [k * c * vin, k * c * vout, k * o[1] * o[2]],
             );
             affines.extend(affine_of(&dst).iter().flatten());
+            if aa {
+                at_least_four(size)?;
+                let sigma = antialias_sigmas(&src, &dst);
+                for a in PASSES {
+                    coeffs.extend(RecursiveGaussian::new(sigma[a], src.spacing[a])?.table());
+                }
+            }
         }
         let o = out.unwrap_or(size);
         if t.shape.len() == 4 && o[2] != 1 {
@@ -168,13 +178,17 @@ pub fn plan_of(
             .extend(affines.iter().flat_map(|v| v.to_ne_bytes()));
         let p = [at, aff, usize::from(linear), o[0], o[1], o[2], o[1] * o[2]];
         plan.params.extend(p.map(|v| v as f64));
+        plan.params
+            .push(if aa { plan.tables.len() as f64 } else { -1.0 });
+        plan.tables
+            .extend(coeffs.iter().flat_map(|v| v.to_ne_bytes()));
         let mut shape = t.shape.clone();
         shape[2..].copy_from_slice(&o[..t.shape.len() - 2]);
         plan.reads.push(key.clone());
         plan.outputs.push(Output {
             key: key.clone(),
             shape,
-            dtype: t.dtype,
+            dtype: if aa { DType::F32 } else { t.dtype },
         });
         plan.outputs.push(Output {
             key: format!("{key}.affine"),

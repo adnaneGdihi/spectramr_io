@@ -7,13 +7,15 @@
 
 use super::crop_pad::gather;
 use super::{Buffers, Dev, SizeCtx, aligned};
+use crate::backend::cuda::runtime::rt::Arg;
 use crate::backend::cuda::runtime::rt::Launch;
 use crate::backend::cuda::transforms::{lanec, rs_pass};
 use crate::core::error::{Error, Result};
-use crate::transforms::device::resample::pixel_tag;
+use crate::kernels::conv::recursive::PASSES;
+use crate::transforms::device::resample::{RS_PARAMS, pixel_tag};
 use crate::transforms::device::{Call, Plan, batch, image5, input};
 
-const PARAMS: usize = 7;
+const PARAMS: usize = RS_PARAMS;
 
 fn per_image(p: &Plan) -> std::slice::Chunks<'_, f64> {
     p.params[..PARAMS * p.reads.len()].chunks(PARAMS)
@@ -28,6 +30,21 @@ fn lines(p: &Plan, b: usize) -> usize {
 fn fix_up(p: &Plan) -> Option<[usize; 5]> {
     let q = p.params.get(PARAMS * p.reads.len()..)?;
     (q.len() == 5).then(|| [0, 1, 2, 3, 4].map(|i| q[i] as usize))
+}
+
+/// The largest antialiased input's smoothing buffers: two float32 copies and a float64 one.
+fn smooth_bytes(p: &Plan, call: &Call) -> Result<usize> {
+    let mut most = 0;
+    for (key, _) in p
+        .reads
+        .iter()
+        .zip(per_image(p))
+        .filter(|(_, q)| q[7] >= 0.0)
+    {
+        let [b, c, x, y, z] = image5(call.name, key, input(call, key)?)?;
+        most = most.max(b * c * x * y * z);
+    }
+    Ok(most)
 }
 
 /// The largest resampled copy a fix-up stages, in bytes.
@@ -46,7 +63,8 @@ fn copy_bytes(p: &Plan, call: &Call) -> Result<usize> {
 
 pub(super) fn bytes(p: &Plan, call: &Call, _: &SizeCtx) -> Result<usize> {
     let ws = aligned(p.tables.len()) + aligned(lines(p, batch(call)?));
-    Ok(ws + aligned(copy_bytes(p, call)?))
+    let v = smooth_bytes(p, call)?;
+    Ok(ws + aligned(copy_bytes(p, call)?) + 2 * aligned(4 * v) + aligned(8 * v))
 }
 
 pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
@@ -55,15 +73,34 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
     dev.l.upload(tab, &p.tables)?;
     let ln = dev.at(aligned(p.tables.len()));
     let copy = dev.at(aligned(p.tables.len()) + aligned(lines(p, b)));
+    let v = smooth_bytes(p, call)?;
+    let sm = copy + aligned(copy_bytes(p, call)?) as u64;
+    let bufs3 = (
+        sm,
+        sm + aligned(4 * v) as u64,
+        sm + 2 * aligned(4 * v) as u64,
+    );
     let c0 = Launch::new(&lanec::MODULE, dev.ordinal, dev.l.stream())?;
     for (j, (key, q)) in p.reads.iter().zip(per_image(p)).enumerate() {
         let t = input(call, key)?;
         let c = image5(call.name, key, t)?[1];
         let [rows, aff, linear, ox, oy, oz, plane] = [0, 1, 2, 3, 4, 5, 6].map(|i| q[i] as usize);
-        let kernel = pixel_tag(t.dtype)?;
+        let mut kernel = pixel_tag(t.dtype)?;
+        let mut x = bufs.inputs[j];
+        if q[7] >= 0.0 {
+            let d = image5(call.name, key, t)?;
+            smooth(
+                &c0,
+                (x, t.dtype),
+                bufs3,
+                tab + q[7] as u64,
+                [b, c, d[2], d[3], d[4]],
+            )?;
+            (x, kernel) = (bufs3.0, "rs_sample");
+        }
         let fix = fix_up(p);
         let io = (
-            bufs.inputs[j],
+            x,
             if fix.is_some() {
                 copy
             } else {
@@ -96,6 +133,47 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
             .get(2 * j + 1)
             .ok_or_else(|| Error::Value(format!("{}: no affine output for {key}", call.name)))?;
         dev.l.copy(out, tab + aff as u64, 128 * b)?;
+    }
+    Ok(())
+}
+
+/// The three recursive-Gaussian passes of `x` (`[b, c, X, Y, Z]`): `x -> a -> b2 -> a`, the
+/// causal pass in `acc`; coefficients at `f`, 60 float64 per item.
+fn smooth(
+    c0: &Launch,
+    (x, dt): (u64, crate::core::dtype::DType),
+    (a, b2, acc): (u64, u64, u64),
+    f: u64,
+    [b, c, nx, ny, nz]: [usize; 5],
+) -> Result<()> {
+    let tag = pixel_tag(dt)?.replace("rs_sample", "aa_pass");
+    let size = [nx, ny, nz];
+    let vox = nx * ny * nz;
+    let steps = [(x, a, tag.as_str()), (a, b2, "aa_pass"), (b2, a, "aa_pass")];
+    for (k, (axis, (src, dst, kernel))) in PASSES.into_iter().zip(steps).enumerate() {
+        let (n, st) = (size[axis], size[axis + 1..].iter().product::<usize>());
+        let lines = vox / n;
+        let blocks = u32::try_from(lines.div_ceil(128)).ok();
+        let rows = u32::try_from(b * c).ok().filter(|&r| r < 65536);
+        let (Some(blocks), Some(rows)) = (blocks, rows) else {
+            return Err(Error::Unsupported(format!(
+                "{lines} lines by {} rows",
+                b * c
+            )));
+        };
+        let mut args = [
+            Arg::P(src),
+            Arg::P(dst),
+            Arg::P(acc),
+            Arg::P(f + 160 * k as u64),
+            Arg::U(c as u32),
+            Arg::L(vox as u64),
+            Arg::L(n as u64),
+            Arg::L(st as u64),
+            Arg::L(lines as u64),
+            Arg::U(60),
+        ];
+        c0.run(kernel, (blocks.max(1), rows), 128, &mut args)?;
     }
     Ok(())
 }
