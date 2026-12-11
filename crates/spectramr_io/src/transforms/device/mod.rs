@@ -34,6 +34,7 @@ pub mod rep;
 pub mod rep_nex;
 pub mod rep_shift;
 pub mod rep_window;
+pub mod resample_ref;
 pub mod truncation;
 pub mod znorm;
 
@@ -96,6 +97,9 @@ pub struct Plan {
     /// `"label"`, or `""` to keep the source's) and, unless the stage writes
     /// `"<output>.affine"`, the source's affine.
     pub like: Vec<(String, String, String)>,
+    /// `RuntimeWarning` messages the host stage would raise for this call, one per time the host
+    /// raises it (per item when it warns per item), built by the host stage's own message fn.
+    pub warnings: Vec<String>,
 }
 
 /// One [`Plan::like`] row.
@@ -118,7 +122,7 @@ pub type Reasons = &'static [(i32, &'static str)];
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
 /// description computes on the host from the inputs' shapes, dtypes and options (never from data).
-const SUBJECT: [(&str, Describe, Reasons, Message); 34] = [
+const SUBJECT: [(&str, Describe, Reasons, Message); 35] = [
     (
         "AcquiredMeasurement",
         acquired::describe,
@@ -178,6 +182,7 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 34] = [
     ("B0FromEcho", b0::describe, NONE, silent),
     ("MetaTaskUndersample", meta_task::describe, NONE, silent),
     ("SyntheticMarkerTransform", marker::describe, NONE, silent),
+    row!("_ResampleToReferenceTransform", resample_ref),
 ];
 
 /// The reasons of a stage that checks no data.

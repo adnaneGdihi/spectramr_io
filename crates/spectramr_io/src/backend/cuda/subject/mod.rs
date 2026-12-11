@@ -26,6 +26,7 @@ mod rep;
 mod rep_estimate;
 mod rep_nex;
 mod rep_shift;
+mod resample_ref;
 mod scale;
 mod truncation;
 
@@ -277,7 +278,7 @@ type Bytes = fn(&Plan, &Call, &SizeCtx) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 34] = [
+const OPS: [(&str, Bytes, Run); 35] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -324,6 +325,11 @@ const OPS: [(&str, Bytes, Run); 34] = [
     ("B0FromEcho", b0::bytes, b0::run),
     ("MetaTaskUndersample", meta_task::bytes, meta_task::run),
     ("SyntheticMarkerTransform", marker::bytes, marker::run),
+    (
+        "_ResampleToReferenceTransform",
+        resample_ref::bytes,
+        resample_ref::run,
+    ),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its
