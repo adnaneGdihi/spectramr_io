@@ -17,26 +17,24 @@
 //!   on θ. `voxel_mm` is required and unread.
 //!
 //! Equivalence: the owner's float32 order (`-ti / t1` as torch's `reciprocal(t1) * -ti`, `exp`
-//! libm against SLEEF), `atan2`/`cos`/`sin` libm, the complex add as torch's `a + alpha b`
-//! (`elementwise::add_alpha`); a few ulp. Peak memory, `N` the input's element count: D54 the two
+//! libm against SLEEF), the phasor as `z / |z|` (`kernels::math::phasor`, within a few ulp of the
+//! owner's `atan2`/`cos`/`sin`), the complex add as torch's `a + alpha b`; a few ulp. Peak memory, `N` the input's element count: D54 the two
 //! maps and `Δ` at the maps' own extent (`(B or 1, C or 1, H, W)`); D53 `|x|`, the support `B H W`,
 //! two fields and the washout `2 B H W`, and up to two given maps `2 N`. The add is chunk-parallel
 //! (`try_for_chunks`), each element from its own value, so the result does not depend on the thread
-//! count. No SIMD dispatch: the add is `atan2`/`sin_cos` bound (libm, scalar); on one thread it
-//! is the floor of both ops (measured in `native/README.md`).
+//! count. SIMD: the in-phase add is `kernels::math::phasor`'s (packed float64 `sqrt`/`div`).
 
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
-use super::super::kernels::math::elementwise::{
-    CHUNK, add_alpha, magnitude_threads, mul_real, try_for_chunks,
-};
+use super::super::kernels::math::elementwise::{CHUNK, magnitude_threads, try_for_chunks};
+use super::super::kernels::math::phasor;
 use super::super::kernels::select::quantile::{QUANTILE_MAX_ELEMS, quantile_torch_threads};
 use super::draws::Kind;
 use super::inputs::{lifted_dims, lifted_map, lifted_map_to, voxel_mm_or_none};
 use super::op_read::retired_repr;
 use super::smooth::smooth_field;
 use super::support::object_support_by;
-use super::{C32, Ctx, DataMut};
+use super::{Ctx, DataMut};
 
 super::op::opts!(Core ImperfectFatSat = "imperfect_fat_sat" by imperfect_fat_sat {
     fat_fraction: (f64, String) = opt_shown(0.1),
@@ -70,10 +68,7 @@ fn add_in_phase(
         DataMut::Complex(z) => try_for_chunks(z, threads, |start, piece| {
             let mut d = vec![0f32; piece.len().min(CHUNK)];
             fill(start, &mut d);
-            piece.iter_mut().zip(&d).for_each(|(v, &d)| {
-                let (s, c) = v.im.atan2(v.re).sin_cos();
-                *v = add_alpha(*v, mul_real(C32::new(c, s), d));
-            });
+            phasor::add_in_phase(piece, &d);
             Ok(())
         }),
         DataMut::Real(x) => try_for_chunks(x, threads, |start, piece| {

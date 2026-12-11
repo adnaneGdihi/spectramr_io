@@ -59,6 +59,12 @@ pub(super) fn unit<T: FftReal>(
     }
 }
 
+/// Rows per block of the contiguous pass: about 64 KiB, so a block's shift, transform and scale
+/// run in L2 instead of three passes over the whole unit.
+fn row_block<T>(n: usize) -> usize {
+    ((64 << 10) / (n.max(1) * size_of::<Complex<T>>())).max(1)
+}
+
 fn rows<T: FftReal>(
     ax: &Axis<T>,
     src: Option<&[Complex<T>]>,
@@ -67,22 +73,26 @@ fn rows<T: FftReal>(
     fs: &mut [Complex<T>],
 ) {
     let n = ax.n;
-    match src {
-        Some(s) => {
-            for (d, r) in buf.chunks_exact_mut(n).zip(s.chunks_exact(n)) {
-                roll_copy(r, d, ax.pre);
+    let block = row_block::<T>(n) * n;
+    for (b, d) in buf.chunks_mut(block).enumerate() {
+        match src {
+            Some(s) => {
+                let s = &s[b * block..b * block + d.len()];
+                for (d, r) in d.chunks_exact_mut(n).zip(s.chunks_exact(n)) {
+                    roll_copy(r, d, ax.pre);
+                }
             }
+            None if ax.pre != 0 => d.chunks_exact_mut(n).for_each(|d| d.rotate_right(ax.pre)),
+            None => {}
         }
-        None if ax.pre != 0 => buf.chunks_exact_mut(n).for_each(|d| d.rotate_right(ax.pre)),
-        None => {}
-    }
-    ax.fft.process_with_scratch(buf, fs);
-    for d in buf.chunks_exact_mut(n) {
-        if ax.post != 0 {
-            d.rotate_right(ax.post);
-        }
-        if let Some(c) = scale {
-            d.iter_mut().for_each(|v| *v = *v * c);
+        ax.fft.process_with_scratch(d, fs);
+        for d in d.chunks_exact_mut(n) {
+            if ax.post != 0 {
+                d.rotate_right(ax.post);
+            }
+            if let Some(c) = scale {
+                d.iter_mut().for_each(|v| *v = *v * c);
+            }
         }
     }
 }
