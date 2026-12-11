@@ -496,7 +496,8 @@ fn fold(p: &Plan, call: &Call, at: (i32, u64), bufs: &Buffers) -> Result<()> {
     if !p.status {
         return Ok(());
     }
-    status::fold(at, bufs.status, call.items.len(), bufs.record)
+    let n = call.items.len();
+    status::fold(at, (bufs.status, bufs.aux(n)), n, bufs.record)
 }
 
 fn lookup(name: &str) -> Result<(&'static str, Bytes, Run)> {

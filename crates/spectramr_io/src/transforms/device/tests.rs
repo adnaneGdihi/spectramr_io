@@ -192,7 +192,16 @@ fn every_stage_that_writes_a_status_names_its_reasons() {
             for c in [lo, hi] {
                 assert_eq!(reason(name, c).unwrap(), why);
                 assert!(
-                    message(name, c, [0.0; 2], "f").starts_with("f"),
+                    message(
+                        name,
+                        c,
+                        &MsgCtx {
+                            aux: [0.0; 2],
+                            file_id: "f",
+                            item: &[]
+                        }
+                    )
+                    .starts_with("f"),
                     "{name} {c}"
                 );
             }

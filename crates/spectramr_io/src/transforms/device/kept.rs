@@ -79,7 +79,8 @@ pub const REASONS: super::Reasons = &[(
 )];
 
 /// The host's text from the item's aux slots `[acs, percent]`.
-pub fn message(_code: i32, aux: [f64; 2], file_id: &str) -> String {
+pub fn message(_code: i32, m: &super::MsgCtx) -> String {
+    let (aux, file_id) = (m.aux, m.file_id);
     let e = kept::short(aux[0] as i64, (aux[1] as i64).to_string());
     format!("{file_id}: {e}")
 }

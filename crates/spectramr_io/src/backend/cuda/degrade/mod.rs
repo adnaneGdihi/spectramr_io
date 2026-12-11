@@ -28,6 +28,7 @@ use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
+use crate::degrade::inputs::InputShapes;
 use crate::degrade::{Call, Ctx, Draws, Inputs, Source, context};
 
 pub(crate) static MODULE: Module = Module {
@@ -76,6 +77,13 @@ pub(crate) static MODULE: Module = Module {
     ],
 };
 
+/// What an op's workspace size may depend on besides the call and its options: the device, and
+/// the shapes (never the values) of the call's inputs.
+pub struct WsCtx<'a> {
+    pub ordinal: i32,
+    pub inputs: &'a InputShapes,
+}
+
 /// Partial sums per sample of `st_sumsq` (its `RBLK`).
 pub(super) const RBLK: usize = 256;
 pub(super) const BLOCK: u32 = 256;
@@ -94,9 +102,9 @@ pub(super) enum Outcome {
 /// An op's device body on complex `(x, out)`.
 type Run = fn(&Dev, &Ctx, &[(String, Meta)], (u64, u64)) -> Result<Outcome>;
 /// The workspace bytes an op needs past the shared [`Layout`] (its `extra` region).
-type Extra = fn(&Call, &[(String, Meta)], &Launch, i32) -> Result<usize>;
+type Extra = fn(&Call, &[(String, Meta)], &Launch, &WsCtx) -> Result<usize>;
 
-fn no_extra(_: &Call, _: &[(String, Meta)], _: &Launch, _: i32) -> Result<usize> {
+fn no_extra(_: &Call, _: &[(String, Meta)], _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(0)
 }
 
@@ -186,12 +194,13 @@ fn layout(
     })
 }
 
-/// The workspace bytes of `call` with `opts` on `real` (float32) input on device `ordinal`.
-pub fn workspace(call: &Call, real: bool, ordinal: i32, opts: &[(String, Meta)]) -> Result<Layout> {
+/// The workspace bytes of `call` with `opts` on `real` (float32) input, on `ws`'s device with
+/// `ws`'s input shapes.
+pub fn workspace(call: &Call, real: bool, ws: &WsCtx, opts: &[(String, Meta)]) -> Result<Layout> {
     let (_, extra) = lookup(call.source, call.name)?;
-    let l = Launch::new(&MODULE, ordinal, 0)?;
-    let e = extra(call, opts, &l, ordinal)?;
-    layout(&l, ordinal, call.shape, real, e)
+    let l = Launch::new(&MODULE, ws.ordinal, 0)?;
+    let e = extra(call, opts, &l, ws)?;
+    layout(&l, ws.ordinal, call.shape, real, e)
 }
 
 fn check_shape(shape: [usize; 4]) -> Result<()> {
@@ -224,7 +233,12 @@ pub fn apply(
     let draws = Draws::default();
     let (_, ctx) = context(call, opts, &draws, inputs)?;
     let l = Launch::new(&MODULE, ordinal, stream)?;
-    let e = extra(call, opts, &l, ordinal)?;
+    let shapes = InputShapes::from(inputs);
+    let ws = WsCtx {
+        ordinal,
+        inputs: &shapes,
+    };
+    let e = extra(call, opts, &l, &ws)?;
     let lay = layout(&l, ordinal, call.shape, real, e)?;
     if buffers.workspace.1 < lay.bytes {
         return Err(Error::Value(format!(

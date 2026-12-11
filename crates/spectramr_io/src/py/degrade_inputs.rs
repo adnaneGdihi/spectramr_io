@@ -2,7 +2,7 @@
 //! (float32/float64, complex64/complex128), a sequence of numbers (`voxel_mm`) or `None` (stated
 //! absent); a nested dict (`qmaps`) becomes `qmaps.<name>` entries.
 
-use super::super::degrade::inputs::{Input, Inputs, Values};
+use super::super::degrade::inputs::{Input, InputShape, InputShapes, Inputs, Values};
 use super::super::kernels::linalg::eigh::C64;
 use super::plane::err;
 use num_complex::Complex;
@@ -70,4 +70,46 @@ pub(super) fn inputs_of(d: Option<&Bound<'_, PyDict>>) -> PyResult<Inputs> {
         }
     }
     Inputs::new(given).map_err(err)
+}
+
+/// The shapes and kinds of `inputs=...` for sizing a workspace; no value is read.
+#[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+pub(super) fn input_shapes_of(d: Option<&Bound<'_, PyDict>>) -> PyResult<InputShapes> {
+    let mut given = Vec::new();
+    for (k, v) in d.into_iter().flat_map(|d| d.iter()) {
+        let name = k.extract::<String>()?;
+        if let Ok(sub) = v.cast::<PyDict>() {
+            for (m, a) in sub.iter() {
+                given.push(shape_one(format!("{name}.{}", m.extract::<String>()?), &a)?);
+            }
+        } else {
+            given.push(shape_one(name, &v)?);
+        }
+    }
+    Ok(InputShapes::new(given))
+}
+
+#[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+fn shape_one(name: String, v: &Bound<'_, PyAny>) -> PyResult<InputShape> {
+    if v.is_none() {
+        return Ok(InputShape {
+            name,
+            shape: vec![],
+            complex: None,
+        });
+    }
+    if let (Ok(shape), Ok(dt)) = (v.getattr("shape"), v.getattr("dtype")) {
+        let complex = dt.getattr("kind")?.extract::<String>()? == "c";
+        return Ok(InputShape {
+            name,
+            shape: shape.extract()?,
+            complex: Some(complex),
+        });
+    }
+    let n = v.len()?;
+    Ok(InputShape {
+        name,
+        shape: vec![n],
+        complex: Some(false),
+    })
 }
