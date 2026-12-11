@@ -47,6 +47,8 @@ def _given(name, shape):
         return {"qmaps.t1": t1, "qmaps.t2": t1 / 10.0, "qmaps.pd": t1 / 2000.0}
     if name == "ffmap":
         return {"fat_fraction_map": _plane(shape, 7, 0.0, 0.5)}
+    if name == "vessels":
+        return {"vessel_map": _plane(shape, 8, -0.2, 1.2)}
     if name == "b0":
         return {"b0_map_hz": _plane(shape, 6, -200.0, 200.0)}
     return {}
@@ -96,6 +98,10 @@ CASES = [
     ("geometric_warp", {}, None, 0.6, 2e-6),
     ("geometric_warp", {}, None, 0.0, 0.0),
     ("gradient_nonlinearity", {}, None, 0.7, 2e-6),
+    ("flow_ghosts", {}, None, 0.7, 1e-5),
+    ("flow_ghosts", {}, "vessels", 0.5, 1e-5),
+    ("flow_voids", {}, None, 0.8, 0.0),
+    ("flow_voids", {}, "vessels", 0.6, 0.0),
 ]
 SHAPES = [(2, 4, 64, 48), (1, 3, 33, 47)]
 IDS = [f"{a}-{i}" for i, (a, *_) in enumerate(CASES)]

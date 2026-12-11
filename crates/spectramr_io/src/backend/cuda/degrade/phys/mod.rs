@@ -10,6 +10,7 @@
 mod b0;
 mod chem;
 mod contrast;
+mod flow;
 mod geo;
 mod magic;
 mod maps;
@@ -43,6 +44,7 @@ static PHYS: Module = Module {
         include_str!("sus.cu"),
         include_str!("geo.cu"),
         include_str!("chem.cu"),
+        include_str!("flow.cu"),
     ),
     kernels: &[
         "ph_sm_tab",
@@ -96,6 +98,10 @@ static PHYS: Module = Module {
         "ch_split",
         "ch_col",
         "ch_add",
+        "fl_split",
+        "fl_line",
+        "fl_add",
+        "fl_gain",
     ],
 };
 
@@ -145,6 +151,7 @@ pub(super) const OPS: &[(&str, Run, Extra)] = &[
     ("b0_geometric_distortion", geo::run, geo::extra),
     ("geometric_warp", geo::warp, geo::warp_extra),
     ("gradient_nonlinearity", geo::gnl, geo::gnl_extra),
+    ("flow_voids", flow::voids, flow::extra),
 ];
 
 /// This module's launch context on the call's device and stream.

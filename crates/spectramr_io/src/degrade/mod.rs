@@ -30,7 +30,7 @@ pub(crate) mod field_contrast;
 pub(crate) mod field_maps;
 mod field_rescale;
 pub(crate) mod fields;
-mod flow;
+pub(crate) mod flow;
 pub(crate) mod fold;
 pub(crate) mod geometric;
 pub(crate) mod geowarp;
