@@ -68,7 +68,10 @@ def test_apply_affine_equals_nibabel(case):
 def test_apply_affine_non_square_and_ignored_bottom_row():
     got = header.apply_affine(HEAD.out("aff", "apply_2d"), HEAD.out("pts", "two_d"))
     np.testing.assert_allclose(got, HEAD.out("applied", "two_d"), rtol=1e-12)
-    rect = header.apply_affine(HEAD.out("aff", "apply_p1")[:3], HEAD.out("pts", "rect"))
+    aff = HEAD.out("aff", "apply_p1").copy()
+    aff[3] = 9.0  # the bottom row is ignored, as nibabel does
+    rect = header.apply_affine(aff, HEAD.out("pts", "rect"))
+    assert header.apply_affine(aff[:3], HEAD.out("pts", "rect")).shape == (7, 2)  # (m+1)x(n+1): m=2
     np.testing.assert_allclose(rect, HEAD.out("applied", "rect"), rtol=1e-12)
 
 

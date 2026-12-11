@@ -158,6 +158,7 @@ fn v73(path: &str) -> Result<Vec<Var>> {
         } else {
             class
         };
+        let shape = chars_as_strings(&class, shape);
         out.push(Var {
             name: m.name,
             shape,

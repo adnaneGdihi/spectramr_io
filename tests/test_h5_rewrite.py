@@ -52,7 +52,7 @@ def dump(path, case):
             if kind == "group":
                 tree[full] = {"kind": "group", "attrs": attrs(full)}
                 walk(full)
-            elif dtype is None:
+            elif dtype is None or dtype.kind == "O":
                 tree[full] = {"kind": "text", "hex": native.hdf5_string(p, full).hex(), "attrs": attrs(full)}
             else:
                 data, _ = native.read_hdf5(p, full)
