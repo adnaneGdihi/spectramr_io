@@ -34,6 +34,7 @@ fn minimum(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
     let mut g = p.clone();
     g.reads.truncate(n);
     g.outputs.truncate(n);
+    g.params.truncate(4); // params[4] would read as CentredFit's channel count
     let sub = Buffers {
         inputs: &bufs.inputs[..n],
         outputs: &bufs.outputs[..n],

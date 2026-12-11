@@ -240,8 +240,8 @@ def test_dispatch_picks_the_backend_and_refuses_a_cuda_batch_without_a_cuda_path
         provenance=prov,
     )
     assert out["mask"].is_cuda and prov["backends"]["AcquiredMeasurement"] == "cuda"
-    with pytest.raises(NotImplementedError, match="CropOrPad has no CUDA path"):
-        dispatch.apply("CropOrPad", {"input": x.cuda()}, {})
+    with pytest.raises(NotImplementedError, match="Resize has no CUDA path"):
+        dispatch.apply("Resize", {"input": x.cuda()}, {})
     seen = []
     dispatch.apply(
         "AcquiredMeasurement",

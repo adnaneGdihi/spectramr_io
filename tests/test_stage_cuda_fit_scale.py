@@ -20,16 +20,14 @@ if gpu.available():
     from spectramr_io import gpu_stage
 
 
-def _shell(name, options):
+def _host(name, subject, options):
+    """These are dataset-level stages: the plane builds them from the options it is handed."""
     from spectramr.data.plane.transform import NativeStage, Transform
 
     class Shell(NativeStage, Transform):
         _plane_stage = name
 
-        def _plane_options(self):
-            return dict(options)
-
-    return Shell()
+    return nat.plane_stage_apply(Shell(), subject, overrides=dict(options))
 
 
 def _bits(t):
@@ -59,8 +57,9 @@ def test_centred_fit_is_bitwise_the_host(src, dst, dtype) -> None:
     x.view(-1)[2] = float("nan")
     order = list(range(len(src)))
     opts = {"key": "kspace", "order": order, "shape": None if dst is None else list(dst)}
-    stage = _shell("CentredFit", opts)
-    host = torch.stack([stage(T.Subject(kspace=x[k].clone()))["kspace"] for k in range(b)])
+    pad = T.ScalarImage(tensor=torch.zeros(1, 2, 2, 2))  # a Subject needs one image
+    host = torch.stack([_host("CentredFit", T.Subject(kspace=x[k].clone(), input=pad), opts)
+                        ["kspace"] for k in range(b)])  # fmt: skip
     r = gpu_stage.stage("CentredFit", {"kspace": x.cuda()}, opts, image="kspace")
     got = r["kspace"].cpu()
     assert (got.shape, got.dtype) == (host.shape, host.dtype)
@@ -79,9 +78,8 @@ def test_fixed_scale_is_bitwise_the_host(precision, compute, want) -> None:
     x = torch.randint(0, 256, (2, 1, 9, 8, 5), generator=g, dtype=torch.uint8)
     opts = {"keys": ["input", "absent"], "divisor": 7.3, "precision": precision,
             "compute": compute}  # fmt: skip
-    stage = _shell("FixedScale", opts)
     host = torch.stack([
-        stage(T.Subject(input=T.ScalarImage(tensor=x[k].clone())))["input"].data
+        _host("FixedScale", T.Subject(input=T.ScalarImage(tensor=x[k].clone())), opts)["input"].data
         for k in range(2)
     ])  # fmt: skip
     r = gpu_stage.stage("FixedScale", {"input": x.cuda()}, opts, image="input")

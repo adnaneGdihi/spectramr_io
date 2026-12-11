@@ -67,6 +67,9 @@ def _run(name, opts, entries, arrays=()):
 
 def _same(host, dev, keys):
     for key in keys:
+        if not torch.is_tensor(dev[key]):  # host meta (coord_resolution): the collated list
+            assert dev[key] == [h[key] for h in host], key
+            continue
         want = torch.stack([
             h[key].data if hasattr(h[key], "data") else torch.as_tensor(h[key]) for h in host
         ])  # fmt: skip

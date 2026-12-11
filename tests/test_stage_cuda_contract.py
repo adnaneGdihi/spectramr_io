@@ -33,7 +33,12 @@ def _shell(name, options):
         def _plane_options(self):
             return dict(options)
 
+    if name in DATASET_LEVEL:  # built from the options the plane hands them, not from attributes
+        return lambda subject: nat.plane_stage_apply(Shell(), subject, overrides=dict(options))
     return Shell()
+
+
+DATASET_LEVEL = {"CentredFit", "FixedScale"}
 
 
 def _x(shape, dtype=torch.float32, seed=0):
@@ -122,7 +127,7 @@ CASES = {
                  "noise_covariance": _x((4, 4), torch.complex64, seed=2)},
         arrays=("noise_covariance",)),
     "CoilDropout": _shelled(
-        "CoilDropout", {"probability": 1.0, "min_coils": 1, "non_coil_keys": []},
+        "CoilDropout", {"probability": 0.9, "min_coils": 1, "non_coil_keys": []},
         lambda: {"input": _x((4, 6, 5, 3), torch.complex64)}),
 }  # fmt: skip
 

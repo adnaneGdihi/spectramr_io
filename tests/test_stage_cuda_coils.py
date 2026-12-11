@@ -87,7 +87,13 @@ def test_coil_keep_is_bitwise_the_host(name, opts, mag_complex) -> None:
                             for h in host])  # fmt: skip
         got = dev[key].cpu()
         assert (got.shape, got.dtype) == (want.shape, want.dtype), key
-        assert torch.equal(_bits(got), _bits(want)), f"{key}: {(got != want).sum()} differ"
+        # NaN positions are compared; the payload is the ISA's (x86 keeps it, CUDA canonicalises).
+        if got.is_complex():
+            got, want = torch.view_as_real(got), torch.view_as_real(want)
+        if got.is_floating_point():
+            assert torch.equal(torch.isnan(got), torch.isnan(want)), f"{key}: NaN positions"
+            got, want = got.nan_to_num(0.0), want.nan_to_num(0.0)
+        assert torch.equal(_bits(got), _bits(want)), f"{key}: {(_bits(got) != _bits(want)).sum()} differ"
 
 
 @GPU

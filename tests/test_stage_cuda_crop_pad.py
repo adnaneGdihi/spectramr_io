@@ -71,16 +71,25 @@ def _bits(t):
 def test_device_crop_pad_is_bitwise_the_host(case, make, plant) -> None:
     stage = make()
     x, m = _batch(plant)
-    host = [_host(stage, x, m, k) for k in range(SHAPE[0])]
     seeds = [nat.plane_draw_seed(ROOT, 0, f"p{k}", "CropOrPad", "0") for k in range(SHAPE[0])]
     kw = {"seeds": seeds} if "random" in case else {}
-    r = gpu_stage.stage(
-        stage._plane_stage,
-        {"input": x.cuda()} | ({} if m is None else {"mask": m.cuda()}),
-        stage._plane_options(),
-        image="input",
-        **kw,
-    )
+
+    def device():
+        return gpu_stage.stage(
+            stage._plane_stage,
+            {"input": x.cuda()} | ({} if m is None else {"mask": m.cuda()}),
+            stage._plane_options(),
+            image="input",
+            **kw,
+        )
+
+    try:
+        host = [_host(stage, x, m, k) for k in range(SHAPE[0])]
+    except ValueError as exc:  # a fill the uint8 mask cannot hold: the device raises the same
+        with pytest.raises(ValueError, match=str(exc).replace(".", r"\.")):
+            device()
+        return
+    r = device()
     for j, key in enumerate(("input",) if m is None else ("input", "mask")):
         want = torch.stack([h[j] for h in host])
         got = r[key].cpu()
