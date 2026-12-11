@@ -97,17 +97,10 @@ const MISSING: &[(&str, &str)] = &[
     ("degrade:core_library/bias_field", PENDING),
     ("degrade:core_library/gamma", PENDING),
     ("degrade:core_library/contrast", PENDING),
-    ("degrade:twin_native/b0", PENDING),
-    ("degrade:twin_native/b0_distortion", PENDING),
-    ("degrade:twin_native/b1", PENDING),
-    ("degrade:twin_native/chemical_shift", PENDING),
-    ("degrade:twin_native/eddy_current", PENDING),
-    ("degrade:twin_native/gradient_nonlinearity", PENDING),
-    ("degrade:twin_native/magic_angle", PENDING),
 ];
 
 /// The most rows [`MISSING`] may hold; lower it as ports land, never raise it to hide one.
-const CEILING: usize = 100;
+const CEILING: usize = 93;
 
 /// Modes of a stage whose CUDA path exists or is planned but which that path cannot run yet:
 /// `stage:<kind>[<mode>]`, with the reason. The same ratchet: rows only leave.

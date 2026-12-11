@@ -377,13 +377,7 @@ pub fn workspace(call: &Call, real: bool, ordinal: i32, opts: &[(String, Meta)])
     let (body, extra) = lookup(call.source, call.name)?;
     let l = Launch::new(&MODULE, ordinal, 0)?;
     let e = extra(call, opts, &l, ordinal)?;
-    layout(
-        &l,
-        ordinal,
-        call.shape,
-        lifts(real, body),
-        e,
-    )
+    layout(&l, ordinal, call.shape, lifts(real, body), e)
 }
 
 fn check_shape(shape: [usize; 4]) -> Result<()> {
@@ -464,7 +458,9 @@ pub fn apply(
             f(&dev, &ctx, &stages, opts, (xc, oc))?
         }
         Body::Native(_) | Body::Phys(_) => {
-            return Err(Error::Value("a native or field body has no complex outcome".into()));
+            return Err(Error::Value(
+                "a native or field body has no complex outcome".into(),
+            ));
         }
     };
     let bytes = n * if real { 4 } else { 8 };

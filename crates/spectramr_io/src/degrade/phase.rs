@@ -62,10 +62,6 @@ super::op::opts!(Complex Eddy = "eddy" by eddy {
 super::kplan::host!(stimulated_echo(StimulatedEcho) = stimulated_echo_plan,);
 
 /// D14 on the host (the twin's `eddy_current` stage calls it too).
-pub(super) fn eddy(o: &Eddy, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    super::kplan::run(ctx, buf, eddy_plan(o, ctx)?)
-}
-
 pub(crate) fn stimulated_echo_plan(o: &StimulatedEcho, ctx: &Ctx) -> Result<KPlan<'static>> {
     let (amp, shift) = (o.max_amp, o.max_shift_px);
     let u = ctx.draw("rand", Kind::Uniform, 1, 1)?;

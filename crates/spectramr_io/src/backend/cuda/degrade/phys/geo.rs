@@ -49,8 +49,16 @@ pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
 }
 
 pub(super) fn run(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
-    let o = bind(&B0Geometric::SPEC, opts, B0Geometric::read)?;
-    let (z, pk, (sx, sy), (gx, gy)) = b0_geometric_setup(&o, ctx)?;
+    run_with(
+        dev,
+        ctx,
+        &bind(&B0Geometric::SPEC, opts, B0Geometric::read)?,
+        io,
+    )
+}
+
+pub(super) fn run_with(dev: &Dev, ctx: &Ctx, o: &B0Geometric, io: Io) -> Result<Outcome> {
+    let (z, pk, (sx, sy), (gx, gy)) = b0_geometric_setup(o, ctx)?;
     let [b, c, h, w] = dev.shape;
     let (hl, wl) = low(h, w);
     let [fo, no, to, co, zo, po, bytes] = regions(dev.shape);
@@ -184,7 +192,11 @@ pub(super) fn gnl(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
         opts,
         GradientNonlinearity::read,
     )?;
-    let c = gnl_coefficients(&o, ctx)?;
+    gnl_with(dev, ctx, &o, io)
+}
+
+pub(super) fn gnl_with(dev: &Dev, ctx: &Ctx, o: &GradientNonlinearity, io: Io) -> Result<Outcome> {
+    let c = gnl_coefficients(o, ctx)?;
     let [_, _, h, w] = dev.shape;
     let ph = Ph::new(dev)?;
     let ct = ph.at(0);

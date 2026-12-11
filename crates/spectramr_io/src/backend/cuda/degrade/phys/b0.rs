@@ -10,6 +10,7 @@ use crate::degrade::field_maps::{B0, b0_setup};
 use crate::degrade::level::{Bias, bias_tables};
 use crate::degrade::op::{OpSpec, bind};
 use crate::degrade::phase::{Concomitant, concomitant_setup};
+use crate::degrade::twin_steps::b1_alpha;
 use crate::degrade::{Call, Ctx};
 
 use super::regions::{Tables, Ws};
@@ -34,9 +35,12 @@ pub(super) fn lifted_identity(ph: &Ph, io: Io) -> Result<Outcome> {
 }
 
 pub(super) fn run(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
-    let o = bind(&B0::SPEC, opts, B0::read)?;
+    run_with(dev, ctx, &bind(&B0::SPEC, opts, B0::read)?, io)
+}
+
+pub(super) fn run_with(dev: &Dev, ctx: &Ctx, o: &B0, io: Io) -> Result<Outcome> {
     let ph = Ph::new(dev)?;
-    let Some((strength, coef)) = b0_setup(&o, ctx)? else {
+    let Some((strength, coef)) = b0_setup(o, ctx)? else {
         return lifted_identity(&ph, io);
     };
     let [b, c, h, w] = dev.shape;
@@ -109,6 +113,23 @@ pub(super) fn bias_extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usi
 pub(super) fn bias(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
     let o = bind(&Bias::SPEC, opts, Bias::read)?;
     let scale = (ctx.theta * o.max_log_b) as f32;
+    gain(dev, ctx, io, ("bs_field", scale, 0.0, 0.0))
+}
+
+/// The twin's b1 stage: `bias`'s cosines under the flip-angle gain at `s`.
+pub(super) fn b1(dev: &Dev, ctx: &Ctx, s: f32, io: Io) -> Result<Outcome> {
+    let (alpha, den) = b1_alpha();
+    gain(dev, ctx, io, ("bs_b1", s, alpha, den))
+}
+
+/// `x` times `kernel`'s gain of the call's `bias` cosines (arguments `scale`, then `alpha` and
+/// `den` for the b1 gain).
+fn gain(
+    dev: &Dev,
+    ctx: &Ctx,
+    io: Io,
+    (kernel, scale, alpha, den): (&str, f32, f32, f32),
+) -> Result<Outcome> {
     let (cx, cy) = bias_tables(ctx, "rand")?;
     let [b, c, h, w] = dev.shape;
     let ph = Ph::new(dev)?;
@@ -117,8 +138,17 @@ pub(super) fn bias(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> 
     let tab = ph.at(ws.aux);
     dev.l.upload(tab, &[cx, cy].concat())?;
     let f = ph.at(ws.field);
-    let mut a = [Arg::P(tab), u(b), u(h), u(w), Arg::F(scale), Arg::P(f)];
-    ph.run("bs_field", b * h * w, &mut a)?;
+    let mut a = [
+        Arg::P(tab),
+        u(b),
+        u(h),
+        u(w),
+        Arg::F(scale),
+        Arg::F(alpha),
+        Arg::F(den),
+        Arg::P(f),
+    ];
+    ph.run(kernel, b * h * w, &mut a)?;
     ph.mul(io, f, c, true)?;
     Ok(Outcome::Written)
 }

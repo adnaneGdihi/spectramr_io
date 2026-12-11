@@ -19,9 +19,22 @@ pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
     Ok(4 * call.shape.iter().product::<usize>())
 }
 
-pub(super) fn run(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) -> Result<Outcome> {
-    let o = bind(&ChemicalShift::SPEC, opts, ChemicalShift::read)?;
-    let (ramp, ff, water) = chemical_setup(&o, ctx)?;
+pub(super) fn run(dev: &Dev, ctx: &Ctx, opts: Opts, io: (u64, u64)) -> Result<Outcome> {
+    run_with(
+        dev,
+        ctx,
+        &bind(&ChemicalShift::SPEC, opts, ChemicalShift::read)?,
+        io,
+    )
+}
+
+pub(super) fn run_with(
+    dev: &Dev,
+    ctx: &Ctx,
+    o: &ChemicalShift,
+    (x, out): (u64, u64),
+) -> Result<Outcome> {
+    let (ramp, ff, water) = chemical_setup(o, ctx)?;
     let Some(a) = ctx.inputs.get("fat_fraction_map") else {
         let m = Factors::Complex(water_fat(&ramp, ff, water));
         return kplan::run(dev, KPlan::Mul(m, Per::Column, Domain::Always), (x, out));

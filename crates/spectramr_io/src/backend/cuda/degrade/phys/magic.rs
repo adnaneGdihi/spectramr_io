@@ -30,8 +30,16 @@ pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
 }
 
 pub(super) fn run(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
-    let o = bind(&MagicAngle::SPEC, opts, MagicAngle::read)?;
-    let (draw, sc) = magic_setup(&o, ctx)?;
+    run_with(
+        dev,
+        ctx,
+        &bind(&MagicAngle::SPEC, opts, MagicAngle::read)?,
+        io,
+    )
+}
+
+pub(super) fn run_with(dev: &Dev, ctx: &Ctx, o: &MagicAngle, io: Io) -> Result<Outcome> {
+    let (draw, sc) = magic_setup(o, ctx)?;
     let [b, _, h, w] = dev.shape;
     let ph = Ph::new(dev)?;
     let ws = ws(dev.shape);

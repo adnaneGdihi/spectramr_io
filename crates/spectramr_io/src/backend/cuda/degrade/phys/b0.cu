@@ -82,10 +82,24 @@ extern "C" __global__ void cc_apply(const void* x, void* out, u32 real, const fl
 }
 
 // bias: f[s, y, x] = exp((scale cx[s, x]) cy[s, y]); tables cx[B w] then cy[B h].
-extern "C" __global__ void bs_field(const float* t, u32 b, u32 h, u32 w, float scale, float* f) {
+extern "C" __global__ void bs_field(const float* t, u32 b, u32 h, u32 w, float scale, float,
+                                    float, float* f) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     u64 hw = (u64)h * w;
     if (i >= (u64)b * hw) return;
     u32 s = (u32)(i / hw), p = (u32)(i % hw);
     f[i] = expf(FM(FM(scale, t[s * w + p % w]), t[b * w + s * h + p / w]));
+}
+
+// The twin's b1 gain sin(alpha clamp(1 + s cx cy, 0.3, 1.7)) / den on the same cosines; the
+// clamp keeps a NaN, as f32::clamp.
+extern "C" __global__ void bs_b1(const float* t, u32 b, u32 h, u32 w, float s, float alpha,
+                                 float den, float* f) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    u64 hw = (u64)h * w;
+    if (i >= (u64)b * hw) return;
+    u32 q = (u32)(i / hw), p = (u32)(i % hw);
+    float v = FA(1.0f, FM(s, FM(t[q * w + p % w], t[b * w + q * h + p / w])));
+    v = v < 0.3f ? 0.3f : (v > 1.7f ? 1.7f : v);
+    f[i] = FD(sinf(FM(alpha, v)), den);
 }

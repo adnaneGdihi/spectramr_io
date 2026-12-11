@@ -210,3 +210,28 @@ def test_device_call_is_deterministic_and_never_syncs(axis, opts, kind, theta, r
     finally:
         torch.cuda.set_sync_debug_mode("default")
     assert torch.equal(a, b)
+
+
+TWIN_FIELDS = [
+    ["b0_distortion"], ["gradient_nonlinearity"], ["magic_angle"], ["b1"], ["b0"],
+    ["chemical_shift"], ["eddy_current"],
+    ["motion", "b0_distortion", "gradient_nonlinearity", "magic_angle", "b1", "b0", "gibbs",
+     "chemical_shift", "eddy_current", "spike_noise", "rf_zipper", "noise", "undersampling",
+     "rf_crosstalk"],
+]  # fmt: skip
+
+
+@GPU
+@pytest.mark.parametrize("dtype", ["complex64", "float32"])
+@pytest.mark.parametrize("theta", [0.0, 0.7])
+@pytest.mark.parametrize("stages", TWIN_FIELDS, ids=lambda s: "+".join(s[:2]) + f"-{len(s)}")
+def test_twin_field_stages_match_host(stages, theta, dtype) -> None:
+    x = _x((2, 3, 40, 36), dtype)
+    ref = np.empty_like(x)
+    nat.degrade_into("twin_native", stages[0], x, ref, theta, SEED, chain=stages[1:] or None)
+    xt = torch.from_numpy(x).cuda()
+    got = gpu.degrade("twin_native", stages[0], xt, theta, SEED, chain=stages[1:]).cpu().numpy()
+    scale = float(np.abs(ref).max())
+    err = float(np.abs(got - ref).max())
+    print(f"twin {stages} th={theta} {dtype}: max abs {err:.3e} rel {err / scale:.3e}")
+    assert err <= 5e-5 * scale

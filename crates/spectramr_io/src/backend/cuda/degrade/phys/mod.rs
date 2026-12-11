@@ -10,6 +10,7 @@
 mod b0;
 mod chem;
 mod contrast;
+pub(super) mod fields;
 mod flow;
 mod geo;
 mod magic;
@@ -89,6 +90,7 @@ static PHYS: Module = Module {
         "ph_fabs",
         "cc_apply",
         "bs_field",
+        "bs_b1",
         "sc_chi",
         "sc_peak",
         "sc_apply",
