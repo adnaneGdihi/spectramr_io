@@ -199,6 +199,11 @@ fn times_in_place<E: Elem>(o: &mut [E], f: &[f32]) {
     o.iter_mut().zip(f).for_each(|(o, &f)| *o = o.scale(f));
 }
 
+/// `o *= f` elementwise, the same compiled loop as [`mul_field_threads`] (so the same bits).
+pub fn scale_by<E: Elem>(o: &mut [E], f: &[f32]) {
+    times_in_place(o, f);
+}
+
 /// `out = x * field` plane by plane (`x = None`: in place). `field` holds `g` planes of `n`
 /// elements and `out` a multiple of `g` planes; consecutive equal runs of `out`'s planes share one
 /// field plane (`g = 1`: one field broadcast over every plane).
@@ -296,11 +301,9 @@ pub fn unary_into<T: Real>(op: Unary, src: &[T], dst: &mut [T]) -> Result<()> {
     unary_threads(op, src, dst, scoped_par::threads()?)
 }
 
-#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+/// complex64 through `cmag`'s SIMD blocks (bitwise `hypotf`), complex128 through scalar `hypot`.
 fn magnitude_chunk<T: Real>(src: &[Complex<T>], dst: &mut [T]) {
-    for (o, z) in dst.iter_mut().zip(src) {
-        *o = T::hypot(z.re, z.im);
-    }
+    T::magnitudes(src, dst)
 }
 
 /// `|z|` as torch's complex `abs` (hypot semantics: overflow-free, `hypot(inf, nan) = inf`).
