@@ -125,7 +125,7 @@ fn gpu_degrade_workspace(
 /// `(source, axis)` at `theta` on the device batch at `x` into `out` (same shape and dtype, not
 /// overlapping), seeded as `degrade_into` seeds it, enqueued on `stream`.
 #[pyfunction]
-#[pyo3(signature = (source, axis, device, stream, x, out, shape, dtype, theta, master_seed, workspace, workspace_bytes, options=None, inputs=None, pool=None, chain=None, status=0))]
+#[pyo3(signature = (source, axis, device, stream, x, out, shape, dtype, theta, master_seed, workspace, workspace_bytes, options=None, inputs=None, pool=None, chain=None, status=0, record=(0, 0, 0)))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_degrade(
     py: Python<'_>,
@@ -146,6 +146,7 @@ fn gpu_degrade(
     pool: Option<&str>,
     chain: Option<Vec<String>>,
     status: u64,
+    record: (u64, i32, i32),
 ) -> PyResult<()> {
     let chain = chain.unwrap_or_default();
     let chain: Vec<&str> = chain.iter().map(String::as_str).collect();
@@ -166,6 +167,7 @@ fn gpu_degrade(
         out,
         workspace: (workspace, workspace_bytes),
         status,
+        record,
     };
     py.detach(|| cuda::apply(&c, real, (device, stream), bufs, &opts, &inputs))
         .map_err(err)

@@ -42,6 +42,7 @@ pub use table::{names, reasons};
 
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
+use crate::backend::cuda::status;
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
 use crate::degrade::{Call, Draws, Inputs, Source, context};
@@ -144,6 +145,8 @@ pub struct Buffers {
     pub workspace: (u64, usize),
     /// `int32 (B,)` for an op with status reasons ([`reasons`]), else 0.
     pub status: u64,
+    /// `gpu_status.reserve`'s record the status folds into (`(0, 0, 0)`: none).
+    pub record: status::Record,
 }
 
 /// Degrade the device batch `x` into `out` on `ordinal`'s `stream`, as [`crate::degrade::apply`] would.
@@ -187,16 +190,36 @@ pub fn apply(
         lay,
         status: buffers.status,
     };
+    run(&dev, &ctx, call, body, real, opts, &buffers)?;
+    status::fold(
+        (ordinal, stream),
+        buffers.status,
+        call.shape[0],
+        buffers.record,
+    )
+}
+
+/// `body` on the call's buffers, through the lift and `|y|` of a real input where it needs them.
+fn run(
+    dev: &Dev,
+    ctx: &crate::degrade::Ctx,
+    call: &Call,
+    body: Body,
+    real: bool,
+    opts: &[(String, Meta)],
+    buffers: &Buffers,
+) -> Result<()> {
+    let lay = dev.lay;
     let n = dev.elems();
     match body {
-        Body::Native(f) => return f(&dev, &ctx, opts, real, (buffers.x, buffers.out)),
+        Body::Native(f) => return f(dev, ctx, opts, real, (buffers.x, buffers.out)),
         Body::Phys(f) => {
             let io = phys::Io {
                 x: buffers.x,
                 out: buffers.out,
                 real,
             };
-            if f(&dev, &ctx, opts, io)? == Outcome::Identity {
+            if f(dev, ctx, opts, io)? == Outcome::Identity {
                 dev.l
                     .copy(buffers.out, buffers.x, n * if real { 4 } else { 8 })?;
             }
@@ -206,18 +229,18 @@ pub fn apply(
     }
     let (xc, oc) = if real {
         let (a, b) = (dev.at(lay.lift), dev.at(lay.lift_out));
-        lift(&dev, buffers.x, a)?;
+        lift(dev, buffers.x, a)?;
         (a, b)
     } else {
         (buffers.x, buffers.out)
     };
     let outcome = match body {
-        Body::Complex(f) => f(&dev, &ctx, opts, (xc, oc))?,
+        Body::Complex(f) => f(dev, ctx, opts, (xc, oc))?,
         Body::Twin(f) => {
             let stages: Vec<&str> = std::iter::once(call.name)
                 .chain(call.chain.iter().copied())
                 .collect();
-            f(&dev, &ctx, &stages, opts, (xc, oc))?
+            f(dev, ctx, &stages, opts, (xc, oc))?
         }
         Body::Native(_) | Body::Phys(_) => {
             return Err(Error::Value(
@@ -229,8 +252,8 @@ pub fn apply(
     match (outcome, real) {
         (Outcome::Identity, _) => dev.l.copy(buffers.out, buffers.x, bytes)?,
         (Outcome::Unchanged, false) => dev.l.copy(buffers.out, buffers.x, bytes)?,
-        (Outcome::Unchanged, true) => abs(&dev, xc, buffers.out)?,
-        (Outcome::Written, true) => abs(&dev, oc, buffers.out)?,
+        (Outcome::Unchanged, true) => abs(dev, xc, buffers.out)?,
+        (Outcome::Written, true) => abs(dev, oc, buffers.out)?,
         (Outcome::Written, false) => {}
     }
     Ok(())

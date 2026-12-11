@@ -70,6 +70,16 @@ def test_sense_non_finite_lands_where_the_host_puts_it(axis) -> None:
 
 @GPU
 @pytest.mark.parametrize("axis", OPS)
+def test_sense_subnormal_input_is_not_flushed(axis) -> None:
+    x = _x((2, 4, 32, 32)) * np.float32(2.0**-132)
+    ref, got = _pair(axis, x, {"acceleration": [2, 1]}, _inputs("seeded", x.shape))
+    scale = float(np.abs(ref).max())
+    assert scale > 0
+    assert float(np.abs(got - ref).max()) <= max(2e-5 * scale, 4 * 2.0**-149)
+
+
+@GPU
+@pytest.mark.parametrize("axis", OPS)
 def test_a_singular_solve_raises_as_the_host_does(axis) -> None:
     shape = (2, 4, 32, 32)
     x, inp = _x(shape), _inputs("mapsB", shape)

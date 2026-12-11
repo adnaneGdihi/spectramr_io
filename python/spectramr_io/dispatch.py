@@ -67,7 +67,8 @@ def device_type(batch: Mapping[str, Any]) -> str:
     """The one device type of the batch's tensors; mixed devices raise."""
     import torch
 
-    types = {v.device.type for v in batch.values() if isinstance(v, torch.Tensor)}
+    meta = ("file_id", "slice_index")  # host-side per-item values, read without a sync
+    types = {v.device.type for k, v in batch.items() if isinstance(v, torch.Tensor) and k not in meta}
     if len(types) > 1:
         raise ValueError(f"the batch mixes devices {sorted(types)}; move it to one first")
     if not types:
