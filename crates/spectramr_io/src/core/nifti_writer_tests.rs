@@ -1,4 +1,5 @@
 use super::*;
+use crate::core::nifti::parse_pair_header;
 
 const AFF: Affine = [
     [0.0, -1.5, 0.0, 10.0],
@@ -89,4 +90,35 @@ fn voxels_go_out_in_fortran_order_and_native_endian() {
     let mut out = Vec::new();
     write(&mut out, &v, true, &spec(DType::U16, &[2], &eye)).unwrap();
     assert_eq!(&out[HEADER_LEN..], &[1, 0, 2, 0]);
+}
+
+#[test]
+fn pair_header_is_the_single_header_with_ni1_magic_and_no_offset() {
+    let s = spec(DType::F32, &[2, 3, 4], &AFF);
+    let single = header(&s).unwrap();
+    let pair = pair_header(&s).unwrap();
+    assert_eq!(&pair[344..348], b"ni1\0");
+    assert_eq!(&pair[108..112], &0.0f32.to_le_bytes());
+    let differ: Vec<usize> = (0..348).filter(|&k| pair[k] != single[k]).collect();
+    assert_eq!(differ, [110, 111, 345]);
+    let r = parse_pair_header(&pair).unwrap();
+    assert_eq!((r.dims.clone(), r.vox_offset), (vec![2, 3, 4], 0));
+}
+
+#[test]
+fn write_pair_splits_header_and_fortran_voxels() {
+    let vals: Vec<u8> = (0..24u8).collect();
+    let view = View::contiguous(&vals, vec![2, 3, 4], 1).unwrap();
+    let (mut hdr, mut img) = (Vec::new(), Vec::new());
+    write_pair(
+        &mut hdr,
+        &mut img,
+        &view,
+        false,
+        &spec(DType::U8, &[2, 3, 4], &AFF),
+    )
+    .unwrap();
+    assert_eq!(hdr.len(), PAIR_HEADER_LEN);
+    assert_eq!(img.len(), 24);
+    assert_eq!(&img[..3], &[0, 12, 4]);
 }

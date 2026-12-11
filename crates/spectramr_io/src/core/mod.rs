@@ -74,6 +74,7 @@ mod names_texts_tests;
 pub mod nifti;
 mod nifti_affine;
 mod nifti_attrs;
+pub mod nifti_bytes;
 mod nifti_complex;
 pub mod nifti_data;
 mod nifti_ext;

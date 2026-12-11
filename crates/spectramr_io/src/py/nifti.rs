@@ -4,6 +4,7 @@
 use super::alloc::zeros;
 use super::core::convert::swap_in_place;
 use super::core::error::Error;
+use super::core::nifti_bytes;
 use super::core::nifti_data::{self, Input, Opened, Select};
 use super::core::nifti_header;
 use super::core::reader::Reader;
@@ -12,7 +13,7 @@ use super::read::{Record, dict, fill_new, read_out, record, selector, to_py};
 use numpy::PyArrayMethods;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PySlice, PyTuple};
+use pyo3::types::{PyByteArray, PyBytes, PyDict, PyMemoryView, PySlice, PyTuple};
 use std::fs::File;
 use std::path::PathBuf;
 
@@ -82,17 +83,62 @@ fn read_gz<'py>(py: Python<'py>, file: &File, sel: Select) -> PyResult<Option<Re
     Ok(Some((array, meta)))
 }
 
-/// `(array, metadata)` for a `.nii`/`.nii.gz`; `selector` is None, () or `(Ellipsis, k)`.
+/// `src` as bytes when it is a buffer (`bytes`, `bytearray`, `memoryview`), else `None`.
+fn buffer_of<'py>(src: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyBytes>>> {
+    if let Ok(b) = src.cast::<PyBytes>() {
+        return Ok(Some(b.clone()));
+    }
+    if src.is_instance_of::<PyByteArray>() || src.is_instance_of::<PyMemoryView>() {
+        let bytes = src
+            .py()
+            .import("builtins")?
+            .getattr("bytes")?
+            .call1((src,))?;
+        return Ok(Some(bytes.cast_into::<PyBytes>()?));
+    }
+    Ok(None)
+}
+
+/// [`read_nifti`] of an in-memory `.nii` (or gzipped `.nii`) image.
+fn read_buffer<'py>(
+    py: Python<'py>,
+    buf: &Bound<'py, PyBytes>,
+    sel: Select,
+) -> PyResult<Record<'py>> {
+    let data = buf.as_bytes();
+    let (opened, stream) = py
+        .detach(|| nifti_bytes::open_bytes(data, sel))
+        .map_err(err)?;
+    let meta = dict(py, &opened.attrs().map_err(err)?)?;
+    let (array, ()) = fill_new(py, Opened::FORMAT, &opened.layout(), |out| {
+        opened.fill_from(&stream, out)
+    })?;
+    Ok((array, meta))
+}
+
+/// `(array, metadata)` for a `.nii`/`.nii.gz` path, or for an in-memory image (`bytes`,
+/// `bytearray`, `memoryview`; gzip accepted); `selector` is None, () or `(Ellipsis, k)`.
 /// Metadata keys: affine (4x4 float64, nibabel's best affine), spacing, disk_dtype,
 /// scl_slope/scl_inter (header values), scaling_applied, shape_on_disk.
 #[pyfunction]
-#[pyo3(signature = (path, selector=None))]
+#[pyo3(signature = (src, selector=None))]
 fn read_nifti<'py>(
     py: Python<'py>,
-    path: PathBuf,
+    src: &Bound<'py, PyAny>,
     selector: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Record<'py>> {
     let sel = from_selector(&self::selector(selector, None)).map_err(err)?;
+    if let Some(buf) = buffer_of(src)? {
+        return read_buffer(py, &buf, sel);
+    }
+    let path: PathBuf = src.extract().map_err(|_| {
+        PyTypeError::new_err(format!(
+            "src must be a path or a bytes-like buffer, not {}",
+            src.get_type()
+                .name()
+                .map_or_else(|_| "?".into(), |n| n.to_string())
+        ))
+    })?;
     let input = py
         .detach(|| nifti_data::read_input(&path, sel))
         .map_err(err)?;

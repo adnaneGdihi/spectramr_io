@@ -9,7 +9,7 @@ use super::core::gzip_writer::Members;
 use super::core::nifti_writer::{self, Recipe, Spec};
 use super::core::npy_writer;
 use super::core::npz_writer::{self, Member};
-use super::core::publish::{publish, write_err};
+use super::core::publish::{publish, put, write_err};
 use super::core::strided::{View, extent};
 use super::plane::{affine_of, elem_of_descr, err};
 use super::writers::{int_arg, threads_arg};
@@ -188,9 +188,10 @@ fn write_npy(py: Python<'_>, path: PathBuf, array: &Bound<'_, PyAny>) -> PyResul
 }
 
 /// `nib.save(Nifti1Image(array, affine))` (`recipe="image"`) or `encodings.write_nifti`'s header
-/// (`recipe="scanner"`, `vector` for C > 1); `.nii.gz` when `gzip_level`.
+/// (`recipe="scanner"`, `vector` for C > 1); `.nii.gz` when `gzip_level`. `pair=True` writes
+/// nibabel's `Nifti1Pair` (`.hdr` and `.img` beside each other, named by either).
 #[pyfunction]
-#[pyo3(signature = (path, array, affine, *, zooms=None, units=None, recipe="image", vector=false, gzip_level=None, threads=None))]
+#[pyo3(signature = (path, array, affine, *, zooms=None, units=None, recipe="image", vector=false, gzip_level=None, threads=None, pair=false))]
 #[allow(clippy::too_many_arguments)]
 fn write_nifti(
     py: Python<'_>,
@@ -203,6 +204,7 @@ fn write_nifti(
     vector: bool,
     gzip_level: Option<&Bound<'_, PyAny>>,
     threads: Option<&Bound<'_, PyAny>>,
+    pair: bool,
 ) -> PyResult<()> {
     let b = borrow("array", array)?;
     let affine = affine_of(&affine)?;
@@ -227,6 +229,29 @@ fn write_nifti(
         recipe,
     };
     nifti_writer::header(&spec).map_err(err)?;
+    if pair {
+        let (hdr, img) = pair_paths(&path)?;
+        return py
+            .detach(|| {
+                publish(&hdr, |out| {
+                    encoded(out, level, threads, |mut w| {
+                        nifti_writer::pair_header(&spec).and_then(|h| put(&mut w, &h, "header"))
+                    })
+                })?;
+                publish(&img, |out| {
+                    encoded(out, level, threads, |mut w| {
+                        nifti_writer::write_pair(
+                            &mut std::io::sink(),
+                            &mut w,
+                            &b.view,
+                            b.big,
+                            &spec,
+                        )
+                    })
+                })
+            })
+            .map_err(err);
+    }
     py.detach(|| {
         publish(&path, |out| {
             encoded(out, level, threads, |mut w| {
@@ -235,6 +260,24 @@ fn write_nifti(
         })
     })
     .map_err(err)
+}
+
+/// The `.hdr` and `.img` paths of a pair named by either one (`.gz` kept), as nibabel's
+/// `file_map` derives them; any other suffix raises.
+fn pair_paths(path: &std::path::Path) -> PyResult<(PathBuf, PathBuf)> {
+    let name = path.to_string_lossy();
+    let (stem, gz) = name
+        .strip_suffix(".gz")
+        .map_or((&*name, ""), |s| (s, ".gz"));
+    match stem.rsplit_once('.') {
+        Some((root, "hdr" | "img")) => Ok((
+            PathBuf::from(format!("{root}.hdr{gz}")),
+            PathBuf::from(format!("{root}.img{gz}")),
+        )),
+        _ => Err(PyValueError::new_err(format!(
+            "pair=True writes a .hdr/.img pair: path {name:?} must end in .hdr or .img (or .gz of them)"
+        ))),
+    }
 }
 
 /// `numpy.savez_compressed(path, **arrays)` (`compressed=False`: `numpy.savez`); members in

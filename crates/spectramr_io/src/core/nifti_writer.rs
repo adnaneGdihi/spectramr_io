@@ -13,6 +13,9 @@
 //! 32767, zooms of the wrong count or negative. Refused where nibabel writes something odd: a
 //! temporal unit given as the spatial one, and FreeSurfer's (N > 32767, 1, 1) shape hacks.
 //!
+//! `pair_header`/`write_pair` write nibabel's `Nifti1Pair`: a 348-byte `.hdr` (magic `ni1`,
+//! vox_offset 0) and an `.img` of the voxels.
+//!
 //! Peak memory: the 352-byte header + one gather chunk (`publish::BUF`); with gzip, plus
 //! `threads` blocks of `gzip_writer::MIN_BLOCK` in and out.
 
@@ -27,6 +30,7 @@ use super::strided::View;
 use std::io::Write;
 
 pub const HEADER_LEN: usize = 352;
+pub const PAIR_HEADER_LEN: usize = 348;
 const VOX_OFFSET: f32 = 352.0;
 const INTENT_VECTOR: i16 = 1007;
 
@@ -185,8 +189,7 @@ pub fn allclose(a: &Affine, b: &Affine) -> bool {
         .all(|(x, y)| (x - y).abs() <= 1e-8 + 1e-5 * y.abs())
 }
 
-/// Header and voxels to `out`; `big` says the view's elements are big-endian.
-pub fn write(out: &mut impl Write, view: &View, big: bool, s: &Spec) -> Result<()> {
+fn check_view(view: &View, s: &Spec) -> Result<()> {
     if view.shape() != s.shape || view.item() != s.dtype.size() {
         return Err(Error::Value(format!(
             "spec {:?} {} does not describe the view {:?} of {}-byte items",
@@ -196,9 +199,13 @@ pub fn write(out: &mut impl Write, view: &View, big: bool, s: &Spec) -> Result<(
             view.item()
         )));
     }
-    put(out, &header(s)?, "the NIfTI header")?;
+    Ok(())
+}
+
+/// The voxels in Fortran order; `big` says the view's elements are big-endian.
+fn voxels(out: &mut impl Write, view: &View, big: bool, dtype: DType) -> Result<()> {
     let fortran = view.reversed();
-    let unit = s.dtype.swap_unit();
+    let unit = dtype.swap_unit();
     match fortran.as_c_bytes() {
         Some(bytes) if !big || unit == 1 => put(out, bytes, "NIfTI voxels"),
         _ => fortran
@@ -209,6 +216,35 @@ pub fn write(out: &mut impl Write, view: &View, big: bool, s: &Spec) -> Result<(
             })
             .map_err(write_err("NIfTI voxels")),
     }
+}
+
+/// Header and voxels to `out`; `big` says the view's elements are big-endian.
+pub fn write(out: &mut impl Write, view: &View, big: bool, s: &Spec) -> Result<()> {
+    check_view(view, s)?;
+    put(out, &header(s)?, "the NIfTI header")?;
+    voxels(out, view, big, s.dtype)
+}
+
+/// The 348-byte `.hdr` of a `Nifti1Pair`: the single-file header with magic `ni1`, vox_offset 0
+/// and no extension flag.
+pub fn pair_header(s: &Spec) -> Result<[u8; PAIR_HEADER_LEN]> {
+    let mut h = header(s)?;
+    h[MAGIC1..MAGIC1 + 4].copy_from_slice(b"ni1\0");
+    h[NIFTI1.at[3]..NIFTI1.at[3] + 4].copy_from_slice(&0.0f32.to_le_bytes());
+    Ok(h[..PAIR_HEADER_LEN].try_into().expect("352 >= 348"))
+}
+
+/// A `Nifti1Pair`: the header to `hdr`, the voxels alone to `img`.
+pub fn write_pair(
+    hdr: &mut impl Write,
+    img: &mut impl Write,
+    view: &View,
+    big: bool,
+    s: &Spec,
+) -> Result<()> {
+    check_view(view, s)?;
+    put(hdr, &pair_header(s)?, "the NIfTI pair header")?;
+    voxels(img, view, big, s.dtype)
 }
 
 #[cfg(test)]
