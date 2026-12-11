@@ -35,6 +35,7 @@ static PHYS: Module = Module {
     source: concat!(
         include_str!("../../runtime/rng.cu"),
         include_str!("../../runtime/hypot.cu"),
+        include_str!("../../runtime/powpos.cu"),
         include_str!("../../runtime/warp.cu"),
         include_str!("field.cu"),
         include_str!("maps.cu"),

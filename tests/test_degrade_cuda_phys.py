@@ -252,5 +252,9 @@ def test_b0_subnormal_drop_matches_host(dtype) -> None:
     assert sub.sum() > 0, "the case no longer reaches the subnormal range"
     assert np.array_equal(r == 0, g == 0)
     assert np.array_equal(sub, (g != 0) & (np.abs(g) < tiny))
-    # exp's argument reaches ~112, so one ulp of it is ~7e-6 relative on every element.
+    nz = r != 0
+    rel = float((np.abs(g - r)[nz] / np.abs(r[nz])).max())
+    print(f"b0 subnormal {dtype}: {int(sub.sum())} subnormal, max rel {rel:.3e}, "
+          f"bits differ at {int((g.view(np.uint32) != r.view(np.uint32)).sum())}")
+    # Bound per REPIN.md's b0 row (device exp_f32 against glibc expf, then the phase product).
     assert np.all(np.abs(g - r) <= 2e-5 * np.abs(r) + 4 * np.float32(2.0**-149))

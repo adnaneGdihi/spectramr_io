@@ -48,7 +48,7 @@ extern "C" __global__ void b0_apply(const void* x, void* out, u32 real, const fl
     sincosf(FM(3.14159274101257324f, f), &sn, &cs);
     float pk = __uint_as_float(peak[s]);
     float den = (isnan(pk) || pk >= 1e-12f) ? pk : 1e-12f;
-    float d = expf(FM(k, FD(g[(u64)s * hw + p], den)));
+    float d = exp_f32(FM(k, FD(g[(u64)s * hw + p], den)));
     float2 z = real ? make_float2(((const float*)x)[i], 0.0f) : ((const float2*)x)[i];
     float2 y = make_float2(FS(FM(z.x, cs), FM(z.y, sn)), FA(FM(z.x, sn), FM(z.y, cs)));
     y = pmul_real(y, d);
@@ -88,7 +88,7 @@ extern "C" __global__ void bs_field(const float* t, u32 b, u32 h, u32 w, float s
     u64 hw = (u64)h * w;
     if (i >= (u64)b * hw) return;
     u32 s = (u32)(i / hw), p = (u32)(i % hw);
-    f[i] = expf(FM(FM(scale, t[s * w + p % w]), t[b * w + s * h + p / w]));
+    f[i] = exp_f32(FM(FM(scale, t[s * w + p % w]), t[b * w + s * h + p / w]));
 }
 
 // The twin's b1 gain sin(alpha clamp(1 + s cx cy, 0.3, 1.7)) / den on the same cosines; the
