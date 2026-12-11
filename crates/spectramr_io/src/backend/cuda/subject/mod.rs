@@ -11,6 +11,7 @@
 mod acquired;
 mod crop_pad;
 mod rep;
+mod scale;
 
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::backend::cuda::transforms as single;
@@ -24,7 +25,8 @@ static MODULE: Module = Module {
         include_str!("../runtime/rng.cu"),
         include_str!("acquired.cu"),
         include_str!("rep.cu"),
-        include_str!("crop_pad.cu")
+        include_str!("crop_pad.cu"),
+        include_str!("scale.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -40,6 +42,8 @@ static MODULE: Module = Module {
         "cp_gather2",
         "cp_gather4",
         "cp_gather8",
+        "cp_gather16",
+        "fs_scale",
         "cp_xinit",
         "cp_x1_u1",
         "cp_x2_u1",
@@ -84,13 +88,15 @@ type Bytes = fn(&Plan, &Call) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 6] = [
+const OPS: [(&str, Bytes, Run); 8] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
     ("Crop", crop_pad::bytes, crop_pad::run),
     ("Pad", crop_pad::bytes, crop_pad::run),
     ("CropOrPad", crop_pad::bytes, crop_pad::run),
+    ("CentredFit", crop_pad::bytes, crop_pad::run),
+    ("FixedScale", scale::bytes, scale::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its

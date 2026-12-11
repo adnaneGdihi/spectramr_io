@@ -4,7 +4,7 @@
 //! every selected image; the maps and fills depend on shapes, options and stream keys only.
 //!
 //! Tables: per item `ox + oy + oz` int32 source indices (negative: fill), then per key and item
-//! 8 bytes of fill. Params: `[ox, oy, oz, stat]`, `stat` 1/2 for a maximum/minimum fill the
+//! 16 bytes of fill. Params: `[ox, oy, oz, stat]`, `stat` 1/2 for a maximum/minimum fill the
 //! body takes on the device, as the host does, from the first NaN or first extreme element.
 
 use super::super::super::core::dtype::DType;
@@ -181,6 +181,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
         _ => 0.0,
     };
     let mut tables: Vec<u8> = maps.iter().flat_map(|v| v.to_ne_bytes()).collect();
+    tables.resize(tables.len().div_ceil(16) * 16, 0);
     let mut outputs = Vec::new();
     for (k, t) in &keys {
         if stat != 0.0 && stat_tag(t.dtype).is_none() {
@@ -198,7 +199,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
             )));
         }
         let n = t.dtype.size();
-        if !matches!(n, 1 | 2 | 4 | 8) {
+        if !matches!(n, 1 | 2 | 4 | 8 | 16) {
             return Err(Error::Unsupported(format!(
                 "{}: {k} of {:?} has no device gather",
                 call.name, t.dtype
@@ -209,7 +210,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
         } else {
             vec![0; n]
         };
-        f.resize(8, 0);
+        f.resize(16, 0);
         for _ in 0..d[0] {
             tables.extend_from_slice(&f);
         }

@@ -24,9 +24,9 @@ use super::super::super::sample::subject::Subject;
 use super::{Stage, StageCtx, StageSpec, put};
 
 pub struct FixedScale {
-    keys: Vec<String>,
-    divisor: f64,
-    plan: PrecisionPlan,
+    pub(crate) keys: Vec<String>,
+    pub(crate) divisor: f64,
+    pub(crate) plan: PrecisionPlan,
 }
 
 impl StageSpec for FixedScale {

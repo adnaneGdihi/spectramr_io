@@ -1,31 +1,40 @@
-// Crop / Pad / CropOrPad: one gather per channel row through per-item axis maps (negative:
-// the item's fill). grid (output voxel blocks, items * channels).
+// Crop / Pad / CropOrPad / CentredFit: one gather through per-item maps of the three spatial
+// axes and, when cmap is set, of the channel axis (negative: the item's fill, 16 bytes each).
+// grid (output voxel blocks, items * output channels).
 template <typename T>
-__device__ void cp_gather(const T* x, T* out, const int* maps, const T* fill, unsigned c,
-                          unsigned nx, unsigned ny, unsigned nz, unsigned ox, unsigned oy,
-                          unsigned oz) {
+__device__ void cp_gather(const T* x, T* out, const int* maps, const int* cmap, const T* fill,
+                          unsigned c,
+                          unsigned nx, unsigned ny, unsigned nz, unsigned oc, unsigned ox,
+                          unsigned oy, unsigned oz) {
     unsigned v = blockIdx.x * blockDim.x + threadIdx.x, ovox = ox * oy * oz;
     if (v >= ovox) return;
-    unsigned row = blockIdx.y, item = row / c;
+    unsigned row = blockIdx.y, item = row / oc, co = row - item * oc;
     unsigned iz = v % oz, t = v / oz, iy = t % oy, ix = t / oy;
     const int* m = maps + (unsigned long long)item * (ox + oy + oz);
-    int sx = m[ix], sy = m[ox + iy], sz = m[ox + oy + iz];
+    int sc = cmap ? cmap[row] : (int)co, sx = m[ix], sy = m[ox + iy], sz = m[ox + oy + iz];
     T val;
-    if (sx < 0 || sy < 0 || sz < 0) val = *(const T*)((const char*)fill + 8ull * item);
-    else val = x[(unsigned long long)row * nx * ny * nz + ((unsigned long long)sx * ny + sy) * nz + sz];
+    if (sc < 0 || sx < 0 || sy < 0 || sz < 0) {
+        val = *(const T*)((const char*)fill + 16ull * item);
+    } else {
+        unsigned long long src = (unsigned long long)item * c + sc;
+        val = x[(src * nx + sx) * ny * nz + (unsigned long long)sy * nz + sz];
+    }
     out[(unsigned long long)row * ovox + v] = val;
 }
 
 #define CP_GATHER(N, T)                                                                         \
-    extern "C" __global__ void cp_gather##N(const T* x, T* out, const int* maps, const T* fill, \
-                                            unsigned c, unsigned nx, unsigned ny, unsigned nz,  \
-                                            unsigned ox, unsigned oy, unsigned oz) {            \
-        cp_gather<T>(x, out, maps, fill, c, nx, ny, nz, ox, oy, oz);                             \
+    extern "C" __global__ void cp_gather##N(const T* x, T* out, const int* maps,               \
+                                            const int* cmap, const T* fill, unsigned c,         \
+                                            unsigned nx, unsigned ny, unsigned nz,  \
+                                            unsigned oc, unsigned ox, unsigned oy,              \
+                                            unsigned oz) {                                      \
+        cp_gather<T>(x, out, maps, cmap, fill, c, nx, ny, nz, oc, ox, oy, oz);                         \
     }
 CP_GATHER(1, unsigned char)
 CP_GATHER(2, unsigned short)
 CP_GATHER(4, unsigned int)
 CP_GATHER(8, unsigned long long)
+CP_GATHER(16, ulonglong2)
 
 // The maximum (stat 1) / minimum (2) fill of each item under the host's extremum rule: the
 // first NaN wins, otherwise the first element equal to the extreme (so -0 and +0 tie by
@@ -113,7 +122,7 @@ __device__ void cp_xfill(const U* x, u64x per, const u64x* st, unsigned b, unsig
     if (k >= b) return;
     const u64x* t = st + 3 * k;
     u64x i = t[1] != CP_NONE ? t[1] : t[2];
-    *(U*)(fill + 8ull * k) = x[(u64x)k * per + i];
+    *(U*)(fill + 16ull * k) = x[(u64x)k * per + i];
 }
 
 #define CP_STAT(TAG, U, FL, SG)                                                                  \
