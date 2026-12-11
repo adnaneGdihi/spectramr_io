@@ -89,7 +89,8 @@ fn local_intermittent(o: &LocalIntermittent, ctx: &Ctx, buf: &mut [C32]) -> Resu
         .map(|ky| usize::from(ky >= start && ky < start + n_block))
         .collect();
     // Each sample's grid is built when its moved pose is rendered.
-    pose_lines_by(ctx, buf, &lines, Space::Hybrid, |s, p, src, dst| {
+    let space = Space::hybrid_if_finite(buf);
+    pose_lines_by(ctx, buf, &lines, space, |s, p, src, dst| {
         if p == 0 {
             return Ok(false);
         }
@@ -107,6 +108,6 @@ fn local_intermittent(o: &LocalIntermittent, ctx: &Ctx, buf: &mut [C32]) -> Resu
         warp_slab(&g, [c, h, w], src, dst, Padding::Border, ctx.threads)?;
         Ok(true)
     })?;
-    fftc(buf, h, w, &[1], Dir::Inverse, ctx.threads)?;
+    fftc(buf, h, w, space.axes(), Dir::Inverse, ctx.threads)?;
     Ok(Applied::Done)
 }

@@ -151,7 +151,8 @@ fn gradient_scaling_drift(o: &GradientScalingDrift, ctx: &Ctx, buf: &mut [C32]) 
             Ok([sign(us[1]), sign(us[2])])
         })
         .collect::<Result<_>>()?;
-    pose_lines_by(ctx, buf, &lines, Space::Hybrid, |s, p, src, dst| {
+    let space = Space::hybrid_if_finite(buf);
+    pose_lines_by(ctx, buf, &lines, space, |s, p, src, dst| {
         let tau = if n > 1 {
             p as f64 / (n - 1) as f64
         } else {
@@ -163,6 +164,6 @@ fn gradient_scaling_drift(o: &GradientScalingDrift, ctx: &Ctx, buf: &mut [C32]) 
         warp_slab(&g, [c, h, w], src, dst, Padding::Zeros, ctx.threads)?;
         Ok(true)
     })?;
-    fftc(buf, h, w, &[1], Dir::Inverse, ctx.threads)?;
+    fftc(buf, h, w, space.axes(), Dir::Inverse, ctx.threads)?;
     Ok(Applied::Done)
 }
