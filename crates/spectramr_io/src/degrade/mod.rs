@@ -75,6 +75,8 @@ mod tests_op;
 #[cfg(test)]
 mod tests_ops;
 #[cfg(test)]
+mod tests_poly2;
+#[cfg(test)]
 mod tests_pool;
 #[cfg(test)]
 mod tests_sense;
