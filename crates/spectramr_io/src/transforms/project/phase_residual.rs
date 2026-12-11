@@ -61,7 +61,7 @@ fn complex_of(x: &Array<'_>, key: &str) -> Result<(Vec<f64>, Vec<f64>, usize, DT
                 DType::F32 => x.view::<f32>()?.iter().map(|&v| f64::from(v)).collect(),
                 _ => x.view::<f64>()?.to_vec(),
             };
-            if c % 2 == 0 {
+            if c.is_multiple_of(2) {
                 let h = c / 2 * n;
                 (v[..h].to_vec(), v[h..].to_vec(), c / 2, d)
             } else {

@@ -252,7 +252,7 @@ pub fn target(call: &Call) -> Result<Plan> {
         let x = input(call, p)?;
         let shape = |lead: Vec<usize>| [vec![bn], lead, vec![h, w]].concat();
         let mut combos: Vec<(usize, (usize, usize, usize), Items)> = Vec::new();
-        let mut out = |name: String, sh: Vec<usize>, plan: &mut Plan| {
+        let out = |name: String, sh: Vec<usize>, plan: &mut Plan| {
             plan.outputs.push(Output {
                 key: name,
                 shape: sh,

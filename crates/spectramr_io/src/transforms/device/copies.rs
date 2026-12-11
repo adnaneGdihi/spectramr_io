@@ -215,7 +215,8 @@ mod tests {
             dof: 0,
             tab: None,
         };
-        let (d, rest) = decode(&encode(std::slice::from_ref(&c))).unwrap();
+        let enc = encode(std::slice::from_ref(&c));
+        let (d, rest) = decode(&enc).unwrap();
         assert_eq!((d, rest.len()), (vec![c.clone()], 0));
         let (n, ss, ds) = canonical(&c).unwrap();
         assert_eq!((n, ss[5], ds[5]), ([1, 1, 1, 1, 1, 24], 1, 1));

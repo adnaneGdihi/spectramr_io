@@ -155,8 +155,11 @@ impl<'a> Builder<'a> {
     }
 }
 
+/// The offset table and the `(output, bytes)` uploads.
+type Parts<'a> = (&'a [u8], Vec<(usize, &'a [u8])>);
+
 /// The offset table and the uploads `(output index, bytes)` of a `Builder`'s tables.
-pub fn table_parts(t: &[u8]) -> Result<(&[u8], Vec<(usize, &[u8])>)> {
+pub fn table_parts(t: &[u8]) -> Result<Parts<'_>> {
     let bad = || Error::Value("malformed copy tables".into());
     let word = |at: usize| -> Result<usize> {
         let b: [u8; 8] = t
@@ -290,7 +293,7 @@ pub fn contrast_views(call: &Call) -> Result<Plan> {
     let [_, n, h, w, 1] = <[usize; 5]>::try_from(t.shape.as_slice()).unwrap_or([0; 5]) else {
         return Err(Error::Value(format!(
             "ContrastViews: {key:?} is {:?}, not (N, H, W, 1)",
-            &t.shape.get(1..).unwrap_or_default()
+            t.shape.get(1..).unwrap_or_default()
         )));
     };
     let chan = |m: &Meta| match m {

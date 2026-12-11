@@ -81,8 +81,10 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
     let (tag, sz) = if f64_ { ("d", 16) } else { ("f", 8) };
     // Rotations are computed only when some term is aligned (an odd term code).
     let rotate = p.tables[t..s]
-        .chunks_exact(4)
-        .map(|w| i32::from_ne_bytes([w[0], w[1], w[2], w[3]]))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|w| i32::from_ne_bytes(*w))
         .any(|v| v >= 0 && v & 1 == 1);
     let mut rot = dev.at(aligned(len));
     for g in &gs {
