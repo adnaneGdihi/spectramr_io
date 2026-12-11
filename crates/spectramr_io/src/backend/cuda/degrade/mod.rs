@@ -30,6 +30,7 @@ mod offres;
 mod ops;
 mod phys;
 mod sense;
+mod sense_solve;
 mod table;
 mod twin;
 

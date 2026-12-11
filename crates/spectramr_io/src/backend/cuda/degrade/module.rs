@@ -83,10 +83,12 @@ pub(super) static MODULE: Module = Module {
         "sn_maps",
         "sn_rss",
         "sn_gfactor",
+        "sn_gfactor_g",
         "sn_noise",
         "sn_field",
         "sn_peak",
         "sn_unfold",
+        "sn_unfold_g",
         "sn_piadd",
     ],
 };

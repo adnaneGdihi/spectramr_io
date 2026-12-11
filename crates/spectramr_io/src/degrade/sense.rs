@@ -39,6 +39,12 @@ super::op::opts!(Complex GfactorNoise = "gfactor_noise" by gfactor_noise {
     sigma_max: (f64, String) = opt_shown(0.1),
 });
 
+/// `R_pe` of a call's `acceleration`, for sizing a device workspace before the checks run.
+#[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+pub(crate) fn rate(given: &Option<Meta>, name: &str) -> Result<usize> {
+    acceleration(given, name).map(|r| r.0)
+}
+
 /// The `csm` draw per sample, `coils * 8`, refused by name when that draw or the `(C, H, W)` maps
 /// cannot be sized: `n_coils` is the caller's, unbounded.
 pub(super) fn csm_len(name: &str, coils: usize, (h, w): (usize, usize)) -> Result<usize> {

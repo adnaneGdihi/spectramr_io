@@ -50,18 +50,14 @@ extern "C" __global__ void sn_peak(const float* field, float* top, u32 hw) {
 
 // dm[s, y, x] = m' - m for every member y of the set (y0, x): m unfolds the aliased coil values
 // with E = S, m' with E' = S (1 + amp field / top).
-extern "C" __global__ void sn_unfold(const void* maps, u32 dbl, u32 mb, const double* psi,
-                                     const float* field, const float* top, const float2* x,
-                                     float2* dm, int* status, u32 nb, u32 c, u32 h, u32 w, u32 r,
-                                     u32 sets, float amp) {
-    u64 t = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    if (t >= (u64)nb * sets * w) return;
+__device__ void sn_unfold_body(const void* maps, u32 dbl, u32 mb, const double* psi,
+                               const float* field, const float* top, const float2* x, float2* dm,
+                               int* status, u32 c, u32 h, u32 w, u32 r, u32 sets, float amp, u64 t,
+                               dc* e, dc* ep, dc* tt, dc* y, dc* u, dc* a, dc* ld, dc* wk, dc* ai,
+                               dc* rhs, dc* m, dc* mp) {
     u32 xi = (u32)(t % w), y0 = (u32)((t / w) % sets);
     u64 s = t / ((u64)sets * w), hw = (u64)h * w;
-    dc e[SN_MAXC * SN_MAXR], ep[SN_MAXC * SN_MAXR], tt[SN_MAXC * SN_MAXR], y[SN_MAXC], u[SN_MAXC];
     u64 sm = mb ? s : 0;
-    dc a[SN_MAXR * SN_MAXR], ld[SN_MAXR * SN_MAXR], wk[SN_MAXR * SN_MAXR], ai[SN_MAXR * SN_MAXR];
-    dc rhs[SN_MAXR], m[SN_MAXR], mp[SN_MAXR];
     for (u32 k = 0; k < c; ++k) {
         u64 plane = (s * c + k) * hw, mplane = (sm * c + k) * hw;
         float tp = top[s * c + k];
@@ -102,6 +98,36 @@ extern "C" __global__ void sn_unfold(const void* maps, u32 dbl, u32 mb, const do
         dc d = dc_sub(mp[j], m[j]);
         dm[s * hw + (u64)yy * w + xi] = make_float2(__double2float_rn(d.re), __double2float_rn(d.im));
     }
+}
+
+extern "C" __global__ void sn_unfold(const void* maps, u32 dbl, u32 mb, const double* psi,
+                                     const float* field, const float* top, const float2* x,
+                                     float2* dm, int* status, u32 nb, u32 c, u32 h, u32 w, u32 r,
+                                     u32 sets, float amp) {
+    u64 t = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (t >= (u64)nb * sets * w) return;
+    dc e[SN_MAXC * SN_MAXR], ep[SN_MAXC * SN_MAXR], tt[SN_MAXC * SN_MAXR], y[SN_MAXC], u[SN_MAXC];
+    dc a[SN_MAXR * SN_MAXR], ld[SN_MAXR * SN_MAXR], wk[SN_MAXR * SN_MAXR], ai[SN_MAXR * SN_MAXR];
+    dc rhs[SN_MAXR], m[SN_MAXR], mp[SN_MAXR];
+    sn_unfold_body(maps, dbl, mb, psi, field, top, x, dm, status, c, h, w, r, sets, amp, t, e, ep,
+                   tt, y, u, a, ld, wk, ai, rhs, m, mp);
+}
+
+// Any C and R: sets t0 .. t0 + tn, each thread's arrays in `scr` (3CR + 2C + 4R^2 + 3R).
+extern "C" __global__ void sn_unfold_g(const void* maps, u32 dbl, u32 mb, const double* psi,
+                                       const float* field, const float* top, const float2* x,
+                                       float2* dm, int* status, u32 nb, u32 c, u32 h, u32 w, u32 r,
+                                       u32 sets, float amp, dc* scr, u64 t0, u64 tn) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= tn) return;
+    u64 cr = (u64)c * r, rr = (u64)r * r;
+    dc* e = scr + i * (3 * cr + 2 * (u64)c + 4 * rr + 3 * (u64)r);
+    dc* y = e + 3 * cr;
+    dc* q = y + 2 * (u64)c;
+    dc* v = q + 4 * rr;
+    sn_unfold_body(maps, dbl, mb, psi, field, top, x, dm, status, c, h, w, r, sets, amp, t0 + i, e,
+                   e + cr, e + 2 * cr, y, y + c, q, q + rr, q + 2 * rr, q + 3 * rr, v, v + r,
+                   v + 2 * r);
 }
 
 // out = x + to32(S_c) dm per coil (complex64 product, parts added).
