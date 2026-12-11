@@ -116,7 +116,7 @@ fn pose_lines(
 /// gathered lines (`Space::KSpace`) or not at all (`Space::Hybrid`), since a pose contributes whole
 /// lines. Non-finite input takes the full transform per pose, which is the owner's NaN spread, and
 /// asks for `Space::KSpace`.
-pub(super) fn pose_lines_by(
+pub(crate) fn pose_lines_by(
     ctx: &Ctx,
     buf: &mut [C32],
     lines: &[usize],
@@ -165,14 +165,7 @@ pub(super) fn pose_lines_by(
 /// `align_corners=False` (base `linspace(-1, 1, n) (n - 1) / n`): `[h, w, 2]` `(x, y)` in float32.
 /// torch sums its `bmm`'s three products in its own order, so a point may differ by a grid ulp.
 pub fn rotation_grid(h: usize, w: usize, c: f32, s: f32) -> Vec<f32> {
-    let base = |n: usize| -> Vec<f32> {
-        let (m, q) = ((n - 1) as f32, n as f32);
-        linspace_f32(-1.0, 1.0, n)
-            .iter()
-            .map(|&v| v * m / q)
-            .collect()
-    };
-    let (bx, by) = (base(w), base(h));
+    let (bx, by) = (affine_base(w), affine_base(h));
     let mut g = Vec::with_capacity(2 * h * w);
     for &y in &by {
         for &x in &bx {
@@ -182,33 +175,87 @@ pub fn rotation_grid(h: usize, w: usize, c: f32, s: f32) -> Vec<f32> {
     g
 }
 
+/// `affine_grid`'s base axis with `align_corners=False`: `linspace(-1, 1, n) (n - 1) / n`.
+pub(crate) fn affine_base(n: usize) -> Vec<f32> {
+    let (m, q) = ((n - 1) as f32, n as f32);
+    linspace_f32(-1.0, 1.0, n)
+        .iter()
+        .map(|&v| v * m / q)
+        .collect()
+}
+
 fn rigid(o: &RigidMotion, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     rigid_scaled(o, ctx, buf, 0.1)
 }
 
-/// D6 with `max_rotation` defaulting to `rotation_scale θ`.
-pub(super) fn rigid_scaled(
+/// D6's draws and severities: `d = 2 u - 1` (`per = 2 H + P` per sample: `dx`, `dy` per line,
+/// one angle per pose), the translation and rotation scales, and the pose of each line.
+pub(crate) struct RigidPlan {
+    pub d: Vec<f32>,
+    pub per: usize,
+    pub mt: f32,
+    pub mr: f32,
+    /// `max_rotation > 0` (NaN included), decided in float64 as the owner does.
+    pub rotate: bool,
+    pub lines: Vec<usize>,
+}
+
+/// D6's plan with `max_rotation` defaulting to `rotation_scale θ`; `None` when there is neither
+/// translation nor rotation (the draws are taken either way).
+pub(crate) fn rigid_plan(
     o: &RigidMotion,
     ctx: &Ctx,
-    buf: &mut [C32],
     rotation_scale: f64,
-) -> Result<Applied> {
+) -> Result<Option<RigidPlan>> {
     let over = ("max_translation", o.max_translation);
     let endpoint = ("max_translation_px", o.max_translation_px);
     let (given, px) = endpoint_override("rigid_motion", over, endpoint, 10.0)?;
     let mt = given.unwrap_or(ctx.theta * px) as f32;
     let mr = o.max_rotation.unwrap_or(ctx.theta * rotation_scale);
-    let [b, _, h, w] = ctx.shape;
+    let [b, _, h, _] = ctx.shape;
     let np = h.min(8);
     let per = 2 * h + np;
     let u = ctx.draw("rand", Kind::Uniform, b, per)?;
     if mt == 0.0 && mr <= 0.0 {
-        return Ok(Applied::Done);
+        return Ok(None);
     }
     let mut d = Vec::with_capacity(b * per);
     for s in 0..b {
         d.extend(u.sample(s)?.iter().map(|&v| v * 2.0 - 1.0));
     }
+    let to_pose = linspace_f32(0.0, (np as f64 - 1e-6) as f32, h);
+    let lines = to_pose.iter().map(|&v| v as usize).collect();
+    let rotate = mr > 0.0 || mr.is_nan();
+    let mr = mr as f32;
+    Ok(Some(RigidPlan {
+        d,
+        per,
+        mt,
+        mr,
+        rotate,
+        lines,
+    }))
+}
+
+/// D6 with `max_rotation` defaulting to `rotation_scale θ`.
+pub(crate) fn rigid_scaled(
+    o: &RigidMotion,
+    ctx: &Ctx,
+    buf: &mut [C32],
+    rotation_scale: f64,
+) -> Result<Applied> {
+    let Some(RigidPlan {
+        d,
+        per,
+        mt,
+        mr,
+        rotate,
+        lines,
+    }) = rigid_plan(o, ctx, rotation_scale)?
+    else {
+        return Ok(Applied::Done);
+    };
+    let [b, _, h, w] = ctx.shape;
     let (kx, ky) = (centred_freqs(w), centred_freqs(h));
     let cst = (-std::f64::consts::TAU) as f32;
     let phase = ramp(
@@ -221,12 +268,9 @@ pub(super) fn rigid_scaled(
         },
         ctx.threads,
     )?;
-    if mr <= 0.0 {
+    if !rotate {
         fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
     } else {
-        let mr = mr as f32;
-        let to_pose = linspace_f32(0.0, (np as f64 - 1e-6) as f32, h);
-        let lines: Vec<usize> = to_pose.iter().map(|&v| v as usize).collect();
         pose_lines(
             ctx,
             buf,

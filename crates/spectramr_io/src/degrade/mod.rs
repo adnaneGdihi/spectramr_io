@@ -17,13 +17,14 @@
 mod blur;
 mod burst;
 mod chemical;
-mod coils;
+pub(crate) mod coils;
 mod covariance;
-mod cs;
+pub(crate) mod cs;
 mod dipole;
 mod domain;
-mod draws;
+pub(crate) mod draws;
 mod drift;
+pub(crate) mod factor;
 mod fat_water;
 mod field_contrast;
 mod field_maps;
@@ -34,19 +35,19 @@ mod fold;
 mod geometric;
 mod geowarp;
 mod gradwarp;
-mod grid;
+pub(crate) mod grid;
 pub mod inputs;
 mod interference;
-mod kspace;
+pub(crate) mod kspace;
 mod level;
 mod lines;
 mod magic;
 mod metal;
 mod motion;
 mod noise;
-mod offres;
+pub(crate) mod offres;
 mod offres_setup;
-mod op;
+pub(crate) mod op;
 mod op_macros;
 mod op_read;
 mod phase;
@@ -86,8 +87,8 @@ mod twin_levels;
 mod twin_plan;
 mod twin_stage;
 mod undersample;
-mod warp;
-mod windows;
+pub(crate) mod warp;
+pub(crate) mod windows;
 
 pub use field_contrast::Ernst;
 pub use interference::{add_tones, tone_table};
@@ -249,8 +250,31 @@ pub fn apply(
     draws: &Draws,
     inputs: &Inputs,
 ) -> Result<()> {
-    let op = table::lookup(call.source, call.name)?;
+    table::lookup(call.source, call.name)?;
     check_io(call.shape, &x, &out)?;
+    let (op, ctx) = context(call, opts, draws, inputs)?;
+    match op.kernel {
+        table::Kernel::Bound(b) => b.apply(&ctx, opts, x, out),
+        table::Kernel::Twin => {
+            let stages: Vec<&str> = std::iter::once(call.name)
+                .chain(call.chain.iter().copied())
+                .collect();
+            let lv = op::bind(&twin_kwargs::SPEC, opts, twin_levels::Levels::read)?;
+            domain::run_gather(&ctx, |c, x, o| twin::chain(c, &lv, &stages, x, o), x, out)
+        }
+    }?;
+    draws.check_used()
+}
+
+/// Every check [`apply`] makes after the data's (name, options, requirements, pool, draws,
+/// inputs, θ) and the call's draw scope: what a kernel on any device runs under.
+pub(crate) fn context<'a>(
+    call: &Call,
+    opts: &[(String, Meta)],
+    draws: &'a Draws,
+    inputs: &'a Inputs,
+) -> Result<(table::Op, Ctx<'a>)> {
+    let op = table::lookup(call.source, call.name)?;
     // A map or array value is refused where options enter (`degrade_spec::opts_of`, the
     // binding's `opt_of`); only `acceleration` may be a list.
     if let Some((k, _)) = opts
@@ -336,15 +360,5 @@ pub fn apply(
         draws,
         inputs,
     };
-    match op.kernel {
-        table::Kernel::Bound(b) => b.apply(&ctx, opts, x, out),
-        table::Kernel::Twin => {
-            let stages: Vec<&str> = std::iter::once(call.name)
-                .chain(call.chain.iter().copied())
-                .collect();
-            let lv = op::bind(&twin_kwargs::SPEC, opts, twin_levels::Levels::read)?;
-            domain::run_gather(&ctx, |c, x, o| twin::chain(c, &lv, &stages, x, o), x, out)
-        }
-    }?;
-    draws.check_used()
+    Ok((op, ctx))
 }

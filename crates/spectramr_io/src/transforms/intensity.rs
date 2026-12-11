@@ -100,6 +100,46 @@ pub fn add_noise<T: Real>(
     })
 }
 
+/// The per-term axis factors of `BiasField.generate_bias_field` over `(X, Y, Z)`: for each
+/// monomial in the owner's order, `(c x^i, y^j, z^k)` on the normalised axis coordinates.
+pub type BiasTerm = [Vec<f64>; 3];
+
+pub fn bias_terms(
+    spatial: [usize; 3],
+    order: usize,
+    coefficients: &[f64],
+) -> Result<Vec<BiasTerm>> {
+    let terms = (0..=order)
+        .map(|x| (0..=order - x).map(|y| order - x - y + 1).sum::<usize>())
+        .sum::<usize>();
+    same(coefficients.len(), terms, "coefficients for the order")?;
+    let axes = spatial.map(|n| {
+        let half = n as f64 / 2.0;
+        let mut r: Vec<f64> = (0..n).map(|i| -half + i as f64 + 0.5).collect();
+        let max = r.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        if max > 0.0 {
+            r.iter_mut().for_each(|v| *v /= max);
+        }
+        r
+    });
+    let mut out = Vec::with_capacity(terms);
+    let mut i = 0;
+    for xo in 0..=order {
+        for yo in 0..=order - xo {
+            for zo in 0..=order - xo - yo {
+                let c = coefficients[i];
+                out.push([
+                    axes[0].iter().map(|&v| c * npow(v, xo as f64)).collect(),
+                    axes[1].iter().map(|&v| npow(v, yo as f64)).collect(),
+                    axes[2].iter().map(|&v| npow(v, zo as f64)).collect(),
+                ]);
+                i += 1;
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The multiplicative field of `BiasField.generate_bias_field` over `(X, Y, Z)`, as float32.
 pub fn bias_field(
     spatial: [usize; 3],
@@ -120,49 +160,8 @@ pub fn bias_field_threads(
     invert: bool,
     threads: usize,
 ) -> Result<Vec<f32>> {
-    let terms = (0..=order)
-        .map(|x| (0..=order - x).map(|y| order - x - y + 1).sum::<usize>())
-        .sum::<usize>();
-    same(coefficients.len(), terms, "coefficients for the order")?;
-    let axes = spatial.map(|n| {
-        let half = n as f64 / 2.0;
-        let mut r: Vec<f64> = (0..n).map(|i| -half + i as f64 + 0.5).collect();
-        let max = r.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        if max > 0.0 {
-            r.iter_mut().for_each(|v| *v /= max);
-        }
-        r
-    });
     let [nx, ny, nz] = spatial;
-    // Per term: the scaled x powers and the y and z powers, in the owner's term order.
-    let (mut xp, mut yp, mut zp) = (Vec::new(), Vec::new(), Vec::new());
-    let mut i = 0;
-    for xo in 0..=order {
-        for yo in 0..=order - xo {
-            for zo in 0..=order - xo - yo {
-                let c = coefficients[i];
-                xp.push(
-                    axes[0]
-                        .iter()
-                        .map(|&v| c * npow(v, xo as f64))
-                        .collect::<Vec<_>>(),
-                );
-                yp.push(
-                    axes[1]
-                        .iter()
-                        .map(|&v| npow(v, yo as f64))
-                        .collect::<Vec<_>>(),
-                );
-                zp.push(
-                    axes[2]
-                        .iter()
-                        .map(|&v| npow(v, zo as f64))
-                        .collect::<Vec<_>>(),
-                );
-                i += 1;
-            }
-        }
-    }
+    let terms = bias_terms(spatial, order, coefficients)?;
     let mut out = vec![0f32; nx * ny * nz];
     let plane = ny * nz;
     let n = scoped_par::threads_for(8 * out.len(), threads);
@@ -171,8 +170,8 @@ pub fn bias_field_threads(
         for (k, o) in run.chunks_mut(plane.max(1)).enumerate() {
             let a = first + k;
             acc.fill(0.0);
-            for t in 0..terms {
-                let (xv, y, z) = (xp[t][a], &yp[t], &zp[t]);
+            for [xp, y, z] in &terms {
+                let xv = xp[a];
                 if nz == 1 {
                     let zv = z[0];
                     for (f, &yv) in acc.iter_mut().zip(y) {

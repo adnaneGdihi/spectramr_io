@@ -23,6 +23,7 @@ use super::super::kernels::linalg::chol::cholesky;
 use super::super::kernels::linalg::mix::mix_threads;
 use super::super::kernels::linalg::{Planes, PlanesMut};
 use super::covariance::coil_noise_factor;
+use super::draws::Src;
 use super::kspace::{Steps, fft2c, in_kspace, planes};
 use super::noise::{add_noise, add_scaled, normal_pair, sample_rms};
 use super::{Applied, C32, Ctx};
@@ -99,8 +100,20 @@ fn coil_dropout(o: &CoilDropout, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> 
 /// are checked. The coil mixing is `kernels::linalg::mix` (coil-order sums where the owner runs a
 /// complex `einsum`): `FFT_RTOL` given the owner's draws; natively one white field at every θ,
 /// scaled by θ (nested). Peak memory: two complex copies (`w`, `L w`) plus the FFT tiles.
-fn correlated_coil_noise(o: &CorrelatedCoilNoise, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let [b, c, h, w] = ctx.shape;
+/// D44's coil factor `L`, gain `f32(θ sigma_max)` and white-noise draws; `None` at θ <= 0, after
+/// the options are checked (the owner returns `x`).
+pub(crate) struct CorrPlan<'a> {
+    pub l: Vec<C32>,
+    pub g: f32,
+    pub re: Src<'a>,
+    pub im: Src<'a>,
+}
+
+pub(crate) fn corr_plan<'a>(
+    o: &CorrelatedCoilNoise,
+    ctx: &Ctx<'a>,
+) -> Result<Option<CorrPlan<'a>>> {
+    let c = ctx.shape[1];
     check_n_coils(o.n_coils, c)?;
     let sigma_max = positive("sigma_max", o.sigma_max)?;
     let (re, im) = normal_pair(ctx, "re", "im")?;
@@ -115,11 +128,19 @@ fn correlated_coil_noise(o: &CorrelatedCoilNoise, ctx: &Ctx, buf: &mut [C32]) ->
             .collect(),
     };
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Identity);
+        return Ok(None);
     }
+    let g = (ctx.theta * sigma_max) as f32;
+    Ok(Some(CorrPlan { l, g, re, im }))
+}
+
+fn correlated_coil_noise(o: &CorrelatedCoilNoise, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let Some(CorrPlan { l, g, re, im }) = corr_plan(o, ctx)? else {
+        return Ok(Applied::Identity);
+    };
+    let [b, c, h, w] = ctx.shape;
     let n = c * h * w;
     fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
-    let g = (ctx.theta * sigma_max) as f32;
     let sigma: Vec<f32> = sample_rms(buf, n, ctx.threads)?
         .iter()
         .map(|r| g * r)

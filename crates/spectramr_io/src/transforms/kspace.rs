@@ -61,7 +61,7 @@ fn real_inverse<T: FftReal>(
 }
 
 /// The restored centre planes of `Ghosting._get_slices_to_restore` on an axis of length `n`.
-fn restored(n: usize, restore: Option<f64>) -> std::ops::Range<usize> {
+pub(crate) fn restored(n: usize, restore: Option<f64>) -> std::ops::Range<usize> {
     let mid = n / 2;
     match restore {
         None => mid..mid + 1,
@@ -104,7 +104,7 @@ pub fn ghosting<T: FftReal + Real>(
 }
 
 /// torchio's ramp at `[i, j, k]`: `((1 * p0[i]) * p1[j]) * p2[k]` in complex64.
-fn ramp(shape: [usize; 3], at: [usize; 3]) -> Complex<f32> {
+pub(crate) fn ramp(shape: [usize; 3], at: [usize; 3]) -> Complex<f32> {
     let mut r = Complex::new(1f32, 0.0);
     for a in 0..3 {
         let (n, h) = (shape[a] as f64, (shape[a] / 2) as f64);
@@ -112,6 +112,16 @@ fn ramp(shape: [usize; 3], at: [usize; 3]) -> Complex<f32> {
         r *= Complex::new(theta.cos() as f32, theta.sin() as f32);
     }
     r
+}
+
+/// The k-space voxel of each spike position (in `[0, 1)`) on a `spatial` grid.
+pub(crate) fn spike_voxels(positions: &[[f64; 3]], spatial: [usize; 3]) -> Vec<[usize; 3]> {
+    positions
+        .iter()
+        .map(|p| {
+            [0, 1, 2].map(|a| ((p[a] * spatial[a] as f64).floor() as usize).min(spatial[a] - 1))
+        })
+        .collect()
 }
 
 /// `Spike.add_artifact` on every channel of `x` with spikes at `positions` (in `[0, 1)`).
@@ -127,12 +137,7 @@ pub fn spike<T: FftReal + Real>(
     let spatial = [shape[1], shape[2], shape[3]];
     let n: usize = spatial.iter().product();
     let mut k = spectrum(x, shape, threads)?;
-    let at: Vec<[usize; 3]> = positions
-        .iter()
-        .map(|p| {
-            [0, 1, 2].map(|a| ((p[a] * spatial[a] as f64).floor() as usize).min(spatial[a] - 1))
-        })
-        .collect();
+    let at = spike_voxels(positions, spatial);
     let f = <T as Real>::from_f64(intensity);
     for ch in k.chunks_mut(n.max(1)) {
         for idx in &at {

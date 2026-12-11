@@ -1,0 +1,154 @@
+//! The device bodies: each takes the host plan its host kernel takes (`corr_plan`,
+//! the `*_window` factors), so what an op computes has one owner, and enqueues its transforms.
+
+use crate::backend::cuda::degrade::{Dev, Outcome, RBLK};
+use crate::backend::cuda::runtime::rt::Arg;
+use crate::core::error::{Error, Result};
+use crate::core::meta::Meta;
+use crate::degrade::coils::{CorrPlan, CorrelatedCoilNoise, corr_plan};
+use crate::degrade::draws::Kind;
+use crate::degrade::factor::Window;
+use crate::degrade::kspace::Per;
+use crate::degrade::op::{OpSpec, bind};
+use crate::degrade::windows::{self as win, Apodization, Gibbs, SlicePve, T2star, ZeroFill};
+use crate::degrade::{Applied, Ctx};
+
+type Opts<'a> = &'a [(String, Meta)];
+
+pub(super) fn u(v: usize) -> Arg {
+    Arg::U(v as u32)
+}
+
+/// D44 `correlated_coil_noise` as `x + ifft2c(sigma L w)`: the per-sample RMS of `x` (the k-space
+/// RMS, `ifft2c` being unitary; fixed-order float64 partials), the coil-mixed white field drawn on
+/// the device in FFT order, one inverse FFT, shifted back as it is added.
+pub(super) fn corr(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) -> Result<Outcome> {
+    let o = bind(&CorrelatedCoilNoise::SPEC, opts, CorrelatedCoilNoise::read)?;
+    let Some(CorrPlan { l, g, re, im }) = corr_plan(&o, ctx)? else {
+        return Ok(Outcome::Identity);
+    };
+    let [b, c, h, w] = dev.shape;
+    if c > 64 {
+        return Err(Error::Unsupported(format!(
+            "correlated_coil_noise on CUDA mixes at most 64 coils, got {c}"
+        )));
+    }
+    let (Some((st, Kind::Normal, stride, off_re)), Some((_, Kind::Normal, _, off_im))) =
+        (re.counters(), im.counters())
+    else {
+        return Err(Error::Unsupported(
+            "the CUDA stage draws natively; injected draws are degrade_into's".into(),
+        ));
+    };
+    let buf = dev.at(dev.lay.buf);
+    let (part, sigma) = (dev.at(dev.lay.part), dev.at(dev.lay.sigma));
+    let per = c * h * w;
+    let mut a = [Arg::P(x), Arg::P(part), Arg::L(per as u64), Arg::F(1.0)];
+    dev.l.run(
+        "st_sumsq",
+        (RBLK as u32, b as u32),
+        crate::backend::cuda::degrade::BLOCK,
+        &mut a,
+    )?;
+    let mut a = [
+        Arg::P(part),
+        Arg::P(sigma),
+        u(b),
+        Arg::D(per as f64),
+        Arg::F(g),
+        Arg::F(1e-8),
+    ];
+    dev.run("st_sigma", b, &mut a)?;
+    let lt: Vec<f32> = l.iter().flat_map(|z| [z.re, z.im]).collect();
+    let t = dev.table(&lt)?;
+    let unit = std::f64::consts::FRAC_1_SQRT_2 as f32;
+    let mut a = [
+        Arg::P(buf),
+        Arg::P(t),
+        Arg::P(sigma),
+        u(b),
+        u(c),
+        u(h),
+        u(w),
+        Arg::L(st.seed()),
+        Arg::L(stride),
+        Arg::L(off_re),
+        Arg::L(off_im),
+        Arg::F(unit),
+    ];
+    dev.run("st_corr_noise", b * h * w, &mut a)?;
+    dev.fft(buf, buf, true)?;
+    let n = dev.elems();
+    let mut a = [
+        Arg::P(x),
+        Arg::P(buf),
+        Arg::P(out),
+        u(h),
+        u(w),
+        Arg::L(n as u64),
+        Arg::F(dev.ortho()),
+    ];
+    dev.run("st_add_shifted", n, &mut a)?;
+    Ok(Outcome::Written)
+}
+
+/// A k-space window as `ifft(fft(x) ifftshift(m))`: the centring shifts cancel around a
+/// pointwise multiply, so there is no permute pass; both orthonormal scales fold into `st_window`.
+fn window(dev: &Dev, wnd: Window, (x, out): (u64, u64)) -> Result<Outcome> {
+    if wnd.all_one() {
+        return Ok(Outcome::Unchanged);
+    }
+    let (m, per) = match wnd {
+        Window::Skip(Applied::Done) => return Ok(Outcome::Unchanged),
+        Window::Skip(Applied::Identity) => return Ok(Outcome::Identity),
+        Window::Mul(m, per) => (m, per),
+    };
+    let [b, c, h, w] = dev.shape;
+    let (code, n) = match per {
+        Per::Line => (0, h),
+        Per::Point => (1, h * w),
+        Per::Column => (2, w),
+    };
+    if m.len() != n && m.len() != b * n {
+        return Err(Error::Value(format!(
+            "a window of {} factors for {n} per sample of {b}",
+            m.len()
+        )));
+    }
+    let t = dev.table(&m)?;
+    let buf = dev.at(dev.lay.buf);
+    dev.fft(x, buf, false)?;
+    let total = dev.elems();
+    let s = (1.0 / (h * w) as f64) as f32;
+    let mut a = [
+        Arg::P(buf),
+        Arg::P(t),
+        u(h),
+        u(w),
+        Arg::L(total as u64),
+        u(code),
+        Arg::U((m.len() == b * n && b > 1).into()),
+        u(c),
+        Arg::F(s),
+    ];
+    dev.run("st_window", total, &mut a)?;
+    dev.fft(buf, out, true)?;
+    Ok(Outcome::Written)
+}
+
+/// Window ops: bind the options, take the host factor, run [`window`].
+macro_rules! windows {
+    ($( $f:ident($t:ty) = $w:path ),* $(,)?) => {$(
+        pub(super) fn $f(dev: &Dev, ctx: &Ctx, opts: Opts, io: (u64, u64)) -> Result<Outcome> {
+            let o = bind(&<$t>::SPEC, opts, <$t>::read)?;
+            window(dev, $w(&o, ctx)?, io)
+        }
+    )*};
+}
+windows!(
+    gibbs(Gibbs) = win::gibbs_window,
+    apodization(Apodization) = win::apodization_window,
+    zero_fill(ZeroFill) = win::zero_fill_window,
+    t2star(T2star) = win::t2star_window,
+    slice_pve(SlicePve) = win::slice_pve_window,
+);
