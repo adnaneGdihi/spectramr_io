@@ -19,6 +19,7 @@ pub mod crop_pad;
 pub mod fixed_scale;
 pub mod kspace_input;
 pub mod layout;
+pub mod noise_gate;
 pub mod rep;
 pub mod znorm;
 
@@ -87,7 +88,7 @@ pub type Reasons = &'static [(i32, &'static str)];
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
 /// description computes on the host from the inputs' shapes, dtypes and options (never from data).
-const SUBJECT: [(&str, Describe, Reasons, Message); 16] = [
+const SUBJECT: [(&str, Describe, Reasons, Message); 17] = [
     (
         "AcquiredMeasurement",
         acquired::describe,
@@ -114,6 +115,7 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 16] = [
     row!("CoilSubset", coil_keep),
     row!("CoilDropout", coil_keep),
     row!("_KSpaceToInputTransform", kspace_input),
+    row!("NoiseGateTransform", noise_gate),
 ];
 
 /// The multi-output stage names that have a description.
@@ -285,3 +287,18 @@ pub(crate) fn built_shared<S: StageSpec, T: PartialEq + std::fmt::Debug>(
 
 #[cfg(test)]
 mod tests;
+
+/// The one stage every item of `call` builds: the items must carry the same options.
+pub fn shared_stage<S: StageSpec>(call: &Call) -> Result<S> {
+    let first = call
+        .items
+        .first()
+        .ok_or_else(|| Error::Value(format!("{}: no items", call.name)))?;
+    if call.items.iter().any(|o| o != first) {
+        return Err(Error::Unsupported(format!(
+            "{}: the items of one device call must share the stage's options",
+            call.name
+        )));
+    }
+    build::<S>(first.clone())
+}

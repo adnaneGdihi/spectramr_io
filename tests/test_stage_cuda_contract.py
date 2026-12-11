@@ -131,6 +131,9 @@ CASES = {
         lambda: {"input": _x((4, 6, 5, 3), torch.complex64)}),
     "_KSpaceToInputTransform": _shelled(
         "_KSpaceToInputTransform", {}, lambda: {"kspace": _x((2, 6, 5, 1), torch.complex64)}, image="kspace"),
+    "NoiseGateTransform": _shelled(
+        "NoiseGateTransform", {"keys": ["input"], "threshold_percentile": 40.0, "mask_value": 0.0},
+        lambda: {"input": torch.randint(0, 9, (B, 1, 5, 4, 3), dtype=torch.int16)}),
 }  # fmt: skip
 
 

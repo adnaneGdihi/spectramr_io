@@ -13,6 +13,7 @@ mod alias;
 mod coil;
 mod crop_pad;
 mod layout;
+mod noise_gate;
 mod rep;
 mod scale;
 
@@ -34,7 +35,8 @@ static MODULE: Module = Module {
         include_str!("layout.cu"),
         include_str!("../runtime/hypot.cu"),
         include_str!("../runtime/hypot64.cu"),
-        include_str!("coil.cu")
+        include_str!("coil.cu"),
+        include_str!("noise_gate.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -72,6 +74,28 @@ static MODULE: Module = Module {
         "ck_abs16",
         "ck_abs",
         "ck_copy",
+        "ng_init",
+        "ng_pick",
+        "ng_hist_f4",
+        "ng_gate_f4",
+        "ng_hist_f8",
+        "ng_gate_f8",
+        "ng_hist_u1",
+        "ng_gate_u1",
+        "ng_hist_i1",
+        "ng_gate_i1",
+        "ng_hist_i2",
+        "ng_gate_i2",
+        "ng_hist_u2",
+        "ng_gate_u2",
+        "ng_hist_i4",
+        "ng_gate_i4",
+        "ng_hist_u4",
+        "ng_gate_u4",
+        "ng_hist_i8",
+        "ng_gate_i8",
+        "ng_hist_u8",
+        "ng_gate_u8",
         "ly_slab1",
         "ly_slab2",
         "ly_slab4",
@@ -127,7 +151,7 @@ type Bytes = fn(&Plan, &Call) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 16] = [
+const OPS: [(&str, Bytes, Run); 17] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -144,6 +168,7 @@ const OPS: [(&str, Bytes, Run); 16] = [
     ("CoilSubset", coil::bytes, coil::run),
     ("CoilDropout", coil::bytes, coil::run),
     ("_KSpaceToInputTransform", alias::bytes, alias::run),
+    ("NoiseGateTransform", noise_gate::bytes, noise_gate::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its
