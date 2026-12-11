@@ -56,7 +56,7 @@ def test_centred_fit_is_bitwise_the_host(src, dst, dtype) -> None:
         x = x + 1j * torch.randn((b, *src), generator=g, dtype=torch.float64).to(dtype)
     x.view(-1)[2] = float("nan")
     order = list(range(len(src)))
-    opts = {"key": "kspace", "order": order, "shape": None if dst is None else list(dst)}
+    opts = {"key": "kspace", "order": order} | ({} if dst is None else {"shape": list(dst)})
     pad = T.ScalarImage(tensor=torch.zeros(1, 2, 2, 2))  # a Subject needs one image
     host = torch.stack([_host("CentredFit", T.Subject(kspace=x[k].clone(), input=pad), opts)
                         ["kspace"] for k in range(b)])  # fmt: skip
@@ -68,7 +68,7 @@ def test_centred_fit_is_bitwise_the_host(src, dst, dtype) -> None:
 
 SCALES = [("single", None, torch.float32), ("double", None, torch.float64),
           ("half", None, torch.float16), ("header", None, torch.float32),
-          ("single", "float64", torch.float32)]  # fmt: skip
+          ("single", "torch.float64", torch.float32)]  # fmt: skip
 
 
 @GPU

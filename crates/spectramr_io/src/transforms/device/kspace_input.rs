@@ -23,6 +23,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
         &["input", "target"]
     };
     for k in keys {
+        plan.like.push(super::like(k, key, "intensity"));
         plan.outputs.push(Output {
             key: (*k).into(),
             shape: t.shape.clone(),
