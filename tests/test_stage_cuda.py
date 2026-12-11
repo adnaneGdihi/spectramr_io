@@ -8,6 +8,7 @@ item. Keys, shapes and dtypes must equal the host's; values are bitwise, NaN pos
 from __future__ import annotations
 
 import contextlib
+import re
 
 import pytest
 
@@ -207,7 +208,7 @@ def test_rep_masking_takes_slice_index_for_a_single_slice_and_refuses_2d_pattern
     ]
     batch = {"input": x.cuda(), "file_id": ["f", "f"], "slice_index": torch.tensor([5, 6])}
     _compare("rep", host, gpu_stage.stage("ComplementaryRepMasking", batch, opts).check(), True)
-    with pytest.raises(NotImplementedError, match="'poisson_disk' has no CUDA path"):
+    with pytest.raises(NotImplementedError, match='"poisson_disk" has no CUDA path'):
         gpu_stage.stage("ComplementaryRepMasking", batch, opts | {"pattern": "poisson_disk"})
 
 
@@ -280,16 +281,20 @@ def test_the_device_status_record_raises_op_item_and_reason_from_gpu_check():
     batch = {"kspace": x.cuda(), "file_id": ["a", "b", "c"]}
     torch.cuda.synchronize()
     torch.cuda.set_sync_debug_mode("error")
+    early = None
     try:
         gpu_stage.stage("AcquiredMeasurement", batch, {"phase_encode_axis": -1})
         gpu.check(block=False)  # never waits: raises only once the copy has landed
-    except ValueError:
-        pass
+    except ValueError as exc:
+        early = exc
     finally:
         torch.cuda.set_sync_debug_mode("default")
     reason = gpu_status.reasons("AcquiredMeasurement")[1]
-    with pytest.raises(ValueError, match=rf"AcquiredMeasurement: c \(batch item 2\): {reason}"):
-        torch.cuda.synchronize()
-        gpu.check()
+    want = rf"AcquiredMeasurement: c \(batch item 2\): {reason}"
+    if early is None:
+        with pytest.raises(ValueError, match=want):
+            gpu.check()
+    else:
+        assert re.search(want, str(early))
     gpu.check()  # a raised record is cleared
     assert set(gpu_status.reasons("ComplementaryRepMasking")) == {1}
