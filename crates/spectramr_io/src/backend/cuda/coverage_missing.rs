@@ -31,8 +31,6 @@ const MISSING: &[(&str, &str)] = &[
     ("stage:ComplexToRealTransform", PENDING),
     ("stage:_EnsureMinimumSpatialSize", PENDING),
     ("stage:CoordinateGridTransform", PENDING),
-    ("stage:RandomBrightness", PENDING),
-    ("stage:RandomContrast", PENDING),
     ("stage:SyntheticMarkerTransform", PENDING),
     ("stage:GraphEncodingTransform", PENDING),
     ("stage:JointKSpaceImageRotation", PENDING),
@@ -142,7 +140,7 @@ const MISSING: &[(&str, &str)] = &[
 ];
 
 /// The most rows [`MISSING`] may hold; lower it as ports land, never raise it to hide one.
-const CEILING: usize = 135;
+const CEILING: usize = 133;
 
 /// Modes of a stage whose CUDA path exists or is planned but which that path cannot run yet:
 /// `stage:<kind>[<mode>]`, with the reason. The same ratchet: rows only leave.
