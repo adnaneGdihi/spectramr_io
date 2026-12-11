@@ -11,7 +11,7 @@ use crate::core::error::{Error, Result};
 
 const LEAF: usize = 4096;
 /// Min / max partial blocks per segment.
-const MM_PARTS: usize = 64;
+const MM_PARTS: usize = 256;
 
 /// A bump allocator over `[at, at + bytes)` of the workspace.
 pub(super) struct Scratch {

@@ -62,43 +62,46 @@ extern "C" __global__ void rd_fold(double* a, double* b, u32 nleaf, double* out)
 // tie (so a -0 / +0 tie keeps the earlier one), and a NaN anywhere gives the first NaN for both.
 // Partials per (block, segment): lo, hi, nan indices (u64, all-ones for none).
 #define RD_NONE 0xffffffffffffffffull
-__device__ __forceinline__ void rd_take(const float* s, u64* lo, u64* hi, u64* nan, u64 i) {
+// Min/max state carried in registers: values beside their indices, so the scan reads each
+// element once (re-reading s[lo] per element thrashes L2 once many blocks are resident).
+struct RdMM { float lv, hv; u64 li, hi, ni; };
+__device__ __forceinline__ void rd_take(RdMM* m, float v, u64 i) {
     if (i == RD_NONE) return;
-    float v = s[i];
-    if (isnan(v)) { if (i < *nan) *nan = i; return; }
-    if (*lo == RD_NONE) { *lo = i; *hi = i; return; }
-    float l = s[*lo], h = s[*hi];
-    if (v < l || (v == l && i < *lo)) *lo = i;
-    if (v > h || (v == h && i < *hi)) *hi = i;
+    if (isnan(v)) { if (i < m->ni) m->ni = i; return; }
+    if (m->li == RD_NONE) { m->li = m->hi = i; m->lv = m->hv = v; return; }
+    if (v < m->lv || (v == m->lv && i < m->li)) { m->lv = v; m->li = i; }
+    if (v > m->hv || (v == m->hv && i < m->hi)) { m->hv = v; m->hi = i; }
 }
-__device__ void rd_mm_block(const float* s, u64* lo, u64* hi, u64* nan) {
+__device__ void rd_mm_block(RdMM* m) {
     __shared__ u64 sl[256], sh[256], sn[256];
-    sl[threadIdx.x] = *lo; sh[threadIdx.x] = *hi; sn[threadIdx.x] = *nan;
+    __shared__ float vl[256], vh[256];
+    u32 t = threadIdx.x;
+    sl[t] = m->li; sh[t] = m->hi; sn[t] = m->ni; vl[t] = m->lv; vh[t] = m->hv;
     __syncthreads();
     for (u32 k = blockDim.x / 2; k > 0; k >>= 1) {
-        if (threadIdx.x < k) {
-            u64 l = sl[threadIdx.x], h = sh[threadIdx.x], n = sn[threadIdx.x];
-            u64 o = threadIdx.x + k;
-            rd_take(s, &l, &h, &n, sl[o]);
-            rd_take(s, &l, &h, &n, sh[o]);
-            if (sn[o] < n) n = sn[o];
-            sl[threadIdx.x] = l; sh[threadIdx.x] = h; sn[threadIdx.x] = n;
+        if (t < k) {
+            RdMM a = {vl[t], vh[t], sl[t], sh[t], sn[t]};
+            u32 o = t + k;
+            rd_take(&a, vl[o], sl[o]);
+            rd_take(&a, vh[o], sh[o]);
+            if (sn[o] < a.ni) a.ni = sn[o];
+            sl[t] = a.li; sh[t] = a.hi; sn[t] = a.ni; vl[t] = a.lv; vh[t] = a.hv;
         }
         __syncthreads();
     }
-    *lo = sl[0]; *hi = sh[0]; *nan = sn[0];
+    m->li = sl[0]; m->hi = sh[0]; m->ni = sn[0]; m->lv = vl[0]; m->hv = vh[0];
 }
 // grid (parts, nseg): partials at part[3 (seg parts + block) + {0,1,2}].
 extern "C" __global__ void rd_mm_part(const float* x, u64 per, u64* part) {
     const float* s = x + (u64)blockIdx.y * per;
-    u64 lo = RD_NONE, hi = RD_NONE, nan = RD_NONE;
+    RdMM m = {0.f, 0.f, RD_NONE, RD_NONE, RD_NONE};
     for (u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x; i < per;
          i += (u64)gridDim.x * blockDim.x)
-        rd_take(s, &lo, &hi, &nan, i);
-    rd_mm_block(s, &lo, &hi, &nan);
+        rd_take(&m, s[i], i);
+    rd_mm_block(&m);
     if (threadIdx.x == 0) {
         u64* p = part + 3 * ((u64)blockIdx.y * gridDim.x + blockIdx.x);
-        p[0] = lo; p[1] = hi; p[2] = nan;
+        p[0] = m.li; p[1] = m.hi; p[2] = m.ni;
     }
 }
 // One block per segment folds its `parts` partials: mm[2 seg] = lo, mm[2 seg + 1] = hi (the first
@@ -106,16 +109,17 @@ extern "C" __global__ void rd_mm_part(const float* x, u64 per, u64* part) {
 extern "C" __global__ void rd_mm_fold(const float* x, u64 per, const u64* part, u32 parts,
                                       float* mm) {
     const float* s = x + (u64)blockIdx.x * per;
-    u64 lo = RD_NONE, hi = RD_NONE, nan = RD_NONE;
+    RdMM m = {0.f, 0.f, RD_NONE, RD_NONE, RD_NONE};
     for (u32 k = threadIdx.x; k < parts; k += blockDim.x) {
         const u64* p = part + 3 * ((u64)blockIdx.x * parts + k);
-        rd_take(s, &lo, &hi, &nan, p[0]);
-        rd_take(s, &lo, &hi, &nan, p[1]);
-        if (p[2] < nan) nan = p[2];
+        if (p[0] != RD_NONE) rd_take(&m, s[p[0]], p[0]);
+        if (p[1] != RD_NONE) rd_take(&m, s[p[1]], p[1]);
+        if (p[2] < m.ni) m.ni = p[2];
     }
-    rd_mm_block(s, &lo, &hi, &nan);
+    rd_mm_block(&m);
     if (threadIdx.x == 0) {
-        float l = nan != RD_NONE ? s[nan] : s[lo], h = nan != RD_NONE ? s[nan] : s[hi];
+        u64 nan = m.ni;
+        float l = nan != RD_NONE ? s[nan] : m.lv, h = nan != RD_NONE ? s[nan] : m.hv;
         mm[2 * blockIdx.x] = l;
         mm[2 * blockIdx.x + 1] = h;
     }

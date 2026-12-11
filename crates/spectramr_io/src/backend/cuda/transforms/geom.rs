@@ -4,7 +4,7 @@
 //! among `axes`); an item with no axis drawn is copied.
 
 use super::common::{aligned, built, u};
-use super::{Call, Dev};
+use super::{BLOCK, Call, Dev};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::rng::Stream;
@@ -45,19 +45,28 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
 pub(super) fn flip(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
     let f = flags(call)?;
     let t = dev.table(0, &f)?;
+    gather(dev, call, (x, out), t)
+}
+
+/// `gm_flip` over every channel volume with the per-item flags at `t`.
+fn gather(dev: &Dev, call: &Call, (x, out): (u64, u64), t: u64) -> Result<()> {
     let [_, c, nx, ny, nz] = call.shape;
-    let n = dev.elems();
-    let mut a = [
-        Arg::P(x),
-        Arg::P(out),
-        Arg::P(t),
-        u(c),
-        u(nx),
-        u(ny),
-        u(nz),
-        Arg::L(n as u64),
-    ];
-    dev.runc("gm_flip", n, &mut a)
+    let mut a = [Arg::P(x), Arg::P(out), Arg::P(t), u(c), u(nx), u(ny), u(nz)];
+    dev.c.run("gm_flip", grid(call)?, BLOCK, &mut a)
+}
+
+/// The (voxel blocks, items * channels) grid of one channel volume per row.
+pub(super) fn grid(call: &Call) -> Result<(u32, u32)> {
+    let [b, c, nx, ny, nz] = call.shape;
+    let vox = nx * ny * nz;
+    let fits = u32::try_from(vox).is_ok() && u32::try_from(b * c).is_ok_and(|r| r < 65536);
+    if !fits {
+        return Err(Error::Unsupported(format!(
+            "{vox} voxels by {} channel rows exceed one gather launch",
+            b * c
+        )));
+    }
+    Ok(((vox as u32).div_ceil(BLOCK), (b * c) as u32))
 }
 
 /// The voxel-identity stages (`_NoOpTransform`, `_SyncSubjectAttributes`, `StampAcquiredExtent`,

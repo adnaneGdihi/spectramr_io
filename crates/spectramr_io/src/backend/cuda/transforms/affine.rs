@@ -63,10 +63,48 @@ fn plan(call: &Call) -> Result<(Vec<f64>, u32, Option<Vec<f32>>)> {
 
 pub(super) fn table_bytes(call: &Call) -> Result<usize> {
     let [b, c, _, ny, nz] = call.shape;
+    let coef = if plan(call)?.1 == 2 {
+        aligned(8 * call.shape.iter().product::<usize>())
+    } else {
+        0
+    };
     Ok(aligned(8 * AG * b)
         + aligned(48 * b * ny * nz)
         + aligned(4 * b * c * EP)
-        + aligned(4 * b * c))
+        + aligned(4 * b * c)
+        + coef)
+}
+
+/// The prefiltered float64 coefficients of every channel (`prefilter::coefficients`).
+fn prefilter(dev: &Dev, x: u64, coef: u64, shape: [usize; 5]) -> Result<()> {
+    let n: usize = shape.iter().product();
+    dev.runc(
+        "bs_lift",
+        n,
+        &mut [Arg::P(x), Arg::P(coef), Arg::L(n as u64)],
+    )?;
+    let z = pole();
+    let horizon = (1e-10f64.ln() / z.abs().ln()).ceil() as usize;
+    let size = [shape[2], shape[3], shape[4]];
+    for axis in 0..3 {
+        let len = size[axis];
+        if len == 1 {
+            continue;
+        }
+        let inner: usize = size[axis + 1..].iter().product();
+        let lines = n / len;
+        let mut a = [
+            Arg::P(coef),
+            Arg::L(lines as u64),
+            u(len),
+            Arg::L(inner as u64),
+            Arg::D(z),
+            u(horizon.min(u32::MAX as usize)),
+            Arg::D(z.powf((len - 1) as f64)),
+        ];
+        dev.runc("bs_line", lines, &mut a)?;
+    }
+    Ok(())
 }
 
 pub(super) fn affine(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
