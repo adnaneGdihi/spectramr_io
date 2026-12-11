@@ -19,6 +19,7 @@ mod echoes;
 mod fft_heads;
 mod graph;
 mod homomorphic;
+mod joint;
 mod kept;
 mod layout;
 mod marker;
@@ -66,7 +67,8 @@ pub(crate) static MODULE: Module = Module {
         include_str!("marker.cu"),
         include_str!("homomorphic.cu"),
         include_str!("smart.cu"),
-        include_str!("graph.cu")
+        include_str!("graph.cu"),
+        include_str!("joint.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -287,6 +289,10 @@ pub(crate) static MODULE: Module = Module {
         "ge_nodes_9",
         "ge_nodes_10",
         "ge_nodes_11",
+        "jr_rot_f4",
+        "jr_rot_f8",
+        "jr_rot_c8",
+        "jr_rot_c16",
     ],
 };
 
@@ -328,7 +334,7 @@ type Bytes = fn(&Plan, &Call, &SizeCtx) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 39] = [
+const OPS: [(&str, Bytes, Run); 40] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -392,6 +398,7 @@ const OPS: [(&str, Bytes, Run); 39] = [
     ),
     ("SmartGeometricStandardization", smart::bytes, smart::run),
     ("GraphEncodingTransform", graph::bytes, graph::run),
+    ("JointKSpaceImageRotation", joint::bytes, joint::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its

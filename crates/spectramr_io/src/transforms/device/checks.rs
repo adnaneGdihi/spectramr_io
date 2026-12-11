@@ -17,8 +17,11 @@ use super::heads::shared_options;
 use super::{Call, Output, Plan, build, has, input};
 
 pub const OFF_GRID: i32 = 1;
-pub const REASONS: super::Reasons =
-    &[(OFF_GRID, OFF_GRID, "a spatial augmentation moved the acquired region")];
+pub const REASONS: super::Reasons = &[(
+    OFF_GRID,
+    OFF_GRID,
+    "a spatial augmentation moved the acquired region",
+)];
 
 pub fn message(code: i32, _aux: [f64; 2], file_id: &str) -> String {
     match code {
