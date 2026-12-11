@@ -152,7 +152,16 @@ fn gradwarp_residual(
     Ok(Applied::Done)
 }
 
-fn gradient_scaling_drift(o: &GradientScalingDrift, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// D42 past its checks (`None` at θ <= 0): the state of every line, then per used state `p` and
+/// sample the `(ε_y, ε_x)` scale pair (`[p][s]`), and the `mm_axis` of `H` and `W`.
+pub(crate) struct DriftSetup {
+    pub lines: Vec<usize>,
+    pub eps: Vec<Vec<[f32; 2]>>,
+    pub cy: Vec<f32>,
+    pub cx: Vec<f32>,
+}
+
+pub(crate) fn drift_setup(o: &GradientScalingDrift, ctx: &Ctx) -> Result<Option<DriftSetup>> {
     let (max, f) = (o.max_scale.0, o.static_fraction.0);
     let states = o.n_states.clone();
     let ok = max >= 0.0 && (0.0..=1.0).contains(&f) && matches!(states, Ok(n) if n >= 1);
@@ -165,9 +174,9 @@ fn gradient_scaling_drift(o: &GradientScalingDrift, ctx: &Ctx, buf: &mut [C32]) 
     }
     voxel_mm_or_none(ctx, "gradient_scaling_drift")?;
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Done);
+        return Ok(None);
     }
-    let [b, c, h, w] = ctx.shape;
+    let [b, _, h, w] = ctx.shape;
     let u = ctx.draw("rand", Kind::Uniform, b, 3)?;
     let n = if f >= 1.0 {
         1
@@ -182,7 +191,6 @@ fn gradient_scaling_drift(o: &GradientScalingDrift, ctx: &Ctx, buf: &mut [C32]) 
     let lines: Vec<usize> = (0..h as u64)
         .map(|ky| (ky * n / h as u64) as usize)
         .collect();
-    let (cy, cx) = (mm_axis(h, 1.0), mm_axis(w, 1.0));
     let signs: Vec<[f32; 2]> = (0..b)
         .map(|s| {
             let us = u.sample(s)?;
@@ -190,15 +198,33 @@ fn gradient_scaling_drift(o: &GradientScalingDrift, ctx: &Ctx, buf: &mut [C32]) 
             Ok([sign(us[1]), sign(us[2])])
         })
         .collect::<Result<_>>()?;
+    let eps = (0..n)
+        .map(|p| {
+            let tau = if n > 1 {
+                p as f64 / (n - 1) as f64
+            } else {
+                0.0
+            };
+            let e = (ctx.theta * max * (f + (1.0 - f) * tau)) as f32;
+            signs.iter().map(|g| [e * g[0], e * g[1]]).collect()
+        })
+        .collect();
+    Ok(Some(DriftSetup {
+        lines,
+        eps,
+        cy: mm_axis(h, 1.0),
+        cx: mm_axis(w, 1.0),
+    }))
+}
+
+fn gradient_scaling_drift(o: &GradientScalingDrift, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let Some(DriftSetup { lines, eps, cy, cx }) = drift_setup(o, ctx)? else {
+        return Ok(Applied::Done);
+    };
+    let [_, c, h, w] = ctx.shape;
     let space = Space::hybrid_if_finite(buf);
     pose_lines_by(ctx, buf, &lines, space, |s, p, src, dst| {
-        let tau = if n > 1 {
-            p as f64 / (n - 1) as f64
-        } else {
-            0.0
-        };
-        let e = (ctx.theta * max * (f + (1.0 - f) * tau)) as f32;
-        let (ey, ex) = (e * signs[s][0], e * signs[s][1]);
+        let [ey, ex] = eps[p][s];
         let g = slab_grid(h, w, |i| (ey * cy[i / w], ex * cx[i % w]));
         warp_slab(&g, [c, h, w], src, dst, Padding::Zeros, ctx.threads)?;
         Ok(true)

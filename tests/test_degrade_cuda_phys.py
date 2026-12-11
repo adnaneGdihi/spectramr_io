@@ -105,6 +105,8 @@ CASES = [
     ("gradwarp_residual", {}, None, 0.7, 2e-6),
     ("gradwarp_residual", {}, "vox", 0.9, 2e-6),
     ("gradwarp_residual", {}, None, 0.0, 0.0),
+    ("gradient_scaling_drift", {}, None, 0.7, 1e-5),
+    ("gradient_scaling_drift", {"static_fraction": 1.0}, "vox", 0.9, 1e-5),
 ]
 SHAPES = [(2, 4, 64, 48), (1, 3, 33, 47)]
 IDS = [f"{a}-{i}" for i, (a, *_) in enumerate(CASES)]

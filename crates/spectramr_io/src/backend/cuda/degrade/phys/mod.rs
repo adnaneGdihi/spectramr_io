@@ -105,6 +105,8 @@ static PHYS: Module = Module {
         "fl_add",
         "fl_gain",
         "gr_apply",
+        "gd_warp",
+        "gd_pick",
     ],
 };
 

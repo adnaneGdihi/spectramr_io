@@ -71,3 +71,26 @@ extern "C" __global__ void gr_apply(const void* x, void* out, u32 real, const fl
     else
         ((float2*)out)[i] = v;
 }
+
+// gradient_scaling_drift, state p: z = the slab warp of x by (ey cy[y], ex cx[x]) px, zeros
+// padding; e: (ey, ex) per sample of this state; ax: cy[h] then cx[w].
+extern "C" __global__ void gd_warp(const float2* x, float2* z, const float* e, const float* ax,
+                                   u32 c, u32 h, u32 w, u64 total) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u64 hw = (u64)h * w, q = i / hw;
+    u32 s = (u32)(q / c), p = (u32)(i % hw);
+    float gy = sl_coord(lin11(p / w, h), FM(e[2 * s], ax[p / w]), h);
+    float gx = sl_coord(lin11(p % w, w), FM(e[2 * s + 1], ax[h + p % w]), w);
+    z[i] = sl_eval(x + q * hw, 1, h, w, gx, gy, 0);
+}
+
+// Copies the lines of state p (lines[ky] == p, ky the centred row) of the unnormalised spectrum
+// z into acc, times s.
+extern "C" __global__ void gd_pick(const float2* z, float2* acc, const float* lines, float p,
+                                   u32 h, u32 w, u64 total, float s) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u32 ky = ch_ush((u32)(i % ((u64)h * w) / w), h);
+    if (lines[ky] == p) acc[i] = make_float2(FM(z[i].x, s), FM(z[i].y, s));
+}
