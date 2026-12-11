@@ -25,8 +25,10 @@ pub mod pad;
 pub mod pairs;
 pub mod permute;
 mod permute_blocks;
+pub mod phasor;
 pub mod reduce;
 pub mod rician;
+pub mod sign;
 pub mod stack;
 
 #[cfg(test)]

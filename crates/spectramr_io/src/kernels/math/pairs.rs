@@ -1,6 +1,8 @@
 //! Planar real/imaginary runs and interleaved complex values: the two directions of the plane's
-//! complex encodings (`sample::layout` re-exports them). Pure data movement, bitwise.
+//! complex encodings (`sample::layout` re-exports them). Pure data movement, bitwise; the inner
+//! loops are multiversioned so a widening or narrowing `f` runs at the node's vector width.
 
+use multiversion::multiversion;
 use num_complex::Complex;
 
 /// Every `plane`-long run of complex `src` becomes a real run then an imaginary run of `dst`,
@@ -16,10 +18,22 @@ pub fn split_pairs<S: Copy, D>(
     }
     for (z, out) in src.chunks_exact(plane).zip(dst.chunks_exact_mut(2 * plane)) {
         let (re, im) = out.split_at_mut(plane);
-        for ((r, i), v) in re.iter_mut().zip(im.iter_mut()).zip(z) {
-            *r = f(v.re);
-            *i = f(v.im);
-        }
+        split_run(z, re, im, &f);
+    }
+}
+
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+fn split_run<S: Copy, D, F: Fn(S) -> D>(z: &[Complex<S>], re: &mut [D], im: &mut [D], f: &F) {
+    for ((r, i), v) in re.iter_mut().zip(im.iter_mut()).zip(z) {
+        *r = f(v.re);
+        *i = f(v.im);
+    }
+}
+
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+fn join_run<S: Copy, D, F: Fn(S) -> D>(re: &[S], im: &[S], out: &mut [Complex<D>], f: &F) {
+    for ((o, &r), &i) in out.iter_mut().zip(re).zip(im) {
+        *o = Complex::new(f(r), f(i));
     }
 }
 
@@ -31,8 +45,6 @@ pub fn join_pairs<S: Copy, D>(src: &[S], plane: usize, dst: &mut [Complex<D>], f
     }
     for (pair, out) in src.chunks_exact(2 * plane).zip(dst.chunks_exact_mut(plane)) {
         let (re, im) = pair.split_at(plane);
-        for ((o, &r), &i) in out.iter_mut().zip(re).zip(im) {
-            *o = Complex::new(f(r), f(i));
-        }
+        join_run(re, im, out, &f);
     }
 }

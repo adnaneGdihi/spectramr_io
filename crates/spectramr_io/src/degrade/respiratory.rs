@@ -26,11 +26,11 @@ use super::super::kernels::fft::Dir;
 use super::super::kernels::interp::grid_sample::Padding;
 use super::draws::call_uniform_f64;
 use super::inputs::voxel_mm;
-use super::kspace::{Mul, Per, centred_freqs, fft2c, ramp, scale};
+use super::kspace::{Mul, Per, centred_freqs, cis, fftc, ramp, scale};
 use super::op_read::retired_repr;
 use super::slab::{slab_grid, warp_slab};
 use super::timing::{Trace, breathing_state, line_times};
-use super::warp::pose_lines_by;
+use super::warp::{Space, pose_lines_by};
 use super::{Applied, C32, Ctx};
 
 const AXIS: &str = "respiratory_motion";
@@ -142,6 +142,13 @@ fn respiratory(o: &RespiratoryMotion, ctx: &Ctx, buf: &mut [C32]) -> Result<Appl
     };
     let shift_px = ctx.theta * si_mm / vox[if si_pe { 1 } else { 2 }];
     let s = ctx.theta * ap_scale;
+    // A shift along phase-encode is one factor per line, so the readout FFT pair cancels.
+    let space = if si_pe {
+        Space::hybrid_if_finite(buf)
+    } else {
+        Space::KSpace
+    };
+    let axes = space.axes();
     if s > 0.0 {
         let top = states - 1.0;
         let level: Vec<usize> = u
@@ -150,7 +157,7 @@ fn respiratory(o: &RespiratoryMotion, ctx: &Ctx, buf: &mut [C32]) -> Result<Appl
             .collect();
         let n = if ap_pe { h } else { w };
         // Each used level's grid is built when it is rendered, so one is alive at a time.
-        pose_lines_by(ctx, buf, &level, |_, p, src, dst| {
+        pose_lines_by(ctx, buf, &level, space, |_, p, src, dst| {
             let lv = p as f64 / top - u_ref;
             if lv == 0.0 {
                 return Ok(false);
@@ -165,19 +172,22 @@ fn respiratory(o: &RespiratoryMotion, ctx: &Ctx, buf: &mut [C32]) -> Result<Appl
             Ok(true)
         })?;
     } else {
-        fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
+        fftc(buf, h, w, axes, Dir::Forward, ctx.threads)?;
     }
     if shift_px > 0.0 {
         let d: Vec<f32> = u.iter().map(|&v| ((v - u_ref) * shift_px) as f32).collect();
         let (ky, kx) = (centred_freqs(h), centred_freqs(w));
         let cst = (-std::f64::consts::TAU) as f32;
+        if si_pe {
+            let m: Vec<C32> = (0..h).map(|y| cis(cst * (0.0 + ky[y] * d[y]))).collect();
+            scale(buf, ctx.shape, Mul::Complex(&m), Per::Line, ctx.threads)?;
+            fftc(buf, h, w, axes, Dir::Inverse, ctx.threads)?;
+            return Ok(Applied::Done);
+        }
         let phase = ramp(
             h,
             w,
-            |y, x| {
-                let (dy, dx) = if si_pe { (d[y], 0.0) } else { (0.0, d[y]) };
-                cst * ((0.0 + ky[y] * dy) + kx[x] * dx)
-            },
+            |y, x| cst * ((0.0 + ky[y] * 0.0) + kx[x] * d[y]),
             ctx.threads,
         )?;
         scale(
@@ -188,6 +198,6 @@ fn respiratory(o: &RespiratoryMotion, ctx: &Ctx, buf: &mut [C32]) -> Result<Appl
             ctx.threads,
         )?;
     }
-    fft2c(buf, (h, w, 1), Dir::Inverse, ctx.threads)?;
+    fftc(buf, h, w, axes, Dir::Inverse, ctx.threads)?;
     Ok(Applied::Done)
 }

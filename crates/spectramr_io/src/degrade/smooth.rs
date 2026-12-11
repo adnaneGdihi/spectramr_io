@@ -2,8 +2,9 @@
 //! that field here: per sample `Σ_m cos(π (fz z + fy y + fx x) + φ_m)` over `n_modes` modes on
 //! the normalised grid `2 centred_freqs(n)` (`z = 0` on a slice), `(fz, fy, fx) = (2 u - 1)
 //! max_cycles` and `φ = 2π u` from the mode's four uniforms, scaled to unit peak (`_unit_peak`,
-//! floored at the float32 `tiny`). Every step in the owner's float32 order (a Python scalar is a
-//! float32 factor); `cos` is libm against SLEEF.
+//! floored at the float32 `tiny`). Each mode's cosine by angle addition in float64 (a column and a
+//! row term) against SLEEF's `cos` of the float32 argument, so within that argument's rounding;
+//! the modes and the peak in the owner's float32 order.
 
 use super::super::core::error::Result;
 use super::super::kernels::math::elementwise::try_for_chunks;
@@ -35,13 +36,31 @@ pub(super) fn smooth_field(
             ]
         })
         .collect();
+    // cos(π (fy y + fx x) + φ) by angle addition in float64: per mode a column and a row term.
+    let cols: Vec<(f64, f64)> = xs
+        .iter()
+        .flat_map(|&x| {
+            modes
+                .iter()
+                .map(move |m| (f64::from(pi) * (f64::from(m[2]) * f64::from(x))).sin_cos())
+        })
+        .collect();
+    let k = modes.len();
     let mut f = vec![0f32; h * w];
     try_for_chunks(&mut f, threads, |start, piece| {
+        let mut row_of = usize::MAX;
+        let mut rows = vec![(0f64, 0f64); k];
         for (i, v) in (start..).zip(piece.iter_mut()) {
-            let (y, x) = (ys[i / w], xs[i % w]);
-            for &[fz, fy, fx, phase] in &modes {
-                let arg = pi * ((fz * 0.0 + fy * y) + fx * x);
-                *v += (arg + phase).cos();
+            if i / w != row_of {
+                row_of = i / w;
+                let y = f64::from(ys[row_of]);
+                for (r, m) in rows.iter_mut().zip(&modes) {
+                    *r = (f64::from(pi) * (f64::from(m[1]) * y) + f64::from(m[3])).sin_cos();
+                }
+            }
+            let c = &cols[(i % w) * k..][..k];
+            for (&(sa, ca), &(sb, cb)) in c.iter().zip(&rows) {
+                *v += (ca * cb - sa * sb) as f32;
             }
         }
         Ok(())

@@ -1,7 +1,7 @@
 //! MKL `cgemm`/`zgemm` mixing against the hand-written tiles, at measured tolerances, and its
 //! independence from threads, layout and buffer alignment.
 
-use super::super::linalg::mix::{mix_threads, mix_threads_native};
+use super::super::linalg::mix::{mix_threads as mix_dispatch, mix_threads_native};
 use super::super::linalg::{Planes, PlanesMut};
 use super::tests_eigh::data;
 use num_complex::Complex;
@@ -15,6 +15,19 @@ type MixFn<T> = fn(
     PlanesMut<'_, T>,
     usize,
 ) -> super::super::super::core::error::Result<()>;
+
+/// The dispatching mix with the MKL backend forced on this thread.
+fn mix_threads<T: super::super::math::Real>(
+    m: &[Complex<T>],
+    per_slice: bool,
+    x: Planes<'_, T>,
+    shape: (usize, usize, usize),
+    k: usize,
+    y: PlanesMut<'_, T>,
+    threads: usize,
+) -> super::super::super::core::error::Result<()> {
+    super::super::backend::scoped(true, || mix_dispatch(m, per_slice, x, shape, k, y, threads))
+}
 
 /// `max |y_mkl - y| / max |y|`, complex64. Spike `cgemm`: 2.9e-7 (15 x 15), 2.5e-7 (8 x 16).
 const MIX_RTOL_F32: f32 = 6e-7;
@@ -94,7 +107,7 @@ fn mkl_mix_matches_the_hand_written_on_the_spike_shapes() {
         let got = run(mix_threads, &m, per, &x, (pre, c, post), k, 4);
         let s = want
             .iter()
-            .map(|v| crate::kernels::math::exact::cabs(v))
+            .map(|v| crate::kernels::math::exact::cabs(*v))
             .fold(0f32, f32::max);
         let r = want
             .iter()
@@ -170,7 +183,7 @@ fn mkl_mix_float64_pairs_threads_and_alignment() {
     let first = run(mix_threads, &m, true, &x, s, k, 1);
     let sc = want
         .iter()
-        .map(|v| crate::kernels::math::exact::cabs(v))
+        .map(|v| crate::kernels::math::exact::cabs(*v))
         .fold(0f64, f64::max);
     let r = want
         .iter()
