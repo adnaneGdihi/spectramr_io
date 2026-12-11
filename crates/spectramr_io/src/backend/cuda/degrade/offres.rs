@@ -1,13 +1,14 @@
 //! D59 `offres_blur_noncartesian` on the device: the host kernel's time-segmented NUFFT
 //! ([`crate::degrade::offres`]) with every `(segment, sample, coil)` grid of a chunk of segments
-//! in one batched cuFFT transform. The options, the segment count, the hat weights and the draw
-//! are the host's own functions; the golden-angle trajectory and its ramp DCF are the host's and
-//! uploaded; the plan (`kernels::nufft::cuda`), the gain probe, the smooth field and its peak are
-//! built on the device. Per chunk `of_pad` writes `x exp(-i ω τ_l)` apodised onto the grids and
-//! `of_accum` reads each sample from the segments its weight reaches, in segment order, into one
-//! accumulator; the plain forward is subtracted the same way, then the weighted adjoint (the
-//! sorted, deterministic spread) and `x + rec / g`. A non-finite pixel spreads through the grid
-//! DFT to its whole slice, as on the host. Extra workspace: [`Sizes`].
+//! in one batched cuFFT transform. The options, segment count, hat weights and draw are the host's
+//! own functions; the golden-angle trajectory and its ramp DCF are the host's and uploaded; the
+//! plan (`kernels::nufft::cuda`), the gain probe, the smooth field and its peak are built on the
+//! device. Per chunk `of_pad` writes `x exp(-i ω τ_l)` apodised onto the grids and `of_accum`
+//! reads each sample from the segments its weight reaches, in segment order, into one
+//! accumulator; the plain forward is subtracted the same way, then the weighted adjoint
+//! (`of_spread`, the sorted deterministic spread) and `x + rec / g`. Both kernels read a sample's
+//! taps once per group of (sample, coil) grids. A non-finite pixel spreads through the grid DFT
+//! to its whole slice, as on the host. Extra workspace: [`Sizes`].
 
 use crate::backend::cuda::degrade::{Dev, Outcome};
 use crate::backend::cuda::nufft;
@@ -30,6 +31,8 @@ use crate::masks::traj::{golden_angle_radial, ramp_dcf};
 const GRID_BUDGET: usize = 256 << 20;
 /// A launch's grid `y` extent: one block row per grid.
 const MAX_Y: usize = 65_535;
+/// `(sample, coil)` grids per thread in `of_accum` and `of_spread` (`OF_NI` in offres.cu).
+const ITEMS: usize = 8;
 
 /// Byte offsets inside the op's `extra` region, each 256-byte aligned.
 struct Sizes {
@@ -208,12 +211,30 @@ pub(super) fn run(
     };
     let (img, acc, grids) = (at(z.img), at(z.acc), at(z.grids));
     let apod = |o: usize| Arg::P(at(z.plan) + o as u64);
+    let groups = |n: usize, items: usize| (n.div_ceil(256) as u32, items.div_ceil(ITEMS) as u32);
+    let spread = |items: usize| -> Result<()> {
+        let mut a = [
+            Arg::P(acc),
+            Arg::P(at(z.dcf)),
+            u(z.m),
+            u(k0),
+            u(k1),
+            u(z.geo.window.width),
+            apod(lay.w0),
+            apod(lay.w1),
+            apod(lay.start),
+            apod(lay.order),
+            u(items),
+            Arg::P(grids),
+        ];
+        l.run("of_spread", groups(k0 * k1, items), 256, &mut a)
+    };
     // The on-resonance gain: the forward and weighted adjoint of a centred impulse, kept in `img`.
     dev.run("of_impulse", h * w, &mut [Arg::P(img), u(h), u(w)])?;
     p.pad(&nl, img, grids, 1)?;
     fft(grids, 1, false)?;
     p.interp(&nl, grids, acc, 1)?;
-    p.spread(&nl, acc, at(z.dcf), grids, 1, true)?;
+    spread(1)?;
     fft(grids, 1, true)?;
     p.crop(&nl, grids, img, 1)?;
     // The unit-peak smooth field per sample and its peak bits.
@@ -271,7 +292,7 @@ pub(super) fn run(
             u(bc),
             Arg::P(acc),
         ];
-        l.run("of_accum", blocks(z.m, bc), 256, &mut a)
+        l.run("of_accum", groups(z.m, bc), 256, &mut a)
     };
     let mut l0 = 0;
     while l0 < live {
@@ -285,7 +306,7 @@ pub(super) fn run(
     pad(x, 0, 1, false)?;
     fft(grids, bc, false)?;
     accum(0, 1, 0)?;
-    p.spread(&nl, acc, at(z.dcf), grids, bc, true)?;
+    spread(bc)?;
     fft(grids, bc, true)?;
     let mut a = [
         Arg::P(grids),
