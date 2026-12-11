@@ -197,7 +197,7 @@ pub(super) fn image_norm(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result
         Strategy::None => dev.l.copy(out, x, 4 * dev.elems()),
         Strategy::Zscore { eps } => {
             let e = if add_eps { eps } else { f64::NAN };
-            let sv = zscore_table(dev, &mut sc, (x, per, b), e, false)?;
+            let sv = zscore_table(dev, &mut sc, (x, per, b), e, 0)?;
             steps(dev, (x, x, out), sv, per)
         }
         Strategy::Minmax { out_range, eps } => {

@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
-from spectramr_io import gpu  # noqa: E402
+from spectramr_io import gpu, gpu_stage  # noqa: E402
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
@@ -22,6 +22,7 @@ GPU = pytest.mark.skipif(
 )
 ROOT = 13
 SHAPES = [(2, 1, 40, 36, 12), (2, 2, 33, 17, 9), (1, 1, 64, 48, 1)]
+STATUS = {"ZNormalization"}  # checks its data, so it runs as a device stage with a status
 COEF = [0.37 * float(np.sin(1.3 * i)) for i in range(20)]
 
 
@@ -142,6 +143,14 @@ CASES = [
 ]  # fmt: skip
 
 
+def _apply(name, x, items, out=None, **kw):
+    """``gpu.transform``, or the device stage for a stage that checks its data."""
+    if name in STATUS:
+        r = gpu_stage.stage(name, {"input": x}, items, image="input", **kw)
+        return r.check()["input"] if out is None else r["input"]
+    return gpu.transform(name, x, items, **({} if out is None else {"out": out}), **kw)
+
+
 def _run(name, args, shape, shift, plant=False):
     b = shape[0]
     v = _vol(shape, shift)
@@ -154,7 +163,7 @@ def _run(name, args, shape, shift, plant=False):
     host = np.stack([r[0] for r in runs])
     items = _items(name, stage, [r[1] for r in runs])
     kw = {"seeds": _seeds(name, b)} if name in ("RandomBrightness", "RandomContrast") else {}
-    dev = gpu.transform(name, v.cuda(), items, **kw).cpu().numpy()
+    dev = _apply(name, v.cuda(), items, **kw).cpu().numpy()
     return host, dev
 
 
@@ -212,28 +221,35 @@ def test_calls_never_sync_the_host_and_repeat_bitwise(name, args, tol, shift) ->
     items = _items(name, stage, [_host(stage, v[k], f"p{k}")[1] for k in range(shape[0])])
     kw = {"seeds": _seeds(name, shape[0])} if name in ("RandomBrightness", "RandomContrast") else {}
     x = v.cuda()
-    first = gpu.transform(name, x, items, **kw)
+    first = _apply(name, x, items, **kw)
     torch.cuda.synchronize()
     torch.cuda.set_sync_debug_mode("error")
     try:
-        again = gpu.transform(name, x, items, out=torch.empty_like(x), **kw)
+        again = _apply(name, x, items, out=torch.empty_like(x), **kw)
     finally:
         torch.cuda.set_sync_debug_mode("default")
     assert torch.equal(first, again)
 
 
 @GPU
-def test_constant_items_are_nan_where_the_host_raises_and_copied_where_it_keeps() -> None:
+def test_constant_items_raise_through_the_status_where_the_host_raises() -> None:
     x = torch.full((2, 1, 8, 8, 4), 0.25, device="cuda")
     x[1] = torch.arange(256, device="cuda", dtype=torch.float32).view(1, 8, 8, 4)
-    z = gpu.transform("ZNormalization", x, {"masked": False, "include": None, "exclude": None})
-    assert torch.isnan(z[0]).all() and torch.isfinite(z[1]).all()
+    opts = {"masked": False, "include": None, "exclude": None}
+    r = gpu_stage.stage("ZNormalization", {"input": x}, opts, image="input")
+    assert r.status.cpu().tolist() == [1, 0]
+    assert torch.equal(r["input"][0], x[0]) and torch.isfinite(r["input"][1]).all()
+    with pytest.raises(ValueError, match="Standard deviation is 0"):
+        r.check()
+    with pytest.raises(Exception, match="checks its data"):
+        gpu.transform("ZNormalization", x, opts)
     x = torch.full((2, 1, 8, 8, 4), 0.25, device="cuda")
     r = gpu.transform("RescaleIntensity", x, {"percentiles": (0, 100), "out_min_max": (0, 1),
                                               "in_min_max": None, "masked": False})  # fmt: skip
     assert torch.equal(r, x)
     with pytest.raises(Exception, match="masked ZNormalization|option masks"):
-        gpu.transform("ZNormalization", x, {"masked": True, "masks": [np.ones((1, 8, 8, 4))]})
+        gpu_stage.stage("ZNormalization", {"input": x}, {"masked": True,
+                        "masks": [np.ones((1, 8, 8, 4))]}, image="input")  # fmt: skip
 
 
 @GPU

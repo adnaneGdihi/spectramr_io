@@ -145,7 +145,7 @@ def main() -> None:
     nat = load_native()
     if nat is None:
         raise SystemExit(1)
-    from spectramr_io import gpu
+    from spectramr_io import gpu, gpu_stage
 
     device = resolve_device(args.device)
     gpu.init()
@@ -163,7 +163,10 @@ def main() -> None:
             sn = stage_name(name)
             params = f"B={b} {c}x{nx}x{ny}x{nz}"
             kw = {"seeds": [nat.plane_draw_seed(ROOT, 0, "p0", sn, "0")] * b} if draw else {}
-            fn = lambda: gpu.transform(sn, xt, o, out=out, **kw)  # noqa: E731
+            if sn == "ZNormalization":  # checks its data: the device stage with a status
+                fn = lambda: gpu_stage.stage(sn, {"input": xt}, o, image="input")  # noqa: E731
+            else:
+                fn = lambda: gpu.transform(sn, xt, o, out=out, **kw)  # noqa: E731
             st = bench(fn, on_cuda=True, warmup=5, reps=args.reps, items=b, bytes_moved=nbytes)
             rec.add(f"{name}/cuda", params, st)
             tc = torch_call(name, xt)

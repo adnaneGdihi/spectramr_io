@@ -53,16 +53,39 @@ type Bytes = fn(&Plan, &Call) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 2] = [
+const OPS: [(&str, Bytes, Run); 3] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
+    ("ZNormalization", checked_bytes, checked_run),
 ];
+
+/// A single-output transform that checks its data: the transform's own workspace, and its
+/// launch with the status vector.
+fn checked_bytes(_: &Plan, call: &Call) -> Result<usize> {
+    single::plain_bytes(&single_call(call)?.call())
+}
+
+fn checked_run(dev: &Dev, _: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
+    let c = single_call(call)?;
+    single::apply_status(
+        &c.call(),
+        (dev.ordinal, dev.l.stream()),
+        (bufs.inputs[0], bufs.outputs[0]),
+        bufs.workspace,
+        bufs.status,
+    )
+}
 
 /// Every stage name the CUDA backend runs: the multi-output stages, then the single-output
 /// stage transforms.
 pub fn names() -> Vec<&'static str> {
     let mut v: Vec<&str> = OPS.iter().map(|o| o.0).collect();
-    v.extend(single::names());
+    v.extend(
+        single::names()
+            .into_iter()
+            .filter(|n| !v.contains(n))
+            .collect::<Vec<_>>(),
+    );
     v
 }
 
@@ -117,6 +140,7 @@ pub fn apply(call: &Call, (ordinal, stream): (i32, u64), bufs: &Buffers) -> Resu
     let dev = Dev {
         l: Launch::new(&MODULE, ordinal, stream)?,
         ws: bufs.workspace.0,
+        ordinal,
     };
     run(&dev, &p, call, bufs)
 }
@@ -183,6 +207,7 @@ fn single_call<'a>(call: &'a Call<'a>) -> Result<SingleCall<'a>> {
 pub(super) struct Dev {
     pub l: Launch,
     pub ws: u64,
+    pub ordinal: i32,
 }
 
 impl Dev {

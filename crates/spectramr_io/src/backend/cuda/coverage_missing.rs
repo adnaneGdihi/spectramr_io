@@ -4,44 +4,22 @@ const PENDING: &str = "not ported yet; queued by the 2026-12-11 every-feature-on
 
 /// Host ops with no CUDA path yet, each with its reason (the ratchet; see `coverage_tests`).
 const MISSING: &[(&str, &str)] = &[
-    ("stage:ZNormalization", PENDING),
-    ("stage:RescaleIntensity", PENDING),
-    ("stage:Noise", PENDING),
-    ("stage:RandomNoise", PENDING),
-    ("stage:Gamma", PENDING),
-    ("stage:RandomGamma", PENDING),
-    ("stage:RandomBiasField", PENDING),
-    ("stage:Blur", PENDING),
-    ("stage:RandomBlur", PENDING),
-    ("stage:RandomGhosting", PENDING),
-    ("stage:RandomSpike", PENDING),
-    ("stage:Flip", PENDING),
-    ("stage:RandomFlip", PENDING),
     ("stage:Crop", PENDING),
     ("stage:Pad", PENDING),
     ("stage:CropOrPad", PENDING),
     ("stage:CentredFit", PENDING),
     ("stage:FixedScale", PENDING),
-    ("stage:UnitRange", PENDING),
     ("stage:ConcatRole", PENDING),
     ("stage:ContrastViews", PENDING),
     ("stage:Resample", PENDING),
     ("stage:Resize", PENDING),
-    ("stage:RandomAnisotropy", PENDING),
-    ("stage:Affine", PENDING),
-    ("stage:RandomAffine", PENDING),
-    ("stage:StampAcquiredExtent", PENDING),
     ("stage:RefuseSpatialAugmentationOfPaddedSlice", PENDING),
-    ("stage:_NoOpTransform", PENDING),
-    ("stage:_SyncSubjectAttributes", PENDING),
     ("stage:_KSpaceToInputTransform", PENDING),
-    ("stage:EnsureSpatialConsistency", PENDING),
     ("stage:CoilSubset", PENDING),
     ("stage:CoilDropout", PENDING),
     ("stage:CoilWhitening", PENDING),
     ("stage:CoilCombineTransform", PENDING),
     ("stage:DoubleAngleB1", PENDING),
-    ("stage:ImageNormalizationTransform", PENDING),
     ("stage:KSpaceNormalizationTransform", PENDING),
     ("stage:NoiseGateTransform", PENDING),
     ("stage:RetrospectiveImageUndersampling", PENDING),
@@ -53,9 +31,6 @@ const MISSING: &[(&str, &str)] = &[
     ("stage:ScoutAcquisitionTransform", PENDING),
     ("stage:SVDCoilCompressionOnInput", PENDING),
     ("stage:ForegroundMaskExtractor", PENDING),
-    ("stage:PhaseShiftTransform", PENDING),
-    ("stage:TemporalFlipTransform", PENDING),
-    ("stage:FrameDropoutTransform", PENDING),
     ("stage:SlabToChannel", PENDING),
     ("stage:SelectMiddleSlice", PENDING),
     ("stage:ComplexToRealTransform", PENDING),
@@ -172,14 +147,14 @@ const MISSING: &[(&str, &str)] = &[
 ];
 
 /// The most rows [`MISSING`] may hold; lower it as ports land, never raise it to hide one.
-const CEILING: usize = 165;
+const CEILING: usize = 140;
 
 /// Modes of a stage whose CUDA path exists or is planned but which that path cannot run yet:
 /// `stage:<kind>[<mode>]`, with the reason. The same ratchet: rows only leave.
 const MISSING_MODES: &[(&str, &str)] = &[
     (
-        "stage:Affine[border_mean]",
-        "the border-mean pad value needs a device Otsu threshold",
+        "stage:Affine[otsu]",
+        "the Otsu border default needs a device Otsu threshold (the plain border mean runs)",
     ),
     (
         "stage:ZNormalization[masking_method]",

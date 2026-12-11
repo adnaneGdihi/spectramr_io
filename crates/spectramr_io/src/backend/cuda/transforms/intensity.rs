@@ -174,13 +174,13 @@ pub(super) fn scale(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> 
 }
 
 /// The z-score step table `sv` of `nseg` segments of `per` floats at `x` (`eps` finite adds it to
-/// the std; NaN copies a constant segment, or writes it NaN when `fail`).
+/// the std; NaN copies a constant segment and, with a nonzero `status`, flags it there as 1).
 pub(super) fn zscore_table(
     dev: &Dev,
     sc: &mut Scratch,
     (x, per, nseg): (u64, usize, usize),
     eps: f64,
-    fail: bool,
+    status: u64,
 ) -> Result<u64> {
     let (sum, center, ss) = (sc.take(8 * nseg)?, sc.take(8 * nseg)?, sc.take(8 * nseg)?);
     let sv = sc.take(24 * nseg)?;
@@ -194,7 +194,7 @@ pub(super) fn zscore_table(
         Arg::L(per as u64),
         u(nseg),
         Arg::D(eps),
-        u(usize::from(fail)),
+        Arg::P(status),
         Arg::P(sv),
     ];
     dev.runc("in_prep_z", nseg, &mut a)?;
@@ -237,7 +237,14 @@ pub(super) fn znorm(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> 
             ));
         }
     }
+    if dev.status == 0 {
+        return Err(Error::Unsupported(
+            "ZNormalization checks its data (a constant item raises on the host); run it as a \
+             device stage (gpu_stage.stage), which reports that item in its status"
+                .into(),
+        ));
+    }
     let mut sc = scratch(dev);
-    let sv = zscore_table(dev, &mut sc, (x, per, b), f64::NAN, true)?;
+    let sv = zscore_table(dev, &mut sc, (x, per, b), f64::NAN, dev.status)?;
     steps(dev, (x, x, out), sv, per)
 }

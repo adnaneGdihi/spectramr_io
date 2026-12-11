@@ -68,7 +68,7 @@ extern "C" __global__ void in_center(const double* sum, u64 n, u32 nseg, double*
 // The step table of a z-score: mean (rounded once), std (unbiased, rounded once) plus eps in
 // float32 when eps is finite; std == 0 without eps copies the input (skip). sv: 6 per segment.
 extern "C" __global__ void in_prep_z(const double* center, const double* ss, u64 n, u32 nseg,
-                                     double eps, u32 fail, float* sv) {
+                                     double eps, int* status, float* sv) {
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= nseg) return;
     float sd = n > 1 ? (float)__dsqrt_rn(__ddiv_rn(ss[s], (double)(n - 1))) : __int_as_float(0x7fc00000);
@@ -77,7 +77,8 @@ extern "C" __global__ void in_prep_z(const double* center, const double* ss, u64
     else skip = sd == 0.0f;
     float* v = sv + 6 * s;
     v[0] = (float)center[s]; v[1] = sd; v[2] = 1.f; v[3] = 0.f; v[4] = 3.f;
-    v[5] = skip ? (fail ? 2.f : 1.f) : 0.f;
+    v[5] = skip ? 1.f : 0.f;
+    if (status) status[s] = skip ? 1 : 0;
 }
 
 // The step table of a min-max map from mm (lo, hi): (x - lo) / (hi - lo) * mul + add, the input
@@ -103,7 +104,7 @@ extern "C" __global__ void in_steps(const float* src, const float* x, float* out
     (void)total;
     const float* v = sv + 6 * blockIdx.y;
     // 2: a segment the host raises on (ZNormalization of a constant item) is written NaN.
-    if (v[5] != 0.0f) { out[i] = v[5] == 2.0f ? __int_as_float(0x7fc00000) : x[i]; return; }
+    if (v[5] != 0.0f) { out[i] = x[i]; return; }
     unsigned m = (unsigned)v[4];
     float y = src[i];
     if (m & 1) y = __fsub_rn(y, v[0]);

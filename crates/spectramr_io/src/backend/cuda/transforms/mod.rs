@@ -191,12 +191,18 @@ pub fn workspace(call: &Call, ordinal: i32) -> Result<Layout> {
 }
 
 /// Run `call` on the device batch `x` into `out` on `ordinal`'s `stream`.
-pub fn apply(
+pub fn apply(call: &Call, stream: (i32, u64), x: u64, out: u64, ws: (u64, usize)) -> Result<()> {
+    apply_status(call, stream, (x, out), ws, 0)
+}
+
+/// [`apply`] with an `int32 (B,)` status vector for a stage that checks its data (0: none; such
+/// a stage then refuses).
+pub fn apply_status(
     call: &Call,
     (ordinal, stream): (i32, u64),
-    x: u64,
-    out: u64,
+    (x, out): (u64, u64),
     ws: (u64, usize),
+    status: u64,
 ) -> Result<()> {
     check(call)?;
     let (needs, run) = lookup(call.name)?;
@@ -208,15 +214,29 @@ pub fn apply(
             ws.1, lay.bytes
         )));
     }
+    let c = Launch::new(&lanec::MODULE, ordinal, stream)?;
     let dev = Dev {
-        c: Launch::new(&lanec::MODULE, ordinal, stream)?,
+        c,
         l,
         ordinal,
         shape: call.shape,
         ws: ws.0,
         lay,
+        status,
     };
     run(&dev, call, (x, out))
+}
+
+/// The workspace bytes of a call whose op needs no spectrum (no device query).
+pub fn plain_bytes(call: &Call) -> Result<usize> {
+    check(call)?;
+    match lookup(call.name)? {
+        (Needs::Plain, _) => Ok(ops::table_bytes(call)?.div_ceil(256) * 256),
+        _ => Err(Error::Unsupported(format!(
+            "{} needs a spectrum",
+            call.name
+        ))),
+    }
 }
 
 /// Draws `start .. start + n` of stream `seed`'s float64 normal into the device buffer `out`.
@@ -244,6 +264,8 @@ pub(super) struct Dev {
     pub shape: [usize; 5],
     pub ws: u64,
     pub lay: Layout,
+    /// The call's status vector (0 when the caller passed none).
+    pub status: u64,
 }
 
 impl Dev {
