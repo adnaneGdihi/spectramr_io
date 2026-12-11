@@ -44,6 +44,11 @@ pub enum Unary {
     Pow {
         p: f64,
     },
+    /// `pow` with torch's exact exponents as for [`Unary::Pow`] and any other exponent through
+    /// [`Real::pow_row`], the CPU gamma owner.
+    Gamma {
+        p: f64,
+    },
     NanToNum {
         nan: f64,
         posinf: Option<f64>,
@@ -124,17 +129,18 @@ fn chunk<T: Real>(op: Unary, src: &[T], dst: &mut [T]) {
             let (l, h) = (lo.map(T::from_f64), hi.map(T::from_f64));
             map(src, dst, |x| clamp(x, l, h))
         }
-        Unary::Pow { p: 2.0 } => map(src, dst, |x| x * x),
-        Unary::Pow { p: 3.0 } => map(src, dst, |x| x * x * x),
+        Unary::Pow { p: 2.0 } | Unary::Gamma { p: 2.0 } => map(src, dst, |x| x * x),
+        Unary::Pow { p: 3.0 } | Unary::Gamma { p: 3.0 } => map(src, dst, |x| x * x * x),
         // torch's pow(x, 0.5) is its sqrt: sqrt(-inf) = NaN and sqrt(-0) = -0, unlike C pow.
-        Unary::Pow { p: 0.5 } => map(src, dst, |x| x.sqrt()),
-        Unary::Pow { p: -0.5 } => map(src, dst, |x| one / x.sqrt()),
-        Unary::Pow { p: -1.0 } => map(src, dst, |x| one / x),
-        Unary::Pow { p: -2.0 } => map(src, dst, |x| one / (x * x)),
+        Unary::Pow { p: 0.5 } | Unary::Gamma { p: 0.5 } => map(src, dst, |x| x.sqrt()),
+        Unary::Pow { p: -0.5 } | Unary::Gamma { p: -0.5 } => map(src, dst, |x| one / x.sqrt()),
+        Unary::Pow { p: -1.0 } | Unary::Gamma { p: -1.0 } => map(src, dst, |x| one / x),
+        Unary::Pow { p: -2.0 } | Unary::Gamma { p: -2.0 } => map(src, dst, |x| one / (x * x)),
         Unary::Pow { p } => {
             let e = T::from_f64(p);
             map(src, dst, |x| x.powf(e))
         }
+        Unary::Gamma { p } => T::pow_row(src, p, dst),
         Unary::NanToNum {
             nan,
             posinf,
