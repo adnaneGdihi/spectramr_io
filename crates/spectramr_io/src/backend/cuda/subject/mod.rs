@@ -304,6 +304,7 @@ pub(crate) static MODULE: Module = Module {
         "oc_canon_hd",
         "oc_canon_f8f",
         "oc_out_fd",
+        "oc_out_dh",
         "oc_maps_c8",
         "oc_mag_c8",
         "oc_maps_c16",

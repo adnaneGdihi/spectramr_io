@@ -4,7 +4,7 @@
 //! element is the host's draw; the noise `w` is drawn on the device from each item's and key's
 //! stream (`runtime/rng.cu` `normal_f64`, bitwise the host's). The coil sums, floor, support,
 //! mixing and casts follow the host's order; the two FFTs are cuFFT's, so keys are at FFT
-//! rounding and the maps bitwise. A float16 key under float64 compute is refused by name.
+//! rounding and the maps bitwise.
 //!
 //! Params: `[double, D, C, P, R, n1, n2, pe (0 W, 1 H), maps (0 c64, 1 c128), magnitude (0 none,
 //! 1 complex, 2 real), keys, frac, scale, elements at, seeds at]`, then per key `[read, out,
@@ -79,12 +79,6 @@ pub fn describe(call: &Call) -> Result<Plan> {
             maps.dtype.name()
         )));
     }
-    if !matches!(maps.dtype, DType::C64 | DType::C128) {
-        return Err(Error::Unsupported(format!(
-            "{NAME} on CUDA: torch.{} coil maps",
-            maps.dtype.name()
-        )));
-    }
     let src = input(call, &st.source_key)?;
     let double = maps.dtype == DType::C128 || src.dtype == DType::F64;
     let canonical = |key: &str| -> Result<[usize; 4]> {
@@ -132,11 +126,6 @@ pub fn describe(call: &Call) -> Result<Plan> {
         },
     )?;
     let [d, c, p, r] = can;
-    if c > 64 {
-        return Err(Error::Unsupported(format!(
-            "{NAME} on CUDA: {c} coils (at most 64)"
-        )));
-    }
     let mut p_out = Plan::default();
     let mut els = Vec::with_capacity(bn);
     let item = |b: usize| {
@@ -178,11 +167,6 @@ pub fn describe(call: &Call) -> Result<Plan> {
         let code = match t.dtype {
             DType::F32 => 0,
             DType::F64 => 1,
-            _ if double => {
-                return Err(Error::Unsupported(format!(
-                    "{NAME} on CUDA: a float16 key ({key:?}) under float64 compute"
-                )));
-            }
             _ => 2,
         };
         let read = match p_out.reads.iter().position(|k| k == key) {

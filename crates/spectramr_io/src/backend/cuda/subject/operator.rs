@@ -258,7 +258,8 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
             (false, 1) => "fd",
             (false, _) => "fh",
             (true, 0) => "df",
-            _ => "dd",
+            (true, 1) => "dd",
+            _ => "dh",
         };
         let mut v = vec![
             Arg::P(grid),

@@ -299,18 +299,23 @@ def test_graph_encoding_unpermuted_is_bitwise(dtype) -> None:
 
 
 @GPU
-@pytest.mark.parametrize(("pe", "src", "maps", "half"), [("H", torch.float64, torch.complex64, False),
-                                                         ("W", torch.float32, torch.complex128, False),
-                                                         ("H", torch.float32, torch.complex64, True)])  # fmt: skip
-def test_operator_consistent_precisions_and_pe(pe, src, maps, half) -> None:
+@pytest.mark.parametrize(("pe", "src", "maps", "half", "c"), [
+    ("H", torch.float64, torch.complex64, False, 4), ("W", torch.float32, torch.complex128, False, 4),
+    ("H", torch.float32, torch.complex64, True, 4), ("W", torch.float64, torch.complex64, True, 4),
+    ("W", torch.float32, torch.complex64, False, 67)])  # fmt: skip
+def test_operator_consistent_precisions_and_pe(pe, src, maps, half, c) -> None:
+    """Both PE axes and compute precisions, a float16 key under either, and more coils than the
+    device keeps in registers (67)."""
     import _heads_cases as H
 
     keys = ("k", "k2")
-    sub = {"k": H._x((2, 8, 6, 6, 3), src, 1), "k2": H._x((2, 8, 6, 6, 3), torch.float16 if half else src, 2),
-           "sensitivity_complex": H._x((2, 4, 6, 6, 3), maps, 3),
-           "sensitivity": H._x((2, 4, 6, 6, 3), maps, 4).abs()}
+    n, d = (6, 3) if c < 64 else (4, 1)
+    sub = {"k": H._x((2, 2 * c, n, n, d), src, 1),
+           "k2": H._x((2, 2 * c, n, n, d), torch.float16 if half else src, 2),
+           "sensitivity_complex": H._x((2, c, n, n, d), maps, 3),
+           "sensitivity": H._x((2, c, n, n, d), maps, 4).abs()}
     stamps = [{"slice_index": 1}, {"slice_index": 2}]
-    _, want, dev = _both("OperatorConsistentAugmentation", H.oca_opts(4, pe, keys), sub, stamps)
+    _, want, dev = _both("OperatorConsistentAugmentation", H.oca_opts(c, pe, keys), sub, stamps)
     get = lambda k: dev[k]["data"] if isinstance(dev[k], dict) else dev[k]  # noqa: E731
     rel = 1e-12 if src == torch.float64 or maps == torch.complex128 else 2e-6
     for key in keys:
