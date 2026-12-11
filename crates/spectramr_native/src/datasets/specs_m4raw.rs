@@ -1,6 +1,6 @@
-//! The options of `m4raw_group`: `group` picks the member (`kinds::M4RAW_GROUP`), and each other
-//! option is read by the members that list it. `Ty::Any` marks a value `Args` has no type for
-//! (floats, int lists), which `Options` checks at the read.
+//! The options of `m4raw_group`: `group` picks the member (`m4raw_group::kind::M4RAW_GROUP`), and
+//! each other option is read by the members that list it. `Ty::Any` marks a value `Args` has no
+//! type for (floats, int lists), which `Options` checks at the read.
 
 use super::super::sample::args::{Opt, Spec, Ty};
 use super::options::{COMPUTE, MAYBE_INT, PRECISION, opt, req};

@@ -1,6 +1,10 @@
-//! The kind `m4raw_group` (`kinds::M4RAW_GROUP`): the four M4Raw members and what they share.
+//! The kind `m4raw_group`: one family, `M4RawGroup`, over the four M4Raw members, picked by the
+//! option `group` through the one table `kind::M4RAW_GROUP`. A member parses its own options with
+//! today's texts and serves its item; the family owns what is per kind: which member draws, that
+//! only `repetitions` derives build-time values, binds the registering head's shifts and
+//! substitutes an unreadable group on a substituting split (`skip`).
 //!
-//! - `repetitions`, `options`, `serve`, `stack`, `window`, `stores`, `skip`, `vendor`, `draw`:
+//! - `repetitions`, `options`, `serve`, `stack`, `window`, `stores`, `vendor`, `draw`:
 //!   `M4RawRepetitionDataset`'s single-contrast route (family B; the repetition arithmetic is
 //!   `kernels::repetition`, in head stages); `cross`: its cross-contrast route.
 //! - `contrasts`: `M4RawTripletDataset`; `rep_contrasts`: `M4RawRepetitionTripletDataset`.
@@ -10,6 +14,7 @@
 pub mod contrasts;
 pub mod cross;
 pub mod draw;
+pub mod kind;
 pub mod merged;
 pub mod options;
 pub mod rep_contrasts;
@@ -22,6 +27,118 @@ pub mod vendor;
 pub mod window;
 
 #[cfg(test)]
+mod tests_family;
+#[cfg(test)]
 mod tests_skip;
 #[cfg(test)]
 mod tests_vendor;
+
+use super::super::core::error::{Error, Result};
+use super::super::sample::repetition::Known;
+use super::family::{Family, Key};
+use super::index::{Entry, Index};
+use super::item::Item;
+use super::options::Options as Opts;
+use contrasts::Triplet;
+use merged::KspaceVolume;
+use rep_contrasts::RepTriplet;
+use repetitions::M4Raw;
+
+/// The member a `group` value picks, with what it parsed.
+pub enum Member {
+    Repetitions(M4Raw),
+    Contrasts(Triplet),
+    RepContrasts(RepTriplet),
+    Merged(KspaceVolume),
+}
+
+/// The constructor of one member: its options read in its old source's order.
+pub type Make = fn(&Opts<'_>) -> Result<Member>;
+
+fn make_repetitions(o: &Opts<'_>) -> Result<Member> {
+    M4Raw::parse(o).map(Member::Repetitions)
+}
+
+fn make_contrasts(o: &Opts<'_>) -> Result<Member> {
+    Triplet::parse(o).map(Member::Contrasts)
+}
+
+fn make_rep_contrasts(o: &Opts<'_>) -> Result<Member> {
+    RepTriplet::parse(o).map(Member::RepContrasts)
+}
+
+fn make_merged(o: &Opts<'_>) -> Result<Member> {
+    KspaceVolume::parse(o).map(Member::Merged)
+}
+
+/// `m4raw_group`: the member its `group` picked.
+pub struct M4RawGroup {
+    member: Member,
+}
+
+impl Family for M4RawGroup {
+    fn parse(o: &Opts<'_>) -> Result<Self> {
+        let value = o.text(kind::M4RAW_GROUP.option)?;
+        let make = kind::make(value)
+            .ok_or_else(|| Error::Value(format!("m4raw_group has no member {value:?}")))?;
+        Ok(M4RawGroup { member: make(o)? })
+    }
+
+    fn derive(&self, entries: &mut [Entry]) -> Result<()> {
+        match &self.member {
+            Member::Repetitions(m) => m.derive(entries),
+            _ => Ok(()),
+        }
+    }
+
+    fn draws(&self) -> bool {
+        match &self.member {
+            Member::Repetitions(m) => m.draws(),
+            Member::Contrasts(t) => t.draws(),
+            Member::RepContrasts(r) => r.draws(),
+            Member::Merged(_) => false,
+        }
+    }
+
+    fn bind_known(&self, k: Known) {
+        if let Member::Repetitions(m) = &self.member {
+            let _ = m.known.set(k);
+        }
+    }
+
+    fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {
+        match &self.member {
+            Member::Repetitions(m) => m.item(i, e, key),
+            Member::Contrasts(t) => t.item(i, e, key),
+            Member::RepContrasts(r) => r.item(i, e, key),
+            Member::Merged(v) => v.item(e),
+        }
+    }
+
+    /// Only `repetitions` skips a group: on a substituting split the probe moves on (`skip`),
+    /// elsewhere a skip raises the owner's validation-split text.
+    fn item_at(&self, index: &Index, i: usize, key: &Key) -> Result<Item> {
+        let e = index.entry(i)?;
+        let Member::Repetitions(m) = &self.member else {
+            return self.item(i, e, key);
+        };
+        if !m.substitute {
+            return self.item(i, e, key).map_err(|x| match x {
+                Error::Skip(why) => Error::Runtime(format!(
+                    "[M4Raw] idx={i} is unreadable and this split does not substitute groups \
+                     (validation/test): {why}"
+                )),
+                x => x,
+            });
+        }
+        skip::substitute(
+            index,
+            i,
+            |p| self.item(p, index.entry(p)?, key),
+            |mut item, notes| {
+                item.notes.splice(0..0, notes);
+                item
+            },
+        )
+    }
+}

@@ -21,7 +21,6 @@ use super::super::super::sample::array::PlaneElem;
 use super::super::super::sample::precision::PrecisionPlan;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
-use super::super::family::{Family, Key};
 use super::super::held::held_kspace;
 use super::super::index::Entry;
 use super::super::item::Item;
@@ -119,14 +118,14 @@ pub struct KspaceVolume {
     plan: PrecisionPlan,
 }
 
-impl Family for KspaceVolume {
-    fn parse(o: &Options<'_>) -> Result<Self> {
+impl KspaceVolume {
+    pub(super) fn parse(o: &Options<'_>) -> Result<Self> {
         Ok(KspaceVolume {
             plan: o.precision()?,
         })
     }
 
-    fn item(&self, _i: usize, e: &Entry, _key: &Key) -> Result<Item> {
+    pub(super) fn item(&self, e: &Entry) -> Result<Item> {
         let paths: Vec<&str> = e
             .links
             .iter()

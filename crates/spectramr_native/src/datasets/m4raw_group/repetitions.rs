@@ -30,9 +30,9 @@ use super::super::super::sample::array::PlaneElem;
 use super::super::super::sample::precision::PrecisionPlan;
 use super::super::super::sample::repetition::Known;
 use super::super::super::sample::{Array, Entry as Slot, Meta, Subject};
-use super::super::family::{Family, Key};
+use super::super::family::Key;
 use super::super::held::held_kspace;
-use super::super::index::{Entry, Index};
+use super::super::index::Entry;
 use super::super::item::{Item, Link};
 use super::super::options::Options as Opts;
 use super::super::specs_m4raw::{PAIR_COMBINE, SINGLE};
@@ -231,16 +231,16 @@ pub struct M4Raw {
     pub(super) plan: PrecisionPlan,
     /// The cross-contrast route (`single_contrast=False`): the layout of the pair.
     cross: Option<Layout>,
-    substitute: bool,
+    pub(super) substitute: bool,
     /// `vendor_ids`: each entry carries the last stamp `vendor_id`.
     vendor: bool,
-    /// Once bound (`Family::bind_known`), read access to the shifts the registering head keeps:
+    /// Once bound (`M4RawGroup::bind_known`), read access to the shifts the registering head keeps:
     /// a slice entry whose files it holds is served no window read.
     pub(super) known: OnceLock<Known>,
 }
 
-impl Family for M4Raw {
-    fn parse(o: &Opts<'_>) -> Result<Self> {
+impl M4Raw {
+    pub(super) fn parse(o: &Opts<'_>) -> Result<Self> {
         let plan = o.precision()?;
         let options = Options::parse(o)?;
         if options.target.is_split() && !options.stack {
@@ -277,43 +277,17 @@ impl Family for M4Raw {
         })
     }
 
-    fn derive(&self, entries: &mut [Entry]) -> Result<()> {
+    pub(super) fn derive(&self, entries: &mut [Entry]) -> Result<()> {
         super::vendor::check(entries, self.vendor)?;
         let roles = ["rep", "source", "target"];
         super::super::read_layout::derive_layouts(entries, &roles, "kspace")
     }
 
-    fn draws(&self) -> bool {
+    pub(super) fn draws(&self) -> bool {
         self.options.draw != InputDraw::First
     }
 
-    fn bind_known(&self, k: Known) {
-        let _ = self.known.set(k);
-    }
-
-    fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {
+    pub(super) fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {
         item(i, e, self, key).map(super::vendor::last)
-    }
-
-    fn item_at(&self, index: &Index, i: usize, key: &Key) -> Result<Item> {
-        let e = index.entry(i)?;
-        if !self.substitute {
-            return self.item(i, e, key).map_err(|x| match x {
-                Error::Skip(why) => Error::Runtime(format!(
-                    "[M4Raw] idx={i} is unreadable and this split does not substitute groups \
-                     (validation/test): {why}"
-                )),
-                x => x,
-            });
-        }
-        super::skip::substitute(
-            index,
-            i,
-            |p| self.item(p, index.entry(p)?, key),
-            |mut item, notes| {
-                item.notes.splice(0..0, notes);
-                item
-            },
-        )
     }
 }

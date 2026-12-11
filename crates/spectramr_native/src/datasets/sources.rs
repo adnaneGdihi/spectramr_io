@@ -64,7 +64,7 @@ sources! {
     "volume" => Make::By(&super::kinds_volume::VOLUME), f::VOLUME, NOTHING_PLANNED, head f::VOLUME_HEAD;
     "dicom_series" => One(build::<super::universal_image::DicomSeries>), f::DICOM_SERIES,
         NOTHING_PLANNED;
-    "m4raw_group" => Make::By(&super::kinds::M4RAW_GROUP), m::M4RAW_GROUP, NOTHING_PLANNED,
+    "m4raw_group" => Make::By(&super::m4raw_group::kind::M4RAW_GROUP), m::M4RAW_GROUP, NOTHING_PLANNED,
         head m::M4RAW_GROUP_HEADS;
     "slice_npy" => One(build::<super::slice_npy::SliceNpy>), f::SLICE_NPY,
         Some(&super::planned::SLICE);
