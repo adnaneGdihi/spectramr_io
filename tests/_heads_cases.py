@@ -72,6 +72,11 @@ def cases(shell):
         "RepetitionRegister": built("RepetitionRegister", REGISTER, lambda: {"_g": _nf(_x((6, 4, 8, 6), torch.complex64))},
                                     image="_g"),
         "BundleMultiEcho": built("BundleMultiEcho", ECHOES, lambda: {"aux": _x((1, 4, 3, 2))}, image="aux"),
+        "PhysicsSynchronization": built("PhysicsSynchronization", {"source_key": "input", "kspace_key": "k"},
+                                        lambda: {"input": _nf(_x((2, 8, 6, 3)))}),
+        "ScoutAcquisitionTransform": built("ScoutAcquisitionTransform", {
+            "scout_resolution": [3, 4], "domain": "kspace", "keys": ["input", "target"]},
+            lambda: {"input": _nf(_x((2, 8, 6, 3), torch.complex64)), "target": _x((1, 8, 6, 3), torch.float64)}),
     }  # fmt: skip
 
 
@@ -150,7 +155,7 @@ STAMPS = {
 }
 
 BITWISE = {"ConcatRole", "ContrastViews", "FederatedPair", "RepetitionLayout",
-           "RefuseSpatialAugmentationOfPaddedSlice", "BundleMultiEcho"}  # fmt: skip
+           "RefuseSpatialAugmentationOfPaddedSlice", "BundleMultiEcho", "ScoutAcquisitionTransform"}  # fmt: skip
 
 # Ulps of float32 the device may differ by (its float64 atan2 is CUDA's, rounded once).
 TOLERANCE = {"PhaseResidualTransform": 1, "RepetitionAverage": 1, "RepetitionTarget": 1,
@@ -179,3 +184,19 @@ def ulps(d, w):
     a = torch.where(a < 0, -(a & 0x7FFFFFFF), a)
     b = torch.where(b < 0, -(b & 0x7FFFFFFF), b)
     return int((a - b).abs().max()) if a.numel() else 0
+
+# FFT stages: |device - host| <= rel * max|host| over the finite values, non-finite positions equal.
+ATOL = {"PhysicsSynchronization": 2e-6}
+
+
+def close(d, w, rel):
+    d, w = d.cpu(), w.cpu()
+    if d.is_complex():
+        d, w = torch.view_as_real(d), torch.view_as_real(w)
+    fin = torch.isfinite(w)
+    if not torch.equal(fin, torch.isfinite(d)) or not torch.equal(torch.isnan(w), torch.isnan(d)):
+        return False
+    if not fin.any():
+        return True
+    err = (d[fin].double() - w[fin].double()).abs().max()
+    return bool(err <= rel * w[fin].double().abs().max())

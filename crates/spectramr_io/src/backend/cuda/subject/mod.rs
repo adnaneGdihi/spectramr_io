@@ -15,6 +15,7 @@ mod coil;
 mod copy;
 mod crop_pad;
 mod echoes;
+mod fft_heads;
 mod kept;
 mod layout;
 mod noise_gate;
@@ -52,7 +53,8 @@ static MODULE: Module = Module {
         include_str!("rep_nex.cu"),
         include_str!("rep_shift.cu"),
         include_str!("echoes.cu"),
-        include_str!("rep_estimate.cu")
+        include_str!("rep_estimate.cu"),
+        include_str!("fft_heads.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -209,6 +211,25 @@ static MODULE: Module = Module {
         "rr_tmp",
         "rr_fine",
         "rr_table",
+        "fh_pack_c8",
+        "fh_pack_c16",
+        "fh_pack_f4",
+        "fh_pack_f8",
+        "fh_pack_u1",
+        "fh_pack_i2",
+        "fh_pack_u2",
+        "fh_pack_i4",
+        "fh_stack_c8",
+        "fh_stack_c16",
+        "fh_unpack_c8",
+        "fh_unpack_c16",
+        "fh_window_c8",
+        "fh_window_c16",
+        "fh_cut1",
+        "fh_cut2",
+        "fh_cut4",
+        "fh_cut8",
+        "fh_cut16",
     ],
 };
 
@@ -237,7 +258,7 @@ type Bytes = fn(&Plan, &Call, &SizeCtx) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 29] = [
+const OPS: [(&str, Bytes, Run); 31] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -275,6 +296,8 @@ const OPS: [(&str, Bytes, Run); 29] = [
     ("RepetitionTarget", rep_nex::bytes, rep_nex::run),
     ("RepetitionRegister", rep_shift::bytes, rep_shift::run),
     ("BundleMultiEcho", echoes::bytes, echoes::run),
+    ("PhysicsSynchronization", fft_heads::bytes, fft_heads::run),
+    ("ScoutAcquisitionTransform", fft_heads::bytes, fft_heads::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its

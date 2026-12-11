@@ -233,3 +233,23 @@ def test_a_te_count_that_disagrees_raises_before_launch() -> None:
     opts = {"echoes": [], "compute": "float32", "te_len": 2, "validate": True}
     with pytest.raises(ValueError, match="3 channels but acquisition_metadata"):
         gpu_stage.stage("BundleMultiEcho", batch, opts)
+
+
+@GPU
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64, torch.complex64, torch.int16])
+def test_scout_image_window_and_sync_are_the_host_to_fft_rounding(dtype) -> None:
+    import _heads_cases as H
+
+    g = torch.Generator().manual_seed(5)
+    x = (torch.randn((2, 2, 9, 8, 2), generator=g, dtype=torch.float64) * 100).to(
+        dtype if not dtype.is_complex else torch.float32)
+    if dtype.is_complex:
+        x = torch.complex(x, x.flip(-2))
+    rel = 1e-12 if dtype == torch.float64 else 2e-6
+    if dtype in (torch.float32, torch.float64, torch.complex64):
+        opts = {"scout_resolution": [5, 3], "domain": "image", "keys": ["input"]}
+        _, want, dev = _both("ScoutAcquisitionTransform", opts, {"input": x}, [{}, {}])
+        assert H.close(dev["scout"]["data"] if isinstance(dev["scout"], dict) else dev["scout"], want["scout"], rel)
+    _, want, dev = _both("PhysicsSynchronization", {"source_key": "input", "kspace_key": "k"}, {"input": x}, [{}, {}])
+    d = dev["k"]["data"] if isinstance(dev["k"], dict) else dev["k"]
+    assert d.dtype == want["k"].dtype and H.close(d, want["k"], rel)
