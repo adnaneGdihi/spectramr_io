@@ -14,7 +14,9 @@
 //! overlapping it; a real input is lifted to complex and the result returned as `|y|`, as the
 //! host's `domain` does. Workspace: [`Layout`].
 
+mod cs;
 mod dev;
+mod levels;
 mod offres;
 mod ops;
 
@@ -31,8 +33,10 @@ static MODULE: Module = Module {
     name: "degrade.cu",
     source: concat!(
         include_str!("../../kernels/cuda/rng.cu"),
+        include_str!("../../kernels/cuda/select.cu"),
         include_str!("kernels.cu"),
-        include_str!("offres.cu")
+        include_str!("offres.cu"),
+        include_str!("cs.cu")
     ),
     kernels: &[
         "st_lift",
@@ -50,6 +54,20 @@ static MODULE: Module = Module {
         "of_pad",
         "of_accum",
         "of_crop_add",
+        "cs_keys",
+        "q_init",
+        "q_hist",
+        "q_pick",
+        "q_level",
+        "cs_pad",
+        "cs_mask",
+        "cs_scale",
+        "cs_dc",
+        "cs_tile_l1",
+        "cs_tile_l2",
+        "cs_tile_l3",
+        "cs_tile_l4",
+        "cs_crop",
     ],
 };
 
@@ -78,7 +96,7 @@ fn no_extra(_: &Call, _: &[(String, Meta)], _: &Launch, _: i32) -> Result<usize>
 }
 
 /// The registry ops the device stage runs.
-const OPS: [(&str, Run, Extra); 8] = [
+const OPS: [(&str, Run, Extra); 9] = [
     ("rigid_motion", ops::rigid, no_extra),
     ("correlated_coil_noise", ops::corr, no_extra),
     ("gibbs", ops::gibbs, no_extra),
@@ -87,6 +105,7 @@ const OPS: [(&str, Run, Extra); 8] = [
     ("t2star_blur", ops::t2star, no_extra),
     ("slice_pve", ops::slice_pve, no_extra),
     ("offres_blur_noncartesian", offres::run, offres::extra),
+    ("cs_recon_artifacts", cs::run, cs::extra),
 ];
 
 /// The `(source, axis)` names the device stage runs.

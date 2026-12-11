@@ -26,6 +26,7 @@ OPS = {
     "t2star_blur": {},
     "slice_pve": {},
     "offres_blur_noncartesian": {},
+    "cs_recon_artifacts": {},
 }
 
 

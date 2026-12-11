@@ -35,6 +35,8 @@ CASES = [
     ("t2star_blur", {"echo": "gradient"}, 0.5, 2e-5),
     ("slice_pve", {}, 0.9, 2e-5),
     ("offres_blur_noncartesian", {}, 0.6, 2e-5),
+    ("cs_recon_artifacts", {}, 0.6, 1e-4),
+    ("cs_recon_artifacts", {"wavelet_levels": 3, "iterations": 5}, 0.9, 1e-4),
 ]
 SHAPES = [(2, 4, 64, 48), (1, 3, 33, 47)]
 
@@ -207,3 +209,9 @@ def test_offres_change_matches_host(shape, theta) -> None:
     print(f"offres change {shape} theta={theta}: rel {err:.3e}")
     assert err <= 2e-4
 
+
+@GPU
+def test_cs_levels_past_the_tile_limit_are_refused() -> None:
+    x = torch.zeros(1, 1, 32, 32, dtype=torch.complex64, device="cuda")
+    with pytest.raises(NotImplementedError, match="wavelet_levels"):
+        gpu.degrade(REG, "cs_recon_artifacts", x, 0.5, SEED, options={"wavelet_levels": 5})

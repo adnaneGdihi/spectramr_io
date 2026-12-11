@@ -64,7 +64,20 @@ fn shrink(z: C32, t: f32) -> C32 {
     mul_real(z, if mag > t { 1.0 - t / mag } else { 0.0 })
 }
 
-fn cs_recon(o: &CsRecon, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// What a call runs, shared by the host and device bodies: the ISTA count, the Haar levels, the
+/// padded plane, its ky mask and the threshold scale (`λ = scale p99(|x|)` per sample).
+pub(super) struct CsPlan {
+    pub iterations: usize,
+    pub levels: usize,
+    pub hp: usize,
+    pub wp: usize,
+    pub mask: Vec<bool>,
+    pub scale: f64,
+}
+
+/// The options checked and the mask drawn, as the host runs them; `None` returns the complex
+/// input unchanged (θ <= 0 or an empty batch).
+pub(super) fn cs_plan(o: &CsRecon, ctx: &Ctx, empty: bool) -> Result<Option<CsPlan>> {
     let (r_max, lam_max) = (o.r_max, o.lambda_max);
     let (ramp, cf) = (o.lambda_ramp, o.center_fraction);
     let alpha = o.alpha.0;
@@ -93,7 +106,7 @@ fn cs_recon(o: &CsRecon, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     };
     if ctx.theta <= 0.0 {
         // `Done`, not `Identity`: the owner returns `_ensure_complex(x)`, a real image's magnitude.
-        return Ok(Applied::Done);
+        return Ok(None);
     }
     if alpha.is_nan() || alpha < 0.0 {
         return Err(Error::Value(format!(
@@ -101,10 +114,10 @@ fn cs_recon(o: &CsRecon, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             o.alpha.1
         )));
     }
-    if buf.is_empty() {
-        return Ok(Applied::Done);
+    if empty {
+        return Ok(None);
     }
-    let [_, c, h, w] = ctx.shape;
+    let [_, _, h, w] = ctx.shape;
     let step = 1usize << levels;
     let (hp, wp) = (h.div_ceil(step) * step, w.div_ceil(step) * step);
     let r = 1.0 + (r_max - 1.0) * ctx.theta;
@@ -114,6 +127,29 @@ fn cs_recon(o: &CsRecon, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     mask[band].fill(true);
     outer.iter().for_each(|&l| mask[l] = true);
     let scale = (ctx.theta / ramp).min(1.0) * lam_max;
+    Ok(Some(CsPlan {
+        iterations,
+        levels,
+        hp,
+        wp,
+        mask,
+        scale,
+    }))
+}
+
+fn cs_recon(o: &CsRecon, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let Some(CsPlan {
+        iterations,
+        levels,
+        hp,
+        wp,
+        mask,
+        scale,
+    }) = cs_plan(o, ctx, buf.is_empty())?
+    else {
+        return Ok(Applied::Done);
+    };
+    let [_, c, h, w] = ctx.shape;
     let n = h * w;
     let mut mags = vec![0f32; buf.len()];
     magnitude_threads(buf, &mut mags, ctx.threads)?;

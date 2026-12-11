@@ -116,6 +116,23 @@ fn ranks_of<T: Real>(q: f64, m: usize) -> Result<(usize, usize, T)> {
     Ok((lo, hi, pos - pos.floor()))
 }
 
+/// Whether ranks are taken in float64 (torch 2.14's rule) rather than in the data dtype.
+pub fn ranks_in_f64() -> Result<bool> {
+    Ok(rank_rule()? == RANK_IN_F64)
+}
+
+/// The float32 ranks and weight of an undecimated `robust_quantile` over `n` elements (what a
+/// device selection takes): the checks of [`quantile_torch`], then `ranks_of`.
+pub fn torch_ranks_f32(q: f64, n: usize, max_elems: usize) -> Result<(usize, usize, f32)> {
+    check_quantile(n, q, max_elems)?;
+    if n > max_elems {
+        return Err(Error::Unsupported(format!(
+            "a device quantile over {n} elements (decimated above {max_elems}) is not served"
+        )));
+    }
+    ranks_of::<f32>(q, n)
+}
+
 /// `robust_quantile(x, q, max_elems=max_elems)`; `scratch` holds `decimated_len(x.len(), max_elems)`.
 pub fn quantile_torch<T: Real + Ordered>(
     x: &[T],
