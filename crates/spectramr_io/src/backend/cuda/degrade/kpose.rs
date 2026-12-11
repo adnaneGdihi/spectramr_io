@@ -1,7 +1,7 @@
 //! Per-line pose plans on device batches (`kpose.cu`): each used pose is rendered into the ping
 //! region (or is `x` itself), transformed, and its lines gathered into the k-space buffer; the
-//! plan's phase runs on the gathered k-space ([`kplan::on_fft`]), then one inverse transform. A
-//! pose costs one 2-D transform, as on the host.
+//! plan's shift runs on the gathered k-space ([`kplan::on_fft`]), then one inverse transform. A
+//! pose costs one 2-D transform (the host's finite path takes the phase-encode axis alone).
 
 use crate::backend::cuda::degrade::kart::{Opts, u};
 use crate::backend::cuda::degrade::{Call, Dev, Outcome, kplan};
@@ -10,7 +10,7 @@ use crate::core::error::Result;
 use crate::degrade::kplan::{Domain, Factors, KPlan, Phase};
 use crate::degrade::kspace::{Per, centred_freqs};
 use crate::degrade::op::{OpSpec, bind};
-use crate::degrade::poses::{Poses, Render};
+use crate::degrade::poses::{Poses, Render, Shift};
 use crate::degrade::{Ctx, regional, respiratory, warp};
 use crate::kernels::math::axis::linspace_f32;
 
@@ -24,7 +24,8 @@ pub(super) fn run(dev: &Dev, plan: Option<Poses>, (x, out): (u64, u64)) -> Resul
     let Some(Poses {
         lines,
         render,
-        phase,
+        shift,
+        ..
     }) = plan
     else {
         return Ok(Outcome::Unchanged);
@@ -33,12 +34,12 @@ pub(super) fn run(dev: &Dev, plan: Option<Poses>, (x, out): (u64, u64)) -> Resul
     let total = dev.elems();
     let (kbuf, ping) = (dev.at(dev.lay.buf), dev.at(dev.lay.extra));
     let s = (1.0 / (h * w) as f64) as f32;
-    // The phase folds the pair's scale into its multiply; without one the gather does.
-    let gather_s = if phase.is_some() { 1.0 } else { s };
+    // The shift folds the pair's scale into its multiply; without one the gather does.
+    let gather_s = if shift.is_some() { 1.0 } else { s };
     match &lines {
         None => {
             dev.fft(x, kbuf, false)?;
-            if phase.is_none() {
+            if shift.is_none() {
                 // The host still round-trips through k-space (a NaN spreads): scale only.
                 let one = KPlan::Mul(Factors::Real(vec![1.0; h]), Per::Line, Domain::Always);
                 kplan::on_fft(dev, one, kbuf)?;
@@ -98,12 +99,15 @@ pub(super) fn run(dev: &Dev, plan: Option<Poses>, (x, out): (u64, u64)) -> Resul
             }
         }
     }
-    if let Some(ph) = phase {
-        let ph = match ph {
-            Phase::PeRo(pe, ro) if pe.len() == h && b > 1 => {
-                Phase::PeRo(pe.repeat(b), ro.repeat(b))
-            }
-            ph => ph,
+    if let Some(Shift { along_pe, d }) = shift {
+        // Always the full transform here: equal to the host's hybrid space for finite input
+        // within the FFT pair, and the owner's NaN spread for non-finite input.
+        let zero = vec![0.0; b * h];
+        let d = d.repeat(b);
+        let ph = if along_pe {
+            Phase::PeRo(d, zero)
+        } else {
+            Phase::PeRo(zero, d)
         };
         kplan::on_fft(dev, KPlan::Ramp(ph), kbuf)?;
     }

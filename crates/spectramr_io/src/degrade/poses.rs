@@ -9,10 +9,10 @@ use super::super::core::error::Result;
 use super::super::kernels::fft::Dir;
 use super::super::kernels::interp::grid_sample::{Padding, grid_sample_2d};
 use super::super::kernels::math::axis::linspace_f32;
-use super::kplan::Phase;
-use super::kspace::{Mul, Per, centred_freqs, fft2c, scale};
+use super::kplan::C;
+use super::kspace::{Mul, Per, centred_freqs, cis, fftc, ramp, scale};
 use super::slab::{slab_grid, warp_slab};
-use super::warp::pose_lines_by;
+use super::warp::{Space, pose_lines_by};
 use super::{Applied, C32, Ctx};
 
 /// How pose `p` of sample `s` is rendered from the sample's image.
@@ -34,12 +34,21 @@ pub(crate) enum Render {
     },
 }
 
-/// One op's lines (`None`: every line from the image itself, no warp), renderer and the k-space
-/// phase applied to the gathered lines.
+/// `respiratory_motion`'s per-line shift `d[ky]` px: along phase-encode the factor
+/// `exp(i C (0 + f_y d))` per line, else the readout ramp `exp(i C ((0 + f_y 0) + f_x d))`.
+pub(crate) struct Shift {
+    pub along_pe: bool,
+    pub d: Vec<f32>,
+}
+
+/// One op's lines (`None`: every line from the image itself, no warp), renderer and shift.
+/// `hybrid`: the op acts on whole lines only, so finite input stays in the hybrid `(ky, x)` space
+/// ([`Space::hybrid_if_finite`]); non-finite input takes the full transform, the owner's spread.
 pub(crate) struct Poses {
     pub lines: Option<Vec<usize>>,
     pub render: Render,
-    pub phase: Option<Phase>,
+    pub shift: Option<Shift>,
+    pub hybrid: bool,
 }
 
 /// `((2 f - centre) / semi)²` for one axis of `n` (0 on a one-pixel axis).
@@ -125,28 +134,48 @@ fn render(
     Ok(true)
 }
 
-/// `plan` on `buf` on the host: the lines gathered from their poses' k-space, the phase, `ifft2c`.
+/// `plan` on `buf` on the host: the lines gathered from their poses, the shift, the inverse.
 pub(crate) fn run(ctx: &Ctx, buf: &mut [C32], plan: Option<Poses>) -> Result<Applied> {
     let Some(Poses {
         lines,
         render: rd,
-        phase,
+        shift,
+        hybrid,
     }) = plan
     else {
         return Ok(Applied::Done);
     };
     let [_, _, h, w] = ctx.shape;
+    let space = if hybrid {
+        Space::hybrid_if_finite(buf)
+    } else {
+        Space::KSpace
+    };
+    let axes = space.axes();
     match &lines {
-        Some(l) => pose_lines_by(ctx, buf, l, |s, p, src, dst| {
-            render(ctx, &rd, (s, p), src, dst)
-        })?,
-        None => fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?,
+        Some(l) => {
+            pose_lines_by(ctx, buf, l, space, |s, p, src, dst| {
+                render(ctx, &rd, (s, p), src, dst)
+            })?;
+        }
+        None => fftc(buf, h, w, axes, Dir::Forward, ctx.threads)?,
     }
-    if let Some(ph) = phase {
-        let t = ph.table(h, w, ctx.threads)?;
-        scale(buf, ctx.shape, Mul::Complex(&t), Per::Point, ctx.threads)?;
+    if let Some(Shift { along_pe, d }) = shift {
+        let (ky, kx) = (centred_freqs(h), centred_freqs(w));
+        if along_pe {
+            let m: Vec<C32> = (0..h).map(|y| cis(C * (0.0 + ky[y] * d[y]))).collect();
+            scale(buf, ctx.shape, Mul::Complex(&m), Per::Line, ctx.threads)?;
+        } else {
+            let t = ramp(
+                h,
+                w,
+                |y, x| C * ((0.0 + ky[y] * 0.0) + kx[x] * d[y]),
+                ctx.threads,
+            )?;
+            scale(buf, ctx.shape, Mul::Complex(&t), Per::Point, ctx.threads)?;
+        }
     }
-    fft2c(buf, (h, w, 1), Dir::Inverse, ctx.threads)?;
+    fftc(buf, h, w, axes, Dir::Inverse, ctx.threads)?;
     Ok(Applied::Done)
 }
 

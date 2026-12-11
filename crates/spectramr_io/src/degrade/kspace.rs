@@ -51,11 +51,13 @@ pub(crate) fn abs(z: C32) -> f32 {
     <f32 as Real>::hypot(z.re, z.im)
 }
 
-/// `buf` times a per-sample `H x W` real field whose row `s H + y` is `fill(s H + y, row)`. With
-/// at least as many samples as threads each worker builds one sample's field at a time in its own
-/// scratch (it stays in cache for the sample's coils); else one [`table`], then one multiply.
+/// `buf` (or `x` into `buf`, one pass) times a per-sample `H x W` real field whose row `s H + y`
+/// is `fill(s H + y, row)`. With at least as many samples as threads each worker builds one
+/// sample's field at a time in its own scratch (it stays in cache for the sample's coils); else
+/// one [`table`], then one multiply.
 pub(crate) fn field_mul(
     ctx: &Ctx,
+    x: Option<&[C32]>,
     buf: &mut [C32],
     fill: impl Fn(usize, &mut [f32]) + Sync,
 ) -> Result<()> {
@@ -66,7 +68,7 @@ pub(crate) fn field_mul(
     }
     if b < ctx.threads.max(1) {
         let f = table(b * h, w, ctx.threads, fill)?;
-        return mul_field_threads(None, &f, hw, buf, ctx.threads);
+        return mul_field_threads(x, &f, hw, buf, ctx.threads);
     }
     scoped_par::try_for_each_run(buf, n, ctx.threads, |first, run| -> Result<()> {
         let mut f = vec![0f32; hw];
@@ -75,7 +77,7 @@ pub(crate) fn field_mul(
             for (y, row) in f.chunks_exact_mut(w).enumerate() {
                 fill(s * h + y, row);
             }
-            mul_field_threads(None, &f, hw, sample, 1)?;
+            mul_field_threads(x.map(|x| &x[s * n..][..n]), &f, hw, sample, 1)?;
         }
         Ok(())
     })

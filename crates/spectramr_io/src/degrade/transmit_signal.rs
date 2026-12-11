@@ -9,9 +9,9 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
-use super::kspace::{Mul, Per, scale};
+use super::super::kernels::math::elementwise::{mul_field_threads, try_for_chunks};
 use super::op_read::retired_repr;
-use super::{Ctx, DataMut};
+use super::{Ctx, Data, DataMut};
 
 const MODELS: &str = "['gre', 'spin_echo', 'spoiled_gre', 'tse']";
 const MAX_GRE_FA_DEG: f64 = 120.0;
@@ -122,46 +122,39 @@ impl Signal {
 
 /// `calibrated_kappa`: per sample (`n` pixels each of `full` and its 0/1 `support`), `1 + θ (full
 /// / <full>_support - 1)` inside the support, 1 outside; an empty support divides by 1.
-pub(super) fn calibrated_kappa(full: &[f32], support: &[f32], n: usize, theta: f32) -> Vec<f32> {
-    let mut kappa = Vec::with_capacity(support.len());
-    for (s, sup) in support.chunks(n).enumerate() {
+pub(super) fn calibrated_kappa(
+    full: &[f32],
+    support: &[f32],
+    n: usize,
+    theta: f32,
+    threads: usize,
+) -> Result<Vec<f32>> {
+    let mut kappa = vec![0f32; support.len()];
+    for (s, (sup, k)) in support.chunks(n).zip(kappa.chunks_mut(n)).enumerate() {
         let f = &full[(s * n) % full.len()..][..n];
         let sum: f64 = f.iter().zip(sup).map(|(&a, &w)| f64::from(a * w)).sum();
         let count = sup.iter().map(|&w| f64::from(w)).sum::<f64>() as f32;
         let mean = sum as f32 / count.max(1.0);
-        kappa.extend(f.iter().zip(sup).map(|(&a, &w)| {
-            let d = if w > 0.0 { a / mean - 1.0 } else { 0.0 };
-            1.0 + theta * d
-        }));
+        try_for_chunks(k, threads, |at, k| {
+            for ((k, &a), &w) in k.iter_mut().zip(&f[at..]).zip(&sup[at..]) {
+                let d = if w > 0.0 { a / mean - 1.0 } else { 0.0 };
+                *k = 1.0 + theta * d;
+            }
+            Ok(())
+        })?;
     }
-    kappa
+    Ok(kappa)
 }
 
-/// `x *= ratio`, the ratio per `(sample, pixel)` or, `per_coil`, per `(sample, coil, pixel)`.
-pub(super) fn apply_ratio(ctx: &Ctx, out: DataMut, ratio: &[f32], per_coil: bool) -> Result<()> {
-    let [b, c, h, w] = ctx.shape;
-    let n = h * w;
-    let at = |i: usize| {
-        if per_coil {
-            i
-        } else {
-            (i / (c * n)) * n + i % n
+/// `out = x * ratio` in one pass, the ratio `B` planes (per `(sample, pixel)`) or `B C` (per
+/// `(sample, coil, pixel)`).
+pub(super) fn apply_ratio(ctx: &Ctx, x: Data, out: DataMut, ratio: &[f32]) -> Result<()> {
+    let n = ctx.shape[2] * ctx.shape[3];
+    match (x, out) {
+        (Data::Complex(x), DataMut::Complex(o)) => {
+            mul_field_threads(Some(x), ratio, n, o, ctx.threads)
         }
-    };
-    match out {
-        DataMut::Complex(z) => {
-            let shape = if per_coil {
-                [b * c, 1, h, w]
-            } else {
-                ctx.shape
-            };
-            scale(z, shape, Mul::Real(ratio), Per::Point, ctx.threads)
-        }
-        DataMut::Real(x) => {
-            x.iter_mut()
-                .enumerate()
-                .for_each(|(i, v)| *v *= ratio[at(i)]);
-            Ok(())
-        }
+        (Data::Real(x), DataMut::Real(o)) => mul_field_threads(Some(x), ratio, n, o, ctx.threads),
+        _ => unreachable!("dtypes checked by apply"),
     }
 }

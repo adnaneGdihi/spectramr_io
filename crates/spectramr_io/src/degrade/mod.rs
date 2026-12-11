@@ -28,6 +28,7 @@ pub(crate) mod factor;
 mod fat_water;
 mod field_contrast;
 mod field_maps;
+mod field_rescale;
 mod fields;
 mod flow;
 pub(crate) mod fold;
@@ -46,6 +47,7 @@ mod metal;
 pub(crate) mod motion;
 pub(crate) mod noise;
 pub(crate) mod offres;
+pub(crate) mod offres_setup;
 pub(crate) mod op;
 mod op_macros;
 mod op_read;
@@ -62,7 +64,7 @@ mod slab;
 mod smooth;
 pub(crate) mod spokes;
 mod support;
-mod table;
+pub(crate) mod table;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

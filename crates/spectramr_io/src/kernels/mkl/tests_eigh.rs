@@ -1,4 +1,4 @@
-//! MKL `zheevd` against the hand-written `Eigh`, at measured tolerances.
+//! MKL `zheevr` against the hand-written `Eigh`, at measured tolerances.
 
 use super::super::super::rng::Stream;
 use super::super::linalg::gram::gram_threads_native;

@@ -1,0 +1,256 @@
+//! Backend-neutral descriptions of Subject-level stages on whole batches: which keys of a batch
+//! dict a stage reads, the outputs it writes (key, shape, dtype), the host tables it needs and
+//! whether it reports per-item data checks. A backend (`backend::cuda::subject`) launches a
+//! description; a description names no runtime, stream or library, so another backend can launch
+//! the same plan.
+//!
+//! The batch contract: an image entry is the host items stacked, `(B, C, X, Y, Z)`, or
+//! `(B, C, X, Y)` for a 2-D image (`Z = 1` squeezed); every image-shaped output keeps the rank of
+//! the image it derives from, and a 0-d per-item entry is `(B,)`. Outputs equal the host stage's
+//! for the same item and draws, key for key, shape for shape, dtype for dtype.
+//!
+//! A single-output transform is the degenerate case ([`single`]): it reads `image` and writes it
+//! back with the same shape and dtype.
+
+pub mod acquired;
+pub mod rep;
+
+use super::super::core::dtype::DType;
+use super::super::core::error::{Error, Result};
+use super::super::core::meta::Meta;
+use super::super::sample::args::Args;
+use super::stage::StageSpec;
+
+/// A tensor of the batch: its shape and dtype.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TensorDesc {
+    pub shape: Vec<usize>,
+    pub dtype: DType,
+}
+
+/// One output the caller allocates.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Output {
+    pub key: String,
+    pub shape: Vec<usize>,
+    pub dtype: DType,
+}
+
+/// One call: the stage, the batch's tensors, each item's options and non-tensor entries
+/// (`file_id`, `slice_index`) and the items' stream keys.
+pub struct Call<'a> {
+    pub name: &'a str,
+    pub inputs: &'a [(String, TensorDesc)],
+    pub items: &'a [Vec<(String, Meta)>],
+    pub meta: &'a [Vec<(String, Meta)>],
+    pub seeds: Option<&'a [u64]>,
+    pub image: &'a str,
+}
+
+/// What a backend launches.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Plan {
+    /// The input keys, in the order the backend receives their addresses.
+    pub reads: Vec<String>,
+    /// The outputs, in the order the backend receives their addresses.
+    pub outputs: Vec<Output>,
+    /// Host tables the backend uploads, as bytes.
+    pub tables: Vec<u8>,
+    /// Whether the stage writes one `int32` status per item (0: the host would have passed).
+    pub status: bool,
+    /// The op's launch parameters (backend-neutral numbers: sizes, flags, fractions).
+    pub params: Vec<f64>,
+}
+
+type Describe = fn(&Call) -> Result<Plan>;
+type Message = fn(i32, &str) -> String;
+/// A stage's status codes and what each means (code 0 is "the host would have passed").
+pub type Reasons = &'static [(i32, &'static str)];
+
+/// The multi-output stages: description, status reasons, status text with the item's id.
+/// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
+/// description computes on the host from the inputs' shapes, dtypes and options (never from data).
+const SUBJECT: [(&str, Describe, Reasons, Message); 2] = [
+    (
+        "AcquiredMeasurement",
+        acquired::describe,
+        acquired::REASONS,
+        acquired::message,
+    ),
+    (
+        "ComplementaryRepMasking",
+        rep::describe,
+        rep::REASONS,
+        rep::message,
+    ),
+];
+
+/// The multi-output stage names that have a description.
+pub fn names() -> Vec<&'static str> {
+    SUBJECT.iter().map(|s| s.0).collect()
+}
+
+/// The plan of `call`, or `None` when `call.name` is not a multi-output stage.
+pub fn describe(call: &Call) -> Result<Option<Plan>> {
+    check_items(call)?;
+    match SUBJECT.iter().find(|s| s.0 == call.name) {
+        Some(s) => (s.1)(call).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// The host's text for status `code` of item `file_id` under stage `name`.
+pub fn message(name: &str, code: i32, file_id: &str) -> String {
+    match SUBJECT.iter().find(|s| s.0 == name) {
+        Some(s) => (s.3)(code, file_id),
+        None => format!("{name}: status {code}"),
+    }
+}
+
+/// The status codes stage `name` writes, with their reasons (empty: it reports none).
+pub fn reasons(name: &str) -> Reasons {
+    SUBJECT.iter().find(|s| s.0 == name).map_or(&[], |s| s.2)
+}
+
+/// The degenerate plan of a single-output transform on `image`.
+pub fn single(call: &Call) -> Result<Plan> {
+    check_items(call)?;
+    let x = input(call, call.image)?;
+    Ok(Plan {
+        reads: vec![call.image.into()],
+        outputs: vec![Output {
+            key: call.image.into(),
+            shape: x.shape.clone(),
+            dtype: x.dtype,
+        }],
+        ..Plan::default()
+    })
+}
+
+fn check_items(call: &Call) -> Result<()> {
+    let b = batch(call)?;
+    for (what, n) in [("option sets", call.items.len()), ("meta", call.meta.len())] {
+        if n != b && !(what == "meta" && n == 0) {
+            return Err(Error::Value(format!("{n} item {what} for a batch of {b}")));
+        }
+    }
+    Ok(())
+}
+
+/// The batch size every input shares.
+pub(crate) fn batch(call: &Call) -> Result<usize> {
+    let mut b = None;
+    for (k, t) in call.inputs {
+        let n = *t.shape.first().ok_or_else(|| {
+            Error::Value(format!(
+                "{k} is 0-d; a batch entry leads with its batch axis"
+            ))
+        })?;
+        if b.is_some_and(|b| b != n) {
+            return Err(Error::Value(format!("{k} has batch {n}, the others {b:?}")));
+        }
+        b = Some(n);
+    }
+    b.ok_or_else(|| Error::Value(format!("{}: the batch holds no tensor", call.name)))
+}
+
+/// The input at `key`, or the stage's own refusal when it is absent.
+pub(crate) fn input<'a>(call: &'a Call, key: &str) -> Result<&'a TensorDesc> {
+    call.inputs
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, t)| t)
+        .ok_or_else(|| Error::Key(format!("{}: the batch has no {key:?}", call.name)))
+}
+
+pub(crate) fn has(call: &Call, key: &str) -> bool {
+    call.inputs.iter().any(|(k, _)| k == key)
+}
+
+/// An image entry as `[B, C, X, Y, Z]`: 5-D as is, 4-D with `Z = 1`; anything else raises.
+pub(crate) fn image5(name: &str, key: &str, t: &TensorDesc) -> Result<[usize; 5]> {
+    let s = &t.shape;
+    let d: [usize; 5] = match s.len() {
+        5 => [s[0], s[1], s[2], s[3], s[4]],
+        4 => [s[0], s[1], s[2], s[3], 1],
+        _ => {
+            return Err(Error::Unsupported(format!(
+                "{name}: {key} of shape {s:?} is not a batch of images; the device takes \
+                 (B, C, X, Y, Z) or (B, C, X, Y)"
+            )));
+        }
+    };
+    if d.contains(&0) || d.iter().any(|&n| u32::try_from(n).is_err()) {
+        return Err(Error::Value(format!(
+            "{name}: {key} of shape {s:?} must have every dimension in [1, 2^32)"
+        )));
+    }
+    Ok(d)
+}
+
+/// A per-item mask output of `x`'s rank: `(B, 1, X, Y, Z)` or `(B, 1, X, Y)`.
+pub(crate) fn mask_like(key: &str, x: &TensorDesc) -> Output {
+    let mut shape = x.shape.clone();
+    shape[1] = 1;
+    Output {
+        key: key.into(),
+        shape,
+        dtype: DType::F32,
+    }
+}
+
+pub(crate) fn same_as(key: &str, x: &TensorDesc) -> Output {
+    Output {
+        key: key.into(),
+        shape: x.shape.clone(),
+        dtype: x.dtype,
+    }
+}
+
+/// Item `k`'s non-tensor entry `key`.
+pub(crate) fn meta<'a>(call: &'a Call, k: usize, key: &str) -> Option<&'a Meta> {
+    call.meta
+        .get(k)?
+        .iter()
+        .find(|(n, _)| n == key)
+        .map(|(_, v)| v)
+}
+
+/// `S` from one item's options through the stage's own `Spec` and build (an absent
+/// `include`/`exclude` is `None`: the device item is the selected image). The one option reader
+/// of every backend.
+pub fn build<S: StageSpec>(mut o: Vec<(String, Meta)>) -> Result<S> {
+    let declared = S::SPEC.names();
+    for sel in ["include", "exclude"] {
+        if declared.contains(&sel) && !o.iter().any(|(n, _)| n == sel) {
+            o.push((sel.into(), Meta::None));
+        }
+    }
+    let a = Args::new(&S::SPEC, &o)?;
+    Ok(S::build(&a)?)
+}
+
+/// The one value of `field` every item's built stage gives (a launch parameter of the batch).
+pub(crate) fn built_shared<S: StageSpec, T: PartialEq + std::fmt::Debug>(
+    call: &Call,
+    field: impl Fn(&S) -> T,
+) -> Result<T> {
+    let mut out: Option<T> = None;
+    for o in call.items {
+        let v = field(&build::<S>(o.clone())?);
+        match &out {
+            Some(f) if *f != v => {
+                return Err(Error::Unsupported(format!(
+                    "{}: the items of one device call must share the stage's options, got {f:?} \
+                     and {v:?}",
+                    call.name
+                )));
+            }
+            _ => out = Some(v),
+        }
+    }
+    out.ok_or_else(|| Error::Value(format!("{}: no items", call.name)))
+}
+
+#[cfg(test)]
+mod tests;

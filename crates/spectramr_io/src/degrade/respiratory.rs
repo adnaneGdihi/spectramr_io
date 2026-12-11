@@ -24,9 +24,8 @@ use super::super::core::error::{Error, Result};
 use super::super::core::names::{List, Names};
 use super::draws::call_uniform_f64;
 use super::inputs::voxel_mm;
-use super::kplan::Phase;
 use super::op_read::retired_repr;
-use super::poses::{Poses, Render};
+use super::poses::{Poses, Render, Shift};
 use super::timing::{Trace, breathing_state, line_times};
 use super::{Applied, C32, Ctx};
 
@@ -156,19 +155,16 @@ pub(crate) fn respiratory_plan(o: &RespiratoryMotion, ctx: &Ctx) -> Result<Optio
     } else {
         (None, Vec::new())
     };
-    let phase = (shift_px > 0.0).then(|| {
-        let d: Vec<f32> = u.iter().map(|&v| ((v - u_ref) * shift_px) as f32).collect();
-        let zero = vec![0.0; h];
-        if si_pe {
-            Phase::PeRo(d, zero)
-        } else {
-            Phase::PeRo(zero, d)
-        }
+    let shift = (shift_px > 0.0).then(|| {
+        let d = u.iter().map(|&v| ((v - u_ref) * shift_px) as f32).collect();
+        Shift { along_pe: si_pe, d }
     });
     Ok(Some(Poses {
         lines,
         render: Render::Scale { f, ap_pe },
-        phase,
+        shift,
+        // A shift along phase-encode is one factor per line, so the readout pair cancels.
+        hybrid: si_pe,
     }))
 }
 

@@ -92,7 +92,8 @@ pub(crate) fn local_intermittent_plan(o: &LocalIntermittent, ctx: &Ctx) -> Resul
             vy,
             vx,
         },
-        phase: None,
+        shift: None,
+        hybrid: true,
     }))
 }
 

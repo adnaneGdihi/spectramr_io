@@ -26,6 +26,7 @@ use super::kspace::{Steps, centred_freqs, cis, fft2c, planes};
 use super::noise::{add_scaled, floor_at, sample_rms, sample_rms_floor};
 use super::op_read::endpoint_override;
 use super::{Applied, C32, Ctx};
+use multiversion::multiversion;
 
 /// `spike_amplitude`, the spike stage's default (`simulate_spike_noise`).
 pub(crate) const AMPLITUDE: f32 = 5.0;
@@ -278,17 +279,25 @@ pub fn add_tones(
     tmp: &mut Vec<C32>,
 ) {
     let two_pi = std::f64::consts::TAU as f32;
+    // One row of sums, tone by tone: the same order of additions as a per-sample fold, vectorised.
+    tmp.clear();
+    tmp.resize(w, C32::new(0.0, 0.0));
     for ky in 0..h {
-        tmp.clear();
-        tmp.extend((0..j).map(|t| {
+        tmp.fill(C32::new(0.0, 0.0));
+        for t in 0..j {
             let ph = r[ky * j + t] * two_pi + r[h * j + coil * j + t] * two_pi;
-            mul_real(cis(ph), a[t])
-        }));
+            accumulate_tone(tmp, mul_real(cis(ph), a[t]), &tone[t * w..(t + 1) * w]);
+        }
         let row = &mut k[ky * w..(ky + 1) * w];
-        for (x, z) in row.iter_mut().enumerate() {
-            let f = (tmp.iter().enumerate())
-                .fold(C32::new(0.0, 0.0), |acc, (t, &v)| acc + v * tone[t * w + x]);
+        for (z, &f) in row.iter_mut().zip(tmp.iter()) {
             add_scaled(z, f, None, g);
         }
+    }
+}
+
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+fn accumulate_tone(acc: &mut [C32], v: C32, tone: &[C32]) {
+    for (s, &t) in acc.iter_mut().zip(tone) {
+        *s += v * t;
     }
 }
