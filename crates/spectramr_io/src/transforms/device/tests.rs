@@ -160,15 +160,42 @@ fn a_single_output_stage_is_the_degenerate_plan_and_a_bad_rank_raises() {
 
 #[test]
 fn every_stage_that_writes_a_status_names_its_reasons() {
+    // Keyed on the plan's status (checked in `describe`), not on the row: Crop writes none.
+    let planted = Plan {
+        status: true,
+        ..Plan::default()
+    };
+    let red = |r: Reasons| {
+        owes_reasons("Planted", &planted, r)
+            .unwrap_err()
+            .to_string()
+    };
+    assert!(red(&[]).contains("writes a status and lists no reason"));
+    assert!(red(&[(1, 5, "a"), (5, 9, "b")]).contains("overlap"));
+    assert!(red(&[(0, 2, "a")]).contains("starts below 1"));
+    assert!(red(&[(3, 2, "a")]).contains("is empty"));
+    owes_reasons("Planted", &Plan::default(), &[]).unwrap();
+    owes_reasons("Planted", &planted, &[(4, 9, "b"), (1, 3, "a")]).unwrap();
+    let e = reason("ComplementaryRepMasking", 2)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("ComplementaryRepMasking: status code 2 is in none"),
+        "{e}"
+    );
+    assert!(reason("KeptMeasurementCheck", 2).is_err());
     for name in names() {
         let r = reasons(name);
-        assert!(!r.is_empty(), "{name} writes a status and lists no reason");
-        assert!(
-            r.iter().all(|(c, why)| *c != 0 && !why.is_empty()),
-            "{name}"
-        );
-        for (c, _) in r {
-            assert!(message(name, *c, "f").starts_with("f"), "{name} {c}");
+        owes_reasons(name, &Plan::default(), r).unwrap();
+        for &(lo, hi, why) in r {
+            assert!(!why.is_empty(), "{name}");
+            for c in [lo, hi] {
+                assert_eq!(reason(name, c).unwrap(), why);
+                assert!(
+                    message(name, c, [0.0; 2], "f").starts_with("f"),
+                    "{name} {c}"
+                );
+            }
         }
     }
     assert!(reasons("Ghosting").is_empty());
