@@ -1,8 +1,74 @@
 """Writers: ``write_nifti`` (``pair=True`` writes a ``.hdr``/``.img`` pair), ``rewrite_h5`` (h5py's
-copy-through rewrite) and ``append_h5`` (h5py mode ``"a"``), all in the compiled core."""
+copy-through rewrite), ``append_h5`` (h5py mode ``"a"``) and ``write_image`` (PNG and WebP, with
+Pillow's ``thumbnail``), all in the compiled core."""
 
 from __future__ import annotations
 
-from spectramr_io._native import append_h5, rewrite_h5, write_nifti
+import os
+from collections.abc import Sequence
+from typing import Any
 
-__all__ = ["append_h5", "rewrite_h5", "write_nifti"]
+from spectramr_io._native import (
+    append_h5,
+    rewrite_h5,
+    thumbnail_u8,
+    write_nifti,
+    write_png,
+    write_webp,
+)
+
+__all__ = ["append_h5", "rewrite_h5", "write_image", "write_nifti"]
+
+_SUFFIXES = {".png": "png", ".webp": "webp"}
+_PNG_DEFAULTS = {"compression": "fast", "filter": "adaptive"}
+
+
+def _format_of(path: str, fmt: str | None) -> str:
+    known = _SUFFIXES.get(os.path.splitext(path)[1].lower())
+    if fmt is None:
+        if known is None:
+            raise ValueError(f"cannot infer an image format from {path!r}; pass format='png' or 'webp'")
+        return known
+    fmt = fmt.lower()
+    if fmt not in _SUFFIXES.values():
+        raise ValueError(f"format must be 'png' or 'webp', got {fmt!r}")
+    if known is not None and known != fmt:
+        raise ValueError(f"format={fmt!r} contradicts the suffix of {path!r}")
+    return fmt
+
+
+def write_image(
+    path: str | os.PathLike[str],
+    array: Any,
+    *,
+    format: str | None = None,  # noqa: A002
+    quality: float | None = None,
+    lossless: bool = False,
+    method: int | None = None,
+    thumbnail: Sequence[int] | None = None,
+    compression: str = "fast",
+    filter: str = "adaptive",  # noqa: A002
+) -> None:
+    """Write a uint8 ``(H, W)`` or ``(H, W, 1|3|4)`` array (PNG also takes uint16) as PNG or WebP.
+
+    ``format`` defaults to the suffix (``.png``, ``.webp``); any other format raises.
+    WebP is lossy unless ``lossless=True`` (pixel-exact): lossy ``quality`` is 0..100 (default 80)
+    and ``method`` 0..6 (default 4), as Pillow's; both raise with ``lossless=True`` and with PNG.
+    ``thumbnail=(w, h)`` shrinks first with Pillow's ``Image.thumbnail`` (aspect kept, never
+    enlarges, BICUBIC, ``reducing_gap=2.0``). ``compression`` and ``filter`` are PNG's only.
+    """
+    path = os.fspath(path)
+    fmt = _format_of(path, format)
+    if thumbnail is not None:
+        size = tuple(thumbnail)
+        if len(size) != 2 or not all(isinstance(v, int) and not isinstance(v, bool) for v in size):
+            raise ValueError(f"thumbnail must be two ints (max_width, max_height), got {thumbnail!r}")
+        array = thumbnail_u8(array, *size)
+    if fmt == "png":
+        if lossless or quality is not None or method is not None:
+            raise ValueError("PNG is always lossless: lossless, quality and method do not apply")
+        write_png(path, array, compression, filter)
+        return
+    if (compression, filter) != tuple(_PNG_DEFAULTS.values()):
+        raise ValueError("compression and filter apply to PNG only")
+    write_webp(path, array, lossless, quality, method)

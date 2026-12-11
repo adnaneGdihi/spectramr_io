@@ -98,6 +98,7 @@ mod nrrd_header;
 #[cfg(test)]
 mod nrrd_tests;
 pub mod orientation;
+pub mod pil_resize;
 pub mod png_luma;
 pub mod png_read;
 pub mod png_writer;
@@ -139,3 +140,4 @@ mod twix_tests;
 mod twix_walk;
 pub mod uninit;
 pub mod volume_select;
+pub mod webp_writer;
