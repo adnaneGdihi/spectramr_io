@@ -4,7 +4,7 @@
 //! * N / S, H, W, S)` real channels held to the plan's float dtype. With `phase_encode_axis` the
 //! reference's acquired-line support is written as a new label image. FFT steps: the
 //! CoilCombine tolerance; the reference coils, the support and the layout are exact.
-//! Params: `[HEAD_PR, t64, c, h, w, s, split, pe_last]`, per key `[self, n, s, x64]`.
+//! Params: `[HEAD_PR, t64, c, h, w, s, split, pe_last]`, per key `[self, n, s, x64, c, h, w]`.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
@@ -147,6 +147,9 @@ pub fn describe(call: &Call, keys: &[String], p: &PhaseRef, plan: &PrecisionPlan
             n as f64,
             bs as f64,
             f64::from(u8::from(x == DType::F64)),
+            kc as f64,
+            kh as f64,
+            kw as f64,
         ]);
     }
     Ok(out)
