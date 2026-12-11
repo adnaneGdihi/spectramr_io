@@ -14,17 +14,18 @@
 //! | `f64` normal | block `i/2`: `a`, `b` = its two `u64` | Box–Muller: `u1 = ((a>>11)+1) 2^-53` in `(0,1]`, `u2 = (b>>11) 2^-53`, `r = sqrt(-2 ln u1)`; draw `2k` = `r cos(2 pi u2)`, `2k+1` = `r sin(2 pi u2)` |
 //! | `f32` normal | block `i/4`, own domain | the same in float32 on 24-bit words, 4 per block (`normal.rs`) |
 //!
-//! The f64 normal uses the platform libm (`|z| <= 8.57`), so it is bitwise-stable per platform;
-//! the f32 normal evaluates its own polynomials (`|z| <= 5.77`) and is the same everywhere. The
-//! two precisions draw different variates.
+//! Both normals evaluate their own polynomials, so each is the same everywhere: the f64 one
+//! fdlibm's (`normal64.rs`, `|z| <= 8.57`), the f32 one Cephes' (`|z| <= 5.77`). The two
+//! precisions draw different variates.
 //! Kinds that consume a variable number of words (bounded integers, permutations, weighted
 //! sampling) read a sub-stream `[i_lo, i_hi, domain, j]`, `j = 0, 1, ...`: see `draw.rs`.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::scoped_par;
 use super::super::kernels::philox::philox4x32_10;
-use super::normal;
 #[cfg(test)]
 use super::seed::{Item, derive_seed};
+use super::{normal, normal64};
 
 pub(super) const D_U32: u32 = 1;
 pub(super) const D_U64: u32 = 2;
@@ -131,7 +132,25 @@ impl Stream {
 
     /// Standard normal (Box–Muller, both outputs used).
     pub fn fill_normal_f64(&self, start: u64, out: &mut [f64]) -> Result<()> {
-        self.fill(D_NORMAL, 2, start, out, box_muller, |z, l| z[l])
+        end_of(start, out.len())?;
+        let key = [self.seed as u32, (self.seed >> 32) as u32];
+        normal64::fill(key, D_NORMAL, start, out);
+        Ok(())
+    }
+
+    /// [`Stream::fill_normal_f64`] on `threads`: a draw depends only on its counter, so the
+    /// values are the serial fill's bit for bit.
+    pub fn fill_normal_f64_threads(
+        &self,
+        start: u64,
+        out: &mut [f64],
+        threads: usize,
+    ) -> Result<()> {
+        end_of(start, out.len())?;
+        let t = scoped_par::threads_for(std::mem::size_of_val(out), threads);
+        scoped_par::try_for_each_run(out, 4096, t, |first, run| {
+            self.fill_normal_f64(start + (first * 4096) as u64, run)
+        })
     }
 
     /// Standard normal in float32 (`normal.rs`): its own domain and layout, not the f64 normal.
@@ -169,12 +188,4 @@ pub(super) fn unit53(x: u64) -> f64 {
 #[inline]
 pub(super) fn unit53_open0(x: u64) -> f64 {
     ((x >> 11) + 1) as f64 * TWO_M53
-}
-
-/// The two normals of one block.
-#[inline]
-fn box_muller(w: &[u32; 4]) -> [f64; 2] {
-    let r = (-2.0 * unit53_open0(pair(w, 0)).ln()).sqrt();
-    let (s, c) = (std::f64::consts::TAU * unit53(pair(w, 1))).sin_cos();
-    [r * c, r * s]
 }

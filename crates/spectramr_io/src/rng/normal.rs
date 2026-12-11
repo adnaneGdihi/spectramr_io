@@ -16,7 +16,7 @@ pub const BATCH: usize = 64;
 
 /// Philox4x32-10 of the counters `[first + j, domain, 0]` for `j < BATCH`, lane-major.
 #[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2"))]
-fn philox_batch(key: [u32; 2], domain: u32, first: u64, w: &mut [[u32; BATCH]; 4]) {
+pub(super) fn philox_batch(key: [u32; 2], domain: u32, first: u64, w: &mut [[u32; BATCH]; 4]) {
     for j in 0..BATCH {
         let b = first.wrapping_add(j as u64);
         let c = philox4x32_10([b as u32, (b >> 32) as u32, domain, 0], key);

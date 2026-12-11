@@ -11,6 +11,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::names::{List, Names};
+use super::super::core::scoped_par;
 
 const EPS: f32 = 1e-6;
 const SMALL_DENOM: f32 = 1e-4;
@@ -128,6 +129,32 @@ pub fn synthesize(
     for (((o, &r), &t1), &t2) in out.iter_mut().zip(rho).zip(t1_ms).zip(t2_ms) {
         *o = voxel(c, r, t1, t2, p);
     }
+}
+
+/// [`synthesize`] on `threads`: every voxel is independent, so the result is bitwise the same.
+pub fn synthesize_threads(
+    c: Contrast,
+    rho: &[f32],
+    t1_ms: &[f32],
+    t2_ms: &[f32],
+    p: &Seq,
+    out: &mut [f32],
+    threads: usize,
+) -> Result<()> {
+    const UNIT: usize = 4096;
+    let t = scoped_par::threads_for(std::mem::size_of_val(out) * 4, threads);
+    scoped_par::try_for_each_run(out, UNIT, t, |first, run| -> Result<()> {
+        let at = first * UNIT;
+        let it = run
+            .iter_mut()
+            .zip(&rho[at..])
+            .zip(&t1_ms[at..])
+            .zip(&t2_ms[at..]);
+        for (((o, &r), &t1), &t2) in it {
+            *o = voxel(c, r, t1, t2, p);
+        }
+        Ok(())
+    })
 }
 
 /// The owner's `_normalize_signal`: min-max over the volume, unless the range is below `eps`,
