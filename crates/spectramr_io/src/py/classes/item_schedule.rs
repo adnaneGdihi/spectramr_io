@@ -14,12 +14,13 @@ use super::super::super::core::read_cache_tier;
 use super::super::datasets::DatasetIndex;
 use pyo3::exceptions::PyImportError;
 use pyo3::prelude::*;
+use std::sync::Arc;
 
 /// A registered schedule: the index, its items in batch order and, per batch, the position just
 /// past it; and which batches were hinted (`read_cache_ahead`).
 pub struct Scheduled {
     id: u128,
-    core: Py<DatasetIndex>,
+    core: Arc<Py<DatasetIndex>>,
     seq: Vec<u32>,
     ends: Vec<u32>,
     hinted: Claim,
@@ -36,15 +37,25 @@ impl Scheduled {
         if depth == 0 {
             return;
         }
-        let core = self.core.get();
+        let mut todo = Vec::new();
         for j in self.hinted.take(k, depth, self.ends.len()) {
             let from = if j == 0 { 0 } else { self.ends[j - 1] as usize };
-            for &i in &self.seq[from..self.ends[j] as usize] {
-                if !read_cache_tier::resident((self.id, i)) {
-                    read_cache_ahead::hint(|| core.advise(i as usize));
-                }
-            }
+            todo.extend(
+                self.seq[from..self.ends[j] as usize]
+                    .iter()
+                    .filter(|&&i| !read_cache_tier::resident((self.id, i)))
+                    .map(|&i| i as usize),
+            );
         }
+        if todo.is_empty() {
+            return;
+        }
+        let core = Arc::clone(&self.core);
+        read_cache_ahead::submit(Box::new(move || {
+            for i in todo {
+                read_cache_ahead::hint(|| core.get().advise(i));
+            }
+        }));
     }
 }
 
@@ -124,7 +135,7 @@ pub fn register(
         let c = core.get();
         (c.cache_id(), c.index().entries.len())
     };
-    let core = core.clone().unbind();
+    let core = Arc::new(core.clone().unbind());
     let seq: Vec<u32> = batches.iter().flatten().map(|&i| i as u32).collect();
     let mut ends = Vec::with_capacity(batches.len());
     let mut at = 0u32;
