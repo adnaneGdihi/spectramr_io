@@ -9,6 +9,7 @@ use crate::backend::cuda::runtime::plan::{self, Precision, work_bytes_at};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
 use crate::core::error::Result;
+use crate::transforms::device::coil_head::HEAD;
 use crate::transforms::device::{Call, Plan, batch, image5, input};
 
 const BLOCK: u32 = 256;
@@ -68,12 +69,18 @@ fn sizes(rs: &[Read], b: usize, ordinal: i32) -> Result<[usize; 3]> {
 }
 
 pub(in super::super) fn bytes(p: &Plan, call: &Call, ctx: &SizeCtx) -> Result<usize> {
+    if p.params.first() == Some(&HEAD) {
+        return super::head::bytes(p, call, ctx.ordinal);
+    }
     Ok(sizes(&reads(p, call)?, batch(call)?, ctx.ordinal)?
         .iter()
         .sum())
 }
 
 pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
+    if p.params.first() == Some(&HEAD) {
+        return super::head::run(dev, p, call, bufs);
+    }
     let co = Coils::new(dev)?;
     let b = batch(call)?;
     let rs = reads(p, call)?;

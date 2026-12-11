@@ -7,6 +7,7 @@
 pub(super) mod combine;
 pub(super) mod compress;
 pub(super) mod espirit;
+pub(super) mod head;
 pub(super) mod noise_power;
 pub(super) mod whiten;
 
@@ -27,6 +28,7 @@ static MODULE: Module = Module {
         include_str!("compress.cu"),
         include_str!("combine.cu"),
         include_str!("espirit.cu"),
+        include_str!("head.cu"),
     ),
     kernels: &[
         "np_power_c8",
@@ -56,6 +58,22 @@ static MODULE: Module = Module {
         "ec_rows",
         "ec_pixel",
         "ec_fraction",
+        "hd_load_f4",
+        "hd_shift_f4",
+        "hd_rss_f4",
+        "hd_mag_f4",
+        "hd_join_f4",
+        "hd_div_f4",
+        "hd_emit_f4_f4",
+        "hd_emit_f4_f8",
+        "hd_load_f8",
+        "hd_shift_f8",
+        "hd_rss_f8",
+        "hd_mag_f8",
+        "hd_join_f8",
+        "hd_div_f8",
+        "hd_emit_f8_f4",
+        "hd_emit_f8_f8",
     ],
 };
 

@@ -90,17 +90,19 @@ def _shell(name, options):
     return Shell()
 
 
-def _host_and_device(name, stage, entries, arrays=(), opts=None):
-    """The host stage per item, collated, and the device stage on the batch."""
+def _host_and_device(name, stage, entries, arrays=(), opts=None, host=None):
+    """The host stage per item, collated, and the device stage on the batch (`host`: per-item
+    non-tensor entries, one list per key)."""
     T = pytest.importorskip("spectramr.data.plane")
-    host = []
+    out = []
     for k in range(B):
         fields = {key: v[k].clone() if key in arrays else T.ScalarImage(tensor=v[k].clone())
                   for key, v in entries.items()}  # fmt: skip
         with T.draw_scope(IDS[k], pass_index=0, seed=13):
-            host.append(stage(T.Subject(**fields, file_id=IDS[k])))
-    want = nat.plane_collate(host)
-    batch = {k: v.cuda() for k, v in entries.items()} | {"file_id": list(IDS)}
+            extra = {key: v[k] for key, v in (host or {}).items()}
+            out.append(stage(T.Subject(**fields, **extra, file_id=IDS[k])))
+    want = nat.plane_collate(out)
+    batch = {k: v.cuda() for k, v in entries.items()} | {"file_id": list(IDS)} | (host or {})
     opts = stage._plane_options() if opts is None else opts
     dev = dict(gpu_stage.stage(name, batch, opts).check())
     return want, dev
@@ -365,3 +367,65 @@ def test_espirit_published_maps_are_checked_not_estimated() -> None:
     gone = {k: v for k, v in batch.items() if k != "coil_maps_source"}
     with pytest.raises(ValueError, match="no coil_maps_source"):
         gpu_stage.stage("ESPIRiTSensitivityTransform", gone, stage._plane_options())
+
+
+def _head(method, **kw):
+    return {"method": method, "keys": ["input", "target"], "real_input": "odd_channels_are_magnitudes",
+            "pairing": "slice_interleave", "mount": "head", "precision": "plan",
+            "served": kw.pop("served", "kspace"), "precision_mode": kw.pop("mode", "single")} | kw  # fmt: skip
+
+
+HEAD_FFT = {"rss", "rss_image"}
+
+
+@GPU
+@pytest.mark.parametrize("method", ["flatten", "svd", "rss", "rss_image", "magnitude"])
+@pytest.mark.parametrize("served", ["kspace", "image"])
+@pytest.mark.parametrize("data", ["c64", "c128", "pairs32", "odd64"])
+@pytest.mark.parametrize("mode", ["single", "double"])
+def test_coil_head_modes_match_the_host(method, served, data, mode) -> None:
+    c = 4
+    if data == "pairs32":
+        x = torch.randn((B, 2 * c, 8, 6, 2), generator=torch.Generator().manual_seed(3))
+    elif data == "odd64":
+        x = torch.randn((B, 3, 8, 6, 2), dtype=torch.float64, generator=torch.Generator().manual_seed(3))
+    else:
+        x = _c((B, c, 8, 6, 2), 3, torch.complex64 if data == "c64" else torch.complex128)
+    x.view(-1)[5] = complex(1e-45, -3e-39) if x.is_complex() else 1e-45
+    o = _head(method, served=served, mode=mode)
+    r = _host_and_device("CoilCombineTransform", _shell("CoilCombineTransform", o),
+                         {"input": x, "target": x.clone()}, opts=o)  # fmt: skip
+    fft = served == "kspace" and (method in HEAD_FFT) and data != "odd64"
+    (_assert_close if fft else _assert_bitwise)(*r)
+
+
+@GPU
+@pytest.mark.parametrize("combine,domain", [("none", "source"), ("rss", "source"),
+                                            ("rss", "image"), ("rss", "kspace")])
+@pytest.mark.parametrize("channels", ["complex", "real_interleaved", "magnitude"])
+def test_coil_head_composable_axes_match_the_host(combine, domain, channels) -> None:
+    o = _head("composable", combine=combine, domain=domain, channels=channels)
+    e = {"input": _c((B, 4, 8, 6, 2), 4), "target": _c((B, 4, 8, 6, 2), 5)}
+    try:
+        r = _host_and_device("CoilCombineTransform", _shell("CoilCombineTransform", o), e, opts=o)
+    except ValueError as err:
+        with pytest.raises(ValueError, match=str(err)[:40].replace("(", ".").replace(")", ".")):
+            gpu_stage.stage("CoilCombineTransform", {k: v.cuda() for k, v in e.items()}, o)
+        return
+    fft = domain in ("image", "kspace") and combine == "rss"
+    (_assert_close if fft else _assert_bitwise)(*r)
+
+
+@GPU
+def test_coil_head_divisors_and_layout_match_the_host() -> None:
+    o = _head("rss_image", served="image", divisors=["_by"])
+    e = {"input": _c((B, 4, 8, 6, 1), 6), "target": _c((B, 4, 8, 6, 1), 7)}
+    np = pytest.importorskip("numpy")
+    by = [np.array([2.0 + k, 0.5]) for k in range(B)]
+    _assert_bitwise(*_host_and_device("CoilCombineTransform", _shell("CoilCombineTransform", o), e,
+                                      opts=o, host={"_by": by}))  # fmt: skip
+    o = _head("rss_image", served="image", layout_key="_layout")
+    e = {"input": _c((B, 6, 8, 6, 1), 8)}
+    lay = [[3, 2]] * B
+    _assert_bitwise(*_host_and_device("CoilCombineTransform", _shell("CoilCombineTransform", o), e,
+                                      opts=o, host={"_layout": lay}))  # fmt: skip

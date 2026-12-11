@@ -14,6 +14,8 @@
 
 pub mod acquired;
 pub mod centred_fit;
+pub mod coil_head;
+mod coil_head_meta;
 pub mod coil_keep;
 pub mod combine;
 pub mod compress;

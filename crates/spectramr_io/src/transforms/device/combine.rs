@@ -2,7 +2,7 @@
 //! coil k-space `(B, C, H, W[, D])` (complex, or interleaved real pairs) to its combined k-space as
 //! float32 `[Re, Im]` channels, or the real `rss_image` groups. The centred FFTs run on cuFFT, so
 //! the result is the host's within the tolerance in lanes/REPIN.md, not bitwise. The head mount
-//! has no device path (coverage row `stage:CoilCombineTransform[head]`).
+//! is `coil_head`'s program.
 //! Params: `[method, groups, pairs_out_d, sense_maps_read]`, per read `[c, pairs, d_out]`.
 //!
 //! The batch carries no image meta, so a `block` complex layout on the SENSE maps (which the host
@@ -63,9 +63,8 @@ fn coils(
 pub fn describe(call: &Call) -> Result<Plan> {
     let Some((method, keys, sens, groups, pairs_ok, interleave)) = built_shared(call, chain)?
     else {
-        return Err(Error::Unsupported(
-            "CoilCombineTransform mount 'head' has no CUDA path; run it on the host".into(),
-        ));
+        let h = built_shared(call, super::coil_head::head)?;
+        return super::coil_head::describe(call, h.expect("a stage that is not a chain is a head"));
     };
     let mut plan = Plan::default();
     let mut per = Vec::new();

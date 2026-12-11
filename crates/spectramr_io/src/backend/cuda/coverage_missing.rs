@@ -142,9 +142,10 @@ const MISSING_MODES: &[(&str, &str)] = &[
         "masked percentiles need a device masked quantile",
     ),
     (
-        "stage:CoilCombineTransform[head]",
-        "the dataset-head mount (coil_head) has no device path yet; lane L9e ports it right \
-         after ESPIRiT and removes this row, returning MODES_CEILING to 3",
+        "stage:CoilCombineTransform[head:phase_reference_rss]",
+        "the head's phase_reference_rss method and a half-precision plan raise on the device; \
+         lane L9e ports both (the half cast after runtime/half.cuh lands) and removes this row, \
+         returning MODES_CEILING to 3",
     ),
 ];
 
