@@ -10,6 +10,9 @@
 //! array, so the Rust allocation lives exactly as long as the last tensor or view of it. Torch
 //! dtypes numpy lacks (bfloat16, bool as its bytes) are allocated as unsigned words of their size
 //! and re-viewed with `Tensor.view(dtype)`, again without a copy.
+//! Batch buffers (the collate's stacks) are instead `torch.empty`, optionally page-locked from
+//! torch's caching host allocator, and written once in place (`alloc_empty`): no zero pass, no
+//! second copy to pin, 64-byte aligned.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::dtype::{Sample, as_bytes_mut};
@@ -156,6 +159,28 @@ pub fn alloc<'py>(
             raw.call_method1("view", (dtype,))?
         }
     };
+    Ok(t)
+}
+
+/// A new uninitialised tensor of `dtype` and `shape` in `dest` (pageable, pinned, or a view of
+/// the batch's pinned slab: `slab::Dest`), every byte written by `fill` with the GIL released;
+/// `fill` must write every byte. Never zeroed; 64-byte aligned (256 within a slab).
+pub fn alloc_empty<'py>(
+    py: Python<'py>,
+    dtype: &Bound<'py, PyAny>,
+    shape: &[usize],
+    dest: &super::slab::Dest<'py>,
+    fill: impl FnOnce(&mut [u8]) -> Result<()> + Send,
+) -> PyResult<Bound<'py, PyAny>> {
+    let (t, ptr, nbytes) = dest.alloc(py, dtype, shape)?;
+    let dst: &mut [u8] = if nbytes == 0 {
+        &mut []
+    } else {
+        // SAFETY: `t` is a new contiguous CPU tensor (or a slab view no other tensor overlaps) of
+        // `nbytes` bytes at `ptr`; the bound `t` keeps its storage alive across the fill.
+        unsafe { std::slice::from_raw_parts_mut(ptr as *mut u8, nbytes) }
+    };
+    py.detach(|| fill(dst)).map_err(err)?;
     Ok(t)
 }
 

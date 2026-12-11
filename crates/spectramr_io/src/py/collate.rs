@@ -12,7 +12,7 @@
 use super::super::core::dtype::DType;
 use super::super::core::error::Result as CoreResult;
 use super::super::kernels::math::stack::{Stacked, stackable};
-use super::classes::tensor::{View, alloc, readable, torch, view};
+use super::classes::tensor::{View, alloc, alloc_empty, readable, torch, view};
 use super::plane::{err, threads_of};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -151,11 +151,13 @@ pub fn shape_tuple<'py>(py: Python<'py>, s: &[usize]) -> PyResult<Bound<'py, PyT
     PyTuple::new(py, s)
 }
 
-/// `torch.stack(tensors)` with the GIL released, into `out["out"]` when given, else a new tensor.
+/// `torch.stack(tensors)` with the GIL released, into `out["out"]` when given, else a new
+/// uninitialised tensor in `dest` the stack fills.
 pub fn stack_tensors<'py>(
     tensors: &[Bound<'py, PyAny>],
     out: Option<&Bound<'py, PyDict>>,
     threads: Option<usize>,
+    dest: &super::classes::slab::Dest<'py>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let Some(first) = tensors.first() else {
         return Err(PyValueError::new_err(
@@ -168,9 +170,11 @@ pub fn stack_tensors<'py>(
     shape.extend_from_slice(&src.views[0].shape);
     let t = threads_of(threads)?;
     let items = src.bytes();
-    emit(first.py(), out, "out", &src.dtype, &shape, &[&src], |dst| {
-        super::super::kernels::math::stack::stack_threads(&items, dst, t)
-    })
+    let write = |dst: &mut [u8]| super::super::kernels::math::stack::stack_threads(&items, dst, t);
+    if out.is_none() {
+        return alloc_empty(first.py(), &src.dtype, &shape, dest, write);
+    }
+    emit(first.py(), out, "out", &src.dtype, &shape, &[&src], write)
 }
 
 /// `torch.stack(tensors)` into the caller's `out` (the default walk's leaf with a buffer).
@@ -183,7 +187,12 @@ fn collate_stack_into<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let d = PyDict::new(out.py());
     d.set_item("out", &out)?;
-    stack_tensors(&tensors, Some(&d), threads)
+    stack_tensors(
+        &tensors,
+        Some(&d),
+        threads,
+        &super::classes::slab::Dest::new(false),
+    )
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

@@ -1,7 +1,10 @@
 """MRI data I/O and loading for spectramr; the compiled core is :mod:`spectramr_io._native`.
 
 Every attribute of the core is reachable here, including underscore names that ``import *``
-skips, so ``spectramr_io.<name>`` is the one spelling callers use.
+skips, so ``spectramr_io.<name>`` is the one spelling callers use. The alias-preserving batch
+transfer (``to_device``, ``pin_batch``, ``DevicePrefetcher``, ``device_storages``) lives in
+:mod:`spectramr_io.transfer` and the GPU's NUMA placement (``gpu_local_cpus``,
+``gpu_numa_node``) in :mod:`spectramr_io.numa`; both load on first use, since they need torch.
 """
 
 from __future__ import annotations
@@ -11,10 +14,18 @@ from typing import Any
 from spectramr_io import _native
 from spectramr_io._native import *  # noqa: F403
 
-__all__ = [name for name in dir(_native) if not name.startswith("__")]
+_LAZY = {
+    **dict.fromkeys(("DevicePrefetcher", "device_storages", "pin_batch", "to_device"), "transfer"),
+    **dict.fromkeys(("gpu_local_cpus", "gpu_numa_node"), "numa"),
+}
+__all__ = [name for name in dir(_native) if not name.startswith("__")] + list(_LAZY)
 
 
 def __getattr__(name: str) -> Any:
+    if name in _LAZY:
+        import importlib
+
+        return getattr(importlib.import_module(f"spectramr_io.{_LAZY[name]}"), name)
     try:
         return getattr(_native, name)
     except AttributeError:

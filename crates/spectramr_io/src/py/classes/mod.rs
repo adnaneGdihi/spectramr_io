@@ -3,6 +3,7 @@
 //! plane's buffers; `transform` is the call protocol Python subclasses extend; `stages`/`stage_args` build the
 //! stock operations as `transforms::stage`s, `chain` runs them, `draws` the parameter streams, `tensor` the zero-copy bridge to torch.
 
+mod affinity;
 pub(super) mod chain;
 mod chain_api;
 mod collate;
@@ -29,6 +30,7 @@ mod patches;
 mod project_check;
 mod queue;
 mod replay_py;
+pub(super) mod slab;
 mod stage_args;
 mod stages;
 mod subject;
