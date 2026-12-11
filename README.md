@@ -2654,11 +2654,14 @@ correlation transform, which this slice leaves hand-written. Not measured: the e
 transforms through Python, P100/V100 GPU nodes (the kernels are CPU-only), and the 4 x 4 mix at 8
 threads, which is slower on MKL and is not routed around (one owner per kernel).
 
-## GPU (not built yet)
+## GPU: the NUFFT behind the `cuda` feature
 
-The `cuda` cargo feature is off. When a profile shows a host-side step that belongs on the device,
-compile for `sm_60` (P100), `sm_70` (V100), `sm_75` (local T500), `sm_89` (Ada) plus PTX, and share
-torch's stream and allocator; otherwise prefer `torch.compile`/Triton. Nothing needs `nvcc` today.
+`--features cuda` adds the gridding NUFFT on the device (`kernels/nufft/cuda/`). It builds with no
+CUDA toolkit: the driver is opened at run time through `cudarc`, the kernels are compiled by NVRTC for
+the device found at first use (`sm_60` and `sm_70` measured), and it runs on torch's stream and
+buffers. cuFFT and NVRTC are opened only from the absolute paths given to `nufft2d_cuda_init` (torch's
+own copies); every other CUDA call raises until it has run, so the process never holds two cuFFTs.
+`tests/test_nufft_cuda.py` runs on a GPU node (V100 and P100) and skips elsewhere.
 
 Numbers from a laptop are relative (AVX-512 + a T500 here). `scripts/profiling/submit_profile_array.sh`
 is a different tool: it runs `spectramr profile` (Scalene, end to end, one arm per array task), so it

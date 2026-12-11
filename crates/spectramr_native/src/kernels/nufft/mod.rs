@@ -35,6 +35,8 @@
 //! The Toeplitz normal operator (`toeplitz`) holds `8 (2 N0)(2 N1)` bytes; its build and apply
 //! costs are in its module doc.
 
+#[cfg(feature = "cuda")]
+pub mod cuda;
 pub mod dcf;
 pub mod ops;
 pub mod plan;
