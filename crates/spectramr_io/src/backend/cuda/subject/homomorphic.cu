@@ -22,12 +22,13 @@ extern "C" __global__ void hb_mag_c16(const double2* x, double* m, unsigned long
     if (e < n) m[e] = hypot64_cr(x[e].x, x[e].y);
 }
 
-// ln and exp in the precision the host rounds to: a float32 image takes runtime/powpos.cu's
-// branch-free float64 ln/exp (a few float64 ulp, so the float32 rounding is the correctly rounded
-// one but within ~1e-15 of a midpoint); a float64 image, or an argument outside their domain,
-// takes CUDA's within-an-ulp log/exp against the host's glibc.
+// ln and exp against the host's glibc: a float32 image takes runtime/powpos.cu's float64 ln/exp
+// (a few float64 ulp, so the float32 rounding is the correctly rounded one but within ~1e-15 of
+// a midpoint); a float64 image's normal argument takes runtime/rng.cu's fdlibm log (< 1 ulp);
+// anything else, and a float64 exp, CUDA's within-an-ulp log/exp.
 __device__ __forceinline__ double hb_ln(double a, int f32) {
     if (f32 && a > 0.0 && a < INFINITY) return pp_ln_f32((float)a);
+    if (!f32 && a >= 2.2250738585072014e-308 && a < INFINITY) return fd_log(a);
     return log(a);
 }
 __device__ __forceinline__ double hb_exp(double y, int f32) {
