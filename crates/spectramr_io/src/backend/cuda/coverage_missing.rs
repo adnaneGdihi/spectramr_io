@@ -4,9 +4,6 @@ const PENDING: &str = "not ported yet; queued by the 2026-12-11 every-feature-on
 
 /// Host ops with no CUDA path yet, each with its reason (the ratchet; see `coverage_tests`).
 const MISSING: &[(&str, &str)] = &[
-    ("stage:Crop", PENDING),
-    ("stage:Pad", PENDING),
-    ("stage:CropOrPad", PENDING),
     ("stage:CentredFit", PENDING),
     ("stage:FixedScale", PENDING),
     ("stage:ConcatRole", PENDING),
@@ -147,7 +144,7 @@ const MISSING: &[(&str, &str)] = &[
 ];
 
 /// The most rows [`MISSING`] may hold; lower it as ports land, never raise it to hide one.
-const CEILING: usize = 140;
+const CEILING: usize = 137;
 
 /// Modes of a stage whose CUDA path exists or is planned but which that path cannot run yet:
 /// `stage:<kind>[<mode>]`, with the reason. The same ratchet: rows only leave.

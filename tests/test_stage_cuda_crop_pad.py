@@ -1,0 +1,128 @@
+"""The CUDA `Crop` / `Pad` / `CropOrPad` stages: one gather per key, bitwise the host stage.
+
+Every image entry on the batch's grid is rewritten, as the host rewrites every selected image;
+NaN and infinities planted in the input must land where the host puts them (a maximum/minimum
+fill of an item holding a NaN is NaN on both sides).
+"""
+
+from __future__ import annotations
+
+import pytest
+
+nat = pytest.importorskip("spectramr_io")
+from spectramr_io import gpu  # noqa: E402
+
+torch = pytest.importorskip("torch")
+T = pytest.importorskip("spectramr.data.plane")
+GPU = pytest.mark.skipif(
+    not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
+)
+if gpu.available():
+    from spectramr_io import gpu_stage
+ROOT = 13
+SHAPE = (3, 2, 21, 16, 9)
+
+CASES = [
+    ("crop", lambda: T.Crop((2, 3, 0, 4, 1, 1))),
+    ("pad0", lambda: T.Pad((2, 1, 3, 0, 1, 2))),
+    ("pad_num", lambda: T.Pad((1, 1, 1, 1, 1, 1), padding_mode=-2.5)),
+    ("pad_edge", lambda: T.Pad((3, 2, 0, 1, 2, 0), padding_mode="edge")),
+    ("pad_reflect", lambda: T.Pad((3, 2, 4, 1, 2, 3), padding_mode="reflect")),
+    ("pad_symmetric", lambda: T.Pad((3, 2, 4, 1, 2, 3), padding_mode="symmetric")),
+    ("pad_wrap", lambda: T.Pad((25, 2, 4, 1, 2, 3), padding_mode="wrap")),
+    ("pad_max", lambda: T.Pad((1, 2, 0, 1, 2, 0), padding_mode="maximum")),
+    ("pad_min", lambda: T.Pad((1, 2, 0, 1, 2, 0), padding_mode="minimum")),
+    ("cop_mixed", lambda: T.CropOrPad((16, 20, 8))),
+    ("cop_reflect", lambda: T.CropOrPad((30, 9, 12), padding_mode="reflect")),
+    ("cop_only_crop", lambda: T.CropOrPad((16, 20, 8), only_crop=True)),
+    ("cop_only_pad", lambda: T.CropOrPad((16, 20, 8), only_pad=True)),
+    ("cop_random", lambda: T.CropOrPad((12, 10, 5), location="random")),
+]
+
+
+def _batch(plant):
+    g = torch.Generator().manual_seed(7)
+    x = torch.rand(SHAPE, generator=g) + 0.05
+    m = (torch.rand((SHAPE[0], 1, *SHAPE[2:]), generator=g) > 0.5).to(torch.uint8)
+    if plant:
+        x.view(-1)[5] = float("nan")
+        x[1].view(-1)[40] = float("inf")
+        x[2].view(-1)[-3] = float("-inf")
+    return x, m
+
+
+def _host(stage, x, m, k):
+    images = {"input": T.ScalarImage(tensor=x[k].clone())}
+    if m is not None:
+        images["mask"] = T.LabelMap(tensor=m[k].clone())
+    with T.draw_scope(f"p{k}", pass_index=0, seed=ROOT):
+        s = stage(T.Subject(**images, file_id=f"p{k}"))
+    return [s[key].data for key in images]
+
+
+def _bits(t):
+    t = t.contiguous()
+    return t.view(torch.int32) if t.dtype == torch.float32 else t
+
+
+@GPU
+@pytest.mark.parametrize("plant", [False, True])
+@pytest.mark.parametrize("case,make", CASES)
+def test_device_crop_pad_is_bitwise_the_host(case, make, plant) -> None:
+    stage = make()
+    x, m = _batch(plant)
+    host = [_host(stage, x, m, k) for k in range(SHAPE[0])]
+    seeds = [nat.plane_draw_seed(ROOT, 0, f"p{k}", "CropOrPad", "0") for k in range(SHAPE[0])]
+    kw = {"seeds": seeds} if "random" in case else {}
+    r = gpu_stage.stage(
+        stage._plane_stage,
+        {"input": x.cuda()} | ({} if m is None else {"mask": m.cuda()}),
+        stage._plane_options(),
+        image="input",
+        **kw,
+    )
+    for j, key in enumerate(("input",) if m is None else ("input", "mask")):
+        want = torch.stack([h[j] for h in host])
+        got = r[key].cpu()
+        assert (got.shape, got.dtype) == (want.shape, want.dtype), (key, got.shape, want.shape)
+        if got.is_floating_point():
+            assert torch.equal(torch.isnan(got), torch.isnan(want)), f"{key}: NaN positions"
+            got, want = got.nan_to_num(0.0), want.nan_to_num(0.0)
+        assert torch.equal(_bits(got), _bits(want)), f"{key}: {(got != want).sum()} differ"
+
+
+@GPU
+def test_a_uint16_statistic_fill_raises_the_hosts_error() -> None:
+    x, m = _batch(False)
+    with pytest.raises(Exception, match="max_all"):
+        gpu_stage.stage("Pad", {"input": x.cuda(), "mask": m.to(torch.uint16).cuda()},
+                        T.Pad((1, 1, 0, 0, 0, 0), padding_mode="maximum")._plane_options(),
+                        image="input")  # fmt: skip
+
+
+@GPU
+def test_items_reaching_different_shapes_refuse_by_name() -> None:
+    x, _ = _batch(False)
+    with pytest.raises(Exception, match="one device batch has one shape"):
+        gpu_stage.stage(
+            "Pad", {"input": x.cuda()},
+            [{"bounds": (1, 1, 1, 1, 1, 1), "padding_mode": 0},
+             {"bounds": (0, 0, 1, 1, 1, 1), "padding_mode": 0},
+             {"bounds": (1, 1, 1, 1, 1, 1), "padding_mode": 0}],
+            image="input",
+        )  # fmt: skip
+
+
+@GPU
+def test_crop_pad_calls_never_sync_the_host() -> None:
+    x, _ = _batch(False)
+    batch = {"input": x.cuda()}
+    opts = T.CropOrPad((16, 20, 8), padding_mode="maximum")._plane_options()
+    first = gpu_stage.stage("CropOrPad", batch, opts, image="input")
+    torch.cuda.synchronize()
+    torch.cuda.set_sync_debug_mode("error")
+    try:
+        again = gpu_stage.stage("CropOrPad", batch, opts, image="input")
+    finally:
+        torch.cuda.set_sync_debug_mode("default")
+    assert torch.equal(first["input"], again["input"])

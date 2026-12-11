@@ -13,6 +13,7 @@
 //! back with the same shape and dtype.
 
 pub mod acquired;
+pub mod crop_pad;
 pub mod rep;
 pub mod znorm;
 
@@ -71,7 +72,7 @@ pub type Reasons = &'static [(i32, &'static str)];
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
 /// description computes on the host from the inputs' shapes, dtypes and options (never from data).
-const SUBJECT: [(&str, Describe, Reasons, Message); 3] = [
+const SUBJECT: [(&str, Describe, Reasons, Message); 6] = [
     (
         "AcquiredMeasurement",
         acquired::describe,
@@ -89,6 +90,24 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 3] = [
         znorm::describe,
         znorm::REASONS,
         znorm::message,
+    ),
+    (
+        "Crop",
+        crop_pad::describe,
+        crop_pad::REASONS,
+        crop_pad::message,
+    ),
+    (
+        "Pad",
+        crop_pad::describe,
+        crop_pad::REASONS,
+        crop_pad::message,
+    ),
+    (
+        "CropOrPad",
+        crop_pad::describe,
+        crop_pad::REASONS,
+        crop_pad::message,
     ),
 ];
 

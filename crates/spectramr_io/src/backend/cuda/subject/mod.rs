@@ -9,6 +9,7 @@
 //! naming it; nothing falls back to the host.
 
 mod acquired;
+mod crop_pad;
 mod rep;
 
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
@@ -22,7 +23,8 @@ static MODULE: Module = Module {
     source: concat!(
         include_str!("../runtime/rng.cu"),
         include_str!("acquired.cu"),
-        include_str!("rep.cu")
+        include_str!("rep.cu"),
+        include_str!("crop_pad.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -34,6 +36,35 @@ static MODULE: Module = Module {
         "rp_mean",
         "rp_apply",
         "rp_masks",
+        "cp_gather1",
+        "cp_gather2",
+        "cp_gather4",
+        "cp_gather8",
+        "cp_xinit",
+        "cp_x1_u1",
+        "cp_x2_u1",
+        "cp_xf_u1",
+        "cp_x1_i1",
+        "cp_x2_i1",
+        "cp_xf_i1",
+        "cp_x1_i2",
+        "cp_x2_i2",
+        "cp_xf_i2",
+        "cp_x1_f2",
+        "cp_x2_f2",
+        "cp_xf_f2",
+        "cp_x1_i4",
+        "cp_x2_i4",
+        "cp_xf_i4",
+        "cp_x1_f4",
+        "cp_x2_f4",
+        "cp_xf_f4",
+        "cp_x1_i8",
+        "cp_x2_i8",
+        "cp_xf_i8",
+        "cp_x1_f8",
+        "cp_x2_f8",
+        "cp_xf_f8",
     ],
 };
 
@@ -53,10 +84,13 @@ type Bytes = fn(&Plan, &Call) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 3] = [
+const OPS: [(&str, Bytes, Run); 6] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
+    ("Crop", crop_pad::bytes, crop_pad::run),
+    ("Pad", crop_pad::bytes, crop_pad::run),
+    ("CropOrPad", crop_pad::bytes, crop_pad::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its
