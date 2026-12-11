@@ -1,4 +1,5 @@
-//! complex64 `|z|` in SIMD blocks, bitwise equal to [`exact::hypotf`] per element, and its peak.
+//! complex64 `|z|`, bitwise equal to [`exact::hypotf`] per element, and its peak. On AVX2 + FMA the
+//! work is `cmag_avx2`; this module holds the candidate rule and the portable path.
 //!
 //! `hypotf` returns its float64 candidate `sqrt(re^2 + im^2)` rounded to float32 whenever that
 //! candidate is a normal float32 away from a rounding midpoint; that test is branch-free, so a
@@ -28,9 +29,29 @@ fn candidate(z: Complex<f32>) -> (f32, bool) {
     (r as f32, ok)
 }
 
-/// `dst[i] = hypotf(src[i])` over `min(len)` elements.
-#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+/// `dst[i] = hypotf(src[i])` over `min(len)` elements: `cmag_avx2` (explicit ymm intrinsics) on
+/// AVX2 + FMA, else the portable [`B`]-lane blocks.
 pub fn magnitude_f32(src: &[Complex<f32>], dst: &mut [f32]) {
+    #[cfg(target_arch = "x86_64")]
+    if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma") {
+        // vsqrtpd is cheaper than rsqrt + Newton on Skylake-SP (1.33 vs 1.85 ns/element) and dearer
+        // on Broadwell (2.70 vs 2.26); AVX-512 separates the two families here.
+        // SAFETY: AVX2 and FMA were just detected.
+        return unsafe {
+            if std::arch::is_x86_feature_detected!("avx512f") {
+                super::cmag_avx2::magnitude_sqrt(src, dst)
+            } else {
+                super::cmag_avx2::magnitude(src, dst)
+            }
+        };
+    }
+    magnitude_blocks(src, dst)
+}
+
+/// The portable path for CPUs without AVX2. The compiler keeps it scalar (the per-block check and
+/// the `hypotf` call defeat auto-vectorisation; objdump shows xmm-only code), so it carries no
+/// multiversion targets.
+pub(super) fn magnitude_blocks(src: &[Complex<f32>], dst: &mut [f32]) {
     let n = src.len().min(dst.len());
     let (src, dst) = (&src[..n], &mut dst[..n]);
     let (db, dr) = dst.as_chunks_mut::<B>();

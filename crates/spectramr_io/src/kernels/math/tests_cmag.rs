@@ -1,7 +1,7 @@
 //! `cmag` and `cscale` against their scalar definitions, bit for bit, on every instruction set
 //! the CPU offers (multiversion dispatches the best one; the scalar loops are the definition).
 
-use super::cmag::{magnitude_f32, peak_magnitude};
+use super::cmag::{magnitude_blocks, magnitude_f32, peak_magnitude};
 use super::cscale::{complex_const, complex_row, finite, real_const, real_row, real_row_from};
 use super::elementwise::mul_real;
 use super::exact::hypotf;
@@ -53,11 +53,39 @@ fn cbits(v: &[C32]) -> Vec<(u32, u32)> {
 fn magnitude_is_hypotf_bitwise_on_mixed_blocks() {
     for (n, seed) in [(1, 1), (15, 2), (16, 3), (17, 4), (4099, 5), (100_000, 6)] {
         let z = sample(n, seed);
-        let mut got = vec![0f32; n];
-        magnitude_f32(&z, &mut got);
         let want: Vec<f32> = z.iter().map(|z| hypotf(z.re, z.im)).collect();
-        assert_eq!(bits(&got), bits(&want), "n {n}");
+        for path in [magnitude_f32, magnitude_blocks] {
+            let mut got = vec![0f32; n];
+            path(&z, &mut got);
+            assert_eq!(bits(&got), bits(&want), "n {n}");
+        }
     }
+}
+
+/// Values whose float64 candidate lies near a float32 midpoint, around every binade boundary.
+#[test]
+fn magnitude_near_midpoints_and_range_edges() {
+    let mut z = Vec::new();
+    for e in [-60i32, -50, -1, 0, 1, 23, 49, 50, 51, 60] {
+        for k in 0..64u32 {
+            let m = f32::from_bits((((127 + e) as u32) << 23) | (k * 0x1_0001));
+            // (m, 0) and (3m/5, 4m/5) have |z| = m exactly; (m, m ulp-ish) sits near midpoints
+            z.push(C32::new(m, 0.0));
+            z.push(C32::new(0.6 * m, 0.8 * m));
+            z.push(C32::new(m, m * 2f32.powi(-12)));
+            z.push(C32::new(-m, -m * 2f32.powi(-13)));
+        }
+    }
+    z.extend([
+        C32::new(0.0, 0.0),
+        C32::new(-0.0, 0.0),
+        C32::new(1e-45, 0.0),
+        C32::new(f32::MAX, f32::MAX),
+    ]);
+    let mut got = vec![0f32; z.len()];
+    magnitude_f32(&z, &mut got);
+    let want: Vec<f32> = z.iter().map(|z| hypotf(z.re, z.im)).collect();
+    assert_eq!(bits(&got), bits(&want));
 }
 
 #[test]

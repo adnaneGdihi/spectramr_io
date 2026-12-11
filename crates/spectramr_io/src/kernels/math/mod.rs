@@ -12,6 +12,7 @@
 pub mod axis;
 pub mod cat;
 pub mod cmag;
+pub(super) mod cmag_avx2;
 pub mod crop_or_pad;
 pub mod cscale;
 pub mod elem;
@@ -40,6 +41,8 @@ mod tests;
 mod tests_box;
 #[cfg(test)]
 mod tests_cmag;
+#[cfg(test)]
+mod tests_cmag_stress;
 #[cfg(test)]
 mod tests_exact;
 #[cfg(test)]
