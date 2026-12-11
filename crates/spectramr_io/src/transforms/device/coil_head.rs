@@ -1,8 +1,8 @@
 //! `CoilCombineTransform` at the head mount on a batch (host: `project::coil_head*`): each listed
 //! key's coil data `(B, C, H, W[, D])` as one step program the body runs (`coils::head`). The
 //! modes, the served domain, the precision plan's held dtypes, the divisors and the coil-group
-//! layout are the host's; `phase_reference_rss` and a half-precision plan raise (no device path
-//! yet). FFT steps match the host within the CoilCombine tolerance; every other step is bitwise.
+//! layout are the host's; `phase_reference_rss` is `coil_head_pr`'s program. FFT steps match the
+//! host within the CoilCombine tolerance; every other step is bitwise.
 //! Params per key (from index 1, 12 each): `[load, t64, c, ifft, reduce, groups, strided,
 //! tokspace, post_mag, emit, x64, divisors]`.
 
@@ -11,6 +11,7 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::sample::precision::PrecisionPlan;
 use super::super::project::coil_head::{HeadMode, Served};
+use super::super::project::coil_head_phase_ref::PhaseRef;
 use super::super::project::combine_spec::CoilStage;
 use super::{Call, Output, Plan, batch, has, image5};
 
@@ -22,7 +23,7 @@ type Head = (
     Vec<String>,
     Served,
     PrecisionPlan,
-    bool,
+    Option<PhaseRef>,
     Vec<String>,
     Option<String>,
 );
@@ -34,7 +35,7 @@ pub(super) fn head(s: &CoilStage) -> Option<Head> {
         h.keys.clone(),
         h.served.clone(),
         h.plan.clone(),
-        h.phase_ref.is_some(),
+        h.phase_ref.clone(),
         h.divisors.clone(),
         h.layout_key.clone(),
     ))
@@ -222,9 +223,6 @@ fn program(
 
 pub fn describe(call: &Call, h: Head) -> Result<Plan> {
     let (mode, keys, served, plan, phase_ref, divisors, layout_key) = h;
-    if phase_ref {
-        return Err(unsupported("method 'phase_reference_rss'"));
-    }
     let b = batch(call)?;
     let kspace = match &served {
         Served::KSpace => true,
@@ -238,6 +236,9 @@ pub fn describe(call: &Call, h: Head) -> Result<Plan> {
     };
     if mode == HeadMode::None {
         return Ok(Plan::default());
+    }
+    if let (HeadMode::PhaseReferenceRss, Some(p)) = (mode, &phase_ref) {
+        return super::coil_head_pr::describe(call, &keys, p, &plan);
     }
     let by = super::coil_head_meta::divisors(call, &divisors, keys.len())?;
     out.drops.extend(divisors.iter().cloned());

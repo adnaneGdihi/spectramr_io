@@ -429,3 +429,21 @@ def test_coil_head_divisors_and_layout_match_the_host() -> None:
     lay = [[3, 2]] * B
     _assert_bitwise(*_host_and_device("CoilCombineTransform", _shell("CoilCombineTransform", o), e,
                                       opts=o, host={"_layout": lay}))  # fmt: skip
+
+
+@GPU
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("split", [None, 2])
+@pytest.mark.parametrize("pe", [None, 0, 1])
+def test_coil_head_phase_reference_rss_matches_the_host(dtype, split, pe) -> None:
+    o = _head("phase_reference_rss", reference="ref", self_referenced=["own"],
+              phase_encode_axis=pe) | {"keys": ["input"]}  # fmt: skip
+    ref = _c((B, 2, 5, 8, 6), 9, dtype)
+    ref[:, :, :, 3] = 0  # an unacquired phase-encode row
+    e = {"ref": ref, "input": _c((B, 4, 5, 8, 6), 10, dtype), "own": _c((B, 3, 5, 8, 6), 11, dtype)}
+    host = None
+    if split is not None:
+        o = o | {"split_key": "_split"}
+        host = {"_split": [split] * B}
+    _assert_close(*_host_and_device("CoilCombineTransform", _shell("CoilCombineTransform", o), e,
+                                    opts=o, host=host))  # fmt: skip
