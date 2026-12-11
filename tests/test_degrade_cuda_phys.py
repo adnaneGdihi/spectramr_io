@@ -26,8 +26,16 @@ def _plane(shape, seed, lo=0.0, hi=1.0):
     return np.random.default_rng(seed).uniform(lo, hi, (1, 1) + shape[2:]).astype(np.float32)
 
 
-def _inputs(name, shape):
-    return {"voxel_mm": None} | _given(name, shape)
+# The ops whose table row reads voxel_mm (it must then be stated; every other op refuses it).
+VOX_OPS = {
+    "metal_artifact", "flow_voids", "b0_drift", "gradient_scaling_drift", "b1_transmit",
+    "dielectric_b1", "imperfect_fat_sat", "imperfect_inversion", "sar_limited_flip",
+    "gradwarp_residual",
+}
+
+
+def _inputs(axis, name, shape):
+    return ({"voxel_mm": None} if axis in VOX_OPS else {}) | _given(name, shape)
 
 
 def _given(name, shape):
@@ -134,7 +142,7 @@ def _dev(axis, x, theta, opts, inputs):
 @pytest.mark.parametrize("shape", SHAPES, ids=lambda s: "x".join(map(str, s)))
 @pytest.mark.parametrize(("axis", "opts", "kind", "theta", "rtol"), CASES, ids=IDS)
 def test_device_matches_host(axis, opts, kind, theta, rtol, shape, dtype) -> None:
-    x, inputs = _x(shape, dtype), _inputs(kind, shape)
+    x, inputs = _x(shape, dtype), _inputs(axis, kind, shape)
     ref = _host(axis, x, theta, opts, inputs)
     got = _dev(axis, x, theta, opts, inputs)
     assert got.dtype == ref.dtype
@@ -150,7 +158,7 @@ def test_device_matches_host(axis, opts, kind, theta, rtol, shape, dtype) -> Non
 @pytest.mark.parametrize(("axis", "opts", "kind", "theta", "rtol"), CASES, ids=IDS)
 def test_non_finite_lands_where_the_host_puts_it(axis, opts, kind, theta, rtol, dtype, bad):
     shape = SHAPES[0]
-    x, inputs = _x(shape, dtype, seed=5), _inputs(kind, shape)
+    x, inputs = _x(shape, dtype, seed=5), _inputs(axis, kind, shape)
     f = x.view(np.float32)
     f[0, 1, 7, 3], f[1, 0, 2, 4], f[1, 3, 60, 40] = bad, bad, bad
     ref = _host(axis, x, theta, opts, inputs).view(np.float32)
@@ -169,7 +177,7 @@ def test_non_finite_lands_where_the_host_puts_it(axis, opts, kind, theta, rtol, 
 def test_device_call_is_deterministic_and_never_syncs(axis, opts, kind, theta, rtol) -> None:
     shape = SHAPES[0]
     x = torch.from_numpy(_x(shape, "complex64")).cuda()
-    inputs = _inputs(kind, shape)
+    inputs = _inputs(axis, kind, shape)
     gpu.degrade(REG, axis, x, theta, SEED, options=opts, inputs=inputs)  # compile, size, stage
     out = torch.empty_like(x)
     torch.cuda.synchronize()

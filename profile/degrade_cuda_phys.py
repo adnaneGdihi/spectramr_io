@@ -46,6 +46,14 @@ OPS = {
 }
 
 
+# The ops whose table row reads voxel_mm (stated as None for unit voxels).
+VOX_OPS = {
+    "metal_artifact", "flow_voids", "b0_drift", "gradient_scaling_drift", "b1_transmit",
+    "dielectric_b1", "imperfect_fat_sat", "imperfect_inversion", "sar_limited_flip",
+    "gradwarp_residual",
+}
+
+
 def owner_runner(name, opts, inputs, device):
     try:
         from spectramr.data.transforms.sim2rank_sources import SOURCES
@@ -109,7 +117,7 @@ def main() -> None:
         nbytes = 2 * x.nbytes
         for name in args.ops:
             opts, mk = OPS[name]
-            inputs = {"voxel_mm": None} | mk(n)
+            inputs = ({"voxel_mm": None} if name in VOX_OPS else {}) | mk(n)
             params = f"B={b} {c}x{n}x{n}"
             try:
                 fn = lambda: gpu.degrade(  # noqa: E731
