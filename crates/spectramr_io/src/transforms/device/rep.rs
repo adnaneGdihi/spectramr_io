@@ -164,6 +164,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     let acs = acs_lines(w, rep.center_fraction, AcsRule::RoundOnDc { min: 0 });
     Ok(Plan {
         host: Vec::new(),
+        drops: Vec::new(),
         reads,
         outputs,
         tables: keys,

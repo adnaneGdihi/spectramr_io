@@ -3,7 +3,7 @@
 //! and the three masks. Workspace: the stream-key table, the support flags, `M1`/`M2` bytes,
 //! the draw scratch (3 W `u32` per slot), the achieved R and the per-slot status.
 
-use super::{Buffers, Dev, aligned, u};
+use super::{Buffers, Dev, SizeCtx, aligned, u};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
@@ -47,7 +47,7 @@ fn layout(p: &Plan, call: &Call) -> Result<([usize; 7], usize, [usize; 5])> {
     Ok((off, at, d))
 }
 
-pub(super) fn bytes(p: &Plan, call: &Call) -> Result<usize> {
+pub(super) fn bytes(p: &Plan, call: &Call, _: &SizeCtx) -> Result<usize> {
     Ok(layout(p, call)?.1)
 }
 

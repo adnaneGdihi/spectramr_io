@@ -1,16 +1,16 @@
-//! Batched 1-, 2- and 3-D complex64 cuFFT plans whose work area the caller owns: made once per
+//! Batched 1-, 2- and 3-D complex64 and complex128 cuFFT plans whose work area the caller owns: made once per
 //! device, grid and batch with auto-allocation off, so a transform allocates nothing; each
 //! execution is handed a slice of torch's workspace tensor. The one plan cache of the crate.
 
-use crate::backend::cuda::runtime::libs::{self, CUFFT_C2C};
+use crate::backend::cuda::runtime::libs::{self, CUFFT_C2C, CUFFT_Z2Z};
 use crate::backend::cuda::runtime::rt::{Launch, rt};
 use crate::core::error::{Error, Result};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::{Mutex, OnceLock};
 
-/// `(ordinal, grid dims padded with 0, batch)`.
-type PlanKey = (i32, [usize; 3], usize);
+/// `(ordinal, grid dims padded with 0, batch, complex128)`.
+type PlanKey = (i32, [usize; 3], usize, bool);
 
 fn plans() -> &'static Mutex<HashMap<PlanKey, (i32, usize)>> {
     static P: OnceLock<Mutex<HashMap<PlanKey, (i32, usize)>>> = OnceLock::new();
@@ -27,7 +27,7 @@ fn plan_of(
     if let Some(&p) = map.get(&key) {
         return Ok(p);
     }
-    let (_, dims, batch) = key;
+    let (_, dims, batch, double) = key;
     let rank = dims.iter().take_while(|&&d| d > 0).count();
     let grid: usize = dims[..rank].iter().product();
     let too_big = |v: usize| i32::try_from(v).is_err();
@@ -57,7 +57,7 @@ fn plan_of(
                 null,
                 1,
                 0,
-                CUFFT_C2C,
+                if double { CUFFT_Z2Z } else { CUFFT_C2C },
                 batch as i32,
                 &mut work,
             ),
@@ -68,7 +68,7 @@ fn plan_of(
 }
 
 /// `dims` (1 to 3 of them, outermost first) as a cache key.
-fn key(ordinal: i32, dims: &[usize], batch: usize) -> Result<PlanKey> {
+fn key(ordinal: i32, dims: &[usize], batch: usize, double: bool) -> Result<PlanKey> {
     if dims.is_empty() || dims.len() > 3 || dims.contains(&0) {
         return Err(Error::Value(format!(
             "a cuFFT grid takes 1 to 3 positive dims, got {dims:?}"
@@ -76,12 +76,23 @@ fn key(ordinal: i32, dims: &[usize], batch: usize) -> Result<PlanKey> {
     }
     let mut d = [0usize; 3];
     d[..dims.len()].copy_from_slice(dims);
-    Ok((ordinal, d, batch))
+    Ok((ordinal, d, batch, double))
 }
 
 /// Work-area bytes the transform of `batch` grids of `dims` needs on `l`'s device.
 pub fn work_bytes_n(l: &Launch, ordinal: i32, dims: &[usize], batch: usize) -> Result<usize> {
-    let k = key(ordinal, dims, batch)?;
+    work_bytes_of(l, ordinal, dims, batch, false)
+}
+
+/// [`work_bytes_n`] of a complex64 (`double` false) or complex128 transform.
+pub fn work_bytes_of(
+    l: &Launch,
+    ordinal: i32,
+    dims: &[usize],
+    batch: usize,
+    double: bool,
+) -> Result<usize> {
+    let k = key(ordinal, dims, batch, double)?;
     let mut map = plans().lock().map_err(|_| rt("cuFFT cache", "poisoned"))?;
     plan_of(l, &mut map, k).map(|p| p.1)
 }
@@ -118,8 +129,21 @@ pub fn fftn(
     work: (u64, usize),
     inverse: bool,
 ) -> Result<()> {
+    fftn_of(l, ordinal, dims, batch, (src, dst), work, (inverse, false))
+}
+
+/// [`fftn`] of complex64 (`dir.1` false) or complex128 grids; `dir.0` is `inverse`.
+pub fn fftn_of(
+    l: &Launch,
+    ordinal: i32,
+    dims: &[usize],
+    batch: usize,
+    (src, dst): (u64, u64),
+    work: (u64, usize),
+    (inverse, double): (bool, bool),
+) -> Result<()> {
     let f = libs::get()?;
-    let k = key(ordinal, dims, batch)?;
+    let k = key(ordinal, dims, batch, double)?;
     let mut map = plans().lock().map_err(|_| rt("cuFFT cache", "poisoned"))?;
     let (plan, need) = plan_of(l, &mut map, k)?;
     if work.1 < need {
@@ -134,6 +158,10 @@ pub fn fftn(
     unsafe {
         libs::check("cufftSetStream", (f.set_stream)(plan, p(l.stream())))?;
         libs::check("cufftSetWorkArea", (f.set_work_area)(plan, p(work.0)))?;
-        libs::check("cufftExecC2C", (f.exec_c2c)(plan, p(src), p(dst), dir))
+        if double {
+            libs::check("cufftExecZ2Z", (f.exec_z2z)(plan, p(src), p(dst), dir))
+        } else {
+            libs::check("cufftExecC2C", (f.exec_c2c)(plan, p(src), p(dst), dir))
+        }
     }
 }
