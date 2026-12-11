@@ -9,7 +9,9 @@
 //! naming it; nothing falls back to the host.
 
 mod acquired;
+mod checks;
 mod coil;
+mod copy;
 mod crop_pad;
 mod layout;
 mod rep;
@@ -32,7 +34,9 @@ static MODULE: Module = Module {
         include_str!("scale.cu"),
         include_str!("layout.cu"),
         include_str!("../runtime/hypot.cu"),
-        include_str!("coil.cu")
+        include_str!("coil.cu"),
+        include_str!("copy.cu"),
+        include_str!("checks.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -101,6 +105,22 @@ static MODULE: Module = Module {
         "cp_x1_f8",
         "cp_x2_f8",
         "cp_xf_f8",
+        "lf_copy_b1",
+        "lf_copy_b2",
+        "lf_copy_b4",
+        "lf_copy_b8",
+        "lf_copy_b16",
+        "lf_copy_h_f",
+        "lf_copy_h_d",
+        "lf_copy_f_d",
+        "lf_copy_d_f",
+        "lf_copy_f_h",
+        "lf_copy_d_h",
+        "hd_extent",
+        "pr_unit_f",
+        "pr_unit_d",
+        "pr_res_f",
+        "pr_res_d",
     ],
 };
 
@@ -123,7 +143,7 @@ type Bytes = fn(&Plan, &Call) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 15] = [
+const OPS: [(&str, Bytes, Run); 21] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -139,6 +159,16 @@ const OPS: [(&str, Bytes, Run); 15] = [
     ("CoordinateGridTransform", layout::bytes, layout::run),
     ("CoilSubset", coil::bytes, coil::run),
     ("CoilDropout", coil::bytes, coil::run),
+    ("ConcatRole", copy::bytes, copy::run),
+    ("ContrastViews", copy::bytes, copy::run),
+    ("FederatedPair", copy::bytes, copy::run),
+    ("RepetitionLayout", copy::bytes, copy::run),
+    (
+        "RefuseSpatialAugmentationOfPaddedSlice",
+        checks::extent_bytes,
+        checks::extent_run,
+    ),
+    ("PhaseResidualTransform", checks::phase_bytes, checks::phase_run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its

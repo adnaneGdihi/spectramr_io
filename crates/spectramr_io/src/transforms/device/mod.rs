@@ -14,9 +14,13 @@
 
 pub mod acquired;
 pub mod centred_fit;
+pub mod checks;
 pub mod coil_keep;
+pub mod copies;
 pub mod crop_pad;
 pub mod fixed_scale;
+pub mod heads;
+pub mod heads_rep;
 pub mod layout;
 pub mod rep;
 pub mod znorm;
@@ -89,7 +93,7 @@ pub type Reasons = &'static [(i32, &'static str)];
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
 /// description computes on the host from the inputs' shapes, dtypes and options (never from data).
-const SUBJECT: [(&str, Describe, Reasons, Message); 15] = [
+const SUBJECT: [(&str, Describe, Reasons, Message); 21] = [
     (
         "AcquiredMeasurement",
         acquired::describe,
@@ -115,7 +119,25 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 15] = [
     row!("CoordinateGridTransform", layout),
     row!("CoilSubset", coil_keep),
     row!("CoilDropout", coil_keep),
+    ("ConcatRole", heads::concat_role, NONE, silent),
+    ("ContrastViews", heads::contrast_views, NONE, silent),
+    ("FederatedPair", heads_rep::federated_pair, NONE, silent),
+    ("RepetitionLayout", heads_rep::repetition_layout, NONE, silent),
+    (
+        "RefuseSpatialAugmentationOfPaddedSlice",
+        checks::refuse_padded,
+        checks::REASONS,
+        checks::message,
+    ),
+    ("PhaseResidualTransform", checks::phase_residual, NONE, silent),
 ];
+
+/// The reasons of a stage that checks no data.
+const NONE: Reasons = &[];
+
+fn silent(code: i32, file_id: &str) -> String {
+    format!("{file_id}: status {code} from a stage that reports none")
+}
 
 /// The multi-output stage names that have a description.
 pub fn names() -> Vec<&'static str> {

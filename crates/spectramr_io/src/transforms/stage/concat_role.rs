@@ -146,6 +146,16 @@ impl StageSpec for ConcatRole {
     }
 }
 
+impl ConcatRole {
+    /// Each group's `(keys, into)`, in order (the device description's reading).
+    pub fn groups(&self) -> Vec<(Vec<String>, String)> {
+        self.groups
+            .iter()
+            .map(|g| (g.keys.clone(), g.into.clone()))
+            .collect()
+    }
+}
+
 impl Stage for ConcatRole {
     fn apply(&self, s: &mut Subject<'_>, _ctx: &mut StageCtx) -> Result<()> {
         for g in &self.groups {
