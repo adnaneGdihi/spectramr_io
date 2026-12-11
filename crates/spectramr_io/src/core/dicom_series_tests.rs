@@ -1,10 +1,13 @@
 use super::super::dicom::NATIVE_SYNTAXES;
 use super::super::dicom_plan::tests::{scratch, write};
+use super::super::read_cache::RACY_NS;
 use super::*;
 
-/// "Now" far enough after the files were written that none is racy.
-fn later() -> i128 {
-    now_ns() + 10 * RACY_NS
+/// Past the racy window of everything written so far, so the memo may keep the listing.
+fn age_past_racy_window() {
+    std::thread::sleep(std::time::Duration::from_nanos(
+        RACY_NS as u64 + 100_000_000,
+    ));
 }
 
 #[test]
@@ -12,14 +15,15 @@ fn a_second_read_reuses_the_headers_until_the_directory_changes() {
     let d = scratch("series_memo");
     write(&d, "a.dcm", Some(1), NATIVE_SYNTAXES[1]);
     write(&d, "b.dcm", Some(2), NATIVE_SYNTAXES[1]);
-    let first = series_headers_at(&d, later()).unwrap();
-    let again = series_headers_at(&d, later()).unwrap();
+    age_past_racy_window();
+    let first = series_headers(&d).unwrap();
+    let again = series_headers(&d).unwrap();
     assert!(
         Arc::ptr_eq(&first, &again),
         "unchanged listing must hit the memo"
     );
     write(&d, "c.dcm", Some(3), NATIVE_SYNTAXES[1]);
-    assert_eq!(series_headers_at(&d, later()).unwrap().len(), 3);
+    assert_eq!(series_headers(&d).unwrap().len(), 3);
     std::fs::remove_dir_all(&d).unwrap();
 }
 
