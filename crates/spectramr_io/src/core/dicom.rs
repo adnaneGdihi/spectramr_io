@@ -5,6 +5,7 @@
 use super::dicom_acq::{Acq, acquisition};
 use super::dicom_pixel_at::pixel_at;
 pub use super::dicom_pixel_at::{Samples, pixel_samples};
+pub use super::dicom_series::series_headers;
 use super::dicom_tags::{Plane, err_at, mosaic, one, planes, text, uint};
 use super::shape::count;
 use dicom_dictionary_std::tags;
@@ -19,7 +20,6 @@ pub const NATIVE_SYNTAXES: [&str; 3] = [
 ];
 
 pub use super::error::Error;
-use super::scoped_par;
 type Res<T> = Result<T, Error>;
 /// A malformed-file refusal (ValueError), shared by the DICOM modules.
 pub(super) fn bad<T>(msg: String) -> Res<T> {
@@ -210,7 +210,7 @@ pub fn read_header(path: &Path) -> Res<Header> {
 }
 
 /// Parse up to PixelData from the one open handle, then bound the declared size by its length.
-fn header_from(f: std::fs::File, path: &Path) -> Res<Header> {
+pub(super) fn header_from(f: std::fs::File, path: &Path) -> Res<Header> {
     let have = f.metadata().map_err(|e| err_at(path, e))?.len();
     let obj = OpenFileOptions::new()
         .read_preamble(ReadPreamble::Always)
@@ -221,23 +221,6 @@ fn header_from(f: std::fs::File, path: &Path) -> Res<Header> {
     let mut h = header_of(&obj, path, have)?;
     h.pixel_at = pixel_at(&f, have, &h);
     Ok(h)
-}
-
-/// Headers of every DICOM file in a directory, in file-name order; other files are skipped and
-/// each file is opened once. Ordering is geometry's job.
-pub fn series_headers(dir: &Path) -> Res<Vec<Header>> {
-    let listing = std::fs::read_dir(dir).map_err(|e| err_at(dir, e))?;
-    let mut files: Vec<PathBuf> = listing.filter_map(|e| e.ok().map(|e| e.path())).collect();
-    files.retain(|f| f.is_file());
-    files.sort();
-    let hs = scoped_par::try_map(&files, |f| {
-        open_part10(f)?.map(|h| header_from(h, f)).transpose()
-    })?;
-    let hs: Vec<Header> = hs.into_iter().flatten().collect();
-    if hs.is_empty() {
-        return bad(format!("{} holds no DICOM file", dir.display()));
-    }
-    Ok(hs)
 }
 
 /// Only native syntaxes decode here. Checked before the size bound, which a compressed file

@@ -60,6 +60,7 @@ use super::reader::{Attrs, Layout, Order, Reader};
 use super::scoped_par;
 use super::select::{Ax, Dim, Form, Selector, gather, resolve};
 use std::path::Path;
+use std::sync::Arc;
 
 type Res<T> = Result<T, Error>;
 
@@ -91,7 +92,7 @@ impl Float {
 }
 
 pub struct Plan {
-    pub files: Vec<Header>,
+    pub files: Arc<Vec<Header>>,
     pub picked: Vec<Slice>,
     pub rest: Vec<Dim>,
     pub out_shape: Vec<usize>,
@@ -119,7 +120,7 @@ pub fn plan(path: &Path, index: &[Ax], float: Option<Float>) -> Res<Plan> {
         no_ellipsis(index)?;
         series_headers(path)?
     } else {
-        vec![read_header(path)?]
+        Arc::new(vec![read_header(path)?])
     };
     let vol = volume(&files, series)?;
     let (rows, cols, n) = (files[0].rows, files[0].cols, vol.slices.len());

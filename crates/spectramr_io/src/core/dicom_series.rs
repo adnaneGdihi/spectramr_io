@@ -1,0 +1,62 @@
+//! The headers of a DICOM series directory, memoised in the reader cache under the directory and
+//! a stamp of its listing, so a read of one slice of a series parses one file, not every header.
+//! The stamp hashes each regular file's name and identity (device, inode, size, mtime, ctime) from
+//! the stat the listing takes anyway: a file added, removed, replaced or rewritten changes it, and
+//! the stale entry is never matched again and ages out of the memo LRU. The memoised headers are
+//! the values the uncached pass returns, so reads are bitwise unchanged. Parse errors are not
+//! memoised: a broken series raises on every read, as before.
+
+use super::dicom::{Error, Header, bad, header_from, open_part10};
+use super::dicom_tags::err_at;
+use super::read_cache::{self, FileId, MemoKey};
+use super::scoped_par;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+type Res<T> = Result<T, Error>;
+
+/// Regular files of `dir` in name order (symlinks followed, as `Path::is_file`), and their stamp.
+fn listing(dir: &Path) -> Res<(Vec<PathBuf>, u64)> {
+    let mut files: Vec<(PathBuf, FileId)> = std::fs::read_dir(dir)
+        .map_err(|e| err_at(dir, e))?
+        .filter_map(|e| {
+            let p = e.ok()?.path();
+            let m = std::fs::metadata(&p).ok()?;
+            m.is_file().then(|| (p, FileId::of_meta(&m)))
+        })
+        .collect();
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut h = DefaultHasher::new();
+    files.hash(&mut h);
+    Ok((files.into_iter().map(|(p, _)| p).collect(), h.finish()))
+}
+
+fn parse_all(dir: &Path, files: &[PathBuf]) -> Res<Vec<Header>> {
+    let hs = scoped_par::try_map(files, |f| {
+        open_part10(f)?.map(|h| header_from(h, f)).transpose()
+    })?;
+    let hs: Vec<Header> = hs.into_iter().flatten().collect();
+    if hs.is_empty() {
+        return bad(format!("{} holds no DICOM file", dir.display()));
+    }
+    Ok(hs)
+}
+
+/// Headers of every DICOM file in `dir`, in file-name order; other files are skipped and each
+/// file is opened once. Ordering is geometry's job.
+pub fn series_headers(dir: &Path) -> Res<Arc<Vec<Header>>> {
+    let (files, stamp) = listing(dir)?;
+    let cost = files
+        .iter()
+        .map(|f| std::mem::size_of::<Header>() + 2 * f.as_os_str().len() + 512)
+        .sum();
+    read_cache::memo(MemoKey::DicomSeries(dir.to_path_buf(), stamp), cost, || {
+        parse_all(dir, &files)
+    })
+}
+
+#[cfg(test)]
+#[path = "dicom_series_tests.rs"]
+mod tests;

@@ -14,6 +14,7 @@ pub mod dicom_geometry;
 mod dicom_pixel_at;
 mod dicom_pixels;
 pub mod dicom_plan;
+mod dicom_series;
 mod dicom_slices;
 mod dicom_tags;
 pub mod dtype;
