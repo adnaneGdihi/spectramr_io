@@ -25,6 +25,7 @@ mod layout;
 mod marker;
 mod meta_task;
 mod noise_gate;
+mod operator;
 mod rep;
 mod rep_estimate;
 mod rep_nex;
@@ -70,7 +71,8 @@ pub(crate) static MODULE: Module = Module {
         include_str!("smart.cu"),
         include_str!("graph.cu"),
         include_str!("../runtime/grid_tap.cu"),
-        include_str!("joint.cu")
+        include_str!("joint.cu"),
+        include_str!("operator.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -295,6 +297,38 @@ pub(crate) static MODULE: Module = Module {
         "jr_rot_f8",
         "jr_rot_c8",
         "jr_rot_c16",
+        "oc_canon_f4f",
+        "oc_canon_hf",
+        "oc_canon_f4d",
+        "oc_canon_f8d",
+        "oc_canon_hd",
+        "oc_canon_f8f",
+        "oc_out_fd",
+        "oc_maps_c8",
+        "oc_mag_c8",
+        "oc_maps_c16",
+        "oc_mag_c16",
+        "oc_den_fc8",
+        "oc_sense_fc8",
+        "oc_prod_fc8",
+        "oc_den_dc8",
+        "oc_sense_dc8",
+        "oc_prod_dc8",
+        "oc_den_dc16",
+        "oc_sense_dc16",
+        "oc_prod_dc16",
+        "oc_shift_f",
+        "oc_floor_f",
+        "oc_support_f",
+        "oc_shift_d",
+        "oc_floor_d",
+        "oc_support_d",
+        "oc_elem_c8",
+        "oc_elem_c16",
+        "oc_out_ff",
+        "oc_out_fh",
+        "oc_out_df",
+        "oc_out_dd",
     ],
 };
 
@@ -336,7 +370,7 @@ type Bytes = fn(&Plan, &Call, &SizeCtx) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 40] = [
+const OPS: [(&str, Bytes, Run); 41] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -401,6 +435,11 @@ const OPS: [(&str, Bytes, Run); 40] = [
     ("SmartGeometricStandardization", smart::bytes, smart::run),
     ("GraphEncodingTransform", graph::bytes, graph::run),
     ("JointKSpaceImageRotation", joint::bytes, joint::run),
+    (
+        "OperatorConsistentAugmentation",
+        operator::bytes,
+        operator::run,
+    ),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its

@@ -32,6 +32,14 @@ def _nf(x):
     return x
 
 
+def oca_opts(c, pe, keys=("kspace",), groups=("flip_pe", "flip_ro", "rot90", "shift")):
+    """`OperatorConsistentAugmentation` options with a lower-triangular `c x c` Cholesky factor."""
+    chol = [(1.0 if i == j else 0.25 * (i - j), 0.0 if i == j else 0.125 * j) if i >= j else (0.0, 0.0)
+            for i in range(c) for j in range(c)]  # fmt: skip
+    return {"groups": list(groups), "sigma": 0.1, "max_shift": 2, "pe_axis": pe, "kspace_keys": list(keys),
+            "source_key": keys[0], "run_seed": 7, "chol": chol, "noise_scale": 0.5, "non_coil": []}
+
+
 def cases(shell):
     """`{name: builder}`; `shell(name, opts)` makes the host stage."""
 
@@ -104,6 +112,9 @@ def cases(shell):
                                          "seed": None, "run_seed": 11, "include_keys": ["input", "target"]},
             lambda: {"input": _nf(_x((2, 9, 12, 2))), "target": _x((1, 9, 12, 1), torch.complex128),
                      "mri": _x((1, 5, 5, 1))}),
+        "OperatorConsistentAugmentation": built("OperatorConsistentAugmentation", oca_opts(3, "W"), lambda: {
+            "kspace": _x((6, 8, 8, 2), seed=4), "sensitivity_complex": _x((3, 8, 8, 2), torch.complex64, 5)},
+            image="kspace"),
         "PhysicsSynchronization": built("PhysicsSynchronization", {"source_key": "input", "kspace_key": "k"},
                                         lambda: {"input": _nf(_x((2, 8, 6, 3)))}),
         "ScoutAcquisitionTransform": built("ScoutAcquisitionTransform", {
@@ -182,6 +193,7 @@ STAMPS = {
     "SyntheticMarkerTransform": [{"file_id": "a", "slice_index": 3}, {"file_id": "b"}],
     "GraphEncodingTransform": [{"file_id": "a", "slice_index": 1}, {"file_id": "b"}],
     "JointKSpaceImageRotation": [{"file_id": "a", "slice_index": 2}, {"file_id": "b"}],
+    "OperatorConsistentAugmentation": [{"file_id": "a", "slice_index": 0}, {"file_id": "c", "slice_index": 5}],
     "RepetitionTarget": [{"_g_order": [1, 0, 2], "_g_loo": "include", "_g_context": "c"},
                          {"_g_order": [2, 1, 0], "_g_loo": "exclude", "_g_context": "c"}],
     "RepetitionRegister": [{"_g_order": [1, 0, 2], "_g_context": "c",
@@ -226,7 +238,8 @@ def ulps(d, w):
 
 # FFT stages: |device - host| <= rel * max|host| over the finite values, non-finite positions equal.
 ATOL = {"PhysicsSynchronization": 2e-6, "MetaTaskUndersample": 2e-6,
-        "HomomorphicBiasFieldDecomposition": 2e-6, "HomomorphicBiasFieldCorrection": 2e-6}
+        "HomomorphicBiasFieldDecomposition": 2e-6, "HomomorphicBiasFieldCorrection": 2e-6,
+        "OperatorConsistentAugmentation": 2e-6}
 
 
 def close(d, w, rel):

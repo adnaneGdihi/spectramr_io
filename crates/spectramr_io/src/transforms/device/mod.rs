@@ -33,6 +33,7 @@ pub mod layout;
 pub mod marker;
 pub mod meta_task;
 pub mod noise_gate;
+pub mod operator;
 pub mod rep;
 pub mod rep_nex;
 pub mod rep_shift;
@@ -136,7 +137,7 @@ pub type Reasons = &'static [(i32, i32, &'static str)];
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
 /// description computes on the host from the inputs' shapes, dtypes and options (never from data).
-const SUBJECT: [(&str, Describe, Reasons, Message); 40] = [
+const SUBJECT: [(&str, Describe, Reasons, Message); 41] = [
     (
         "AcquiredMeasurement",
         acquired::describe,
@@ -217,13 +218,22 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 40] = [
     ),
     ("GraphEncodingTransform", graph::describe, NONE, silent),
     ("JointKSpaceImageRotation", joint::describe, NONE, silent),
+    (
+        "OperatorConsistentAugmentation",
+        operator::describe,
+        NONE,
+        silent,
+    ),
 ];
 
 /// The reasons of a stage that checks no data.
 const NONE: Reasons = &[];
 
 fn silent(code: i32, m: &MsgCtx) -> String {
-    format!("{}: status {code} from a stage that reports none", m.file_id)
+    format!(
+        "{}: status {code} from a stage that reports none",
+        m.file_id
+    )
 }
 
 /// The multi-output stage names that have a description.
