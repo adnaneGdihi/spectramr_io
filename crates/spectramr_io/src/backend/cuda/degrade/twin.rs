@@ -2,10 +2,10 @@
 //! (`degrade::twin::{schedule, each_stage}`) and each stage's plan (`degrade::twin_steps::step`),
 //! run by the device bodies of the ops they name. Stages alternate between the output and a
 //! ping buffer, so a stage never reads what it writes; a stage that leaves its input unchanged
-//! does not swap. A field stage has no device body yet and is refused before any launch.
+//! does not swap. A field stage runs its op's device body (`phys::fields`).
 
 use crate::backend::cuda::degrade::kart::Opts;
-use crate::backend::cuda::degrade::{Call, Dev, Outcome, kplan, krf, noise, ops};
+use crate::backend::cuda::degrade::{Call, Dev, Outcome, kplan, krf, noise, ops, phys};
 use crate::backend::cuda::runtime::rt::Launch;
 use crate::core::error::{Error, Result};
 use crate::degrade::twin_levels::Levels;
@@ -17,6 +17,7 @@ use crate::degrade::{Ctx, op, twin, twin_kwargs};
 pub(super) fn extra(call: &Call, opts: Opts, l: &Launch, ord: i32) -> Result<usize> {
     let [b, c, h, _] = call.shape;
     let ops = ops::rigid_extra(call, opts, l, ord)?
+        .max(phys::fields::extra(call, l, ord)?)
         .max(8 * b * c * h)
         .max(4 * b);
     Ok(ops.div_ceil(256) * 256 + 8 * call.shape.iter().product::<usize>())
@@ -76,6 +77,6 @@ fn run(dev: &Dev, sub: &Ctx, step: Step, io: (u64, u64)) -> Result<Outcome> {
         Step::Noise(o) => noise::cg_with(dev, sub, &o, io),
         Step::K(p) => kplan::run(dev, p, io),
         Step::Tones(None) | Step::Skip => Ok(Outcome::Unchanged),
-        Step::Field => Err(Error::Unsupported("a field stage on the device".into())),
+        Step::Field(f) => phys::fields::run(dev, sub, &f, io),
     }
 }

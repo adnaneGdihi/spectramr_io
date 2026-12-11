@@ -2,7 +2,7 @@
 //! the workspace its `extra` region needs; a host-known op without one is refused by name.
 
 use super::{
-    Dev, Outcome, cs, fold, kart, kline, knoise, kplan, kpose, krf, noise, offres, ops, twin,
+    Dev, Outcome, cs, fold, kart, kline, knoise, kplan, kpose, krf, noise, offres, ops, phys, twin,
 };
 use crate::backend::cuda::runtime::rt::Launch;
 use crate::core::error::{Error, Result};
@@ -21,12 +21,13 @@ pub(super) type Chain = fn(&Dev, &Ctx, &[&str], &[(String, Meta)], (u64, u64)) -
 pub(super) enum Body {
     Complex(Run),
     Native(Native),
+    Phys(phys::Run),
     Twin(Chain),
 }
 /// The workspace bytes an op needs past the shared [`Layout`] (its `extra` region).
 pub(super) type Extra = fn(&Call, &[(String, Meta)], &Launch, i32) -> Result<usize>;
 
-fn no_extra(_: &Call, _: &[(String, Meta)], _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn no_extra(_: &Call, _: &[(String, Meta)], _: &Launch, _: i32) -> Result<usize> {
     Ok(0)
 }
 
@@ -98,6 +99,22 @@ fn native(source: Source) -> &'static [(&'static str, Native, Extra)] {
     }
 }
 
+/// The physics-field ops, run in the input's own domain (`phys`).
+fn phys_ops(source: Source) -> &'static [(&'static str, phys::Run, Extra)] {
+    match source {
+        Source::Registry => phys::OPS,
+        _ => &[],
+    }
+}
+
+/// The physics-field ops on the lifted complex batch (`phys::LIFTED`: k-space plans).
+fn lifted(source: Source) -> &'static [(&'static str, Run, Extra)] {
+    match source {
+        Source::Registry => phys::LIFTED,
+        _ => &[],
+    }
+}
+
 fn table(source: Source) -> &'static [(&'static str, Run, Extra)] {
     match source {
         Source::Registry => &OPS,
@@ -111,8 +128,13 @@ pub fn names() -> Vec<(&'static str, &'static str)> {
     [Source::Registry, Source::Core, Source::Twin]
         .into_iter()
         .flat_map(|s| {
-            let a = table(s).iter().map(move |(n, _, _)| (s.label(), *n));
-            a.chain(native(s).iter().map(move |(n, _, _)| (s.label(), *n)))
+            let a = table(s)
+                .iter()
+                .chain(lifted(s))
+                .map(move |(n, _, _)| (s.label(), *n));
+            let b = native(s).iter().map(move |(n, _, _)| (s.label(), *n));
+            let p = phys_ops(s).iter().map(move |(n, _, _)| (s.label(), *n));
+            a.chain(b).chain(p)
         })
         .chain(twin::names().map(|n| (Source::Twin.label(), n)))
         .collect()
@@ -122,6 +144,12 @@ pub(super) fn lookup(source: Source, name: &str) -> Result<(Body, Extra)> {
     crate::degrade::check_name(source, name)?;
     if source == Source::Twin && twin::names().any(|n| n == name) {
         return Ok((Body::Twin(twin::chain), twin::extra));
+    }
+    if let Some((_, f, e)) = lifted(source).iter().find(|(n, _, _)| *n == name) {
+        return Ok((Body::Complex(*f), *e));
+    }
+    if let Some((_, f, e)) = phys_ops(source).iter().find(|(n, _, _)| *n == name) {
+        return Ok((Body::Phys(*f), *e));
     }
     resolve(source, name, table(source), native(source))
 }

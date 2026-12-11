@@ -14,7 +14,8 @@
 use super::super::core::error::{Error, Result};
 use super::super::kernels::epg::{Epg, FseTrain};
 use super::inputs::voxel_mm_or_none;
-use super::kspace::{Mul, Per, through_kspace};
+use super::kplan::{Domain, Factors, KPlan};
+use super::kspace::Per;
 use super::op_read::retired_repr;
 use super::timing::line_rank;
 use super::{Applied, C32, Ctx};
@@ -62,7 +63,9 @@ fn amplitudes(refocus: f64, etl: usize, esp: f64, t1: f32, t2: f32) -> Result<Ve
     Ok(a)
 }
 
-fn sar_limited_flip(o: &SarLimitedFlip, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+super::kplan::host!(sar_limited_flip(SarLimitedFlip) = sar_limited_flip_plan);
+
+pub(crate) fn sar_limited_flip_plan(o: &SarLimitedFlip, ctx: &Ctx) -> Result<KPlan<'static>> {
     voxel_mm_or_none(ctx, "sar_limited_flip")?;
     let etl = match &o.etl {
         Ok(n) if *n >= 1 => *n as usize,
@@ -86,7 +89,7 @@ fn sar_limited_flip(o: &SarLimitedFlip, ctx: &Ctx, buf: &mut [C32]) -> Result<Ap
     };
     let reduction = o.max_reduction_deg;
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Identity);
+        return Ok(KPlan::Skip(Applied::Identity));
     }
     let (t1, t2) = (t1 as f32, t2 as f32);
     let ideal = amplitudes(180.0, etl, esp, t1, t2)?;
@@ -102,5 +105,5 @@ fn sar_limited_flip(o: &SarLimitedFlip, ctx: &Ctx, buf: &mut [C32]) -> Result<Ap
         .iter()
         .map(|&g| w[(g as isize + shift).rem_euclid(etl as isize) as usize])
         .collect();
-    through_kspace(ctx, buf, Mul::Real(&line), Per::Line)
+    Ok(KPlan::Mul(Factors::Real(line), Per::Line, Domain::Always))
 }

@@ -49,11 +49,6 @@ super::op::numbers!(Complex Vibration = "mechanical_vibration" by vibration {
     tr_s = 0.010,
 });
 
-/// `exp(-2πi kx d(ky))` through k-space, `d` one shift per line.
-pub(super) fn shift_lines(ctx: &Ctx, buf: &mut [C32], d: &[f32]) -> Result<Applied> {
-    kplan::run(ctx, buf, KPlan::Ramp(Phase::Shift(d.to_vec())))
-}
-
 kplan::host!(
     translation_drift(TranslationDrift) = translation_drift_plan,
     sudden(Sudden) = sudden_plan,

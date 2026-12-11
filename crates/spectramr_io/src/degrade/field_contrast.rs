@@ -146,12 +146,12 @@ pub(super) fn clamp_min(v: f32, lo: f32) -> f32 {
 /// Stage 1 of `DifferentiableULFForwardOperator` at one field ratio: the power-law transport
 /// factors `ratio^β`, `ratio^γ` and the Ernst constants, in the owner's float32.
 pub struct Ernst {
-    r1: f32,
-    r2: f32,
-    sin_a: f32,
-    cos_a: f32,
-    ntr: f32,
-    nte: f32,
+    pub(crate) r1: f32,
+    pub(crate) r2: f32,
+    pub(crate) sin_a: f32,
+    pub(crate) cos_a: f32,
+    pub(crate) ntr: f32,
+    pub(crate) nte: f32,
 }
 
 impl Ernst {
@@ -195,7 +195,22 @@ fn signal(e: &Ernst, t1: &[f32], t2: &[f32], h: usize, w: usize, t: usize) -> Re
     Ok(s)
 }
 
-fn field_contrast(o: &FieldContrast, ctx: &Ctx, out: DataMut) -> Result<()> {
+/// A call past every check (`None` at θ = 0): the maps' batch and channel extents, `T1` and `T2`
+/// broadcast to `(B', C', H, W)`, and the target and source Ernst constants. `B'` is `B` when
+/// `full` was asked (the host) or a map varies over the batch, else 1.
+pub(crate) struct Setup {
+    // The maps' extents; the host derives them from the maps' length instead.
+    #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+    pub bm: usize,
+    #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+    pub cm: usize,
+    pub t1: Vec<f32>,
+    pub t2: Vec<f32>,
+    pub tgt: Ernst,
+    pub src: Ernst,
+}
+
+pub(crate) fn contrast_setup(o: &FieldContrast, ctx: &Ctx, full: bool) -> Result<Option<Setup>> {
     let b_src = positive("b0_T", &o.b0_T, 3.0)?;
     let floor = positive("floor_field_T", &o.floor_field_T, 0.05)?;
     if b_src <= floor {
@@ -228,22 +243,44 @@ fn field_contrast(o: &FieldContrast, ctx: &Ctx, out: DataMut) -> Result<()> {
     );
     let cm = check_maps(ctx)?;
     if ctx.theta == 0.0 {
-        return Ok(());
+        return Ok(None);
     }
     let [b, _, h, w] = ctx.shape;
-    let t = ctx.threads;
+    let varies = MAPS[..2]
+        .iter()
+        .any(|m| ctx.inputs.get(m).is_some_and(|a| a.shape[0] > 1));
+    let bm = if full || varies { b } else { 1 };
     let get = |name| {
         ctx.inputs
             .get(name)
             .expect("checked")
-            .broadcast(AXIS, [b, cm, h, w])
+            .broadcast(AXIS, [bm, cm, h, w])
     };
     let (t1, t2) = (get(MAPS[0])?, get(MAPS[1])?);
     let b_tgt = b_src * (floor / b_src).powf(ctx.theta);
     let at = |b0: f64| Ernst::new(b0 as f32 / b_src as f32, beta, gamma, tr, te, alpha);
+    Ok(Some(Setup {
+        bm,
+        cm,
+        t1,
+        t2,
+        tgt: at(b_tgt),
+        src: at(b_src),
+    }))
+}
+
+fn field_contrast(o: &FieldContrast, ctx: &Ctx, out: DataMut) -> Result<()> {
+    let Some(Setup {
+        t1, t2, tgt, src, ..
+    }) = contrast_setup(o, ctx, true)?
+    else {
+        return Ok(());
+    };
+    let [_, _, h, w] = ctx.shape;
+    let t = ctx.threads;
     let (s_tgt, s_src) = (
-        signal(&at(b_tgt), &t1, &t2, h, w, t)?,
-        signal(&at(b_src), &t1, &t2, h, w, t)?,
+        signal(&tgt, &t1, &t2, h, w, t)?,
+        signal(&src, &t1, &t2, h, w, t)?,
     );
     let mut ratio = vec![0f32; t1.len()];
     try_for_chunks(&mut ratio, t, |at, r| {

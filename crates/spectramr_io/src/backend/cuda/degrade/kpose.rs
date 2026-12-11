@@ -57,6 +57,11 @@ pub(super) fn run(dev: &Dev, plan: Option<Poses>, (x, out): (u64, u64)) -> Resul
                     tab.extend(region.iter().flatten());
                 }
                 Render::Scale { .. } => {}
+                Render::Drift { eps, cy, cx } => {
+                    tab.extend(cy);
+                    tab.extend(cx);
+                    tab.extend(eps.iter().flatten().flatten());
+                }
             }
             let t = dev.table(&tab)?;
             let mut used = lines.clone();
@@ -115,12 +120,14 @@ pub(super) fn run(dev: &Dev, plan: Option<Poses>, (x, out): (u64, u64)) -> Resul
     Ok(Outcome::Written)
 }
 
-/// `pz_render`'s `(mode, a, flag, vy, vx)` for pose `p`, or `None` for the image itself.
+/// `pz_render`'s `(mode, a, flag, vy, vx)` for pose `p`, or `None` for the image itself (the
+/// drift's flag is the pose, whose `(ε_y, ε_x)` per sample the table holds).
 fn pose_args(render: &Render, p: usize) -> Option<(u32, f32, u32, f32, f32)> {
     match render {
         Render::Pulse { amp, .. } => Some((0, amp[p], 0, 1.0, 1.0)),
         Render::Scale { f, ap_pe } => f[p].map(|f| (1, f, u32::from(*ap_pe), 1.0, 1.0)),
         Render::Region { peak, vy, vx, .. } => (p != 0).then_some((2, *peak, 0, *vy, *vx)),
+        Render::Drift { .. } => Some((3, 0.0, p as u32, 1.0, 1.0)),
     }
 }
 

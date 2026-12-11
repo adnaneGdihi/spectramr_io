@@ -23,7 +23,7 @@ extern "C" __global__ void of_field(const float* uni, unsigned b, unsigned h, un
         v = __fadd_rn(v, cosf(__fadd_rn(arg, ph)));
     }
     f[i] = v;
-    atomicMax(peak + s, __float_as_uint(fabsf(v)));
+    warp_max(peak + s, __float_as_uint(fabsf(v)));
 }
 
 // A centred unit impulse (the gain probe's image).

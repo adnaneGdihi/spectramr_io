@@ -27,6 +27,7 @@ mod levels;
 mod noise;
 mod offres;
 mod ops;
+mod phys;
 mod table;
 mod twin;
 
@@ -34,6 +35,7 @@ pub(super) use dev::Dev;
 use dev::{abs, lift};
 pub use table::names;
 use table::{Body, lookup};
+use table::{Extra, Run, no_extra};
 
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
@@ -46,6 +48,8 @@ static MODULE: Module = Module {
     source: concat!(
         include_str!("../runtime/rng.cu"),
         include_str!("../runtime/select.cu"),
+        include_str!("../runtime/hypot.cu"),
+        include_str!("../runtime/warp.cu"),
         include_str!("kernels.cu"),
         include_str!("offres.cu"),
         include_str!("cs.cu"),
@@ -186,18 +190,18 @@ fn layout(
     })
 }
 
+/// Whether a real input is lifted to complex for the body (the native and field bodies run in
+/// the input's own dtype).
+fn lifts(real: bool, body: Body) -> bool {
+    real && matches!(body, Body::Complex(_) | Body::Twin(_))
+}
+
 /// The workspace bytes of `call` with `opts` on `real` (float32) input on device `ordinal`.
 pub fn workspace(call: &Call, real: bool, ordinal: i32, opts: &[(String, Meta)]) -> Result<Layout> {
     let (body, extra) = lookup(call.source, call.name)?;
     let l = Launch::new(&MODULE, ordinal, 0)?;
     let e = extra(call, opts, &l, ordinal)?;
-    layout(
-        &l,
-        ordinal,
-        call.shape,
-        real && !matches!(body, Body::Native(_)),
-        e,
-    )
+    layout(&l, ordinal, call.shape, lifts(real, body), e)
 }
 
 fn check_shape(shape: [usize; 4]) -> Result<()> {
@@ -231,8 +235,7 @@ pub fn apply(
     let (_, ctx) = context(call, opts, &draws, inputs)?;
     let l = Launch::new(&MODULE, ordinal, stream)?;
     let e = extra(call, opts, &l, ordinal)?;
-    let lifts = real && !matches!(body, Body::Native(_));
-    let lay = layout(&l, ordinal, call.shape, lifts, e)?;
+    let lay = layout(&l, ordinal, call.shape, lifts(real, body), e)?;
     if buffers.workspace.1 < lay.bytes {
         return Err(Error::Value(format!(
             "workspace of {} bytes, the call needs {}",
@@ -246,10 +249,23 @@ pub fn apply(
         ws: buffers.workspace.0,
         lay,
     };
-    if let Body::Native(f) = body {
-        return f(&dev, &ctx, opts, real, (buffers.x, buffers.out));
-    }
     let n = dev.elems();
+    match body {
+        Body::Native(f) => return f(&dev, &ctx, opts, real, (buffers.x, buffers.out)),
+        Body::Phys(f) => {
+            let io = phys::Io {
+                x: buffers.x,
+                out: buffers.out,
+                real,
+            };
+            if f(&dev, &ctx, opts, io)? == Outcome::Identity {
+                dev.l
+                    .copy(buffers.out, buffers.x, n * if real { 4 } else { 8 })?;
+            }
+            return Ok(());
+        }
+        Body::Complex(_) | Body::Twin(_) => {}
+    }
     let (xc, oc) = if real {
         let (a, b) = (dev.at(lay.lift), dev.at(lay.lift_out));
         lift(&dev, buffers.x, a)?;
@@ -265,7 +281,11 @@ pub fn apply(
                 .collect();
             f(&dev, &ctx, &stages, opts, (xc, oc))?
         }
-        Body::Native(_) => return Err(Error::Value("a native body has no complex outcome".into())),
+        Body::Native(_) | Body::Phys(_) => {
+            return Err(Error::Value(
+                "a native or field body has no complex outcome".into(),
+            ));
+        }
     };
     let bytes = n * if real { 4 } else { 8 };
     match (outcome, real) {

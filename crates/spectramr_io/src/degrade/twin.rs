@@ -34,12 +34,11 @@
 //! reproduced on purpose (`native/README.md`).
 
 use super::super::core::error::{Error, Result};
-use super::super::core::meta::Meta;
 use super::super::rng::{DrawId, Item};
 use super::twin_levels::Levels;
 use super::twin_stage::{Stage, ordered};
 use super::twin_steps::{run_step, step};
-use super::{Applied, C32, Ctx, chemical, field_maps, geometric, geowarp, level, magic, phase};
+use super::{Applied, C32, Ctx};
 
 /// `RECEIVER_SNR_CLEAN_DB`, the receiver noise's clean anchor (`receiver_noise.py`).
 pub(crate) const CLEAN_DB: f64 = 96.9897;
@@ -144,92 +143,6 @@ pub(crate) fn each_stage(
     Ok(())
 }
 
-/// A resampling stage `f` on a copy of `buf`, written back into it.
-fn gathered(
-    sub: &Ctx,
-    buf: &mut [C32],
-    f: impl Fn(&Ctx, &[C32], &mut [C32]) -> Result<Applied>,
-) -> Result<()> {
-    let x = buf.to_vec();
-    f(sub, &x, buf).map(|_| ())
-}
-
 fn run_stage(sub: &Ctx, lv: &Levels, stage: Stage, buf: &mut [C32], n_noise: u64) -> Result<()> {
-    if run_step(sub, step(sub, lv, stage, n_noise)?, buf)? {
-        return Ok(());
-    }
-    match stage {
-        Stage::B0Distortion => {
-            let o = geometric::B0Geometric {
-                max_b0_strength: lv.level("b0_strength")? * lv.field_scale()?,
-                b0_strength: None,
-                dwell_time: lv.dwell(sub.shape[3], lv.level("b0_dwell_time")?)?,
-                sequence: lv.sequence()?,
-            };
-            gathered(sub, buf, |c, x, y| geometric::b0_geometric(&o, c, x, y))?;
-        }
-        Stage::GradientNonlinearity => {
-            let o = geowarp::GradientNonlinearity {
-                severity: None,
-                max_severity: lv.level("gradient_nonlinearity_severity")?,
-            };
-            gathered(sub, buf, |c, x, y| {
-                geowarp::gradient_nonlinearity(&o, c, x, y)
-            })?;
-        }
-        Stage::MagicAngle => {
-            let o = magic::MagicAngle {
-                te: lv.level("magic_angle_te")?,
-                t2_base: lv.level("magic_angle_t2_base")?,
-                t2_magic: lv.level("magic_angle_t2_magic")?,
-                collagen_fraction: lv.level("magic_angle_collagen_fraction")?,
-                tissue_class: Some(Meta::Str(lv.tissue_class()?)),
-            };
-            _ = magic::magic_angle(&o, sub, buf)?;
-        }
-        Stage::B1 => {
-            let s = (lv.level("b1_strength")? * sub.theta * lv.b1_scale()?) as f32;
-            let (alpha, den) = (B1_ALPHA as f32, B1_ALPHA.sin() as f32);
-            level::bias_gain(sub, buf, "rand", |cx, cy| {
-                (alpha * (1.0 + s * (cx * cy)).clamp(0.3, 1.7)).sin() / den
-            })?;
-        }
-        Stage::B0 => {
-            let o = field_maps::B0 {
-                strength: None,
-                max_strength: lv.level("b0_strength")? * lv.field_scale()?,
-            };
-            _ = field_maps::b0(&o, sub, buf)?;
-        }
-        Stage::ChemicalShift => {
-            let w = sub.shape[3] as f64;
-            let own = lv.level("chemical_shift_hz")? * w * lv.level("b0_dwell_time")?;
-            let o = chemical::ChemicalShift {
-                max_shift_pixels: lv.chemical_px(own)?,
-                shift_pixels: None,
-                b0_T: None,
-                bw_per_pixel_hz: None,
-                sigma_cs_ppm: chemical::SIGMA_CS_PPM,
-                fat_fraction: lv.fat_fraction()?.unwrap_or(chemical::FAT_FRACTION),
-            };
-            _ = chemical::chemical_shift(&o, sub, buf)?;
-        }
-        Stage::EddyCurrent => {
-            let o = phase::Eddy {
-                linear_phase_scale: lv.level("eddy_strength")?,
-                strength: None,
-            };
-            _ = phase::eddy(&o, sub, buf)?;
-        }
-        Stage::Motion
-        | Stage::Gibbs
-        | Stage::SpikeNoise
-        | Stage::RfZipper
-        | Stage::Noise
-        | Stage::Undersampling
-        | Stage::RfCrosstalk => {
-            return Err(Error::Value(format!("{} is a planned step", stage.name())));
-        }
-    }
-    Ok(())
+    run_step(sub, step(sub, lv, stage, n_noise)?, buf)
 }

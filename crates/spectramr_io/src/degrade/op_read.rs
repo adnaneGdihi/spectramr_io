@@ -36,7 +36,7 @@ pub(super) fn debug(v: &Meta) -> String {
 /// The retired `Opt::py_repr`, for messages that quote the owner's `repr`. Not
 /// `transforms/project/checks::repr`: a list prints as a tuple, an integral float as `{:.1}` (so
 /// `1e20` is not `1e+20`) and a 1-tuple has no trailing comma, and the texts pinned on it keep that.
-pub(super) fn retired_repr(v: &Meta) -> String {
+pub(crate) fn retired_repr(v: &Meta) -> String {
     match v {
         Meta::List(l) | Meta::Tuple(l) => {
             let items: Vec<String> = l.iter().map(retired_repr).collect();

@@ -1,8 +1,8 @@
 // Per-line pose plans on device batches (cuda/kpose.rs, degrade/poses.rs): a pose is rendered
 // from the image (pz_render), transformed, and its lines gathered into the k-space (pz_gather).
 // Every grid and tap is the host's float32 expression in its order (no contraction), so a pose
-// is bitwise the host's. tab: lines[h], bx[w], by[h], then env[h w] (pulse) or fy[h], fx[w],
-// region[B][6] (region).
+// is bitwise the host's. tab: lines[h], bx[w], by[h], then env[h w] (pulse), fy[h], fx[w],
+// region[B][6] (region) or cy[h], cx[w], eps[poses][B][2] (drift).
 
 // torch's 3-D source index (`source_scalar`, align_corners true): border clamp with std::min/max
 // (a NaN clamps to n - 1), then -100 for a non-finite or out-of-int value.
@@ -74,7 +74,7 @@ __device__ __forceinline__ float pz_term(u32 n, float f, float centre, float sem
 }
 
 // Pose `a` of every plane of x into dst: mode 0 pulse (a: the pose's amplitude), 1 scale (a: f,
-// ap_pe), 2 region (a: peak; vy, vx).
+// ap_pe), 2 region (a: peak; vy, vx), 3 drift (ap_pe: the pose; zeros padding).
 extern "C" __global__ void pz_render(const float2* x, float2* dst, const float* tab, u32 c,
                                      u32 h, u32 w, u64 total, u32 mode, float a, u32 ap_pe,
                                      float vy, float vx) {
@@ -97,6 +97,13 @@ extern "C" __global__ void pz_render(const float2* x, float2* dst, const float* 
         u32 n = ap_pe ? h : w, at = ap_pe ? yy : xx;
         float d = __fmul_rn(__fsub_rn((float)at, (float)(n / 2)), a);
         if (ap_pe) dy = d; else dx = d;
+    } else if (mode == 3) {
+        const float* cy = by + h;
+        const float* cx = cy + h;
+        u64 nb = total / (hw * c);
+        const float* e = cx + w + 2 * ((u64)ap_pe * nb + plane / c);
+        dy = __fmul_rn(e[0], cy[yy]);
+        dx = __fmul_rn(e[1], cx[xx]);
     } else {
         const float* fy = by + h;
         const float* fx = fy + h;

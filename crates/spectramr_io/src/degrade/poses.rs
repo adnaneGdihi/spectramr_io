@@ -1,5 +1,6 @@
 //! Per-line pose plans: an op whose phase-encode lines see different renderings of the image
-//! (`pulsatile_motion`, `respiratory_motion`, `local_intermittent_motion`) states which pose each
+//! (`pulsatile_motion`, `respiratory_motion`, `local_intermittent_motion`,
+//! `gradient_scaling_drift`) states which pose each
 //! line comes from and how a pose is rendered ([`Render`]); the host ([`run`], through
 //! [`pose_lines_by`]) and the device stage (`backend::cuda::degrade::kpose`) apply that plan. A
 //! pose's grid is a float32 expression of the plan, evaluated in the same order on both, so the
@@ -31,6 +32,13 @@ pub(crate) enum Render {
         peak: f32,
         vy: f32,
         vx: f32,
+    },
+    /// `gradient_scaling_drift`: state `p` of sample `s` displaced by
+    /// `(eps[p][s][0] cy[y], eps[p][s][1] cx[x])`, zeros padding.
+    Drift {
+        eps: Vec<Vec<[f32; 2]>>,
+        cy: Vec<f32>,
+        cx: Vec<f32>,
     },
 }
 
@@ -129,6 +137,11 @@ fn render(
                 region_disp(r, (*peak, *vy, *vx), ty[i / w], tx[i % w])
             });
             warp_slab(&g, [c, h, w], src, dst, Padding::Border, ctx.threads)?;
+        }
+        Render::Drift { eps, cy, cx } => {
+            let [ey, ex] = eps[p][s];
+            let g = slab_grid(h, w, |i| (ey * cy[i / w], ex * cx[i % w]));
+            warp_slab(&g, [c, h, w], src, dst, Padding::Zeros, ctx.threads)?;
         }
     }
     Ok(true)
