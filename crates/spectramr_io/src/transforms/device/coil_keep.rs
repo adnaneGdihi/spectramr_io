@@ -201,6 +201,8 @@ pub fn describe(call: &Call) -> Result<Plan> {
         .filter(|_| s.full_reference)
     {
         plan.reads.push("target".into());
+        plan.like
+            .push(super::like(FULL_COIL_REFERENCE_KEY, "target", ""));
         plan.outputs.push(Output {
             key: FULL_COIL_REFERENCE_KEY.into(),
             shape: t.shape.clone(),

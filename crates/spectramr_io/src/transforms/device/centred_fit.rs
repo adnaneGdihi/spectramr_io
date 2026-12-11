@@ -65,6 +65,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     Ok(Plan {
         host: Vec::new(),
         drops: Vec::new(),
+        like: Vec::new(),
         reads: vec![f.key.clone()],
         outputs: vec![Output {
             key: f.key.clone(),

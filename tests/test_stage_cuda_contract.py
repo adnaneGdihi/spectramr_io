@@ -3,8 +3,8 @@ dtypes and shapes that the host stage plus `spectramr_io`'s collate gives for th
 
 The device batch is built from the host collate of the input subjects: an image is the
 collate's dict with `data` on the device. On the way out an image dict must match field by field
-(`data` and `affine` in shape and dtype, the rest in value); an image the stage creates may come
-back as its bare tensor. Any other entry (a tensor, a list of tuples, `file_id`'s list) must match
+(`data` and `affine` in shape and dtype, the rest in value), an image the stage creates
+included. Any other entry (a tensor, a list of tuples, `file_id`'s list) must match
 in container and value. A Subject stage without a case here fails `test_every_subject_stage_has_a_case`.
 """
 
@@ -229,12 +229,13 @@ def test_the_device_batch_is_the_host_collated_batch(name) -> None:
     assert set(dev) == set(want), (sorted(dev), sorted(want))
     for key, w in want.items():
         d = dev[key]
-        if isinstance(w, dict) and "data" in w and isinstance(d, dict):
+        if isinstance(w, dict) and "data" in w:
+            assert isinstance(d, dict), (key, type(d))
             assert set(d) == set(w), (key, sorted(d), sorted(w))
             for field, wf in w.items():
                 _same(f"{key}.{field}", d[field], wf)
         else:
-            _same(key, d, w["data"] if isinstance(w, dict) and "data" in w else w)
+            _same(key, d, w)
 
 
 def _to_device(v):
@@ -257,3 +258,39 @@ def _same(key, d, w):
         assert (tuple(d.shape), d.dtype) == (tuple(w.shape), w.dtype), key
     else:
         assert type(d) is type(w) and d == w, (key, d, w)
+
+
+def test_merge_outputs_is_the_one_builder_of_image_dicts() -> None:
+    """Plan.like picks the dict a new image copies; data, affine and dotted host fields go on top;
+    an affine for a key with no image and no like row makes a fresh dict."""
+    from spectramr_io import gpu_stage
+
+    aux = {"data": 0, "affine": 1, "type": ["label", "label"], "path": ["", ""]}
+    res = {"aux": aux}
+    out = {"input": "x", "input.affine": "eye", "aux": "y", "plain": "z", "alias": "w",
+           "keep": "v", "keep.affine": "a2"}  # fmt: skip
+    host = [("input.type", ("intensity",)), ("input.path", ("",)), ("n", (3,))]
+    like = [("alias", "aux", "intensity"), ("keep", "aux", ""), ("ghost", "absent", "label")]
+    gpu_stage._merge_outputs(res, {"aux": aux}, out, host, like, 2)
+    assert res["input"] == {"data": "x", "affine": "eye", "type": ["intensity"], "path": [""]}
+    assert res["aux"] == {**aux, "data": "y"}
+    assert res["alias"] == {**aux, "data": "w", "type": ["intensity", "intensity"]}
+    assert res["keep"] == {**aux, "data": "v", "affine": "a2"}
+    assert "ghost" not in res
+    assert (res["plain"], res["n"]) == ("z", [3])
+
+
+@GPU
+def test_an_array_list_option_reaches_the_stage_as_its_tensors() -> None:
+    """A spec's `ArrayList` option (BundleMultiEcho's read echoes) is split off as a resource,
+    not refused as a value with no plane form."""
+    from spectramr_io import gpu_stage
+
+    if "BundleMultiEcho" not in gpu_stage.stage_ops():
+        pytest.skip("no CUDA BundleMultiEcho on this build")
+    e = [torch.arange(6, dtype=torch.int16).reshape(1, 2, 3), torch.ones((1, 2, 3), dtype=torch.float64)]
+    opts = {"echoes": e, "compute": "float32", "te_len": 2, "validate": True}
+    dev = gpu_stage.stage("BundleMultiEcho", {"aux": torch.zeros((2, 1, 1, 1, 1), device="cuda")}, opts)
+    assert dev["input"]["data"].shape == (2, 2, 3, 2, 1)
+    assert dev["input"]["data"][:, 0, :, :, 0].cpu().equal(torch.tensor([[0.0, 3], [1, 4], [2, 5]]).expand(2, 3, 2))
+    assert dev["n_echoes"].tolist() == [2, 2]

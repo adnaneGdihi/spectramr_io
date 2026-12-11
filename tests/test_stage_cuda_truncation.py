@@ -108,3 +108,41 @@ def test_errors_are_the_hosts() -> None:
     with pytest.raises(TypeError, match="not int16 \\('image'\\)"):
         gpu_stage.stage("KSpaceTruncation", {"image": x.to(torch.int16)},
                         {"size": [4, 4], "kspace_dataset": True}, image="image")  # fmt: skip
+
+
+def _collated(entries, kinds):
+    subs = []
+    for k in range(B):
+        f = {}
+        for n, v in entries.items():
+            cls = T.LabelMap if kinds.get(n) == "label" else T.ScalarImage
+            aff = torch.eye(4, dtype=torch.float64)
+            aff[:3, :3] *= torch.tensor([0.7, 1.3, 2.0], dtype=torch.float64)
+            aff[:3, 3] = torch.tensor([k, -2.5, 1.0 / 3.0], dtype=torch.float64)
+            f[n] = cls(tensor=v[k].clone(), affine=aff.numpy())
+        subs.append(T.Subject(**f, file_id=f"f{k}"))
+    return subs
+
+
+@GPU
+def test_affines_are_scaled_bitwise_and_label_maps_raise() -> None:
+    import numpy as np
+
+    opts = {"size": [7, 5], "kspace_dataset": True}
+    entries = {"kspace": _x((2, 15, 11, 1), torch.complex64), "image": _x((1, 15, 11, 1),
+               torch.float32, 2)}  # fmt: skip
+    subs = _collated(entries, {})
+    want = nat.plane_collate([_shell(opts)(s) for s in subs])
+    given = nat.plane_collate(subs)
+    batch = {k: ({**v, "data": v["data"].cuda()} if isinstance(v, dict) else v)
+             for k, v in given.items()}  # fmt: skip
+    got = gpu_stage.stage("KSpaceTruncation", batch, opts, image="kspace")
+    for key in entries:
+        a = got[key]["affine"]
+        a = a.cpu().numpy() if torch.is_tensor(a) else a
+        assert np.array_equal(a.view(np.int64), np.asarray(want[key]["affine"]).view(np.int64))
+    seg = _collated({"seg": _x((1, 15, 11, 1), torch.float32)}, {"seg": "label"})
+    batch = {k: ({**v, "data": v["data"].cuda()} if isinstance(v, dict) else v)
+             for k, v in nat.plane_collate(seg).items()}  # fmt: skip
+    with pytest.raises(ValueError, match="'seg' is a label map in the image domain"):
+        gpu_stage.stage("KSpaceTruncation", batch, opts, image="seg")

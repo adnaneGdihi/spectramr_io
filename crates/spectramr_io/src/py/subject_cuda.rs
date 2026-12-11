@@ -6,9 +6,11 @@
 use super::super::backend::cuda::subject::{self as cuda, Buffers};
 use super::super::core::dtype::DType;
 use super::super::core::meta::Meta;
-use super::super::sample::args::Res;
+use super::super::sample::args::{Res, Ty};
 use super::super::transforms::device::{self, Call, TensorDesc};
+use super::super::transforms::stage_kinds;
 use super::classes::core_handles::handle_of;
+use super::classes::lift_entries::borrow_tensor;
 use super::classes::meta_py::{As, meta_out};
 use super::classes::stage_args::{given_of, meta_pair};
 use super::plane::err;
@@ -37,13 +39,32 @@ fn entries(v: &[Bound<'_, PyDict>]) -> PyResult<Entries> {
     v.iter().map(given_of).collect()
 }
 
-/// Each item's options, with its core handles split off as resources (`Args::with_resources`).
-fn split(v: &[Bound<'_, PyDict>]) -> PyResult<(Entries, Resources)> {
+/// Each item's options, with its core handles and the tensor lists its spec types `ArrayList`
+/// (a shell's read echoes) split off as resources (`Args::with_resources`). The lists are copied
+/// to owned host arrays: the plan packs their bytes into its upload.
+fn split(name: &str, v: &[Bound<'_, PyDict>]) -> PyResult<(Entries, Resources)> {
+    let spec = stage_kinds::row(name).map(|r| r.build.spec);
+    let listed = |k: &str| {
+        spec.is_some_and(|s| {
+            s.options
+                .iter()
+                .any(|o| o.name == k && matches!(o.ty, Ty::ArrayList))
+        })
+    };
     let (mut items, mut res) = (Vec::new(), Vec::new());
     for d in v {
         let (mut given, mut held) = (Vec::new(), Vec::new());
         for (k, val) in d.iter() {
             let k = k.extract::<String>()?;
+            if listed(&k) && !val.is_none() {
+                let mut keep = Vec::new();
+                let mut out = Vec::new();
+                for (i, t) in val.try_iter()?.enumerate() {
+                    out.push(borrow_tensor(&t?, &format!("{k}[{i}]"), &mut keep)?.into_owned());
+                }
+                held.push((k, Res::ArrayList(out)));
+                continue;
+            }
             match handle_of(&k, &val) {
                 Ok(Some(h)) => held.push((k, Res::Core(h))),
                 Ok(None) => {}
@@ -98,8 +119,9 @@ fn gpu_stage_plan<'py>(
     usize,
     Vec<(String, Vec<Bound<'py, PyAny>>)>,
     Vec<String>,
+    Vec<(String, String, String)>,
 )> {
-    let (inputs, (items, res), meta) = (descs(inputs)?, split(&items)?, entries(&meta)?);
+    let (inputs, (items, res), meta) = (descs(inputs)?, split(name, &items)?, entries(&meta)?);
     let call = Call {
         name,
         inputs: &inputs,
@@ -123,7 +145,7 @@ fn gpu_stage_plan<'py>(
             Ok((k.clone(), vals.collect::<PyResult<Vec<_>>>()?))
         })
         .collect::<PyResult<Vec<_>>>()?;
-    Ok((p.reads, outs, p.status, bytes, host, p.drops))
+    Ok((p.reads, outs, p.status, bytes, host, p.drops, p.like))
 }
 
 /// Stage `name` on the batch: the read tensors at `in_ptrs`, the planned outputs at `out_ptrs`,
@@ -148,7 +170,7 @@ fn gpu_stage_apply(
     seeds: Option<Vec<u64>>,
     record: (u64, i32, i32),
 ) -> PyResult<()> {
-    let (inputs, (items, res), meta) = (descs(inputs)?, split(&items)?, entries(&meta)?);
+    let (inputs, (items, res), meta) = (descs(inputs)?, split(name, &items)?, entries(&meta)?);
     py.detach(|| {
         let call = Call {
             name,
