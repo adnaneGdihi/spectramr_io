@@ -19,17 +19,17 @@
 //! Equivalence: allclose (FFTs, SLEEF against glibc `cos`/`sin` in the ramp);
 //! `noise_power` bitwise. Peak memory: the six repetitions' slices.
 
-use super::super::core::error::{Error, Result};
-use super::super::sample::precision::PrecisionPlan;
-use super::super::sample::{Array, Entry as Slot, Meta, Subject};
-use super::family::{Family, Key};
-use super::index::Entry;
-use super::item::Item;
-use super::m4raw_draw::drawn_pair;
-use super::m4raw_triplet::{held_slice, private_kspace};
-use super::options::Options;
-use super::specs_m4raw::{REP_INPUTS, REP_SHIFTS, REP_TARGETS, SIGMA_ROOT};
-use super::steps::stamp;
+use super::super::super::core::error::{Error, Result};
+use super::super::super::sample::precision::PrecisionPlan;
+use super::super::super::sample::{Array, Entry as Slot, Meta, Subject};
+use super::super::family::{Family, Key};
+use super::super::index::Entry;
+use super::super::item::Item;
+use super::super::options::Options;
+use super::super::specs_m4raw::{REP_INPUTS, REP_SHIFTS, REP_TARGETS, SIGMA_ROOT};
+use super::super::steps::stamp;
+use super::contrasts::{held_slice, private_kspace};
+use super::draw::drawn_pair;
 use std::path::Path;
 
 pub const OP_PAIR: &str = "m4raw_rep_triplet.pair";

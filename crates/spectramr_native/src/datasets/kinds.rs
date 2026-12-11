@@ -86,10 +86,14 @@ const REPETITIONS: &[(&str, bool)] = &[
 pub static M4RAW_GROUP: By = By {
     option: "group",
     members: &[
-        member("repetitions", build::<super::m4raw::M4Raw>, REPETITIONS),
+        member(
+            "repetitions",
+            build::<super::m4raw_group::repetitions::M4Raw>,
+            REPETITIONS,
+        ),
         Member {
             value: "contrasts",
-            build: build::<super::m4raw_triplet::Triplet>,
+            build: build::<super::m4raw_group::contrasts::Triplet>,
             options: &[
                 ("views", true),
                 ("contrast_ids", false),
@@ -99,10 +103,14 @@ pub static M4RAW_GROUP: By = By {
         },
         Member {
             value: "repetitions_x_contrasts",
-            build: build::<super::m4raw_rep_triplet::RepTriplet>,
+            build: build::<super::m4raw_group::rep_contrasts::RepTriplet>,
             options: &[("pairs", true), ("precision", true), ("compute", true)],
         },
-        member("merged", build::<super::kspace_volume::KspaceVolume>, PC),
+        member(
+            "merged",
+            build::<super::m4raw_group::merged::KspaceVolume>,
+            PC,
+        ),
     ],
 };
 

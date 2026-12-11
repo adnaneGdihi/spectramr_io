@@ -1,4 +1,4 @@
-//! A repetition group's files read straight into its group stack (`m4raw_serve`), so the
+//! A repetition group's files read straight into its group stack (`serve`), so the
 //! stack costs what reading the files did and no copy. Each loaded file's `kspace` (the entry's
 //! slice) is decoded into its row block of one array sized for every link of the side, when the
 //! file is C-ordered complex that the precision plan holds as read. Any other file is read and held
@@ -7,15 +7,15 @@
 //!
 //! Peak memory: the side's stack at its link count, plus a file read apart.
 
-use super::super::core::dtype::DType;
-use super::super::core::error::{Error, Result};
-use super::super::core::hdf5_source::Hdf5Source;
-use super::super::core::reader::{Order, Reader};
-use super::super::sample::precision::PrecisionPlan;
-use super::super::sample::{Array, Meta};
-use super::index::Entry;
-use super::m4raw::{M4Raw, read_rep, skip};
-use super::steps::{Linked, Missing, read_links, selector};
+use super::super::super::core::dtype::DType;
+use super::super::super::core::error::{Error, Result};
+use super::super::super::core::hdf5_source::Hdf5Source;
+use super::super::super::core::reader::{Order, Reader};
+use super::super::super::sample::precision::PrecisionPlan;
+use super::super::super::sample::{Array, Meta};
+use super::super::index::Entry;
+use super::super::steps::{Linked, Missing, read_links, selector};
+use super::repetitions::{M4Raw, read_rep, skip};
 use std::path::Path;
 
 /// A loaded file's shape and dtype as held (a slice entry's with its leading 1).

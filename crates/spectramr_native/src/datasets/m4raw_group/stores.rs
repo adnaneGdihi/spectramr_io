@@ -10,9 +10,9 @@
 //! - The published `noise_covariance` (`_scan_covariance` from the store): the entry stamp
 //!   `(C, C, 2)` float32 re/im, served as the owner's `(C, C)` complex64 tensor, bitwise.
 
-use super::super::core::error::{Error, Result};
-use super::super::sample::{Array, Entry as Slot, Meta};
-use super::index::Entry;
+use super::super::super::core::error::{Error, Result};
+use super::super::super::sample::{Array, Entry as Slot, Meta};
+use super::super::index::Entry;
 use num_complex::Complex;
 
 pub const SHIFTS: &str = "nex_shifts";

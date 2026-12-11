@@ -2,13 +2,13 @@
 //! when it is off, and served last. The served tensor is checked against the owner in
 //! `tests/unit/data/plane/datasets/test_vendor_tagged.py`.
 
-use super::super::core::error::Error;
-use super::super::sample::{Array, Meta, Subject};
-use super::family::{self, Family};
-use super::index::Entry;
-use super::item::Item;
-use super::m4raw_vendor::last;
-use super::steps::image_slot;
+use super::super::super::core::error::Error;
+use super::super::super::sample::{Array, Meta, Subject};
+use super::super::family::{self, Family};
+use super::super::index::Entry;
+use super::super::item::Item;
+use super::super::steps::image_slot;
+use super::vendor::last;
 
 fn m4raw(vendor_ids: Option<bool>) -> Box<dyn Family> {
     let s = |v: &str| Meta::Str(v.into());

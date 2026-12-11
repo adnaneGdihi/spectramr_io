@@ -4,9 +4,9 @@
 //! contrast's repetitions as `source` and the target contrast's as `target`.
 //!
 //! The family reads; the heads compute (`specs_m4raw_heads`). Each side, source first, is served
-//! as a private repetition group (`m4raw_serve`, prefixes `SIDES`) in load order, the input
+//! as a private repetition group (`serve`, prefixes `SIDES`) in load order, the input
 //! repetition 0. The family keeps the owner's skips and refusals in the owner's order: a side whose
-//! files all failed, the partial-load note, `m4raw_serve`'s, the dtype of the two sides, and under
+//! files all failed, the partial-load note, `serve`'s, the dtype of the two sides, and under
 //! `rss` a pair with a coil axis on one side only. A side's context is `idx=<i> <side>=<repetition
 //! group>`, without the slice.
 //!
@@ -18,20 +18,20 @@
 //! Equivalence: the heads' output is the family's before M8d-3, bitwise. Peak memory: both sides'
 //! stacks, and on a miss a slice entry's two windows under `estimate`.
 
-use super::super::core::error::{Error, Result};
-use super::super::kernels::math::Real;
-use super::super::sample::array::PlaneElem;
-use super::super::sample::{Entry as Slot, Meta, Subject};
-use super::index::Entry;
-use super::item::{Item, Link};
-use super::m4raw::M4Raw;
-use super::m4raw_draw::InputDraw;
-use super::m4raw_options::{Decision, Options as Target};
-use super::m4raw_serve::{Side, partial_load, serve, undrawn};
-use super::m4raw_stack::{Read, links};
-use super::options::Options as Opts;
-use super::specs_m4raw::{PAIR_COMBINE, SIDES};
-use super::steps::{by_complex, stamp};
+use super::super::super::core::error::{Error, Result};
+use super::super::super::kernels::math::Real;
+use super::super::super::sample::array::PlaneElem;
+use super::super::super::sample::{Entry as Slot, Meta, Subject};
+use super::super::index::Entry;
+use super::super::item::{Item, Link};
+use super::super::options::Options as Opts;
+use super::super::specs_m4raw::{PAIR_COMBINE, SIDES};
+use super::super::steps::{by_complex, stamp};
+use super::draw::InputDraw;
+use super::options::{Decision, Options as Target};
+use super::repetitions::M4Raw;
+use super::serve::{Side, partial_load, serve, undrawn};
+use super::stack::{Read, links};
 use num_complex::Complex;
 
 /// `source_layout` (and `stacked_combine` under `stacked`).

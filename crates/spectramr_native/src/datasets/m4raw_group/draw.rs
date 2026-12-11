@@ -10,12 +10,12 @@
 //! over the `n` loaded repetitions, or over the `n(n-1)` ordered pairs `(k, j != k)` numbered as
 //! `ordered_pair_from_code`. Fewer than two loaded repetitions serve repetition 0 undrawn.
 
-use super::super::core::error::{Error, Result};
-use super::super::rng::Stream;
-use super::super::rng::scope::{DrawKey, DrawScope};
-use super::family::Key;
-use super::m4raw_options::TargetMode;
-use super::options::Options as Opts;
+use super::super::super::core::error::{Error, Result};
+use super::super::super::rng::Stream;
+use super::super::super::rng::scope::{DrawKey, DrawScope};
+use super::super::family::Key;
+use super::super::options::Options as Opts;
+use super::options::TargetMode;
 
 /// The input draw of an M4Raw family: none (`first`), or random with the `pair_seed` root.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

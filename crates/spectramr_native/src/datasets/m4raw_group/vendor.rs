@@ -4,11 +4,11 @@
 //! the routes insert themselves. An entry without one raises the owner's `KeyError` text at index
 //! build, not at the item; a stamp with the option off raises, so a vendor is never served unstated.
 
-use super::super::core::error::{Error, Result};
-use super::super::sample::Meta;
-use super::index::Entry;
-use super::item::Item;
-use super::options::Options;
+use super::super::super::core::error::{Error, Result};
+use super::super::super::sample::Meta;
+use super::super::index::Entry;
+use super::super::item::Item;
+use super::super::options::Options;
 
 const STAMP: &str = "vendor_id";
 

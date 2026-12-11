@@ -15,17 +15,17 @@
 //! Peak memory: the three series' k-space slices (all read before any is served, so a read error
 //! raises before any work).
 
-use super::super::core::error::{Error, Result};
-use super::super::sample::precision::PrecisionPlan;
-use super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
-use super::family::{Family, Key};
-use super::held::held_kspace;
-use super::index::Entry;
-use super::item::Item;
-use super::m4raw_draw::drawn_pair;
-use super::options::Options;
-use super::specs_m4raw::{CONTRASTS, NEX_ROOT, SIGMA_ROOT, VIEW_PAIR};
-use super::steps::{insert_before, read, stamp};
+use super::super::super::core::error::{Error, Result};
+use super::super::super::sample::precision::PrecisionPlan;
+use super::super::super::sample::{Array, Domain, Entry as Slot, Image, Kind, Meta, Subject};
+use super::super::family::{Family, Key};
+use super::super::held::held_kspace;
+use super::super::index::Entry;
+use super::super::item::Item;
+use super::super::options::Options;
+use super::super::specs_m4raw::{CONTRASTS, NEX_ROOT, SIGMA_ROOT, VIEW_PAIR};
+use super::super::steps::{insert_before, read, stamp};
+use super::draw::drawn_pair;
 
 /// `ContrastiveViews`: none, the validation rotation, or a draw per item; the series' ids.
 #[derive(Clone, Debug, PartialEq, Eq)]

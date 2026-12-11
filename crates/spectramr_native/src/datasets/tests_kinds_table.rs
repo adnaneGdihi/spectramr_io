@@ -77,12 +77,12 @@ static TWO_SAME: By = By {
     members: &[
         Member {
             value: "a",
-            build: build::<super::kspace_volume::KspaceVolume>,
+            build: build::<super::m4raw_group::merged::KspaceVolume>,
             options: PC,
         },
         Member {
             value: "a",
-            build: build::<super::kspace_volume::KspaceVolume>,
+            build: build::<super::m4raw_group::merged::KspaceVolume>,
             options: PC,
         },
     ],
@@ -91,7 +91,7 @@ static ONE: By = By {
     option: "layout",
     members: &[Member {
         value: "a",
-        build: build::<super::kspace_volume::KspaceVolume>,
+        build: build::<super::m4raw_group::merged::KspaceVolume>,
         options: PC,
     }],
 };
@@ -99,7 +99,7 @@ static READS_UNDECLARED: By = By {
     option: "layout",
     members: &[Member {
         value: "a",
-        build: build::<super::kspace_volume::KspaceVolume>,
+        build: build::<super::m4raw_group::merged::KspaceVolume>,
         options: &[("nope", false), ("precision", true), ("compute", true)],
     }],
 };
@@ -107,7 +107,7 @@ static OPTIONAL_PRECISION: By = By {
     option: "layout",
     members: &[Member {
         value: "a",
-        build: build::<super::kspace_volume::KspaceVolume>,
+        build: build::<super::m4raw_group::merged::KspaceVolume>,
         options: &[("precision", false), ("compute", true), ("orphan", false)],
     }],
 };
