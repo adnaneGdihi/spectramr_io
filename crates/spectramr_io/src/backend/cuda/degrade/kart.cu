@@ -73,8 +73,8 @@ extern "C" __global__ void ka_parts(float2* y, const float* v, u32 h, u32 w, u64
     for (int k = 0; k < 2; ++k) {
         float a = r[k];
         if (mode == 0) {
-            float lo = (isnan(a) || isnan(-l)) ? NAN : fmaxf(a, -l);
-            r[k] = (isnan(lo) || isnan(l)) ? NAN : fminf(lo, l);
+            float lo = (isnan(a) || isnan(-l)) ? F32_NAN : fmaxf(a, -l);
+            r[k] = (isnan(lo) || isnan(l)) ? F32_NAN : fminf(lo, l);
         } else {
             r[k] = __fmul_rn(rintf(__fdiv_rn(a, l)), l);
         }

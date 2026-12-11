@@ -85,7 +85,7 @@ def test_a_host_tensor_is_refused() -> None:
 def test_an_op_without_a_device_stage_is_refused() -> None:
     x = torch.zeros(1, 2, 8, 8, dtype=torch.complex64, device="cuda")
     with pytest.raises(NotImplementedError, match="no CUDA stage"):
-        gpu.degrade(REG, "spike", x, 0.5, SEED)
+        gpu.degrade(REG, "metal_artifact", x, 0.5, SEED)
 
 
 @GPU

@@ -67,7 +67,7 @@ impl Phase {
     }
 
     /// The `lines x w` table the host multiplies by.
-    fn table(&self, h: usize, w: usize, threads: usize) -> Result<Vec<C32>> {
+    pub(crate) fn table(&self, h: usize, w: usize, threads: usize) -> Result<Vec<C32>> {
         let fx = centred_freqs(w);
         match self {
             Phase::Shift(d) => ramp(d.len(), w, |l, x| C * fx[x] * d[l], threads),

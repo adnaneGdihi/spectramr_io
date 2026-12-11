@@ -150,3 +150,34 @@ def test_core_ops_are_listed() -> None:
     names = set(gpu.ops())
     for pair in [(CORE, "kspace_undersample"), (CORE, "gaussian_noise"), (REG, "vd_undersamp")]:
         assert pair in names
+
+
+TWIN = "twin_native"
+CHAINS = [
+    ["motion"], ["gibbs"], ["spike_noise"], ["rf_zipper"], ["noise"], ["undersampling"],
+    ["rf_crosstalk"], ["spike_noise", "rf_zipper", "noise"],
+    ["motion", "gibbs", "noise", "undersampling", "rf_crosstalk"],
+]  # fmt: skip
+
+
+@GPU
+@pytest.mark.parametrize("dtype", ["complex64", "float32"])
+@pytest.mark.parametrize("theta", [0.0, 0.7])
+@pytest.mark.parametrize("stages", CHAINS, ids=lambda s: "+".join(s))
+def test_twin_chain_matches_host(stages, theta, dtype) -> None:
+    x = _x((2, 3, 40, 36), dtype)
+    ref = np.empty_like(x)
+    nat.degrade_into(TWIN, stages[0], x, ref, theta, SEED, chain=stages[1:] or None)
+    got = gpu.degrade(TWIN, stages[0], torch.from_numpy(x).cuda(), theta, SEED, chain=stages[1:])
+    got = got.cpu().numpy()
+    scale = float(np.abs(ref).max())
+    err = float(np.abs(got - ref).max())
+    print(f"twin {stages} th={theta} {dtype}: max abs {err:.3e} rel {err / scale:.3e}")
+    assert err <= 5e-5 * scale
+
+
+@GPU
+def test_a_twin_field_stage_is_refused_before_any_launch() -> None:
+    x = torch.zeros(1, 2, 16, 16, dtype=torch.complex64, device="cuda")
+    with pytest.raises(NotImplementedError, match="no CUDA stage"):
+        gpu.degrade(TWIN, "noise", x, 0.5, SEED, chain=["b0"])

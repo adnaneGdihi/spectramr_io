@@ -36,6 +36,7 @@ use super::super::kernels::math::axis::linspace_f32;
 use super::draws::Kind;
 use super::kspace::{Mul, Per, centred_freqs, fft2c, ramp, scale};
 use super::op_read::endpoint_override;
+use super::poses::{Poses, Render};
 use super::{Applied, C32, Ctx};
 
 super::op::opts!(Complex RigidMotion = "rigid_motion" by rigid {
@@ -250,7 +251,7 @@ pub(crate) fn rigid_scaled(
     Ok(Applied::Done)
 }
 
-fn pulsatile(o: &Pulsatile, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(crate) fn pulsatile_plan(o: &Pulsatile, ctx: &Ctx) -> Result<Option<Poses>> {
     let amp_px = o.max_amplitude_px;
     let (f, tr) = (o.base_freq_hz, o.tr_s);
     let bins = o.n_phase_bins;
@@ -262,7 +263,7 @@ fn pulsatile(o: &Pulsatile, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let nb = bins as usize;
     let u = ctx.draw("rand", Kind::Uniform, 1, 1)?;
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Done);
+        return Ok(None);
     }
     let [_, _, h, w] = ctx.shape;
     let two_pi = std::f64::consts::TAU as f32;
@@ -285,24 +286,15 @@ fn pulsatile(o: &Pulsatile, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         })
         .collect();
     let amp = (ctx.theta * amp_px * 2.0 / (h.max(w).saturating_sub(1).max(1)) as f64) as f32;
-    pose_lines(
-        ctx,
-        buf,
-        &lines,
-        |_, p| {
-            let a = amp * ((p as f32 + 0.5) * width).sin();
-            let mut g = Vec::with_capacity(2 * h * w);
-            for (i, &y) in ys.iter().enumerate() {
-                for (j, &x) in xs.iter().enumerate() {
-                    let disp = a * env[i * w + j];
-                    g.extend([x + disp * x, y + disp * y]);
-                }
-            }
-            g
-        },
-        Padding::Border,
-        true,
-    )?;
-    fft2c(buf, (h, w, 1), Dir::Inverse, ctx.threads)?;
-    Ok(Applied::Done)
+    let used = lines.iter().max().map_or(0, |&p| p + 1);
+    let amp = (0..used)
+        .map(|p| amp * ((p as f32 + 0.5) * width).sin())
+        .collect();
+    Ok(Some(Poses {
+        lines: Some(lines),
+        render: Render::Pulse { env, amp },
+        phase: None,
+    }))
 }
+
+super::poses::host!(pulsatile(Pulsatile) = pulsatile_plan);

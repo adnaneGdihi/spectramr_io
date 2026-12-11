@@ -19,6 +19,7 @@ mod dev;
 mod kart;
 mod knoise;
 mod kplan;
+mod kpose;
 mod krf;
 mod levels;
 mod noise;
@@ -45,7 +46,8 @@ static MODULE: Module = Module {
         include_str!("cs.cu"),
         include_str!("kplan.cu"),
         include_str!("noise.cu"),
-        include_str!("kart.cu")
+        include_str!("kart.cu"),
+        include_str!("kpose.cu")
     ),
     kernels: &[
         "st_lift",
@@ -97,6 +99,8 @@ static MODULE: Module = Module {
         "ka_select",
         "ka_knoise",
         "ka_res_sigma",
+        "pz_render",
+        "pz_gather",
     ],
 };
 
@@ -137,7 +141,7 @@ fn no_extra(_: &Call, _: &[(String, Meta)], _: &Launch, _: i32) -> Result<usize>
 }
 
 /// The registry ops the device stage runs.
-const OPS: [(&str, Run, Extra); 31] = [
+const OPS: [(&str, Run, Extra); 34] = [
     ("rigid_motion", ops::rigid, ops::rigid_extra),
     ("correlated_coil_noise", ops::corr, no_extra),
     ("gibbs", ops::gibbs, no_extra),
@@ -169,6 +173,13 @@ const OPS: [(&str, Run, Extra); 31] = [
     ("coil_dropout", kart::dropout, no_extra),
     ("antialias_rolloff", knoise::antialias, no_extra),
     ("resolution_snr", knoise::resolution, no_extra),
+    ("pulsatile_motion", kpose::pulsatile, kpose::extra),
+    ("respiratory_motion", kpose::respiratory, kpose::extra),
+    (
+        "local_intermittent_motion",
+        kpose::local_intermittent,
+        kpose::extra,
+    ),
 ];
 
 /// The core-library ops the device stage runs.

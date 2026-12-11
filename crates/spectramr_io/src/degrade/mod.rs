@@ -50,6 +50,7 @@ pub(crate) mod op;
 mod op_macros;
 mod op_read;
 pub(crate) mod phase;
+pub(crate) mod poses;
 pub(crate) mod receive;
 pub(crate) mod regional;
 pub(crate) mod respiratory;

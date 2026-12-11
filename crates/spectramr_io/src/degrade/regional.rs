@@ -17,13 +17,9 @@
 //! and one grid (`3 H W`, built per sample when it is rendered).
 
 use super::super::core::error::{Error, Result};
-use super::super::kernels::fft::Dir;
-use super::super::kernels::interp::grid_sample::Padding;
 use super::draws::{Kind, call_uniform_f64};
 use super::inputs::voxel_mm;
-use super::kspace::{centred_freqs, fft2c};
-use super::slab::{slab_grid, warp_slab};
-use super::warp::pose_lines_by;
+use super::poses::{Poses, Render};
 use super::{Applied, C32, Ctx};
 
 const AXIS: &str = "local_intermittent_motion";
@@ -34,11 +30,11 @@ super::op::numbers!(Complex LocalIntermittent = "local_intermittent_motion" by l
     tr_s = 0.5,
 });
 
-/// `((2 f_i - centre) / semi)²` along one axis of `n` from the draws `u_centre`, `u_semi`; an
-/// axis of one pixel does not bound the region.
-fn axis_term(n: usize, u_centre: f32, u_semi: f32) -> Vec<f32> {
+/// One axis's region `(centre, semi)` from the draws `u_centre`, `u_semi` (an axis of one pixel
+/// does not bound the region: `poses::region_term` is 0 there).
+fn axis_region(n: usize, u_centre: f32, u_semi: f32) -> (f32, f32) {
     if n == 1 {
-        return vec![0.0];
+        return (0.0, 1.0);
     }
     let q = n / 4;
     let idx = (u_centre * (n - 2 * q) as f32)
@@ -46,17 +42,10 @@ fn axis_term(n: usize, u_centre: f32, u_semi: f32) -> Vec<f32> {
         .min((n - q - 1) as f32)
         + q as f32;
     let centre = (idx - (n / 2) as f32) * 2.0 / n as f32;
-    let semi = u_semi * 0.2f32 + 0.2f32;
-    centred_freqs(n)
-        .iter()
-        .map(|&f| {
-            let t = (f * 2.0 - centre) / semi;
-            t * t
-        })
-        .collect()
+    (centre, u_semi * 0.2f32 + 0.2f32)
 }
 
-fn local_intermittent(o: &LocalIntermittent, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(crate) fn local_intermittent_plan(o: &LocalIntermittent, ctx: &Ctx) -> Result<Option<Poses>> {
     let (peak_mm, frac, tr) = (o.peak_mm, o.max_block_fraction, o.tr_s);
     if peak_mm.is_nan() || peak_mm < 0.0 {
         return Err(Error::Value(format!(
@@ -73,14 +62,14 @@ fn local_intermittent(o: &LocalIntermittent, ctx: &Ctx, buf: &mut [C32]) -> Resu
     }
     let vox = voxel_mm(ctx, AXIS)?;
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Done);
+        return Ok(None);
     }
-    let [b, c, h, w] = ctx.shape;
+    let [b, _, h, w] = ctx.shape;
     let n_block = (ctx.theta * frac * h as f64).round_ties_even() as usize;
     let v = call_uniform_f64(ctx.draws, ctx.stream, "block", 0)?;
     let start = (v * (h - n_block) as f64).floor() as usize;
     if n_block == 0 {
-        return Ok(Applied::Done);
+        return Ok(None);
     }
     let u = ctx.draw("rand", Kind::Uniform, b, 8)?;
     let (vy, vx) = (vox[1] as f32, vox[2] as f32);
@@ -88,25 +77,23 @@ fn local_intermittent(o: &LocalIntermittent, ctx: &Ctx, buf: &mut [C32]) -> Resu
     let lines: Vec<usize> = (0..h)
         .map(|ky| usize::from(ky >= start && ky < start + n_block))
         .collect();
-    // Each sample's grid is built when its moved pose is rendered.
-    pose_lines_by(ctx, buf, &lines, |s, p, src, dst| {
-        if p == 0 {
-            return Ok(false);
-        }
-        let r = u.sample(s)?;
-        let (ty, tx) = (axis_term(h, r[1], r[4]), axis_term(w, r[2], r[5]));
+    let mut region = Vec::with_capacity(b);
+    for smp in 0..b {
+        let r = u.sample(smp)?;
+        let ((cy, sy), (cx, sx)) = (axis_region(h, r[1], r[4]), axis_region(w, r[2], r[5]));
         let phi = r[6] * std::f64::consts::TAU as f32;
-        let (sn, cs) = (phi.sin(), phi.cos());
-        let g = slab_grid(h, w, |i| {
-            let rho2 = (0.0 + ty[i / w]) + tx[i % w];
-            let one = 1.0 - rho2;
-            let bump = if one < 0.0 { 0.0 } else { one };
-            let m = bump * bump * peak;
-            (m * sn / vy, m * cs / vx)
-        });
-        warp_slab(&g, [c, h, w], src, dst, Padding::Border, ctx.threads)?;
-        Ok(true)
-    })?;
-    fft2c(buf, (h, w, 1), Dir::Inverse, ctx.threads)?;
-    Ok(Applied::Done)
+        region.push([cy, sy, cx, sx, phi.sin(), phi.cos()]);
+    }
+    Ok(Some(Poses {
+        lines: Some(lines),
+        render: Render::Region {
+            region,
+            peak,
+            vy,
+            vx,
+        },
+        phase: None,
+    }))
 }
+
+super::poses::host!(local_intermittent(LocalIntermittent) = local_intermittent_plan);
