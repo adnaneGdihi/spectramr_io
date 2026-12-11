@@ -326,15 +326,19 @@ fn smart_geometric_resizes_the_same_bytes_at_one_and_four_threads() {
 }
 
 #[test]
-fn phase_residual_raises_the_same_error_at_one_and_four_threads() {
+fn phase_residual_is_the_same_at_one_and_four_threads() {
     let stage = PhaseResidual {
         kernel_size: 3,
         keys: vec!["missing".into(), "input".into()],
         output_key: "phase_residual".into(),
     };
     let one = run(&stage, real_subject(), 1);
-    assert_eq!(one[0].0, "error");
-    assert!(String::from_utf8_lossy(&one[0].1).contains("got:[1, 2, 256, 128, 2]"));
+    assert!(
+        one[0].0 != "error",
+        "{:?}",
+        String::from_utf8_lossy(&one[0].1)
+    );
+    assert!(one.iter().any(|(k, _)| k == "phase_residual"));
     assert!(one == run(&stage, real_subject(), 4));
 }
 

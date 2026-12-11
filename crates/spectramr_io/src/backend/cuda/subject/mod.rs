@@ -10,6 +10,7 @@
 
 mod acquired;
 mod alias;
+mod b0;
 mod checks;
 mod coil;
 mod copy;
@@ -54,7 +55,8 @@ static MODULE: Module = Module {
         include_str!("rep_shift.cu"),
         include_str!("echoes.cu"),
         include_str!("rep_estimate.cu"),
-        include_str!("fft_heads.cu")
+        include_str!("fft_heads.cu"),
+        include_str!("b0.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -230,6 +232,9 @@ static MODULE: Module = Module {
         "fh_cut4",
         "fh_cut8",
         "fh_cut16",
+        "b0_map_f",
+        "b0_map_d",
+        "b0_map_h",
     ],
 };
 
@@ -258,7 +263,7 @@ type Bytes = fn(&Plan, &Call, &SizeCtx) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 31] = [
+const OPS: [(&str, Bytes, Run); 32] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -302,6 +307,7 @@ const OPS: [(&str, Bytes, Run); 31] = [
         fft_heads::bytes,
         fft_heads::run,
     ),
+    ("B0FromEcho", b0::bytes, b0::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its
