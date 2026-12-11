@@ -44,7 +44,7 @@ fn plan(
     out_dtypes: [DType; 2],
 ) -> Result<Plan> {
     let t = input(call, image)?;
-    let [b, c, w, h, d] = image5(&call.name, image, t)?;
+    let [b, c, w, h, d] = image5(call.name, image, t)?;
     if k == 0 {
         return Err(Error::Value("axis 1 out of range or empty weights".into()));
     }

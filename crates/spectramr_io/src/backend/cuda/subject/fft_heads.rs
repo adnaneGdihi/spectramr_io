@@ -14,7 +14,9 @@ const SRC: [&str; 8] = ["c8", "c16", "f4", "f8", "u1", "i2", "u2", "i4"];
 
 fn jobs(p: &Plan) -> Vec<[usize; PARAMS]> {
     p.params
-        .chunks_exact(PARAMS)
+        .as_chunks::<PARAMS>()
+        .0
+        .iter()
         .map(|c| std::array::from_fn(|i| c[i] as usize))
         .collect()
 }

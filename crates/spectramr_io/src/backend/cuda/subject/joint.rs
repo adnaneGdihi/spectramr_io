@@ -18,7 +18,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
     let b = batch(call)?;
     dev.l.upload(dev.at(0), &p.tables)?;
     let (cs, sh) = (dev.at(0), dev.at(8 * b));
-    for (i, job) in p.params.chunks_exact(PARAMS).enumerate() {
+    for (i, job) in p.params.as_chunks::<PARAMS>().0.iter().enumerate() {
         let v: Vec<usize> = job.iter().map(|&x| x as usize).collect();
         let [code, read, planes, c, h, w, d, at] = v[..] else {
             unreachable!()

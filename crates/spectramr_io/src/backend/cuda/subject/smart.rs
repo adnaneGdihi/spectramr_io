@@ -16,7 +16,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, _: &Call, bufs: &Buffers) -> Result<()> {
         return Ok(());
     }
     dev.l.upload(dev.at(0), &p.tables)?;
-    for job in p.params.chunks_exact(PARAMS) {
+    for job in p.params.as_chunks::<PARAMS>().0 {
         let v: Vec<usize> = job.iter().map(|&x| x as usize).collect();
         let [mode, read, out, code, planes, h, w, d, th, tw, small, at] = v[..] else {
             unreachable!()

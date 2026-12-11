@@ -43,7 +43,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, _: &Call, bufs: &Buffers) -> Result<()> {
         at += aligned(8 * n);
     }
     let (peak, centre) = (dev.at(at), dev.at(at + aligned(8 * planes)));
-    let f32 = Arg::U(u32::from(code as usize % 2 == 0));
+    let f32 = Arg::U(u32::from((code as usize).is_multiple_of(2)));
     let nl = Arg::L(n as u64);
     let tag = ["f4", "f8", "c8", "c16"][code as usize];
     dev.run(
