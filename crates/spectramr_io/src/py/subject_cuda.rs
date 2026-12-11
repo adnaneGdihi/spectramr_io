@@ -51,8 +51,8 @@ fn gpu_stage_reasons(name: &str) -> Vec<(i32, &'static str)> {
     device::reasons(name).to_vec()
 }
 
-/// `(reads, outputs, status, workspace bytes, host entries)` of stage `name` on a batch with
-/// these tensors; a host entry is `(key, B values)`.
+/// `(reads, outputs, status, workspace bytes, host entries, drops)` of stage `name` on a batch
+/// with these tensors; a host entry is `(key, B values)`, `drops` the keys the stage consumes.
 #[pyfunction]
 #[pyo3(signature = (name, inputs, items, meta, device, image="input", seeds=None))]
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
@@ -71,6 +71,7 @@ fn gpu_stage_plan<'py>(
     bool,
     usize,
     Vec<(String, Vec<Bound<'py, PyAny>>)>,
+    Vec<String>,
 )> {
     let (inputs, items, meta) = (descs(inputs)?, entries(&items)?, entries(&meta)?);
     let call = Call {
@@ -95,7 +96,7 @@ fn gpu_stage_plan<'py>(
             Ok((k.clone(), vals.collect::<PyResult<Vec<_>>>()?))
         })
         .collect::<PyResult<Vec<_>>>()?;
-    Ok((p.reads, outs, p.status, bytes, host))
+    Ok((p.reads, outs, p.status, bytes, host, p.drops))
 }
 
 /// Stage `name` on the batch: the read tensors at `in_ptrs`, the planned outputs at `out_ptrs`,

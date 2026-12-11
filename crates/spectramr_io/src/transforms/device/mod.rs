@@ -18,8 +18,10 @@ pub mod coil_keep;
 pub mod compress;
 pub mod crop_pad;
 pub mod fixed_scale;
+pub mod kept;
 pub mod kspace_input;
 pub mod layout;
+pub mod noise_gate;
 pub mod noise_power;
 pub mod rep;
 pub mod whiten;
@@ -73,6 +75,9 @@ pub struct Plan {
     /// Non-tensor entries the stage adds, one value per item: they stay host-side on the
     /// device batch as the B-long list the host collate gives (`file_id`'s form).
     pub host: Vec<(String, Vec<Meta>)>,
+    /// Entries the stage consumes (private stamps and stacks the host stage removes): the device
+    /// batch drops them, so its keys are the host-collated batch's.
+    pub drops: Vec<String>,
 }
 
 type Describe = fn(&Call) -> Result<Plan>;
@@ -90,7 +95,7 @@ pub type Reasons = &'static [(i32, &'static str)];
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
 /// description computes on the host from the inputs' shapes, dtypes and options (never from data).
-const SUBJECT: [(&str, Describe, Reasons, Message); 19] = [
+const SUBJECT: [(&str, Describe, Reasons, Message); 21] = [
     (
         "AcquiredMeasurement",
         acquired::describe,
@@ -117,6 +122,8 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 19] = [
     row!("CoilSubset", coil_keep),
     row!("CoilDropout", coil_keep),
     row!("_KSpaceToInputTransform", kspace_input),
+    row!("NoiseGateTransform", noise_gate),
+    row!("KeptMeasurementCheck", kept),
     row!("AcquiredNoisePower", noise_power),
     row!("CoilWhitening", whiten),
     row!("SVDCoilCompressionOnInput", compress),

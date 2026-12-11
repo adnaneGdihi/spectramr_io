@@ -145,6 +145,15 @@ CASES = {
         lambda: {"input": _x((4, 6, 5, 3), torch.complex64)}),
     "_KSpaceToInputTransform": _shelled(
         "_KSpaceToInputTransform", {}, lambda: {"kspace": _x((2, 6, 5, 1), torch.complex64)}, image="kspace"),
+    "KeptMeasurementCheck": _shelled(
+        "KeptMeasurementCheck", {},
+        lambda: {"measured_kspace": _x((4, 8, 6, 2), torch.complex64),
+                 "mask": torch.ones((B, 4, 8, 6, 2)),
+                 "sensitivity_complex": _x((4, 8, 6, 2), torch.complex64, seed=1)},
+        image="measured_kspace"),
+    "NoiseGateTransform": _shelled(
+        "NoiseGateTransform", {"keys": ["input"], "threshold_percentile": 40.0, "mask_value": 0.0},
+        lambda: {"input": torch.randint(0, 9, (B, 1, 5, 4, 3), dtype=torch.int16)}),
     "AcquiredNoisePower": _noise_power,
     "CoilWhitening": _shelled(
         "CoilWhitening", {"source": "scan", "committed_cov": None, "non_coil": []},
@@ -158,12 +167,19 @@ CASES = {
 }  # fmt: skip
 
 
-def _subject(entries, arrays, k):
+# Host-held entries a stage reads, per item, beside the tensors (the dataset writes them).
+HOST_FIELDS = {
+    "KeptMeasurementCheck": {"measurement_grid": [8, 6],
+                             "coil_maps_calibration": "acs_size=4;kernel_size=6"},
+}  # fmt: skip
+
+
+def _subject(entries, arrays, k, name):
     fields = {
         key: v[k].clone() if key in arrays else T.ScalarImage(tensor=v[k].clone())
         for key, v in entries.items()
     }
-    return T.Subject(**fields, file_id=IDS[k])
+    return T.Subject(**fields, **HOST_FIELDS.get(name, {}), file_id=IDS[k])
 
 
 @GPU
@@ -179,9 +195,10 @@ def test_the_device_batch_is_the_host_collated_batch(name) -> None:
     host = []
     for k in range(B):
         with T.draw_scope(IDS[k], pass_index=0, seed=13):
-            host.append(stage(_subject(entries, arrays, k)))
+            host.append(stage(_subject(entries, arrays, k, name)))
     want = nat.plane_collate(host)
     batch = {k: v.cuda() for k, v in entries.items()} | {"file_id": list(IDS)}
+    batch |= {k: [v] * B for k, v in HOST_FIELDS.get(name, {}).items()}
     seeds = [nat.plane_draw_seed(13, 0, f, name, "0") for f in IDS]
     dev = dict(gpu_stage.stage(name, batch, opts, image=image, seeds=seeds).check())
     assert set(dev) == set(want), (sorted(dev), sorted(want))

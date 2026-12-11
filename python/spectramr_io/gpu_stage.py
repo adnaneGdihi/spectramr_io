@@ -26,7 +26,13 @@ from typing import Any
 
 from spectramr_io import _native, gpu, gpu_status
 
-_META_KEYS = ("file_id", "slice_index")
+_META_KEYS = (
+    "file_id",
+    "slice_index",
+    "measurement_grid",
+    "coil_maps_calibration",
+    "kspace_log_scaled",
+)
 
 
 class DeviceBatch(dict):
@@ -121,7 +127,7 @@ def stage(
     descs = [(k, list(v.shape), str(v.dtype).removeprefix("torch.")) for k, v in tensors.items()]
     entries = _meta(batch, b, meta)
     keys = None if seeds is None else [int(s) for s in seeds]
-    reads, outs, has_status, nbytes, host = _native.gpu_stage_plan(
+    reads, outs, has_status, nbytes, host, drops = _native.gpu_stage_plan(
         name, descs, per, entries, dev.index, image=image, seeds=keys
     )
     for k in reads:
@@ -139,6 +145,8 @@ def stage(
         seeds=keys, record=record,
     )  # fmt: skip
     res = DeviceBatch(batch)
+    for k in drops:  # consumed by the stage, as the host stage removes them
+        res.pop(k, None)
     res.update(out)
     res.update({k: list(v) for k, v in host})
     res.stage, res.status = name, status
