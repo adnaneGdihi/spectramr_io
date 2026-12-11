@@ -297,7 +297,7 @@ def test_the_device_status_record_raises_op_item_and_reason_from_gpu_check():
         early = exc
     finally:
         torch.cuda.set_sync_debug_mode("default")
-    reason = gpu_status.reasons("AcquiredMeasurement")[1]
+    reason = gpu_status.reason("AcquiredMeasurement", 1)
     want = re.escape(f"AcquiredMeasurement: c (batch item 2): {reason}")
     if early is None:
         with pytest.raises(ValueError, match=want):
@@ -305,4 +305,6 @@ def test_the_device_status_record_raises_op_item_and_reason_from_gpu_check():
     else:
         assert re.search(want, str(early))
     gpu.check()  # a raised record is cleared
-    assert set(gpu_status.reasons("ComplementaryRepMasking")) == {1}
+    assert [r[:2] for r in gpu_status.reasons("ComplementaryRepMasking")] == [(1, 1)]
+    with pytest.raises(ValueError, match="status code 2 is in none"):
+        gpu_status.reason("ComplementaryRepMasking", 2)

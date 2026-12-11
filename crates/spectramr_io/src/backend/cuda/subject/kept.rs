@@ -42,6 +42,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         Arg::U(d as u32),
         Arg::P(acs),
         Arg::P(bufs.status),
+        Arg::P(bufs.aux(b)),
     ];
     dev.l
         .run(&format!("km_window_{tag}"), (b as u32, 1), 256, &mut a)

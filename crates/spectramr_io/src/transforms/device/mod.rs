@@ -118,9 +118,11 @@ macro_rules! row {
         ($name, $m::describe, $m::REASONS, $m::message)
     };
 }
-type Message = fn(i32, &str) -> String;
+/// The host's text for a status code, from the code and the item's two aux slots.
+type Message = fn(i32, [f64; 2], &str) -> String;
 /// A stage's status codes and what each means (code 0 is "the host would have passed").
-pub type Reasons = &'static [(i32, &'static str)];
+/// Status codes `lo..=hi` and the reason each range stands for (`lo == hi` for one code).
+pub type Reasons = &'static [(i32, i32, &'static str)];
 
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
@@ -223,15 +225,57 @@ pub fn names() -> Vec<&'static str> {
 pub fn describe(call: &Call) -> Result<Option<Plan>> {
     check_items(call)?;
     match SUBJECT.iter().find(|s| s.0 == call.name) {
-        Some(s) => (s.1)(call).map(Some),
+        Some(s) => {
+            let p = (s.1)(call)?;
+            owes_reasons(call.name, &p, s.2)?;
+            Ok(Some(p))
+        }
         None => Ok(None),
     }
 }
 
+/// A plan that writes a status must name the reasons its codes stand for, as ranges from 1 up
+/// that do not overlap.
+fn owes_reasons(name: &str, p: &Plan, r: Reasons) -> Result<()> {
+    if p.status && r.is_empty() {
+        return Err(Error::Value(format!(
+            "{name} writes a status and lists no reason"
+        )));
+    }
+    let mut sorted: Vec<_> = r.to_vec();
+    sorted.sort_by_key(|x| x.0);
+    for (i, &(lo, hi, _)) in sorted.iter().enumerate() {
+        if lo < 1 || hi < lo {
+            return Err(Error::Value(format!(
+                "{name}: reason range {lo}..={hi} is empty or starts below 1"
+            )));
+        }
+        if let Some(&(next, _, _)) = sorted.get(i + 1).filter(|n| n.0 <= hi) {
+            return Err(Error::Value(format!(
+                "{name}: reason ranges {lo}..={hi} and {next}.. overlap"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The reason for status `code` of stage `name`; a code outside every range raises.
+pub fn reason(name: &str, code: i32) -> Result<&'static str> {
+    reasons(name)
+        .iter()
+        .find(|(lo, hi, _)| (*lo..=*hi).contains(&code))
+        .map(|r| r.2)
+        .ok_or_else(|| {
+            Error::Value(format!(
+                "{name}: status code {code} is in none of the stage's reason ranges"
+            ))
+        })
+}
+
 /// The host's text for status `code` of item `file_id` under stage `name`.
-pub fn message(name: &str, code: i32, file_id: &str) -> String {
+pub fn message(name: &str, code: i32, aux: [f64; 2], file_id: &str) -> String {
     match SUBJECT.iter().find(|s| s.0 == name) {
-        Some(s) => (s.3)(code, file_id),
+        Some(s) => (s.3)(code, aux, file_id),
         None => format!("{name}: status {code}"),
     }
 }
