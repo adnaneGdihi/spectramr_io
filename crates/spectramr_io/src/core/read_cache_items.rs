@@ -39,6 +39,8 @@ pub struct ItemStats {
     pub oversize: u64,
     /// Entries dropped because a file they name changed.
     pub stale: u64,
+    /// Items built from a file changed within the racy window, served and not kept.
+    pub racy: u64,
     /// Lookups of an item whose index has no schedule.
     pub unscheduled: u64,
 }

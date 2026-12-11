@@ -9,6 +9,8 @@
 //!   thread count; those decide only residency.
 //! - While a build runs, the blocks it reads are recorded as read by that item, so the block tier's
 //!   Belady eviction sees each block's next use through the items that read it.
+//! - An item naming a file changed within the racy window (`read_cache::is_racy`) is not kept: its
+//!   identity cannot tell a same-tick rewrite apart, and an item has no source bytes to re-check.
 //! - Peak memory per process: the item budget plus, per reading thread, one item being built and,
 //!   on a hit, its clone.
 
@@ -16,6 +18,7 @@ use super::error::{Error, Result};
 use super::read_cache::with;
 use super::read_cache_items::{Files, Found, ItemStats, Value};
 use super::read_cache_plan::{IndexId, ItemRef, Policy};
+use super::read_cache_racy::is_racy;
 use super::read_cache_store::FileId;
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -171,10 +174,16 @@ pub fn item<T: Clone + Send + Sync + 'static>(
     }
     // Identities before the build: a file rewritten while it is read shows as changed later.
     let files = identities(paths);
+    // A file changed too recently for its identity to be exact: the item is served, never kept.
+    let fresh = files.iter().any(|(_, id)| id.as_ref().is_some_and(is_racy));
     let v = reading(r, build)?;
     let n = bytes(&v) + ENTRY_OVERHEAD;
     let admit = with(|i| {
         i.items.stats.misses += 1;
+        if fresh {
+            i.items.stats.racy += 1;
+            return false;
+        }
         let t = i.tick();
         i.items.admits(r, n, t, budget, policy(), &i.plan)
     });

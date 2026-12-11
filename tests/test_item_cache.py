@@ -12,6 +12,7 @@ import json
 import subprocess
 import sys
 import textwrap
+import time
 
 import numpy as np
 import pytest
@@ -71,16 +72,24 @@ _CHILD = textwrap.dedent(
 )
 
 
-@pytest.fixture
-def paths(tmp_path):
+def _write(root):
+    root.mkdir(exist_ok=True)
     out = []
     g = np.random.default_rng(11)
     for n in range(5):
         k = g.standard_normal((4, 3, 16, 12)) + 1j * g.standard_normal((4, 3, 16, 12))
-        path = tmp_path / f"f{n}.h5"
+        path = root / f"f{n}.h5"
         with h5py.File(path, "w") as f:
             f["kspace"] = k.astype(np.complex64)
         out.append(str(path))
+    return out
+
+
+@pytest.fixture
+def paths(tmp_path):
+    out = _write(tmp_path)
+    # Files changed within the reader cache's racy window (2 s) are served but never kept.
+    time.sleep(2.1)
     return out
 
 
@@ -121,11 +130,16 @@ def test_a_hit_is_a_private_copy(paths):
     assert on["again"] > 0
 
 
-def test_a_file_rewritten_between_passes_is_read_again(paths):
-    off = run(paths, rewrite_before=2)
-    on = run(paths, budget=100 * ITEM, rewrite_before=2)
+def test_a_file_rewritten_between_passes_is_read_again(tmp_path):
+    # The rewrite is not idempotent, so each run reads its own copy of the files.
+    a, b = _write(tmp_path / "off"), _write(tmp_path / "on")
+    time.sleep(2.1)
+    off = run(a, rewrite_before=2)
+    on = run(b, budget=100 * ITEM, rewrite_before=2)
     assert on["digests"] == off["digests"]
     assert on["stats"]["item_stale"] >= 1
+    # Rebuilt right after the rewrite, inside the racy window: served, not kept.
+    assert on["stats"]["item_racy"] >= 1
 
 
 def test_belady_beats_lru_on_a_cyclic_order(paths):

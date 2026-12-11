@@ -64,6 +64,7 @@ fn reader_cache_stats(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
         ("item_bypassed", t.bypassed),
         ("item_oversize", t.oversize),
         ("item_stale", t.stale),
+        ("item_racy", t.racy),
         ("item_unscheduled", t.unscheduled),
         ("item_bytes_resident", resident),
         ("item_budget_bytes", budget),
