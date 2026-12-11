@@ -172,6 +172,15 @@ impl<'a> Array<'a> {
         each!(&self.data, c => dtype_of(&c[..]))
     }
 
+    /// Zero-filled, of this array's shape and dtype; the allocation is zeroed lazily by the OS, so
+    /// an array nobody reads costs no resident memory.
+    pub fn zeros_like(&self) -> Result<Array<'static>> {
+        fn of<T: PlaneElem>(shape: &[usize], _: &[T]) -> Result<Array<'static>> {
+            Array::zeros::<T>(shape)
+        }
+        each!(&self.data, c => of(&self.shape, &c[..]))
+    }
+
     pub fn shape(&self) -> &[usize] {
         &self.shape
     }

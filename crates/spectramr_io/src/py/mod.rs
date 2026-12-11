@@ -48,6 +48,7 @@ mod probe;
 mod pt;
 mod read;
 mod read_cache;
+mod read_cache_device;
 mod readers;
 #[cfg(feature = "parity")]
 mod refusal;
@@ -125,6 +126,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     bart::register(m)?;
     mat::register(m)?;
     read_cache::register(m)?;
+    read_cache_device::register(m)?;
     ismrmrd::register(m)?;
     writers::register(m)?;
     writers_cast::register(m)?;

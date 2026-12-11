@@ -1,6 +1,6 @@
 //! The reader cache from Python: set this process's budget, read its counters, drop a file.
 
-use super::core::{read_cache, read_cache_ahead, read_cache_tier};
+use super::core::{read_cache, read_cache_ahead, read_cache_device as device, read_cache_tier};
 use super::read::to_py;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -33,7 +33,7 @@ fn reader_cache_configure_readahead(batches: u64) -> PyResult<()> {
 
 /// What this process's reader cache was configured with, for a run's provenance: whether it was
 /// configured, the chunk, body and memo budgets, the block eviction (`'lru'`), the item budget and
-/// `item_policy`, the racy window in ns and the read-ahead depth.
+/// `item_policy`, the racy window in ns, the read-ahead depth and the device item budget.
 #[pyfunction]
 fn reader_cache_provenance(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
     let d = PyDict::new(py);
@@ -46,6 +46,7 @@ fn reader_cache_provenance(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
     d.set_item("item_policy", read_cache_tier::item_policy_name())?;
     d.set_item("racy_window_ns", read_cache::RACY_NS)?;
     d.set_item("readahead_batches", read_cache_ahead::readahead())?;
+    d.set_item("device_item_budget_bytes", device::budget())?;
     Ok(d)
 }
 
@@ -102,6 +103,7 @@ fn reader_cache_stats(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
     d.set_item("readahead_bytes", bytes)?;
     d.set_item("readahead_failed", failed)?;
     d.set_item("readahead_ns", nanos)?;
+    super::read_cache_device::stats_into(&d)?;
     Ok(d)
 }
 

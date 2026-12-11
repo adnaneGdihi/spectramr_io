@@ -5,6 +5,7 @@
 
 use super::body::Encoding;
 use super::error::Result;
+use super::read_cache_device_items::DeviceItems;
 use super::read_cache_items::Items;
 use super::read_cache_memo::Memos;
 use super::read_cache_plan::Plan;
@@ -115,6 +116,7 @@ pub struct Inner {
     pub memos: Memos,
     pub plan: Plan,
     pub items: Items,
+    pub device: DeviceItems,
     /// The source fingerprint of each racy block (`read_cache_racy`).
     pub racy: HashMap<BlockKey, u64>,
 }
@@ -133,6 +135,7 @@ impl Inner {
             memos: Memos::default(),
             plan: Plan::default(),
             items: Items::default(),
+            device: DeviceItems::default(),
             racy: HashMap::new(),
         }
     }

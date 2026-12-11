@@ -11,6 +11,8 @@
 //! its items may be served from the tier; any other family's reads only record which blocks each
 //! item reads, for the block tier's eviction.
 
+use super::super::core::error::Error;
+use super::super::core::read_cache_device::{self as device, Outcome};
 use super::super::core::read_cache_tier;
 use super::super::core::refusal::Refusal;
 use super::super::datasets::family::{Family, Missing};
@@ -120,11 +122,40 @@ impl DatasetIndex {
         if !self.cacheable {
             return read_cache_tier::reading(r, build);
         }
+        read_cache_tier::item(r, &self.paths(i)?, Item::nbytes, build)
+    }
+
+    fn paths(&self, i: usize) -> super::super::core::error::Result<Vec<String>> {
         let e = self.index.entry(i)?;
-        let paths: Vec<String> = std::iter::once(e.path.clone())
+        Ok(std::iter::once(e.path.clone())
             .chain(e.links.iter().map(|(_, p)| p.clone()))
-            .collect();
-        read_cache_tier::item(r, &paths, Item::nbytes, build)
+            .collect())
+    }
+
+    /// Item `i`, or inside a hole scope (`read_cache_device`) the hollow item when the consumer
+    /// holds it on the device; a missed item's skeleton is offered for admission.
+    fn item_or_hole(
+        &self,
+        i: usize,
+        key: &super::super::datasets::family::Key,
+    ) -> super::super::core::error::Result<(Item, Option<(bool, u32)>)> {
+        if !(self.cacheable && device::holes_open()) {
+            return Ok((self.item(i, key)?, None));
+        }
+        let r = (self.cache_id, i as u32);
+        if let Some(v) = device::take(r) {
+            let h = (v.downcast_ref::<Item>())
+                .ok_or_else(|| Error::Value("not an item skeleton".into()))
+                .and_then(Item::hollow);
+            if h.is_err() {
+                device::release(r);
+            }
+            return Ok((h?, Some((true, r.1))));
+        }
+        let ids = device::identify(&self.paths(i)?);
+        let item = self.item(i, key)?;
+        device::offer(r, item.hollow()?, ids);
+        Ok((item, Some((false, r.1))))
     }
 }
 
@@ -246,7 +277,7 @@ impl DatasetIndex {
         } else {
             Err(Missing::Scope)
         };
-        let item = py.detach(|| self.item(i, &key)).map_err(err)?;
+        let (item, seen) = py.detach(|| self.item_or_hole(i, &key)).map_err(err)?;
         if let Some(f) = notes.filter(|_| !item.notes.is_empty()) {
             f.call1((item.notes.clone(),))?;
         }
@@ -256,7 +287,20 @@ impl DatasetIndex {
             subject: subject_cls,
             reader,
         };
-        subject(py, item, &classes)
+        let s = subject(py, item, &classes);
+        if let Some((hole, i)) = seen {
+            let r = (self.cache_id, i);
+            match &s {
+                Ok(s) => device::record(Outcome {
+                    r,
+                    hole,
+                    object: s.as_ptr() as usize,
+                }),
+                Err(_) if hole => device::release(r),
+                Err(_) => {}
+            }
+        }
+        s
     }
 }
 

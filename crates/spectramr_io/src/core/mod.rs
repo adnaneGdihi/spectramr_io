@@ -122,6 +122,10 @@ pub mod py_json;
 pub mod read_cache;
 pub mod read_cache_ahead;
 mod read_cache_blocks;
+pub mod read_cache_device;
+mod read_cache_device_items;
+#[cfg(test)]
+mod read_cache_device_tests;
 mod read_cache_items;
 mod read_cache_memo;
 #[cfg(test)]

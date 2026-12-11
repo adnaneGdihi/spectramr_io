@@ -117,7 +117,7 @@ pub fn advance(id: IndexId, pos: u32) {
     with(|i| i.plan.advance(id, pos));
 }
 
-fn identities(paths: &[String]) -> Files {
+pub(super) fn identities(paths: &[String]) -> Files {
     Arc::new(
         paths
             .iter()
@@ -126,7 +126,7 @@ fn identities(paths: &[String]) -> Files {
     )
 }
 
-fn unchanged(files: &Files) -> bool {
+pub(super) fn unchanged(files: &Files) -> bool {
     files.iter().all(|(p, id)| FileId::stat(p).ok() == *id)
 }
 

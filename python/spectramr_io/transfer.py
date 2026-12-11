@@ -14,6 +14,7 @@ Stable API (the GPU batch stage builds on these; signatures change only with a v
     contiguous tensor alone in its storage moves with ``Tensor.to``), the spans into one device
     allocation per batch, on ``stream`` if given (allocation too), else on the current stream.
     A batch from the native pinned collate is one slab, so it moves as one ``cudaMemcpyAsync``;
+    a ``device_items.HoledBatch`` (device item holes) is opened and filled there instead;
     each view costs one ``as_strided`` on the device. A caller that passes a
     side stream must make the consuming stream wait on it and call ``record_stream`` on the
     results before use; ``DevicePrefetcher`` does both. Tensors already on ``device`` pass
@@ -164,6 +165,12 @@ def to_device(
     device = torch.device(device)
     if device.type == "cuda" and device.index is None:
         device = torch.device("cuda", torch.cuda.current_device())
+    from spectramr_io import device_items
+
+    if isinstance(batch, device_items.HoledBatch):
+        if device.type != "cuda":
+            raise ValueError(f"a batch with device item holes moves to CUDA only, not {device}")
+        return device_items.to_device(batch, device, non_blocking, stream)
 
     def wanted(x: torch.Tensor) -> bool:
         return x.device != device
@@ -227,13 +234,17 @@ class DevicePrefetcher:
         return len(self.batches)  # type: ignore[arg-type]
 
     def __iter__(self) -> Iterator[Any]:
+        from spectramr_io.device_items import consumer
+
         side = self.stream or torch.cuda.Stream(self.device)
-        source = iter(self.batches)
+        with consumer():  # a loader pass created here may serve device item holes
+            source = iter(self.batches)
         queue: deque[tuple[Any, torch.cuda.Event]] = deque()
 
         def issue() -> bool:
             try:
-                host = next(source)
+                with consumer():
+                    host = next(source)
             except StopIteration:
                 return False
             moved = to_device(host, self.device, True, side)
