@@ -4,7 +4,7 @@
 use super::{Needs, Run, affine, gauss, geom, intensity, ops, resample, rescale, temporal};
 use crate::backend::cuda::runtime::rt::Module;
 
-pub(super) static MODULE: Module = Module {
+pub(crate) static MODULE: Module = Module {
     name: "stage_c.cu",
     source: concat!(
         include_str!("../runtime/rng.cu"),

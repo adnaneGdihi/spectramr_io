@@ -30,7 +30,7 @@ use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
 use crate::degrade::{Call, Ctx, Draws, Inputs, Source, context};
 
-static MODULE: Module = Module {
+pub(crate) static MODULE: Module = Module {
     name: "degrade.cu",
     source: concat!(
         include_str!("../runtime/rng.cu"),
