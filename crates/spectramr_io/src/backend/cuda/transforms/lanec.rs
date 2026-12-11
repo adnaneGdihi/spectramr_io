@@ -1,7 +1,7 @@
 //! L9c's kernels (intensity, normalization, separable blur, flip) as their own NVRTC module on
 //! the call's stream (`Dev::c`), so the stage module's table stays the earlier lanes'.
 
-use super::{Needs, Run, affine, gauss, geom, intensity, ops, rescale};
+use super::{Needs, Run, affine, gauss, geom, intensity, ops, resample, rescale};
 use crate::backend::cuda::runtime::rt::Module;
 
 pub(super) static MODULE: Module = Module {
@@ -15,7 +15,8 @@ pub(super) static MODULE: Module = Module {
         include_str!("geom.cu"),
         include_str!("elastic.cu"),
         include_str!("bspline.cu"),
-        include_str!("affine.cu")
+        include_str!("affine.cu"),
+        include_str!("resample.cu")
     ),
     kernels: &[
         "q_init",
@@ -48,12 +49,14 @@ pub(super) static MODULE: Module = Module {
         "af_sample",
         "bs_lift",
         "bs_line",
+        "rs_lines",
+        "rs_sample",
     ],
 };
 
 /// L9c's rows of the stage table: a `Random*` row takes its twin's recorded options, except
 /// `RandomBrightness`, `RandomContrast` and `RandomFlip`, which draw from the item's stream key.
-pub(super) const OPS: [(&str, Needs, Run); 19] = [
+pub(super) const OPS: [(&str, Needs, Run); 20] = [
     ("Noise", Needs::Plain, intensity::noise),
     ("RandomNoise", Needs::Plain, intensity::noise),
     ("Gamma", Needs::Plain, intensity::gamma),
@@ -77,4 +80,5 @@ pub(super) const OPS: [(&str, Needs, Run); 19] = [
     ("RandomFlip", Needs::Plain, geom::flip),
     ("Affine", Needs::Plain, affine::affine),
     ("RandomAffine", Needs::Plain, affine::affine),
+    ("RandomAnisotropy", Needs::Plain, resample::anisotropy),
 ];

@@ -22,6 +22,7 @@ mod lanec;
 mod lesion;
 mod ops;
 mod reduce;
+mod resample;
 mod rescale;
 
 use crate::backend::cuda::runtime::plan;

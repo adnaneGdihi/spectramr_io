@@ -12,11 +12,11 @@ use crate::core::meta::Meta;
 use crate::kernels::conv::gaussian_weights;
 use crate::transforms::stage::filters::Blur;
 
-/// An item's `spacing` option (three positive numbers), removed from the stage options.
-fn split_spacing(opts: &[(String, Meta)]) -> Result<(Opts, [f64; 3])> {
-    let (s, rest): (Vec<_>, Vec<_>) = opts.iter().cloned().partition(|(n, _)| n == "spacing");
+/// An item's `key` option (three positive numbers), removed from the stage options.
+pub(super) fn split_triple(opts: &[(String, Meta)], key: &str) -> Result<(Opts, Option<[f64; 3]>)> {
+    let (s, rest): (Vec<_>, Vec<_>) = opts.iter().cloned().partition(|(n, _)| n == key);
     let Some((_, m)) = s.into_iter().next() else {
-        return Ok((rest, [1.0; 3]));
+        return Ok((rest, None));
     };
     let v: Vec<f64> = match m {
         Meta::Floats { values, .. } => values,
@@ -25,17 +25,22 @@ fn split_spacing(opts: &[(String, Meta)]) -> Result<(Opts, [f64; 3])> {
             .map(|e| match e {
                 Meta::Float(f) => Ok(f),
                 Meta::Int(i) => Ok(i as f64),
-                _ => Err(Error::Value("spacing entries must be numbers".into())),
+                _ => Err(Error::Value(format!("{key} entries must be numbers"))),
             })
             .collect::<Result<_>>()?,
-        _ => return Err(Error::Value("spacing must be three numbers".into())),
+        _ => return Err(Error::Value(format!("{key} must be three numbers"))),
     };
     match v.as_slice() {
-        &[a, b, c] if v.iter().all(|s| s.is_finite() && *s > 0.0) => Ok((rest, [a, b, c])),
+        &[a, b, c] if v.iter().all(|s| s.is_finite() && *s > 0.0) => Ok((rest, Some([a, b, c]))),
         _ => Err(Error::Value(format!(
-            "spacing {v:?} must be three positive numbers"
+            "{key} {v:?} must be three positive numbers"
         ))),
     }
+}
+
+fn split_spacing(opts: &[(String, Meta)]) -> Result<(Opts, [f64; 3])> {
+    let (rest, v) = split_triple(opts, "spacing")?;
+    Ok((rest, v.unwrap_or([1.0; 3])))
 }
 
 /// Per axis: the taps of every item, back to back, and each item's offset and radius.

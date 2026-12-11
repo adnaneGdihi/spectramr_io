@@ -34,6 +34,7 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
         "Blur" | "RandomBlur" => super::gauss::table_bytes(call)?,
         "Flip" | "RandomFlip" => super::geom::table_bytes(call)?,
         "Affine" | "RandomAffine" => super::affine::table_bytes(call)?,
+        "RandomAnisotropy" => super::resample::table_bytes(call)?,
         _ => super::intensity::table_bytes(call)? + super::rescale::table_bytes(call)?,
     })
 }

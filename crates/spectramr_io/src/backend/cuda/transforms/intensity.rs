@@ -4,7 +4,8 @@
 //! host's float32 normals at its counters, so it, the scales and the z-score are bitwise the host
 //! stage's; `Gamma`'s general power is float64 `pow` rounded once against glibc's `powf` (an ulp
 //! in rare cases). The one behaviour the device cannot keep is a raise that depends on data:
-//! `ZNormalization` of a constant item copies it (the host raises), since raising would sync.
+//! `ZNormalization` of a constant item is written NaN where the host raises, since raising would
+//! sync; the call's status word takes over once the dispatch carries one.
 
 use super::common::{Opts, aligned, build_opts, built, same, u};
 use super::reduce::{self, Scratch};
@@ -172,12 +173,13 @@ pub(super) fn scale(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> 
 }
 
 /// The z-score step table `sv` of `nseg` segments of `per` floats at `x` (`eps` finite adds it to
-/// the std, NaN copies a constant segment).
+/// the std; NaN copies a constant segment, or writes it NaN when `fail`).
 pub(super) fn zscore_table(
     dev: &Dev,
     sc: &mut Scratch,
     (x, per, nseg): (u64, usize, usize),
     eps: f64,
+    fail: bool,
 ) -> Result<u64> {
     let (sum, center, ss) = (sc.take(8 * nseg)?, sc.take(8 * nseg)?, sc.take(8 * nseg)?);
     let sv = sc.take(24 * nseg)?;
@@ -191,6 +193,7 @@ pub(super) fn zscore_table(
         Arg::L(per as u64),
         u(nseg),
         Arg::D(eps),
+        u(usize::from(fail)),
         Arg::P(sv),
     ];
     dev.runc("in_prep_z", nseg, &mut a)?;
@@ -223,6 +226,6 @@ pub(super) fn znorm(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> 
         }
     }
     let mut sc = scratch(dev);
-    let sv = zscore_table(dev, &mut sc, (x, per, b), f64::NAN)?;
+    let sv = zscore_table(dev, &mut sc, (x, per, b), f64::NAN, true)?;
     steps(dev, (x, x, out), sv, per)
 }

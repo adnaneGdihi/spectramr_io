@@ -212,10 +212,12 @@ def test_calls_never_sync_the_host_and_repeat_bitwise(name, args, tol, shift) ->
 
 
 @GPU
-def test_constant_items_copy_where_the_host_keeps_or_raises() -> None:
+def test_constant_items_are_nan_where_the_host_raises_and_copied_where_it_keeps() -> None:
     x = torch.full((2, 1, 8, 8, 4), 0.25, device="cuda")
+    x[1] = torch.arange(256, device="cuda", dtype=torch.float32).view(1, 8, 8, 4)
     z = gpu.transform("ZNormalization", x, {"masked": False, "include": None, "exclude": None})
-    assert torch.equal(z, x)
+    assert torch.isnan(z[0]).all() and torch.isfinite(z[1]).all()
+    x = torch.full((2, 1, 8, 8, 4), 0.25, device="cuda")
     r = gpu.transform("RescaleIntensity", x, {"percentiles": (0, 100), "out_min_max": (0, 1),
                                               "in_min_max": None, "masked": False})  # fmt: skip
     assert torch.equal(r, x)
@@ -264,3 +266,22 @@ def test_affine_is_bitwise_the_host_stage(shape, kw) -> None:
     dev = gpu.transform("Affine", v.cuda(), st._plane_options()).cpu().numpy()
     print(f"affine {shape} {kw}: {int((dev.view(np.uint32) != host.view(np.uint32)).sum())} differ")
     _check(host, dev, 0.0)
+
+
+@GPU
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("interp", ["linear", "nearest"])
+def test_random_anisotropy_from_the_recorded_target_is_bitwise_the_host(shape, interp) -> None:
+    from spectramr.data.plane.resample import RandomAnisotropy
+
+    st = RandomAnisotropy(axes=(0, 1, 2), downsampling=(1.5, 4), image_interpolation=interp)
+    v = _vol(shape)
+    v.view(-1)[7] = float("nan")
+    runs = [_host(st, v[k], f"p{k}") for k in range(shape[0])]
+    host = np.stack([r[0] for r in runs])
+    items = []
+    for _, s in runs:
+        target = next(dict(a)["target"] for n, a in s.applied_transforms if n == "Resample")
+        items.append({**st._plane_options(), "target": [float(t) for t in target]})
+    dev = gpu.transform("RandomAnisotropy", v.cuda(), items).cpu().numpy()
+    np.testing.assert_array_equal(dev.view(np.uint32), host.view(np.uint32))

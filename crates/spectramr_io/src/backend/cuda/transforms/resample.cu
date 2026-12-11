@@ -6,6 +6,7 @@
 // in size, out size, src offset, dst offset, line offset.
 #define RG 33
 extern "C" __global__ void rs_lines(const double* g, u32 nb, u64 most, double* lines) {
+    (void)most;
     u64 t = (u64)blockIdx.x * blockDim.x + threadIdx.x, item = blockIdx.y;
     const double* q = g + item * RG;
     u64 ny = (u64)q[28], nz = (u64)q[29], nx = (u64)q[27];
