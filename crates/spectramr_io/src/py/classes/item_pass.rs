@@ -23,12 +23,14 @@ use super::item_collate::{Host, native, settled};
 use super::item_stock::Stock;
 use super::lift::Lifted;
 use super::loader::PlanePass;
+use super::slab::Dest;
 use super::stages::Plan;
 use super::subject::SubjectCore;
 use super::visit::{Visit, patches};
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct ItemPass {
     dataset: Py<PyAny>,
@@ -47,6 +49,18 @@ struct ItemPass {
     collate: Option<Py<PyAny>>,
     /// A queue's visit: each job is one subject, sampled into patches.
     visit: Option<Visit>,
+    /// Batches land in page-locked memory: the native collate writes them into one pinned slab
+    /// per batch (`slab`), a `collate_fn`'s batch is pinned once per distinct storage
+    /// (`spectramr_io.pin_batch`).
+    pin: bool,
+    /// The most bytes a batch of this pass has needed: the next slab's size.
+    slab_bytes: AtomicUsize,
+}
+
+/// `spectramr_io.transfer.pin_batch(batch)`: each distinct storage pinned once, views rebuilt.
+fn pin_batch<'py>(py: Python<'py>, batch: Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    py.import("spectramr_io.transfer")?
+        .call_method1("pin_batch", (batch,))
 }
 
 fn note(py: Python<'_>, e: PyErr, text: String) -> PyErr {
@@ -145,19 +159,28 @@ impl ItemPass {
         patches: Option<Py<PyAny>>,
     ) -> PyResult<Py<PyAny>> {
         let mut hosts = hosts;
+        let dest = if self.pin {
+            Dest::slab(py, self.slab_bytes.load(Ordering::Relaxed))?
+        } else {
+            Dest::new(false)
+        };
         let out = match (&self.collate, patches) {
-            (None, None) => native(py, &mut hosts),
+            (None, None) => native(py, &mut hosts, &dest),
             (f, patches) => {
                 let samples = match patches {
                     Some(p) => vec![p.into_bound(py)],
                     None => settled(py, hosts)?,
                 };
                 match f {
-                    Some(f) => f.bind(py).call1((PyList::new(py, samples)?,)),
-                    None => collate(py, &samples, None).map(|b| b.into_any()),
+                    Some(f) => f
+                        .bind(py)
+                        .call1((PyList::new(py, samples)?,))
+                        .and_then(|b| if self.pin { pin_batch(py, b) } else { Ok(b) }),
+                    None => collate(py, &samples, None, &dest).map(|b| b.into_any()),
                 }
             }
         };
+        self.slab_bytes.fetch_max(dest.need(), Ordering::Relaxed);
         let pass = self.pass;
         out.map(Bound::unbind).map_err(|e| {
             let text = format!(
@@ -218,9 +241,10 @@ impl ItemPath for ItemPass {
 }
 
 /// A loader pass of `dataset` (see the module doc); `stock` when it is a `SubjectsDataset` with
-/// the stock `__getitem__`, `collate` None for the default collate.
+/// the stock `__getitem__`, `collate` None for the default collate, `pin` for page-locked
+/// batches (each distinct storage once, so linked keys stay one buffer).
 #[pyfunction]
-#[pyo3(signature = (dataset, stock, batches, pass, seed, role, workers, window, collate=None, visit=None))]
+#[pyo3(signature = (dataset, stock, batches, pass, seed, role, workers, window, collate=None, visit=None, pin=false))]
 #[allow(clippy::too_many_arguments)]
 fn plane_item_pass(
     py: Python<'_>,
@@ -234,6 +258,7 @@ fn plane_item_pass(
     window: usize,
     collate: Option<Py<PyAny>>,
     visit: Option<(Bound<'_, PyAny>, usize, usize)>,
+    pin: bool,
 ) -> PyResult<PlanePass> {
     let visit = visit
         .map(|(sampler, per_volume, max_length)| Visit::new(&sampler, per_volume, max_length))
@@ -266,6 +291,8 @@ fn plane_item_pass(
         reenter: draws.getattr("reenter")?.unbind(),
         collate,
         visit,
+        pin,
+        slab_bytes: AtomicUsize::new(0),
     });
     PlanePass::of(jobs, workers, window, move |k| {
         if let Some(s) = &sched {

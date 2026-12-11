@@ -16,7 +16,8 @@ use super::super::super::kernels::math::stack::stack_threads;
 use super::super::super::kernels::math::stack::{Stacked, stackable};
 use super::super::super::rng::Stream;
 use super::super::plane::{err, threads_of};
-use super::tensor::alloc as new_tensor;
+use super::slab::Dest;
+use super::tensor::alloc_empty;
 use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError};
 use pyo3::prelude::*;
 
@@ -124,27 +125,31 @@ fn plane_permutation(seed: u64, n: usize) -> PyResult<Vec<u64>> {
     Ok(out)
 }
 
-/// `torch.stack(tensors)` into a new tensor, any dtype, with the GIL released.
+/// `torch.stack(tensors)` into a new tensor, any dtype, with the GIL released; page-locked
+/// (torch's caching host allocator) with `pin`.
 #[pyfunction]
-pub fn plane_stack<'py>(tensors: Vec<Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
-    super::super::collate::stack_tensors(&tensors, None, None)
+#[pyo3(signature = (tensors, pin=false))]
+pub fn plane_stack<'py>(tensors: Vec<Bound<'py, PyAny>>, pin: bool) -> PyResult<Bound<'py, PyAny>> {
+    super::super::collate::stack_tensors(&tensors, None, None, &Dest::new(pin))
 }
 
 /// `items` (C-contiguous, of `shapes`, of the dtypes named `names`) stacked into a new tensor of
-/// `dtype` with the GIL released, after `kernels::math::stack::stackable`'s `torch.stack` checks.
+/// `dtype` with the GIL released, after `kernels::math::stack::stackable`'s `torch.stack` checks;
+/// the one host copy, into `dest` (`tensor::alloc_empty`).
 pub fn stack_new<'py>(
     py: Python<'py>,
     dtype: &Bound<'py, PyAny>,
     names: &[String],
     shapes: &[Vec<usize>],
     items: &[&[u8]],
+    dest: &Dest<'py>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     stackable(Stacked::Tensors, &names, shapes).map_err(err)?;
     let mut shape = vec![items.len()];
     shape.extend_from_slice(&shapes[0]);
     let t = threads_of(None)?;
-    new_tensor(py, dtype, &shape, |dst| stack_threads(items, dst, t))
+    alloc_empty(py, dtype, &shape, dest, |dst| stack_threads(items, dst, t))
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
