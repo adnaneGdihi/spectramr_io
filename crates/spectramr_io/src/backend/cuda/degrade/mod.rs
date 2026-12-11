@@ -35,6 +35,7 @@ pub(crate) static MODULE: Module = Module {
     source: concat!(
         include_str!("../runtime/rng.cu"),
         include_str!("../runtime/select.cu"),
+        include_str!("../runtime/grid_tap.cu"),
         include_str!("kernels.cu"),
         include_str!("offres.cu"),
         include_str!("../runtime/hypot.cu"),
