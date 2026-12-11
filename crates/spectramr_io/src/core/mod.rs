@@ -80,6 +80,7 @@ mod nifti_complex;
 pub mod nifti_data;
 mod nifti_ext;
 mod nifti_gzip;
+mod nifti_gzip_index;
 pub mod nifti_header;
 mod nifti_qform;
 pub mod nifti_source;

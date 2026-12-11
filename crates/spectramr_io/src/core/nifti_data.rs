@@ -21,6 +21,7 @@ use super::nifti_complex::scale_complex_into;
 use super::nifti_ext;
 use super::nifti_gzip::{Stream, inflate_exact};
 pub use super::nifti_gzip::{inflate_into, isize_hint};
+use super::nifti_gzip_index as gz_index;
 use super::read_cache::{self, Block, BlockKey, FileId};
 pub use super::volume_select::Select;
 use super::volume_select::{element_count, select};
@@ -372,6 +373,17 @@ impl Opened {
     /// The selection's stored bytes into `raw`: skip to its start, read it, stop. Peak memory
     /// is the inflater's window, whatever the volume or the stream holds beyond the selection.
     fn inflate_selection(&self, gz: &File, raw: &mut [u8]) -> Result<()> {
+        // A part of the volume resumes at the nearest checkpoint of the memoised index, whose
+        // build pass checked the stream's CRC; a whole volume streams as before.
+        let whole = self.ends_volume && self.byte_start as u64 == self.header.vox_offset;
+        if let Some(idx) = (!whole)
+            .then(|| gz_index::memoised(gz))
+            .transpose()?
+            .flatten()
+        {
+            let got = gz_index::read_at(gz, &idx, self.byte_start as u64, raw)?;
+            return check_extent(self, (self.byte_start + got) as u64, "inflated stream");
+        }
         let mut s = Stream::of_file(gz);
         if s.skip(self.byte_start)? == self.byte_start {
             s.read_up_to(raw)?;
