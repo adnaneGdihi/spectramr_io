@@ -49,7 +49,9 @@ struct K {
 
 fn keys(p: &Plan) -> Vec<K> {
     p.params[8..]
-        .chunks_exact(7)
+        .as_chunks::<7>()
+        .0
+        .iter()
         .map(|k| K {
             own: k[0] == 1.0,
             n: k[1] as usize,
