@@ -17,12 +17,18 @@ pub const SWAPPED_LAST: i32 = 2;
 pub const SWAPPED_FIRST: i32 = 3;
 
 pub const REASONS: super::Reasons = &[
-    (NO_LINE, "a slice acquired no phase-encode line (all zero)"),
     (
+        NO_LINE,
+        NO_LINE,
+        "a slice acquired no phase-encode line (all zero)",
+    ),
+    (
+        SWAPPED_LAST,
         SWAPPED_LAST,
         "phase_encode_axis=-1 is fully acquired beside empty readout lines",
     ),
     (
+        SWAPPED_FIRST,
         SWAPPED_FIRST,
         "phase_encode_axis=-2 is fully acquired beside empty readout lines",
     ),
@@ -60,7 +66,14 @@ pub fn describe(call: &Call) -> Result<Plan> {
     }
     let pe_last = built_shared(call, |o: &AcquiredMeasurement| o.pe_last)?;
     Ok(Plan {
+        warnings: Vec::new(),
         host: Vec::new(),
+        drops: Vec::new(),
+        like: vec![
+            super::like("input", key, "intensity"),
+            super::like("measured_kspace", key, "intensity"),
+            super::like("mask", key, "label"),
+        ],
         reads: vec![key.into()],
         outputs: vec![
             same_as("input", x),
@@ -73,7 +86,8 @@ pub fn describe(call: &Call) -> Result<Plan> {
     })
 }
 
-pub fn message(code: i32, file_id: &str) -> String {
+pub fn message(code: i32, m: &super::MsgCtx) -> String {
+    let file_id = m.file_id;
     let swapped = |pe: i32, ro: i32| {
         format!(
             "{file_id}: every line along phase_encode_axis={pe} is acquired while the axis {ro} \

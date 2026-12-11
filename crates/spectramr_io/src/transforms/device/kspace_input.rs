@@ -23,6 +23,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
         &["input", "target"]
     };
     for k in keys {
+        plan.like.push(super::like(k, key, "intensity"));
         plan.outputs.push(Output {
             key: (*k).into(),
             shape: t.shape.clone(),
@@ -34,6 +35,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
 
 pub const REASONS: super::Reasons = &[];
 
-pub fn message(code: i32, file_id: &str) -> String {
+pub fn message(code: i32, m: &super::MsgCtx) -> String {
+    let file_id = m.file_id;
     format!("{file_id}: _KSpaceToInputTransform status {code}")
 }

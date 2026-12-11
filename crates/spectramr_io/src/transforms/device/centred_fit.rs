@@ -63,7 +63,10 @@ pub fn describe(call: &Call) -> Result<Plan> {
     let mut shape = vec![b];
     shape.extend(&dst);
     Ok(Plan {
+        warnings: Vec::new(),
         host: Vec::new(),
+        drops: Vec::new(),
+        like: Vec::new(),
         reads: vec![f.key.clone()],
         outputs: vec![Output {
             key: f.key.clone(),
@@ -78,6 +81,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
 
 pub const REASONS: super::Reasons = &[];
 
-pub fn message(code: i32, file_id: &str) -> String {
+pub fn message(code: i32, m: &super::MsgCtx) -> String {
+    let file_id = m.file_id;
     format!("{file_id}: CentredFit status {code}")
 }

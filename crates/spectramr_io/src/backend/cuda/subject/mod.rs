@@ -12,12 +12,16 @@ mod acquired;
 mod alias;
 mod coil;
 mod crop_pad;
+mod kept;
 mod layout;
+mod noise_gate;
 mod rep;
+mod resample_ref;
 mod scale;
 mod sim;
 mod sim2rank;
 mod twin;
+mod truncation;
 
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::backend::cuda::status;
@@ -37,7 +41,10 @@ pub(crate) static MODULE: Module = Module {
         include_str!("layout.cu"),
         include_str!("../runtime/hypot.cu"),
         include_str!("../runtime/hypot64.cu"),
-        include_str!("coil.cu")
+        include_str!("coil.cu"),
+        include_str!("noise_gate.cu"),
+        include_str!("kept.cu"),
+        include_str!("truncation.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -75,6 +82,59 @@ pub(crate) static MODULE: Module = Module {
         "ck_abs16",
         "ck_abs",
         "ck_copy",
+        "km_pass",
+        "km_window_f4",
+        "km_window_f8",
+        "km_window_u1",
+        "km_window_i2",
+        "km_window_u2",
+        "km_window_i4",
+        "km_window_i8",
+        "km_window_c8",
+        "km_window_c16",
+        "tr_pack_f4",
+        "tr_pack_c8",
+        "tr_pack_f8",
+        "tr_pack_c16",
+        "tr_unpack_f4",
+        "tr_unpack_c8",
+        "tr_unpack_f8",
+        "tr_unpack_c16",
+        "tr_window_c8",
+        "tr_window_c16",
+        "tr_cut1",
+        "tr_cut2",
+        "tr_cut4",
+        "tr_cut8",
+        "tr_cut16",
+        "tr_matrix",
+        "tr_affine",
+        "tr_spacing_f4",
+        "tr_spacing_f8",
+        "tr_spacing_i4",
+        "tr_spacing_i8",
+        "ng_init",
+        "ng_pick",
+        "ng_hist_f4",
+        "ng_gate_f4",
+        "ng_hist_f8",
+        "ng_gate_f8",
+        "ng_hist_u1",
+        "ng_gate_u1",
+        "ng_hist_i1",
+        "ng_gate_i1",
+        "ng_hist_i2",
+        "ng_gate_i2",
+        "ng_hist_u2",
+        "ng_gate_u2",
+        "ng_hist_i4",
+        "ng_gate_i4",
+        "ng_hist_u4",
+        "ng_gate_u4",
+        "ng_hist_i8",
+        "ng_gate_i8",
+        "ng_hist_u8",
+        "ng_gate_u8",
         "ly_slab1",
         "ly_slab2",
         "ly_slab4",
@@ -117,7 +177,8 @@ const BLOCK: u32 = 256;
 pub struct Buffers<'a> {
     pub inputs: &'a [u64],
     pub outputs: &'a [u64],
-    /// `int32 (B,)` when the plan reports a status, else 0.
+    /// `int32 (B,)` when the plan reports a status, else 0; the item's two `float64` aux slots
+    /// follow it (see [`Buffers::aux`]).
     pub status: u64,
     pub workspace: (u64, usize),
     /// The device status record `int32 [5]` with this call's `(op, call)` ids, or 0: one kernel
@@ -125,12 +186,30 @@ pub struct Buffers<'a> {
     pub record: status::Record,
 }
 
+impl Buffers<'_> {
+    /// `float64 (B, 2)` aux slots beside the `b` status codes (from byte `8 ceil(b / 2)`, the
+    /// caller's one allocation), read on the host only when a code is nonzero; 0 without a status.
+    pub fn aux(&self, b: usize) -> u64 {
+        if self.status == 0 {
+            0
+        } else {
+            self.status + (4 * b).div_ceil(8) as u64 * 8
+        }
+    }
+}
+
 /// A multi-output stage's workspace bytes and launch.
-type Bytes = fn(&Plan, &Call) -> Result<usize>;
+/// What a stage's workspace sizing may read beyond its plan and call. Fields are appended, never
+/// reordered, so a new need does not touch every row.
+pub struct SizeCtx {
+    pub ordinal: i32,
+}
+
+type Bytes = fn(&Plan, &Call, &SizeCtx) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 18] = [
+const OPS: [(&str, Bytes, Run); 22] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -153,11 +232,19 @@ const OPS: [(&str, Bytes, Run); 18] = [
         sim2rank::run,
     ),
     ("DigitalTwinDegradation", twin::bytes, twin::run),
+    ("NoiseGateTransform", noise_gate::bytes, noise_gate::run),
+    ("KeptMeasurementCheck", kept::bytes, kept::run),
+    ("KSpaceTruncation", truncation::bytes, truncation::run),
+    (
+        "_ResampleToReferenceTransform",
+        resample_ref::bytes,
+        resample_ref::run,
+    ),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its
 /// launch with the status vector.
-fn checked_bytes(_: &Plan, call: &Call) -> Result<usize> {
+fn checked_bytes(_: &Plan, call: &Call, _: &SizeCtx) -> Result<usize> {
     single::plain_bytes(&single_call(call)?.call())
 }
 
@@ -190,7 +277,7 @@ pub fn plan(call: &Call, ordinal: i32) -> Result<(Plan, usize)> {
     ORDINAL.with(|o| o.set(ordinal));
     if let Some(p) = device::describe(call)? {
         let (_, bytes, _) = lookup(call.name)?;
-        let n = bytes(&p, call)?;
+        let n = bytes(&p, call, &SizeCtx { ordinal })?;
         return Ok((p, n));
     }
     let p = single_plan(call)?;
@@ -249,7 +336,8 @@ fn fold(p: &Plan, call: &Call, at: (i32, u64), bufs: &Buffers) -> Result<()> {
     if !p.status {
         return Ok(());
     }
-    status::fold(at, bufs.status, call.items.len(), bufs.record)
+    let n = call.items.len();
+    status::fold(at, (bufs.status, bufs.aux(n)), n, bufs.record)
 }
 
 fn lookup(name: &str) -> Result<(&'static str, Bytes, Run)> {

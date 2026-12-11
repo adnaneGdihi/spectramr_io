@@ -23,7 +23,8 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
     let mm = aligned(8 * b) + reduce::mm_bytes(b);
     let sel = aligned(8 * b) + reduce::select_bytes(b, per);
     Ok(match call.name {
-        "RescaleIntensity" => 2 * mm + 2 * sel + aligned(16 * b) + aligned(24 * b),
+        // min_max_keys' exact key min/max adds one 8-byte-per-item region to the two min/maxes.
+        "RescaleIntensity" => 2 * mm + aligned(8 * b) + 2 * sel + aligned(16 * b) + aligned(24 * b),
         "UnitRange" => mm + aligned(24 * b),
         "ImageNormalizationTransform" => {
             aligned(4 * b * per)

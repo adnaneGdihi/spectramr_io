@@ -201,6 +201,8 @@ pub fn describe(call: &Call) -> Result<Plan> {
         .filter(|_| s.full_reference)
     {
         plan.reads.push("target".into());
+        plan.like
+            .push(super::like(FULL_COIL_REFERENCE_KEY, "target", ""));
         plan.outputs.push(Output {
             key: FULL_COIL_REFERENCE_KEY.into(),
             shape: t.shape.clone(),
@@ -229,6 +231,7 @@ fn real_of(d: DType) -> DType {
 
 pub const REASONS: super::Reasons = &[];
 
-pub fn message(code: i32, file_id: &str) -> String {
+pub fn message(code: i32, m: &super::MsgCtx) -> String {
+    let file_id = m.file_id;
     format!("{file_id}: coil subset status {code}")
 }

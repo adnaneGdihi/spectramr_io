@@ -8,7 +8,7 @@ use crate::core::error::Result;
 /// A constant item (std 0): the host's RuntimeError.
 pub const CONSTANT: i32 = 1;
 
-pub const REASONS: super::Reasons = &[(CONSTANT, "the item's standard deviation is 0")];
+pub const REASONS: super::Reasons = &[(CONSTANT, CONSTANT, "the item's standard deviation is 0")];
 
 pub fn describe(call: &Call) -> Result<Plan> {
     Ok(Plan {
@@ -17,7 +17,8 @@ pub fn describe(call: &Call) -> Result<Plan> {
     })
 }
 
-pub fn message(code: i32, file_id: &str) -> String {
+pub fn message(code: i32, m: &super::MsgCtx) -> String {
+    let file_id = m.file_id;
     match code {
         CONSTANT => format!(
             "{file_id}: Standard deviation is 0 for masked values in image \"input\" (None)"

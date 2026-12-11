@@ -25,6 +25,7 @@ pub const ACS_FILLS: i32 = 1;
 
 pub const REASONS: super::Reasons = &[(
     ACS_FILLS,
+    ACS_FILLS,
     "the ACS lines fill a slice's line budget (lower center_fraction)",
 )];
 
@@ -163,7 +164,12 @@ pub fn describe(call: &Call) -> Result<Plan> {
     }
     let acs = acs_lines(w, rep.center_fraction, AcsRule::RoundOnDc { min: 0 });
     Ok(Plan {
+        warnings: Vec::new(),
         host: Vec::new(),
+        drops: Vec::new(),
+        like: ["mask", "measured_kspace", "loss_mask", "support_mask"]
+            .map(|k| super::like(k, "input", "intensity"))
+            .to_vec(),
         reads,
         outputs,
         tables: keys,
@@ -177,7 +183,8 @@ pub fn describe(call: &Call) -> Result<Plan> {
     })
 }
 
-pub fn message(code: i32, file_id: &str) -> String {
+pub fn message(code: i32, m: &super::MsgCtx) -> String {
+    let file_id = m.file_id;
     match code {
         ACS_FILLS => format!(
             "{file_id}: complementary_rep_masking: the ACS lines fill the line budget of a \

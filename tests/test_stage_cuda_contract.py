@@ -1,12 +1,16 @@
 """The batch contract of every CUDA Subject stage: the device batch carries the keys, containers,
 dtypes and shapes that the host stage plus `spectramr_io`'s collate gives for the same items.
 
-An image comes out of the host collate as a dict whose `data` the device batch holds as a
-tensor; any other entry (a tensor, a list of tuples, `file_id`'s list) must match in container
-and value. A Subject stage without a case here fails `test_every_subject_stage_has_a_case`.
+The device batch is built from the host collate of the input subjects: an image is the
+collate's dict with `data` on the device. On the way out an image dict must match field by field
+(`data` and `affine` in shape and dtype, the rest in value), an image the stage creates
+included. Any other entry (a tensor, a list of tuples, `file_id`'s list) must match
+in container and value. A Subject stage without a case here fails `test_every_subject_stage_has_a_case`.
 """
 
 from __future__ import annotations
+
+import warnings
 
 import pytest
 
@@ -136,6 +140,24 @@ CASES = {
         {"input": _x((2, 16, 12, 1), torch.complex64)}),
     "DigitalTwinDegradation": _real(lambda: _twin(("b0", "gibbs")), {"kspace": _x((4, 16, 12, 1))},
                                     image="kspace"),
+    "KeptMeasurementCheck": _shelled(
+        "KeptMeasurementCheck", {},
+        lambda: {"measured_kspace": _x((4, 8, 6, 2), torch.complex64),
+                 "mask": torch.ones((B, 4, 8, 6, 2)),
+                 "sensitivity_complex": _x((4, 8, 6, 2), torch.complex64, seed=1)},
+        image="measured_kspace"),
+    "KSpaceTruncation": _shelled(
+        "KSpaceTruncation", {"size": [4, 3], "kspace_dataset": True},
+        lambda: {"input": _x((2, 8, 6, 2)), "kspace": _x((2, 8, 6, 2), torch.complex64, seed=1),
+                 "voxel_spacing_mm": torch.tensor([[1.0, 1.5]] * B)},
+        arrays=("voxel_spacing_mm",)),
+    "_ResampleToReferenceTransform": _shelled(
+        "_ResampleToReferenceTransform", {"name": "seg", "reference": "input", "crop_pad": True},
+        lambda: {"input": _x((1, 6, 5, 3)),
+                 "seg": torch.randint(0, 4, (B, 1, 9, 4, 3), dtype=torch.int16)}),
+    "NoiseGateTransform": _shelled(
+        "NoiseGateTransform", {"keys": ["input"], "threshold_percentile": 40.0, "mask_value": 0.0},
+        lambda: {"input": torch.randint(0, 9, (B, 1, 5, 4, 3), dtype=torch.int16)}),
 }  # fmt: skip
 
 
@@ -159,12 +181,24 @@ def _twin(chain):
     return _project().DigitalTwinDegradation(TwinProvider(make, size=(16, 12)), pe_axis="W")
 
 
-def _subject(entries, arrays, k):
-    fields = {
-        key: v[k].clone() if key in arrays else T.ScalarImage(tensor=v[k].clone())
-        for key, v in entries.items()
-    }
-    return T.Subject(**fields, file_id=IDS[k])
+# Host-held entries a stage reads, per item, beside the tensors (the dataset writes them).
+HOST_FIELDS = {
+    "KeptMeasurementCheck": {"measurement_grid": [8, 6],
+                             "coil_maps_calibration": "acs_size=4;kernel_size=6"},
+}  # fmt: skip
+
+
+# Entries a case hands the host as label maps rather than scalar images.
+LABELS = {"_ResampleToReferenceTransform": {"seg"}}
+
+
+def _subject(entries, arrays, k, name):
+    def image(key, v):
+        kind = T.LabelMap if key in LABELS.get(name, ()) else T.ScalarImage
+        return kind(tensor=v[k].clone())
+
+    fields = {key: v[k].clone() if key in arrays else image(key, v) for key, v in entries.items()}
+    return T.Subject(**fields, **HOST_FIELDS.get(name, {}), file_id=IDS[k])
 
 
 @GPU
@@ -178,20 +212,85 @@ def test_every_subject_stage_has_a_case() -> None:
 def test_the_device_batch_is_the_host_collated_batch(name) -> None:
     stage, entries, opts, arrays, image = CASES[name]()
     host = []
-    for k in range(B):
-        with T.draw_scope(IDS[k], pass_index=0, seed=13):
-            host.append(stage(_subject(entries, arrays, k)))
+    with warnings.catch_warnings(record=True) as host_warned:
+        warnings.simplefilter("always")
+        for k in range(B):
+            with T.draw_scope(IDS[k], pass_index=0, seed=13):
+                host.append(stage(_subject(entries, arrays, k, name)))
     want = nat.plane_collate(host)
-    batch = {k: v.cuda() for k, v in entries.items()} | {"file_id": list(IDS)}
+    given = nat.plane_collate([_subject(entries, arrays, k, name) for k in range(B)])
+    batch = {k: _to_device(v) for k, v in given.items()}
     seeds = [nat.plane_draw_seed(13, 0, f, name, "0") for f in IDS]
-    dev = dict(gpu_stage.stage(name, batch, opts, image=image, seeds=seeds).check())
+    with warnings.catch_warnings(record=True) as dev_warned:
+        warnings.simplefilter("always")
+        dev = dict(gpu_stage.stage(name, batch, opts, image=image, seeds=seeds).check())
+    shown = [[(w.category, str(w.message)) for w in r] for r in (dev_warned, host_warned)]
+    assert shown[0] == shown[1], "the device stage's warnings are not the host's"
     assert set(dev) == set(want), (sorted(dev), sorted(want))
     for key, w in want.items():
         d = dev[key]
         if isinstance(w, dict) and "data" in w:
-            w = w["data"]
-        if torch.is_tensor(w):
-            assert torch.is_tensor(d), (key, type(d))
-            assert (tuple(d.shape), d.dtype) == (tuple(w.shape), w.dtype), key
+            assert isinstance(d, dict), (key, type(d))
+            assert set(d) == set(w), (key, sorted(d), sorted(w))
+            for field, wf in w.items():
+                _same(f"{key}.{field}", d[field], wf)
         else:
-            assert type(d) is type(w) and d == w, (key, d, w)
+            _same(key, d, w)
+
+
+def _to_device(v):
+    if torch.is_tensor(v):
+        return v.cuda()
+    if isinstance(v, dict) and torch.is_tensor(v.get("data")):
+        return {**v, "data": v["data"].cuda()}
+    return v
+
+
+def _same(key, d, w):
+    import numpy as np
+
+    if isinstance(w, np.ndarray):
+        w = torch.from_numpy(w)
+    if isinstance(d, np.ndarray):
+        d = torch.from_numpy(d)
+    if torch.is_tensor(w):
+        assert torch.is_tensor(d), (key, type(d))
+        assert (tuple(d.shape), d.dtype) == (tuple(w.shape), w.dtype), key
+    else:
+        assert type(d) is type(w) and d == w, (key, d, w)
+
+
+def test_merge_outputs_is_the_one_builder_of_image_dicts() -> None:
+    """Plan.like picks the dict a new image copies; data, affine and dotted host fields go on top;
+    an affine for a key with no image and no like row makes a fresh dict."""
+    from spectramr_io import gpu_stage
+
+    aux = {"data": 0, "affine": 1, "type": ["label", "label"], "path": ["", ""]}
+    res = {"aux": aux}
+    out = {"input": "x", "input.affine": "eye", "aux": "y", "plain": "z", "alias": "w",
+           "keep": "v", "keep.affine": "a2"}  # fmt: skip
+    host = [("input.type", ("intensity",)), ("input.path", ("",)), ("n", (3,))]
+    like = [("alias", "aux", "intensity"), ("keep", "aux", ""), ("ghost", "absent", "label")]
+    gpu_stage._merge_outputs(res, {"aux": aux}, out, host, like, 2)
+    assert res["input"] == {"data": "x", "affine": "eye", "type": ["intensity"], "path": [""]}
+    assert res["aux"] == {**aux, "data": "y"}
+    assert res["alias"] == {**aux, "data": "w", "type": ["intensity", "intensity"]}
+    assert res["keep"] == {**aux, "data": "v", "affine": "a2"}
+    assert "ghost" not in res
+    assert (res["plain"], res["n"]) == ("z", [3])
+
+
+@GPU
+def test_an_array_list_option_reaches_the_stage_as_its_tensors() -> None:
+    """A spec's `ArrayList` option (BundleMultiEcho's read echoes) is split off as a resource,
+    not refused as a value with no plane form."""
+    from spectramr_io import gpu_stage
+
+    if "BundleMultiEcho" not in gpu_stage.stage_ops():
+        pytest.skip("no CUDA BundleMultiEcho on this build")
+    e = [torch.arange(6, dtype=torch.int16).reshape(1, 2, 3), torch.ones((1, 2, 3), dtype=torch.float64)]
+    opts = {"echoes": e, "compute": "float32", "te_len": 2, "validate": True}
+    dev = gpu_stage.stage("BundleMultiEcho", {"aux": torch.zeros((2, 1, 1, 1, 1), device="cuda")}, opts)
+    assert dev["input"]["data"].shape == (2, 2, 3, 2, 1)
+    assert dev["input"]["data"][:, 0, :, :, 0].cpu().equal(torch.tensor([[0.0, 3], [1, 4], [2, 5]]).expand(2, 3, 2))
+    assert dev["n_echoes"].tolist() == [2, 2]

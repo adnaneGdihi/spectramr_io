@@ -62,6 +62,13 @@ pub struct WsCtx<'a> {
     pub inputs: &'a InputShapes,
 }
 
+/// What an op's workspace size may depend on besides the call and its options: the device, and
+/// the shapes (never the values) of the call's inputs.
+pub struct WsCtx<'a> {
+    pub ordinal: i32,
+    pub inputs: &'a InputShapes,
+}
+
 /// Partial sums per sample of `st_sumsq` (its `RBLK`).
 pub(super) const RBLK: usize = 256;
 pub(super) const BLOCK: u32 = 256;

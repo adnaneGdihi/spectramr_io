@@ -223,7 +223,10 @@ pub fn describe(call: &Call) -> Result<Plan> {
         });
     }
     Ok(Plan {
+        warnings: Vec::new(),
         host: Vec::new(),
+        drops: Vec::new(),
+        like: Vec::new(),
         reads: keys.iter().map(|(k, _)| k.clone()).collect(),
         outputs,
         tables,
@@ -249,6 +252,7 @@ pub fn stat_tag(d: DType) -> Option<&'static str> {
 
 pub const REASONS: super::Reasons = &[];
 
-pub fn message(code: i32, file_id: &str) -> String {
+pub fn message(code: i32, m: &super::MsgCtx) -> String {
+    let file_id = m.file_id;
     format!("{file_id}: crop/pad status {code}")
 }

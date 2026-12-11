@@ -6,15 +6,21 @@
 use super::super::backend::cuda::subject::{self as cuda, Buffers};
 use super::super::core::dtype::DType;
 use super::super::core::meta::Meta;
+use super::super::sample::args::{Res, Ty};
 use super::super::transforms::device::{self, Call, TensorDesc};
+use super::super::transforms::stage_kinds;
+use super::classes::core_handles::handle_of;
+use super::classes::lift_entries::borrow_tensor;
 use super::classes::meta_py::{As, meta_out};
-use super::classes::stage_args::given_of;
+use super::classes::stage_args::{given_of, meta_pair};
 use super::plane::err;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 type Entries = Vec<Vec<(String, Meta)>>;
+/// Each item's resources (core handles).
+type Resources = Vec<Vec<(String, Res)>>;
 /// A planned output: `(key, shape, dtype)`.
 type Out = (String, Vec<usize>, &'static str);
 
@@ -33,26 +39,87 @@ fn entries(v: &[Bound<'_, PyDict>]) -> PyResult<Entries> {
     v.iter().map(given_of).collect()
 }
 
+/// Each item's options, with its core handles and the tensor lists its spec types `ArrayList`
+/// (a shell's read echoes) split off as resources (`Args::with_resources`). The lists are copied
+/// to owned host arrays: the plan packs their bytes into its upload.
+fn split(name: &str, v: &[Bound<'_, PyDict>]) -> PyResult<(Entries, Resources)> {
+    let spec = stage_kinds::row(name).map(|r| r.build.spec);
+    let listed = |k: &str| {
+        spec.is_some_and(|s| {
+            s.options
+                .iter()
+                .any(|o| o.name == k && matches!(o.ty, Ty::ArrayList))
+        })
+    };
+    let (mut items, mut res) = (Vec::new(), Vec::new());
+    for d in v {
+        let (mut given, mut held) = (Vec::new(), Vec::new());
+        for (k, val) in d.iter() {
+            let k = k.extract::<String>()?;
+            if listed(&k) && !val.is_none() {
+                let mut keep = Vec::new();
+                let mut out = Vec::new();
+                for (i, t) in val.try_iter()?.enumerate() {
+                    out.push(borrow_tensor(&t?, &format!("{k}[{i}]"), &mut keep)?.into_owned());
+                }
+                held.push((k, Res::ArrayList(out)));
+                continue;
+            }
+            match handle_of(&k, &val) {
+                Ok(Some(h)) => held.push((k, Res::Core(h))),
+                Ok(None) => {}
+                Err(_) => {
+                    let m = meta_pair(&k, &val)?;
+                    given.push((k, m));
+                }
+            }
+        }
+        items.push(given);
+        res.push(held);
+    }
+    Ok((items, res))
+}
+
 /// Every stage name the CUDA backend runs on a batch dict.
 #[pyfunction]
 fn gpu_stage_ops() -> Vec<&'static str> {
     cuda::names()
 }
 
-/// The host's text for status `code` of item `file_id`.
+/// The host's text for status `code` of item `file_id`, from the item's aux slots and options
+/// (the dict the launch took for that item).
 #[pyfunction]
-fn gpu_stage_message(name: &str, code: i32, file_id: &str) -> String {
-    device::message(name, code, file_id)
+#[pyo3(signature = (name, code, file_id, aux=(0.0, 0.0), item=None))]
+fn gpu_stage_message(
+    name: &str,
+    code: i32,
+    file_id: &str,
+    aux: (f64, f64),
+    item: Option<Bound<'_, PyDict>>,
+) -> PyResult<String> {
+    let (items, _) = split(name, item.as_slice())?;
+    let m = device::MsgCtx {
+        aux: [aux.0, aux.1],
+        file_id,
+        item: items.first().map_or(&[], Vec::as_slice),
+    };
+    Ok(device::message(name, code, &m))
 }
 
 /// The status codes stage `name` writes, with their reasons.
 #[pyfunction]
-fn gpu_stage_reasons(name: &str) -> Vec<(i32, &'static str)> {
+fn gpu_stage_reasons(name: &str) -> Vec<(i32, i32, &'static str)> {
     device::reasons(name).to_vec()
 }
 
-/// `(reads, outputs, status, workspace bytes, host entries)` of stage `name` on a batch with
-/// these tensors; a host entry is `(key, B values)`.
+/// The reason for status `code` of stage `name`; a code outside every range raises.
+#[pyfunction]
+fn gpu_stage_reason(name: &str, code: i32) -> PyResult<&'static str> {
+    device::reason(name, code).map_err(err)
+}
+
+/// `(reads, outputs, status, workspace bytes, host entries, drops)` of stage `name` on a batch
+/// with these tensors; a host entry is `(key, B values)`, `drops` the keys the stage consumes.
 #[pyfunction]
 #[pyo3(signature = (name, inputs, items, meta, device, image="input", seeds=None))]
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
@@ -71,8 +138,11 @@ fn gpu_stage_plan<'py>(
     bool,
     usize,
     Vec<(String, Vec<Bound<'py, PyAny>>)>,
+    Vec<String>,
+    Vec<(String, String, String)>,
+    Vec<String>,
 )> {
-    let (inputs, items, meta) = (descs(inputs)?, entries(&items)?, entries(&meta)?);
+    let (inputs, (items, res), meta) = (descs(inputs)?, split(name, &items)?, entries(&meta)?);
     let call = Call {
         name,
         inputs: &inputs,
@@ -80,6 +150,7 @@ fn gpu_stage_plan<'py>(
         meta: &meta,
         seeds: seeds.as_deref(),
         image,
+        res: &res,
     };
     let (p, bytes) = cuda::plan(&call, device).map_err(err)?;
     let outs = p
@@ -95,7 +166,9 @@ fn gpu_stage_plan<'py>(
             Ok((k.clone(), vals.collect::<PyResult<Vec<_>>>()?))
         })
         .collect::<PyResult<Vec<_>>>()?;
-    Ok((p.reads, outs, p.status, bytes, host))
+    Ok((
+        p.reads, outs, p.status, bytes, host, p.drops, p.like, p.warnings,
+    ))
 }
 
 /// Stage `name` on the batch: the read tensors at `in_ptrs`, the planned outputs at `out_ptrs`,
@@ -120,7 +193,7 @@ fn gpu_stage_apply(
     seeds: Option<Vec<u64>>,
     record: (u64, i32, i32),
 ) -> PyResult<()> {
-    let (inputs, items, meta) = (descs(inputs)?, entries(&items)?, entries(&meta)?);
+    let (inputs, (items, res), meta) = (descs(inputs)?, split(name, &items)?, entries(&meta)?);
     py.detach(|| {
         let call = Call {
             name,
@@ -129,6 +202,7 @@ fn gpu_stage_apply(
             meta: &meta,
             seeds: seeds.as_deref(),
             image,
+            res: &res,
         };
         let bufs = Buffers {
             inputs: &in_ptrs,
@@ -145,6 +219,7 @@ fn gpu_stage_apply(
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gpu_stage_ops, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stage_message, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_stage_reason, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stage_reasons, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stage_plan, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stage_apply, m)?)
