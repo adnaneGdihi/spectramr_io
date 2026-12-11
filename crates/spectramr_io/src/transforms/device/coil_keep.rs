@@ -155,12 +155,6 @@ pub fn describe(call: &Call) -> Result<Plan> {
         let t = input(call, key)?;
         check_coils(key, t, coils)?;
         params[2] = kind("maps", t)?;
-        if params[2] == 3.0 {
-            return Err(Error::Unsupported(format!(
-                "{}: complex128 maps renormalised to unit RSS need a device float64 |z|",
-                call.name
-            )));
-        }
         out(&mut plan, key, t);
         if key == MAPS
             && let Some((_, m)) = call.inputs.iter().find(|(n, _)| n == MAGNITUDE_MAPS)

@@ -21,7 +21,10 @@ pub mod crop_pad;
 pub mod fixed_scale;
 pub mod heads;
 pub mod heads_rep;
+pub mod kept;
+pub mod kspace_input;
 pub mod layout;
+pub mod noise_gate;
 pub mod rep;
 pub mod znorm;
 
@@ -93,7 +96,7 @@ pub type Reasons = &'static [(i32, &'static str)];
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
 /// description computes on the host from the inputs' shapes, dtypes and options (never from data).
-const SUBJECT: [(&str, Describe, Reasons, Message); 21] = [
+const SUBJECT: [(&str, Describe, Reasons, Message); 24] = [
     (
         "AcquiredMeasurement",
         acquired::describe,
@@ -119,6 +122,9 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 21] = [
     row!("CoordinateGridTransform", layout),
     row!("CoilSubset", coil_keep),
     row!("CoilDropout", coil_keep),
+    row!("_KSpaceToInputTransform", kspace_input),
+    row!("NoiseGateTransform", noise_gate),
+    row!("KeptMeasurementCheck", kept),
     ("ConcatRole", heads::concat_role, NONE, silent),
     ("ContrastViews", heads::contrast_views, NONE, silent),
     ("FederatedPair", heads_rep::federated_pair, NONE, silent),
