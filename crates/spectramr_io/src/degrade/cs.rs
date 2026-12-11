@@ -10,6 +10,8 @@
 //! Draw `lines`: the owner's `multinomial` outer lines, one draw per call; natively the stream's
 //! weighted order. θ <= 0 returns the complex input (the owner's `_ensure_complex(x)`; a real
 //! image comes back as its magnitude).
+//! The mask keeps whole ky lines, so the readout FFT pair cancels around the data-consistency
+//! step: it runs in the hybrid `(ky, x)` space on the phase-encode transform alone.
 //! Equivalence: the FFT pairs (rustfft against pocketfft) feed back through the iterations; the
 //! Haar steps and the threshold are the owner's float32 order. Peak memory: the padded planes,
 //! complex, plus their measured k-space (`2 B C H' W'`) and one FFT scratch per thread.
@@ -119,8 +121,8 @@ fn cs_recon(o: &CsRecon, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         .collect();
     drop(mags);
     let (fwd, inv) = (
-        UnitPlan::<f32>::new(&[hp, wp], &[0, 1], Dir::Forward, Conv::Centred),
-        UnitPlan::<f32>::new(&[hp, wp], &[0, 1], Dir::Inverse, Conv::Centred),
+        UnitPlan::<f32>::new(&[hp, wp], &[0], Dir::Forward, Conv::Centred),
+        UnitPlan::<f32>::new(&[hp, wp], &[0], Dir::Inverse, Conv::Centred),
     );
     let (hl, wl) = (hp >> levels, wp >> levels);
     let t = scoped_par::threads_for(size_of_val(buf) * 4, ctx.threads);
