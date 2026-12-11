@@ -18,9 +18,9 @@ use super::{Call, Output, Plan, build, has, input};
 
 pub const OFF_GRID: i32 = 1;
 pub const REASONS: super::Reasons =
-    &[(OFF_GRID, "a spatial augmentation moved the acquired region")];
+    &[(OFF_GRID, OFF_GRID, "a spatial augmentation moved the acquired region")];
 
-pub fn message(code: i32, file_id: &str) -> String {
+pub fn message(code: i32, _aux: [f64; 2], file_id: &str) -> String {
     match code {
         OFF_GRID => format!(
             "a spatial augmentation ran on a zero-padded slice ({file_id}: its acquisition is not \
