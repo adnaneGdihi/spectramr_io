@@ -28,7 +28,7 @@ use num_complex::Complex;
 
 pub const STAMP_KEY: &str = "coil_whitening_record";
 pub const UNWHITENER_KEY: &str = "coil_unwhitener";
-const MAX_CONDITION: f64 = 1e6;
+pub(crate) const MAX_CONDITION: f64 = 1e6;
 
 pub struct CoilWhitening {
     /// The committed `Sigma` (row-major `C x C`), or `None` for the subject's own (`scan`).

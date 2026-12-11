@@ -29,15 +29,24 @@ pub const QL: i32 = 5;
 pub const EMPTY: i32 = 6;
 
 pub const REASONS: super::Reasons = &[
-    (ASYM, "the noise covariance is not Hermitian"),
-    (NOT_PD, "the noise covariance is not positive definite"),
+    (ASYM, ASYM, "the noise covariance is not Hermitian"),
     (
+        NOT_PD,
+        NOT_PD,
+        "the noise covariance is not positive definite",
+    ),
+    (
+        CONDITION,
         CONDITION,
         "the noise covariance's condition number exceeds 1e6",
     ),
-    (NONFINITE, "the noise covariance holds a non-finite value"),
-    (QL, "the covariance eigendecomposition did not converge"),
-    (EMPTY, "coil_keep drops every coil"),
+    (
+        NONFINITE,
+        NONFINITE,
+        "the noise covariance holds a non-finite value",
+    ),
+    (QL, QL, "the covariance eigendecomposition did not converge"),
+    (EMPTY, EMPTY, "coil_keep drops every coil"),
 ];
 
 /// The float kind 0 f32, 1 f64, 2 c64, 3 c128 and the machine epsilon of its precision.
@@ -200,16 +209,17 @@ pub fn describe(call: &Call) -> Result<Plan> {
     Ok(plan)
 }
 
-pub fn message(code: i32, file_id: &str) -> String {
+pub fn message(code: i32, aux: [f64; 2], file_id: &str) -> String {
+    use crate::kernels::linalg::zca::{ill_conditioned, not_positive_definite};
     match code {
         ASYM => format!(
             "{file_id}: cov is not Hermitian; a noise covariance must equal its conjugate \
              transpose."
         ),
-        NOT_PD => format!("{file_id}: cov is not positive definite (smallest eigenvalue <= 0)."),
+        NOT_PD => format!("{file_id}: {}", not_positive_definite(aux[0])),
         CONDITION => format!(
-            "{file_id}: cov has condition number > max_condition=1.0e6; whitening would amplify \
-             the weakest eigen-channel's noise without bound."
+            "{file_id}: {}",
+            ill_conditioned(aux[0], crate::transforms::project::whiten::MAX_CONDITION)
         ),
         NONFINITE => format!("{file_id}: eigh: the matrix holds a non-finite value"),
         QL => format!("{file_id}: eigh: QL iteration did not converge"),

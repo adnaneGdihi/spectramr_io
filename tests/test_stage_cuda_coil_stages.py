@@ -177,8 +177,14 @@ def test_coil_whitening_data_checks_raise_the_host_reason() -> None:
     batch = {"input": _c((B, C, 5, 6), 1).cuda(), "noise_covariance": bad.cuda(),
              "file_id": list(IDS)}  # fmt: skip
     opts = {"source": "scan", "committed_cov": None, "non_coil": []}
-    with pytest.raises(ValueError, match="s1: cov is not positive definite"):
+    T = pytest.importorskip("spectramr.data.plane")
+    item = {"input": batch["input"][1].cpu(), "noise_covariance": bad[1]}
+    with pytest.raises(ValueError) as host:
+        _shell("CoilWhitening", opts)(T.Subject(**item, file_id=IDS[1]))
+    want = str(host.value)[str(host.value).index("cov is"):]
+    with pytest.raises(ValueError) as dev:
         gpu_stage.stage("CoilWhitening", batch, opts).check()
+    assert str(dev.value).startswith("s1: ") and want in str(dev.value)  # the eigenvalue via aux
 
 
 @GPU

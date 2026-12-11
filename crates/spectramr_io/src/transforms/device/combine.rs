@@ -156,6 +156,6 @@ pub fn describe(call: &Call) -> Result<Plan> {
     Ok(plan)
 }
 
-pub fn message(code: i32, file_id: &str) -> String {
+pub fn message(code: i32, _aux: [f64; 2], file_id: &str) -> String {
     format!("{file_id}: CoilCombineTransform status {code}")
 }

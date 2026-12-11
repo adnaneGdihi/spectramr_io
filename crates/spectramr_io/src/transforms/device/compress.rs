@@ -17,8 +17,12 @@ use super::{Call, Output, Plan, TensorDesc, batch, built_shared, has, image5, in
 pub const NONFINITE: i32 = 4;
 pub const QL: i32 = 5;
 pub const REASONS: super::Reasons = &[
-    (NONFINITE, "a slice's coil Gram holds a non-finite value"),
-    (QL, "a slice's Gram eigendecomposition did not converge"),
+    (
+        NONFINITE,
+        NONFINITE,
+        "a slice's coil Gram holds a non-finite value",
+    ),
+    (QL, QL, "a slice's Gram eigendecomposition did not converge"),
 ];
 const PHYSICAL: [&str; 3] = [MAPS, "sensitivity", "noise_covariance"];
 
@@ -148,7 +152,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     Ok(plan)
 }
 
-pub fn message(code: i32, file_id: &str) -> String {
+pub fn message(code: i32, _aux: [f64; 2], file_id: &str) -> String {
     match code {
         NONFINITE => format!("{file_id}: eigh: the matrix holds a non-finite value"),
         QL => format!("{file_id}: eigh: QL iteration did not converge"),

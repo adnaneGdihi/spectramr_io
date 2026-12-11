@@ -76,16 +76,11 @@ pub fn zca(
     Eigh::new(m).run(&sym, &mut w, &mut v)?;
     let (low, high) = (w[0], w[m - 1]);
     if low <= 0.0 {
-        return Err(Error::Value(format!(
-            "cov is not positive definite: smallest eigenvalue {low:.3e}."
-        )));
+        return Err(Error::Value(not_positive_definite(low)));
     }
     let condition = high / low;
     if condition > max_condition {
-        return Err(Error::Value(format!(
-            "cov has condition number {condition:.3e} > max_condition={max_condition:.1e}; \
-             whitening would amplify the weakest eigen-channel's noise without bound."
-        )));
+        return Err(Error::Value(ill_conditioned(condition, max_condition)));
     }
     let root: Vec<f64> = w.iter().map(|l| l.sqrt()).collect();
     let mut whiten = vec![C64::default(); n * n];
@@ -108,4 +103,17 @@ pub fn zca(
         condition,
         kept: m,
     })
+}
+
+/// The refusal of a covariance whose smallest eigenvalue `low` is not positive.
+pub fn not_positive_definite(low: f64) -> String {
+    format!("cov is not positive definite: smallest eigenvalue {low:.3e}.")
+}
+
+/// The refusal of a covariance of condition number `condition` above `max`.
+pub fn ill_conditioned(condition: f64, max: f64) -> String {
+    format!(
+        "cov has condition number {condition:.3e} > max_condition={max:.1e}; whitening would \
+         amplify the weakest eigen-channel's noise without bound."
+    )
 }

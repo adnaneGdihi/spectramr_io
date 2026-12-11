@@ -67,6 +67,7 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
         Arg::P(whiten),
         Arg::P(unwhiten),
         Arg::P(bufs.status),
+        Arg::P(bufs.aux(b)),
     ];
     g.run("wh_zca", b, 64, &mut a)?;
     for j in 0..coils {

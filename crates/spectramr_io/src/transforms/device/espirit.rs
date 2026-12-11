@@ -22,9 +22,10 @@ pub const QL: i32 = 2;
 pub const REASONS: super::Reasons = &[
     (
         NONFINITE,
+        NONFINITE,
         "a calibration or pixel matrix holds a non-finite value",
     ),
-    (QL, "a pixel eigendecomposition did not converge"),
+    (QL, QL, "a pixel eigendecomposition did not converge"),
 ];
 
 fn opts(s: &EspiritSensitivity) -> (usize, usize, u64, Vec<String>, bool) {
@@ -219,7 +220,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     })
 }
 
-pub fn message(code: i32, file_id: &str) -> String {
+pub fn message(code: i32, _aux: [f64; 2], file_id: &str) -> String {
     match code {
         NONFINITE => format!("{file_id}: eigh: the matrix holds a non-finite value"),
         QL => format!("{file_id}: eigh: QL iteration did not converge"),

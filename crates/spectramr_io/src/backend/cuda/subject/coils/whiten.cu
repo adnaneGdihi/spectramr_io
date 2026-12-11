@@ -19,7 +19,8 @@ __device__ double2 wh_cov(const void* cov, unsigned kind, u64 i) {
 // Writes the narrowed whitener (B, n, n) complex64 and unwhitener (B, n, n) complex64.
 extern "C" __global__ void wh_zca(const void* cov, unsigned kind, unsigned shared,
                                   const unsigned char* keep, unsigned b, unsigned n, double eps,
-                                  double2* scratch, float2* whiten, float2* unwhiten, int* status) {
+                                  double2* scratch, float2* whiten, float2* unwhiten, int* status,
+                                  double* aux) {
     unsigned item = blockIdx.x * blockDim.x + threadIdx.x;
     if (item >= b) return;
     u64 nn = (u64)n * n, base = shared ? 0 : item * nn;
@@ -51,8 +52,8 @@ extern "C" __global__ void wh_zca(const void* cov, unsigned kind, unsigned share
     int bad = eg_run(g, sym, 1, w, v);
     if (bad) { status[item] = 3 + bad; return; }
     double low = w[0], high = w[m - 1];
-    if (low <= 0.0) { status[item] = WH_NOT_PD; return; }
-    if (high / low > 1e6) { status[item] = WH_CONDITION; return; }
+    if (low <= 0.0) { status[item] = WH_NOT_PD; aux[2 * item] = low; return; }
+    if (high / low > 1e6) { status[item] = WH_CONDITION; aux[2 * item] = high / low; return; }
     for (int t = 0; t < m; ++t) root[t] = __dsqrt_rn(w[t]);
     for (int a = 0; a < m; ++a)
         for (int c = 0; c < m; ++c) {
