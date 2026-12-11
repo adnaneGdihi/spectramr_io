@@ -222,8 +222,8 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 40] = [
 /// The reasons of a stage that checks no data.
 const NONE: Reasons = &[];
 
-fn silent(code: i32, _aux: [f64; 2], file_id: &str) -> String {
-    format!("{file_id}: status {code} from a stage that reports none")
+fn silent(code: i32, m: &MsgCtx) -> String {
+    format!("{}: status {code} from a stage that reports none", m.file_id)
 }
 
 /// The multi-output stage names that have a description.
