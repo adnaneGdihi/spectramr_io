@@ -123,7 +123,7 @@ fn axis(n: usize, p: &Place, mode: PadMode, a: usize) -> Result<Vec<i32>> {
         .collect())
 }
 
-fn selected(s: &Select, key: &str) -> bool {
+pub(super) fn selected(s: &Select, key: &str) -> bool {
     let has = |l: &Option<Vec<String>>| l.as_ref().map(|v| v.iter().any(|x| x == key));
     has(&s.include) != Some(false) && has(&s.exclude) != Some(true)
 }

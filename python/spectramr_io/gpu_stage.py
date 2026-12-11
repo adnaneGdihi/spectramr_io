@@ -138,12 +138,14 @@ def stage(
     seeds: Iterable[int] | None = None,
     image: str = "input",
     meta: Iterable[Mapping[str, Any]] | None = None,
+    _piece: bool = False,
 ) -> DeviceBatch:
     """Stage ``name`` on ``batch``; returns a new dict with the stage's outputs set.
 
     ``items`` holds each item's stage options (one mapping for all, or ``B`` of them), as
     ``gpu.transform`` takes them; ``seeds`` are the items' stream keys for a stage that draws
-    through them. Unsupported layouts and stages raise by name.
+    through them. Unsupported layouts and stages raise by name. ``_piece`` (parity builds, tests
+    only) runs a stage whose device path is written but not yet registered.
     """
     import torch
 
@@ -169,7 +171,7 @@ def stage(
     descs = [(k, list(v.shape), str(v.dtype).removeprefix("torch.")) for k, v in tensors.items()]
     keys = None if seeds is None else [int(s) for s in seeds]
     reads, outs, has_status, nbytes, host, drops, like, warns = _native.gpu_stage_plan(
-        name, descs, per, entries, dev.index, image=image, seeds=keys
+        name, descs, per, entries, dev.index, image=image, seeds=keys, piece=_piece
     )
     for k in reads:
         if not tensors[k].is_contiguous():
@@ -186,7 +188,7 @@ def stage(
         name, dev.index, torch.cuda.current_stream(dev).cuda_stream, descs, per, entries,
         [tensors[k].data_ptr() for k in reads], [out[k].data_ptr() for k, _, _ in outs],
         0 if status is None else status.data_ptr(), ws.data_ptr(), nbytes, image=image,
-        seeds=keys, record=record,
+        seeds=keys, record=record, piece=_piece,
     )  # fmt: skip
     res = DeviceBatch(batch)
     for k in drops:  # consumed by the stage, as the host stage removes them

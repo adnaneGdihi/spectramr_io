@@ -121,7 +121,7 @@ fn gpu_stage_reason(name: &str, code: i32) -> PyResult<&'static str> {
 /// `(reads, outputs, status, workspace bytes, host entries, drops)` of stage `name` on a batch
 /// with these tensors; a host entry is `(key, B values)`, `drops` the keys the stage consumes.
 #[pyfunction]
-#[pyo3(signature = (name, inputs, items, meta, device, image="input", seeds=None))]
+#[pyo3(signature = (name, inputs, items, meta, device, image="input", seeds=None, piece=false))]
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn gpu_stage_plan<'py>(
     py: Python<'py>,
@@ -132,6 +132,7 @@ fn gpu_stage_plan<'py>(
     device: i32,
     image: &str,
     seeds: Option<Vec<u64>>,
+    piece: bool,
 ) -> PyResult<(
     Vec<String>,
     Vec<Out>,
@@ -152,7 +153,12 @@ fn gpu_stage_plan<'py>(
         image,
         res: &res,
     };
-    let (p, bytes) = cuda::plan(&call, device).map_err(err)?;
+    let (p, bytes) = if piece {
+        piece_plan(&call, device)
+    } else {
+        cuda::plan(&call, device)
+    }
+    .map_err(err)?;
     let outs = p
         .outputs
         .into_iter()
@@ -174,7 +180,7 @@ fn gpu_stage_plan<'py>(
 /// Stage `name` on the batch: the read tensors at `in_ptrs`, the planned outputs at `out_ptrs`,
 /// the status vector at `status` (0 when the plan has none), enqueued on `stream`.
 #[pyfunction]
-#[pyo3(signature = (name, device, stream, inputs, items, meta, in_ptrs, out_ptrs, status, workspace, workspace_bytes, image="input", seeds=None, record=(0, 0, 0)))]
+#[pyo3(signature = (name, device, stream, inputs, items, meta, in_ptrs, out_ptrs, status, workspace, workspace_bytes, image="input", seeds=None, record=(0, 0, 0), piece=false))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_stage_apply(
     py: Python<'_>,
@@ -192,6 +198,7 @@ fn gpu_stage_apply(
     image: &str,
     seeds: Option<Vec<u64>>,
     record: (u64, i32, i32),
+    piece: bool,
 ) -> PyResult<()> {
     let (inputs, (items, res), meta) = (descs(inputs)?, split(name, &items)?, entries(&meta)?);
     py.detach(|| {
@@ -211,9 +218,42 @@ fn gpu_stage_apply(
             workspace: (workspace, workspace_bytes),
             record,
         };
-        cuda::apply(&call, (device, stream), &bufs)
+        if piece {
+            piece_apply(&call, (device, stream), &bufs)
+        } else {
+            cuda::apply(&call, (device, stream), &bufs)
+        }
     })
     .map_err(err)
+}
+
+/// `piece=True`: a stage written but not yet registered, reached only in parity builds.
+#[cfg(feature = "parity")]
+fn piece_plan(call: &Call, device: i32) -> crate::core::error::Result<(device::Plan, usize)> {
+    cuda::plan_piece(call, device)
+}
+
+#[cfg(not(feature = "parity"))]
+fn piece_plan(call: &Call, _: i32) -> crate::core::error::Result<(device::Plan, usize)> {
+    Err(unpieced(call))
+}
+
+#[cfg(feature = "parity")]
+fn piece_apply(call: &Call, at: (i32, u64), bufs: &Buffers) -> crate::core::error::Result<()> {
+    cuda::apply_piece(call, at, bufs)
+}
+
+#[cfg(not(feature = "parity"))]
+fn piece_apply(call: &Call, _: (i32, u64), _: &Buffers) -> crate::core::error::Result<()> {
+    Err(unpieced(call))
+}
+
+#[cfg(not(feature = "parity"))]
+fn unpieced(call: &Call) -> crate::core::error::Error {
+    crate::core::error::Error::Value(format!(
+        "{}: unregistered pieces run only in parity builds",
+        call.name
+    ))
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

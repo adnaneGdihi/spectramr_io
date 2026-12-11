@@ -16,6 +16,8 @@ mod kept;
 mod layout;
 mod noise_gate;
 mod rep;
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+mod resample;
 mod resample_ref;
 mod scale;
 mod truncation;
@@ -276,8 +278,49 @@ pub fn plan(call: &Call, ordinal: i32) -> Result<(Plan, usize)> {
 }
 
 /// Run `call` on `ordinal`'s `stream` into the caller's buffers.
-pub fn apply(call: &Call, (ordinal, stream): (i32, u64), bufs: &Buffers) -> Result<()> {
-    let (p, need) = plan(call, ordinal)?;
+pub fn apply(call: &Call, at: (i32, u64), bufs: &Buffers) -> Result<()> {
+    let (p, need) = plan(call, at.0)?;
+    let body = lookup(call.name).ok().map(|o| o.2);
+    launch(call, at, bufs, (&p, need), body)
+}
+
+/// A stage whose description and body are written but not yet registered (parity builds only):
+/// its plan and launch through the same checks as [`apply`]. Each arm leaves when its stage
+/// joins `SUBJECT` and [`OPS`].
+#[cfg(feature = "parity")]
+type Piece = (fn(&Call) -> Result<Plan>, Bytes, Run);
+
+#[cfg(feature = "parity")]
+fn piece(name: &str) -> Result<Piece> {
+    match name {
+        "Resample" => Ok((device::resample::describe, resample::bytes, resample::run)),
+        _ => Err(Error::Value(format!("{name} is not an unregistered piece"))),
+    }
+}
+
+/// [`plan`] of an unregistered piece.
+#[cfg(feature = "parity")]
+pub fn plan_piece(call: &Call, ordinal: i32) -> Result<(Plan, usize)> {
+    let (describe, bytes, _) = piece(call.name)?;
+    let p = describe(call)?;
+    let n = bytes(&p, call, &SizeCtx { ordinal })?;
+    Ok((p, n))
+}
+
+/// [`apply`] of an unregistered piece.
+#[cfg(feature = "parity")]
+pub fn apply_piece(call: &Call, at: (i32, u64), bufs: &Buffers) -> Result<()> {
+    let (p, need) = plan_piece(call, at.0)?;
+    launch(call, at, bufs, (&p, need), Some(piece(call.name)?.2))
+}
+
+fn launch(
+    call: &Call,
+    (ordinal, stream): (i32, u64),
+    bufs: &Buffers,
+    (p, need): (&Plan, usize),
+    body: Option<Run>,
+) -> Result<()> {
     if bufs.workspace.1 < need {
         return Err(Error::Value(format!(
             "workspace of {} bytes, the call needs {need}",
@@ -301,13 +344,13 @@ pub fn apply(call: &Call, (ordinal, stream): (i32, u64), bufs: &Buffers) -> Resu
         )));
     }
     // A SUBJECT row has an OPS body; anything else is the degenerate single-output case.
-    if let Ok((_, _, run)) = lookup(call.name) {
+    if let Some(run) = body {
         let dev = Dev {
             l: Launch::new(&MODULE, ordinal, stream)?,
             ws: bufs.workspace.0,
             ordinal,
         };
-        run(&dev, &p, call, bufs)?;
+        run(&dev, p, call, bufs)?;
     } else {
         let c = single_call(call)?;
         single::apply(
@@ -318,7 +361,7 @@ pub fn apply(call: &Call, (ordinal, stream): (i32, u64), bufs: &Buffers) -> Resu
             bufs.workspace,
         )?;
     }
-    fold(&p, call, (ordinal, stream), bufs)
+    fold(p, call, (ordinal, stream), bufs)
 }
 
 /// Fold the call's status into the device record (`backend::cuda::status`).

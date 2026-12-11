@@ -24,6 +24,7 @@ mod ops;
 mod pad;
 mod reduce;
 mod resample;
+pub(crate) use resample::pass as rs_pass;
 mod rescale;
 mod temporal;
 

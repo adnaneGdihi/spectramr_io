@@ -10,14 +10,13 @@ use super::common::{aligned, build_opts, u};
 use super::elastic::split_affine;
 use super::gauss::split_triple;
 use super::{Call, Dev};
-use crate::backend::cuda::runtime::rt::Arg;
+use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::{Error, Result};
-use crate::kernels::interp::grid::Maps;
 use crate::kernels::interp::{Interp, interp_of};
 use crate::sample::itk_grid::{affine_of, grid_of, spacing_reference};
 use crate::transforms::stage::resample::RandomAnisotropy;
 
-const RG: usize = 33;
+use crate::transforms::device::resample::{RS_ROW as RG, row};
 
 struct Plan {
     /// Pass 1 rows, then pass 2 rows.
@@ -27,16 +26,6 @@ struct Plan {
     mid: usize,
     lines: [usize; 2],
     most: [usize; 2],
-}
-
-fn row(g: &mut Vec<f64>, out: &Maps, inp: &Maps, off: [usize; 3]) {
-    g.extend(out.origin);
-    g.extend(out.to_point.iter().flatten());
-    g.extend(inp.origin);
-    g.extend(inp.to_index.iter().flatten());
-    g.extend(inp.size.map(|v| v as f64));
-    g.extend(out.size.map(|v| v as f64));
-    g.extend(off.map(|v| v as f64));
 }
 
 fn plan(call: &Call) -> Result<Plan> {
@@ -100,16 +89,16 @@ fn blocks(n: usize) -> Result<u32> {
 }
 
 /// One resampling pass over `b` items of `c` channels; `plane` and `vol` bound the output sizes.
-fn pass(
-    dev: &Dev,
+/// `kernel` is `rs_sample` (float32) or a typed `rs_sample_<tag>`.
+pub(crate) fn pass(
+    (c0, kernel): (&Launch, &str),
     (x, out): (u64, u64),
     (g, lines): (u64, u64),
     [b, c, plane, vol]: [usize; 4],
     linear: bool,
 ) -> Result<()> {
     let mut a = [Arg::P(g), u(b), Arg::L(plane as u64), Arg::P(lines)];
-    dev.c
-        .run("rs_lines", (blocks(plane)?, b as u32), 256, &mut a)?;
+    c0.run("rs_lines", (blocks(plane)?, b as u32), 256, &mut a)?;
     let mut a = [
         Arg::P(x),
         Arg::P(out),
@@ -118,8 +107,7 @@ fn pass(
         u(c),
         u(usize::from(linear)),
     ];
-    dev.c
-        .run("rs_sample", (blocks(vol)?, b as u32), 256, &mut a)
+    c0.run(kernel, (blocks(vol)?, b as u32), 256, &mut a)
 }
 
 pub(super) fn anisotropy(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
@@ -130,10 +118,11 @@ pub(super) fn anisotropy(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result
     let low = sc.take(4 * p.mid)?;
     let l1 = sc.take(48 * p.lines[0])?;
     let l2 = sc.take(48 * p.lines[1])?;
-    pass(dev, (x, low), (g, l1), [b, c, p.most[1], p.most[0]], false)?;
+    let f32s = (&dev.c, "rs_sample");
+    pass(f32s, (x, low), (g, l1), [b, c, p.most[1], p.most[0]], false)?;
     let g2 = g + (8 * RG * b) as u64;
     pass(
-        dev,
+        f32s,
         (low, out),
         (g2, l2),
         [b, c, ny * nz, nx * ny * nz],
