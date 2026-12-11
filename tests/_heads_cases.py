@@ -91,7 +91,7 @@ def cases(shell):
              "store_bias_key": "bias"},
             lambda: {"input": _x((2, 11, 13, 1)).abs()}),
         "SmartGeometricStandardization": built(
-            "SmartGeometricStandardization", {"target_shape": [12, 20, 1]},
+            "SmartGeometricStandardization", {"target_shape": [12, 20]},
             lambda: {"input": _nf(_x((2, 16, 16, 2))), "target": _x((1, 9, 23, 1), torch.complex64),
                      "mri": (_x((1, 10, 10, 1)) > 0).to(torch.uint8),
                      "sensitivity_complex": _x((2, 70, 70, 1), torch.complex128)}),

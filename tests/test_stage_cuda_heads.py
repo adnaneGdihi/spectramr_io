@@ -77,7 +77,7 @@ def test_a_pair_outside_the_channels_raises_by_name() -> None:
 
 
 def _both(name, opts, entries, stamps):
-    """The host-collated batch of stage `name` (a dataset-level stage) and the device batch."""
+    """The host-collated batch of stage `name` and the device batch."""
     import _heads_cases as H
     from spectramr_io import gpu_stage
 
@@ -86,7 +86,10 @@ def _both(name, opts, entries, stamps):
     for k, st in enumerate(stamps):
         fields = {key: T.ScalarImage(tensor=v[k].clone()) for key, v in entries.items()}
         sub = T.Subject(**fields, **st, file_id=ids[k])
-        host.append(nat.plane_stage_apply(_shell(name, opts), sub, overrides=dict(opts)))
+        if name in H.DATASET_LEVEL:
+            host.append(nat.plane_stage_apply(_shell(name, opts), sub, overrides=dict(opts)))
+        else:
+            host.append(_shell(name, opts)(sub))
     want = nat.plane_collate(host)
     batch = {k: v.cuda() for k, v in entries.items()}
     meta = [{"file_id": ids[k], **st} for k, st in enumerate(stamps)]
