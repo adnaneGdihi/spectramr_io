@@ -59,7 +59,7 @@ pub(super) fn unit<T: FftReal>(
     }
 }
 
-fn rows<T: FftReal>(
+pub(super) fn rows<T: FftReal>(
     ax: &Axis<T>,
     src: Option<&[Complex<T>]>,
     buf: &mut [Complex<T>],
@@ -87,7 +87,7 @@ fn rows<T: FftReal>(
     }
 }
 
-fn tiles<T: FftReal>(
+pub(super) fn tiles<T: FftReal>(
     ax: &Axis<T>,
     src: Option<&[Complex<T>]>,
     buf: &mut [Complex<T>],

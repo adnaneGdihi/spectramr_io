@@ -26,6 +26,11 @@ const SHAPES: &[(&[usize], &[usize])] = &[
     // Over 1 MiB with one leading unit and a trailing axis: the column path from 2 threads on.
     (&[1, 128, 160, 8], &[1, 2]),
     (&[1, 96, 90, 2, 8], &[1, 3]),
+    // Over 1 MiB with fewer leading units than threads and nothing trailing: the per-unit
+    // parallel passes (rows, slabs and column blocks, odd lengths included).
+    (&[1, 64, 48, 50], &[1, 2, 3]),
+    (&[1, 400, 330], &[1, 2]),
+    (&[2, 40, 33, 51], &[1, 2, 3]),
 ];
 
 #[test]

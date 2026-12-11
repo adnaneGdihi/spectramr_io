@@ -12,8 +12,8 @@ use rustfft::FftDirection;
 
 /// The passes over a C-contiguous unit of `shape`, transforming `axes` (strictly increasing).
 pub struct UnitPlan<T: FftReal> {
-    axes: Vec<Axis<T>>,
-    scale: Option<T>,
+    pub(super) axes: Vec<Axis<T>>,
+    pub(super) scale: Option<T>,
     len: usize,
     tile_len: usize,
     fft_len: usize,

@@ -27,6 +27,7 @@
 
 use super::super::core::error::{Error, Result};
 mod column;
+mod intra;
 mod pass;
 mod plan;
 #[cfg(test)]
@@ -153,6 +154,13 @@ pub fn transform_threads<T: FftReal>(
     }
     let plan = UnitPlan::new(&shape[a0..], &inner, dir, conv);
     let unit_len = plan.len();
+    if intra::wanted(lead, std::mem::size_of_val(dst), threads) {
+        for (u, d) in dst.chunks_exact_mut(unit_len).enumerate() {
+            let from = src.map(|x| &x[u * unit_len..(u + 1) * unit_len]);
+            intra::unit_par(&plan, from, d, threads)?;
+        }
+        return Ok(());
+    }
     scoped_par::try_for_each_run(dst, unit_len, threads, |first, run| {
         let mut s = plan.scratch();
         for (k, u) in run.chunks_exact_mut(unit_len).enumerate() {
