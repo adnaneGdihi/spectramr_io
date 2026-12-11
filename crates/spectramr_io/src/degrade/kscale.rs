@@ -65,14 +65,9 @@ pub(super) fn scale_from(
                 (Mul::Real(f), Per::Point) => Some(&f[line * w..(line + 1) * w]),
                 _ => None,
             };
-            match real {
-                Some(f) if cscale::finite_c(src) && cscale::finite(f) => {
-                    cscale::real_row_from(src, row, f)
-                }
-                _ => {
-                    row.copy_from_slice(src);
-                    scale_rows(row, r, shape, m, per, ps);
-                }
+            if !real.is_some_and(|f| cscale::real_row_from_finite(src, row, f)) {
+                row.copy_from_slice(src);
+                scale_rows(row, r, shape, m, per, ps);
             }
         }
         Ok(())
