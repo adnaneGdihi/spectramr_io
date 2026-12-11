@@ -165,7 +165,7 @@ fn native(source: Source) -> &'static [(&'static str, Native, Extra)] {
 /// The physics-field ops, run in the input's own domain (`phys`).
 fn phys_ops(source: Source) -> &'static [(&'static str, phys::Run, Extra)] {
     match source {
-        Source::Registry => &phys::OPS,
+        Source::Registry => phys::OPS,
         _ => &[],
     }
 }

@@ -32,14 +32,8 @@ fn bias(o: &Bias, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     bias_gain(ctx, buf, "rand", |cx, cy| (scale * cx * cy).exp())
 }
 
-/// D11's field: `x gain(cos(fx π X + px), cos(fy π Y + py))`, the four uniforms per sample drawn
-/// as `draw` (D11: `exp(f32(θ max_log_b) cx cy)`; the twin's `b1` its flip-angle gain).
-pub(super) fn bias_gain(
-    ctx: &Ctx,
-    buf: &mut [C32],
-    draw: &str,
-    gain: impl Fn(f32, f32) -> f32 + Sync,
-) -> Result<Applied> {
+/// D11's per-sample `cos` of each column (`B W`) and row (`B H`), the four uniforms drawn as `draw`.
+pub(crate) fn bias_tables(ctx: &Ctx, draw: &str) -> Result<(Vec<f32>, Vec<f32>)> {
     let [s, _, h, w] = ctx.shape;
     let u = ctx.draw(draw, Kind::Uniform, s, 4)?;
     let (xs, ys) = (linspace_f32(-1.0, 1.0, w), linspace_f32(-1.0, 1.0, h));
@@ -51,6 +45,19 @@ pub(super) fn bias_gain(
         cx.extend(xs.iter().map(|&x| (fx * PI * x + px).cos()));
         cy.extend(ys.iter().map(|&y| (fy * PI * y + py).cos()));
     }
+    Ok((cx, cy))
+}
+
+/// D11's field: `x gain(cos(fx π X + px), cos(fy π Y + py))`, the four uniforms per sample drawn
+/// as `draw` (D11: `exp(f32(θ max_log_b) cx cy)`; the twin's `b1` its flip-angle gain).
+pub(super) fn bias_gain(
+    ctx: &Ctx,
+    buf: &mut [C32],
+    draw: &str,
+    gain: impl Fn(f32, f32) -> f32 + Sync,
+) -> Result<Applied> {
+    let [_, _, h, w] = ctx.shape;
+    let (cx, cy) = bias_tables(ctx, draw)?;
     field_mul(ctx, None, buf, |line, row| {
         let (cx, cy) = (&cx[line / h * w..], cy[line]);
         for (f, &c) in row.iter_mut().zip(cx) {

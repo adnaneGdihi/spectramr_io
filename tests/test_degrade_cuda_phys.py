@@ -86,6 +86,9 @@ CASES = [
     ("concomitant_phase", {}, None, 0.8, 2e-6),
     ("b0_geometric_distortion", {}, None, 0.6, 2e-6),
     ("b0_geometric_distortion", {"sequence": "epi"}, None, 0.0, 2e-6),
+    ("bias", {}, None, 0.7, 2e-6),
+    ("sar_limited_flip", {}, None, 0.6, 1e-5),
+    ("sar_limited_flip", {"etl": 8, "te_ms": 30.0}, None, 1.0, 1e-5),
 ]
 SHAPES = [(2, 4, 64, 48), (1, 3, 33, 47)]
 IDS = [f"{a}-{i}" for i, (a, *_) in enumerate(CASES)]

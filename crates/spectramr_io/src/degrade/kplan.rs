@@ -49,7 +49,7 @@ pub(crate) enum Domain {
 /// A readout phase ramp `exp(i phi(line, kx))` through k-space, one value per line (`H`, or `B H`
 /// sample-major), `c = f32(-2 pi)`.
 pub(crate) enum Phase {
-    /// `phi = c kx d[line]` (`motion::shift_lines`).
+    /// `phi = c kx d[line]` (the readout line shift of the motion ops and `b0_drift`).
     Shift(Vec<f32>),
     /// `phi = c (f_pe pe[line] + f_ro ro[line])` (`mechanical_vibration`), per sample.
     PeRo(Vec<f32>, Vec<f32>),

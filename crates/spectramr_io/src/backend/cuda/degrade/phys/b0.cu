@@ -80,3 +80,12 @@ extern "C" __global__ void cc_apply(const void* x, void* out, u32 real, const fl
     else
         ((float2*)out)[i] = y;
 }
+
+// bias: f[s, y, x] = exp((scale cx[s, x]) cy[s, y]); tables cx[B w] then cy[B h].
+extern "C" __global__ void bs_field(const float* t, u32 b, u32 h, u32 w, float scale, float* f) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    u64 hw = (u64)h * w;
+    if (i >= (u64)b * hw) return;
+    u32 s = (u32)(i / hw), p = (u32)(i % hw);
+    f[i] = expf(FM(FM(scale, t[s * w + p % w]), t[b * w + s * h + p / w]));
+}

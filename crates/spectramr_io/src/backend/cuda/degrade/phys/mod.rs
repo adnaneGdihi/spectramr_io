@@ -81,6 +81,7 @@ static PHYS: Module = Module {
         "b0_apply",
         "ph_fabs",
         "cc_apply",
+        "bs_field",
         "sc_chi",
         "sc_peak",
         "sc_apply",
@@ -131,6 +132,7 @@ pub(super) const OPS: &[(&str, Run, Extra)] = &[
     ("rician", rician::run, rician::extra),
     ("b0", b0::run, b0::extra),
     ("concomitant_phase", b0::concomitant, b0::extra),
+    ("bias", b0::bias, b0::extra),
     ("susceptibility", sus::run, sus::extra),
     ("b0_geometric_distortion", geo::run, geo::extra),
 ];

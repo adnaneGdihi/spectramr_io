@@ -1,4 +1,4 @@
-//! D10 `b0` and D23 `concomitant_phase` on the device. D10: the host's checks, draw and coefficients (`field_maps::b0_setup`),
+//! D10 `b0`, D23 `concomitant_phase` and D11 `bias` on the device. D10: the host's checks, draw and coefficients (`field_maps::b0_setup`),
 //! then two launches: the squared forward differences of the polynomial map with an exact
 //! per-sample peak, and one pass multiplying by `cis(π f)` and the dephasing dropout (the map
 //! rebuilt per element in the host's float32 order, bitwise; `sincosf`/`expf` against libm). A
@@ -7,6 +7,7 @@
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::Result;
 use crate::degrade::field_maps::{B0, b0_setup};
+use crate::degrade::level::{Bias, bias_tables};
 use crate::degrade::op::{OpSpec, bind};
 use crate::degrade::phase::{Concomitant, concomitant_setup};
 use crate::degrade::{Call, Ctx};
@@ -90,5 +91,25 @@ pub(super) fn concomitant(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Ou
         Arg::F(coef),
     ];
     ph.run("cc_apply", n, &mut a)?;
+    Ok(Outcome::Written)
+}
+
+/// D11 `bias`: the host's column and row cosines (`level::bias_tables`), the gain
+/// `exp(f32(θ max_log_b) cx cy)` per sample, one multiply (a real input's `|x f|`).
+pub(super) fn bias(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
+    let o = bind(&Bias::SPEC, opts, Bias::read)?;
+    let scale = (ctx.theta * o.max_log_b) as f32;
+    let (cx, cy) = bias_tables(ctx, "rand")?;
+    let [b, c, h, w] = dev.shape;
+    let ph = Ph::new(dev)?;
+    let ws = Ws::new(dev.shape, 0);
+    ph.check(&ws)?;
+    let mut t = Tables::new();
+    let at = t.push(&[cx, cy].concat());
+    let tab = t.upload(&ph, &ws)? + 4 * at as u64;
+    let f = ph.at(ws.field);
+    let mut a = [Arg::P(tab), u(b), u(h), u(w), Arg::F(scale), Arg::P(f)];
+    ph.run("bs_field", b * h * w, &mut a)?;
+    ph.mul(io, f, c, true)?;
     Ok(Outcome::Written)
 }

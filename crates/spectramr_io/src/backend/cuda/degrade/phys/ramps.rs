@@ -4,7 +4,7 @@
 
 use crate::core::error::Result;
 use crate::degrade::op::{OpSpec, bind};
-use crate::degrade::{Ctx, drift, phase};
+use crate::degrade::{Ctx, drift, phase, sar};
 
 use super::super::kplan::run;
 use super::super::{Dev, Outcome, Run, no_extra};
@@ -22,7 +22,11 @@ macro_rules! plans {
 plans!(
     b0_drift(drift::B0Drift) = drift::b0_drift_plan,
     eddy(phase::Eddy) = phase::eddy_plan,
+    sar_limited_flip(sar::SarLimitedFlip) = sar::sar_limited_flip_plan,
 );
 
-pub(in super::super) const LIFTED: &[(&str, Run, Extra)] =
-    &[("b0_drift", b0_drift, no_extra), ("eddy", eddy, no_extra)];
+pub(in super::super) const LIFTED: &[(&str, Run, Extra)] = &[
+    ("b0_drift", b0_drift, no_extra),
+    ("eddy", eddy, no_extra),
+    ("sar_limited_flip", sar_limited_flip, no_extra),
+];

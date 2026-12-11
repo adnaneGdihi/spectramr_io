@@ -3,7 +3,7 @@
 //!
 //! - `spin_warp` (default): `τ = t_ky / t_last` per line ([`line_times`] at TR 1, so `ky /
 //!   (H - 1)`), and line `ky` moves `-df / bw_hz_per_px` px along readout
-//!   ([`super::motion::shift_lines`], the readout line shift's one owner).
+//!   (the readout line shift `kplan::Phase::Shift`, its one owner).
 //! - `epi`: one shot per slice, `τ = 1`, so every line moves `-df H esp_s` px along PE (the
 //!   owner's `shift_lines`, `exp(-2πi f_pe d)` per line); `esp_s` is required.
 //!
