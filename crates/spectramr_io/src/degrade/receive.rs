@@ -88,7 +88,9 @@ pub(crate) fn gain_drift_plan(o: &GainDrift, ctx: &Ctx) -> Result<KPlan<'static>
     Ok(KPlan::Mul(Factors::Real(gains), Per::Line, Domain::Always))
 }
 
-fn clipping(o: &Clipping, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// D47's clip-level factor `f32(1 - θ depth)` after the owner's option checks; `None` at θ <= 0
+/// (the owner returns `x`).
+pub(crate) fn clip_factor(o: &Clipping, ctx: &Ctx) -> Result<Option<f32>> {
     let (mut depth, min_clip) = (o.depth, o.min_clip_level);
     if min_clip != 0.1 {
         if depth != 0.9 {
@@ -104,37 +106,45 @@ fn clipping(o: &Clipping, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             "depth must lie in (0, 1) so the clip level stays positive, got {depth:?}"
         )));
     }
-    if ctx.theta <= 0.0 {
-        return Ok(Applied::Identity);
+    Ok((ctx.theta > 0.0).then_some((1.0 - ctx.theta * depth) as f32))
+}
+
+/// `clamp(v, -l, l)` with NaN propagated from either side (torch's `clamp`).
+#[inline]
+pub(crate) fn clip(v: f32, l: f32) -> f32 {
+    let lo = if v.is_nan() || (-l).is_nan() {
+        f32::NAN
+    } else {
+        v.max(-l)
+    };
+    if lo.is_nan() || l.is_nan() {
+        f32::NAN
+    } else {
+        lo.min(l)
     }
+}
+
+fn clipping(o: &Clipping, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let Some(f) = clip_factor(o, ctx)? else {
+        return Ok(Applied::Identity);
+    };
     let [_, _, h, w] = ctx.shape;
     fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
-    let level: Vec<f32> = peaks(ctx, buf)
-        .iter()
-        .map(|p| (1.0 - ctx.theta * depth) as f32 * p)
-        .collect();
-    per_part(ctx, buf, &level, |v, l| {
-        let lo = if v.is_nan() || (-l).is_nan() {
-            f32::NAN
-        } else {
-            v.max(-l)
-        };
-        if lo.is_nan() || l.is_nan() {
-            f32::NAN
-        } else {
-            lo.min(l)
-        }
-    })?;
+    let level: Vec<f32> = peaks(ctx, buf).iter().map(|p| f * p).collect();
+    per_part(ctx, buf, &level, clip)?;
     Ok(Applied::Done)
 }
 
+/// D48's step divisor `f32(2^(enob - 1))`; `None` at θ <= 0 (the owner returns `x`).
+pub(crate) fn quant_den(o: &Quantization, ctx: &Ctx) -> Option<f32> {
+    let enob = 16.0 - (16.0 - o.min_enob) * ctx.theta;
+    (ctx.theta > 0.0).then(|| 2f64.powf(enob - 1.0) as f32)
+}
+
 fn quantization(o: &Quantization, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let min_enob = o.min_enob;
-    if ctx.theta <= 0.0 {
+    let Some(den) = quant_den(o, ctx) else {
         return Ok(Applied::Identity);
-    }
-    let enob = 16.0 - (16.0 - min_enob) * ctx.theta;
-    let den = 2f64.powf(enob - 1.0) as f32;
+    };
     fft2c(
         buf,
         (ctx.shape[2], ctx.shape[3], 1),

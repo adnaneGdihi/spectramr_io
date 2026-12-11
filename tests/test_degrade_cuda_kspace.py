@@ -45,6 +45,17 @@ CASES = [
     (CORE, "gaussian_noise", {}, 0.6, 1e-5, "sample", None),
     (CORE, "rician_noise", {}, 0.6, 1e-5, "call", None),
     (CORE, "rician_noise", {}, 0.6, 1e-5, "sample", None),
+    (REG, "adc_clipping", {}, 0.6, 2e-5, None, None),
+    (REG, "adc_quantization", {"min_enob": 6.0}, 0.6, 2e-5, None, None),
+    (REG, "spike", {}, 0.6, 2e-5, None, None),
+    (REG, "spike", {}, 0.0, 1e-6, None, None),
+    (REG, "emi", {}, 0.6, 2e-5, None, None),
+    (REG, "iq_ghost", {}, 0.6, 2e-5, None, None),
+    (REG, "coil_dropout", {}, 0.8, 2e-5, None, None),
+    (REG, "coil_dropout", {"mode": "partial"}, 0.8, 2e-5, None, None),
+    (REG, "antialias_rolloff", {}, 0.7, 2e-5, None, None),
+    (REG, "antialias_rolloff", {"noise_sigma": 0.05}, 0.7, 2e-5, None, None),
+    (REG, "resolution_snr", {}, 0.6, 2e-5, None, None),
 ]
 SHAPES = [(2, 4, 64, 48), (3, 1, 33, 47)]
 
@@ -83,7 +94,12 @@ def _ids(v):
 @pytest.mark.parametrize(("source", "axis", "opts", "theta", "rtol", "pool", "inputs"), CASES, ids=_ids)
 def test_device_matches_host(source, axis, opts, theta, rtol, pool, inputs, shape, dtype) -> None:
     x = _x(shape, dtype)
-    ref = _host(source, axis, x, theta, opts, pool, inputs)
+    try:
+        ref = _host(source, axis, x, theta, opts, pool, inputs)
+    except Exception as exc:  # noqa: BLE001  (the device must refuse it the same way)
+        with pytest.raises(type(exc)):
+            _dev(source, axis, x, theta, opts, pool, inputs)
+        return
     got = _dev(source, axis, x, theta, opts, pool, inputs)
     scale = float(np.abs(ref).max())
     err = float(np.abs(got - ref).max())

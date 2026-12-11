@@ -79,13 +79,19 @@ pub(crate) fn stimulated_echo_plan(o: &StimulatedEcho, ctx: &Ctx) -> Result<KPla
     Ok(KPlan::Mul(Factors::Complex(m), Per::Line, Domain::Always))
 }
 
-fn iq_ghost(o: &IqGhost, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// D25's `(dc, iq)` gains from the call's two uniforms.
+pub(crate) fn iq_gains(o: &IqGhost, ctx: &Ctx) -> Result<(f32, f32)> {
     let (dc_max, iq_max) = (o.max_dc_offset, o.max_iq_imbalance);
     let u = ctx.draw("rand", Kind::Uniform, 1, 2)?;
     let mut r = [0f32; 2];
     u.fill(0, &mut r)?;
     let dc = (dc_max * ctx.theta) as f32 * (1.0 + 0.1 * (r[0] - 0.5));
     let iq = (iq_max * ctx.theta) as f32 * (1.0 + 0.1 * (r[1] - 0.5));
+    Ok((dc, iq))
+}
+
+fn iq_ghost(o: &IqGhost, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (dc, iq) = iq_gains(o, ctx)?;
     let [_, c, h, w] = ctx.shape;
     // flip then roll by 1 - n % 2: sample i reads n - 1 - ((i - s) mod n).
     let mirror = |n: usize| -> Vec<usize> {

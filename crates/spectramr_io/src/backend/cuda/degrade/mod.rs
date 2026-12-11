@@ -16,6 +16,7 @@
 
 mod cs;
 mod dev;
+mod kart;
 mod kplan;
 mod levels;
 mod noise;
@@ -40,7 +41,8 @@ static MODULE: Module = Module {
         include_str!("offres.cu"),
         include_str!("cs.cu"),
         include_str!("kplan.cu"),
-        include_str!("noise.cu")
+        include_str!("noise.cu"),
+        include_str!("kart.cu")
     ),
     kernels: &[
         "st_lift",
@@ -78,6 +80,20 @@ static MODULE: Module = Module {
         "ns_core_sigma",
         "ns_cg_sigma",
         "ns_add",
+        "ka_peak",
+        "ka_peak_fin",
+        "ka_parts",
+        "ka_spike_hits",
+        "ka_spike_add",
+        "ka_keep_if_none",
+        "ka_tone_w",
+        "ka_tone_add",
+        "ka_iq_mirror",
+        "ka_iq_centre",
+        "ka_dropout",
+        "ka_select",
+        "ka_knoise",
+        "ka_res_sigma",
     ],
 };
 
@@ -114,7 +130,7 @@ fn no_extra(_: &Call, _: &[(String, Meta)], _: &Launch, _: i32) -> Result<usize>
 }
 
 /// The registry ops the device stage runs.
-const OPS: [(&str, Run, Extra); 23] = [
+const OPS: [(&str, Run, Extra); 31] = [
     ("rigid_motion", ops::rigid, ops::rigid_extra),
     ("correlated_coil_noise", ops::corr, no_extra),
     ("gibbs", ops::gibbs, no_extra),
@@ -138,6 +154,14 @@ const OPS: [(&str, Run, Extra); 23] = [
     ("tse_t2_blur", kplan::tse_t2_blur, no_extra),
     ("t1_shot_blur", kplan::t1_shot_blur, no_extra),
     ("complex_gaussian", noise::complex_gaussian, no_extra),
+    ("adc_clipping", kart::clipping, no_extra),
+    ("adc_quantization", kart::quantization, no_extra),
+    ("spike", kart::spike, kart::spike_extra),
+    ("emi", kart::emi, kart::emi_extra),
+    ("iq_ghost", kart::iq_ghost, no_extra),
+    ("coil_dropout", kart::dropout, no_extra),
+    ("antialias_rolloff", kart::antialias, no_extra),
+    ("resolution_snr", kart::resolution, no_extra),
 ];
 
 /// The core-library ops the device stage runs.
