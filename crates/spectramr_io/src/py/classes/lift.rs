@@ -124,6 +124,13 @@ impl Lifted {
                     let name: String = k.extract()?;
                     metas.push((name.clone(), m.clone()));
                     entries.push((name, Entry::Meta(m)));
+                } else {
+                    return Err(PyTypeError::new_err(format!(
+                        "subject entry {} is a {}; the plane lifts a tensor, an image, None, a \
+                         str/bool/int64/float or a flat list or tuple of those",
+                        k.repr()?,
+                        v.get_type().name()?
+                    )));
                 }
                 continue;
             }
