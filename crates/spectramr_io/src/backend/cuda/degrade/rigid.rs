@@ -24,8 +24,10 @@ pub enum Route {
     Gemm,
 }
 
-/// The static route, measured on P100 (lane L8, jobs listed in `ROUTE_EVIDENCE`): CGEMM where it
-/// won by at least 10% in two jobs, the fused kernel otherwise.
+/// The static route, measured on P100 (lane L8, `ROUTE_EVIDENCE`): CGEMM where it won by at least
+/// 10% in every job (15x640x368: 5.20-5.52 vs 6.21-6.24 ms), the fused kernel otherwise (it won
+/// at 16x320x320, B = 1 and 4, and 8x256x256 by 11-31%: the per-pose render costs as much as
+/// the GEMM there, and the fused kernel never stores it).
 pub fn route(shape: [usize; 4]) -> Route {
     let [_, _, h, _] = shape;
     if h >= GEMM_MIN_H {
@@ -36,8 +38,8 @@ pub fn route(shape: [usize; 4]) -> Route {
 }
 
 /// Fewest phase-encode lines (the GEMM's inner dimension) at which CGEMM is taken.
-pub const GEMM_MIN_H: usize = 512;
-pub const ROUTE_EVIDENCE: &str = "P100 jobs 18247552, 18247626";
+pub const GEMM_MIN_H: usize = 640;
+pub const ROUTE_EVIDENCE: &str = "P100 jobs 18247552, 18247626 (2026-12-11)";
 
 impl Route {
     pub fn name(self) -> &'static str {

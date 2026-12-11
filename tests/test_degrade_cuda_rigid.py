@@ -12,7 +12,7 @@ from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
 # One shape per route: the GEMM route starts at GEMM_MIN_H phase-encode lines (odd width, odd H).
-ROUTES = {"fused st_rigid_cols": (2, 3, 64, 48), "render + cuBLAS CGEMM": (1, 2, 521, 37)}
+ROUTES = {"fused st_rigid_cols": (2, 3, 64, 48), "render + cuBLAS CGEMM": (1, 2, 641, 37)}
 
 
 @GPU
