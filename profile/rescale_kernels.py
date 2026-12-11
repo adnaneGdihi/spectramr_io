@@ -33,7 +33,7 @@ def main() -> None:
         print(f"--- device RescaleIntensity(0,100) B={b}, 10 calls")
         print(prof.key_averages().table(sort_by="cuda_time_total", row_limit=15))
     subprocess.run([sys.executable, "transform_cuda_intensity.py", "--ops", "RescaleIntensity",
-                    "RescaleIntensity(0,100)", "Gamma", "--threads", "1", "8"], check=False)
+                    "RescaleIntensity(0,100)", "Gamma", "ZNormalization", "--threads", "1", "8"], check=False)
 
 
 if __name__ == "__main__":
