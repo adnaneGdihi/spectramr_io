@@ -3,8 +3,9 @@
 The host reference is the stage itself, run through the plane (`spectramr.data.plane`) on each
 item; the device takes the item's deterministic-twin options and, for a drawing stage, its stream
 key (`plane_draw_seed`). Tolerances: the FFT ops match to the FFT's rounding (cuFFT against
-rustfft); Rician noise and the bias field match to CUDA's double `log`/`sincos`/`exp` against libm,
-which moves a float32 output only when a double lands on a rounding boundary.
+rustfft); the bias field matches to CUDA's double `exp` against libm, which moves a float32 output
+only when a double lands on a rounding boundary; Rician noise is bitwise, its float64 normals
+being the host stream's (both evaluate rng/normal64.rs's fdlibm polynomials unfused).
 """
 
 from __future__ import annotations
@@ -60,7 +61,7 @@ CASES = [
                 "invert": False}], 2e-5),
     ("BiasField", [{"coefficients": COEF, "order": 3, "invert": False},
                    {"coefficients": COEF[:10], "order": 2, "invert": False}], 1e-6),
-    ("RandomRicianNoise", [{"noise_level": 0.05}, {"noise_level": 0.2}], 1e-6),
+    ("RandomRicianNoise", [{"noise_level": 0.05}, {"noise_level": 0.2}], 0.0),
 ]  # fmt: skip
 
 
@@ -128,15 +129,14 @@ def test_refusals_name_the_problem() -> None:
 
 
 @GPU
-def test_device_f64_normals_round_to_the_host_float32() -> None:
-    n = 1 << 18
-    host = np.empty(2 * n)
+@pytest.mark.parametrize("start", [0, 1, 12345])
+def test_device_f64_normals_are_bitwise_the_host_stream(start) -> None:
+    n = 1 << 20
     key = nat.plane_draw_seed(ROOT, 0, "p0", "RandomRicianNoise", "0")
-    nat.stream_fill_normal(ROOT, "data_sample", ["plane|0|p0|RandomRicianNoise|0"], host)
-    zero = torch.zeros((1, 1, n, 1, 1), device="cuda")
-    # x = 0, s = 1: the output is |(a, b)| of the draws, so a mismatch shows as a voxel off.
-    dev = gpu.transform("RandomRicianNoise", zero, {"noise_level": 1.0}, seeds=[key])
-    a, b = host[:n].astype(np.float32), host[n:].astype(np.float32)
-    want = np.sqrt(a * a + b * b)
-    got = dev.cpu().numpy().ravel()
-    assert int((got != want).sum()) <= 2
+    host = np.empty(n)
+    nat.stream_fill_normal(ROOT, "data_sample", ["plane|0|p0|RandomRicianNoise|0"], host, start)
+    dev = torch.empty(n, dtype=torch.float64, device="cuda")
+    stream = torch.cuda.current_stream().cuda_stream
+    nat.gpu_normal64(dev.device.index, stream, key, start, n, dev.data_ptr())
+    got = dev.cpu().numpy()
+    assert int((got.view(np.uint64) != host.view(np.uint64)).sum()) == 0

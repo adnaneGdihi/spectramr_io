@@ -141,3 +141,9 @@ extern "C" __global__ void tf_spike(float2* y, const float* part, const float* t
     *v = invert ? make_float2(__fsub_rn(v->x, er), __fsub_rn(v->y, ei))
                 : make_float2(__fadd_rn(v->x, er), __fadd_rn(v->y, ei));
 }
+
+// Draws [start, start + n) of the stream's float64 normal, for a test against Stream.
+extern "C" __global__ void tf_normal64(double* out, u64 n, u64 seed, u64 start) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) out[i] = normal_f64((u32)seed, (u32)(seed >> 32), start + i);
+}

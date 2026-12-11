@@ -83,8 +83,24 @@ fn gpu_transform(
     .map_err(err)
 }
 
+/// `n` float64 normals of the stream `seed` from draw `start` into the device buffer `out`.
+#[pyfunction]
+fn gpu_normal64(
+    py: Python<'_>,
+    device: i32,
+    stream: u64,
+    seed: u64,
+    start: u64,
+    n: usize,
+    out: u64,
+) -> PyResult<()> {
+    py.detach(|| cuda::normal64(device, stream, seed, start, n, out))
+        .map_err(err)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gpu_transform_ops, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_normal64, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_transform_workspace, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_transform, m)?)
 }

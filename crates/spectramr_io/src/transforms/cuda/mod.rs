@@ -32,6 +32,7 @@ static MODULE: Module = Module {
         "tf_real",
         "tf_peak",
         "tf_spike",
+        "tf_normal64",
     ],
 };
 
@@ -179,6 +180,22 @@ pub fn apply(
         lay,
     };
     run(&dev, call, (x, out))
+}
+
+/// Draws `start .. start + n` of stream `seed`'s float64 normal into the device buffer `out`.
+pub fn normal64(
+    ordinal: i32,
+    stream: u64,
+    seed: u64,
+    start: u64,
+    n: usize,
+    out: u64,
+) -> Result<()> {
+    let l = Launch::new(&MODULE, ordinal, stream)?;
+    let blocks = u32::try_from(n.div_ceil(BLOCK as usize))
+        .map_err(|_| Error::Unsupported(format!("{n} draws exceed one launch")))?;
+    let mut a = [Arg::P(out), Arg::L(n as u64), Arg::L(seed), Arg::L(start)];
+    l.run("tf_normal64", (blocks, 1), BLOCK, &mut a)
 }
 
 /// The launch context of one call.

@@ -61,21 +61,89 @@ __device__ float normal_f32(u32 k0, u32 k1, u64 i) {
     return (lane & 1) ? __fmul_rn(r, s) : __fmul_rn(r, co);
 }
 
-// Both float64 normals of block `b` of the stream (domain 5): Box-Muller on its two u64 words,
-// draw 2b = r cos, 2b + 1 = r sin (rng/stream.rs). CUDA's double log and sincos stand for the
-// platform libm (both within 2 ulp), so a draw can differ from the host's in the last bits of the
-// double; its float32 rounding almost never does.
+// The float64 normal of rng/normal64.rs (fdlibm's log, __sin, __cos and the three-stage pi/2
+// reduction), every operation an explicit-rounding intrinsic so no module's --fmad setting
+// contracts it: the draws are bitwise the host's.
+#define DM __dmul_rn
+#define DA __dadd_rn
+#define DS __dsub_rn
+
+__device__ __forceinline__ double fd_log(double x) {
+    const double ln2_hi = 6.93147180369123816490e-01, ln2_lo = 1.90821492927058770002e-10;
+    const double lg0 = 6.666666666666735130e-01, lg1 = 3.999999999940941908e-01,
+                 lg2 = 2.857142874366239149e-01, lg3 = 2.222219843214978396e-01,
+                 lg4 = 1.818357216161805012e-01, lg5 = 1.531383769920937332e-01,
+                 lg6 = 1.479819860511658591e-01;
+    u64 bits = (u64)__double_as_longlong(x);
+    u32 hx = (u32)(bits >> 32) + (0x3ff00000u - 0x3fe6a09eu);
+    int k = (int)(hx >> 20) - 0x3ff;
+    hx = (hx & 0x000fffffu) + 0x3fe6a09eu;
+    double m = __longlong_as_double((long long)(((u64)hx << 32) | (bits & 0xffffffffull)));
+    double f = DS(m, 1.0);
+    double hfsq = DM(DM(0.5, f), f);
+    double s = __ddiv_rn(f, DA(2.0, f));
+    double z = DM(s, s), w = DM(z, z);
+    double t1 = DM(w, DA(lg1, DM(w, DA(lg3, DM(w, lg5)))));
+    double t2 = DM(z, DA(lg0, DM(w, DA(lg2, DM(w, DA(lg4, DM(w, lg6)))))));
+    double dk = (double)k;
+    double v = DA(DM(s, DA(hfsq, DA(t2, t1))), DM(dk, ln2_lo));
+    return DA(DA(DS(v, hfsq), f), DM(dk, ln2_hi));
+}
+
+__device__ __forceinline__ double fd_ksin(double x, double y) {
+    const double s0 = -1.66666666666666324348e-01, s1 = 8.33333333332248946124e-03,
+                 s2 = -1.98412698298579493134e-04, s3 = 2.75573137070700676789e-06,
+                 s4 = -2.50507602534068634195e-08, s5 = 1.58969099521155010221e-10;
+    double z = DM(x, x), w = DM(z, z);
+    double r = DA(DA(s1, DM(z, DA(s2, DM(z, s3)))), DM(DM(z, w), DA(s4, DM(z, s5))));
+    double v = DM(z, x);
+    return DS(x, DS(DS(DM(z, DS(DM(0.5, y), DM(v, r))), y), DM(v, s0)));
+}
+
+__device__ __forceinline__ double fd_kcos(double x, double y) {
+    const double c0 = 4.16666666666666019037e-02, c1 = -1.38888888888741095749e-03,
+                 c2 = 2.48015872894767294178e-05, c3 = -2.75573143513906633035e-07,
+                 c4 = 2.08757232129817482790e-09, c5 = -1.13596475577881948265e-11;
+    double z = DM(x, x), w = DM(z, z);
+    double r = DA(DM(z, DA(c0, DM(z, DA(c1, DM(z, c2))))),
+                  DM(DM(w, w), DA(c3, DM(z, DA(c4, DM(z, c5))))));
+    double hz = DM(0.5, z), w2 = DS(1.0, hz);
+    return DA(w2, DA(DS(DS(1.0, w2), hz), DS(DM(z, r), DM(x, y))));
+}
+
+// (sin x, cos x) for x in [0, 2 pi).
+__device__ __forceinline__ void fd_sincos(double x, double* so, double* co) {
+    const double toint = 6755399441055744.0, invpio2 = 6.36619772367581382433e-01;
+    const double p1 = 1.57079632673412561417e+00, p2 = 6.07710050630396597660e-11;
+    const double p3 = 2.02226624871116645580e-21, p3t = 8.47842766036889956997e-32;
+    double fnn = DS(DA(DM(x, invpio2), toint), toint);
+    int n = (int)fnn;
+    double r = DS(x, DM(fnn, p1));
+    double t = r, w = DM(fnn, p2);
+    r = DS(t, w);
+    t = r;
+    w = DM(fnn, p3);
+    r = DS(t, w);
+    w = DS(DM(fnn, p3t), DS(DS(t, r), w));
+    double y0 = DS(r, w), y1 = DS(DS(r, y0), w);
+    double s = fd_ksin(y0, y1), c = fd_kcos(y0, y1);
+    if (n & 1) { double q = s; s = c; c = -q; }
+    if (n & 2) { s = -s; c = -c; }
+    *so = s; *co = c;
+}
+
+// Both float64 normals of block `b` of the stream (domain 5): draw 2b = r cos, 2b + 1 = r sin.
 __device__ void normal_f64_pair(u32 k0, u32 k1, u64 b, double* z0, double* z1) {
     u32 c[4] = {(u32)b, (u32)(b >> 32), 5u, 0u};
     philox(c, k0, k1);
     u64 a = ((u64)c[0] << 32) | c[1], e = ((u64)c[2] << 32) | c[3];
     const double t53 = 1.1102230246251565404236316680908203125e-16;
-    double u1 = __dmul_rn((double)((a >> 11) + 1), t53), u2 = __dmul_rn((double)(e >> 11), t53);
-    double r = __dsqrt_rn(__dmul_rn(-2.0, log(u1)));
+    double u1 = DM((double)((a >> 11) + 1), t53), u2 = DM((double)(e >> 11), t53);
+    double r = __dsqrt_rn(DM(-2.0, fd_log(u1)));
     double sn, cn;
-    sincos(__dmul_rn(6.283185307179586, u2), &sn, &cn);
-    *z0 = __dmul_rn(r, cn);
-    *z1 = __dmul_rn(r, sn);
+    fd_sincos(DM(6.283185307179586, u2), &sn, &cn);
+    *z0 = DM(r, cn);
+    *z1 = DM(r, sn);
 }
 
 // Draw i of the stream's float64 normal.
