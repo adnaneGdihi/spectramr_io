@@ -64,7 +64,6 @@ super::kplan::host!(
     eddy(Eddy) = eddy_plan,
 );
 
-/// D14 on the host (the twin's `eddy_current` stage calls it too).
 pub(crate) fn stimulated_echo_plan(o: &StimulatedEcho, ctx: &Ctx) -> Result<KPlan<'static>> {
     let (amp, shift) = (o.max_amp, o.max_shift_px);
     let u = ctx.draw("rand", Kind::Uniform, 1, 1)?;
