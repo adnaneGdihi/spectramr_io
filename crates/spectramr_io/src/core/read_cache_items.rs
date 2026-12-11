@@ -7,10 +7,10 @@
 //! per schedule generation (once per loader pass), not per hit: a file rewritten during a pass
 //! is seen at the next pass, where the entry is dropped and the item rebuilt (`stale`).
 
-use super::read_cache_plan::{ItemRef, Plan, Policy, rank};
+use super::read_cache_plan::{ItemRef, Plan, Policy, belady_victims, rank};
 use super::read_cache_store::FileId;
 use std::any::Any;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -48,6 +48,8 @@ pub struct ItemStats {
 #[derive(Default)]
 pub struct Items {
     map: HashMap<ItemRef, Entry>,
+    /// LRU order: tick of last use -> item.
+    order: BTreeMap<u64, ItemRef>,
     pub bytes: u64,
     pub stats: ItemStats,
 }
@@ -66,7 +68,8 @@ impl Items {
         let Some(e) = self.map.get_mut(&r) else {
             return Found::Miss;
         };
-        e.tick = tick;
+        self.order.remove(&std::mem::replace(&mut e.tick, tick));
+        self.order.insert(tick, r);
         if e.checked == generation {
             Found::Hit(e.value.clone())
         } else {
@@ -83,6 +86,7 @@ impl Items {
 
     pub fn remove(&mut self, r: ItemRef) {
         if let Some(e) = self.map.remove(&r) {
+            self.order.remove(&e.tick);
             self.bytes -= e.bytes;
         }
     }
@@ -118,17 +122,30 @@ impl Items {
         if policy == Policy::Lru || self.bytes + bytes <= budget {
             return true;
         }
-        let mine = rank(plan.next_item(r), tick);
-        let worst = self
-            .map
-            .iter()
-            .map(|(&k, e)| rank(plan.next_item(k), e.tick))
-            .max();
-        let keep = !worst.is_some_and(|w| w <= mine);
+        let keep = self
+            .victims(bytes, budget, rank(plan.next_item(r), tick), plan)
+            .is_some();
         if !keep {
             self.stats.bypassed += 1;
         }
         keep
+    }
+
+    /// The items Belady evicts to make room for `bytes` ranked `incoming`; `None`: bypass.
+    fn victims(
+        &self,
+        bytes: u64,
+        budget: u64,
+        incoming: (u64, u64),
+        plan: &Plan,
+    ) -> Option<Vec<ItemRef>> {
+        belady_victims(
+            self.order.iter().map(|(at, r)| (*at, r)),
+            |r| plan.next_item(*r),
+            |r| self.map.get(r).map_or(0, |e| e.bytes),
+            (self.bytes + bytes).saturating_sub(budget),
+            incoming,
+        )
     }
 
     /// Keep `value` (of `bytes`) as item `r` within `budget`, dropping what `policy` picks; the
@@ -151,21 +168,20 @@ impl Items {
         if bytes > budget {
             return;
         }
-        let mut doomed: Vec<((u64, u64), ItemRef)> = Vec::new();
-        if self.bytes + bytes > budget {
-            doomed = self
-                .map
-                .iter()
-                .map(|(&k, e)| match policy {
-                    Policy::Belady => (rank(plan.next_item(k), e.tick), k),
-                    Policy::Lru => ((0, u64::MAX - e.tick), k),
-                })
-                .collect();
-            doomed.sort_unstable_by_key(|e| std::cmp::Reverse(e.0));
+        let doomed = match policy {
+            Policy::Belady if self.bytes + bytes > budget => self
+                .victims(bytes, budget, rank(plan.next_item(r), tick), plan)
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        for k in doomed {
+            self.remove(k);
+            self.stats.evictions += 1;
         }
-        let mut doomed = doomed.into_iter();
         while self.bytes + bytes > budget {
-            let Some((_, k)) = doomed.next() else { break };
+            let Some((_, &k)) = self.order.first_key_value() else {
+                break;
+            };
             self.remove(k);
             self.stats.evictions += 1;
         }
@@ -179,6 +195,7 @@ impl Items {
                 checked: generation,
             },
         );
+        self.order.insert(tick, r);
         self.bytes += bytes;
         self.stats.inserts += 1;
     }

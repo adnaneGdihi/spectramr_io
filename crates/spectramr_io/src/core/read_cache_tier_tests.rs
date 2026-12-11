@@ -1,7 +1,7 @@
 //! Belady and LRU eviction of both tiers on planted schedules, byte accounting, staleness.
 
 use super::read_cache_items::{Files, Found, Items, Value};
-use super::read_cache_plan::{Plan, Policy, rank};
+use super::read_cache_plan::{BELADY_WINDOW, Plan, Policy, belady_victims, rank};
 use super::read_cache_store::{BlockKey, FileId, Inner};
 use std::sync::Arc;
 
@@ -163,4 +163,31 @@ fn an_item_larger_than_the_budget_is_not_kept() {
     assert!(!items.admits((IX, 0), 251, 1, 250, Policy::Belady, &plan));
     assert_eq!(items.stats.oversize, 1);
     assert!(items.is_empty());
+}
+
+#[test]
+fn belady_ranks_one_window_of_the_least_recent_at_a_time() {
+    let keys: Vec<u32> = (0..200).collect();
+    let lru = || keys.iter().enumerate().map(|(t, k)| (t as u64, k));
+    // Key 150 is never read again, but it lies outside the first window.
+    let next = |k: &u32| (*k != 150).then_some(u64::from(*k));
+    let w = BELADY_WINDOW as u32;
+    let v = belady_victims(lru(), next, |_| 10, 30, (0, 0)).unwrap();
+    assert_eq!(
+        v,
+        vec![w - 1, w - 2, w - 3],
+        "the worst of the first window"
+    );
+    let v = belady_victims(lru(), next, |_| 10, 10 * (u64::from(w) + 6), (0, 0)).unwrap();
+    assert_eq!(
+        v.len(),
+        BELADY_WINDOW + 6,
+        "room spills into the next window"
+    );
+    assert!(v.contains(&(2 * w - 1)) && !v.contains(&150));
+    let late = (u64::MAX, u64::MAX);
+    assert!(
+        belady_victims(lru(), next, |_| 10, 10, late).is_none(),
+        "read latest: bypassed"
+    );
 }

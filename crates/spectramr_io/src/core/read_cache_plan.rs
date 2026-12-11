@@ -113,3 +113,43 @@ impl Plan {
 pub fn rank(next: Option<u64>, tick: u64) -> (u64, u64) {
     (next.unwrap_or(u64::MAX), u64::MAX - tick)
 }
+
+/// How many of the least recently used entries a Belady eviction ranks at a time. Ranking every
+/// resident per insert cost 12x the decode with ~1e5 small chunks resident (m4raw, 512 MiB).
+pub const BELADY_WINDOW: usize = 64;
+
+/// The entries Belady evicts to free `need` bytes for an entry ranked `incoming`: walk `lru`
+/// (least recent first, as `(tick, key)`) a window at a time and take each window's worst first.
+/// `None`: the incoming entry is read later than the worst entry of the first window, so it is
+/// not kept. Without a schedule every rank ties on next use and this is exactly LRU.
+pub fn belady_victims<'a, K: Clone + 'a>(
+    mut lru: impl Iterator<Item = (u64, &'a K)>,
+    next: impl Fn(&K) -> Option<u64>,
+    size: impl Fn(&K) -> u64,
+    need: u64,
+    incoming: (u64, u64),
+) -> Option<Vec<K>> {
+    let (mut doomed, mut freed) = (Vec::new(), 0u64);
+    while freed < need {
+        let mut window: Vec<((u64, u64), &K)> = lru
+            .by_ref()
+            .take(BELADY_WINDOW)
+            .map(|(at, k)| (rank(next(k), at), k))
+            .collect();
+        if window.is_empty() {
+            break;
+        }
+        window.sort_unstable_by_key(|e| std::cmp::Reverse(e.0));
+        if doomed.is_empty() && window[0].0 <= incoming {
+            return None;
+        }
+        for (_, k) in window {
+            if freed >= need {
+                break;
+            }
+            freed += size(k);
+            doomed.push(k.clone());
+        }
+    }
+    Some(doomed)
+}

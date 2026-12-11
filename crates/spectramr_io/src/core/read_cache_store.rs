@@ -7,7 +7,7 @@ use super::body::Encoding;
 use super::error::Result;
 use super::read_cache_items::Items;
 use super::read_cache_memo::Memos;
-use super::read_cache_plan::{ItemRef, Plan, Policy, rank};
+use super::read_cache_plan::{ItemRef, Plan, Policy, belady_victims, rank};
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{File, Metadata};
@@ -202,22 +202,22 @@ impl Inner {
             return;
         }
         let t = self.next();
-        // Belady ranks the residents once per full insert: the ones read latest go first, and
-        // the incoming block is not kept when it is read later than every one that would go.
-        let mut doomed: Vec<((u64, u64), BlockKey)> = Vec::new();
+        // Belady ranks the least recently used residents a window at a time (`belady_victims`).
+        let mut doomed: Vec<BlockKey> = Vec::new();
         if policy == Policy::Belady && self.bytes + n > budget {
-            doomed = self
-                .blocks
-                .iter()
-                .map(|(k, (_, at))| (rank(self.next_use(k), *at), k.clone()))
-                .collect();
-            doomed.sort_unstable_by_key(|e| std::cmp::Reverse(e.0));
-            if doomed
-                .first()
-                .is_some_and(|w| w.0 <= rank(self.next_use(&key), t))
-            {
-                self.stats.bypassed += 1;
-                return;
+            let found = belady_victims(
+                self.order.iter().map(|(at, k)| (*at, k)),
+                |k| self.next_use(k),
+                |k| self.blocks.get(k).map_or(0, |(b, _)| b.len() as u64),
+                self.bytes + n - budget,
+                rank(self.next_use(&key), t),
+            );
+            match found {
+                Some(d) => doomed = d,
+                None => {
+                    self.stats.bypassed += 1;
+                    return;
+                }
             }
         }
         if let Some(fp) = racy {
@@ -231,7 +231,9 @@ impl Inner {
         while self.bytes > budget {
             let k = match policy {
                 Policy::Lru => self.order.first_key_value().map(|(_, k)| k.clone()),
-                Policy::Belady => doomed.next().map(|(_, k)| k),
+                Policy::Belady => doomed
+                    .next()
+                    .or_else(|| self.order.first_key_value().map(|(_, k)| k.clone())),
             };
             let Some(k) = k else { break };
             if self.blocks.contains_key(&k) {
