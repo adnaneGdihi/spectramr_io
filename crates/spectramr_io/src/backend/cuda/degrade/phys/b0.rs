@@ -1,0 +1,67 @@
+//! D10 `b0` on the device: the host's checks, draw and coefficients (`field_maps::b0_setup`),
+//! then two launches: the squared forward differences of the polynomial map with an exact
+//! per-sample peak, and one pass multiplying by `cis(π f)` and the dephasing dropout (the map
+//! rebuilt per element in the host's float32 order, bitwise; `sincosf`/`expf` against libm). A
+//! real input is the lifted op's magnitude. Workspace: `g` in `field`, the coefficients in `tab`.
+
+use crate::backend::cuda::runtime::rt::{Arg, Launch};
+use crate::core::error::Result;
+use crate::degrade::field_maps::{B0, b0_setup};
+use crate::degrade::op::{OpSpec, bind};
+use crate::degrade::{Call, Ctx};
+
+use super::regions::{Tables, Ws};
+use super::{Dev, Io, Opts, Outcome, Ph, u};
+
+pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+    Ok(Ws::new(call.shape, 0).bytes)
+}
+
+/// A real input's lifted identity: `|x|`; a complex one is copied by the caller.
+pub(super) fn lifted_identity(ph: &Ph, io: Io) -> Result<Outcome> {
+    if !io.real {
+        return Ok(Outcome::Identity);
+    }
+    let n = ph.dev.elems();
+    ph.run(
+        "ph_fabs",
+        n,
+        &mut [Arg::P(io.x), Arg::P(io.out), Arg::L(n as u64)],
+    )?;
+    Ok(Outcome::Written)
+}
+
+pub(super) fn run(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
+    let o = bind(&B0::SPEC, opts, B0::read)?;
+    let ph = Ph::new(dev)?;
+    let Some((strength, coef)) = b0_setup(&o, ctx)? else {
+        return lifted_identity(&ph, io);
+    };
+    let [b, c, h, w] = dev.shape;
+    let ws = Ws::new(dev.shape, 0);
+    ph.check(&ws)?;
+    let mut t = Tables::new();
+    let at_c = t.push(&coef);
+    let base = t.upload(&ph, &ws)?;
+    let coef = base + 4 * at_c as u64;
+    let (g, peak) = (ph.at(ws.field), ph.at(ws.peak()));
+    dev.l.zero(peak, 4 * b)?;
+    let mut a = [Arg::P(coef), u(b), u(h), u(w), Arg::P(g), Arg::P(peak)];
+    ph.run("b0_grad", b * h * w, &mut a)?;
+    let n = dev.elems();
+    let mut a = [
+        Arg::P(io.x),
+        Arg::P(io.out),
+        Arg::U(io.real.into()),
+        Arg::P(coef),
+        Arg::P(g),
+        Arg::P(peak),
+        u(c),
+        u(h),
+        u(w),
+        Arg::L(n as u64),
+        Arg::F(-(4.0 * strength) as f32),
+    ];
+    ph.run("b0_apply", n, &mut a)?;
+    Ok(Outcome::Written)
+}

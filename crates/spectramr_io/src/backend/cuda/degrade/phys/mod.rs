@@ -7,13 +7,16 @@
 //! Unlike the shared table's ops, these run in the host op's own domain: a float32 input is not
 //! lifted first, so a core op keeps its sign and a gather op returns `|y|` (`Io::real`).
 
+mod b0;
 mod contrast;
 mod magic;
 mod maps;
 mod metal;
 mod prep;
+mod ramps;
 mod regions;
 mod rician;
+mod sus;
 mod transmit;
 
 use super::{BLOCK, Dev, Outcome};
@@ -34,6 +37,8 @@ static PHYS: Module = Module {
         include_str!("contrast.cu"),
         include_str!("prep.cu"),
         include_str!("rician.cu"),
+        include_str!("b0.cu"),
+        include_str!("sus.cu"),
     ),
     kernels: &[
         "ph_sm_tab",
@@ -70,6 +75,12 @@ static PHYS: Module = Module {
         "rc_keys",
         "rc_level",
         "rc_apply",
+        "b0_grad",
+        "b0_apply",
+        "ph_fabs",
+        "sc_chi",
+        "sc_peak",
+        "sc_apply",
     ],
 };
 
@@ -91,6 +102,8 @@ pub(super) type Run = fn(&Dev, &Ctx, Opts, Io) -> Result<Outcome>;
 pub(super) use super::Extra;
 
 /// The physics-field ops this module runs (appended as one block, so lanes rebase cleanly).
+pub(super) use ramps::LIFTED;
+
 pub(super) const OPS: &[(&str, Run, Extra)] = &[
     ("coil_miscal", maps::coil_miscal, maps::plain_extra),
     (
@@ -110,6 +123,8 @@ pub(super) const OPS: &[(&str, Run, Extra)] = &[
     ),
     ("imperfect_fat_sat", prep::fat_sat, prep::fat_sat_extra),
     ("rician", rician::run, rician::extra),
+    ("b0", b0::run, b0::extra),
+    ("susceptibility", sus::run, sus::extra),
 ];
 
 /// This module's launch context on the call's device and stream.

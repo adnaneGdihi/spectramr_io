@@ -99,7 +99,7 @@ pub(super) enum Outcome {
 }
 
 /// An op's device body on complex `(x, out)`.
-type Run = fn(&Dev, &Ctx, &[(String, Meta)], (u64, u64)) -> Result<Outcome>;
+pub(super) type Run = fn(&Dev, &Ctx, &[(String, Meta)], (u64, u64)) -> Result<Outcome>;
 /// A core op's device body on `(x, out)` in the input's own dtype (`real`: float32).
 type Native = fn(&Dev, &Ctx, bool, (u64, u64)) -> Result<()>;
 
@@ -170,6 +170,14 @@ fn phys_ops(source: Source) -> &'static [(&'static str, phys::Run, Extra)] {
     }
 }
 
+/// The physics-field ops on the lifted complex batch (`phys::LIFTED`: k-space plans).
+fn lifted(source: Source) -> &'static [(&'static str, Run, Extra)] {
+    match source {
+        Source::Registry => phys::LIFTED,
+        _ => &[],
+    }
+}
+
 fn table(source: Source) -> &'static [(&'static str, Run, Extra)] {
     match source {
         Source::Registry => &OPS,
@@ -183,7 +191,10 @@ pub fn names() -> Vec<(&'static str, &'static str)> {
     [Source::Registry, Source::Core, Source::Twin]
         .into_iter()
         .flat_map(|s| {
-            let a = table(s).iter().map(move |(n, _, _)| (s.label(), *n));
+            let a = table(s)
+                .iter()
+                .chain(lifted(s))
+                .map(move |(n, _, _)| (s.label(), *n));
             let b = native(s).iter().map(move |(n, _, _)| (s.label(), *n));
             let p = phys_ops(s).iter().map(move |(n, _, _)| (s.label(), *n));
             a.chain(b).chain(p)
@@ -193,7 +204,10 @@ pub fn names() -> Vec<(&'static str, &'static str)> {
 
 fn lookup(source: Source, name: &str) -> Result<(Body, Extra)> {
     crate::degrade::check_name(source, name)?;
-    let complex = table(source).iter().find(|(n, _, _)| *n == name);
+    let complex = table(source)
+        .iter()
+        .chain(lifted(source))
+        .find(|(n, _, _)| *n == name);
     let core = native(source).iter().find(|(n, _, _)| *n == name);
     let field = phys_ops(source).iter().find(|(n, _, _)| *n == name);
     match (complex, core, field) {

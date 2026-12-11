@@ -39,7 +39,6 @@ use super::inputs::voxel_mm;
 use super::kplan::{Domain, Factors, KPlan};
 use super::kspace::{
     Mul, Per, Steps, abs, centred_freqs, cis, in_kspace, planes, ramp, scale, scale_plane,
-    through_kspace,
 };
 use super::op_read::endpoint_override;
 use super::{Applied, C32, Ctx};
@@ -61,6 +60,11 @@ super::op::opts!(Complex Eddy = "eddy" by eddy {
 });
 
 super::kplan::host!(stimulated_echo(StimulatedEcho) = stimulated_echo_plan,);
+
+/// D14 on the host (the twin's `eddy_current` stage calls it too).
+pub(super) fn eddy(o: &Eddy, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    super::kplan::run(ctx, buf, eddy_plan(o, ctx)?)
+}
 
 pub(crate) fn stimulated_echo_plan(o: &StimulatedEcho, ctx: &Ctx) -> Result<KPlan<'static>> {
     let (amp, shift) = (o.max_amp, o.max_shift_px);
@@ -119,7 +123,8 @@ fn iq_ghost(o: &IqGhost, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     Ok(Applied::Done)
 }
 
-fn concomitant(o: &Concomitant, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// D23's `y` and `x` axes (mm grid in m) and `c`.
+pub(crate) fn concomitant_setup(o: &Concomitant, ctx: &Ctx) -> Result<(Vec<f32>, Vec<f32>, f32)> {
     let b0 = o.b0_T;
     let g = ctx.theta * o.max_gradient_mT_per_m;
     let (voxel, dur) = (o.voxel_size_mm, o.duration_ms);
@@ -131,16 +136,21 @@ fn concomitant(o: &Concomitant, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         let fov = n as f64 * voxel * 1e-3;
         linspace_f32((-fov / 2.0) as f32, (fov / 2.0) as f32, n)
     };
-    let (y, x) = (axis(h), axis(w));
     let gamma = std::f64::consts::TAU * 42.577e6;
     let gt = g * 1e-3;
     let coef = ((gamma * gt.powi(2) * (dur * 1e-3)) / (8.0 * b0)) as f32;
+    Ok((axis(h), axis(w), coef))
+}
+
+fn concomitant(o: &Concomitant, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (y, x, coef) = concomitant_setup(o, ctx)?;
+    let [_, _, h, w] = ctx.shape;
     let m = ramp(h, w, |r, q| coef * (x[q] * x[q] + y[r] * y[r]), ctx.threads)?;
     scale(buf, ctx.shape, Mul::Complex(&m), Per::Point, ctx.threads)?;
     Ok(Applied::Done)
 }
 
-pub(super) fn eddy(o: &Eddy, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(crate) fn eddy_plan(o: &Eddy, ctx: &Ctx) -> Result<KPlan<'static>> {
     let (over, endpoint) = (
         ("strength", o.strength),
         ("linear_phase_scale", o.linear_phase_scale),
@@ -150,7 +160,7 @@ pub(super) fn eddy(o: &Eddy, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let n = ctx.draw("randn", Kind::Normal, b, 2)?;
     let s = given.unwrap_or(ctx.theta * lps) as f32;
     if s == 0.0 {
-        return Ok(Applied::Done);
+        return Ok(KPlan::Skip(Applied::Done));
     }
     let u = unit_axis(h);
     let pi = std::f32::consts::PI;
@@ -160,7 +170,7 @@ pub(super) fn eddy(o: &Eddy, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         let (alpha, beta) = (ab[0] * s, ab[1] * s * 0.5);
         m.extend(u.iter().map(|&v| cis(pi * (alpha * v + beta * (v * v)))));
     }
-    through_kspace(ctx, buf, Mul::Complex(&m), Per::Line)
+    Ok(KPlan::Mul(Factors::Complex(m), Per::Line, Domain::Always))
 }
 
 fn gradient_delay(o: &GradientDelay, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {

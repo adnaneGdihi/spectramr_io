@@ -15,8 +15,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::names::{List, Names};
 use super::inputs::voxel_mm;
-use super::kspace::{Mul, Per, centred_freqs, ramp, through_kspace};
-use super::motion::shift_lines;
+use super::kplan::{KPlan, Phase};
 use super::timing::line_times;
 use super::{Applied, C32, Ctx};
 
@@ -34,7 +33,9 @@ super::op::opts!(Complex B0Drift = "b0_drift" by b0_drift {
     esp_s: Option<f64> = opt_given(),
 });
 
-fn b0_drift(o: &B0Drift, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+super::kplan::host!(b0_drift(B0Drift) = b0_drift_plan);
+
+pub(crate) fn b0_drift_plan(o: &B0Drift, ctx: &Ctx) -> Result<KPlan<'static>> {
     // The owner takes the geometry's voxel size and does not read it; required as every voxel op.
     voxel_mm(ctx, "b0_drift")?;
     let bw = o.bw_hz_per_px;
@@ -58,21 +59,15 @@ fn b0_drift(o: &B0Drift, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         )));
     }
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Done);
+        return Ok(KPlan::Skip(Applied::Done));
     }
-    let [_, _, h, _] = ctx.shape;
+    let [b, _, h, _] = ctx.shape;
     let scale = ctx.theta * max;
     if let Some(esp) = esp.filter(|_| epi) {
         let tau = if h > 1 { 1.0 } else { 0.0 };
         let pe = (-(scale * tau) * (h as f64 * esp)) as f32;
-        let (ky, cst) = (centred_freqs(h), (-std::f64::consts::TAU) as f32);
-        let t = ramp(
-            h,
-            ctx.shape[3],
-            |y, _| cst * (0.0 + ky[y] * pe),
-            ctx.threads,
-        )?;
-        return through_kspace(ctx, buf, Mul::Complex(&t), Per::Point);
+        // `0 + ky pe` per line as the pe/ro ramp `ky pe + kx 0`: equal but for a zero's sign.
+        return Ok(KPlan::Ramp(Phase::PeRo(vec![pe; b * h], vec![0.0; b * h])));
     }
     let t = line_times(h, 1.0);
     let last = t[h - 1].max(1e-30);
@@ -80,5 +75,5 @@ fn b0_drift(o: &B0Drift, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         .iter()
         .map(|&v| (-(scale * (v / last) / bw)) as f32)
         .collect();
-    shift_lines(ctx, buf, &d)
+    Ok(KPlan::Ramp(Phase::Shift(d)))
 }
