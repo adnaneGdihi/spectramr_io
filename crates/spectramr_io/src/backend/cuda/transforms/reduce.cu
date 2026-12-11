@@ -189,24 +189,6 @@ extern "C" __global__ void rd_hist(const unsigned* keys, unsigned per, unsigned 
 
 // Each segment's smallest and largest value-order key (atomicMin/Max on u32: exact and
 // order-free); kmm (2 per segment) must hold (~0, 0). The radix select's rank 0 and n - 1.
-extern "C" __global__ void rd_kmm(const float* x, u64 per, u32* kmm) {
-    const float* s = x + (u64)blockIdx.y * per;
-    u32 lo = 0xffffffffu, hi = 0;
-    for (u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x; i < per;
-         i += (u64)gridDim.x * blockDim.x) {
-        u32 k = rd_key(s[i]);
-        lo = min(lo, k);
-        hi = max(hi, k);
-    }
-    for (int o = 16; o > 0; o >>= 1) {
-        lo = min(lo, __shfl_xor_sync(0xffffffffu, lo, o));
-        hi = max(hi, __shfl_xor_sync(0xffffffffu, hi, o));
-    }
-    if ((threadIdx.x & 31) == 0) {
-        atomicMin(kmm + 2 * blockIdx.y, lo);
-        atomicMax(kmm + 2 * blockIdx.y + 1, hi);
-    }
-}
 // stats[2 s] = stats[2 s + 1] = the smallest (hi = 0) or largest (hi = 1) value of segment s.
 extern "C" __global__ void rd_kpick(const u32* kmm, u32 nseg, u32 hi, float* stats) {
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
@@ -214,4 +196,58 @@ extern "C" __global__ void rd_kpick(const u32* kmm, u32 nseg, u32 hi, float* sta
     float v = rd_unkey(kmm[2 * s + hi]);
     stats[2 * s] = v;
     stats[2 * s + 1] = v;
+}
+
+// rd_mm_part and the exact key min/max in one read (kmm initialised by rd_kinit): RescaleIntensity's extreme
+// percentiles need the exact key min/max beside the first-NaN min/max of the same item.
+extern "C" __global__ void rd_kinit(u32* kmm, u32 nseg) {
+    u32 s = blockIdx.x * blockDim.x + threadIdx.x;
+    if (s < nseg) { kmm[2 * s] = 0xffffffffu; kmm[2 * s + 1] = 0; }
+}
+__device__ __forceinline__ void rd_kfold(u32 lo, u32 hi, u32* kmm) {
+    for (int o = 16; o > 0; o >>= 1) {
+        lo = min(lo, __shfl_xor_sync(0xffffffffu, lo, o));
+        hi = max(hi, __shfl_xor_sync(0xffffffffu, hi, o));
+    }
+    if ((threadIdx.x & 31) == 0) { atomicMin(kmm, lo); atomicMax(kmm + 1, hi); }
+}
+extern "C" __global__ void rd_mm_kpart(const float* x, u64 per, u64* part, u32* kmm) {
+    const float* s = x + (u64)blockIdx.y * per;
+    RdMM m = {0.f, 0.f, RD_NONE, RD_NONE, RD_NONE};
+    u32 lo = 0xffffffffu, hi = 0;
+    for (u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x; i < per;
+         i += (u64)gridDim.x * blockDim.x) {
+        float v = s[i];
+        rd_take(&m, v, i);
+        u32 k = rd_key(v);
+        lo = min(lo, k);
+        hi = max(hi, k);
+    }
+    rd_kfold(lo, hi, kmm + 2 * blockIdx.y);
+    rd_mm_block(&m);
+    if (threadIdx.x == 0) {
+        u64* p = part + 3 * ((u64)blockIdx.y * gridDim.x + blockIdx.x);
+        p[0] = m.li; p[1] = m.hi; p[2] = m.ni;
+    }
+}
+// in_clip and rd_mm_part of its output in one pass (grid (parts, nseg), fold with rd_mm_fold).
+extern "C" __global__ void rd_clip_part(const float* x, float* out, const double* cut, u64 per,
+                                        u64* part) {
+    u64 s = blockIdx.y, base = s * per;
+    double lo = cut[2 * s], hi = cut[2 * s + 1];
+    bool bad = isnan(lo) || isnan(hi);
+    float fill = (float)lo + (float)hi;
+    RdMM m = {0.f, 0.f, RD_NONE, RD_NONE, RD_NONE};
+    for (u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x; i < per;
+         i += (u64)gridDim.x * blockDim.x) {
+        double f = (double)x[base + i];
+        float v = bad ? fill : (float)(isnan(f) ? f : fmin(fmax(f, lo), hi));
+        out[base + i] = v;
+        rd_take(&m, v, i);
+    }
+    rd_mm_block(&m);
+    if (threadIdx.x == 0) {
+        u64* p = part + 3 * (s * gridDim.x + blockIdx.x);
+        p[0] = m.li; p[1] = m.hi; p[2] = m.ni;
+    }
 }

@@ -97,6 +97,68 @@ pub(super) fn min_max(
     let mut a = [Arg::P(x), Arg::L(per as u64), Arg::P(part)];
     dev.c
         .run("rd_mm_part", (parts as u32, nseg as u32), BLOCK, &mut a)?;
+    fold(dev, (x, per, nseg), (part, parts), mm)
+}
+
+fn key_init(dev: &Dev, sc: &mut Scratch, nseg: usize) -> Result<u64> {
+    let kmm = sc.take(8 * nseg)?;
+    let mut a = [Arg::P(kmm), u(nseg)];
+    dev.runc("rd_kinit", nseg, &mut a)?;
+    Ok(kmm)
+}
+
+/// The rank-0 (`hi` false) or rank-(n-1) order statistic of each segment, twice (as
+/// `order_stats` gives a pair of equal ranks), from the key min/max `kmm` that `min_max_keys` left.
+pub(super) fn key_pick(dev: &Dev, (kmm, nseg): (u64, usize), hi: bool, stats: u64) -> Result<()> {
+    let mut a = [Arg::P(kmm), u(nseg), u(usize::from(hi)), Arg::P(stats)];
+    dev.runc("rd_kpick", nseg, &mut a)
+}
+
+/// `min_max` and the exact key min/max (returned, for `key_pick`) in one read of `x`.
+pub(super) fn min_max_keys(
+    dev: &Dev,
+    sc: &mut Scratch,
+    (x, per, nseg): (u64, usize, usize),
+    mm: u64,
+) -> Result<u64> {
+    let kmm = key_init(dev, sc, nseg)?;
+    let parts = per.div_ceil(BLOCK as usize).clamp(1, MM_PARTS);
+    let part = sc.take(24 * parts * nseg)?;
+    let mut a = [Arg::P(x), Arg::L(per as u64), Arg::P(part), Arg::P(kmm)];
+    dev.c
+        .run("rd_mm_kpart", (parts as u32, nseg as u32), BLOCK, &mut a)?;
+    fold(dev, (x, per, nseg), (part, parts), mm)?;
+    Ok(kmm)
+}
+
+/// `in_clip` of `x` into `out` by `cut`, and `min_max` of `out`, in one pass.
+pub(super) fn clip_min_max(
+    dev: &Dev,
+    sc: &mut Scratch,
+    (x, out, per, nseg): (u64, u64, usize, usize),
+    cut: u64,
+    mm: u64,
+) -> Result<()> {
+    let parts = per.div_ceil(BLOCK as usize).clamp(1, MM_PARTS);
+    let part = sc.take(24 * parts * nseg)?;
+    let mut a = [
+        Arg::P(x),
+        Arg::P(out),
+        Arg::P(cut),
+        Arg::L(per as u64),
+        Arg::P(part),
+    ];
+    dev.c
+        .run("rd_clip_part", (parts as u32, nseg as u32), BLOCK, &mut a)?;
+    fold(dev, (out, per, nseg), (part, parts), mm)
+}
+
+fn fold(
+    dev: &Dev,
+    (x, per, nseg): (u64, usize, usize),
+    (part, parts): (u64, usize),
+    mm: u64,
+) -> Result<()> {
     let mut a = [
         Arg::P(x),
         Arg::L(per as u64),
@@ -105,24 +167,6 @@ pub(super) fn min_max(
         Arg::P(mm),
     ];
     dev.c.run("rd_mm_fold", (nseg as u32, 1), BLOCK, &mut a)
-}
-
-/// The rank-0 (`hi` false) or rank-(n-1) order statistic of each segment, twice, as
-/// `order_stats` gives it for a pair of equal ranks, in one pass of exact key min/max.
-pub(super) fn extreme_stats(
-    dev: &Dev,
-    sc: &mut Scratch,
-    (x, per, nseg): (u64, usize, usize),
-    hi: bool,
-    stats: u64,
-) -> Result<()> {
-    let init: Vec<u32> = (0..nseg).flat_map(|_| [u32::MAX, 0]).collect();
-    let kmm = super::intensity::up(dev, sc, &init)?;
-    let parts = per.div_ceil(BLOCK as usize * 8).clamp(1, MM_PARTS) as u32;
-    let mut a = [Arg::P(x), Arg::L(per as u64), Arg::P(kmm)];
-    dev.c.run("rd_kmm", (parts, nseg as u32), BLOCK, &mut a)?;
-    let mut a = [Arg::P(kmm), u(nseg), u(usize::from(hi)), Arg::P(stats)];
-    dev.runc("rd_kpick", nseg, &mut a)
 }
 
 /// `stats[2 s], stats[2 s + 1]` = order statistics `ranks` (ascending, NaN keys last) of every

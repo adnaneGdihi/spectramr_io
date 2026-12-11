@@ -89,15 +89,14 @@ pub(super) fn rescale(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()
     let (pcts, (omin, omax), given) = opts;
     let mut sc = scratch(dev);
     let mm = sc.take(8 * b)?;
-    reduce::min_max(dev, &mut sc, (x, per, b), mm)?;
     let plan = pcts.map(|p| index_numpy(per, p));
+    // Extreme percentiles are the exact key min/max, taken in the same read as min_max.
+    let kmm = reduce::min_max_keys(dev, &mut sc, (x, per, b), mm)?;
     let st = [sc.take(8 * b)?, sc.take(8 * b)?];
     for (s, &(lo, hi, _)) in st.iter().zip(&plan) {
         match (lo, hi) {
-            (0, 0) => reduce::extreme_stats(dev, &mut sc, (x, per, b), false, *s)?,
-            (l, h) if l == per - 1 && h == per - 1 => {
-                reduce::extreme_stats(dev, &mut sc, (x, per, b), true, *s)?
-            }
+            (0, 0) => reduce::key_pick(dev, (kmm, b), false, *s)?,
+            (l, h) if l == per - 1 && h == per - 1 => reduce::key_pick(dev, (kmm, b), true, *s)?,
             _ => {
                 reduce::order_stats(dev, &mut sc, (x, per, b), (1, per), (lo, hi), *s)?;
             }
@@ -120,28 +119,24 @@ pub(super) fn rescale(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()
         return dev.l.copy(out, x, 4 * dev.elems());
     }
     let n = dev.elems();
-    let mut a = [
-        Arg::P(x),
-        Arg::P(out),
-        Arg::P(cut),
-        Arg::L(per as u64),
-        Arg::L(n as u64),
-    ];
-    dev.c.run(
-        "in_clip",
-        super::intensity::seg_grid(n, per)?,
-        super::BLOCK,
-        &mut a,
-    )?;
     let (mul, add) = ((omax - omin) as f32, omin as f32);
     let sv = match given {
         Some((lo, hi)) => {
+            let mut a = [
+                Arg::P(x),
+                Arg::P(out),
+                Arg::P(cut),
+                Arg::L(per as u64),
+                Arg::L(n as u64),
+            ];
+            let grid = super::intensity::seg_grid(n, per)?;
+            dev.c.run("in_clip", grid, super::BLOCK, &mut a)?;
             let row = [lo as f32, (hi - lo) as f32, mul, add, 15.0, 0.0];
             up(dev, &mut sc, &row.repeat(b))?
         }
         None => {
             let mm1 = sc.take(8 * b)?;
-            reduce::min_max(dev, &mut sc, (out, per, b), mm1)?;
+            reduce::clip_min_max(dev, &mut sc, (x, out, per, b), cut, mm1)?;
             minmax_table(dev, &mut sc, (mm1, b), (mul, add), (0.0, true))?
         }
     };

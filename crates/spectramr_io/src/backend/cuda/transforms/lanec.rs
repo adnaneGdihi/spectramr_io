@@ -58,7 +58,9 @@ pub(super) static MODULE: Module = Module {
         "pd_borders",
         "pd_leaf",
         "pd_tree",
-        "rd_kmm",
+        "rd_kinit",
+        "rd_mm_kpart",
+        "rd_clip_part",
         "rd_kpick",
     ],
 };
