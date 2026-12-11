@@ -258,7 +258,9 @@ pub(super) fn pi_residual(
     let mut a = [
         Arg::P(x),
         Arg::P(out),
-        Arg::P(mp),
+        Arg::P(mm.at),
+        Arg::U(mm.dbl),
+        Arg::U(mm.mb),
         Arg::P(dm),
         Arg::L(n as u64),
         u(c),

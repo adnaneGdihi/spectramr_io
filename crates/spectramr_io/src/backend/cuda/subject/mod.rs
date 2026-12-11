@@ -18,10 +18,10 @@ mod noise_gate;
 mod rep;
 mod resample_ref;
 mod scale;
-mod sim;
+pub(crate) mod sim;
 mod sim2rank;
-mod twin;
 mod truncation;
+mod twin;
 
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::backend::cuda::status;
@@ -274,7 +274,6 @@ pub fn names() -> Vec<&'static str> {
 
 /// `call`'s plan and workspace bytes on device `ordinal`.
 pub fn plan(call: &Call, ordinal: i32) -> Result<(Plan, usize)> {
-    ORDINAL.with(|o| o.set(ordinal));
     if let Some(p) = device::describe(call)? {
         let (_, bytes, _) = lookup(call.name)?;
         let n = bytes(&p, call, &SizeCtx { ordinal })?;
@@ -415,17 +414,6 @@ impl Dev {
             .map_err(|_| Error::Unsupported(format!("{n} threads exceed one launch")))?;
         self.l.run(name, (blocks.max(1), 1), BLOCK, args)
     }
-}
-
-thread_local! {
-    /// The device of the call being planned: a body whose workspace depends on the device's
-    /// libraries (cuFFT work areas) reads it in `bytes`, which takes no ordinal.
-    static ORDINAL: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
-}
-
-/// The device [`plan`] is sizing.
-pub(super) fn ordinal() -> i32 {
-    ORDINAL.with(|o| o.get())
 }
 
 /// `bytes` rounded up to the 256-byte alignment of a workspace region.

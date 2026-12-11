@@ -4,7 +4,7 @@
 //! Workspace: canonical input, canonical output, the per-call status `(D,)`, the degradation's.
 
 use super::sim::Sim;
-use super::{Buffers, Dev, aligned, ordinal, u};
+use super::{Buffers, Dev, SizeCtx, aligned, u};
 use crate::backend::cuda::degrade as deg;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
@@ -45,7 +45,7 @@ fn item_call<'a>(
 }
 
 /// `(canonical bytes, degradation workspace bytes)`.
-fn regions(p: &Plan, call: &Call) -> Result<(usize, usize)> {
+fn regions(p: &Plan, call: &Call, ord: i32) -> Result<(usize, usize)> {
     let st = stage(call)?;
     let ([b, ..], real, cd) = dims(call)?;
     let shape = canon(st.pe_w, cd);
@@ -54,7 +54,7 @@ fn regions(p: &Plan, call: &Call) -> Result<(usize, usize)> {
     for k in 0..b {
         let shapes = InputShapes::from(&inputs(call, &st, k)?);
         let ws_ctx = deg::WsCtx {
-            ordinal: ordinal(),
+            ordinal: ord,
             inputs: &shapes,
         };
         let lay = deg::workspace(&item_call(&st, p, k, shape)?, real, &ws_ctx, &st.options)?;
@@ -63,8 +63,8 @@ fn regions(p: &Plan, call: &Call) -> Result<(usize, usize)> {
     Ok((aligned(n * if real { 4 } else { 8 }), ws))
 }
 
-pub(super) fn bytes(p: &Plan, call: &Call) -> Result<usize> {
-    let (canon_bytes, ws) = regions(p, call)?;
+pub(super) fn bytes(p: &Plan, call: &Call, ctx: &SizeCtx) -> Result<usize> {
+    let (canon_bytes, ws) = regions(p, call, ctx.ordinal)?;
     let ([_, _, _, _, d], ..) = dims(call)?;
     Ok(2 * canon_bytes + aligned(4 * d) + ws)
 }
@@ -73,7 +73,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
     let st = stage(call)?;
     let ([b, c, w, h, d], real, cd) = dims(call)?;
     let shape = canon(st.pe_w, cd);
-    let (cb, ws) = regions(p, call)?;
+    let (cb, ws) = regions(p, call, dev.ordinal)?;
     let (cin, cout, sd, wsp) = (
         dev.at(0),
         dev.at(cb),

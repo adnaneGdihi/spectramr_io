@@ -29,7 +29,7 @@ mod module;
 mod noise;
 mod offres;
 mod ops;
-mod phys;
+pub(crate) mod phys;
 mod planned;
 pub mod rigid;
 mod sense;
@@ -40,8 +40,6 @@ mod twin;
 pub(super) use dev::Dev;
 use dev::{abs, lift};
 pub(crate) use module::MODULE;
-#[cfg(test)]
-pub(crate) use phys::PHYS;
 pub use planned::{apply_twin_plan, twin_plan_workspace};
 use table::{Body, lookup};
 use table::{Extra, Run, no_extra};
@@ -54,13 +52,6 @@ use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
 use crate::degrade::inputs::InputShapes;
 use crate::degrade::{Call, Draws, Inputs, Source, context};
-
-/// What an op's workspace size may depend on besides the call and its options: the device, and
-/// the shapes (never the values) of the call's inputs.
-pub struct WsCtx<'a> {
-    pub ordinal: i32,
-    pub inputs: &'a InputShapes,
-}
 
 /// What an op's workspace size may depend on besides the call and its options: the device, and
 /// the shapes (never the values) of the call's inputs.
