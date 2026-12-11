@@ -52,6 +52,8 @@ pub(crate) static MODULE: Module = Module {
         include_str!("../runtime/hypot.cu"),
         include_str!("../runtime/hypot64.cu"),
         include_str!("../runtime/x86nan.cu"),
+        include_str!("../runtime/powpos_tab.cuh"),
+        include_str!("../runtime/powpos.cu"),
         include_str!("coil.cu"),
         include_str!("noise_gate.cu"),
         include_str!("kept.cu"),
