@@ -9,6 +9,7 @@ float inputs carry NaN, +-Inf and float32 subnormals.
 
 from __future__ import annotations
 
+import numpy as np
 import torch
 
 B = 2
@@ -64,22 +65,76 @@ def cases(shell):
         "PhaseResidualTransform": built(
             "PhaseResidualTransform", {"kernel_size": 3, "keys": ["input"], "output_key": "pr"},
             lambda: {"input": _nf(_x((2, 7, 6, 2), torch.complex64))}),
+        "RepetitionAverage": lambda: (_average("phase_aligned"), {"kspace": _nf(_x((6, 4, 8, 6), torch.complex64))},
+                                      AVERAGE, (), "kspace"),
+        "RepetitionTarget": built("RepetitionTarget", TARGET, lambda: {"_g": _nf(_x((6, 4, 8, 6), torch.complex64))},
+                                  image="_g"),
     }  # fmt: skip
 
 
-DATASET_LEVEL = {"ConcatRole", "ContrastViews", "FederatedPair", "RepetitionLayout"}
+AVERAGE = {"mode": "phase_aligned", "key": "kspace", "count": "_n"}
+TARGET = {"groups": ["_g"], "target_mode": "phase_aligned_mean", "public": "_g", "alt": True,
+          "heldout": True, "target_alt": True}  # fmt: skip
+
+
+def merge(z, n, aligned):
+    """`kernels::repetition`'s mean or phase-aligned mean of `z` `(N S, C, H, W)` in its order:
+    float64 inner products summed in sequence (`cumsum`), rotations and sums in z's precision."""
+    real = np.float32 if z.dtype == np.complex64 else np.float64
+    reps = np.split(z, n)
+    q = reps[0]
+    acc = None
+    for r in reps:
+        if aligned:
+            a = r.reshape(*r.shape[:2], -1)
+            b = q.reshape(*q.shape[:2], -1)
+            ar, ai, br, bi = (v.astype(np.float64) for v in (a.real, a.imag, b.real, b.imag))
+            re = np.cumsum(ar * br + ai * bi, axis=-1)[..., -1]
+            im = np.cumsum(ai * br - ar * bi, axis=-1)[..., -1]
+            t = np.arctan2(im, re)
+            c, s = np.cos(t).astype(real)[..., None, None], (-np.sin(t)).astype(real)[..., None, None]
+            r = (r.real * c - r.imag * s) + 1j * (r.real * s + r.imag * c)
+            r = r.astype(z.dtype)
+        if acc is None:
+            acc = r.copy()
+        else:
+            acc = (acc.real + r.real) + 1j * (acc.imag + r.imag)
+            acc = acc.astype(z.dtype)
+    k = real(1.0 / n)
+    return ((acc.real * k) + 1j * (acc.imag * k)).astype(z.dtype)
+
+
+def _average(mode):
+    """The host merge as a stage on a Python subject (the plane serves k-space images only from
+    its sources, so `RepetitionAverage` cannot be applied to a Python-built image)."""
+
+    def stage(subject):
+        x = subject["kspace"].data.numpy()
+        n = int(subject["_n"])
+        out = merge(x, n, mode == "phase_aligned")
+        subject["kspace"].set_data(torch.from_numpy(out))
+        return subject
+
+    return stage
+
+
+DATASET_LEVEL = {"ConcatRole", "ContrastViews", "FederatedPair", "RepetitionLayout",
+                 "RepetitionTarget"}  # fmt: skip
 
 STAMPS = {
     "ContrastViews": [{"_pair": [0, 2]}, {"_pair": [2, 1]}],
     "FederatedPair": [{"_combine": False}] * B,
     "RepetitionLayout": [{"_combine": False}] * B,
+    "RepetitionAverage": [{"_n": 3}] * B,
+    "RepetitionTarget": [{"_g_order": [1, 0, 2], "_g_loo": "include", "_g_context": "c"},
+                         {"_g_order": [2, 1, 0], "_g_loo": "exclude", "_g_context": "c"}],
 }
 
 BITWISE = {"ConcatRole", "ContrastViews", "FederatedPair", "RepetitionLayout",
            "RefuseSpatialAugmentationOfPaddedSlice"}  # fmt: skip
 
 # Ulps of float32 the device may differ by (its float64 atan2 is CUDA's, rounded once).
-TOLERANCE = {"PhaseResidualTransform": 1}
+TOLERANCE = {"PhaseResidualTransform": 1, "RepetitionAverage": 1, "RepetitionTarget": 1}
 
 
 def same_bits(d, w):
