@@ -46,6 +46,8 @@ def owner_runner(name: str, opts: dict):
 
 
 def main() -> None:
+    import spectramr.core.native_extension  # noqa: F401  (sets the quantile rank rule cs reads)
+
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--device", default="cuda")
     p.add_argument("--batches", type=int, nargs="+", default=[1, 8, 32])
