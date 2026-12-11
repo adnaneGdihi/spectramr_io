@@ -15,7 +15,8 @@
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::refusal::Refusal;
-use super::super::super::kernels::bloch::{normalize, synthesize};
+use super::super::super::core::scoped_par;
+use super::super::super::kernels::bloch::{normalize, synthesize_threads};
 use super::super::super::rng::{DrawId, Item};
 use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::Array;
@@ -164,8 +165,20 @@ impl SyntheticLesion {
     }
 
     /// Adds every lesion's blob to `t`, the owner's order: centre, `sigma = max(radius/2, 1e-3)`.
-    fn add_blobs(&self, t: &mut Tissue, shape: [usize; 3], lesions: &[Lesion], scale: f64) {
-        let [x, y, zn] = shape;
+    /// Each blob is evaluated into a scratch field by X planes on `threads`, then added to the
+    /// three maps; every voxel sees the same operations in the same order as the serial loop.
+    fn add_blobs(
+        &self,
+        t: &mut Tissue,
+        shape: [usize; 3],
+        lesions: &[Lesion],
+        scale: f64,
+        threads: usize,
+    ) -> Result<()> {
+        let [_, y, zn] = shape;
+        let plane = y * zn;
+        let mut blob = vec![0f32; t.rho.len()];
+        let th = scoped_par::threads_for(std::mem::size_of_val(&blob[..]) * 4, threads);
         for l in lesions {
             let centre = [0, 1, 2].map(|d| {
                 let n = shape[d];
@@ -176,26 +189,36 @@ impl SyntheticLesion {
             // Below this exponent `amp * exp(e)` is under 2^-152, so its float32 is a zero of
             // amp's sign: the exp is skipped there and the sum keeps every bit.
             let cut = -(l.amp.abs().ln() + 151.0 * std::f64::consts::LN_2 + 1.0);
-            for ix in 0..x {
-                for iy in 0..y {
-                    for iz in 0..zn {
+            scoped_par::try_for_each_run(&mut blob, plane, th, |x0, run| -> Result<()> {
+                for (dx, xs) in run.chunks_mut(plane).enumerate() {
+                    let ix = x0 + dx;
+                    for (q, b) in xs.iter_mut().enumerate() {
+                        let (iy, iz) = (q / zn, q % zn);
                         let r2 = (ix as f64 - centre[0]).powi(2)
                             + (iy as f64 - centre[1]).powi(2)
                             + (iz as f64 - centre[2]).powi(2);
-                        let q = (ix * y + iy) * zn + iz;
                         let e = -r2 / den;
-                        let blob = if e < cut {
+                        *b = if e < cut {
                             (l.amp * 0.0) as f32
                         } else {
                             (l.amp * e.exp()) as f32
                         };
-                        t.rho[q] += blob * self.shifts[0] as f32;
-                        t.t1[q] += blob * self.shifts[1] as f32;
-                        t.t2[q] += blob * self.shifts[2] as f32;
                     }
                 }
+                Ok(())
+            })?;
+            for (map, shift) in [(&mut t.rho, 0), (&mut t.t1, 1), (&mut t.t2, 2)] {
+                let sh = self.shifts[shift] as f32;
+                scoped_par::try_for_each_run(map, plane, th, |x0, run| -> Result<()> {
+                    let at = x0 * plane;
+                    for (m, &b) in run.iter_mut().zip(&blob[at..]) {
+                        *m += b * sh;
+                    }
+                    Ok(())
+                })?;
             }
         }
+        Ok(())
     }
 }
 
@@ -264,9 +287,9 @@ impl Stage for SyntheticLesion {
             let spatial = [sh[1], sh[2], sh[3]];
             let scale = spatial[0] as f64 / ref_shape[0] as f64;
             let mut t = crude(&mag, mask_f.as_deref())?;
-            self.add_blobs(&mut t, spatial, &lesions, scale);
+            self.add_blobs(&mut t, spatial, &lesions, scale, ctx.threads)?;
             let mut out = vec![0f32; mag.len()];
-            synthesize(contrast, &t.rho, &t.t1, &t.t2, &seq, &mut out);
+            synthesize_threads(contrast, &t.rho, &t.t1, &t.t2, &seq, &mut out, ctx.threads)?;
             normalize(&mut out);
             let new = match dtype {
                 DType::F32 => Array::owned(&sh, out)?,
