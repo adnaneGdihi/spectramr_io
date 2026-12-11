@@ -80,6 +80,15 @@ pub fn describe(call: &Call) -> Result<Plan> {
     let (acs, k, et, keys, strict) = built_shared(call, opts)?;
     let et = f64::from_bits(et);
     let source = keys.iter().find(|n| has(call, n)).cloned();
+    // The host branches on `coil_maps_source`; a batch that holds maps but not that entry cannot
+    // tell published maps from ones to re-estimate, so it raises rather than re-estimating.
+    if has(call, MAPS) && (0..b).any(|i| meta(call, i, "coil_maps_source").is_none()) {
+        return Err(Error::Value(format!(
+            "ESPIRiTSensitivityTransform: the batch holds {MAPS:?} but no coil_maps_source; the \
+             host decides on it whether the maps are published (checked) or re-estimated. Carry \
+             coil_maps_source (None for maps to re-estimate)."
+        )));
+    }
     let sources: Vec<bool> = (0..b)
         .map(|i| !matches!(meta(call, i, "coil_maps_source"), None | Some(Meta::None)))
         .collect();
