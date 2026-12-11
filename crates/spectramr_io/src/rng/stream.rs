@@ -21,6 +21,7 @@
 //! sampling) read a sub-stream `[i_lo, i_hi, domain, j]`, `j = 0, 1, ...`: see `draw.rs`.
 
 use super::super::core::error::{Error, Result};
+use super::super::core::scoped_par;
 use super::super::kernels::philox::philox4x32_10;
 #[cfg(test)]
 use super::seed::{Item, derive_seed};
@@ -135,6 +136,21 @@ impl Stream {
         let key = [self.seed as u32, (self.seed >> 32) as u32];
         normal64::fill(key, D_NORMAL, start, out);
         Ok(())
+    }
+
+    /// [`Stream::fill_normal_f64`] on `threads`: a draw depends only on its counter, so the
+    /// values are the serial fill's bit for bit.
+    pub fn fill_normal_f64_threads(
+        &self,
+        start: u64,
+        out: &mut [f64],
+        threads: usize,
+    ) -> Result<()> {
+        end_of(start, out.len())?;
+        let t = scoped_par::threads_for(std::mem::size_of_val(out), threads);
+        scoped_par::try_for_each_run(out, 4096, t, |first, run| {
+            self.fill_normal_f64(start + (first * 4096) as u64, run)
+        })
     }
 
     /// Standard normal in float32 (`normal.rs`): its own domain and layout, not the f64 normal.
