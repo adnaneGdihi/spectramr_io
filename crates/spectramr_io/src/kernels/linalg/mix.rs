@@ -47,9 +47,9 @@ enum Seg<'a, T> {
 }
 
 /// `y = M x` for `x` `(pre, C, post)`, `m` `(K, C)` shared or `(pre, K, C)` per slice
-/// (`per_slice`), into `y` `(pre, K, post)` of the same layout as `x`. With the `mkl` feature each
-/// fixed column block is one MKL `cgemm` (`zgemm` for float64, `mkl::mix`) and an unavailable MKL
-/// raises; the hand-written tiles stay the default build's.
+/// (`per_slice`), into `y` `(pre, K, post)` of the same layout as `x`. Under the MKL backend
+/// (`kernels::backend`) each fixed column block is one MKL `cgemm` (`zgemm` for float64,
+/// `mkl::mix`), and a required MKL that cannot open raises.
 pub fn mix_threads<T: Real>(
     m: &[Complex<T>],
     per_slice: bool,
@@ -60,14 +60,14 @@ pub fn mix_threads<T: Real>(
     threads: usize,
 ) -> Result<()> {
     #[cfg(feature = "mkl")]
-    {
-        super::super::mkl::lib()?;
+    if super::super::backend::use_mkl()? {
         if !check(m, per_slice, &x, shape, k, &y)? {
             return Ok(());
         }
-        super::super::mkl::mix::mix(m, per_slice, x, shape, k, y, threads)
+        return super::super::mkl::mix::mix(m, per_slice, x, shape, k, y, threads);
     }
     #[cfg(not(feature = "mkl"))]
+    super::super::backend::use_mkl()?;
     mix_native(m, per_slice, x, shape, k, y, threads)
 }
 

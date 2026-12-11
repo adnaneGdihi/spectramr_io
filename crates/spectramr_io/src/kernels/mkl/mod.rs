@@ -1,11 +1,13 @@
 //! Intel MKL behind the opt-in `mkl` cargo feature (owner decisions 2026-12-08): the sequential
 //! threading layer (parallelism stays in `scoped_par`), `MKL_CBWR=AVX2` set at init and read
-//! back, float64 `zherk` for the coil Gram, float64 `zheevd` for the ESPIRiT calibration eigh and
+//! back, float64 `zherk` for the coil Gram, float64 `zheevr` for the ESPIRiT eighs (calibration, and the per-pixel top pair at 8+ coils), DFTI for
+//! the centred FFTs of the routing table (`fft::route`) and
 //! `cgemm`/`zgemm` for coil mixing. `libmkl_rt` is opened at run time from the path the build
 //! baked in (`build.rs`) or `SPECTRAMR_MKL_RT`; when it cannot be opened or refuses a pin, every
 //! MKL kernel raises `Error::MklUnavailable` (`NativeMklUnavailable`) and never falls back to the
 //! hand-written code.
 
+pub mod dft;
 pub mod eigh;
 pub mod ffi;
 pub mod gram;
@@ -13,6 +15,8 @@ pub mod mix;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_dft;
 #[cfg(test)]
 mod tests_eigh;
 #[cfg(test)]
@@ -35,9 +39,16 @@ pub fn library_path() -> String {
 
 /// The process's MKL, opened and pinned on first use. A failure is kept and raised on every call.
 pub fn lib() -> Result<&'static Mkl> {
-    LIB.get_or_init(|| ffi::load(&library_path()))
-        .as_ref()
-        .map_err(|m| Error::MklUnavailable(format!("native MKL unavailable: {m}")))
+    LIB.get_or_init(|| {
+        let cbwr = match super::backend::cbwr() {
+            Ok(super::backend::Cbwr::Avx2) => ffi::CBWR_AVX2,
+            Ok(super::backend::Cbwr::Fastest) => ffi::CBWR_AUTO,
+            Err(e) => return Err(e.to_string()),
+        };
+        ffi::load(&library_path(), cbwr)
+    })
+    .as_ref()
+    .map_err(|m| Error::MklUnavailable(format!("native MKL unavailable: {m}")))
 }
 
 fn branch_name(b: i32) -> String {
@@ -58,7 +69,15 @@ pub fn provenance() -> Result<Vec<(&'static str, String)>> {
         ("threading_layer", "sequential".into()),
         ("cbwr", branch_name(m.branch())),
         ("gram", "zherk".into()),
-        ("espirit_calibration_eigh", "zheevd".into()),
+        ("espirit_calibration_eigh", "zheevr".into()),
+        (
+            "espirit_pixel_eigh",
+            "zheevr top pair when coils >= PIXEL_MKL_MIN".into(),
+        ),
         ("mix", "cgemm/zgemm".into()),
+        (
+            "fft",
+            "dfti (centred by (-1)^j modulation, even lengths)".into(),
+        ),
     ])
 }

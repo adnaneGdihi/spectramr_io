@@ -1,6 +1,6 @@
 use super::super::super::core::error::Error;
 use super::super::super::rng::Stream;
-use super::super::linalg::gram::{gram_threads, gram_threads_native};
+use super::super::linalg::gram::{gram_threads as gram_dispatch, gram_threads_native};
 use super::super::linalg::{C64, Planes};
 use super::ffi::{self, CBWR_AUTO, CBWR_AVX2, check_pin};
 use num_complex::Complex;
@@ -8,6 +8,21 @@ use num_complex::Complex;
 /// `max |G_mkl - G_native| / max |G_native|`, float64. The spike measured 0.8e-15 (144 x 361) to
 /// 1.8e-15 (16 x 102400) for one whole-matrix `zherk`; this bound leaves twice that.
 const GRAM_RTOL: f64 = 4e-15;
+
+/// The dispatching Gram with the MKL backend forced on this thread.
+fn gram_threads<T: super::super::math::Real>(
+    x: Planes<'_, T>,
+    shape: (usize, usize, usize),
+    cols: std::ops::Range<usize>,
+    mask: Option<&[u8]>,
+    pooled: bool,
+    out: &mut [C64],
+    threads: usize,
+) -> super::super::super::core::error::Result<usize> {
+    super::super::backend::scoped(true, || {
+        gram_dispatch(x, shape, cols, mask, pooled, out, threads)
+    })
+}
 
 fn data(n: usize, seed: u64) -> Vec<Complex<f32>> {
     let mut z = vec![0f32; 2 * n];
@@ -22,7 +37,7 @@ fn data(n: usize, seed: u64) -> Vec<Complex<f32>> {
 fn rel(a: &[C64], b: &[C64]) -> f64 {
     let scale = b
         .iter()
-        .map(|v| crate::kernels::math::exact::cabs(v))
+        .map(|v| crate::kernels::math::exact::cabs(*v))
         .fold(0f64, f64::max);
     let diff = a
         .iter()
@@ -134,10 +149,15 @@ fn init_pins_avx2_and_the_sequential_layer() {
 
 #[test]
 fn a_missing_pin_is_refused() {
-    assert!(check_pin(CBWR_AVX2).is_ok());
+    assert!(check_pin(CBWR_AVX2, CBWR_AVX2).is_ok());
     for other in [CBWR_AUTO, 0, 12, -1] {
-        assert!(check_pin(other).is_err(), "branch {other} accepted");
+        assert!(
+            check_pin(other, CBWR_AVX2).is_err(),
+            "branch {other} accepted"
+        );
     }
+    assert!(check_pin(CBWR_AUTO, CBWR_AUTO).is_ok());
+    assert!(check_pin(CBWR_AVX2, CBWR_AUTO).is_err());
 }
 
 #[test]
@@ -147,7 +167,7 @@ fn a_missing_or_wrong_library_is_an_error_not_a_fallback() {
         ("", "empty"),
         ("libc.so.6", "exports no MKL_Set_Interface_Layer"),
     ] {
-        let e = ffi::load(path)
+        let e = ffi::load(path, CBWR_AVX2)
             .err()
             .unwrap_or_else(|| panic!("{path:?} loaded"));
         assert!(e.contains(why), "{path:?}: {e}");

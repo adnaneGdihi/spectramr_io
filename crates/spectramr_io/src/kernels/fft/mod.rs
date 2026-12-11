@@ -29,6 +29,7 @@ use super::super::core::error::{Error, Result};
 mod column;
 mod pass;
 mod plan;
+pub mod route;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -142,6 +143,9 @@ pub fn transform_threads<T: FftReal>(
     }
     if dst.is_empty() {
         return Ok(());
+    }
+    if conv == Conv::Centred && route::to_mkl(shape, axes)? {
+        return route::run_mkl(src, dst, &shape[axes[0]..], dir, threads);
     }
     let (a0, last) = (axes[0], axes[axes.len() - 1]);
     let inner: Vec<usize> = axes.iter().map(|&a| a - a0).collect();

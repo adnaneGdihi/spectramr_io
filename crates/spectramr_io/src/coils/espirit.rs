@@ -24,6 +24,7 @@ use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::linalg::gram::gram_threads;
 use super::super::kernels::linalg::{C64, Eigh, Planes};
+use super::espirit_pixel::Pixel;
 use num_complex::Complex;
 use std::ops::Range;
 
@@ -133,8 +134,9 @@ fn correlation(
 
 /// `estimate_csm_espirit(kspace[None], C, ...)[0]` for `kspace` `(C, H, W)` (DC at the centre) with
 /// the ACS window `rows`, `cols`, into `maps` `(C, H, W)`. Returns the number of kept vectors.
-/// With the `mkl` feature the calibration eigh is MKL `zheevd` (and its Gram `zherk`); an
-/// unavailable MKL raises. The per-pixel eigh is hand-written in every build.
+/// Under the MKL backend (`kernels::backend`) the calibration eigh is MKL `zheevr` (and its Gram
+/// `zherk`), and so is the per-pixel top pair from `PIXEL_MKL_MIN` coils (`espirit_pixel`); a
+/// required MKL that cannot open raises.
 pub fn espirit_threads(
     kspace: &[Complex<f32>],
     shape: (usize, usize, usize),
@@ -144,14 +146,16 @@ pub fn espirit_threads(
     maps: &mut [Complex<f32>],
     threads: usize,
 ) -> Result<usize> {
+    let mkl = super::super::kernels::backend::use_mkl()?;
     #[cfg(feature = "mkl")]
-    let solvers: (Gram, CalibEigh) = {
-        super::super::kernels::mkl::lib()?;
+    let solvers: (Gram, CalibEigh) = if mkl {
         (gram_threads::<f32>, super::super::kernels::mkl::eigh::eigh)
+    } else {
+        (gram_threads::<f32>, eigh_native)
     };
     #[cfg(not(feature = "mkl"))]
     let solvers: (Gram, CalibEigh) = (gram_threads::<f32>, eigh_native);
-    espirit_with(kspace, shape, rows, cols, e, maps, threads, solvers)
+    espirit_with(kspace, shape, rows, cols, e, maps, threads, solvers, mkl)
 }
 
 /// [`espirit_threads`] on the hand-written Gram and eigh: the reference the MKL build is measured
@@ -170,7 +174,7 @@ pub fn espirit_threads_native(
         super::super::kernels::linalg::gram::gram_threads_native::<f32>,
         eigh_native,
     );
-    espirit_with(kspace, shape, rows, cols, e, maps, threads, solvers)
+    espirit_with(kspace, shape, rows, cols, e, maps, threads, solvers, false)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -183,6 +187,7 @@ fn espirit_with(
     maps: &mut [Complex<f32>],
     threads: usize,
     solvers: (Gram, CalibEigh),
+    pixel_mkl: bool,
 ) -> Result<usize> {
     if kspace.len() != c * h * w || maps.len() != c * h * w || rows.end > h || cols.end > w {
         return Err(Error::Value(format!(
@@ -220,7 +225,7 @@ fn espirit_with(
             vec![C64::default(); span * c * c],
             vec![C64::default(); c * c],
         );
-        let (mut eigh, mut lam, mut v) = (Eigh::new(c), vec![0f64; c], vec![C64::default(); c * c]);
+        let mut eigh = Pixel::new(c, pixel_mkl)?;
         for (i, row) in out.chunks_exact_mut(w * c).enumerate() {
             t.iter_mut().for_each(|z| *z = C64::default());
             for dy in 0..span {
@@ -237,10 +242,9 @@ fn espirit_with(
                         *z += f * tv;
                     }
                 }
-                eigh.run(&m, &mut lam, &mut v)?;
-                let wt =
-                    ((lam[c - 1] - e.eigen_threshold) / (1.0 - e.eigen_threshold)).clamp(0.0, 1.0);
-                let rf = v[e.phase_ref_coil * c + c - 1];
+                let (lam, v) = eigh.top(&m)?;
+                let wt = ((lam - e.eigen_threshold) / (1.0 - e.eigen_threshold)).clamp(0.0, 1.0);
+                let rf = v[e.phase_ref_coil];
                 let abs_rf = crate::kernels::math::exact::cabs(rf);
                 let ph = if abs_rf > 0.0 {
                     rf.conj() / abs_rf
@@ -248,7 +252,7 @@ fn espirit_with(
                     C64::new(1.0, 0.0)
                 };
                 for (ch, o) in px.iter_mut().enumerate() {
-                    let z = v[ch * c + c - 1] * ph * wt;
+                    let z = v[ch] * ph * wt;
                     *o = Complex::new(z.re as f32, z.im as f32);
                 }
             }

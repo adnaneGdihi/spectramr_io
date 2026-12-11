@@ -27,6 +27,26 @@ fn mkl_provenance(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
     Ok(d)
 }
 
+/// Fix the compute backend of the kernels that have an MKL implementation, once, before the first
+/// such kernel runs: `backend` in 'rust' | 'mkl' | 'auto', `cbwr` in 'avx2' | 'fastest'. An unknown
+/// value raises `ValueError`, a second call `RuntimeError` (`kernels::backend`).
+#[pyfunction]
+#[pyo3(signature = (backend, cbwr = "avx2"))]
+fn set_backend(backend: &str, cbwr: &str) -> PyResult<()> {
+    super::super::kernels::backend::set_backend(backend, cbwr).map_err(super::plane::err)
+}
+
+/// What backend was asked for, what runs and why, the cbwr asked for and the FFT routing table,
+/// for provenance (fixes the backend; a required MKL that cannot open is stamped `unavailable`).
+#[pyfunction]
+fn backend_provenance(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
+    let d = PyDict::new(py);
+    for (k, v) in super::super::kernels::backend::provenance().map_err(super::plane::err)? {
+        d.set_item(k, v)?;
+    }
+    Ok(d)
+}
+
 /// Fix the thread count of every native parallel call (0: `RAYON_NUM_THREADS`, else all cores),
 /// sharing cores with torch/MKL. Only before the first parallel call: a later call raises instead
 /// of silently keeping the old size, and so does a `RAYON_NUM_THREADS` that is not a count.
@@ -66,6 +86,8 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(num_threads, m)?)?;
     m.add_function(wrap_pyfunction!(cpu_features, m)?)?;
     m.add_function(wrap_pyfunction!(mkl_provenance, m)?)?;
+    m.add_function(wrap_pyfunction!(set_backend, m)?)?;
+    m.add_function(wrap_pyfunction!(backend_provenance, m)?)?;
     m.add(
         "NativeMklUnavailable",
         m.py().get_type::<NativeMklUnavailable>(),
