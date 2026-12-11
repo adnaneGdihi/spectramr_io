@@ -1,4 +1,4 @@
-//! complex64 `|z|` and `|z| * m` sums in SIMD blocks, bitwise equal to [`exact::hypotf`] per element.
+//! complex64 `|z|` in SIMD blocks, bitwise equal to [`exact::hypotf`] per element, and its peak.
 //!
 //! `hypotf` returns its float64 candidate `sqrt(re^2 + im^2)` rounded to float32 whenever that
 //! candidate is a normal float32 away from a rounding midpoint; that test is branch-free, so a
