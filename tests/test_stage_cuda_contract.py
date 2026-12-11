@@ -133,6 +133,12 @@ CASES = {
         lambda: {"input": _x((4, 6, 5, 3), torch.complex64)}),
     "_KSpaceToInputTransform": _shelled(
         "_KSpaceToInputTransform", {}, lambda: {"kspace": _x((2, 6, 5, 1), torch.complex64)}, image="kspace"),
+    "KeptMeasurementCheck": _shelled(
+        "KeptMeasurementCheck", {},
+        lambda: {"measured_kspace": _x((4, 8, 6, 2), torch.complex64),
+                 "mask": torch.ones((B, 4, 8, 6, 2)),
+                 "sensitivity_complex": _x((4, 8, 6, 2), torch.complex64, seed=1)},
+        image="measured_kspace"),
     "NoiseGateTransform": _shelled(
         "NoiseGateTransform", {"keys": ["input"], "threshold_percentile": 40.0, "mask_value": 0.0},
         lambda: {"input": torch.randint(0, 9, (B, 1, 5, 4, 3), dtype=torch.int16)}),
@@ -140,12 +146,20 @@ CASES = {
 CASES.update(H.cases(_shell))
 
 
-def _subject(entries, arrays, k, stamps=None):
+# Host-held entries a stage reads, per item, beside the tensors (the dataset writes them).
+HOST_FIELDS = {
+    "KeptMeasurementCheck": {"measurement_grid": [8, 6],
+                             "coil_maps_calibration": "acs_size=4;kernel_size=6"},
+}  # fmt: skip
+
+
+def _subject(entries, arrays, k, name, stamps=None):
     fields = {
         key: v[k].clone() if key in arrays else T.ScalarImage(tensor=v[k].clone())
         for key, v in entries.items()
     }
-    return T.Subject(**fields, **(stamps or {}), file_id=IDS[k])
+    extra = HOST_FIELDS.get(name, {}) | (stamps or {})
+    return T.Subject(**fields, **extra, file_id=IDS[k])
 
 
 @GPU
@@ -162,13 +176,14 @@ def test_the_device_batch_is_the_host_collated_batch(name) -> None:
     host = []
     for k in range(B):
         with T.draw_scope(IDS[k], pass_index=0, seed=13):
-            host.append(stage(_subject(entries, arrays, k, stamps[k])))
+            host.append(stage(_subject(entries, arrays, k, name, stamps[k])))
     want = nat.plane_collate(host)
     for key in stamps[0]:  # stamps passed as meta stay with the caller
         want.pop(key, None)
     batch = {k: v.cuda() for k, v in entries.items()} | {"file_id": list(IDS)}
+    batch |= {k: [v] * B for k, v in HOST_FIELDS.get(name, {}).items()}
     seeds = [nat.plane_draw_seed(13, 0, f, name, "0") for f in IDS]
-    meta = [{"file_id": IDS[k], **stamps[k]} for k in range(B)]
+    meta = [{"file_id": IDS[k], **stamps[k]} for k in range(B)] if name in H.STAMPS else None
     dev = dict(gpu_stage.stage(name, batch, opts, image=image, seeds=seeds, meta=meta).check())
     assert set(dev) == set(want), (sorted(dev), sorted(want))
     for key, w in want.items():

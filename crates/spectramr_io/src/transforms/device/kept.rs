@@ -24,12 +24,13 @@ pub fn describe(call: &Call) -> Result<Plan> {
             .filter(|n| !has(call, n))
             .collect();
         kept::lacks(absent, meta(call, k, GRID).is_some() || has(call, GRID))?;
-        if has(call, "kspace_log_scaled") {
+        let flag = meta(call, k, "kspace_log_scaled");
+        if flag.is_none() && has(call, "kspace_log_scaled") {
             return Err(Error::Unsupported(
                 "KeptMeasurementCheck reads kspace_log_scaled as a host flag, not a tensor".into(),
             ));
         }
-        if kept::meta_truthy(meta(call, k, "kspace_log_scaled"), "kspace_log_scaled")? {
+        if kept::meta_truthy(flag, "kspace_log_scaled")? {
             return Err(kept::log_scaled());
         }
         let (y, mask, maps) = (input(call, Y)?, input(call, "mask")?, input(call, MAPS)?);

@@ -26,7 +26,13 @@ from typing import Any
 
 from spectramr_io import _native, gpu, gpu_status
 
-_META_KEYS = ("file_id", "slice_index")
+_META_KEYS = (
+    "file_id",
+    "slice_index",
+    "measurement_grid",
+    "coil_maps_calibration",
+    "kspace_log_scaled",
+)
 
 
 class DeviceBatch(dict):

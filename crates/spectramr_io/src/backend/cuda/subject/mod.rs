@@ -185,7 +185,13 @@ pub struct Buffers<'a> {
 }
 
 /// A multi-output stage's workspace bytes and launch.
-type Bytes = fn(&Plan, &Call) -> Result<usize>;
+/// What a stage's workspace sizing may read beyond its plan and call. Fields are appended, never
+/// reordered, so a new need does not touch every row.
+pub struct SizeCtx {
+    pub ordinal: i32,
+}
+
+type Bytes = fn(&Plan, &Call, &SizeCtx) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
@@ -226,7 +232,7 @@ const OPS: [(&str, Bytes, Run); 26] = [
 
 /// A single-output transform that checks its data: the transform's own workspace, and its
 /// launch with the status vector.
-fn checked_bytes(_: &Plan, call: &Call) -> Result<usize> {
+fn checked_bytes(_: &Plan, call: &Call, _: &SizeCtx) -> Result<usize> {
     single::plain_bytes(&single_call(call)?.call())
 }
 
@@ -258,7 +264,7 @@ pub fn names() -> Vec<&'static str> {
 pub fn plan(call: &Call, ordinal: i32) -> Result<(Plan, usize)> {
     if let Some(p) = device::describe(call)? {
         let (_, bytes, _) = lookup(call.name)?;
-        let n = bytes(&p, call)?;
+        let n = bytes(&p, call, &SizeCtx { ordinal })?;
         return Ok((p, n));
     }
     let p = single_plan(call)?;

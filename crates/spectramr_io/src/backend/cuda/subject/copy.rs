@@ -2,7 +2,7 @@
 //! (`transforms::device::copies`) launched one per copy, the per-item offset table uploaded once
 //! through pinned staging, and any host-valued integer outputs uploaded into their buffers.
 
-use super::{Buffers, Dev, aligned};
+use super::{Buffers, Dev, SizeCtx, aligned};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::transforms::device::copies::{Copy, canonical, decode};
@@ -11,7 +11,7 @@ use crate::transforms::device::{Call, Plan};
 
 const BLOCK: u32 = 256;
 
-pub(super) fn bytes(p: &Plan, _: &Call) -> Result<usize> {
+pub(super) fn bytes(p: &Plan, _: &Call, _: &SizeCtx) -> Result<usize> {
     Ok(aligned(table_parts(&p.tables)?.0.len()))
 }
 

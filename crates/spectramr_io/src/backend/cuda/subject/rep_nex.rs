@@ -2,7 +2,7 @@
 //! tables uploaded once, then per group one rotation launch (when a term is aligned) and one
 //! ordered-combination launch per output slab.
 
-use super::{Buffers, Dev, aligned};
+use super::{Buffers, Dev, SizeCtx, aligned};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::transforms::device::{Call, Plan, batch};
@@ -69,7 +69,7 @@ fn rot_bytes(p: &Plan, b: usize) -> Result<usize> {
         .sum())
 }
 
-pub(super) fn bytes(p: &Plan, call: &Call) -> Result<usize> {
+pub(super) fn bytes(p: &Plan, call: &Call, _: &SizeCtx) -> Result<usize> {
     Ok(aligned(layout(&p.tables)?.1) + rot_bytes(p, batch(call)?)?)
 }
 

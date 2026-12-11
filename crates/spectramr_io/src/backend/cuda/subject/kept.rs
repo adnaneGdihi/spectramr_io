@@ -1,12 +1,12 @@
 //! The body of `KeptMeasurementCheck` (`transforms::device::kept`): one status per item.
 
-use super::{Buffers, Dev, aligned};
+use super::{Buffers, Dev, SizeCtx, aligned};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
 use crate::core::error::Result;
 use crate::transforms::device::{Call, Plan, batch, input};
 
-pub(super) fn bytes(_: &Plan, call: &Call) -> Result<usize> {
+pub(super) fn bytes(_: &Plan, call: &Call, _: &SizeCtx) -> Result<usize> {
     Ok(aligned(8 * batch(call)?))
 }
 

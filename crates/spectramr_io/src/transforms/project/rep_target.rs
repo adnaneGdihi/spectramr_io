@@ -128,7 +128,15 @@ impl StageSpec for RepetitionTarget {
 
 impl RepetitionTarget {
     /// `(groups, target_mode, public, extras, combine)` (the device description's reading).
-    pub fn parts(&self) -> (&[String], Option<TargetMode>, Option<&str>, Extras, Option<&str>) {
+    pub fn parts(
+        &self,
+    ) -> (
+        &[String],
+        Option<TargetMode>,
+        Option<&str>,
+        Extras,
+        Option<&str>,
+    ) {
         (
             &self.groups,
             self.mode,

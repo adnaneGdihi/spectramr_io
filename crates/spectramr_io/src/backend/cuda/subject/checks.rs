@@ -2,13 +2,13 @@
 //! `RefuseSpatialAugmentationOfPaddedSlice` and the two passes of `PhaseResidualTransform`
 //! (the float64 phasors in the workspace, then the residual).
 
-use super::{Buffers, Dev, aligned};
+use super::{Buffers, Dev, SizeCtx, aligned};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
 use crate::core::error::Result;
 use crate::transforms::device::{Call, Plan, batch, input};
 
-pub(super) fn extent_bytes(_: &Plan, _: &Call) -> Result<usize> {
+pub(super) fn extent_bytes(_: &Plan, _: &Call, _: &SizeCtx) -> Result<usize> {
     Ok(0)
 }
 
@@ -27,7 +27,7 @@ pub(super) fn extent_run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Re
 }
 
 /// The largest key's phasor table: 32 bytes per output voxel.
-pub(super) fn phase_bytes(p: &Plan, _: &Call) -> Result<usize> {
+pub(super) fn phase_bytes(p: &Plan, _: &Call, _: &SizeCtx) -> Result<usize> {
     let most = p
         .outputs
         .iter()
