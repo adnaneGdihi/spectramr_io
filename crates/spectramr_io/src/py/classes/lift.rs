@@ -28,7 +28,7 @@ use super::tensor::from_array;
 
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::PyList;
+use pyo3::types::{PyList, PyTuple};
 
 pub struct Lifted {
     pub subject: Subject<'static>,
@@ -124,10 +124,13 @@ impl Lifted {
                     let name: String = k.extract()?;
                     metas.push((name.clone(), m.clone()));
                     entries.push((name, Entry::Meta(m)));
-                } else {
+                } else if v.is_exact_instance_of::<PyList>() || v.is_exact_instance_of::<PyTuple>()
+                {
+                    // A list or tuple is meant for a stage; one that cannot lift is refused, not
+                    // hidden. Any other unliftable entry stays on the Python side, untouched.
                     return Err(PyTypeError::new_err(format!(
-                        "subject entry {} is a {}; the plane lifts a tensor, an image, None, a \
-                         str/bool/int64/float or a flat list or tuple of those",
+                        "subject entry {} is a {} the plane cannot lift: a list or tuple holds \
+                         only str, bool, int64 and float",
                         k.repr()?,
                         v.get_type().name()?
                     )));
