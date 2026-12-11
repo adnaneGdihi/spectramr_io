@@ -17,7 +17,8 @@ use super::twin_stage::Stage;
 use super::{Applied, C32, Ctx, undersample, warp, windows};
 use super::{chemical, field_maps, geometric, geowarp, level, magic, phase};
 
-/// The stages planned here, every stage of the twin, in its order.
+/// The stages planned here, every stage of the twin, in its order (the device twin's list).
+#[cfg_attr(not(feature = "cuda"), allow(dead_code))]
 pub(crate) const PLANNED: [Stage; 14] = [
     Stage::Motion,
     Stage::B0Distortion,
