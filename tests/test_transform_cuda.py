@@ -87,6 +87,32 @@ def test_device_matches_the_host_stage(name, items, tol, shape) -> None:
     assert err <= tol
 
 
+def _assert_nonfinite_match(got, ref, tol):
+    np.testing.assert_array_equal(np.isnan(got), np.isnan(ref))
+    np.testing.assert_array_equal(np.isposinf(got), np.isposinf(ref))
+    np.testing.assert_array_equal(np.isneginf(got), np.isneginf(ref))
+    fin = np.isfinite(ref)
+    if fin.any():
+        assert float(np.abs(got[fin] - ref[fin]).max()) <= tol * float(np.abs(ref[fin]).max())
+
+
+@GPU
+@pytest.mark.parametrize("name,items,tol", CASES)
+def test_non_finite_input_lands_where_the_host_puts_it(name, items, tol) -> None:
+    shape = (3, 1, 20, 18, 7)
+    items = (items * 3)[:3]
+    v = _vol(shape)
+    v[0, 0, 3, 4, 5] = float("nan")
+    v[1, 0, 0, 0, 0] = float("inf")
+    v[2, 0, 19, 17, 6] = float("-inf")
+    host = np.stack([_host(_plane(name, items[k]), v[k], f"p{k}") for k in range(3)])
+    seeds = [nat.plane_draw_seed(ROOT, 0, f"p{k}", name, "0") for k in range(3)]
+    kw = {"seeds": seeds} if name == "RandomRicianNoise" else {}
+    dev = gpu.transform(name, v.cuda(), items, **kw).cpu().numpy()
+    print(f"{name}: host non-finite {int((~np.isfinite(host)).sum())}")
+    _assert_nonfinite_match(dev, host, tol)
+
+
 @GPU
 def test_an_untouched_item_is_copied_bitwise() -> None:
     items = [{"num_ghosts": 0, "axis": 0, "intensity": 0.5, "restore": None}] * 2
@@ -140,3 +166,39 @@ def test_device_f64_normals_are_bitwise_the_host_stream(start) -> None:
     nat.gpu_normal64(dev.device.index, stream, key, start, n, dev.data_ptr())
     got = dev.cpu().numpy()
     assert int((got.view(np.uint64) != host.view(np.uint64)).sum()) == 0
+
+
+def _blur_case(shape, intensity=0.8, k=5):
+    from spectramr.data.plane.project.intensity_augmentation import RandomMotionBlur
+
+    stage = RandomMotionBlur(intensity, k)
+    key = stage.instance_key
+    seed = nat.derive_seed(ROOT, "data_sample", [f"plane|run|RandomMotionBlur|direction|{key}"])
+    item = {"motion_intensity": intensity, "blur_kernel_size": k, "instance_key": key}
+    return stage, item, seed
+
+
+@GPU
+@pytest.mark.parametrize("shape", [(2, 1, 24, 20, 11), (1, 2, 17, 9, 13)])
+@pytest.mark.parametrize("k", [3, 5])
+def test_motion_blur_is_bitwise_the_host_stage(shape, k) -> None:
+    stage, item, seed = _blur_case(shape, k=k)
+    v = _vol(shape)
+    v[0, 0, 2, 3, 4] = float("nan")
+    host = np.stack([_host(stage, v[b], f"p{b}") for b in range(shape[0])])
+    dev = gpu.transform("RandomMotionBlur", v.cuda(), item, seeds=[seed] * shape[0])
+    dev = dev.cpu().numpy()
+    print(f"blur {shape} k={k}: {int((dev != host).sum() - np.isnan(host).sum())} voxels differ")
+    _assert_nonfinite_match(dev, host, 0.0)
+    fin = np.isfinite(host)
+    np.testing.assert_array_equal(dev[fin], host[fin])
+
+
+@GPU
+def test_motion_blur_at_zero_intensity_copies_and_refuses_like_the_host() -> None:
+    stage, item, seed = _blur_case((1, 1, 8, 8, 8), intensity=0.0)
+    x = _vol((1, 1, 8, 8, 8)).cuda()
+    np.testing.assert_array_equal(gpu.transform("RandomMotionBlur", x, item, seeds=[seed]).cpu(), x.cpu())
+    small = _vol((1, 1, 8, 8, 4)).cuda()
+    with pytest.raises(Exception, match="at least blur_kernel_size"):
+        gpu.transform("RandomMotionBlur", small, dict(item, motion_intensity=0.5), seeds=[seed])

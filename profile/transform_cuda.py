@@ -23,7 +23,23 @@ OPS = {
     "Ghosting": {"num_ghosts": 6, "axis": 0, "intensity": 0.7, "restore": None},
     "Spike": {"spikes_positions": [[0.1, 0.2, 0.3], [0.6, 0.7, 0.4]], "intensity": 2.0,
               "invert": False},
+    "RandomMotionBlur": {"motion_intensity": 0.8, "blur_kernel_size": 5},
 }  # fmt: skip
+_BLUR = {}
+
+
+def blur_stage():
+    """The one plane RandomMotionBlur instance (its key fixes the direction) and its stream key."""
+    if not _BLUR:
+        import spectramr_io as nat
+        from spectramr.data.plane.project.intensity_augmentation import RandomMotionBlur
+
+        o = OPS["RandomMotionBlur"]
+        st = RandomMotionBlur(o["motion_intensity"], o["blur_kernel_size"])
+        o["instance_key"] = st.instance_key
+        tok = f"plane|run|RandomMotionBlur|direction|{st.instance_key}"
+        _BLUR.update(stage=st, seed=nat.derive_seed(ROOT, "data_sample", [tok]))
+    return _BLUR["stage"], _BLUR["seed"]
 
 
 def plane_stage(name, o):
@@ -31,6 +47,8 @@ def plane_stage(name, o):
     from spectramr.data.plane.intensity import BiasField
     from spectramr.data.plane.project.intensity_augmentation import RandomRicianNoise
 
+    if name == "RandomMotionBlur":
+        return blur_stage()[0]
     return {
         "Ghosting": lambda: Ghosting(o.get("num_ghosts"), o.get("axis"), o.get("intensity"),
                                      o.get("restore")),
@@ -65,7 +83,8 @@ def owner_call(name, o):
         return lambda t: g.add_artifact(t, o["num_ghosts"], o["axis"], o["intensity"], o["restore"])
     if name == "Spike":
         s = Spike(np.array(o["spikes_positions"]), o["intensity"])
-        return lambda t: s.add_artifact(t, np.array(o["spikes_positions"]), o["intensity"])
+        # The owner spikes one channel at a time (its apply loops over image.data).
+        return lambda t: [s.add_artifact(c, np.array(o["spikes_positions"]), o["intensity"]) for c in t]
     return None
 
 
@@ -102,6 +121,8 @@ def main() -> None:
             o = OPS[name]
             params = f"B={b} {c}x{nx}x{ny}x{nz}"
             kw = {"seeds": seeds} if name == "RandomRicianNoise" else {}
+            if name == "RandomMotionBlur":
+                kw = {"seeds": [blur_stage()[1]] * b}
             fn = lambda: gpu.transform(name, xt, o, out=out, **kw)  # noqa: E731
             st = bench(fn, on_cuda=True, warmup=5, reps=args.reps, items=b, bytes_moved=nbytes)
             rec.add(f"{name}/cuda", params, st)

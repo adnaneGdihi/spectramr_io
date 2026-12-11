@@ -13,13 +13,13 @@ use super::super::stage::artifacts::{Ghosting, Spike};
 use super::super::stage::gamma_bias::BiasField;
 use super::{Call, Dev, RBLK};
 
-fn u(v: usize) -> Arg {
+pub(super) fn u(v: usize) -> Arg {
     Arg::U(v as u32)
 }
 
 /// Item `k`'s stage, built from its options through the stage's own `Spec` (an absent
 /// `include`/`exclude` is `None`: the device item is the selected image).
-fn built<S: StageSpec>(call: &Call, k: usize) -> Result<S> {
+pub(super) fn built<S: StageSpec>(call: &Call, k: usize) -> Result<S> {
     let mut o = call.items[k].clone();
     for sel in ["include", "exclude"] {
         if !o.iter().any(|(n, _)| n == sel) {
@@ -34,12 +34,12 @@ fn spatial(call: &Call) -> [usize; 3] {
     [call.shape[2], call.shape[3], call.shape[4]]
 }
 
-fn aligned(b: usize) -> usize {
+pub(super) fn aligned(b: usize) -> usize {
     b.div_ceil(256) * 256
 }
 
 /// One flag per item that every item agrees on (a stage-level option).
-fn same<T: PartialEq + Copy + std::fmt::Debug>(v: &[T], what: &str) -> Result<T> {
+pub(super) fn same<T: PartialEq + Copy + std::fmt::Debug>(v: &[T], what: &str) -> Result<T> {
     match v.split_first() {
         Some((f, rest)) if rest.iter().all(|x| x == f) => Ok(*f),
         _ => Err(Error::Value(format!(
@@ -59,6 +59,7 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
             let p = spike_plan(call)?;
             aligned(4 * p.tab.len()) + aligned(4 * b) + 4 * p.idx.len()
         }
+        "RandomMotionBlur" => super::blur::table_bytes(call)?,
         _ => 0,
     })
 }

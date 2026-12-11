@@ -13,11 +13,11 @@ mod collate;
 mod collate_image;
 mod collate_leaf;
 mod collate_sequence;
+#[cfg(feature = "cuda")]
+mod cuda_work;
 mod datasets;
 mod datasets_item;
 mod degrade;
-#[cfg(feature = "cuda")]
-mod cuda_work;
 #[cfg(feature = "cuda")]
 mod degrade_cuda;
 mod degrade_inputs;

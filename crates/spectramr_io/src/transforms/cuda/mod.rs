@@ -11,6 +11,7 @@
 //! host stage to the FFT's rounding (cuFFT against rustfft) and CUDA's double `exp`/`log`/`sincos`
 //! against libm. An op without a device body raises; nothing falls back to the host.
 
+mod blur;
 mod ops;
 
 use super::super::core::error::{Error, Result};
@@ -33,6 +34,7 @@ static MODULE: Module = Module {
         "tf_peak",
         "tf_spike",
         "tf_normal64",
+        "tf_blur",
     ],
 };
 
@@ -59,11 +61,12 @@ enum Needs {
     Spectrum,
 }
 
-const OPS: [(&str, Needs, Run); 4] = [
+const OPS: [(&str, Needs, Run); 5] = [
     ("RandomRicianNoise", Needs::Plain, ops::rician),
     ("BiasField", Needs::Plain, ops::bias),
     ("Ghosting", Needs::Spectrum, ops::ghosting),
     ("Spike", Needs::Spectrum, ops::spike),
+    ("RandomMotionBlur", Needs::Plain, blur::blur),
 ];
 
 /// The stage names the device runs.

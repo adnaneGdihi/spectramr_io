@@ -186,9 +186,12 @@ def transform(
     ``items`` holds each item's options (one mapping for all, or ``B`` of them): the deterministic
     twin's, as a random stage records them (``Ghosting``'s ``num_ghosts``/``axis``/``intensity``/
     ``restore``, ``BiasField``'s ``coefficients``/``order``/``invert``, ``Spike``'s
-    ``spikes_positions``/``intensity``/``invert``, ``RandomRicianNoise``'s ``noise_level``). A
-    per-image option map is read at ``image``. ``seeds`` are the items' stream keys
-    (``plane_draw_seed(root, pass, sample, op, k)``) for a stage that draws on the device. Returns
+    ``spikes_positions``/``intensity``/``invert``, ``RandomRicianNoise``'s ``noise_level``,
+    ``RandomMotionBlur``'s ``motion_intensity``/``blur_kernel_size``/``instance_key``). A per-image
+    option map is read at ``image``. ``seeds`` are the items' stream keys for a stage that draws:
+    ``plane_draw_seed(root, pass, sample, op, k)`` for ``RandomRicianNoise``, the instance's
+    ``derive_seed(root, "data_sample", ["plane|run|RandomMotionBlur|direction|<instance_key>"])``
+    for ``RandomMotionBlur``. Returns
     ``out`` (allocated like ``x`` when not given; it must not overlap ``x``), enqueued on ``x``'s
     device's current stream; nothing waits for it.
     """
