@@ -16,6 +16,7 @@
 
 use super::super::super::batch::run::{ItemPath, batch};
 use super::super::super::transforms::stage::{DrawKey, Missing, StageCtx};
+use super::affinity::CpuSet;
 use super::chain::{PyHost, plan_root};
 use super::collate::collate;
 use super::item_collate::{Host, native, settled};
@@ -241,9 +242,10 @@ impl ItemPath for ItemPass {
 
 /// A loader pass of `dataset` (see the module doc); `stock` when it is a `SubjectsDataset` with
 /// the stock `__getitem__`, `collate` None for the default collate, `pin` for page-locked
-/// batches (each distinct storage once, so linked keys stay one buffer).
+/// batches (each distinct storage once, so linked keys stay one buffer), `cpus` the CPUs the
+/// worker threads bind to (`affinity`; validated, reported back as the pass's `.cpus`).
 #[pyfunction]
-#[pyo3(signature = (dataset, stock, batches, pass, seed, role, workers, window, collate=None, visit=None, pin=false))]
+#[pyo3(signature = (dataset, stock, batches, pass, seed, role, workers, window, collate=None, visit=None, pin=false, cpus=None))]
 #[allow(clippy::too_many_arguments)]
 fn plane_item_pass(
     py: Python<'_>,
@@ -258,7 +260,12 @@ fn plane_item_pass(
     collate: Option<Py<PyAny>>,
     visit: Option<(Bound<'_, PyAny>, usize, usize)>,
     pin: bool,
+    cpus: Option<Vec<usize>>,
 ) -> PyResult<PlanePass> {
+    let bind = cpus
+        .as_deref()
+        .map(|c| CpuSet::of(c, workers))
+        .transpose()?;
     let visit = visit
         .map(|(sampler, per_volume, max_length)| Visit::new(&sampler, per_volume, max_length))
         .transpose()?;
@@ -291,9 +298,14 @@ fn plane_item_pass(
         pin,
         slab_bytes: AtomicUsize::new(0),
     });
-    PlanePass::of(jobs, workers, window, move |k| {
+    let mut live = PlanePass::of(jobs, workers, window, move |k| {
+        if let Some(set) = &bind {
+            set.enter()?;
+        }
         batch(&*pass_, &pass_.batches[k])
-    })
+    })?;
+    live.cpus = cpus;
+    Ok(live)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

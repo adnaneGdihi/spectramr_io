@@ -33,6 +33,9 @@ type Pool = Pass<Py<PyAny>, PyErr>;
 pub struct PlanePass {
     pool: Option<Pool>,
     jobs: usize,
+    /// The CPUs the pass's worker threads are bound to (`affinity`), None: unbound.
+    #[pyo3(get)]
+    pub(super) cpus: Option<Vec<usize>>,
 }
 
 fn shut(py: Python<'_>, pool: Option<Pool>) {
@@ -103,6 +106,7 @@ impl PlanePass {
         Ok(Self {
             pool: Some(pool),
             jobs,
+            cpus: None,
         })
     }
 }
