@@ -1,0 +1,63 @@
+// GraphEncodingTransform (transforms/device/graph.rs): one thread per (item, slice, node, column)
+// of graph_nodes (B, D, keep, 5): [Re, Im, Kx, Ky, 1] of node q (the uploaded index, or the
+// row itself), an integer source rounded to float32 as Rust's `as f32`.
+__device__ __forceinline__ float ge_conv(float v) { return v; }
+__device__ __forceinline__ double ge_conv(double v) { return v; }
+__device__ __forceinline__ float2 ge_conv(float2 v) { return v; }
+__device__ __forceinline__ double2 ge_conv(double2 v) { return v; }
+__device__ __forceinline__ float ge_conv(signed char v) { return (float)v; }
+__device__ __forceinline__ float ge_conv(unsigned char v) { return (float)v; }
+__device__ __forceinline__ float ge_conv(short v) { return (float)v; }
+__device__ __forceinline__ float ge_conv(unsigned short v) { return (float)v; }
+__device__ __forceinline__ float ge_conv(int v) { return __int2float_rn(v); }
+__device__ __forceinline__ float ge_conv(unsigned v) { return __uint2float_rn(v); }
+__device__ __forceinline__ float ge_conv(long long v) { return __ll2float_rn(v); }
+__device__ __forceinline__ float ge_conv(unsigned long long v) { return __ull2float_rn(v); }
+__device__ __forceinline__ void ge_real(float* o, float v) { *o = v; }
+__device__ __forceinline__ void ge_real(double* o, float v) { *o = (double)v; }
+__device__ __forceinline__ void ge_real(float2* o, float v) { *o = make_float2(v, 0.f); }
+__device__ __forceinline__ void ge_real(double2* o, float v) { *o = make_double2((double)v, 0.0); }
+
+template <typename S, typename T>
+__device__ void ge_nodes(const S* x, T* y, const float* kx, const int* perm, unsigned c,
+                         unsigned h, unsigned w, unsigned d, unsigned keep, unsigned permuted,
+                         unsigned long long n) {
+    unsigned long long e = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;
+    if (e >= n) return;
+    unsigned col = (unsigned)(e % 5);
+    unsigned long long row = e / 5;
+    unsigned r = (unsigned)(row % keep);
+    unsigned long long bd = row / keep;
+    unsigned dd = (unsigned)(bd % d);
+    unsigned long long b = bd / d;
+    unsigned q = permuted ? (unsigned)perm[bd * keep + r] : r;
+    unsigned hi = q / w, wi = q % w;
+    const S* xb = x + b * c * h * w * d;
+    if (col < 2) {
+        if (col == 1 && c < 2) {
+            ge_real(&y[e], 0.f);
+            return;
+        }
+        y[e] = ge_conv(xb[(((unsigned long long)col * h + hi) * w + wi) * d + dd]);
+    } else {
+        ge_real(&y[e], col == 2 ? kx[wi] : (col == 3 ? kx[w + hi] : 1.f));
+    }
+}
+#define GE(TAG, S, T)                                                                            \
+    extern "C" __global__ void ge_nodes_##TAG(const S* x, T* y, const float* kx, const int* p,  \
+                                              unsigned c, unsigned h, unsigned w, unsigned d,    \
+                                              unsigned keep, unsigned pm, unsigned long long n) { \
+        ge_nodes<S, T>(x, y, kx, p, c, h, w, d, keep, pm, n);                                    \
+    }
+GE(0, float, float)
+GE(1, double, double)
+GE(2, float2, float2)
+GE(3, double2, double2)
+GE(4, signed char, float)
+GE(5, unsigned char, float)
+GE(6, short, float)
+GE(7, unsigned short, float)
+GE(8, int, float)
+GE(9, unsigned, float)
+GE(10, long long, float)
+GE(11, unsigned long long, float)

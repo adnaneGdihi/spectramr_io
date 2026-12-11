@@ -95,6 +95,10 @@ def cases(shell):
             lambda: {"input": _nf(_x((2, 16, 16, 2))), "target": _x((1, 9, 23, 1), torch.complex64),
                      "mri": (_x((1, 10, 10, 1)) > 0).to(torch.uint8),
                      "sensitivity_complex": _x((2, 70, 70, 1), torch.complex128)}),
+        "GraphEncodingTransform": built(
+            "GraphEncodingTransform", {"k_neighbors": 4, "max_nodes": 20, "normalize_coords": True,
+                                       "run_seed": 5},
+            lambda: {"kspace": _nf(_x((3, 6, 5, 3), torch.complex64))}, image="kspace"),
         "PhysicsSynchronization": built("PhysicsSynchronization", {"source_key": "input", "kspace_key": "k"},
                                         lambda: {"input": _nf(_x((2, 8, 6, 3)))}),
         "ScoutAcquisitionTransform": built("ScoutAcquisitionTransform", {
@@ -171,6 +175,7 @@ STAMPS = {
     "RepetitionAverage": [{"_n": 3}] * B,
     "B0FromEcho": [{"_layout": [3, 2]}, {"_layout": [2, 3]}],
     "SyntheticMarkerTransform": [{"file_id": "a", "slice_index": 3}, {"file_id": "b"}],
+    "GraphEncodingTransform": [{"file_id": "a", "slice_index": 1}, {"file_id": "b"}],
     "RepetitionTarget": [{"_g_order": [1, 0, 2], "_g_loo": "include", "_g_context": "c"},
                          {"_g_order": [2, 1, 0], "_g_loo": "exclude", "_g_context": "c"}],
     "RepetitionRegister": [{"_g_order": [1, 0, 2], "_g_context": "c",
@@ -181,7 +186,7 @@ STAMPS = {
 
 BITWISE = {"ConcatRole", "ContrastViews", "FederatedPair", "RepetitionLayout",
            "RefuseSpatialAugmentationOfPaddedSlice", "BundleMultiEcho", "ScoutAcquisitionTransform",
-           "SmartGeometricStandardization"}  # fmt: skip
+           "SmartGeometricStandardization", "GraphEncodingTransform"}  # fmt: skip
 
 # Ulps of float32 the device may differ by (its float64 atan2 is CUDA's, rounded once).
 TOLERANCE = {"PhaseResidualTransform": 1, "RepetitionAverage": 1, "RepetitionTarget": 1,

@@ -281,3 +281,15 @@ def test_homomorphic_float64_and_coinciding_keys(same) -> None:
     for key in want:
         if torch.is_tensor(want[key]) and want[key].is_floating_point():
             assert H.close(get(key), want[key], 1e-12), key
+
+
+@GPU
+@pytest.mark.parametrize("dtype", [torch.int16, torch.float64])
+def test_graph_encoding_unpermuted_is_bitwise(dtype) -> None:
+    import _heads_cases as H
+
+    x = (H._x((1, 4, 7, 2)) * 100).to(dtype)
+    opts = {"k_neighbors": 2, "max_nodes": 1000, "normalize_coords": False, "run_seed": None}
+    _, want, dev = _both("GraphEncodingTransform", opts, {"kspace": x}, [{}, {}])
+    for key in ("graph_nodes", "graph_h", "graph_w", "graph_k_neighbors"):
+        assert H.same_bits(torch.as_tensor(dev[key]), torch.as_tensor(want[key])), key

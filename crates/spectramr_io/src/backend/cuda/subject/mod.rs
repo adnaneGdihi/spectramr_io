@@ -17,6 +17,7 @@ mod copy;
 mod crop_pad;
 mod echoes;
 mod fft_heads;
+mod graph;
 mod homomorphic;
 mod kept;
 mod layout;
@@ -64,7 +65,8 @@ static MODULE: Module = Module {
         include_str!("b0.cu"),
         include_str!("marker.cu"),
         include_str!("homomorphic.cu"),
-        include_str!("smart.cu")
+        include_str!("smart.cu"),
+        include_str!("graph.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -273,6 +275,18 @@ static MODULE: Module = Module {
         "sg_gather_16",
         "sg_bil_f",
         "sg_bil_d",
+        "ge_nodes_0",
+        "ge_nodes_1",
+        "ge_nodes_2",
+        "ge_nodes_3",
+        "ge_nodes_4",
+        "ge_nodes_5",
+        "ge_nodes_6",
+        "ge_nodes_7",
+        "ge_nodes_8",
+        "ge_nodes_9",
+        "ge_nodes_10",
+        "ge_nodes_11",
     ],
 };
 
@@ -301,7 +315,7 @@ type Bytes = fn(&Plan, &Call, &SizeCtx) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 38] = [
+const OPS: [(&str, Bytes, Run); 39] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -364,6 +378,7 @@ const OPS: [(&str, Bytes, Run); 38] = [
         homomorphic::run,
     ),
     ("SmartGeometricStandardization", smart::bytes, smart::run),
+    ("GraphEncodingTransform", graph::bytes, graph::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its
