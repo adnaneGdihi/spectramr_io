@@ -16,7 +16,7 @@ use super::super::kernels::conv::{ExtendMode, correlate1d_threads};
 use super::{C32, Ctx, DataMut};
 
 /// The owner's weights: float64 Gaussian, normalised, rounded to float32.
-fn weights(sigma: f64) -> (usize, Vec<f64>) {
+pub(crate) fn weights(sigma: f64) -> (usize, Vec<f64>) {
     let r = ((3.0 * sigma).ceil() as i64).max(1);
     let phi: Vec<f64> = (-r..=r)
         .map(|x| (-((x * x) as f64) / (2.0 * sigma * sigma)).exp())
@@ -36,8 +36,9 @@ fn separable(x: &mut [f32], dims: &[usize], w: &[f64], threads: usize) -> Result
 
 super::op::numbers!(Core CoreGaussianBlur = "gaussian_blur" by core_gaussian_blur {});
 
-fn core_gaussian_blur(_: &CoreGaussianBlur, ctx: &Ctx, out: DataMut) -> Result<()> {
-    let [b, c, h, wd] = ctx.shape;
+/// The radius and weights of a call, refusing a radius not below H or W (torch's `reflect`).
+pub(crate) fn blur_setup(ctx: &Ctx) -> Result<(usize, Vec<f64>)> {
+    let [_, _, h, wd] = ctx.shape;
     let (r, w) = weights(4.0 * ctx.theta + 1e-3);
     if r >= h || r >= wd {
         return Err(Error::Value(format!(
@@ -45,6 +46,12 @@ fn core_gaussian_blur(_: &CoreGaussianBlur, ctx: &Ctx, out: DataMut) -> Result<(
              but got padding ({r}, {r}) for an input of {h} x {wd}"
         )));
     }
+    Ok((r, w))
+}
+
+fn core_gaussian_blur(_: &CoreGaussianBlur, ctx: &Ctx, out: DataMut) -> Result<()> {
+    let [b, c, h, wd] = ctx.shape;
+    let (_, w) = blur_setup(ctx)?;
     let n = b * c;
     match out {
         DataMut::Real(x) => separable(x, &[n, h, wd], &w, ctx.threads)?,

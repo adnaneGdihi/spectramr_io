@@ -14,6 +14,7 @@
 //! overlapping it; a real input is lifted to complex and the result returned as `|y|`, as the
 //! host's `domain` does. Workspace: [`Layout`].
 
+mod core_lv;
 mod cs;
 mod dev;
 mod fold;
