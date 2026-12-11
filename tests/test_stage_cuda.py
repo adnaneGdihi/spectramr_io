@@ -287,6 +287,9 @@ def test_the_device_status_record_raises_op_item_and_reason_from_gpu_check():
     x = _kspace((3, 2, 8, 8, 1), torch.complex64, 6)
     x[2] = 0
     batch = {"kspace": x.cuda(), "file_id": ["a", "b", "c"]}
+    with pytest.raises(ValueError) as blocking:  # the text both checks must give
+        gpu_stage.stage("AcquiredMeasurement", batch, {"phase_encode_axis": -1}).check()
+    assert "c" in str(blocking.value)
     torch.cuda.synchronize()
     torch.cuda.set_sync_debug_mode("error")
     early = None
@@ -297,12 +300,13 @@ def test_the_device_status_record_raises_op_item_and_reason_from_gpu_check():
         early = exc
     finally:
         torch.cuda.set_sync_debug_mode("default")
-    reason = gpu_status.reasons("AcquiredMeasurement")[1]
-    want = re.escape(f"AcquiredMeasurement: c (batch item 2): {reason}")
+    want = "^" + re.escape(str(blocking.value)) + "$"
     if early is None:
         with pytest.raises(ValueError, match=want):
             gpu.check()
     else:
         assert re.search(want, str(early))
     gpu.check()  # a raised record is cleared
-    assert set(gpu_status.reasons("ComplementaryRepMasking")) == {1}
+    assert [r[:2] for r in gpu_status.reasons("ComplementaryRepMasking")] == [(1, 1)]
+    with pytest.raises(ValueError, match="status code 2 is in none"):
+        gpu_status.reason("ComplementaryRepMasking", 2)

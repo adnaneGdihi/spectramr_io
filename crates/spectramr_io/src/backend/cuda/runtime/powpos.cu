@@ -60,3 +60,13 @@ __device__ __forceinline__ double pp_exp_f64(double y) {
 __device__ __forceinline__ float pow_pos(float m, double g) {
     return __double2float_rn(pp_exp_f64(__dmul_rn(g, pp_ln_f32(m))));
 }
+
+// e^y rounded to float32 from pp_exp_f64 (a few float64 ulp), so the correctly rounded value but
+// within ~1e-15 of a float32 midpoint: glibc's expf (< 0.502 ulp) agrees with it there too in
+// practice. Outside [-110, 89] the float32 result is 0 or +Inf whatever the method; NaN passes.
+__device__ __forceinline__ float exp_f32(float y) {
+    if (isnan(y)) return y;
+    if (y < -110.0f) return 0.0f;
+    if (y > 89.0f) return __int_as_float(0x7f800000);
+    return __double2float_rn(pp_exp_f64((double)y));
+}

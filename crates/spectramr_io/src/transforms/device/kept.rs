@@ -11,8 +11,8 @@ use super::{Call, Plan, batch, has, input, meta};
 
 const Y: &str = "measured_kspace";
 const GRID: &str = "measurement_grid";
-/// A failing item's code is `acs * SPAN + percent + 1`.
-pub const SPAN: i64 = 1000;
+/// A failing item's code; its aux slots hold the window's line count and the kept percent.
+pub const SHORT: i32 = 1;
 
 pub fn describe(call: &Call) -> Result<Plan> {
     let b = batch(call)?;
@@ -46,11 +46,6 @@ pub fn describe(call: &Call) -> Result<Plan> {
             k,
             "coil_maps_calibration",
         ))?)?;
-        if acs >= i64::from(i32::MAX) / SPAN {
-            return Err(Error::Unsupported(format!(
-                "KeptMeasurementCheck: a {acs}-line calibration window exceeds a status code"
-            )));
-        }
         let legal = [F32, F64, U8, I16, U16, I32, I64, C64, C128].contains(&mask.dtype);
         if acs > 0 && !legal {
             return Err(Error::Type(format!(
@@ -77,10 +72,15 @@ pub fn describe(call: &Call) -> Result<Plan> {
     })
 }
 
-pub const REASONS: super::Reasons = &[];
+pub const REASONS: super::Reasons = &[(
+    SHORT,
+    SHORT,
+    "the centred calibration window keeps less of the mask than the host requires",
+)];
 
-pub fn message(code: i32, file_id: &str) -> String {
-    let c = i64::from(code) - 1;
-    let e = kept::short(c / SPAN, (c % SPAN).to_string());
+/// The host's text from the item's aux slots `[acs, percent]`.
+pub fn message(_code: i32, m: &super::MsgCtx) -> String {
+    let (aux, file_id) = (m.aux, m.file_id);
+    let e = kept::short(aux[0] as i64, (aux[1] as i64).to_string());
     format!("{file_id}: {e}")
 }

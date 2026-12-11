@@ -211,7 +211,7 @@ pub fn apply(
     run(&dev, &ctx, call, body, real, opts, &buffers)?;
     status::fold(
         (ordinal, stream),
-        buffers.status,
+        (buffers.status, 0),
         call.shape[0],
         buffers.record,
     )

@@ -52,7 +52,9 @@ class DeviceBatch(dict):
     stage: str = ""
     backend: str = "cuda"
     status: Any = None
+    _aux: Any = None
     _ids: tuple[str, ...] = ()
+    _items: tuple[dict, ...] = ()
     _call: int = 0
 
     def check(self) -> DeviceBatch:
@@ -64,7 +66,9 @@ class DeviceBatch(dict):
         for k, code in enumerate(codes):
             if code:
                 fid = self._ids[k] if k < len(self._ids) else f"item {k}"
-                raise ValueError(_native.gpu_stage_message(self.stage, int(code), fid))
+                aux = tuple(self._aux[k].cpu().tolist())  # the error path only
+                opts = self._items[k] if k < len(self._items) else None
+                raise ValueError(_native.gpu_stage_message(self.stage, int(code), fid, aux, opts))
         return self
 
 
@@ -171,10 +175,13 @@ def stage(
         if not tensors[k].is_contiguous():
             raise ValueError(f"{name}: batch[{k!r}] must be contiguous (tensor.contiguous())")
     out = {k: torch.empty(s, dtype=getattr(torch, d), device=dev) for k, s, d in outs}
-    status = torch.empty(b, dtype=torch.int32, device=dev) if has_status else None
+    status = aux = None
+    if has_status:  # int32 (B,) codes, then two float64 aux per item from byte 8 ceil(B / 2)
+        cells = torch.empty(2 * ((b + 1) // 2) + 4 * b, dtype=torch.int32, device=dev)
+        status, aux = cells[:b], cells[2 * ((b + 1) // 2) :].view(torch.float64).view(b, 2)
     ws = torch.empty(max(nbytes, 1), dtype=torch.uint8, device=dev)
     ids = tuple(str(e.get("file_id", f"item {k}")) for k, e in enumerate(entries))
-    record = gpu_status.reserve(name, ids, dev) if has_status else (0, 0, 0)
+    record = gpu_status.reserve(name, ids, dev, tuple(per)) if has_status else (0, 0, 0)
     _native.gpu_stage_apply(
         name, dev.index, torch.cuda.current_stream(dev).cuda_stream, descs, per, entries,
         [tensors[k].data_ptr() for k in reads], [out[k].data_ptr() for k, _, _ in outs],
@@ -185,8 +192,8 @@ def stage(
     for k in drops:  # consumed by the stage, as the host stage removes them
         res.pop(k, None)
     _merge_outputs(res, images, out, host, like, b)
-    res.stage, res.status = name, status
-    res._ids, res._call = ids, record[2]
+    res.stage, res.status, res._aux = name, status, aux
+    res._ids, res._items, res._call = ids, tuple(per), record[2]
     if status is not None:
         gpu_status.landed(dev)
     for m in warns:  # the host stage's RuntimeWarnings, as often as the host raises them

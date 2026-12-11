@@ -177,12 +177,25 @@ const BLOCK: u32 = 256;
 pub struct Buffers<'a> {
     pub inputs: &'a [u64],
     pub outputs: &'a [u64],
-    /// `int32 (B,)` when the plan reports a status, else 0.
+    /// `int32 (B,)` when the plan reports a status, else 0; the item's two `float64` aux slots
+    /// follow it (see [`Buffers::aux`]).
     pub status: u64,
     pub workspace: (u64, usize),
     /// The device status record `int32 [5]` with this call's `(op, call)` ids, or 0: one kernel
     /// folds `status` into it after the stage.
     pub record: status::Record,
+}
+
+impl Buffers<'_> {
+    /// `float64 (B, 2)` aux slots beside the `b` status codes (from byte `8 ceil(b / 2)`, the
+    /// caller's one allocation), read on the host only when a code is nonzero; 0 without a status.
+    pub fn aux(&self, b: usize) -> u64 {
+        if self.status == 0 {
+            0
+        } else {
+            self.status + (4 * b).div_ceil(8) as u64 * 8
+        }
+    }
 }
 
 /// A multi-output stage's workspace bytes and launch.
@@ -322,7 +335,8 @@ fn fold(p: &Plan, call: &Call, at: (i32, u64), bufs: &Buffers) -> Result<()> {
     if !p.status {
         return Ok(());
     }
-    status::fold(at, bufs.status, call.items.len(), bufs.record)
+    let n = call.items.len();
+    status::fold(at, (bufs.status, bufs.aux(n)), n, bufs.record)
 }
 
 fn lookup(name: &str) -> Result<(&'static str, Bytes, Run)> {
