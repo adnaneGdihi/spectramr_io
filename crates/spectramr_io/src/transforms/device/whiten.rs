@@ -209,7 +209,8 @@ pub fn describe(call: &Call) -> Result<Plan> {
     Ok(plan)
 }
 
-pub fn message(code: i32, aux: [f64; 2], file_id: &str) -> String {
+pub fn message(code: i32, m: &super::MsgCtx) -> String {
+    let (aux, file_id) = (m.aux, m.file_id);
     use crate::kernels::linalg::zca::{ill_conditioned, not_positive_definite};
     match code {
         ASYM => format!(

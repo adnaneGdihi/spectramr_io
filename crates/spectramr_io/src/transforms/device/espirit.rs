@@ -220,7 +220,8 @@ pub fn describe(call: &Call) -> Result<Plan> {
     })
 }
 
-pub fn message(code: i32, _aux: [f64; 2], file_id: &str) -> String {
+pub fn message(code: i32, m: &super::MsgCtx) -> String {
+    let file_id = m.file_id;
     match code {
         NONFINITE => format!("{file_id}: eigh: the matrix holds a non-finite value"),
         QL => format!("{file_id}: eigh: QL iteration did not converge"),
