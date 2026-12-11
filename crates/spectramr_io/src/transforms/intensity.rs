@@ -141,9 +141,24 @@ pub fn bias_field_threads(
         for yo in 0..=order - xo {
             for zo in 0..=order - xo - yo {
                 let c = coefficients[i];
-                xp.push(axes[0].iter().map(|&v| c * npow(v, xo as f64)).collect::<Vec<_>>());
-                yp.push(axes[1].iter().map(|&v| npow(v, yo as f64)).collect::<Vec<_>>());
-                zp.push(axes[2].iter().map(|&v| npow(v, zo as f64)).collect::<Vec<_>>());
+                xp.push(
+                    axes[0]
+                        .iter()
+                        .map(|&v| c * npow(v, xo as f64))
+                        .collect::<Vec<_>>(),
+                );
+                yp.push(
+                    axes[1]
+                        .iter()
+                        .map(|&v| npow(v, yo as f64))
+                        .collect::<Vec<_>>(),
+                );
+                zp.push(
+                    axes[2]
+                        .iter()
+                        .map(|&v| npow(v, zo as f64))
+                        .collect::<Vec<_>>(),
+                );
                 i += 1;
             }
         }

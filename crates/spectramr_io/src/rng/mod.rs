@@ -15,6 +15,7 @@
 pub mod draw;
 pub mod id;
 pub mod normal;
+pub mod normal64;
 pub mod replay;
 mod replay_shapes;
 mod replayable;
