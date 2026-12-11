@@ -12,6 +12,7 @@ mod acquired;
 mod rep;
 
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
+use crate::backend::cuda::status;
 use crate::backend::cuda::transforms as single;
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
@@ -37,12 +38,6 @@ static MODULE: Module = Module {
     ],
 };
 
-static STATUS: Module = Module {
-    name: "subject_status.cu",
-    source: include_str!("status.cu"),
-    kernels: &["st_fold"],
-};
-
 const BLOCK: u32 = 256;
 
 /// The caller's device buffers, in the plan's `reads` / `outputs` order.
@@ -54,7 +49,7 @@ pub struct Buffers<'a> {
     pub workspace: (u64, usize),
     /// The device status record `int32 [5]` with this call's `(op, call)` ids, or 0: one kernel
     /// folds `status` into it after the stage.
-    pub record: (u64, i32, i32),
+    pub record: status::Record,
 }
 
 /// A multi-output stage's workspace bytes and launch.
@@ -132,21 +127,12 @@ pub fn apply(call: &Call, (ordinal, stream): (i32, u64), bufs: &Buffers) -> Resu
     fold(&p, call, (ordinal, stream), bufs)
 }
 
-/// Fold the call's status into the device record: one kernel, no host round trip.
-fn fold(p: &Plan, call: &Call, (ordinal, stream): (i32, u64), bufs: &Buffers) -> Result<()> {
-    let (rec, op, id) = bufs.record;
-    if !p.status || rec == 0 || call.items.is_empty() {
+/// Fold the call's status into the device record (`backend::cuda::status`).
+fn fold(p: &Plan, call: &Call, at: (i32, u64), bufs: &Buffers) -> Result<()> {
+    if !p.status {
         return Ok(());
     }
-    let l = Launch::new(&STATUS, ordinal, stream)?;
-    let mut args = [
-        Arg::P(bufs.status),
-        u(call.items.len()),
-        Arg::P(rec),
-        Arg::U(op as u32),
-        Arg::U(id as u32),
-    ];
-    l.run("st_fold", (1, 1), BLOCK, &mut args)
+    status::fold(at, bufs.status, call.items.len(), bufs.record)
 }
 
 fn lookup(name: &str) -> Result<(&'static str, Bytes, Run)> {

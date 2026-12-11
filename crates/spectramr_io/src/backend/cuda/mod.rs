@@ -14,6 +14,7 @@
 pub mod degrade;
 pub mod nufft;
 pub mod runtime;
+pub mod status;
 pub mod subject;
 pub mod transforms;
 
