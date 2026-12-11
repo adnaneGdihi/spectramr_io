@@ -73,7 +73,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
                 &mut p.tables,
                 centred_fit_map(w, tw).into_iter().map(|v| v as i64),
             );
-            (0, t.dtype.itemsize())
+            (0, t.dtype.size())
         } else if label {
             check_sizes([h, w], [th, tw])?;
             let double = match t.dtype {
@@ -89,7 +89,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
                         .map(|v| v as i64),
                 );
             }
-            (0, t.dtype.itemsize())
+            (0, t.dtype.size())
         } else {
             check_sizes([h, w], [th, tw])?;
             match t.dtype {
