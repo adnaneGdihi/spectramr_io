@@ -253,3 +253,15 @@ def test_scout_image_window_and_sync_are_the_host_to_fft_rounding(dtype) -> None
     _, want, dev = _both("PhysicsSynchronization", {"source_key": "input", "kspace_key": "k"}, {"input": x}, [{}, {}])
     d = dev["k"]["data"] if isinstance(dev["k"], dict) else dev["k"]
     assert d.dtype == want["k"].dtype and H.close(d, want["k"], rel)
+
+
+@GPU
+@pytest.mark.parametrize("acceleration", [None, 1.0, 9.5])
+def test_meta_task_is_the_host_to_fft_rounding(acceleration) -> None:
+    import _heads_cases as H
+
+    x = H._x((3, 20, 14, 2), torch.float64)
+    _, want, dev = _both("MetaTaskUndersample", {"acceleration": acceleration}, {"hr": x}, [{}, {}])
+    get = lambda k: dev[k]["data"] if isinstance(dev[k], dict) else dev[k]  # noqa: E731
+    assert H.same_bits(get("task_target"), want["task_target"])
+    assert H.close(get("task_input"), want["task_input"], 1e-12)

@@ -161,3 +161,46 @@ FH_CUT(2, unsigned short)
 FH_CUT(4, unsigned)
 FH_CUT(8, unsigned long long)
 FH_CUT(16, ulonglong2)
+
+// MetaTaskUndersample: the unshifted spectrum times the scale where the centred (H, W) mask is
+// set, zero elsewhere; then the fftshifted modulus (times the scale) into (planes, H, W, D).
+template <typename Z>
+__device__ void fh_mask(Z* z, const unsigned char* m, unsigned h, unsigned w,
+                        typename fh_r<Z>::T s, unsigned long long n) {
+    unsigned long long e = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;
+    if (e >= n) return;
+    unsigned b = (unsigned)(e % w), a = (unsigned)(e / w % h);
+    unsigned i = (a + h / 2) % h, j = (b + w / 2) % w;
+    Z v = z[e];
+    if (m[(unsigned long long)i * w + j] == 0) {
+        v.x = 0;
+        v.y = 0;
+    } else {
+        v.x = fh_mul(v.x, s);
+        v.y = fh_mul(v.y, s);
+    }
+    z[e] = v;
+}
+__device__ __forceinline__ float fh_abs(float2 v) { return hypotf(v.x, v.y); }
+__device__ __forceinline__ double fh_abs(double2 v) { return hypot(v.x, v.y); }
+template <typename Z>
+__device__ void fh_mag(const Z* z, typename fh_r<Z>::T* out, unsigned h, unsigned w, unsigned d,
+                       typename fh_r<Z>::T s, unsigned long long n) {
+    unsigned long long e = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;
+    if (e >= n) return;
+    unsigned long long p;
+    unsigned y, x, dd;
+    fh_at(e, h, w, d, &p, &y, &x, &dd);
+    out[e] = fh_abs(fh_read(z, p, y, x, dd, h, w, d, s));
+}
+#define FH_M(TAG, Z, T)                                                                          \
+    extern "C" __global__ void fh_mask_##TAG(Z* z, const unsigned char* m, unsigned h,           \
+                                             unsigned w, T s, unsigned long long n) {            \
+        fh_mask<Z>(z, m, h, w, s, n);                                                            \
+    }                                                                                            \
+    extern "C" __global__ void fh_mag_##TAG(const Z* z, T* out, unsigned h, unsigned w,          \
+                                            unsigned d, T s, unsigned long long n) {             \
+        fh_mag<Z>(z, out, h, w, d, s, n);                                                        \
+    }
+FH_M(c8, float2, float)
+FH_M(c16, double2, double)

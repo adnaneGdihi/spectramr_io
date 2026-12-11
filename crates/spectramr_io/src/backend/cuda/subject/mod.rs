@@ -19,6 +19,7 @@ mod echoes;
 mod fft_heads;
 mod kept;
 mod layout;
+mod meta_task;
 mod noise_gate;
 mod rep;
 mod rep_estimate;
@@ -235,6 +236,10 @@ static MODULE: Module = Module {
         "b0_map_f",
         "b0_map_d",
         "b0_map_h",
+        "fh_mask_c8",
+        "fh_mask_c16",
+        "fh_mag_c8",
+        "fh_mag_c16",
     ],
 };
 
@@ -263,7 +268,7 @@ type Bytes = fn(&Plan, &Call, &SizeCtx) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 32] = [
+const OPS: [(&str, Bytes, Run); 33] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -308,6 +313,7 @@ const OPS: [(&str, Bytes, Run); 32] = [
         fft_heads::run,
     ),
     ("B0FromEcho", b0::bytes, b0::run),
+    ("MetaTaskUndersample", meta_task::bytes, meta_task::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its

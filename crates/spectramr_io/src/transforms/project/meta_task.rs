@@ -95,6 +95,12 @@ impl MetaTaskUndersample {
         Ok(m)
     }
 
+    /// The task's k-space mask over `(H, W)`, or None without an acceleration (the device
+    /// description's reading).
+    pub fn task_mask(&self, h: usize, w: usize) -> Result<Option<Vec<u8>>> {
+        self.acceleration.map(|r| self.mask(h, w, r)).transpose()
+    }
+
     fn run<T: Real + FftReal + PlaneElem>(
         &self,
         x: &Array<'_>,

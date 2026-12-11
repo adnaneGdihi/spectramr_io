@@ -75,6 +75,8 @@ def cases(shell):
         "B0FromEcho": built("B0FromEcho", {"image_key": "coils", "out_key": "b0", "layout_key": "_layout",
                                             "delta_te": 0.0023, "precision_mode": "single", "compute": None},
                             lambda: {"coils": _nf(_x((6, 7, 5, 1), torch.complex64))}, image="coils"),
+        "MetaTaskUndersample": built("MetaTaskUndersample", {"acceleration": 4.0},
+                                     lambda: {"target": _x((3, 16, 12, 1))}, image="target"),
         "PhysicsSynchronization": built("PhysicsSynchronization", {"source_key": "input", "kspace_key": "k"},
                                         lambda: {"input": _nf(_x((2, 8, 6, 3)))}),
         "ScoutAcquisitionTransform": built("ScoutAcquisitionTransform", {
@@ -190,7 +192,7 @@ def ulps(d, w):
     return int((a - b).abs().max()) if a.numel() else 0
 
 # FFT stages: |device - host| <= rel * max|host| over the finite values, non-finite positions equal.
-ATOL = {"PhysicsSynchronization": 2e-6}
+ATOL = {"PhysicsSynchronization": 2e-6, "MetaTaskUndersample": 2e-6}
 
 
 def close(d, w, rel):
