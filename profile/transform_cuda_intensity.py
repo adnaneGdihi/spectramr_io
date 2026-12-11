@@ -191,7 +191,13 @@ def main() -> None:
                 got = (r["input"] if sn == "ZNormalization" else out)[0].cpu().numpy()
                 fin = np.isfinite(ref)
                 err = float(np.abs(got[fin] - ref[fin]).max() / np.abs(ref[fin]).max())
-                print(f"  parity {name}: rel {err:.3e}, {(got != ref).sum()} voxels not bitwise")
+                gi = got.view(np.int32).astype(np.int64)
+                ri = ref.view(np.int32).astype(np.int64)
+                same = np.isfinite(got) & fin & (np.sign(got) == np.sign(ref))
+                ulp = int(np.abs(gi - ri)[same].max()) if same.any() else 0
+                nf = bool((np.isnan(got) == np.isnan(ref)).all() and (np.isinf(got) == np.isinf(ref)).all())
+                print(f"  parity {name}: rel {err:.3e}, max ulp {ulp}, non-finite positions equal "
+                      f"{nf}, {(got != ref).sum()} voxels not bitwise")
 
 
 if __name__ == "__main__":

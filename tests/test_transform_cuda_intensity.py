@@ -117,7 +117,7 @@ def _imgnorm(strategy, **kw):
 
 CASES = [
     ("Noise", (0.1, 0.3, 1234), 0.0, 0.0),
-    ("Gamma", (0.7,), 4e-7, 0.0),
+    ("Gamma", (0.7,), 6e-7, 0.0),
     ("Gamma", (2.0,), 0.0, -0.5),
     ("Gamma", (0.5,), 0.0, 0.0),
     ("ZNormalization", (), 0.0, 0.0),
@@ -129,7 +129,7 @@ CASES = [
     ("RandomBrightness", ((0.8, 1.2),), 0.0, 0.0),
     ("RandomContrast", ((0.7, 1.3),), 0.0, 0.0),
     ("RandomNoise", (0.0, (0.0, 0.25)), 0.0, 0.0),
-    ("RandomGamma", ((-0.3, 0.3),), 4e-7, 0.0),
+    ("RandomGamma", ((-0.3, 0.3),), 6e-7, 0.0),
     ("RandomBiasField", (0.5, 3), 1e-6, 0.0),
     ("RandomBlur", ((0, 2),), 0.0, 0.0),
     ("RandomGhosting", (), 2e-5, 0.0),
@@ -229,6 +229,25 @@ def test_calls_never_sync_the_host_and_repeat_bitwise(name, args, tol, shift) ->
     finally:
         torch.cuda.set_sync_debug_mode("default")
     assert torch.equal(first, again)
+
+
+@GPU
+@pytest.mark.parametrize("gamma", [0.7, 1.9, -0.6, 2.5])
+def test_gamma_is_within_four_ulp_of_the_host_including_denormals_and_specials(gamma) -> None:
+    v = _vol((2, 1, 16, 16, 8))
+    tiny = torch.tensor([0.0, -0.0, 1e-45, 1e-40, 1.17e-38, 3e38, float("inf"), float("nan")])
+    v.view(-1)[: tiny.numel()] = tiny
+    v[1].view(-1)[: tiny.numel()] = tiny
+    stage = _stage("Gamma", (gamma,))
+    host = np.stack([_host(stage, v[k], f"p{k}")[0] for k in range(2)])
+    items = _items("Gamma", stage, [_host(stage, v[k], f"p{k}")[1] for k in range(2)])
+    dev = gpu.transform("Gamma", v.cuda(), items).cpu().numpy()
+    for f in (np.isnan, np.isposinf, np.isneginf):
+        np.testing.assert_array_equal(f(dev), f(host))
+    fin = np.isfinite(host)
+    ulp = np.abs(dev[fin].view(np.int32).astype(np.int64) - host[fin].view(np.int32).astype(np.int64))
+    print(f"Gamma {gamma}: max ulp {ulp.max()}, {(ulp > 0).sum()} of {ulp.size} moved")
+    assert ulp.max() <= 4
 
 
 @GPU

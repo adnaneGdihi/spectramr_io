@@ -23,10 +23,8 @@ __device__ __forceinline__ float in_pow(float x, double p) {
     if (p == -0.5) return __fdiv_rn(1.0f, __fsqrt_rn(x));
     if (p == -1.0) return __fdiv_rn(1.0f, x);
     if (p == -2.0) return __fdiv_rn(1.0f, __fmul_rn(x, x));
-    double q = (double)(float)p, d = (double)x;
-    // Positive finite x: float64 exp2/log2 rounds to the same float32 as pow, far cheaper.
-    if (d > 0.0 && d < 3.4028234663852886e38) return (float)exp2(q * log2(d));
-    return (float)pow(d, q);
+    // CUDA's powf (a few ulp, C99 special cases): the ulp move is recorded in REPIN.md.
+    return powf(x, (float)p);
 }
 
 // Gamma (transforms/intensity.rs gamma) per channel segment: p = gamma (1 - gamma inverted);
