@@ -189,8 +189,9 @@ pub fn read_at(gz: &File, idx: &GzIndex, at: u64, out: &mut [u8]) -> Result<usiz
 }
 
 /// The index of `gz` from the reader memo, built on first use (one full pass). `None` when the
-/// memo is off (an index nobody keeps would cost a full pass per read) or the stream is not a
-/// single gzip member; a stream that is not indexable is memoised as such.
+/// memo is off (an index nobody keeps would cost a full pass per read), the stream is not a
+/// single gzip member, or the build pass fails (truncated or corrupt): the streaming path then
+/// reads it and raises, or not, exactly as without an index. Not indexable is memoised as such.
 pub fn memoised(gz: &File) -> Result<Option<Arc<GzIndex>>> {
     if read_cache::memo_budget() == 0 {
         return Ok(None);
@@ -200,7 +201,7 @@ pub fn memoised(gz: &File) -> Result<Option<Arc<GzIndex>>> {
     let cost = points as usize * (WIN + std::mem::size_of::<DecompressorOxide>() + 64);
     let idx: Arc<Option<Arc<GzIndex>>> =
         read_cache::memo(MemoKey::GzIndex(FileId::of(gz)?), cost, || {
-            Ok(build(gz, SPAN)?.map(Arc::new))
+            Ok(build(gz, SPAN).ok().flatten().map(Arc::new))
         })?;
     Ok((*idx).clone())
 }
