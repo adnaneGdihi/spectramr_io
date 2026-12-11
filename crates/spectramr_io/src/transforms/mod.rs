@@ -30,6 +30,8 @@ pub mod warp;
 #[cfg(test)]
 mod testkit;
 #[cfg(test)]
+mod tests_bias_field;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_call_values;
