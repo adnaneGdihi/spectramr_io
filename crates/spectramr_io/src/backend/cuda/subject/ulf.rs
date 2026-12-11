@@ -101,6 +101,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         Arg::P(state),
         Arg::P(count),
         Arg::P(bufs.status),
+        Arg::P(bufs.aux(b)),
         Arg::D(T1_MS.0),
         Arg::D(T1_MS.1),
         u(b),

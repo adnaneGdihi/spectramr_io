@@ -22,7 +22,7 @@ const OP: &str = "ResolutionDegradation";
 
 pub const REASONS: super::Reasons = &[];
 
-pub fn message(code: i32, file_id: &str) -> String {
+pub fn message(code: i32, _aux: [f64; 2], file_id: &str) -> String {
     format!("{file_id}: {OP} status {code}")
 }
 

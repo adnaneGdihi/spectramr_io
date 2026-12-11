@@ -25,15 +25,17 @@ pub const OP_BASE: i32 = 100;
 pub const REASONS: super::Reasons = &[
     (
         NEGATIVE,
+        NEGATIVE,
         "input has negative values, so it is not a magnitude image",
     ),
     (
         OP_BASE + 1,
+        i32::MAX,
         "the degradation's inverse: the matrix is singular",
     ),
 ];
 
-pub fn message(code: i32, file_id: &str) -> String {
+pub fn message(code: i32, _aux: [f64; 2], file_id: &str) -> String {
     match code {
         NEGATIVE => format!(
             "{file_id}: sim2rank_degradation: input has negative values, so it is not a magnitude \

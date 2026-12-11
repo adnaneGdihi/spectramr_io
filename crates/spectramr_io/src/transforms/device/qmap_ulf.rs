@@ -11,8 +11,10 @@
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::meta::Meta;
 use super::super::super::degrade::{Ernst, tone_table, tone_weight};
-use super::super::project::qmap_ulf::{CLASS, NAME, QmapUlf, T_READ};
+use super::super::super::sample::pyrepr;
+use super::super::project::qmap_ulf::{CLASS, NAME, QmapUlf, T_READ, T1_MS};
 use super::super::stage::StageCtx;
 use super::{Call, Output, Plan, build, image5, input, like, meta};
 
@@ -21,18 +23,37 @@ pub const UNITS: i32 = 1;
 
 pub const REASONS: super::Reasons = &[(
     UNITS,
-    "expects the T1 map in milliseconds; its median is outside [20.0, 20000.0]. A median below 10 \
-     means seconds (multiply by 1000); a median at or below 1 means the maps were normalized -- \
-     set quantitative.units to 'physical', because the operator's exponentials are not \
-     scale-free and a normalized map renders a plausible but wrong image.",
+    UNITS,
+    "expects the T1 map in milliseconds; its median (aux 0) is outside [20.0, 20000.0]",
 )];
 
-pub fn message(code: i32, file_id: &str) -> String {
-    let why = REASONS
-        .iter()
-        .find(|r| r.0 == code)
-        .map_or("failed", |r| r.1);
-    format!("{file_id}: {CLASS} {why}")
+/// The text without the item's options: the T1 key is unknown here, the median is in `aux[0]`.
+pub fn message(code: i32, aux: [f64; 2], file_id: &str) -> String {
+    units(code, aux, file_id, "t1_map")
+}
+
+/// The host's text, byte for byte: the item's `t1_map` key and the median from `aux[0]`.
+pub fn detail(code: i32, aux: [f64; 2], file_id: &str, opts: &[(String, Meta)]) -> String {
+    match build::<QmapUlf>(opts.to_vec()) {
+        Ok(st) => units(code, aux, file_id, &st.maps[1]),
+        Err(_) => message(code, aux, file_id),
+    }
+}
+
+fn units(code: i32, aux: [f64; 2], file_id: &str, key: &str) -> String {
+    if code != UNITS {
+        return format!("{file_id}: {CLASS} status {code}");
+    }
+    format!(
+        "{file_id}: {CLASS} expects '{key}' in milliseconds; its median is {}, outside [{}, {}]. \
+         A median below 10 means seconds (multiply by 1000); a median at or below 1 means the \
+         maps were normalized -- set quantitative.units to 'physical', because the operator's \
+         exponentials are not scale-free and a normalized map renders a plausible but wrong \
+         image.",
+        pyrepr::general(aux[0], 4),
+        pyrepr::float(T1_MS.0),
+        pyrepr::float(T1_MS.1)
+    )
 }
 
 pub fn describe(call: &Call) -> Result<Plan> {

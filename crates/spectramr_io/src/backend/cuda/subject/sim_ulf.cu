@@ -99,13 +99,17 @@ extern "C" __global__ void ulf_keys_f8(const double* t1, unsigned* keys, unsigne
                                        unsigned long long per, unsigned long long n) {
     ulf_keys_body(t1, keys, count, per, n);
 }
-// Status 1 where an item has a positive T1 whose lower median lies outside [lo, hi] ms.
+// Status 1, with the median in aux 0, where an item has a positive T1 whose lower median lies
+// outside [lo, hi] ms.
 extern "C" __global__ void ulf_units(const unsigned* state, const unsigned* count, int* status,
-                                     double lo, double hi, unsigned b) {
+                                     double* aux, double lo, double hi, unsigned b) {
     unsigned k = blockIdx.x * blockDim.x + threadIdx.x;
     if (k >= b || count[k] == 0) return;
     double m = (double)__uint_as_float(state[5 * k]);
-    if (!(m >= lo && m <= hi)) status[k] = 1;
+    if (!(m >= lo && m <= hi)) {
+        aux[2 * k] = m;
+        status[k] = 1;
+    }
 }
 // `b` copies of the 16-double identity affine.
 extern "C" __global__ void ulf_eye(const double* e, double* y, unsigned b) {

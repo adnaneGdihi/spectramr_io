@@ -229,6 +229,26 @@ pub fn message(name: &str, code: i32, aux: [f64; 2], file_id: &str) -> String {
     }
 }
 
+/// A stage's text that needs the failing item's own options (a key name the host prints).
+type Detail = fn(i32, [f64; 2], &str, &[(String, Meta)]) -> String;
+
+/// The stages whose status text reads the item's options. Lanes append at the end.
+const DETAILED: [(&str, Detail); 1] = [("SimulateULFFromQMaps", qmap_ulf::detail)];
+
+/// [`message`] with the failing item's options, for the stages in [`DETAILED`].
+pub fn message_for(
+    name: &str,
+    code: i32,
+    aux: [f64; 2],
+    file_id: &str,
+    opts: &[(String, Meta)],
+) -> String {
+    match DETAILED.iter().find(|d| d.0 == name) {
+        Some(d) => (d.1)(code, aux, file_id, opts),
+        None => message(name, code, aux, file_id),
+    }
+}
+
 /// The status codes stage `name` writes, with their reasons (empty: it reports none).
 pub fn reasons(name: &str) -> Reasons {
     SUBJECT.iter().find(|s| s.0 == name).map_or(&[], |s| s.2)

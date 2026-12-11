@@ -54,6 +54,7 @@ class DeviceBatch(dict):
     status: Any = None
     _aux: Any = None
     _ids: tuple[str, ...] = ()
+    _items: tuple[dict, ...] = ()
     _call: int = 0
 
     def check(self) -> DeviceBatch:
@@ -66,7 +67,8 @@ class DeviceBatch(dict):
             if code:
                 fid = self._ids[k] if k < len(self._ids) else f"item {k}"
                 aux = tuple(self._aux[k].cpu().tolist())  # the error path only
-                raise ValueError(_native.gpu_stage_message(self.stage, int(code), fid, aux))
+                opts = self._items[k] if k < len(self._items) else None
+                raise ValueError(_native.gpu_stage_message(self.stage, int(code), fid, aux, opts))
         return self
 
 
@@ -191,7 +193,7 @@ def stage(
         res.pop(k, None)
     _merge_outputs(res, images, out, host, like, b)
     res.stage, res.status, res._aux = name, status, aux
-    res._ids, res._call = ids, record[2]
+    res._ids, res._call, res._items = ids, record[2], tuple(per)
     if status is not None:
         gpu_status.landed(dev)
     for m in warns:  # the host stage's RuntimeWarnings, as often as the host raises them

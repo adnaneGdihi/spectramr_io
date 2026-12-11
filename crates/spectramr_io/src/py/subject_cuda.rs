@@ -88,9 +88,22 @@ fn gpu_stage_ops() -> Vec<&'static str> {
 
 /// The host's text for status `code` of item `file_id`.
 #[pyfunction]
-#[pyo3(signature = (name, code, file_id, aux=(0.0, 0.0)))]
-fn gpu_stage_message(name: &str, code: i32, file_id: &str, aux: (f64, f64)) -> String {
-    device::message(name, code, [aux.0, aux.1], file_id)
+#[pyo3(signature = (name, code, file_id, aux=(0.0, 0.0), options=None))]
+fn gpu_stage_message(
+    name: &str,
+    code: i32,
+    file_id: &str,
+    aux: (f64, f64),
+    options: Option<Bound<'_, PyDict>>,
+) -> PyResult<String> {
+    let aux = [aux.0, aux.1];
+    Ok(match options {
+        Some(d) => {
+            let (items, _) = split(name, &[d])?;
+            device::message_for(name, code, aux, file_id, &items[0])
+        }
+        None => device::message(name, code, aux, file_id),
+    })
 }
 
 /// The status codes stage `name` writes, with their reasons.

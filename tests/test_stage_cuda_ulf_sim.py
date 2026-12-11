@@ -3,7 +3,7 @@
 The draws are the host's (stream seeds and tone uniforms planned from each item's ``file_id``;
 normals drawn on the device at the host's counters), so the comparison is the FFT pair and
 CUDA's ``expf`` against the host's: 1e-5 of each render's peak (REPIN.md). The T1 median check
-runs on the device and raises the host's units text.
+runs on the device and raises the host's units text, byte for byte.
 """
 
 from __future__ import annotations
@@ -72,17 +72,15 @@ def test_ulf_matches_host(noise, emi, dtype, b):
 
 
 def test_ulf_units_check_raises_the_host_text():
-    stage = P.SimulateULFFromQMaps(enable_noise=False)
+    # A non-default T1 key: the text names the item's own key, and the median comes from aux.
+    stage = P.SimulateULFFromQMaps(enable_noise=False, t1_map="t1_s")
     maps = _maps(2, t1_scale=1.0)
-    maps["t1"] = maps["t1"] / 1000.0  # seconds
-    host_err = None
-    try:
+    maps["t1_s"] = maps.pop("t1") / 1000.0  # seconds
+    with pytest.raises(ValueError) as host:
         _run(stage, maps)
-    except ValueError as e:
-        host_err = str(e)
-    assert host_err is not None and "milliseconds" in host_err
     eye = torch.eye(4, dtype=torch.float64).expand(2, 4, 4).clone()
     batch = {key: {"data": v.cuda(), "affine": eye} for key, v in maps.items()}
-    res = gpu_stage.stage(NAME, batch | {"file_id": ["a", "b"]}, stage._plane_options())
-    with pytest.raises(ValueError, match="milliseconds"):
+    res = gpu_stage.stage(NAME, batch | {"file_id": ["q0", "q1"]}, stage._plane_options())
+    with pytest.raises(ValueError) as dev:
         res.check()
+    assert str(dev.value) == str(host.value)
