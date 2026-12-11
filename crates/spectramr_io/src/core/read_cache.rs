@@ -1,7 +1,8 @@
 //! The per-process reader cache: a byte-budgeted LRU of decoded compressed blocks (filtered HDF5
 //! chunks a selection uses partly, the inflated `.nii.gz` stream, a compressed MetaImage or NRRD
-//! body a selection uses partly) and the open-file handles, both
-//! keyed by the file's identity. This module is the one owner of fork safety for reader state.
+//! body a selection uses partly), the open-file handles, both keyed by the file's identity, and
+//! typed memos a reader derives from a file (`read_cache_memo`, under their own budget). This
+//! module is the one owner of fork safety for reader state.
 //!
 //! - Uncompressed data is never cached: the OS page cache already holds it.
 //! - A hit is a copy into the caller's buffer, never a view: the arrays handed to Python stay
@@ -20,8 +21,12 @@
 //! MetaImage/NRRD body truncated after the selected plane raises cached, where uncached returns it.
 
 use super::error::{Error, Result};
+pub use super::read_cache_blocks::{decoded, lookup};
+pub use super::read_cache_memo::{DEFAULT_MEMO_BUDGET, MemoKey, MemoStats};
+pub use super::read_cache_racy::{Fingerprint, RACY_NS, fingerprint, fingerprint_fd, is_racy};
 use super::read_cache_store::Inner;
 pub use super::read_cache_store::{Block, BlockKey, BodyKey, FileId, Handle, Stats};
+use std::any::Any;
 use std::cell::RefCell;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -30,6 +35,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
 static STATE: Mutex<Option<Inner>> = Mutex::new(None);
 const UNSET: u64 = u64::MAX;
 static BUDGET: AtomicU64 = AtomicU64::new(UNSET);
+static MEMO_BUDGET: AtomicU64 = AtomicU64::new(UNSET);
 static ATFORK: Once = Once::new();
 static HOOKED: AtomicBool = AtomicBool::new(false);
 
@@ -55,7 +61,7 @@ extern "C" fn child() {
 }
 
 /// The state of this process, emptied first when it was inherited across a fork.
-fn with<R>(f: impl FnOnce(&mut Inner) -> R) -> R {
+pub(super) fn with<R>(f: impl FnOnce(&mut Inner) -> R) -> R {
     ATFORK.call_once(|| {
         // SAFETY: the handlers only lock, clear and unlock `STATE`; registering them has no
         // other precondition. A failed registration leaves the pid check below as the guard.
@@ -71,21 +77,115 @@ fn with<R>(f: impl FnOnce(&mut Inner) -> R) -> R {
     f(inner)
 }
 
-/// Set this process's budget in bytes (0 = off). The first call wins; a different value later
-/// raises instead of silently keeping the first. A forked child inherits its parent's value.
-pub fn configure(budget_bytes: u64) -> Result<()> {
+/// Set `slot` once: the first call wins; a different value later raises instead of silently
+/// keeping the first. A forked child inherits its parent's value.
+fn set_once(slot: &AtomicU64, what: &str, budget_bytes: u64) -> Result<()> {
     if budget_bytes == UNSET {
-        return Err(Error::Value("reader cache budget is out of range".into()));
+        return Err(Error::Value(format!("{what} budget is out of range")));
     }
-    match BUDGET.compare_exchange(UNSET, budget_bytes, Ordering::SeqCst, Ordering::SeqCst) {
+    match slot.compare_exchange(UNSET, budget_bytes, Ordering::SeqCst, Ordering::SeqCst) {
         Ok(_) => Ok(()),
         Err(cur) if cur == budget_bytes => Ok(()),
         Err(cur) => Err(Error::Value(format!(
-            "reader cache of pid {} is already configured with {cur} bytes; \
+            "{what} of pid {} is already configured with {cur} bytes; \
              it cannot change to {budget_bytes} within a process",
             std::process::id()
         ))),
     }
+}
+
+/// Set this process's budget in bytes (0 = off), once (`set_once`).
+pub fn configure(budget_bytes: u64) -> Result<()> {
+    set_once(&BUDGET, "reader cache", budget_bytes)
+}
+
+/// Set this process's memo budget in bytes (0 = off), once (`set_once`).
+pub fn configure_memo(budget_bytes: u64) -> Result<()> {
+    set_once(&MEMO_BUDGET, "reader memo", budget_bytes)
+}
+
+/// The memo budget: the configured one, else [`DEFAULT_MEMO_BUDGET`].
+pub fn memo_budget() -> u64 {
+    match MEMO_BUDGET.load(Ordering::Relaxed) {
+        UNSET => DEFAULT_MEMO_BUDGET,
+        b => b,
+    }
+}
+
+/// The memo of `key`: kept, or `build` run outside the lock and kept within the memo budget at
+/// `cost_bytes`. Two threads that miss the same key both build, and both get the one value kept
+/// first. A key holding a value of another type raises.
+pub fn memo<T: Any + Send + Sync>(
+    key: MemoKey,
+    cost_bytes: usize,
+    build: impl FnOnce() -> Result<T>,
+) -> Result<Arc<T>> {
+    let budget = memo_budget();
+    let typed = |m: Arc<dyn Any + Send + Sync>| {
+        m.downcast::<T>()
+            .map_err(|_| Error::Value("a reader memo key holds a value of another type".into()))
+    };
+    if budget > 0
+        && let Some(m) = with(|i| {
+            let t = i.next();
+            let m = i.memos.get(&key, t);
+            if m.is_some() {
+                i.memos.stats.hits += 1;
+            }
+            m
+        })
+    {
+        return typed(m);
+    }
+    // Taken before the build: a source changed within the racy window may differ from its key.
+    let fresh_src = budget > 0 && memo_source_is_racy(&key);
+    let fresh: Arc<dyn Any + Send + Sync> = Arc::new(build()?);
+    if budget == 0 {
+        return typed(fresh);
+    }
+    let kept = with(|i| {
+        i.memos.stats.misses += 1;
+        if fresh_src {
+            i.memos.stats.racy += 1;
+            return fresh;
+        }
+        let t = i.next();
+        i.memos.put(key, fresh, cost_bytes as u64, t, budget)
+    });
+    typed(kept)
+}
+
+/// Whether the file or directory a memo is derived from changed within the racy window, so that
+/// its key cannot tell a same-tick change apart and the value is not kept. A directory that cannot
+/// be stat'ed is judged by the caller's stamp alone.
+fn memo_source_is_racy(key: &MemoKey) -> bool {
+    match key {
+        MemoKey::GzIndex(id) => is_racy(id),
+        MemoKey::DicomSeries(dir, _) => FileId::stat(dir).is_ok_and(|id| is_racy(&id)),
+    }
+}
+
+/// The kept memo of `key`, counted as a hit, or `None` (counted as a miss) when absent, of another
+/// type or the memo is off; nothing is built.
+pub fn memo_get<T: Any + Send + Sync>(key: &MemoKey) -> Option<Arc<T>> {
+    if memo_budget() == 0 {
+        return None;
+    }
+    with(|i| {
+        let t = i.next();
+        let m = i.memos.get(key, t).and_then(|m| m.downcast::<T>().ok());
+        if m.is_some() {
+            i.memos.stats.hits += 1;
+        } else {
+            i.memos.stats.misses += 1;
+        }
+        m
+    })
+}
+
+/// The memo counters, resident bytes and budget.
+pub fn memo_stats() -> (MemoStats, u64, u64) {
+    with(|i| (i.memos.stats, i.memos.bytes, memo_budget()))
 }
 
 /// The budget a filtered (chunked and compressed) HDF5 chunk, or the `.nii.gz` stream a slice is
@@ -124,53 +224,19 @@ pub fn budget_for(key: &BlockKey) -> u64 {
     }
 }
 
-/// A cached block, counted as a hit; `None` when absent or the cache is off for `key`.
-pub fn lookup(key: &BlockKey) -> Option<Block> {
-    if budget_for(key) == 0 {
-        return None;
-    }
-    with(|i| {
-        let b = i.touch(key)?;
-        i.stats.hits += 1;
-        Some(b)
-    })
-}
-
-/// The block for `key` after a lookup missed: decoded outside the lock, then counted as a miss
-/// and kept within the budget under one lock.
-fn fill(key: BlockKey, decode: impl FnOnce() -> Result<Vec<u8>>) -> Result<Block> {
-    let budget = budget_for(&key);
-    let b = decode().map(Arc::new);
-    if budget > 0 {
-        with(|i| {
-            i.stats.misses += 1;
-            if let Ok(b) = &b {
-                i.insert(key, b.clone(), budget);
-            }
-        });
-    }
-    b
-}
-
-/// The block for `key`: cached, or decoded outside the lock and kept within the budget. Only a
-/// block the caller will read again belongs here (a chunk used partly, a whole gzip stream).
-pub fn decoded(key: BlockKey, decode: impl FnOnce() -> Result<Vec<u8>>) -> Result<Block> {
-    match lookup(&key) {
-        Some(b) => Ok(b),
-        None => fill(key, decode),
-    }
-}
-
-/// Drop every block and handle of the file at `path`, whatever version of it was read.
+/// Drop every block, handle and memo of the file at `path`, whatever version of it was read.
 pub fn invalidate(path: &Path) {
     let now = FileId::stat(path).ok();
     with(|i| {
-        if let Some(old) = i.by_path.remove(path) {
+        let old = i.by_path.remove(path);
+        if let Some(old) = old {
             i.drop_file(old);
+            i.memos.drop_file(path, Some(old));
         }
         if let Some(id) = now {
             i.drop_file(id);
         }
+        i.memos.drop_file(path, now);
     });
 }
 

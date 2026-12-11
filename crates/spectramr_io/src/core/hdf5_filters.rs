@@ -67,7 +67,17 @@ fn shuffle_any<const UN: bool>(src: &[u8], dst: &mut [u8], es: usize) {
 
 /// Inverse of the HDF5 byte shuffle; trailing bytes past the last whole element are not shuffled.
 pub fn unshuffle(src: &[u8], dst: &mut [u8], es: usize) {
-    shuffle_any::<true>(src, dst, es)
+    let n = if es > 1 { src.len() / es } else { 0 };
+    let done = super::hdf5_unshuffle::blocks(src, dst, es, n);
+    if done == 0 {
+        return shuffle_any::<true>(src, dst, es);
+    }
+    for i in done..n {
+        for b in 0..es {
+            dst[i * es + b] = src[b * n + i];
+        }
+    }
+    dst[n * es..].copy_from_slice(&src[n * es..]);
 }
 
 /// The HDF5 byte shuffle (H5Z_FILTER_SHUFFLE): byte `b` of every element into plane `b`.
