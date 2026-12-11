@@ -1,5 +1,6 @@
-//! MKL DFTI centred FFTs (`fft::route` -> `mkl::dft`) against the in-crate transform, their
-//! independence from the thread count, and the shapes the routing table keeps on Rust.
+//! MKL DFTI centred FFTs (`mkl::dft`, called directly so every shape is covered) against the
+//! in-crate transform, their independence from the thread count, and the routing table: listed
+//! shapes reach DFTI through `fft::transform_threads`, unlisted ones stay on Rust.
 
 use super::super::backend::scoped;
 use super::super::fft::{Conv, Dir, FftReal, transform_threads};
@@ -19,7 +20,25 @@ fn data<T: FftReal>(n: usize) -> Vec<Complex<T>> {
         .collect()
 }
 
+/// `mkl`: DFTI directly on the trailing `axes`; else the in-crate transform.
 fn fft<T: FftReal>(
+    mkl: bool,
+    src: Option<&[Complex<T>]>,
+    x: &mut [Complex<T>],
+    shape: &[usize],
+    axes: &[usize],
+    dir: Dir,
+    t: usize,
+) {
+    if mkl {
+        super::dft::centred(src, x, &shape[axes[0]..], dir, t).unwrap();
+    } else {
+        routed(false, src, x, shape, axes, dir, t);
+    }
+}
+
+/// The production dispatcher with the backend forced.
+fn routed<T: FftReal>(
     mkl: bool,
     src: Option<&[Complex<T>]>,
     x: &mut [Complex<T>],
@@ -96,38 +115,61 @@ fn shapes_outside_the_table_stay_on_rust_bitwise() {
     ] {
         let src = data::<f32>(shape.iter().product());
         let (mut a, mut b) = (src.clone(), src.clone());
-        fft(false, None, &mut a, shape, axes, Dir::Forward, 2);
-        fft(true, None, &mut b, shape, axes, Dir::Forward, 2);
+        routed(false, None, &mut a, shape, axes, Dir::Forward, 2);
+        routed(true, None, &mut b, shape, axes, Dir::Forward, 2);
         assert!(a == b, "{shape:?} {axes:?} left the Rust path");
     }
 }
 
-/// Non-finite input: where the output is NaN, +Inf or -Inf, per component, must not depend on
-/// the route. A NaN anywhere in a line spreads over that line's whole transform in either one.
+#[test]
+fn listed_shapes_reach_dfti_through_the_dispatcher() {
+    for (shape, axes) in [
+        (&[2usize, 128, 128][..], &[1usize, 2][..]),
+        (&[3, 640, 368], &[1, 2]),
+        (&[5, 182], &[1]),
+    ] {
+        let src = data::<f32>(shape.iter().product());
+        let (mut a, mut b, mut r) = (src.clone(), src.clone(), src.clone());
+        routed(true, None, &mut a, shape, axes, Dir::Forward, 3);
+        fft(true, None, &mut b, shape, axes, Dir::Forward, 3);
+        fft(false, None, &mut r, shape, axes, Dir::Forward, 3);
+        assert!(a == b, "{shape:?} did not take the DFTI route");
+        assert!(
+            a != r,
+            "{shape:?}: DFTI and Rust agree bitwise, so the check proves nothing"
+        );
+    }
+}
+
+/// Non-finite input: which complex outputs are non-finite must not depend on the route (a NaN
+/// or Inf anywhere in a plane reaches every output of that plane in either one). Which component
+/// carries it, and NaN versus Inf, may differ: an algorithm that skips trivial twiddles keeps the
+/// real and imaginary parts apart where a full complex multiply mixes them (measured: 304 of 640
+/// outputs differ by component class on a 16x20 plane).
 #[test]
 fn non_finite_positions_match_the_in_crate_transform() {
-    let class = |v: f32| match v {
-        v if v.is_nan() => 0u8,
-        v if v == f32::INFINITY => 1,
-        v if v == f32::NEG_INFINITY => 2,
-        _ => 3,
-    };
+    let bad_at = |z: &Complex<f32>| !(z.re.is_finite() && z.im.is_finite());
     for (shape, axes) in [(&[2usize, 16, 20][..], &[1usize, 2][..]), (&[6, 64], &[1])] {
         for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
             let mut src = data::<f32>(shape.iter().product());
             src[5] = Complex::new(bad, 0.0);
-            src[src.len() - 3] = Complex::new(0.5, bad);
+            let last = src.len() - 3;
+            src[last] = Complex::new(0.5, bad);
             for dir in [Dir::Forward, Dir::Inverse] {
                 let (mut a, mut b) = (src.clone(), src.clone());
                 fft(false, None, &mut a, shape, axes, dir, 1);
                 fft(true, None, &mut b, shape, axes, dir, 1);
-                let ka: Vec<(u8, u8)> = a.iter().map(|z| (class(z.re), class(z.im))).collect();
-                let kb: Vec<(u8, u8)> = b.iter().map(|z| (class(z.re), class(z.im))).collect();
+                let ka: Vec<bool> = a.iter().map(bad_at).collect();
+                let kb: Vec<bool> = b.iter().map(bad_at).collect();
                 let differ = ka.iter().zip(&kb).filter(|(x, y)| x != y).count();
                 assert_eq!(
                     differ, 0,
-                    "{shape:?} {bad} {dir:?}: {differ} components classed differently"
+                    "{shape:?} {bad} {dir:?}: {differ} outputs differ"
                 );
+                // The untouched planes or lines stay finite in both.
+                let unit: usize = shape[axes[0]..].iter().product();
+                let hit = ka.chunks(unit).filter(|c| c.iter().any(|&x| x)).count();
+                assert_eq!(hit, 2, "{shape:?} {bad} {dir:?}: {hit} units non-finite");
             }
         }
     }

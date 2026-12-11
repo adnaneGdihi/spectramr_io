@@ -72,7 +72,7 @@ pub fn provenance() -> Result<Vec<(&'static str, String)>> {
         ("espirit_calibration_eigh", "zheevr".into()),
         (
             "espirit_pixel_eigh",
-            "zheevr top pair when coils >= PIXEL_MKL_MIN".into(),
+            "zheevr top pair at >= 16 coils".into(),
         ),
         ("mix", "cgemm/zgemm".into()),
         (

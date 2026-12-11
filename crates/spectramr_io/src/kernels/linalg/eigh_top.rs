@@ -1,4 +1,5 @@
-//! The largest eigenpair alone, for callers that read nothing else (ESPIRiT's per-pixel maps):
+//! The largest eigenpair alone, for callers that read nothing else (ESPIRiT's per-pixel maps),
+//! and the leading invariant subspace (ESPIRiT's calibration projector):
 //! the same Householder reduction as [`Eigh::run`], then the tridiagonal's largest eigenvalue by
 //! Sturm bisection to rounding, its eigenvector by inverse iteration (LU with partial pivoting,
 //! a fixed three solves from a fixed start), and the reflectors applied to that one vector.
@@ -10,27 +11,21 @@ use super::super::super::super::core::error::{Error, Result};
 use super::{C64, Eigh};
 
 impl Eigh {
-    /// The largest eigenvalue of the `n x n` row-major Hermitian `a` (lower triangle read) and a
-    /// unit eigenvector of it into `v` (`n` values). Non-finite input raises.
-    pub fn top(&mut self, a: &[C64], v: &mut [C64]) -> Result<f64> {
+    /// The Householder reduction of `a` with its reflectors kept; returns the tridiagonal's
+    /// diagonal, leaves its real off-diagonal `|s_k|` in `e` and the phases `D` (as in `run`)
+    /// in `u`.
+    fn reduce(&mut self, a: &[C64]) -> Result<Vec<f64>> {
         let n = self.n;
-        if n == 0 || a.len() != n * n || v.len() != n {
-            return Err(Error::Value(format!(
-                "eigh top of {n}x{n}: a {}, v {} elements",
-                a.len(),
-                v.len()
-            )));
-        }
         self.load(a)?;
         if self.hb.len() != n {
             self.hv = vec![C64::default(); n * n];
             self.hb = vec![0.0; n];
         }
         self.tridiagonalise(None);
-        // d in `p.re`, the phases D (as in `run`) in `u`, the real off-diagonal |s_k| in `e`.
         let mut ph = C64::new(1.0, 0.0);
+        let mut d = vec![0.0; n];
         for k in 0..n {
-            self.p[k] = C64::new(self.b[k * n + k].re, 0.0);
+            d[k] = self.b[k * n + k].re;
             self.u[k] = ph;
             self.e[k] = 0.0;
             if k + 1 < n {
@@ -42,9 +37,12 @@ impl Eigh {
                 }
             }
         }
-        let d: Vec<f64> = self.p.iter().map(|z| z.re).collect();
-        let lam = largest(&d, &self.e[..n]);
-        let z = inverse_iteration(&d, &self.e[..n], lam);
+        Ok(d)
+    }
+
+    /// `v = Q D z`: the eigenvector of `a` from the tridiagonal's eigenvector `z`.
+    fn back(&self, z: &[f64], v: &mut [C64]) {
+        let n = self.n;
         for k in 0..n {
             v[k] = self.u[k] * z[k];
         }
@@ -63,7 +61,60 @@ impl Eigh {
                 *y -= t * x;
             }
         }
+    }
+
+    fn sizes(&self, a: &[C64], v: usize, what: &str) -> Result<()> {
+        let n = self.n;
+        if n == 0 || a.len() != n * n || v != n {
+            return Err(Error::Value(format!(
+                "eigh {what} of {n}x{n}: a {}, v {v} elements",
+                a.len()
+            )));
+        }
+        Ok(())
+    }
+
+    /// The largest eigenvalue of the `n x n` row-major Hermitian `a` (lower triangle read) and a
+    /// unit eigenvector of it into `v` (`n` values). Non-finite input raises.
+    pub fn top(&mut self, a: &[C64], v: &mut [C64]) -> Result<f64> {
+        self.sizes(a, v.len(), "top")?;
+        let d = self.reduce(a)?;
+        let n = self.n;
+        let lam = kth(&d, &self.e[..n], n - 1);
+        let z = inverse_iteration(&d, &self.e[..n], lam, 0, &[]);
+        self.back(&z, v);
         Ok(lam)
+    }
+
+    /// The eigenvectors of every eigenvalue above `rel` times the largest (at most `max_keep`,
+    /// at least one), as rows of `vecs` (`keep x n`, largest first, orthonormal). Returns the
+    /// largest eigenvalue and `keep`. The rows span the same subspace as `run`'s columns; within
+    /// a cluster of equal eigenvalues the basis differs, which a projector `sum v v^H` never sees.
+    pub fn top_subspace(
+        &mut self,
+        a: &[C64],
+        rel: f64,
+        max_keep: usize,
+        vecs: &mut Vec<C64>,
+    ) -> Result<(f64, usize)> {
+        self.sizes(a, self.n, "subspace")?;
+        let d = self.reduce(a)?;
+        let (n, e) = (self.n, &self.e[..self.n].to_vec());
+        let top = kth(&d, e, n - 1);
+        let above = n - below(&d, e, rel * top);
+        let keep = above.min(max_keep).max(1);
+        let mut zs: Vec<Vec<f64>> = Vec::with_capacity(keep);
+        for j in 0..keep {
+            let lam = if j == 0 { top } else { kth(&d, e, n - 1 - j) };
+            let z = inverse_iteration(&d, e, lam, j, &zs);
+            zs.push(z);
+        }
+        vecs.clear();
+        vecs.resize(keep * n, C64::default());
+        for (z, v) in zs.iter().zip(vecs.chunks_exact_mut(n)) {
+            self.back(z, v);
+        }
+        Ok((top, keep))
     }
 }
 
@@ -82,9 +133,9 @@ fn below(d: &[f64], e: &[f64], x: f64) -> usize {
     c
 }
 
-/// The largest eigenvalue of `(d, e)`, bisected inside the Gershgorin interval until the bracket
-/// no longer shrinks.
-fn largest(d: &[f64], e: &[f64]) -> f64 {
+/// The `k`-th smallest eigenvalue of `(d, e)`, bisected inside the Gershgorin interval until the
+/// bracket no longer shrinks.
+fn kth(d: &[f64], e: &[f64], k: usize) -> f64 {
     let n = d.len();
     let r = |i: usize| e[i].abs() + if i > 0 { e[i - 1].abs() } else { 0.0 };
     let mut lo = (0..n).fold(f64::INFINITY, |m, i| m.min(d[i] - r(i)));
@@ -94,7 +145,7 @@ fn largest(d: &[f64], e: &[f64]) -> f64 {
         if mid <= lo || mid >= hi {
             break;
         }
-        if below(d, e, mid) == n {
+        if below(d, e, mid) > k {
             hi = mid;
         } else {
             lo = mid;
@@ -103,8 +154,10 @@ fn largest(d: &[f64], e: &[f64]) -> f64 {
     0.5 * (lo + hi)
 }
 
-/// A unit eigenvector of `(d, e)` for the eigenvalue `lam`: three solves of `(T - lam) z = b`.
-fn inverse_iteration(d: &[f64], e: &[f64], lam: f64) -> Vec<f64> {
+/// A unit eigenvector of `(d, e)` for the eigenvalue `lam`: three solves of `(T - lam) z = b`
+/// from the fixed start number `seed`, each followed by modified Gram-Schmidt against `prev`
+/// (orthonormal), which keeps the vectors of a cluster of close eigenvalues apart.
+fn inverse_iteration(d: &[f64], e: &[f64], lam: f64, seed: usize, prev: &[Vec<f64>]) -> Vec<f64> {
     let n = d.len();
     let norm = (0..n).fold(0f64, |m, i| m.max(d[i].abs() + e[i].abs()));
     // The zero matrix: every vector is an eigenvector, and a unit pivot keeps the solve finite.
@@ -132,7 +185,7 @@ fn inverse_iteration(d: &[f64], e: &[f64], lam: f64) -> Vec<f64> {
             a[i + 1] = t - f * a[i + 1];
             if i + 2 < n {
                 b2[i] = b[i + 1];
-                b[i + 1] = -f * b[i + 1];
+                b[i + 1] *= -f;
             }
             swap[i] = true;
         }
@@ -140,10 +193,14 @@ fn inverse_iteration(d: &[f64], e: &[f64], lam: f64) -> Vec<f64> {
     if a[n - 1].abs() < floor {
         a[n - 1] = floor;
     }
-    // A fixed start with no special structure.
+    // A fixed start with no special structure, distinct per `seed` (seed 0 is the top vector's).
     let mut z: Vec<f64> = (0..n)
-        .map(|i| 1.0 + 0.5 * ((i * 7 % 11) as f64 / 11.0))
+        .map(|i| {
+            let k = i + 3 * seed;
+            1.0 + 0.5 * ((k * 7 % 11) as f64 / 11.0) - 0.3 * ((i * seed) % 2) as f64
+        })
         .collect();
+    orthogonalise(&mut z, prev);
     for _ in 0..3 {
         for i in 0..n - 1 {
             if swap[i] {
@@ -161,10 +218,25 @@ fn inverse_iteration(d: &[f64], e: &[f64], lam: f64) -> Vec<f64> {
             }
             z[i] = s / a[i];
         }
+        orthogonalise(&mut z, prev);
+        orthogonalise(&mut z, prev);
         let m = z.iter().fold(0f64, |m, x| m.max(x.abs()));
-        z.iter_mut().for_each(|x| *x /= m);
+        if m > 0.0 {
+            z.iter_mut().for_each(|x| *x /= m);
+        }
     }
     let s = z.iter().map(|x| x * x).sum::<f64>().sqrt();
-    z.iter_mut().for_each(|x| *x /= s);
+    if s > 0.0 {
+        z.iter_mut().for_each(|x| *x /= s);
+    }
     z
+}
+
+/// Modified Gram-Schmidt of `z` against the orthonormal `prev` (run twice by the caller after a
+/// solve, which restores orthogonality lost to a large growth along `prev`).
+fn orthogonalise(z: &mut [f64], prev: &[Vec<f64>]) {
+    for q in prev {
+        let p: f64 = q.iter().zip(z.iter()).map(|(a, b)| a * b).sum();
+        z.iter_mut().zip(q).for_each(|(x, y)| *x -= p * y);
+    }
 }

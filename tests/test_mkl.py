@@ -1,11 +1,13 @@
-"""The opt-in ``mkl`` build: provenance, the named refusal, and the CBWR pin.
+"""The opt-in MKL backend: the one selector, provenance, the named refusal, and the CBWR pin.
 
-The default build answers ``mkl_provenance() == {"feature": False}`` and never raises
-``NativeMklUnavailable``. With ``--features mkl`` the coil Gram runs one ``zherk`` per leaf, the
-ESPIRiT calibration eigh ``zheevd`` and coil mixing ``cgemm``/``zgemm``; a
-library that cannot be opened (``SPECTRAMR_MKL_RT``, the test seam) raises the named class from
-every MKL kernel instead of falling back, and ``MKL_CBWR`` in the environment cannot move the pin.
-Each case that needs a fresh MKL runs in its own interpreter, since the library opens once.
+The default build answers ``mkl_provenance() == {"feature": False}``. The backend is chosen once
+per process by ``SPECTRAMR_IO_BACKEND`` (``rust`` default, ``mkl``, ``auto``) or
+``set_backend``; an unknown value raises. Under ``mkl`` in a ``--features mkl`` build the coil
+Gram runs ``zherk``, the ESPIRiT eighs ``zheevr``, coil mixing ``cgemm``/``zgemm`` and listed FFT
+shapes DFTI; a library that cannot be opened (``SPECTRAMR_MKL_RT``, the test seam) raises the
+named class from every kernel instead of falling back, while ``auto`` runs Rust and says why.
+``MKL_CBWR`` in the environment cannot move the pin; ``SPECTRAMR_IO_MKL_CBWR=fastest`` asks for
+``AUTO``. Each case runs in its own interpreter, since the selection and the library are fixed once.
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ out = np.zeros((1, 16, 16), np.complex128)
 
 
 def _python(code: str, **env: str) -> subprocess.CompletedProcess[str]:
-    e = {**os.environ, **env}
+    e = {**os.environ, "SPECTRAMR_IO_BACKEND": "mkl", **env}
     return subprocess.run(
         [sys.executable, "-c", textwrap.dedent(code)],
         env=e,
@@ -56,7 +58,7 @@ def test_provenance_reads_the_pin_back():
         "lp64",
         "zherk",
     )
-    assert (p["espirit_calibration_eigh"], p["mix"]) == ("zheevd", "cgemm/zgemm")
+    assert (p["espirit_calibration_eigh"], p["mix"]) == ("zheevr", "cgemm/zgemm")
     assert "2025.1" in p["version"] and p["library"]
 
 
@@ -116,6 +118,51 @@ except n.NativeMklUnavailable as e:
     assert "cannot open /nonexistent/libmkl_rt.so.2" in r.stdout
     served = _python(code)
     assert served.returncode == 0 and served.stdout.startswith("served"), served.stderr
+    # The Rust backend never opens MKL, so the missing library does not matter there.
+    rust = _python(
+        code, SPECTRAMR_MKL_RT="/nonexistent/libmkl_rt.so.2", SPECTRAMR_IO_BACKEND="rust"
+    )
+    assert rust.returncode == 0 and rust.stdout.startswith("served"), rust.stdout + rust.stderr
+
+
+PROVENANCE = "import spectramr_io as n\ntry:\n    print(sorted(n.backend_provenance().items()))\nexcept Exception as e:\n    print(type(e).__name__, e)\n"
+
+
+def test_the_backend_defaults_to_rust_and_refuses_unknown_values():
+    r = _python(PROVENANCE, SPECTRAMR_IO_BACKEND="rust")
+    assert "('backend', 'rust')" in r.stdout and "('fft_route_isa'" in r.stdout, r.stdout + r.stderr
+    for name, value in (("SPECTRAMR_IO_BACKEND", "MKL "), ("SPECTRAMR_IO_MKL_CBWR", "avx512")):
+        bad = _python(PROVENANCE, **{name: value})
+        # Planted: a selector that degraded an unknown value to the default would print the dict.
+        assert bad.returncode == 0 and not bad.stdout.startswith("["), bad.stdout + bad.stderr
+        assert value.strip() in bad.stdout, bad.stdout
+
+
+@needs_mkl
+def test_auto_runs_rust_and_says_why_when_mkl_cannot_open():
+    r = _python(
+        PROVENANCE, SPECTRAMR_IO_BACKEND="auto", SPECTRAMR_MKL_RT="/nonexistent/libmkl_rt.so.2"
+    )
+    assert "('backend', 'rust')" in r.stdout, r.stdout + r.stderr
+    assert "auto: Rust, because" in r.stdout and "/nonexistent/libmkl_rt.so.2" in r.stdout
+    ok = _python(PROVENANCE, SPECTRAMR_IO_BACKEND="auto")
+    assert "('backend', 'mkl')" in ok.stdout and "auto: MKL opened" in ok.stdout, ok.stdout
+
+
+@needs_mkl
+def test_set_backend_works_once_and_before_first_use():
+    code = """
+import spectramr_io as n
+n.set_backend("mkl", "avx2")
+print(n.backend_provenance()["backend"])
+try:
+    n.set_backend("rust")
+    print("moved")
+except Exception as e:
+    print("refused", type(e).__name__)
+"""
+    r = _python(code, SPECTRAMR_IO_BACKEND="rust")
+    assert r.stdout.split()[:2] == ["mkl", "refused"], r.stdout + r.stderr
 
 
 @needs_mkl
@@ -129,6 +176,8 @@ def test_mkl_cbwr_in_the_environment_cannot_move_the_pin():
         r = _python(code, MKL_CBWR=value)
         assert r.returncode == 0, r.stderr
         assert r.stdout == pinned.stdout and r.stdout.startswith("AVX2 "), (value, r.stdout)
+    fastest = _python(code, SPECTRAMR_IO_MKL_CBWR="fastest")
+    assert fastest.returncode == 0 and fastest.stdout.startswith("AUTO "), fastest.stdout
 
 
 @needs_mkl

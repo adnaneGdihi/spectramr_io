@@ -194,6 +194,15 @@ pub fn provenance() -> Result<Vec<(&'static str, String)>> {
         ("backend_reason", s.reason.clone()),
         ("mkl_cbwr_requested", s.cbwr.name().into()),
         ("fft_route", super::fft::route::DESCRIPTION.into()),
+        (
+            "fft_route_isa",
+            if super::fft::route::wide() {
+                "avx512"
+            } else {
+                "avx2"
+            }
+            .into(),
+        ),
     ])
 }
 
