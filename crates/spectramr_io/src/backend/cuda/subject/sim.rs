@@ -7,7 +7,11 @@ use crate::core::error::{Error, Result};
 
 static MODULE: Module = Module {
     name: "sim.cu",
-    source: include_str!("sim.cu"),
+    source: concat!(
+        include_str!("../runtime/hypot.cu"),
+        include_str!("../runtime/hypot64.cu"),
+        include_str!("sim.cu")
+    ),
     kernels: &[
         "s2_canon4",
         "s2_canon8",
@@ -17,6 +21,16 @@ static MODULE: Module = Module {
         "tw_split",
         "tw_cut",
         "tw_place",
+        "nc_lift_f4",
+        "nc_lift_f8",
+        "nc_lift_c8",
+        "nc_lift_c16",
+        "nc_mag",
+        "nc_noise",
+        "nc_bcast",
+        "mr_pad",
+        "mr_mul",
+        "mr_mag",
     ],
 };
 

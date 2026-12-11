@@ -14,7 +14,9 @@ mod coil;
 mod crop_pad;
 mod kept;
 mod layout;
+mod mrf;
 mod noise_gate;
+mod non_cartesian;
 mod rep;
 mod scale;
 mod sim;
@@ -194,7 +196,7 @@ type Bytes = fn(&Plan, &Call, &SizeCtx) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 21] = [
+const OPS: [(&str, Bytes, Run); 23] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -220,6 +222,12 @@ const OPS: [(&str, Bytes, Run); 21] = [
         sim2rank::run,
     ),
     ("DigitalTwinDegradation", twin::bytes, twin::run),
+    (
+        "NonCartesianSimulationTransform",
+        non_cartesian::bytes,
+        non_cartesian::run,
+    ),
+    ("MRFSpiralTrajectorySimulation", mrf::bytes, mrf::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its

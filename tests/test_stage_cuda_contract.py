@@ -150,6 +150,13 @@ CASES = {
         {"input": _x((2, 16, 12, 1), torch.complex64)}),
     "DigitalTwinDegradation": _real(lambda: _twin(("b0", "gibbs")), {"kspace": _x((4, 16, 12, 1))},
                                     image="kspace"),
+    "NonCartesianSimulationTransform": _real(
+        lambda: _project().NonCartesianSimulationTransform(pattern="radial", acceleration=4.0),
+        {"input": _x((2, 16, 12, 1))}),
+    "MRFSpiralTrajectorySimulation": _real(
+        lambda: _project().MRFSpiralTrajectorySimulation(schedule="golden_angle", n_timepoints=20,
+                                                         seed=3, frames_per_input=6),
+        {"input": _x((2, 16, 16, 1))}),
 }  # fmt: skip
 
 

@@ -106,3 +106,83 @@ extern "C" __global__ void tw_place(const float2* t, float2* g, unsigned np, uns
         v = t[(row * n0 + (p - o0)) * n1 + (q - o1)];
     g[i] = v;
 }
+
+// NonCartesian / MRF: `(B, C, H, W, D)` against the NUFFT batch `(B, D, C, H, W)` complex.
+__device__ __forceinline__ unsigned long long nc_index(unsigned long long i, unsigned c, unsigned h,
+                                                       unsigned w, unsigned d) {
+    unsigned long long per = (unsigned long long)c * h * w * d, b = i / per, r = i % per;
+    unsigned dd = r % d; r /= d;
+    unsigned ww = r % w; r /= w;
+    unsigned hh = r % h;
+    unsigned cc = r / h;
+    return b * per + (((unsigned long long)dd * c + cc) * h + hh) * w + ww;
+}
+
+// The host's `.float()` magnitude: |z| correctly rounded for complex, float64 narrowed.
+#define NC_LIFT(NAME, T, MAG)                                                                     \
+extern "C" __global__ void NAME(const T* x, float2* z, unsigned c, unsigned h, unsigned w,        \
+                                unsigned d, unsigned long long n) {                               \
+    unsigned long long i = blockIdx.x * (unsigned long long)blockDim.x + threadIdx.x;             \
+    if (i >= n) return;                                                                           \
+    T v = x[i];                                                                                   \
+    z[nc_index(i, c, h, w, d)] = make_float2(MAG, 0.0f);                                          \
+}
+NC_LIFT(nc_lift_f4, float, v)
+NC_LIFT(nc_lift_f8, double, (float)v)
+NC_LIFT(nc_lift_c8, float2, hypot_cr(v.x, v.y))
+NC_LIFT(nc_lift_c16, double2, (float)hypot64_cr(v.x, v.y))
+
+// `|z| * s` back to `(B, C, H, W, D)` (`s` = 1 is exact).
+extern "C" __global__ void nc_mag(const float2* z, float* y, float s, unsigned c, unsigned h,
+                                  unsigned w, unsigned d, unsigned long long n) {
+    unsigned long long i = blockIdx.x * (unsigned long long)blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    float2 v = z[nc_index(i, c, h, w, d)];
+    y[i] = hypot_cr(__fmul_rn(v.x, s), __fmul_rn(v.y, s));
+}
+
+// The host's noise: `k += (re * s, im * s)` with `re`, `im` the item's two normal fields.
+extern "C" __global__ void nc_noise(float2* k, const float* nz, float s, unsigned long long n) {
+    unsigned long long i = blockIdx.x * (unsigned long long)blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    float2 v = k[i];
+    k[i] = make_float2(__fadd_rn(v.x, __fmul_rn(nz[i], s)), __fadd_rn(v.y, __fmul_rn(nz[n + i], s)));
+}
+
+// `b` copies of the `n`-float table `t`.
+extern "C" __global__ void nc_bcast(const float* t, float* y, unsigned long long n,
+                                    unsigned long long total) {
+    unsigned long long i = blockIdx.x * (unsigned long long)blockDim.x + threadIdx.x;
+    if (i < total) y[i] = t[i % n];
+}
+
+// MRF spiral Toeplitz: images `(items, H, W)` placed top-left on zero grids `(items, 2H, 2W)`.
+extern "C" __global__ void mr_pad(const float2* z, float2* g, unsigned h, unsigned w,
+                                  unsigned long long n) {
+    unsigned long long i = blockIdx.x * (unsigned long long)blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    unsigned q = i % (2 * w), p = (i / (2 * w)) % (2 * h);
+    unsigned long long it = i / (4ull * h * w);
+    g[i] = (p < h && q < w) ? z[(it * h + p) * w + q] : make_float2(0.0f, 0.0f);
+}
+
+// `g *= khat` per grid, in the host's complex product order.
+extern "C" __global__ void mr_mul(float2* g, const float2* kh, unsigned long long cells,
+                                  unsigned long long n) {
+    unsigned long long i = blockIdx.x * (unsigned long long)blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    float2 a = g[i], b = kh[i % cells];
+    g[i] = make_float2(__fsub_rn(__fmul_rn(a.x, b.x), __fmul_rn(a.y, b.y)),
+                       __fadd_rn(__fmul_rn(a.x, b.y), __fmul_rn(a.y, b.x)));
+}
+
+// `|g * s|` of the top-left `(H, W)` of each grid, back to `(B, C, H, W, D)`.
+extern "C" __global__ void mr_mag(const float2* g, float* y, float s, unsigned c, unsigned h,
+                                  unsigned w, unsigned d, unsigned long long n) {
+    unsigned long long i = blockIdx.x * (unsigned long long)blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    unsigned long long j = nc_index(i, c, h, w, d);
+    unsigned long long it = j / ((unsigned long long)h * w), r = j % ((unsigned long long)h * w);
+    float2 v = g[(it * 2 * h + r / w) * 2 * w + r % w];
+    y[i] = hypot_cr(__fmul_rn(v.x, s), __fmul_rn(v.y, s));
+}
