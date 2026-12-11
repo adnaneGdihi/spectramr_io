@@ -58,6 +58,14 @@ def _compare(name, host_items, dev, rank4):
         _same(f"{name}[{k}]", dev[k], torch.stack(want))
     host_keys = {k for k, v in host_items[0].items() if hasattr(v, "data") or torch.is_tensor(v)}
     assert tensors == host_keys, (sorted(tensors), sorted(host_keys))
+    from torch.utils.data import default_collate
+
+    # host-side entries pass through and must equal the default-collated host batch
+    for k in set(dev) - tensors:
+        want = default_collate([h[k] for h in host_items])
+        got = dev[k]
+        assert type(got) is type(want), (k, type(got), type(want))
+        assert (torch.equal(got, want) if torch.is_tensor(want) else got == want), (k, got, want)
 
 
 def _kspace(shape, dtype, seed, *, holes=True, nonfinite=False):
@@ -290,7 +298,7 @@ def test_the_device_status_record_raises_op_item_and_reason_from_gpu_check():
     finally:
         torch.cuda.set_sync_debug_mode("default")
     reason = gpu_status.reasons("AcquiredMeasurement")[1]
-    want = rf"AcquiredMeasurement: c \(batch item 2\): {reason}"
+    want = re.escape(f"AcquiredMeasurement: c (batch item 2): {reason}")
     if early is None:
         with pytest.raises(ValueError, match=want):
             gpu.check()

@@ -2,9 +2,9 @@
 
 A host stage raises on some data (an empty slice, a constant item, an ACS band filling the line
 budget). On the device that would wait for the GPU, so a stage writes one ``int32`` code per item
-(0: the host would have passed) and :func:`record` folds the first failure into the device's
-status record ``[failed, op, item, code, call]`` with torch ops on the current stream: no sync.
-Each fold also starts an async copy of the record into pinned host memory and records an event.
+(0: the host would have passed) and one kernel of the Subject launcher folds the first failure
+into the device's status record ``[failed, op, item, code, call]`` on the current stream: no sync.
+:func:`landed` then starts an async copy of the record into pinned host memory and records an event.
 
 :func:`check` raises ``ValueError`` naming the op, the item (its ``file_id`` when the call gave
 one) and the reason. ``check(block=False)`` reads the pinned copy only once its event has
@@ -51,10 +51,12 @@ def forget(call: int, device: Any) -> None:
         event.record(torch.cuda.current_stream(device))
 
 
-def record(name: str, status: Any, ids: tuple[str, ...] = ()) -> int:
-    """Fold the first failed item of ``status`` (``int32 (B,)`` on the device) into the record."""
-    import torch
+def reserve(name: str, ids: tuple[str, ...], device: Any) -> tuple[int, int, int]:
+    """``(record pointer, op id, call id)`` for one stage call on ``device``.
 
+    The Subject launcher folds the call's status into the record with one kernel; then
+    :func:`landed` starts the pinned copy. Nothing here touches the device.
+    """
     if name not in _OPS:
         _OPS.append(name)
     call = _NEXT[0]
@@ -62,17 +64,16 @@ def record(name: str, status: Any, ids: tuple[str, ...] = ()) -> int:
     _CALLS[call] = tuple(ids)
     while len(_CALLS) > 256:
         _CALLS.popitem(last=False)
-    rec, host, event = _buffer(status.device)
-    bad = status != 0
-    k = bad.to(torch.int32).argmax().reshape(1)
-    one = torch.ones(1, dtype=torch.int32, device=status.device)
-    new = torch.cat([one, one * (_OPS.index(name) + 1), k.to(torch.int32),
-                     status.index_select(0, k), one * call])  # fmt: skip
-    keep = (rec[0] != 0) | ~bad.any()
-    rec.copy_(torch.where(keep, rec, new))
+    return _buffer(device)[0].data_ptr(), _OPS.index(name) + 1, call
+
+
+def landed(device: Any) -> None:
+    """Start the async copy of ``device``'s record to pinned memory and record its event."""
+    import torch
+
+    rec, host, event = _buffer(device)
     host.copy_(rec, non_blocking=True)
-    event.record(torch.cuda.current_stream(status.device))
-    return call
+    event.record(torch.cuda.current_stream(device))
 
 
 def check(device: Any = None, *, block: bool = True) -> None:

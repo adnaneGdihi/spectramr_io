@@ -130,16 +130,18 @@ def stage(
     out = {k: torch.empty(s, dtype=getattr(torch, d), device=dev) for k, s, d in outs}
     status = torch.empty(b, dtype=torch.int32, device=dev) if has_status else None
     ws = torch.empty(max(nbytes, 1), dtype=torch.uint8, device=dev)
+    ids = tuple(str(e.get("file_id", f"item {k}")) for k, e in enumerate(entries))
+    record = gpu_status.reserve(name, ids, dev) if has_status else (0, 0, 0)
     _native.gpu_stage_apply(
         name, dev.index, torch.cuda.current_stream(dev).cuda_stream, descs, per, entries,
         [tensors[k].data_ptr() for k in reads], [out[k].data_ptr() for k, _, _ in outs],
         0 if status is None else status.data_ptr(), ws.data_ptr(), nbytes, image=image,
-        seeds=keys,
+        seeds=keys, record=record,
     )  # fmt: skip
     res = DeviceBatch(batch)
     res.update(out)
     res.stage, res.status = name, status
-    res._ids = tuple(str(e.get("file_id", f"item {k}")) for k, e in enumerate(entries))
+    res._ids, res._call = ids, record[2]
     if status is not None:
-        res._call = gpu_status.record(name, status, res._ids)
+        gpu_status.landed(dev)
     return res
