@@ -30,6 +30,7 @@ mod temporal;
 
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
+use crate::backend::cuda::status;
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
 
@@ -190,17 +191,17 @@ pub fn workspace(call: &Call, ordinal: i32) -> Result<Layout> {
 
 /// Run `call` on the device batch `x` into `out` on `ordinal`'s `stream`.
 pub fn apply(call: &Call, stream: (i32, u64), x: u64, out: u64, ws: (u64, usize)) -> Result<()> {
-    apply_status(call, stream, (x, out), ws, 0)
+    apply_status(call, stream, (x, out), ws, (0, (0, 0, 0)))
 }
 
 /// [`apply`] with an `int32 (B,)` status vector for a stage that checks its data (0: none; such
-/// a stage then refuses).
+/// a stage then refuses), folded into the device record `record` (null: the caller folds).
 pub fn apply_status(
     call: &Call,
     (ordinal, stream): (i32, u64),
     (x, out): (u64, u64),
     ws: (u64, usize),
-    status: u64,
+    (status, record): (u64, status::Record),
 ) -> Result<()> {
     check(call)?;
     let (needs, run) = lookup(call.name)?;
@@ -222,7 +223,14 @@ pub fn apply_status(
         lay,
         status,
     };
-    run(&dev, call, (x, out))
+    run(&dev, call, (x, out))?;
+    let b = call.shape[0];
+    status::fold(
+        (ordinal, stream),
+        (status, status::aux_of(status, b)),
+        b,
+        record,
+    )
 }
 
 /// The workspace bytes of a call whose op needs no spectrum (no device query).

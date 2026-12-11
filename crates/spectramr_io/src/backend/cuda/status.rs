@@ -1,5 +1,5 @@
 //! The device status record's one fold kernel, shared by every CUDA launcher (Subject stages,
-//! degrade ops): after an op writes its per-item `int32` codes, `fold` writes the first failing
+//! stage transforms, degrade ops): after an op writes its per-item `int32` codes, `fold` writes the first failing
 //! item, its code and its two aux slots into the device record `[failed, op, item, code, call,
 //! pad, aux]` if that record holds
 //! no earlier failure. One block on the caller's stream; no sync, no host copy.
@@ -18,6 +18,16 @@ pub(crate) static STATUS: Module = Module {
 
 /// `(record pointer, op id, call id)` from `gpu_status.reserve`; a null pointer folds nothing.
 pub type Record = (u64, i32, i32);
+
+/// The aux pairs of a `b`-item status vector at `status`: float64 from byte `8 ceil(B / 2)`, as
+/// Python allocates them (0 without a status).
+pub fn aux_of(status: u64, b: usize) -> u64 {
+    if status == 0 {
+        0
+    } else {
+        status + (4 * b).div_ceil(8) as u64 * 8
+    }
+}
 
 /// Fold the `n` codes at `status` (and their float64 aux pairs at `aux`, or 0) into `record`
 /// (`int32 [10]`) on `ordinal`'s `stream`.

@@ -267,11 +267,17 @@ def test_constant_items_raise_through_the_status_where_the_host_raises() -> None
     r = gpu_stage.stage("ZNormalization", {"input": x}, opts, image="input")
     assert r.status.cpu().tolist() == [1, 0]
     assert torch.equal(r["input"][0], x[0]) and torch.isfinite(r["input"][1]).all()
-    with pytest.raises(ValueError, match="Standard deviation is 0"):
+    with pytest.raises(ValueError, match="Standard deviation is 0") as blocking:
         r.check()
     gpu.check()  # DeviceBatch.check consumed its own record: nothing is raised twice
-    with pytest.raises(Exception, match="checks its data"):
-        gpu.transform("ZNormalization", x, opts)
+    # gpu.transform folds the same status into the record: the deferred check raises the text
+    # the blocking one did.
+    gpu.transform("ZNormalization", x, opts)
+    torch.cuda.synchronize()
+    with pytest.raises(ValueError) as deferred:
+        gpu.check(block=False)
+    assert str(deferred.value) == str(blocking.value)
+    gpu.check()
     x = torch.full((2, 1, 8, 8, 4), 0.25, device="cuda")
     r = gpu.transform("RescaleIntensity", x, {"percentiles": (0, 100), "out_min_max": (0, 1),
                                               "in_min_max": None, "masked": False})  # fmt: skip

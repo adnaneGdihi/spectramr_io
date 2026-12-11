@@ -55,7 +55,7 @@ fn gpu_transform_workspace(
 /// Stage `name` on the float32 device batch at `x` into `out` (same shape, not overlapping), item
 /// `k` with `items[k]`'s options (its twin's) and stream key `seeds[k]`, enqueued on `stream`.
 #[pyfunction]
-#[pyo3(signature = (name, device, stream, x, out, shape, items, workspace, workspace_bytes, seeds=None, image="input"))]
+#[pyo3(signature = (name, device, stream, x, out, shape, items, workspace, workspace_bytes, seeds=None, image="input", status=0, record=(0, 0, 0)))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_transform(
     py: Python<'_>,
@@ -70,6 +70,8 @@ fn gpu_transform(
     workspace_bytes: usize,
     seeds: Option<Vec<u64>>,
     image: &str,
+    status: u64,
+    record: (u64, i32, i32),
 ) -> PyResult<()> {
     let items = items_of(&items)?;
     let shape = shape5(shape)?;
@@ -81,7 +83,8 @@ fn gpu_transform(
             seeds: seeds.as_deref(),
             image,
         };
-        cuda::apply(&c, (device, stream), x, out, (workspace, workspace_bytes))
+        let ws = (workspace, workspace_bytes);
+        cuda::apply_status(&c, (device, stream), (x, out), ws, (status, record))
     })
     .map_err(err)
 }

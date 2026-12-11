@@ -192,11 +192,7 @@ impl Buffers<'_> {
     /// `float64 (B, 2)` aux slots beside the `b` status codes (from byte `8 ceil(b / 2)`, the
     /// caller's one allocation), read on the host only when a code is nonzero; 0 without a status.
     pub fn aux(&self, b: usize) -> u64 {
-        if self.status == 0 {
-            0
-        } else {
-            self.status + (4 * b).div_ceil(8) as u64 * 8
-        }
+        status::aux_of(self.status, b)
     }
 }
 
@@ -251,7 +247,7 @@ fn checked_run(dev: &Dev, _: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
         (dev.ordinal, dev.l.stream()),
         (bufs.inputs[0], bufs.outputs[0]),
         bufs.workspace,
-        bufs.status,
+        (bufs.status, (0, 0, 0)), // `launch` folds this call's status
     )
 }
 
