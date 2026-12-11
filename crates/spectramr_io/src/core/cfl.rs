@@ -4,8 +4,8 @@
 //! file. The result is Fortran-ordered (`Order::F`), so a selection is decoded run by run with
 //! no transpose; `BartCflStrategy` returns the same logical array C-contiguous.
 //!
-//! Peak memory: output only. Each run of the selection is one `pread` into the output; no
-//! scratch, no threads. The header dims and the `.cfl` length are checked in `open`, before the
+//! Peak memory: output only. Each run of the selection is one `pread` into the output, split
+//! across the `scoped_par` threads when it is several MiB; no scratch. The header dims and the `.cfl` length are checked in `open`, before the
 //! binding allocates the output.
 //!
 //! Equivalence: bitwise against `BartCflStrategy().load(p)["data"]` (native/tests/test_cfl.py).
@@ -186,7 +186,7 @@ impl Reader for Cfl {
             let offset = (src as u64)
                 .checked_mul(ELEM as u64)
                 .ok_or_else(|| Error::Value("selection offset overflows".into()))?;
-            uninit::pread_exact(&self.file, dst, offset)?;
+            uninit::pread_exact_par(&self.file, dst, offset)?;
             at = end;
             Ok(())
         })?;

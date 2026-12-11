@@ -3,9 +3,10 @@
 //! `dicom_geometry.rs`, the selection and decode in `dicom_plan.rs`.
 
 use super::dicom_acq::{Acq, acquisition};
+use super::dicom_pixel_at::pixel_at;
+pub use super::dicom_pixel_at::{Samples, pixel_samples};
 use super::dicom_tags::{Plane, err_at, mosaic, one, planes, text, uint};
 use super::shape::count;
-use dicom_core::value::{PrimitiveValue, Value};
 use dicom_dictionary_std::tags;
 use dicom_object::file::ReadPreamble;
 use dicom_object::{DefaultDicomObject, OpenFileOptions};
@@ -47,6 +48,8 @@ pub struct Header {
     /// One per frame: position, orientation, pixel spacing and rescale (`dicom_tags::planes`).
     pub planes: Vec<Plane>,
     pub acq: Acq,
+    /// File offset of the PixelData value when it is the file's last element (`dicom_pixel_at`).
+    pub pixel_at: Option<u64>,
 }
 
 /// Per-frame geometry a file of any size may always declare.
@@ -138,6 +141,7 @@ fn header_of(obj: &DefaultDicomObject, path: &Path, have: u64) -> Res<Header> {
         series_uid: text(obj, tags::SERIES_INSTANCE_UID).unwrap_or_default(),
         planes: planes(obj, frames, path)?,
         acq: acquisition(obj, path)?,
+        pixel_at: None,
     }
     .checked()
 }
@@ -211,10 +215,12 @@ fn header_from(f: std::fs::File, path: &Path) -> Res<Header> {
     let obj = OpenFileOptions::new()
         .read_preamble(ReadPreamble::Always)
         .read_until(tags::PIXEL_DATA)
-        .from_reader(f)
+        .from_reader(&f)
         .map_err(|e| err_at(path, e))?;
     check_syntax(path, obj.meta().transfer_syntax())?;
-    header_of(&obj, path, have)
+    let mut h = header_of(&obj, path, have)?;
+    h.pixel_at = pixel_at(&f, have, &h);
+    Ok(h)
 }
 
 /// Headers of every DICOM file in a directory, in file-name order; other files are skipped and
@@ -246,46 +252,4 @@ pub fn check_syntax(path: &Path, ts: &str) -> Res<()> {
         ));
     }
     Ok(())
-}
-
-/// The stored samples of one file as the parser hands them over, never copied.
-pub enum Samples {
-    /// OB: bytes in the transfer syntax's byte order.
-    Bytes(Vec<u8>),
-    /// OW: 16-bit words already in host order (the parser byte-swapped them).
-    Words(Vec<u16>),
-}
-
-/// The PixelData element of a file whose header [`read_header`] accepted; its length is checked.
-pub fn pixel_samples(h: &Header) -> Res<Samples> {
-    let mut obj = dicom_object::open_file(&h.path).map_err(|e| err_at(&h.path, e))?;
-    let el = obj
-        .take_element(tags::PIXEL_DATA)
-        .map_err(|_| err_at(&h.path, "no PixelData (7FE0,0010)"))?;
-    let need = h
-        .pixel_len()
-        .ok_or_else(|| err_at(&h.path, "the declared image size overflows"))?;
-    let (s, have) = match el.into_value() {
-        Value::Primitive(PrimitiveValue::U8(b)) => {
-            let n = b.len();
-            (Samples::Bytes(b.into_vec()), n)
-        }
-        Value::Primitive(PrimitiveValue::U16(w)) => {
-            let n = w.len().saturating_mul(2);
-            (Samples::Words(w.into_vec()), n)
-        }
-        _ => {
-            return bad(format!(
-                "{}: PixelData is not a native byte array",
-                h.path.display()
-            ));
-        }
-    };
-    if have < need {
-        let p = h.path.display();
-        return bad(format!(
-            "{p}: PixelData holds {have} bytes, the header needs {need}"
-        ));
-    }
-    Ok(s)
 }

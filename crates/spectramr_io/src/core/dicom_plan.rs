@@ -9,8 +9,8 @@
 //! element and has no SIMD variant.
 //!
 //! Cost: `plan` opens and parses every file of a series once, up to PixelData, whatever the
-//! selection. `fill` parses each picked file a second time to reach PixelData, because
-//! dicom-object 0.10 exposes no PixelData offset to seek to.
+//! selection. `fill` reads each picked file's PixelData with one `pread` at the offset that pass
+//! found, or parses the file again when PixelData is not its last element (`dicom_pixel_at.rs`).
 //!
 //! Equivalence: the standard (PS3.3 C.7.6.2, C.7.6.3, C.7.6.16, C.11.1.1.2), checked per voxel
 //! against each source file's own IPP and pixels (native/tests/test_dicom_geometry.py,
@@ -268,7 +268,7 @@ impl Reader for Plan {
 
 #[cfg(test)]
 #[path = "dicom_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "dicom_bound_tests.rs"]
