@@ -13,6 +13,7 @@
 //! one line of the block.
 
 use super::math::elem::Elem;
+use multiversion::multiversion;
 
 /// `f32(1 / sqrt(2))`, the owner's float64 filter tap rounded.
 pub const S: f32 = std::f64::consts::FRAC_1_SQRT_2 as f32;
@@ -46,6 +47,9 @@ pub fn level<T: Elem + Default>(
     inverse: bool,
     line: &mut Vec<T>,
 ) {
+    if axis == Axis::Rows {
+        return level_rows(data, rows, cols, stride, inverse, line);
+    }
     let (step, n, lines, line_step) = walk(axis, rows, cols, stride);
     debug_assert!(n.is_multiple_of(2));
     let half = n / 2;
@@ -71,6 +75,42 @@ pub fn level<T: Elem + Default>(
             data[at + i * step] = p;
             data[at + j * step] = q;
         }
+    }
+}
+
+/// [`level`] down the columns, whole rows at a time from a copy of the block: the same products
+/// and sums per element as the column walk, in contiguous (vectorised) row loops.
+fn level_rows<T: Elem + Default>(
+    data: &mut [T],
+    rows: usize,
+    cols: usize,
+    stride: usize,
+    inverse: bool,
+    tmp: &mut Vec<T>,
+) {
+    debug_assert!(rows.is_multiple_of(2));
+    let half = rows / 2;
+    tmp.clear();
+    for r in 0..rows {
+        tmp.extend_from_slice(&data[r * stride..r * stride + cols]);
+    }
+    for k in 0..half {
+        let (a, b, i, j) = if inverse {
+            (k, half + k, 2 * k, 2 * k + 1)
+        } else {
+            (2 * k, 2 * k + 1, k, half + k)
+        };
+        let (ra, rb) = (&tmp[a * cols..][..cols], &tmp[b * cols..][..cols]);
+        pair_row(ra, rb, &mut data[i * stride..][..cols], S);
+        pair_row(ra, rb, &mut data[j * stride..][..cols], -S);
+    }
+}
+
+/// `o = a S + b sb` per element (`sb` is `S` or `-S`), in [`level`]'s order.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+fn pair_row<T: Elem>(a: &[T], b: &[T], o: &mut [T], sb: f32) {
+    for ((o, &a), &b) in o.iter_mut().zip(a).zip(b) {
+        *o = a.scale(S).plus(b.scale(sb));
     }
 }
 

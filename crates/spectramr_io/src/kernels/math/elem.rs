@@ -19,6 +19,8 @@ pub trait Elem: Copy + Send + Sync + 'static {
     fn plus(self, other: Self) -> Self;
     /// The element `(v, 0)` built from a coordinate or density value.
     fn from_real(v: f64) -> Self;
+    /// `|x|^2` in float64 without the rounding of `|x|` (`re^2 + im^2` of a complex).
+    fn norm_sq_f64(self) -> f64;
 }
 
 macro_rules! real_elem {
@@ -44,6 +46,11 @@ macro_rules! real_elem {
             #[inline(always)]
             fn from_real(v: f64) -> $t {
                 <$t>::from_f64(v)
+            }
+            #[inline(always)]
+            fn norm_sq_f64(self) -> f64 {
+                let v = self.to_f64();
+                v * v
             }
         }
     )*};
@@ -72,5 +79,10 @@ impl<T: Real> Elem for Complex<T> {
     #[inline(always)]
     fn from_real(v: f64) -> Self {
         Complex::new(T::from_f64(v), T::ZERO)
+    }
+    #[inline(always)]
+    fn norm_sq_f64(self) -> f64 {
+        let (re, im) = (self.re.to_f64(), self.im.to_f64());
+        re * re + im * im
     }
 }

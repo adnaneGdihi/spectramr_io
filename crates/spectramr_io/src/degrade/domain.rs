@@ -2,7 +2,9 @@
 //!
 //! - complex kernel: `y = op(complex(x))`; a real input gets `|y|` (torch's complex `abs`, hypot).
 //! - magnitude kernel: `m = op(|x|)` (a real `x` as it is, sign included); a complex input gets
-//!   `torch.polar(m, angle(x))` = `(m cos a, m sin a)`, `a = atan2(im, re)`.
+//!   `torch.polar(m, angle(x))` = `(m cos a, m sin a)`, `a = atan2(im, re)`; `(cos a, sin a)` is
+//!   [`unit_phasor`]: `x / |x|` in float64 (within 1 ulp), the `atan2` chain for a zero or
+//!   non-finite `x`.
 //! - core kernel: in the input's dtype.
 //! - gather kernel: as the complex kernel, reading `x` and writing `out` directly.
 //!
@@ -11,6 +13,7 @@
 
 use super::super::core::error::Result;
 use super::super::kernels::math::elementwise::{magnitude_threads, map_chunks, try_for_chunks};
+use super::super::kernels::math::phasor::unit_phasor;
 use super::{Applied, C32, Ctx, Data, DataMut};
 
 /// `dst = src`, chunk-parallel.
@@ -93,8 +96,8 @@ where
             }
             try_for_chunks(out, t, |start, piece| {
                 for ((o, z), &m) in piece.iter_mut().zip(&x[start..]).zip(&mag[start..]) {
-                    let a = z.im.atan2(z.re);
-                    *o = C32::new(m * a.cos(), m * a.sin());
+                    let u = unit_phasor(*z);
+                    *o = C32::new(m * u.re, m * u.im);
                 }
                 Ok(())
             })
