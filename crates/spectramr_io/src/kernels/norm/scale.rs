@@ -25,12 +25,33 @@ pub enum Keep {
 }
 
 impl Keep {
-    fn holds(&self, r: usize, c: usize) -> bool {
+    #[cfg(test)]
+    pub(super) fn holds(&self, r: usize, c: usize) -> bool {
         match self {
             Keep::All => true,
             Keep::Rows(b) => b.contains(&r),
             Keep::Cols(b) => b.contains(&c),
             Keep::Window(a, b) => a.contains(&r) && b.contains(&c),
+        }
+    }
+}
+
+/// `k`'s kept values into `buf` (zeroed), plane by plane, row segment by row segment.
+fn kept_into(k: &[Complex32], h: usize, w: usize, keep: &Keep, buf: &mut [Complex32]) {
+    let all = 0..usize::MAX;
+    let (rows, cols) = match keep {
+        Keep::All => (&all, &all),
+        Keep::Rows(r) => (r, &all),
+        Keep::Cols(b) => (&all, b),
+        Keep::Window(r, b) => (r, b),
+    };
+    let (c0, c1) = (cols.start.min(w), cols.end.min(w));
+    for (src, dst) in k.chunks_exact(h * w).zip(buf.chunks_exact_mut(h * w)) {
+        for r in rows.start.min(h)..rows.end.min(h) {
+            let at = r * w;
+            if c0 < c1 {
+                dst[at + c0..at + c1].copy_from_slice(&src[at + c0..at + c1]);
+            }
         }
     }
 }
@@ -54,18 +75,13 @@ pub fn image_scale(
             k.len()
         )));
     }
-    let mut buf: Vec<Complex32> = k
-        .iter()
-        .enumerate()
-        .map(|(i, &z)| {
-            if keep.holds(i / w % h, i % w) {
-                z
-            } else {
-                Complex32::new(0.0, 0.0)
-            }
-        })
-        .collect();
-    fft::fft2c(&mut buf, (h, w, 1), Dir::Inverse, threads)?;
+    let mut buf = vec![Complex32::new(0.0, 0.0); k.len()];
+    if *keep == Keep::All {
+        fft::fft2c_into(k, &mut buf, (h, w, 1), Dir::Inverse, threads)?;
+    } else {
+        kept_into(k, h, w, keep, &mut buf);
+        fft::fft2c(&mut buf, (h, w, 1), Dir::Inverse, threads)?;
+    }
     let mut rss = vec![0f32; n * h * w];
     if c > 1 {
         rss_eps_threads(&buf, &[c, n * h * w], 0, eps as f32, &mut rss, threads)?;

@@ -32,15 +32,22 @@ pub struct Field<'a> {
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 /// One thread's partial sums: `(field id, ci0 bits, ci1 bits)` and, per axis-2 control index,
-/// the axis-0/1 weighted sum of the three coefficient components, filled on first use (`None`
-/// until then) so a voxel that shares no scanline costs what the direct sum does.
+/// the axis-0/1 weighted sum of the three coefficient components; and `(field id, ci0 bits)` with,
+/// per `(axis-1, axis-2)` control index, the axis-0 sum alone. Both fill on first use (`None` until
+/// then), so a voxel that shares neither costs what the direct sum does. The axis-0 level serves
+/// a 2-D image, whose scanline along axis 2 is one voxel long but whose rows keep `ci0`.
 struct Partial {
     key: Option<(u64, u64, u64)>,
     sums: Vec<Option<[f64; 3]>>,
+    key0: Option<(u64, u64)>,
+    gen0: u32,
+    sums0: Vec<(u32, [f64; 3])>,
 }
 
 thread_local! {
-    static PARTIAL: RefCell<Partial> = const { RefCell::new(Partial { key: None, sums: Vec::new() }) };
+    static PARTIAL: RefCell<Partial> = const {
+        RefCell::new(Partial { key: None, sums: Vec::new(), key0: None, gen0: 0, sums0: Vec::new() })
+    };
 }
 
 impl<'a> Field<'a> {
@@ -88,26 +95,46 @@ impl<'a> Field<'a> {
         }
         let [_, ny, nz] = self.maps.size;
         let key = (self.id, ci[0].to_bits(), ci[1].to_bits());
+        let key0 = (self.id, ci[0].to_bits());
         let out = PARTIAL.with(|cell| {
-            let mut part = cell.borrow_mut();
+            let mut guard = cell.borrow_mut();
+            let part = &mut *guard;
             if part.key != Some(key) {
                 part.sums.clear();
                 part.sums.resize(nz, None);
                 part.key = Some(key);
             }
+            // A new key0 bumps the generation instead of clearing, so a field whose ci0 changes
+            // every voxel pays O(1) per voxel, not a pass over the axis-1/2 control indices.
+            if part.key0 != Some(key0) || part.sums0.len() != ny * nz {
+                part.gen0 = part.gen0.wrapping_add(1);
+                if part.gen0 == 0 || part.sums0.len() != ny * nz {
+                    part.sums0.clear();
+                    part.sums0.resize(ny * nz, (0, [0.0; 3]));
+                    part.gen0 = 1;
+                }
+                part.key0 = Some(key0);
+            }
+            let (sums, sums0, gen0) = (&mut part.sums, &mut part.sums0, part.gen0);
             let mut out = [0f64; 3];
             for (c, &wc) in w1[2].iter().enumerate() {
                 let z = start[2] + c;
-                let pc = *part.sums[z].get_or_insert_with(|| {
+                let pc = *sums[z].get_or_insert_with(|| {
                     let mut pc = [0f64; 3];
                     for (b, &wb) in w1[1].iter().enumerate() {
-                        let mut pb = [0f64; 3];
-                        for (a, &wa) in w1[0].iter().enumerate() {
-                            let at = (((start[0] + a) * ny + start[1] + b) * nz + z) * 3;
-                            for (v, &k) in pb.iter_mut().zip(&self.coef[at..at + 3]) {
-                                *v += wa * k;
+                        let y = start[1] + b;
+                        let slot = &mut sums0[y * nz + z];
+                        if slot.0 != gen0 {
+                            let mut pb = [0f64; 3];
+                            for (a, &wa) in w1[0].iter().enumerate() {
+                                let at = (((start[0] + a) * ny + y) * nz + z) * 3;
+                                for (v, &k) in pb.iter_mut().zip(&self.coef[at..at + 3]) {
+                                    *v += wa * k;
+                                }
                             }
+                            *slot = (gen0, pb);
                         }
+                        let pb = slot.1;
                         for (p, v) in pc.iter_mut().zip(pb) {
                             *p += wb * v;
                         }
@@ -277,3 +304,7 @@ pub fn control_grid(image: &Grid, mesh: [usize; 3]) -> Result<Grid> {
         direction,
     })
 }
+
+#[cfg(test)]
+#[path = "tests_bspline_field.rs"]
+mod tests_bspline_field;

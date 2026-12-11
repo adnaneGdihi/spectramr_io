@@ -190,10 +190,19 @@ pub fn max<T: Real>(x: &[T], threads: usize) -> Result<T> {
 }
 
 #[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
-fn accumulate<M: Elem>(acc: &mut [M::R], src: &[M]) {
-    for (a, &z) in acc.iter_mut().zip(src) {
-        let m = z.magnitude();
+fn add_squares<R: Real>(acc: &mut [R], m: &[R]) {
+    for (a, &m) in acc.iter_mut().zip(m) {
         *a = *a + m * m;
+    }
+}
+
+/// `acc += |src|^2`, the magnitudes taken a block at a time by [`Elem::magnitudes`].
+fn accumulate<M: Elem>(acc: &mut [M::R], src: &[M]) {
+    let mut m = [M::R::ZERO; 256];
+    for (a, z) in acc.chunks_mut(256).zip(src.chunks(256)) {
+        let m = &mut m[..z.len()];
+        M::magnitudes(z, m);
+        add_squares(a, m);
     }
 }
 

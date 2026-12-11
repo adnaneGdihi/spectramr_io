@@ -20,7 +20,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::names::{List, Names};
-use super::super::kernels::fft::{Dir, FftReal, fft2c};
+use super::super::kernels::fft::{Dir, FftReal, fft2c, fft2c_into};
 use super::super::kernels::math::Real;
 use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::pairs::join_pairs;
@@ -100,7 +100,7 @@ pub fn rss_to_kspace<T: FftReal + Real>(
     Ok((z, shape))
 }
 
-/// [`image_rss_owned`] of a copy of `k`, for a caller that keeps its k-space.
+/// [`image_rss_owned`] of `k` kept by its caller: the inverse transform reads `k` out of place.
 pub fn image_rss<T: FftReal + Real>(
     k: &[Complex<T>],
     s: [usize; 4],
@@ -110,7 +110,9 @@ pub fn image_rss<T: FftReal + Real>(
 where
     Complex<T>: Elem<R = T>,
 {
-    image_rss_owned(k.to_vec(), s, groups, threads)
+    let mut img = vec![Complex::new(T::ZERO, T::ZERO); k.len()];
+    fft2c_into(k, &mut img, (s[1], s[2], s[3]), Dir::Inverse, threads)?;
+    grouped_rss(&img, s[0], groups, T::ZERO, threads)
 }
 
 /// The coil RSS `(groups, H, W, D)` of k-space `(C, H, W, D)` in the image domain: `ifft2c` in

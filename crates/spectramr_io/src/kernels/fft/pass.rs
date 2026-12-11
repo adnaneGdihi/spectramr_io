@@ -9,6 +9,7 @@
 //!   A tile is `tw * n` elements, sized to stay in L2 (`tile_width`).
 
 use super::plan::FftReal;
+use super::transpose;
 use num_complex::Complex;
 use rustfft::Fft;
 use std::sync::Arc;
@@ -108,6 +109,32 @@ pub(super) fn tiles<T: FftReal>(
     let (n, inner) = (ax.n, ax.inner);
     let slab = n * inner;
     let tw = tile_width::<T>(n, inner);
+    if let Some((src, buf, tile)) = as_c32(src, buf, tile)
+        && transpose::available()
+    {
+        let scale = scale.map(|c| c.to_f64() as f32);
+        for o in 0..ax.outer {
+            let base = o * slab;
+            for c0 in (0..inner).step_by(tw) {
+                let w = tw.min(inner - c0);
+                let t = &mut tile[..w * n];
+                let from = src.map_or(&buf[base..base + slab], |s| &s[base..base + slab]);
+                transpose::gather(from, t, (n, inner, c0, w, ax.pre));
+                // SAFETY: `fft` is the plan of this `T`, which is f32 here.
+                let fft: &Arc<dyn Fft<f32>> = unsafe { &*(&raw const ax.fft).cast() };
+                let fs: &mut [Complex<f32>] =
+                    unsafe { std::slice::from_raw_parts_mut(fs.as_mut_ptr().cast(), fs.len()) };
+                fft.process_with_scratch(t, fs);
+                transpose::scatter(
+                    t,
+                    &mut buf[base..base + slab],
+                    (n, inner, c0, w, ax.post),
+                    scale,
+                );
+            }
+        }
+        return;
+    }
     for o in 0..ax.outer {
         let base = o * slab;
         let mut c0 = 0;
@@ -147,5 +174,30 @@ pub(super) fn tiles<T: FftReal>(
             }
             c0 += w;
         }
+    }
+}
+
+type Views<'a> = (
+    Option<&'a [Complex<f32>]>,
+    &'a mut [Complex<f32>],
+    &'a mut [Complex<f32>],
+);
+
+/// The complex64 views of a pass's buffers when `T` is f32, for `transpose`'s blocks.
+fn as_c32<'a, T: FftReal>(
+    src: Option<&'a [Complex<T>]>,
+    buf: &'a mut [Complex<T>],
+    tile: &'a mut [Complex<T>],
+) -> Option<Views<'a>> {
+    if std::any::TypeId::of::<T>() != std::any::TypeId::of::<f32>() {
+        return None;
+    }
+    // SAFETY: T is f32, so each slice is reinterpreted as itself.
+    unsafe {
+        Some((
+            src.map(|s| std::slice::from_raw_parts(s.as_ptr().cast(), s.len())),
+            std::slice::from_raw_parts_mut(buf.as_mut_ptr().cast(), buf.len()),
+            std::slice::from_raw_parts_mut(tile.as_mut_ptr().cast(), tile.len()),
+        ))
     }
 }

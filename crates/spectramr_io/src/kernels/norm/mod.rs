@@ -21,6 +21,8 @@ pub mod stats;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_image_scale;
+#[cfg(test)]
 mod tests_log_rescale;
 #[cfg(test)]
 mod tests_step_pass;

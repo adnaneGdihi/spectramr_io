@@ -52,7 +52,7 @@ macro_rules! floats {
             fn nonzero(self) -> bool { self.abs() > 0.0 }
         }
         impl Support for Complex<$t> {
-            fn nonzero(self) -> bool { (self.re * self.re + self.im * self.im).sqrt() > 0.0 }
+            fn nonzero(self) -> bool { self.re * self.re + self.im * self.im > 0.0 }
         }
     )*};
 }
@@ -74,9 +74,13 @@ impl Support for BF16 {
 fn support<T: Support>(x: &[T], sh: &[usize]) -> Vec<u8> {
     let ws = sh[2] * sh[3];
     let mut out = vec![0u8; ws];
-    for (k, &v) in x.iter().enumerate() {
-        if out[k % ws] == 0 && v.nonzero() {
-            out[k % ws] = 1;
+    if ws == 0 {
+        return out;
+    }
+    // Row by row on the unit-stride axis, so the test vectorises; the flag is an OR either way.
+    for row in x.chunks(ws) {
+        for (o, &v) in out.iter_mut().zip(row) {
+            *o |= u8::from(v.nonzero());
         }
     }
     out
@@ -85,10 +89,16 @@ fn support<T: Support>(x: &[T], sh: &[usize]) -> Vec<u8> {
 /// `x * m` with `m` `(H, W, S)` broadcast over channels.
 fn masked<T: Support>(x: &[T], m: &[u8]) -> Vec<T> {
     let n = m.len();
-    x.iter()
-        .enumerate()
-        .map(|(k, &v)| v.times(m[k % n] != 0))
-        .collect()
+    let mut out = Vec::with_capacity(x.len());
+    if n == 0 {
+        return out;
+    }
+    let planes = x.chunks_exact(n);
+    let rest = planes.remainder();
+    for plane in planes.chain(std::iter::once(rest)) {
+        out.extend(plane.iter().zip(m).map(|(&v, &k)| v.times(k != 0)));
+    }
+    out
 }
 
 macro_rules! by_dtype {

@@ -10,6 +10,12 @@ pub trait Elem: Copy + Send + Sync + 'static {
     type R: Real;
     /// `|x|`: a real's absolute value, a complex's hypot (torch's `abs`).
     fn magnitude(self) -> Self::R;
+    /// [`magnitude`](Elem::magnitude) of every element of `src` into `out` (common length).
+    fn magnitudes(src: &[Self], out: &mut [Self::R]) {
+        for (o, &v) in out.iter_mut().zip(src) {
+            *o = v.magnitude();
+        }
+    }
     /// `self / d` for the real `d` of a coil root.
     fn over(self, d: Self::R) -> Self;
     /// `self * f` as torch multiplies by a float32 factor: a real in its own dtype, a complex by
@@ -62,6 +68,10 @@ impl<T: Real> Elem for Complex<T> {
     #[inline(always)]
     fn magnitude(self) -> T {
         T::hypot(self.re, self.im)
+    }
+    #[inline]
+    fn magnitudes(src: &[Self], out: &mut [T]) {
+        T::magnitudes(src, out);
     }
     #[inline(always)]
     fn over(self, d: T) -> Self {

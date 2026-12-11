@@ -37,6 +37,9 @@ mod tests;
 mod tests_fft2c;
 #[cfg(test)]
 mod tests_ref;
+#[cfg(test)]
+mod tests_transpose;
+mod transpose;
 mod unit;
 
 pub use plan::FftReal;
@@ -97,6 +100,30 @@ pub fn fft2c<T: FftReal>(
         return transform_threads(None, buf, &[n, h, w], &[1, 2], dir, Conv::Centred, t);
     }
     transform_threads(None, buf, &[n, h, w, d], &[1, 2], dir, Conv::Centred, t)
+}
+
+/// [`fft2c`] of `src` written into `dst` (same length): the first pass reads `src`, so a caller
+/// that keeps its input makes no copy of it.
+pub fn fft2c_into<T: FftReal>(
+    src: &[Complex<T>],
+    dst: &mut [Complex<T>],
+    (h, w, d): (usize, usize, usize),
+    dir: Dir,
+    t: usize,
+) -> Result<()> {
+    let n = dst.len() / (h * w * d).max(1);
+    if d == 1 {
+        return transform_threads(Some(src), dst, &[n, h, w], &[1, 2], dir, Conv::Centred, t);
+    }
+    transform_threads(
+        Some(src),
+        dst,
+        &[n, h, w, d],
+        &[1, 2],
+        dir,
+        Conv::Centred,
+        t,
+    )
 }
 
 /// Checks `shape` against the buffers and `axes` (non-empty, strictly increasing, in range).

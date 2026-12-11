@@ -101,6 +101,24 @@ fn leaf_native<T: Real>(
     slot: &mut [C64],
     _scratch: &mut Vec<C64>,
 ) -> Result<()> {
+    if mask.is_none() {
+        super::gram_tile::leaf(x, p, c, post, span, slot);
+        return Ok(());
+    }
+    leaf_pairwise(x, p, c, post, span, mask, slot);
+    Ok(())
+}
+
+/// The pair-by-pair leaf: the masked path, and the reference the tiled leaf is bitwise equal to.
+pub(super) fn leaf_pairwise<T: Real>(
+    x: Planes<'_, T>,
+    p: usize,
+    c: usize,
+    post: usize,
+    span: Range<usize>,
+    mask: Option<&[u8]>,
+    slot: &mut [C64],
+) {
     let mut s = 0;
     for i in 0..c {
         for j in 0..=i {
@@ -113,7 +131,6 @@ fn leaf_native<T: Real>(
             s += 1;
         }
     }
-    Ok(())
 }
 
 type Leaf<T> = fn(

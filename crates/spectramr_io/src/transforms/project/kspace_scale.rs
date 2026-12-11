@@ -30,6 +30,7 @@ use super::super::super::sample::cast::pairs_to_complex64;
 use super::super::super::sample::layout::PeAxis;
 use super::normalize::{Magnitude, into_f32, real_magnitude};
 use num_complex::{Complex, Complex32};
+use std::borrow::Cow;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Domain {
@@ -156,8 +157,8 @@ impl ScaleSpec {
 
     fn image_domain_scale(&self, x: &Array<'_>, t: usize) -> Result<f32> {
         let sh = x.shape();
-        let k: Vec<Complex32> = match x.dtype() {
-            DType::C64 => x.view::<Complex32>()?.to_vec(),
+        let k: Cow<'_, [Complex32]> = match x.dtype() {
+            DType::C64 => Cow::Borrowed(x.view::<Complex32>()?),
             DType::F32 | DType::F64 if !sh[0].is_multiple_of(2) => {
                 return Err(Error::Value(format!(
                     "[kspace_image_domain_scale] a real k-space tensor must be Re/Im interleaved \
@@ -166,8 +167,8 @@ impl ScaleSpec {
                     sh[0]
                 )));
             }
-            DType::F32 => pairs_to_complex64(x.view::<f32>()?, sh),
-            DType::F64 => pairs_to_complex64(x.view::<f64>()?, sh),
+            DType::F32 => Cow::Owned(pairs_to_complex64(x.view::<f32>()?, sh)),
+            DType::F64 => Cow::Owned(pairs_to_complex64(x.view::<f64>()?, sh)),
             d => return Err(unsupported(d)),
         };
         let c = if x.dtype().is_complex() {
@@ -182,7 +183,7 @@ impl ScaleSpec {
         } else {
             let mut m = vec![Complex32::default(); k.len()];
             permute_threads(&k, &[c, h, w, s], &[0, 3, 1, 2], &mut m, t)?;
-            m
+            Cow::Owned(m)
         };
         // The spec refuses acs and acs_window without a fraction; the band reads it only there.
         let keep = self.domain.keep(h, w, self.center_fraction.unwrap_or(0.0));
