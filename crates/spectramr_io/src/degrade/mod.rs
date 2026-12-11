@@ -44,6 +44,7 @@ mod metal;
 mod motion;
 mod noise;
 mod offres;
+mod offres_setup;
 mod op;
 mod op_macros;
 mod op_read;
