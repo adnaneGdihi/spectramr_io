@@ -47,7 +47,7 @@ extern "C" __global__ void ph_csp_gain(const float* f, const u32* mm, const u32*
         }
         v = FD(FM(ff, FS(v, lo)), span);
     }
-    gain[i] = hypotf(FA(FS(1.0f, v), FM(v, cs)), FM(v, sn));
+    gain[i] = hypot_cr(FA(FS(1.0f, v), FM(v, cs)), FM(v, sn));
 }
 
 // b1_transmit's shape 0.7 (2 e^{-(x^2 + y^2) / 0.5} - 1) + 0.3 f on field_coords, in place over

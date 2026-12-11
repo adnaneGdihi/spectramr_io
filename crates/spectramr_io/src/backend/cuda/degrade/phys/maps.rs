@@ -112,7 +112,7 @@ pub(super) fn chemical_shift_phase(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> 
             let un = t.draws(d, b)?;
             let base = t.upload(&ph, &ws)?;
             let at = |o: usize| base + 4 * o as u64;
-            ph.smooth(&ws, at(un), at(ax), 1.5)?;
+            ph.smooth(&ws, at(un), at(ax), 1.5, ph.at(ws.field))?;
             let (mm, nan) = (ph.at(ws.minmax(b)), ph.at(ws.nan(b)));
             let init: Vec<u32> = (0..b).flat_map(|_| [u32::MAX, 0]).collect();
             dev.l.upload(mm, &init)?;

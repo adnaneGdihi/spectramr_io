@@ -146,7 +146,7 @@ pub(super) fn b1_transmit(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Ou
     let un = t.draws(&draw, b)?;
     let base = t.upload(&ph, &ws)?;
     let at = |o: usize| base + 4 * o as u64;
-    ph.smooth(&ws, at(un), at(ua), 1.5)?;
+    ph.smooth(&ws, at(un), at(ua), 1.5, ph.at(ws.field))?;
     let (f, pk) = (ph.at(ws.field), ph.at(ws.peak2(b)));
     dev.l.zero(pk, 4 * b)?;
     let wr = (1.0 - 0.7f64) as f32;

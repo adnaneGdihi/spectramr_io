@@ -12,6 +12,18 @@ __device__ __forceinline__ float2 pmul_real(float2 z, float m) {
     return make_float2(FS(FM(z.x, m), FM(z.y, 0.0f)), FA(FM(z.x, 0.0f), FM(z.y, m)));
 }
 
+// polar(1, angle(z)) as kernels/math/phasor.rs: z / |z| in float64, each quotient rounded once;
+// a zero or non-finite z by the atan2 / sincos chain.
+__device__ __forceinline__ float2 unit_phasor(float2 z) {
+    double re = (double)z.x, im = (double)z.y;
+    double m = __dsqrt_rn(DA(DM(re, re), DM(im, im)));
+    if (m > 0.0 && m < __longlong_as_double(0x7ff0000000000000LL))
+        return make_float2((float)__ddiv_rn(re, m), (float)__ddiv_rn(im, m));
+    float s, c;
+    sincosf(atan2f(z.y, z.x), &s, &c);
+    return make_float2(c, s);
+}
+
 // Order-preserving u32 key of a float (min/max by atomics; exact, so deterministic).
 __device__ __forceinline__ u32 fkey(float v) {
     u32 b = __float_as_uint(v);
@@ -116,7 +128,7 @@ extern "C" __global__ void ph_supmag(const void* x, u32 real, u32 b, u32 c, u64 
             v = fabsf(((const float*)x)[at]);
         } else {
             float2 z = ((const float2*)x)[at];
-            v = hypotf(z.x, z.y);
+            v = hypot_cr(z.x, z.y);
         }
         if (k == 0 || isnan(v) || (!isnan(m) && v > m)) m = v;
     }

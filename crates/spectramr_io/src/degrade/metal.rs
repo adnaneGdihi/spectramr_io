@@ -53,13 +53,13 @@ impl Map {
     }
 }
 
-struct Params {
-    a: f64,
-    scale: f32,
-    bw: f32,
-    te: f32,
-    rf: f32,
-    gradient_echo: bool,
+pub(crate) struct Params {
+    pub a: f64,
+    pub scale: f32,
+    pub bw: f32,
+    pub te: f32,
+    pub rf: f32,
+    pub gradient_echo: bool,
 }
 
 fn sinc(x: f32) -> f32 {
@@ -76,7 +76,15 @@ fn centre(u: f32, n: usize) -> f32 {
     (q + (u * (n - 2 * (n / 4)) as f32).floor()).min((n - n / 4 - 1) as f32)
 }
 
-fn sample_map(p: &Params, r: &[f32], z0: f32, h: usize, w: usize, vox: [f64; 3]) -> Map {
+/// One sample's through-plane offset `z` and its row and column offsets from the sphere centre.
+pub(crate) fn sample_axes(
+    p: &Params,
+    r: &[f32],
+    z0: f32,
+    h: usize,
+    w: usize,
+    vox: [f64; 3],
+) -> (f32, Vec<f32>, Vec<f32>) {
     let a32 = p.a as f32;
     let z0 = (2.0 * z0 - 1.0) * a32;
     let rel = |n: usize, v: f64, c: f32| -> Vec<f32> {
@@ -84,10 +92,15 @@ fn sample_map(p: &Params, r: &[f32], z0: f32, h: usize, w: usize, vox: [f64; 3])
         mm_axis(n, v).iter().map(|&q| q - off).collect()
     };
     let z = 0.0f32 - ((centre(r[0], 1) - 0.0) * vox[0] as f32 + z0);
-    let (ys, xs) = (
+    (
+        z,
         rel(h, vox[1], centre(r[1], h)),
         rel(w, vox[2], centre(r[2], w)),
-    );
+    )
+}
+
+fn sample_map(p: &Params, r: &[f32], z0: f32, h: usize, w: usize, vox: [f64; 3]) -> Map {
+    let (z, ys, xs) = sample_axes(p, r, z0, h, w, vox);
     let a2 = (p.a * p.a) as f32;
     let (thk, v0) = (vox[0] as f32, vox[0] as f32);
     let mut m = Map {
@@ -153,7 +166,11 @@ fn number(name: &str, v: f64) -> Result<f64> {
     Ok(v)
 }
 
-fn metal_artifact(o: &MetalArtifact, ctx: &Ctx, x: Data, out: DataMut) -> Result<Applied> {
+/// The checked options, the draws and the voxel size of a call (`None` at radius 0): `(params,
+/// per-sample (slice, PE, RO) uniforms, per-sample z0 uniforms, voxel)`.
+pub(crate) type Setup = (Params, Vec<Vec<f32>>, Vec<f32>, [f64; 3]);
+
+pub(crate) fn metal_setup(o: &MetalArtifact, ctx: &Ctx) -> Result<Option<Setup>> {
     let vox = voxel_mm(ctx, AXIS)?;
     let radius = number("max_radius_mm", o.max_radius_mm)?;
     let chi = o.delta_chi_ppm;
@@ -169,9 +186,9 @@ fn metal_artifact(o: &MetalArtifact, ctx: &Ctx, x: Data, out: DataMut) -> Result
     let gradient_echo = o.gradient_echo != 0.0;
     let a = ctx.theta * radius;
     if a <= 0.0 {
-        return Ok(Applied::Identity);
+        return Ok(None);
     }
-    let [b, c, h, w] = ctx.shape;
+    let b = ctx.shape[0];
     let u = ctx.draw_at("rand", Kind::Uniform, b, 3, 4, 0)?;
     let u0 = ctx.draw_at("z0", Kind::Uniform, b, 1, 4, 3)?;
     let p = Params {
@@ -182,9 +199,21 @@ fn metal_artifact(o: &MetalArtifact, ctx: &Ctx, x: Data, out: DataMut) -> Result
         rf: rf as f32,
         gradient_echo,
     };
-    let maps = (0..b)
-        .map(|s| Ok(sample_map(&p, &u.sample(s)?, u0.sample(s)?[0], h, w, vox)))
-        .collect::<Result<Vec<Map>>>()?;
+    let r = (0..b).map(|s| u.sample(s)).collect::<Result<Vec<_>>>()?;
+    let z0 = (0..b)
+        .map(|s| Ok(u0.sample(s)?[0]))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(Some((p, r, z0, vox)))
+}
+
+fn metal_artifact(o: &MetalArtifact, ctx: &Ctx, x: Data, out: DataMut) -> Result<Applied> {
+    let Some((p, r, z0, vox)) = metal_setup(o, ctx)? else {
+        return Ok(Applied::Identity);
+    };
+    let [_, c, h, w] = ctx.shape;
+    let maps: Vec<Map> = (r.iter().zip(&z0))
+        .map(|(r, &z0)| sample_map(&p, r, z0, h, w, vox))
+        .collect();
     let maps = &maps;
     let at = move |r: usize| (&maps[r / (c * h)], (r % h) * w);
     match (x, out) {

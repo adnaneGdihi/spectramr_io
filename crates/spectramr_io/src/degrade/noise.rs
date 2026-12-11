@@ -42,7 +42,7 @@ super::op::numbers!(Complex ComplexGaussian = "complex_gaussian" by complex_gaus
 super::op::numbers!(Magnitude Rician = "rician" by rician { sigma_max = 0.3 });
 
 /// The two normal fields of a call, `n` values per sample each, in the owner's order.
-pub(super) fn normal_pair<'a>(ctx: &Ctx<'a>, a: &str, b: &str) -> Result<(Src<'a>, Src<'a>)> {
+pub(crate) fn normal_pair<'a>(ctx: &Ctx<'a>, a: &str, b: &str) -> Result<(Src<'a>, Src<'a>)> {
     let (s, n) = (ctx.shape[0], ctx.per_sample());
     Ok((
         ctx.draw_at(a, Kind::Normal, s, n, 2 * n, 0)?,

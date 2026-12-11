@@ -30,12 +30,19 @@ pub(crate) struct Ws {
     /// a second peak `[B]`.
     pub scal: usize,
     pub part: usize,
+    /// An op's own bytes (`Ws::with_aux`).
+    pub aux: usize,
     pub bytes: usize,
 }
 
 impl Ws {
     /// The regions for `shape`, the second field of `planes2` planes.
-    pub fn new([b, _, h, w]: [usize; 4], planes2: usize) -> Ws {
+    pub fn new(shape: [usize; 4], planes2: usize) -> Ws {
+        Self::with_aux(shape, planes2, 0)
+    }
+
+    /// [`Ws::new`] plus `aux_bytes` of the op's own.
+    pub fn with_aux([b, _, h, w]: [usize; 4], planes2: usize, aux_bytes: usize) -> Ws {
         let hw = h * w;
         let mut at = 0usize;
         let mut take = |bytes: usize| {
@@ -53,6 +60,7 @@ impl Ws {
             mag: take(4 * b * hw),
             scal: take(4 * 6 * b),
             part: take(16 * b * PRB),
+            aux: take(aux_bytes),
             bytes: at,
         }
     }
@@ -128,12 +136,12 @@ impl Ph<'_> {
         Ok(())
     }
 
-    /// `smooth::smooth_field` of every sample into `ws.field` (unit peak, float32 order of the
+    /// `smooth::smooth_field` of every sample into `dst` (`B H W`, unit peak, float32 order of the
     /// host): `uni` the device address of the `4 MODES` uniforms per sample, `axes` that of
     /// `unit_axis(h)` then `unit_axis(w)`.
-    pub fn smooth(&self, ws: &Ws, uni: u64, axes: u64, max_cycles: f32) -> Result<()> {
+    pub fn smooth(&self, ws: &Ws, uni: u64, axes: u64, max_cycles: f32, f: u64) -> Result<()> {
         let [b, _, h, w] = self.dev.shape;
-        let (sm, f, pk) = (self.at(ws.sm), self.at(ws.field), self.at(ws.peak2(b)));
+        let (sm, pk) = (self.at(ws.sm), self.at(ws.peak2(b)));
         let ys = axes;
         let xs = axes + 4 * h as u64;
         let mut a = [

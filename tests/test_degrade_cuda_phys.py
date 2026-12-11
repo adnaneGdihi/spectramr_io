@@ -27,12 +27,26 @@ def _plane(shape, seed, lo=0.0, hi=1.0):
 
 
 def _inputs(name, shape):
+    return {"voxel_mm": None} | _given(name, shape)
+
+
+def _given(name, shape):
     if name == "fat_map":
         return {"fat_map": _plane(shape, 3)}
     if name == "kappa_map":
         return {"kappa_map": _plane(shape, 4, 0.7, 1.3)}
     if name == "vox":
         return dict(VOX)
+    if name == "fg":
+        m = np.zeros((1, 1) + shape[2:], np.float32)
+        m[..., 4:-4, 3:-3] = 1.0
+        return {"foreground_mask": m}
+    if name in ("qmaps", "qmaps_b"):
+        lead = (shape[0], 1) if name == "qmaps_b" else (1, 1)
+        t1 = np.random.default_rng(5).uniform(200.0, 2000.0, lead + shape[2:]).astype(np.float32)
+        return {"qmaps.t1": t1, "qmaps.t2": t1 / 10.0, "qmaps.pd": t1 / 2000.0}
+    if name == "b0":
+        return {"b0_map_hz": _plane(shape, 6, -200.0, 200.0)}
     return {}
 
 
@@ -47,6 +61,21 @@ CASES = [
     ("b1_transmit", {"sequence": "gre", "fa_deg": 60.0}, "kappa_map", 0.5, 2e-6),
     ("dielectric_b1", {}, "vox", 0.6, 2e-6),
     ("dielectric_b1", {"sequence": "spoiled_gre", "fa_deg": 20.0}, None, 1.0, 2e-6),
+    ("metal_artifact", {}, "vox", 0.6, 2e-6),
+    ("metal_artifact", {"gradient_echo": 1.0, "max_radius_mm": 8.0}, None, 0.9, 2e-6),
+    ("metal_artifact", {}, None, 0.0, 0.0),
+    ("magic_angle", {}, None, 0.6, 2e-6),
+    ("magic_angle", {"collagen_fraction": 0.6}, "fg", 1.0, 2e-6),
+    ("magic_angle", {"tissue_class": "brain"}, None, 0.6, 0.0),
+    ("field_contrast", {}, "qmaps", 0.7, 2e-6),
+    ("field_contrast", {}, "qmaps_b", 0.4, 2e-6),
+    ("imperfect_inversion", {"ti_ms": 700.0}, "qmaps", 0.8, 2e-6),
+    ("imperfect_inversion", {"ti_ms": 400.0}, "qmaps_b", 0.5, 2e-6),
+    ("imperfect_fat_sat", {}, None, 0.7, 2e-6),
+    ("imperfect_fat_sat", {"fat_fraction": 0.3}, "fat_map", 0.9, 2e-6),
+    ("imperfect_fat_sat", {}, "b0", 0.6, 2e-6),
+    ("rician", {}, None, 0.6, 2e-6),
+    ("rician", {}, None, 0.0, 0.0),
 ]
 SHAPES = [(2, 4, 64, 48), (1, 3, 33, 47)]
 IDS = [f"{a}-{i}" for i, (a, *_) in enumerate(CASES)]

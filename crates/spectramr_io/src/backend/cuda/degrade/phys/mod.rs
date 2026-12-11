@@ -7,8 +7,13 @@
 //! Unlike the shared table's ops, these run in the host op's own domain: a float32 input is not
 //! lifted first, so a core op keeps its sign and a gather op returns `|y|` (`Io::real`).
 
+mod contrast;
+mod magic;
 mod maps;
+mod metal;
+mod prep;
 mod regions;
+mod rician;
 mod transmit;
 
 use super::{BLOCK, Dev, Outcome};
@@ -21,8 +26,14 @@ static PHYS: Module = Module {
     name: "degrade_phys.cu",
     source: concat!(
         include_str!("../../runtime/rng.cu"),
+        include_str!("../../runtime/hypot.cu"),
         include_str!("field.cu"),
         include_str!("maps.cu"),
+        include_str!("metal.cu"),
+        include_str!("magic.cu"),
+        include_str!("contrast.cu"),
+        include_str!("prep.cu"),
+        include_str!("rician.cu"),
     ),
     kernels: &[
         "ph_sm_tab",
@@ -39,6 +50,26 @@ static PHYS: Module = Module {
         "ph_csp_gain",
         "ph_b1_shape",
         "ph_dielectric",
+        "mt_map",
+        "mt_lists",
+        "mt_gather",
+        "mg_bits",
+        "mg_fill",
+        "mg_scan",
+        "mg_patch",
+        "mg_mod",
+        "fc_mxy",
+        "fc_ratio",
+        "fc_peak",
+        "fc_sums",
+        "fc_scale",
+        "fc_apply",
+        "pr_inversion",
+        "pr_abs_keys",
+        "pr_fat_sat",
+        "rc_keys",
+        "rc_level",
+        "rc_apply",
     ],
 };
 
@@ -69,6 +100,16 @@ pub(super) const OPS: &[(&str, Run, Extra)] = &[
     ),
     ("b1_transmit", transmit::b1_transmit, maps::coil_extra),
     ("dielectric_b1", transmit::dielectric_b1, maps::plain_extra),
+    ("metal_artifact", metal::run, metal::extra),
+    ("magic_angle", magic::run, magic::extra),
+    ("field_contrast", contrast::run, contrast::extra),
+    (
+        "imperfect_inversion",
+        prep::inversion,
+        prep::inversion_extra,
+    ),
+    ("imperfect_fat_sat", prep::fat_sat, prep::fat_sat_extra),
+    ("rician", rician::run, rician::extra),
 ];
 
 pub(super) fn find(name: &str) -> Option<(Run, Extra)> {
