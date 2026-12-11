@@ -21,6 +21,7 @@ use super::super::kernels::fft::{Conv, Dir, UnitPlan, transform_threads};
 use super::super::kernels::math::Real;
 use super::super::kernels::math::elementwise::{mul_field_threads, mul_real};
 use super::{Applied, C32, Ctx};
+use multiversion::multiversion;
 
 pub(super) use super::super::kernels::fft::fft2c;
 
@@ -205,9 +206,22 @@ fn scale_rows(run: &mut [C32], first: usize, shape: [usize; 4], m: Mul, per: Per
                 }
             }
         };
-        for (x, z) in row.iter_mut().enumerate() {
-            *z = m.apply(*z, at + x);
+        match m {
+            Mul::Real(f) => mul_real_row(row, &f[at..at + w]),
+            Mul::Complex(_) => {
+                for (x, z) in row.iter_mut().enumerate() {
+                    *z = m.apply(*z, at + x);
+                }
+            }
         }
+    }
+}
+
+/// `row[x] = mul_real(row[x], f[x])`, compiled per instruction set (no contraction: bitwise).
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+fn mul_real_row(row: &mut [C32], f: &[f32]) {
+    for (z, &f) in row.iter_mut().zip(f) {
+        *z = mul_real(*z, f);
     }
 }
 
