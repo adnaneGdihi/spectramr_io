@@ -46,6 +46,15 @@ struct ItemPass {
     collate: Option<Py<PyAny>>,
     /// A queue's visit: each job is one subject, sampled into patches.
     visit: Option<Visit>,
+    /// Batches land in page-locked memory: the native collate writes there directly, a
+    /// `collate_fn`'s batch is pinned once per distinct storage (`spectramr_io.pin_batch`).
+    pin: bool,
+}
+
+/// `spectramr_io.transfer.pin_batch(batch)`: each distinct storage pinned once, views rebuilt.
+fn pin_batch<'py>(py: Python<'py>, batch: Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    py.import("spectramr_io.transfer")?
+        .call_method1("pin_batch", (batch,))
 }
 
 fn note(py: Python<'_>, e: PyErr, text: String) -> PyErr {
@@ -145,15 +154,18 @@ impl ItemPass {
     ) -> PyResult<Py<PyAny>> {
         let mut hosts = hosts;
         let out = match (&self.collate, patches) {
-            (None, None) => native(py, &mut hosts),
+            (None, None) => native(py, &mut hosts, self.pin),
             (f, patches) => {
                 let samples = match patches {
                     Some(p) => vec![p.into_bound(py)],
                     None => settled(py, hosts)?,
                 };
                 match f {
-                    Some(f) => f.bind(py).call1((PyList::new(py, samples)?,)),
-                    None => collate(py, &samples, None).map(|b| b.into_any()),
+                    Some(f) => f
+                        .bind(py)
+                        .call1((PyList::new(py, samples)?,))
+                        .and_then(|b| if self.pin { pin_batch(py, b) } else { Ok(b) }),
+                    None => collate(py, &samples, None, self.pin).map(|b| b.into_any()),
                 }
             }
         };
@@ -217,9 +229,10 @@ impl ItemPath for ItemPass {
 }
 
 /// A loader pass of `dataset` (see the module doc); `stock` when it is a `SubjectsDataset` with
-/// the stock `__getitem__`, `collate` None for the default collate.
+/// the stock `__getitem__`, `collate` None for the default collate, `pin` for page-locked
+/// batches (each distinct storage once, so linked keys stay one buffer).
 #[pyfunction]
-#[pyo3(signature = (dataset, stock, batches, pass, seed, role, workers, window, collate=None, visit=None))]
+#[pyo3(signature = (dataset, stock, batches, pass, seed, role, workers, window, collate=None, visit=None, pin=false))]
 #[allow(clippy::too_many_arguments)]
 fn plane_item_pass(
     py: Python<'_>,
@@ -233,6 +246,7 @@ fn plane_item_pass(
     window: usize,
     collate: Option<Py<PyAny>>,
     visit: Option<(Bound<'_, PyAny>, usize, usize)>,
+    pin: bool,
 ) -> PyResult<PlanePass> {
     let visit = visit
         .map(|(sampler, per_volume, max_length)| Visit::new(&sampler, per_volume, max_length))
@@ -263,6 +277,7 @@ fn plane_item_pass(
         reenter: draws.getattr("reenter")?.unbind(),
         collate,
         visit,
+        pin,
     });
     PlanePass::of(jobs, workers, window, move |k| {
         batch(&*pass_, &pass_.batches[k])

@@ -10,6 +10,9 @@
 //! array, so the Rust allocation lives exactly as long as the last tensor or view of it. Torch
 //! dtypes numpy lacks (bfloat16, bool as its bytes) are allocated as unsigned words of their size
 //! and re-viewed with `Tensor.view(dtype)`, again without a copy.
+//! Batch buffers (the collate's stacks) are instead `torch.empty`, optionally page-locked from
+//! torch's caching host allocator, and written once in place (`alloc_empty`): no zero pass, no
+//! second copy to pin, 64-byte aligned.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::dtype::{Sample, as_bytes_mut};
@@ -156,6 +159,34 @@ pub fn alloc<'py>(
             raw.call_method1("view", (dtype,))?
         }
     };
+    Ok(t)
+}
+
+/// A new uninitialised tensor of `dtype` and `shape` from torch's allocator, every byte written
+/// by `fill` with the GIL released; `fill` must write every byte. With `pin` it comes from torch's
+/// caching host allocator (page-locked, reused without faulting, raises where CUDA is absent);
+/// without, from the CPU allocator. Both are 64-byte aligned.
+pub fn alloc_empty<'py>(
+    py: Python<'py>,
+    dtype: &Bound<'py, PyAny>,
+    shape: &[usize],
+    pin: bool,
+    fill: impl FnOnce(&mut [u8]) -> Result<()> + Send,
+) -> PyResult<Bound<'py, PyAny>> {
+    let kw = pyo3::types::PyDict::new(py);
+    kw.set_item("dtype", dtype)?;
+    kw.set_item("pin_memory", pin)?;
+    let shape_t = pyo3::types::PyTuple::new(py, shape)?;
+    let t = torch(py)?.getattr("empty")?.call((shape_t,), Some(&kw))?;
+    let v = view(&t)?;
+    let dst: &mut [u8] = if v.nbytes == 0 {
+        &mut []
+    } else {
+        // SAFETY: `t` is a new contiguous CPU tensor of `v.nbytes` bytes that nothing else
+        // references until it is returned; the bound `t` keeps it alive across the fill.
+        unsafe { std::slice::from_raw_parts_mut(v.ptr as *mut u8, v.nbytes) }
+    };
+    py.detach(|| fill(dst)).map_err(err)?;
     Ok(t)
 }
 
