@@ -254,3 +254,24 @@ def test_cs_is_per_sample_and_zero_lambda_is_the_zero_filled_projection():
         degrade("cs_recon_artifacts", X, 0.6, options={**opts, "iterations": n}) for n in (1, 9)
     )
     np.testing.assert_allclose(many, one, atol=1e-5 * np.abs(one).max())
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize("part", ["re", "im"])
+def test_cs_non_finite_spreads_over_its_plane_as_the_owner(bad, part):
+    # The owner's fft2c spreads a NaN or infinity over its whole plane, whatever the drawn lines.
+    x = X.copy()
+    if part == "re":
+        x[0, 1, 7, 3] = complex(bad, x[0, 1, 7, 3].imag)
+    else:
+        x[0, 1, 7, 3] = complex(x[0, 1, 7, 3].real, bad)
+    want = owner("cs_recon_artifacts", x, 0.6, {}).numpy()
+    for threads in (1, 4):
+        got = degrade("cs_recon_artifacts", x, 0.6, threads=threads)
+        a, b = got.view(np.float32), want.view(np.float32)
+        np.testing.assert_array_equal(np.isnan(a), np.isnan(b))
+        np.testing.assert_array_equal(np.isinf(a), np.isinf(b))
+        assert np.isnan(a.reshape(2, 2, -1)[0, 1]).all()
+        # The other sample keeps the hybrid path, bitwise the all-finite call's.
+        clean = degrade("cs_recon_artifacts", X, 0.6, threads=threads)
+        np.testing.assert_array_equal(got[1], clean[1])
