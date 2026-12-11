@@ -3,7 +3,8 @@
 //! NaN or first extreme element, then one gather per key.
 //!
 //! Plan tables: per item `ox + oy + oz` int32 maps; with `params[4] = oc > 0`, per item `oc`
-//! int32 channel maps; padding to 16 bytes; then per key and item a 16-byte fill.
+//! int32 channel maps; padding to 16 bytes; then per key and item a 16-byte fill; then, from
+//! byte `params[5]`, the moved affines copied over the outputs after the gathered keys.
 
 use super::{Buffers, Dev, SizeCtx, aligned};
 use crate::backend::cuda::runtime::rt::Arg;
@@ -104,6 +105,12 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
                 BLOCK,
                 &mut a,
             )?;
+        }
+    }
+    if let Some(&at) = p.params.get(5) {
+        for (i, &out) in bufs.outputs[p.reads.len()..].iter().enumerate() {
+            dev.l
+                .copy(out, maps + (at as usize + 128 * b * i) as u64, 128 * b)?;
         }
     }
     Ok(())

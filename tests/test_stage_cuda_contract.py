@@ -3,7 +3,7 @@ dtypes and shapes that the host stage plus `spectramr_io`'s collate gives for th
 
 The device batch is built from the host collate of the input subjects: an image is the
 collate's dict with `data` on the device. On the way out an image dict must match field by field
-(`data` and `affine` in shape and dtype, the rest in value), an image the stage creates
+(`data` in shape and dtype, `affine` bitwise, the rest in value), an image the stage creates
 included. Any other entry (a tensor, a list of tuples, `file_id`'s list) must match
 in container and value. A Subject stage without a case here fails `test_every_subject_stage_has_a_case`.
 """
@@ -208,7 +208,7 @@ def test_the_device_batch_is_the_host_collated_batch(name) -> None:
             assert isinstance(d, dict), (key, type(d))
             assert set(d) == set(w), (key, sorted(d), sorted(w))
             for field, wf in w.items():
-                _same(f"{key}.{field}", d[field], wf)
+                _same(f"{key}.{field}", d[field], wf, exact=field == "affine")
         else:
             _same(key, d, w)
 
@@ -221,7 +221,7 @@ def _to_device(v):
     return v
 
 
-def _same(key, d, w):
+def _same(key, d, w, exact=False):
     import numpy as np
 
     if isinstance(w, np.ndarray):
@@ -231,6 +231,8 @@ def _same(key, d, w):
     if torch.is_tensor(w):
         assert torch.is_tensor(d), (key, type(d))
         assert (tuple(d.shape), d.dtype) == (tuple(w.shape), w.dtype), key
+        if exact:
+            assert torch.equal(d.cpu().view(torch.int64), w.view(torch.int64)), (key, d, w)
     else:
         assert type(d) is type(w) and d == w, (key, d, w)
 

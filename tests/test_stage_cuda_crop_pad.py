@@ -135,3 +135,58 @@ def test_crop_pad_calls_never_sync_the_host() -> None:
     finally:
         torch.cuda.set_sync_debug_mode("default")
     assert torch.equal(first["input"], again["input"])
+
+
+def _subjects(x, m, affines):
+    return [T.Subject(input=T.ScalarImage(tensor=x[k].clone(), affine=affines[0](k)),
+                      mask=T.LabelMap(tensor=m[k].clone(), affine=affines[1](k)),
+                      file_id=f"p{k}")
+            for k in range(SHAPE[0])]  # fmt: skip
+
+
+def _oblique(k):
+    import numpy as np
+
+    a = np.array([[0.9, 0.1, 0.0, -3.3], [0.05, 1.7, 0.2, 7.1], [0.0, -0.3, 2.5, 1e-9],
+                  [0, 0, 0, 1]])  # fmt: skip
+    a[:3, 3] += 0.37 * k
+    return a
+
+
+@GPU
+@pytest.mark.parametrize(("label", "make"), CASES, ids=[c[0] for c in CASES])
+def test_image_dicts_move_their_affines_as_the_host_does(label, make) -> None:
+    x, m = _batch(False)
+    host = []
+    for s in _subjects(x, m, (_oblique, _oblique)):
+        with T.draw_scope(s["file_id"], pass_index=0, seed=ROOT):
+            host.append(make()(s))
+    want = nat.plane_collate(host)
+    given = nat.plane_collate(_subjects(x, m, (_oblique, _oblique)))
+    batch = {k: ({**v, "data": v["data"].cuda()} if isinstance(v, dict) else v)
+             for k, v in given.items()}  # fmt: skip
+    seeds = [nat.plane_draw_seed(ROOT, 0, f"p{k}", type(make()).__name__, "0")
+             for k in range(SHAPE[0])]  # fmt: skip
+    dev = gpu_stage.stage(type(make()).__name__, batch, make()._plane_options(), image="input",
+                          seeds=seeds).check()  # fmt: skip
+    for key in ("input", "mask"):
+        d, w = dev[key]["affine"], torch.as_tensor(want[key]["affine"])
+        assert torch.equal(torch.as_tensor(d).cpu().view(torch.int64), w.view(torch.int64)), key
+        assert torch.equal(dev[key]["data"].cpu(), want[key]["data"]), key
+
+
+@GPU
+def test_crop_or_pad_refuses_images_in_different_spaces_with_the_hosts_text() -> None:
+    import numpy as np
+
+    x, m = _batch(False)
+    shifted = (_oblique, lambda k: _oblique(k) + np.diag([0, 0, 0.5, 0]))
+    with pytest.raises(RuntimeError) as host:
+        T.CropOrPad((16, 20, 8))(_subjects(x, m, shifted)[0])
+    given = nat.plane_collate(_subjects(x, m, shifted))
+    batch = {k: ({**v, "data": v["data"].cuda()} if isinstance(v, dict) else v)
+             for k, v in given.items()}  # fmt: skip
+    with pytest.raises(RuntimeError) as dev:
+        gpu_stage.stage("CropOrPad", batch, T.CropOrPad((16, 20, 8))._plane_options(),
+                        image="input")  # fmt: skip
+    assert str(dev.value) == str(host.value)

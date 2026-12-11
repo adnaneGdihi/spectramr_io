@@ -4,7 +4,9 @@
 //! every selected image; the maps and fills depend on shapes, options and stream keys only.
 //!
 //! Tables: per item `ox + oy + oz` int32 source indices (negative: fill), then per key and item
-//! 16 bytes of fill. Params: `[ox, oy, oz, stat]`, `stat` 1/2 for a maximum/minimum fill the
+//! 16 bytes of fill, then per key whose items carry a host affine `B` moved affines (16 float64
+//! each), written to `<key>.affine` in key order. Params: `[ox, oy, oz, stat, 0, affines
+//! offset]`, `stat` 1/2 for a maximum/minimum fill the
 //! body takes on the device, as the host does, from the first NaN or first extreme element.
 
 use super::super::super::core::dtype::DType;
@@ -12,17 +14,26 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::core::meta::Meta;
 use super::super::super::kernels::math::pad::{PadMode, pad_map};
 use super::super::super::rng::Stream;
+use super::super::super::sample::geometry::shift;
 use super::super::fill::fill_bytes;
 use super::super::stage::Select;
-use super::super::stage::crop_pad::{Crop, CropOrPad, Pad, PadSpec, Six, placement, six};
-use super::{Call, Output, Plan, build, image5, input, meta};
+use super::super::stage::crop_pad::{
+    Crop, CropOrPad, NOT_ONE_SPACE, Pad, PadSpec, Six, placement, six,
+};
+use super::{Call, Output, Plan, build, host_affine, image5, input, meta};
 
-/// One item's placement: padding, cropping (both host `Six`s) and the pad spec.
+/// One item's placement: padding, cropping (both host `Six`s), the pad spec, and the origin
+/// moves the host applies to each affine in order (`Pad`'s `-pad`, then `Crop`'s `+crop`).
 struct Place {
     pad: Six,
     crop: Six,
     mode: PadSpec,
     select: Select,
+    moves: [Option<[i64; 3]>; 2],
+}
+
+fn lo(b: Six, sign: i64) -> [i64; 3] {
+    [b[0], b[2], b[4]].map(|v| sign * v as i64)
 }
 
 fn seed(call: &Call, k: usize) -> Result<Stream> {
@@ -70,6 +81,7 @@ fn place(call: &Call, k: usize, src: [usize; 3]) -> Result<Place> {
                 crop: c.bounds,
                 mode,
                 select: c.select,
+                moves: [None, Some(lo(c.bounds, 1))],
             }
         }
         "Pad" => {
@@ -79,6 +91,7 @@ fn place(call: &Call, k: usize, src: [usize; 3]) -> Result<Place> {
                 crop: [0; 6],
                 mode: p.mode,
                 select: p.select,
+                moves: [Some(lo(p.bounds, -1)), None],
             }
         }
         _ => {
@@ -93,11 +106,12 @@ fn place(call: &Call, k: usize, src: [usize; 3]) -> Result<Place> {
                     (p.padding.map(six), p.cropping.map(six))
                 }
             };
-            let pad = pad.filter(|_| !c.only_crop).unwrap_or([0; 6]);
-            let crop = crop.filter(|_| !c.only_pad).unwrap_or([0; 6]);
+            let pad = pad.filter(|_| !c.only_crop);
+            let crop = crop.filter(|_| !c.only_pad);
             Place {
-                pad,
-                crop,
+                moves: [pad.map(|b| lo(b, -1)), crop.map(|b| lo(b, 1))],
+                pad: pad.unwrap_or([0; 6]),
+                crop: crop.unwrap_or([0; 6]),
                 mode: c.pad.mode,
                 select: c.pad.select,
             }
@@ -131,6 +145,11 @@ pub(super) fn selected(s: &Select, key: &str) -> bool {
 pub fn describe(call: &Call) -> Result<Plan> {
     let x = input(call, call.image)?;
     let d = image5(call.name, call.image, x)?;
+    if call.name == "CropOrPad"
+        && (0..d[0]).any(|k| super::space::affine_and_shape(call, k).is_err())
+    {
+        return Err(Error::Runtime(NOT_ONE_SPACE.into()));
+    }
     let src = [d[2], d[3], d[4]];
     let places: Vec<Place> = (0..d[0])
         .map(|k| place(call, k, src))
@@ -222,6 +241,17 @@ pub fn describe(call: &Call) -> Result<Plan> {
             dtype: t.dtype,
         });
     }
+    let at = tables.len();
+    for (k, _) in &keys {
+        if let Some(a) = moved(call, k, &places)? {
+            tables.extend(a.iter().flat_map(|v| v.to_ne_bytes()));
+            outputs.push(Output {
+                key: format!("{k}.affine"),
+                shape: vec![d[0], 4, 4],
+                dtype: DType::F64,
+            });
+        }
+    }
     Ok(Plan {
         warnings: Vec::new(),
         host: Vec::new(),
@@ -231,8 +261,32 @@ pub fn describe(call: &Call) -> Result<Plan> {
         outputs,
         tables,
         status: false,
-        params: vec![o[0] as f64, o[1] as f64, o[2] as f64, stat],
+        params: vec![o[0] as f64, o[1] as f64, o[2] as f64, stat, 0.0, at as f64],
     })
+}
+
+/// Every item's affine of `key` moved as the host moves it, when the batch carries them.
+fn moved(call: &Call, key: &str, places: &[Place]) -> Result<Option<Vec<f64>>> {
+    let given: Vec<_> = (0..places.len())
+        .map(|k| host_affine(call, k, key))
+        .collect::<Result<_>>()?;
+    if given.iter().all(Option::is_none) {
+        return Ok(None);
+    }
+    let mut out = Vec::with_capacity(16 * places.len());
+    for (a, p) in given.into_iter().zip(places) {
+        let mut a = a.ok_or_else(|| {
+            Error::Value(format!(
+                "{}: {key} carries an affine on some items only",
+                call.name
+            ))
+        })?;
+        for v in p.moves.iter().flatten() {
+            a = shift(&a, *v);
+        }
+        out.extend(a.iter().flatten());
+    }
+    Ok(Some(out))
 }
 
 /// The extremum kernel family of a dtype a statistic fill serves.

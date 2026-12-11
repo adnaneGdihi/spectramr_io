@@ -89,6 +89,10 @@ pub fn placement(
     plan.with_crop_start(start)
 }
 
+/// `CropOrPad`'s refusal of a subject whose images disagree in affine or shape.
+pub const NOT_ONE_SPACE: &str = "As described above, some images in the subject are not in the \
+     same space. You probably can use the transforms ToCanonical and Resample to fix this.";
+
 pub struct Crop {
     pub bounds: Six,
     pub select: Select,
@@ -213,11 +217,7 @@ impl CropOrPad {
 impl Stage for CropOrPad {
     fn apply(&self, s: &mut Subject<'_>, ctx: &mut StageCtx) -> Result<()> {
         if s.check_consistent_affine().and(s.spatial_shape()).is_err() {
-            return Err(Error::Runtime(
-                "As described above, some images in the subject are not in the same space. You \
-                 probably can use the transforms ToCanonical and Resample to fix this."
-                    .into(),
-            ));
+            return Err(Error::Runtime(NOT_ONE_SPACE.into()));
         }
         let (padding, cropping) = self.plan(s, ctx)?;
         if let Some(b) = padding.filter(|_| !self.only_crop) {

@@ -24,6 +24,7 @@ pub mod noise_gate;
 pub mod rep;
 pub mod resample;
 pub mod resample_ref;
+pub mod space;
 pub mod truncation;
 pub mod znorm;
 
