@@ -229,11 +229,9 @@ __device__ __forceinline__ void oc_put(float* o, u64 i, double v) { o[i] = __dou
 __device__ __forceinline__ void oc_put(double* o, u64 i, double v) { o[i] = v; }
 __device__ __forceinline__ void oc_put(double* o, u64 i, float v) { o[i] = (double)v; }
 __device__ __forceinline__ void oc_put(unsigned short* o, u64 i, float v) { o[i] = lf_f2h(v); }
-// float64 to half rounded once (f16::from_f64): round-to-odd float32 keeps the sticky bit.
+// float64 to half through float32, as the host's F16::from_f64 (torch's cast) rounds.
 __device__ __forceinline__ void oc_put(unsigned short* o, u64 i, double v) {
-    float f = __double2float_rz(v);
-    if (v == v && (double)f != v) f = __int_as_float(__float_as_int(f) | 1);
-    o[i] = lf_f2h(v == v ? f : __double2float_rn(v));
+    o[i] = lf_f2h(__double2float_rn(v));
 }
 
 // One pixel (b, d, p, r) of a key: the 2C normals of its stream, z = L w per coil (complex128,
