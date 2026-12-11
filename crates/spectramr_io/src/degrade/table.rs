@@ -118,7 +118,7 @@ const REGISTRY: [(&str, Row); 70] = [
     ("partial_fourier", row!(complex!(lines::PartialFourier), &[])),
     ("iq_ghost", row!(complex!(phase::IqGhost), &["rand"])),
     ("stimulated_echo", row!(complex!(phase::StimulatedEcho), &["rand"])), ("resolution_snr", row!(complex!(windows::ResolutionSnr), &["re", "im"])), ("respiratory_motion", row!(complex!(respiratory::RespiratoryMotion), &["t0"], inputs: &["voxel_mm"])),
-    ("local_intermittent_motion", row!(complex!(regional::LocalIntermittent), &["block", "rand"], inputs: &["voxel_mm"])), ("metal_artifact", row!(core_op!(metal::MetalArtifact), &["rand", "z0"], inputs: &["voxel_mm"])),
+    ("local_intermittent_motion", row!(complex!(regional::LocalIntermittent), &["block", "rand"], inputs: &["voxel_mm"])), ("metal_artifact", row!(core_gather!(metal::MetalArtifact), &["rand", "z0"], inputs: &["voxel_mm"])),
     ("chemical_shift_phase", row!(core_gather!(fat_water::ChemicalShiftPhase), &["rand"], inputs: &["fat_map"])), ("flow_ghosts", row!(complex!(flow::FlowGhosts), &["rand"], inputs: &["vessel_map"])), ("flow_voids", row!(core_gather!(flow::FlowVoids), &["rand"], inputs: &["vessel_map", "voxel_mm"])),
     ("inflow_enhancement", Row::Refused(MS_VOL, NO_DEPTH)),
     ("b0_drift", row!(complex!(drift::B0Drift), &[], inputs: &["voxel_mm"])), ("gradient_delay", row!(complex!(phase::GradientDelay), &[], inputs: &["voxel_mm"])), ("gradient_scaling_drift", row!(complex!(gradwarp::GradientScalingDrift), &["rand"], inputs: &["voxel_mm"])),
