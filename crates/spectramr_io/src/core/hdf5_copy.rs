@@ -128,8 +128,14 @@ fn owned(path: &str, a: &Attribute) -> Result<Owned> {
     ))
 }
 
+/// In name order, as h5py iterates `attrs` (the file's creation order is not kept).
 fn owned_all(path: &str, list: &[Attribute]) -> Result<Vec<Owned>> {
-    list.iter().map(|a| owned(path, a)).collect()
+    let mut all = list
+        .iter()
+        .map(|a| owned(path, a))
+        .collect::<Result<Vec<_>>>()?;
+    all.sort_by(|a, b| a.name().as_bytes().cmp(b.name().as_bytes()));
+    Ok(all)
 }
 
 /// The storage the file gave `plan`'s dataset, as the writer takes it.

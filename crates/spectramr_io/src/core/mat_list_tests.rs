@@ -1,6 +1,18 @@
 use super::*;
 use crate::core::mat::tests::{compressed, elem, file, matrix, write};
 
+/// MATLAB does not pad a `miCOMPRESSED` element, so the next element follows its last byte.
+fn unpadded(mut c: Vec<u8>, big: bool) -> Vec<u8> {
+    let w: [u8; 4] = c[4..8].try_into().unwrap();
+    let n = if big {
+        u32::from_be_bytes(w)
+    } else {
+        u32::from_le_bytes(w)
+    } as usize;
+    c.truncate(8 + n);
+    c
+}
+
 fn f64s(n: usize) -> Vec<u8> {
     (0..n).flat_map(|i| (i as f64).to_le_bytes()).collect()
 }
@@ -24,8 +36,11 @@ fn v5_variables_are_listed_in_file_order_with_scipys_class_names() {
             &[
                 matrix(6, false, &[2, 3], "x", &[elem(9, &f64s(6), big)], big),
                 matrix(9, false, &[2, 3], "u", std::slice::from_ref(&d), big),
-                compressed(
-                    &matrix(12, false, &[1, 1], "z", &[elem(5, &[0; 4], big)], big),
+                unpadded(
+                    compressed(
+                        &matrix(12, false, &[1, 1], "z", &[elem(5, &[0; 4], big)], big),
+                        big,
+                    ),
                     big,
                 ),
             ],
