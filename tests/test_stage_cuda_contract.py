@@ -161,11 +161,16 @@ HOST_FIELDS = {
 }  # fmt: skip
 
 
+# Entries a case hands the host as label maps rather than scalar images.
+LABELS = {"_ResampleToReferenceTransform": {"seg"}}
+
+
 def _subject(entries, arrays, k, name):
-    fields = {
-        key: v[k].clone() if key in arrays else T.ScalarImage(tensor=v[k].clone())
-        for key, v in entries.items()
-    }
+    def image(key, v):
+        kind = T.LabelMap if key in LABELS.get(name, ()) else T.ScalarImage
+        return kind(tensor=v[k].clone())
+
+    fields = {key: v[k].clone() if key in arrays else image(key, v) for key, v in entries.items()}
     return T.Subject(**fields, **HOST_FIELDS.get(name, {}), file_id=IDS[k])
 
 
