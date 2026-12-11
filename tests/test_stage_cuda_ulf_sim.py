@@ -8,6 +8,8 @@ runs on the device and raises the host's units text, byte for byte.
 
 from __future__ import annotations
 
+import contextlib
+
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
@@ -84,3 +86,11 @@ def test_ulf_units_check_raises_the_host_text():
     with pytest.raises(ValueError) as dev:
         res.check()
     assert str(dev.value) == str(host.value)
+    # The deferred check formats the same text from the status record's aux and the item options.
+    for _ in range(4):
+        with contextlib.suppress(ValueError):
+            gpu.check()
+    gpu_stage.stage(NAME, batch | {"file_id": ["q0", "q1"]}, stage._plane_options())
+    with pytest.raises(ValueError) as deferred:
+        gpu.check()
+    assert str(deferred.value) == str(host.value)

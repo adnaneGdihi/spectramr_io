@@ -5,6 +5,7 @@
 //! or residual. A singular solve, where the host raises, writes status code 1 for its item
 //! ([`super::reasons`]). Workspace: lobes, axes and `Psi^-1`, the maps, then each op's planes.
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::degrade::kart::{Opts, u};
 use crate::backend::cuda::degrade::levels::{Levels, signal_levels};
 use crate::backend::cuda::degrade::noise::normal;
@@ -42,13 +43,13 @@ struct Maps {
     psi: u64,
 }
 
-pub(super) fn gf_extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn gf_extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     let [b, c, h, w] = call.shape;
     let [t, m] = common(call.shape);
     Ok(t + m + up(4 * b * h * w) + Levels::new(0, b, b * c).bytes)
 }
 
-pub(super) fn pi_extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn pi_extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     let [b, c, h, w] = call.shape;
     let [t, m] = common(call.shape);
     Ok(t + m + up(64 * b * c) + up(4 * b * c * h * w) + up(4 * b * c) + up(8 * b * h * w))

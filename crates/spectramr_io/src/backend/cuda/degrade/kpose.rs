@@ -3,6 +3,7 @@
 //! plan's shift runs on the gathered k-space ([`kplan::on_fft`]), then one inverse transform. A
 //! pose costs one 2-D transform (the host's finite path takes the phase-encode axis alone).
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::degrade::kart::{Opts, u};
 use crate::backend::cuda::degrade::{Call, Dev, Outcome, kplan};
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
@@ -15,7 +16,7 @@ use crate::degrade::{Ctx, regional, respiratory, warp};
 use crate::kernels::math::axis::linspace_f32;
 
 /// The ping region a pose is rendered into (`B C H W` complex).
-pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(8 * call.shape.iter().product::<usize>())
 }
 

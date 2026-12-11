@@ -86,24 +86,24 @@ fn gpu_stage_ops() -> Vec<&'static str> {
     cuda::names()
 }
 
-/// The host's text for status `code` of item `file_id`.
+/// The host's text for status `code` of item `file_id`, from the item's aux slots and options
+/// (the dict the launch took for that item).
 #[pyfunction]
-#[pyo3(signature = (name, code, file_id, aux=(0.0, 0.0), options=None))]
+#[pyo3(signature = (name, code, file_id, aux=(0.0, 0.0), item=None))]
 fn gpu_stage_message(
     name: &str,
     code: i32,
     file_id: &str,
     aux: (f64, f64),
-    options: Option<Bound<'_, PyDict>>,
+    item: Option<Bound<'_, PyDict>>,
 ) -> PyResult<String> {
-    let aux = [aux.0, aux.1];
-    Ok(match options {
-        Some(d) => {
-            let (items, _) = split(name, &[d])?;
-            device::message_for(name, code, aux, file_id, &items[0])
-        }
-        None => device::message(name, code, aux, file_id),
-    })
+    let (items, _) = split(name, item.as_slice())?;
+    let m = device::MsgCtx {
+        aux: [aux.0, aux.1],
+        file_id,
+        item: items.first().map_or(&[], Vec::as_slice),
+    };
+    Ok(device::message(name, code, &m))
 }
 
 /// The status codes stage `name` writes, with their reasons.

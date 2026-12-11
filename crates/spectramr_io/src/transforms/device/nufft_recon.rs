@@ -25,7 +25,8 @@ pub const PER: usize = 12;
 
 pub const REASONS: super::Reasons = &[];
 
-pub fn message(code: i32, _aux: [f64; 2], file_id: &str) -> String {
+pub fn message(code: i32, m: &super::MsgCtx) -> String {
+    let file_id = m.file_id;
     format!("{file_id}: {NAME} status {code}")
 }
 

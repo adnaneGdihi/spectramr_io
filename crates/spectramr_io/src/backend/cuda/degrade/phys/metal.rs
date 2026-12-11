@@ -8,6 +8,7 @@
 //! Extra workspace per sample: the axes `4 (1 + H + W)`, nine `H W` float tables, the row lists
 //! `4 H (W + 1) + 16 H W`.
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::{Error, Result};
 use crate::degrade::metal::{MetalArtifact, metal_setup, sample_axes};
@@ -45,7 +46,7 @@ fn regions([b, _, h, w]: [usize; 4]) -> Regions {
     }
 }
 
-pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(regions(call.shape).bytes)
 }
 

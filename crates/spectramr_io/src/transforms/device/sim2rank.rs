@@ -35,7 +35,8 @@ pub const REASONS: super::Reasons = &[
     ),
 ];
 
-pub fn message(code: i32, _aux: [f64; 2], file_id: &str) -> String {
+pub fn message(code: i32, m: &super::MsgCtx) -> String {
+    let file_id = m.file_id;
     match code {
         NEGATIVE => format!(
             "{file_id}: sim2rank_degradation: input has negative values, so it is not a magnitude \

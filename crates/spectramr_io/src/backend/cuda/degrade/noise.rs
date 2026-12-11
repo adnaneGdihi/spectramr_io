@@ -3,6 +3,7 @@
 //! library's `gaussian_noise` / `rician_noise`, which run in the input's own dtype. The draw
 //! layouts are the host's `Src` counters; the statistics are fixed-order float64 partials.
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::degrade::kplan::native_only;
 use crate::backend::cuda::degrade::{BLOCK, Call, Dev, Outcome, RBLK};
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
@@ -104,7 +105,7 @@ pub(super) fn cg_with(
 }
 
 /// The group means (float64) of the core sigma, past the shared layout.
-pub(super) fn core_extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn core_extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(8 * call.shape[0])
 }
 

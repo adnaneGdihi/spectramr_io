@@ -11,7 +11,6 @@
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
-use super::super::super::core::meta::Meta;
 use super::super::super::degrade::{Ernst, tone_table, tone_weight};
 use super::super::super::sample::pyrepr;
 use super::super::project::qmap_ulf::{CLASS, NAME, QmapUlf, T_READ, T1_MS};
@@ -27,16 +26,11 @@ pub const REASONS: super::Reasons = &[(
     "expects the T1 map in milliseconds; its median (aux 0) is outside [20.0, 20000.0]",
 )];
 
-/// The text without the item's options: the T1 key is unknown here, the median is in `aux[0]`.
-pub fn message(code: i32, aux: [f64; 2], file_id: &str) -> String {
-    units(code, aux, file_id, "t1_map")
-}
-
 /// The host's text, byte for byte: the item's `t1_map` key and the median from `aux[0]`.
-pub fn detail(code: i32, aux: [f64; 2], file_id: &str, opts: &[(String, Meta)]) -> String {
-    match build::<QmapUlf>(opts.to_vec()) {
-        Ok(st) => units(code, aux, file_id, &st.maps[1]),
-        Err(_) => message(code, aux, file_id),
+pub fn message(code: i32, m: &super::MsgCtx) -> String {
+    match build::<QmapUlf>(m.item.to_vec()) {
+        Ok(st) => units(code, m.aux, m.file_id, &st.maps[1]),
+        Err(_) => units(code, m.aux, m.file_id, "t1_map"),
     }
 }
 

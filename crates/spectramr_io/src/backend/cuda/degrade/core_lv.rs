@@ -6,6 +6,7 @@
 //! against the host's, both rounded once; the blur taps are bitwise the host's `correlate1d`.
 //! Workspace: the extra region (`*_extra`), nothing else; no host sync.
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::degrade::{BLOCK, Dev};
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::{Error, Result};
@@ -55,7 +56,7 @@ pub(super) fn bias_field(dev: &Dev, ctx: &Ctx, _: Opts, real: bool, io: (u64, u6
     dev.run("cl_bias", n, &mut args)
 }
 
-pub(super) fn bias_field_extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn bias_field_extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(4 * (call.shape[2] + call.shape[3]))
 }
 
@@ -88,7 +89,7 @@ pub(super) fn contrast(dev: &Dev, ctx: &Ctx, _: Opts, real: bool, io: (u64, u64)
     dev.run("cl_contrast", n, &mut a)
 }
 
-pub(super) fn contrast_extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn contrast_extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(16 * RBLK * call.shape[0] + 8 * call.shape[0])
 }
 
@@ -135,7 +136,7 @@ pub(super) fn gaussian_blur(
     Ok(())
 }
 
-pub(super) fn gaussian_blur_extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn gaussian_blur_extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     let [b, c, h, w] = call.shape;
     let r = weights(4.0 * call.theta + 1e-3).0;
     Ok((8 * (r + 1)).next_multiple_of(256) + 8 * b * c * h * w)

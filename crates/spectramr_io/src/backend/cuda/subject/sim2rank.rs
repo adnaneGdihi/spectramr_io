@@ -9,6 +9,7 @@ use crate::backend::cuda::degrade as deg;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
 use crate::core::error::Result;
+use crate::degrade::inputs::InputShapes;
 use crate::degrade::{Call as DegCall, Pool, pooled};
 use crate::transforms::device::sim2rank::{OP_BASE, inputs, stage};
 use crate::transforms::device::{Call, Plan, input};
@@ -51,7 +52,12 @@ fn regions(p: &Plan, call: &Call, ord: i32) -> Result<(usize, usize)> {
     let n: usize = b * shape.iter().product::<usize>();
     let mut ws = 0;
     for k in 0..b {
-        let lay = deg::workspace(&item_call(&st, p, k, shape)?, real, ord, &st.options)?;
+        let shapes = InputShapes::from(&inputs(call, &st, k)?);
+        let wc = deg::WsCtx {
+            ordinal: ord,
+            inputs: &shapes,
+        };
+        let lay = deg::workspace(&item_call(&st, p, k, shape)?, real, &wc, &st.options)?;
         ws = ws.max(lay.bytes);
     }
     Ok((aligned(n * if real { 4 } else { 8 }), ws))

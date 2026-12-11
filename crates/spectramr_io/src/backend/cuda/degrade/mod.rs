@@ -49,7 +49,15 @@ use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::backend::cuda::status;
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
+use crate::degrade::inputs::InputShapes;
 use crate::degrade::{Call, Draws, Inputs, Source, context};
+
+/// What an op's workspace size may depend on besides the call and its options: the device, and
+/// the shapes (never the values) of the call's inputs.
+pub struct WsCtx<'a> {
+    pub ordinal: i32,
+    pub inputs: &'a InputShapes,
+}
 
 /// Partial sums per sample of `st_sumsq` (its `RBLK`).
 pub(super) const RBLK: usize = 256;
@@ -125,12 +133,13 @@ fn lifts(real: bool, body: Body) -> bool {
     real && matches!(body, Body::Complex(_) | Body::Twin(_))
 }
 
-/// The workspace bytes of `call` with `opts` on `real` (float32) input on device `ordinal`.
-pub fn workspace(call: &Call, real: bool, ordinal: i32, opts: &[(String, Meta)]) -> Result<Layout> {
+/// The workspace bytes of `call` with `opts` on `real` (float32) input, on `ws`'s device with
+/// `ws`'s input shapes.
+pub fn workspace(call: &Call, real: bool, ws: &WsCtx, opts: &[(String, Meta)]) -> Result<Layout> {
     let (body, extra) = lookup(call.source, call.name)?;
-    let l = Launch::new(&MODULE, ordinal, 0)?;
-    let e = extra(call, opts, &l, ordinal)?;
-    layout(&l, ordinal, call.shape, lifts(real, body), e)
+    let l = Launch::new(&MODULE, ws.ordinal, 0)?;
+    let e = extra(call, opts, &l, ws)?;
+    layout(&l, ws.ordinal, call.shape, lifts(real, body), e)
 }
 
 fn check_shape(shape: [usize; 4]) -> Result<()> {
@@ -167,7 +176,12 @@ pub fn apply(
     let draws = Draws::default();
     let (_, ctx) = context(call, opts, &draws, inputs)?;
     let l = Launch::new(&MODULE, ordinal, stream)?;
-    let e = extra(call, opts, &l, ordinal)?;
+    let shapes = InputShapes::from(inputs);
+    let ws = WsCtx {
+        ordinal,
+        inputs: &shapes,
+    };
+    let e = extra(call, opts, &l, &ws)?;
     let lay = layout(&l, ordinal, call.shape, lifts(real, body), e)?;
     if buffers.workspace.1 < lay.bytes {
         return Err(Error::Value(format!(
@@ -197,7 +211,7 @@ pub fn apply(
     run(&dev, &ctx, call, body, real, opts, &buffers)?;
     status::fold(
         (ordinal, stream),
-        buffers.status,
+        (buffers.status, 0),
         call.shape[0],
         buffers.record,
     )

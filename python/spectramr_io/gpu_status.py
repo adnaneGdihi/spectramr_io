@@ -3,13 +3,15 @@
 A host stage raises on some data (an empty slice, a constant item, an ACS band filling the line
 budget). On the device that would wait for the GPU, so a stage writes one ``int32`` code per item
 (0: the host would have passed) and one kernel of the Subject launcher folds the first failure
-into the device's status record ``[failed, op, item, code, call]`` on the current stream: no sync.
+into the device's status record ``[failed, op, item, code, call, pad, aux]`` (int32 x 10, the
+item's two float64 aux slots at byte 24) on the current stream: no sync.
 :func:`landed` then starts an async copy of the record into pinned host memory and records an event.
 
 :func:`check` raises ``ValueError`` naming the op, the item (its ``file_id`` when the call gave
-one) and the reason. ``check(block=False)`` reads the pinned copy only once its event has
+one) in the text the blocking ``DeviceBatch.check()`` gives: the stage's message, formatted from
+the record's aux and the item's options kept by :func:`reserve`. ``check(block=False)`` reads the pinned copy only once its event has
 completed (``event.query()``), so a loop that already waits on a copy event (a prefetcher) checks
-for free; ``check()`` waits for the event, a D2H of 20 bytes. A raised record is cleared.
+for free; ``check()`` waits for the event, a D2H of 40 bytes. A raised record is cleared.
 """
 
 from __future__ import annotations
@@ -20,7 +22,8 @@ from typing import Any
 from spectramr_io import _native
 
 _OPS: list[str] = []  # op id - 1 -> stage name
-_CALLS: OrderedDict[int, tuple[str, ...]] = OrderedDict()  # call id -> item ids (last 256)
+# call id -> (item ids, item option dicts), host memory only (last 256)
+_CALLS: OrderedDict[int, tuple[tuple[str, ...], tuple[dict, ...]]] = OrderedDict()
 _BUF: dict[Any, tuple[Any, Any, Any]] = {}  # device -> (record, pinned copy, event)
 _NEXT = [1]
 
@@ -29,8 +32,8 @@ def _buffer(device: Any) -> tuple[Any, Any, Any]:
     import torch
 
     if device not in _BUF:
-        rec = torch.zeros(5, dtype=torch.int32, device=device)
-        host = torch.zeros(5, dtype=torch.int32, pin_memory=True)
+        rec = torch.zeros(10, dtype=torch.int32, device=device)
+        host = torch.zeros(10, dtype=torch.int32, pin_memory=True)
         _BUF[device] = (rec, host, torch.cuda.Event())
     return _BUF[device]
 
@@ -67,7 +70,9 @@ def forget(call: int, device: Any) -> None:
         event.record(torch.cuda.current_stream(device))
 
 
-def reserve(name: str, ids: tuple[str, ...], device: Any) -> tuple[int, int, int]:
+def reserve(
+    name: str, ids: tuple[str, ...], device: Any, items: tuple[dict, ...] = ()
+) -> tuple[int, int, int]:
     """``(record pointer, op id, call id)`` for one stage call on ``device``.
 
     The Subject launcher folds the call's status into the record with one kernel; then
@@ -77,7 +82,7 @@ def reserve(name: str, ids: tuple[str, ...], device: Any) -> tuple[int, int, int
         _OPS.append(name)
     call = _NEXT[0]
     _NEXT[0] += 1
-    _CALLS[call] = tuple(ids)
+    _CALLS[call] = (tuple(ids), tuple(items))
     while len(_CALLS) > 256:
         _CALLS.popitem(last=False)
     return _buffer(device)[0].data_ptr(), _OPS.index(name) + 1, call
@@ -94,6 +99,8 @@ def landed(device: Any) -> None:
 
 def check(device: Any = None, *, block: bool = True) -> None:
     """Raise the first recorded failure on ``device`` (every device when ``None``)."""
+    import torch
+
     for dev, (rec, host, event) in list(_BUF.items()):
         if device is not None and dev != device:
             continue
@@ -101,13 +108,16 @@ def check(device: Any = None, *, block: bool = True) -> None:
             event.synchronize()
         elif not event.query():
             continue
-        failed, op, item, code, call = (int(v) for v in host.tolist())
+        failed, op, item, code, call = (int(v) for v in host[:5].tolist())
         if not failed:
             continue
+        aux = tuple(host[6:10].view(torch.float64).tolist())
         rec.zero_()
         host.zero_()
         name = _OPS[op - 1]
-        ids = _CALLS.get(call, ())
+        ids, items = _CALLS.get(call, ((), ()))
         who = ids[item] if item < len(ids) else f"item {item}"
-        why = reason(name, code)
-        raise ValueError(f"{name}: {who} (batch item {item}): {why}")
+        if "/" not in name:  # a Subject stage: the text DeviceBatch.check() raises
+            opts = items[item] if item < len(items) else None
+            raise ValueError(_native.gpu_stage_message(name, code, who, aux, opts))
+        raise ValueError(f"{name}: {who} (batch item {item}): {reason(name, code)}")

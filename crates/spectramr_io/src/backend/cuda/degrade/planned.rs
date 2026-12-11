@@ -3,10 +3,12 @@
 //! (`twin_plan::planned`), run by the device chain (`twin::scheduled`). The `DigitalTwinDegradation`
 //! stage calls it once per item, each at its own master seed.
 
+use super::WsCtx;
 use super::module::MODULE;
 use super::{Buffers, Dev, Layout, Outcome, check_shape, layout, twin};
 use crate::backend::cuda::runtime::rt::Launch;
 use crate::core::error::Result;
+use crate::degrade::inputs::InputShapes;
 use crate::degrade::twin_plan::{TwinPlan, planned};
 use crate::degrade::{Call, Draws, Inputs, Pool, Source};
 
@@ -26,7 +28,12 @@ fn call(shape: [usize; 4], master: i128) -> Call<'static> {
 /// The workspace of one planned twin call of `shape` on `ordinal`.
 pub fn twin_plan_workspace(shape: [usize; 4], ordinal: i32) -> Result<Layout> {
     let l = Launch::new(&MODULE, ordinal, 0)?;
-    let e = twin::extra(&call(shape, 0), &[], &l, ordinal)?;
+    let shapes = InputShapes::default();
+    let ws = WsCtx {
+        ordinal,
+        inputs: &shapes,
+    };
+    let e = twin::extra(&call(shape, 0), &[], &l, &ws)?;
     layout(&l, ordinal, shape, false, e)
 }
 
@@ -42,7 +49,12 @@ pub fn apply_twin_plan(
     let (draws, inputs) = (Draws::default(), Inputs::default());
     let (lv, sched, ctx) = planned(shape, plan, Some(master), 1, &draws, &inputs)?;
     let l = Launch::new(&MODULE, ordinal, stream)?;
-    let e = twin::extra(&call(shape, master), &[], &l, ordinal)?;
+    let shapes = InputShapes::from(&inputs);
+    let ws = WsCtx {
+        ordinal,
+        inputs: &shapes,
+    };
+    let e = twin::extra(&call(shape, master), &[], &l, &ws)?;
     let lay = layout(&l, ordinal, shape, false, e)?;
     if buffers.workspace.1 < lay.bytes {
         return Err(crate::core::error::Error::Value(format!(

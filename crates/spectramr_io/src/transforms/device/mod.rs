@@ -113,8 +113,16 @@ macro_rules! row {
         ($name, $m::describe, $m::REASONS, $m::message)
     };
 }
-/// The host's text for a status code, from the code and the item's two aux slots.
-type Message = fn(i32, [f64; 2], &str) -> String;
+/// What a status message may read besides its code: the failing item's two aux slots (written
+/// by the kernel beside the code), its `file_id` and its options.
+pub struct MsgCtx<'a> {
+    pub aux: [f64; 2],
+    pub file_id: &'a str,
+    pub item: &'a [(String, Meta)],
+}
+
+/// The host's text for a status code of one item.
+type Message = fn(i32, &MsgCtx) -> String;
 /// A stage's status codes and what each means (code 0 is "the host would have passed").
 /// Status codes `lo..=hi` and the reason each range stands for (`lo == hi` for one code).
 pub type Reasons = &'static [(i32, i32, &'static str)];
@@ -222,30 +230,10 @@ pub fn reason(name: &str, code: i32) -> Result<&'static str> {
 }
 
 /// The host's text for status `code` of item `file_id` under stage `name`.
-pub fn message(name: &str, code: i32, aux: [f64; 2], file_id: &str) -> String {
+pub fn message(name: &str, code: i32, m: &MsgCtx) -> String {
     match SUBJECT.iter().find(|s| s.0 == name) {
-        Some(s) => (s.3)(code, aux, file_id),
+        Some(s) => (s.3)(code, m),
         None => format!("{name}: status {code}"),
-    }
-}
-
-/// A stage's text that needs the failing item's own options (a key name the host prints).
-type Detail = fn(i32, [f64; 2], &str, &[(String, Meta)]) -> String;
-
-/// The stages whose status text reads the item's options. Lanes append at the end.
-const DETAILED: [(&str, Detail); 1] = [("SimulateULFFromQMaps", qmap_ulf::detail)];
-
-/// [`message`] with the failing item's options, for the stages in [`DETAILED`].
-pub fn message_for(
-    name: &str,
-    code: i32,
-    aux: [f64; 2],
-    file_id: &str,
-    opts: &[(String, Meta)],
-) -> String {
-    match DETAILED.iter().find(|d| d.0 == name) {
-        Some(d) => (d.1)(code, aux, file_id, opts),
-        None => message(name, code, aux, file_id),
     }
 }
 

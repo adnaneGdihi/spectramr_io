@@ -5,7 +5,7 @@
 use super::super::core::error::Error;
 use super::super::degrade::{Call, Pool, Source};
 use super::degrade::opts_of;
-use super::degrade_inputs::inputs_of;
+use super::degrade_inputs::{input_shapes_of, inputs_of};
 use super::plane::err;
 use crate::backend::cuda::degrade::{self as cuda, Buffers, rigid};
 use crate::backend::cuda::runtime::{cublas, libs, staging};
@@ -128,9 +128,10 @@ fn gpu_degrade_ops() -> Vec<(&'static str, &'static str)> {
 }
 
 /// Workspace bytes of `(source, axis)` on a `shape` batch of `dtype` on `device`; an op whose
-/// region depends on the call (`offres_blur_noncartesian`) reads `theta` and `options`.
+/// region depends on the call reads `theta`, `options` and the shapes of `inputs` (never their
+/// values).
 #[pyfunction]
-#[pyo3(signature = (source, axis, shape, dtype, device, theta=0.0, master_seed=None, options=None, pool=None, chain=None))]
+#[pyo3(signature = (source, axis, shape, dtype, device, theta=0.0, master_seed=None, options=None, pool=None, chain=None, inputs=None))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_degrade_workspace(
     source: &str,
@@ -143,6 +144,7 @@ fn gpu_degrade_workspace(
     options: Option<&Bound<'_, PyDict>>,
     pool: Option<&str>,
     chain: Option<Vec<String>>,
+    inputs: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<usize> {
     let chain = chain.unwrap_or_default();
     let chain: Vec<&str> = chain.iter().map(String::as_str).collect();
@@ -157,7 +159,12 @@ fn gpu_degrade_workspace(
     )?;
     let real = real_of(dtype)?;
     let opts = opts_of(options)?;
-    cuda::workspace(&c, real, device, &opts)
+    let shapes = input_shapes_of(inputs)?;
+    let ws = cuda::WsCtx {
+        ordinal: device,
+        inputs: &shapes,
+    };
+    cuda::workspace(&c, real, &ws, &opts)
         .map(|l| l.bytes)
         .map_err(err)
 }

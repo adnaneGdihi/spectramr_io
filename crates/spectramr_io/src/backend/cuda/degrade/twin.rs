@@ -4,6 +4,7 @@
 //! ping buffer, so a stage never reads what it writes; a stage that leaves its input unchanged
 //! does not swap. A field stage runs its op's device body (`phys::fields`).
 
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::degrade::kart::Opts;
 use crate::backend::cuda::degrade::{Call, Dev, Outcome, kplan, krf, noise, ops, phys, rigid};
 use crate::backend::cuda::runtime::rt::Launch;
@@ -14,10 +15,10 @@ use crate::degrade::twin_steps::{PLANNED, Step, step};
 use crate::degrade::{Ctx, op, twin, twin_kwargs};
 
 /// The ops' own regions (the largest any stage takes), then the ping buffer (`B C H W` complex).
-pub(super) fn extra(call: &Call, opts: Opts, l: &Launch, ord: i32) -> Result<usize> {
+pub(super) fn extra(call: &Call, opts: Opts, l: &Launch, ws: &WsCtx) -> Result<usize> {
     let [b, c, h, _] = call.shape;
-    let ops = rigid::rigid_extra(call, opts, l, ord)?
-        .max(phys::fields::extra(call, l, ord)?)
+    let ops = rigid::rigid_extra(call, opts, l, ws)?
+        .max(phys::fields::extra(call, l, ws)?)
         .max(8 * b * c * h)
         .max(4 * b);
     Ok(ops.div_ceil(256) * 256 + 8 * call.shape.iter().product::<usize>())

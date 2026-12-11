@@ -5,6 +5,7 @@ use super::{
     Dev, Outcome, core_lv, cs, fold, kart, kline, knoise, kplan, kpose, krf, noise, offres, ops,
     phys, rigid, sense, twin,
 };
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::runtime::rt::Launch;
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
@@ -26,9 +27,9 @@ pub(super) enum Body {
     Twin(Chain),
 }
 /// The workspace bytes an op needs past the shared [`Layout`] (its `extra` region).
-pub(super) type Extra = fn(&Call, &[(String, Meta)], &Launch, i32) -> Result<usize>;
+pub(super) type Extra = fn(&Call, &[(String, Meta)], &Launch, &WsCtx) -> Result<usize>;
 
-pub(super) fn no_extra(_: &Call, _: &[(String, Meta)], _: &Launch, _: i32) -> Result<usize> {
+pub(super) fn no_extra(_: &Call, _: &[(String, Meta)], _: &Launch, _: &WsCtx) -> Result<usize> {
     Ok(0)
 }
 
