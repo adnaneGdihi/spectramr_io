@@ -69,6 +69,9 @@ pub struct Plan {
     /// Non-tensor entries the stage adds, one value per item: they stay host-side on the
     /// device batch as the B-long list the host collate gives (`file_id`'s form).
     pub host: Vec<(String, Vec<Meta>)>,
+    /// Entries the stage consumes (private stamps and stacks the host stage removes): the device
+    /// batch drops them, so its keys are the host-collated batch's.
+    pub drops: Vec<String>,
 }
 
 type Describe = fn(&Call) -> Result<Plan>;

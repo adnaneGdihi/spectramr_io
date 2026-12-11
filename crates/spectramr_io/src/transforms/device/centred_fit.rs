@@ -64,6 +64,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     shape.extend(&dst);
     Ok(Plan {
         host: Vec::new(),
+        drops: Vec::new(),
         reads: vec![f.key.clone()],
         outputs: vec![Output {
             key: f.key.clone(),
