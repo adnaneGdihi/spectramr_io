@@ -36,7 +36,13 @@ def _buffer(device: Any) -> tuple[Any, Any, Any]:
 
 
 def reasons(name: str) -> dict[int, str]:
-    """Stage ``name``'s status codes and their reasons (its op description's)."""
+    """Op ``name``'s status codes and their reasons: a Subject stage, or ``"<source>/<axis>"``
+    for a degrade op (from the degrade table, ``gpu_degrade_reasons``)."""
+    if "/" in name:
+        source, axis = name.split("/", 1)
+        if not hasattr(_native, "gpu_degrade_reasons"):
+            raise NotImplementedError(f"{name}: this build has no degrade status reasons")
+        return dict(_native.gpu_degrade_reasons(source, axis))
     return dict(_native.gpu_stage_reasons(name))
 
 
