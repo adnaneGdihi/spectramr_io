@@ -23,7 +23,7 @@ use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::elementwise::{
     magnitude_threads, map_chunks, mul_field_threads, try_for_chunks,
 };
-use super::super::kernels::select::peak_abs;
+use super::super::kernels::select::min_max_by_threads;
 use super::kspace::fft2c;
 use super::op_read::retired_repr;
 use super::{C32, Ctx, DataMut};
@@ -269,9 +269,8 @@ fn field_contrast(o: &FieldContrast, ctx: &Ctx, out: DataMut) -> Result<()> {
     }
 }
 
-/// `x` times the ratio (`(B, C', H, W)`, `C'` 1 or C), then each sample scaled so its `Σ |y|` over
-/// `x`'s support (`|x| > 0.1 max |x|`) equals `Σ |x|` there. `mags` fills `|v|` (one SIMD pass, the
-/// per-element `abs`'s values); the sums are [`masked_sum`]'s, so any thread count agrees.
+/// `x` times the ratio (`(B, C', H, W)`, `C'` 1 or C), each sample then scaled so `Σ |y|` over `x`'s
+/// support (`|x| > 0.1 max |x|`) equals `Σ |x|`; `mags` fills `|v|`, the sums are [`masked_sum`]'s.
 fn rescale<T: Elem>(
     ctx: &Ctx,
     buf: &mut [T],
@@ -285,11 +284,12 @@ fn rescale<T: Elem>(
     mags(buf, &mut mag)?;
     let mut sum_x = Vec::new();
     for (a, m) in mag.chunks(per).zip(support.chunks_mut(per)) {
-        let cut = 0.1f32 * peak_abs(a, |v| v, 0.0);
+        let peak = min_max_by_threads(a, t, |v: f32| v.abs()).map_or(0.0, |(_, hi)| hi.abs());
+        let cut = 0.1f32 * peak;
         map_chunks(a, m, t, |a, m| {
             m.iter_mut()
                 .zip(a)
-                .for_each(|(m, &a)| *m = u8::from(a > cut));
+                .for_each(|(m, &a)| *m = u8::from(a > cut))
         })?;
         sum_x.push(masked_sum(a, m, t)? as f32);
     }
