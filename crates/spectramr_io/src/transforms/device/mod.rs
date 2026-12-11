@@ -26,6 +26,7 @@ pub mod layout;
 pub mod mrf_spiral;
 pub mod noise_gate;
 pub mod non_cartesian;
+pub mod qmap_ulf;
 pub mod rep;
 pub mod resolution;
 pub mod sim2rank;
@@ -114,7 +115,7 @@ pub type Reasons = &'static [(i32, &'static str)];
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
 /// description computes on the host from the inputs' shapes, dtypes and options (never from data).
-const SUBJECT: [(&str, Describe, Reasons, Message); 27] = [
+const SUBJECT: [(&str, Describe, Reasons, Message); 28] = [
     (
         "AcquiredMeasurement",
         acquired::describe,
@@ -152,6 +153,7 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 27] = [
     row!("ResolutionDegradation", resolution),
     row!("RandomB0Distortion", b0_distortion),
     row!("HardwareUnwarp", hardware_unwarp),
+    row!("SimulateULFFromQMaps", qmap_ulf),
 ];
 
 /// The multi-output stage names that have a description.

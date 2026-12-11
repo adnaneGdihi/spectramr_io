@@ -278,21 +278,34 @@ pub fn add_tones(
     g: f32,
     tmp: &mut Vec<C32>,
 ) {
-    let two_pi = std::f64::consts::TAU as f32;
     // One row of sums, tone by tone: the same order of additions as a per-sample fold, vectorised.
     tmp.clear();
     tmp.resize(w, C32::new(0.0, 0.0));
     for ky in 0..h {
         tmp.fill(C32::new(0.0, 0.0));
         for t in 0..j {
-            let ph = r[ky * j + t] * two_pi + r[h * j + coil * j + t] * two_pi;
-            accumulate_tone(tmp, mul_real(cis(ph), a[t]), &tone[t * w..(t + 1) * w]);
+            let v = tone_weight(r, (h, j), coil, (ky, t), a);
+            accumulate_tone(tmp, v, &tone[t * w..(t + 1) * w]);
         }
         let row = &mut k[ky * w..(ky + 1) * w];
         for (z, &f) in row.iter_mut().zip(tmp.iter()) {
             add_scaled(z, f, None, g);
         }
     }
+}
+
+/// Row `ky`'s weight of tone `t` on coil `coil`: `a_t exp(2πi (r[ky J + t] + r[H J + coil J + t]))`
+/// (a device backend applies the same weights).
+pub fn tone_weight(
+    r: &[f32],
+    (h, j): (usize, usize),
+    coil: usize,
+    (ky, t): (usize, usize),
+    a: &[f32],
+) -> C32 {
+    let two_pi = std::f64::consts::TAU as f32;
+    let ph = r[ky * j + t] * two_pi + r[h * j + coil * j + t] * two_pi;
+    mul_real(cis(ph), a[t])
 }
 
 #[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]

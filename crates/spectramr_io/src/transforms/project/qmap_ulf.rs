@@ -37,10 +37,10 @@ use super::qmap_ulf_draws::{Noise, UlfDraws};
 use std::borrow::Cow;
 
 pub const NAME: &str = "simulate_ulf_from_qmaps";
-const CLASS: &str = "SimulateULFFromQMaps";
-const T1_MS: (f64, f64) = (20.0, 20_000.0);
+pub(crate) const CLASS: &str = "SimulateULFFromQMaps";
+pub(crate) const T1_MS: (f64, f64) = (20.0, 20_000.0);
 /// The operator's Cartesian readout duration (s) when no time vector is given.
-const T_READ: f32 = 0.03;
+pub(crate) const T_READ: f32 = 0.03;
 
 pub struct QmapUlf {
     pub b0_source: f64,

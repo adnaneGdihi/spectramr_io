@@ -12,7 +12,9 @@ static MODULE: Module = Module {
         include_str!("../runtime/hypot64.cu"),
         include_str!("sim.cu"),
         include_str!("sim_filter.cu"),
-        include_str!("sim_warp.cu")
+        include_str!("sim_warp.cu"),
+        include_str!("sim_ulf.cu"),
+        include_str!("../runtime/select.cu")
     ),
     kernels: &[
         "s2_canon4",
@@ -53,6 +55,17 @@ static MODULE: Module = Module {
         "hu_pull_c8",
         "hu_pull_f8",
         "hu_pull_c16",
+        "ulf_mxy_f4",
+        "ulf_mxy_f8",
+        "ulf_add",
+        "ulf_out",
+        "ulf_keys_f4",
+        "ulf_keys_f8",
+        "ulf_units",
+        "ulf_eye",
+        "q_init_count",
+        "q_hist",
+        "q_pick",
     ],
 };
 

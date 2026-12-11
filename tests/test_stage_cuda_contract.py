@@ -169,6 +169,10 @@ CASES = {
                                 {"input": _x((2, 9, 8, 3))}),
     "HardwareUnwarp": _real(lambda: _project().HardwareUnwarp(_unwarp_artifact()),
                             {"input": _x((2, 5, 4, 3))}),
+    "SimulateULFFromQMaps": _real(
+        lambda: _project().SimulateULFFromQMaps(run_seed=7),
+        {"pd": _x((1, 8, 6, 2)).abs(), "t1": _x((1, 8, 6, 2)).abs() * 100 + 500,
+         "t2": _x((1, 8, 6, 2)).abs() * 10 + 50}),
 }  # fmt: skip
 
 

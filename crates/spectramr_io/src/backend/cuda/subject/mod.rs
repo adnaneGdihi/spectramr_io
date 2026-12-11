@@ -27,6 +27,7 @@ mod sim2rank;
 mod slice_profile;
 mod truncation;
 mod twin;
+mod ulf;
 
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::backend::cuda::status;
@@ -201,7 +202,7 @@ type Bytes = fn(&Plan, &Call, &SizeCtx) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 27] = [
+const OPS: [(&str, Bytes, Run); 28] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -241,6 +242,7 @@ const OPS: [(&str, Bytes, Run); 27] = [
     ("ResolutionDegradation", resolution::bytes, resolution::run),
     ("RandomB0Distortion", b0::bytes, b0::run),
     ("HardwareUnwarp", hu::bytes, hu::run),
+    ("SimulateULFFromQMaps", ulf::bytes, ulf::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its
