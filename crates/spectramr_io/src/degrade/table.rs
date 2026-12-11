@@ -113,7 +113,7 @@ const REGISTRY: [(&str, Row); 70] = [
     ("t2star_blur", row!(complex!(windows::T2star), &[])), ("slice_pve", row!(complex!(windows::SlicePve), &[])), ("eddy", row!(complex!(phase::Eddy), &["randn"])),
     ("spike", row!(complex!(interference::SpikeNoise), &["rand"])),
     ("chemical_shift", row!(complex!(chemical::ChemicalShift), &[], inputs: &["fat_fraction_map"])), ("susceptibility", row!(complex!(dipole::Susceptibility), &["randn"])), ("coil_miscal", row!(complex!(fields::CoilMiscal), &["rand"])),
-    ("geometric_warp", row!(gather!(geowarp::GeometricWarp), &["rand"])), ("gradient_nonlinearity", row!(gather!(geowarp::GradientNonlinearity), &["randn"])), ("magic_angle", row!(complex!(magic::MagicAngle), &["rand"], inputs: &["foreground_mask"])),
+    ("geometric_warp", row!(gather!(geowarp::GeometricWarp), &["rand"])), ("gradient_nonlinearity", row!(gather!(geowarp::GradientNonlinearity), &["randn"])), ("magic_angle", row!(gather!(magic::MagicAngle), &["rand"], inputs: &["foreground_mask"])),
     ("concomitant_phase", row!(complex!(phase::Concomitant), &[])),
     ("partial_fourier", row!(complex!(lines::PartialFourier), &[])),
     ("iq_ghost", row!(complex!(phase::IqGhost), &["rand"])),

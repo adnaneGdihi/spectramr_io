@@ -15,23 +15,23 @@ pub(super) fn object_support(x: &[super::C32], shape: [usize; 4], floor: f32) ->
 
 /// [`object_support`] of the magnitudes `mag(i)` at flat index `i` (a real input's `|x|`).
 pub(super) fn object_support_by(
-    mag: impl Fn(usize) -> f32,
+    mag_at: impl Fn(usize) -> f32,
     [b, c, h, w]: [usize; 4],
     floor: f32,
 ) -> Vec<f32> {
     let n = h * w;
     let mut s = Vec::with_capacity(b * n);
     for at in (0..b).map(|i| i * c * n) {
-        let mut coils = vec![0f32; c];
-        let mag: Vec<f32> = (0..n)
-            .map(|p| {
-                coils
-                    .iter_mut()
-                    .enumerate()
-                    .for_each(|(k, v)| *v = mag(at + k * n + p));
-                peak_abs(&coils, |v| v, 0.0)
-            })
-            .collect();
+        // Coil-major, so each coil plane streams once; a NaN sticks as `peak_abs` keeps it.
+        let mut mag = vec![0f32; n];
+        for k in 0..c {
+            for (p, m) in mag.iter_mut().enumerate() {
+                let v = mag_at(at + k * n + p).abs();
+                if k == 0 || v.is_nan() || (!m.is_nan() && v > *m) {
+                    *m = v;
+                }
+            }
+        }
         let peak = peak_abs(&mag, |v| v, floor);
         let cut = FRACTION * peak;
         s.extend(mag.iter().map(|&m| f32::from(u8::from(m > cut))));
