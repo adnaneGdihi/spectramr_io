@@ -35,15 +35,25 @@ def _buffer(device: Any) -> tuple[Any, Any, Any]:
     return _BUF[device]
 
 
-def reasons(name: str) -> dict[int, str]:
-    """Op ``name``'s status codes and their reasons: a Subject stage, or ``"<source>/<axis>"``
-    for a degrade op (from the degrade table, ``gpu_degrade_reasons``)."""
+def reasons(name: str) -> list[tuple[int, int, str]]:
+    """Op ``name``'s status code ranges ``(lo, hi, reason)``: a Subject stage, or
+    ``"<source>/<axis>"`` for a degrade op (from the degrade table, ``gpu_degrade_reasons``)."""
     if "/" in name:
         source, axis = name.split("/", 1)
         if not hasattr(_native, "gpu_degrade_reasons"):
             raise NotImplementedError(f"{name}: this build has no degrade status reasons")
-        return dict(_native.gpu_degrade_reasons(source, axis))
-    return dict(_native.gpu_stage_reasons(name))
+        return [(c, c, why) for c, why in _native.gpu_degrade_reasons(source, axis)]
+    return list(_native.gpu_stage_reasons(name))
+
+
+def reason(name: str, code: int) -> str:
+    """The reason for status ``code`` of op ``name``; a code outside every range raises."""
+    if "/" not in name:
+        return _native.gpu_stage_reason(name, code)
+    for lo, hi, why in reasons(name):
+        if lo <= code <= hi:
+            return why
+    raise ValueError(f"{name}: status code {code} is in none of the op's reason ranges")
 
 
 def forget(call: int, device: Any) -> None:
@@ -99,5 +109,5 @@ def check(device: Any = None, *, block: bool = True) -> None:
         name = _OPS[op - 1]
         ids = _CALLS.get(call, ())
         who = ids[item] if item < len(ids) else f"item {item}"
-        why = reasons(name).get(code, f"status {code}")
+        why = reason(name, code)
         raise ValueError(f"{name}: {who} (batch item {item}): {why}")

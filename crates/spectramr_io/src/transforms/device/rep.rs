@@ -25,6 +25,7 @@ pub const ACS_FILLS: i32 = 1;
 
 pub const REASONS: super::Reasons = &[(
     ACS_FILLS,
+    ACS_FILLS,
     "the ACS lines fill a slice's line budget (lower center_fraction)",
 )];
 
@@ -182,7 +183,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     })
 }
 
-pub fn message(code: i32, file_id: &str) -> String {
+pub fn message(code: i32, _aux: [f64; 2], file_id: &str) -> String {
     match code {
         ACS_FILLS => format!(
             "{file_id}: complementary_rep_masking: the ACS lines fill the line budget of a \

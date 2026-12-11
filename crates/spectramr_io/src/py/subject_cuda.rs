@@ -88,14 +88,21 @@ fn gpu_stage_ops() -> Vec<&'static str> {
 
 /// The host's text for status `code` of item `file_id`.
 #[pyfunction]
-fn gpu_stage_message(name: &str, code: i32, file_id: &str) -> String {
-    device::message(name, code, file_id)
+#[pyo3(signature = (name, code, file_id, aux=(0.0, 0.0)))]
+fn gpu_stage_message(name: &str, code: i32, file_id: &str, aux: (f64, f64)) -> String {
+    device::message(name, code, [aux.0, aux.1], file_id)
 }
 
 /// The status codes stage `name` writes, with their reasons.
 #[pyfunction]
-fn gpu_stage_reasons(name: &str) -> Vec<(i32, &'static str)> {
+fn gpu_stage_reasons(name: &str) -> Vec<(i32, i32, &'static str)> {
     device::reasons(name).to_vec()
+}
+
+/// The reason for status `code` of stage `name`; a code outside every range raises.
+#[pyfunction]
+fn gpu_stage_reason(name: &str, code: i32) -> PyResult<&'static str> {
+    device::reason(name, code).map_err(err)
 }
 
 /// `(reads, outputs, status, workspace bytes, host entries, drops)` of stage `name` on a batch
@@ -199,6 +206,7 @@ fn gpu_stage_apply(
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gpu_stage_ops, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stage_message, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_stage_reason, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stage_reasons, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stage_plan, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stage_apply, m)?)
