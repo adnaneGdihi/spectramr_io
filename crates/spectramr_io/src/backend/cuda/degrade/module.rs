@@ -39,6 +39,7 @@ pub(super) static MODULE: Module = Module {
         "of_impulse",
         "of_pad",
         "of_accum",
+        "of_spread",
         "of_crop_add",
         "cs_keys",
         "q_init",

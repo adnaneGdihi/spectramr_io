@@ -86,7 +86,8 @@ __device__ float2 of_interp(const float2* g, unsigned s, unsigned k0, unsigned k
 }
 
 // acc += k w over the n segments of a chunk, in segment order, for the samples a weight
-// reaches; wtab = NULL subtracts the one plain forward (acc -= k).
+// reaches; wtab = NULL subtracts the one plain forward (acc -= k). acc is sample-major
+// (acc[s bc + item]), so of_spread reads a sample's coils as one line.
 extern "C" __global__ void of_accum(const float2* grids, unsigned m, unsigned sps, unsigned k0,
                                     unsigned k1, unsigned j, const unsigned* base,
                                     const float* w0, const float* w1, const float* wtab,
@@ -95,7 +96,7 @@ extern "C" __global__ void of_accum(const float2* grids, unsigned m, unsigned sp
     if (s >= m) return;
     unsigned item = blockIdx.y;
     unsigned long long cells = (unsigned long long)k0 * k1;
-    float2 a = acc[(unsigned long long)item * m + s];
+    float2 a = acc[(unsigned long long)s * bc + item];
     if (!wtab) {
         float2 k = of_interp(grids + item * cells, s, k0, k1, j, base, w0, w1);
         a = make_float2(__fsub_rn(a.x, k.x), __fsub_rn(a.y, k.y));
@@ -109,7 +110,51 @@ extern "C" __global__ void of_accum(const float2* grids, unsigned m, unsigned sp
             a = make_float2(__fadd_rn(a.x, __fmul_rn(k.x, wv)), __fadd_rn(a.y, __fmul_rn(k.y, wv)));
         }
     }
-    acc[(unsigned long long)item * m + s] = a;
+    acc[(unsigned long long)s * bc + item] = a;
+}
+
+// Coils per thread in of_spread (ITEMS in offres.rs).
+#define OF_NI 16
+
+// The weighted adjoint (nufft_spread_sorted per item): per cell, the J x J buckets that reach it
+// in fixed order; each sample's taps and weight are read once and its OF_NI coils, adjacent in
+// the sample-major y, from one line. Each item keeps nufft_spread_sorted's own order and
+// expressions. Grid y: item groups.
+extern "C" __global__ void of_spread(const float2* y, const float* weights, unsigned m,
+                                     unsigned k0, unsigned k1, unsigned j, const float* w0,
+                                     const float* w1, const unsigned* start,
+                                     const unsigned* order, unsigned bc, float2* grid) {
+    unsigned cell = blockIdx.x * blockDim.x + threadIdx.x;
+    if (cell >= k0 * k1) return;
+    unsigned i0 = blockIdx.y * OF_NI, ni = bc - i0 < OF_NI ? bc - i0 : OF_NI;
+    unsigned r = cell / k1, c = cell % k1;
+    float ax[OF_NI], ay[OF_NI];
+#pragma unroll
+    for (unsigned q = 0; q < OF_NI; ++q) { ax[q] = 0.f; ay[q] = 0.f; }
+    for (unsigned ta = 0; ta < j; ++ta) {
+        unsigned a = j - 1 - ta, fr = (r + k0 - a) % k0;
+        for (unsigned tb = 0; tb < j; ++tb) {
+            unsigned b = j - 1 - tb, key = fr * k1 + (c + k1 - b) % k1;
+            for (unsigned p = start[key]; p < start[key + 1]; ++p) {
+                unsigned s = order[p];
+                float ws = weights[s];
+                float wa = w0[(unsigned long long)s * j + a], wb = w1[(unsigned long long)s * j + b];
+                const float2* ys = y + (unsigned long long)s * bc + i0;
+#pragma unroll
+                for (unsigned q = 0; q < OF_NI; ++q) {
+                    if (q >= ni) continue;
+                    float2 v = ys[q];
+                    v.x *= ws; v.y *= ws;
+                    ax[q] += (v.x * wa) * wb;
+                    ay[q] += (v.y * wa) * wb;
+                }
+            }
+        }
+    }
+    unsigned long long cells = (unsigned long long)k0 * k1;
+#pragma unroll
+    for (unsigned q = 0; q < OF_NI; ++q)
+        if (q < ni) grid[(i0 + q) * cells + cell] = make_float2(ax[q], ay[q]);
 }
 
 // out = x + crop(grid) apod / g, g the gain probe's centre value.
