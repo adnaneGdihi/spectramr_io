@@ -24,7 +24,7 @@ mod rep;
 mod resample_ref;
 mod resolution;
 mod scale;
-mod sim;
+pub(crate) mod sim;
 mod sim2rank;
 mod slice_profile;
 mod truncation;
@@ -38,7 +38,7 @@ use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
 use crate::transforms::device::{self, Call, Plan};
 
-static MODULE: Module = Module {
+pub(crate) static MODULE: Module = Module {
     name: "subject.cu",
     source: concat!(
         include_str!("../runtime/rng.cu"),

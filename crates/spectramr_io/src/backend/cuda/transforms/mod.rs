@@ -18,7 +18,7 @@ mod elastic;
 mod gauss;
 mod geom;
 mod intensity;
-mod lanec;
+pub(crate) mod lanec;
 mod lesion;
 mod ops;
 mod pad;
@@ -32,7 +32,7 @@ use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
 
-static MODULE: Module = Module {
+pub(crate) static MODULE: Module = Module {
     name: "stage.cu",
     source: concat!(
         include_str!("../runtime/rng.cu"),

@@ -81,6 +81,12 @@ pub struct Libs {
     pub set_work_area: SetWorkArea,
     pub exec_c2c: ExecC2C,
     pub exec_z2z: ExecC2C,
+    pub nvrtc: Nvrtc,
+    _cufft: Library,
+}
+
+/// NVRTC's entry points, apart so a compile check needs the library and no device.
+pub struct Nvrtc {
     pub create: Create,
     pub compile: Compile,
     pub log_size: Size,
@@ -88,8 +94,27 @@ pub struct Libs {
     pub cubin_size: Size,
     pub cubin: Bytes,
     pub destroy: Destroy,
-    _cufft: Library,
-    _nvrtc: Library,
+    _lib: Library,
+}
+
+impl Nvrtc {
+    fn of(lib: Library) -> Result<Nvrtc> {
+        Ok(Nvrtc {
+            create: sym(&lib, b"nvrtcCreateProgram\0")?,
+            compile: sym(&lib, b"nvrtcCompileProgram\0")?,
+            log_size: sym(&lib, b"nvrtcGetProgramLogSize\0")?,
+            log: sym(&lib, b"nvrtcGetProgramLog\0")?,
+            cubin_size: sym(&lib, b"nvrtcGetCUBINSize\0")?,
+            cubin: sym(&lib, b"nvrtcGetCUBIN\0")?,
+            destroy: sym(&lib, b"nvrtcDestroyProgram\0")?,
+            _lib: lib,
+        })
+    }
+
+    /// NVRTC alone, at `path`.
+    pub fn open(path: &Path) -> Result<Nvrtc> {
+        Nvrtc::of(open(path, "NVRTC")?)
+    }
 }
 
 static LIBS: OnceLock<Libs> = OnceLock::new();
@@ -157,15 +182,8 @@ fn load(cufft_path: &Path, nvrtc_path: &Path) -> Result<Libs> {
         set_work_area: sym(&cufft, b"cufftSetWorkArea\0")?,
         exec_c2c: sym(&cufft, b"cufftExecC2C\0")?,
         exec_z2z: sym(&cufft, b"cufftExecZ2Z\0")?,
-        create: sym(&nvrtc, b"nvrtcCreateProgram\0")?,
-        compile: sym(&nvrtc, b"nvrtcCompileProgram\0")?,
-        log_size: sym(&nvrtc, b"nvrtcGetProgramLogSize\0")?,
-        log: sym(&nvrtc, b"nvrtcGetProgramLog\0")?,
-        cubin_size: sym(&nvrtc, b"nvrtcGetCUBINSize\0")?,
-        cubin: sym(&nvrtc, b"nvrtcGetCUBIN\0")?,
-        destroy: sym(&nvrtc, b"nvrtcDestroyProgram\0")?,
+        nvrtc: Nvrtc::of(nvrtc)?,
         _cufft: cufft,
-        _nvrtc: nvrtc,
     })
 }
 
