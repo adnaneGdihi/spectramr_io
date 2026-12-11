@@ -33,9 +33,10 @@ __device__ __forceinline__ float in_pow(float x, double p) {
 // sign(x) |x|^p when the channel's minimum (mm[2 s]) is negative, else x^p; invert gives x x^p.
 extern "C" __global__ void in_gamma(const float* x, float* out, const double* p, const float* mm,
                                     u64 per, u64 total, u32 invert) {
-    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= total) return;
-    u64 s = i / per;
+    // grid (blocks over per, segments).
+    u64 j = (u64)blockIdx.x * blockDim.x + threadIdx.x, s = blockIdx.y, i = s * per + j;
+    (void)total;
+    if (j >= per) return;
     float v = x[i], o;
     if (mm[2 * s] < 0.0f) {
         float sg = (float)((int)(0.0f < v) - (int)(v < 0.0f));
@@ -132,9 +133,9 @@ extern "C" __global__ void in_cut(const float* s0, const float* s1, const float*
 // np.clip in float64 (a NaN value or bound gives NaN), rounded to float32.
 extern "C" __global__ void in_clip(const float* x, float* out, const double* cut, u64 per,
                                    u64 total) {
-    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= total) return;
-    u64 s = i / per;
+    u64 j = (u64)blockIdx.x * blockDim.x + threadIdx.x, s = blockIdx.y, i = s * per + j;
+    (void)total;
+    if (j >= per) return;
     double lo = cut[2 * s], hi = cut[2 * s + 1], f = (double)x[i];
     if (isnan(lo) || isnan(hi)) { out[i] = (float)lo + (float)hi; return; }
     out[i] = (float)(isnan(f) ? f : fmin(fmax(f, lo), hi));

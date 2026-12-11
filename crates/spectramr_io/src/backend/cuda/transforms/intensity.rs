@@ -109,7 +109,8 @@ pub(super) fn gamma(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> 
         Arg::L(n as u64),
         Arg::U(invert.into()),
     ];
-    dev.runc("in_gamma", n, &mut a)
+    dev.c
+        .run("in_gamma", seg_grid(n, vox)?, super::BLOCK, &mut a)
 }
 
 /// An item's `factor` option, removed from the stage options.
@@ -201,13 +202,18 @@ pub(super) fn zscore_table(
 }
 
 /// `out = steps(src)` by the table `sv`, a skipped segment copying `x`.
-pub(super) fn steps(dev: &Dev, (src, x, out): (u64, u64, u64), sv: u64, per: usize) -> Result<()> {
-    let n = dev.elems();
+/// The (blocks over `per`, segments) grid of `n` floats in segments of `per`.
+pub(super) fn seg_grid(n: usize, per: usize) -> Result<(u32, u32)> {
     let nseg = n / per.max(1);
-    let blocks = u32::try_from(per.div_ceil(super::BLOCK as usize))
+    u32::try_from(per.div_ceil(super::BLOCK as usize))
         .ok()
         .filter(|_| nseg < 65536)
-        .ok_or_else(|| Error::Unsupported(format!("{nseg} segments of {per} exceed one launch")))?;
+        .map(|b| (b, nseg as u32))
+        .ok_or_else(|| Error::Unsupported(format!("{nseg} segments of {per} exceed one launch")))
+}
+
+pub(super) fn steps(dev: &Dev, (src, x, out): (u64, u64, u64), sv: u64, per: usize) -> Result<()> {
+    let n = dev.elems();
     let mut a = [
         Arg::P(src),
         Arg::P(x),
@@ -217,7 +223,7 @@ pub(super) fn steps(dev: &Dev, (src, x, out): (u64, u64, u64), sv: u64, per: usi
         Arg::L(n as u64),
     ];
     dev.c
-        .run("in_steps", (blocks, nseg as u32), super::BLOCK, &mut a)
+        .run("in_steps", seg_grid(n, per)?, super::BLOCK, &mut a)
 }
 
 /// `ZNormalization` of each whole item (masks are refused: the device selects no subset).

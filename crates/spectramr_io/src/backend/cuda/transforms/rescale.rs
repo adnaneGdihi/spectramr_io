@@ -127,7 +127,12 @@ pub(super) fn rescale(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()
         Arg::L(per as u64),
         Arg::L(n as u64),
     ];
-    dev.runc("in_clip", n, &mut a)?;
+    dev.c.run(
+        "in_clip",
+        super::intensity::seg_grid(n, per)?,
+        super::BLOCK,
+        &mut a,
+    )?;
     let (mul, add) = ((omax - omin) as f32, omin as f32);
     let sv = match given {
         Some((lo, hi)) => {
