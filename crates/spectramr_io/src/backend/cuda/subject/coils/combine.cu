@@ -38,7 +38,8 @@ __device__ __forceinline__ float2 cb_img(const float2* a, float s) {
     return make_float2(v.x * s, v.y * s);
 }
 
-// sqrt(sum |v|^2) over coils [c0, c1) of image pixel p, partial sums of 16 coils added in order.
+// sqrt(sum |v|^2) over coils [c0, c1) of image pixel p (|v| squared, as reduce.rs accumulates),
+// partial sums of 16 coils added in order.
 __device__ float cb_rss(const float2* a, u64 base, u64 stride, unsigned c0, unsigned c1, float s,
                         int comp) {
     float acc = 0.0f;
@@ -46,7 +47,8 @@ __device__ float cb_rss(const float2* a, u64 base, u64 stride, unsigned c0, unsi
         float part = 0.0f;
         for (unsigned ch = g; ch < min(g + CB_GROUP, c1); ++ch) {
             float2 v = cb_img(a + base + ch * stride, s);
-            float q = comp == 0 ? v.x * v.x : comp == 1 ? v.y * v.y : v.x * v.x + v.y * v.y;
+            float m = comp == 0 ? fabsf(v.x) : comp == 1 ? fabsf(v.y) : hypot_cr(v.x, v.y);
+            float q = m * m;
             part = part + q;
         }
         acc = g == c0 ? part : acc + part;
