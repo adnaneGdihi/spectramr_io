@@ -4,7 +4,7 @@ Opt-in. Build the extension with ``--features cuda``; the default wheel has no d
 every call here raises. torch owns every buffer and the stream: the stage reads ``data_ptr()``,
 enqueues NVRTC kernels and cuFFT transforms on ``torch.cuda.current_stream()`` and never
 synchronises the host, allocates device memory outside torch or copies to the host. cuFFT and
-NVRTC are opened from the files torch itself uses, so the process holds one of each.
+NVRTC (and cuBLAS) are opened from the files torch itself uses, so the process holds one of each.
 
 A call takes the options, seed and ``theta`` that ``degrade_into`` takes and runs the same checks;
 draws come from the same stream at the same counters, so a device batch matches the host batch to
@@ -72,6 +72,7 @@ def init() -> None:
         raise RuntimeError("the CUDA degrade stage needs a CUDA device and torch sees none")
     torch.cuda.init()
     _native.gpu_init(*(_torch_library(p, s) for p, s in _LIBS))
+    _native.gpu_init_cublas(_torch_library("nvidia.cublas", "libcublas"))
     _native.gpu_set_pinned_allocator(_pinned)
     if _native.quantile_rank_rule() is None:
         _native.set_quantile_rank_rule(_torch_ranks_in_input_dtype())
@@ -92,6 +93,12 @@ def _torch_ranks_in_input_dtype() -> bool:
     x = (torch.arange(10_000) >= 9_900).to(torch.float32)
     pos = torch.tensor(0.99, dtype=torch.float32) * (x.numel() - 1)
     return bool(torch.quantile(x, 0.99) == pos - pos.floor())
+
+
+def provenance(shape: tuple[int, int, int, int] | None = None) -> dict[str, str]:
+    """Libraries the stage opened, the cuBLAS pins and, for ``shape``, the rigid_motion route."""
+    _require_build()
+    return dict(_native.gpu_provenance(shape))
 
 
 def ops() -> list[tuple[str, str]]:
