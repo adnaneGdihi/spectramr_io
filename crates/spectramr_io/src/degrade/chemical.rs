@@ -14,7 +14,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::elementwise::{add_alpha, mul_real};
-use super::kspace::{Mul, Per, centred_freqs, ramp, through_kspace};
+use super::kspace::{Mul, Per, centred_freqs, cis, through_kspace};
 use super::op_read::endpoint_override;
 use super::{Applied, C32, Ctx};
 
@@ -41,7 +41,8 @@ pub(crate) fn chemical_shift_pixels(b0: f64, bw: f64, sigma_ppm: f64) -> f64 {
     GAMMA_BAR * b0 * (sigma_ppm * 1e-6) / bw
 }
 
-pub(super) fn chemical_shift(o: &ChemicalShift, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// D16 past its checks: the readout ramp `cis(-2π kx d)` per column (`W`) and `f32(ff)`, `f32(1 - ff)`.
+pub(crate) fn chemical_setup(o: &ChemicalShift, ctx: &Ctx) -> Result<(Vec<C32>, f32, f32)> {
     let (b0, bw) = (o.b0_T, o.bw_per_pixel_hz);
     if b0.is_some() != bw.is_some() {
         return Err(Error::Value(
@@ -77,24 +78,33 @@ pub(super) fn chemical_shift(o: &ChemicalShift, ctx: &Ctx, buf: &mut [C32]) -> R
         _ => over.unwrap_or(ctx.theta * max),
     };
     let ff64 = o.fat_fraction;
-    let ff = ff64 as f32;
-    let [_, _, h, w] = ctx.shape;
-    let kx = centred_freqs(w);
+    let kx = centred_freqs(ctx.shape[3]);
     let (cst, d) = ((-std::f64::consts::TAU) as f32, shift as f32);
-    let mut m = ramp(h, w, |_, x| cst * kx[x] * d, ctx.threads)?;
+    let ramp = kx.iter().map(|&k| cis(cst * k * d)).collect();
+    Ok((ramp, ff64 as f32, (1.0 - ff64) as f32))
+}
+
+/// The scalar fat fraction's factor per column: `(1 - ff) + r ff`.
+pub(crate) fn water_fat(ramp: &[C32], ff: f32, water: f32) -> Vec<C32> {
+    ramp.iter()
+        .map(|r| C32::new(water, 0.0) + *r * ff)
+        .collect()
+}
+
+pub(super) fn chemical_shift(o: &ChemicalShift, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let (m, ff, water) = chemical_setup(o, ctx)?;
     if let Some(a) = ctx.inputs.get("fat_fraction_map") {
         let f = a.broadcast("chemical_shift", ctx.shape)?;
         let mut fat: Vec<C32> = buf.iter().zip(&f).map(|(z, &v)| mul_real(*z, v)).collect();
         buf.iter_mut()
             .zip(&f)
             .for_each(|(z, &v)| *z = mul_real(*z, 1.0 - v));
-        through_kspace(ctx, &mut fat, Mul::Complex(&m), Per::Point)?;
+        through_kspace(ctx, &mut fat, Mul::Complex(&m), Per::Column)?;
         buf.iter_mut()
             .zip(&fat)
             .for_each(|(z, q)| *z = add_alpha(*z, *q));
         return Ok(Applied::Done);
     }
-    let water = C32::new((1.0 - ff64) as f32, 0.0);
-    m.iter_mut().for_each(|r| *r = water + *r * ff);
-    through_kspace(ctx, buf, Mul::Complex(&m), Per::Point)
+    let m = water_fat(&m, ff, water);
+    through_kspace(ctx, buf, Mul::Complex(&m), Per::Column)
 }

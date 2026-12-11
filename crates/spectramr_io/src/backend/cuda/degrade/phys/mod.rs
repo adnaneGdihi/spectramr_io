@@ -8,6 +8,7 @@
 //! lifted first, so a core op keeps its sign and a gather op returns `|y|` (`Io::real`).
 
 mod b0;
+mod chem;
 mod contrast;
 mod geo;
 mod magic;
@@ -41,6 +42,7 @@ static PHYS: Module = Module {
         include_str!("b0.cu"),
         include_str!("sus.cu"),
         include_str!("geo.cu"),
+        include_str!("chem.cu"),
     ),
     kernels: &[
         "ph_sm_tab",
@@ -88,6 +90,9 @@ static PHYS: Module = Module {
         "bg_poly",
         "bg_center",
         "bg_apply",
+        "ch_split",
+        "ch_col",
+        "ch_add",
     ],
 };
 

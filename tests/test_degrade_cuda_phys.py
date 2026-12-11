@@ -45,6 +45,8 @@ def _given(name, shape):
         lead = (shape[0], 1) if name == "qmaps_b" else (1, 1)
         t1 = np.random.default_rng(5).uniform(200.0, 2000.0, lead + shape[2:]).astype(np.float32)
         return {"qmaps.t1": t1, "qmaps.t2": t1 / 10.0, "qmaps.pd": t1 / 2000.0}
+    if name == "ffmap":
+        return {"fat_fraction_map": _plane(shape, 7, 0.0, 0.5)}
     if name == "b0":
         return {"b0_map_hz": _plane(shape, 6, -200.0, 200.0)}
     return {}
@@ -89,6 +91,8 @@ CASES = [
     ("bias", {}, None, 0.7, 2e-6),
     ("sar_limited_flip", {}, None, 0.6, 1e-5),
     ("sar_limited_flip", {"etl": 8, "te_ms": 30.0}, None, 1.0, 1e-5),
+    ("chemical_shift", {}, None, 0.6, 1e-5),
+    ("chemical_shift", {}, "ffmap", 0.8, 1e-5),
 ]
 SHAPES = [(2, 4, 64, 48), (1, 3, 33, 47)]
 IDS = [f"{a}-{i}" for i, (a, *_) in enumerate(CASES)]

@@ -29,4 +29,5 @@ pub(in super::super) const LIFTED: &[(&str, Run, Extra)] = &[
     ("b0_drift", b0_drift, no_extra),
     ("eddy", eddy, no_extra),
     ("sar_limited_flip", sar_limited_flip, no_extra),
+    ("chemical_shift", super::chem::run, super::chem::extra),
 ];
