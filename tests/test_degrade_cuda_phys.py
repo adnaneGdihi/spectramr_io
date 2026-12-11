@@ -235,3 +235,21 @@ def test_twin_field_stages_match_host(stages, theta, dtype) -> None:
     err = float(np.abs(got - ref).max())
     print(f"twin {stages} th={theta} {dtype}: max abs {err:.3e} rel {err / scale:.3e}")
     assert err <= 5e-5 * scale
+
+
+@GPU
+@pytest.mark.parametrize("dtype", ["complex64", "float32"])
+def test_b0_subnormal_drop_matches_host(dtype) -> None:
+    # strength 28: exp(-112 g / max g) is subnormal for g / max g in (0.78, 0.93), so the
+    # device must keep IEEE subnormals (NVRTC -ftz=false) where the host does.
+    shape = (2, 3, 64, 48)
+    x = _x(shape, dtype)
+    ref = _host("b0", x, 0.7, {"strength": 28.0}, {})
+    got = _dev("b0", x, 0.7, {"strength": 28.0}, {})
+    tiny = np.finfo(np.float32).tiny
+    r, g = ref.view(np.float32), got.view(np.float32)
+    sub = (r != 0) & (np.abs(r) < tiny)
+    assert sub.sum() > 0, "the case no longer reaches the subnormal range"
+    assert np.array_equal(r == 0, g == 0)
+    assert np.array_equal(sub, (g != 0) & (np.abs(g) < tiny))
+    assert np.all(np.abs(g - r) <= 2e-6 * np.abs(r) + 4 * np.float32(2.0**-149))
