@@ -1,19 +1,19 @@
 //! The device bodies: each takes the host plan its host kernel takes (`rigid_plan`, `corr_plan`,
 //! the `*_window` factors), so what an op computes has one owner, and enqueues its transforms.
 
-use super::super::super::core::error::{Error, Result};
-use super::super::super::core::meta::Meta;
-use super::super::super::kernels::cuda::plan;
-use super::super::super::kernels::cuda::rt::{Arg, Launch};
-use super::super::coils::{CorrPlan, CorrelatedCoilNoise, corr_plan};
-use super::super::draws::Kind;
-use super::super::factor::Window;
-use super::super::kspace::{Per, centred_freqs};
-use super::super::op::{OpSpec, bind};
-use super::super::warp::{RigidMotion, RigidPlan, affine_base, rigid_plan};
-use super::super::windows::{self as win, Apodization, Gibbs, SlicePve, T2star, ZeroFill};
-use super::super::{Applied, Ctx};
-use super::{Call, Dev, Outcome, RBLK};
+use crate::backend::cuda::degrade::{Call, Dev, Outcome, RBLK};
+use crate::backend::cuda::runtime::plan;
+use crate::backend::cuda::runtime::rt::{Arg, Launch};
+use crate::core::error::{Error, Result};
+use crate::core::meta::Meta;
+use crate::degrade::coils::{CorrPlan, CorrelatedCoilNoise, corr_plan};
+use crate::degrade::draws::Kind;
+use crate::degrade::factor::Window;
+use crate::degrade::kspace::{Per, centred_freqs};
+use crate::degrade::op::{OpSpec, bind};
+use crate::degrade::warp::{RigidMotion, RigidPlan, affine_base, rigid_plan};
+use crate::degrade::windows::{self as win, Apodization, Gibbs, SlicePve, T2star, ZeroFill};
+use crate::degrade::{Applied, Ctx};
 
 type Opts<'a> = &'a [(String, Meta)];
 
@@ -154,8 +154,12 @@ pub(super) fn corr(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) -> Re
     let (part, sigma) = (dev.at(dev.lay.part), dev.at(dev.lay.sigma));
     let per = c * h * w;
     let mut a = [Arg::P(x), Arg::P(part), Arg::L(per as u64), Arg::F(1.0)];
-    dev.l
-        .run("st_sumsq", (RBLK as u32, b as u32), super::BLOCK, &mut a)?;
+    dev.l.run(
+        "st_sumsq",
+        (RBLK as u32, b as u32),
+        crate::backend::cuda::degrade::BLOCK,
+        &mut a,
+    )?;
     let mut a = [
         Arg::P(part),
         Arg::P(sigma),

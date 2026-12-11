@@ -1,8 +1,8 @@
 //! One NVRTC module per kernel source and device, compiled once and cached, launched on torch's
 //! stream inside the device's primary context: the runtime the NUFFT and the degrade stage share.
 
-use super::super::super::core::error::{Error, Result};
-use super::{libs, staging};
+use crate::backend::cuda::runtime::{libs, staging};
+use crate::core::error::{Error, Result};
 use cudarc::driver::{result as drv, sys};
 use std::collections::HashMap;
 use std::ffi::{CString, c_char, c_void};

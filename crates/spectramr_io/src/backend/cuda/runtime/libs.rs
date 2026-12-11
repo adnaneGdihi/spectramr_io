@@ -5,7 +5,7 @@
 //! The caller (the Python backend) passes torch's own files and every call goes through them;
 //! the NUFFT and the degrade stage share them.
 
-use super::super::super::core::error::{Error, Result};
+use crate::core::error::{Error, Result};
 use libloading::Library;
 use std::ffi::{c_char, c_int, c_void};
 use std::path::{Path, PathBuf};

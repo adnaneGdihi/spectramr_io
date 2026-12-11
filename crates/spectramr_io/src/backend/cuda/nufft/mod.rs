@@ -4,10 +4,10 @@
 pub mod fft;
 pub mod ops;
 
-use super::super::super::core::error::Result;
-pub use super::super::cuda::libs;
-use super::super::cuda::rt::{self as cuda_rt, Module};
-pub use super::super::cuda::rt::{Arg, Launch, require_libraries, rt};
+pub use crate::backend::cuda::runtime::libs;
+use crate::backend::cuda::runtime::rt::{self as cuda_rt, Module};
+pub use crate::backend::cuda::runtime::rt::{Arg, Launch, require_libraries, rt};
+use crate::core::error::Result;
 
 static MODULE: Module = Module {
     name: "nufft.cu",

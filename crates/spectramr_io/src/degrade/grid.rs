@@ -6,19 +6,19 @@
 use super::kspace::centred_freqs;
 
 /// `2 centred_freqs(n)`: `mm_grid(.., None)`.
-pub(super) fn unit_axis(n: usize) -> Vec<f32> {
+pub(crate) fn unit_axis(n: usize) -> Vec<f32> {
     centred_freqs(n).iter().map(|v| 2.0 * v).collect()
 }
 
 /// `(arange(n) - n // 2) v`: `mm_grid`'s axis of voxel size `v` mm.
-pub(super) fn mm_axis(n: usize, v: f64) -> Vec<f32> {
+pub(crate) fn mm_axis(n: usize, v: f64) -> Vec<f32> {
     let (dc, v) = ((n / 2) as f32, v as f32);
     (0..n).map(|i| (i as f32 - dc) * v).collect()
 }
 
 /// `field_coords`' `(y, x)` axes of an `h x w` slice: the unit axes without `voxel`, else the mm
 /// axes over `max(n // 2 v)` across `(1, h, w)` (1 when that is 0).
-pub(super) fn field_axes(h: usize, w: usize, voxel: Option<[f64; 3]>) -> (Vec<f32>, Vec<f32>) {
+pub(crate) fn field_axes(h: usize, w: usize, voxel: Option<[f64; 3]>) -> (Vec<f32>, Vec<f32>) {
     let Some([_, vy, vx]) = voxel else {
         return (unit_axis(h), unit_axis(w));
     };

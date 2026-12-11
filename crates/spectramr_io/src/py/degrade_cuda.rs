@@ -3,12 +3,12 @@
 //! workspace tensor. `gpu_init` (or `nufft2d_cuda_init`) must run first.
 
 use super::super::core::error::Error;
-use super::super::degrade::cuda::{self, Buffers};
 use super::super::degrade::{Call, Source};
-use super::super::kernels::cuda::{libs, staging};
 use super::degrade::opts_of;
 use super::degrade_inputs::inputs_of;
 use super::plane::err;
+use crate::backend::cuda::degrade::{self as cuda, Buffers};
+use crate::backend::cuda::runtime::{libs, staging};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;

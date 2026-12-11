@@ -70,7 +70,7 @@ fn window(ctx: &Ctx, buf: &mut [C32], m: &[f32]) -> Result<Applied> {
 /// The host kernels: each op's window on `buf`.
 macro_rules! on_host {
     ($( $f:ident($t:ty) = $w:ident ),* $(,)?) => {$(
-        pub(super) fn $f(o: &$t, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+        pub(crate) fn $f(o: &$t, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             run_window(ctx, buf, $w(o, ctx)?)
         }
     )*};
@@ -83,7 +83,7 @@ on_host!(
     slice_pve(SlicePve) = slice_pve_window
 );
 
-pub(super) fn gibbs_window(o: &Gibbs, ctx: &Ctx) -> Result<Window> {
+pub(crate) fn gibbs_window(o: &Gibbs, ctx: &Ctx) -> Result<Window> {
     let over = ("truncation_fraction", o.truncation_fraction);
     let endpoint = ("min_truncation_radius", o.min_truncation_radius);
     let (given, min_r) = endpoint_override("gibbs", over, endpoint, 0.085)?;
@@ -114,7 +114,7 @@ fn window_1d(name: &str) -> Result<fn(f32) -> f32> {
     }
 }
 
-pub(super) fn apodization_window(o: &Apodization, ctx: &Ctx) -> Result<Window> {
+pub(crate) fn apodization_window(o: &Apodization, ctx: &Ctx) -> Result<Window> {
     let w1 = window_1d(&o.window)?;
     let s = o.max_strength;
     if ctx.theta <= 0.0 {
@@ -127,7 +127,7 @@ pub(super) fn apodization_window(o: &Apodization, ctx: &Ctx) -> Result<Window> {
     Ok(Window::Mul(m, Per::Point))
 }
 
-pub(super) fn zero_fill_window(o: &ZeroFill, ctx: &Ctx) -> Result<Window> {
+pub(crate) fn zero_fill_window(o: &ZeroFill, ctx: &Ctx) -> Result<Window> {
     let f = o.max_fraction;
     if !(0.0..1.0).contains(&f) {
         return Err(Error::Value(format!(
@@ -157,7 +157,7 @@ pub(super) fn zero_fill_window(o: &ZeroFill, ctx: &Ctx) -> Result<Window> {
     Ok(Window::Mul(m, Per::Point))
 }
 
-pub(super) fn t2star_window(o: &T2star, ctx: &Ctx) -> Result<Window> {
+pub(crate) fn t2star_window(o: &T2star, ctx: &Ctx) -> Result<Window> {
     let echo = o.echo.as_str();
     let spin = match echo {
         "spin" => true,
@@ -181,7 +181,7 @@ pub(super) fn t2star_window(o: &T2star, ctx: &Ctx) -> Result<Window> {
     Ok(Window::Mul(col, Per::Column))
 }
 
-pub(super) fn slice_pve_window(o: &SlicePve, ctx: &Ctx) -> Result<Window> {
+pub(crate) fn slice_pve_window(o: &SlicePve, ctx: &Ctx) -> Result<Window> {
     let sigma = ctx.theta * (o.max_kernel_px / 4.0);
     if sigma < 1e-3 {
         return Ok(Window::Skip(Applied::Identity));
@@ -245,7 +245,7 @@ fn gaussian(
 
 /// The twin's `rf_crosstalk` (`rf_interference.simulate_rf_crosstalk`): `(1 - f) x + f blur(x)`,
 /// `blur` the σ = 2 px Gaussian, `f = fraction θ`, as one window `f32(1 - f) + f32(f) G`.
-pub(super) fn rf_crosstalk(ctx: &Ctx, buf: &mut [C32], fraction: f64) -> Result<()> {
+pub(crate) fn rf_crosstalk(ctx: &Ctx, buf: &mut [C32], fraction: f64) -> Result<()> {
     let f = fraction * ctx.theta;
     let (keep, mix) = ((1.0 - f) as f32, f as f32);
     let [_, _, h, w] = ctx.shape;

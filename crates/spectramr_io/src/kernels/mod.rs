@@ -2,8 +2,6 @@
 
 pub mod bloch;
 pub mod conv;
-#[cfg(feature = "cuda")]
-pub mod cuda;
 pub mod epg;
 pub mod fft;
 pub mod haar;

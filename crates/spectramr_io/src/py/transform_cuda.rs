@@ -3,9 +3,9 @@
 //! the workspace tensor. `gpu_init` must run first.
 
 use super::super::core::meta::Meta;
-use super::super::transforms::cuda::{self, Call};
 use super::classes::stage_args::given_of;
 use super::plane::err;
+use crate::backend::cuda::transforms::{self as cuda, Call};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;

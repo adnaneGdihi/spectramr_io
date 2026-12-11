@@ -4,6 +4,7 @@
 //! images, subjects, precision) and `kernels` (FFT, array math) are pure Rust; `py` is
 //! the PyO3 binding layer over them.
 
+pub mod backend;
 pub mod batch;
 pub mod coils;
 pub mod collate;

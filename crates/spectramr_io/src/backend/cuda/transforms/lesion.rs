@@ -8,15 +8,15 @@
 //! Values match the host to libm against CUDA's `exp`/`expf`; the mean's summation order differs
 //! from the host's sequential sum, which can only move a voxel equal to the mean to the last bit.
 
-use super::super::super::core::error::{Error, Result};
-use super::super::super::kernels::bloch::Contrast;
-use super::super::super::kernels::cuda::rt::Arg;
-use super::super::super::kernels::select::quantile::ranks_in_f64;
-use super::super::super::rng::{DrawId, Item};
-use super::super::project::lesion::SyntheticLesion;
-use super::super::project::lesion_tissue::sequence;
-use super::common::{aligned, built, same, u};
-use super::{BLOCK, Call, Dev};
+use crate::backend::cuda::runtime::rt::Arg;
+use crate::backend::cuda::transforms::common::{aligned, built, same, u};
+use crate::backend::cuda::transforms::{BLOCK, Call, Dev};
+use crate::core::error::{Error, Result};
+use crate::kernels::bloch::Contrast;
+use crate::kernels::select::quantile::ranks_in_f64;
+use crate::rng::{DrawId, Item};
+use crate::transforms::project::lesion::SyntheticLesion;
+use crate::transforms::project::lesion_tissue::sequence;
 
 /// Partial-sum blocks per item (`LS_BLK` of `lesion.cu`).
 const BLK: usize = 256;

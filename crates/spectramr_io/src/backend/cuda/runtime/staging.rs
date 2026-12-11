@@ -6,7 +6,7 @@
 //! the event recorded behind its last copy has fired. With no hook (pure-Rust callers) the
 //! upload stays pageable.
 
-use super::super::super::core::error::{Error, Result};
+use crate::core::error::{Error, Result};
 use cudarc::driver::sys;
 use std::any::Any;
 use std::collections::HashMap;

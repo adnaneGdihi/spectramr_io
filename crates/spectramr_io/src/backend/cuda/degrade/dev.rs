@@ -1,9 +1,9 @@
 //! One call's launch context ([`Dev`]) and the domain kernels around an op (lift, `|y|`).
 
-use super::super::super::core::error::{Error, Result};
-use super::super::super::kernels::cuda::plan;
-use super::super::super::kernels::cuda::rt::{Arg, Launch};
-use super::{BLOCK, Layout};
+use crate::backend::cuda::degrade::{BLOCK, Layout};
+use crate::backend::cuda::runtime::plan;
+use crate::backend::cuda::runtime::rt::{Arg, Launch};
+use crate::core::error::{Error, Result};
 
 /// The launch context of one call: the device, its stream, the shape and the workspace.
 pub(crate) struct Dev {

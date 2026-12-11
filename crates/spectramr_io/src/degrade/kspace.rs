@@ -22,11 +22,11 @@ use super::super::kernels::math::Real;
 use super::super::kernels::math::elementwise::{mul_field_threads, mul_real};
 use super::{Applied, C32, Ctx};
 
-pub(super) use super::super::kernels::fft::fft2c;
+pub(crate) use super::super::kernels::fft::fft2c;
 
 /// The centred FFT (`dir`) along `axes` of `[n, h, w]` planes: `[1, 2]` is `fft2c`, `[1]` the
 /// phase-encode axis alone (the hybrid `(ky, x)` space).
-pub(super) fn fftc(
+pub(crate) fn fftc(
     planes: &mut [C32],
     h: usize,
     w: usize,
@@ -38,23 +38,23 @@ pub(super) fn fftc(
     transform_threads(None, planes, &[n, h, w], axes, dir, Conv::Centred, threads)
 }
 
-pub(super) use super::super::kernels::shift::cis;
+pub(crate) use super::super::kernels::shift::cis;
 
 /// torch's float32 `centred_freqs` (`kernels::shift`, the owner).
-pub(super) fn centred_freqs(n: usize) -> Vec<f32> {
+pub(crate) fn centred_freqs(n: usize) -> Vec<f32> {
     super::super::kernels::shift::centred_freqs(n)
 }
 
 /// `|z|`, torch's complex64 `abs` (glibc `hypotf`, bit for bit).
 #[inline]
-pub(super) fn abs(z: C32) -> f32 {
+pub(crate) fn abs(z: C32) -> f32 {
     <f32 as Real>::hypot(z.re, z.im)
 }
 
 /// `buf` times a per-sample `H x W` real field whose row `s H + y` is `fill(s H + y, row)`. With
 /// at least as many samples as threads each worker builds one sample's field at a time in its own
 /// scratch (it stays in cache for the sample's coils); else one [`table`], then one multiply.
-pub(super) fn field_mul(
+pub(crate) fn field_mul(
     ctx: &Ctx,
     buf: &mut [C32],
     fill: impl Fn(usize, &mut [f32]) + Sync,
@@ -85,7 +85,7 @@ pub(super) fn field_mul(
 const TABLE_PAR_MIN: usize = 1 << 14;
 
 /// The `lines x w` table, each row filled by `fill(line, row)`, row-parallel.
-pub(super) fn table<T: Copy + Default + Send>(
+pub(crate) fn table<T: Copy + Default + Send>(
     lines: usize,
     w: usize,
     threads: usize,
@@ -106,7 +106,7 @@ pub(super) fn table<T: Copy + Default + Send>(
 }
 
 /// The `lines x w` table `f(line, x)`, row-parallel.
-pub(super) fn grid<T: Copy + Default + Send>(
+pub(crate) fn grid<T: Copy + Default + Send>(
     lines: usize,
     w: usize,
     threads: usize,
@@ -121,7 +121,7 @@ pub(super) fn grid<T: Copy + Default + Send>(
 
 /// The factors: `n` values shared by every sample, or `B * n`, sample-major (`n` per [`Per`]).
 #[derive(Clone, Copy)]
-pub(super) enum Mul<'a> {
+pub(crate) enum Mul<'a> {
     Real(&'a [f32]),
     Complex(&'a [C32]),
 }
@@ -129,7 +129,7 @@ pub(super) enum Mul<'a> {
 /// What one factor covers: a phase-encode line (`n = H`), a `(ky, kx)` point (`n = H W`) or a
 /// readout column (`n = W`).
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Per {
+pub(crate) enum Per {
     Line,
     Point,
     Column,
@@ -212,7 +212,7 @@ fn scale_rows(run: &mut [C32], first: usize, shape: [usize; 4], m: Mul, per: Per
 /// `k[b, c, ky, kx] *= m[ky]` ([`Per::Line`]), `m[ky, kx]` ([`Per::Point`]) or `m[kx]`
 /// ([`Per::Column`]), `k` of `shape`
 /// `(B, C, H, W)`, row-parallel.
-pub(super) fn scale(
+pub(crate) fn scale(
     k: &mut [C32],
     shape: [usize; 4],
     m: Mul,
@@ -233,7 +233,7 @@ pub(super) fn scale(
 /// The per-line readout phase ramp `exp(i phase(line, kx))` as a [`Per::Point`] table of
 /// `lines x w` factors (`lines` = `H`, or `B H` sample-major), torch's `exp` of an imaginary
 /// float32 phase: `(cos, sin)`. Built row-parallel; the multiply is [`scale`]'s.
-pub(super) fn ramp(
+pub(crate) fn ramp(
     lines: usize,
     w: usize,
     phase: impl Fn(usize, usize) -> f32 + Sync,
@@ -245,7 +245,7 @@ pub(super) fn ramp(
 /// What [`planes`] does around its body: forward then inverse, only the inverse (the planes are
 /// already in k-space), or no transform (an image-domain pass).
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Steps {
+pub(crate) enum Steps {
     Pair,
     Inverse,
     Image,
@@ -253,7 +253,7 @@ pub(super) enum Steps {
 
 /// Per-thread scratch a body may size as it needs.
 #[derive(Default)]
-pub(super) struct Tmp {
+pub(crate) struct Tmp {
     pub c: Vec<C32>,
     pub f: Vec<f32>,
     pub g: Vec<f32>,
@@ -261,7 +261,7 @@ pub(super) struct Tmp {
 
 /// `body(p, plane)` on every plane `p` (or those `select` marks) of `buf`, between the centred
 /// FFTs along `axes` (`[1, 2]` or `[1]`, as [`fftc`]) that `steps` asks for.
-pub(super) fn planes(
+pub(crate) fn planes(
     ctx: &Ctx,
     buf: &mut [C32],
     axes: &[usize],
@@ -304,7 +304,7 @@ pub(super) fn planes(
 }
 
 /// `body` between `fft2c` and `ifft2c` of every plane (`select`: only the marked ones).
-pub(super) fn in_kspace(
+pub(crate) fn in_kspace(
     ctx: &Ctx,
     buf: &mut [C32],
     axes: &[usize],
@@ -315,14 +315,14 @@ pub(super) fn in_kspace(
 }
 
 /// The multiplier of plane `p` (a [`planes`] body).
-pub(super) fn scale_plane(ctx: &Ctx, plane: &mut [C32], p: usize, m: Mul, per: Per) {
+pub(crate) fn scale_plane(ctx: &Ctx, plane: &mut [C32], p: usize, m: Mul, per: Per) {
     let [b, _, h, w] = ctx.shape;
     let ps = m.len() == b * per.count(h, w) && b > 1;
     scale_rows(plane, p * ctx.shape[2], ctx.shape, m, per, ps);
 }
 
 /// `fft2c`, the multiplier, `ifft2c`, per plane.
-pub(super) fn through_kspace(ctx: &Ctx, buf: &mut [C32], m: Mul, per: Per) -> Result<Applied> {
+pub(crate) fn through_kspace(ctx: &Ctx, buf: &mut [C32], m: Mul, per: Per) -> Result<Applied> {
     per_sample(ctx.shape, m, per, buf.len())?;
     in_kspace(ctx, buf, &[1, 2], None, |p, plane, _| {
         scale_plane(ctx, plane, p, m, per);
@@ -332,7 +332,7 @@ pub(super) fn through_kspace(ctx: &Ctx, buf: &mut [C32], m: Mul, per: Per) -> Re
 }
 
 /// [`through_kspace`], except that a multiplier of exactly one everywhere leaves `buf` as it is.
-pub(super) fn through_kspace_unless_one(
+pub(crate) fn through_kspace_unless_one(
     ctx: &Ctx,
     buf: &mut [C32],
     m: Mul,

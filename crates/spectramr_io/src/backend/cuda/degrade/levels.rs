@@ -5,10 +5,10 @@
 //! nothing returns to the host. A NaN anywhere in a sample makes its level NaN, as on the host.
 //! Workspace: [`Levels::bytes`].
 
-use super::super::super::core::error::Result;
-use super::super::super::kernels::cuda::rt::Arg;
-use super::super::super::kernels::select::quantile::{QUANTILE_MAX_ELEMS, torch_ranks_f32};
-use super::{BLOCK, Dev};
+use crate::backend::cuda::degrade::{BLOCK, Dev};
+use crate::backend::cuda::runtime::rt::Arg;
+use crate::core::error::Result;
+use crate::kernels::select::quantile::{QUANTILE_MAX_ELEMS, torch_ranks_f32};
 
 /// Offsets of the selection's buffers inside a caller region.
 pub(super) struct Levels {

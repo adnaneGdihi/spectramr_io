@@ -1,5 +1,5 @@
-//! D66 `cs_recon_artifacts` on the device: the host's plan ([`super::super::cs::cs_plan`]: the
-//! checks, the drawn ky mask, the threshold scale), the per-sample p99 level ([`super::levels`],
+//! D66 `cs_recon_artifacts` on the device: the host's plan ([`crate::degrade::cs::cs_plan`]: the
+//! checks, the drawn ky mask, the threshold scale), the per-sample p99 level ([`crate::backend::cuda::degrade::levels`],
 //! bitwise), then the ISTA loop in the hybrid `(ky, x)` space on every `(sample, coil)` plane at
 //! once. The planes are stored column-major with their rows in ifftshift order, so the centred
 //! ky transform is one batched contiguous cuFFT with no shift pass, and the data consistency a
@@ -8,15 +8,15 @@
 //! given the same input). A plane holding a non-finite value comes out NaN throughout, as the
 //! whole-plane DFT of the owner makes it. Extra workspace: [`Sizes`].
 
-use super::super::super::core::error::{Error, Result};
-use super::super::super::core::meta::Meta;
-use super::super::super::kernels::cuda::plan;
-use super::super::super::kernels::cuda::rt::{Arg, Launch};
-use super::super::cs::{CsPlan, CsRecon, cs_plan};
-use super::super::op::{OpSpec, bind};
-use super::super::{Call, Ctx};
-use super::levels::{Levels, signal_levels};
-use super::{Dev, Outcome};
+use crate::backend::cuda::degrade::levels::{Levels, signal_levels};
+use crate::backend::cuda::degrade::{Dev, Outcome};
+use crate::backend::cuda::runtime::plan;
+use crate::backend::cuda::runtime::rt::{Arg, Launch};
+use crate::core::error::{Error, Result};
+use crate::core::meta::Meta;
+use crate::degrade::cs::{CsPlan, CsRecon, cs_plan};
+use crate::degrade::op::{OpSpec, bind};
+use crate::degrade::{Call, Ctx};
 
 /// Haar levels a tile thread holds (`2^L x 2^L` complex values twice, in registers or local
 /// memory); more is refused rather than run another way.
