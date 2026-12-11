@@ -36,6 +36,7 @@ use super::super::kernels::select::min_max_by_threads;
 use super::draws::Kind;
 use super::grid::unit_axis;
 use super::inputs::voxel_mm;
+use super::kplan::{Domain, Factors, KPlan};
 use super::kspace::{
     Mul, Per, Steps, abs, centred_freqs, cis, in_kspace, planes, ramp, scale, scale_plane,
     through_kspace,
@@ -59,12 +60,14 @@ super::op::opts!(Complex Eddy = "eddy" by eddy {
     strength: Option<f64> = opt_given(),
 });
 
-fn stimulated_echo(o: &StimulatedEcho, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+super::kplan::host!(stimulated_echo(StimulatedEcho) = stimulated_echo_plan,);
+
+pub(crate) fn stimulated_echo_plan(o: &StimulatedEcho, ctx: &Ctx) -> Result<KPlan<'static>> {
     let (amp, shift) = (o.max_amp, o.max_shift_px);
     let u = ctx.draw("rand", Kind::Uniform, 1, 1)?;
     let a = (ctx.theta * amp) as f32;
     if a == 0.0 {
-        return Ok(Applied::Done);
+        return Ok(KPlan::Skip(Applied::Done));
     }
     let mut r = [0f32];
     u.fill(0, &mut r)?;
@@ -73,7 +76,7 @@ fn stimulated_echo(o: &StimulatedEcho, ctx: &Ctx, buf: &mut [C32]) -> Result<App
         .iter()
         .map(|&ky| C32::new(1.0, 0.0) + mul_real(cis(-TWO_PI * ky * s), a))
         .collect();
-    through_kspace(ctx, buf, Mul::Complex(&m), Per::Line)
+    Ok(KPlan::Mul(Factors::Complex(m), Per::Line, Domain::Always))
 }
 
 fn iq_ghost(o: &IqGhost, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
