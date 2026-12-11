@@ -110,3 +110,23 @@ def test_host_held_checks_raise_the_hosts_messages() -> None:
     _same(_batch(torch.bool), _meta((0, 0, 0)))
     with pytest.raises(TypeError, match="a bool mask"):
         _device(_batch(torch.bool), _meta())
+
+
+@GPU
+def test_the_deferred_check_gives_the_blocking_text() -> None:
+    """The status record carries the item's aux, so `gpu.check()` formats the stage's own message
+    (window size and kept percent), not a generic reason."""
+    import contextlib
+
+    for _ in range(4):
+        with contextlib.suppress(ValueError):
+            gpu.check()
+    batch, meta = _batch(holes=(None, INSIDE, None)), _meta()
+    with pytest.raises(ValueError) as blocking:
+        _device(batch, meta)
+    gpu_stage.stage("KeptMeasurementCheck", {k: v.cuda() for k, v in batch.items()}, {},
+                    image="measured_kspace", meta=meta)  # fmt: skip
+    with pytest.raises(ValueError) as deferred:
+        gpu.check()
+    assert str(deferred.value) == str(blocking.value)
+    assert "f1" in str(blocking.value)
