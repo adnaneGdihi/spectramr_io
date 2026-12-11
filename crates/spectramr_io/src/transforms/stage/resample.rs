@@ -153,6 +153,17 @@ fn floats(v: &[f64]) -> Meta {
     Meta::Tuple(v.iter().map(|&x| Meta::Float(x)).collect())
 }
 
+/// Resize's warning when the resampled shape misses the target.
+pub fn resize_miss(now: [usize; 3], so: [usize; 3]) -> String {
+    let shown: Vec<String> = so.iter().map(|v| format!("np.int64({v})")).collect();
+    let now_f = now.map(|v| v as f64);
+    format!(
+        "Output shape {} != target shape ({}). Fixing with CropOrPad",
+        pyrepr::tuple(&now_f, true),
+        shown.join(", ")
+    )
+}
+
 pub struct Resize {
     pub target: [i64; 3],
     pub image_interp: String,
@@ -197,14 +208,8 @@ impl Stage for Resize {
         if now == so {
             return Ok(());
         }
-        let shown: Vec<String> = so.iter().map(|v| format!("np.int64({v})")).collect();
-        let now_f = now.map(|v| v as f64);
         ctx.warnings.push(Warning {
-            message: format!(
-                "Output shape {} != target shape ({}). Fixing with CropOrPad",
-                pyrepr::tuple(&now_f, true),
-                shown.join(", ")
-            ),
+            message: resize_miss(now, so),
         });
         let pad = Pad {
             bounds: [0; 6],

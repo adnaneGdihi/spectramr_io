@@ -66,52 +66,73 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
             extreme(dev, seg, (t.dtype, stat), st, fill)?;
         }
         let rc = if oc > 0 { oc } else { c };
-        let ovox = ox * oy * oz;
-        let rows = u32::try_from(b * rc).ok().filter(|&r| r < 65536);
-        let blocks = u32::try_from(ovox.div_ceil(BLOCK as usize)).ok();
-        let (Some(rows), Some(blocks)) = (rows, blocks) else {
-            return Err(Error::Unsupported(format!(
-                "{}: {ovox} voxels by {} rows exceed one gather launch",
-                call.name,
-                b * rc
-            )));
-        };
-        let u = |v: usize| Arg::U(v as u32);
-        let mut a = [
-            Arg::P(bufs.inputs[j]),
-            Arg::P(bufs.outputs[j]),
-            Arg::P(maps),
-            Arg::P(cmap),
-            Arg::P(fill),
-            u(c),
-            u(nx),
-            u(ny),
-            u(nz),
-            u(rc),
-            u(ox),
-            u(oy),
-            u(oz),
-        ];
-        let sz = t.dtype.size();
-        let xrows = u32::try_from(b * rc * ox).ok().filter(|&r| r < 65536);
-        let xblocks = u32::try_from((oy * oz).div_ceil(BLOCK as usize)).ok();
-        if let (Some(xr), Some(xb)) = (xrows, xblocks) {
-            dev.l
-                .run(&format!("cp_gather_x{sz}"), (xb.max(1), xr), BLOCK, &mut a)?;
-        } else {
-            dev.l.run(
-                &format!("cp_gather{sz}"),
-                (blocks.max(1), rows),
-                BLOCK,
-                &mut a,
-            )?;
-        }
+        let io = (bufs.inputs[j], bufs.outputs[j]);
+        let d = [b, c, nx, ny, nz, rc];
+        gather(
+            (dev, call.name),
+            io,
+            (maps, cmap, fill),
+            d,
+            [ox, oy, oz],
+            t.dtype.size(),
+        )?;
     }
     if let Some(&at) = p.params.get(5) {
         for (i, &out) in bufs.outputs[p.reads.len()..].iter().enumerate() {
             dev.l
                 .copy(out, maps + (at as usize + 128 * b * i) as u64, 128 * b)?;
         }
+    }
+    Ok(())
+}
+
+/// One gather of `[b, c, nx, ny, nz]` at `src` through the per-item axis maps (and channel
+/// maps when `cmap` is set) into `rc` channels of `[ox, oy, oz]` at `dst`; `sz`-byte elements.
+pub(super) fn gather(
+    (dev, name): (&Dev, &str),
+    (src, dst): (u64, u64),
+    (maps, cmap, fill): (u64, u64, u64),
+    [b, c, nx, ny, nz, rc]: [usize; 6],
+    [ox, oy, oz]: [usize; 3],
+    sz: usize,
+) -> Result<()> {
+    let ovox = ox * oy * oz;
+    let rows = u32::try_from(b * rc).ok().filter(|&r| r < 65536);
+    let blocks = u32::try_from(ovox.div_ceil(BLOCK as usize)).ok();
+    let (Some(rows), Some(blocks)) = (rows, blocks) else {
+        return Err(Error::Unsupported(format!(
+            "{name}: {ovox} voxels by {} rows exceed one gather launch",
+            b * rc
+        )));
+    };
+    let u = |v: usize| Arg::U(v as u32);
+    let mut a = [
+        Arg::P(src),
+        Arg::P(dst),
+        Arg::P(maps),
+        Arg::P(cmap),
+        Arg::P(fill),
+        u(c),
+        u(nx),
+        u(ny),
+        u(nz),
+        u(rc),
+        u(ox),
+        u(oy),
+        u(oz),
+    ];
+    let xrows = u32::try_from(b * rc * ox).ok().filter(|&r| r < 65536);
+    let xblocks = u32::try_from((oy * oz).div_ceil(BLOCK as usize)).ok();
+    if let (Some(xr), Some(xb)) = (xrows, xblocks) {
+        dev.l
+            .run(&format!("cp_gather_x{sz}"), (xb.max(1), xr), BLOCK, &mut a)?;
+    } else {
+        dev.l.run(
+            &format!("cp_gather{sz}"),
+            (blocks.max(1), rows),
+            BLOCK,
+            &mut a,
+        )?;
     }
     Ok(())
 }

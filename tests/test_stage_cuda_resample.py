@@ -26,13 +26,17 @@ def _affine(k):
     return a
 
 
-def _subjects(dtype, shape=(9, 7, 5)):
+def _subjects(dtype, shape=(9, 7, 5), same=False):
     g = torch.Generator().manual_seed(3)
     out = []
     for k in range(B):
         x = (torch.rand((1, *shape), generator=g) * 50 - 10).to(dtype)
         s = torch.randint(0, 5, (1, *shape), generator=g).to(dtype)
         ref = torch.rand((1, 4, 6, 3), generator=g)
+        if same:
+            out.append(T.Subject(t1=T.ScalarImage(tensor=x, affine=_affine(k)),
+                                 seg=T.LabelMap(tensor=s, affine=_affine(k)), file_id=f"f{k}"))
+            continue
         out.append(T.Subject(t1=T.ScalarImage(tensor=x, affine=_affine(k)),
                              seg=T.LabelMap(tensor=s, affine=_affine(k)),
                              ref=T.ScalarImage(tensor=ref, affine=np.diag([2.0, 1.2, 1.5, 1.0])),
@@ -40,19 +44,28 @@ def _subjects(dtype, shape=(9, 7, 5)):
     return out
 
 
-def _run(stage, dtype, shape=(9, 7, 5)):
-    want = nat.plane_collate([stage(s) for s in _subjects(dtype, shape)])
-    given = nat.plane_collate(_subjects(dtype, shape))
+def _run(stage, dtype, shape=(9, 7, 5), name="Resample", same=False):
+    import warnings
+
+    with warnings.catch_warnings(record=True) as host_warned:
+        warnings.simplefilter("always")
+        want = nat.plane_collate([stage(s) for s in _subjects(dtype, shape, same)])
+    given = nat.plane_collate(_subjects(dtype, shape, same))
     batch = {k: ({**v, "data": v["data"].cuda()} if isinstance(v, dict) else v)
              for k, v in given.items()}  # fmt: skip
-    dev = gpu_stage.stage("Resample", batch, stage._plane_options(), image="t1", _piece=True)
-    for key in ("t1", "seg", "ref"):
+    with warnings.catch_warnings(record=True) as dev_warned:
+        warnings.simplefilter("always")
+        dev = gpu_stage.stage(name, batch, stage._plane_options(), image="t1", _piece=True)
+    shown = [[(w.category, str(w.message)) for w in r] for r in (dev_warned, host_warned)]
+    assert shown[0] == shown[1]
+    for key in ("t1", "seg") if same else ("t1", "seg", "ref"):
         d, w = dev[key], want[key]
         assert d["type"] == w["type"], key
         assert (tuple(d["data"].shape), d["data"].dtype) == (tuple(w["data"].shape), w["data"].dtype)
         assert torch.equal(d["data"].cpu(), w["data"]), key
         a = d["affine"].cpu().numpy() if torch.is_tensor(d["affine"]) else np.asarray(d["affine"])
         assert np.array_equal(a.view(np.int64), np.asarray(w["affine"]).view(np.int64)), key
+    return len(shown[1])
 
 
 DTYPES = [torch.float32, torch.float64, torch.int8, torch.uint8, torch.int16, torch.int32,
@@ -93,3 +106,18 @@ def test_the_host_refusals_raise_the_hosts_text() -> None:
         gpu_stage.stage("Resample", batch, T.Resample(1.5)._plane_options(), image="t1",
                         _piece=True)  # fmt: skip
     assert str(dev.value) == str(host.value)
+
+
+RESIZE = [(4, 6, 3), (13, 7, 2), (5, 11, 5), (-1, 3, 9), (7, 7, 7), (9, 7, 5)]
+
+
+@GPU
+@pytest.mark.parametrize("dtype", [torch.float32, torch.int16, torch.uint8])
+@pytest.mark.parametrize("interp", ["nearest", "linear"])
+def test_resize_is_the_hosts_and_its_fix_up_warns_as_the_host_does(dtype, interp) -> None:
+    warned = 0
+    for t in RESIZE:
+        stage = T.Resize(t, image_interpolation=interp)
+        warned += _run(stage, dtype, name="Resize", same=True)
+    assert warned > 0, "no target exercised the CropOrPad fix-up"
+

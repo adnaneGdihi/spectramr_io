@@ -10,7 +10,10 @@ use super::{Call, host_affine, image_kind, image5};
 
 /// Item `k`'s images as `(key, [x, y, z], affine)`; an image without a host affine is left out.
 #[allow(clippy::type_complexity)]
-fn images<'a>(call: &'a Call, k: usize) -> Result<Vec<(&'a str, [usize; 3], [[f64; 4]; 4])>> {
+pub(super) fn images<'a>(
+    call: &'a Call,
+    k: usize,
+) -> Result<Vec<(&'a str, [usize; 3], [[f64; 4]; 4])>> {
     let mut v = Vec::new();
     for (key, t) in call.inputs {
         if image_kind(call, k, key).is_none() {

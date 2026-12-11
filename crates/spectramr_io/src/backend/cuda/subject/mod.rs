@@ -13,8 +13,11 @@ mod alias;
 mod coil;
 mod crop_pad;
 mod kept;
+mod launch;
 mod layout;
 mod noise_gate;
+#[cfg(feature = "parity")]
+mod piece;
 mod rep;
 #[cfg_attr(not(feature = "parity"), allow(dead_code))]
 mod resample;
@@ -277,100 +280,14 @@ pub fn plan(call: &Call, ordinal: i32) -> Result<(Plan, usize)> {
     Ok((p, single::workspace(&c.call(), ordinal)?.bytes))
 }
 
+#[cfg(feature = "parity")]
+pub use piece::{apply_piece, plan_piece};
+
 /// Run `call` on `ordinal`'s `stream` into the caller's buffers.
 pub fn apply(call: &Call, at: (i32, u64), bufs: &Buffers) -> Result<()> {
     let (p, need) = plan(call, at.0)?;
     let body = lookup(call.name).ok().map(|o| o.2);
-    launch(call, at, bufs, (&p, need), body)
-}
-
-/// A stage whose description and body are written but not yet registered (parity builds only):
-/// its plan and launch through the same checks as [`apply`]. Each arm leaves when its stage
-/// joins `SUBJECT` and [`OPS`].
-#[cfg(feature = "parity")]
-type Piece = (fn(&Call) -> Result<Plan>, Bytes, Run);
-
-#[cfg(feature = "parity")]
-fn piece(name: &str) -> Result<Piece> {
-    match name {
-        "Resample" => Ok((device::resample::describe, resample::bytes, resample::run)),
-        _ => Err(Error::Value(format!("{name} is not an unregistered piece"))),
-    }
-}
-
-/// [`plan`] of an unregistered piece.
-#[cfg(feature = "parity")]
-pub fn plan_piece(call: &Call, ordinal: i32) -> Result<(Plan, usize)> {
-    let (describe, bytes, _) = piece(call.name)?;
-    let p = describe(call)?;
-    let n = bytes(&p, call, &SizeCtx { ordinal })?;
-    Ok((p, n))
-}
-
-/// [`apply`] of an unregistered piece.
-#[cfg(feature = "parity")]
-pub fn apply_piece(call: &Call, at: (i32, u64), bufs: &Buffers) -> Result<()> {
-    let (p, need) = plan_piece(call, at.0)?;
-    launch(call, at, bufs, (&p, need), Some(piece(call.name)?.2))
-}
-
-fn launch(
-    call: &Call,
-    (ordinal, stream): (i32, u64),
-    bufs: &Buffers,
-    (p, need): (&Plan, usize),
-    body: Option<Run>,
-) -> Result<()> {
-    if bufs.workspace.1 < need {
-        return Err(Error::Value(format!(
-            "workspace of {} bytes, the call needs {need}",
-            bufs.workspace.1
-        )));
-    }
-    if bufs.inputs.len() != p.reads.len() || bufs.outputs.len() != p.outputs.len() {
-        return Err(Error::Value(format!(
-            "{}: {} inputs and {} outputs for a plan of {} and {}",
-            call.name,
-            bufs.inputs.len(),
-            bufs.outputs.len(),
-            p.reads.len(),
-            p.outputs.len()
-        )));
-    }
-    if p.status && bufs.status == 0 {
-        return Err(Error::Value(format!(
-            "{} writes a status vector",
-            call.name
-        )));
-    }
-    // A SUBJECT row has an OPS body; anything else is the degenerate single-output case.
-    if let Some(run) = body {
-        let dev = Dev {
-            l: Launch::new(&MODULE, ordinal, stream)?,
-            ws: bufs.workspace.0,
-            ordinal,
-        };
-        run(&dev, p, call, bufs)?;
-    } else {
-        let c = single_call(call)?;
-        single::apply(
-            &c.call(),
-            (ordinal, stream),
-            bufs.inputs[0],
-            bufs.outputs[0],
-            bufs.workspace,
-        )?;
-    }
-    fold(p, call, (ordinal, stream), bufs)
-}
-
-/// Fold the call's status into the device record (`backend::cuda::status`).
-fn fold(p: &Plan, call: &Call, at: (i32, u64), bufs: &Buffers) -> Result<()> {
-    if !p.status {
-        return Ok(());
-    }
-    let n = call.items.len();
-    status::fold(at, (bufs.status, bufs.aux(n)), n, bufs.record)
+    launch::launch(call, at, bufs, (&p, need), body)
 }
 
 fn lookup(name: &str) -> Result<(&'static str, Bytes, Run)> {
