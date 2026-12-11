@@ -346,3 +346,22 @@ def test_espirit_refusals_are_the_hosts() -> None:
     with pytest.raises(ValueError, match="found no k-space"):
         gpu_stage.stage("ESPIRiTSensitivityTransform", {"input": odd["kspace"]},
                         stage._plane_options())  # fmt: skip
+
+
+@GPU
+def test_espirit_published_maps_are_checked_not_estimated() -> None:
+    from spectramr.data.plane.project.espirit_sensitivity import ESPIRiTSensitivityTransform
+
+    stage = ESPIRiTSensitivityTransform(acs_size=10, kernel_size=3, keys=("kspace",))
+    x, maps = _c((B, 3, 16, 14, 1), 1).cuda(), _c((B, 3, 16, 14, 1), 2).cuda()
+    ok = "acs_size=10;kernel_size=3;eigen_threshold=0.95"
+    batch = {"kspace": x, "sensitivity_complex": maps, "file_id": list(IDS),
+             "coil_maps_source": ["store"] * B, "coil_maps_calibration": [ok] * B}  # fmt: skip
+    out = gpu_stage.stage("ESPIRiTSensitivityTransform", batch, stage._plane_options()).check()
+    assert out["sensitivity_complex"] is maps
+    bad = batch | {"coil_maps_calibration": ["acs_size=24"] * B}
+    with pytest.raises(ValueError, match="were estimated with"):
+        gpu_stage.stage("ESPIRiTSensitivityTransform", bad, stage._plane_options())
+    gone = {k: v for k, v in batch.items() if k != "coil_maps_source"}
+    with pytest.raises(ValueError, match="no coil_maps_source"):
+        gpu_stage.stage("ESPIRiTSensitivityTransform", gone, stage._plane_options())
