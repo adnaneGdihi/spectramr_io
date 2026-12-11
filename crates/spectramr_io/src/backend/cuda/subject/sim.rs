@@ -14,6 +14,7 @@ static MODULE: Module = Module {
         include_str!("sim_filter.cu"),
         include_str!("sim_warp.cu"),
         include_str!("sim_ulf.cu"),
+        include_str!("sim_nufft.cu"),
         include_str!("../runtime/select.cu")
     ),
     kernels: &[
@@ -66,6 +67,12 @@ static MODULE: Module = Module {
         "q_init_count",
         "q_hist",
         "q_pick",
+        "nr_gather",
+        "nr_coords",
+        "nr_ramp",
+        "nr_pm_taps",
+        "nr_pm_spread",
+        "nr_pm_gather",
     ],
 };
 

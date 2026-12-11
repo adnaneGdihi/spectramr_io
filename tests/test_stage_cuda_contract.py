@@ -15,6 +15,7 @@ import warnings
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
+from _stage_cuda_sim_cases import NUFFT, _project, _twin, _unwarp_artifact  # noqa: E402
 from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
@@ -179,6 +180,8 @@ CASES = {
         lambda: _project().SimulateULFFromQMaps(run_seed=7),
         {"pd": _x((1, 8, 6, 2)).abs(), "t1": _x((1, 8, 6, 2)).abs() * 100 + 500,
          "t2": _x((1, 8, 6, 2)).abs() * 10 + 50}),
+    "NufftAdjointRecon": lambda: (_shell("NufftAdjointRecon", NUFFT), {"input": _x((4, 8, 6, 1))},
+                                  NUFFT, (), "input"),
 }  # fmt: skip
 
 
@@ -193,36 +196,6 @@ HOST_FIELDS = {
 LABELS = {"_ResampleToReferenceTransform": {"seg"}}
 
 
-def _project():
-    import spectramr.data.plane.project as P
-
-    return P
-
-
-def _unwarp_artifact():
-    import tempfile
-    from pathlib import Path
-
-    from spectramr.data.hardware_warp_artifacts import identity_artifact, write_artifact
-
-    a = identity_artifact(min_degree=2, max_degree=3, ball_radius_mm=60.0, basis_points_per_axis=6,
-                          unit_id="unit", software_version="v1", center_mm=(1.0, -2.0, 3.0))  # fmt: skip
-    a["coeffs"] = [10.0 * (-1) ** i / len(a["coeffs"]) for i in range(len(a["coeffs"]))]
-    return write_artifact(a, Path(tempfile.mkdtemp()) / "warp.json")
-
-
-def _twin(chain):
-    from spectramr.infrastructure.physics.digital_twin.levels import _NATIVE_STAGE_FLAGS
-    from spectramr.infrastructure.physics.digital_twin.provider import TwinProvider
-    from spectramr.infrastructure.physics.digital_twin.simulator import DigitalTwinSimulator
-
-    def make(size):
-        flags = dict.fromkeys(_NATIVE_STAGE_FLAGS.values(), False)
-        flags.update({_NATIVE_STAGE_FLAGS[s]: True for s in chain})
-        return DigitalTwinSimulator(im_size=size, marker_type="none", mask_axis="phase",
-                                    phase_encode_axis=-2, **flags)  # fmt: skip
-
-    return _project().DigitalTwinDegradation(TwinProvider(make, size=(16, 12)), pe_axis="W")
 
 
 

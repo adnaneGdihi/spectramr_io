@@ -36,12 +36,11 @@ const MISSING: &[(&str, &str)] = &[
     ("stage:FederatedPair", PENDING),
     ("stage:RepetitionLayout", PENDING),
     ("stage:AcquiredNoisePower", PENDING),
-    ("stage:NufftAdjointRecon", PENDING),
     ("stage:B0FromEcho", PENDING),
 ];
 
 /// The most rows [`MISSING`] may hold; lower it as ports land, never raise it to hide one.
-const CEILING: usize = 34;
+const CEILING: usize = 33;
 
 /// Modes of a stage whose CUDA path exists or is planned but which that path cannot run yet:
 /// `stage:<kind>[<mode>]`, with the reason. The same ratchet: rows only leave.
