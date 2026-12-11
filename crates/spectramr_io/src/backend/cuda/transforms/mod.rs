@@ -21,6 +21,7 @@ mod intensity;
 mod lanec;
 mod lesion;
 mod ops;
+mod pad;
 mod reduce;
 mod resample;
 mod rescale;

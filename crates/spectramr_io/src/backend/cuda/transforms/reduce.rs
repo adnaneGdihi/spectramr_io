@@ -145,7 +145,7 @@ pub(super) fn order_stats(
             Arg::P(state),
             Arg::P(hist),
         ];
-        dev.c.run("q_hist", (blocks, nseg as u32), BLOCK, &mut a)?;
+        dev.c.run("rd_hist", (blocks, nseg as u32), BLOCK, &mut a)?;
         let mut a = [Arg::P(hist), Arg::P(state), u(nseg), Arg::U(shift)];
         dev.runc("q_pick", 2 * nseg, &mut a)?;
     }

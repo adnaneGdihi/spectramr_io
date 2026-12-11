@@ -251,6 +251,7 @@ AFFINES = [
     dict(scales=(1.0, 1.2, 0.7), degrees=(10, 0, 0), translation=(0, 3, 0), center="origin"),
     dict(scales=(1.05, 0.95, 1.0), degrees=(3, 4, -6), translation=(1, 0, -1),
          image_interpolation="bspline"),
+    dict(scales=(0.9, 1.1, 1.0), degrees=(8, 0, -4), translation=(0, 1, 0), default_pad_value="mean"),
 ]  # fmt: skip
 
 

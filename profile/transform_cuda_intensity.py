@@ -140,6 +140,7 @@ def main() -> None:
     p.add_argument("--shape", type=int, nargs=4, default=[1, 256, 256, 96])
     p.add_argument("--reps", type=int, default=30)
     p.add_argument("--host-reps", type=int, default=5)
+    p.add_argument("--rounds", type=int, default=2)
     args = p.parse_args()
     nat = load_native()
     if nat is None:
@@ -172,13 +173,15 @@ def main() -> None:
             if b != 1:
                 continue
             hf = None
-            for t in args.threads:
-                os.environ["RAYON_NUM_THREADS"] = str(t)
-                hf = host_call(name, o, v[0].clone())
-                if hf is None:
-                    break
-                hs = bench(hf, on_cuda=False, warmup=1, reps=args.host_reps, items=1)
-                rec.add(f"{name}/host t={t}", params, hs)
+            # Interleaved rounds: one multi-thread run on a shared node can be off by 2x.
+            for rnd in range(args.rounds):
+                for t in args.threads:
+                    os.environ["RAYON_NUM_THREADS"] = str(t)
+                    hf = host_call(name, o, v[0].clone())
+                    if hf is None:
+                        break
+                    hs = bench(hf, on_cuda=False, warmup=1, reps=args.host_reps, items=1)
+                    rec.add(f"{name}/host t={t} r{rnd}", params, hs)
             if hf is not None:
                 ref = hf().numpy()
                 fn()

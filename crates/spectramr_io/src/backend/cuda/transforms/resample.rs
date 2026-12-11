@@ -14,7 +14,7 @@ use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::kernels::interp::grid::Maps;
 use crate::kernels::interp::{Interp, interp_of};
-use crate::sample::itk_grid::{grid_of, spacing_reference};
+use crate::sample::itk_grid::{affine_of, grid_of, spacing_reference};
 use crate::transforms::stage::resample::RandomAnisotropy;
 
 const RG: usize = 33;
@@ -44,8 +44,8 @@ fn plan(call: &Call) -> Result<Plan> {
     let size = [nx, ny, nz];
     let (mut one, mut two, mut lin) = (Vec::new(), Vec::new(), Vec::new());
     let (mut mid, mut lines, mut most) = (0usize, [0usize; 2], [0usize; 2]);
-    for k in 0..b {
-        let (opts, a) = split_affine(&call.items[k])?;
+    for (k, item) in call.items.iter().enumerate().take(b) {
+        let (opts, a) = split_affine(item)?;
         let (opts, target) = split_triple(&opts, "target")?;
         let target = target.ok_or_else(|| {
             Error::Value("RandomAnisotropy on the device takes each item's recorded target".into())
@@ -62,11 +62,13 @@ fn plan(call: &Call) -> Result<Plan> {
         });
         let src = grid_of(&a, size);
         let low = spacing_reference(&src, target)?;
-        let (sm, lm) = (src.maps()?, low.maps()?);
+        // Pass 2 reads the intermediate through its RAS affine, as the host's second Resample does.
+        let back = grid_of(&affine_of(&low), low.size);
+        let (sm, lm, bm) = (src.maps()?, low.maps()?, back.maps()?);
         let vol = lm.size.iter().product::<usize>();
         let plane = lm.size[1] * lm.size[2];
         row(&mut one, &lm, &sm, [k * c * nx * ny * nz, mid, lines[0]]);
-        row(&mut two, &sm, &lm, [mid, k * c * nx * ny * nz, lines[1]]);
+        row(&mut two, &sm, &bm, [mid, k * c * nx * ny * nz, lines[1]]);
         mid += c * vol;
         lines[0] += plane;
         lines[1] += ny * nz;

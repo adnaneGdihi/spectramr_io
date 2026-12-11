@@ -16,7 +16,8 @@ pub(super) static MODULE: Module = Module {
         include_str!("elastic.cu"),
         include_str!("bspline.cu"),
         include_str!("affine.cu"),
-        include_str!("resample.cu")
+        include_str!("resample.cu"),
+        include_str!("pad.cu")
     ),
     kernels: &[
         "q_init",
@@ -52,6 +53,10 @@ pub(super) static MODULE: Module = Module {
         "rs_lines",
         "rs_sample",
         "gm_frames",
+        "rd_hist",
+        "pd_borders",
+        "pd_leaf",
+        "pd_tree",
     ],
 };
 

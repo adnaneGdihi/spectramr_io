@@ -143,3 +143,35 @@ extern "C" __global__ void rd_stats(const u32* state, u32 nseg, float* stats) {
     stats[2 * s] = rd_unkey(state[5 * s]);
     stats[2 * s + 1] = rd_unkey(state[5 * s + 2]);
 }
+
+// q_hist (runtime/select.cu) with one shared histogram pair per warp: intensity keys share a few
+// top bytes, so a block-wide histogram serialises its atomics on one or two bins. Same counts,
+// same state flag; blockDim.x must be 256.
+extern "C" __global__ void rd_hist(const unsigned* keys, unsigned per, unsigned shift,
+                                   unsigned* state, unsigned* hist) {
+    __shared__ unsigned h[8][512];
+    for (unsigned t = threadIdx.x; t < 8 * 512; t += blockDim.x) (&h[0][0])[t] = 0;
+    __syncthreads();
+    unsigned s = blockIdx.y, w = threadIdx.x >> 5;
+    const unsigned* k = keys + (unsigned long long)s * per;
+    unsigned p0 = state[5 * s], p1 = state[5 * s + 2];
+    bool nan = false;
+    for (unsigned i = blockIdx.x * blockDim.x + threadIdx.x; i < per; i += gridDim.x * blockDim.x) {
+        unsigned key = k[i];
+        if (shift == 24) {
+            nan |= key > 0x7f800000u;
+            atomicAdd(&h[w][key >> 24], 1u);
+        } else {
+            unsigned hb = shift + 8, d = (key >> shift) & 255u;
+            if ((key >> hb) == (p0 >> hb)) atomicAdd(&h[w][d], 1u);
+            if ((key >> hb) == (p1 >> hb)) atomicAdd(&h[w][256 + d], 1u);
+        }
+    }
+    if (nan) atomicOr(state + 5 * s + 4, 1u);
+    __syncthreads();
+    for (unsigned t = threadIdx.x; t < 512; t += blockDim.x) {
+        unsigned b = shift == 24 ? (t & 255u) : t, c = 0;
+        for (int q = 0; q < 8; ++q) c += h[q][b];
+        if (c) atomicAdd(hist + 512 * s + t, c);
+    }
+}

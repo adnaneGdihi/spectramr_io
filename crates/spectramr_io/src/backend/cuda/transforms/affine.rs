@@ -3,8 +3,9 @@
 //! output-to-input map (`affine_map`); `af_lines` evaluates `interp/run.rs`'s scanline ends on
 //! the device and `af_sample` samples every voxel (nearest, linear, or cubic B-spline over the
 //! prefiltered channels of `bs_line`) in the host's float64 order, so the output is bitwise the
-//! host stage's. The default is the item's number or each channel's minimum (a NaN winning,
-//! reduced on the device); the border-mean defaults (`mean`/`otsu`) are refused by name.
+//! host stage's. The default is the item's number, each channel's minimum (a NaN winning,
+//! reduced on the device) or its border mean (`pad.rs`); the Otsu border default is refused by
+//! name.
 
 use super::common::{aligned, build_opts, u};
 use super::elastic::split_affine;
@@ -20,11 +21,19 @@ use crate::transforms::warp::affine_map;
 const AG: usize = 34;
 const EP: usize = 64;
 
-/// Per item the geometry row, the sampling mode (0 nearest, 1 linear, 2 B-spline) and the
-/// defaults (`None`: each channel's minimum).
-fn plan(call: &Call) -> Result<(Vec<f64>, u32, Option<Vec<f32>>)> {
+/// Where an item's per-channel default comes from.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Kind {
+    Number,
+    Minimum,
+    Mean,
+}
+
+/// Per item the geometry row, the sampling mode (0 nearest, 1 linear, 2 B-spline), the default's
+/// kind and the numbers of a `Number` default.
+fn plan(call: &Call) -> Result<(Vec<f64>, u32, Kind, Vec<f32>)> {
     let size = [call.shape[2], call.shape[3], call.shape[4]];
-    let (mut g, mut lin, mut num, mut minimum) = (Vec::new(), Vec::new(), Vec::new(), 0usize);
+    let (mut g, mut lin, mut kinds, mut num) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for k in 0..call.shape[0] {
         let (opts, a) = split_affine(&call.items[k])?;
         let st = build_opts::<Affine>(opts)?;
@@ -33,15 +42,19 @@ fn plan(call: &Call) -> Result<(Vec<f64>, u32, Option<Vec<f32>>)> {
             Interp::Linear => 1,
             Interp::BSpline => 2,
         });
-        match st.pad_value {
-            PadValue::Number(v) => num.extend(std::iter::repeat_n(v as f32, call.shape[1])),
-            PadValue::Minimum => minimum += 1,
-            PadValue::Borders { .. } => {
+        kinds.push(match st.pad_value {
+            PadValue::Number(v) => {
+                num.extend(std::iter::repeat_n(v as f32, call.shape[1]));
+                Kind::Number
+            }
+            PadValue::Minimum => Kind::Minimum,
+            PadValue::Borders { otsu: false } => Kind::Mean,
+            PadValue::Borders { otsu: true } => {
                 return Err(Error::Unsupported(
-                    "Affine with a border-mean default (mean/otsu) has no CUDA stage yet".into(),
+                    "Affine with the Otsu border default has no CUDA stage yet".into(),
                 ));
             }
-        }
+        });
         let maps = grid_of(&a, size).maps()?;
         let pm = affine_map(&st.params, &a, size)?;
         g.extend(maps.origin);
@@ -52,18 +65,19 @@ fn plan(call: &Call) -> Result<(Vec<f64>, u32, Option<Vec<f32>>)> {
         g.push(0.0);
     }
     let linear = super::common::same(&lin, "the image interpolation")?;
-    match (minimum, num.is_empty()) {
-        (0, _) => Ok((g, linear, Some(num))),
-        (_, true) => Ok((g, linear, None)),
-        _ => Err(Error::Value(
-            "the items of one device call must share the kind of default pad value".into(),
-        )),
-    }
+    let kind = super::common::same(&kinds, "the kind of default pad value")?;
+    Ok((g, linear, kind, num))
 }
 
 pub(super) fn table_bytes(call: &Call) -> Result<usize> {
     let [b, c, _, ny, nz] = call.shape;
-    let coef = if plan(call)?.1 == 2 {
+    let (_, mode, kind, _) = plan(call)?;
+    let mean = if kind == Kind::Mean {
+        super::pad::table_bytes(call.shape)
+    } else {
+        0
+    };
+    let coef = if mode == 2 {
         aligned(8 * call.shape.iter().product::<usize>())
     } else {
         0
@@ -72,7 +86,8 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
         + aligned(48 * b * ny * nz)
         + aligned(4 * b * c * EP)
         + aligned(4 * b * c)
-        + coef)
+        + coef
+        + mean)
 }
 
 /// The prefiltered float64 coefficients of every channel (`prefilter::coefficients`).
@@ -108,15 +123,20 @@ fn prefilter(dev: &Dev, x: u64, coef: u64, shape: [usize; 5]) -> Result<()> {
 }
 
 pub(super) fn affine(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
-    let (g, mode, num) = plan(call)?;
+    let (g, mode, kind, num) = plan(call)?;
     let [b, c, nx, ny, nz] = call.shape;
     let mut sc = super::intensity::scratch(dev);
     let tg = super::intensity::up(dev, &mut sc, &g)?;
     let lines = sc.take(48 * b * ny * nz)?;
     let part = sc.take(4 * b * c * EP)?;
-    let fill = match num {
-        Some(v) => super::intensity::up(dev, &mut sc, &v)?,
-        None => {
+    let fill = match kind {
+        Kind::Number => super::intensity::up(dev, &mut sc, &num)?,
+        Kind::Mean => {
+            let fill = sc.take(4 * b * c)?;
+            super::pad::border_mean(dev, &mut sc, x, call.shape, fill)?;
+            fill
+        }
+        Kind::Minimum => {
             let fill = sc.take(4 * b * c)?;
             let vol = (nx * ny * nz) as u64;
             let rows = (b * c) as u32;
