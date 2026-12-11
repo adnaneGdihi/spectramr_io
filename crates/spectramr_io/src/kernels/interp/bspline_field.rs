@@ -8,18 +8,38 @@
 //! starting one grid spacing before the domain origin.
 //! [`Field::map`] ports `TransformPoint`: the point's continuous index in the control grid, the
 //! valid-region test (index in `[1, n - 2)`, an index within 4 ulps of `n - 2` moved to 6 ulps
-//! below it), the order-3 weights from `BSplineKernelFunction`, the 64-term sum in scanline order
-//! (axis 0 fastest) of `weight * coefficient`, then `+ point`. Outside the valid region the point
-//! maps to itself. Coefficients are `elastic.py`'s `control_points` array `(nx, ny, nz, 3)`,
+//! below it), the order-3 weights from `BSplineKernelFunction`, the 64-term weighted sum of the
+//! coefficients, then `+ point`. Outside the valid region the point maps to itself. The sum is
+//! taken separably (axis 0, then 1, then 2) instead of ITK's 64 products, so it differs from ITK
+//! by rounding only; the axis-0/1 partial sums of every axis-2 control index are kept per thread
+//! for the last `(ci0, ci1)`, which a scanline along axis 2 repeats, so a voxel there costs 4
+//! terms instead of 64. Coefficients are `elastic.py`'s `control_points` array `(nx, ny, nz, 3)`,
 //! C-contiguous, physical (LPS) displacements: SimpleITK's `flatten(order="F")` parameters.
 
 use super::super::super::core::error::{Error, Result};
 use super::grid::{Grid, Maps, itk_floor};
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A B-spline transform: control grid geometry and its coefficients.
 pub struct Field<'a> {
     maps: Maps,
     coef: &'a [f64],
+    /// Distinguishes this field's cached partial sums from any other field's.
+    id: u64,
+}
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+/// One thread's partial sums: `(field id, ci0 bits, ci1 bits)` and, per axis-2 control index,
+/// the axis-0/1 weighted sum of the three coefficient components.
+struct Partial {
+    key: Option<(u64, u64, u64)>,
+    sums: Vec<[f64; 3]>,
+}
+
+thread_local! {
+    static PARTIAL: RefCell<Partial> = const { RefCell::new(Partial { key: None, sums: Vec::new() }) };
 }
 
 impl<'a> Field<'a> {
@@ -43,6 +63,7 @@ impl<'a> Field<'a> {
         Ok(Field {
             maps: grid.maps()?,
             coef,
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
         })
     }
 
@@ -65,18 +86,38 @@ impl<'a> Field<'a> {
             }
         }
         let [_, ny, nz] = self.maps.size;
-        let mut out = [0f64; 3];
-        for c in 0..4 {
-            for b in 0..4 {
-                for a in 0..4 {
-                    let w = 1.0 * w1[0][a] * w1[1][b] * w1[2][c];
-                    let at = (((start[0] + a) * ny + start[1] + b) * nz + start[2] + c) * 3;
-                    for (j, o) in out.iter_mut().enumerate() {
-                        *o += w * self.coef[at + j];
+        let key = (self.id, ci[0].to_bits(), ci[1].to_bits());
+        let out = PARTIAL.with(|cell| {
+            let mut part = cell.borrow_mut();
+            if part.key != Some(key) {
+                part.sums.clear();
+                for z in 0..nz {
+                    let mut pc = [0f64; 3];
+                    for b in 0..4 {
+                        let mut pb = [0f64; 3];
+                        for a in 0..4 {
+                            let at = (((start[0] + a) * ny + start[1] + b) * nz + z) * 3;
+                            for (j, v) in pb.iter_mut().enumerate() {
+                                *v += w1[0][a] * self.coef[at + j];
+                            }
+                        }
+                        for j in 0..3 {
+                            pc[j] += w1[1][b] * pb[j];
+                        }
                     }
+                    part.sums.push(pc);
+                }
+                part.key = Some(key);
+            }
+            let mut out = [0f64; 3];
+            for c in 0..4 {
+                let pc = part.sums[start[2] + c];
+                for j in 0..3 {
+                    out[j] += w1[2][c] * pc[j];
                 }
             }
-        }
+            out
+        });
         [out[0] + p[0], out[1] + p[1], out[2] + p[2]]
     }
 }
