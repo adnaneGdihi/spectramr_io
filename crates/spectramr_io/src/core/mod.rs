@@ -38,6 +38,7 @@ pub mod hdf5_source;
 #[cfg(test)]
 mod hdf5_tests;
 mod hdf5_types;
+mod hdf5_unshuffle;
 pub mod hdf5_writer;
 mod hdf5_writer_check;
 mod hdf5_writer_chunks;

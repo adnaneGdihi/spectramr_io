@@ -2,11 +2,13 @@
 //! whole. Each such chunk is a contiguous window of the output, so the windows are disjoint and
 //! decode on `scoped_par` threads straight into place; the serial walk in `hdf5_data` then skips
 //! them. A chunk's bytes are decoded by the same `decode_chunk` either way, so the output does not
-//! depend on the thread count. In a loader worker (`RAYON_NUM_THREADS=1`) nothing changes.
+//! depend on the thread count. Chunks used partly are read ahead ([`Ahead`]). In a loader worker
+//! (`RAYON_NUM_THREADS=1`) nothing changes.
 
 use super::hdf5::{Plan, Result};
-use super::hdf5_filters::decode_chunk;
+use super::hdf5_filters::{chunk_fits, decode_chunk};
 use super::hdf5_runs::{run_axis, strides};
+use super::limits::try_zeroed;
 use super::scoped_par;
 use hdf5_reader::chunk_index::ChunkEntry;
 use std::collections::HashMap;
@@ -108,6 +110,97 @@ pub(super) fn decode_whole_par(
         decode_chunk(file, file_len, plan, e, win)
     })?;
     Ok(true)
+}
+
+/// Decoded bytes the read-ahead holds at once: a window of the next partial chunks.
+const AHEAD_BYTES: usize = 64 << 20;
+
+/// Read-ahead for the chunks a selection uses partly (an M4Raw column chunk serves 1/18 of itself
+/// to a slice). On a chunk the serial walk must decode, the next partial chunks in walk order, up
+/// to [`AHEAD_BYTES`], are decoded on `scoped_par` threads and handed out as the walk reaches them.
+/// It runs only on a miss, so a cache hit decodes nothing ahead and the cache counts are the serial
+/// walk's; a chunk decoded ahead and then found cached is the only waste.
+pub(super) struct Ahead<'a> {
+    pub file: &'a File,
+    pub file_len: u64,
+    pub plan: &'a Plan,
+    pub entries: &'a HashMap<Vec<u64>, ChunkEntry>,
+    pub dims: &'a [u64],
+    pub sel: (&'a [u64], &'a [u64]),
+    pub grid: (&'a [u64], &'a [u64]),
+    pub chunk_bytes: usize,
+    held: HashMap<u64, Vec<u8>>,
+}
+
+impl<'a> Ahead<'a> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        file: &'a File,
+        file_len: u64,
+        plan: &'a Plan,
+        entries: &'a HashMap<Vec<u64>, ChunkEntry>,
+        dims: &'a [u64],
+        sel: (&'a [u64], &'a [u64]),
+        grid: (&'a [u64], &'a [u64]),
+        chunk_bytes: usize,
+    ) -> Self {
+        let held = HashMap::new();
+        Ahead {
+            file,
+            file_len,
+            plan,
+            entries,
+            dims,
+            sel,
+            grid,
+            chunk_bytes,
+            held,
+        }
+    }
+
+    /// Chunk `c`'s decoded bytes (entry `e`), from the window or decoded now.
+    pub fn take(&mut self, c: &[u64], e: &ChunkEntry, mut buf: Vec<u8>) -> Result<Vec<u8>> {
+        if !self.held.contains_key(&e.address)
+            && !self.plan.filters.is_empty()
+            && scoped_par::threads()? > 1
+        {
+            // What is left of the last window was found cached; drop it before the next one.
+            self.held.clear();
+            self.fill_from(c)?;
+        }
+        if let Some(v) = self.held.remove(&e.address) {
+            return Ok(v);
+        }
+        buf.resize(self.chunk_bytes, 0);
+        decode_chunk(self.file, self.file_len, self.plan, e, &mut buf)?;
+        Ok(buf)
+    }
+
+    /// Decodes the partial chunks from `c` on, in walk order, up to the window, in parallel.
+    fn fill_from(&mut self, c: &[u64]) -> Result<()> {
+        let (start, count) = self.sel;
+        let cap = (AHEAD_BYTES / self.chunk_bytes.max(1)).max(1);
+        let jobs: Vec<&ChunkEntry> = grid(self.grid.0, self.grid.1)
+            .skip_while(|g| g.as_slice() != c)
+            .filter_map(|g| {
+                let bx = chunk_box(&g, self.dims, start, count);
+                self.entries.get(&bx.origin).filter(|_| !bx.whole)
+            })
+            .take(cap)
+            .collect();
+        if jobs.len() < 2 {
+            return Ok(());
+        }
+        let filtered = !self.plan.filters.is_empty();
+        let got = scoped_par::try_map(&jobs, |e| {
+            chunk_fits(self.file_len, filtered, e.address, e.size, self.chunk_bytes)?;
+            let mut v = try_zeroed(self.chunk_bytes, "an HDF5 chunk")?;
+            decode_chunk(self.file, self.file_len, self.plan, e, &mut v)?;
+            Ok::<_, super::hdf5::Error>((e.address, v))
+        })?;
+        self.held.extend(got);
+        Ok(())
+    }
 }
 
 fn overlap() -> super::hdf5::Error {

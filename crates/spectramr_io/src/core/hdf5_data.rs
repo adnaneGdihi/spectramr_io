@@ -10,7 +10,7 @@
 use super::hdf5::{Error, Layout, Plan, Result};
 use super::hdf5_filters::{chunk_fits, decode_chunk};
 use super::hdf5_group::{Held, LINE, Waiting, flush_group, group_len};
-use super::hdf5_prefetch::{ChunkBox, chunk_box, decode_whole_par, grid};
+use super::hdf5_prefetch::{Ahead, ChunkBox, chunk_box, decode_whole_par, grid};
 use super::hdf5_runs::{copy_box, runs, strides};
 use super::limits::try_zeroed;
 use super::read_cache::{self, BlockKey, FileId};
@@ -167,6 +167,16 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
                 chunk_bytes,
                 out,
             )?;
+            let mut ahead = Ahead::new(
+                file,
+                file_len,
+                plan,
+                entries,
+                dims,
+                (&start, &count),
+                (&first, &last),
+                chunk_bytes,
+            );
             for c in grid(&first, &last) {
                 let ChunkBox {
                     origin,
@@ -202,9 +212,7 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
                         let blk = match key(e.address) {
                             Some(k) if ext != *dims => {
                                 Some(sized(read_cache::decoded(k, || {
-                                    let mut v = try_zeroed(chunk_bytes, "an HDF5 chunk")?;
-                                    decode_chunk(file, file_len, plan, e, &mut v)?;
-                                    Ok(v)
+                                    ahead.take(&c, e, try_zeroed(chunk_bytes, "an HDF5 chunk")?)
                                 })?)?)
                             }
                             _ => None,
@@ -212,10 +220,7 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
                         let held = match blk {
                             Some(b) => Held::Cached(b),
                             None => {
-                                let mut v = pool.pop().unwrap_or_default();
-                                v.resize(chunk_bytes, 0);
-                                decode_chunk(file, file_len, plan, e, &mut v)?;
-                                Held::Owned(v)
+                                Held::Owned(ahead.take(&c, e, pool.pop().unwrap_or_default())?)
                             }
                         };
                         if grouped {
