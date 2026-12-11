@@ -60,6 +60,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     }
     let pe_last = built_shared(call, |o: &AcquiredMeasurement| o.pe_last)?;
     Ok(Plan {
+        warnings: Vec::new(),
         host: Vec::new(),
         drops: Vec::new(),
         like: vec![

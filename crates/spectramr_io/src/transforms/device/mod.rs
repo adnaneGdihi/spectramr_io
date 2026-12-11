@@ -28,6 +28,7 @@ pub mod noise_gate;
 pub mod non_cartesian;
 pub mod qmap_ulf;
 pub mod rep;
+pub mod resample_ref;
 pub mod resolution;
 pub mod sim2rank;
 pub mod slice_profile;
@@ -93,6 +94,9 @@ pub struct Plan {
     /// `"label"`, or `""` to keep the source's) and, unless the stage writes
     /// `"<output>.affine"`, the source's affine.
     pub like: Vec<(String, String, String)>,
+    /// `RuntimeWarning` messages the host stage would raise for this call, one per time the host
+    /// raises it (per item when it warns per item), built by the host stage's own message fn.
+    pub warnings: Vec<String>,
 }
 
 /// One [`Plan::like`] row.
@@ -115,7 +119,7 @@ pub type Reasons = &'static [(i32, &'static str)];
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
 /// description computes on the host from the inputs' shapes, dtypes and options (never from data).
-const SUBJECT: [(&str, Describe, Reasons, Message); 28] = [
+const SUBJECT: [(&str, Describe, Reasons, Message); 29] = [
     (
         "AcquiredMeasurement",
         acquired::describe,
@@ -154,6 +158,7 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 28] = [
     row!("RandomB0Distortion", b0_distortion),
     row!("HardwareUnwarp", hardware_unwarp),
     row!("SimulateULFFromQMaps", qmap_ulf),
+    row!("_ResampleToReferenceTransform", resample_ref),
 ];
 
 /// The multi-output stage names that have a description.

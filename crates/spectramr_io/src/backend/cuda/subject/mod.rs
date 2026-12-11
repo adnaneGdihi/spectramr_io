@@ -20,6 +20,7 @@ mod mrf;
 mod noise_gate;
 mod non_cartesian;
 mod rep;
+mod resample_ref;
 mod resolution;
 mod scale;
 mod sim;
@@ -202,7 +203,7 @@ type Bytes = fn(&Plan, &Call, &SizeCtx) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 28] = [
+const OPS: [(&str, Bytes, Run); 29] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -222,6 +223,11 @@ const OPS: [(&str, Bytes, Run); 28] = [
     ("NoiseGateTransform", noise_gate::bytes, noise_gate::run),
     ("KeptMeasurementCheck", kept::bytes, kept::run),
     ("KSpaceTruncation", truncation::bytes, truncation::run),
+    (
+        "_ResampleToReferenceTransform",
+        resample_ref::bytes,
+        resample_ref::run,
+    ),
     (
         "Sim2RankDegradationTransform",
         sim2rank::bytes,

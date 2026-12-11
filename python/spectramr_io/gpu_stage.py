@@ -30,6 +30,7 @@ device's status record (``gpu.check()``, see ``gpu_status``) and kept on the res
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -163,7 +164,7 @@ def stage(
             tensors[f"{k}.affine"] = torch.as_tensor(v["affine"], dtype=torch.float64).to(dev)
     descs = [(k, list(v.shape), str(v.dtype).removeprefix("torch.")) for k, v in tensors.items()]
     keys = None if seeds is None else [int(s) for s in seeds]
-    reads, outs, has_status, nbytes, host, drops, like = _native.gpu_stage_plan(
+    reads, outs, has_status, nbytes, host, drops, like, warns = _native.gpu_stage_plan(
         name, descs, per, entries, dev.index, image=image, seeds=keys
     )
     for k in reads:
@@ -188,6 +189,8 @@ def stage(
     res._ids, res._call = ids, record[2]
     if status is not None:
         gpu_status.landed(dev)
+    for m in warns:  # the host stage's RuntimeWarnings, as often as the host raises them
+        warnings.warn(m, RuntimeWarning, stacklevel=2)
     return res
 
 
