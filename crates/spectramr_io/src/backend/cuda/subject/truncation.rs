@@ -1,9 +1,9 @@
 //! The body of `KSpaceTruncation` (`transforms::device::truncation`). Images run one after the
 //! other through one workspace: the lifted planes, their window, and the cuFFT work area.
 
-use super::{Buffers, Dev, MODULE, SizeCtx, aligned};
-use crate::backend::cuda::runtime::plan;
-use crate::backend::cuda::runtime::rt::{Arg, Launch};
+use super::{Buffers, Dev, SizeCtx, aligned};
+use crate::backend::cuda::runtime::plan::{self, Precision};
+use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
 use crate::core::error::Result;
 use crate::transforms::device::{Call, Plan, input};
@@ -27,14 +27,18 @@ fn grids(p: &Plan, call: &Call) -> Result<Vec<(usize, [usize; 5], bool)>> {
 
 /// `(spectrum, window, fft work)` byte offsets and the total, on `ordinal`.
 fn layout(p: &Plan, call: &Call, ordinal: i32) -> Result<([usize; 3], usize, usize)> {
-    let l = Launch::new(&MODULE, ordinal, 0)?;
     let (mut spec, mut win, mut work) = (0, 0, 0);
     for (planes, [h, w, kh, kw, _], double) in grids(p, call)? {
         let z = if double { 16 } else { 8 };
         spec = spec.max(aligned(planes * h * w * z));
         win = win.max(aligned(planes * kh * kw * z));
-        work = work.max(plan::work_bytes_of(&l, ordinal, &[h, w], planes, double)?);
-        work = work.max(plan::work_bytes_of(&l, ordinal, &[kh, kw], planes, double)?);
+        let pr = if double {
+            Precision::C128
+        } else {
+            Precision::C64
+        };
+        work = work.max(plan::work_bytes_at(ordinal, &[h, w], planes, pr)?);
+        work = work.max(plan::work_bytes_at(ordinal, &[kh, kw], planes, pr)?);
     }
     Ok(([0, spec, spec + win], spec + win + aligned(work), work))
 }
@@ -78,6 +82,11 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
             continue;
         }
         let double = mode == 2.0;
+        let pr = if double {
+            Precision::C128
+        } else {
+            Precision::C64
+        };
         let tag = match t.dtype {
             DType::F32 => "f4",
             DType::C64 => "c8",
@@ -87,15 +96,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         let (zt, n) = (if double { "c16" } else { "c8" }, planes * d);
         let mut a = [Arg::P(x), Arg::P(z), Arg::L(n as u64), sz(h), sz(w), sz(d)];
         dev.run(&format!("tr_pack_{tag}"), n * h * w, &mut a)?;
-        plan::fftn_of(
-            &dev.l,
-            dev.ordinal,
-            &[h, w],
-            n,
-            (z, z),
-            work,
-            (false, double),
-        )?;
+        plan::fftn_of(&dev.l, dev.ordinal, &[h, w], n, (z, z), work, (false, pr))?;
         let fs = 1.0 / ((h * w) as f64).sqrt();
         let real = |v: f64| if double { Arg::D(v) } else { Arg::F(v as f32) };
         let mut a = [
@@ -109,15 +110,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
             real(fs),
         ];
         dev.run(&format!("tr_window_{zt}"), n * kh * kw, &mut a)?;
-        plan::fftn_of(
-            &dev.l,
-            dev.ordinal,
-            &[kh, kw],
-            n,
-            (u, u),
-            work,
-            (true, double),
-        )?;
+        plan::fftn_of(&dev.l, dev.ordinal, &[kh, kw], n, (u, u), work, (true, pr))?;
         let inv = 1.0 / ((kh * kw) as f64).sqrt();
         let s = ((kh * kw) as f64 / (h * w) as f64).sqrt();
         let mut a = [

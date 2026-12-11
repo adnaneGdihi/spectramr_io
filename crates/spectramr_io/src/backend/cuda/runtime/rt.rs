@@ -144,6 +144,24 @@ fn device(m: &'static Module, ordinal: i32) -> Result<&'static Device> {
     Ok(d)
 }
 
+/// `ordinal`'s primary context made current with no module loaded: for library calls (cuFFT plan
+/// sizing) made outside a launch. The context is retained once per device for the process.
+pub fn primary(ordinal: i32) -> Result<Current> {
+    static CTX: OnceLock<Mutex<HashMap<i32, usize>>> = OnceLock::new();
+    let mut map = (CTX.get_or_init(|| Mutex::new(HashMap::new())).lock())
+        .map_err(|_| rt("context cache", "poisoned"))?;
+    if let Some(&c) = map.get(&ordinal) {
+        return Current::push(c);
+    }
+    require_libraries()?;
+    drv::init().map_err(|e| rt("cuInit", e))?;
+    let dev = drv::device::get(ordinal).map_err(|e| rt("cuDeviceGet", e))?;
+    // SAFETY: `dev` came from `device::get`; the primary context is retained for the process.
+    let ctx = unsafe { drv::primary_ctx::retain(dev) }.map_err(|e| rt("primary context", e))?;
+    map.insert(ordinal, ctx as usize);
+    Current::push(ctx as usize)
+}
+
 /// The device's primary context made current for one call, the caller's restored on drop.
 pub struct Current;
 
