@@ -65,7 +65,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     if k >= c {
         return Ok(plan);
     }
-    if !complex && ch % 2 != 0 {
+    if !complex && !ch.is_multiple_of(2) {
         let shown: Vec<f64> = [s, ch, h, w].iter().map(|&d| d as f64).collect();
         return Err(Error::Value(format!(
             "Unsupported tensor layout for coil compression: shape={}, dtype=torch.{}",

@@ -129,7 +129,7 @@ pub fn describe(call: &Call, keys: &[String], p: &PhaseRef, plan: &PrecisionPlan
         } else {
             (s, if cut > 0 { 2 } else { 1 })
         };
-        if !own_ref && ([kc, kh, kw] != [c, h, w] || n % s != 0) {
+        if !own_ref && ([kc, kh, kw] != [c, h, w] || !n.is_multiple_of(s)) {
             return Err(Error::Value(format!(
                 "phase_reference_rss: {:?} is not whole blocks of the reference's {:?}",
                 &t.shape[1..],

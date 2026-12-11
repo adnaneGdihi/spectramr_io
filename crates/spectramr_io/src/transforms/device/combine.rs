@@ -48,7 +48,7 @@ fn coils(
     Ok(match t.dtype {
         DType::C64 | DType::C128 => Some((ch, false)),
         _ if ch == 1 || ch == 2 => None,
-        DType::F32 | DType::F64 if pairs_ok && ch % 2 == 0 => Some((ch / 2, true)),
+        DType::F32 | DType::F64 if pairs_ok && ch.is_multiple_of(2) => Some((ch / 2, true)),
         _ => {
             return Err(Error::Value(format!(
                 "[CoilCombine] {name} is real with {ch} channels — odd channel count is genuinely \
@@ -79,7 +79,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
         let mut shape = t.shape.clone();
         let mut d_out = d;
         match method {
-            0 if interleave && d % 2 == 0 => {
+            0 if interleave && d.is_multiple_of(2) => {
                 if w == 2 {
                     return Err(Error::Unsupported(
                         "rss with the owner's pairing on W = 2 (read as a trailing re/im pair)"
@@ -90,7 +90,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
                 shape[1] = 2;
             }
             1 => {
-                if groups == 0 || c % groups != 0 {
+                if groups == 0 || !c.is_multiple_of(groups) {
                     return Err(Error::Value(format!(
                         "[CoilCombine] {c} coils do not split into channel_groups={groups} equal \
                          groups."

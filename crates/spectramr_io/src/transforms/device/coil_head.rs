@@ -85,15 +85,15 @@ fn program(
     let (t64, c) = match t.dtype {
         DType::C64 => (false, ch),
         DType::C128 => (true, ch),
-        DType::F32 | DType::F64 if ch % 2 == 0 => (t.dtype == DType::F64, ch / 2),
+        DType::F32 | DType::F64 if ch.is_multiple_of(2) => (t.dtype == DType::F64, ch / 2),
         DType::F32 | DType::F64 => (held(plan, t.dtype)? == DType::F64, ch),
         _ => (false, ch),
     };
     let load = match t.dtype {
         DType::C64 => 0.0,
         DType::C128 => 1.0,
-        DType::F32 if ch % 2 == 0 => 2.0,
-        DType::F64 if ch % 2 == 0 => 3.0,
+        DType::F32 if ch.is_multiple_of(2) => 2.0,
+        DType::F64 if ch.is_multiple_of(2) => 3.0,
         DType::F32 => 4.0,
         _ => 5.0,
     };
@@ -111,7 +111,7 @@ fn program(
         p[10] = f64::from(u8::from(x == DType::F64));
     };
     let tokspace = |p: &mut [f64; 12], pairing: Pairing| -> Result<usize> {
-        if pairing == Pairing::SliceInterleave && d % 2 == 0 {
+        if pairing == Pairing::SliceInterleave && d.is_multiple_of(2) {
             if w == 2 {
                 return Err(Error::Unsupported(
                     "rss with the owner's pairing on W = 2 (read as a trailing re/im pair)".into(),
@@ -170,8 +170,15 @@ fn program(
                 t.dtype.name()
             )));
         }
-        rss(&mut p, ch % 2 == 0 && kspace && mode == HeadMode::RssImage);
-        let x = if ch % 2 == 0 { held(plan, tr)? } else { tr };
+        rss(
+            &mut p,
+            ch.is_multiple_of(2) && kspace && mode == HeadMode::RssImage,
+        );
+        let x = if ch.is_multiple_of(2) {
+            held(plan, tr)?
+        } else {
+            tr
+        };
         emit(&mut p, 2.0, x);
         return Ok(Some(Step {
             p,

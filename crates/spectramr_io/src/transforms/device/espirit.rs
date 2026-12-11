@@ -125,7 +125,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     let (kind, c, wide) = match x.dtype {
         DType::C64 => (0, ch, false),
         DType::C128 => (1, ch, true),
-        DType::F32 | DType::F64 if ch % 2 != 0 => {
+        DType::F32 | DType::F64 if !ch.is_multiple_of(2) => {
             return Err(Error::Value(format!(
                 "espirit_sensitivity needs complex or real/imag-interleaved coil k-space, got {ch} \
                  channels. An odd count means the coils were already combined, and ESPIRiT has no \
