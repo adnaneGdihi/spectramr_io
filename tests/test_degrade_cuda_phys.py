@@ -252,4 +252,5 @@ def test_b0_subnormal_drop_matches_host(dtype) -> None:
     assert sub.sum() > 0, "the case no longer reaches the subnormal range"
     assert np.array_equal(r == 0, g == 0)
     assert np.array_equal(sub, (g != 0) & (np.abs(g) < tiny))
-    assert np.all(np.abs(g - r) <= 2e-6 * np.abs(r) + 4 * np.float32(2.0**-149))
+    # exp's argument reaches ~112, so one ulp of it is ~7e-6 relative on every element.
+    assert np.all(np.abs(g - r) <= 2e-5 * np.abs(r) + 4 * np.float32(2.0**-149))
