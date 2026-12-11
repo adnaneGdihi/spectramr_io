@@ -32,7 +32,7 @@ mod field_rescale;
 pub(crate) mod fields;
 mod flow;
 pub(crate) mod fold;
-mod geometric;
+pub(crate) mod geometric;
 mod geowarp;
 mod gradwarp;
 pub(crate) mod grid;

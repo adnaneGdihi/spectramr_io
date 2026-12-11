@@ -9,6 +9,7 @@
 
 mod b0;
 mod contrast;
+mod geo;
 mod magic;
 mod maps;
 mod metal;
@@ -39,6 +40,7 @@ static PHYS: Module = Module {
         include_str!("rician.cu"),
         include_str!("b0.cu"),
         include_str!("sus.cu"),
+        include_str!("geo.cu"),
     ),
     kernels: &[
         "ph_sm_tab",
@@ -78,9 +80,13 @@ static PHYS: Module = Module {
         "b0_grad",
         "b0_apply",
         "ph_fabs",
+        "cc_apply",
         "sc_chi",
         "sc_peak",
         "sc_apply",
+        "bg_poly",
+        "bg_center",
+        "bg_apply",
     ],
 };
 
@@ -124,7 +130,9 @@ pub(super) const OPS: &[(&str, Run, Extra)] = &[
     ("imperfect_fat_sat", prep::fat_sat, prep::fat_sat_extra),
     ("rician", rician::run, rician::extra),
     ("b0", b0::run, b0::extra),
+    ("concomitant_phase", b0::concomitant, b0::extra),
     ("susceptibility", sus::run, sus::extra),
+    ("b0_geometric_distortion", geo::run, geo::extra),
 ];
 
 /// This module's launch context on the call's device and stream.

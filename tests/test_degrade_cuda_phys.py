@@ -83,6 +83,9 @@ CASES = [
     ("b0_drift", {}, "vox", 0.7, 1e-5),
     ("b0_drift", {"sequence": "epi", "esp_s": 5e-4}, "vox", 0.5, 1e-5),
     ("eddy", {}, None, 0.6, 1e-5),
+    ("concomitant_phase", {}, None, 0.8, 2e-6),
+    ("b0_geometric_distortion", {}, None, 0.6, 2e-6),
+    ("b0_geometric_distortion", {"sequence": "epi"}, None, 0.0, 2e-6),
 ]
 SHAPES = [(2, 4, 64, 48), (1, 3, 33, 47)]
 IDS = [f"{a}-{i}" for i, (a, *_) in enumerate(CASES)]

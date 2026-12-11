@@ -198,6 +198,8 @@ fn signal(e: &Ernst, t1: &[f32], t2: &[f32], h: usize, w: usize, t: usize) -> Re
 /// A call past every check (`None` at θ = 0): the maps' channel extent, `T1` and `T2` broadcast
 /// to `(B, C', H, W)`, and the target and source Ernst constants.
 pub(crate) struct Setup {
+    // The maps' channel extent; the host derives it from the maps' length instead.
+    #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
     pub cm: usize,
     pub t1: Vec<f32>,
     pub t2: Vec<f32>,

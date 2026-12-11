@@ -39,7 +39,7 @@ pub(super) fn extra(call: &Call, _: Opts, _: &Launch, _: i32) -> Result<usize> {
     Ok(regions(call.shape)[4])
 }
 
-fn flat(t: &[Taps]) -> impl Iterator<Item = f32> + '_ {
+pub(super) fn flat(t: &[Taps]) -> impl Iterator<Item = f32> + '_ {
     t.iter().flat_map(|q| {
         q.map(|(i, _)| i as f32)
             .into_iter()

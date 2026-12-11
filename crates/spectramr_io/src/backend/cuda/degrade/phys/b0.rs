@@ -1,4 +1,4 @@
-//! D10 `b0` on the device: the host's checks, draw and coefficients (`field_maps::b0_setup`),
+//! D10 `b0` and D23 `concomitant_phase` on the device. D10: the host's checks, draw and coefficients (`field_maps::b0_setup`),
 //! then two launches: the squared forward differences of the polynomial map with an exact
 //! per-sample peak, and one pass multiplying by `cis(π f)` and the dephasing dropout (the map
 //! rebuilt per element in the host's float32 order, bitwise; `sincosf`/`expf` against libm). A
@@ -8,6 +8,7 @@ use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::Result;
 use crate::degrade::field_maps::{B0, b0_setup};
 use crate::degrade::op::{OpSpec, bind};
+use crate::degrade::phase::{Concomitant, concomitant_setup};
 use crate::degrade::{Call, Ctx};
 
 use super::regions::{Tables, Ws};
@@ -63,5 +64,31 @@ pub(super) fn run(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
         Arg::F(-(4.0 * strength) as f32),
     ];
     ph.run("b0_apply", n, &mut a)?;
+    Ok(Outcome::Written)
+}
+
+/// D23 `concomitant_phase`: `z cis(c r²)` in the image, the axes from the host's setup.
+pub(super) fn concomitant(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> {
+    let o = bind(&Concomitant::SPEC, opts, Concomitant::read)?;
+    let (y, x, coef) = concomitant_setup(&o, ctx)?;
+    let [_, _, h, w] = dev.shape;
+    let ph = Ph::new(dev)?;
+    let ws = Ws::new(dev.shape, 0);
+    ph.check(&ws)?;
+    let mut t = Tables::new();
+    let at = t.push(&[y, x].concat());
+    let ax = t.upload(&ph, &ws)? + 4 * at as u64;
+    let n = dev.elems();
+    let mut a = [
+        Arg::P(io.x),
+        Arg::P(io.out),
+        Arg::U(io.real.into()),
+        Arg::P(ax),
+        u(h),
+        u(w),
+        Arg::L(n as u64),
+        Arg::F(coef),
+    ];
+    ph.run("cc_apply", n, &mut a)?;
     Ok(Outcome::Written)
 }
