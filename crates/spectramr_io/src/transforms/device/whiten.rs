@@ -210,8 +210,8 @@ pub fn describe(call: &Call) -> Result<Plan> {
 }
 
 pub fn message(code: i32, m: &super::MsgCtx) -> String {
-    let (aux, file_id) = (m.aux, m.file_id);
     use crate::kernels::linalg::zca::{ill_conditioned, not_positive_definite};
+    let (aux, file_id) = (m.aux, m.file_id);
     match code {
         ASYM => format!(
             "{file_id}: cov is not Hermitian; a noise covariance must equal its conjugate \
