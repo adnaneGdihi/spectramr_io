@@ -87,7 +87,7 @@ fn kcos(x: f64, y: f64) -> f64 {
 #[inline(always)]
 fn sincos(x: f64) -> (f64, f64) {
     const TOINT: f64 = 1.5 / f64::EPSILON;
-    const INVPIO2: f64 = 6.366_197_723_675_813_824_33e-01;
+    const INVPIO2: f64 = std::f64::consts::FRAC_2_PI;
     const P1: f64 = 1.570_796_326_734_125_614_17e+00;
     const P2: f64 = 6.077_100_506_303_965_976_60e-11;
     const P3: f64 = 2.022_266_248_711_166_455_80e-21;
