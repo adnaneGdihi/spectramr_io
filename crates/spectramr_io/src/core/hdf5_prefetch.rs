@@ -76,8 +76,15 @@ pub(super) fn decode_whole_par(
     chunk_bytes: usize,
     out: &mut [u8],
 ) -> Result<bool> {
+    // No chunk can be whole unless the selection spans a chunk on every axis: skip the grid walk.
+    if plan.filters.is_empty()
+        || out.len() < 2 * chunk_bytes
+        || count.iter().zip(dims).any(|(c, d)| c < d)
+    {
+        return Ok(false);
+    }
     let threads = scoped_par::threads()?;
-    if plan.filters.is_empty() || threads < 2 {
+    if threads < 2 {
         return Ok(false);
     }
     let es = plan.elem.size();
