@@ -1,6 +1,6 @@
-//! The block tier's access path, re-exported by `read_cache`: look a decoded block up, or decode
-//! and keep one. Every call names the fingerprint of the block's source bytes; it is computed only
-//! for a racy file (`read_cache_racy`): once when a racy block is kept, and on every hit of a racy
+//! The block tier's access path, re-exported by `read_cache`: look a decoded block up, decode
+//! and keep one, or keep one the caller decoded. Every call names the fingerprint of the block's
+//! source bytes; it is computed only for a racy file (`read_cache_racy`): once when a racy block is kept, and on every hit of a racy
 //! block, which is dropped and read again when the bytes changed. A hit of a block that is not
 //! racy takes the lock once and reads nothing.
 
@@ -77,4 +77,9 @@ pub fn decoded(
         Some(b) => Ok(b),
         None => fill(key, fp, decode),
     }
+}
+
+/// Keep `bytes`, already decoded by the caller, as the block of `key` (counted as a miss).
+pub fn keep(key: BlockKey, fp: Fingerprint<'_>, bytes: Vec<u8>) {
+    let _ = fill(key, fp, || Ok(bytes));
 }

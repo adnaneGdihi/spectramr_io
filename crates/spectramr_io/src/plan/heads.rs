@@ -55,6 +55,11 @@ impl Heads {
         Heads { stages }
     }
 
+    /// Whether a stage keeps state across items (`known_shifts`), which a cached item would skip.
+    pub fn keeps_state(&self) -> bool {
+        self.stages.iter().any(|s| s.known_shifts().is_some())
+    }
+
     /// Whether the source declares no head stage.
     pub fn is_empty(&self) -> bool {
         self.stages.is_empty()

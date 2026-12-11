@@ -157,6 +157,11 @@ fn inflate_all(gz: &File, end: usize) -> Result<Vec<u8>> {
         return Ok(out);
     }
     let mut out = try_zeroed(end, "the inflated stream")?;
+    // One member whose ISIZE is the declared end: libdeflate in one shot, as the uncached
+    // whole-volume read does; the streaming inflate below was 1.5x slower on a cold fill.
+    if gz_isize(gz)? == end && inflate_into(&read_all(gz)?, &mut out)? == Some(end) {
+        return Ok(out);
+    }
     let mut s = Stream::of_file(gz);
     let got = s.read_up_to(&mut out)?;
     if got < end {

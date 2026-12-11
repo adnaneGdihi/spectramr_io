@@ -479,6 +479,29 @@ def test_a_gzip_volume_larger_than_the_budget_streams_and_is_never_inflated_whol
     assert (roomy["stats"]["inserts"], roomy["stats"]["hits"]) == (1, 2)
 
 
+def test_a_whole_read_under_a_configured_budget_is_cached_and_bitwise(tmp_path):
+    h5 = _column_file(tmp_path)
+    raw = tmp_path / "v.nii"
+    _write_nifti(raw, _nifti_data((17, 23, 9), np.int16, seed=5))
+    gz = tmp_path / "v.nii.gz"
+    gz.write_bytes(gzip.compress(raw.read_bytes(), 6, mtime=0))
+    want = [_digest(native.read_hdf5(h5, "kspace")[0]), _digest(native.read_nifti(str(gz))[0])]
+    got = _child(
+        """
+        native.reader_cache_configure(64 << 20)
+        out = []
+        for _ in range(2):
+            out.append([digest(native.read_hdf5(ARGS[0], "kspace")[0]),
+                        digest(native.read_nifti(ARGS[1])[0])])
+        print(json.dumps({"got": out, "stats": native.reader_cache_stats()}))
+        """,
+        (h5, str(gz)),
+    )
+    assert got["got"] == [want, want]
+    s = got["stats"]
+    assert s["hits"] > 0 and s["inserts"] > 0, s
+
+
 def test_a_same_size_rewrite_in_the_same_tick_is_never_served_stale(tmp_path):
     """mtime put back and ctime unchanged (coarse clock): only the racy fingerprint sees it."""
     got = _child(

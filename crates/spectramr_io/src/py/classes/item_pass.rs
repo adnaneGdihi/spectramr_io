@@ -10,7 +10,8 @@
 //! yet loaded is deep-copied and loaded first. Any other dataset's item is `dataset[i]`.
 //! Finish: a queue's subject loader samples the subject's visit (`visit`); the batch is the native
 //! collate of the lifted subjects (the default collate) or the loader's `collate_fn` called on the
-//! settled subjects. Errors carry the loader's note (`sample i, pass p, stage 'getitem' | 'load' |
+//! settled subjects. The pass's read order is handed to the reader cache first
+//! (`item_schedule`), and each job moves its cursor. Errors carry the loader's note (`sample i, pass p, stage 'getitem' | 'load' |
 //! 'transform' | 'sample'`, or the batch's `'collate'`). Peak memory per worker: one batch's stage
 //! outputs plus the batch.
 
@@ -20,6 +21,7 @@ use super::affinity::CpuSet;
 use super::chain::{PyHost, plan_root};
 use super::collate::collate;
 use super::item_collate::{Host, native, settled};
+use super::item_holes::Holes;
 use super::item_stock::Stock;
 use super::lift::Lifted;
 use super::loader::PlanePass;
@@ -53,6 +55,8 @@ struct ItemPass {
     /// per batch (`slab`), a `collate_fn`'s batch is pinned once per distinct storage
     /// (`spectramr_io.pin_batch`).
     pin: bool,
+    /// The device item tier's hole scope (`item_holes`).
+    holes: Holes,
     /// The most bytes a batch of this pass has needed: the next slab's size.
     slab_bytes: AtomicUsize,
 }
@@ -165,7 +169,13 @@ impl ItemPass {
             Dest::new(false)
         };
         let out = match (&self.collate, patches) {
-            (None, None) => native(py, &mut hosts, &dest),
+            (None, None) => match native(py, &mut hosts, &dest) {
+                Ok(b) => self.holes.wrap(py, &hosts, b),
+                Err(e) => {
+                    self.holes.abandon(py, &hosts);
+                    Err(e)
+                }
+            },
             (f, patches) => {
                 let samples = match patches {
                     Some(p) => vec![p.into_bound(py)],
@@ -205,8 +215,8 @@ impl ItemPath for ItemPass {
             return self.lift_chain(stock, i);
         }
         Python::attach(|py| {
-            let item = self
-                .get_item(py, i)
+            let item = (self.holes)
+                .read(py, |py| self.get_item(py, i))
                 .map_err(|e| self.noted(py, e, i, "getitem"))?;
             Ok(Host::Item(item.unbind()))
         })
@@ -282,6 +292,9 @@ fn plane_item_pass(
     };
     let draws = py.import("spectramr.data.plane.draws")?;
     let jobs = batches.len();
+    let sched =
+        super::item_schedule::register(py, dataset.bind(py), &batches, pass, seed.bind(py))?;
+    let holes = Holes::new(stock.is_none() && collate.is_none() && visit.is_none());
     let pass_ = Arc::new(ItemPass {
         dataset,
         stock,
@@ -296,11 +309,15 @@ fn plane_item_pass(
         collate,
         visit,
         pin,
+        holes,
         slab_bytes: AtomicUsize::new(0),
     });
     let mut live = PlanePass::of(jobs, workers, window, move |k| {
         if let Some(set) = &bind {
             set.enter()?;
+        }
+        if let Some(s) = &sched {
+            s.advance(k);
         }
         batch(&*pass_, &pass_.batches[k])
     })?;

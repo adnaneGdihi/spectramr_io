@@ -34,16 +34,19 @@ mod tests_skip;
 #[cfg(test)]
 mod tests_vendor;
 
+use super::super::core::advise::advise_hdf5;
 use super::super::core::error::{Error, Result};
 use super::super::sample::repetition::Known;
 use super::family::{Family, Key};
 use super::index::{Entry, Index};
 use super::item::Item;
 use super::options::Options as Opts;
+use super::steps::selector;
 use contrasts::Triplet;
 use merged::KspaceVolume;
 use rep_contrasts::RepTriplet;
 use repetitions::M4Raw;
+use std::path::Path;
 
 /// The member a `group` value picks, with what it parsed.
 pub enum Member {
@@ -105,6 +108,19 @@ impl Family for M4RawGroup {
         if let Member::Repetitions(m) = &self.member {
             let _ = m.known.set(k);
         }
+    }
+
+    /// The entry's slice of `kspace` in each of its files (the group's links: the repetitions or
+    /// contrasts an item and its target read).
+    fn advise(&self, e: &Entry) -> Result<u64> {
+        let sel = selector(e.slice, "kspace");
+        let mut paths: Vec<&str> = e.links.iter().map(|(_, p)| p.as_str()).collect();
+        paths.push(&e.path);
+        paths.sort_unstable();
+        paths.dedup();
+        paths
+            .into_iter()
+            .try_fold(0, |n, p| Ok(n + advise_hdf5(Path::new(p), &sel)?))
     }
 
     fn item(&self, i: usize, e: &Entry, key: &Key) -> Result<Item> {

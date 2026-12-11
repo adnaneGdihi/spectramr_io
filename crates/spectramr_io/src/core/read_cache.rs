@@ -16,12 +16,16 @@
 //!   the parked guard, so a child never inherits a held lock or the parent's handles and blocks.
 //!   Only when registering the handlers failed does each call compare the pid instead.
 //!
+//! Blocks are evicted least recently used first. The item tier, its schedules and its eviction
+//! policy (`read_cache_tier::item_policy`) live in `read_cache_tier`, under this same lock and
+//! fork reset.
+//!
 //! Equivalence: bitwise against the uncached read, cold and warm, for every HDF5 layout and NIfTI
 //! fixture of the reader tests (native/tests/test_read_cache.py). One exception: a compressed
 //! MetaImage/NRRD body truncated after the selected plane raises cached, where uncached returns it.
 
 use super::error::{Error, Result};
-pub use super::read_cache_blocks::{decoded, lookup};
+pub use super::read_cache_blocks::{decoded, keep, lookup};
 pub use super::read_cache_memo::{DEFAULT_MEMO_BUDGET, MemoKey, MemoStats};
 pub use super::read_cache_racy::{Fingerprint, RACY_NS, fingerprint, fingerprint_fd, is_racy};
 use super::read_cache_store::Inner;

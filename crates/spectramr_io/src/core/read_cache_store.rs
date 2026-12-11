@@ -1,9 +1,14 @@
-//! The reader cache's store: file identity, block keys, and the byte-budgeted LRU of decoded
-//! blocks next to the open-handle map. No locking here; `read_cache` owns the one lock and fork.
+//! The reader cache's store: file identity, block keys, the byte-budgeted decoded blocks with the
+//! items that read each, the item tier (`read_cache_items`), the memos (`read_cache_memo`) and the
+//! open-handle map. Eviction follows the policy (`read_cache_plan`). No locking here;
+//! `read_cache` owns the one lock and fork.
 
 use super::body::Encoding;
 use super::error::Result;
+use super::read_cache_device_items::DeviceItems;
+use super::read_cache_items::Items;
 use super::read_cache_memo::Memos;
+use super::read_cache_plan::Plan;
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{File, Metadata};
@@ -109,6 +114,9 @@ pub struct Inner {
     pub by_path: HashMap<PathBuf, FileId>,
     pub stats: Stats,
     pub memos: Memos,
+    pub plan: Plan,
+    pub items: Items,
+    pub device: DeviceItems,
     /// The source fingerprint of each racy block (`read_cache_racy`).
     pub racy: HashMap<BlockKey, u64>,
 }
@@ -125,12 +133,20 @@ impl Inner {
             by_path: HashMap::new(),
             stats: Stats::default(),
             memos: Memos::default(),
+            plan: Plan::default(),
+            items: Items::default(),
+            device: DeviceItems::default(),
             racy: HashMap::new(),
         }
     }
 
     pub fn next(&mut self) -> u64 {
         self.tick += 1;
+        self.tick
+    }
+
+    /// The last tick handed out.
+    pub fn tick(&self) -> u64 {
         self.tick
     }
 
@@ -154,6 +170,9 @@ impl Inner {
 
     /// Keep `b` as the block of `key` within `budget`; `racy` is its source fingerprint when its
     /// file's identity is ambiguous.
+    /// Blocks are evicted least recently used first; the loader schedule drives only the item
+    /// tier (Belady on blocks lost with workers: its per-hit bookkeeping under the lock cost more
+    /// than its extra hits saved).
     pub fn insert(&mut self, key: BlockKey, b: Block, budget: u64, racy: Option<u64>) {
         let n = b.len() as u64;
         if self.blocks.contains_key(&key) {
@@ -172,12 +191,11 @@ impl Inner {
         self.bytes += n;
         self.stats.inserts += 1;
         while self.bytes > budget {
-            let Some((_, k)) = self.order.pop_first() else {
+            let Some(k) = self.order.first_key_value().map(|(_, k)| k.clone()) else {
                 break;
             };
-            self.racy.remove(&k);
-            if let Some((b, _)) = self.blocks.remove(&k) {
-                self.bytes -= b.len() as u64;
+            if self.blocks.contains_key(&k) {
+                self.forget(&k);
                 self.stats.evictions += 1;
             }
         }
@@ -186,6 +204,7 @@ impl Inner {
     /// Forget every block and the handle of `id`.
     pub fn drop_file(&mut self, id: FileId) {
         self.handles.remove(&id);
+        self.items.drop_file(id);
         let gone: Vec<(BlockKey, u64)> = self
             .blocks
             .iter()

@@ -126,16 +126,26 @@ pub mod publish;
 pub mod py_float;
 pub mod py_json;
 pub mod read_cache;
+pub mod read_cache_ahead;
 mod read_cache_blocks;
+pub mod read_cache_device;
+mod read_cache_device_items;
+#[cfg(test)]
+mod read_cache_device_tests;
+mod read_cache_items;
 mod read_cache_memo;
 #[cfg(test)]
 mod read_cache_memo_tests;
+pub mod read_cache_plan;
 mod read_cache_racy;
 #[cfg(test)]
 mod read_cache_racy_tests;
 mod read_cache_store;
 #[cfg(test)]
 mod read_cache_tests;
+pub mod read_cache_tier;
+#[cfg(test)]
+mod read_cache_tier_tests;
 pub mod reader;
 pub mod refusal;
 pub mod refusal_replay;
