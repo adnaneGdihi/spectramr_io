@@ -10,6 +10,8 @@ in container and value. A Subject stage without a case here fails `test_every_su
 
 from __future__ import annotations
 
+import warnings
+
 import pytest
 
 nat = pytest.importorskip("spectramr_io")
@@ -167,6 +169,10 @@ CASES = {
         lambda: {"input": _x((2, 8, 6, 2)), "kspace": _x((2, 8, 6, 2), torch.complex64, seed=1),
                  "voxel_spacing_mm": torch.tensor([[1.0, 1.5]] * B)},
         arrays=("voxel_spacing_mm",)),
+    "_ResampleToReferenceTransform": _shelled(
+        "_ResampleToReferenceTransform", {"name": "seg", "reference": "input", "crop_pad": True},
+        lambda: {"input": _x((1, 6, 5, 3)),
+                 "seg": torch.randint(0, 4, (B, 1, 9, 4, 3), dtype=torch.int16)}),
     "NoiseGateTransform": _shelled(
         "NoiseGateTransform", {"keys": ["input"], "threshold_percentile": 40.0, "mask_value": 0.0},
         lambda: {"input": torch.randint(0, 9, (B, 1, 5, 4, 3), dtype=torch.int16)}),
@@ -198,11 +204,16 @@ HOST_FIELDS = {
 }  # fmt: skip
 
 
+# Entries a case hands the host as label maps rather than scalar images.
+LABELS = {"_ResampleToReferenceTransform": {"seg"}}
+
+
 def _subject(entries, arrays, k, name):
-    fields = {
-        key: v[k].clone() if key in arrays else T.ScalarImage(tensor=v[k].clone())
-        for key, v in entries.items()
-    }
+    def image(key, v):
+        kind = T.LabelMap if key in LABELS.get(name, ()) else T.ScalarImage
+        return kind(tensor=v[k].clone())
+
+    fields = {key: v[k].clone() if key in arrays else image(key, v) for key, v in entries.items()}
     return T.Subject(**fields, **HOST_FIELDS.get(name, {}), file_id=IDS[k])
 
 
@@ -217,14 +228,20 @@ def test_every_subject_stage_has_a_case() -> None:
 def test_the_device_batch_is_the_host_collated_batch(name) -> None:
     stage, entries, opts, arrays, image = CASES[name]()
     host = []
-    for k in range(B):
-        with T.draw_scope(IDS[k], pass_index=0, seed=13):
-            host.append(stage(_subject(entries, arrays, k, name)))
+    with warnings.catch_warnings(record=True) as host_warned:
+        warnings.simplefilter("always")
+        for k in range(B):
+            with T.draw_scope(IDS[k], pass_index=0, seed=13):
+                host.append(stage(_subject(entries, arrays, k, name)))
     want = nat.plane_collate(host)
     given = nat.plane_collate([_subject(entries, arrays, k, name) for k in range(B)])
     batch = {k: _to_device(v) for k, v in given.items()}
     seeds = [nat.plane_draw_seed(13, 0, f, name, "0") for f in IDS]
-    dev = dict(gpu_stage.stage(name, batch, opts, image=image, seeds=seeds).check())
+    with warnings.catch_warnings(record=True) as dev_warned:
+        warnings.simplefilter("always")
+        dev = dict(gpu_stage.stage(name, batch, opts, image=image, seeds=seeds).check())
+    shown = [[(w.category, str(w.message)) for w in r] for r in (dev_warned, host_warned)]
+    assert shown[0] == shown[1], "the device stage's warnings are not the host's"
     assert set(dev) == set(want), (sorted(dev), sorted(want))
     for key, w in want.items():
         d = dev[key]

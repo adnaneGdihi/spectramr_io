@@ -17,6 +17,7 @@ mod kept;
 mod layout;
 mod noise_gate;
 mod rep;
+mod resample_ref;
 mod scale;
 mod truncation;
 
@@ -193,7 +194,7 @@ type Bytes = fn(&Plan, &Call, &SizeCtx) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 24] = [
+const OPS: [(&str, Bytes, Run); 25] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
@@ -213,6 +214,11 @@ const OPS: [(&str, Bytes, Run); 24] = [
     ("NoiseGateTransform", noise_gate::bytes, noise_gate::run),
     ("KeptMeasurementCheck", kept::bytes, kept::run),
     ("KSpaceTruncation", truncation::bytes, truncation::run),
+    (
+        "_ResampleToReferenceTransform",
+        resample_ref::bytes,
+        resample_ref::run,
+    ),
     (
         "AcquiredNoisePower",
         coils::noise_power::bytes,
