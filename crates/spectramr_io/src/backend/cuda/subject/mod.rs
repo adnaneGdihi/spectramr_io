@@ -26,7 +26,7 @@ use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
 use crate::transforms::device::{self, Call, Plan};
 
-static MODULE: Module = Module {
+pub(crate) static MODULE: Module = Module {
     name: "subject.cu",
     source: concat!(
         include_str!("../runtime/rng.cu"),

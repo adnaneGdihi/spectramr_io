@@ -39,7 +39,8 @@ mod twin;
 
 pub(super) use dev::Dev;
 use dev::{abs, lift};
-use module::MODULE;
+pub(crate) use module::MODULE;
+pub(crate) use phys::PHYS;
 pub use planned::{apply_twin_plan, twin_plan_workspace};
 use table::{Body, lookup};
 use table::{Extra, Run, no_extra};

@@ -30,7 +30,7 @@ use crate::core::error::Result;
 use crate::core::meta::Meta;
 use crate::degrade::Ctx;
 
-static PHYS: Module = Module {
+pub(crate) static PHYS: Module = Module {
     name: "degrade_phys.cu",
     source: concat!(
         include_str!("../../runtime/rng.cu"),

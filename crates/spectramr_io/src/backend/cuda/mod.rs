@@ -20,3 +20,5 @@ pub mod transforms;
 
 #[cfg(test)]
 mod coverage_tests;
+#[cfg(test)]
+mod nvrtc_tests;
