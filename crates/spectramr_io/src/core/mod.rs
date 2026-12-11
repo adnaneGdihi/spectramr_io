@@ -30,6 +30,7 @@ mod hdf5_group_tests;
 mod hdf5_index;
 pub mod hdf5_list;
 mod hdf5_open;
+mod hdf5_prefetch;
 mod hdf5_runs;
 #[cfg(test)]
 mod hdf5_runs_tests;

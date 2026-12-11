@@ -10,7 +10,8 @@
 use super::hdf5::{Error, Layout, Plan, Result};
 use super::hdf5_filters::{chunk_fits, decode_chunk};
 use super::hdf5_group::{Held, LINE, Waiting, flush_group, group_len};
-use super::hdf5_runs::{copy_box, run_axis, runs, strides};
+use super::hdf5_prefetch::{ChunkBox, chunk_box, decode_whole_par, grid};
+use super::hdf5_runs::{copy_box, runs, strides};
 use super::limits::try_zeroed;
 use super::read_cache::{self, BlockKey, FileId};
 use std::fs::File;
@@ -130,7 +131,6 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
             let last: Vec<u64> = (0..dims.len())
                 .map(|k| (start[k] + count[k] - 1) / dims[k])
                 .collect();
-            let mut c = first.clone();
             // Unfiltered chunks are plain file bytes: the page cache holds them already. Filtered
             // ones are cached unless this process turned the cache off (default on, 2026-12-06).
             let name: Option<Arc<str>> = (!plan.filters.is_empty()
@@ -156,16 +156,25 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
             let mut group: Vec<Waiting> = Vec::new();
             let mut pool: Vec<Vec<u8>> = Vec::new();
             let cap = group_len(dims[n - 1] * es, chunk_bytes);
-            loop {
-                let origin: Vec<u64> = c.iter().zip(dims).map(|(i, d)| i * d).collect();
-                let lo: Vec<u64> = (0..dims.len()).map(|k| start[k].max(origin[k])).collect();
-                let ext: Vec<u64> = (0..dims.len())
-                    .map(|k| (start[k] + count[k]).min(origin[k] + dims[k]) - lo[k])
-                    .collect();
-                let src_o: Vec<u64> = (0..dims.len()).map(|k| lo[k] - origin[k]).collect();
-                let dst_o: Vec<u64> = (0..dims.len()).map(|k| lo[k] - start[k]).collect();
-                let whole =
-                    ext == *dims && ext[..run_axis(dims, &count, &ext)].iter().all(|&x| x == 1);
+            let done_whole = decode_whole_par(
+                file,
+                file_len,
+                plan,
+                entries,
+                dims,
+                (&start, &count),
+                (&first, &last),
+                chunk_bytes,
+                out,
+            )?;
+            for c in grid(&first, &last) {
+                let ChunkBox {
+                    origin,
+                    src_o,
+                    dst_o,
+                    ext,
+                    whole,
+                } = chunk_box(&c, dims, &start, &count);
                 let entry = entries.get(&origin);
                 let grouped = narrow && !whole && entry.is_some() && (ext[n - 1] * es) < LINE;
                 if !group.is_empty() && (!grouped || c[n - 1] == first[n - 1] || group.len() == cap)
@@ -180,6 +189,7 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
                             Ok(())
                         })?
                     }
+                    Some(_) if whole && done_whole => {}
                     Some(e) if whole => {
                         let t0 = b(dst_o.iter().zip(strides(&count)).map(|(o, s)| o * s).sum());
                         decode_chunk(file, file_len, plan, e, &mut out[t0..t0 + chunk_bytes])?
@@ -223,19 +233,8 @@ pub fn read(file: &File, id: FileId, plan: &Plan, sel: &[Dim], out: &mut [u8]) -
                         }
                     }
                 }
-                let mut k = dims.len();
-                loop {
-                    if k == 0 {
-                        return flush_group(&mut group, &mut pool, out, b(1), dims, &count);
-                    }
-                    k -= 1;
-                    c[k] += 1;
-                    if c[k] <= last[k] {
-                        break;
-                    }
-                    c[k] = first[k];
-                }
             }
+            flush_group(&mut group, &mut pool, out, b(1), dims, &count)?;
         }
     }
     Ok(())

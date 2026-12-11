@@ -153,6 +153,34 @@ pub fn try_map<I: Sync, O: Send, E: Send + From<BadThreads>>(
     Ok(out)
 }
 
+/// `f` over owned items (disjoint `&mut` windows, say) on at most `n` threads, cut into
+/// contiguous runs; the first error in item order wins.
+pub fn try_for_each_owned<I: Send, E: Send>(
+    items: Vec<I>,
+    n: usize,
+    f: impl Fn(I) -> Result<(), E> + Sync,
+) -> Result<(), E> {
+    let n = n.min(items.len()).max(1);
+    if n == 1 {
+        return items.into_iter().try_for_each(f);
+    }
+    let run = items.len().div_ceil(n);
+    let mut runs: Vec<Vec<I>> = Vec::with_capacity(n);
+    let mut it = items.into_iter().peekable();
+    while it.peek().is_some() {
+        runs.push(it.by_ref().take(run).collect());
+    }
+    let f = &f;
+    let results: Vec<Result<(), E>> = thread::scope(|s| {
+        let hs: Vec<_> = runs
+            .into_iter()
+            .map(|r| s.spawn(move || r.into_iter().try_for_each(f)))
+            .collect();
+        hs.into_iter().map(|h| joined(h.join())).collect()
+    });
+    results.into_iter().collect()
+}
+
 /// `f(item, slab)` where `slab` is the item's `slab`-long window of `out`; `slab == 0` passes `&mut []`.
 pub fn try_for_each_slab<T: Send, I: Sync, E: Send + From<BadThreads>>(
     out: &mut [T],
