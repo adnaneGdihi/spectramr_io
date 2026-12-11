@@ -20,15 +20,15 @@ GPU = pytest.mark.skipif(
 )
 CORE, SEED = "core_library", 20261211
 
-# (axis, theta, pool, rtol)
+# (axis, theta, pool, rtol); only contrast pools a statistic, and the others refuse `pool`.
 CASES = [
-    ("gamma", 0.7, "call", 0.0),
-    ("gamma", 0.0, "call", 0.0),
+    ("gamma", 0.7, None, 0.0),
+    ("gamma", 0.0, None, 0.0),
     ("contrast", 0.6, "call", 2e-6),
     ("contrast", 0.9, "sample", 2e-6),
-    ("bias_field", 0.8, "call", 0.0),
-    ("gaussian_blur", 0.3, "call", 1e-6),
-    ("gaussian_blur", 1.2, "call", 1e-6),
+    ("bias_field", 0.8, None, 0.0),
+    ("gaussian_blur", 0.3, None, 1e-6),
+    ("gaussian_blur", 1.2, None, 1e-6),
 ]
 SHAPES = [(2, 3, 40, 36), (1, 2, 33, 47)]
 IDS = [f"{a}-{i}" for i, (a, *_) in enumerate(CASES)]
@@ -87,9 +87,9 @@ def test_non_finite_positions_match_host(axis, theta, pool, rtol, dtype) -> None
 def test_blur_radius_refusal_matches_host() -> None:
     x = _x((1, 1, 8, 8), "float32")
     with pytest.raises(Exception, match="padding size"):
-        _host("gaussian_blur", x, 1.0, "call")
+        _host("gaussian_blur", x, 1.0, None)
     with pytest.raises(Exception, match="padding size"):
-        _dev("gaussian_blur", x, 1.0, "call")
+        _dev("gaussian_blur", x, 1.0, None)
 
 
 @GPU
@@ -114,6 +114,6 @@ def test_gamma_pow_pos_is_bitwise_over_magnitudes(dtype, theta) -> None:
     mag = 10.0 ** rng.uniform(-44.0, 30.0, (2, 4, 64, 64))
     x = mag * np.exp(1j * rng.uniform(0, 2 * np.pi, mag.shape))
     x = x.astype(np.complex64) if dtype == "complex64" else (x.real * 0.7).astype(np.float32)
-    r = _host("gamma", x, theta, "call").view(np.uint32)
-    g = _dev("gamma", x, theta, "call").view(np.uint32)
+    r = _host("gamma", x, theta, None).view(np.uint32)
+    g = _dev("gamma", x, theta, None).view(np.uint32)
     assert np.array_equal(r, g), int((r != g).sum())

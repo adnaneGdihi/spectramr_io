@@ -88,8 +88,10 @@ extern "C" __global__ void cl_contrast(const void* x, void* out, const float2* m
     if (i >= total) return;
     float2 m = mean[i / per];
     if (cplx) {
+        // The host's mul_real is a full product with (s, 0): a non-finite part reaches the other.
         float2 v = ((const float2*)x)[i];
-        ((float2*)out)[i] = make_float2((v.x - m.x) * s + m.x, (v.y - m.y) * s + m.y);
+        float dr = v.x - m.x, di = v.y - m.y;
+        ((float2*)out)[i] = make_float2((dr * s - di * 0.0f) + m.x, (dr * 0.0f + di * s) + m.y);
     } else {
         float v = ((const float*)x)[i];
         ((float*)out)[i] = (v - m.x) * s + m.x;
