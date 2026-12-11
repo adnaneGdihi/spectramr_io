@@ -1,9 +1,11 @@
 """The batch contract of every CUDA Subject stage: the device batch carries the keys, containers,
 dtypes and shapes that the host stage plus `spectramr_io`'s collate gives for the same items.
 
-An image comes out of the host collate as a dict whose `data` the device batch holds as a
-tensor; any other entry (a tensor, a list of tuples, `file_id`'s list) must match in container
-and value. A Subject stage without a case here fails `test_every_subject_stage_has_a_case`.
+The device batch is built from the host collate of the input subjects: an image is the
+collate's dict with `data` on the device. On the way out an image dict must match field by field
+(`data` and `affine` in shape and dtype, the rest in value); an image the stage creates may come
+back as its bare tensor. Any other entry (a tensor, a list of tuples, `file_id`'s list) must match
+in container and value. A Subject stage without a case here fails `test_every_subject_stage_has_a_case`.
 """
 
 from __future__ import annotations
@@ -139,6 +141,11 @@ CASES = {
                  "mask": torch.ones((B, 4, 8, 6, 2)),
                  "sensitivity_complex": _x((4, 8, 6, 2), torch.complex64, seed=1)},
         image="measured_kspace"),
+    "KSpaceTruncation": _shelled(
+        "KSpaceTruncation", {"size": [4, 3], "kspace_dataset": True},
+        lambda: {"input": _x((2, 8, 6, 2)), "kspace": _x((2, 8, 6, 2), torch.complex64, seed=1),
+                 "voxel_spacing_mm": torch.tensor([[1.0, 1.5]] * B)},
+        arrays=("voxel_spacing_mm",)),
     "NoiseGateTransform": _shelled(
         "NoiseGateTransform", {"keys": ["input"], "threshold_percentile": 40.0, "mask_value": 0.0},
         lambda: {"input": torch.randint(0, 9, (B, 1, 5, 4, 3), dtype=torch.int16)}),
@@ -180,22 +187,45 @@ def test_the_device_batch_is_the_host_collated_batch(name) -> None:
     want = nat.plane_collate(host)
     for key in stamps[0]:  # stamps passed as meta stay with the caller
         want.pop(key, None)
-    batch = {k: v.cuda() for k, v in entries.items()} | {"file_id": list(IDS)}
-    batch |= {k: [v] * B for k, v in HOST_FIELDS.get(name, {}).items()}
+    given = nat.plane_collate([_subject(entries, arrays, k, name) for k in range(B)])
+    batch = {k: _to_device(v) for k, v in given.items()}
     seeds = [nat.plane_draw_seed(13, 0, f, name, "0") for f in IDS]
     meta = [{"file_id": IDS[k], **stamps[k]} for k in range(B)] if name in H.STAMPS else None
     dev = dict(gpu_stage.stage(name, batch, opts, image=image, seeds=seeds, meta=meta).check())
     assert set(dev) == set(want), (sorted(dev), sorted(want))
     for key, w in want.items():
         d = dev[key]
-        if isinstance(w, dict) and "data" in w:
-            w = w["data"]
-        if torch.is_tensor(w):
-            assert torch.is_tensor(d), (key, type(d))
-            assert (tuple(d.shape), d.dtype) == (tuple(w.shape), w.dtype), key
-            if name in H.BITWISE:
-                assert H.same_bits(d, w), key
-            elif name in H.TOLERANCE:
-                assert H.ulps(d, w) <= H.TOLERANCE[name], (key, H.ulps(d, w))
+        if isinstance(w, dict) and "data" in w and isinstance(d, dict):
+            assert set(d) == set(w), (key, sorted(d), sorted(w))
+            for field, wf in w.items():
+                _same(f"{key}.{field}", d[field], wf)
+            d, w = d["data"], w["data"]
         else:
-            assert type(d) is type(w) and d == w, (key, d, w)
+            w = w["data"] if isinstance(w, dict) and "data" in w else w
+            _same(key, d, w)
+        if torch.is_tensor(w) and name in H.BITWISE:
+            assert H.same_bits(d, w), key
+        elif torch.is_tensor(w) and name in H.TOLERANCE:
+            assert H.ulps(d, w) <= H.TOLERANCE[name], (key, H.ulps(d, w))
+
+
+def _to_device(v):
+    if torch.is_tensor(v):
+        return v.cuda()
+    if isinstance(v, dict) and torch.is_tensor(v.get("data")):
+        return {**v, "data": v["data"].cuda()}
+    return v
+
+
+def _same(key, d, w):
+    import numpy as np
+
+    if isinstance(w, np.ndarray):
+        w = torch.from_numpy(w)
+    if isinstance(d, np.ndarray):
+        d = torch.from_numpy(d)
+    if torch.is_tensor(w):
+        assert torch.is_tensor(d), (key, type(d))
+        assert (tuple(d.shape), d.dtype) == (tuple(w.shape), w.dtype), key
+    else:
+        assert type(d) is type(w) and d == w, (key, d, w)

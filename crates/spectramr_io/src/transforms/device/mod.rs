@@ -28,12 +28,14 @@ pub mod noise_gate;
 pub mod rep;
 pub mod rep_nex;
 pub mod rep_shift;
+pub mod truncation;
 pub mod znorm;
 
 use super::super::core::dtype::DType;
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::sample::args::Args;
+use super::super::sample::args::Res;
 use super::stage::StageSpec;
 
 /// A tensor of the batch: its shape and dtype.
@@ -60,6 +62,8 @@ pub struct Call<'a> {
     pub meta: &'a [Vec<(String, Meta)>],
     pub seeds: Option<&'a [u64]>,
     pub image: &'a str,
+    /// Each item's resources beside its options (core handles); empty when the stage takes none.
+    pub res: &'a [Vec<(String, Res)>],
 }
 
 /// What a backend launches.
@@ -98,7 +102,7 @@ pub type Reasons = &'static [(i32, &'static str)];
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
 /// description computes on the host from the inputs' shapes, dtypes and options (never from data).
-const SUBJECT: [(&str, Describe, Reasons, Message); 27] = [
+const SUBJECT: [(&str, Describe, Reasons, Message); 28] = [
     (
         "AcquiredMeasurement",
         acquired::describe,
@@ -127,6 +131,7 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 27] = [
     row!("_KSpaceToInputTransform", kspace_input),
     row!("NoiseGateTransform", noise_gate),
     row!("KeptMeasurementCheck", kept),
+    row!("KSpaceTruncation", truncation),
     ("ConcatRole", heads::concat_role, NONE, silent),
     ("ContrastViews", heads::contrast_views, NONE, silent),
     ("FederatedPair", heads_rep::federated_pair, NONE, silent),
@@ -301,7 +306,18 @@ pub fn build<S: StageSpec>(mut o: Vec<(String, Meta)>) -> Result<S> {
             o.push((sel.into(), Meta::None));
         }
     }
-    let a = Args::new(&S::SPEC, &o)?;
+    build_with(o, &[])
+}
+
+/// [`build`] with the item's resources (core handles) beside its options.
+pub fn build_with<S: StageSpec>(mut o: Vec<(String, Meta)>, res: &[(String, Res)]) -> Result<S> {
+    let declared = S::SPEC.names();
+    for sel in ["include", "exclude"] {
+        if declared.contains(&sel) && !o.iter().any(|(n, _)| n == sel) {
+            o.push((sel.into(), Meta::None));
+        }
+    }
+    let a = Args::with_resources(&S::SPEC, &o, res)?;
     Ok(S::build(&a)?)
 }
 
@@ -329,3 +345,35 @@ pub(crate) fn built_shared<S: StageSpec, T: PartialEq + std::fmt::Debug>(
 
 #[cfg(test)]
 mod tests;
+
+/// Item `k`'s kind of image `key` (`"intensity"`, `"label"`), when the batch carried the
+/// collate's image dict.
+pub fn image_kind<'a>(call: &'a Call, k: usize, key: &str) -> Option<&'a str> {
+    match meta(call, k, &format!("{key}.type")) {
+        Some(Meta::Str(s)) => Some(s.as_str()),
+        _ => None,
+    }
+}
+
+/// Item `k`'s host copy of image `key`'s affine (row-major), when the batch carried one.
+pub fn host_affine(call: &Call, k: usize, key: &str) -> Result<Option<[[f64; 4]; 4]>> {
+    let bad = || Error::Value(format!("{}: {key}.affine is not 16 numbers", call.name));
+    let v: Vec<f64> = match meta(call, k, &format!("{key}.affine")) {
+        None => return Ok(None),
+        Some(Meta::List(v) | Meta::Tuple(v)) => (v.iter())
+            .map(|m| match m {
+                Meta::Float(x) => Ok(*x),
+                Meta::Int(x) => Ok(*x as f64),
+                _ => Err(bad()),
+            })
+            .collect::<Result<_>>()?,
+        Some(Meta::Floats { values, .. }) => values.clone(),
+        Some(_) => return Err(bad()),
+    };
+    if v.len() != 16 {
+        return Err(bad());
+    }
+    Ok(Some(std::array::from_fn(|r| {
+        std::array::from_fn(|c| v[4 * r + c])
+    })))
+}

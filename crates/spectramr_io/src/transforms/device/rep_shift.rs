@@ -157,7 +157,10 @@ pub fn describe(call: &Call) -> Result<Plan> {
                     let ctx = match meta(call, b, &key(p, CONTEXT)) {
                         Some(Meta::Str(c)) => c.clone(),
                         _ => {
-                            return Err(Error::Value(format!("{:?} must be text", key(p, CONTEXT))));
+                            return Err(Error::Value(format!(
+                                "{:?} must be text",
+                                key(p, CONTEXT)
+                            )));
                         }
                     };
                     let got = entry(call, b, &sk);

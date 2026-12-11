@@ -34,7 +34,7 @@ fn meta_of(v: &Bound<'_, PyAny>) -> PyResult<Option<Meta>> {
     meta_in(v, false)
 }
 
-fn meta_pair(k: &str, v: &Bound<'_, PyAny>) -> PyResult<Meta> {
+pub(crate) fn meta_pair(k: &str, v: &Bound<'_, PyAny>) -> PyResult<Meta> {
     let named = |e: PyErr| PyTypeError::new_err(format!("option {k}: {}", e.value(v.py())));
     meta_of(v)
         .map_err(named)?

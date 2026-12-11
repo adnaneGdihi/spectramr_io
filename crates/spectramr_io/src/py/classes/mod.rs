@@ -6,7 +6,7 @@
 pub(super) mod chain;
 mod chain_api;
 mod collate;
-mod core_handles;
+pub(crate) mod core_handles;
 mod draws;
 mod espirit_py;
 mod harmonic_basis_py;
