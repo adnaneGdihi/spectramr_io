@@ -11,7 +11,7 @@
 mod acquired;
 mod alias;
 mod coil;
-mod coils;
+pub(super) mod coils;
 mod crop_pad;
 mod kept;
 mod layout;

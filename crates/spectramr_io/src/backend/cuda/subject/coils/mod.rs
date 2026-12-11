@@ -16,7 +16,7 @@ use super::Dev;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::core::error::{Error, Result};
 
-static MODULE: Module = Module {
+pub(in crate::backend::cuda) static MODULE: Module = Module {
     name: "coils.cu",
     source: concat!(
         include_str!("../../runtime/hypot.cu"),
