@@ -80,6 +80,15 @@ _EXTRA = {"Noise": {"invert": False}, "Gamma": {"invert": False}, "BiasField": {
           "Spike": {"invert": False}}  # fmt: skip
 
 
+def _plain(v):
+    """A recorded option with its arrays as nested lists (the device's option reader takes those)."""
+    if isinstance(v, dict):
+        return {k: _plain(w) for k, w in v.items()}
+    if isinstance(v, np.ndarray):
+        return v.tolist()
+    return v
+
+
 def _items(name, stage, host_subjects):
     """The device options of each item: the stage's own, or the twin its host run recorded."""
     if not name.startswith("Random") or name in ("RandomBrightness", "RandomContrast"):
@@ -88,7 +97,7 @@ def _items(name, stage, host_subjects):
     for s in host_subjects:
         twin, args = s.applied_transforms[-1]
         # The twin's record carries the plane's own `copy` flag, which no stage option names.
-        args = {k: a for k, a in dict(args).items() if k != "copy"}
+        args = {k: _plain(a) for k, a in dict(args).items() if k != "copy"}
         out.append({**_EXTRA.get(twin, {}), **args, "include": None, "exclude": None})
     return out
 
