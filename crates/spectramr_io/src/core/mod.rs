@@ -2,6 +2,7 @@
 //! by `cargo test --no-default-features`. Every reader implements `reader::Reader` over the one
 //! `select::Selector`; `py/` turns them into Python functions.
 
+pub mod advise;
 pub mod body;
 pub mod cast_kernel;
 pub mod cfl;
@@ -11,8 +12,10 @@ mod dicom_acq;
 mod dicom_attrs;
 pub mod dicom_elements;
 pub mod dicom_geometry;
+mod dicom_pixel_at;
 mod dicom_pixels;
 pub mod dicom_plan;
+mod dicom_series;
 mod dicom_slices;
 mod dicom_tags;
 pub mod dtype;
@@ -31,6 +34,7 @@ mod hdf5_group_tests;
 mod hdf5_index;
 pub mod hdf5_list;
 mod hdf5_open;
+mod hdf5_prefetch;
 mod hdf5_runs;
 #[cfg(test)]
 mod hdf5_runs_tests;
@@ -38,6 +42,7 @@ pub mod hdf5_source;
 #[cfg(test)]
 mod hdf5_tests;
 mod hdf5_types;
+mod hdf5_unshuffle;
 pub mod hdf5_writer;
 mod hdf5_writer_check;
 mod hdf5_writer_chunks;
@@ -80,6 +85,7 @@ mod nifti_complex;
 pub mod nifti_data;
 mod nifti_ext;
 mod nifti_gzip;
+mod nifti_gzip_index;
 pub mod nifti_header;
 mod nifti_qform;
 pub mod nifti_source;
@@ -120,6 +126,13 @@ pub mod publish;
 pub mod py_float;
 pub mod py_json;
 pub mod read_cache;
+mod read_cache_blocks;
+mod read_cache_memo;
+#[cfg(test)]
+mod read_cache_memo_tests;
+mod read_cache_racy;
+#[cfg(test)]
+mod read_cache_racy_tests;
 mod read_cache_store;
 #[cfg(test)]
 mod read_cache_tests;

@@ -889,6 +889,7 @@ dependencies = [
  "libdeflater",
  "libloading",
  "libm",
+ "miniz_oxide 0.8.9",
  "multiversion",
  "num-complex",
  "numpy",

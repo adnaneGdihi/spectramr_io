@@ -19,8 +19,9 @@ use super::limits::{inflate_bound, try_zeroed};
 use super::nifti::{DType, Error, Header, Result, fmt_err, header_len, parse_header};
 use super::nifti_complex::scale_complex_into;
 use super::nifti_ext;
-use super::nifti_gzip::Stream;
+use super::nifti_gzip::{Stream, inflate_exact};
 pub use super::nifti_gzip::{inflate_into, isize_hint};
+use super::nifti_gzip_index as gz_index;
 use super::read_cache::{self, Block, BlockKey, FileId};
 pub use super::volume_select::Select;
 use super::volume_select::{element_count, select};
@@ -132,13 +133,14 @@ pub fn read_input(path: &Path, sel: Select) -> Result<Input> {
     let budget = read_cache::budget_for(&key);
     if budget > 0 {
         read_cache::note_path(path, id);
-        if let Some(block) = read_cache::lookup(&key) {
+        let fp = || read_cache::fingerprint(&file, 0, id.size);
+        if let Some(block) = read_cache::lookup(&key, &fp) {
             return Ok(Input::Inflated(block));
         }
         // A stream the budget cannot hold would be inflated whole on every read and dropped.
         let end = gz_end(&file, Select::All)?;
         if end as u64 <= budget {
-            match read_cache::decoded(key, || inflate_all(&file, end)) {
+            match read_cache::decoded(key, &fp, || inflate_all(&file, end)) {
                 Ok(block) => return Ok(Input::Inflated(block)),
                 // By default a stream that fails whole is read as uncached, which raises or not.
                 Err(_) if !configured => {}
@@ -151,6 +153,9 @@ pub fn read_input(path: &Path, sel: Select) -> Result<Input> {
 
 /// The inflated stream up to `end` (the header-declared end), its last member verified.
 fn inflate_all(gz: &File, end: usize) -> Result<Vec<u8>> {
+    if let Some(out) = inflate_exact(gz, end)? {
+        return Ok(out);
+    }
     let mut out = try_zeroed(end, "the inflated stream")?;
     let mut s = Stream::of_file(gz);
     let got = s.read_up_to(&mut out)?;
@@ -369,6 +374,10 @@ impl Opened {
     /// The selection's stored bytes into `raw`: skip to its start, read it, stop. Peak memory
     /// is the inflater's window, whatever the volume or the stream holds beyond the selection.
     fn inflate_selection(&self, gz: &File, raw: &mut [u8]) -> Result<()> {
+        let whole = self.ends_volume && self.byte_start as u64 == self.header.vox_offset;
+        if let Some(got) = gz_index::read_part(gz, whole, self.byte_start as u64, raw)? {
+            return check_extent(self, (self.byte_start + got) as u64, "inflated stream");
+        }
         let mut s = Stream::of_file(gz);
         if s.skip(self.byte_start)? == self.byte_start {
             s.read_up_to(raw)?;

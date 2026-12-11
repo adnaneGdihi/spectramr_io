@@ -38,6 +38,7 @@ libdeflate-sys = "1.26.1"
 libdeflater = "1.26.1"
 libloading = { version = "0.9.1", optional = true }
 libm = "0.2.16"
+miniz_oxide = "0.8.9"
 multiversion = "0.9.2"
 num-complex = "0.4.6"
 numpy = { version = "0.30.0", optional = true }

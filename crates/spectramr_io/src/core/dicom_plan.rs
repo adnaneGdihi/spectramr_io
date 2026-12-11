@@ -9,8 +9,8 @@
 //! element and has no SIMD variant.
 //!
 //! Cost: `plan` opens and parses every file of a series once, up to PixelData, whatever the
-//! selection. `fill` parses each picked file a second time to reach PixelData, because
-//! dicom-object 0.10 exposes no PixelData offset to seek to.
+//! selection. `fill` reads each picked file's PixelData with one `pread` at the offset that pass
+//! found, or parses the file again when PixelData is not its last element (`dicom_pixel_at.rs`).
 //!
 //! Equivalence: the standard (PS3.3 C.7.6.2, C.7.6.3, C.7.6.16, C.11.1.1.2), checked per voxel
 //! against each source file's own IPP and pixels (native/tests/test_dicom_geometry.py,
@@ -60,6 +60,7 @@ use super::reader::{Attrs, Layout, Order, Reader};
 use super::scoped_par;
 use super::select::{Ax, Dim, Form, Selector, gather, resolve};
 use std::path::Path;
+use std::sync::Arc;
 
 type Res<T> = Result<T, Error>;
 
@@ -91,7 +92,7 @@ impl Float {
 }
 
 pub struct Plan {
-    pub files: Vec<Header>,
+    pub files: Arc<Vec<Header>>,
     pub picked: Vec<Slice>,
     pub rest: Vec<Dim>,
     pub out_shape: Vec<usize>,
@@ -119,7 +120,7 @@ pub fn plan(path: &Path, index: &[Ax], float: Option<Float>) -> Res<Plan> {
         no_ellipsis(index)?;
         series_headers(path)?
     } else {
-        vec![read_header(path)?]
+        Arc::new(vec![read_header(path)?])
     };
     let vol = volume(&files, series)?;
     let (rows, cols, n) = (files[0].rows, files[0].cols, vol.slices.len());
@@ -268,7 +269,7 @@ impl Reader for Plan {
 
 #[cfg(test)]
 #[path = "dicom_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "dicom_bound_tests.rs"]

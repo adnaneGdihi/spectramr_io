@@ -143,7 +143,7 @@ fn axial_stack_orders_by_position_and_measures_the_gap() {
     assert!(volume(&nan, true).is_err());
 }
 
-fn write(dir: &std::path::Path, name: &str, instance: Option<i32>, ts: &str) -> PathBuf {
+pub(crate) fn write(dir: &std::path::Path, name: &str, instance: Option<i32>, ts: &str) -> PathBuf {
     let mut obj = InMemDicomObject::new_empty();
     let us = |v: u16| PrimitiveValue::from(v);
     obj.put(DataElement::new(tags::ROWS, VR::US, us(2)));
@@ -176,7 +176,7 @@ fn write(dir: &std::path::Path, name: &str, instance: Option<i32>, ts: &str) -> 
     path
 }
 
-pub(super) fn scratch(tag: &str) -> PathBuf {
+pub(crate) fn scratch(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("spectramr_dicom_{tag}_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
