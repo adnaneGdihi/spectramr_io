@@ -10,10 +10,11 @@ Stable API (the GPU batch stage builds on these; signatures change only with a v
 
 ``to_device(batch, device, non_blocking=True, stream=None) -> batch``
     Every CPU tensor of ``batch`` (nested dict/list/tuple; other leaves unchanged) on
-    ``device``. Each distinct storage is copied once as one byte span covering its views, into
-    one device allocation per batch, on ``stream`` if given (allocation too), else on the
-    current stream. A batch from the native pinned collate is one slab, so it moves as one
-    ``cudaMemcpyAsync``. A caller that passes a
+    ``device``. Each distinct storage is copied once as one byte span covering its views (a
+    contiguous tensor alone in its storage moves with ``Tensor.to``), the spans into one device
+    allocation per batch, on ``stream`` if given (allocation too), else on the current stream.
+    A batch from the native pinned collate is one slab, so it moves as one ``cudaMemcpyAsync``;
+    each view costs one ``as_strided`` on the device. A caller that passes a
     side stream must make the consuming stream wait on it and call ``record_stream`` on the
     results before use; ``DevicePrefetcher`` does both. Tensors already on ``device`` pass
     through. Bytes are copied, never converted: the result is bitwise the input.
@@ -97,13 +98,15 @@ def _remap(
     wanted: Callable[[torch.Tensor], bool],
     copy: Callable[[list[torch.Tensor]], list[torch.Tensor]],
     single: Callable[[torch.Tensor], torch.Tensor],
+    lone: bool = False,
 ) -> Any:
     """``batch`` with each storage of a wanted tensor copied once by ``copy`` (the uint8 spans
-    -> one uint8 copy of each, at a 64-byte-aligned offset) and its views rebuilt over the copy;
-    ``single`` moves one uncarried tensor."""
+    -> one uint8 copy of each, at an ``_ALIGN``-aligned offset) and its views rebuilt over the
+    copy; ``single`` moves one uncarried tensor and, with ``lone``, a contiguous tensor that is
+    alone in its storage (one op instead of a span copy and a rebuild)."""
     leaves: list[torch.Tensor] = []
     _leaves(batch, leaves)
-    groups: dict[tuple[int, str], list[torch.Tensor]] = {}
+    groups: dict[tuple[int, torch.device], list[torch.Tensor]] = {}
     new: dict[int, torch.Tensor] = {}
     for x in leaves:
         if id(x) in new or not wanted(x):
@@ -111,25 +114,32 @@ def _remap(
         if not _carried(x):
             new[id(x)] = single(x)
             continue
-        st = x.untyped_storage()
-        groups.setdefault((st.data_ptr(), str(x.device)), []).append(x)
+        groups.setdefault((x.untyped_storage().data_ptr(), x.device), []).append(x)
         new[id(x)] = x  # placeholder: claimed once, rebuilt below
     plans, srcs = [], []
     for members in groups.values():
-        spans = [_span(x) for x in members]
-        lo = min(s[0] for s in spans) // _ALIGN * _ALIGN
-        hi = max(s[1] for s in spans)
+        x = members[0]
+        if lone and len(members) == 1 and x.is_contiguous():
+            new[id(x)] = single(x)
+            continue
+        spans = [_span(m) for m in members]
+        lo = min(sp[0] for sp in spans) // _ALIGN * _ALIGN
+        hi = max(sp[1] for sp in spans)
         # Storages over one address may differ in length (two views of one numpy array).
-        st = max((x.untyped_storage() for x in members), key=lambda s: s.nbytes())
-        src = torch.empty(0, dtype=torch.uint8, device=members[0].device)
+        st = max((m.untyped_storage() for m in members), key=lambda u: u.nbytes())
+        src = torch.empty(0, dtype=torch.uint8, device=x.device)
         srcs.append(src.set_(st, lo, (hi - lo,), (1,)))
         plans.append((members, spans, lo))
+    typed: dict[tuple[int, torch.dtype], torch.Tensor] = {}
     for (members, spans, lo), dst in zip(plans, copy(srcs) if srcs else [], strict=True):
         base, storage = dst.storage_offset(), dst.untyped_storage()
         for x, (a, _) in zip(members, spans, strict=True):
-            v = torch.empty(0, dtype=x.dtype, device=dst.device)
+            key = (storage.data_ptr(), x.dtype)
+            if key not in typed:  # the copy's whole storage as one tensor of x's dtype
+                t = torch.empty(0, dtype=x.dtype, device=dst.device)
+                typed[key] = t.set_(storage)
             off = (base + a - lo) // x.element_size()
-            new[id(x)] = v.set_(storage, off, x.shape, x.stride())
+            new[id(x)] = typed[key].as_strided(x.shape, x.stride(), off)
     return _rebuild(batch, new)
 
 
@@ -166,9 +176,9 @@ def to_device(
         return x.to(device, non_blocking=non_blocking)
 
     if stream is None:
-        return _remap(batch, wanted, copy, single)
+        return _remap(batch, wanted, copy, single, lone=True)
     with torch.cuda.stream(stream):
-        return _remap(batch, wanted, copy, single)
+        return _remap(batch, wanted, copy, single, lone=True)
 
 
 def pin_batch(batch: Any) -> Any:
