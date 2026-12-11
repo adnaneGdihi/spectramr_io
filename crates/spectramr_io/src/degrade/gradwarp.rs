@@ -13,27 +13,26 @@
 //!   `ε_a = f32(θ max_scale (f + (1 - f) τ)) s_a`, `s_a = ±1` from `u_a >= 0.5`, rendered in
 //!   `n = n_states` states (1 when `static_fraction >= 1`), `τ = p / (n - 1)`, state `p` the
 //!   displacement `ε_a (i - N // 2)` with zeros padding; line `ky` takes state `ky n // H`
-//!   ([`pose_lines_by`], `shot_index`, which raises for `n > H` as the owner's), then `ifft2c`.
+//!   (`pose_lines_by` through the pose plan [`drift_plan`], `shot_index`, which raises for
+//!   `n > H` as the owner's), then `ifft2c`.
 //!   Draw `rand`, three uniforms per sample (`per_sample_rand(B, 3)`; the kz sign is unused on a
 //!   slice). `voxel_mm` is required and unread, as the owner. Equivalence: the warp bitwise given
 //!   the draws, the FFT pair `FFT_RTOL`.
 //!
-//! Peak memory: one grid, `3 H W` float32, plus [`pose_lines_by`]'s two image copies for D42. No SIMD
+//! Peak memory: one grid, `3 H W` float32, plus `pose_lines_by`'s two image copies for D42. No SIMD
 //! dispatch: the dense loop is [`warp_slab`]'s `grid_sample_3d`, scalar to stay bitwise with
 //! torch, its taps shared by every coil; the grid build keeps the owner's f32 sum order.
 
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
-use super::super::kernels::fft::Dir;
 use super::super::kernels::interp::grid_sample::Padding;
 use super::super::kernels::math::pow_int;
 use super::draws::Kind;
 use super::grid::{field_axes, mm_axis, unit_axis};
 use super::inputs::voxel_mm_or_none;
-use super::kspace::fftc;
 use super::op_read::retired_repr;
+use super::poses::{Poses, Render};
 use super::slab::{slab_grid, warp_slab};
-use super::warp::{Space, pose_lines_by};
 use super::{Applied, C32, Ctx};
 
 super::op::opts!(Gather GradwarpResidual = "gradwarp_residual" by gradwarp_residual {
@@ -217,18 +216,16 @@ pub(crate) fn drift_setup(o: &GradientScalingDrift, ctx: &Ctx) -> Result<Option<
     }))
 }
 
-fn gradient_scaling_drift(o: &GradientScalingDrift, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    let Some(DriftSetup { lines, eps, cy, cx }) = drift_setup(o, ctx)? else {
-        return Ok(Applied::Done);
-    };
-    let [_, c, h, w] = ctx.shape;
-    let space = Space::hybrid_if_finite(buf);
-    pose_lines_by(ctx, buf, &lines, space, |s, p, src, dst| {
-        let [ey, ex] = eps[p][s];
-        let g = slab_grid(h, w, |i| (ey * cy[i / w], ex * cx[i % w]));
-        warp_slab(&g, [c, h, w], src, dst, Padding::Zeros, ctx.threads)?;
-        Ok(true)
-    })?;
-    fftc(buf, h, w, space.axes(), Dir::Inverse, ctx.threads)?;
-    Ok(Applied::Done)
+/// D42 as a pose plan: each line's state, rendered by [`Render::Drift`], whole lines only.
+pub(crate) fn drift_plan(o: &GradientScalingDrift, ctx: &Ctx) -> Result<Option<Poses>> {
+    Ok(
+        drift_setup(o, ctx)?.map(|DriftSetup { lines, eps, cy, cx }| Poses {
+            lines: Some(lines),
+            render: Render::Drift { eps, cy, cx },
+            shift: None,
+            hybrid: true,
+        }),
+    )
 }
+
+super::poses::host!(gradient_scaling_drift(GradientScalingDrift) = drift_plan);
