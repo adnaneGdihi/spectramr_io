@@ -180,17 +180,33 @@ def stage(
     res = DeviceBatch(batch)
     for k in drops:  # consumed by the stage, as the host stage removes them
         res.pop(k, None)
-    for k, v in out.items():
-        key, _, field = k.partition(".")
-        if field == "affine" and key in images:
-            res[key] = {**res[key], "affine": v}
-        elif key in images and not field:
-            res[key] = {**res[key], "data": v}
-        else:
-            res[k] = v
-    res.update({k: list(v) for k, v in host})
+    _merge_outputs(res, images, out, host)
     res.stage, res.status = name, status
     res._ids, res._call = ids, record[2]
     if status is not None:
         gpu_status.landed(dev)
     return res
+
+
+def _fields(res, key):
+    v = res.get(key)
+    return v if isinstance(v, dict) else {}
+
+
+def _merge_outputs(res, images, out, host):
+    """The stage's outputs and host entries into ``res``. ``<key>`` and ``<key>.affine`` set an
+    image dict's data and affine; an ``.affine`` output for a key the batch held no image under
+    makes a new image dict; a host entry ``<key>.<field>`` sets that field of an image dict."""
+    made = {k.partition(".")[0] for k in out if k.endswith(".affine")} - set(images)
+    for k, v in out.items():
+        key, _, field = k.partition(".")
+        if (key in images or key in made) and field in ("", "affine"):
+            res[key] = {**_fields(res, key), (field or "data"): v}
+        else:
+            res[k] = v
+    for k, v in host:
+        key, _, field = k.partition(".")
+        if field and isinstance(res.get(key), dict):
+            res[key] = {**res[key], field: list(v)}
+        else:
+            res[k] = list(v)
