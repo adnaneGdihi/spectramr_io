@@ -87,7 +87,9 @@ def _items(name, stage, host_subjects):
     out = []
     for s in host_subjects:
         twin, args = s.applied_transforms[-1]
-        out.append({**_EXTRA.get(twin, {}), **dict(args), "include": None, "exclude": None})
+        # The twin's record carries the plane's own `copy` flag, which no stage option names.
+        args = {k: a for k, a in dict(args).items() if k != "copy"}
+        out.append({**_EXTRA.get(twin, {}), **args, "include": None, "exclude": None})
     return out
 
 
