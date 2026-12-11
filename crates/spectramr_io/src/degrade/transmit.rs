@@ -25,7 +25,7 @@ use super::grid::{field_axes, mm_axis};
 use super::inputs::{lifted_map, voxel_mm, voxel_mm_or_none};
 use super::op_read::retired_repr;
 use super::smooth::smooth_field;
-use super::support::object_support_by;
+use super::support::{object_support, object_support_by};
 use super::transmit_signal::{Signal, apply_ratio, calibrated_kappa};
 use super::{Applied, Ctx, Data, DataMut};
 
@@ -50,9 +50,7 @@ super::op::opts!(CoreGather DielectricB1 = "dielectric_b1" by dielectric_b1 {
 
 fn support(ctx: &Ctx, x: &Data) -> Vec<f32> {
     match x {
-        Data::Complex(z) => {
-            object_support_by(|i| crate::kernels::math::exact::cabs(z[i]), ctx.shape, 0.0)
-        }
+        Data::Complex(z) => object_support(z, ctx.shape, 0.0),
         Data::Real(x) => object_support_by(|i| x[i].abs(), ctx.shape, 0.0),
     }
 }
