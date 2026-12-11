@@ -90,11 +90,14 @@ extern "C" __global__ void in_prep_mm(const float* mm, u32 nseg, float mul, floa
 
 // out = steps(src) per segment from sv (sub, div, mul, add, mask bits 1/2/4/8, skip); a skipped
 // segment copies x instead.
+// grid (blocks over per, segments): the segment from blockIdx.y, no 64-bit division per element.
 extern "C" __global__ void in_steps(const float* src, const float* x, float* out, const float* sv,
                                     u64 per, u64 total) {
-    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= total) return;
-    const float* v = sv + 6 * (i / per);
+    u64 j = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (j >= per) return;
+    u64 i = (u64)blockIdx.y * per + j;
+    (void)total;
+    const float* v = sv + 6 * blockIdx.y;
     // 2: a segment the host raises on (ZNormalization of a constant item) is written NaN.
     if (v[5] != 0.0f) { out[i] = v[5] == 2.0f ? __int_as_float(0x7fc00000) : x[i]; return; }
     unsigned m = (unsigned)v[4];

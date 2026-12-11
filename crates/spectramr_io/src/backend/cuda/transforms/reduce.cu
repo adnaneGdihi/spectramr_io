@@ -28,8 +28,19 @@ extern "C" __global__ void rd_leaf(const float* x, u64 per, u32 nleaf, u32 nseg,
         u64 seg = lf / nleaf, leaf = lf % nleaf;
         const float* s = x + seg * per;
         double c = center ? center[seg] : 0.0;
-        u64 end = min(per, (leaf + 1) * (u64)RD_LEAF);
-        for (u64 i = leaf * RD_LEAF + lane; i < end; i += 8) {
+        u64 end = min(per, (leaf + 1) * (u64)RD_LEAF), i = leaf * RD_LEAF + lane;
+        // Loads issued 16 ahead of the (ordered) additions, so each thread keeps 16 in flight.
+        for (; i + 15 * 8 < end; i += 16 * 8) {
+            float v[16];
+#pragma unroll
+            for (int k = 0; k < 16; ++k) v[k] = __ldg(s + i + 8 * k);
+#pragma unroll
+            for (int k = 0; k < 16; ++k) {
+                double d = __dsub_rn((double)v[k], c);
+                acc = __dadd_rn(acc, square ? __dmul_rn(d, d) : d);
+            }
+        }
+        for (; i < end; i += 8) {
             double d = __dsub_rn((double)s[i], c);
             acc = __dadd_rn(acc, square ? __dmul_rn(d, d) : d);
         }
