@@ -40,7 +40,7 @@ super::op::opts!(Gather MagicAngle = "magic_angle" by magic_angle_into {
 fn anatomy_support(ctx: &Ctx, x: &[C32]) -> Result<Vec<f32>> {
     let [b, _, h, w] = ctx.shape;
     let n = h * w;
-    let mut s = object_support(x, ctx.shape, 1e-8);
+    let mut s = object_support(x, ctx.shape, 1e-8, ctx.threads)?;
     for out in s.chunks_mut(n) {
         if out.iter().sum::<f32>() < 1.0 {
             out.fill(1.0);

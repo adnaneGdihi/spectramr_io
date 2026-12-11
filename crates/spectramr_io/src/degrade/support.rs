@@ -4,30 +4,40 @@
 //! sample's peak (floored at `floor`). A NaN anywhere makes the sample's peak NaN and its support
 //! empty, as torch's `amax`. Returns `B H W` zeros and ones.
 
-use super::super::kernels::math::elementwise::magnitude_threads;
+use super::super::core::error::Result;
+use super::super::kernels::math::elementwise::{magnitude_threads, try_for_chunks};
 use super::super::kernels::select::peak_abs;
 
 /// `SUPPORT_FRACTION` of both owners.
 const FRACTION: f32 = 0.05;
 
-pub(super) fn object_support(x: &[super::C32], shape: [usize; 4], floor: f32) -> Vec<f32> {
+pub(super) fn object_support(
+    x: &[super::C32],
+    shape: [usize; 4],
+    floor: f32,
+    threads: usize,
+) -> Result<Vec<f32>> {
     let [b, c, h, w] = shape;
     let n = h * w;
     if c * n == 0 {
-        return object_support_by(|_| 0.0, shape, floor);
+        return Ok(object_support_by(|_| 0.0, shape, floor));
     }
     let mut s = Vec::with_capacity(b * n);
-    let mut plane = vec![0f32; n];
+    let mut mag = vec![0f32; n];
     for sample in x.chunks_exact(c * n).take(b) {
-        // `|x|` a coil plane at a time through the SIMD magnitude (the same hypot as `cabs`).
-        let mut mag = vec![0f32; n];
-        for (k, coil) in sample.chunks_exact(n).enumerate() {
-            magnitude_threads(coil, &mut plane, 1).expect("equal lengths");
-            coil_max(&mut mag, &plane, k == 0);
-        }
+        // Pixel pieces in parallel, each taking `|x|` coil by coil through the SIMD magnitude (the
+        // same hypot as `cabs`); every pixel sees its coils in order, so any thread count agrees.
+        try_for_chunks(&mut mag, threads, |start, piece| {
+            let mut v = vec![0f32; piece.len()];
+            for k in 0..c {
+                magnitude_threads(&sample[k * n + start..][..piece.len()], &mut v, 1)?;
+                coil_max(piece, &v, k == 0);
+            }
+            Ok(())
+        })?;
         threshold(&mut s, &mag, floor);
     }
-    s
+    Ok(s)
 }
 
 /// `mag = max(mag, v)` elementwise (`first`: `mag = v`), a NaN kept as `peak_abs` keeps it.
