@@ -1,51 +1,13 @@
-//! The k-space multiplier's SIMD rows: [`scale_row`] for [`kspace::scale_rows`] and the fused
-//! `out = x m` of [`scale_from`]. Finite operands go through `cscale`'s SIMD loops; anything else
-//! keeps the scalar product per element, so NaN signs never move.
+//! The fused `out = x m` of [`scale_from`] for the k-space multiplier: a finite row goes through
+//! `cscale`'s SIMD product in one pass; anything else is copied and keeps `scale_rows`' scalar
+//! loop, so NaN signs never move. In-place `scale_rows` stays scalar: a separate SIMD fast path
+//! measured slower there (d77dc5a: b0 t=1 23.4 -> 25.3 ms, concomitant_phase 4.74 -> 5.76 ms).
 
 use super::super::core::error::Result;
 use super::super::core::scoped_par;
 use super::super::kernels::math::cscale;
 use super::C32;
 use super::kspace::{Mul, Per, per_sample, scale_rows};
-
-/// Elements per finiteness test: a block is tested, then multiplied while it is still in L1, so
-/// the row is read from memory once.
-const BLOCK: usize = 128;
-
-/// [`scale_rows`]' row, block by block: a block whose elements and factors are finite goes through
-/// `cscale`'s SIMD loops (the scalar products' bits), any other block through the scalar product
-/// per element, so NaN signs never move. `col` is the column table's offset for [`Per::Column`].
-pub(super) fn scale_row(row: &mut [C32], m: Mul, per: Per, line: usize, col: usize) {
-    let w = row.len();
-    let at = match per {
-        Per::Line => line,
-        Per::Point => line * w,
-        Per::Column => col,
-    };
-    for (k, blk) in row.chunks_mut(BLOCK).enumerate() {
-        let o = k * BLOCK;
-        let n = blk.len();
-        let fast = cscale::finite_c(blk)
-            && match (m, per) {
-                (Mul::Real(f), Per::Line) => f[at].is_finite(),
-                (Mul::Real(f), _) => cscale::finite(&f[at + o..at + o + n]),
-                (Mul::Complex(f), Per::Line) => cscale::finite_c(&f[at..=at]),
-                (Mul::Complex(f), _) => cscale::finite_c(&f[at + o..at + o + n]),
-            };
-        match (fast, m, per) {
-            (true, Mul::Real(f), Per::Line) => cscale::real_const(blk, f[at]),
-            (true, Mul::Real(f), _) => cscale::real_row(blk, &f[at + o..at + o + n]),
-            (true, Mul::Complex(f), Per::Line) => cscale::complex_const(blk, f[at]),
-            (true, Mul::Complex(f), _) => cscale::complex_row(blk, &f[at + o..at + o + n]),
-            (false, _, Per::Line) => blk.iter_mut().for_each(|z| *z = m.apply(*z, at)),
-            (false, ..) => {
-                for (x, z) in blk.iter_mut().enumerate() {
-                    *z = m.apply(*z, at + o + x);
-                }
-            }
-        }
-    }
-}
 
 /// `out = x * m` as [`kspace::scale`] computes `k *= m` on a copy of `x`, in one pass per finite
 /// row; a non-finite row is copied and given to `scale_rows`.
