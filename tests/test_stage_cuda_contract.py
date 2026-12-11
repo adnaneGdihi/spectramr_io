@@ -257,3 +257,39 @@ def _same(key, d, w):
         assert (tuple(d.shape), d.dtype) == (tuple(w.shape), w.dtype), key
     else:
         assert type(d) is type(w) and d == w, (key, d, w)
+
+
+def test_merge_outputs_is_the_one_builder_of_image_dicts() -> None:
+    """Plan.like picks the dict a new image copies; data, affine and dotted host fields go on top;
+    an affine for a key with no image and no like row makes a fresh dict."""
+    from spectramr_io import gpu_stage
+
+    aux = {"data": 0, "affine": 1, "type": ["label", "label"], "path": ["", ""]}
+    res = {"aux": aux}
+    out = {"input": "x", "input.affine": "eye", "aux": "y", "plain": "z", "alias": "w",
+           "keep": "v", "keep.affine": "a2"}  # fmt: skip
+    host = [("input.type", ("intensity",)), ("input.path", ("",)), ("n", (3,))]
+    like = [("alias", "aux", "intensity"), ("keep", "aux", ""), ("ghost", "absent", "label")]
+    gpu_stage._merge_outputs(res, {"aux": aux}, out, host, like, 2)
+    assert res["input"] == {"data": "x", "affine": "eye", "type": ["intensity"], "path": [""]}
+    assert res["aux"] == {**aux, "data": "y"}
+    assert res["alias"] == {**aux, "data": "w", "type": ["intensity", "intensity"]}
+    assert res["keep"] == {**aux, "data": "v", "affine": "a2"}
+    assert "ghost" not in res
+    assert (res["plain"], res["n"]) == ("z", [3])
+
+
+@GPU
+def test_an_array_list_option_reaches_the_stage_as_its_tensors() -> None:
+    """A spec's `ArrayList` option (BundleMultiEcho's read echoes) is split off as a resource,
+    not refused as a value with no plane form."""
+    from spectramr_io import gpu_stage
+
+    if "BundleMultiEcho" not in gpu_stage.stage_ops():
+        pytest.skip("no CUDA BundleMultiEcho on this build")
+    e = [torch.arange(6, dtype=torch.int16).reshape(1, 2, 3), torch.ones((1, 2, 3), dtype=torch.float64)]
+    opts = {"echoes": e, "compute": "float32", "te_len": 2, "validate": True}
+    dev = gpu_stage.stage("BundleMultiEcho", {"aux": torch.zeros((2, 1, 1, 1, 1), device="cuda")}, opts)
+    assert dev["input"]["data"].shape == (2, 2, 3, 2, 1)
+    assert dev["input"]["data"][:, 0, :, :, 0].cpu().equal(torch.tensor([[0.0, 3], [1, 4], [2, 5]]).expand(2, 3, 2))
+    assert dev["n_echoes"].tolist() == [2, 2]
