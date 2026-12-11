@@ -70,7 +70,8 @@ pub(super) fn magic_angle(o: &MagicAngle, ctx: &Ctx, buf: &mut [C32]) -> Result<
 fn magic_angle_into(o: &MagicAngle, ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Applied> {
     match modulation(o, ctx, x)? {
         Some(m) => mul_field_threads(Some(x), &m, ctx.shape[2] * ctx.shape[3], out, ctx.threads)?,
-        None => return Ok(Applied::Identity),
+        // `Done`, not `Identity`: the owner still lifts a real input to complex (its magnitude).
+        None => out.copy_from_slice(x),
     }
     Ok(Applied::Done)
 }
