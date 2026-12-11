@@ -45,22 +45,23 @@ super::op::opts!(Gather GradientNonlinearity = "gradient_nonlinearity" by gradie
     max_severity: f64 = opt(7e-5),
 });
 
+/// D-geometric_warp's checked mode count (the host's and the device sizing's one check).
+pub(crate) fn warp_modes(o: &GeometricWarp) -> Result<usize> {
+    match o.n_modes.clone() {
+        Ok(n) if n >= 0 => Ok(n as usize),
+        Ok(n) => Err(Error::Value(format!(
+            "geometric_warp: n_modes must be >= 0; got {n}"
+        ))),
+        Err(v) => Err(Error::Type(format!(
+            "geometric_warp: n_modes must be an int; got {}",
+            retired_repr(&v)
+        ))),
+    }
+}
+
 /// D-geometric_warp past its checks: the mode count and its `3 n` uniforms; `None` at θ <= 0.
 pub(crate) fn warp_setup(o: &GeometricWarp, ctx: &Ctx) -> Result<Option<(usize, Vec<f32>)>> {
-    let modes = match o.n_modes.clone() {
-        Ok(n) if n >= 0 => n as usize,
-        Ok(n) => {
-            return Err(Error::Value(format!(
-                "geometric_warp: n_modes must be >= 0; got {n}"
-            )));
-        }
-        Err(v) => {
-            return Err(Error::Type(format!(
-                "geometric_warp: n_modes must be an int; got {}",
-                retired_repr(&v)
-            )));
-        }
-    };
+    let modes = warp_modes(o)?;
     if ctx.theta <= 0.0 {
         return Ok(None);
     }
