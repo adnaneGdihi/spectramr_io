@@ -98,6 +98,12 @@ static MODULE: Module = Module {
     ],
 };
 
+static STATUS: Module = Module {
+    name: "subject_status.cu",
+    source: include_str!("status.cu"),
+    kernels: &["st_fold"],
+};
+
 const BLOCK: u32 = 256;
 
 /// The caller's device buffers, in the plan's `reads` / `outputs` order.
@@ -107,6 +113,9 @@ pub struct Buffers<'a> {
     /// `int32 (B,)` when the plan reports a status, else 0.
     pub status: u64,
     pub workspace: (u64, usize),
+    /// The device status record `int32 [5]` with this call's `(op, call)` ids, or 0: one kernel
+    /// folds `status` into it after the stage.
+    pub record: (u64, i32, i32),
 }
 
 /// A multi-output stage's workspace bytes and launch.
@@ -200,22 +209,41 @@ pub fn apply(call: &Call, (ordinal, stream): (i32, u64), bufs: &Buffers) -> Resu
         )));
     }
     // A SUBJECT row has an OPS body; anything else is the degenerate single-output case.
-    let Ok((_, _, run)) = lookup(call.name) else {
+    if let Ok((_, _, run)) = lookup(call.name) {
+        let dev = Dev {
+            l: Launch::new(&MODULE, ordinal, stream)?,
+            ws: bufs.workspace.0,
+            ordinal,
+        };
+        run(&dev, &p, call, bufs)?;
+    } else {
         let c = single_call(call)?;
-        return single::apply(
+        single::apply(
             &c.call(),
             (ordinal, stream),
             bufs.inputs[0],
             bufs.outputs[0],
             bufs.workspace,
-        );
-    };
-    let dev = Dev {
-        l: Launch::new(&MODULE, ordinal, stream)?,
-        ws: bufs.workspace.0,
-        ordinal,
-    };
-    run(&dev, &p, call, bufs)
+        )?;
+    }
+    fold(&p, call, (ordinal, stream), bufs)
+}
+
+/// Fold the call's status into the device record: one kernel, no host round trip.
+fn fold(p: &Plan, call: &Call, (ordinal, stream): (i32, u64), bufs: &Buffers) -> Result<()> {
+    let (rec, op, id) = bufs.record;
+    if !p.status || rec == 0 || call.items.is_empty() {
+        return Ok(());
+    }
+    let l = Launch::new(&STATUS, ordinal, stream)?;
+    let mut args = [
+        Arg::P(bufs.status),
+        u(call.items.len()),
+        Arg::P(rec),
+        Arg::U(op as u32),
+        Arg::U(id as u32),
+    ];
+    l.run("st_fold", (1, 1), BLOCK, &mut args)
 }
 
 fn lookup(name: &str) -> Result<(&'static str, Bytes, Run)> {

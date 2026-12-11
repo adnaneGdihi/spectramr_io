@@ -101,7 +101,7 @@ fn gpu_stage_plan<'py>(
 /// Stage `name` on the batch: the read tensors at `in_ptrs`, the planned outputs at `out_ptrs`,
 /// the status vector at `status` (0 when the plan has none), enqueued on `stream`.
 #[pyfunction]
-#[pyo3(signature = (name, device, stream, inputs, items, meta, in_ptrs, out_ptrs, status, workspace, workspace_bytes, image="input", seeds=None))]
+#[pyo3(signature = (name, device, stream, inputs, items, meta, in_ptrs, out_ptrs, status, workspace, workspace_bytes, image="input", seeds=None, record=(0, 0, 0)))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_stage_apply(
     py: Python<'_>,
@@ -118,6 +118,7 @@ fn gpu_stage_apply(
     workspace_bytes: usize,
     image: &str,
     seeds: Option<Vec<u64>>,
+    record: (u64, i32, i32),
 ) -> PyResult<()> {
     let (inputs, items, meta) = (descs(inputs)?, entries(&items)?, entries(&meta)?);
     py.detach(|| {
@@ -134,6 +135,7 @@ fn gpu_stage_apply(
             outputs: &out_ptrs,
             status,
             workspace: (workspace, workspace_bytes),
+            record,
         };
         cuda::apply(&call, (device, stream), &bufs)
     })

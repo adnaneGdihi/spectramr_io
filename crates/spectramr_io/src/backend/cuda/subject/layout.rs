@@ -38,6 +38,7 @@ fn minimum(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
         inputs: &bufs.inputs[..n],
         outputs: &bufs.outputs[..n],
         status: 0,
+        record: (0, 0, 0),
         workspace: bufs.workspace,
     };
     crop_pad::run(dev, &g, call, &sub)?;
