@@ -32,7 +32,7 @@ extern "C" __global__ void b0_grad(const float* coef, u32 b, u32 h, u32 w, float
     float gx = x + 1 < w ? FS(b0_poly(c, y, x + 1, h, w), f) : 0.0f;
     float v = FA(FM(gy, gy), FM(gx, gx));
     g[i] = v;
-    atomicMax(peak + s, __float_as_uint(fabsf(v)));
+    warp_max(peak + s, __float_as_uint(fabsf(v)));
 }
 
 // out = (z cis(pi f)) exp(k (g / den)), num_complex's product; a real x lifted, |y| out.

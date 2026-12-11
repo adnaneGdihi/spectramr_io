@@ -43,6 +43,15 @@ OPS = {
     "eddy": ({}, lambda n: {}),
     "concomitant_phase": ({}, lambda n: {}),
     "b0_geometric_distortion": ({}, lambda n: {}),
+    "bias": ({}, lambda n: {}),
+    "sar_limited_flip": ({}, lambda n: {}),
+    "chemical_shift": ({}, lambda n: {}),
+    "geometric_warp": ({}, lambda n: {}),
+    "gradient_nonlinearity": ({}, lambda n: {}),
+    "flow_ghosts": ({}, lambda n: {}),
+    "flow_voids": ({}, lambda n: {}),
+    "gradwarp_residual": ({}, lambda n: {}),
+    "gradient_scaling_drift": ({}, lambda n: {}),
 }
 
 

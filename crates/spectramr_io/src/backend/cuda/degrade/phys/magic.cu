@@ -10,7 +10,7 @@ extern "C" __global__ void mg_bits(const float* mag, const u32* peak, u32 b, u64
     if (i >= hw * b) return;
     float v = sup_bit(mag[i], peak[i / hw], fl);
     sup[i] = v;
-    if (v > 0.0f) atomicAdd(cnt + i / hw, 1u);
+    warp_count(cnt + i / hw, v > 0.0f);
 }
 
 // An empty support is the whole FOV, then times the foreground mask (B planes) when given.

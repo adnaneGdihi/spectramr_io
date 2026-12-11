@@ -63,7 +63,7 @@ extern "C" __global__ void ph_b1_shape(float* f, u32 b, u32 h, u32 w, const floa
     float c = FS(FM(2.0f, expf(FD(-r2, 0.5f))), 1.0f);
     float v = FA(FM(0.7f, c), FM(wr, f[i]));
     f[i] = v;
-    atomicMax(peak + i / hw, __float_as_uint(fabsf(v)));
+    warp_max(peak + i / hw, __float_as_uint(fabsf(v)));
 }
 
 // dielectric_b1's full map 1 + amp cos(2 pi |r| / lambda), r in mm, one shared plane.

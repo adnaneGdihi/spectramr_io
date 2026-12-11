@@ -30,7 +30,7 @@ extern "C" __global__ void sc_chi(const float* z, const float* taps, u32 b, u32 
 // The per-sample max |Re k| as float bits into `peak` (zeroed; NaN wins).
 extern "C" __global__ void sc_peak(const float2* k, u64 hw, u64 total, u32* peak) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < total) atomicMax(peak + i / hw, __float_as_uint(fabsf(k[i].x)));
+    if (i < total) warp_max(peak + i / hw, __float_as_uint(fabsf(k[i].x)));
 }
 
 // out = (z cis(cp db)) clamp(exp(cd db^2), 0, 1), db = Re k / max(peak, 1e-8); a real x lifted.

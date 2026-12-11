@@ -7,6 +7,34 @@
 #define FS __fsub_rn
 #define FD __fdiv_rn
 
+// Per-element atomics on one per-sample address serialise at the L2; a full warp whose lanes share
+// the address combines first (max, min, or and integer add are order-free, so no bit moves).
+__device__ __forceinline__ bool warp_shared(const void* p) {
+    if (__activemask() != 0xffffffffu) return false;
+    unsigned long long a = (unsigned long long)p;
+    return __all_sync(0xffffffffu, __shfl_sync(0xffffffffu, a, 0) == a);
+}
+__device__ __forceinline__ u32 lane_id() {
+    u32 l;
+    asm("mov.u32 %0, %%laneid;" : "=r"(l));
+    return l;
+}
+#define WARP_ATOMIC(name, op, atom)                                                     \
+    __device__ __forceinline__ void name(u32* p, u32 v) {                               \
+        if (!warp_shared(p)) { atom(p, v); return; }                                    \
+        for (int o = 16; o; o >>= 1) v = op(v, __shfl_xor_sync(0xffffffffu, v, o));      \
+        if (lane_id() == 0) atom(p, v);                                                 \
+    }
+__device__ __forceinline__ u32 or_u32(u32 a, u32 b) { return a | b; }
+WARP_ATOMIC(warp_max, max, atomicMax)
+WARP_ATOMIC(warp_min, min, atomicMin)
+WARP_ATOMIC(warp_or, or_u32, atomicOr)
+__device__ __forceinline__ void warp_count(u32* p, bool set) {
+    if (!warp_shared(p)) { if (set) atomicAdd(p, 1u); return; }
+    u32 n = __popc(__ballot_sync(0xffffffffu, set));
+    if (lane_id() == 0 && n) atomicAdd(p, n);
+}
+
 // torch's complex multiply by the real (m, 0): signed zeros and 0 * inf kept.
 __device__ __forceinline__ float2 pmul_real(float2 z, float m) {
     return make_float2(FS(FM(z.x, m), FM(z.y, 0.0f)), FA(FM(z.x, 0.0f), FM(z.y, m)));
@@ -73,7 +101,7 @@ extern "C" __global__ void ph_sm_field(const double2* tab, u32 b, u32 k, u32 h, 
         v = FA(v, (float)DS(DM(c.y, r.y), DM(c.x, r.x)));
     }
     f[i] = v;
-    atomicMax(peak + s, __float_as_uint(fabsf(v)));
+    warp_max(peak + s, __float_as_uint(fabsf(v)));
 }
 
 // f /= peak_abs (floored at `fl`, a NaN peak kept), in place.
@@ -91,10 +119,11 @@ extern "C" __global__ void ph_minmax(const float* f, u32 b, u64 hw, u32* mm, u32
     if (i >= hw * b) return;
     u64 s = i / hw;
     float v = f[i];
-    if (isnan(v)) { atomicOr(nan + s, 1u); return; }
-    u32 key = fkey(v);
-    atomicMin(mm + 2 * s, key);
-    atomicMax(mm + 2 * s + 1, key);
+    bool bad = isnan(v);
+    u32 key = bad ? 0u : fkey(v);
+    warp_or(nan + s, bad ? 1u : 0u);
+    warp_min(mm + 2 * s, bad ? 0xffffffffu : key);
+    warp_max(mm + 2 * s + 1, key);
 }
 
 // out = x * f: f holds one plane per `per` consecutive (sample, coil) planes of `hw`. Complex x
@@ -133,7 +162,7 @@ extern "C" __global__ void ph_supmag(const void* x, u32 real, u32 b, u32 c, u64 
         if (k == 0 || isnan(v) || (!isnan(m) && v > m)) m = v;
     }
     mag[i] = m;
-    atomicMax(peak + s, __float_as_uint(m));
+    warp_max(peak + s, __float_as_uint(m));
 }
 
 // The support bit: mag > 0.05 peak_abs(floor `fl`).

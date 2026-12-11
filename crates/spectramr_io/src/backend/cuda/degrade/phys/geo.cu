@@ -124,7 +124,7 @@ extern "C" __global__ void gw_disp(const float* r, u32 modes, u32 h, u32 w, floa
     }
     d[i] = make_float2(sx, sy);
     float u = FD(sx, px), v = FD(sy, py);
-    atomicMax(peak, __float_as_uint(fabsf(__fsqrt_rn(FA(FM(u, u), FM(v, v))))));
+    warp_max(peak, __float_as_uint(fabsf(__fsqrt_rn(FA(FM(u, u), FM(v, v))))));
 }
 
 // out = grid_sample(x) at (X + dx s, Y + dy s), s = (1 / max(peak, 1e-12)) ta; one grid per call.

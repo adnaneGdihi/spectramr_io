@@ -49,7 +49,7 @@ __device__ __forceinline__ float2 fc_y(const void* x, u32 real, const float* rat
 // Per-sample peak |x| bits over its C H W values.
 extern "C" __global__ void fc_peak(const void* x, u32 real, u64 per, u64 total, u32* peak) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < total) atomicMax(peak + i / per, __float_as_uint(fc_abs(x, real, i)));
+    if (i < total) warp_max(peak + i / per, __float_as_uint(fc_abs(x, real, i)));
 }
 
 // Fixed-order float64 partials of (sum |x| m, sum |y| m), m = |x| > 0.1 peak; grid (PRB, B).
