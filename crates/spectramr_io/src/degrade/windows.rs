@@ -30,11 +30,11 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::fft::Dir;
+use super::super::kernels::math::elementwise::mul_field_threads;
 use super::super::masks::rules::py_round;
 use super::grid::unit_axis;
 use super::kspace::{
-    Mul, Per, Steps, centred_freqs, fft2c, grid, planes, scale, scale_plane,
-    through_kspace_unless_one,
+    Mul, Per, Steps, centred_freqs, fft2c, grid, planes, scale_plane, through_kspace_unless_one,
 };
 use super::lines::finite;
 use super::noise::{add_noise_at, normal_pair, sample_rms};
@@ -47,7 +47,7 @@ super::op::opts!(Complex T2star = "t2star_blur" by t2star {
 });
 super::op::numbers!(Complex SlicePve = "slice_pve" by slice_pve { max_kernel_px = 20.0 });
 super::op::numbers!(Complex ResolutionSnr = "resolution_snr" by resolution_snr { fwhm_max_px = 2.5, snr_floor_db = 20.0 });
-super::op::numbers!(Complex Antialias = "antialias_rolloff" by antialias {
+super::op::numbers!(Gather Antialias = "antialias_rolloff" by antialias {
     noise_sigma = 0.0,
     max_inverse_cutoff = 1.0 / 0.6,
 });
@@ -236,7 +236,8 @@ pub(super) fn rf_crosstalk(ctx: &Ctx, buf: &mut [C32], fraction: f64) -> Result<
     window(ctx, buf, &m).map(|_| ())
 }
 
-fn antialias(o: &Antialias, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// `out = x` times the readout roll-off; with noise, the noise pass first runs on a copy.
+fn antialias(o: &Antialias, ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Applied> {
     let ns = o.noise_sigma;
     if !(ns.is_finite() && ns >= 0.0) {
         return Err(Error::Value(format!(
@@ -249,7 +250,9 @@ fn antialias(o: &Antialias, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         return Ok(Applied::Identity);
     }
     let [_, _, h, w] = ctx.shape;
-    if ns > 0.0 {
+    let src = if ns > 0.0 {
+        out.copy_from_slice(x);
+        let buf = &mut *out;
         let n = ctx.per_sample();
         fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
         let sigma: Vec<f32> = sample_rms(buf, n, ctx.threads)?
@@ -260,7 +263,10 @@ fn antialias(o: &Antialias, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         planes(ctx, buf, &[1, 2], None, Steps::Inverse, |p, plane, _| {
             add_noise_at(plane, p * h * w, n, &sigma, &re, &im, unit)
         })?;
-    }
+        None
+    } else {
+        Some(x)
+    };
     if ctx.theta <= 0.0 {
         return Ok(Applied::Done);
     }
@@ -269,6 +275,7 @@ fn antialias(o: &Antialias, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         .iter()
         .map(|nu| 1.0 / (1.0 + (nu.abs() / cutoff).powf(8.0)).sqrt())
         .collect();
-    scale(buf, ctx.shape, Mul::Real(&gain), Per::Column, ctx.threads)?;
+    let plane: Vec<f32> = (0..h).flat_map(|_| gain.iter().copied()).collect();
+    mul_field_threads(src, &plane, h * w, out, ctx.threads)?;
     Ok(Applied::Done)
 }

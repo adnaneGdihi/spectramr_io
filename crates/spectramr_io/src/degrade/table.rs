@@ -126,7 +126,7 @@ const REGISTRY: [(&str, Row); 70] = [
     ("receiver_gain_drift", row!(complex!(receive::GainDrift), &["rand"])),
     ("adc_clipping", row!(complex!(receive::Clipping), &[])),
     ("adc_quantization", row!(complex!(receive::Quantization), &[])),
-    ("antialias_rolloff", row!(complex!(windows::Antialias), &["re", "im"])),
+    ("antialias_rolloff", row!(gather!(windows::Antialias), &["re", "im"])),
     ("coil_dropout", row!(complex!(coils::CoilDropout), &["rand"], multicoil: true)),
     ("b1_transmit", row!(core_gather!(transmit::B1Transmit), &["rand"], inputs: &["voxel_mm", "kappa_map"])),
     ("dielectric_b1", row!(core_gather!(transmit::DielectricB1), &[], inputs: &["voxel_mm"])), ("imperfect_fat_sat", row!(core_op!(transmit_prep::ImperfectFatSat), &["rand", "fat"], inputs: &["voxel_mm", "fat_map", "b0_map_hz"])), ("imperfect_inversion", row!(core_op!(transmit_prep::ImperfectInversion), &[], inputs: &["voxel_mm", "qmaps.t1", "qmaps.t2", "qmaps.pd"])),
