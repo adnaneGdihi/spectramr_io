@@ -3,7 +3,7 @@
 //! maps, their magnitude and the identity. Workspace: the basis scratch (`6 C^2 + 3 C` complex
 //! float64 per item), the complex64 whiteners `(B, C, C)` and the committed covariance.
 
-use super::super::{Buffers, Dev, aligned};
+use super::super::{Buffers, Dev, SizeCtx, aligned};
 use super::{Coils, u};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
@@ -21,7 +21,7 @@ fn sizes(p: &Plan, b: usize) -> (usize, usize, usize) {
     )
 }
 
-pub(in super::super) fn bytes(p: &Plan, call: &Call) -> Result<usize> {
+pub(in super::super) fn bytes(p: &Plan, call: &Call, _: &SizeCtx) -> Result<usize> {
     let (a, w, t) = sizes(p, batch(call)?);
     Ok(a + w + t)
 }

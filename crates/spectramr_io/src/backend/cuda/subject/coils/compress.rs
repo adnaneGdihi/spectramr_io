@@ -3,7 +3,7 @@
 //! Workspace: the leaves, the Gram matrices, the eigh scratch and the mixing matrices, all
 //! complex float64.
 
-use super::super::{Buffers, Dev, aligned};
+use super::super::{Buffers, Dev, SizeCtx, aligned};
 use super::{Coils, u};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
@@ -48,7 +48,7 @@ fn sizes(g: &Dims) -> [usize; 4] {
     ]
 }
 
-pub(in super::super) fn bytes(p: &Plan, call: &Call) -> Result<usize> {
+pub(in super::super) fn bytes(p: &Plan, call: &Call, _: &SizeCtx) -> Result<usize> {
     if p.reads.is_empty() {
         return Ok(0);
     }

@@ -1,14 +1,14 @@
 //! The body of `AcquiredNoisePower` (`transforms::device::noise_power`): one block per item and
 //! key, the coil sum of `|k|` in coil order and an exact integer count of the hit pixels.
 
-use super::super::{Buffers, Dev};
+use super::super::{Buffers, Dev, SizeCtx};
 use super::{Coils, u};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
 use crate::core::error::Result;
 use crate::transforms::device::{Call, Plan, image5, input};
 
-pub(in super::super) fn bytes(_: &Plan, _: &Call) -> Result<usize> {
+pub(in super::super) fn bytes(_: &Plan, _: &Call, _: &SizeCtx) -> Result<usize> {
     Ok(0)
 }
 
