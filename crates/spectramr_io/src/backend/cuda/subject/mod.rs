@@ -18,6 +18,7 @@ mod kept;
 mod layout;
 mod noise_gate;
 mod rep;
+mod rep_nex;
 mod scale;
 
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
@@ -42,7 +43,8 @@ static MODULE: Module = Module {
         include_str!("noise_gate.cu"),
         include_str!("kept.cu"),
         include_str!("copy.cu"),
-        include_str!("checks.cu")
+        include_str!("checks.cu"),
+        include_str!("rep_nex.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -161,6 +163,10 @@ static MODULE: Module = Module {
         "pr_unit_d",
         "pr_res_f",
         "pr_res_d",
+        "rn_rot_f",
+        "rn_rot_d",
+        "rn_comb_f",
+        "rn_comb_d",
     ],
 };
 
@@ -183,7 +189,7 @@ type Bytes = fn(&Plan, &Call) -> Result<usize>;
 type Run = fn(&Dev, &Plan, &Call, &Buffers) -> Result<()>;
 
 /// The multi-output stages with a CUDA body. Lanes append at the end.
-const OPS: [(&str, Bytes, Run); 24] = [
+const OPS: [(&str, Bytes, Run); 26] = [
     ("AcquiredMeasurement", acquired::bytes, acquired::run),
     ("ComplementaryRepMasking", rep::bytes, rep::run),
     ("ZNormalization", checked_bytes, checked_run),
