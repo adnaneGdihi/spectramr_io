@@ -2,7 +2,7 @@
 //! stream inside the device's primary context: the runtime the NUFFT and the degrade stage share.
 
 use super::super::super::core::error::{Error, Result};
-use super::libs;
+use super::{libs, staging};
 use cudarc::driver::{result as drv, sys};
 use std::collections::HashMap;
 use std::ffi::{CString, c_char, c_void};
@@ -160,7 +160,14 @@ impl Drop for Current {
 pub struct Launch {
     dev: &'static Device,
     stream: u64,
+    lease: std::cell::Cell<Option<staging::Lease>>,
     _cur: Current,
+}
+
+impl Drop for Launch {
+    fn drop(&mut self) {
+        staging::release(self.dev.ctx, self.stream, self.lease.get());
+    }
 }
 
 impl Launch {
@@ -169,6 +176,7 @@ impl Launch {
         Ok(Launch {
             dev,
             stream,
+            lease: std::cell::Cell::new(None),
             _cur: Current::push(dev.ctx)?,
         })
     }
@@ -230,13 +238,22 @@ impl Launch {
             .map_err(|e| rt("cuMemcpyDtoDAsync", e))
     }
 
-    /// Upload a host table to `dst`, ordered on the stream. From pageable memory the driver
-    /// stages the bytes before it returns, so `src` may be dropped afterwards; nothing syncs.
+    /// Upload a host table to `dst`, ordered on the stream. The bytes go through this call's
+    /// pinned staging slot ([`staging`]), so the copy is truly asynchronous; without the pinned
+    /// allocator they are copied from pageable memory, which waits for the stream to drain.
     pub fn upload<T: Copy>(&self, dst: u64, src: &[T]) -> Result<()> {
         if src.is_empty() {
             return Ok(());
         }
         let bytes = std::mem::size_of_val(src);
+        // SAFETY: a live slice of plain-data values, viewed as its bytes.
+        let raw = unsafe { std::slice::from_raw_parts(src.as_ptr().cast::<u8>(), bytes) };
+        let mut lease = self.lease.get();
+        let staged = staging::upload(self.dev.ctx, self.stream, &mut lease, dst, raw)?;
+        self.lease.set(lease);
+        if staged {
+            return Ok(());
+        }
         // SAFETY: `src` is live for the call; the caller vouches for `dst`'s extent.
         unsafe { sys::cuMemcpyHtoDAsync_v2(dst, src.as_ptr().cast(), bytes, self.cu_stream()) }
             .result()

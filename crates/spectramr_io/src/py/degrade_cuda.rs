@@ -2,9 +2,10 @@
 //! and `cuda_stream`; `spectramr_io.gpu` checks devices, dtypes and contiguity and owns the
 //! workspace tensor. `gpu_init` (or `nufft2d_cuda_init`) must run first.
 
+use super::super::core::error::Error;
 use super::super::degrade::cuda::{self, Buffers};
 use super::super::degrade::{Call, Source};
-use super::super::kernels::cuda::libs;
+use super::super::kernels::cuda::{libs, staging};
 use super::degrade::opts_of;
 use super::degrade_inputs::inputs_of;
 use super::plane::err;
@@ -50,6 +51,20 @@ fn gpu_init(cufft_path: std::path::PathBuf, nvrtc_path: std::path::PathBuf) -> P
     libs::init(&cufft_path, &nvrtc_path)
         .map(|_| ())
         .map_err(err)
+}
+
+/// Install `alloc(nbytes) -> tensor`, a pinned host uint8 tensor (torch's caching host
+/// allocator), as the staging memory every device call's host tables are copied from.
+#[pyfunction]
+fn gpu_set_pinned_allocator(alloc: Py<PyAny>) {
+    staging::set_pinned_allocator(move |n| {
+        Python::attach(|py| -> PyResult<staging::Pinned> {
+            let t = alloc.call1(py, (n,))?;
+            let ptr: u64 = t.call_method0(py, "data_ptr")?.extract(py)?;
+            Ok((ptr, Box::new(t)))
+        })
+        .map_err(|e| Error::Value(format!("pinned staging allocator: {e}")))
+    });
 }
 
 /// The `(source, axis)` names the device stage runs.
@@ -154,6 +169,7 @@ fn gpu_stream_seed(source: &str, axis: &str, master_seed: i128) -> PyResult<u64>
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gpu_init, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_set_pinned_allocator, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_degrade_ops, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_degrade_workspace, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_degrade, m)?)?;

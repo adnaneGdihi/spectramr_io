@@ -72,6 +72,15 @@ def init() -> None:
         raise RuntimeError("the CUDA degrade stage needs a CUDA device and torch sees none")
     torch.cuda.init()
     _native.gpu_init(*(_torch_library(p, s) for p, s in _LIBS))
+    _native.gpu_set_pinned_allocator(_pinned)
+
+
+def _pinned(nbytes: int) -> Any:
+    """Staging memory for the device calls' host tables, from torch's caching host allocator."""
+    import torch
+
+    return torch.empty(nbytes, dtype=torch.uint8, pin_memory=True)
+
 
 
 def ops() -> list[tuple[str, str]]:

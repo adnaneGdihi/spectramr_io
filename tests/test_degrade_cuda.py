@@ -215,3 +215,30 @@ def test_cs_levels_past_the_tile_limit_are_refused() -> None:
     x = torch.zeros(1, 1, 32, 32, dtype=torch.complex64, device="cuda")
     with pytest.raises(NotImplementedError, match="wavelet_levels"):
         gpu.degrade(REG, "cs_recon_artifacts", x, 0.5, SEED, options={"wavelet_levels": 5})
+
+
+@GPU
+@pytest.mark.parametrize("axis", ["rigid_motion", "cs_recon_artifacts", "offres_blur_noncartesian"])
+def test_back_to_back_calls_never_wait_for_the_gpu(axis) -> None:
+    """Host tables are staged through pinned memory: with the stream held busy, enqueueing N
+    calls returns long before the GPU reaches them (a pageable upload would wait for it)."""
+    import time
+
+    x = torch.from_numpy(_x((2, 4, 64, 48), "complex64")).cuda()
+    out = torch.empty_like(x)
+    for _ in range(3):
+        gpu.degrade(REG, axis, x, 0.6, SEED, out=out)
+    torch.cuda.synchronize()
+    start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+    start.record()
+    torch.cuda._sleep(int(5e8))
+    t0 = time.perf_counter()
+    for _ in range(8):
+        gpu.degrade(REG, axis, x, 0.6, SEED, out=out)
+    host_ms = (time.perf_counter() - t0) * 1e3
+    end.record()
+    torch.cuda.synchronize()
+    gpu_ms = start.elapsed_time(end)
+    print(f"{axis}: host enqueue {host_ms:.2f} ms, GPU {gpu_ms:.2f} ms")
+    assert host_ms < 0.25 * gpu_ms
+
