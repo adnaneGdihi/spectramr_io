@@ -41,6 +41,7 @@ _META_KEYS = (
     "measurement_grid",
     "coil_maps_calibration",
     "kspace_log_scaled",
+    "coil_maps_source",
 )
 
 
