@@ -14,7 +14,7 @@
 //! Equivalence and draws: per kernel module. Peak memory: the output, plus one complex copy of
 //! the input when a registry op runs on a real input, plus what the kernel states.
 
-mod blur;
+pub(crate) mod blur;
 pub(crate) mod burst;
 pub(crate) mod chemical;
 pub(crate) mod coils;
