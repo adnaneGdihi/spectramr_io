@@ -3,7 +3,7 @@
 // atomics); the noise is the stream's normals at the host's counters, bitwise.
 
 __device__ __forceinline__ float ns_val(const void* x, u32 cplx, u64 i) {
-    if (cplx) { float2 z = ((const float2*)x)[i]; return hypotf(z.x, z.y); }
+    if (cplx) { float2 z = ((const float2*)x)[i]; return hypot_cr(z.x, z.y); }
     return ((const float*)x)[i];
 }
 

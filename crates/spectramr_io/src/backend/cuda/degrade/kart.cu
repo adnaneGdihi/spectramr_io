@@ -24,7 +24,7 @@ __device__ __forceinline__ float ka_max(float a, float b) {
 
 // The peak key of z: mode 0 `subject_peak`'s max(|re|, |im|) (NaN when a part is), 1 |z|.
 __device__ __forceinline__ float ka_key(float2 z, u32 mode) {
-    if (mode == 1) return hypotf(z.x, z.y);
+    if (mode == 1) return hypot_cr(z.x, z.y);
     float a = fabsf(z.x), b = fabsf(z.y);
     return (isnan(b) || b > a) ? b : a;
 }
