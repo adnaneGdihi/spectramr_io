@@ -169,6 +169,13 @@ CASES = {
         "SVDCoilCompressionOnInput", {"num_virtual_coils": 2, "calibration_lines": None,
                                       "basis_solver": "svd", "non_coil": []},
         lambda: {"input": _x((4, 6, 5, 2), torch.complex64)}),
+    "CoilCombineTransform": _shelled(
+        "CoilCombineTransform", {"method": "rss_image", "keys": ["input"],
+                                 "sensitivity_key": "sensitivity_complex", "channel_groups": 1,
+                                 "real_input": "even_channels_are_pairs",
+                                 "pairing": "slice_interleave", "mount": "chain",
+                                 "precision": "single"},
+        lambda: {"input": _x((4, 8, 6, 2), torch.complex64)}),
 }  # fmt: skip
 
 

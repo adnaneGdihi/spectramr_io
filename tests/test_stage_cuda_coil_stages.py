@@ -218,3 +218,77 @@ def test_svd_compression_non_finite_gram_raises() -> None:
     with pytest.raises(ValueError, match="s2: eigh: the matrix holds a non-finite value"):
         gpu_stage.stage("SVDCoilCompressionOnInput",
                         {"input": x.cuda(), "file_id": list(IDS)}, opts).check()  # fmt: skip
+
+
+def _assert_close(want, dev, rel=2e-6):
+    """cuFFT against the host FFT: equal shapes, dtypes and NaN positions; within `rel` of the
+    output's peak (the lanes/REPIN.md L9e CoilCombine row)."""
+    assert set(dev) == set(want), (sorted(dev), sorted(want))
+    for key, w in want.items():
+        if isinstance(w, dict) and "data" in w:
+            w = w["data"]
+        if not torch.is_tensor(w):
+            continue
+        d = dev[key].cpu()
+        assert (tuple(d.shape), d.dtype) == (tuple(w.shape), w.dtype), key
+        assert torch.equal(d.isnan(), w.isnan()), key
+        ok = ~w.isnan()
+        peak = w[ok].abs().max().item() if ok.any() else 0.0
+        err = (d[ok].double() - w[ok].double()).abs().max().item() if ok.any() else 0.0
+        assert err <= rel * peak, (key, err, peak)
+
+
+def _combine(method, data, d, **kw):
+    from spectramr.data.plane.project.kspace_coil_transforms import CoilCombineTransform
+
+    c = 5
+    if data == "pairs32":
+        x = torch.randn((B, 2 * c, 10, 9, d), generator=torch.Generator().manual_seed(2))
+    else:
+        x = _c((B, c, 10, 9, d), 2, torch.complex64 if data == "c64" else torch.complex128)
+    x.view(-1)[7] = complex(1e-45, -3e-39) if x.is_complex() else 1e-45
+    e = {"input": x, "target": x[:, :1].clone()}
+    if method == "sense":
+        e["sensitivity_complex"] = _c((B, c, 10, 9, d), 3)
+    stage = CoilCombineTransform(method=method, keys=["input", "target"], **kw)
+    return _host_and_device("CoilCombineTransform", stage, e)
+
+
+@GPU
+@pytest.mark.parametrize("method", ["rss", "rss_image", "rss_per_channel", "sense"])
+@pytest.mark.parametrize("data", ["c64", "c128", "pairs32"])
+@pytest.mark.parametrize("d", [1, 2, 3])
+def test_coil_combine_chain_matches_the_host_within_the_fft_tolerance(method, data, d) -> None:
+    _assert_close(*_combine(method, data, d))
+
+
+@GPU
+def test_coil_combine_rss_image_groups() -> None:
+    from spectramr.data.plane.project.kspace_coil_transforms import CoilCombineTransform
+
+    e = {"input": _c((B, 6, 8, 7, 2), 4)}
+    stage = CoilCombineTransform(method="rss_image", keys=["input"], channel_groups=3)
+    _assert_close(*_host_and_device("CoilCombineTransform", stage, e))
+
+
+@GPU
+def test_coil_combine_nan_spreads_as_the_host() -> None:
+    from spectramr.data.plane.project.kspace_coil_transforms import CoilCombineTransform
+
+    x = _c((B, 4, 8, 6, 1), 5)
+    x[1, 2, 3, 3, 0] = complex(float("nan"), 0.0)
+    stage = CoilCombineTransform(method="rss", keys=["input"])
+    _assert_close(*_host_and_device("CoilCombineTransform", stage, {"input": x}))
+
+
+@GPU
+def test_coil_combine_refusals() -> None:
+    opts = {"method": "sense", "keys": ["input"], "sensitivity_key": "sensitivity_complex",
+            "channel_groups": 1, "real_input": "even_channels_are_pairs",
+            "pairing": "slice_interleave", "mount": "chain", "precision": "single"}  # fmt: skip
+    batch = {"input": _c((B, 4, 6, 5), 1).cuda(), "file_id": list(IDS)}
+    with pytest.raises(ValueError, match="requires sensitivity maps"):
+        gpu_stage.stage("CoilCombineTransform", batch, opts)
+    odd = {"input": torch.randn((B, 3, 6, 5)).cuda(), "file_id": list(IDS)}
+    with pytest.raises(ValueError, match="odd channel count"):
+        gpu_stage.stage("CoilCombineTransform", odd, opts | {"method": "rss"})
