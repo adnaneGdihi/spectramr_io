@@ -73,6 +73,8 @@ def init() -> None:
     torch.cuda.init()
     _native.gpu_init(*(_torch_library(p, s) for p, s in _LIBS))
     _native.gpu_set_pinned_allocator(_pinned)
+    if _native.quantile_rank_rule() is None:
+        _native.set_quantile_rank_rule(_torch_ranks_in_input_dtype())
 
 
 def _pinned(nbytes: int) -> Any:
@@ -81,6 +83,15 @@ def _pinned(nbytes: int) -> Any:
 
     return torch.empty(nbytes, dtype=torch.uint8, pin_memory=True)
 
+
+def _torch_ranks_in_input_dtype() -> bool:
+    """Whether this torch ranks a quantile in the input dtype (<= 2.13) or float64 (2.14): the
+    probe of ``spectramr.core.quantile``, so the device quantile needs no import order."""
+    import torch
+
+    x = (torch.arange(10_000) >= 9_900).to(torch.float32)
+    pos = torch.tensor(0.99, dtype=torch.float32) * (x.numel() - 1)
+    return bool(torch.quantile(x, 0.99) == pos - pos.floor())
 
 
 def ops() -> list[tuple[str, str]]:

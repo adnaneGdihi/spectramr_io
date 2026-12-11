@@ -242,3 +242,19 @@ def test_back_to_back_calls_never_wait_for_the_gpu(axis) -> None:
     print(f"{axis}: host enqueue {host_ms:.2f} ms, GPU {gpu_ms:.2f} ms")
     assert host_ms < 0.25 * gpu_ms
 
+
+@GPU
+def test_cs_runs_without_importing_spectramr_first() -> None:
+    """The device quantile defaults to the installed torch's rank rule."""
+    code = (
+        "import sys, torch\n"
+        "import spectramr_io.gpu as g\n"
+        "x = torch.ones(1, 1, 32, 32, dtype=torch.complex64, device='cuda')\n"
+        "g.degrade('physics_registry', 'cs_recon_artifacts', x, 0.5, 1)\n"
+        "torch.cuda.synchronize()\n"
+        "assert 'spectramr' not in sys.modules\n"
+        "print('OK')\n"
+    )
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert "OK" in r.stdout
