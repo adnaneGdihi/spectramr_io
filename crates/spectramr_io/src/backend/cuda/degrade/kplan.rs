@@ -192,7 +192,7 @@ macro_rules! plans {
     )*};
 }
 
-use crate::degrade::{lines, motion, phase, receive, sequence, undersample as us};
+use crate::degrade::{lines, motion, phase, receive, sequence, spokes, undersample as us};
 plans!(
     cartesian(us::Cartesian) = us::cartesian_plan,
     vd_undersamp(us::Vd2d) = us::vd_2d_plan,
@@ -209,4 +209,5 @@ plans!(
     gain_drift(receive::GainDrift) = receive::gain_drift_plan,
     tse_t2_blur(sequence::TseT2Blur) = sequence::tse_t2_blur_plan,
     t1_shot_blur(sequence::T1ShotBlur) = sequence::t1_shot_blur_plan,
+    radial(spokes::Radial) = spokes::radial_plan,
 );

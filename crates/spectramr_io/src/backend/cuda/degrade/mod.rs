@@ -16,7 +16,9 @@
 
 mod cs;
 mod dev;
+mod fold;
 mod kart;
+mod kline;
 mod knoise;
 mod kplan;
 mod kpose;
@@ -47,7 +49,8 @@ static MODULE: Module = Module {
         include_str!("kplan.cu"),
         include_str!("noise.cu"),
         include_str!("kart.cu"),
-        include_str!("kpose.cu")
+        include_str!("kpose.cu"),
+        include_str!("fold.cu")
     ),
     kernels: &[
         "st_lift",
@@ -101,6 +104,14 @@ static MODULE: Module = Module {
         "ka_res_sigma",
         "pz_render",
         "pz_gather",
+        "ka_burst",
+        "ka_transpose",
+        "ka_gdelay",
+        "fd_prof",
+        "fd_sup",
+        "fd_pad",
+        "fd_gain",
+        "fd_crop",
     ],
 };
 
@@ -122,7 +133,7 @@ pub(super) enum Outcome {
 /// An op's device body on complex `(x, out)`.
 type Run = fn(&Dev, &Ctx, &[(String, Meta)], (u64, u64)) -> Result<Outcome>;
 /// A core op's device body on `(x, out)` in the input's own dtype (`real`: float32).
-type Native = fn(&Dev, &Ctx, bool, (u64, u64)) -> Result<()>;
+type Native = fn(&Dev, &Ctx, &[(String, Meta)], bool, (u64, u64)) -> Result<()>;
 
 /// The twin's chain: the call's axis and chain stages.
 type Chain = fn(&Dev, &Ctx, &[&str], &[(String, Meta)], (u64, u64)) -> Result<Outcome>;
@@ -141,7 +152,7 @@ fn no_extra(_: &Call, _: &[(String, Meta)], _: &Launch, _: i32) -> Result<usize>
 }
 
 /// The registry ops the device stage runs.
-const OPS: [(&str, Run, Extra); 34] = [
+const OPS: [(&str, Run, Extra); 37] = [
     ("rigid_motion", ops::rigid, ops::rigid_extra),
     ("correlated_coil_noise", ops::corr, no_extra),
     ("gibbs", ops::gibbs, no_extra),
@@ -194,9 +205,13 @@ const CORE_NATIVE: [(&str, Native, Extra); 2] = [
     ("rician_noise", noise::rician_noise, noise::core_extra),
 ];
 
+/// The registry ops that run in the input's dtype (`domain::run_core`).
+const REG_NATIVE: [(&str, Native, Extra); 1] = [("fov_foldover", fold::run, fold::extra)];
+
 fn native(source: Source) -> &'static [(&'static str, Native, Extra)] {
     match source {
         Source::Core => &CORE_NATIVE,
+        Source::Registry => &REG_NATIVE,
         _ => &[],
     }
 }
@@ -226,8 +241,18 @@ fn lookup(source: Source, name: &str) -> Result<(Body, Extra)> {
     if source == Source::Twin && twin::names().any(|n| n == name) {
         return Ok((Body::Twin(twin::chain), twin::extra));
     }
-    let complex = table(source).iter().find(|(n, _, _)| *n == name);
-    let core = native(source).iter().find(|(n, _, _)| *n == name);
+    resolve(source, name, table(source), native(source))
+}
+
+/// The device body of a host-known `name` in these tables, or the refusal of one without.
+fn resolve(
+    source: Source,
+    name: &str,
+    complex: &[(&str, Run, Extra)],
+    core: &[(&str, Native, Extra)],
+) -> Result<(Body, Extra)> {
+    let complex = complex.iter().find(|(n, _, _)| *n == name);
+    let core = core.iter().find(|(n, _, _)| *n == name);
     match (complex, core) {
         (Some((_, f, e)), _) => Ok((Body::Complex(*f), *e)),
         (None, Some((_, f, e))) => Ok((Body::Native(*f), *e)),
@@ -237,6 +262,20 @@ fn lookup(source: Source, name: &str) -> Result<(Body, Extra)> {
             source.label(),
             names()
         ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A host op absent from the device tables is refused by name, never run on the host; the
+    // tables are passed in, so the check does not depend on which real ops still lack a body.
+    #[test]
+    fn a_host_op_without_a_device_body_is_refused() {
+        crate::degrade::check_name(Source::Registry, "gibbs").unwrap();
+        let err = resolve(Source::Registry, "gibbs", &[], &[]).err().unwrap();
+        assert!(matches!(&err, Error::Unsupported(m) if m.contains("gibbs has no CUDA stage")));
     }
 }
 
@@ -354,7 +393,7 @@ pub fn apply(
         lay,
     };
     if let Body::Native(f) = body {
-        return f(&dev, &ctx, real, (buffers.x, buffers.out));
+        return f(&dev, &ctx, opts, real, (buffers.x, buffers.out));
     }
     let n = dev.elems();
     let (xc, oc) = if real {

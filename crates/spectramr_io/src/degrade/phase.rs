@@ -169,7 +169,8 @@ pub(super) fn eddy(o: &Eddy, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     through_kspace(ctx, buf, Mul::Complex(&m), Per::Line)
 }
 
-fn gradient_delay(o: &GradientDelay, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// The ramp constant `f32(-π θ max_delay_dwell)` of [`gradient_delay`]; `None` at θ <= 0.
+pub(crate) fn gradient_delay_c(o: &GradientDelay, ctx: &Ctx) -> Result<Option<f32>> {
     // The owner takes the geometry's voxel size and does not read it; required as every voxel op.
     voxel_mm(ctx, "gradient_delay")?;
     let max = o.max_delay_dwell;
@@ -179,10 +180,17 @@ fn gradient_delay(o: &GradientDelay, ctx: &Ctx, buf: &mut [C32]) -> Result<Appli
         )));
     }
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Done);
+        return Ok(None);
     }
+    Ok(Some((-std::f64::consts::PI * (ctx.theta * max)) as f32))
+}
+
+/// `gradient_delay`: the hybrid `(ky, x)` space times `exp(i c s (x - W/2) / W)`, `s = ±1` by `ky`'s parity.
+fn gradient_delay(o: &GradientDelay, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let Some(c) = gradient_delay_c(o, ctx)? else {
+        return Ok(Applied::Done);
+    };
     let [_, _, h, w] = ctx.shape;
-    let c = (-std::f64::consts::PI * (ctx.theta * max)) as f32;
     let (wf, half) = (w as f32, (w / 2) as f32);
     let t = ramp(
         h,

@@ -163,10 +163,22 @@ fn core(dev: &Dev, ctx: &Ctx, real: bool, io: (u64, u64), rician: bool) -> Resul
     add(dev, io, sigma, spg, mode, &re, Some(&im))
 }
 
-pub(super) fn gaussian_noise(dev: &Dev, ctx: &Ctx, real: bool, io: (u64, u64)) -> Result<()> {
+pub(super) fn gaussian_noise(
+    dev: &Dev,
+    ctx: &Ctx,
+    _: Opts,
+    real: bool,
+    io: (u64, u64),
+) -> Result<()> {
     core(dev, ctx, real, io, false)
 }
 
-pub(super) fn rician_noise(dev: &Dev, ctx: &Ctx, real: bool, io: (u64, u64)) -> Result<()> {
+pub(super) fn rician_noise(
+    dev: &Dev,
+    ctx: &Ctx,
+    _: Opts,
+    real: bool,
+    io: (u64, u64),
+) -> Result<()> {
     core(dev, ctx, real, io, true)
 }

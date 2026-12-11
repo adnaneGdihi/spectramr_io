@@ -234,3 +234,51 @@ extern "C" __global__ void ka_res_sigma(float* sigma, u32 nb, float tf, float de
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s < nb) sigma[s] = __fdiv_rn(__fdiv_rn(__fmul_rn(tf, sigma[s]), den), root2);
 }
+
+// D45 on the unnormalised FFT y in place: lines ky in [start[s], start[s] + nb) of every coil
+// gain sigma[s] sqrt(0.5) (n_re + i n_im), added part by part (the owner's scatter_add); the
+// noise of (coil, t, kx) at k span W + t W + kx of the sample's normals. Others times s2.
+extern "C" __global__ void ka_burst(float2* y, const float* start, const float* sigma, u32 c,
+                                    u32 h, u32 w, u64 total, u32 nb, u32 span, float o, float s2,
+                                    float unit, u64 seed, u64 stride, u64 off_re, u64 off_im) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u64 hw = (u64)h * w, plane = i / hw, s = plane / c, coil = plane % c;
+    u32 r = (u32)(i % hw), ky = ush(r / w, h), kx = ush(r % w, w);
+    u32 st = (u32)start[s];
+    if (ky < st || ky >= st + nb) {
+        y[i] = scale2(y[i], s2);
+        return;
+    }
+    u64 j = (coil * span + (ky - st)) * w + kx;
+    u32 k0 = (u32)seed, k1 = (u32)(seed >> 32);
+    float a = normal_f32(k0, k1, s * stride + off_re + j);
+    float b = normal_f32(k0, k1, s * stride + off_im + j);
+    float g = sigma[s];
+    float2 z = ka_true(y[i], r, h, w, o, false);
+    z.x = __fadd_rn(z.x, __fmul_rn(__fmul_rn(a, unit), g));
+    z.y = __fadd_rn(z.y, __fmul_rn(__fmul_rn(b, unit), g));
+    y[i] = ka_true(z, r, h, w, o, true);
+}
+
+// dst[p][x][y] = src[p][y][x] over `rows x cols` planes.
+extern "C" __global__ void ka_transpose(const float2* src, float2* dst, u32 rows, u32 cols,
+                                        u64 total) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u64 rc = (u64)rows * cols, p = i / rc;
+    u32 r = (u32)(i % rc), x = r / rows, yy = r % rows;
+    dst[i] = src[p * rc + (u64)yy * cols + x];
+}
+
+// gradient_delay on the column FFT t ([p][x][raw row]) in place: times
+// exp(i ((c sgn) (x - W/2)) / W), sgn = +1 on odd centred ky, then s (the pair's scale).
+extern "C" __global__ void ka_gdelay(float2* t, u32 h, u32 w, u64 total, float c, float s) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= total) return;
+    u32 r = (u32)(i % ((u64)h * w)), x = r / h, ky = ush(r % h, h);
+    float sg = (ky & 1) ? 1.0f : -1.0f;
+    float ph = __fdiv_rn(__fmul_rn(__fmul_rn(c, sg), __fsub_rn((float)x, (float)(w / 2))),
+                         (float)w);
+    t[i] = mul_real(cmul(t[i], cis_f32(ph)), s);
+}

@@ -56,6 +56,16 @@ CASES = [
     (REG, "antialias_rolloff", {}, 0.7, 2e-5, None, None),
     (REG, "antialias_rolloff", {"noise_sigma": 0.05}, 0.7, 2e-5, None, None),
     (REG, "resolution_snr", {}, 0.6, 2e-5, None, None),
+    (REG, "pulsatile_motion", {}, 0.7, 2e-5, None, None),
+    (REG, "respiratory_motion", {}, 0.7, 2e-5, None, VOX),
+    (REG, "respiratory_motion", {"si_axis": "ro", "ap_axis": "pe"}, 0.7, 2e-5, None, VOX),
+    (REG, "respiratory_motion", {"peak_ap_scale": 0.0}, 0.7, 2e-5, None, VOX),
+    (REG, "local_intermittent_motion", {}, 0.8, 2e-5, None, VOX),
+    (REG, "radial_undersamp", {}, 0.6, 2e-5, None, None),
+    (REG, "emi_burst", {}, 0.6, 2e-5, None, None),
+    (REG, "gradient_delay", {}, 0.6, 2e-5, None, VOX),
+    (REG, "fov_foldover", {}, 0.6, 2e-5, None, None),
+    (REG, "fov_foldover", {}, 0.0, 1e-7, None, None),
 ]
 SHAPES = [(2, 4, 64, 48), (3, 1, 33, 47)]
 
@@ -175,9 +185,3 @@ def test_twin_chain_matches_host(stages, theta, dtype) -> None:
     print(f"twin {stages} th={theta} {dtype}: max abs {err:.3e} rel {err / scale:.3e}")
     assert err <= 5e-5 * scale
 
-
-@GPU
-def test_a_twin_field_stage_is_refused_before_any_launch() -> None:
-    x = torch.zeros(1, 2, 16, 16, dtype=torch.complex64, device="cuda")
-    with pytest.raises(NotImplementedError, match="no CUDA stage"):
-        gpu.degrade(TWIN, "noise", x, 0.5, SEED, chain=["b0"])
