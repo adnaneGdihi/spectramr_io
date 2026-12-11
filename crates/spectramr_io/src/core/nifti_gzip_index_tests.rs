@@ -83,3 +83,13 @@ fn the_index_is_built_once_per_file_identity() {
     std::fs::remove_file(&p).unwrap();
     std::fs::remove_file(&q).unwrap();
 }
+
+#[test]
+fn a_truncated_or_corrupt_stream_is_not_indexed() {
+    let d = data(300_000);
+    let raw = gz(&[&d]);
+    let (p, f) = file("trunc", &raw[..raw.len() / 2]);
+    assert!(build(&f, 1 << 16).is_err());
+    assert!(memoised(&f).unwrap().is_none());
+    std::fs::remove_file(&p).unwrap();
+}
