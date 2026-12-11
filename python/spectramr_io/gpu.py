@@ -164,3 +164,60 @@ class DeviceStage:
             x = degrade(s, a, x, theta, master_seed, options=o, out=bufs[i % 2])
         batch[key] = x
         return batch
+
+
+def transform_ops() -> list[str]:
+    """The stage transforms the device runs (``transform``'s ``name``)."""
+    _require_build()
+    return list(_native.gpu_transform_ops())
+
+
+def transform(
+    name: str,
+    x: Any,
+    items: Mapping[str, Any] | Iterable[Mapping[str, Any]],
+    *,
+    seeds: Iterable[int] | None = None,
+    image: str = "input",
+    out: Any | None = None,
+) -> Any:
+    """Stage ``name`` on the float32 device batch ``x`` ``(B, C, X, Y, Z)``, one item per image.
+
+    ``items`` holds each item's options (one mapping for all, or ``B`` of them): the deterministic
+    twin's, as a random stage records them (``Ghosting``'s ``num_ghosts``/``axis``/``intensity``/
+    ``restore``, ``BiasField``'s ``coefficients``/``order``/``invert``, ``Spike``'s
+    ``spikes_positions``/``intensity``/``invert``, ``RandomRicianNoise``'s ``noise_level``). A
+    per-image option map is read at ``image``. ``seeds`` are the items' stream keys
+    (``plane_draw_seed(root, pass, sample, op, k)``) for a stage that draws on the device. Returns
+    ``out`` (allocated like ``x`` when not given; it must not overlap ``x``), enqueued on ``x``'s
+    device's current stream; nothing waits for it.
+    """
+    import torch
+
+    init()
+    if not isinstance(x, torch.Tensor) or x.device.type != "cuda":
+        raise ValueError("x must be a CUDA tensor; the device stage never runs on the host")
+    if x.dtype != torch.float32 or x.dim() != 5 or not x.is_contiguous():
+        raise ValueError(
+            f"x must be a contiguous float32 (B, C, X, Y, Z) tensor, got {x.dtype} {tuple(x.shape)}"
+        )
+    per = [dict(items)] * x.shape[0] if isinstance(items, Mapping) else [dict(i) for i in items]
+    if out is None:
+        out = torch.empty_like(x)
+    if out.shape != x.shape or out.dtype != x.dtype or out.device != x.device:
+        raise ValueError("out must have x's shape, dtype and device")
+    if not out.is_contiguous():
+        raise ValueError("out must be contiguous")
+    lo, hi = x.data_ptr(), x.data_ptr() + x.numel() * 4
+    if out.data_ptr() < hi and lo < out.data_ptr() + out.numel() * 4:
+        raise ValueError("out overlaps x; the device stage writes out while it reads x")
+    dev, shape = x.device.index, list(x.shape)
+    nbytes = _native.gpu_transform_workspace(name, shape, per, dev, image=image)
+    ws = torch.empty(max(nbytes, 1), dtype=torch.uint8, device=x.device)
+    stream = torch.cuda.current_stream(x.device).cuda_stream
+    keys = None if seeds is None else [int(s) for s in seeds]
+    _native.gpu_transform(
+        name, dev, stream, x.data_ptr(), out.data_ptr(), shape, per, ws.data_ptr(), nbytes,
+        seeds=keys, image=image,
+    )  # fmt: skip
+    return out

@@ -59,6 +59,8 @@ mod rng;
 mod runtime;
 mod sample;
 mod shift_store;
+#[cfg(feature = "cuda")]
+mod transform_cuda;
 mod twix;
 mod volumes;
 mod writers;
@@ -152,6 +154,8 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     degrade::register(m)?;
     #[cfg(feature = "cuda")]
     degrade_cuda::register(m)?;
+    #[cfg(feature = "cuda")]
+    transform_cuda::register(m)?;
     degrade_twin::register(m)?;
     collate::register(m)?;
     runtime::register(m)

@@ -100,13 +100,15 @@ pub fn add_noise<T: Real>(
     })
 }
 
-/// The multiplicative field of `BiasField.generate_bias_field` over `(X, Y, Z)`, as float32.
-pub fn bias_field(
+/// The per-term axis factors of `BiasField.generate_bias_field` over `(X, Y, Z)`: for each
+/// monomial in the owner's order, `(c x^i, y^j, z^k)` on the normalised axis coordinates.
+pub type BiasTerm = [Vec<f64>; 3];
+
+pub fn bias_terms(
     spatial: [usize; 3],
     order: usize,
     coefficients: &[f64],
-    invert: bool,
-) -> Result<Vec<f32>> {
+) -> Result<Vec<BiasTerm>> {
     let terms = (0..=order)
         .map(|x| (0..=order - x).map(|y| order - x - y + 1).sum::<usize>())
         .sum::<usize>();
@@ -120,25 +122,40 @@ pub fn bias_field(
         }
         r
     });
-    let [nx, ny, nz] = spatial;
-    let mut field = vec![0f64; nx * ny * nz];
+    let mut out = Vec::with_capacity(terms);
     let mut i = 0;
     for xo in 0..=order {
         for yo in 0..=order - xo {
             for zo in 0..=order - xo - yo {
                 let c = coefficients[i];
-                let xp: Vec<f64> = axes[0].iter().map(|&v| c * npow(v, xo as f64)).collect();
-                let yp: Vec<f64> = axes[1].iter().map(|&v| npow(v, yo as f64)).collect();
-                let zp: Vec<f64> = axes[2].iter().map(|&v| npow(v, zo as f64)).collect();
-                for (a, &xv) in xp.iter().enumerate() {
-                    for (b, &yv) in yp.iter().enumerate() {
-                        let row = &mut field[(a * ny + b) * nz..(a * ny + b + 1) * nz];
-                        for (f, &zv) in row.iter_mut().zip(&zp) {
-                            *f += xv * yv * zv;
-                        }
-                    }
-                }
+                out.push([
+                    axes[0].iter().map(|&v| c * npow(v, xo as f64)).collect(),
+                    axes[1].iter().map(|&v| npow(v, yo as f64)).collect(),
+                    axes[2].iter().map(|&v| npow(v, zo as f64)).collect(),
+                ]);
                 i += 1;
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The multiplicative field of `BiasField.generate_bias_field` over `(X, Y, Z)`, as float32.
+pub fn bias_field(
+    spatial: [usize; 3],
+    order: usize,
+    coefficients: &[f64],
+    invert: bool,
+) -> Result<Vec<f32>> {
+    let [nx, ny, nz] = spatial;
+    let mut field = vec![0f64; nx * ny * nz];
+    for [xp, yp, zp] in bias_terms(spatial, order, coefficients)? {
+        for (a, &xv) in xp.iter().enumerate() {
+            for (b, &yv) in yp.iter().enumerate() {
+                let row = &mut field[(a * ny + b) * nz..(a * ny + b + 1) * nz];
+                for (f, &zv) in row.iter_mut().zip(&zp) {
+                    *f += xv * yv * zv;
+                }
             }
         }
     }

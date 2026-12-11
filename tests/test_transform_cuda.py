@@ -1,0 +1,142 @@
+"""The CUDA stage transforms (`--features cuda` wheel): per-op parity with the host stage.
+
+The host reference is the stage itself, run through the plane (`spectramr.data.plane`) on each
+item; the device takes the item's deterministic-twin options and, for a drawing stage, its stream
+key (`plane_draw_seed`). Tolerances: the FFT ops match to the FFT's rounding (cuFFT against
+rustfft); Rician noise and the bias field match to CUDA's double `log`/`sincos`/`exp` against libm,
+which moves a float32 output only when a double lands on a rounding boundary.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+nat = pytest.importorskip("spectramr_io")
+from spectramr_io import gpu  # noqa: E402
+
+torch = pytest.importorskip("torch")
+T = pytest.importorskip("spectramr.data.plane")
+GPU = pytest.mark.skipif(
+    not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
+)
+ROOT = 13
+COEF = [0.37 * float(np.sin(1.3 * i)) for i in range(20)]
+SHAPES = [(2, 1, 40, 36, 12), (2, 2, 33, 17, 9), (1, 1, 64, 48, 1)]
+
+
+def _vol(shape):
+    g = torch.Generator().manual_seed(sum(shape))
+    return torch.rand(shape, generator=g, dtype=torch.float32) + 0.05
+
+
+def _host(stage, v, sample):
+    s = T.Subject(input=T.ScalarImage(tensor=v.clone()), file_id=sample, slice_index=0)
+    with T.draw_scope(sample, pass_index=0, seed=ROOT):
+        return stage(s)["input"].data.numpy()
+
+
+def _plane(name, item):
+    from spectramr.data.plane.artifacts import Ghosting, Spike
+    from spectramr.data.plane.intensity import BiasField
+    from spectramr.data.plane.project.intensity_augmentation import RandomRicianNoise
+
+    if name == "Ghosting":
+        return Ghosting(item["num_ghosts"], item["axis"], item["intensity"], item["restore"])
+    if name == "Spike":
+        return Spike(item["spikes_positions"], item["intensity"])
+    if name == "BiasField":
+        return BiasField(item["coefficients"], item["order"])
+    return RandomRicianNoise(item["noise_level"])
+
+
+CASES = [
+    ("Ghosting", [{"num_ghosts": 6, "axis": 0, "intensity": 0.7, "restore": None},
+                  {"num_ghosts": 3, "axis": 2, "intensity": 0.4, "restore": 0.2}], 2e-5),
+    ("Ghosting", [{"num_ghosts": 0, "axis": 1, "intensity": 0.7, "restore": None},
+                  {"num_ghosts": 4, "axis": 1, "intensity": 0.9, "restore": None}], 2e-5),
+    ("Spike", [{"spikes_positions": [[0.1, 0.2, 0.3]], "intensity": 2.0, "invert": False},
+               {"spikes_positions": [[0.7, 0.4, 0.5], [0.2, 0.9, 0.0]], "intensity": 1.3,
+                "invert": False}], 2e-5),
+    ("BiasField", [{"coefficients": COEF, "order": 3, "invert": False},
+                   {"coefficients": COEF[:10], "order": 2, "invert": False}], 1e-6),
+    ("RandomRicianNoise", [{"noise_level": 0.05}, {"noise_level": 0.2}], 1e-6),
+]  # fmt: skip
+
+
+def _run(name, items, shape):
+    b = shape[0]
+    items = (items * b)[:b]
+    v = _vol(shape)
+    host = np.stack([_host(_plane(name, items[k]), v[k], f"p{k}") for k in range(b)])
+    seeds = [nat.plane_draw_seed(ROOT, 0, f"p{k}", name, "0") for k in range(b)]
+    x = v.cuda()
+    y = gpu.transform(name, x, items, seeds=seeds if name == "RandomRicianNoise" else None)
+    return host, y.cpu().numpy(), x
+
+
+@GPU
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("name,items,tol", CASES)
+def test_device_matches_the_host_stage(name, items, tol, shape) -> None:
+    host, dev, _ = _run(name, items, shape)
+    err = float(np.abs(dev - host).max() / np.abs(host).max())
+    differ = int((dev != host).sum())
+    print(f"{name} {shape}: rel {err:.2e}, {differ}/{host.size} voxels not bitwise")
+    assert err <= tol
+
+
+@GPU
+def test_an_untouched_item_is_copied_bitwise() -> None:
+    items = [{"num_ghosts": 0, "axis": 0, "intensity": 0.5, "restore": None}] * 2
+    host, dev, x = _run("Ghosting", items, SHAPES[0])
+    np.testing.assert_array_equal(dev, x.cpu().numpy())
+
+
+@GPU
+@pytest.mark.parametrize("name,items,tol", CASES)
+def test_calls_never_sync_the_host_and_repeat_bitwise(name, items, tol) -> None:
+    shape = SHAPES[1]
+    seeds = [nat.plane_draw_seed(ROOT, 0, f"p{k}", name, "0") for k in range(shape[0])]
+    x = _vol(shape).cuda()
+    kw = {"seeds": seeds} if name == "RandomRicianNoise" else {}
+    out = torch.empty_like(x)
+    gpu.transform(name, x, items, out=out, **kw)
+    torch.cuda.synchronize()
+    torch.cuda.set_sync_debug_mode("error")
+    try:
+        again = gpu.transform(name, x, items, out=torch.empty_like(x), **kw)
+    finally:
+        torch.cuda.set_sync_debug_mode("default")
+    assert torch.equal(out, again)
+
+
+@GPU
+def test_refusals_name_the_problem() -> None:
+    x = _vol(SHAPES[0]).cuda()
+    with pytest.raises(Exception, match="has no CUDA stage yet"):
+        gpu.transform("Gamma", x, {"gamma": 2.0})
+    with pytest.raises(Exception, match="stream key"):
+        gpu.transform("RandomRicianNoise", x, {"noise_level": 0.1})
+    with pytest.raises(ValueError, match="CUDA tensor"):
+        gpu.transform("BiasField", x.cpu(), {"coefficients": COEF, "order": 3, "invert": False})
+    with pytest.raises(Exception, match="share"):
+        gpu.transform("Spike", x, [
+            {"spikes_positions": [[0.1, 0.2, 0.3]], "intensity": 1.0, "invert": False},
+            {"spikes_positions": [[0.1, 0.2, 0.3]], "intensity": 1.0, "invert": True},
+        ])  # fmt: skip
+
+
+@GPU
+def test_device_f64_normals_round_to_the_host_float32() -> None:
+    n = 1 << 18
+    host = np.empty(2 * n)
+    key = nat.plane_draw_seed(ROOT, 0, "p0", "RandomRicianNoise", "0")
+    nat.stream_fill_normal(ROOT, "data_sample", ["plane|0|p0|RandomRicianNoise|0"], host)
+    zero = torch.zeros((1, 1, n, 1, 1), device="cuda")
+    # x = 0, s = 1: the output is |(a, b)| of the draws, so a mismatch shows as a voxel off.
+    dev = gpu.transform("RandomRicianNoise", zero, {"noise_level": 1.0}, seeds=[key])
+    a, b = host[:n].astype(np.float32), host[n:].astype(np.float32)
+    want = np.sqrt(a * a + b * b)
+    got = dev.cpu().numpy().ravel()
+    assert int((got != want).sum()) <= 2
