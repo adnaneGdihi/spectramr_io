@@ -15,7 +15,7 @@ use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::Meta;
 use super::super::project::coils::MAPS;
 use super::super::project::espirit_stage::EspiritSensitivity;
-use super::{Call, Output, Plan, batch, built_shared, has, image5, input, meta};
+use super::{Call, Output, Plan, batch, built_shared, has, image5, input, like, meta};
 
 pub const NONFINITE: i32 = 1;
 pub const QL: i32 = 2;
@@ -200,8 +200,12 @@ pub fn describe(call: &Call) -> Result<Plan> {
         ],
         host: vec![(
             "espirit_calibration_source".into(),
-            vec![Meta::Str(source); b],
+            vec![Meta::Str(source.clone()); b],
         )],
+        like: vec![
+            like(MAPS, &source, "intensity"),
+            like("sensitivity", &source, "intensity"),
+        ],
         ..Plan::default()
     })
 }
