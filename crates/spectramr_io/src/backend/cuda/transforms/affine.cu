@@ -24,9 +24,10 @@ extern "C" __global__ void af_lines(const double* g, u32 nx, u32 ny, u32 nz, u32
     for (int a = 0; a < 3; ++a) { l[a] = ci[0][a]; l[3 + a] = __dsub_rn(ci[1][a], ci[0][a]); }
 }
 // grid (voxel blocks, items): sample every channel at the scanline's index.
+// mode: 0 nearest, 1 linear, 2 cubic B-spline over `coef` (the prefiltered channels).
 extern "C" __global__ void af_sample(const float* x, float* out, const double* g,
-                                     const double* lines, const float* fill, u32 c, u32 nx,
-                                     u32 ny, u32 nz, u32 linear) {
+                                     const double* lines, const float* fill, const double* coef,
+                                     u32 c, u32 nx, u32 ny, u32 nz, u32 mode) {
     u64 item = blockIdx.y, vol = (u64)nx * ny * nz;
     u64 t = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (t >= vol) return;
@@ -48,7 +49,12 @@ extern "C" __global__ void af_sample(const float* x, float* out, const double* g
         for (u32 ch = 0; ch < c; ++ch) dst[ch * vol + t] = fill[item * c + ch];
         return;
     }
-    if (!linear) {
+    if (mode == 2) {
+        for (u32 ch = 0; ch < c; ++ch)
+            dst[ch * vol + t] = from_interp(bs_value(coef + (item * c + ch) * vol, ci, n));
+        return;
+    }
+    if (mode == 0) {
         u64 id[3];
         for (int a = 0; a < 3; ++a) {
             long long r = itk_round_d(ci[a]);

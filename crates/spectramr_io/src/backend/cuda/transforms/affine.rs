@@ -1,16 +1,17 @@
 //! `Affine` (`RandomAffine` with its recorded twin options) on the device. Per item the host
 //! builds the image grid (`grid_of` on the item's `affine` option, identity when absent) and the
 //! output-to-input map (`affine_map`); `af_lines` evaluates `interp/run.rs`'s scanline ends on
-//! the device and `af_sample` samples every voxel (linear or nearest) in the host's float64
-//! order, so the output is bitwise the host stage's. The default is the item's number or each
-//! channel's minimum (a NaN winning, reduced on the device); the border-mean defaults
-//! (`mean`/`otsu`) and B-spline interpolation are refused by name.
+//! the device and `af_sample` samples every voxel (nearest, linear, or cubic B-spline over the
+//! prefiltered channels of `bs_line`) in the host's float64 order, so the output is bitwise the
+//! host stage's. The default is the item's number or each channel's minimum (a NaN winning,
+//! reduced on the device); the border-mean defaults (`mean`/`otsu`) are refused by name.
 
 use super::common::{aligned, build_opts, u};
 use super::elastic::split_affine;
 use super::{Call, Dev};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
+use crate::kernels::interp::prefilter::pole;
 use crate::kernels::interp::{Interp, interp_of};
 use crate::sample::itk_grid::grid_of;
 use crate::transforms::stage::warp::{Affine, PadValue};
@@ -19,22 +20,18 @@ use crate::transforms::warp::affine_map;
 const AG: usize = 34;
 const EP: usize = 64;
 
-/// Per item the geometry row, whether every item samples linearly, and the defaults (`None`:
-/// each channel's minimum).
-fn plan(call: &Call) -> Result<(Vec<f64>, bool, Option<Vec<f32>>)> {
+/// Per item the geometry row, the sampling mode (0 nearest, 1 linear, 2 B-spline) and the
+/// defaults (`None`: each channel's minimum).
+fn plan(call: &Call) -> Result<(Vec<f64>, u32, Option<Vec<f32>>)> {
     let size = [call.shape[2], call.shape[3], call.shape[4]];
     let (mut g, mut lin, mut num, mut minimum) = (Vec::new(), Vec::new(), Vec::new(), 0usize);
     for k in 0..call.shape[0] {
         let (opts, a) = split_affine(&call.items[k])?;
         let st = build_opts::<Affine>(opts)?;
         lin.push(match interp_of(&st.image_interp)? {
-            Interp::Linear => true,
-            Interp::Nearest => false,
-            Interp::BSpline => {
-                return Err(Error::Unsupported(
-                    "Affine with B-spline image interpolation has no CUDA stage yet".into(),
-                ));
-            }
+            Interp::Nearest => 0u32,
+            Interp::Linear => 1,
+            Interp::BSpline => 2,
         });
         match st.pad_value {
             PadValue::Number(v) => num.extend(std::iter::repeat_n(v as f32, call.shape[1])),
@@ -73,7 +70,7 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
 }
 
 pub(super) fn affine(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
-    let (g, linear, num) = plan(call)?;
+    let (g, mode, num) = plan(call)?;
     let [b, c, nx, ny, nz] = call.shape;
     let mut sc = super::intensity::scratch(dev);
     let tg = super::intensity::up(dev, &mut sc, &g)?;
@@ -96,6 +93,13 @@ pub(super) fn affine(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()>
             fill
         }
     };
+    let coef = if mode == 2 {
+        let coef = sc.take(8 * dev.elems())?;
+        prefilter(dev, x, coef, call.shape)?;
+        coef
+    } else {
+        0
+    };
     let mut a = [Arg::P(tg), u(nx), u(ny), u(nz), u(b), Arg::P(lines)];
     dev.runc("af_lines", b * ny * nz, &mut a)?;
     let vol = nx * ny * nz;
@@ -107,11 +111,12 @@ pub(super) fn affine(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()>
         Arg::P(tg),
         Arg::P(lines),
         Arg::P(fill),
+        Arg::P(coef),
         u(c),
         u(nx),
         u(ny),
         u(nz),
-        u(usize::from(linear)),
+        Arg::U(mode),
     ];
     dev.c.run("af_sample", (blocks, b as u32), 256, &mut a)
 }

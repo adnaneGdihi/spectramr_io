@@ -14,6 +14,7 @@ pub(super) static MODULE: Module = Module {
         include_str!("gauss.cu"),
         include_str!("geom.cu"),
         include_str!("elastic.cu"),
+        include_str!("bspline.cu"),
         include_str!("affine.cu")
     ),
     kernels: &[
@@ -45,6 +46,8 @@ pub(super) static MODULE: Module = Module {
         "tf_min_fold",
         "af_lines",
         "af_sample",
+        "bs_lift",
+        "bs_line",
     ],
 };
 
