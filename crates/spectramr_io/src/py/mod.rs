@@ -19,6 +19,8 @@ mod degrade;
 mod degrade_inputs;
 mod degrade_twin;
 mod fft;
+mod freesurfer;
+mod header;
 mod ismrmrd;
 mod kernels_conv;
 #[cfg(feature = "parity")]
@@ -118,6 +120,8 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     norm::register(m)?;
     norm_map::register(m)?;
     nifti::register(m)?;
+    header::register(m)?;
+    freesurfer::register(m)?;
     readers::register(m)?;
     probe::register(m)?;
     twix::register(m)?;

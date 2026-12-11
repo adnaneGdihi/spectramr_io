@@ -17,6 +17,7 @@ mod dicom_slices;
 mod dicom_tags;
 pub mod dtype;
 pub mod error;
+pub mod freesurfer;
 pub mod geometry;
 pub mod gzip_writer;
 pub mod half;
@@ -56,6 +57,7 @@ mod mat5_decode;
 mod mat5_matrix;
 mod mat5_stream;
 mod mat73;
+pub mod mat_list;
 pub mod metaimage;
 mod metaimage_header;
 #[cfg(test)]
@@ -93,6 +95,7 @@ pub mod nrrd;
 mod nrrd_header;
 #[cfg(test)]
 mod nrrd_tests;
+pub mod orientation;
 pub mod png_luma;
 pub mod png_read;
 pub mod png_writer;

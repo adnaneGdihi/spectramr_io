@@ -27,11 +27,11 @@ pub struct Found {
     pub zlib: Option<(u64, u64)>,
 }
 
-/// Walks the top-level elements to the variable named `want`. A compressed element that is not
-/// wanted costs an inflate of its header only, since the scan skips it by its declared size.
-pub fn scan(file: &File, len: u64, big: bool, want: &str) -> Result<Found> {
+/// Calls `each` on every top-level variable in file order until it returns `false`. A
+/// compressed element costs an inflate of its header only, since the walk skips it by its
+/// declared size.
+pub fn walk(file: &File, len: u64, big: bool, mut each: impl FnMut(Found) -> bool) -> Result<()> {
     let mut at = 128u64;
-    let mut seen = Vec::new();
     while at < len {
         let t = tag(&mut Bytes::Plain(file), at, big)?;
         // A compressed element is not padded; a plain one is padded to 8 bytes.
@@ -69,15 +69,27 @@ pub fn scan(file: &File, len: u64, big: bool, want: &str) -> Result<Found> {
                 )));
             }
         };
-        if found.m.name == want {
-            return Ok(found);
+        if !each(found) {
+            return Ok(());
         }
-        seen.push(found.m.name);
         at = next;
     }
-    Err(Error::Key(format!(
-        "no variable {want:?}; variables: {seen:?}"
-    )))
+    Ok(())
+}
+
+/// The variable named `want`.
+pub fn scan(file: &File, len: u64, big: bool, want: &str) -> Result<Found> {
+    let mut seen = Vec::new();
+    let mut hit = None;
+    walk(file, len, big, |f| {
+        if f.m.name == want {
+            hit = Some(f);
+            return false;
+        }
+        seen.push(f.m.name);
+        true
+    })?;
+    hit.ok_or_else(|| Error::Key(format!("no variable {want:?}; variables: {seen:?}")))
 }
 
 /// The output dtype of a class, or `Unsupported` naming the array kind that is not numeric.

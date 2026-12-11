@@ -88,7 +88,7 @@ impl Reader for MatSource {
 
 #[cfg(test)]
 #[path = "mat_tests.rs"]
-mod tests;
+pub(in crate::core) mod tests;
 
 #[cfg(test)]
 #[path = "mat_bound_tests.rs"]
