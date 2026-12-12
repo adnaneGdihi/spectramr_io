@@ -43,6 +43,7 @@ _META_KEYS = (
     "coil_maps_calibration",
     "kspace_log_scaled",
     "coil_maps_source",
+    "bart_flip_layout",
 )
 
 

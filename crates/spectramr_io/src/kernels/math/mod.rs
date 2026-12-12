@@ -9,6 +9,7 @@
 //! so every kernel is fork-safe. Inputs are slices; outputs are caller-owned slices; no kernel
 //! allocates more than its stated peak (in each module doc).
 
+pub mod acos;
 pub mod axis;
 pub mod canon;
 pub mod cat;

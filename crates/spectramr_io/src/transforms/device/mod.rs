@@ -17,6 +17,7 @@ pub mod centred_fit;
 pub mod coil_keep;
 pub mod crop_pad;
 pub mod digital_twin;
+pub mod double_angle;
 pub mod fixed_scale;
 pub mod kept;
 pub mod kspace_input;
@@ -161,6 +162,7 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("_ResampleToReferenceTransform", resample_ref),
     row!("Resample", resample),
     row!("Resize", resize),
+    row!("DoubleAngleB1", double_angle),
 ];
 
 /// The multi-output stage names that have a description.

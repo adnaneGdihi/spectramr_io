@@ -160,6 +160,10 @@ CASES = {
     "NoiseGateTransform": _shelled(
         "NoiseGateTransform", {"keys": ["input"], "threshold_percentile": 40.0, "mask_value": 0.0},
         lambda: {"input": torch.randint(0, 9, (B, 1, 5, 4, 3), dtype=torch.int16)}),
+    "DoubleAngleB1": _shelled(
+        "DoubleAngleB1", {"key": "input", "output": "b1_map", "layout": "bart_flip_layout",
+                          "flip_deg": 60.0},
+        lambda: {"input": _x((4, 6, 5, 2)).abs() + 0.5}),
 }  # fmt: skip
 
 
@@ -187,6 +191,7 @@ def _twin(chain):
 HOST_FIELDS = {
     "KeptMeasurementCheck": {"measurement_grid": [8, 6],
                              "coil_maps_calibration": "acs_size=4;kernel_size=6"},
+    "DoubleAngleB1": {"bart_flip_layout": [2, 2]},
 }  # fmt: skip
 
 

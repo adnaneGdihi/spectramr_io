@@ -10,6 +10,7 @@
 
 mod acquired;
 mod alias;
+mod b1;
 mod check;
 pub use check::Extents;
 mod coil;
@@ -59,7 +60,9 @@ pub(crate) static MODULE: Module = Module {
         include_str!("noise_gate.cu"),
         include_str!("kept.cu"),
         include_str!("truncation.cu"),
-        include_str!("probe.cu")
+        include_str!("probe.cu"),
+        include_str!("../runtime/acos.cu"),
+        include_str!("b1.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -186,6 +189,8 @@ pub(crate) static MODULE: Module = Module {
         "cp_x1_f8",
         "cp_x2_f8",
         "cp_xf_f8",
+        "b1_f4",
+        "b1_f8",
     ],
 };
 
@@ -258,6 +263,7 @@ const OPS: &[(&str, Bytes, Run)] = &[
     ),
     ("Resample", resample::bytes, resample::run),
     ("Resize", resample::bytes, resample::run),
+    ("DoubleAngleB1", b1::bytes, b1::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its
