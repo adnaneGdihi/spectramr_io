@@ -40,7 +40,10 @@ fn elementwise_matches_the_scalar_definition_across_chunks_at_every_thread_count
         (Unary::Pow { p: 0.7 }, |v| v.powf(0.7)),
     ];
     for (op, f) in ops {
-        let want: Vec<u32> = x.iter().map(|&v| super::canon::canon(f(v)).to_bits()).collect();
+        let want: Vec<u32> = x
+            .iter()
+            .map(|&v| super::canon::canon(f(v)).to_bits())
+            .collect();
         for t in THREADS {
             let mut got = vec![0f32; x.len()];
             unary_threads(op, &x, &mut got, t).unwrap();
