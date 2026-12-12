@@ -18,7 +18,8 @@ nat = pytest.importorskip("spectramr_io")
 
 CANON = 0x7FC00000
 SEED, THETA, SHAPE = 20261210, 0.6, (1, 2, 24, 20)
-MOVES: frozenset[str] = frozenset()
+# coil_dropout keeps its live coil planes as they came in; only the dead ones are computed.
+MOVES: frozenset[str] = frozenset({"coil_dropout"})
 OPS = [(s, n) for s, n, st in nat.degrade_table() if st == "ported"]
 
 

@@ -10,6 +10,7 @@
 
 mod acquired;
 mod alias;
+mod b1;
 mod check;
 pub use check::Extents;
 mod coil;
@@ -21,6 +22,7 @@ mod layout;
 mod noise_gate;
 #[cfg(feature = "parity")]
 mod piece;
+mod pmask;
 #[cfg(feature = "parity")]
 mod probe;
 mod rep;
@@ -28,8 +30,11 @@ mod rep;
 mod resample;
 mod resample_ref;
 mod scale;
+pub(crate) mod sim;
+mod sim2rank;
 mod single_call;
 mod truncation;
+mod twin;
 
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::backend::cuda::status;
@@ -58,7 +63,10 @@ pub(crate) static MODULE: Module = Module {
         include_str!("noise_gate.cu"),
         include_str!("kept.cu"),
         include_str!("truncation.cu"),
-        include_str!("probe.cu")
+        include_str!("probe.cu"),
+        include_str!("../runtime/acos.cu"),
+        include_str!("b1.cu"),
+        include_str!("pmask.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -185,6 +193,13 @@ pub(crate) static MODULE: Module = Module {
         "cp_x1_f8",
         "cp_x2_f8",
         "cp_xf_f8",
+        "b1_f4",
+        "b1_f8",
+        "pm_apply_f4",
+        "pm_apply_f8",
+        "pm_label",
+        "pm_split_c8",
+        "pm_split_c16",
     ],
 };
 
@@ -241,6 +256,12 @@ const OPS: &[(&str, Bytes, Run)] = &[
     ("CoilSubset", coil::bytes, coil::run),
     ("CoilDropout", coil::bytes, coil::run),
     ("_KSpaceToInputTransform", alias::bytes, alias::run),
+    (
+        "Sim2RankDegradationTransform",
+        sim2rank::bytes,
+        sim2rank::run,
+    ),
+    ("DigitalTwinDegradation", twin::bytes, twin::run),
     ("NoiseGateTransform", noise_gate::bytes, noise_gate::run),
     ("KeptMeasurementCheck", kept::bytes, kept::run),
     ("KSpaceTruncation", truncation::bytes, truncation::run),
@@ -259,6 +280,8 @@ const OPS: &[(&str, Bytes, Run)] = &[
     ("Affine", checked_bytes, checked_run),
     ("RandomAffine", checked_bytes, checked_run),
     ("RescaleIntensity", checked_bytes, checked_run),
+    ("DoubleAngleB1", b1::bytes, b1::run),
+    ("PhysicsInformedMasking", pmask::bytes, pmask::run),
 ];
 
 /// Every stage name the CUDA backend runs: the multi-output stages, then the single-output

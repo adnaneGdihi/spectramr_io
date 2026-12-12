@@ -19,6 +19,7 @@ use super::super::core::error::{Error, Result};
 use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::math::elementwise::mul_real;
 use super::super::kernels::math::elementwise::{mul_field_threads, try_for_chunks};
+use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::reduce::{mean, mean_complex};
 use super::draws::{Kind, segments};
 use super::kspace::field_mul;
@@ -32,14 +33,8 @@ fn bias(o: &Bias, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     bias_gain(ctx, buf, "rand", |cx, cy| (scale * cx * cy).exp())
 }
 
-/// D11's field: `x gain(cos(fx π X + px), cos(fy π Y + py))`, the four uniforms per sample drawn
-/// as `draw` (D11: `exp(f32(θ max_log_b) cx cy)`; the twin's `b1` its flip-angle gain).
-pub(super) fn bias_gain(
-    ctx: &Ctx,
-    buf: &mut [C32],
-    draw: &str,
-    gain: impl Fn(f32, f32) -> f32 + Sync,
-) -> Result<Applied> {
+/// D11's per-sample `cos` of each column (`B W`) and row (`B H`), the four uniforms drawn as `draw`.
+pub(crate) fn bias_tables(ctx: &Ctx, draw: &str) -> Result<(Vec<f32>, Vec<f32>)> {
     let [s, _, h, w] = ctx.shape;
     let u = ctx.draw(draw, Kind::Uniform, s, 4)?;
     let (xs, ys) = (linspace_f32(-1.0, 1.0, w), linspace_f32(-1.0, 1.0, h));
@@ -51,13 +46,26 @@ pub(super) fn bias_gain(
         cx.extend(xs.iter().map(|&x| (fx * PI * x + px).cos()));
         cy.extend(ys.iter().map(|&y| (fy * PI * y + py).cos()));
     }
+    Ok((cx, cy))
+}
+
+/// D11's field: `x gain(cos(fx π X + px), cos(fy π Y + py))`, the four uniforms per sample drawn
+/// as `draw` (D11: `exp(f32(θ max_log_b) cx cy)`; the twin's `b1` its flip-angle gain).
+pub(super) fn bias_gain(
+    ctx: &Ctx,
+    buf: &mut [C32],
+    draw: &str,
+    gain: impl Fn(f32, f32) -> f32 + Sync,
+) -> Result<Applied> {
+    let [_, _, h, w] = ctx.shape;
+    let (cx, cy) = bias_tables(ctx, draw)?;
     field_mul(ctx, None, buf, |line, row| {
         let (cx, cy) = (&cx[line / h * w..], cy[line]);
         for (f, &c) in row.iter_mut().zip(cx) {
             *f = gain(c, cy);
         }
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// The first `k` uniforms of the call (core ops draw a few scalars per call).
@@ -77,7 +85,8 @@ super::op::numbers!(Core CoreBiasField = "bias_field" by core_bias_field {});
 super::op::numbers!(Core CoreGamma = "gamma" by core_gamma {});
 super::op::numbers!(Core CoreContrast = "contrast" by core_contrast {});
 
-fn core_bias_field(_: &CoreBiasField, ctx: &Ctx, out: DataMut) -> Result<()> {
+/// Core `bias_field`'s `(θ/2, a, b)` and its `linspace` axes `(X, Y)`, for the host and device.
+pub(crate) fn bias_field_setup(ctx: &Ctx) -> Result<([f32; 3], Vec<f32>, Vec<f32>)> {
     let [_, _, h, w] = ctx.shape;
     let r = uniforms(ctx, 2)?;
     let (a, b) = (
@@ -85,7 +94,27 @@ fn core_bias_field(_: &CoreBiasField, ctx: &Ctx, out: DataMut) -> Result<()> {
         ((f64::from(r[1]) - 0.5) * 2.0) as f32,
     );
     let t = (ctx.theta * 0.5) as f32;
-    let (xs, ys) = (linspace_f32(-1.0, 1.0, w), linspace_f32(-1.0, 1.0, h));
+    Ok((
+        [t, a, b],
+        linspace_f32(-1.0, 1.0, w),
+        linspace_f32(-1.0, 1.0, h),
+    ))
+}
+
+/// Core `gamma`'s exponent `g`.
+pub(crate) fn gamma_exponent(ctx: &Ctx) -> Result<f32> {
+    let r = uniforms(ctx, 1)?;
+    Ok((1.0 + 0.4 * ctx.theta * ((f64::from(r[0]) - 0.5) * 2.0)) as f32)
+}
+
+/// Core `contrast`'s slope `s`.
+pub(crate) fn contrast_slope(ctx: &Ctx) -> Result<f32> {
+    let r = uniforms(ctx, 1)?;
+    Ok((1.0 + ctx.theta * ((f64::from(r[0]) - 0.5) * 0.6)) as f32)
+}
+
+fn core_bias_field(_: &CoreBiasField, ctx: &Ctx, out: DataMut) -> Result<()> {
+    let ([t, a, b], xs, ys) = bias_field_setup(ctx)?;
     let field: Vec<f32> = ys
         .iter()
         .flat_map(|&y| xs.iter().map(move |&x| 1.0 + t * (a * x + b * y)))
@@ -94,9 +123,7 @@ fn core_bias_field(_: &CoreBiasField, ctx: &Ctx, out: DataMut) -> Result<()> {
 }
 
 fn core_gamma(_: &CoreGamma, ctx: &Ctx, mut out: DataMut) -> Result<()> {
-    let r = uniforms(ctx, 1)?;
-    let offset = (f64::from(r[0]) - 0.5) * 2.0;
-    let g = (1.0 + 0.4 * ctx.theta * offset) as f32;
+    let g = gamma_exponent(ctx)?;
     match &mut out {
         DataMut::Complex(z) => super::gamma::complex(z, g, ctx.threads),
         DataMut::Real(x) => super::gamma::real(x, g, ctx.threads),
@@ -104,8 +131,7 @@ fn core_gamma(_: &CoreGamma, ctx: &Ctx, mut out: DataMut) -> Result<()> {
 }
 
 fn core_contrast(_: &CoreContrast, ctx: &Ctx, mut out: DataMut) -> Result<()> {
-    let r = uniforms(ctx, 1)?;
-    let s = (1.0 + ctx.theta * ((f64::from(r[0]) - 0.5) * 0.6)) as f32;
+    let s = contrast_slope(ctx)?;
     let len = match &out {
         DataMut::Complex(z) => z.len(),
         DataMut::Real(x) => x.len(),
@@ -127,7 +153,7 @@ fn core_contrast(_: &CoreContrast, ctx: &Ctx, mut out: DataMut) -> Result<()> {
             try_for_chunks(z, ctx.threads, |start, piece| {
                 for (g, at, n) in segments(start, piece.len(), group) {
                     for v in &mut piece[at..at + n] {
-                        *v = mul_real(*v - m[g], s) + m[g];
+                        *v = (mul_real(*v - m[g], s) + m[g]).canon();
                     }
                 }
                 Ok(())
@@ -141,7 +167,7 @@ fn core_contrast(_: &CoreContrast, ctx: &Ctx, mut out: DataMut) -> Result<()> {
             try_for_chunks(x, ctx.threads, |start, piece| {
                 for (g, at, n) in segments(start, piece.len(), group) {
                     for v in &mut piece[at..at + n] {
-                        *v = (*v - m[g]) * s + m[g];
+                        *v = ((*v - m[g]) * s + m[g]).canon();
                     }
                 }
                 Ok(())

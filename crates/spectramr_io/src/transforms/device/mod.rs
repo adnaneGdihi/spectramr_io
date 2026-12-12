@@ -17,6 +17,8 @@ pub mod affine_check;
 pub mod centred_fit;
 pub mod coil_keep;
 pub mod crop_pad;
+pub mod digital_twin;
+pub mod double_angle;
 pub mod fixed_scale;
 pub mod foreground;
 pub mod kept;
@@ -24,12 +26,14 @@ pub mod kspace_input;
 pub mod layout;
 pub mod masked;
 pub mod noise_gate;
+pub mod physics_mask;
 pub mod plan_cache;
 pub mod rep;
 pub mod resample;
 pub mod resample_ref;
 pub mod rescale_mask;
 pub mod resize;
+pub mod sim2rank;
 pub mod space;
 pub mod truncation;
 pub mod znorm;
@@ -155,6 +159,8 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("CoilSubset", coil_keep),
     row!("CoilDropout", coil_keep),
     row!("_KSpaceToInputTransform", kspace_input),
+    row!("Sim2RankDegradationTransform", sim2rank),
+    row!("DigitalTwinDegradation", digital_twin),
     row!("NoiseGateTransform", noise_gate),
     row!("KeptMeasurementCheck", kept),
     row!("KSpaceTruncation", truncation),
@@ -165,6 +171,8 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("Affine", affine_check),
     row!("RandomAffine", affine_check),
     row!("RescaleIntensity", rescale_mask),
+    row!("DoubleAngleB1", double_angle),
+    row!("PhysicsInformedMasking", physics_mask),
 ];
 
 /// The multi-output stage names that have a description.

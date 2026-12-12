@@ -29,7 +29,7 @@ super::op::opts!(Complex Susceptibility = "susceptibility" by susceptibility {
 });
 
 /// The real `H x W` dipole kernel of a slice.
-fn dipole(h: usize, w: usize, along_y: bool, axial: bool) -> Vec<f32> {
+pub(crate) fn dipole(h: usize, w: usize, along_y: bool, axial: bool) -> Vec<f32> {
     let (ky, kx) = (centred_freqs(h), centred_freqs(w));
     let third = (1.0f64 / 3.0) as f32;
     let mut d: Vec<f32> = (0..h * w)
@@ -47,7 +47,18 @@ fn dipole(h: usize, w: usize, along_y: bool, axial: bool) -> Vec<f32> {
     d
 }
 
-fn susceptibility(o: &Susceptibility, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// D17 past its checks: the low-resolution normals (`(H // 16 + 1) (W // 16 + 1)` per sample),
+/// the dipole kernel's `along_y`, `axial`, and the phase and dropout constants.
+pub(crate) struct SusSetup<'a> {
+    pub z: super::draws::Src<'a>,
+    pub low: (usize, usize),
+    pub along_y: bool,
+    pub axial: bool,
+    pub c_phase: f32,
+    pub c_drop: f32,
+}
+
+pub(crate) fn susceptibility_setup<'a>(o: &Susceptibility, ctx: &Ctx<'a>) -> Result<SusSetup<'a>> {
     let drop_pct = o.max_dropout_pct;
     let [b, _, h, w] = ctx.shape;
     let (hl, wl) = (h / 16 + 1, w / 16 + 1);
@@ -70,6 +81,26 @@ fn susceptibility(o: &Susceptibility, ctx: &Ctx, buf: &mut [C32]) -> Result<Appl
             )));
         }
     };
+    Ok(SusSetup {
+        z,
+        low: (hl, wl),
+        along_y,
+        axial,
+        c_phase: (2.0 * std::f64::consts::PI * ctx.theta) as f32,
+        c_drop: (-8.0 * ctx.theta * drop_pct) as f32,
+    })
+}
+
+fn susceptibility(o: &Susceptibility, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let SusSetup {
+        z,
+        low: (hl, wl),
+        along_y,
+        axial,
+        c_phase,
+        c_drop,
+    } = susceptibility_setup(o, ctx)?;
+    let [b, _, h, w] = ctx.shape;
     let n = h * w;
     let mut chi = vec![0f32; b * n];
     for s in 0..b {
@@ -89,8 +120,6 @@ fn susceptibility(o: &Susceptibility, ctx: &Ctx, buf: &mut [C32]) -> Result<Appl
         ..*ctx
     };
     through_kspace(&field, &mut k, Mul::Real(&kernel), Per::Point)?;
-    let c_phase = (2.0 * std::f64::consts::PI * ctx.theta) as f32;
-    let c_drop = (-8.0 * ctx.theta * drop_pct) as f32;
     let tops: Vec<f32> = k
         .chunks_exact(n)
         .map(|plane| peak_abs(plane, |v| v.re, 1e-8))
@@ -116,5 +145,5 @@ fn susceptibility(o: &Susceptibility, ctx: &Ctx, buf: &mut [C32]) -> Result<Appl
         }
         Ok(())
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }

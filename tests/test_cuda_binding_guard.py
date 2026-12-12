@@ -17,13 +17,13 @@ GPU = pytest.mark.skipif(
 REG, SEED, SHAPE = "physics_registry", 20261211, [2, 4, 16, 16]
 
 
-def _call(x, out, *, shape=SHAPE, dtype="complex64", ws=None):
+def _call(x, out, *, shape=SHAPE, dtype="complex64", ws=None, **kw):
     gpu.init()
     dev = x.device.index
     n = _native.gpu_degrade_workspace(REG, "gibbs", shape, dtype, dev, 0.5, SEED)
     ws = torch.empty(n, dtype=torch.uint8, device=x.device) if ws is None else ws
     stream = torch.cuda.current_stream(x.device).cuda_stream
-    _native.gpu_degrade(REG, "gibbs", dev, stream, x, out, shape, dtype, 0.5, SEED, ws)
+    _native.gpu_degrade(REG, "gibbs", dev, stream, x, out, shape, dtype, 0.5, SEED, ws, **kw)
 
 
 @GPU
@@ -122,3 +122,36 @@ def test_gpu_transform_well_formed_still_runs() -> None:
     _transform(x, out)
     torch.cuda.synchronize()
     assert torch.isfinite(out).all()
+
+
+
+@GPU
+def test_the_status_record_is_a_checked_tensor() -> None:
+    x = torch.zeros(SHAPE, dtype=torch.complex64, device="cuda")
+    out = torch.empty_like(x)
+    short = torch.zeros(10, dtype=torch.int32, device="cuda")[:4]
+    with pytest.raises(ValueError, match="record: the tensor holds 16 bytes, the call needs 40"):
+        _call(x, out, record=(short, 1, 1))
+    with pytest.raises(ValueError, match="record: dtype <i8"):
+        _call(x, out, record=(torch.zeros(10, dtype=torch.int64, device="cuda"), 1, 1))
+    with pytest.raises(ValueError, match="record: not a CUDA tensor"):
+        _call(x, out, record=(short.data_ptr(), 1, 1))  # a raw address is no longer taken
+
+
+@GPU
+def test_a_bfloat16_tensor_is_named_from_its_dtype() -> None:
+    # torch exports bfloat16 as typestr <V2; the plan's dtype check must still see "bfloat16".
+    from spectramr_io import gpu_stage
+
+    x = torch.rand((2, 2, 6, 40, 2), device="cuda").to(torch.bfloat16)
+    alt = torch.rand((2, 1, 6, 40, 2), device="cuda")
+    opts = {
+        "acceleration": 4.0,
+        "center_fraction": 0.08,
+        "mode": "same",
+        "seed": 3,
+        "pattern": "cartesian_1d",
+    }
+    batch = {"input": x, "input_alt": alt, "file_id": ["a", "b"]}
+    dev = gpu_stage.stage("ComplementaryRepMasking", batch, opts).check()
+    assert dev["input"].is_cuda  # ran: not refused as an unnamed dtype

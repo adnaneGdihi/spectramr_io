@@ -72,8 +72,9 @@ def forget(call: int, device: Any) -> None:
 
 def reserve(
     name: str, ids: tuple[str, ...], device: Any, items: tuple[dict, ...] = ()
-) -> tuple[int, int, int]:
-    """``(record pointer, op id, call id)`` for one stage call on ``device``.
+) -> tuple[Any, int, int]:
+    """``(record tensor, op id, call id)`` for one stage call on ``device``; the binding checks
+    the tensor and folds into it.
 
     The Subject launcher folds the call's status into the record with one kernel; then
     :func:`landed` starts the pinned copy. Nothing here touches the device.
@@ -85,7 +86,7 @@ def reserve(
     _CALLS[call] = (tuple(ids), tuple(items))
     while len(_CALLS) > 256:
         _CALLS.popitem(last=False)
-    return _buffer(device)[0].data_ptr(), _OPS.index(name) + 1, call
+    return _buffer(device)[0], _OPS.index(name) + 1, call
 
 
 def landed(device: Any) -> None:

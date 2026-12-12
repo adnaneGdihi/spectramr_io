@@ -21,7 +21,7 @@ use crate::core::meta::Meta;
 use crate::degrade::draws::Kind;
 use crate::degrade::grid::unit_axis;
 use crate::degrade::offres::{
-    OffresBlur, offres_counts, offres_segments, readout_times, segment_weights,
+    OffresBlur, offres_counts, offres_segments, readout_times, reserve_trajectory, segment_weights,
 };
 use crate::degrade::op::{OpSpec, bind};
 use crate::degrade::{Call, Ctx};
@@ -75,6 +75,7 @@ fn sizes(
         return Ok(None);
     }
     let (cycles, segs) = offres_segments(o.max_cycles, theta, sps, spokes)?;
+    reserve_trajectory(sps, spokes)?;
     let (_, by_seg) = segment_weights(&readout_times(sps, t_ro), segs);
     let live = by_seg.iter().filter(|s| !s.is_empty()).count();
     let geo = Geometry::owner_default(h, w)?;
@@ -135,10 +136,11 @@ pub(super) fn extra(call: &Call, opts: &[(String, Meta)], l: &Launch, ws: &WsCtx
     let ord = ws.ordinal;
     let o = bind(&OffresBlur::SPEC, opts, OffresBlur::read)?;
     // A refused call sizes nothing here; `run` raises it after the draw, in the host's order.
-    Ok(sizes(call.shape, call.theta, &o, l, ord)
-        .ok()
-        .flatten()
-        .map_or(0, |s| s.bytes))
+    // One the process cannot hold raises now, before the workspace is allocated.
+    match sizes(call.shape, call.theta, &o, l, ord) {
+        Err(Error::Memory(m)) => Err(Error::Memory(m)),
+        r => Ok(r.ok().flatten().map_or(0, |s| s.bytes)),
+    }
 }
 
 pub(super) fn run(
@@ -299,5 +301,5 @@ pub(super) fn run(
         Arg::P(out),
     ];
     l.run("of_crop_add", blocks(h * w, bc), 256, &mut a)?;
-    Ok(Outcome::Written)
+    Ok(Outcome::Computed)
 }

@@ -9,18 +9,21 @@
 use super::super::core::error::Result;
 use super::super::core::scoped_par;
 use super::super::kernels::math::Real;
+use super::super::kernels::math::powpos::exp_f32;
+use super::super::kernels::math::sincos::sincos_f32;
 use num_complex::Complex;
 
 type C32 = Complex<f32>;
 
-struct Lobe {
-    centre: [f32; 3],
-    width: f32,
-    tilt: [f32; 3],
-    phi0: f32,
+pub(crate) struct Lobe {
+    pub centre: [f32; 3],
+    pub width: f32,
+    pub tilt: [f32; 3],
+    pub phi0: f32,
 }
 
-fn lobe(i: usize, coils: usize, u: &[f32]) -> Lobe {
+/// Coil `i` of `coils` from its eight uniforms `u`.
+pub(crate) fn lobe(i: usize, coils: usize, u: &[f32]) -> Lobe {
     let (f, golden) = (
         i as f32 + 0.5,
         (std::f64::consts::PI * (3.0 - 5f64.sqrt())) as f32,
@@ -46,10 +49,11 @@ fn plane(l: &Lobe, ys: &[f32], xs: &[f32], out: &mut [C32]) {
         for (x, v) in xs.iter().zip(row) {
             let dx = x - l.centre[2];
             let r2 = (rz + dy * dy) + dx * dx;
-            let amp = (-r2 / w2).exp();
+            let amp = exp_f32(-r2 / w2);
             let s = (l.tilt[0] * 0.0 + l.tilt[1] * y) + l.tilt[2] * x;
             let phase = pi * s + l.phi0;
-            *v = C32::new(amp * phase.cos(), amp * phase.sin());
+            let (sn, cs) = sincos_f32(phase);
+            *v = C32::new(amp * cs, amp * sn);
         }
     }
 }

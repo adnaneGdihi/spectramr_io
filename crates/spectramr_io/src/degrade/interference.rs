@@ -29,7 +29,7 @@ use super::{Applied, C32, Ctx};
 use multiversion::multiversion;
 
 /// `spike_amplitude`, the spike stage's default (`simulate_spike_noise`).
-pub(super) const AMPLITUDE: f32 = 5.0;
+pub(crate) const AMPLITUDE: f32 = 5.0;
 
 super::op::opts!(Complex SpikeNoise = "spike" by spike_noise {
     max_probability: f64 = opt(0.05),
@@ -37,13 +37,18 @@ super::op::opts!(Complex SpikeNoise = "spike" by spike_noise {
 });
 super::op::numbers!(Complex Emi = "emi" by emi { n_tones = 4.0, max_amp_ratio = 0.3 });
 
-pub(super) fn spike_noise(o: &SpikeNoise, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// D15's hit probability: `f32(θ max_probability)`, or the `probability` override.
+pub(crate) fn spike_p(o: &SpikeNoise, ctx: &Ctx) -> Result<f32> {
     let (over, endpoint) = (
         ("probability", o.probability),
         ("max_probability", o.max_probability),
     );
     let (given, max_p) = endpoint_override("spike", over, endpoint, 0.05)?;
-    let p = given.unwrap_or(ctx.theta * max_p) as f32;
+    Ok(given.unwrap_or(ctx.theta * max_p) as f32)
+}
+
+pub(super) fn spike_noise(o: &SpikeNoise, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let p = spike_p(o, ctx)?;
     let [b, c, h, w] = ctx.shape;
     let n = h * w;
     let per = n + 2 * c * n;
@@ -82,7 +87,7 @@ pub(super) fn spike_noise(o: &SpikeNoise, ctx: &Ctx, buf: &mut [C32]) -> Result<
         }
         Ok(())
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// D32 `emi` (`infrastructure/physics/emi_degradation.py`): `J = n_tones` narrowband readout
@@ -98,6 +103,25 @@ pub(super) fn spike_noise(o: &SpikeNoise, ctx: &Ctx, buf: &mut [C32]) -> Result<
 /// the `B (H + C) J` float32 row draws (both refused with a named error when they cannot be
 /// allocated), `J` complex weights per plane and the FFT's per-thread tiles.
 fn emi(o: &Emi, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    match emi_plan(o, ctx)? {
+        Some(t) => add_planned_tones(ctx, buf, &t),
+        None => Ok(Applied::Done),
+    }
+}
+
+/// Readout tones apart from the device that adds them: `j` tones with normalised amplitudes `a`,
+/// their `[J, W]` table, the RMS ratio and the per-sample row draws (`per` each).
+pub(crate) struct Tones<'a> {
+    pub j: usize,
+    pub a: Vec<f32>,
+    pub tone: Vec<C32>,
+    pub ratio: f64,
+    pub u: Src<'a>,
+    pub per: usize,
+}
+
+/// D32's tones after the owner's checks; `None` at θ = 0 (the complexified `x`).
+pub(crate) fn emi_plan<'a>(o: &Emi, ctx: &Ctx<'a>) -> Result<Option<Tones<'a>>> {
     let tones = o.n_tones;
     if tones.fract() != 0.0 {
         return Err(Error::Type(format!(
@@ -126,16 +150,17 @@ fn emi(o: &Emi, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let amp = ctx.draw_at("amp", Kind::Uniform, 1, j, j, j)?;
     let u = ctx.draw_at("rows", Kind::Uniform, b, per, per, 2 * j)?;
     if ratio == 0.0 {
-        return Ok(Applied::Done);
+        return Ok(None);
     }
-    readout_tones(
-        ctx,
-        buf,
-        Place::Drawn(&pos, &amp, j),
+    let (a, tone) = tone_weights(Place::Drawn(&pos, &amp, j), w, table, b * per)?;
+    Ok(Some(Tones {
+        j,
+        a,
+        tone,
         ratio,
-        &u,
-        (per, table),
-    )
+        u,
+        per,
+    }))
 }
 
 /// Where the tones sit: `emi`'s `J` drawn positions and amplitudes, or one tone at a position.
@@ -146,37 +171,38 @@ enum Place<'s, 'a> {
 
 /// The twin's `rf_zipper` (`rf_interference.simulate_rf_zipper`): one tone at
 /// `f32((location - 0.5) W)` px, unit amplitude, `rms_ratio = intensity θ`, on [`emi`]'s tone
-/// kernel; draws `rows`, `H + C` uniforms per sample (the owner's `per_sample_rand`).
-pub(super) fn rf_zipper(ctx: &Ctx, buf: &mut [C32], location: f64, intensity: f64) -> Result<()> {
+/// kernel; draws `rows`, `H + C` uniforms per sample (the owner's `per_sample_rand`). `None` at
+/// a zero ratio.
+pub(crate) fn zipper_plan<'a>(
+    ctx: &Ctx<'a>,
+    location: f64,
+    intensity: f64,
+) -> Result<Option<Tones<'a>>> {
     let [b, c, h, w] = ctx.shape;
     let u = ctx.draw("rows", Kind::Uniform, b, h + c)?;
     let ratio = intensity * ctx.theta;
     if ratio == 0.0 {
-        return Ok(());
+        return Ok(None);
     }
     let at = Place::At(((location - 0.5) * w as f64) as f32);
-    readout_tones(ctx, buf, at, ratio, &u, (h + c, w)).map(|_| ())
+    let (a, tone) = tone_weights(at, w, w, b * (h + c))?;
+    Ok(Some(Tones {
+        j: 1,
+        a,
+        tone,
+        ratio,
+        u,
+        per: h + c,
+    }))
 }
 
-/// `add_readout_tones`: the tones of `place` (px from the readout centre, relative amplitudes
-/// normalised here), per-line and per-coil phases from `u` (`H J + C J` per sample), summed RMS
-/// `ratio` times the sample's k-space RMS; `sizes` are the row draws per sample and the tone
-/// table's length, reserved before any draw is read.
-fn readout_tones(
-    ctx: &Ctx,
-    buf: &mut [C32],
-    place: Place,
-    ratio: f64,
-    u: &Src,
-    (per, table): (usize, usize),
-) -> Result<Applied> {
-    let j = match place {
+/// `add_readout_tones`' amplitudes (normalised) and tone table; `table` and `rows` are the
+/// buffers that grow with the tone count, refused with a named error when they cannot be had.
+fn tone_weights(place: Place, w: usize, table: usize, rows: usize) -> Result<(Vec<f32>, Vec<C32>)> {
+    let tones = match place {
         Place::Drawn(.., j) => j,
         Place::At(_) => 1,
     };
-    let tones = j;
-    let [b, c, h, w] = ctx.shape;
-    // The tone table and the per-sample rows are the two buffers that grow with n_tones.
     let too_big = |what: &str, n: usize| {
         Error::Value(format!(
             "emi: n_tones={tones} needs {n} {what}, more than can be allocated"
@@ -185,11 +211,11 @@ fn readout_tones(
     let mut tone: Vec<C32> = Vec::new();
     tone.try_reserve_exact(table)
         .map_err(|_| too_big("tone values", table))?;
-    let mut rows: Vec<f32> = Vec::new();
-    rows.try_reserve_exact(b * per)
-        .map_err(|_| too_big("row draws", b * per))?;
-    rows.resize(b * per, 0.0);
-    u.fill(0, &mut rows)?;
+    let mut probe: Vec<f32> = Vec::new();
+    probe
+        .try_reserve_exact(rows)
+        .map_err(|_| too_big("row draws", rows))?;
+    drop(probe);
     let (p, mut a) = match place {
         Place::Drawn(pos, amp, _) => {
             let span = (0.9 * w as f64) as f32;
@@ -202,20 +228,30 @@ fn readout_tones(
     let norm = a.iter().fold(0f32, |s, v| s + v * v).sqrt();
     a.iter_mut().for_each(|v| *v /= norm);
     tone_table(&p, w, &mut tone);
+    Ok((a, tone))
+}
+
+/// `t`'s tones added to every plane's centred k-space: per-line and per-coil phases from the row
+/// draws, summed RMS `ratio` times the sample's k-space RMS.
+pub(crate) fn add_planned_tones(ctx: &Ctx, buf: &mut [C32], t: &Tones) -> Result<Applied> {
+    let [b, c, h, w] = ctx.shape;
+    let (j, per) = (t.j, t.per);
+    let mut rows = vec![0f32; b * per];
+    t.u.fill(0, &mut rows)?;
     let n = h * w;
     fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
     // The RMS per sample; the tone sum per plane in parallel.
     let gains: Vec<f32> = sample_rms_floor(buf, c * n, None, ctx.threads)?
         .iter()
-        .map(|rms| ratio as f32 * rms)
+        .map(|rms| t.ratio as f32 * rms)
         .collect();
     planes(ctx, buf, &[1, 2], None, Steps::Inverse, |p, k, tmp| {
         let (s, coil) = (p / c, p % c);
         let r = &rows[s * per..(s + 1) * per];
-        add_tones(k, (h, w, j), coil, r, &a, &tone, gains[s], &mut tmp.c);
+        add_tones(k, (h, w, j), coil, r, &t.a, &t.tone, gains[s], &mut tmp.c);
         Ok(())
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// `exp(-2πi p_j f_x)` for every tone position `p` (px) and centred frequency of `w`, `[J, W]`

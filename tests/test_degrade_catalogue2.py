@@ -94,6 +94,11 @@ def test_the_native_realisation_is_pinned_at_any_thread_count(axis):
         ("imperfect_fat_sat", {"band_hz": 0.0}, "band_hz must be positive, got 0.0"),
         ("imperfect_fat_sat", {"fat_fraction": 1.5}, r"fat_fraction must be in \[0, 1\], got 1.5"),
         ("gradient_scaling_drift", {"n_states": 20}, r"n_shots must be in \[1, 13\], got 20"),
+        (
+            "gradient_scaling_drift",
+            {"n_states": 2**40},
+            r"n_shots must be in \[1, 13\], got 1099511627776",
+        ),
     ],
 )
 def test_options_raise_as_the_owner(axis, opts, match):

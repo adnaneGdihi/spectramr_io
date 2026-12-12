@@ -27,6 +27,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
+use super::super::kernels::alloc::reserve;
 use super::super::kernels::interp::grid_sample::{Padding, grid_sample_2d};
 use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::math::pow_int;
@@ -45,28 +46,38 @@ super::op::opts!(Gather GradientNonlinearity = "gradient_nonlinearity" by gradie
     max_severity: f64 = opt(7e-5),
 });
 
+/// D-geometric_warp's checked mode count (the host's and the device sizing's one check).
+pub(crate) fn warp_modes(o: &GeometricWarp) -> Result<usize> {
+    match o.n_modes.clone() {
+        Ok(n) if n >= 0 => Ok(n as usize),
+        Ok(n) => Err(Error::Value(format!(
+            "geometric_warp: n_modes must be >= 0; got {n}"
+        ))),
+        Err(v) => Err(Error::Type(format!(
+            "geometric_warp: n_modes must be an int; got {}",
+            retired_repr(&v)
+        ))),
+    }
+}
+
+/// D-geometric_warp past its checks: the mode count and its `3 n` uniforms; `None` at θ <= 0.
+pub(crate) fn warp_setup(o: &GeometricWarp, ctx: &Ctx) -> Result<Option<(usize, Vec<f32>)>> {
+    let modes = warp_modes(o)?;
+    if ctx.theta <= 0.0 {
+        return Ok(None);
+    }
+    reserve(modes, 3 * size_of::<f32>(), "geometric_warp", "n_modes")?;
+    let r = ctx.draw("rand", Kind::Uniform, 1, 3 * modes)?.sample(0)?;
+    Ok(Some((modes, r)))
+}
+
 fn geometric_warp(o: &GeometricWarp, ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Applied> {
     let amp = o.max_amplitude_px;
-    let modes = match o.n_modes.clone() {
-        Ok(n) if n >= 0 => n as usize,
-        Ok(n) => {
-            return Err(Error::Value(format!(
-                "geometric_warp: n_modes must be >= 0; got {n}"
-            )));
-        }
-        Err(v) => {
-            return Err(Error::Type(format!(
-                "geometric_warp: n_modes must be an int; got {}",
-                retired_repr(&v)
-            )));
-        }
-    };
-    if ctx.theta <= 0.0 {
+    let Some((modes, r)) = warp_setup(o, ctx)? else {
         out.copy_from_slice(x);
         return Ok(Applied::Done);
-    }
+    };
     let [_, _, h, w] = ctx.shape;
-    let r = ctx.draw("rand", Kind::Uniform, 1, 3 * modes)?.sample(0)?;
     let (ys, xs) = (linspace_f32(-1.0, 1.0, h), linspace_f32(-1.0, 1.0, w));
     let (pi, two_pi) = (std::f64::consts::PI as f32, std::f64::consts::TAU as f32);
     let (mut dx, mut dy) = (vec![0f32; h * w], vec![0f32; h * w]);
@@ -115,16 +126,28 @@ fn sample_each(ctx: &Ctx, x: &[C32], out: &mut [C32], grid: &[f32]) -> Result<Ap
             ctx.threads,
         )?;
     }
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// The order-2 and order-3 monomials `x^p y^q` of `_build_2d_polynomial_basis(max_order=3)`, in
 /// its column order from column 3 (columns 0-2, orders 0 and 1, carry zero coefficients).
-const GNL_TERMS: [(u8, u8); 7] = [(0, 2), (1, 1), (2, 0), (0, 3), (1, 2), (2, 1), (3, 0)];
+pub(crate) const GNL_TERMS: [(u8, u8); 7] =
+    [(0, 2), (1, 1), (2, 0), (0, 3), (1, 2), (2, 1), (3, 0)];
 
 /// The highest monomial order [`GNL_TERMS`] spans (the owner's `max_order`).
 pub(super) fn gnl_max_order() -> u8 {
     GNL_TERMS.iter().map(|(p, q)| p + q).max().unwrap_or(0)
+}
+
+/// D-gradient_nonlinearity's 20 coefficients `f64(f32(randn) f32(severity 256))`.
+pub(crate) fn gnl_coefficients(o: &GradientNonlinearity, ctx: &Ctx) -> Result<Vec<f64>> {
+    let axis = "gradient_nonlinearity";
+    let (over, endpoint) = (("severity", o.severity), ("max_severity", o.max_severity));
+    let (given, max) = endpoint_override(axis, over, endpoint, 7e-5)?;
+    let severity = given.unwrap_or(ctx.theta * max);
+    let r = ctx.draw("randn", Kind::Normal, 1, 20)?.sample(0)?;
+    let scale = (severity * 256.0) as f32;
+    Ok(r.iter().map(|&v| (v * scale) as f64).collect())
 }
 
 pub(super) fn gradient_nonlinearity(
@@ -133,14 +156,8 @@ pub(super) fn gradient_nonlinearity(
     x: &[C32],
     out: &mut [C32],
 ) -> Result<Applied> {
-    let axis = "gradient_nonlinearity";
-    let (over, endpoint) = (("severity", o.severity), ("max_severity", o.max_severity));
-    let (given, max) = endpoint_override(axis, over, endpoint, 7e-5)?;
-    let severity = given.unwrap_or(ctx.theta * max);
+    let c = gnl_coefficients(o, ctx)?;
     let [_, _, h, w] = ctx.shape;
-    let r = ctx.draw("randn", Kind::Normal, 1, 20)?.sample(0)?;
-    let scale = (severity * 256.0) as f32;
-    let c: Vec<f64> = r.iter().map(|&v| (v * scale) as f64).collect();
     let (ys, xs) = (linspace_f32(-1.0, 1.0, h), linspace_f32(-1.0, 1.0, w));
     let grid = table(h, 2 * w, ctx.threads, |y, row| {
         for (i, pair) in row.as_chunks_mut::<2>().0.iter_mut().enumerate() {

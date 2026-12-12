@@ -42,7 +42,7 @@ def _shell(name, options):
     return Shell()
 
 
-DATASET_LEVEL = {"CentredFit", "FixedScale", "_ResampleToReferenceTransform"}
+DATASET_LEVEL = {"CentredFit", "DoubleAngleB1", "FixedScale", "_ResampleToReferenceTransform"}
 
 
 def _x(shape, dtype=torch.float32, seed=0):
@@ -135,6 +135,11 @@ CASES = {
         lambda: {"input": _x((4, 6, 5, 3), torch.complex64)}),
     "_KSpaceToInputTransform": _shelled(
         "_KSpaceToInputTransform", {}, lambda: {"kspace": _x((2, 6, 5, 1), torch.complex64)}, image="kspace"),
+    "Sim2RankDegradationTransform": _real(
+        lambda: _project().Sim2RankDegradationTransform(axis="gibbs", theta=0.5, phase_encode_axis=-1),
+        {"input": _x((2, 16, 12, 1), torch.complex64)}),
+    "DigitalTwinDegradation": _real(lambda: _twin(("b0", "gibbs")), {"kspace": _x((4, 16, 12, 1))},
+                                    image="kspace"),
     "KeptMeasurementCheck": _shelled(
         "KeptMeasurementCheck", {},
         lambda: {"measured_kspace": _x((4, 8, 6, 2), torch.complex64),
@@ -158,13 +163,41 @@ CASES = {
     "ForegroundMaskExtractor": _shelled(
         "ForegroundMaskExtractor", {"source_image": "input", "mask_name": "fg", "threshold": 0.1},
         lambda: {"input": _x((2, 9, 8, 5))}),
+    "DoubleAngleB1": _shelled(
+        "DoubleAngleB1", {"key": "input", "output": "b1_map", "layout": "bart_flip_layout",
+                          "flip_deg": 60.0},
+        lambda: {"input": _x((4, 6, 5, 2)).abs() + 0.5}),
+    "PhysicsInformedMasking": _real(
+        lambda: _project().PhysicsInformedMasking(acceleration=4, mask_direction="y"),
+        {"kspace": _x((4, 16, 12, 1))}, image="kspace"),
 }  # fmt: skip
+
+
+def _project():
+    import spectramr.data.plane.project as P
+
+    return P
+
+
+def _twin(chain):
+    from spectramr.infrastructure.physics.digital_twin.levels import _NATIVE_STAGE_FLAGS
+    from spectramr.infrastructure.physics.digital_twin.provider import TwinProvider
+    from spectramr.infrastructure.physics.digital_twin.simulator import DigitalTwinSimulator
+
+    def make(size):
+        flags = dict.fromkeys(_NATIVE_STAGE_FLAGS.values(), False)
+        flags.update({_NATIVE_STAGE_FLAGS[s]: True for s in chain})
+        return DigitalTwinSimulator(im_size=size, marker_type="none", mask_axis="phase",
+                                    phase_encode_axis=-2, **flags)  # fmt: skip
+
+    return _project().DigitalTwinDegradation(TwinProvider(make, size=(16, 12)), pe_axis="W")
 
 
 # Host-held entries a stage reads, per item, beside the tensors (the dataset writes them).
 HOST_FIELDS = {
     "KeptMeasurementCheck": {"measurement_grid": [8, 6],
                              "coil_maps_calibration": "acs_size=4;kernel_size=6"},
+    "DoubleAngleB1": {"bart_flip_layout": [2, 2]},
 }  # fmt: skip
 
 

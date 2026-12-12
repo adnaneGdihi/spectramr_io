@@ -5,7 +5,7 @@
 
 use super::super::core::meta::Meta;
 use super::classes::stage_args::given_of;
-use super::cuda_arg::{at_least, buf};
+use super::cuda_arg::{at_least, buf, record_of};
 use super::plane::err;
 use crate::backend::cuda::transforms::{self as cuda, Call};
 use pyo3::exceptions::PyValueError;
@@ -59,7 +59,7 @@ fn gpu_transform_workspace(
 /// enqueued on `stream`; `status` the int32 cells of a stage that checks its data. Every tensor is
 /// held to `shape` here before anything runs.
 #[pyfunction]
-#[pyo3(signature = (name, device, stream, x, out, shape, items, workspace, seeds=None, image="input", status=None, record=(0, 0, 0)))]
+#[pyo3(signature = (name, device, stream, x, out, shape, items, workspace, seeds=None, image="input", status=None, record=None))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_transform(
     py: Python<'_>,
@@ -74,7 +74,7 @@ fn gpu_transform(
     seeds: Option<Vec<u64>>,
     image: &str,
     status: Option<&Bound<'_, PyAny>>,
-    record: (u64, i32, i32),
+    record: Option<(Bound<'_, PyAny>, i32, i32)>,
 ) -> PyResult<()> {
     let items = items_of(&items)?;
     let shape = shape5(shape)?;
@@ -96,6 +96,7 @@ fn gpu_transform(
         )?,
         None => 0,
     };
+    let record = record_of(record, device)?;
     py.detach(|| {
         let c = Call {
             name,
