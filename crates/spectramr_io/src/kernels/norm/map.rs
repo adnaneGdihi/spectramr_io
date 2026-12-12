@@ -5,6 +5,7 @@
 use super::super::super::core::error::Result;
 use super::super::super::core::scoped_par;
 use super::super::math::Real;
+use super::super::math::canon::canon;
 use super::super::math::elementwise::{CHUNK, Unary, clamp, map_chunks, unary_threads};
 
 /// One rounding step of a normalization.
@@ -65,6 +66,7 @@ fn steps_block<T: Real>(steps: &[Cast<T>], d: &mut [T]) {
             }),
         }
     }
+    d.iter_mut().for_each(|v| *v = canon(*v));
 }
 
 /// `out[i] = steps(x[i])`.
@@ -155,7 +157,7 @@ pub fn log_rescale<T: Real>(
                     logs(&m[..k], &mut f[..k], ceil);
                     for ((o, &[re, im]), (&m, &f)) in o.iter_mut().zip(s).zip(m.iter().zip(&f)) {
                         let q = f / clamp(m, Some(e), None);
-                        *o = [re * q, im * q];
+                        *o = [canon(re * q), canon(im * q)];
                     }
                 }
                 return Ok(());
@@ -177,8 +179,8 @@ pub fn log_rescale<T: Real>(
                     let out_im = &mut out_im[..k];
                     for i in 0..k {
                         let q = f[i] / clamp(m[i], Some(e), None);
-                        out_re[i] = re[i] * q;
-                        out_im[i] = im[i] * q;
+                        out_re[i] = canon(re[i] * q);
+                        out_im[i] = canon(im[i] * q);
                     }
                 }
             }

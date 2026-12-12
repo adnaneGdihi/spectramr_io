@@ -1,15 +1,12 @@
 // CoilSubset / CoilDropout: x * keep as torch multiplies (a complex by w + 0i), the unit-RSS
 // maps, the covariance mask and the reference copy. keep: per item `coils` bytes, then per item
 // an any-dropped byte; an item that keeps every coil is copied.
-__device__ __forceinline__ float ck_times(float v, float w) { return __fmul_rn(v, w); }
-__device__ __forceinline__ double ck_times(double v, double w) { return __dmul_rn(v, w); }
-__device__ __forceinline__ float2 ck_times(float2 v, float w) {
-    return make_float2(__fsub_rn(__fmul_rn(v.x, w), __fmul_rn(v.y, 0.f)),
-                       __fadd_rn(__fmul_rn(v.x, 0.f), __fmul_rn(v.y, w)));
-}
+__device__ __forceinline__ float ck_times(float v, float w) { return rt_canon(__fmul_rn(v, w)); }
+__device__ __forceinline__ double ck_times(double v, double w) { return rt_canon(__dmul_rn(v, w)); }
+__device__ __forceinline__ float2 ck_times(float2 v, float w) { return rt_canon(mul_real(v, w)); }
 __device__ __forceinline__ double2 ck_times(double2 v, double w) {
-    return make_double2(__dsub_rn(__dmul_rn(v.x, w), __dmul_rn(v.y, 0.0)),
-                        __dadd_rn(__dmul_rn(v.x, 0.0), __dmul_rn(v.y, w)));
+    return rt_canon(make_double2(__dsub_rn(__dmul_rn(v.x, w), __dmul_rn(v.y, 0.0)),
+                                 __dadd_rn(__dmul_rn(v.x, 0.0), __dmul_rn(v.y, w))));
 }
 
 // x (B, coils * per, post): grid (post blocks, B * coils * per rows).
@@ -30,15 +27,15 @@ __device__ __forceinline__ float ck_mag(float2 v) { return hypot_cr(v.x, v.y); }
 __device__ __forceinline__ double ck_mag(double2 v) { return hypot64_cr(v.x, v.y); }
 __device__ __forceinline__ float ck_sqrt(float v) { return __fsqrt_rn(v); }
 __device__ __forceinline__ double ck_sqrt(double v) { return __dsqrt_rn(v); }
-__device__ __forceinline__ float ck_over(float v, float d) { return __fdiv_rn(v, d); }
-__device__ __forceinline__ double ck_over(double v, double d) { return __ddiv_rn(v, d); }
+__device__ __forceinline__ float ck_over(float v, float d) { return rt_canon(__fdiv_rn(v, d)); }
+__device__ __forceinline__ double ck_over(double v, double d) { return rt_canon(__ddiv_rn(v, d)); }
 __device__ __forceinline__ float2 ck_over(float2 v, float d) {
     float r = __fdiv_rn(1.f, d);
-    return make_float2(__fmul_rn(v.x, r), __fmul_rn(v.y, r));
+    return rt_canon(make_float2(__fmul_rn(v.x, r), __fmul_rn(v.y, r)));
 }
 __device__ __forceinline__ double2 ck_over(double2 v, double d) {
     double r = __ddiv_rn(1.0, d);
-    return make_double2(__dmul_rn(v.x, r), __dmul_rn(v.y, r));
+    return rt_canon(make_double2(__dmul_rn(v.x, r), __dmul_rn(v.y, r)));
 }
 
 // maps (B, coils, post) masked then over sqrt(sum |m|^2 + 1e-8), the coil sum in torch's

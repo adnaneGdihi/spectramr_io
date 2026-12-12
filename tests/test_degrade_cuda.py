@@ -17,6 +17,7 @@ import pytest
 
 nat = pytest.importorskip("spectramr_io")
 from spectramr_io import gpu  # noqa: E402
+from _device_parity import assert_bitwise, assert_close, assert_nan_bytes, seed_specials  # noqa: E402
 
 torch = pytest.importorskip("torch")
 CUDA_BUILD = pytest.mark.skipif(not gpu.available(), reason="built without --features cuda")
@@ -44,7 +45,8 @@ SHAPES = [(2, 4, 64, 48), (1, 3, 33, 47)]
 def _x(shape, dtype):
     rng = np.random.default_rng(sum(shape))
     x = rng.standard_normal(shape) + 1j * rng.standard_normal(shape)
-    return x.astype(np.complex64) if dtype == "complex64" else np.abs(x).astype(np.float32)
+    x = x.astype(np.complex64) if dtype == "complex64" else np.abs(x).astype(np.float32)
+    return seed_specials(x)
 
 
 def _host(axis, x, theta, opts):
@@ -112,10 +114,7 @@ def test_device_matches_host(axis, opts, theta, rtol, shape, dtype) -> None:
     ref = _host(axis, x, theta, opts)
     got = gpu.degrade(REG, axis, torch.from_numpy(x).cuda(), theta, SEED, options=opts)
     got = got.cpu().numpy()
-    scale = float(np.abs(ref).max())
-    err = float(np.abs(got - ref).max())
-    print(f"{axis} {shape} {dtype}: max abs {err:.3e} rel {err / scale:.3e}")
-    assert err <= rtol * scale
+    assert_close(got, ref, rtol, f"{axis} {shape} {dtype}")
 
 
 @GPU
@@ -125,7 +124,7 @@ def test_theta_zero_and_identity_paths_match_host(axis) -> None:
     for theta in (0.0, -1.0):
         ref = _host(axis, x, theta, {})
         got = gpu.degrade(REG, axis, torch.from_numpy(x).cuda(), theta, SEED).cpu().numpy()
-        np.testing.assert_allclose(got, ref, rtol=0, atol=1e-6 * max(1.0, np.abs(ref).max()))
+        assert_close(got, ref, 1e-6, axis)
 
 
 @GPU
@@ -140,7 +139,7 @@ def test_device_stage_is_deterministic_and_never_syncs(axis) -> None:
         b = gpu.degrade(REG, axis, x, 0.5, SEED)
     finally:
         torch.cuda.set_sync_debug_mode("default")
-    assert torch.equal(a, b)
+    assert_bitwise(a, b, axis)
 
 
 @GPU
@@ -150,7 +149,7 @@ def test_device_stage_chains_on_a_batch_dict() -> None:
     batch = stage({"input": torch.from_numpy(x).cuda()}, 0.5, SEED)
     ref = _host("slice_pve", _host("gibbs", x, 0.5, {}), 0.5, {"max_kernel_px": 8.0})
     got = batch["input"].cpu().numpy()
-    assert np.abs(got - ref).max() <= 2e-5 * np.abs(ref).max()
+    assert_close(got, ref, 2e-5, "chain")
 
 
 def _poison(x: np.ndarray) -> np.ndarray:
@@ -165,11 +164,7 @@ def _poison(x: np.ndarray) -> np.ndarray:
 def assert_nonfinite_match(got: np.ndarray, ref: np.ndarray, rtol: float) -> None:
     """NaN, +Inf and -Inf at the same positions (each part of a complex value), finite values
     within ``rtol`` of the finite reference's peak."""
-    for part in (np.real, np.imag) if np.iscomplexobj(ref) else (lambda v: v,):
-        g, r = part(got), part(ref)
-        np.testing.assert_array_equal(np.isnan(g), np.isnan(r))
-        np.testing.assert_array_equal(np.isposinf(g), np.isposinf(r))
-        np.testing.assert_array_equal(np.isneginf(g), np.isneginf(r))
+    assert_nan_bytes(got, ref, "degrade")
     fin = np.isfinite(ref)
     if fin.any():
         scale = max(float(np.abs(ref[fin]).max()), 1e-30)
@@ -198,9 +193,7 @@ def test_offres_change_matches_host(shape, theta) -> None:
     ref = _host(axis, x, theta, opts) - x
     got = gpu.degrade(REG, axis, torch.from_numpy(x).cuda(), theta, SEED, options=opts)
     got = got.cpu().numpy() - x
-    err = float(np.abs(got - ref).max()) / float(np.abs(ref).max())
-    print(f"offres change {shape} theta={theta}: rel {err:.3e}")
-    assert err <= 2e-4
+    assert_close(got, ref, 2e-4, f"offres change {shape} theta={theta}")
 
 
 @GPU

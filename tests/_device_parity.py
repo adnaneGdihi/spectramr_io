@@ -1,0 +1,99 @@
+"""The device-parity comparator and its special lanes, shared by every CUDA parity test.
+
+``assert_bitwise`` compares bytes, NaN bytes included: every op writes the one canonical NaN
+(``f32::NAN`` / ``f64::NAN``, ``RT_NAN_F/D`` on the device) at a lane it computes and keeps the
+bytes of a lane it only moves, so host and device agree byte for byte. ``seed_specials`` plants
+payload NaNs of both signs, a signalling NaN and both infinities into a float input, in place.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import torch
+
+_UINT = {2: np.uint16, 4: np.uint32, 8: np.uint64}
+# Per float width: +qNaN with payload, -qNaN with payload, +sNaN, +inf, -inf.
+_SPECIAL = {
+    4: [0x7FC12345, 0xFFC00001, 0x7F800001, 0x7F800000, 0xFF800000],
+    8: [0x7FF8000000012345, 0xFFF8000000000001, 0x7FF0000000000001, 0x7FF0000000000000,
+        0xFFF0000000000000],
+}  # fmt: skip
+
+
+def _np(t) -> np.ndarray:
+    if torch.is_tensor(t):
+        t = t.detach().cpu()
+        if t.is_complex():
+            t = torch.view_as_real(t)
+        return t.contiguous().numpy()
+    a = np.asarray(t)
+    return a.view(a.real.dtype).reshape(*a.shape, 2) if np.iscomplexobj(a) else a
+
+
+def bits(t) -> np.ndarray:
+    """The raw bytes of a float, complex or integer array as unsigned integers."""
+    a = np.ascontiguousarray(_np(t))
+    return a.view(_UINT[a.dtype.itemsize]) if a.dtype.itemsize in _UINT else a.view(np.uint8)
+
+
+def assert_bitwise(got, want, what: str = "") -> None:
+    """``got`` and ``want`` are byte-identical, NaN bytes included."""
+    g, w = _np(got), _np(want)
+    assert g.dtype == w.dtype and g.shape == w.shape, (what, g.dtype, g.shape, w.dtype, w.shape)
+    gb, wb = bits(g), bits(w)
+    bad = gb != wb
+    if not bad.any():
+        return
+    both_nan = np.isnan(g) & np.isnan(w) if g.dtype.kind == "f" else np.zeros_like(bad)
+    at = np.argwhere(bad)[:4].tolist()
+    shown = [(i, hex(int(gb[tuple(i)])), hex(int(wb[tuple(i)]))) for i in at]
+    raise AssertionError(
+        f"{what}: {int(bad.sum())} of {bad.size} differ, {int((bad & both_nan).sum())} only in "
+        f"NaN bytes; first (index, device, host): {shown}"
+    )
+
+
+def assert_nan_bytes(got, want, what: str = "") -> None:
+    """For a comparison that tolerates rounding elsewhere: NaN positions and NaN bytes match."""
+    g, w = _np(got), _np(want)
+    gn, wn = np.isnan(g), np.isnan(w)
+    assert np.array_equal(gn, wn), f"{what}: NaN positions differ"
+    assert np.array_equal(bits(g)[gn], bits(w)[wn]), f"{what}: NaN bytes differ"
+    for f in (np.isposinf, np.isneginf):
+        assert np.array_equal(f(g), f(w)), f"{what}: infinities differ"
+
+
+def assert_close(got, want, rtol: float, what: str = "") -> None:
+    """A tolerant comparison: NaN positions and bytes and infinities exact, finite values within
+    ``rtol`` of the finite reference's peak (each part of a complex value)."""
+    assert_nan_bytes(got, want, what)
+    g, w = _np(got), _np(want)
+    fin = np.isfinite(w)
+    if fin.any():
+        scale = max(float(np.abs(w[fin]).max()), 1e-30)
+        err = float(np.abs(g[fin].astype(np.float64) - w[fin]).max())
+        assert err <= rtol * scale, f"{what}: rel {err / scale:.3e} > {rtol:.1e}"
+
+
+def seed_specials(t, stride: int = 7):
+    """Plant the special lanes into float (or complex) ``t`` (a tensor or ndarray) in place, in
+    every item (dim 0) at lanes ``stride * k + 3`` (k = 0..4) of its flattened values; returns
+    ``t``."""
+    if isinstance(t, np.ndarray):
+        seed_specials(torch.from_numpy(t), stride)
+        return t
+    v = torch.view_as_real(t) if t.is_complex() else t
+    width = v.element_size()
+    if not v.is_floating_point() or width not in _SPECIAL:
+        return t
+    assert v.is_contiguous(), "seed_specials writes in place: pass a contiguous tensor"
+    flat = v.reshape(v.shape[0], -1) if v.dim() > 1 else v.reshape(1, -1)
+    n = flat.shape[1]
+    ib = {4: torch.int32, 8: torch.int64}[width]
+    # Signed integers holding the unsigned bit patterns.
+    pats = [p - (1 << 8 * width) if p >= 1 << (8 * width - 1) else p for p in _SPECIAL[width]]
+    raw = flat.view(ib)
+    for k, p in enumerate(pats):
+        at = (stride * k + 3) % max(n, 1)
+        raw[:, at] = p
+    return t

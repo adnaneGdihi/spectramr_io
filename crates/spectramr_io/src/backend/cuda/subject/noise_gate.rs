@@ -1,12 +1,13 @@
 //! The body of `NoiseGateTransform` (`transforms::device::noise_gate`).
 
 use super::{Buffers, Dev, SizeCtx, aligned};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
 use crate::transforms::device::{Call, Plan, batch, input};
 
-const BLOCK: u32 = 256;
+use crate::backend::cuda::runtime::common::BLOCK;
 
 pub(super) fn bytes(_: &Plan, call: &Call, _: &SizeCtx) -> Result<usize> {
     let b = batch(call)?;
@@ -44,7 +45,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         let mut a = [
             Arg::P(state),
             Arg::P(hist),
-            Arg::U(b as u32),
+            u(b),
             Arg::L(p.params[j] as u64),
         ];
         dev.run("ng_init", 256 * b, &mut a)?;
@@ -64,7 +65,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
                 BLOCK,
                 &mut a,
             )?;
-            let mut a = [Arg::P(state), Arg::P(hist), Arg::U(b as u32), Arg::U(shift)];
+            let mut a = [Arg::P(state), Arg::P(hist), u(b), Arg::U(shift)];
             dev.run("ng_pick", b, &mut a)?;
         }
         let total = per * b;

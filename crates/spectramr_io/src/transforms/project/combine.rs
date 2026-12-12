@@ -235,7 +235,8 @@ impl Stage for CoilCombine {
             if !image.data().dtype().is_complex() {
                 sh[0] /= 2;
             }
-            let out = self.combine(&z, &sh, maps.as_ref(), ctx.threads)?;
+            let mut out = self.combine(&z, &sh, maps.as_ref(), ctx.threads)?;
+            out.canonical_nan();
             let new = Image::held(out, affine, Kind::Scalar, Domain::Image)?;
             s.insert(name, Entry::Image(new));
         }

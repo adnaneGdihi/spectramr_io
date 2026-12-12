@@ -10,6 +10,7 @@
 //! allocates more than its stated peak (in each module doc).
 
 pub mod axis;
+pub mod canon;
 pub mod cat;
 pub mod cmag;
 pub(super) mod cmag_avx2;
@@ -30,6 +31,7 @@ pub mod permute;
 mod permute_blocks;
 pub mod phasor;
 pub mod powpos;
+mod powpos_tab;
 pub mod reduce;
 pub mod rician;
 pub mod sign;
@@ -57,6 +59,8 @@ mod tests_log1p64_cases;
 mod tests_permute;
 #[cfg(test)]
 mod tests_permute_blocks;
+#[cfg(test)]
+mod tests_powfast;
 #[cfg(test)]
 mod tests_powpos;
 #[cfg(test)]
@@ -98,6 +102,14 @@ pub trait Real:
     fn powf(self, e: Self) -> Self;
     /// torch's complex `abs`.
     fn hypot(a: Self, b: Self) -> Self;
+    /// `dst[i] = src[i]^g`, the CPU gamma owner: `powf` with `g` in this type, and
+    /// [`powpos::pow_row`] for float32.
+    fn pow_row(src: &[Self], g: f64, dst: &mut [Self]) {
+        let e = Self::from_f64(g);
+        for (o, &x) in dst.iter_mut().zip(src) {
+            *o = x.powf(e);
+        }
+    }
     /// `dst[i] = hypot(src[i])` over `min(len)` elements.
     fn magnitudes(src: &[num_complex::Complex<Self>], dst: &mut [Self]) {
         for (o, z) in dst.iter_mut().zip(src) {
@@ -175,6 +187,9 @@ impl Real for f32 {
     #[inline(always)]
     fn magnitudes(src: &[num_complex::Complex<f32>], dst: &mut [f32]) {
         cmag::magnitude_f32(src, dst)
+    }
+    fn pow_row(src: &[f32], g: f64, dst: &mut [f32]) {
+        powpos::pow_row(src, g as f32, dst)
     }
 }
 

@@ -23,7 +23,9 @@ use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::cast::cast_real;
 use super::super::super::sample::subject::Subject;
-use super::super::stage::{SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, put, select_of};
+use super::super::stage::{
+    SELECT_OPTIONS, Select, Stage, StageCtx, StageSpec, put_computed, select_of,
+};
 use num_complex::Complex;
 
 const BRIGHTNESS_OPTIONS: [Opt; 3] = [
@@ -214,7 +216,7 @@ impl Stage for ScaleAug {
                     }
                 },
             };
-            put(s, &name, out)?;
+            put_computed(s, &name, out)?;
         }
         Ok(())
     }
@@ -309,7 +311,7 @@ impl Stage for RicianNoise {
                     )));
                 }
             };
-            put(s, &name, out)?;
+            put_computed(s, &name, out)?;
         }
         Ok(())
     }

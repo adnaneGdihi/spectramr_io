@@ -29,10 +29,13 @@ pub mod non_cartesian;
 pub mod nufft_recon;
 pub mod qmap_ulf;
 pub mod rep;
+pub mod resample;
 pub mod resample_ref;
+pub mod resize;
 pub mod resolution;
 pub mod sim2rank;
 pub mod slice_profile;
+pub mod space;
 pub mod truncation;
 pub mod znorm;
 

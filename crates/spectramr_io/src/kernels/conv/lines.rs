@@ -7,6 +7,7 @@
 
 use super::super::super::core::scoped_par;
 use super::super::math::Real;
+use super::super::math::canon::canon;
 
 /// Lines per bundle: one 64-byte cache line of float32 per position when the axis is strided.
 pub const LANES: usize = 16;
@@ -118,7 +119,7 @@ pub fn for_each_line<S: Real, T: Real>(
                 let off = p * g.inner;
                 for (&v, &b) in row[..lanes].iter().zip(&bases) {
                     // SAFETY: as above; no other bundle writes this line.
-                    unsafe { *out.at(b + off) = T::from_f64(v) };
+                    unsafe { *out.at(b + off) = canon(T::from_f64(v)) };
                 }
             }
         }

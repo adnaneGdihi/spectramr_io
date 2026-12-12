@@ -138,12 +138,14 @@ def stage(
     seeds: Iterable[int] | None = None,
     image: str = "input",
     meta: Iterable[Mapping[str, Any]] | None = None,
+    _piece: bool = False,
 ) -> DeviceBatch:
     """Stage ``name`` on ``batch``; returns a new dict with the stage's outputs set.
 
     ``items`` holds each item's stage options (one mapping for all, or ``B`` of them), as
     ``gpu.transform`` takes them; ``seeds`` are the items' stream keys for a stage that draws
-    through them. Unsupported layouts and stages raise by name.
+    through them. Unsupported layouts and stages raise by name. ``_piece`` (parity builds, tests
+    only) runs a stage whose device path is written but not yet registered.
     """
     import torch
 
@@ -169,13 +171,13 @@ def stage(
     descs = [(k, list(v.shape), str(v.dtype).removeprefix("torch.")) for k, v in tensors.items()]
     keys = None if seeds is None else [int(s) for s in seeds]
     reads, outs, has_status, nbytes, host, drops, like, warns = _native.gpu_stage_plan(
-        name, descs, per, entries, dev.index, image=image, seeds=keys
+        name, descs, per, entries, dev.index, image=image, seeds=keys, piece=_piece
     )
     for k in reads:
         if not tensors[k].is_contiguous():
             raise ValueError(f"{name}: batch[{k!r}] must be contiguous (tensor.contiguous())")
     out = {k: torch.empty(s, dtype=getattr(torch, d), device=dev) for k, s, d in outs}
-    status = aux = None
+    status = aux = cells = None
     if has_status:  # int32 (B,) codes, then two float64 aux per item from byte 8 ceil(B / 2)
         cells = torch.empty(2 * ((b + 1) // 2) + 4 * b, dtype=torch.int32, device=dev)
         status, aux = cells[:b], cells[2 * ((b + 1) // 2) :].view(torch.float64).view(b, 2)
@@ -184,9 +186,9 @@ def stage(
     record = gpu_status.reserve(name, ids, dev, tuple(per)) if has_status else (0, 0, 0)
     _native.gpu_stage_apply(
         name, dev.index, torch.cuda.current_stream(dev).cuda_stream, descs, per, entries,
-        [tensors[k].data_ptr() for k in reads], [out[k].data_ptr() for k, _, _ in outs],
-        0 if status is None else status.data_ptr(), ws.data_ptr(), nbytes, image=image,
-        seeds=keys, record=record,
+        [tensors[k] for k in reads], [out[k] for k, _, _ in outs],
+        None if status is None else cells, ws, image=image, seeds=keys, record=record,
+        piece=_piece,
     )  # fmt: skip
     res = DeviceBatch(batch)
     for k in drops:  # consumed by the stage, as the host stage removes them

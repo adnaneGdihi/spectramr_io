@@ -8,35 +8,16 @@
 __device__ __forceinline__ u32 sh(u32 j, u32 n) { u32 v = j + (n + 1) / 2; return v >= n ? v - n : v; }
 __device__ __forceinline__ u32 ush(u32 i, u32 n) { u32 v = i + n / 2; return v >= n ? v - n : v; }
 
-// torch's complex multiply by the real (m, 0): signed zeros and 0 * inf kept (`mul_real`).
-__device__ __forceinline__ float2 mul_real(float2 z, float m) {
-    return make_float2(__fsub_rn(__fmul_rn(z.x, m), __fmul_rn(z.y, 0.0f)),
-                       __fadd_rn(__fmul_rn(z.x, 0.0f), __fmul_rn(z.y, m)));
-}
-// `a + b` as torch adds complex tensors (`add_alpha`).
-__device__ __forceinline__ float2 add_alpha(float2 a, float2 b) {
-    return make_float2(__fadd_rn(a.x, __fsub_rn(b.x, __fmul_rn(b.y, 0.0f))),
-                       __fadd_rn(a.y, __fadd_rn(__fmul_rn(b.x, 0.0f), b.y)));
-}
-// num_complex's `a * b`.
-__device__ __forceinline__ float2 cmul(float2 a, float2 b) {
-    return make_float2(__fsub_rn(__fmul_rn(a.x, b.x), __fmul_rn(a.y, b.y)),
-                       __fadd_rn(__fmul_rn(a.x, b.y), __fmul_rn(a.y, b.x)));
-}
-__device__ __forceinline__ float2 scale2(float2 z, float s) {
-    return make_float2(__fmul_rn(z.x, s), __fmul_rn(z.y, s));
-}
-
 // (v, 0) of the float32 x: a real call's complex input.
 extern "C" __global__ void st_lift(const float* x, float2* z, u64 total) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (i < total) z[i] = make_float2(x[i], 0.0f);
 }
 
-// |z|, torch's complex64 abs (hypotf).
+// |z| correctly rounded (hypot_cr, the host's exact::hypotf).
 extern "C" __global__ void st_abs(const float2* src, float* dst, u64 total) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < total) dst[i] = hypotf(src[i].x, src[i].y);
+    if (i < total) dst[i] = hypot_cr(src[i].x, src[i].y);
 }
 
 // A k-space window on the unnormalised FFT `y` in place: y[i] = mul_real(y[i] s, m[k]), k =
@@ -53,41 +34,19 @@ extern "C" __global__ void st_window(float2* y, const float* m, u32 h, u32 w, u6
     y[i] = mul_real(scale2(y[i], s), m[at]);
 }
 
-// torch's 2-D bilinear grid_sample, zeros padding, align_corners false, of the rotation grid
-// (grid_sample_rows.rs `Taps2`) at FFT-order position (iy, ix) of sample s in pose `pose`.
-// tab: bx[w], by[h], kx[w], ky[h], cs[B * np * 2], d[B * per].
+// The rotation grid's bilinear sample (runtime/grid_tap.cu) at FFT-order position (iy, ix) of
+// sample s in pose `pose`. tab: bx[w], by[h], kx[w], ky[h], cs[B * np * 2], d[B * per].
 __device__ __forceinline__ float2 rigid_px(const float2* src, const float* tab, u32 s, u32 np,
                                            u32 pose, u32 h, u32 w, u32 iy, u32 ix) {
     u32 y = ush(iy, h), xo = ush(ix, w);
-    const float* bx = tab;
-    const float* by = tab + w;
     const float* cs = tab + 2 * (w + h) + 2 * ((u64)s * np + pose);
-    float co = cs[0], si = cs[1];
-    float gx = __fadd_rn(__fmul_rn(bx[xo], co), __fmul_rn(by[y], -si));
-    float gy = __fadd_rn(__fmul_rn(bx[xo], si), __fmul_rn(by[y], co));
-    float fx = __fmaf_rn(__fadd_rn(gx, 1.0f), (float)w / 2.0f, -0.5f);
-    float fy = __fmaf_rn(__fadd_rn(gy, 1.0f), (float)h / 2.0f, -0.5f);
-    float xw = floorf(fx), yn = floorf(fy);
-    float we = __fsub_rn(fx, xw), ns = __fsub_rn(fy, yn);
-    if (isnan(we) || isnan(ns)) {
-        float v = isnan(we) ? we : ns;
-        return make_float2(v, v);
-    }
-    float e = __fsub_rn(1.0f, we), so = __fsub_rn(1.0f, ns);
-    long long ixw = (long long)xw, iyn = (long long)yn;
-    bool vw = ixw >= 0 && ixw < w, ve = ixw + 1 >= 0 && ixw + 1 < w;
-    bool vn = iyn >= 0 && iyn < h, vs = iyn + 1 >= 0 && iyn + 1 < h;
-    float w0 = __fmul_rn(so, e), w1 = __fmul_rn(so, we), w2 = __fmul_rn(ns, e), w3 = __fmul_rn(ns, we);
-    long long o0 = iyn * w + ixw;
-    float2 t0 = vw && vn ? src[o0] : make_float2(0.0f, 0.0f);
-    float2 t1 = ve && vn ? src[o0 + 1] : make_float2(0.0f, 0.0f);
-    float2 t2 = vw && vs ? src[o0 + w] : make_float2(0.0f, 0.0f);
-    float2 t3 = ve && vs ? src[o0 + w + 1] : make_float2(0.0f, 0.0f);
-    float re = __fmaf_rn(t1.x, w1, __fmul_rn(t0.x, w0));
-    re = __fmaf_rn(t3.x, w3, __fmaf_rn(t2.x, w2, re));
-    float im = __fmaf_rn(t1.y, w1, __fmul_rn(t0.y, w0));
-    im = __fmaf_rn(t3.y, w3, __fmaf_rn(t2.y, w2, im));
-    return make_float2(re, im);
+    GtTaps t = gt_taps(tab[xo], tab[w + y], cs[0], cs[1], h, w);
+    if (t.nan) return make_float2(t.nanv, t.nanv);
+    long long o0 = t.iy * w + t.ix;
+    float2 z = make_float2(0.0f, 0.0f);
+    float2 t0 = t.v[0] ? src[o0] : z, t1 = t.v[1] ? src[o0 + 1] : z;
+    float2 t2 = t.v[2] ? src[o0 + w] : z, t3 = t.v[3] ? src[o0 + w + 1] : z;
+    return make_float2(gt_mix(t, t0.x, t1.x, t2.x, t3.x), gt_mix(t, t0.y, t1.y, t2.y, t3.y));
 }
 
 // One pose of every plane rendered in FFT order, row-major across planes: r[iy][plane][ix], so
@@ -236,10 +195,7 @@ extern "C" __global__ void st_draws(float* out, u64 n, u64 seed, u64 start, u32 
     if (i >= n) return;
     u32 k0 = (u32)seed, k1 = (u32)(seed >> 32);
     if (normal) { out[i] = normal_f32(k0, k1, start + i); return; }
-    u64 j = start + i, b = j >> 2;
-    u32 c[4] = {(u32)b, (u32)(b >> 32), 3u, 0u};
-    philox(c, k0, k1);
-    out[i] = __fmul_rn((float)(c[j & 3] >> 8), 5.9604644775390625e-8f);
+    out[i] = uniform_f32(k0, k1, start + i);
 }
 
 // Per-sample partial sums of |y s|^2 in float64: grid (RBLK, B), fixed order, no atomics.
@@ -252,13 +208,8 @@ extern "C" __global__ void st_sumsq(const float2* y, double* part, u64 per, floa
         float2 v = scale2(p[i], s);
         a += (double)v.x * (double)v.x + (double)v.y * (double)v.y;
     }
-    acc[threadIdx.x] = a;
-    __syncthreads();
-    for (u32 k = blockDim.x / 2; k > 0; k >>= 1) {
-        if (threadIdx.x < k) acc[threadIdx.x] += acc[threadIdx.x + k];
-        __syncthreads();
-    }
-    if (threadIdx.x == 0) part[(u64)smp * RBLK + blk] = acc[0];
+    a = block_fold(a, acc, FoldAdd());
+    if (threadIdx.x == 0) part[(u64)smp * RBLK + blk] = a;
 }
 
 // sigma[s] = g max(f32(sqrt(sum / per)), lo) (NaN kept), from st_sumsq's partials.

@@ -14,6 +14,8 @@ from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
+from _device_parity import assert_bitwise, assert_close, assert_nan_bytes, seed_specials  # noqa: E402, F401
+
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
@@ -37,7 +39,8 @@ def _shell(name, options):
 
 def _c(shape, seed):
     g = torch.Generator().manual_seed(seed)
-    return torch.complex(torch.randn(shape, generator=g), torch.randn(shape, generator=g))
+    z = torch.complex(torch.randn(shape, generator=g), torch.randn(shape, generator=g))
+    return seed_specials(z)
 
 
 def _entries(mag_complex):
@@ -88,13 +91,7 @@ def test_coil_keep_is_bitwise_the_host(name, opts, mag_complex) -> None:
                             for h in host])  # fmt: skip
         got = dev[key].cpu()
         assert (got.shape, got.dtype) == (want.shape, want.dtype), key
-        # NaN positions are compared; the payload is the ISA's (x86 keeps it, CUDA canonicalises).
-        if got.is_complex():
-            got, want = torch.view_as_real(got), torch.view_as_real(want)
-        if got.is_floating_point():
-            assert torch.equal(torch.isnan(got), torch.isnan(want)), f"{key}: NaN positions"
-            got, want = got.nan_to_num(0.0), want.nan_to_num(0.0)
-        assert torch.equal(_bits(got), _bits(want)), f"{key}: {(_bits(got) != _bits(want)).sum()} differ"
+        assert_bitwise(got, want, key)
 
 
 @GPU
@@ -139,7 +136,4 @@ def test_complex128_maps_take_the_correctly_rounded_float64_magnitude(name, opts
         want = torch.stack([h[key].data for h in host])
         got = dev[key].cpu()
         assert got.dtype == want.dtype, key
-        if got.is_complex():
-            got, want = torch.view_as_real(got), torch.view_as_real(want)
-        assert torch.equal(torch.isnan(got), torch.isnan(want)), key
-        assert torch.equal(_bits(got.nan_to_num(0.0)), _bits(want.nan_to_num(0.0))), key
+        assert_bitwise(got, want, key)

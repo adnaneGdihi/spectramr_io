@@ -55,7 +55,7 @@ fn real_inverse<T: FftReal>(
         threads,
     )?;
     for (o, v) in out.iter_mut().zip(&k) {
-        *o = v.re;
+        *o = super::super::kernels::math::canon::canon(v.re);
     }
     Ok(())
 }

@@ -47,7 +47,7 @@ extern "C" __global__ void af_sample(const float* x, float* out, const double* g
     bool in = true;
     for (int a = 0; a < 3; ++a) in = in && ci[a] >= -0.5 && ci[a] < (double)n[a] - 0.5;
     if (!in) {
-        for (u32 ch = 0; ch < c; ++ch) dst[ch * vol + t] = fill[item * c + ch];
+        for (u32 ch = 0; ch < c; ++ch) dst[ch * vol + t] = rt_canon(fill[item * c + ch]);
         return;
     }
     if (mode == 0) {
@@ -58,7 +58,7 @@ extern "C" __global__ void af_sample(const float* x, float* out, const double* g
             id[a] = (u64)r < n[a] - 1 ? (u64)r : n[a] - 1;
         }
         u64 at = (id[0] * ny + id[1]) * nz + id[2];
-        for (u32 ch = 0; ch < c; ++ch) dst[ch * vol + t] = from_interp((double)src[ch * vol + at]);
+        for (u32 ch = 0; ch < c; ++ch) dst[ch * vol + t] = near_out(src[ch * vol + at]);
         return;
     }
     u64 b[3];
@@ -113,5 +113,5 @@ extern "C" __global__ void af_sample_bs(const float* x, float* out, const double
     for (int a = 0; a < 3; ++a) in = in && ci[a] >= -0.5 && ci[a] < (double)n[a] - 0.5;
     for (u32 ch = 0; ch < c; ++ch)
         dst[ch * vol + t] = in ? from_interp(bs_value(coef + (item * c + ch) * vol, ci, n))
-                               : fill[item * c + ch];
+                               : rt_canon(fill[item * c + ch]);
 }

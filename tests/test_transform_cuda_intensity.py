@@ -2,8 +2,8 @@
 
 Deterministic stages take their own options; a ``Random*`` row takes the twin options the host
 records, read back from the subject's history; ``RandomBrightness`` / ``RandomContrast`` draw
-their factor from the item's stream key, as ``RandomRicianNoise`` does. Every op here is bitwise
-except ``Gamma``'s general power (CUDA's float64 ``pow`` rounded once against glibc's ``powf``).
+their factor from the item's stream key, as ``RandomRicianNoise`` does. Every op here is bitwise,
+``Gamma``'s general power included (the host's pow_row: pow_pos on its domain, powf off it).
 Non-finite inputs must land where the host puts them.
 """
 
@@ -17,6 +17,8 @@ from spectramr_io import gpu, gpu_stage  # noqa: E402
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
+from _device_parity import assert_bitwise, assert_close, assert_nan_bytes, seed_specials  # noqa: E402, F401
+
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
@@ -26,9 +28,10 @@ STATUS = {"ZNormalization"}  # checks its data, so it runs as a device stage wit
 COEF = [0.37 * float(np.sin(1.3 * i)) for i in range(20)]
 
 
-def _vol(shape, shift=0.0):
+def _vol(shape, shift=0.0, specials=True):
     g = torch.Generator().manual_seed(sum(shape))
-    return torch.rand(shape, generator=g, dtype=torch.float32) + 0.05 + shift
+    v = torch.rand(shape, generator=g, dtype=torch.float32) + 0.05 + shift
+    return seed_specials(v) if specials else v
 
 
 def _subject(v, sample):
@@ -117,7 +120,7 @@ def _imgnorm(strategy, **kw):
 
 CASES = [
     ("Noise", (0.1, 0.3, 1234), 0.0, 0.0),
-    ("Gamma", (0.7,), 6e-7, 0.0),
+    ("Gamma", (0.7,), 0.0, 0.0),
     ("Gamma", (2.0,), 0.0, -0.5),
     ("Gamma", (0.5,), 0.0, 0.0),
     ("ZNormalization", (), 0.0, 0.0),
@@ -129,7 +132,7 @@ CASES = [
     ("RandomBrightness", ((0.8, 1.2),), 0.0, 0.0),
     ("RandomContrast", ((0.7, 1.3),), 0.0, 0.0),
     ("RandomNoise", (0.0, (0.0, 0.25)), 0.0, 0.0),
-    ("RandomGamma", ((-0.3, 0.3),), 6e-7, 0.0),
+    ("RandomGamma", ((-0.3, 0.3),), 0.0, 0.0),
     ("RandomBiasField", (0.5, 3), 1e-6, 0.0),
     ("RandomBlur", ((0, 2),), 0.0, 0.0),
     ("RandomGhosting", (), 2e-5, 0.0),
@@ -170,16 +173,10 @@ def _run(name, args, shape, shift, plant=False):
 
 
 def _check(host, dev, tol):
-    for f in (np.isnan, np.isposinf, np.isneginf):
-        np.testing.assert_array_equal(f(dev), f(host))
-    fin = np.isfinite(host)
-    if not fin.any():
-        return
     if tol == 0.0:
-        np.testing.assert_array_equal(dev[fin].view(np.uint32), host[fin].view(np.uint32))
+        assert_bitwise(dev, host, "intensity")
     else:
-        err = float(np.abs(dev[fin] - host[fin]).max() / max(np.abs(host[fin]).max(), 1e-30))
-        assert err <= tol, err
+        assert_close(dev, host, tol, "intensity")
 
 
 @GPU
@@ -209,7 +206,7 @@ def test_non_finite_input_lands_where_the_host_puts_it(name, args, tol, shift) -
 @GPU
 @pytest.mark.parametrize("units", ["normalized", "physical"])
 def test_unit_range_is_numpys_float32_min_max(units) -> None:
-    v = _vol((2, 1, 30, 20, 5), -0.3)
+    v = _vol((2, 1, 30, 20, 5), -0.3, specials=False)  # against numpy's formula, not the host
     dev = gpu.transform("UnitRange", v.cuda(), {"keys": ["input"], "units": units}).cpu().numpy()
     x = v.numpy()
     if units == "physical":
@@ -237,26 +234,24 @@ def test_calls_never_sync_the_host_and_repeat_bitwise(name, args, tol, shift) ->
         again = _apply(name, x, items, out=torch.empty_like(x), **kw)
     finally:
         torch.cuda.set_sync_debug_mode("default")
-    assert torch.equal(first, again)
+    assert_bitwise(first, again, name)
 
 
 @GPU
-@pytest.mark.parametrize("gamma", [0.7, 1.9, -0.6, 2.5])
-def test_gamma_is_within_four_ulp_of_the_host_including_denormals_and_specials(gamma) -> None:
+@pytest.mark.parametrize("gamma", [0.7, 1.9, -0.6, 2.5, 9.0, -9.0])
+def test_gamma_is_the_hosts_pow_row_on_its_boundary_lanes(gamma) -> None:
+    """Bitwise against the host's pow_row on both sides of its domain test: zero, denormals,
+    the float32 extremes, infinities, NaN, and |g ln x| just under and over 700 (g = +-9)."""
     v = _vol((2, 1, 16, 16, 8))
-    tiny = torch.tensor([0.0, -0.0, 1e-45, 1e-40, 1.17e-38, 3e38, float("inf"), float("nan")])
+    tiny = torch.tensor([0.0, -0.0, 1e-45, 1e-40, 1.17e-38, 3e38, float("inf"), float("nan"),
+                         5.8e33, 6.0e33, 6.01e33, 1.7e-34, 1.6e-34, 1.0])  # fmt: skip
     v.view(-1)[: tiny.numel()] = tiny
     v[1].view(-1)[: tiny.numel()] = tiny
     stage = _stage("Gamma", (gamma,))
     host = np.stack([_host(stage, v[k], f"p{k}")[0] for k in range(2)])
     items = _items("Gamma", stage, [_host(stage, v[k], f"p{k}")[1] for k in range(2)])
     dev = gpu.transform("Gamma", v.cuda(), items).cpu().numpy()
-    for f in (np.isnan, np.isposinf, np.isneginf):
-        np.testing.assert_array_equal(f(dev), f(host))
-    fin = np.isfinite(host)
-    ulp = np.abs(dev[fin].view(np.int32).astype(np.int64) - host[fin].view(np.int32).astype(np.int64))
-    print(f"Gamma {gamma}: max ulp {ulp.max()}, {(ulp > 0).sum()} of {ulp.size} moved")
-    assert ulp.max() <= 4
+    assert_bitwise(dev, host, f"Gamma {gamma}")
 
 
 @GPU
@@ -267,11 +262,17 @@ def test_constant_items_raise_through_the_status_where_the_host_raises() -> None
     r = gpu_stage.stage("ZNormalization", {"input": x}, opts, image="input")
     assert r.status.cpu().tolist() == [1, 0]
     assert torch.equal(r["input"][0], x[0]) and torch.isfinite(r["input"][1]).all()
-    with pytest.raises(ValueError, match="Standard deviation is 0"):
+    with pytest.raises(ValueError, match="Standard deviation is 0") as blocking:
         r.check()
     gpu.check()  # DeviceBatch.check consumed its own record: nothing is raised twice
-    with pytest.raises(Exception, match="checks its data"):
-        gpu.transform("ZNormalization", x, opts)
+    # gpu.transform folds the same status into the record: the deferred check raises the text
+    # the blocking one did.
+    gpu.transform("ZNormalization", x, opts)
+    torch.cuda.synchronize()
+    with pytest.raises(ValueError) as deferred:
+        gpu.check(block=False)
+    assert str(deferred.value) == str(blocking.value)
+    gpu.check()
     x = torch.full((2, 1, 8, 8, 4), 0.25, device="cuda")
     r = gpu.transform("RescaleIntensity", x, {"percentiles": (0, 100), "out_min_max": (0, 1),
                                               "in_min_max": None, "masked": False})  # fmt: skip

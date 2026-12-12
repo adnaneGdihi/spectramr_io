@@ -1,7 +1,7 @@
 //! One NVRTC module per kernel source and device, compiled once and cached, launched on torch's
 //! stream inside the device's primary context: the runtime the NUFFT and the degrade stage share.
 
-use crate::backend::cuda::runtime::{libs, staging};
+use crate::backend::cuda::runtime::{libs, params, staging};
 use crate::core::error::{Error, Result};
 use cudarc::driver::{result as drv, sys};
 use std::collections::HashMap;
@@ -23,12 +23,16 @@ pub enum Arg {
     D(f64),
     F(f32),
     L(u64),
+    /// A `u32` argument that did not fit (`common::u`): `run` refuses it.
+    Over(u64),
 }
 
 /// One device's primary context and one module's compiled kernels (raw handles as integers).
 struct Device {
     ctx: usize,
     funcs: HashMap<&'static str, usize>,
+    /// Each kernel's parameter widths ([`params`]), or why they could not be read.
+    widths: HashMap<&'static str, std::result::Result<Vec<usize>, String>>,
     arch: (i32, i32),
 }
 
@@ -138,16 +142,19 @@ fn device(m: &'static Module, ordinal: i32) -> Result<&'static Device> {
     // SAFETY: the cubin is a complete image and the context is current.
     let module =
         unsafe { drv::module::load_data(bin.as_ptr().cast()) }.map_err(|e| rt("load", e))?;
-    let mut funcs = HashMap::new();
+    let (mut funcs, mut widths) = (HashMap::new(), HashMap::new());
     for &name in m.kernels {
         let c = CString::new(name).map_err(|e| rt("name", e))?;
         // SAFETY: `module` was loaded above and is never unloaded.
         let f = unsafe { drv::module::get_function(module, c) }.map_err(|e| rt(name, e))?;
         funcs.insert(name, f as usize);
+        let w = params::widths(f, name, m.source).map_err(|e| e.to_string());
+        widths.insert(name, w);
     }
     let d: &'static Device = Box::leak(Box::new(Device {
         ctx: ctx as usize,
         funcs,
+        widths,
         arch,
     }));
     map.insert((m.name, ordinal), d);
@@ -237,16 +244,35 @@ impl Launch {
             .funcs
             .get(name)
             .ok_or_else(|| rt(name, "unknown kernel"))?;
+        if let Some(Arg::Over(v)) = args.iter().find(|a| matches!(a, Arg::Over(_))) {
+            return Err(Error::Unsupported(format!(
+                "{name}: argument {v} exceeds a 32-bit kernel argument"
+            )));
+        }
+        let want = match self.dev.widths.get(name) {
+            Some(Ok(w)) => w,
+            Some(Err(e)) => return Err(Error::Runtime(e.clone())),
+            None => return Err(rt(name, "no parameter widths")),
+        };
+        let given: Vec<usize> = args
+            .iter()
+            .map(|a| match a {
+                Arg::P(_) | Arg::L(_) | Arg::D(_) => 8,
+                Arg::U(_) | Arg::F(_) | Arg::Over(_) => 4,
+            })
+            .collect();
+        params::check(name, want, &given)?;
         let mut ptrs: Vec<*mut c_void> = args
             .iter_mut()
             .map(|a| match a {
-                Arg::P(v) | Arg::L(v) => std::ptr::from_mut(v).cast(),
+                Arg::P(v) | Arg::L(v) | Arg::Over(v) => std::ptr::from_mut(v).cast(),
                 Arg::U(v) => std::ptr::from_mut(v).cast(),
                 Arg::D(v) => std::ptr::from_mut(v).cast(),
                 Arg::F(v) => std::ptr::from_mut(v).cast(),
             })
             .collect();
-        // SAFETY: arguments match the module's source; the caller vouches for every pointer.
+        // SAFETY: the arguments' count and widths match the function's; the caller vouches for
+        // every pointer.
         unsafe {
             drv::launch_kernel(
                 f as sys::CUfunction,

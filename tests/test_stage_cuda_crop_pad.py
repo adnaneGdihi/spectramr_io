@@ -14,6 +14,8 @@ from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
+from _device_parity import assert_bitwise, assert_close, assert_nan_bytes, seed_specials  # noqa: E402, F401
+
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
@@ -42,7 +44,7 @@ CASES = [
 
 def _batch(plant):
     g = torch.Generator().manual_seed(7)
-    x = torch.rand(SHAPE, generator=g) + 0.05
+    x = seed_specials(torch.rand(SHAPE, generator=g) + 0.05)
     m = (torch.rand((SHAPE[0], 1, *SHAPE[2:]), generator=g) > 0.5).to(torch.uint8)
     if plant:
         x.view(-1)[5] = float("nan")
@@ -94,10 +96,7 @@ def test_device_crop_pad_is_bitwise_the_host(case, make, plant) -> None:
         want = torch.stack([h[j] for h in host])
         got = r[key].cpu()
         assert (got.shape, got.dtype) == (want.shape, want.dtype), (key, got.shape, want.shape)
-        if got.is_floating_point():
-            assert torch.equal(torch.isnan(got), torch.isnan(want)), f"{key}: NaN positions"
-            got, want = got.nan_to_num(0.0), want.nan_to_num(0.0)
-        assert torch.equal(_bits(got), _bits(want)), f"{key}: {(got != want).sum()} differ"
+        assert_bitwise(got, want, key)
 
 
 @GPU
@@ -134,4 +133,63 @@ def test_crop_pad_calls_never_sync_the_host() -> None:
         again = gpu_stage.stage("CropOrPad", batch, opts, image="input")
     finally:
         torch.cuda.set_sync_debug_mode("default")
-    assert torch.equal(first["input"], again["input"])
+    assert_bitwise(first["input"], again["input"], "repeat")
+
+
+def _subjects(x, m, affines):
+    return [T.Subject(input=T.ScalarImage(tensor=x[k].clone(), affine=affines[0](k)),
+                      mask=T.LabelMap(tensor=m[k].clone(), affine=affines[1](k)),
+                      file_id=f"p{k}")
+            for k in range(SHAPE[0])]  # fmt: skip
+
+
+def _oblique(k):
+    import numpy as np
+
+    a = np.array([[0.9, 0.1, 0.0, -3.3], [0.05, 1.7, 0.2, 7.1], [0.0, -0.3, 2.5, 1e-9],
+                  [0, 0, 0, 1]])  # fmt: skip
+    a[:3, 3] += 0.37 * k
+    return a
+
+
+# A negative pad constant does not fit the uint8 mask: the host refuses it before moving an affine.
+MOVING = [c for c in CASES if c[0] != "pad_num"]
+
+
+@GPU
+@pytest.mark.parametrize(("label", "make"), MOVING, ids=[c[0] for c in MOVING])
+def test_image_dicts_move_their_affines_as_the_host_does(label, make) -> None:
+    x, m = _batch(False)
+    host = []
+    for s in _subjects(x, m, (_oblique, _oblique)):
+        with T.draw_scope(s["file_id"], pass_index=0, seed=ROOT):
+            host.append(make()(s))
+    want = nat.plane_collate(host)
+    given = nat.plane_collate(_subjects(x, m, (_oblique, _oblique)))
+    batch = {k: ({**v, "data": v["data"].cuda()} if isinstance(v, dict) else v)
+             for k, v in given.items()}  # fmt: skip
+    seeds = [nat.plane_draw_seed(ROOT, 0, f"p{k}", type(make()).__name__, "0")
+             for k in range(SHAPE[0])]  # fmt: skip
+    dev = gpu_stage.stage(type(make()).__name__, batch, make()._plane_options(), image="input",
+                          seeds=seeds).check()  # fmt: skip
+    for key in ("input", "mask"):
+        d, w = dev[key]["affine"], torch.as_tensor(want[key]["affine"])
+        assert torch.equal(torch.as_tensor(d).cpu().view(torch.int64), w.view(torch.int64)), key
+        assert_bitwise(dev[key]["data"], want[key]["data"], key)
+
+
+@GPU
+def test_crop_or_pad_refuses_images_in_different_spaces_with_the_hosts_text() -> None:
+    import numpy as np
+
+    x, m = _batch(False)
+    shifted = (_oblique, lambda k: _oblique(k) + np.diag([0, 0, 0.5, 0]))
+    with pytest.raises(RuntimeError) as host:
+        T.CropOrPad((16, 20, 8))(_subjects(x, m, shifted)[0])
+    given = nat.plane_collate(_subjects(x, m, shifted))
+    batch = {k: ({**v, "data": v["data"].cuda()} if isinstance(v, dict) else v)
+             for k, v in given.items()}  # fmt: skip
+    with pytest.raises(RuntimeError) as dev:
+        gpu_stage.stage("CropOrPad", batch, T.CropOrPad((16, 20, 8))._plane_options(),
+                        image="input")  # fmt: skip
+    assert str(dev.value) == str(host.value)

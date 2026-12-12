@@ -12,7 +12,7 @@ extern "C" __global__ void in_noise(const float* x, float* out, const u64* seeds
     u64 seed = seeds[item];
     float z = normal_f32((u32)seed, (u32)(seed >> 32), i % per);
     float n = __fadd_rn(__fmul_rn(z, ms[2 * item + 1]), ms[2 * item]);
-    out[i] = __fadd_rn(x[i], neg ? -n : n);
+    out[i] = rt_canon(__fadd_rn(x[i], neg ? -n : n));
 }
 
 // x^p with elementwise.rs's Unary::Pow fast paths; the general power in float64, rounded once.
@@ -23,8 +23,19 @@ __device__ __forceinline__ float in_pow(float x, double p) {
     if (p == -0.5) return __fdiv_rn(1.0f, __fsqrt_rn(x));
     if (p == -1.0) return __fdiv_rn(1.0f, x);
     if (p == -2.0) return __fdiv_rn(1.0f, __fmul_rn(x, x));
-    // CUDA's powf (a few ulp, C99 special cases): the ulp move is recorded in REPIN.md.
-    return powf(x, (float)p);
+    // kernels/math/powpos.rs::pow_row, the CPU gamma owner, with its domain test verbatim: g is
+    // the float32 exponent; pow_pos where x is positive and finite and |g ln x| < 700, powf on
+    // the lanes outside (zero, infinities, NaN, negatives, overflow), as the host keeps libm's.
+    float g = __double2float_rn(p);
+    double gd = (double)g;
+    if (x > 0.0f && x < RT_INF_F) {
+        bool fast;
+        float v = pow_fast(x, gd, &fast);
+        if (fast) return v;
+        double y = __dmul_rn(gd, pp_ln_f32(x));
+        if (fabs(y) < 700.0) return __double2float_rn(pp_exp_f64(y));
+    }
+    return powf(x, g);
 }
 
 // Gamma (transforms/intensity.rs gamma) per channel segment: p = gamma (1 - gamma inverted);
@@ -42,7 +53,7 @@ extern "C" __global__ void in_gamma(const float* x, float* out, const double* p,
     } else {
         o = in_pow(v, p[s]);
     }
-    out[i] = invert ? __fmul_rn(v, o) : o;
+    out[i] = rt_canon(invert ? __fmul_rn(v, o) : o);
 }
 
 // RandomBrightness x f, RandomContrast (x - m) f + m, m the item mean (float32, from sum).
@@ -52,9 +63,9 @@ extern "C" __global__ void in_scale(const float* x, float* out, const float* f,
     if (i >= total) return;
     u64 s = i / per;
     float v = x[i], k = f[s];
-    if (!contrast) { out[i] = __fmul_rn(v, k); return; }
+    if (!contrast) { out[i] = rt_canon(__fmul_rn(v, k)); return; }
     float m = (float)__ddiv_rn(sum[s], (double)per);
-    out[i] = __fadd_rn(__fmul_rn(__fsub_rn(v, m), k), m);
+    out[i] = rt_canon(__fadd_rn(__fmul_rn(__fsub_rn(v, m), k), m));
 }
 
 // center[s] = sum[s] / n in float64 (reduce.rs std's unrounded centre).
@@ -69,7 +80,7 @@ extern "C" __global__ void in_prep_z(const double* center, const double* ss, u64
                                      double eps, int* status, float* sv) {
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= nseg) return;
-    float sd = n > 1 ? (float)__dsqrt_rn(__ddiv_rn(ss[s], (double)(n - 1))) : __int_as_float(0x7fc00000);
+    float sd = n > 1 ? (float)__dsqrt_rn(__ddiv_rn(ss[s], (double)(n - 1))) : RT_NAN_F;
     bool skip = false;
     if (isfinite(eps)) sd = __fadd_rn(sd, (float)eps);
     else skip = sd == 0.0f;
@@ -109,7 +120,7 @@ extern "C" __global__ void in_steps(const float* src, const float* x, float* out
     if (m & 2) y = __fdiv_rn(y, v[1]);
     if (m & 4) y = __fmul_rn(y, v[2]);
     if (m & 8) y = __fadd_rn(y, v[3]);
-    out[i] = y;
+    out[i] = rt_canon(y);
 }
 
 // numpy's percentile cut-offs (quantile.rs lerp_numpy) from the two order-statistic pairs and
@@ -124,7 +135,7 @@ extern "C" __global__ void in_cut(const float* s0, const float* s1, const float*
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= nseg) return;
     bool nan = isnan(mm[2 * s]);
-    double q = __longlong_as_double(0x7ff8000000000000ll);
+    double q = RT_NAN_D;
     cut[2 * s] = nan ? q : in_lerp_np(s0[2 * s], s0[2 * s + 1], t0);
     cut[2 * s + 1] = nan ? q : in_lerp_np(s1[2 * s], s1[2 * s + 1], t1);
 }
@@ -136,8 +147,8 @@ extern "C" __global__ void in_clip(const float* x, float* out, const double* cut
     (void)total;
     if (j >= per) return;
     double lo = cut[2 * s], hi = cut[2 * s + 1], f = (double)x[i];
-    if (isnan(lo) || isnan(hi)) { out[i] = (float)lo + (float)hi; return; }
-    out[i] = (float)(isnan(f) ? f : fmin(fmax(f, lo), hi));
+    if (isnan(lo) || isnan(hi)) { out[i] = RT_NAN_F; return; }
+    out[i] = rt_canon((float)(isnan(f) ? f : fmin(fmax(f, lo), hi)));
 }
 
 // ImageNormalization's magnitude (normalize.rs real_magnitude): |x| (abs), or the stacked pairs
@@ -162,7 +173,7 @@ extern "C" __global__ void in_qscale(const float* st, const u32* nan, float w, f
     if (s >= nseg) return;
     float lo = st[2 * s], hi = st[2 * s + 1], d = __fsub_rn(hi, lo);
     float q = fabsf(w) < 0.5f ? __fmaf_rn(w, d, lo) : __fmaf_rn(__fsub_rn(w, 1.f), d, hi);
-    if (nan[s]) q = __int_as_float(0x7fc00000);
+    if (nan[s]) q = RT_NAN_F;
     scale[s] = !isnan(q) && q < floor ? floor : q;
 }
 
@@ -184,7 +195,7 @@ extern "C" __global__ void in_div(const float* x, float* out, const float* scale
     if (mode & 2) y = __fmul_rn(y, mul);
     if (mode & 4) y = __fadd_rn(y, add);
     if (mode & 8) y = in_clamp(y, add, hi);
-    out[i] = y;
+    out[i] = rt_canon(y);
     if (isnan(y)) atomicOr(bad + s, 1u);
 }
 

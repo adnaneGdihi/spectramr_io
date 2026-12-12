@@ -23,7 +23,7 @@ __device__ __forceinline__ bool rp_nonzero(const unsigned char* x, unsigned long
     if (kind == 2) {
         if (es == 4) {
             float re = ((const float*)x)[2 * e], im = ((const float*)x)[2 * e + 1];
-            return __fsqrt_rn(__fadd_rn(__fmul_rn(re, re), __fmul_rn(im, im))) > 0.0f;
+            return sqrt_sum_sq(re, im) > 0.0f;
         }
         double re = ((const double*)x)[2 * e], im = ((const double*)x)[2 * e + 1];
         return __dsqrt_rn(__dadd_rn(__dmul_rn(re, re), __dmul_rn(im, im))) > 0.0;
@@ -162,20 +162,22 @@ extern "C" __global__ void rp_apply(const unsigned char* x, unsigned char* out, 
         float re = ((const float*)x)[2 * e], im = ((const float*)x)[2 * e + 1], k = keep ? 1.0f : 0.0f;
         float2 v = make_float2(__fsub_rn(__fmul_rn(re, k), __fmul_rn(im, 0.0f)),
                                __fadd_rn(__fmul_rn(re, 0.0f), __fmul_rn(im, k)));
+        v = rt_canon(v);
         ((float2*)out)[e] = v;
         if (meas) ((float2*)meas)[e] = v;
     } else if (kind == 2) {
         double re = ((const double*)x)[2 * e], im = ((const double*)x)[2 * e + 1], k = keep ? 1.0 : 0.0;
         double2 v = make_double2(__dsub_rn(__dmul_rn(re, k), __dmul_rn(im, 0.0)),
                                  __dadd_rn(__dmul_rn(re, 0.0), __dmul_rn(im, k)));
+        v = rt_canon(v);
         ((double2*)out)[e] = v;
         if (meas) ((double2*)meas)[e] = v;
     } else if (kind == 1 && es == 4) {
-        float v = __fmul_rn(((const float*)x)[e], keep ? 1.0f : 0.0f);
+        float v = rt_canon(__fmul_rn(((const float*)x)[e], keep ? 1.0f : 0.0f));
         ((float*)out)[e] = v;
         if (meas) ((float*)meas)[e] = v;
     } else if (kind == 1) {
-        double v = __dmul_rn(((const double*)x)[e], keep ? 1.0 : 0.0);
+        double v = rt_canon(__dmul_rn(((const double*)x)[e], keep ? 1.0 : 0.0));
         ((double*)out)[e] = v;
         if (meas) ((double*)meas)[e] = v;
     } else if (kind >= 3) {

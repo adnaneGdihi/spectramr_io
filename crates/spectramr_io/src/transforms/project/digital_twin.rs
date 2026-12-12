@@ -215,7 +215,8 @@ impl Stage for DigitalTwin {
             out
         };
         fft2c(&mut k, (pe_len, ro_len, 1), Dir::Forward, t)?;
-        let ri = channel_stacked_array(&from_canon(&k, dims, self.pe_w), &dims)?;
+        let mut ri = channel_stacked_array(&from_canon(&k, dims, self.pe_w), &dims)?;
+        ri.canonical_nan();
         if ri.shape() != sh.as_slice() {
             return Err(Error::Value(format!(
                 "DigitalTwinDegradation must preserve shape: in {sh:?}, out {:?}.",

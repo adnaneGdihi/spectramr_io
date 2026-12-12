@@ -1,11 +1,12 @@
 //! The device plan in one caller buffer and the gridding stages; all only enqueue.
 
 use crate::backend::cuda::nufft::{Arg, Launch};
+use crate::backend::cuda::runtime::common::u;
 use crate::core::error::{Error, Result};
 use crate::kernels::nufft::plan::Geometry;
 use crate::kernels::nufft::window::bessel_i0;
 
-const BLOCK: u32 = 256;
+use crate::backend::cuda::runtime::common::BLOCK;
 const SCAN_B: usize = 1024;
 
 /// Byte offsets of the plan's arrays in one buffer, each 256-byte aligned.
