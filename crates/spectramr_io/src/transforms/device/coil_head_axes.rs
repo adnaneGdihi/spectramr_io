@@ -6,7 +6,7 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::sample::precision::PrecisionPlan;
 use super::super::project::coil_head_axes::{Axes, Channels, CombineIn};
-use super::coil_head::{Step, held, real_of};
+use super::coil_head::{Step, held, real_of, x_code};
 
 pub(super) fn axes(
     a: Axes,
@@ -51,7 +51,6 @@ pub(super) fn axes(
             (ch, is_complex) = (1, true);
         }
     }
-    let x64 = |x: DType| f64::from(u8::from(x == DType::F64));
     let (emit, ch, dtype) = match (a.channels, is_complex) {
         (Channels::Complex, true) => (
             0.0,
@@ -76,7 +75,7 @@ pub(super) fn axes(
         }
     };
     p[9] = emit;
-    p[10] = x64(if dtype.is_complex() { tr } else { dtype });
+    p[10] = x_code(if dtype.is_complex() { tr } else { dtype });
     Ok(Step {
         p,
         ch,

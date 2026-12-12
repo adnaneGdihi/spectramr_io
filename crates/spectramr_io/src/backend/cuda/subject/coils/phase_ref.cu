@@ -78,8 +78,8 @@ __device__ void pr_emit(const T* y, X* out, unsigned b, unsigned N, unsigned S, 
     unsigned blk = n / S, sl = n % S;
     u64 ch = ((u64)cut * nb + blk) * 2, hws = plane * S, ch_n = (u64)cuts * nb * 2;
     u64 o = (item * ch_n + ch) * hws + q * S + sl;
-    out[o] = (X)y[2 * t];
-    out[o + hws] = (X)y[2 * t + 1];
+    out[o] = hd_cvt<X>(y[2 * t]);
+    out[o + hws] = hd_cvt<X>(y[2 * t + 1]);
 }
 
 // The acquired phase-encode lines of the reference as the (B, 1, H, W, S) u8 label: a line is
@@ -132,6 +132,11 @@ extern "C" __global__ void pr_eye(double* a, unsigned b) {
                                                   unsigned S, unsigned sp, unsigned H,          \
                                                   unsigned W) {                                  \
         pr_emit<T, double>(y, o, b, N, S, sp, H, W);                                              \
+    }                                                                                            \
+    extern "C" __global__ void pr_emit_##TAG##_h2(const T* y, unsigned short* o, unsigned b,      \
+                                                  unsigned N, unsigned S, unsigned sp,           \
+                                                  unsigned H, unsigned W) {                      \
+        pr_emit<T, unsigned short>(y, o, b, N, S, sp, H, W);                                      \
     }                                                                                            \
     extern "C" __global__ void pr_support_##TAG(const T* r, unsigned char* o, unsigned b,        \
                                                 unsigned S, unsigned C, unsigned H, unsigned W,  \

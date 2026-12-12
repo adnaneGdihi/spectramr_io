@@ -3,8 +3,11 @@
 //! work-area cuFFT plans (`plan`) and one pinned cuBLAS handle per device (`cublas`). torch owns
 //! every buffer and the stream.
 
+pub mod common;
 pub mod cublas;
+mod extent;
 pub mod libs;
+pub mod params;
 pub mod plan;
 pub mod rt;
 pub mod staging;

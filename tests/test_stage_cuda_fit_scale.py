@@ -13,6 +13,8 @@ from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
+from _device_parity import assert_bitwise, assert_close, assert_nan_bytes, seed_specials  # noqa: E402, F401
+
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
@@ -54,6 +56,7 @@ def test_centred_fit_is_bitwise_the_host(src, dst, dtype) -> None:
     x = torch.randn((b, *src), generator=g, dtype=torch.float64).to(dtype)
     if dtype.is_complex:
         x = x + 1j * torch.randn((b, *src), generator=g, dtype=torch.float64).to(dtype)
+    seed_specials(x)
     x.view(-1)[2] = float("nan")
     order = list(range(len(src)))
     opts = {"key": "kspace", "order": order} | ({} if dst is None else {"shape": list(dst)})

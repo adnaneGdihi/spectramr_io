@@ -18,6 +18,9 @@ from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
+from _device_parity import bits as bits_of  # noqa: E402
+from _device_parity import assert_bitwise, assert_close, assert_nan_bytes, seed_specials  # noqa: E402, F401
+
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
@@ -28,7 +31,7 @@ SHAPES = [(2, 1, 40, 36, 12), (2, 2, 33, 17, 9), (1, 1, 64, 48, 1)]
 
 def _vol(shape):
     g = torch.Generator().manual_seed(sum(shape))
-    return torch.rand(shape, generator=g, dtype=torch.float32) + 0.05
+    return seed_specials(torch.rand(shape, generator=g, dtype=torch.float32) + 0.05)
 
 
 def _host(stage, v, sample):
@@ -81,19 +84,13 @@ def _run(name, items, shape):
 @pytest.mark.parametrize("name,items,tol", CASES)
 def test_device_matches_the_host_stage(name, items, tol, shape) -> None:
     host, dev, _ = _run(name, items, shape)
-    err = float(np.abs(dev - host).max() / np.abs(host).max())
-    differ = int((dev != host).sum())
-    print(f"{name} {shape}: rel {err:.2e}, {differ}/{host.size} voxels not bitwise")
-    assert err <= tol
+    differ = int((bits_of(dev) != bits_of(host)).sum())
+    print(f"{name} {shape}: {differ}/{host.size} voxels not bitwise")
+    assert_bitwise(dev, host, name) if tol == 0.0 else assert_close(dev, host, tol, name)
 
 
 def _assert_nonfinite_match(got, ref, tol):
-    np.testing.assert_array_equal(np.isnan(got), np.isnan(ref))
-    np.testing.assert_array_equal(np.isposinf(got), np.isposinf(ref))
-    np.testing.assert_array_equal(np.isneginf(got), np.isneginf(ref))
-    fin = np.isfinite(ref)
-    if fin.any():
-        assert float(np.abs(got[fin] - ref[fin]).max()) <= tol * float(np.abs(ref[fin]).max())
+    assert_bitwise(got, ref) if tol == 0.0 else assert_close(got, ref, tol)
 
 
 @GPU

@@ -119,6 +119,11 @@ __device__ void hd_div(T* r, const double* by, unsigned n, u64 per) {
     r[t] = v;
 }
 
+// T to the held X: a plain cast, or float16 bits as the host rounds them (via float32 from double).
+template <typename X, typename T> __device__ __forceinline__ X hd_cvt(T v) { return (X)v; }
+template <> __device__ __forceinline__ unsigned short hd_cvt<unsigned short, float>(float v) { return f2h(v); }
+template <> __device__ __forceinline__ unsigned short hd_cvt<unsigned short, double>(double v) { return d2h_torch(v); }
+
 // Emit from (B, C, D, H, W) planes to (B, C', H, W, D): mode 0 complex T, 1 stacked [Re c, Im c]
 // held to X, 2 real held to X.
 template <typename T, typename X>
@@ -129,15 +134,15 @@ __device__ void hd_emit(const T* z, X* out, unsigned mode, unsigned b, unsigned 
     HD_SPLIT(t, C, D, H, W);
     u64 hwd = (u64)H * W * D, at = ((u64)y * W + x) * D + d;
     if (mode == 2) {
-        out[(item * C + ch) * hwd + at] = (X)z[t];
+        out[(item * C + ch) * hwd + at] = hd_cvt<X>(z[t]);
     } else if (mode == 1) {
         u64 e = (item * C + ch) * 2 * hwd + at;
-        out[e] = (X)z[2 * t];
-        out[e + hwd] = (X)z[2 * t + 1];
+        out[e] = hd_cvt<X>(z[2 * t]);
+        out[e + hwd] = hd_cvt<X>(z[2 * t + 1]);
     } else {
         u64 e = ((item * C + ch) * hwd + at) * 2;
-        out[e] = (X)z[2 * t];
-        out[e + 1] = (X)z[2 * t + 1];
+        out[e] = hd_cvt<X>(z[2 * t]);
+        out[e + 1] = hd_cvt<X>(z[2 * t + 1]);
     }
 }
 
@@ -172,6 +177,11 @@ __device__ void hd_emit(const T* z, X* out, unsigned mode, unsigned b, unsigned 
                                                   unsigned C, unsigned H, unsigned W,            \
                                                   unsigned D) {                                  \
         hd_emit<T, double>(z, o, m, b, C, H, W, D);                                               \
+    }                                                                                            \
+    extern "C" __global__ void hd_emit_##TAG##_h2(const T* z, unsigned short* o, unsigned m,     \
+                                                  unsigned b, unsigned C, unsigned H,            \
+                                                  unsigned W, unsigned D) {                      \
+        hd_emit<T, unsigned short>(z, o, m, b, C, H, W, D);                                       \
     }
 HD_T(f4, float)
 HD_T(f8, double)

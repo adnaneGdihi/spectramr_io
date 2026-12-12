@@ -146,7 +146,7 @@ pub fn describe(call: &Call, keys: &[String], p: &PhaseRef, plan: &PrecisionPlan
             f64::from(u8::from(own_ref)),
             n as f64,
             bs as f64,
-            f64::from(u8::from(x == DType::F64)),
+            super::coil_head::x_code(x),
             kc as f64,
             kh as f64,
             kw as f64,

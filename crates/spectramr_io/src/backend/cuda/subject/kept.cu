@@ -21,12 +21,7 @@ __device__ void km_window(const T* mask, unsigned c, unsigned h, unsigned w, uns
         unsigned long long z = i % d, q = i / d, j = q % ac, r = (q / ac) % ar, ch = q / ac / ar;
         seen += km_nz(m[((ch * h + r0 + r) * w + c0 + j) * d + z]);
     }
-    part[threadIdx.x] = seen;
-    __syncthreads();
-    for (unsigned s = blockDim.x / 2; s > 0; s >>= 1) {
-        if (threadIdx.x < s) part[threadIdx.x] += part[threadIdx.x + s];
-        __syncthreads();
-    }
+    seen = block_fold(seen, part, FoldAdd());
     if (threadIdx.x) return;
     if (a <= 0 || part[0] >= total) { status[item] = 0; return; }
     double share = (double)((float)part[0] / (float)total);

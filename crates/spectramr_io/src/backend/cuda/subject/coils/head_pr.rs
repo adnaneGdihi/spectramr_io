@@ -11,7 +11,7 @@ use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::Result;
 use crate::transforms::device::{Call, Plan, batch};
 
-const BLOCK: u32 = 256;
+use crate::backend::cuda::runtime::common::BLOCK;
 
 struct G {
     t64: bool,
@@ -36,12 +36,12 @@ fn g(p: &Plan) -> G {
     }
 }
 
-/// One key: `own` (self-referenced), `n` slices in blocks of `bs`, `x64`, and its `(c, h, w)`.
+/// One key: `own` (self-referenced), `n` slices in blocks of `bs`, the held dtype code, and its `(c, h, w)`.
 struct K {
     own: bool,
     n: usize,
     bs: usize,
-    x64: bool,
+    x: usize,
     c: usize,
     h: usize,
     w: usize,
@@ -56,7 +56,7 @@ fn keys(p: &Plan) -> Vec<K> {
             own: k[0] == 1.0,
             n: k[1] as usize,
             bs: k[2] as usize,
-            x64: k[3] == 1.0,
+            x: k[3] as usize,
             c: k[4] as usize,
             h: k[5] as usize,
             w: k[6] as usize,
@@ -215,7 +215,7 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
         ];
         co.run(&format!("pr_combine_{f}"), b * kc * k.n * hw, BLOCK, &mut a)?;
         fft(zb, za, b * kc * k.n, (k.h, k.w), false)?;
-        let x = if k.x64 { "f8" } else { "f4" };
+        let x = ["f4", "f8", "h2"][k.x];
         let mut a = [
             Arg::P(zb),
             Arg::P(bufs.outputs[o + j]),

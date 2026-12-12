@@ -140,12 +140,7 @@ const MISSING_MODES: &[(&str, &str)] = &[
         "stage:RescaleIntensity[masking_method]",
         "masked percentiles need a device masked quantile",
     ),
-    (
-        "stage:CoilCombineTransform[head:half]",
-        "a half-precision plan raises at the head mount on the device; lane L9e adds the f16 \
-         cast on runtime/half.cuh and removes this row, returning MODES_CEILING to 3",
-    ),
 ];
 
 /// The most rows [`MISSING_MODES`] may hold.
-const MODES_CEILING: usize = 4;
+const MODES_CEILING: usize = 3;

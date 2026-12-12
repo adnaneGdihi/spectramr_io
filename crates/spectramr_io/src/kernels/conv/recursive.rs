@@ -82,6 +82,18 @@ impl RecursiveGaussian {
         })
     }
 
+    /// The coefficients as the device line kernel reads them: `n`, `m`, `d`, `bn`, `bm`.
+    pub fn table(&self) -> [f64; 20] {
+        let mut t = [0.0; 20];
+        for (i, c) in [self.n, self.m, self.d, self.bn, self.bm]
+            .iter()
+            .enumerate()
+        {
+            t[4 * i..4 * i + 4].copy_from_slice(c);
+        }
+        t
+    }
+
     /// `FilterDataArray` on every lane of the `[n][lanes]` tile `x` into `out` (`n >= 4`).
     pub fn filter_tile(&self, x: &[f64], lanes: usize, out: &mut [f64], n: usize) {
         let ([n0, n1, n2, n3], [m1, m2, m3, m4]) = (self.n, self.m);
@@ -142,6 +154,20 @@ impl RecursiveGaussian {
     }
 }
 
+/// The axes of the three passes, in ITK's order.
+pub const PASSES: [usize; 3] = [2, 0, 1];
+
+/// ITK's refusal of an axis shorter than 4 voxels.
+pub fn at_least_four(size: [usize; 3]) -> Result<()> {
+    match size.iter().position(|&n| n < 4) {
+        Some(d) => Err(Error::Runtime(format!(
+            "The number of pixels along dimension {d} is less than 4. This filter requires a \
+             minimum of four pixels along the dimension to be processed."
+        ))),
+        None => Ok(()),
+    }
+}
+
 /// `SmoothingRecursiveGaussianImageFilter` with per-axis `sigma` (physical units, ITK's x, y, z
 /// order) on one `(X, Y, Z)` channel `src` with `spacing`, into float32 `dst`.
 pub fn smoothing_recursive_gaussian_threads<S: Real>(
@@ -160,13 +186,8 @@ pub fn smoothing_recursive_gaussian_threads<S: Real>(
             dst.len()
         )));
     }
-    if let Some(d) = size.iter().position(|&n| n < 4) {
-        return Err(Error::Runtime(format!(
-            "The number of pixels along dimension {d} is less than 4. This filter requires a \
-             minimum of four pixels along the dimension to be processed."
-        )));
-    }
-    for (k, axis) in [2usize, 0, 1].into_iter().enumerate() {
+    at_least_four(size)?;
+    for (k, axis) in PASSES.into_iter().enumerate() {
         let f = RecursiveGaussian::new(sigma[axis], spacing[axis])?;
         let g = Geom::of(&size, axis);
         let op = |tile: &mut [f64], lanes: usize, out: &mut [f64]| {

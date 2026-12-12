@@ -10,7 +10,7 @@ use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::Result;
 use crate::transforms::device::{Call, Plan, batch, image5, input};
 
-const BLOCK: u32 = 256;
+use crate::backend::cuda::runtime::common::BLOCK;
 
 struct Key {
     p: [f64; 12],
@@ -247,7 +247,7 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
             tab += (b * nd * 8) as u64;
         }
         let _ = cplx;
-        let x = if q[10] == 1.0 { "f8" } else { "f4" };
+        let x = ["f4", "f8", "h2"][q[10] as usize];
         let x = if q[9] == 0.0 { f } else { x };
         co.run(
             &format!("hd_emit_{f}_{x}"),

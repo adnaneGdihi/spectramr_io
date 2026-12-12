@@ -10,7 +10,7 @@ use crate::core::dtype::DType;
 use crate::core::error::Result;
 use crate::transforms::device::{Call, Plan, batch, input};
 
-const BLOCK: u32 = 256;
+use crate::backend::cuda::runtime::common::BLOCK;
 const LEAF: usize = 2048;
 
 struct Dims {

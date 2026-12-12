@@ -23,7 +23,7 @@ __device__ __forceinline__ bool rp_nonzero(const unsigned char* x, unsigned long
     if (kind == 2) {
         if (es == 4) {
             float re = ((const float*)x)[2 * e], im = ((const float*)x)[2 * e + 1];
-            return __fsqrt_rn(__fadd_rn(__fmul_rn(re, re), __fmul_rn(im, im))) > 0.0f;
+            return sqrt_sum_sq(re, im) > 0.0f;
         }
         double re = ((const double*)x)[2 * e], im = ((const double*)x)[2 * e + 1];
         return __dsqrt_rn(__dadd_rn(__dmul_rn(re, re), __dmul_rn(im, im))) > 0.0;

@@ -20,7 +20,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-from spectramr_io import _native
+from spectramr_io import _native, gpu_status
 from spectramr_io.gpu_status import check  # noqa: F401  (the device status check)
 
 _LIBS = (("nvidia.cufft", "libcufft"), ("nvidia.cuda_nvrtc", "libnvrtc"))
@@ -163,9 +163,8 @@ def degrade(
     ws = torch.empty(nbytes, dtype=torch.uint8, device=xb.device)
     stream = torch.cuda.current_stream(xb.device).cuda_stream
     _native.gpu_degrade(
-        source, axis, dev, stream, xb.data_ptr(), ob.data_ptr(), shape, dtype, float(theta),
-        master_seed, ws.data_ptr(), nbytes, options=opts,
-        inputs=inp,
+        source, axis, dev, stream, xb, ob, shape, dtype, float(theta), master_seed, ws,
+        options=opts, inputs=inp,
     )  # fmt: skip
     return out
 
@@ -225,7 +224,10 @@ def transform(
     ``derive_seed(root, "data_sample", ["plane|run|RandomMotionBlur|direction|<instance_key>"])``
     for ``RandomMotionBlur``. Returns
     ``out`` (allocated like ``x`` when not given; it must not overlap ``x``), enqueued on ``x``'s
-    device's current stream; nothing waits for it.
+    device's current stream; nothing waits for it. A stage that checks its data (one with status
+    reasons, ``ZNormalization``) folds its per-item status into the device record, so
+    :func:`check` raises the message ``gpu_stage.stage(...).check()`` raises, item ``k`` named
+    ``item k``.
     """
     import torch
 
@@ -251,8 +253,16 @@ def transform(
     nbytes = _native.gpu_transform_workspace(name, shape, per, dev, image=image, seeds=keys)
     ws = torch.empty(max(nbytes, 1), dtype=torch.uint8, device=x.device)
     stream = torch.cuda.current_stream(x.device).cuda_stream
+    cells, record = None, (0, 0, 0)
+    if _native.gpu_stage_reasons(name):  # int32 (B,) codes, then two float64 aux per item
+        b = shape[0]
+        cells = torch.empty(2 * ((b + 1) // 2) + 4 * b, dtype=torch.int32, device=x.device)
+        ids = tuple(f"item {k}" for k in range(b))
+        record = gpu_status.reserve(name, ids, x.device, tuple(per))
     _native.gpu_transform(
-        name, dev, stream, x.data_ptr(), out.data_ptr(), shape, per, ws.data_ptr(), nbytes,
-        seeds=keys, image=image,
+        name, dev, stream, x, out, shape, per, ws, seeds=keys, image=image, status=cells,
+        record=record,
     )  # fmt: skip
+    if cells is not None:
+        gpu_status.landed(x.device)
     return out

@@ -82,9 +82,15 @@ pub(super) fn real_of(t: bool) -> DType {
 }
 
 pub(super) fn held(plan: &PrecisionPlan, stored: DType) -> Result<DType> {
-    match plan.float_dtype(stored) {
-        DType::F16 => Err(unsupported("a half-precision plan")),
-        d => Ok(d),
+    Ok(plan.float_dtype(stored))
+}
+
+/// The emit's held real dtype as a parameter: 0 float32, 1 float64, 2 float16.
+pub(super) fn x_code(x: DType) -> f64 {
+    match x {
+        DType::F64 => 1.0,
+        DType::F16 => 2.0,
+        _ => 0.0,
     }
 }
 
@@ -102,6 +108,9 @@ fn program(
         t.dtype.is_complex(),
         matches!(t.dtype, DType::F32 | DType::F64),
     );
+    if !complex && !real {
+        return Err(unsupported(&format!("{} coil data", t.dtype.name())));
+    }
     let set = |p: &mut [f64; 12], i: usize, v: f64| p[i] = v;
     // load, precision, coils
     let (t64, c) = match t.dtype {
@@ -130,7 +139,7 @@ fn program(
     };
     let emit = |p: &mut [f64; 12], e: f64, x: DType| {
         p[9] = e;
-        p[10] = f64::from(u8::from(x == DType::F64));
+        p[10] = x_code(x);
     };
     let tokspace = |p: &mut [f64; 12], pairing: Pairing| -> Result<usize> {
         if pairing == Pairing::SliceInterleave && d.is_multiple_of(2) {

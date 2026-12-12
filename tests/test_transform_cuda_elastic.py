@@ -15,6 +15,8 @@ from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
+from _device_parity import assert_bitwise, assert_close, assert_nan_bytes, seed_specials  # noqa: E402, F401
+
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
@@ -25,7 +27,7 @@ AFFINE = np.array([[1.2, 0, 0, -3.0], [0, 0.9, 0, 4.5], [0, 0, 2.0, 1.0], [0, 0,
 
 def _vol(shape, poison=False):
     g = torch.Generator().manual_seed(sum(shape))
-    v = torch.rand(shape, generator=g, dtype=torch.float32) + 0.05
+    v = seed_specials(torch.rand(shape, generator=g, dtype=torch.float32) + 0.05)
     if poison:
         v[0, 0, 3, 4, 0] = float("nan")
         v[-1, -1, -1, 2, -1] = float("inf")
@@ -54,7 +56,7 @@ def _device(name, stage, v, affine, samples):
 
 
 def _same(dev, host):
-    np.testing.assert_array_equal(np.isnan(dev), np.isnan(host))
+    assert_nan_bytes(dev, host, "elastic")
     fin = ~np.isnan(host)
     bad = int((dev[fin] != host[fin]).sum())
     err = float(np.abs(dev[fin] - host[fin]).max()) if fin.any() else 0.0

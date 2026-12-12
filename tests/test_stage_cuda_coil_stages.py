@@ -38,7 +38,7 @@ def _bits(t):
     t = t.contiguous()
     if t.is_complex():
         t = torch.view_as_real(t).contiguous()
-    return t.view({1: torch.uint8, 4: torch.int32, 8: torch.int64}[t.element_size()])
+    return t.view({1: torch.uint8, 2: torch.int16, 4: torch.int32, 8: torch.int64}[t.element_size()])
 
 
 def _kspace(c, dtype, seed, gap):
@@ -393,7 +393,7 @@ HEAD_FFT = {"rss", "rss_image"}
 @pytest.mark.parametrize("method", ["flatten", "svd", "rss", "rss_image", "magnitude"])
 @pytest.mark.parametrize("served", ["kspace", "image"])
 @pytest.mark.parametrize("data", ["c64", "c128", "pairs32", "odd64"])
-@pytest.mark.parametrize("mode", ["single", "double"])
+@pytest.mark.parametrize("mode", ["single", "double", "half"])
 def test_coil_head_modes_match_the_host(method, served, data, mode) -> None:
     c = 4
     if data == "pairs32":
@@ -468,9 +468,10 @@ def test_coil_head_layout_groups_are_the_rss_of_their_coils() -> None:
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
 @pytest.mark.parametrize("split", [None, 2])
 @pytest.mark.parametrize("pe", [None, -2, -1])
-def test_coil_head_phase_reference_rss_matches_the_host(dtype, split, pe) -> None:
+@pytest.mark.parametrize("mode", ["single", "half"])
+def test_coil_head_phase_reference_rss_matches_the_host(dtype, split, pe, mode) -> None:
     o = _head("phase_reference_rss", reference="ref", self_referenced=["own"],
-              phase_encode_axis=pe) | {"keys": ["input"]}  # fmt: skip
+              phase_encode_axis=pe, mode=mode) | {"keys": ["input"]}  # fmt: skip
     ref = _c((B, 2, 5, 8, 6), 9, dtype)
     ref[:, :, :, 3] = 0  # an unacquired phase-encode row
     e = {"ref": ref, "input": _c((B, 4, 5, 8, 6), 10, dtype), "own": _c((B, 3, 5, 8, 6), 11, dtype)}
@@ -483,10 +484,11 @@ def test_coil_head_phase_reference_rss_matches_the_host(dtype, split, pe) -> Non
 
 
 @GPU
-def test_coil_head_half_plan_is_refused_by_name() -> None:
-    o = _head("rss_image", served="image", mode="half")
-    batch = {"input": _c((B, 4, 8, 6, 1), 12).cuda(), "file_id": list(IDS)}
-    with pytest.raises(NotImplementedError, match="half-precision plan"):
+def test_coil_head_float16_coil_data_is_refused_by_name() -> None:
+    o = _head("rss_image", served="image")
+    x = torch.randn((B, 4, 8, 6, 1), dtype=torch.float16)
+    batch = {"input": x.cuda(), "file_id": list(IDS)}
+    with pytest.raises(NotImplementedError, match="float16 coil data"):
         gpu_stage.stage("CoilCombineTransform", batch, o)
 
 

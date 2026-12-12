@@ -169,13 +169,13 @@ pub(super) fn elastic(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()
     let [b, c, nx, ny, nz] = call.shape;
     let vol = nx * ny * nz;
     let rows = u32::try_from(b * c).map_err(|_| Error::Unsupported("too many channels".into()))?;
-    dev.l.run(
+    dev.c.run(
         "tf_min_part",
         (EP as u32, rows),
         256,
         &mut [Arg::P(x), Arg::P(part), Arg::L(vol as u64)],
     )?;
-    dev.l.run(
+    dev.c.run(
         "tf_min_fold",
         (rows, 1),
         256,
@@ -195,5 +195,5 @@ pub(super) fn elastic(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()
         u(nz),
         u(usize::from(linear)),
     ];
-    dev.l.run("tf_elastic", (blocks, b as u32), 256, &mut a)
+    dev.c.run("tf_elastic", (blocks, b as u32), 256, &mut a)
 }

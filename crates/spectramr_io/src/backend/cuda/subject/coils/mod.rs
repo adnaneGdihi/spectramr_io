@@ -19,9 +19,13 @@ use crate::core::error::{Error, Result};
 pub(in crate::backend::cuda) static MODULE: Module = Module {
     name: "coils.cu",
     source: concat!(
+        include_str!("../../runtime/fconst.cuh"),
         include_str!("../../runtime/hypot.cu"),
         include_str!("../../runtime/hypot64.cu"),
         include_str!("../../runtime/x86nan.cu"),
+        include_str!("../../runtime/cplx.cuh"),
+        include_str!("../../runtime/half.cuh"),
+        include_str!("../../runtime/reduce.cuh"),
         include_str!("la.cu"),
         include_str!("eigh.cu"),
         include_str!("eigh_top.cu"),
@@ -34,8 +38,10 @@ pub(in crate::backend::cuda) static MODULE: Module = Module {
         include_str!("phase_ref.cu"),
     ),
     kernels: &[
-        "np_power_c8",
-        "np_power_c16",
+        "np_count_c8",
+        "np_count_c16",
+        "np_zero",
+        "np_finish",
         "wh_zca",
         "wh_mix_f4",
         "wh_mix_f8",
@@ -77,6 +83,8 @@ pub(in crate::backend::cuda) static MODULE: Module = Module {
         "hd_div_f8",
         "hd_emit_f8_f4",
         "hd_emit_f8_f8",
+        "hd_emit_f4_h2",
+        "hd_emit_f8_h2",
         "pr_refs",
         "pr_eye",
         "pr_energy_f4",
@@ -88,6 +96,8 @@ pub(in crate::backend::cuda) static MODULE: Module = Module {
         "pr_combine_f8",
         "pr_emit_f8_f4",
         "pr_emit_f8_f8",
+        "pr_emit_f4_h2",
+        "pr_emit_f8_h2",
         "pr_support_f8",
     ],
 };
@@ -112,6 +122,4 @@ impl Coils {
     }
 }
 
-pub(super) fn u(v: usize) -> Arg {
-    Arg::U(v as u32)
-}
+pub(super) use crate::backend::cuda::runtime::common::u;

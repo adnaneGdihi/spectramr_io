@@ -13,6 +13,8 @@ from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
+from _device_parity import assert_bitwise, assert_close, assert_nan_bytes, seed_specials  # noqa: E402, F401
+
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
@@ -45,7 +47,7 @@ def _vol(shape, dtype=torch.float32, seed=1):
     x = torch.randn((B, *shape), generator=g, dtype=torch.float64)
     if dtype.is_complex:
         x = x + 1j * torch.randn((B, *shape), generator=g, dtype=torch.float64)
-    x = x.to(dtype)
+    x = seed_specials(x.to(dtype))
     x.view(-1)[1] = float("nan")
     return x
 

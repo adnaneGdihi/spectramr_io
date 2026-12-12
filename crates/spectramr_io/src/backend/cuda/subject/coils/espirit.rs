@@ -10,7 +10,7 @@ use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::Result;
 use crate::transforms::device::{Call, Plan, batch};
 
-const BLOCK: u32 = 256;
+use crate::backend::cuda::runtime::common::BLOCK;
 const LEAF: usize = 2048;
 /// Pixel threads at most: the eigen scratch is per thread, so this caps it.
 const PIXEL_THREADS: usize = 1 << 16;

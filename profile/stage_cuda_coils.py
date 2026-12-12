@@ -99,7 +99,8 @@ def main() -> None:
     p.add_argument("--rounds", type=int, default=2)
     p.add_argument("--ops", nargs="*", default=None)
     args = p.parse_args()
-    if load_native() is None:
+    nat = load_native()
+    if nat is None:
         raise SystemExit(1)
     import spectramr.data.plane as T
     from spectramr_io import gpu, gpu_stage
@@ -158,7 +159,16 @@ def main() -> None:
                 rec.add(f"{name}/torch_cuda", params, bench(
                     lambda tc=tc, src=src: tc(src), on_cuda=True, warmup=3, reps=args.reps,
                     items=b))  # fmt: skip
-            if b == 1:
+            if b == 1 and name == "AcquiredNoisePower":
+                # A Python subject cannot carry k-space images; the host stage's own math instead.
+                x0 = e["input"][0].numpy()
+                for rnd in range(args.rounds):
+                    for t in args.threads:
+                        os.environ["RAYON_NUM_THREADS"] = str(t)
+                        rec.add(f"{name}/host t={t} r{rnd}", params,
+                                bench(lambda x0=x0: nat.noise_power_ref(x0), on_cuda=False,
+                                      warmup=1, reps=args.host_reps, items=1))  # fmt: skip
+            elif b == 1:
                 host(_shell(name, o), e, arrays, name, params)
 
 

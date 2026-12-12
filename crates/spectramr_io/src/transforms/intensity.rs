@@ -3,7 +3,8 @@
 //! Each reproduces the owner's rounding sequence: `znorm` is `(x - mean) / std` in the dtype (two
 //! roundings, as torch's in-place `-=` then `/=`) with the statistics from `kernels::math::reduce`
 //! (float64 accumulation, unbiased std); `gamma` is `sign(x) * |x|^g` when the channel holds a
-//! negative value, else `x^g`, per channel, with torch's `pow` fast paths; `add_noise` is
+//! negative value, else `x^g`, per channel, with torch's `pow` fast paths and any other exponent
+//! through the gamma owner (`powpos::pow_pos` in float32); `add_noise` is
 //! `x + (z * std + mean)` with `z` a float32 Philox normal drawn in place; `bias_field` evaluates the polynomial in
 //! float64 in numpy's term order, then `exp`, then rounds to float32.
 //! Parallel over `CHUNK`-element pieces on scoped threads; each output element depends on its own
@@ -58,12 +59,12 @@ pub fn gamma<T: Real>(
         let negative = !xs.is_empty() && reduce::min(xs, threads)? < T::ZERO;
         if negative {
             let abs: Vec<T> = xs.iter().map(|v| v.abs()).collect();
-            unary_threads(Unary::Pow { p: g }, &abs, os, threads)?;
+            unary_threads(Unary::Gamma { p: g }, &abs, os, threads)?;
             for (o, &v) in os.iter_mut().zip(xs) {
                 *o = sign(v) * *o;
             }
         } else {
-            unary_threads(Unary::Pow { p: g }, xs, os, threads)?;
+            unary_threads(Unary::Gamma { p: g }, xs, os, threads)?;
         }
         if invert {
             for (o, &v) in os.iter_mut().zip(xs) {

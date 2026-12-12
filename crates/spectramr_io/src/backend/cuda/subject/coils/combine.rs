@@ -13,7 +13,7 @@ use crate::transforms::device::coil_head::HEAD;
 use crate::transforms::device::coil_head_pr::HEAD_PR;
 use crate::transforms::device::{Call, Plan, batch, image5, input};
 
-const BLOCK: u32 = 256;
+use crate::backend::cuda::runtime::common::BLOCK;
 
 struct Read {
     kind: u32,

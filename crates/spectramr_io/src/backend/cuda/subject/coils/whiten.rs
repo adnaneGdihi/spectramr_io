@@ -10,7 +10,7 @@ use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
 use crate::transforms::device::{Call, Plan, batch, input};
 
-const BLOCK: u32 = 256;
+use crate::backend::cuda::runtime::common::BLOCK;
 
 fn sizes(p: &Plan, b: usize) -> (usize, usize, usize) {
     let n = p.params[0] as usize;
