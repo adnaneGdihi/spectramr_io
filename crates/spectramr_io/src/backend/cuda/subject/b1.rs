@@ -23,7 +23,11 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
     }
     let strides = dev.at(0);
     dev.l.upload(strides, &p.tables)?;
-    let name = if x.dtype == DType::F64 { "b1_f8" } else { "b1_f4" };
+    let name = if x.dtype == DType::F64 {
+        "b1_f8"
+    } else {
+        "b1_f4"
+    };
     let mut a = [
         Arg::P(bufs.inputs[0]),
         Arg::P(bufs.outputs[0]),

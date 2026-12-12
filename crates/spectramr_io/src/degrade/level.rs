@@ -17,9 +17,9 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::axis::linspace_f32;
+use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::elementwise::mul_real;
 use super::super::kernels::math::elementwise::{mul_field_threads, try_for_chunks};
-use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::reduce::{mean, mean_complex};
 use super::draws::{Kind, segments};
 use super::kspace::field_mul;

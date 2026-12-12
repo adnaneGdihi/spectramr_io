@@ -31,7 +31,11 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
     };
     let pairs = b * x.shape[1] / 2 * block;
     if pairs > 0 {
-        let name = if x.dtype == DType::F64 { "pm_apply_f8" } else { "pm_apply_f4" };
+        let name = if x.dtype == DType::F64 {
+            "pm_apply_f8"
+        } else {
+            "pm_apply_f4"
+        };
         let mut a = [
             Arg::P(bufs.inputs[0]),
             Arg::P(o[1]),
@@ -60,7 +64,11 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         let t = input(call, "target")?;
         let per: usize = t.shape[2..].iter().product();
         let n = t.shape[0] * t.shape[1] * per;
-        let name = if t.dtype == DType::C128 { "pm_split_c16" } else { "pm_split_c8" };
+        let name = if t.dtype == DType::C128 {
+            "pm_split_c16"
+        } else {
+            "pm_split_c8"
+        };
         let mut a = [
             Arg::P(bufs.inputs[1]),
             Arg::P(o[3]),

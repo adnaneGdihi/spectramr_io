@@ -51,7 +51,10 @@ mod tests {
                     let d = (i64::from(o) - i64::from(p)).abs();
                     worst = worst.max(d);
                     if d > 1 {
-                        println!("ACOS f32 over 1 ulp: x={x:e} bits={:#010x} by {d}", x.to_bits());
+                        println!(
+                            "ACOS f32 over 1 ulp: x={x:e} bits={:#010x} by {d}",
+                            x.to_bits()
+                        );
                     }
                 }
             }
@@ -61,7 +64,9 @@ mod tests {
         let (mut moved64, mut worst64, mut z) = (0u64, 0i64, 0x9e37_79b9_7f4a_7c15u64);
         let draws = (0x3f80_0000 / u64::from(step)).max(1);
         for _ in 0..draws {
-            z = z.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            z = z
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
             let x = (z >> 11) as f64 / (1u64 << 52) as f64 - 1.0;
             let (o, p) = (acos_f64(x).to_bits() as i64, x.acos().to_bits() as i64);
             if o != p {

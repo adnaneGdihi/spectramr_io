@@ -42,7 +42,8 @@ pub fn describe(call: &Call) -> Result<Plan> {
     }
     let mut shared = None;
     for (k, o) in call.items.iter().enumerate() {
-        let st: PhysicsMasking = build_with(o.clone(), call.res.get(k).map_or(&[][..], |r| r.as_slice()))?;
+        let st: PhysicsMasking =
+            build_with(o.clone(), call.res.get(k).map_or(&[][..], |r| r.as_slice()))?;
         match &shared {
             Some(m) if !Arc::ptr_eq(m, &st.mask) => {
                 return Err(Error::Unsupported(
@@ -81,7 +82,10 @@ pub fn describe(call: &Call) -> Result<Plan> {
         like("measured_kspace", key, "intensity"),
     ];
     let mut reads = vec![key.to_owned()];
-    let mode = match has(call, "target").then(|| input(call, "target")).transpose()? {
+    let mode = match has(call, "target")
+        .then(|| input(call, "target"))
+        .transpose()?
+    {
         None => {
             outputs.push(Output {
                 key: "target".into(),
@@ -94,7 +98,11 @@ pub fn describe(call: &Call) -> Result<Plan> {
         Some(t) if t.dtype.is_complex() && t.shape.len() >= 2 => {
             let mut shape = t.shape.clone();
             shape[1] *= 2;
-            let dtype = if t.dtype == DType::C64 { DType::F32 } else { DType::F64 };
+            let dtype = if t.dtype == DType::C64 {
+                DType::F32
+            } else {
+                DType::F64
+            };
             outputs.push(Output {
                 key: "target".into(),
                 shape,
