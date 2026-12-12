@@ -1,12 +1,12 @@
-//! The one `acos` owner: libm's FreeBSD port (`e_acosf.c`, `e_acos.c`), pure Rust, so the bytes
-//! do not depend on the platform libm. `backend/cuda/runtime/acos.cu` is its device twin, the
-//! same IEEE operations in the same order (bitwise under the NVRTC flags `-fmad=false
-//! -prec-div=true -prec-sqrt=true`).
+//! The one `acos` owner: libm's FreeBSD port (`e_acos.c`), pure Rust, so the bytes do not depend
+//! on the platform libm. Single precision rounds the double result once, which is far closer to
+//! correctly rounded than the single-precision port. `backend/cuda/runtime/acos.cu` is its device
+//! twin, the same IEEE operations in the same order (bitwise under the NVRTC flags).
 
-/// `acos` in single precision (< 1 ulp).
+/// `acos` in single precision: the double result rounded once.
 #[inline]
 pub fn acos_f32(x: f32) -> f32 {
-    libm::acosf(x)
+    libm::acos(f64::from(x)) as f32
 }
 
 /// `acos` in double precision (< 1 ulp).
@@ -22,8 +22,7 @@ mod tests {
     #[test]
     fn the_ends_and_the_branches_are_libms() {
         assert_eq!(acos_f32(1.0).to_bits(), 0);
-        let pio2_hi = f32::from_bits(0x3fc9_0fda);
-        assert_eq!(acos_f32(-1.0), 2.0 * pio2_hi + f32::from_bits(0x0380_0000));
+        assert_eq!(acos_f32(-1.0), std::f32::consts::PI);
         assert!(acos_f32(1.5).is_nan() && acos_f64(f64::NAN).is_nan());
         for x in [-0.9f32, -0.3, 0.0, 0.3, 0.9] {
             assert!((acos_f32(x) - x.acos()).abs() <= 2.0 * f32::EPSILON);
@@ -49,7 +48,11 @@ mod tests {
                 n += 1;
                 if o != p {
                     moved += 1;
-                    worst = worst.max((i64::from(o) - i64::from(p)).abs());
+                    let d = (i64::from(o) - i64::from(p)).abs();
+                    worst = worst.max(d);
+                    if d > 1 {
+                        println!("ACOS f32 over 1 ulp: x={x:e} bits={:#010x} by {d}", x.to_bits());
+                    }
                 }
             }
             b += step;

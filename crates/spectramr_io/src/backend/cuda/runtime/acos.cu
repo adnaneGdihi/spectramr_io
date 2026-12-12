@@ -1,34 +1,5 @@
-// The device twin of kernels/math/acos.rs (libm's FreeBSD e_acosf.c / e_acos.c): the same IEEE
-// operations in the same order, so bitwise the host under -fmad=false and correct sqrt.
-
-__device__ __forceinline__ float rt_acos_r(float z) {
-    float p = z * (1.6666586697e-01f + z * (-4.2743422091e-02f + z * -8.6563630030e-03f));
-    float q = 1.0f + z * -7.0662963390e-01f;
-    return p / q;
-}
-
-__device__ float rt_acosf(float x) {
-    const float hi = 1.5707962513e+00f, lo = 7.5497894159e-08f;
-    const float tiny = __int_as_float(0x03800000);
-    unsigned hx = __float_as_uint(x), ix = hx & 0x7fffffffu;
-    if (ix >= 0x3f800000u) {
-        if (ix == 0x3f800000u) return (hx >> 31) ? 2.0f * hi + tiny : 0.0f;
-        return 0.0f / (x - x);
-    }
-    if (ix < 0x3f000000u) {
-        if (ix <= 0x32800000u) return hi + tiny;
-        return hi - (x - (lo - x * rt_acos_r(x * x)));
-    }
-    if (hx >> 31) {
-        float z = (1.0f + x) * 0.5f, s = sqrtf(z);
-        float w = rt_acos_r(z) * s - lo;
-        return 2.0f * (hi - (s + w));
-    }
-    float z = (1.0f - x) * 0.5f, s = sqrtf(z);
-    float df = __uint_as_float(__float_as_uint(s) & 0xfffff000u);
-    float c = (z - df * df) / (s + df);
-    return 2.0f * (df + (rt_acos_r(z) * s + c));
-}
+// The device twin of kernels/math/acos.rs (libm's FreeBSD e_acos.c): the same IEEE operations in
+// the same order, so bitwise the host under -fmad=false; single precision rounds it once.
 
 __device__ __forceinline__ double rt_acos_rd(double z) {
     double p = z * (1.66666666666666657415e-01 + z * (-3.25565818622400915405e-01 +
@@ -63,3 +34,5 @@ __device__ double rt_acos(double x) {
     double c = (z - df * df) / (s + df);
     return 2.0 * (df + (rt_acos_rd(z) * s + c));
 }
+
+__device__ float rt_acosf(float x) { return (float)rt_acos((double)x); }
