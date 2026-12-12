@@ -21,7 +21,8 @@ torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane", exc_type=ImportError)
 from _device_parity import bits, seed_specials  # noqa: E402
 
-CANON = {4: 0x7FC00000, 8: 0x7FF8000000000000}
+CANON = {2: 0x7E00, 4: 0x7FC00000, 8: 0x7FF8000000000000}
+FLOAT = {2: np.float16, 4: np.float32, 8: np.float64}
 GOLDEN = ("_golden_det", "_golden_draws", "_golden_draws2", "_golden_physics", "_golden_libm")
 PLANE = "tests.unit.data.plane"
 
@@ -93,6 +94,8 @@ def _arrays(v, path=""):
             yield from _arrays(x, f"{path}/{k}")
     elif isinstance(v, T.Image):
         yield from _arrays(v.data, path)
+    elif torch.is_tensor(v) and v.dtype == torch.bfloat16:
+        return
     elif torch.is_tensor(v) and (v.is_floating_point() or v.is_complex()):
         yield path, v
     elif isinstance(v, np.ndarray) and v.dtype.kind in "fc":
@@ -116,14 +119,14 @@ def _bad(v, moved=frozenset(), patterns=frozenset()) -> list[str]:
         if _digest(b) in INPUTS:
             continue
         if path in moved:
-            f = b.view(np.float32 if b.dtype.itemsize == 4 else np.float64)
+            f = b.view(FLOAT[b.dtype.itemsize])
             new = {int(x) for x in np.unique(b[np.isnan(f)])} - set(patterns)
             if new:
                 out.append(
                     f"{path}: a moved entry with computed NaN bytes {sorted(map(hex, new))[:3]}"
                 )
             continue
-        f = b.view(np.float32 if b.dtype.itemsize == 4 else np.float64)
+        f = b.view(FLOAT[b.dtype.itemsize])
         wrong = np.isnan(f) & (b != CANON[b.dtype.itemsize])
         if wrong.any():
             out.append(f"{path}: {int(wrong.sum())} NaN lanes, e.g. {hex(int(b[wrong][0]))}")
@@ -154,7 +157,7 @@ def _nan_patterns(v) -> set[int]:
     for _, a in _arrays(v):
         b = bits(a)
         if b.dtype.itemsize in CANON:
-            f = b.view(np.float32 if b.dtype.itemsize == 4 else np.float64)
+            f = b.view(FLOAT[b.dtype.itemsize])
             out.update(int(x) for x in np.unique(b[np.isnan(f)]))
     return out
 
@@ -166,7 +169,7 @@ def _not_moved(v, patterns: set[int]) -> list[str]:
         b = bits(a)
         if b.dtype.itemsize not in CANON:
             continue
-        f = b.view(np.float32 if b.dtype.itemsize == 4 else np.float64)
+        f = b.view(FLOAT[b.dtype.itemsize])
         new = {int(x) for x in np.unique(b[np.isnan(f)])} - patterns
         if new:
             out.append(f"{path}: computed NaN bytes {sorted(map(hex, new))[:3]}")
@@ -215,6 +218,54 @@ def test_project_stages_write_canonical_nans(seeded, name, make, entries) -> Non
     P = importlib.import_module(f"{PLANE}._digest_project")
     e = parity.kspace_entries(seed=1) if entries == "kspace" else getattr(P, entries)(seed=1)
     _run(name, make, parity.build(T, e))
+
+
+def _half(entries: dict) -> dict:
+    """``entries`` with every real float tensor held as float16."""
+    out = {}
+    for k, v in entries.items():
+        if isinstance(v, tuple) and torch.is_tensor(v[1]) and v[1].is_floating_point():
+            v = (v[0], v[1].to(torch.float16))
+        out[k] = v
+    return out
+
+
+def _half_bad(v, patterns: set[int]) -> list[str]:
+    """float16 paths holding a NaN byte that is neither canonical nor an input's (moved)."""
+    out = []
+    for path, a in _arrays(v):
+        b = bits(a)
+        if b.dtype.itemsize != 2:
+            continue
+        new = {int(x) for x in np.unique(b[np.isnan(b.view(np.float16))])}
+        new -= patterns | {CANON[2]}
+        if new:
+            out.append(f"{path}: float16 NaN bytes {sorted(map(hex, new))[:3]}")
+    return out
+
+
+def test_float16_outputs_write_the_canonical_half_nan(seeded) -> None:
+    """The project cases on float16 inputs: a computed float16 NaN is 0x7e00 (``f32::NAN``
+    rounded), a moved one keeps its input bytes. Stages that refuse a held precision are
+    skipped; at least one must write float16."""
+    parity = importlib.import_module(f"{PLANE}.project._parity")
+    P = importlib.import_module(f"{PLANE}._digest_project")
+    wrote, failures = [], []
+    for name, make, entries in _project_cases():
+        e = parity.kspace_entries(seed=1) if entries == "kspace" else getattr(P, entries)(seed=1)
+        subject = parity.build(T, _half(e))
+        patterns = _nan_patterns(subject)
+        try:
+            with T.draw_scope(name, pass_index=0, seed=13):
+                out = make()(subject)
+        except Exception:
+            continue
+        if any(bits(a).dtype.itemsize == 2 for _, a in _arrays(out)):
+            wrote.append(name)
+        failures += [f"{name}: {b}" for b in _half_bad(out, patterns)]
+    print(f"float16 outputs: {wrote}")
+    assert wrote, "no case wrote a float16 output: the half rule went unexercised"
+    assert not failures, "\n".join(failures)
 
 
 def test_golden_cases_write_canonical_nans(seeded) -> None:

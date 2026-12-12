@@ -35,6 +35,7 @@ pub mod marker;
 pub mod meta_task;
 pub mod noise_gate;
 pub mod operator;
+pub mod plan_cache;
 pub mod rep;
 pub mod rep_nex;
 pub mod rep_shift;
