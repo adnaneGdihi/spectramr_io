@@ -153,24 +153,33 @@ extern "C" __global__ void in_prep_mm(const float* mm, u32 nseg, float mul, floa
 }
 
 // out = steps(src) per segment from sv (sub, div, mul, add, mask bits 1/2/4/8, skip); a skipped
-// segment copies x instead.
-// grid (blocks over per, segments): the segment from blockIdx.y, no 64-bit division per element.
-extern "C" __global__ void in_steps(const float* src, const float* x, float* out, const float* sv,
-                                    u64 per, u64 total) {
-    u64 j = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    if (j >= per) return;
-    u64 i = (u64)blockIdx.y * per + j;
-    (void)total;
-    const float* v = sv + 6 * blockIdx.y;
-    // 2: a segment the host raises on (ZNormalization of a constant item) is written NaN.
-    if (v[5] != 0.0f) { out[i] = x[i]; return; }
-    unsigned m = (unsigned)v[4];
-    float y = src[i];
+// segment copies x instead. grid (blocks over per / 4, segments): each thread owns 4
+// consecutive lanes, through float4 when the segment and the three buffers are 16-byte aligned.
+__device__ __forceinline__ float in_step(float y, const float* v, unsigned m) {
     if (m & 1) y = __fsub_rn(y, v[0]);
     if (m & 2) y = __fdiv_rn(y, v[1]);
     if (m & 4) y = __fmul_rn(y, v[2]);
     if (m & 8) y = __fadd_rn(y, v[3]);
-    out[i] = rt_canon(y);
+    return rt_canon(y);
+}
+extern "C" __global__ void in_steps(const float* src, const float* x, float* out, const float* sv,
+                                    u64 per, u32 vec) {
+    u64 j = 4 * ((u64)blockIdx.x * blockDim.x + threadIdx.x);
+    if (j >= per) return;
+    u64 i = (u64)blockIdx.y * per + j;
+    const float* v = sv + 6 * blockIdx.y;
+    bool skip = v[5] != 0.0f;  // ZNormalization of a constant item, an empty mask: copy x
+    const float* from = skip ? x : src;
+    unsigned m = skip ? 0u : (unsigned)v[4];
+    if (vec) {
+        float4 a = *(const float4*)(from + i);
+        if (!skip) a = make_float4(in_step(a.x, v, m), in_step(a.y, v, m), in_step(a.z, v, m),
+                                   in_step(a.w, v, m));
+        *(float4*)(out + i) = a;
+        return;
+    }
+    u64 e = j + 4 < per ? j + 4 : per;
+    for (u64 k = j; k < e; ++k, ++i) out[i] = skip ? x[i] : in_step(src[i], v, m);
 }
 
 // numpy's percentile cut-offs (quantile.rs lerp_numpy) from the two order-statistic pairs and

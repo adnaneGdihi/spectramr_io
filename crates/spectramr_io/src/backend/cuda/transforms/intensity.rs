@@ -260,16 +260,23 @@ pub(super) fn seg_grid(n: usize, per: usize) -> Result<(u32, u32)> {
 
 pub(super) fn steps(dev: &Dev, (src, x, out): (u64, u64, u64), sv: u64, per: usize) -> Result<()> {
     let n = dev.elems();
+    // float4 lanes when every segment start and the three buffers are 16-byte aligned.
+    let vec = per.is_multiple_of(4) && [src, x, out].iter().all(|p| p.is_multiple_of(16));
+    let nseg = n / per.max(1);
+    let grid = u32::try_from(per.div_ceil(4 * super::BLOCK as usize))
+        .ok()
+        .filter(|_| nseg < 65536)
+        .map(|b| (b, nseg as u32))
+        .ok_or_else(|| Error::Unsupported(format!("{nseg} segments of {per} exceed one launch")))?;
     let mut a = [
         Arg::P(src),
         Arg::P(x),
         Arg::P(out),
         Arg::P(sv),
         Arg::L(per as u64),
-        Arg::L(n as u64),
+        Arg::U(vec.into()),
     ];
-    dev.c
-        .run("in_steps", seg_grid(n, per)?, super::BLOCK, &mut a)
+    dev.c.run("in_steps", grid, super::BLOCK, &mut a)
 }
 
 /// `ZNormalization` of each item, its statistics over the mask's voxels for a masked item.
