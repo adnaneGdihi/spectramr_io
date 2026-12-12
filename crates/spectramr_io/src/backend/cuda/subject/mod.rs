@@ -20,6 +20,8 @@ mod layout;
 mod noise_gate;
 #[cfg(feature = "parity")]
 mod piece;
+#[cfg(feature = "parity")]
+mod probe;
 mod rep;
 #[cfg_attr(not(feature = "parity"), allow(dead_code))]
 mod resample;
@@ -47,10 +49,12 @@ pub(crate) static MODULE: Module = Module {
         include_str!("layout.cu"),
         include_str!("../runtime/hypot.cu"),
         include_str!("../runtime/hypot64.cu"),
+        include_str!("../runtime/x86nan.cu"),
         include_str!("coil.cu"),
         include_str!("noise_gate.cu"),
         include_str!("kept.cu"),
-        include_str!("truncation.cu")
+        include_str!("truncation.cu"),
+        include_str!("probe.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -74,6 +78,8 @@ pub(crate) static MODULE: Module = Module {
         "cp_gather_x16",
         "fs_scale",
         "hf_d2h",
+        "hy_f32",
+        "hy_f64",
         "ck_mask_f4",
         "ck_mask_f8",
         "ck_mask_c8",
@@ -286,7 +292,7 @@ pub fn plan(call: &Call, ordinal: i32) -> Result<(Plan, usize)> {
 #[cfg(feature = "parity")]
 pub use piece::{apply_piece, plan_piece};
 #[cfg(feature = "parity")]
-pub use scale::half_d2h;
+pub use probe::{PROBES, probe};
 
 /// Run `call` on `ordinal`'s `stream` into the caller's buffers.
 pub fn apply(call: &Call, at: (i32, u64), bufs: &Buffers) -> Result<()> {

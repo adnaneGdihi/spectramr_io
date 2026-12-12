@@ -277,24 +277,35 @@ fn unpieced(call: &Call) -> crate::core::error::Error {
     ))
 }
 
-/// `d2h_torch` of `n` float64 at `x` into float16 bits at `out` on `stream` (parity builds).
+/// Device probe `name` (`subject::probe::PROBES`) over `n` values of the tensor `x` into the
+/// tensor `out`, each held to the probe's bytes (parity builds).
 #[cfg(feature = "parity")]
 #[pyfunction]
-fn gpu_half_d2h(
+fn gpu_probe(
     py: Python<'_>,
+    name: &str,
     device: i32,
     stream: u64,
-    x: u64,
-    out: u64,
+    x: &Bound<'_, PyAny>,
+    out: &Bound<'_, PyAny>,
     n: usize,
 ) -> PyResult<()> {
-    py.detach(|| cuda::half_d2h((device, stream), (x, out), n))
+    let (_, i, o) = cuda::PROBES
+        .iter()
+        .find(|(k, _, _)| *k == name)
+        .copied()
+        .ok_or_else(|| {
+            pyo3::exceptions::PyValueError::new_err(format!("no device probe {name:?}"))
+        })?;
+    let x = super::cuda_arg::at_least(buf(x, "x", device, None)?, i * n, "x")?;
+    let out = super::cuda_arg::at_least(buf(out, "out", device, None)?, o * n, "out")?;
+    py.detach(|| cuda::probe(name, (device, stream), (x, out), n))
         .map_err(err)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "parity")]
-    m.add_function(wrap_pyfunction!(gpu_half_d2h, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_probe, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stage_ops, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stage_message, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stage_reason, m)?)?;
