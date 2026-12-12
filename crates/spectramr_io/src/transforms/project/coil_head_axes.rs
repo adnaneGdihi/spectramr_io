@@ -198,18 +198,6 @@ pub fn apply(
     }
 }
 
-/// [`Array::canonical_nan`], plus half outputs: a held F16 NaN is the canonical f32 NaN cast, 0x7e00.
-pub(super) fn canon_held(out: &mut Array<'static>) {
-    if out.dtype() == super::super::super::core::dtype::DType::F16 {
-        if let Ok(v) = out.view_mut::<crate::core::half::F16>() {
-            v.iter_mut()
-                .filter(|h| h.0 & 0x7fff > 0x7c00)
-                .for_each(|h| h.0 = 0x7e00);
-        }
-    }
-    out.canonical_nan();
-}
-
 /// Whether `mode` computes its output lanes (an RSS, a magnitude, an FFT) rather than moving them.
 pub(super) fn computes(mode: super::coil_head::HeadMode) -> bool {
     use super::coil_head::HeadMode as M;

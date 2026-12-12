@@ -118,7 +118,7 @@ pub fn apply(
             _ => scaled::<f64>(a, image, &mine, plan)?,
         };
         let mut out = out;
-        super::coil_head_axes::canon_held(&mut out);
+        out.canonical_nan();
         put(s, key, out)?;
     }
     Ok(())

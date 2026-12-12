@@ -303,7 +303,7 @@ impl Stage for CoilHead {
             };
             // Computed lanes write the canonical NaN (kernels/math/canon.rs); moved lanes keep theirs.
             if layout.is_some() || super::coil_head_axes::computes(self.mode) {
-                super::coil_head_axes::canon_held(&mut out);
+                out.canonical_nan();
             }
             for k in &keys[1..] {
                 put(s, k, out.clone())?;
