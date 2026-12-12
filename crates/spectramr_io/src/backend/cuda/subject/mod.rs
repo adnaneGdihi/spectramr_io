@@ -173,7 +173,7 @@ pub(crate) static MODULE: Module = Module {
     ],
 };
 
-const BLOCK: u32 = 256;
+use crate::backend::cuda::runtime::common::BLOCK;
 
 /// The caller's device buffers, in the plan's `reads` / `outputs` order.
 pub struct Buffers<'a> {
@@ -363,11 +363,4 @@ impl Dev {
     }
 }
 
-/// `bytes` rounded up to the 256-byte alignment of a workspace region.
-pub(super) fn aligned(bytes: usize) -> usize {
-    bytes.div_ceil(256) * 256
-}
-
-pub(super) fn u(v: usize) -> Arg {
-    Arg::U(v as u32)
-}
+pub(super) use crate::backend::cuda::runtime::common::{aligned, u};

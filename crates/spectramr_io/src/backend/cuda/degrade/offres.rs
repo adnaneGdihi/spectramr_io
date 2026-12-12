@@ -13,6 +13,7 @@ use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::degrade::{Dev, Outcome};
 use crate::backend::cuda::nufft;
 use crate::backend::cuda::nufft::ops::{Layout as PlanLayout, Planned, build_plan};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::{Error, Result};
@@ -138,10 +139,6 @@ pub(super) fn extra(call: &Call, opts: &[(String, Meta)], l: &Launch, ws: &WsCtx
         .ok()
         .flatten()
         .map_or(0, |s| s.bytes))
-}
-
-fn u(v: usize) -> Arg {
-    Arg::U(v as u32)
 }
 
 pub(super) fn run(

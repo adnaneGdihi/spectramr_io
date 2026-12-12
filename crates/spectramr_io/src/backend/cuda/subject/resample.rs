@@ -9,6 +9,7 @@
 
 use super::crop_pad::gather;
 use super::{Buffers, Dev, SizeCtx, aligned};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::backend::cuda::transforms::{bs_prefilter, lanec, rs_pass};
 use crate::core::error::{Error, Result};
@@ -168,7 +169,7 @@ fn smooth(
             Arg::P(dst),
             Arg::P(acc),
             Arg::P(f + 160 * k as u64),
-            Arg::U(c as u32),
+            u(c),
             Arg::L(vox as u64),
             Arg::L(n as u64),
             Arg::L(st as u64),

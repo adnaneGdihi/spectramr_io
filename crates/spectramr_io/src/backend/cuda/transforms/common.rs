@@ -1,7 +1,6 @@
 //! What every device op reads its items with: the stage's own `Spec` and build, the table
 //! alignment, the stage-level flags the items must share and the `u32` kernel argument.
 
-use crate::backend::cuda::runtime::rt::Arg;
 use crate::backend::cuda::transforms::Call;
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
@@ -21,9 +20,7 @@ pub(super) fn build_opts<S: StageSpec>(o: Vec<(String, Meta)>) -> Result<S> {
 /// One item's stage options.
 pub(super) type Opts = Vec<(String, Meta)>;
 
-pub(super) fn aligned(b: usize) -> usize {
-    b.div_ceil(256) * 256
-}
+pub(super) use crate::backend::cuda::runtime::common::aligned;
 
 /// One flag per item that every item agrees on (a stage-level option).
 pub(super) fn same<T: PartialEq + Copy + std::fmt::Debug>(v: &[T], what: &str) -> Result<T> {
@@ -35,6 +32,4 @@ pub(super) fn same<T: PartialEq + Copy + std::fmt::Debug>(v: &[T], what: &str) -
     }
 }
 
-pub(super) fn u(v: usize) -> Arg {
-    Arg::U(v as u32)
-}
+pub(super) use crate::backend::cuda::runtime::common::u;

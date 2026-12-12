@@ -67,7 +67,7 @@ pub(crate) static MODULE: Module = Module {
 };
 
 pub(super) const RBLK: usize = 256;
-pub(super) const BLOCK: u32 = 256;
+pub(super) use crate::backend::cuda::runtime::common::BLOCK;
 
 /// One call: the stage, the batch shape, each item's options and the items' stream keys.
 pub struct Call<'a> {

@@ -85,7 +85,7 @@ pub struct WsCtx<'a> {
 
 /// Partial sums per sample of `st_sumsq` (its `RBLK`).
 pub(super) const RBLK: usize = 256;
-pub(super) const BLOCK: u32 = 256;
+pub(super) use crate::backend::cuda::runtime::common::BLOCK;
 
 /// Where a device op left its answer.
 #[derive(Clone, Copy, PartialEq, Eq)]

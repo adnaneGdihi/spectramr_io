@@ -7,13 +7,14 @@
 //! byte `params[5]`, the moved affines copied over the outputs after the gathered keys.
 
 use super::{Buffers, Dev, SizeCtx, aligned};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
 use crate::transforms::device::crop_pad::stat_tag;
 use crate::transforms::device::{Call, Plan, batch, image5, input};
 
-const BLOCK: u32 = 256;
+use crate::backend::cuda::runtime::common::BLOCK;
 
 /// A `CentredFit` array's shape as `[B, C, X, Y, Z]`, its axes after the batch left-padded
 /// with 1s (an image key of `Crop`/`Pad` takes `image5`'s `Z = 1` instead).
@@ -105,7 +106,6 @@ pub(super) fn gather(
             b * rc
         )));
     };
-    let u = |v: usize| Arg::U(v as u32);
     let mut a = [
         Arg::P(src),
         Arg::P(dst),
@@ -146,7 +146,7 @@ fn extreme(
     fill: u64,
 ) -> Result<()> {
     let tag = stat_tag(dt).ok_or_else(|| Error::Unsupported(format!("{dt:?} statistic fill")))?;
-    let mut a = [Arg::P(st), Arg::U(b as u32), Arg::U(stat)];
+    let mut a = [Arg::P(st), u(b), Arg::U(stat)];
     dev.run("cp_xinit", b, &mut a)?;
     let blocks = per.div_ceil(BLOCK as usize).clamp(1, 128) as u32;
     let mut a = [Arg::P(x), Arg::L(per as u64), Arg::P(st), Arg::U(stat)];
@@ -159,7 +159,7 @@ fn extreme(
         Arg::P(x),
         Arg::L(per as u64),
         Arg::P(st),
-        Arg::U(b as u32),
+        u(b),
         Arg::P(fill),
     ];
     dev.run(&format!("cp_xf_{tag}"), b, &mut a)
