@@ -199,7 +199,7 @@ impl Stage for ResolutionDegradation {
                     size.0, size.1
                 )));
             }
-            let out = match x.dtype() {
+            let mut out = match x.dtype() {
                 DType::F32 | DType::C64 => lowpassed::<f32>(x, size, ctx.threads)?,
                 DType::F64 | DType::C128 => lowpassed::<f64>(x, size, ctx.threads)?,
                 d => {
@@ -211,6 +211,7 @@ impl Stage for ResolutionDegradation {
                     )));
                 }
             };
+            out.canonical_nan(); // the FFT round trip writes x86's default NaN for inf - inf
             put(s, key, out)?;
         }
         let thickness = match ti {
