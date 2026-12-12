@@ -8,7 +8,7 @@
 // (a, b) draws [0, n) and [n, 2n) of the item's float64 normal stream, rounded to float32.
 __device__ __forceinline__ float rician(float x, double a, double b, float s) {
     float u = __fadd_rn(x, __fmul_rn((float)a, s)), v = __fmul_rn((float)b, s);
-    return __fsqrt_rn(__fadd_rn(__fmul_rn(u, u), __fmul_rn(v, v)));
+    return sqrt_sum_sq(u, v);
 }
 
 // One thread per voxel pair (2t, 2t + 1) of an item of n voxels: the real parts share block t.

@@ -256,7 +256,24 @@ fn unpieced(call: &Call) -> crate::core::error::Error {
     ))
 }
 
+/// `d2h_torch` of `n` float64 at `x` into float16 bits at `out` on `stream` (parity builds).
+#[cfg(feature = "parity")]
+#[pyfunction]
+fn gpu_half_d2h(
+    py: Python<'_>,
+    device: i32,
+    stream: u64,
+    x: u64,
+    out: u64,
+    n: usize,
+) -> PyResult<()> {
+    py.detach(|| cuda::half_d2h((device, stream), (x, out), n))
+        .map_err(err)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    #[cfg(feature = "parity")]
+    m.add_function(wrap_pyfunction!(gpu_half_d2h, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stage_ops, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stage_message, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stage_reason, m)?)?;

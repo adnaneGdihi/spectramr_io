@@ -44,16 +44,12 @@ extern "C" __global__ void cs_pad(const float2* x, unsigned h, unsigned w, unsig
     unsigned si = i < h ? i : h - 1, sj = j < w ? j : w - 1;
     X[cs_at(p, i, j, hp, wp)] = x[(p * h + si) * w + sj];
 }
-__device__ float2 cs_mul_real(float2 z, float m) {
-    return make_float2(__fsub_rn(__fmul_rn(z.x, m), __fmul_rn(z.y, 0.f)),
-                       __fadd_rn(__fmul_rn(z.x, 0.f), __fmul_rn(z.y, m)));
-}
 // y = k mask (stored and kept as the measurement); munc is the mask in FFT order.
 extern "C" __global__ void cs_mask(float2* X, float2* Y, const float* munc, unsigned hp,
                                    unsigned long long total) {
     unsigned long long t = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;
     if (t >= total) return;
-    float2 v = cs_mul_real(X[t], munc[t % hp]);
+    float2 v = mul_real(X[t], munc[t % hp]);
     Y[t] = v;
     X[t] = v;
 }
@@ -73,7 +69,7 @@ extern "C" __global__ void cs_dc(float2* X, const float2* Y, const float* munc, 
 
 #define CS_S 0.70710677f
 __device__ __forceinline__ float2 cs_pair(float2 a, float2 b, float sb) {
-    float2 p = cs_mul_real(a, CS_S), q = cs_mul_real(b, sb);
+    float2 p = mul_real(a, CS_S), q = mul_real(b, sb);
     return make_float2(__fadd_rn(p.x, __fsub_rn(q.x, __fmul_rn(q.y, 0.f))),
                        __fadd_rn(p.y, __fadd_rn(__fmul_rn(q.x, 0.f), q.y)));
 }
@@ -132,7 +128,7 @@ __device__ __forceinline__ void cs_tile_body(float2* X, const float* lam, unsign
         float2 v = z[e];
         float mag = hypot_cr(v.x, v.y);
         float f = mag > thr ? __fsub_rn(1.f, __fdiv_rn(thr, mag)) : 0.f;
-        z[e] = cs_mul_real(v, f);
+        z[e] = mul_real(v, f);
     }
 #pragma unroll
     for (int l = L - 1; l >= 0; --l) {
