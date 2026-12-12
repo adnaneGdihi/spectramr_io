@@ -241,19 +241,16 @@ def ulps(d, w):
 ATOL = {"PhysicsSynchronization": 2e-6, "MetaTaskUndersample": 2e-6,
         "HomomorphicBiasFieldDecomposition": 2e-6, "HomomorphicBiasFieldCorrection": 2e-6,
         "OperatorConsistentAugmentation": 2e-6}
-# A special lane through an FFT spreads over its whole line, and which outputs become NaN rather
-# than +-Inf (inf * an exact-zero twiddle) is the FFT algorithm's, so only the finite mask is held.
-FFT_SPECIALS = {"PhysicsSynchronization"}
+# Stages whose outputs pass through a library FFT: compared under `assert_close(fft_specials=True)`.
+THROUGH_FFT = {"PhysicsSynchronization", "MetaTaskUndersample", "OperatorConsistentAugmentation"}
 
 
-def close(d, w, rel, nan_kind=True):
+def close(d, w, rel):
     d, w = d.cpu(), w.cpu()
     if d.is_complex():
         d, w = torch.view_as_real(d), torch.view_as_real(w)
     fin = torch.isfinite(w)
-    if not torch.equal(fin, torch.isfinite(d)):
-        return False
-    if nan_kind and not torch.equal(torch.isnan(w), torch.isnan(d)):
+    if not torch.equal(fin, torch.isfinite(d)) or not torch.equal(torch.isnan(w), torch.isnan(d)):
         return False
     if not fin.any():
         return True

@@ -63,12 +63,21 @@ def assert_nan_bytes(got, want, what: str = "") -> None:
         assert np.array_equal(f(g), f(w)), f"{what}: infinities differ"
 
 
-def assert_close(got, want, rtol: float, what: str = "") -> None:
+def assert_close(got, want, rtol: float, what: str = "", fft_specials: bool = False) -> None:
     """A tolerant comparison: NaN positions and bytes and infinities exact, finite values within
-    ``rtol`` of the finite reference's peak (each part of a complex value)."""
-    assert_nan_bytes(got, want, what)
+    ``rtol`` of the finite reference's peak (each part of a complex value).
+
+    ``fft_specials`` is the contract for an output that went through a library FFT: the finite
+    mask is equal, finite lanes are within ``rtol`` and non-finite lanes are non-finite, but NaN
+    against +-Inf at a lane is not held. A special input spreads over its whole line, and which
+    outputs become NaN (inf times an exact-zero twiddle, inf - inf) depends on the FFT's
+    factorisation, which cuFFT and the host FFT do not share."""
     g, w = _np(got), _np(want)
     fin = np.isfinite(w)
+    if fft_specials:
+        assert np.array_equal(np.isfinite(g), fin), f"{what}: finite positions differ"
+    else:
+        assert_nan_bytes(got, want, what)
     if fin.any():
         scale = max(float(np.abs(w[fin]).max()), 1e-30)
         err = float(np.abs(g[fin].astype(np.float64) - w[fin]).max())

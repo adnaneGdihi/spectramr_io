@@ -18,6 +18,7 @@ nat = pytest.importorskip("spectramr_io")
 from spectramr_io import gpu  # noqa: E402
 
 import _heads_cases as H  # noqa: E402
+from _device_parity import assert_close  # noqa: E402
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
@@ -226,7 +227,7 @@ def test_the_device_batch_is_the_host_collated_batch(name) -> None:
         elif torch.is_tensor(w) and name in H.TOLERANCE:
             assert H.ulps(d, w) <= H.TOLERANCE[name], (key, H.ulps(d, w))
         elif torch.is_tensor(w) and name in H.ATOL and (w.is_floating_point() or w.is_complex()):
-            assert H.close(d, w, H.ATOL[name], nan_kind=name not in H.FFT_SPECIALS), key
+            assert_close(d, w, H.ATOL[name], key, fft_specials=name in H.THROUGH_FFT)
 
 
 def _to_device(v):
