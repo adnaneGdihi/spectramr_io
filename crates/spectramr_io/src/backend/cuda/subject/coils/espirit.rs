@@ -16,6 +16,8 @@ const LEAF: usize = 2048;
 const CALIB_THREADS: u32 = 512;
 /// `EC_LU_CHUNK` in espirit.cu: factorisations held at once, six float64 vectors each.
 const LU_CHUNK: usize = 64;
+/// `EC_TD_THREADS` in espirit_td.cu.
+const TD_THREADS: u32 = 256;
 /// Per-mat clock64 words of the `ec-profile` build (espirit.cu `EC_MARK`).
 #[cfg(feature = "ec-profile")]
 const PROF: usize = 8;
@@ -62,8 +64,8 @@ fn dims(p: &Plan, call: &Call) -> Result<G> {
 }
 
 /// Byte sizes: leaves, gram, scratch (complex), scratch (real), r, rows, table, keep, pixel
-/// complex, pixel real.
-fn sizes(g: &G, table: usize) -> [usize; 10] {
+/// complex, pixel real, reduction scalars.
+fn sizes(g: &G, table: usize) -> [usize; 11] {
     let (m, u) = (g.mats, g.u);
     let nn = u * u;
     let cc = g.c * g.c;
@@ -78,6 +80,7 @@ fn sizes(g: &G, table: usize) -> [usize; 10] {
         aligned(m * 4),
         aligned(g.nt * (4 * cc + 3 * g.c) * 16),
         aligned(g.nt * 10 * g.c * 8),
+        aligned(m * 8 * 8),
     ]
 }
 
@@ -96,13 +99,13 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
     let g = dims(p, call)?;
     let b = g.mats / g.d;
     let sz = sizes(&g, p.tables.len());
-    let mut at = [0u64; 10];
+    let mut at = [0u64; 11];
     let mut off = 0;
     for (i, s) in sz.iter().enumerate() {
         at[i] = dev.at(off);
         off += s;
     }
-    let [leaves, gram, zs, rs, r, rows, table, keep, pz, pr] = at;
+    let [leaves, gram, zs, rs, r, rows, table, keep, pz, pr, sh] = at;
     co.l.upload(table, &p.tables)?;
     let (kind, wide) = (p.params[5] as u32, p.params[11] == 1.0);
     let (r0, c0) = (p.params[6] as u32, p.params[8] as u32);
@@ -135,26 +138,32 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
     ];
     co.run("cc_gram", g.mats * pairs, BLOCK, &mut a)?;
     co.l.zero(bufs.status, 4 * b)?;
+    co.l.zero(keep, 4 * g.mats)?;
     let rel = 0.02f64 * 0.02f64;
+    reduce(&co, &g, [gram, zs, rs, sh, keep, bufs.status])?;
     #[cfg(feature = "ec-profile")]
     let prof = rs + (g.mats * (g.u * g.u + (10 + 6 * LU_CHUNK) * g.u) * 8) as u64;
     #[cfg(feature = "ec-profile")]
     co.l.zero(prof, g.mats * PROF * 8)?;
     let mut a = [
-        Arg::P(gram),
-        Arg::P(r),
         Arg::P(zs),
         Arg::P(rs),
         u(g.c),
         u(g.k),
         Arg::D(rel),
-        u(g.d),
-        Arg::P(bufs.status),
         Arg::P(keep),
         #[cfg(feature = "ec-profile")]
         Arg::P(prof),
     ];
     co.l.run("ec_calib", (g.mats as u32, 1), CALIB_THREADS, &mut a)?;
+    let (mats, uu) = (Arg::L(g.mats as u64), u(g.u));
+    let mut a = [Arg::P(zs), Arg::P(rs), Arg::P(keep), uu, mats];
+    co.run("ec_back", g.mats * g.u * 32, BLOCK, &mut a)?;
+    let mut a = [Arg::P(gram), Arg::P(zs), Arg::P(keep), uu, mats];
+    co.run("ec_proj", g.mats * g.u * g.u, BLOCK, &mut a)?;
+    let total = g.span * g.span * g.c * g.c;
+    let mut a = [Arg::P(gram), Arg::P(r), Arg::P(keep), u(g.c), u(g.k), mats];
+    co.run("ec_corr", g.mats * total, BLOCK, &mut a)?;
     #[cfg(feature = "ec-profile")]
     report(&co, prof, g.mats, g.c)?;
     let s2 = g.span * g.c * g.c;
@@ -223,19 +232,51 @@ fn report(co: &Coils, prof: u64, mats: usize, c: usize) -> Result<()> {
         sum.iter_mut().zip(m).for_each(|(s, v)| *s += v);
     }
     let total: u64 = sum.iter().sum::<u64>().max(1);
-    let names = [
-        "tridiag+bisect",
-        "lu",
-        "solve",
-        "cgs",
-        "scale",
-        "back+proj+corr",
-    ];
+    let names = ["bisect", "lu", "solve", "cgs", "scale", "tail"];
     let parts: Vec<String> = names
         .iter()
         .zip(sum)
         .map(|(n, v)| format!("{n} {v} ({:.1}%)", 100.0 * v as f64 / total as f64))
         .collect();
     eprintln!("ec-profile C={c} mats={mats}: {}", parts.join(", "));
+    Ok(())
+}
+
+/// The Householder reduction of every mat's Gram (espirit_td.cu): the load, then per step k the
+/// reflector (a block per mat), the row products (a thread per row), `up` (a thread per mat) and
+/// the rank-2 update (a thread per element), all on the stream with no host sync.
+/// `p`: `[gram, scratch, real scratch, scalars, keep, status]`.
+fn reduce(co: &Coils, g: &G, p: [u64; 6]) -> Result<()> {
+    let [gram, zs, rs, sh, keep, status] = p;
+    let mats = Arg::L(g.mats as u64);
+    let mut a = [
+        Arg::P(gram),
+        Arg::P(zs),
+        u(g.u),
+        mats,
+        u(g.d),
+        Arg::P(status),
+        Arg::P(keep),
+    ];
+    co.run("ec_td_load", g.mats * g.u * g.u, BLOCK, &mut a)?;
+    for k in 0..g.u.saturating_sub(2) {
+        let (m, kk) = (g.u - k - 1, Arg::U(k as u32));
+        let mut a = [Arg::P(zs), Arg::P(rs), Arg::P(sh), Arg::P(keep), u(g.u), kk];
+        co.l.run("ec_td_house", (g.mats as u32, 1), TD_THREADS, &mut a)?;
+        let mut a = [Arg::P(zs), Arg::P(sh), Arg::P(keep), u(g.u), kk, mats];
+        co.run("ec_td_matvec", g.mats * m, BLOCK, &mut a)?;
+        let mut a = [Arg::P(zs), Arg::P(sh), Arg::P(keep), u(g.u), kk, mats];
+        co.run("ec_td_up", g.mats, BLOCK, &mut a)?;
+        let mut a = [
+            Arg::P(zs),
+            Arg::P(rs),
+            Arg::P(sh),
+            Arg::P(keep),
+            u(g.u),
+            kk,
+            mats,
+        ];
+        co.run("ec_td_update", g.mats * (m * m + 2 * m), BLOCK, &mut a)?;
+    }
     Ok(())
 }

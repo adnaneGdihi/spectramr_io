@@ -36,107 +36,24 @@ extern "C" __global__ void ec_leaf(const void* x, unsigned kind, unsigned b, uns
                                                             (im[0] + im[1]) + (im[2] + im[3]));
 }
 
-// The block-parallel Householder reduction of eg_tridiag (reflectors recorded): the scalar
-// reductions on thread 0 in the host's order, every vector and matrix element on its own thread.
-__device__ void ec_tridiag(const Eg& g, double* sh) {
-    int n = g.n, tid = threadIdx.x, nt = blockDim.x;
-    for (int k = 0; k + 2 < n; ++k) {
-        int m = n - k - 1;
-        if (tid == 0) {
-            double scale = 0.0;
-            for (int i = k + 1; i < n; ++i) scale = fmax(scale, cabs64(g.b[i * n + k]));
-            sh[0] = scale;
-            if (scale != 0.0) {
-                double r2 = 0.0;
-                for (int t = 0; t < m; ++t) {
-                    g.u[t] = g.b[(k + 1 + t) * n + k];
-                    r2 += cnorm(cdivr(g.u[t], scale));
-                }
-                double r = scale * __dsqrt_rn(r2);
-                double2 alpha = g.u[0];
-                double aa = cabs64(alpha);
-                double2 phi = aa > 0.0 ? cdivr(alpha, aa) : cone();
-                g.u[0] = cadd(alpha, cs(phi, r));
-                sh[1] = 1.0 / (r * (r + aa));
-                sh[2] = r;
-                sh[3] = phi.x;
-                sh[4] = phi.y;
-            } else {
-                g.hb[k] = 0.0;
-            }
-        }
-        __syncthreads();
-        if (sh[0] == 0.0) { __syncthreads(); continue; }
-        double beta = sh[1];
-        for (int i = tid; i < m; i += nt) {
-            double2 acc = cz();
-            const double2* row = g.b + (k + 1 + i) * n + k + 1;
-            for (int j = 0; j < m; ++j) acc = cadd(acc, cmul(row[j], g.u[j]));
-            g.p[i] = sc(beta, acc);
-        }
-        __syncthreads();
-        if (tid == 0) {
-            double up = LA_NZ;
-            for (int i = 0; i < m; ++i) up += cmul(cconj(g.u[i]), g.p[i]).x;
-            sh[5] = 0.5 * beta * up;
-        }
-        __syncthreads();
-        double h = sh[5];
-        for (int i = tid; i < m; i += nt) g.p[i] = csub(g.p[i], sc(h, g.u[i]));
-        __syncthreads();
-        for (int e = tid; e < m * m; e += nt) {
-            int i = e / m, j = e % m;
-            double2* x = &g.b[(k + 1 + i) * n + k + 1 + j];
-            *x = csub(*x, cadd(cmul(g.u[i], cconj(g.p[j])), cmul(g.p[i], cconj(g.u[j]))));
-        }
-        for (int t = tid; t < m; t += nt) g.hv[k * n + t] = g.u[t];
-        __syncthreads();
-        if (tid == 0) {
-            double2 nr = cs(cneg(make_double2(sh[3], sh[4])), sh[2]);
-            g.b[(k + 1) * n + k] = nr;
-            g.b[k * n + k + 1] = cconj(nr);
-            g.hb[k] = beta;
-        }
-        for (int i = k + 2 + tid; i < n; i += nt) { g.b[i * n + k] = cz(); g.b[k * n + i] = cz(); }
-        __syncthreads();
-    }
-}
-
-// One block per mat: top_subspace of the Gram g (n = u), the projector written over g, and the
-// correlation r (span^2 C^2). Scratch per mat: 3 n^2 complex, n^2 + (10 + 6 EC_LU_CHUNK) n doubles.
-extern "C" __global__ void __launch_bounds__(EC_CALIB_THREADS) ec_calib(double2* g, double2* r, double2* scratch, double* rs,
-                                    unsigned c, unsigned k, double rel, unsigned D, int* status,
+// One block per mat, after the grid-wide reduction (espirit_td.cu): the eigenvalues kept by
+// bisection and their tridiagonal eigenvectors by inverse iteration into z (rows of rs), the
+// count into keep_out. The back-transform, projector and correlation follow (espirit_back.cu).
+// Scratch per mat: 3 n^2 + 2 n complex, n^2 + (10 + 6 EC_LU_CHUNK) n doubles.
+extern "C" __global__ void __launch_bounds__(EC_CALIB_THREADS) ec_calib(double2* scratch, double* rs,
+                                    unsigned c, unsigned k, double rel,
                                     int* keep_out EC_PROF_ARG) {
-    __shared__ double sh[8];
     EC_START(ec_prof);
     __shared__ int flag[2];
-    unsigned u = k * k * c, span = 2 * k - 1;
+    unsigned u = k * k * c;
     u64 ms = blockIdx.x, nn = (u64)u * u;
     int n = (int)u, tid = threadIdx.x, nt = blockDim.x;
-    double2 *gm = g + ms * nn, *s = scratch + ms * (3 * nn + 2 * u);
+    if (keep_out[ms] < 0) return;
+    double2* s = scratch + ms * (3 * nn + 2 * u);
     double* f = rs + ms * (nn + (10 + 6 * EC_LU_CHUNK) * (u64)u);
     Eg eg = {s, s + 3 * nn, s + 3 * nn + u, s + nn, f + nn, f + nn + u, 1, n};
-    double2* vecs = s + 2 * nn;
     double *zs = f, *d = f + nn + 2 * u, *lams = d + u;
     EgTop t = {d, d + 2 * u, d + 3 * u, d + 4 * u, d + 5 * u, d + 6 * u, 0};
-    if (tid == 0) flag[0] = 0;
-    __syncthreads();
-    for (u64 e = tid; e < nn; e += nt) {
-        int i = (int)(e / u), j = (int)(e % u);
-        if (j > i) continue;
-        double2 x = gm[e];
-        if (!cfinite(x)) { flag[0] = 1; continue; }
-        eg.b[i * n + j] = x;
-        eg.b[j * n + i] = cconj(x);
-    }
-    __syncthreads();
-    if (flag[0]) {
-        if (tid == 0) atomicMax(&status[ms / D], EG_NONFINITE);
-        return;
-    }
-    for (int i = tid; i < n; i += nt) eg.b[i * n + i].y = 0.0;
-    __syncthreads();
-    ec_tridiag(eg, sh);
     if (tid == 0) {
         double2 ph = cone();
         for (int q = 0; q < n; ++q) {
@@ -205,32 +122,6 @@ extern "C" __global__ void __launch_bounds__(EC_CALIB_THREADS) ec_calib(double2*
         }
     }
     if (tid == 0) keep_out[ms] = keep;
-    __syncthreads();
-    for (int j = tid; j < keep; j += nt) eg_back(eg, zs + (u64)j * n, vecs + (u64)j * n, 1);
-    __syncthreads();
-    for (u64 e = tid; e < nn; e += nt) {
-        int i = (int)(e / u), j = (int)(e % u);
-        double2 acc = cz();
-        for (int q = keep - 1; q >= 0; --q) acc = cadd(acc, cmul(vecs[q * n + i], cconj(vecs[q * n + j])));
-        gm[e] = acc;
-    }
-    __syncthreads();
-    double scale = 1.0 / (double)(k * k);
-    u64 cc = (u64)c * c, total = (u64)span * span * cc;
-    double2* rm = r + ms * total;
-    for (u64 e = tid; e < total; e += nt) {
-        unsigned dd = (unsigned)(e % c), ch = (unsigned)((e / c) % c);
-        u64 slot = e / cc;
-        int sy = (int)(slot / span), sx = (int)(slot % span);
-        double2 acc = cz();
-        for (unsigned a = 0; a < k * k; ++a) {
-            int by = sy - (int)(k - 1) + (int)(a / k), bx = sx - (int)(k - 1) + (int)(a % k);
-            if (by < 0 || by >= (int)k || bx < 0 || bx >= (int)k) continue;
-            unsigned bb = (unsigned)by * k + (unsigned)bx;
-            acc = cadd(acc, cs(gm[(u64)(a * c + ch) * u + bb * c + dd], scale));
-        }
-        rm[e] = acc;
-    }
 #ifdef EC_PROFILE
     __syncthreads();
     EC_MARK(5);
