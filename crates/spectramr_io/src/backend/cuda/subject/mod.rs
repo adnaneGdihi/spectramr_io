@@ -31,6 +31,8 @@ mod noise_gate;
 mod operator;
 #[cfg(feature = "parity")]
 mod piece;
+#[cfg(feature = "parity")]
+mod probe;
 mod rep;
 mod rep_estimate;
 mod rep_nex;
@@ -53,16 +55,19 @@ pub(crate) static MODULE: Module = Module {
     name: "subject.cu",
     source: concat!(
         include_str!("../runtime/rng.cu"),
-        include_str!("../runtime/fconst.cuh"),
         include_str!("../runtime/cplx.cuh"),
+        include_str!("../runtime/reduce.cuh"),
         include_str!("../runtime/half.cuh"),
         include_str!("acquired.cu"),
         include_str!("rep.cu"),
         include_str!("crop_pad.cu"),
         include_str!("scale.cu"),
         include_str!("layout.cu"),
+        include_str!("../runtime/fconst.cuh"),
         include_str!("../runtime/hypot.cu"),
         include_str!("../runtime/hypot64.cu"),
+        include_str!("../runtime/x86nan.cu"),
+        include_str!("../runtime/powpos_tab.cuh"),
         include_str!("../runtime/powpos.cu"),
         include_str!("coil.cu"),
         include_str!("noise_gate.cu"),
@@ -82,7 +87,8 @@ pub(crate) static MODULE: Module = Module {
         include_str!("graph.cu"),
         include_str!("../runtime/grid_tap.cu"),
         include_str!("joint.cu"),
-        include_str!("operator.cu")
+        include_str!("operator.cu"),
+        include_str!("probe.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -106,6 +112,8 @@ pub(crate) static MODULE: Module = Module {
         "cp_gather_x16",
         "fs_scale",
         "hf_d2h",
+        "hy_f32",
+        "hy_f64",
         "ck_mask_f4",
         "ck_mask_f8",
         "ck_mask_c8",
@@ -497,7 +505,7 @@ pub fn plan(call: &Call, ordinal: i32) -> Result<(Plan, usize)> {
 #[cfg(feature = "parity")]
 pub use piece::{apply_piece, plan_piece};
 #[cfg(feature = "parity")]
-pub use scale::half_d2h;
+pub use probe::{PROBES, probe};
 
 /// Run `call` on `ordinal`'s `stream` into the caller's buffers.
 pub fn apply(call: &Call, at: (i32, u64), bufs: &Buffers) -> Result<()> {

@@ -23,15 +23,3 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
     }
     Ok(())
 }
-
-/// `runtime/half.cuh`'s `d2h_torch` of `n` float64 at `x` into float16 bits at `out` (parity
-/// builds: the test against the host's `F16::from_f64`).
-#[cfg(feature = "parity")]
-pub fn half_d2h((ordinal, stream): (i32, u64), (x, out): (u64, u64), n: usize) -> Result<()> {
-    use crate::backend::cuda::runtime::common::BLOCK;
-    use crate::backend::cuda::runtime::rt::Launch;
-    let l = Launch::new(&super::MODULE, ordinal, stream)?;
-    let blocks = u32::try_from(n.div_ceil(BLOCK as usize)).unwrap_or(u32::MAX);
-    let mut a = [Arg::P(x), Arg::P(out), Arg::L(n as u64)];
-    l.run("hf_d2h", (blocks, 1), BLOCK, &mut a)
-}

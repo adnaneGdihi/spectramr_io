@@ -13,9 +13,3 @@ extern "C" __global__ void fs_scale(const unsigned char* x, void* out, double d,
     if (code == 2) ((unsigned short*)out)[i] = f2h(v);
     else ((float*)out)[i] = v;
 }
-
-// d2h_torch of n float64 values, for the test against the host's F16::from_f64.
-extern "C" __global__ void hf_d2h(const double* x, unsigned short* out, unsigned long long n) {
-    unsigned long long i = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < n) out[i] = d2h_torch(x[i]);
-}

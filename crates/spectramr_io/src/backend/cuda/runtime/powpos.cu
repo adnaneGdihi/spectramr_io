@@ -67,6 +67,45 @@ __device__ __forceinline__ float pow_pos(float m, double g) {
 __device__ __forceinline__ float exp_f32(float y) {
     if (isnan(y)) return y;
     if (y < -110.0f) return 0.0f;
-    if (y > 89.0f) return __int_as_float(0x7f800000);
+    if (y > 89.0f) return RT_INF_F;
     return __double2float_rn(pp_exp_f64((double)y));
+}
+
+// kernels/math/powpos.rs::pow_fast, operation for operation (tables: powpos_tab.cuh): A from a
+// 7-bit table log and a 6-bit table exp, accepted where its 29 dropped bits sit farther than
+// PF_ZIV_UNIT (1 + |g| + 2|y|) + 1 from a float32 midpoint and A is a normal float32; then A and
+// pow_pos round to the same float32. *ok is false where the caller must take pow_pos.
+#define PF_ZIV_UNIT 128.0
+__device__ __forceinline__ float pow_fast(float m, double g, bool* ok) {
+    unsigned long long bits = (unsigned long long)__double_as_longlong((double)m);
+    double e = (double)((long long)((bits >> 52) & 0x7ff) - 1023);
+    unsigned long long mant = bits & 0x000fffffffffffffULL;
+    int i = (int)(mant >> 45) & 127;
+    double r = __dsub_rn(__dmul_rn(pp_c(mant | 0x3ff0000000000000ULL), pp_c(__ldg(&PF_INV[i]))), 1.0);
+    double p = __dadd_rn(0.2, __dmul_rn(r, -1.0 / 6.0));
+    p = __dadd_rn(-0.25, __dmul_rn(r, p));
+    p = __dadd_rn(1.0 / 3.0, __dmul_rn(r, p));
+    p = __dadd_rn(-0.5, __dmul_rn(r, p));
+    p = __dadd_rn(1.0, __dmul_rn(r, p));
+    p = __dmul_rn(r, p);
+    double ln = __dadd_rn(__dmul_rn(e, pp_c(PP_LN2_HI)),
+                          __dadd_rn(pp_c(__ldg(&PF_LNC[i])), __dadd_rn(p, __dmul_rn(e, pp_c(PP_LN2_LO)))));
+    double y = __dmul_rn(g, ln);
+    double k = fmin(fmax(round(__dmul_rn(y, pp_c(0x40571547652b82feULL))), -65536.0), 65536.0);
+    double rr = __dsub_rn(__dsub_rn(y, __dmul_rn(k, pp_c(0x3f862e42fee00000ULL))),
+                          __dmul_rn(k, pp_c(0x3d8a39ef35793c76ULL)));
+    double q = __dadd_rn(1.0 / 24.0, __dmul_rn(rr, 1.0 / 120.0));
+    q = __dadd_rn(1.0 / 6.0, __dmul_rn(rr, q));
+    q = __dadd_rn(0.5, __dmul_rn(rr, q));
+    q = __dadd_rn(1.0, __dmul_rn(rr, q));
+    q = __dmul_rn(rr, q);
+    long long ki = (long long)k;
+    double t = pp_c(__ldg(&PF_EXP2[ki & 63]));
+    double a = __dmul_rn(__dadd_rn(t, __dmul_rn(t, q)),
+                         pp_c((((unsigned long long)((ki >> 6) + 1023)) & 0x7ff) << 52));
+    double low = (double)(__double_as_longlong(a) & ((1LL << 29) - 1));
+    double margin = __dadd_rn(__dmul_rn(PF_ZIV_UNIT, __dadd_rn(__dadd_rn(1.0, fabs(g)), __dmul_rn(2.0, fabs(y)))), 1.0);
+    bool normal = a >= 1.1754943508222875e-38 && a < 1.7014118346046923e38;
+    *ok = normal && fabs(__dsub_rn(low, 268435456.0)) > margin;
+    return __double2float_rn(a);
 }

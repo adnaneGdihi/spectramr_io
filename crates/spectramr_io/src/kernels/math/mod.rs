@@ -10,6 +10,7 @@
 //! allocates more than its stated peak (in each module doc).
 
 pub mod axis;
+pub mod canon;
 pub mod cat;
 pub mod cmag;
 pub(super) mod cmag_avx2;
@@ -30,6 +31,7 @@ pub mod permute;
 mod permute_blocks;
 pub mod phasor;
 pub mod powpos;
+mod powpos_tab;
 pub mod reduce;
 pub mod rician;
 pub mod sign;
@@ -57,6 +59,8 @@ mod tests_log1p64_cases;
 mod tests_permute;
 #[cfg(test)]
 mod tests_permute_blocks;
+#[cfg(test)]
+mod tests_powfast;
 #[cfg(test)]
 mod tests_powpos;
 #[cfg(test)]

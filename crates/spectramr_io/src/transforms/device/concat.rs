@@ -5,7 +5,7 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::stage::concat_role::ConcatRole;
 use super::heads::{Builder, shared_options};
-use super::{Call, TensorDesc, batch, build, input};
+use super::{Call, Plan, TensorDesc, batch, build, input};
 
 /// `ConcatRole`: each group's parts (an earlier group's `into` read as its own parts) placed on
 /// the channel axis of its output, widened to the widest float part as `sample::concat`.

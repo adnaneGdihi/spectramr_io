@@ -12,7 +12,10 @@ use crate::core::error::{Error, Result};
 
 pub(crate) static STATUS: Module = Module {
     name: "status.cu",
-    source: include_str!("status.cu"),
+    source: concat!(
+        include_str!("runtime/reduce.cuh"),
+        include_str!("status.cu")
+    ),
     kernels: &["st_fold"],
 };
 

@@ -17,6 +17,8 @@ from spectramr_io import gpu, gpu_stage  # noqa: E402
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
+from _device_parity import assert_bitwise, assert_close, assert_nan_bytes, seed_specials  # noqa: E402, F401
+
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
@@ -26,9 +28,10 @@ STATUS = {"ZNormalization"}  # checks its data, so it runs as a device stage wit
 COEF = [0.37 * float(np.sin(1.3 * i)) for i in range(20)]
 
 
-def _vol(shape, shift=0.0):
+def _vol(shape, shift=0.0, specials=True):
     g = torch.Generator().manual_seed(sum(shape))
-    return torch.rand(shape, generator=g, dtype=torch.float32) + 0.05 + shift
+    v = torch.rand(shape, generator=g, dtype=torch.float32) + 0.05 + shift
+    return seed_specials(v) if specials else v
 
 
 def _subject(v, sample):
@@ -170,16 +173,10 @@ def _run(name, args, shape, shift, plant=False):
 
 
 def _check(host, dev, tol):
-    for f in (np.isnan, np.isposinf, np.isneginf):
-        np.testing.assert_array_equal(f(dev), f(host))
-    fin = np.isfinite(host)
-    if not fin.any():
-        return
     if tol == 0.0:
-        np.testing.assert_array_equal(dev[fin].view(np.uint32), host[fin].view(np.uint32))
+        assert_bitwise(dev, host, "intensity")
     else:
-        err = float(np.abs(dev[fin] - host[fin]).max() / max(np.abs(host[fin]).max(), 1e-30))
-        assert err <= tol, err
+        assert_close(dev, host, tol, "intensity")
 
 
 @GPU
@@ -209,7 +206,7 @@ def test_non_finite_input_lands_where_the_host_puts_it(name, args, tol, shift) -
 @GPU
 @pytest.mark.parametrize("units", ["normalized", "physical"])
 def test_unit_range_is_numpys_float32_min_max(units) -> None:
-    v = _vol((2, 1, 30, 20, 5), -0.3)
+    v = _vol((2, 1, 30, 20, 5), -0.3, specials=False)  # against numpy's formula, not the host
     dev = gpu.transform("UnitRange", v.cuda(), {"keys": ["input"], "units": units}).cpu().numpy()
     x = v.numpy()
     if units == "physical":
@@ -237,7 +234,7 @@ def test_calls_never_sync_the_host_and_repeat_bitwise(name, args, tol, shift) ->
         again = _apply(name, x, items, out=torch.empty_like(x), **kw)
     finally:
         torch.cuda.set_sync_debug_mode("default")
-    assert torch.equal(first, again)
+    assert_bitwise(first, again, name)
 
 
 @GPU
@@ -254,9 +251,7 @@ def test_gamma_is_the_hosts_pow_row_on_its_boundary_lanes(gamma) -> None:
     host = np.stack([_host(stage, v[k], f"p{k}")[0] for k in range(2)])
     items = _items("Gamma", stage, [_host(stage, v[k], f"p{k}")[1] for k in range(2)])
     dev = gpu.transform("Gamma", v.cuda(), items).cpu().numpy()
-    np.testing.assert_array_equal(np.isnan(dev), np.isnan(host))
-    keep = ~np.isnan(host)
-    assert np.array_equal(dev[keep].view(np.int32), host[keep].view(np.int32))
+    assert_bitwise(dev, host, f"Gamma {gamma}")
 
 
 @GPU

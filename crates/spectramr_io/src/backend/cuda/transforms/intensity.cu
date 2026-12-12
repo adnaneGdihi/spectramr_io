@@ -28,7 +28,10 @@ __device__ __forceinline__ float in_pow(float x, double p) {
     // the lanes outside (zero, infinities, NaN, negatives, overflow), as the host keeps libm's.
     float g = __double2float_rn(p);
     double gd = (double)g;
-    if (x > 0.0f && x < __int_as_float(0x7f800000)) {
+    if (x > 0.0f && x < RT_INF_F) {
+        bool fast;
+        float v = pow_fast(x, gd, &fast);
+        if (fast) return v;
         double y = __dmul_rn(gd, pp_ln_f32(x));
         if (fabs(y) < 700.0) return __double2float_rn(pp_exp_f64(y));
     }
@@ -77,7 +80,7 @@ extern "C" __global__ void in_prep_z(const double* center, const double* ss, u64
                                      double eps, int* status, float* sv) {
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= nseg) return;
-    float sd = n > 1 ? (float)__dsqrt_rn(__ddiv_rn(ss[s], (double)(n - 1))) : __int_as_float(0x7fc00000);
+    float sd = n > 1 ? (float)__dsqrt_rn(__ddiv_rn(ss[s], (double)(n - 1))) : RT_NAN_F;
     bool skip = false;
     if (isfinite(eps)) sd = __fadd_rn(sd, (float)eps);
     else skip = sd == 0.0f;
@@ -132,7 +135,7 @@ extern "C" __global__ void in_cut(const float* s0, const float* s1, const float*
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= nseg) return;
     bool nan = isnan(mm[2 * s]);
-    double q = __longlong_as_double(0x7ff8000000000000ll);
+    double q = RT_NAN_D;
     cut[2 * s] = nan ? q : in_lerp_np(s0[2 * s], s0[2 * s + 1], t0);
     cut[2 * s + 1] = nan ? q : in_lerp_np(s1[2 * s], s1[2 * s + 1], t1);
 }
@@ -170,7 +173,7 @@ extern "C" __global__ void in_qscale(const float* st, const u32* nan, float w, f
     if (s >= nseg) return;
     float lo = st[2 * s], hi = st[2 * s + 1], d = __fsub_rn(hi, lo);
     float q = fabsf(w) < 0.5f ? __fmaf_rn(w, d, lo) : __fmaf_rn(__fsub_rn(w, 1.f), d, hi);
-    if (nan[s]) q = __int_as_float(0x7fc00000);
+    if (nan[s]) q = RT_NAN_F;
     scale[s] = !isnan(q) && q < floor ? floor : q;
 }
 

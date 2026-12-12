@@ -208,13 +208,8 @@ extern "C" __global__ void st_sumsq(const float2* y, double* part, u64 per, floa
         float2 v = scale2(p[i], s);
         a += (double)v.x * (double)v.x + (double)v.y * (double)v.y;
     }
-    acc[threadIdx.x] = a;
-    __syncthreads();
-    for (u32 k = blockDim.x / 2; k > 0; k >>= 1) {
-        if (threadIdx.x < k) acc[threadIdx.x] += acc[threadIdx.x + k];
-        __syncthreads();
-    }
-    if (threadIdx.x == 0) part[(u64)smp * RBLK + blk] = acc[0];
+    a = block_fold(a, acc, FoldAdd());
+    if (threadIdx.x == 0) part[(u64)smp * RBLK + blk] = a;
 }
 
 // sigma[s] = g max(f32(sqrt(sum / per)), lo) (NaN kept), from st_sumsq's partials.

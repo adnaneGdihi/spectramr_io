@@ -12,6 +12,8 @@ from spectramr_io import gpu  # noqa: E402
 torch = pytest.importorskip("torch")
 np = pytest.importorskip("numpy")
 T = pytest.importorskip("spectramr.data.plane")
+from _device_parity import assert_bitwise, assert_close, assert_nan_bytes, seed_specials  # noqa: E402, F401
+
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
@@ -21,7 +23,8 @@ B = 3
 
 
 def _affine(k):
-    a = np.diag([0.9, 1.1 + 0.25 * k, 2.0, 1.0])
+    """One spacing for every item (a device batch has one output shape), origins apart."""
+    a = np.diag([0.9, 1.35, 2.0, 1.0])
     a[:3, 3] = [k, 2.0, -1.0]
     return a
 
@@ -31,6 +34,8 @@ def _subjects(dtype, shape=(9, 7, 5), same=False):
     out = []
     for k in range(B):
         x = (torch.rand((1, *shape), generator=g) * 50 - 10).to(dtype)
+        if x.is_floating_point():
+            seed_specials(x)
         s = torch.randint(0, 5, (1, *shape), generator=g).to(dtype)
         ref = torch.rand((1, 4, 6, 3), generator=g)
         if same:
@@ -61,8 +66,9 @@ def _run(stage, dtype, shape=(9, 7, 5), name="Resample", same=False):
     for key in ("t1", "seg") if same else ("t1", "seg", "ref"):
         d, w = dev[key], want[key]
         assert d["type"] == w["type"], key
-        assert (tuple(d["data"].shape), d["data"].dtype) == (tuple(w["data"].shape), w["data"].dtype)
-        assert torch.equal(d["data"].cpu(), w["data"]), key
+        dd, wd = d["data"], w["data"]
+        assert (tuple(dd.shape), dd.dtype) == (tuple(wd.shape), wd.dtype), key
+        assert_bitwise(d["data"], w["data"], key)
         a = d["affine"].cpu().numpy() if torch.is_tensor(d["affine"]) else np.asarray(d["affine"])
         assert np.array_equal(a.view(np.int64), np.asarray(w["affine"]).view(np.int64)), key
     return len(shown[1])
@@ -129,7 +135,9 @@ def test_resize_is_the_hosts_and_its_fix_up_warns_as_the_host_does(dtype, interp
 def test_antialiased_resample_is_the_hosts(dtype, target) -> None:
     """ITK's recursive Gaussian per line in float64 stored as float32, then the float32 resample:
     bitwise, including an axis that does not shrink (sigma 1e-9)."""
-    _run(T.Resample(target, image_interpolation="linear", antialias=True), dtype)
+    # Without the shared 4x6x3 reference unless it is the target: ITK refuses its short axis.
+    stage = T.Resample(target, image_interpolation="linear", antialias=True)
+    _run(stage, dtype, (12, 10, 8), same=target != "ref")
 
 
 @GPU
@@ -156,5 +164,6 @@ def test_bspline_resample_is_the_hosts(dtype, target) -> None:
 
 @GPU
 def test_bspline_after_antialias_and_on_a_flat_axis() -> None:
-    _run(T.Resample(2.5, image_interpolation="bspline", antialias=True), torch.int16)
+    _run(T.Resample(2.5, image_interpolation="bspline", antialias=True), torch.int16, (12, 10, 8),
+         same=True)
     _run(T.Resample((1.0, 0.8, 1.0), image_interpolation="bspline"), torch.float32, (9, 7, 1))

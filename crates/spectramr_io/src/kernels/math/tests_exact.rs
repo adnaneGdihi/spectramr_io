@@ -217,3 +217,34 @@ fn log1pf_rounding_is_safe_for_every_float32() {
 fn unsafe_rounding(x: f32) -> bool {
     x.is_finite() && x > -1.0 && super::log1p::log1pf_near(libm::log1p(f64::from(x)))
 }
+
+/// The NaN and infinity bytes the device's `hypot_cr`/`hypot64_cr` copy (`tests/test_cuda_probes.py`
+/// holds them to these): any infinity gives +inf, even beside a NaN; otherwise any NaN, whatever
+/// its sign and payload, gives the positive quiet default, not the operand.
+#[test]
+fn hypot_nan_and_inf_bytes_are_the_defaults() {
+    let n32 = [
+        f32::from_bits(0x7fc0_0001),
+        f32::from_bits(0xff80_0001),
+        f32::from_bits(0x7fa0_0000),
+    ];
+    for &n in &n32 {
+        for x in [0.0f32, -3.5, n] {
+            assert_eq!(hypotf(n, x).to_bits(), 0x7fc0_0000);
+            assert_eq!(hypotf(x, n).to_bits(), 0x7fc0_0000);
+        }
+        assert_eq!(hypotf(n, f32::NEG_INFINITY).to_bits(), 0x7f80_0000);
+        assert_eq!(hypotf(f32::INFINITY, n).to_bits(), 0x7f80_0000);
+    }
+    let n64 = [
+        f64::from_bits(0x7ff8_0000_0000_0001),
+        f64::from_bits(0xfff0_0000_0000_0001),
+    ];
+    for &n in &n64 {
+        for x in [0.0f64, -3.5, n] {
+            assert_eq!(hypot(n, x).to_bits(), 0x7ff8_0000_0000_0000);
+            assert_eq!(hypot(x, n).to_bits(), 0x7ff8_0000_0000_0000);
+        }
+        assert_eq!(hypot(f64::NEG_INFINITY, n).to_bits(), 0x7ff0_0000_0000_0000);
+    }
+}
