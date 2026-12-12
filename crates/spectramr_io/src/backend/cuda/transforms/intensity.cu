@@ -15,35 +15,17 @@ extern "C" __global__ void in_noise(const float* x, float* out, const u64* seeds
     out[i] = rt_canon(__fadd_rn(x[i], neg ? -n : n));
 }
 
-// x^p with elementwise.rs's Unary::Pow fast paths; the general power in float64, rounded once.
-// pow_pos and powf on the lanes pow_fast leaves, out of line so the rare path costs the common
-// one no registers.
-__device__ __noinline__ float in_pow_slow(float x, float g) {
-    double gd = (double)g;
-    if (x > 0.0f && x < RT_INF_F) {
-        double y = __dmul_rn(gd, pp_ln_f32(x));
-        if (fabs(y) < 700.0) return __double2float_rn(pp_exp_f64(y));
-    }
-    return powf(x, g);
-}
-
-__device__ __forceinline__ float in_pow(float x, double p, const PfTab* tab) {
+// x^p with elementwise.rs's Unary::Pow fast paths, then CUDA powf on the float32 exponent, as
+// torch's pow: not bitwise to the host's pow_row (owner ruling 2026-12-11; the bound is in
+// tests/test_powpos_cuda.py).
+__device__ __forceinline__ float in_pow(float x, double p) {
     if (p == 2.0) return __fmul_rn(x, x);
     if (p == 3.0) return __fmul_rn(__fmul_rn(x, x), x);
     if (p == 0.5) return __fsqrt_rn(x);
     if (p == -0.5) return __fdiv_rn(1.0f, __fsqrt_rn(x));
     if (p == -1.0) return __fdiv_rn(1.0f, x);
     if (p == -2.0) return __fdiv_rn(1.0f, __fmul_rn(x, x));
-    // kernels/math/powpos.rs::pow_row, the CPU gamma owner, with its domain test verbatim: g is
-    // the float32 exponent; pow_pos where x is positive and finite and |g ln x| < 700, powf on
-    // the lanes outside (zero, infinities, NaN, negatives, overflow), as the host keeps libm's.
-    float g = __double2float_rn(p);
-    if (x > 0.0f && x < RT_INF_F) {
-        bool fast;
-        float v = pow_fast(x, (double)g, tab, &fast);
-        if (fast) return v;
-    }
-    return in_pow_slow(x, g);
+    return powf(x, __double2float_rn(p));
 }
 
 // Gamma's sign test per channel segment (zeroed by the caller): flags[2 s] when a lane is negative,
@@ -71,15 +53,13 @@ extern "C" __global__ void in_gamma(const float* x, float* out, const double* p,
     // grid (blocks over per, segments).
     u64 j = (u64)blockIdx.x * blockDim.x + threadIdx.x, s = blockIdx.y, i = s * per + j;
     (void)total;
-    __shared__ PfTab tab;
-    pf_load(&tab);
     if (j >= per) return;
     float v = x[i], o;
     if (flags[2 * s] && !flags[2 * s + 1]) {
         float sg = (float)((int)(0.0f < v) - (int)(v < 0.0f));
-        o = __fmul_rn(sg, in_pow(fabsf(v), p[s], &tab));
+        o = __fmul_rn(sg, in_pow(fabsf(v), p[s]));
     } else {
-        o = in_pow(v, p[s], &tab);
+        o = in_pow(v, p[s]);
     }
     out[i] = rt_canon(invert ? __fmul_rn(v, o) : o);
 }

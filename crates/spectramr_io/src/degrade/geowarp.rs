@@ -27,6 +27,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
+use super::super::kernels::alloc::reserve;
 use super::super::kernels::interp::grid_sample::{Padding, grid_sample_2d};
 use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::math::pow_int;
@@ -65,6 +66,7 @@ pub(crate) fn warp_setup(o: &GeometricWarp, ctx: &Ctx) -> Result<Option<(usize, 
     if ctx.theta <= 0.0 {
         return Ok(None);
     }
+    reserve(modes, 3 * size_of::<f32>(), "geometric_warp", "n_modes")?;
     let r = ctx.draw("rand", Kind::Uniform, 1, 3 * modes)?.sample(0)?;
     Ok(Some((modes, r)))
 }

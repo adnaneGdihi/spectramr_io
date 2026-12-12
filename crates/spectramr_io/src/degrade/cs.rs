@@ -21,6 +21,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::core::scoped_par;
+use super::super::kernels::alloc;
 use super::super::kernels::fft::{Conv, Dir, UnitPlan};
 use super::super::kernels::haar;
 use super::super::kernels::math::elementwise::{magnitude_threads, mul_real};
@@ -133,7 +134,14 @@ pub(crate) fn cs_plan(o: &CsRecon, ctx: &Ctx, empty: bool) -> Result<Option<CsPl
     let r = 1.0 + (r_max - 1.0) * ctx.theta;
     let (band, n_outer) = band_budget(hp, r, cf)?;
     let outer = weighted_outer(ctx, hp, &band, n_outer, alpha)?;
-    let mut mask = vec![false; hp];
+    // Each plane runs on two padded `hp x wp` copies.
+    alloc::reserve(
+        alloc::elems(&[hp, wp], AXIS, "wavelet_levels")?,
+        16,
+        AXIS,
+        "wavelet_levels",
+    )?;
+    let mut mask = alloc::try_vec(hp, false, AXIS, "wavelet_levels")?;
     mask[band].fill(true);
     outer.iter().for_each(|&l| mask[l] = true);
     let scale = (ctx.theta / ramp).min(1.0) * lam_max;

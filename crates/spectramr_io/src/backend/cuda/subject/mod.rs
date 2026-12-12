@@ -54,7 +54,6 @@ pub(crate) static MODULE: Module = Module {
         include_str!("layout.cu"),
         include_str!("../runtime/hypot.cu"),
         include_str!("../runtime/hypot64.cu"),
-        include_str!("../runtime/powpos_tab.cuh"),
         include_str!("../runtime/powpos.cu"),
         include_str!("coil.cu"),
         include_str!("noise_gate.cu"),
@@ -257,6 +256,8 @@ const OPS: [(&str, Bytes, Run); 22] = [
         resample_ref::bytes,
         resample_ref::run,
     ),
+    ("Resample", resample::bytes, resample::run),
+    ("Resize", resample::bytes, resample::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its

@@ -20,6 +20,7 @@ use crate::degrade::noise::normal_pair;
 use crate::degrade::op::{OpSpec, bind};
 use crate::degrade::sense::{GfactorNoise, Setup, gfactor_setup};
 use crate::degrade::sense_pi::{PiResidualAliasing, pi_setup};
+use crate::kernels::alloc;
 
 const GF: &str = "gfactor_noise";
 const PI: &str = "pi_residual_aliasing";
@@ -58,6 +59,9 @@ pub(super) fn gf_extra(call: &Call, opts: Opts, _: &Launch, ws: &WsCtx) -> Resul
     let [b, c, h, w] = call.shape;
     let o = bind(&GfactorNoise::SPEC, opts, GfactorNoise::read).ok();
     let k = gf_coils(o.as_ref(), ws);
+    let maps = alloc::elems(&[b, k, h, w, 16], GF, "n_coils")?;
+    alloc::elems(&[k, k, 8], GF, "n_coils")?;
+    super::dev::fits(ws.ordinal, maps, GF, "n_coils")?;
     let [t, m] = common([b, k, h, w]);
     let s = o.map_or(0, |o| scratch(Solve::Gfactor, call, k, &o.acceleration, GF));
     Ok(t + m + up(4 * b * h * w) + Levels::new(0, b, b * c).bytes + s)

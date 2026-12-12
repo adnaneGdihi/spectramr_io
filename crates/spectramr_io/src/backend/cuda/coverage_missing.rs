@@ -6,8 +6,6 @@ const PENDING: &str = "not ported yet; queued by the 2026-12-11 every-feature-on
 const MISSING: &[(&str, &str)] = &[
     ("stage:ConcatRole", PENDING),
     ("stage:ContrastViews", PENDING),
-    ("stage:Resample", PENDING),
-    ("stage:Resize", PENDING),
     ("stage:RefuseSpatialAugmentationOfPaddedSlice", PENDING),
     ("stage:CoilWhitening", PENDING),
     ("stage:CoilCombineTransform", PENDING),
@@ -48,7 +46,7 @@ const MISSING: &[(&str, &str)] = &[
 ];
 
 /// The most rows [`MISSING`] may hold; lower it as ports land, never raise it to hide one.
-const CEILING: usize = 41;
+const CEILING: usize = 39;
 
 /// Modes of a stage whose CUDA path exists or is planned but which that path cannot run yet:
 /// `stage:<kind>[<mode>]`, with the reason. The same ratchet: rows only leave.

@@ -12,6 +12,7 @@
 //! in place, plus `H` weights and `2 etl` echoes.
 
 use super::super::core::error::{Error, Result};
+use super::super::kernels::alloc::{reserve, try_vec};
 use super::super::kernels::epg::{Epg, FseTrain};
 use super::inputs::voxel_mm_or_none;
 use super::kplan::{Domain, Factors, KPlan};
@@ -57,7 +58,13 @@ fn echo_index(o: &SarLimitedFlip, te: f64, esp: f64, etl: usize) -> Result<usize
 
 /// `[etl]` echo magnitudes of the 90-degree-excited train at `refocus` degrees.
 fn amplitudes(refocus: f64, etl: usize, esp: f64, t1: f32, t2: f32) -> Result<Vec<f32>> {
-    let mut a = vec![0f32; etl];
+    let mut a = try_vec(etl, 0f32, "sar_limited_flip", "etl")?;
+    reserve(
+        etl.saturating_add(1),
+        3 * size_of::<f64>(),
+        "sar_limited_flip",
+        "etl",
+    )?;
     Epg::new(FseTrain::new(90.0, refocus, etl, esp))?.echoes(1.0, t1, t2, 1.0, &mut a);
     a.iter_mut().for_each(|v| *v = v.abs());
     Ok(a)

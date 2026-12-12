@@ -29,6 +29,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::core::scoped_par::{threads_for, try_for_each_run};
+use super::super::kernels::alloc;
 use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::nufft::{adjoint_into, forward_into, image_to_grid, interp_at};
 use super::draws::Kind;
@@ -167,6 +168,13 @@ pub(crate) fn offres_segments(
     Ok((cycles, (segs as usize).max(2)))
 }
 
+/// `sps * spokes` samples' trajectory, DCF, k-space values and segment indices (24 bytes each).
+pub(crate) fn reserve_trajectory(sps: usize, spokes: usize) -> Result<()> {
+    let opt = "samples_per_spoke x n_spokes";
+    let m = alloc::elems(&[sps, spokes], "offres_blur_noncartesian", opt)?;
+    alloc::reserve(m, 24, "offres_blur_noncartesian", opt)
+}
+
 /// The readout time of each position along a spoke, `t = 0` at the centre.
 pub(crate) fn readout_times(sps: usize, t_ro: f64) -> Vec<f32> {
     let two_pi = (2.0 * std::f64::consts::PI) as f32;
@@ -186,6 +194,7 @@ pub(crate) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<
         return Ok(Applied::Identity);
     }
     let (cycles, l) = offres_segments(o.max_cycles, ctx.theta, sps, spokes)?;
+    reserve_trajectory(sps, spokes)?;
     let held = setup(h, w, sps, spokes, ctx.threads)?;
     let (plan, dcf, gain) = (&held.plan, &held.dcf, held.gain);
     let times = readout_times(sps, t_ro);

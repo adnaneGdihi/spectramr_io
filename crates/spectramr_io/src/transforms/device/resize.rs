@@ -14,7 +14,7 @@ use super::super::super::sample::subject::consistent_values;
 use super::super::stage::crop_pad::NOT_ONE_SPACE;
 use super::super::stage::resample::{Onto, Resample, Resize, resize_miss};
 use super::super::warp::Target;
-use super::resample::{RS_PARAMS, plan_of, shared};
+use super::resample::{RS_PARAMS, keep_unchanged_affines, plan_of, shared};
 use super::{Call, Plan, space};
 
 /// One axis's gather map: the centred zero pad of `n` to `t`, sliced by the centred crop.
@@ -80,11 +80,11 @@ pub fn describe(call: &Call) -> Result<Plan> {
     };
     (0..b).try_for_each(shape_check)?;
     let got = if n > 0 { now(0) } else { si };
-    if got == so {
-        return Ok(plan);
+    if got != so {
+        plan.warnings = vec![resize_miss(got, so); b];
+        fix_up(call, &mut plan, (got, so))?;
     }
-    plan.warnings = vec![resize_miss(got, so); b];
-    fix_up(call, &mut plan, (got, so))?;
+    keep_unchanged_affines(call, &mut plan)?;
     Ok(plan)
 }
 

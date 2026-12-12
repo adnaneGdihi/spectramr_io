@@ -27,6 +27,8 @@ pub enum Error {
     /// `NativeMklUnavailable` (a `RuntimeError`): the `mkl` build cannot open MKL or pin its
     /// settings. Never answered by the hand-written kernel instead.
     MklUnavailable(String),
+    /// `MemoryError`: an option asks for more memory than can be reserved (`kernels::alloc`).
+    Memory(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -43,7 +45,8 @@ impl fmt::Display for Error {
             | Self::Runtime(m)
             | Self::Overflow(m)
             | Self::Skip(m)
-            | Self::MklUnavailable(m) => f.write_str(m),
+            | Self::MklUnavailable(m)
+            | Self::Memory(m) => f.write_str(m),
         }
     }
 }

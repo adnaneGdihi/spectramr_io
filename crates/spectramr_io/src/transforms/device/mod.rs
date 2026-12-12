@@ -159,6 +159,8 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 22] = [
     row!("KeptMeasurementCheck", kept),
     row!("KSpaceTruncation", truncation),
     row!("_ResampleToReferenceTransform", resample_ref),
+    row!("Resample", resample),
+    row!("Resize", resize),
 ];
 
 /// The multi-output stage names that have a description.
