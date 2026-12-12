@@ -283,7 +283,7 @@ def test_constant_items_raise_through_the_status_where_the_host_raises() -> None
     r = gpu.transform("RescaleIntensity", x, {"percentiles": (0, 100), "out_min_max": (0, 1),
                                               "in_min_max": None, "masked": False})  # fmt: skip
     assert torch.equal(r, x)
-    with pytest.raises(Exception, match="masked ZNormalization|option masks"):
+    with pytest.raises(Exception, match="input.mask"):  # host masks are not device input
         gpu_stage.stage("ZNormalization", {"input": x}, {"masked": True,
                         "masks": [np.ones((1, 8, 8, 4))]}, image="input")  # fmt: skip
 

@@ -71,9 +71,9 @@ extern "C" __global__ void fg_cut(const unsigned* state, const float* weight,
     cut[s] = __fmul_rn(threshold, upper);
 }
 
-// grid (blocks over n, items): out (B, 1, ...) = |x| > cut in the source dtype.
-template <typename T>
-__device__ void fg_mask(const T* x, T* out, unsigned long long n, unsigned long long stride,
+// grid (blocks over n, items): out (B, 1, ...) = |x| > cut in the mask dtype O.
+template <typename T, typename O>
+__device__ void fg_mask(const T* x, O* out, unsigned long long n, unsigned long long stride,
                         const float* cut) {
     unsigned long long i = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;
     unsigned k = blockIdx.y;
@@ -81,22 +81,22 @@ __device__ void fg_mask(const T* x, T* out, unsigned long long n, unsigned long 
     fg_put(out + k * n + i, fg_mag(x[k * stride + i]) > cut[k]);
 }
 
-#define FG_OPS(tag, T)                                                                          \
+#define FG_OPS(tag, T, O)                                                                       \
     extern "C" __global__ void fg_keys_##tag(const T* x, unsigned long long n,                  \
                                              unsigned long long stride, unsigned* keys,         \
                                              unsigned* count) {                                 \
         fg_keys<T>(x, n, stride, keys, count);                                                  \
     }                                                                                           \
-    extern "C" __global__ void fg_mask_##tag(const T* x, T* out, unsigned long long n,          \
+    extern "C" __global__ void fg_mask_##tag(const T* x, O* out, unsigned long long n,          \
                                              unsigned long long stride, const float* cut) {     \
-        fg_mask<T>(x, out, n, stride, cut);                                                     \
+        fg_mask<T, O>(x, out, n, stride, cut);                                                  \
     }
-FG_OPS(f4, float)
-FG_OPS(f8, double)
-FG_OPS(c8, float2)
-FG_OPS(c16, double2)
-FG_OPS(u1, unsigned char)
-FG_OPS(u2, unsigned short)
-FG_OPS(i2, short)
-FG_OPS(i4, int)
-FG_OPS(f2, FgHalf)
+FG_OPS(f4, float, float)
+FG_OPS(f8, double, double)
+FG_OPS(c8, float2, float2)
+FG_OPS(c16, double2, double2)
+FG_OPS(u1, unsigned char, unsigned char)
+FG_OPS(u2, unsigned short, int)  // the host lift widens a uint16 mask to int32
+FG_OPS(i2, short, short)
+FG_OPS(i4, int, int)
+FG_OPS(f2, FgHalf, FgHalf)

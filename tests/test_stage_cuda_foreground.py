@@ -45,7 +45,8 @@ def _x(dtype, shape=(B, 2, 11, 9, 5)):
         x = torch.complex(x, torch.roll(x, 1, -1))
     x = x.to(dtype)
     x[1] = 0  # an item with no positive value: an all-zero mask
-    x[2, 0].view(-1)[:30] = x[2, 0].view(-1)[30]  # ties at the quantile
+    if x.shape[0] > 2:
+        x[2, 0].view(-1)[:30] = x[2, 0].view(-1)[30]  # ties at the quantile
     return x
 
 

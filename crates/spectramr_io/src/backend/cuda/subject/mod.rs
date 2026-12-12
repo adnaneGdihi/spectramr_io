@@ -34,7 +34,6 @@ mod truncation;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::backend::cuda::status;
 use crate::backend::cuda::transforms as single;
-use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
 use crate::transforms::device::{self, Call, Plan};
 use single_call::{checked_bytes, checked_run, single_call, single_plan};

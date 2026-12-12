@@ -48,7 +48,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
         outputs: vec![Output {
             key: mask.clone(),
             shape,
-            dtype: t.dtype,
+            dtype: mask_dtype(t.dtype),
         }],
         params: vec![f64::from(f64::from_bits(threshold) as f32)],
         like: vec![like(&mask, &source, "label")],
@@ -61,4 +61,13 @@ pub const REASONS: super::Reasons = &[];
 pub fn message(code: i32, m: &super::MsgCtx) -> String {
     let file_id = m.file_id;
     format!("{file_id}: ForegroundMaskExtractor status {code}")
+}
+
+/// The mask's dtype: the source's, except uint16, which the host lift returns as int32 (the
+/// plane's images hold no uint16).
+fn mask_dtype(source: DType) -> DType {
+    match source {
+        DType::U16 => DType::I32,
+        d => d,
+    }
 }
