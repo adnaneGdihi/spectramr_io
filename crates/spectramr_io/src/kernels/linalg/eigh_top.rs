@@ -261,8 +261,8 @@ fn orthogonalise(z: &mut [f64], prev: &[Vec<f64>]) {
     }
 }
 
-/// Test-only: route [`orthogonalise`] through the modified Gram-Schmidt it replaced, to measure
-/// the two side by side (`linalg/tests_eigh_ortho.rs`).
+// Test-only: route `orthogonalise` through the modified Gram-Schmidt it replaced, to measure
+// the two side by side (`linalg/tests_eigh_ortho.rs`).
 #[cfg(test)]
 thread_local! {
     pub(in super::super) static MGS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
