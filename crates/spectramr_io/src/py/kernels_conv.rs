@@ -126,7 +126,7 @@ fn correlate1d_into(
 #[pyfunction]
 #[pyo3(signature = (sigma, truncate=4.0))]
 fn gaussian_weights(sigma: f64, truncate: f64) -> PyResult<Vec<f64>> {
-    conv::gaussian_weights(sigma, truncate).map_err(err)
+    conv::gaussian_weights_scipy(sigma, truncate).map_err(err)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

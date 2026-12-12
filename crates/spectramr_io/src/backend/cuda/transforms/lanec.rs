@@ -48,7 +48,7 @@ pub(crate) static MODULE: Module = Module {
         "in_qscale",
         "in_div",
         "in_repair",
-        "gs_pass",
+        "gs_pass_reflect",
         "gm_flip",
         "q_hist",
         "q_pick",
