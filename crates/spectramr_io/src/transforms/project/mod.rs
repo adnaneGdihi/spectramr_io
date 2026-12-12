@@ -88,6 +88,9 @@ pub mod repetition;
 pub mod resample_ref;
 pub mod resolution;
 pub mod scout;
+pub mod sfc_keys;
+mod sfc_keys_spec;
+pub mod sfc_keys_values;
 mod shell_spec;
 pub mod sim2rank;
 pub mod size_memo;
@@ -144,6 +147,8 @@ mod tests_replay_cases_e;
 mod tests_replaying;
 #[cfg(test)]
 mod tests_rician_sites;
+#[cfg(test)]
+mod tests_sfc_keys;
 #[cfg(test)]
 mod tests_sim2rank;
 #[cfg(test)]
