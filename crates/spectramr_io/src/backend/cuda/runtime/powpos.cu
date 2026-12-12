@@ -67,6 +67,6 @@ __device__ __forceinline__ float pow_pos(float m, double g) {
 __device__ __forceinline__ float exp_f32(float y) {
     if (isnan(y)) return y;
     if (y < -110.0f) return 0.0f;
-    if (y > 89.0f) return __int_as_float(0x7f800000);
+    if (y > 89.0f) return RT_INF_F;
     return __double2float_rn(pp_exp_f64((double)y));
 }

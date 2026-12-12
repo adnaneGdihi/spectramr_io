@@ -36,7 +36,7 @@ extern "C" __global__ void ka_peak(const float2* y, float* part, u64 per, u32 h,
     __shared__ float acc[256];
     u32 blk = blockIdx.x, smp = blockIdx.y;
     const float2* p = y + (u64)smp * per;
-    float a = -__int_as_float(0x7f800000);
+    float a = -RT_INF_F;
     for (u64 i = (u64)blk * blockDim.x + threadIdx.x; i < per; i += (u64)RBLK * blockDim.x)
         a = ka_max(a, ka_key(kspace ? ka_true(p[i], (u32)(i % ((u64)h * w)), h, w, o, false)
                                      : p[i], mode));
@@ -54,7 +54,7 @@ extern "C" __global__ void ka_peak_fin(const float* part, float* v, u32 nb, floa
                                        u32 div) {
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= nb) return;
-    float p = -__int_as_float(0x7f800000);
+    float p = -RT_INF_F;
     for (u32 k = 0; k < RBLK; ++k) p = ka_max(p, part[(u64)s * RBLK + k]);
     if (p < lo) p = lo;
     v[s] = div ? __fdiv_rn(p, f) : __fmul_rn(f, p);
@@ -73,8 +73,8 @@ extern "C" __global__ void ka_parts(float2* y, const float* v, u32 h, u32 w, u64
     for (int k = 0; k < 2; ++k) {
         float a = r[k];
         if (mode == 0) {
-            float lo = (isnan(a) || isnan(-l)) ? F32_NAN : fmaxf(a, -l);
-            r[k] = (isnan(lo) || isnan(l)) ? F32_NAN : fminf(lo, l);
+            float lo = (isnan(a) || isnan(-l)) ? RT_NAN_F : fmaxf(a, -l);
+            r[k] = (isnan(lo) || isnan(l)) ? RT_NAN_F : fminf(lo, l);
         } else {
             r[k] = __fmul_rn(rintf(__fdiv_rn(a, l)), l);
         }
@@ -218,7 +218,7 @@ extern "C" __global__ void ka_knoise(float2* y, const float* t, const float* sig
     float2 z = ka_true(y[i], r, h, w, o, false);
     if (win) {
         float fy = t[ky], fx = t[h + kx];
-        float m = expf(__fmul_rn(gc, __fadd_rn(__fmul_rn(fy, fy), __fmul_rn(fx, fx))));
+        float m = exp_f32(__fmul_rn(gc, __fadd_rn(__fmul_rn(fy, fy), __fmul_rn(fx, fx))));
         z = mul_real(z, m);
     }
     u64 j = (plane % c) * hw + (u64)ky * w + kx;

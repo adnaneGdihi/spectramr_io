@@ -44,7 +44,7 @@ extern "C" __global__ void ns_core_sigma(const double* part, float* sigma, u32 g
                                          double theta) {
     u32 g = blockIdx.x * blockDim.x + threadIdx.x;
     if (g >= groups) return;
-    double sd = dof <= 0.0 ? F64_NAN : (double)(float)sqrt(ns_total(part, g) / dof);
+    double sd = dof <= 0.0 ? RT_NAN_D : (double)(float)sqrt(ns_total(part, g) / dof);
     double a = 0.3 * theta * sd, b = 0.05 * theta;
     sigma[g] = (float)(b > a ? b : a);
 }

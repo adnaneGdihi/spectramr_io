@@ -62,7 +62,7 @@ pub struct WsCtx<'a> {
 
 /// Partial sums per sample of `st_sumsq` (its `RBLK`).
 pub(super) const RBLK: usize = 256;
-pub(super) const BLOCK: u32 = 256;
+pub(super) use crate::backend::cuda::runtime::common::BLOCK;
 
 /// Where a device op left its answer.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -177,6 +177,13 @@ pub fn apply(
     let draws = Draws::default();
     let (_, ctx) = context(call, opts, &draws, inputs)?;
     let l = Launch::new(&MODULE, ordinal, stream)?;
+    let n = call.shape.iter().product::<usize>() * if real { 4 } else { 8 };
+    l.check_extent(buffers.x, n, "x")?;
+    l.check_extent(buffers.out, n, "out")?;
+    l.check_extent(buffers.workspace.0, buffers.workspace.1, "workspace")?;
+    if buffers.status != 0 {
+        l.check_extent(buffers.status, 4 * call.shape[0], "status")?;
+    }
     let shapes = InputShapes::from(inputs);
     let ws = WsCtx {
         ordinal,

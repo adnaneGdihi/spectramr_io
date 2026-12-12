@@ -51,7 +51,7 @@ extern "C" __global__ void b0_apply(const void* x, void* out, u32 real, const fl
     float d = exp_f32(FM(k, FD(g[(u64)s * hw + p], den)));
     float2 z = real ? make_float2(((const float*)x)[i], 0.0f) : ((const float2*)x)[i];
     float2 y = make_float2(FS(FM(z.x, cs), FM(z.y, sn)), FA(FM(z.x, sn), FM(z.y, cs)));
-    y = pmul_real(y, d);
+    y = mul_real(y, d);
     if (real)
         ((float*)out)[i] = hypot_cr(y.x, y.y);
     else

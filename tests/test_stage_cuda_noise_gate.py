@@ -9,6 +9,8 @@ from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
+from _device_parity import assert_bitwise, assert_close, assert_nan_bytes, seed_specials  # noqa: E402, F401
+
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
@@ -37,6 +39,7 @@ def _x(dtype, seed):
     x = torch.randn((B, 1, 9, 7, 5), generator=g, dtype=torch.float64).to(dtype)
     x.view(-1)[:8] = torch.tensor([float("nan"), float("inf"), -float("inf"), -0.0, 0.0,
                                    1e-45, -1e-40, 2.0], dtype=dtype)  # fmt: skip
+    seed_specials(x)
     x[1].view(-1)[:20] = 0.25  # ties at the floor
     return x
 
@@ -59,8 +62,7 @@ def test_noise_gate_is_bitwise_the_host(dtype, pct, value) -> None:
     dev = gpu_stage.stage("NoiseGateTransform", {"input": x.cuda()}, opts, image="input")
     got = dev["input"].cpu()
     assert (got.shape, got.dtype) == (host.shape, host.dtype)
-    assert torch.equal(torch.isnan(got), torch.isnan(host))
-    assert torch.equal(_bits(got.nan_to_num(0.0)), _bits(host.nan_to_num(0.0)))
+    assert_bitwise(got, host, "input")
 
 
 @GPU

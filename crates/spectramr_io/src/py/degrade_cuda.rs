@@ -4,11 +4,12 @@
 
 use super::super::core::error::Error;
 use super::super::degrade::{Call, Pool, Source};
+use super::cuda_arg::{at_least, buf, record_of, typestr_of};
 use super::degrade::opts_of;
 use super::degrade_inputs::{input_shapes_of, inputs_of};
 use super::plane::err;
 use crate::backend::cuda::degrade::{self as cuda, Buffers, rigid};
-use crate::backend::cuda::runtime::{cublas, libs, staging};
+use crate::backend::cuda::runtime::{cublas, libs, params, staging};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -92,6 +93,7 @@ fn gpu_provenance(shape: Option<[usize; 4]>) -> Vec<(&'static str, String)> {
         Err(_) => p.push(("cublas", "not opened".into())),
     }
     p.push(("cublas_math", "pedantic, atomics not allowed".into()));
+    p.push(("kernel_params", params::source().into()));
     p.push(("cublas_work_bytes", cublas::WORK_BYTES.to_string()));
     p.push((
         "rigid_route_rule",
@@ -169,10 +171,11 @@ fn gpu_degrade_workspace(
         .map_err(err)
 }
 
-/// `(source, axis)` at `theta` on the device batch at `x` into `out` (same shape and dtype, not
-/// overlapping), seeded as `degrade_into` seeds it, enqueued on `stream`.
+/// `(source, axis)` at `theta` on the CUDA tensor `x` into the tensor `out` (same shape and dtype,
+/// not overlapping), seeded as `degrade_into` seeds it, enqueued on `stream`. Every tensor is
+/// checked here (device, dtype, contiguity, and the bytes the call needs) before anything runs.
 #[pyfunction]
-#[pyo3(signature = (source, axis, device, stream, x, out, shape, dtype, theta, master_seed, workspace, workspace_bytes, options=None, inputs=None, pool=None, chain=None, status=0, record=(0, 0, 0)))]
+#[pyo3(signature = (source, axis, device, stream, x, out, shape, dtype, theta, master_seed, workspace, options=None, inputs=None, pool=None, chain=None, status=None, record=None))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_degrade(
     py: Python<'_>,
@@ -180,23 +183,33 @@ fn gpu_degrade(
     axis: &str,
     device: i32,
     stream: u64,
-    x: u64,
-    out: u64,
+    x: &Bound<'_, PyAny>,
+    out: &Bound<'_, PyAny>,
     shape: Vec<usize>,
     dtype: &str,
     theta: f64,
     master_seed: Option<i128>,
-    workspace: u64,
-    workspace_bytes: usize,
+    workspace: &Bound<'_, PyAny>,
     options: Option<&Bound<'_, PyDict>>,
     inputs: Option<&Bound<'_, PyDict>>,
     pool: Option<&str>,
     chain: Option<Vec<String>>,
-    status: u64,
-    record: (u64, i32, i32),
+    status: Option<&Bound<'_, PyAny>>,
+    record: Option<(Bound<'_, PyAny>, i32, i32)>,
 ) -> PyResult<()> {
     let chain = chain.unwrap_or_default();
     let chain: Vec<&str> = chain.iter().map(String::as_str).collect();
+    let real = real_of(dtype)?;
+    let ty = Some(typestr_of(dtype)?);
+    let need = shape.iter().product::<usize>() * if real { 4 } else { 8 };
+    let xb = at_least(buf(x, "x", device, ty)?, need, "x")?;
+    let ob = at_least(buf(out, "out", device, ty)?, need, "out")?;
+    let ws = buf(workspace, "workspace", device, Some("|u1"))?;
+    let b = *shape.first().unwrap_or(&0);
+    let st = match status {
+        Some(t) => at_least(buf(t, "status", device, Some("<i4"))?, 4 * b, "status")?,
+        None => 0,
+    };
     let c = call(
         Source::parse(source).map_err(err)?,
         axis,
@@ -206,14 +219,14 @@ fn gpu_degrade(
         pool,
         &chain,
     )?;
-    let real = real_of(dtype)?;
     let opts = opts_of(options)?;
     let inputs = inputs_of(inputs)?;
+    let record = record_of(record, device)?;
     let bufs = Buffers {
-        x,
-        out,
-        workspace: (workspace, workspace_bytes),
-        status,
+        x: xb,
+        out: ob,
+        workspace: (ws.ptr, ws.bytes),
+        status: st,
         record,
     };
     py.detach(|| cuda::apply(&c, real, (device, stream), bufs, &opts, &inputs))

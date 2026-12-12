@@ -2,18 +2,6 @@
 // unnormalised FFT `src` (or the image itself) into `dst`, the factor read from the host table or
 // rebuilt from the plan's few numbers with the host's float32 expression, unfused.
 
-// Rust's f32::NAN / f64::NAN (NVRTC has no math.h macros).
-#define F32_NAN __int_as_float(0x7fc00000)
-#define F64_NAN __longlong_as_double(0x7ff8000000000000LL)
-
-// Draw j of the stream's float32 uniform (rng/stream.rs `fill_uniform_f32`).
-__device__ __forceinline__ float uniform_f32(u32 k0, u32 k1, u64 j) {
-    u64 b = j >> 2;
-    u32 c[4] = {(u32)b, (u32)(b >> 32), 3u, 0u};
-    philox(c, k0, k1);
-    return __fmul_rn((float)(c[j & 3] >> 8), 5.9604644775390625e-8f);
-}
-
 __device__ __forceinline__ float2 cis_f32(float phi) {
     float sn, cn;
     sincosf(phi, &sn, &cn);

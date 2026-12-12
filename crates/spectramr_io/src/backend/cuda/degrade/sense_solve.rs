@@ -51,10 +51,16 @@ fn chunk(solve: Solve, c: usize, r: usize, total: usize) -> usize {
     total.min((CAP / solve.per_set(c, r)).max(1))
 }
 
-/// Workspace bytes for the solve's arrays (0 on the fixed path). An `acceleration` the checks will
+/// Workspace bytes for the solve's arrays over `c` coils (0 on the fixed path). An `acceleration` the checks will
 /// refuse sizes nothing: the call raises before it launches.
-pub(super) fn scratch(solve: Solve, call: &Call, given: &Option<Meta>, name: &str) -> usize {
-    let [b, c, h, w] = call.shape;
+pub(super) fn scratch(
+    solve: Solve,
+    call: &Call,
+    c: usize,
+    given: &Option<Meta>,
+    name: &str,
+) -> usize {
+    let [b, _, h, w] = call.shape;
     let Ok(r) = rate(given, name) else { return 0 };
     let Ok(plan) = AliasPlan::new(h, r) else {
         return 0;

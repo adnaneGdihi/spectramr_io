@@ -45,6 +45,9 @@ OPS = {
     "pi_residual_aliasing": {},
     "random_motion": {},
 }
+# The SENSE axes read the voxel size from their inputs; the owner takes it from the geometry.
+VOXEL = [1.0, 1.0, 1.0]
+INPUTS = {"gfactor_noise": {"voxel_mm": VOXEL}, "pi_residual_aliasing": {"voxel_mm": VOXEL}}
 
 
 def owner_runner(name: str, opts: dict):
@@ -57,7 +60,8 @@ def owner_runner(name: str, opts: dict):
     except ImportError as exc:
         print(f"[owner] not importable ({exc}); owner rows skipped")
         return None
-    geom = AcquisitionGeometry(mode=AcquisitionMode.SLICE_2D, voxel_mm=None)
+    voxel = tuple(VOXEL) if name in INPUTS else None
+    geom = AcquisitionGeometry(mode=AcquisitionMode.SLICE_2D, voxel_mm=voxel)
     bound = SOURCES[REG].bind(name, dict(opts), {})
     return lambda xt: bound.run(xt, THETA, SEED, geometry=geom, inputs={})
 
@@ -100,8 +104,11 @@ def main() -> None:
         rec.add("memcpy_d2d/roof", f"B={b}", roof | {"GBps": nbytes / roof["median_ms"] / 1e6})
         for name in args.ops:
             opts = OPS[name] if c == 16 else {}
+            inputs = INPUTS.get(name)
             params = f"B={b} {c}x{n}x{n}"
-            fn = lambda: gpu.degrade(REG, name, xt, THETA, SEED, options=opts, out=out)  # noqa: E731
+            fn = lambda: gpu.degrade(  # noqa: E731
+                REG, name, xt, THETA, SEED, options=opts, inputs=inputs, out=out
+            )
             st = bench(fn, on_cuda=True, warmup=5, reps=args.reps, items=b, bytes_moved=nbytes)
             rec.add(f"{name}/cuda", params, st)
             if b <= args.host_max_batch:
@@ -109,7 +116,8 @@ def main() -> None:
                 for t in args.threads:
                     os.environ["RAYON_NUM_THREADS"] = str(t)
                     hf = lambda: nat.degrade_into(  # noqa: E731
-                        REG, name, x, host_out, THETA, SEED, options=opts or None, threads=t
+                        REG, name, x, host_out, THETA, SEED, options=opts or None,
+                        inputs=inputs, threads=t,
                     )
                     hs = bench(hf, on_cuda=False, warmup=1, reps=args.host_reps, items=b)
                     rec.add(f"{name}/host t={t}", params, hs)

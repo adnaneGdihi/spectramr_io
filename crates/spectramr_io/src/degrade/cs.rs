@@ -75,6 +75,25 @@ pub(crate) struct CsPlan {
     pub scale: f64,
 }
 
+/// The Haar level count, `[0, 16]`.
+pub(crate) fn wavelet_levels(o: &CsRecon) -> Result<usize> {
+    match o.wavelet_levels.clone() {
+        Ok(n) if (0..=16).contains(&n) => Ok(n as usize),
+        bad => {
+            let shown = bad.map_or_else(|m| retired_repr(&m), |n| n.to_string());
+            Err(Error::Value(format!(
+                "{AXIS}: wavelet_levels must be an integer in [0, 16]; got {shown}"
+            )))
+        }
+    }
+}
+
+/// The `h x w` plane edge-padded to a multiple of `2^levels` on each side.
+pub(crate) fn haar_padded((h, w): (usize, usize), levels: usize) -> (usize, usize) {
+    let step = 1usize << levels;
+    (h.div_ceil(step) * step, w.div_ceil(step) * step)
+}
+
 /// The options checked and the mask drawn, as the host runs them; `None` returns the complex
 /// input unchanged (θ <= 0 or an empty batch).
 pub(crate) fn cs_plan(o: &CsRecon, ctx: &Ctx, empty: bool) -> Result<Option<CsPlan>> {
@@ -95,15 +114,7 @@ pub(crate) fn cs_plan(o: &CsRecon, ctx: &Ctx, empty: bool) -> Result<Option<CsPl
             )));
         }
     };
-    let levels = match o.wavelet_levels.clone() {
-        Ok(n) if (0..=16).contains(&n) => n as usize,
-        bad => {
-            let shown = bad.map_or_else(|m| retired_repr(&m), |n| n.to_string());
-            return Err(Error::Value(format!(
-                "{AXIS}: wavelet_levels must be an integer in [0, 16]; got {shown}"
-            )));
-        }
-    };
+    let levels = wavelet_levels(o)?;
     if ctx.theta <= 0.0 {
         // `Done`, not `Identity`: the owner returns `_ensure_complex(x)`, a real image's magnitude.
         return Ok(None);
@@ -118,8 +129,7 @@ pub(crate) fn cs_plan(o: &CsRecon, ctx: &Ctx, empty: bool) -> Result<Option<CsPl
         return Ok(None);
     }
     let [_, _, h, w] = ctx.shape;
-    let step = 1usize << levels;
-    let (hp, wp) = (h.div_ceil(step) * step, w.div_ceil(step) * step);
+    let (hp, wp) = haar_padded((h, w), levels);
     let r = 1.0 + (r_max - 1.0) * ctx.theta;
     let (band, n_outer) = band_budget(hp, r, cf)?;
     let outer = weighted_outer(ctx, hp, &band, n_outer, alpha)?;
