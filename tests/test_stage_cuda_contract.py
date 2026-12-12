@@ -164,6 +164,9 @@ CASES = {
         "DoubleAngleB1", {"key": "input", "output": "b1_map", "layout": "bart_flip_layout",
                           "flip_deg": 60.0},
         lambda: {"input": _x((4, 6, 5, 2)).abs() + 0.5}),
+    "PhysicsInformedMasking": _real(
+        lambda: _project().PhysicsInformedMasking(acceleration=4, mask_direction="y"),
+        {"kspace": _x((4, 16, 12, 1))}, image="kspace"),
 }  # fmt: skip
 
 

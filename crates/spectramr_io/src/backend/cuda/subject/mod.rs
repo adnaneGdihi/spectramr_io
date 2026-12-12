@@ -19,6 +19,7 @@ mod kept;
 mod launch;
 mod layout;
 mod noise_gate;
+mod pmask;
 #[cfg(feature = "parity")]
 mod piece;
 #[cfg(feature = "parity")]
@@ -62,7 +63,8 @@ pub(crate) static MODULE: Module = Module {
         include_str!("truncation.cu"),
         include_str!("probe.cu"),
         include_str!("../runtime/acos.cu"),
-        include_str!("b1.cu")
+        include_str!("b1.cu"),
+        include_str!("pmask.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -191,6 +193,11 @@ pub(crate) static MODULE: Module = Module {
         "cp_xf_f8",
         "b1_f4",
         "b1_f8",
+        "pm_apply_f4",
+        "pm_apply_f8",
+        "pm_label",
+        "pm_split_c8",
+        "pm_split_c16",
     ],
 };
 
@@ -264,6 +271,7 @@ const OPS: &[(&str, Bytes, Run)] = &[
     ("Resample", resample::bytes, resample::run),
     ("Resize", resample::bytes, resample::run),
     ("DoubleAngleB1", b1::bytes, b1::run),
+    ("PhysicsInformedMasking", pmask::bytes, pmask::run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its

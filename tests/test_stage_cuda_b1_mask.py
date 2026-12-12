@@ -1,4 +1,4 @@
-"""The CUDA `DoubleAngleB1`: bitwise the host stage on each item."""
+"""The CUDA `DoubleAngleB1` and `PhysicsInformedMasking`: bitwise the host stage on each item."""
 
 from __future__ import annotations
 
@@ -77,3 +77,61 @@ def test_double_angle_b1_raises_the_hosts_errors() -> None:
         gpu_stage.stage("DoubleAngleB1", {"input": x}, _b1_opts(None), meta=[{LAYOUT: [2, 1]}] * B)
     none = gpu_stage.stage("DoubleAngleB1", {"input": x}, _b1_opts(None), meta=[{}] * B)
     assert "b1_map" not in none
+
+
+def _masking(**kw):
+    from spectramr.data.plane.project import PhysicsInformedMasking
+
+    return PhysicsInformedMasking(acceleration=4, mask_direction="y", **kw)
+
+
+def _kspace(dtype, shape=(4, 16, 12, 2), seed=1):
+    g = torch.Generator().manual_seed(seed)
+    x = torch.randn((B, *shape), generator=g, dtype=torch.float64).to(dtype)
+    seed_specials(x)
+    x.view(-1)[:4] = torch.tensor([float("nan"), float("inf"), -0.0, -float("inf")], dtype=dtype)
+    return x
+
+
+def _host_masking(stage, entries):
+    outs = []
+    for k in range(B):
+        s = T.Subject(**{n: T.ScalarImage(tensor=v[k].clone()) for n, v in entries.items()})
+        outs.append(stage(s))
+    return outs
+
+
+@GPU
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+@pytest.mark.parametrize("target", [None, "real", "complex"])
+@pytest.mark.parametrize("pattern", ["random_cartesian", "variable_density_1d"])
+def test_physics_masking_is_bitwise_the_host(dtype, target, pattern) -> None:
+    stage = _masking(sampling_pattern=pattern)
+    entries = {"kspace": _kspace(dtype)}
+    if target == "real":
+        entries["target"] = _kspace(dtype, seed=2)
+    elif target == "complex":
+        cdt = torch.complex64 if dtype == torch.float32 else torch.complex128
+        entries["target"] = torch.complex(_kspace(torch.float64, (2, 16, 12, 2), 3),
+                                          _kspace(torch.float64, (2, 16, 12, 2), 4)).to(cdt)
+    host = _host_masking(stage, entries)
+    dev = gpu_stage.stage("PhysicsInformedMasking", {k: v.cuda() for k, v in entries.items()},
+                          stage._plane_options(), image="kspace")  # fmt: skip
+    for key in ["input", "measured_kspace", "target", "mask"]:
+        want = torch.stack([h[key].data for h in host])
+        got = dev[key].cpu()
+        assert (got.shape, got.dtype) == (want.shape, want.dtype), key
+        assert_bitwise(got, want, key)
+    want = torch.stack([torch.as_tensor(h["realised_acceleration"]) for h in host])
+    assert_bitwise(dev["realised_acceleration"].cpu(), want, "realised_acceleration")
+
+
+@GPU
+def test_physics_masking_raises_the_hosts_errors_and_skips_without_kspace() -> None:
+    stage = _masking()
+    with pytest.raises(ValueError, match="must be even for Re/Im pairs. Got 3"):
+        gpu_stage.stage("PhysicsInformedMasking", {"kspace": torch.rand((B, 3, 8, 8, 1),
+                        device="cuda")}, stage._plane_options(), image="kspace")  # fmt: skip
+    x = torch.rand((B, 2, 8, 8, 1), device="cuda")
+    out = gpu_stage.stage("PhysicsInformedMasking", {"input": x}, stage._plane_options())
+    assert set(out) == {"input"}

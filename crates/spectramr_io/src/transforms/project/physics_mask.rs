@@ -51,6 +51,23 @@ fn masked<T: Real + PlaneElem>(x: &Array<'_>, m: &[f32]) -> Result<Array<'static
     Array::owned(sh, out)
 }
 
+/// The host's refusal of an odd channel count.
+pub(crate) fn odd_channels(c: usize) -> Error {
+    Error::Value(format!(
+        "K-Space channels must be even for Re/Im pairs. Got {c}. This suggests coil count \
+         mismatch or wrong data format."
+    ))
+}
+
+/// The host's refusal of a k-space that is not real floats.
+pub(crate) fn not_real(sh: &[usize], d: DType) -> Error {
+    Error::Value(format!(
+        "Failed to convert to complex format. Input shape {sh:?}, expected a real Re/Im-interleaved \
+         float tensor, not {}",
+        d.name()
+    ))
+}
+
 /// A complex `(C, ...)` image as `(2C, ...)`, Re then Im per coil.
 fn interleaved<T: Real + PlaneElem>(x: &Array<'_>) -> Result<Array<'static>>
 where
@@ -73,11 +90,7 @@ impl Stage for PhysicsMasking {
         let x = img.data();
         let sh = x.shape().to_vec();
         if !sh[0].is_multiple_of(2) {
-            return Err(Error::Value(format!(
-                "K-Space channels must be even for Re/Im pairs. Got {}. This suggests coil \
-                 count mismatch or wrong data format.",
-                sh[0]
-            )));
+            return Err(odd_channels(sh[0]));
         }
         let (n1, n2) = (sh[1], sh[2]);
         let built = self.mask.get(n1, n2)?;
@@ -90,13 +103,7 @@ impl Stage for PhysicsMasking {
         let out = match x.dtype() {
             DType::F32 => masked::<f32>(x, m)?,
             DType::F64 => masked::<f64>(x, m)?,
-            d => {
-                return Err(Error::Value(format!(
-                    "Failed to convert to complex format. Input shape {sh:?}, expected a real \
-                     Re/Im-interleaved float tensor, not {}",
-                    d.name()
-                )));
-            }
+            d => return Err(not_real(&sh, d)),
         };
         let realised = if given.is_some() {
             let sum: f64 = m.iter().map(|&v| f64::from(v)).sum();

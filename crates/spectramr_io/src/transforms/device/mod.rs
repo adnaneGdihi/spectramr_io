@@ -23,6 +23,7 @@ pub mod kept;
 pub mod kspace_input;
 pub mod layout;
 pub mod noise_gate;
+pub mod physics_mask;
 pub mod plan_cache;
 pub mod rep;
 pub mod resample;
@@ -163,6 +164,7 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("Resample", resample),
     row!("Resize", resize),
     row!("DoubleAngleB1", double_angle),
+    row!("PhysicsInformedMasking", physics_mask),
 ];
 
 /// The multi-output stage names that have a description.
