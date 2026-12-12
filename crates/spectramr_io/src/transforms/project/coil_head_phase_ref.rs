@@ -254,6 +254,8 @@ where
         } else {
             combined_blocks::<T>(x, &b, plan)?
         };
+        let mut out = out;
+        super::coil_head_axes::canon_held(&mut out);
         s.image_mut(key)?.replace_data(out)?;
     }
     Ok(())

@@ -297,10 +297,14 @@ impl Stage for CoilHead {
         }
         for (_, _, keys) in groups {
             let a = s.image_mut(keys[0])?.take_data()?.into_owned();
-            let out = match layout {
+            let mut out = match layout {
                 Some(cg) => super::coil_head_groups::grouped(a, cg, is_kspace, &self.plan)?,
                 None => apply(a, self.mode, is_kspace, &self.plan)?,
             };
+            // Computed lanes write the canonical NaN (kernels/math/canon.rs); moved lanes keep theirs.
+            if layout.is_some() || super::coil_head_axes::computes(self.mode) {
+                super::coil_head_axes::canon_held(&mut out);
+            }
             for k in &keys[1..] {
                 put(s, k, out.clone())?;
             }

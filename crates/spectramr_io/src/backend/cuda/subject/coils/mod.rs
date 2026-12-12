@@ -22,7 +22,6 @@ pub(in crate::backend::cuda) static MODULE: Module = Module {
         include_str!("../../runtime/fconst.cuh"),
         include_str!("../../runtime/hypot.cu"),
         include_str!("../../runtime/hypot64.cu"),
-        include_str!("../../runtime/x86nan.cu"),
         include_str!("../../runtime/cplx.cuh"),
         include_str!("../../runtime/half.cuh"),
         include_str!("../../runtime/reduce.cuh"),

@@ -119,17 +119,17 @@ __device__ void cc_mix(const R* x, R* y, const double2* mix, bool pairs, unsigne
             xr = x[2 * e];
             xi = x[2 * e + 1];
         }
-        re = xn_add(re, xn_sub(xn_mul(zr, xr), xn_mul(zi, xi)));
-        im = xn_add(im, xn_add(xn_mul(zr, xi), xn_mul(zi, xr)));
+        re = re + (zr * xr - zi * xi);
+        im = im + (zr * xi + zi * xr);
     }
     if (pairs) {
         u64 pr = ((item * k + kk) * 2) * hw + q;
-        y[pr * S + s] = re;
-        y[(pr + hw) * S + s] = im;
+        y[pr * S + s] = rt_canon(re);
+        y[(pr + hw) * S + s] = rt_canon(im);
     } else {
         u64 e = ((item * k + kk) * hw + q) * S + s;
-        y[2 * e] = re;
-        y[2 * e + 1] = im;
+        y[2 * e] = rt_canon(re);
+        y[2 * e + 1] = rt_canon(im);
     }
 }
 extern "C" __global__ void cc_mix_f4(const float* x, float* y, const double2* mix, unsigned pairs,

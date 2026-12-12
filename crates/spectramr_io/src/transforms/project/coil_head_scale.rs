@@ -117,6 +117,8 @@ pub fn apply(
             DType::C64 => scaled::<f32>(a, image, &mine, plan)?,
             _ => scaled::<f64>(a, image, &mine, plan)?,
         };
+        let mut out = out;
+        super::coil_head_axes::canon_held(&mut out);
         put(s, key, out)?;
     }
     Ok(())

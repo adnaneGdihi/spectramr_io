@@ -57,8 +57,8 @@ __device__ void hd_shift(const T* a, T* o, u64 planes, unsigned H, unsigned W, u
     unsigned sx = out ? (x + W - W / 2) % W : (x + W / 2) % W;
     u64 e = p * hw + (u64)sy * W + sx;
     T re = a[2 * e], im = a[2 * e + 1];
-    o[2 * t] = out ? re * s : re;
-    o[2 * t + 1] = out ? im * s : im;
+    o[2 * t] = out ? rt_canon(re * s) : re;
+    o[2 * t + 1] = out ? rt_canon(im * s) : im;
 }
 
 // r[item, g, d, y, x] = sqrt(sum |z|^2) over the group's coils: contiguous groups of C / G coils,
@@ -79,17 +79,17 @@ __device__ void hd_rss(const T* z, unsigned cplx, T* r, unsigned b, unsigned C, 
             unsigned ch = strided ? k * G + g : g * per + k;
             u64 e = (item * C + ch) * plane + q;
             T m = cplx ? hd_abs<T>(z[2 * e], z[2 * e + 1]) : (T)fabs((double)z[e]);
-            part = xn_add(part, xn_mul(m, m));
+            part = part + m * m;
         }
-        acc = g0 == 0 ? part : xn_add(acc, part);
+        acc = g0 == 0 ? part : acc + part;
     }
-    r[t] = xn_sqrt(acc);
+    r[t] = rt_canon(sqrt(acc));
 }
 
 template <typename T>
 __device__ void hd_mag(const T* z, T* r, u64 n) {
     u64 t = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    if (t < n) r[t] = hd_abs<T>(z[2 * t], z[2 * t + 1]);
+    if (t < n) r[t] = rt_canon(hd_abs<T>(z[2 * t], z[2 * t + 1]));
 }
 
 // r (B, 1, D, H, W) real to z (B, 1, Do, H, W): adjacent slices as (re, im) or (r, 0).
@@ -115,8 +115,8 @@ __device__ void hd_div(T* r, const double* by, unsigned n, u64 per) {
     u64 t = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     u64 item = t / per;
     T v = r[t];
-    for (unsigned j = 0; j < n; ++j) v = xn_div(v, (T)by[item * n + j]);
-    r[t] = v;
+    for (unsigned j = 0; j < n; ++j) v = v / (T)by[item * n + j];
+    r[t] = rt_canon(v);
 }
 
 // T to the held X: a plain cast, or float16 bits as the host rounds them (via float32 from double).

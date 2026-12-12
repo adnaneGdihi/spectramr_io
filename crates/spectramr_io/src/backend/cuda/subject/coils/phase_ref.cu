@@ -78,8 +78,8 @@ __device__ void pr_emit(const T* y, X* out, unsigned b, unsigned N, unsigned S, 
     unsigned blk = n / S, sl = n % S;
     u64 ch = ((u64)cut * nb + blk) * 2, hws = plane * S, ch_n = (u64)cuts * nb * 2;
     u64 o = (item * ch_n + ch) * hws + q * S + sl;
-    out[o] = hd_cvt<X>(y[2 * t]);
-    out[o + hws] = hd_cvt<X>(y[2 * t + 1]);
+    out[o] = hd_cvt<X>(rt_canon(y[2 * t]));
+    out[o + hws] = hd_cvt<X>(rt_canon(y[2 * t + 1]));
 }
 
 // The acquired phase-encode lines of the reference as the (B, 1, H, W, S) u8 label: a line is

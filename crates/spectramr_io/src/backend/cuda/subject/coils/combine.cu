@@ -112,7 +112,7 @@ extern "C" __global__ void cb_rss_image(const float2* a, float* out, unsigned b,
     u64 item = r / groups;
     unsigned per = c / groups;
     u64 q = (u64)((y + H - H / 2) % H) * W + (xx + W - W / 2) % W;
-    out[t] = cb_rss(a, (item * c * D + d) * hw + q, (u64)D * hw, g * per, (g + 1) * per, s, 2);
+    out[t] = rt_canon(cb_rss(a, (item * c * D + d) * hw + q, (u64)D * hw, g * per, (g + 1) * per, s, 2));
 }
 
 // The forward FFT's output f[(item, d), k, l] at its centred position, as float32 [Re, Im]
@@ -128,6 +128,6 @@ extern "C" __global__ void cb_scatter(const float2* f, float* out, unsigned b, u
     u64 q = (u64)((y + H - H / 2) % H) * W + (xx + W - W / 2) % W;
     float2 v = f[(item * D + d) * hw + q];
     u64 o = (item * 2 * hw + (u64)y * W + xx) * D + d;
-    out[o] = v.x * s;
-    out[o + hw * D] = v.y * s;
+    out[o] = rt_canon(v.x * s);
+    out[o + hw * D] = rt_canon(v.y * s);
 }

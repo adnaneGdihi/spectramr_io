@@ -19,7 +19,7 @@ use super::super::super::kernels::math::permute::permute_threads;
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
-use super::super::stage::{Stage, StageCtx, put};
+use super::super::stage::{Stage, StageCtx, put_computed};
 use super::coils::MAPS;
 use num_complex::Complex;
 use std::borrow::Cow;
@@ -148,7 +148,7 @@ impl SvdCompression {
                 )?;
                 Array::owned(&out_sh, unslice(y, sliced_out, t)?)?
             };
-            put(s, &name, out)?;
+            put_computed(s, &name, out)?;
         }
         Ok(())
     }
