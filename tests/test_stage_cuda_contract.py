@@ -43,7 +43,7 @@ def _shell(name, options):
     return Shell()
 
 
-DATASET_LEVEL = {"CentredFit", "FixedScale"}
+DATASET_LEVEL = {"CentredFit", "FixedScale", "NufftAdjointRecon", "_ResampleToReferenceTransform"}
 
 
 def _x(shape, dtype=torch.float32, seed=0):
@@ -177,7 +177,7 @@ CASES = {
     "HardwareUnwarp": _real(lambda: _project().HardwareUnwarp(_unwarp_artifact()),
                             {"input": _x((2, 5, 4, 3))}),
     "SimulateULFFromQMaps": _real(
-        lambda: _project().SimulateULFFromQMaps(run_seed=7),
+        lambda: _project().SimulateULFFromQMaps(3.0, run_seed=7),
         {"pd": _x((1, 8, 6, 2)).abs(), "t1": _x((1, 8, 6, 2)).abs() * 100 + 500,
          "t2": _x((1, 8, 6, 2)).abs() * 10 + 50}),
     "NufftAdjointRecon": lambda: (_shell("NufftAdjointRecon", NUFFT), {"input": _x((4, 8, 6, 1))},
@@ -194,10 +194,6 @@ HOST_FIELDS = {
 
 # Entries a case hands the host as label maps rather than scalar images.
 LABELS = {"_ResampleToReferenceTransform": {"seg"}}
-
-
-
-
 
 
 def _subject(entries, arrays, k, name):
@@ -285,7 +281,7 @@ def test_merge_outputs_is_the_one_builder_of_image_dicts() -> None:
     assert res["alias"] == {**aux, "data": "w", "type": ["intensity", "intensity"]}
     assert res["keep"] == {**aux, "data": "v", "affine": "a2"}
     assert "ghost" not in res
-    assert (res["plain"], res["n"]) == ("z", [3])
+    assert res["plain"] == "z" and res["n"].tolist() == [3]
 
 
 @GPU

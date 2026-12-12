@@ -60,11 +60,11 @@ def _compare(options, kspace, traj=None):
     per = options if isinstance(options, list) else [options] * kspace.shape[0]
     host = []
     for k in range(kspace.shape[0]):
-        stage = _shell(per[k])
         fields = {"kspace": T.ScalarImage(tensor=kspace[k].clone())}
         if traj is not None:
             fields["traj"] = traj[k].clone()
-        host.append(stage(T.Subject(**fields, file_id=f"n{k}")))
+        subject = T.Subject(**fields, file_id=f"n{k}")  # a built row: options as overrides
+        host.append(nat.plane_stage_apply(_shell(per[k]), subject, overrides=dict(per[k])))
     batch = {"kspace": {"data": kspace.cuda()},
              "file_id": [f"n{k}" for k in range(kspace.shape[0])]}  # fmt: skip
     if traj is not None:

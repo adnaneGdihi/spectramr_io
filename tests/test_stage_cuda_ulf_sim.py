@@ -64,7 +64,7 @@ def _close(got, want, what):
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
 @pytest.mark.parametrize("b", [1, 3])
 def test_ulf_matches_host(noise, emi, dtype, b):
-    stage = P.SimulateULFFromQMaps(enable_noise=noise, enable_emi=emi, run_seed=7)
+    stage = P.SimulateULFFromQMaps(3.0, enable_noise=noise, enable_emi=emi, run_seed=7)
     host, res = _run(stage, _maps(b, dtype))
     dev = dict(res.check())
     for k, h in enumerate(host):
@@ -76,7 +76,7 @@ def test_ulf_matches_host(noise, emi, dtype, b):
 
 def test_ulf_units_check_raises_the_host_text():
     # A non-default T1 key: the text names the item's own key, and the median comes from aux.
-    stage = P.SimulateULFFromQMaps(enable_noise=False, t1_map="t1_s")
+    stage = P.SimulateULFFromQMaps(3.0, enable_noise=False, t1_map="t1_s")
     maps = _maps(2, t1_scale=1.0)
     maps["t1_s"] = maps.pop("t1") / 1000.0  # seconds
     with pytest.raises(ValueError) as host:
