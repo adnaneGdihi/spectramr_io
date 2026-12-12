@@ -172,10 +172,14 @@ fn every_stage_that_writes_a_status_names_its_reasons() {
     };
     assert!(red(&[]).contains("writes a status and lists no reason"));
     assert!(red(&[(1, 5, "a"), (5, 9, "b")]).contains("overlap"));
-    assert!(red(&[(0, 2, "a")]).contains("starts below 1"));
+    assert!(red(&[(0, 2, "a")]).contains("holds 0"));
+    assert!(red(&[(-2, 0, "a")]).contains("holds 0"));
+    assert!(red(&[(-1, 1, "a")]).contains("holds 0"));
     assert!(red(&[(3, 2, "a")]).contains("is empty"));
+    assert!(red(&[(-3, -1, "w"), (-1, -1, "v")]).contains("overlap"));
     owes_reasons("Planted", &Plan::default(), &[]).unwrap();
     owes_reasons("Planted", &planted, &[(4, 9, "b"), (1, 3, "a")]).unwrap();
+    owes_reasons("Planted", &planted, &[(-2, -1, "w"), (1, 3, "a")]).unwrap();
     let e = reason("ComplementaryRepMasking", 2)
         .unwrap_err()
         .to_string();
@@ -191,19 +195,19 @@ fn every_stage_that_writes_a_status_names_its_reasons() {
             assert!(!why.is_empty(), "{name}");
             for c in [lo, hi] {
                 assert_eq!(reason(name, c).unwrap(), why);
-                assert!(
-                    message(
-                        name,
-                        c,
-                        &MsgCtx {
-                            aux: [0.0; 2],
-                            file_id: "f",
-                            item: &[]
-                        }
-                    )
-                    .starts_with("f"),
-                    "{name} {c}"
+                let text = message(
+                    name,
+                    c,
+                    &MsgCtx {
+                        aux: [0.0; 2],
+                        file_id: "f",
+                        item: &[],
+                        image: "img",
+                    },
                 );
+                // An error names the item; a warning is the host's own text, which does not.
+                assert!(c < 0 || text.starts_with("f"), "{name} {c}: {text}");
+                assert!(c > 0 || !text.starts_with("f:"), "{name} {c}: {text}");
             }
         }
     }

@@ -3,7 +3,8 @@
 //! normalization scale torch's quantile (`normalize.rs`), both from the radix selection at the
 //! host's ranks, so every statistic is an exact order statistic or the host's fixed-tree sum and
 //! the outputs are bitwise the host's. Data-dependent branches (a constant item, a NaN to repair)
-//! run on the device from flags; nothing is read back.
+//! run on the device from flags; nothing is read back. Where the host warns and leaves an item as
+//! it is, `RescaleIntensity` writes a warning code into the call's status vector.
 
 use super::common::{aligned, build_opts, built, u};
 use super::intensity::{dims, scratch, steps, up, zscore_table};
@@ -112,6 +113,7 @@ pub(super) fn rescale(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()
     if let Some((lo, hi)) = given
         && (hi - lo) as f32 == 0.0
     {
+        super::rescale_masked::warn_codes(dev, b, (0, count), true)?;
         return dev.l.copy(out, x, 4 * dev.elems());
     }
     let n = dev.elems();
@@ -139,6 +141,7 @@ pub(super) fn rescale(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()
     if count != 0 {
         dev.runc("mk_skip_empty", b, &mut [Arg::P(count), u(b), Arg::P(sv)])?;
     }
+    super::rescale_masked::warn_codes(dev, b, (sv, count), false)?;
     steps(dev, (out, x, out), sv, per)
 }
 

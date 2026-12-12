@@ -1,7 +1,7 @@
 //! Masked `RescaleIntensity` cut-offs: each masked item's numpy percentiles over the voxels its
 //! `<image>.mask` selects (`compact.rs`), at ranks the device takes from each item's count, so
 //! the cut-offs are the host's exact order statistics without a sync. An empty mask leaves the
-//! item as it is, as the host does (it warns; the device cannot without a sync).
+//! item as it is, as the host does, and its warning goes through the status vector.
 
 use super::common::{aligned, u};
 use super::reduce::{self, Ranks, Scratch};
@@ -48,4 +48,25 @@ pub(super) fn cut(
     ];
     dev.runc("in_cut", b, &mut a)?;
     Ok((cut, count))
+}
+
+/// The host's warnings as status codes, when the call carries a status vector: an empty mask
+/// (`count`, 0 when unmasked) or a constant item (`sv`'s skip flag, or every item).
+pub(super) fn warn_codes(
+    dev: &Dev,
+    b: usize,
+    (sv, count): (u64, u64),
+    all_const: bool,
+) -> Result<()> {
+    if dev.status == 0 {
+        return Ok(());
+    }
+    let mut a = [
+        Arg::P(sv),
+        Arg::P(count),
+        u(b),
+        Arg::U(all_const.into()),
+        Arg::P(dev.status),
+    ];
+    dev.runc("in_rs_status", b, &mut a)
 }

@@ -152,6 +152,19 @@ extern "C" __global__ void in_prep_mm(const float* mm, u32 nseg, float mul, floa
     v[5] = strict ? (r == floor) : (r < floor);
 }
 
+// RescaleIntensity's warning codes (transforms/device/rescale_mask.rs): -1 where the item's mask
+// selects nothing (count, or null), else -2 where the item is left as it is for a constant range
+// (all_const, or sv's skip flag), else 0. Every item is written.
+extern "C" __global__ void in_rs_status(const float* sv, const u32* count, u32 nseg, u32 all_const,
+                                        int* st) {
+    u32 s = blockIdx.x * blockDim.x + threadIdx.x;
+    if (s >= nseg) return;
+    int c = 0;
+    if (count && count[s] == 0) c = -1;
+    else if (all_const || (sv && sv[6 * s + 5] != 0.f)) c = -2;
+    st[s] = c;
+}
+
 // out = steps(src) per segment from sv (sub, div, mul, add, mask bits 1/2/4/8, skip); a skipped
 // segment copies x instead. grid (blocks over per / 4, segments): each thread owns 4
 // consecutive lanes, through float4 when the segment and the three buffers are 16-byte aligned.

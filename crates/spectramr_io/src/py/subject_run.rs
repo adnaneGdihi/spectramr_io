@@ -154,9 +154,11 @@ fn gpu_stage_run<'py>(
             m.getattr("reserve").map(Bound::unbind)
         })?;
         let per = PyTuple::new(py, &items)?;
+        let kw = PyDict::new(py);
+        kw.set_item("image", image)?;
         let (t, op, call): (Bound<'py, PyAny>, i32, i32) = reserve
             .bind(py)
-            .call1((name, ids, &device, per))?
+            .call((name, ids, &device, per), Some(&kw))?
             .extract()?;
         (record_ptr(&t, ordinal)?, op, call)
     } else {

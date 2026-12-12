@@ -129,11 +129,11 @@ def test_gpu_transform_well_formed_still_runs() -> None:
 def test_the_status_record_is_a_checked_tensor() -> None:
     x = torch.zeros(SHAPE, dtype=torch.complex64, device="cuda")
     out = torch.empty_like(x)
-    short = torch.zeros(10, dtype=torch.int32, device="cuda")[:4]
-    with pytest.raises(ValueError, match="record: the tensor holds 16 bytes, the call needs 40"):
+    short = torch.zeros(20, dtype=torch.int32, device="cuda")[:4]
+    with pytest.raises(ValueError, match="record: the tensor holds 16 bytes, the call needs 80"):
         _call(x, out, record=(short, 1, 1))
     with pytest.raises(ValueError, match="record: dtype <i8"):
-        _call(x, out, record=(torch.zeros(10, dtype=torch.int64, device="cuda"), 1, 1))
+        _call(x, out, record=(torch.zeros(20, dtype=torch.int64, device="cuda"), 1, 1))
     with pytest.raises(ValueError, match="record: not a CUDA tensor"):
         _call(x, out, record=(short.data_ptr(), 1, 1))  # a raw address is no longer taken
 
