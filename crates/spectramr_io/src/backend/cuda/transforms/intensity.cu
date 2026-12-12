@@ -15,17 +15,37 @@ extern "C" __global__ void in_noise(const float* x, float* out, const u64* seeds
     out[i] = rt_canon(__fadd_rn(x[i], neg ? -n : n));
 }
 
-// x^p with elementwise.rs's Unary::Pow fast paths, then CUDA powf on the float32 exponent, as
-// torch's pow: not bitwise to the host's pow_row (owner ruling 2026-12-11; the bound is in
-// tests/test_powpos_cuda.py).
+// x^p with elementwise.rs's Unary::Pow fast paths (mode 1..6), then CUDA powf on the float32
+// exponent, as torch's pow: not bitwise to the host's pow_row (owner ruling 2026-12-11; the bound
+// is in tests/test_powpos_cuda.py).
+__device__ __forceinline__ int in_pow_mode(double p) {
+    return p == 2.0 ? 1 : p == 3.0 ? 2 : p == 0.5 ? 3 : p == -0.5 ? 4 : p == -1.0 ? 5
+         : p == -2.0 ? 6 : 0;
+}
+
+__device__ __forceinline__ float in_pow_m(float x, int m, float g) {
+    switch (m) {
+        case 1: return __fmul_rn(x, x);
+        case 2: return __fmul_rn(__fmul_rn(x, x), x);
+        case 3: return __fsqrt_rn(x);
+        case 4: return __fdiv_rn(1.0f, __fsqrt_rn(x));
+        case 5: return __fdiv_rn(1.0f, x);
+        case 6: return __fdiv_rn(1.0f, __fmul_rn(x, x));
+        default: return powf(x, g);
+    }
+}
+
 __device__ __forceinline__ float in_pow(float x, double p) {
-    if (p == 2.0) return __fmul_rn(x, x);
-    if (p == 3.0) return __fmul_rn(__fmul_rn(x, x), x);
-    if (p == 0.5) return __fsqrt_rn(x);
-    if (p == -0.5) return __fdiv_rn(1.0f, __fsqrt_rn(x));
-    if (p == -1.0) return __fdiv_rn(1.0f, x);
-    if (p == -2.0) return __fdiv_rn(1.0f, __fmul_rn(x, x));
-    return powf(x, __double2float_rn(p));
+    return in_pow_m(x, in_pow_mode(p), __double2float_rn(p));
+}
+
+// One lane of in_gamma: its output, and its sign and NaN flags.
+__device__ __forceinline__ float in_gamma_lane(float v, int m, float g, u32 invert, int* neg,
+                                               int* nan) {
+    *neg |= v < 0.0f;
+    *nan |= v != v;
+    float o = in_pow_m(v, m, g);
+    return rt_canon(invert ? __fmul_rn(v, o) : o);
 }
 
 // Gamma (transforms/intensity.rs gamma) per channel segment, p = gamma (1 - gamma inverted), in
@@ -33,17 +53,30 @@ __device__ __forceinline__ float in_pow(float x, double p) {
 // caller) collect whether the segment holds a negative lane / a NaN. The host takes
 // sign(x) |x|^p when the segment's minimum is negative (a NaN is that minimum); that differs from
 // x^p only on lanes that are not positive, which in_gamma_fix rewrites.
+// Four lanes per thread (one float4 when aligned), as torch's elementwise kernels vectorise: one
+// lane per thread left the P100 at 1.35x torch's time on the same powf.
 extern "C" __global__ void in_gamma(const float* x, float* out, const double* p, u32* flags,
                                     u64 per, u64 total, u32 invert) {
-    // grid (blocks over per, segments): every block lies in one segment.
-    u64 j = (u64)blockIdx.x * blockDim.x + threadIdx.x, s = blockIdx.y, i = s * per + j;
+    // grid (blocks over per / 4, segments): every block lies in one segment.
+    u64 j = 4 * ((u64)blockIdx.x * blockDim.x + threadIdx.x), s = blockIdx.y;
     (void)total;
-    int neg = 0, nan = 0;
-    if (j < per) {
-        float v = x[i], o = in_pow(v, p[s]);
-        neg = v < 0.0f;
-        nan = v != v;
-        out[i] = rt_canon(invert ? __fmul_rn(v, o) : o);
+    double pd = p[s];
+    int m = in_pow_mode(pd), neg = 0, nan = 0;
+    float g = __double2float_rn(pd);
+    const float* xs = x + s * per;
+    float* os = out + s * per;
+    bool vec = j + 3 < per && ((unsigned long long)(xs + j) & 15) == 0 &&
+               ((unsigned long long)(os + j) & 15) == 0;
+    if (vec) {
+        float4 v = *reinterpret_cast<const float4*>(xs + j), r;
+        r.x = in_gamma_lane(v.x, m, g, invert, &neg, &nan);
+        r.y = in_gamma_lane(v.y, m, g, invert, &neg, &nan);
+        r.z = in_gamma_lane(v.z, m, g, invert, &neg, &nan);
+        r.w = in_gamma_lane(v.w, m, g, invert, &neg, &nan);
+        *reinterpret_cast<float4*>(os + j) = r;
+    } else {
+        for (u64 k = j; k < per && k < j + 4; ++k)
+            os[k] = in_gamma_lane(xs[k], m, g, invert, &neg, &nan);
     }
     neg = __syncthreads_or(neg);
     nan = __syncthreads_or(nan);

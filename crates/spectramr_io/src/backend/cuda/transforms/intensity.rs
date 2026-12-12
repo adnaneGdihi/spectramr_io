@@ -111,7 +111,7 @@ pub(super) fn gamma(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> 
         Arg::U(invert.into()),
     ];
     dev.c
-        .run("in_gamma", seg_grid(n, vox)?, super::BLOCK, &mut a)?;
+        .run("in_gamma", seg_grid(n, vox.div_ceil(4))?, super::BLOCK, &mut a)?;
     let parts = vox.div_ceil(super::BLOCK as usize).clamp(1, FIX_PARTS) as u32;
     let mut f = [
         Arg::P(x),
