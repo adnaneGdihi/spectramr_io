@@ -93,6 +93,7 @@ pub fn federated_pair(call: &Call) -> Result<Plan> {
             }
             for (name, (a, c)) in [("input", (0, 2)), ("target", (1, 3))] {
                 let o = b.output(name, vec![n, ss[0], ss[1] + ts[1], ss[2], ss[3]], dt);
+                b.plan.like.push(super::like(name, &keys[a], ""));
                 b.place_on(&keys[a], o, 2, 0)?;
                 b.place_on(&keys[c], o, 2, ss[1])?;
             }
@@ -111,6 +112,7 @@ pub fn federated_pair(call: &Call) -> Result<Plan> {
             for (name, k) in moves {
                 let t = input(call, k)?;
                 let o = b.output(name, t.shape.clone(), dt);
+                b.plan.like.push(super::like(name, k, ""));
                 b.place(k, o, 0)?;
             }
         }

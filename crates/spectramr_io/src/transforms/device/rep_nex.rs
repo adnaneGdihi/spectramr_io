@@ -270,6 +270,7 @@ pub fn target(call: &Call) -> Result<Plan> {
         let single =
             |j: usize, a: bool| -> Items { (0..bn).map(|_| (vec![(j, a)], None)).collect() };
         let oi = out(name("input"), shape(vec![s, c]), &mut plan);
+        plan.like.push(super::like(&name("input"), p, ""));
         combos.push((oi, (rep, plane, 0), single(0, false)));
         if stacked {
             if !is_public {
@@ -298,6 +299,7 @@ pub fn target(call: &Call) -> Result<Plan> {
                 (vec![s, parts * c], parts * plane)
             };
             let o = out("kspace_reps".into(), shape(sh), &mut plan);
+            plan.like.push(super::like("kspace_reps", p, ""));
             for q in 0..parts {
                 let off = if comb[0] { q * rep } else { q * plane };
                 combos.push((o, (parts * rep, slice, off), single(q, q > 0)));
@@ -328,6 +330,7 @@ pub fn target(call: &Call) -> Result<Plan> {
                 });
             }
             let o = out(name("target"), shape(vec![s, c]), &mut plan);
+            plan.like.push(super::like(&name("target"), p, ""));
             combos.push((o, (rep, plane, 0), it));
         }
         if is_public {

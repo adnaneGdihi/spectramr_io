@@ -27,12 +27,12 @@ pub fn message(code: i32, m: &super::MsgCtx) -> String {
     let file_id = m.file_id;
     match code {
         OFF_GRID => format!(
-            "a spatial augmentation ran on a zero-padded slice ({file_id}: its acquisition is not \
+            "{file_id}: a spatial augmentation ran on a zero-padded slice ({file_id}: its acquisition is not \
              the grid); the twin runs on the acquired region only, which the augmentation has \
              moved. Disable spatial augmentation for this arm, or serve slices at least \
              data.sampling.patch_size."
         ),
-        c => format!("RefuseSpatialAugmentationOfPaddedSlice: status {c}"),
+        c => format!("{file_id}: RefuseSpatialAugmentationOfPaddedSlice status {c}"),
     }
 }
 

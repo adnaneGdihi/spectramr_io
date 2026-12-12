@@ -181,8 +181,8 @@ __device__ void fh_mask(Z* z, const unsigned char* m, unsigned h, unsigned w,
     }
     z[e] = v;
 }
-__device__ __forceinline__ float fh_abs(float2 v) { return hypotf(v.x, v.y); }
-__device__ __forceinline__ double fh_abs(double2 v) { return hypot(v.x, v.y); }
+__device__ __forceinline__ float fh_abs(float2 v) { return hypot_cr(v.x, v.y); }
+__device__ __forceinline__ double fh_abs(double2 v) { return hypot64_cr(v.x, v.y); }
 template <typename Z>
 __device__ void fh_mag(const Z* z, typename fh_r<Z>::T* out, unsigned h, unsigned w, unsigned d,
                        typename fh_r<Z>::T s, unsigned long long n) {

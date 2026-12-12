@@ -142,7 +142,8 @@ impl Group {
             )));
         }
         let im = s.image_mut(p)?;
-        let mut a = im.take_data()?;
+        // A lifted Python image is borrowed; the move writes in place, so it owns a copy first.
+        let mut a = im.take_data()?.into_owned();
         match dt {
             DType::C64 => moved(a.view_mut::<Complex<f32>>()?, n, s4, &all, o[0])?,
             _ => moved(a.view_mut::<Complex<f64>>()?, n, s4, &all, o[0])?,

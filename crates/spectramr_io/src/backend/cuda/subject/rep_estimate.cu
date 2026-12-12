@@ -65,7 +65,7 @@ extern "C" __global__ void rr_surface(const float* z, float* surf, unsigned c, u
     float acc = 0.0f;
     for (unsigned cc = 0; cc < c; ++cc) {
         const float* v = z + 2 * ((p * c + cc) * hw + (unsigned long long)sy * w + sx);
-        acc = __fadd_rn(acc, hypotf(__fmul_rn(v[0], scale), __fmul_rn(v[1], scale)));
+        acc = __fadd_rn(acc, hypot_cr(__fmul_rn(v[0], scale), __fmul_rn(v[1], scale)));
     }
     surf[e] = acc;
 }
@@ -170,7 +170,7 @@ extern "C" __global__ void rr_fine(const double* tmp, const double* ex, double* 
             re = __dadd_rn(re, __dsub_rn(__dmul_rn(ar, br), __dmul_rn(ai, bi)));
             im = __dadd_rn(im, __dadd_rn(__dmul_rn(ar, bi), __dmul_rn(ai, br)));
         }
-        acc = __dadd_rn(acc, hypot(re, im));
+        acc = __dadd_rn(acc, hypot64_cr(re, im));
     }
     fine[e] = acc;
 }

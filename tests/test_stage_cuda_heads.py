@@ -86,15 +86,17 @@ def _both(name, opts, entries, stamps):
     for k, st in enumerate(stamps):
         fields = {key: T.ScalarImage(tensor=v[k].clone()) for key, v in entries.items()}
         sub = T.Subject(**fields, **st, file_id=ids[k])
-        if name in H.DATASET_LEVEL:
-            host.append(nat.plane_stage_apply(_shell(name, opts), sub, overrides=dict(opts)))
-        else:
-            host.append(_shell(name, opts)(sub))
+        with T.draw_scope(ids[k], pass_index=0, seed=13):
+            if name in H.DATASET_LEVEL:
+                host.append(nat.plane_stage_apply(_shell(name, opts), sub, overrides=dict(opts)))
+            else:
+                host.append(_shell(name, opts)(sub))
     want = nat.plane_collate(host)
     batch = {k: v.cuda() for k, v in entries.items()}
     meta = [{"file_id": ids[k], **st} for k, st in enumerate(stamps)]
-    dev = gpu_stage.stage(name, batch, opts, image=next(iter(entries)), meta=meta)
-    for key in stamps[0]:
+    seeds = [nat.plane_draw_seed(13, 0, f, name, "0") for f in ids]
+    dev = gpu_stage.stage(name, batch, opts, image=next(iter(entries)), seeds=seeds, meta=meta)
+    for key in [*stamps[0], "file_id"]:  # the caller's meta stays with the caller
         want.pop(key, None)
     return H, {k: (v["data"] if isinstance(v, dict) else v) for k, v in want.items()}, dict(dev)
 
@@ -165,8 +167,8 @@ def test_per_key_image_is_the_host_move_without_its_transforms(dtype) -> None:
         fx = (np.arange(6, dtype=f32) - f32(3)) / f32(6)
         phi = f32(-2 * np.pi) * ((f32(0) + fy[:, None] * f32(dy)) + fx[None, :] * f32(dx))
         ramp = np.cos(phi.astype(np.float64)).astype(f32) + 1j * np.sin(phi.astype(np.float64)).astype(f32)
-        img = _fft2c(_fft2c(z, inverse=True))
-        want = _fft2c(_fft2c(_fft2c(img * ramp, inverse=True)), inverse=True)
+        img = _fft2c(z, inverse=True)  # ifft2c, then fourier_shift's fft2c, ramp, ifft2c, then fft2c
+        want = _fft2c(_fft2c(_fft2c(img) * ramp, inverse=True))
         tol = (2e-5 if real is np.float32 else 1e-6) * np.abs(want).max()
         np.testing.assert_allclose(dev[b, ..., 0], want, atol=tol, rtol=0)
 

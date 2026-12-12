@@ -174,7 +174,8 @@ def _average(mode):
     def stage(subject):
         x = subject["kspace"].data.numpy()
         n = int(subject["_n"])
-        out = merge(x, n, mode == "phase_aligned")
+        with np.errstate(all="ignore"):  # the plane's merge warns about nothing; numpy's would
+            out = merge(x, n, mode == "phase_aligned")
         subject["kspace"].set_data(torch.from_numpy(out))
         return subject
 

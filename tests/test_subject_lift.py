@@ -38,7 +38,8 @@ def test_a_flat_list_or_tuple_round_trips(value) -> None:
 
 def test_a_list_reaches_the_stage() -> None:
     sub = T.Subject(_g=T.ScalarImage(tensor=torch.zeros(6, 4, 8, 6, dtype=torch.complex64)),
-                    _g_order=[1, 0, 2], _g_context="c", _g_loo="stack", file_id="f0")  # fmt: skip
+                    _g_order=[1, 0, 2], _g_context="c", _g_loo="stack", _combine=False,
+                    file_id="f0")  # fmt: skip
     from spectramr.data.plane.transform import NativeStage, Transform
 
     class Target(NativeStage, Transform):
@@ -47,7 +48,7 @@ def test_a_list_reaches_the_stage() -> None:
         def _plane_options(self):
             return {}
 
-    opts = {"groups": ["_g"], "target_mode": "complex_mean", "public": "_g"}  # combine is text or absent
+    opts = {"groups": ["_g"], "target_mode": "complex_mean", "public": "_g", "combine": "_combine"}
     out = nat.plane_stage_apply(Target(), sub, overrides=opts)  # raised on a dropped order
     assert "_g" in out
 

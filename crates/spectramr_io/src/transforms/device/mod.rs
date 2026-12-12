@@ -17,6 +17,7 @@ pub mod b0;
 pub mod centred_fit;
 pub mod checks;
 pub mod coil_keep;
+pub mod concat;
 pub mod copies;
 pub mod crop_pad;
 pub mod echoes;
@@ -170,7 +171,7 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 41] = [
     row!("NoiseGateTransform", noise_gate),
     row!("KeptMeasurementCheck", kept),
     row!("KSpaceTruncation", truncation),
-    ("ConcatRole", heads::concat_role, NONE, silent),
+    ("ConcatRole", concat::concat_role, NONE, silent),
     ("ContrastViews", heads::contrast_views, NONE, silent),
     ("FederatedPair", heads_rep::federated_pair, NONE, silent),
     (
