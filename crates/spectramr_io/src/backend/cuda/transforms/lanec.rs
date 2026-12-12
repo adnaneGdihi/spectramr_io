@@ -10,6 +10,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("../runtime/rng.cu"),
         include_str!("../runtime/select.cu"),
         include_str!("../runtime/hypot.cu"),
+        include_str!("../runtime/powpos.cu"),
         include_str!("reduce.cu"),
         include_str!("intensity.cu"),
         include_str!("gauss.cu"),

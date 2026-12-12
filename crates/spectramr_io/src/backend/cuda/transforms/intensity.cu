@@ -23,8 +23,16 @@ __device__ __forceinline__ float in_pow(float x, double p) {
     if (p == -0.5) return __fdiv_rn(1.0f, __fsqrt_rn(x));
     if (p == -1.0) return __fdiv_rn(1.0f, x);
     if (p == -2.0) return __fdiv_rn(1.0f, __fmul_rn(x, x));
-    // CUDA's powf (a few ulp, C99 special cases): the ulp move is recorded in REPIN.md.
-    return powf(x, (float)p);
+    // kernels/math/powpos.rs::pow_row, the CPU gamma owner, with its domain test verbatim: g is
+    // the float32 exponent; pow_pos where x is positive and finite and |g ln x| < 700, powf on
+    // the lanes outside (zero, infinities, NaN, negatives, overflow), as the host keeps libm's.
+    float g = __double2float_rn(p);
+    double gd = (double)g;
+    if (x > 0.0f && x < __int_as_float(0x7f800000)) {
+        double y = __dmul_rn(gd, pp_ln_f32(x));
+        if (fabs(y) < 700.0) return __double2float_rn(pp_exp_f64(y));
+    }
+    return powf(x, g);
 }
 
 // Gamma (transforms/intensity.rs gamma) per channel segment: p = gamma (1 - gamma inverted);
