@@ -27,6 +27,9 @@ mod loader;
 mod loader_mask_py;
 pub(super) mod meta_py;
 mod meta_task_py;
+mod multi_domain;
+mod multi_domain_loader;
+mod multi_domain_merge;
 mod non_cartesian_py;
 mod ops;
 mod patches;
@@ -69,5 +72,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     link_watch::register(m)?;
     item_pass::register(m)?;
     project_check::register(m)?;
+    multi_domain_loader::register(m)?;
     draws::register(m)
 }
