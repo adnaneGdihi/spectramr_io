@@ -35,9 +35,13 @@ def _digest(b: np.ndarray) -> bytes:
     )
 
 
+INPUT_NANS: set[int] = set()
+
+
 def _remember(s):
     for _, a in _arrays(s):
         INPUTS.add(_digest(bits(a)))
+    INPUT_NANS.update(_nan_patterns(s))
     return s
 
 
@@ -101,14 +105,23 @@ def _arrays(v, path=""):
             yield from _arrays(x, f"{path}[{i}]")
 
 
-def _bad(v) -> list[str]:
-    """Paths whose NaN bytes are not canonical, leaving out arrays equal to an input."""
+def _bad(v, moved=frozenset(), patterns=frozenset()) -> list[str]:
+    """Paths whose NaN bytes are not canonical, leaving out arrays equal to an input; a path in
+    ``moved`` is held to the move rule instead (only NaN bytes ``patterns`` holds)."""
     out = []
     for path, a in _arrays(v):
         b = bits(a)
         if b.dtype.itemsize not in CANON:
             continue
         if _digest(b) in INPUTS:
+            continue
+        if path in moved:
+            f = b.view(np.float32 if b.dtype.itemsize == 4 else np.float64)
+            new = {int(x) for x in np.unique(b[np.isnan(f)])} - set(patterns)
+            if new:
+                out.append(
+                    f"{path}: a moved entry with computed NaN bytes {sorted(map(hex, new))[:3]}"
+                )
             continue
         f = b.view(np.float32 if b.dtype.itemsize == 4 else np.float64)
         wrong = np.isnan(f) & (b != CANON[b.dtype.itemsize])
@@ -124,6 +137,14 @@ MOVES = {
     *(f"crop_pad[{i}]" for i in range(16)), "resample[1]",
     "middle_slice", "slab_to_channel", "min_size",
     "temporal_flip",
+}  # fmt: skip
+# Entries a computing op only moves: physics masking re-lays the complex target out as Re/Im
+# channels; the operator-consistent augmentation rolls the sensitivity maps by byte gathers
+# (its golden case's output view, entry 2 of the second item).
+MOVED_ENTRIES = {
+    "physics_mask": {"/target"}, "physics_mask_vd_x": {"/target"},
+    "physics_mask_sle": {"/target"},
+    "operator_consistent_augmentation": {"[0][0][1][1][1][2]"},
 }  # fmt: skip
 
 
@@ -160,7 +181,8 @@ def _run(name: str, make, subject) -> None:
         return
     for n, _ in getattr(out, "applied_transforms", []):
         SEEN.setdefault(n, []).append(name)
-    bad = _not_moved(out, patterns) if name in MOVES else _bad(out)
+    moved = MOVED_ENTRIES.get(name, frozenset())
+    bad = _not_moved(out, patterns) if name in MOVES else _bad(out, moved, patterns)
     assert not bad, f"{name}: " + "; ".join(bad[:4])
 
 
@@ -204,7 +226,7 @@ def test_golden_cases_write_canonical_nans(seeded) -> None:
                 outs = run()
             except Exception:
                 continue
-            bad = _bad(outs)
+            bad = _bad(outs, MOVED_ENTRIES.get(case, frozenset()), INPUT_NANS)
             for o in outs if isinstance(outs, list) else [outs]:
                 for n, _ in getattr(o, "applied_transforms", []):
                     SEEN.setdefault(n, []).append(case)
