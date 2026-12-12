@@ -43,7 +43,9 @@ fn empty<'py>(
     let kw = PyDict::new(py);
     kw.set_item("dtype", torch.getattr(dtype)?)?;
     kw.set_item("device", device)?;
-    let t = torch.getattr("empty")?.call((shape.to_vec(),), Some(&kw))?;
+    let t = torch
+        .getattr("empty")?
+        .call(PyTuple::new(py, shape)?, Some(&kw))?;
     let ptr = t.call_method0("data_ptr")?.extract()?;
     Ok((t, ptr))
 }
