@@ -13,11 +13,11 @@ extern "C" __global__ void ph_miscal_tab(const float* uni, u32 b, u32 h, u32 w, 
     double sn, cs;
     if (p < w) {
         float fx = FM(FM(q[m], 3.0f), pi);
-        fd_sincos(DM((double)fx, (double)xs[p]), &sn, &cs);
+        rt_sincos_d(DM((double)fx, (double)xs[p]), &sn, &cs);
     } else {
         float fy = FM(FM(q[4 + m], 3.0f), pi);
         float ph = FM(q[8 + m], (float)6.283185307179586);
-        fd_sincos(DA(DM((double)fy, (double)ys[p - w]), (double)ph), &sn, &cs);
+        rt_sincos_d(DA(DM((double)fy, (double)ys[p - w]), (double)ph), &sn, &cs);
     }
     tab[i] = make_double2(sn, cs);
 }

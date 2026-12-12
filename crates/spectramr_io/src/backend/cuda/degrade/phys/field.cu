@@ -43,12 +43,12 @@ extern "C" __global__ void ph_sm_tab(const float* uni, u32 b, u32 k, u32 h, u32 
     if (p < w) {
         float fx = FM(FS(FM(2.0f, q[2]), 1.0f), maxc);
         double a = DM(pi, DM((double)fx, (double)xs[p]));
-        fd_sincos(a, &sn, &cs);
+        rt_sincos_d(a, &sn, &cs);
     } else {
         float fy = FM(FS(FM(2.0f, q[1]), 1.0f), maxc);
         float ph = FM((float)6.283185307179586, q[3]);
         double a = DA(DM(pi, DM((double)fy, (double)ys[p - w])), (double)ph);
-        fd_sincos(a, &sn, &cs);
+        rt_sincos_d(a, &sn, &cs);
     }
     tab[i] = make_double2(sn, cs);
 }
