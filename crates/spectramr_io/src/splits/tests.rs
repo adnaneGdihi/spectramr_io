@@ -27,7 +27,7 @@ fn holdout_goes_to_val_and_test_site_is_dropped() {
 #[test]
 fn test_site_inside_val_follows_train_in_dropped_order() {
     let sites = s(&["a", "b", "a", "b"]);
-    let r = split_by_site(&sites, &[], &s(&["a", "b"]), &s(&["b"]), REQ).unwrap();
+    let r = split_by_site(&sites, &[], &[], &s(&["b"]), REQ).unwrap();
     assert_eq!(r.test, vec![1, 3, 1, 3]);
     assert_eq!((r.train, r.val), (vec![0, 2], vec![0, 2]));
 }

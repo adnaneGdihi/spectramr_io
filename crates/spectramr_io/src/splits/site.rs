@@ -44,7 +44,7 @@ fn sorted(set: impl IntoIterator<Item = String>) -> Vec<String> {
     v
 }
 
-fn absent<'a>(wanted: &HashSet<&'a str>, present: &HashSet<&str>) -> Vec<String> {
+fn absent(wanted: &HashSet<&str>, present: &HashSet<&str>) -> Vec<String> {
     sorted(
         wanted
             .iter()
