@@ -1,18 +1,18 @@
 //! `RandomB0Distortion` (`data/transforms/realistic_degradations.py:72`): one smooth field per
-//! subject, `B0MapSimulator.generate_smooth_b0((H, W))` (standard normals on a
-//! `max(2, int(n / 8))` grid, torch's bicubic upsampling, `(b - mean) / (std + 1e-8) * 100`) times
-//! one strength `(2 u - 1) max_displacement`, read as a displacement in voxels along W (owner:
-//! a field in Hz used as pixels, so shifts reach tens of voxels, `realistic_degradations.py:96-109`;
-//! reproduced), the same for every depth slice. Each selected image (labels too, as the owner's
+//! subject, the shape of `B0MapSimulator.generate_smooth_b0((H, W))` (standard normals on a
+//! `max(2, int(n / 8))` grid, torch's bicubic upsampling, centred and divided by its peak `|.|`,
+//! so `|shape| <= 1`) times one strength `(2 u - 1) max_displacement`: a displacement in voxels
+//! along W with `|d| <= max_displacement` everywhere. The owner scaled a `std = 100` "Hz" field and
+//! used it as voxels, so its shifts reached tens of voxels (`realistic_degradations.py:101-109`);
+//! that unit error is not reproduced. The same for every depth slice. Each selected image (labels too, as the owner's
 //! `intensity_only=False`) is pulled back through it: `grid_sample` trilinear, `border`,
 //! `align_corners=True`, on the grid `linspace(-1, 1) + 2 d / (W - 1)`
 //! (`volume_warp.py::warp_volume`), a complex image as its real and imaginary channels.
 //!
 //! Every step is the owner's float32 arithmetic on `kernels::interp::{bicubic, grid_sample_3d}`
-//! (both bitwise against torch's AVX2/AVX-512 kernels) except the field's mean and standard
-//! deviation, accumulated in float64 and rounded once (torch: a float32 cascade and its own
-//! accumulator). Equivalence: given the owner's field, bitwise; given its draws, the field to that
-//! rounding and the image within the derived bound in the parity test. float32 and complex64
+//! (both bitwise against torch's AVX2/AVX-512 kernels); the field's mean is accumulated in float64
+//! and rounded once. Equivalence: given the owner's field, bitwise; given its draws, the field
+//! differs from the owner's by the unit fix above (REPIN.md). float32 and complex64
 //! images; other dtypes as the owner's errors or refused by name. Draws: the stage stream (one
 //! counter draw: the normals and one uniform per subject, by distribution), or for parity the
 //! owner's replayed as `RandomB0Distortion.field`, or `.noise` with `.u`.
@@ -104,19 +104,20 @@ pub(crate) fn small(n: usize) -> usize {
     ((n as f64 / 8.0) as usize).max(2)
 }
 
-/// `generate_smooth_b0((h, w)) * strength` in float32, `(h, w)`.
+/// The smooth shape `(b - mean) / max |b - mean|` times `strength = (2 u - 1) md`, float32 `(h, w)`:
+/// a W displacement in voxels with `|d| <= md` (a constant upsampled field is all zeros).
 pub fn field(noise: &[f32], u: f32, md: f64, [h, w]: [usize; 2], t: usize) -> Result<Vec<f32>> {
     let (sh, sw) = (small(h), small(w));
     let mut b = vec![0f32; h * w];
     bicubic(noise, [1, sh, sw], [h, w], &mut b, false, t)?;
-    let n = b.len() as f64;
-    let mean = (b.iter().map(|&v| f64::from(v)).sum::<f64>() / n) as f32;
-    let m64 = b.iter().map(|&v| f64::from(v)).sum::<f64>() / n;
-    let var = b.iter().map(|&v| (f64::from(v) - m64).powi(2)).sum::<f64>() / (n - 1.0);
-    let den = var.sqrt() as f32 + 1e-8f32;
+    let mean = (b.iter().map(|&v| f64::from(v)).sum::<f64>() / b.len() as f64) as f32;
+    let peak = b.iter().fold(0f32, |m, &v| m.max((v - mean).abs()));
     let strength = (u * 2.0 - 1.0) * md as f32;
+    let scale = if peak > 0.0 { strength / peak } else { 0.0 };
+    // Clamped so float32 rounding of `(v - mean) * scale` never steps past the bound.
+    let bound = strength.abs();
     Ok(b.iter()
-        .map(|&v| (v - mean) / den * 100.0 * strength)
+        .map(|&v| ((v - mean) * scale).clamp(-bound, bound))
         .collect())
 }
 

@@ -8,6 +8,7 @@ the trajectory-built M1 of the 2-D pair is compared by bin agreement.
 """
 
 import json
+import re
 import threading
 from pathlib import Path
 
@@ -34,8 +35,16 @@ def _draws(c, keys):
     return {k: np.ascontiguousarray(c[k], np.int64) for k in keys if k in c and c[k].size}
 
 
+# Families whose owner geometry was a defect, moved on purpose (lanes/REPIN.md, L9g): the owner's
+# partial_fourier kept a centred block and its learned_pattern fell back to random bins.
+MOVED = {"partial_fourier", "learned_pattern"}
+ACCEL = _cases("masks_golden.npz")
+
+
 @pytest.mark.parametrize(
-    "c", _cases("masks_golden.npz"), ids=lambda c: f"{c['family']}-{c['mask'].shape}"
+    "c",
+    [c for c in ACCEL if str(c["family"]) not in MOVED],
+    ids=lambda c: f"{c['family']}-{c['mask'].shape}",
 )
 def test_accelerator_masks_are_bitwise_the_owners(c):
     out = np.zeros_like(c["mask"])
@@ -43,6 +52,44 @@ def test_accelerator_masks_are_bitwise_the_owners(c):
         str(c["family"]), c["params"], out, draws=_draws(c, ("ranking", "perm", "budget"))
     )
     np.testing.assert_array_equal(out, c["mask"])
+
+
+@pytest.mark.parametrize(
+    "c", [c for c in ACCEL if str(c["family"]) == "partial_fourier"], ids=lambda c: str(c["mask"].shape)
+)
+def test_partial_fourier_is_one_sided_not_the_owners_centred_block(c):
+    out = np.zeros_like(c["mask"])
+    native.mask_into("partial_fourier", c["params"], out)
+    assert native.PARTIAL_FOURIER_SIDE == "positive"
+    rows = c["params"]["line_axis"] == "y"
+    kept = out.all(axis=1) if rows else out.all(axis=0)
+    n = kept.size
+    k = round(n * c["params"]["pf_fraction"])
+    np.testing.assert_array_equal(np.flatnonzero(kept), np.arange(n - k, n))
+    assert out.sum() == k * (out.size // n) and kept[n // 2]
+    assert not np.array_equal(out, c["mask"]), "the owner's centred block must no longer match"
+
+
+def test_learned_pattern_is_the_file_or_raises_naming_it(tmp_path):
+    with pytest.raises(ValueError, match="pattern_path"):
+        native.mask_into("learned_pattern", {}, np.zeros((8, 8), np.uint8))
+    missing = str(tmp_path / "absent.npy")
+    with pytest.raises(ValueError, match=re.escape(missing)):
+        native.mask_into("learned_pattern", {"pattern_path": missing}, np.zeros((8, 8), np.uint8))
+    pt = str(tmp_path / "p.pt")
+    with pytest.raises(ValueError, match="np.save"):
+        native.mask_into("learned_pattern", {"pattern_path": pt}, np.zeros((8, 8), np.uint8))
+    want = (np.add.outer(np.arange(8), np.arange(8)) % 3 == 0).astype(np.float32)
+    np.save(tmp_path / "p.npy", want[None])
+    out = np.zeros((8, 8), np.uint8)
+    with pytest.raises(ValueError, match="unknown parameter"):
+        native.mask_into("learned_pattern", {"pattern_path": str(tmp_path / "p.npy"), "fraction": 0.25}, out)
+    native.mask_into("learned_pattern", {"pattern_path": str(tmp_path / "p.npy")}, out)
+    np.testing.assert_array_equal(out, want.astype(np.uint8))
+    big = np.zeros((16, 16), np.uint8)
+    native.mask_into("learned_pattern", {"pattern_path": str(tmp_path / "p.npy")}, big)
+    ref = torch.nn.functional.interpolate(torch.from_numpy(want)[None, None], size=(16, 16))
+    np.testing.assert_array_equal(big, ref[0, 0].bool().numpy().astype(np.uint8))
 
 
 @pytest.mark.parametrize(

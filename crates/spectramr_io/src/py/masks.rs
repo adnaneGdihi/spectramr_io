@@ -80,9 +80,15 @@ fn family(name: &str, params: Option<&Bound<'_, PyDict>>) -> PyResult<Family> {
         Geometry::LowPass => Family::LowPass {
             fraction: p.f("fraction")?,
         },
-        Geometry::LearnedFallback => Family::LearnedFallback {
-            fraction: p.f("fraction")?,
-        },
+        Geometry::LearnedPattern => {
+            let path: String = p.opt("pattern_path")?.ok_or_else(|| {
+                PyValueError::new_err("learned_pattern needs pattern_path (a .npy or .npz mask)")
+            })?;
+            let pattern = masks::learned::Pattern::load(&path).map_err(err)?;
+            Family::LearnedPattern {
+                pattern: std::sync::Arc::new(pattern),
+            }
+        }
     };
     p.done()?;
     Ok(f)
@@ -257,6 +263,7 @@ fn first_drop_into(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("PARTIAL_FOURIER_SIDE", masks::lines::PARTIAL_FOURIER_SIDE)?;
     m.add_function(wrap_pyfunction!(mask_into, m)?)?;
     m.add_function(wrap_pyfunction!(mask_batch_into, m)?)?;
     m.add_function(wrap_pyfunction!(line_mask_into, m)?)?;

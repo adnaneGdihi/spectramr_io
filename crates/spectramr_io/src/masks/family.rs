@@ -10,11 +10,11 @@
 //! and the owners' nesting `M_{t+1} ⊆ M_t` holds.
 
 use super::super::core::error::Result;
+use super::learned::Pattern;
 use super::lines::{density_nested, partial_fourier, uniform_cartesian, vd_cartesian_1d};
-use super::points::{
-    cava, learned_fallback, linear, nested, random_cartesian, variable_density, vd_2d_gaussian,
-};
+use super::points::{cava, linear, nested, random_cartesian, variable_density, vd_2d_gaussian};
 use super::rules::center_patch;
+use std::sync::Arc;
 
 /// The geometry a mask family name selects; `GEOMETRIES` is the one name table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,7 +30,7 @@ pub enum Geometry {
     Cava,
     PartialFourier,
     LowPass,
-    LearnedFallback,
+    LearnedPattern,
 }
 
 #[rustfmt::skip]
@@ -47,11 +47,11 @@ pub const GEOMETRIES: [(&str, Geometry); 13] = [
     ("variable_density_cava", Geometry::Cava),
     ("partial_fourier", Geometry::PartialFourier),
     ("low_pass", Geometry::LowPass),
-    ("learned_pattern", Geometry::LearnedFallback),
+    ("learned_pattern", Geometry::LearnedPattern),
 ];
 
 /// A pattern with the parameters its geometry reads (the schedule already resolved).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Family {
     RandomCartesian {
         core_fraction: f64,
@@ -105,8 +105,9 @@ pub enum Family {
     LowPass {
         fraction: f64,
     },
-    LearnedFallback {
-        fraction: f64,
+    /// The loaded `pattern_path` (`learned.rs`); there is no fallback.
+    LearnedPattern {
+        pattern: Arc<Pattern>,
     },
 }
 
@@ -125,7 +126,7 @@ impl Family {
     /// The family's mask on one `(h, w)` plane for the given draws (bitwise the owner's).
     pub fn mask_into(&self, h: usize, w: usize, d: &Draws, out: &mut [u8]) -> Result<()> {
         out.fill(0);
-        match *self {
+        match self.clone() {
             Family::RandomCartesian { fraction, .. } => {
                 random_cartesian(h, w, fraction, &d.ranking, out)
             }
@@ -194,9 +195,7 @@ impl Family {
                 center_fraction,
             } => partial_fourier(h, w, rows, pf_fraction, center_fraction, out),
             Family::LowPass { fraction } => center_patch(out, h, w, fraction).map(|_| ()),
-            Family::LearnedFallback { fraction } => {
-                learned_fallback(h, w, fraction, &d.perm, &d.budget, out)
-            }
+            Family::LearnedPattern { pattern } => pattern.mask_into(h, w, out),
         }
     }
 }
