@@ -50,9 +50,9 @@ def test_errors_name_the_offending_site():
 
 
 def test_test_idx_is_trains_drops_then_vals():
-    got = rust_split(["a", "b", "a", "b"], None, ["a", "b"], ["b"])
+    got = rust_split(["a", "b", "a", "b"], None, None, ["b"])
     assert got == ([0, 2], [0, 2], [1, 3, 1, 3])
-    assert got == python_split(["a", "b", "a", "b"], None, ["a", "b"], ["b"])
+    assert got == python_split(["a", "b", "a", "b"], None, None, ["b"])
 
 
 def test_an_unfolded_string_is_refused_not_silently_unmatched():

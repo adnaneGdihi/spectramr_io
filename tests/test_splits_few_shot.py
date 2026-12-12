@@ -55,7 +55,7 @@ def test_torch_randperm_refuses_what_it_does_not_serve():
     with pytest.raises(ValueError):
         native.torch_randperm(limit + 1000, 0)
     for seed in (2**64, -(2**63) - 1):
-        with pytest.raises(RuntimeError):
+        with pytest.raises(ValueError, match="Overflow"):
             torch.Generator().manual_seed(seed)
         with pytest.raises(OverflowError):
             native.torch_randperm(5, seed)
