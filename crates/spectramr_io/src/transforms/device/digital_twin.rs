@@ -132,13 +132,17 @@ pub fn describe(call: &Call) -> Result<Plan> {
         shape: x.shape.clone(),
         dtype: x.dtype,
     }];
+    // The host makes both as new intensity images on the source's affine.
+    let mut likes = vec![super::like("input", key, "intensity")];
     if !has(call, "target") {
         outputs.push(same_as("target", x));
+        likes.push(super::like("target", key, "intensity"));
     }
     Ok(Plan {
         reads: vec![key.into()],
         outputs,
         params,
+        like: likes,
         ..Plan::default()
     })
 }
