@@ -5,9 +5,9 @@
 //! and `slice_index`, so they are bitwise the host's; they are planned here from host values and
 //! never read from the device.
 //!
-//! Geometry: `voxel_mm` comes from the item's `spacing` `(W, H, D)` mm in `meta` (the device batch
-//! carries no affine). An op that reads `voxel_mm` with no `spacing` given raises by name; any
-//! other op takes the host's identity-affine spacing when none is given. Data checks as status: a
+//! Geometry: `voxel_mm` comes from the item's `spacing` `(W, H, D)` mm in `meta`, else from the
+//! input image's host affine (`sample::geometry::spacing`, the host's own read). An op that reads
+//! `voxel_mm` with neither raises by name; any other op takes the identity-affine spacing. Data checks as status: a
 //! negative float32 input (code [`NEGATIVE`]), and a degradation op's own codes shifted by
 //! [`OP_BASE`]. Params: `[pe_w, θ_0, master_0, θ_1, master_1, ...]`.
 
@@ -15,9 +15,10 @@ use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::meta::Meta;
 use super::super::super::degrade::{self, Inputs};
+use super::super::super::sample::geometry::spacing as spacing_of;
 use super::super::project::sim2rank::{Sim2Rank, fresh, geometry_of};
 use super::super::stage::StageCtx;
-use super::{Call, Plan, build, input, meta, same_as};
+use super::{Call, Plan, build, host_affine, input, meta, same_as};
 
 pub const NEGATIVE: i32 = 1;
 /// A degradation op's status code `c` is reported as `OP_BASE + c`.
@@ -93,12 +94,16 @@ fn spacing(call: &Call, k: usize) -> Result<Option<[f64; 3]>> {
 
 /// Item `k`'s degradation inputs (`voxel_mm`), as the host's `geometry`.
 pub(crate) fn inputs(call: &Call, st: &Sim2Rank, k: usize) -> Result<Inputs> {
-    match spacing(call, k)? {
+    let given = match spacing(call, k)? {
+        Some(s) => Some(s),
+        None => host_affine(call, k, "input")?.map(|a| spacing_of(&a)),
+    };
+    match given {
         Some(s) => geometry_of(st, s),
         None if degrade::reads_input(st.source, &st.axis, "voxel_mm")? => {
             Err(Error::Unsupported(format!(
-                "{}: {} reads voxel_mm, and the device batch carries no affine; pass each item's \
-                 spacing (W, H, D) mm in meta",
+                "{}: {} reads voxel_mm, and the device batch carries no affine; pass the \
+                 collate's input image dict or each item's spacing (W, H, D) mm in meta",
                 call.name, st.axis
             )))
         }
