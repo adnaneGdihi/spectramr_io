@@ -7,14 +7,14 @@ __device__ __forceinline__ float xn_pick(float r, float a, float b) {
     if (!isnan(r)) return r;
     if (isnan(a)) return __int_as_float(__float_as_int(a) | 0x00400000);
     if (isnan(b)) return __int_as_float(__float_as_int(b) | 0x00400000);
-    return __int_as_float((int)0xffc00000u);
+    return RT_X86_INVALID_NAN_F;
 }
 __device__ __forceinline__ double xn_pick(double r, double a, double b) {
     if (!isnan(r)) return r;
     const long long q = 0x0008000000000000ll;
     if (isnan(a)) return __longlong_as_double(__double_as_longlong(a) | q);
     if (isnan(b)) return __longlong_as_double(__double_as_longlong(b) | q);
-    return __longlong_as_double((long long)0xfff8000000000000ull);
+    return RT_X86_INVALID_NAN_D;
 }
 template <typename R> __device__ __forceinline__ R xn_add(R a, R b) { return xn_pick(a + b, a, b); }
 template <typename R> __device__ __forceinline__ R xn_sub(R a, R b) { return xn_pick(a - b, a, b); }

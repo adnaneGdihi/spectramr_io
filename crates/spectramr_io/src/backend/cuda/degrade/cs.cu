@@ -19,7 +19,7 @@ extern "C" __global__ void q_level(const unsigned* state, unsigned b, float w, f
     const unsigned* st = state + 5 * s;
     float lv;
     if (st[4]) {
-        lv = __int_as_float(0x7fc00000);
+        lv = RT_NAN_F;
     } else {
         float lo = __uint_as_float(st[0]), hi = __uint_as_float(st[2]);
         float d = __fsub_rn(hi, lo);
@@ -159,6 +159,6 @@ extern "C" __global__ void cs_crop(const float2* X, const unsigned* bad, unsigne
     if (t >= total) return;
     unsigned long long hw = (unsigned long long)h * w, p = t / hw;
     unsigned i = (unsigned)((t % hw) / w), j = (unsigned)(t % w);
-    float nan = __int_as_float(0x7fc00000);
+    float nan = RT_NAN_F;
     out[t] = bad[p] ? make_float2(nan, nan) : X[cs_at(p, i, j, hp, wp)];
 }

@@ -7,8 +7,8 @@ __device__ int cs_cmp(double hi, double lo, double m2) {
     return lo > 0.0 ? 1 : (lo < 0.0 ? -1 : 0);
 }
 __device__ float hypot_cr(float a, float b) {
-    if (isinf(a) || isinf(b)) return __int_as_float(0x7f800000);
-    if (isnan(a) || isnan(b)) return __int_as_float(0x7fc00000);
+    if (isinf(a) || isinf(b)) return RT_INF_F;
+    if (isnan(a) || isnan(b)) return RT_NAN_F;
     double p = __dmul_rn((double)a, (double)a), q = __dmul_rn((double)b, (double)b);
     double hi = __dadd_rn(p, q);
     double r = __dsqrt_rn(hi);
@@ -20,7 +20,7 @@ __device__ float hypot_cr(float a, float b) {
     double lo = __dadd_rn(__dsub_rn(p, __dsub_rn(hi, bb)), __dsub_rn(q, bb));
     float c = __double2float_rn(r);
     if (isinf(c)) c = 3.40282347e38f;
-    float up = c == 3.40282347e38f ? __int_as_float(0x7f800000) : nextafterf(c, __int_as_float(0x7f800000));
+    float up = c == 3.40282347e38f ? RT_INF_F : nextafterf(c, RT_INF_F);
     double mu = isinf(up) ? __dadd_rn((double)c, 0x1p103) : __dmul_rn(__dadd_rn((double)c, (double)up), 0.5);
     int k = cs_cmp(hi, lo, __dmul_rn(mu, mu));
     if (k > 0 || (k == 0 && (isinf(up) || (__float_as_uint(up) & 1u) == 0u))) return up;
