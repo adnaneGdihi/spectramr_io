@@ -246,13 +246,22 @@ mod tests {
 
     #[test]
     fn the_cache_never_grows_past_its_cap() {
-        let Ok(_cur) = primary(0) else {
-            return; // no device
+        let _cur = match primary(0) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("SKIPPED the_cache_never_grows_past_its_cap: no CUDA device 0 ({e})");
+                return;
+            }
         };
         let cap = cache(0).unwrap().capacity().unwrap().0;
         for i in 0..cap + 3 {
             work_bytes_at(0, &[8, 8 + i], 1, Precision::C64).unwrap();
             assert!(held(0) <= cap, "{} plans held, cap {cap}", held(0));
         }
+        // Plans were really made on the device: the cache is full, not empty.
+        assert_eq!(held(0), cap);
+        eprintln!(
+            "RAN the_cache_never_grows_past_its_cap on device 0: {cap} plans held, cap {cap}"
+        );
     }
 }
