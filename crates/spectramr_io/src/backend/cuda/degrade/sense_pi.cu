@@ -32,12 +32,12 @@ extern "C" __global__ void sn_peak(const float* field, float* top, u32 hw) {
         nan |= isnan(a);
         m = fmaxf(m, a);
     }
-    sm[threadIdx.x] = nan ? __int_as_float(0x7fc00000) : m;
+    sm[threadIdx.x] = nan ? RT_NAN_F : m;
     __syncthreads();
     for (u32 o = blockDim.x / 2; o > 0; o >>= 1) {
         if (threadIdx.x < o) {
             float a = sm[threadIdx.x], b = sm[threadIdx.x + o];
-            sm[threadIdx.x] = (isnan(a) || isnan(b)) ? __int_as_float(0x7fc00000) : fmaxf(a, b);
+            sm[threadIdx.x] = (isnan(a) || isnan(b)) ? RT_NAN_F : fmaxf(a, b);
         }
         __syncthreads();
     }

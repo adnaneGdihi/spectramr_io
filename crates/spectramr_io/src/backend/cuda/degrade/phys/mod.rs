@@ -34,7 +34,9 @@ pub(crate) static PHYS: Module = Module {
     name: "degrade_phys.cu",
     source: concat!(
         include_str!("../../runtime/rng.cu"),
+        include_str!("../../runtime/fconst.cuh"),
         include_str!("../../runtime/hypot.cu"),
+        include_str!("../../runtime/powpos.cu"),
         include_str!("../../runtime/warp.cu"),
         include_str!("../../runtime/cplx.cuh"),
         include_str!("field.cu"),

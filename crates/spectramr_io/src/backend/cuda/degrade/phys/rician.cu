@@ -21,7 +21,7 @@ extern "C" __global__ void rc_level(const u32* state, const u32* nan, u32 b, flo
     if (s >= b) return;
     float lv;
     if (nan[s]) {
-        lv = __int_as_float(0x7fc00000);
+        lv = RT_NAN_F;
     } else {
         float lo = funkey(state[5 * s]), hi = funkey(state[5 * s + 2]);
         float d = FS(hi, lo);

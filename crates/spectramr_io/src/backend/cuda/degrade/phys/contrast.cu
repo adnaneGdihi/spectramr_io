@@ -6,7 +6,7 @@ __device__ __forceinline__ float clamp_lo(float v, float lo) { return v < lo ? l
 // ernst_magnetization(1, T1 r1, T2 r2) of field_contrast.rs `Ernst::mxy`.
 __device__ __forceinline__ float ernst_mxy(float t1, float t2, const float* e) {
     float a = clamp_lo(FM(t1, e[0]), 1e-3f), bb = clamp_lo(FM(t2, e[1]), 1e-3f);
-    float e1 = expf(FM(FD(1.0f, a), e[4])), e2 = expf(FM(FD(1.0f, bb), e[5]));
+    float e1 = exp_f32(FM(FD(1.0f, a), e[4])), e2 = exp_f32(FM(FD(1.0f, bb), e[5]));
     float num = FM(FM(1.0f, e[2]), FS(1.0f, e1));
     float den = clamp_lo(FS(1.0f, FM(e[3], e1)), 1e-8f);
     return FM(FD(num, den), e2);

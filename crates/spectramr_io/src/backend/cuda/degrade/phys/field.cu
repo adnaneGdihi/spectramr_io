@@ -12,7 +12,7 @@
 __device__ __forceinline__ float2 unit_phasor(float2 z) {
     double re = (double)z.x, im = (double)z.y;
     double m = __dsqrt_rn(DA(DM(re, re), DM(im, im)));
-    if (m > 0.0 && m < __longlong_as_double(0x7ff0000000000000LL))
+    if (m > 0.0 && m < RT_INF_D)
         return make_float2((float)__ddiv_rn(re, m), (float)__ddiv_rn(im, m));
     float s, c;
     sincosf(atan2f(z.y, z.x), &s, &c);

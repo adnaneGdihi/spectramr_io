@@ -39,7 +39,7 @@ extern "C" __global__ void ph_csp_gain(const float* f, const u32* mm, const u32*
         u64 s = i / hw;
         float lo, span;
         if (nan[s]) {
-            lo = __int_as_float(0x7fc00000);
+            lo = RT_NAN_F;
             span = lo;
         } else {
             lo = funkey(mm[2 * s]);
@@ -60,7 +60,7 @@ extern "C" __global__ void ph_b1_shape(float* f, u32 b, u32 h, u32 w, const floa
     u32 p = (u32)(i % hw);
     float x = xs[p % w], y = ys[p / w];
     float r2 = FA(FA(FM(x, x), FM(y, y)), 0.0f);
-    float c = FS(FM(2.0f, expf(FD(-r2, 0.5f))), 1.0f);
+    float c = FS(FM(2.0f, exp_f32(FD(-r2, 0.5f))), 1.0f);
     float v = FA(FM(0.7f, c), FM(wr, f[i]));
     f[i] = v;
     warp_max(peak + i / hw, __float_as_uint(fabsf(v)));
