@@ -5,7 +5,8 @@
 //! serves it: ints and int lists as int64 tensors and float arrays as float32/float64 tensors
 //! without a copy (`tensor::from_array`), bools as a torch bool tensor, text as `str`.
 //! In: `strict` lifts a subject entry only when it is exactly a `str`, `bool`, 64-bit `int`,
-//! `float`, `None`, or a flat list or tuple of those (anything else stays Python); otherwise a dataset entry value must be bool,
+//! `float`, `None`, a float32/float64 array or a flat list or tuple of the scalars (anything else
+//! stays Python); otherwise a dataset entry value must be bool,
 //! int, float, str, None, a list (or tuple) or str-keyed dict of those or a float32/float64 array,
 //! and anything else raises.
 
@@ -103,7 +104,30 @@ fn scalar(v: &Bound<'_, PyAny>) -> PyResult<Option<Meta>> {
     })
 }
 
-/// `strict`: a subject entry as the plane lifts it -- an exact scalar, `None`, or a flat
+/// A float32 or float64 numpy array as `Meta::Floats` (any other value: `None`); one owner for
+/// the strict and the dataset lift.
+fn float_array(v: &Bound<'_, PyAny>) -> PyResult<Option<Meta>> {
+    if let Ok(a) = v.extract::<PyReadonlyArrayDyn<'_, f32>>() {
+        let values = a.as_array().iter().map(|&x| f64::from(x)).collect();
+        return Ok(Some(Meta::Floats {
+            shape: a.shape().to_vec(),
+            values,
+            f32: true,
+        }));
+    }
+    if let Ok(a) = v.extract::<PyReadonlyArrayDyn<'_, f64>>() {
+        let values = a.as_array().iter().copied().collect();
+        return Ok(Some(Meta::Floats {
+            shape: a.shape().to_vec(),
+            values,
+            f32: false,
+        }));
+    }
+    Ok(None)
+}
+
+/// `strict`: a subject entry as the plane lifts it -- an exact scalar, `None`, a float32/float64
+/// array, or a flat
 /// `list` / `tuple` of exact scalars or `None` (as `Meta::List` / `Meta::Tuple`; a repetition
 /// group's file tokens are text or `None`); `None` for anything
 /// else, which the caller refuses by name.
@@ -124,7 +148,7 @@ pub fn meta_in(v: &Bound<'_, PyAny>, strict: bool) -> PyResult<Option<Meta>> {
         if let Ok(t) = v.cast_exact::<PyTuple>() {
             return Ok(flat(t.iter().collect())?.map(Meta::Tuple));
         }
-        return scalar(v);
+        return Ok(scalar(v)?.or(float_array(v)?));
     }
     if v.is_none() {
         return Ok(Some(Meta::None));
@@ -166,21 +190,8 @@ pub fn meta_in(v: &Bound<'_, PyAny>, strict: bool) -> PyResult<Option<Meta>> {
         }
         return Ok(Some(Meta::List(out)));
     }
-    if let Ok(a) = v.extract::<PyReadonlyArrayDyn<'_, f32>>() {
-        let values = a.as_array().iter().map(|&x| f64::from(x)).collect();
-        return Ok(Some(Meta::Floats {
-            shape: a.shape().to_vec(),
-            values,
-            f32: true,
-        }));
-    }
-    if let Ok(a) = v.extract::<PyReadonlyArrayDyn<'_, f64>>() {
-        let values = a.as_array().iter().copied().collect();
-        return Ok(Some(Meta::Floats {
-            shape: a.shape().to_vec(),
-            values,
-            f32: false,
-        }));
+    if let Some(m) = float_array(v)? {
+        return Ok(Some(m));
     }
     Err(PyTypeError::new_err(format!(
         "a dataset entry value is bool, int, float, str, None, a list, tuple or dict of those \
