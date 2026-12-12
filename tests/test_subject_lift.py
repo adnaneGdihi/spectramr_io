@@ -50,7 +50,7 @@ def test_a_list_reaches_the_stage() -> None:
 
     opts = {"groups": ["_g"], "target_mode": "complex_mean", "public": "_g", "combine": "_combine"}
     out = nat.plane_stage_apply(Target(), sub, overrides=opts)  # raised on a dropped order
-    assert "_g" in out
+    assert {"input", "kspace_reps"} <= set(out.keys())  # the stack consumed the group
 
 
 @pytest.mark.parametrize(("value", "kind"), [([[1, 2]], "list"), ((1, [2]), "tuple"),
