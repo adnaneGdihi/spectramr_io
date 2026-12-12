@@ -28,9 +28,10 @@ STATUS = {"ZNormalization"}  # checks its data, so it runs as a device stage wit
 COEF = [0.37 * float(np.sin(1.3 * i)) for i in range(20)]
 
 
-def _vol(shape, shift=0.0):
+def _vol(shape, shift=0.0, specials=True):
     g = torch.Generator().manual_seed(sum(shape))
-    return seed_specials(torch.rand(shape, generator=g, dtype=torch.float32) + 0.05 + shift)
+    v = torch.rand(shape, generator=g, dtype=torch.float32) + 0.05 + shift
+    return seed_specials(v) if specials else v
 
 
 def _subject(v, sample):
@@ -205,7 +206,7 @@ def test_non_finite_input_lands_where_the_host_puts_it(name, args, tol, shift) -
 @GPU
 @pytest.mark.parametrize("units", ["normalized", "physical"])
 def test_unit_range_is_numpys_float32_min_max(units) -> None:
-    v = _vol((2, 1, 30, 20, 5), -0.3)
+    v = _vol((2, 1, 30, 20, 5), -0.3, specials=False)  # against numpy's formula, not the host
     dev = gpu.transform("UnitRange", v.cuda(), {"keys": ["input"], "units": units}).cpu().numpy()
     x = v.numpy()
     if units == "physical":
@@ -233,7 +234,7 @@ def test_calls_never_sync_the_host_and_repeat_bitwise(name, args, tol, shift) ->
         again = _apply(name, x, items, out=torch.empty_like(x), **kw)
     finally:
         torch.cuda.set_sync_debug_mode("default")
-    assert torch.equal(first, again)
+    assert_bitwise(first, again, name)
 
 
 @GPU
