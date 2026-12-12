@@ -10,6 +10,8 @@
 
 mod acquired;
 mod alias;
+mod check;
+pub use check::Extents;
 mod coil;
 mod crop_pad;
 mod kept;
@@ -184,6 +186,8 @@ pub struct Buffers<'a> {
     /// The device status record `int32 [5]` with this call's `(op, call)` ids, or 0: one kernel
     /// folds `status` into it after the stage.
     pub record: status::Record,
+    /// The binding's tensors' extents; `None` for a stage's internal sub-buffers.
+    pub extents: Option<Extents<'a>>,
 }
 
 impl Buffers<'_> {
@@ -309,6 +313,7 @@ pub fn apply(call: &Call, (ordinal, stream): (i32, u64), bufs: &Buffers) -> Resu
             call.name
         )));
     }
+    check::buffers(&p, call, (ordinal, stream), bufs)?;
     // A SUBJECT row has an OPS body; anything else is the degenerate single-output case.
     if let Ok((_, _, run)) = lookup(call.name) {
         let dev = Dev {

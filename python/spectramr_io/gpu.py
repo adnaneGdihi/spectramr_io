@@ -175,10 +175,8 @@ def degrade(
         status = torch.empty(shape[0], dtype=torch.int32, device=xb.device)
         rec = gpu_status.reserve(f"{source}/{axis}", (), xb.device)
     _native.gpu_degrade(
-        source, axis, dev, stream, xb.data_ptr(), ob.data_ptr(), shape, dtype, float(theta),
-        master_seed, ws.data_ptr(), nbytes, options=opts,
-        inputs=inp, pool=pool, chain=chain,
-        status=0 if status is None else status.data_ptr(), record=rec,
+        source, axis, dev, stream, xb, ob, shape, dtype, float(theta), master_seed, ws,
+        options=opts, inputs=inp, pool=pool, chain=chain, status=status, record=rec,
     )  # fmt: skip
     if status is not None:
         gpu_status.landed(xb.device)

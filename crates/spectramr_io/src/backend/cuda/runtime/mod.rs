@@ -4,7 +4,9 @@
 //! every buffer and the stream.
 
 pub mod cublas;
+mod extent;
 pub mod libs;
+pub mod params;
 pub mod plan;
 pub mod rt;
 pub mod staging;

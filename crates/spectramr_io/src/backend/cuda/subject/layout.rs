@@ -41,6 +41,7 @@ fn minimum(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
         status: 0,
         record: (0, 0, 0),
         workspace: bufs.workspace,
+        extents: None,
     };
     crop_pad::run(dev, &g, call, &sub)?;
     let t = input(call, &p.reads[n])?;

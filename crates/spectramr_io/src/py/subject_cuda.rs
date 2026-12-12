@@ -3,7 +3,7 @@
 //! `spectramr_io.gpu_stage.stage` allocates the declared outputs, the status vector and the
 //! workspace through torch. `gpu_init` must run first.
 
-use super::super::backend::cuda::subject::{self as cuda, Buffers};
+use super::super::backend::cuda::subject::{self as cuda, Buffers, Extents};
 use super::super::core::dtype::DType;
 use super::super::core::meta::Meta;
 use super::super::sample::args::{Res, Ty};
@@ -13,6 +13,7 @@ use super::classes::core_handles::handle_of;
 use super::classes::lift_entries::borrow_tensor;
 use super::classes::meta_py::{As, meta_out};
 use super::classes::stage_args::{given_of, meta_pair};
+use super::cuda_arg::{Buf, buf};
 use super::plane::err;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
@@ -171,10 +172,11 @@ fn gpu_stage_plan<'py>(
     ))
 }
 
-/// Stage `name` on the batch: the read tensors at `in_ptrs`, the planned outputs at `out_ptrs`,
-/// the status vector at `status` (0 when the plan has none), enqueued on `stream`.
+/// Stage `name` on the batch: the read tensors `reads` and the planned output tensors `outputs`
+/// (plan order), the status cells `status` (None when the plan has none), enqueued on `stream`.
+/// Every tensor is held to the plan in Rust before anything runs (`subject::check`).
 #[pyfunction]
-#[pyo3(signature = (name, device, stream, inputs, items, meta, in_ptrs, out_ptrs, status, workspace, workspace_bytes, image="input", seeds=None, record=(0, 0, 0)))]
+#[pyo3(signature = (name, device, stream, inputs, items, meta, reads, outputs, status, workspace, image="input", seeds=None, record=(0, 0, 0)))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_stage_apply(
     py: Python<'_>,
@@ -184,16 +186,30 @@ fn gpu_stage_apply(
     inputs: Vec<(String, Vec<usize>, String)>,
     items: Vec<Bound<'_, PyDict>>,
     meta: Vec<Bound<'_, PyDict>>,
-    in_ptrs: Vec<u64>,
-    out_ptrs: Vec<u64>,
-    status: u64,
-    workspace: u64,
-    workspace_bytes: usize,
+    reads: Vec<Bound<'_, PyAny>>,
+    outputs: Vec<Bound<'_, PyAny>>,
+    status: Option<Bound<'_, PyAny>>,
+    workspace: &Bound<'_, PyAny>,
     image: &str,
     seeds: Option<Vec<u64>>,
     record: (u64, i32, i32),
 ) -> PyResult<()> {
     let (inputs, (items, res), meta) = (descs(inputs)?, split(name, &items)?, entries(&meta)?);
+    let tensors = |v: &[Bound<'_, PyAny>], what: &str| -> PyResult<Vec<Buf>> {
+        let at = |(k, t): (usize, &Bound<'_, PyAny>)| buf(t, &format!("{what}[{k}]"), device, None);
+        v.iter().enumerate().map(at).collect()
+    };
+    let (rb, ob) = (tensors(&reads, "reads")?, tensors(&outputs, "outputs")?);
+    let st = status
+        .map(|t| buf(&t, "status", device, Some("<i4")))
+        .transpose()?;
+    let ws = buf(workspace, "workspace", device, Some("|u1"))?;
+    let (in_ptrs, out_ptrs): (Vec<u64>, Vec<u64>) = (
+        rb.iter().map(|b| b.ptr).collect(),
+        ob.iter().map(|b| b.ptr).collect(),
+    );
+    let ext_in: Vec<(usize, &'static str)> = rb.iter().map(|b| (b.bytes, b.dtype)).collect();
+    let ext_out: Vec<(usize, &'static str)> = ob.iter().map(|b| (b.bytes, b.dtype)).collect();
     py.detach(|| {
         let call = Call {
             name,
@@ -207,9 +223,14 @@ fn gpu_stage_apply(
         let bufs = Buffers {
             inputs: &in_ptrs,
             outputs: &out_ptrs,
-            status,
-            workspace: (workspace, workspace_bytes),
+            status: st.map_or(0, |b| b.ptr),
+            workspace: (ws.ptr, ws.bytes),
             record,
+            extents: Some(Extents {
+                inputs: &ext_in,
+                outputs: &ext_out,
+                status: st.map_or(0, |b| b.bytes),
+            }),
         };
         cuda::apply(&call, (device, stream), &bufs)
     })
