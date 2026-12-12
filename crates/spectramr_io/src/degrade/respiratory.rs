@@ -140,13 +140,14 @@ pub(crate) fn respiratory_plan(o: &RespiratoryMotion, ctx: &Ctx) -> Result<Optio
     let s = ctx.theta * ap_scale;
     let (lines, f) = if s > 0.0 {
         let top = states - 1.0;
-        let level: Vec<usize> = u
+        let raw: Vec<usize> = u
             .iter()
             .map(|&v| (v * top).round_ties_even() as usize)
             .collect();
-        let used = level.iter().max().map_or(0, |&p| p + 1);
-        let f = (0..used)
-            .map(|p| {
+        let (level, used) = super::poses::distinct(&raw);
+        let f = used
+            .iter()
+            .map(|&p| {
                 let lv = p as f64 / top - u_ref;
                 (lv != 0.0).then(|| (1.0 / (1.0 + s * lv) - 1.0) as f32)
             })
