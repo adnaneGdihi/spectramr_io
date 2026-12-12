@@ -24,10 +24,10 @@ pub(super) fn variant() -> Result<Option<Heev>> {
     }
 }
 
-/// The work-area bound reserved per call: four complex128 `n x n` matrices; a solver asking for
+/// The work-area bound reserved per call: eight complex128 `n x n` matrices (heevd asked for 5.5 at n = 200); a solver asking for
 /// more raises with its figure.
 fn work_bound(u: usize) -> usize {
-    aligned(4 * u * u * 16)
+    aligned(8 * u * u * 16)
 }
 
 /// Bytes after the stage's regions: `info` per mat, then the work area.
