@@ -6,10 +6,10 @@ __device__ __forceinline__ float2 tr_lift(float v) { return make_float2(v, 0.0f)
 __device__ __forceinline__ float2 tr_lift(float2 v) { return v; }
 __device__ __forceinline__ double2 tr_lift(double v) { return make_double2(v, 0.0); }
 __device__ __forceinline__ double2 tr_lift(double2 v) { return v; }
-__device__ __forceinline__ void tr_put(float* o, float2 z) { *o = z.x; }
-__device__ __forceinline__ void tr_put(float2* o, float2 z) { *o = z; }
-__device__ __forceinline__ void tr_put(double* o, double2 z) { *o = z.x; }
-__device__ __forceinline__ void tr_put(double2* o, double2 z) { *o = z; }
+__device__ __forceinline__ void tr_put(float* o, float2 z) { *o = rt_canon(z.x); }
+__device__ __forceinline__ void tr_put(float2* o, float2 z) { *o = rt_canon(z); }
+__device__ __forceinline__ void tr_put(double* o, double2 z) { *o = rt_canon(z.x); }
+__device__ __forceinline__ void tr_put(double2* o, double2 z) { *o = rt_canon(z); }
 
 template <typename X, typename Z>
 __device__ void tr_pack(const X* x, Z* z, unsigned long long planes, unsigned h, unsigned w,

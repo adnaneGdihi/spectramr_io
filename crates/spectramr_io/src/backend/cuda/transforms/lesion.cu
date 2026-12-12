@@ -127,8 +127,8 @@ extern "C" __global__ void ls_norm(float* out, unsigned long long n, const unsig
     float* o = out + (unsigned long long)item * n + i;
     float v = *o, r = __fsub_rn(hi, lo);
     if (r < 1e-6f) {
-        *o = isnan(v) ? v : fminf(fmaxf(v, 0.f), 1.f);
+        *o = isnan(v) ? RT_NAN_F : fminf(fmaxf(v, 0.f), 1.f);
     } else {
-        *o = __fdiv_rn(__fsub_rn(v, lo), fmaxf(r, 0.01f));
+        *o = rt_canon(__fdiv_rn(__fsub_rn(v, lo), fmaxf(r, 0.01f)));
     }
 }

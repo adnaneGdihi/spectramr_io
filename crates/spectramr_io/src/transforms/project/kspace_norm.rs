@@ -18,7 +18,7 @@ use super::super::super::kernels::norm::robust;
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
-use super::super::stage::{Stage, StageCtx, put};
+use super::super::stage::{Stage, StageCtx, put_computed};
 use super::kspace_scale::ScaleSpec;
 use super::normalize::pairs_of;
 use num_complex::Complex;
@@ -141,6 +141,7 @@ impl Stage for KSpaceNormalization {
         }
         let reference = self.reference(&names)?;
         let scale = self.scale.of(s.image(&reference)?.data(), t)?;
+        let scale = crate::kernels::math::canon::canon(scale);
         s.insert_array("kspace_scale", Array::owned(&[], vec![scale])?, false);
         let log = self.scale.log_scaling;
         s.insert("kspace_log_scaled".into(), Entry::Meta(Meta::Bool(log)));
@@ -164,7 +165,7 @@ impl Stage for KSpaceNormalization {
                     )));
                 }
             };
-            put(s, name, out)?;
+            put_computed(s, name, out)?;
         }
         Ok(())
     }

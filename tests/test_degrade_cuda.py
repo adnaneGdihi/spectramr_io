@@ -17,7 +17,7 @@ import pytest
 
 nat = pytest.importorskip("spectramr_io")
 from spectramr_io import gpu  # noqa: E402
-from _device_parity import assert_nan_bytes, seed_specials  # noqa: E402
+from _device_parity import assert_bitwise, assert_close, assert_nan_bytes, seed_specials  # noqa: E402
 
 torch = pytest.importorskip("torch")
 CUDA_BUILD = pytest.mark.skipif(not gpu.available(), reason="built without --features cuda")
@@ -114,10 +114,7 @@ def test_device_matches_host(axis, opts, theta, rtol, shape, dtype) -> None:
     ref = _host(axis, x, theta, opts)
     got = gpu.degrade(REG, axis, torch.from_numpy(x).cuda(), theta, SEED, options=opts)
     got = got.cpu().numpy()
-    scale = float(np.abs(ref).max())
-    err = float(np.abs(got - ref).max())
-    print(f"{axis} {shape} {dtype}: max abs {err:.3e} rel {err / scale:.3e}")
-    assert err <= rtol * scale
+    assert_close(got, ref, rtol, f"{axis} {shape} {dtype}")
 
 
 @GPU
@@ -127,7 +124,7 @@ def test_theta_zero_and_identity_paths_match_host(axis) -> None:
     for theta in (0.0, -1.0):
         ref = _host(axis, x, theta, {})
         got = gpu.degrade(REG, axis, torch.from_numpy(x).cuda(), theta, SEED).cpu().numpy()
-        np.testing.assert_allclose(got, ref, rtol=0, atol=1e-6 * max(1.0, np.abs(ref).max()))
+        assert_close(got, ref, 1e-6, axis)
 
 
 @GPU
@@ -142,7 +139,7 @@ def test_device_stage_is_deterministic_and_never_syncs(axis) -> None:
         b = gpu.degrade(REG, axis, x, 0.5, SEED)
     finally:
         torch.cuda.set_sync_debug_mode("default")
-    assert torch.equal(a, b)
+    assert_bitwise(a, b, axis)
 
 
 @GPU
@@ -152,7 +149,7 @@ def test_device_stage_chains_on_a_batch_dict() -> None:
     batch = stage({"input": torch.from_numpy(x).cuda()}, 0.5, SEED)
     ref = _host("slice_pve", _host("gibbs", x, 0.5, {}), 0.5, {"max_kernel_px": 8.0})
     got = batch["input"].cpu().numpy()
-    assert np.abs(got - ref).max() <= 2e-5 * np.abs(ref).max()
+    assert_close(got, ref, 2e-5, "chain")
 
 
 def subnormal_floor(h: int, w: int) -> float:
@@ -208,9 +205,7 @@ def test_offres_change_matches_host(shape, theta) -> None:
     ref = _host(axis, x, theta, opts) - x
     got = gpu.degrade(REG, axis, torch.from_numpy(x).cuda(), theta, SEED, options=opts)
     got = got.cpu().numpy() - x
-    err = float(np.abs(got - ref).max()) / float(np.abs(ref).max())
-    print(f"offres change {shape} theta={theta}: rel {err:.3e}")
-    assert err <= 2e-4
+    assert_close(got, ref, 2e-4, f"offres change {shape} theta={theta}")
 
 
 @GPU

@@ -16,7 +16,7 @@ use super::super::super::kernels::select::order::{Ordered, kth};
 use super::super::super::sample::array::{Array, PlaneElem};
 use super::super::super::sample::cast::cast_real;
 use super::super::super::sample::subject::Subject;
-use super::super::stage::{Stage, StageCtx, put};
+use super::super::stage::{Stage, StageCtx, put_computed};
 
 pub struct NoiseGate {
     pub keys: Vec<String>,
@@ -106,7 +106,7 @@ impl Stage for NoiseGate {
                     Array::owned(x.shape(), gate(&f, self.percentile, self.mask_value)?)?
                 }
             };
-            put(s, key, out)?;
+            put_computed(s, key, out)?;
         }
         Ok(())
     }

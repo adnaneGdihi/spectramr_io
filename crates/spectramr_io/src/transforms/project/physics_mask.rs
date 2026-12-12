@@ -107,6 +107,8 @@ impl Stage for PhysicsMasking {
         };
         let d = sh[3];
         let label: Vec<f32> = m.iter().flat_map(|&v| std::iter::repeat_n(v, d)).collect();
+        let mut out = out;
+        out.canonical_nan();
         let input = image_like(out.clone(), img, Kind::Scalar)?;
         let measured = image_like(out, img, Kind::Scalar)?;
         let target_new = (!s.contains("target"))

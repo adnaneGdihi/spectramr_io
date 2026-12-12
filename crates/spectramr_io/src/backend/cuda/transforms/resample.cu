@@ -23,7 +23,7 @@ extern "C" __global__ void rs_lines(const double* g, u32 nb, u64 most, double* l
 }
 // The interpolator's float64 cast into each pixel type (kernels/interp Pixel::from_interp:
 // float32 clamps, float64 is exact, integers take Rust's saturating `as`, NaN to 0) and the
-// nearest value's round trip (Pixel::nearest_out: float32 through from_interp, others as is).
+// nearest value's round trip (Pixel::nearest_out: float32's infinities clamped, a NaN moved).
 template <typename T> __device__ __forceinline__ T rs_cast(double v);
 #define RS_INT(T, LO, HI)                                                                        \
     template <> __device__ __forceinline__ T rs_cast<T>(double v) {                              \
@@ -38,9 +38,9 @@ RS_INT(short, -32768, 32767)
 RS_INT(int, -2147483647 - 1, 2147483647)
 RS_INT(long long, -9223372036854775807LL - 1, 9223372036854775807LL)
 template <> __device__ __forceinline__ float rs_cast<float>(double v) { return from_interp(v); }
-template <> __device__ __forceinline__ double rs_cast<double>(double v) { return v; }
+template <> __device__ __forceinline__ double rs_cast<double>(double v) { return rt_canon(v); }
 template <typename T> __device__ __forceinline__ T rs_near(T v) { return v; }
-template <> __device__ __forceinline__ float rs_near<float>(float v) { return from_interp((double)v); }
+template <> __device__ __forceinline__ float rs_near<float>(float v) { return near_out(v); }
 
 template <typename T>
 __device__ void rs_sample_t(const T* x, T* out, const double* g, const double* lines, u32 c,

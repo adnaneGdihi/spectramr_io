@@ -140,12 +140,12 @@ pub fn normalize(sig: &mut [f32]) {
     }
     if hi - lo < EPS {
         for v in sig.iter_mut() {
-            *v = v.clamp(0.0, 1.0);
+            *v = crate::kernels::math::canon::canon(v.clamp(0.0, 1.0));
         }
         return;
     }
     let den = (hi - lo).max(0.01);
     for v in sig.iter_mut() {
-        *v = (*v - lo) / den;
+        *v = crate::kernels::math::canon::canon((*v - lo) / den);
     }
 }

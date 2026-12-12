@@ -98,7 +98,7 @@ pub fn correlate3_zero_threads<T: Real>(
                 }
             }
             for (o, &v) in out.iter_mut().zip(&acc) {
-                *o = T::from_f64(v);
+                *o = crate::kernels::math::canon::canon(T::from_f64(v));
             }
         }
         Ok(())

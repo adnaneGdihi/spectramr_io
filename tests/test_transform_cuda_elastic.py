@@ -114,4 +114,4 @@ def test_the_device_elastic_never_syncs() -> None:
         b = gpu.transform(OP, v, items, seeds=seeds)
     finally:
         torch.cuda.set_sync_debug_mode("default")
-    assert torch.equal(a, b)
+    assert_bitwise(a, b, "repeat")
