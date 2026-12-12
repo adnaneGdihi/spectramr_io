@@ -1,6 +1,8 @@
 // Core-library level and blur ops on device batches (cuda/degrade/core_lv.rs), in the input's
 // dtype: cplx selects float2 values. Each value is the host's float32 expression in its order
 // (degrade/level.rs, degrade/blur.rs); the module compiles with -fmad=false, so nothing contracts.
+// A complex value times a real is mul_real (kernels.cu), the host's product with (r, 0), so a
+// non-finite part reaches the other and a zero's sign matches.
 
 // `gamma` (degrade/gamma.rs): sign(x) max(|x|, 1e-6)^g, or z / m m^g with m = max(|z|, 1e-6).
 // A finite element's power is pow_pos (runtime/powpos.cu, bitwise the CPU's); an element with a
@@ -14,7 +16,7 @@ extern "C" __global__ void cl_gamma(const void* x, void* out, u64 total, u32 cpl
         float2 v = ((const float2*)x)[i];
         float m = cl_floor(hypot_cr(v.x, v.y));
         float p = isfinite(v.x) && isfinite(v.y) ? pow_pos(m, (double)g) : powf(m, g);
-        ((float2*)out)[i] = make_float2(__fmul_rn(__fdiv_rn(v.x, m), p), __fmul_rn(__fdiv_rn(v.y, m), p));
+        ((float2*)out)[i] = mul_real(make_float2(__fdiv_rn(v.x, m), __fdiv_rn(v.y, m)), p);
         return;
     }
     float v = ((const float*)x)[i];
@@ -31,7 +33,7 @@ extern "C" __global__ void cl_bias(const void* x, void* out, const float* ax, u3
     float f = 1.0f + t * (a * ax[h + p % w] + b * ax[p / w]);
     if (cplx) {
         float2 v = ((const float2*)x)[i];
-        ((float2*)out)[i] = make_float2(v.x * f, v.y * f);
+        ((float2*)out)[i] = mul_real(v, f);
     } else {
         ((float*)out)[i] = ((const float*)x)[i] * f;
     }
@@ -88,10 +90,9 @@ extern "C" __global__ void cl_contrast(const void* x, void* out, const float2* m
     if (i >= total) return;
     float2 m = mean[i / per];
     if (cplx) {
-        // The host's mul_real is a full product with (s, 0): a non-finite part reaches the other.
         float2 v = ((const float2*)x)[i];
-        float dr = v.x - m.x, di = v.y - m.y;
-        ((float2*)out)[i] = make_float2((dr * s - di * 0.0f) + m.x, (dr * 0.0f + di * s) + m.y);
+        float2 d = mul_real(make_float2(v.x - m.x, v.y - m.y), s);
+        ((float2*)out)[i] = make_float2(d.x + m.x, d.y + m.y);
     } else {
         float v = ((const float*)x)[i];
         ((float*)out)[i] = (v - m.x) * s + m.x;

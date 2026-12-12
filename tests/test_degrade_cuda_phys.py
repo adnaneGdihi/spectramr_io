@@ -252,9 +252,12 @@ def test_b0_subnormal_drop_matches_host(dtype) -> None:
     assert sub.sum() > 0, "the case no longer reaches the subnormal range"
     assert np.array_equal(r == 0, g == 0)
     assert np.array_equal(sub, (g != 0) & (np.abs(g) < tiny))
-    nz = r != 0
-    rel = float((np.abs(g - r)[nz] / np.abs(r[nz])).max())
+    # A complex element is measured against its magnitude: a part near cancellation in the phase
+    # product carries sincosf's ulp relative to |z|, not to itself.
+    d, m = np.abs(got - ref).ravel(), np.abs(ref).ravel()
+    nz = m != 0
+    rel = float((d[nz] / m[nz]).max())
     print(f"b0 subnormal {dtype}: {int(sub.sum())} subnormal, max rel {rel:.3e}, "
           f"bits differ at {int((g.view(np.uint32) != r.view(np.uint32)).sum())}")
-    # Bound per REPIN.md's b0 row (device exp_f32 against glibc expf, then the phase product).
-    assert np.all(np.abs(g - r) <= 2e-5 * np.abs(r) + 4 * np.float32(2.0**-149))
+    # Bound per REPIN.md's b0 row (device exp_f32 against glibc expf at |arg| up to 112).
+    assert np.all(d <= 2e-5 * m + 4 * np.float32(2.0**-149))
