@@ -42,16 +42,16 @@ __device__ void aa_line(const S* __restrict__ x, float* __restrict__ out,
     s2 -= s1 * d1 + s0 * d2 + v * bm3 + v * bm4;
     s3 -= s2 * d1 + s1 * d2 + s0 * d3 + v * bm4;
     long long at = base + (n - 1) * st;
-    out[at] = (float)(acc[at] + s0);
-    at -= st; out[at] = (float)(acc[at] + s1);
-    at -= st; out[at] = (float)(acc[at] + s2);
-    at -= st; out[at] = (float)(acc[at] + s3);
+    out[at] = rt_canon((float)(acc[at] + s0));
+    at -= st; out[at] = rt_canon((float)(acc[at] + s1));
+    at -= st; out[at] = rt_canon((float)(acc[at] + s2));
+    at -= st; out[at] = rt_canon((float)(acc[at] + s3));
     double w0 = s3, w1 = s2, w2 = s1, w3 = s0;
     for (long long i = n - 4; i >= 1; i--) {
         double e = AT(i) * m1 + AT(i + 1) * m2 + AT(i + 2) * m3 + AT(i + 3) * m4;
         double s = e - (w0 * d1 + w1 * d2 + w2 * d3 + w3 * d4);
         long long q = base + (i - 1) * st;
-        out[q] = (float)(acc[q] + s);
+        out[q] = rt_canon((float)(acc[q] + s));
         w3 = w2; w2 = w1; w1 = w0; w0 = s;
     }
 #undef AT

@@ -72,8 +72,10 @@ __device__ void bspline_map(const double* g, const double* coef, double* p) {
 __device__ __forceinline__ float from_interp(double v) {
     if (v <= -3.4028234663852886e38) return -3.4028234663852886e38f;
     if (v >= 3.4028234663852886e38) return 3.4028234663852886e38f;
-    return __double2float_rn(v);
+    return rt_canon(__double2float_rn(v));
 }
+// Pixel::nearest_out: the infinities clamped as from_interp does, a NaN moved with its bytes.
+__device__ __forceinline__ float near_out(float v) { return v != v ? v : from_interp((double)v); }
 __device__ __forceinline__ double lerp_d(double a, double b, double t) {
     return __dadd_rn(a, __dmul_rn(__dsub_rn(b, a), t));
 }
@@ -99,7 +101,7 @@ extern "C" __global__ void tf_elastic(const float* x, float* out, const double* 
     bool in = true;
     for (int a = 0; a < 3; ++a) in = in && ci[a] >= -0.5 && ci[a] < (double)n[a] - 0.5;
     if (!in) {
-        for (u32 ch = 0; ch < c; ++ch) dst[ch * vol + t] = fill[item * c + ch];
+        for (u32 ch = 0; ch < c; ++ch) dst[ch * vol + t] = rt_canon(fill[item * c + ch]);
         return;
     }
     if (!linear) {
@@ -110,7 +112,7 @@ extern "C" __global__ void tf_elastic(const float* x, float* out, const double* 
             id[a] = (u64)r < n[a] - 1 ? (u64)r : n[a] - 1;
         }
         u64 at = (id[0] * ny + id[1]) * nz + id[2];
-        for (u32 ch = 0; ch < c; ++ch) dst[ch * vol + t] = from_interp((double)src[ch * vol + at]);
+        for (u32 ch = 0; ch < c; ++ch) dst[ch * vol + t] = near_out(src[ch * vol + at]);
         return;
     }
     u64 b[3];
@@ -166,5 +168,5 @@ extern "C" __global__ void tf_min_part(const float* x, float* part, u64 vol) {
 extern "C" __global__ void tf_min_fold(const float* part, float* fill) {
     float m = threadIdx.x < EP ? part[blockIdx.x * EP + threadIdx.x] : part[blockIdx.x * EP];
     m = block_min(m);
-    if (threadIdx.x == 0) fill[blockIdx.x] = m;
+    if (threadIdx.x == 0) fill[blockIdx.x] = rt_canon(m);
 }

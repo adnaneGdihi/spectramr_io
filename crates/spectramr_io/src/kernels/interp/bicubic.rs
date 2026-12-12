@@ -80,7 +80,7 @@ fn rows_y(tmp: &[f32], wo: usize, ty: &[Taps], first: usize, o: &mut [f32]) {
     for (row, wy) in o.chunks_exact_mut(wo).zip(&ty[first..]) {
         let c = wy.map(|(_, c)| c);
         for (ox, out) in row.iter_mut().enumerate() {
-            *out = sum4(wy.map(|(y, _)| tmp[y * wo + ox]), c);
+            *out = super::super::math::canon::canon(sum4(wy.map(|(y, _)| tmp[y * wo + ox]), c));
         }
     }
 }

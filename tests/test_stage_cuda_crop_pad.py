@@ -133,7 +133,7 @@ def test_crop_pad_calls_never_sync_the_host() -> None:
         again = gpu_stage.stage("CropOrPad", batch, opts, image="input")
     finally:
         torch.cuda.set_sync_debug_mode("default")
-    assert torch.equal(first["input"], again["input"])
+    assert_bitwise(first["input"], again["input"], "repeat")
 
 
 def _subjects(x, m, affines):
@@ -175,7 +175,7 @@ def test_image_dicts_move_their_affines_as_the_host_does(label, make) -> None:
     for key in ("input", "mask"):
         d, w = dev[key]["affine"], torch.as_tensor(want[key]["affine"])
         assert torch.equal(torch.as_tensor(d).cpu().view(torch.int64), w.view(torch.int64)), key
-        assert torch.equal(dev[key]["data"].cpu(), want[key]["data"]), key
+        assert_bitwise(dev[key]["data"], want[key]["data"], key)
 
 
 @GPU

@@ -135,7 +135,9 @@ def test_resize_is_the_hosts_and_its_fix_up_warns_as_the_host_does(dtype, interp
 def test_antialiased_resample_is_the_hosts(dtype, target) -> None:
     """ITK's recursive Gaussian per line in float64 stored as float32, then the float32 resample:
     bitwise, including an axis that does not shrink (sigma 1e-9)."""
-    _run(T.Resample(target, image_interpolation="linear", antialias=True), dtype, (12, 10, 8))
+    # Without the shared 4x6x3 reference unless it is the target: ITK refuses its short axis.
+    stage = T.Resample(target, image_interpolation="linear", antialias=True)
+    _run(stage, dtype, (12, 10, 8), same=target != "ref")
 
 
 @GPU
@@ -162,5 +164,6 @@ def test_bspline_resample_is_the_hosts(dtype, target) -> None:
 
 @GPU
 def test_bspline_after_antialias_and_on_a_flat_axis() -> None:
-    _run(T.Resample(2.5, image_interpolation="bspline", antialias=True), torch.int16, (12, 10, 8))
+    _run(T.Resample(2.5, image_interpolation="bspline", antialias=True), torch.int16, (12, 10, 8),
+         same=True)
     _run(T.Resample((1.0, 0.8, 1.0), image_interpolation="bspline"), torch.float32, (9, 7, 1))

@@ -107,7 +107,8 @@ impl Stage for ScoutAcquisition {
                 continue;
             }
             let mut copy = s.image(key)?.clone();
-            let data = self.scout(copy.data(), ctx.threads)?;
+            let mut data = self.scout(copy.data(), ctx.threads)?;
+            data.canonical_nan();
             copy.set_data(data)?;
             let name = if self.keys.len() == 1 {
                 "scout".to_string()

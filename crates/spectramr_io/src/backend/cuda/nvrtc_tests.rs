@@ -68,3 +68,21 @@ fn an_int128_source_without_the_flag_goes_red() {
     assert!(e.contains("planted_int128"), "{e}");
     compile(&f, &planted, (6, 0), &FLAGS).unwrap();
 }
+
+/// A shared device source under `runtime/` is compiled by the gate only through a module that
+/// includes it, so each one must be part of some module's source.
+#[test]
+fn every_runtime_source_is_in_a_compiled_module() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/backend/cuda/runtime");
+    for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|e| e == "cu") {
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(
+                modules().iter().any(|m| m.source.contains(text.as_str())),
+                "{} is in no module the gate compiles",
+                path.display()
+            );
+        }
+    }
+}
