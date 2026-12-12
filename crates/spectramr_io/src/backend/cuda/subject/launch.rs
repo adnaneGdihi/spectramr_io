@@ -36,6 +36,7 @@ pub(super) fn launch(
             call.name
         )));
     }
+    super::check::buffers(p, call, (ordinal, stream), bufs)?;
     // A SUBJECT row has an OPS body; anything else is the degenerate single-output case.
     if let Some(run) = body {
         let dev = Dev {

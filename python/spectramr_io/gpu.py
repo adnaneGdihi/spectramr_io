@@ -163,9 +163,8 @@ def degrade(
     ws = torch.empty(nbytes, dtype=torch.uint8, device=xb.device)
     stream = torch.cuda.current_stream(xb.device).cuda_stream
     _native.gpu_degrade(
-        source, axis, dev, stream, xb.data_ptr(), ob.data_ptr(), shape, dtype, float(theta),
-        master_seed, ws.data_ptr(), nbytes, options=opts,
-        inputs=inp,
+        source, axis, dev, stream, xb, ob, shape, dtype, float(theta), master_seed, ws,
+        options=opts, inputs=inp,
     )  # fmt: skip
     return out
 
