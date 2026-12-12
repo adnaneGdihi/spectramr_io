@@ -7,6 +7,7 @@ use super::super::{Buffers, Dev, SizeCtx, aligned};
 use super::{Coils, u};
 use crate::backend::cuda::runtime::plan::{self, Precision, work_bytes_at};
 use crate::backend::cuda::runtime::rt::Arg;
+use crate::coils::combine::SENSE_MIN_SUPPORT_FRAC;
 use crate::core::dtype::DType;
 use crate::core::error::Result;
 use crate::transforms::device::coil_head::HEAD;
@@ -14,6 +15,9 @@ use crate::transforms::device::coil_head_pr::HEAD_PR;
 use crate::transforms::device::{Call, Plan, batch, image5, input};
 
 use crate::backend::cuda::runtime::common::BLOCK;
+
+/// `CB_FLOOR_THREADS` of `combine.cu`.
+const FLOOR_THREADS: u32 = 256;
 
 struct Read {
     kind: u32,
@@ -50,13 +54,14 @@ fn reads(p: &Plan, call: &Call) -> Result<Vec<Read>> {
         .collect()
 }
 
-/// `[images, planes, fft work]` byte sizes.
-fn sizes(rs: &[Read], b: usize, ordinal: i32) -> Result<[usize; 3]> {
-    let (mut z, mut f, mut w) = (0, 0, 0);
+/// `[images, planes, fft work, sense floors]` byte sizes.
+fn sizes(rs: &[Read], b: usize, ordinal: i32) -> Result<[usize; 4]> {
+    let (mut z, mut f, mut w, mut fl) = (0, 0, 0, 0);
     for r in rs {
         let hw = r.hw.0 * r.hw.1;
         z = z.max(b * r.c * r.d * hw * 8);
         f = f.max(b * r.d_out * hw * 8);
+        fl = fl.max(b * r.d_out * 4);
         let dims = [r.hw.0, r.hw.1];
         w = w.max(work_bytes_at(
             ordinal,
@@ -66,7 +71,7 @@ fn sizes(rs: &[Read], b: usize, ordinal: i32) -> Result<[usize; 3]> {
         )?);
         w = w.max(work_bytes_at(ordinal, &dims, b * r.d_out, Precision::C64)?);
     }
-    Ok([aligned(z), aligned(f), aligned(w)])
+    Ok([aligned(z), aligned(f), aligned(w), aligned(fl)])
 }
 
 pub(in super::super) fn bytes(p: &Plan, call: &Call, ctx: &SizeCtx) -> Result<usize> {
@@ -91,8 +96,9 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
     let co = Coils::new(dev)?;
     let b = batch(call)?;
     let rs = reads(p, call)?;
-    let [sz, sf, sw] = sizes(&rs, b, dev.ordinal)?;
+    let [sz, sf, sw, _] = sizes(&rs, b, dev.ordinal)?;
     let (z, f, work) = (dev.at(0), dev.at(sz), (dev.at(sz + sf), sw));
+    let floors = dev.at(sz + sf + sw);
     let (method, groups, maps) = (p.params[0] as u32, p.params[1] as usize, p.params[3]);
     let (mp, mk) = if maps >= 0.0 {
         let m = input(call, &p.reads[maps as usize])?;
@@ -143,6 +149,21 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
             co.run("cb_rss_image", b * groups * hw * r.d, BLOCK, &mut a)?;
             continue;
         }
+        if method == 3 && b * r.d_out > 0 {
+            let mut a = [
+                Arg::P(mp),
+                Arg::U(mk),
+                Arg::P(floors),
+                u(r.c),
+                u(h),
+                u(w),
+                u(r.d),
+                u(r.d_out),
+                Arg::F(SENSE_MIN_SUPPORT_FRAC as f32),
+            ];
+            let n = b * r.d_out * FLOOR_THREADS as usize;
+            co.run("cb_sense_floor", n, FLOOR_THREADS, &mut a)?;
+        }
         let pair = u32::from(method == 0 && r.d_out != r.d);
         let mut a = [
             Arg::P(z),
@@ -151,6 +172,7 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
             Arg::U(pair),
             Arg::P(mp),
             Arg::U(mk),
+            Arg::P(floors),
             u(b),
             u(r.c),
             u(h),

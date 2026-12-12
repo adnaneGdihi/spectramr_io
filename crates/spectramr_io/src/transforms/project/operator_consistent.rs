@@ -23,7 +23,7 @@
 //! Peak memory: the maps (canonical, transformed, compute copy) and per key the buffers of
 //! `operator_sim::resimulate`.
 
-use super::super::super::coils::combine::sense_floor_threads;
+use super::super::super::coils::combine::{SENSE_MIN_SUPPORT_FRAC, sense_floor_threads};
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::fft::{Dir, FftReal, fft2c};
@@ -44,7 +44,6 @@ use num_complex::Complex;
 
 pub const NAME: &str = "operator_consistent_augmentation";
 pub const STAMP_KEY: &str = "operator_consistent_augmentation_record";
-const MIN_SUPPORT_FRAC: f64 = 1e-2;
 
 /// The owner's draws (parity): the element and, per key, its `(D, PE, RO, C)` normals `w`.
 pub struct Given {
@@ -185,7 +184,16 @@ impl OperatorConsistent {
         fft2c(&mut img, (p, r, 1), Dir::Inverse, t)?;
         let maps_t = complex_as::<T>(&maps_can)?;
         let mut x = vec![Complex::new(T::ZERO, T::ZERO); d * p * r];
-        sense_floor_threads(&img, &maps_t, (d, c, p * r), MIN_SUPPORT_FRAC, &mut x, t)?;
+        let plane = (1, p * r, 1);
+        sense_floor_threads(
+            &img,
+            &maps_t,
+            (d, c, p * r),
+            plane,
+            SENSE_MIN_SUPPORT_FRAC,
+            &mut x,
+            t,
+        )?;
         drop((img, maps_t));
         let el = self.element(s, ctx, given)?;
         let maps_aug = apply_element(&maps_can, el, t)?;

@@ -56,11 +56,58 @@ __device__ float cb_rss(const float2* a, u64 base, u64 stride, unsigned c0, unsi
     return sqrtf(acc);
 }
 
+// sum_c |S_c|^2 at map pixel (y, xx), as (conj(S) S).real without FMA, in torch's coil groups.
+__device__ float cb_den(const void* maps, unsigned mkind, u64 item, unsigned c, unsigned y,
+                        unsigned xx, unsigned d, unsigned H, unsigned W, unsigned D) {
+    float den = 0.0f;
+    for (unsigned g = 0; g < c; g += CB_GROUP) {
+        float gd = 0.0f;
+        for (unsigned ch = g; ch < min(g + CB_GROUP, c); ++ch) {
+            float2 m = cb_ld(maps, mkind, item, c, ch, y, xx, d, H, W, D);
+            gd = gd + (m.x * m.x + m.y * m.y);
+        }
+        den = g == 0 ? gd : den + gd;
+    }
+    return den;
+}
+
+// a or b, NaN if either is (torch's amax and clamp propagate NaN).
+__device__ __forceinline__ float cb_nanmax(float a, float b) {
+    return (isnan(a) || isnan(b)) ? a + b : (b > a ? b : a);
+}
+
+// coil_combine_sense's floor per (item, d') plane: max(frac * max_q den, FLT_MIN), NaN kept.
+// One block of CB_FLOOR_THREADS per plane; max is exact, so the reduction order is free.
+#define CB_FLOOR_THREADS 256
+extern "C" __global__ void __launch_bounds__(CB_FLOOR_THREADS)
+cb_sense_floor(const void* maps, unsigned mkind, float* floors, unsigned c, unsigned H,
+               unsigned W, unsigned D, unsigned Do, float frac) {
+    __shared__ float red[CB_FLOOR_THREADS];
+    u64 plane = blockIdx.x, item = plane / Do, hw = (u64)H * W;
+    unsigned d = (unsigned)(plane % Do);
+    float m = -RT_INF_F;
+    for (u64 q = threadIdx.x; q < hw; q += CB_FLOOR_THREADS)
+        m = cb_nanmax(m, cb_den(maps, mkind, item, c, (unsigned)(q / W), (unsigned)(q % W), d, H,
+                                W, D));
+    red[threadIdx.x] = m;
+    __syncthreads();
+    for (unsigned k = CB_FLOOR_THREADS / 2; k > 0; k >>= 1) {
+        if (threadIdx.x < k) red[threadIdx.x] = cb_nanmax(red[threadIdx.x], red[threadIdx.x + k]);
+        __syncthreads();
+    }
+    if (threadIdx.x == 0) {
+        float f = frac * red[0];
+        floors[plane] = (isnan(f) || f >= 1.17549435e-38f) ? f : 1.17549435e-38f;
+    }
+}
+
 // The image-domain combination of k-space position (k, l), written as the forward FFT's input
-// f[(item, d'), k, l]. method 0 rss (pair: adjacent slices as re/im), 2 rss_per_channel, 3 sense.
+// f[(item, d'), k, l]. method 0 rss (pair: adjacent slices as re/im), 2 rss_per_channel, 3 sense
+// over the floors of cb_sense_floor.
 extern "C" __global__ void cb_combine(const float2* a, float2* f, unsigned method, unsigned pair,
-                                      const void* maps, unsigned mkind, unsigned b, unsigned c,
-                                      unsigned H, unsigned W, unsigned D, unsigned Do, float s) {
+                                      const void* maps, unsigned mkind, const float* floors,
+                                      unsigned b, unsigned c, unsigned H, unsigned W, unsigned D,
+                                      unsigned Do, float s) {
     u64 t = (u64)blockIdx.x * blockDim.x + threadIdx.x, hw = (u64)H * W;
     if (t >= (u64)b * Do * hw) return;
     u64 q = t % hw, r = t / hw;
@@ -78,21 +125,20 @@ extern "C" __global__ void cb_combine(const float2* a, float2* f, unsigned metho
     } else {
         unsigned k = (unsigned)(q / W), l = (unsigned)(q % W);
         unsigned y = (k + H / 2) % H, xx = (l + W / 2) % W;
-        float nr = 0.0f, ni = 0.0f, den = 0.0f;
+        float nr = 0.0f, ni = 0.0f;
         for (unsigned g = 0; g < c; g += CB_GROUP) {
-            float gr = 0.0f, gi = 0.0f, gd = 0.0f;
+            float gr = 0.0f, gi = 0.0f;
             for (unsigned ch = g; ch < min(g + CB_GROUP, c); ++ch) {
                 float2 m = cb_ld(maps, mkind, item, c, ch, y, xx, dout, H, W, D);
                 float2 x = cb_img(a + ((item * c + ch) * D + dout) * hw + q, s);
                 gr = gr + (m.x * x.x + m.y * x.y);
                 gi = gi + (m.x * x.y - m.y * x.x);
-                float mag = hypot_cr(m.x, m.y);
-                gd = gd + mag * mag;
             }
-            if (g == 0) { nr = gr; ni = gi; den = gd; }
-            else { nr = nr + gr; ni = ni + gi; den = den + gd; }
+            if (g == 0) { nr = gr; ni = gi; }
+            else { nr = nr + gr; ni = ni + gi; }
         }
-        float dd = den + 1e-8f;
+        float den = cb_den(maps, mkind, item, c, y, xx, dout, H, W, D), fl = floors[r];
+        float dd = (isnan(den) || isnan(fl)) ? den + fl : (den >= fl ? den : fl);
         o = make_float2(nr / dd, ni / dd);
     }
     f[t] = o;
