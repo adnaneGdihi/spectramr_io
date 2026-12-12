@@ -29,7 +29,8 @@ def _through(copy=True, **entries):
     return _stage(copy=copy)(sub)
 
 
-@pytest.mark.parametrize("value", [[1, 0, 2], ["a", 2.5, True], (3, "b", 1.5), [], None])
+@pytest.mark.parametrize("value", [[1, 0, 2], ["a", 2.5, True], (3, "b", 1.5), [], None,
+                                   ["a", None]])
 def test_a_flat_list_or_tuple_round_trips(value) -> None:
     out = _through(extra=value)
     assert type(out["extra"]) is type(value) and out["extra"] == value
@@ -52,7 +53,7 @@ def test_a_list_reaches_the_stage() -> None:
 
 
 @pytest.mark.parametrize(("value", "kind"), [([[1, 2]], "list"), ((1, [2]), "tuple"),
-                                             ([1, None], "list"), ([2**70], "list")])  # fmt: skip
+                                             ([1, b"x"], "list"), ([2**70], "list")])  # fmt: skip
 def test_a_list_or_tuple_the_plane_cannot_lift_raises_naming_it(value, kind) -> None:
     with pytest.raises(TypeError, match=rf"'extra' is a {kind} the plane cannot lift"):
         _through(extra=value)

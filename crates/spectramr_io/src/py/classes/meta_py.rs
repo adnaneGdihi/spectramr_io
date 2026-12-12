@@ -4,8 +4,8 @@
 //! chain arguments, a dataset's `plain` stamps); `As::Tensor` gives a dataset stamp as the plane
 //! serves it: ints and int lists as int64 tensors and float arrays as float32/float64 tensors
 //! without a copy (`tensor::from_array`), bools as a torch bool tensor, text as `str`.
-//! In: `strict` lifts a subject entry only when it is exactly a `str`, `bool`, 64-bit `int` or
-//! `float` (anything else stays Python: `None`); otherwise a dataset entry value must be bool,
+//! In: `strict` lifts a subject entry only when it is exactly a `str`, `bool`, 64-bit `int`,
+//! `float`, `None`, or a flat list or tuple of those (anything else stays Python); otherwise a dataset entry value must be bool,
 //! int, float, str, None, a list (or tuple) or str-keyed dict of those or a float32/float64 array,
 //! and anything else raises.
 
@@ -88,7 +88,9 @@ pub fn meta_out<'py>(py: Python<'py>, m: &Meta, to: As) -> PyResult<Bound<'py, P
 
 /// A subject entry's exact scalar (`str`, `bool`, an `int` in int64, `float`), or `None`.
 fn scalar(v: &Bound<'_, PyAny>) -> PyResult<Option<Meta>> {
-    Ok(if v.is_exact_instance_of::<PyString>() {
+    Ok(if v.is_none() {
+        Some(Meta::None)
+    } else if v.is_exact_instance_of::<PyString>() {
         Some(Meta::Str(v.extract()?))
     } else if v.is_exact_instance_of::<PyBool>() {
         Some(Meta::Bool(v.extract()?))
@@ -102,7 +104,8 @@ fn scalar(v: &Bound<'_, PyAny>) -> PyResult<Option<Meta>> {
 }
 
 /// `strict`: a subject entry as the plane lifts it -- an exact scalar, `None`, or a flat
-/// `list` / `tuple` of exact scalars (as `Meta::List` / `Meta::Tuple`); `None` for anything
+/// `list` / `tuple` of exact scalars or `None` (as `Meta::List` / `Meta::Tuple`; a repetition
+/// group's file tokens are text or `None`); `None` for anything
 /// else, which the caller refuses by name.
 pub fn meta_in(v: &Bound<'_, PyAny>, strict: bool) -> PyResult<Option<Meta>> {
     if strict {

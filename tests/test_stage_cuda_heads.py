@@ -148,7 +148,7 @@ def test_per_key_image_is_the_host_move_without_its_transforms(dtype) -> None:
     import _heads_cases as H
     from spectramr_io import gpu_stage
 
-    x = H._x((2, 3, 8, 6, 1), dtype)
+    x = H._x((3, 8, 6, 1), dtype)
     shifts = [np.array([[0.25, -1.5]]), np.array([[0.0, 0.0]])]
     opts = {"mode": "per_key_image", "keys": ["k"], "shifts": "_s"}
     dev = gpu_stage.stage("RepetitionRegister", {"k": x.cuda()}, opts, image="k",
@@ -310,10 +310,10 @@ def test_operator_consistent_precisions_and_pe(pe, src, maps, half, c) -> None:
 
     keys = ("k", "k2")
     n, d = (6, 3) if c < 64 else (4, 1)
-    sub = {"k": H._x((2, 2 * c, n, n, d), src, 1),
-           "k2": H._x((2, 2 * c, n, n, d), torch.float16 if half else src, 2),
-           "sensitivity_complex": H._x((2, c, n, n, d), maps, 3),
-           "sensitivity": H._x((2, c, n, n, d), maps, 4).abs()}
+    sub = {"k": H._x((2 * c, n, n, d), src, 1),
+           "k2": H._x((2 * c, n, n, d), torch.float16 if half else src, 2),
+           "sensitivity_complex": H._x((c, n, n, d), maps, 3),
+           "sensitivity": H._x((c, n, n, d), maps, 4).abs()}
     stamps = [{"slice_index": 1}, {"slice_index": 2}]
     _, want, dev = _both("OperatorConsistentAugmentation", H.oca_opts(c, pe, keys), sub, stamps)
     get = lambda k: dev[k]["data"] if isinstance(dev[k], dict) else dev[k]  # noqa: E731

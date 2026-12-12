@@ -130,7 +130,7 @@ impl Lifted {
                     // hidden. Any other unliftable entry stays on the Python side, untouched.
                     return Err(PyTypeError::new_err(format!(
                         "subject entry {} is a {} the plane cannot lift: a list or tuple holds \
-                         only str, bool, int64 and float",
+                         only str, bool, int64, float and None",
                         k.repr()?,
                         v.get_type().name()?
                     )));
