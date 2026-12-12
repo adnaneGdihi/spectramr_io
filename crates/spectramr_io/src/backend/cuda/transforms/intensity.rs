@@ -41,9 +41,7 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
     let (b, c, per, _) = dims(call);
     Ok(match call.name {
         "Noise" | "RandomNoise" => aligned(8 * b) + aligned(8 * b),
-        "Gamma" | "RandomGamma" => {
-            aligned(8 * b * c) + aligned(8 * b * c) + reduce::mm_bytes(b * c)
-        }
+        "Gamma" | "RandomGamma" => aligned(8 * b * c) + aligned(8 * b * c),
         "RandomBrightness" | "RandomContrast" => {
             aligned(4 * b) + aligned(8 * b) + reduce::sum_bytes(b, per)
         }
@@ -82,6 +80,9 @@ pub(super) fn noise(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> 
 }
 
 /// `Gamma` (`RandomGamma` with its record): per channel, its minimum on the device.
+/// Blocks per channel segment of Gamma's sign test (grid-strided beyond).
+const SIGN_PARTS: usize = 256;
+
 pub(super) fn gamma(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
     let (b, c, _, vox) = dims(call);
     let (mut p, mut inv) = (Vec::with_capacity(b * c), Vec::new());
@@ -97,14 +98,18 @@ pub(super) fn gamma(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> 
     let invert = same(&inv, "Gamma's invert")?;
     let mut sc = scratch(dev);
     let tp = up(dev, &mut sc, &p)?;
-    let mm = sc.take(8 * b * c)?;
-    reduce::min_max(dev, &mut sc, (x, vox, b * c), mm)?;
+    let flags = sc.take(8 * b * c)?;
+    dev.l.zero(flags, 8 * b * c)?;
+    let parts = vox.div_ceil(super::BLOCK as usize).clamp(1, SIGN_PARTS) as u32;
+    let mut s = [Arg::P(x), Arg::L(vox as u64), Arg::P(flags)];
+    dev.c
+        .run("in_gamma_sign", (parts, (b * c) as u32), super::BLOCK, &mut s)?;
     let n = dev.elems();
     let mut a = [
         Arg::P(x),
         Arg::P(out),
         Arg::P(tp),
-        Arg::P(mm),
+        Arg::P(flags),
         Arg::L(vox as u64),
         Arg::L(n as u64),
         Arg::U(invert.into()),
