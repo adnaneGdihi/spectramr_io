@@ -9,11 +9,15 @@ use std::path::{Path, PathBuf};
 /// Each native function and the one file prefix (the wrapper's own) that may call it.
 const NATIVE: [(&str, &str); 2] = [("hypotf", "runtime/hypot"), ("expf", "runtime/powpos")];
 
-/// The 1-based lines of `src` that call `name(`, comments removed.
-fn native_lines(src: &str, name: &str) -> Vec<usize> {
-    let mut hits = Vec::new();
+/// Host math macros NVRTC does not define (no `math.h`): a kernel spells them through
+/// `runtime/fconst.cuh`, so a bare one fails only at the module's first compile.
+const BARE: [&str; 3] = ["INFINITY", "NAN", "HUGE_VAL"];
+
+/// `src`'s lines with comments removed.
+fn code_lines(src: &str) -> Vec<String> {
+    let mut out = Vec::new();
     let mut block = false;
-    for (n, raw) in src.lines().enumerate() {
+    for raw in src.lines() {
         let mut code = String::new();
         let mut rest = raw;
         loop {
@@ -40,16 +44,36 @@ fn native_lines(src: &str, name: &str) -> Vec<usize> {
                 }
             }
         }
-        let calls = code.match_indices(name).any(|(i, _)| {
-            let before = code[..i].chars().next_back();
-            let ident = before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
-            !ident && code[i + name.len()..].trim_start().starts_with('(')
-        });
-        if calls {
-            hits.push(n + 1);
-        }
+        out.push(code);
     }
-    hits
+    out
+}
+
+/// Whether `code` holds `name` as a whole identifier, followed by `(` when `call`.
+fn names(code: &str, name: &str, call: bool) -> bool {
+    let ident = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+    code.match_indices(name).any(|(i, _)| {
+        let after = &code[i + name.len()..];
+        !ident(code[..i].chars().next_back())
+            && if call {
+                after.trim_start().starts_with('(')
+            } else {
+                !ident(after.chars().next())
+            }
+    })
+}
+
+/// The 1-based lines of `src` that name `name` (a call to it when `call`), comments removed.
+fn lines_naming(src: &str, name: &str, call: bool) -> Vec<usize> {
+    let code = code_lines(src);
+    (code.iter().enumerate())
+        .filter(|(_, c)| names(c, name, call))
+        .map(|(n, _)| n + 1)
+        .collect()
+}
+
+fn native_lines(src: &str, name: &str) -> Vec<usize> {
+    lines_naming(src, name, true)
 }
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -84,6 +108,13 @@ fn violations(root: &Path) -> Vec<String> {
                 bad.extend(at.map(|n| format!("{rel}:{n} {name}")));
             }
         }
+        for name in BARE {
+            bad.extend(
+                lines_naming(&src, name, false)
+                    .into_iter()
+                    .map(|n| format!("{rel}:{n} {name}")),
+            );
+        }
     }
     bad
 }
@@ -93,7 +124,7 @@ fn root() -> PathBuf {
 }
 
 #[test]
-fn no_device_source_calls_a_native_hypotf_or_expf() {
+fn no_device_source_calls_a_native_hypotf_or_expf_or_names_a_bare_constant() {
     let bad = violations(&root());
     assert!(
         bad.is_empty(),
@@ -110,16 +141,25 @@ fn planted_native_calls_go_red_and_comments_do_not() {
     assert!(native_lines("float m = my_hypotf(a, b);\n", "hypotf").is_empty());
     assert_eq!(native_lines("x\ny = expf(-t);\n", "expf"), vec![2]);
     assert!(native_lines("y = exp_f32(-t) + __expf2(t);\n", "expf").is_empty());
+    let consts = "a = NAN;\nb = (R)HUGE_VAL;\nc = NANO + MY_NAN; // NAN\nd = INFINITY_X;\n";
+    let hits: Vec<_> = BARE
+        .iter()
+        .map(|n| lines_naming(consts, n, false))
+        .collect();
+    assert_eq!(hits, vec![vec![], vec![1], vec![2]]);
     let dir = std::env::temp_dir().join(format!("l9c_gate_{}", std::process::id()));
     std::fs::create_dir_all(dir.join("runtime")).expect("plant dir");
     std::fs::write(dir.join("runtime/hypot.cu"), "float v = hypotf(a, b);\n").expect("plant");
     std::fs::write(dir.join("runtime/powpos.cu"), "float v = expf(a);\n").expect("plant");
-    let k = "x\n  y = hypotf(p.x, p.y);\n  z = expf(y);\n";
+    let k =
+        "x\n  y = hypotf(p.x, p.y);\n  z = expf(y);\n  w = -INFINITY; // NAN\n  q = RT_NAN_F;\n";
     std::fs::write(dir.join("k.cu"), k).expect("plant");
     let got = violations(&dir);
     std::fs::remove_dir_all(&dir).ok();
     assert_eq!(
         got,
-        vec!["k.cu:2 hypotf".to_owned(), "k.cu:3 expf".to_owned()]
+        ["k.cu:2 hypotf", "k.cu:3 expf", "k.cu:4 INFINITY"]
+            .map(str::to_owned)
+            .to_vec()
     );
 }

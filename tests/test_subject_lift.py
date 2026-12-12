@@ -59,7 +59,14 @@ def test_a_list_or_tuple_the_plane_cannot_lift_raises_naming_it(value, kind) -> 
         _through(extra=value)
 
 
-@pytest.mark.parametrize("value", [object(), {"a": 1}, np.zeros(3, np.float32), 2**70])
+@pytest.mark.parametrize("value", [object(), {"a": 1}, np.zeros(3, np.int32), 2**70])
 def test_any_other_entry_passes_through_untouched(value) -> None:
     """Without the call's copy (torchio's deepcopy of the subject) the object itself comes back."""
     assert _through(copy=False, extra=value)["extra"] is value
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_a_float_array_lifts_and_returns_its_values(dtype) -> None:
+    value = np.array([[0.25, -1.5], [3.0, 1e-3]], dtype)
+    out = _through(copy=False, extra=value)["extra"]
+    assert np.array_equal(np.asarray(out), value)

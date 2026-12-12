@@ -53,6 +53,7 @@ pub(crate) static MODULE: Module = Module {
     name: "subject.cu",
     source: concat!(
         include_str!("../runtime/rng.cu"),
+        include_str!("../runtime/fconst.cuh"),
         include_str!("../runtime/cplx.cuh"),
         include_str!("../runtime/half.cuh"),
         include_str!("acquired.cu"),

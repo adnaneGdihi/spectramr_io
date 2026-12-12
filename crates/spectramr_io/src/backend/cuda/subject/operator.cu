@@ -139,7 +139,7 @@ template <typename T>
 __device__ void oc_floor(const T* den, T* floor, u64 pr, T frac, T tiny) {
     __shared__ T sv[256];
     const T* a = den + (u64)blockIdx.x * pr;
-    T m = -__int_as_float(0x7f800000);
+    T m = -RT_INF_F;
     for (u64 q = threadIdx.x; q < pr; q += blockDim.x) {
         T v = a[q];
         if (m != m || v != v) m = oc_add(v, m);
