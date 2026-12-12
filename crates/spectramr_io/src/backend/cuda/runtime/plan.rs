@@ -1,13 +1,21 @@
 //! Batched 1-, 2- and 3-D complex64 and complex128 cuFFT plans whose work area the caller owns:
-//! made once per device, grid, batch and precision with auto-allocation off, so a transform allocates nothing; each
-//! execution is handed a slice of torch's workspace tensor. The one plan cache of the crate.
+//! made per device, grid, batch and precision with auto-allocation off, so a transform allocates
+//! nothing; each execution is handed a slice of torch's workspace tensor. The crate's cuFFT plans
+//! live here, one bounded LRU per device ([`ENV`], plan_cache.rs's [`Lru`]); a plan holds only its
+//! metadata and is destroyed when evicted and no longer in use.
 
 use crate::backend::cuda::runtime::libs::{self, CUFFT_C2C, CUFFT_Z2Z};
 use crate::backend::cuda::runtime::rt::{Launch, primary, rt};
 use crate::core::error::{Error, Result};
-use std::collections::HashMap;
+use crate::transforms::device::plan_cache::Lru;
 use std::ffi::c_void;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
+
+/// The cuFFT plan cache's capacity per device, in plans.
+pub const ENV: &str = "SPECTRAMR_IO_CUFFT_PLAN_CACHE";
+/// Devices with their own cache; a higher ordinal is refused.
+const DEVICES: usize = 16;
+static CACHES: [Lru; DEVICES] = [const { Lru::new(ENV, "cufft_plan_cache") }; DEVICES];
 
 /// The element type of a transform: `cufftExecC2C` or `cufftExecZ2Z`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -19,18 +27,53 @@ pub enum Precision {
 /// `(ordinal, grid dims padded with 0, batch, precision)`.
 type PlanKey = (i32, [usize; 3], usize, Precision);
 
-fn plans() -> &'static Mutex<HashMap<PlanKey, (i32, usize)>> {
-    static P: OnceLock<Mutex<HashMap<PlanKey, (i32, usize)>>> = OnceLock::new();
-    P.get_or_init(|| Mutex::new(HashMap::new()))
+/// A cuFFT plan and its work-area bytes; `busy` serialises its stream, work area and execution.
+struct Plan {
+    handle: i32,
+    work: usize,
+    ordinal: i32,
+    busy: Mutex<()>,
 }
 
-/// The plan of `batch` contiguous grids of `key.1`'s non-zero dims and its work-area bytes, made
-/// on first use (the device's context must be current).
-fn plan_of(map: &mut HashMap<PlanKey, (i32, usize)>, key: PlanKey) -> Result<(i32, usize)> {
-    if let Some(&p) = map.get(&key) {
-        return Ok(p);
+impl Drop for Plan {
+    fn drop(&mut self) {
+        // cufftDestroy frees device memory, which waits for work queued on the plan.
+        if let (Ok(f), Ok(_cur)) = (libs::get(), primary(self.ordinal)) {
+            // SAFETY: the plan is live and this is its last user.
+            let _ = unsafe { (f.plan_destroy)(self.handle) };
+        }
     }
-    let (_, dims, batch, precision) = key;
+}
+
+/// `ordinal`'s plan cache.
+fn cache(ordinal: i32) -> Result<&'static Lru> {
+    usize::try_from(ordinal)
+        .ok()
+        .and_then(|o| CACHES.get(o))
+        .ok_or_else(|| {
+            Error::Unsupported(format!("cuFFT plan cache: device {ordinal} >= {DEVICES}"))
+        })
+}
+
+/// The `gpu.provenance()` row of the cuFFT plan cache.
+pub fn provenance() -> Result<(&'static str, String)> {
+    CACHES[0].provenance()
+}
+
+/// Plans `ordinal`'s cache holds (tests).
+#[cfg(test)]
+pub(crate) fn held(ordinal: i32) -> usize {
+    cache(ordinal).map_or(0, |c| c.len())
+}
+
+/// The cached plan of `key`, else a new one (the device's context must be current).
+fn plan_of(key: PlanKey) -> Result<Arc<Plan>> {
+    cache(key.0)?.get_or_make(format!("{key:?}"), || make_plan(key))
+}
+
+/// The plan of `batch` contiguous grids of `key.1`'s non-zero dims and its work-area bytes.
+fn make_plan(key: PlanKey) -> Result<Plan> {
+    let (ordinal, dims, batch, precision) = key;
     let rank = dims.iter().take_while(|&&d| d > 0).count();
     let grid: usize = dims[..rank].iter().product();
     let too_big = |v: usize| i32::try_from(v).is_err();
@@ -69,8 +112,12 @@ fn plan_of(map: &mut HashMap<PlanKey, (i32, usize)>, key: PlanKey) -> Result<(i3
             ),
         )?;
     }
-    map.insert(key, (handle, work));
-    Ok((handle, work))
+    Ok(Plan {
+        handle,
+        work,
+        ordinal,
+        busy: Mutex::new(()),
+    })
 }
 
 /// `dims` (1 to 3 of them, outermost first) as a cache key.
@@ -100,8 +147,7 @@ pub fn work_bytes_at(
 ) -> Result<usize> {
     let k = key(ordinal, dims, batch, precision)?;
     let _cur = primary(ordinal)?;
-    let mut map = plans().lock().map_err(|_| rt("cuFFT cache", "poisoned"))?;
-    plan_of(&mut map, k).map(|p| p.1)
+    plan_of(k).map(|p| p.work)
 }
 
 /// Work-area bytes the transform of `batch` `(h, w)` grids needs on `l`'s device.
@@ -159,8 +205,21 @@ pub fn fftn_of(
 ) -> Result<()> {
     let f = libs::get()?;
     let k = key(ordinal, dims, batch, precision)?;
-    let mut map = plans().lock().map_err(|_| rt("cuFFT cache", "poisoned"))?;
-    let (plan, need) = plan_of(&mut map, k)?;
+    let cached = plan_of(k)?;
+    let own: Plan;
+    // A plan in use on another thread is never waited on: this call plans its own.
+    let (plan, _busy) = match cached.busy.try_lock() {
+        Ok(g) => (&*cached, g),
+        Err(_) => {
+            own = make_plan(k)?;
+            let g = own
+                .busy
+                .try_lock()
+                .map_err(|_| rt("cuFFT plan", "contended"))?;
+            (&own, g)
+        }
+    };
+    let (handle, need) = (plan.handle, plan.work);
     if work.1 < need {
         return Err(Error::Value(format!(
             "cuFFT work area of {} bytes, the plan needs {need}",
@@ -169,14 +228,31 @@ pub fn fftn_of(
     }
     let dir = if inverse { 1 } else { -1 };
     let p = |v: u64| v as usize as *mut c_void;
-    // SAFETY: live plan, caller-vouched buffers; the held lock serialises the plan's state.
+    // SAFETY: live plan, caller-vouched buffers; `_busy` serialises the plan's state.
     unsafe {
-        libs::check("cufftSetStream", (f.set_stream)(plan, p(l.stream())))?;
-        libs::check("cufftSetWorkArea", (f.set_work_area)(plan, p(work.0)))?;
+        libs::check("cufftSetStream", (f.set_stream)(handle, p(l.stream())))?;
+        libs::check("cufftSetWorkArea", (f.set_work_area)(handle, p(work.0)))?;
         if precision == Precision::C128 {
-            libs::check("cufftExecZ2Z", (f.exec_z2z)(plan, p(src), p(dst), dir))
+            libs::check("cufftExecZ2Z", (f.exec_z2z)(handle, p(src), p(dst), dir))
         } else {
-            libs::check("cufftExecC2C", (f.exec_c2c)(plan, p(src), p(dst), dir))
+            libs::check("cufftExecC2C", (f.exec_c2c)(handle, p(src), p(dst), dir))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cache_never_grows_past_its_cap() {
+        let Ok(_cur) = primary(0) else {
+            return; // no device
+        };
+        let cap = cache(0).unwrap().capacity().unwrap().0;
+        for i in 0..cap + 3 {
+            work_bytes_at(0, &[8, 8 + i], 1, Precision::C64).unwrap();
+            assert!(held(0) <= cap, "{} plans held, cap {cap}", held(0));
         }
     }
 }
