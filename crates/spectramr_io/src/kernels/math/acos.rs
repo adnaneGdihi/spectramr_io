@@ -22,7 +22,8 @@ mod tests {
     #[test]
     fn the_ends_and_the_branches_are_libms() {
         assert_eq!(acos_f32(1.0).to_bits(), 0);
-        assert_eq!(acos_f32(-1.0), 2.0 * 1.570_796_3_f32 + f32::from_bits(0x0380_0000));
+        let pio2_hi = f32::from_bits(0x3fc9_0fda);
+        assert_eq!(acos_f32(-1.0), 2.0 * pio2_hi + f32::from_bits(0x0380_0000));
         assert!(acos_f32(1.5).is_nan() && acos_f64(f64::NAN).is_nan());
         for x in [-0.9f32, -0.3, 0.0, 0.3, 0.9] {
             assert!((acos_f32(x) - x.acos()).abs() <= 2.0 * f32::EPSILON);
