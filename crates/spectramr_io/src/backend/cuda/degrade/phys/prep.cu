@@ -5,13 +5,13 @@
 __device__ __forceinline__ void add_in_phase(const void* x, void* out, u32 real, u64 i, float d) {
     if (real) {
         float v = ((const float*)x)[i];
-        ((float*)out)[i] = FA(v, FM(d, v < 0.0f ? -1.0f : 1.0f));
+        ((float*)out)[i] = rt_canon(FA(v, FM(d, v < 0.0f ? -1.0f : 1.0f)));
         return;
     }
     float2 z = ((const float2*)x)[i];
     float2 u = unit_phasor(z);
     float2 b = mul_real(u, d);
-    ((float2*)out)[i] = make_float2(FA(z.x, FS(b.x, FM(b.y, 0.0f))), FA(z.y, FA(FM(b.x, 0.0f), b.y)));
+    ((float2*)out)[i] = rt_canon(make_float2(FA(z.x, FS(b.x, FM(b.y, 0.0f))), FA(z.y, FA(FM(b.x, 0.0f), b.y))));
 }
 
 // imperfect_inversion: d = pd (|1 - gain e| - |1 - 2 e|), e = exp((1 / t1) (-ti)), the maps at

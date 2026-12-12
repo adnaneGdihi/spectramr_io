@@ -53,15 +53,15 @@ extern "C" __global__ void b0_apply(const void* x, void* out, u32 real, const fl
     float2 y = make_float2(FS(FM(z.x, cs), FM(z.y, sn)), FA(FM(z.x, sn), FM(z.y, cs)));
     y = mul_real(y, d);
     if (real)
-        ((float*)out)[i] = hypot_cr(y.x, y.y);
+        ((float*)out)[i] = rt_canon(hypot_cr(y.x, y.y));
     else
-        ((float2*)out)[i] = y;
+        ((float2*)out)[i] = rt_canon(y);
 }
 
 // |x| of a real input (the lifted identity's magnitude).
 extern "C" __global__ void ph_fabs(const float* x, float* out, u64 total) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < total) out[i] = fabsf(x[i]);
+    if (i < total) out[i] = rt_canon(fabsf(x[i]));
 }
 
 // concomitant_phase: out = z cis(coef (x^2 + y^2)), the axes from `ax` (y[h] then x[w]).
@@ -76,9 +76,9 @@ extern "C" __global__ void cc_apply(const void* x, void* out, u32 real, const fl
     float2 z = real ? make_float2(((const float*)x)[i], 0.0f) : ((const float2*)x)[i];
     float2 y = make_float2(FS(FM(z.x, cs), FM(z.y, sn)), FA(FM(z.x, sn), FM(z.y, cs)));
     if (real)
-        ((float*)out)[i] = hypot_cr(y.x, y.y);
+        ((float*)out)[i] = rt_canon(hypot_cr(y.x, y.y));
     else
-        ((float2*)out)[i] = y;
+        ((float2*)out)[i] = rt_canon(y);
 }
 
 // bias: f[s, y, x] = exp((scale cx[s, x]) cy[s, y]); tables cx[B w] then cy[B h].

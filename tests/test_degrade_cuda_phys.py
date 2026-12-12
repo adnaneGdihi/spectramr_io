@@ -15,6 +15,8 @@ nat = pytest.importorskip("spectramr_io")
 from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
+from _device_parity import assert_nan_bytes  # noqa: E402
+
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
@@ -170,9 +172,7 @@ def test_non_finite_lands_where_the_host_puts_it(axis, opts, kind, theta, rtol, 
     f[0, 1, 7, 3], f[1, 0, 2, 4], f[1, 3, 60, 40] = bad, bad, bad
     ref = _host(axis, x, theta, opts, inputs).view(np.float32)
     got = _dev(axis, x, theta, opts, inputs).view(np.float32)
-    np.testing.assert_array_equal(np.isnan(got), np.isnan(ref))
-    np.testing.assert_array_equal(np.isposinf(got), np.isposinf(ref))
-    np.testing.assert_array_equal(np.isneginf(got), np.isneginf(ref))
+    assert_nan_bytes(got, ref, axis)
     fin = np.isfinite(ref)
     if fin.any():
         scale = max(float(np.abs(ref[fin]).max()), 1e-30)

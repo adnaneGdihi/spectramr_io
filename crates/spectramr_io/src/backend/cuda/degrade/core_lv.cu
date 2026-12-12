@@ -16,12 +16,12 @@ extern "C" __global__ void cl_gamma(const void* x, void* out, u64 total, u32 cpl
         float2 v = ((const float2*)x)[i];
         float m = cl_floor(hypot_cr(v.x, v.y));
         float p = isfinite(v.x) && isfinite(v.y) ? pow_pos(m, (double)g) : powf(m, g);
-        ((float2*)out)[i] = mul_real(make_float2(__fdiv_rn(v.x, m), __fdiv_rn(v.y, m)), p);
+        ((float2*)out)[i] = rt_canon(mul_real(make_float2(__fdiv_rn(v.x, m), __fdiv_rn(v.y, m)), p));
         return;
     }
     float v = ((const float*)x)[i];
     float s = (float)((0.0f < v) - (v < 0.0f)), m = cl_floor(fabsf(v));
-    ((float*)out)[i] = __fmul_rn(s, isfinite(v) ? pow_pos(m, (double)g) : powf(m, g));
+    ((float*)out)[i] = rt_canon(__fmul_rn(s, isfinite(v) ? pow_pos(m, (double)g) : powf(m, g)));
 }
 
 // `bias_field`: x (1 + t (a X + b Y)), X and Y the host's linspace tables (ax: Y[h], then X[w]).
@@ -33,9 +33,9 @@ extern "C" __global__ void cl_bias(const void* x, void* out, const float* ax, u3
     float f = 1.0f + t * (a * ax[h + p % w] + b * ax[p / w]);
     if (cplx) {
         float2 v = ((const float2*)x)[i];
-        ((float2*)out)[i] = mul_real(v, f);
+        ((float2*)out)[i] = rt_canon(mul_real(v, f));
     } else {
-        ((float*)out)[i] = ((const float*)x)[i] * f;
+        ((float*)out)[i] = rt_canon(((const float*)x)[i] * f);
     }
 }
 
@@ -92,10 +92,10 @@ extern "C" __global__ void cl_contrast(const void* x, void* out, const float2* m
     if (cplx) {
         float2 v = ((const float2*)x)[i];
         float2 d = mul_real(make_float2(v.x - m.x, v.y - m.y), s);
-        ((float2*)out)[i] = make_float2(d.x + m.x, d.y + m.y);
+        ((float2*)out)[i] = rt_canon(make_float2(d.x + m.x, d.y + m.y));
     } else {
         float v = ((const float*)x)[i];
-        ((float*)out)[i] = (v - m.x) * s + m.x;
+        ((float*)out)[i] = rt_canon((v - m.x) * s + m.x);
     }
 }
 
@@ -122,5 +122,5 @@ extern "C" __global__ void cl_blur(const float* x, float* out, const double* w, 
         double hi = (double)line[(u64)cl_mirror((int)at + (int)j, n) * stride];
         v += (lo + hi) * w[j];
     }
-    out[e] = (float)v;
+    out[e] = rt_canon((float)v);
 }

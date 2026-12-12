@@ -103,9 +103,9 @@ extern "C" __global__ void ph_mul(const void* x, void* out, const float* f, u64 
     float m = f[(i / hw / per) * hw + i % hw];
     if (real) {
         float v = FM(((const float*)x)[i], m);
-        ((float*)out)[i] = absval ? fabsf(v) : v;
+        ((float*)out)[i] = rt_canon(absval ? fabsf(v) : v);
     } else {
-        ((float2*)out)[i] = mul_real(((const float2*)x)[i], m);
+        ((float2*)out)[i] = rt_canon(mul_real(((const float2*)x)[i], m));
     }
 }
 

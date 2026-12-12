@@ -98,6 +98,6 @@ extern "C" __global__ void mt_gather(const void* x, void* out, const float* keep
         ar = FA(ar, FM(re, wt));
         ai = FA(ai, FM(im, wt));
     }
-    if (real) ((float*)out)[i] = ar;
-    else ((float2*)out)[i] = make_float2(ar, ai);
+    if (real) ((float*)out)[i] = rt_canon(ar);
+    else ((float2*)out)[i] = rt_canon(make_float2(ar, ai));
 }

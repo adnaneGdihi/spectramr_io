@@ -47,9 +47,9 @@ extern "C" __global__ void rc_apply(const void* x, void* out, u32 real, u64 per,
     float u = FA(m, FM(a, sg)), v = FM(bb, sg);
     float r = __fsqrt_rn(FA(FM(u, u), FM(v, v)));
     if (real) {
-        ((float*)out)[i] = r;
+        ((float*)out)[i] = rt_canon(r);
     } else {
         float2 p = unit_phasor(z);
-        ((float2*)out)[i] = make_float2(FM(r, p.x), FM(r, p.y));
+        ((float2*)out)[i] = rt_canon(make_float2(FM(r, p.x), FM(r, p.y)));
     }
 }
