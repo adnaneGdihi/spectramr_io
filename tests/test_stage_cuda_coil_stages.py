@@ -36,6 +36,13 @@ def _bits(t):
     return t.view({1: torch.uint8, 4: torch.int32, 8: torch.int64}[t.element_size()])
 
 
+def _nan(t):
+    t = t.contiguous()
+    if t.is_complex():
+        t = torch.view_as_real(t).contiguous()
+    return t.isnan() if t.is_floating_point() else torch.zeros_like(t, dtype=torch.bool)
+
+
 def _kspace(c, dtype, seed, gap):
     x = _c((B, c, 9, 8, 1), seed, dtype)
     x[:, :, :, ::gap] = 0
@@ -104,7 +111,10 @@ def _host_and_device(name, stage, entries, arrays=(), opts=None, host=None):
     want = nat.plane_collate(out)
     batch = {k: v.cuda() for k, v in entries.items()} | {"file_id": list(IDS)} | (host or {})
     opts = stage._plane_options() if opts is None else opts
-    dev = dict(gpu_stage.stage(name, batch, opts).check())
+    # Private stamps are not in gpu_stage's default meta keys, so they are handed over as meta.
+    meta = None if host is None else [{"file_id": IDS[k]} | {key: v[k] for key, v in host.items()}
+                                      for k in range(B)]  # fmt: skip
+    dev = dict(gpu_stage.stage(name, batch, opts, meta=meta).check())
     return want, dev
 
 
@@ -117,7 +127,10 @@ def _assert_bitwise(want, dev):
         if torch.is_tensor(w):
             d = d.cpu()
             assert (tuple(d.shape), d.dtype) == (tuple(w.shape), w.dtype), key
-            assert torch.equal(_bits(d), _bits(w)), (key, (d != w).sum())
+            # Bitwise apart from the NaN payload (CUDA writes 0x7fff..., x86 0xffc0...).
+            dn, wn = _nan(d), _nan(w)
+            assert torch.equal(dn, wn), (key, "NaN positions")
+            assert torch.equal(_bits(d)[~dn], _bits(w)[~wn]), (key, (_bits(d) != _bits(w)).sum())
         else:
             assert type(d) is type(w) and d == w, (key, d, w)
 
@@ -165,8 +178,8 @@ def test_coil_whitening_committed_is_bitwise_the_host() -> None:
     cov = _spd(C, 7, torch.complex128)[0]
     opts = {"source": "committed", "non_coil": ["target"],
             "committed_cov": torch.view_as_real(cov).reshape(-1).numpy()}  # fmt: skip
-    e = {"input": _poison(_c((B, C, 5, 6), 8)), "target": _c((B, C, 5, 6), 9),
-         "sensitivity_complex": _c((B, C, 5, 6), 10, torch.complex128)}  # fmt: skip
+    e = {"input": _poison(_c((B, C, 5, 6, 1), 8)), "target": _c((B, C, 5, 6, 1), 9),
+         "sensitivity_complex": _c((B, C, 5, 6, 1), 10, torch.complex128)}  # fmt: skip
     _assert_bitwise(*_host_and_device("CoilWhitening", _shell("CoilWhitening", opts), e, (), opts))
 
 
@@ -174,11 +187,11 @@ def test_coil_whitening_committed_is_bitwise_the_host() -> None:
 def test_coil_whitening_data_checks_raise_the_host_reason() -> None:
     bad = _spd(C, 6, torch.complex64)
     bad[1] = -bad[1]  # negative definite
-    batch = {"input": _c((B, C, 5, 6), 1).cuda(), "noise_covariance": bad.cuda(),
+    batch = {"input": _c((B, C, 5, 6, 1), 1).cuda(), "noise_covariance": bad.cuda(),
              "file_id": list(IDS)}  # fmt: skip
     opts = {"source": "scan", "committed_cov": None, "non_coil": []}
     T = pytest.importorskip("spectramr.data.plane")
-    item = {"input": batch["input"][1].cpu(), "noise_covariance": bad[1]}
+    item = {"input": T.ScalarImage(tensor=batch["input"][1].cpu()), "noise_covariance": bad[1]}
     with pytest.raises(ValueError) as host:
         _shell("CoilWhitening", opts)(T.Subject(**item, file_id=IDS[1]))
     want = str(host.value)[str(host.value).index("cov is"):]
@@ -213,7 +226,7 @@ def test_svd_compression_with_k_above_the_coils_only_stamps() -> None:
     from spectramr.data.plane.project.svd_coil_compression import SVDCoilCompressionOnInput
 
     stage = SVDCoilCompressionOnInput(num_virtual_coils=8)
-    e = {"input": _c((B, 4, 6, 5), 1)}
+    e = {"input": _c((B, 4, 6, 5, 1), 1)}
     _assert_bitwise(*_host_and_device("SVDCoilCompressionOnInput", stage, e))
 
 
@@ -255,7 +268,7 @@ def _combine(method, data, d, **kw):
     else:
         x = _c((B, c, 10, 9, d), 2, torch.complex64 if data == "c64" else torch.complex128)
     x.view(-1)[7] = complex(1e-45, -3e-39) if x.is_complex() else 1e-45
-    e = {"input": x, "target": x[:, :1].clone()}
+    e = {"input": x, "target": x.clone() if method == "sense" else x[:, :1].clone()}
     if method == "sense":
         e["sensitivity_complex"] = _c((B, c, 10, 9, d), 3)
     stage = CoilCombineTransform(method=method, keys=["input", "target"], **kw)
@@ -423,24 +436,47 @@ def test_coil_head_composable_axes_match_the_host(combine, domain, channels) -> 
 
 
 @GPU
-def test_coil_head_divisors_and_layout_match_the_host() -> None:
-    o = _head("rss_image", served="image", divisors=["_by"])
-    e = {"input": _c((B, 4, 8, 6, 1), 6), "target": _c((B, 4, 8, 6, 1), 7)}
+def test_coil_head_divisors_divide_the_hosts_rss_in_the_held_precision() -> None:
+    # The host's own subject cannot carry a float-array stamp from Python, so the reference is the
+    # device rss_image (bitwise the host above) divided in float32, as the host divides.
     np = pytest.importorskip("numpy")
+    x = {"input": _c((B, 4, 8, 6, 1), 6).cuda(), "target": _c((B, 4, 8, 6, 1), 7).cuda()}
+    plain = gpu_stage.stage("CoilCombineTransform", x | {"file_id": list(IDS)},
+                            _head("rss_image", served="image")).check()  # fmt: skip
     by = [np.array([2.0 + k, 0.5]) for k in range(B)]
-    _assert_bitwise(*_host_and_device("CoilCombineTransform", _shell("CoilCombineTransform", o), e,
-                                      opts=o, host={"_by": by}))  # fmt: skip
-    o = _head("rss_image", served="image", layout_key="_layout")
-    e = {"input": _c((B, 6, 8, 6, 1), 8)}
-    lay = [[3, 2]] * B
-    _assert_bitwise(*_host_and_device("CoilCombineTransform", _shell("CoilCombineTransform", o), e,
-                                      opts=o, host={"_layout": lay}))  # fmt: skip
+    o = _head("rss_image", served="image", divisors=["_by"])
+    meta = [{"file_id": IDS[k], "_by": by[k]} for k in range(B)]
+    got = gpu_stage.stage("CoilCombineTransform", x | {"file_id": list(IDS), "_by": by}, o,
+                          meta=meta).check()  # fmt: skip
+    assert "_by" not in got
+    for j, key in enumerate(["input", "target"]):
+        div = torch.tensor([float(b[j]) for b in by], dtype=torch.float32).view(B, 1, 1, 1, 1)
+        want = plain[key]["data"] if isinstance(plain[key], dict) else plain[key]
+        d = got[key]["data"] if isinstance(got[key], dict) else got[key]
+        assert torch.equal(_bits(d.cpu()), _bits(want.cpu() / div)), key
+
+
+@GPU
+def test_coil_head_layout_groups_are_the_rss_of_their_coils() -> None:
+    x = _c((B, 6, 8, 6, 1), 8)  # channels (coil, group) coil-major: 3 coils x 2 groups
+    o = _head("rss_image", served="image", layout_key="_layout") | {"keys": ["input"]}
+    meta = [{"file_id": IDS[k], "_layout": [3, 2]} for k in range(B)]
+    got = gpu_stage.stage("CoilCombineTransform", {"input": x.cuda(), "file_id": list(IDS),
+                          "_layout": [[3, 2]] * B}, o, meta=meta).check()  # fmt: skip
+    assert "_layout" not in got
+    d = got["input"]["data"] if isinstance(got["input"], dict) else got["input"]
+    plain = _head("rss_image", served="image") | {"keys": ["input"]}
+    for g in range(2):
+        one = gpu_stage.stage("CoilCombineTransform", {"input": x[:, g::2].contiguous().cuda(),
+                              "file_id": list(IDS)}, plain).check()["input"]  # fmt: skip
+        one = one["data"] if isinstance(one, dict) else one
+        assert torch.equal(_bits(d[:, g:g + 1].cpu()), _bits(one.cpu())), g
 
 
 @GPU
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
 @pytest.mark.parametrize("split", [None, 2])
-@pytest.mark.parametrize("pe", [None, 0, 1])
+@pytest.mark.parametrize("pe", [None, -2, -1])
 def test_coil_head_phase_reference_rss_matches_the_host(dtype, split, pe) -> None:
     o = _head("phase_reference_rss", reference="ref", self_referenced=["own"],
               phase_encode_axis=pe) | {"keys": ["input"]}  # fmt: skip
