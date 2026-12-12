@@ -12,6 +12,8 @@ use crate::transforms::device::{Call, Plan, batch};
 
 use crate::backend::cuda::runtime::common::BLOCK;
 const LEAF: usize = 2048;
+/// `EC_CALIB_THREADS` in espirit.cu.
+const CALIB_THREADS: u32 = 512;
 /// Pixel threads at most: the eigen scratch is per thread, so this caps it.
 const PIXEL_THREADS: usize = 1 << 16;
 
@@ -139,7 +141,7 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
         Arg::P(bufs.status),
         Arg::P(keep),
     ];
-    co.l.run("ec_calib", (g.mats as u32, 1), BLOCK, &mut a)?;
+    co.l.run("ec_calib", (g.mats as u32, 1), CALIB_THREADS, &mut a)?;
     let s2 = g.span * g.c * g.c;
     let mut a = [
         Arg::P(r),

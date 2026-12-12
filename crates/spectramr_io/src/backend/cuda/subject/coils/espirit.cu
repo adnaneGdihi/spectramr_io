@@ -4,6 +4,10 @@
 // keeps the host's summation order), the projector and the kernel correlation, then per row and
 // pixel the twiddled C x C matrix and its top eigenpair (Eigh::run for C <= 4, else Eigh::top).
 #define EC_FULL_MAX 4
+// Calibration sizes n = k^2 C whose inverse-iteration state fits in static shared memory.
+#define EC_SHARED_N 896
+// ec_calib's block: the projections and the element updates are spread over it.
+#define EC_CALIB_THREADS 512
 
 // One thread per (mat, pair, leaf) of the u = k^2 C calibration rows.
 extern "C" __global__ void ec_leaf(const void* x, unsigned kind, unsigned b, unsigned c,
@@ -123,8 +127,36 @@ __device__ void ec_orth(double* z, const double* prev, int np, int n, double* p)
     __syncthreads();
 }
 
+// z over its largest magnitude (unit: over its norm), as eg_inv_scale: the max is folded across
+// the block (exact in any order), the norm stays a serial sum on thread 0.
+__device__ void ec_scale(double* z, int n, bool unit) {
+    __shared__ double part[32];
+    int tid = threadIdx.x, nt = blockDim.x;
+    double m = 0.0;
+    if (unit) {
+        if (tid == 0) {
+            m = LA_NZ;
+            for (int i = 0; i < n; ++i) m += z[i] * z[i];
+            part[0] = __dsqrt_rn(m);
+        }
+    } else {
+        for (int i = tid; i < n; i += nt) m = fmax(m, fabs(z[i]));
+        for (int o = 16; o > 0; o >>= 1) m = fmax(m, __shfl_down_sync(0xffffffffu, m, o));
+        if ((tid & 31) == 0) part[tid >> 5] = m;
+        __syncthreads();
+        if (tid == 0) {
+            for (int w = 1; w < (nt + 31) / 32; ++w) m = fmax(m, part[w]);
+            part[0] = m;
+        }
+    }
+    __syncthreads();
+    m = part[0];
+    if (m > 0.0) for (int i = tid; i < n; i += nt) z[i] /= m;
+    __syncthreads();
+}
+
 // inverse_iteration of vector `seed` against the np earlier ones, over the block: the
-// factorisation, solves and scalings on thread 0, the orthogonalisations block-wide.
+// factorisation and solves on thread 0, the orthogonalisations and scalings block-wide.
 __device__ void ec_inverse(const EgTop& t, const double* e, int n, double lam, int seed,
                            const double* prev, int np, double* p) {
     bool lead = threadIdx.x == 0;
@@ -136,16 +168,14 @@ __device__ void ec_inverse(const EgTop& t, const double* e, int n, double lam, i
         __syncthreads();
         ec_orth(t.z, prev, np, n, p);
         ec_orth(t.z, prev, np, n, p);
-        if (lead) eg_inv_scale(t.z, n, 1, false);
-        __syncthreads();
+        ec_scale(t.z, n, false);
     }
-    if (lead) eg_inv_scale(t.z, n, 1, true);
-    __syncthreads();
+    ec_scale(t.z, n, true);
 }
 
 // One block per mat: top_subspace of the Gram g (n = u), the projector written over g, and the
 // correlation r (span^2 C^2). Scratch per mat: 3 n^2 complex, n^2 + 10 n doubles.
-extern "C" __global__ void ec_calib(double2* g, double2* r, double2* scratch, double* rs,
+extern "C" __global__ void __launch_bounds__(EC_CALIB_THREADS) ec_calib(double2* g, double2* r, double2* scratch, double* rs,
                                     unsigned c, unsigned k, double rel, unsigned D, int* status,
                                     int* keep_out) {
     __shared__ double sh[8];
@@ -200,9 +230,25 @@ extern "C" __global__ void ec_calib(double2* g, double2* r, double2* scratch, do
     for (int j = 1 + tid; j < keep; j += nt) lams[j] = eg_kth(d, eg.e, n, n - 1 - j, 1);
     __syncthreads();
     double* pj = d + 7 * u;
+    // A vector's factors and iterate in shared memory when they fit: thread 0's solves are a
+    // dependent chain, and global latency on it dominated the calibration.
+    __shared__ double es[6 * EC_SHARED_N];
+    bool fast = n <= EC_SHARED_N;
+    if (fast) {
+        t.ia = es;
+        t.ic = es + n;
+        t.ib = es + 2 * n;
+        t.ib2 = es + 3 * n;
+        t.sw = es + 4 * n;
+    }
     for (int j = 0; j < keep; ++j) {
-        t.z = zs + (u64)j * n;
+        double* row = zs + (u64)j * n;
+        t.z = fast ? es + 5 * n : row;
         ec_inverse(t, eg.e, n, lams[j], j, zs, j, pj);
+        if (fast) {
+            for (int i = tid; i < n; i += nt) row[i] = t.z[i];
+            __syncthreads();
+        }
     }
     if (tid == 0) keep_out[ms] = keep;
     __syncthreads();
