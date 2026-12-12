@@ -141,12 +141,18 @@ pub fn apply(
             return Ok(a);
         }
         if s[0] % 2 == 1 {
-            let a = as_float(a, plan)?;
-            return match a.dtype() {
+            // A half plan sums in float32 and holds the result (the device emits the same way).
+            let to = plan.float_dtype(dt);
+            let a = match to {
+                DType::F16 => held(a, DType::F32)?,
+                _ => as_float(a, plan)?,
+            };
+            let r = match a.dtype() {
                 DType::F32 => Array::owned(&one(s), coil_rss(a.view::<f32>()?, s[0], 0.0, 1)?),
                 DType::F64 => Array::owned(&one(s), coil_rss(a.view::<f64>()?, s[0], 0.0, 1)?),
                 d => Err(Error::Unsupported(format!("coil RSS of {}", d.name()))),
-            };
+            }?;
+            return if to == DType::F16 { held(r, to) } else { Ok(r) };
         }
         let half = [s[0] / 2, s[1], s[2], s[3]];
         let image = is_kspace && mode == HeadMode::RssImage;

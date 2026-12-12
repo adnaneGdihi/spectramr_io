@@ -409,7 +409,10 @@ def test_coil_head_modes_match_the_host(method, served, data, mode) -> None:
     o = _head(method, served=served, mode=mode)
     r = _host_and_device("CoilCombineTransform", _shell("CoilCombineTransform", o),
                          {"input": x, "target": x.clone()}, opts=o)  # fmt: skip
-    (_assert_close if fft else _assert_bitwise)(*r)
+    if fft:
+        _assert_close(*r, rel=2**-10 if mode == "half" else 2e-6)
+    else:
+        _assert_bitwise(*r)
 
 
 @GPU
@@ -479,8 +482,10 @@ def test_coil_head_phase_reference_rss_matches_the_host(dtype, split, pe, mode) 
     if split is not None:
         o = o | {"split_key": "_split"}
         host = {"_split": [split] * B}
+    # A half output rounds the f32 FFT's last-bit difference to one float16 ulp of the peak.
+    rel = 2**-10 if mode == "half" else 2e-6
     _assert_close(*_host_and_device("CoilCombineTransform", _shell("CoilCombineTransform", o), e,
-                                    opts=o, host=host))  # fmt: skip
+                                    opts=o, host=host), rel=rel)  # fmt: skip
 
 
 @GPU
