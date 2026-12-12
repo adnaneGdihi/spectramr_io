@@ -76,7 +76,7 @@ def _check(entries, opts, arrays=(), tol=None):
         elif tol is None or key in ("native_matrix", "voxel_spacing_mm"):
             assert_bitwise(d, w, key)
         else:
-            assert_close(d, w, tol, key)
+            assert_close(d, w, tol, key, fft_specials=True)
     return got
 
 

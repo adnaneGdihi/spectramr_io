@@ -22,6 +22,7 @@ pub mod kept;
 pub mod kspace_input;
 pub mod layout;
 pub mod noise_gate;
+pub mod plan_cache;
 pub mod rep;
 pub mod resample;
 pub mod resample_ref;
