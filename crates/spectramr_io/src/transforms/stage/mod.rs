@@ -220,6 +220,17 @@ pub fn put(
     s.image_mut(name)?.replace_data(data)
 }
 
+/// [`put`] for an output the op computed without a per-lane final write of its own (a library
+/// FFT, a reduction's broadcast): its NaNs are made canonical in one pass first.
+pub fn put_computed(
+    s: &mut Subject<'_>,
+    name: &str,
+    mut data: super::super::sample::Array<'static>,
+) -> Result<()> {
+    data.canonical_nan();
+    put(s, name, data)
+}
+
 /// A new image-domain entry of `kind` holding `data`, with `like`'s affine.
 pub fn image_like(
     data: super::super::sample::Array<'static>,

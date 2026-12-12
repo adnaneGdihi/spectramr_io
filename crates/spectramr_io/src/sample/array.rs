@@ -232,6 +232,19 @@ impl<'a> Array<'a> {
         }
     }
 
+    /// Every NaN of an owned float or complex array made the canonical one
+    /// ([`crate::kernels::math::canon`]); other dtypes and borrowed arrays are left as they are.
+    pub fn canonical_nan(&mut self) {
+        use crate::kernels::math::canon::canonical_nan as c;
+        match self.dtype() {
+            DType::F32 => self.view_mut::<f32>().map(c).unwrap_or(()),
+            DType::F64 => self.view_mut::<f64>().map(c).unwrap_or(()),
+            DType::C64 => self.view_mut::<Complex<f32>>().map(c).unwrap_or(()),
+            DType::C128 => self.view_mut::<Complex<f64>>().map(c).unwrap_or(()),
+            _ => (),
+        }
+    }
+
     /// The same values reshaped; the element count must not change.
     pub fn reshaped(mut self, shape: &[usize]) -> Result<Self> {
         if numel(shape, self.itemsize())? != self.len() {

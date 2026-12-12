@@ -202,6 +202,8 @@ impl Stage for GraphEncoding {
             }
             dt => return Err(unported(dt)),
         };
+        let mut nodes = nodes;
+        nodes.canonical_nan();
         s.insert_array("graph_nodes", nodes, false);
         s.insert(
             "graph_k_neighbors".into(),

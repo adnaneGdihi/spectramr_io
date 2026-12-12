@@ -33,7 +33,7 @@ use super::super::super::sample::cast;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Subject};
 use super::super::super::sample::{Domain, Image, Kind};
-use super::super::stage::{Stage, StageCtx, put};
+use super::super::stage::{Stage, StageCtx, put_computed};
 
 /// `_gaussian_smooth` of `v` `(C, W, H, D)` in float64.
 pub fn smooth(v: &[f64], shape: &[usize], sigma: f64, k: usize, t: usize) -> Result<Vec<f64>> {
@@ -107,9 +107,10 @@ fn r(dt: DType, x: f64) -> f64 {
 fn add_image(
     s: &mut Subject<'_>,
     name: &str,
-    data: Array<'static>,
+    mut data: Array<'static>,
     affine: [[f64; 4]; 4],
 ) -> Result<()> {
+    data.canonical_nan();
     let img = Image::held(data, affine, Kind::Scalar, Domain::Image)?;
     s.insert(name.to_owned(), Entry::Image(img));
     Ok(())
@@ -219,7 +220,7 @@ impl Stage for Correction {
             _ => x.view::<f64>()?.to_vec(),
         };
         let out = y.iter().zip(&b).map(|(v, b)| v * r(dt, (-b).exp()));
-        put(s, &self.image_key, round(out, dt, &sh)?)?;
+        put_computed(s, &self.image_key, round(out, dt, &sh)?)?;
         add_image(
             s,
             &self.store_bias_key,

@@ -246,6 +246,8 @@ impl Stage for NonCartesian {
             .collect();
         let mut out = vec![0f32; mag.len()];
         permute_threads(&mag, &[d, c, h, w], &[1, 2, 3, 0], &mut out, t)?;
+        crate::kernels::math::canon::canonical_nan(&mut out);
+        crate::kernels::math::canon::canonical_nan(&mut k);
         if let Some(o) = original {
             s.insert("target".into(), Entry::Image(o));
         }

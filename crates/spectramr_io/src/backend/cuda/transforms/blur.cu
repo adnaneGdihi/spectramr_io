@@ -45,5 +45,5 @@ extern "C" __global__ void tf_blur(const float* x, float* out, const double* w, 
             }
         }
     }
-    for (u32 r = 0; r < nr; ++r) dst[r] = (float)acc[r];
+    for (u32 r = 0; r < nr; ++r) dst[r] = rt_canon((float)acc[r]);
 }

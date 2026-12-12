@@ -245,7 +245,8 @@ impl OperatorConsistent {
                 kc,
                 t,
             )?;
-            let out = key_tio(&y, kc, self.pe, dtype, t)?;
+            let mut out = key_tio(&y, kc, self.pe, dtype, t)?;
+            out.canonical_nan();
             s.image_mut(key)?.replace_data(out)?;
         }
         let back = perm(TensorLayout::Canonical, TensorLayout::Tio, self.pe);
