@@ -155,6 +155,18 @@ def test_device_stage_chains_on_a_batch_dict() -> None:
     assert np.abs(got - ref).max() <= 2e-5 * np.abs(ref).max()
 
 
+def subnormal_floor(h: int, w: int) -> float:
+    """The absolute gap a k-space op may leave on an all-subnormal ``(h, w)`` plane (REPIN.md).
+
+    The device folds the FFT pair's ``1 / (h w)`` into its one k-space pass where the host
+    scales by ``1 / sqrt(h w)`` after each transform, so the device's k-space values sit
+    ``sqrt(h w)`` lower on the fixed ``2^-149`` grid and each rounding there costs that much
+    more; 8 steps of it covers the measured gap (20-70 steps at 24 x 20). Normal-range values
+    are unaffected, and a flush still misses this floor by the whole signal scale.
+    """
+    return 8.0 * float(np.sqrt(h * w)) * 2.0**-149
+
+
 def _poison(x: np.ndarray) -> np.ndarray:
     """``x`` with a NaN in sample 0 and +Inf / -Inf in the last sample (NaN, +Inf for real input)."""
     y = x.copy()

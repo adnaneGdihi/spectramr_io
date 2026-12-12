@@ -136,3 +136,22 @@ def test_the_status_record_is_a_checked_tensor() -> None:
         _call(x, out, record=(torch.zeros(10, dtype=torch.int64, device="cuda"), 1, 1))
     with pytest.raises(ValueError, match="record: not a CUDA tensor"):
         _call(x, out, record=(short.data_ptr(), 1, 1))  # a raw address is no longer taken
+
+
+@GPU
+def test_a_bfloat16_tensor_is_named_from_its_dtype() -> None:
+    # torch exports bfloat16 as typestr <V2; the plan's dtype check must still see "bfloat16".
+    from spectramr_io import gpu_stage
+
+    x = torch.rand((2, 2, 6, 40, 2), device="cuda").to(torch.bfloat16)
+    alt = torch.rand((2, 1, 6, 40, 2), device="cuda")
+    opts = {
+        "acceleration": 4.0,
+        "center_fraction": 0.08,
+        "mode": "same",
+        "seed": 3,
+        "pattern": "cartesian_1d",
+    }
+    batch = {"input": x, "input_alt": alt, "file_id": ["a", "b"]}
+    dev = gpu_stage.stage("ComplementaryRepMasking", batch, opts).check()
+    assert dev["input"].is_cuda  # ran: not refused as an unnamed dtype

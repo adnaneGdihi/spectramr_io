@@ -41,6 +41,15 @@ def _inputs(kind, shape, coils=None):
     return inp
 
 
+def _opts(axis, kind, shape, r):
+    """D64's coils are n_coils (default 8), not x's: a covariance sized to x's channels, or a
+    seeded case past the default, names them."""
+    opts = {"acceleration": [r, 1]}
+    if axis == "gfactor_noise" and (kind == "cov" or (kind == "seeded" and r > 8)):
+        opts["n_coils"] = shape[1] if kind == "cov" else shape[1] + 1
+    return opts
+
+
 def _pair(axis, x, opts, inputs):
     ref = np.empty_like(x)
     nat.degrade_into(REG, axis, x, ref, TH, SEED, options=opts, inputs=inputs)
@@ -56,7 +65,7 @@ def _pair(axis, x, opts, inputs):
 @pytest.mark.parametrize("shape", [(2, 4, 64, 48), (2, 5, 33, 47)])
 def test_sense_matches_host(axis, r, kind, shape) -> None:
     x = _x(shape)
-    ref, got = _pair(axis, x, {"acceleration": [r, 1]}, _inputs(kind, shape))
+    ref, got = _pair(axis, x, _opts(axis, kind, shape, r), _inputs(kind, shape))
     err = float(np.abs(got - ref).max()) / float(np.abs(ref).max())
     print(f"{axis} R={r} {kind} {shape}: rel {err:.3e}")
     assert err <= 2e-5
@@ -76,10 +85,7 @@ LARGE = [
 @pytest.mark.parametrize(("shape", "r", "kind"), LARGE, ids=lambda v: str(v))
 def test_sense_past_the_fixed_size_solve_matches_host(axis, shape, r, kind) -> None:
     x = _x(shape)
-    opts = {"acceleration": [r, 1]}
-    if axis == "gfactor_noise" and kind == "seeded":
-        opts["n_coils"] = shape[1] + 1  # the default 8 is below R; D64's coils are not x's
-    ref, got = _pair(axis, x, opts, _inputs(kind, shape))
+    ref, got = _pair(axis, x, _opts(axis, kind, shape, r), _inputs(kind, shape))
     err = float(np.abs(got - ref).max()) / float(np.abs(ref).max())
     print(f"{axis} R={r} {kind} {shape}: rel {err:.3e}")
     assert err <= 2e-5

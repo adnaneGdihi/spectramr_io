@@ -14,7 +14,7 @@ nat = pytest.importorskip("spectramr_io")
 from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
-from test_degrade_cuda import _poison, assert_nonfinite_match  # noqa: E402
+from test_degrade_cuda import _poison, assert_nonfinite_match, subnormal_floor  # noqa: E402
 
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
@@ -149,7 +149,7 @@ def test_subnormal_input_is_not_flushed(source, axis, opts, theta, rtol, pool, i
     scale = float(np.abs(ref[fin]).max(initial=0.0))
     err = float(np.abs(got[fin].astype(np.complex128) - ref[fin]).max(initial=0.0))
     print(f"{axis} {dtype}: scale {scale:.3e} err {err:.3e}")
-    assert err <= max(rtol * scale, 4 * 2.0**-149)
+    assert err <= max(rtol * scale, subnormal_floor(*x.shape[-2:]))
 
 
 @GPU
