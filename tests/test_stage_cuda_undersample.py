@@ -93,3 +93,14 @@ def test_other_key_and_bad_dtype_raise_as_the_host() -> None:
     with pytest.raises(KeyError, match="subject has no 'target' key"):
         gpu_stage.stage(NAME, {"input": _x((1, 4, 4, 1), torch.float32).cuda()},
                         _opts(key="target"), image="input")
+
+
+@GPU
+@pytest.mark.parametrize("r", [4.0, 8.0])
+def test_sle_keeps_dc(r) -> None:
+    """A constant image keeps its mean only when the mask samples DC (sle_kappa did not)."""
+    x = torch.ones((B, 1, 32, 24, 1), dtype=torch.float32)
+    opts = _opts("sle_kappa", r)
+    got = dict(gpu_stage.stage(NAME, {"input": x.cuda()}, opts, image="input"))["input"]
+    assert float(got.mean()) > 0.99
+    _check(x, opts)
