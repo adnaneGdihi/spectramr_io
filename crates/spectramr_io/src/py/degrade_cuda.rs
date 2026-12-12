@@ -65,7 +65,7 @@ fn gpu_init_cublas(path: std::path::PathBuf) -> PyResult<i32> {
 /// and the `rigid_motion` column-DFT route of `shape` when one is given.
 #[pyfunction]
 #[pyo3(signature = (shape=None))]
-fn gpu_provenance(shape: Option<[usize; 4]>) -> Vec<(&'static str, String)> {
+fn gpu_provenance(shape: Option<[usize; 4]>) -> PyResult<Vec<(&'static str, String)>> {
     let mut p = Vec::new();
     if let Ok(l) = libs::get() {
         p.push((
@@ -92,7 +92,8 @@ fn gpu_provenance(shape: Option<[usize; 4]>) -> Vec<(&'static str, String)> {
     if let Some(s) = shape {
         p.push(("rigid_route", rigid::route(s).name().into()));
     }
-    p
+    p.push(crate::transforms::device::plan_cache::provenance().map_err(err)?);
+    Ok(p)
 }
 
 /// Install `alloc(nbytes) -> tensor`, a pinned host uint8 tensor (torch's caching host
