@@ -12,8 +12,9 @@ import numpy as np
 import torch
 
 _UINT = {2: np.uint16, 4: np.uint32, 8: np.uint64}
-# Per float width: +qNaN with payload, -qNaN with payload, +sNaN, +inf, -inf.
+# Per float width (2: float16 only): +qNaN with payload, -qNaN with payload, +sNaN, +inf, -inf.
 _SPECIAL = {
+    2: [0x7E12, 0xFE01, 0x7C01, 0x7C00, 0xFC00],
     4: [0x7FC12345, 0xFFC00001, 0x7F800001, 0x7F800000, 0xFF800000],
     8: [0x7FF8000000012345, 0xFFF8000000000001, 0x7FF0000000000001, 0x7FF0000000000000,
         0xFFF0000000000000],
@@ -25,6 +26,8 @@ def _np(t) -> np.ndarray:
         t = t.detach().cpu()
         if t.is_complex():
             t = torch.view_as_real(t)
+        if t.dtype == torch.bfloat16:  # numpy has no bfloat16: compared as its bits
+            t = t.view(torch.int16)
         return t.contiguous().numpy()
     a = np.asarray(t)
     return a.view(a.real.dtype).reshape(*a.shape, 2) if np.iscomplexobj(a) else a
@@ -112,12 +115,12 @@ def seed_specials(t, stride: int = 7):
         return t
     v = torch.view_as_real(t) if t.is_complex() else t
     width = v.element_size()
-    if not v.is_floating_point() or width not in _SPECIAL:
+    if not v.is_floating_point() or width not in _SPECIAL or v.dtype == torch.bfloat16:
         return t
     assert v.is_contiguous(), "seed_specials writes in place: pass a contiguous tensor"
     flat = v.reshape(v.shape[0], -1) if v.dim() > 1 else v.reshape(1, -1)
     n = flat.shape[1]
-    ib = {4: torch.int32, 8: torch.int64}[width]
+    ib = {2: torch.int16, 4: torch.int32, 8: torch.int64}[width]
     # Signed integers holding the unsigned bit patterns.
     pats = [p - (1 << 8 * width) if p >= 1 << (8 * width - 1) else p for p in _SPECIAL[width]]
     raw = flat.view(ib)
