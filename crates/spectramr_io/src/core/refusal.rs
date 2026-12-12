@@ -18,6 +18,7 @@ pub enum Class {
     NotImplemented,
     Runtime,
     Overflow,
+    Memory,
 }
 
 impl Class {
@@ -32,6 +33,7 @@ impl Class {
             Class::NotImplemented => "NotImplementedError",
             Class::Runtime => "RuntimeError",
             Class::Overflow => "OverflowError",
+            Class::Memory => "MemoryError",
         }
     }
 
@@ -45,6 +47,7 @@ impl Class {
             Class::NotImplemented => Error::Unsupported(text),
             Class::Runtime => Error::Runtime(text),
             Class::Overflow => Error::Overflow(text),
+            Class::Memory => Error::Memory(text),
         }
     }
 }
@@ -134,6 +137,7 @@ impl Refusal {
             Error::Type(m) => (Class::Type, m),
             Error::Unsupported(m) => (Class::NotImplemented, m),
             Error::Overflow(m) => (Class::Overflow, m),
+            Error::Memory(m) => (Class::Memory, m),
             Error::Runtime(m) | Error::Skip(m) | Error::MklUnavailable(m) => (Class::Runtime, m),
         };
         Refusal::owner(class, text)
@@ -233,6 +237,7 @@ pub fn samples() -> Vec<(String, Refusal)> {
         Class::NotImplemented,
         Class::Runtime,
         Class::Overflow,
+        Class::Memory,
     ];
     let mut all = vec![
         (

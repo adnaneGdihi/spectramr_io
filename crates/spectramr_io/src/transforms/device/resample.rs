@@ -211,7 +211,29 @@ pub fn shared<S: StageSpec>(call: &Call) -> Result<S> {
 
 pub fn describe(call: &Call) -> Result<Plan> {
     let s: Resample = shared(call)?;
-    plan_of(call, &s, &|k| target(call, &s, k))
+    let mut plan = plan_of(call, &s, &|k| target(call, &s, k))?;
+    keep_unchanged_affines(call, &mut plan)?;
+    Ok(plan)
+}
+
+/// The lift's write-back (`py::classes::lift`) sets an image's affine only when it differs by
+/// value from the input's, so an output equal to it (-0.0 against +0.0 included) keeps the
+/// input's bytes. Applied to the final output affines.
+pub fn keep_unchanged_affines(call: &Call, plan: &mut Plan) -> Result<()> {
+    for j in 0..plan.reads.len() {
+        for k in 0..call.items.len() {
+            let a = affine(call, k, &plan.reads[j])?;
+            let at = plan.params[RS_PARAMS * j + 1] as usize + 128 * k;
+            let out: Vec<f64> = (plan.tables[at..at + 128].chunks(8))
+                .map(|c| f64::from_ne_bytes(c.try_into().unwrap_or_default()))
+                .collect();
+            if out.iter().zip(a.iter().flatten()).all(|(o, i)| o == i) {
+                let bytes = a.iter().flatten().flat_map(|x| x.to_ne_bytes());
+                plan.tables.splice(at..at + 128, bytes);
+            }
+        }
+    }
+    Ok(())
 }
 
 pub const REASONS: super::Reasons = &[];

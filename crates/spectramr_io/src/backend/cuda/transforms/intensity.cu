@@ -15,7 +15,9 @@ extern "C" __global__ void in_noise(const float* x, float* out, const u64* seeds
     out[i] = rt_canon(__fadd_rn(x[i], neg ? -n : n));
 }
 
-// x^p with elementwise.rs's Unary::Pow fast paths; the general power in float64, rounded once.
+// x^p with elementwise.rs's Unary::Pow fast paths, then CUDA powf on the float32 exponent, as
+// torch's pow: not bitwise to the host's pow_row (owner ruling 2026-12-11; the bound is in
+// tests/test_powpos_cuda.py).
 __device__ __forceinline__ float in_pow(float x, double p) {
     if (p == 2.0) return __fmul_rn(x, x);
     if (p == 3.0) return __fmul_rn(__fmul_rn(x, x), x);
@@ -23,31 +25,37 @@ __device__ __forceinline__ float in_pow(float x, double p) {
     if (p == -0.5) return __fdiv_rn(1.0f, __fsqrt_rn(x));
     if (p == -1.0) return __fdiv_rn(1.0f, x);
     if (p == -2.0) return __fdiv_rn(1.0f, __fmul_rn(x, x));
-    // kernels/math/powpos.rs::pow_row, the CPU gamma owner, with its domain test verbatim: g is
-    // the float32 exponent; pow_pos where x is positive and finite and |g ln x| < 700, powf on
-    // the lanes outside (zero, infinities, NaN, negatives, overflow), as the host keeps libm's.
-    float g = __double2float_rn(p);
-    double gd = (double)g;
-    if (x > 0.0f && x < RT_INF_F) {
-        bool fast;
-        float v = pow_fast(x, gd, &fast);
-        if (fast) return v;
-        double y = __dmul_rn(gd, pp_ln_f32(x));
-        if (fabs(y) < 700.0) return __double2float_rn(pp_exp_f64(y));
+    return powf(x, __double2float_rn(p));
+}
+
+// Gamma's sign test per channel segment (zeroed by the caller): flags[2 s] when a lane is negative,
+// flags[2 s + 1] when one is NaN. The host tests reduce::min < 0, and a NaN is that minimum.
+extern "C" __global__ void in_gamma_sign(const float* x, u64 per, u32* flags) {
+    const float* s = x + (u64)blockIdx.y * per;
+    int neg = 0, nan = 0;
+    for (u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x; i < per;
+         i += (u64)gridDim.x * blockDim.x) {
+        float v = s[i];
+        neg |= v < 0.0f;
+        nan |= v != v;
     }
-    return powf(x, g);
+    neg = __syncthreads_or(neg);
+    nan = __syncthreads_or(nan);
+    if (threadIdx.x == 0 && neg) atomicOr(flags + 2 * blockIdx.y, 1u);
+    if (threadIdx.x == 0 && nan) atomicOr(flags + 2 * blockIdx.y + 1, 1u);
 }
 
 // Gamma (transforms/intensity.rs gamma) per channel segment: p = gamma (1 - gamma inverted);
-// sign(x) |x|^p when the channel's minimum (mm[2 s]) is negative, else x^p; invert gives x x^p.
-extern "C" __global__ void in_gamma(const float* x, float* out, const double* p, const float* mm,
+// sign(x) |x|^p when the channel's minimum is negative (in_gamma_sign), else x^p; invert gives
+// x x^p.
+extern "C" __global__ void in_gamma(const float* x, float* out, const double* p, const u32* flags,
                                     u64 per, u64 total, u32 invert) {
     // grid (blocks over per, segments).
     u64 j = (u64)blockIdx.x * blockDim.x + threadIdx.x, s = blockIdx.y, i = s * per + j;
     (void)total;
     if (j >= per) return;
     float v = x[i], o;
-    if (mm[2 * s] < 0.0f) {
+    if (flags[2 * s] && !flags[2 * s + 1]) {
         float sg = (float)((int)(0.0f < v) - (int)(v < 0.0f));
         o = __fmul_rn(sg, in_pow(fabsf(v), p[s]));
     } else {

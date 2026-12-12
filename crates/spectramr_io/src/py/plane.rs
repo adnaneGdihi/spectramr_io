@@ -210,6 +210,7 @@ pub fn err(e: Error) -> PyErr {
         Error::Overflow(m) => pyo3::exceptions::PyOverflowError::new_err(m),
         Error::Skip(m) => pyo3::exceptions::PyRuntimeError::new_err(m),
         Error::MklUnavailable(m) => super::runtime::NativeMklUnavailable::new_err(m),
+        Error::Memory(m) => pyo3::exceptions::PyMemoryError::new_err(m),
     }
 }
 
