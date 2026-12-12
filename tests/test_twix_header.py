@@ -405,6 +405,8 @@ def buffers(*named):
     return out.decode("latin-1")
 
 
+# A real VB header section is far over 10000 bytes; a smaller one reads as VD (detect's rule).
+VB_PAD = ("Pad", " " * 10000)
 OTHER = "### ASCCONV BEGIN object=MrCardioViewLabelSuffixListImpl@MrProtocolData ###\nx = 1\n### ASCCONV END ###\n"
 PROTOCOL_FIELDS = [
     "field_strength_t",
@@ -421,8 +423,12 @@ PROTOCOL_FIELDS = [
 def test_measyaps_buffer_is_read_where_the_owner_reads_the_first_block(tmp_path, vd):
     """Pinned difference: on a file of named buffers the first ASCCONV block is not MeasYaps'."""
     p = tmp_path / "named.dat"
+    pad = () if vd else (VB_PAD,)
     text = buffers(
-        ("Config", "no block here"), ("Meas", OTHER), ("MeasYaps", ascconv(te_us=(1500, 2500)))
+        *pad,
+        ("Config", "no block here"),
+        ("Meas", OTHER),
+        ("MeasYaps", ascconv(te_us=(1500, 2500))),
     )
     if vd:
         build_vd(p, [{"protocol": text, "acqs": [(4, 8)]}])
@@ -439,10 +445,10 @@ def test_measyaps_buffer_is_read_where_the_owner_reads_the_first_block(tmp_path,
 def test_named_buffers_without_a_usable_measyaps_parse_whole(tmp_path):
     p = tmp_path / "fallback.dat"
     for text in [
-        buffers(("Meas", ascconv()), ("Phoenix", OTHER)),
-        buffers(("MeasYaps", "no block"), ("Meas", ascconv())),
-        buffers(("MeasYaps", ascconv())) + "trailing junk",
-        buffers(("MeasYaps", ascconv()))[:-5],
+        buffers(VB_PAD, ("Meas", ascconv()), ("Phoenix", OTHER)),
+        buffers(VB_PAD, ("MeasYaps", "no block"), ("Meas", ascconv())),
+        buffers(VB_PAD, ("MeasYaps", ascconv())) + "trailing junk",
+        buffers(VB_PAD, ("MeasYaps", ascconv()))[:-5],
     ]:
         build_vb(p, text)
         assert same(p)[0] == "ok"
