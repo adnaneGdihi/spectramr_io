@@ -29,11 +29,14 @@ pub fn describe(call: &Call) -> Result<Plan> {
     })
 }
 
-/// The host's `pad_value::otsu_threshold` errors.
-pub fn message(code: i32, _: &super::MsgCtx) -> String {
+/// The host's `pad_value::otsu_threshold` errors, after the item's id.
+pub fn message(code: i32, m: &super::MsgCtx) -> String {
+    let id = m.file_id;
     match code {
-        NON_FINITE => "Otsu threshold of non-finite values".into(),
-        EMPTY => "Otsu threshold: the histogram of the borders is empty (constant borders)".into(),
-        c => format!("Affine status {c}"),
+        NON_FINITE => format!("{id}: Otsu threshold of non-finite values"),
+        EMPTY => format!(
+            "{id}: Otsu threshold: the histogram of the borders is empty (constant borders)"
+        ),
+        c => format!("{id}: Affine status {c}"),
     }
 }

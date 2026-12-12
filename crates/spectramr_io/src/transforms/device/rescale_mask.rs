@@ -10,6 +10,6 @@ pub fn describe(call: &Call) -> Result<Plan> {
     super::masked::read(call, super::single(call)?)
 }
 
-pub fn message(code: i32, _: &super::MsgCtx) -> String {
-    format!("RescaleIntensity status {code}")
+pub fn message(code: i32, m: &super::MsgCtx) -> String {
+    format!("{}: RescaleIntensity status {code}", m.file_id)
 }
