@@ -9,6 +9,7 @@
 use super::super::core::error::Result;
 use super::super::core::scoped_par;
 use super::super::kernels::math::Real;
+use super::super::kernels::math::sincos::sincos_f32;
 use num_complex::Complex;
 
 type C32 = Complex<f32>;
@@ -50,7 +51,8 @@ fn plane(l: &Lobe, ys: &[f32], xs: &[f32], out: &mut [C32]) {
             let amp = (-r2 / w2).exp();
             let s = (l.tilt[0] * 0.0 + l.tilt[1] * y) + l.tilt[2] * x;
             let phase = pi * s + l.phi0;
-            *v = C32::new(amp * phase.cos(), amp * phase.sin());
+            let (sn, cs) = sincos_f32(phase);
+            *v = C32::new(amp * cs, amp * sn);
         }
     }
 }
