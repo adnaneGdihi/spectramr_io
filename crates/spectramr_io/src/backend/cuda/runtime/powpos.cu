@@ -1,9 +1,6 @@
 // kernels/math/powpos.rs on the device: pow_pos (the definition) operation for operation, every
 // operation an explicit-rounding intrinsic, so its float32 result is the CPU's bit for bit whatever
 // the module's --fmad setting. No CUDA libm call. Domain: positive finite m, |g ln m| < 700.
-// pow_fast below need not share the host's operation order: both fast paths accept a lane only
-// where their error bound proves the float32 rounding of pow_pos, so each returns that rounding,
-// and tests/test_powpos_cuda.py checks it on every positive float32.
 
 __device__ __forceinline__ double pp_c(unsigned long long b) { return __longlong_as_double((long long)b); }
 
@@ -71,54 +68,4 @@ __device__ __forceinline__ float exp_f32(float y) {
     if (y < -110.0f) return 0.0f;
     if (y > 89.0f) return RT_INF_F;
     return __double2float_rn(pp_exp_f64((double)y));
-}
-
-// The device's fast path for pow_pos: powpos.rs::pow_fast's tables and polynomials, evaluated with
-// fused multiply-adds, a shifter for round(y 64/ln2) and the exponent added to the high word. It
-// is not powpos.rs's operation order, and need not be: a lane is accepted only where its 29
-// dropped bits sit farther than PF_ZIV_UNIT (1 + |g| + 2|y|) + 1 from a float32 midpoint, a
-// bound every step here meets with less error than the host's, so an accepted lane rounds as
-// pow_pos does (tests/test_powpos_cuda.py holds it to the host on every float32). Subnormal m and
-// |y| >= 87 (results near the float32 normal range's ends) set *ok false; the caller takes
-// pow_pos there.
-#define PF_ZIV_UNIT 128.0
-__device__ __forceinline__ float pow_fast(float m, double g, bool* ok) {
-    unsigned int b = __float_as_uint(m);
-    int i = (int)(b >> 16) & 127;
-    double e = (double)((int)(b >> 23) - 127);
-    double f = (double)__uint_as_float((b & 0x7fffffu) | 0x3f800000u);
-    // f has 24 bits and PF_INV[i] 28, so the product is exact and the fma is powpos.rs's r.
-    double r = __fma_rn(f, pp_c(__ldg(&PF_INV[i])), -1.0);
-    double p = __fma_rn(r, -1.0 / 6.0, 0.2);
-    p = __fma_rn(r, p, -0.25);
-    p = __fma_rn(r, p, 1.0 / 3.0);
-    p = __fma_rn(r, p, -0.5);
-    p = __fma_rn(r, p, 1.0);
-    p = __dmul_rn(r, p);
-    double ln = __fma_rn(e, pp_c(PP_LN2_HI),
-                         __dadd_rn(pp_c(__ldg(&PF_LNC[i])), __fma_rn(e, pp_c(PP_LN2_LO), p)));
-    double y = __dmul_rn(g, ln);
-    *ok = b >= 0x00800000u && fabs(y) < 87.0;
-    if (!*ok) return 0.0f;
-    const double shifter = 6755399441055744.0;  // 1.5 2^52: the sum's low word is round(y 64/ln2)
-    double kd = __fma_rn(y, pp_c(0x40571547652b82feULL), shifter);
-    int ki = __double2loint(kd);
-    kd = __dsub_rn(kd, shifter);
-    double rr = __fma_rn(-kd, pp_c(0x3f862e42fee00000ULL), y);
-    rr = __fma_rn(-kd, pp_c(0x3d8a39ef35793c76ULL), rr);
-    double q = __fma_rn(rr, 1.0 / 120.0, 1.0 / 24.0);
-    q = __fma_rn(rr, q, 1.0 / 6.0);
-    q = __fma_rn(rr, q, 0.5);
-    q = __fma_rn(rr, q, 1.0);
-    q = __dmul_rn(rr, q);
-    double t = pp_c(__ldg(&PF_EXP2[ki & 63]));
-    double a = __fma_rn(t, q, t);
-    // |y| < 87 bounds |ki| by 8032: kd is exact, kd times the high ln2/64 part (32 bits) is exact,
-    // |rr| <= ln2/128 as with round(), and ki >> 6 in [-126, 125] keeps the high-word add and a a
-    // normal float32 value.
-    a = __hiloint2double(__double2hiint(a) + ((ki >> 6) << 20), __double2loint(a));
-    double low = (double)(__double2loint(a) & 0x1fffffff);
-    double margin = __fma_rn(PF_ZIV_UNIT, __fma_rn(2.0, fabs(y), __dadd_rn(1.0, fabs(g))), 1.0);
-    *ok = fabs(__dsub_rn(low, 268435456.0)) > margin;
-    return __double2float_rn(a);
 }

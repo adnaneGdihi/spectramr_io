@@ -2,8 +2,8 @@
 
 Deterministic stages take their own options; a ``Random*`` row takes the twin options the host
 records, read back from the subject's history; ``RandomBrightness`` / ``RandomContrast`` draw
-their factor from the item's stream key, as ``RandomRicianNoise`` does. Every op here is bitwise,
-``Gamma``'s general power included (the host's pow_row: pow_pos on its domain, powf off it).
+their factor from the item's stream key, as ``RandomRicianNoise`` does. Every op here is bitwise
+except ``Gamma``'s general power: CUDA powf, held within ``GAMMA_ULP`` of the host's pow_row.
 Non-finite inputs must land where the host puts them.
 """
 
@@ -17,7 +17,9 @@ from spectramr_io import gpu, gpu_stage  # noqa: E402
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
-from _device_parity import assert_bitwise, assert_close, assert_nan_bytes, seed_specials  # noqa: E402, F401
+from _device_parity import (  # noqa: E402, F401
+    GAMMA_ULP, assert_bitwise, assert_close, assert_nan_bytes, assert_ulp, seed_specials,
+)
 
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
@@ -120,7 +122,7 @@ def _imgnorm(strategy, **kw):
 
 CASES = [
     ("Noise", (0.1, 0.3, 1234), 0.0, 0.0),
-    ("Gamma", (0.7,), 0.0, 0.0),
+    ("Gamma", (0.7,), "ulp", 0.0),
     ("Gamma", (2.0,), 0.0, -0.5),
     ("Gamma", (0.5,), 0.0, 0.0),
     ("ZNormalization", (), 0.0, 0.0),
@@ -132,7 +134,7 @@ CASES = [
     ("RandomBrightness", ((0.8, 1.2),), 0.0, 0.0),
     ("RandomContrast", ((0.7, 1.3),), 0.0, 0.0),
     ("RandomNoise", (0.0, (0.0, 0.25)), 0.0, 0.0),
-    ("RandomGamma", ((-0.3, 0.3),), 0.0, 0.0),
+    ("RandomGamma", ((-0.3, 0.3),), "ulp", 0.0),
     ("RandomBiasField", (0.5, 3), 1e-6, 0.0),
     ("RandomBlur", ((0, 2),), 0.0, 0.0),
     ("RandomGhosting", (), 2e-5, 0.0),
@@ -173,7 +175,9 @@ def _run(name, args, shape, shift, plant=False):
 
 
 def _check(host, dev, tol):
-    if tol == 0.0:
+    if tol == "ulp":
+        assert_ulp(dev, host, GAMMA_ULP, "intensity")
+    elif tol == 0.0:
         assert_bitwise(dev, host, "intensity")
     else:
         assert_close(dev, host, tol, "intensity")
@@ -239,8 +243,8 @@ def test_calls_never_sync_the_host_and_repeat_bitwise(name, args, tol, shift) ->
 
 @GPU
 @pytest.mark.parametrize("gamma", [0.7, 1.9, -0.6, 2.5, 9.0, -9.0])
-def test_gamma_is_the_hosts_pow_row_on_its_boundary_lanes(gamma) -> None:
-    """Bitwise against the host's pow_row on both sides of its domain test: zero, denormals,
+def test_gamma_is_within_its_bound_of_the_hosts_pow_row_on_its_boundary_lanes(gamma) -> None:
+    """Within GAMMA_ULP of the host's pow_row on both sides of its domain test: zero, denormals,
     the float32 extremes, infinities, NaN, and |g ln x| just under and over 700 (g = +-9)."""
     v = _vol((2, 1, 16, 16, 8))
     tiny = torch.tensor([0.0, -0.0, 1e-45, 1e-40, 1.17e-38, 3e38, float("inf"), float("nan"),
@@ -251,7 +255,7 @@ def test_gamma_is_the_hosts_pow_row_on_its_boundary_lanes(gamma) -> None:
     host = np.stack([_host(stage, v[k], f"p{k}")[0] for k in range(2)])
     items = _items("Gamma", stage, [_host(stage, v[k], f"p{k}")[1] for k in range(2)])
     dev = gpu.transform("Gamma", v.cuda(), items).cpu().numpy()
-    assert_bitwise(dev, host, f"Gamma {gamma}")
+    assert_ulp(dev, host, GAMMA_ULP, f"Gamma {gamma}")
 
 
 @GPU

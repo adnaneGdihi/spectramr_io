@@ -11,7 +11,6 @@ pub(crate) static MODULE: Module = Module {
         include_str!("../runtime/select.cu"),
         include_str!("../runtime/fconst.cuh"),
         include_str!("../runtime/hypot.cu"),
-        include_str!("../runtime/powpos_tab.cuh"),
         include_str!("../runtime/powpos.cu"),
         include_str!("../runtime/reduce.cuh"),
         include_str!("reduce.cu"),
