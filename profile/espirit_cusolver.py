@@ -18,7 +18,7 @@ import time
 import numpy as np
 import torch
 
-PATHS = ["", "syevd64", "syevj64", "syevd32", "syevj32"]
+PATHS = ["inverse", "syevd64", "syevj64", "syevd32", "syevj32"]
 
 
 def _cfft(x, inverse):
@@ -44,7 +44,7 @@ def fixture(kind, c, n, seed):
 
 
 def run_device(gpu_stage, st, batch, path, reps, dump=None):
-    os.environ["SPECTRAMR_EC_CUSOLVER"] = path
+    os.environ["SPECTRAMR_EC_CUSOLVER"] = "" if path == "inverse" else path
     if dump:
         os.environ["SPECTRAMR_EC_EIG_DUMP"] = dump
     opts = st._plane_options()
@@ -52,7 +52,7 @@ def run_device(gpu_stage, st, batch, path, reps, dump=None):
     os.environ.pop("SPECTRAMR_EC_EIG_DUMP", None)
     times = []
     for i in range(reps + 1):
-        if i == reps and path:
+        if i == reps and path != "inverse":
             os.environ["SPECTRAMR_EC_CS_HOSTTIME"] = "1"
 
         a, b = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
@@ -109,14 +109,14 @@ def main():
             img = _cfft(k, True).astype(np.complex64)
             res = {}
             for path in a.paths:
-                dump = os.path.join(tmp, f"{fx}_{c}_{path or 'inv'}.txt")
+                dump = os.path.join(tmp, f"{fx}_{c}_{path}.txt")
                 t, m = run_device(gpu_stage, st, batch, path, a.reps, dump)
                 maps = np.ascontiguousarray(m[0, ..., 0])
                 comb = np.empty(img.shape[1:], np.complex64)
                 nat.sense_combine_into(img, maps, comb)
                 ev = eigs(dump)
                 res[path] = (t, maps, comb, ev)
-            t0, m0, s0, e0 = res[""]
+            t0, m0, s0, e0 = res["inverse"]
             keep0, lam0 = next(iter(e0.values()))
             print(f"{fx} B={a.batch} C={c} n={25 * c} inverse: {t0:.1f} ms keep {keep0} top {lam0[0]:.6e}",
                   flush=True)  # fmt: skip
