@@ -17,7 +17,7 @@ fn f64_of<'py>(x: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     np.call_method("ascontiguousarray", (x,), Some(&kw))
 }
 
-fn affine_arg(name: &str, x: &Bound<'_, PyAny>) -> PyResult<Affine> {
+pub(super) fn affine_arg(name: &str, x: &Bound<'_, PyAny>) -> PyResult<Affine> {
     let a: PyReadonlyArrayDyn<'_, f64> = f64_of(x)?.extract()?;
     if a.shape() != [4, 4] {
         return Err(PyValueError::new_err(format!(
@@ -33,7 +33,7 @@ fn affine_arg(name: &str, x: &Bound<'_, PyAny>) -> PyResult<Affine> {
     Ok(out)
 }
 
-fn affine_out<'py>(py: Python<'py>, a: &Affine) -> PyResult<Bound<'py, PyAny>> {
+pub(super) fn affine_out<'py>(py: Python<'py>, a: &Affine) -> PyResult<Bound<'py, PyAny>> {
     let flat: Vec<f64> = a.iter().flatten().copied().collect();
     PyArray1::from_vec(py, flat)
         .reshape([4, 4])

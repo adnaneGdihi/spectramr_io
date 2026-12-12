@@ -149,6 +149,7 @@ mod read_cache_tier_tests;
 pub mod reader;
 pub mod refusal;
 pub mod refusal_replay;
+pub mod reorient;
 pub mod scoped_par;
 pub mod select;
 pub mod shape;
