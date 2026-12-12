@@ -82,7 +82,8 @@ def espirit(c, g, b, n):
     from spectramr.data.plane.project.espirit_sensitivity import ESPIRiTSensitivityTransform
 
     acs = 24 if c <= 16 else 34
-    st = ESPIRiTSensitivityTransform(acs_size=acs, kernel_size=5, keys=("input",))
+    # No map cache: its default 256 MB would time the host's lookup of the repeated input.
+    st = ESPIRiTSensitivityTransform(acs_size=acs, kernel_size=5, keys=("input",), cache_max_mb=0)
     return st, {"input": _c((b, c, n, n, 1), g)}
 
 
