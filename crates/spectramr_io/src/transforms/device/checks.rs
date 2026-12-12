@@ -109,6 +109,7 @@ pub fn phase_residual(call: &Call) -> Result<Plan> {
         let mut shape = t.shape.clone();
         shape[1] = cc;
         p.reads.push(key.clone());
+        p.like.push(super::like(&name, key, ""));
         p.outputs.push(Output {
             key: name,
             shape,

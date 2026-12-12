@@ -59,11 +59,13 @@ __device__ void rn_comb(const T* x, const long long* voff, const T* rot, T* out,
     unsigned long long s = e / plane_sz, rem = e - s * plane_sz, p = e / len;
     const int* t = terms + (unsigned long long)b * n;
     T are = (T)0, aim = (T)0;
+    bool computed = false;  // a scaled or rotated lane is computed; a lone copy keeps its bytes
     for (unsigned k = 0; k < n && t[k] >= 0; ++k) {
         unsigned j = (unsigned)t[k] >> 1;
         const T* z = x + 2 * (voff[(unsigned long long)b * n + j] + (long long)e);
         T zr = z[0], zi = z[1];
         if (t[k] & 1) {
+            computed = true;
             const T* cs = rot + 2 * (((unsigned long long)b * n + j) * (per / len) + p);
             T co = cs[0], si = cs[1];
             T nr = rn_sub(rn_mul(zr, co), rn_mul(zi, si));
@@ -81,13 +83,14 @@ __device__ void rn_comb(const T* x, const long long* voff, const T* rot, T* out,
     }
     double sc = scale[b];
     if (!(sc != sc)) {
+        computed = true;
         T k = (T)sc;
         are = rn_mul(are, k);
         aim = rn_mul(aim, k);
     }
     T* o = out + 2 * (b * item_stride + part_off + s * slice_stride + rem);
-    o[0] = are;
-    o[1] = aim;
+    o[0] = computed ? rt_canon(are) : are;
+    o[1] = computed ? rt_canon(aim) : aim;
 }
 
 #define RN(TAG, T)                                                                               \

@@ -128,7 +128,8 @@ pub fn b0_map(z: &[Complex<f32>], coils: usize, echoes: usize, hw: usize, dte: f
 }
 
 impl B0FromEcho {
-    fn cast(&self, shape: &[usize], b0: Vec<f32>) -> Result<Array<'static>> {
+    fn cast(&self, shape: &[usize], mut b0: Vec<f32>) -> Result<Array<'static>> {
+        b0.iter_mut().for_each(|v| *v = crate::kernels::math::canon::canon(*v));
         match self.plan.as_float(DType::F32)? {
             DType::F32 => Array::owned(shape, b0),
             DType::F64 => Array::owned(shape, b0.into_iter().map(f64::from).collect()),

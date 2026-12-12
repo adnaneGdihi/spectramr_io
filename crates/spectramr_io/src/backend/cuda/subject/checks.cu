@@ -75,7 +75,7 @@ __device__ void pr_res(const double* w, T* out, unsigned long long n, unsigned n
     double d = __dadd_rn(atan2(a[1], a[0]), -atan2(si, sr));
     if (d > PI) d = __dadd_rn(d, -TWO_PI);
     else if (d <= -PI) d = __dadd_rn(d, TWO_PI);
-    out[i] = pr_round<T>(d);
+    out[i] = rt_canon(pr_round<T>(d));
 }
 
 extern "C" __global__ void pr_unit_f(const float* x, double* w, unsigned long long n, unsigned cc,

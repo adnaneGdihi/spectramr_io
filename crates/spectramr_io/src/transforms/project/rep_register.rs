@@ -154,7 +154,9 @@ where
     fft2c(&mut z, (h, w, 1), Dir::Inverse, 1)?;
     fourier_shift(&mut z, (h, w), &vec![(dy as f32, dx as f32); c], 1)?;
     fft2c(&mut z, (h, w, 1), Dir::Forward, 1)?;
-    Array::owned(&[c, h, w, 1], z)
+    let mut a = Array::owned(&[c, h, w, 1], z)?;
+    a.canonical_nan();
+    Ok(a)
 }
 
 impl Stage for RepetitionRegister {

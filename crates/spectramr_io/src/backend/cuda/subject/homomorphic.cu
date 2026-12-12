@@ -73,8 +73,8 @@ extern "C" __global__ void hb_corr(const double* src, double* dst, const double*
 }
 
 __device__ __forceinline__ void hb_store(void* out, unsigned long long e, double v, int f32) {
-    if (f32) ((float*)out)[e] = __double2float_rn(v);
-    else ((double*)out)[e] = v;
+    if (f32) ((float*)out)[e] = rt_canon(__double2float_rn(v));
+    else ((double*)out)[e] = rt_canon(v);
 }
 
 // Decomposition: bias = r(G*log), anatomy = r(log - bias).

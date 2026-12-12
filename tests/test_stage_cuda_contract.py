@@ -176,8 +176,8 @@ def _subject(entries, arrays, k, name, stamps=None):
         return kind(tensor=v[k].clone())
 
     fields = {key: v[k].clone() if key in arrays else image(key, v) for key, v in entries.items()}
-    extra = HOST_FIELDS.get(name, {}) | (stamps or {})
-    return T.Subject(**fields, **extra, file_id=IDS[k])
+    extra = {"file_id": IDS[k]} | HOST_FIELDS.get(name, {}) | (stamps or {})
+    return T.Subject(**fields, **extra)
 
 
 @GPU
@@ -198,9 +198,10 @@ def test_the_device_batch_is_the_host_collated_batch(name) -> None:
             with T.draw_scope(IDS[k], pass_index=0, seed=13):
                 host.append(stage(_subject(entries, arrays, k, name, stamps[k])))
     want = nat.plane_collate(host)
-    for key in stamps[0]:  # stamps passed as meta stay with the caller
+    for key in set(stamps[0]) - {"file_id"}:  # stamps passed as meta stay with the caller
         want.pop(key, None)
-    given = nat.plane_collate([_subject(entries, arrays, k, name) for k in range(B)])
+    ids = [{"file_id": st["file_id"]} if "file_id" in st else {} for st in stamps]
+    given = nat.plane_collate([_subject(entries, arrays, k, name, ids[k]) for k in range(B)])
     batch = {k: _to_device(v) for k, v in given.items()}
     seeds = [nat.plane_draw_seed(13, 0, f, name, "0") for f in IDS]
     meta = [{"file_id": IDS[k], **stamps[k]} for k in range(B)] if name in H.STAMPS else None
@@ -225,7 +226,7 @@ def test_the_device_batch_is_the_host_collated_batch(name) -> None:
         elif torch.is_tensor(w) and name in H.TOLERANCE:
             assert H.ulps(d, w) <= H.TOLERANCE[name], (key, H.ulps(d, w))
         elif torch.is_tensor(w) and name in H.ATOL and (w.is_floating_point() or w.is_complex()):
-            assert H.close(d, w, H.ATOL[name]), key
+            assert H.close(d, w, H.ATOL[name], nan_kind=name not in H.FFT_SPECIALS), key
 
 
 def _to_device(v):

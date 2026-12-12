@@ -224,14 +224,14 @@ __device__ void oc_prod(const typename oc_z<T>::Z* xa, const M* sa, typename oc_
     y[e] = o;
 }
 
-__device__ __forceinline__ void oc_put(float* o, u64 i, float v) { o[i] = v; }
-__device__ __forceinline__ void oc_put(float* o, u64 i, double v) { o[i] = __double2float_rn(v); }
-__device__ __forceinline__ void oc_put(double* o, u64 i, double v) { o[i] = v; }
-__device__ __forceinline__ void oc_put(double* o, u64 i, float v) { o[i] = (double)v; }
-__device__ __forceinline__ void oc_put(unsigned short* o, u64 i, float v) { o[i] = lf_f2h(v); }
+__device__ __forceinline__ void oc_put(float* o, u64 i, float v) { o[i] = rt_canon(v); }
+__device__ __forceinline__ void oc_put(float* o, u64 i, double v) { o[i] = rt_canon(__double2float_rn(v)); }
+__device__ __forceinline__ void oc_put(double* o, u64 i, double v) { o[i] = rt_canon(v); }
+__device__ __forceinline__ void oc_put(double* o, u64 i, float v) { o[i] = rt_canon((double)v); }
+__device__ __forceinline__ void oc_put(unsigned short* o, u64 i, float v) { o[i] = lf_f2h(rt_canon(v)); }
 // float64 to half through float32, as the host's F16::from_f64 (torch's cast) rounds.
 __device__ __forceinline__ void oc_put(unsigned short* o, u64 i, double v) {
-    o[i] = lf_f2h(__double2float_rn(v));
+    o[i] = lf_f2h(rt_canon(__double2float_rn(v)));
 }
 
 // One pixel (b, d, p, r) of a key: the 2C normals of its stream, z = L w per coil (complex128,

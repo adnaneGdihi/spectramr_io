@@ -123,7 +123,9 @@ impl MetaTaskUndersample {
         fft2c(&mut k, (h, w, d), Dir::Inverse, t)?;
         let mut mag = vec![T::ZERO; k.len()];
         magnitude_threads(&k, &mut mag, t)?;
-        Ok((Array::owned(sh, mag)?, target))
+        let mut mag = Array::owned(sh, mag)?;
+        mag.canonical_nan();
+        Ok((mag, target))
     }
 }
 

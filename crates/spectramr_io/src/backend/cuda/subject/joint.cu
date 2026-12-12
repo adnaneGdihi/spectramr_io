@@ -6,10 +6,10 @@ __device__ __forceinline__ float jr_ld(const float* x, unsigned long long i, uns
 __device__ __forceinline__ float jr_ld(const double* x, unsigned long long i, unsigned q) { return __double2float_rn(x[i]); }
 __device__ __forceinline__ float jr_ld(const float2* x, unsigned long long i, unsigned q) { return q ? x[i].y : x[i].x; }
 __device__ __forceinline__ float jr_ld(const double2* x, unsigned long long i, unsigned q) { return __double2float_rn(q ? x[i].y : x[i].x); }
-__device__ __forceinline__ void jr_st(float* y, unsigned long long i, unsigned q, float v) { y[i] = v; }
-__device__ __forceinline__ void jr_st(double* y, unsigned long long i, unsigned q, float v) { y[i] = (double)v; }
-__device__ __forceinline__ void jr_st(float2* y, unsigned long long i, unsigned q, float v) { if (q) y[i].y = v; else y[i].x = v; }
-__device__ __forceinline__ void jr_st(double2* y, unsigned long long i, unsigned q, float v) { if (q) y[i].y = v; else y[i].x = v; }
+__device__ __forceinline__ void jr_st(float* y, unsigned long long i, unsigned q, float v) { y[i] = rt_canon(v); }
+__device__ __forceinline__ void jr_st(double* y, unsigned long long i, unsigned q, float v) { y[i] = rt_canon((double)v); }
+__device__ __forceinline__ void jr_st(float2* y, unsigned long long i, unsigned q, float v) { if (q) y[i].y = rt_canon(v); else y[i].x = rt_canon(v); }
+__device__ __forceinline__ void jr_st(double2* y, unsigned long long i, unsigned q, float v) { if (q) y[i].y = rt_canon((double)v); else y[i].x = rt_canon((double)v); }
 
 template <typename X>
 __device__ void jr_rot(const X* x, X* y, const float* cs, const int* sh, const float* ax,

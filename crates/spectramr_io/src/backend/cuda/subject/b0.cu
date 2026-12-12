@@ -26,7 +26,7 @@ __device__ void b0_map(const float2* x, O* out, const int* ce, unsigned n, unsig
         im = __fadd_rn(im, ti);
     }
     float ang = __double2float_rn(atan2((double)im, (double)re));
-    out[e] = b0_out<O>(__fdiv_rn(ang, div));
+    out[e] = b0_out<O>(rt_canon(__fdiv_rn(ang, div)));
 }
 
 #define B0(TAG, O)                                                                               \

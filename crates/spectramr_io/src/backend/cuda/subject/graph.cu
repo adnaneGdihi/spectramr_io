@@ -38,7 +38,7 @@ __device__ void ge_nodes(const S* x, T* y, const float* kx, const int* perm, uns
             ge_real(&y[e], 0.f);
             return;
         }
-        y[e] = ge_conv(xb[(((unsigned long long)col * h + hi) * w + wi) * d + dd]);
+        y[e] = rt_canon(ge_conv(xb[(((unsigned long long)col * h + hi) * w + wi) * d + dd]));
     } else {
         ge_real(&y[e], col == 2 ? kx[wi] : (col == 3 ? kx[w + hi] : 1.f));
     }

@@ -86,8 +86,8 @@ __device__ void fh_stack(const Z* z, typename fh_r<Z>::T* out, unsigned c, unsig
     Z v = fh_read(z, p, y, x, dd, h, w, d, s);
     unsigned long long b = p / c, cc = p % c, hwd = (unsigned long long)h * w * d;
     unsigned long long at = (unsigned long long)y * w * d + (unsigned long long)x * d + dd;
-    out[(b * 2 * c + 2 * cc) * hwd + at] = v.x;
-    out[(b * 2 * c + 2 * cc + 1) * hwd + at] = v.y;
+    out[(b * 2 * c + 2 * cc) * hwd + at] = rt_canon(v.x);
+    out[(b * 2 * c + 2 * cc + 1) * hwd + at] = rt_canon(v.y);
 }
 
 template <typename Z>
@@ -98,7 +98,7 @@ __device__ void fh_unpack(const Z* z, Z* out, unsigned h, unsigned w, unsigned d
     unsigned long long p;
     unsigned y, x, dd;
     fh_at(e, h, w, d, &p, &y, &x, &dd);
-    out[e] = fh_read(z, p, y, x, dd, h, w, d, s);
+    out[e] = rt_canon(fh_read(z, p, y, x, dd, h, w, d, s));
 }
 
 // Unshifted spectrum grids (planes D, H, W): centred position (i, j) of F[a][b] is
@@ -191,7 +191,7 @@ __device__ void fh_mag(const Z* z, typename fh_r<Z>::T* out, unsigned h, unsigne
     unsigned long long p;
     unsigned y, x, dd;
     fh_at(e, h, w, d, &p, &y, &x, &dd);
-    out[e] = fh_abs(fh_read(z, p, y, x, dd, h, w, d, s));
+    out[e] = rt_canon(fh_abs(fh_read(z, p, y, x, dd, h, w, d, s)));
 }
 #define FH_M(TAG, Z, T)                                                                          \
     extern "C" __global__ void fh_mask_##TAG(Z* z, const unsigned char* m, unsigned h,           \

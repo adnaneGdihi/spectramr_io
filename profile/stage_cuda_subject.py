@@ -57,7 +57,7 @@ def build(name, side):
 
     case = H.cases(lambda n, o: _shell(n, o, H.DATASET_LEVEL))[name]
     stage, entries, opts, arrays, image = case()
-    e = entries()
+    e = entries  # a case hands its entries built
     hw = max((t.shape[2] * t.shape[3] for t in e.values() if t.dim() == 5), default=1)
     f = max(1, round((side * side / hw) ** 0.5))
     item = {k: _grow(v, f) for k, v in e.items()}

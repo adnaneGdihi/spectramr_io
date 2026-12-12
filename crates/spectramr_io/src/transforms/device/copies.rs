@@ -189,11 +189,14 @@ pub fn canonical(c: &Copy) -> Result<([u32; 6], [i64; 6], [i64; 6])> {
         )));
     }
     let (mut n, mut ss, mut ds) = ([1u32; 6], [0i64; 6], [0i64; 6]);
+    // The kernel indexes the table by slot 0, so a tabled copy pads after its item axis.
+    let item = usize::from(c.tab.is_some());
     let off = 6 - m.len();
     for (i, (len, s, d, _)) in m.into_iter().enumerate() {
-        n[off + i] = u32::try_from(len)
+        let at = if i < item { i } else { off + i };
+        n[at] = u32::try_from(len)
             .map_err(|_| Error::Unsupported(format!("a copy axis of {len} units")))?;
-        (ss[off + i], ds[off + i]) = (s, d);
+        (ss[at], ds[at]) = (s, d);
     }
     Ok((n, ss, ds))
 }
@@ -220,6 +223,23 @@ mod tests {
         assert_eq!((d, rest.len()), (vec![c.clone()], 0));
         let (n, ss, ds) = canonical(&c).unwrap();
         assert_eq!((n, ss[5], ds[5]), ([1, 1, 1, 1, 1, 24], 1, 1));
+    }
+
+    #[test]
+    fn a_tabled_copy_keeps_its_item_axis_in_slot_zero() {
+        let c = Copy {
+            src: 1,
+            dst: 0,
+            kind: Kind::Raw(4),
+            n: vec![2, 6, 5],
+            ss: vec![0, 5, 1],
+            ds: vec![30, 5, 1],
+            so: 0,
+            dof: 0,
+            tab: Some(0),
+        };
+        let (n, ss, ds) = canonical(&c).unwrap();
+        assert_eq!((n, ss, ds), ([2, 1, 1, 1, 1, 30], [0, 0, 0, 0, 0, 1], [30, 0, 0, 0, 0, 1]));
     }
 
     #[test]

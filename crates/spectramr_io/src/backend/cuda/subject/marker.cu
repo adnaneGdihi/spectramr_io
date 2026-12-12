@@ -73,7 +73,7 @@ extern "C" __global__ void mk_out_f(const float* plane, const float* peak, float
     unsigned b = (unsigned)(e / per);
     unsigned long long q = e % per;
     float k = __fmul_rn(amp, peak[b]);
-    out[e] = __fmul_rn(k, plane[b * hw + (q / d) % hw]);
+    out[e] = rt_canon(__fmul_rn(k, plane[b * hw + (q / d) % hw]));
 }
 extern "C" __global__ void mk_out_d(const float* plane, const double* peak, double* out,
                                     double amp, unsigned long long per, unsigned long long hw,
@@ -83,5 +83,5 @@ extern "C" __global__ void mk_out_d(const float* plane, const double* peak, doub
     unsigned b = (unsigned)(e / per);
     unsigned long long q = e % per;
     double k = __dmul_rn(amp, peak[b]);
-    out[e] = __dmul_rn(k, (double)plane[b * hw + (q / d) % hw]);
+    out[e] = rt_canon(__dmul_rn(k, (double)plane[b * hw + (q / d) % hw]));
 }

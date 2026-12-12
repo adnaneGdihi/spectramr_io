@@ -64,7 +64,7 @@ __device__ void sg_bil(const T* x, T* y, const int* t, unsigned h, unsigned w, u
         T t1 = sg_fma(v10, b0, sg_mul(v11, b1));
         out = sg_fma(t0, a0, sg_mul(t1, a1));
     }
-    y[e] = out;
+    y[e] = rt_canon(out);
 }
 #define SG_B(TAG, T)                                                                             \
     extern "C" __global__ void sg_bil_##TAG(const T* x, T* y, const int* t, unsigned h,         \

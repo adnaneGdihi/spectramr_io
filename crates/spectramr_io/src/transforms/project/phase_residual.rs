@@ -169,6 +169,8 @@ impl Stage for PhaseResidual {
                 _ => Array::owned(&shape, r)?,
             };
             let mut copy = img.clone();
+            let mut data = data;
+            data.canonical_nan();
             copy.replace_data(data)?;
             let name = if self.keys.len() == 1 {
                 self.output_key.clone()

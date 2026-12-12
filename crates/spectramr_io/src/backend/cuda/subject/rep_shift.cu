@@ -52,8 +52,8 @@ __device__ void rs_ramp(const T* x, T* out, const double* tab, unsigned slabs,
         re = nr;
         im = ni;
     }
-    out[2 * at] = re;
-    out[2 * at + 1] = im;
+    out[2 * at] = rt_canon(re);
+    out[2 * at + 1] = rt_canon(im);
 }
 
 #define RS(TAG, T)                                                                              \

@@ -357,6 +357,7 @@ pub fn target(call: &Call) -> Result<Plan> {
             }
             for (k, it) in more {
                 let o = out(k.into(), shape(vec![s, c]), &mut plan);
+                plan.like.push(super::like(k, p, ""));
                 combos.push((o, (rep, plane, 0), it));
             }
         }
