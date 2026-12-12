@@ -156,6 +156,7 @@ pub mod shift_store;
 pub mod strided;
 mod text_header;
 pub mod twix;
+pub mod twix_header;
 mod twix_mdh;
 mod twix_meas;
 #[cfg(test)]
