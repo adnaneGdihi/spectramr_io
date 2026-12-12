@@ -79,8 +79,8 @@ __device__ double h_exact(double x, double y, double c) {
     return c;  // unreachable: the candidate is within a few ulps
 }
 __device__ double hypot64_cr(double a, double b) {
-    if (isinf(a) || isinf(b)) return __longlong_as_double(0x7ff0000000000000ll);
-    if (isnan(a) || isnan(b)) return __longlong_as_double(0x7ff8000000000000ll);
+    if (isinf(a) || isinf(b)) return RT_INF_D;
+    if (isnan(a) || isnan(b)) return RT_NAN_D;
     double x = fmax(fabs(a), fabs(b)), y = fmin(fabs(a), fabs(b));
     if (y == 0.0) return x;
     unsigned long long mx, my; int ex, ey;

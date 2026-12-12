@@ -17,6 +17,7 @@ import pytest
 
 nat = pytest.importorskip("spectramr_io")
 from spectramr_io import gpu  # noqa: E402
+from _device_parity import assert_nan_bytes, seed_specials  # noqa: E402
 
 torch = pytest.importorskip("torch")
 CUDA_BUILD = pytest.mark.skipif(not gpu.available(), reason="built without --features cuda")
@@ -44,7 +45,8 @@ SHAPES = [(2, 4, 64, 48), (1, 3, 33, 47)]
 def _x(shape, dtype):
     rng = np.random.default_rng(sum(shape))
     x = rng.standard_normal(shape) + 1j * rng.standard_normal(shape)
-    return x.astype(np.complex64) if dtype == "complex64" else np.abs(x).astype(np.float32)
+    x = x.astype(np.complex64) if dtype == "complex64" else np.abs(x).astype(np.float32)
+    return seed_specials(x)
 
 
 def _host(axis, x, theta, opts):
@@ -165,11 +167,7 @@ def _poison(x: np.ndarray) -> np.ndarray:
 def assert_nonfinite_match(got: np.ndarray, ref: np.ndarray, rtol: float) -> None:
     """NaN, +Inf and -Inf at the same positions (each part of a complex value), finite values
     within ``rtol`` of the finite reference's peak."""
-    for part in (np.real, np.imag) if np.iscomplexobj(ref) else (lambda v: v,):
-        g, r = part(got), part(ref)
-        np.testing.assert_array_equal(np.isnan(g), np.isnan(r))
-        np.testing.assert_array_equal(np.isposinf(g), np.isposinf(r))
-        np.testing.assert_array_equal(np.isneginf(g), np.isneginf(r))
+    assert_nan_bytes(got, ref, "degrade")
     fin = np.isfinite(ref)
     if fin.any():
         scale = max(float(np.abs(ref[fin]).max()), 1e-30)

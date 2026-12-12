@@ -51,6 +51,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("crop_pad.cu"),
         include_str!("scale.cu"),
         include_str!("layout.cu"),
+        include_str!("../runtime/fconst.cuh"),
         include_str!("../runtime/hypot.cu"),
         include_str!("../runtime/hypot64.cu"),
         include_str!("../runtime/x86nan.cu"),
