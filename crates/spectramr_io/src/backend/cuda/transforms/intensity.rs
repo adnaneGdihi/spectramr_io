@@ -110,8 +110,12 @@ pub(super) fn gamma(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> 
         Arg::L(n as u64),
         Arg::U(invert.into()),
     ];
+    // Four lanes per thread: the blocks cover vox / 4, the segments stay n / vox.
+    let (_, nseg) = seg_grid(n, vox)?;
+    let blocks = u32::try_from(vox.div_ceil(4 * super::BLOCK as usize))
+        .map_err(|_| Error::Unsupported(format!("{vox} voxels exceed one launch")))?;
     dev.c
-        .run("in_gamma", seg_grid(n, vox.div_ceil(4))?, super::BLOCK, &mut a)?;
+        .run("in_gamma", (blocks, nseg), super::BLOCK, &mut a)?;
     let parts = vox.div_ceil(super::BLOCK as usize).clamp(1, FIX_PARTS) as u32;
     let mut f = [
         Arg::P(x),
