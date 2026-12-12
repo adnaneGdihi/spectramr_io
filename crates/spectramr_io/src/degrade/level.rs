@@ -19,6 +19,7 @@ use super::super::core::error::{Error, Result};
 use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::math::elementwise::mul_real;
 use super::super::kernels::math::elementwise::{mul_field_threads, try_for_chunks};
+use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::reduce::{mean, mean_complex};
 use super::draws::{Kind, segments};
 use super::kspace::field_mul;
@@ -64,7 +65,7 @@ pub(super) fn bias_gain(
             *f = gain(c, cy);
         }
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// The first `k` uniforms of the call (core ops draw a few scalars per call).
@@ -84,7 +85,8 @@ super::op::numbers!(Core CoreBiasField = "bias_field" by core_bias_field {});
 super::op::numbers!(Core CoreGamma = "gamma" by core_gamma {});
 super::op::numbers!(Core CoreContrast = "contrast" by core_contrast {});
 
-fn core_bias_field(_: &CoreBiasField, ctx: &Ctx, out: DataMut) -> Result<()> {
+/// Core `bias_field`'s `(θ/2, a, b)` and its `linspace` axes `(X, Y)`, for the host and device.
+pub(crate) fn bias_field_setup(ctx: &Ctx) -> Result<([f32; 3], Vec<f32>, Vec<f32>)> {
     let [_, _, h, w] = ctx.shape;
     let r = uniforms(ctx, 2)?;
     let (a, b) = (
@@ -92,7 +94,27 @@ fn core_bias_field(_: &CoreBiasField, ctx: &Ctx, out: DataMut) -> Result<()> {
         ((f64::from(r[1]) - 0.5) * 2.0) as f32,
     );
     let t = (ctx.theta * 0.5) as f32;
-    let (xs, ys) = (linspace_f32(-1.0, 1.0, w), linspace_f32(-1.0, 1.0, h));
+    Ok((
+        [t, a, b],
+        linspace_f32(-1.0, 1.0, w),
+        linspace_f32(-1.0, 1.0, h),
+    ))
+}
+
+/// Core `gamma`'s exponent `g`.
+pub(crate) fn gamma_exponent(ctx: &Ctx) -> Result<f32> {
+    let r = uniforms(ctx, 1)?;
+    Ok((1.0 + 0.4 * ctx.theta * ((f64::from(r[0]) - 0.5) * 2.0)) as f32)
+}
+
+/// Core `contrast`'s slope `s`.
+pub(crate) fn contrast_slope(ctx: &Ctx) -> Result<f32> {
+    let r = uniforms(ctx, 1)?;
+    Ok((1.0 + ctx.theta * ((f64::from(r[0]) - 0.5) * 0.6)) as f32)
+}
+
+fn core_bias_field(_: &CoreBiasField, ctx: &Ctx, out: DataMut) -> Result<()> {
+    let ([t, a, b], xs, ys) = bias_field_setup(ctx)?;
     let field: Vec<f32> = ys
         .iter()
         .flat_map(|&y| xs.iter().map(move |&x| 1.0 + t * (a * x + b * y)))
@@ -101,9 +123,7 @@ fn core_bias_field(_: &CoreBiasField, ctx: &Ctx, out: DataMut) -> Result<()> {
 }
 
 fn core_gamma(_: &CoreGamma, ctx: &Ctx, mut out: DataMut) -> Result<()> {
-    let r = uniforms(ctx, 1)?;
-    let offset = (f64::from(r[0]) - 0.5) * 2.0;
-    let g = (1.0 + 0.4 * ctx.theta * offset) as f32;
+    let g = gamma_exponent(ctx)?;
     match &mut out {
         DataMut::Complex(z) => super::gamma::complex(z, g, ctx.threads),
         DataMut::Real(x) => super::gamma::real(x, g, ctx.threads),
@@ -111,8 +131,7 @@ fn core_gamma(_: &CoreGamma, ctx: &Ctx, mut out: DataMut) -> Result<()> {
 }
 
 fn core_contrast(_: &CoreContrast, ctx: &Ctx, mut out: DataMut) -> Result<()> {
-    let r = uniforms(ctx, 1)?;
-    let s = (1.0 + ctx.theta * ((f64::from(r[0]) - 0.5) * 0.6)) as f32;
+    let s = contrast_slope(ctx)?;
     let len = match &out {
         DataMut::Complex(z) => z.len(),
         DataMut::Real(x) => x.len(),
@@ -134,7 +153,7 @@ fn core_contrast(_: &CoreContrast, ctx: &Ctx, mut out: DataMut) -> Result<()> {
             try_for_chunks(z, ctx.threads, |start, piece| {
                 for (g, at, n) in segments(start, piece.len(), group) {
                     for v in &mut piece[at..at + n] {
-                        *v = mul_real(*v - m[g], s) + m[g];
+                        *v = (mul_real(*v - m[g], s) + m[g]).canon();
                     }
                 }
                 Ok(())
@@ -148,7 +167,7 @@ fn core_contrast(_: &CoreContrast, ctx: &Ctx, mut out: DataMut) -> Result<()> {
             try_for_chunks(x, ctx.threads, |start, piece| {
                 for (g, at, n) in segments(start, piece.len(), group) {
                     for v in &mut piece[at..at + n] {
-                        *v = (*v - m[g]) * s + m[g];
+                        *v = ((*v - m[g]) * s + m[g]).canon();
                     }
                 }
                 Ok(())

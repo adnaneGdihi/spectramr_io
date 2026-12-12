@@ -63,7 +63,7 @@ VOX_OPS = {
 }
 
 
-def owner_runner(name, opts, inputs, device):
+def owner_runner(name, opts, inputs, device, source=REG):
     try:
         from spectramr.data.transforms.sim2rank_sources import SOURCES
         from spectramr.infrastructure.physics.degradations.geometry import (
@@ -86,7 +86,7 @@ def owner_runner(name, opts, inputs, device):
             given.setdefault(head, {})[tail] = t
         else:
             keys[k], given[k] = k, t
-    bound = SOURCES[REG].bind(name, dict(opts), keys)
+    bound = SOURCES[source].bind(name, dict(opts), keys)
     return lambda xt: bound.run(xt, THETA, SEED, geometry=geom, inputs=given)
 
 
@@ -104,6 +104,8 @@ def main() -> None:
     p.add_argument("--host-reps", type=int, default=3)
     p.add_argument("--no-owner", action="store_true")
     p.add_argument("--host-max-batch", type=int, default=8)
+    p.add_argument("--source", default=REG, help="e.g. core_library (ops outside OPS: no options)")
+    p.add_argument("--pool", default=None, help="call|sample, for the core ops that pool (contrast)")
     args = p.parse_args()
     nat = load_native()
     if nat is None:
@@ -125,12 +127,13 @@ def main() -> None:
         out = torch.empty_like(xt)
         nbytes = 2 * x.nbytes
         for name in args.ops:
-            opts, mk = OPS[name]
+            opts, mk = OPS.get(name, ({}, lambda n: {}))
             inputs = ({"voxel_mm": None} if name in VOX_OPS else {}) | mk(n)
             params = f"B={b} {c}x{n}x{n}"
             try:
                 fn = lambda: gpu.degrade(  # noqa: E731
-                    REG, name, xt, THETA, SEED, options=opts, inputs=inputs, out=out
+                    args.source, name, xt, THETA, SEED, options=opts, inputs=inputs, out=out,
+                    pool=args.pool,
                 )
                 st = bench(fn, on_cuda=True, warmup=5, reps=args.reps, items=b, bytes_moved=nbytes)
                 rec.add(f"{name}/cuda", params, st)
@@ -142,8 +145,8 @@ def main() -> None:
                 for t in args.threads:
                     os.environ["RAYON_NUM_THREADS"] = str(t)
                     hf = lambda: nat.degrade_into(  # noqa: E731
-                        REG, name, x, host_out, THETA, SEED, options=opts or None,
-                        inputs=inputs, threads=t,
+                        args.source, name, x, host_out, THETA, SEED, options=opts or None,
+                        inputs=inputs, threads=t, pool=args.pool,
                     )
                     hs = bench(hf, on_cuda=False, warmup=1, reps=args.host_reps, items=b)
                     rec.add(f"{name}/host t={t}", params, hs)
@@ -153,7 +156,7 @@ def main() -> None:
                 print(f"  parity {name} B={b}: max|cuda-host|/max|host| = {err:.3e}")
             if not args.no_owner:
                 try:
-                    run = owner_runner(name, opts, inputs, device)
+                    run = owner_runner(name, opts, inputs, device, args.source)
                     if run is not None:
                         with torch.no_grad():
                             st = bench(lambda: run(xt), on_cuda=True, warmup=2, reps=10, items=b)

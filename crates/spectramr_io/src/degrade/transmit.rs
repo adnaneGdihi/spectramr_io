@@ -80,7 +80,7 @@ fn b1_transmit(o: &B1Transmit, ctx: &Ctx, x: Data, out: DataMut) -> Result<Appli
         let k: Vec<f32> = m.iter().map(|&k| 1.0 + theta * (k - 1.0)).collect();
         let ratio = ratios(&signal, &k, ctx.threads)?;
         apply_ratio(ctx, x, out, &ratio)?;
-        return Ok(Applied::Done);
+        return Ok(Applied::Computed);
     }
     let u = ctx.draw("rand", Kind::Uniform, b, 16)?;
     let (ys, xs) = field_axes(h, w, voxel);
@@ -104,7 +104,7 @@ fn b1_transmit(o: &B1Transmit, ctx: &Ctx, x: Data, out: DataMut) -> Result<Appli
     let kappa = calibrated_kappa(&full, &support(ctx, &x)?, h * w, theta, ctx.threads)?;
     let ratio = ratios(&signal, &kappa, ctx.threads)?;
     apply_ratio(ctx, x, out, &ratio)?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 fn dielectric_b1(o: &DielectricB1, ctx: &Ctx, x: Data, out: DataMut) -> Result<Applied> {
@@ -140,5 +140,5 @@ fn dielectric_b1(o: &DielectricB1, ctx: &Ctx, x: Data, out: DataMut) -> Result<A
     )?;
     let ratio = ratios(&signal, &kappa, ctx.threads)?;
     apply_ratio(ctx, x, out, &ratio)?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }

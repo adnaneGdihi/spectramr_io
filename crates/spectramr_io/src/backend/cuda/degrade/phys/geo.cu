@@ -98,9 +98,9 @@ extern "C" __global__ void bg_apply(const void* x, void* out, u32 real, const fl
     const void* src = real ? (const void*)((const float*)x + q * hw) : (const void*)((const float2*)x + q * hw);
     float2 v = gs_eval(src, !real, h, w, ggx, ggy, 1, 1);
     if (real)
-        ((float*)out)[i] = fabsf(v.x);
+        ((float*)out)[i] = rt_canon(fabsf(v.x));
     else
-        ((float2*)out)[i] = v;
+        ((float2*)out)[i] = rt_canon(v);
 }
 
 // geometric_warp's displacement (dx, dy) per pixel, summed over the modes in order (r: fx[n],
@@ -142,9 +142,9 @@ extern "C" __global__ void gw_apply(const void* x, void* out, u32 real, const fl
                            : (const void*)((const float2*)x + q * hw);
     float2 v = gs_eval(src, !real, h, w, gx, gy, 1, 1);
     if (real)
-        ((float*)out)[i] = fabsf(v.x);
+        ((float*)out)[i] = rt_canon(fabsf(v.x));
     else
-        ((float2*)out)[i] = v;
+        ((float2*)out)[i] = rt_canon(v);
 }
 
 // f32::clamp(-1, 1): a NaN stays NaN.
@@ -178,7 +178,7 @@ extern "C" __global__ void gn_apply(const void* x, void* out, u32 real, const do
                            : (const void*)((const float2*)x + q * hw);
     float2 v = gs_eval(src, !real, h, w, gx, gy, 1, 1);
     if (real)
-        ((float*)out)[i] = fabsf(v.x);
+        ((float*)out)[i] = rt_canon(fabsf(v.x));
     else
-        ((float2*)out)[i] = v;
+        ((float2*)out)[i] = rt_canon(v);
 }

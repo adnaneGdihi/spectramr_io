@@ -103,8 +103,8 @@ pub(super) fn chemical_shift(o: &ChemicalShift, ctx: &Ctx, buf: &mut [C32]) -> R
         buf.iter_mut()
             .zip(&fat)
             .for_each(|(z, q)| *z = add_alpha(*z, *q));
-        return Ok(Applied::Done);
+        return Ok(Applied::Computed);
     }
     let m = water_fat(&m, ff, water);
-    through_kspace(ctx, buf, Mul::Complex(&m), Per::Column)
+    through_kspace(ctx, buf, Mul::Complex(&m), Per::Column).map(|_| Applied::Computed)
 }

@@ -107,6 +107,7 @@ fn gpu_provenance(shape: Option<[usize; 4]>) -> PyResult<Vec<(&'static str, Stri
         p.push(("rigid_route", rigid::route(s).name().into()));
     }
     p.push(crate::transforms::device::plan_cache::provenance().map_err(err)?);
+    p.push(crate::backend::cuda::runtime::plan::provenance().map_err(err)?);
     Ok(p)
 }
 

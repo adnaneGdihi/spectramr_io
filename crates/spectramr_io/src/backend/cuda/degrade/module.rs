@@ -9,7 +9,6 @@ pub(crate) static MODULE: Module = Module {
         include_str!("../runtime/select.cu"),
         include_str!("../runtime/fconst.cuh"),
         include_str!("../runtime/hypot.cu"),
-        include_str!("../runtime/powpos_tab.cuh"),
         include_str!("../runtime/powpos.cu"),
         include_str!("../runtime/sincos.cu"),
         include_str!("../runtime/warp.cu"),
@@ -25,7 +24,8 @@ pub(crate) static MODULE: Module = Module {
         include_str!("kpose.cu"),
         include_str!("fold.cu"),
         include_str!("sense.cu"),
-        include_str!("sense_pi.cu")
+        include_str!("sense_pi.cu"),
+        include_str!("core_lv.cu")
     ),
     kernels: &[
         "st_lift",
@@ -100,5 +100,11 @@ pub(crate) static MODULE: Module = Module {
         "sn_unfold",
         "sn_unfold_g",
         "sn_piadd",
+        "cl_gamma",
+        "cl_bias",
+        "cl_sum",
+        "cl_mean",
+        "cl_contrast",
+        "cl_blur",
     ],
 };

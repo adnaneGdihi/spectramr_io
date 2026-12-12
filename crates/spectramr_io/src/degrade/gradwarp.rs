@@ -148,7 +148,7 @@ fn gradwarp_residual(
         });
         warp_slab(&g, [c, h, w], src, dst, Padding::Border, ctx.threads)?;
     }
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// D42 past its checks (`None` at θ <= 0): the state of every line, then per used state `p` and

@@ -151,7 +151,7 @@ fn concomitant(o: &Concomitant, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let [_, _, h, w] = ctx.shape;
     let m = ramp(h, w, |r, q| coef * (x[q] * x[q] + y[r] * y[r]), ctx.threads)?;
     scale(buf, ctx.shape, Mul::Complex(&m), Per::Point, ctx.threads)?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 pub(crate) fn eddy_plan(o: &Eddy, ctx: &Ctx) -> Result<KPlan<'static>> {

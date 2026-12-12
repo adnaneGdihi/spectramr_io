@@ -26,6 +26,8 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
+use super::super::kernels::math::canon::canonical_nan;
+use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::elementwise::{CHUNK, magnitude_threads, try_for_chunks};
 use super::super::kernels::math::phasor;
 use super::super::kernels::select::quantile::{QUANTILE_MAX_ELEMS, quantile_torch_threads};
@@ -69,13 +71,14 @@ fn add_in_phase(
             let mut d = vec![0f32; piece.len().min(CHUNK)];
             fill(start, &mut d);
             phasor::add_in_phase(piece, &d);
+            canonical_nan(piece);
             Ok(())
         }),
         DataMut::Real(x) => try_for_chunks(x, threads, |start, piece| {
             let mut d = vec![0f32; piece.len().min(CHUNK)];
             fill(start, &mut d);
             piece.iter_mut().zip(&d).for_each(|(v, &d)| {
-                *v += d * if *v < 0.0 { -1.0 } else { 1.0 };
+                *v = (*v + d * if *v < 0.0 { -1.0 } else { 1.0 }).canon();
             });
             Ok(())
         }),

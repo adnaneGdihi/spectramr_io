@@ -3,8 +3,8 @@
 
 use super::WsCtx;
 use super::{
-    Dev, Outcome, cs, fold, kart, kline, knoise, kplan, kpose, krf, noise, offres, ops, phys,
-    rigid, sense, twin,
+    Dev, Outcome, core_lv, cs, fold, kart, kline, knoise, kplan, kpose, krf, noise, offres, ops,
+    phys, rigid, sense, twin,
 };
 use crate::backend::cuda::runtime::rt::Launch;
 use crate::core::error::{Error, Result};
@@ -87,9 +87,17 @@ const CORE_OPS: [(&str, Run, Extra); 2] = [
 ];
 
 /// The core-library ops that run in the input's dtype (`domain::run_core`).
-const CORE_NATIVE: [(&str, Native, Extra); 2] = [
+const CORE_NATIVE: [(&str, Native, Extra); 6] = [
     ("gaussian_noise", noise::gaussian_noise, noise::core_extra),
     ("rician_noise", noise::rician_noise, noise::core_extra),
+    ("gamma", core_lv::gamma, no_extra),
+    ("contrast", core_lv::contrast, core_lv::contrast_extra),
+    ("bias_field", core_lv::bias_field, core_lv::bias_field_extra),
+    (
+        "gaussian_blur",
+        core_lv::gaussian_blur,
+        core_lv::gaussian_blur_extra,
+    ),
 ];
 
 /// The registry ops that run in the input's dtype (`domain::run_core`).

@@ -49,7 +49,7 @@ extern "C" __global__ void fl_add(const float2* x, float2* out, const float2* g,
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= total) return;
     float2 a = x[i], b = g[i];
-    out[i] = make_float2(FA(a.x, FS(b.x, FM(b.y, 0.0f))), FA(a.y, FA(FM(b.x, 0.0f), b.y)));
+    out[i] = rt_canon(make_float2(FA(a.x, FS(b.x, FM(b.y, 0.0f))), FA(a.y, FA(FM(b.x, 0.0f), b.y))));
 }
 
 // flow_voids: the gain 1 - clamp(V, 0, 1) keep per element into f (full shape).

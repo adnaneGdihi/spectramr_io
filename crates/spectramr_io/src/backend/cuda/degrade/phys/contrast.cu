@@ -100,6 +100,6 @@ extern "C" __global__ void fc_apply(const void* x, void* out, u32 real, const fl
     if (i >= total) return;
     float sc = scale[i / cnt];
     float2 y = fc_y(x, real, ratio, hw, per, planes, i);
-    if (real) ((float*)out)[i] = FM(y.x, sc);
-    else ((float2*)out)[i] = mul_real(y, sc);
+    if (real) ((float*)out)[i] = rt_canon(FM(y.x, sc));
+    else ((float2*)out)[i] = rt_canon(mul_real(y, sc));
 }

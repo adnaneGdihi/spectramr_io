@@ -67,7 +67,7 @@ extern "C" __global__ void gr_apply(const void* x, void* out, u32 real, const fl
                            : (const void*)((const float2*)x + q * hw);
     float2 v = sl_eval(src, !real, h, w, gx, gy, 1);
     if (real)
-        ((float*)out)[i] = fabsf(v.x);
+        ((float*)out)[i] = rt_canon(fabsf(v.x));
     else
-        ((float2*)out)[i] = v;
+        ((float2*)out)[i] = rt_canon(v);
 }

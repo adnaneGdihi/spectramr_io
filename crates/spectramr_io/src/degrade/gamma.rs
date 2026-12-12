@@ -8,6 +8,7 @@
 use super::super::core::error::Result;
 use super::super::kernels::math::cmag::magnitude_f32;
 use super::super::kernels::math::elementwise::{clamp, mul_real, sign, try_for_chunks};
+use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::powpos::pow_pos;
 use super::C32;
 use multiversion::multiversion;
@@ -40,7 +41,7 @@ fn complex_block(z: &mut [C32], g: f32) {
     let gd = f64::from(g);
     for (v, &a) in z.iter_mut().zip(m.iter()) {
         let a = if a < EPS { EPS } else { a };
-        *v = mul_real(C32::new(v.re / a, v.im / a), pow_pos(a, gd));
+        *v = mul_real(C32::new(v.re / a, v.im / a), pow_pos(a, gd)).canon();
     }
 }
 
@@ -50,7 +51,7 @@ fn real_block(x: &mut [f32], g: f32) {
     for v in x.iter_mut() {
         let a = v.abs();
         let a = if a < EPS { EPS } else { a };
-        *v = sign(*v) * pow_pos(a, gd);
+        *v = (sign(*v) * pow_pos(a, gd)).canon();
     }
 }
 
@@ -68,7 +69,7 @@ pub(super) fn complex(z: &mut [C32], g: f32, threads: usize) -> Result<()> {
                         complex_block(&mut one, g);
                         one[0]
                     } else {
-                        complex_ref(*v, g)
+                        complex_ref(*v, g).canon()
                     }
                 });
             }
@@ -90,7 +91,7 @@ pub(super) fn real(x: &mut [f32], g: f32, threads: usize) -> Result<()> {
                         real_block(&mut one, g);
                         one[0]
                     } else {
-                        real_ref(*v, g)
+                        real_ref(*v, g).canon()
                     }
                 });
             }
