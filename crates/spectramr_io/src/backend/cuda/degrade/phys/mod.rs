@@ -36,6 +36,7 @@ pub(crate) static PHYS: Module = Module {
         include_str!("../../runtime/rng.cu"),
         include_str!("../../runtime/fconst.cuh"),
         include_str!("../../runtime/hypot.cu"),
+        include_str!("../../runtime/powpos_tab.cuh"),
         include_str!("../../runtime/powpos.cu"),
         include_str!("../../runtime/warp.cu"),
         include_str!("../../runtime/cplx.cuh"),

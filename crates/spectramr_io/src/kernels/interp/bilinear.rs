@@ -143,14 +143,14 @@ fn plane<T: Lerp>(v: &[T], w: usize, o: &mut [T], ty: &[Tap<T>], tx: &[Tap<T>], 
         let (r0, r1) = (&v[y0 * w..][..w], &v[y1 * w..][..w]);
         for (out, &(x0, x1, b0, b1)) in row.iter_mut().zip(tx) {
             let (v00, v01, v10, v11) = (r0[x0], r0[x1], r1[x0], r1[x1]);
-            *out = if small {
+            *out = super::super::math::canon::canon(if small {
                 let acc = v00.mul_add(a0 * b0, v01 * (a0 * b1));
                 v11.mul_add(a1 * b1, v10.mul_add(a1 * b0, acc))
             } else {
                 let t0 = v00.mul_add(b0, v01 * b1);
                 let t1 = v10.mul_add(b0, v11 * b1);
                 t0.mul_add(a0, t1 * a1)
-            };
+            });
         }
     }
 }

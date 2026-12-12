@@ -23,7 +23,7 @@ use super::super::super::sample::array::Array;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::stage::crop_pad::gathered;
-use super::super::stage::{Stage, StageCtx, put};
+use super::super::stage::{Stage, StageCtx, put_computed};
 use std::f64::consts::PI;
 
 /// `_SLR_KERNEL_33` (`blocks/slice_physics.py`), used as is (not normalised), as the owner's.
@@ -213,7 +213,7 @@ impl Stage for SliceProfile {
                     out = decimated(&out, axis, r as usize, ctx.threads)?;
                 }
             }
-            put(s, key, out)?;
+            put_computed(s, key, out)?;
         }
         if ratios.is_empty() {
             return Ok(());

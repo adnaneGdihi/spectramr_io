@@ -59,8 +59,8 @@ __device__ void ng_gate(const T* x, O* out, unsigned long long per, unsigned lon
     O v = ng_lift(x[i]);
     unsigned long long floor = state[2 * (i / per)];
     bool keep = !isnan(v) && ng_key(v) > floor;
-    if (value == 0.0) out[i] = v * (keep ? (O)1 : (O)0);
-    else out[i] = keep ? v : (O)value;
+    if (value == 0.0) out[i] = rt_canon(v * (keep ? (O)1 : (O)0));
+    else out[i] = rt_canon(keep ? v : (O)value);
 }
 #define NG(TAG, T, O)                                                                            \
     extern "C" __global__ void ng_hist_##TAG(const T* x, unsigned long long per, unsigned shift,  \

@@ -1,9 +1,9 @@
 """The device-parity comparator and its special lanes, shared by every CUDA parity test.
 
-``assert_bitwise`` compares bytes, NaN bytes included: the pinned digests hash bytes, and
-CUDA writes its canonical NaN (0x7fffffff) where the host's x86 arithmetic keeps the first
-NaN operand, quieted. ``seed_specials`` plants the lanes that tell them apart (payload NaNs
-of both signs, a signalling NaN, both infinities) into a float input, in place.
+``assert_bitwise`` compares bytes, NaN bytes included: every op writes the one canonical NaN
+(``f32::NAN`` / ``f64::NAN``, ``RT_NAN_F/D`` on the device) at a lane it computes and keeps the
+bytes of a lane it only moves, so host and device agree byte for byte. ``seed_specials`` plants
+payload NaNs of both signs, a signalling NaN and both infinities into a float input, in place.
 """
 
 from __future__ import annotations

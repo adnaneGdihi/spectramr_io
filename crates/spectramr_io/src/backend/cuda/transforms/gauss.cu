@@ -26,5 +26,5 @@ extern "C" __global__ void gs_pass(const float* src, float* dst, const double* w
         double hi = (double)line[gs_reflect(p + j, n) * inner];
         acc = __dadd_rn(acc, __dmul_rn(__dadd_rn(lo, hi), t[s1 - j]));
     }
-    dst[i] = (float)acc;
+    dst[i] = rt_canon((float)acc);
 }

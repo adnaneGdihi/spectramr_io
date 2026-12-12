@@ -18,6 +18,7 @@
 use super::super::super::core::error::{Error, Result};
 use super::super::super::core::scoped_par;
 use super::Real;
+use super::canon::canon;
 use super::elem::Elem;
 use multiversion::multiversion;
 use num_complex::Complex;
@@ -202,7 +203,9 @@ pub fn mul_real<T: Real>(z: Complex<T>, r: T) -> Complex<T> {
 /// contracts `a b - c d` into an FMA, so every target computes the same bits.
 #[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
 fn times_in_place<E: Elem>(o: &mut [E], f: &[f32]) {
-    o.iter_mut().zip(f).for_each(|(o, &f)| *o = o.scale(f));
+    o.iter_mut()
+        .zip(f)
+        .for_each(|(o, &f)| *o = o.scale(f).canon());
 }
 
 /// `o *= f` elementwise, the same compiled loop as [`mul_field_threads`] (so the same bits).
@@ -300,7 +303,10 @@ pub fn map_chunks<S: Sync, D: Send>(
 }
 
 pub fn unary_threads<T: Real>(op: Unary, src: &[T], dst: &mut [T], threads: usize) -> Result<()> {
-    map_chunks(src, dst, threads, |s, d| chunk(op, s, d))
+    map_chunks(src, dst, threads, |s, d| {
+        chunk(op, s, d);
+        d.iter_mut().for_each(|v| *v = canon(*v));
+    })
 }
 
 pub fn unary_into<T: Real>(op: Unary, src: &[T], dst: &mut [T]) -> Result<()> {
@@ -314,7 +320,10 @@ fn magnitude_chunk<T: Real>(src: &[Complex<T>], dst: &mut [T]) {
 
 /// `|z|` as torch's complex `abs` (hypot semantics: overflow-free, `hypot(inf, nan) = inf`).
 pub fn magnitude_threads<T: Real>(src: &[Complex<T>], dst: &mut [T], threads: usize) -> Result<()> {
-    map_chunks(src, dst, threads, magnitude_chunk)
+    map_chunks(src, dst, threads, |s, d| {
+        magnitude_chunk(s, d);
+        d.iter_mut().for_each(|v| *v = canon(*v));
+    })
 }
 
 pub fn magnitude_into<T: Real>(src: &[Complex<T>], dst: &mut [T]) -> Result<()> {

@@ -164,6 +164,8 @@ impl Stage for SyntheticMarker {
             }
         };
         let mut marker = img.clone();
+        let mut out = out;
+        out.canonical_nan();
         marker.set_data(out)?;
         s.insert("marker".into(), Entry::Image(marker));
         Ok(())

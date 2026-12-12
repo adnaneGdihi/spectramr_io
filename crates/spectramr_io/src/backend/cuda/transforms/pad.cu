@@ -53,5 +53,5 @@ extern "C" __global__ void pd_tree(const float* sums, const int* ops, u32 nops, 
         if (o >= 0) { st[top++] = sums[(u64)row * nleaf + o]; }
         else { float r = st[--top]; st[top - 1] = __fadd_rn(st[top - 1], r); }
     }
-    fill[row] = __fdiv_rn(st[0], count);
+    fill[row] = rt_canon(__fdiv_rn(st[0], count));
 }

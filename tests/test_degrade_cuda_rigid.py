@@ -3,12 +3,12 @@ NaN and +-Inf where the host puts them, and the route stamped in ``gpu.provenanc
 
 from __future__ import annotations
 
-import numpy as np
 import pytest
 from test_degrade_cuda import GPU, REG, SEED, _host, _poison, _x, assert_nonfinite_match
 
 nat = pytest.importorskip("spectramr_io")
 from spectramr_io import gpu  # noqa: E402
+from _device_parity import assert_bitwise, assert_close  # noqa: E402
 
 torch = pytest.importorskip("torch")
 # One shape per route: the GEMM route starts at GEMM_MIN_H phase-encode lines (odd width, odd H).
@@ -25,7 +25,7 @@ def test_each_route_matches_the_host(route, dtype) -> None:
     x = _x(shape, dtype)
     ref = _host("rigid_motion", x, 0.6, {})
     got = gpu.degrade(REG, "rigid_motion", torch.from_numpy(x).cuda(), 0.6, SEED).cpu().numpy()
-    assert np.abs(got - ref).max() <= 2e-5 * np.abs(ref).max()
+    assert_close(got, ref, 2e-5, route)
 
 
 @GPU
@@ -44,7 +44,7 @@ def test_the_gemm_route_is_deterministic() -> None:
     x = torch.from_numpy(_x(ROUTES["render + cuBLAS CGEMM"], "complex64")).cuda()
     a = gpu.degrade(REG, "rigid_motion", x, 0.6, SEED)
     b = gpu.degrade(REG, "rigid_motion", x, 0.6, SEED)
-    assert torch.equal(a, b)
+    assert_bitwise(a, b, "gemm route")
 
 
 @GPU

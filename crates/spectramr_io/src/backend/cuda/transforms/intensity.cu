@@ -12,7 +12,7 @@ extern "C" __global__ void in_noise(const float* x, float* out, const u64* seeds
     u64 seed = seeds[item];
     float z = normal_f32((u32)seed, (u32)(seed >> 32), i % per);
     float n = __fadd_rn(__fmul_rn(z, ms[2 * item + 1]), ms[2 * item]);
-    out[i] = __fadd_rn(x[i], neg ? -n : n);
+    out[i] = rt_canon(__fadd_rn(x[i], neg ? -n : n));
 }
 
 // x^p with elementwise.rs's Unary::Pow fast paths; the general power in float64, rounded once.
@@ -29,6 +29,9 @@ __device__ __forceinline__ float in_pow(float x, double p) {
     float g = __double2float_rn(p);
     double gd = (double)g;
     if (x > 0.0f && x < RT_INF_F) {
+        bool fast;
+        float v = pow_fast(x, gd, &fast);
+        if (fast) return v;
         double y = __dmul_rn(gd, pp_ln_f32(x));
         if (fabs(y) < 700.0) return __double2float_rn(pp_exp_f64(y));
     }
@@ -50,7 +53,7 @@ extern "C" __global__ void in_gamma(const float* x, float* out, const double* p,
     } else {
         o = in_pow(v, p[s]);
     }
-    out[i] = invert ? __fmul_rn(v, o) : o;
+    out[i] = rt_canon(invert ? __fmul_rn(v, o) : o);
 }
 
 // RandomBrightness x f, RandomContrast (x - m) f + m, m the item mean (float32, from sum).
@@ -60,9 +63,9 @@ extern "C" __global__ void in_scale(const float* x, float* out, const float* f,
     if (i >= total) return;
     u64 s = i / per;
     float v = x[i], k = f[s];
-    if (!contrast) { out[i] = __fmul_rn(v, k); return; }
+    if (!contrast) { out[i] = rt_canon(__fmul_rn(v, k)); return; }
     float m = (float)__ddiv_rn(sum[s], (double)per);
-    out[i] = __fadd_rn(__fmul_rn(__fsub_rn(v, m), k), m);
+    out[i] = rt_canon(__fadd_rn(__fmul_rn(__fsub_rn(v, m), k), m));
 }
 
 // center[s] = sum[s] / n in float64 (reduce.rs std's unrounded centre).
@@ -117,7 +120,7 @@ extern "C" __global__ void in_steps(const float* src, const float* x, float* out
     if (m & 2) y = __fdiv_rn(y, v[1]);
     if (m & 4) y = __fmul_rn(y, v[2]);
     if (m & 8) y = __fadd_rn(y, v[3]);
-    out[i] = y;
+    out[i] = rt_canon(y);
 }
 
 // numpy's percentile cut-offs (quantile.rs lerp_numpy) from the two order-statistic pairs and
@@ -144,8 +147,8 @@ extern "C" __global__ void in_clip(const float* x, float* out, const double* cut
     (void)total;
     if (j >= per) return;
     double lo = cut[2 * s], hi = cut[2 * s + 1], f = (double)x[i];
-    if (isnan(lo) || isnan(hi)) { out[i] = (float)lo + (float)hi; return; }
-    out[i] = (float)(isnan(f) ? f : fmin(fmax(f, lo), hi));
+    if (isnan(lo) || isnan(hi)) { out[i] = RT_NAN_F; return; }
+    out[i] = rt_canon((float)(isnan(f) ? f : fmin(fmax(f, lo), hi)));
 }
 
 // ImageNormalization's magnitude (normalize.rs real_magnitude): |x| (abs), or the stacked pairs
@@ -192,7 +195,7 @@ extern "C" __global__ void in_div(const float* x, float* out, const float* scale
     if (mode & 2) y = __fmul_rn(y, mul);
     if (mode & 4) y = __fadd_rn(y, add);
     if (mode & 8) y = in_clamp(y, add, hi);
-    out[i] = y;
+    out[i] = rt_canon(y);
     if (isnan(y)) atomicOr(bad + s, 1u);
 }
 
