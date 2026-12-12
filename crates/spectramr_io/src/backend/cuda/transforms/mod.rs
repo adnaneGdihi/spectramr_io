@@ -93,7 +93,7 @@ pub(super) enum Needs {
     Spectrum,
 }
 
-const OPS: [(&str, Needs, Run); 8] = [
+const OPS: &[(&str, Needs, Run)] = &[
     ("RandomRicianNoise", Needs::Plain, ops::rician),
     ("BiasField", Needs::Plain, ops::bias),
     ("Ghosting", Needs::Spectrum, ops::ghosting),
@@ -106,12 +106,12 @@ const OPS: [(&str, Needs, Run); 8] = [
 
 /// The stage names the device runs.
 pub fn names() -> Vec<&'static str> {
-    OPS.iter().chain(&lanec::OPS).map(|o| o.0).collect()
+    OPS.iter().chain(lanec::OPS).map(|o| o.0).collect()
 }
 
 fn lookup(name: &str) -> Result<(Needs, Run)> {
     OPS.iter()
-        .chain(&lanec::OPS)
+        .chain(lanec::OPS)
         .find(|o| o.0 == name)
         .map(|o| (o.1, o.2))
         .ok_or_else(|| {

@@ -100,7 +100,7 @@ pub(crate) static MODULE: Module = Module {
 
 /// L9c's rows of the stage table: a `Random*` row takes its twin's recorded options, except
 /// `RandomBrightness`, `RandomContrast` and `RandomFlip`, which draw from the item's stream key.
-pub(super) const OPS: [(&str, Needs, Run); 27] = [
+pub(super) const OPS: &[(&str, Needs, Run)] = &[
     ("Noise", Needs::Plain, intensity::noise),
     ("RandomNoise", Needs::Plain, intensity::noise),
     ("Gamma", Needs::Plain, intensity::gamma),
