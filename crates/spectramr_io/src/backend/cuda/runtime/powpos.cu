@@ -82,27 +82,13 @@ __device__ __forceinline__ float exp_f32(float y) {
 // |y| >= 87 (results near the float32 normal range's ends) set *ok false; the caller takes
 // pow_pos there.
 #define PF_ZIV_UNIT 128.0
-// The tables in shared memory, (1/c, -ln c) paired for one 16-byte load: a warp's 32 lanes index
-// them at random, which the read-only cache serves one sector at a time.
-struct PfTab {
-    double2 il[128];
-    double ex2[64];
-};
-// Every thread of the block calls it before any returns.
-__device__ __forceinline__ void pf_load(PfTab* t) {
-    for (int k = threadIdx.x; k < 128; k += blockDim.x)
-        t->il[k] = make_double2(pp_c(PF_INV[k]), pp_c(PF_LNC[k]));
-    for (int k = threadIdx.x; k < 64; k += blockDim.x) t->ex2[k] = pp_c(PF_EXP2[k]);
-    __syncthreads();
-}
-__device__ __forceinline__ float pow_fast(float m, double g, const PfTab* tab, bool* ok) {
+__device__ __forceinline__ float pow_fast(float m, double g, bool* ok) {
     unsigned int b = __float_as_uint(m);
     int i = (int)(b >> 16) & 127;
     double e = (double)((int)(b >> 23) - 127);
     double f = (double)__uint_as_float((b & 0x7fffffu) | 0x3f800000u);
     // f has 24 bits and PF_INV[i] 28, so the product is exact and the fma is powpos.rs's r.
-    double2 il = tab->il[i];
-    double r = __fma_rn(f, il.x, -1.0);
+    double r = __fma_rn(f, pp_c(__ldg(&PF_INV[i])), -1.0);
     double p = __fma_rn(r, -1.0 / 6.0, 0.2);
     p = __fma_rn(r, p, -0.25);
     p = __fma_rn(r, p, 1.0 / 3.0);
@@ -110,7 +96,7 @@ __device__ __forceinline__ float pow_fast(float m, double g, const PfTab* tab, b
     p = __fma_rn(r, p, 1.0);
     p = __dmul_rn(r, p);
     double ln = __fma_rn(e, pp_c(PP_LN2_HI),
-                         __dadd_rn(il.y, __fma_rn(e, pp_c(PP_LN2_LO), p)));
+                         __dadd_rn(pp_c(__ldg(&PF_LNC[i])), __fma_rn(e, pp_c(PP_LN2_LO), p)));
     double y = __dmul_rn(g, ln);
     *ok = b >= 0x00800000u && fabs(y) < 87.0;
     if (!*ok) return 0.0f;
@@ -125,7 +111,7 @@ __device__ __forceinline__ float pow_fast(float m, double g, const PfTab* tab, b
     q = __fma_rn(rr, q, 0.5);
     q = __fma_rn(rr, q, 1.0);
     q = __dmul_rn(rr, q);
-    double t = tab->ex2[ki & 63];
+    double t = pp_c(__ldg(&PF_EXP2[ki & 63]));
     double a = __fma_rn(t, q, t);
     // |y| < 87 bounds |ki| by 8032: kd is exact, kd times the high ln2/64 part (32 bits) is exact,
     // |rr| <= ln2/128 as with round(), and ki >> 6 in [-126, 125] keeps the high-word add and a a
