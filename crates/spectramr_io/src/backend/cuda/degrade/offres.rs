@@ -5,10 +5,9 @@
 //! uploaded; the plan (`kernels::nufft::cuda`), the gain probe, the smooth field and its peak are
 //! built on the device. Per chunk `of_pad` writes `x exp(-i ω τ_l)` apodised onto the grids and
 //! `of_accum` reads each sample from the segments its weight reaches, in segment order, into one
-//! sample-major accumulator; the plain forward is subtracted the same way, then the weighted
-//! adjoint (`of_spread`: the sorted deterministic spread, every coil of a sample at once) and
-//! `x + rec / g`. A non-finite pixel spreads through the grid DFT to its whole slice, as on the
-//! host. Extra workspace: [`Sizes`].
+//! accumulator; the plain forward is subtracted the same way, then the weighted adjoint (the
+//! sorted, deterministic spread) and `x + rec / g`. A non-finite pixel spreads through the grid
+//! DFT to its whole slice, as on the host. Extra workspace: [`Sizes`].
 
 use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::degrade::{Dev, Outcome};
@@ -32,9 +31,6 @@ use crate::masks::traj::{golden_angle_radial, ramp_dcf};
 const GRID_BUDGET: usize = 256 << 20;
 /// A launch's grid `y` extent: one block row per grid.
 const MAX_Y: usize = 65_535;
-/// Coils per thread in `of_spread` and `of_accum` (`OF_NI`, `OF_NA` in offres.cu).
-const ITEMS: usize = 16;
-const ACC_ITEMS: usize = 8;
 
 /// Byte offsets inside the op's `extra` region, each 256-byte aligned.
 struct Sizes {
@@ -214,30 +210,12 @@ pub(super) fn run(
     };
     let (img, acc, grids) = (at(z.img), at(z.acc), at(z.grids));
     let apod = |o: usize| Arg::P(at(z.plan) + o as u64);
-    let spread = |items: usize| -> Result<()> {
-        let mut a = [
-            Arg::P(acc),
-            Arg::P(at(z.dcf)),
-            u(z.m),
-            u(k0),
-            u(k1),
-            u(z.geo.window.width),
-            apod(lay.w0),
-            apod(lay.w1),
-            apod(lay.start),
-            apod(lay.order),
-            u(items),
-            Arg::P(grids),
-        ];
-        let g = ((k0 * k1).div_ceil(256) as u32, items.div_ceil(ITEMS) as u32);
-        l.run("of_spread", g, 256, &mut a)
-    };
     // The on-resonance gain: the forward and weighted adjoint of a centred impulse, kept in `img`.
     dev.run("of_impulse", h * w, &mut [Arg::P(img), u(h), u(w)])?;
     p.pad(&nl, img, grids, 1)?;
     fft(grids, 1, false)?;
     p.interp(&nl, grids, acc, 1)?;
-    spread(1)?;
+    p.spread(&nl, acc, at(z.dcf), grids, 1, true)?;
     fft(grids, 1, true)?;
     p.crop(&nl, grids, img, 1)?;
     // The unit-peak smooth field per sample and its peak bits.
@@ -295,7 +273,7 @@ pub(super) fn run(
             u(bc),
             Arg::P(acc),
         ];
-        l.run("of_accum", blocks(z.m, bc.div_ceil(ACC_ITEMS)), 256, &mut a)
+        l.run("of_accum", blocks(z.m, bc), 256, &mut a)
     };
     let mut l0 = 0;
     while l0 < live {
@@ -309,7 +287,7 @@ pub(super) fn run(
     pad(x, 0, 1, false)?;
     fft(grids, bc, false)?;
     accum(0, 1, 0)?;
-    spread(bc)?;
+    p.spread(&nl, acc, at(z.dcf), grids, bc, true)?;
     fft(grids, bc, true)?;
     let mut a = [
         Arg::P(grids),
