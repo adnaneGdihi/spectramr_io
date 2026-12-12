@@ -3,11 +3,6 @@
 // (eigh_top.rs top_subspace) with the Householder reduction spread over one block (every element
 // keeps the host's summation order), the projector and the kernel correlation, then per row and
 // pixel the twiddled C x C matrix and its top eigenpair (Eigh::run for C <= 4, else Eigh::top).
-#define EC_FULL_MAX 4
-// Calibration sizes n = k^2 C whose inverse-iteration state fits in static shared memory.
-#define EC_SHARED_N 896
-// ec_calib's block: the projections and the element updates are spread over it.
-#define EC_CALIB_THREADS 512
 
 // One thread per (mat, pair, leaf) of the u = k^2 C calibration rows.
 extern "C" __global__ void ec_leaf(const void* x, unsigned kind, unsigned b, unsigned c,
@@ -107,84 +102,19 @@ __device__ void ec_tridiag(const Eg& g, double* sh) {
     }
 }
 
-// Classical Gram-Schmidt of z against the np rows of prev (Eigh::top_subspace's orthogonalise):
-// every projection from the same z, a thread per row, then a thread per element subtracts them
-// in row order. p holds the np projections.
-__device__ void ec_orth(double* z, const double* prev, int np, int n, double* p) {
-    int tid = threadIdx.x, nt = blockDim.x;
-    for (int r = tid; r < np; r += nt) {
-        const double* q = prev + (u64)r * n;
-        double s = LA_NZ;
-        for (int i = 0; i < n; ++i) s += q[i] * z[i];
-        p[r] = s;
-    }
-    __syncthreads();
-    for (int i = tid; i < n; i += nt) {
-        double x = z[i];
-        for (int r = 0; r < np; ++r) x -= p[r] * prev[(u64)r * n + i];
-        z[i] = x;
-    }
-    __syncthreads();
-}
-
-// z over its largest magnitude (unit: over its norm), as eg_inv_scale: the max is folded across
-// the block (exact in any order), the norm stays a serial sum on thread 0.
-__device__ void ec_scale(double* z, int n, bool unit) {
-    __shared__ double part[32];
-    int tid = threadIdx.x, nt = blockDim.x;
-    double m = 0.0;
-    if (unit) {
-        if (tid == 0) {
-            m = LA_NZ;
-            for (int i = 0; i < n; ++i) m += z[i] * z[i];
-            part[0] = __dsqrt_rn(m);
-        }
-    } else {
-        for (int i = tid; i < n; i += nt) m = fmax(m, fabs(z[i]));
-        for (int o = 16; o > 0; o >>= 1) m = fmax(m, __shfl_down_sync(0xffffffffu, m, o));
-        if ((tid & 31) == 0) part[tid >> 5] = m;
-        __syncthreads();
-        if (tid == 0) {
-            for (int w = 1; w < (nt + 31) / 32; ++w) m = fmax(m, part[w]);
-            part[0] = m;
-        }
-    }
-    __syncthreads();
-    m = part[0];
-    if (m > 0.0) for (int i = tid; i < n; i += nt) z[i] /= m;
-    __syncthreads();
-}
-
-// inverse_iteration of vector `seed` against the np earlier ones, over the block: the
-// factorisation and solves on thread 0, the orthogonalisations and scalings block-wide.
-__device__ void ec_inverse(const EgTop& t, const double* e, int n, double lam, int seed,
-                           const double* prev, int np, double* p) {
-    bool lead = threadIdx.x == 0;
-    if (lead) eg_inv_lu(t, e, n, lam, seed, 1);
-    __syncthreads();
-    ec_orth(t.z, prev, np, n, p);
-    for (int it = 0; it < 3; ++it) {
-        if (lead) eg_inv_solve(t, n, 1);
-        __syncthreads();
-        ec_orth(t.z, prev, np, n, p);
-        ec_orth(t.z, prev, np, n, p);
-        ec_scale(t.z, n, false);
-    }
-    ec_scale(t.z, n, true);
-}
-
 // One block per mat: top_subspace of the Gram g (n = u), the projector written over g, and the
-// correlation r (span^2 C^2). Scratch per mat: 3 n^2 complex, n^2 + 10 n doubles.
+// correlation r (span^2 C^2). Scratch per mat: 3 n^2 complex, n^2 + (10 + 6 EC_LU_CHUNK) n doubles.
 extern "C" __global__ void __launch_bounds__(EC_CALIB_THREADS) ec_calib(double2* g, double2* r, double2* scratch, double* rs,
                                     unsigned c, unsigned k, double rel, unsigned D, int* status,
-                                    int* keep_out) {
+                                    int* keep_out EC_PROF_ARG) {
     __shared__ double sh[8];
+    EC_START(ec_prof);
     __shared__ int flag[2];
     unsigned u = k * k * c, span = 2 * k - 1;
     u64 ms = blockIdx.x, nn = (u64)u * u;
     int n = (int)u, tid = threadIdx.x, nt = blockDim.x;
     double2 *gm = g + ms * nn, *s = scratch + ms * (3 * nn + 2 * u);
-    double* f = rs + ms * (nn + 10 * (u64)u);
+    double* f = rs + ms * (nn + (10 + 6 * EC_LU_CHUNK) * (u64)u);
     Eg eg = {s, s + 3 * nn, s + 3 * nn + u, s + nn, f + nn, f + nn + u, 1, n};
     double2* vecs = s + 2 * nn;
     double *zs = f, *d = f + nn + 2 * u, *lams = d + u;
@@ -229,7 +159,8 @@ extern "C" __global__ void __launch_bounds__(EC_CALIB_THREADS) ec_calib(double2*
     int keep = flag[1];
     for (int j = 1 + tid; j < keep; j += nt) lams[j] = eg_kth(d, eg.e, n, n - 1 - j, 1);
     __syncthreads();
-    double* pj = d + 7 * u;
+    EC_MARK(0);
+    double *pj = d + 7 * u, *lu = d + 8 * u;
     // A vector's factors and iterate in shared memory when they fit: thread 0's solves are a
     // dependent chain, and global latency on it dominated the calibration.
     __shared__ double es[6 * EC_SHARED_N];
@@ -242,9 +173,32 @@ extern "C" __global__ void __launch_bounds__(EC_CALIB_THREADS) ec_calib(double2*
         t.sw = es + 4 * n;
     }
     for (int j = 0; j < keep; ++j) {
-        double* row = zs + (u64)j * n;
-        t.z = fast ? es + 5 * n : row;
-        ec_inverse(t, eg.e, n, lams[j], j, zs, j, pj);
+        int jc = j % EC_LU_CHUNK;
+        // The factorisations depend only on lam: a chunk of them at once, a thread each.
+        if (jc == 0) {
+            for (int q = tid; q < EC_LU_CHUNK && j + q < keep; q += nt) {
+                double* s6 = lu + (u64)q * 6 * n;
+                EgTop tq = {d, s6, s6 + n, s6 + 2 * n, s6 + 3 * n, s6 + 4 * n, s6 + 5 * n};
+                eg_inv_lu(tq, eg.e, n, lams[j + q], j + q, 1);
+            }
+            __syncthreads();
+        }
+        double *s6 = lu + (u64)jc * 6 * n, *row = zs + (u64)j * n;
+        if (fast) {
+            for (int i = tid; i < 6 * n; i += nt) es[i] = s6[i];
+            t.z = es + 5 * n;
+        } else {
+            t.ia = s6;
+            t.ic = s6 + n;
+            t.ib = s6 + 2 * n;
+            t.ib2 = s6 + 3 * n;
+            t.sw = s6 + 4 * n;
+            t.z = row;
+            for (int i = tid; i < n; i += nt) row[i] = s6[5 * n + i];
+        }
+        __syncthreads();
+        EC_MARK(1);
+        ec_inverse(t, n, zs, j, pj);
         if (fast) {
             for (int i = tid; i < n; i += nt) row[i] = t.z[i];
             __syncthreads();
@@ -277,6 +231,10 @@ extern "C" __global__ void __launch_bounds__(EC_CALIB_THREADS) ec_calib(double2*
         }
         rm[e] = acc;
     }
+#ifdef EC_PROFILE
+    __syncthreads();
+    EC_MARK(5);
+#endif
 }
 
 // T[mat, y, i] = sum_dy wy[y, dy] r[mat, dy, i] for i over span C^2.

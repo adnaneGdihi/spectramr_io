@@ -14,6 +14,13 @@ use crate::backend::cuda::runtime::common::BLOCK;
 const LEAF: usize = 2048;
 /// `EC_CALIB_THREADS` in espirit.cu.
 const CALIB_THREADS: u32 = 512;
+/// `EC_LU_CHUNK` in espirit.cu: factorisations held at once, six float64 vectors each.
+const LU_CHUNK: usize = 64;
+/// Per-mat clock64 words of the `ec-profile` build (espirit.cu `EC_MARK`).
+#[cfg(feature = "ec-profile")]
+const PROF: usize = 8;
+#[cfg(not(feature = "ec-profile"))]
+const PROF: usize = 0;
 /// Pixel threads at most: the eigen scratch is per thread, so this caps it.
 const PIXEL_THREADS: usize = 1 << 16;
 
@@ -64,7 +71,7 @@ fn sizes(g: &G, table: usize) -> [usize; 10] {
         aligned(m * g.leaves * (u * (u + 1) / 2) * 16),
         aligned(m * nn * 16),
         aligned(m * (3 * nn + 2 * u) * 16),
-        aligned(m * (nn + 10 * u) * 8),
+        aligned(m * (nn + (10 + 6 * LU_CHUNK) * u + PROF) * 8),
         aligned(m * g.span * g.span * cc * 16),
         aligned(m * g.h * g.span * cc * 16),
         aligned(table),
@@ -129,6 +136,10 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
     co.run("cc_gram", g.mats * pairs, BLOCK, &mut a)?;
     co.l.zero(bufs.status, 4 * b)?;
     let rel = 0.02f64 * 0.02f64;
+    #[cfg(feature = "ec-profile")]
+    let prof = rs + (g.mats * (g.u * g.u + (10 + 6 * LU_CHUNK) * g.u) * 8) as u64;
+    #[cfg(feature = "ec-profile")]
+    co.l.zero(prof, g.mats * PROF * 8)?;
     let mut a = [
         Arg::P(gram),
         Arg::P(r),
@@ -140,8 +151,12 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
         u(g.d),
         Arg::P(bufs.status),
         Arg::P(keep),
+        #[cfg(feature = "ec-profile")]
+        Arg::P(prof),
     ];
     co.l.run("ec_calib", (g.mats as u32, 1), CALIB_THREADS, &mut a)?;
+    #[cfg(feature = "ec-profile")]
+    report(&co, prof, g.mats, g.c)?;
     let s2 = g.span * g.c * g.c;
     let mut a = [
         Arg::P(r),
@@ -195,5 +210,32 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
         Arg::P(bufs.outputs[2]),
     ];
     co.l.run("ec_fraction", (b as u32, 1), BLOCK, &mut a)?;
+    Ok(())
+}
+
+/// The `ec-profile` build: ec_calib's clock64 per phase, summed over mats, to stderr.
+#[cfg(feature = "ec-profile")]
+fn report(co: &Coils, prof: u64, mats: usize, c: usize) -> Result<()> {
+    let mut w = vec![0u64; mats * PROF];
+    co.l.download(prof, &mut w)?;
+    let mut sum = [0u64; PROF];
+    for m in w.chunks_exact(PROF) {
+        sum.iter_mut().zip(m).for_each(|(s, v)| *s += v);
+    }
+    let total: u64 = sum.iter().sum::<u64>().max(1);
+    let names = [
+        "tridiag+bisect",
+        "lu",
+        "solve",
+        "cgs",
+        "scale",
+        "back+proj+corr",
+    ];
+    let parts: Vec<String> = names
+        .iter()
+        .zip(sum)
+        .map(|(n, v)| format!("{n} {v} ({:.1}%)", 100.0 * v as f64 / total as f64))
+        .collect();
+    eprintln!("ec-profile C={c} mats={mats}: {}", parts.join(", "));
     Ok(())
 }

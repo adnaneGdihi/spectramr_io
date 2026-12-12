@@ -246,6 +246,10 @@ fn inverse_iteration(d: &[f64], e: &[f64], lam: f64, seed: usize, prev: &[Vec<f6
 /// (CGS2, as orthogonal as modified Gram-Schmidt); unlike MGS the projections are independent,
 /// which is what lets the device compute them in parallel with this exact arithmetic.
 fn orthogonalise(z: &mut [f64], prev: &[Vec<f64>]) {
+    #[cfg(test)]
+    if MGS.with(std::cell::Cell::get) {
+        return mgs(z, prev);
+    }
     let p: Vec<f64> = prev
         .iter()
         .map(|q| q.iter().zip(z.iter()).map(|(a, b)| a * b).sum())
@@ -254,5 +258,20 @@ fn orthogonalise(z: &mut [f64], prev: &[Vec<f64>]) {
         for (q, pr) in prev.iter().zip(&p) {
             *x -= pr * q[i];
         }
+    }
+}
+
+/// Test-only: route [`orthogonalise`] through the modified Gram-Schmidt it replaced, to measure
+/// the two side by side (`linalg/tests_eigh_ortho.rs`).
+#[cfg(test)]
+thread_local! {
+    pub(in super::super) static MGS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn mgs(z: &mut [f64], prev: &[Vec<f64>]) {
+    for q in prev {
+        let p: f64 = q.iter().zip(z.iter()).map(|(a, b)| a * b).sum();
+        z.iter_mut().zip(q).for_each(|(x, y)| *x -= p * y);
     }
 }
