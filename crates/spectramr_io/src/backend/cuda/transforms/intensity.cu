@@ -84,60 +84,6 @@ extern "C" __global__ void in_gamma(const float* x, float* out, const double* p,
     if (threadIdx.x == 0 && nan) atomicOr(flags + 2 * s + 1, 1u);
 }
 
-// in_gamma when no segment's exponent takes a fast path (the launch checks): powf on the float32
-// exponent pf[s], invert fixed per instantiation, and the NaN canonicalisation and the sign and
-// NaN flags only on a lane that is not positive, the one lane powf can turn into a NaN. Flags
-// go through one warp vote instead of in_gamma's block barrier, which cost 0.7 ms at B = 32.
-template <int INV>
-__device__ __forceinline__ void in_gamma_g(const float* x, float* out, const float* pf,
-                                           u32* flags, u64 per) {
-    u64 j = 4 * ((u64)blockIdx.x * blockDim.x + threadIdx.x), s = blockIdx.y;
-    float g = pf[s];
-    const float* xs = x + s * per;
-    float* os = out + s * per;
-    int odd = 0;
-    bool vec = j + 3 < per && ((unsigned long long)(xs + j) & 15) == 0 &&
-               ((unsigned long long)(os + j) & 15) == 0;
-    float v[4] = {1.0f, 1.0f, 1.0f, 1.0f}, r[4];
-    int n = vec ? 4 : (j < per ? (int)min((u64)4, per - j) : 0);
-    if (vec) {
-        float4 q = *reinterpret_cast<const float4*>(xs + j);
-        v[0] = q.x; v[1] = q.y; v[2] = q.z; v[3] = q.w;
-    } else {
-        for (int k = 0; k < n; ++k) v[k] = xs[j + k];
-    }
-#pragma unroll
-    for (int k = 0; k < 4; ++k) {
-        float o = powf(v[k], g);
-        if (INV) o = __fmul_rn(v[k], o);
-        if (!(v[k] > 0.0f)) { odd = 1; o = rt_canon(o); }
-        r[k] = o;
-    }
-    if (vec) {
-        *reinterpret_cast<float4*>(os + j) = make_float4(r[0], r[1], r[2], r[3]);
-    } else {
-        for (int k = 0; k < n; ++k) os[j + k] = r[k];
-    }
-    if (__any_sync(0xffffffffu, odd)) {
-        int neg = 0, nan = 0;
-        for (int k = 0; k < n; ++k) { neg |= v[k] < 0.0f; nan |= v[k] != v[k]; }
-        neg = __any_sync(0xffffffffu, neg);
-        nan = __any_sync(0xffffffffu, nan);
-        if ((threadIdx.x & 31) == 0 && neg) atomicOr(flags + 2 * s, 1u);
-        if ((threadIdx.x & 31) == 0 && nan) atomicOr(flags + 2 * s + 1, 1u);
-    }
-}
-
-extern "C" __global__ void in_gamma_g0(const float* x, float* out, const float* pf, u32* flags,
-                                       u64 per) {
-    in_gamma_g<0>(x, out, pf, flags, per);
-}
-
-extern "C" __global__ void in_gamma_g1(const float* x, float* out, const float* pf, u32* flags,
-                                       u64 per) {
-    in_gamma_g<1>(x, out, pf, flags, per);
-}
-
 // The signed segments' lanes that are not positive: sign(x) |x|^p (times x inverted). A segment
 // that is not signed returns at once. grid (parts, segments), grid-strided over per.
 extern "C" __global__ void in_gamma_fix(const float* x, float* out, const double* p,
