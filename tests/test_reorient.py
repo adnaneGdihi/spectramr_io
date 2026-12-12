@@ -61,7 +61,7 @@ def nib_ref(x, aff):
         warnings.simplefilter("ignore")
         outs = []
         for v in x.reshape(-1, *x.shape[-3:]):
-            img = nib.as_closest_canonical(nib.Nifti1Image(v, aff))
+            img = nib.as_closest_canonical(nib.Nifti1Image(v, aff, dtype=v.dtype))
             outs.append(np.asarray(img.dataobj))
         new_aff = img.affine
     out = np.stack(outs).reshape(*x.shape[:-3], *outs[0].shape)
@@ -257,7 +257,7 @@ def test_planted_wrong_orientation_is_caught_on_the_device(w, flips):
 def test_cuda_refuses_what_it_cannot_do_without_touching_the_host():
     gpu.init()
     x = torch.zeros(4, 4, 4, dtype=torch.float32, device="cuda")
-    with pytest.raises(ValueError, match="overlaps"):
+    with pytest.raises(ValueError, match="overlap"):
         native.gpu_reorient(0, 0, x.data_ptr(), x.data_ptr(), 4, 1, (4, 4, 4), (0, 1, 2),
                             (False,) * 3)  # fmt: skip
     with pytest.raises(ValueError, match="aligned"):

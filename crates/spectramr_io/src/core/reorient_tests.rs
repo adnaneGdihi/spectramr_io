@@ -76,6 +76,11 @@ fn all_48_orientations_land_every_voxel_at_its_world_point() {
     }
 }
 
+/// Whether a planted gather is caught: a wrong landing, or a panic from the bounds-checked read.
+fn caught(g: &Gather, shape: [usize; 3], aff: &Affine, new: &Affine) -> bool {
+    std::panic::catch_unwind(|| !lands_in_world(g, shape, aff, new)).unwrap_or(true)
+}
+
 #[test]
 fn a_planted_wrong_flip_or_off_by_one_base_is_caught() {
     let shape = [3, 4, 5];
@@ -87,15 +92,12 @@ fn a_planted_wrong_flip_or_off_by_one_base_is_caught() {
         base: g.base + (g.dims[1] as isize - 1) * g.strides[1].abs(),
         ..g
     };
-    assert!(!lands_in_world(&wrong_flip, shape, &aff, &new));
+    assert!(caught(&wrong_flip, shape, &aff, &new));
     let off_by_one = Gather {
         base: g.base - 1,
         ..g
     };
-    assert!(
-        !std::panic::catch_unwind(|| lands_in_world(&off_by_one, shape, &aff, &new))
-            .unwrap_or(false)
-    );
+    assert!(caught(&off_by_one, shape, &aff, &new));
 }
 
 #[test]
