@@ -24,12 +24,17 @@ fn check(a: &[C64], n: usize, rel: f64, max_keep: usize, what: &str) {
     let (mut w, mut v) = (vec![0f64; n], vec![C64::default(); n * n]);
     Eigh::new(n).run(a, &mut w, &mut v).unwrap();
     let top = w[n - 1];
-    let kept = w.iter().rev().take_while(|&&l| l > rel * top).count();
-    let want_keep = kept.min(max_keep).max(1);
+    // An eigenvalue within roundoff of the cut (a zero one at rel = 0) may fall either side.
+    let tol = 64.0 * n as f64 * f64::EPSILON * top.abs().max(1.0);
+    let count = |x: f64| w.iter().filter(|&&l| l > x).count().min(max_keep).max(1);
+    let (fewest, most) = (count(rel * top + tol), count(rel * top - tol));
     let mut rows = Vec::new();
     let mut e = Eigh::new(n);
     let (lam, keep) = e.top_subspace(a, rel, max_keep, &mut rows).unwrap();
-    assert_eq!(keep, want_keep, "{what}");
+    assert!(
+        (fewest..=most).contains(&keep),
+        "{what}: keep {keep} not in {fewest}..={most}"
+    );
     assert!((lam - top).abs() <= 1e-13 * top.abs().max(1.0), "{what}");
     let mut again = Vec::new();
     assert_eq!(
