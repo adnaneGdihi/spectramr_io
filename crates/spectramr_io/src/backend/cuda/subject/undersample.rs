@@ -73,7 +73,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, _call: &Call, bufs: &Buffers) -> Result<(
     let mut a = [
         Arg::P(bufs.inputs[0]),
         Arg::P(z),
-        Arg::L(n as u64),
+        Arg::L(g.planes as u64),
         sz(g.h),
         sz(g.w),
         sz(g.d),
