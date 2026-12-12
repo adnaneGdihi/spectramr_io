@@ -209,12 +209,7 @@ pub fn apply_status(
     let (needs, run) = lookup(call.name)?;
     let l = Launch::new(&MODULE, ordinal, stream)?;
     let lay = layout(&l, ordinal, call, needs, ops::table_bytes(call)?)?;
-    if ws.1 < lay.bytes {
-        return Err(Error::Value(format!(
-            "workspace of {} bytes, the call needs {}",
-            ws.1, lay.bytes
-        )));
-    }
+    common::buffers(&l, call, (x, out), (ws, lay.bytes), status)?;
     let c = Launch::new(&lanec::MODULE, ordinal, stream)?;
     let dev = Dev {
         c,

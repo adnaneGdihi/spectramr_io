@@ -67,3 +67,58 @@ def test_a_well_formed_call_still_runs() -> None:
     _call(x, out)
     torch.cuda.synchronize()
     assert torch.isfinite(torch.view_as_real(out)).all()
+
+
+def _transform(x, out, *, shape=None, ws=None, status=None, name="Gamma"):
+    gpu.init()
+    shape = list(x.shape) if shape is None else shape
+    per = [{"gamma": 0.7, "invert": False, "include": None, "exclude": None}] * shape[0]
+    dev = x.device.index
+    n = _native.gpu_transform_workspace(name, shape, per, dev)
+    ws = torch.empty(max(n, 1), dtype=torch.uint8, device=x.device) if ws is None else ws
+    stream = torch.cuda.current_stream(x.device).cuda_stream
+    _native.gpu_transform(name, dev, stream, x, out, shape, per, ws, status=status)
+
+
+T5 = [2, 1, 8, 8, 4]
+
+
+@GPU
+def test_gpu_transform_refuses_a_short_view_of_a_larger_block() -> None:
+    big = torch.zeros(4 * 8 * 8 * 4, dtype=torch.float32, device="cuda")
+    x = big[: 8 * 8 * 4].view(1, 1, 8, 8, 4)  # one item's worth, the call declares two
+    out = torch.empty(T5, dtype=torch.float32, device="cuda")
+    with pytest.raises(ValueError, match="x: the tensor holds 1024 bytes, the call needs 2048"):
+        _transform(x, out, shape=T5)
+
+
+@GPU
+def test_gpu_transform_refuses_a_short_out_a_non_contiguous_x_and_a_wrong_dtype() -> None:
+    x = torch.rand(T5, device="cuda")
+    with pytest.raises(ValueError, match="out: the tensor holds 1024 bytes"):
+        _transform(x, torch.empty(1, 1, 8, 8, 4, device="cuda"), shape=T5)
+    t = torch.rand([2, 1, 8, 8, 8], device="cuda")
+    with pytest.raises(ValueError, match="x: not contiguous"):
+        _transform(t[..., ::2], torch.empty(T5, device="cuda"), shape=T5)
+    with pytest.raises(ValueError, match="x: dtype <f8, the call declares <f4"):
+        _transform(x.double(), torch.empty(T5, device="cuda"), shape=T5)
+
+
+@GPU
+def test_gpu_transform_refuses_overlap_and_short_status_cells() -> None:
+    x = torch.rand(T5, device="cuda")
+    with pytest.raises(ValueError, match="out overlaps x"):
+        _transform(x, x, shape=T5)
+    out = torch.empty_like(x)
+    cells = torch.empty(2, dtype=torch.int32, device="cuda")
+    with pytest.raises(ValueError, match="status: the tensor holds 8 bytes"):
+        _transform(x, out, shape=T5, status=cells)
+
+
+@GPU
+def test_gpu_transform_well_formed_still_runs() -> None:
+    x = torch.rand(T5, device="cuda")
+    out = torch.empty_like(x)
+    _transform(x, out)
+    torch.cuda.synchronize()
+    assert torch.isfinite(out).all()

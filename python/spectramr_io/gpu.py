@@ -253,16 +253,16 @@ def transform(
     nbytes = _native.gpu_transform_workspace(name, shape, per, dev, image=image, seeds=keys)
     ws = torch.empty(max(nbytes, 1), dtype=torch.uint8, device=x.device)
     stream = torch.cuda.current_stream(x.device).cuda_stream
-    status, record = 0, (0, 0, 0)
+    cells, record = None, (0, 0, 0)
     if _native.gpu_stage_reasons(name):  # int32 (B,) codes, then two float64 aux per item
         b = shape[0]
         cells = torch.empty(2 * ((b + 1) // 2) + 4 * b, dtype=torch.int32, device=x.device)
         ids = tuple(f"item {k}" for k in range(b))
-        status, record = cells.data_ptr(), gpu_status.reserve(name, ids, x.device, tuple(per))
+        record = gpu_status.reserve(name, ids, x.device, tuple(per))
     _native.gpu_transform(
-        name, dev, stream, x.data_ptr(), out.data_ptr(), shape, per, ws.data_ptr(), nbytes,
-        seeds=keys, image=image, status=status, record=record,
+        name, dev, stream, x, out, shape, per, ws, seeds=keys, image=image, status=cells,
+        record=record,
     )  # fmt: skip
-    if status:
+    if cells is not None:
         gpu_status.landed(x.device)
     return out

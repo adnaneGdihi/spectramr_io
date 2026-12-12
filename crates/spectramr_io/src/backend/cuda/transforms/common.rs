@@ -33,3 +33,29 @@ pub(super) fn same<T: PartialEq + Copy + std::fmt::Debug>(v: &[T], what: &str) -
 }
 
 pub(super) use crate::backend::cuda::runtime::common::u;
+
+/// The caller's buffers against the call before anything is enqueued: the workspace holds the
+/// layout's bytes, and each address lies in one allocation on the call's device holding what the
+/// call reads or writes (`x`/`out` float32, the status cells when given).
+pub(super) fn buffers(
+    l: &crate::backend::cuda::runtime::rt::Launch,
+    call: &Call,
+    (x, out): (u64, u64),
+    ((ws, ws_bytes), need): ((u64, usize), usize),
+    status: u64,
+) -> Result<()> {
+    if ws_bytes < need {
+        return Err(Error::Value(format!(
+            "workspace of {ws_bytes} bytes, the call needs {need}"
+        )));
+    }
+    let n = 4 * call.shape.iter().product::<usize>();
+    l.check_extent(x, n, "x")?;
+    l.check_extent(out, n, "out")?;
+    l.check_extent(ws, ws_bytes, "workspace")?;
+    if status != 0 {
+        let b = call.shape[0];
+        l.check_extent(status, 8 * b.div_ceil(2) + 16 * b, "status")?;
+    }
+    Ok(())
+}

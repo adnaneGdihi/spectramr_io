@@ -1,9 +1,11 @@
-//! CUDA stage-transform bindings (`--features cuda`): `data_ptr()` integers plus torch's ordinal
-//! and `cuda_stream`; `spectramr_io.gpu.transform` checks devices, dtypes and contiguity and owns
-//! the workspace tensor. `gpu_init` must run first.
+//! CUDA stage-transform bindings (`--features cuda`): CUDA tensors read through
+//! `__cuda_array_interface__` (device, dtype, contiguity and extent checked here, `cuda_arg`) plus
+//! torch's ordinal and `cuda_stream`; `spectramr_io.gpu.transform` owns the workspace tensor.
+//! `gpu_init` must run first.
 
 use super::super::core::meta::Meta;
 use super::classes::stage_args::given_of;
+use super::cuda_arg::{at_least, buf};
 use super::plane::err;
 use crate::backend::cuda::transforms::{self as cuda, Call};
 use pyo3::exceptions::PyValueError;
@@ -52,29 +54,48 @@ fn gpu_transform_workspace(
     cuda::workspace(&c, device).map(|l| l.bytes).map_err(err)
 }
 
-/// Stage `name` on the float32 device batch at `x` into `out` (same shape, not overlapping), item
-/// `k` with `items[k]`'s options (its twin's) and stream key `seeds[k]`, enqueued on `stream`.
+/// Stage `name` on the float32 device batch `x` into the tensor `out` (same shape, not
+/// overlapping), item `k` with `items[k]`'s options (its twin's) and stream key `seeds[k]`,
+/// enqueued on `stream`; `status` the int32 cells of a stage that checks its data. Every tensor is
+/// held to `shape` here before anything runs.
 #[pyfunction]
-#[pyo3(signature = (name, device, stream, x, out, shape, items, workspace, workspace_bytes, seeds=None, image="input", status=0, record=(0, 0, 0)))]
+#[pyo3(signature = (name, device, stream, x, out, shape, items, workspace, seeds=None, image="input", status=None, record=(0, 0, 0)))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_transform(
     py: Python<'_>,
     name: &str,
     device: i32,
     stream: u64,
-    x: u64,
-    out: u64,
+    x: &Bound<'_, PyAny>,
+    out: &Bound<'_, PyAny>,
     shape: Vec<usize>,
     items: Vec<Bound<'_, PyDict>>,
-    workspace: u64,
-    workspace_bytes: usize,
+    workspace: &Bound<'_, PyAny>,
     seeds: Option<Vec<u64>>,
     image: &str,
-    status: u64,
+    status: Option<&Bound<'_, PyAny>>,
     record: (u64, i32, i32),
 ) -> PyResult<()> {
     let items = items_of(&items)?;
     let shape = shape5(shape)?;
+    let need = 4 * shape.iter().product::<usize>();
+    let x = at_least(buf(x, "x", device, Some("<f4"))?, need, "x")?;
+    let out = at_least(buf(out, "out", device, Some("<f4"))?, need, "out")?;
+    if need > 0 && out < x + need as u64 && x < out + need as u64 {
+        return Err(PyValueError::new_err(
+            "out overlaps x; the device stage writes out while it reads x",
+        ));
+    }
+    let ws = buf(workspace, "workspace", device, Some("|u1"))?;
+    let b = shape[0];
+    let status = match status {
+        Some(t) => at_least(
+            buf(t, "status", device, Some("<i4"))?,
+            8 * b.div_ceil(2) + 16 * b,
+            "status",
+        )?,
+        None => 0,
+    };
     py.detach(|| {
         let c = Call {
             name,
@@ -83,7 +104,7 @@ fn gpu_transform(
             seeds: seeds.as_deref(),
             image,
         };
-        let ws = (workspace, workspace_bytes);
+        let ws = (ws.ptr, ws.bytes);
         cuda::apply_status(&c, (device, stream), (x, out), ws, (status, record))
     })
     .map_err(err)
