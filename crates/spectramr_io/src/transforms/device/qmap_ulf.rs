@@ -39,7 +39,7 @@ fn units(code: i32, aux: [f64; 2], file_id: &str, key: &str) -> String {
         return format!("{file_id}: {CLASS} status {code}");
     }
     format!(
-        "{file_id}: {CLASS} expects '{key}' in milliseconds; its median is {}, outside [{}, {}]. \
+        "{CLASS} expects '{key}' in milliseconds; its median is {}, outside [{}, {}]. \
          A median below 10 means seconds (multiply by 1000); a median at or below 1 means the \
          maps were normalized -- set quantitative.units to 'physical', because the operator's \
          exponentials are not scale-free and a normalized map renders a plausible but wrong \

@@ -38,7 +38,7 @@ def cases(c, nx, ny):
     s2r = lambda axis: P.Sim2RankDegradationTransform(  # noqa: E731
         axis=axis, theta=(0.2, 0.9), phase_encode_axis=-1)
     full = ("b0", "b0_distortion", "b1", "chemical_shift", "eddy_current", "gradient_nonlinearity",
-            "magic_angle", "motion", "gibbs", "noise", "rf_crosstalk", "rf_zipper", "spike_noise")
+            "magic_angle", "motion", "gibbs", "rf_crosstalk", "rf_zipper", "spike_noise")
     return {
         "Sim2Rank/gibbs": ("Sim2RankDegradationTransform", s2r("gibbs"), "input", (c, nx, ny, 1), "c"),
         "Sim2Rank/rigid_motion": ("Sim2RankDegradationTransform", s2r("rigid_motion"), "input",
@@ -64,7 +64,7 @@ def cases(c, nx, ny):
                (c, nx, ny, 8), "f"),
         "HardwareUnwarp": ("HardwareUnwarp", P.HardwareUnwarp(_unwarp_artifact()), "input",
                            (c, nx, ny, 8), "f"),
-        "ULF": ("SimulateULFFromQMaps", P.SimulateULFFromQMaps(run_seed=7), ULF, (c, nx, ny, 1), "f"),
+        "ULF": ("SimulateULFFromQMaps", P.SimulateULFFromQMaps(3.0, run_seed=7), ULF, (c, nx, ny, 1), "f"),
         "NufftRecon/iterative": ("NufftAdjointRecon", _nufft(nx, ny), "kspace",
                                  (2 * c, nx // 2, 2 * ny, 1), "f"),
     }  # fmt: skip
@@ -77,14 +77,22 @@ ULF = {"pd": lambda v: v, "t1": lambda v: 300.0 + 1000.0 * v, "t2": lambda v: 40
 def _nufft(nx, ny):
     from spectramr.data.plane.transform import NativeStage, Transform
 
-    class Recon(NativeStage, Transform):
+    opts = {"kspace_key": "kspace", "keys": ["input"], "density_compensation": "iterative",
+            "dcf_iterations": 3, "grid_factor": 2, "kernel_width": 6, "kbwidth": 2.34,
+            "precision_mode": "single", "im_size": [nx, ny], "trajectory": "golden_angle",
+            "trajectory_scale": 1.0}  # fmt: skip
+
+    class Shell(NativeStage, Transform):
         _plane_stage = "NufftAdjointRecon"
 
+    class Recon:  # a built row reads its options as the call's overrides
         def _plane_options(self):
-            return {"kspace_key": "kspace", "keys": ["input"], "density_compensation": "iterative",
-                    "dcf_iterations": 3, "grid_factor": 2, "kernel_width": 6, "kbwidth": 2.34,
-                    "precision_mode": "single", "im_size": [nx, ny], "trajectory": "golden_angle",
-                    "trajectory_scale": 1.0}  # fmt: skip
+            return dict(opts)
+
+        def __call__(self, subject):
+            import spectramr_io as nat
+
+            return nat.plane_stage_apply(Shell(), subject, overrides=dict(opts))
 
     return Recon()
 
@@ -122,8 +130,8 @@ def main() -> None:
     args = p.parse_args()
     if load_native() is None:
         raise SystemExit(1)
-    import spectramr_io as nat
     import spectramr.data.plane as T
+    import spectramr_io as nat
     from spectramr_io import gpu, gpu_stage
 
     device = resolve_device(args.device)
@@ -157,7 +165,7 @@ def main() -> None:
                 print(f"  {name} B={b} enqueue {1e3 * _enqueue(fn, args.reps):.3f} ms")
                 if b != 1:
                     continue
-                # The pool is sized once per process: one process per thread count (bench.sbatch).
+                # One thread count per process (RAYON_NUM_THREADS, scripts/bench_body.sh).
                 for t in [nat.num_threads()]:
 
                     def hf(st=st, v=v, maps=maps):
