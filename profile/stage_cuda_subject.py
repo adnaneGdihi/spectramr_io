@@ -18,6 +18,8 @@ from _harness import Recorder, bench, load_native, resolve_device
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 ROOT = 13
+# Entries a case hands the host as label maps (as the contract test's LABELS).
+LABELS = {"SmartGeometricStandardization": {"mri"}}
 STAGES = [
     "RepetitionAverage", "RepetitionLayout", "RepetitionRegister", "RepetitionTarget",
     "BundleMultiEcho", "B0FromEcho", "ConcatRole", "ContrastViews", "FederatedPair",
@@ -105,7 +107,9 @@ def main() -> None:
         shape = tuple(item[image].shape)
 
         def subject(k, stamp):
-            fields = {key: v.clone() if key in arrays else T.ScalarImage(tensor=v.clone())
+            label = LABELS.get(name, ())
+            fields = {key: v.clone() if key in arrays
+                      else (T.LabelMap if key in label else T.ScalarImage)(tensor=v.clone())
                       for key, v in item.items()}  # fmt: skip
             return T.Subject(**fields, **{**stamp, "file_id": f"f{k}"})
 
@@ -141,7 +145,9 @@ def main() -> None:
                     break
         try:
             h, g = host(), dev()
-            key = image if image in h and image in g else sorted(k for k in g if k in h and k != "file_id")[0]
+            data = {k: v["data"] if isinstance(v, dict) else v for k, v in g.items()}
+            shared = [k for k, v in data.items() if k in h and torch.is_tensor(v)]
+            key = image if image in shared else sorted(shared)[0]
             want = h[key]
             want = want.data if hasattr(want, "data") else want
             got = g[key]
