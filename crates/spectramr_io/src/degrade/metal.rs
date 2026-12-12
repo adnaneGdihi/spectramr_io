@@ -252,5 +252,5 @@ fn metal_artifact(o: &MetalArtifact, ctx: &Ctx, x: Data, out: DataMut) -> Result
         }
         _ => unreachable!("dtypes checked by apply"),
     }?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }

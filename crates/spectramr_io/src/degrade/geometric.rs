@@ -124,5 +124,5 @@ pub(super) fn b0_geometric(
         true,
         ctx.threads,
     )?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }

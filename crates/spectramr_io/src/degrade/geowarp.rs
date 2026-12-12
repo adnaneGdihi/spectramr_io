@@ -124,7 +124,7 @@ fn sample_each(ctx: &Ctx, x: &[C32], out: &mut [C32], grid: &[f32]) -> Result<Ap
             ctx.threads,
         )?;
     }
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// The order-2 and order-3 monomials `x^p y^q` of `_build_2d_polynomial_basis(max_order=3)`, in

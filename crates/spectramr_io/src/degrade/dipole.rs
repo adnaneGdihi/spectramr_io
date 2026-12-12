@@ -145,5 +145,5 @@ fn susceptibility(o: &Susceptibility, ctx: &Ctx, buf: &mut [C32]) -> Result<Appl
         }
         Ok(())
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }

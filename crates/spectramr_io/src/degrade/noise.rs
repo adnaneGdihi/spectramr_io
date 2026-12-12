@@ -204,7 +204,7 @@ fn rician(o: &Rician, ctx: &Ctx, mag: &mut [f32]) -> Result<Applied> {
         }
         Ok(())
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// `_noise_sigma` per sample: `max(0.3 θ std(|x|), 0.05 θ)` with Python's `max` (a NaN std

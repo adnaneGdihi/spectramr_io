@@ -124,6 +124,11 @@ impl Lru {
     pub fn len(&self) -> usize {
         self.try_state().map_or(0, |q| q.len())
     }
+
+    /// Whether no entry is held.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 }
 
 fn lookup<T: Any + Send + Sync>(q: &mut VecDeque<Entry>, key: &str) -> Option<Arc<T>> {

@@ -122,5 +122,5 @@ pub(super) fn b0(o: &B0, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     }
     scale(buf, ctx.shape, Mul::Complex(&ph), Per::Point, ctx.threads)?;
     scale(buf, ctx.shape, Mul::Real(&drop), Per::Point, ctx.threads)?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
