@@ -12,8 +12,6 @@ use pyo3::types::PyDict;
 pub(super) struct Buf {
     pub ptr: u64,
     pub bytes: usize,
-    /// The dtype name (`"float32"`), or `""` for a typestr outside [`TYPES`].
-    pub dtype: &'static str,
 }
 
 fn itemsize(typestr: &str) -> PyResult<usize> {
@@ -102,19 +100,7 @@ pub(super) fn buf(
         }
     }
     let bytes = shape.iter().product::<usize>() * size;
-    // bfloat16 has no array-interface typestr of its own (torch exports `<V2`): the tensor's
-    // own dtype names it.
-    let named: Option<String> = t
-        .getattr("dtype")
-        .ok()
-        .map(|d| d.to_string().trim_start_matches("torch.").to_owned());
-    let dtype = TYPES
-        .iter()
-        .find(|(_, t)| *t == typestr)
-        .map(|(n, _)| *n)
-        .or_else(|| named.filter(|n| n == "bfloat16").map(|_| "bfloat16"))
-        .unwrap_or("");
-    Ok(Buf { ptr, bytes, dtype })
+    Ok(Buf { ptr, bytes })
 }
 
 /// `b` holds at least `need` bytes.

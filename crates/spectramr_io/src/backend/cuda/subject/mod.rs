@@ -10,10 +10,12 @@
 
 mod acquired;
 mod alias;
+mod b1;
 mod check;
 pub use check::Extents;
 mod coil;
 mod crop_pad;
+pub(crate) mod foreground;
 mod kept;
 mod kspace_norm;
 mod launch;
@@ -21,6 +23,7 @@ mod layout;
 mod noise_gate;
 #[cfg(feature = "parity")]
 mod piece;
+mod pmask;
 #[cfg(feature = "parity")]
 mod probe;
 mod rep;
@@ -30,6 +33,7 @@ mod resample_ref;
 mod scale;
 pub(crate) mod sim;
 mod sim2rank;
+mod single_call;
 mod truncation;
 mod twin;
 mod undersample;
@@ -37,9 +41,9 @@ mod undersample;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::backend::cuda::status;
 use crate::backend::cuda::transforms as single;
-use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
 use crate::transforms::device::{self, Call, Plan};
+use single_call::{checked_bytes, checked_run, single_call, single_plan};
 
 pub(crate) static MODULE: Module = Module {
     name: "subject.cu",
@@ -64,7 +68,10 @@ pub(crate) static MODULE: Module = Module {
         include_str!("undersample.cu"),
         include_str!("../runtime/select.cu"),
         include_str!("kspace_norm.cu"),
-        include_str!("probe.cu")
+        include_str!("probe.cu"),
+        include_str!("../runtime/acos.cu"),
+        include_str!("b1.cu"),
+        include_str!("pmask.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -213,6 +220,13 @@ pub(crate) static MODULE: Module = Module {
         "cp_x1_f8",
         "cp_x2_f8",
         "cp_xf_f8",
+        "b1_f4",
+        "b1_f8",
+        "pm_apply_f4",
+        "pm_apply_f8",
+        "pm_label",
+        "pm_split_c8",
+        "pm_split_c16",
     ],
 };
 
@@ -286,6 +300,16 @@ const OPS: &[(&str, Bytes, Run)] = &[
     ("Resample", resample::bytes, resample::run),
     ("Resize", resample::bytes, resample::run),
     (
+        "ForegroundMaskExtractor",
+        foreground::bytes,
+        foreground::run,
+    ),
+    ("Affine", checked_bytes, checked_run),
+    ("RandomAffine", checked_bytes, checked_run),
+    ("RescaleIntensity", checked_bytes, checked_run),
+    ("DoubleAngleB1", b1::bytes, b1::run),
+    ("PhysicsInformedMasking", pmask::bytes, pmask::run),
+    (
         "RetrospectiveImageUndersampling",
         undersample::bytes,
         undersample::run,
@@ -296,23 +320,6 @@ const OPS: &[(&str, Bytes, Run)] = &[
         kspace_norm::run,
     ),
 ];
-
-/// A single-output transform that checks its data: the transform's own workspace, and its
-/// launch with the status vector.
-fn checked_bytes(_: &Plan, call: &Call, _: &SizeCtx) -> Result<usize> {
-    single::plain_bytes(&single_call(call)?.call())
-}
-
-fn checked_run(dev: &Dev, _: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
-    let c = single_call(call)?;
-    single::apply_status(
-        &c.call(),
-        (dev.ordinal, dev.l.stream()),
-        (bufs.inputs[0], bufs.outputs[0]),
-        bufs.workspace,
-        (bufs.status, (0, 0, 0)), // `launch` folds this call's status
-    )
-}
 
 /// Every stage name the CUDA backend runs: the multi-output stages, then the single-output
 /// stage transforms.
@@ -344,11 +351,11 @@ pub use piece::{apply_piece, plan_piece};
 #[cfg(feature = "parity")]
 pub use probe::{PROBES, probe};
 
-/// Run `call` on `ordinal`'s `stream` into the caller's buffers.
-pub fn apply(call: &Call, at: (i32, u64), bufs: &Buffers) -> Result<()> {
-    let (p, need) = plan(call, at.0)?;
+/// Run `call` on `ordinal`'s `stream` into the caller's buffers, with the plan and workspace
+/// bytes [`plan`] gave for it (planned once per call).
+pub fn apply(call: &Call, at: (i32, u64), bufs: &Buffers, planned: (&Plan, usize)) -> Result<()> {
     let body = lookup(call.name).ok().map(|o| o.2);
-    launch::launch(call, at, bufs, (&p, need), body)
+    launch::launch(call, at, bufs, planned, body)
 }
 
 fn lookup(name: &str) -> Result<(&'static str, Bytes, Run)> {
@@ -364,49 +371,6 @@ fn unsupported(name: &str) -> Error {
          to the host)",
         names()
     ))
-}
-
-fn single_plan(call: &Call) -> Result<Plan> {
-    if !single::names().contains(&call.name) {
-        return Err(unsupported(call.name));
-    }
-    let p = device::single(call)?;
-    let x = device::input(call, call.image)?;
-    if x.dtype != DType::F32 {
-        return Err(Error::Unsupported(format!(
-            "{} on the device takes a float32 image, got {}",
-            call.name,
-            x.dtype.name()
-        )));
-    }
-    Ok(p)
-}
-
-/// The single-output call on the 5-D view of `image`.
-struct SingleCall<'a> {
-    src: &'a Call<'a>,
-    shape: [usize; 5],
-}
-
-impl SingleCall<'_> {
-    fn call(&self) -> single::Call<'_> {
-        single::Call {
-            name: self.src.name,
-            shape: self.shape,
-            items: self.src.items,
-            seeds: self.src.seeds,
-            image: self.src.image,
-        }
-    }
-}
-
-fn single_call<'a>(call: &'a Call<'a>) -> Result<SingleCall<'a>> {
-    single_plan(call)?;
-    let x = device::input(call, call.image)?;
-    Ok(SingleCall {
-        src: call,
-        shape: device::image5(call.name, call.image, x)?,
-    })
 }
 
 /// The launch context of one multi-output call.

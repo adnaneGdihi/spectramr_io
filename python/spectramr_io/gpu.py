@@ -168,7 +168,7 @@ def degrade(
         chain=chain, inputs=inp,
     )
     ws = torch.empty(nbytes, dtype=torch.uint8, device=xb.device)
-    stream = torch.cuda.current_stream(xb.device).cuda_stream
+    stream = torch._C._cuda_getCurrentRawStream(xb.device.index)
     status, rec = None, None
     if _native.gpu_degrade_reasons(source, axis):
         from spectramr_io import gpu_status
@@ -267,7 +267,7 @@ def transform(
     keys = None if seeds is None else [int(s) for s in seeds]
     nbytes = _native.gpu_transform_workspace(name, shape, per, dev, image=image, seeds=keys)
     ws = torch.empty(max(nbytes, 1), dtype=torch.uint8, device=x.device)
-    stream = torch.cuda.current_stream(x.device).cuda_stream
+    stream = torch._C._cuda_getCurrentRawStream(x.device.index)  # current_stream() costs ~15 us
     cells, record = None, None
     if _native.gpu_stage_reasons(name):  # int32 (B,) codes, then two float64 aux per item
         b = shape[0]

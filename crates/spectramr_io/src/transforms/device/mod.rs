@@ -13,21 +13,27 @@
 //! back with the same shape and dtype.
 
 pub mod acquired;
+pub mod affine_check;
 pub mod centred_fit;
 pub mod coil_keep;
 pub mod crop_pad;
 pub mod digital_twin;
+pub mod double_angle;
 pub mod fixed_scale;
+pub mod foreground;
 pub mod kept;
 pub mod kspace_input;
 pub mod kspace_norm;
 mod kspace_norm_job;
 pub mod layout;
+pub mod masked;
 pub mod noise_gate;
+pub mod physics_mask;
 pub mod plan_cache;
 pub mod rep;
 pub mod resample;
 pub mod resample_ref;
+pub mod rescale_mask;
 pub mod resize;
 pub mod sim2rank;
 pub mod space;
@@ -164,6 +170,12 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("_ResampleToReferenceTransform", resample_ref),
     row!("Resample", resample),
     row!("Resize", resize),
+    row!("ForegroundMaskExtractor", foreground),
+    row!("Affine", affine_check),
+    row!("RandomAffine", affine_check),
+    row!("RescaleIntensity", rescale_mask),
+    row!("DoubleAngleB1", double_angle),
+    row!("PhysicsInformedMasking", physics_mask),
     row!("RetrospectiveImageUndersampling", undersample),
     row!("KSpaceNormalizationTransform", kspace_norm),
 ];

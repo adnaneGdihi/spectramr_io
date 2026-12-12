@@ -16,7 +16,7 @@ use super::super::kernels::conv::{ExtendMode, correlate1d_threads};
 use super::{C32, Ctx, DataMut};
 
 /// The owner's weights: float64 Gaussian, normalised, rounded to float32.
-pub(crate) fn weights(sigma: f64) -> (usize, Vec<f64>) {
+pub(crate) fn weights_f32_plain_sum(sigma: f64) -> (usize, Vec<f64>) {
     let r = ((3.0 * sigma).ceil() as i64).max(1);
     let phi: Vec<f64> = (-r..=r)
         .map(|x| (-((x * x) as f64) / (2.0 * sigma * sigma)).exp())
@@ -39,7 +39,7 @@ super::op::numbers!(Core CoreGaussianBlur = "gaussian_blur" by core_gaussian_blu
 /// The radius and weights of a call, refusing a radius not below H or W (torch's `reflect`).
 pub(crate) fn blur_setup(ctx: &Ctx) -> Result<(usize, Vec<f64>)> {
     let [_, _, h, wd] = ctx.shape;
-    let (r, w) = weights(4.0 * ctx.theta + 1e-3);
+    let (r, w) = weights_f32_plain_sum(4.0 * ctx.theta + 1e-3);
     if r >= h || r >= wd {
         return Err(Error::Value(format!(
             "gaussian_blur: padding size should be less than the corresponding input dimension, \

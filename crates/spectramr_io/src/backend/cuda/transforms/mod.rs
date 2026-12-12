@@ -14,6 +14,7 @@
 mod affine;
 mod blur;
 mod common;
+mod compact;
 mod elastic;
 mod gauss;
 mod geom;
@@ -21,11 +22,13 @@ mod intensity;
 pub(crate) mod lanec;
 mod lesion;
 mod ops;
+mod otsu;
 mod pad;
 mod reduce;
 mod resample;
 pub(crate) use resample::{bs_prefilter, pass as rs_pass};
 mod rescale;
+mod rescale_masked;
 mod temporal;
 
 use crate::backend::cuda::runtime::plan;
@@ -195,15 +198,16 @@ pub fn workspace(call: &Call, ordinal: i32) -> Result<Layout> {
 
 /// Run `call` on the device batch `x` into `out` on `ordinal`'s `stream`.
 pub fn apply(call: &Call, stream: (i32, u64), x: u64, out: u64, ws: (u64, usize)) -> Result<()> {
-    apply_status(call, stream, (x, out), ws, (0, (0, 0, 0)))
+    apply_status(call, stream, (x, 0, out), ws, (0, (0, 0, 0)))
 }
 
 /// [`apply`] with an `int32 (B,)` status vector for a stage that checks its data (0: none; such
 /// a stage then refuses), folded into the device record `record` (null: the caller folds).
+/// `mask` is the batch's `<image>.mask` (bool / uint8 of `x`'s shape) for a masked mode, else 0.
 pub fn apply_status(
     call: &Call,
     (ordinal, stream): (i32, u64),
-    (x, out): (u64, u64),
+    (x, mask, out): (u64, u64, u64),
     ws: (u64, usize),
     (status, record): (u64, status::Record),
 ) -> Result<()> {
@@ -221,6 +225,7 @@ pub fn apply_status(
         ws: ws.0,
         lay,
         status,
+        mask,
     };
     run(&dev, call, (x, out))?;
     let b = call.shape[0];
@@ -271,6 +276,8 @@ pub(super) struct Dev {
     pub lay: Layout,
     /// The call's status vector (0 when the caller passed none).
     pub status: u64,
+    /// The batch's `<image>.mask` (0 when the call has none).
+    pub mask: u64,
 }
 
 impl Dev {

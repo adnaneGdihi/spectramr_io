@@ -64,6 +64,8 @@ mod shift_store;
 #[cfg(feature = "cuda")]
 mod subject_cuda;
 #[cfg(feature = "cuda")]
+mod subject_run;
+#[cfg(feature = "cuda")]
 mod transform_cuda;
 mod twix;
 mod volumes;

@@ -9,13 +9,10 @@ const MISSING: &[(&str, &str)] = &[
     ("stage:RefuseSpatialAugmentationOfPaddedSlice", PENDING),
     ("stage:CoilWhitening", PENDING),
     ("stage:CoilCombineTransform", PENDING),
-    ("stage:DoubleAngleB1", PENDING),
     ("stage:ESPIRiTSensitivityTransform", PENDING),
-    ("stage:PhysicsInformedMasking", PENDING),
     ("stage:PhysicsSynchronization", PENDING),
     ("stage:ScoutAcquisitionTransform", PENDING),
     ("stage:SVDCoilCompressionOnInput", PENDING),
-    ("stage:ForegroundMaskExtractor", PENDING),
     ("stage:SyntheticMarkerTransform", PENDING),
     ("stage:GraphEncodingTransform", PENDING),
     ("stage:JointKSpaceImageRotation", PENDING),
@@ -44,24 +41,12 @@ const MISSING: &[(&str, &str)] = &[
 ];
 
 /// The most rows [`MISSING`] may hold; lower it as ports land, never raise it to hide one.
-const CEILING: usize = 37;
+const CEILING: usize = 34;
 
 /// Modes of a stage whose CUDA path exists or is planned but which that path cannot run yet:
 /// `stage:<kind>[<mode>]`, with the reason. The same ratchet: rows only leave.
 const MISSING_MODES: &[(&str, &str)] = &[
-    (
-        "stage:Affine[otsu]",
-        "the Otsu border default needs a device Otsu threshold (the plain border mean runs)",
-    ),
-    (
-        "stage:ZNormalization[masking_method]",
-        "masked statistics need a device masked reduction",
-    ),
-    (
-        "stage:RescaleIntensity[masking_method]",
-        "masked percentiles need a device masked quantile",
-    ),
 ];
 
 /// The most rows [`MISSING_MODES`] may hold.
-const MODES_CEILING: usize = 3;
+const MODES_CEILING: usize = 0;

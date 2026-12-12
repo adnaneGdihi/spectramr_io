@@ -7,12 +7,14 @@
 //! sync; the call's status word takes over once the dispatch carries one.
 
 use super::common::{Opts, aligned, build_opts, built, same, u};
+use super::compact;
 use super::reduce::{self, Scratch};
 use super::{Call, Dev};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
 use crate::rng::Stream;
+use crate::transforms::device::masked;
 use crate::transforms::project::intensity_aug::{Brightness, Contrast};
 use crate::transforms::stage::gamma_bias::Gamma;
 use crate::transforms::stage::intensity::{Noise, ZNormalization};
@@ -44,7 +46,17 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
         "RandomBrightness" | "RandomContrast" => {
             aligned(4 * b) + aligned(8 * b) + reduce::sum_bytes(b, per)
         }
-        "ZNormalization" => 3 * aligned(8 * b) + aligned(24 * b) + 2 * reduce::sum_bytes(b, per),
+        "ZNormalization" => {
+            let masked = masked::flags(call.name, call.items)?.contains(&true);
+            3 * aligned(8 * b)
+                + aligned(24 * b)
+                + 2 * reduce::sum_bytes(b, per)
+                + if masked {
+                    compact::masked_bytes(b, per)
+                } else {
+                    0
+                }
+        }
         _ => 0,
     })
 }
@@ -198,20 +210,34 @@ pub(super) fn scale(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> 
 pub(super) fn zscore_table(
     dev: &Dev,
     sc: &mut Scratch,
+    seg: (u64, usize, usize),
+    eps: f64,
+    status: u64,
+) -> Result<u64> {
+    zscore_table_n(dev, sc, seg, 0, eps, status)
+}
+
+/// [`zscore_table`] over the first `count[s]` values of each segment (`count` 0: all).
+pub(super) fn zscore_table_n(
+    dev: &Dev,
+    sc: &mut Scratch,
     (x, per, nseg): (u64, usize, usize),
+    count: u64,
     eps: f64,
     status: u64,
 ) -> Result<u64> {
     let (sum, center, ss) = (sc.take(8 * nseg)?, sc.take(8 * nseg)?, sc.take(8 * nseg)?);
     let sv = sc.take(24 * nseg)?;
-    reduce::sum(dev, sc, (x, per, nseg), None, sum)?;
-    let mut a = [Arg::P(sum), Arg::L(per as u64), u(nseg), Arg::P(center)];
+    reduce::sum_n(dev, sc, (x, per, nseg), count, None, sum)?;
+    let n = Arg::L(per as u64);
+    let mut a = [Arg::P(sum), n, Arg::P(count), u(nseg), Arg::P(center)];
     dev.runc("in_center", nseg, &mut a)?;
-    reduce::sum(dev, sc, (x, per, nseg), Some(center), ss)?;
+    reduce::sum_n(dev, sc, (x, per, nseg), count, Some(center), ss)?;
     let mut a = [
         Arg::P(center),
         Arg::P(ss),
-        Arg::L(per as u64),
+        n,
+        Arg::P(count),
         u(nseg),
         Arg::D(eps),
         Arg::P(status),
@@ -234,27 +260,38 @@ pub(super) fn seg_grid(n: usize, per: usize) -> Result<(u32, u32)> {
 
 pub(super) fn steps(dev: &Dev, (src, x, out): (u64, u64, u64), sv: u64, per: usize) -> Result<()> {
     let n = dev.elems();
+    // float4 lanes when every segment start and the three buffers are 16-byte aligned.
+    let vec = per.is_multiple_of(4) && [src, x, out].iter().all(|p| p.is_multiple_of(16));
+    let nseg = n / per.max(1);
+    let grid = u32::try_from(per.div_ceil(4 * super::BLOCK as usize))
+        .ok()
+        .filter(|_| nseg < 65536)
+        .map(|b| (b, nseg as u32))
+        .ok_or_else(|| Error::Unsupported(format!("{nseg} segments of {per} exceed one launch")))?;
     let mut a = [
         Arg::P(src),
         Arg::P(x),
         Arg::P(out),
         Arg::P(sv),
         Arg::L(per as u64),
-        Arg::L(n as u64),
+        Arg::U(vec.into()),
     ];
-    dev.c
-        .run("in_steps", seg_grid(n, per)?, super::BLOCK, &mut a)
+    dev.c.run("in_steps", grid, super::BLOCK, &mut a)
 }
 
-/// `ZNormalization` of each whole item (masks are refused: the device selects no subset).
+/// `ZNormalization` of each item, its statistics over the mask's voxels for a masked item.
 pub(super) fn znorm(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
     let (b, _, per, _) = dims(call);
-    for k in 0..b {
-        if built::<ZNormalization>(call, k)?.masks.is_some() {
-            return Err(Error::Unsupported(
-                "masked ZNormalization has no device body; the device normalises whole items"
-                    .into(),
-            ));
+    let flags = masked::flags(call.name, call.items)?;
+    for (k, o) in call.items.iter().enumerate() {
+        if build_opts::<ZNormalization>(masked::unmasked(o))?
+            .masks
+            .is_some()
+        {
+            return Err(Error::Unsupported(format!(
+                "item {k}: ZNormalization's host masks are not device input; the device reads \
+                 the batch entry <image>.mask"
+            )));
         }
     }
     if dev.status == 0 {
@@ -265,6 +302,11 @@ pub(super) fn znorm(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> 
         ));
     }
     let mut sc = scratch(dev);
-    let sv = zscore_table(dev, &mut sc, (x, per, b), f64::NAN, dev.status)?;
+    let (src, count) = if flags.contains(&true) {
+        compact::masked(dev, &mut sc, (x, per, b), &flags)?
+    } else {
+        (x, 0)
+    };
+    let sv = zscore_table_n(dev, &mut sc, (src, per, b), count, f64::NAN, dev.status)?;
     steps(dev, (x, x, out), sv, per)
 }

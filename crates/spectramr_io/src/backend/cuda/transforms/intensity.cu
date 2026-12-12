@@ -115,17 +115,21 @@ extern "C" __global__ void in_scale(const float* x, float* out, const float* f,
 }
 
 // center[s] = sum[s] / n in float64 (reduce.rs std's unrounded centre).
-extern "C" __global__ void in_center(const double* sum, u64 n, u32 nseg, double* center) {
+// `count` (per segment, or null for `n`): a masked item's selected values.
+extern "C" __global__ void in_center(const double* sum, u64 n, const u32* count, u32 nseg,
+                                     double* center) {
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
-    if (s < nseg) center[s] = __ddiv_rn(sum[s], (double)n);
+    if (s < nseg) center[s] = __ddiv_rn(sum[s], (double)(count ? (u64)count[s] : n));
 }
 
 // The step table of a z-score: mean (rounded once), std (unbiased, rounded once) plus eps in
 // float32 when eps is finite; std == 0 without eps copies the input (skip). sv: 6 per segment.
-extern "C" __global__ void in_prep_z(const double* center, const double* ss, u64 n, u32 nseg,
-                                     double eps, int* status, float* sv) {
+extern "C" __global__ void in_prep_z(const double* center, const double* ss, u64 n0,
+                                     const u32* count, u32 nseg, double eps, int* status,
+                                     float* sv) {
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= nseg) return;
+    u64 n = count ? (u64)count[s] : n0;
     float sd = n > 1 ? (float)__dsqrt_rn(__ddiv_rn(ss[s], (double)(n - 1))) : RT_NAN_F;
     bool skip = false;
     if (isfinite(eps)) sd = __fadd_rn(sd, (float)eps);
@@ -149,24 +153,33 @@ extern "C" __global__ void in_prep_mm(const float* mm, u32 nseg, float mul, floa
 }
 
 // out = steps(src) per segment from sv (sub, div, mul, add, mask bits 1/2/4/8, skip); a skipped
-// segment copies x instead.
-// grid (blocks over per, segments): the segment from blockIdx.y, no 64-bit division per element.
-extern "C" __global__ void in_steps(const float* src, const float* x, float* out, const float* sv,
-                                    u64 per, u64 total) {
-    u64 j = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    if (j >= per) return;
-    u64 i = (u64)blockIdx.y * per + j;
-    (void)total;
-    const float* v = sv + 6 * blockIdx.y;
-    // 2: a segment the host raises on (ZNormalization of a constant item) is written NaN.
-    if (v[5] != 0.0f) { out[i] = x[i]; return; }
-    unsigned m = (unsigned)v[4];
-    float y = src[i];
+// segment copies x instead. grid (blocks over per / 4, segments): each thread owns 4
+// consecutive lanes, through float4 when the segment and the three buffers are 16-byte aligned.
+__device__ __forceinline__ float in_step(float y, const float* v, unsigned m) {
     if (m & 1) y = __fsub_rn(y, v[0]);
     if (m & 2) y = __fdiv_rn(y, v[1]);
     if (m & 4) y = __fmul_rn(y, v[2]);
     if (m & 8) y = __fadd_rn(y, v[3]);
-    out[i] = rt_canon(y);
+    return rt_canon(y);
+}
+extern "C" __global__ void in_steps(const float* src, const float* x, float* out, const float* sv,
+                                    u64 per, u32 vec) {
+    u64 j = 4 * ((u64)blockIdx.x * blockDim.x + threadIdx.x);
+    if (j >= per) return;
+    u64 i = (u64)blockIdx.y * per + j;
+    const float* v = sv + 6 * blockIdx.y;
+    bool skip = v[5] != 0.0f;  // ZNormalization of a constant item, an empty mask: copy x
+    const float* from = skip ? x : src;
+    unsigned m = skip ? 0u : (unsigned)v[4];
+    if (vec) {
+        float4 a = *(const float4*)(from + i);
+        if (!skip) a = make_float4(in_step(a.x, v, m), in_step(a.y, v, m), in_step(a.z, v, m),
+                                   in_step(a.w, v, m));
+        *(float4*)(out + i) = a;
+        return;
+    }
+    u64 e = j + 4 < per ? j + 4 : per;
+    for (u64 k = j; k < e; ++k, ++i) out[i] = skip ? x[i] : in_step(src[i], v, m);
 }
 
 // numpy's percentile cut-offs (quantile.rs lerp_numpy) from the two order-statistic pairs and
@@ -176,11 +189,15 @@ __device__ __forceinline__ double in_lerp_np(float a, float b, double t) {
     return t >= 0.5 ? __dsub_rn((double)b, __dmul_rn(d, __dsub_rn(1.0, t)))
                     : __dadd_rn((double)a, __dmul_rn(d, t));
 }
-extern "C" __global__ void in_cut(const float* s0, const float* s1, const float* mm, double t0,
-                                  double t1, u32 nseg, double* cut) {
+// A masked call passes its selected values' NaN flags `nanf` and per-segment weights `tv`
+// (2 per segment); otherwise NaN comes from the item's min `mm` and the weights are t0, t1.
+extern "C" __global__ void in_cut(const float* s0, const float* s1, const float* mm,
+                                  const u32* nanf, double t0, double t1, const double* tv,
+                                  u32 nseg, double* cut) {
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= nseg) return;
-    bool nan = isnan(mm[2 * s]);
+    bool nan = nanf ? nanf[s] != 0 : isnan(mm[2 * s]);
+    if (tv) { t0 = tv[s]; t1 = tv[nseg + s]; }
     double q = RT_NAN_D;
     cut[2 * s] = nan ? q : in_lerp_np(s0[2 * s], s0[2 * s + 1], t0);
     cut[2 * s + 1] = nan ? q : in_lerp_np(s1[2 * s], s1[2 * s + 1], t1);

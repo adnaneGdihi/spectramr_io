@@ -63,7 +63,19 @@ fn grid(n: usize) -> Result<u32> {
 pub(super) fn sum(
     dev: &Dev,
     sc: &mut Scratch,
+    seg: (u64, usize, usize),
+    center: Option<u64>,
+    out: u64,
+) -> Result<()> {
+    sum_n(dev, sc, seg, 0, center, out)
+}
+
+/// [`sum`] over the first `count[s]` values of each segment (`count` 0: all `per`).
+pub(super) fn sum_n(
+    dev: &Dev,
+    sc: &mut Scratch,
     (x, per, nseg): (u64, usize, usize),
+    count: u64,
     center: Option<u64>,
     out: u64,
 ) -> Result<()> {
@@ -73,6 +85,7 @@ pub(super) fn sum(
     let mut args = [
         Arg::P(x),
         Arg::L(per as u64),
+        Arg::P(count),
         u(nleaf),
         u(nseg),
         Arg::P(center.unwrap_or(0)),
@@ -169,14 +182,34 @@ fn fold(
     dev.c.run("rd_mm_fold", (nseg as u32, 1), BLOCK, &mut a)
 }
 
+/// The ranks of an order-statistics call: the same pair for every segment, or numpy's indexes
+/// of percentile `p` of each segment's first `count[s]` values (lerp weights into `t`).
+#[derive(Clone, Copy)]
+pub(super) enum Ranks {
+    Fixed(usize, usize),
+    Counted { count: u64, p: f64, t: u64 },
+}
+
 /// `stats[2 s], stats[2 s + 1]` = order statistics `ranks` (ascending, NaN keys last) of every
 /// `step`-th element of segment `s`, `m` of them; returns the per-segment u32 NaN flags.
 pub(super) fn order_stats(
     dev: &Dev,
     sc: &mut Scratch,
+    seg: (u64, usize, usize),
+    sm: (usize, usize),
+    (r0, r1): (usize, usize),
+    stats: u64,
+) -> Result<u64> {
+    order_stats_at(dev, sc, seg, sm, Ranks::Fixed(r0, r1), stats)
+}
+
+/// [`order_stats`] at [`Ranks`].
+pub(super) fn order_stats_at(
+    dev: &Dev,
+    sc: &mut Scratch,
     (x, per, nseg): (u64, usize, usize),
     (step, m): (usize, usize),
-    ranks: (usize, usize),
+    ranks: Ranks,
     stats: u64,
 ) -> Result<u64> {
     let m32 = u32::try_from(m)
@@ -192,12 +225,31 @@ pub(super) fn order_stats(
         Arg::L(step as u64),
         Arg::L(m as u64),
         u(nseg),
+        Arg::P(match ranks {
+            Ranks::Counted { count, .. } => count,
+            Ranks::Fixed(..) => 0,
+        }),
         Arg::P(keys),
         Arg::P(nan),
     ];
     dev.runc("rd_keys", m * nseg, &mut a)?;
-    let mut a = [Arg::P(state), Arg::P(hist), u(nseg), u(ranks.0), u(ranks.1)];
-    dev.runc("q_init", 512 * nseg, &mut a)?;
+    match ranks {
+        Ranks::Fixed(r0, r1) => {
+            let mut a = [Arg::P(state), Arg::P(hist), u(nseg), u(r0), u(r1)];
+            dev.runc("q_init", 512 * nseg, &mut a)?;
+        }
+        Ranks::Counted { count, p, t } => {
+            let mut a = [
+                Arg::P(state),
+                Arg::P(hist),
+                u(nseg),
+                Arg::P(count),
+                Arg::D(p),
+                Arg::P(t),
+            ];
+            dev.runc("rd_rank_init", 512 * nseg, &mut a)?;
+        }
+    }
     let blocks = m.div_ceil(BLOCK as usize * 8).clamp(1, 120) as u32;
     for shift in [24u32, 16, 8, 0] {
         let mut a = [

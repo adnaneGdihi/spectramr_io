@@ -10,7 +10,7 @@ use crate::backend::cuda::degrade::{BLOCK, Dev, WsCtx};
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
-use crate::degrade::blur::{blur_setup, weights};
+use crate::degrade::blur::{blur_setup, weights_f32_plain_sum};
 use crate::degrade::level::{bias_field_setup, contrast_slope, gamma_exponent};
 use crate::degrade::{Call, Ctx, Pool};
 
@@ -137,6 +137,6 @@ pub(super) fn gaussian_blur(
 
 pub(super) fn gaussian_blur_extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     let [b, c, h, w] = call.shape;
-    let r = weights(4.0 * call.theta + 1e-3).0;
+    let r = weights_f32_plain_sum(4.0 * call.theta + 1e-3).0;
     Ok((8 * (r + 1)).next_multiple_of(256) + 8 * b * c * h * w)
 }
