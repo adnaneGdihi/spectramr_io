@@ -7,6 +7,8 @@
 pub(super) mod combine;
 pub(super) mod compress;
 pub(super) mod espirit;
+#[cfg(feature = "ec-cusolver")]
+mod espirit_cs;
 pub(super) mod head;
 pub(super) mod head_pr;
 pub(super) mod noise_power;
@@ -37,6 +39,7 @@ macro_rules! coils_module {
                 include_str!("combine.cu"),
                 include_str!("espirit_inv.cu"),
                 include_str!("espirit.cu"),
+                include_str!("espirit_cs.cu"),
                 include_str!("head.cu"),
                 include_str!("phase_ref.cu"),
             ),
@@ -68,6 +71,8 @@ macro_rules! coils_module {
                 "cb_scatter",
                 "ec_leaf",
                 "ec_calib",
+                "ec_cs_load",
+                "ec_cs_proj",
                 "ec_rows",
                 "ec_pixel",
                 "ec_fraction",

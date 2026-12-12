@@ -61,6 +61,16 @@ fn gpu_init_cublas(path: std::path::PathBuf) -> PyResult<i32> {
     cublas::init(&path).map(|c| c.version).map_err(err)
 }
 
+/// Open cuSOLVER from this absolute path (torch's own copy); returns its version. The
+/// `ec-cusolver` measurement build's ESPIRiT calibration needs it.
+#[cfg(feature = "ec-cusolver")]
+#[pyfunction]
+fn gpu_init_cusolver(path: std::path::PathBuf) -> PyResult<i32> {
+    crate::backend::cuda::runtime::cusolver::init(&path)
+        .map(|c| c.version)
+        .map_err(err)
+}
+
 /// What the device stage opened and how it routes: library paths and versions, the cuBLAS pins,
 /// and the `rigid_motion` column-DFT route of `shape` when one is given.
 #[pyfunction]
@@ -225,6 +235,8 @@ fn gpu_stream_seed(source: &str, axis: &str, master_seed: i128) -> PyResult<u64>
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gpu_init, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_init_cublas, m)?)?;
+    #[cfg(feature = "ec-cusolver")]
+    m.add_function(wrap_pyfunction!(gpu_init_cusolver, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_provenance, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_set_pinned_allocator, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_degrade_ops, m)?)?;

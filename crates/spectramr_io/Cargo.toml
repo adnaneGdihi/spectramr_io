@@ -19,6 +19,8 @@ mkl = []
 # Off by default: a diagnostic build in which ESPIRiT's calibration kernel times its phases
 # (clock64) and prints them per call (backend/cuda/subject/coils/espirit.rs). Never shipped.
 ec-profile = ["cuda"]
+# The cuSOLVER ESPIRiT calibration (SPECTRAMR_EC_CUSOLVER), for measurement only (lanes/l9e/cusolver.md).
+ec-cusolver = ["cuda"]
 # The PyO3 binding layer (`src/py/`). `cargo test --no-default-features` builds and tests the
 # pure-Rust core (`src/core/`) alone, which proves it holds no Python types.
 default = ["python"]

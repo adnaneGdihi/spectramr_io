@@ -5,6 +5,8 @@
 
 pub mod common;
 pub mod cublas;
+#[cfg(feature = "ec-cusolver")]
+pub mod cusolver;
 mod extent;
 pub mod libs;
 pub mod params;

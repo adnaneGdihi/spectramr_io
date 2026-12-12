@@ -102,6 +102,27 @@ __device__ void ec_tridiag(const Eg& g, double* sh) {
     }
 }
 
+// The correlation r[ms] (span^2 C^2) of the projector gm, block-wide.
+__device__ void ec_corr(const double2* gm, double2* r, unsigned c, unsigned k, u64 ms) {
+    unsigned u = k * k * c, span = 2 * k - 1;
+    double scale = 1.0 / (double)(k * k);
+    u64 cc = (u64)c * c, total = (u64)span * span * cc;
+    double2* rm = r + ms * total;
+    for (u64 e = threadIdx.x; e < total; e += blockDim.x) {
+        unsigned dd = (unsigned)(e % c), ch = (unsigned)((e / c) % c);
+        u64 slot = e / cc;
+        int sy = (int)(slot / span), sx = (int)(slot % span);
+        double2 acc = cz();
+        for (unsigned a = 0; a < k * k; ++a) {
+            int by = sy - (int)(k - 1) + (int)(a / k), bx = sx - (int)(k - 1) + (int)(a % k);
+            if (by < 0 || by >= (int)k || bx < 0 || bx >= (int)k) continue;
+            unsigned bb = (unsigned)by * k + (unsigned)bx;
+            acc = cadd(acc, cs(gm[(u64)(a * c + ch) * u + bb * c + dd], scale));
+        }
+        rm[e] = acc;
+    }
+}
+
 // One block per mat: top_subspace of the Gram g (n = u), the projector written over g, and the
 // correlation r (span^2 C^2). Scratch per mat: 3 n^2 complex, n^2 + (10 + 6 EC_LU_CHUNK) n doubles.
 extern "C" __global__ void __launch_bounds__(EC_CALIB_THREADS) ec_calib(double2* g, double2* r, double2* scratch, double* rs,
@@ -110,7 +131,7 @@ extern "C" __global__ void __launch_bounds__(EC_CALIB_THREADS) ec_calib(double2*
     __shared__ double sh[8];
     EC_START(ec_prof);
     __shared__ int flag[2];
-    unsigned u = k * k * c, span = 2 * k - 1;
+    unsigned u = k * k * c;
     u64 ms = blockIdx.x, nn = (u64)u * u;
     int n = (int)u, tid = threadIdx.x, nt = blockDim.x;
     double2 *gm = g + ms * nn, *s = scratch + ms * (3 * nn + 2 * u);
@@ -215,22 +236,7 @@ extern "C" __global__ void __launch_bounds__(EC_CALIB_THREADS) ec_calib(double2*
         gm[e] = acc;
     }
     __syncthreads();
-    double scale = 1.0 / (double)(k * k);
-    u64 cc = (u64)c * c, total = (u64)span * span * cc;
-    double2* rm = r + ms * total;
-    for (u64 e = tid; e < total; e += nt) {
-        unsigned dd = (unsigned)(e % c), ch = (unsigned)((e / c) % c);
-        u64 slot = e / cc;
-        int sy = (int)(slot / span), sx = (int)(slot % span);
-        double2 acc = cz();
-        for (unsigned a = 0; a < k * k; ++a) {
-            int by = sy - (int)(k - 1) + (int)(a / k), bx = sx - (int)(k - 1) + (int)(a % k);
-            if (by < 0 || by >= (int)k || bx < 0 || bx >= (int)k) continue;
-            unsigned bb = (unsigned)by * k + (unsigned)bx;
-            acc = cadd(acc, cs(gm[(u64)(a * c + ch) * u + bb * c + dd], scale));
-        }
-        rm[e] = acc;
-    }
+    ec_corr(gm, r, c, k, ms);
 #ifdef EC_PROFILE
     __syncthreads();
     EC_MARK(5);

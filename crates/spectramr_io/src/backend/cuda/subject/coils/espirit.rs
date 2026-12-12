@@ -85,7 +85,13 @@ pub(in super::super) fn bytes(p: &Plan, call: &Call, _: &SizeCtx) -> Result<usiz
     if p.reads.is_empty() {
         return Ok(0);
     }
-    Ok(sizes(&dims(p, call)?, p.tables.len()).iter().sum())
+    let g = dims(p, call)?;
+    let n: usize = sizes(&g, p.tables.len()).iter().sum();
+    #[cfg(feature = "ec-cusolver")]
+    if super::espirit_cs::variant()?.is_some() {
+        return Ok(n + super::espirit_cs::extra_bytes(g.mats, g.u));
+    }
+    Ok(n)
 }
 
 pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
@@ -103,6 +109,8 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
         off += s;
     }
     let [leaves, gram, zs, rs, r, rows, table, keep, pz, pr] = at;
+    #[cfg(feature = "ec-cusolver")]
+    let extra = dev.at(off);
     co.l.upload(table, &p.tables)?;
     let (kind, wide) = (p.params[5] as u32, p.params[11] == 1.0);
     let (r0, c0) = (p.params[6] as u32, p.params[8] as u32);
@@ -154,7 +162,30 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
         #[cfg(feature = "ec-profile")]
         Arg::P(prof),
     ];
+    #[cfg(feature = "ec-cusolver")]
+    let cs = super::espirit_cs::variant()?;
+    #[cfg(feature = "ec-cusolver")]
+    if let Some(kind) = cs {
+        let cb = super::espirit_cs::Calib {
+            kind,
+            mats: g.mats,
+            c: g.c,
+            k: g.k,
+            d: g.d,
+            rel,
+        };
+        let ptrs = [gram, r, zs, rs, bufs.status, keep, extra];
+        super::espirit_cs::calib(&co, dev.ordinal, &cb, ptrs)?;
+    } else {
+        co.l.run("ec_calib", (g.mats as u32, 1), CALIB_THREADS, &mut a)?;
+    }
+    #[cfg(not(feature = "ec-cusolver"))]
     co.l.run("ec_calib", (g.mats as u32, 1), CALIB_THREADS, &mut a)?;
+    #[cfg(feature = "ec-cusolver")]
+    {
+        let stride = g.u * g.u + (10 + 6 * LU_CHUNK) * g.u;
+        super::espirit_cs::dump(&co, cs, g.mats, g.c, g.u, rs, keep, stride)?;
+    }
     #[cfg(feature = "ec-profile")]
     report(&co, prof, g.mats, g.c)?;
     let s2 = g.span * g.c * g.c;

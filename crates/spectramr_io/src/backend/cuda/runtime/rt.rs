@@ -301,9 +301,9 @@ impl Launch {
             .map_err(|e| rt("cuMemcpyDtoDAsync", e))
     }
 
-    /// The `ec-profile` diagnostic build only: wait for the stream, then copy `dst.len()` values
-    /// from `src` to the host. A host sync, so never on a production path.
-    #[cfg(feature = "ec-profile")]
+    /// The `ec-profile` and `ec-cusolver` diagnostic builds only: wait for the stream, then copy
+    /// `dst.len()` values from `src` to the host. A host sync, so never on a production path.
+    #[cfg(any(feature = "ec-profile", feature = "ec-cusolver"))]
     pub fn download<T: Copy>(&self, src: u64, dst: &mut [T]) -> Result<()> {
         // SAFETY: the stream handle is live; the caller vouches for `src`'s extent.
         unsafe { sys::cuStreamSynchronize(self.cu_stream()) }
