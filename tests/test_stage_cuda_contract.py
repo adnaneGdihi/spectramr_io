@@ -42,7 +42,7 @@ def _shell(name, options):
     return Shell()
 
 
-DATASET_LEVEL = {"CentredFit", "FixedScale"}
+DATASET_LEVEL = {"CentredFit", "FixedScale", "_ResampleToReferenceTransform"}
 
 
 def _x(shape, dtype=torch.float32, seed=0):
@@ -254,7 +254,7 @@ def test_merge_outputs_is_the_one_builder_of_image_dicts() -> None:
     assert res["alias"] == {**aux, "data": "w", "type": ["intensity", "intensity"]}
     assert res["keep"] == {**aux, "data": "v", "affine": "a2"}
     assert "ghost" not in res
-    assert (res["plain"], res["n"]) == ("z", [3])
+    assert res["plain"] == "z" and res["n"].tolist() == [3]
 
 
 @GPU

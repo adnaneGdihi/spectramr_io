@@ -231,5 +231,5 @@ def _merge_outputs(res, images, out, host, like, b):
         key, _, field = k.partition(".")
         if field and isinstance(res.get(key), dict):
             res[key] = {**res[key], field: list(v)}
-        else:
-            res[k] = list(v)
+        else:  # collated as the host collate would (an int column is a tensor, text a list)
+            res[k] = _native.plane_collate([{k: x} for x in v])[k]
