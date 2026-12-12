@@ -22,7 +22,8 @@ pub(crate) static MODULE: Module = Module {
         include_str!("affine.cu"),
         include_str!("resample.cu"),
         include_str!("antialias.cu"),
-        include_str!("pad.cu")
+        include_str!("pad.cu"),
+        include_str!("otsu.cu")
     ),
     kernels: &[
         "q_init",
@@ -91,6 +92,15 @@ pub(crate) static MODULE: Module = Module {
         "pd_borders",
         "pd_leaf",
         "pd_tree",
+        "ot_range",
+        "ot_hist",
+        "ot_thresh",
+        "ot_count",
+        "ot_plan",
+        "ot_scatter",
+        "ot_leaf",
+        "ot_fill",
+        "ot_status",
         "rd_kinit",
         "rd_mm_kpart",
         "rd_clip_part",

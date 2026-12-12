@@ -131,10 +131,6 @@ const CEILING: usize = 118;
 /// `stage:<kind>[<mode>]`, with the reason. The same ratchet: rows only leave.
 const MISSING_MODES: &[(&str, &str)] = &[
     (
-        "stage:Affine[otsu]",
-        "the Otsu border default needs a device Otsu threshold (the plain border mean runs)",
-    ),
-    (
         "stage:ZNormalization[masking_method]",
         "masked statistics need a device masked reduction",
     ),
@@ -145,4 +141,4 @@ const MISSING_MODES: &[(&str, &str)] = &[
 ];
 
 /// The most rows [`MISSING_MODES`] may hold.
-const MODES_CEILING: usize = 3;
+const MODES_CEILING: usize = 2;

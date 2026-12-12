@@ -35,6 +35,7 @@ OPS = {
     "UnitRange": ({"keys": ["input"], "units": "normalized"}, None),
     "Flip": ({"axes": [0, 2], **SEL}, None),
     "Affine": (None, None),
+    "Affine(otsu)": (None, None),
 }
 AFFINE = dict(scales=(1.1, 0.9, 1.0), degrees=(5, -7, 12), translation=(2.5, -1.0, 0.5))
 
@@ -44,7 +45,8 @@ def options(name):
     if o is None:
         from spectramr.data.plane.affine import Affine
 
-        o = Affine(**AFFINE)._plane_options()
+        pad = {"default_pad_value": "otsu"} if name == "Affine(otsu)" else {}
+        o = Affine(**AFFINE, **pad)._plane_options()
     return o, draw  # fmt: skip
 
 
@@ -80,7 +82,7 @@ def torch_call(name, x):
     f = x.view(b, -1)
     if name == "Noise":
         return lambda: x + (torch.randn_like(x) * 0.3 + 0.1)
-    if name == "Affine":
+    if name.startswith("Affine"):
         th = torch.eye(3, 4, device=x.device).expand(b, 3, 4).contiguous()
         th[:, :, 3] = 0.01
         def aff():

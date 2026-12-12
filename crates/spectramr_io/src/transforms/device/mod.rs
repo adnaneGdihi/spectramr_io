@@ -13,6 +13,7 @@
 //! back with the same shape and dtype.
 
 pub mod acquired;
+pub mod affine_check;
 pub mod centred_fit;
 pub mod coil_keep;
 pub mod crop_pad;
@@ -159,6 +160,8 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("Resample", resample),
     row!("Resize", resize),
     row!("ForegroundMaskExtractor", foreground),
+    row!("Affine", affine_check),
+    row!("RandomAffine", affine_check),
 ];
 
 /// The multi-output stage names that have a description.

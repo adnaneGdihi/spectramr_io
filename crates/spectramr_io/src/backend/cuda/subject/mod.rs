@@ -255,6 +255,8 @@ const OPS: &[(&str, Bytes, Run)] = &[
         foreground::bytes,
         foreground::run,
     ),
+    ("Affine", checked_bytes, checked_run),
+    ("RandomAffine", checked_bytes, checked_run),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its

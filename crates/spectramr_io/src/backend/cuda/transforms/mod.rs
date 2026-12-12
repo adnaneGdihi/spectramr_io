@@ -21,6 +21,7 @@ mod intensity;
 pub(crate) mod lanec;
 mod lesion;
 mod ops;
+mod otsu;
 mod pad;
 mod reduce;
 mod resample;
