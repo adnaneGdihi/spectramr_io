@@ -30,6 +30,7 @@ pub mod resize;
 pub mod sim2rank;
 pub mod space;
 pub mod truncation;
+pub mod undersample;
 pub mod znorm;
 
 use super::super::core::dtype::DType;
@@ -161,6 +162,7 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("_ResampleToReferenceTransform", resample_ref),
     row!("Resample", resample),
     row!("Resize", resize),
+    row!("RetrospectiveImageUndersampling", undersample),
 ];
 
 /// The multi-output stage names that have a description.

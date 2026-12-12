@@ -31,6 +31,7 @@ pub(crate) mod sim;
 mod sim2rank;
 mod truncation;
 mod twin;
+mod undersample;
 
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
 use crate::backend::cuda::status;
@@ -59,6 +60,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("noise_gate.cu"),
         include_str!("kept.cu"),
         include_str!("truncation.cu"),
+        include_str!("undersample.cu"),
         include_str!("probe.cu")
     ),
     kernels: &[
@@ -120,6 +122,10 @@ pub(crate) static MODULE: Module = Module {
         "tr_unpack_c16",
         "tr_window_c8",
         "tr_window_c16",
+        "us_mask_c8",
+        "us_mask_c16",
+        "us_mag_c8",
+        "us_mag_c16",
         "tr_cut1",
         "tr_cut2",
         "tr_cut4",
@@ -258,6 +264,11 @@ const OPS: &[(&str, Bytes, Run)] = &[
     ),
     ("Resample", resample::bytes, resample::run),
     ("Resize", resample::bytes, resample::run),
+    (
+        "RetrospectiveImageUndersampling",
+        undersample::bytes,
+        undersample::run,
+    ),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its

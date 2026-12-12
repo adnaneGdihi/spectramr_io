@@ -160,6 +160,11 @@ CASES = {
     "NoiseGateTransform": _shelled(
         "NoiseGateTransform", {"keys": ["input"], "threshold_percentile": 40.0, "mask_value": 0.0},
         lambda: {"input": torch.randint(0, 9, (B, 1, 5, 4, 3), dtype=torch.int16)}),
+    "RetrospectiveImageUndersampling": _shelled(
+        "RetrospectiveImageUndersampling",
+        {"acceleration": 4.0, "center_fraction": 0.08, "mask_type": "equispaced",
+         "image_key": "input"},
+        lambda: {"input": _x((2, 16, 12, 2)).abs()}),
 }  # fmt: skip
 
 
