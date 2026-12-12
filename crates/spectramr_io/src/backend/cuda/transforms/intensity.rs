@@ -78,6 +78,9 @@ pub(super) fn noise(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> 
     dev.runc("in_noise", n, &mut a)
 }
 
+/// The exponents `in_pow` computes without `powf` (elementwise.rs's Unary::Pow fast paths).
+const FAST_EXPONENTS: [f64; 6] = [2.0, 3.0, 0.5, -0.5, -1.0, -2.0];
+
 /// Blocks per channel segment of Gamma's sign fix-up (grid-strided beyond).
 const FIX_PARTS: usize = 256;
 
@@ -101,21 +104,36 @@ pub(super) fn gamma(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> 
     let flags = sc.take(8 * b * c)?;
     dev.l.zero(flags, 8 * b * c)?;
     let n = dev.elems();
-    let mut a = [
-        Arg::P(x),
-        Arg::P(out),
-        Arg::P(tp),
-        Arg::P(flags),
-        Arg::L(vox as u64),
-        Arg::L(n as u64),
-        Arg::U(invert.into()),
-    ];
     // Four lanes per thread: the blocks cover vox / 4, the segments stay n / vox.
     let (_, nseg) = seg_grid(n, vox)?;
     let blocks = u32::try_from(vox.div_ceil(4 * super::BLOCK as usize))
         .map_err(|_| Error::Unsupported(format!("{vox} voxels exceed one launch")))?;
-    dev.c
-        .run("in_gamma", (blocks, nseg), super::BLOCK, &mut a)?;
+    if p.iter().all(|p| !FAST_EXPONENTS.contains(p)) {
+        // `as f32` rounds to nearest even, as the device's __double2float_rn.
+        let pf: Vec<f32> = p.iter().map(|&p| p as f32).collect();
+        let tf = up(dev, &mut sc, &pf)?;
+        let mut a = [
+            Arg::P(x),
+            Arg::P(out),
+            Arg::P(tf),
+            Arg::P(flags),
+            Arg::L(vox as u64),
+        ];
+        let k = if invert { "in_gamma_g1" } else { "in_gamma_g0" };
+        dev.c.run(k, (blocks, nseg), super::BLOCK, &mut a)?;
+    } else {
+        let mut a = [
+            Arg::P(x),
+            Arg::P(out),
+            Arg::P(tp),
+            Arg::P(flags),
+            Arg::L(vox as u64),
+            Arg::L(n as u64),
+            Arg::U(invert.into()),
+        ];
+        dev.c
+            .run("in_gamma", (blocks, nseg), super::BLOCK, &mut a)?;
+    }
     let parts = vox.div_ceil(super::BLOCK as usize).clamp(1, FIX_PARTS) as u32;
     let mut f = [
         Arg::P(x),
