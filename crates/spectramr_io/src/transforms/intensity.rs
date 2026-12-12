@@ -14,6 +14,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::math::Real;
+use super::super::kernels::math::canon::canon;
 use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::elementwise::{
     CHUNK, Unary, mul_field_threads, npow, same_len, sign, try_for_chunks, unary_threads,
@@ -61,14 +62,14 @@ pub fn gamma<T: Real>(
             let abs: Vec<T> = xs.iter().map(|v| v.abs()).collect();
             unary_threads(Unary::Gamma { p: g }, &abs, os, threads)?;
             for (o, &v) in os.iter_mut().zip(xs) {
-                *o = sign(v) * *o;
+                *o = canon(sign(v) * *o);
             }
         } else {
             unary_threads(Unary::Gamma { p: g }, xs, os, threads)?;
         }
         if invert {
             for (o, &v) in os.iter_mut().zip(xs) {
-                *o = v * *o;
+                *o = canon(v * *o);
             }
         }
     }
@@ -95,7 +96,7 @@ pub fn add_noise<T: Real>(
         noise.fill_normal_f32(at as u64, z)?;
         for ((o, &v), &z) in o.iter_mut().zip(&x[at..at + len]).zip(z.iter()) {
             let n = z * std + mean;
-            *o = v + T::from_f64(f64::from(if negate { -n } else { n }));
+            *o = canon(v + T::from_f64(f64::from(if negate { -n } else { n })));
         }
         Ok(())
     })

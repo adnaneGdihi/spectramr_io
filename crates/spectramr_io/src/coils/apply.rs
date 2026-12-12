@@ -38,14 +38,14 @@ macro_rules! real_elem {
         impl CoilElem for $t {
             #[inline(always)]
             fn times(self, keep: bool) -> Self {
-                self * if keep { 1.0 } else { 0.0 }
+                crate::kernels::math::canon::canon(self * if keep { 1.0 } else { 0.0 })
             }
             const ZERO: Self = 0.0;
         }
         impl CoilElem for Complex<$t> {
             #[inline(always)]
             fn times(self, keep: bool) -> Self {
-                mul_real(self, if keep { 1.0 } else { 0.0 })
+                crate::kernels::math::canon::canon_c(mul_real(self, if keep { 1.0 } else { 0.0 }))
             }
             const ZERO: Self = Complex::new(0.0, 0.0);
         }

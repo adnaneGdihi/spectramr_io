@@ -194,6 +194,8 @@ impl Stage for GraphEncoding {
                 )));
             }
         };
+        let mut nodes = nodes;
+        nodes.canonical_nan();
         s.insert_array("graph_nodes", nodes, false);
         s.insert(
             "graph_k_neighbors".into(),
