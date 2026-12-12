@@ -26,8 +26,9 @@ def _x(shape):
     return (rng.standard_normal(shape) + 1j * rng.standard_normal(shape)).astype(np.complex64)
 
 
-def _inputs(kind, shape):
+def _inputs(kind, shape, coils=None):
     b, c, h, w = shape
+    c = coils or c
     rng = np.random.default_rng(5)
     inp = {"voxel_mm": [1.0, 1.2, 0.9]}
     if kind in ("maps1", "mapsB"):
@@ -64,7 +65,7 @@ def test_sense_matches_host(axis, r, kind, shape) -> None:
 # Past 32 coils or R = 8 the solve runs on workspace arrays; the last case spans two chunks.
 LARGE = [
     ((2, 40, 32, 24), 2, "cov"),
-    ((2, 4, 40, 24), 10, "seeded"),
+    ((2, 12, 40, 24), 10, "seeded"),
     ((1, 36, 30, 20), 9, "mapsB"),
     ((2, 40, 200, 360), 10, "seeded"),
 ]
@@ -75,7 +76,10 @@ LARGE = [
 @pytest.mark.parametrize(("shape", "r", "kind"), LARGE, ids=lambda v: str(v))
 def test_sense_past_the_fixed_size_solve_matches_host(axis, shape, r, kind) -> None:
     x = _x(shape)
-    ref, got = _pair(axis, x, {"acceleration": [r, 1]}, _inputs(kind, shape))
+    opts = {"acceleration": [r, 1]}
+    if axis == "gfactor_noise" and kind == "seeded":
+        opts["n_coils"] = shape[1] + 1  # the default 8 is below R; D64's coils are not x's
+    ref, got = _pair(axis, x, opts, _inputs(kind, shape))
     err = float(np.abs(got - ref).max()) / float(np.abs(ref).max())
     print(f"{axis} R={r} {kind} {shape}: rel {err:.3e}")
     assert err <= 2e-5
@@ -110,3 +114,17 @@ def test_a_singular_solve_raises_as_the_host_does(axis) -> None:
     gpu.degrade(REG, axis, torch.from_numpy(x).cuda(), TH, SEED, inputs=inp)
     with pytest.raises(ValueError, match=r"item 1.*singular|singular.*item 1"):
         gpu.check()
+
+
+# D64's coils are n_coils (default 8) or coil_maps' channels, never x's channels.
+@GPU
+@pytest.mark.parametrize(("coils", "given"), [(None, False), (6, False), (6, True), (11, True)])
+def test_gfactor_coils_differ_from_the_image_channels(coils, given) -> None:
+    shape = (2, 3, 36, 28)
+    x = _x(shape)
+    opts = {"acceleration": [2, 1]} | ({"n_coils": coils} if coils and not given else {})
+    inputs = _inputs("mapsB" if given else "seeded", shape, coils)
+    ref, got = _pair("gfactor_noise", x, opts, inputs)
+    err = float(np.abs(got - ref).max()) / float(np.abs(ref).max())
+    print(f"gfactor coils={coils} given={given}: rel {err:.3e}")
+    assert err <= 2e-5
