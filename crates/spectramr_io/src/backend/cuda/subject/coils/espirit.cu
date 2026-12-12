@@ -103,6 +103,46 @@ __device__ void ec_tridiag(const Eg& g, double* sh) {
     }
 }
 
+// Classical Gram-Schmidt of z against the np rows of prev (Eigh::top_subspace's orthogonalise):
+// every projection from the same z, a thread per row, then a thread per element subtracts them
+// in row order. p holds the np projections.
+__device__ void ec_orth(double* z, const double* prev, int np, int n, double* p) {
+    int tid = threadIdx.x, nt = blockDim.x;
+    for (int r = tid; r < np; r += nt) {
+        const double* q = prev + (u64)r * n;
+        double s = LA_NZ;
+        for (int i = 0; i < n; ++i) s += q[i] * z[i];
+        p[r] = s;
+    }
+    __syncthreads();
+    for (int i = tid; i < n; i += nt) {
+        double x = z[i];
+        for (int r = 0; r < np; ++r) x -= p[r] * prev[(u64)r * n + i];
+        z[i] = x;
+    }
+    __syncthreads();
+}
+
+// inverse_iteration of vector `seed` against the np earlier ones, over the block: the
+// factorisation, solves and scalings on thread 0, the orthogonalisations block-wide.
+__device__ void ec_inverse(const EgTop& t, const double* e, int n, double lam, int seed,
+                           const double* prev, int np, double* p) {
+    bool lead = threadIdx.x == 0;
+    if (lead) eg_inv_lu(t, e, n, lam, seed, 1);
+    __syncthreads();
+    ec_orth(t.z, prev, np, n, p);
+    for (int it = 0; it < 3; ++it) {
+        if (lead) eg_inv_solve(t, n, 1);
+        __syncthreads();
+        ec_orth(t.z, prev, np, n, p);
+        ec_orth(t.z, prev, np, n, p);
+        if (lead) eg_inv_scale(t.z, n, 1, false);
+        __syncthreads();
+    }
+    if (lead) eg_inv_scale(t.z, n, 1, true);
+    __syncthreads();
+}
+
 // One block per mat: top_subspace of the Gram g (n = u), the projector written over g, and the
 // correlation r (span^2 C^2). Scratch per mat: 3 n^2 complex, n^2 + 10 n doubles.
 extern "C" __global__ void ec_calib(double2* g, double2* r, double2* scratch, double* rs,
@@ -159,13 +199,12 @@ extern "C" __global__ void ec_calib(double2* g, double2* r, double2* scratch, do
     int keep = flag[1];
     for (int j = 1 + tid; j < keep; j += nt) lams[j] = eg_kth(d, eg.e, n, n - 1 - j, 1);
     __syncthreads();
-    if (tid == 0) {
-        for (int j = 0; j < keep; ++j) {
-            t.z = zs + (u64)j * n;
-            eg_inverse(t, eg.e, n, lams[j], j, zs, j, 1, 1);
-        }
-        keep_out[ms] = keep;
+    double* pj = d + 7 * u;
+    for (int j = 0; j < keep; ++j) {
+        t.z = zs + (u64)j * n;
+        ec_inverse(t, eg.e, n, lams[j], j, zs, j, pj);
     }
+    if (tid == 0) keep_out[ms] = keep;
     __syncthreads();
     for (int j = tid; j < keep; j += nt) eg_back(eg, zs + (u64)j * n, vecs + (u64)j * n, 1);
     __syncthreads();

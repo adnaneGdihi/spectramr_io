@@ -70,19 +70,8 @@ __device__ double eg_kth(const double* d, const double* e, int n, int k, u64 st)
     return 0.5 * (lo + hi);
 }
 
-// Modified Gram-Schmidt of z against `np` rows of prev (row r at prev + r * n * sp, stride sp).
-__device__ void eg_orth(double* z, const double* prev, int np, int n, u64 st, u64 sp) {
-    for (int r = 0; r < np; ++r) {
-        const double* q = prev + (u64)r * n * sp;
-        double p = LA_NZ;
-        for (int j = 0; j < n; ++j) p += q[(u64)j * sp] * AT(z, j);
-        for (int j = 0; j < n; ++j) AT(z, j) -= p * q[(u64)j * sp];
-    }
-}
-
-// inverse_iteration into t.z.
-__device__ void eg_inverse(const EgTop& t, const double* e, int n, double lam, int seed,
-                           const double* prev, int np, u64 st, u64 sp) {
+// inverse_iteration's factorisation of T - lam (dgttrf) and its start vector, into t.
+__device__ void eg_inv_lu(const EgTop& t, const double* e, int n, double lam, int seed, u64 st) {
     const double* d = t.d;
     double *a = t.ia, *c = t.ic, *b = t.ib, *b2 = t.ib2, *sw = t.sw, *z = t.z;
     double eps = 2.220446049250313e-16, norm = 0.0;
@@ -116,28 +105,40 @@ __device__ void eg_inverse(const EgTop& t, const double* e, int n, double lam, i
         int k = i + 3 * seed;
         AT(z, i) = 1.0 + 0.5 * ((double)(k * 7 % 11) / 11.0) - 0.3 * (double)((i * seed) % 2);
     }
-    eg_orth(z, prev, np, n, st, sp);
-    for (int it = 0; it < 3; ++it) {
-        for (int i = 0; i + 1 < n; ++i) {
-            if (AT(sw, i) != 0.0) { double x = AT(z, i); AT(z, i) = AT(z, i + 1); AT(z, i + 1) = x; }
-            AT(z, i + 1) -= AT(c, i) * AT(z, i);
-        }
-        for (int i = n - 1; i >= 0; --i) {
-            double s = AT(z, i);
-            if (i + 1 < n) s -= AT(b, i) * AT(z, i + 1);
-            if (i + 2 < n) s -= AT(b2, i) * AT(z, i + 2);
-            AT(z, i) = s / AT(a, i);
-        }
-        eg_orth(z, prev, np, n, st, sp);
-        eg_orth(z, prev, np, n, st, sp);
-        double m = 0.0;
-        for (int i = 0; i < n; ++i) m = fmax(m, fabs(AT(z, i)));
-        if (m > 0.0) for (int i = 0; i < n; ++i) AT(z, i) /= m;
+}
+
+// One solve of (T - lam) z = z with the factors in t.
+__device__ void eg_inv_solve(const EgTop& t, int n, u64 st) {
+    const double *a = t.ia, *c = t.ic, *b = t.ib, *b2 = t.ib2, *sw = t.sw;
+    double* z = t.z;
+    for (int i = 0; i + 1 < n; ++i) {
+        if (AT(sw, i) != 0.0) { double x = AT(z, i); AT(z, i) = AT(z, i + 1); AT(z, i + 1) = x; }
+        AT(z, i + 1) -= AT(c, i) * AT(z, i);
     }
-    double s = LA_NZ;
-    for (int i = 0; i < n; ++i) s += AT(z, i) * AT(z, i);
-    s = __dsqrt_rn(s);
-    if (s > 0.0) for (int i = 0; i < n; ++i) AT(z, i) /= s;
+    for (int i = n - 1; i >= 0; --i) {
+        double s = AT(z, i);
+        if (i + 1 < n) s -= AT(b, i) * AT(z, i + 1);
+        if (i + 2 < n) s -= AT(b2, i) * AT(z, i + 2);
+        AT(z, i) = s / AT(a, i);
+    }
+}
+
+// z over its largest magnitude (each iteration), or over its norm (unit, at the end).
+__device__ void eg_inv_scale(double* z, int n, u64 st, bool unit) {
+    double m = unit ? LA_NZ : 0.0;
+    for (int i = 0; i < n; ++i) m = unit ? m + AT(z, i) * AT(z, i) : fmax(m, fabs(AT(z, i)));
+    if (unit) m = __dsqrt_rn(m);
+    if (m > 0.0) for (int i = 0; i < n; ++i) AT(z, i) /= m;
+}
+
+// inverse_iteration into t.z with no earlier vectors (Eigh::top).
+__device__ void eg_inverse(const EgTop& t, const double* e, int n, double lam, u64 st) {
+    eg_inv_lu(t, e, n, lam, 0, st);
+    for (int it = 0; it < 3; ++it) {
+        eg_inv_solve(t, n, st);
+        eg_inv_scale(t.z, n, st, false);
+    }
+    eg_inv_scale(t.z, n, st, true);
 }
 
 // Eigh::top: the largest eigenvalue into *lam and its unit vector into v (stride sv).
@@ -146,7 +147,7 @@ __device__ int eg_top(const Eg& g, const EgTop& t, const double2* a, u64 sa, dou
     int bad = eg_reduce(g, t, a, sa);
     if (bad) return bad;
     *lam = eg_kth(t.d, g.e, g.n, g.n - 1, g.st);
-    eg_inverse(t, g.e, g.n, *lam, 0, 0, 0, g.st, 1);
+    eg_inverse(t, g.e, g.n, *lam, g.st);
     eg_back(g, t.z, v, sv);
     return 0;
 }
