@@ -10,6 +10,8 @@ from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
+from _device_parity import assert_bitwise, assert_close, assert_nan_bytes, seed_specials  # noqa: E402, F401
+
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
@@ -33,6 +35,7 @@ def _shell(options):
 def _x(shape, dtype, seed=0):
     g = torch.Generator().manual_seed(seed)
     x = torch.randn((B, *shape), generator=g, dtype=torch.float64)
+    seed_specials(x)
     if dtype.is_complex:
         x = torch.complex(x, torch.roll(x, 1, -2))
     return x.to(dtype)
@@ -68,11 +71,12 @@ def _check(entries, opts, arrays=(), tol=None):
         w, d = _data(w), got[key]
         assert (tuple(d.shape), d.dtype) == (tuple(w.shape), w.dtype), key
         d = d.cpu()
-        if tol is None or key in ("native_matrix", "voxel_spacing_mm"):
+        if not (d.is_floating_point() or d.is_complex()):
             assert torch.equal(d, w), key
+        elif tol is None or key in ("native_matrix", "voxel_spacing_mm"):
+            assert_bitwise(d, w, key)
         else:
-            err = (d - w).abs().max() / w.abs().max()
-            assert err <= tol, (key, float(err))
+            assert_close(d, w, tol, key)
     return got
 
 

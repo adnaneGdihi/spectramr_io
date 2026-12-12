@@ -12,6 +12,8 @@ from spectramr_io import gpu  # noqa: E402
 torch = pytest.importorskip("torch")
 np = pytest.importorskip("numpy")
 T = pytest.importorskip("spectramr.data.plane")
+from _device_parity import assert_bitwise, assert_close, assert_nan_bytes, seed_specials  # noqa: E402, F401
+
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
@@ -32,6 +34,8 @@ def _subjects(dtype, shape=(9, 7, 5), same=False):
     out = []
     for k in range(B):
         x = (torch.rand((1, *shape), generator=g) * 50 - 10).to(dtype)
+        if x.is_floating_point():
+            seed_specials(x)
         s = torch.randint(0, 5, (1, *shape), generator=g).to(dtype)
         ref = torch.rand((1, 4, 6, 3), generator=g)
         if same:
@@ -64,7 +68,7 @@ def _run(stage, dtype, shape=(9, 7, 5), name="Resample", same=False):
         assert d["type"] == w["type"], key
         dd, wd = d["data"], w["data"]
         assert (tuple(dd.shape), dd.dtype) == (tuple(wd.shape), wd.dtype), key
-        assert torch.equal(d["data"].cpu(), w["data"]), key
+        assert_bitwise(d["data"], w["data"], key)
         a = d["affine"].cpu().numpy() if torch.is_tensor(d["affine"]) else np.asarray(d["affine"])
         assert np.array_equal(a.view(np.int64), np.asarray(w["affine"]).view(np.int64)), key
     return len(shown[1])

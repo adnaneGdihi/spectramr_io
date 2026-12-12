@@ -10,6 +10,8 @@ from spectramr_io import gpu  # noqa: E402
 torch = pytest.importorskip("torch")
 np = pytest.importorskip("numpy")
 T = pytest.importorskip("spectramr.data.plane")
+from _device_parity import assert_bitwise, assert_close, assert_nan_bytes, seed_specials  # noqa: E402, F401
+
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
@@ -37,8 +39,10 @@ def _subjects(ref, seg, dtype):
         a = np.eye(4)
         a[:3, :3] *= [0.9, 1.1 + k, 2.0]
         a[:3, 3] = [k, 2.0, -1.0]
-        x = torch.randn((1, *ref), generator=g)
+        x = seed_specials(torch.randn((1, *ref), generator=g))
         s = (torch.randn((2, *seg), generator=g) * 9).to(dtype)
+        if s.is_floating_point():
+            seed_specials(s)
         out.append(T.Subject(input=T.ScalarImage(tensor=x, affine=a),
                              seg=T.LabelMap(tensor=s, affine=np.eye(4)), file_id=f"f{k}"))
     return out
@@ -61,6 +65,6 @@ def test_resample_to_reference_is_the_hosts(ref, seg, dtype, crop_pad) -> None:
     got = gpu_stage.stage("_ResampleToReferenceTransform", batch, opts, image="seg")["seg"]
     w = want["seg"]
     assert got["type"] == w["type"]
-    assert torch.equal(got["data"].cpu(), w["data"])
+    assert_bitwise(got["data"], w["data"], "seg")
     a = got["affine"].cpu().numpy() if torch.is_tensor(got["affine"]) else got["affine"]
     assert np.array_equal(np.asarray(a).view(np.int64), np.asarray(w["affine"]).view(np.int64))

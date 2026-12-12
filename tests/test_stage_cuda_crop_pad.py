@@ -14,6 +14,8 @@ from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
+from _device_parity import assert_bitwise, assert_close, assert_nan_bytes, seed_specials  # noqa: E402, F401
+
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
@@ -42,7 +44,7 @@ CASES = [
 
 def _batch(plant):
     g = torch.Generator().manual_seed(7)
-    x = torch.rand(SHAPE, generator=g) + 0.05
+    x = seed_specials(torch.rand(SHAPE, generator=g) + 0.05)
     m = (torch.rand((SHAPE[0], 1, *SHAPE[2:]), generator=g) > 0.5).to(torch.uint8)
     if plant:
         x.view(-1)[5] = float("nan")
@@ -94,10 +96,7 @@ def test_device_crop_pad_is_bitwise_the_host(case, make, plant) -> None:
         want = torch.stack([h[j] for h in host])
         got = r[key].cpu()
         assert (got.shape, got.dtype) == (want.shape, want.dtype), (key, got.shape, want.shape)
-        if got.is_floating_point():
-            assert torch.equal(torch.isnan(got), torch.isnan(want)), f"{key}: NaN positions"
-            got, want = got.nan_to_num(0.0), want.nan_to_num(0.0)
-        assert torch.equal(_bits(got), _bits(want)), f"{key}: {(got != want).sum()} differ"
+        assert_bitwise(got, want, key)
 
 
 @GPU

@@ -17,6 +17,8 @@ from spectramr_io import dispatch, gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
+from _device_parity import assert_bitwise, assert_close, assert_nan_bytes, seed_specials  # noqa: E402, F401
+
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
@@ -30,11 +32,8 @@ def _same(name, got, want):
     if got.is_complex():
         got, want = torch.view_as_real(got), torch.view_as_real(want)
     if got.is_floating_point():
-        gn, wn = torch.isnan(got.float()), torch.isnan(want.float())
-        assert torch.equal(gn, wn), f"{name}: NaN positions differ"
-        got, want = got.masked_fill(gn, 0), want.masked_fill(wn, 0)
-        bits = {2: torch.int16, 4: torch.int32, 8: torch.int64}[got.element_size()]
-        got, want = got.contiguous().view(bits), want.contiguous().view(bits)
+        assert_bitwise(got, want, name)
+        return
     assert torch.equal(got, want), f"{name}: {(got != want).sum()} values differ"
 
 
@@ -79,6 +78,7 @@ def _kspace(shape, dtype, seed, *, holes=True, nonfinite=False):
         x.view(-1)[x.numel() // 2] = float("inf")
         x.view(-1)[-5] = float("-inf")
         x.view(-1)[11] = 1e-30  # its square underflows in float32
+    seed_specials(x)
     if dtype.is_complex:
         y = torch.complex(x, torch.roll(x, 1, -1)).to(dtype)
         return y
