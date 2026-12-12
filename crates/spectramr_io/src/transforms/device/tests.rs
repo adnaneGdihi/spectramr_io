@@ -222,3 +222,13 @@ fn subject_names_are_distinct_up_to_spelling() {
     let keys: std::collections::HashSet<_> = n.iter().map(|s| key(s)).collect();
     assert_eq!(keys.len(), n.len(), "{n:?}");
 }
+
+// The device's OPS table is the second list a merge appends to; each SUBJECT row needs one body.
+#[cfg(feature = "cuda")]
+#[test]
+fn every_subject_row_has_one_device_body() {
+    let ops = crate::backend::cuda::subject::names();
+    for n in names() {
+        assert_eq!(ops.iter().filter(|o| **o == n).count(), 1, "{n}");
+    }
+}
