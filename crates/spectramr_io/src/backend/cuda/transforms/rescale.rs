@@ -13,7 +13,7 @@ use super::{Call, Dev};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::kernels::select::QUANTILE_MAX_ELEMS;
-use crate::kernels::select::quantile::{decimated_len, index_numpy, ranks_of};
+use crate::kernels::select::quantile::{decimated_len, ranks_of};
 use crate::transforms::device::masked;
 use crate::transforms::project::normalize::{ImageNormalization, Magnitude, Strategy, ZeroStd};
 use crate::transforms::stage::filters::RescaleIntensity;
@@ -112,7 +112,10 @@ pub(super) fn rescale(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()
     let (cut, count) = if flags.contains(&true) {
         super::rescale_masked::cut(dev, &mut sc, (x, per, b), &flags, pcts)?
     } else {
-        (whole_cut(dev, &mut sc, (x, per, b), pcts)?, 0)
+        (
+            super::rescale_masked::whole_cut(dev, &mut sc, (x, per, b), pcts)?,
+            0,
+        )
     };
     if let Some((lo, hi)) = given
         && (hi - lo) as f32 == 0.0
@@ -146,43 +149,6 @@ pub(super) fn rescale(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()
     };
     super::rescale_masked::skip_empty(dev, b, (count, sv), false)?;
     steps(dev, (out, x, out), sv, per)
-}
-
-/// Each item's numpy percentile cut-offs `pcts` over all its values.
-fn whole_cut(
-    dev: &Dev,
-    sc: &mut Scratch,
-    (x, per, b): (u64, usize, usize),
-    pcts: [f64; 2],
-) -> Result<u64> {
-    let mm = sc.take(8 * b)?;
-    let plan = pcts.map(|p| index_numpy(per, p));
-    // Extreme percentiles are the exact key min/max, taken in the same read as min_max.
-    let kmm = reduce::min_max_keys(dev, sc, (x, per, b), mm)?;
-    let st = [sc.take(8 * b)?, sc.take(8 * b)?];
-    for (s, &(lo, hi, _)) in st.iter().zip(&plan) {
-        match (lo, hi) {
-            (0, 0) => reduce::key_pick(dev, (kmm, b), false, *s)?,
-            (l, h) if l == per - 1 && h == per - 1 => reduce::key_pick(dev, (kmm, b), true, *s)?,
-            _ => {
-                reduce::order_stats(dev, sc, (x, per, b), (1, per), (lo, hi), *s)?;
-            }
-        }
-    }
-    let cut = sc.take(16 * b)?;
-    let mut a = [
-        Arg::P(st[0]),
-        Arg::P(st[1]),
-        Arg::P(mm),
-        Arg::P(0),
-        Arg::D(plan[0].2),
-        Arg::D(plan[1].2),
-        Arg::P(0),
-        u(b),
-        Arg::P(cut),
-    ];
-    dev.runc("in_cut", b, &mut a)?;
-    Ok(cut)
 }
 
 /// `UnitRange`: `physical` copies, `normalized` maps each item's range onto [0, 1].

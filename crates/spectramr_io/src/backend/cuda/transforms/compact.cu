@@ -52,14 +52,33 @@ __device__ void cp_scatter(const float* x, u64 len, P p, const u32* counts, u32 
     }
 }
 
-// One thread per row: the chunk counts become exclusive offsets; kept[row] = the row's total.
+// One block (256 threads) per row: the chunk counts become exclusive offsets, 256 at a time with a
+// running carry; kept[row] = the row's total. Integer sums: the serial scan's offsets exactly.
 extern "C" __global__ void cp_scan(u32* counts, u32 nchunk, u32 rows, u32* kept) {
-    u32 row = blockIdx.x * blockDim.x + threadIdx.x;
+    __shared__ u32 sh[256];
+    __shared__ u32 carry;
+    u32 row = blockIdx.x, t = threadIdx.x;
     if (row >= rows) return;
     u32* c = counts + (u64)row * nchunk;
-    u32 run = 0;
-    for (u32 k = 0; k < nchunk; ++k) { u32 v = c[k]; c[k] = run; run += v; }
-    kept[row] = run;
+    if (t == 0) carry = 0;
+    __syncthreads();
+    for (u32 base = 0; base < nchunk; base += 256) {
+        u32 k = base + t, v = k < nchunk ? c[k] : 0;
+        sh[t] = v;
+        __syncthreads();
+        for (u32 o = 1; o < 256; o <<= 1) {
+            u32 add = t >= o ? sh[t - o] : 0;
+            __syncthreads();
+            sh[t] += add;
+            __syncthreads();
+        }
+        u32 incl = sh[t], cb = carry;
+        if (k < nchunk) c[k] = cb + incl - v;
+        __syncthreads();
+        if (t == 255) carry = cb + incl;
+        __syncthreads();
+    }
+    if (t == 0) kept[row] = carry;
 }
 
 // Masked statistics: item `row` keeps the voxels its mask selects when flag[row], else all.

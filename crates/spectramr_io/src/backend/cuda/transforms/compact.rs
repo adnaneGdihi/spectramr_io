@@ -57,7 +57,7 @@ impl Compact {
             u(rows),
             Arg::P(self.kept),
         ];
-        dev.runc("cp_scan", rows, &mut a)
+        dev.c.run("cp_scan", (self.grid.1, 1), 256, &mut a)
     }
 }
 
