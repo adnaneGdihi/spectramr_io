@@ -14,6 +14,9 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use std::path::PathBuf;
 
+/// `(key, file, C, interleaved re/im float32)` per stored group.
+type StoredGroups = Vec<(String, String, usize, Vec<f32>)>;
+
 /// The knobs the fit reads, validated: an unknown policy raises.
 pub(super) fn settings(
     policy: &str,
@@ -194,7 +197,7 @@ fn read_noise_covariances(
     root: PathBuf,
     support_policy: &str,
     fit_slices: i64,
-) -> PyResult<Vec<(String, String, usize, Vec<f32>)>> {
+) -> PyResult<StoredGroups> {
     let h = header(support_policy, fit_slices)?;
     let g = py.detach(|| noise_store::read(&root, &h)).map_err(err)?;
     Ok(g.into_iter()

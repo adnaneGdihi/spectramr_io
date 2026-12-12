@@ -143,11 +143,13 @@ const SHAPE: (usize, usize) = (64, 64);
 #[test]
 fn recovers_the_known_covariance_of_a_band_support() {
     let sup = band(64, 8, 55);
-    let k = kspace(2, SHAPE, 8.0, &sup, 1);
+    let k = kspace(2, SHAPE, 16.0, &sup, 1);
     let f = fit(&k, 2, SHAPE, &sup, Policy::Band, 1).unwrap();
     assert!((f.fit_fraction - 48.0 / 64.0).abs() < 1e-15 && !f.restricted);
+    // amplitude 16 sits on the plateau of the owner's error (0.0235 here, 0.022-0.027 from 12 to
+    // 32); at 8 the ESPIRiT calibration is noise-limited and the owner itself gives 0.062
     let e = error(&f.covariance);
-    assert!(e < 0.06, "max entry error {e}");
+    assert!(e < 0.04, "max entry error {e}");
     // planted: no division by the fit fraction, a transposed result, the sampled instead of the
     // fitted fraction on an ACS fit: each is far outside the tolerance the fit meets
     let raw: Vec<C64> = f.covariance.iter().map(|z| z * f.fit_fraction).collect();
@@ -182,7 +184,7 @@ fn the_policy_decides_a_support_with_gaps() {
     for i in [2, 5, 9, 50, 58] {
         sup[i] = true;
     }
-    let k = kspace(2, SHAPE, 8.0, &sup, 3);
+    let k = kspace(2, SHAPE, 16.0, &sup, 3);
     let e = fit(&k, 2, SHAPE, &sup, Policy::Band, 1)
         .unwrap_err()
         .to_string();
@@ -193,10 +195,11 @@ fn the_policy_decides_a_support_with_gaps() {
     let f = fit(&k, 2, SHAPE, &sup, Policy::Acs, 1).unwrap();
     assert!(f.restricted && (f.fit_fraction - 24.0 / 64.0).abs() < 1e-15);
     assert!((f.sampled_fraction - 29.0 / 64.0).abs() < 1e-15);
-    assert!(error(&f.covariance) < 0.10, "{}", error(&f.covariance));
+    // the owner gives 0.0429 on this input (0.103 at amplitude 8, below the plateau)
+    assert!(error(&f.covariance) < 0.06, "{}", error(&f.covariance));
     // planted: dividing the ACS fit by the sampled fraction (29/64) instead of the run's
     let wrong: Vec<C64> = f.covariance.iter().map(|z| z * (24.0 / 29.0)).collect();
-    assert!(error(&wrong) > 0.10, "{}", error(&wrong));
+    assert!(error(&wrong) > 0.06, "{}", error(&wrong));
     // an unknown policy raises rather than defaulting
     assert!(
         Policy::parse("bnad")
@@ -212,11 +215,14 @@ fn an_unconstrained_covariance_raises() {
     let sup = vec![true; 64];
     let mut k = kspace(1, SHAPE, 1.0, &sup, 4);
     let (c0, rest) = k.split_at_mut(64 * 64);
-    for ch in rest.chunks_exact_mut(64 * 64) {
+    for ch in rest.as_chunks_mut::<{ 64 * 64 }>().0 {
         ch.copy_from_slice(c0);
     }
     let e = fit(&k, 1, SHAPE, &sup, Policy::Band, 1);
-    assert!(matches!(e, Err(Error::Runtime(m)) if m.starts_with("UnidentifiableCovarianceError")));
+    assert!(
+        matches!(&e, Err(Error::Runtime(m)) if m.starts_with("UnidentifiableCovarianceError")),
+        "{e:?}"
+    );
 }
 
 #[test]

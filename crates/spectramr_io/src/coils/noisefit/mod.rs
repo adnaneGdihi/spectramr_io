@@ -25,7 +25,6 @@ use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::fft::{self, Dir, FftReal};
 use super::super::kernels::linalg::C64;
-use super::super::kernels::math::Real;
 use super::espirit::Espirit;
 use super::espirit::subspace::calibration_correlation;
 use super::espirit_dft::{QB, RowDft};
