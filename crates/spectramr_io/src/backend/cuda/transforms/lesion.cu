@@ -60,20 +60,21 @@ extern "C" __global__ void ls_quantile(const unsigned* state, const float* weigh
     float d = __fsub_rn(hi, lo);
     q[s] = fabsf(w) < 0.5f ? __fmaf_rn(w, d, lo) : __fmaf_rn(__fsub_rn(w, 1.f), d, hi);
 }
-// kernels/bloch.rs::voxel in its float32 order (expf is CUDA's, libm on the host).
+// kernels/bloch.rs::voxel in its float32 order; e^y through exp_f32 (runtime/powpos.cu), the one
+// device exp, rather than CUDA's expf.
 __device__ float ls_voxel(unsigned c, float rho, float t1ms, float t2ms, const float* sq) {
     const float eps = 1e-6f;
     float tr = sq[0], te = sq[1], ti = sq[2], alpha = sq[3], bv = sq[4], adc = sq[5];
     float t1 = __fdiv_rn(fmaxf(t1ms, 10.f), 1000.f), t2 = __fdiv_rn(fmaxf(t2ms, 1.f), 1000.f);
-    float e1 = expf(__fdiv_rn(-__fdiv_rn(tr, 1000.f), __fadd_rn(t1, eps)));
-    float e2 = expf(__fdiv_rn(-__fdiv_rn(te, 1000.f), __fadd_rn(t2, eps)));
+    float e1 = exp_f32(__fdiv_rn(-__fdiv_rn(tr, 1000.f), __fadd_rn(t1, eps)));
+    float e2 = exp_f32(__fdiv_rn(-__fdiv_rn(te, 1000.f), __fadd_rn(t2, eps)));
     float s;
     if (c == 0) {
         s = __fmul_rn(__fmul_rn(rho, __fsub_rn(1.f, e1)), e2);
     } else if (c == 3) {
-        s = __fmul_rn(__fmul_rn(__fmul_rn(rho, __fsub_rn(1.f, e1)), e2), expf(__fmul_rn(-bv, adc)));
+        s = __fmul_rn(__fmul_rn(__fmul_rn(rho, __fsub_rn(1.f, e1)), e2), exp_f32(__fmul_rn(-bv, adc)));
     } else if (c == 1) {
-        float eti = expf(__fdiv_rn(-__fdiv_rn(ti, 1000.f), __fadd_rn(t1, eps)));
+        float eti = exp_f32(__fdiv_rn(-__fdiv_rn(ti, 1000.f), __fadd_rn(t1, eps)));
         float in = __fadd_rn(__fsub_rn(1.f, __fmul_rn(2.f, eti)), e1);
         s = __fmul_rn(__fmul_rn(rho, fabsf(in)), e2);
     } else {
