@@ -1,7 +1,8 @@
 
 // ---- offres_blur_noncartesian (degrade/cuda/offres.rs): the time-segmented NUFFT stages ----
-// The smooth field in the host's float32 order (smooth_field: modes from 4 uniforms each, summed
-// in mode order) and its per-sample peak |f| as float bits (non-negative, so ordered as u32).
+// The smooth field as smooth_field computes it: modes from 4 uniforms each in float32, each
+// mode's cosine by float64 angle addition through rt_sincos_d (the host's sincos_f64), rounded
+// once and summed in mode order; its per-sample peak |f| as float bits (ordered as u32).
 extern "C" __global__ void of_field(const float* uni, unsigned b, unsigned h, unsigned w,
                                     float maxc, const float* axes, float* f, unsigned* peak) {
     unsigned long long i = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;
@@ -9,18 +10,19 @@ extern "C" __global__ void of_field(const float* uni, unsigned b, unsigned h, un
     if (i >= hw * b) return;
     unsigned s = (unsigned)(i / hw);
     unsigned p = (unsigned)(i % hw);
-    float y = axes[p / w], x = axes[h + p % w];
-    const float pi = 3.14159265358979f, two_pi = 6.28318530717959f;
+    double y = (double)axes[p / w], x = (double)axes[h + p % w];
+    const double pi = (double)3.14159265358979f;
+    const float two_pi = 6.28318530717959f;
     const float* r = uni + 16 * s;
     float v = 0.f;
     for (int m = 0; m < 4; ++m) {
-        float fz = __fmul_rn(__fsub_rn(__fmul_rn(2.f, r[4 * m]), 1.f), maxc);
         float fy = __fmul_rn(__fsub_rn(__fmul_rn(2.f, r[4 * m + 1]), 1.f), maxc);
         float fx = __fmul_rn(__fsub_rn(__fmul_rn(2.f, r[4 * m + 2]), 1.f), maxc);
         float ph = __fmul_rn(two_pi, r[4 * m + 3]);
-        float arg = __fmul_rn(pi, __fadd_rn(__fadd_rn(__fmul_rn(fz, 0.f), __fmul_rn(fy, y)),
-                                            __fmul_rn(fx, x)));
-        v = __fadd_rn(v, cosf(__fadd_rn(arg, ph)));
+        double sa, ca, sb, cb;
+        rt_sincos_d(__dmul_rn(pi, __dmul_rn((double)fx, x)), &sa, &ca);
+        rt_sincos_d(__dadd_rn(__dmul_rn(pi, __dmul_rn((double)fy, y)), (double)ph), &sb, &cb);
+        v = __fadd_rn(v, __double2float_rn(__dsub_rn(__dmul_rn(ca, cb), __dmul_rn(sa, sb))));
     }
     f[i] = v;
     warp_max(peak + s, __float_as_uint(fabsf(v)));
