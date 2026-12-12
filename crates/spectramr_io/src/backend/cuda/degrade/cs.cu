@@ -69,9 +69,7 @@ extern "C" __global__ void cs_dc(float2* X, const float2* Y, const float* munc, 
 
 #define CS_S 0.70710677f
 __device__ __forceinline__ float2 cs_pair(float2 a, float2 b, float sb) {
-    float2 p = mul_real(a, CS_S), q = mul_real(b, sb);
-    return make_float2(__fadd_rn(p.x, __fsub_rn(q.x, __fmul_rn(q.y, 0.f))),
-                       __fadd_rn(p.y, __fadd_rn(__fmul_rn(q.x, 0.f), q.y)));
+    return add_alpha(mul_real(a, CS_S), mul_real(b, sb));
 }
 // One Haar level of the n x n top-left block of a T x T tile (row stride T), kernels/haar.rs's
 // products and sums: rows = pairs of rows (down the columns), else pairs of columns.

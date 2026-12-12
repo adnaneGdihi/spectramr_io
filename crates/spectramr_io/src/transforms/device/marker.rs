@@ -45,7 +45,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
                     k.sort_unstable();
                     pyrepr::list(&k)
                 };
-                StageCtx::per_sample_stream_of(
+                StageCtx::per_sample_stream_of_entries(
                     (e("file_id").as_ref(), e("slice_index").as_ref()),
                     "synthetic_marker",
                     st.run_seed,

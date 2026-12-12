@@ -2,7 +2,7 @@
 //! device bodies of the degrade stage, the stage transforms, the Subject stages and the NUFFT.
 //!
 //! Adding a CUDA path (each table row is appended at the END of its table):
-//! - a degradation: a row in `degrade::OPS`; it is then `degrade:<source>/<axis>` to the
+//! - a degradation: a row in `degrade::table::OPS`; it is then `degrade:<source>/<axis>` to the
 //!   dispatcher and the coverage gate;
 //! - a single-output stage transform with no data check: a row in `transforms::OPS`; the Subject
 //!   launcher runs it as the degenerate stage (`image` in, same shape and dtype out);

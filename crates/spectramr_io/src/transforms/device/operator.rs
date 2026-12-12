@@ -135,7 +135,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
     for b in 0..bn {
         let (f, s) = item(b);
         let keys = || pyrepr::list(&keys_of(call, b));
-        let stream = StageCtx::per_sample_stream_of(
+        let stream = StageCtx::per_sample_stream_of_entries(
             (f.as_ref(), s.as_ref()),
             NAME,
             st.run_seed,
@@ -240,7 +240,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
         for key in &st.kspace_keys {
             let keys = || pyrepr::list(&keys_of(call, b));
             let salt = noise_salt(key);
-            let stream = StageCtx::per_sample_stream_of(
+            let stream = StageCtx::per_sample_stream_of_entries(
                 (f.as_ref(), s.as_ref()),
                 NAME,
                 st.run_seed,

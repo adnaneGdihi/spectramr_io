@@ -113,3 +113,17 @@ pub(super) fn at_least(b: Buf, need: usize, what: &str) -> PyResult<u64> {
     }
     Ok(b.ptr)
 }
+
+/// The status record `(int32 [10] tensor, op id, call id)` of `gpu_status.reserve`, its tensor
+/// checked like every other argument; `None` keeps no record.
+pub(super) fn record_of(
+    r: Option<(Bound<'_, PyAny>, i32, i32)>,
+    device: i32,
+) -> PyResult<(u64, i32, i32)> {
+    use super::super::backend::cuda::status::RECORD_BYTES;
+    let Some((t, op, call)) = r else {
+        return Ok((0, 0, 0));
+    };
+    let b = buf(&t, "record", device, Some("<i4"))?;
+    Ok((at_least(b, RECORD_BYTES, "record")?, op, call))
+}

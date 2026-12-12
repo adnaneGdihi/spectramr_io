@@ -93,7 +93,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
                 k.sort_unstable();
                 pyrepr::list(&k)
             };
-            let stream = StageCtx::per_sample_stream_of(
+            let stream = StageCtx::per_sample_stream_of_entries(
                 (e("file_id").as_ref(), e("slice_index").as_ref()),
                 "graph_encoding",
                 st.run_seed,

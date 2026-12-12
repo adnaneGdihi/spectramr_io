@@ -25,6 +25,7 @@
 
 use super::super::core::error::Result;
 use super::super::kernels::fft::Dir;
+use super::super::kernels::math::canon::{canon, canon_c};
 use super::super::kernels::math::elementwise::{
     CHUNK, add_alpha, clamp, magnitude_threads, mul_real, sign, try_for_chunks,
 };
@@ -42,7 +43,7 @@ super::op::numbers!(Complex ComplexGaussian = "complex_gaussian" by complex_gaus
 super::op::numbers!(Magnitude Rician = "rician" by rician { sigma_max = 0.3 });
 
 /// The two normal fields of a call, `n` values per sample each, in the owner's order.
-pub(super) fn normal_pair<'a>(ctx: &Ctx<'a>, a: &str, b: &str) -> Result<(Src<'a>, Src<'a>)> {
+pub(crate) fn normal_pair<'a>(ctx: &Ctx<'a>, a: &str, b: &str) -> Result<(Src<'a>, Src<'a>)> {
     let (s, n) = (ctx.shape[0], ctx.per_sample());
     Ok((
         ctx.draw_at(a, Kind::Normal, s, n, 2 * n, 0)?,
@@ -128,19 +129,24 @@ pub(super) fn add_scaled(d: &mut C32, w: C32, unit: Option<f32>, g: f32) {
     *d = add_alpha(*d, mul_real(w, g));
 }
 
-pub(super) fn complex_gaussian(o: &ComplexGaussian, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// D1's divisors at θ, float32: `sigma = rms / den / root2`.
+pub(crate) fn complex_gaussian_den(o: &ComplexGaussian, ctx: &Ctx) -> (f32, f32) {
     let (snr_max, snr_min) = (o.snr_max_db, o.snr_min_db);
     let snr_db = snr_max + (snr_min - snr_max) * ctx.theta;
+    (10f64.powf(snr_db / 20.0) as f32, 2f64.sqrt() as f32)
+}
+
+pub(super) fn complex_gaussian(o: &ComplexGaussian, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let [_, _, h, w] = ctx.shape;
     let n = ctx.per_sample();
     let (re, im) = normal_pair(ctx, "re", "im")?;
-    let (den, root2) = (10f64.powf(snr_db / 20.0) as f32, 2f64.sqrt() as f32);
+    let (den, root2) = complex_gaussian_den(o, ctx);
     let sigma: Vec<f32> = sample_rms(buf, n, ctx.threads)?
         .iter()
         .map(|rms| rms / den / root2)
         .collect();
     if !re.is_given() {
-        return add_noise(buf, n, &sigma, &re, &im, None, ctx.threads).map(|_| Applied::Done);
+        return add_noise(buf, n, &sigma, &re, &im, None, ctx.threads).map(|_| Applied::Computed);
     }
     // The owner's draws are k-space noise: bring them to the image as ifft2c(n_re + i n_im).
     let mut noise = vec![C32::new(0.0, 0.0); buf.len()];
@@ -162,7 +168,7 @@ pub(super) fn complex_gaussian(o: &ComplexGaussian, ctx: &Ctx, buf: &mut [C32]) 
         }
         Ok(())
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// `_signal_level`: each sample's `robust_quantile(|x|, 0.99)` over its coils, floored at 1e-12.
@@ -198,7 +204,7 @@ fn rician(o: &Rician, ctx: &Ctx, mag: &mut [f32]) -> Result<Applied> {
         }
         Ok(())
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// `_noise_sigma` per sample: `max(0.3 θ std(|x|), 0.05 θ)` with Python's `max` (a NaN std
@@ -264,6 +270,7 @@ fn core_apply(ctx: &Ctx, mut out: DataMut, signed_rician_noise: bool) -> Result<
                     } else {
                         add_scaled(v, C32::new(a[k], b[k]), None, sigma);
                     }
+                    *v = canon_c(*v);
                 }
             }
             Ok(())
@@ -274,12 +281,12 @@ fn core_apply(ctx: &Ctx, mut out: DataMut, signed_rician_noise: bool) -> Result<
                 let sigma = sigma[smp];
                 for k in at..at + len {
                     let v = &mut piece[k];
-                    *v = if signed_rician_noise {
+                    *v = canon(if signed_rician_noise {
                         // Odd in x, so it differs from D2 wherever x <= 0 (tests_rician_sites).
                         sign(*v) * rician_magnitude(v.abs(), a[k], b[k], sigma)
                     } else {
                         *v + sigma * a[k]
-                    };
+                    });
                 }
             }
             Ok(())

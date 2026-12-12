@@ -6,6 +6,10 @@ __device__ __forceinline__ float2 mul_real(float2 z, float m) {
     return make_float2(__fsub_rn(__fmul_rn(z.x, m), __fmul_rn(z.y, 0.0f)),
                        __fadd_rn(__fmul_rn(z.x, 0.0f), __fmul_rn(z.y, m)));
 }
+__device__ __forceinline__ double2 mul_real(double2 z, double m) {
+    return make_double2(__dsub_rn(__dmul_rn(z.x, m), __dmul_rn(z.y, 0.0)),
+                        __dadd_rn(__dmul_rn(z.x, 0.0), __dmul_rn(z.y, m)));
+}
 // `a + b` as torch adds complex tensors (`add_alpha`).
 __device__ __forceinline__ float2 add_alpha(float2 a, float2 b) {
     return make_float2(__fadd_rn(a.x, __fsub_rn(b.x, __fmul_rn(b.y, 0.0f))),

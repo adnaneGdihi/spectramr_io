@@ -43,6 +43,7 @@ _META_KEYS = (
     "coil_maps_calibration",
     "kspace_log_scaled",
     "coil_maps_source",
+    "bart_flip_layout",
 )
 
 
@@ -177,7 +178,7 @@ def stage(
     keys = None if seeds is None else [int(s) for s in seeds]
     ids = tuple(str(e.get("file_id", f"item {k}")) for k, e in enumerate(entries))
     # One crossing: plan, allocate, reserve the status record and launch; nothing waits.
-    reads, outs, cells, host, drops, like, warns, record = _native.gpu_stage_run(
+    reads, outs, cells, host, drops, like, warns, call = _native.gpu_stage_run(
         name, list(tensors.items()), per, entries, ids, dev,
         torch._C._cuda_getCurrentRawStream(dev.index), image=image, seeds=keys, piece=_piece,
     )  # fmt: skip
@@ -193,7 +194,7 @@ def stage(
     res.provenance = {"stage": name, "backend": "cuda"}
     if f"{image}.mask" in reads:
         res.provenance["mask_source"] = f"{image}.mask"
-    res._ids, res._items, res._call = ids, tuple(per), record[2]
+    res._ids, res._items, res._call = ids, tuple(per), call
     if status is not None:
         gpu_status.landed(dev)
     for m in warns:  # the host stage's RuntimeWarnings, as often as the host raises them

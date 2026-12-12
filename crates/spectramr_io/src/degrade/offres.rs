@@ -293,7 +293,7 @@ pub(crate) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<
             Ok(())
         })?;
     }
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 #[cfg(test)]

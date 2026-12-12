@@ -17,7 +17,8 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
-use super::kspace::{Mul, Per, through_kspace};
+use super::kplan::{Domain, Factors, KPlan};
+use super::kspace::Per;
 use super::op_read::retired_repr;
 use super::timing::line_rank;
 use super::{Applied, C32, Ctx};
@@ -71,7 +72,12 @@ fn ranks(ctx: &Ctx, order: &Option<Meta>) -> Result<Vec<usize>> {
     Ok(line_rank(ctx.shape[2], centric))
 }
 
-fn tse_t2_blur(o: &TseT2Blur, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+super::kplan::host!(
+    tse_t2_blur(TseT2Blur) = tse_t2_blur_plan,
+    t1_shot_blur(T1ShotBlur) = t1_shot_blur_plan,
+);
+
+pub(crate) fn tse_t2_blur_plan(o: &TseT2Blur, ctx: &Ctx) -> Result<KPlan<'static>> {
     // A bool is refused as the owner's `isinstance(etl, bool)`; its repr is the value's.
     let etl = match &o.etl {
         None => 16.0,
@@ -87,7 +93,7 @@ fn tse_t2_blur(o: &TseT2Blur, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let max = o.max_train_over_t2;
     let rank = ranks(ctx, &o.order)?;
     if ctx.theta == 0.0 {
-        return Ok(Applied::Identity);
+        return Ok(KPlan::Skip(Applied::Identity));
     }
     let den = max * ctx.theta;
     if den == 0.0 {
@@ -106,10 +112,10 @@ fn tse_t2_blur(o: &TseT2Blur, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         .iter()
         .map(|&r| (-(te(r) - centre) / t2).exp() as f32)
         .collect();
-    through_kspace(ctx, buf, Mul::Real(&w), Per::Line)
+    Ok(KPlan::Mul(Factors::Real(w), Per::Line, Domain::Always))
 }
 
-fn t1_shot_blur(o: &T1ShotBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(crate) fn t1_shot_blur_plan(o: &T1ShotBlur, ctx: &Ctx) -> Result<KPlan<'static>> {
     match &o.profile_ti_fa_ignored {
         None | Some(Meta::None | Meta::Str(_)) => {}
         Some(v) => {
@@ -132,7 +138,7 @@ fn t1_shot_blur(o: &T1ShotBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let max = o.max_train_over_t1;
     let rank = ranks(ctx, &o.order)?;
     if ctx.theta == 0.0 {
-        return Ok(Applied::Identity);
+        return Ok(KPlan::Skip(Applied::Identity));
     }
     let h = ctx.shape[2];
     let (e1, cos_a) = ((-tr / t1).exp(), fa.to_radians().cos());
@@ -152,5 +158,5 @@ fn t1_shot_blur(o: &T1ShotBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
         .iter()
         .map(|&r| (1.0 + (m(r) - centre) / m_ss) as f32)
         .collect();
-    through_kspace(ctx, buf, Mul::Real(&w), Per::Line)
+    Ok(KPlan::Mul(Factors::Real(w), Per::Line, Domain::Always))
 }

@@ -4,6 +4,7 @@
 //! Tensors are read through `shape`, `dtype` and `data_ptr()`; the launch still holds every
 //! address to its allocation (`subject::check`). Nothing here waits for the device.
 
+use super::super::backend::cuda::status::RECORD_BYTES;
 use super::super::backend::cuda::subject::{self as cuda, Buffers, Extents};
 use super::super::transforms::device::{self, Call};
 use super::classes::meta_py::{As, meta_out};
@@ -19,7 +20,7 @@ static RESERVE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 
 /// What one stage call hands back to `gpu_stage.stage`: the keys it read, the output tensors
 /// (plan order), the status cells (None without a status), the host entries, the dropped keys,
-/// the `like` rows, the host stage's warnings, and the status record.
+/// the `like` rows, the host stage's warnings, and the status call id (0 without a status).
 type Run<'py> = (
     Vec<String>,
     Vec<(String, Bound<'py, PyAny>)>,
@@ -28,7 +29,7 @@ type Run<'py> = (
     Vec<String>,
     Vec<(String, String, String)>,
     Vec<String>,
-    (u64, i32, i32),
+    i32,
 );
 
 fn empty<'py>(
@@ -48,6 +49,22 @@ fn empty<'py>(
         .call(PyTuple::new(py, shape)?, Some(&kw))?;
     let ptr = t.call_method0("data_ptr")?.extract()?;
     Ok((t, ptr))
+}
+
+/// The address of `gpu_status.reserve`'s record tensor (int32, on `ordinal`, at least
+/// [`RECORD_BYTES`]), read through `data_ptr()` like the batch tensors.
+fn record_ptr(t: &Bound<'_, PyAny>, ordinal: i32) -> PyResult<u64> {
+    let dev: i32 = t.call_method0("get_device")?.extract()?;
+    let n: usize = t.call_method0("numel")?.extract()?;
+    let dtype = t.getattr("dtype")?.str()?.to_string();
+    if dev != ordinal || dtype != "torch.int32" || 4 * n < RECORD_BYTES {
+        return Err(PyValueError::new_err(format!(
+            "record: a {dtype} tensor of {n} values on device {dev}; the call needs int32 x \
+             {} on device {ordinal}",
+            RECORD_BYTES / 4
+        )));
+    }
+    t.call_method0("data_ptr")?.extract()
 }
 
 /// Stage `name` on the batch tensors `tensors` (`(key, tensor)`, all on `device`, a
@@ -137,10 +154,11 @@ fn gpu_stage_run<'py>(
             m.getattr("reserve").map(Bound::unbind)
         })?;
         let per = PyTuple::new(py, &items)?;
-        reserve
+        let (t, op, call): (Bound<'py, PyAny>, i32, i32) = reserve
             .bind(py)
             .call1((name, ids, &device, per))?
-            .extract()?
+            .extract()?;
+        (record_ptr(&t, ordinal)?, op, call)
     } else {
         (0, 0, 0)
     };
@@ -188,7 +206,7 @@ fn gpu_stage_run<'py>(
         p.drops,
         p.like,
         p.warnings,
-        record,
+        record.2,
     ))
 }
 

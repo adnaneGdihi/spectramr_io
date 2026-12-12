@@ -21,6 +21,8 @@ pub mod coil_keep;
 pub mod concat;
 pub mod copies;
 pub mod crop_pad;
+pub mod digital_twin;
+pub mod double_angle;
 pub mod echoes;
 pub mod fft_heads;
 pub mod fixed_scale;
@@ -38,6 +40,7 @@ pub mod masked;
 pub mod meta_task;
 pub mod noise_gate;
 pub mod operator;
+pub mod physics_mask;
 pub mod plan_cache;
 pub mod rep;
 pub mod rep_nex;
@@ -47,6 +50,7 @@ pub mod resample;
 pub mod resample_ref;
 pub mod rescale_mask;
 pub mod resize;
+pub mod sim2rank;
 pub mod smart;
 pub mod space;
 pub mod truncation;
@@ -173,6 +177,8 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("CoilSubset", coil_keep),
     row!("CoilDropout", coil_keep),
     row!("_KSpaceToInputTransform", kspace_input),
+    row!("Sim2RankDegradationTransform", sim2rank),
+    row!("DigitalTwinDegradation", digital_twin),
     row!("NoiseGateTransform", noise_gate),
     row!("KeptMeasurementCheck", kept),
     row!("KSpaceTruncation", truncation),
@@ -239,6 +245,8 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("Affine", affine_check),
     row!("RandomAffine", affine_check),
     row!("RescaleIntensity", rescale_mask),
+    row!("DoubleAngleB1", double_angle),
+    row!("PhysicsInformedMasking", physics_mask),
 ];
 
 /// The reasons of a stage that checks no data.

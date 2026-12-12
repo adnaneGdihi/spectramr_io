@@ -18,7 +18,6 @@ nat = pytest.importorskip("spectramr_io")
 from spectramr_io import gpu  # noqa: E402
 
 import _heads_cases as H  # noqa: E402
-from _device_parity import assert_close  # noqa: E402
 
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
@@ -45,7 +44,8 @@ def _shell(name, options):
     return Shell()
 
 
-DATASET_LEVEL = {"CentredFit", "FixedScale", "_ResampleToReferenceTransform"} | H.DATASET_LEVEL
+DATASET_LEVEL = H.DATASET_LEVEL | {
+    "CentredFit", "DoubleAngleB1", "FixedScale", "_ResampleToReferenceTransform"}  # fmt: skip
 
 
 def _x(shape, dtype=torch.float32, seed=0):
@@ -138,6 +138,11 @@ CASES = {
         lambda: {"input": _x((4, 6, 5, 3), torch.complex64)}),
     "_KSpaceToInputTransform": _shelled(
         "_KSpaceToInputTransform", {}, lambda: {"kspace": _x((2, 6, 5, 1), torch.complex64)}, image="kspace"),
+    "Sim2RankDegradationTransform": _real(
+        lambda: H.project().Sim2RankDegradationTransform(axis="gibbs", theta=0.5, phase_encode_axis=-1),
+        {"input": _x((2, 16, 12, 1), torch.complex64)}),
+    "DigitalTwinDegradation": _real(lambda: H.twin(("b0", "gibbs")), {"kspace": _x((4, 16, 12, 1))},
+                                    image="kspace"),
     "KeptMeasurementCheck": _shelled(
         "KeptMeasurementCheck", {},
         lambda: {"measured_kspace": _x((4, 8, 6, 2), torch.complex64),
@@ -161,6 +166,13 @@ CASES = {
     "ForegroundMaskExtractor": _shelled(
         "ForegroundMaskExtractor", {"source_image": "input", "mask_name": "fg", "threshold": 0.1},
         lambda: {"input": _x((2, 9, 8, 5))}),
+    "DoubleAngleB1": _shelled(
+        "DoubleAngleB1", {"key": "input", "output": "b1_map", "layout": "bart_flip_layout",
+                          "flip_deg": 60.0},
+        lambda: {"input": _x((4, 6, 5, 2)).abs() + 0.5}),
+    "PhysicsInformedMasking": _real(
+        lambda: H.project().PhysicsInformedMasking(acceleration=4, mask_direction="y"),
+        {"kspace": _x((4, 16, 12, 1))}, image="kspace"),
 }  # fmt: skip
 CASES.update(H.cases(_shell))
 
@@ -169,6 +181,7 @@ CASES.update(H.cases(_shell))
 HOST_FIELDS = {
     "KeptMeasurementCheck": {"measurement_grid": [8, 6],
                              "coil_maps_calibration": "acs_size=4;kernel_size=6"},
+    "DoubleAngleB1": {"bart_flip_layout": [2, 2]},
 }  # fmt: skip
 
 
@@ -229,15 +242,7 @@ def test_the_device_batch_is_the_host_collated_batch(name) -> None:
             d, w = d["data"], w["data"]
         else:
             _same(key, d, w)
-        if torch.is_tensor(w) and name in H.BITWISE:
-            assert H.same_bits(d, w), key
-        elif torch.is_tensor(w) and name in H.TOLERANCE:
-            assert H.ulps(d, w) <= H.TOLERANCE[name], (key, H.ulps(d, w))
-        elif torch.is_tensor(w) and name in H.ATOL and (w.is_floating_point() or w.is_complex()):
-            pa = H.THROUGH_FFT.get(name)
-            if pa is not None and (w.is_complex() or w.dim() <= pa or w.shape[pa] % 2):
-                pa = None
-            assert_close(d, w, H.ATOL[name], key, fft_specials=name in H.THROUGH_FFT, pair_axis=pa)
+        H.compare(name, key, d, w)
 
 
 def _to_device(v):

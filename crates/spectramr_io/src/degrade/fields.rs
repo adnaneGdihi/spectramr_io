@@ -64,5 +64,5 @@ fn coil_miscal(ctx: &Ctx, a: f32, x: &[C32], out: &mut [C32]) -> Result<Applied>
             *v = 1.0 + a * (sum / 4.0);
         }
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }

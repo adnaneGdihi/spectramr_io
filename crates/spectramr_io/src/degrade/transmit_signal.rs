@@ -17,7 +17,7 @@ const MODELS: &str = "['gre', 'spin_echo', 'spoiled_gre', 'tse']";
 const MAX_GRE_FA_DEG: f64 = 120.0;
 
 /// A sequence's transmit model with its float32 constants.
-pub(super) enum Signal {
+pub(crate) enum Signal {
     /// `sin(κ 90°) sin²(κ 180° / 2)`.
     SpinEcho,
     /// `sin(κ α) / sin α`, or with a TR the Ernst ratio; `e1 = exp(-TR / T1)`.
@@ -34,7 +34,7 @@ fn py(v: f64) -> String {
 
 impl Signal {
     /// `check_signal_args` on the options `sequence`, `fa_deg`, `tr_ms`, `t1_ms`.
-    pub(super) fn of(seq: &str, fa: Option<f64>, tr: Option<f64>, t1: f64) -> Result<Self> {
+    pub(crate) fn of(seq: &str, fa: Option<f64>, tr: Option<f64>, t1: f64) -> Result<Self> {
         let gre = match seq {
             "gre" | "spoiled_gre" => true,
             "spin_echo" | "tse" => false,

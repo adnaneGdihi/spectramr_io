@@ -9,6 +9,7 @@
 //! so every kernel is fork-safe. Inputs are slices; outputs are caller-owned slices; no kernel
 //! allocates more than its stated peak (in each module doc).
 
+pub mod acos;
 pub mod axis;
 pub mod canon;
 pub mod cat;
@@ -35,6 +36,7 @@ mod powpos_tab;
 pub mod reduce;
 pub mod rician;
 pub mod sign;
+pub mod sincos;
 pub mod stack;
 
 #[cfg(test)]

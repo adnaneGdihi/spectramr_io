@@ -39,7 +39,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
             pyrepr::list(&k)
         };
         let salt = st.salt();
-        let stream = StageCtx::per_sample_stream_of(
+        let stream = StageCtx::per_sample_stream_of_entries(
             (e("file_id").as_ref(), e("slice_index").as_ref()),
             OP,
             st.run_seed,

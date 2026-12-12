@@ -257,3 +257,38 @@ def close(d, w, rel):
         return True
     err = (d[fin].double() - w[fin].double()).abs().max()
     return bool(err <= rel * w[fin].double().abs().max())
+
+
+def compare(name, key, d, w):
+    """Compare one device output with the host's at the case's declared precision."""
+    from _device_parity import assert_close
+
+    if torch.is_tensor(w) and name in BITWISE:
+        assert same_bits(d, w), key
+    elif torch.is_tensor(w) and name in TOLERANCE:
+        assert ulps(d, w) <= TOLERANCE[name], (key, ulps(d, w))
+    elif torch.is_tensor(w) and name in ATOL and (w.is_floating_point() or w.is_complex()):
+        pa = THROUGH_FFT.get(name)
+        if pa is not None and (w.is_complex() or w.dim() <= pa or w.shape[pa] % 2):
+            pa = None
+        assert_close(d, w, ATOL[name], key, fft_specials=name in THROUGH_FFT, pair_axis=pa)
+
+
+def project():
+    import spectramr.data.plane.project as P
+
+    return P
+
+
+def twin(chain):
+    from spectramr.infrastructure.physics.digital_twin.levels import _NATIVE_STAGE_FLAGS
+    from spectramr.infrastructure.physics.digital_twin.provider import TwinProvider
+    from spectramr.infrastructure.physics.digital_twin.simulator import DigitalTwinSimulator
+
+    def make(size):
+        flags = dict.fromkeys(_NATIVE_STAGE_FLAGS.values(), False)
+        flags.update({_NATIVE_STAGE_FLAGS[s]: True for s in chain})
+        return DigitalTwinSimulator(im_size=size, marker_type="none", mask_axis="phase",
+                                    phase_encode_axis=-2, **flags)  # fmt: skip
+
+    return project().DigitalTwinDegradation(TwinProvider(make, size=(16, 12)), pe_axis="W")

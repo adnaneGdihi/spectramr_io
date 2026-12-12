@@ -354,5 +354,5 @@ pub(crate) fn through_kspace_unless_one(
     if m.all_one() {
         return Ok(Applied::Done);
     }
-    through_kspace(ctx, buf, m, per)
+    through_kspace(ctx, buf, m, per).map(|_| Applied::Computed)
 }
