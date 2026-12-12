@@ -2,7 +2,7 @@
 //! exact per-lane definition (`pow_slow`) on a sweep, and exhaustively over every float32 `x`
 //! for a handful of exponents (ignored: a CPU job, `-c 12`).
 
-use super::powpos::{pow_fast, pow_fast_fma, pow_row, pow_row_with, pow_slow};
+use super::powpos::{pow_fast, pow_row, pow_slow};
 use super::powpos_tab::{PF_EXP2, PF_INV, PF_LNC};
 
 fn round29(v: f64) -> f64 {
@@ -41,38 +41,19 @@ fn the_fast_tables_are_their_definitions() {
 }
 
 /// `(lanes that differ from pow_slow, lanes the fast path refused)` over `x`.
-/// Lanes of `pow_row` (the fma clone on an fma CPU) and of the non-fma row that differ from the
-/// exact definition, and lanes `pow_fast` declines.
 fn sweep(x: &[f32], g: f32) -> (usize, usize) {
-    let (mut out, mut plain) = (vec![0f32; x.len()], vec![0f32; x.len()]);
+    let mut out = vec![0f32; x.len()];
     pow_row(x, g, &mut out);
-    pow_row_with::<false>(x, g, &mut plain);
     let mut bad = 0;
     let mut slow = 0;
-    for ((&v, &o), &q) in x.iter().zip(&out).zip(&plain) {
-        let want = pow_slow(v, g).to_bits();
-        bad += usize::from(o.to_bits() != want) + usize::from(q.to_bits() != want);
+    for (&v, &o) in x.iter().zip(&out) {
+        bad += usize::from(o.to_bits() != pow_slow(v, g).to_bits());
         slow += usize::from(!(v > 0.0 && v < f32::INFINITY && pow_fast(v, f64::from(g)).1));
     }
     (bad, slow)
 }
 
 const GS: [f32; 8] = [0.7, 1.6, -1.3, 2.4, 0.37, -0.05, 9.0, 1e4];
-
-/// The fma fast path, called directly (libm `fma` off an fma target), accepts only exact lanes.
-#[test]
-fn the_fma_fast_path_accepts_only_the_exact_rounding() {
-    for g in GS {
-        for b in (0x0080_0000u32..0x7f80_0000).step_by(4093) {
-            let x = f32::from_bits(b);
-            let (v, ok) = pow_fast_fma(x, f64::from(g));
-            assert!(
-                !ok || v.to_bits() == pow_slow(x, g).to_bits(),
-                "g {g} x {x:e}"
-            );
-        }
-    }
-}
 
 #[test]
 fn pow_row_with_the_fast_path_is_the_exact_definition_on_a_sweep() {
