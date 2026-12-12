@@ -180,7 +180,7 @@ pub(super) fn rigid_with(
     }
     gather(0, h)?;
     dev.fft(out, out, true)?;
-    Ok(Outcome::Written)
+    Ok(Outcome::Computed)
 }
 
 /// The fused path: `st_rigid_cols` takes each run of lines' column DFT from its pose rendered on

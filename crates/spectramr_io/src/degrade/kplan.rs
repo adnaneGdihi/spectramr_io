@@ -101,17 +101,21 @@ pub(crate) fn run(ctx: &Ctx, buf: &mut [C32], plan: KPlan) -> Result<Applied> {
     let [_, _, h, w] = ctx.shape;
     match plan {
         KPlan::Skip(a) => Ok(a),
-        KPlan::Mul(m, per, Domain::Always) => through_kspace(ctx, buf, m.as_mul(), per),
+        KPlan::Mul(m, per, Domain::Always) => {
+            through_kspace(ctx, buf, m.as_mul(), per)?;
+            Ok(Applied::Computed)
+        }
         KPlan::Mul(m, per, Domain::UnlessOne) => {
             through_kspace_unless_one(ctx, buf, m.as_mul(), per)
         }
         KPlan::Mul(m, per, Domain::Image) => {
             scale(buf, ctx.shape, m.as_mul(), per, ctx.threads)?;
-            Ok(Applied::Done)
+            Ok(Applied::Computed)
         }
         KPlan::Ramp(p) => {
             let t = p.table(h, w, ctx.threads)?;
-            through_kspace(ctx, buf, Mul::Complex(&t), Per::Point)
+            through_kspace(ctx, buf, Mul::Complex(&t), Per::Point)?;
+            Ok(Applied::Computed)
         }
         KPlan::Bernoulli { thr, u, rows, cols } => {
             let mut m = vec![0f32; h * w];
@@ -122,7 +126,8 @@ pub(crate) fn run(ctx: &Ctx, buf: &mut [C32], plan: KPlan) -> Result<Applied> {
             for y in rows {
                 m[y * w + cols.start..y * w + cols.end].fill(1.0);
             }
-            through_kspace(ctx, buf, Mul::Real(&m), Per::Point)
+            through_kspace(ctx, buf, Mul::Real(&m), Per::Point)?;
+            Ok(Applied::Computed)
         }
     }
 }

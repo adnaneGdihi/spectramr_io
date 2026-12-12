@@ -293,7 +293,7 @@ pub(crate) fn rigid_scaled(
         ctx.threads,
     )?;
     fft2c(buf, (h, w, 1), Dir::Inverse, ctx.threads)?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 pub(crate) fn pulsatile_plan(o: &Pulsatile, ctx: &Ctx) -> Result<Option<Poses>> {

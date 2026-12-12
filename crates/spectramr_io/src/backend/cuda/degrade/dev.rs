@@ -82,3 +82,9 @@ pub(super) fn abs(dev: &Dev, z: u64, out: u64) -> Result<()> {
     let n = dev.elems();
     dev.run("st_abs", n, &mut [Arg::P(z), Arg::P(out), Arg::L(n as u64)])
 }
+
+/// The canonical NaN over the complex `out` (`Outcome::Computed`).
+pub(super) fn canon(dev: &Dev, out: u64) -> Result<()> {
+    let n = 2 * dev.elems();
+    dev.run("st_canon", n, &mut [Arg::P(out), Arg::L(n as u64)])
+}

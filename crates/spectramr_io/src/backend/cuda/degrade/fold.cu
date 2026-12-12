@@ -84,7 +84,7 @@ extern "C" __global__ void fd_crop(const float2* t, void* out, const float* sup,
     const float* sp = sup + 3 * (p / c);
     float d = __fsub_rn((float)y, sp[0]);
     float keep = (d >= -sp[2] && d < sp[2]) ? 1.0f : 0.0f;
-    float2 v = mul_real(t[(p * w + xx) * 3ull * h + h + y], keep);
+    float2 v = rt_canon(mul_real(t[(p * w + xx) * 3ull * h + h + y], keep));
     if (real) ((float*)out)[i] = v.x;
     else ((float2*)out)[i] = v;
 }

@@ -72,7 +72,7 @@ extern "C" __global__ void ns_add(const void* x, void* out, const float* sigma, 
     float a = normal_f32(k0, k1, smp * stride + off_re + j);
     if (mode == 2) {
         float v = ((const float*)x)[i];
-        ((float*)out)[i] = __fadd_rn(v, __fmul_rn(g, a));
+        ((float*)out)[i] = rt_canon(__fadd_rn(v, __fmul_rn(g, a)));
         return;
     }
     float b = normal_f32(k0, k1, smp * stride + off_im + j);
@@ -81,11 +81,11 @@ extern "C" __global__ void ns_add(const void* x, void* out, const float* sigma, 
         float u = __fadd_rn(fabsf(v), __fmul_rn(a, g)), w = __fmul_rn(b, g);
         float r = __fsqrt_rn(__fadd_rn(__fmul_rn(u, u), __fmul_rn(w, w)));
         float sg = (float)(0.0f < v) - (float)(v < 0.0f);
-        ((float*)out)[i] = __fmul_rn(sg, r);
+        ((float*)out)[i] = rt_canon(__fmul_rn(sg, r));
         return;
     }
     float2 z = ((const float2*)x)[i];
     float2 d = mode == 0 ? mul_real(make_float2(a, b), g)
                          : make_float2(__fmul_rn(a, g), __fmul_rn(b, g));
-    ((float2*)out)[i] = add_alpha(z, d);
+    ((float2*)out)[i] = rt_canon(add_alpha(z, d));
 }

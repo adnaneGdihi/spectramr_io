@@ -299,5 +299,5 @@ pub(super) fn run(
         Arg::P(out),
     ];
     l.run("of_crop_add", blocks(h * w, bc), 256, &mut a)?;
-    Ok(Outcome::Written)
+    Ok(Outcome::Computed)
 }

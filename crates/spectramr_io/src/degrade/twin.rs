@@ -95,7 +95,7 @@ pub(super) fn run(
     each_stage(ctx, sched, |sub, stage| {
         run_stage(sub, lv, stage, out, n_noise)
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// The call's noise normal count, `2 B (C H W)`.

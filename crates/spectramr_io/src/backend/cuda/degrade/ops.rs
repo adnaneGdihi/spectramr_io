@@ -87,7 +87,7 @@ pub(super) fn corr(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) -> Re
         Arg::F(dev.ortho()),
     ];
     dev.run("st_add_shifted", n, &mut a)?;
-    Ok(Outcome::Written)
+    Ok(Outcome::Computed)
 }
 
 /// A k-space window as `ifft(fft(x) ifftshift(m))`: the centring shifts cancel around a
@@ -97,8 +97,8 @@ pub(super) fn window(dev: &Dev, wnd: Window, (x, out): (u64, u64)) -> Result<Out
         return Ok(Outcome::Unchanged);
     }
     let (m, per) = match wnd {
-        Window::Skip(Applied::Done) => return Ok(Outcome::Unchanged),
         Window::Skip(Applied::Identity) => return Ok(Outcome::Identity),
+        Window::Skip(_) => return Ok(Outcome::Unchanged),
         Window::Mul(m, per) => (m, per),
     };
     let [b, c, h, w] = dev.shape;
@@ -131,7 +131,7 @@ pub(super) fn window(dev: &Dev, wnd: Window, (x, out): (u64, u64)) -> Result<Out
     ];
     dev.run("st_window", total, &mut a)?;
     dev.fft(buf, out, true)?;
-    Ok(Outcome::Written)
+    Ok(Outcome::Computed)
 }
 
 /// Window ops: bind the options, take the host factor, run [`window`].

@@ -203,7 +203,7 @@ pub(crate) fn run(ctx: &Ctx, buf: &mut [C32], plan: Option<Poses>) -> Result<App
         }
     }
     fftc(buf, h, w, axes, Dir::Inverse, ctx.threads)?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// A pose-plan op's host kernel: its `*_plan`, run on `buf`.

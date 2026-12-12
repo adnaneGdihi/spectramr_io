@@ -202,7 +202,7 @@ extern "C" __global__ void ka_select(const float2* x, const float2* y, float2* o
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= total) return;
     bool dead = tab[i / hw] != 0.0f;
-    out[i] = !dead ? x[i] : full ? make_float2(0.0f, 0.0f) : y[i];
+    out[i] = !dead ? x[i] : full ? make_float2(0.0f, 0.0f) : rt_canon(y[i]);
 }
 
 // k-space noise on the unnormalised FFT y in place: z o, times the Gaussian window

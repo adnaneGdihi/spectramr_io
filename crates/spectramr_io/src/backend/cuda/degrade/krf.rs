@@ -76,7 +76,7 @@ pub(super) fn spike_with(
         Arg::L(total as u64),
     ];
     dev.run("ka_keep_if_none", total, &mut a)?;
-    Ok(Outcome::Written)
+    Ok(Outcome::Computed)
 }
 
 /// The tone weights of [`tones`]: `B C H J` complex past the shared layout.
@@ -131,7 +131,7 @@ pub(super) fn tones(dev: &Dev, t: &Tones, (x, out): (u64, u64)) -> Result<Outcom
     ];
     dev.run("ka_tone_add", total, &mut a)?;
     dev.fft(buf, out, true)?;
-    Ok(Outcome::Written)
+    Ok(Outcome::Computed)
 }
 
 /// D32 `emi`.

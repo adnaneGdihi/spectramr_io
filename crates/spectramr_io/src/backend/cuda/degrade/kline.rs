@@ -63,7 +63,7 @@ pub(super) fn emi_burst(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) 
     ];
     dev.run("ka_burst", total, &mut a)?;
     dev.fft(buf, out, true)?;
-    Ok(Outcome::Written)
+    Ok(Outcome::Computed)
 }
 
 /// The column transforms' work area (`B C W` transforms of length `H`).
@@ -104,5 +104,5 @@ pub(super) fn gradient_delay(
     plan::fftn(&dev.l, dev.ordinal, &[h], b * c * w, (buf, buf), ws, true)?;
     let mut a = [Arg::P(buf), Arg::P(out), u(w), u(h), Arg::L(total)];
     dev.run("ka_transpose", total as usize, &mut a)?;
-    Ok(Outcome::Written)
+    Ok(Outcome::Computed)
 }

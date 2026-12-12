@@ -30,6 +30,7 @@ pub(crate) static MODULE: Module = Module {
     kernels: &[
         "st_lift",
         "st_abs",
+        "st_canon",
         "st_window",
         "st_rigid_cols",
         "st_rigid_render",

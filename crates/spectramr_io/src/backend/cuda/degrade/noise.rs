@@ -101,7 +101,7 @@ pub(super) fn cg_with(
     ];
     dev.run("ns_cg_sigma", b, &mut a)?;
     add(dev, io, sigma, 1, 0, &re, Some(&im))?;
-    Ok(Outcome::Written)
+    Ok(Outcome::Computed)
 }
 
 /// The group means (float64) of the core sigma, past the shared layout.

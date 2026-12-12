@@ -38,7 +38,7 @@ mod table;
 mod twin;
 
 pub(super) use dev::Dev;
-use dev::{abs, lift};
+use dev::{abs, canon, lift};
 pub(crate) use module::MODULE;
 pub use planned::{apply_twin_plan, twin_plan_workspace};
 use table::{Body, lookup};
@@ -67,8 +67,10 @@ pub(super) use crate::backend::cuda::runtime::common::BLOCK;
 /// Where a device op left its answer.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Outcome {
-    /// In the complex output.
+    /// In the complex output; the op wrote its own NaN bytes (a move keeps them).
     Written,
+    /// In the complex output, every lane computed: `run` writes the canonical NaN over it.
+    Computed,
     /// The complexified input is the answer (a host kernel's `Done` without a change).
     Unchanged,
     /// `x` itself, unlifted (the host's `Applied::Identity`).
@@ -279,8 +281,9 @@ fn run(
         (Outcome::Identity, _) => dev.l.copy(buffers.out, buffers.x, bytes)?,
         (Outcome::Unchanged, false) => dev.l.copy(buffers.out, buffers.x, bytes)?,
         (Outcome::Unchanged, true) => abs(dev, xc, buffers.out)?,
-        (Outcome::Written, true) => abs(dev, oc, buffers.out)?,
+        (Outcome::Written | Outcome::Computed, true) => abs(dev, oc, buffers.out)?,
         (Outcome::Written, false) => {}
+        (Outcome::Computed, false) => canon(dev, buffers.out)?,
     }
     Ok(())
 }

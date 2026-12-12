@@ -165,5 +165,5 @@ pub(super) fn run(
         Arg::P(out),
     ];
     dev.run("cs_crop", n_out, &mut a)?;
-    Ok(Outcome::Written)
+    Ok(Outcome::Computed)
 }

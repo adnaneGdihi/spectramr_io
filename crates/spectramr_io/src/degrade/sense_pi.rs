@@ -76,7 +76,7 @@ fn pi_residual_aliasing(o: &PiResidualAliasing, ctx: &Ctx, buf: &mut [C32]) -> R
             Ok(())
         })?;
     }
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 fn to32(z: C64) -> C32 {

@@ -89,7 +89,7 @@ pub(super) fn antialias(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) 
                 (src, out),
             )
         }
-        None if noise.is_some() => Ok(Outcome::Written),
+        None if noise.is_some() => Ok(Outcome::Computed),
         None => Ok(Outcome::Unchanged),
     }
 }
@@ -121,5 +121,5 @@ pub(super) fn resolution(
     dev.run("ka_res_sigma", b, &mut a)?;
     knoise(dev, ctx, buf, sigma, psf.map(windows::gaussian_c), 0.0)?;
     dev.fft(buf, out, true)?;
-    Ok(Outcome::Written)
+    Ok(Outcome::Computed)
 }

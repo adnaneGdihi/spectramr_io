@@ -25,6 +25,7 @@
 
 use super::super::core::error::Result;
 use super::super::kernels::fft::Dir;
+use super::super::kernels::math::canon::{canon, canon_c};
 use super::super::kernels::math::elementwise::{
     CHUNK, add_alpha, clamp, magnitude_threads, mul_real, sign, try_for_chunks,
 };
@@ -145,7 +146,7 @@ pub(super) fn complex_gaussian(o: &ComplexGaussian, ctx: &Ctx, buf: &mut [C32]) 
         .map(|rms| rms / den / root2)
         .collect();
     if !re.is_given() {
-        return add_noise(buf, n, &sigma, &re, &im, None, ctx.threads).map(|_| Applied::Done);
+        return add_noise(buf, n, &sigma, &re, &im, None, ctx.threads).map(|_| Applied::Computed);
     }
     // The owner's draws are k-space noise: bring them to the image as ifft2c(n_re + i n_im).
     let mut noise = vec![C32::new(0.0, 0.0); buf.len()];
@@ -167,7 +168,7 @@ pub(super) fn complex_gaussian(o: &ComplexGaussian, ctx: &Ctx, buf: &mut [C32]) 
         }
         Ok(())
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// `_signal_level`: each sample's `robust_quantile(|x|, 0.99)` over its coils, floored at 1e-12.
@@ -269,6 +270,7 @@ fn core_apply(ctx: &Ctx, mut out: DataMut, signed_rician_noise: bool) -> Result<
                     } else {
                         add_scaled(v, C32::new(a[k], b[k]), None, sigma);
                     }
+                    *v = canon_c(*v);
                 }
             }
             Ok(())
@@ -279,12 +281,12 @@ fn core_apply(ctx: &Ctx, mut out: DataMut, signed_rician_noise: bool) -> Result<
                 let sigma = sigma[smp];
                 for k in at..at + len {
                     let v = &mut piece[k];
-                    *v = if signed_rician_noise {
+                    *v = canon(if signed_rician_noise {
                         // Odd in x, so it differs from D2 wherever x <= 0 (tests_rician_sites).
                         sign(*v) * rician_magnitude(v.abs(), a[k], b[k], sigma)
                     } else {
                         *v + sigma * a[k]
-                    };
+                    });
                 }
             }
             Ok(())
