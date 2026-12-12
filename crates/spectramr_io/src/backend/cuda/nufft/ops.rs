@@ -88,10 +88,6 @@ fn scan(l: &Launch, data: u64, n: usize, sums: u64) -> Result<()> {
     Ok(())
 }
 
-fn u(v: usize) -> Arg {
-    Arg::U(v as u32)
-}
-
 fn blocks(n: usize) -> u32 {
     n.div_ceil(BLOCK as usize) as u32
 }

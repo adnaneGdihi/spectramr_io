@@ -159,7 +159,7 @@ extern "C" __global__ void nufft_crop(const float2* grid, u32 n0, u32 n1, u32 k0
     u32 r = (i0 + k0 - n0 / 2) % k0, c = (i1 + k1 - n1 / 2) % k1;
     float s = apod0[i0] * apod1[i1];
     float2 v = grid[item * k0 * k1 + (u64)r * k1 + c];
-    x[item * n0 * n1 + p] = make_float2(v.x * s, v.y * s);
+    x[item * n0 * n1 + p] = rt_canon(make_float2(v.x * s, v.y * s));
 }
 
 // Forward gather: one thread per (sample, item), summed in the CPU kernel's order.
@@ -186,7 +186,7 @@ extern "C" __global__ void nufft_interp(const float2* grid, u32 m, u32 k0, u32 k
         ax += px * wa; ay += py * wa;
         if (++r == k0) r = 0;
     }
-    out[item * m + s] = make_float2(ax, ay);
+    out[item * m + s] = rt_canon(make_float2(ax, ay));
 }
 
 // Adjoint scatter with float atomics: the summation order, so the low bits, vary run to run.

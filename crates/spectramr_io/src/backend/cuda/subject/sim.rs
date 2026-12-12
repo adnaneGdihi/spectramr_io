@@ -8,6 +8,7 @@ use crate::core::error::{Error, Result};
 pub(crate) static MODULE: Module = Module {
     name: "sim.cu",
     source: concat!(
+        include_str!("../runtime/fconst.cuh"),
         include_str!("../runtime/hypot.cu"),
         include_str!("../runtime/hypot64.cu"),
         include_str!("sim.cu"),

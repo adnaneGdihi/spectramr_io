@@ -78,7 +78,7 @@ extern "C" __global__ void ulf_out(const float2* zb, float* y, float s, unsigned
     unsigned long long k = cw / c;
     unsigned ru = (r + (h + 1) / 2) % h, qu = (q + (w + 1) / 2) % w;
     float2 v = zb[(((k * nz + dd) * c + cc) * h + ru) * w + qu];
-    y[i] = hypot_cr(__fmul_rn(v.x, s), __fmul_rn(v.y, s));
+    y[i] = rt_canon(hypot_cr(__fmul_rn(v.x, s), __fmul_rn(v.y, s)));
 }
 // Radix-select keys of each item's positive T1 (others sort past every positive) and the count.
 template <typename T>

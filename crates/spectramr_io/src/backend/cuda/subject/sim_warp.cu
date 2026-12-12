@@ -57,7 +57,7 @@ __device__ void b0_body(const float* x, float* y, const float* tab, unsigned c, 
     float acc[P];
     tri<P>(src, (unsigned long long)h * d * P, (unsigned long long)d * P, P, w, h, d, gx, gy, gz,
            acc);
-    for (int p = 0; p < P; ++p) y[t * P + p] = acc[p];
+    for (int p = 0; p < P; ++p) y[t * P + p] = rt_canon(acc[p]);
 }
 extern "C" __global__ void b0_warp_f4(const float* x, float* y, const float* tab, unsigned c,
                                       unsigned w, unsigned h, unsigned d, unsigned lxo,
@@ -143,7 +143,7 @@ __device__ void hu_field_body(const int* hb, const double* hf, const unsigned* h
     double f[3] = {__dsub_rn(x[0], r[0]), __dsub_rn(x[1], r[1]), __dsub_rn(x[2], r[2])};
     unsigned ext[3] = {ni - 1, nj - 1, nk - 1};
     for (int q = 0; q < 3; ++q) {
-        disp[(k * 3 + q) * nv + v] = (T)f[q];
+        disp[(k * 3 + q) * nv + v] = rt_canon((T)f[q]);
         double off = __dadd_rn(__dadd_rn(__dmul_rn(f[0], g[12 + 3 * q]), __dmul_rn(f[1], g[13 + 3 * q])),
                                __dmul_rn(f[2], g[14 + 3 * q]));
         double gq = __dsub_rn(__ddiv_rn(__dmul_rn(2.0, __dadd_rn(idx[q], off)), (double)ext[q]), 1.0);
@@ -177,9 +177,9 @@ __device__ void hu_pull(const S* x, S* y, const float* grid, const double* jac, 
            ni, grid[3 * gv], grid[3 * gv + 1], grid[3 * gv + 2], acc);
     for (int p = 0; p < P; ++p) {
         if (sizeof(S) == 4)
-            y[t * P + p] = jac_on ? (S)__fmul_rn(acc[p], __double2float_rn(jac[gv])) : (S)acc[p];
+            y[t * P + p] = rt_canon(jac_on ? (S)__fmul_rn(acc[p], __double2float_rn(jac[gv])) : (S)acc[p]);
         else
-            y[t * P + p] = jac_on ? (S)__dmul_rn((double)acc[p], jac[gv]) : (S)acc[p];
+            y[t * P + p] = rt_canon(jac_on ? (S)__dmul_rn((double)acc[p], jac[gv]) : (S)acc[p]);
     }
 }
 extern "C" __global__ void hu_pull_f4(const float* x, float* y, const float* grid, const double* jac,

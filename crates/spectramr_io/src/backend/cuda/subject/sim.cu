@@ -75,8 +75,8 @@ extern "C" __global__ void tw_split(const float2* k, float* y, unsigned c, unsig
     unsigned long long re, pl;
     unsigned long long j = tw_canon(i, c, w, h, d, pe_w, &re, &pl);
     float2 v = k[j];
-    y[re] = __fmul_rn(v.x, s);
-    y[re + pl] = __fmul_rn(v.y, s);
+    y[re] = rt_canon(__fmul_rn(v.x, s));
+    y[re + pl] = rt_canon(__fmul_rn(v.y, s));
 }
 
 // One item: `rows` planes of the shifted `(np, nr)` grid `g` against the `(n0, n1)` window at
@@ -138,7 +138,7 @@ extern "C" __global__ void nc_mag(const float2* z, float* y, float s, unsigned c
     unsigned long long i = blockIdx.x * (unsigned long long)blockDim.x + threadIdx.x;
     if (i >= n) return;
     float2 v = z[nc_index(i, c, h, w, d)];
-    y[i] = hypot_cr(__fmul_rn(v.x, s), __fmul_rn(v.y, s));
+    y[i] = rt_canon(hypot_cr(__fmul_rn(v.x, s), __fmul_rn(v.y, s)));
 }
 
 // The host's noise: `k += (re * s, im * s)` with `re`, `im` the item's two normal fields.
@@ -146,7 +146,7 @@ extern "C" __global__ void nc_noise(float2* k, const float* nz, float s, unsigne
     unsigned long long i = blockIdx.x * (unsigned long long)blockDim.x + threadIdx.x;
     if (i >= n) return;
     float2 v = k[i];
-    k[i] = make_float2(__fadd_rn(v.x, __fmul_rn(nz[i], s)), __fadd_rn(v.y, __fmul_rn(nz[n + i], s)));
+    k[i] = rt_canon(make_float2(__fadd_rn(v.x, __fmul_rn(nz[i], s)), __fadd_rn(v.y, __fmul_rn(nz[n + i], s))));
 }
 
 // `b` copies of the `n`-float table `t`.
@@ -184,6 +184,6 @@ extern "C" __global__ void mr_mag(const float2* g, float* y, float s, unsigned c
     unsigned long long j = nc_index(i, c, h, w, d);
     unsigned long long it = j / ((unsigned long long)h * w), r = j % ((unsigned long long)h * w);
     float2 v = g[(it * 2 * h + r / w) * 2 * w + r % w];
-    y[i] = hypot_cr(__fmul_rn(v.x, s), __fmul_rn(v.y, s));
+    y[i] = rt_canon(hypot_cr(__fmul_rn(v.x, s), __fmul_rn(v.y, s)));
 }
 

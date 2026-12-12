@@ -36,7 +36,7 @@ __device__ void sp_body(const T* x, T* y, const double* w, const int* f, unsigne
         for (unsigned t = 0; t < s1 + s2; ++t)
             acc = __dadd_rn(acc, __dmul_rn(sp_at(x, c - (long long)s1 + t, n, base, st), wk[t]));
     }
-    y[i] = (T)__double2float_rn(acc);
+    y[i] = rt_canon((T)__double2float_rn(acc));
 }
 extern "C" __global__ void sp_corr_f4(const float* x, float* y, const double* w, const int* f,
                                       unsigned K, unsigned s1, unsigned n, unsigned long long st,
@@ -106,7 +106,7 @@ extern "C" __global__ void NAME(const T* x, const Z* z, T* y, const int* win, un
     unsigned cc = (i / ((unsigned long long)d * w * h)) % c;                                       \
     unsigned rr = (r + (h + 1) / 2) % h, qq = (q + (w + 1) / 2) % w;                               \
     Z v = z[(((k * c + cc) * d + dd) * h + rr) * w + qq];                                          \
-    y[i] = GET;                                                                                   \
+    y[i] = rt_canon(GET);                                                                         \
 }
 RS_OUT(rs_out_f4, float, float2, v.x)
 RS_OUT(rs_out_f8, double, double2, v.x)
