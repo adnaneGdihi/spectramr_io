@@ -50,12 +50,8 @@ pub(super) fn mm_bytes(nseg: usize) -> usize {
 
 /// Scratch bytes of `order_stats` over `m` keys per segment.
 pub(super) fn select_bytes(nseg: usize, m: usize) -> usize {
-    aligned(4 * m * nseg) + aligned(20 * nseg) + aligned(4 * HIST * nseg) + aligned(4 * nseg)
+    aligned(4 * m * nseg) + aligned(20 * nseg) + aligned(4 * 512 * nseg) + aligned(4 * nseg)
 }
-
-/// `rd_hist11`'s histogram pair per segment, and its passes as (shift, bits).
-const HIST: usize = 4096;
-const PASSES: [(u32, u32); 3] = [(21, 11), (10, 11), (0, 10)];
 
 fn grid(n: usize) -> Result<u32> {
     u32::try_from(n.div_ceil(BLOCK as usize))
@@ -220,7 +216,7 @@ pub(super) fn order_stats_at(
         .map_err(|_| Error::Unsupported(format!("a selection over {m} keys exceeds 2^32")))?;
     let keys = sc.take(4 * m * nseg)?;
     let state = sc.take(20 * nseg)?;
-    let hist = sc.take(4 * HIST * nseg)?;
+    let hist = sc.take(4 * 512 * nseg)?;
     let nan = sc.take(4 * nseg)?;
     dev.l.zero(nan, 4 * nseg)?;
     let mut a = [
@@ -240,34 +236,32 @@ pub(super) fn order_stats_at(
     match ranks {
         Ranks::Fixed(r0, r1) => {
             let mut a = [Arg::P(state), Arg::P(hist), u(nseg), u(r0), u(r1)];
-            dev.runc("q_init", nseg, &mut a)?;
+            dev.runc("q_init", 512 * nseg, &mut a)?;
         }
         Ranks::Counted { count, p, t } => {
-            let mut a = [Arg::P(state), u(nseg), Arg::P(count), Arg::D(p), Arg::P(t)];
-            dev.runc("rd_rank_init", nseg, &mut a)?;
+            let mut a = [
+                Arg::P(state),
+                Arg::P(hist),
+                u(nseg),
+                Arg::P(count),
+                Arg::D(p),
+                Arg::P(t),
+            ];
+            dev.runc("rd_rank_init", 512 * nseg, &mut a)?;
         }
     }
-    dev.l.zero(hist, 4 * HIST * nseg)?;
     let blocks = m.div_ceil(BLOCK as usize * 8).clamp(1, 120) as u32;
-    for (shift, bits) in PASSES {
+    for shift in [24u32, 16, 8, 0] {
         let mut a = [
             Arg::P(keys),
             Arg::U(m32),
             Arg::U(shift),
-            Arg::U(bits),
             Arg::P(state),
             Arg::P(hist),
         ];
-        dev.c
-            .run("rd_hist11", (blocks, nseg as u32), BLOCK, &mut a)?;
-        let mut a = [
-            Arg::P(hist),
-            Arg::P(state),
-            u(nseg),
-            Arg::U(shift),
-            Arg::U(bits),
-        ];
-        dev.runc("rd_pick11", 2 * nseg, &mut a)?;
+        dev.c.run("rd_hist", (blocks, nseg as u32), BLOCK, &mut a)?;
+        let mut a = [Arg::P(hist), Arg::P(state), u(nseg), Arg::U(shift)];
+        dev.runc("q_pick", 2 * nseg, &mut a)?;
     }
     let mut a = [Arg::P(state), u(nseg), Arg::P(stats)];
     dev.runc("rd_stats", nseg, &mut a)?;
