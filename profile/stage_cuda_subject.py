@@ -60,7 +60,13 @@ def build(name, side):
     e = entries  # a case hands its entries built
     hw = max((t.shape[2] * t.shape[3] for t in e.values() if t.dim() == 5), default=1)
     f = max(1, round((side * side / hw) ** 0.5))
+    # Production data is finite: the cases' special lanes would spread over every FFT line.
     item = {k: _grow(v, f) for k, v in e.items()}
+    item = {k: torch.nan_to_num(v, 0.0, 0.0, 0.0) if v.is_floating_point() or v.is_complex() else v
+            for k, v in item.items()}  # fmt: skip
+    if "acquired_extent" in item:  # the acquisition covers the grown grid, as in production
+        h, w, d = item[image].shape[1:4]
+        item["acquired_extent"] = torch.tensor([0, 0, 0, h, w, d], dtype=item["acquired_extent"].dtype)
     opts = dict(opts)
     if "target_shape" in opts:
         opts["target_shape"] = list(item[image].shape[1:3])
@@ -127,18 +133,24 @@ def main() -> None:
                     break
             for t in args.threads:
                 os.environ["RAYON_NUM_THREADS"] = str(t)
-                rec.add(f"{name}/host t={t} r{rnd}", f"B=1 {shape}",
-                        bench(host, on_cuda=False, warmup=1, reps=args.host_reps, items=1))
+                try:
+                    rec.add(f"{name}/host t={t} r{rnd}", f"B=1 {shape}",
+                            bench(host, on_cuda=False, warmup=1, reps=args.host_reps, items=1))
+                except Exception as exc:  # noqa: BLE001 -- a refusal at production size is reported
+                    print(f"  host {name} t={t}: {type(exc).__name__}: {exc}")
+                    break
         try:
-            want = host()[image]
+            h, g = host(), dev()
+            key = image if image in h and image in g else sorted(k for k in g if k in h and k != "file_id")[0]
+            want = h[key]
             want = want.data if hasattr(want, "data") else want
-            got = dev()[image]
+            got = g[key]
             got = (got["data"] if isinstance(got, dict) else got)[0].cpu()
             d, w = (torch.view_as_real(z) if z.is_complex() else z for z in (got, want))
             fin = torch.isfinite(w)
             rel = (d[fin].double() - w[fin].double()).abs().max() / w[fin].double().abs().max()
             same = torch.equal(torch.isnan(d), torch.isnan(w))
-            print(f"  parity {name}: rel {float(rel):.3g}, NaN positions equal {same}")
+            print(f"  parity {name} [{key}]: rel {float(rel):.3g}, NaN positions equal {same}")
         except Exception as exc:  # noqa: BLE001
             print(f"  parity {name}: {type(exc).__name__}: {exc}")
 

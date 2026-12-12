@@ -63,20 +63,39 @@ def assert_nan_bytes(got, want, what: str = "") -> None:
         assert np.array_equal(f(g), f(w)), f"{what}: infinities differ"
 
 
-def assert_close(got, want, rtol: float, what: str = "", fft_specials: bool = False) -> None:
+def _lane_finite(a: np.ndarray, pair_axis: int | None) -> np.ndarray:
+    """Finite mask where a complex value (a pair along ``pair_axis``) is finite only when both of
+    its parts are; per element when ``pair_axis`` is None."""
+    m = np.isfinite(a)
+    if pair_axis is None:
+        return m
+    ax = pair_axis % a.ndim
+    sh = (*a.shape[:ax], a.shape[ax] // 2, 2, *a.shape[ax + 1 :])
+    return np.broadcast_to(m.reshape(sh).all(axis=ax + 1, keepdims=True), sh).reshape(a.shape)
+
+
+def assert_close(
+    got, want, rtol: float, what: str = "", fft_specials: bool = False, pair_axis: int | None = None
+) -> None:
     """A tolerant comparison: NaN positions and bytes and infinities exact, finite values within
     ``rtol`` of the finite reference's peak (each part of a complex value).
 
-    ``fft_specials`` is the contract for an output that went through a library FFT: the finite
-    mask is equal, finite lanes are within ``rtol`` and non-finite lanes are non-finite, but NaN
-    against +-Inf at a lane is not held. A special input spreads over its whole line, and which
-    outputs become NaN (inf times an exact-zero twiddle, inf - inf) depends on the FFT's
-    factorisation, which cuFFT and the host FFT do not share."""
+    ``fft_specials`` is the contract for an output that went through a library FFT, held per
+    complex value: the mask of finite values is equal, finite values are within ``rtol`` and
+    non-finite values are non-finite, but NaN against +-Inf, and the part of a non-finite value
+    that stayed finite, are not held. A special input spreads over its whole line, and which parts
+    become NaN (inf times an exact-zero twiddle, inf - inf, a trivial twiddle skipped) depends on
+    the FFT's factorisation, which cuFFT and the host FFT do not share. A complex tensor pairs its
+    parts itself; a real tensor laid out as interleaved (Re, Im) pairs names that axis in
+    ``pair_axis``."""
+    complex_in = torch.is_tensor(want) and want.is_complex() or np.iscomplexobj(want)
     g, w = _np(got), _np(want)
-    fin = np.isfinite(w)
     if fft_specials:
-        assert np.array_equal(np.isfinite(g), fin), f"{what}: finite positions differ"
+        axis = -1 if complex_in else pair_axis
+        fin = _lane_finite(w, axis)
+        assert np.array_equal(_lane_finite(g, axis), fin), f"{what}: finite positions differ"
     else:
+        fin = np.isfinite(w)
         assert_nan_bytes(got, want, what)
     if fin.any():
         scale = max(float(np.abs(w[fin]).max()), 1e-30)

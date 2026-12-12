@@ -239,7 +239,10 @@ mod tests {
             tab: Some(0),
         };
         let (n, ss, ds) = canonical(&c).unwrap();
-        assert_eq!((n, ss, ds), ([2, 1, 1, 1, 1, 30], [0, 0, 0, 0, 0, 1], [30, 0, 0, 0, 0, 1]));
+        assert_eq!(
+            (n, ss, ds),
+            ([2, 1, 1, 1, 1, 30], [0, 0, 0, 0, 0, 1], [30, 0, 0, 0, 0, 1])
+        );
     }
 
     #[test]

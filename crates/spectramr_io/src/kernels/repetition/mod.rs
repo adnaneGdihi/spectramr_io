@@ -124,7 +124,8 @@ pub fn phase_aligned_mean<T: Real>(
 }
 
 fn canon_all<T: Real>(z: &mut [Complex<T>]) {
-    z.iter_mut().for_each(|v| *v = crate::kernels::math::canon::canon_c(*v));
+    z.iter_mut()
+        .for_each(|v| *v = crate::kernels::math::canon::canon_c(*v));
 }
 
 #[cfg(test)]

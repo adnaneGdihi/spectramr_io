@@ -198,9 +198,11 @@ def test_the_device_batch_is_the_host_collated_batch(name) -> None:
         for k in range(B):
             with T.draw_scope(IDS[k], pass_index=0, seed=13):
                 host.append(stage(_subject(entries, arrays, k, name, stamps[k])))
+    for h in host:  # stamps passed as meta stay with the caller, and need not be on every item
+        for key in {k for st in stamps for k in st} - {"file_id"}:
+            if key in h:
+                del h[key]
     want = nat.plane_collate(host)
-    for key in set(stamps[0]) - {"file_id"}:  # stamps passed as meta stay with the caller
-        want.pop(key, None)
     ids = [{"file_id": st["file_id"]} if "file_id" in st else {} for st in stamps]
     given = nat.plane_collate([_subject(entries, arrays, k, name, ids[k]) for k in range(B)])
     batch = {k: _to_device(v) for k, v in given.items()}
@@ -227,7 +229,10 @@ def test_the_device_batch_is_the_host_collated_batch(name) -> None:
         elif torch.is_tensor(w) and name in H.TOLERANCE:
             assert H.ulps(d, w) <= H.TOLERANCE[name], (key, H.ulps(d, w))
         elif torch.is_tensor(w) and name in H.ATOL and (w.is_floating_point() or w.is_complex()):
-            assert_close(d, w, H.ATOL[name], key, fft_specials=name in H.THROUGH_FFT)
+            pa = H.THROUGH_FFT.get(name)
+            if pa is not None and (w.is_complex() or w.dim() <= pa or w.shape[pa] % 2):
+                pa = None
+            assert_close(d, w, H.ATOL[name], key, fft_specials=name in H.THROUGH_FFT, pair_axis=pa)
 
 
 def _to_device(v):

@@ -241,8 +241,9 @@ def ulps(d, w):
 ATOL = {"PhysicsSynchronization": 2e-6, "MetaTaskUndersample": 2e-6,
         "HomomorphicBiasFieldDecomposition": 2e-6, "HomomorphicBiasFieldCorrection": 2e-6,
         "OperatorConsistentAugmentation": 2e-6}
-# Stages whose outputs pass through a library FFT: compared under `assert_close(fft_specials=True)`.
-THROUGH_FFT = {"PhysicsSynchronization", "MetaTaskUndersample", "OperatorConsistentAugmentation"}
+# Stages whose outputs pass through a library FFT, compared under `assert_close(fft_specials=True)`,
+# with the axis of their real outputs' interleaved (Re, Im) channel pairs (None: not paired).
+THROUGH_FFT = {"PhysicsSynchronization": 1, "MetaTaskUndersample": None, "OperatorConsistentAugmentation": 1}
 
 
 def close(d, w, rel):
