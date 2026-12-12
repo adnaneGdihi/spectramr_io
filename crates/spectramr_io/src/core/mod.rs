@@ -22,6 +22,9 @@ pub mod dtype;
 pub mod error;
 pub mod freesurfer;
 pub mod geometry;
+pub mod gipl;
+#[cfg(test)]
+mod gipl_tests;
 pub mod gzip_writer;
 pub mod half;
 pub mod hdf5;
