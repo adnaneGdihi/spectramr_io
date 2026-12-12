@@ -150,6 +150,8 @@ CASES = {
         "_ResampleToReferenceTransform", {"name": "seg", "reference": "input", "crop_pad": True},
         lambda: {"input": _x((1, 6, 5, 3)),
                  "seg": torch.randint(0, 4, (B, 1, 9, 4, 3), dtype=torch.int16)}),
+    "Resample": _real(lambda: T.Resample((1.3, 0.8, 2.1))),
+    "Resize": _real(lambda: T.Resize((7, 10, 5))),
     "NoiseGateTransform": _shelled(
         "NoiseGateTransform", {"keys": ["input"], "threshold_percentile": 40.0, "mask_value": 0.0},
         lambda: {"input": torch.randint(0, 9, (B, 1, 5, 4, 3), dtype=torch.int16)}),
