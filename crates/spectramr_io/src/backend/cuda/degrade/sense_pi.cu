@@ -3,7 +3,7 @@
 // m' - m of every aliased set and the residual x + S_c (m' - m).
 
 // field[q][p] = sum over the plane's four modes of cos(pi (fy y + fx x) + phase), each mode by
-// angle addition in float64 and rounded once, as degrade/smooth.rs: a float32 argument to cosf
+// angle addition in float64 (rt_sincos_d, smooth.rs's sincos_f64) and rounded once: a float32 argument to cosf
 // is off by its own rounding (~7 ulp of the peak), which SENSE at R = 10 amplifies past 2e-5.
 extern "C" __global__ void sn_field(const float* modes, const float* ys, const float* xs,
                                     float* field, u64 total, u32 h, u32 w) {
@@ -17,8 +17,8 @@ extern "C" __global__ void sn_field(const float* modes, const float* ys, const f
     for (int k = 0; k < 4; ++k) {
         const float* f = m + 4 * k;
         double sa, ca, sb, cb;
-        sincos(__dmul_rn(pi, __dmul_rn((double)f[2], x)), &sa, &ca);
-        sincos(__dadd_rn(__dmul_rn(pi, __dmul_rn((double)f[1], y)), (double)f[3]), &sb, &cb);
+        rt_sincos_d(__dmul_rn(pi, __dmul_rn((double)f[2], x)), &sa, &ca);
+        rt_sincos_d(__dadd_rn(__dmul_rn(pi, __dmul_rn((double)f[1], y)), (double)f[3]), &sb, &cb);
         v = __fadd_rn(v, __double2float_rn(__dsub_rn(__dmul_rn(ca, cb), __dmul_rn(sa, sb))));
     }
     field[i] = v;

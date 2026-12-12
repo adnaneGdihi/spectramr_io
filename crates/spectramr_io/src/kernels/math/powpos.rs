@@ -73,6 +73,23 @@ pub fn exp_f64(y: f64) -> f64 {
     e * f64::from_bits(((k as i64 + 1023) as u64) << 52)
 }
 
+/// `e^y` rounded to float32 from `exp_f64`: the host twin of the device's `exp_f32`
+/// (`runtime/powpos.cu`), so a map both sides build takes one exp. NaN passes; outside
+/// `[-110, 89]` the result is 0 or +Inf.
+#[inline(always)]
+pub fn exp_f32(y: f32) -> f32 {
+    if y.is_nan() {
+        return y;
+    }
+    if y < -110.0 {
+        return 0.0;
+    }
+    if y > 89.0 {
+        return f32::INFINITY;
+    }
+    exp_f64(f64::from(y)) as f32
+}
+
 /// `m^g` rounded to float32, for a positive finite `m` with `|g ln m| < 700`.
 #[inline(always)]
 pub fn pow_pos(m: f32, g: f64) -> f32 {

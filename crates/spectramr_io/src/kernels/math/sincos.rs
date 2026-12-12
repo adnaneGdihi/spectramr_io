@@ -8,7 +8,8 @@
 //! signs them, and the float64 result is rounded once to float32. That is the correctly rounded
 //! value except where the float64 result lies within its own error of a float32 midpoint.
 //! `|x| >= 2^19` takes the float64 libm on each side, which then need not agree. Non-finite `x`
-//! gives the canonical NaN for both.
+//! gives the canonical NaN for both. `sincos_f64` is the same reduction on a float64 argument
+//! (the smooth fields' angle-addition terms), unrounded; it is within a few float64 ulp there.
 
 const LIMIT: f32 = 524_288.0;
 const TWO_OVER_PI: f64 = std::f64::consts::FRAC_2_PI;
@@ -54,27 +55,30 @@ fn k_cos(r: f64) -> f64 {
 
 /// `(sin x, cos x)`.
 pub fn sincos_f32(x: f32) -> (f32, f32) {
-    if !x.is_finite() {
-        return (f32::NAN, f32::NAN);
+    let (s, c) = sincos_f64(f64::from(x));
+    (s as f32, c as f32)
+}
+
+/// `(sin d, cos d)` in float64 by the same operations; `sincos_f32` rounds it once.
+pub fn sincos_f64(d: f64) -> (f64, f64) {
+    if !d.is_finite() {
+        return (f64::NAN, f64::NAN);
     }
-    if x == 0.0 {
-        return (x, 1.0);
+    if d == 0.0 {
+        return (d, 1.0);
     }
-    if x.abs() >= LIMIT {
-        let d = f64::from(x);
-        return (d.sin() as f32, d.cos() as f32);
+    if d.abs() >= f64::from(LIMIT) {
+        return (d.sin(), d.cos());
     }
-    let d = f64::from(x);
     let k = (d * TWO_OVER_PI).round_ties_even();
     let r = ((d - k * PIO2_1) - k * PIO2_2) - k * PIO2_2T;
     let (s, c) = (k_sin(r), k_cos(r));
-    let (s, c) = match (k as i64) & 3 {
+    match (k as i64) & 3 {
         0 => (s, c),
         1 => (c, -s),
         2 => (-s, -c),
         _ => (-c, s),
-    };
-    (s as f32, c as f32)
+    }
 }
 
 #[cfg(test)]

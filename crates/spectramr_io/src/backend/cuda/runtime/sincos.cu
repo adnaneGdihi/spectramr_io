@@ -21,21 +21,21 @@ __device__ __forceinline__ double rt_kcos(double r) {
     return __dadd_rn(w, __dadd_rn(__dsub_rn(__dsub_rn(1.0, w), hz), __dmul_rn(z, p)));
 }
 
-__device__ __forceinline__ void rt_sincos(float x, float* s, float* c) {
-    if (isnan(x) || isinf(x)) {
-        *s = RT_NAN_F;
-        *c = RT_NAN_F;
+// kernels/math/sincos.rs::sincos_f64: the float64 result, unrounded (the smooth fields).
+__device__ __forceinline__ void rt_sincos_d(double d, double* s, double* c) {
+    if (isnan(d) || isinf(d)) {
+        *s = (double)RT_NAN_F;
+        *c = (double)RT_NAN_F;
         return;
     }
-    if (x == 0.0f) {
-        *s = x;
-        *c = 1.0f;
+    if (d == 0.0) {
+        *s = d;
+        *c = 1.0;
         return;
     }
-    double d = (double)x;
-    if (fabsf(x) >= 524288.0f) {
-        *s = __double2float_rn(sin(d));
-        *c = __double2float_rn(cos(d));
+    if (fabs(d) >= 524288.0) {
+        *s = sin(d);
+        *c = cos(d);
         return;
     }
     double k = rint(__dmul_rn(d, 0.6366197723675814));
@@ -44,8 +44,13 @@ __device__ __forceinline__ void rt_sincos(float x, float* s, float* c) {
                          __dmul_rn(k, 2.0222662487959506e-21));
     double a = rt_ksin(r), b = rt_kcos(r);
     int n = (int)((long long)k & 3);
-    double sv = n == 0 ? a : n == 1 ? b : n == 2 ? -a : -b;
-    double cv = n == 0 ? b : n == 1 ? -a : n == 2 ? -b : a;
-    *s = __double2float_rn(sv);
-    *c = __double2float_rn(cv);
+    *s = n == 0 ? a : n == 1 ? b : n == 2 ? -a : -b;
+    *c = n == 0 ? b : n == 1 ? -a : n == 2 ? -b : a;
+}
+
+__device__ __forceinline__ void rt_sincos(float x, float* s, float* c) {
+    double sd, cd;
+    rt_sincos_d((double)x, &sd, &cd);
+    *s = __double2float_rn(sd);
+    *c = __double2float_rn(cd);
 }

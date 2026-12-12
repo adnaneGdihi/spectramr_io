@@ -3,11 +3,13 @@
 //! the normalised grid `2 centred_freqs(n)` (`z = 0` on a slice), `(fz, fy, fx) = (2 u - 1)
 //! max_cycles` and `φ = 2π u` from the mode's four uniforms, scaled to unit peak (`_unit_peak`,
 //! floored at the float32 `tiny`). Each mode's cosine by angle addition in float64 (a column and a
-//! row term) against SLEEF's `cos` of the float32 argument, so within that argument's rounding;
+//! row term, through `sincos_f64`, which the device runs too) against SLEEF's `cos` of the float32
+//! argument, so within that argument's rounding;
 //! the modes and the peak in the owner's float32 order.
 
 use super::super::core::error::Result;
 use super::super::kernels::math::elementwise::try_for_chunks;
+use super::super::kernels::math::sincos::sincos_f64;
 use super::super::kernels::select::peak_abs;
 use super::grid::unit_axis;
 
@@ -42,7 +44,7 @@ pub(super) fn smooth_field(
         .flat_map(|&x| {
             modes
                 .iter()
-                .map(move |m| (f64::from(pi) * (f64::from(m[2]) * f64::from(x))).sin_cos())
+                .map(move |m| sincos_f64(f64::from(pi) * (f64::from(m[2]) * f64::from(x))))
         })
         .collect();
     let k = modes.len();
@@ -55,7 +57,7 @@ pub(super) fn smooth_field(
                 row_of = i / w;
                 let y = f64::from(ys[row_of]);
                 for (r, m) in rows.iter_mut().zip(&modes) {
-                    *r = (f64::from(pi) * (f64::from(m[1]) * y) + f64::from(m[3])).sin_cos();
+                    *r = sincos_f64(f64::from(pi) * (f64::from(m[1]) * y) + f64::from(m[3]));
                 }
             }
             let c = &cols[(i % w) * k..][..k];
