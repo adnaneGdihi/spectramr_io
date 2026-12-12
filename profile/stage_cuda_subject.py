@@ -18,8 +18,6 @@ from _harness import Recorder, bench, load_native, resolve_device
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 ROOT = 13
-# Entries a case hands the host as label maps (as the contract test's LABELS).
-LABELS = {"SmartGeometricStandardization": {"mri"}}
 STAGES = [
     "RepetitionAverage", "RepetitionLayout", "RepetitionRegister", "RepetitionTarget",
     "BundleMultiEcho", "B0FromEcho", "ConcatRole", "ContrastViews", "FederatedPair",
@@ -62,8 +60,12 @@ def build(name, side):
     e = entries  # a case hands its entries built
     hw = max((t.shape[2] * t.shape[3] for t in e.values() if t.dim() == 5), default=1)
     f = max(1, round((side * side / hw) ** 0.5))
-    # Production data is finite: the cases' special lanes would spread over every FFT line.
     item = {k: _grow(v, f) for k, v in e.items()}
+    # Integer images go in as float32: the device batch carries no label kind, and the plane
+    # rightly refuses a bilinear resize of uint8.
+    item = {k: v if k in arrays or v.is_floating_point() or v.is_complex() else v.float()
+            for k, v in item.items()}  # fmt: skip
+    # Production data is finite: the cases' special lanes would spread over every FFT line.
     item = {k: torch.nan_to_num(v, 0.0, 0.0, 0.0) if v.is_floating_point() or v.is_complex() else v
             for k, v in item.items()}  # fmt: skip
     if "acquired_extent" in item:  # the acquisition covers the grown grid, as in production
@@ -107,9 +109,7 @@ def main() -> None:
         shape = tuple(item[image].shape)
 
         def subject(k, stamp):
-            label = LABELS.get(name, ())
-            fields = {key: v.clone() if key in arrays
-                      else (T.LabelMap if key in label else T.ScalarImage)(tensor=v.clone())
+            fields = {key: v.clone() if key in arrays else T.ScalarImage(tensor=v.clone())
                       for key, v in item.items()}  # fmt: skip
             return T.Subject(**fields, **{**stamp, "file_id": f"f{k}"})
 
@@ -146,7 +146,8 @@ def main() -> None:
         try:
             h, g = host(), dev()
             data = {k: v["data"] if isinstance(v, dict) else v for k, v in g.items()}
-            shared = [k for k, v in data.items() if k in h and torch.is_tensor(v)]
+            shared = [k for k, v in data.items()
+                      if k in h and torch.is_tensor(v) and (torch.is_tensor(h[k]) or hasattr(h[k], "data"))]
             key = image if image in shared else sorted(shared)[0]
             want = h[key]
             want = want.data if hasattr(want, "data") else want
