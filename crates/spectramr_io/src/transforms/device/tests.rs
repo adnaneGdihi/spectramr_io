@@ -213,7 +213,11 @@ fn every_stage_that_writes_a_status_names_its_reasons() {
 // Merges append SUBJECT rows from two sides; one op under two spellings would describe twice.
 #[test]
 fn subject_names_are_distinct_up_to_spelling() {
-    let key = |n: &str| n.trim_start_matches('_').trim_end_matches("Transform").to_lowercase();
+    let key = |n: &str| {
+        n.trim_start_matches('_')
+            .trim_end_matches("Transform")
+            .to_lowercase()
+    };
     let n = names();
     let keys: std::collections::HashSet<_> = n.iter().map(|s| key(s)).collect();
     assert_eq!(keys.len(), n.len(), "{n:?}");
