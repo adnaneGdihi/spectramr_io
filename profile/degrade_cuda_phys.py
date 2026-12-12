@@ -105,6 +105,7 @@ def main() -> None:
     p.add_argument("--no-owner", action="store_true")
     p.add_argument("--host-max-batch", type=int, default=8)
     p.add_argument("--source", default=REG, help="e.g. core_library (ops outside OPS: no options)")
+    p.add_argument("--pool", default=None, help="call|sample, for the core ops that pool (contrast)")
     args = p.parse_args()
     nat = load_native()
     if nat is None:
@@ -131,7 +132,8 @@ def main() -> None:
             params = f"B={b} {c}x{n}x{n}"
             try:
                 fn = lambda: gpu.degrade(  # noqa: E731
-                    args.source, name, xt, THETA, SEED, options=opts, inputs=inputs, out=out
+                    args.source, name, xt, THETA, SEED, options=opts, inputs=inputs, out=out,
+                    pool=args.pool,
                 )
                 st = bench(fn, on_cuda=True, warmup=5, reps=args.reps, items=b, bytes_moved=nbytes)
                 rec.add(f"{name}/cuda", params, st)
@@ -144,7 +146,7 @@ def main() -> None:
                     os.environ["RAYON_NUM_THREADS"] = str(t)
                     hf = lambda: nat.degrade_into(  # noqa: E731
                         args.source, name, x, host_out, THETA, SEED, options=opts or None,
-                        inputs=inputs, threads=t,
+                        inputs=inputs, threads=t, pool=args.pool,
                     )
                     hs = bench(hf, on_cuda=False, warmup=1, reps=args.host_reps, items=b)
                     rec.add(f"{name}/host t={t}", params, hs)

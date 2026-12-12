@@ -6,6 +6,7 @@
 use super::WsCtx;
 use super::module::MODULE;
 use super::{Buffers, Dev, Layout, Outcome, check_shape, layout, twin};
+use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::runtime::rt::Launch;
 use crate::core::error::Result;
 use crate::degrade::inputs::InputShapes;
@@ -25,15 +26,19 @@ fn call(shape: [usize; 4], master: i128) -> Call<'static> {
     }
 }
 
+/// A planned twin reads no inputs.
+fn no_inputs(ordinal: i32) -> WsCtx<'static> {
+    static NONE: std::sync::LazyLock<InputShapes> = std::sync::LazyLock::new(InputShapes::default);
+    WsCtx {
+        ordinal,
+        inputs: &NONE,
+    }
+}
+
 /// The workspace of one planned twin call of `shape` on `ordinal`.
 pub fn twin_plan_workspace(shape: [usize; 4], ordinal: i32) -> Result<Layout> {
     let l = Launch::new(&MODULE, ordinal, 0)?;
-    let shapes = InputShapes::default();
-    let ws = WsCtx {
-        ordinal,
-        inputs: &shapes,
-    };
-    let e = twin::extra(&call(shape, 0), &[], &l, &ws)?;
+    let e = twin::extra(&call(shape, 0), &[], &l, &no_inputs(ordinal))?;
     layout(&l, ordinal, shape, false, e)
 }
 
@@ -49,12 +54,7 @@ pub fn apply_twin_plan(
     let (draws, inputs) = (Draws::default(), Inputs::default());
     let (lv, sched, ctx) = planned(shape, plan, Some(master), 1, &draws, &inputs)?;
     let l = Launch::new(&MODULE, ordinal, stream)?;
-    let shapes = InputShapes::from(&inputs);
-    let ws = WsCtx {
-        ordinal,
-        inputs: &shapes,
-    };
-    let e = twin::extra(&call(shape, master), &[], &l, &ws)?;
+    let e = twin::extra(&call(shape, master), &[], &l, &no_inputs(ordinal))?;
     let lay = layout(&l, ordinal, shape, false, e)?;
     if buffers.workspace.1 < lay.bytes {
         return Err(crate::core::error::Error::Value(format!(

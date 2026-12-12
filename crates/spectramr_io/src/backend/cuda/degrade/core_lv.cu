@@ -1,11 +1,12 @@
 // Core-library level and blur ops on device batches (cuda/degrade/core_lv.rs), in the input's
 // dtype: cplx selects float2 values. Each value is the host's float32 expression in its order
 // (degrade/level.rs, degrade/blur.rs); the module compiles with -fmad=false, so nothing contracts.
+// A complex value times a real is mul_real (kernels.cu), the host's product with (r, 0), so a
+// non-finite part reaches the other and a zero's sign matches.
 
-// `gamma`: sign(x) max(|x|, 1e-6)^g, or z / m m^g with m = max(|z|, 1e-6). The power is the
-// float64 pow rounded once, which is libm powf's correctly rounded value away from ties.
-__device__ __forceinline__ float cl_pow(float m, float g) { return (float)pow((double)m, (double)g); }
-
+// `gamma` (degrade/gamma.rs): sign(x) max(|x|, 1e-6)^g, or z / m m^g with m = max(|z|, 1e-6).
+// A finite element's power is pow_pos (runtime/powpos.cu, bitwise the CPU's); an element with a
+// non-finite part takes powf, whose special values are C99's as libm's.
 __device__ __forceinline__ float cl_floor(float m) { return isnan(m) ? m : (m < 1e-6f ? 1e-6f : m); }
 
 extern "C" __global__ void cl_gamma(const void* x, void* out, u64 total, u32 cplx, float g) {
@@ -13,13 +14,14 @@ extern "C" __global__ void cl_gamma(const void* x, void* out, u64 total, u32 cpl
     if (i >= total) return;
     if (cplx) {
         float2 v = ((const float2*)x)[i];
-        float m = cl_floor(hypot_cr(v.x, v.y)), p = cl_pow(m, g);
-        ((float2*)out)[i] = make_float2(__fdiv_rn(v.x, m) * p, __fdiv_rn(v.y, m) * p);
+        float m = cl_floor(hypot_cr(v.x, v.y));
+        float p = isfinite(v.x) && isfinite(v.y) ? pow_pos(m, (double)g) : powf(m, g);
+        ((float2*)out)[i] = rt_canon(mul_real(make_float2(__fdiv_rn(v.x, m), __fdiv_rn(v.y, m)), p));
         return;
     }
     float v = ((const float*)x)[i];
-    float s = (float)((0.0f < v) - (v < 0.0f));
-    ((float*)out)[i] = s * cl_pow(cl_floor(fabsf(v)), g);
+    float s = (float)((0.0f < v) - (v < 0.0f)), m = cl_floor(fabsf(v));
+    ((float*)out)[i] = rt_canon(__fmul_rn(s, isfinite(v) ? pow_pos(m, (double)g) : powf(m, g)));
 }
 
 // `bias_field`: x (1 + t (a X + b Y)), X and Y the host's linspace tables (ax: Y[h], then X[w]).
@@ -31,9 +33,9 @@ extern "C" __global__ void cl_bias(const void* x, void* out, const float* ax, u3
     float f = 1.0f + t * (a * ax[h + p % w] + b * ax[p / w]);
     if (cplx) {
         float2 v = ((const float2*)x)[i];
-        ((float2*)out)[i] = make_float2(v.x * f, v.y * f);
+        ((float2*)out)[i] = rt_canon(mul_real(v, f));
     } else {
-        ((float*)out)[i] = ((const float*)x)[i] * f;
+        ((float*)out)[i] = rt_canon(((const float*)x)[i] * f);
     }
 }
 
@@ -89,10 +91,11 @@ extern "C" __global__ void cl_contrast(const void* x, void* out, const float2* m
     float2 m = mean[i / per];
     if (cplx) {
         float2 v = ((const float2*)x)[i];
-        ((float2*)out)[i] = make_float2((v.x - m.x) * s + m.x, (v.y - m.y) * s + m.y);
+        float2 d = mul_real(make_float2(v.x - m.x, v.y - m.y), s);
+        ((float2*)out)[i] = rt_canon(make_float2(d.x + m.x, d.y + m.y));
     } else {
         float v = ((const float*)x)[i];
-        ((float*)out)[i] = (v - m.x) * s + m.x;
+        ((float*)out)[i] = rt_canon((v - m.x) * s + m.x);
     }
 }
 
@@ -119,5 +122,5 @@ extern "C" __global__ void cl_blur(const float* x, float* out, const double* w, 
         double hi = (double)line[(u64)cl_mirror((int)at + (int)j, n) * stride];
         v += (lo + hi) * w[j];
     }
-    out[e] = (float)v;
+    out[e] = rt_canon((float)v);
 }

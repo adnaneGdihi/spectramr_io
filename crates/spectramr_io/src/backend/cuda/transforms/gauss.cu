@@ -8,7 +8,7 @@ __device__ __forceinline__ long long gs_reflect(long long j, long long n) {
     return r >= n ? p - 1 - r : r;
 }
 // w: each item's taps for this axis at woff[item], radius wr[item].
-extern "C" __global__ void gs_pass(const float* src, float* dst, const double* w, const u32* woff,
+extern "C" __global__ void gs_pass_reflect(const float* src, float* dst, const double* w, const u32* woff,
                                    const u32* wr, u32 axis, u32 c, u32 nx, u32 ny, u32 nz,
                                    u64 total) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;

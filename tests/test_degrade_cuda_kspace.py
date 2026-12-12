@@ -14,7 +14,8 @@ nat = pytest.importorskip("spectramr_io")
 from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
-from test_degrade_cuda import _poison, assert_nonfinite_match  # noqa: E402
+from _device_parity import assert_close  # noqa: E402
+from test_degrade_cuda import _poison, assert_nonfinite_match, subnormal_floor  # noqa: E402
 
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
@@ -72,6 +73,8 @@ CASES = [
     (REG, "pi_residual_aliasing", {"eps_max": 0.5}, 0.9, 2e-5, None, VOX),
 ]
 SHAPES = [(2, 4, 64, 48), (3, 1, 33, 47)]
+# The ops whose output never goes through a library FFT: NaN bytes and NaN against +-Inf held.
+NO_FFT = {"gaussian_noise", "rician_noise"}
 
 
 def _x(shape, dtype):
@@ -115,10 +118,7 @@ def test_device_matches_host(source, axis, opts, theta, rtol, pool, inputs, shap
             _dev(source, axis, x, theta, opts, pool, inputs)
         return
     got = _dev(source, axis, x, theta, opts, pool, inputs)
-    scale = float(np.abs(ref).max())
-    err = float(np.abs(got - ref).max())
-    print(f"{axis} th={theta} {shape} {dtype} {pool}: max abs {err:.3e} rel {err / scale:.3e}")
-    assert err <= rtol * scale
+    assert_close(got, ref, rtol, f"{axis} th={theta} {shape} {dtype}", axis not in NO_FFT)
 
 
 @GPU
@@ -131,7 +131,7 @@ def test_non_finite_input_lands_where_the_host_puts_it(
     ref = _host(source, axis, x, theta, opts, pool, inputs)
     got = _dev(source, axis, x, theta, opts, pool, inputs)
     print(f"{axis} {dtype}: host non-finite {int((~np.isfinite(ref)).sum())}")
-    assert_nonfinite_match(got, ref, rtol)
+    assert_nonfinite_match(got, ref, rtol, axis not in NO_FFT)
 
 
 SUB = np.float32(2.0**-132)  # the whole input subnormal: an FTZ/DAZ kernel lands at zero
@@ -149,7 +149,7 @@ def test_subnormal_input_is_not_flushed(source, axis, opts, theta, rtol, pool, i
     scale = float(np.abs(ref[fin]).max(initial=0.0))
     err = float(np.abs(got[fin].astype(np.complex128) - ref[fin]).max(initial=0.0))
     print(f"{axis} {dtype}: scale {scale:.3e} err {err:.3e}")
-    assert err <= max(rtol * scale, 4 * 2.0**-149)
+    assert err <= max(rtol * scale, subnormal_floor(*x.shape[-2:]))
 
 
 @GPU
@@ -202,8 +202,5 @@ def test_twin_chain_matches_host(stages, theta, dtype) -> None:
     nat.degrade_into(TWIN, stages[0], x, ref, theta, SEED, chain=stages[1:] or None)
     got = gpu.degrade(TWIN, stages[0], torch.from_numpy(x).cuda(), theta, SEED, chain=stages[1:])
     got = got.cpu().numpy()
-    scale = float(np.abs(ref).max())
-    err = float(np.abs(got - ref).max())
-    print(f"twin {stages} th={theta} {dtype}: max abs {err:.3e} rel {err / scale:.3e}")
-    assert err <= 5e-5 * scale
+    assert_close(got, ref, 5e-5, f"twin {stages} th={theta} {dtype}", fft_specials=True)
 

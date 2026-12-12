@@ -66,7 +66,7 @@ pub fn pairwise_sum<T: Real>(a: &[T]) -> T {
 }
 
 /// scipy's `_gaussian_kernel1d(sigma, 0, int(truncate * sigma + 0.5))`.
-pub fn gaussian_weights(sigma: f64, truncate: f64) -> Result<Vec<f64>> {
+pub fn gaussian_weights_scipy(sigma: f64, truncate: f64) -> Result<Vec<f64>> {
     if !(sigma.is_finite() && sigma >= 0.0 && truncate.is_finite() && truncate >= 0.0) {
         return Err(Error::Value(format!(
             "sigma {sigma} and truncate {truncate} must be finite and >= 0"
@@ -213,7 +213,7 @@ pub fn gaussian_filter_threads<T: Real>(
     }
     let mut first = true;
     for (axis, &s) in sigmas.iter().enumerate() {
-        let w = gaussian_weights(s, truncate)?;
+        let w = gaussian_weights_scipy(s, truncate)?;
         if s <= 1e-15 {
             continue;
         }

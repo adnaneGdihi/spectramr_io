@@ -5,13 +5,13 @@
 __device__ __forceinline__ void add_in_phase(const void* x, void* out, u32 real, u64 i, float d) {
     if (real) {
         float v = ((const float*)x)[i];
-        ((float*)out)[i] = FA(v, FM(d, v < 0.0f ? -1.0f : 1.0f));
+        ((float*)out)[i] = rt_canon(FA(v, FM(d, v < 0.0f ? -1.0f : 1.0f)));
         return;
     }
     float2 z = ((const float2*)x)[i];
     float2 u = unit_phasor(z);
-    float2 b = pmul_real(u, d);
-    ((float2*)out)[i] = make_float2(FA(z.x, FS(b.x, FM(b.y, 0.0f))), FA(z.y, FA(FM(b.x, 0.0f), b.y)));
+    float2 b = mul_real(u, d);
+    ((float2*)out)[i] = rt_canon(make_float2(FA(z.x, FS(b.x, FM(b.y, 0.0f))), FA(z.y, FA(FM(b.x, 0.0f), b.y))));
 }
 
 // imperfect_inversion: d = pd (|1 - gain e| - |1 - 2 e|), e = exp((1 / t1) (-ti)), the maps at
@@ -23,7 +23,7 @@ extern "C" __global__ void pr_inversion(const void* x, void* out, u32 real, cons
     if (i >= (u64)b * c * hw) return;
     u64 q = i / hw, s = q / c, k = q % c;
     u64 at = ((bm > 1 ? s : 0) * cm + (cm > 1 ? k : 0)) * hw + i % hw;
-    float e = expf(FM(FD(1.0f, t1[at]), neg_ti));
+    float e = exp_f32(FM(FD(1.0f, t1[at]), neg_ti));
     float d = FM(pd[at], FS(fabsf(FS(1.0f, FM(gain, e))), fabsf(FS(1.0f, FM(2.0f, e)))));
     add_in_phase(x, out, real, i, d);
 }
@@ -37,7 +37,7 @@ extern "C" __global__ void pr_abs_keys(const float* x, u64 total, u32* keys) {
 // The washout 1 - exp(-(db0 / band)^2).
 __device__ __forceinline__ float washout(float db0, float band) {
     float r = FD(db0, band);
-    return FS(1.0f, expf(-FM(r, r)));
+    return FS(1.0f, exp_f32(-FM(r, r)));
 }
 
 // imperfect_fat_sat: d = fat wash. fat: the fat_map (full shape) or ff p99[plane] 0.5 (1 + s_fat)

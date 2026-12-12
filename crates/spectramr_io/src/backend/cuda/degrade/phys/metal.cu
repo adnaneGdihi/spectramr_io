@@ -91,13 +91,13 @@ extern "C" __global__ void mt_gather(const void* x, void* out, const float* keep
             re = FM(((const float*)x)[xrow + j], kp);
             im = 0.0f;
         } else {
-            float2 v = pmul_real(((const float2*)x)[xrow + j], kp);
+            float2 v = mul_real(((const float2*)x)[xrow + j], kp);
             re = v.x;
             im = v.y;
         }
         ar = FA(ar, FM(re, wt));
         ai = FA(ai, FM(im, wt));
     }
-    if (real) ((float*)out)[i] = ar;
-    else ((float2*)out)[i] = make_float2(ar, ai);
+    if (real) ((float*)out)[i] = rt_canon(ar);
+    else ((float2*)out)[i] = rt_canon(make_float2(ar, ai));
 }

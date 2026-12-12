@@ -16,7 +16,7 @@ use super::super::super::kernels::conv::symmetry;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::Meta;
 use super::super::project::slice_profile::{SliceProfile, profile_kernel};
-use super::sim2rank::spacing;
+use super::sim2rank::affine_spacing;
 use super::{Call, Plan, build, built_shared, has, input, same_as};
 
 const NAME: &str = "SliceProfileTransform";
@@ -44,7 +44,7 @@ pub(crate) fn item(
     k: usize,
     n: usize,
 ) -> Result<(Vec<f64>, [i32; 3])> {
-    let sp = spacing(call, k, key)?;
+    let sp = affine_spacing(call, k, key)?;
     let i = st.z_axis - 1;
     let z = usize::try_from(if i < 0 { 3 + i } else { i })
         .ok()

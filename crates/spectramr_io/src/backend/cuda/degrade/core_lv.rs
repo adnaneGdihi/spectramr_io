@@ -1,17 +1,16 @@
 //! The core library's `gamma`, `contrast`, `bias_field` and `gaussian_blur` on device batches, in
 //! the input's dtype. The draws, exponent, slope, field axes and blur weights are the host's own
 //! functions (`degrade::level`, `degrade::blur`); the kernels (core_lv.cu) evaluate the host's
-//! float32 expressions in its order. `gamma`'s power is float64 `pow` rounded once (libm `powf`
-//! is correctly rounded in practice); the contrast mean is a float64 sum in a fixed tree order
-//! against the host's, both rounded once; the blur taps are bitwise the host's `correlate1d`.
+//! float32 expressions in its order. `gamma`'s power is `pow_pos` (runtime/powpos.cu, bitwise
+//! the CPU's); the contrast mean is a float64 sum in a fixed tree order against the host's, both
+//! rounded once; the blur taps follow the host's `correlate1d` order.
 //! Workspace: the extra region (`*_extra`), nothing else; no host sync.
 
-use crate::backend::cuda::degrade::WsCtx;
-use crate::backend::cuda::degrade::{BLOCK, Dev};
+use crate::backend::cuda::degrade::{BLOCK, Dev, WsCtx};
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
-use crate::degrade::blur::{blur_setup, weights};
+use crate::degrade::blur::{blur_setup, weights_f32_plain_sum};
 use crate::degrade::level::{bias_field_setup, contrast_slope, gamma_exponent};
 use crate::degrade::{Call, Ctx, Pool};
 
@@ -138,6 +137,6 @@ pub(super) fn gaussian_blur(
 
 pub(super) fn gaussian_blur_extra(call: &Call, _: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     let [b, c, h, w] = call.shape;
-    let r = weights(4.0 * call.theta + 1e-3).0;
+    let r = weights_f32_plain_sum(4.0 * call.theta + 1e-3).0;
     Ok((8 * (r + 1)).next_multiple_of(256) + 8 * b * c * h * w)
 }

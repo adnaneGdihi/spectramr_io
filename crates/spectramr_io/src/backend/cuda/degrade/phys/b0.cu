@@ -48,20 +48,20 @@ extern "C" __global__ void b0_apply(const void* x, void* out, u32 real, const fl
     sincosf(FM(3.14159274101257324f, f), &sn, &cs);
     float pk = __uint_as_float(peak[s]);
     float den = (isnan(pk) || pk >= 1e-12f) ? pk : 1e-12f;
-    float d = expf(FM(k, FD(g[(u64)s * hw + p], den)));
+    float d = exp_f32(FM(k, FD(g[(u64)s * hw + p], den)));
     float2 z = real ? make_float2(((const float*)x)[i], 0.0f) : ((const float2*)x)[i];
     float2 y = make_float2(FS(FM(z.x, cs), FM(z.y, sn)), FA(FM(z.x, sn), FM(z.y, cs)));
-    y = pmul_real(y, d);
+    y = mul_real(y, d);
     if (real)
-        ((float*)out)[i] = hypot_cr(y.x, y.y);
+        ((float*)out)[i] = rt_canon(hypot_cr(y.x, y.y));
     else
-        ((float2*)out)[i] = y;
+        ((float2*)out)[i] = rt_canon(y);
 }
 
 // |x| of a real input (the lifted identity's magnitude).
 extern "C" __global__ void ph_fabs(const float* x, float* out, u64 total) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < total) out[i] = fabsf(x[i]);
+    if (i < total) out[i] = rt_canon(fabsf(x[i]));
 }
 
 // concomitant_phase: out = z cis(coef (x^2 + y^2)), the axes from `ax` (y[h] then x[w]).
@@ -76,9 +76,9 @@ extern "C" __global__ void cc_apply(const void* x, void* out, u32 real, const fl
     float2 z = real ? make_float2(((const float*)x)[i], 0.0f) : ((const float2*)x)[i];
     float2 y = make_float2(FS(FM(z.x, cs), FM(z.y, sn)), FA(FM(z.x, sn), FM(z.y, cs)));
     if (real)
-        ((float*)out)[i] = hypot_cr(y.x, y.y);
+        ((float*)out)[i] = rt_canon(hypot_cr(y.x, y.y));
     else
-        ((float2*)out)[i] = y;
+        ((float2*)out)[i] = rt_canon(y);
 }
 
 // bias: f[s, y, x] = exp((scale cx[s, x]) cy[s, y]); tables cx[B w] then cy[B h].
@@ -88,7 +88,7 @@ extern "C" __global__ void bs_field(const float* t, u32 b, u32 h, u32 w, float s
     u64 hw = (u64)h * w;
     if (i >= (u64)b * hw) return;
     u32 s = (u32)(i / hw), p = (u32)(i % hw);
-    f[i] = expf(FM(FM(scale, t[s * w + p % w]), t[b * w + s * h + p / w]));
+    f[i] = exp_f32(FM(FM(scale, t[s * w + p % w]), t[b * w + s * h + p / w]));
 }
 
 // The twin's b1 gain sin(alpha clamp(1 + s cx cy, 0.3, 1.7)) / den on the same cosines; the

@@ -59,6 +59,20 @@ pub(crate) struct Poses {
     pub hybrid: bool,
 }
 
+/// `levels` as ranks into its distinct values, and those values ascending: a plan's tables hold
+/// one entry per level the lines use (at most H), never one per possible level, whose count is a
+/// user option (`n_states`, `n_phase_bins`) and can exceed memory.
+pub(crate) fn distinct(levels: &[usize]) -> (Vec<usize>, Vec<usize>) {
+    let mut used = levels.to_vec();
+    used.sort_unstable();
+    used.dedup();
+    let ranks = levels
+        .iter()
+        .map(|p| used.partition_point(|q| q < p))
+        .collect();
+    (ranks, used)
+}
+
 /// `((2 f - centre) / semi)²` for one axis of `n` (0 on a one-pixel axis).
 pub(crate) fn region_term(n: usize, f: f32, centre: f32, semi: f32) -> f32 {
     if n == 1 {
@@ -189,7 +203,7 @@ pub(crate) fn run(ctx: &Ctx, buf: &mut [C32], plan: Option<Poses>) -> Result<App
         }
     }
     fftc(buf, h, w, axes, Dir::Inverse, ctx.threads)?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// A pose-plan op's host kernel: its `*_plan`, run on `buf`.

@@ -70,7 +70,7 @@ pub(super) fn magic_angle(o: &MagicAngle, ctx: &Ctx, buf: &mut [C32]) -> Result<
     if let Some(m) = modulation(o, ctx, buf)? {
         scale(buf, ctx.shape, Mul::Real(&m), Per::Point, ctx.threads)?;
     }
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// `out = x` times the modulation, one pass (the table op).
@@ -80,7 +80,7 @@ fn magic_angle_into(o: &MagicAngle, ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Re
         // `Done`, not `Identity`: the owner still lifts a real input to complex (its magnitude).
         None => out.copy_from_slice(x),
     }
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// A call's scalars: `te`, `T2_base`, `T2_magic - T2_base` (float32), `e^{-TE/T2_base}`, the

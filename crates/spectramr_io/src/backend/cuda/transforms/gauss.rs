@@ -1,6 +1,6 @@
 //! `Blur` (`RandomBlur` with its record) on the device: each item's sigmas are its `std` over the
 //! image spacing (the item's `spacing` option, 1 mm when absent), the taps are the host's
-//! `gaussian_weights(sigma, 4)`, and `gs_pass` runs NI_Correlate1D's symmetric loop in float64 with
+//! `gaussian_weights_scipy(sigma, 4)`, and `gs_pass_reflect` runs NI_Correlate1D's symmetric loop in float64 with
 //! the reflect extension, rounding to float32 after each axis: bitwise the host's three passes.
 //! A sigma the host skips (<= 1e-15) runs as the one-tap identity, which is exact.
 
@@ -9,7 +9,7 @@ use super::{Call, Dev};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
-use crate::kernels::conv::gaussian_weights;
+use crate::kernels::conv::gaussian_weights_scipy;
 use crate::transforms::stage::filters::Blur;
 
 /// An item's `key` option (three positive numbers), removed from the stage options.
@@ -59,7 +59,7 @@ fn plan(call: &Call) -> Result<Plan> {
             let taps = if s <= 1e-15 {
                 vec![1.0]
             } else {
-                gaussian_weights(s, 4.0)?
+                gaussian_weights_scipy(s, 4.0)?
             };
             off.push(u32::try_from(w.len()).map_err(|_| Error::Value("too many taps".into()))?);
             r.push((taps.len() / 2) as u32);
@@ -103,7 +103,7 @@ pub(super) fn blur(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
             u(nz),
             Arg::L(n as u64),
         ];
-        dev.runc("gs_pass", n, &mut a)?;
+        dev.runc("gs_pass_reflect", n, &mut a)?;
     }
     Ok(())
 }

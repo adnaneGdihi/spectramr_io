@@ -108,8 +108,8 @@ extern "C" __global__ void mg_mod(const float* sup, const float4* pt, const u32*
     float o = FM((float)1.5707963267948966, sinf(FA(FM(FM(freq, pi), x), phase)));
     float cs = cosf(o);
     float dip = fabsf(FS(FM(3.0f, FM(cs, cs)), 1.0f));
-    float t2 = FA(t2b, FM(dt2, expf(FM(-3.0f, dip))));
-    float boost = FD(expf(FD(-te, t2)), base);
+    float t2 = FA(t2b, FM(dt2, exp_f32(FM(-3.0f, dip))));
+    float boost = FD(exp_f32(FD(-te, t2)), base);
     float mask = FM(inside ? 1.0f : 0.0f, sup[i]);
     md[i] = FA(1.0f, FM(FS(boost, 1.0f), mask));
 }

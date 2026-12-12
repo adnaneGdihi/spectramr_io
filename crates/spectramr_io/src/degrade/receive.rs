@@ -132,7 +132,7 @@ fn clipping(o: &Clipping, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     fft2c(buf, (h, w, 1), Dir::Forward, ctx.threads)?;
     let level: Vec<f32> = peaks(ctx, buf).iter().map(|p| f * p).collect();
     per_part(ctx, buf, &level, clip)?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// D48's step divisor `f32(2^(enob - 1))`; `None` at θ <= 0 (the owner returns `x`).
@@ -153,5 +153,5 @@ fn quantization(o: &Quantization, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied>
     )?;
     let step: Vec<f32> = peaks(ctx, buf).iter().map(|p| p / den).collect();
     per_part(ctx, buf, &step, |v, d| (v / d).round_ties_even() * d)?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }

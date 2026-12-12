@@ -15,6 +15,8 @@ nat = pytest.importorskip("spectramr_io")
 from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
+from _device_parity import assert_nan_bytes  # noqa: E402
+
 GPU = pytest.mark.skipif(
     not (gpu.available() and torch.cuda.is_available()), reason="needs a CUDA device"
 )
@@ -170,9 +172,7 @@ def test_non_finite_lands_where_the_host_puts_it(axis, opts, kind, theta, rtol, 
     f[0, 1, 7, 3], f[1, 0, 2, 4], f[1, 3, 60, 40] = bad, bad, bad
     ref = _host(axis, x, theta, opts, inputs).view(np.float32)
     got = _dev(axis, x, theta, opts, inputs).view(np.float32)
-    np.testing.assert_array_equal(np.isnan(got), np.isnan(ref))
-    np.testing.assert_array_equal(np.isposinf(got), np.isposinf(ref))
-    np.testing.assert_array_equal(np.isneginf(got), np.isneginf(ref))
+    assert_nan_bytes(got, ref, axis)
     fin = np.isfinite(ref)
     if fin.any():
         scale = max(float(np.abs(ref[fin]).max()), 1e-30)
@@ -252,4 +252,12 @@ def test_b0_subnormal_drop_matches_host(dtype) -> None:
     assert sub.sum() > 0, "the case no longer reaches the subnormal range"
     assert np.array_equal(r == 0, g == 0)
     assert np.array_equal(sub, (g != 0) & (np.abs(g) < tiny))
-    assert np.all(np.abs(g - r) <= 2e-6 * np.abs(r) + 4 * np.float32(2.0**-149))
+    # A complex element is measured against its magnitude: a part near cancellation in the phase
+    # product carries sincosf's ulp relative to |z|, not to itself.
+    d, m = np.abs(got - ref).ravel(), np.abs(ref).ravel()
+    nz = m != 0
+    rel = float((d[nz] / m[nz]).max())
+    print(f"b0 subnormal {dtype}: {int(sub.sum())} subnormal, max rel {rel:.3e}, "
+          f"bits differ at {int((g.view(np.uint32) != r.view(np.uint32)).sum())}")
+    # Bound per REPIN.md's b0 row (device exp_f32 against glibc expf at |arg| up to 112).
+    assert np.all(d <= 2e-5 * m + 4 * np.float32(2.0**-149))

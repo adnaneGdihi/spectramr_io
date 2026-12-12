@@ -124,7 +124,7 @@ fn iq_ghost(o: &IqGhost, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             *z = add_alpha(*z, add);
         }
     }
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// D23's `y` and `x` axes (mm grid in m) and `c`.
@@ -151,7 +151,7 @@ fn concomitant(o: &Concomitant, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let [_, _, h, w] = ctx.shape;
     let m = ramp(h, w, |r, q| coef * (x[q] * x[q] + y[r] * y[r]), ctx.threads)?;
     scale(buf, ctx.shape, Mul::Complex(&m), Per::Point, ctx.threads)?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 pub(crate) fn eddy_plan(o: &Eddy, ctx: &Ctx) -> Result<KPlan<'static>> {
@@ -213,5 +213,5 @@ fn gradient_delay(o: &GradientDelay, ctx: &Ctx, buf: &mut [C32]) -> Result<Appli
         scale_plane(ctx, plane, p, Mul::Complex(&t), Per::Point);
         Ok(())
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }

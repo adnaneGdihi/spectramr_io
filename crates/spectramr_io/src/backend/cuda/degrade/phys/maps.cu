@@ -13,11 +13,11 @@ extern "C" __global__ void ph_miscal_tab(const float* uni, u32 b, u32 h, u32 w, 
     double sn, cs;
     if (p < w) {
         float fx = FM(FM(q[m], 3.0f), pi);
-        fd_sincos(DM((double)fx, (double)xs[p]), &sn, &cs);
+        rt_sincos_d(DM((double)fx, (double)xs[p]), &sn, &cs);
     } else {
         float fy = FM(FM(q[4 + m], 3.0f), pi);
         float ph = FM(q[8 + m], (float)6.283185307179586);
-        fd_sincos(DA(DM((double)fy, (double)ys[p - w]), (double)ph), &sn, &cs);
+        rt_sincos_d(DA(DM((double)fy, (double)ys[p - w]), (double)ph), &sn, &cs);
     }
     tab[i] = make_double2(sn, cs);
 }
@@ -39,7 +39,7 @@ extern "C" __global__ void ph_csp_gain(const float* f, const u32* mm, const u32*
         u64 s = i / hw;
         float lo, span;
         if (nan[s]) {
-            lo = __int_as_float(0x7fc00000);
+            lo = RT_NAN_F;
             span = lo;
         } else {
             lo = funkey(mm[2 * s]);
@@ -60,7 +60,7 @@ extern "C" __global__ void ph_b1_shape(float* f, u32 b, u32 h, u32 w, const floa
     u32 p = (u32)(i % hw);
     float x = xs[p % w], y = ys[p / w];
     float r2 = FA(FA(FM(x, x), FM(y, y)), 0.0f);
-    float c = FS(FM(2.0f, expf(FD(-r2, 0.5f))), 1.0f);
+    float c = FS(FM(2.0f, exp_f32(FD(-r2, 0.5f))), 1.0f);
     float v = FA(FM(0.7f, c), FM(wr, f[i]));
     f[i] = v;
     warp_max(peak + i / hw, __float_as_uint(fabsf(v)));

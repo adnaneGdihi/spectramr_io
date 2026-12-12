@@ -11,7 +11,9 @@ use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::{Error, Result};
 use crate::degrade::geometric::{B0Geometric, b0_geometric_setup};
-use crate::degrade::geowarp::{GeometricWarp, GradientNonlinearity, gnl_coefficients, warp_setup};
+use crate::degrade::geowarp::{
+    GeometricWarp, GradientNonlinearity, gnl_coefficients, warp_modes, warp_setup,
+};
 use crate::degrade::op::{OpSpec, bind};
 use crate::degrade::{Call, Ctx};
 use crate::kernels::interp::bicubic::axis_taps;
@@ -182,7 +184,7 @@ pub(super) fn warp(dev: &Dev, ctx: &Ctx, opts: Opts, io: Io) -> Result<Outcome> 
 
 pub(super) fn warp_extra(call: &Call, opts: Opts, _: &Launch, _: &WsCtx) -> Result<usize> {
     let o = bind(&GeometricWarp::SPEC, opts, GeometricWarp::read)?;
-    let modes = o.n_modes.clone().unwrap_or(0).max(0) as usize;
+    let modes = warp_modes(&o)?;
     Ok(8 * call.shape[2] * call.shape[3] + 256 + 12 * modes)
 }
 

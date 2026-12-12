@@ -33,11 +33,12 @@ pub(crate) mod phys;
 mod planned;
 pub mod rigid;
 mod sense;
+mod sense_solve;
 mod table;
 mod twin;
 
 pub(super) use dev::Dev;
-use dev::{abs, lift};
+use dev::{abs, canon, lift};
 pub(crate) use module::MODULE;
 pub use planned::{apply_twin_plan, twin_plan_workspace};
 use table::{Body, lookup};
@@ -66,8 +67,10 @@ pub(super) use crate::backend::cuda::runtime::common::BLOCK;
 /// Where a device op left its answer.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Outcome {
-    /// In the complex output.
+    /// In the complex output; the op wrote its own NaN bytes (a move keeps them).
     Written,
+    /// In the complex output, every lane computed: `run` writes the canonical NaN over it.
+    Computed,
     /// The complexified input is the answer (a host kernel's `Done` without a change).
     Unchanged,
     /// `x` itself, unlifted (the host's `Applied::Identity`).
@@ -107,7 +110,7 @@ fn layout(
     let mut at = 0usize;
     let mut take = |bytes: usize| {
         let o = at;
-        at += bytes.div_ceil(256) * 256;
+        at = at.saturating_add(bytes.div_ceil(256).saturating_mul(256));
         o
     };
     let complex = 8 * n;
@@ -139,7 +142,9 @@ pub fn workspace(call: &Call, real: bool, ws: &WsCtx, opts: &[(String, Meta)]) -
     let (body, extra) = lookup(call.source, call.name)?;
     let l = Launch::new(&MODULE, ws.ordinal, 0)?;
     let e = extra(call, opts, &l, ws)?;
-    layout(&l, ws.ordinal, call.shape, lifts(real, body), e)
+    let lay = layout(&l, ws.ordinal, call.shape, lifts(real, body), e)?;
+    dev::fits(ws.ordinal, lay.bytes, call.name, "its options")?;
+    Ok(lay)
 }
 
 fn check_shape(shape: [usize; 4]) -> Result<()> {
@@ -180,6 +185,9 @@ pub fn apply(
     l.check_extent(buffers.x, n, "x")?;
     l.check_extent(buffers.out, n, "out")?;
     l.check_extent(buffers.workspace.0, buffers.workspace.1, "workspace")?;
+    if buffers.status != 0 {
+        l.check_extent(buffers.status, 4 * call.shape[0], "status")?;
+    }
     let shapes = InputShapes::from(inputs);
     let ws = WsCtx {
         ordinal,
@@ -275,8 +283,9 @@ fn run(
         (Outcome::Identity, _) => dev.l.copy(buffers.out, buffers.x, bytes)?,
         (Outcome::Unchanged, false) => dev.l.copy(buffers.out, buffers.x, bytes)?,
         (Outcome::Unchanged, true) => abs(dev, xc, buffers.out)?,
-        (Outcome::Written, true) => abs(dev, oc, buffers.out)?,
+        (Outcome::Written | Outcome::Computed, true) => abs(dev, oc, buffers.out)?,
         (Outcome::Written, false) => {}
+        (Outcome::Computed, false) => canon(dev, buffers.out)?,
     }
     Ok(())
 }

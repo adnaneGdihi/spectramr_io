@@ -92,8 +92,8 @@ struct Ready(Vec<f32>, Mode, bool);
 fn ready(dev: &Dev, plan: KPlan) -> Result<std::result::Result<Ready, Outcome>> {
     let [b, _, h, w] = dev.shape;
     Ok(Ok(match plan {
-        KPlan::Skip(Applied::Done) => return Ok(Err(Outcome::Unchanged)),
         KPlan::Skip(Applied::Identity) => return Ok(Err(Outcome::Identity)),
+        KPlan::Skip(_) => return Ok(Err(Outcome::Unchanged)),
         KPlan::Mul(m, _, Domain::UnlessOne) if m.all_one() => return Ok(Err(Outcome::Unchanged)),
         KPlan::Mul(m, per, dom) => {
             let (t, code, len) = match m {
@@ -153,13 +153,13 @@ pub(crate) fn run(dev: &Dev, plan: KPlan, (x, out): (u64, u64)) -> Result<Outcom
     let t = dev.table(&t)?;
     if image {
         launch(dev, (x, out), t, m, true)?;
-        return Ok(Outcome::Written);
+        return Ok(Outcome::Computed);
     }
     let buf = dev.at(dev.lay.buf);
     dev.fft(x, buf, false)?;
     launch(dev, (buf, buf), t, m, false)?;
     dev.fft(buf, out, true)?;
-    Ok(Outcome::Written)
+    Ok(Outcome::Computed)
 }
 
 /// A k-space `plan` on the unnormalised FFT `y` in place, the pair's scale `1 / (H W)` folded in;

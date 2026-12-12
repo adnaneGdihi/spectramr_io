@@ -6,7 +6,7 @@ __device__ __forceinline__ float clamp_lo(float v, float lo) { return v < lo ? l
 // ernst_magnetization(1, T1 r1, T2 r2) of field_contrast.rs `Ernst::mxy`.
 __device__ __forceinline__ float ernst_mxy(float t1, float t2, const float* e) {
     float a = clamp_lo(FM(t1, e[0]), 1e-3f), bb = clamp_lo(FM(t2, e[1]), 1e-3f);
-    float e1 = expf(FM(FD(1.0f, a), e[4])), e2 = expf(FM(FD(1.0f, bb), e[5]));
+    float e1 = exp_f32(FM(FD(1.0f, a), e[4])), e2 = exp_f32(FM(FD(1.0f, bb), e[5]));
     float num = FM(FM(1.0f, e[2]), FS(1.0f, e1));
     float den = clamp_lo(FS(1.0f, FM(e[3], e1)), 1e-8f);
     return FM(FD(num, den), e2);
@@ -44,7 +44,7 @@ __device__ __forceinline__ float2 fc_y(const void* x, u32 real, const float* rat
                                        u32 per, u32 planes, u64 i) {
     float m = ratio[(i / hw / per % planes) * hw + i % hw];
     if (real) return make_float2(FM(((const float*)x)[i], m), 0.0f);
-    return pmul_real(((const float2*)x)[i], m);
+    return mul_real(((const float2*)x)[i], m);
 }
 
 // Per-sample peak |x| bits over its C H W values.
@@ -100,6 +100,6 @@ extern "C" __global__ void fc_apply(const void* x, void* out, u32 real, const fl
     if (i >= total) return;
     float sc = scale[i / cnt];
     float2 y = fc_y(x, real, ratio, hw, per, planes, i);
-    if (real) ((float*)out)[i] = FM(y.x, sc);
-    else ((float2*)out)[i] = pmul_real(y, sc);
+    if (real) ((float*)out)[i] = rt_canon(FM(y.x, sc));
+    else ((float2*)out)[i] = rt_canon(mul_real(y, sc));
 }

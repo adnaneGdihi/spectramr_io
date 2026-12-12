@@ -17,6 +17,7 @@
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::axis::linspace_f32;
+use super::super::kernels::math::elem::Elem;
 use super::super::kernels::math::elementwise::mul_real;
 use super::super::kernels::math::elementwise::{mul_field_threads, try_for_chunks};
 use super::super::kernels::math::reduce::{mean, mean_complex};
@@ -64,7 +65,7 @@ pub(super) fn bias_gain(
             *f = gain(c, cy);
         }
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// The first `k` uniforms of the call (core ops draw a few scalars per call).
@@ -152,7 +153,7 @@ fn core_contrast(_: &CoreContrast, ctx: &Ctx, mut out: DataMut) -> Result<()> {
             try_for_chunks(z, ctx.threads, |start, piece| {
                 for (g, at, n) in segments(start, piece.len(), group) {
                     for v in &mut piece[at..at + n] {
-                        *v = mul_real(*v - m[g], s) + m[g];
+                        *v = (mul_real(*v - m[g], s) + m[g]).canon();
                     }
                 }
                 Ok(())
@@ -166,7 +167,7 @@ fn core_contrast(_: &CoreContrast, ctx: &Ctx, mut out: DataMut) -> Result<()> {
             try_for_chunks(x, ctx.threads, |start, piece| {
                 for (g, at, n) in segments(start, piece.len(), group) {
                     for v in &mut piece[at..at + n] {
-                        *v = (*v - m[g]) * s + m[g];
+                        *v = ((*v - m[g]) * s + m[g]).canon();
                     }
                 }
                 Ok(())

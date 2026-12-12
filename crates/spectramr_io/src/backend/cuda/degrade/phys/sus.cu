@@ -44,13 +44,13 @@ extern "C" __global__ void sc_apply(const void* x, void* out, u32 real, const fl
     float db = FD(k[s * hw + i % hw].x, top);
     float sn, cs;
     sincosf(FM(cp, db), &sn, &cs);
-    float e = expf(FM(cd, FM(db, db)));
+    float e = exp_f32(FM(cd, FM(db, db)));
     float keep = isnan(e) ? e : fminf(fmaxf(e, 0.0f), 1.0f);
     float2 z = real ? make_float2(((const float*)x)[i], 0.0f) : ((const float2*)x)[i];
     float2 y = make_float2(FS(FM(z.x, cs), FM(z.y, sn)), FA(FM(z.x, sn), FM(z.y, cs)));
-    y = pmul_real(y, keep);
+    y = mul_real(y, keep);
     if (real)
-        ((float*)out)[i] = hypot_cr(y.x, y.y);
+        ((float*)out)[i] = rt_canon(hypot_cr(y.x, y.y));
     else
-        ((float2*)out)[i] = y;
+        ((float2*)out)[i] = rt_canon(y);
 }

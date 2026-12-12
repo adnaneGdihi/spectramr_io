@@ -3,7 +3,7 @@
 // atomics); the noise is the stream's normals at the host's counters, bitwise.
 
 __device__ __forceinline__ float ns_val(const void* x, u32 cplx, u64 i) {
-    if (cplx) { float2 z = ((const float2*)x)[i]; return hypotf(z.x, z.y); }
+    if (cplx) { float2 z = ((const float2*)x)[i]; return hypot_cr(z.x, z.y); }
     return ((const float*)x)[i];
 }
 
@@ -44,7 +44,7 @@ extern "C" __global__ void ns_core_sigma(const double* part, float* sigma, u32 g
                                          double theta) {
     u32 g = blockIdx.x * blockDim.x + threadIdx.x;
     if (g >= groups) return;
-    double sd = dof <= 0.0 ? F64_NAN : (double)(float)sqrt(ns_total(part, g) / dof);
+    double sd = dof <= 0.0 ? RT_NAN_D : (double)(float)sqrt(ns_total(part, g) / dof);
     double a = 0.3 * theta * sd, b = 0.05 * theta;
     sigma[g] = (float)(b > a ? b : a);
 }
@@ -72,7 +72,7 @@ extern "C" __global__ void ns_add(const void* x, void* out, const float* sigma, 
     float a = normal_f32(k0, k1, smp * stride + off_re + j);
     if (mode == 2) {
         float v = ((const float*)x)[i];
-        ((float*)out)[i] = __fadd_rn(v, __fmul_rn(g, a));
+        ((float*)out)[i] = rt_canon(__fadd_rn(v, __fmul_rn(g, a)));
         return;
     }
     float b = normal_f32(k0, k1, smp * stride + off_im + j);
@@ -81,11 +81,11 @@ extern "C" __global__ void ns_add(const void* x, void* out, const float* sigma, 
         float u = __fadd_rn(fabsf(v), __fmul_rn(a, g)), w = __fmul_rn(b, g);
         float r = __fsqrt_rn(__fadd_rn(__fmul_rn(u, u), __fmul_rn(w, w)));
         float sg = (float)(0.0f < v) - (float)(v < 0.0f);
-        ((float*)out)[i] = __fmul_rn(sg, r);
+        ((float*)out)[i] = rt_canon(__fmul_rn(sg, r));
         return;
     }
     float2 z = ((const float2*)x)[i];
     float2 d = mode == 0 ? mul_real(make_float2(a, b), g)
                          : make_float2(__fmul_rn(a, g), __fmul_rn(b, g));
-    ((float2*)out)[i] = add_alpha(z, d);
+    ((float2*)out)[i] = rt_canon(add_alpha(z, d));
 }

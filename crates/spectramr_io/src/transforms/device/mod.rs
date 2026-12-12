@@ -13,25 +13,31 @@
 //! back with the same shape and dtype.
 
 pub mod acquired;
+pub mod affine_check;
 pub mod b0_distortion;
 pub mod centred_fit;
 pub mod coil_keep;
 pub mod crop_pad;
 pub mod digital_twin;
+pub mod double_angle;
 pub mod fixed_scale;
+pub mod foreground;
 pub mod hardware_unwarp;
 pub mod kept;
 pub mod kspace_input;
 pub mod layout;
+pub mod masked;
 pub mod mrf_spiral;
 pub mod noise_gate;
 pub mod non_cartesian;
 pub mod nufft_recon;
+pub mod physics_mask;
 pub mod plan_cache;
 pub mod qmap_ulf;
 pub mod rep;
 pub mod resample;
 pub mod resample_ref;
+pub mod rescale_mask;
 pub mod resize;
 pub mod resolution;
 pub mod sim2rank;
@@ -134,7 +140,7 @@ pub type Reasons = &'static [(i32, i32, &'static str)];
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
 /// description computes on the host from the inputs' shapes, dtypes and options (never from data).
-const SUBJECT: [(&str, Describe, Reasons, Message); 30] = [
+const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     (
         "AcquiredMeasurement",
         acquired::describe,
@@ -175,6 +181,14 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 30] = [
     row!("SimulateULFFromQMaps", qmap_ulf),
     row!("NufftAdjointRecon", nufft_recon),
     row!("_ResampleToReferenceTransform", resample_ref),
+    row!("Resample", resample),
+    row!("Resize", resize),
+    row!("ForegroundMaskExtractor", foreground),
+    row!("Affine", affine_check),
+    row!("RandomAffine", affine_check),
+    row!("RescaleIntensity", rescale_mask),
+    row!("DoubleAngleB1", double_angle),
+    row!("PhysicsInformedMasking", physics_mask),
 ];
 
 /// The multi-output stage names that have a description.

@@ -11,6 +11,11 @@ use num_complex::Complex;
 
 use super::Real;
 use super::elem::Elem;
+use crate::core::half::{BF16, F16};
+
+/// `f32::NAN` as binary16 and as bfloat16: the held halves' one NaN byte.
+pub const F16_NAN: F16 = F16(0x7e00);
+pub const BF16_NAN: BF16 = BF16(0x7fc0);
 
 /// `x`, with any NaN replaced by the canonical one.
 #[inline(always)]
@@ -22,6 +27,18 @@ pub fn canon<T: Real>(x: T) -> T {
 #[inline(always)]
 pub fn canon_c<T: Real>(z: Complex<T>) -> Complex<T> {
     Complex::new(canon(z.re), canon(z.im))
+}
+
+/// `x`, a NaN replaced by [`F16_NAN`].
+#[inline(always)]
+pub fn canon_f16(x: F16) -> F16 {
+    if x.is_nan() { F16_NAN } else { x }
+}
+
+/// `x`, a NaN replaced by [`BF16_NAN`].
+#[inline(always)]
+pub fn canon_bf16(x: BF16) -> BF16 {
+    if x.to_f32().is_nan() { BF16_NAN } else { x }
 }
 
 /// Every NaN of `out` (each part of a complex one) replaced by the canonical one, in place.
@@ -59,5 +76,27 @@ mod tests {
         let mut c = [Complex::new(f32::from_bits(0xffc0_0001), 2.0)];
         canonical_nan(&mut c);
         assert_eq!((c[0].re.to_bits(), c[0].im), (0x7fc0_0000, 2.0));
+        assert_eq!(
+            F16::from_f32(f32::NAN),
+            F16_NAN,
+            "F16_NAN is f32::NAN rounded"
+        );
+        assert_eq!(BF16_NAN.to_f32().to_bits(), f32::NAN.to_bits());
+        for (h, want) in [
+            (0x7c01, 0x7e00),
+            (0xfe00, 0x7e00),
+            (0x7c00, 0x7c00),
+            (0x3c00, 0x3c00),
+        ] {
+            assert_eq!(canon_f16(F16(h)).0, want);
+        }
+        for (h, want) in [
+            (0x7f81, 0x7fc0),
+            (0xffc0, 0x7fc0),
+            (0x7f80, 0x7f80),
+            (0x3f80, 0x3f80),
+        ] {
+            assert_eq!(canon_bf16(BF16(h)).0, want);
+        }
     }
 }

@@ -1,6 +1,7 @@
 //! The device stage's op tables: which `(source, axis)` has a device body, of which kind, and
 //! the workspace its `extra` region needs; a host-known op without one is refused by name.
 
+use super::WsCtx;
 use super::{
     Dev, Outcome, core_lv, cs, fold, kart, kline, knoise, kplan, kpose, krf, noise, offres, ops,
     phys, rigid, sense, twin,

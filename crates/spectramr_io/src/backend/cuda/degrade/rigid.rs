@@ -53,12 +53,12 @@ impl Route {
 
 /// The rotation path's region: the row FFT's work area, the `h x h` DFT matrix and the cuBLAS
 /// work area, at these offsets, and its end.
-fn region(shape: [usize; 4], l: &Launch, ord: i32) -> (usize, usize, usize, usize) {
+fn region(shape: [usize; 4], l: &Launch, ord: i32) -> Result<(usize, usize, usize, usize)> {
     let [b, c, h, w] = shape;
-    let fft = plan::work_bytes_n(l, ord, &[w], b * c * h).unwrap_or(0);
+    let fft = plan::work_bytes_n(l, ord, &[w], b * c * h)?;
     let f_at = fft.div_ceil(256) * 256;
     let ws_at = (f_at + 8 * h * h).div_ceil(256) * 256;
-    (fft, f_at, ws_at, ws_at + cublas::WORK_BYTES)
+    Ok((fft, f_at, ws_at, ws_at + cublas::WORK_BYTES))
 }
 
 /// The row FFT that completes either path's column DFTs (`b c h` transforms of length `w`).
@@ -66,13 +66,13 @@ fn row_fft(dev: &Dev, buf: u64) -> Result<()> {
     let [b, c, h, w] = dev.shape;
     let ws = (
         dev.at(dev.lay.extra),
-        region(dev.shape, &dev.l, dev.ordinal).0,
+        region(dev.shape, &dev.l, dev.ordinal)?.0,
     );
     plan::fftn(&dev.l, dev.ordinal, &[w], b * c * h, (buf, buf), ws, false)
 }
 
 pub(super) fn rigid_extra(call: &Call, _: Opts, l: &Launch, ws: &WsCtx) -> Result<usize> {
-    Ok(region(call.shape, l, ws.ordinal).3)
+    Ok(region(call.shape, l, ws.ordinal)?.3)
 }
 
 /// D6 `rigid_motion`: with rotation, each run of lines' column DFT from its own pose by the
@@ -180,7 +180,7 @@ pub(super) fn rigid_with(
     }
     gather(0, h)?;
     dev.fft(out, out, true)?;
-    Ok(Outcome::Written)
+    Ok(Outcome::Computed)
 }
 
 /// The fused path: `st_rigid_cols` takes each run of lines' column DFT from its pose rendered on
@@ -213,7 +213,7 @@ fn cols_fused(dev: &Dev, (x, buf): (u64, u64), t: u64, at: (usize, usize, usize)
 fn cols_gemm(dev: &Dev, (x, out, buf): (u64, u64, u64), t: u64, (tw_at, runs): Tw) -> Result<()> {
     let [b, c, h, w] = dev.shape;
     let np = h.min(8);
-    let (_, f_at, ws_at, _) = region(dev.shape, &dev.l, dev.ordinal);
+    let (_, f_at, ws_at, _) = region(dev.shape, &dev.l, dev.ordinal)?;
     let (ex, planes) = (dev.at(dev.lay.extra), b * c);
     let f = ex + f_at as u64;
     let mut a = [Arg::P(t + 4 * tw_at as u64), Arg::P(f), u(h)];

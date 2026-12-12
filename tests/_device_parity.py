@@ -12,8 +12,9 @@ import numpy as np
 import torch
 
 _UINT = {2: np.uint16, 4: np.uint32, 8: np.uint64}
-# Per float width: +qNaN with payload, -qNaN with payload, +sNaN, +inf, -inf.
+# Per float width (2: float16 only): +qNaN with payload, -qNaN with payload, +sNaN, +inf, -inf.
 _SPECIAL = {
+    2: [0x7E12, 0xFE01, 0x7C01, 0x7C00, 0xFC00],
     4: [0x7FC12345, 0xFFC00001, 0x7F800001, 0x7F800000, 0xFF800000],
     8: [0x7FF8000000012345, 0xFFF8000000000001, 0x7FF0000000000001, 0x7FF0000000000000,
         0xFFF0000000000000],
@@ -25,6 +26,8 @@ def _np(t) -> np.ndarray:
         t = t.detach().cpu()
         if t.is_complex():
             t = torch.view_as_real(t)
+        if t.dtype == torch.bfloat16:  # numpy has no bfloat16: compared as its bits
+            t = t.view(torch.int16)
         return t.contiguous().numpy()
     a = np.asarray(t)
     return a.view(a.real.dtype).reshape(*a.shape, 2) if np.iscomplexobj(a) else a
@@ -53,6 +56,30 @@ def assert_bitwise(got, want, what: str = "") -> None:
     )
 
 
+# Device Gamma (CUDA powf) against the host pow_row: the exhaustive maximum, rounded up.
+GAMMA_ULP = 1
+# Inverted, x * x^(1 - g): the multiply rounds a power already GAMMA_ULP out (measured 2 ulp).
+GAMMA_INVERT_ULP = 2
+
+
+def ulps(got, want) -> np.ndarray:
+    """Float32 ulp distance per lane on the monotone integer line (an infinity is one ulp past the
+    largest finite value; -0.0 and +0.0 are one apart, so a sign of zero is not hidden)."""
+    g, w = (np.asarray(_np(t), np.float32).view(np.int32).astype(np.int64) for t in (got, want))
+    g, w = (np.where(v < 0, -(v & 0x7FFFFFFF) - 1, v) for v in (g, w))
+    return np.abs(g - w)
+
+
+def assert_ulp(got, want, n: int, what: str = "") -> int:
+    """NaN positions and bytes exact, every other float32 lane within ``n`` ulp; returns the max."""
+    assert_nan_bytes(got, want, what)
+    fin = ~np.isnan(_np(want))
+    d = ulps(got, want)[fin]
+    top = int(d.max()) if d.size else 0
+    assert top <= n, f"{what}: {int((d > n).sum())} lanes beyond {n} ulp, max {top}"
+    return top
+
+
 def assert_nan_bytes(got, want, what: str = "") -> None:
     """For a comparison that tolerates rounding elsewhere: NaN positions and NaN bytes match."""
     g, w = _np(got), _np(want)
@@ -63,12 +90,40 @@ def assert_nan_bytes(got, want, what: str = "") -> None:
         assert np.array_equal(f(g), f(w)), f"{what}: infinities differ"
 
 
-def assert_close(got, want, rtol: float, what: str = "") -> None:
+def _lane_finite(a: np.ndarray, pair_axis: int | None) -> np.ndarray:
+    """Finite mask where a complex value (a pair along ``pair_axis``) is finite only when both of
+    its parts are; per element when ``pair_axis`` is None."""
+    m = np.isfinite(a)
+    if pair_axis is None:
+        return m
+    ax = pair_axis % a.ndim
+    sh = (*a.shape[:ax], a.shape[ax] // 2, 2, *a.shape[ax + 1 :])
+    return np.broadcast_to(m.reshape(sh).all(axis=ax + 1, keepdims=True), sh).reshape(a.shape)
+
+
+def assert_close(
+    got, want, rtol: float, what: str = "", fft_specials: bool = False, pair_axis: int | None = None
+) -> None:
     """A tolerant comparison: NaN positions and bytes and infinities exact, finite values within
-    ``rtol`` of the finite reference's peak (each part of a complex value)."""
-    assert_nan_bytes(got, want, what)
+    ``rtol`` of the finite reference's peak (each part of a complex value).
+
+    ``fft_specials`` is the contract for an output that went through a library FFT, held per
+    complex value: the mask of finite values is equal, finite values are within ``rtol`` and
+    non-finite values are non-finite, but NaN against +-Inf, and the part of a non-finite value
+    that stayed finite, are not held. A special input spreads over its whole line, and which parts
+    become NaN (inf times an exact-zero twiddle, inf - inf, a trivial twiddle skipped) depends on
+    the FFT's factorisation, which cuFFT and the host FFT do not share. A complex tensor pairs its
+    parts itself; a real tensor laid out as interleaved (Re, Im) pairs names that axis in
+    ``pair_axis``."""
+    complex_in = torch.is_tensor(want) and want.is_complex() or np.iscomplexobj(want)
     g, w = _np(got), _np(want)
-    fin = np.isfinite(w)
+    if fft_specials:
+        axis = -1 if complex_in else pair_axis
+        fin = _lane_finite(w, axis)
+        assert np.array_equal(_lane_finite(g, axis), fin), f"{what}: finite positions differ"
+    else:
+        fin = np.isfinite(w)
+        assert_nan_bytes(got, want, what)
     if fin.any():
         scale = max(float(np.abs(w[fin]).max()), 1e-30)
         err = float(np.abs(g[fin].astype(np.float64) - w[fin]).max())
@@ -84,12 +139,12 @@ def seed_specials(t, stride: int = 7):
         return t
     v = torch.view_as_real(t) if t.is_complex() else t
     width = v.element_size()
-    if not v.is_floating_point() or width not in _SPECIAL:
+    if not v.is_floating_point() or width not in _SPECIAL or v.dtype == torch.bfloat16:
         return t
     assert v.is_contiguous(), "seed_specials writes in place: pass a contiguous tensor"
     flat = v.reshape(v.shape[0], -1) if v.dim() > 1 else v.reshape(1, -1)
     n = flat.shape[1]
-    ib = {4: torch.int32, 8: torch.int64}[width]
+    ib = {2: torch.int16, 4: torch.int32, 8: torch.int64}[width]
     # Signed integers holding the unsigned bit patterns.
     pats = [p - (1 << 8 * width) if p >= 1 << (8 * width - 1) else p for p in _SPECIAL[width]]
     raw = flat.view(ib)

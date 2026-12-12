@@ -44,6 +44,7 @@ type MakePlanMany = unsafe extern "C" fn(
     *mut usize,
 ) -> c_int;
 type SetWorkArea = unsafe extern "C" fn(CufftHandle, *mut c_void) -> c_int;
+type PlanDestroy = unsafe extern "C" fn(CufftHandle) -> c_int;
 type SetStream = unsafe extern "C" fn(CufftHandle, *mut c_void) -> c_int;
 type ExecC2C = unsafe extern "C" fn(CufftHandle, *mut c_void, *mut c_void, c_int) -> c_int;
 type CufftVersion = unsafe extern "C" fn(*mut c_int) -> c_int;
@@ -79,6 +80,8 @@ pub struct Libs {
     pub set_auto_allocation: SetAuto,
     pub make_plan_many: MakePlanMany,
     pub set_work_area: SetWorkArea,
+    /// `cufftDestroy`: an evicted plan releases its metadata.
+    pub plan_destroy: PlanDestroy,
     pub exec_c2c: ExecC2C,
     pub exec_z2z: ExecC2C,
     pub nvrtc: Nvrtc,
@@ -180,6 +183,7 @@ fn load(cufft_path: &Path, nvrtc_path: &Path) -> Result<Libs> {
         set_auto_allocation: sym(&cufft, b"cufftSetAutoAllocation\0")?,
         make_plan_many: sym(&cufft, b"cufftMakePlanMany\0")?,
         set_work_area: sym(&cufft, b"cufftSetWorkArea\0")?,
+        plan_destroy: sym(&cufft, b"cufftDestroy\0")?,
         exec_c2c: sym(&cufft, b"cufftExecC2C\0")?,
         exec_z2z: sym(&cufft, b"cufftExecZ2Z\0")?,
         nvrtc: Nvrtc::of(nvrtc)?,

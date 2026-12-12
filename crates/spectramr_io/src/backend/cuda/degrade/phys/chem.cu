@@ -9,8 +9,8 @@ extern "C" __global__ void ch_split(const float2* x, float2* out, float2* fat, c
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= total) return;
     float2 z = x[i];
-    out[i] = pmul_real(z, FS(1.0f, f[i]));
-    fat[i] = pmul_real(z, f[i]);
+    out[i] = mul_real(z, FS(1.0f, f[i]));
+    fat[i] = mul_real(z, f[i]);
 }
 
 // The unnormalised spectrum times s, then the column factor at the centred kx.
@@ -26,5 +26,5 @@ extern "C" __global__ void ch_add(float2* out, const float2* fat, u64 total) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= total) return;
     float2 a = out[i], b = fat[i];
-    out[i] = make_float2(FA(a.x, FS(b.x, FM(b.y, 0.0f))), FA(a.y, FA(FM(b.x, 0.0f), b.y)));
+    out[i] = rt_canon(make_float2(FA(a.x, FS(b.x, FM(b.y, 0.0f))), FA(a.y, FA(FM(b.x, 0.0f), b.y))));
 }

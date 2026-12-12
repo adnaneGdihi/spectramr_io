@@ -187,6 +187,7 @@ extern "C" __global__ void rp_apply(const unsigned char* x, unsigned char* out, 
             float z = __fmul_rn(f, 0.0f);
             v = kind == 3 ? zero_f16(z) : (z != z ? 0x7fc0u : (unsigned short)(__float_as_uint(z) >> 16));
         }
+        v = kind == 3 ? rt_canon_f16(v) : rt_canon_bf16(v);
         ((unsigned short*)out)[e] = v;
         if (meas) ((unsigned short*)meas)[e] = v;
     } else {

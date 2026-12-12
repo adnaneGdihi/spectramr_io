@@ -53,11 +53,11 @@ fn regions(p: &Plan, call: &Call, ord: i32) -> Result<(usize, usize)> {
     let mut ws = 0;
     for k in 0..b {
         let shapes = InputShapes::from(&inputs(call, &st, k)?);
-        let wc = deg::WsCtx {
+        let ws_ctx = deg::WsCtx {
             ordinal: ord,
             inputs: &shapes,
         };
-        let lay = deg::workspace(&item_call(&st, p, k, shape)?, real, &wc, &st.options)?;
+        let lay = deg::workspace(&item_call(&st, p, k, shape)?, real, &ws_ctx, &st.options)?;
         ws = ws.max(lay.bytes);
     }
     Ok((aligned(n * if real { 4 } else { 8 }), ws))

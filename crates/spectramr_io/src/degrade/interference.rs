@@ -87,7 +87,7 @@ pub(super) fn spike_noise(o: &SpikeNoise, ctx: &Ctx, buf: &mut [C32]) -> Result<
         }
         Ok(())
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// D32 `emi` (`infrastructure/physics/emi_degradation.py`): `J = n_tones` narrowband readout
@@ -251,7 +251,7 @@ pub(crate) fn add_planned_tones(ctx: &Ctx, buf: &mut [C32], t: &Tones) -> Result
         add_tones(k, (h, w, j), coil, r, &t.a, &t.tone, gains[s], &mut tmp.c);
         Ok(())
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// `exp(-2πi p_j f_x)` for every tone position `p` (px) and centred frequency of `w`, `[J, W]`

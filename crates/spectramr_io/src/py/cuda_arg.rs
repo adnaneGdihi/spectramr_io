@@ -12,8 +12,6 @@ use pyo3::types::PyDict;
 pub(super) struct Buf {
     pub ptr: u64,
     pub bytes: usize,
-    /// The dtype name (`"float32"`), or `""` for a typestr outside [`TYPES`].
-    pub dtype: &'static str,
 }
 
 fn itemsize(typestr: &str) -> PyResult<usize> {
@@ -102,19 +100,7 @@ pub(super) fn buf(
         }
     }
     let bytes = shape.iter().product::<usize>() * size;
-    // bfloat16 has no array-interface typestr of its own (torch exports `<V2`): the tensor's
-    // own dtype names it.
-    let named: Option<String> = t
-        .getattr("dtype")
-        .ok()
-        .map(|d| d.to_string().trim_start_matches("torch.").to_owned());
-    let dtype = TYPES
-        .iter()
-        .find(|(_, t)| *t == typestr)
-        .map(|(n, _)| *n)
-        .or_else(|| named.filter(|n| n == "bfloat16").map(|_| "bfloat16"))
-        .unwrap_or("");
-    Ok(Buf { ptr, bytes, dtype })
+    Ok(Buf { ptr, bytes })
 }
 
 /// `b` holds at least `need` bytes.
@@ -126,4 +112,18 @@ pub(super) fn at_least(b: Buf, need: usize, what: &str) -> PyResult<u64> {
         )));
     }
     Ok(b.ptr)
+}
+
+/// The status record `(int32 [10] tensor, op id, call id)` of `gpu_status.reserve`, its tensor
+/// checked like every other argument; `None` keeps no record.
+pub(super) fn record_of(
+    r: Option<(Bound<'_, PyAny>, i32, i32)>,
+    device: i32,
+) -> PyResult<(u64, i32, i32)> {
+    use super::super::backend::cuda::status::RECORD_BYTES;
+    let Some((t, op, call)) = r else {
+        return Ok((0, 0, 0));
+    };
+    let b = buf(&t, "record", device, Some("<i4"))?;
+    Ok((at_least(b, RECORD_BYTES, "record")?, op, call))
 }

@@ -16,7 +16,7 @@ use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
-use crate::degrade::cs::{CsPlan, CsRecon, cs_plan};
+use crate::degrade::cs::{CsPlan, CsRecon, cs_plan, haar_padded, wavelet_levels};
 use crate::degrade::op::{OpSpec, bind};
 use crate::degrade::{Call, Ctx};
 
@@ -61,29 +61,15 @@ fn sizes(shape: [usize; 4], hp: usize, wp: usize, l: &Launch, ord: i32) -> Resul
     })
 }
 
-/// The padded plane of `levels` Haar levels (`cs_plan`'s rule, without its draw).
-fn padded(shape: [usize; 4], levels: usize) -> (usize, usize) {
-    let step = 1usize << levels;
-    (
-        shape[2].div_ceil(step) * step,
-        shape[3].div_ceil(step) * step,
-    )
-}
-
+/// A call the host would refuse raises here with the host's message, before any buffer is sized.
 pub(super) fn extra(call: &Call, opts: &[(String, Meta)], l: &Launch, ws: &WsCtx) -> Result<usize> {
-    let ord = ws.ordinal;
-    let Ok(o) = bind(&CsRecon::SPEC, opts, CsRecon::read) else {
-        return Ok(0);
-    };
-    let levels = match o.wavelet_levels {
-        Ok(n) if (0..=16).contains(&n) => n as usize,
-        _ => return Ok(0),
-    };
+    let o = bind(&CsRecon::SPEC, opts, CsRecon::read)?;
+    let levels = wavelet_levels(&o)?;
     if call.theta <= 0.0 {
         return Ok(0);
     }
-    let (hp, wp) = padded(call.shape, levels);
-    Ok(sizes(call.shape, hp, wp, l, ord).map_or(0, |s| s.bytes))
+    let (hp, wp) = haar_padded((call.shape[2], call.shape[3]), levels);
+    Ok(sizes(call.shape, hp, wp, l, ws.ordinal)?.bytes)
 }
 
 pub(super) fn run(
@@ -179,5 +165,5 @@ pub(super) fn run(
         Arg::P(out),
     ];
     dev.run("cs_crop", n_out, &mut a)?;
-    Ok(Outcome::Written)
+    Ok(Outcome::Computed)
 }

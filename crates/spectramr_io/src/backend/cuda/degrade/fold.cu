@@ -30,8 +30,8 @@ extern "C" __global__ void fd_sup(const double* prof, float* sup, u32 nb, u32 h,
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= nb) return;
     const double* p = prof + (u64)s * h;
-    double top = -__longlong_as_double(0x7ff0000000000000LL);
-    for (u32 y = 0; y < h; ++y) top = (isnan(p[y]) || isnan(top)) ? F64_NAN : fmax(top, p[y]);
+    double top = -RT_INF_D;
+    for (u32 y = 0; y < h; ++y) top = (isnan(p[y]) || isnan(top)) ? RT_NAN_D : fmax(top, p[y]);
     long long first = h, last = 0;
     bool any = false;
     for (u32 y = 0; y < h; ++y) {
@@ -84,7 +84,7 @@ extern "C" __global__ void fd_crop(const float2* t, void* out, const float* sup,
     const float* sp = sup + 3 * (p / c);
     float d = __fsub_rn((float)y, sp[0]);
     float keep = (d >= -sp[2] && d < sp[2]) ? 1.0f : 0.0f;
-    float2 v = mul_real(t[(p * w + xx) * 3ull * h + h + y], keep);
+    float2 v = rt_canon(mul_real(t[(p * w + xx) * 3ull * h + h + y], keep));
     if (real) ((float*)out)[i] = v.x;
     else ((float2*)out)[i] = v;
 }

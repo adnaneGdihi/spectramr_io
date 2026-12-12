@@ -121,10 +121,12 @@ extern "C" __global__ void sn_maps(const float* lobe, const float* ys, const flo
     float rz = __fmul_rn(l[0], l[0]);
     float dy = __fsub_rn(y, l[1]), dx = __fsub_rn(x, l[2]);
     float r2 = __fadd_rn(__fadd_rn(rz, __fmul_rn(dy, dy)), __fmul_rn(dx, dx));
-    float amp = expf(__fdiv_rn(-r2, w2));
+    float amp = exp_f32(__fdiv_rn(-r2, w2));
     float s = __fadd_rn(__fadd_rn(__fmul_rn(l[4], 0.0f), __fmul_rn(l[5], y)), __fmul_rn(l[6], x));
     float ph = __fadd_rn(__fmul_rn(3.14159265358979323846f, s), l[7]);
-    maps[i] = make_float2(__fmul_rn(amp, cosf(ph)), __fmul_rn(amp, sinf(ph)));
+    float sn, cs;
+    rt_sincos(ph, &sn, &cs);
+    maps[i] = make_float2(__fmul_rn(amp, cs), __fmul_rn(amp, sn));
 }
 
 // The maps of each (sample, pixel) over unit root-sum-of-squares, floored at FLT_MIN.
@@ -147,16 +149,12 @@ extern "C" __global__ void sn_rss(float2* maps, u32 nb, u32 c, u32 hw) {
     }
 }
 
-// gfactor of each set member: sqrt(max(0, Re [A_l^-1]_jj Re A_jj)) into g (B, H, W).
-extern "C" __global__ void sn_gfactor(const void* maps, u32 dbl, u32 mb, const double* psi,
-                                      float* g, int* status, u32 nb, u32 c, u32 h, u32 w, u32 r,
-                                      u32 sets) {
-    u64 t = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    if (t >= (u64)nb * sets * w) return;
+// gfactor of set `t` (sample, set, column): sqrt(max(0, Re [A_l^-1]_jj Re A_jj)) into g (B, H, W).
+__device__ void sn_gf_body(const void* maps, u32 dbl, u32 mb, const double* psi, float* g,
+                           int* status, u32 c, u32 h, u32 w, u32 r, u32 sets, u64 t, dc* e, dc* tt,
+                           dc* a, dc* ld, dc* wk, dc* ai) {
     u32 x = (u32)(t % w), y0 = (u32)((t / w) % sets);
     u64 s = t / ((u64)sets * w), hw = (u64)h * w;
-    dc e[SN_MAXC * SN_MAXR], tt[SN_MAXC * SN_MAXR], a[SN_MAXR * SN_MAXR], ld[SN_MAXR * SN_MAXR],
-        wk[SN_MAXR * SN_MAXR], ai[SN_MAXR * SN_MAXR];
     u64 sm = mb ? s : 0;
     for (u32 k = 0; k < c; ++k)
         for (u32 j = 0; j < r; ++j) {
@@ -170,6 +168,29 @@ extern "C" __global__ void sn_gfactor(const void* maps, u32 dbl, u32 mb, const d
         double g2 = __dmul_rn(ai[j * r + j].re, a[j * r + j].re);
         g[s * hw + (u64)y * w + x] = __double2float_rn(__dsqrt_rn(g2 < 0.0 ? 0.0 : g2));
     }
+}
+
+extern "C" __global__ void sn_gfactor(const void* maps, u32 dbl, u32 mb, const double* psi,
+                                      float* g, int* status, u32 nb, u32 c, u32 h, u32 w, u32 r,
+                                      u32 sets) {
+    u64 t = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (t >= (u64)nb * sets * w) return;
+    dc e[SN_MAXC * SN_MAXR], tt[SN_MAXC * SN_MAXR], a[SN_MAXR * SN_MAXR], ld[SN_MAXR * SN_MAXR],
+        wk[SN_MAXR * SN_MAXR], ai[SN_MAXR * SN_MAXR];
+    sn_gf_body(maps, dbl, mb, psi, g, status, c, h, w, r, sets, t, e, tt, a, ld, wk, ai);
+}
+
+// Any C and R: sets t0 .. t0 + tn, each thread's arrays in `scr` (2CR + 4R^2 per thread).
+extern "C" __global__ void sn_gfactor_g(const void* maps, u32 dbl, u32 mb, const double* psi,
+                                        float* g, int* status, u32 nb, u32 c, u32 h, u32 w, u32 r,
+                                        u32 sets, dc* scr, u64 t0, u64 tn) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= tn) return;
+    u64 cr = (u64)c * r, rr = (u64)r * r;
+    dc* e = scr + i * (2 * cr + 4 * rr);
+    dc* q = e + 2 * cr;
+    sn_gf_body(maps, dbl, mb, psi, g, status, c, h, w, r, sets, t0 + i, e, e + cr, q, q + rr,
+               q + 2 * rr, q + 3 * rr);
 }
 
 // out = x + (lam[s] g[s, p]) root (re, im), the draws at the stream's counters (`add_scaled`).

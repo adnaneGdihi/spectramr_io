@@ -100,9 +100,13 @@ def test_sim2rank_matches_the_host(axis, kwargs, dtype, b):
     if dtype == torch.float32:
         x = x.abs()
     host = _host(stage, {"input": x}, ids, {"input"})
-    dev = _device("Sim2RankDegradationTransform", stage, {"input": x}, ids)
+    # The collate's image dict: gradient_delay reads voxel_mm from the input's host affine.
+    image = {"data": x.cuda(), "affine": torch.eye(4, dtype=torch.float64).repeat(b, 1, 1),
+             "type": ["intensity"] * b}  # fmt: skip
+    batch = {"input": image, "file_id": list(ids)}
+    dev = gpu_stage.stage("Sim2RankDegradationTransform", batch, stage._plane_options()).check()
     for k in range(b):
-        _close(dev["input"][k], host[k]["input"].data, f"{axis} item {k}")
+        _close(dev["input"]["data"][k], host[k]["input"].data, f"{axis} item {k}")
 
 
 def test_sim2rank_non_finite_positions():

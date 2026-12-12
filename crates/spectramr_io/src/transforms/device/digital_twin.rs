@@ -21,8 +21,7 @@ use super::{Call, Plan, build, has, input, meta, same_as};
 pub const REASONS: super::Reasons = &[];
 
 pub fn message(code: i32, m: &super::MsgCtx) -> String {
-    let file_id = m.file_id;
-    format!("{file_id}: DigitalTwinDegradation status {code}")
+    format!("{}: DigitalTwinDegradation status {code}", m.file_id)
 }
 
 /// The batch key the twin reads.

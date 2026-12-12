@@ -161,7 +161,7 @@ fn flow_ghosts(o: &FlowGhosts, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     for (z, &q) in buf.iter_mut().zip(&g) {
         *z = add_alpha(*z, q);
     }
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// D38 past its checks (`None` at θ <= 0): the draws and `f32(1 - f)`.
@@ -200,5 +200,5 @@ fn flow_voids(o: &FlowVoids, ctx: &Ctx, x: Data, out: DataMut) -> Result<Applied
         (Data::Real(x), DataMut::Real(o)) => mul_field_threads(Some(x), &gain, n, o, ctx.threads),
         _ => unreachable!("dtypes checked by apply"),
     }?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }

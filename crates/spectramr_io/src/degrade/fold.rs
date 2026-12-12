@@ -17,6 +17,7 @@
 use super::super::core::error::{Error, Result};
 use super::super::core::names::{List, Names};
 use super::super::kernels::fft::Dir;
+use super::super::kernels::math::canon::{canon, canon_c};
 use super::super::kernels::math::elementwise::mul_real;
 use super::kspace::{Mul, Per, abs, centred_freqs, fftc, scale};
 use super::{C32, Ctx, DataMut};
@@ -130,12 +131,12 @@ fn fov_foldover(o: &FovFoldover, ctx: &Ctx, out: DataMut) -> Result<()> {
             match &mut out {
                 DataMut::Complex(z) => {
                     for (o, &v) in z[at..at + w].iter_mut().zip(row) {
-                        *o = mul_real(v, keep);
+                        *o = canon_c(mul_real(v, keep));
                     }
                 }
                 DataMut::Real(x) => {
                     for (o, &v) in x[at..at + w].iter_mut().zip(row) {
-                        *o = mul_real(v, keep).re;
+                        *o = canon(mul_real(v, keep).re);
                     }
                 }
             }

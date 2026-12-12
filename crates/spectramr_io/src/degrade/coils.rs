@@ -22,6 +22,7 @@ use super::super::kernels::fft::Dir;
 use super::super::kernels::linalg::chol::cholesky;
 use super::super::kernels::linalg::mix::mix_threads;
 use super::super::kernels::linalg::{Planes, PlanesMut};
+use super::super::kernels::math::canon::canonical_nan;
 use super::covariance::coil_noise_factor;
 use super::draws::Src;
 use super::kspace::{Steps, fft2c, in_kspace, planes};
@@ -101,6 +102,10 @@ fn coil_dropout(o: &CoilDropout, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> 
         plane[first[p / c].min(h) * w..].fill(C32::new(0.0, 0.0));
         Ok(())
     })?;
+    // Live planes are moves and keep their bytes; the dead ones went through the FFT pair.
+    for (plane, _) in buf.chunks_mut(h * w).zip(&dead).filter(|(_, d)| **d) {
+        canonical_nan(plane);
+    }
     Ok(Applied::Done)
 }
 
@@ -178,5 +183,5 @@ fn correlated_coil_noise(o: &CorrelatedCoilNoise, ctx: &Ctx, buf: &mut [C32]) ->
         }
         Ok(())
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }

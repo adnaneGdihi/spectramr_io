@@ -136,11 +136,13 @@ impl DataMut<'_> {
     }
 }
 
-/// What a kernel did: `Identity` leaves the input as the answer (the owner returned `x`).
+/// What a kernel did: `Identity` leaves the input as the answer (the owner returned `x`);
+/// `Computed`, every lane computed, gets the canonical NaN written over it by the runner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Applied {
     Done,
     Identity,
+    Computed,
 }
 
 /// What a core-library statistic (the noise ops' σ, `contrast`'s mean) is taken over: the whole

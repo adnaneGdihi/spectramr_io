@@ -293,7 +293,7 @@ pub(crate) fn rigid_scaled(
         ctx.threads,
     )?;
     fft2c(buf, (h, w, 1), Dir::Inverse, ctx.threads)?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 pub(crate) fn pulsatile_plan(o: &Pulsatile, ctx: &Ctx) -> Result<Option<Poses>> {
@@ -331,9 +331,10 @@ pub(crate) fn pulsatile_plan(o: &Pulsatile, ctx: &Ctx) -> Result<Option<Poses>> 
         })
         .collect();
     let amp = (ctx.theta * amp_px * 2.0 / (h.max(w).saturating_sub(1).max(1)) as f64) as f32;
-    let used = lines.iter().max().map_or(0, |&p| p + 1);
-    let amp = (0..used)
-        .map(|p| amp * ((p as f32 + 0.5) * width).sin())
+    let (lines, used) = super::poses::distinct(&lines);
+    let amp = used
+        .iter()
+        .map(|&p| amp * ((p as f32 + 0.5) * width).sin())
         .collect();
     Ok(Some(Poses {
         lines: Some(lines),
