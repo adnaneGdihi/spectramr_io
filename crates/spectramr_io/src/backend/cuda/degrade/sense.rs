@@ -191,7 +191,7 @@ pub(super) fn gfactor(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) ->
         Arg::L(off_im),
     ];
     dev.run("sn_noise", n, &mut a)?;
-    Ok(Outcome::Written)
+    Ok(Outcome::Computed)
 }
 
 /// D65 on complex `(x, out)`.
@@ -281,5 +281,5 @@ pub(super) fn pi_residual(
         u(h * w),
     ];
     dev.run("sn_piadd", n, &mut a)?;
-    Ok(Outcome::Written)
+    Ok(Outcome::Computed)
 }

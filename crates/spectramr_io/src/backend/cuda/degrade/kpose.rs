@@ -118,7 +118,7 @@ pub(super) fn run(dev: &Dev, plan: Option<Poses>, (x, out): (u64, u64)) -> Resul
         kplan::on_fft(dev, KPlan::Ramp(ph), kbuf)?;
     }
     dev.fft(kbuf, out, true)?;
-    Ok(Outcome::Written)
+    Ok(Outcome::Computed)
 }
 
 /// `pz_render`'s `(mode, a, flag, vy, vx)` for pose `p`, or `None` for the image itself (the

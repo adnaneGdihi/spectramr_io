@@ -124,7 +124,7 @@ fn iq_ghost(o: &IqGhost, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
             *z = add_alpha(*z, add);
         }
     }
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// D23's `y` and `x` axes (mm grid in m) and `c`.
@@ -213,5 +213,5 @@ fn gradient_delay(o: &GradientDelay, ctx: &Ctx, buf: &mut [C32]) -> Result<Appli
         scale_plane(ctx, plane, p, Mul::Complex(&t), Per::Point);
         Ok(())
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }

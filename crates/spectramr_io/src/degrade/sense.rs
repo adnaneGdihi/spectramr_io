@@ -247,5 +247,5 @@ fn gfactor_noise(o: &GfactorNoise, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied
         }
         Ok(())
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }

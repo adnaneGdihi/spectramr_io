@@ -114,7 +114,7 @@ pub(super) fn parts(
     ];
     dev.run("ka_parts", n, &mut a)?;
     dev.fft(buf, out, true)?;
-    Ok(Outcome::Written)
+    Ok(Outcome::Computed)
 }
 
 /// D47 `adc_clipping`: Re and Im clamped to the sample's peak times the plan's factor.
@@ -166,7 +166,7 @@ pub(super) fn iq_ghost(dev: &Dev, ctx: &Ctx, opts: Opts, (x, out): (u64, u64)) -
         Arg::F(dc),
     ];
     dev.run("ka_iq_centre", b * c, &mut a)?;
-    Ok(Outcome::Written)
+    Ok(Outcome::Computed)
 }
 
 /// D50 `coil_dropout`: dead planes zeroed (`full`) or their lines from `first` on zeroed in

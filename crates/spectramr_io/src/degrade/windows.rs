@@ -223,7 +223,7 @@ fn resolution_snr(o: &ResolutionSnr, ctx: &Ctx, buf: &mut [C32]) -> Result<Appli
         }
         add_noise_at(plane, p * hw, n, &sigma, &re, &im, None)
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 /// The Gaussian window's exponent scale `f32(-2 π^2 σ^2)`.
@@ -308,13 +308,14 @@ fn antialias(o: &Antialias, ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<App
     let Some(gain) = gain else {
         if !noisy {
             out.copy_from_slice(x);
+            return Ok(Applied::Done);
         }
-        return Ok(Applied::Done);
+        return Ok(Applied::Computed);
     };
     let m = Mul::Real(&gain);
     match noisy {
         true => scale(out, ctx.shape, m, Per::Column, ctx.threads)?,
         false => scale_from(x, out, ctx.shape, m, Per::Column, ctx.threads)?,
     }
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }

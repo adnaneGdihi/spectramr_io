@@ -25,6 +25,9 @@ def _np(t) -> np.ndarray:
         t = t.detach().cpu()
         if t.is_complex():
             t = torch.view_as_real(t)
+        if t.dtype == torch.bfloat16:
+            # numpy has no bfloat16; widening is exact, so NaN payloads and positions survive.
+            t = t.float()
         return t.contiguous().numpy()
     a = np.asarray(t)
     return a.view(a.real.dtype).reshape(*a.shape, 2) if np.iscomplexobj(a) else a

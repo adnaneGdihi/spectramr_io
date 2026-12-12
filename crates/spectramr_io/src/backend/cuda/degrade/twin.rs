@@ -67,7 +67,7 @@ pub(super) fn scheduled(
     twin::each_stage(ctx, sched, |sub, stage| {
         let next = if cur == out { ping } else { out };
         let outcome = run(dev, sub, step(sub, lv, stage, n_noise)?, (cur, next))?;
-        if outcome == Outcome::Written {
+        if matches!(outcome, Outcome::Written | Outcome::Computed) {
             cur = next;
         }
         Ok(())
@@ -78,7 +78,7 @@ pub(super) fn scheduled(
     if cur != out {
         dev.l.copy(out, cur, 8 * dev.elems())?;
     }
-    Ok(Outcome::Written)
+    Ok(Outcome::Computed)
 }
 
 fn run(dev: &Dev, sub: &Ctx, step: Step, io: (u64, u64)) -> Result<Outcome> {
