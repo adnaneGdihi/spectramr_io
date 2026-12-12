@@ -11,6 +11,7 @@
 use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::degrade::levels::{Levels, signal_levels};
 use crate::backend::cuda::degrade::{Dev, Outcome};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
 use crate::core::error::{Error, Result};
@@ -69,10 +70,6 @@ pub(super) fn extra(call: &Call, opts: &[(String, Meta)], l: &Launch, ws: &WsCtx
     }
     let (hp, wp) = haar_padded((call.shape[2], call.shape[3]), levels);
     Ok(sizes(call.shape, hp, wp, l, ws.ordinal)?.bytes)
-}
-
-fn u(v: usize) -> Arg {
-    Arg::U(v as u32)
 }
 
 pub(super) fn run(

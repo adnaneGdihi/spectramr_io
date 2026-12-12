@@ -1,11 +1,12 @@
 //! The bodies of the layout stages (`transforms::device::layout`).
 
 use super::{Buffers, Dev, SizeCtx, crop_pad};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::transforms::device::{Call, Plan, batch, image5, input};
 
-const BLOCK: u32 = 256;
+use crate::backend::cuda::runtime::common::BLOCK;
 
 pub(super) fn bytes(p: &Plan, call: &Call, ctx: &SizeCtx) -> Result<usize> {
     match call.name {
@@ -50,8 +51,8 @@ fn minimum(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
     let mut a = [
         Arg::P(bufs.inputs[n]),
         Arg::P(bufs.outputs[n]),
-        Arg::U(m as u32),
-        Arg::U(b as u32),
+        u(m),
+        u(b),
         l(0),
         l(1),
         l(2),
@@ -76,7 +77,6 @@ fn slab(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
                 call.name
             )));
         };
-        let u = |v: usize| Arg::U(v as u32);
         let mut a = [
             Arg::P(bufs.inputs[j]),
             Arg::P(bufs.outputs[j]),
@@ -113,7 +113,6 @@ fn coords(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
     let [x, y, z] = [p.params[0], p.params[1], p.params[2]].map(|v| v as usize);
     let vals = dev.at(0);
     dev.l.upload(vals, &p.tables)?;
-    let u = |v: usize| Arg::U(v as u32);
     let mut a = [
         Arg::P(vals),
         Arg::P(bufs.outputs[0]),

@@ -3,10 +3,7 @@
 // an any-dropped byte; an item that keeps every coil is copied.
 __device__ __forceinline__ float ck_times(float v, float w) { return __fmul_rn(v, w); }
 __device__ __forceinline__ double ck_times(double v, double w) { return __dmul_rn(v, w); }
-__device__ __forceinline__ float2 ck_times(float2 v, float w) {
-    return make_float2(__fsub_rn(__fmul_rn(v.x, w), __fmul_rn(v.y, 0.f)),
-                       __fadd_rn(__fmul_rn(v.x, 0.f), __fmul_rn(v.y, w)));
-}
+__device__ __forceinline__ float2 ck_times(float2 v, float w) { return mul_real(v, w); }
 __device__ __forceinline__ double2 ck_times(double2 v, double w) {
     return make_double2(__dsub_rn(__dmul_rn(v.x, w), __dmul_rn(v.y, 0.0)),
                         __dadd_rn(__dmul_rn(v.x, 0.0), __dmul_rn(v.y, w)));

@@ -23,8 +23,11 @@ pub mod kspace_input;
 pub mod layout;
 pub mod noise_gate;
 pub mod rep;
+pub mod resample;
 pub mod resample_ref;
+pub mod resize;
 pub mod sim2rank;
+pub mod space;
 pub mod truncation;
 pub mod znorm;
 

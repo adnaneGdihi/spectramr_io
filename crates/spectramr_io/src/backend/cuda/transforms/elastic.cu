@@ -147,15 +147,12 @@ extern "C" __global__ void tf_elastic(const float* x, float* out, const double* 
 __device__ __forceinline__ float min_nan(float a, float b) {
     return isnan(a) ? a : (isnan(b) ? b : (b < a ? b : a));
 }
+struct MinNan {
+    __device__ __forceinline__ float operator()(float a, float b) const { return min_nan(a, b); }
+};
 __device__ float block_min(float m) {
     __shared__ float sh[256];
-    sh[threadIdx.x] = m;
-    __syncthreads();
-    for (u32 s = blockDim.x / 2; s > 0; s >>= 1) {
-        if (threadIdx.x < s) sh[threadIdx.x] = min_nan(sh[threadIdx.x], sh[threadIdx.x + s]);
-        __syncthreads();
-    }
-    return sh[0];
+    return block_fold(m, sh, MinNan());
 }
 extern "C" __global__ void tf_min_part(const float* x, float* part, u64 vol) {
     u64 row = blockIdx.y;

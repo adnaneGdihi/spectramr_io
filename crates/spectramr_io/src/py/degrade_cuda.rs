@@ -4,7 +4,7 @@
 
 use super::super::core::error::Error;
 use super::super::degrade::{Call, Pool, Source};
-use super::cuda_arg::{at_least, buf, typestr_of};
+use super::cuda_arg::{at_least, buf, record_of, typestr_of};
 use super::degrade::opts_of;
 use super::degrade_inputs::{input_shapes_of, inputs_of};
 use super::plane::err;
@@ -175,7 +175,7 @@ fn gpu_degrade_workspace(
 /// not overlapping), seeded as `degrade_into` seeds it, enqueued on `stream`. Every tensor is
 /// checked here (device, dtype, contiguity, and the bytes the call needs) before anything runs.
 #[pyfunction]
-#[pyo3(signature = (source, axis, device, stream, x, out, shape, dtype, theta, master_seed, workspace, options=None, inputs=None, pool=None, chain=None, status=None, record=(0, 0, 0)))]
+#[pyo3(signature = (source, axis, device, stream, x, out, shape, dtype, theta, master_seed, workspace, options=None, inputs=None, pool=None, chain=None, status=None, record=None))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_degrade(
     py: Python<'_>,
@@ -195,7 +195,7 @@ fn gpu_degrade(
     pool: Option<&str>,
     chain: Option<Vec<String>>,
     status: Option<&Bound<'_, PyAny>>,
-    record: (u64, i32, i32),
+    record: Option<(Bound<'_, PyAny>, i32, i32)>,
 ) -> PyResult<()> {
     let chain = chain.unwrap_or_default();
     let chain: Vec<&str> = chain.iter().map(String::as_str).collect();
@@ -221,6 +221,7 @@ fn gpu_degrade(
     )?;
     let opts = opts_of(options)?;
     let inputs = inputs_of(inputs)?;
+    let record = record_of(record, device)?;
     let bufs = Buffers {
         x: xb,
         out: ob,

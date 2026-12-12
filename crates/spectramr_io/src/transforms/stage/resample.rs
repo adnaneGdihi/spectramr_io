@@ -72,15 +72,26 @@ pub fn resampled(
         DType::I16 => go!(i16),
         DType::I32 => go!(i32),
         DType::I64 => go!(i64),
-        other => {
-            return Err(Error::Type(format!(
-                "Resample takes float32, float64, int8, uint8, int16, int32 or int64 data \
-                 (SimpleITK's pixel types the owner round-trips unchanged), got {}",
-                other.torch_name()
-            )));
-        }
+        other => return Err(pixel_type_refusal(other)),
     }
     Ok((out, affine_of(&g.1)))
+}
+
+/// The host's refusal of a dtype SimpleITK does not round-trip.
+pub fn pixel_type_refusal(d: DType) -> Error {
+    Error::Type(format!(
+        "Resample takes float32, float64, int8, uint8, int16, int32 or int64 data (SimpleITK's \
+         pixel types the owner round-trips unchanged), got {}",
+        d.torch_name()
+    ))
+}
+
+/// The host's error for `Resample("<n>")` when the subject has no image `n`.
+pub fn missing_target(n: &str) -> Error {
+    Error::Value(format!(
+        "Image name \"{n}\" not found in subject. If \"{n}\" is a path, it does not exist or \
+         permission has been denied"
+    ))
 }
 
 pub struct Resample {
@@ -100,12 +111,7 @@ impl Resample {
             Onto::Fixed(Target::Spacing(v)) => Ok(Target::Spacing(*v)),
             Onto::Fixed(Target::Grid(n, a)) => Ok(Target::Grid(*n, *a)),
             Onto::Image(n) => {
-                let i = s.image(n).map_err(|_| {
-                    Error::Value(format!(
-                        "Image name \"{n}\" not found in subject. If \"{n}\" is a path, it does \
-                         not exist or permission has been denied"
-                    ))
-                })?;
+                let i = s.image(n).map_err(|_| missing_target(n))?;
                 Ok(Target::Grid(i.spatial_shape(), *i.affine()))
             }
         }
@@ -145,6 +151,17 @@ impl Stage for Resample {
 
 fn floats(v: &[f64]) -> Meta {
     Meta::Tuple(v.iter().map(|&x| Meta::Float(x)).collect())
+}
+
+/// Resize's warning when the resampled shape misses the target.
+pub fn resize_miss(now: [usize; 3], so: [usize; 3]) -> String {
+    let shown: Vec<String> = so.iter().map(|v| format!("np.int64({v})")).collect();
+    let now_f = now.map(|v| v as f64);
+    format!(
+        "Output shape {} != target shape ({}). Fixing with CropOrPad",
+        pyrepr::tuple(&now_f, true),
+        shown.join(", ")
+    )
 }
 
 pub struct Resize {
@@ -191,14 +208,8 @@ impl Stage for Resize {
         if now == so {
             return Ok(());
         }
-        let shown: Vec<String> = so.iter().map(|v| format!("np.int64({v})")).collect();
-        let now_f = now.map(|v| v as f64);
         ctx.warnings.push(Warning {
-            message: format!(
-                "Output shape {} != target shape ({}). Fixing with CropOrPad",
-                pyrepr::tuple(&now_f, true),
-                shown.join(", ")
-            ),
+            message: resize_miss(now, so),
         });
         let pad = Pad {
             bounds: [0; 6],

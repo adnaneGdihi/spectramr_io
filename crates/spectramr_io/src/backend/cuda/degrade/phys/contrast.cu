@@ -44,7 +44,7 @@ __device__ __forceinline__ float2 fc_y(const void* x, u32 real, const float* rat
                                        u32 per, u32 planes, u64 i) {
     float m = ratio[(i / hw / per % planes) * hw + i % hw];
     if (real) return make_float2(FM(((const float*)x)[i], m), 0.0f);
-    return pmul_real(((const float2*)x)[i], m);
+    return mul_real(((const float2*)x)[i], m);
 }
 
 // Per-sample peak |x| bits over its C H W values.
@@ -101,5 +101,5 @@ extern "C" __global__ void fc_apply(const void* x, void* out, u32 real, const fl
     float sc = scale[i / cnt];
     float2 y = fc_y(x, real, ratio, hw, per, planes, i);
     if (real) ((float*)out)[i] = FM(y.x, sc);
-    else ((float2*)out)[i] = pmul_real(y, sc);
+    else ((float2*)out)[i] = mul_real(y, sc);
 }

@@ -46,6 +46,14 @@ __device__ __forceinline__ void sincos_turns(float u, float* so, float* co) {
     *so = s; *co = c;
 }
 
+// Draw i of the stream's float32 uniform (domain 3): the word's top 24 bits times 2^-24.
+__device__ __forceinline__ float uniform_f32(u32 k0, u32 k1, u64 i) {
+    u64 b = i >> 2;
+    u32 c[4] = {(u32)b, (u32)(b >> 32), 3u, 0u};
+    philox(c, k0, k1);
+    return __fmul_rn((float)(c[i & 3] >> 8), 5.9604644775390625e-8f);
+}
+
 // Draw i of the stream's float32 normal (domain 9): block i / 4, pair (i % 4) / 2.
 __device__ float normal_f32(u32 k0, u32 k1, u64 i) {
     u64 b = i >> 2;

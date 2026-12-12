@@ -31,7 +31,7 @@ __device__ __forceinline__ float fl_v(const float* map, const float* u, u32 c, u
 extern "C" __global__ void fl_split(const float2* x, float2* g, const float* map, const float* u,
                                     u32 c, u32 h, u32 w, u64 total) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < total) g[i] = pmul_real(x[i], clamp01(fl_v(map, u, c, h, w, i)));
+    if (i < total) g[i] = mul_real(x[i], clamp01(fl_v(map, u, c, h, w, i)));
 }
 
 // The unnormalised spectrum times s, then the sample's real line factor at the centred ky.
@@ -41,7 +41,7 @@ extern "C" __global__ void fl_line(float2* k, const float* m, u32 c, u32 h, u32 
     if (i >= total) return;
     u64 hw = (u64)h * w;
     u32 smp = (u32)(i / (hw * c)), ky = ch_ush((u32)(i % hw / w), h);
-    k[i] = pmul_real(make_float2(FM(k[i].x, s), FM(k[i].y, s)), m[(u64)smp * h + ky]);
+    k[i] = mul_real(make_float2(FM(k[i].x, s), FM(k[i].y, s)), m[(u64)smp * h + ky]);
 }
 
 // out = x + g (torch's a + alpha b).

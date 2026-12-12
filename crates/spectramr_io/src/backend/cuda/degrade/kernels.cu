@@ -8,35 +8,16 @@
 __device__ __forceinline__ u32 sh(u32 j, u32 n) { u32 v = j + (n + 1) / 2; return v >= n ? v - n : v; }
 __device__ __forceinline__ u32 ush(u32 i, u32 n) { u32 v = i + n / 2; return v >= n ? v - n : v; }
 
-// torch's complex multiply by the real (m, 0): signed zeros and 0 * inf kept (`mul_real`).
-__device__ __forceinline__ float2 mul_real(float2 z, float m) {
-    return make_float2(__fsub_rn(__fmul_rn(z.x, m), __fmul_rn(z.y, 0.0f)),
-                       __fadd_rn(__fmul_rn(z.x, 0.0f), __fmul_rn(z.y, m)));
-}
-// `a + b` as torch adds complex tensors (`add_alpha`).
-__device__ __forceinline__ float2 add_alpha(float2 a, float2 b) {
-    return make_float2(__fadd_rn(a.x, __fsub_rn(b.x, __fmul_rn(b.y, 0.0f))),
-                       __fadd_rn(a.y, __fadd_rn(__fmul_rn(b.x, 0.0f), b.y)));
-}
-// num_complex's `a * b`.
-__device__ __forceinline__ float2 cmul(float2 a, float2 b) {
-    return make_float2(__fsub_rn(__fmul_rn(a.x, b.x), __fmul_rn(a.y, b.y)),
-                       __fadd_rn(__fmul_rn(a.x, b.y), __fmul_rn(a.y, b.x)));
-}
-__device__ __forceinline__ float2 scale2(float2 z, float s) {
-    return make_float2(__fmul_rn(z.x, s), __fmul_rn(z.y, s));
-}
-
 // (v, 0) of the float32 x: a real call's complex input.
 extern "C" __global__ void st_lift(const float* x, float2* z, u64 total) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (i < total) z[i] = make_float2(x[i], 0.0f);
 }
 
-// |z|, torch's complex64 abs (hypotf).
+// |z| correctly rounded (hypot_cr, the host's exact::hypotf).
 extern "C" __global__ void st_abs(const float2* src, float* dst, u64 total) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < total) dst[i] = hypotf(src[i].x, src[i].y);
+    if (i < total) dst[i] = hypot_cr(src[i].x, src[i].y);
 }
 
 // A k-space window on the unnormalised FFT `y` in place: y[i] = mul_real(y[i] s, m[k]), k =
@@ -236,10 +217,7 @@ extern "C" __global__ void st_draws(float* out, u64 n, u64 seed, u64 start, u32 
     if (i >= n) return;
     u32 k0 = (u32)seed, k1 = (u32)(seed >> 32);
     if (normal) { out[i] = normal_f32(k0, k1, start + i); return; }
-    u64 j = start + i, b = j >> 2;
-    u32 c[4] = {(u32)b, (u32)(b >> 32), 3u, 0u};
-    philox(c, k0, k1);
-    out[i] = __fmul_rn((float)(c[j & 3] >> 8), 5.9604644775390625e-8f);
+    out[i] = uniform_f32(k0, k1, start + i);
 }
 
 // Per-sample partial sums of |y s|^2 in float64: grid (RBLK, B), fixed order, no atomics.
@@ -252,13 +230,8 @@ extern "C" __global__ void st_sumsq(const float2* y, double* part, u64 per, floa
         float2 v = scale2(p[i], s);
         a += (double)v.x * (double)v.x + (double)v.y * (double)v.y;
     }
-    acc[threadIdx.x] = a;
-    __syncthreads();
-    for (u32 k = blockDim.x / 2; k > 0; k >>= 1) {
-        if (threadIdx.x < k) acc[threadIdx.x] += acc[threadIdx.x + k];
-        __syncthreads();
-    }
-    if (threadIdx.x == 0) part[(u64)smp * RBLK + blk] = acc[0];
+    a = block_fold(a, acc, FoldAdd());
+    if (threadIdx.x == 0) part[(u64)smp * RBLK + blk] = a;
 }
 
 // sigma[s] = g max(f32(sqrt(sum / per)), lo) (NaN kept), from st_sumsq's partials.

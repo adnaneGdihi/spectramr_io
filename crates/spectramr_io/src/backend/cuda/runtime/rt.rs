@@ -23,6 +23,8 @@ pub enum Arg {
     D(f64),
     F(f32),
     L(u64),
+    /// A `u32` argument that did not fit (`common::u`): `run` refuses it.
+    Over(u64),
 }
 
 /// One device's primary context and one module's compiled kernels (raw handles as integers).
@@ -242,6 +244,11 @@ impl Launch {
             .funcs
             .get(name)
             .ok_or_else(|| rt(name, "unknown kernel"))?;
+        if let Some(Arg::Over(v)) = args.iter().find(|a| matches!(a, Arg::Over(_))) {
+            return Err(Error::Unsupported(format!(
+                "{name}: argument {v} exceeds a 32-bit kernel argument"
+            )));
+        }
         let want = match self.dev.widths.get(name) {
             Some(Ok(w)) => w,
             Some(Err(e)) => return Err(Error::Runtime(e.clone())),
@@ -251,14 +258,14 @@ impl Launch {
             .iter()
             .map(|a| match a {
                 Arg::P(_) | Arg::L(_) | Arg::D(_) => 8,
-                Arg::U(_) | Arg::F(_) => 4,
+                Arg::U(_) | Arg::F(_) | Arg::Over(_) => 4,
             })
             .collect();
         params::check(name, want, &given)?;
         let mut ptrs: Vec<*mut c_void> = args
             .iter_mut()
             .map(|a| match a {
-                Arg::P(v) | Arg::L(v) => std::ptr::from_mut(v).cast(),
+                Arg::P(v) | Arg::L(v) | Arg::Over(v) => std::ptr::from_mut(v).cast(),
                 Arg::U(v) => std::ptr::from_mut(v).cast(),
                 Arg::D(v) => std::ptr::from_mut(v).cast(),
                 Arg::F(v) => std::ptr::from_mut(v).cast(),

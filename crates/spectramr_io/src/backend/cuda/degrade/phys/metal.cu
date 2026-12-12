@@ -91,7 +91,7 @@ extern "C" __global__ void mt_gather(const void* x, void* out, const float* keep
             re = FM(((const float*)x)[xrow + j], kp);
             im = 0.0f;
         } else {
-            float2 v = pmul_real(((const float2*)x)[xrow + j], kp);
+            float2 v = mul_real(((const float2*)x)[xrow + j], kp);
             re = v.x;
             im = v.y;
         }

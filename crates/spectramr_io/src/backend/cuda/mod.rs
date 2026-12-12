@@ -22,3 +22,5 @@ pub mod transforms;
 mod coverage_tests;
 #[cfg(test)]
 mod nvrtc_tests;
+#[cfg(test)]
+mod source_gates;

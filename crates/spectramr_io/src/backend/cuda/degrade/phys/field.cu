@@ -7,11 +7,6 @@
 #define FS __fsub_rn
 #define FD __fdiv_rn
 
-// torch's complex multiply by the real (m, 0): signed zeros and 0 * inf kept.
-__device__ __forceinline__ float2 pmul_real(float2 z, float m) {
-    return make_float2(FS(FM(z.x, m), FM(z.y, 0.0f)), FA(FM(z.x, 0.0f), FM(z.y, m)));
-}
-
 // polar(1, angle(z)) as kernels/math/phasor.rs: z / |z| in float64, each quotient rounded once;
 // a zero or non-finite z by the atan2 / sincos chain.
 __device__ __forceinline__ float2 unit_phasor(float2 z) {
@@ -110,7 +105,7 @@ extern "C" __global__ void ph_mul(const void* x, void* out, const float* f, u64 
         float v = FM(((const float*)x)[i], m);
         ((float*)out)[i] = absval ? fabsf(v) : v;
     } else {
-        ((float2*)out)[i] = pmul_real(((const float2*)x)[i], m);
+        ((float2*)out)[i] = mul_real(((const float2*)x)[i], m);
     }
 }
 

@@ -10,7 +10,7 @@ __device__ __forceinline__ void add_in_phase(const void* x, void* out, u32 real,
     }
     float2 z = ((const float2*)x)[i];
     float2 u = unit_phasor(z);
-    float2 b = pmul_real(u, d);
+    float2 b = mul_real(u, d);
     ((float2*)out)[i] = make_float2(FA(z.x, FS(b.x, FM(b.y, 0.0f))), FA(z.y, FA(FM(b.x, 0.0f), b.y)));
 }
 
