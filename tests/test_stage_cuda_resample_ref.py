@@ -53,7 +53,9 @@ def test_resample_to_reference_is_the_hosts(ref, seg, dtype, crop_pad) -> None:
     opts = {"name": "seg", "reference": "input", "crop_pad": crop_pad}
     subs = _subjects(ref, seg, dtype)
     given = nat.plane_collate(subs)
-    want = nat.plane_collate([_shell(opts)(s) for s in _subjects(ref, seg, dtype)])
+    host = [nat.plane_stage_apply(_shell(opts), s, overrides=dict(opts))
+            for s in _subjects(ref, seg, dtype)]  # fmt: skip
+    want = nat.plane_collate(host)
     batch = {k: ({**v, "data": v["data"].cuda()} if isinstance(v, dict) else v)
              for k, v in given.items()}  # fmt: skip
     got = gpu_stage.stage("_ResampleToReferenceTransform", batch, opts, image="seg")["seg"]

@@ -38,13 +38,18 @@ def _x(shape, dtype, seed=0):
     return x.to(dtype)
 
 
-def _host(entries, opts, arrays=()):
-    stage, out = _shell(opts), []
+def _subjects(entries, arrays=()):
+    out = []
     for k in range(B):
         f = {n: (v[k].clone() if n in arrays else T.ScalarImage(tensor=v[k].clone()))
              for n, v in entries.items()}  # fmt: skip
-        out.append(stage(T.Subject(**f, file_id=f"f{k}")))
-    return nat.plane_collate(out)
+        out.append(T.Subject(**f, file_id=f"f{k}"))
+    return out
+
+
+def _host(entries, opts, arrays=()):
+    stage = _shell(opts)
+    return nat.plane_collate([stage(s) for s in _subjects(entries, arrays)])
 
 
 def _data(v):
@@ -53,7 +58,9 @@ def _data(v):
 
 def _check(entries, opts, arrays=(), tol=None):
     want = _host(entries, opts, arrays)
-    batch = {k: v.cuda() for k, v in entries.items()}
+    # The device batch is the host-collated input (a bool image lifts as uint8, for one).
+    given = nat.plane_collate(_subjects(entries, arrays))
+    batch = {k: _data(given[k]).cuda() for k in entries}
     got = dict(gpu_stage.stage("KSpaceTruncation", batch, opts, image=next(iter(entries))))
     for key, w in want.items():
         if key == "file_id":

@@ -31,7 +31,7 @@ def test_a_short_view_of_a_larger_block_is_refused() -> None:
     big = torch.zeros(4 * 2 * 4 * 16 * 16, dtype=torch.complex64, device="cuda")
     x = big[: 2 * 4 * 16 * 8]  # half the batch, inside one cached segment
     out = torch.empty(SHAPE, dtype=torch.complex64, device="cuda")
-    with pytest.raises(ValueError, match="x: the tensor holds 16384 bytes, the call needs 32768"):
+    with pytest.raises(ValueError, match="x: the tensor holds 8192 bytes, the call needs 16384"):
         _call(x, out)
 
 

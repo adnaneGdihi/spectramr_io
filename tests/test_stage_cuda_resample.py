@@ -21,7 +21,8 @@ B = 3
 
 
 def _affine(k):
-    a = np.diag([0.9, 1.1 + 0.25 * k, 2.0, 1.0])
+    """One spacing for every item (a device batch has one output shape), origins apart."""
+    a = np.diag([0.9, 1.35, 2.0, 1.0])
     a[:3, 3] = [k, 2.0, -1.0]
     return a
 
@@ -61,7 +62,8 @@ def _run(stage, dtype, shape=(9, 7, 5), name="Resample", same=False):
     for key in ("t1", "seg") if same else ("t1", "seg", "ref"):
         d, w = dev[key], want[key]
         assert d["type"] == w["type"], key
-        assert (tuple(d["data"].shape), d["data"].dtype) == (tuple(w["data"].shape), w["data"].dtype)
+        dd, wd = d["data"], w["data"]
+        assert (tuple(dd.shape), dd.dtype) == (tuple(wd.shape), wd.dtype), key
         assert torch.equal(d["data"].cpu(), w["data"]), key
         a = d["affine"].cpu().numpy() if torch.is_tensor(d["affine"]) else np.asarray(d["affine"])
         assert np.array_equal(a.view(np.int64), np.asarray(w["affine"]).view(np.int64)), key
@@ -129,7 +131,7 @@ def test_resize_is_the_hosts_and_its_fix_up_warns_as_the_host_does(dtype, interp
 def test_antialiased_resample_is_the_hosts(dtype, target) -> None:
     """ITK's recursive Gaussian per line in float64 stored as float32, then the float32 resample:
     bitwise, including an axis that does not shrink (sigma 1e-9)."""
-    _run(T.Resample(target, image_interpolation="linear", antialias=True), dtype)
+    _run(T.Resample(target, image_interpolation="linear", antialias=True), dtype, (12, 10, 8))
 
 
 @GPU
@@ -156,5 +158,5 @@ def test_bspline_resample_is_the_hosts(dtype, target) -> None:
 
 @GPU
 def test_bspline_after_antialias_and_on_a_flat_axis() -> None:
-    _run(T.Resample(2.5, image_interpolation="bspline", antialias=True), torch.int16)
+    _run(T.Resample(2.5, image_interpolation="bspline", antialias=True), torch.int16, (12, 10, 8))
     _run(T.Resample((1.0, 0.8, 1.0), image_interpolation="bspline"), torch.float32, (9, 7, 1))

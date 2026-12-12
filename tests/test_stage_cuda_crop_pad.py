@@ -153,8 +153,12 @@ def _oblique(k):
     return a
 
 
+# A negative pad constant does not fit the uint8 mask: the host refuses it before moving an affine.
+MOVING = [c for c in CASES if c[0] != "pad_num"]
+
+
 @GPU
-@pytest.mark.parametrize(("label", "make"), CASES, ids=[c[0] for c in CASES])
+@pytest.mark.parametrize(("label", "make"), MOVING, ids=[c[0] for c in MOVING])
 def test_image_dicts_move_their_affines_as_the_host_does(label, make) -> None:
     x, m = _batch(False)
     host = []
