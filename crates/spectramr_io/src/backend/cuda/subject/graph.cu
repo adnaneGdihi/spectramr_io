@@ -61,3 +61,74 @@ GE(8, int, float)
 GE(9, unsigned, float)
 GE(10, long long, float)
 GE(11, unsigned long long, float)
+
+// The subsample order on the device: the first `keep` entries of rng/draw.rs's top-down
+// Fisher-Yates over n nodes, per chain (item, slice). Step t = n-1..1 draws j_t below t+1 from
+// word s = n-1-t of sub-stream (D_PERM, slice), counter [slice, 0, 7, s/2]. Rejection (p < 2^-32
+// per draw) shifts later words, so a chain that sees one is redone in order by one thread.
+// Steps t >= keep only matter through first[x] = the smallest t > x with j_t = x (stored n - t,
+// 0 = none): the prefix value after them is x followed along first[]; steps t < keep then run
+// in order on the prefix.
+__device__ __forceinline__ u64 ge_word(u64 seed, u64 slice, u64 s) {
+    u32 c[4] = {(u32)slice, (u32)(slice >> 32), 7u, (u32)(s >> 1)};
+    philox(c, (u32)seed, (u32)(seed >> 32));
+    unsigned l = (unsigned)(s & 1);
+    return ((u64)c[2 * l] << 32) | (u64)c[2 * l + 1];
+}
+
+extern "C" __global__ void ge_draw(const u64* seeds, unsigned* first, unsigned* jlow,
+                                   unsigned* flag, unsigned d, unsigned n, unsigned keep,
+                                   unsigned long long total) {
+    unsigned long long e = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x;
+    if (e >= total) return;
+    unsigned long long ch = e / (n - 1);
+    unsigned s = (unsigned)(e % (n - 1)), t = n - 1 - s;
+    u64 x = ge_word(seeds[ch / d], ch % d, s), bound = (u64)t + 1;
+    u64 lo = x * bound, j = __umul64hi(x, bound);
+    if (lo < (0ull - bound) % bound) atomicOr(&flag[ch], 1u);
+    if (t >= keep) {
+        if (j != t) atomicMax(&first[ch * n + j], n - t);
+    } else {
+        jlow[ch * keep + t] = (unsigned)j;
+    }
+}
+
+#define GE_SHARED 8192
+extern "C" __global__ void ge_order(const u64* seeds, unsigned* first, const unsigned* jlow,
+                                    const unsigned* flag, int* idx, unsigned d, unsigned n,
+                                    unsigned keep) {
+    unsigned ch = blockIdx.x;
+    unsigned* f = first + (unsigned long long)ch * n;
+    int* o = idx + (unsigned long long)ch * keep;
+    if (flag[ch]) {
+        if (threadIdx.x != 0) return;
+        u64 seed = seeds[ch / d], k = 0;
+        for (unsigned q = 0; q < n; ++q) f[q] = q;
+        for (unsigned t = n - 1; t >= 1; --t) {
+            u64 bound = (u64)t + 1, thr = (0ull - bound) % bound, x, j;
+            do { x = ge_word(seed, ch % d, k++); j = __umul64hi(x, bound); } while (x * bound < thr);
+            unsigned v = f[t]; f[t] = f[j]; f[j] = v;
+        }
+        for (unsigned i = 0; i < keep; ++i) o[i] = (int)f[i];
+        return;
+    }
+    // The in-order steps run on a shared-memory copy of the prefix when it fits (32 KiB).
+    __shared__ int sh[GE_SHARED];
+    int* q = keep <= GE_SHARED ? sh : o;
+    for (unsigned i = threadIdx.x; i < keep; i += blockDim.x) {
+        unsigned x = i, g;
+        while ((g = f[x]) != 0) x = n - g;
+        q[i] = (int)x;
+    }
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        const unsigned* jl = jlow + (unsigned long long)ch * keep;
+        for (unsigned t = keep - 1; t >= 1; --t) {
+            unsigned j = jl[t];
+            int v = q[t]; q[t] = q[j]; q[j] = v;
+        }
+    }
+    __syncthreads();
+    if (q == sh)
+        for (unsigned i = threadIdx.x; i < keep; i += blockDim.x) o[i] = sh[i];
+}

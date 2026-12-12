@@ -1,16 +1,17 @@
 //! `GraphEncodingTransform` on a batch (`transforms::project::graph_encoding`): `graph_nodes`
 //! `(B, D, N', 5)` gathered on the device, the coordinates the host's float32 `linspace` and the
-//! subsample the host's own per-item permutation (drawn from each item's `file_id` and
-//! `slice_index`), uploaded as int32 node indices; the three ints are int64 `(B,)` uploads.
-//! Bitwise. Params: `[code, c, h, w, d, keep, permuted, ints at, perm at]`; tables: `kx`, `ky`
-//! (float32), the ints, the indices `(B, D, keep)`. Codes in `CODES` order.
+//! subsample the host's per-item permutation (keyed by each item's `file_id` and `slice_index`),
+//! drawn on the device from the item's stream seed; the three ints are int64 `(B,)` uploads.
+//! Bitwise. Params: `[code, c, h, w, d, keep, permuted, ints at, seeds at]`; tables: `kx`, `ky`
+//! (float32), the ints, and when permuted each item's stream seed (u64): the device draws the
+//! permutation itself. Codes in `CODES` order.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
 use super::super::super::kernels::math::axis::linspace_f32;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::Entry;
-use super::super::project::graph_encoding::{GraphEncoding, NODE, order, unported};
+use super::super::project::graph_encoding::{GraphEncoding, NODE, unported};
 use super::super::stage::StageCtx;
 use super::heads::shared_options;
 use super::{Call, Output, Plan, batch, build, has, input, meta};
@@ -77,7 +78,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
         tables.extend((0..bn).flat_map(|_| v.to_ne_bytes()));
     }
     let permuted = max_nodes < n;
-    let perm_at = tables.len();
+    let seeds_at = tables.len();
     if permuted {
         for b in 0..bn {
             let e = |k: &str| meta(call, b, k).map(|m| Entry::Meta(m.clone()));
@@ -99,10 +100,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
                 None,
                 keys,
             )?;
-            for dd in 0..d {
-                let o = order(n, keep, Some(stream), dd)?;
-                tables.extend(o.iter().flat_map(|&q| (q as i32).to_ne_bytes()));
-            }
+            tables.extend(stream.seed().to_ne_bytes());
         }
     }
     Ok(Plan {
@@ -126,7 +124,7 @@ pub fn describe(call: &Call) -> Result<Plan> {
             keep,
             usize::from(permuted),
             ints_at,
-            perm_at,
+            seeds_at,
         ]
         .map(|v| v as f64)
         .to_vec(),

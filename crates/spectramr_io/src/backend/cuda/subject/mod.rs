@@ -312,6 +312,8 @@ pub(crate) static MODULE: Module = Module {
         "ge_nodes_9",
         "ge_nodes_10",
         "ge_nodes_11",
+        "ge_draw",
+        "ge_order",
         "jr_rot_f4",
         "jr_rot_f8",
         "jr_rot_c8",

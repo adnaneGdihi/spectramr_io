@@ -52,7 +52,28 @@ def _grow(v, f):
     return x.repeat(1, f, f, 1)
 
 
-def build(name, side):
+def _torch_graph(batch, opts):
+    """A batched torch-CUDA GraphEncoding of the same shape (its own RNG, so not a parity
+    reference): one argsort permutation per (item, slice), the node gather, the coordinates."""
+    x = batch["kspace"]
+    b, c, h, w, d = x.shape
+    n = h * w
+    keep = min(n, opts["max_nodes"])
+    sig = x[:, : min(c, 2)].permute(0, 4, 2, 3, 1).reshape(b * d, n, -1)
+    idx = torch.rand(b * d, n, device=x.device).argsort(dim=1)[:, :keep]
+    nodes = torch.gather(sig, 1, idx.unsqueeze(-1).expand(-1, -1, sig.shape[-1]))
+    ky, kx = torch.meshgrid(torch.linspace(-1, 1, h, device=x.device),
+                            torch.linspace(-1, 1, w, device=x.device), indexing="ij")  # fmt: skip
+    coords = torch.stack([kx.reshape(-1), ky.reshape(-1)], -1)[idx]
+    sig = nodes.real if nodes.is_complex() else nodes
+    return torch.cat([sig, coords, torch.ones_like(coords[..., :1])], -1)
+
+
+# Stages with a torch-CUDA cost reference.
+TORCH = {"GraphEncodingTransform": _torch_graph}
+
+
+def build(name, side, over=()):
     import _heads_cases as H
 
     case = H.cases(lambda n, o: _shell(n, o, H.DATASET_LEVEL))[name]
@@ -71,7 +92,9 @@ def build(name, side):
     if "acquired_extent" in item:  # the acquisition covers the grown grid, as in production
         h, w, d = item[image].shape[1:4]
         item["acquired_extent"] = torch.tensor([0, 0, 0, h, w, d], dtype=item["acquired_extent"].dtype)
-    opts = dict(opts)
+    opts = dict(opts) | dict(over)
+    if over:
+        stage = _shell(name, opts, H.DATASET_LEVEL)
     if "target_shape" in opts:
         opts["target_shape"] = list(item[image].shape[1:3])
         stage = _shell(name, opts, H.DATASET_LEVEL)
@@ -100,11 +123,14 @@ def main() -> None:
     gpu.init()
     rec = Recorder("stage_cuda_subject", device)
     print(f"gpu {torch.cuda.get_device_name(device)}")
-    for name in args.ops or STAGES:
+    for op in args.ops or STAGES:
+        # `Name@key=int,...` overrides the case's options, e.g. a production max_nodes.
+        name, _, spec = op.partition("@")
+        over = [(k, int(v)) for k, v in (kv.split("=") for kv in spec.split(",") if kv)]
         try:
-            stage, item, opts, arrays, image, stamps = build(name, args.side)
+            stage, item, opts, arrays, image, stamps = build(name, args.side, over)
         except Exception as exc:  # noqa: BLE001 -- a stage the bench cannot grow is reported
-            print(f"  skip {name}: {type(exc).__name__}: {exc}")
+            print(f"  skip {op}: {type(exc).__name__}: {exc}")
             continue
         shape = tuple(item[image].shape)
 
@@ -130,15 +156,21 @@ def main() -> None:
                     return gpu_stage.stage(name, batch, opts, image=image, seeds=seeds, meta=meta)
 
                 try:
-                    rec.add(f"{name}/cuda r{rnd}", params,
+                    rec.add(f"{op}/cuda r{rnd}", params,
                             bench(dev, on_cuda=True, warmup=3, reps=args.reps, items=b))  # fmt: skip
                 except Exception as exc:  # noqa: BLE001
                     print(f"  cuda {name} B={b}: {type(exc).__name__}: {exc}")
                     break
+                if name in TORCH:
+                    def ref(batch=batch):
+                        return TORCH[name](batch, opts)
+
+                    rec.add(f"{op}/torch r{rnd}", params,
+                            bench(ref, on_cuda=True, warmup=3, reps=args.reps, items=b))  # fmt: skip
             for t in args.threads:
                 os.environ["RAYON_NUM_THREADS"] = str(t)
                 try:
-                    rec.add(f"{name}/host t={t} r{rnd}", f"B=1 {shape}",
+                    rec.add(f"{op}/host t={t} r{rnd}", f"B=1 {shape}",
                             bench(host, on_cuda=False, warmup=1, reps=args.host_reps, items=1))
                 except Exception as exc:  # noqa: BLE001 -- a refusal at production size is reported
                     print(f"  host {name} t={t}: {type(exc).__name__}: {exc}")
@@ -148,7 +180,8 @@ def main() -> None:
             data = {k: v["data"] if isinstance(v, dict) else v for k, v in g.items()}
             shared = [k for k, v in data.items()
                       if k in h and torch.is_tensor(v) and (torch.is_tensor(h[k]) or hasattr(h[k], "data"))]
-            key = image if image in shared else sorted(shared)[0]
+            made = sorted(k for k in shared if k not in item)  # an output the stage wrote, if any
+            key = made[0] if made else (image if image in shared else sorted(shared)[0])
             want = h[key]
             want = want.data if hasattr(want, "data") else want
             got = g[key]
@@ -157,7 +190,7 @@ def main() -> None:
             fin = torch.isfinite(w)
             rel = (d[fin].double() - w[fin].double()).abs().max() / w[fin].double().abs().max()
             same = torch.equal(torch.isnan(d), torch.isnan(w))
-            print(f"  parity {name} [{key}]: rel {float(rel):.3g}, NaN positions equal {same}")
+            print(f"  parity {op} [{key}]: rel {float(rel):.3g}, NaN positions equal {same}")
         except Exception as exc:  # noqa: BLE001
             print(f"  parity {name}: {type(exc).__name__}: {exc}")
 
