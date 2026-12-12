@@ -1,6 +1,6 @@
-//! The body of `PhysicsInformedMasking` (`transforms::device::physics_mask`): the masked pair
-//! (and the unmasked copy) in one launch, the label map and realised acceleration in a second,
-//! and a complex `target` re-interleaved in a third.
+//! The body of `PhysicsInformedMasking` (`transforms::device::physics_mask`): one launch writes
+//! the masked pair, the unmasked copy, the label map and the realised acceleration from the
+//! bit-packed mask; a complex `target` is re-interleaved by a second.
 
 use super::{Buffers, Dev, SizeCtx, aligned};
 use crate::backend::cuda::runtime::rt::Arg;
@@ -29,27 +29,17 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         INTERLEAVE => (0, o[4]),
         _ => (0, o[3]),
     };
-    let pairs = b * x.shape[1] / 2 * block;
-    if pairs > 0 {
-        let name = if x.dtype == DType::F64 {
-            "pm_apply_f8"
-        } else {
-            "pm_apply_f4"
-        };
-        let mut a = [
-            Arg::P(bufs.inputs[0]),
-            Arg::P(o[1]),
-            Arg::P(o[2]),
-            Arg::P(copy),
-            Arg::P(mask),
-            Arg::L(block as u64),
-            Arg::L(d as u64),
-            Arg::L(pairs as u64),
-        ];
-        dev.run(name, pairs, &mut a)?;
-    }
-    let cells = b * block;
+    let (pairs, cells) = (b * x.shape[1] / 2 * block, b * block);
+    let name = if x.dtype == DType::F64 {
+        "pm_apply_f8"
+    } else {
+        "pm_apply_f4"
+    };
     let mut a = [
+        Arg::P(bufs.inputs[0]),
+        Arg::P(o[1]),
+        Arg::P(o[2]),
+        Arg::P(copy),
         Arg::P(label),
         Arg::P(o[0]),
         Arg::P(mask),
@@ -58,8 +48,9 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         Arg::L(d.max(1) as u64),
         Arg::L(b as u64),
         Arg::L(cells as u64),
+        Arg::L(pairs as u64),
     ];
-    dev.run("pm_label", cells.max(b), &mut a)?;
+    dev.run(name, pairs.max(cells).max(b), &mut a)?;
     if mode == INTERLEAVE {
         let t = input(call, "target")?;
         let per: usize = t.shape[2..].iter().product();
