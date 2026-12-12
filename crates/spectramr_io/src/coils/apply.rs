@@ -73,7 +73,7 @@ impl CoilElem for F16 {
         if keep {
             self
         } else {
-            F16::from_f32(self.to_f32() * 0.0)
+            crate::kernels::math::canon::canon_f16(F16::from_f32(self.to_f32() * 0.0))
         }
     }
     const ZERO: Self = F16::ZERO;
@@ -85,7 +85,7 @@ impl CoilElem for BF16 {
         let z = self.to_f32() * 0.0;
         match (keep, z.is_nan()) {
             (true, _) => self,
-            (false, true) => BF16(0x7fc0),
+            (false, true) => crate::kernels::math::canon::BF16_NAN,
             (false, false) => BF16((z.to_bits() >> 16) as u16),
         }
     }
