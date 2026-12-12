@@ -244,8 +244,39 @@ pub fn fftn_of(
 mod tests {
     use super::*;
 
+    /// `SPECTRAMR_<WHAT>`, else the active venv's `nvidia/<pkg>/lib/<file>`, as `nvrtc_tests`.
+    fn venv_lib(env: &str, pkg: &str, file: &str) -> Option<std::path::PathBuf> {
+        if let Some(p) = std::env::var_os(env) {
+            return Some(p.into());
+        }
+        let venv = std::path::PathBuf::from(std::env::var_os("VIRTUAL_ENV")?);
+        std::fs::read_dir(venv.join("lib"))
+            .ok()?
+            .flatten()
+            .map(|d| {
+                d.path()
+                    .join(format!("site-packages/nvidia/{pkg}/lib/{file}"))
+            })
+            .find(|p| p.is_file())
+    }
+
     #[test]
     fn the_cache_never_grows_past_its_cap() {
+        let libs = venv_lib("SPECTRAMR_CUFFT", "cufft", "libcufft.so.11").zip(venv_lib(
+            "SPECTRAMR_NVRTC",
+            "cuda_nvrtc",
+            "libnvrtc.so.12",
+        ));
+        let Some((cufft, nvrtc)) = libs else {
+            eprintln!(
+                "SKIPPED the_cache_never_grows_past_its_cap: no cuFFT/NVRTC (set SPECTRAMR_CUFFT and SPECTRAMR_NVRTC, or activate a venv)"
+            );
+            return;
+        };
+        if let Err(e) = libs::init(&cufft, &nvrtc) {
+            eprintln!("SKIPPED the_cache_never_grows_past_its_cap: {e}");
+            return;
+        }
         let _cur = match primary(0) {
             Ok(c) => c,
             Err(e) => {
