@@ -7,8 +7,8 @@
 
 use super::super::core::error::Result;
 use super::super::kernels::math::cmag::magnitude_f32;
-use super::super::kernels::math::elementwise::{clamp, mul_real, sign, try_for_chunks};
 use super::super::kernels::math::elem::Elem;
+use super::super::kernels::math::elementwise::{clamp, mul_real, sign, try_for_chunks};
 use super::super::kernels::math::powpos::pow_pos;
 use super::C32;
 use multiversion::multiversion;

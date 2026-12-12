@@ -2,8 +2,7 @@
 //! Each item's options are its twin's (a random stage's record) read through the stage's `Spec`;
 //! the statistics (`reduce.rs`) stay on the device in the host's orders. `Noise` draws the
 //! host's float32 normals at its counters, so it, the scales and the z-score are bitwise the host
-//! stage's; `Gamma`'s general power is float64 `pow` rounded once against glibc's `powf` (an ulp
-//! in rare cases). The one behaviour the device cannot keep is a raise that depends on data:
+//! stage's; `Gamma`'s general power is CUDA `powf`, within 1 ulp of the host's `pow_row`. The one behaviour the device cannot keep is a raise that depends on data:
 //! `ZNormalization` of a constant item is written NaN where the host raises, since raising would
 //! sync; the call's status word takes over once the dispatch carries one.
 
@@ -79,10 +78,11 @@ pub(super) fn noise(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> 
     dev.runc("in_noise", n, &mut a)
 }
 
-/// `Gamma` (`RandomGamma` with its record): per channel, its minimum on the device.
-/// Blocks per channel segment of Gamma's sign test (grid-strided beyond).
-const SIGN_PARTS: usize = 256;
+/// Blocks per channel segment of Gamma's sign fix-up (grid-strided beyond).
+const FIX_PARTS: usize = 256;
 
+/// `Gamma` (`RandomGamma` with its record): one pass of x^p that also flags each channel's
+/// negative and NaN lanes, then the fix-up of a signed channel's lanes that are not positive.
 pub(super) fn gamma(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
     let (b, c, _, vox) = dims(call);
     let (mut p, mut inv) = (Vec::with_capacity(b * c), Vec::new());
@@ -100,14 +100,6 @@ pub(super) fn gamma(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> 
     let tp = up(dev, &mut sc, &p)?;
     let flags = sc.take(8 * b * c)?;
     dev.l.zero(flags, 8 * b * c)?;
-    let parts = vox.div_ceil(super::BLOCK as usize).clamp(1, SIGN_PARTS) as u32;
-    let mut s = [Arg::P(x), Arg::L(vox as u64), Arg::P(flags)];
-    dev.c.run(
-        "in_gamma_sign",
-        (parts, (b * c) as u32),
-        super::BLOCK,
-        &mut s,
-    )?;
     let n = dev.elems();
     let mut a = [
         Arg::P(x),
@@ -118,8 +110,27 @@ pub(super) fn gamma(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> 
         Arg::L(n as u64),
         Arg::U(invert.into()),
     ];
+    // Four lanes per thread: the blocks cover vox / 4, the segments stay n / vox.
+    let (_, nseg) = seg_grid(n, vox)?;
+    let blocks = u32::try_from(vox.div_ceil(4 * super::BLOCK as usize))
+        .map_err(|_| Error::Unsupported(format!("{vox} voxels exceed one launch")))?;
     dev.c
-        .run("in_gamma", seg_grid(n, vox)?, super::BLOCK, &mut a)
+        .run("in_gamma", (blocks, nseg), super::BLOCK, &mut a)?;
+    let parts = vox.div_ceil(super::BLOCK as usize).clamp(1, FIX_PARTS) as u32;
+    let mut f = [
+        Arg::P(x),
+        Arg::P(out),
+        Arg::P(tp),
+        Arg::P(flags),
+        Arg::L(vox as u64),
+        Arg::U(invert.into()),
+    ];
+    dev.c.run(
+        "in_gamma_fix",
+        (parts, (b * c) as u32),
+        super::BLOCK,
+        &mut f,
+    )
 }
 
 /// An item's `factor` option, removed from the stage options.
