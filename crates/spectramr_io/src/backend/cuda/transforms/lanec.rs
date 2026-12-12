@@ -23,6 +23,7 @@ pub(crate) static MODULE: Module = Module {
         include_str!("resample.cu"),
         include_str!("antialias.cu"),
         include_str!("pad.cu"),
+        include_str!("compact.cu"),
         include_str!("otsu.cu")
     ),
     kernels: &[
@@ -92,6 +93,9 @@ pub(crate) static MODULE: Module = Module {
         "pd_borders",
         "pd_leaf",
         "pd_tree",
+        "cp_scan",
+        "mk_count",
+        "mk_scatter",
         "ot_range",
         "ot_hist",
         "ot_thresh",

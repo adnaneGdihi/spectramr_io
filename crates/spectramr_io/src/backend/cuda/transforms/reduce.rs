@@ -63,7 +63,19 @@ fn grid(n: usize) -> Result<u32> {
 pub(super) fn sum(
     dev: &Dev,
     sc: &mut Scratch,
+    seg: (u64, usize, usize),
+    center: Option<u64>,
+    out: u64,
+) -> Result<()> {
+    sum_n(dev, sc, seg, 0, center, out)
+}
+
+/// [`sum`] over the first `count[s]` values of each segment (`count` 0: all `per`).
+pub(super) fn sum_n(
+    dev: &Dev,
+    sc: &mut Scratch,
     (x, per, nseg): (u64, usize, usize),
+    count: u64,
     center: Option<u64>,
     out: u64,
 ) -> Result<()> {
@@ -73,6 +85,7 @@ pub(super) fn sum(
     let mut args = [
         Arg::P(x),
         Arg::L(per as u64),
+        Arg::P(count),
         u(nleaf),
         u(nseg),
         Arg::P(center.unwrap_or(0)),

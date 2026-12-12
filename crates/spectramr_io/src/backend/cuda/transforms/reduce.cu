@@ -16,8 +16,10 @@ __device__ __forceinline__ float rd_unkey(u32 k) {
 }
 
 // One thread per (segment, leaf, lane); `center` (per segment, or null) is subtracted first and
-// `square` squares the deviation, as leaf_sum does.
-extern "C" __global__ void rd_leaf(const float* x, u64 per, u32 nleaf, u32 nseg,
+// `square` squares the deviation, as leaf_sum does. `count` (per segment, or null for `per`)
+// ends a segment early: the host's tree over its first count values, since an empty leaf adds
+// +0.0 and no leaf sum is -0.0.
+extern "C" __global__ void rd_leaf(const float* x, u64 per, const u32* count, u32 nleaf, u32 nseg,
                                    const double* center, u32 square, double* leaves) {
     u64 g = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     u64 total = (u64)nseg * nleaf * 8;
@@ -28,7 +30,8 @@ extern "C" __global__ void rd_leaf(const float* x, u64 per, u32 nleaf, u32 nseg,
         u64 seg = lf / nleaf, leaf = lf % nleaf;
         const float* s = x + seg * per;
         double c = center ? center[seg] : 0.0;
-        u64 end = min(per, (leaf + 1) * (u64)RD_LEAF), i = leaf * RD_LEAF + lane;
+        u64 n = count ? (u64)count[seg] : per;
+        u64 end = min(n, (leaf + 1) * (u64)RD_LEAF), i = leaf * RD_LEAF + lane;
         // Loads issued 16 ahead of the (ordered) additions, so each thread keeps 16 in flight.
         for (; i + 15 * 8 < end; i += 16 * 8) {
             float v[16];

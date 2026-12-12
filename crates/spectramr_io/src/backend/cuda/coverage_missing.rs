@@ -131,14 +131,10 @@ const CEILING: usize = 118;
 /// `stage:<kind>[<mode>]`, with the reason. The same ratchet: rows only leave.
 const MISSING_MODES: &[(&str, &str)] = &[
     (
-        "stage:ZNormalization[masking_method]",
-        "masked statistics need a device masked reduction",
-    ),
-    (
         "stage:RescaleIntensity[masking_method]",
         "masked percentiles need a device masked quantile",
     ),
 ];
 
 /// The most rows [`MISSING_MODES`] may hold.
-const MODES_CEILING: usize = 2;
+const MODES_CEILING: usize = 1;

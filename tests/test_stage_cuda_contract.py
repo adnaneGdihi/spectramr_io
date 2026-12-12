@@ -276,3 +276,28 @@ def test_an_array_list_option_reaches_the_stage_as_its_tensors() -> None:
     assert dev["input"]["data"].shape == (2, 2, 3, 2, 1)
     assert dev["input"]["data"][:, 0, :, :, 0].cpu().equal(torch.tensor([[0.0, 3], [1, 4], [2, 5]]).expand(2, 3, 2))
     assert dev["n_echoes"].tolist() == [2, 2]
+
+
+# Device-only batch entries the host collate never holds: the masked modes read the mask the
+# host computes from `masking_method` as `<image>.mask` (bool / uint8, the image's shape).
+DEVICE_ONLY = {"input.mask"}
+
+
+@GPU
+@pytest.mark.parametrize("name", ["ZNormalization"])
+def test_a_masked_mode_keeps_the_host_batch_and_names_its_mask(name) -> None:
+    stage = getattr(T, name)(masking_method="brain")
+    x, brain = _x((1, 9, 8, 5)), (_x((1, 9, 8, 5), seed=1) > 0).to(torch.int16)
+    entries = {"input": x, "brain": brain}
+    subjects = [T.Subject(input=T.ScalarImage(tensor=x[k].clone()),
+                          brain=T.LabelMap(tensor=brain[k].clone()), file_id=IDS[k])
+                for k in range(B)]  # fmt: skip
+    want = nat.plane_collate([stage(s) for s in subjects])
+    batch = {k: _to_device(v) for k, v in nat.plane_collate(subjects).items()}
+    batch["input.mask"] = entries["brain"].bool().cuda()
+    res = gpu_stage.stage(name, batch, stage._plane_options(), image="input").check()
+    assert set(res) - DEVICE_ONLY == set(want), (sorted(res), sorted(want))
+    assert res.provenance["mask_source"] == "input.mask"
+    unmasked = gpu_stage.stage(name, batch, {**stage._plane_options(), "masked": False})
+    assert "mask_source" not in unmasked.provenance
+

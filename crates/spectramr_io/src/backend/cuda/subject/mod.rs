@@ -28,6 +28,7 @@ mod rep;
 mod resample;
 mod resample_ref;
 mod scale;
+mod single_call;
 mod truncation;
 
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
@@ -36,6 +37,7 @@ use crate::backend::cuda::transforms as single;
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
 use crate::transforms::device::{self, Call, Plan};
+use single_call::{checked_bytes, checked_run, single_call, single_plan};
 
 pub(crate) static MODULE: Module = Module {
     name: "subject.cu",
@@ -259,23 +261,6 @@ const OPS: &[(&str, Bytes, Run)] = &[
     ("RandomAffine", checked_bytes, checked_run),
 ];
 
-/// A single-output transform that checks its data: the transform's own workspace, and its
-/// launch with the status vector.
-fn checked_bytes(_: &Plan, call: &Call, _: &SizeCtx) -> Result<usize> {
-    single::plain_bytes(&single_call(call)?.call())
-}
-
-fn checked_run(dev: &Dev, _: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
-    let c = single_call(call)?;
-    single::apply_status(
-        &c.call(),
-        (dev.ordinal, dev.l.stream()),
-        (bufs.inputs[0], bufs.outputs[0]),
-        bufs.workspace,
-        (bufs.status, (0, 0, 0)), // `launch` folds this call's status
-    )
-}
-
 /// Every stage name the CUDA backend runs: the multi-output stages, then the single-output
 /// stage transforms.
 pub fn names() -> Vec<&'static str> {
@@ -326,49 +311,6 @@ fn unsupported(name: &str) -> Error {
          to the host)",
         names()
     ))
-}
-
-fn single_plan(call: &Call) -> Result<Plan> {
-    if !single::names().contains(&call.name) {
-        return Err(unsupported(call.name));
-    }
-    let p = device::single(call)?;
-    let x = device::input(call, call.image)?;
-    if x.dtype != DType::F32 {
-        return Err(Error::Unsupported(format!(
-            "{} on the device takes a float32 image, got {}",
-            call.name,
-            x.dtype.name()
-        )));
-    }
-    Ok(p)
-}
-
-/// The single-output call on the 5-D view of `image`.
-struct SingleCall<'a> {
-    src: &'a Call<'a>,
-    shape: [usize; 5],
-}
-
-impl SingleCall<'_> {
-    fn call(&self) -> single::Call<'_> {
-        single::Call {
-            name: self.src.name,
-            shape: self.shape,
-            items: self.src.items,
-            seeds: self.src.seeds,
-            image: self.src.image,
-        }
-    }
-}
-
-fn single_call<'a>(call: &'a Call<'a>) -> Result<SingleCall<'a>> {
-    single_plan(call)?;
-    let x = device::input(call, call.image)?;
-    Ok(SingleCall {
-        src: call,
-        shape: device::image5(call.name, call.image, x)?,
-    })
 }
 
 /// The launch context of one multi-output call.

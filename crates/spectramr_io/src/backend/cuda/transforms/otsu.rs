@@ -5,13 +5,12 @@
 
 use super::Dev;
 use super::common::{aligned, u};
+use super::compact::{self, Compact};
 use super::reduce::Scratch;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 
 const BINS: usize = 128;
-/// `OT_CHUNK` of `otsu.cu`: values per block of the ordered compaction.
-const CHUNK: usize = 2048;
 /// Parts per row of the histogram pass.
 const PARTS: usize = 64;
 
@@ -29,13 +28,13 @@ fn max_leaf(len: usize) -> usize {
 pub(super) fn table_bytes(shape: [usize; 5]) -> usize {
     let [b, c, nx, ny, nz] = shape;
     let (rows, len) = (b * c, border_len([nx, ny, nz]));
-    let (chunks, ml) = (len.div_ceil(CHUNK), max_leaf(len));
+    let ml = max_leaf(len);
     super::pad::table_bytes(shape)
         + aligned(4 * rows * len)
         + aligned(8 * rows)
         + aligned(4 * BINS * rows)
-        + 5 * aligned(4 * rows)
-        + aligned(4 * chunks * rows)
+        + 4 * aligned(4 * rows)
+        + compact::bytes(rows, len)
         + aligned(4 * rows * len)
         + 2 * aligned(8 * ml * rows)
         + 2 * aligned(4 * rows)
@@ -62,7 +61,7 @@ pub(super) fn border_otsu(
     super::pad::border_mean(dev, sc, x, shape, fill)?;
     let [b, c, nx, ny, nz] = shape;
     let (rows, len) = (b * c, border_len([nx, ny, nz]));
-    let (chunks, ml) = (len.div_ceil(CHUNK), max_leaf(len));
+    let ml = max_leaf(len);
     let r32 = u32::try_from(rows)
         .map_err(|_| Error::Unsupported(format!("{rows} rows exceed one launch")))?;
     let ll = Arg::L(len as u64);
@@ -87,37 +86,32 @@ pub(super) fn border_otsu(
     let mut a = [Arg::P(bd), ll, Arg::P(mm), Arg::P(hist)];
     dev.c.run("ot_hist", (parts, r32), 256, &mut a)?;
     let (thr, code, nzv) = (sc.take(4 * rows)?, sc.take(4 * rows)?, sc.take(4 * rows)?);
-    let (kept, nleaf) = (sc.take(4 * rows)?, sc.take(4 * rows)?);
+    let nleaf = sc.take(4 * rows)?;
     let mut a = [Arg::P(mm), Arg::P(hist), u(rows), Arg::P(thr), Arg::P(code)];
     dev.runc("ot_thresh", rows, &mut a)?;
     dev.l.zero(nzv, 4 * rows)?;
-    let counts = sc.take(4 * chunks * rows)?;
-    let grid = (
-        u32::try_from(chunks)
-            .map_err(|_| Error::Unsupported(format!("{len} border voxels exceed one launch")))?,
-        r32,
-    );
+    let cp = Compact::new(sc, rows, len)?;
     let mut a = [
         Arg::P(bd),
         ll,
         Arg::P(thr),
         Arg::P(code),
-        u(chunks),
-        Arg::P(counts),
+        u(cp.chunks),
+        Arg::P(cp.counts),
         Arg::P(nzv),
     ];
-    dev.c.run("ot_count", grid, 256, &mut a)?;
+    dev.c.run("ot_count", cp.grid, 256, &mut a)?;
+    cp.scan(dev)?;
+    let kept = cp.kept;
     let (leaf, ops, nops) = (
         sc.take(8 * ml * rows)?,
         sc.take(8 * ml * rows)?,
         sc.take(4 * rows)?,
     );
     let mut a = [
-        Arg::P(counts),
-        u(chunks),
+        Arg::P(kept),
         u(rows),
         u(ml),
-        Arg::P(kept),
         Arg::P(leaf),
         Arg::P(nleaf),
         Arg::P(ops),
@@ -130,11 +124,11 @@ pub(super) fn border_otsu(
         ll,
         Arg::P(thr),
         Arg::P(code),
-        Arg::P(counts),
-        u(chunks),
+        Arg::P(cp.counts),
+        u(cp.chunks),
         Arg::P(below),
     ];
-    dev.c.run("ot_scatter", grid, 256, &mut a)?;
+    dev.c.run("ot_scatter", cp.grid, 256, &mut a)?;
     let sums = sc.take(4 * ml * rows)?;
     let mut a = [
         Arg::P(below),

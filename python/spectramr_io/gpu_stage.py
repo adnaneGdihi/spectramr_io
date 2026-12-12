@@ -47,10 +47,16 @@ _META_KEYS = (
 
 
 class DeviceBatch(dict):
-    """A batch dict produced by a device stage; ``status`` is the stage's per-item status."""
+    """A batch dict produced by a device stage; ``status`` is the stage's per-item status.
+
+    ``provenance`` is the stage's record of what it did (the per-stage provenance owner for
+    device stages): ``stage``, ``backend``, and ``mask_source`` when a masked mode read the
+    batch entry ``<image>.mask``.
+    """
 
     stage: str = ""
     backend: str = "cuda"
+    provenance: dict = {}
     status: Any = None
     _aux: Any = None
     _ids: tuple[str, ...] = ()
@@ -195,6 +201,9 @@ def stage(
         res.pop(k, None)
     _merge_outputs(res, images, out, host, like, b)
     res.stage, res.status, res._aux = name, status, aux
+    res.provenance = {"stage": name, "backend": "cuda"}
+    if f"{image}.mask" in reads:
+        res.provenance["mask_source"] = f"{image}.mask"
     res._ids, res._items, res._call = ids, tuple(per), record[2]
     if status is not None:
         gpu_status.landed(dev)

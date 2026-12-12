@@ -115,17 +115,21 @@ extern "C" __global__ void in_scale(const float* x, float* out, const float* f,
 }
 
 // center[s] = sum[s] / n in float64 (reduce.rs std's unrounded centre).
-extern "C" __global__ void in_center(const double* sum, u64 n, u32 nseg, double* center) {
+// `count` (per segment, or null for `n`): a masked item's selected values.
+extern "C" __global__ void in_center(const double* sum, u64 n, const u32* count, u32 nseg,
+                                     double* center) {
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
-    if (s < nseg) center[s] = __ddiv_rn(sum[s], (double)n);
+    if (s < nseg) center[s] = __ddiv_rn(sum[s], (double)(count ? (u64)count[s] : n));
 }
 
 // The step table of a z-score: mean (rounded once), std (unbiased, rounded once) plus eps in
 // float32 when eps is finite; std == 0 without eps copies the input (skip). sv: 6 per segment.
-extern "C" __global__ void in_prep_z(const double* center, const double* ss, u64 n, u32 nseg,
-                                     double eps, int* status, float* sv) {
+extern "C" __global__ void in_prep_z(const double* center, const double* ss, u64 n0,
+                                     const u32* count, u32 nseg, double eps, int* status,
+                                     float* sv) {
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= nseg) return;
+    u64 n = count ? (u64)count[s] : n0;
     float sd = n > 1 ? (float)__dsqrt_rn(__ddiv_rn(ss[s], (double)(n - 1))) : RT_NAN_F;
     bool skip = false;
     if (isfinite(eps)) sd = __fadd_rn(sd, (float)eps);

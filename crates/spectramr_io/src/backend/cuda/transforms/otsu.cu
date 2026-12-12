@@ -4,7 +4,6 @@
 // variance, then numpy's pairwise mean of the values below the threshold (kept in order) when
 // one of them is non-zero. A row the host refuses gets a code (1 non-finite, 2 empty histogram).
 #define OT_BINS 128
-#define OT_CHUNK 2048u
 
 __device__ __forceinline__ void ot_frame(const float* mm, u64 row, double* lo, double* upper,
                                          double* interval) {
@@ -104,37 +103,28 @@ extern "C" __global__ void ot_thresh(const float* mm, const u32* hist, u32 rows,
     code[row] = 0;
 }
 
-// grid (chunks, rows): how many of each chunk's values lie below the row's threshold, and
-// whether any of them is non-zero (nz zeroed by the caller).
+// Below the row's threshold, on a row the host does not refuse.
+struct OtBelow {
+    const float* thr;
+    const u32* code;
+    __device__ bool keep(u64 row, u64, float v) const { return code[row] == 0 && v < thr[row]; }
+};
 extern "C" __global__ void ot_count(const float* bd, u64 len, const float* thr, const u32* code,
                                     u32 nchunk, u32* counts, u32* nz) {
-    __shared__ u32 c;
-    if (threadIdx.x == 0) c = 0;
-    __syncthreads();
-    u64 row = blockIdx.y, base = (u64)blockIdx.x * OT_CHUNK;
-    float t = thr[row];
-    u32 mine = 0, any = 0;
-    if (code[row] == 0)
-        for (u64 j = base + threadIdx.x; j < len && j < base + OT_CHUNK; j += blockDim.x) {
-            float v = bd[row * len + j];
-            if (v < t) { ++mine; any |= v != 0.0f; }
-        }
-    atomicAdd(&c, mine);
-    if (any) atomicOr(nz + row, 1u);
-    __syncthreads();
-    if (threadIdx.x == 0) counts[(u64)row * nchunk + blockIdx.x] = c;
+    cp_count(bd, len, OtBelow{thr, code}, nchunk, counts, nz);
+}
+extern "C" __global__ void ot_scatter(const float* bd, u64 len, const float* thr, const u32* code,
+                                      const u32* counts, u32 nchunk, float* kept) {
+    cp_scatter(bd, len, OtBelow{thr, code}, counts, nchunk, kept);
 }
 
-// One thread per row: the chunks' exclusive offsets, the kept count, and numpy's pairwise
-// program over that count (leaves (start, n), ops as pad.rs `program`).
-extern "C" __global__ void ot_plan(u32* counts, u32 nchunk, u32 rows, u32 maxleaf, u32* kept,
-                                   u32* leaf, u32* nleaf, int* ops, u32* nops) {
+// One thread per row: numpy's pairwise program over the kept count (leaves (start, n), ops as
+// pad.rs `program`).
+extern "C" __global__ void ot_plan(const u32* kept, u32 rows, u32 maxleaf, u32* leaf, u32* nleaf,
+                                   int* ops, u32* nops) {
     u32 row = blockIdx.x * blockDim.x + threadIdx.x;
     if (row >= rows) return;
-    u32* c = counts + (u64)row * nchunk;
-    u32 run = 0;
-    for (u32 k = 0; k < nchunk; ++k) { u32 v = c[k]; c[k] = run; run += v; }
-    kept[row] = run;
+    u32 run = kept[row];
     u32 s[48], n[48];
     int st[48], sp = 0;
     u32 nl = 0, no = 0;
@@ -156,37 +146,6 @@ extern "C" __global__ void ot_plan(u32* counts, u32 nchunk, u32 rows, u32 maxlea
     }
     nleaf[row] = nl;
     nops[row] = no;
-}
-
-// grid (chunks, rows), blockDim 256: the values below the threshold, in order, at the chunk's
-// offset (8 consecutive values per thread, a block scan over the threads' counts).
-extern "C" __global__ void ot_scatter(const float* bd, u64 len, const float* thr, const u32* code,
-                                      const u32* counts, u32 nchunk, float* kept) {
-    __shared__ u32 scan[256];
-    u64 row = blockIdx.y, base = (u64)blockIdx.x * OT_CHUNK + 8 * threadIdx.x;
-    float t = thr[row];
-    bool live = code[row] == 0;
-    u32 mine = 0;
-    for (u32 q = 0; live && q < 8; ++q) {
-        u64 j = base + q;
-        if (j < len && bd[row * len + j] < t) ++mine;
-    }
-    scan[threadIdx.x] = mine;
-    __syncthreads();
-    for (u32 d = 1; d < 256; d <<= 1) {
-        u32 v = threadIdx.x >= d ? scan[threadIdx.x - d] : 0;
-        __syncthreads();
-        scan[threadIdx.x] += v;
-        __syncthreads();
-    }
-    u32 at = counts[row * nchunk + blockIdx.x] + scan[threadIdx.x] - mine;
-    for (u32 q = 0; live && q < 8; ++q) {
-        u64 j = base + q;
-        if (j < len) {
-            float v = bd[row * len + j];
-            if (v < t) kept[row * len + at++] = v;
-        }
-    }
 }
 
 // grid over (maxleaf, rows): each live leaf's pairwise block sum.

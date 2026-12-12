@@ -105,7 +105,7 @@ fn gpu_transform(
             image,
         };
         let ws = (ws.ptr, ws.bytes);
-        cuda::apply_status(&c, (device, stream), (x, out), ws, (status, record))
+        cuda::apply_status(&c, (device, stream), (x, 0, out), ws, (status, record))
     })
     .map_err(err)
 }
