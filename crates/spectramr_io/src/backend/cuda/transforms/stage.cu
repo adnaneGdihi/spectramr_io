@@ -23,8 +23,8 @@ extern "C" __global__ void tf_rician(const float* x, float* out, const u64* seed
     float* oi = out + item * n;
     float s = sig[item];
     if (s == 0.0f) {
-        oi[i] = xi[i];
-        if (i + 1 < n) oi[i + 1] = xi[i + 1];
+        oi[i] = rt_canon(xi[i]);
+        if (i + 1 < n) oi[i + 1] = rt_canon(xi[i + 1]);
         return;
     }
     u64 seed = seeds[item];
@@ -37,8 +37,8 @@ extern "C" __global__ void tf_rician(const float* x, float* out, const u64* seed
         b0 = normal_f64(k0, k1, n + i);
         b1 = i + 1 < n ? normal_f64(k0, k1, n + i + 1) : 0.0;
     }
-    oi[i] = rician(xi[i], a0, b0, s);
-    if (i + 1 < n) oi[i + 1] = rician(xi[i + 1], a1, b1, s);
+    oi[i] = rt_canon(rician(xi[i], a0, b0, s));
+    if (i + 1 < n) oi[i + 1] = rt_canon(rician(xi[i + 1], a1, b1, s));
 }
 
 // BiasField (transforms/intensity.rs bias_field, multiply_field): the field summed term by term
@@ -60,7 +60,7 @@ extern "C" __global__ void tf_bias(const float* x, float* out, const double* tab
     if (invert) e = __fdiv_rn(1.0f, e);
     for (u32 ch = 0; ch < c; ++ch) {
         u64 at = (item * c + ch) * vox + v;
-        out[at] = __fmul_rn(x[at], e);
+        out[at] = rt_canon(__fmul_rn(x[at], e));
     }
 }
 
@@ -95,7 +95,7 @@ extern "C" __global__ void tf_real(const float2* z, const float* x, float* out, 
                                    u32 stride, u32 at, u64 per, u64 total, float s) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= total) return;
-    out[i] = tab[stride * (i / per) + at] != 0.0f ? x[i] : __fmul_rn(z[i].x, s);
+    out[i] = tab[stride * (i / per) + at] != 0.0f ? x[i] : rt_canon(__fmul_rn(z[i].x, s));
 }
 
 // The larger, a NaN winning (the host's peak fold).
