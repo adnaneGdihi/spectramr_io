@@ -4,8 +4,8 @@
 //! the device and `af_sample` samples every voxel (nearest, linear, or cubic B-spline over the
 //! prefiltered channels of `bs_line`) in the host's float64 order, so the output is bitwise the
 //! host stage's. The default is the item's number, each channel's minimum (a NaN winning,
-//! reduced on the device) or its border mean (`pad.rs`); the Otsu border default is refused by
-//! name.
+//! reduced on the device), its border mean (`pad.rs`) or its Otsu border default (`otsu.rs`, which
+//! reports the borders the host refuses in the item's status).
 
 use super::common::{aligned, build_opts, u};
 use super::elastic::split_affine;
@@ -26,6 +26,7 @@ enum Kind {
     Number,
     Minimum,
     Mean,
+    Otsu,
 }
 
 /// Per item the geometry row, the sampling mode (0 nearest, 1 linear, 2 B-spline), the default's
@@ -48,11 +49,7 @@ fn plan(call: &Call) -> Result<(Vec<f64>, u32, Kind, Vec<f32>)> {
             }
             PadValue::Minimum => Kind::Minimum,
             PadValue::Borders { otsu: false } => Kind::Mean,
-            PadValue::Borders { otsu: true } => {
-                return Err(Error::Unsupported(
-                    "Affine with the Otsu border default has no CUDA stage yet".into(),
-                ));
-            }
+            PadValue::Borders { otsu: true } => Kind::Otsu,
         });
         let maps = grid_of(&a, size).maps()?;
         let pm = affine_map(&st.params, &a, size)?;
@@ -71,10 +68,10 @@ fn plan(call: &Call) -> Result<(Vec<f64>, u32, Kind, Vec<f32>)> {
 pub(super) fn table_bytes(call: &Call) -> Result<usize> {
     let [b, c, _, ny, nz] = call.shape;
     let (_, mode, kind, _) = plan(call)?;
-    let mean = if kind == Kind::Mean {
-        super::pad::table_bytes(call.shape)
-    } else {
-        0
+    let mean = match kind {
+        Kind::Mean => super::pad::table_bytes(call.shape),
+        Kind::Otsu => super::otsu::table_bytes(call.shape),
+        _ => 0,
     };
     let coef = if mode == 2 {
         aligned(8 * call.shape.iter().product::<usize>())
@@ -96,11 +93,19 @@ pub(super) fn affine(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()>
     let tg = super::intensity::up(dev, &mut sc, &g)?;
     let lines = sc.take(48 * b * ny * nz)?;
     let part = sc.take(4 * b * c * EP)?;
+    if kind != Kind::Otsu && dev.status != 0 {
+        dev.l.zero(dev.status, 4 * b)?; // only the Otsu default refuses data
+    }
     let fill = match kind {
         Kind::Number => super::intensity::up(dev, &mut sc, &num)?,
         Kind::Mean => {
             let fill = sc.take(4 * b * c)?;
             super::pad::border_mean(dev, &mut sc, x, call.shape, fill)?;
+            fill
+        }
+        Kind::Otsu => {
+            let fill = sc.take(4 * b * c)?;
+            super::otsu::border_otsu(dev, &mut sc, x, call.shape, fill)?;
             fill
         }
         Kind::Minimum => {

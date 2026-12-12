@@ -112,7 +112,7 @@ fn no_extra(_: &Call, _: &[(String, Meta)], _: &Launch, _: &WsCtx) -> Result<usi
 }
 
 /// The registry ops the device stage runs.
-const OPS: [(&str, Run, Extra); 9] = [
+const OPS: &[(&str, Run, Extra)] = &[
     ("rigid_motion", rigid::rigid, rigid::rigid_extra),
     ("correlated_coil_noise", ops::corr, no_extra),
     ("gibbs", ops::gibbs, no_extra),

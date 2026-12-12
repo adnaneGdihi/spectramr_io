@@ -5,7 +5,7 @@
 //! the outputs are bitwise the host's. Data-dependent branches (a constant item, a NaN to repair)
 //! run on the device from flags; nothing is read back.
 
-use super::common::{aligned, built, u};
+use super::common::{aligned, build_opts, built, u};
 use super::intensity::{dims, scratch, steps, up, zscore_table};
 use super::reduce::{self, Scratch};
 use super::{Call, Dev};
@@ -13,6 +13,7 @@ use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
 use crate::kernels::select::QUANTILE_MAX_ELEMS;
 use crate::kernels::select::quantile::{decimated_len, index_numpy, ranks_of};
+use crate::transforms::device::masked;
 use crate::transforms::project::normalize::{ImageNormalization, Magnitude, Strategy, ZeroStd};
 use crate::transforms::stage::filters::RescaleIntensity;
 use crate::transforms::stage::source_scale::UnitRange;
@@ -24,7 +25,19 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
     let sel = aligned(8 * b) + reduce::select_bytes(b, per);
     Ok(match call.name {
         // min_max_keys' exact key min/max adds one 8-byte-per-item region to the two min/maxes.
-        "RescaleIntensity" => 2 * mm + aligned(8 * b) + 2 * sel + aligned(16 * b) + aligned(24 * b),
+        "RescaleIntensity" => {
+            let masked = masked::flags(call.name, call.items)?.contains(&true);
+            2 * mm
+                + aligned(8 * b)
+                + 2 * sel
+                + aligned(16 * b)
+                + aligned(24 * b)
+                + if masked {
+                    super::rescale_masked::bytes(b, per)
+                } else {
+                    0
+                }
+        }
         "UnitRange" => mm + aligned(24 * b),
         "ImageNormalizationTransform" => {
             aligned(4 * b * per)
@@ -71,49 +84,31 @@ fn one<T: PartialEq + Copy>(call: &Call, f: impl Fn(usize) -> Result<T>, what: &
     }
 }
 
-/// `RescaleIntensity` of each whole item (masks are refused).
+/// `RescaleIntensity` of each item, its percentiles over the mask's voxels for a masked item.
 pub(super) fn rescale(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
     let (b, _, per, _) = dims(call);
     let opts = one(
         call,
         |k| {
-            let o = built::<RescaleIntensity>(call, k)?;
+            let o = build_opts::<RescaleIntensity>(masked::unmasked(&call.items[k]))?;
             if o.masks.is_some() {
-                return Err(Error::Unsupported(
-                    "masked RescaleIntensity has no device body".into(),
-                ));
+                return Err(Error::Unsupported(format!(
+                    "item {k}: RescaleIntensity's host masks are not device input; the device \
+                     reads the batch entry <image>.mask"
+                )));
             }
             Ok((o.percentiles, o.out_min_max, o.in_min_max))
         },
         "RescaleIntensity's options",
     )?;
     let (pcts, (omin, omax), given) = opts;
+    let flags = masked::flags(call.name, call.items)?;
     let mut sc = scratch(dev);
-    let mm = sc.take(8 * b)?;
-    let plan = pcts.map(|p| index_numpy(per, p));
-    // Extreme percentiles are the exact key min/max, taken in the same read as min_max.
-    let kmm = reduce::min_max_keys(dev, &mut sc, (x, per, b), mm)?;
-    let st = [sc.take(8 * b)?, sc.take(8 * b)?];
-    for (s, &(lo, hi, _)) in st.iter().zip(&plan) {
-        match (lo, hi) {
-            (0, 0) => reduce::key_pick(dev, (kmm, b), false, *s)?,
-            (l, h) if l == per - 1 && h == per - 1 => reduce::key_pick(dev, (kmm, b), true, *s)?,
-            _ => {
-                reduce::order_stats(dev, &mut sc, (x, per, b), (1, per), (lo, hi), *s)?;
-            }
-        }
-    }
-    let cut = sc.take(16 * b)?;
-    let mut a = [
-        Arg::P(st[0]),
-        Arg::P(st[1]),
-        Arg::P(mm),
-        Arg::D(plan[0].2),
-        Arg::D(plan[1].2),
-        u(b),
-        Arg::P(cut),
-    ];
-    dev.runc("in_cut", b, &mut a)?;
+    let (cut, count) = if flags.contains(&true) {
+        super::rescale_masked::cut(dev, &mut sc, (x, per, b), &flags, pcts)?
+    } else {
+        (whole_cut(dev, &mut sc, (x, per, b), pcts)?, 0)
+    };
     if let Some((lo, hi)) = given
         && (hi - lo) as f32 == 0.0
     {
@@ -141,7 +136,47 @@ pub(super) fn rescale(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()
             minmax_table(dev, &mut sc, (mm1, b), (mul, add), (0.0, true))?
         }
     };
+    if count != 0 {
+        dev.runc("mk_skip_empty", b, &mut [Arg::P(count), u(b), Arg::P(sv)])?;
+    }
     steps(dev, (out, x, out), sv, per)
+}
+
+/// Each item's numpy percentile cut-offs `pcts` over all its values.
+fn whole_cut(
+    dev: &Dev,
+    sc: &mut Scratch,
+    (x, per, b): (u64, usize, usize),
+    pcts: [f64; 2],
+) -> Result<u64> {
+    let mm = sc.take(8 * b)?;
+    let plan = pcts.map(|p| index_numpy(per, p));
+    // Extreme percentiles are the exact key min/max, taken in the same read as min_max.
+    let kmm = reduce::min_max_keys(dev, sc, (x, per, b), mm)?;
+    let st = [sc.take(8 * b)?, sc.take(8 * b)?];
+    for (s, &(lo, hi, _)) in st.iter().zip(&plan) {
+        match (lo, hi) {
+            (0, 0) => reduce::key_pick(dev, (kmm, b), false, *s)?,
+            (l, h) if l == per - 1 && h == per - 1 => reduce::key_pick(dev, (kmm, b), true, *s)?,
+            _ => {
+                reduce::order_stats(dev, sc, (x, per, b), (1, per), (lo, hi), *s)?;
+            }
+        }
+    }
+    let cut = sc.take(16 * b)?;
+    let mut a = [
+        Arg::P(st[0]),
+        Arg::P(st[1]),
+        Arg::P(mm),
+        Arg::P(0),
+        Arg::D(plan[0].2),
+        Arg::D(plan[1].2),
+        Arg::P(0),
+        u(b),
+        Arg::P(cut),
+    ];
+    dev.runc("in_cut", b, &mut a)?;
+    Ok(cut)
 }
 
 /// `UnitRange`: `physical` copies, `normalized` maps each item's range onto [0, 1].

@@ -11,7 +11,6 @@ pub(crate) static MODULE: Module = Module {
         include_str!("../runtime/select.cu"),
         include_str!("../runtime/fconst.cuh"),
         include_str!("../runtime/hypot.cu"),
-        include_str!("../runtime/powpos_tab.cuh"),
         include_str!("../runtime/powpos.cu"),
         include_str!("../runtime/reduce.cuh"),
         include_str!("reduce.cu"),
@@ -23,7 +22,9 @@ pub(crate) static MODULE: Module = Module {
         include_str!("affine.cu"),
         include_str!("resample.cu"),
         include_str!("antialias.cu"),
-        include_str!("pad.cu")
+        include_str!("pad.cu"),
+        include_str!("compact.cu"),
+        include_str!("otsu.cu")
     ),
     kernels: &[
         "q_init",
@@ -35,7 +36,7 @@ pub(crate) static MODULE: Module = Module {
         "rd_stats",
         "in_noise",
         "in_gamma",
-        "in_gamma_sign",
+        "in_gamma_fix",
         "in_scale",
         "in_center",
         "in_prep_z",
@@ -47,7 +48,7 @@ pub(crate) static MODULE: Module = Module {
         "in_qscale",
         "in_div",
         "in_repair",
-        "gs_pass",
+        "gs_pass_reflect",
         "gm_flip",
         "q_hist",
         "q_pick",
@@ -92,6 +93,20 @@ pub(crate) static MODULE: Module = Module {
         "pd_borders",
         "pd_leaf",
         "pd_tree",
+        "cp_scan",
+        "mk_count",
+        "mk_scatter",
+        "mk_skip_empty",
+        "rd_rank_init",
+        "ot_range",
+        "ot_hist",
+        "ot_thresh",
+        "ot_count",
+        "ot_plan",
+        "ot_scatter",
+        "ot_leaf",
+        "ot_fill",
+        "ot_status",
         "rd_kinit",
         "rd_mm_kpart",
         "rd_clip_part",
@@ -101,7 +116,7 @@ pub(crate) static MODULE: Module = Module {
 
 /// L9c's rows of the stage table: a `Random*` row takes its twin's recorded options, except
 /// `RandomBrightness`, `RandomContrast` and `RandomFlip`, which draw from the item's stream key.
-pub(super) const OPS: [(&str, Needs, Run); 27] = [
+pub(super) const OPS: &[(&str, Needs, Run)] = &[
     ("Noise", Needs::Plain, intensity::noise),
     ("RandomNoise", Needs::Plain, intensity::noise),
     ("Gamma", Needs::Plain, intensity::gamma),

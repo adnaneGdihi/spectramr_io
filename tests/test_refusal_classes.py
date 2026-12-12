@@ -24,6 +24,7 @@ DOCUMENTED = {
     "Owner:NotImplementedError": "NotImplementedError",
     "Owner:RuntimeError": "RuntimeError",
     "Owner:OverflowError": "OverflowError",
+    "Owner:MemoryError": "MemoryError",
 }
 
 

@@ -4,8 +4,6 @@ const PENDING: &str = "not ported yet; queued by the 2026-12-11 every-feature-on
 
 /// Host ops with no CUDA path yet, each with its reason (the ratchet; see `coverage_tests`).
 const MISSING: &[(&str, &str)] = &[
-    ("stage:Resample", PENDING),
-    ("stage:Resize", PENDING),
     ("stage:CoilWhitening", PENDING),
     ("stage:CoilCombineTransform", PENDING),
     ("stage:DoubleAngleB1", PENDING),
@@ -14,7 +12,6 @@ const MISSING: &[(&str, &str)] = &[
     ("stage:ESPIRiTSensitivityTransform", PENDING),
     ("stage:PhysicsInformedMasking", PENDING),
     ("stage:SVDCoilCompressionOnInput", PENDING),
-    ("stage:ForegroundMaskExtractor", PENDING),
     ("stage:HardwareUnwarp", PENDING),
     ("stage:SimulateULFFromQMaps", PENDING),
     ("stage:NonCartesianSimulationTransform", PENDING),
@@ -107,24 +104,12 @@ const MISSING: &[(&str, &str)] = &[
 ];
 
 /// The most rows [`MISSING`] may hold; lower it as ports land, never raise it to hide one.
-const CEILING: usize = 100;
+const CEILING: usize = 97;
 
 /// Modes of a stage whose CUDA path exists or is planned but which that path cannot run yet:
 /// `stage:<kind>[<mode>]`, with the reason. The same ratchet: rows only leave.
 const MISSING_MODES: &[(&str, &str)] = &[
-    (
-        "stage:Affine[otsu]",
-        "the Otsu border default needs a device Otsu threshold (the plain border mean runs)",
-    ),
-    (
-        "stage:ZNormalization[masking_method]",
-        "masked statistics need a device masked reduction",
-    ),
-    (
-        "stage:RescaleIntensity[masking_method]",
-        "masked percentiles need a device masked quantile",
-    ),
 ];
 
 /// The most rows [`MISSING_MODES`] may hold.
-const MODES_CEILING: usize = 3;
+const MODES_CEILING: usize = 0;

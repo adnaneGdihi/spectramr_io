@@ -14,6 +14,7 @@
 mod affine;
 mod blur;
 mod common;
+mod compact;
 mod elastic;
 mod gauss;
 mod geom;
@@ -21,11 +22,13 @@ mod intensity;
 pub(crate) mod lanec;
 mod lesion;
 mod ops;
+mod otsu;
 mod pad;
 mod reduce;
 mod resample;
 pub(crate) use resample::{bs_prefilter, pass as rs_pass};
 mod rescale;
+mod rescale_masked;
 mod temporal;
 
 use crate::backend::cuda::runtime::plan;
@@ -41,7 +44,6 @@ pub(crate) static MODULE: Module = Module {
         include_str!("../runtime/select.cu"),
         include_str!("../runtime/fconst.cuh"),
         include_str!("../runtime/hypot.cu"),
-        include_str!("../runtime/powpos_tab.cuh"),
         include_str!("../runtime/powpos.cu"),
         include_str!("../runtime/cplx.cuh"),
         include_str!("../runtime/reduce.cuh"),
@@ -94,7 +96,7 @@ pub(super) enum Needs {
     Spectrum,
 }
 
-const OPS: [(&str, Needs, Run); 8] = [
+const OPS: &[(&str, Needs, Run)] = &[
     ("RandomRicianNoise", Needs::Plain, ops::rician),
     ("BiasField", Needs::Plain, ops::bias),
     ("Ghosting", Needs::Spectrum, ops::ghosting),
@@ -107,12 +109,12 @@ const OPS: [(&str, Needs, Run); 8] = [
 
 /// The stage names the device runs.
 pub fn names() -> Vec<&'static str> {
-    OPS.iter().chain(&lanec::OPS).map(|o| o.0).collect()
+    OPS.iter().chain(lanec::OPS).map(|o| o.0).collect()
 }
 
 fn lookup(name: &str) -> Result<(Needs, Run)> {
     OPS.iter()
-        .chain(&lanec::OPS)
+        .chain(lanec::OPS)
         .find(|o| o.0 == name)
         .map(|o| (o.1, o.2))
         .ok_or_else(|| {
@@ -196,15 +198,16 @@ pub fn workspace(call: &Call, ordinal: i32) -> Result<Layout> {
 
 /// Run `call` on the device batch `x` into `out` on `ordinal`'s `stream`.
 pub fn apply(call: &Call, stream: (i32, u64), x: u64, out: u64, ws: (u64, usize)) -> Result<()> {
-    apply_status(call, stream, (x, out), ws, (0, (0, 0, 0)))
+    apply_status(call, stream, (x, 0, out), ws, (0, (0, 0, 0)))
 }
 
 /// [`apply`] with an `int32 (B,)` status vector for a stage that checks its data (0: none; such
 /// a stage then refuses), folded into the device record `record` (null: the caller folds).
+/// `mask` is the batch's `<image>.mask` (bool / uint8 of `x`'s shape) for a masked mode, else 0.
 pub fn apply_status(
     call: &Call,
     (ordinal, stream): (i32, u64),
-    (x, out): (u64, u64),
+    (x, mask, out): (u64, u64, u64),
     ws: (u64, usize),
     (status, record): (u64, status::Record),
 ) -> Result<()> {
@@ -222,6 +225,7 @@ pub fn apply_status(
         ws: ws.0,
         lay,
         status,
+        mask,
     };
     run(&dev, call, (x, out))?;
     let b = call.shape[0];
@@ -272,6 +276,8 @@ pub(super) struct Dev {
     pub lay: Layout,
     /// The call's status vector (0 when the caller passed none).
     pub status: u64,
+    /// The batch's `<image>.mask` (0 when the call has none).
+    pub mask: u64,
 }
 
 impl Dev {

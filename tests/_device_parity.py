@@ -56,6 +56,30 @@ def assert_bitwise(got, want, what: str = "") -> None:
     )
 
 
+# Device Gamma (CUDA powf) against the host pow_row: the exhaustive maximum, rounded up.
+GAMMA_ULP = 1
+# Inverted, x * x^(1 - g): the multiply rounds a power already GAMMA_ULP out (measured 2 ulp).
+GAMMA_INVERT_ULP = 2
+
+
+def ulps(got, want) -> np.ndarray:
+    """Float32 ulp distance per lane on the monotone integer line (an infinity is one ulp past the
+    largest finite value; -0.0 and +0.0 are one apart, so a sign of zero is not hidden)."""
+    g, w = (np.asarray(_np(t), np.float32).view(np.int32).astype(np.int64) for t in (got, want))
+    g, w = (np.where(v < 0, -(v & 0x7FFFFFFF) - 1, v) for v in (g, w))
+    return np.abs(g - w)
+
+
+def assert_ulp(got, want, n: int, what: str = "") -> int:
+    """NaN positions and bytes exact, every other float32 lane within ``n`` ulp; returns the max."""
+    assert_nan_bytes(got, want, what)
+    fin = ~np.isnan(_np(want))
+    d = ulps(got, want)[fin]
+    top = int(d.max()) if d.size else 0
+    assert top <= n, f"{what}: {int((d > n).sum())} lanes beyond {n} ulp, max {top}"
+    return top
+
+
 def assert_nan_bytes(got, want, what: str = "") -> None:
     """For a comparison that tolerates rounding elsewhere: NaN positions and NaN bytes match."""
     g, w = _np(got), _np(want)
