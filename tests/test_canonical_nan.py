@@ -143,11 +143,12 @@ MOVES = {
 }  # fmt: skip
 # Entries a computing op only moves: physics masking re-lays the complex target out as Re/Im
 # channels; the operator-consistent augmentation rolls the sensitivity maps by byte gathers
-# (its golden case's output view, entry 2 of the second item).
+# (entry 2 of the second item, in every output of its golden case).
 MOVED_ENTRIES = {
     "physics_mask": {"/target"}, "physics_mask_vd_x": {"/target"},
     "physics_mask_sle": {"/target"},
-    "operator_consistent_augmentation": {"[0][0][1][1][1][2]", "[0][1][1][1][1][2]"},
+    "operator_consistent_augmentation": {f"[{i}][{j}][1][1][1][2]" for i in range(16) for j in range(4)}
+    | {f"[{i}][1][1][1][2]" for i in range(16)},
 }  # fmt: skip
 
 

@@ -102,8 +102,12 @@ pub(super) fn gamma(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> 
     dev.l.zero(flags, 8 * b * c)?;
     let parts = vox.div_ceil(super::BLOCK as usize).clamp(1, SIGN_PARTS) as u32;
     let mut s = [Arg::P(x), Arg::L(vox as u64), Arg::P(flags)];
-    dev.c
-        .run("in_gamma_sign", (parts, (b * c) as u32), super::BLOCK, &mut s)?;
+    dev.c.run(
+        "in_gamma_sign",
+        (parts, (b * c) as u32),
+        super::BLOCK,
+        &mut s,
+    )?;
     let n = dev.elems();
     let mut a = [
         Arg::P(x),

@@ -27,7 +27,7 @@ __device__ __noinline__ float in_pow_slow(float x, float g) {
     return powf(x, g);
 }
 
-__device__ __forceinline__ float in_pow(float x, double p) {
+__device__ __forceinline__ float in_pow(float x, double p, const PfTab* tab) {
     if (p == 2.0) return __fmul_rn(x, x);
     if (p == 3.0) return __fmul_rn(__fmul_rn(x, x), x);
     if (p == 0.5) return __fsqrt_rn(x);
@@ -40,7 +40,7 @@ __device__ __forceinline__ float in_pow(float x, double p) {
     float g = __double2float_rn(p);
     if (x > 0.0f && x < RT_INF_F) {
         bool fast;
-        float v = pow_fast(x, (double)g, &fast);
+        float v = pow_fast(x, (double)g, tab, &fast);
         if (fast) return v;
     }
     return in_pow_slow(x, g);
@@ -71,13 +71,15 @@ extern "C" __global__ void in_gamma(const float* x, float* out, const double* p,
     // grid (blocks over per, segments).
     u64 j = (u64)blockIdx.x * blockDim.x + threadIdx.x, s = blockIdx.y, i = s * per + j;
     (void)total;
+    __shared__ PfTab tab;
+    pf_load(&tab);
     if (j >= per) return;
     float v = x[i], o;
     if (flags[2 * s] && !flags[2 * s + 1]) {
         float sg = (float)((int)(0.0f < v) - (int)(v < 0.0f));
-        o = __fmul_rn(sg, in_pow(fabsf(v), p[s]));
+        o = __fmul_rn(sg, in_pow(fabsf(v), p[s], &tab));
     } else {
-        o = in_pow(v, p[s]);
+        o = in_pow(v, p[s], &tab);
     }
     out[i] = rt_canon(invert ? __fmul_rn(v, o) : o);
 }
