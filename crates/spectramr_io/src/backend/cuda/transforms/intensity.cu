@@ -28,40 +28,45 @@ __device__ __forceinline__ float in_pow(float x, double p) {
     return powf(x, __double2float_rn(p));
 }
 
-// Gamma's sign test per channel segment (zeroed by the caller): flags[2 s] when a lane is negative,
-// flags[2 s + 1] when one is NaN. The host tests reduce::min < 0, and a NaN is that minimum.
-extern "C" __global__ void in_gamma_sign(const float* x, u64 per, u32* flags) {
-    const float* s = x + (u64)blockIdx.y * per;
+// Gamma (transforms/intensity.rs gamma) per channel segment, p = gamma (1 - gamma inverted), in
+// one pass: x^p (x x^p inverted) on every lane, while flags[2 s] / flags[2 s + 1] (zeroed by the
+// caller) collect whether the segment holds a negative lane / a NaN. The host takes
+// sign(x) |x|^p when the segment's minimum is negative (a NaN is that minimum); that differs from
+// x^p only on lanes that are not positive, which in_gamma_fix rewrites.
+extern "C" __global__ void in_gamma(const float* x, float* out, const double* p, u32* flags,
+                                    u64 per, u64 total, u32 invert) {
+    // grid (blocks over per, segments): every block lies in one segment.
+    u64 j = (u64)blockIdx.x * blockDim.x + threadIdx.x, s = blockIdx.y, i = s * per + j;
+    (void)total;
     int neg = 0, nan = 0;
-    for (u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x; i < per;
-         i += (u64)gridDim.x * blockDim.x) {
-        float v = s[i];
-        neg |= v < 0.0f;
-        nan |= v != v;
+    if (j < per) {
+        float v = x[i], o = in_pow(v, p[s]);
+        neg = v < 0.0f;
+        nan = v != v;
+        out[i] = rt_canon(invert ? __fmul_rn(v, o) : o);
     }
     neg = __syncthreads_or(neg);
     nan = __syncthreads_or(nan);
-    if (threadIdx.x == 0 && neg) atomicOr(flags + 2 * blockIdx.y, 1u);
-    if (threadIdx.x == 0 && nan) atomicOr(flags + 2 * blockIdx.y + 1, 1u);
+    if (threadIdx.x == 0 && neg) atomicOr(flags + 2 * s, 1u);
+    if (threadIdx.x == 0 && nan) atomicOr(flags + 2 * s + 1, 1u);
 }
 
-// Gamma (transforms/intensity.rs gamma) per channel segment: p = gamma (1 - gamma inverted);
-// sign(x) |x|^p when the channel's minimum is negative (in_gamma_sign), else x^p; invert gives
-// x x^p.
-extern "C" __global__ void in_gamma(const float* x, float* out, const double* p, const u32* flags,
-                                    u64 per, u64 total, u32 invert) {
-    // grid (blocks over per, segments).
-    u64 j = (u64)blockIdx.x * blockDim.x + threadIdx.x, s = blockIdx.y, i = s * per + j;
-    (void)total;
-    if (j >= per) return;
-    float v = x[i], o;
-    if (flags[2 * s] && !flags[2 * s + 1]) {
+// The signed segments' lanes that are not positive: sign(x) |x|^p (times x inverted). A segment
+// that is not signed returns at once. grid (parts, segments), grid-strided over per.
+extern "C" __global__ void in_gamma_fix(const float* x, float* out, const double* p,
+                                        const u32* flags, u64 per, u32 invert) {
+    u64 s = blockIdx.y;
+    if (!flags[2 * s] || flags[2 * s + 1]) return;
+    const float* xs = x + s * per;
+    float* os = out + s * per;
+    for (u64 j = (u64)blockIdx.x * blockDim.x + threadIdx.x; j < per;
+         j += (u64)gridDim.x * blockDim.x) {
+        float v = xs[j];
+        if (v > 0.0f) continue;
         float sg = (float)((int)(0.0f < v) - (int)(v < 0.0f));
-        o = __fmul_rn(sg, in_pow(fabsf(v), p[s]));
-    } else {
-        o = in_pow(v, p[s]);
+        float o = __fmul_rn(sg, in_pow(fabsf(v), p[s]));
+        os[j] = rt_canon(invert ? __fmul_rn(v, o) : o);
     }
-    out[i] = rt_canon(invert ? __fmul_rn(v, o) : o);
 }
 
 // RandomBrightness x f, RandomContrast (x - m) f + m, m the item mean (float32, from sum).
