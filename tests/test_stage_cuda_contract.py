@@ -42,7 +42,7 @@ def _shell(name, options):
     return Shell()
 
 
-DATASET_LEVEL = {"CentredFit", "FixedScale", "_ResampleToReferenceTransform"}
+DATASET_LEVEL = {"CentredFit", "DoubleAngleB1", "FixedScale", "_ResampleToReferenceTransform"}
 
 
 def _x(shape, dtype=torch.float32, seed=0):

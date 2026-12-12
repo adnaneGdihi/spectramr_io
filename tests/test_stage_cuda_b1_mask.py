@@ -35,7 +35,7 @@ def _shell(name, options):
 def _recon(dtype, chans, seed=0):
     g = torch.Generator().manual_seed(seed)
     x = torch.randn((B, chans, 7, 6, 3), generator=g, dtype=torch.float64).to(dtype)
-    x[:, 0].view(-1)[:9] = torch.tensor([float("nan"), float("inf"), -float("inf"), -0.0, 0.0,
+    x[0, 0].view(-1)[:9] = torch.tensor([float("nan"), float("inf"), -float("inf"), -0.0, 0.0,
                                          1e-45, -1e-40, 2.0, -5e-9], dtype=dtype)  # fmt: skip
     seed_specials(x)
     return x
@@ -51,11 +51,11 @@ def _b1_opts(flip):
 @pytest.mark.parametrize("flip", [60.0, 7.5])
 def test_double_angle_b1_is_bitwise_the_host(dtype, stride, flip) -> None:
     opts, x = _b1_opts(flip), _recon(dtype, 2 * stride + 1)
-    stage = _shell("DoubleAngleB1", opts)
+    shell = _shell("DoubleAngleB1", opts)
     host = []
     for k in range(B):
         s = T.Subject(input=T.ScalarImage(tensor=x[k].clone()), **{LAYOUT: [2, stride]})
-        out = stage(s)
+        out = nat.plane_stage_apply(shell, s, overrides=dict(opts))  # a built stage
         assert LAYOUT not in out
         host.append(out["b1_map"].data)
     host = torch.stack(host)
@@ -73,7 +73,7 @@ def test_double_angle_b1_raises_the_hosts_errors() -> None:
         gpu_stage.stage("DoubleAngleB1", {"input": x}, _b1_opts(60.0), meta=[{LAYOUT: [1, 1]}] * B)
     with pytest.raises(ValueError, match="holds no 2 flip channels at stride 3"):
         gpu_stage.stage("DoubleAngleB1", {"input": x}, _b1_opts(60.0), meta=[{LAYOUT: [2, 3]}] * B)
-    with pytest.raises(ValueError, match="stamps 'bart_flip_layout' but no flip_deg"):
+    with pytest.raises(ValueError, match='stamps "bart_flip_layout" but no flip_deg'):
         gpu_stage.stage("DoubleAngleB1", {"input": x}, _b1_opts(None), meta=[{LAYOUT: [2, 1]}] * B)
     none = gpu_stage.stage("DoubleAngleB1", {"input": x}, _b1_opts(None), meta=[{}] * B)
     assert "b1_map" not in none
