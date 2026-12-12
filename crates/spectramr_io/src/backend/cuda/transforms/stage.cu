@@ -8,7 +8,7 @@
 // (a, b) draws [0, n) and [n, 2n) of the item's float64 normal stream, rounded to float32.
 __device__ __forceinline__ float rician(float x, double a, double b, float s) {
     float u = __fadd_rn(x, __fmul_rn((float)a, s)), v = __fmul_rn((float)b, s);
-    return __fsqrt_rn(__fadd_rn(__fmul_rn(u, u), __fmul_rn(v, v)));
+    return sqrt_sum_sq(u, v);
 }
 
 // One thread per voxel pair (2t, 2t + 1) of an item of n voxels: the real parts share block t.
@@ -98,13 +98,13 @@ extern "C" __global__ void tf_real(const float2* z, const float* x, float* out, 
     out[i] = tab[stride * (i / per) + at] != 0.0f ? x[i] : __fmul_rn(z[i].x, s);
 }
 
-// max |y| per channel (hypotf; NaN wins, as the host's fold): partials over grid (RBLK, B C).
+// max |y| per channel (hypot_cr, the host's exact::hypotf; NaN wins, as the host's fold): partials over grid (RBLK, B C).
 extern "C" __global__ void tf_peak(const float2* y, float* part, u64 per) {
     __shared__ float acc[256];
     const float2* p = y + (u64)blockIdx.y * per;
     float m = -3.402823466e+38f;
     for (u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x; i < per; i += (u64)RBLK * blockDim.x) {
-        float v = hypotf(p[i].x, p[i].y);
+        float v = hypot_cr(p[i].x, p[i].y);
         if (v > m || isnan(v)) m = v;
     }
     acc[threadIdx.x] = m;

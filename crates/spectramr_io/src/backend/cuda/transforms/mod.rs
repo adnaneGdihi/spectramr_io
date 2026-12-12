@@ -24,11 +24,13 @@ mod ops;
 mod pad;
 mod reduce;
 mod resample;
+pub(crate) use resample::{bs_prefilter, pass as rs_pass};
 mod rescale;
 mod temporal;
 
 use crate::backend::cuda::runtime::plan;
 use crate::backend::cuda::runtime::rt::{Arg, Launch, Module};
+use crate::backend::cuda::status;
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
 
@@ -37,9 +39,11 @@ pub(crate) static MODULE: Module = Module {
     source: concat!(
         include_str!("../runtime/rng.cu"),
         include_str!("../runtime/select.cu"),
+        include_str!("../runtime/hypot.cu"),
+        include_str!("../runtime/powpos.cu"),
+        include_str!("../runtime/cplx.cuh"),
         include_str!("stage.cu"),
         include_str!("blur.cu"),
-        include_str!("elastic.cu"),
         include_str!("lesion.cu")
     ),
     kernels: &[
@@ -52,9 +56,6 @@ pub(crate) static MODULE: Module = Module {
         "tf_spike",
         "tf_normal64",
         "tf_blur",
-        "tf_elastic",
-        "tf_min_part",
-        "tf_min_fold",
         "q_init_count",
         "q_hist",
         "q_pick",
@@ -68,7 +69,7 @@ pub(crate) static MODULE: Module = Module {
 };
 
 pub(super) const RBLK: usize = 256;
-pub(super) const BLOCK: u32 = 256;
+pub(super) use crate::backend::cuda::runtime::common::BLOCK;
 
 /// One call: the stage, the batch shape, each item's options and the items' stream keys.
 pub struct Call<'a> {
@@ -192,28 +193,23 @@ pub fn workspace(call: &Call, ordinal: i32) -> Result<Layout> {
 
 /// Run `call` on the device batch `x` into `out` on `ordinal`'s `stream`.
 pub fn apply(call: &Call, stream: (i32, u64), x: u64, out: u64, ws: (u64, usize)) -> Result<()> {
-    apply_status(call, stream, (x, out), ws, 0)
+    apply_status(call, stream, (x, out), ws, (0, (0, 0, 0)))
 }
 
 /// [`apply`] with an `int32 (B,)` status vector for a stage that checks its data (0: none; such
-/// a stage then refuses).
+/// a stage then refuses), folded into the device record `record` (null: the caller folds).
 pub fn apply_status(
     call: &Call,
     (ordinal, stream): (i32, u64),
     (x, out): (u64, u64),
     ws: (u64, usize),
-    status: u64,
+    (status, record): (u64, status::Record),
 ) -> Result<()> {
     check(call)?;
     let (needs, run) = lookup(call.name)?;
     let l = Launch::new(&MODULE, ordinal, stream)?;
     let lay = layout(&l, ordinal, call, needs, ops::table_bytes(call)?)?;
-    if ws.1 < lay.bytes {
-        return Err(Error::Value(format!(
-            "workspace of {} bytes, the call needs {}",
-            ws.1, lay.bytes
-        )));
-    }
+    common::buffers(&l, call, (x, out), (ws, lay.bytes), status)?;
     let c = Launch::new(&lanec::MODULE, ordinal, stream)?;
     let dev = Dev {
         c,
@@ -224,7 +220,14 @@ pub fn apply_status(
         lay,
         status,
     };
-    run(&dev, call, (x, out))
+    run(&dev, call, (x, out))?;
+    let b = call.shape[0];
+    status::fold(
+        (ordinal, stream),
+        (status, status::aux_of(status, b)),
+        b,
+        record,
+    )
 }
 
 /// The workspace bytes of a call whose op needs no spectrum (no device query).

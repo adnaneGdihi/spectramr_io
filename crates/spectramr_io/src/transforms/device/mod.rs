@@ -38,8 +38,11 @@ pub mod rep;
 pub mod rep_nex;
 pub mod rep_shift;
 pub mod rep_window;
+pub mod resample;
 pub mod resample_ref;
+pub mod resize;
 pub mod smart;
+pub mod space;
 pub mod truncation;
 pub mod znorm;
 

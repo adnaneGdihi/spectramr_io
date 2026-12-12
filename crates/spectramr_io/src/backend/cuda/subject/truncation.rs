@@ -2,6 +2,7 @@
 //! other through one workspace: the lifted planes, their window, and the cuFFT work area.
 
 use super::{Buffers, Dev, SizeCtx, aligned};
+use crate::backend::cuda::runtime::common::u as sz;
 use crate::backend::cuda::runtime::plan::{self, Precision};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
@@ -57,7 +58,6 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         let [_, _, h, w, d] = [t.shape[0], t.shape[1], t.shape[2], t.shape[3], t.shape[4]];
         let planes = t.shape[0] * t.shape[1];
         let (x, out) = (bufs.inputs[j], bufs.outputs[j]);
-        let sz = |n: usize| Arg::U(n as u32);
         if mode == 0.0 {
             let mut a = [
                 Arg::P(x),
@@ -128,7 +128,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         let mut a = [
             Arg::P(bufs.inputs[at]),
             Arg::P(bufs.outputs[at]),
-            Arg::U(b as u32),
+            sz(b),
             Arg::D(fh),
             Arg::D(fw),
         ];
@@ -137,7 +137,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
     }
     let mut a = [
         Arg::P(bufs.outputs[at]),
-        Arg::U(b as u32),
+        sz(b),
         Arg::L(h0 as u64),
         Arg::L(w0 as u64),
     ];
@@ -154,9 +154,9 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         let (sh, sw) = ((h0 / kh as f64) as f32, (w0 / kw as f64) as f32);
         let mut a = [
             Arg::P(bufs.inputs[at]),
-            Arg::U(n as u32),
+            sz(n),
             Arg::P(bufs.outputs[at + 1]),
-            Arg::U(b as u32),
+            sz(b),
             Arg::F(sh),
             Arg::F(sw),
         ];

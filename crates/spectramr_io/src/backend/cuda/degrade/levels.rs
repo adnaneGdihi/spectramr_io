@@ -6,6 +6,7 @@
 //! Workspace: [`Levels::bytes`].
 
 use crate::backend::cuda::degrade::{BLOCK, Dev};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::Result;
 use crate::kernels::select::quantile::{QUANTILE_MAX_ELEMS, torch_ranks_f32};
@@ -51,7 +52,7 @@ pub(super) fn signal_levels(dev: &Dev, lv: &Levels, z: u64, keys: u64, scale: f3
     let mut a = [
         Arg::P(z),
         Arg::L(n as u64),
-        Arg::U((h * w) as u32),
+        u(h * w),
         Arg::P(keys),
         Arg::P(at(lv.bad)),
     ];
@@ -59,16 +60,16 @@ pub(super) fn signal_levels(dev: &Dev, lv: &Levels, z: u64, keys: u64, scale: f3
     let mut a = [
         Arg::P(at(lv.state)),
         Arg::P(at(lv.hist)),
-        Arg::U(b as u32),
-        Arg::U(lo as u32),
-        Arg::U(hi as u32),
+        u(b),
+        u(lo),
+        u(hi),
     ];
     dev.run("q_init", 512 * b, &mut a)?;
     let blocks = (per.div_ceil(BLOCK as usize * 8).clamp(1, 120)) as u32;
     for shift in [24u32, 16, 8, 0] {
         let mut a = [
             Arg::P(keys),
-            Arg::U(per as u32),
+            u(per),
             Arg::U(shift),
             Arg::P(at(lv.state)),
             Arg::P(at(lv.hist)),
@@ -77,14 +78,14 @@ pub(super) fn signal_levels(dev: &Dev, lv: &Levels, z: u64, keys: u64, scale: f3
         let mut a = [
             Arg::P(at(lv.hist)),
             Arg::P(at(lv.state)),
-            Arg::U(b as u32),
+            u(b),
             Arg::U(shift),
         ];
         dev.run("q_pick", 2 * b, &mut a)?;
     }
     let mut a = [
         Arg::P(at(lv.state)),
-        Arg::U(b as u32),
+        u(b),
         Arg::F(wt),
         Arg::F(scale),
         Arg::P(at(lv.lam)),

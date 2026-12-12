@@ -1,6 +1,7 @@
 //! The body of `KeptMeasurementCheck` (`transforms::device::kept`): one status per item.
 
 use super::{Buffers, Dev, SizeCtx, aligned};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
 use crate::core::error::Result;
@@ -27,7 +28,7 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         _ => "none",
     };
     if tag == "none" {
-        let mut a = [Arg::P(bufs.status), Arg::U(b as u32)];
+        let mut a = [Arg::P(bufs.status), u(b)];
         return dev.run("km_pass", b, &mut a);
     }
     let acs = dev.at(0);
@@ -36,10 +37,10 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
     let d: usize = m.shape[4..].iter().product();
     let mut a = [
         Arg::P(bufs.inputs[0]),
-        Arg::U(c as u32),
-        Arg::U(h as u32),
-        Arg::U(w as u32),
-        Arg::U(d as u32),
+        u(c),
+        u(h),
+        u(w),
+        u(d),
         Arg::P(acs),
         Arg::P(bufs.status),
         Arg::P(bufs.aux(b)),

@@ -27,8 +27,8 @@ extern "C" __global__ void hb_mag_c16(const double2* x, double* m, unsigned long
 // a midpoint); a float64 image's normal argument takes runtime/rng.cu's fdlibm log (< 1 ulp);
 // anything else, and a float64 exp, CUDA's within-an-ulp log/exp.
 __device__ __forceinline__ double hb_ln(double a, int f32) {
-    if (f32 && a > 0.0 && a < INFINITY) return pp_ln_f32((float)a);
-    if (!f32 && a >= 2.2250738585072014e-308 && a < INFINITY) return fd_log(a);
+    if (f32 && a > 0.0 && a < __int_as_float(0x7f800000)) return pp_ln_f32((float)a);
+    if (!f32 && a >= 2.2250738585072014e-308 && a < __int_as_float(0x7f800000)) return fd_log(a);
     return log(a);
 }
 __device__ __forceinline__ double hb_exp(double y, int f32) {
@@ -91,7 +91,7 @@ extern "C" __global__ void hb_dec_out(const double* l, const double* g, void* bi
 extern "C" __global__ void hb_peak(const double* m, double* peak, unsigned long long per) {
     __shared__ double sv[256];
     const double* a = m + (unsigned long long)blockIdx.x * per;
-    double v = -INFINITY;
+    double v = -__int_as_float(0x7f800000);
     for (unsigned long long q = threadIdx.x; q < per; q += blockDim.x) {
         double x = a[q];
         if (v != v) break;

@@ -12,7 +12,6 @@ use super::elastic::split_affine;
 use super::{Call, Dev};
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::error::{Error, Result};
-use crate::kernels::interp::prefilter::pole;
 use crate::kernels::interp::{Interp, interp_of};
 use crate::sample::itk_grid::grid_of;
 use crate::transforms::stage::warp::{Affine, PadValue};
@@ -90,38 +89,6 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
         + mean)
 }
 
-/// The prefiltered float64 coefficients of every channel (`prefilter::coefficients`).
-fn prefilter(dev: &Dev, x: u64, coef: u64, shape: [usize; 5]) -> Result<()> {
-    let n: usize = shape.iter().product();
-    dev.runc(
-        "bs_lift",
-        n,
-        &mut [Arg::P(x), Arg::P(coef), Arg::L(n as u64)],
-    )?;
-    let z = pole();
-    let horizon = (1e-10f64.ln() / z.abs().ln()).ceil() as usize;
-    let size = [shape[2], shape[3], shape[4]];
-    for axis in 0..3 {
-        let len = size[axis];
-        if len == 1 {
-            continue;
-        }
-        let inner: usize = size[axis + 1..].iter().product();
-        let lines = n / len;
-        let mut a = [
-            Arg::P(coef),
-            Arg::L(lines as u64),
-            u(len),
-            Arg::L(inner as u64),
-            Arg::D(z),
-            u(horizon.min(u32::MAX as usize)),
-            Arg::D(z.powf((len - 1) as f64)),
-        ];
-        dev.runc("bs_line", lines, &mut a)?;
-    }
-    Ok(())
-}
-
 pub(super) fn affine(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()> {
     let (g, mode, kind, num) = plan(call)?;
     let [b, c, nx, ny, nz] = call.shape;
@@ -153,7 +120,7 @@ pub(super) fn affine(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()>
     };
     let coef = if mode == 2 {
         let coef = sc.take(8 * dev.elems())?;
-        prefilter(dev, x, coef, call.shape)?;
+        super::resample::bs_prefilter((&dev.c, "bs_lift"), x, coef, call.shape)?;
         coef
     } else {
         0

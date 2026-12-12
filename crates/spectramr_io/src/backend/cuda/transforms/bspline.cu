@@ -7,6 +7,18 @@ extern "C" __global__ void bs_lift(const float* x, double* c, u64 total) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (i < total) c[i] = (double)x[i];
 }
+// The host's Pixel::to_f64 of every other resampled dtype (Resample's B-spline prefilter).
+#define BS_LIFT(NAME, T)                                                                         \
+    extern "C" __global__ void NAME(const T* x, double* c, u64 total) {                          \
+        u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;                                      \
+        if (i < total) c[i] = (double)x[i];                                                      \
+    }
+BS_LIFT(bs_lift_f8, double)
+BS_LIFT(bs_lift_i1, signed char)
+BS_LIFT(bs_lift_u1, unsigned char)
+BS_LIFT(bs_lift_i2, short)
+BS_LIFT(bs_lift_i4, int)
+BS_LIFT(bs_lift_i8, long long)
 extern "C" __global__ void bs_line(double* c, u64 lines, u32 n, u64 inner, double z,
                                    u32 horizon, double z2n0) {
     u64 l = (u64)blockIdx.x * blockDim.x + threadIdx.x;

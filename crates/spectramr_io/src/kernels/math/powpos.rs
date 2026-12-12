@@ -9,6 +9,7 @@
 //! is the correctly rounded one except within about 1e-15 of a float32 midpoint: against glibc's
 //! `powf` (< 1 ulp) results differ by at most 1 ulp, rarely.
 
+use multiversion::multiversion;
 use std::f64::consts::LN_2;
 
 const LN2_HI: f64 = f64::from_bits(0x3fe6_2e42_fee0_0000);
@@ -76,4 +77,28 @@ pub fn exp_f64(y: f64) -> f64 {
 #[inline(always)]
 pub fn pow_pos(m: f32, g: f64) -> f32 {
     exp_f64(g * ln_f32(m)) as f32
+}
+
+/// `x^g` per element as torch's float32 `pow(x, g)` for an exponent without a fast path:
+/// [`pow_pos`] where `x` is positive and finite and `|g ln x| < 700`, `powf` elsewhere (zero,
+/// infinities, NaN, negatives). Every lane runs the branch-free polynomial so the loop vectorises;
+/// the rare lanes outside its domain are redone afterwards.
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+pub fn pow_row(src: &[f32], g: f32, dst: &mut [f32]) {
+    let gd = f64::from(g);
+    let mut hard = false;
+    for (o, &x) in dst.iter_mut().zip(src) {
+        let ok = x > 0.0 && x < f32::INFINITY;
+        let y = gd * ln_f32(if ok { x } else { 1.0 });
+        let fits = ok & (y.abs() < 700.0);
+        hard |= !fits;
+        *o = exp_f64(if fits { y } else { 0.0 }) as f32;
+    }
+    if hard {
+        for (o, &x) in dst.iter_mut().zip(src) {
+            if !(x > 0.0 && x < f32::INFINITY && (gd * ln_f32(x)).abs() < 700.0) {
+                *o = x.powf(g);
+            }
+        }
+    }
 }

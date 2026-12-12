@@ -338,7 +338,8 @@ fn phase_residual_is_the_same_at_one_and_four_threads() {
         "{:?}",
         String::from_utf8_lossy(&one[0].1)
     );
-    assert!(one.iter().any(|(k, _)| k == "phase_residual"));
+    // Two keys: the output is named per key.
+    assert!(one.iter().any(|(k, _)| k == "phase_residual_input"));
     assert!(one == run(&stage, real_subject(), 4));
 }
 

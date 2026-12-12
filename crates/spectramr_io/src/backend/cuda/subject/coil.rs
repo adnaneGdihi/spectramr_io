@@ -1,12 +1,13 @@
 //! The body of `CoilSubset` / `CoilDropout` (`transforms::device::coil_keep`).
 
 use super::{Buffers, Dev, SizeCtx, aligned};
+use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::rt::Arg;
 use crate::core::dtype::DType;
 use crate::core::error::{Error, Result};
 use crate::transforms::device::{Call, Plan, batch, input};
 
-const BLOCK: u32 = 256;
+use crate::backend::cuda::runtime::common::BLOCK;
 
 pub(super) fn bytes(p: &Plan, _: &Call, _: &SizeCtx) -> Result<usize> {
     Ok(aligned(p.tables.len()))
@@ -20,10 +21,6 @@ fn tag(d: DType) -> Result<&'static str> {
         DType::C128 => "c16",
         d => return Err(Error::Type(format!("coil data of {d:?}"))),
     })
-}
-
-fn u(v: usize) -> Arg {
-    Arg::U(v as u32)
 }
 
 pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {

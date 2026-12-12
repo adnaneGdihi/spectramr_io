@@ -21,12 +21,12 @@ __device__ void mk_peak(const X* x, R* peak, unsigned long long per) {
         if (v != v) nan = true;
         else if (v > m) m = v;
     }
-    sv[threadIdx.x] = nan ? (R)NAN : m;
+    sv[threadIdx.x] = nan ? (R)__int_as_float(0x7fc00000) : m;
     __syncthreads();
     for (unsigned s = blockDim.x / 2; s > 0; s >>= 1) {
         if (threadIdx.x < s) {
             R p = sv[threadIdx.x], q = sv[threadIdx.x + s];
-            sv[threadIdx.x] = (p != p || q != q) ? (R)NAN : (q > p ? q : p);
+            sv[threadIdx.x] = (p != p || q != q) ? (R)__int_as_float(0x7fc00000) : (q > p ? q : p);
         }
         __syncthreads();
     }
@@ -54,7 +54,7 @@ extern "C" __global__ void mk_plane(const float* u, float* plane, unsigned marke
     unsigned b = (unsigned)(e / hw);
     unsigned long long q = e % hw;
     const float* c = u + 2ull * markers * b;
-    float p = -INFINITY;
+    float p = -__int_as_float(0x7f800000);
     for (unsigned m = 0; m < markers; ++m) {
         float cy = __fmul_rn(c[2 * m], (float)h), cx = __fmul_rn(c[2 * m + 1], (float)w);
         float dy = __fsub_rn((float)(q / w), cy), dx = __fsub_rn((float)(q % w), cx);

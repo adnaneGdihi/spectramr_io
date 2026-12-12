@@ -15,9 +15,7 @@ use crate::degrade::{Applied, Ctx};
 
 type Opts<'a> = &'a [(String, Meta)];
 
-pub(super) fn u(v: usize) -> Arg {
-    Arg::U(v as u32)
-}
+pub(super) use crate::backend::cuda::runtime::common::u;
 
 /// D44 `correlated_coil_noise` as `x + ifft2c(sigma L w)`: the per-sample RMS of `x` (the k-space
 /// RMS, `ifft2c` being unitary; fixed-order float64 partials), the coil-mixed white field drawn on

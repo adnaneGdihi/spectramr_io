@@ -14,6 +14,8 @@ mod collate_image;
 mod collate_leaf;
 mod collate_sequence;
 #[cfg(feature = "cuda")]
+mod cuda_arg;
+#[cfg(feature = "cuda")]
 mod cuda_work;
 mod datasets;
 mod datasets_item;

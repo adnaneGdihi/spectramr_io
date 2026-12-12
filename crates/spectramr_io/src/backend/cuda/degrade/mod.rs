@@ -36,10 +36,11 @@ pub(crate) static MODULE: Module = Module {
     source: concat!(
         include_str!("../runtime/rng.cu"),
         include_str!("../runtime/select.cu"),
+        include_str!("../runtime/hypot.cu"),
+        include_str!("../runtime/cplx.cuh"),
         include_str!("../runtime/grid_tap.cu"),
         include_str!("kernels.cu"),
         include_str!("offres.cu"),
-        include_str!("../runtime/hypot.cu"),
         include_str!("cs.cu")
     ),
     kernels: &[
@@ -86,7 +87,7 @@ pub struct WsCtx<'a> {
 
 /// Partial sums per sample of `st_sumsq` (its `RBLK`).
 pub(super) const RBLK: usize = 256;
-pub(super) const BLOCK: u32 = 256;
+pub(super) use crate::backend::cuda::runtime::common::BLOCK;
 
 /// Where a device op left its answer.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -233,6 +234,10 @@ pub fn apply(
     let draws = Draws::default();
     let (_, ctx) = context(call, opts, &draws, inputs)?;
     let l = Launch::new(&MODULE, ordinal, stream)?;
+    let n = call.shape.iter().product::<usize>() * if real { 4 } else { 8 };
+    l.check_extent(buffers.x, n, "x")?;
+    l.check_extent(buffers.out, n, "out")?;
+    l.check_extent(buffers.workspace.0, buffers.workspace.1, "workspace")?;
     let shapes = InputShapes::from(inputs);
     let ws = WsCtx {
         ordinal,

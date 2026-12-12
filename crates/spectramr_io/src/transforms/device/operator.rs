@@ -28,7 +28,7 @@ use super::{Call, Output, Plan, batch, build, input, meta};
 
 pub const HEAD: usize = 15;
 
-fn keys_of(call: &Call, b: usize) -> Vec<&str> {
+fn keys_of<'a>(call: &'a Call<'_>, b: usize) -> Vec<&'a str> {
     let mut k: Vec<&str> = call.meta[b].iter().map(|(n, _)| n.as_str()).collect();
     k.extend(
         call.inputs

@@ -11,6 +11,8 @@
 mod acquired;
 mod alias;
 mod b0;
+mod check;
+pub use check::Extents;
 mod checks;
 mod coil;
 mod copy;
@@ -21,15 +23,20 @@ mod graph;
 mod homomorphic;
 mod joint;
 mod kept;
+mod launch;
 mod layout;
 mod marker;
 mod meta_task;
 mod noise_gate;
 mod operator;
+#[cfg(feature = "parity")]
+mod piece;
 mod rep;
 mod rep_estimate;
 mod rep_nex;
 mod rep_shift;
+#[cfg_attr(not(feature = "parity"), allow(dead_code))]
+mod resample;
 mod resample_ref;
 mod scale;
 mod smart;
@@ -46,6 +53,8 @@ pub(crate) static MODULE: Module = Module {
     name: "subject.cu",
     source: concat!(
         include_str!("../runtime/rng.cu"),
+        include_str!("../runtime/cplx.cuh"),
+        include_str!("../runtime/half.cuh"),
         include_str!("acquired.cu"),
         include_str!("rep.cu"),
         include_str!("crop_pad.cu"),
@@ -95,6 +104,7 @@ pub(crate) static MODULE: Module = Module {
         "cp_gather_x8",
         "cp_gather_x16",
         "fs_scale",
+        "hf_d2h",
         "ck_mask_f4",
         "ck_mask_f8",
         "ck_mask_c8",
@@ -333,7 +343,7 @@ pub(crate) static MODULE: Module = Module {
     ],
 };
 
-const BLOCK: u32 = 256;
+use crate::backend::cuda::runtime::common::BLOCK;
 
 /// The caller's device buffers, in the plan's `reads` / `outputs` order.
 pub struct Buffers<'a> {
@@ -346,17 +356,15 @@ pub struct Buffers<'a> {
     /// The device status record `int32 [5]` with this call's `(op, call)` ids, or 0: one kernel
     /// folds `status` into it after the stage.
     pub record: status::Record,
+    /// The binding's tensors' extents; `None` for a stage's internal sub-buffers.
+    pub extents: Option<Extents<'a>>,
 }
 
 impl Buffers<'_> {
     /// `float64 (B, 2)` aux slots beside the `b` status codes (from byte `8 ceil(b / 2)`, the
     /// caller's one allocation), read on the host only when a code is nonzero; 0 without a status.
     pub fn aux(&self, b: usize) -> u64 {
-        if self.status == 0 {
-            0
-        } else {
-            self.status + (4 * b).div_ceil(8) as u64 * 8
-        }
+        status::aux_of(self.status, b)
     }
 }
 
@@ -456,7 +464,7 @@ fn checked_run(dev: &Dev, _: &Plan, call: &Call, bufs: &Buffers) -> Result<()> {
         (dev.ordinal, dev.l.stream()),
         (bufs.inputs[0], bufs.outputs[0]),
         bufs.workspace,
-        bufs.status,
+        (bufs.status, (0, 0, 0)), // `launch` folds this call's status
     )
 }
 
@@ -485,59 +493,16 @@ pub fn plan(call: &Call, ordinal: i32) -> Result<(Plan, usize)> {
     Ok((p, single::workspace(&c.call(), ordinal)?.bytes))
 }
 
-/// Run `call` on `ordinal`'s `stream` into the caller's buffers.
-pub fn apply(call: &Call, (ordinal, stream): (i32, u64), bufs: &Buffers) -> Result<()> {
-    let (p, need) = plan(call, ordinal)?;
-    if bufs.workspace.1 < need {
-        return Err(Error::Value(format!(
-            "workspace of {} bytes, the call needs {need}",
-            bufs.workspace.1
-        )));
-    }
-    if bufs.inputs.len() != p.reads.len() || bufs.outputs.len() != p.outputs.len() {
-        return Err(Error::Value(format!(
-            "{}: {} inputs and {} outputs for a plan of {} and {}",
-            call.name,
-            bufs.inputs.len(),
-            bufs.outputs.len(),
-            p.reads.len(),
-            p.outputs.len()
-        )));
-    }
-    if p.status && bufs.status == 0 {
-        return Err(Error::Value(format!(
-            "{} writes a status vector",
-            call.name
-        )));
-    }
-    // A SUBJECT row has an OPS body; anything else is the degenerate single-output case.
-    if let Ok((_, _, run)) = lookup(call.name) {
-        let dev = Dev {
-            l: Launch::new(&MODULE, ordinal, stream)?,
-            ws: bufs.workspace.0,
-            ordinal,
-        };
-        run(&dev, &p, call, bufs)?;
-    } else {
-        let c = single_call(call)?;
-        single::apply(
-            &c.call(),
-            (ordinal, stream),
-            bufs.inputs[0],
-            bufs.outputs[0],
-            bufs.workspace,
-        )?;
-    }
-    fold(&p, call, (ordinal, stream), bufs)
-}
+#[cfg(feature = "parity")]
+pub use piece::{apply_piece, plan_piece};
+#[cfg(feature = "parity")]
+pub use scale::half_d2h;
 
-/// Fold the call's status into the device record (`backend::cuda::status`).
-fn fold(p: &Plan, call: &Call, at: (i32, u64), bufs: &Buffers) -> Result<()> {
-    if !p.status {
-        return Ok(());
-    }
-    let n = call.items.len();
-    status::fold(at, (bufs.status, bufs.aux(n)), n, bufs.record)
+/// Run `call` on `ordinal`'s `stream` into the caller's buffers.
+pub fn apply(call: &Call, at: (i32, u64), bufs: &Buffers) -> Result<()> {
+    let (p, need) = plan(call, at.0)?;
+    let body = lookup(call.name).ok().map(|o| o.2);
+    launch::launch(call, at, bufs, (&p, need), body)
 }
 
 fn lookup(name: &str) -> Result<(&'static str, Bytes, Run)> {
@@ -617,11 +582,4 @@ impl Dev {
     }
 }
 
-/// `bytes` rounded up to the 256-byte alignment of a workspace region.
-pub(super) fn aligned(bytes: usize) -> usize {
-    bytes.div_ceil(256) * 256
-}
-
-pub(super) fn u(v: usize) -> Arg {
-    Arg::U(v as u32)
-}
+pub(super) use crate::backend::cuda::runtime::common::{aligned, u};
