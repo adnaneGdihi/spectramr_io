@@ -58,6 +58,8 @@ def assert_bitwise(got, want, what: str = "") -> None:
 
 # Device Gamma (CUDA powf) against the host pow_row: the exhaustive maximum, rounded up.
 GAMMA_ULP = 1
+# Inverted, x * x^(1 - g): the multiply rounds a power already GAMMA_ULP out (measured 2 ulp).
+GAMMA_INVERT_ULP = 2
 
 
 def ulps(got, want) -> np.ndarray:
