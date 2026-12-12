@@ -157,3 +157,28 @@ def test_affines_are_scaled_bitwise_and_label_maps_raise() -> None:
              for k, v in nat.plane_collate(seg).items()}  # fmt: skip
     with pytest.raises(ValueError, match="'seg' is a label map in the image domain"):
         gpu_stage.stage("KSpaceTruncation", batch, opts, image="seg")
+
+
+@GPU
+def test_the_spectrum_pack_stays_inside_its_workspace(monkeypatch) -> None:
+    """d > 1 with P*D*H*W short of a whole block: the pack's tail threads must not write past the
+    spectrum. A 1x1 window leaves almost nothing after it, so an overrun reaches guard bytes."""
+    guard, made, real_empty = 4096, [], torch.empty
+
+    def empty(*size, dtype=None, device=None, **kw):
+        if dtype is torch.uint8 and device is not None and torch.device(device).type == "cuda":
+            n = int(size[0])
+            big = torch.full((n + guard,), 0xA5, dtype=torch.uint8, device=device)
+            made.append((big, n))
+            return big[:n]
+        return real_empty(*size, dtype=dtype, device=device, **kw)
+
+    x = _x((2, 8, 6, 3), torch.float32).cuda()  # 3 x 2 x 3 = 18 planes of 48: 864 threads
+    monkeypatch.setattr(torch, "empty", empty)
+    gpu_stage.stage("KSpaceTruncation", {"image": x}, {"size": [1, 1], "kspace_dataset": True},
+                    image="image")  # fmt: skip
+    monkeypatch.setattr(torch, "empty", real_empty)
+    torch.cuda.synchronize()
+    assert made, "the stage allocated no workspace"
+    for big, n in made:
+        assert bool((big[n:] == 0xA5).all()), "a kernel wrote past the workspace"
