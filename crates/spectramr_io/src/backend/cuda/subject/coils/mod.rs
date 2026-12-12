@@ -63,6 +63,7 @@ macro_rules! coils_module {
                 "cc_mix_f8",
                 "cb_gather",
                 "cb_combine",
+                "cb_sense_floor",
                 "cb_rss_image",
                 "cb_scatter",
                 "ec_leaf",

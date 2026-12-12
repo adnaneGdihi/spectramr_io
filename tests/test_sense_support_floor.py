@@ -78,11 +78,11 @@ def test_device_sense_floor_matches_the_host_and_stays_bounded():
     inside = planes[0][2]
     # (B, C, H, W, D) k-space of the coil images; the maps in the same layout.
     img = np.stack([np.moveaxis(p[0], 1, -1) for p in planes])
-    maps = np.stack([np.moveaxis(p[1], 1, -1) for p in planes])
+    maps = np.ascontiguousarray(np.stack([np.moveaxis(p[1], 1, -1) for p in planes]))
     k = np.fft.fftshift(
         np.fft.fft2(np.fft.ifftshift(img, (2, 3)), norm="ortho", axes=(2, 3)), (2, 3)
     )
-    entries = {"input": torch.from_numpy(k.astype(np.complex64)),
+    entries = {"input": torch.from_numpy(np.ascontiguousarray(k, np.complex64)),
                "sensitivity_complex": torch.from_numpy(maps)}  # fmt: skip
     stage = CoilCombineTransform(method="sense", keys=["input"])
     want, dev = _host_and_device("CoilCombineTransform", stage, entries)
