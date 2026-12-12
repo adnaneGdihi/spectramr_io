@@ -1,35 +1,50 @@
 // ESPIRiT calibration, part 3: after ec_calib's kept vectors z, the back-transform (eg_back),
-// the projector and the kernel correlation, each spread over the grid. A warp per kept vector
-// applies the reflectors: every lane folds the same serial dot in the host's order (so every
-// lane holds the host's bits) and the lanes split the update. Projector and correlation are a
-// thread per output element with ec_calib's former per-element loops.
+// the projector and the kernel correlation, each spread over the grid. A warp applies the
+// reflectors to `gw` kept vectors: lane l folds the dot of vector l % gw serially in the host's
+// order, and the lanes split each vector's update, so gw trades redundant folds (gw = 1, for few
+// mats) against warps (gw = 32, for many) with the same bits.
 
-// A warp per (mat, j < keep[mat]): vecs[j] = Q (phases * z[j]).
+// A warp per (mat, group of gw vectors j < keep[mat]): vecs[j] = Q (phases * z[j]).
 extern "C" __global__ void ec_back(double2* scratch, const double* rs, const int* keep,
-                                   unsigned u, u64 mats) {
-    u64 w = ((u64)blockIdx.x * blockDim.x + threadIdx.x) / 32;
+                                   unsigned u, unsigned gw, u64 mats) {
+    u64 w = ((u64)blockIdx.x * blockDim.x + threadIdx.x) / 32, groups = (u + gw - 1) / gw;
     int lane = threadIdx.x & 31, n = (int)u;
-    if (w >= mats * u) return;
-    u64 ms = w / u, nn = (u64)u * u;
-    int j = (int)(w % u);
-    if (j >= keep[ms]) return;
+    if (w >= mats * groups) return;
+    u64 ms = w / groups, nn = (u64)u * u;
+    int j0 = (int)(w % groups) * (int)gw, kp = keep[ms];
+    if (j0 >= kp) return;
+    int cnt = min((int)gw, kp - j0), mine = j0 + lane % (int)gw;
     const double2* s = ec_s(scratch, ms, u);
     const double* f = ec_f((double*)rs, ms, u);
     const double2 *ph = s + 3 * nn, *hv = s + nn;
-    const double *z = f + (u64)j * n, *hb = f + nn + u;
-    double2* v = (double2*)s + 2 * nn + (u64)j * n;
-    for (int q = lane; q < n; q += 32) v[q] = cs(ph[q], z[q]);
+    const double* hb = f + nn + u;
+    double2* vs = (double2*)s + 2 * nn;
+    for (int g = 0; g < cnt; ++g) {
+        const double* z = f + (u64)(j0 + g) * n;
+        double2* v = vs + (u64)(j0 + g) * n;
+        for (int q = lane; q < n; q += 32) v[q] = cs(ph[q], z[q]);
+    }
     __syncwarp();
+    const double2* v = vs + (u64)mine * n;
     for (int q = n - 3; q >= 0; --q) {
         double beta = hb[q];
         if (beta == 0.0) continue;
         int m = n - q - 1;
         const double2* h = hv + (u64)q * n;
-        double2 acc = cz();
-        for (int i = 0; i < m; ++i) acc = cadd(acc, cmul(cconj(h[i]), v[q + 1 + i]));
-        double2 tt = sc(beta, acc);
+        double2 tt = cz();
+        if (mine < kp) {
+            double2 acc = cz();
+            for (int i = 0; i < m; ++i) acc = cadd(acc, cmul(cconj(h[i]), v[q + 1 + i]));
+            tt = sc(beta, acc);
+        }
         __syncwarp();
-        for (int i = lane; i < m; i += 32) v[q + 1 + i] = csub(v[q + 1 + i], cmul(tt, h[i]));
+        for (int g = 0; g < cnt; ++g) {
+            double2 t;
+            t.x = __shfl_sync(0xffffffffu, tt.x, g);
+            t.y = __shfl_sync(0xffffffffu, tt.y, g);
+            double2* vg = vs + (u64)(j0 + g) * n;
+            for (int i = lane; i < m; i += 32) vg[q + 1 + i] = csub(vg[q + 1 + i], cmul(t, h[i]));
+        }
         __syncwarp();
     }
 }

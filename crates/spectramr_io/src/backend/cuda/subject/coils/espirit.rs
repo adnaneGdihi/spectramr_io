@@ -157,8 +157,9 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
     ];
     co.l.run("ec_calib", (g.mats as u32, 1), CALIB_THREADS, &mut a)?;
     let (mats, uu) = (Arg::L(g.mats as u64), u(g.u));
-    let mut a = [Arg::P(zs), Arg::P(rs), Arg::P(keep), uu, mats];
-    co.run("ec_back", g.mats * g.u * 32, BLOCK, &mut a)?;
+    let gw = back_group(g.mats, g.u);
+    let mut a = [Arg::P(zs), Arg::P(rs), Arg::P(keep), uu, u(gw), mats];
+    co.run("ec_back", g.mats * g.u.div_ceil(gw) * 32, BLOCK, &mut a)?;
     let mut a = [Arg::P(gram), Arg::P(zs), Arg::P(keep), uu, mats];
     co.run("ec_proj", g.mats * g.u * g.u, BLOCK, &mut a)?;
     let total = g.span * g.span * g.c * g.c;
@@ -220,6 +221,16 @@ pub(in super::super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) ->
     ];
     co.l.run("ec_fraction", (b as u32, 1), BLOCK, &mut a)?;
     Ok(())
+}
+
+/// Vectors per ec_back warp: one while the grid has few warps (latency), up to 32 once
+/// mats * u would oversubscribe it (throughput); the bits do not depend on it.
+fn back_group(mats: usize, u: usize) -> usize {
+    let mut gw = 1;
+    while gw < 32 && mats * u / gw > 1024 {
+        gw *= 2;
+    }
+    gw
 }
 
 /// The `ec-profile` build: ec_calib's clock64 per phase, summed over mats, to stderr.
