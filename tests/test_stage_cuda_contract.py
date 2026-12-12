@@ -155,6 +155,9 @@ CASES = {
     "NoiseGateTransform": _shelled(
         "NoiseGateTransform", {"keys": ["input"], "threshold_percentile": 40.0, "mask_value": 0.0},
         lambda: {"input": torch.randint(0, 9, (B, 1, 5, 4, 3), dtype=torch.int16)}),
+    "ForegroundMaskExtractor": _shelled(
+        "ForegroundMaskExtractor", {"source_image": "input", "mask_name": "fg", "threshold": 0.1},
+        lambda: {"input": _x((2, 9, 8, 5))}),
 }  # fmt: skip
 
 

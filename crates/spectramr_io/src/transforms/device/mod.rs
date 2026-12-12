@@ -17,6 +17,7 @@ pub mod centred_fit;
 pub mod coil_keep;
 pub mod crop_pad;
 pub mod fixed_scale;
+pub mod foreground;
 pub mod kept;
 pub mod kspace_input;
 pub mod layout;
@@ -157,6 +158,7 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("_ResampleToReferenceTransform", resample_ref),
     row!("Resample", resample),
     row!("Resize", resize),
+    row!("ForegroundMaskExtractor", foreground),
 ];
 
 /// The multi-output stage names that have a description.

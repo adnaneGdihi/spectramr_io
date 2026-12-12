@@ -14,6 +14,7 @@ mod check;
 pub use check::Extents;
 mod coil;
 mod crop_pad;
+pub(crate) mod foreground;
 mod kept;
 mod launch;
 mod layout;
@@ -249,6 +250,11 @@ const OPS: &[(&str, Bytes, Run)] = &[
     ),
     ("Resample", resample::bytes, resample::run),
     ("Resize", resample::bytes, resample::run),
+    (
+        "ForegroundMaskExtractor",
+        foreground::bytes,
+        foreground::run,
+    ),
 ];
 
 /// A single-output transform that checks its data: the transform's own workspace, and its

@@ -1,4 +1,5 @@
-"""Time L9c's CUDA Subject stages (gathers, layout, coils) against the host stage and torch.
+"""Time L9c's CUDA Subject stages (gathers, layout, coils, the foreground mask) against the host
+stage and torch.
 
 Per stage on ``(B, C, 256, 256, 96)`` (complex64 coil data for the coil stages): the device
 (``gpu_stage.stage``, CUDA events, warm, median, allocation of the outputs included), the same
@@ -54,7 +55,20 @@ def cases(nx, ny, nz):
         "CoilSubset": ({"keep": [0, 2, 3, 5], "reference": "subset", "non_coil_keys": []}, "c",
                        lambda x: x * torch.tensor([1, 0, 1, 1, 0, 1, 0, 0], dtype=torch.float32,
                                                   device=x.device).view(1, C, 1, 1, 1)),
+        "ForegroundMaskExtractor": ({"source_image": "input", "mask_name": "mask",
+                                     "threshold": 0.1}, "f", _foreground),
     }  # fmt: skip
+
+
+def _foreground(x):
+    """torch's form of the mask (every lane of a rand input is positive)."""
+    m = x[:, :1].abs()
+    q = torch.quantile(m.flatten(1), 0.99, dim=1).clamp_min(1e-6)
+    return (m > 0.1 * q.view(-1, 1, 1, 1, 1)).to(x.dtype)
+
+
+# The entry a stage writes, when it is not the image it reads.
+OUT = {"ForegroundMaskExtractor": "mask"}
 
 
 def main() -> None:
@@ -117,8 +131,9 @@ def main() -> None:
 
                     rec.add(f"{name}/host t={t} r{rnd}", params,
                             bench(hf, on_cuda=False, warmup=1, reps=args.host_reps, items=1))
-            want = hf()["input"].data
-            got = fn()["input"][0].cpu()
+            key = OUT.get(name, "input")
+            want = hf()[key].data
+            got = fn()[key][0].cpu()
             same = torch.equal(torch.view_as_real(got) if got.is_complex() else got,
                                torch.view_as_real(want) if want.is_complex() else want)
             print(f"  parity {name}: shapes {tuple(got.shape)} {tuple(want.shape)} bitwise {same}")
