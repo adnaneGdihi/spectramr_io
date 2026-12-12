@@ -3,16 +3,21 @@
 //! only the table, the header section and the first 192 bytes after it are read (`pread`), so the
 //! cost does not depend on the file size.
 //!
-//! The header section is decoded as latin-1 and parsed as the Python owner does: the first
-//! `### ASCCONV BEGIN ... ###` to the first `### ASCCONV END ###`, `key = value` lines split as
-//! `str.splitlines` splits, values stripped of whitespace and quotes, a later duplicate key
-//! replacing an earlier one. The coil count is `ushUsedChannels` of the first line header (VD
-//! only, and not when that line is ACQEND), else the XProtocol `iMaxNoOfRxChannels` token.
+//! The section is decoded as latin-1 and parsed as the owner does: the first `### ASCCONV BEGIN`
+//! block, `key = value` lines split as `str.splitlines` splits, a later duplicate key replacing an
+//! earlier one. The coil count is `ushUsedChannels` of the first line header (VD, not ACQEND),
+//! else the XProtocol `iMaxNoOfRxChannels` token.
 //!
-//! Difference from the owner: an integer beyond `i64` reads as absent here (Python holds it).
+//! Differences from the owner: an integer beyond `i64` reads as absent here; and when the section
+//! is a table of named buffers with a `MeasYaps` buffer holding an ASCCONV block, the keys come
+//! from that buffer. The owner reads the first block of the whole section, which on a real file
+//! is the `Meas` buffer's `MrCardioViewLabelSuffixListImpl` object, so every field is `None`
+//! there. A section that is not such a table is parsed whole, as the owner does.
 
 use super::error::{Error, Result};
+use super::py_parse::{is_ws, py_float, py_int};
 use super::reader::Attr;
+use super::twix_meas::named_buffer;
 use std::collections::HashMap;
 use std::fs::File;
 use std::os::unix::fs::FileExt;
@@ -64,48 +69,6 @@ fn read_upto(file: &File, off: u64, len: usize) -> Result<Vec<u8>> {
     Ok(buf)
 }
 
-/// Python's `str.isspace` over latin-1.
-fn is_ws(c: char) -> bool {
-    matches!(c, '\t'..='\r' | '\x1c'..='\x1f' | ' ' | '\u{85}' | '\u{a0}')
-}
-
-fn py_float(s: &str) -> Option<f64> {
-    let s = s.trim_matches(is_ws);
-    if s.contains('_') {
-        let b = s.as_bytes();
-        let ok = (0..b.len()).all(|i| {
-            b[i] != b'_'
-                || (i > 0
-                    && b[i - 1].is_ascii_digit()
-                    && b.get(i + 1).is_some_and(u8::is_ascii_digit))
-        });
-        return if ok {
-            s.replace('_', "").parse().ok()
-        } else {
-            None
-        };
-    }
-    s.parse().ok()
-}
-
-fn py_int(s: &str) -> Option<i64> {
-    let s = s.trim_matches(is_ws);
-    let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
-    let b = digits.as_bytes();
-    let ok = !b.is_empty()
-        && b[0].is_ascii_digit()
-        && b.iter().enumerate().all(|(i, c)| {
-            c.is_ascii_digit()
-                || (*c == b'_'
-                    && b[i - 1].is_ascii_digit()
-                    && b.get(i + 1).is_some_and(u8::is_ascii_digit))
-        });
-    if !ok {
-        return None;
-    }
-    s.replace('_', "").parse().ok()
-}
-
 /// The `key -> value` map of the first ASCCONV block (empty when there is none).
 fn ascconv(text: &str) -> (Vec<(String, String)>, HashMap<String, usize>) {
     let mut out: Vec<(String, String)> = Vec::new();
@@ -140,6 +103,15 @@ fn ascconv(text: &str) -> (Vec<(String, String)>, HashMap<String, usize>) {
         }
     }
     (out, at)
+}
+
+/// The `MeasYaps` buffer's text when it holds an ASCCONV block.
+fn measyaps(payload: &[u8]) -> Option<String> {
+    let text: String = named_buffer(payload, b"MeasYaps")?
+        .iter()
+        .map(|&b| char::from(b))
+        .collect();
+    text.contains("### ASCCONV BEGIN").then_some(text)
 }
 
 /// End of the first `### ASCCONV BEGIN[^\n]*###` match: the last `###` on that line.
@@ -276,7 +248,7 @@ pub fn header(path: &Path) -> Result<Vec<(String, Attr)>> {
     } else {
         None
     };
-    let (entries, at) = ascconv(&text);
+    let (entries, at) = ascconv(measyaps(&payload).as_deref().unwrap_or(&text));
     let get = |k: &str| at.get(k).map(|&i| entries[i].1.as_str());
     let base_res = get("sKSpace.lBaseResolution").and_then(py_int);
     let pe = get("sKSpace.lPhaseEncodingLines").and_then(py_int);

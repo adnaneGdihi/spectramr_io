@@ -396,6 +396,58 @@ def real_files():
     return sorted(glob.glob(REAL))
 
 
+def buffers(*named):
+    """A header section's table of named buffers, as a latin-1 string (`count`, `name\\0 len text`)."""
+    out = struct.pack("<I", len(named))
+    for name, text in named:
+        raw = text.encode("latin-1")
+        out += name.encode() + b"\0" + struct.pack("<I", len(raw)) + raw
+    return out.decode("latin-1")
+
+
+OTHER = "### ASCCONV BEGIN object=MrCardioViewLabelSuffixListImpl@MrProtocolData ###\nx = 1\n### ASCCONV END ###\n"
+PROTOCOL_FIELDS = [
+    "field_strength_t",
+    "sequence",
+    "matrix",
+    "n_contrasts",
+    "te_ms",
+    "tr_ms",
+    "flip_deg",
+]
+
+
+@pytest.mark.parametrize("vd", [True, False])
+def test_measyaps_buffer_is_read_where_the_owner_reads_the_first_block(tmp_path, vd):
+    """Pinned difference: on a file of named buffers the first ASCCONV block is not MeasYaps'."""
+    p = tmp_path / "named.dat"
+    text = buffers(
+        ("Config", "no block here"), ("Meas", OTHER), ("MeasYaps", ascconv(te_us=(1500, 2500)))
+    )
+    if vd:
+        build_vd(p, [{"protocol": text, "acqs": [(4, 8)]}])
+    else:
+        build_vb(p, text)
+    got, want = native.read_twix_header(str(p)), dataclasses.asdict(twix.parse_twix_header(p))
+    assert all(want[k] is None for k in PROTOCOL_FIELDS)
+    assert got["field_strength_t"] == pytest.approx(2.89362) and got["sequence"] == "trufi"
+    assert got["matrix"] == [128, 128] and got["te_ms"] == pytest.approx([1.5, 2.5])
+    for k in set(got) - set(PROTOCOL_FIELDS):
+        assert norm(got[k]) == norm(want[k]), k
+
+
+def test_named_buffers_without_a_usable_measyaps_parse_whole(tmp_path):
+    p = tmp_path / "fallback.dat"
+    for text in [
+        buffers(("Meas", ascconv()), ("Phoenix", OTHER)),
+        buffers(("MeasYaps", "no block"), ("Meas", ascconv())),
+        buffers(("MeasYaps", ascconv())) + "trailing junk",
+        buffers(("MeasYaps", ascconv()))[:-5],
+    ]:
+        build_vb(p, text)
+        assert same(p)[0] == "ok"
+
+
 @pytest.mark.skipif(not real_files(), reason="no real TWIX files present")
 @pytest.mark.parametrize("path", real_files())
 def test_real_files(path):
@@ -405,7 +457,13 @@ def test_real_files(path):
     t0 = time.perf_counter()
     want = dataclasses.asdict(twix.parse_twix_header(path))
     dt_python = time.perf_counter() - t0
-    assert norm(h) == norm(want)
+    # Pinned difference: the owner's first ASCCONV block is the Meas buffer's, with none of the keys.
+    assert all(want[k] is None for k in PROTOCOL_FIELDS)
+    assert all(h[k] is not None for k in PROTOCOL_FIELDS)
+    for k in set(h) - set(PROTOCOL_FIELDS):
+        assert norm(h[k]) == norm(want[k]), k
+    assert 0.4 < h["field_strength_t"] < 8 and 0 < h["flip_deg"][0] <= 180
+    assert 0 < h["te_ms"][0] < h["tr_ms"][0] < 60_000 and h["matrix"][0] > 0
     assert dt_native < 1.0, dt_native
     name = os.path.basename(path)
     line = (
