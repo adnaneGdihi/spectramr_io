@@ -54,6 +54,8 @@ def _plane(name, item):
     return RandomRicianNoise(item["noise_level"])
 
 
+# Outputs through a library FFT: NaN against +-Inf follows the factorisation (assert_close).
+FFT_OPS = ("Ghosting", "Spike")
 CASES = [
     ("Ghosting", [{"num_ghosts": 6, "axis": 0, "intensity": 0.7, "restore": None},
                   {"num_ghosts": 3, "axis": 2, "intensity": 0.4, "restore": 0.2}], 2e-5),
@@ -86,11 +88,14 @@ def test_device_matches_the_host_stage(name, items, tol, shape) -> None:
     host, dev, _ = _run(name, items, shape)
     differ = int((bits_of(dev) != bits_of(host)).sum())
     print(f"{name} {shape}: {differ}/{host.size} voxels not bitwise")
-    assert_bitwise(dev, host, name) if tol == 0.0 else assert_close(dev, host, tol, name)
+    if tol == 0.0:
+        assert_bitwise(dev, host, name)
+    else:
+        assert_close(dev, host, tol, name, fft_specials=name in FFT_OPS)
 
 
-def _assert_nonfinite_match(got, ref, tol):
-    assert_bitwise(got, ref) if tol == 0.0 else assert_close(got, ref, tol)
+def _assert_nonfinite_match(got, ref, tol, fft=False):
+    assert_bitwise(got, ref) if tol == 0.0 else assert_close(got, ref, tol, fft_specials=fft)
 
 
 @GPU
@@ -107,7 +112,7 @@ def test_non_finite_input_lands_where_the_host_puts_it(name, items, tol) -> None
     kw = {"seeds": seeds} if name == "RandomRicianNoise" else {}
     dev = gpu.transform(name, v.cuda(), items, **kw).cpu().numpy()
     print(f"{name}: host non-finite {int((~np.isfinite(host)).sum())}")
-    _assert_nonfinite_match(dev, host, tol)
+    _assert_nonfinite_match(dev, host, tol, name in FFT_OPS)
 
 
 @GPU
