@@ -155,10 +155,9 @@ extern "C" __global__ void rd_keys(const float* x, u64 per, u64 step, u64 m, u32
 
 // q_init at each segment's own ranks: numpy's _get_indexes for percentile p of count[seg]
 // values (quantile.rs index_numpy), the lerp weight in t[seg]; an empty segment takes rank 0.
-extern "C" __global__ void rd_rank_init(u32* state, u32* hist, u32 nseg, const u32* count,
-                                        double p, double* t) {
+extern "C" __global__ void rd_rank_init(u32* state, u32 nseg, const u32* count, double p,
+                                        double* t) {
     u32 i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < 512 * nseg) hist[i] = 0;
     if (i >= nseg) return;
     u32 n = count[i], r0 = 0, r1 = 0;
     double w = 0.0;
@@ -180,36 +179,52 @@ extern "C" __global__ void rd_stats(const u32* state, u32 nseg, float* stats) {
     stats[2 * s + 1] = rd_unkey(state[5 * s + 2]);
 }
 
-// q_hist (runtime/select.cu) with one shared histogram pair per warp: intensity keys share a few
-// top bytes, so a block-wide histogram serialises its atomics on one or two bins. Same counts,
-// same state flag; blockDim.x must be 256.
-extern "C" __global__ void rd_hist(const unsigned* keys, unsigned per, unsigned shift,
-                                   unsigned* state, unsigned* hist) {
-    __shared__ unsigned h[8][512];
-    for (unsigned t = threadIdx.x; t < 8 * 512; t += blockDim.x) (&h[0][0])[t] = 0;
+// The 11/11/10-bit radix of order_stats (three passes, shifts 21, 10, 0): runtime/select.cu's
+// q_hist with 2048-bin halves and two shared copies (warps alternate), so the concentrated top
+// digit of intensity keys contends half as much. hist: 4096 per segment, zeroed by the caller.
+#define RD_RB 2048
+extern "C" __global__ void rd_hist11(const unsigned* keys, unsigned per, unsigned shift,
+                                     unsigned bits, unsigned* state, unsigned* hist) {
+    __shared__ unsigned h[2][2 * RD_RB];
+    for (unsigned t = threadIdx.x; t < 4 * RD_RB; t += blockDim.x) (&h[0][0])[t] = 0;
     __syncthreads();
-    unsigned s = blockIdx.y, w = threadIdx.x >> 5;
+    unsigned s = blockIdx.y, w = (threadIdx.x >> 5) & 1u, mask = (1u << bits) - 1u;
     const unsigned* k = keys + (unsigned long long)s * per;
-    unsigned p0 = state[5 * s], p1 = state[5 * s + 2];
-    bool nan = false;
+    unsigned p0 = state[5 * s], p1 = state[5 * s + 2], hb = shift + bits;
+    bool top = hb >= 32, nan = false;
     for (unsigned i = blockIdx.x * blockDim.x + threadIdx.x; i < per; i += gridDim.x * blockDim.x) {
-        unsigned key = k[i];
-        if (shift == 24) {
+        unsigned key = k[i], d = (key >> shift) & mask;
+        if (top) {
             nan |= key > 0x7f800000u;
-            atomicAdd(&h[w][key >> 24], 1u);
+            atomicAdd(&h[w][d], 1u);
         } else {
-            unsigned hb = shift + 8, d = (key >> shift) & 255u;
             if ((key >> hb) == (p0 >> hb)) atomicAdd(&h[w][d], 1u);
-            if ((key >> hb) == (p1 >> hb)) atomicAdd(&h[w][256 + d], 1u);
+            if ((key >> hb) == (p1 >> hb)) atomicAdd(&h[w][RD_RB + d], 1u);
         }
     }
     if (nan) atomicOr(state + 5 * s + 4, 1u);
     __syncthreads();
-    for (unsigned t = threadIdx.x; t < 512; t += blockDim.x) {
-        unsigned b = shift == 24 ? (t & 255u) : t, c = 0;
-        for (int q = 0; q < 8; ++q) c += h[q][b];
-        if (c) atomicAdd(hist + 512 * s + t, c);
+    for (unsigned t = threadIdx.x; t < 2 * RD_RB; t += blockDim.x) {
+        unsigned b = top ? (t & (RD_RB - 1u)) : t, c = h[0][b] + h[1][b];
+        if (c) atomicAdd(hist + 2 * RD_RB * s + t, c);
     }
+}
+// q_pick at `bits`-wide digits over rd_hist11's 2048-bin halves.
+extern "C" __global__ void rd_pick11(unsigned* hist, unsigned* state, unsigned b, unsigned shift,
+                                     unsigned bits) {
+    unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= 2 * b) return;
+    unsigned s = i / 2, r = i % 2, bins = 1u << bits;
+    unsigned* h = hist + 2 * RD_RB * s + RD_RB * r;
+    unsigned* st = state + 5 * s + 2 * r;
+    unsigned rank = st[1], cum = 0, d = 0;
+    for (; d < bins - 1; ++d) {
+        if (rank < cum + h[d]) break;
+        cum += h[d];
+    }
+    st[0] |= d << shift;
+    st[1] = rank - cum;
+    for (unsigned t = 0; t < bins; ++t) h[t] = 0;
 }
 
 // Each segment's smallest and largest value-order key (atomicMin/Max on u32: exact and
