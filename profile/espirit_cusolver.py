@@ -87,6 +87,7 @@ def main():
     p.add_argument("--fixtures", nargs="+", default=["phantom", "random"])
     p.add_argument("--paths", nargs="+", default=PATHS)
     p.add_argument("--host", type=int, default=1)
+    p.add_argument("--batch", type=int, default=1)
     a = p.parse_args()
     import spectramr.data.plane as T
     import spectramr_io as nat
@@ -104,7 +105,7 @@ def main():
                                              cache_max_mb=0)  # fmt: skip
             k = fixture(fx, c, a.size, seed=c)
             x = torch.from_numpy(k[None, ..., None].copy())
-            batch = {"input": x.cuda()}
+            batch = {"input": x.expand(a.batch, *x.shape[1:]).contiguous().cuda()}
             img = _cfft(k, True).astype(np.complex64)
             res = {}
             for path in a.paths:
@@ -116,12 +117,12 @@ def main():
                 ev = eigs(dump)
                 res[path] = (t, maps, comb, ev)
             t0, m0, s0, e0 = res[""]
-            ((keep0, lam0),) = e0.values()
-            print(f"{fx} C={c} n={25 * c} inverse: {t0:.1f} ms keep {keep0} top {lam0[0]:.6e}",
+            keep0, lam0 = next(iter(e0.values()))
+            print(f"{fx} B={a.batch} C={c} n={25 * c} inverse: {t0:.1f} ms keep {keep0} top {lam0[0]:.6e}",
                   flush=True)  # fmt: skip
             for path in a.paths[1:]:
                 t, m, s, e = res[path]
-                ((keep, lam),) = e.values()
+                keep, lam = next(iter(e.values()))
                 j = min(keep, keep0)
                 dl = np.abs(lam[:j] - lam0[:j]).max() / lam0[0]
                 dm = np.abs(m.astype(np.complex128) - m0).max() / np.abs(m0).max()
