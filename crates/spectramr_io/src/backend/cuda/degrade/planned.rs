@@ -6,7 +6,6 @@
 use super::WsCtx;
 use super::module::MODULE;
 use super::{Buffers, Dev, Layout, Outcome, check_shape, layout, twin};
-use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::runtime::rt::Launch;
 use crate::core::error::Result;
 use crate::degrade::inputs::InputShapes;

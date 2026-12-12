@@ -6,7 +6,6 @@ use super::{
     Dev, Outcome, core_lv, cs, fold, kart, kline, knoise, kplan, kpose, krf, noise, offres, ops,
     phys, rigid, sense, twin,
 };
-use crate::backend::cuda::degrade::WsCtx;
 use crate::backend::cuda::runtime::rt::Launch;
 use crate::core::error::{Error, Result};
 use crate::core::meta::Meta;
