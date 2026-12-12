@@ -90,7 +90,14 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
         };
         let (zt, n) = (if double { "c16" } else { "c8" }, planes * d);
         // tr_pack's bound is planes * h * w * d: P planes, not P * D.
-        let mut a = [Arg::P(x), Arg::P(z), Arg::L(planes as u64), sz(h), sz(w), sz(d)];
+        let mut a = [
+            Arg::P(x),
+            Arg::P(z),
+            Arg::L(planes as u64),
+            sz(h),
+            sz(w),
+            sz(d),
+        ];
         dev.run(&format!("tr_pack_{tag}"), n * h * w, &mut a)?;
         plan::fftn_of(&dev.l, dev.ordinal, &[h, w], n, (z, z), work, (false, pr))?;
         let fs = 1.0 / ((h * w) as f64).sqrt();
