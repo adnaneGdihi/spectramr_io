@@ -481,3 +481,8 @@ def test_many_respiratory_states_render_only_the_used_levels():
     # 2**40 states: a level table of that size would never finish; only the lines' levels render.
     y = degrade("respiratory_motion", X, 0.7, options={"n_states": 2**40})
     assert np.isfinite(y).all()
+
+
+def test_many_pulsatile_bins_render_only_the_used_bins():
+    y = degrade("pulsatile_motion", X, 0.7, options={"n_phase_bins": 2**40})
+    assert np.isfinite(y).all()

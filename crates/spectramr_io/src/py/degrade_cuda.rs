@@ -3,8 +3,8 @@
 //! workspace tensor. `gpu_init` (or `nufft2d_cuda_init`) must run first.
 
 use super::super::core::error::Error;
-use super::super::degrade::{Call, Source};
-use super::cuda_arg::{at_least, buf, typestr_of};
+use super::super::degrade::{Call, Pool, Source};
+use super::cuda_arg::{at_least, buf, record_of, typestr_of};
 use super::degrade::opts_of;
 use super::degrade_inputs::{input_shapes_of, inputs_of};
 use super::plane::err;
@@ -20,7 +20,21 @@ fn call<'a>(
     shape: Vec<usize>,
     theta: f64,
     seed: Option<i128>,
+    pool: Option<&str>,
+    chain: &'a [&'a str],
 ) -> PyResult<Call<'a>> {
+    let pool = match pool {
+        None => None,
+        Some(p) => Some(
+            Pool::NAMES
+                .iter()
+                .find(|(n, _)| *n == p)
+                .map(|(_, v)| *v)
+                .ok_or_else(|| {
+                    PyValueError::new_err(format!("pool must be 'call' or 'sample', got {p:?}"))
+                })?,
+        ),
+    };
     let shape: [usize; 4] = shape.as_slice().try_into().map_err(|_| {
         PyValueError::new_err(format!("x must be 4-D (B, C, H, W), got shape {shape:?}"))
     })?;
@@ -31,8 +45,8 @@ fn call<'a>(
         theta,
         master_seed: seed,
         threads: 1,
-        pool: None,
-        chain: &[],
+        pool,
+        chain,
     })
 }
 
@@ -93,6 +107,7 @@ fn gpu_provenance(shape: Option<[usize; 4]>) -> PyResult<Vec<(&'static str, Stri
         p.push(("rigid_route", rigid::route(s).name().into()));
     }
     p.push(crate::transforms::device::plan_cache::provenance().map_err(err)?);
+    p.push(crate::backend::cuda::runtime::plan::provenance().map_err(err)?);
     Ok(p)
 }
 
@@ -120,7 +135,7 @@ fn gpu_degrade_ops() -> Vec<(&'static str, &'static str)> {
 /// region depends on the call reads `theta`, `options` and the shapes of `inputs` (never their
 /// values).
 #[pyfunction]
-#[pyo3(signature = (source, axis, shape, dtype, device, theta=0.0, master_seed=None, options=None, inputs=None))]
+#[pyo3(signature = (source, axis, shape, dtype, device, theta=0.0, master_seed=None, options=None, pool=None, chain=None, inputs=None))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_degrade_workspace(
     source: &str,
@@ -131,14 +146,20 @@ fn gpu_degrade_workspace(
     theta: f64,
     master_seed: Option<i128>,
     options: Option<&Bound<'_, PyDict>>,
+    pool: Option<&str>,
+    chain: Option<Vec<String>>,
     inputs: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<usize> {
+    let chain = chain.unwrap_or_default();
+    let chain: Vec<&str> = chain.iter().map(String::as_str).collect();
     let c = call(
         Source::parse(source).map_err(err)?,
         axis,
         shape,
         theta,
         master_seed,
+        pool,
+        &chain,
     )?;
     let real = real_of(dtype)?;
     let opts = opts_of(options)?;
@@ -156,7 +177,7 @@ fn gpu_degrade_workspace(
 /// not overlapping), seeded as `degrade_into` seeds it, enqueued on `stream`. Every tensor is
 /// checked here (device, dtype, contiguity, and the bytes the call needs) before anything runs.
 #[pyfunction]
-#[pyo3(signature = (source, axis, device, stream, x, out, shape, dtype, theta, master_seed, workspace, options=None, inputs=None))]
+#[pyo3(signature = (source, axis, device, stream, x, out, shape, dtype, theta, master_seed, workspace, options=None, inputs=None, pool=None, chain=None, status=None, record=None))]
 #[allow(clippy::too_many_arguments)]
 fn gpu_degrade(
     py: Python<'_>,
@@ -173,26 +194,42 @@ fn gpu_degrade(
     workspace: &Bound<'_, PyAny>,
     options: Option<&Bound<'_, PyDict>>,
     inputs: Option<&Bound<'_, PyDict>>,
+    pool: Option<&str>,
+    chain: Option<Vec<String>>,
+    status: Option<&Bound<'_, PyAny>>,
+    record: Option<(Bound<'_, PyAny>, i32, i32)>,
 ) -> PyResult<()> {
+    let chain = chain.unwrap_or_default();
+    let chain: Vec<&str> = chain.iter().map(String::as_str).collect();
     let real = real_of(dtype)?;
     let ty = Some(typestr_of(dtype)?);
     let need = shape.iter().product::<usize>() * if real { 4 } else { 8 };
     let xb = at_least(buf(x, "x", device, ty)?, need, "x")?;
     let ob = at_least(buf(out, "out", device, ty)?, need, "out")?;
     let ws = buf(workspace, "workspace", device, Some("|u1"))?;
+    let b = *shape.first().unwrap_or(&0);
+    let st = match status {
+        Some(t) => at_least(buf(t, "status", device, Some("<i4"))?, 4 * b, "status")?,
+        None => 0,
+    };
     let c = call(
         Source::parse(source).map_err(err)?,
         axis,
         shape,
         theta,
         master_seed,
+        pool,
+        &chain,
     )?;
     let opts = opts_of(options)?;
     let inputs = inputs_of(inputs)?;
+    let record = record_of(record, device)?;
     let bufs = Buffers {
         x: xb,
         out: ob,
         workspace: (ws.ptr, ws.bytes),
+        status: st,
+        record,
     };
     py.detach(|| cuda::apply(&c, real, (device, stream), bufs, &opts, &inputs))
         .map_err(err)
@@ -216,6 +253,16 @@ fn gpu_draws(
         .map_err(err)
 }
 
+/// The status codes `(source, axis)` writes, with their reasons (empty: it reports none).
+#[pyfunction]
+fn gpu_degrade_reasons(source: &str, axis: &str) -> PyResult<Vec<(i32, String)>> {
+    let s = Source::parse(source).map_err(err)?;
+    Ok(cuda::reasons(s, axis)
+        .iter()
+        .map(|(c, r)| (*c, (*r).to_string()))
+        .collect())
+}
+
 /// The stream key of `(source, axis)`'s call under `master_seed`.
 #[pyfunction]
 fn gpu_stream_seed(source: &str, axis: &str, master_seed: i128) -> PyResult<u64> {
@@ -231,5 +278,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gpu_degrade_workspace, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_degrade, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_draws, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_degrade_reasons, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stream_seed, m)?)
 }

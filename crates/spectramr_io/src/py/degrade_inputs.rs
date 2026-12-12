@@ -22,14 +22,19 @@ fn one(name: String, v: &Bound<'_, PyAny>) -> PyResult<Input> {
     }
     if let Ok(a) = v.extract::<PyReadonlyArrayDyn<'_, f64>>() {
         let a = a.as_array();
-        return Ok(make(
-            a.shape().to_vec(),
-            Values::Real(a.iter().copied().collect()),
-        ));
+        let r = match a.as_slice() {
+            Some(s) => s.to_vec(),
+            None => a.iter().copied().collect(),
+        };
+        return Ok(make(a.shape().to_vec(), Values::Real(r)));
     }
     if let Ok(a) = v.extract::<PyReadonlyArrayDyn<'_, f32>>() {
         let a = a.as_array();
-        let r = a.iter().map(|&x| x as f64).collect();
+        // A dynamic-rank iterator costs several ns per value; a contiguous map takes the slice.
+        let r = match a.as_slice() {
+            Some(s) => s.iter().map(|&x| f64::from(x)).collect(),
+            None => a.iter().map(|&x| f64::from(x)).collect(),
+        };
         return Ok(make(a.shape().to_vec(), Values::Real(r)));
     }
     if let Ok(a) = v.extract::<PyReadonlyArrayDyn<'_, Complex<f64>>>() {

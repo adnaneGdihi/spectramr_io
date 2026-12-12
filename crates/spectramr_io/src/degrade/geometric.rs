@@ -71,12 +71,11 @@ super::op::opts!(Gather B0Geometric = "b0_geometric_distortion" by b0_geometric 
     sequence: String = opt_str("spin_warp"),
 });
 
-pub(super) fn b0_geometric(
-    o: &B0Geometric,
-    ctx: &Ctx,
-    x: &[C32],
-    out: &mut [C32],
-) -> Result<Applied> {
+/// D10b past its checks and draw: the draws (`6 + hl wl` per sample), `P = 600 strength`, the
+/// readout and PE divisors `(BW, 8 / BW or 0)` and the grid steps `(2 / (W - 1), 2 / (H - 1))`.
+pub(crate) type GeoSetup<'a> = (super::draws::Src<'a>, f32, (f32, f32), (f32, f32));
+
+pub(crate) fn b0_geometric_setup<'a>(o: &B0Geometric, ctx: &Ctx<'a>) -> Result<GeoSetup<'a>> {
     let axis = "b0_geometric_distortion";
     let (over, endpoint) = (
         ("b0_strength", o.b0_strength),
@@ -86,7 +85,7 @@ pub(super) fn b0_geometric(
     let strength = given.unwrap_or(ctx.theta * max);
     let dwell = o.dwell_time;
     let pe_divisor = SEQUENCE.parse(&o.sequence)?;
-    let [b, c, h, w] = ctx.shape;
+    let [b, _, h, w] = ctx.shape;
     let per = 6 + (h / 16).max(2) * (w / 16).max(2);
     let z = ctx.draw("randn", Kind::Normal, b, per)?;
     let peak = (600.0 * strength) as f32;
@@ -96,6 +95,17 @@ pub(super) fn b0_geometric(
         (2.0 / w.saturating_sub(1).max(1) as f64) as f32,
         (2.0 / h.saturating_sub(1).max(1) as f64) as f32,
     );
+    Ok((z, peak, (sx, sy), (gx, gy)))
+}
+
+pub(super) fn b0_geometric(
+    o: &B0Geometric,
+    ctx: &Ctx,
+    x: &[C32],
+    out: &mut [C32],
+) -> Result<Applied> {
+    let (z, peak, (sx, sy), (gx, gy)) = b0_geometric_setup(o, ctx)?;
+    let [b, c, h, w] = ctx.shape;
     let (ys, xs) = (linspace_f32(-1.0, 1.0, h), linspace_f32(-1.0, 1.0, w));
     let mut grid = Vec::with_capacity(b * h * w * 2);
     for s in 0..b {
@@ -114,5 +124,5 @@ pub(super) fn b0_geometric(
         true,
         ctx.threads,
     )?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }

@@ -13,6 +13,7 @@
 //! back with the same shape and dtype.
 
 pub mod acquired;
+pub mod affine_check;
 pub mod centred_fit;
 pub mod coil_head;
 mod coil_head_axes;
@@ -22,18 +23,25 @@ pub mod coil_keep;
 pub mod combine;
 pub mod compress;
 pub mod crop_pad;
+pub mod digital_twin;
+pub mod double_angle;
 pub mod espirit;
 pub mod fixed_scale;
+pub mod foreground;
 pub mod kept;
 pub mod kspace_input;
 pub mod layout;
+pub mod masked;
 pub mod noise_gate;
 pub mod noise_power;
+pub mod physics_mask;
 pub mod plan_cache;
 pub mod rep;
 pub mod resample;
 pub mod resample_ref;
+pub mod rescale_mask;
 pub mod resize;
+pub mod sim2rank;
 pub mod space;
 pub mod truncation;
 pub mod whiten;
@@ -133,7 +141,7 @@ pub type Reasons = &'static [(i32, i32, &'static str)];
 /// The multi-output stages: description, status reasons, status text with the item's id.
 /// Lanes append at the end. A stage may change shapes and dtypes: its outputs are whatever its
 /// description computes on the host from the inputs' shapes, dtypes and options (never from data).
-const SUBJECT: [(&str, Describe, Reasons, Message); 25] = [
+const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     (
         "AcquiredMeasurement",
         acquired::describe,
@@ -160,6 +168,8 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 25] = [
     row!("CoilSubset", coil_keep),
     row!("CoilDropout", coil_keep),
     row!("_KSpaceToInputTransform", kspace_input),
+    row!("Sim2RankDegradationTransform", sim2rank),
+    row!("DigitalTwinDegradation", digital_twin),
     row!("NoiseGateTransform", noise_gate),
     row!("KeptMeasurementCheck", kept),
     row!("KSpaceTruncation", truncation),
@@ -169,6 +179,14 @@ const SUBJECT: [(&str, Describe, Reasons, Message); 25] = [
     row!("SVDCoilCompressionOnInput", compress),
     row!("CoilCombineTransform", combine),
     row!("ESPIRiTSensitivityTransform", espirit),
+    row!("Resample", resample),
+    row!("Resize", resize),
+    row!("ForegroundMaskExtractor", foreground),
+    row!("Affine", affine_check),
+    row!("RandomAffine", affine_check),
+    row!("RescaleIntensity", rescale_mask),
+    row!("DoubleAngleB1", double_angle),
+    row!("PhysicsInformedMasking", physics_mask),
 ];
 
 /// The multi-output stage names that have a description.

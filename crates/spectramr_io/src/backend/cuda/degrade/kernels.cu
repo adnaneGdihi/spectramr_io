@@ -20,6 +20,13 @@ extern "C" __global__ void st_abs(const float2* src, float* dst, u64 total) {
     if (i < total) dst[i] = hypot_cr(src[i].x, src[i].y);
 }
 
+// The canonical NaN over `total` floats of an output every lane of which was computed; a lane
+// that is not NaN is only read.
+extern "C" __global__ void st_canon(float* p, u64 total) {
+    u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < total && isnan(p[i])) p[i] = RT_NAN_F;
+}
+
 // A k-space window on the unnormalised FFT `y` in place: y[i] = mul_real(y[i] s, m[k]), k =
 // ush(i); `per` 0 line, 1 point, 2 column; `ps` one table per sample of `c` coils.
 extern "C" __global__ void st_window(float2* y, const float* m, u32 h, u32 w, u64 total,

@@ -15,53 +15,91 @@ extern "C" __global__ void in_noise(const float* x, float* out, const u64* seeds
     out[i] = rt_canon(__fadd_rn(x[i], neg ? -n : n));
 }
 
-// x^p with elementwise.rs's Unary::Pow fast paths, then CUDA powf on the float32 exponent, as
-// torch's pow: not bitwise to the host's pow_row (owner ruling 2026-12-11; the bound is in
-// tests/test_powpos_cuda.py).
-__device__ __forceinline__ float in_pow(float x, double p) {
-    if (p == 2.0) return __fmul_rn(x, x);
-    if (p == 3.0) return __fmul_rn(__fmul_rn(x, x), x);
-    if (p == 0.5) return __fsqrt_rn(x);
-    if (p == -0.5) return __fdiv_rn(1.0f, __fsqrt_rn(x));
-    if (p == -1.0) return __fdiv_rn(1.0f, x);
-    if (p == -2.0) return __fdiv_rn(1.0f, __fmul_rn(x, x));
-    return powf(x, __double2float_rn(p));
+// x^p with elementwise.rs's Unary::Pow fast paths (mode 1..6), then CUDA powf on the float32
+// exponent, as torch's pow: not bitwise to the host's pow_row (owner ruling 2026-12-11; the bound
+// is in tests/test_powpos_cuda.py).
+__device__ __forceinline__ int in_pow_mode(double p) {
+    return p == 2.0 ? 1 : p == 3.0 ? 2 : p == 0.5 ? 3 : p == -0.5 ? 4 : p == -1.0 ? 5
+         : p == -2.0 ? 6 : 0;
 }
 
-// Gamma's sign test per channel segment (zeroed by the caller): flags[2 s] when a lane is negative,
-// flags[2 s + 1] when one is NaN. The host tests reduce::min < 0, and a NaN is that minimum.
-extern "C" __global__ void in_gamma_sign(const float* x, u64 per, u32* flags) {
-    const float* s = x + (u64)blockIdx.y * per;
-    int neg = 0, nan = 0;
-    for (u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x; i < per;
-         i += (u64)gridDim.x * blockDim.x) {
-        float v = s[i];
-        neg |= v < 0.0f;
-        nan |= v != v;
+__device__ __forceinline__ float in_pow_m(float x, int m, float g) {
+    switch (m) {
+        case 1: return __fmul_rn(x, x);
+        case 2: return __fmul_rn(__fmul_rn(x, x), x);
+        case 3: return __fsqrt_rn(x);
+        case 4: return __fdiv_rn(1.0f, __fsqrt_rn(x));
+        case 5: return __fdiv_rn(1.0f, x);
+        case 6: return __fdiv_rn(1.0f, __fmul_rn(x, x));
+        default: return powf(x, g);
+    }
+}
+
+__device__ __forceinline__ float in_pow(float x, double p) {
+    return in_pow_m(x, in_pow_mode(p), __double2float_rn(p));
+}
+
+// One lane of in_gamma: its output, and its sign and NaN flags.
+__device__ __forceinline__ float in_gamma_lane(float v, int m, float g, u32 invert, int* neg,
+                                               int* nan) {
+    *neg |= v < 0.0f;
+    *nan |= v != v;
+    float o = in_pow_m(v, m, g);
+    return rt_canon(invert ? __fmul_rn(v, o) : o);
+}
+
+// Gamma (transforms/intensity.rs gamma) per channel segment, p = gamma (1 - gamma inverted), in
+// one pass: x^p (x x^p inverted) on every lane, while flags[2 s] / flags[2 s + 1] (zeroed by the
+// caller) collect whether the segment holds a negative lane / a NaN. The host takes
+// sign(x) |x|^p when the segment's minimum is negative (a NaN is that minimum); that differs from
+// x^p only on lanes that are not positive, which in_gamma_fix rewrites.
+// Four lanes per thread (one float4 when aligned), as torch's elementwise kernels vectorise: one
+// lane per thread left the P100 at 1.35x torch's time on the same powf.
+extern "C" __global__ void in_gamma(const float* x, float* out, const double* p, u32* flags,
+                                    u64 per, u64 total, u32 invert) {
+    // grid (blocks over per / 4, segments): every block lies in one segment.
+    u64 j = 4 * ((u64)blockIdx.x * blockDim.x + threadIdx.x), s = blockIdx.y;
+    (void)total;
+    double pd = p[s];
+    int m = in_pow_mode(pd), neg = 0, nan = 0;
+    float g = __double2float_rn(pd);
+    const float* xs = x + s * per;
+    float* os = out + s * per;
+    bool vec = j + 3 < per && ((unsigned long long)(xs + j) & 15) == 0 &&
+               ((unsigned long long)(os + j) & 15) == 0;
+    if (vec) {
+        float4 v = *reinterpret_cast<const float4*>(xs + j), r;
+        r.x = in_gamma_lane(v.x, m, g, invert, &neg, &nan);
+        r.y = in_gamma_lane(v.y, m, g, invert, &neg, &nan);
+        r.z = in_gamma_lane(v.z, m, g, invert, &neg, &nan);
+        r.w = in_gamma_lane(v.w, m, g, invert, &neg, &nan);
+        *reinterpret_cast<float4*>(os + j) = r;
+    } else {
+        for (u64 k = j; k < per && k < j + 4; ++k)
+            os[k] = in_gamma_lane(xs[k], m, g, invert, &neg, &nan);
     }
     neg = __syncthreads_or(neg);
     nan = __syncthreads_or(nan);
-    if (threadIdx.x == 0 && neg) atomicOr(flags + 2 * blockIdx.y, 1u);
-    if (threadIdx.x == 0 && nan) atomicOr(flags + 2 * blockIdx.y + 1, 1u);
+    if (threadIdx.x == 0 && neg) atomicOr(flags + 2 * s, 1u);
+    if (threadIdx.x == 0 && nan) atomicOr(flags + 2 * s + 1, 1u);
 }
 
-// Gamma (transforms/intensity.rs gamma) per channel segment: p = gamma (1 - gamma inverted);
-// sign(x) |x|^p when the channel's minimum is negative (in_gamma_sign), else x^p; invert gives
-// x x^p.
-extern "C" __global__ void in_gamma(const float* x, float* out, const double* p, const u32* flags,
-                                    u64 per, u64 total, u32 invert) {
-    // grid (blocks over per, segments).
-    u64 j = (u64)blockIdx.x * blockDim.x + threadIdx.x, s = blockIdx.y, i = s * per + j;
-    (void)total;
-    if (j >= per) return;
-    float v = x[i], o;
-    if (flags[2 * s] && !flags[2 * s + 1]) {
+// The signed segments' lanes that are not positive: sign(x) |x|^p (times x inverted). A segment
+// that is not signed returns at once. grid (parts, segments), grid-strided over per.
+extern "C" __global__ void in_gamma_fix(const float* x, float* out, const double* p,
+                                        const u32* flags, u64 per, u32 invert) {
+    u64 s = blockIdx.y;
+    if (!flags[2 * s] || flags[2 * s + 1]) return;
+    const float* xs = x + s * per;
+    float* os = out + s * per;
+    for (u64 j = (u64)blockIdx.x * blockDim.x + threadIdx.x; j < per;
+         j += (u64)gridDim.x * blockDim.x) {
+        float v = xs[j];
+        if (v > 0.0f) continue;
         float sg = (float)((int)(0.0f < v) - (int)(v < 0.0f));
-        o = __fmul_rn(sg, in_pow(fabsf(v), p[s]));
-    } else {
-        o = in_pow(v, p[s]);
+        float o = __fmul_rn(sg, in_pow(fabsf(v), p[s]));
+        os[j] = rt_canon(invert ? __fmul_rn(v, o) : o);
     }
-    out[i] = rt_canon(invert ? __fmul_rn(v, o) : o);
 }
 
 // RandomBrightness x f, RandomContrast (x - m) f + m, m the item mean (float32, from sum).
@@ -77,17 +115,21 @@ extern "C" __global__ void in_scale(const float* x, float* out, const float* f,
 }
 
 // center[s] = sum[s] / n in float64 (reduce.rs std's unrounded centre).
-extern "C" __global__ void in_center(const double* sum, u64 n, u32 nseg, double* center) {
+// `count` (per segment, or null for `n`): a masked item's selected values.
+extern "C" __global__ void in_center(const double* sum, u64 n, const u32* count, u32 nseg,
+                                     double* center) {
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
-    if (s < nseg) center[s] = __ddiv_rn(sum[s], (double)n);
+    if (s < nseg) center[s] = __ddiv_rn(sum[s], (double)(count ? (u64)count[s] : n));
 }
 
 // The step table of a z-score: mean (rounded once), std (unbiased, rounded once) plus eps in
 // float32 when eps is finite; std == 0 without eps copies the input (skip). sv: 6 per segment.
-extern "C" __global__ void in_prep_z(const double* center, const double* ss, u64 n, u32 nseg,
-                                     double eps, int* status, float* sv) {
+extern "C" __global__ void in_prep_z(const double* center, const double* ss, u64 n0,
+                                     const u32* count, u32 nseg, double eps, int* status,
+                                     float* sv) {
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= nseg) return;
+    u64 n = count ? (u64)count[s] : n0;
     float sd = n > 1 ? (float)__dsqrt_rn(__ddiv_rn(ss[s], (double)(n - 1))) : RT_NAN_F;
     bool skip = false;
     if (isfinite(eps)) sd = __fadd_rn(sd, (float)eps);
@@ -111,24 +153,33 @@ extern "C" __global__ void in_prep_mm(const float* mm, u32 nseg, float mul, floa
 }
 
 // out = steps(src) per segment from sv (sub, div, mul, add, mask bits 1/2/4/8, skip); a skipped
-// segment copies x instead.
-// grid (blocks over per, segments): the segment from blockIdx.y, no 64-bit division per element.
-extern "C" __global__ void in_steps(const float* src, const float* x, float* out, const float* sv,
-                                    u64 per, u64 total) {
-    u64 j = (u64)blockIdx.x * blockDim.x + threadIdx.x;
-    if (j >= per) return;
-    u64 i = (u64)blockIdx.y * per + j;
-    (void)total;
-    const float* v = sv + 6 * blockIdx.y;
-    // 2: a segment the host raises on (ZNormalization of a constant item) is written NaN.
-    if (v[5] != 0.0f) { out[i] = x[i]; return; }
-    unsigned m = (unsigned)v[4];
-    float y = src[i];
+// segment copies x instead. grid (blocks over per / 4, segments): each thread owns 4
+// consecutive lanes, through float4 when the segment and the three buffers are 16-byte aligned.
+__device__ __forceinline__ float in_step(float y, const float* v, unsigned m) {
     if (m & 1) y = __fsub_rn(y, v[0]);
     if (m & 2) y = __fdiv_rn(y, v[1]);
     if (m & 4) y = __fmul_rn(y, v[2]);
     if (m & 8) y = __fadd_rn(y, v[3]);
-    out[i] = rt_canon(y);
+    return rt_canon(y);
+}
+extern "C" __global__ void in_steps(const float* src, const float* x, float* out, const float* sv,
+                                    u64 per, u32 vec) {
+    u64 j = 4 * ((u64)blockIdx.x * blockDim.x + threadIdx.x);
+    if (j >= per) return;
+    u64 i = (u64)blockIdx.y * per + j;
+    const float* v = sv + 6 * blockIdx.y;
+    bool skip = v[5] != 0.0f;  // ZNormalization of a constant item, an empty mask: copy x
+    const float* from = skip ? x : src;
+    unsigned m = skip ? 0u : (unsigned)v[4];
+    if (vec) {
+        float4 a = *(const float4*)(from + i);
+        if (!skip) a = make_float4(in_step(a.x, v, m), in_step(a.y, v, m), in_step(a.z, v, m),
+                                   in_step(a.w, v, m));
+        *(float4*)(out + i) = a;
+        return;
+    }
+    u64 e = j + 4 < per ? j + 4 : per;
+    for (u64 k = j; k < e; ++k, ++i) out[i] = skip ? x[i] : in_step(src[i], v, m);
 }
 
 // numpy's percentile cut-offs (quantile.rs lerp_numpy) from the two order-statistic pairs and
@@ -138,11 +189,15 @@ __device__ __forceinline__ double in_lerp_np(float a, float b, double t) {
     return t >= 0.5 ? __dsub_rn((double)b, __dmul_rn(d, __dsub_rn(1.0, t)))
                     : __dadd_rn((double)a, __dmul_rn(d, t));
 }
-extern "C" __global__ void in_cut(const float* s0, const float* s1, const float* mm, double t0,
-                                  double t1, u32 nseg, double* cut) {
+// A masked call passes its selected values' NaN flags `nanf` and per-segment weights `tv`
+// (2 per segment); otherwise NaN comes from the item's min `mm` and the weights are t0, t1.
+extern "C" __global__ void in_cut(const float* s0, const float* s1, const float* mm,
+                                  const u32* nanf, double t0, double t1, const double* tv,
+                                  u32 nseg, double* cut) {
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= nseg) return;
-    bool nan = isnan(mm[2 * s]);
+    bool nan = nanf ? nanf[s] != 0 : isnan(mm[2 * s]);
+    if (tv) { t0 = tv[s]; t1 = tv[nseg + s]; }
     double q = RT_NAN_D;
     cut[2 * s] = nan ? q : in_lerp_np(s0[2 * s], s0[2 * s + 1], t0);
     cut[2 * s + 1] = nan ? q : in_lerp_np(s1[2 * s], s1[2 * s + 1], t1);

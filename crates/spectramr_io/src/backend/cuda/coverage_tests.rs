@@ -96,7 +96,12 @@ fn every_missing_mode_names_a_host_stage_and_only_shrinks() {
         );
         assert!(m.ends_with(']') && !why.trim().is_empty(), "{m}");
     }
-    assert!(MISSING_MODES.len() <= MODES_CEILING);
+    // saturating_sub: a `len() <= 0` comparison is a clippy error once the ceiling reaches 0.
+    let over = MISSING_MODES.len().saturating_sub(MODES_CEILING);
+    assert_eq!(
+        over, 0,
+        "{over} mode rows over the ceiling of {MODES_CEILING}"
+    );
 }
 
 #[test]

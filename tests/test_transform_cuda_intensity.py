@@ -3,7 +3,8 @@
 Deterministic stages take their own options; a ``Random*`` row takes the twin options the host
 records, read back from the subject's history; ``RandomBrightness`` / ``RandomContrast`` draw
 their factor from the item's stream key, as ``RandomRicianNoise`` does. Every op here is bitwise
-except ``Gamma``'s general power: CUDA powf, held within ``GAMMA_ULP`` of the host's pow_row.
+except ``Gamma``'s general power: CUDA powf, held within ``GAMMA_ULP`` of the host's pow_row
+(``GAMMA_INVERT_ULP`` inverted).
 Non-finite inputs must land where the host puts them.
 """
 
@@ -18,7 +19,8 @@ from spectramr_io import gpu, gpu_stage  # noqa: E402
 torch = pytest.importorskip("torch")
 T = pytest.importorskip("spectramr.data.plane")
 from _device_parity import (  # noqa: E402, F401
-    GAMMA_ULP, assert_bitwise, assert_close, assert_nan_bytes, assert_ulp, seed_specials,
+    GAMMA_INVERT_ULP, GAMMA_ULP, assert_bitwise, assert_close, assert_nan_bytes, assert_ulp,
+    seed_specials,
 )
 
 GPU = pytest.mark.skipif(
@@ -281,7 +283,7 @@ def test_constant_items_raise_through_the_status_where_the_host_raises() -> None
     r = gpu.transform("RescaleIntensity", x, {"percentiles": (0, 100), "out_min_max": (0, 1),
                                               "in_min_max": None, "masked": False})  # fmt: skip
     assert torch.equal(r, x)
-    with pytest.raises(Exception, match="masked ZNormalization|option masks"):
+    with pytest.raises(Exception, match="input.mask"):  # host masks are not device input
         gpu_stage.stage("ZNormalization", {"input": x}, {"masked": True,
                         "masks": [np.ones((1, 8, 8, 4))]}, image="input")  # fmt: skip
 
@@ -383,3 +385,19 @@ def test_frame_stages_are_bitwise_the_host(shape) -> None:
 def test_rescale_with_two_order_statistics_fits_its_planned_workspace_at_bench_size() -> None:
     host, dev = _run("RescaleIntensity", ((-1, 1), (1, 99)), (1, 1, 256, 256, 96), -0.4)
     _check(host, dev, 0.0)
+
+
+@GPU
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("gamma", [0.7, -0.5, -1.3])
+def test_inverted_gamma_is_within_its_bound_of_the_host(gamma, shape) -> None:
+    """x * x^(1 - g) on the general-exponent path, special lanes included."""
+    v = _vol(shape)
+    stage = _stage("Gamma", (gamma,))
+    stage.invert_transform = True
+    host = np.stack([_host(stage, v[k], f"p{k}")[0] for k in range(shape[0])])
+    items = [stage._plane_options()] * shape[0]
+    assert items[0]["invert"] is True
+    dev = gpu.transform("Gamma", v.cuda(), items).cpu().numpy()
+    worst = assert_ulp(dev, host, GAMMA_INVERT_ULP, f"inverted Gamma {gamma}")
+    print(f"inverted Gamma {gamma} {shape}: max {worst} ulp")

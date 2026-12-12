@@ -11,10 +11,13 @@ pub const CONSTANT: i32 = 1;
 pub const REASONS: super::Reasons = &[(CONSTANT, CONSTANT, "the item's standard deviation is 0")];
 
 pub fn describe(call: &Call) -> Result<Plan> {
-    Ok(Plan {
-        status: true,
-        ..super::single(call)?
-    })
+    super::masked::read(
+        call,
+        Plan {
+            status: true,
+            ..super::single(call)?
+        },
+    )
 }
 
 pub fn message(code: i32, m: &super::MsgCtx) -> String {
