@@ -10,6 +10,7 @@
 //! allocates more than its stated peak (in each module doc).
 
 pub mod axis;
+pub mod canon;
 pub mod cat;
 pub mod cmag;
 pub(super) mod cmag_avx2;
