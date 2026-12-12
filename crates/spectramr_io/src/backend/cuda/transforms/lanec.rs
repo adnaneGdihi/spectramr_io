@@ -41,7 +41,6 @@ pub(crate) static MODULE: Module = Module {
         "in_center",
         "in_prep_z",
         "in_prep_mm",
-        "in_rs_status",
         "in_steps",
         "in_cut",
         "in_clip",

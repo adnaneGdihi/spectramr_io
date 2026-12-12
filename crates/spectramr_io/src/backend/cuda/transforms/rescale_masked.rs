@@ -50,23 +50,23 @@ pub(super) fn cut(
     Ok((cut, count))
 }
 
-/// The host's warnings as status codes, when the call carries a status vector: an empty mask
-/// (`count`, 0 when unmasked) or a constant item (`sv`'s skip flag, or every item).
-pub(super) fn warn_codes(
+/// `mk_skip_empty` on the step rows `sv` (0: none) where it has work: an empty mask to skip
+/// (`count`, 0 when unmasked) or warning codes to write (the call's status vector).
+pub(super) fn skip_empty(
     dev: &Dev,
     b: usize,
-    (sv, count): (u64, u64),
+    (count, sv): (u64, u64),
     all_const: bool,
 ) -> Result<()> {
-    if dev.status == 0 {
+    if count == 0 && dev.status == 0 {
         return Ok(());
     }
     let mut a = [
-        Arg::P(sv),
         Arg::P(count),
         u(b),
-        Arg::U(all_const.into()),
+        Arg::P(sv),
         Arg::P(dev.status),
+        Arg::U(all_const.into()),
     ];
-    dev.runc("in_rs_status", b, &mut a)
+    dev.runc("mk_skip_empty", b, &mut a)
 }

@@ -52,13 +52,15 @@ pub(super) fn table_bytes(call: &Call) -> Result<usize> {
     })
 }
 
-/// `in_prep_mm`'s table from the device min / max `mm`.
+/// `in_prep_mm`'s table from the device min / max `mm`; `(count, st)` as `in_prep_mm` takes
+/// them (0: none).
 fn minmax_table(
     dev: &Dev,
     sc: &mut Scratch,
     (mm, nseg): (u64, usize),
     (mul, add): (f32, f32),
     (floor, strict): (f32, bool),
+    (count, st): (u64, u64),
 ) -> Result<u64> {
     let sv = sc.take(24 * nseg)?;
     let mut a = [
@@ -68,7 +70,9 @@ fn minmax_table(
         Arg::F(add),
         Arg::F(floor),
         Arg::U(strict.into()),
+        Arg::P(count),
         Arg::P(sv),
+        Arg::P(st),
     ];
     dev.runc("in_prep_mm", nseg, &mut a)?;
     Ok(sv)
@@ -113,7 +117,7 @@ pub(super) fn rescale(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()
     if let Some((lo, hi)) = given
         && (hi - lo) as f32 == 0.0
     {
-        super::rescale_masked::warn_codes(dev, b, (0, count), true)?;
+        super::rescale_masked::skip_empty(dev, b, (count, 0), true)?;
         return dev.l.copy(out, x, 4 * dev.elems());
     }
     let n = dev.elems();
@@ -135,13 +139,12 @@ pub(super) fn rescale(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result<()
         None => {
             let mm1 = sc.take(8 * b)?;
             reduce::clip_min_max(dev, &mut sc, (x, out, per, b), cut, mm1)?;
-            minmax_table(dev, &mut sc, (mm1, b), (mul, add), (0.0, true))?
+            let fold = (count, dev.status);
+            let sv = minmax_table(dev, &mut sc, (mm1, b), (mul, add), (0.0, true), fold)?;
+            return steps(dev, (out, x, out), sv, per);
         }
     };
-    if count != 0 {
-        dev.runc("mk_skip_empty", b, &mut [Arg::P(count), u(b), Arg::P(sv)])?;
-    }
-    super::rescale_masked::warn_codes(dev, b, (sv, count), false)?;
+    super::rescale_masked::skip_empty(dev, b, (count, sv), false)?;
     steps(dev, (out, x, out), sv, per)
 }
 
@@ -196,7 +199,14 @@ pub(super) fn unit_range(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result
     let mut sc = scratch(dev);
     let mm = sc.take(8 * b)?;
     reduce::min_max(dev, &mut sc, (x, per, b), mm)?;
-    let sv = minmax_table(dev, &mut sc, (mm, b), (1.0, 0.0), (1e-9f64 as f32, false))?;
+    let sv = minmax_table(
+        dev,
+        &mut sc,
+        (mm, b),
+        (1.0, 0.0),
+        (1e-9f64 as f32, false),
+        (0, 0),
+    )?;
     steps(dev, (x, x, out), sv, per)
 }
 
@@ -238,7 +248,7 @@ pub(super) fn image_norm(dev: &Dev, call: &Call, (x, out): (u64, u64)) -> Result
             let mm = sc.take(8 * b)?;
             reduce::min_max(dev, &mut sc, (x, per, b), mm)?;
             let ma = ((out_range.1 - out_range.0) as f32, out_range.0 as f32);
-            let sv = minmax_table(dev, &mut sc, (mm, b), ma, (eps as f32, false))?;
+            let sv = minmax_table(dev, &mut sc, (mm, b), ma, (eps as f32, false), (0, 0))?;
             steps(dev, (x, x, out), sv, per)
         }
         Strategy::Percentile {

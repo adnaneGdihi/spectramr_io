@@ -79,8 +79,14 @@ extern "C" __global__ void mk_scatter(const float* x, u64 len, const unsigned ch
     cp_scatter(x, len, CpMask{m, flag, len}, counts, nchunk, out);
 }
 
-// An empty mask leaves the item as it is (the host warns and keeps it): skip its step row.
-extern "C" __global__ void mk_skip_empty(const u32* count, u32 nseg, float* sv) {
+// An empty mask (`count`, or null) leaves the item as it is (the host warns and keeps it): skip
+// its step row (`sv`, or null). With `st`, each item's RescaleIntensity warning code: -1 for an
+// empty mask, else -2 when every item is constant (`all_const`), else 0.
+extern "C" __global__ void mk_skip_empty(const u32* count, u32 nseg, float* sv, int* st,
+                                         u32 all_const) {
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
-    if (s < nseg && count[s] == 0) sv[6 * s + 5] = 1.f;
+    if (s >= nseg) return;
+    bool empty = count && count[s] == 0;
+    if (empty && sv) sv[6 * s + 5] = 1.f;
+    if (st) st[s] = empty ? -1 : (all_const ? -2 : 0);
 }
