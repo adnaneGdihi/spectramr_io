@@ -20,7 +20,7 @@ fn npy(name: &str, dtype: DType, fortran: bool, shape: &[usize], bytes: &[u8]) -
 
 fn checker(h: usize, w: usize) -> Vec<u8> {
     (0..h * w)
-        .map(|i| u8::from((i / w + i % w) % 3 == 0))
+        .map(|i| u8::from((i / w + i % w).is_multiple_of(3)))
         .collect()
 }
 
