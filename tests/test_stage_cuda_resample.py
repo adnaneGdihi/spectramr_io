@@ -1,6 +1,5 @@
-"""The CUDA `Resample` body, launched directly while unregistered (`_piece=True`, parity builds):
-data, type and affine of every image bitwise the host stage's, over targets, dtypes, kinds and
-interpolations."""
+"""The CUDA `Resample` and `Resize` stages: data, type and affine of every image bitwise the host
+stage's, over targets, dtypes, kinds and interpolations."""
 
 from __future__ import annotations
 
@@ -60,7 +59,7 @@ def _run(stage, dtype, shape=(9, 7, 5), name="Resample", same=False):
              for k, v in given.items()}  # fmt: skip
     with warnings.catch_warnings(record=True) as dev_warned:
         warnings.simplefilter("always")
-        dev = gpu_stage.stage(name, batch, stage._plane_options(), image="t1", _piece=True)
+        dev = gpu_stage.stage(name, batch, stage._plane_options(), image="t1")
     shown = [[(w.category, str(w.message)) for w in r] for r in (dev_warned, host_warned)]
     assert shown[0] == shown[1]
     for key in ("t1", "seg") if same else ("t1", "seg", "ref"):
@@ -109,8 +108,7 @@ def test_the_host_refusals_raise_the_hosts_text() -> None:
     batch = {k: ({**v, "data": v["data"].cuda()} if isinstance(v, dict) else v)
              for k, v in given.items()}  # fmt: skip
     with pytest.raises(TypeError) as dev:
-        gpu_stage.stage("Resample", batch, T.Resample(1.5)._plane_options(), image="t1",
-                        _piece=True)  # fmt: skip
+        gpu_stage.stage("Resample", batch, T.Resample(1.5)._plane_options(), image="t1")
     assert str(dev.value) == str(host.value)
 
 
@@ -149,7 +147,7 @@ def test_antialias_refuses_a_short_axis_with_itks_text() -> None:
     batch = {k: ({**v, "data": v["data"].cuda()} if isinstance(v, dict) else v)
              for k, v in given.items()}  # fmt: skip
     with pytest.raises(RuntimeError) as dev:
-        gpu_stage.stage("Resample", batch, stage._plane_options(), image="t1", _piece=True)
+        gpu_stage.stage("Resample", batch, stage._plane_options(), image="t1")
     assert str(dev.value) == str(host.value)
 
 
