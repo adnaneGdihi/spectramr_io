@@ -29,6 +29,9 @@ __device__ __forceinline__ float in_pow(float x, double p) {
     float g = __double2float_rn(p);
     double gd = (double)g;
     if (x > 0.0f && x < RT_INF_F) {
+        bool fast;
+        float v = pow_fast(x, gd, &fast);
+        if (fast) return v;
         double y = __dmul_rn(gd, pp_ln_f32(x));
         if (fabs(y) < 700.0) return __double2float_rn(pp_exp_f64(y));
     }
