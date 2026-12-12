@@ -1,5 +1,6 @@
 //! Numeric kernels of the data plane (SPEC-DATA-PLANE-001 §4), pure Rust on slices.
 
+pub mod alloc;
 pub mod backend;
 pub mod bloch;
 pub mod conv;

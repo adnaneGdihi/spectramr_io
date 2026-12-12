@@ -109,7 +109,7 @@ fn layout(
     let mut at = 0usize;
     let mut take = |bytes: usize| {
         let o = at;
-        at += bytes.div_ceil(256) * 256;
+        at = at.saturating_add(bytes.div_ceil(256).saturating_mul(256));
         o
     };
     let complex = 8 * n;
@@ -141,7 +141,9 @@ pub fn workspace(call: &Call, real: bool, ws: &WsCtx, opts: &[(String, Meta)]) -
     let (body, extra) = lookup(call.source, call.name)?;
     let l = Launch::new(&MODULE, ws.ordinal, 0)?;
     let e = extra(call, opts, &l, ws)?;
-    layout(&l, ws.ordinal, call.shape, lifts(real, body), e)
+    let lay = layout(&l, ws.ordinal, call.shape, lifts(real, body), e)?;
+    dev::fits(ws.ordinal, lay.bytes, call.name, "its options")?;
+    Ok(lay)
 }
 
 fn check_shape(shape: [usize; 4]) -> Result<()> {

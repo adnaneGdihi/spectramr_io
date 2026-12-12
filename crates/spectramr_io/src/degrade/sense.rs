@@ -20,6 +20,7 @@ use super::super::coils::maps_seeded::seeded_smooth_csm;
 use super::super::coils::sense::Sense;
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
+use super::super::kernels::alloc;
 use super::super::kernels::linalg::C64;
 use super::super::kernels::math::elementwise::{CHUNK, magnitude_threads, try_for_chunks};
 use super::draws::{Kind, Src, segments};
@@ -103,6 +104,18 @@ impl<'a> Setup<'a> {
             }
         }
         let per = csm_len(name, coils, (h, w))?;
+        alloc::reserve(
+            alloc::elems(&[coils, h, w], name, "n_coils")?,
+            16,
+            name,
+            "n_coils",
+        )?;
+        alloc::reserve(
+            alloc::elems(&[b, per], name, "n_coils")?,
+            4,
+            name,
+            "n_coils",
+        )?;
         let voxel = voxel_mm_or_none(ctx, name)?;
         let (given, drawn) = match ctx.inputs.get("coil_maps") {
             Some(m) => (Some(maps(m, name, (b, coils, h, w))?), None),
