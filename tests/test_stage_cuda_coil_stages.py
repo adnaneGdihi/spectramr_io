@@ -29,6 +29,11 @@ def _c(shape, seed, dtype=torch.complex64):
     return x.to(dtype)
 
 
+def _data(v):
+    """An image dict's data (the device returns a created image as one), else `v`."""
+    return v["data"] if isinstance(v, dict) and "data" in v else v
+
+
 def _bits(t):
     t = t.contiguous()
     if t.is_complex():
@@ -111,7 +116,7 @@ def _host_and_device(name, stage, entries, arrays=(), opts=None, host=None):
 def _assert_bitwise(want, dev):
     assert set(dev) == set(want), (sorted(dev), sorted(want))
     for key, w in want.items():
-        d = dev[key]
+        d = _data(dev[key])
         if isinstance(w, dict) and "data" in w:
             w = w["data"]
         if torch.is_tensor(w):
@@ -237,7 +242,7 @@ def _assert_close(want, dev, rel=2e-6):
             w = w["data"]
         if not torch.is_tensor(w):
             continue
-        d = dev[key].cpu()
+        d = _data(dev[key]).cpu()
         assert (tuple(d.shape), d.dtype) == (tuple(w.shape), w.dtype), key
         assert torch.equal(d.isnan(), w.isnan()), key
         ok = ~w.isnan()
