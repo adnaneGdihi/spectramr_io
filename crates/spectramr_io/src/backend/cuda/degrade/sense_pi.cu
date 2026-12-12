@@ -2,21 +2,24 @@
 // (sample, coil) (degrade/smooth.rs, four modes), its unit peak, the unfolding difference
 // m' - m of every aliased set and the residual x + S_c (m' - m).
 
-// field[q][p] = sum over the plane's four modes of cos(pi ((fz 0 + fy y) + fx x) + phase).
+// field[q][p] = sum over the plane's four modes of cos(pi (fy y + fx x) + phase), each mode by
+// angle addition in float64 and rounded once, as degrade/smooth.rs: a float32 argument to cosf
+// is off by its own rounding (~7 ulp of the peak), which SENSE at R = 10 amplifies past 2e-5.
 extern "C" __global__ void sn_field(const float* modes, const float* ys, const float* xs,
                                     float* field, u64 total, u32 h, u32 w) {
     u64 i = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= total) return;
     u64 hw = (u64)h * w, q = i / hw;
     u32 p = (u32)(i % hw);
-    float y = ys[p / w], x = xs[p % w], v = 0.0f;
+    double y = (double)ys[p / w], x = (double)xs[p % w], pi = (double)3.14159265358979323846f;
+    float v = 0.0f;
     const float* m = modes + 16 * q;
     for (int k = 0; k < 4; ++k) {
         const float* f = m + 4 * k;
-        float arg = __fmul_rn(3.14159265358979323846f,
-                              __fadd_rn(__fadd_rn(__fmul_rn(f[0], 0.0f), __fmul_rn(f[1], y)),
-                                        __fmul_rn(f[2], x)));
-        v = __fadd_rn(v, cosf(__fadd_rn(arg, f[3])));
+        double sa, ca, sb, cb;
+        sincos(__dmul_rn(pi, __dmul_rn((double)f[2], x)), &sa, &ca);
+        sincos(__dadd_rn(__dmul_rn(pi, __dmul_rn((double)f[1], y)), (double)f[3]), &sb, &cb);
+        v = __fadd_rn(v, __double2float_rn(__dsub_rn(__dmul_rn(ca, cb), __dmul_rn(sa, sb))));
     }
     field[i] = v;
 }
