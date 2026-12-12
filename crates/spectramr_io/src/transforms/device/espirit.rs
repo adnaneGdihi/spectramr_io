@@ -10,6 +10,7 @@
 
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
+use super::super::super::kernels::alloc;
 use super::super::super::kernels::math::axis::centred;
 use super::super::super::sample::pyrepr;
 use super::super::super::sample::subject::Meta;
@@ -152,7 +153,10 @@ pub fn describe(call: &Call) -> Result<Plan> {
         cache: None,
     };
     probe.refuse_acs(c, (h, w), (rows.len(), cols.len()))?;
-    let span = 2 * k - 1;
+    let span = k
+        .checked_mul(2)
+        .ok_or_else(|| Error::Memory(format!("ESPIRiTSensitivityTransform: kernel_size {k}")))?
+        - 1;
     let off = k as isize - 1;
     let tw = |q: usize, n: usize, dd: usize| {
         let t = -2.0
@@ -161,7 +165,10 @@ pub fn describe(call: &Call) -> Result<Plan> {
             / n as f64;
         [t.cos(), t.sin()]
     };
-    let mut tables = Vec::with_capacity((h + w) * span * 16);
+    let op = "ESPIRiTSensitivityTransform";
+    let n = alloc::elems(&[h + w, span, 16], op, "kernel_size")?;
+    let mut tables = alloc::try_vec(n, 0u8, op, "kernel_size")?;
+    tables.clear();
     for (q, n) in (0..h).map(|q| (q, h)).chain((0..w).map(|q| (q, w))) {
         for dd in 0..span {
             for v in tw(q, n, dd) {
