@@ -59,15 +59,34 @@ def test_accelerator_masks_are_bitwise_the_owners(c):
 )
 def test_partial_fourier_is_one_sided_not_the_owners_centred_block(c):
     out = np.zeros_like(c["mask"])
-    native.mask_into("partial_fourier", c["params"], out)
+    frac = native.mask_into("partial_fourier", c["params"], out)
     assert native.PARTIAL_FOURIER_SIDE == "positive"
     rows = c["params"]["line_axis"] == "y"
     kept = out.all(axis=1) if rows else out.all(axis=0)
     n = kept.size
-    k = round(n * c["params"]["pf_fraction"])
+    k = max(round(n * c["params"]["pf_fraction"]), n - n // 2)
     np.testing.assert_array_equal(np.flatnonzero(kept), np.arange(n - k, n))
-    assert out.sum() == k * (out.size // n) and kept[n // 2]
+    block = np.zeros_like(out)
+    if rows:
+        block[n - k :] = 1
+    else:
+        block[:, n - k :] = 1
+    assert (out >= block).all() and out[out.shape[0] // 2, out.shape[1] // 2]
+    assert frac == out.mean()  # the realised fraction is stamped, block and patch together
     assert not np.array_equal(out, c["mask"]), "the owner's centred block must no longer match"
+
+
+def test_partial_fourier_unites_a_wide_patch_and_rounds_up_for_odd_n():
+    out = np.zeros((256, 256), np.uint8)
+    p = {"line_axis": "x", "pf_fraction": 0.5625, "center_fraction": 0.0325}
+    frac = native.mask_into("partial_fourier", p, out)
+    assert out[:, 144:].all() and out[128, 128] and out[:, :112].any()
+    assert frac == out.mean() > 144 / 256
+    odd = np.zeros((33, 8), np.uint8)
+    native.mask_into("partial_fourier", {"line_axis": "y", "pf_fraction": 0.5, "center_fraction": 0.0}, odd)
+    assert odd[16:].all() and not odd[:16].any()
+    with pytest.raises(ValueError, match="pf_fraction"):
+        native.mask_into("partial_fourier", p | {"pf_fraction": 0.4}, out)
 
 
 def test_learned_pattern_is_the_file_or_raises_naming_it(tmp_path):

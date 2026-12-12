@@ -109,7 +109,8 @@ fn draws(d: &Bound<'_, PyDict>, keys: &[&str]) -> PyResult<Vec<Vec<i64>>> {
 }
 
 /// One `(H, W)` mask of `family`: from the injected `draws` (`ranking`, `perm`, `budget`, int64)
-/// when given, else draw `index` of `Stream(seed)`.
+/// when given, else draw `index` of `Stream(seed)`. Returns the realised sampled fraction
+/// (sampled bins / `H W`), the provenance of what the mask actually keeps.
 #[pyfunction]
 #[pyo3(signature = (family_name, params, out, draws=None, seed=0, index=0))]
 fn mask_into(
@@ -120,7 +121,7 @@ fn mask_into(
     draws: Option<Bound<'_, PyDict>>,
     seed: u64,
     index: u64,
-) -> PyResult<()> {
+) -> PyResult<f64> {
     let f = family(family_name, params.as_ref())?;
     let (h, w) = (out.shape()[0], out.shape()[1]);
     let given = match &draws {
@@ -141,7 +142,9 @@ fn mask_into(
             Some(d) => d,
             None => f.draw(h, w, &Stream::from_owner_seed(seed), index)?,
         };
-        f.mask_into(h, w, &d, dst)
+        f.mask_into(h, w, &d, dst)?;
+        let kept = dst.iter().filter(|&&v| v != 0).count();
+        Ok((kept as f64) / ((h * w).max(1) as f64))
     })
     .map_err(err)
 }

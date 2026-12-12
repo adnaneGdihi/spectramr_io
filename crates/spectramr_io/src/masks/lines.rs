@@ -75,11 +75,12 @@ pub fn vd_cartesian_1d(
 pub const PARTIAL_FOURIER_SIDE: &str = "positive";
 
 /// `PartialFourierKSpaceAccelerator` ("Half Scan", a contiguous block resting on Hermitian
-/// symmetry): the `k = round(n pf)` lines `[n - k, n)`, i.e. the positive half from its edge through
-/// DC plus an overlap of `k - (n - n // 2)` lines below DC, then the centre patch of
-/// `center_fraction`. The owner kept a block centred on DC, which is a low-pass, not partial
-/// Fourier. Raises when the block misses DC or the centre patch would add bins outside it, so the
-/// count is always `k` lines. Deterministic.
+/// symmetry): the `k = max(round(n pf), n - n // 2)` lines `[n - k, n)`, i.e. the positive half
+/// from its edge through DC plus an overlap of `k - (n - n // 2)` lines below DC (`k` rounds up to
+/// keep DC for odd `n`), united with the centre patch of `center_fraction`, which may reach below
+/// the block. The owner kept a block centred on DC, which is a low-pass, not partial Fourier.
+/// Raises only for `pf_fraction` outside `[0.5, 1]`. The caller reads the realised fraction off
+/// the mask (`mask_into` returns it). Deterministic.
 pub fn partial_fourier(
     h: usize,
     w: usize,
@@ -95,27 +96,10 @@ pub fn partial_fourier(
         )));
     }
     let (n, _) = lines_of(h, w, rows);
-    let k = py_round(n as f64 * pf_fraction) as usize;
-    if n - k > n / 2 {
-        return Err(Error::Value(format!(
-            "partial_fourier: pf_fraction {pf_fraction} keeps {k} of {n} lines, which misses DC \
-             (line {}); it needs at least {}",
-            n / 2,
-            n - n / 2
-        )));
-    }
+    let k = (py_round(n as f64 * pf_fraction) as usize).max(n - n / 2);
     let lines: Vec<i64> = (n - k..n).map(|l| l as i64).collect();
     scatter_lines(out, h, w, rows, &lines, k)?;
-    let kept = out.iter().filter(|&&v| v != 0).count();
-    center_patch(out, h, w, center_fraction)?;
-    if out.iter().filter(|&&v| v != 0).count() != kept {
-        return Err(Error::Value(format!(
-            "partial_fourier: the center_fraction {center_fraction} patch reaches below line {} \
-             that pf_fraction {pf_fraction} keeps; raise pf_fraction or lower center_fraction",
-            n - k
-        )));
-    }
-    Ok(())
+    center_patch(out, h, w, center_fraction).map(|_| ())
 }
 
 /// `DensityNestedKSpaceAccelerator`: a centre-out core of `core_fraction` (a disc of that area
