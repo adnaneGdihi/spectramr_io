@@ -35,6 +35,7 @@ pub(crate) static MODULE: Module = Module {
         "rd_stats",
         "in_noise",
         "in_gamma",
+        "in_gamma_sign",
         "in_scale",
         "in_center",
         "in_prep_z",
