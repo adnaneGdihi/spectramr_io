@@ -205,11 +205,7 @@ fn program(
             &mut p,
             ch.is_multiple_of(2) && kspace && mode == HeadMode::RssImage,
         );
-        let x = if ch.is_multiple_of(2) {
-            held(plan, tr)?
-        } else {
-            tr
-        };
+        let x = held(plan, tr)?;
         emit(&mut p, 2.0, x);
         return Ok(Some(Step {
             p,
