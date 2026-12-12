@@ -79,11 +79,11 @@ __device__ void hd_rss(const T* z, unsigned cplx, T* r, unsigned b, unsigned C, 
             unsigned ch = strided ? k * G + g : g * per + k;
             u64 e = (item * C + ch) * plane + q;
             T m = cplx ? hd_abs<T>(z[2 * e], z[2 * e + 1]) : (T)fabs((double)z[e]);
-            part = part + m * m;
+            part = xn_add(part, xn_mul(m, m));
         }
-        acc = g0 == 0 ? part : acc + part;
+        acc = g0 == 0 ? part : xn_add(acc, part);
     }
-    r[t] = sqrt(acc);
+    r[t] = xn_sqrt(acc);
 }
 
 template <typename T>
@@ -115,7 +115,7 @@ __device__ void hd_div(T* r, const double* by, unsigned n, u64 per) {
     u64 t = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     u64 item = t / per;
     T v = r[t];
-    for (unsigned j = 0; j < n; ++j) v = v / (T)by[item * n + j];
+    for (unsigned j = 0; j < n; ++j) v = xn_div(v, (T)by[item * n + j]);
     r[t] = v;
 }
 

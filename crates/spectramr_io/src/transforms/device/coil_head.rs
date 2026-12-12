@@ -9,6 +9,7 @@
 use super::super::super::coils::kspace::Pairing;
 use super::super::super::core::dtype::DType;
 use super::super::super::core::error::{Error, Result};
+use super::super::super::core::meta::Meta;
 use super::super::super::sample::precision::PrecisionPlan;
 use super::super::project::coil_head::{HeadMode, Served};
 use super::super::project::coil_head_phase_ref::PhaseRef;
@@ -27,6 +28,27 @@ type Head = (
     Vec<String>,
     Option<String>,
 );
+
+/// The stamps the head reads: the split, the layout and the divisors, in that order.
+pub(super) fn stamps(items: &[Vec<(String, Meta)>]) -> Result<Vec<String>> {
+    let mut out: Vec<String> = Vec::new();
+    for o in items {
+        let CoilStage::Head(h) = super::build::<CoilStage>(o.clone())? else {
+            continue;
+        };
+        let split = h.phase_ref.as_ref().and_then(|p| p.split_key.clone());
+        for k in split
+            .into_iter()
+            .chain(h.layout_key.clone())
+            .chain(h.divisors.clone())
+        {
+            if !out.contains(&k) {
+                out.push(k);
+            }
+        }
+    }
+    Ok(out)
+}
 
 pub(super) fn head(s: &CoilStage) -> Option<Head> {
     let CoilStage::Head(h) = s else { return None };

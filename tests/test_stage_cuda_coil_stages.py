@@ -36,13 +36,6 @@ def _bits(t):
     return t.view({1: torch.uint8, 4: torch.int32, 8: torch.int64}[t.element_size()])
 
 
-def _nan(t):
-    t = t.contiguous()
-    if t.is_complex():
-        t = torch.view_as_real(t).contiguous()
-    return t.isnan() if t.is_floating_point() else torch.zeros_like(t, dtype=torch.bool)
-
-
 def _kspace(c, dtype, seed, gap):
     x = _c((B, c, 9, 8, 1), seed, dtype)
     x[:, :, :, ::gap] = 0
@@ -111,10 +104,7 @@ def _host_and_device(name, stage, entries, arrays=(), opts=None, host=None):
     want = nat.plane_collate(out)
     batch = {k: v.cuda() for k, v in entries.items()} | {"file_id": list(IDS)} | (host or {})
     opts = stage._plane_options() if opts is None else opts
-    # Private stamps are not in gpu_stage's default meta keys, so they are handed over as meta.
-    meta = None if host is None else [{"file_id": IDS[k]} | {key: v[k] for key, v in host.items()}
-                                      for k in range(B)]  # fmt: skip
-    dev = dict(gpu_stage.stage(name, batch, opts, meta=meta).check())
+    dev = dict(gpu_stage.stage(name, batch, opts).check())
     return want, dev
 
 
@@ -127,10 +117,7 @@ def _assert_bitwise(want, dev):
         if torch.is_tensor(w):
             d = d.cpu()
             assert (tuple(d.shape), d.dtype) == (tuple(w.shape), w.dtype), key
-            # Bitwise apart from the NaN payload (CUDA writes 0x7fff..., x86 0xffc0...).
-            dn, wn = _nan(d), _nan(w)
-            assert torch.equal(dn, wn), (key, "NaN positions")
-            assert torch.equal(_bits(d)[~dn], _bits(w)[~wn]), (key, (_bits(d) != _bits(w)).sum())
+            assert torch.equal(_bits(d), _bits(w)), (key, (_bits(d) != _bits(w)).sum())
         else:
             assert type(d) is type(w) and d == w, (key, d, w)
 
@@ -411,10 +398,12 @@ def test_coil_head_modes_match_the_host(method, served, data, mode) -> None:
     else:
         x = _c((B, c, 8, 6, 2), 3, torch.complex64 if data == "c64" else torch.complex128)
     x.view(-1)[5] = complex(1e-45, -3e-39) if x.is_complex() else 1e-45
+    fft = served == "kspace" and (method in HEAD_FFT) and data != "odd64"
+    if not fft:
+        x = _poison(x)  # bitwise cases carry NaN and inf too: their bytes must be the host's
     o = _head(method, served=served, mode=mode)
     r = _host_and_device("CoilCombineTransform", _shell("CoilCombineTransform", o),
                          {"input": x, "target": x.clone()}, opts=o)  # fmt: skip
-    fft = served == "kspace" and (method in HEAD_FFT) and data != "odd64"
     (_assert_close if fft else _assert_bitwise)(*r)
 
 
@@ -445,9 +434,7 @@ def test_coil_head_divisors_divide_the_hosts_rss_in_the_held_precision() -> None
                             _head("rss_image", served="image")).check()  # fmt: skip
     by = [np.array([2.0 + k, 0.5]) for k in range(B)]
     o = _head("rss_image", served="image", divisors=["_by"])
-    meta = [{"file_id": IDS[k], "_by": by[k]} for k in range(B)]
-    got = gpu_stage.stage("CoilCombineTransform", x | {"file_id": list(IDS), "_by": by}, o,
-                          meta=meta).check()  # fmt: skip
+    got = gpu_stage.stage("CoilCombineTransform", x | {"file_id": list(IDS), "_by": by}, o).check()
     assert "_by" not in got
     for j, key in enumerate(["input", "target"]):
         div = torch.tensor([float(b[j]) for b in by], dtype=torch.float32).view(B, 1, 1, 1, 1)
@@ -460,9 +447,8 @@ def test_coil_head_divisors_divide_the_hosts_rss_in_the_held_precision() -> None
 def test_coil_head_layout_groups_are_the_rss_of_their_coils() -> None:
     x = _c((B, 6, 8, 6, 1), 8)  # channels (coil, group) coil-major: 3 coils x 2 groups
     o = _head("rss_image", served="image", layout_key="_layout") | {"keys": ["input"]}
-    meta = [{"file_id": IDS[k], "_layout": [3, 2]} for k in range(B)]
     got = gpu_stage.stage("CoilCombineTransform", {"input": x.cuda(), "file_id": list(IDS),
-                          "_layout": [[3, 2]] * B}, o, meta=meta).check()  # fmt: skip
+                          "_layout": [[3, 2]] * B}, o).check()  # fmt: skip
     assert "_layout" not in got
     d = got["input"]["data"] if isinstance(got["input"], dict) else got["input"]
     plain = _head("rss_image", served="image") | {"keys": ["input"]}
@@ -497,3 +483,13 @@ def test_coil_head_half_plan_is_refused_by_name() -> None:
     batch = {"input": _c((B, 4, 8, 6, 1), 12).cuda(), "file_id": list(IDS)}
     with pytest.raises(NotImplementedError, match="half-precision plan"):
         gpu_stage.stage("CoilCombineTransform", batch, o)
+
+
+@GPU
+def test_a_stamp_left_out_of_given_meta_raises_by_stage_and_key() -> None:
+    o = _head("phase_reference_rss", reference="ref", split_key="_split") | {"keys": ["input"]}
+    e = {"ref": _c((B, 2, 4, 8, 6), 9).cuda(), "input": _c((B, 2, 4, 8, 6), 10).cuda()}
+    batch = e | {"file_id": list(IDS), "_split": [2] * B}
+    meta = [{"file_id": i} for i in IDS]
+    with pytest.raises(ValueError, match="CoilCombineTransform: the batch carries the stamp '_split'"):
+        gpu_stage.stage("CoilCombineTransform", batch, o, meta=meta)

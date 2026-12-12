@@ -119,8 +119,8 @@ __device__ void cc_mix(const R* x, R* y, const double2* mix, bool pairs, unsigne
             xr = x[2 * e];
             xi = x[2 * e + 1];
         }
-        re = re + (zr * xr - zi * xi);
-        im = im + (zr * xi + zi * xr);
+        re = xn_add(re, xn_sub(xn_mul(zr, xr), xn_mul(zi, xi)));
+        im = xn_add(im, xn_add(xn_mul(zr, xi), xn_mul(zi, xr)));
     }
     if (pairs) {
         u64 pr = ((item * k + kk) * 2) * hw + q;

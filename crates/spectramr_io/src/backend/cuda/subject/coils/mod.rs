@@ -21,6 +21,7 @@ pub(in crate::backend::cuda) static MODULE: Module = Module {
     source: concat!(
         include_str!("../../runtime/hypot.cu"),
         include_str!("../../runtime/hypot64.cu"),
+        include_str!("../../runtime/x86nan.cu"),
         include_str!("la.cu"),
         include_str!("eigh.cu"),
         include_str!("eigh_top.cu"),

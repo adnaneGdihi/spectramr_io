@@ -231,6 +231,15 @@ pub fn message(name: &str, code: i32, m: &MsgCtx) -> String {
     }
 }
 
+/// The per-item stamps stage `name` reads under `items`' options (keys named by an option, so
+/// not among the batch's standing meta keys): the caller hands each over as item meta.
+pub fn stamps(name: &str, items: &[Vec<(String, Meta)>]) -> Result<Vec<String>> {
+    match name {
+        "CoilCombineTransform" => coil_head::stamps(items),
+        _ => Ok(Vec::new()),
+    }
+}
+
 /// The status codes stage `name` writes, with their reasons (empty: it reports none).
 pub fn reasons(name: &str) -> Reasons {
     SUBJECT.iter().find(|s| s.0 == name).map_or(&[], |s| s.2)

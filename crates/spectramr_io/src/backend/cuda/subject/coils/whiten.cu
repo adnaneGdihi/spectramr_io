@@ -90,8 +90,8 @@ __device__ void wh_mix(const R* x, R* y, const float2* wm, unsigned b, unsigned 
             xr = x[(((u64)item * n + ch) * post + q) * 2];
             xi = x[(((u64)item * n + ch) * post + q) * 2 + 1];
         }
-        re = re + (zr * xr - zi * xi);
-        im = im + (zr * xi + zi * xr);
+        re = xn_add(re, xn_sub(xn_mul(zr, xr), xn_mul(zi, xi)));
+        im = xn_add(im, xn_add(xn_mul(zr, xi), xn_mul(zi, xr)));
     }
     if (pairs) {
         y[(((u64)item * n + k) * 2) * post + q] = re;
@@ -130,10 +130,10 @@ __device__ __forceinline__ float wh_mag(float v) { return fabsf(v); }
 __device__ __forceinline__ double wh_mag(double v) { return fabs(v); }
 __device__ __forceinline__ float wh_mag(float2 v) { return hypot_cr(v.x, v.y); }
 __device__ __forceinline__ double wh_mag(double2 v) { return hypot64_cr(v.x, v.y); }
-__device__ __forceinline__ float wh_over(float v, float d) { return v / d; }
-__device__ __forceinline__ double wh_over(double v, double d) { return v / d; }
-__device__ __forceinline__ float2 wh_over(float2 v, float d) { float r = 1.f / d; return make_float2(v.x * r, v.y * r); }
-__device__ __forceinline__ double2 wh_over(double2 v, double d) { double r = 1.0 / d; return make_double2(v.x * r, v.y * r); }
+__device__ __forceinline__ float wh_over(float v, float d) { return xn_div(v, d); }
+__device__ __forceinline__ double wh_over(double v, double d) { return xn_div(v, d); }
+__device__ __forceinline__ float2 wh_over(float2 v, float d) { float r = xn_div(1.f, d); return make_float2(xn_mul(v.x, r), xn_mul(v.y, r)); }
+__device__ __forceinline__ double2 wh_over(double2 v, double d) { double r = xn_div(1.0, d); return make_double2(xn_mul(v.x, r), xn_mul(v.y, r)); }
 template <typename T, typename R>
 __device__ void wh_unit(const T* m, T* out, unsigned coils, u64 post, unsigned b) {
     u64 t = (u64)blockIdx.x * blockDim.x + threadIdx.x;
@@ -146,11 +146,11 @@ __device__ void wh_unit(const T* m, T* out, unsigned coils, u64 post, unsigned b
         R part = 0;
         for (unsigned c = g; c < min(g + 16, coils); ++c) {
             R a = wh_mag(s[(u64)c * post]);
-            part = part + a * a;
+            part = xn_add(part, xn_mul(a, a));
         }
-        acc = g == 0 ? part : acc + part;
+        acc = g == 0 ? part : xn_add(acc, part);
     }
-    R d = sqrt(acc + (R)1e-8);
+    R d = xn_sqrt(xn_add(acc, (R)1e-8));
     for (unsigned c = 0; c < coils; ++c) o[(u64)c * post] = wh_over(s[(u64)c * post], d);
 }
 #define WH_UNIT(TAG, T, R)                                                                      \
