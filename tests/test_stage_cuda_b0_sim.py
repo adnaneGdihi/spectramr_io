@@ -13,6 +13,8 @@ nat = pytest.importorskip("spectramr_io")
 from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
+from _device_parity import assert_bitwise, seed_specials  # noqa: E402
+
 T = pytest.importorskip("spectramr.data.plane")
 P = pytest.importorskip("spectramr.data.plane.project")
 pytestmark = pytest.mark.skipif(
@@ -34,6 +36,7 @@ def _x(b, dtype, shape=(2, 17, 12, 3), seed=0, special=False):
     if special:
         flat = torch.view_as_real(x).view(-1) if dtype.is_complex else x.view(-1)
         flat[5], flat[50], flat[99], flat[140] = float("nan"), float("inf"), -float("inf"), 1e-40
+        seed_specials(x)
     return x
 
 
@@ -56,11 +59,7 @@ def _run(stage, entries, b, labels=()):
 
 
 def _bitwise(got, want, what):
-    assert got.shape == want.shape and got.dtype == want.dtype, what
-    gr = torch.view_as_real(got) if got.is_complex() else got
-    wr = torch.view_as_real(want) if want.is_complex() else want
-    assert torch.equal(gr.isnan(), wr.isnan()), f"{what}: NaN positions"
-    assert torch.equal(gr.nan_to_num(0.0, 1e30, -1e30), wr.nan_to_num(0.0, 1e30, -1e30)), what
+    assert_bitwise(got, want, what)
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.complex64])

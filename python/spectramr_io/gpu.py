@@ -97,7 +97,8 @@ def _torch_ranks_in_input_dtype() -> bool:
 
 
 def provenance(shape: tuple[int, int, int, int] | None = None) -> dict[str, str]:
-    """Libraries the stage opened, the cuBLAS pins and, for ``shape``, the rigid_motion route."""
+    """Libraries the stage opened, the cuBLAS pins, the host plan cache's capacity and, for
+    ``shape``, the rigid_motion route."""
     _require_build()
     return dict(_native.gpu_provenance(shape))
 

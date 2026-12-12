@@ -128,3 +128,23 @@ def test_mixed_sizes_raise_the_collate_refusal():
     batch = {"kspace": {"data": _kspace().cuda()}, "file_id": ["a", "b"]}
     with pytest.raises(ValueError, match="one batch tensor cannot hold both"):
         gpu_stage.stage(NAME, batch, [a, b]).check()
+
+
+def test_a_cached_plan_is_the_fresh_plan_and_the_capacity_is_stamped():
+    # The second call of the same options hits the host plan cache; it must match the host again.
+    opts = _options("iterative", 2, 6, trajectory="golden_angle", trajectory_scale=0.9)
+    _compare(opts, _kspace())
+    _compare(opts, _kspace())
+    assert gpu.provenance()["host_plan_cache"] == "32 entries (default)"
+
+
+@pytest.mark.parametrize("value", ["x", "-1", "4097"])
+def test_an_invalid_cache_capacity_raises_naming_the_env(value):
+    import os
+    import subprocess
+    import sys
+
+    code = "from spectramr_io import gpu; gpu.provenance()"
+    env = {**os.environ, "SPECTRAMR_IO_HOST_PLAN_CACHE": value}
+    r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+    assert r.returncode != 0 and "SPECTRAMR_IO_HOST_PLAN_CACHE" in r.stderr, r.stderr[-400:]

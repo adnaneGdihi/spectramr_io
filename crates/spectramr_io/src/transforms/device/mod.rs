@@ -27,6 +27,7 @@ pub mod mrf_spiral;
 pub mod noise_gate;
 pub mod non_cartesian;
 pub mod nufft_recon;
+pub mod plan_cache;
 pub mod qmap_ulf;
 pub mod rep;
 pub mod resample;

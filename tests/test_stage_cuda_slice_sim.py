@@ -13,6 +13,8 @@ nat = pytest.importorskip("spectramr_io")
 from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
+from _device_parity import assert_bitwise, seed_specials  # noqa: E402
+
 T = pytest.importorskip("spectramr.data.plane")
 P = pytest.importorskip("spectramr.data.plane.project")
 pytestmark = pytest.mark.skipif(
@@ -35,6 +37,7 @@ def _x(b, dtype, seed=0, special=False):
     if special:
         flat = x.view(-1)
         flat[3], flat[40], flat[77], flat[90] = float("nan"), float("inf"), -float("inf"), 1e-40
+        seed_specials(x)
     return x
 
 
@@ -66,10 +69,7 @@ def test_slice_profile_is_bitwise_the_host(profile, decimate, dtype):
     for k, h in enumerate(host):
         for key in entries:
             got, want = _data(dev[key])[k], h[key].data
-            assert got.dtype == want.dtype and got.shape == want.shape, key
-            assert torch.equal(got.isnan(), want.isnan()), f"{key} {k} NaN positions"
-            fin = ~want.isnan()
-            assert torch.equal(got[fin], want[fin]), f"{profile} {key} item {k}"
+            assert_bitwise(got, want, f"{profile} {key} item {k}")
         if decimate:
             assert dev["slice_profile_ratio"][k] == h["slice_profile_ratio"]
             assert dev["slice_profile_z_axis"][k] == h["slice_profile_z_axis"]

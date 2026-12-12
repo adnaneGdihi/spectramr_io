@@ -15,6 +15,8 @@ nat = pytest.importorskip("spectramr_io")
 from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
+from _device_parity import assert_nan_bytes  # noqa: E402
+
 T = pytest.importorskip("spectramr.data.plane")
 P = pytest.importorskip("spectramr.data.plane.project")
 pytestmark = pytest.mark.skipif(
@@ -44,8 +46,7 @@ def _close(got, want, what, rtol=RTOL):
     assert got.shape == want.shape and got.dtype == want.dtype, (what, got.shape, want.shape)
     gr = torch.view_as_real(got) if got.is_complex() else got
     wr = torch.view_as_real(want) if want.is_complex() else want
-    assert torch.equal(gr.isnan(), wr.isnan()), f"{what}: NaN positions"
-    assert torch.equal(gr.isinf(), wr.isinf()), f"{what}: Inf positions"
+    assert_nan_bytes(got, want, what)
     fin = wr.isfinite()
     if not fin.any():
         return

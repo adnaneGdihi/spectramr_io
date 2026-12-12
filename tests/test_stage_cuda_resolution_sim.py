@@ -14,6 +14,8 @@ nat = pytest.importorskip("spectramr_io")
 from spectramr_io import gpu  # noqa: E402
 
 torch = pytest.importorskip("torch")
+from _device_parity import assert_bitwise, assert_nan_bytes  # noqa: E402
+
 T = pytest.importorskip("spectramr.data.plane")
 P = pytest.importorskip("spectramr.data.plane.project")
 pytestmark = pytest.mark.skipif(
@@ -59,7 +61,7 @@ def _close(got, want, tol, what):
     assert got.shape == want.shape and got.dtype == want.dtype, what
     gr = torch.view_as_real(got) if got.is_complex() else got
     wr = torch.view_as_real(want) if want.is_complex() else want
-    assert torch.equal(gr.isnan(), wr.isnan()) and torch.equal(gr.isinf(), wr.isinf()), what
+    assert_nan_bytes(got, want, what)
     fin = wr.isfinite()
     peak = wr[fin].abs().max().clamp_min(1e-30)
     err = (gr[fin] - wr[fin]).abs().max() / peak
@@ -93,7 +95,7 @@ def test_full_window_is_bitwise():
     x[0, 0, 1, 2, 3] = float("nan")
     host, dev = _run(stage, {"input": x}, 2)
     for k, h in enumerate(host):
-        assert torch.equal(dev["input"][k].nan_to_num(7.0), h["input"].data.nan_to_num(7.0))
+        assert_bitwise(dev["input"][k], h["input"].data, f"item {k}")
 
 
 def test_nonfinite_positions_match():
@@ -103,4 +105,4 @@ def test_nonfinite_positions_match():
     host, dev = _run(stage, {"input": x}, 2)
     for k, h in enumerate(host):
         got, want = dev["input"][k], h["input"].data
-        assert torch.equal(got.isnan(), want.isnan()) and torch.equal(got.isinf(), want.isinf())
+        assert_nan_bytes(got, want, f"item {k}")

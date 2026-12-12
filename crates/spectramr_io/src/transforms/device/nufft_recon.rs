@@ -18,6 +18,7 @@ use super::super::project::nufft_recon::{
     Dcf, Layout, NAME, NufftRecon, Scaling, Size, Source, size_of,
 };
 use super::super::project::nufft_recon_input::{axes_of, budget, golden_angle};
+use super::plan_cache;
 use super::{Call, Output, Plan, build, input, like, meta};
 
 pub const PARAMS: usize = 5;
@@ -117,7 +118,8 @@ fn axes(call: &Call, s: &NufftRecon, k: usize) -> Result<([usize; 2], [f32; 2])>
 pub fn describe(call: &Call) -> Result<Plan> {
     let (sts, (h, w), m, coils) = shape(call)?;
     let st = &sts[0];
-    let sh = &input(call, &st.kspace_key)?.shape;
+    let x = input(call, &st.kspace_key)?;
+    let (sh, x_dtype) = (&x.shape, x.dtype);
     let b = sh[0];
     let mut params = vec![h as f64, w as f64, coils as f64, m as f64, 0.0];
     let (mut reads, mut drops) = (vec![st.kspace_key.clone()], Vec::new());
@@ -147,17 +149,27 @@ pub fn describe(call: &Call) -> Result<Plan> {
             Source::GoldenAngle => match (0..k).find(|&q| call.items[q] == call.items[k]) {
                 Some(q) => planned[q],
                 None => {
-                    let (k0, k1) = golden_angle((a, sp), sc[0])?;
-                    let plan = NufftPlan::new(s.geometry((h, w))?, &k0, &k1, 1)?;
-                    let wts = s.weights(&plan, (&k0, &k1), (a, sp))?;
+                    let key = format!(
+                        "{NAME}|{:?}|{h}x{w}|{a}x{sp}|{:08x}|{}",
+                        call.items[k],
+                        sc[0].to_bits(),
+                        x_dtype.name()
+                    );
+                    let planned = plan_cache::get_or_make(key, || {
+                        let (k0, k1) = golden_angle((a, sp), sc[0])?;
+                        let plan = NufftPlan::new(s.geometry((h, w))?, &k0, &k1, 1)?;
+                        let wts = s.weights(&plan, (&k0, &k1), (a, sp))?;
+                        Ok((k0, k1, wts))
+                    })?;
+                    let (k0, k1, wts) = &*planned;
                     let co = tab.len() as f64;
-                    tab.extend(k0.iter().chain(&k1));
+                    tab.extend(k0.iter().chain(k1));
                     let wo = if wts.is_some() {
                         tab.len() as f64
                     } else {
                         -1.0
                     };
-                    tab.extend(wts.unwrap_or_default());
+                    tab.extend(wts.iter().flatten());
                     (co, wo)
                 }
             },

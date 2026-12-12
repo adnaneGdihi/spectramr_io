@@ -14,6 +14,8 @@ from spectramr_io import gpu  # noqa: E402
 
 np = pytest.importorskip("numpy")
 torch = pytest.importorskip("torch")
+from _device_parity import assert_nan_bytes, seed_specials  # noqa: E402
+
 T = pytest.importorskip("spectramr.data.plane")
 P = pytest.importorskip("spectramr.data.plane.project")
 pytestmark = pytest.mark.skipif(
@@ -49,6 +51,7 @@ def _x(b, dtype, shape=(2, 7, 6, 5), special=False):
     if special:
         flat = torch.view_as_real(x).view(-1) if dtype.is_complex else x.view(-1)
         flat[11], flat[60], flat[123], flat[170] = float("nan"), float("inf"), -float("inf"), 1e-40
+        seed_specials(x)
     return x
 
 
@@ -71,7 +74,7 @@ def _close(got, want, rtol, what):
     assert got.shape == want.shape and got.dtype == want.dtype, what
     gr = torch.view_as_real(got) if got.is_complex() else got
     wr = torch.view_as_real(want) if want.is_complex() else want
-    assert torch.equal(gr.isnan(), wr.isnan()) and torch.equal(gr.isinf(), wr.isinf()), what
+    assert_nan_bytes(got, want, what)
     fin = wr.isfinite()
     peak = wr[fin].abs().max().clamp_min(1e-30)
     err = (gr[fin] - wr[fin]).abs().max() / peak
