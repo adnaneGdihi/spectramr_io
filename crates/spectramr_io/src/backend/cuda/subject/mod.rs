@@ -291,11 +291,11 @@ pub use piece::{apply_piece, plan_piece};
 #[cfg(feature = "parity")]
 pub use probe::{PROBES, probe};
 
-/// Run `call` on `ordinal`'s `stream` into the caller's buffers.
-pub fn apply(call: &Call, at: (i32, u64), bufs: &Buffers) -> Result<()> {
-    let (p, need) = plan(call, at.0)?;
+/// Run `call` on `ordinal`'s `stream` into the caller's buffers, with the plan and workspace
+/// bytes [`plan`] gave for it (planned once per call).
+pub fn apply(call: &Call, at: (i32, u64), bufs: &Buffers, planned: (&Plan, usize)) -> Result<()> {
     let body = lookup(call.name).ok().map(|o| o.2);
-    launch::launch(call, at, bufs, (&p, need), body)
+    launch::launch(call, at, bufs, planned, body)
 }
 
 fn lookup(name: &str) -> Result<(&'static str, Bytes, Run)> {

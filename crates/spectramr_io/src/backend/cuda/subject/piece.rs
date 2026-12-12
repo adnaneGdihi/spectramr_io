@@ -22,7 +22,11 @@ pub fn plan_piece(call: &Call, ordinal: i32) -> Result<(Plan, usize)> {
 }
 
 /// [`apply`] of an unregistered piece.
-pub fn apply_piece(call: &Call, at: (i32, u64), bufs: &Buffers) -> Result<()> {
-    let (p, need) = plan_piece(call, at.0)?;
-    launch(call, at, bufs, (&p, need), Some(piece(call.name)?.2))
+pub fn apply_piece(
+    call: &Call,
+    at: (i32, u64),
+    bufs: &Buffers,
+    planned: (&Plan, usize),
+) -> Result<()> {
+    launch(call, at, bufs, planned, Some(piece(call.name)?.2))
 }

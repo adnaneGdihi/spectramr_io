@@ -174,28 +174,17 @@ def stage(
         _image_meta(k, v, b, entries)
         if v.get("affine") is not None:
             tensors[f"{k}.affine"] = torch.as_tensor(v["affine"], dtype=torch.float64).to(dev)
-    descs = [(k, list(v.shape), str(v.dtype).removeprefix("torch.")) for k, v in tensors.items()]
     keys = None if seeds is None else [int(s) for s in seeds]
-    reads, outs, has_status, nbytes, host, drops, like, warns = _native.gpu_stage_plan(
-        name, descs, per, entries, dev.index, image=image, seeds=keys, piece=_piece
-    )
-    for k in reads:
-        if not tensors[k].is_contiguous():
-            raise ValueError(f"{name}: batch[{k!r}] must be contiguous (tensor.contiguous())")
-    out = {k: torch.empty(s, dtype=getattr(torch, d), device=dev) for k, s, d in outs}
-    status = aux = cells = None
-    if has_status:  # int32 (B,) codes, then two float64 aux per item from byte 8 ceil(B / 2)
-        cells = torch.empty(2 * ((b + 1) // 2) + 4 * b, dtype=torch.int32, device=dev)
-        status, aux = cells[:b], cells[2 * ((b + 1) // 2) :].view(torch.float64).view(b, 2)
-    ws = torch.empty(max(nbytes, 1), dtype=torch.uint8, device=dev)
     ids = tuple(str(e.get("file_id", f"item {k}")) for k, e in enumerate(entries))
-    record = gpu_status.reserve(name, ids, dev, tuple(per)) if has_status else (0, 0, 0)
-    _native.gpu_stage_apply(
-        name, dev.index, torch.cuda.current_stream(dev).cuda_stream, descs, per, entries,
-        [tensors[k] for k in reads], [out[k] for k, _, _ in outs],
-        None if status is None else cells, ws, image=image, seeds=keys, record=record,
-        piece=_piece,
+    # One crossing: plan, allocate, reserve the status record and launch; nothing waits.
+    reads, outs, cells, host, drops, like, warns, record = _native.gpu_stage_run(
+        name, list(tensors.items()), per, entries, ids, dev,
+        torch._C._cuda_getCurrentRawStream(dev.index), image=image, seeds=keys, piece=_piece,
     )  # fmt: skip
+    out = dict(outs)
+    status = aux = None
+    if cells is not None:  # int32 (B,) codes, then two float64 aux per item from byte 8 ceil(B / 2)
+        status, aux = cells[:b], cells[2 * ((b + 1) // 2) :].view(torch.float64).view(b, 2)
     res = DeviceBatch(batch)
     for k in drops:  # consumed by the stage, as the host stage removes them
         res.pop(k, None)
