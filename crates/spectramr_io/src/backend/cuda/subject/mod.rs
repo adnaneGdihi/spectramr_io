@@ -15,6 +15,7 @@ pub use check::Extents;
 mod coil;
 mod crop_pad;
 mod kept;
+mod kspace_norm;
 mod launch;
 mod layout;
 mod noise_gate;
@@ -61,6 +62,8 @@ pub(crate) static MODULE: Module = Module {
         include_str!("kept.cu"),
         include_str!("truncation.cu"),
         include_str!("undersample.cu"),
+        include_str!("../runtime/select.cu"),
+        include_str!("kspace_norm.cu"),
         include_str!("probe.cu")
     ),
     kernels: &[
@@ -126,6 +129,24 @@ pub(crate) static MODULE: Module = Module {
         "us_mask_c16",
         "us_mag_c8",
         "us_mag_c16",
+        "q_init",
+        "q_hist",
+        "q_pick",
+        "kn_pkeys_f4",
+        "kn_pkeys_f8",
+        "kn_pkeys_c8",
+        "kn_pkeys_c16",
+        "kn_ipack_f4",
+        "kn_ipack_f8",
+        "kn_ipack_c8",
+        "kn_rss",
+        "kn_level",
+        "kn_div_f4",
+        "kn_divlog_f4",
+        "kn_cmul_f4",
+        "kn_div_f8",
+        "kn_divlog_f8",
+        "kn_cmul_f8",
         "tr_cut1",
         "tr_cut2",
         "tr_cut4",
@@ -268,6 +289,11 @@ const OPS: &[(&str, Bytes, Run)] = &[
         "RetrospectiveImageUndersampling",
         undersample::bytes,
         undersample::run,
+    ),
+    (
+        "KSpaceNormalizationTransform",
+        kspace_norm::bytes,
+        kspace_norm::run,
     ),
 ];
 

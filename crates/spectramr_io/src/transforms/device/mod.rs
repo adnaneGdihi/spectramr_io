@@ -20,6 +20,8 @@ pub mod digital_twin;
 pub mod fixed_scale;
 pub mod kept;
 pub mod kspace_input;
+pub mod kspace_norm;
+mod kspace_norm_job;
 pub mod layout;
 pub mod noise_gate;
 pub mod plan_cache;
@@ -163,6 +165,7 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("Resample", resample),
     row!("Resize", resize),
     row!("RetrospectiveImageUndersampling", undersample),
+    row!("KSpaceNormalizationTransform", kspace_norm),
 ];
 
 /// The multi-output stage names that have a description.
