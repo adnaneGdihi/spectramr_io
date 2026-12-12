@@ -41,6 +41,9 @@ mod masks_rep;
 mod masks_traj;
 mod mat;
 mod math;
+mod nex;
+#[cfg(feature = "cuda")]
+mod nex_cuda;
 mod nifti;
 mod norm;
 mod norm_map;
@@ -128,6 +131,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     poisson::register(m)?;
     norm::register(m)?;
     norm_map::register(m)?;
+    nex::register(m)?;
     nifti::register(m)?;
     header::register(m)?;
     freesurfer::register(m)?;
