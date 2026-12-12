@@ -109,9 +109,31 @@ pub fn sum_f64<T: Real>(x: &[T], threads: usize) -> Result<f64> {
     })?))
 }
 
-/// Sum of `|x|^2` in float64 with the fixed tree (`|x|` as [`Elem::magnitude`], squared in float64).
+/// [`leaf_sum`]'s eight lanes over [`Elem::norm_sq_f64`].
+#[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
+fn leaf_sum_sq<M: Elem>(x: &[M]) -> f64 {
+    let mut l = [0f64; 8];
+    let (body, tail) = x.as_chunks::<8>();
+    for c in body {
+        for (acc, &v) in l.iter_mut().zip(c) {
+            *acc += v.norm_sq_f64();
+        }
+    }
+    for (acc, &v) in l.iter_mut().zip(tail) {
+        *acc += v.norm_sq_f64();
+    }
+    ((l[0] + l[1]) + (l[2] + l[3])) + ((l[4] + l[5]) + (l[6] + l[7]))
+}
+
+/// Sum of `|x|^2` in float64 with the fixed tree: `re^2 + im^2` in eight float64 lanes, within
+/// float32 rounding of squaring the float32 `|x|`. A leaf whose sum is not finite is summed again
+/// from [`Elem::magnitude`] (hypot semantics: `|inf + nan j| = inf`).
 pub fn sum_sq_f64<M: Elem>(x: &[M], threads: usize) -> Result<f64> {
     Ok(combine(&mut leaves(x, threads, |b| {
+        let s = leaf_sum_sq(b);
+        if s.is_finite() {
+            return s;
+        }
         b.iter().fold(0.0, |s, z| {
             let m = z.magnitude().to_f64();
             s + m * m

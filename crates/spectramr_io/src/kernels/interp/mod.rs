@@ -95,15 +95,20 @@ impl Pixel for f32 {
         } else if v >= f32::MAX as f64 {
             f32::MAX
         } else {
-            v as f32
+            super::math::canon::canon(v as f32)
         }
     }
+    /// The float64 round trip clamps the infinities; a NaN is moved with its bytes.
     #[inline]
     fn nearest_out(self) -> Self {
-        Self::from_interp(self as f64)
+        if self.is_nan() {
+            self
+        } else {
+            Self::from_interp(self as f64)
+        }
     }
     fn from_default(v: f64) -> Self {
-        v as f32
+        super::math::canon::canon(v as f32)
     }
 }
 
@@ -113,13 +118,13 @@ impl Pixel for f64 {
         self
     }
     fn from_interp(v: f64) -> Self {
-        v
+        super::math::canon::canon(v)
     }
     fn nearest_out(self) -> Self {
         self
     }
     fn from_default(v: f64) -> Self {
-        v
+        super::math::canon::canon(v)
     }
 }
 

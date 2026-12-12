@@ -10,6 +10,7 @@
 use super::super::coils::kspace::coil_rss;
 use super::super::kernels::fft::{Dir, FftReal, fft2c};
 use super::super::kernels::math::Real;
+use super::super::kernels::math::acos::{acos_f32, acos_f64};
 use super::super::sample::Meta;
 use super::bart::layout_int;
 use super::family::{self, head};
@@ -127,7 +128,7 @@ fn le<T: Copy>(v: &[T], f: fn(T) -> Vec<u8>) -> Vec<u8> {
 fn a_coil_recon_on_the_heads_is_the_reference_byte_for_byte() {
     let path = write("coil", &DIMS, &value);
     let single = full(&options(&MAP, Some(45.0), "single"), &path, 3).unwrap();
-    let (mag, b1) = reference::<f32>(f32::acos);
+    let (mag, b1) = reference::<f32>(acos_f32);
     assert_eq!(
         single.subject.image("input").unwrap().data().shape(),
         [6, 6, 4, 1]
@@ -142,7 +143,7 @@ fn a_coil_recon_on_the_heads_is_the_reference_byte_for_byte() {
         le(&b1, |x| x.to_le_bytes().to_vec())
     );
     let double = full(&options(&MAP, Some(45.0), "double"), &path, 1).unwrap();
-    let (mag, b1) = reference::<f64>(f64::acos);
+    let (mag, b1) = reference::<f64>(acos_f64);
     assert_eq!(
         bytes(&double, "input"),
         le(&mag, |x| x.to_le_bytes().to_vec())

@@ -22,7 +22,14 @@ pub struct Eigh {
     u: Vec<C64>,
     p: Vec<C64>,
     e: Vec<f64>,
+    /// The reflectors `(u, beta)` of the last reduction, kept only by [`Eigh::top`].
+    hv: Vec<C64>,
+    hb: Vec<f64>,
 }
+
+#[path = "eigh_top.rs"]
+mod top;
+pub use top::keep_threshold;
 
 impl Eigh {
     pub fn new(n: usize) -> Self {
@@ -32,6 +39,8 @@ impl Eigh {
             u: vec![C64::default(); n],
             p: vec![C64::default(); n],
             e: vec![0.0; n],
+            hv: Vec::new(),
+            hb: Vec::new(),
         }
     }
 
@@ -47,24 +56,12 @@ impl Eigh {
                 v.len()
             )));
         }
-        for i in 0..n {
-            for j in 0..=i {
-                let x = a[i * n + j];
-                if !(x.re.is_finite() && x.im.is_finite()) {
-                    return Err(Error::Value(
-                        "eigh: the matrix holds a non-finite value".into(),
-                    ));
-                }
-                self.b[i * n + j] = x;
-                self.b[j * n + i] = x.conj();
-            }
-            self.b[i * n + i].im = 0.0;
-        }
+        self.load(a)?;
         v.fill(C64::default());
         for i in 0..n {
             v[i * n + i] = C64::new(1.0, 0.0);
         }
-        self.tridiagonalise(v);
+        self.tridiagonalise(Some(v));
         for i in 0..n {
             w[i] = self.b[i * n + i].re;
         }
@@ -89,7 +86,28 @@ impl Eigh {
         Ok(())
     }
 
-    fn tridiagonalise(&mut self, q: &mut [C64]) {
+    /// The full Hermitian matrix from the lower triangle of `a`; non-finite input raises.
+    fn load(&mut self, a: &[C64]) -> Result<()> {
+        let n = self.n;
+        for i in 0..n {
+            for j in 0..=i {
+                let x = a[i * n + j];
+                if !(x.re.is_finite() && x.im.is_finite()) {
+                    return Err(Error::Value(
+                        "eigh: the matrix holds a non-finite value".into(),
+                    ));
+                }
+                self.b[i * n + j] = x;
+                self.b[j * n + i] = x.conj();
+            }
+            self.b[i * n + i].im = 0.0;
+        }
+        Ok(())
+    }
+
+    /// Householder reduction of `b`; the reflectors are applied to the rows of `q` when given,
+    /// else recorded in `hv`/`hb` (sized by the caller).
+    fn tridiagonalise(&mut self, mut q: Option<&mut [C64]>) {
         let n = self.n;
         for k in 0..n.saturating_sub(2) {
             let m = n - k - 1;
@@ -97,6 +115,9 @@ impl Eigh {
                 s.max(crate::kernels::math::exact::cabs(self.b[i * n + k]))
             });
             if scale == 0.0 {
+                if q.is_none() {
+                    self.hb[k] = 0.0;
+                }
                 continue;
             }
             let mut r2 = 0.0;
@@ -141,10 +162,19 @@ impl Eigh {
                 self.b[i * n + k] = C64::default();
                 self.b[k * n + i] = C64::default();
             }
-            for row in q.chunks_exact_mut(n) {
-                let t: C64 = row[k + 1..].iter().zip(u).map(|(x, y)| x * y).sum::<C64>() * beta;
-                for (x, y) in row[k + 1..].iter_mut().zip(u) {
-                    *x -= t * y.conj();
+            match q.as_deref_mut() {
+                Some(q) => {
+                    for row in q.chunks_exact_mut(n) {
+                        let t: C64 =
+                            row[k + 1..].iter().zip(u).map(|(x, y)| x * y).sum::<C64>() * beta;
+                        for (x, y) in row[k + 1..].iter_mut().zip(u) {
+                            *x -= t * y.conj();
+                        }
+                    }
+                }
+                None => {
+                    self.hv[k * n..k * n + m].copy_from_slice(u);
+                    self.hb[k] = beta;
                 }
             }
         }

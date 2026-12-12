@@ -19,20 +19,21 @@
 //! are refused by name unless `None`. Equivalence: allclose; the tolerance is set on the change
 //! `out - x` against the exact time-segmented operator (`native/README.md`, D59). A non-finite
 //! pixel spreads through the NUFFT to the whole slice, as with the owner. Coils run in parallel,
-//! each in the serial order, so the output does not depend on the thread count. Peak memory: the
-//! plan (`Plan::bytes`), the phase table `8 L' H W` over the `L' <= min(L, 3 samples_per_spoke)`
-//! segments a sample reaches, per coil thread two grids `8 (2H)(2W)` (its own and the adjoint's)
-//! and three sample vectors `8 M`, and the segment indices.
+//! each in the serial order, and threads left over take whole time segments (each on its own
+//! grid, summed in segment order), so the output does not depend on the thread count. Peak
+//! memory: the plan (`Plan::bytes`), the phase table `8 L' H W` over the `L' <= min(L, 3
+//! samples_per_spoke)` segments a sample reaches, per coil thread two grids `8 (2H)(2W)` (its own
+//! and the adjoint's) and three sample vectors `8 M`, per spare thread one more grid and the
+//! segments' samples `8 M'`, and the segment indices.
 
 use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::core::scoped_par::{threads_for, try_for_each_run};
+use super::super::kernels::alloc;
 use super::super::kernels::math::axis::linspace_f32;
-use super::super::kernels::nufft::{
-    Geometry, Plan, adjoint_into, forward_into, image_to_grid, interp_at,
-};
-use super::super::masks::traj::{golden_angle_radial, ramp_dcf};
+use super::super::kernels::nufft::{adjoint_into, forward_into, image_to_grid, interp_at};
 use super::draws::Kind;
+use super::offres_setup::setup;
 use super::op_read::retired_repr;
 use super::smooth::smooth_field;
 use super::{Applied, C32, Ctx};
@@ -103,7 +104,7 @@ fn t_ro_s(given: &Option<Meta>) -> Result<f64> {
 
 /// The bins `τ` and, per segment, `(readout position, weight)` for the positions its hat weight
 /// reaches, ascending.
-pub(super) fn segment_weights(times: &[f32], l: usize) -> (Vec<f32>, Vec<Vec<(usize, f32)>>) {
+pub(crate) fn segment_weights(times: &[f32], l: usize) -> (Vec<f32>, Vec<Vec<(usize, f32)>>) {
     let lo = times.iter().copied().fold(f32::INFINITY, f32::min);
     let hi = times.iter().copied().fold(f32::NEG_INFINITY, f32::max);
     let tau = linspace_f32(lo, hi, l);
@@ -125,7 +126,7 @@ pub(super) fn segment_weights(times: &[f32], l: usize) -> (Vec<f32>, Vec<Vec<(us
 }
 
 /// `(T_ro, samples_per_spoke, n_spokes)` as given, checked before the draw (host and device).
-pub(super) fn offres_counts(o: &OffresBlur, shape: [usize; 4]) -> Result<(f64, usize, usize)> {
+pub(crate) fn offres_counts(o: &OffresBlur, shape: [usize; 4]) -> Result<(f64, usize, usize)> {
     let [_, _, h, w] = shape;
     refuse_unserved(o)?;
     let t_ro = t_ro_s(&o.t_ro_ms)?;
@@ -142,7 +143,7 @@ pub(super) fn offres_counts(o: &OffresBlur, shape: [usize; 4]) -> Result<(f64, u
 }
 
 /// `(max_cycles θ, L)` for θ != 0, checked after the draw (host and device).
-pub(super) fn offres_segments(
+pub(crate) fn offres_segments(
     max_cycles: f64,
     theta: f64,
     sps: usize,
@@ -167,8 +168,15 @@ pub(super) fn offres_segments(
     Ok((cycles, (segs as usize).max(2)))
 }
 
+/// `sps * spokes` samples' trajectory, DCF, k-space values and segment indices (24 bytes each).
+pub(crate) fn reserve_trajectory(sps: usize, spokes: usize) -> Result<()> {
+    let opt = "samples_per_spoke x n_spokes";
+    let m = alloc::elems(&[sps, spokes], "offres_blur_noncartesian", opt)?;
+    alloc::reserve(m, 24, "offres_blur_noncartesian", opt)
+}
+
 /// The readout time of each position along a spoke, `t = 0` at the centre.
-pub(super) fn readout_times(sps: usize, t_ro: f64) -> Vec<f32> {
+pub(crate) fn readout_times(sps: usize, t_ro: f64) -> Vec<f32> {
     let two_pi = (2.0 * std::f64::consts::PI) as f32;
     linspace_f32(-PI32, PI32, sps)
         .into_iter()
@@ -176,7 +184,7 @@ pub(super) fn readout_times(sps: usize, t_ro: f64) -> Vec<f32> {
         .collect()
 }
 
-pub(super) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+pub(crate) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
     let [b, c, h, w] = ctx.shape;
     let (t_ro, sps, spokes) = offres_counts(o, ctx.shape)?;
     let u = ctx.draw("rand", Kind::Uniform, b, 16)?;
@@ -186,14 +194,9 @@ pub(super) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<
         return Ok(Applied::Identity);
     }
     let (cycles, l) = offres_segments(o.max_cycles, ctx.theta, sps, spokes)?;
-    let traj = golden_angle_radial(sps, spokes);
-    let plan = Plan::new(
-        Geometry::owner_default(h, w)?,
-        &traj.kx,
-        &traj.ky,
-        ctx.threads,
-    )?;
-    let dcf = ramp_dcf(&traj, spokes);
+    reserve_trajectory(sps, spokes)?;
+    let held = setup(h, w, sps, spokes, ctx.threads)?;
+    let (plan, dcf, gain) = (&held.plan, &held.dcf, held.gain);
     let times = readout_times(sps, t_ro);
     let (tau, by_seg) = segment_weights(&times, l);
     let idx: Vec<Vec<u32>> = by_seg
@@ -206,14 +209,6 @@ pub(super) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<
         .collect();
     let (m, hw, t) = (plan.samples(), h * w, ctx.threads);
     let zero = C32::new(0.0, 0.0);
-    let gain = {
-        let mut delta = vec![zero; hw];
-        delta[(h / 2) * w + w / 2] = C32::new(1.0, 0.0);
-        let mut y = vec![zero; m];
-        forward_into(&plan, &delta, &mut y, t)?;
-        adjoint_into(&plan, &y, Some(&dcf), &mut delta, t)?;
-        delta[(h / 2) * w + w / 2].re
-    };
     let scale = (2.0 * std::f64::consts::PI * (cycles / t_ro)) as f32;
     let kmax = idx.iter().map(Vec::len).max().unwrap_or(0);
     // Coils split evenly over the threads, each in serial order; spare threads go to the NUFFTs.
@@ -247,28 +242,58 @@ pub(super) fn offres_blur(o: &OffresBlur, ctx: &Ctx, buf: &mut [C32]) -> Result<
             let (mut tmp, mut rec) = (vec![zero; hw], vec![zero; hw]);
             let (mut acc, mut y0) = (vec![zero; m], vec![zero; m]);
             let mut kbin = vec![zero; kmax];
+            // Spare threads take whole segments (one grid each); the sums stay in segment order.
+            let mut bins: Vec<Vec<C32>> = if inner > 1 {
+                live.iter()
+                    .map(|((_, ix), _)| vec![zero; ix.len()])
+                    .collect()
+            } else {
+                Vec::new()
+            };
             for x in run.chunks_exact_mut(hw) {
                 acc.fill(zero);
-                for (&((seg, ix), _), ph) in live.iter().zip(phase.chunks_exact(hw)) {
-                    for ((d, &v), &p) in tmp.iter_mut().zip(x.iter()).zip(ph) {
-                        *d = v * p;
-                    }
-                    image_to_grid(&plan, &tmp, &mut grid, inner)?;
-                    let out = &mut kbin[..ix.len()];
-                    interp_at(&plan, &grid, ix, out, inner)?;
+                if inner > 1 {
+                    let xs: &[C32] = x;
+                    try_for_each_run(&mut bins, 1, inner, |first, outs| -> Result<()> {
+                        let (mut g, mut tp) = (vec![zero; plan.geo.grid_len()], vec![zero; hw]);
+                        for (i, out) in (first..).zip(outs.iter_mut()) {
+                            let ph = &phase[i * hw..][..hw];
+                            for ((d, &v), &p) in tp.iter_mut().zip(xs).zip(ph) {
+                                *d = v * p;
+                            }
+                            image_to_grid(plan, &tp, &mut g, 1)?;
+                            interp_at(plan, &g, live[i].0.1, out, 1)?;
+                        }
+                        Ok(())
+                    })?;
+                }
+                for (i, (&((seg, ix), _), ph)) in
+                    live.iter().zip(phase.chunks_exact(hw)).enumerate()
+                {
+                    let out: &[C32] = if inner > 1 {
+                        &bins[i]
+                    } else {
+                        for ((d, &v), &p) in tmp.iter_mut().zip(x.iter()).zip(ph) {
+                            *d = v * p;
+                        }
+                        image_to_grid(plan, &tmp, &mut grid, 1)?;
+                        let out = &mut kbin[..ix.len()];
+                        interp_at(plan, &grid, ix, out, 1)?;
+                        out
+                    };
                     for ((&j, k), q) in ix.iter().zip(out.iter()).zip(0..) {
                         acc[j as usize] += *k * seg[q % seg.len()].1;
                     }
                 }
-                forward_into(&plan, x, &mut y0, inner)?;
+                forward_into(plan, x, &mut y0, inner)?;
                 acc.iter_mut().zip(&y0).for_each(|(a, z)| *a -= *z);
-                adjoint_into(&plan, &acc, Some(&dcf), &mut rec, inner)?;
+                adjoint_into(plan, &acc, Some(dcf.as_slice()), &mut rec, inner)?;
                 x.iter_mut().zip(&rec).for_each(|(v, r)| *v += *r / gain);
             }
             Ok(())
         })?;
     }
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }
 
 #[cfg(test)]

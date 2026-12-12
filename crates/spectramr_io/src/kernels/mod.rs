@@ -1,9 +1,9 @@
 //! Numeric kernels of the data plane (SPEC-DATA-PLANE-001 §4), pure Rust on slices.
 
+pub mod alloc;
+pub mod backend;
 pub mod bloch;
 pub mod conv;
-#[cfg(feature = "cuda")]
-pub mod cuda;
 pub mod epg;
 pub mod fft;
 pub mod haar;

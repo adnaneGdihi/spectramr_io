@@ -18,10 +18,9 @@ use super::super::core::error::{Error, Result};
 use super::super::core::meta::Meta;
 use super::super::core::refusal::{Class, Refusal};
 use super::super::kernels::fft::Dir;
-use super::super::kernels::math::elem::Elem;
-use super::super::kernels::math::elementwise::try_for_chunks;
-use super::super::kernels::select::peak_abs;
-use super::kspace::{abs, fft2c};
+use super::super::kernels::math::elementwise::{magnitude_threads, try_for_chunks};
+use super::field_rescale::rescale;
+use super::kspace::fft2c;
 use super::op_read::retired_repr;
 use super::{C32, Ctx, DataMut};
 
@@ -140,19 +139,19 @@ fn check_maps(ctx: &Ctx) -> Result<usize> {
 }
 
 /// torch's `clamp(min=lo)`: NaN stays NaN.
-fn clamp_min(v: f32, lo: f32) -> f32 {
+pub(super) fn clamp_min(v: f32, lo: f32) -> f32 {
     if v < lo { lo } else { v }
 }
 
 /// Stage 1 of `DifferentiableULFForwardOperator` at one field ratio: the power-law transport
 /// factors `ratio^β`, `ratio^γ` and the Ernst constants, in the owner's float32.
 pub struct Ernst {
-    r1: f32,
-    r2: f32,
-    sin_a: f32,
-    cos_a: f32,
-    ntr: f32,
-    nte: f32,
+    pub(crate) r1: f32,
+    pub(crate) r2: f32,
+    pub(crate) sin_a: f32,
+    pub(crate) cos_a: f32,
+    pub(crate) ntr: f32,
+    pub(crate) nte: f32,
 }
 
 impl Ernst {
@@ -181,15 +180,37 @@ impl Ernst {
 
 /// `|ifft2c(fft2c(Mxy))|` of every plane of the maps under `e` (`PD = 1`).
 fn signal(e: &Ernst, t1: &[f32], t2: &[f32], h: usize, w: usize, t: usize) -> Result<Vec<f32>> {
-    let mut m: Vec<C32> = (t1.iter().zip(t2))
-        .map(|(&a, &b)| C32::new(e.mxy(1.0, a, b), 0.0))
-        .collect();
+    let mut m = vec![C32::new(0.0, 0.0); t1.len()];
+    try_for_chunks(&mut m, t, |at, m| {
+        let (a, b) = (&t1[at..at + m.len()], &t2[at..at + m.len()]);
+        for ((z, &a), &b) in m.iter_mut().zip(a).zip(b) {
+            *z = C32::new(e.mxy(1.0, a, b), 0.0);
+        }
+        Ok(())
+    })?;
     fft2c(&mut m, (h, w, 1), Dir::Forward, t)?;
     fft2c(&mut m, (h, w, 1), Dir::Inverse, t)?;
-    Ok(m.iter().map(|&z| abs(z)).collect())
+    let mut s = vec![0f32; m.len()];
+    magnitude_threads(&m, &mut s, t)?;
+    Ok(s)
 }
 
-fn field_contrast(o: &FieldContrast, ctx: &Ctx, out: DataMut) -> Result<()> {
+/// A call past every check (`None` at θ = 0): the maps' batch and channel extents, `T1` and `T2`
+/// broadcast to `(B', C', H, W)`, and the target and source Ernst constants. `B'` is `B` when
+/// `full` was asked (the host) or a map varies over the batch, else 1.
+pub(crate) struct Setup {
+    // The maps' extents; the host derives them from the maps' length instead.
+    #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+    pub bm: usize,
+    #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+    pub cm: usize,
+    pub t1: Vec<f32>,
+    pub t2: Vec<f32>,
+    pub tgt: Ernst,
+    pub src: Ernst,
+}
+
+pub(crate) fn contrast_setup(o: &FieldContrast, ctx: &Ctx, full: bool) -> Result<Option<Setup>> {
     let b_src = positive("b0_T", &o.b0_T, 3.0)?;
     let floor = positive("floor_field_T", &o.floor_field_T, 0.05)?;
     if b_src <= floor {
@@ -222,74 +243,61 @@ fn field_contrast(o: &FieldContrast, ctx: &Ctx, out: DataMut) -> Result<()> {
     );
     let cm = check_maps(ctx)?;
     if ctx.theta == 0.0 {
-        return Ok(());
+        return Ok(None);
     }
     let [b, _, h, w] = ctx.shape;
-    let t = ctx.threads;
+    let varies = MAPS[..2]
+        .iter()
+        .any(|m| ctx.inputs.get(m).is_some_and(|a| a.shape[0] > 1));
+    let bm = if full || varies { b } else { 1 };
     let get = |name| {
         ctx.inputs
             .get(name)
             .expect("checked")
-            .broadcast(AXIS, [b, cm, h, w])
+            .broadcast(AXIS, [bm, cm, h, w])
     };
     let (t1, t2) = (get(MAPS[0])?, get(MAPS[1])?);
     let b_tgt = b_src * (floor / b_src).powf(ctx.theta);
     let at = |b0: f64| Ernst::new(b0 as f32 / b_src as f32, beta, gamma, tr, te, alpha);
-    let (s_tgt, s_src) = (
-        signal(&at(b_tgt), &t1, &t2, h, w, t)?,
-        signal(&at(b_src), &t1, &t2, h, w, t)?,
-    );
-    let ratio: Vec<f32> = (0..t1.len())
-        .map(|i| match t1[i] > 0.0 && t2[i] > 0.0 {
-            true => s_tgt[i] / clamp_min(s_src[i], f32::MIN_POSITIVE),
-            false => 1.0,
-        })
-        .collect();
-    match out {
-        DataMut::Complex(o) => rescale(ctx, o, &ratio, cm, abs),
-        DataMut::Real(o) => rescale(ctx, o, &ratio, cm, f32::abs),
-    }
+    Ok(Some(Setup {
+        bm,
+        cm,
+        t1,
+        t2,
+        tgt: at(b_tgt),
+        src: at(b_src),
+    }))
 }
 
-/// `x` times the ratio (`(B, C', H, W)`, `C'` 1 or C), then each sample scaled so its `Σ |y|` over
-/// `x`'s support (`|x| > 0.1 max |x|`) equals `Σ |x|` there.
-fn rescale<T: Elem>(
-    ctx: &Ctx,
-    buf: &mut [T],
-    ratio: &[f32],
-    cm: usize,
-    mag: impl Fn(T) -> f32 + Sync + Copy,
-) -> Result<()> {
-    let [b, c, h, w] = ctx.shape;
-    let (n, per) = (h * w, c * h * w);
-    let mut support = vec![0u8; buf.len()];
-    let mut sum_x = vec![0f32; b];
-    for (s, (z, m)) in buf.chunks(per).zip(support.chunks_mut(per)).enumerate() {
-        let cut = 0.1f32 * peak_abs(z, mag, 0.0);
-        let mut acc = 0f64;
-        for (v, m) in z.iter().zip(m.iter_mut()) {
-            let a = mag(*v);
-            *m = u8::from(a > cut);
-            acc += f64::from(a * f32::from(*m));
-        }
-        sum_x[s] = acc as f32;
-    }
-    try_for_chunks(buf, ctx.threads, |start, piece| {
-        for (i, z) in (start..).zip(piece.iter_mut()) {
-            let (s, k, p) = (i / per, i / n % c, i % n);
-            let q = (s * cm + if cm > 1 { k } else { 0 }) * n + p;
-            *z = z.scale(ratio[q]);
+fn field_contrast(o: &FieldContrast, ctx: &Ctx, out: DataMut) -> Result<()> {
+    let Some(Setup {
+        t1, t2, tgt, src, ..
+    }) = contrast_setup(o, ctx, true)?
+    else {
+        return Ok(());
+    };
+    let [_, _, h, w] = ctx.shape;
+    let t = ctx.threads;
+    let (s_tgt, s_src) = (
+        signal(&tgt, &t1, &t2, h, w, t)?,
+        signal(&src, &t1, &t2, h, w, t)?,
+    );
+    let mut ratio = vec![0f32; t1.len()];
+    try_for_chunks(&mut ratio, t, |at, r| {
+        for (k, r) in r.iter_mut().enumerate() {
+            let i = at + k;
+            *r = match t1[i] > 0.0 && t2[i] > 0.0 {
+                true => s_tgt[i] / clamp_min(s_src[i], f32::MIN_POSITIVE),
+                false => 1.0,
+            };
         }
         Ok(())
     })?;
-    for (s, (z, m)) in buf.chunks_mut(per).zip(support.chunks(per)).enumerate() {
-        let acc: f64 = z
-            .iter()
-            .zip(m)
-            .map(|(v, &m)| f64::from(mag(*v) * f32::from(m)))
-            .sum();
-        let scale = sum_x[s] / clamp_min(acc as f32, f32::MIN_POSITIVE);
-        z.iter_mut().for_each(|v| *v = v.scale(scale));
+    match out {
+        DataMut::Complex(o) => rescale(ctx, o, &ratio, magnitude_threads),
+        DataMut::Real(o) => rescale(ctx, o, &ratio, |x, d, _| {
+            d.iter_mut().zip(x).for_each(|(d, v)| *d = v.abs());
+            Ok(())
+        }),
     }
-    Ok(())
 }

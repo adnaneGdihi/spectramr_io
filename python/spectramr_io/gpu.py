@@ -4,7 +4,7 @@ Opt-in. Build the extension with ``--features cuda``; the default wheel has no d
 every call here raises. torch owns every buffer and the stream: the stage reads ``data_ptr()``,
 enqueues NVRTC kernels and cuFFT transforms on ``torch.cuda.current_stream()`` and never
 synchronises the host, allocates device memory outside torch or copies to the host. cuFFT and
-NVRTC are opened from the files torch itself uses, so the process holds one of each.
+NVRTC (and cuBLAS) are opened from the files torch itself uses, so the process holds one of each.
 
 A call takes the options, seed and ``theta`` that ``degrade_into`` takes and runs the same checks;
 draws come from the same stream at the same counters, so a device batch matches the host batch to
@@ -15,12 +15,13 @@ a device stage raises.
 from __future__ import annotations
 
 import importlib.util
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from functools import cache
 from pathlib import Path
 from typing import Any
 
-from spectramr_io import _native
+from spectramr_io import _native, gpu_status
+from spectramr_io.gpu_status import check  # noqa: F401  (the device status check)
 
 _LIBS = (("nvidia.cufft", "libcufft"), ("nvidia.cuda_nvrtc", "libnvrtc"))
 
@@ -72,6 +73,7 @@ def init() -> None:
         raise RuntimeError("the CUDA degrade stage needs a CUDA device and torch sees none")
     torch.cuda.init()
     _native.gpu_init(*(_torch_library(p, s) for p, s in _LIBS))
+    _native.gpu_init_cublas(_torch_library("nvidia.cublas", "libcublas"))
     _native.gpu_set_pinned_allocator(_pinned)
     if _native.quantile_rank_rule() is None:
         _native.set_quantile_rank_rule(_torch_ranks_in_input_dtype())
@@ -92,6 +94,13 @@ def _torch_ranks_in_input_dtype() -> bool:
     x = (torch.arange(10_000) >= 9_900).to(torch.float32)
     pos = torch.tensor(0.99, dtype=torch.float32) * (x.numel() - 1)
     return bool(torch.quantile(x, 0.99) == pos - pos.floor())
+
+
+def provenance(shape: tuple[int, int, int, int] | None = None) -> dict[str, str]:
+    """Libraries the stage opened, the cuBLAS pins, the host and cuFFT plan caches' capacities
+    and, for ``shape``, the rigid_motion route."""
+    _require_build()
+    return dict(_native.gpu_provenance(shape))
 
 
 def ops() -> list[tuple[str, str]]:
@@ -126,10 +135,14 @@ def degrade(
     options: Mapping[str, Any] | None = None,
     inputs: Mapping[str, Any] | None = None,
     out: Any | None = None,
+    pool: str | None = None,
+    chain: Sequence[str] | None = None,
 ) -> Any:
     """``(source, axis)`` at ``theta`` on the device batch ``x``, as ``degrade_into`` on the host.
 
-    Returns ``out`` (allocated like ``x`` when not given; it must not overlap ``x``). Enqueued on
+    ``pool`` (``"call"`` or ``"sample"``) is required by, and only read by, the core ops that pool
+    a statistic, as ``degrade_into``'s; ``chain`` names further twin stages run with ``axis``
+    (``twin_native`` only), as ``degrade_into``'s. Returns ``out`` (allocated like ``x`` when not given; it must not overlap ``x``). Enqueued on
     ``x``'s device's current stream; nothing waits for it.
     """
     import torch
@@ -148,16 +161,26 @@ def degrade(
     dtype = str(xb.dtype).removeprefix("torch.")
     shape = list(xb.shape)
     opts = dict(options) if options else None
+    chain = list(chain) if chain else None
+    inp = dict(inputs) if inputs else None
     nbytes = _native.gpu_degrade_workspace(
-        source, axis, shape, dtype, dev, float(theta), master_seed, options=opts
+        source, axis, shape, dtype, dev, float(theta), master_seed, options=opts, pool=pool,
+        chain=chain, inputs=inp,
     )
     ws = torch.empty(nbytes, dtype=torch.uint8, device=xb.device)
-    stream = torch.cuda.current_stream(xb.device).cuda_stream
+    stream = torch._C._cuda_getCurrentRawStream(xb.device.index)
+    status, rec = None, None
+    if _native.gpu_degrade_reasons(source, axis):
+        from spectramr_io import gpu_status
+
+        status = torch.empty(shape[0], dtype=torch.int32, device=xb.device)
+        rec = gpu_status.reserve(f"{source}/{axis}", (), xb.device)
     _native.gpu_degrade(
-        source, axis, dev, stream, xb.data_ptr(), ob.data_ptr(), shape, dtype, float(theta),
-        master_seed, ws.data_ptr(), nbytes, options=opts,
-        inputs=dict(inputs) if inputs else None,
+        source, axis, dev, stream, xb, ob, shape, dtype, float(theta), master_seed, ws,
+        options=opts, inputs=inp, pool=pool, chain=chain, status=status, record=rec,
     )  # fmt: skip
+    if status is not None:
+        gpu_status.landed(xb.device)
     return out
 
 
@@ -216,7 +239,10 @@ def transform(
     ``derive_seed(root, "data_sample", ["plane|run|RandomMotionBlur|direction|<instance_key>"])``
     for ``RandomMotionBlur``. Returns
     ``out`` (allocated like ``x`` when not given; it must not overlap ``x``), enqueued on ``x``'s
-    device's current stream; nothing waits for it.
+    device's current stream; nothing waits for it. A stage that checks its data (one with status
+    reasons, ``ZNormalization``) folds its per-item status into the device record, so
+    :func:`check` raises the message ``gpu_stage.stage(...).check()`` raises, item ``k`` named
+    ``item k``.
     """
     import torch
 
@@ -241,9 +267,17 @@ def transform(
     keys = None if seeds is None else [int(s) for s in seeds]
     nbytes = _native.gpu_transform_workspace(name, shape, per, dev, image=image, seeds=keys)
     ws = torch.empty(max(nbytes, 1), dtype=torch.uint8, device=x.device)
-    stream = torch.cuda.current_stream(x.device).cuda_stream
+    stream = torch._C._cuda_getCurrentRawStream(x.device.index)  # current_stream() costs ~15 us
+    cells, record = None, None
+    if _native.gpu_stage_reasons(name):  # int32 (B,) codes, then two float64 aux per item
+        b = shape[0]
+        cells = torch.empty(2 * ((b + 1) // 2) + 4 * b, dtype=torch.int32, device=x.device)
+        ids = tuple(f"item {k}" for k in range(b))
+        record = gpu_status.reserve(name, ids, x.device, tuple(per))
     _native.gpu_transform(
-        name, dev, stream, x.data_ptr(), out.data_ptr(), shape, per, ws.data_ptr(), nbytes,
-        seeds=keys, image=image,
+        name, dev, stream, x, out, shape, per, ws, seeds=keys, image=image, status=cells,
+        record=record,
     )  # fmt: skip
+    if cells is not None:
+        gpu_status.landed(x.device)
     return out

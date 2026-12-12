@@ -4,11 +4,11 @@
 //! Same steps, another route through the middle. The owner takes the SVD of the calibration
 //! matrix `A` (`(patches, k k C)`), FFTs every kept right singular vector to a full `(C, H, W)`
 //! image, and forms the per-pixel Gram `M_q = G_q G_q^H` from that `(keep, C, H, W)` stack. Here
-//! the kept vectors are the eigenvectors of `conj(A^H A)` (`linalg::gram` of `A^T`, `linalg::Eigh`,
-//! keep `lambda > sigma^2 lambda_max`, i.e. `s > sigma s_max`), and since `M_q` depends on them only
-//! through `P = sum_v v v^H`, `M_q` is the 2-D DFT of the `(2k-1)^2` cross-correlation of `P`,
-//! evaluated row by row. Both are invariant to the phase of each singular vector. Then, per pixel,
-//! the leading eigenpair of `M_q` (`linalg::Eigh`), the soft weight
+//! the kept vectors are the eigenvectors of `conj(A^H A)` (`linalg::gram` of `A^T`, then
+//! `Eigh::top_subspace` or MKL `zheevr`; keep `lambda > sigma^2 lambda_max`, i.e.
+//! `s > sigma s_max`), and since `M_q` depends on them only through `P = sum_v v v^H`, `M_q` is
+//! the 2-D DFT of the `(2k-1)^2` cross-correlation of `P`, evaluated row by row. Both are invariant to the phase of each singular vector. Then, per pixel,
+//! the leading eigenpair of `M_q` (`espirit_pixel`), the soft weight
 //! `clamp((lambda - t) / (1 - t), 0, 1)`, and the phase of the reference coil removed.
 //! Everything is float64; the output is complex64 like the owner's for complex64 input.
 //!
@@ -24,6 +24,7 @@ use super::super::core::error::{Error, Result};
 use super::super::core::scoped_par;
 use super::super::kernels::linalg::gram::gram_threads;
 use super::super::kernels::linalg::{C64, Eigh, Planes};
+use super::espirit_pixel::Pixel;
 use num_complex::Complex;
 use std::ops::Range;
 
@@ -36,11 +37,34 @@ type Gram = fn(
     &mut [C64],
     usize,
 ) -> Result<usize>;
-/// The calibration eigendecomposition: `(a, n, w, v)` with `linalg::Eigh::run`'s contract.
-type CalibEigh = fn(&[C64], usize, &mut [f64], &mut [C64]) -> Result<()>;
+/// `(a, n, rel, max_keep, vecs) -> keep`: the eigenvectors of every eigenvalue above `rel` times
+/// the largest (at most `max_keep`, at least one) as rows of `vecs`, largest first.
+type CalibEigh = fn(&[C64], usize, f64, usize, &mut Vec<C64>) -> Result<usize>;
 
-fn eigh_native(a: &[C64], n: usize, w: &mut [f64], v: &mut [C64]) -> Result<()> {
-    Eigh::new(n).run(a, w, v)
+fn subspace_native(
+    a: &[C64],
+    n: usize,
+    rel: f64,
+    max_keep: usize,
+    v: &mut Vec<C64>,
+) -> Result<usize> {
+    Ok(Eigh::new(n).top_subspace(a, rel, max_keep, v)?.1)
+}
+
+/// The same selection from MKL's full decomposition.
+#[cfg(feature = "mkl")]
+fn subspace_mkl(a: &[C64], n: usize, rel: f64, max_keep: usize, v: &mut Vec<C64>) -> Result<usize> {
+    let (mut lam, mut all) = (vec![0f64; n], vec![C64::default(); n * n]);
+    super::super::kernels::mkl::eigh::eigh(a, n, &mut lam, &mut all)?;
+    let top = lam[n - 1];
+    let cut = super::super::kernels::linalg::keep_threshold(rel, top, n);
+    let kept = lam.iter().rev().take_while(|&&l| l > cut).count();
+    let keep = kept.min(max_keep).max(1);
+    v.clear();
+    for col in (n - keep..n).rev() {
+        v.extend((0..n).map(|i| all[i * n + col]));
+    }
+    Ok(keep)
 }
 
 /// The owner's settings (`estimate_csm_espirit` keywords of the same names).
@@ -98,19 +122,15 @@ fn correlation(
         threads,
     )?;
     drop(at);
-    let (mut lam, mut v) = (vec![0f64; u], vec![C64::default(); u * u]);
-    calib_eigh(&g, u, &mut lam, &mut v)?;
-    let top = lam[u - 1];
-    let kept = lam
-        .iter()
-        .rev()
-        .take_while(|&&l| l > e.sigma_threshold * e.sigma_threshold * top)
-        .count();
-    let keep = kept.min(e.max_n_keep.unwrap_or(usize::MAX)).max(1);
+    let mut v = Vec::new();
+    let rel = e.sigma_threshold * e.sigma_threshold;
+    let keep = calib_eigh(&g, u, rel, e.max_n_keep.unwrap_or(usize::MAX), &mut v)?;
+    // Summed smallest kept eigenvalue first, the order of the full decomposition's columns.
     for (i, row) in g.chunks_exact_mut(u).enumerate() {
         for (j, p) in row.iter_mut().enumerate() {
-            *p = (u - keep..u)
-                .map(|col| v[i * u + col] * v[j * u + col].conj())
+            *p = (0..keep)
+                .rev()
+                .map(|r| v[r * u + i] * v[r * u + j].conj())
                 .sum();
         }
     }
@@ -133,8 +153,9 @@ fn correlation(
 
 /// `estimate_csm_espirit(kspace[None], C, ...)[0]` for `kspace` `(C, H, W)` (DC at the centre) with
 /// the ACS window `rows`, `cols`, into `maps` `(C, H, W)`. Returns the number of kept vectors.
-/// With the `mkl` feature the calibration eigh is MKL `zheevd` (and its Gram `zherk`); an
-/// unavailable MKL raises. The per-pixel eigh is hand-written in every build.
+/// Under the MKL backend (`kernels::backend`) the calibration eigh is MKL `zheevr` (and its Gram
+/// `zherk`), and so is the per-pixel top pair from 16 coils (`espirit_pixel`); a
+/// required MKL that cannot open raises.
 pub fn espirit_threads(
     kspace: &[Complex<f32>],
     shape: (usize, usize, usize),
@@ -144,14 +165,16 @@ pub fn espirit_threads(
     maps: &mut [Complex<f32>],
     threads: usize,
 ) -> Result<usize> {
+    let mkl = super::super::kernels::backend::use_mkl()?;
     #[cfg(feature = "mkl")]
-    let solvers: (Gram, CalibEigh) = {
-        super::super::kernels::mkl::lib()?;
-        (gram_threads::<f32>, super::super::kernels::mkl::eigh::eigh)
+    let solvers: (Gram, CalibEigh) = if mkl {
+        (gram_threads::<f32>, subspace_mkl)
+    } else {
+        (gram_threads::<f32>, subspace_native)
     };
     #[cfg(not(feature = "mkl"))]
-    let solvers: (Gram, CalibEigh) = (gram_threads::<f32>, eigh_native);
-    espirit_with(kspace, shape, rows, cols, e, maps, threads, solvers)
+    let solvers: (Gram, CalibEigh) = (gram_threads::<f32>, subspace_native);
+    espirit_with(kspace, shape, rows, cols, e, maps, threads, solvers, mkl)
 }
 
 /// [`espirit_threads`] on the hand-written Gram and eigh: the reference the MKL build is measured
@@ -168,9 +191,9 @@ pub fn espirit_threads_native(
 ) -> Result<usize> {
     let solvers: (Gram, CalibEigh) = (
         super::super::kernels::linalg::gram::gram_threads_native::<f32>,
-        eigh_native,
+        subspace_native,
     );
-    espirit_with(kspace, shape, rows, cols, e, maps, threads, solvers)
+    espirit_with(kspace, shape, rows, cols, e, maps, threads, solvers, false)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -183,6 +206,7 @@ fn espirit_with(
     maps: &mut [Complex<f32>],
     threads: usize,
     solvers: (Gram, CalibEigh),
+    pixel_mkl: bool,
 ) -> Result<usize> {
     if kspace.len() != c * h * w || maps.len() != c * h * w || rows.end > h || cols.end > w {
         return Err(Error::Value(format!(
@@ -220,7 +244,7 @@ fn espirit_with(
             vec![C64::default(); span * c * c],
             vec![C64::default(); c * c],
         );
-        let (mut eigh, mut lam, mut v) = (Eigh::new(c), vec![0f64; c], vec![C64::default(); c * c]);
+        let mut eigh = Pixel::new(c, pixel_mkl)?;
         for (i, row) in out.chunks_exact_mut(w * c).enumerate() {
             t.iter_mut().for_each(|z| *z = C64::default());
             for dy in 0..span {
@@ -237,10 +261,9 @@ fn espirit_with(
                         *z += f * tv;
                     }
                 }
-                eigh.run(&m, &mut lam, &mut v)?;
-                let wt =
-                    ((lam[c - 1] - e.eigen_threshold) / (1.0 - e.eigen_threshold)).clamp(0.0, 1.0);
-                let rf = v[e.phase_ref_coil * c + c - 1];
+                let (lam, v) = eigh.top(&m)?;
+                let wt = ((lam - e.eigen_threshold) / (1.0 - e.eigen_threshold)).clamp(0.0, 1.0);
+                let rf = v[e.phase_ref_coil];
                 let abs_rf = crate::kernels::math::exact::cabs(rf);
                 let ph = if abs_rf > 0.0 {
                     rf.conj() / abs_rf
@@ -248,7 +271,7 @@ fn espirit_with(
                     C64::new(1.0, 0.0)
                 };
                 for (ch, o) in px.iter_mut().enumerate() {
-                    let z = v[ch * c + c - 1] * ph * wt;
+                    let z = v[ch] * ph * wt;
                     *o = Complex::new(z.re as f32, z.im as f32);
                 }
             }

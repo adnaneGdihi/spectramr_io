@@ -39,7 +39,7 @@ fn kept<T: Clone>(v: &Kept<T>) -> Result<T> {
 }
 
 /// One call's twin levels, read at bind.
-pub(super) struct Levels {
+pub(crate) struct Levels {
     /// [`LEVELS`], in its order.
     levels: Vec<Kept<f64>>,
     tissue_class: Kept<String>,
@@ -56,7 +56,7 @@ pub(super) struct Levels {
 impl Levels {
     /// Reads every declared name once; the kwargs no stage reads are read for their names alone
     /// (`twin_kwargs::check_opts` has checked their values).
-    pub(super) fn read(a: &Args<'_>) -> Kept<Self> {
+    pub(crate) fn read(a: &Args<'_>) -> Kept<Self> {
         let lv = Levels {
             levels: LEVELS.iter().map(|&(k, d)| a.opt(k, d)).collect(),
             snr: (a.opt("snr_min", SNR_DB.0), a.opt("snr_max", SNR_DB.1)),

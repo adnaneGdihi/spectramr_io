@@ -89,7 +89,7 @@ fn correlate1d_matches_the_per_line_reference_on_every_axis() {
 fn each_case(shape: [usize; 3]) {
     let x = vol(shape.iter().product(), 3);
     let weights = [
-        gaussian_weights(1.3, 4.0).unwrap(),
+        gaussian_weights_scipy(1.3, 4.0).unwrap(),
         vec![0.2, -0.5, 1.0, 0.25],
         vec![-0.5, 0.0, 0.5],
         vec![0.1, 0.3, 1.0, -0.2, 0.4],
@@ -167,7 +167,7 @@ fn gaussian_is_bitwise_across_thread_counts_and_in_place_passes_round_to_f32() {
         &mut a,
         &shape,
         0,
-        &gaussian_weights(1.5, 4.0).unwrap(),
+        &gaussian_weights_scipy(1.5, 4.0).unwrap(),
         ExtendMode::Reflect,
         1,
     )
@@ -177,7 +177,7 @@ fn gaussian_is_bitwise_across_thread_counts_and_in_place_passes_round_to_f32() {
         &mut b,
         &shape,
         1,
-        &gaussian_weights(0.7, 4.0).unwrap(),
+        &gaussian_weights_scipy(0.7, 4.0).unwrap(),
         ExtendMode::Reflect,
         1,
     )
@@ -187,7 +187,7 @@ fn gaussian_is_bitwise_across_thread_counts_and_in_place_passes_round_to_f32() {
         &mut a,
         &shape,
         2,
-        &gaussian_weights(2.2, 4.0).unwrap(),
+        &gaussian_weights_scipy(2.2, 4.0).unwrap(),
         ExtendMode::Reflect,
         1,
     )
@@ -242,7 +242,7 @@ fn degenerate_shapes_and_skipped_axes() {
     assert!(
         gaussian_filter_threads(&x, &mut y, &shape, &[1.0], 4.0, ExtendMode::Reflect, 1).is_err()
     );
-    assert!(gaussian_weights(-1.0, 4.0).is_err());
+    assert!(gaussian_weights_scipy(-1.0, 4.0).is_err());
     assert!(mode_of("bogus", 0.0).is_err());
 }
 
@@ -261,7 +261,7 @@ fn non_finite_values_propagate_as_in_the_reference() {
     x[7] = f32::NAN;
     x[200] = f32::INFINITY;
     x[333] = f32::NEG_INFINITY;
-    let w = gaussian_weights(1.7, 4.0).unwrap();
+    let w = gaussian_weights_scipy(1.7, 4.0).unwrap();
     let same = |a: f32, b: f32| a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan());
     for axis in 0..3 {
         let mut got = vec![0f32; x.len()];

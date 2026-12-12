@@ -8,9 +8,11 @@
 //!   depend on the batch and the deviation is linear in θ (nested). No θ shortcut: at θ = 0 the
 //!   owner multiplies by exactly one, which a non-finite input turns to NaN as here.
 //!
-//! Equivalence given the owner's draws: `cos` libm (SLEEF in torch) and the four-term mean in
-//! order, an ulp or two of the map. Peak memory: in place, plus one float32 map per thread (per
-//! sample when the samples are fewer than the threads).
+//! Equivalence given the owner's draws: each mode's cosine by angle addition in float64 (a column
+//! and a row term) against SLEEF's `cos` of the float32 argument, then the four-term mean in
+//! order: within the argument's float32 rounding (a few 1e-7 of the map). Reads `x` and writes
+//! `out` in one pass. Peak memory: one float32 map per thread (per sample when the samples are
+//! fewer than the threads).
 
 use super::super::core::error::Result;
 use super::super::kernels::math::axis::linspace_f32;
@@ -18,13 +20,14 @@ use super::draws::Kind;
 use super::kspace::field_mul;
 use super::{Applied, C32, Ctx};
 
-super::op::numbers!(Complex CoilMiscal = "coil_miscal" by miscal { max_relative_error = 1.0 });
+super::op::numbers!(Gather CoilMiscal = "coil_miscal" by miscal { max_relative_error = 1.0 });
 
-fn miscal(o: &CoilMiscal, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
-    coil_miscal(ctx, (ctx.theta * o.max_relative_error) as f32, buf)
+fn miscal(o: &CoilMiscal, ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Applied> {
+    coil_miscal(ctx, (ctx.theta * o.max_relative_error) as f32, x, out)
 }
 
-fn coil_miscal(ctx: &Ctx, a: f32, buf: &mut [C32]) -> Result<Applied> {
+/// `out = x` times the map, one pass.
+fn coil_miscal(ctx: &Ctx, a: f32, x: &[C32], out: &mut [C32]) -> Result<Applied> {
     let [b, _, h, w] = ctx.shape;
     let u = ctx.draw("rand", Kind::Uniform, b, 12)?;
     let (ys, xs) = (linspace_f32(-1.0, 1.0, h), linspace_f32(-1.0, 1.0, w));
@@ -37,14 +40,29 @@ fn coil_miscal(ctx: &Ctx, a: f32, buf: &mut [C32]) -> Result<Applied> {
                 .collect::<Vec<(f32, f32, f32)>>())
         })
         .collect::<Result<Vec<_>>>()?;
-    field_mul(ctx, buf, |line, row| {
-        let (y, modes) = (ys[line % h], &modes[line / h]);
-        for (v, &x) in row.iter_mut().zip(&xs) {
-            let sum = modes.iter().fold(0f32, |acc, &(fx, fy, ph)| {
-                acc + (fx * x + fy * y + ph).cos()
+    // cos(fx x + fy y + ph) by angle addition in float64: a column table per sample and mode and
+    // two terms per row, in place of a libm cos per pixel and mode.
+    let cols: Vec<Vec<[(f64, f64); 4]>> = modes
+        .iter()
+        .map(|m| {
+            xs.iter()
+                .map(|&x| std::array::from_fn(|k| (f64::from(m[k].0) * f64::from(x)).sin_cos()))
+                .collect()
+        })
+        .collect();
+    field_mul(ctx, Some(x), out, |line, row| {
+        let (y, s) = (ys[line % h], line / h);
+        let rows: [(f64, f64); 4] = std::array::from_fn(|k| {
+            let (_, fy, ph) = modes[s][k];
+            (f64::from(fy) * f64::from(y) + f64::from(ph)).sin_cos()
+        });
+        for (v, c) in row.iter_mut().zip(&cols[s]) {
+            let sum = (0..4).fold(0f32, |acc, k| {
+                let ((sa, ca), (sb, cb)) = (c[k], rows[k]);
+                acc + (ca * cb - sa * sb) as f32
             });
             *v = 1.0 + a * (sum / 4.0);
         }
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }

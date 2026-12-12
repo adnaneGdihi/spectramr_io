@@ -14,55 +14,59 @@
 //! Equivalence and draws: per kernel module. Peak memory: the output, plus one complex copy of
 //! the input when a registry op runs on a real input, plus what the kernel states.
 
-mod blur;
-mod burst;
-mod chemical;
-mod coils;
+pub(crate) mod blur;
+pub(crate) mod burst;
+pub(crate) mod chemical;
+pub(crate) mod coils;
 mod covariance;
-mod cs;
-#[cfg(feature = "cuda")]
-pub mod cuda;
-mod dipole;
+pub(crate) mod cs;
+pub(crate) mod dipole;
 mod domain;
-mod draws;
-mod drift;
-mod factor;
-mod fat_water;
-mod field_contrast;
-mod field_maps;
-mod fields;
-mod flow;
-mod fold;
-mod geometric;
-mod geowarp;
-mod gradwarp;
-mod grid;
+pub(crate) mod draws;
+pub(crate) mod drift;
+pub(crate) mod factor;
+pub(crate) mod fat_water;
+pub(crate) mod field_contrast;
+pub(crate) mod field_maps;
+mod field_rescale;
+pub(crate) mod fields;
+pub(crate) mod flow;
+pub(crate) mod fold;
+mod gamma;
+pub(crate) mod geometric;
+pub(crate) mod geowarp;
+pub(crate) mod gradwarp;
+pub(crate) mod grid;
 pub mod inputs;
-mod interference;
-mod kspace;
-mod level;
-mod lines;
-mod magic;
-mod metal;
-mod motion;
-mod noise;
-mod offres;
-mod op;
+pub(crate) mod interference;
+pub(crate) mod kplan;
+mod kscale;
+pub(crate) mod kspace;
+pub(crate) mod level;
+pub(crate) mod lines;
+pub(crate) mod magic;
+pub(crate) mod metal;
+pub(crate) mod motion;
+pub(crate) mod noise;
+pub(crate) mod offres;
+pub(crate) mod offres_setup;
+pub(crate) mod op;
 mod op_macros;
-mod op_read;
-mod phase;
-mod receive;
-mod regional;
-mod respiratory;
-mod sar;
-mod sense;
-mod sense_pi;
-mod sequence;
+pub(crate) mod op_read;
+pub(crate) mod phase;
+pub(crate) mod poses;
+pub(crate) mod receive;
+pub(crate) mod regional;
+pub(crate) mod respiratory;
+pub(crate) mod sar;
+pub(crate) mod sense;
+pub(crate) mod sense_pi;
+pub(crate) mod sequence;
 mod slab;
 mod smooth;
-mod spokes;
+pub(crate) mod spokes;
 mod support;
-mod table;
+pub(crate) mod table;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -77,18 +81,19 @@ mod tests_ops;
 mod tests_pool;
 #[cfg(test)]
 mod tests_sense;
-mod timing;
-mod transmit;
-mod transmit_prep;
-mod transmit_signal;
-mod twin;
-mod twin_kwargs;
-mod twin_levels;
-mod twin_plan;
-mod twin_stage;
-mod undersample;
-mod warp;
-mod windows;
+pub(crate) mod timing;
+pub(crate) mod transmit;
+pub(crate) mod transmit_prep;
+pub(crate) mod transmit_signal;
+pub(crate) mod twin;
+pub(crate) mod twin_kwargs;
+pub(crate) mod twin_levels;
+pub(crate) mod twin_plan;
+pub(crate) mod twin_stage;
+pub(crate) mod twin_steps;
+pub(crate) mod undersample;
+pub(crate) mod warp;
+pub(crate) mod windows;
 
 pub use field_contrast::Ernst;
 pub use interference::{add_tones, tone_table};
@@ -131,11 +136,13 @@ impl DataMut<'_> {
     }
 }
 
-/// What a kernel did: `Identity` leaves the input as the answer (the owner returned `x`).
+/// What a kernel did: `Identity` leaves the input as the answer (the owner returned `x`);
+/// `Computed`, every lane computed, gets the canonical NaN written over it by the runner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Applied {
     Done,
     Identity,
+    Computed,
 }
 
 /// What a core-library statistic (the noise ops' σ, `contrast`'s mean) is taken over: the whole
@@ -268,7 +275,7 @@ pub fn apply(
 
 /// Every check [`apply`] makes after the data's (name, options, requirements, pool, draws,
 /// inputs, θ) and the call's draw scope: what a kernel on any device runs under.
-fn context<'a>(
+pub(crate) fn context<'a>(
     call: &Call,
     opts: &[(String, Meta)],
     draws: &'a Draws,

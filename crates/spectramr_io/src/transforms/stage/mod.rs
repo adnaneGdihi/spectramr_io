@@ -143,14 +143,51 @@ impl StageCtx {
                 ))
             })?;
         let slice = sample_key(s.get("slice_index"), op)?.unwrap_or_else(|| "None".into());
-        let id = DrawId::PerSample {
-            op,
-            file_id: &fid,
-            slice: &slice,
-            salt: salt.unwrap_or("None"),
-        };
-        id.stream(Item::Int(i128::from(run_seed.unwrap_or(0))))
+        keyed_stream(op, &fid, &slice, run_seed, salt)
     }
+
+    /// [`Self::per_sample_stream`] from a device batch item's host values (`file_id`,
+    /// `slice_index`), for a backend that draws the same stream without a Subject.
+    pub fn per_sample_stream_of(
+        file_id: Option<&Meta>,
+        slice_index: Option<&Meta>,
+        op: &str,
+        run_seed: Option<i64>,
+        salt: Option<&str>,
+    ) -> Result<Stream> {
+        let key = |m: Option<&Meta>| -> Result<Option<String>> {
+            Ok(match m {
+                None | Some(Meta::None) => None,
+                Some(Meta::Str(s)) => Some(s.clone()),
+                Some(Meta::Int(v)) => Some(v.to_string()),
+                Some(_) => return Err(Error::Type(format!("{op} keys must be str or int"))),
+            })
+        };
+        let fid = key(file_id)?.filter(|f| !f.is_empty()).ok_or_else(|| {
+            Error::Value(format!(
+                "{op} draws its randomness per sample from `file_id` so that validation is \
+                 repeatable, and this batch item carries none. Pass file_id in the batch or meta."
+            ))
+        })?;
+        let slice = key(slice_index)?.unwrap_or_else(|| "None".into());
+        keyed_stream(op, &fid, &slice, run_seed, salt)
+    }
+}
+
+fn keyed_stream(
+    op: &str,
+    fid: &str,
+    slice: &str,
+    run_seed: Option<i64>,
+    salt: Option<&str>,
+) -> Result<Stream> {
+    let id = DrawId::PerSample {
+        op,
+        file_id: fid,
+        slice,
+        salt: salt.unwrap_or("None"),
+    };
+    id.stream(Item::Int(i128::from(run_seed.unwrap_or(0))))
 }
 
 /// A `file_id` / `slice_index` entry as the owner's `str(...)` prints it; `None` when absent.
@@ -199,6 +236,17 @@ pub fn put(
     data: super::super::sample::Array<'static>,
 ) -> Result<()> {
     s.image_mut(name)?.replace_data(data)
+}
+
+/// [`put`] for an output the op computed without a per-lane final write of its own (a library
+/// FFT, a reduction's broadcast): its NaNs are made canonical in one pass first.
+pub fn put_computed(
+    s: &mut Subject<'_>,
+    name: &str,
+    mut data: super::super::sample::Array<'static>,
+) -> Result<()> {
+    data.canonical_nan();
+    put(s, name, data)
 }
 
 /// A new image-domain entry of `kind` holding `data`, with `like`'s affine.

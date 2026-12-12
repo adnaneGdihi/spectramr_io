@@ -97,7 +97,7 @@ const NO_DEPTH: &str =
 const MS_VOL: &str = "['multislice_2d', 'volume_3d']";
 
 #[rustfmt::skip]
-const REGISTRY: [(&str, Row); 70] = [
+const REGISTRY: &[(&str, Row)] = &[
     ("complex_gaussian", row!(complex!(noise::ComplexGaussian), &["re", "im"])),
     ("rician", row!(mag!(noise::Rician), &["eta1", "eta2"])),
     ("emi", row!(complex!(interference::Emi), &["pos", "amp", "rows"])),
@@ -112,24 +112,24 @@ const REGISTRY: [(&str, Row); 70] = [
     ("bias", row!(complex!(level::Bias), &["rand"])),
     ("t2star_blur", row!(complex!(windows::T2star), &[])), ("slice_pve", row!(complex!(windows::SlicePve), &[])), ("eddy", row!(complex!(phase::Eddy), &["randn"])),
     ("spike", row!(complex!(interference::SpikeNoise), &["rand"])),
-    ("chemical_shift", row!(complex!(chemical::ChemicalShift), &[], inputs: &["fat_fraction_map"])), ("susceptibility", row!(complex!(dipole::Susceptibility), &["randn"])), ("coil_miscal", row!(complex!(fields::CoilMiscal), &["rand"])),
-    ("geometric_warp", row!(gather!(geowarp::GeometricWarp), &["rand"])), ("gradient_nonlinearity", row!(gather!(geowarp::GradientNonlinearity), &["randn"])), ("magic_angle", row!(complex!(magic::MagicAngle), &["rand"], inputs: &["foreground_mask"])),
+    ("chemical_shift", row!(complex!(chemical::ChemicalShift), &[], inputs: &["fat_fraction_map"])), ("susceptibility", row!(complex!(dipole::Susceptibility), &["randn"])), ("coil_miscal", row!(gather!(fields::CoilMiscal), &["rand"])),
+    ("geometric_warp", row!(gather!(geowarp::GeometricWarp), &["rand"])), ("gradient_nonlinearity", row!(gather!(geowarp::GradientNonlinearity), &["randn"])), ("magic_angle", row!(gather!(magic::MagicAngle), &["rand"], inputs: &["foreground_mask"])),
     ("concomitant_phase", row!(complex!(phase::Concomitant), &[])),
     ("partial_fourier", row!(complex!(lines::PartialFourier), &[])),
     ("iq_ghost", row!(complex!(phase::IqGhost), &["rand"])),
     ("stimulated_echo", row!(complex!(phase::StimulatedEcho), &["rand"])), ("resolution_snr", row!(complex!(windows::ResolutionSnr), &["re", "im"])), ("respiratory_motion", row!(complex!(respiratory::RespiratoryMotion), &["t0"], inputs: &["voxel_mm"])),
-    ("local_intermittent_motion", row!(complex!(regional::LocalIntermittent), &["block", "rand"], inputs: &["voxel_mm"])), ("metal_artifact", row!(core_op!(metal::MetalArtifact), &["rand", "z0"], inputs: &["voxel_mm"])),
-    ("chemical_shift_phase", row!(mag!(fat_water::ChemicalShiftPhase), &["rand"], inputs: &["fat_map"])), ("flow_ghosts", row!(complex!(flow::FlowGhosts), &["rand"], inputs: &["vessel_map"])), ("flow_voids", row!(core_gather!(flow::FlowVoids), &["rand"], inputs: &["vessel_map", "voxel_mm"])),
+    ("local_intermittent_motion", row!(complex!(regional::LocalIntermittent), &["block", "rand"], inputs: &["voxel_mm"])), ("metal_artifact", row!(core_gather!(metal::MetalArtifact), &["rand", "z0"], inputs: &["voxel_mm"])),
+    ("chemical_shift_phase", row!(core_gather!(fat_water::ChemicalShiftPhase), &["rand"], inputs: &["fat_map"])), ("flow_ghosts", row!(complex!(flow::FlowGhosts), &["rand"], inputs: &["vessel_map"])), ("flow_voids", row!(core_gather!(flow::FlowVoids), &["rand"], inputs: &["vessel_map", "voxel_mm"])),
     ("inflow_enhancement", Row::Refused(MS_VOL, NO_DEPTH)),
     ("b0_drift", row!(complex!(drift::B0Drift), &[], inputs: &["voxel_mm"])), ("gradient_delay", row!(complex!(phase::GradientDelay), &[], inputs: &["voxel_mm"])), ("gradient_scaling_drift", row!(complex!(gradwarp::GradientScalingDrift), &["rand"], inputs: &["voxel_mm"])),
     ("mechanical_vibration", row!(complex!(motion::Vibration), &["rand"], inputs: &["voxel_mm"])), ("correlated_coil_noise", row!(complex!(coils::CorrelatedCoilNoise), &["re", "im"], inputs: &["coil_covariance"])), ("emi_burst", row!(complex!(burst::EmiBurst), &["re", "im", "start"])),
     ("receiver_gain_drift", row!(complex!(receive::GainDrift), &["rand"])),
     ("adc_clipping", row!(complex!(receive::Clipping), &[])),
     ("adc_quantization", row!(complex!(receive::Quantization), &[])),
-    ("antialias_rolloff", row!(complex!(windows::Antialias), &["re", "im"])),
+    ("antialias_rolloff", row!(gather!(windows::Antialias), &["re", "im"])),
     ("coil_dropout", row!(complex!(coils::CoilDropout), &["rand"], multicoil: true)),
-    ("b1_transmit", row!(core_op!(transmit::B1Transmit), &["rand"], inputs: &["voxel_mm", "kappa_map"])),
-    ("dielectric_b1", row!(core_op!(transmit::DielectricB1), &[], inputs: &["voxel_mm"])), ("imperfect_fat_sat", row!(core_op!(transmit_prep::ImperfectFatSat), &["rand", "fat"], inputs: &["voxel_mm", "fat_map", "b0_map_hz"])), ("imperfect_inversion", row!(core_op!(transmit_prep::ImperfectInversion), &[], inputs: &["voxel_mm", "qmaps.t1", "qmaps.t2", "qmaps.pd"])),
+    ("b1_transmit", row!(core_gather!(transmit::B1Transmit), &["rand"], inputs: &["voxel_mm", "kappa_map"])),
+    ("dielectric_b1", row!(core_gather!(transmit::DielectricB1), &[], inputs: &["voxel_mm"])), ("imperfect_fat_sat", row!(core_op!(transmit_prep::ImperfectFatSat), &["rand", "fat"], inputs: &["voxel_mm", "fat_map", "b0_map_hz"])), ("imperfect_inversion", row!(core_op!(transmit_prep::ImperfectInversion), &[], inputs: &["voxel_mm", "qmaps.t1", "qmaps.t2", "qmaps.pd"])),
     ("sar_limited_flip", row!(complex!(sar::SarLimitedFlip), &[], inputs: &["voxel_mm"])), ("fov_foldover", row!(core_op!(fold::FovFoldover), &[])), ("tse_t2_blur", row!(complex!(sequence::TseT2Blur), &[])),
     ("t1_shot_blur", row!(complex!(sequence::T1ShotBlur), &[])), ("offres_blur_noncartesian", row!(complex!(offres::OffresBlur), &["rand"])),
     ("slice_crosstalk", Row::Refused("['multislice_2d']", "a single 2-D slice has no neighbouring slice to saturate it (the digital twin's rf_crosstalk stage is the in-plane proxy)")),
@@ -144,7 +144,7 @@ const REGISTRY: [(&str, Row); 70] = [
 ];
 
 #[rustfmt::skip]
-const CORE: [(&str, Row); 8] = [
+const CORE: &[(&str, Row)] = &[
     ("gaussian_noise", row!(core_op!(noise::CoreGaussian), &["re", "im"], pooled: true)),
     ("rician_noise", row!(core_op!(noise::CoreRician), &["re", "im"], pooled: true)),
     ("gaussian_blur", row!(core_op!(blur::CoreGaussianBlur), &[])),
@@ -165,8 +165,8 @@ const TWIN: [&str; 14] = [
 fn row(source: Source, name: &str) -> Option<Row> {
     let find = |t: &[(&str, Row)]| t.iter().find(|(n, _)| *n == name).map(|(_, e)| *e);
     match source {
-        Source::Registry => find(&REGISTRY),
-        Source::Core => find(&CORE),
+        Source::Registry => find(REGISTRY),
+        Source::Core => find(CORE),
         Source::Twin => TWIN.contains(&name).then_some(Row::Ported(Op::BASE)),
     }
 }

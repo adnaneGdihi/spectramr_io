@@ -14,6 +14,8 @@ mod collate_image;
 mod collate_leaf;
 mod collate_sequence;
 #[cfg(feature = "cuda")]
+mod cuda_arg;
+#[cfg(feature = "cuda")]
 mod cuda_work;
 mod datasets;
 mod datasets_item;
@@ -59,6 +61,10 @@ mod rng;
 mod runtime;
 mod sample;
 mod shift_store;
+#[cfg(feature = "cuda")]
+mod subject_cuda;
+#[cfg(feature = "cuda")]
+mod subject_run;
 #[cfg(feature = "cuda")]
 mod transform_cuda;
 mod twix;
@@ -156,6 +162,8 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     degrade_cuda::register(m)?;
     #[cfg(feature = "cuda")]
     transform_cuda::register(m)?;
+    #[cfg(feature = "cuda")]
+    subject_cuda::register(m)?;
     degrade_twin::register(m)?;
     collate::register(m)?;
     runtime::register(m)

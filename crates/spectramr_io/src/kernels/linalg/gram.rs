@@ -129,8 +129,8 @@ type Leaf<T> = fn(
 
 /// The coil Gram of `x` `(pre, coils, post)` over the columns `cols` (and `mask[q] != 0`, `mask`
 /// indexing `post`) into `out`: `(pre, coils, coils)`, or `(coils, coils)` when `pooled`. Returns
-/// the column count each matrix was divided by. With the `mkl` feature each leaf is one MKL
-/// `zherk` and an unavailable MKL raises; the hand-written leaf stays the default build's.
+/// the column count each matrix was divided by. Under the MKL backend (`kernels::backend`) each
+/// leaf is one MKL `zherk`, and a required MKL that cannot open raises.
 #[allow(clippy::too_many_arguments)]
 pub fn gram_threads<T: Real>(
     x: Planes<'_, T>,
@@ -142,12 +142,12 @@ pub fn gram_threads<T: Real>(
     threads: usize,
 ) -> Result<usize> {
     #[cfg(feature = "mkl")]
-    {
-        super::super::mkl::lib()?;
+    if super::super::backend::use_mkl()? {
         let leaf: Leaf<T> = super::super::mkl::gram::leaf::<T>;
-        gram_with(x, shape, cols, mask, pooled, out, threads, leaf)
+        return gram_with(x, shape, cols, mask, pooled, out, threads, leaf);
     }
     #[cfg(not(feature = "mkl"))]
+    super::super::backend::use_mkl()?;
     gram_with(x, shape, cols, mask, pooled, out, threads, leaf_native::<T>)
 }
 

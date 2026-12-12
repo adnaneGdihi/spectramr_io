@@ -10,12 +10,16 @@
 //! frequency, phase, then 64 centre, `ry` and `rx` slots); natively the stream at that layout.
 //! The patches do not depend on θ. Equivalence given the draws: every step in the owner's
 //! float32 order (the CDF summed in float64 as torch's CPU `cumsum`), `sin`/`cos`/`exp` libm
-//! against SLEEF, so a patch edge or the support threshold could flip only at an exact tie.
+//! against SLEEF, so a patch edge or the support threshold could flip only at an exact tie. A
+//! patch is tested only on the rows and columns whose own term is below one, which the sum of the
+//! two non-negative terms can never undercut, so the mask is the full-image test's. The table op
+//! reads `x` and writes `out` in one pass ([`magic_angle_into`]).
 //! Peak memory: one `H W` modulation per sample.
 
 use super::super::core::error::Result;
 use super::super::core::meta::Meta;
 use super::super::kernels::math::axis::linspace_f32;
+use super::super::kernels::math::elementwise::mul_field_threads;
 use super::draws::Kind;
 use super::kspace::{Mul, Per, scale};
 use super::support::object_support;
@@ -23,7 +27,7 @@ use super::{Applied, C32, Ctx};
 
 const SLOTS: usize = 64;
 
-super::op::opts!(Complex MagicAngle = "magic_angle" by magic_angle {
+super::op::opts!(Gather MagicAngle = "magic_angle" by magic_angle_into {
     te: f64 = opt(20.0),
     t2_base: f64 = opt(10.0),
     t2_magic: f64 = opt(30.0),
@@ -34,27 +38,68 @@ super::op::opts!(Complex MagicAngle = "magic_angle" by magic_angle {
 /// `_anatomy_support`: per sample `|x|` over the coils above `0.05` of its peak (floored at 1e-8),
 /// the whole FOV when empty, times the `foreground_mask` input.
 fn anatomy_support(ctx: &Ctx, x: &[C32]) -> Result<Vec<f32>> {
-    let [b, _, h, w] = ctx.shape;
-    let n = h * w;
-    let mut s = object_support(x, ctx.shape, 1e-8);
+    let n = ctx.shape[2] * ctx.shape[3];
+    let mut s = object_support(x, ctx.shape, 1e-8, ctx.threads)?;
     for out in s.chunks_mut(n) {
         if out.iter().sum::<f32>() < 1.0 {
             out.fill(1.0);
         }
     }
-    if let Some(a) = ctx.inputs.get("foreground_mask") {
-        // The owner squeezes a 4-D mask's channel axis, then broadcasts against (B, H, W).
-        let mut view = a.clone();
-        if let [bb, hh, ww] = a.shape[..] {
-            view.shape = vec![bb, 1, hh, ww];
-        }
-        let m = view.broadcast("magic_angle", [b, 1, h, w])?;
+    if let Some(m) = foreground(ctx)? {
         s.iter_mut().zip(&m).for_each(|(v, &f)| *v *= f);
     }
     Ok(s)
 }
 
+/// The `foreground_mask` input as `B` planes: the owner squeezes a 4-D mask's channel axis, then
+/// broadcasts against `(B, H, W)`.
+pub(crate) fn foreground(ctx: &Ctx) -> Result<Option<Vec<f32>>> {
+    let [b, _, h, w] = ctx.shape;
+    let Some(a) = ctx.inputs.get("foreground_mask") else {
+        return Ok(None);
+    };
+    let mut view = a.clone();
+    if let [bb, hh, ww] = a.shape[..] {
+        view.shape = vec![bb, 1, hh, ww];
+    }
+    view.broadcast("magic_angle", [b, 1, h, w]).map(Some)
+}
+
+/// In place (the twin's stage).
 pub(super) fn magic_angle(o: &MagicAngle, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    if let Some(m) = modulation(o, ctx, buf)? {
+        scale(buf, ctx.shape, Mul::Real(&m), Per::Point, ctx.threads)?;
+    }
+    Ok(Applied::Computed)
+}
+
+/// `out = x` times the modulation, one pass (the table op).
+fn magic_angle_into(o: &MagicAngle, ctx: &Ctx, x: &[C32], out: &mut [C32]) -> Result<Applied> {
+    match modulation(o, ctx, x)? {
+        Some(m) => mul_field_threads(Some(x), &m, ctx.shape[2] * ctx.shape[3], out, ctx.threads)?,
+        // `Done`, not `Identity`: the owner still lifts a real input to complex (its magnitude).
+        None => out.copy_from_slice(x),
+    }
+    Ok(Applied::Computed)
+}
+
+/// A call's scalars: `te`, `T2_base`, `T2_magic - T2_base` (float32), `e^{-TE/T2_base}`, the
+/// collagen fraction, the patch radius scale and the mean patch area.
+pub(crate) struct Scalars {
+    pub te: f64,
+    pub t2_base: f64,
+    pub d_t2: f32,
+    pub base: f32,
+    pub cf: f64,
+    pub rs: f64,
+    pub area: f64,
+}
+
+/// The draw and the scalars of a call; `None` scalars for a tissue class left untouched.
+pub(crate) fn magic_setup<'a>(
+    o: &MagicAngle,
+    ctx: &Ctx<'a>,
+) -> Result<(super::draws::Src<'a>, Option<Scalars>)> {
     let te = o.te;
     let t2_base = o.t2_base;
     let t2_magic = t2_base + (o.t2_magic - t2_base) * ctx.theta;
@@ -66,18 +111,42 @@ pub(super) fn magic_angle(o: &MagicAngle, ctx: &Ctx, buf: &mut [C32]) -> Result<
         Some(Meta::Str(t)) => t == "msk",
         Some(_) => false,
     };
-    let [b, _, h, w] = ctx.shape;
-    let u = ctx.draw("rand", Kind::Uniform, b, 2 + 3 * SLOTS)?;
+    let u = ctx.draw("rand", Kind::Uniform, ctx.shape[0], 2 + 3 * SLOTS)?;
     if !msk {
-        return Ok(Applied::Done);
+        return Ok((u, None));
     }
-    let (xs, ys) = (linspace_f32(-1.0, 1.0, w), linspace_f32(-1.0, 1.0, h));
-    let support = anatomy_support(ctx, buf)?;
     let rs = 1.0 + 2.0 * (cf - 0.05).max(0.0);
-    let area = std::f64::consts::PI * (0.07 * rs) * (0.105 * rs);
+    let sc = Scalars {
+        te,
+        t2_base,
+        d_t2: (t2_magic - t2_base) as f32,
+        base: (-te / t2_base).exp() as f32,
+        cf,
+        rs,
+        area: std::f64::consts::PI * (0.07 * rs) * (0.105 * rs),
+    };
+    Ok((u, Some(sc)))
+}
+
+/// The per-sample `H W` modulation; `None` for a tissue class the owner leaves untouched.
+fn modulation(o: &MagicAngle, ctx: &Ctx, x: &[C32]) -> Result<Option<Vec<f32>>> {
+    let (u, sc) = magic_setup(o, ctx)?;
+    let Some(Scalars {
+        te,
+        t2_base,
+        d_t2,
+        base,
+        cf,
+        rs,
+        area,
+    }) = sc
+    else {
+        return Ok(None);
+    };
+    let [b, _, h, w] = ctx.shape;
+    let (xs, ys) = (linspace_f32(-1.0, 1.0, w), linspace_f32(-1.0, 1.0, h));
+    let support = anatomy_support(ctx, x)?;
     let (pi, rs32) = (std::f64::consts::PI as f32, rs as f32);
-    let d_t2 = (t2_magic - t2_base) as f32;
-    let base = (-te / t2_base).exp() as f32;
     let n = h * w;
     let mut modulation = Vec::with_capacity(b * n);
     for s in 0..b {
@@ -115,9 +184,17 @@ pub(super) fn magic_angle(o: &MagicAngle, ctx: &Ctx, buf: &mut [C32]) -> Result<
             let cx = 2.0 * (idx % w) as f32 / (w.saturating_sub(1).max(1)) as f32 - 1.0;
             let ry = (r[2 + SLOTS + k] * 0.1 + 0.02) * rs32;
             let rx = (r[2 + 2 * SLOTS + k] * 0.15 + 0.03) * rs32;
-            for (p, v) in inside.iter_mut().enumerate() {
-                let (dx, dy) = ((xs[p % w] - cx) / rx, (ys[p / w] - cy) / ry);
-                *v |= dx * dx + dy * dy < 1.0;
+            let cols: Vec<(usize, f32)> = (xs.iter().enumerate())
+                .map(|(j, &x)| (j, ((x - cx) / rx) * ((x - cx) / rx)))
+                .filter(|&(_, d)| d < 1.0)
+                .collect();
+            for (i, &y) in ys.iter().enumerate() {
+                let dy = (y - cy) / ry;
+                let dy2 = dy * dy;
+                if dy2 < 1.0 {
+                    let row = &mut inside[i * w..][..w];
+                    cols.iter().for_each(|&(j, dx2)| row[j] |= dx2 + dy2 < 1.0);
+                }
             }
         }
         modulation.extend((0..n).map(|p| {
@@ -125,12 +202,5 @@ pub(super) fn magic_angle(o: &MagicAngle, ctx: &Ctx, buf: &mut [C32]) -> Result<
             1.0 + (boost[p % w] - 1.0) * mask
         }));
     }
-    scale(
-        buf,
-        ctx.shape,
-        Mul::Real(&modulation),
-        Per::Point,
-        ctx.threads,
-    )?;
-    Ok(Applied::Done)
+    Ok(Some(modulation))
 }

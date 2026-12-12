@@ -22,6 +22,7 @@ use super::super::kernels::fft::Dir;
 use super::super::kernels::linalg::chol::cholesky;
 use super::super::kernels::linalg::mix::mix_threads;
 use super::super::kernels::linalg::{Planes, PlanesMut};
+use super::super::kernels::math::canon::canonical_nan;
 use super::covariance::coil_noise_factor;
 use super::draws::Src;
 use super::kspace::{Steps, fft2c, in_kspace, planes};
@@ -54,13 +55,17 @@ super::op::opts!(Complex CorrelatedCoilNoise = "correlated_coil_noise" by correl
     sigma_max: f64 = opt(0.3),
 });
 
-fn coil_dropout(o: &CoilDropout, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+/// D50's dead coils (`B C` flags), each sample's first zeroed line and the mode (`partial`).
+pub(crate) type Dropout = (Vec<bool>, Vec<usize>, bool);
+
+/// [`Dropout`] after the option checks; `None` at θ <= 0 (the owner returns `x`).
+pub(crate) fn dropout_plan(o: &CoilDropout, ctx: &Ctx) -> Result<Option<Dropout>> {
     let partial = MODE.parse(&o.mode)?;
-    let [b, c, h, w] = ctx.shape;
+    let [b, c, h, _] = ctx.shape;
     check_n_coils(o.n_coils, c)?;
     let n_drop = d50_n_drop(ctx.theta, o.max_fraction, c)?;
     if ctx.theta <= 0.0 {
-        return Ok(Applied::Identity);
+        return Ok(None);
     }
     let given = ctx.draws.take("rand");
     if let Some(u) = given
@@ -80,6 +85,14 @@ fn coil_dropout(o: &CoilDropout, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> 
             None => d50_dead_stream(&ctx.stream()?, s as u64, n_drop, h, d)?,
         };
     }
+    Ok(Some((dead, first, partial)))
+}
+
+fn coil_dropout(o: &CoilDropout, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> {
+    let Some((dead, first, partial)) = dropout_plan(o, ctx)? else {
+        return Ok(Applied::Identity);
+    };
+    let [b, c, h, w] = ctx.shape;
     if !partial {
         let rule = ZeroRule::Select;
         zero_coils_threads(None, (b, c, h * w), 1, &dead, None, rule, buf, ctx.threads)?;
@@ -89,6 +102,10 @@ fn coil_dropout(o: &CoilDropout, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> 
         plane[first[p / c].min(h) * w..].fill(C32::new(0.0, 0.0));
         Ok(())
     })?;
+    // Live planes are moves and keep their bytes; the dead ones went through the FFT pair.
+    for (plane, _) in buf.chunks_mut(h * w).zip(&dead).filter(|(_, d)| **d) {
+        canonical_nan(plane);
+    }
     Ok(Applied::Done)
 }
 
@@ -102,14 +119,14 @@ fn coil_dropout(o: &CoilDropout, ctx: &Ctx, buf: &mut [C32]) -> Result<Applied> 
 /// scaled by θ (nested). Peak memory: two complex copies (`w`, `L w`) plus the FFT tiles.
 /// D44's coil factor `L`, gain `f32(θ sigma_max)` and white-noise draws; `None` at θ <= 0, after
 /// the options are checked (the owner returns `x`).
-pub(super) struct CorrPlan<'a> {
+pub(crate) struct CorrPlan<'a> {
     pub l: Vec<C32>,
     pub g: f32,
     pub re: Src<'a>,
     pub im: Src<'a>,
 }
 
-pub(super) fn corr_plan<'a>(
+pub(crate) fn corr_plan<'a>(
     o: &CorrelatedCoilNoise,
     ctx: &Ctx<'a>,
 ) -> Result<Option<CorrPlan<'a>>> {
@@ -166,5 +183,5 @@ fn correlated_coil_noise(o: &CorrelatedCoilNoise, ctx: &Ctx, buf: &mut [C32]) ->
         }
         Ok(())
     })?;
-    Ok(Applied::Done)
+    Ok(Applied::Computed)
 }

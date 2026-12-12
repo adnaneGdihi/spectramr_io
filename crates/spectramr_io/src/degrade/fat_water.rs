@@ -2,26 +2,28 @@
 //! through `run_as_volume`, family iv), image space: fat and water of one voxel add as
 //! `|(1 - f) + f e^{iφ}|`, `φ = 2π df TE`, `df = -γ̄ B0 σ` (`fat_offset_hz`) and
 //! `TE = (1 + θ max_te_sweep / 2) / |df|` (in-phase at θ = 0, opposed at θ = 1); `x` times that
-//! gain, its phase kept (a magnitude kernel: a real `x` keeps its sign, as the owner's `x * gain`). `f` is the `fat_map` input (`(B or 1, 1, H, W)` in [0, 1]) or the seeded
+//! gain as the owner's `x * gain` in one pass (a complex `x` times `(gain, 0)`, a real `x` keeping
+//! its sign). `f` is the `fat_map` input (`(B or 1, 1, H, W)` in [0, 1]) or the seeded
 //! smooth field ([`smooth_field`], four modes) rescaled to `[0, fat_fraction]` per sample.
 //!
 //! Draw `rand`, 16 uniforms per sample (`per_sample_rand(B, 4, 4)` on the call's generator),
 //! read only without a map; natively the stream at that layout, so `f` does not depend on θ.
 //! θ <= 0 returns `x` after the option checks. Equivalence given the draws: `f` in the owner's
-//! float32 order with `cos` libm against SLEEF; the gain's `hypot` libm against torch's; a complex
-//! `x` returns as `polar(|x| gain, angle x)`, a few ulps from `x gain`. No FFT.
+//! float32 order with `cos` libm against SLEEF; the gain's `hypot` libm against torch's; the
+//! product is torch's complex-by-real multiply, non-finite parts included. No FFT.
 //! Peak memory: one `H W` gain per sample.
 
 use super::super::core::error::{Error, Result};
+use super::super::kernels::math::elementwise::mul_field_threads;
 use super::super::kernels::select::min_max_by;
 use super::chemical::chemical_shift_pixels;
 use super::draws::Kind;
 use super::smooth::smooth_field;
-use super::{Applied, Ctx};
+use super::{Applied, Ctx, Data, DataMut};
 
 const AXIS: &str = "chemical_shift_phase";
 
-super::op::opts!(Magnitude ChemicalShiftPhase = "chemical_shift_phase" by chemical_shift_phase {
+super::op::opts!(CoreGather ChemicalShiftPhase = "chemical_shift_phase" by chemical_shift_phase {
     b0_T: f64 = opt(3.0),
     fat_fraction: f64 = opt(0.1),
     sigma_ppm: f64 = opt_or_none(3.5),
@@ -29,7 +31,7 @@ super::op::opts!(Magnitude ChemicalShiftPhase = "chemical_shift_phase" by chemic
 });
 
 /// The `fat_map` input as `B` planes, checked as the owner (its 5-D shapes in the messages).
-fn fat_map(ctx: &Ctx) -> Result<Option<Vec<f32>>> {
+pub(crate) fn fat_map(ctx: &Ctx) -> Result<Option<Vec<f32>>> {
     let Some(a) = ctx.inputs.get("fat_map") else {
         return Ok(None);
     };
@@ -59,7 +61,12 @@ fn fat_map(ctx: &Ctx) -> Result<Option<Vec<f32>>> {
     Ok(Some(f))
 }
 
-fn chemical_shift_phase(o: &ChemicalShiftPhase, ctx: &Ctx, buf: &mut [f32]) -> Result<Applied> {
+fn chemical_shift_phase(
+    o: &ChemicalShiftPhase,
+    ctx: &Ctx,
+    x: Data,
+    out: DataMut,
+) -> Result<Applied> {
     let (b0, ff, sigma, sweep) = (o.b0_T, o.fat_fraction, o.sigma_ppm, o.max_te_sweep);
     if !(b0 > 0.0 && sigma > 0.0) {
         return Err(Error::Value(format!(
@@ -108,9 +115,12 @@ fn chemical_shift_phase(o: &ChemicalShiftPhase, ctx: &Ctx, buf: &mut [f32]) -> R
                 .map(|&f| crate::kernels::math::Real::hypot((1.0 - f) + f * cs, f * sn)),
         );
     }
-    let c = ctx.shape[1];
-    for (i, v) in buf.iter_mut().enumerate() {
-        *v *= gain[(i / (c * n)) * n + i % n];
-    }
-    Ok(Applied::Done)
+    match (x, out) {
+        (Data::Complex(x), DataMut::Complex(o)) => {
+            mul_field_threads(Some(x), &gain, n, o, ctx.threads)
+        }
+        (Data::Real(x), DataMut::Real(o)) => mul_field_threads(Some(x), &gain, n, o, ctx.threads),
+        _ => unreachable!("dtypes checked by apply"),
+    }?;
+    Ok(Applied::Computed)
 }
