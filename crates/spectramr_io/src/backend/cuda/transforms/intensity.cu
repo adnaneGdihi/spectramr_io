@@ -180,11 +180,15 @@ __device__ __forceinline__ double in_lerp_np(float a, float b, double t) {
     return t >= 0.5 ? __dsub_rn((double)b, __dmul_rn(d, __dsub_rn(1.0, t)))
                     : __dadd_rn((double)a, __dmul_rn(d, t));
 }
-extern "C" __global__ void in_cut(const float* s0, const float* s1, const float* mm, double t0,
-                                  double t1, u32 nseg, double* cut) {
+// A masked call passes its selected values' NaN flags `nanf` and per-segment weights `tv`
+// (2 per segment); otherwise NaN comes from the item's min `mm` and the weights are t0, t1.
+extern "C" __global__ void in_cut(const float* s0, const float* s1, const float* mm,
+                                  const u32* nanf, double t0, double t1, const double* tv,
+                                  u32 nseg, double* cut) {
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= nseg) return;
-    bool nan = isnan(mm[2 * s]);
+    bool nan = nanf ? nanf[s] != 0 : isnan(mm[2 * s]);
+    if (tv) { t0 = tv[s]; t1 = tv[nseg + s]; }
     double q = RT_NAN_D;
     cut[2 * s] = nan ? q : in_lerp_np(s0[2 * s], s0[2 * s + 1], t0);
     cut[2 * s + 1] = nan ? q : in_lerp_np(s1[2 * s], s1[2 * s + 1], t1);

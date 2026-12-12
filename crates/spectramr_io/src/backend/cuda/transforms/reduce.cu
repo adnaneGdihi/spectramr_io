@@ -140,15 +140,37 @@ extern "C" __global__ void rd_mm_fold(const float* x, u64 per, const u64* part, 
 }
 
 // Value-order keys of every `step`-th element of each segment (`m` keys per segment); nan[seg]
-// (zeroed by the caller) is set when a selected element is NaN.
+// (zeroed by the caller) is set when a selected element is NaN. With `count` (per segment, or
+// null), keys from count[seg] on are the largest key, above every rank below the count.
 extern "C" __global__ void rd_keys(const float* x, u64 per, u64 step, u64 m, u32 nseg,
-                                   u32* keys, u32* nan) {
+                                   const u32* count, u32* keys, u32* nan) {
     u64 g = (u64)blockIdx.x * blockDim.x + threadIdx.x;
     if (g >= m * nseg) return;
     u64 seg = g / m, i = g % m;
+    if (count && i >= count[seg]) { keys[g] = 0xffffffffu; return; }
     float v = x[seg * per + i * step];
     keys[g] = rd_key(v);
     if (isnan(v)) atomicOr(nan + seg, 1u);
+}
+
+// q_init at each segment's own ranks: numpy's _get_indexes for percentile p of count[seg]
+// values (quantile.rs index_numpy), the lerp weight in t[seg]; an empty segment takes rank 0.
+extern "C" __global__ void rd_rank_init(u32* state, u32* hist, u32 nseg, const u32* count,
+                                        double p, double* t) {
+    u32 i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < 512 * nseg) hist[i] = 0;
+    if (i >= nseg) return;
+    u32 n = count[i], r0 = 0, r1 = 0;
+    double w = 0.0;
+    if (n > 0) {
+        double last = (double)(n - 1), virt = __dmul_rn(last, __ddiv_rn(p, 100.0));
+        if (virt >= last) { r0 = r1 = n - 1; w = __dadd_rn(virt, 1.0); }
+        else if (virt < 0.0) { w = virt; }
+        else { double f = floor(virt); r0 = (u32)f; r1 = r0 + 1; w = __dsub_rn(virt, f); }
+    }
+    u32* st = state + 5 * i;
+    st[0] = 0; st[1] = r0; st[2] = 0; st[3] = r1; st[4] = 0;
+    t[i] = w;
 }
 // The two order statistics the selection state holds, per segment: stats[2 s], stats[2 s + 1].
 extern "C" __global__ void rd_stats(const u32* state, u32 nseg, float* stats) {

@@ -259,6 +259,7 @@ const OPS: &[(&str, Bytes, Run)] = &[
     ),
     ("Affine", checked_bytes, checked_run),
     ("RandomAffine", checked_bytes, checked_run),
+    ("RescaleIntensity", checked_bytes, checked_run),
 ];
 
 /// Every stage name the CUDA backend runs: the multi-output stages, then the single-output

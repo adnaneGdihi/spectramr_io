@@ -27,8 +27,8 @@ def _data(shape, seed=0):
     return x, m
 
 
-def _host(name, x, m, masked):
-    st = getattr(T, name)(masking_method="brain" if masked else None)
+def _host(name, x, m, masked, **kw):
+    st = getattr(T, name)(masking_method="brain" if masked else None, **kw)
     out = []
     for k in range(x.shape[0]):
         s = T.Subject(input=T.ScalarImage(tensor=x[k].clone()),
@@ -105,3 +105,33 @@ def test_masked_znorm_never_syncs_the_host() -> None:
     finally:
         torch.cuda.set_sync_debug_mode("default")
     assert torch.equal(first.view(torch.int32), again.view(torch.int32))
+
+
+RESCALES = [dict(percentiles=(0.5, 99.5)), dict(percentiles=(0, 100)),
+            dict(percentiles=(2, 98), out_min_max=(-1, 1)),
+            dict(percentiles=(1, 99), in_min_max=(-2.0, 3.0))]  # fmt: skip
+
+
+@GPU
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("kw", RESCALES)
+def test_masked_rescale_is_bitwise_the_host(shape, kw) -> None:
+    x, m = _data(shape)
+    m[0].view(-1)[: m[0].numel() // 2] = 0
+    host, opts = _host("RescaleIntensity", x, m, True, **kw)
+    res = _dev("RescaleIntensity", x, m, opts)
+    dev = res["input"].cpu().numpy()
+    print(f"masked rescale {shape} {kw}: {int((_bits(dev) != _bits(host)).sum())} differ")
+    np.testing.assert_array_equal(_bits(dev), _bits(host))
+    assert res.provenance["mask_source"] == "input.mask"
+
+
+@GPU
+def test_masked_rescale_of_an_empty_mask_or_a_nan_is_the_hosts() -> None:
+    x, m = _data((3, 1, 9, 8, 5))
+    m[1] = 0  # the host warns and keeps the item
+    x[2].view(-1)[m[2].view(-1).nonzero()[0]] = float("nan")  # a selected NaN: NaN cut-offs
+    with pytest.warns(RuntimeWarning):
+        host, opts = _host("RescaleIntensity", x, m, True)
+    dev = _dev("RescaleIntensity", x, m, opts)["input"].cpu().numpy()
+    np.testing.assert_array_equal(_bits(dev), _bits(host))

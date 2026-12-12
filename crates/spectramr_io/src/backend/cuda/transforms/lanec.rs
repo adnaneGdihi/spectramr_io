@@ -96,6 +96,8 @@ pub(crate) static MODULE: Module = Module {
         "cp_scan",
         "mk_count",
         "mk_scatter",
+        "mk_skip_empty",
+        "rd_rank_init",
         "ot_range",
         "ot_hist",
         "ot_thresh",

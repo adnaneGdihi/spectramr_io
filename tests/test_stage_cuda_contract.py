@@ -284,7 +284,7 @@ DEVICE_ONLY = {"input.mask"}
 
 
 @GPU
-@pytest.mark.parametrize("name", ["ZNormalization"])
+@pytest.mark.parametrize("name", ["ZNormalization", "RescaleIntensity"])
 def test_a_masked_mode_keeps_the_host_batch_and_names_its_mask(name) -> None:
     stage = getattr(T, name)(masking_method="brain")
     x, brain = _x((1, 9, 8, 5)), (_x((1, 9, 8, 5), seed=1) > 0).to(torch.int16)

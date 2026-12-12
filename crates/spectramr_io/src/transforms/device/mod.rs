@@ -28,6 +28,7 @@ pub mod plan_cache;
 pub mod rep;
 pub mod resample;
 pub mod resample_ref;
+pub mod rescale_mask;
 pub mod resize;
 pub mod space;
 pub mod truncation;
@@ -163,6 +164,7 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     row!("ForegroundMaskExtractor", foreground),
     row!("Affine", affine_check),
     row!("RandomAffine", affine_check),
+    row!("RescaleIntensity", rescale_mask),
 ];
 
 /// The multi-output stage names that have a description.

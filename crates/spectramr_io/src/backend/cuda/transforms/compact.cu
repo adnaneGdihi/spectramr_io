@@ -78,3 +78,9 @@ extern "C" __global__ void mk_scatter(const float* x, u64 len, const unsigned ch
                                       float* out) {
     cp_scatter(x, len, CpMask{m, flag, len}, counts, nchunk, out);
 }
+
+// An empty mask leaves the item as it is (the host warns and keeps it): skip its step row.
+extern "C" __global__ void mk_skip_empty(const u32* count, u32 nseg, float* sv) {
+    u32 s = blockIdx.x * blockDim.x + threadIdx.x;
+    if (s < nseg && count[s] == 0) sv[6 * s + 5] = 1.f;
+}

@@ -28,6 +28,7 @@ mod reduce;
 mod resample;
 pub(crate) use resample::{bs_prefilter, pass as rs_pass};
 mod rescale;
+mod rescale_masked;
 mod temporal;
 
 use crate::backend::cuda::runtime::plan;
