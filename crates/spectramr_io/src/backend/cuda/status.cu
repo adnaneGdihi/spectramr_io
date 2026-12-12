@@ -12,20 +12,15 @@ extern "C" __global__ void st_fold(const int* st, unsigned int nb, int* rec, int
             break;
         }
     }
-    first[threadIdx.x] = k;
-    __syncthreads();
-    for (unsigned int s = blockDim.x / 2; s > 0; s >>= 1) {
-        if (threadIdx.x < s) first[threadIdx.x] = min(first[threadIdx.x], first[threadIdx.x + s]);
-        __syncthreads();
-    }
-    if (threadIdx.x == 0 && first[0] < nb && rec[0] == 0) {
+    k = block_fold(k, first, FoldMin());
+    if (threadIdx.x == 0 && k < nb && rec[0] == 0) {
         rec[1] = op;
-        rec[2] = (int)first[0];
-        rec[3] = st[first[0]];
+        rec[2] = (int)k;
+        rec[3] = st[k];
         rec[4] = call;
         double* ra = (double*)(rec + 6);
-        ra[0] = aux ? aux[2 * first[0]] : 0.0;
-        ra[1] = aux ? aux[2 * first[0] + 1] : 0.0;
+        ra[0] = aux ? aux[2 * k] : 0.0;
+        ra[1] = aux ? aux[2 * k + 1] : 0.0;
         rec[0] = 1;
     }
 }

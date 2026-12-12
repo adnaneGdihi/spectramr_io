@@ -41,6 +41,7 @@ pub(crate) static MODULE: Module = Module {
     source: concat!(
         include_str!("../runtime/rng.cu"),
         include_str!("../runtime/cplx.cuh"),
+        include_str!("../runtime/reduce.cuh"),
         include_str!("../runtime/half.cuh"),
         include_str!("acquired.cu"),
         include_str!("rep.cu"),

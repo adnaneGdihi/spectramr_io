@@ -98,6 +98,12 @@ extern "C" __global__ void tf_real(const float2* z, const float* x, float* out, 
     out[i] = tab[stride * (i / per) + at] != 0.0f ? x[i] : __fmul_rn(z[i].x, s);
 }
 
+// The larger, a NaN winning (the host's peak fold).
+struct PeakMax {
+    __device__ __forceinline__ float operator()(float a, float b) const {
+        return (b > a || isnan(b)) ? b : a;
+    }
+};
 // max |y| per channel (hypot_cr, the host's exact::hypotf; NaN wins, as the host's fold): partials over grid (RBLK, B C).
 extern "C" __global__ void tf_peak(const float2* y, float* part, u64 per) {
     __shared__ float acc[256];
@@ -107,16 +113,8 @@ extern "C" __global__ void tf_peak(const float2* y, float* part, u64 per) {
         float v = hypot_cr(p[i].x, p[i].y);
         if (v > m || isnan(v)) m = v;
     }
-    acc[threadIdx.x] = m;
-    __syncthreads();
-    for (u32 k = blockDim.x / 2; k > 0; k >>= 1) {
-        if (threadIdx.x < k) {
-            float v = acc[threadIdx.x + k];
-            if (v > acc[threadIdx.x] || isnan(v)) acc[threadIdx.x] = v;
-        }
-        __syncthreads();
-    }
-    if (threadIdx.x == 0) part[(u64)blockIdx.y * RBLK + blockIdx.x] = acc[0];
+    m = block_fold(m, acc, PeakMax());
+    if (threadIdx.x == 0) part[(u64)blockIdx.y * RBLK + blockIdx.x] = m;
 }
 
 // Spike `step` of every channel: y[idx] += (peak f r) times the conjugate shift phase. tab per

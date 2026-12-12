@@ -11,13 +11,8 @@ extern "C" __global__ void ls_partial(const float* x, unsigned long long n, doub
     for (unsigned long long i = (unsigned long long)blockIdx.x * blockDim.x + threadIdx.x; i < n;
          i += (unsigned long long)gridDim.x * blockDim.x)
         acc = __dadd_rn(acc, (double)v[i]);
-    sh[threadIdx.x] = acc;
-    __syncthreads();
-    for (unsigned off = blockDim.x / 2; off > 0; off >>= 1) {
-        if (threadIdx.x < off) sh[threadIdx.x] = __dadd_rn(sh[threadIdx.x], sh[threadIdx.x + off]);
-        __syncthreads();
-    }
-    if (threadIdx.x == 0) part[item * LS_BLK + blockIdx.x] = sh[0];
+    acc = block_fold(acc, sh, FoldAdd());
+    if (threadIdx.x == 0) part[item * LS_BLK + blockIdx.x] = acc;
 }
 // stats per item: [0] mean (double), then u32 slots via the count and min/max key buffers.
 extern "C" __global__ void ls_mean(const double* part, unsigned blocks, unsigned b,
