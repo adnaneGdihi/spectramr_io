@@ -18,6 +18,10 @@ masks_t = pytest.importorskip("spectramr_io.masks_t")
 
 GOLDENS = Path(__file__).parent / "goldens"
 KINDS = ("ranking", "perm", "budget")
+# Families whose owner geometry was a defect, moved on purpose (lanes/REPIN.md, L9g), as in
+# test_masks.py: the owner's partial_fourier kept a centred block and its learned_pattern fell
+# back to random bins.
+MOVED = {"partial_fourier", "learned_pattern"}
 
 
 def _cases():
@@ -52,7 +56,7 @@ def _id(c):
     return f"{c['family']}-{c['sched']['acceleration_schedule']}-{c['masks'].shape[1:]}"
 
 
-@pytest.mark.parametrize("c", CASES, ids=_id)
+@pytest.mark.parametrize("c", [c for c in CASES if str(c["family"]) not in MOVED], ids=_id)
 def test_the_ladder_and_masks_are_bitwise_the_owners(c):
     steps = np.arange(len(c["R"]), dtype=np.int64)
     r, fraction = native.schedule_factors(c["sched"], steps)
