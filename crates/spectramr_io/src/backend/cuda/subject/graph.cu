@@ -69,13 +69,6 @@ GE(11, unsigned long long, float)
 // Steps t >= keep only matter through first[x] = the smallest t > x with j_t = x (stored n - t,
 // 0 = none): the prefix value after them is x followed along first[]; steps t < keep then run
 // in order on the prefix.
-__device__ __forceinline__ u64 ge_word(u64 seed, u64 slice, u64 s) {
-    u32 c[4] = {(u32)slice, (u32)(slice >> 32), 7u, (u32)(s >> 1)};
-    philox(c, (u32)seed, (u32)(seed >> 32));
-    unsigned l = (unsigned)(s & 1);
-    return ((u64)c[2 * l] << 32) | (u64)c[2 * l + 1];
-}
-
 extern "C" __global__ void ge_draw(const u64* seeds, unsigned* first, unsigned* jlow,
                                    unsigned* flag, unsigned d, unsigned n, unsigned keep,
                                    unsigned long long total) {
@@ -83,7 +76,7 @@ extern "C" __global__ void ge_draw(const u64* seeds, unsigned* first, unsigned* 
     if (e >= total) return;
     unsigned long long ch = e / (n - 1);
     unsigned s = (unsigned)(e % (n - 1)), t = n - 1 - s;
-    u64 x = ge_word(seeds[ch / d], ch % d, s), bound = (u64)t + 1;
+    u64 x = draw_word(seeds[ch / d], D_PERM, ch % d, s), bound = (u64)t + 1;
     u64 lo = x * bound, j = __umul64hi(x, bound);
     if (lo < (0ull - bound) % bound) atomicOr(&flag[ch], 1u);
     if (t >= keep) {
@@ -102,13 +95,7 @@ extern "C" __global__ void ge_order(const u64* seeds, unsigned* first, const uns
     int* o = idx + (unsigned long long)ch * keep;
     if (flag[ch]) {
         if (threadIdx.x != 0) return;
-        u64 seed = seeds[ch / d], k = 0;
-        for (unsigned q = 0; q < n; ++q) f[q] = q;
-        for (unsigned t = n - 1; t >= 1; --t) {
-            u64 bound = (u64)t + 1, thr = (0ull - bound) % bound, x, j;
-            do { x = ge_word(seed, ch % d, k++); j = __umul64hi(x, bound); } while (x * bound < thr);
-            unsigned v = f[t]; f[t] = f[j]; f[j] = v;
-        }
+        draw_perm(seeds[ch / d], ch % d, f, n);
         for (unsigned i = 0; i < keep; ++i) o[i] = (int)f[i];
         return;
     }

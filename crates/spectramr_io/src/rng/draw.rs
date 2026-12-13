@@ -15,6 +15,7 @@
 //!   per draw, no scratch, so a table built once serves every draw.
 
 use super::super::core::error::{Error, Result};
+use super::normal64::ln;
 use super::stream::{Stream, end_of, pair, unit53, unit53_open0};
 
 pub(super) const D_BELOW: u32 = 6;
@@ -66,6 +67,13 @@ impl Sub {
     }
 }
 
+/// The key of an item with weight `w > 0` whose sub-stream word is `x`: `-ln(u) / w`, `u` in
+/// `(0, 1]`. The log is the crate's own (`normal64::ln`), which `runtime/rng.cu` repeats.
+#[inline]
+pub fn weighted_key(x: u64, w: f64) -> f64 {
+    -ln(unit53_open0(x)) / w
+}
+
 impl Stream {
     /// `out[k]` uniform in `[0, n)`, draw `start + k`.
     pub fn fill_below(&self, n: u64, start: u64, out: &mut [u64]) -> Result<()> {
@@ -105,6 +113,23 @@ impl Stream {
         Ok(())
     }
 
+    /// The keys of sample number `index` for every item, `+inf` for a zero weight (never taken).
+    pub fn weighted_keys_into(&self, index: u64, weights: &[f64], out: &mut [f64]) -> Result<()> {
+        if out.len() != weights.len() {
+            return Err(Error::Value("one key per weight".into()));
+        }
+        let mut sub = Sub::new(*self, D_WEIGHTED, index);
+        for (o, &w) in out.iter_mut().zip(weights) {
+            let x = sub.next_u64();
+            *o = if w > 0.0 {
+                weighted_key(x, w)
+            } else {
+                f64::INFINITY
+            };
+        }
+        Ok(())
+    }
+
     /// Sample number `index`: `out.len()` distinct indices of `weights`, in draw order.
     pub fn sample_weighted_into(&self, index: u64, weights: &[f64], out: &mut [u64]) -> Result<()> {
         if let Some(m) = weights.iter().position(|w| !(w.is_finite() && *w >= 0.0)) {
@@ -117,9 +142,9 @@ impl Stream {
         let mut sub = Sub::new(*self, D_WEIGHTED, index);
         let mut keys: Vec<(f64, u64)> = Vec::with_capacity(weights.len());
         for (m, &w) in weights.iter().enumerate() {
-            let u = unit53_open0(sub.next_u64());
+            let x = sub.next_u64();
             if w > 0.0 {
-                keys.push((-u.ln() / w, m as u64));
+                keys.push((weighted_key(x, w), m as u64));
             }
         }
         if k > keys.len() {

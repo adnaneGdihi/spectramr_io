@@ -16,9 +16,9 @@ use multiversion::multiversion;
 
 const TWO_M53: f64 = 1.0 / (1u64 << 53) as f64;
 
-/// fdlibm `log` on positive normal `x`.
+/// fdlibm `log` on positive normal `x`: the crate's one float64 log, bitwise on the device (`fd_log`).
 #[inline(always)]
-fn ln(x: f64) -> f64 {
+pub(super) fn ln(x: f64) -> f64 {
     const LN2_HI: f64 = 6.931_471_803_691_238_164_90e-01;
     const LN2_LO: f64 = 1.908_214_929_270_587_700_02e-10;
     const LG: [f64; 7] = [
