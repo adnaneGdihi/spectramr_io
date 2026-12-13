@@ -168,17 +168,23 @@ fn nufft2d_cuda_apply(
     .map_err(err)
 }
 
-/// Device bytes `nufft2d_cuda_prefix_dcf` needs as `scratch` for `prefixes` rungs.
+/// Device bytes `nufft2d_cuda_prefix_dcf` needs as `scratch` for `m` samples and `prefixes` rungs.
 #[pyfunction]
-fn nufft2d_cuda_dcf_scratch_bytes(height: usize, width: usize, prefixes: usize) -> PyResult<usize> {
-    Ok(dcf::scratch_bytes(&geo(height, width)?, prefixes))
+fn nufft2d_cuda_dcf_scratch_bytes(
+    height: usize,
+    width: usize,
+    m: usize,
+    prefixes: usize,
+) -> PyResult<usize> {
+    Ok(dcf::scratch_bytes(&geo(height, width)?, m, prefixes))
 }
 
 /// Pipe-Menon density compensation of each prefix `lengths[t]` of the device trajectory `traj`
 /// (`(2, m)` float32) into `out` `(len(lengths), m)` float32, `normalise` as the CPU's
 /// `nufft2d_prefix_dcf`. `plan` is a buffer of the plan layout's `bytes`, `scratch` of
 /// `nufft2d_cuda_dcf_scratch_bytes`. Waits once, for the plan's out-of-range check, then only
-/// enqueues. Atomic grid sums: equal to the CPU's within float32 rounding, not bitwise.
+/// enqueues. Every sum has a fixed order (the sorted scatter), so repeated calls are bitwise
+/// equal; against the CPU kernel it differs by float32 rounding.
 #[pyfunction]
 #[pyo3(signature = (device, stream, traj, m, height, width, lengths, iterations, plan, scratch, out, normalise=true))]
 #[allow(clippy::too_many_arguments)]

@@ -154,6 +154,43 @@ impl Planned<'_> {
         Arg::P(self.plan + o as u64)
     }
 
+    fn p_addr(&self, o: usize) -> u64 {
+        self.plan + o as u64
+    }
+
+    /// The sorted (deterministic) scatter with per-sample window weights `(w0, w1)` of the
+    /// caller's in place of the plan's: `(M, J)` float32 device arrays.
+    pub fn spread_sorted_with(
+        &self,
+        l: &Launch,
+        y: u64,
+        weights: u64,
+        (w0, w1): (u64, u64),
+        grid: u64,
+        items: usize,
+    ) -> Result<()> {
+        let (k0, k1) = self.geo.grid;
+        let mut a = [
+            Arg::P(y),
+            Arg::P(weights),
+            u(self.m),
+            u(k0),
+            u(k1),
+            u(self.geo.window.width),
+            Arg::P(w0),
+            Arg::P(w1),
+            self.p(self.lay.start),
+            self.p(self.lay.order),
+            Arg::P(grid),
+        ];
+        l.run(
+            "nufft_spread_sorted",
+            (blocks(k0 * k1), items as u32),
+            BLOCK,
+            &mut a,
+        )
+    }
+
     fn dims(&self) -> [Arg; 4] {
         let (n0, n1) = self.geo.image;
         let (k0, k1) = self.geo.grid;
@@ -221,24 +258,13 @@ impl Planned<'_> {
         let (k0, k1) = self.geo.grid;
         let j = u(self.geo.window.width);
         if sorted {
-            let mut a = [
-                Arg::P(y),
-                Arg::P(weights),
-                u(self.m),
-                u(k0),
-                u(k1),
-                j,
-                self.p(self.lay.w0),
-                self.p(self.lay.w1),
-                self.p(self.lay.start),
-                self.p(self.lay.order),
-                Arg::P(grid),
-            ];
-            return l.run(
-                "nufft_spread_sorted",
-                (blocks(k0 * k1), items as u32),
-                BLOCK,
-                &mut a,
+            return self.spread_sorted_with(
+                l,
+                y,
+                weights,
+                (self.p_addr(self.lay.w0), self.p_addr(self.lay.w1)),
+                grid,
+                items,
             );
         }
         l.zero(grid, 8 * items * k0 * k1)?;

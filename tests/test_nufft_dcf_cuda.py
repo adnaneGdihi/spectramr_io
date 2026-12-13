@@ -17,8 +17,9 @@ if not torch.cuda.is_available():
     pytest.skip("needs a CUDA device", allow_module_level=True)
 
 H = W = 32
-#: Float32 grid sums in another order, ten iterations: measured against this bound on the GPU.
-RTOL = 1e-3
+#: Float32 sums in another order (the CPU's scatter order, the taps rounded from float64):
+#: a few ulp per cell over ~100 terms, and the fixed point contracts, so the error does not grow.
+RTOL = 2e-5
 
 
 def _lib(package: str, stem: str) -> Path:
@@ -57,7 +58,7 @@ def _run(dev, k, lens, iters=10, normalise=True, traj=None) -> torch.Tensor:
         nat.nufft2d_cuda_plan_layout(m, H, W)["bytes"], dtype=torch.uint8, device=dev
     )
     scratch = torch.empty(
-        nat.nufft2d_cuda_dcf_scratch_bytes(H, W, t), dtype=torch.uint8, device=dev
+        nat.nufft2d_cuda_dcf_scratch_bytes(H, W, m, t), dtype=torch.uint8, device=dev
     )
     out = torch.full((t, m), 7.0, device=dev)
     nat.nufft2d_cuda_prefix_dcf(
@@ -77,6 +78,14 @@ def test_prefix_dcf_matches_the_cpu_kernel(dev, normalise) -> None:
     assert not got[1, 400:].any() and not got[2, 150:].any()
     live = want != 0
     assert np.abs(got[live] / want[live] - 1).max() <= RTOL
+
+
+def test_prefix_dcf_is_bitwise_reproducible(dev) -> None:
+    k = _traj()
+    lens = [k.shape[1], 400, 150]
+    a, b = _run(dev, k, lens), _run(dev, k, lens)
+    assert torch.equal(a, b)
+    assert a.cpu().numpy().tobytes() == b.cpu().numpy().tobytes()
 
 
 def test_prefix_dcf_rows_are_normalised(dev) -> None:

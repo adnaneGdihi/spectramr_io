@@ -28,27 +28,41 @@ extern "C" __global__ void dcf_init(float* out, u32 m, u32 len) {
     if (s < m) out[s] = s < len ? 1.0f : 0.0f;
 }
 
-// grid[c] += sum_s w_s conj(T_s(c)) over the first `len` samples.
-extern "C" __global__ void dcf_spread(const float* traj, u32 m, u32 len, u32 k0, u32 k1, u32 j,
-                                      u32 even0, u32 even1, const u32* base, const float* w0,
-                                      const float* w1, const float* wt, float2* grid) {
+// Per tap offset a: wc = w cos(phi a), ws = w sin(phi a); the tap's phase is exp(i phi a) up to
+// a per-sample factor, which `dcf_pack` puts into y.
+extern "C" __global__ void dcf_tap_weights(const float* w, u32 mj, u32 j, double phi, float* wc,
+                                           float* ws) {
+    u32 i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= mj) return;
+    double sn, cs;
+    sincos(phi * (double)(i % j), &sn, &cs);
+    wc[i] = (float)((double)w[i] * cs);
+    ws[i] = (float)((double)w[i] * sn);
+}
+
+// y_s = w_s exp(-i (phi0 (u0 - first0) + phi1 (u1 - first1))), the per-sample part of conj(T_s).
+extern "C" __global__ void dcf_pack(const float* traj, u32 m, u32 k0, u32 k1, u32 j, double phi0,
+                                    double phi1, const float* wt, float2* y) {
     u32 s = blockIdx.x * blockDim.x + threadIdx.x;
-    if (s >= len) return;
-    float2 ta[MAX_J], tb[MAX_J];
-    axis_taps(traj[s], k0, j, even0, w0 + (u64)s * j, ta);
-    axis_taps(traj[m + s], k1, j, even1, w1 + (u64)s * j, tb);
-    u32 r0 = base[2 * s], c0 = base[2 * s + 1];
-    float v = wt[s];
-    for (u32 a = 0; a < j; ++a) {
-        u32 row = ((r0 + a) % k0) * k1;
-        float2 va = make_float2(ta[a].x * v, -ta[a].y * v);
-        for (u32 b = 0; b < j; ++b) {
-            float2 p = cmul(va, make_float2(tb[b].x, -tb[b].y));
-            float2* cell = grid + row + (c0 + b) % k1;
-            atomicAdd(&cell->x, p.x);
-            atomicAdd(&cell->y, p.y);
-        }
-    }
+    if (s >= m) return;
+    double u0 = __ddiv_rn(__dmul_rn((double)traj[s], (double)k0), 6.283185307179586);
+    double u1 = __ddiv_rn(__dmul_rn((double)traj[m + s], (double)k1), 6.283185307179586);
+    double f0 = __dsub_rn(u0, __dadd_rn(floor(__dsub_rn(u0, (double)j / 2.0)), 1.0));
+    double f1 = __dsub_rn(u1, __dadd_rn(floor(__dsub_rn(u1, (double)j / 2.0)), 1.0));
+    double sn, cs;
+    sincos(-(phi0 * f0 + phi1 * f1), &sn, &cs);
+    y[s] = make_float2(wt[s] * (float)cs, wt[s] * (float)sn);
+}
+
+// g0 = g0 - g1 + i (g2 + g3): the four real-weight scatters of exp(i phi0 a) exp(i phi1 b).
+extern "C" __global__ void dcf_combine(float2* g0, const float2* g1, const float2* g2,
+                                       const float2* g3, u32 n) {
+    u32 i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    float2 a = g0[i], b = g1[i], c = g2[i], d = g3[i];
+    float re = a.x - b.x, im = a.y - b.y;
+    float xr = c.x + d.x, xi = c.y + d.y;
+    g0[i] = make_float2(re - xi, im + xr);
 }
 
 // w_s /= |sum_c T_s(c) grid[c]|.
@@ -77,19 +91,18 @@ extern "C" __global__ void dcf_update(const float* traj, u32 m, u32 len, u32 k0,
     wt[s] = wt[s] / hypotf(acc.x, acc.y);
 }
 
-// sums[0] += sum of the first `len` weights, in float64.
+// sums[0] = sum of the first `len` weights in float64: one block, fixed strides and tree.
 extern "C" __global__ void dcf_sum(const float* wt, u32 len, double* sums) {
     __shared__ double sh[BLOCK];
     double v = 0.0;
-    for (u32 s = blockIdx.x * blockDim.x + threadIdx.x; s < len; s += gridDim.x * blockDim.x)
-        v += (double)wt[s];
+    for (u32 s = threadIdx.x; s < len; s += BLOCK) v += (double)wt[s];
     sh[threadIdx.x] = v;
     __syncthreads();
     for (u32 off = BLOCK / 2; off > 0; off >>= 1) {
         if (threadIdx.x < off) sh[threadIdx.x] += sh[threadIdx.x + off];
         __syncthreads();
     }
-    if (threadIdx.x == 0) atomicAdd(sums, sh[0]);
+    if (threadIdx.x == 0) sums[0] = sh[0];
 }
 
 extern "C" __global__ void dcf_scale(float* wt, u32 len, const double* sums) {

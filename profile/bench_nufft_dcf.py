@@ -74,7 +74,7 @@ def cuda() -> None:
         nat.nufft2d_cuda_plan_layout(m, SIZE, SIZE)["bytes"], dtype=torch.uint8, device=dev
     )
     scratch = torch.empty(
-        nat.nufft2d_cuda_dcf_scratch_bytes(SIZE, SIZE, RUNGS), dtype=torch.uint8, device=dev
+        nat.nufft2d_cuda_dcf_scratch_bytes(SIZE, SIZE, m, RUNGS), dtype=torch.uint8, device=dev
     )
     out = torch.empty(RUNGS, m, device=dev)
     stream = torch.cuda.current_stream(dev).cuda_stream
