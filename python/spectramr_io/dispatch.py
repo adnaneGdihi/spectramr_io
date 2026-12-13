@@ -11,6 +11,7 @@ with no backend (ROCm, XPU, TPU, ...) raises the same way. The chosen backend is
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, MutableMapping
+from dataclasses import dataclass
 from typing import Any
 
 #: device type -> launcher(name, batch, items, **kwargs); only CUDA is built.
@@ -63,17 +64,130 @@ def _cuda(name: str, batch: Mapping[str, Any], items: Any, **kw: Any) -> Any:
 _BACKENDS["cuda"] = _cuda
 
 
-def device_type(batch: Mapping[str, Any]) -> str:
+def device_of(*tensors: Any, device: Any = None, op: str = "op") -> Any:
+    """The one device of ``tensors``, or the explicit ``device`` for an op with no input tensor.
+
+    Mixed devices, a non-tensor, a tensor-less call and a device type with no backend (meta,
+    ROCm, ...) raise naming ``op``. ``device`` given with tensors must equal theirs.
+    """
+    import torch
+
+    found = [t for t in tensors if t is not None]
+    for t in found:
+        if not isinstance(t, torch.Tensor):
+            raise TypeError(f"{op}: expected tensors, got {type(t).__name__}")
+    devs = {_normal(t.device) for t in found}
+    if device is not None:
+        devs.add(_normal(torch.device(device)))
+    if len(devs) > 1:
+        names = sorted(map(str, devs))
+        raise ValueError(f"{op}: the call mixes devices {names}; move them to one")
+    if not devs:
+        raise ValueError(f"{op}: no tensor and no device= given, so no device is named")
+    dev = devs.pop()
+    if dev.type != "cpu" and dev.type not in _BACKENDS:
+        raise NotImplementedError(
+            f"{op}: no {dev.type} backend; spectramr_io runs CPU and CUDA "
+            f"({sorted(_BACKENDS)}), and never copies a {dev.type} tensor to the host"
+        )
+    return dev
+
+
+def _normal(dev: Any) -> Any:
+    import torch
+
+    if dev.type == "cuda" and dev.index is None:
+        return torch.device("cuda", torch.cuda.current_device())
+    return dev
+
+
+def frame(device: Any) -> tuple[int, int]:
+    """(ordinal, raw stream handle) of ``device``'s current CUDA stream, the one spelling every
+    launch uses (``_cuda_getCurrentRawStream``; ``current_stream().cuda_stream`` costs ~15 us)."""
+    import torch
+
+    dev = _normal(torch.device(device))
+    if dev.type != "cuda":
+        raise ValueError(f"frame() needs a CUDA device, got {dev}")
+    return dev.index, int(torch._C._cuda_getCurrentRawStream(dev.index))
+
+
+def require_no_grad(*tensors: Any, op: str = "op") -> None:
+    """The gradient boundary: these ops are not differentiable, so a tensor that requires grad
+    raises rather than being silently detached."""
+    for t in tensors:
+        if getattr(t, "requires_grad", False):
+            raise ValueError(
+                f"{op}: an input requires grad; spectramr_io ops are not differentiable"
+            )
+
+
+@dataclass(frozen=True)
+class DrawKey:
+    """The key of one draw: ``(master_seed, role, op, epoch, sample, draw)``."""
+
+    master_seed: Any
+    role: str
+    op: str
+    epoch: int
+    sample: str
+    draw: str = "0"
+
+    def seed(self) -> int:
+        from spectramr_io import _native
+
+        root = _native.plane_role_seed(self.master_seed, self.role)
+        return _native.plane_draw_seed(root, self.epoch, self.sample, self.op, self.draw)
+
+
+def device_type(batch: Mapping[str, Any], op: str = "apply") -> str:
     """The one device type of the batch's tensors; mixed devices raise."""
     import torch
 
     meta = ("file_id", "slice_index")  # host-side per-item values, read without a sync
-    types = {v.device.type for k, v in batch.items() if isinstance(v, torch.Tensor) and k not in meta}
-    if len(types) > 1:
-        raise ValueError(f"the batch mixes devices {sorted(types)}; move it to one first")
-    if not types:
-        raise ValueError("the batch holds no tensor, so it names no device")
-    return types.pop()
+    ts = [v for k, v in batch.items() if isinstance(v, torch.Tensor) and k not in meta]
+    return device_of(*ts, op=op).type
+
+
+def op(
+    name: str,
+    *tensors: Any,
+    device: Any = None,
+    provenance: MutableMapping[str, Any] | None = None,
+    **kw: Any,
+) -> Any:
+    """Run tensor op ``name`` of ``coverage.TENSOR_OPS`` on the backend of the tensors' device.
+
+    The table names the native entry of each backend. A CPU call is ``entry(*tensors, **kw)``;
+    a CUDA call adds ``frame=(ordinal, stream)``. An op with no CUDA entry, or a build without
+    the CUDA backend, raises naming the op: nothing is copied to the host.
+    """
+    from spectramr_io import _native, coverage
+
+    if name not in coverage.TENSOR_OPS:
+        raise KeyError(f"unknown op {name!r}; the table lists {sorted(coverage.TENSOR_OPS)}")
+    dev = device_of(*tensors, device=device, op=name)
+    require_no_grad(*tensors, op=name)
+    entry = coverage.TENSOR_OPS[name].get(dev.type)
+    if entry is None:
+        why = coverage.MISSING_CUDA.get(name, "no reason listed")
+        raise NotImplementedError(
+            f"{name} has no {dev.type} path ({why}); a CUDA tensor never falls back to the host"
+        )
+    fn = getattr(_native, entry)
+    if dev.type == "cuda":
+        from spectramr_io import gpu
+
+        if not gpu.available():
+            raise NotImplementedError(
+                f"{name}: the tensors are on CUDA and this spectramr_io was built without the "
+                "CUDA backend (--features cuda)"
+            )
+        kw["frame"] = frame(dev)
+    out = fn(*tensors, **kw)
+    if provenance is not None:
+        provenance.setdefault("backends", {})[name] = dev.type
+    return out
 
 
 def apply(
@@ -92,7 +206,7 @@ def apply(
     path; ``kw`` (``seeds``, ``image``, ``meta``; ``theta``, ``master_seed`` for a degradation)
     go to the device backend.
     """
-    dev = device_type(batch)
+    dev = device_type(batch, name)
     if dev == "cpu":
         if host is None:
             raise ValueError(f"{name}: a CPU batch runs the host stage; pass host=")
