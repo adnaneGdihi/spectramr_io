@@ -11,7 +11,11 @@ const BLOCK: u32 = 256;
 
 static MODULE: Module = Module {
     name: "nufft_dcf.cu",
-    source: include_str!("dcf.cu"),
+    source: concat!(
+        include_str!("../runtime/fconst.cuh"),
+        include_str!("../runtime/hypot.cu"),
+        include_str!("dcf.cu")
+    ),
     kernels: &[
         "dcf_init",
         "dcf_tap_weights",

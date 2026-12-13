@@ -2,8 +2,9 @@
 
 The device gather is the owner's patches bit for bit; the device overlap-add is the host's bit for
 bit given the same weight (one thread per voxel, windows in the owner's order, explicit-rounding
-intrinsics). The device Gaussian follows torch's CUDA kernels (reciprocal of the divisor, CUDA
-``expf``); its distance from the owner's map is printed as ``PARITY`` lines.
+intrinsics). The device Gaussian multiplies by the reciprocal of the divisor as torch's CUDA
+kernels do and takes the correctly rounded ``exp_f32`` where torch calls CUDA ``expf``; its
+distance from the owner's map is printed as ``PARITY`` lines.
 """
 
 from __future__ import annotations

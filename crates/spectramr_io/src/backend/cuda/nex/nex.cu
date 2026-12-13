@@ -86,7 +86,7 @@ extern "C" __global__ void nx_surface(const float2* buf, float* surf, u32 c, u32
         float acc = 0.0f;
         for (u32 ci = 0; ci < c; ++ci) {
             float2 v = buf[((u64)ci * h + sy) * w + sx];
-            acc = __fadd_rn(acc, hypotf(__fmul_rn(v.x, scale), __fmul_rn(v.y, scale)));
+            acc = __fadd_rn(acc, hypot_cr(__fmul_rn(v.x, scale), __fmul_rn(v.y, scale)));
         }
         surf[o] = acc;
     }

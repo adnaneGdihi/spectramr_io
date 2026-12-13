@@ -61,7 +61,7 @@ EXTRACT(sw_extract_16, ulonglong2)
 // negated, times the host-rounded reciprocal of the divisor, then expf.
 __device__ __forceinline__ float sw_g(U r, float half, float inv) {
     float c = __fsub_rn((float)r, half);
-    return expf(__fmul_rn(-__fmul_rn(c, c), inv));
+    return exp_f32(__fmul_rn(-__fmul_rn(c, c), inv));
 }
 
 extern "C" __global__ void sw_weight(float* out, U p0, U p1, U p2, float i0, float i1, float i2,

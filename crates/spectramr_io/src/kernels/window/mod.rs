@@ -282,7 +282,7 @@ impl Plan {
 
     /// One axis of the owner's Gaussian (`gaussian_1d`) in float32: `c = i - (p - 1) / 2`,
     /// `exp(-(c * c) / divisor)`. The device multiplies by `1 / divisor` instead, as torch's CUDA
-    /// division by a scalar does (`window.cu`).
+    /// division by a scalar does (`window.cu`), and rounds `exp` correctly (`exp_f32`).
     pub fn gaussian_axis(p: usize) -> Vec<f32> {
         let div = Self::gaussian_divisor(p);
         let half = ((p as f64 - 1.0) / 2.0) as f32;
