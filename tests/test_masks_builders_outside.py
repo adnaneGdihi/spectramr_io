@@ -95,6 +95,7 @@ def test_a_synthetic_tree_that_matches_is_green(tmp_path):
 PLANTED = {
     "local buffer, indexed store": "pub fn pick(h: usize) -> Vec<u8> { let mut mask = vec![0u8; h]; mask[h / 2] = 1; mask }",
     "local buffer, fill": "pub fn pick(h: usize) { let mut keep = vec![false; h]; keep[2..4].fill(true); }",
+    "local buffer, fallible alloc": "fn pick(h: usize) { let mut mask = alloc::try_vec(h, false, A, B)?; mask[0] = true; }",
     "local buffer, whole fill": "fn pick(h: usize) { let mut lines = vec![0u8; h]; lines.fill(1); }",
     "parameter buffer": "pub fn pick(mask: &mut [bool], i: usize) { mask[i] = true; }",
     "alias store": "fn pick(h: usize) { let mut mask = vec![0f32; h]; let m = &mut mask[1]; *m = 1.0; }",

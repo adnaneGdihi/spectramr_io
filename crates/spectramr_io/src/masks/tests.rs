@@ -123,7 +123,6 @@ fn families() -> Vec<Family> {
             center_fraction: 0.03,
         },
         Family::LowPass { fraction: 0.1 },
-        Family::LearnedFallback { fraction: 0.25 },
     ]
 }
 

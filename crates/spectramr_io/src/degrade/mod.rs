@@ -98,7 +98,7 @@ pub(crate) mod warp;
 pub(crate) mod windows;
 
 pub use field_contrast::Ernst;
-pub use interference::{add_tones, tone_table};
+pub use interference::{add_tones, tone_table, tone_weight};
 pub use warp::rotation_grid;
 
 use super::core::error::{Error, Result};

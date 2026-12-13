@@ -72,6 +72,18 @@ pub(crate) fn stage(call: &Call) -> Result<Sim2Rank> {
     Ok(f)
 }
 
+/// Item `k`'s spacing of `key`, from its affine as the host's `geometry::spacing` (bitwise); an
+/// item without one raises (SliceProfileTransform).
+pub(crate) fn affine_spacing(call: &Call, k: usize, key: &str) -> Result<[f64; 3]> {
+    let a = host_affine(call, k, key)?.ok_or_else(|| {
+        Error::Value(format!(
+            "{}: item {k} has no {key}.affine (the host image always has one)",
+            call.name
+        ))
+    })?;
+    Ok(spacing_of(&a))
+}
+
 /// Item `k`'s `(W, H, D)` spacing from `meta`, `None` when not given.
 fn spacing(call: &Call, k: usize) -> Result<Option<[f64; 3]>> {
     let v: Vec<f64> = match meta(call, k, "spacing") {
