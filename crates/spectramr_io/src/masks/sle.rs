@@ -16,6 +16,10 @@ use num_complex::Complex64;
 /// Traces drawn per batch while a budget is filled (`_BUDGET_BATCH`).
 pub const BATCH: usize = 16;
 
+/// The kappa and the shot cap of the owner's `build_sle_budget_mask` call (`sle_budget`).
+pub const KAPPA: f64 = 2.0;
+pub const MAX_TRACES: usize = 4096;
+
 /// CPython's `cmath.sqrt` on finite input (the slit maps never reach the special values).
 fn csqrt(z: Complex64) -> Complex64 {
     if z.re == 0.0 && z.im == 0.0 {
@@ -181,9 +185,9 @@ pub fn sle_budget(
         let mut u = vec![0f32; BATCH * 2];
         s.fill_uniform_f32(((2 * b as u64) + 1) << 32, &mut u)?;
         let flips = u.iter().map(|&v| u8::from(v < 0.5)).collect();
-        Ok((traces(2.0, steps, &inc)?, flips))
+        Ok((traces(KAPPA, steps, &inc)?, flips))
     };
-    let shots = budget_mask(h, w, n_points, allowed, steps, 4096, next, &mut mask)?;
+    let shots = budget_mask(h, w, n_points, allowed, steps, MAX_TRACES, next, &mut mask)?;
     Ok((mask, shots))
 }
 
