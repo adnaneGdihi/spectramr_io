@@ -158,7 +158,7 @@ def op(
 ) -> Any:
     """Run tensor op ``name`` of ``coverage.TENSOR_OPS`` on the backend of the tensors' device.
 
-    The table names the native entry of each backend. A CPU call is ``entry(*tensors, **kw)``;
+    The table names the entry of each backend: a ``_native`` function name or a callable. A CPU call is ``entry(*tensors, **kw)``;
     a CUDA call adds ``frame=(ordinal, stream)``. An op with no CUDA entry, or a build without
     the CUDA backend, raises naming the op: nothing is copied to the host.
     """
@@ -174,7 +174,7 @@ def op(
         raise NotImplementedError(
             f"{name} has no {dev.type} path ({why}); a CUDA tensor never falls back to the host"
         )
-    fn = getattr(_native, entry)
+    fn = entry if callable(entry) else getattr(_native, entry)
     if dev.type == "cuda":
         from spectramr_io import gpu
 

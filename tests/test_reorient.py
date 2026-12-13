@@ -187,13 +187,17 @@ def test_planted_wrong_orientation_is_caught_on_the_host(w, flips):
         assert out.shape != want.shape or not np.array_equal(out, want)
 
 
+def _entry(e):
+    return e if callable(e) else getattr(native, e)
+
+
 def test_the_coverage_table_names_a_cpu_and_a_cuda_path_per_op():
     assert native.reorient_backends()[0] == "cpu"
     assert ("cuda" in native.reorient_backends()) == gpu.available()
     for op, paths in coverage.TENSOR_OPS.items():
-        assert callable(getattr(native, paths["cpu"])), op
+        assert callable(_entry(paths["cpu"])), op
         if "cuda" in paths and gpu.available():
-            assert callable(getattr(native, paths["cuda"])), op
+            assert callable(_entry(paths["cuda"])), op
     assert "reorient" in coverage.TENSOR_OPS and "cuda" in coverage.TENSOR_OPS["reorient"]
 
 

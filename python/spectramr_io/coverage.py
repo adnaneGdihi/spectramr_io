@@ -1,17 +1,22 @@
 """Which backend runs each tensor op: the op table ``dispatch.op`` reads and the CUDA ratchet.
 
 Ruling 2026-12-11: every op has a CPU path and a CUDA path. ``TENSOR_OPS`` maps an op name
-(``family`` for the existing ``reorient``, ``family:op`` for new ones) to the ``_native`` entry of
-each backend. ``MISSING_CUDA`` lists the ops that still lack a CUDA path, each with its reason,
-and ``CEILING`` caps its size: the list only shrinks, and ``CEILING`` only moves down.
+(``family`` for the existing ones, ``family:op`` for new ones) to the entry of each backend: a
+``_native`` function name, or a callable of ``op_entries``. ``MISSING_CUDA`` lists the ops that
+still lack a CUDA path, each with its reason, and ``CEILING`` caps its size: the list only shrinks, and ``CEILING`` only moves down.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Any
 
-TENSOR_OPS: dict[str, dict[str, str]] = {
-    "reorient": {"cpu": "reorient_cpu", "cuda": "gpu_reorient"},
+from spectramr_io import op_entries
+
+TENSOR_OPS: dict[str, dict[str, Any]] = {
+    "reorient": {"cpu": op_entries.reorient_cpu, "cuda": op_entries.reorient_cuda},
+    "noise_fit": {"cpu": op_entries.noise_fit_cpu, "cuda": op_entries.noise_fit_cuda},
+    "nex_average": {"cpu": op_entries.nex_cpu, "cuda": op_entries.nex_cuda},
 }
 
 MISSING_CUDA: dict[str, str] = {}
@@ -20,7 +25,7 @@ CEILING = 0
 
 
 def violations(
-    ops: Mapping[str, Mapping[str, str]] = TENSOR_OPS,
+    ops: Mapping[str, Mapping[str, Any]] = TENSOR_OPS,
     missing: Mapping[str, str] = MISSING_CUDA,
     ceiling: int = CEILING,
 ) -> list[str]:
