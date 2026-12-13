@@ -8,6 +8,8 @@
 #[cfg(feature = "parity")]
 mod budget;
 #[cfg(feature = "cuda")]
+mod device_rest;
+#[cfg(feature = "cuda")]
 mod draw_cuda;
 #[cfg(feature = "parity")]
 mod families;
@@ -31,6 +33,8 @@ pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     nufft::register(&m)?;
     #[cfg(feature = "cuda")]
     draw_cuda::register(&m)?;
+    #[cfg(feature = "cuda")]
+    device_rest::register(&m)?;
     #[cfg(feature = "cuda")]
     traj_cuda::register(&m)?;
     #[cfg(feature = "parity")]

@@ -120,11 +120,13 @@ extern "C" __global__ void rp_mean(const double* ach, const int* sst, float* out
 extern "C" __global__ void rp_apply(const unsigned char* x, unsigned char* out, unsigned char* meas,
                                     const unsigned char* m1, unsigned long long n,
                                     unsigned int kind, unsigned int es, unsigned int h,
-                                    unsigned int w, unsigned int s, unsigned int c) {
+                                    unsigned int w, unsigned int s, unsigned int c,
+                                    unsigned int planar) {
     unsigned long long e = blockIdx.x * (unsigned long long)blockDim.x + threadIdx.x;
     if (e >= n) return;
     unsigned long long b = e / ((unsigned long long)c * h * w * s);
-    bool keep = m1[(b * s + e % s) * w + (e / s) % w] != 0;
+    unsigned long long row = planar ? (e / ((unsigned long long)w * s)) % h : 0;
+    bool keep = m1[((b * s + e % s) * (planar ? h : 1) + row) * w + (e / s) % w] != 0;
     if (kind == 2 && es == 4) {
         float re = ((const float*)x)[2 * e], im = ((const float*)x)[2 * e + 1], k = keep ? 1.0f : 0.0f;
         float2 v = make_float2(__fsub_rn(__fmul_rn(re, k), __fmul_rn(im, 0.0f)),
@@ -166,16 +168,19 @@ extern "C" __global__ void rp_apply(const unsigned char* x, unsigned char* out, 
     }
 }
 
-// mask, loss_mask and support_mask (B, 1, H, W, S) float32.
+// mask, loss_mask and support_mask (B, 1, H, W, S) float32; M1 and M2 are (B, S, W) lines, or
+// (B, S, H, W) planes when `planar`.
 extern "C" __global__ void rp_masks(const unsigned char* m1, const unsigned char* m2,
                                     const unsigned int* flags, float* mask, float* loss,
                                     float* supm, unsigned long long n, unsigned int h,
-                                    unsigned int w, unsigned int s) {
+                                    unsigned int w, unsigned int s, unsigned int planar) {
     unsigned long long e = blockIdx.x * (unsigned long long)blockDim.x + threadIdx.x;
     if (e >= n) return;
     unsigned long long b = e / ((unsigned long long)h * w * s);
     unsigned long long k = (b * s + e % s) * w + (e / s) % w;
-    mask[e] = m1[k] ? 1.0f : 0.0f;
-    loss[e] = m2[k] ? 1.0f : 0.0f;
+    unsigned long long row = planar ? (e / ((unsigned long long)w * s)) % h : 0;
+    unsigned long long p = planar ? ((b * s + e % s) * h + row) * w + (e / s) % w : k;
+    mask[e] = m1[p] ? 1.0f : 0.0f;
+    loss[e] = m2[p] ? 1.0f : 0.0f;
     supm[e] = flags[k] ? 1.0f : 0.0f;
 }

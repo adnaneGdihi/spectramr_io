@@ -6,12 +6,14 @@
 //!
 //! Given the owner's uniforms the selection is the owner's: keys `log p - log(-log u)` in float32
 //! (`linspace` as torch's), centre keys `+inf`, the top `budget` per frame
-//! (`kernels/select::topk_into`). libm `ln` against torch's can move a key by an ulp, which changes
-//! the mask only where two keys tie within that ulp at the budget's edge.
+//! (`kernels/select::topk_into`). The log is the crate's Cephes `logf` (`rng::normal::ln`, the
+//! device's `cephes_ln`), bitwise the device's; against torch's it can move a key by an ulp, which
+//! changes the mask only where two keys tie within that ulp at the budget's edge.
 
 use super::super::core::error::{Error, Result};
 use super::super::kernels::math::axis::linspace_f32;
 use super::super::kernels::select::topk_into;
+use super::super::rng::normal::ln;
 use super::rules::{AcsRule, acs_lines, py_round};
 
 /// The centre box's rule on each axis.
@@ -82,7 +84,7 @@ impl KtMask {
                 keys[i] = if centre[i] {
                     f32::INFINITY
                 } else {
-                    log_p[i] - (-v.ln()).ln()
+                    log_p[i] - ln(-ln(v))
                 };
             }
             topk_into(&keys, budget, true, &mut vals, &mut idx, &mut scratch)?;
