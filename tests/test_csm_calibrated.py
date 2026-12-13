@@ -13,13 +13,11 @@ import pytest
 torch = pytest.importorskip("torch")
 owner = pytest.importorskip("spectramr.infrastructure.physics.coil_sensitivity")
 
+from _csm_truth import calibrated_truth, check, check_f64  # noqa: E402
 from spectramr_io import csm_calibrated as cc  # noqa: E402
 from test_csm_power_iter import (  # noqa: E402
     REAL,
     TOL_DEVICE,
-    TOL_GAUGE,
-    TOL_OWNER,
-    gauge,
     needs_cuda,
     phantom,
     relerr,
@@ -61,8 +59,8 @@ def test_cpu_matches_the_owner(shape, acs, ks, log_scaled):
     want = owner_calibrated(k, log_scaled, acs, ks)
     made = cc.calibrated_maps(k, log_scaled=log_scaled, acs_size=acs, kernel_size=ks)
     assert made.backend == "cpu" and made.maps.shape == want.shape
-    r, g = report(f"calibrated/cpu/{'x'.join(map(str, shape))}/{log_scaled}", made.maps, want)
-    assert r < TOL_OWNER and g < TOL_GAUGE
+    truth = calibrated_truth(k, log_scaled, acs, ks)
+    check(f"calibrated/cpu/{'x'.join(map(str, shape))}/{log_scaled}", made.maps, want, truth)
     assert rss(made.maps) < 1e-5
     host = cc.estimate_smaps_calibrated(
         k.numpy(), log_scaled=log_scaled, acs_size=acs, kernel_size=ks
@@ -79,36 +77,53 @@ def test_real_scans_match_the_owner(path):
         kk = compress(k) if log_scaled else k
         want = owner_calibrated(kk, log_scaled, 24, 6)
         got = cc.estimate_smaps_calibrated(kk, log_scaled=log_scaled)
-        r, g = report(f"calibrated/real/{path[1]}/{log_scaled}", got, want)
-        assert r < TOL_OWNER and g < TOL_GAUGE
+        truth = calibrated_truth(kk, log_scaled, 24, 6)
+        check(f"calibrated/real/{path[1]}/{log_scaled}", got, want, truth)
 
 
 def test_complex128_and_threads():
+    # the owner raises on complex128 (its float32 box kernel), so the reference is float64
     k = phantom((2, 4, 32, 30), amp=50.0, dtype=torch.complex128)
-    want = owner_calibrated(k, False, 12, 6)
     got = cc.estimate_smaps_calibrated(k, log_scaled=False, acs_size=12, threads=1)
     assert got.dtype == torch.complex128
-    assert gauge(got, want) < TOL_GAUGE
+    check_f64("calibrated/complex128", got, calibrated_truth(k, False, 12, 6))
     many = cc.estimate_smaps_calibrated(k, log_scaled=False, acs_size=12, threads=6)
     assert torch.equal(got, many)
 
 
 def test_planted_violations_fail_the_checks():
-    k = compress(phantom((2, 4, 48, 40), amp=50.0))
-    got = cc.estimate_smaps_calibrated(k, log_scaled=True, acs_size=11)
-    # the other band placement, (n - a) // 2, moves an odd block on an even grid by one bin
-    shifted = torch.zeros_like(k)
     from spectramr.data.normalization.kspace_log import decompress_kspace_log
 
+    k = compress(phantom((2, 4, 48, 40), amp=50.0))
+    want = owner_calibrated(k, True, 11, 6)
+    truth = calibrated_truth(k, True, 11, 6)
+    check(
+        "planted/none", cc.estimate_smaps_calibrated(k, log_scaled=True, acs_size=11), want, truth
+    )
     lin = decompress_kspace_log(k)
+    # the other band placement, (n - a) // 2, moves an odd block on an even grid by one bin
+    shifted = torch.zeros_like(lin)
     shifted[..., 18:29, 14:25] = lin[..., 18:29, 14:25]
-    planted = owner.estimate_smaps(shifted, "power_iter", kernel_size=6)
-    planted = planted / torch.sqrt((planted.abs() ** 2).sum(1, keepdim=True) + 1e-8)
-    assert gauge(got, planted) > 30 * TOL_GAUGE
-    assert gauge(got, owner_calibrated(k, False, 11, 6)) > 30 * TOL_GAUGE
-    raw = owner.estimate_smaps(owner.confine_to_acs(lin, 11), "power_iter", kernel_size=6)
-    assert relerr(got, raw) > TOL_OWNER and rss(raw.numpy()) > 1e-3
-    assert gauge(got, owner_calibrated(k, True, 12, 6)) > 30 * TOL_GAUGE
+    band = owner.estimate_smaps(shifted, "power_iter", kernel_size=6)
+    planted = {
+        "band_from_edge": band / torch.sqrt((band.abs() ** 2).sum(1, keepdim=True) + 1e-8),
+        "no_decompression": owner_calibrated(k, False, 11, 6),
+        "acs_12": owner_calibrated(k, True, 12, 6),
+    }
+    for name, bad in planted.items():
+        with pytest.raises(AssertionError):
+            check(f"planted/{name}", bad, want, truth)
+    # without the unit-RSS step: visible only where ||x s|| is near the power iteration's 1e-8 floor
+    small = phantom((1, 4, 32, 32), amp=3e-4)
+    raw = owner.estimate_smaps(owner.confine_to_acs(small, 11), "power_iter", kernel_size=6)
+    with pytest.raises(AssertionError):
+        check(
+            "planted/no_unit_rss",
+            raw,
+            owner_calibrated(small, False, 11, 6),
+            calibrated_truth(small, False, 11, 6),
+        )
+    assert rss(raw.numpy()) > 1e-2
 
 
 def test_refusals_and_none():
@@ -145,12 +160,9 @@ def test_cuda_matches_host_and_the_owner(shape, acs, ks, log_scaled):
     made = cc.calibrated_maps(k.cuda(), log_scaled=log_scaled, acs_size=acs, kernel_size=ks)
     assert made.backend == "cuda" and made.maps.is_cuda
     tag = f"{'x'.join(map(str, shape))}/{log_scaled}"
-    r, _ = report(f"calibrated/cuda_vs_host/{tag}", made.maps, host)
-    assert r < TOL_DEVICE
-    _, g = report(
-        f"calibrated/cuda_vs_owner_cpu/{tag}", made.maps, owner_calibrated(k, log_scaled, acs, ks)
-    )
-    assert g < 100 * TOL_GAUGE
+    report(f"calibrated/cuda_vs_host/{tag}", made.maps, host)
+    want, truth = owner_calibrated(k, log_scaled, acs, ks), calibrated_truth(k, log_scaled, acs, ks)
+    check(f"calibrated/cuda/{tag}", made.maps, want, truth)
     assert rss(made.maps.cpu().numpy()) < 1e-5
 
 
@@ -175,8 +187,13 @@ def test_cuda_real_scans(path):
     k = _real(path)
     host = cc.estimate_smaps_calibrated(k, log_scaled=False)
     got = cc.estimate_smaps_calibrated(k.cuda(), log_scaled=False)
-    r, _ = report(f"calibrated/cuda_vs_host/real/{path[1]}", got, host)
-    assert r < TOL_DEVICE
+    report(f"calibrated/cuda_vs_host/real/{path[1]}", got, host)
+    check(
+        f"calibrated/cuda/real/{path[1]}",
+        got,
+        owner_calibrated(k, False, 24, 6),
+        calibrated_truth(k, False, 24, 6),
+    )
 
 
 @needs_cuda

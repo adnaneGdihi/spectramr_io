@@ -8,8 +8,8 @@
   coil RSS above ``SUPPORT``: the unit-RSS step divides a soft-thresholded map by its own norm, so
   outside the support it amplifies the eigen-solver's rounding by ``1 / weight``. The excluded
   fraction is printed.
-* ``file``: bitwise against the owner on the same file for an unchanged size (the same unit-RSS
-  arithmetic), ``TOL_RSS`` after a resize; ``pinn`` and unknown names raise.
+* ``file``: within ``TOL_FINISH`` of the owner on the same file for an unchanged size, ``TOL_RSS``
+  after a resize; ``pinn`` and unknown names raise.
 """
 
 from __future__ import annotations
@@ -25,6 +25,9 @@ from test_csm_calibrated import compress  # noqa: E402
 from test_csm_power_iter import REAL, _np, _real, needs_cuda, phantom, relerr, report  # noqa: E402
 
 TOL_RSS = 1e-4
+#: The unit-RSS step against torch's: a few ulp (torch's vectorised complex ``abs`` depends on the
+#: CPU's ISA, so the coil sum is not bitwise on every node).
+TOL_FINISH = {torch.complex64: 5e-7, torch.complex128: 1e-14}
 ESPIRIT_TOL = 1e-4
 TOL_DEVICE = 1e-4
 SUPPORT = 0.5
@@ -117,7 +120,9 @@ def test_file_matches_the_owner(tmp_path, suffix):
             r, _ = report(f"file/{suffix}/resize", got, want)
             assert r < TOL_RSS
         else:
-            assert torch.equal(got, want), suffix
+            r = relerr(got, want)
+            print(f"PARITY file/{suffix}/{size} rel={r:.3e}")
+            assert r < TOL_FINISH[got.dtype], suffix
 
 
 def test_planted_violations_fail_the_checks(tmp_path):

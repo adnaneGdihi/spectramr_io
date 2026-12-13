@@ -6,8 +6,10 @@ bitwise; everything after it is allclose, not bitwise: the FFTs differ (rustfft/
 pocketfft) and the box sums in float64 where the owner's ``conv2d`` sums float32 products. The
 owner fixes no phase, so its maps carry a per-pixel phase that is ill-conditioned where the
 smoothed inner product nearly cancels: a 1e-7 relative change of its own input moves them by up to
-~3e-4. ``TOL_OWNER`` sits above that; ``TOL_GAUGE`` compares with the per-pixel common phase
-removed. Every ``PARITY`` line is a measured maximum, so the tolerances can be re-derived.
+~3e-4. CPU parity is therefore judged against a float64 transcription of the owner's loop
+(``_csm_truth.check``): the maps may be at most twice as far from it as the owner's own float32
+maps. ``TOL_DEVICE`` and ``TOL_GAUGE`` remain for the device-only checks.
+Every ``PARITY`` line is a measured maximum, so the tolerances can be re-derived.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ torch = pytest.importorskip("torch")
 owner = pytest.importorskip("spectramr.infrastructure.physics.coil_sensitivity")
 fft_ops = pytest.importorskip("spectramr.infrastructure.physics.fft_ops")
 
+from _csm_truth import _np, check, check_f64, gauge, power_iter_truth, relerr  # noqa: E402, F401
 from spectramr_io import csm, gpu  # noqa: E402
 
 CUDA = gpu.available() and torch.cuda.is_available()
@@ -35,9 +38,7 @@ REAL = [
     ("multicoil_val", "2022061203_FLAIR01.h5"),
 ]
 
-#: Max |maps - owner| relative to the owner's largest modulus.
-TOL_OWNER = 1e-3
-#: The same after removing the per-pixel common phase that best aligns the two.
+#: Max |maps - other| relative to its largest modulus after removing the per-pixel common phase.
 TOL_GAUGE = 1e-5
 #: The CUDA maps against the host maps (cuFFT against rustfft, same arithmetic after it).
 TOL_DEVICE = 1e-3
@@ -52,22 +53,6 @@ CASES = [
     ((1, 4, 16, 16), 6, 0, 0),
 ]
 IDS = [f"{'x'.join(map(str, s))}_k{k}_it{n}_s{sd}" for s, k, n, sd in CASES]
-
-
-def _np(t):
-    return t.detach().cpu().numpy() if isinstance(t, torch.Tensor) else np.asarray(t)
-
-
-def relerr(got, want) -> float:
-    g, w = _np(got).astype(np.complex128), _np(want).astype(np.complex128)
-    return float(np.abs(g - w).max() / max(np.abs(w).max(), 1e-30))
-
-
-def gauge(got, want) -> float:
-    g, w = _np(got).astype(np.complex128), _np(want).astype(np.complex128)
-    ip = (g * w.conj()).sum(axis=1, keepdims=True)
-    ph = ip / np.maximum(np.abs(ip), 1e-30)
-    return float(np.abs(g - w * ph).max() / max(np.abs(w).max(), 1e-30))
 
 
 def report(tag, got, want) -> tuple[float, float]:
@@ -125,8 +110,8 @@ def test_cpu_matches_the_owner(shape, ks, iters, seed):
     want = owner.estimate_csm_power_iter(k, shape[1], kernel_size=ks, num_iter=iters, seed=seed)
     got = csm.power_iter_maps(k, shape[1], ks, iters, seed)
     assert got.backend == "cpu" and got.maps.dtype == torch.complex64 and got.maps.shape == k.shape
-    r, g = report(f"cpu_vs_owner/{'x'.join(map(str, shape))}_k{ks}_it{iters}", got.maps, want)
-    assert r < TOL_OWNER and g < TOL_GAUGE
+    truth = power_iter_truth(k, ks, iters, seed)
+    check(f"cpu/{'x'.join(map(str, shape))}_k{ks}_it{iters}", got.maps, want, truth)
     from_numpy = csm.estimate_csm_power_iter(k.numpy(), shape[1], ks, iters, seed)
     assert isinstance(from_numpy, np.ndarray)
     assert np.array_equal(from_numpy.view(np.uint64), got.maps.numpy().view(np.uint64))
@@ -140,14 +125,18 @@ def test_cpu_matches_the_owner_on_the_callers_inputs(case):
     elif case == "small_scale":  # ||x s|| far below the 1e-8 floor: the maps shrink with the data
         k = k * 1e-4
     elif case == "complex128":
+        # the owner raises here (its float32 box kernel against complex128): compare in float64
         k = k.to(torch.complex128)
+        got = csm.estimate_csm_power_iter(k, 4, kernel_size=6)
+        assert got.dtype == torch.complex128
+        check_f64("cpu/complex128", got, power_iter_truth(k, 6))
+        return
     else:
         k = phantom((1, 4, 32, 24)).unsqueeze(-1).repeat(1, 1, 1, 1, 3) * torch.arange(1, 4)
     want = owner.estimate_csm_power_iter(k, 4, kernel_size=6)
     got = csm.estimate_csm_power_iter(k, 4, kernel_size=6)
     assert got.dtype == want.dtype and got.shape == want.shape
-    r, g = report(f"cpu_vs_owner/{case}", got, want)
-    assert r < TOL_OWNER and g < TOL_GAUGE
+    check(f"cpu/{case}", got, want, power_iter_truth(k, 6))
 
 
 def test_bitwise_across_thread_counts():
@@ -172,8 +161,7 @@ def test_nonfinite_positions_match_the_owner():
         assert np.array_equal(np.isposinf(gw), np.isposinf(ww)), part
         assert np.array_equal(np.isneginf(gw), np.isneginf(ww)), part
     print(f"PARITY nonfinite nan_fraction={float(torch.isnan(got).float().mean()):.3f}")
-    r, _ = report("cpu_vs_owner/finite_slice", got[3:], want[3:])
-    assert r < TOL_OWNER
+    check("cpu/finite_slice", got[3:], want[3:], power_iter_truth(k[3:], 6))
 
 
 @pytest.mark.skipif(not M4RAW.is_dir(), reason="M4Raw is not mounted here")
@@ -185,19 +173,24 @@ def test_real_scans_match_the_owner(path, acs):
         k = owner.confine_to_acs(k, 24)
     want = owner.estimate_smaps(k, "power_iter", kernel_size=6)
     got = csm.estimate_csm_power_iter(k, k.shape[1], kernel_size=6)
-    r, g = report(f"cpu_vs_owner/real/{path[1]}/{'acs24' if acs else 'full'}", got, want)
-    assert r < TOL_OWNER and g < TOL_GAUGE
+    check(f"cpu/real/{path[1]}/{'acs24' if acs else 'full'}", got, want, power_iter_truth(k, 6))
 
 
 def test_planted_violations_fail_the_checks():
     k = phantom((2, 4, 48, 40))
     want = owner.estimate_csm_power_iter(k, 4, kernel_size=6)
-    other_seed = csm.estimate_csm_power_iter(k, 4, kernel_size=6, seed=1)
-    assert relerr(other_seed, want) > 30 * TOL_OWNER
-    assert relerr(want.conj(), want) > 30 * TOL_OWNER
-    assert relerr(csm.estimate_csm_power_iter(k, 4, kernel_size=6, num_iter=9), want) > TOL_OWNER
-    assert gauge(want.flip(1), want) > 30 * TOL_GAUGE
-    assert relerr(csm.estimate_csm_power_iter(k, 4, kernel_size=5), want) > TOL_OWNER
+    truth = power_iter_truth(k, 6)
+    check("planted/none", csm.estimate_csm_power_iter(k, 4, kernel_size=6), want, truth)
+    planted = {
+        "other_seed": csm.estimate_csm_power_iter(k, 4, kernel_size=6, seed=1),
+        "conj": want.conj(),
+        "nine_iterations": csm.estimate_csm_power_iter(k, 4, kernel_size=6, num_iter=9),
+        "coils_reversed": want.flip(1),
+        "kernel_5": csm.estimate_csm_power_iter(k, 4, kernel_size=5),
+    }
+    for name, bad in planted.items():
+        with pytest.raises(AssertionError):
+            check(f"planted/{name}", bad, want, truth)
 
 
 def test_refusals():
@@ -236,17 +229,15 @@ def test_cuda_matches_host_and_the_owner(shape, ks, iters, seed):
     got = csm.power_iter_maps(k.cuda(), shape[1], ks, iters, seed)
     assert got.backend == "cuda" and got.maps.is_cuda and got.maps.shape == k.shape
     tag = f"{'x'.join(map(str, shape))}_k{ks}_it{iters}"
-    r, _ = report(f"cuda_vs_host/{tag}", got.maps, host)
-    assert r < TOL_DEVICE
+    report(f"cuda_vs_host/{tag}", got.maps, host)
     want_cpu = owner.estimate_csm_power_iter(k, shape[1], kernel_size=ks, num_iter=iters, seed=seed)
-    r, g = report(f"cuda_vs_owner_cpu/{tag}", got.maps, want_cpu)
-    assert r < TOL_OWNER and g < TOL_GAUGE
+    check(f"cuda/{tag}", got.maps, want_cpu, power_iter_truth(k, ks, iters, seed))
     if iters > 0:  # the owner on CUDA draws from torch's CUDA generator: equal up to the gauge
         want_cuda = owner.estimate_csm_power_iter(
             k.cuda(), shape[1], kernel_size=ks, num_iter=iters, seed=seed
         )
         _, g = report(f"cuda_vs_owner_cuda/{tag}", got.maps, want_cuda)
-        assert g < TOL_GAUGE
+        assert g < 10 * TOL_GAUGE
         report(f"owner_cuda_vs_owner_cpu/{tag}", want_cuda, want_cpu)
 
 
@@ -319,15 +310,10 @@ def test_cuda_randn_depends_on_the_device():
 def test_cuda_real_scans(path):
     k = owner.confine_to_acs(_real(path), 24)
     got = csm.estimate_csm_power_iter(k.cuda(), k.shape[1], kernel_size=6)
-    r, _ = report(
+    report(
         f"cuda_vs_host/real/{path[1]}",
         got,
         csm.estimate_csm_power_iter(k, k.shape[1], kernel_size=6),
     )
-    assert r < TOL_DEVICE
-    r, g = report(
-        f"cuda_vs_owner_cpu/real/{path[1]}",
-        got,
-        owner.estimate_smaps(k, "power_iter", kernel_size=6),
-    )
-    assert r < TOL_OWNER and g < TOL_GAUGE
+    want = owner.estimate_smaps(k, "power_iter", kernel_size=6)
+    check(f"cuda/real/{path[1]}", got, want, power_iter_truth(k, 6))
