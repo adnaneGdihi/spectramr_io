@@ -192,6 +192,8 @@ STAMPS = {
     "RepetitionAverage": [{"_n": 3}] * B,
     "B0FromEcho": [{"_layout": [3, 2]}, {"_layout": [2, 3]}],
     "SyntheticMarkerTransform": [{"file_id": "a", "slice_index": 3}, {"file_id": "b"}],
+    "SfcConformalFmriKeys": [{"scanner": ["Siemens", "GE"], "site": ["a", "b"], "field_strength": [1.5, 3.0]},
+                             {"vendor": ["Philips", "GE"], "site_id": ["c", "c"], "field_strength": 0.55}],
     "GraphEncodingTransform": [{"file_id": "a", "slice_index": 1}, {"file_id": "b"}],
     "JointKSpaceImageRotation": [{"file_id": "a", "slice_index": 2}, {"file_id": "b"}],
     "OperatorConsistentAugmentation": [{"file_id": "a", "slice_index": 0}, {"file_id": "c", "slice_index": 5}],
@@ -206,7 +208,7 @@ STAMPS = {
 BITWISE = {"ConcatRole", "ContrastViews", "FederatedPair", "RepetitionLayout",
            "RefuseSpatialAugmentationOfPaddedSlice", "BundleMultiEcho", "ScoutAcquisitionTransform",
            "SmartGeometricStandardization", "GraphEncodingTransform",
-           "JointKSpaceImageRotation"}  # fmt: skip
+           "JointKSpaceImageRotation", "SfcConformalFmriKeys"}  # fmt: skip
 
 # Ulps of float32 the device may differ by (its float64 atan2 is CUDA's, rounded once).
 TOLERANCE = {"PhaseResidualTransform": 1, "RepetitionAverage": 1, "RepetitionTarget": 1,

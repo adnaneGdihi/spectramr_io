@@ -46,6 +46,7 @@ mod rep_shift;
 mod resample;
 mod resample_ref;
 mod scale;
+mod sfc_keys;
 pub(crate) mod sim;
 mod sim2rank;
 mod single_call;
@@ -102,7 +103,8 @@ pub(crate) static MODULE: Module = Module {
         include_str!("probe.cu"),
         include_str!("../runtime/acos.cu"),
         include_str!("b1.cu"),
-        include_str!("pmask.cu")
+        include_str!("pmask.cu"),
+        include_str!("sfc_keys.cu")
     ),
     kernels: &[
         "am_scan_f32",
@@ -393,6 +395,14 @@ pub(crate) static MODULE: Module = Module {
         "pm_apply_f8",
         "pm_split_c8",
         "pm_split_c16",
+        "sk_jac_f4",
+        "sk_jac_f8",
+        "sk_status_f4",
+        "sk_status_f8",
+        "sk_grid_f4",
+        "sk_grid_f8",
+        "sk_design_f4",
+        "sk_design_f8",
     ],
 };
 
@@ -551,6 +561,7 @@ const OPS: &[(&str, Bytes, Run)] = &[
         kspace_norm::bytes,
         kspace_norm::run,
     ),
+    ("SfcConformalFmriKeys", sfc_keys::bytes, sfc_keys::run),
 ];
 
 /// Every stage name the CUDA backend runs: the multi-output stages, then the single-output
