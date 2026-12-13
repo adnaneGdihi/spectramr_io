@@ -6,7 +6,7 @@ Array level (numpy, in place, ``*_into``): families ``mask_into`` / ``mask_batch
 ``poisson_*``. Any name of the native ``_masks`` namespace is served here; a build without the
 ``parity`` feature carries only Poisson and the NUFFT trajectories and raises for the rest.
 
-Tensor level: ``timestep_masks`` / ``cascade`` / ``schedule_factors`` (the cold-diffusion masks of
+Tensor level: ``trajectory`` (``(traj (2, N), dcf (N,))`` on a device), ``timestep_masks`` / ``cascade`` / ``schedule_factors`` (the cold-diffusion masks of
 ``timestep.rs``) and the acquired-line budget (``rank_lines`` ... ``core_budget_defect``, the port
 of ``acquired_line_budget.py``). Only mask generation lives here; the use of a mask inside
 ``q_sample`` (``x_start * mask``) stays torch, so nothing is differentiated through these calls.
@@ -20,10 +20,10 @@ owner's ``argsort`` leaves ties unspecified.
 
 Backends. ``backend`` is the one device check: ``cpu`` serves; a CUDA tensor raises
 ``NotImplementedError`` naming the op and the masks SSOT step that brings it (timestep masks and
-budget M6, trajectories M7) before any work; any other device raises ``ValueError``. SLE and
-Poisson run on a CUDA tensor through ``masks.device`` (``poisson_batch``, ``bisect_radius``,
-``sle_budget_batch``, ``kt_batch``), bitwise the host's per ``(seed, index)``; a CUDA tensor never
-falls back to the host, and nothing is copied to the host behind the caller's back.
+budget M6) before any work; any other device raises ``ValueError``. A trajectory on CUDA is built on
+the device (``trajectory``); SLE, Poisson and k-t masks run on a CUDA tensor through
+``poisson_batch``, ``bisect_radius``, ``sle_budget_batch`` and ``kt_batch``, bitwise the host's per
+``(seed, index)``. A CUDA tensor never falls back to the host, and nothing is copied to the host.
 """
 
 from __future__ import annotations
@@ -51,10 +51,16 @@ __all__ = [
     "schedule_factors",
     "sle_budget_batch",
     "timestep_masks",
+    "trajectory",
 ]
 
-_DEVICE_OPS = frozenset({"sle", "poisson", "kt"})
-
+# Ops with a CUDA path -> their native entry; without it the op's reason raises.
+_DEVICE_ENTRY = {
+    "trajectory": "traj_cuda_build",
+    "poisson": "gpu_poisson_masks",
+    "sle": "gpu_sle_budget",
+    "kt": "gpu_kt_mask",
+}
 # op -> (what a refusal calls it, why CUDA raises): the CUDA raises of this module, by name.
 _OPS: dict[str, tuple[str, str]] = {
     "timestep": (
@@ -73,7 +79,7 @@ _OPS: dict[str, tuple[str, str]] = {
     ),
     "trajectory": (
         "trajectory",
-        "trajectories have no CUDA path yet: they arrive with masks SSOT M7; build on the cpu",
+        "trajectories on CUDA need the device builder: rebuild spectramr_io with `--features cuda`",
     ),
     "sle": ("SLE-budget", "the SLE budget masks need a build with `--features cuda`"),
     "kt": ("k-t mask", "the k-t masks need a build with `--features cuda`"),
@@ -119,11 +125,11 @@ def _kind(x: Any) -> str:
 
 
 def backend(*where: Any, op: str) -> str:
-    """``"cpu"`` when every device in ``where`` (devices, names or tensors) is the CPU.
+    """``"cpu"`` or ``"cuda"`` when every device in ``where`` (devices, names, tensors) is one.
 
-    ``"cuda"`` for the ops with a device path (``sle``, ``poisson``, ``kt``). A CUDA device on
-    ``timestep``, ``budget`` or ``trajectory`` raises ``NotImplementedError`` naming ``op`` and its
-    masks SSOT step; mixed or other devices raise ``ValueError``.
+    A CUDA device on an op with no device path (``timestep``, ``budget``, or any op in a build
+    without ``--features cuda``) raises ``NotImplementedError`` naming ``op`` and its masks SSOT
+    step; mixed or other devices raise ``ValueError``.
     """
     if op not in _OPS:
         raise ValueError(f"unknown mask op {op!r}; one of {sorted(_OPS)}")
@@ -132,15 +138,13 @@ def backend(*where: Any, op: str) -> str:
     if len(kinds) > 1:
         raise ValueError(f"the {label} inputs mix devices {sorted(kinds)}; move them to one first")
     kind = kinds.pop()
-    if kind == "cuda" and op in _DEVICE_OPS:
-        if not hasattr(_masks(), "gpu_poisson_masks"):
-            raise NotImplementedError(f"{why}; a CUDA tensor never falls back to the host")
+    if kind == "cuda":
+        if not hasattr(_masks(), _DEVICE_ENTRY.get(op, "")):
+            raise NotImplementedError(why)
         from spectramr_io import gpu
 
         gpu.init()
         return kind
-    if kind == "cuda":
-        raise NotImplementedError(why)
     if kind != "cpu":
         raise ValueError(f"no {label} backend for device type {kind!r}; use cpu")
     return kind
@@ -303,9 +307,10 @@ def core_budget_defect(
     )
 
 
-from spectramr_io.masks.device import (  # device.py reads `backend` from this module
+from spectramr_io.masks._device import (  # the submodules read `backend` from this module
     bisect_radius,
     kt_batch,
     poisson_batch,
     sle_budget_batch,
 )
+from spectramr_io.masks._traj import trajectory

@@ -14,6 +14,15 @@ const NATIVE: [(&str, &str); 3] = [
     ("acosf", "runtime/acos"),
 ];
 
+/// Natively rounded trigonometry, refused under the one prefix whose kernels must be the host's
+/// bits (`traj/`: `rt_sincos` is the host's `sincos_f32`); the degrade kernels predate the rule.
+const SCOPED: [(&str, [&str; 8]); 1] = [(
+    "traj/",
+    [
+        "sinf", "cosf", "sincosf", "sin", "cos", "sincos", "__sinf", "__cosf",
+    ],
+)];
+
 /// Host math macros NVRTC does not define (no `math.h`): a kernel spells them through
 /// `runtime/fconst.cuh`, so a bare one fails only at the module's first compile.
 const BARE: [&str; 3] = ["INFINITY", "NAN", "HUGE_VAL"];
@@ -113,6 +122,14 @@ fn violations(root: &Path) -> Vec<String> {
                 bad.extend(at.map(|n| format!("{rel}:{n} {name}")));
             }
         }
+        for (prefix, banned) in SCOPED {
+            if rel.starts_with(prefix) {
+                for name in banned {
+                    let at = native_lines(&src, name).into_iter();
+                    bad.extend(at.map(|n| format!("{rel}:{n} {name}")));
+                }
+            }
+        }
         for name in BARE {
             bad.extend(
                 lines_naming(&src, name, false)
@@ -176,4 +193,35 @@ fn planted_native_calls_go_red_and_comments_do_not() {
         .map(str::to_owned)
         .to_vec()
     );
+}
+
+#[test]
+fn a_native_sin_or_cos_in_the_trajectory_builder_goes_red() {
+    let dir = std::env::temp_dir().join(format!("m7_gate_{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("traj")).expect("plant dir");
+    let k = "a = rt_sincos(x, &s, &c);\nb = sinf(x); // cosf(x)\nc = __cosf(x);\nd = sincosf(x, &s, &c);\ne = sin(x);\n";
+    std::fs::write(dir.join("traj/k.cu"), k).expect("plant");
+    std::fs::write(dir.join("k.cu"), "b = sinf(x);\n").expect("plant");
+    let got = violations(&dir);
+    std::fs::remove_dir_all(&dir).ok();
+    let want = [
+        "traj/k.cu:2 sinf",
+        "traj/k.cu:4 sincosf",
+        "traj/k.cu:5 sin",
+        "traj/k.cu:3 __cosf",
+    ];
+    let mut got = got;
+    got.sort();
+    let mut want = want.map(str::to_owned).to_vec();
+    want.sort();
+    assert_eq!(got, want);
+}
+
+#[test]
+fn the_shipped_trajectory_sources_hold_no_native_trig() {
+    let bad: Vec<_> = violations(&root())
+        .into_iter()
+        .filter(|v| v.starts_with("traj/"))
+        .collect();
+    assert!(bad.is_empty(), "{bad:?}");
 }
