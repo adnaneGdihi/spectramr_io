@@ -230,7 +230,7 @@ def test_a_single_output_transform_is_the_degenerate_stage_and_takes_2d_images()
 
 
 @GPU
-def test_dispatch_picks_the_backend_and_refuses_a_cuda_batch_without_a_cuda_path():
+def test_dispatch_picks_the_backend_and_refuses_a_cuda_batch_without_a_cuda_path(monkeypatch):
     prov: dict = {}
     x = _kspace((1, 2, 8, 8, 1), torch.complex64, 1)
     out = dispatch.apply(
@@ -240,8 +240,13 @@ def test_dispatch_picks_the_backend_and_refuses_a_cuda_batch_without_a_cuda_path
         provenance=prov,
     )
     assert out["mask"].is_cuda and prov["backends"]["AcquiredMeasurement"] == "cuda"
-    with pytest.raises(NotImplementedError, match="CoilWhitening has no CUDA path"):
-        dispatch.apply("CoilWhitening", {"input": x.cuda()}, {})
+    # Every host stage is ported, so drop one op's CUDA entry to exercise the refusal.
+    ops = gpu_stage.stage_ops()
+    gone = next(n for n in ops if n != "AcquiredMeasurement")
+    monkeypatch.setattr(gpu_stage, "stage_ops", lambda: [n for n in ops if n != gone])
+    with pytest.raises(NotImplementedError, match=f"{re.escape(gone)} has no CUDA path"):
+        dispatch.apply(gone, {"input": x.cuda()}, {})
+    monkeypatch.undo()
     seen = []
     dispatch.apply(
         "AcquiredMeasurement",

@@ -53,7 +53,7 @@ impl Family {
         let total = h * w;
         let lines = |rows: bool| lines_of(h, w, rows).0;
         let mut d = Draws::default();
-        match *self {
+        match self.clone() {
             Family::RandomCartesian { core_fraction, .. } => {
                 let mut u = vec![0f32; total];
                 s.fill_uniform_f32(index << 32, &mut u)?;
@@ -171,11 +171,9 @@ impl Family {
                 d.ranking = cava_order(h, w, &m, &u);
                 d.budget = perm(s, index, 1, total)?;
             }
-            Family::LearnedFallback { fraction } => {
-                d.perm = perm(s, index, 0, free_count(h, w, 0.04f64.max(fraction * 0.1))?)?;
-                d.budget = perm(s, index, 1, total)?;
-            }
-            Family::PartialFourier { .. } | Family::LowPass { .. } => {}
+            Family::PartialFourier { .. }
+            | Family::LowPass { .. }
+            | Family::LearnedPattern { .. } => {}
         }
         Ok(d)
     }

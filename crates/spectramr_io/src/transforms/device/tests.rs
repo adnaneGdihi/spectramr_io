@@ -158,8 +158,17 @@ fn a_single_output_stage_is_the_degenerate_plan_and_a_bad_rank_raises() {
     assert!(e.to_string().contains("not a batch of images"), "{e}");
 }
 
+/// Stages whose positive status raises the host's own unprefixed text, byte for byte.
+const HOST_TEXT_ERRORS: &[&str] = &["SimulateULFFromQMaps"];
+
 #[test]
 fn every_stage_that_writes_a_status_names_its_reasons() {
+    for name in HOST_TEXT_ERRORS {
+        assert!(
+            !reasons(name).is_empty(),
+            "{name}: a stale host-text exemption"
+        );
+    }
     // Keyed on the plan's status (checked in `describe`), not on the row: Crop writes none.
     let planted = Plan {
         status: true,
@@ -205,8 +214,10 @@ fn every_stage_that_writes_a_status_names_its_reasons() {
                         image: "img",
                     },
                 );
-                // An error names the item; a warning is the host's own text, which does not.
-                assert!(c < 0 || text.starts_with("f"), "{name} {c}: {text}");
+                // An error names the item; a warning, or an error the host raises unprefixed (its
+                // GPU test holds the text equal to the host's), is the host's own text.
+                let host_text = c < 0 || HOST_TEXT_ERRORS.contains(&name);
+                assert!(host_text || text.starts_with("f"), "{name} {c}: {text}");
                 assert!(c > 0 || !text.starts_with("f:"), "{name} {c}: {text}");
             }
         }

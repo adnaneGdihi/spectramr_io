@@ -26,7 +26,7 @@ impl Scheduled {
     pub fn at(&self, t: i64) -> Result<Family> {
         let s = &self.schedule;
         let fraction = s.fraction(t)?;
-        Ok(match self.family {
+        Ok(match self.family.clone() {
             Family::RandomCartesian { core_fraction, .. } => Family::RandomCartesian {
                 core_fraction,
                 fraction,
@@ -96,9 +96,9 @@ impl Scheduled {
                 fraction,
             },
             Family::LowPass { .. } => Family::LowPass { fraction },
-            Family::LearnedFallback { .. } => Family::LearnedFallback { fraction },
-            // A fixed acquisition: the owner reads `pf_fraction` at every timestep.
-            f @ Family::PartialFourier { .. } => {
+            // Fixed acquisitions: partial Fourier reads `pf_fraction` and a learned pattern is its
+            // file at every timestep, so the schedule only validates `t`.
+            f @ (Family::PartialFourier { .. } | Family::LearnedPattern { .. }) => {
                 s.progress(t)?;
                 f
             }

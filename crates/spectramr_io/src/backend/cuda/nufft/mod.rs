@@ -12,7 +12,10 @@ use crate::core::error::Result;
 
 pub(crate) static MODULE: Module = Module {
     name: "nufft.cu",
-    source: include_str!("kernels.cu"),
+    source: concat!(
+        include_str!("../runtime/fconst.cuh"),
+        include_str!("kernels.cu")
+    ),
     kernels: &[
         "nufft_taps",
         "nufft_apod",

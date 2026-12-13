@@ -25,6 +25,7 @@
 pub mod family;
 pub mod family_draw;
 pub mod kt;
+pub mod learned;
 pub mod line_draw;
 pub mod line_sets;
 pub mod lines;
@@ -43,6 +44,10 @@ mod tests;
 mod tests_dist;
 #[cfg(test)]
 mod tests_kt;
+#[cfg(test)]
+mod tests_learned;
+#[cfg(test)]
+mod tests_pf;
 #[cfg(test)]
 mod tests_t;
 #[cfg(test)]

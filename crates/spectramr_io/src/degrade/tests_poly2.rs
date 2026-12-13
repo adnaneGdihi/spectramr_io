@@ -1,4 +1,5 @@
-//! `field_maps::poly2` against the per-pixel fold it replaced, bitwise, NaN payloads included.
+//! `field_maps::poly2` against the per-pixel fold it replaced: finite and infinite values bitwise,
+//! NaN by position only, since LLVM may commute an add and so pick either operand's NaN payload.
 
 use super::super::kernels::math::axis::linspace_f32;
 use super::field_maps::{Mono, poly2};
@@ -32,7 +33,15 @@ fn fold(terms: &[Term], h: usize, w: usize) -> Vec<f32> {
 }
 
 fn bits(v: &[f32]) -> Vec<u32> {
-    v.iter().map(|x| x.to_bits()).collect()
+    v.iter()
+        .map(|x| {
+            if x.is_nan() {
+                f32::NAN.to_bits()
+            } else {
+                x.to_bits()
+            }
+        })
+        .collect()
 }
 
 #[test]

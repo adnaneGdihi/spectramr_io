@@ -71,8 +71,16 @@ pub fn vd_cartesian_1d(
     ensure_budget(out, h, w, desired, Some(rows), budget_perm)
 }
 
-/// `PartialFourierKSpaceAccelerator`: the centred block of `round(n pf)` lines, then the centre
-/// patch of `center_fraction`. Deterministic.
+/// The k-space half `partial_fourier` keeps: line indices from DC (`n // 2`) up to `n - 1`.
+pub const PARTIAL_FOURIER_SIDE: &str = "positive";
+
+/// `PartialFourierKSpaceAccelerator` ("Half Scan", a contiguous block resting on Hermitian
+/// symmetry): the `k = max(round(n pf), n - n // 2)` lines `[n - k, n)`, i.e. the positive half
+/// from its edge through DC plus an overlap of `k - (n - n // 2)` lines below DC (`k` rounds up to
+/// keep DC for odd `n`), united with the centre patch of `center_fraction`, which may reach below
+/// the block. The owner kept a block centred on DC, which is a low-pass, not partial Fourier.
+/// Raises only for `pf_fraction` outside `[0.5, 1]`. The caller reads the realised fraction off
+/// the mask (`mask_into` returns it). Deterministic.
 pub fn partial_fourier(
     h: usize,
     w: usize,
@@ -82,10 +90,15 @@ pub fn partial_fourier(
     out: &mut [u8],
 ) -> Result<()> {
     plane(out, h, w)?;
-    let (n, _) = lines_of(h, w, rows);
-    for l in acs_lines(n, pf_fraction, AcsRule::RoundFromEdge { min: i64::MIN }) {
-        scatter_lines(out, h, w, rows, &[l as i64], 1)?;
+    if !(0.5..=1.0).contains(&pf_fraction) {
+        return Err(Error::Value(format!(
+            "partial_fourier: pf_fraction must be between 0.5 and 1.0, got {pf_fraction}"
+        )));
     }
+    let (n, _) = lines_of(h, w, rows);
+    let k = (py_round(n as f64 * pf_fraction) as usize).max(n - n / 2);
+    let lines: Vec<i64> = (n - k..n).map(|l| l as i64).collect();
+    scatter_lines(out, h, w, rows, &lines, k)?;
     center_patch(out, h, w, center_fraction).map(|_| ())
 }
 
