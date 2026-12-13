@@ -146,8 +146,9 @@ pub fn variable_density(
     out: &mut [u8],
 ) -> Result<()> {
     plane(out, h, w)?;
-    let ranking = headed(core_disc(h, w, core_fraction).0, periphery, h * w)?;
-    scatter_points(out, &ranking, budget(h * w, fraction))
+    let k = budget(h * w, fraction);
+    let ranking = headed(core_disc(h, w, core_fraction).0, periphery, k)?;
+    scatter_points(out, &ranking, k)
 }
 
 /// `VDCartesian2DGaussianAccelerator`: the centre patch ranked by radius, then `perm` (the

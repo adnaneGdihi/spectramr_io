@@ -8,7 +8,7 @@ use super::super::rng::Stream;
 use super::family::{Draws, Family};
 use super::line_sets::{gaussian_weights, variable_density_weights};
 use super::points::{core_disc, patch_ranked, random_cartesian_ranking};
-use super::rules::{AcsRule, acs_lines, center_patch, lines_of, py_round, radius_grid};
+use super::rules::{AcsRule, acs_lines, budget, center_patch, lines_of, py_round, radius_grid};
 
 fn perm(s: &Stream, index: u64, slot: u64, n: usize) -> Result<Vec<i64>> {
     s.permutation_i64(index * 4 + slot, n)
@@ -16,7 +16,12 @@ fn perm(s: &Stream, index: u64, slot: u64, n: usize) -> Result<Vec<i64>> {
 
 /// A weighted order of every positive weight (sampling without replacement to exhaustion).
 fn weighted(s: &Stream, index: u64, slot: u64, w: &[f64]) -> Result<Vec<i64>> {
-    let mut o = vec![0u64; w.iter().filter(|&&v| v > 0.0).count()];
+    weighted_head(s, index, slot, w, usize::MAX)
+}
+
+/// The first `limit` picks of [`weighted`]: the same prefix, without ordering the rest.
+fn weighted_head(s: &Stream, index: u64, slot: u64, w: &[f64], limit: usize) -> Result<Vec<i64>> {
+    let mut o = vec![0u64; w.iter().filter(|&&v| v > 0.0).count().min(limit)];
     s.sample_weighted_into(index * 4 + slot, w, &mut o)?;
     Ok(o.into_iter().map(|v| v as i64).collect())
 }
@@ -111,8 +116,8 @@ impl Family {
             }
             Family::VariableDensity {
                 core_fraction,
+                fraction,
                 density_power,
-                ..
             } => {
                 let r = radius_grid(h, w);
                 let r_max = (((h / 2) * (h / 2) + (w / 2) * (w / 2)) as f64).sqrt();
@@ -122,7 +127,10 @@ impl Family {
                     .zip(&inside)
                     .filter(|(_, c)| **c)
                     .for_each(|(v, _)| *v = 0.0);
-                d.ranking = weighted(s, index, 0, &wts)?;
+                // Only the top `budget` bins are read; the core disc heads the ranking.
+                let need =
+                    budget(total, fraction).saturating_sub(inside.iter().filter(|&&c| c).count());
+                d.ranking = weighted_head(s, index, 0, &wts, need)?;
             }
             Family::DensityNested {
                 line_rows,

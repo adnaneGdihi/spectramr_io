@@ -38,6 +38,8 @@ mod masks;
 #[cfg(feature = "parity")]
 mod masks_rep;
 #[cfg(feature = "parity")]
+mod masks_t;
+#[cfg(feature = "parity")]
 mod masks_traj;
 mod mat;
 mod math;
@@ -124,6 +126,7 @@ fn c_slice_mut<'a, T: Element, D: Dimension>(
 #[cfg(feature = "parity")]
 fn register_parity(m: &Bound<'_, PyModule>) -> PyResult<()> {
     masks::register(m)?;
+    masks_t::register(m)?;
     kernels_resample::register(m)?;
     coils::register(m)?;
     coils_maps::register(m)?;

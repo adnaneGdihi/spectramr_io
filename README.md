@@ -57,6 +57,20 @@ gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two la
 - **FFT, coil maps, losses:** stay in torch (cuFFT/cuBLAS/MKL, autograd). `fft2c` remains the one
   owner of the centering/normalisation semantics (non-negotiable 2).
 
+## Timestep masks (cold diffusion)
+
+`spectramr_io.masks_t` (`timestep_masks`, `cascade`, `schedule_factors`; parity build) is the mask
+generation of `KSpaceMaskGenerator.generate_batch_masks` and `_generate_batch_masks_dynamic`: a
+family from `masks/family.rs` resolved along the ladder of `masks/schedule.rs` (the five
+`acceleration_schedule`s, `acceleration_range`, the shrinking ACS of `min_center_fraction`) and batched
+over `(timestep, draw index)` by `masks/timestep.rs`. A draw is a function of `(seed, index)` only, so
+one index at rising timesteps nests, `cascade(..., nested_tolerance=)` is the owner's `enforce_nested`
+(a running intersection, equal to `first_drop > t`), and `indices` are the dynamic path's per-sample
+seeds. The result is a tensor on the requested device (`cpu` or `cuda`; `backend(device)` names which
+served it, anything else raises). The geometry runs on the host in both cases and a CUDA result is one
+`uint8` copy from pinned memory; the masks match the owners bitwise given their draws and in
+distribution for the native ones. `q_sample`'s `x * mask` stays torch.
+
 ## Poisson-disc rep masks (wired behind a setting, default Python)
 
 `poisson_masks[_into]` ports the per-item draw `_draw_poisson` (`data/transforms/rep_mask_patterns.py`),

@@ -19,7 +19,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
-fn family(name: &str, params: Option<&Bound<'_, PyDict>>) -> PyResult<Family> {
+pub(super) fn family(name: &str, params: Option<&Bound<'_, PyDict>>) -> PyResult<Family> {
     let mut p = Params::new(params);
     let rows = |p: &mut Params| p.axis("line_axis", true).map(|a| a.unwrap_or(true));
     let Some(geometry) = named(&GEOMETRIES, name) else {
@@ -95,7 +95,7 @@ fn ints(d: &Bound<'_, PyDict>, k: &str) -> PyResult<Vec<i64>> {
     }
 }
 
-fn draws(d: &Bound<'_, PyDict>, keys: &[&str]) -> PyResult<Vec<Vec<i64>>> {
+pub(super) fn draws(d: &Bound<'_, PyDict>, keys: &[&str]) -> PyResult<Vec<Vec<i64>>> {
     refuse_unknown(d, keys, |k| {
         PyValueError::new_err(format!("unknown draw {k:?}; one of {keys:?}"))
     })?;

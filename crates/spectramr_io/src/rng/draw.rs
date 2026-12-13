@@ -115,7 +115,7 @@ impl Stream {
         }
         let k = out.len();
         let mut sub = Sub::new(*self, D_WEIGHTED, index);
-        let mut keys: Vec<(f64, u64)> = Vec::new();
+        let mut keys: Vec<(f64, u64)> = Vec::with_capacity(weights.len());
         for (m, &w) in weights.iter().enumerate() {
             let u = unit53_open0(sub.next_u64());
             if w > 0.0 {
