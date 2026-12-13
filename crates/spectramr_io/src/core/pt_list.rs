@@ -15,7 +15,7 @@ use std::rc::Rc;
 pub const MAX_DEPTH: usize = 64;
 /// Values visited at most. A container shared through the memo is walked once per path to it, so
 /// 60 levels of `[x, x]` are 2^60 visits from a kilobyte of pickle.
-const MAX_VISITS: usize = 1 << 22;
+pub const MAX_VISITS: usize = 1 << 22;
 /// Tensors listed at most: each entry owns its path, so this bounds the listing's memory.
 const MAX_ENTRIES: usize = 1 << 18;
 

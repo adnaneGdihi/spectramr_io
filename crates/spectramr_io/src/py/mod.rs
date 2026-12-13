@@ -45,7 +45,14 @@ mod masks_rep;
 mod masks_traj;
 mod mat;
 mod math;
+mod nex;
+#[cfg(feature = "cuda")]
+mod nex_cuda;
+mod nex_files;
 mod nifti;
+mod noise_fit;
+#[cfg(feature = "cuda")]
+mod noise_fit_cuda;
 mod norm;
 mod norm_map;
 mod norm_scale;
@@ -62,10 +69,14 @@ mod read_cache_device;
 mod readers;
 #[cfg(feature = "parity")]
 mod refusal;
+mod reorient;
+#[cfg(feature = "cuda")]
+mod reorient_cuda;
 mod rng;
 mod runtime;
 mod sample;
 mod shift_store;
+mod splits;
 #[cfg(feature = "cuda")]
 mod transform_cuda;
 mod twix;
@@ -132,8 +143,12 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     poisson::register(m)?;
     norm::register(m)?;
     norm_map::register(m)?;
+    nex::register(m)?;
+    nex_files::register(m)?;
     nifti::register(m)?;
+    noise_fit::register(m)?;
     header::register(m)?;
+    reorient::register(m)?;
     freesurfer::register(m)?;
     readers::register(m)?;
     probe::register(m)?;
@@ -170,6 +185,7 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     datasets::register(m)?;
     plane_spec::register(m)?;
     degrade::register(m)?;
+    splits::register(m)?;
     #[cfg(feature = "cuda")]
     degrade_cuda::register(m)?;
     #[cfg(feature = "cuda")]

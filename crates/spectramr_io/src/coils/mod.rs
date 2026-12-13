@@ -20,6 +20,7 @@ mod espirit_dft;
 mod espirit_pixel;
 pub mod kspace;
 pub mod maps_seeded;
+pub mod noisefit;
 pub mod power_iter;
 pub mod sense;
 
