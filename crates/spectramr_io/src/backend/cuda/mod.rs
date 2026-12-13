@@ -10,3 +10,4 @@ pub mod power_iter;
 pub mod reorient;
 pub mod runtime;
 pub mod transforms;
+pub mod window;

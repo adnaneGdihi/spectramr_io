@@ -83,6 +83,9 @@ mod splits;
 mod transform_cuda;
 mod twix;
 mod volumes;
+mod window;
+#[cfg(feature = "cuda")]
+mod window_cuda;
 mod writers;
 mod writers_cast;
 mod writers_files;
@@ -170,6 +173,9 @@ fn spectramr_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     writers_webp::register(m)?;
     shift_store::register(m)?;
     volumes::register(m)?;
+    window::register(m)?;
+    #[cfg(feature = "cuda")]
+    window_cuda::register(m)?;
     fft::register(m)?;
     csm_calibrated::register(m)?;
     csm_power::register(m)?;
