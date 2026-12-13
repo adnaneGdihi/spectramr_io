@@ -7,7 +7,7 @@
 //! - `variable_density_1d`: the same count from the float32 density-2 PDF without replacement
 //!   (`masks::line_sets::LinePlan::loader`); a budget above the pool raises torch's message;
 //! - `sle_kappa`: the band plus exactly `int(outer / R) * n2` SLE bins outside it
-//!   ([`super::mask_gen::sle_budget`]).
+//!   ([`masks::sle::sle_budget`]).
 //!
 //! Draws come from a Philox stream of seed `line_mask_seed + n_lines`, fixed per shape as the
 //! owner's torch generator of that seed, so the outer geometry matches in distribution only. One
@@ -18,8 +18,8 @@ use super::super::super::core::error::{Error, Result};
 use super::super::super::core::names::{List, Names};
 use super::super::super::masks::line_sets::LinePlan;
 use super::super::super::masks::rules::{AcsRule, acs_lines, expand_lines};
+use super::super::super::masks::sle::sle_budget;
 use super::super::super::rng::Stream;
-use super::mask_gen::sle_budget;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 

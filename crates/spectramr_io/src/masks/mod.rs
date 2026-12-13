@@ -24,6 +24,7 @@
 
 pub mod family;
 pub mod family_draw;
+pub mod generator;
 pub mod kt;
 pub mod learned;
 pub mod line_draw;

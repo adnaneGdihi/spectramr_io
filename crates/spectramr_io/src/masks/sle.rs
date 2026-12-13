@@ -9,6 +9,8 @@
 //! complex128 plus the `(h, w)` mask.
 
 use super::super::core::error::{Error, Result};
+use super::super::rng::Stream;
+use super::rules;
 use num_complex::Complex64;
 
 /// Traces drawn per batch while a budget is filled (`_BUDGET_BATCH`).
@@ -160,4 +162,43 @@ pub fn budget_mask(
         };
     }
     Ok(used)
+}
+
+/// `build_sle_budget_mask(2.0, (h, w), n_points, allowed)` with `2 max(h, w)` steps per shot and
+/// the owner's 4096-shot cap, drawn from `s`; returns the mask and the shots used.
+pub fn sle_budget(
+    h: usize,
+    w: usize,
+    n_points: usize,
+    allowed: Option<&[u8]>,
+    s: &Stream,
+) -> Result<(Vec<u8>, usize)> {
+    let steps = 2 * h.max(w);
+    let mut mask = vec![0u8; h * w];
+    let next = |b: usize| -> Result<(Vec<f32>, Vec<u8>)> {
+        let mut inc = vec![0f32; BATCH * steps];
+        s.fill_normal_f32((2 * b as u64) << 32, &mut inc)?;
+        let mut u = vec![0f32; BATCH * 2];
+        s.fill_uniform_f32(((2 * b as u64) + 1) << 32, &mut u)?;
+        let flips = u.iter().map(|&v| u8::from(v < 0.5)).collect();
+        Ok((traces(2.0, steps, &inc)?, flips))
+    };
+    let shots = budget_mask(h, w, n_points, allowed, steps, 4096, next, &mut mask)?;
+    Ok((mask, shots))
+}
+
+/// The SLE mask: a fully sampled centred `round(h cf) x round(w cf)` calibration box with DC
+/// (`center_patch` at area `cf^2`), then the rest of the `h w / R` budget from the traces outside
+/// it. A box larger than the budget is kept whole, so the total is then the box.
+pub fn calibrated_mask(h: usize, w: usize, r: f64, cf: f64, s: &Stream) -> Result<Vec<u8>> {
+    let n_points = ((h * w) as f64 / r.max(1.0)).round_ties_even().max(1.0) as usize;
+    let mut mask = vec![0u8; h * w];
+    let calib = rules::center_patch(&mut mask, h, w, cf * cf)?;
+    let rest = n_points.saturating_sub(calib);
+    if rest > 0 {
+        let allowed: Vec<u8> = mask.iter().map(|&v| u8::from(v == 0)).collect();
+        let (drawn, _) = sle_budget(h, w, rest, Some(&allowed), s)?;
+        mask.iter_mut().zip(&drawn).for_each(|(m, &d)| *m |= d);
+    }
+    Ok(mask)
 }

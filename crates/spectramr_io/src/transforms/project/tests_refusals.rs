@@ -1,6 +1,7 @@
 //! Inputs that used to panic (a zero divisor, `chunks_exact(0)`, an index into an empty plane, a
 //! patch wider than its plane) raise named errors instead.
 
+use super::super::super::masks::generator::generate;
 use super::super::super::rng::Stream;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Subject};
@@ -11,7 +12,6 @@ use super::acquired::AcquiredMeasurement;
 use super::espirit_stage::EspiritSensitivity;
 use super::kspace_norm::normalized;
 use super::kspace_scale::{Domain, PatchDims, ScaleSpec};
-use super::mask_gen::generate;
 use super::motion_blur::MotionBlur;
 use super::resolution::ResolutionDegradation;
 use super::slice_profile::{Profile, SliceProfile};

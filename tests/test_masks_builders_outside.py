@@ -17,7 +17,7 @@ HERE = Path(__file__).parent
 SRC = HERE.parent / "crates" / "spectramr_io" / "src"
 ALLOWLIST = HERE / "masks_builders_outside.txt"
 #: ``builder`` plus ``file`` lines today; lower it when M2 deletes lines, never raise it.
-MAX_ENTRIES = 15
+MAX_ENTRIES = 12
 KINDS = {"builder", "file", "kept"}
 
 
@@ -67,7 +67,7 @@ def test_the_tree_matches_the_allowlist():
 
 def test_the_tree_is_scanned():
     found = scan(SRC)
-    assert "transforms/project/mask_gen.rs::lines" in found and len(found) >= 10
+    assert "transforms/project/meta_task.rs::mask" in found and len(found) >= 10
 
 
 # ---- planted violations: a synthetic tree, one defect each --------------------------------------

@@ -55,7 +55,6 @@ pub mod lesion;
 pub mod lesion_tissue;
 pub mod loader_mask;
 pub mod marker;
-pub mod mask_gen;
 pub mod meta_task;
 pub mod motion_blur;
 pub mod mrf_spiral;
