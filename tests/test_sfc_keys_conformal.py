@@ -36,8 +36,8 @@ def stage(**kw):
 def reference(map_fn, h, w, dtype, square=False, inside=True):
     """`|Phi'|` over the grid by forward-mode autodiff of `map_fn` (holomorphic: d/dx = Phi')."""
     r2 = 2**0.5 if inside else 1.0  # the square sits inside the unit disk: z = (x + iy) / sqrt 2
-    x = (torch.linspace(-1, 1, w, dtype=dtype) / r2).expand(h, w)
-    y = (torch.linspace(-1, 1, h, dtype=dtype) / r2)[:, None].expand(h, w)
+    x = (torch.linspace(-1, 1, w, dtype=dtype) / r2).expand(h, w).contiguous()
+    y = (torch.linspace(-1, 1, h, dtype=dtype) / r2)[:, None].expand(h, w).contiguous()
     _, d = torch.func.jvp(lambda t: map_fn(torch.complex(t, y)), (x,), (torch.ones_like(x),))
     return d.abs() ** (2 if square else 1)
 

@@ -261,12 +261,13 @@ fn options_build_and_every_bad_one_is_refused_by_name() {
             theta: 0.0
         }
     );
-    assert!(build(&[on.clone()]).unwrap().conformal.is_none());
+    let plain = build(std::slice::from_ref(&on)).unwrap();
+    assert!(plain.conformal.is_none());
     let cases: [(Vec<(&str, Meta)>, &str); 10] = [
         (vec![on.clone(), map("spiral"), alpha.clone()], "spiral"),
         (vec![on.clone(), map("radial")], "dc_alpha"),
         (
-            vec![on.clone(), map("radial"), ("dc_alpha", Meta::Float(0.0))],
+            vec![on.clone(), map("radial"), ("dc_alpha", Meta::Int(0))],
             "dc_alpha",
         ),
         (vec![on.clone(), alpha.clone()], "needs conformal_map"),
