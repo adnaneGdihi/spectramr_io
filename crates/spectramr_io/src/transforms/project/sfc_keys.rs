@@ -6,8 +6,9 @@
 //! - A tensor is an `Entry::Array`; an image is not (the owner reads `isinstance(x, Tensor)`).
 //!   The reference is the first of `image`, `input`, `target` that is a tensor; the batch size is
 //!   the leading dimension of the first of those or `kspace`, else 1.
-//! - `conformal_jacobian`: kept when present; else the `_conformal_jacobian_override` tensor;
-//!   else the owner's `ValueError` (no producer exists, nothing here fabricates one).
+//! - `conformal_jacobian`: kept when present; else the `_conformal_jacobian_override` tensor (as
+//!   is, unchecked); else `(B, 1, H, W)` from the declared `conformal_map` (`sfc_keys_conformal`);
+//!   else the owner's `ValueError` (nothing fabricates an identity).
 //! - `cortex_flatten_grid` `(B, 64, 64, 2)` and `design_matrix` `(B, n)` in the reference's dtype
 //!   (float32, float64, complex64 or complex128; the imaginary part 0); their override tensors win; with no reference nothing is written.
 //!   Grid values are `torch.linspace`'s (fused multiply-add), `(x, y)` per cell.
@@ -26,6 +27,7 @@ use super::super::super::kernels::math::axis::linspace_f32;
 use super::super::super::sample::array::Array;
 use super::super::super::sample::subject::{Entry, Meta, Subject};
 use super::super::stage::{Stage, StageCtx};
+use super::sfc_keys_conformal::Conformal;
 use super::sfc_keys_values::{
     GRID, design_of, full_f32, grid_of, linspace_f64, number, stable_id, text_of, truthy,
 };
@@ -49,6 +51,19 @@ fail-loud guard reports the gap instead.";
 pub struct TensorInfo {
     pub dtype: DType,
     pub lead: Option<usize>,
+    /// The last two dimensions of a tensor of three or more.
+    pub hw: Option<(usize, usize)>,
+}
+
+impl TensorInfo {
+    pub fn of(dtype: DType, shape: &[usize]) -> Self {
+        let n = shape.len();
+        Self {
+            dtype,
+            lead: shape.first().copied(),
+            hw: (n >= 3).then(|| (shape[n - 2], shape[n - 1])),
+        }
+    }
 }
 
 /// A value under a key: a tensor, a plain value, or an object this stage cannot read.
@@ -66,10 +81,10 @@ pub trait View {
 impl View for Subject<'_> {
     fn get(&self, key: &str) -> Option<Value<'_>> {
         Some(match Subject::get(self, key)? {
-            Entry::Array { data, bool } => Value::Tensor(TensorInfo {
-                dtype: if *bool { DType::Bool } else { data.dtype() },
-                lead: data.shape().first().copied(),
-            }),
+            Entry::Array { data, bool } => Value::Tensor(TensorInfo::of(
+                if *bool { DType::Bool } else { data.dtype() },
+                data.shape(),
+            )),
             Entry::Meta(m) => Value::Plain(m),
             Entry::Image(_) => Value::Opaque,
         })
@@ -94,6 +109,7 @@ pub struct SfcKeys {
     pub field_strength: bool,
     pub field_default: Option<f64>,
     pub n_timepoints: usize,
+    pub conformal: Option<Conformal>,
 }
 
 fn tensor(v: &dyn View, key: &str) -> Option<TensorInfo> {
@@ -180,10 +196,13 @@ impl SfcKeys {
         let mut out = Vec::new();
         let refd = reference(v);
         if self.jacobian && tensor(v, "conformal_jacobian").is_none() {
-            if tensor(v, JACOBIAN_OVERRIDE).is_none() {
+            if tensor(v, JACOBIAN_OVERRIDE).is_some() {
+                out.push(("conformal_jacobian", Out::Pass(JACOBIAN_OVERRIDE)));
+            } else if let Some(c) = &self.conformal {
+                out.push(("conformal_jacobian", Out::New(c.jacobian(refd)?, true)));
+            } else {
                 return Err(Error::Value(NO_JACOBIAN.into()));
             }
-            out.push(("conformal_jacobian", Out::Pass(JACOBIAN_OVERRIDE)));
         }
         if self.grid {
             if tensor(v, GRID_OVERRIDE).is_some() {

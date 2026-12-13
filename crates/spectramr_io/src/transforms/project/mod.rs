@@ -89,6 +89,7 @@ pub mod resample_ref;
 pub mod resolution;
 pub mod scout;
 pub mod sfc_keys;
+pub mod sfc_keys_conformal;
 mod sfc_keys_spec;
 pub mod sfc_keys_values;
 mod shell_spec;
@@ -147,6 +148,8 @@ mod tests_replay_cases_e;
 mod tests_replaying;
 #[cfg(test)]
 mod tests_rician_sites;
+#[cfg(test)]
+mod tests_sfc_conformal;
 #[cfg(test)]
 mod tests_sfc_keys;
 #[cfg(test)]

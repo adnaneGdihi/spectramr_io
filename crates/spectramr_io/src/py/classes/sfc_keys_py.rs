@@ -1,14 +1,15 @@
 //! `SfcKeysCore`: the `SFCConformalFMRIKeysWrapper` keys (`transforms::project::sfc_keys`) attached
-//! in place to a plain dict sample. The sample's tensors are read for dtype, leading dimension and
-//! device only, never their data, so a CUDA sample is served without a copy; the grid and design
-//! matrix are built on the host and moved to the reference's device, the owner's placement. An
-//! unknown option raises by name. It pickles by its options.
+//! in place to a plain dict sample. The sample's tensors are read for dtype, shape and device only,
+//! never their data, so a CUDA sample is served without a copy; the grid, the design matrix and the
+//! `conformal_map` Jacobian are built on the host and moved to the reference's device, the owner's
+//! placement. An unknown option raises by name. It pickles by its options.
 //! Peak memory: the grid, `B * 64 * 64 * 2` elements.
 
 use super::super::super::core::dtype::DType;
 use super::super::super::sample::args::Args;
 use super::super::super::sample::subject::Meta;
 use super::super::super::transforms::project::sfc_keys::{Out, SfcKeys, TensorInfo, Value, View};
+use super::super::super::transforms::project::sfc_keys_conformal::ConformalMap;
 use super::super::super::transforms::stage::StageSpec;
 use super::super::plane::err;
 use super::meta_py::{As, meta_in, meta_out};
@@ -60,10 +61,7 @@ fn slot(v: &Bound<'_, PyAny>) -> PyResult<Slot> {
         let dtype = DType::from_torch_name(&name)
             .ok_or_else(|| PyTypeError::new_err(format!("the plane holds no {name}")))?;
         let shape: Vec<usize> = v.getattr("shape")?.extract()?;
-        return Ok(Slot::Tensor(TensorInfo {
-            dtype,
-            lead: shape.first().copied(),
-        }));
+        return Ok(Slot::Tensor(TensorInfo::of(dtype, &shape)));
     }
     Ok(meta_in(v, false)
         .ok()
@@ -123,6 +121,20 @@ impl SfcKeysCore {
             meta_out(py, &default, As::Python)?,
         )?;
         d.set_item("glm_design_n_timepoints", s.n_timepoints)?;
+        let c = s.conformal.as_ref();
+        let (name, radius, mobius) = match c.map(|c| &c.map) {
+            None => (None, None, None),
+            Some(ConformalMap::Radial { radius }) => (Some("radial"), Some(*radius), None),
+            Some(ConformalMap::Mobius { re, im, theta }) => {
+                (Some("mobius"), None, Some((*re, *im, *theta)))
+            }
+        };
+        d.set_item("conformal_map", name)?;
+        d.set_item("dc_alpha", c.map(|c| c.dc_alpha))?;
+        d.set_item("conformal_radius", radius)?;
+        d.set_item("conformal_mobius_alpha_re", mobius.map(|m| m.0))?;
+        d.set_item("conformal_mobius_alpha_im", mobius.map(|m| m.1))?;
+        d.set_item("conformal_mobius_theta", mobius.map(|m| m.2))?;
         Ok(d)
     }
 

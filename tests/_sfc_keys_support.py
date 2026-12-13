@@ -17,6 +17,15 @@ FLAGS = (
     "field_strength",
 )
 
+CONFORMAL = (
+    "conformal_map",
+    "dc_alpha",
+    "conformal_radius",
+    "conformal_mobius_alpha_re",
+    "conformal_mobius_alpha_im",
+    "conformal_mobius_theta",
+)
+
 
 class _One(torch.utils.data.Dataset):
     def __init__(self, sample):

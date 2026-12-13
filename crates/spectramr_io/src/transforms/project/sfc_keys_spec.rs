@@ -1,5 +1,5 @@
 //! `SfcKeys` from its options: the six `data.expose.*` flags (each optional, off when absent), the
-//! `field_strength` default and the GLM regressor's length. An unknown option is refused by name.
+//! `field_strength` default, the GLM regressor's length and the `conformal_map` options. An unknown option is refused by name.
 //! Peak memory: the options.
 
 use super::super::super::core::refusal::{Class, Refusal};
@@ -7,6 +7,7 @@ use super::super::super::sample::args::{Args, Opt, Spec, Ty};
 use super::super::super::sample::subject::Meta;
 use super::super::stage::StageSpec;
 use super::sfc_keys::SfcKeys;
+use super::sfc_keys_conformal::Conformal;
 
 /// The default length of the GLM stimulus regressor (the wrapper's `glm_design_n_timepoints`).
 pub const DESIGN_LENGTH: i64 = 32;
@@ -31,6 +32,12 @@ impl StageSpec for SfcKeys {
             Opt::optional("field_strength", Ty::Bool),
             Opt::optional("field_strength_default", Ty::Maybe(&Ty::Number)),
             Opt::optional("glm_design_n_timepoints", Ty::Int),
+            Opt::optional("conformal_map", Ty::Maybe(&Ty::Text)),
+            Opt::optional("dc_alpha", Ty::Maybe(&Ty::Number)),
+            Opt::optional("conformal_radius", Ty::Maybe(&Ty::Number)),
+            Opt::optional("conformal_mobius_alpha_re", Ty::Maybe(&Ty::Number)),
+            Opt::optional("conformal_mobius_alpha_im", Ty::Maybe(&Ty::Number)),
+            Opt::optional("conformal_mobius_theta", Ty::Maybe(&Ty::Number)),
         ],
     };
 
@@ -52,8 +59,10 @@ impl StageSpec for SfcKeys {
                 format!("SfcConformalFmriKeys glm_design_n_timepoints must be >= 0, got {n}"),
             )
         })?;
+        let jacobian = flag(a, "conformal_jacobian")?;
+        let conformal = Conformal::build(a, jacobian)?;
         Ok(SfcKeys {
-            jacobian: flag(a, "conformal_jacobian")?,
+            jacobian,
             grid: flag(a, "cortex_flatten_grid")?,
             design: flag(a, "glm_design_matrix")?,
             scanner: flag(a, "scanner_id")?,
@@ -61,6 +70,7 @@ impl StageSpec for SfcKeys {
             field_strength: flag(a, "field_strength")?,
             field_default,
             n_timepoints,
+            conformal,
         })
     }
 }

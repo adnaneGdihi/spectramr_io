@@ -21,6 +21,7 @@ fn all() -> SfcKeys {
         field_strength: true,
         field_default: Some(3.0),
         n_timepoints: 32,
+        conformal: None,
     }
 }
 

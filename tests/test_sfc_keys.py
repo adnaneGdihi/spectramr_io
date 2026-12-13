@@ -10,6 +10,7 @@ import pickle
 import pytest
 import torch
 from _sfc_keys_support import (
+    CONFORMAL,
     FLAGS,
     clone,
     native_stage,
@@ -107,6 +108,7 @@ def test_the_options_are_stamped_and_pickle():
         **{k: k in {"site_id", "field_strength"} for k in FLAGS},
         "field_strength_default": 1.5,
         "glm_design_n_timepoints": 8,
+        **dict.fromkeys(CONFORMAL, None),
     }
     assert core.options() == want
     assert pickle.loads(pickle.dumps(core)).options() == want
