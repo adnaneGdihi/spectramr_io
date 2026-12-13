@@ -42,13 +42,19 @@ pub fn real_row(row: &mut [C32], f: &[f32]) {
         .for_each(|(z, &r)| *z = mul_real(*z, r));
 }
 
-/// `out[i] = x[i] (f[i], 0)`.
+/// `out[i] = x[i] (f[i], 0)`, fused with the finiteness test of its operands: `true` when every part of `x`
+/// and every `f` is finite, so `out` holds the scalar loop's bits. On `false` `out` is unspecified
+/// and the caller redoes the row with its scalar loop.
 #[multiversion(targets("x86_64+avx512f+avx512vl", "x86_64+avx2+fma"))]
-pub fn real_row_from(x: &[C32], out: &mut [C32], f: &[f32]) {
-    out.iter_mut()
-        .zip(x)
-        .zip(f)
-        .for_each(|((o, &z), &r)| *o = mul_real(z, r));
+pub fn real_row_from_finite(x: &[C32], out: &mut [C32], f: &[f32]) -> bool {
+    let mut bad = 0u32;
+    for ((o, &z), &r) in out.iter_mut().zip(x).zip(f) {
+        bad |= (z.re.to_bits() & EXP == EXP) as u32
+            | (z.im.to_bits() & EXP == EXP) as u32
+            | (r.to_bits() & EXP == EXP) as u32;
+        *o = mul_real(z, r);
+    }
+    bad == 0
 }
 
 /// `row[i] = row[i] (r, 0)`.

@@ -1,7 +1,7 @@
 //! `Affine`'s `default_pad_value="mean"` / `"otsu"`: `affine.py::get_borders_mean` on one channel.
 //!
 //! The six faces are read from SimpleITK's `(Z, Y, X)` array view in the owner's order and
-//! concatenated. `mean` is numpy's `flat.mean()`: the pairwise sum (`kernels::conv::pairwise_sum`)
+//! concatenated. `numpy_mean` is numpy's `flat.mean()`: `kernels::conv::pairwise_sum`
 //! in float32 for float32 data, in float64 otherwise (integer sums are exact there), divided by
 //! the count. `otsu` keeps the values below `OtsuThresholdImageFilter`'s threshold and takes their
 //! mean when any is non-zero, else the mean of all: ITK's 128-bin histogram over
@@ -46,7 +46,8 @@ pub fn borders<T: Copy>(ch: &[T], size: [usize; 3]) -> Vec<T> {
     out
 }
 
-fn mean(v: &[f64], src: Source) -> f64 {
+/// NumPy's `mean` in the source dtype, not `reduce::mean`'s float64 accumulation.
+fn numpy_mean(v: &[f64], src: Source) -> f64 {
     if src == Source::F32 {
         let f: Vec<f32> = v.iter().map(|&x| x as f32).collect();
         return f64::from(pairwise_sum(&f) / f.len() as f32);
@@ -62,14 +63,14 @@ pub fn borders_mean(flat: &[f64], src: Source, otsu: bool) -> Result<f64> {
         ));
     }
     if !otsu {
-        return Ok(mean(flat, src));
+        return Ok(numpy_mean(flat, src));
     }
     let t = otsu_threshold(flat, src)?;
     let below: Vec<f64> = flat.iter().copied().filter(|&v| v < t).collect();
     Ok(if below.iter().any(|&v| v != 0.0) {
-        mean(&below, src)
+        numpy_mean(&below, src)
     } else {
-        mean(flat, src)
+        numpy_mean(flat, src)
     })
 }
 
