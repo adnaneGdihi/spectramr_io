@@ -314,6 +314,11 @@ pub fn average_device(
     ];
     l.run("nx_mean", grid(s * c * h * w)?, 256, &mut a)?;
     let flat: Vec<f64> = download(ws.addr(y.shifts), n * 2, stream)?;
-    let shifts = flat.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])).collect();
+    let shifts = flat
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|p| (p[0], p[1]))
+        .collect();
     Ok((shifts, (win.start, win.end)))
 }
