@@ -18,7 +18,7 @@ import json
 import statistics
 
 import torch
-from spectramr_io import _native, gpu
+from spectramr_io import gpu, masks
 
 SIZES = (256, 1024, 4096, 16384, 65536)
 BATCHES = (1, 4, 16, 64)
@@ -48,7 +48,7 @@ def cell(n: int, batch: int, reps: int, check: bool) -> dict:
     out = torch.empty((batch, n), dtype=torch.int32, device="cuda")
 
     def fd() -> None:
-        _native.gpu_draw_perm(
+        masks.gpu_draw_perm(
             dev, stream, seeds.data_ptr(), indices.data_ptr(), out.data_ptr(), n, batch
         )
 
@@ -87,7 +87,8 @@ def main() -> None:
     gpu.init()
     name = torch.cuda.get_device_name()
     rows = []
-    print(f"# {name}  sm_{'%d%d' % torch.cuda.get_device_capability()}")
+    major, minor = torch.cuda.get_device_capability()
+    print(f"# {name}  sm_{major}{minor}")
     print(
         f"{'N':>7} {'batch':>5} {'FY ms':>9} {'sort ms':>9} {'FY us/perm':>11} {'sort us/perm':>13}"
     )

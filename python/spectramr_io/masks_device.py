@@ -1,7 +1,7 @@
 """Masks on the device: the families, the cascade, the timestep masks and the acquired-line budget
 on CUDA tensors, bitwise the host's per (seed, index) with no device-to-host copy.
 
-The tensors' device picks this module (``masks_t`` and ``masks_budget`` route a CUDA argument
+The tensors' device picks this module (``masks`` routes a CUDA argument
 here). Draws are made on the device from ``(seed, index)``; the host's draw-independent tables (a
 density, the schedule's per-timestep fraction, a learned pattern) are built once by the host
 owner and uploaded once per ``(family, schedule, shape, device)``. A datum the host raises on (a
@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 import torch
 
-from spectramr_io import _native, gpu, gpu_status
+from spectramr_io import _native, dispatch, gpu, gpu_status
 
 __all__ = [
     "acquired_budget",
@@ -64,7 +64,7 @@ def message(name: str, code: int, who: str, aux: tuple[float, float], items: tup
 def _ctx(x: torch.Tensor) -> tuple[tuple[int, int], torch.device]:
     gpu.init()
     dev = x.device
-    return (dev.index, torch.cuda.current_stream(dev).cuda_stream), dev
+    return dispatch.frame(dev), dev
 
 
 def _dev_ints(x: Any, dev: torch.device, name: str) -> torch.Tensor:
@@ -83,7 +83,7 @@ def _dev_ints(x: Any, dev: torch.device, name: str) -> torch.Tensor:
 
 @lru_cache(maxsize=64)
 def _plan(family: str, params: str, sched: str, h: int, w: int, dev: torch.device) -> dict:
-    kind, rows, scalars, fraction, center, table, pattern = _native.masks_device_plan(
+    kind, rows, scalars, fraction, center, table, pattern = _native._masks.masks_device_plan(
         family, json.loads(params), json.loads(sched), h, w
     )
     up = lambda a: torch.from_numpy(np.ascontiguousarray(a)).to(dev)
@@ -113,8 +113,8 @@ def _run_family(
     if idx.numel() != n:
         raise ValueError(f"{n} timesteps but {idx.numel()} draw indices")
     (d, s), _ = _ctx(steps)
-    scratch = torch.zeros(_native.gpu_masks_scratch("family", h, w, n), dtype=torch.uint8, device=dev)
-    _native.gpu_masks_family(
+    scratch = torch.zeros(_native._masks.gpu_masks_scratch("family", h, w, n), dtype=torch.uint8, device=dev)
+    _native._masks.gpu_masks_family(
         (d, s), (p["kind"], p["rows"], h, w), (n, p["nsteps"], seed), p["scalars"],
         (steps, idx, p["tab"]), (p["table"], p["pattern"]), (out, status, aux, scratch), record,
     )  # fmt: skip
@@ -164,7 +164,7 @@ def cascade(
     if nested_tolerance is not None:
         (d, s), _ = _ctx(steps)
         counts = torch.zeros(2 * n, dtype=torch.int32, device=dev)
-        _native.gpu_masks_nest((d, s), (n, h * w), float(nested_tolerance), (out, counts, status, aux), record)  # fmt: skip
+        _native._masks.gpu_masks_nest((d, s), (n, h * w), float(nested_tolerance), (out, counts, status, aux), record)  # fmt: skip
     gpu_status.landed(dev)
     return out.view(n, 1, h, w).to(dtype)
 
@@ -174,7 +174,7 @@ def _u8(x: torch.Tensor) -> torch.Tensor:
 
 
 def _scratch(op: str, h: int, w: int, b: int, dev: torch.device) -> torch.Tensor:
-    return torch.zeros(_native.gpu_masks_scratch(op, h, w, b), dtype=torch.uint8, device=dev)
+    return torch.zeros(_native._masks.gpu_masks_scratch(op, h, w, b), dtype=torch.uint8, device=dev)
 
 
 def rank_lines(cascade_lines: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -184,7 +184,7 @@ def rank_lines(cascade_lines: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor,
     order = torch.empty(n, dtype=torch.int64, device=dev)
     kept = torch.empty(t, dtype=torch.int64, device=dev)
     core = torch.empty(n, dtype=torch.uint8, device=dev)
-    _native.gpu_masks_budget_rank((d, s), (t, n, 1, False), (_u8(cascade_lines), None), (order, kept, core, _scratch("rank", n, 1, 1, dev)))  # fmt: skip
+    _native._masks.gpu_masks_budget_rank((d, s), (t, n, 1, False), (_u8(cascade_lines), None), (order, kept, core, _scratch("rank", n, 1, 1, dev)))  # fmt: skip
     return order, kept, core.bool()
 
 
@@ -196,7 +196,7 @@ def rank_bins(cascade_planes: torch.Tensor, core: torch.Tensor | None = None) ->
     kept = torch.empty(t, dtype=torch.int64, device=dev)
     core_out = torch.empty(h * w, dtype=torch.uint8, device=dev)
     c = None if core is None else _u8(core.reshape(-1))
-    _native.gpu_masks_budget_rank((d, s), (t, h, w, True), (_u8(cascade_planes), c), (order, kept, core_out, _scratch("rank", h, w, 1, dev)))  # fmt: skip
+    _native._masks.gpu_masks_budget_rank((d, s), (t, h, w, True), (_u8(cascade_planes), c), (order, kept, core_out, _scratch("rank", h, w, 1, dev)))  # fmt: skip
     return order, kept, core_out.bool()
 
 
@@ -207,7 +207,7 @@ def acquired_budget(kept: torch.Tensor, n_acquired: torch.Tensor, n: int, *, str
     (d, s), dev = _ctx(kept)
     b, t = n_acquired.numel(), kept.numel()
     table = torch.empty((b, t), dtype=torch.int64, device=dev)
-    _native.gpu_masks_budget_counts((d, s), (n, t, b), bool(strict), (kept.to(torch.int64).contiguous(), n_acquired.to(torch.int64).contiguous(), table))  # fmt: skip
+    _native._masks.gpu_masks_budget_counts((d, s), (n, t, b), bool(strict), (kept.to(torch.int64).contiguous(), n_acquired.to(torch.int64).contiguous(), table))  # fmt: skip
     return table
 
 
@@ -222,7 +222,7 @@ def budget_lines(ranking: tuple, timesteps: torch.Tensor, acquired: torch.Tensor
     aux = torch.zeros(2 * b, dtype=torch.float64, device=dev)
     table = torch.empty((b, t), dtype=torch.int64, device=dev)
     nacq = torch.empty(b, dtype=torch.int64, device=dev)
-    _native.gpu_masks_budget_take(
+    _native._masks.gpu_masks_budget_take(
         (d, s), (n, t, b), bool(strict),
         (order.to(torch.int64).contiguous(), kept.to(torch.int64).contiguous(), timesteps.to(torch.int64).contiguous(), _u8(acquired)),
         (table, nacq, out, status, aux, _scratch("take", n, 1, b, dev)), _reserve("masks:budget", dev),
@@ -236,7 +236,7 @@ def dynamic_lines(draws: torch.Tensor, acquired: torch.Tensor, core: torch.Tenso
     (d, s), dev = _ctx(draws)
     b, n = draws.shape
     out = torch.empty((b, n), dtype=torch.uint8, device=dev)
-    _native.gpu_masks_budget_dynamic(
+    _native._masks.gpu_masks_budget_dynamic(
         (d, s), (n, b),
         (_u8(draws), _u8(acquired), _u8(core), shuffle.to(torch.int64).contiguous(), budget.to(torch.int64).contiguous()),
         (out, _scratch("dynamic", n, 1, b, dev)),

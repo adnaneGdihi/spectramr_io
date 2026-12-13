@@ -22,7 +22,7 @@ from typing import Any
 
 import numpy as np
 
-from spectramr_io import _native
+from spectramr_io import _native, dispatch
 
 __all__ = ["canonical_tensor"]
 
@@ -57,28 +57,11 @@ def canonical_tensor(x: Any, affine: Any) -> tuple[Any, np.ndarray, str]:
         raise TypeError(f"x must be a torch.Tensor or numpy.ndarray, got {type(x).__name__}")
     if x.requires_grad and torch.is_grad_enabled():
         raise ValueError("reorient is data movement without autograd; detach x or use no_grad")
-    kind = x.device.type
-    if kind not in ("cpu", "cuda"):
-        raise NotImplementedError(f"reorient has no {kind} path; it runs on cpu and cuda")
     lead, shape = _split(tuple(x.shape))
     perm, flips, new_affine = _native.reorient_plan(affine, shape)
-    x = x.detach().contiguous()
-    out = torch.empty((*lead, *(shape[p] for p in perm)), dtype=x.dtype, device=x.device)
-    if kind == "cpu":
-
-        def as_bytes(t: Any) -> np.ndarray:
-            return t.reshape(-1).view(torch.uint8).numpy()
-
-        _native.reorient_cpu(
-            as_bytes(x), as_bytes(out), x.element_size(), prod(lead), shape, perm, flips
-        )  # fmt: skip
-        return out, new_affine, "cpu"
-    from spectramr_io import gpu
-
-    gpu.init()
-    stream = torch.cuda.current_stream(x.device).cuda_stream
-    _native.gpu_reorient(
-        x.device.index, stream, x.data_ptr(), out.data_ptr(), x.element_size(), prod(lead),
-        shape, perm, flips,
+    prov: dict = {}
+    out = dispatch.op(
+        "reorient", x.detach().contiguous(), lead=lead, shape=shape, perm=perm, flips=flips,
+        provenance=prov,
     )  # fmt: skip
-    return out, new_affine, "cuda"
+    return out, new_affine, prov["backends"]["reorient"]

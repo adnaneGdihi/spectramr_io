@@ -11,7 +11,7 @@ use super::crop_pad::gather;
 use super::{Buffers, Dev, SizeCtx, aligned};
 use crate::backend::cuda::runtime::common::u;
 use crate::backend::cuda::runtime::rt::{Arg, Launch};
-use crate::backend::cuda::transforms::{bs_prefilter, lanec, rs_pass};
+use crate::backend::cuda::transforms::{lanec, rs_sample};
 use crate::core::error::{Error, Result};
 use crate::kernels::conv::recursive::PASSES;
 use crate::transforms::device::resample::{RS_PARAMS, pixel_tag};
@@ -100,24 +100,22 @@ pub(super) fn run(dev: &Dev, p: &Plan, call: &Call, bufs: &Buffers) -> Result<()
             )?;
             (x, kernel) = (bufs3.0, "rs_sample");
         }
-        let bs = kernel.replace("rs_sample", "rs_bspline");
-        if mode == 2 {
-            let d = image5(call.name, key, t)?;
-            let lift = kernel.replace("rs_sample", "bs_lift");
-            bs_prefilter((&c0, &lift), x, coef, [b, c, d[2], d[3], d[4]])?;
-            (x, kernel) = (coef, bs.as_str());
-        }
+        let d = image5(call.name, key, t)?;
         let fix = fix_up(p);
-        let io = (
-            x,
-            if fix.is_some() {
-                copy
-            } else {
-                bufs.outputs[2 * j]
-            },
-        );
+        let out = if fix.is_some() {
+            copy
+        } else {
+            bufs.outputs[2 * j]
+        };
         let g = (tab + rows as u64, ln);
-        rs_pass((&c0, kernel), io, g, [b, c, plane, ox * oy * oz], mode == 1)?;
+        rs_sample(
+            (&c0, kernel),
+            mode,
+            (x, out, coef),
+            g,
+            d,
+            [plane, ox * oy * oz],
+        )?;
         if let Some([maps, fill, sx, sy, sz]) = fix {
             let (m, f) = (tab + maps as u64, tab + fill as u64);
             let d = [b, c, ox, oy, oz, c];

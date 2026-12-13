@@ -2,13 +2,13 @@
 //! lines each sample keeps and the dynamic lines, on CUDA tensors. Self-contained, as
 //! `masks_device.rs`: nothing synchronises, and what the host raises on lands in `status`.
 
-use super::cuda_arg::{at_least, buf, record_of};
 use crate::backend::cuda::masks::budget;
 use crate::backend::cuda::{runtime::rt::Launch, status};
+use crate::py::cuda_arg::{at_least, buf, record_of};
 use pyo3::prelude::*;
 
 fn err(e: crate::core::error::Error) -> PyErr {
-    super::plane::err(e)
+    crate::py::plane::err(e)
 }
 
 fn ptr(t: &Bound<'_, PyAny>, what: &str, device: i32, ty: &str, need: usize) -> PyResult<u64> {

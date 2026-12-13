@@ -1,0 +1,8 @@
+# Modules outside dispatch.py, gpu.py and gpu_stage.py that still pick a device or fetch a stream.
+# Shrink only: a module whose switch is gone must be deleted from this list (the scan fails on it).
+# Format: <module>.py: <reason>
+masks.py: masks.backend() reads the device type: it serves cpu and, for timestep masks and the budget, cuda, and raises by name for the ops without a device path yet (SLE and Poisson until M8)
+transfer.py: the host-to-device transfer engine is a stream owner by design (pinned copies, side streams)
+device_items.py: per-item device staging fences the side stream against the training stream
+gpu_status.py: records the status event on the caller's stream; not an op launch
+numa.py: reads the device type to pick the NUMA node of a CUDA ordinal; not an op dispatch

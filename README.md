@@ -31,7 +31,7 @@ gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two la
 - **Parity-only bindings** (cargo feature `parity`, off by default): bindings that only the tests
   call, absent from the production wheel (`make -C native build`, `pip install ./native`). These are
   every binding of `py/coils.rs`, `coils_maps.rs`, `kernels_resample.rs`, `linalg_inv.rs`,
-  `masks.rs`, `masks_rep.rs`, `masks_traj.rs` and `refusal.rs`, plus each registration marked
+  every file of `py/masks/` except `poisson.rs`, `nufft.rs` and `request.rs` (those three are always built), `refusal.rs`, plus each registration marked
   `#[cfg(feature = "parity")]` in the other `py/` files. Several functions this README documents
   below are among them (the masks, coil, resample, select, norm, `fftc_*` and `stream_fill_*`
   bindings), so they are test API, not production API. The list is read from the source by
@@ -59,16 +59,15 @@ gitignored `profile/results/`) · `tests/` · `Makefile`. The library has two la
 
 ## Timestep masks (cold diffusion)
 
-`spectramr_io.masks_t` (`timestep_masks`, `cascade`, `schedule_factors`; parity build) is the mask
+`spectramr_io.masks` (`timestep_masks`, `cascade`, `schedule_factors`; parity build) is the mask
 generation of `KSpaceMaskGenerator.generate_batch_masks` and `_generate_batch_masks_dynamic`: a
 family from `masks/family.rs` resolved along the ladder of `masks/schedule.rs` (the five
 `acceleration_schedule`s, `acceleration_range`, the shrinking ACS of `min_center_fraction`) and batched
 over `(timestep, draw index)` by `masks/timestep.rs`. A draw is a function of `(seed, index)` only, so
 one index at rising timesteps nests, `cascade(..., nested_tolerance=)` is the owner's `enforce_nested`
 (a running intersection, equal to `first_drop > t`), and `indices` are the dynamic path's per-sample
-seeds. The result is a tensor on the requested device (`cpu` or `cuda`; `backend(device)` names which
-served it, anything else raises). The geometry runs on the host in both cases and a CUDA result is one
-`uint8` copy from pinned memory; the masks match the owners bitwise given their draws and in
+seeds. The result is a CPU tensor; `backend(device, op="timestep")` names the backend, a CUDA
+device raises by name until M6 and any other device raises. The masks match the owners bitwise given their draws and in
 distribution for the native ones. `q_sample`'s `x * mask` stays torch.
 
 ## Poisson-disc rep masks (wired behind a setting, default Python)
@@ -825,6 +824,13 @@ owners, `native/tests/goldens/gen_masks_golden*.py`). Without draws the native o
 **in distribution only**: tests check the exact budget and ACS on every draw and a two-sample
 chi-square of line frequencies against 2000 owner seeds. Python's `round` (half-even), `int`
 (truncation) and slice clipping are reproduced (`rules.rs`); tied sort keys break by index.
+
+`spectramr_io.masks` is the one module for every mask: it serves the native `_masks` namespace (the
+`*_into` array API below, the Poisson and NUFFT-trajectory bindings that every build carries) and the
+tensor API (`timestep_masks`, `cascade`, the acquired-line budget). `masks.backend(*devices, op=)` is
+the one device check; the CUDA raises are `timestep` and `budget` (M6), `trajectory` (M7), `sle` and
+`poisson` (M8). A trajectory request is one `masks::spec::Spec`; `masks::names` is the one registry
+of family, line and trajectory names keyed by `(namespace, name)`.
 
 Bindings: `mask_into` / `mask_batch_into` (registry families), `line_mask_into` (MaskGenerator and
 loader lines), `trajectory_bins` / `trajectory_mask_into`, `sle_traces` / `sle_budget_mask_into`,

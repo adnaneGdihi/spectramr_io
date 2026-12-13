@@ -8,9 +8,10 @@
   decompressed first when ``log_scaled``, confined to the centred ``acs_size`` block for the power
   iteration only, estimated (``kernel_size`` default 6, ``eigen_threshold`` 0.95, the power
   iteration's ``num_iter=10``, ``seed=0``), then normalised to unit coil RSS. The device picks the
-  backend as in :mod:`spectramr_io.csm`; on CUDA (complex64) the power iteration and rss run as
-  device kernels with no host copy, and ESPIRiT raises (its device stage is on the unmerged GPU-lane
-  branch ``perf/l9e-gpu-coils``). ESPIRiT is complex64 on the host too.
+  backend through ``dispatch.op`` (``coils:calibrated_maps``; ``coils:espirit`` for ESPIRiT); on
+  CUDA (complex64) all three run as device kernels with no host copy; ESPIRiT runs the stage's
+  kernels and reports its data checks through ``gpu.check()``. ESPIRiT is complex64 on the host
+  too.
 * ``file``: the maps read from ``maps_path`` (``.pt``/``.pth``, ``.npy``, ``.nii``/``.nii.gz``) by the
   core's readers and made complex as ``load_csm_from_file`` does (a trailing axis of 2 is
   ``(re, im)``, otherwise real), resized onto ``out_size`` when it differs (bilinear,
@@ -35,8 +36,8 @@ from typing import Any
 
 import numpy as np
 
-from spectramr_io import _native
-from spectramr_io.csm import _DTYPES, _cuda_frame, _device_start, _host_start
+from spectramr_io import _native, dispatch
+from spectramr_io.csm import _DTYPES, _host_start
 from spectramr_io.csm_file import read_maps
 
 __all__ = ["METHODS", "CalibratedMaps", "calibrated_maps", "estimate_smaps_calibrated"]
@@ -148,30 +149,11 @@ def _computed(kspace: Any, req: _Request) -> tuple[Any, str]:
         )
     if isinstance(kspace, np.ndarray):
         return _host(kspace, req), "cpu"
-    torch = _torch_input(kspace)
-    if kspace.device.type == "cpu":
-        return torch.from_numpy(_host(kspace.contiguous().numpy(), req)), "cpu"
-    if kspace.device.type != "cuda":
-        raise NotImplementedError(
-            f"calibrated maps have no {kspace.device.type} path; they run on cpu and cuda"
-        )
-    if kspace.dtype != torch.complex64:
-        raise NotImplementedError(
-            f"the CUDA calibrated maps take complex64 k-space, got {kspace.dtype}"
-        )
-    k = kspace.contiguous()
-
-    def sizer(shape, device, stream):
-        return _native.gpu_csm_calibrated_workspace(shape, req.method, device, stream)
-
-    shape, device, stream, (work, need), out = _cuda_frame(k, sizer)
-    start = _device_start(_SEED, shape, k) if req.method == "power_iter" else None
-    _native.gpu_csm_calibrated(
-        device, stream, k.data_ptr(), 0 if start is None else start.data_ptr(), out.data_ptr(),
-        shape, work, need, req.method, req.log_scaled, (req.acs, req.acs), req.kernel_size,
-        req.eps,
-    )  # fmt: skip
-    return out, "cuda"
+    _torch_input(kspace)
+    name = "coils:espirit" if req.method == "espirit" else "coils:calibrated_maps"
+    prov: dict[str, Any] = {}
+    maps = dispatch.op(name, kspace, req=req, provenance=prov)
+    return maps, prov["backends"][name]
 
 
 def _host(k: np.ndarray, req: _Request) -> np.ndarray:

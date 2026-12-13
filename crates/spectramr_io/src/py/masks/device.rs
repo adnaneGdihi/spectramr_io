@@ -5,11 +5,11 @@
 //! raises on lands in the call's `status` and folds into `record` (`gpu_status.reserve`).
 
 #[cfg(feature = "cuda")]
-use super::cuda_arg::{at_least, buf, record_of};
-#[cfg(feature = "cuda")]
 use crate::backend::cuda::masks::{budget, family, timestep}; // budget: scratch sizes
 #[cfg(feature = "cuda")]
 use crate::backend::cuda::{runtime::rt::Launch, status};
+#[cfg(feature = "cuda")]
+use crate::py::cuda_arg::{at_least, buf, record_of};
 #[cfg(feature = "cuda")]
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -38,8 +38,8 @@ fn masks_device_plan<'py>(
     w: usize,
 ) -> PyResult<Plan<'py>> {
     use numpy::IntoPyArray;
-    let s = super::masks_t::scheduled(family_name, &params, &sched)?;
-    let d = s.device_family(h, w).map_err(super::plane::err)?;
+    let s = super::timestep::scheduled(family_name, &params, &sched)?;
+    let d = s.device_family(h, w).map_err(crate::py::plane::err)?;
     let pattern = d
         .pattern
         .as_ref()
@@ -57,7 +57,7 @@ fn masks_device_plan<'py>(
 
 #[cfg(feature = "cuda")]
 fn err(e: crate::core::error::Error) -> PyErr {
-    super::plane::err(e)
+    crate::py::plane::err(e)
 }
 
 /// The tensor `t` as `(pointer)`, `need` bytes of dtype `ty` on `device`.
@@ -218,7 +218,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_function(wrap_pyfunction!(gpu_masks_scratch, m)?)?;
         m.add_function(wrap_pyfunction!(gpu_masks_family, m)?)?;
         m.add_function(wrap_pyfunction!(gpu_masks_nest, m)?)?;
-        super::masks_device_budget::register(m)?;
+        super::device_budget::register(m)?;
     }
     Ok(())
 }

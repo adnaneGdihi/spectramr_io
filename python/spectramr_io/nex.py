@@ -27,7 +27,7 @@ from typing import Any
 
 import numpy as np
 
-from spectramr_io import _native
+from spectramr_io import _native, op_entries
 
 __all__ = [
     "AVERAGE_MODE",
@@ -73,49 +73,19 @@ def average_reps(
     if not reps:
         raise ValueError("[M4Raw] _average_reps received no repetitions to average.")
     if all(isinstance(r, np.ndarray) for r in reps):
-        info = _native.nex_average_cpu([np.ascontiguousarray(r) for r in reps], registration, threads=threads)
+        info = op_entries.nex_numpy(reps, registration, threads)
         return _wrap(info, info.pop("kspace"), registration)
     import torch
 
     if not all(isinstance(r, torch.Tensor) for r in reps):
         raise TypeError("repetitions must all be numpy arrays or all be torch tensors")
-    kind = {r.device for r in reps}
-    if len(kind) != 1:
-        raise ValueError(f"repetitions must share one device, got {sorted(map(str, kind))}")
-    device = reps[0].device
-    if device.type == "cpu":
-        info = _native.nex_average_cpu(
-            [r.detach().contiguous().numpy() for r in reps], registration, threads=threads
-        )
-        return _wrap(info, torch.from_numpy(info.pop("kspace")), registration)
-    if device.type != "cuda":
-        raise NotImplementedError(f"NEX averaging has no {device.type} path; it runs on cpu and cuda")
-    return _cuda(reps, registration)
+    from spectramr_io import dispatch
 
-
-def _cuda(reps: list[Any], registration: str) -> NexAverage:
-    import torch
-
-    from spectramr_io import gpu
-
-    if any(r.dtype != torch.complex64 for r in reps):
-        raise NotImplementedError(
-            "the CUDA NEX average takes complex64 k-space (cuFFT here is C2C); "
-            "it does not copy to the host or narrow the dtype behind the caller's back"
-        )
-    gpu.init()
-    reps = [r.detach().contiguous() for r in reps]
-    shape = tuple(reps[0].shape)
-    device, stream = reps[0].device.index, torch.cuda.current_stream(reps[0].device).cuda_stream
-    need = _native.gpu_nex_workspace(len(reps), shape, device, stream)
-    work = torch.empty(need + 256, dtype=torch.uint8, device=reps[0].device)
-    off = -work.data_ptr() % 256
-    out = torch.empty(shape, dtype=torch.complex64, device=reps[0].device)
-    info = _native.gpu_nex_average(
-        device, stream, [r.data_ptr() for r in reps], out.data_ptr(), shape,
-        work.data_ptr() + off, need, registration,
+    info, kspace = dispatch.op(
+        "nex_average", *(r.detach().contiguous() for r in reps),
+        registration=registration, threads=threads,
     )  # fmt: skip
-    return _wrap(info, out, registration)
+    return _wrap(info, kspace, registration)
 
 
 def read_kspace(path: str | Path) -> np.ndarray:
