@@ -87,26 +87,37 @@ fn gpu_stage_ops() -> Vec<&'static str> {
 }
 
 /// The host's text for status `code` of item `file_id`, from the item's aux slots and options
-/// (the dict the launch took for that item).
+/// (the dict the launch took for that item) and the call's image key `image`. A negative code's
+/// text is the host's warning; a positive code's, the error it raises.
 #[pyfunction]
-#[pyo3(signature = (name, code, file_id, aux=(0.0, 0.0), item=None))]
+#[pyo3(signature = (name, code, file_id, aux=(0.0, 0.0), item=None, image="input"))]
 fn gpu_stage_message(
     name: &str,
     code: i32,
     file_id: &str,
     aux: (f64, f64),
     item: Option<Bound<'_, PyDict>>,
+    image: &str,
 ) -> PyResult<String> {
     let (items, _) = split(name, item.as_slice())?;
     let m = device::MsgCtx {
         aux: [aux.0, aux.1],
         file_id,
         item: items.first().map_or(&[], Vec::as_slice),
+        image,
     };
     Ok(device::message(name, code, &m))
 }
 
 /// The status codes stage `name` writes, with their reasons.
+/// The per-item stamps stage `name` reads under `items`' options; the caller forwards each from
+/// the batch as item meta.
+#[pyfunction]
+fn gpu_stage_stamps(name: &str, items: Vec<Bound<'_, PyDict>>) -> PyResult<Vec<String>> {
+    let (items, _) = split(name, &items)?;
+    device::stamps(name, &items).map_err(err)
+}
+
 #[pyfunction]
 fn gpu_stage_reasons(name: &str) -> Vec<(i32, i32, &'static str)> {
     device::reasons(name).to_vec()
@@ -151,5 +162,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gpu_stage_message, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stage_reason, m)?)?;
     m.add_function(wrap_pyfunction!(gpu_stage_reasons, m)?)?;
+    m.add_function(wrap_pyfunction!(gpu_stage_stamps, m)?)?;
     super::subject_run::register(m)
 }

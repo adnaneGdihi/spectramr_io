@@ -273,7 +273,7 @@ def transform(
         b = shape[0]
         cells = torch.empty(2 * ((b + 1) // 2) + 4 * b, dtype=torch.int32, device=x.device)
         ids = tuple(f"item {k}" for k in range(b))
-        record = gpu_status.reserve(name, ids, x.device, tuple(per))
+        record = gpu_status.reserve(name, ids, x.device, tuple(per), image=image)
     _native.gpu_transform(
         name, dev, stream, x, out, shape, per, ws, seeds=keys, image=image, status=cells,
         record=record,

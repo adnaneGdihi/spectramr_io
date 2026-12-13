@@ -90,6 +90,7 @@ pub(crate) static MODULE: Module = Module {
         "aa_pass_i8",
         "gm_frames",
         "rd_hist",
+        "rd_pick",
         "pd_borders",
         "pd_leaf",
         "pd_tree",

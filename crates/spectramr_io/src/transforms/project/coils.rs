@@ -245,6 +245,7 @@ pub(super) fn unit_rss(maps: &Array<'_>, threads: usize) -> Result<Array<'static
         let mut out = vec![<T as CoilElem>::ZERO; maps.len()];
         let eps = Real::from_f64(1e-8);
         unit_coil_rss_threads(maps.view::<T>()?, shape, eps, &mut out, threads)?;
+        crate::kernels::math::canon::canonical_nan(&mut out);
         Array::owned(sh, out)
     })
 }

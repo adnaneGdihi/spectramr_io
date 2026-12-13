@@ -63,20 +63,32 @@ class DeviceBatch(dict):
     _ids: tuple[str, ...] = ()
     _items: tuple[dict, ...] = ()
     _call: int = 0
+    _image: str = "input"
 
     def check(self) -> DeviceBatch:
-        """Wait for the status vector and raise the host's message for the first failed item."""
+        """Wait for the status vector, warn the host's text for each distinct warning, and raise
+        the host's message for the first failed item."""
         if self.status is None:
             return self
         codes = self.status.cpu().tolist()  # the one, explicit, host sync
-        gpu_status.forget(self._call, self.status.device)  # raised here, not again by gpu.check()
+        gpu_status.forget(self._call, self.status.device)  # handled here, not again by gpu.check()
+        if not any(codes):
+            return self
+        aux = self._aux.cpu().tolist()  # a nonzero code only
+        texts = [self._text(k, code, aux[k]) for k, code in enumerate(codes) if code < 0]
+        for text in dict.fromkeys(texts):  # once per call, as the host's warnings filter shows it
+            warnings.warn(text, RuntimeWarning, stacklevel=2)
         for k, code in enumerate(codes):
-            if code:
-                fid = self._ids[k] if k < len(self._ids) else f"item {k}"
-                aux = tuple(self._aux[k].cpu().tolist())  # the error path only
-                opts = self._items[k] if k < len(self._items) else None
-                raise ValueError(_native.gpu_stage_message(self.stage, int(code), fid, aux, opts))
+            if code > 0:
+                raise ValueError(self._text(k, code, aux[k]))
         return self
+
+    def _text(self, k: int, code: int, aux: list[float]) -> str:
+        fid = self._ids[k] if k < len(self._ids) else f"item {k}"
+        opts = self._items[k] if k < len(self._items) else None
+        return _native.gpu_stage_message(
+            self.stage, int(code), fid, tuple(aux), opts, image=self._image
+        )
 
 
 def stage_ops() -> list[str]:
@@ -103,17 +115,28 @@ def _host_values(key: str, v: Any, b: int) -> list[Any]:
     return v
 
 
-def _meta(batch: Mapping[str, Any], b: int, meta: Iterable[Mapping[str, Any]] | None):
+def _meta(batch: Mapping[str, Any], b: int, meta: Iterable[Mapping[str, Any]] | None,
+          name: str = "", stamps: Iterable[str] = ()):
+    """Each item's meta: ``meta`` as given, else the batch's standing keys plus the stamps the
+    stage names (``gpu_stage_stamps``). A stamp in the batch that given meta leaves out raises:
+    the stage would read it as absent."""
+    stamps = [k for k in stamps if k in batch]
     if meta is not None:
         out = [dict(m) for m in meta]
         if len(out) != b:
             raise ValueError(f"{len(out)} meta entries for a batch of {b}")
+        for key in stamps:
+            if any(key not in m for m in out):
+                raise ValueError(
+                    f"{name}: the batch carries the stamp {key!r} the stage reads, but the meta "
+                    "given leaves it out"
+                )
         return out
     out = [{} for _ in range(b)]
-    for key in _META_KEYS:
+    for key in (*_META_KEYS, *stamps):
         if key in batch:
             for k, v in enumerate(_host_values(key, batch[key], b)):
-                out[k][key] = v.item() if hasattr(v, "item") else v
+                out[k][key] = v.item() if getattr(v, "ndim", None) == 0 else v
     return out
 
 
@@ -170,7 +193,7 @@ def stage(
     dev = devs.pop()
     b = next(iter(tensors.values())).shape[0] if next(iter(tensors.values())).dim() else 0
     per = [dict(items)] * b if isinstance(items, Mapping) else [dict(i) for i in items]
-    entries = _meta(batch, b, meta)
+    entries = _meta(batch, b, meta, name, _native.gpu_stage_stamps(name, per))
     for k, v in images.items():
         _image_meta(k, v, b, entries)
         if v.get("affine") is not None:
@@ -194,7 +217,7 @@ def stage(
     res.provenance = {"stage": name, "backend": "cuda"}
     if f"{image}.mask" in reads:
         res.provenance["mask_source"] = f"{image}.mask"
-    res._ids, res._items, res._call = ids, tuple(per), call
+    res._ids, res._items, res._call, res._image = ids, tuple(per), call, image
     if status is not None:
         gpu_status.landed(dev)
     for m in warns:  # the host stage's RuntimeWarnings, as often as the host raises them

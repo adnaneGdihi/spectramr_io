@@ -99,6 +99,29 @@ def _u8():
     return {"input": torch.randint(0, 256, (B, 1, 6, 5, 4), dtype=torch.uint8)}
 
 
+def _noise_power():
+    # The host stage reads k-space-domain images, which a Python subject cannot hold; its stamp
+    # is the host math's float32 (K,) array, as the stage writes it into the subject.
+    import numpy as np
+
+    def host(subject):
+        subject["noise_power"] = np.array(
+            [nat.noise_power_ref(subject["_a"].data.numpy())], dtype=np.float32)
+        return subject
+
+    entries = {"_a": _x((3, 6, 5, 1), torch.complex64)}
+    return host, entries, {"keys": ["_a"], "into": "noise_power"}, (), "_a"
+
+
+
+def _espirit():
+    from spectramr.data.plane.project.espirit_sensitivity import ESPIRiTSensitivityTransform
+
+    stage = ESPIRiTSensitivityTransform(acs_size=8, kernel_size=3, keys=("kspace",))
+    return (stage, {"kspace": _x((2, 12, 10, 1), torch.complex64)}, stage._plane_options(), (),
+            "kspace")
+
+
 CASES = {
     "AcquiredMeasurement": _acquired,
     "ComplementaryRepMasking": _rep,
@@ -164,6 +187,24 @@ CASES = {
     "NoiseGateTransform": _shelled(
         "NoiseGateTransform", {"keys": ["input"], "threshold_percentile": 40.0, "mask_value": 0.0},
         lambda: {"input": torch.randint(0, 9, (B, 1, 5, 4, 3), dtype=torch.int16)}),
+    "AcquiredNoisePower": _noise_power,
+    "CoilWhitening": _shelled(
+        "CoilWhitening", {"source": "scan", "committed_cov": None, "non_coil": []},
+        lambda: {"input": _x((3, 6, 5, 2), torch.complex64),
+                 "noise_covariance": torch.eye(3, dtype=torch.complex64).expand(B, 3, 3) * 2},
+        arrays=("noise_covariance",)),
+    "SVDCoilCompressionOnInput": _shelled(
+        "SVDCoilCompressionOnInput", {"num_virtual_coils": 2, "calibration_lines": None,
+                                      "basis_solver": "svd", "non_coil": []},
+        lambda: {"input": _x((4, 6, 5, 2), torch.complex64)}),
+    "CoilCombineTransform": _shelled(
+        "CoilCombineTransform", {"method": "rss_image", "keys": ["input"],
+                                 "sensitivity_key": "sensitivity_complex", "channel_groups": 1,
+                                 "real_input": "even_channels_are_pairs",
+                                 "pairing": "slice_interleave", "mount": "chain",
+                                 "precision": "single"},
+        lambda: {"input": _x((4, 8, 6, 2), torch.complex64)}),
+    "ESPIRiTSensitivityTransform": _espirit,
     "ForegroundMaskExtractor": _shelled(
         "ForegroundMaskExtractor", {"source_image": "input", "mask_name": "fg", "threshold": 0.1},
         lambda: {"input": _x((2, 9, 8, 5))}),

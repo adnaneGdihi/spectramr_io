@@ -26,6 +26,8 @@ mod tests;
 #[cfg(test)]
 mod tests_eigh;
 #[cfg(test)]
+mod tests_eigh_ortho;
+#[cfg(test)]
 mod tests_eigh_subspace;
 #[cfg(test)]
 mod tests_eigh_top;

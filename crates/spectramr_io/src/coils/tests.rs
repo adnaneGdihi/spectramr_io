@@ -1,6 +1,6 @@
 use super::super::kernels::linalg::{Planes, PlanesMut};
 use super::super::rng::Stream;
-use super::combine::{sense_threads, unit_coil_rss_threads};
+use super::combine::{sense_floor_threads, unit_coil_rss_threads};
 use super::compress::{Solver, apply_bases_threads, band, fit_bases_threads};
 use num_complex::Complex;
 
@@ -192,7 +192,7 @@ fn unit_rss_and_sense_match_their_definitions() {
         }
     }
     let mut out = vec![C::default(); pre * post];
-    sense_threads(&img, &maps, (pre, c, post), 1e-8, &mut out, 2).unwrap();
+    sense_floor_threads(&img, &maps, (pre, c, post), (1, post, 1), 0.0, &mut out, 2).unwrap();
     for p in 0..pre {
         for q in 0..post {
             let (mut num, mut den) = (Complex::<f64>::default(), 0f64);
@@ -202,7 +202,7 @@ fn unit_rss_and_sense_match_their_definitions() {
                 num += s.conj() * Complex::new(f64::from(img[i].re), f64::from(img[i].im));
                 den += s.norm_sqr();
             }
-            let want = num / (den + 1e-8);
+            let want = num / den;
             let got = out[p * post + q];
             assert!(
                 crate::kernels::math::exact::cabs(

@@ -18,13 +18,20 @@ pub mod b0;
 pub mod b0_distortion;
 pub mod centred_fit;
 pub mod checks;
+pub mod coil_head;
+mod coil_head_axes;
+mod coil_head_meta;
+pub mod coil_head_pr;
 pub mod coil_keep;
+pub mod combine;
+pub mod compress;
 pub mod concat;
 pub mod copies;
 pub mod crop_pad;
 pub mod digital_twin;
 pub mod double_angle;
 pub mod echoes;
+pub mod espirit;
 pub mod fft_heads;
 pub mod fixed_scale;
 pub mod foreground;
@@ -44,6 +51,7 @@ pub mod masked;
 pub mod meta_task;
 pub mod mrf_spiral;
 pub mod noise_gate;
+pub mod noise_power;
 pub mod non_cartesian;
 pub mod nufft_recon;
 pub mod operator;
@@ -65,6 +73,7 @@ pub mod smart;
 pub mod space;
 pub mod truncation;
 pub mod undersample;
+pub mod whiten;
 pub mod znorm;
 
 use super::super::core::dtype::DType;
@@ -145,17 +154,18 @@ macro_rules! row {
     };
 }
 /// What a status message may read besides its code: the failing item's two aux slots (written
-/// by the kernel beside the code), its `file_id` and its options.
+/// by the kernel beside the code), its `file_id`, its options and the call's image key.
 pub struct MsgCtx<'a> {
     pub aux: [f64; 2],
     pub file_id: &'a str,
     pub item: &'a [(String, Meta)],
+    pub image: &'a str,
 }
 
 /// The host's text for a status code of one item.
 type Message = fn(i32, &MsgCtx) -> String;
-/// A stage's status codes and what each means (code 0 is "the host would have passed").
-/// Status codes `lo..=hi` and the reason each range stands for (`lo == hi` for one code).
+/// Status codes `lo..=hi` and the reason each range stands for (0: the host would have passed).
+/// A positive code is an error the host raises; a negative one, a warning it emits and goes on.
 pub type Reasons = &'static [(i32, i32, &'static str)];
 
 /// The multi-output stages: description, status reasons, status text with the item's id.
@@ -232,6 +242,11 @@ const SUBJECT: &[(&str, Describe, Reasons, Message)] = &[
     ("MetaTaskUndersample", meta_task::describe, NONE, silent),
     ("SyntheticMarkerTransform", marker::describe, NONE, silent),
     row!("_ResampleToReferenceTransform", resample_ref),
+    row!("AcquiredNoisePower", noise_power),
+    row!("CoilWhitening", whiten),
+    row!("SVDCoilCompressionOnInput", compress),
+    row!("CoilCombineTransform", combine),
+    row!("ESPIRiTSensitivityTransform", espirit),
     (
         "HomomorphicBiasFieldDecomposition",
         homomorphic::decomposition,
@@ -298,8 +313,8 @@ pub fn describe(call: &Call) -> Result<Option<Plan>> {
     }
 }
 
-/// A plan that writes a status must name the reasons its codes stand for, as ranges from 1 up
-/// that do not overlap.
+/// A plan that writes a status must name the reasons its codes stand for, as ranges that do not
+/// overlap and lie wholly on one side of 0 (errors from 1 up, warnings from -1 down).
 fn owes_reasons(name: &str, p: &Plan, r: Reasons) -> Result<()> {
     if p.status && r.is_empty() {
         return Err(Error::Value(format!(
@@ -309,9 +324,9 @@ fn owes_reasons(name: &str, p: &Plan, r: Reasons) -> Result<()> {
     let mut sorted: Vec<_> = r.to_vec();
     sorted.sort_by_key(|x| x.0);
     for (i, &(lo, hi, _)) in sorted.iter().enumerate() {
-        if lo < 1 || hi < lo {
+        if hi < lo || (lo..=hi).contains(&0) {
             return Err(Error::Value(format!(
-                "{name}: reason range {lo}..={hi} is empty or starts below 1"
+                "{name}: reason range {lo}..={hi} is empty or holds 0"
             )));
         }
         if let Some(&(next, _, _)) = sorted.get(i + 1).filter(|n| n.0 <= hi) {
@@ -341,6 +356,15 @@ pub fn message(name: &str, code: i32, m: &MsgCtx) -> String {
     match SUBJECT.iter().find(|s| s.0 == name) {
         Some(s) => (s.3)(code, m),
         None => format!("{name}: status {code}"),
+    }
+}
+
+/// The per-item stamps stage `name` reads under `items`' options (keys named by an option, so
+/// not among the batch's standing meta keys): the caller hands each over as item meta.
+pub fn stamps(name: &str, items: &[Vec<(String, Meta)>]) -> Result<Vec<String>> {
+    match name {
+        "CoilCombineTransform" => coil_head::stamps(items),
+        _ => Ok(Vec::new()),
     }
 }
 

@@ -186,7 +186,7 @@ fn the_floored_sense_combine_is_the_owners_clamp() {
         })
         .collect();
     let mut out = vec![Complex::new(0.0, 0.0); post];
-    sense_floor_threads(&img, &maps, (1, c, post), 1e-2, &mut out, 1).unwrap();
+    sense_floor_threads(&img, &maps, (1, c, post), (1, post, 1), 1e-2, &mut out, 1).unwrap();
     let den: Vec<f64> = (0..post)
         .map(|q| (0..c).map(|ch| maps[ch * post + q].norm_sqr()).sum())
         .collect();

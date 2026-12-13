@@ -1,18 +1,14 @@
 /// Why a listed op has no CUDA path yet: the ruling of 2026-12-11 queues every host op for a
 /// port (lanes L9a-L9d onward); a row whose reason is more specific says so.
+#[allow(dead_code)] // the reason the next unported host op is listed with
 const PENDING: &str = "not ported yet; queued by the 2026-12-11 every-feature-on-CUDA ruling";
 
 /// Host ops with no CUDA path yet, each with its reason (the ratchet; see `coverage_tests`).
 const MISSING: &[(&str, &str)] = &[
-    ("stage:CoilWhitening", PENDING),
-    ("stage:CoilCombineTransform", PENDING),
-    ("stage:ESPIRiTSensitivityTransform", PENDING),
-    ("stage:SVDCoilCompressionOnInput", PENDING),
-    ("stage:AcquiredNoisePower", PENDING),
 ];
 
 /// The most rows [`MISSING`] may hold; lower it as ports land, never raise it to hide one.
-const CEILING: usize = 5;
+const CEILING: usize = 0;
 
 /// Modes of a stage whose CUDA path exists or is planned but which that path cannot run yet:
 /// `stage:<kind>[<mode>]`, with the reason. The same ratchet: rows only leave.

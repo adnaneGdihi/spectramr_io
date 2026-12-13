@@ -78,11 +78,9 @@ fn the_missing_list_only_shrinks() {
     names.sort_unstable();
     names.dedup();
     assert_eq!(names.len(), MISSING.len(), "a MISSING row is repeated");
-    assert!(
-        MISSING.len() <= CEILING,
-        "{} rows exceed the ceiling of {CEILING}",
-        MISSING.len()
-    );
+    // saturating_sub, as for the modes: the ceiling is now 0.
+    let over = MISSING.len().saturating_sub(CEILING);
+    assert_eq!(over, 0, "{over} rows over the ceiling of {CEILING}");
 }
 
 #[test]

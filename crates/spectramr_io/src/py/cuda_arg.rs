@@ -114,7 +114,7 @@ pub(super) fn at_least(b: Buf, need: usize, what: &str) -> PyResult<u64> {
     Ok(b.ptr)
 }
 
-/// The status record `(int32 [10] tensor, op id, call id)` of `gpu_status.reserve`, its tensor
+/// The status record `(int32 [20] tensor, op id, call id)` of `gpu_status.reserve`, its tensor
 /// checked like every other argument; `None` keeps no record.
 pub(super) fn record_of(
     r: Option<(Bound<'_, PyAny>, i32, i32)>,
