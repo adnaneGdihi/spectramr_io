@@ -78,7 +78,7 @@ and `poisson_disc[_into]` ports its core, `variable_density_poisson_disc`. Each 
 runs scoped threads across the samples and writes one `(B, H, W)` bool buffer. Sample `b` uses Philox4x32-10
 keyed by `(seed, first_index + b)`, so the output does not depend on the thread count. A batch of
 one runs inline and never fixes the thread count. The contract and the points where this port differs
-from Python are listed in `src/kernels/poisson.rs`.
+from Python are listed in `src/masks/poisson.rs`.
 
 `SPECTRAMR_POISSON_MASK_BACKEND` selects the saturation, read once at import by
 `infrastructure/physics/sampling/mask_generator/poisson_backend.py`: `python` (default, the oracle)
@@ -729,7 +729,7 @@ compose, and the two NUFFT rows need one new gridding kernel.
 | 21 | `ForegroundMaskExtractor` | `foreground_mask_extractor.py:69` | 3 | Rust stage | `kernels::select::quantile_torch`, `magnitude_threads`; sidecar lookup stays in the shell (file read) | real inputs bitwise; complex `\|z\|` 1 float32 ulp; owner's refusals and messages |
 | 22 | `PhysicsInformedMasking` | `tio_physics.py:78` | 4 | Rust stage | `masks::line_sets::LinePlan::loader`, `masks::sle::budget_mask` (via `project::mask_gen::sle_budget`); per-instance mask cache (`LoaderMaskCore`, picklable) | every output bitwise given the owner's mask (3 patterns, both line axes, float32/float64, real/complex/absent target); native band, budget and realised acceleration equal; outer draws Philox (seed `line_mask + n_lines`) by distribution |
 | 23 | `AcquiredMeasurement` | `acquired_measurement.py:51` | 4 | Rust stage | line support per slice in the data's precision | bitwise (interleaved/complex, float32/float64, both axes, NaN lines); both guards and messages |
-| 24 | `ComplementaryRepMasking` | `complementary_rep_masking.py:186` | 4 | Rust stage | `masks::rep::{pair_1d, grid_2d, m2_2d}`, `masks::traj`, `kernels::poisson` (`project::rep_draw`) | bitwise given the owner's draws, every mode, pattern and dtype (NaN, inf, signed zeros); owner's budget and refusal messages; native draws Philox keyed `(seed, file_id, slice, m1/m2)`, fixed across passes, by property; `poisson_disk` python backend by distribution |
+| 24 | `ComplementaryRepMasking` | `complementary_rep_masking.py:186` | 4 | Rust stage | `masks::rep::{pair_1d, grid_2d, m2_2d}`, `masks::traj`, `masks::poisson` (`project::rep_draw`) | bitwise given the owner's draws, every mode, pattern and dtype (NaN, inf, signed zeros); owner's budget and refusal messages; native draws Philox keyed `(seed, file_id, slice, m1/m2)`, fixed across passes, by property; `poisson_disk` python backend by distribution |
 | 25 | `RetrospectiveImageUndersampling` | `image_undersampling.py:32` | 4 | Rust stage | `kernels::fft`, `project::mask_gen` over every `MaskType` (`masks::{line_sets, line_draw, traj, sle}`) | 2e-6 given the owner's mask, every `MaskType` (float64 1e-12); equispaced, peripheral, radial and spiral equal natively; random types Philox (seed 42) by distribution |
 | 26 | `KSpaceTruncation` | `kspace_truncation.py:65` | 4 | Rust stage | `stage::crop_pad::cropped`, `kernels::fft::fft2c` | k-space window bitwise; image domain 2e-6 (float64 1e-12); affines, `native_matrix`, `voxel_spacing_mm` bitwise; integer/float16 images and >1-d spacing refused |
 | 27 | `PhysicsSynchronization` | `physics_sync.py:19` | 4 | Rust stage | `kernels::fft::fft2c` | 2e-6 (float64 1e-12) for complex, float and integer sources |
@@ -841,7 +841,7 @@ loader lines), `trajectory_bins` / `trajectory_mask_into`, `sle_traces` / `sle_b
 | 6 | `fractional_variable_density` | same family (subclass differs in schedule only) | bitwise given `ranking` |
 | 7 | `spiral` | `traj::spiral`, `traj::golden_spiral_ordering`, `rank::Ladder` | as row 4 |
 | 8 | `random_cartesian` | `Family::RandomCartesian`, `points::random_cartesian` | bitwise given `ranking` |
-| 9 | `poisson_disk` | existing `kernels::poisson` | not ported here: already native |
+| 9 | `poisson_disk` | `masks::poisson` | not ported here: already native |
 | 10 | `uniform_cartesian`, `equispaced` | `Family::UniformCartesian`, `lines::uniform_cartesian` | bitwise given `perm`, `budget` |
 | 11 | `variable_density_cava`, VD 1-D, VD 2-D Gaussian | `Family::{Cava, VdCartesian1d, Vd2dGaussian}`, `lines::vd_cartesian_1d`, `points::{cava, vd_2d_gaussian}` | bitwise given `ranking`, `budget` |
 | 12 | CAVA helper | `family_draw::cava_order`, `points::patch_ranked` | bitwise |
@@ -856,8 +856,8 @@ loader lines), `trajectory_bins` / `trajectory_mask_into`, `sle_traces` / `sle_b
 | 21 | cartesian peripheral, line, equispaced | `LinePlan::{peripheral, cartesian_lines, equispaced}` | bitwise given `lines` |
 | 22 | gaussian, random, variable_density generators | `LinePlan::{gaussian, random, variable_density}`, `line_draw::random_gap_lines` | bitwise given `lines` / `shuffled`, `extra` |
 | 23 | PDF helpers | `line_sets::{gaussian_weights, variable_density_weights, linspace_pm1}` | bitwise (through the masks) |
-| 24 | `variable_density_poisson_disc` (Python) | existing `kernels::poisson` | not ported here: already native |
-| 25 | `poisson_disc_native_philox` | existing `kernels::poisson` | already native |
+| 24 | `variable_density_poisson_disc` (Python) | `masks::poisson` | not ported here: already native |
+| 25 | `poisson_disc_native_philox` | `masks::poisson` | already native |
 | 26 | `poisson_backend` selector | — | not ported: a Python selector |
 | 27 | `sle_kappa` | `sle::{traces, raster, budget_mask}` | traces atol 2e-6 (complex sqrt order); budget mask bitwise given traces |
 | 28 | trajectory raster | `traj::{bin_indices, raster_into}` | bitwise given coordinates |
@@ -2573,7 +2573,7 @@ fields as options, while the families read the `DatasetIndex` options their plan
 Each item below exists twice today, once in the path that runs and once in the plane. The owner
 ruled (2026-12-04) that each goes when production switches to the plane, not before:
 
-- **Poisson-disc draws.** `kernels/philox.rs` (`Philox`, used by `kernels/poisson*`) duplicates the
+- **Poisson-disc draws.** `kernels/philox.rs` (`Philox`, used by `masks/poisson*`) duplicates the
   Philox stream of `rng/stream.rs` and `rng/draw.rs`. The masks move to `rng::Stream` at the switch.
 - **Precision plan.** `src/spectramr/data/precision.py` and `sample/precision.rs` with
   `py/precision.rs` both decide the held and computed dtypes.

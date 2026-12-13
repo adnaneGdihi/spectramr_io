@@ -5,7 +5,7 @@
 //! masks (`line_sets.rs`, `traj.rs`, `sle.rs`), the loader's `PhysicsInformedMasking` lines
 //! (`line_sets.rs`), the repetition pair of `complementary_rep_masking` (`rep.rs`) and the
 //! cold-diffusion first-drop map (`rank.rs`) and the 4D-flow k-t mask (`kt.rs`). Poisson-disc
-//! masks stay in `kernels::poisson`.
+//! masks are `poisson`.
 //!
 //! Equivalence: every geometry is bitwise the owner's given the owner's random draws, which the
 //! callers inject (rankings, permutations, trajectory coordinates). The draws made here from a
@@ -30,6 +30,7 @@ pub mod line_draw;
 pub mod line_sets;
 pub mod lines;
 pub mod points;
+pub mod poisson;
 pub mod rank;
 pub mod rep;
 pub mod rules;
